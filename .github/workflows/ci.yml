@@ -356,6 +356,8 @@ jobs:
           GYAZO_ACCESS_TOKEN: ${{ secrets.GYAZO_ACCESS_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          # 貼り付けで紛れ込んだ前後の空白・改行は Gyazo に 401 で弾かれるので落とす。
+          GYAZO_ACCESS_TOKEN=$(printf '%s' "$GYAZO_ACCESS_TOKEN" | tr -d '[:space:]')
           if [ -z "$GYAZO_ACCESS_TOKEN" ]; then
             echo "::notice::GYAZO_ACCESS_TOKEN が未設定のため画面の証跡は共有しません"
             exit 0
@@ -369,13 +371,23 @@ jobs:
           : > shots.tsv
           while IFS=$'\t' read -r file caption; do
             [ -f "e2e/shots/$file" ] || continue
-            url=$(curl -sS -X POST https://upload.gyazo.com/api/upload \
-              -F "access_token=$GYAZO_ACCESS_TOKEN" \
+            # 失敗の理由 (401 ならトークン、5xx なら Gyazo 側) を切り分けられるよう、
+            # HTTP ステータスと応答の message をログに残す。応答にトークンは含まれない。
+            # caption は文字列のまま送る (-F だと先頭の @ や < をファイル指定と解釈する)。
+            status=$(curl -sS -o gyazo-response.json -w '%{http_code}' \
+              -X POST https://upload.gyazo.com/api/upload \
+              --form-string "access_token=$GYAZO_ACCESS_TOKEN" \
               -F "imagedata=@e2e/shots/$file" \
-              -F "title=p5stage PR #$PR_NUMBER — $caption" \
-              | jq -r '.url // empty')
+              --form-string "title=p5stage PR #$PR_NUMBER — $caption") || status="curl-error"
+            url=$(jq -r '.url // empty' gyazo-response.json 2>/dev/null || true)
             if [ -z "$url" ]; then
-              echo "::warning::$file を Gyazo へ上げられませんでした"
+              message=$(jq -r '.message // empty' gyazo-response.json 2>/dev/null || head -c 200 gyazo-response.json 2>/dev/null || true)
+              echo "::warning::$file を Gyazo へ上げられませんでした (HTTP $status: $message)"
+              # 認証の失敗は残りの画像でも同じなので、何度も叩かない。
+              if [ "$status" = "401" ] || [ "$status" = "403" ]; then
+                echo "::warning::GYAZO_ACCESS_TOKEN が受け付けられません。失効していないか、リポジトリシークレットの値を確かめてください"
+                break
+              fi
               continue
             fi
             printf '%s\t%s\n' "$caption" "$url" >> shots.tsv
