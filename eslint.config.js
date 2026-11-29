@@ -40,7 +40,7 @@ export default tseslint.config(
   },
   // CI を支えるスクリプトの検査も Node (Vitest) が動かす。
   {
-    files: ["scripts/**/*.ts"],
+    files: ["scripts/**/*.{ts,mjs}"],
     languageOptions: { globals: globals.node },
   },
   prettier
