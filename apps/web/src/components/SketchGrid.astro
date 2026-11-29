@@ -15,9 +15,16 @@ interface Props {
    * 見出しが言っている。
    */
   showAuthor?: boolean;
+  /**
+   * 続きのページの URL (UI 刷新 U-1)。無ければ null。
+   *
+   * 末尾に「もっと見る」のリンクとして出す。**JS が無くてもこれで辿れる**ことが
+   * 先で、無限スクロール (`infinite-list.ts`) はこのリンクを先回りして押すだけ。
+   */
+  nextHref?: string | null;
 }
 
-const { cards, showAuthor = true } = Astro.props;
+const { cards, showAuthor = true, nextHref = null } = Astro.props;
 
 const formatTime = (value: number): string =>
   new Date(value).toLocaleString("ja-JP", {
@@ -29,45 +36,67 @@ const formatTime = (value: number): string =>
   });
 ---
 
-<ul class="grid">
-  {cards.map((card) => (
-    <li>
-      <a class="card" href={card.href}>
-        {card.thumbnailUrl !== null ? (
-          <img class="thumb" src={card.thumbnailUrl} alt="" loading="lazy" />
-        ) : (
-          <div class="thumb thumb-placeholder" aria-hidden="true" />
-        )}
-        <h3 class="card-title">{card.title}</h3>
-        <p class="card-meta">
-          {showAuthor && (
-            <span class="card-author">
-              {card.ownerAvatarUrl !== null && (
-                <img
-                  class="card-avatar"
-                  src={card.ownerAvatarUrl}
-                  alt=""
-                  width="20"
-                  height="20"
-                  loading="lazy"
-                />
-              )}
-              {card.ownerLogin}
-            </span>
+<div class="sketch-list" data-infinite-list>
+  <ul class="grid" data-infinite-items>
+    {cards.map((card) => (
+      <li>
+        <a class="card" href={card.href}>
+          {card.thumbnailUrl !== null ? (
+            <img class="thumb" src={card.thumbnailUrl} alt="" loading="lazy" />
+          ) : (
+            <div class="thumb thumb-placeholder" aria-hidden="true" />
           )}
-          <time datetime={new Date(card.updatedAt).toISOString()}>
-            {formatTime(card.updatedAt)}
-          </time>
-        </p>
+          <h3 class="card-title">{card.title}</h3>
+          <p class="card-meta">
+            {showAuthor && (
+              <span class="card-author">
+                {card.ownerAvatarUrl !== null && (
+                  <img
+                    class="card-avatar"
+                    src={card.ownerAvatarUrl}
+                    alt=""
+                    width="20"
+                    height="20"
+                    loading="lazy"
+                  />
+                )}
+                {card.ownerLogin}
+              </span>
+            )}
+            <time datetime={new Date(card.updatedAt).toISOString()}>
+              {formatTime(card.updatedAt)}
+            </time>
+          </p>
+        </a>
+      </li>
+    ))}
+  </ul>
+  {nextHref !== null && (
+    <nav class="pager" aria-label="ページ送り">
+      <a class="pager-next" href={nextHref} rel="next" data-infinite-next>
+        もっと見る
       </a>
-    </li>
-  ))}
-</ul>
+    </nav>
+  )}
+</div>
+
+<script>
+  import {
+    INFINITE_LIST_SELECTOR,
+    startInfiniteList,
+  } from "../scripts/ui/infinite-list";
+
+  for (const root of document.querySelectorAll<HTMLElement>(
+    INFINITE_LIST_SELECTOR
+  )) {
+    startInfiniteList(root);
+  }
+</script>
 
 <style>
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
     gap: 1.5rem;
     margin: 0;
     padding: 0;
@@ -119,5 +148,25 @@ const formatTime = (value: number): string =>
 
   .card-avatar {
     border-radius: 50%;
+  }
+
+  .pager {
+    display: flex;
+    justify-content: center;
+    margin-top: 2rem;
+  }
+
+  .pager-next {
+    padding: 0.5rem 1.5rem;
+    border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
+    border-radius: 999px;
+    color: inherit;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .pager-next:hover {
+    border-color: var(--accent);
+    color: var(--accent);
   }
 </style>

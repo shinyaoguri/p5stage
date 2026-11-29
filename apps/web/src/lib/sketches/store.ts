@@ -7,6 +7,7 @@
  */
 
 import { generateSketchId } from "./id";
+import { type Page, type PageCursor, toPage } from "./page-cursor";
 import type {
   Sketch,
   SketchInput,
@@ -269,6 +270,23 @@ export async function getSketch(
 }
 
 /**
+ * 一覧の続きを引く条件 (UI 刷新 U-1)。前のページの最後の作品より古いものだけ。
+ *
+ * 並びは `updated_at DESC, id DESC` の全順序なので、条件も同じ 2 つの鍵で書く。
+ * 一覧の 4 つの問い合わせ (新着・作者・タグ・検索) が同じ形で使う。
+ */
+function beforeClause(before: PageCursor | null): {
+  readonly sql: string;
+  readonly binds: readonly (number | string)[];
+} {
+  if (before === null) return { sql: "", binds: [] };
+  return {
+    sql: "AND (s.updated_at < ? OR (s.updated_at = ? AND s.id < ?))",
+    binds: [before.updatedAt, before.updatedAt, before.id],
+  };
+}
+
+/**
  * 公開作品を新しい順に、作者ごと引く (Phase 5 の新着ギャラリー)。
  *
  * `visibility` を先頭に置いた `sketches_public` インデックス (0002) に乗る形。
@@ -278,8 +296,10 @@ export async function getSketch(
  */
 export async function listPublicSketches(
   db: D1Database,
-  limit: number
-): Promise<SketchWithOwner[]> {
+  limit: number,
+  before: PageCursor | null = null
+): Promise<Page<SketchWithOwner>> {
+  const after = beforeClause(before);
   const { results } = await db
     .prepare(
       `SELECT ${SKETCH_COLUMNS},
@@ -289,17 +309,21 @@ export async function listPublicSketches(
         WHERE s.visibility = 'public'
           AND s.current_revision IS NOT NULL
           AND s.gist_deleted_at IS NULL
-        ORDER BY s.updated_at DESC
+          ${after.sql}
+        ORDER BY s.updated_at DESC, s.id DESC
         LIMIT ?`
     )
-    .bind(limit)
+    .bind(...after.binds, limit + 1)
     .all<SketchWithOwnerRow>();
 
-  return results.map((row) => ({
-    ...toSketch(row),
-    ownerLogin: row.owner_login,
-    ownerAvatarUrl: row.owner_avatar_url,
-  }));
+  return toPage(
+    results.map((row) => ({
+      ...toSketch(row),
+      ownerLogin: row.owner_login,
+      ownerAvatarUrl: row.owner_avatar_url,
+    })),
+    limit
+  );
 }
 
 /**
@@ -315,8 +339,10 @@ export async function listPublicSketches(
 export async function listPublicSketchesByOwner(
   db: D1Database,
   ownerId: number,
-  limit: number
-): Promise<SketchWithOwner[]> {
+  limit: number,
+  before: PageCursor | null = null
+): Promise<Page<SketchWithOwner>> {
+  const after = beforeClause(before);
   const { results } = await db
     .prepare(
       `SELECT ${SKETCH_COLUMNS},
@@ -327,17 +353,21 @@ export async function listPublicSketchesByOwner(
           AND s.visibility = 'public'
           AND s.current_revision IS NOT NULL
           AND s.gist_deleted_at IS NULL
-        ORDER BY s.updated_at DESC
+          ${after.sql}
+        ORDER BY s.updated_at DESC, s.id DESC
         LIMIT ?`
     )
-    .bind(ownerId, limit)
+    .bind(ownerId, ...after.binds, limit + 1)
     .all<SketchWithOwnerRow>();
 
-  return results.map((row) => ({
-    ...toSketch(row),
-    ownerLogin: row.owner_login,
-    ownerAvatarUrl: row.owner_avatar_url,
-  }));
+  return toPage(
+    results.map((row) => ({
+      ...toSketch(row),
+      ownerLogin: row.owner_login,
+      ownerAvatarUrl: row.owner_avatar_url,
+    })),
+    limit
+  );
 }
 
 /** 作者の作品を新しい順に。 */
@@ -644,8 +674,10 @@ export async function markGistDeleted(
 export async function searchPublicSketches(
   db: D1Database,
   match: string,
-  limit: number
-): Promise<SketchWithOwner[]> {
+  limit: number,
+  before: PageCursor | null = null
+): Promise<Page<SketchWithOwner>> {
+  const after = beforeClause(before);
   const { results } = await db
     .prepare(
       `SELECT ${SKETCH_COLUMNS},
@@ -657,17 +689,21 @@ export async function searchPublicSketches(
           AND s.visibility = 'public'
           AND s.current_revision IS NOT NULL
           AND s.gist_deleted_at IS NULL
-        ORDER BY s.updated_at DESC
+          ${after.sql}
+        ORDER BY s.updated_at DESC, s.id DESC
         LIMIT ?`
     )
-    .bind(match, limit)
+    .bind(match, ...after.binds, limit + 1)
     .all<SketchWithOwnerRow>();
 
-  return results.map((row) => ({
-    ...toSketch(row),
-    ownerLogin: row.owner_login,
-    ownerAvatarUrl: row.owner_avatar_url,
-  }));
+  return toPage(
+    results.map((row) => ({
+      ...toSketch(row),
+      ownerLogin: row.owner_login,
+      ownerAvatarUrl: row.owner_avatar_url,
+    })),
+    limit
+  );
 }
 
 /** 作品に付いているタグ (Phase 5)。作者が並べた順に返す。 */
@@ -765,8 +801,10 @@ export async function copyTags(
 export async function listPublicSketchesByTag(
   db: D1Database,
   tag: string,
-  limit: number
-): Promise<SketchWithOwner[]> {
+  limit: number,
+  before: PageCursor | null = null
+): Promise<Page<SketchWithOwner>> {
+  const after = beforeClause(before);
   const { results } = await db
     .prepare(
       `SELECT ${SKETCH_COLUMNS},
@@ -778,15 +816,19 @@ export async function listPublicSketchesByTag(
           AND s.visibility = 'public'
           AND s.current_revision IS NOT NULL
           AND s.gist_deleted_at IS NULL
-        ORDER BY s.updated_at DESC
+          ${after.sql}
+        ORDER BY s.updated_at DESC, s.id DESC
         LIMIT ?`
     )
-    .bind(tag, limit)
+    .bind(tag, ...after.binds, limit + 1)
     .all<SketchWithOwnerRow>();
 
-  return results.map((row) => ({
-    ...toSketch(row),
-    ownerLogin: row.owner_login,
-    ownerAvatarUrl: row.owner_avatar_url,
-  }));
+  return toPage(
+    results.map((row) => ({
+      ...toSketch(row),
+      ownerLogin: row.owner_login,
+      ownerAvatarUrl: row.owner_avatar_url,
+    })),
+    limit
+  );
 }

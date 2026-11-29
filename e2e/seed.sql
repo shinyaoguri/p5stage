@@ -272,3 +272,30 @@ DELETE FROM sketches WHERE title LIKE 'E2E タグ%';
 -- 積み上がる**。索引側の行は `sketches` を消せばトリガーが落とす
 -- (migrations/0012) ので、ここで触るのは作品の表だけでよい。
 DELETE FROM sketches WHERE title LIKE 'E2E 検索%';
+
+-- ページ送り (UI 刷新 U-1 / #163) のための群れ。**1 ページ (24 件) を超える数**の
+-- 公開作品を、ログインする利用者とも種の作者とも別の人に持たせる。
+--
+-- - 作者を分けるのは、その人のページ (`/@e2e-crowd`) の件数を実行ごとに
+--   変えないため (並行する spec が作品を増やすのは別の人のページ)
+-- - 時刻は他の種より**古く**して、新着の 1 ページ目 (トップ・検索) を見る既存の
+--   テストから押し出さない。1 件ずつ 1 秒ずらして並びを決める
+-- - 題は既存の検索語 (「公開スケッチ」など) に当たらない語にする
+INSERT OR REPLACE INTO users (id, login, avatar_url, created_at, updated_at)
+VALUES (434343, 'e2e-crowd', NULL, 0, 0);
+
+INSERT OR REPLACE INTO sketches
+  (id, owner_id, gist_id, title, description, visibility,
+   created_at, updated_at, current_revision, revision_etag,
+   revision_checked_at, gist_deleted_at, thumbnail_revision)
+WITH RECURSIVE crowd(n) AS (
+  SELECT 1 UNION ALL SELECT n + 1 FROM crowd WHERE n < 30
+)
+SELECT
+  'E2ECrowd' || printf('%08d', n), 434343,
+  'e2ec' || printf('%028d', n), 'E2E 群れ ' || printf('%02d', n),
+  '', 'public',
+  (unixepoch() - 86400 - n) * 1000, (unixepoch() - 86400 - n) * 1000,
+  'e2e1111111111111111111111111111111111111', '"e2e"',
+  unixepoch() * 1000, NULL, NULL
+FROM crowd;

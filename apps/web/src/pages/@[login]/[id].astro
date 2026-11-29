@@ -16,7 +16,7 @@ import {
 } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
-import BaseLayout from "../../layouts/BaseLayout.astro";
+import SiteLayout from "../../layouts/SiteLayout.astro";
 import { configuredAssetsOrigin } from "../../lib/assets/delivery-origin";
 import {
   initialFileName,
@@ -258,7 +258,7 @@ const notice = (() => {
 })();
 ---
 
-<BaseLayout
+<SiteLayout
   title={`${sketch.title} | p5stage`}
   description={sketch.description || `${sketch.ownerLogin} の p5.js スケッチ`}
   noindex={sketch.visibility === "unlisted" || past !== null}
@@ -418,7 +418,7 @@ const notice = (() => {
       </section>
     )}
   </main>
-</BaseLayout>
+</SiteLayout>
 
 <script>
   import { SketchActions } from "../../scripts/sketch/sketch-actions";

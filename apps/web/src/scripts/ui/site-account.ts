@@ -1,0 +1,119 @@
+/**
+ * サイト共通ヘッダーのログイン欄 (UI 刷新 U-1 / #163)。
+ *
+ * **HTML には描かず、ここで後から描く。** 一覧も公開の作品ページも共有キャッシュ
+ * (`s-maxage=60`) に載るので、閲覧者ごとに違う HTML を返すと他人のログイン状態が
+ * 配られてしまう。作品ページの作者向け操作 (`SketchActions`) と同じ理由。
+ *
+ * 引けなければ何も出さない。ヘッダーのログイン欄が欠けても閲覧は壊れない。
+ */
+
+import { userPath } from "../../lib/sketches/content";
+import { buildConsentDialog } from "../auth/consent-dialog";
+import { DropdownMenu, makeMenuItem, makeMenuLink } from "./menu";
+
+/** ログインしている人のうち、ヘッダーに要るもの。 */
+interface Viewer {
+  readonly login: string;
+  readonly avatarUrl: string | null;
+}
+
+/** いまログインしている人。引けなければ undefined (何も描かない)。 */
+async function currentViewer(): Promise<Viewer | null | undefined> {
+  try {
+    const response = await fetch("/api/auth/session", {
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) return undefined;
+    const body = (await response.json()) as { user: Viewer | null };
+    return body.user;
+  } catch {
+    return undefined;
+  }
+}
+
+export class SiteAccount {
+  readonly #host: HTMLElement;
+
+  constructor(host: HTMLElement) {
+    this.#host = host;
+  }
+
+  /** ログイン状態を引いて描く。描き終えたら `data-ready` を立てる (E2E の待ち合わせ)。 */
+  async refresh(): Promise<void> {
+    const viewer = await currentViewer();
+    this.#host.replaceChildren();
+    if (viewer === null) this.#renderLogin();
+    else if (viewer !== undefined) this.#renderViewer(viewer);
+    this.#host.dataset.ready = "true";
+  }
+
+  /** 未ログイン: 同意ダイアログを挟んでから認可へ (要件 3.6)。 */
+  #renderLogin(): void {
+    const consent = buildConsentDialog();
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "site-login";
+    button.textContent = "ログイン";
+    button.addEventListener("click", () => consent.showModal());
+    // `append` は Workers の型 (HTMLRewriter の Element) と衝突するので使わない。
+    for (const node of [button, consent]) this.#host.appendChild(node);
+  }
+
+  /** ログイン中: アバターから開くメニューに、自分のページとログアウト。 */
+  #renderViewer(viewer: Viewer): void {
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "site-account-toggle";
+
+    if (viewer.avatarUrl !== null) {
+      const avatar = document.createElement("img");
+      avatar.className = "site-avatar";
+      avatar.src = viewer.avatarUrl;
+      avatar.alt = "";
+      avatar.width = 28;
+      avatar.height = 28;
+      toggle.appendChild(avatar);
+    } else {
+      toggle.textContent = viewer.login;
+    }
+
+    const menu = new DropdownMenu(this.#host, toggle, {
+      id: "site-account-menu",
+      label: "アカウント",
+      labelFor: (open) =>
+        open
+          ? "アカウントのメニューを閉じる"
+          : `アカウントのメニュー (${viewer.login})`,
+    });
+
+    const who = document.createElement("p");
+    who.className = "menu-note";
+    who.textContent = `@${viewer.login}`;
+
+    // 自分のページは同じタブで開く (`makeMenuLink` の既定は別タブ — 外へ出る
+    // Gist のような行き先向け)。
+    const mine = makeMenuLink({ label: "自分のページ", icon: "person" });
+    mine.href = userPath(viewer.login);
+    mine.removeAttribute("target");
+    mine.removeAttribute("rel");
+
+    const logout = makeMenuItem({
+      label: "ログアウト",
+      icon: "logout",
+      onClick: () => void this.#logout(),
+    });
+
+    for (const node of [who, mine, logout]) menu.body.appendChild(node);
+  }
+
+  async #logout(): Promise<void> {
+    try {
+      // 同一オリジンへの POST。サーバ側は Origin / Sec-Fetch-Site を見る (ADR 0008)。
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // 失敗しても引き直せば実態に追いつく。
+    }
+    await this.refresh();
+  }
+}
