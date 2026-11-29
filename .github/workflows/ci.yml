@@ -356,6 +356,8 @@ jobs:
           GYAZO_ACCESS_TOKEN: ${{ secrets.GYAZO_ACCESS_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          # 貼り付けで紛れ込んだ前後の空白・改行は Gyazo に 401 で弾かれるので落とす。
+          GYAZO_ACCESS_TOKEN=$(printf '%s' "$GYAZO_ACCESS_TOKEN" | tr -d '[:space:]')
           if [ -z "$GYAZO_ACCESS_TOKEN" ]; then
             echo "::notice::GYAZO_ACCESS_TOKEN が未設定のため画面の証跡は共有しません"
             exit 0
