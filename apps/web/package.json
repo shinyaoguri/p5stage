@@ -20,7 +20,6 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@astrojs/cloudflare": "^14.4.9",
-    "@types/p5": "^1.7.7",
     "astro": "^7.4.13",
     "wrangler": "4.166.0"
   }

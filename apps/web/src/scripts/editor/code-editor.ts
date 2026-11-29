@@ -61,7 +61,7 @@ function registerThemes(): void {
  * JavaScript の意味解析を止める。構文エラーの検出は残す。
  *
  * **型定義を配った後 (`configureP5Types`) も止めたままにしている。** Monaco の既定は
- * strict なので、戻すと `let img;` (`preload` で代入する定番の書き方) や
+ * strict なので、戻すと `let img;` (`setup` で後から代入する定番の書き方) や
  * `select("#box").mousePressed(...)` が赤くなる。`noImplicitAny` と
  * `strictNullChecks` を緩めれば消えるところまでは分かっているが、設定パネルの
  * トグルとして出す段階の話なので分けた (Issue #104 の段階 2)。

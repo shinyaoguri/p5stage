@@ -162,10 +162,15 @@ async function readPixels(
   return null;
 }
 
-/** 画像を読むスケッチ (Monaco の自動閉じと喧嘩しないよう 1 行で書く)。 */
+/**
+ * 画像を読むスケッチ (Monaco の自動閉じと喧嘩しないよう 1 行で書く)。
+ *
+ * p5 2.x の書き方 (`async setup()` + `await`)。2.x は `preload()` を廃した
+ * (既定テンプレートの版 — ADR 0030)。
+ */
 const IMAGE_SKETCH =
-  'let sketchImage; function preload(){ sketchImage = loadImage("cat.png"); }' +
-  " function setup(){ createCanvas(120,120); noSmooth(); noLoop(); }" +
+  "let sketchImage; async function setup(){ createCanvas(120,120); noSmooth(); noLoop();" +
+  ' sketchImage = await loadImage("cat.png"); }' +
   " function draw(){ background(0); image(sketchImage,0,0,width,height); }";
 
 /**
@@ -176,8 +181,8 @@ const IMAGE_SKETCH =
  * なる (実測。種に `vn` を足す手もあるが、確かめたいのは配信であって陰影ではない)。
  */
 const MODEL_SKETCH =
-  'let sketchModel; function preload(){ sketchModel = loadModel("cube.obj"); }' +
-  " function setup(){ createCanvas(120,120,WEBGL); noLoop(); }" +
+  "let sketchModel; async function setup(){ createCanvas(120,120,WEBGL); noLoop();" +
+  ' sketchModel = await loadModel("cube.obj"); }' +
   " function draw(){ background(0); noStroke(); fill(0,255,0); scale(45); model(sketchModel); }";
 
 /** 画像スケッチを見る位置 — 左寄り・右寄り (縦は中央)。 */

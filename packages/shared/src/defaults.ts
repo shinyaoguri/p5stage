@@ -5,17 +5,23 @@
  * この URL は作品の `index.html` として Gist に残り、その作品がずっと読む版になる。
  */
 
+import sharedPackage from "../package.json";
+
 import { ENTRY_FILE, type SketchFiles } from "./files";
 
 /**
  * 既定テンプレートが読み込む p5.js の版。
  *
- * `p5@1` のようなメジャーだけの指定にしない。浮いた指定は CDN 側の最新へ解決され、
- * 保存した作品と過去のリビジョンが、書いたときと違う p5.js で動いてしまう (ADR 0029)。
- * 上げるのは手で行う (依存の自動更新はこの文字列を追わない)。上げても既存の作品は
- * 書いたときの版のまま動く。メジャーを跨ぐときは補完の型定義 (ADR 0021) も揃える。
+ * **正本はこのパッケージの `devDependencies.p5`** (ADR 0030)。Dependabot が
+ * そこを上げ、CI の E2E が新しい版で実行・入力・補完を確かめてから入る。
+ * エディタの補完もこの版に同梱された型定義を使う (`apps/web/vite/p5-types.ts`)
+ * ので、実行と補完の版は食い違わない。
+ *
+ * `p5@2` のようなメジャーだけの指定にしない。浮いた指定は CDN 側の最新へ解決され、
+ * 保存した作品と過去のリビジョンが、書いたときと違う p5.js で動いてしまう
+ * (ADR 0029)。上げても既存の作品は書いたときの版のまま動く。
  */
-export const P5_VERSION = "1.11.13";
+export const P5_VERSION: string = sharedPackage.devDependencies.p5;
 
 /** 既定テンプレートが読み込む p5.js。 */
 export const P5_CDN_URL = `https://cdn.jsdelivr.net/npm/p5@${P5_VERSION}/lib/p5.min.js`;

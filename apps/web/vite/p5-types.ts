@@ -1,19 +1,24 @@
 /**
- * `@types/p5` を Monaco の言語サービスへ渡せる形にして配る Vite プラグイン (Issue #104)。
+ * p5.js 本体に同梱された型定義を Monaco の言語サービスへ渡せる形にして配る
+ * Vite プラグイン (Issue #104)。
  *
  * エディタは `virtual:p5-types` を動的 import して、返ってきた各ファイルを
  * `javascriptDefaults.addExtraLib(content, filePath)` へ流す。
  *
- * 設計は ADR 0021。要点は 2 つ。
+ * 設計は ADR 0021、型定義の出どころを `@types/p5` (1.x) から p5 本体 (2.x) へ
+ * 移したのは ADR 0030。要点は 3 つ。
  *
- * - **1 ファイルへ平坦化しない**。`@types/p5` は `export = p5` と
- *   `declare module './index'` の宣言マージ、`/// <reference path>` で組まれていて、
- *   手で束ねると壊れる。パッケージ内の相対パスをそのまま写して渡し、
+ * - **型定義は、既定テンプレートが CDN から読む p5 と同じ版から取る**。p5 は
+ *   `@p5stage/shared` の devDependency で、`P5_VERSION` もそこから導く。
+ *   実行と補完の版がずれない
+ * - **1 ファイルへ平坦化しない**。`global.d.ts` は `import P5 from './p5.js'` で
+ *   `p5.d.ts` を引く。パッケージ内の相対パスをそのまま写して渡し、
  *   TypeScript 自身のモジュール解決に辿らせる
- * - **JSDoc は `global.d.ts` だけ残す**。ホバーの説明文が効くのは
- *   `fill` / `circle` のようなグローバル API で、`src/**` 側の JSDoc は
- *   `p5.Vector` などクラスのメンバに付く。全部残すと 148KB (gzip)、
- *   全部落とすと 17KB、この配分で 73KB
+ * - **説明文 (JSDoc) はグローバル宣言にだけ残す**。`global.d.ts` は同じ説明文を
+ *   `interface Window` と素のグローバル宣言 (`function fill(...)`) の両方に
+ *   持っていて、スケッチの `fill` のホバーに出るのは後者。`p5.d.ts` 側はクラスの
+ *   メンバの説明文で、名前と型が出れば大体足りる。全部残すと 474KB (gzip)、
+ *   この配分で 170KB
  */
 
 import { readFileSync, readdirSync } from "node:fs";
@@ -30,39 +35,44 @@ const RESOLVED_MODULE_ID = `\0${P5_TYPES_MODULE_ID}`;
 
 /** `addExtraLib` に渡す 1 ファイル。 */
 export interface P5TypeFile {
-  /** `file:///node_modules/@types/p5/...`。相対 import の解決の基点になる。 */
+  /** `file:///node_modules/p5/types/...`。相対 import の解決の基点になる。 */
   readonly filePath: string;
   readonly content: string;
 }
 
-/**
- * JSDoc を残すファイル。ここだけホバーの説明文が要る。
- *
- * `src/**` を足すと 73KB → 148KB (gzip) になるので、増やすときは大きさも測る。
- */
-const KEEP_JSDOC = new Set(["global.d.ts"]);
-
-/**
- * 積まないファイル。
- *
- * `p5.sound` は既定テンプレートが読み込まないアドオンで、単体で 24KB (gzip) ある。
- * `index.html` の script タグを見て後から足す余地は残す (#104)。
- */
-const EXCLUDED_DIRECTORIES = new Set(["lib"]);
-
-/** `global.d.ts` 冒頭にある、積まないファイルへの参照。残すと解決できない。 */
-const SOUND_REFERENCE =
-  /^\/\/\/\s*<reference\s+path="\.\/lib\/addons\/p5\.sound\.d\.ts"\s*\/>\r?\n/m;
+/** extraLib の URL の基点。パッケージ内の `types/` 以下をここへ写す。 */
+const EXTRA_LIB_ROOT = "file:///node_modules/p5/";
 
 /**
  * パッケージ内の相対パスを extraLib の URL にする。
  *
- * `@types/p5` の中は `import p5 = require("./index")` や
- * `/// <reference path="./src/..." />` で互いを指し合う。**この階層をそのまま
- * 写さないと解決できない**ので、URL もパッケージの構成に揃える。
+ * `global.d.ts` は `./p5.js` を相対 import する。**この階層をそのまま写さないと
+ * 解決できない**ので、URL もパッケージの構成に揃える。
  */
 export function extraLibPath(relativePath: string): string {
-  return `file:///node_modules/@types/p5/${relativePath.split(sep).join(posix.sep)}`;
+  return `${EXTRA_LIB_ROOT}${relativePath.split(sep).join(posix.sep)}`;
+}
+
+/**
+ * `global.d.ts` の `interface Window { ... }` の中だけ JSDoc を落とす。
+ *
+ * 同じ説明文が後ろの素のグローバル宣言にもあり、スケッチから見えるのはそちら。
+ * 生成元の形が変わってブロックを見つけられなければ、何も落とさず全部残す
+ * (重くなるだけで、補完もホバーも壊れない)。
+ */
+export function stripWindowInterfaceJsDoc(source: string): string {
+  const open = /^interface Window \{\r?$/m.exec(source);
+  if (open === null) return source;
+  const closePattern = /^\}\r?$/gm;
+  closePattern.lastIndex = open.index + open[0].length;
+  const close = closePattern.exec(source);
+  if (close === null) return source;
+  const end = close.index + close[0].length;
+  return (
+    source.slice(0, open.index) +
+    stripJsDoc(source.slice(open.index, end)) +
+    source.slice(end)
+  );
 }
 
 /**
@@ -142,42 +152,55 @@ function scanStringEnd(source: string, start: number): number {
 }
 
 /**
- * `@types/p5` のディレクトリから、エディタへ渡す d.ts を集める。
+ * p5 パッケージのディレクトリから、エディタへ渡す d.ts を集める。
  *
  * 並びは `addExtraLib` の順序に影響しない (TypeScript が参照を辿る) が、
  * 差分を読みやすくするため名前順に固定する。
  */
 export function collectP5TypeFiles(packageDirectory: string): P5TypeFile[] {
+  const typesDirectory = join(packageDirectory, "types");
   const files: P5TypeFile[] = [];
 
-  for (const absolute of listTypeDeclarations(packageDirectory)) {
+  for (const absolute of listTypeDeclarations(typesDirectory)) {
     const relativePath = relative(packageDirectory, absolute);
     const raw = readFileSync(absolute, "utf8");
-    const withoutSound = raw.replace(SOUND_REFERENCE, "");
     files.push({
       filePath: extraLibPath(relativePath),
-      content: KEEP_JSDOC.has(relativePath)
-        ? withoutSound
-        : stripJsDoc(withoutSound),
+      content:
+        relativePath === join("types", "global.d.ts")
+          ? stripWindowInterfaceJsDoc(raw)
+          : stripJsDoc(raw),
     });
   }
 
   return files.sort((a, b) => (a.filePath < b.filePath ? -1 : 1));
 }
 
-/** `.d.ts` を再帰的に集める (`lib/` は除く)。 */
+/** `.d.ts` を再帰的に集める。 */
 function listTypeDeclarations(directory: string): string[] {
   const found: string[] = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const absolute = join(directory, entry.name);
     if (entry.isDirectory()) {
-      if (EXCLUDED_DIRECTORIES.has(entry.name)) continue;
       found.push(...listTypeDeclarations(absolute));
       continue;
     }
     if (entry.name.endsWith(".d.ts")) found.push(absolute);
   }
   return found;
+}
+
+/**
+ * `@p5stage/shared` が依存している p5 のディレクトリ。
+ *
+ * p5 の持ち主は shared (`P5_VERSION` の正本) なので、shared の位置から解決する。
+ * p5 の `exports` は `package.json` を出さないため、入口 (`dist/app.js`) から
+ * 2 つ上がる。
+ */
+export function resolveP5PackageDirectory(): string {
+  const fromWeb = createRequire(import.meta.url);
+  const fromShared = createRequire(fromWeb.resolve("@p5stage/shared"));
+  return dirname(dirname(fromShared.resolve("p5")));
 }
 
 /** `virtual:p5-types` を提供する。 */
@@ -189,11 +212,7 @@ export function p5Types(): Plugin {
     },
     load(id) {
       if (id !== RESOLVED_MODULE_ID) return null;
-      const require = createRequire(import.meta.url);
-      const packageDirectory = dirname(
-        require.resolve("@types/p5/package.json")
-      );
-      const files = collectP5TypeFiles(packageDirectory);
+      const files = collectP5TypeFiles(resolveP5PackageDirectory());
       return `export default ${JSON.stringify(files)};`;
     },
   };

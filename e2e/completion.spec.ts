@@ -41,9 +41,11 @@ test.describe("p5.js の補完", () => {
     await expect(focusedSuggestion(page)).toContainText("fill");
 
     await page.keyboard.press("Escape");
-    await page.keyboard.type("l(");
+    // `fill` は 6 つのオーバーロードを持ち、引数が無いうちは `fill()` が選ばれる。
+    // 引数を 3 つ並べて、RGB の形 (v1, v2, v3, alpha?) に絞り込ませる。
+    await page.keyboard.type("l(1, 2, ");
 
-    await expect(parameterHints(page)).toContainText("v1: number");
+    await expect(parameterHints(page)).toContainText("v3: number");
   });
 
   test("戻り値のメソッドまで辿れる", async ({ page }) => {
