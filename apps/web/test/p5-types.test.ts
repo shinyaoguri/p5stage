@@ -1,20 +1,34 @@
 /**
- * `@types/p5` をエディタへ配る前処理 (vite/p5-types.ts) の単体テスト。
+ * p5.js の型定義をエディタへ配る前処理 (vite/p5-types.ts) の単体テスト。
  *
  * 実際に補完が出るかは E2E (e2e/completion.spec.ts) が見る。ここで見るのは
- * ブラウザを立てずに確かめられる 2 つ:
+ * ブラウザを立てずに確かめられる 3 つ:
  *
  * - JSDoc だけを落として**宣言は 1 文字も変えない**こと
  * - パッケージの構成をそのまま URL に写すこと (相対 import の解決がこれに乗る)
+ * - 型定義の出どころが、既定テンプレートが CDN から読む p5 と同じ版であること
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { P5_VERSION } from "@p5stage/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { collectP5TypeFiles, extraLibPath, stripJsDoc } from "../vite/p5-types";
+import {
+  collectP5TypeFiles,
+  extraLibPath,
+  resolveP5PackageDirectory,
+  stripJsDoc,
+  stripWindowInterfaceJsDoc,
+} from "../vite/p5-types";
 
 describe("stripJsDoc", () => {
   it("JSDoc は行ごと消え、宣言のインデントは残る", () => {
@@ -84,13 +98,55 @@ describe("stripJsDoc", () => {
   });
 });
 
+describe("stripWindowInterfaceJsDoc", () => {
+  const source = [
+    "import P5 from './p5.js';",
+    "declare global {",
+    "interface Window {",
+    "/**",
+    " * Sets the fill color.",
+    " */",
+    "fill(v: number): P5.Color;",
+    "}",
+    "",
+    "/**",
+    " * Sets the fill color.",
+    " */",
+    "function fill(v: number): P5.Color;",
+    "}",
+    "",
+  ].join("\n");
+
+  it("Window の中だけ説明文を落とし、素のグローバル宣言には残す", () => {
+    expect(stripWindowInterfaceJsDoc(source)).toBe(
+      [
+        "import P5 from './p5.js';",
+        "declare global {",
+        "interface Window {",
+        "fill(v: number): P5.Color;",
+        "}",
+        "",
+        "/**",
+        " * Sets the fill color.",
+        " */",
+        "function fill(v: number): P5.Color;",
+        "}",
+        "",
+      ].join("\n")
+    );
+  });
+
+  it("Window のブロックが見つからなければ何も落とさない", () => {
+    const withoutWindow = source.replace("interface Window {", "interface W {");
+
+    expect(stripWindowInterfaceJsDoc(withoutWindow)).toBe(withoutWindow);
+  });
+});
+
 describe("extraLibPath", () => {
   it("パッケージ内の相対パスをそのまま URL に写す", () => {
-    expect(extraLibPath("global.d.ts")).toBe(
-      "file:///node_modules/@types/p5/global.d.ts"
-    );
-    expect(extraLibPath(join("src", "math", "p5.Vector.d.ts"))).toBe(
-      "file:///node_modules/@types/p5/src/math/p5.Vector.d.ts"
+    expect(extraLibPath(join("types", "global.d.ts"))).toBe(
+      "file:///node_modules/p5/types/global.d.ts"
     );
   });
 });
@@ -100,35 +156,31 @@ describe("collectP5TypeFiles", () => {
 
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), "p5-types-"));
-    mkdirSync(join(directory, "src", "math"), { recursive: true });
-    mkdirSync(join(directory, "lib", "addons"), { recursive: true });
+    mkdirSync(join(directory, "types"), { recursive: true });
+    mkdirSync(join(directory, "dist"), { recursive: true });
 
     writeFileSync(
-      join(directory, "global.d.ts"),
+      join(directory, "types", "global.d.ts"),
       [
-        '/// <reference path="./lib/addons/p5.sound.d.ts" />',
-        'import p5 = require("./index");',
+        "import P5 from './p5.js';",
         "declare global {",
-        "    /**",
-        "     *   Sets the fill color.",
-        "     */",
-        "    function fill(v: number): p5;",
+        "interface Window {",
+        "/** Window 側の説明 */",
+        "fill(v: number): P5.Color;",
+        "}",
+        "/**",
+        " * Sets the fill color.",
+        " */",
+        "function fill(v: number): P5.Color;",
         "}",
         "",
       ].join("\n")
     );
     writeFileSync(
-      join(directory, "index.d.ts"),
-      ["/**", " *   The p5 class.", " */", "declare class p5 {}", ""].join("\n")
+      join(directory, "types", "p5.d.ts"),
+      ["/**", " * The p5 class.", " */", "declare class p5 {}", ""].join("\n")
     );
-    writeFileSync(
-      join(directory, "src", "math", "p5.Vector.d.ts"),
-      ["/**", " *   A vector.", " */", "declare class Vector {}", ""].join("\n")
-    );
-    writeFileSync(
-      join(directory, "lib", "addons", "p5.sound.d.ts"),
-      "// 重い\n"
-    );
+    writeFileSync(join(directory, "dist", "app.d.ts"), "// 積まない\n");
     writeFileSync(join(directory, "README.md"), "積まない\n");
   });
 
@@ -136,35 +188,59 @@ describe("collectP5TypeFiles", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  it("d.ts だけを名前順に集め、lib/ は積まない", () => {
+  it("types/ の d.ts だけを名前順に集める", () => {
     const files = collectP5TypeFiles(directory);
 
     expect(files.map((file) => file.filePath)).toEqual([
-      "file:///node_modules/@types/p5/global.d.ts",
-      "file:///node_modules/@types/p5/index.d.ts",
-      "file:///node_modules/@types/p5/src/math/p5.Vector.d.ts",
+      "file:///node_modules/p5/types/global.d.ts",
+      "file:///node_modules/p5/types/p5.d.ts",
     ]);
   });
 
-  it("global.d.ts は説明文を残し、積まない p5.sound への参照だけ落とす", () => {
+  it("global.d.ts はグローバル宣言の説明文だけ残す", () => {
     const global = contentOf(collectP5TypeFiles(directory), "global.d.ts");
 
-    expect(global).not.toContain("p5.sound");
-    // ホバーの説明文はここにしか無いので残す。
+    expect(global).not.toContain("Window 側の説明");
+    // ホバーの説明文はここから出るので残す。
     expect(global).toContain("Sets the fill color.");
-    expect(global).toContain("function fill(v: number): p5;");
+    expect(global).toContain("function fill(v: number): P5.Color;");
   });
 
-  it("global.d.ts 以外は説明文を落とし、宣言は残す", () => {
-    const files = collectP5TypeFiles(directory);
+  it("p5.d.ts は説明文を落とし、宣言は残す", () => {
+    const p5 = contentOf(collectP5TypeFiles(directory), "p5.d.ts");
 
-    const index = contentOf(files, "index.d.ts");
-    expect(index).not.toContain("The p5 class.");
-    expect(index).toContain("declare class p5 {}");
+    expect(p5).not.toContain("The p5 class.");
+    expect(p5).toContain("declare class p5 {}");
+  });
+});
 
-    const vector = contentOf(files, "src/math/p5.Vector.d.ts");
-    expect(vector).not.toContain("A vector.");
-    expect(vector).toContain("declare class Vector {}");
+describe("手元に入っている p5", () => {
+  const packageDirectory = resolveP5PackageDirectory();
+
+  it("既定テンプレートが CDN から読む版と同じ", () => {
+    // 実行は CDN の P5_VERSION、補完は node_modules の型定義。lockfile だけが
+    // 古いまま残るとここがずれ、補完が別の版の API を出す (ADR 0030)。
+    const manifest = JSON.parse(
+      readFileSync(join(packageDirectory, "package.json"), "utf8")
+    ) as { version: string };
+
+    expect(manifest.version).toBe(P5_VERSION);
+  });
+
+  it("global.d.ts の Window の説明文を実際に落とせている", () => {
+    // 生成元の形が変わると、stripWindowInterfaceJsDoc は黙って全部残す側へ倒れる
+    // (補完は壊れないが 170KB → 300KB 近くに膨らむ)。版を上げたときにここで気付く。
+    const raw = readFileSync(
+      join(packageDirectory, "types", "global.d.ts"),
+      "utf8"
+    );
+    const global = contentOf(
+      collectP5TypeFiles(packageDirectory),
+      "global.d.ts"
+    );
+
+    expect(global.length).toBeLessThan(raw.length * 0.75);
+    expect(global).toMatch(/\*\/\nfunction fill\(/);
   });
 });
 

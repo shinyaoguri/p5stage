@@ -19,11 +19,27 @@ updates:
       - dependency-name: "prettier-plugin-astro"
         versions:
           - "1.0.1"
+      # p5 は新規スケッチの既定テンプレートが CDN から読む版の正本
+      # (packages/shared の devDependencies → P5_VERSION — ADR 0030)。
+      # minor / patch は下の p5 グループで単独の PR になり、CI の E2E が新しい版で
+      # 実行・入力・補完を確かめる。メジャーは破壊的変更と型定義の差し替えを伴う
+      # 判断なので、自動では上げない。
+      - dependency-name: "p5"
+        update-types:
+          - version-update:semver-major
     groups:
+      # 既存の作品には影響しない (作品は書いたときの版を index.html に持つ —
+      # ADR 0029)。変わるのはこれから作るスケッチだけなので、他の依存と混ぜずに
+      # 単独で見られるようにする。
+      p5:
+        patterns:
+          - "p5"
       minor-and-patch:
         update-types:
           - minor
           - patch
+        exclude-patterns:
+          - "p5"
 
   - package-ecosystem: github-actions
     directory: "/"

@@ -51,7 +51,7 @@ test.describe("エディタの説明文", () => {
     await typeIntoEditor(page, "createCanvas");
     await hoverIdentifier(page, "createCanvas");
 
-    // 署名と、@types/p5 の JSDoc から来る説明文。marked が組み立てて
+    // 署名と、p5 同梱の型定義の JSDoc から来る説明文。marked が組み立てて
     // DOMPurify を通った HTML がここに出ている。
     await expect(hover(page)).toContainText("createCanvas");
     await expect(hover(page)).toContainText("canvas");
