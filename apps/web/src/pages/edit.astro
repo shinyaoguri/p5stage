@@ -745,6 +745,9 @@ try {
     // pagehide が来ないまま破棄されることがあるので、隠れた時点でも書く。
     const flushAll = () => {
       void settingsSaver.flush();
+      // 上の書き込みは非同期で、ページの破棄が先に来ると着地しない (#26)。
+      // 着地していない分だけを localStorage へ同期で逃がし、次の起動で採る。
+      settingsSaver.rescue();
       void draftSaver.flush();
       // Gist への保存は往復が要るので、離脱間際に始めても着地しない。予約は
       // 捨てて未保存のままにする (中身は下書きに残るので次に開けば続けられる)。
