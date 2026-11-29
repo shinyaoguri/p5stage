@@ -93,7 +93,7 @@ try {
             あるので、操作列には並ばない (#87 の段階 2-3)。 */}
       <div id="adopt-controls" />
       {/* 作品の主題 (Phase 5)。保存した作品にだけ付けられる。 */}
-      <div id="tags-controls" />
+      <div id="sketch-info-controls" />
       {/* 作品が使うアセット (Phase 3-4)。面そのものは画面の直下に置かれる。 */}
       <div id="assets" />
     </div>
@@ -147,9 +147,12 @@ try {
   } from "../scripts/sketch/visibility-change";
   import { generateProjectName } from "../scripts/sketch/project-name";
   import { SavePanel } from "../scripts/sketch/save-panel";
-  import { saveSketchTags } from "../scripts/sketch/save-tags";
+  import { saveSketchInfo } from "../scripts/sketch/save-sketch-info";
   import { SketchSaver } from "../scripts/sketch/sketch-saver";
-  import { TagsPanel } from "../scripts/sketch/tags-panel";
+  import {
+    EMPTY_SKETCH_INFO,
+    SketchInfoPanel,
+  } from "../scripts/sketch/sketch-info-panel";
   import { WorkMenu } from "../scripts/sketch/work-menu";
   import { ThumbnailUploader } from "../scripts/sketch/thumbnail-uploader";
   import { TitleSaver } from "../scripts/sketch/title-saver";
@@ -182,7 +185,7 @@ try {
   const draftHost = document.getElementById("draft-controls");
   const saveHost = document.getElementById("save-controls");
   const adoptHost = document.getElementById("adopt-controls");
-  const tagsHost = document.getElementById("tags-controls");
+  const infoHost = document.getElementById("sketch-info-controls");
   const assetsHost = document.getElementById("assets");
   const projectBarHost = document.getElementById("project-bar");
   const frozenHost = document.getElementById("frozen-host");
@@ -211,7 +214,7 @@ try {
       !draftHost ||
       !saveHost ||
       !adoptHost ||
-      !tagsHost ||
+      !infoHost ||
       !assetsHost ||
       !projectBarHost ||
       !frozenHost
@@ -446,20 +449,25 @@ try {
     });
 
     /**
-     * 作品の主題 (Phase 5)。付けたタグは `/tags/<tag>` に並ぶ。
+     * 作品の情報 (説明とタグ — Phase 5 / #85)。説明は作品ページと検索に、付けた
+     * タグは `/tags/<tag>` に効く。名前は画面上部の入力欄が持つので、ここには無い。
      *
      * 送り先は D1 だけで、Gist には持たせない (発見のための情報は p5stage のもの —
-     * ADR 0002)。書き先は器なので、**保存するまでは押せない**。
+     * ADR 0002)。書き先は器なので、**保存するまでは書けない**。
      */
-    const tagsPanel = new TagsPanel(tagsHost, {
-      onSave: async (tags) => {
+    const infoPanel = new SketchInfoPanel(infoHost, {
+      onSave: async (info) => {
         const current = saver.state.sketchId;
-        if (current === null) return "タグは保存した作品に付けられます";
+        if (current === null) return "作品の情報は保存した作品に書けます";
         if (saver.frozen) return FROZEN_MESSAGE;
-        return await saveSketchTags(current, tags);
+        return await saveSketchInfo(current, info);
       },
     });
-    tagsPanel.setTags(opened?.tags ?? []);
+    infoPanel.setInfo(
+      opened === null
+        ? EMPTY_SKETCH_INFO
+        : { description: opened.description, tags: opened.tags }
+    );
 
     // 保存は右上の操作列。**押す口はそちらへ揃える** — 中央は作品そのもの
     // (実行・名前・作品メニュー) の場所で、そこに混ぜると名前の一部のように読める。
@@ -479,9 +487,9 @@ try {
       getFiles: () => editor.getFiles(),
       onState: (state) => {
         savePanel.render(state);
-        // タグの書き先は器 (D1 の作品) で、Gist の有無とは別。器ができた時点で
-        // 付けられる。
-        tagsPanel.setSaved(state.sketchId !== null);
+        // 説明とタグの書き先は器 (D1 の作品) で、Gist の有無とは別。器ができた
+        // 時点で書ける。
+        infoPanel.setSaved(state.sketchId !== null);
         // 公開範囲も器のもの。器ができた時点で変えられる (#165)。
         visibilityItem.hidden = state.sketchId === null;
         // 器ができた時点で、その名前は正本に載っている。開き直しの往復を省く。
@@ -586,8 +594,8 @@ try {
       saver.detach();
       hideFrozen();
       clearSketchIdInUrl();
-      // タグは前の作品のもの。新しい作品には引き継がない (「新しいスケッチ」と同じ)。
-      tagsPanel.setTags([]);
+      // 説明とタグは前の作品のもの。新しい作品には引き継がない (「新しいスケッチ」と同じ)。
+      infoPanel.setInfo(EMPTY_SKETCH_INFO);
       projectBar.setName(title);
       // 下書きの持ち主を新しい作品 (まだ ID が無い) に付け替える。付け替えないと、
       // 開き直したときに凍結した作品の下書きとして扱われる。
@@ -669,7 +677,7 @@ try {
      * 押せる条件 (保存済みか・Gist が付いているか) はこれまでどおり各パネルが
      * 握る — 場所が変わっても「押せない操作を出したままにしない」線引きは同じ。
      */
-    workMenu.addItem(tagsPanel.menuItem);
+    workMenu.addItem(infoPanel.menuItem);
     workMenu.addItem(assetsPanel.menuItem);
     workMenu.addItem(visibilityItem);
     workMenu.addSeparator();
@@ -704,8 +712,9 @@ try {
         saver.adopt(adopted.sketchId, adopted.gist);
         hideFrozen();
         if (adopted.publicity !== null) setPublicity(adopted.publicity);
-        // 取り込みでできるのは新しい作品なので、前の作品のタグを引きずらせない。
-        tagsPanel.setTags([]);
+        // 取り込みでできるのは新しい作品なので、前の作品の説明とタグを引きずらせない。
+        // (Gist の description は名前の方に入る。作品の説明は空で始まる。)
+        infoPanel.setInfo(EMPTY_SKETCH_INFO);
         // 名前は Gist の description に入っていたもの。取り込んだ側で作り直すと、
         // 同じ作品が別の名前で並ぶ。読めなかったときだけ新しく振る。
         const adoptedName = adopted.title ?? generateProjectName();
@@ -840,8 +849,8 @@ try {
             visibility: settings.defaultVisibility,
             gistPublic: null,
           });
-          // タグも前の作品のもの。次に保存してできる作品には引き継がない。
-          tagsPanel.setTags([]);
+          // 説明とタグも前の作品のもの。次に保存してできる作品には引き継がない。
+          infoPanel.setInfo(EMPTY_SKETCH_INFO);
           clearSketchIdInUrl();
           showToast("下書きを破棄しました", "info");
           run();

@@ -485,11 +485,11 @@ export async function openAssets(page: Page): Promise<void> {
   await expect(assetsDrawer(page)).toBeVisible();
 }
 
-/** タグのダイアログを開く (開く口は作品メニューの中)。 */
-export async function openTags(page: Page): Promise<void> {
+/** 作品の情報 (説明とタグ) のダイアログを開く (開く口は作品メニューの中)。 */
+export async function openSketchInfo(page: Page): Promise<void> {
   await openWorkMenu(page);
-  await page.locator("#tags").click();
-  await expect(page.locator("#tags-dialog")).toBeVisible();
+  await page.locator("#sketch-info").click();
+  await expect(page.locator("#sketch-info-dialog")).toBeVisible();
 }
 
 /**
