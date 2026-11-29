@@ -51,7 +51,7 @@ export interface SaveState {
   readonly message: string | null;
 }
 
-/** 初回保存で決める値。公開範囲は**ここでしか決められない** (ADR 0010)。 */
+/** 初回保存で決める値。公開範囲は後から作品メニューでも変えられる (#165)。 */
 export interface SketchMeta {
   readonly title: string;
   readonly visibility: "public" | "unlisted";

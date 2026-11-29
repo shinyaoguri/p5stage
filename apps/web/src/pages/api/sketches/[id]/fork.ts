@@ -174,9 +174,9 @@ export const POST: APIRoute = async ({ params, request, url }) => {
     if (over !== null) return jsonError(409, "quota_exceeded", over);
   }
 
-  // 公開範囲は元に従う。fork では選べず (元が secret なら secret)、複製でも
-  // 揃える — 経路で挙動が変わると、利用者から見て同じ操作の結果が変わる。
-  const isPublic = parent.visibility === "public";
+  // 複製で作る Gist は常に secret (#165)。作品の公開範囲は親に揃える (下)。
+  // fork 経路の Gist は GitHub が元に従わせる (元が公開なら公開) ので選べない。
+  const isPublic = false;
 
   let content: GistContent;
   try {
@@ -234,11 +234,13 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       {
         title: parent.title,
         description: parent.description,
-        // **できた Gist に従う**。作成後は変えられない値なので (ADR 0010)、
-        // こちらの意図ではなくあちらの事実を写す。
-        visibility: content.isPublic ? "public" : "unlisted",
+        // **親に揃える** (#165)。公開範囲は Gist から切り離したので、できた Gist の
+        // 公開・secret に引きずられない。経路 (fork / 複製) で結果を変えない。
+        // 限定公開の親から公開の作品ができる (意図しない昇格) こともない。
+        visibility: parent.visibility,
       },
       content.id,
+      content.isPublic,
       Date.now(),
       lineage
     );

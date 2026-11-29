@@ -303,8 +303,8 @@ export interface CreateGistOptions {
   /**
    * 公開 Gist にするか。
    *
-   * **作成時にしか決められない**。GitHub は後から公開範囲を変えられないので、
-   * 作品の公開範囲もここで固定される (ADR 0010)。
+   * **作成時にしか決められない** (GitHub は後から secret に戻せない)。保存の口は
+   * 常に false で作り、作品の公開範囲は p5stage 側だけで持つ (#165 / ADR 0010 の補足)。
    */
   readonly isPublic: boolean;
 }

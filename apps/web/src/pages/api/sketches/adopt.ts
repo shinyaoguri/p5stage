@@ -148,6 +148,7 @@ export const POST: APIRoute = async ({ request, url }) => {
         visibility: decision.visibility,
       },
       content.id,
+      content.isPublic,
       Date.now()
     );
   } catch (error) {
