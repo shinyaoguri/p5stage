@@ -46,20 +46,31 @@ describe("planDelivery", () => {
     });
   });
 
-  it("tombstone が立っていれば GitHub を叩かない", () => {
+  it("tombstone が立っていれば GitHub を叩かず、最後の版を配り続ける", () => {
     // 消えたと分かっている Gist を閲覧のたびに叩き直すと、消費だけが増える。
+    // 凍結した作品の履歴は残す約束なので、写しがあればそれを出す (ADR 0025)。
     expect(planDelivery(sketch({ gistDeletedAt: NOW - 1 }), NOW)).toEqual({
       kind: "deleted",
+      revision: "cafe1234",
     });
   });
 
-  it("tombstone は写しが残っていても優先する", () => {
+  it("tombstone は確かめ直しより優先する (古くても GitHub に行かない)", () => {
     expect(
       planDelivery(
-        sketch({ gistDeletedAt: NOW - 1, currentRevision: "cafe1234" }),
+        sketch({ gistDeletedAt: NOW - 1, revisionCheckedAt: null }),
         NOW
       )
-    ).toEqual({ kind: "deleted" });
+    ).toEqual({ kind: "deleted", revision: "cafe1234" });
+  });
+
+  it("写しを一度も持てなかった凍結作品は、配る版が無い", () => {
+    expect(
+      planDelivery(
+        sketch({ gistDeletedAt: NOW - 1, currentRevision: null }),
+        NOW
+      )
+    ).toEqual({ kind: "deleted", revision: null });
   });
 
   it("ポインタが無ければ GitHub から埋める", () => {

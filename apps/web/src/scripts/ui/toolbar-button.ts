@@ -40,12 +40,6 @@ export const ICONS = {
     <polyline points="7 10 12 15 17 10"/>
     <line x1="12" y1="15" x2="12" y2="3"/>
   </svg>`,
-  /** 紐付けを外す (切れた鎖)。 */
-  unlink: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M15 7h3a5 5 0 0 1 4.24 7.66"/>
-    <path d="M9 17H6A5 5 0 0 1 6 7h1"/>
-    <line x1="3" y1="3" x2="21" y2="21"/>
-  </svg>`,
   /** 設定。 */
   settings: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="3"/>

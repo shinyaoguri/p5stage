@@ -14,17 +14,16 @@ import type { GistError } from "./gist";
 
 /**
  * @param notFound 404 だったときに返す応答。「Gist が無い」の意味が口によって違う
- *   ため差し替えられるようにしてある — 保存中なら「GitHub 側で消された」(作品はある
- *   ので 409)、取り込みなら「その URL の Gist が無い」(404)。
+ *   ため差し替えられるようにしてある — 取り込みなら「その URL の Gist が無い」(404)。
+ *   保存の口 (`files.ts`) は 404 をここへ渡さず、確かめ直したうえで作品を凍結する
+ *   (ADR 0025)。既定の応答はそこへ届かなかった 404 の受け皿。
  */
 export function fromGistError(
   error: GistError,
   notFound: Response = jsonError(
-    409,
-    "gist_missing",
-    // 作品はあるが Gist が無い = GitHub 側で消された。次の一手は切り離し (2-6) で、
-    // 保存し直すと新しい Gist ができる。
-    "GitHub 側で Gist が見つかりません。削除された可能性があります。「Gist を外す」と新しい Gist に保存し直せます"
+    502,
+    "github_unavailable",
+    "GitHub から Gist を読めませんでした"
   )
 ): Response {
   switch (error.kind) {

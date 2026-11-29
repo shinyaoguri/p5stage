@@ -56,6 +56,13 @@ export interface OpenedSketch {
    * 作品ページには出せない (エッジキャッシュを閲覧者全員と共有するため)。
    */
   readonly blockedRevision: string | null;
+  /**
+   * GitHub 上で Gist が消えて凍結した作品か (ADR 0025)。
+   *
+   * 凍結した作品の `files` は R2 に残る最後の版で、`gist` は null (消えた Gist への
+   * リンクを出させない)。エディタは読み取り専用で開き、新しいスケッチへ持ち出させる。
+   */
+  readonly frozen: boolean;
 }
 
 /** 作品を開けなかった理由。利用者に見せる文言にする。 */
@@ -100,6 +107,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       title?: string;
       deliveryBlockedAt?: number | null;
       deliveryBlockedRevision?: string | null;
+      gistDeletedAt?: number | null;
     } | null;
     tags?: unknown;
   };
@@ -122,6 +130,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       typeof blockedRevision === "string" && blockedRevision !== ""
         ? blockedRevision
         : null,
+    frozen: typeof body.sketch?.gistDeletedAt === "number",
   };
 }
 

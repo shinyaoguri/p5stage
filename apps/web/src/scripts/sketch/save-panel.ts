@@ -37,26 +37,10 @@ import "../../styles/save-panel.css";
 
 import { sketchPermalink } from "../../lib/sketches/content";
 import { formatSavedAt } from "../ui/format-saved-at";
-import { makeMenuItem, makeMenuLink } from "../ui/menu";
+import { makeMenuLink } from "../ui/menu";
 import { makeToolbarButton } from "../ui/toolbar-button";
 
 import type { SaveState, SketchMeta } from "./sketch-saver";
-
-/**
- * 切り離しの確認文。
- *
- * **削除ではないこと**を最初の行に置く。「外す」も「切り離す」も、消えるのだと
- * 読まれうる語なので、押す前に打ち消しておく必要がある。作品ページから中身が
- * 消えること (ADR 0012) も、知らずに押すと取り返しの付かない驚きになる。
- */
-const DETACH_CONFIRM = [
-  "この作品と Gist の紐付けを外します (どちらも削除しません)。",
-  "",
-  "・GitHub の Gist はそのまま残ります",
-  "・この作品もエディタの中身もそのまま残ります",
-  "・作品ページは「まだ保存されていません」に戻ります",
-  "・次に保存すると新しい Gist が作られます",
-].join("\n");
 
 function describe(state: SaveState): string {
   switch (state.status) {
@@ -72,6 +56,8 @@ function describe(state: SaveState): string {
         : `保存しました (${formatSavedAt(state.savedAt)})`;
     case "error":
       return state.message ?? "保存できませんでした";
+    case "frozen":
+      return "Gist が削除されたため保存できません";
   }
 }
 
@@ -83,8 +69,6 @@ export interface SavePanelOptions {
    * 保存のたびに聞き直すと同じことを 2 か所で決めることになる。
    */
   onSave(visibility: SketchMeta["visibility"] | null): void;
-  /** 切り離しが確認された (Phase 2-6)。 */
-  onDetach(): void;
   /**
    * 初回に作るときの公開範囲 (#87 の段階 5)。
    *
@@ -97,19 +81,16 @@ export interface SavePanelOptions {
 export class SavePanel {
   readonly #host: HTMLElement;
   readonly #onSave: SavePanelOptions["onSave"];
-  readonly #onDetach: SavePanelOptions["onDetach"];
   readonly #button: HTMLButtonElement;
   readonly #status: HTMLElement;
   readonly #link: HTMLAnchorElement;
   readonly #pageLink: HTMLAnchorElement;
-  readonly #detach: HTMLButtonElement;
   readonly #getVisibility: SavePanelOptions["getVisibility"];
   #state: SaveState | null = null;
 
   constructor(host: HTMLElement, options: SavePanelOptions) {
     this.#host = host;
     this.#onSave = options.onSave;
-    this.#onDetach = options.onDetach;
     this.#getVisibility = options.getVisibility;
     this.#host.classList.add("save-panel");
 
@@ -153,21 +134,8 @@ export class SavePanel {
     });
     this.#pageLink.hidden = true;
 
-    // 正本を差し替える口 (Phase 2-6)。GitHub 側で Gist を消してしまった作品を
-    // 作り直す道でもあるので、Gist が付いている間はいつでも押せる場所に置く。
-    this.#detach = makeMenuItem({
-      id: "detach",
-      icon: "unlink",
-      label: "Gist を外す",
-      onClick: () => {
-        if (!window.confirm(DETACH_CONFIRM)) return;
-        this.#onDetach();
-      },
-    });
-    this.#detach.hidden = true;
-
     // 器に残るのは保存そのものと、その状態を支援技術へ渡す文字だけ。
-    // 作品の置き場へ行く 3 つ (作品ページ・Gist・切り離し) は作品メニューへ移した。
+    // 作品の置き場へ行く 2 つ (作品ページ・Gist) は作品メニューへ移した。
     for (const node of [this.#status, this.#button]) {
       this.#host.appendChild(node);
     }
@@ -180,7 +148,7 @@ export class SavePanel {
    * 出したままにしない、という線引きは場所が変わっても同じ。
    */
   get menuItems(): HTMLElement[] {
-    return [this.#pageLink, this.#link, this.#detach];
+    return [this.#pageLink, this.#link];
   }
 
   /** 状態を描き直す。 */
@@ -188,12 +156,14 @@ export class SavePanel {
     this.#state = state;
     // 見た目 (色とドット) は CSS が属性から決める。E2E も意匠ではなくこちらを見る。
     this.#button.dataset.saveStatus = state.status;
-    // **Gist に載っているかどうかは status とは別の軸** (#87 の段階 4)。保存済みでも
-    // 切り離せば載っていない状態になるし、未保存の変更があっても前の版は載っている。
+    // **Gist に載っているかどうかは status とは別の軸** (#87 の段階 4)。未保存の変更が
+    // あっても前の版は載っているし、凍結した作品はもう載っていない (ADR 0025)。
     this.#button.dataset.gist = state.gist === null ? "none" : "present";
     // 名前は「保存」のまま動かさない。状態は `aria-describedby` の先が持つ。
     this.#status.textContent = describe(state);
-    this.#button.disabled = state.status === "saving";
+    // 凍結した作品は押しても何も起きない。押せる形のまま置くと「保存できる」と読める。
+    this.#button.disabled =
+      state.status === "saving" || state.status === "frozen";
 
     // 作品ページは Gist より先に成立する (器ができた時点で URL が決まる)。
     // 中身がまだ無い状態でも「まだ保存されていません」と出るので、出したままでよい。
@@ -203,9 +173,6 @@ export class SavePanel {
       this.#pageLink.hidden = false;
       this.#pageLink.href = sketchPermalink(state.sketchId);
     }
-
-    // 切り離せるのは正本が付いている間だけ。付いていなければ操作そのものが無い。
-    this.#detach.hidden = state.gist === null;
 
     if (state.gist === null) {
       this.#link.hidden = true;

@@ -49,6 +49,8 @@ export class SketchActions {
   readonly #past: boolean;
   /** 公開作品か。フォークの断り書きに使う。 */
   readonly #isPublic: boolean;
+  /** Gist が消えて凍結した作品 (ADR 0025)。続きは作れない。 */
+  readonly #frozen: boolean;
   #forkDialog: ForkDialog | null = null;
 
   constructor(root: HTMLElement, host: HTMLElement) {
@@ -56,6 +58,7 @@ export class SketchActions {
     this.#sketchId = root.dataset.sketchId ?? "";
     this.#past = root.dataset.past === "1";
     this.#isPublic = root.dataset.visibility === "public";
+    this.#frozen = root.dataset.frozen === "1";
 
     const ownerId = Number(root.dataset.ownerId);
     this.#ownerId = Number.isSafeInteger(ownerId) ? ownerId : null;
@@ -73,8 +76,12 @@ export class SketchActions {
        * 派生は版を選べず、**必ず最新から**分かれる (fork API の制約に合わせて
        * 複製の側も揃えてある — #44)。`?rev=` を指定して見ている人にボタンを
        * 出すと、押した結果が見ているものと違うことになる。
+       *
+       * 凍結した作品でも出さない。続きを作らない決まりで、複製の元の Gist も無い。
        */
-      if (!this.#past) this.#host.appendChild(this.#forkButton(own));
+      if (!this.#past && !this.#frozen) {
+        this.#host.appendChild(this.#forkButton(own));
+      }
     }
     /*
      * 引き終えたことを DOM に出す (`AccountPanel` と同じ印)。

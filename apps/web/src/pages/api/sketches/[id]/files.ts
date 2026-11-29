@@ -7,6 +7,10 @@
  * **どちらも所有者に限る**。閲覧者への配信は別経路 (D1 のポインタ → R2 の不変
  * オブジェクト — ADR 0011) が受け持つ。ここを匿名に開けると、閲覧のたびに
  * GitHub を叩く形に戻ってしまう。
+ *
+ * **Gist が GitHub 側で消えた作品は凍結する** (ADR 0025)。消えたと確定したら印を立て、
+ * 以後の保存は GitHub へ行かずに 409 `gist_deleted` で断る。読み込みは R2 に残る
+ * 最後の版を返す (エディタはそれを読み取り専用で見せ、新しいスケッチへ持ち出させる)。
  */
 
 import { env } from "cloudflare:workers";
@@ -30,6 +34,10 @@ import {
   updateGist,
   type GistRevision,
 } from "../../../../lib/github/gist";
+import {
+  confirmGistGone,
+  isGistNotFound,
+} from "../../../../lib/github/gist-gone";
 import { fromGistError } from "../../../../lib/github/gist-http";
 import {
   jsonError,
@@ -46,11 +54,13 @@ import {
 import { githubOrigins } from "../../../../lib/session/context";
 import { isSketchId } from "../../../../lib/sketches/id";
 import { publishRevision } from "../../../../lib/sketches/publish";
+import { getRevision } from "../../../../lib/sketches/revision-store";
 import type { Sketch } from "../../../../lib/sketches/sketch";
 import {
   attachGist,
   getSketch,
   listTagsForSketch,
+  markGistDeleted,
   touchSketch,
 } from "../../../../lib/sketches/store";
 
@@ -59,6 +69,42 @@ export const prerender = false;
 /** 見つからない。**他人のものだった場合もこれを返す** (存在を漏らさない)。 */
 function notFound(): Response {
   return jsonError(404, "not_found", "作品が見つかりません");
+}
+
+/** 凍結した作品への保存を断る。GitHub には行かない。 */
+function gistDeleted(): Response {
+  return jsonError(
+    409,
+    "gist_deleted",
+    "GitHub 上で Gist が削除されたため、この作品はもう編集できません。続けるには新しいスケッチを作ってください"
+  );
+}
+
+/**
+ * 404 を受けた。もう一度取りに行って、本当に消えていれば作品を凍結する。
+ *
+ * 凍結したら true。確かめ直しで読めた・別の理由で失敗したなら false で、
+ * そのときは「今は GitHub に届かない」として扱う (凍結は取り消せないので慎重に倒す)。
+ */
+async function freezeIfGone(
+  apiOrigin: string,
+  token: string,
+  sketch: Sketch,
+  gistId: string
+): Promise<boolean> {
+  const gone = await confirmGistGone(() => fetchGist(apiOrigin, token, gistId));
+  if (!gone) return false;
+  await markGistDeleted(env.DB, sketch.id, Date.now());
+  return true;
+}
+
+/** 凍結の確定に至らなかった 404。いまは GitHub に届かないものとして返す。 */
+function gistUnreachable(): Response {
+  return jsonError(
+    502,
+    "github_unavailable",
+    "GitHub から Gist を読めませんでした。少し時間をおいて保存し直してください"
+  );
 }
 
 function noStore(body: unknown, status = 200): Response {
@@ -219,6 +265,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
 
   const sketch = await ownedSketch(id, auth.session.user.id);
   if (sketch === null) return notFound();
+  if (sketch.gistDeletedAt !== null) return gistDeleted();
 
   const manifest = await checkManifestOwnership(
     auth.session.user.id,
@@ -268,10 +315,33 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
     );
     return noStore({ sketch, gist: revision, published });
   } catch (error) {
+    if (isGistNotFound(error) && sketch.gistId !== null) {
+      const frozen = await freezeIfGone(
+        apiOrigin,
+        auth.session.token,
+        sketch,
+        sketch.gistId
+      );
+      return frozen ? gistDeleted() : gistUnreachable();
+    }
     if (error instanceof GistError) return fromGistError(error);
     throw error;
   }
 };
+
+/**
+ * 凍結した作品の中身。R2 に残る最後の版を返す。
+ *
+ * `gist` は返さない (もう存在しない Gist へのリンクを出させない)。写しが無ければ
+ * `files` も null になるが、凍結は `sketch.gistDeletedAt` が伝える。
+ */
+async function frozenContent(sketch: Sketch, tags: readonly string[]) {
+  const files =
+    sketch.gistId !== null && sketch.currentRevision !== null
+      ? await getRevision(env.CONTENT, sketch.gistId, sketch.currentRevision)
+      : null;
+  return noStore({ sketch, tags, gist: null, files, truncated: [] });
+}
 
 export const GET: APIRoute = async ({ request, params }) => {
   const auth = await requireSession(request, Date.now());
@@ -292,9 +362,12 @@ export const GET: APIRoute = async ({ request, params }) => {
     return noStore({ sketch, tags, gist: null, files: null, truncated: [] });
   }
 
+  if (sketch.gistDeletedAt !== null) return frozenContent(sketch, tags);
+
+  const apiOrigin = githubOrigins().api;
   try {
     const content = await fetchGist(
-      githubOrigins().api,
+      apiOrigin,
       auth.session.token,
       sketch.gistId
     );
@@ -308,6 +381,16 @@ export const GET: APIRoute = async ({ request, params }) => {
       truncated: content.truncated,
     });
   } catch (error) {
+    if (isGistNotFound(error)) {
+      const frozen = await freezeIfGone(
+        apiOrigin,
+        auth.session.token,
+        sketch,
+        sketch.gistId
+      );
+      if (!frozen) return gistUnreachable();
+      return frozenContent({ ...sketch, gistDeletedAt: Date.now() }, tags);
+    }
     if (error instanceof GistError) return fromGistError(error);
     throw error;
   }

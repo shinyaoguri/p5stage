@@ -290,9 +290,9 @@ function beforeClause(before: PageCursor | null): {
  * 公開作品を新しい順に、作者ごと引く (Phase 5 の新着ギャラリー)。
  *
  * `visibility` を先頭に置いた `sketches_public` インデックス (0002) に乗る形。
- * **開けない作品は並べない** — 未保存 (`current_revision IS NULL`) と、GitHub 側で
- * 消された印の付いたもの (`gist_deleted_at`) は、開いても中身が出ないので
- * 一覧に見せても 404 の入口が増えるだけ。
+ * **開けない作品と止まった作品は並べない** — 未保存 (`current_revision IS NULL`) は
+ * 開いても中身が出ない。GitHub 側で消されて凍結した作品 (`gist_deleted_at`) は
+ * 最後の版を見せ続けるが (ADR 0025)、もう更新されないので新着として探す対象にしない。
  */
 export async function listPublicSketches(
   db: D1Database,
@@ -458,9 +458,10 @@ export async function touchSketch(
 /**
  * Gist を紐付ける。
  *
- * 既に紐付いている作品は上書きしない。付け替えは detach を経由させたいので、
- * ここは「まだ無いときだけ書く」に限る。**別タブが先に紐付けていたときに
- * 気付ける**ようにもなっている (false が返る)。
+ * 既に紐付いている作品は上書きしない。**作品と Gist は生涯 1 対 1** で、付け替える
+ * 道は無い (切り離しは ADR 0025 で廃止した。Gist が消えた作品は凍結する)。
+ * 「まだ無いときだけ書く」ので、**別タブが先に紐付けていたときに気付ける**ように
+ * もなっている (false が返る)。
  */
 export async function attachGist(
   db: D1Database,
@@ -481,51 +482,16 @@ export async function attachGist(
 }
 
 /**
- * 作品を Gist から切り離す (Phase 2-6 / ADR 0012)。
- *
- * **配信のポインタも一緒に落とす**。切り離した中身を閲覧者に配り続けると、
- * 「切り離した」が閲覧者から見て何も起きていないのと同じになる。作品ページは
- * 「まだ保存されていません」に戻り、次の保存で新しい Gist ができて復活する。
- *
- * tombstone も外す。「作者が GitHub 側で消した」という事実は、その Gist に付いて
- * いたもので、切り離した後の作品には掛からない。
- *
- * サムネイルの指す版も落とす。R2 のキーは `thumbs/<gistId>/<revision>.png` なので
- * (ADR 0019)、Gist が外れた時点でその版はもうこの作品の絵ではない。
- *
- * GitHub には何もしない。利用者の Gist は利用者のもので、こちらが消す筋合いは無い。
- */
-export async function detachGist(
-  db: D1Database,
-  id: string,
-  ownerId: number,
-  now: number
-): Promise<Sketch | null> {
-  const result = await db
-    .prepare(
-      `UPDATE sketches
-          SET gist_id = NULL, current_revision = NULL, revision_etag = NULL,
-              revision_checked_at = NULL, gist_deleted_at = NULL,
-              thumbnail_revision = NULL, updated_at = ?
-        WHERE id = ? AND owner_id = ? AND gist_id IS NOT NULL`
-    )
-    .bind(now, id, ownerId)
-    .run();
-
-  // 0 行なら「無い」「他人のもの」「既に切り離されている」。呼び出し側の扱いは同じ。
-  if (result.meta.changes === 0) return null;
-  return getSketch(db, id);
-}
-
-/**
  * 配信するリビジョンを進める (ADR 0011)。
  *
  * 所有者で絞らない。**これは持ち主が決める値ではなく、GitHub にある事実の写し**で、
  * 保存経路だけでなく閲覧時の再検証からも書かれる (そこにログイン中の人はいない)。
  * 書き換えの入口は id を自分で引き当てた経路に限られる。
  *
- * tombstone も一緒に外す。消えたと判断した Gist が読めたなら、その判断は誤りだった
- * (作者が復元した・一時的な 404 だった) ことになる。
+ * **凍結した作品 (tombstone) では進めない** (ADR 0025)。消えたと確定した作品は
+ * 最後の版で止まり、戻らない。確定は 404 を 2 回見てから (`confirmGistGone`) なので、
+ * 一時的な 404 で凍ることはない。以前はここで tombstone を外していたが、凍結を
+ * 取り消せない判断にしたので、版が進む口からも外さない。
  */
 export async function setCurrentRevision(
   db: D1Database,
@@ -537,9 +503,8 @@ export async function setCurrentRevision(
   await db
     .prepare(
       `UPDATE sketches
-          SET current_revision = ?, revision_etag = ?, revision_checked_at = ?,
-              gist_deleted_at = NULL
-        WHERE id = ?`
+          SET current_revision = ?, revision_etag = ?, revision_checked_at = ?
+        WHERE id = ? AND gist_deleted_at IS NULL`
     )
     .bind(revision, etag, now, id)
     .run();

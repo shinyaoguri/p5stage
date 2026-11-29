@@ -394,6 +394,21 @@ export class CodeEditor {
     this.#editor.focus();
   }
 
+  /**
+   * 書き換えを止める / 戻す (ADR 0025 の凍結)。
+   *
+   * 読むこと・選ぶこと・写すことはできる。打とうとすると Monaco が `message` を出す。
+   * `applySettings` の `updateOptions` はここで決めた値に触れない (渡すキーだけを
+   * 書き換える) ので、設定を変えても読み取り専用は外れない。
+   */
+  setReadOnly(readOnly: boolean, message?: string): void {
+    this.#editor.updateOptions({
+      readOnly,
+      readOnlyMessage:
+        readOnly && message !== undefined ? { value: message } : undefined,
+    });
+  }
+
   dispose(): void {
     for (const disposable of this.#disposables) disposable.dispose();
     this.#editor.dispose();

@@ -69,6 +69,16 @@ describe("planThumbnailUpload", () => {
     expect(isThumbnailRejection(plan) && plan.code).toBe("unsaved");
   });
 
+  it("Gist が消えて凍結した作品には置けない (配信中の版でも)", () => {
+    const plan = planThumbnailUpload(
+      sketch({ gistDeletedAt: 1 }),
+      OWNER_ID,
+      REVISION,
+      "image/png"
+    );
+    expect(isThumbnailRejection(plan) && plan.code).toBe("gist_deleted");
+  });
+
   it("配信中でない版は断る (撮った絵と作品がずれる)", () => {
     const plan = planThumbnailUpload(
       sketch(),

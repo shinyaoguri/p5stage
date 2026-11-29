@@ -101,6 +101,16 @@ export const POST: APIRoute = async ({ params, request, url }) => {
     );
   }
 
+  // Gist が消えて凍結した作品 (ADR 0025)。続きは作れない決まりで、複製の元も
+  // GitHub にもう無い。GitHub へ聞きに行く前に断る。
+  if (parent.gistDeletedAt !== null) {
+    return jsonError(
+      409,
+      "gist_deleted",
+      "この作品の Gist は削除されたため、フォークできません"
+    );
+  }
+
   let source: GistContent;
   try {
     // 読むのは閲覧者のトークン。公開 Gist も secret gist も、ID を知っていれば

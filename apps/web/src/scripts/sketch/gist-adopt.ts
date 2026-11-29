@@ -83,25 +83,3 @@ export async function adoptGist(ref: string): Promise<AdoptedSketch> {
     title: typeof title === "string" && title !== "" ? title : null,
   };
 }
-
-/** 作品を Gist から切り離す。失敗したら理由を持って投げる。 */
-export async function detachSketchGist(sketchId: string): Promise<void> {
-  let response: Response;
-  try {
-    response = await fetch(
-      `/api/sketches/${encodeURIComponent(sketchId)}/detach`,
-      { method: "POST", headers: { "Content-Type": "application/json" } }
-    );
-  } catch {
-    throw new GistAdoptError("切り離せませんでした。接続を確認してください");
-  }
-
-  if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as {
-      message?: string;
-    };
-    throw new GistAdoptError(
-      body.message ?? `切り離せませんでした (${response.status})`
-    );
-  }
-}
