@@ -12,6 +12,7 @@ p5.js スケッチの開発・共有プラットフォーム (OpenProcessing.org
 ```bash
 npm run lint          # ESLint
 npm run format:check  # Prettier
+npm run check:numbering # ADR・マイグレーションの番号の重なり (並行 PR のマージで起きる)
 npm run typecheck     # wrangler types → 各ワークスペースの型検査
 npm test              # Vitest (DOM に依存しない純ロジック)
 npm run build         # 全ワークスペースのビルド

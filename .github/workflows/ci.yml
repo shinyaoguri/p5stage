@@ -49,6 +49,8 @@ jobs:
       - run: ./scripts/npm-ci.sh
       - run: npm run lint
       - run: npm run format:check
+      # ADR とマイグレーションの番号の重なり (並行 PR のマージで起きる)
+      - run: npm run check:numbering
       # typecheck は wrangler types で worker-configuration.d.ts を生成してから走る
       - run: npm run typecheck
       - run: npm test
