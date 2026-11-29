@@ -17,6 +17,11 @@
 import "../../styles/sketch-actions.css";
 
 import { editorPath } from "../../lib/sketches/content";
+import {
+  DELETE_CONFIRM,
+  deleteSketch,
+  DeleteSketchError,
+} from "./delete-sketch";
 import { ForkDialog } from "./fork-dialog";
 import { ForkError, forkSketch } from "./fork-sketch";
 
@@ -49,7 +54,7 @@ export class SketchActions {
   readonly #past: boolean;
   /** 公開作品か。フォークの断り書きに使う。 */
   readonly #isPublic: boolean;
-  /** Gist が消えて凍結した作品 (ADR 0025)。続きは作れない。 */
+  /** Gist が消えて凍結した作品 (ADR 0026)。続きは作れない。 */
   readonly #frozen: boolean;
   #forkDialog: ForkDialog | null = null;
 
@@ -82,6 +87,8 @@ export class SketchActions {
       if (!this.#past && !this.#frozen) {
         this.#host.appendChild(this.#forkButton(own));
       }
+      // 凍結した作品は作者が消せる (#165 / ADR 0026)。凍結していない作品は消せない。
+      if (own && this.#frozen) this.#host.appendChild(this.#deleteButton());
     }
     /*
      * 引き終えたことを DOM に出す (`AccountPanel` と同じ印)。
@@ -124,6 +131,33 @@ export class SketchActions {
       isPublic: this.#isPublic,
     });
     this.#forkDialog.open();
+  }
+
+  /** 凍結した作品を消すボタン。確認を挟み、消えたら作者のページへ移る。 */
+  #deleteButton(): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sketch-action";
+    button.id = "sketch-delete-button";
+    button.textContent = "この作品を削除";
+    button.addEventListener("click", () => {
+      if (!window.confirm(DELETE_CONFIRM)) return;
+      button.disabled = true;
+      deleteSketch(this.#sketchId).then(
+        (next) => {
+          window.location.href = next;
+        },
+        (error: unknown) => {
+          button.disabled = false;
+          window.alert(
+            error instanceof DeleteSketchError
+              ? error.message
+              : "削除できませんでした"
+          );
+        }
+      );
+    });
+    return button;
   }
 
   /** フォークして、できた作品をエディタで開く。失敗なら文言を返す。 */

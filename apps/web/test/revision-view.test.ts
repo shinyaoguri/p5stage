@@ -95,7 +95,7 @@ describe("planRevisionView", () => {
   });
 
   it("作者が Gist を消して凍結した作品でも過去の版を開ける", () => {
-    // 凍結しても履歴は残す (ADR 0025)。
+    // 凍結しても履歴は残す (ADR 0026)。
     expect(planRevisionView(sketch({ gistDeletedAt: NOW - 1 }), PAST)).toEqual({
       kind: "past",
       revision: PAST,

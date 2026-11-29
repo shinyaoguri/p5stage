@@ -16,7 +16,7 @@ import type { GistError } from "./gist";
  * @param notFound 404 だったときに返す応答。「Gist が無い」の意味が口によって違う
  *   ため差し替えられるようにしてある — 取り込みなら「その URL の Gist が無い」(404)。
  *   保存の口 (`files.ts`) は 404 をここへ渡さず、確かめ直したうえで作品を凍結する
- *   (ADR 0025)。既定の応答はそこへ届かなかった 404 の受け皿。
+ *   (ADR 0026)。既定の応答はそこへ届かなかった 404 の受け皿。
  */
 export function fromGistError(
   error: GistError,

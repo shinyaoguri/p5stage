@@ -50,7 +50,7 @@ export type RevisionView =
  * (未保存) ときだけ。過去に切り離された作品も、今は Gist が付いていないのでここに入る。
  *
  * 作者が GitHub 側で消した作品 (tombstone) は**過去の版も開ける**。凍結しても作品の
- * 履歴は残すと決めた (ADR 0025)。台帳と写しは `gist_id` を鍵にしているが、切り離しを
+ * 履歴は残すと決めた (ADR 0026)。台帳と写しは `gist_id` を鍵にしているが、切り離しを
  * 廃止したので作品と Gist は生涯 1 対 1 で、Gist の履歴がそのまま作品の履歴になる。
  */
 export function planRevisionView(

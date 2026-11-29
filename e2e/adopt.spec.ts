@@ -5,7 +5,7 @@
  * 不備をその場で返すか。
  *
  * 取り込みが成立するところまでは `flow.spec.ts` が踏む (Phase 2-7)。切り離し
- * (「Gist を外す」) は ADR 0025 で廃止した。
+ * (「Gist を外す」) は ADR 0026 で廃止した。
  */
 
 import { expect, test } from "@playwright/test";

@@ -251,7 +251,7 @@ describe("別の作品へ切り替えたとき", () => {
   });
 });
 
-describe("Gist が消えて凍結したとき (ADR 0025)", () => {
+describe("Gist が消えて凍結したとき (ADR 0026)", () => {
   const deleted = () =>
     Response.json(
       { error: "gist_deleted", message: "この作品はもう編集できません" },

@@ -340,7 +340,7 @@ export interface RefererSketch {
  * 自分のクォータを縛るのは筋が違う。
  *
  * 過去に切り離された作品も出てこない (切り離しは `gist_id` と `current_revision` を
- * 両方落としていたので、結合が成立しない — 切り離しは ADR 0025 で廃止)。
+ * 両方落としていたので、結合が成立しない — 切り離しは ADR 0026 で廃止)。
  */
 export async function sketchesUsingBlob(
   db: D1Database,

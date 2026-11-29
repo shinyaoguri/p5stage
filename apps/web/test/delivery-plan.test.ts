@@ -48,7 +48,7 @@ describe("planDelivery", () => {
 
   it("tombstone が立っていれば GitHub を叩かず、最後の版を配り続ける", () => {
     // 消えたと分かっている Gist を閲覧のたびに叩き直すと、消費だけが増える。
-    // 凍結した作品の履歴は残す約束なので、写しがあればそれを出す (ADR 0025)。
+    // 凍結した作品の履歴は残す約束なので、写しがあればそれを出す (ADR 0026)。
     expect(planDelivery(sketch({ gistDeletedAt: NOW - 1 }), NOW)).toEqual({
       kind: "deleted",
       revision: "cafe1234",

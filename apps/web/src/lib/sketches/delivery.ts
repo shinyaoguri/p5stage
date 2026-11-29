@@ -42,7 +42,7 @@ import {
 /** 閲覧画面に渡す中身。 */
 export type SketchContent =
   | { readonly kind: "unsaved" }
-  /** Gist が消えて凍結し、配れる写しも無い (ADR 0025)。写しがあれば `ready` で出す。 */
+  /** Gist が消えて凍結し、配れる写しも無い (ADR 0026)。写しがあれば `ready` で出す。 */
   | { readonly kind: "deleted" }
   | {
       readonly kind: "ready";
@@ -138,7 +138,7 @@ async function fill(sketch: Sketch, gistId: string): Promise<SketchContent> {
  *
  * 304 なら時計だけ進める (レート制限は消費していない)。変わっていれば新しい
  * リビジョンを書いてポインタを進める。消えていれば、もう一度確かめてから
- * tombstone を立てる (凍結は取り消せないので 1 回の 404 では決めない — ADR 0025)。
+ * tombstone を立てる (凍結は取り消せないので 1 回の 404 では決めない — ADR 0026)。
  */
 async function revalidate(sketch: Sketch, now: number): Promise<void> {
   if (sketch.gistId === null) return;
