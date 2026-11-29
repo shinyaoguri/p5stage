@@ -441,7 +441,7 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
     ],
   },
   { title: "再実行の演出", keys: ["transitionId", "transitionMs"] },
-  // 透過エディタの下のスケッチへマウスの動きを届けるか (ADR 0027)。マウスに
+  // 透過エディタの下のスケッチへマウスの動きを届けるか (ADR 0028)。マウスに
   // 反応して描き足すスケッチでは、コードを書く手の動きまで絵に残るので切れるようにする。
   { title: "スケッチへの入力", keys: ["pointerToSketch"] },
   // 保存のたびに尋ねる代わりに、ここで 1 度決める (#87 の段階 5)。

@@ -22,7 +22,7 @@ import { clampTransitionMs, isTransitionId } from "./transitions";
  *
  * 2: 実行の指示にアセットの URL 表を載せた (ADR 0014)。
  * 3: サムネイルの取得を足した (`capture` / `thumbnail` — ADR 0019)。
- * 4: エディタ上のマウスの位置をスケッチへ渡す口を足した (`pointer` — ADR 0027)。
+ * 4: エディタ上のマウスの位置をスケッチへ渡す口を足した (`pointer` — ADR 0028)。
  */
 export const PROTOCOL_VERSION = 4;
 
@@ -107,7 +107,7 @@ export type HostMessage =
    */
   | { readonly type: "capture"; readonly gen: number }
   /**
-   * エディタ上でマウスが動いた (ADR 0027)。座標は**ランナー文書の左上を原点**とする
+   * エディタ上でマウスが動いた (ADR 0028)。座標は**ランナー文書の左上を原点**とする
    * CSS ピクセル。
    *
    * 透過エディタが実行面を覆っているため、そのままではスケッチにマウスが届かない。

@@ -26,7 +26,7 @@ canvastage 移植の中核。保存機能なしで「書いて実行できる」
 
 - code-editor (透過 Monaco + テーマ) / preview (iframe ダブルバッファ + console / input の 2 ブリッジ) / transitions / settings の移植。
   input はグローバル変数への代入をやめ、エディタ上のマウスの**移動だけ**をランナーが
-  合成イベントとしてスケッチへ届ける → **ADR 0027**
+  合成イベントとしてスケッチへ届ける → **ADR 0028**
 - **実行 iframe を別オリジン配信に載せ替え** (canvastage の same-origin 設計は踏襲しない。
   postMessage + origin 検証、sandbox 属性の確定) → **ADR 0007**
 - マルチファイル対応 (既定 3 ファイル + 任意テキストファイルの追加・削除。Monaco はファイルごとにモデルを分け undo 履歴を独立させる)
