@@ -27,6 +27,17 @@ async function deletePrefix(bucket: R2Bucket, prefix: string): Promise<void> {
 }
 
 /**
+ * Gist の下にある R2 を全部消す (写しとサムネイル)。失敗したら投げる。
+ *
+ * 削除した作品 (ここ) と、どの作品からも引けなくなった Gist の回収
+ * (`orphan-gists.ts` — #169) の 2 か所が使う。
+ */
+export async function deleteGistContent(gistId: string): Promise<void> {
+  await deletePrefix(env.CONTENT, `${REVISION_KEY_PREFIX}${gistId}/`);
+  await deletePrefix(env.CONTENT, `${THUMBNAIL_KEY_PREFIX}${gistId}/`);
+}
+
+/**
  * 作品の R2 を消し、済んだ印を立てる。失敗したら投げる (印は立たず、Cron が拾い直す)。
  *
  * Gist が一度も付かなかった作品 (`gistId` が null) には消すものが無い。凍結した作品
@@ -36,10 +47,7 @@ export async function purgeSketchContent(
   sketchId: string,
   gistId: string | null
 ): Promise<void> {
-  if (gistId !== null) {
-    await deletePrefix(env.CONTENT, `${REVISION_KEY_PREFIX}${gistId}/`);
-    await deletePrefix(env.CONTENT, `${THUMBNAIL_KEY_PREFIX}${gistId}/`);
-  }
+  if (gistId !== null) await deleteGistContent(gistId);
   await markContentPurged(env.DB, sketchId, Date.now());
 }
 
