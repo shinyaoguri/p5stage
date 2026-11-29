@@ -36,6 +36,7 @@ interface SketchRow {
   readonly forked_from_sketch_id: string | null;
   readonly forked_from_revision: string | null;
   readonly thumbnail_revision: string | null;
+  readonly gist_public: number | null;
 }
 
 interface SketchWithOwnerRow extends SketchRow {
@@ -61,6 +62,7 @@ const COLUMN_NAMES = [
   "forked_from_sketch_id",
   "forked_from_revision",
   "thumbnail_revision",
+  "gist_public",
 ] as const;
 
 const COLUMNS = COLUMN_NAMES.join(", ");
@@ -88,6 +90,7 @@ function toSketch(row: SketchRow): Sketch {
     forkedFromSketchId: row.forked_from_sketch_id,
     forkedFromRevision: row.forked_from_revision,
     thumbnailRevision: row.thumbnail_revision,
+    gistPublic: row.gist_public === null ? null : row.gist_public === 1,
   };
 }
 
@@ -135,6 +138,7 @@ export async function createSketch(
     forkedFromSketchId: null,
     forkedFromRevision: null,
     thumbnailRevision: null,
+    gistPublic: null,
   };
 }
 
@@ -150,12 +154,15 @@ export async function createSketch(
  * フォーク (Phase 4-3) も同じ形で収まる。あちらは GitHub 側に新しい Gist ができて
  * いる点だけが違い、「既にある Gist を正本として作品を作る」ことに変わりはない。
  * 系譜を持つのはそのときだけなので `lineage` は省略できる。
+ *
+ * `gistPublic` はその Gist が公開かという GitHub 側の事実 (`visibility` とは別 — #165)。
  */
 export async function createSketchFromGist(
   db: D1Database,
   ownerId: number,
   input: SketchInput,
   gistId: string,
+  gistPublic: boolean,
   now: number,
   lineage: SketchLineage | null = null
 ): Promise<Sketch> {
@@ -167,8 +174,8 @@ export async function createSketchFromGist(
     .prepare(
       `INSERT INTO sketches
          (id, owner_id, gist_id, title, description, visibility, created_at, updated_at,
-          forked_from_sketch_id, forked_from_revision)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          forked_from_sketch_id, forked_from_revision, gist_public)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       id,
@@ -180,7 +187,8 @@ export async function createSketchFromGist(
       now,
       now,
       forkedFromSketchId,
-      forkedFromRevision
+      forkedFromRevision,
+      gistPublic ? 1 : 0
     )
     .run();
 
@@ -202,6 +210,7 @@ export async function createSketchFromGist(
     forkedFromSketchId,
     forkedFromRevision,
     thumbnailRevision: null,
+    gistPublic,
   };
 }
 
@@ -468,6 +477,8 @@ export async function touchSketch(
  * 道は無い (切り離しは ADR 0026 で廃止した。Gist が消えた作品は凍結する)。
  * 「まだ無いときだけ書く」ので、**別タブが先に紐付けていたときに気付ける**ように
  * もなっている (false が返る)。
+ *
+ * 紐付く Gist は保存の口が作ったもので、常に secret (`gist_public = 0` — #165)。
  */
 export async function attachGist(
   db: D1Database,
@@ -478,7 +489,7 @@ export async function attachGist(
 ): Promise<boolean> {
   const result = await db
     .prepare(
-      `UPDATE sketches SET gist_id = ?, updated_at = ?
+      `UPDATE sketches SET gist_id = ?, gist_public = 0, updated_at = ?
         WHERE id = ? AND owner_id = ? AND gist_id IS NULL`
     )
     .bind(gistId, now, id, ownerId)

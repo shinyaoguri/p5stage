@@ -6,8 +6,8 @@
  * 出るのは邪魔でしかない。
  *
  * 公開範囲は**設定で 1 度決める** (`settings/definitions.ts` の `defaultVisibility`)。
- * **後から変えられない**値ではあるが (GitHub の Gist は作成後に public / secret を
- * 変更できない — ADR 0010)、だからといって毎回聞く理由にはならない — 決め方は
+ * 作った後は作品メニューから変えられる (#165。Gist は常に secret で作り、公開範囲は
+ * p5stage 側だけで持つ)。作るたびに聞く理由は無い — 決め方は
  * 「作るたびに選ぶ」ではなく「自分の既定を持つ」で足りる。決めた通りに作られたことは
  * 初回の保存でトーストが言う (edit.astro)。
  *
@@ -190,7 +190,7 @@ export class SavePanel {
    * 残らない。
    */
   #handleClick(): void {
-    // 2 回目からは公開範囲も要らない (作った後は変えられない — ADR 0010)。
+    // 2 回目からは公開範囲も要らない (変えるのは作品メニューの役 — #165)。
     if (this.#state !== null && this.#state.sketchId !== null) {
       this.#onSave(null);
       return;

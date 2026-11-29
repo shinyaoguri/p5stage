@@ -33,6 +33,7 @@ function sketch(overrides: Partial<SketchWithOwner> = {}): SketchWithOwner {
     forkedFromSketchId: null,
     forkedFromRevision: null,
     thumbnailRevision: REVISION,
+    gistPublic: false,
     ownerLogin: "shinyaoguri",
     ownerAvatarUrl: null,
     ...overrides,

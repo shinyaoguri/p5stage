@@ -138,6 +138,13 @@ try {
     DeleteSketchError,
   } from "../scripts/sketch/delete-sketch";
   import { FrozenBanner } from "../scripts/sketch/frozen-banner";
+  import {
+    otherVisibility,
+    saveVisibility,
+    visibilityChangeConfirm,
+    visibilityMenuLabel,
+    type Publicity,
+  } from "../scripts/sketch/visibility-change";
   import { generateProjectName } from "../scripts/sketch/project-name";
   import { SavePanel } from "../scripts/sketch/save-panel";
   import { saveSketchTags } from "../scripts/sketch/save-tags";
@@ -151,7 +158,7 @@ try {
   import { mountFullscreenButton } from "../scripts/ui/fullscreen-button";
   import { formatSavedAt } from "../scripts/ui/format-saved-at";
   import { showToast } from "../scripts/ui/toast";
-  import { makeMenuItem } from "../scripts/ui/menu";
+  import { makeMenuItem, setMenuItemLabel } from "../scripts/ui/menu";
   import { WarningIndicator } from "../scripts/ui/warning-indicator";
   import {
     SettingsSaver,
@@ -460,6 +467,8 @@ try {
         // タグの書き先は器 (D1 の作品) で、Gist の有無とは別。器ができた時点で
         // 付けられる。
         tagsPanel.setSaved(state.sketchId !== null);
+        // 公開範囲も器のもの。器ができた時点で変えられる (#165)。
+        visibilityItem.hidden = state.sketchId === null;
         // 器ができた時点で、その名前は正本に載っている。開き直しの往復を省く。
         if (state.sketchId !== null && state.status === "saved") {
           titleSaver.markSent(state.sketchId, projectBar.name);
@@ -478,14 +487,19 @@ try {
         /*
          * 尋ねずに作った以上、**何として作られたか**は必ず言う (#87 の段階 5)。
          *
-         * もう終わった出来事なのでトースト (#41 の 5)。それでも黙って済ませないのは、
-         * 公開範囲だけは後から変えられず (ADR 0010)、違っていたときの直し方が
-         * 「別の作品として作り直す」しかないため — 気付くのが早いほど軽く済む。
+         * もう終わった出来事なのでトースト (#41 の 5)。公開範囲は後から変えられる
+         * ようになった (#165) が、ギャラリーに載るかどうかは知らずに済ませてよい
+         * ことではないので、変え方と一緒に言う。
          */
+        // 作った作品の公開範囲は設定の既定。Gist は常に secret で作る (#165)。
+        setPublicity({
+          visibility: settings.defaultVisibility,
+          gistPublic: false,
+        });
         showToast(
           settings.defaultVisibility === "public"
-            ? "公開で保存しました (ギャラリーに載ります。公開範囲は後から変えられません)"
-            : "限定公開で保存しました (URL を知る人は見られます。公開範囲は後から変えられません)",
+            ? "公開で保存しました (ギャラリーに載ります。公開範囲は作品メニューから変えられます)"
+            : "限定公開で保存しました (URL を知る人は見られます。公開範囲は作品メニューから変えられます)",
           "success"
         );
       },
@@ -568,6 +582,49 @@ try {
     };
 
     /**
+     * 作品の公開範囲 (#165)。作品メニューから、今と反対側へ切り替える。
+     *
+     * 公開範囲は Gist から切り離したので、変えるのは D1 だけ。正本が公開の Gist の
+     * 作品 (取り込み・他人の公開 Gist のフォーク・以前の作品) を限定公開にするときは、
+     * GitHub 上は公開のままだと確認文が言う。
+     */
+    let publicity: Publicity = opened?.publicity ?? {
+      visibility: settings.defaultVisibility,
+      gistPublic: null,
+    };
+    const visibilityItem = makeMenuItem({
+      id: "visibility",
+      icon: "visibility",
+      label: visibilityMenuLabel(publicity.visibility),
+      onClick: () => void changeVisibility(),
+    });
+    visibilityItem.hidden = true;
+    const setPublicity = (next: Publicity) => {
+      publicity = next;
+      setMenuItemLabel(visibilityItem, visibilityMenuLabel(next.visibility));
+    };
+    const changeVisibility = async () => {
+      const current = saver.state.sketchId;
+      if (current === null) return;
+      const next = otherVisibility(publicity.visibility);
+      if (
+        !window.confirm(visibilityChangeConfirm(next, publicity.gistPublic))
+      ) {
+        return;
+      }
+      const failure = await saveVisibility(current, next);
+      if (failure !== null) {
+        showToast(failure, "error");
+        return;
+      }
+      setPublicity({ ...publicity, visibility: next });
+      showToast(
+        next === "public" ? "公開にしました" : "限定公開にしました",
+        "success"
+      );
+    };
+
+    /**
      * 作品が使うアセット (Phase 3-4)。
      *
      * 書き戻し先は `assets.json` 1 つ。エディタのファイルとして書くので、下書きも
@@ -591,14 +648,15 @@ try {
     /*
      * 作品メニューへ項目を並べる (#87 の段階 3)。
      *
-     * 上の 2 つは**この作品に何かを足す**操作、下の 2 つは**この作品の置き場**へ
-     * 行く操作。区切りはその境目に入れる。
+     * 上の 3 つは**この作品そのもの**を変える操作 (タグ・アセット・公開範囲)、
+     * 下の 2 つは**この作品の置き場**へ行く操作。区切りはその境目に入れる。
      *
      * 押せる条件 (保存済みか・Gist が付いているか) はこれまでどおり各パネルが
      * 握る — 場所が変わっても「押せない操作を出したままにしない」線引きは同じ。
      */
     workMenu.addItem(tagsPanel.menuItem);
     workMenu.addItem(assetsPanel.menuItem);
+    workMenu.addItem(visibilityItem);
     workMenu.addSeparator();
     for (const item of savePanel.menuItems) workMenu.addItem(item);
 
@@ -630,6 +688,7 @@ try {
         draftIndicator.setSavedAt(null);
         saver.adopt(adopted.sketchId, adopted.gist);
         hideFrozen();
+        if (adopted.publicity !== null) setPublicity(adopted.publicity);
         // 取り込みでできるのは新しい作品なので、前の作品のタグを引きずらせない。
         tagsPanel.setTags([]);
         // 名前は Gist の description に入っていたもの。取り込んだ側で作り直すと、
@@ -759,6 +818,10 @@ try {
           // 前の作品の Gist を上書きする。
           saver.detach();
           hideFrozen();
+          setPublicity({
+            visibility: settings.defaultVisibility,
+            gistPublic: null,
+          });
           // タグも前の作品のもの。次に保存してできる作品には引き継がない。
           tagsPanel.setTags([]);
           clearSketchIdInUrl();

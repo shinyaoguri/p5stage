@@ -32,6 +32,7 @@ import {
   openAccountMenu,
   openAdopt,
   openEditor,
+  openWorkMenu,
   projectName,
   readStoredDraft,
   saveAgain,
@@ -94,9 +95,10 @@ async function readGistFiles(
 /**
  * 正本 (Gist) が公開として作られたか。
  *
- * D1 の `visibility` だけを見ても足りない。**両方が揃って初めて約束が守られる** —
- * 片方だけ合っている状態こそ ADR 0010 が避けている「限定公開のつもりが Gist は
- * 公開のまま」で、そこは正本を読まないと分からない。
+ * 保存で作る Gist は**常に secret** (#165)。作品が公開でも Gist は公開にしない —
+ * そうしておかないと、後から限定公開に変えたときに GitHub 上だけ公開のまま残る
+ * (ADR 0010 が避けた「限定公開のつもりが Gist は公開のまま」)。正本を読まないと
+ * 分からないので、ここで直接見る。
  */
 async function readGistIsPublic(
   request: APIRequestContext,
@@ -251,14 +253,17 @@ test.describe("保存から閲覧まで", () => {
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
 
-    // 尋ねない代わりに、**何として作られたか**は言う。公開範囲は後から変えられない
-    // ので (ADR 0010)、違っていたときは早く気付けるほど作り直しが軽い。
+    // 尋ねない代わりに、**何として作られたか**は言う。ギャラリーに載るかどうかは
+    // 知らずに済ませてよいことではないので、変え方と一緒に言う (#165)。
     await expect(toasts(page, "success")).toContainText("公開で保存しました");
 
     const id = new URL(page.url()).searchParams.get("sketch") ?? "";
     expect(id).not.toBe("");
     expect(await readVisibility(page, id)).toBe("public");
-    expect(await readGistIsPublic(request, await savedGistId(page))).toBe(true);
+    // 作品は公開でも、正本の Gist は secret (#165)。
+    expect(await readGistIsPublic(request, await savedGistId(page))).toBe(
+      false
+    );
   });
 
   test("設定を限定公開にすると、Gist も secret として作られる", async ({
@@ -278,6 +283,66 @@ test.describe("保存から閲覧まで", () => {
     expect(await readGistIsPublic(request, await savedGistId(page))).toBe(
       false
     );
+  });
+
+  test("保存した作品の公開範囲を作品メニューから変えられ、Gist は secret のまま", async ({
+    page,
+    request,
+  }) => {
+    await signedInEditor(page);
+    const id = await saveNewSketch(page, "e2e-公開範囲を変える", "public");
+    const gistId = await savedGistId(page);
+
+    page.once("dialog", (dialog) => {
+      expect(dialog.message()).toContain("限定公開にします");
+      // secret の Gist なので、GitHub 上は公開のまま、の断りは出ない。
+      expect(dialog.message()).not.toContain("GitHub 上の Gist は公開のまま");
+      void dialog.accept();
+    });
+    await openWorkMenu(page);
+    await page.locator("#visibility").click();
+
+    // 直前の保存・取り込みのトーストがまだ残っているので、文言で絞る。
+    await expect(
+      toasts(page, "success").filter({ hasText: "限定公開にしました" })
+    ).toBeVisible();
+    expect(await readVisibility(page, id)).toBe("unlisted");
+    expect(await readGistIsPublic(request, gistId)).toBe(false);
+
+    // 次は反対側 (公開) への切り替えになる。
+    await openWorkMenu(page);
+    await expect(page.locator("#visibility")).toContainText("公開にする");
+  });
+
+  test("公開の Gist を取り込んだ作品を限定公開にするときは、GitHub 上は公開のままだと言う", async ({
+    page,
+    request,
+  }) => {
+    await signedInEditor(page);
+    const gistId = await createGistOnGitHub(request, {
+      "index.html": '<!doctype html><script src="sketch.js"></script>',
+      "sketch.js": sketchCode("PUBLIC_GIST_MARKER"),
+    });
+    await openAdopt(page);
+    await page
+      .locator("#adopt-ref")
+      .fill(`https://gist.github.com/${FAKE_VIEWER.login}/${gistId}`);
+    await page.locator("#adopt-confirm").click();
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+
+    page.once("dialog", (dialog) => {
+      expect(dialog.message()).toContain("GitHub 上の Gist は公開のまま");
+      void dialog.accept();
+    });
+    await openWorkMenu(page);
+    await page.locator("#visibility").click();
+
+    // 直前の保存・取り込みのトーストがまだ残っているので、文言で絞る。
+    await expect(
+      toasts(page, "success").filter({ hasText: "限定公開にしました" })
+    ).toBeVisible();
+    const id = new URL(page.url()).searchParams.get("sketch") ?? "";
+    expect(await readVisibility(page, id)).toBe("unlisted");
   });
 
   test("保存した作品を、未ログインの別ブラウザが開いて実行できる", async ({

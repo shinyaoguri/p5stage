@@ -192,8 +192,10 @@ async function createAndAttach(
     token,
     files: buildGistFiles(files),
     description: gistDescription(sketch.title),
-    // 公開範囲は**ここでしか決められない** (GitHub は後から変えられない)。
-    isPublic: sketch.visibility === "public",
+    // **Gist は常に secret** (#165)。作品が公開か限定公開かは p5stage 側
+    // (`visibility`) だけで決め、いつでも変えられる。Gist を公開にすると、限定公開に
+    // 変えたときに GitHub 上だけ公開のまま残る (GitHub は後から secret に戻せない)。
+    isPublic: false,
   });
 
   const attached = await attachGist(

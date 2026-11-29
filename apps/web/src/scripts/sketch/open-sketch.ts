@@ -11,6 +11,7 @@ import { DEFAULT_SKETCH_FILES, type SketchFiles } from "@p5stage/shared";
 import { SKETCH_PARAM } from "../../lib/sketches/content";
 import type { SketchDraft } from "../draft/draft";
 import type { SavedGist } from "./sketch-saver";
+import { readPublicity, type Publicity } from "./visibility-change";
 
 /** 開き直すときに最初に見せるファイル。 */
 const PREFERRED_ACTIVE_FILE = "sketch.js";
@@ -63,6 +64,8 @@ export interface OpenedSketch {
    * リンクを出させない)。エディタは読み取り専用で開き、新しいスケッチへ持ち出させる。
    */
   readonly frozen: boolean;
+  /** 公開範囲と、正本の Gist が公開か (#165)。応答から読めなければ null。 */
+  readonly publicity: Publicity | null;
 }
 
 /** 作品を開けなかった理由。利用者に見せる文言にする。 */
@@ -131,6 +134,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
         ? blockedRevision
         : null,
     frozen: typeof body.sketch?.gistDeletedAt === "number",
+    publicity: readPublicity(body.sketch),
   };
 }
 

@@ -9,9 +9,9 @@
  * fork できない — #44)。**そこは言葉を変える** — 「フォークした」と言いながら
  * GitHub 側にリンクが無いのは嘘になる。
  *
- * 公開範囲の断りをここに書くのは、**利用者が選べないから**。元が公開なら公開の
- * Gist になる (ADR 0010) ので、黙って進めると「公開は明示的な選択でなければ
- * ならない」(`normalizeVisibility`) が崩れる。
+ * 公開範囲の断りをここに書くのは、**押した時点では選ばせないから**。作品は元の
+ * 公開範囲を引き継ぐ (#165 からは作った後に変えられる)。黙って進めると「公開は
+ * 明示的な選択でなければならない」(`normalizeVisibility`) が崩れる。
  */
 
 import "../../styles/dialog.css";
@@ -95,7 +95,7 @@ export class ForkDialog {
       (options.own
         ? "GitHub には新しい Gist ができます (自分の Gist は自分でフォークできないため、GitHub 上ではフォークになりません)。派生元は p5stage 側に記録されます。"
         : "GitHub にはあなたの Gist ができ、元の Gist からのフォークとして記録されます。") +
-      `公開範囲は元の作品を引き継ぐため、この作品は${options.isPublic ? "公開" : "限定公開"}になります (GitHub の制約で選べません)。`;
+      `公開範囲は元の作品を引き継ぎ、この作品は${options.isPublic ? "公開" : "限定公開"}になります (作った後に作品メニューから変えられます)。`;
 
     this.#error.className = "app-dialog-error";
     this.#error.setAttribute("role", "alert");

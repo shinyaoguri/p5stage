@@ -8,6 +8,7 @@
 import type { SketchFiles } from "@p5stage/shared";
 
 import type { SavedGist } from "./sketch-saver";
+import { readPublicity, type Publicity } from "./visibility-change";
 
 /** 取り込めた作品。 */
 export interface AdoptedSketch {
@@ -21,6 +22,8 @@ export interface AdoptedSketch {
    * 名前を作り直すと、同じ作品が別の名前で並ぶことになる。
    */
   readonly title: string | null;
+  /** 取り込んだ作品の公開範囲 (Gist の公開・secret に従う — ADR 0012 の 4)。 */
+  readonly publicity: Publicity | null;
 }
 
 /** 取り込めなかった理由。利用者に見せる文言にする。 */
@@ -32,7 +35,12 @@ export class GistAdoptError extends Error {
 }
 
 interface AdoptResponse {
-  readonly sketch?: { readonly id?: string; readonly title?: string };
+  readonly sketch?: {
+    readonly id?: string;
+    readonly title?: string;
+    readonly visibility?: unknown;
+    readonly gistPublic?: unknown;
+  };
   readonly gist?: SavedGist;
   readonly files?: SketchFiles;
   readonly message?: string;
@@ -81,5 +89,6 @@ export async function adoptGist(ref: string): Promise<AdoptedSketch> {
     gist: body.gist,
     files: body.files,
     title: typeof title === "string" && title !== "" ? title : null,
+    publicity: readPublicity(body.sketch),
   };
 }

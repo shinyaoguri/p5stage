@@ -63,6 +63,14 @@ export interface Sketch {
    * 撮れた版を指したままになる。実体は `thumbs/<gistId>/<revision>.png`。
    */
   readonly thumbnailRevision: string | null;
+  /**
+   * 正本の Gist が公開 (public) か。Gist がまだ無ければ null (#165)。
+   *
+   * 公開範囲 (`visibility`) とは別の値。新しい Gist は常に secret で作るが、取り込んだ
+   * Gist・他人の公開 Gist のフォーク・以前に作った公開の Gist は公開のまま (GitHub は
+   * 後から secret に戻せない)。限定公開の作品でもこれが true なら、GitHub 上では誰でも見られる。
+   */
+  readonly gistPublic: boolean | null;
 }
 
 /** 派生の出どころ。作品を作るときに一緒に刻む。 */
