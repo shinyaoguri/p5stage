@@ -4,6 +4,7 @@ import { MAX_THUMBNAIL_BYTES } from "../src/thumbnails";
 
 import {
   CHANNEL,
+  MAX_POINTER_COORDINATE,
   MIN_RUNNER_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   envelope,
@@ -142,6 +143,33 @@ describe("parseHostMessage", () => {
       type: "capture",
       gen: 7,
     });
+  });
+
+  it("pointer を読み取る (世代は持たない)", () => {
+    expect(
+      parseHostMessage(envelope({ type: "pointer", x: 12.5, y: 40 }))
+    ).toEqual({ type: "pointer", x: 12.5, y: 40 });
+  });
+
+  it("画面の外 (負の座標) の pointer も受ける", () => {
+    expect(
+      parseHostMessage(envelope({ type: "pointer", x: -3, y: -0.5 }))
+    ).toEqual({ type: "pointer", x: -3, y: -0.5 });
+  });
+
+  it("座標として使えない pointer を無視する", () => {
+    for (const bad of [
+      { x: Number.NaN, y: 0 },
+      { x: 0, y: Number.POSITIVE_INFINITY },
+      { x: "1", y: 2 },
+      { x: 1 },
+      { x: MAX_POINTER_COORDINATE + 1, y: 0 },
+      { x: 0, y: -MAX_POINTER_COORDINATE - 1 },
+    ]) {
+      expect(
+        parseHostMessage(envelope({ type: "pointer", ...bad }))
+      ).toBeNull();
+    }
   });
 
   it("ファイル構成が不正な run を無視する", () => {
