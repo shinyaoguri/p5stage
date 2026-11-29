@@ -14,6 +14,7 @@ import { env } from "cloudflare:workers";
 
 import { recordDailyStats } from "./lib/admin/store";
 import { runAssetGc } from "./lib/assets/gc";
+import { runOrphanGistGc } from "./lib/sketches/orphan-gists";
 import { sweepDeletedSketches } from "./lib/sketches/purge";
 import { runRevisionBackfill } from "./lib/sketches/revision-backfill";
 
@@ -29,7 +30,7 @@ export default {
   fetch: astroEntry.fetch,
 
   /**
-   * 定期実行。今のところ 4 つ。
+   * 定期実行。今のところ 5 つ。
    *
    * `waitUntil` に預けず待つのは、Cron の実行時間そのものがこの仕事の長さでよいため。
    * 途中で切れても次の起動が続きから拾う (進捗はどちらも D1 に持つ)。
@@ -38,6 +39,7 @@ export default {
    * 1. 削除した作品の R2 の消し残し (#165 / ADR 0026)
    * 2. 孤児 blob の回収 (Phase 3-5b)
    * 3. リビジョン台帳のバックフィル (Phase 4-1)
+   * 4. どの作品からも引けなくなった Gist の写しの回収 (#169 / ADR 0027)
    *
    * **0 を先に置く。** D1 の集計数本で終わる軽い仕事で、R2 を舐める 1〜3 の持ち時間に
    * 押し出されないようにするため。数えるのは回収の前の状態になるが、日次の推移を
@@ -50,6 +52,10 @@ export default {
    * 舐めるので、同じ起動で二重に走らせると持ち時間を分け合って両方の進みが遅くなる。
    * 回収の方が急ぐ (実体が消えずに溜まる) ので先に通す。済んだ後の起動では 2 は
    * 状態を 1 つ読むだけで返る。
+   *
+   * **4 は 3 が済むまで走らせない。** 孤児は台帳 (`gist_revisions`) から見つけるので、
+   * 埋め終える前は R2 にあって台帳に無い写しが見えない。4 で消えたアセット参照は、
+   * 次の起動の 2 が拾う。
    */
   async scheduled() {
     // 記録が書けなくても回収は止めない。回収が遅れると実体が溜まり続けるが、
@@ -62,6 +68,8 @@ export default {
     }
     await sweepDeletedSketches();
     const report = await runAssetGc(Date.now());
-    if (report.backfillDone) await runRevisionBackfill();
+    if (!report.backfillDone) return;
+    const revisions = await runRevisionBackfill();
+    if (revisions.done) await runOrphanGistGc(Date.now());
   },
 } satisfies ExportedHandler<Env>;

@@ -108,6 +108,8 @@ const SEED_OBJECTS = [
   // 作者が GitHub 側で壊した作品 (#70)。**配信中の版はアセットを使わない方**で、
   // 偽 GitHub 側にだけ壊れたマニフェストの版がある。
   ["e2e10000000000000000000000000009", SEED_REVISION, SEED_CONTENT],
+  // どの作品からも引けない Gist の写し (#169)。回収に消されることを見る。
+  ["e2e1000000000000000000000000000a", SEED_REVISION, SEED_CONTENT],
 ]
   .map(
     ([gistId, revision, content]) =>
@@ -147,7 +149,17 @@ const SEED_BLOBS = [
  * `thumbnail_revision` と組。絵は 1x1 の dot.png で足りる — 見るのは
  * 「配信ホストから絵が返ること」で、絵の中身ではない。
  */
-const SEED_THUMBS = `npx wrangler r2 object put p5stage-content/thumbs/e2e10000000000000000000000000001/${SEED_REVISION}.png --file=../../e2e/fixtures/dot.png --content-type=image/png --local --persist-to ${PERSIST_DIR}`;
+const SEED_THUMBS = [
+  "e2e10000000000000000000000000001",
+  // どの作品からも引けない Gist (#169)。`/t/` は D1 を引かないので、回収で R2 から
+  // 消えたことが配信の 404 として外から見える。
+  "e2e1000000000000000000000000000a",
+]
+  .map(
+    (gistId) =>
+      `npx wrangler r2 object put p5stage-content/thumbs/${gistId}/${SEED_REVISION}.png --file=../../e2e/fixtures/dot.png --content-type=image/png --local --persist-to ${PERSIST_DIR}`
+  )
+  .join(" && ");
 
 const SEED_COMMANDS = `npx wrangler d1 execute p5stage --local --persist-to ${PERSIST_DIR} --file=${SEED_SQL} && ${SEED_OBJECTS} && ${SEED_BLOBS} && ${SEED_THUMBS}`;
 
