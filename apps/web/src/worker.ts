@@ -47,7 +47,14 @@ export default {
    * 状態を 1 つ読むだけで返る。
    */
   async scheduled() {
-    await recordDailyStats(env.DB, Date.now());
+    // 記録が書けなくても回収は止めない。回収が遅れると実体が溜まり続けるが、
+    // 記録が 1 日欠けても推移の表に穴が開くだけ (migration が未適用のまま
+    // デプロイされた場合などに起きる — ci.yml の D1 適用は失敗を警告に留める)。
+    try {
+      await recordDailyStats(env.DB, Date.now());
+    } catch (error) {
+      console.error("日次スナップショットを書けませんでした", error);
+    }
     const report = await runAssetGc(Date.now());
     if (report.backfillDone) await runRevisionBackfill();
   },
