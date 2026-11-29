@@ -71,6 +71,14 @@ export function planThumbnailUpload(
       message: "まだ保存されていない作品にはサムネイルを置けません",
     };
   }
+  // 凍結した作品 (ADR 0025) の顔は、凍結した時点のものから変えない。
+  if (sketch.gistDeletedAt !== null) {
+    return {
+      status: 409,
+      code: "gist_deleted",
+      message: "Gist が削除された作品にはサムネイルを置けません",
+    };
+  }
   if (revision === null || revision !== sketch.currentRevision) {
     return {
       status: 409,

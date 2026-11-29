@@ -485,16 +485,6 @@ export async function openAssets(page: Page): Promise<void> {
   await expect(assetsDrawer(page)).toBeVisible();
 }
 
-/**
- * Gist を外す (開く口は作品メニューの中)。
- *
- * 確認ダイアログの応答は呼ぶ側が張る (`page.once("dialog", ...)`)。
- */
-export async function detachGist(page: Page): Promise<void> {
-  await openWorkMenu(page);
-  await page.locator("#detach").click();
-}
-
 /** タグのダイアログを開く (開く口は作品メニューの中)。 */
 export async function openTags(page: Page): Promise<void> {
   await openWorkMenu(page);

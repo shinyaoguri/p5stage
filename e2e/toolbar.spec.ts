@@ -198,7 +198,6 @@ test.describe("作品メニュー", () => {
     // 置き場 (作品ページ・Gist) はまだ無いので出ない。
     await expect(menu.locator("#page-link")).toBeHidden();
     await expect(menu.locator("#gist-link")).toBeHidden();
-    await expect(menu.locator("#detach")).toBeHidden();
     // 出るものが後ろに無いので、その手前の区切りも出ない (線だけが残らない)。
     await expect(menu.locator(".menu-separator")).toBeHidden();
   });

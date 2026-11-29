@@ -60,6 +60,9 @@ try {
             混ぜず画面上部中央に単独で置く (#41 の 3)。 */}
       <div id="project-bar" />
 
+      {/* Gist が消えて凍結した作品の帯 (ADR 0025)。凍結していない間は何も出ない。 */}
+      <div id="frozen-host" />
+
       {/* 操作列。**文字はもう無い** (#41 の 6)。今そうである状態はそれぞれの
             アイコン自身が持ち (保存の色とドット・実行ボタンの ▶/■)、もう終わった
             出来事はトースト (scripts/ui/toast.ts) が受け持つ。
@@ -117,11 +120,7 @@ try {
   import { isRunShortcut } from "../scripts/editor/run-shortcut";
   import { PreviewHost } from "../scripts/preview-host";
   import { AdoptPanel } from "../scripts/sketch/adopt-panel";
-  import {
-    adoptGist,
-    detachSketchGist,
-    GistAdoptError,
-  } from "../scripts/sketch/gist-adopt";
+  import { adoptGist, GistAdoptError } from "../scripts/sketch/gist-adopt";
   import {
     chooseStartingPoint,
     clearSketchIdInUrl,
@@ -132,6 +131,8 @@ try {
     sketchIdFromUrl,
   } from "../scripts/sketch/open-sketch";
   import { ProjectBar } from "../scripts/editor/project-bar";
+  import { continuationTitle } from "../scripts/sketch/continue-title";
+  import { FrozenBanner } from "../scripts/sketch/frozen-banner";
   import { generateProjectName } from "../scripts/sketch/project-name";
   import { SavePanel } from "../scripts/sketch/save-panel";
   import { saveSketchTags } from "../scripts/sketch/save-tags";
@@ -152,6 +153,10 @@ try {
     loadSettings,
   } from "../scripts/settings/settings-store";
 
+  /** 凍結した作品 (ADR 0025) で編集しようとしたときの断り。 */
+  const FROZEN_MESSAGE =
+    "GitHub 上で Gist が削除されたため、この作品は編集できません";
+
   const root = document.getElementById("editor-root");
   const previewOrigin = root?.dataset.previewOrigin;
   // アセットの配信オリジン。設定が無い構成でもエディタは動く (アセットだけ
@@ -168,6 +173,7 @@ try {
   const tagsHost = document.getElementById("tags-controls");
   const assetsHost = document.getElementById("assets");
   const projectBarHost = document.getElementById("project-bar");
+  const frozenHost = document.getElementById("frozen-host");
   const accountHost = document.getElementById("account");
 
   /*
@@ -195,7 +201,8 @@ try {
       !adoptHost ||
       !tagsHost ||
       !assetsHost ||
-      !projectBarHost
+      !projectBarHost ||
+      !frozenHost
     ) {
       return;
     }
@@ -340,6 +347,9 @@ try {
       onRename: (name) => {
         // 保存前の名前は下書きにしか置き場が無い。保存済みなら正本へも書き戻す。
         saveDraft();
+        // 凍結した作品の名前は変えない (ADR 0025)。手元の名前は、持ち出すときの
+        // 新しいスケッチの名前の元になる。
+        if (saver.frozen) return;
         const current = saver.state.sketchId;
         if (current !== null) titleSaver.schedule(current, name);
       },
@@ -418,6 +428,7 @@ try {
       onSave: async (tags) => {
         const current = saver.state.sketchId;
         if (current === null) return "タグは保存した作品に付けられます";
+        if (saver.frozen) return FROZEN_MESSAGE;
         return await saveSketchTags(current, tags);
       },
     });
@@ -432,7 +443,6 @@ try {
         void saver.saveNow(
           visibility === null ? null : { title: projectBar.name, visibility }
         ),
-      onDetach: () => void detachCurrentSketch(),
       // 公開範囲は設定が持つ (#87 の段階 5)。押した時点の値を引くので、ドロワーで
       // 変えた直後の保存にもその値が効く。
       getVisibility: () => settings.defaultVisibility,
@@ -455,6 +465,9 @@ try {
           }
         }
       },
+      // 保存の途中で凍結と分かった。表示を凍結へ切り替える (開いた時点で分かる
+      // 場合は下の `freezeEditor` を直接呼ぶ)。
+      onFrozen: () => showFrozen(),
       onCreated: (id) => {
         showSketchIdInUrl(id);
         /*
@@ -474,30 +487,53 @@ try {
     });
 
     /**
-     * 今の作品を Gist から切り離す (Phase 2-6)。
+     * Gist が消えて凍結した作品の扱い (ADR 0025)。
      *
-     * 手元の内容には手を付けない。**正本が外れるだけ**で、続きはそのまま書ける。
-     * 次の保存で新しい Gist ができる。
+     * 凍結した作品は**読めるが打てない**。中身 (R2 に残る最後の版、未保存の変更が
+     * あれば下書き) はそのまま見せ、帯から新しいスケッチとして持ち出させる。
+     * 続きをこの作品に保存する道は無い。
      */
-    const detachCurrentSketch = async () => {
-      const current = saver.state.sketchId;
-      if (current === null) return;
-      try {
-        await detachSketchGist(current);
-      } catch (error) {
-        showToast(
-          error instanceof GistAdoptError
-            ? error.message
-            : "切り離せませんでした",
-          "error"
-        );
-        return;
-      }
-      saver.forgetGist();
-      showToast(
-        "Gist から切り離しました (保存すると新しい Gist を作ります)",
-        "success"
-      );
+    const frozenBanner = new FrozenBanner(frozenHost, {
+      onContinue: () => void continueAsNewSketch(),
+    });
+
+    const showFrozen = () => {
+      editor.setReadOnly(true, FROZEN_MESSAGE);
+      frozenBanner.show();
+    };
+
+    const hideFrozen = () => {
+      editor.setReadOnly(false);
+      frozenBanner.hide();
+    };
+
+    /** 開いた時点で凍結していると分かった。保存を止めてから表示を切り替える。 */
+    const freezeEditor = () => {
+      saver.freeze();
+      showFrozen();
+    };
+
+    /**
+     * 今の中身で新しいスケッチを作る (ADR 0025)。
+     *
+     * 「新しいスケッチ」(アカウントメニュー) と同じく今の作品から切り離すが、
+     * **中身は差し替えない** — エディタにあるもの (未保存の変更を含む) がそのまま
+     * 新しい作品の最初の版になる。系譜は付けない。押した時点で保存まで進める。
+     * 帯のボタンは「作る」と言っていて、保存ボタンをもう一度押させる理由が無い。
+     */
+    const continueAsNewSketch = async () => {
+      const title = continuationTitle(projectBar.name);
+      saver.detach();
+      hideFrozen();
+      clearSketchIdInUrl();
+      // タグは前の作品のもの。新しい作品には引き継がない (「新しいスケッチ」と同じ)。
+      tagsPanel.setTags([]);
+      projectBar.setName(title);
+      // 下書きの持ち主を新しい作品 (まだ ID が無い) に付け替える。付け替えないと、
+      // 開き直したときに凍結した作品の下書きとして扱われる。
+      saveDraft();
+      await saver.saveNow({ title, visibility: settings.defaultVisibility });
+      editor.focus();
     };
 
     /**
@@ -509,15 +545,23 @@ try {
     const assetsPanel = new AssetsPanel(assetsHost, {
       assetsOrigin,
       getFiles: () => editor.getFiles(),
-      onWrite: (content) => editor.writeFile(ASSET_MANIFEST_FILE, content),
+      onWrite: (content) => {
+        // 凍結した作品の一覧は変えない。打鍵と同じ線引き (Monaco の読み取り専用は
+        // 画面からの打鍵しか止めないので、ここで止める)。
+        if (saver.frozen) {
+          showToast(FROZEN_MESSAGE, "error");
+          return;
+        }
+        editor.writeFile(ASSET_MANIFEST_FILE, content);
+      },
       onNotice: showToast,
     });
 
     /*
      * 作品メニューへ項目を並べる (#87 の段階 3)。
      *
-     * 上の 2 つは**この作品に何かを足す**操作、下の 3 つは**この作品の置き場**へ
-     * 行く / 外す操作。区切りはその境目に入れる。
+     * 上の 2 つは**この作品に何かを足す**操作、下の 2 つは**この作品の置き場**へ
+     * 行く操作。区切りはその境目に入れる。
      *
      * 押せる条件 (保存済みか・Gist が付いているか) はこれまでどおり各パネルが
      * 握る — 場所が変わっても「押せない操作を出したままにしない」線引きは同じ。
@@ -554,6 +598,7 @@ try {
         // もう無い。
         draftIndicator.setSavedAt(null);
         saver.adopt(adopted.sketchId, adopted.gist);
+        hideFrozen();
         // 取り込みでできるのは新しい作品なので、前の作品のタグを引きずらせない。
         tagsPanel.setTags([]);
         // 名前は Gist の description に入っていたもの。取り込んだ側で作り直すと、
@@ -573,6 +618,8 @@ try {
       saver.adopt(sketchId, opened?.gist ?? null);
       // 下書きから始めた = 保存済みの中身より新しい変更が手元にある。
       if (start.source === "draft") saver.markDirty();
+      // 凍結した作品 (ADR 0025)。中身は R2 の最後の版か、それより新しい下書き。
+      if (opened?.frozen === true) freezeEditor();
     } else {
       savePanel.render(saver.state);
     }
@@ -605,20 +652,30 @@ try {
       if (document.visibilityState === "hidden") flushAll();
     });
 
+    /** 凍結中のファイル操作を断る。断ったら true。 */
+    const refuseWhenFrozen = (): boolean => {
+      if (!saver.frozen) return false;
+      showToast(FROZEN_MESSAGE, "error");
+      return true;
+    };
+
     const tabs = new FileTabs(tabsHost, {
       onSelect: (name, { moveFocusToEditor }) => {
         editor.open(name);
         if (moveFocusToEditor) editor.focus();
       },
       onAdd: (name) => {
+        if (refuseWhenFrozen()) return;
         editor.addFile(name);
         editor.focus();
       },
       onRename: (name, newName) => {
+        if (refuseWhenFrozen()) return;
         editor.renameFile(name, newName);
         editor.focus();
       },
       onRemove: (name) => {
+        if (refuseWhenFrozen()) return;
         // 削除は取り消せない (下書きも削除後の姿で上書きされる)。
         // 中身があるときだけ確認する。
         const content = editor.getFiles()[name] ?? "";
@@ -670,6 +727,7 @@ try {
           // 開いていた作品から切り離す。ここを忘れると、新しく書き始めた内容が
           // 前の作品の Gist を上書きする。
           saver.detach();
+          hideFrozen();
           // タグも前の作品のもの。次に保存してできる作品には引き継がない。
           tagsPanel.setTags([]);
           clearSketchIdInUrl();
@@ -785,6 +843,20 @@ try {
     top: 0.5rem;
     left: 50%;
     transform: translateX(-50%);
+  }
+
+  /* 凍結した作品の帯 (ADR 0025)。実行ボタンと名前のすぐ下、画面幅の中央。 */
+  #frozen-host {
+    position: absolute;
+    z-index: 22;
+    top: 3rem;
+    left: 50%;
+    width: min(40rem, calc(100% - 1rem));
+    transform: translateX(-50%);
+  }
+
+  #frozen-host:empty {
+    display: none;
   }
 
   .chrome {

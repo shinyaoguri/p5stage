@@ -21,8 +21,13 @@ export const REVALIDATE_AFTER_MS = 10 * 60 * 1000;
 export type DeliveryPlan =
   /** まだ一度も保存していない。エラーではない。 */
   | { readonly kind: "unsaved" }
-  /** 作者が GitHub 側で消した (tombstone)。以後 GitHub を叩かない。 */
-  | { readonly kind: "deleted" }
+  /**
+   * 作者が GitHub 側で消した (tombstone)。以後 GitHub を叩かない。
+   *
+   * 凍結した作品 (ADR 0025)。`revision` があれば、R2 の写しから**最後の版を配り続ける**
+   * (作品の履歴は残す約束)。一度も写しを持てなかった作品だけ `null` になる。
+   */
+  | { readonly kind: "deleted"; readonly revision: string | null }
   /** 写しがある。`revalidate` が立っていれば裏で確かめ直す。 */
   | {
       readonly kind: "serve";
@@ -35,7 +40,9 @@ export type DeliveryPlan =
 /** 作品の今の状態から、通る道を決める。 */
 export function planDelivery(sketch: Sketch, now: number): DeliveryPlan {
   if (sketch.gistId === null) return { kind: "unsaved" };
-  if (sketch.gistDeletedAt !== null) return { kind: "deleted" };
+  if (sketch.gistDeletedAt !== null) {
+    return { kind: "deleted", revision: sketch.currentRevision };
+  }
   if (sketch.currentRevision === null) return { kind: "fill" };
 
   // 一度も確かめていないものは古いものと同じ扱いにする。確かめないまま配り続けると、

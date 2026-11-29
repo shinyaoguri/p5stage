@@ -1,0 +1,47 @@
+/*
+ * 凍結した作品の帯 (ADR 0025)。組み立ては scripts/sketch/frozen-banner.ts。
+ *
+ * 置き場所はページ側 (edit.astro の `#frozen-host`) が決め、ここは中身だけを持つ。
+ * 色は警告アイコン (warning-indicator.css) と同じ語彙。投影された画面でも読めるよう、
+ * 透過エディタの上でも背景を敷く。
+ */
+
+.frozen-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  max-width: 40rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid rgb(255 204 102 / 0.6);
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.85);
+  color: #ffcc66;
+  font-family: var(--ui-font-family);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.frozen-banner[hidden] {
+  display: none;
+}
+
+.frozen-banner-message {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+
+.frozen-banner-action {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid #ffcc66;
+  border-radius: 4px;
+  background: transparent;
+  color: #ffcc66;
+  font: inherit;
+  cursor: pointer;
+}
+
+.frozen-banner-action:hover,
+.frozen-banner-action:focus-visible {
+  background: rgb(255 204 102 / 0.15);
+}

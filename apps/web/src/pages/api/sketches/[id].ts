@@ -91,6 +91,27 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
       throw new SketchInputError("変更する項目がありません");
     }
 
+    // 凍結した作品 (ADR 0025) は名前もタグも変えさせない。**中身と同じく最後の姿で
+    // 止める**。公開範囲だけは別で、作者が作品を引っ込める手段として残す。
+    const editsContent =
+      tags !== null ||
+      patch?.title !== undefined ||
+      patch?.description !== undefined;
+    if (editsContent) {
+      const current = await getSketch(env.DB, id);
+      if (
+        current !== null &&
+        current.ownerId === auth.session.user.id &&
+        current.gistDeletedAt !== null
+      ) {
+        return jsonError(
+          409,
+          "gist_deleted",
+          "GitHub 上で Gist が削除されたため、この作品はもう編集できません"
+        );
+      }
+    }
+
     // 公開範囲は Gist を作った時点で固定される。GitHub は後から public / secret を
     // 変えられないので、D1 だけ書き換えると「限定公開にしたのに Gist は公開のまま」
     // という嘘になる (ADR 0010)。所有の確認は下の UPDATE が SQL でやるので、

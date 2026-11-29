@@ -27,7 +27,7 @@
 }
 
 /* `display` を指定した時点で、ブラウザ既定の `[hidden] { display: none }` に勝って
-   しまう。出し入れを `hidden` で行うボタン (切り離しなど) が常に出たままになるので、
+   しまう。出し入れを `hidden` で行うボタン (Gist を開くなど) が常に出たままになるので、
    ここで打ち消す。 */
 .toolbar-btn[hidden] {
   display: none;

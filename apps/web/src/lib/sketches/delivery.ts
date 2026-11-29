@@ -20,6 +20,7 @@ import {
   GistError,
   type GistAuth,
 } from "../github/gist";
+import { confirmGistGone, isGistNotFound } from "../github/gist-gone";
 import {
   AuthConfigError,
   githubOrigins,
@@ -41,6 +42,7 @@ import {
 /** 閲覧画面に渡す中身。 */
 export type SketchContent =
   | { readonly kind: "unsaved" }
+  /** Gist が消えて凍結し、配れる写しも無い (ADR 0025)。写しがあれば `ready` で出す。 */
   | { readonly kind: "deleted" }
   | {
       readonly kind: "ready";
@@ -135,7 +137,8 @@ async function fill(sketch: Sketch, gistId: string): Promise<SketchContent> {
  * ポインタを確かめ直す。**表示の裏で走らせる**ので、失敗しても何も言わない。
  *
  * 304 なら時計だけ進める (レート制限は消費していない)。変わっていれば新しい
- * リビジョンを書いてポインタを進める。消えていれば tombstone を立てる。
+ * リビジョンを書いてポインタを進める。消えていれば、もう一度確かめてから
+ * tombstone を立てる (凍結は取り消せないので 1 回の 404 では決めない — ADR 0025)。
  */
 async function revalidate(sketch: Sketch, now: number): Promise<void> {
   if (sketch.gistId === null) return;
@@ -174,13 +177,27 @@ async function revalidate(sketch: Sketch, now: number): Promise<void> {
       result.etag
     );
   } catch (error) {
-    if (error instanceof GistError && error.kind === "not_found") {
-      await markGistDeleted(env.DB, sketch.id, now);
+    if (isGistNotFound(error)) {
+      if (
+        await confirmGistGone(() => recheckForDelivery(sketch.gistId ?? ""))
+      ) {
+        await markGistDeleted(env.DB, sketch.id, now);
+      }
       return;
     }
     // それ以外 (レート制限・障害・設定不足) は次の閲覧でやり直す。
     // 今出している中身は正しいので、閲覧者に見せる話は何も無い。
   }
+}
+
+/** 消えたかどうかの確かめ直し。手元の写しと比べない (条件付きにしない)。 */
+async function recheckForDelivery(gistId: string): Promise<unknown> {
+  return fetchGistForDelivery(
+    githubOrigins().api,
+    deliveryAuth(),
+    gistId,
+    null
+  );
 }
 
 /** GitHub 由来の失敗を、閲覧者に見せる言葉へ移す。 */
@@ -207,11 +224,21 @@ export async function resolveSketchContent(
   now: number
 ): Promise<SketchContent> {
   const plan = planDelivery(sketch, now);
-  if (plan.kind === "unsaved" || plan.kind === "deleted") return plan;
+  if (plan.kind === "unsaved") return plan;
 
   // planDelivery が unsaved を除いているので必ずある。型を絞るための確認。
   const gistId = sketch.gistId;
   if (gistId === null) return { kind: "unsaved" };
+
+  // 凍結した作品は最後の版を R2 から出すだけ。GitHub へは行かず、埋め直しもしない
+  // (埋め直す先の Gist がもう無い)。
+  if (plan.kind === "deleted") {
+    if (plan.revision === null) return { kind: "deleted" };
+    const files = await getRevision(env.CONTENT, gistId, plan.revision);
+    return files === null
+      ? { kind: "deleted" }
+      : { kind: "ready", files, revision: plan.revision };
+  }
 
   try {
     if (plan.kind === "serve") {
@@ -225,9 +252,15 @@ export async function resolveSketchContent(
 
     return await fill(sketch, gistId);
   } catch (error) {
-    if (error instanceof GistError && error.kind === "not_found") {
-      await markGistDeleted(env.DB, sketch.id, now);
-      return { kind: "deleted" };
+    if (isGistNotFound(error)) {
+      if (await confirmGistGone(() => recheckForDelivery(gistId))) {
+        await markGistDeleted(env.DB, sketch.id, now);
+        return { kind: "deleted" };
+      }
+      return {
+        kind: "unavailable",
+        reason: "GitHub から中身を取得できませんでした",
+      };
     }
     return { kind: "unavailable", reason: unavailableReason(error) };
   }

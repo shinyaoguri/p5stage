@@ -28,12 +28,12 @@ import {
   gistLink,
   hasSketchCanvas,
   login,
-  detachGist,
   logout,
   openAccountMenu,
   openAdopt,
   openEditor,
-  openWorkMenu,
+  projectName,
+  readStoredDraft,
   saveAgain,
   saveButton,
   saveNewSketch,
@@ -109,6 +109,38 @@ async function readGistIsPublic(
 
   const body = (await response.json()) as { public: boolean };
   return body.public;
+}
+
+/** p5stage の外で作られた自分の Gist を、偽 GitHub に直接置く。ID を返す。 */
+async function createGistOnGitHub(
+  request: APIRequestContext,
+  files: Record<string, string>
+): Promise<string> {
+  const response = await request.post(`${FAKE_GITHUB_ORIGIN}/gists`, {
+    headers: { Authorization: "Basic e2e" },
+    data: {
+      description: "外で作った Gist",
+      public: true,
+      files: Object.fromEntries(
+        Object.entries(files).map(([name, content]) => [name, { content }])
+      ),
+    },
+  });
+  expect(response.status()).toBe(201);
+  const body = (await response.json()) as { id: string };
+  return body.id;
+}
+
+/** 作者が GitHub 側で Gist を消した状況を作る (ADR 0025)。 */
+async function deleteGistOnGitHub(
+  request: APIRequestContext,
+  gistId: string
+): Promise<void> {
+  const response = await request.delete(
+    `${FAKE_GITHUB_ORIGIN}/gists/${gistId}`,
+    { headers: { Authorization: "Basic e2e" } }
+  );
+  expect(response.status()).toBe(204);
 }
 
 /** 器 (D1 の作品) 側の公開範囲。 */
@@ -371,78 +403,176 @@ test.describe("保存から閲覧まで", () => {
   });
 });
 
-test.describe("正本の出入り (Phase 2-6)", () => {
-  test("Gist を外すと作品ページから中身が消え、次の保存で新しい Gist ができる", async ({
+test.describe("正本の取り込み (Phase 2-6)", () => {
+  test("自分の Gist を取り込むと、その Gist を正本にした作品ができる", async ({
     page,
-    browser,
+    request,
   }) => {
     await signedInEditor(page);
-    await typeIntoEditor(page, sketchCode(MARKER));
-    const id = await saveNewSketch(page, "外す作品", "public");
 
-    const firstGist = await gistLink(page).getAttribute("href");
-
-    // 確認の 1 行目は「どちらも削除しません」(ADR 0012)。
-    page.once("dialog", (dialog) => {
-      expect(dialog.message()).toContain("どちらも削除しません");
-      void dialog.accept();
+    // p5stage の外で作られた自分の Gist (偽 GitHub に直接置く)。
+    const gistId = await createGistOnGitHub(request, {
+      "index.html": '<!doctype html><script src="sketch.js"></script>',
+      "sketch.js": sketchCode("ADOPTED_MARKER"),
     });
-    await detachGist(page);
-    // 外れたら操作そのものが無くなる (メニューを開き直して確かめる)。
-    await openWorkMenu(page);
-    await expect(page.locator("#detach")).toBeHidden();
+    const gistUrl = `https://gist.github.com/${FAKE_VIEWER.login}/${gistId}`;
+
+    await openAdopt(page);
+    await page.locator("#adopt-ref").fill(gistUrl);
+    await page.locator("#adopt-confirm").click();
+
+    // 取り込みは「開き直した」のと同じ扱いなので、時刻の付かない「保存済み」になる。
+    // 時刻が付くかどうかはアイコンの色に出ないので、支援技術へ渡している文字の方で
+    // 見る (#41 の 6)。
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveStatus(page)).toHaveText("保存済み");
+    expect(new URL(page.url()).searchParams.get("sketch")).not.toBeNull();
+
+    expect(await savedGistId(page)).toBe(gistId);
+    // 取り込んだ中身がそのままエディタに載る (もう一度 GitHub を読みに行かない)。
+    await expect(page.locator("#editor")).toContainText("ADOPTED_MARKER");
+  });
+});
+
+test.describe("Gist が GitHub 側で消えた作品 (ADR 0025)", () => {
+  /** 保存して、その Gist を GitHub 側で消した作品を用意する。 */
+  async function frozenSketch(
+    page: Page,
+    request: APIRequestContext,
+    title: string
+  ): Promise<{ id: string; gistId: string }> {
+    await signedInEditor(page);
+    await typeIntoEditor(page, sketchCode(MARKER));
+    const id = await saveNewSketch(page, title, "public");
+    // 履歴を 2 版にする (凍結しても過去の版が開けることを見るため)。
+    await typeIntoEditor(page, sketchCode("SECOND_MARKER"));
+    await saveAgain(page);
+    const gistId = await savedGistId(page);
+
+    await deleteGistOnGitHub(request, gistId);
+    return { id, gistId };
+  }
+
+  test("保存しようとすると凍結し、編集できなくなる (読み込み直しても凍結のまま)", async ({
+    page,
+    request,
+  }) => {
+    const { id } = await frozenSketch(page, request, "凍る作品");
+
+    await typeIntoEditor(page, sketchCode("UNSAVED_MARKER"));
+    await page.locator("#save").click();
+
+    await expect(page.locator("#frozen-banner")).toBeVisible();
+    await expect(saveButton(page)).toHaveAttribute(
+      "data-save-status",
+      "frozen"
+    );
+    await expect(saveButton(page)).toBeDisabled();
+
+    // 打っても中身は変わらない (Monaco の読み取り専用)。
+    await page.locator("#editor .view-lines").click();
+    await page.keyboard.type("TYPED_WHILE_FROZEN");
+    await expect(page.locator("#editor")).not.toContainText(
+      "TYPED_WHILE_FROZEN"
+    );
+
+    // 凍結は取り消せない印として D1 に残る。開き直しても凍結のまま、未保存の
+    // 変更は下書きから戻る。下書きは間引いて書かれるので、書けたのを待ってから開き直す。
+    await expect
+      .poll(async () => JSON.stringify(await readStoredDraft(page)))
+      .toContain("UNSAVED_MARKER");
+    await page.goto(`/edit?sketch=${id}`);
+    await expect(page.locator("#frozen-banner")).toBeVisible();
+    await expect(page.locator("#editor")).toContainText("UNSAVED_MARKER");
+  });
+
+  test("「この中身で新しいスケッチを作る」で、未保存の変更ごと別の作品になる", async ({
+    page,
+    request,
+  }) => {
+    const { id, gistId } = await frozenSketch(page, request, "持ち出す作品");
+
+    await typeIntoEditor(page, sketchCode("CARRIED_MARKER"));
+    await page.locator("#save").click();
+    await expect(page.locator("#frozen-banner")).toBeVisible();
+
+    await page.locator("#frozen-continue").click();
+
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(page.locator("#frozen-banner")).toBeHidden();
+    const continued = new URL(page.url()).searchParams.get("sketch");
+    expect(continued).not.toBeNull();
+    expect(continued).not.toBe(id);
+    await expect(projectName(page)).toHaveValue("持ち出す作品 (続き)");
+
+    // 新しい Gist に、未保存だった変更が載っている。
+    const newGistId = await savedGistId(page);
+    expect(newGistId).not.toBe(gistId);
+    const files = await readGistFiles(request, newGistId);
+    expect(files["sketch.js"]).toContain("CARRIED_MARKER");
+
+    // 続きの作品には系譜を付けない。元の作品は凍結のまま。
+    const opened = await page.request.get(`/api/sketches/${continued}`);
+    const body = (await opened.json()) as {
+      sketch?: { forkedFromSketchId?: string | null };
+    };
+    expect(body.sketch?.forkedFromSketchId).toBeNull();
+    const original = await page.request.get(`/api/sketches/${id}`);
+    const originalBody = (await original.json()) as {
+      sketch?: { gistDeletedAt?: number | null };
+    };
+    expect(typeof originalBody.sketch?.gistDeletedAt).toBe("number");
+  });
+
+  test("作品ページは最後の版と過去の版を見せ続け、削除されたことを言う", async ({
+    page,
+    request,
+    browser,
+  }) => {
+    const { id } = await frozenSketch(page, request, "見せ続ける作品");
+    // 凍結に気付かせる (保存の口から)。
+    await typeIntoEditor(page, sketchCode("NEVER_SAVED"));
+    await page.locator("#save").click();
+    await expect(page.locator("#frozen-banner")).toBeVisible();
 
     const viewer = await browser.newContext({ baseURL: WEB_ORIGIN });
     const viewerPage = await viewer.newPage();
     try {
-      // 写しだけ配り続けると、切り離したのに閲覧者から見て何も変わらない (ADR 0012)。
       await viewerPage.goto(`/@${FAKE_VIEWER.login}/${id}`);
-      await expect(viewerPage.locator(".sketch-notice")).toContainText(
-        "まだ保存されていません"
+      await expect(viewerPage.locator(".sketch-frozen")).toContainText(
+        "GitHub 上で削除されました"
       );
-      await expect(viewerPage.locator(".sketch-file")).toHaveCount(0);
+      // 最後の版がそのまま出る。凍結の後の変更は載らない。
+      await expect(viewerPage.locator(".sketch-code")).toContainText(
+        "SECOND_MARKER"
+      );
+      await expect(viewerPage.locator(".sketch-code")).not.toContainText(
+        "NEVER_SAVED"
+      );
+      // 消えた Gist へのリンクは出さない (辿っても 404 になるだけ)。
+      await expect(
+        viewerPage.locator(".sketch-meta a", { hasText: "Gist" })
+      ).toHaveCount(0);
+
+      // 過去の版も開ける (履歴は残す約束)。
+      const past = viewerPage.locator(
+        '.sketch-history-item a:not([aria-current="true"])'
+      );
+      await past.first().click();
+      await expect(viewerPage.locator(".sketch-past")).toBeVisible();
+      await expect(viewerPage.locator(".sketch-code")).toContainText(MARKER);
     } finally {
       await viewer.close();
     }
 
-    // 外した後の保存は**新しい Gist**を作る (元の Gist はそのまま残っている)。
-    await typeIntoEditor(page, sketchCode("REATTACHED_MARKER"));
-    await saveAgain(page);
-
-    await expect(gistLink(page)).not.toHaveAttribute("href", String(firstGist));
-  });
-
-  test("外した Gist を取り込み直すと、その Gist を正本にした作品ができる", async ({
-    page,
-  }) => {
-    await signedInEditor(page);
-    await typeIntoEditor(page, sketchCode("ADOPTED_MARKER"));
-    const first = await saveNewSketch(page, "取り込む作品", "public");
-
-    const gistUrl = await gistLink(page).getAttribute("href");
-    expect(gistUrl).not.toBeNull();
-
-    // 外しておかないと「既に取り込まれている Gist」として断られる (adopt.ts)。
-    page.once("dialog", (dialog) => void dialog.accept());
-    await detachGist(page);
-    // 外れたら操作そのものが無くなる (メニューを開き直して確かめる)。
-    await openWorkMenu(page);
-    await expect(page.locator("#detach")).toBeHidden();
-
-    await openAdopt(page);
-    await page.locator("#adopt-ref").fill(String(gistUrl));
-    await page.locator("#adopt-confirm").click();
-
-    // 別の作品として立ち上がり、その Gist が正本になる。取り込みは「開き直した」
-    // のと同じ扱いなので、時刻の付かない「保存済み」になる。時刻が付くかどうかは
-    // アイコンの色に出ないので、支援技術へ渡している文字の方で見る (#41 の 6)。
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
-    await expect(saveStatus(page)).toHaveText("保存済み");
-    const adopted = new URL(page.url()).searchParams.get("sketch");
-    expect(adopted).not.toBe(first);
-
-    await expect(gistLink(page)).toHaveAttribute("href", String(gistUrl));
-    // 取り込んだ中身がそのままエディタに載る (もう一度 GitHub を読みに行かない)。
-    await expect(page.locator("#editor")).toContainText("ADOPTED_MARKER");
+    // 作者にも続きを作る口 (複製) は出さない。編集画面へのリンクは残る (凍結した
+    // 中身を開いて、新しいスケッチへ持ち出す道)。
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator("#sketch-actions")).toHaveAttribute(
+      "data-ready",
+      "true"
+    );
+    await expect(page.locator("#sketch-edit-link")).toBeVisible();
+    await expect(page.locator("#sketch-copy-button")).toHaveCount(0);
   });
 });

@@ -251,41 +251,78 @@ describe("別の作品へ切り替えたとき", () => {
   });
 });
 
-describe("Gist を外したとき (Phase 2-6)", () => {
-  it("作品は残したまま未保存に戻す", () => {
-    const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
+describe("Gist が消えて凍結したとき (ADR 0025)", () => {
+  const deleted = () =>
+    Response.json(
+      { error: "gist_deleted", message: "この作品はもう編集できません" },
+      { status: 409 }
+    );
+
+  it("保存が gist_deleted で断られたら凍結し、知らせる", async () => {
+    stubApi({ put: deleted });
+    const frozen: number[] = [];
+    const saver = new SketchSaver({
+      getFiles: () => FILES,
+      onState: () => {},
+      onFrozen: () => frozen.push(1),
+      sketchId: "SKETCH0000000000",
+    });
     saver.adopt("SKETCH0000000000", GIST);
+    saver.markDirty();
 
-    saver.forgetGist();
+    await saver.saveNow();
 
-    // 別の作品に移ったのではない。同じ作品の続きを、正本の無い状態で書いている。
-    expect(saver.state.sketchId).toBe("SKETCH0000000000");
+    expect(saver.state.status).toBe("frozen");
+    expect(saver.frozen).toBe(true);
+    // もう存在しない Gist へのリンクを出させない。
     expect(saver.state.gist).toBeNull();
-    expect(saver.state.status).toBe("unsaved");
+    expect(frozen).toEqual([1]);
   });
 
-  it("外した後の保存は新しい Gist を作りに行く", async () => {
+  it("ほかの 409 では凍結しない", async () => {
+    stubApi({
+      put: () =>
+        Response.json(
+          {
+            error: "already_attached",
+            message: "別のタブで先に保存されました",
+          },
+          { status: 409 }
+        ),
+    });
+    const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
+    saver.adopt("SKETCH0000000000", GIST);
+    saver.markDirty();
+
+    await saver.saveNow();
+
+    expect(saver.state.status).toBe("error");
+  });
+
+  it("凍結した後は自動保存も明示の保存も送らない", async () => {
     const calls = stubApi();
     const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
     saver.adopt("SKETCH0000000000", GIST);
+    saver.freeze();
 
-    saver.forgetGist();
+    saver.markDirty();
+    saver.scheduleSave();
+    await vi.runAllTimersAsync();
     await saver.saveNow();
 
-    // 器は既にあるので作り直さない。中身を送れば、サーバ側が新しい Gist を作る。
-    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
-      "PUT /api/sketches/SKETCH0000000000/files",
-    ]);
+    expect(calls).toEqual([]);
+    // 変更が来ても「未保存」に言い直さない (どこにも保存しないので)。
+    expect(saver.state.status).toBe("frozen");
   });
 
-  it("予約していた自動保存は消えた Gist へ飛ばない", async () => {
+  it("予約していた自動保存は凍結した作品へ飛ばない", async () => {
     const calls = stubApi();
     const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
     saver.adopt("SKETCH0000000000", GIST);
     saver.markDirty();
     saver.scheduleSave();
 
-    saver.forgetGist();
+    saver.freeze();
     await vi.runAllTimersAsync();
 
     expect(calls).toEqual([]);
@@ -298,11 +335,30 @@ describe("Gist を外したとき (Phase 2-6)", () => {
     saver.markDirty();
 
     const saving = saver.saveNow();
-    saver.forgetGist();
+    saver.freeze();
     await saving;
 
-    // 外す前に走り出した保存が着地しても、その Gist はもう正本ではない。
-    expect(saver.state.gist).toBeNull();
-    expect(saver.state.status).toBe("unsaved");
+    expect(saver.state.status).toBe("frozen");
+  });
+
+  it("新しいスケッチとして始め直すと、別の作品として保存できる", async () => {
+    const calls = stubApi({
+      create: () =>
+        Response.json({ sketch: { id: "SKETCH1111111111" } }, { status: 201 }),
+    });
+    const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
+    saver.adopt("SKETCH0000000000", GIST);
+    saver.freeze();
+
+    saver.detach();
+    await saver.saveNow({ title: "波紋 (続き)", visibility: "public" });
+
+    // 凍結した作品には触れず、器から作り直す。
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      "POST /api/sketches",
+      "PUT /api/sketches/SKETCH1111111111/files",
+    ]);
+    expect(saver.state.sketchId).toBe("SKETCH1111111111");
+    expect(saver.state.status).toBe("saved");
   });
 });

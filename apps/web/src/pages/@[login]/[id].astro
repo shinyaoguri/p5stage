@@ -187,9 +187,16 @@ const formatTime = (value: number): string =>
 
 const updatedAt = formatTime(sketch.updatedAt);
 
+/**
+ * GitHub 側で Gist が消えて凍結した作品 (ADR 0025)。最後の版と過去の版はそのまま
+ * 見せ、もう更新されないことだけを帯で言う。
+ */
+const frozen = sketch.gistDeletedAt !== null;
+
 // 過去の版を見ているなら、GitHub 側もその版を指す (Gist は `<id>/<sha>` で開ける)。
+// 消えた Gist へのリンクは出さない (辿っても 404 になるだけ)。
 const gistUrl =
-  sketch.gistId === null
+  sketch.gistId === null || frozen
     ? null
     : `https://gist.github.com/${sketch.ownerLogin}/${sketch.gistId}` +
       (past !== null && past.kind === "ready" ? `/${past.revision}` : "");
@@ -251,7 +258,8 @@ const notice = (() => {
     case "unsaved":
       return "この作品はまだ保存されていません。";
     case "deleted":
-      return "この作品の元になった Gist は作者によって削除されました。";
+      // 凍結した作品のうち、配れる写しも無いもの。帯が事情を言うので中身の欠落だけ伝える。
+      return "この作品の中身は残っていません。";
     case "unavailable":
       return `いま中身を表示できません (${content.reason})。`;
   }
@@ -276,6 +284,7 @@ const notice = (() => {
     data-revision={shownRevision}
     data-past={past !== null ? "1" : undefined}
     data-live={live ? "1" : undefined}
+    data-frozen={frozen ? "1" : undefined}
   >
     <header class="sketch-header">
       <h1>{sketch.title}</h1>
@@ -320,6 +329,12 @@ const notice = (() => {
         <p class="sketch-warning">
           限定公開 — この URL を知っている人は誰でも見られます
           (非公開ではありません)。
+        </p>
+      )}
+      {frozen && (
+        <p class="sketch-frozen" role="status">
+          この作品の元になった Gist は GitHub
+          上で削除されました。この作品はこれ以上更新されません。
         </p>
       )}
       {past !== null && (
@@ -520,9 +535,11 @@ const notice = (() => {
     font-size: 0.875rem;
   }
 
-  /* 過去の版を見ていることの明示 (Phase 4-1)。限定公開の注意書きと同じ形にして、
-     「今見ているものが普段と違う」ことを 1 種類の見た目で伝える。 */
-  .sketch-past {
+  /* 過去の版を見ていることの明示 (Phase 4-1) と、Gist が消えて凍結したことの明示
+     (ADR 0025)。限定公開の注意書きと同じ形にして、「今見ているものが普段と違う」ことを
+     1 種類の見た目で伝える。 */
+  .sketch-past,
+  .sketch-frozen {
     margin: 1rem 0 0;
     padding: 0.5rem 0.75rem;
     border-left: 3px solid var(--accent);

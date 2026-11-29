@@ -45,7 +45,8 @@ export const GET: APIRoute = async ({ params }) => {
   const sketch = await getSketch(env.DB, id);
   if (sketch === null) return notFound();
 
-  // 履歴を持てない状態 (切り離し済み・tombstone) では過去の版も出さない。
+  // 履歴を持てない状態 (Gist が付いていない) では過去の版も出さない。凍結した作品
+  // (tombstone) の過去の版は出す (ADR 0025)。
   // 判断は作品ページと同じ 1 か所に寄せてある (ADR 0016)。
   const gistId = listableGistId(sketch);
   if (gistId === null) return notFound();

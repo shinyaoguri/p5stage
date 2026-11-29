@@ -25,7 +25,14 @@ export type SaveStatus =
   | "dirty"
   | "saving"
   | "saved"
-  | "error";
+  | "error"
+  /**
+   * GitHub 上で Gist が消え、作品が凍結された (ADR 0025)。**もう保存しない**。
+   *
+   * 手元の変更は下書きに残り、新しいスケッチとして持ち出すことだけができる
+   * (`detach` してから `saveNow`)。
+   */
+  | "frozen";
 
 export interface SavedGist {
   readonly id: string;
@@ -59,6 +66,8 @@ export interface SketchSaverOptions {
   sketchId?: string | null;
   /** 器ができた。URL に載せ直すために使う。 */
   onCreated?(sketchId: string): void;
+  /** 保存しようとして、作品が凍結されていると分かった (ADR 0025)。 */
+  onFrozen?(): void;
 }
 
 interface ApiError {
@@ -70,6 +79,7 @@ export class SketchSaver {
   readonly #getFiles: SketchSaverOptions["getFiles"];
   readonly #onState: SketchSaverOptions["onState"];
   readonly #onCreated: SketchSaverOptions["onCreated"];
+  readonly #onFrozen: SketchSaverOptions["onFrozen"];
 
   #sketchId: string | null;
   #gist: SavedGist | null = null;
@@ -82,7 +92,7 @@ export class SketchSaver {
   /** 保存中に変更が来た。着地したらもう一度送る。 */
   #again = false;
   /**
-   * 「今どの作品を編集しているか」の世代。開き直し・切り離しで進む。
+   * 「今どの作品を編集しているか」の世代。開き直し・別の作品への切り替え・凍結で進む。
    *
    * 飛んでいる保存の応答が、その間に切り替わった別の作品の状態を上書きしないため。
    */
@@ -92,6 +102,7 @@ export class SketchSaver {
     this.#getFiles = options.getFiles;
     this.#onState = options.onState;
     this.#onCreated = options.onCreated;
+    this.#onFrozen = options.onFrozen;
     this.#sketchId = options.sketchId ?? null;
   }
 
@@ -115,7 +126,7 @@ export class SketchSaver {
   }
 
   /**
-   * 今の作品から切り離す (新規に始めるとき)。
+   * 今の作品から切り離す (新規に始めるとき)。凍結もここで解ける。
    *
    * 予約中の自動保存も捨てる。これをやらないと、新しく書き始めた内容が**前の作品の
    * Gist へ**書き込まれる。
@@ -132,28 +143,30 @@ export class SketchSaver {
   }
 
   /**
-   * Gist から切り離された (Phase 2-6)。作品はそのまま、正本だけ無くなる。
+   * 作品が凍結された (ADR 0025)。以後は自動保存も明示の保存も送らない。
    *
-   * 作品 ID は残す。**同じ作品の続き**であって、別の作品に移ったのではない
-   * (`detach` との違いはそこ)。次の保存で新しい Gist ができて紐付く。
-   *
-   * 未保存の印を立てるのは、手元の内容がどの Gist にも書けていない状態だから。
-   * 予約中の自動保存は捨て、飛んでいる保存の応答も世代で無効にする — 切り離す前に
-   * 走り出した保存が着地すると、消えたはずの Gist の姿で「保存しました」と出る。
+   * 予約中の自動保存を捨て、飛んでいる保存の応答も世代で無効にする — 凍結の後に
+   * 着地した保存が「保存しました」と出すと、編集できない作品に書けたように見える。
+   * 抜け出すのは `detach` (新しいスケッチとして始める) だけ。
    */
-  forgetGist(): void {
+  freeze(): void {
     this.#clearTimer();
     this.#generation += 1;
     this.#gist = null;
-    this.#savedAt = null;
-    this.#dirty = true;
     this.#again = false;
-    this.#emit("unsaved");
+    this.#emit("frozen");
+  }
+
+  get frozen(): boolean {
+    return this.#status === "frozen";
   }
 
   /** 内容が変わった。ここでは送らない (送るのは実行か明示の保存)。 */
   markDirty(): void {
     this.#dirty = true;
+    // 凍結中は印だけ持つ。表示は凍結のまま (どこにも保存しないので「未保存」と
+    // 言い直す意味が無い)。
+    if (this.#status === "frozen") return;
 
     if (this.#status === "saving") {
       this.#again = true;
@@ -174,6 +187,7 @@ export class SketchSaver {
    * なるだけで、GitHub のレート制限を削る意味しか無い。
    */
   scheduleSave(): void {
+    if (this.#status === "frozen") return;
     if (this.#gist === null || !this.#dirty) return;
 
     if (this.#timer !== null) clearTimeout(this.#timer);
@@ -190,6 +204,7 @@ export class SketchSaver {
    */
   saveNow(meta: SketchMeta | null = null): Promise<void> {
     this.#clearTimer();
+    if (this.#status === "frozen") return Promise.resolve();
     // 変わっていないなら送らない。同じ内容のリビジョンは履歴を読みにくくする。
     if (!this.#dirty && this.#gist !== null) return Promise.resolve();
     return this.#save(meta);
@@ -220,7 +235,12 @@ export class SketchSaver {
     this.#inFlight = run;
     await run;
 
-    if (this.#again && this.#dirty && this.#status !== "error") {
+    if (
+      this.#again &&
+      this.#dirty &&
+      this.#status !== "error" &&
+      this.#status !== "frozen"
+    ) {
       this.#again = false;
       await this.#save(null);
       return;
@@ -258,7 +278,16 @@ export class SketchSaver {
       if (generation !== this.#generation) return;
 
       if (!response.ok) {
-        this.#fail(await describeFailure(response));
+        const failure = await describeFailure(response);
+        if (generation !== this.#generation) return;
+        if (failure.code === "gist_deleted") {
+          // 送れなかった中身は手元 (と下書き) にしか無い。印を戻してから凍る。
+          this.#dirty = true;
+          this.freeze();
+          this.#onFrozen?.();
+          return;
+        }
+        this.#fail(failure.message);
         return;
       }
 
@@ -282,7 +311,7 @@ export class SketchSaver {
     });
 
     if (!response.ok) {
-      this.#fail(await describeFailure(response));
+      this.#fail((await describeFailure(response)).message);
       return null;
     }
 
@@ -309,14 +338,22 @@ export class SketchSaver {
   }
 }
 
-/** 失敗の応答を、その人が次に何をすればいいか分かる文言にする。 */
-async function describeFailure(response: Response): Promise<string> {
+/**
+ * 失敗の応答を、その人が次に何をすればいいか分かる文言にする。
+ *
+ * 種類 (`code`) も返す。凍結 (`gist_deleted`) は文言を出すだけでは済まず、保存の
+ * 状態そのものが変わるため。
+ */
+async function describeFailure(
+  response: Response
+): Promise<{ readonly code: string | null; readonly message: string }> {
   const body = (await response.json().catch(() => ({}))) as ApiError;
+  const code = typeof body.error === "string" ? body.error : null;
   if (typeof body.message === "string" && body.message !== "") {
-    return body.message;
+    return { code, message: body.message };
   }
   if (response.status === 401) {
-    return "ログインが切れました。ログインし直してください";
+    return { code, message: "ログインが切れました。ログインし直してください" };
   }
-  return `保存できませんでした (${response.status})`;
+  return { code, message: `保存できませんでした (${response.status})` };
 }

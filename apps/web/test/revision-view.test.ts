@@ -86,17 +86,20 @@ describe("planRevisionView", () => {
     });
   });
 
-  it("切り離した作品では過去の版も開かない", () => {
-    // 写しは R2 に残っているが、この作品のものとして配る根拠はもう無い
-    // (ADR 0012 の「切り離しは閲覧者から見て何かが変わる」)。
+  it("Gist が付いていない作品では過去の版も開かない", () => {
+    // 過去に切り離された作品もここに入る。写しは R2 に残っているが、この作品の
+    // ものとして配る根拠は無い。
     expect(
       planRevisionView(sketch({ gistId: null, currentRevision: null }), PAST)
     ).toEqual({ kind: "unknown" });
   });
 
-  it("作者が Gist を消した作品では過去の版も開かない", () => {
+  it("作者が Gist を消して凍結した作品でも過去の版を開ける", () => {
+    // 凍結しても履歴は残す (ADR 0025)。
     expect(planRevisionView(sketch({ gistDeletedAt: NOW - 1 }), PAST)).toEqual({
-      kind: "unknown",
+      kind: "past",
+      revision: PAST,
+      gistId: "abc123",
     });
   });
 });
@@ -106,9 +109,12 @@ describe("listableGistId", () => {
     expect(listableGistId(sketch())).toBe("abc123");
   });
 
-  it("切り離した作品と消えた作品では引かない", () => {
+  it("Gist が付いていない作品では引かない", () => {
     // 開けない版を並べないのが履歴の約束 (ADR 0016)。
     expect(listableGistId(sketch({ gistId: null }))).toBeNull();
-    expect(listableGistId(sketch({ gistDeletedAt: NOW - 1 }))).toBeNull();
+  });
+
+  it("凍結した作品も履歴を引ける", () => {
+    expect(listableGistId(sketch({ gistDeletedAt: NOW - 1 }))).toBe("abc123");
   });
 });
