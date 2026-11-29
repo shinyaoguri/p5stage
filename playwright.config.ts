@@ -13,6 +13,7 @@ import {
   WEB_ORIGIN,
   WEB_PORT,
 } from "./e2e/origins";
+import { FAKE_VIEWER } from "./e2e/fake-github/viewer";
 
 /**
  * E2E の対象は「本体 (web) と実行環境 (preview) を別オリジンで立てた構成」
@@ -223,13 +224,16 @@ export default defineConfig({
       // (CI の使い捨て環境には何も無い状態で来る)。適用済みの分は読み飛ばされる。
       // 続けて作品ページ用の種を蒔く (下の SEED_COMMANDS)。
       //
+      // 管理者 (ADR 0025) はログインする偽の利用者にする。本番の値 (wrangler.jsonc) の
+      // ままだと誰も `/admin` を開けず、管理者の側を確かめられない。
+      //
       // OAuth の値もここで渡す。GitHub の宛先は偽 GitHub (下の webServer) へ向けるので、
       // 素性の分かるダミーで足りる。手元の .dev.vars に依存させないため。
       //
       // ビルドの後に `routes` を外す (下の STRIP_ROUTES)。付いたままだと
       // `wrangler dev` がその custom_domain をリクエスト URL のホストとして使い、
       // OAuth の `redirect_uri` が本番のドメインになって認可から戻れない。
-      command: `npm run build && ${PREPARE_WORKER} && npx wrangler d1 migrations apply p5stage --local --persist-to ${PERSIST_DIR} && ${SEED_COMMANDS} && ${SERVE} npx wrangler dev --port ${WEB_PORT} --persist-to ${PERSIST_DIR} --test-scheduled --var PUBLIC_PREVIEW_ORIGIN:${PREVIEW_ORIGIN} --var PUBLIC_ASSETS_ORIGIN:${ASSETS_ORIGIN} --var ASSET_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var GITHUB_CLIENT_ID:e2e-client-id --var GITHUB_CLIENT_SECRET:e2e-client-secret --var GITHUB_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --inspector-port ${WEB_INSPECTOR_PORT}`,
+      command: `npm run build && ${PREPARE_WORKER} && npx wrangler d1 migrations apply p5stage --local --persist-to ${PERSIST_DIR} && ${SEED_COMMANDS} && ${SERVE} npx wrangler dev --port ${WEB_PORT} --persist-to ${PERSIST_DIR} --test-scheduled --var PUBLIC_PREVIEW_ORIGIN:${PREVIEW_ORIGIN} --var PUBLIC_ASSETS_ORIGIN:${ASSETS_ORIGIN} --var ASSET_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var GITHUB_CLIENT_ID:e2e-client-id --var GITHUB_CLIENT_SECRET:e2e-client-secret --var GITHUB_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var ADMIN_GITHUB_IDS:${FAKE_VIEWER.id} --inspector-port ${WEB_INSPECTOR_PORT}`,
       cwd: appDir("web"),
       url: `${WEB_ORIGIN}/edit`,
       reuseExistingServer: !isCI,

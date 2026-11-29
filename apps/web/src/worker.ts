@@ -10,7 +10,9 @@
  */
 
 import astroEntry from "@astrojs/cloudflare/entrypoints/server";
+import { env } from "cloudflare:workers";
 
+import { recordDailyStats } from "./lib/admin/store";
 import { runAssetGc } from "./lib/assets/gc";
 import { runRevisionBackfill } from "./lib/sketches/revision-backfill";
 
@@ -26,13 +28,18 @@ export default {
   fetch: astroEntry.fetch,
 
   /**
-   * 定期実行。今のところ 2 つ。
+   * 定期実行。今のところ 3 つ。
    *
    * `waitUntil` に預けず待つのは、Cron の実行時間そのものがこの仕事の長さでよいため。
    * 途中で切れても次の起動が続きから拾う (進捗はどちらも D1 に持つ)。
    *
+   * 0. 管理画面の日次スナップショット (#166 / ADR 0025)
    * 1. 孤児 blob の回収 (Phase 3-5b)
    * 2. リビジョン台帳のバックフィル (Phase 4-1)
+   *
+   * **0 を先に置く。** D1 の集計数本で終わる軽い仕事で、R2 を舐める 1・2 の持ち時間に
+   * 押し出されないようにするため。数えるのは回収の前の状態になるが、日次の推移を
+   * 見るには前後どちらでも変わらない。
    *
    * **参照台帳のバックフィルが済むまで 2 は走らせない。** どちらも R2 の `gists/` を
    * 舐めるので、同じ起動で二重に走らせると持ち時間を分け合って両方の進みが遅くなる。
@@ -40,6 +47,7 @@ export default {
    * 状態を 1 つ読むだけで返る。
    */
   async scheduled() {
+    await recordDailyStats(env.DB, Date.now());
     const report = await runAssetGc(Date.now());
     if (report.backfillDone) await runRevisionBackfill();
   },

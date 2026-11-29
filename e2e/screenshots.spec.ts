@@ -22,9 +22,11 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   addFile,
   fileTab,
+  login,
   openEditor,
   openAccountMenu,
   openSettings,
+  saveNewSketch,
   setProjectName,
 } from "./helpers";
 
@@ -49,6 +51,7 @@ const SHOTS = [
   { file: "05-sketch-page.png", caption: "作品ページ" },
   { file: "06-home.png", caption: "トップ (1440)" },
   { file: "07-home-narrow.png", caption: "トップ (390)" },
+  { file: "08-admin.png", caption: "管理画面 (/admin)" },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -121,5 +124,18 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
     await page.screenshot({ path: `${OUT}/07-home-narrow.png` });
+  });
+
+  test("管理画面 @shots", async ({ page }) => {
+    // 数字が 0 ばかりの画面では表の濃淡が読めないので、1 つ保存してから撮る。
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openEditor(page);
+    await login(page);
+    await saveNewSketch(page, "tidal-glow-z2w", "public");
+    await page.request.get("/__scheduled");
+    await page.goto("/admin");
+    await expect(page.locator("#activity")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/08-admin.png`, fullPage: true });
   });
 });
