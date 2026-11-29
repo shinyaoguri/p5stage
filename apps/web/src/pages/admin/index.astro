@@ -1,0 +1,358 @@
+---
+/**
+ * 管理画面 (#166 / ADR 0025)。
+ *
+ * D1 から出せる**利用の数字**だけを出す。リクエスト数・エラー・R2 の CONTENT
+ * バケットの容量・請求は Cloudflare のダッシュボードで見る (ここで作り直さない)。
+ *
+ * 管理者でない人と未ログインの人には 404 を返す。「ここに何かある」とは教えない。
+ * 応答はエッジにも載せない (`no-store`)。ヘッダーからのリンクも置かない。
+ */
+import { env } from "cloudflare:workers";
+
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import { currentAdmin } from "../../lib/admin/access";
+import { formatBytes, formatPercent, intensity } from "../../lib/admin/format";
+import {
+  readOverview,
+  recentDailyStats,
+  recentRevisionTimes,
+  topStorageUsers,
+} from "../../lib/admin/store";
+import { countByWeekHour, daysAgo } from "../../lib/admin/time";
+
+export const prerender = false;
+
+/** ユーザー別容量の表に並べる人数。 */
+const STORAGE_LIMIT = 20;
+/** 推移の表に並べる日数。 */
+const DAILY_LIMIT = 30;
+/** 曜日 × 時の表が数える期間 (日)。 */
+const ACTIVITY_DAYS = 30;
+
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+const now = Date.now();
+const admin = await currentAdmin(Astro.request, now);
+if (admin === null) {
+  return new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+const [overview, times, storage, daily] = await Promise.all([
+  readOverview(env.DB, now),
+  recentRevisionTimes(env.DB, daysAgo(now, ACTIVITY_DAYS)),
+  topStorageUsers(env.DB, STORAGE_LIMIT),
+  recentDailyStats(env.DB, DAILY_LIMIT),
+]);
+
+const grid = countByWeekHour(times);
+const gridMax = Math.max(0, ...grid.flat());
+
+const tiles = [
+  {
+    key: "users",
+    label: "ユーザー",
+    value: overview.users.toLocaleString("ja-JP"),
+    note: `新規 7 日 ${overview.newUsers7d} / 30 日 ${overview.newUsers30d}`,
+  },
+  {
+    key: "active",
+    label: "アクティブな作者",
+    value: overview.activeAuthors7d.toLocaleString("ja-JP"),
+    note: `直近 7 日 (30 日では ${overview.activeAuthors30d})`,
+  },
+  {
+    key: "sketches",
+    label: "作品",
+    value: overview.sketches.toLocaleString("ja-JP"),
+    note: `公開 ${overview.publicSketches} / 限定公開 ${overview.unlistedSketches}`,
+  },
+  {
+    key: "revisions",
+    label: "版の写し",
+    value: overview.revisions.toLocaleString("ja-JP"),
+    note: "gist_revisions の行数",
+  },
+  {
+    key: "blobs",
+    label: "アセット",
+    value: formatBytes(overview.blobBytes),
+    note: `${overview.blobs} 個 / うち回収待ち ${formatBytes(overview.orphanBytes)}`,
+  },
+];
+---
+
+<SiteLayout title="管理 | p5stage" noindex={true}>
+  <main>
+    <header class="admin-header">
+      <h1>管理</h1>
+      <p class="note">
+        {admin.login} として表示。リクエスト数・エラー・CONTENT
+        バケットの容量・請求は Cloudflare のダッシュボードで確認する。
+      </p>
+    </header>
+
+    <section aria-labelledby="overview-heading">
+      <h2 id="overview-heading">いまの値</h2>
+      <dl class="tiles">
+        {tiles.map((tile) => (
+          <div class="tile" data-metric={tile.key}>
+            <dt>{tile.label}</dt>
+            <dd class="value">{tile.value}</dd>
+            <dd class="tile-note">{tile.note}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+
+    <section aria-labelledby="activity-heading">
+      <h2 id="activity-heading">保存の時間帯 (直近 {ACTIVITY_DAYS} 日・JST)</h2>
+      <p class="note">
+        版の写しが増えた時刻を曜日 × 時で数えたもの。合計 {times.length} 件。
+      </p>
+      <div class="scroll">
+        <table class="heatmap" id="activity">
+          <thead>
+            <tr>
+              <th scope="col">
+                <span class="sr-only">曜日</span>
+              </th>
+              {HOURS.map((hour) => (
+                <th scope="col">{hour}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {grid.map((row, weekday) => (
+              <tr>
+                <th scope="row">{WEEKDAYS[weekday]}</th>
+                {row.map((value, hour) => (
+                  <td
+                    style={`--level: ${intensity(value, gridMax)}`}
+                    title={`${WEEKDAYS[weekday]} ${hour} 時: ${value} 件`}
+                  >
+                    {value > 0 ? value : ""}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="storage-heading">
+      <h2 id="storage-heading">ユーザー別の容量 (上位 {STORAGE_LIMIT} 人)</h2>
+      <p class="note">
+        所有で数える (同じ実体を 2 人が持てば 2 人とも満額 — ADR 0003)。
+      </p>
+      {storage.length === 0 ? (
+        <p class="empty">アセットを持っている人はまだいません。</p>
+      ) : (
+        <div class="scroll">
+          <table id="storage">
+            <thead>
+              <tr>
+                <th scope="col">ユーザー</th>
+                <th scope="col" class="num">
+                  個数
+                </th>
+                <th scope="col" class="num">
+                  容量
+                </th>
+                <th scope="col" class="num">
+                  上限
+                </th>
+                <th scope="col" class="num">
+                  使用率
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {storage.map((user) => (
+                <tr>
+                  <td>
+                    <a href={`/@${user.login}`}>{user.login}</a>
+                  </td>
+                  <td class="num">{user.blobs}</td>
+                  <td class="num">{formatBytes(user.bytes)}</td>
+                  <td class="num">{formatBytes(user.quotaBytes)}</td>
+                  <td class="num">
+                    {formatPercent(user.bytes, user.quotaBytes)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+
+    <section aria-labelledby="daily-heading">
+      <h2 id="daily-heading">推移 (直近 {DAILY_LIMIT} 日)</h2>
+      <p class="note">日次の Cron が 1 日 1 行書く (JST の日付)。</p>
+      {daily.length === 0 ? (
+        <p class="empty">まだ記録がありません。最初の Cron の後に出ます。</p>
+      ) : (
+        <div class="scroll">
+          <table id="daily">
+            <thead>
+              <tr>
+                <th scope="col">日付</th>
+                <th scope="col" class="num">
+                  ユーザー
+                </th>
+                <th scope="col" class="num">
+                  アクティブ (7 日)
+                </th>
+                <th scope="col" class="num">
+                  作品
+                </th>
+                <th scope="col" class="num">
+                  版の写し
+                </th>
+                <th scope="col" class="num">
+                  アセット
+                </th>
+                <th scope="col" class="num">
+                  回収待ち
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {daily.map((row) => (
+                <tr>
+                  <th scope="row">{row.day}</th>
+                  <td class="num">{row.users}</td>
+                  <td class="num">{row.activeAuthors7d}</td>
+                  <td class="num">{row.sketches}</td>
+                  <td class="num">{row.revisions}</td>
+                  <td class="num">{formatBytes(row.blobBytes)}</td>
+                  <td class="num">{formatBytes(row.orphanBytes)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  </main>
+</SiteLayout>
+
+<style>
+  main {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.25rem;
+  }
+
+  h2 {
+    margin: 2.5rem 0 0.5rem;
+    font-size: 1rem;
+  }
+
+  .note,
+  .empty {
+    margin: 0.25rem 0 1rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+    gap: 0.75rem;
+    margin: 0;
+  }
+
+  .tile {
+    padding: 0.75rem 1rem;
+    border: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
+    border-radius: 0.5rem;
+  }
+
+  .tile dt {
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .tile dd {
+    margin: 0;
+  }
+
+  .value {
+    font-size: 1.5rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tile-note {
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  /* 表が画面より広いときは表だけを横に流す (ページ全体を横に揺らさない)。 */
+  .scroll {
+    overflow-x: auto;
+  }
+
+  table {
+    border-collapse: collapse;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  th,
+  td {
+    padding: 0.375rem 0.75rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .num {
+    text-align: right;
+  }
+
+  td a {
+    color: var(--accent);
+  }
+
+  .heatmap th,
+  .heatmap td {
+    padding: 0.25rem;
+    min-width: 1.75rem;
+    border: 0;
+    text-align: center;
+    font-size: 0.75rem;
+  }
+
+  .heatmap td {
+    background: color-mix(
+      in srgb,
+      var(--accent) calc(var(--level) * 100%),
+      transparent
+    );
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+</style>
