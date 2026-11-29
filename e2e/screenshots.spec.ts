@@ -47,6 +47,8 @@ const SHOTS = [
   { file: "03-account-menu.png", caption: "アカウントメニュー" },
   { file: "04-settings.png", caption: "設定ドロワー" },
   { file: "05-sketch-page.png", caption: "作品ページ" },
+  { file: "06-home.png", caption: "トップ (1440)" },
+  { file: "07-home-narrow.png", caption: "トップ (390)" },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -104,5 +106,20 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("iframe")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/05-sketch-page.png` });
+  });
+
+  test("トップ @shots", async ({ page }) => {
+    // 広い画面で何列並ぶか、狭い画面でヘッダーがどう折り返すかを見る (#163)。
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await expect(
+      page.locator("#site-account[data-ready='true']")
+    ).toBeAttached();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/06-home.png` });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/07-home-narrow.png` });
   });
 });

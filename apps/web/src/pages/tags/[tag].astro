@@ -11,16 +11,17 @@
 import { env } from "cloudflare:workers";
 
 import SketchGrid from "../../components/SketchGrid.astro";
-import BaseLayout from "../../layouts/BaseLayout.astro";
+import SiteLayout from "../../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../../lib/assets/delivery-origin";
 import { toSketchCards } from "../../lib/sketches/card";
 import { tagPath } from "../../lib/sketches/content";
+import { nextPageHref, readPageCursor } from "../../lib/sketches/page-cursor";
 import { listPublicSketchesByTag } from "../../lib/sketches/store";
 import { canonicalTag } from "../../lib/sketches/tags";
 
 export const prerender = false;
 
-/** 1 ページに並べる件数。ページングは Phase 5 の一覧 UI を広げるときに決める。 */
+/** 1 ページに並べる件数。続きは `?before=` で引く (UI 刷新 U-1)。 */
 const TAG_LIST_LIMIT = 24;
 
 const raw = decodeURIComponent(Astro.params.tag ?? "");
@@ -42,8 +43,24 @@ if (tag !== raw) {
   return Astro.redirect(canonicalUrl, 302);
 }
 
-const sketches = await listPublicSketchesByTag(env.DB, tag, TAG_LIST_LIMIT);
-const cards = toSketchCards(sketches, assetsOrigin());
+// 形の違うカーソルは D1 まで持って行かない。共有キャッシュにも載せない。
+const cursor = readPageCursor(Astro.url);
+if (cursor.kind === "invalid") {
+  return new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+const paged = cursor.kind === "after";
+
+const page = await listPublicSketchesByTag(
+  env.DB,
+  tag,
+  TAG_LIST_LIMIT,
+  paged ? cursor.cursor : null
+);
+const cards = toSketchCards(page.items, assetsOrigin());
+const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 
 // 公開作品しか出さないのでエッジに載せる (トップページ・ユーザーページと同じ)。
 // **誰も付けていないタグでも 404 にしない** — タグは自由語彙で、「まだ無い」は
@@ -51,10 +68,12 @@ const cards = toSketchCards(sketches, assetsOrigin());
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 ---
 
-<BaseLayout
+{/* 続きのページは検索エンジンに並べない (中身が保存のたびにずれる)。 */}
+<SiteLayout
   title={`${tag} のスケッチ | p5stage`}
   description={`${tag} のタグが付いた p5.js スケッチ`}
-  canonical={canonicalUrl}
+  canonical={paged ? undefined : canonicalUrl}
+  noindex={paged}
 >
   <main>
     <header class="tag-header">
@@ -72,17 +91,17 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
           <a href="/">新着の作品を見る</a>
         </p>
       ) : (
-        <SketchGrid cards={cards} />
+        <SketchGrid cards={cards} nextHref={nextHref} />
       )}
     </section>
   </main>
-</BaseLayout>
+</SiteLayout>
 
 <style>
   main {
-    max-width: 60rem;
+    max-width: var(--page-max-width);
     margin: 0 auto;
-    padding: 3rem 1.5rem 4rem;
+    padding: 2rem var(--page-gutter) 4rem;
   }
 
   .tag-header {

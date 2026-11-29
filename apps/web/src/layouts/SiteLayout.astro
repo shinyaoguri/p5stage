@@ -1,0 +1,40 @@
+---
+/**
+ * サイト共通ヘッダーの付いたページの器 (UI 刷新 U-1 / #163)。
+ *
+ * 一覧 (トップ・作者・タグ・検索) と作品ページが使う。エディタは自分の操作系を
+ * 持つので `BaseLayout` を直接使い、ここは通らない。
+ *
+ * `BaseLayout` の値 (題・説明・noindex・canonical・OGP の絵) はそのまま渡す。
+ */
+import SiteHeader from "../components/SiteHeader.astro";
+import BaseLayout from "./BaseLayout.astro";
+
+interface Props {
+  title: string;
+  description?: string;
+  noindex?: boolean;
+  canonical?: string;
+  image?: string;
+  /** ヘッダーの検索欄の初期値。 */
+  searchQuery?: string;
+  /** ヘッダーの検索欄へ開いた直後に移るか。 */
+  searchAutofocus?: boolean;
+}
+
+const { searchQuery, searchAutofocus, ...base } = Astro.props;
+---
+
+<BaseLayout {...base}>
+  <SiteHeader searchQuery={searchQuery} searchAutofocus={searchAutofocus} />
+  <slot />
+</BaseLayout>
+
+<style is:global>
+  :root {
+    /* 一覧の幅の上限と左右の余白。ヘッダーと一覧が同じ縦線に揃うよう、
+       両方がここを見る。 */
+    --page-max-width: 100rem;
+    --page-gutter: clamp(1rem, 3vw, 2rem);
+  }
+</style>

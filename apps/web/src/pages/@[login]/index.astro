@@ -12,7 +12,7 @@
 import { env } from "cloudflare:workers";
 
 import SketchGrid from "../../components/SketchGrid.astro";
-import BaseLayout from "../../layouts/BaseLayout.astro";
+import SiteLayout from "../../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../../lib/assets/delivery-origin";
 import { toSketchCards } from "../../lib/sketches/card";
 import {
@@ -20,12 +20,13 @@ import {
   isGitHubLogin,
   userPath,
 } from "../../lib/sketches/content";
+import { nextPageHref, readPageCursor } from "../../lib/sketches/page-cursor";
 import { listPublicSketchesByOwner } from "../../lib/sketches/store";
 import { getUserByLogin } from "../../lib/users/store";
 
 export const prerender = false;
 
-/** 1 ページに並べる件数。ページングは Phase 5 の一覧 UI を広げるときに決める。 */
+/** 1 ページに並べる件数。続きは `?before=` で引く (UI 刷新 U-1)。 */
 const USER_LIST_LIMIT = 24;
 
 const login = Astro.params.login ?? "";
@@ -49,22 +50,36 @@ if (!isCanonicalLogin(login, user.login)) {
   return Astro.redirect(canonicalUrl, 302);
 }
 
-const sketches = await listPublicSketchesByOwner(
+// 形の違うカーソルは D1 まで持って行かない。共有キャッシュにも載せない。
+const cursor = readPageCursor(Astro.url);
+if (cursor.kind === "invalid") {
+  return new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+const paged = cursor.kind === "after";
+
+const page = await listPublicSketchesByOwner(
   env.DB,
   user.id,
-  USER_LIST_LIMIT
+  USER_LIST_LIMIT,
+  paged ? cursor.cursor : null
 );
 
-const cards = toSketchCards(sketches, assetsOrigin());
+const cards = toSketchCards(page.items, assetsOrigin());
+const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 
 // 公開作品しか出さないのでエッジに載せる (トップページ・公開の作品ページと同じ)。
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 ---
 
-<BaseLayout
+{/* 続きのページは検索エンジンに並べない (中身が保存のたびにずれる)。 */}
+<SiteLayout
   title={`${user.login} | p5stage`}
   description={`${user.login} の p5.js スケッチ`}
-  canonical={canonicalUrl}
+  canonical={paged ? undefined : canonicalUrl}
+  noindex={paged}
 >
   <main>
     <header class="profile">
@@ -97,17 +112,17 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
              一覧に出さないものの存在を文言で漏らしては同じことになる */
         <p class="empty">公開された作品はまだありません。</p>
       ) : (
-        <SketchGrid cards={cards} showAuthor={false} />
+        <SketchGrid cards={cards} showAuthor={false} nextHref={nextHref} />
       )}
     </section>
   </main>
-</BaseLayout>
+</SiteLayout>
 
 <style>
   main {
-    max-width: 60rem;
+    max-width: var(--page-max-width);
     margin: 0 auto;
-    padding: 3rem 1.5rem 4rem;
+    padding: 2rem var(--page-gutter) 4rem;
   }
 
   .profile {

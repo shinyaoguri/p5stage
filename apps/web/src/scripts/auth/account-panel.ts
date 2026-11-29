@@ -20,6 +20,7 @@
 
 import "../../styles/account-panel.css";
 
+import { buildConsentDialog } from "./consent-dialog";
 import { DropdownMenu, makeMenuItem, makeMenuSeparator } from "../ui/menu";
 import { makeToolbarButton, setToolbarButtonIcon } from "../ui/toolbar-button";
 
@@ -65,7 +66,7 @@ export class AccountPanel {
     });
     this.#toggle.classList.add("account-menu-toggle");
 
-    this.#consent = this.#buildConsentDialog();
+    this.#consent = buildConsentDialog();
 
     this.#who = document.createElement("p");
     this.#who.className = "menu-note";
@@ -225,54 +226,6 @@ export class AccountPanel {
     // 残る (中にある区切りは項目ではないので数えない)。
     this.#extras.hidden = this.#extras.querySelector(".menu-item") === null;
     this.#extrasSeparator.hidden = this.#extras.hidden;
-  }
-
-  /**
-   * 認可の前に見せる説明。
-   *
-   * 「何を渡すことになるか」と「こちらが何をするか」を、GitHub の認可画面より先に出す。
-   * 認可画面に出るのは scope 名だけで、運用方針までは伝わらないため。
-   */
-  #buildConsentDialog(): HTMLDialogElement {
-    const dialog = document.createElement("dialog");
-    dialog.className = "account-consent";
-    dialog.id = "login-consent";
-
-    const title = document.createElement("h2");
-    title.textContent = "GitHub の Gist に保存します";
-
-    const scope = document.createElement("p");
-    scope.textContent =
-      "p5stage は作品をあなた自身の Gist に保存します。そのため GitHub の gist 権限を求めます。これは GitHub の仕様上、あなたの全 Gist を読み書きできる権限になります。";
-
-    const policy = document.createElement("p");
-    policy.textContent =
-      "p5stage が操作するのは、p5stage で作成した Gist だけです。それ以外の Gist を読み書きすることはありません。";
-
-    const storage = document.createElement("p");
-    storage.className = "account-consent-note";
-    storage.textContent =
-      "アクセストークンはサーバ側で暗号化して保管し、ブラウザには渡しません。ログアウトすればその場で失効します。";
-
-    const actions = document.createElement("div");
-    actions.className = "account-consent-actions";
-
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.textContent = "やめる";
-    cancel.addEventListener("click", () => dialog.close());
-
-    // ここだけはリンクにする。トップレベルの遷移で cookie を確実に載せるため。
-    const proceed = document.createElement("a");
-    proceed.className = "account-consent-proceed";
-    proceed.href = "/api/auth/login";
-    proceed.textContent = "GitHub へ進む";
-
-    for (const node of [cancel, proceed]) actions.appendChild(node);
-    for (const node of [title, scope, policy, storage, actions]) {
-      dialog.appendChild(node);
-    }
-    return dialog;
   }
 
   async #logout(): Promise<void> {

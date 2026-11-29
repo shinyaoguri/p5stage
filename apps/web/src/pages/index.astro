@@ -7,19 +7,34 @@
  */
 import { env } from "cloudflare:workers";
 
-import SearchForm from "../components/SearchForm.astro";
 import SketchGrid from "../components/SketchGrid.astro";
-import BaseLayout from "../layouts/BaseLayout.astro";
+import SiteLayout from "../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../lib/assets/delivery-origin";
 import { toSketchCards } from "../lib/sketches/card";
+import { nextPageHref, readPageCursor } from "../lib/sketches/page-cursor";
 import { listPublicSketches } from "../lib/sketches/store";
 
 export const prerender = false;
 
-/** 新着に並べる件数。ページングは Phase 5 の一覧 UI を広げるときに決める。 */
+/** 1 ページに並べる件数。続きは `?before=` で引く (UI 刷新 U-1)。 */
 const HOME_LIST_LIMIT = 24;
 
-const sketches = await listPublicSketches(env.DB, HOME_LIST_LIMIT);
+// 形の違うカーソルは D1 まで持って行かない。共有キャッシュにも載せない。
+const cursor = readPageCursor(Astro.url);
+if (cursor.kind === "invalid") {
+  return new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+const paged = cursor.kind === "after";
+
+const page = await listPublicSketches(
+  env.DB,
+  HOME_LIST_LIMIT,
+  paged ? cursor.cursor : null
+);
+const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 
 /**
  * サムネイルの配信オリジン (ADR 0014)。`/t/` は配信ホストからしか出ないので
@@ -27,77 +42,51 @@ const sketches = await listPublicSketches(env.DB, HOME_LIST_LIMIT);
  * (絵だけ諦めてプレースホルダを出す) ので、作品ページと違いここでは設定エラーを
  * ページに出さない。
  */
-const cards = toSketchCards(sketches, assetsOrigin());
+const cards = toSketchCards(page.items, assetsOrigin());
 
 // 公開作品しか出さないのでエッジに載せる (作品ページの公開時と同じ)。
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 ---
 
-<BaseLayout title="p5stage">
+{/* 続きのページは検索エンジンに並べない。中身が保存のたびにずれる URL なので。 */}
+<SiteLayout title="p5stage" noindex={paged}>
   <main>
-    <header class="hero">
-      <h1>p5stage</h1>
-      <p class="lead">p5.js スケッチの開発・共有プラットフォーム</p>
-      <a class="cta" href="/edit">
-        スケッチを作る
-      </a>
-      {/* 作るだけでなく探せることを、入口で見せる (Phase 5 の検索)。 */}
-      <div class="search">
-        <SearchForm />
-      </div>
-    </header>
+    {!paged && (
+      <p class="lead">
+        p5.js のスケッチを書いて、そのまま共有できる場所。
+        <a href="/edit">いますぐ書き始める</a>
+      </p>
+    )}
 
     <section class="latest" aria-labelledby="latest-heading">
-      <h2 id="latest-heading">新着の作品</h2>
+      <h1 id="latest-heading">新着の作品</h1>
       {cards.length === 0 ? (
         <p class="empty">公開された作品はまだありません。</p>
       ) : (
-        <SketchGrid cards={cards} />
+        <SketchGrid cards={cards} nextHref={nextHref} />
       )}
     </section>
   </main>
-</BaseLayout>
+</SiteLayout>
 
 <style>
   main {
-    max-width: 60rem;
+    max-width: var(--page-max-width);
     margin: 0 auto;
-    padding: 3rem 1.5rem 4rem;
+    padding: 1.5rem var(--page-gutter) 4rem;
   }
 
-  .hero {
-    margin-bottom: 3rem;
+  /* サービスの説明は 1 行だけ。入口の主役は作品の並び (YouTube 型)。 */
+  .lead {
+    margin: 0 0 1.5rem;
+    color: var(--muted);
+  }
+
+  .lead a {
+    color: var(--accent);
   }
 
   h1 {
-    margin: 0;
-    font-size: 2.5rem;
-    letter-spacing: 0.02em;
-  }
-
-  .lead {
-    margin: 0.5rem 0 1.5rem;
-    font-size: 1.125rem;
-  }
-
-  .cta {
-    display: inline-block;
-    padding: 0.5rem 1.25rem;
-    border-radius: 0.375rem;
-    background: var(--accent);
-    color: #fff;
-    text-decoration: none;
-    font-weight: 600;
-  }
-
-  /* 検索欄は文章の幅で止める。ページ幅いっぱいに伸ばすと、入力欄というより
-     見出しの帯に見える。 */
-  .search {
-    max-width: 32rem;
-    margin-top: 1.5rem;
-  }
-
-  h2 {
     margin: 0 0 1rem;
     font-size: 1.25rem;
   }

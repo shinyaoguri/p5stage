@@ -1,0 +1,85 @@
+/**
+ * 一覧のページ送り (UI 刷新 U-1 / #163)。
+ *
+ * ここで確かめるのは 3 つ。**JS が無くても「もっと見る」のリンクで 25 件目より
+ * 後へ進める**こと、JS があればスクロールだけで続きが足されること、そして形の
+ * 違うカーソルを D1 まで持って行かないこと。
+ *
+ * 見るのは群れの作者 (`e2e-crowd` — e2e/seed.sql) のページ。公開作品をちょうど
+ * 30 件持ち、並行する spec が作品を増やすのは別の人なので、件数が実行ごとに
+ * 変わらない。
+ */
+
+import { expect, test, type Page } from "@playwright/test";
+
+const CROWD_PATH = "/@e2e-crowd";
+const CROWD_SIZE = 30;
+const PAGE_SIZE = 24;
+
+function cards(page: Page) {
+  return page.locator("[data-infinite-items] > li");
+}
+
+function moreLink(page: Page) {
+  return page.getByRole("link", { name: "もっと見る" });
+}
+
+test.describe("JS が無いとき", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("「もっと見る」で続きのページへ進み、最後のページには出ない", async ({
+    page,
+  }) => {
+    await page.goto(CROWD_PATH);
+
+    await expect(cards(page)).toHaveCount(PAGE_SIZE);
+    // 並びは新しい順。群れは番号の小さい方が新しい (e2e/seed.sql)。
+    await expect(cards(page).first()).toContainText("E2E 群れ 01");
+    await expect(cards(page).last()).toContainText("E2E 群れ 24");
+
+    await moreLink(page).click();
+
+    await expect(page).toHaveURL(/\/@e2e-crowd\?before=\d+\.E2ECrowd00000024$/);
+    await expect(cards(page)).toHaveCount(CROWD_SIZE - PAGE_SIZE);
+    // ページの境目で抜けも重なりも無い。
+    await expect(cards(page).first()).toContainText("E2E 群れ 25");
+    await expect(cards(page).last()).toContainText("E2E 群れ 30");
+    await expect(moreLink(page)).toHaveCount(0);
+
+    // 続きのページは検索エンジンに並べない。
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      /noindex/
+    );
+  });
+});
+
+test.describe("JS があるとき", () => {
+  test("スクロールするだけで続きが足される", async ({ page }) => {
+    await page.goto(CROWD_PATH);
+    await expect(cards(page)).toHaveCount(PAGE_SIZE);
+
+    await moreLink(page).scrollIntoViewIfNeeded();
+
+    await expect(cards(page)).toHaveCount(CROWD_SIZE);
+    await expect(cards(page).last()).toContainText("E2E 群れ 30");
+    // 最後まで読んだらリンクの欄ごと外す。URL は動かない。
+    await expect(moreLink(page)).toHaveCount(0);
+    await expect(page).toHaveURL(CROWD_PATH);
+  });
+});
+
+test.describe("形の違うカーソル", () => {
+  for (const path of [
+    "/?before=abc",
+    "/search?q=" + encodeURIComponent("公開スケッチ") + "&before=",
+    `${CROWD_PATH}?before=1.short`,
+    "/tags/e2e-tag?before=-1.E2ECrowd00000001",
+  ]) {
+    test(`${path} は 404 で、共有キャッシュに載せない`, async ({ request }) => {
+      const response = await request.get(path);
+      expect(response.status()).toBe(404);
+      expect(response.headers()["cache-control"]).toBe("no-store");
+    });
+  }
+});

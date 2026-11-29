@@ -11,11 +11,11 @@
  */
 import { env } from "cloudflare:workers";
 
-import SearchForm from "../components/SearchForm.astro";
 import SketchGrid from "../components/SketchGrid.astro";
-import BaseLayout from "../layouts/BaseLayout.astro";
+import SiteLayout from "../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../lib/assets/delivery-origin";
 import { toSketchCards } from "../lib/sketches/card";
+import { nextPageHref, readPageCursor } from "../lib/sketches/page-cursor";
 import {
   parseSearchQuery,
   SEARCH_TERM_MIN_LENGTH,
@@ -24,18 +24,33 @@ import { searchPublicSketches } from "../lib/sketches/store";
 
 export const prerender = false;
 
-/** 1 度に並べる件数。ページングは Phase 5 の一覧 UI を広げるときに決める。 */
+/** 1 ページに並べる件数。続きは `?before=` で引く (UI 刷新 U-1)。 */
 const SEARCH_LIMIT = 24;
+
+// 形の違うカーソルは D1 まで持って行かない。共有キャッシュにも載せない。
+const cursor = readPageCursor(Astro.url);
+if (cursor.kind === "invalid") {
+  return new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
 
 const raw = Astro.url.searchParams.get("q") ?? "";
 const query = parseSearchQuery(raw);
 
 // 引けない形 (空・短すぎ) のときは D1 へ行かない。
-const sketches =
+const page =
   query.kind === "ok"
-    ? await searchPublicSketches(env.DB, query.match, SEARCH_LIMIT)
-    : [];
-const cards = toSketchCards(sketches, assetsOrigin());
+    ? await searchPublicSketches(
+        env.DB,
+        query.match,
+        SEARCH_LIMIT,
+        cursor.kind === "after" ? cursor.cursor : null
+      )
+    : { items: [], next: null };
+const cards = toSketchCards(page.items, assetsOrigin());
+const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 
 /** 短すぎる・多すぎるので引かなかった語。0 件だったときの理由になる。 */
 const ignored = query.kind === "empty" ? [] : query.ignored;
@@ -44,15 +59,17 @@ const ignored = query.kind === "empty" ? [] : query.ignored;
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 ---
 
-<BaseLayout
+{/* 検索欄はヘッダーの 1 つだけ。打った語はそこに残す (`id` を重複させない)。 */}
+<SiteLayout
   title={raw === "" ? "検索 | p5stage" : `${raw} の検索結果 | p5stage`}
   description="p5.js スケッチを言葉で探す"
   noindex={true}
+  searchQuery={raw}
+  searchAutofocus={true}
 >
   <main>
     <header class="search-header">
-      <h1>検索</h1>
-      <SearchForm query={raw} autofocus={true} />
+      <h1>{raw === "" ? "検索" : `「${raw}」の検索結果`}</h1>
     </header>
 
     <section aria-labelledby="results-heading">
@@ -82,26 +99,27 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
           <a href="/">新着の作品を見る</a>
         </p>
       ) : (
-        <SketchGrid cards={cards} />
+        <SketchGrid cards={cards} nextHref={nextHref} />
       )}
     </section>
   </main>
-</BaseLayout>
+</SiteLayout>
 
 <style>
   main {
-    max-width: 60rem;
+    max-width: var(--page-max-width);
     margin: 0 auto;
-    padding: 3rem 1.5rem 4rem;
+    padding: 1.5rem var(--page-gutter) 4rem;
   }
 
   .search-header {
-    margin-bottom: 2.5rem;
+    margin-bottom: 1.5rem;
   }
 
   h1 {
-    margin: 0 0 1rem;
-    font-size: 1.75rem;
+    margin: 0;
+    font-size: 1.25rem;
+    overflow-wrap: anywhere;
   }
 
   .note {
