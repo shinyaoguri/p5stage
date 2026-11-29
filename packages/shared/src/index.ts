@@ -52,7 +52,7 @@ export {
 } from "./files";
 export type { SketchFiles } from "./files";
 
-export { DEFAULT_SKETCH_FILES, P5_CDN_URL } from "./defaults";
+export { DEFAULT_SKETCH_FILES, P5_CDN_URL, P5_VERSION } from "./defaults";
 
 export { SKETCH_ALLOW, SKETCH_SANDBOX } from "./embedding";
 

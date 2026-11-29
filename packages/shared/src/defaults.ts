@@ -1,14 +1,24 @@
 /**
  * 新規スケッチの初期内容。
  *
- * p5.js は当面 CDN から読み込む (移植元の canvastage と同じ)。preview オリジンへの
- * 同梱とバージョン固定は Phase 1 の課題として Issue #11 に残している。
+ * p5.js は jsDelivr から**完全なバージョン指定**で読み込む (ADR 0029)。
+ * この URL は作品の `index.html` として Gist に残り、その作品がずっと読む版になる。
  */
 
 import { ENTRY_FILE, type SketchFiles } from "./files";
 
+/**
+ * 既定テンプレートが読み込む p5.js の版。
+ *
+ * `p5@1` のようなメジャーだけの指定にしない。浮いた指定は CDN 側の最新へ解決され、
+ * 保存した作品と過去のリビジョンが、書いたときと違う p5.js で動いてしまう (ADR 0029)。
+ * 上げるのは手で行う (依存の自動更新はこの文字列を追わない)。上げても既存の作品は
+ * 書いたときの版のまま動く。メジャーを跨ぐときは補完の型定義 (ADR 0021) も揃える。
+ */
+export const P5_VERSION = "1.11.13";
+
 /** 既定テンプレートが読み込む p5.js。 */
-export const P5_CDN_URL = "https://cdn.jsdelivr.net/npm/p5@1/lib/p5.min.js";
+export const P5_CDN_URL = `https://cdn.jsdelivr.net/npm/p5@${P5_VERSION}/lib/p5.min.js`;
 
 const DEFAULT_HTML = `<!doctype html>
 <html lang="ja">
