@@ -22,7 +22,7 @@
 --   …0002  限定公開                …0007  他人・限定公開
 --   …0003  アセットを使う          …0008  他人・アセットを使う
 --   …0004  台帳を持たない (埋め直し) …0009  作者が GitHub 側で壊した
---   …0005  削除済み (墓標)
+--   …0005  削除済み (墓標)          …000a  どの作品からも引けない (孤児)
 
 INSERT OR REPLACE INTO users (id, login, avatar_url, created_at, updated_at)
 VALUES (424242, 'e2e-author', NULL, 0, 0);
@@ -299,3 +299,17 @@ SELECT
   'e2e1111111111111111111111111111111111111', '"e2e"',
   unixepoch() * 1000, NULL, NULL
 FROM crowd;
+
+-- どの作品からも引けない Gist の写し (#169 / ADR 0027)。**作品の行を置かない。**
+--
+-- 切り離し (ADR 0012、0026 で廃止) が残した形 — 台帳と R2 の写し・サムネイルは
+-- あるのに、どの作品の `gist_id` にも無い。回収 (`orphan-gists.ts`) に消されることを
+-- `orphan-gist-gc.spec.ts` が見る。写しとサムネイルは playwright.config.ts が置く。
+--
+-- 印 (`orphan_gists`) を落として、実行のたびに「まだ気付いていない」から始める
+-- (ローカルの D1 は実行をまたいで残る)。
+INSERT OR REPLACE INTO gist_revisions (gist_id, revision, created_at)
+VALUES
+  ('e2e1000000000000000000000000000a', 'e2e1111111111111111111111111111111111111',
+   (unixepoch() - 86400) * 1000);
+DELETE FROM orphan_gists WHERE gist_id = 'e2e1000000000000000000000000000a';
