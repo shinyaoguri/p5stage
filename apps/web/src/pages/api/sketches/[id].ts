@@ -1,5 +1,5 @@
 /**
- * 作品 1 件の取得と更新。
+ * 作品 1 件の取得と更新、凍結した作品の削除。
  *
  * 取得はログイン不要 (閲覧に会員登録は要らない — 要件 3.4)。`unlisted` も ID を
  * 知っていれば読める。**「URL を知る人は誰でも見られる」がその公開範囲の定義**であって、
@@ -15,12 +15,17 @@ import {
   rejectForeignOrigin,
   requireSession,
 } from "../../../lib/http/api";
+import { userPath } from "../../../lib/sketches/content";
+import { planSketchDeletion } from "../../../lib/sketches/deletion";
 import { isSketchId } from "../../../lib/sketches/id";
+import { purgeSketchContent } from "../../../lib/sketches/purge";
 import {
   parseSketchPatch,
   SketchInputError,
 } from "../../../lib/sketches/sketch";
 import {
+  deleteFrozenSketch,
+  getDeletionSubject,
   getSketch,
   listTagsForSketch,
   replaceTags,
@@ -91,7 +96,7 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
       throw new SketchInputError("変更する項目がありません");
     }
 
-    // 凍結した作品 (ADR 0025) は名前もタグも変えさせない。**中身と同じく最後の姿で
+    // 凍結した作品 (ADR 0026) は名前もタグも変えさせない。**中身と同じく最後の姿で
     // 止める**。公開範囲だけは別で、作者が作品を引っ込める手段として残す。
     const editsContent =
       tags !== null ||
@@ -171,4 +176,52 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
     }
     throw error;
   }
+};
+
+/**
+ * 凍結した作品を消す (#165 / ADR 0026)。取り消せない。
+ *
+ * 消せるのは GitHub 上で Gist が消えて凍結した作品だけ (`planSketchDeletion`)。
+ * D1 に墓石を立ててから R2 を消す。墓石が立った時点で誰にも配られないので、R2 の
+ * 掃除が途中で落ちても成功として返し、消し残しは Cron が拾う (`sweepDeletedSketches`)。
+ *
+ * 応答には作者のページの URL を載せる。消した後に居場所が無くなるエディタと作品ページが
+ * 行き先に使う。
+ */
+export const DELETE: APIRoute = async ({ request, url, params }) => {
+  const foreign = rejectForeignOrigin(request, url);
+  if (foreign !== null) return foreign;
+
+  const auth = await requireSession(request, Date.now());
+  if ("response" in auth) return auth.response;
+
+  const id = params.id ?? "";
+  if (!isSketchId(id)) return notFound();
+
+  const viewer = auth.session.user;
+  const plan = planSketchDeletion(
+    await getDeletionSubject(env.DB, id),
+    viewer.id
+  );
+  if (plan.kind === "reject") {
+    return jsonError(plan.status, plan.code, plan.message);
+  }
+
+  const respond = () =>
+    Response.json(
+      { deleted: true, next: userPath(viewer.login) },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  if (plan.kind === "already") return respond();
+
+  const gistId = await deleteFrozenSketch(env.DB, id, viewer.id, Date.now());
+  // 判断と書き込みの間に別のタブが消していた。結果は同じなので成功として返す。
+  if (gistId === null) return respond();
+
+  try {
+    await purgeSketchContent(id, gistId);
+  } catch {
+    // 墓石は立っている。R2 の消し残しは Cron が拾う。
+  }
+  return respond();
 };

@@ -131,7 +131,7 @@ async function createGistOnGitHub(
   return body.id;
 }
 
-/** 作者が GitHub 側で Gist を消した状況を作る (ADR 0025)。 */
+/** 作者が GitHub 側で Gist を消した状況を作る (ADR 0026)。 */
 async function deleteGistOnGitHub(
   request: APIRequestContext,
   gistId: string
@@ -434,7 +434,7 @@ test.describe("正本の取り込み (Phase 2-6)", () => {
   });
 });
 
-test.describe("Gist が GitHub 側で消えた作品 (ADR 0025)", () => {
+test.describe("Gist が GitHub 側で消えた作品 (ADR 0026)", () => {
   /** 保存して、その Gist を GitHub 側で消した作品を用意する。 */
   async function frozenSketch(
     page: Page,
@@ -574,5 +574,83 @@ test.describe("Gist が GitHub 側で消えた作品 (ADR 0025)", () => {
     );
     await expect(page.locator("#sketch-edit-link")).toBeVisible();
     await expect(page.locator("#sketch-copy-button")).toHaveCount(0);
+    // 凍結した作品は作者が消せる (#165)。
+    await expect(page.locator("#sketch-delete-button")).toBeVisible();
+  });
+
+  test("凍結していない作品は消せない", async ({ page }) => {
+    await signedInEditor(page);
+    await typeIntoEditor(page, sketchCode(MARKER));
+    const id = await saveNewSketch(page, "消せない作品", "public");
+
+    const response = await page.request.delete(`/api/sketches/${id}`, {
+      headers: { Origin: WEB_ORIGIN },
+    });
+    expect(response.status()).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "not_frozen" });
+  });
+
+  test("凍結した作品をエディタから消すと、作品ページも過去の版も開けなくなる", async ({
+    page,
+    request,
+  }) => {
+    await signedInEditor(page);
+    await typeIntoEditor(page, sketchCode(MARKER));
+    const id = await saveNewSketch(page, "消す作品", "public");
+    const firstRevision = await page.request
+      .get(`/api/sketches/${id}`)
+      .then((r) => r.json() as Promise<{ sketch: { currentRevision: string } }>)
+      .then((body) => body.sketch.currentRevision);
+    await typeIntoEditor(page, sketchCode("SECOND_MARKER"));
+    await saveAgain(page);
+    const gistId = await savedGistId(page);
+
+    // 消す前に複製しておく (派生した作品の側から、系譜の表示を見るため)。
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator("#sketch-actions")).toHaveAttribute(
+      "data-ready",
+      "true"
+    );
+    await page.locator("#sketch-copy-button").click();
+    await page.locator("#fork-confirm").click();
+    await page.waitForURL(/\/edit\?sketch=/);
+    const child = new URL(page.url()).searchParams.get("sketch") ?? "";
+    expect(child).not.toBe("");
+
+    await deleteGistOnGitHub(request, gistId);
+    await page.goto(`/edit?sketch=${id}`);
+    // 開いた時点で GitHub に確かめて凍結に気付く。
+    await expect(page.locator("#frozen-banner")).toBeVisible();
+
+    page.once("dialog", (dialog) => {
+      expect(dialog.message()).toContain("取り消せません");
+      void dialog.accept();
+    });
+    await page.locator("#frozen-delete").click();
+    await page.waitForURL(`**/@${FAKE_VIEWER.login}`);
+
+    expect(
+      (await page.request.get(`/@${FAKE_VIEWER.login}/${id}`)).status()
+    ).toBe(404);
+    expect(
+      (
+        await page.request.get(
+          `/@${FAKE_VIEWER.login}/${id}?rev=${firstRevision}`
+        )
+      ).status()
+    ).toBe(404);
+    expect((await page.request.get(`/api/sketches/${id}`)).status()).toBe(404);
+
+    // もう一度消しても成功として返す (押し直し・タブの重複で失敗にしない)。
+    const again = await page.request.delete(`/api/sketches/${id}`, {
+      headers: { Origin: WEB_ORIGIN },
+    });
+    expect(again.status()).toBe(200);
+
+    // 派生した作品は、系譜を黙って消さずに「削除された」と言う。
+    await page.goto(`/@${FAKE_VIEWER.login}/${child}`);
+    await expect(page.locator(".sketch-lineage")).toHaveText(
+      "派生元の作品は削除されました"
+    );
   });
 });

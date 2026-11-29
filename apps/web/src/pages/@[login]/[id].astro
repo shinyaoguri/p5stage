@@ -188,7 +188,7 @@ const formatTime = (value: number): string =>
 const updatedAt = formatTime(sketch.updatedAt);
 
 /**
- * GitHub 側で Gist が消えて凍結した作品 (ADR 0025)。最後の版と過去の版はそのまま
+ * GitHub 側で Gist が消えて凍結した作品 (ADR 0026)。最後の版と過去の版はそのまま
  * 見せ、もう更新されないことだけを帯で言う。
  */
 const frozen = sketch.gistDeletedAt !== null;
@@ -343,6 +343,10 @@ const notice = (() => {
           {past.kind === "ready" && ` (${formatTime(past.createdAt)} の写し)`}。
           <a href={sketchPath(sketch.ownerLogin, sketch.id)}>最新の版へ</a>
         </p>
+      )}
+      {sketch.forkedFromSketchId !== null && parent === null && (
+        // 派生元が削除された (墓石 — ADR 0026)。系譜は黙って消さず、消えたことだけ言う。
+        <p class="sketch-lineage">派生元の作品は削除されました</p>
       )}
       {parent !== null && (
         <p class="sketch-lineage">
@@ -536,7 +540,7 @@ const notice = (() => {
   }
 
   /* 過去の版を見ていることの明示 (Phase 4-1) と、Gist が消えて凍結したことの明示
-     (ADR 0025)。限定公開の注意書きと同じ形にして、「今見ているものが普段と違う」ことを
+     (ADR 0026)。限定公開の注意書きと同じ形にして、「今見ているものが普段と違う」ことを
      1 種類の見た目で伝える。 */
   .sketch-past,
   .sketch-frozen {

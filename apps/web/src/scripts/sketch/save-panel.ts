@@ -157,7 +157,7 @@ export class SavePanel {
     // 見た目 (色とドット) は CSS が属性から決める。E2E も意匠ではなくこちらを見る。
     this.#button.dataset.saveStatus = state.status;
     // **Gist に載っているかどうかは status とは別の軸** (#87 の段階 4)。未保存の変更が
-    // あっても前の版は載っているし、凍結した作品はもう載っていない (ADR 0025)。
+    // あっても前の版は載っているし、凍結した作品はもう載っていない (ADR 0026)。
     this.#button.dataset.gist = state.gist === null ? "none" : "present";
     // 名前は「保存」のまま動かさない。状態は `aria-describedby` の先が持つ。
     this.#status.textContent = describe(state);

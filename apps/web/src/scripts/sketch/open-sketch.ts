@@ -57,7 +57,7 @@ export interface OpenedSketch {
    */
   readonly blockedRevision: string | null;
   /**
-   * GitHub 上で Gist が消えて凍結した作品か (ADR 0025)。
+   * GitHub 上で Gist が消えて凍結した作品か (ADR 0026)。
    *
    * 凍結した作品の `files` は R2 に残る最後の版で、`gist` は null (消えた Gist への
    * リンクを出させない)。エディタは読み取り専用で開き、新しいスケッチへ持ち出させる。

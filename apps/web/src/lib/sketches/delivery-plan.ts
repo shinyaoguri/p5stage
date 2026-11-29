@@ -24,7 +24,7 @@ export type DeliveryPlan =
   /**
    * 作者が GitHub 側で消した (tombstone)。以後 GitHub を叩かない。
    *
-   * 凍結した作品 (ADR 0025)。`revision` があれば、R2 の写しから**最後の版を配り続ける**
+   * 凍結した作品 (ADR 0026)。`revision` があれば、R2 の写しから**最後の版を配り続ける**
    * (作品の履歴は残す約束)。一度も写しを持てなかった作品だけ `null` になる。
    */
   | { readonly kind: "deleted"; readonly revision: string | null }

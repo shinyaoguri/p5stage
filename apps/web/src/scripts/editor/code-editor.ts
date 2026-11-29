@@ -395,7 +395,7 @@ export class CodeEditor {
   }
 
   /**
-   * 書き換えを止める / 戻す (ADR 0025 の凍結)。
+   * 書き換えを止める / 戻す (ADR 0026 の凍結)。
    *
    * 読むこと・選ぶこと・写すことはできる。打とうとすると Monaco が `message` を出す。
    * `applySettings` の `updateOptions` はここで決めた値に触れない (渡すキーだけを

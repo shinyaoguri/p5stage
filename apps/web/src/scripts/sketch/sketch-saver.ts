@@ -27,7 +27,7 @@ export type SaveStatus =
   | "saved"
   | "error"
   /**
-   * GitHub 上で Gist が消え、作品が凍結された (ADR 0025)。**もう保存しない**。
+   * GitHub 上で Gist が消え、作品が凍結された (ADR 0026)。**もう保存しない**。
    *
    * 手元の変更は下書きに残り、新しいスケッチとして持ち出すことだけができる
    * (`detach` してから `saveNow`)。
@@ -66,7 +66,7 @@ export interface SketchSaverOptions {
   sketchId?: string | null;
   /** 器ができた。URL に載せ直すために使う。 */
   onCreated?(sketchId: string): void;
-  /** 保存しようとして、作品が凍結されていると分かった (ADR 0025)。 */
+  /** 保存しようとして、作品が凍結されていると分かった (ADR 0026)。 */
   onFrozen?(): void;
 }
 
@@ -143,7 +143,7 @@ export class SketchSaver {
   }
 
   /**
-   * 作品が凍結された (ADR 0025)。以後は自動保存も明示の保存も送らない。
+   * 作品が凍結された (ADR 0026)。以後は自動保存も明示の保存も送らない。
    *
    * 予約中の自動保存を捨て、飛んでいる保存の応答も世代で無効にする — 凍結の後に
    * 着地した保存が「保存しました」と出すと、編集できない作品に書けたように見える。

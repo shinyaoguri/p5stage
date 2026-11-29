@@ -60,7 +60,7 @@ try {
             混ぜず画面上部中央に単独で置く (#41 の 3)。 */}
       <div id="project-bar" />
 
-      {/* Gist が消えて凍結した作品の帯 (ADR 0025)。凍結していない間は何も出ない。 */}
+      {/* Gist が消えて凍結した作品の帯 (ADR 0026)。凍結していない間は何も出ない。 */}
       <div id="frozen-host" />
 
       {/* 操作列。**文字はもう無い** (#41 の 6)。今そうである状態はそれぞれの
@@ -132,6 +132,11 @@ try {
   } from "../scripts/sketch/open-sketch";
   import { ProjectBar } from "../scripts/editor/project-bar";
   import { continuationTitle } from "../scripts/sketch/continue-title";
+  import {
+    DELETE_CONFIRM,
+    deleteSketch,
+    DeleteSketchError,
+  } from "../scripts/sketch/delete-sketch";
   import { FrozenBanner } from "../scripts/sketch/frozen-banner";
   import { generateProjectName } from "../scripts/sketch/project-name";
   import { SavePanel } from "../scripts/sketch/save-panel";
@@ -153,7 +158,7 @@ try {
     loadSettings,
   } from "../scripts/settings/settings-store";
 
-  /** 凍結した作品 (ADR 0025) で編集しようとしたときの断り。 */
+  /** 凍結した作品 (ADR 0026) で編集しようとしたときの断り。 */
   const FROZEN_MESSAGE =
     "GitHub 上で Gist が削除されたため、この作品は編集できません";
 
@@ -347,7 +352,7 @@ try {
       onRename: (name) => {
         // 保存前の名前は下書きにしか置き場が無い。保存済みなら正本へも書き戻す。
         saveDraft();
-        // 凍結した作品の名前は変えない (ADR 0025)。手元の名前は、持ち出すときの
+        // 凍結した作品の名前は変えない (ADR 0026)。手元の名前は、持ち出すときの
         // 新しいスケッチの名前の元になる。
         if (saver.frozen) return;
         const current = saver.state.sketchId;
@@ -487,7 +492,7 @@ try {
     });
 
     /**
-     * Gist が消えて凍結した作品の扱い (ADR 0025)。
+     * Gist が消えて凍結した作品の扱い (ADR 0026)。
      *
      * 凍結した作品は**読めるが打てない**。中身 (R2 に残る最後の版、未保存の変更が
      * あれば下書き) はそのまま見せ、帯から新しいスケッチとして持ち出させる。
@@ -495,7 +500,33 @@ try {
      */
     const frozenBanner = new FrozenBanner(frozenHost, {
       onContinue: () => void continueAsNewSketch(),
+      onDelete: () => void deleteFrozenSketch(),
     });
+
+    /**
+     * 凍結した作品を消す (#165)。取り消せないので確認を挟む。
+     *
+     * 消した後のエディタには開いている作品が無い。下書きもこの作品のものなので捨て、
+     * 作者のページへ移す。
+     */
+    const deleteFrozenSketch = async () => {
+      const current = saver.state.sketchId;
+      if (current === null || !window.confirm(DELETE_CONFIRM)) return;
+      let next: string;
+      try {
+        next = await deleteSketch(current);
+      } catch (error) {
+        showToast(
+          error instanceof DeleteSketchError
+            ? error.message
+            : "削除できませんでした",
+          "error"
+        );
+        return;
+      }
+      await draftSaver.clear();
+      window.location.href = next;
+    };
 
     const showFrozen = () => {
       editor.setReadOnly(true, FROZEN_MESSAGE);
@@ -514,7 +545,7 @@ try {
     };
 
     /**
-     * 今の中身で新しいスケッチを作る (ADR 0025)。
+     * 今の中身で新しいスケッチを作る (ADR 0026)。
      *
      * 「新しいスケッチ」(アカウントメニュー) と同じく今の作品から切り離すが、
      * **中身は差し替えない** — エディタにあるもの (未保存の変更を含む) がそのまま
@@ -618,7 +649,7 @@ try {
       saver.adopt(sketchId, opened?.gist ?? null);
       // 下書きから始めた = 保存済みの中身より新しい変更が手元にある。
       if (start.source === "draft") saver.markDirty();
-      // 凍結した作品 (ADR 0025)。中身は R2 の最後の版か、それより新しい下書き。
+      // 凍結した作品 (ADR 0026)。中身は R2 の最後の版か、それより新しい下書き。
       if (opened?.frozen === true) freezeEditor();
     } else {
       savePanel.render(saver.state);
@@ -845,7 +876,7 @@ try {
     transform: translateX(-50%);
   }
 
-  /* 凍結した作品の帯 (ADR 0025)。実行ボタンと名前のすぐ下、画面幅の中央。 */
+  /* 凍結した作品の帯 (ADR 0026)。実行ボタンと名前のすぐ下、画面幅の中央。 */
   #frozen-host {
     position: absolute;
     z-index: 22;

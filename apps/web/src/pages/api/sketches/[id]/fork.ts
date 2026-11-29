@@ -101,7 +101,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
     );
   }
 
-  // Gist が消えて凍結した作品 (ADR 0025)。続きは作れない決まりで、複製の元も
+  // Gist が消えて凍結した作品 (ADR 0026)。続きは作れない決まりで、複製の元も
   // GitHub にもう無い。GitHub へ聞きに行く前に断る。
   if (parent.gistDeletedAt !== null) {
     return jsonError(

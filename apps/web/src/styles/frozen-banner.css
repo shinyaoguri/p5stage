@@ -1,5 +1,5 @@
 /*
- * 凍結した作品の帯 (ADR 0025)。組み立ては scripts/sketch/frozen-banner.ts。
+ * 凍結した作品の帯 (ADR 0026)。組み立ては scripts/sketch/frozen-banner.ts。
  *
  * 置き場所はページ側 (edit.astro の `#frozen-host`) が決め、ここは中身だけを持つ。
  * 色は警告アイコン (warning-indicator.css) と同じ語彙。投影された画面でも読めるよう、
@@ -44,4 +44,10 @@
 .frozen-banner-action:hover,
 .frozen-banner-action:focus-visible {
   background: rgb(255 204 102 / 0.15);
+}
+
+/* 消すのは従の操作。枠を薄くして、持ち出す方を先に読ませる。 */
+.frozen-banner-delete {
+  border-color: rgb(255 204 102 / 0.4);
+  color: rgb(255 204 102 / 0.8);
 }

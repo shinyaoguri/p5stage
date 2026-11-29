@@ -6,6 +6,7 @@
  * **更新系は必ず owner_id を条件に含める**。
  */
 
+import type { DeletionSubject } from "./deletion";
 import { generateSketchId } from "./id";
 import { type Page, type PageCursor, toPage } from "./page-cursor";
 import type {
@@ -238,7 +239,7 @@ export async function getSketchWithOwner(
               u.login AS owner_login, u.avatar_url AS owner_avatar_url
          FROM sketches s
          JOIN users u ON u.id = s.owner_id
-        WHERE s.id = ?`
+        WHERE s.id = ? AND s.deleted_at IS NULL`
     )
     .bind(id)
     .first<SketchWithOwnerRow>();
@@ -256,13 +257,18 @@ export async function getSketchWithOwner(
  *
  * 公開範囲で絞らない。`unlisted` は「URL を知る人は見られる」という約束なので、
  * ID を知っていることが閲覧の条件そのものになる (要件 3.4)。
+ *
+ * **削除した作品 (墓石 — ADR 0026) は引かない。** 作品ページ・API・エディタはどれも
+ * ここか `getSketchWithOwner` を通るので、墓石を「無い」に揃える場所はこの 2 つだけ。
  */
 export async function getSketch(
   db: D1Database,
   id: string
 ): Promise<Sketch | null> {
   const row = await db
-    .prepare(`SELECT ${COLUMNS} FROM sketches WHERE id = ?`)
+    .prepare(
+      `SELECT ${COLUMNS} FROM sketches WHERE id = ? AND deleted_at IS NULL`
+    )
     .bind(id)
     .first<SketchRow>();
 
@@ -292,7 +298,7 @@ function beforeClause(before: PageCursor | null): {
  * `visibility` を先頭に置いた `sketches_public` インデックス (0002) に乗る形。
  * **開けない作品と止まった作品は並べない** — 未保存 (`current_revision IS NULL`) は
  * 開いても中身が出ない。GitHub 側で消されて凍結した作品 (`gist_deleted_at`) は
- * 最後の版を見せ続けるが (ADR 0025)、もう更新されないので新着として探す対象にしない。
+ * 最後の版を見せ続けるが (ADR 0026)、もう更新されないので新着として探す対象にしない。
  */
 export async function listPublicSketches(
   db: D1Database,
@@ -379,7 +385,7 @@ export async function listSketchesByOwner(
   const { results } = await db
     .prepare(
       `SELECT ${COLUMNS} FROM sketches
-        WHERE owner_id = ?
+        WHERE owner_id = ? AND deleted_at IS NULL
         ORDER BY updated_at DESC
         LIMIT ?`
     )
@@ -425,7 +431,7 @@ export async function updateSketch(
   const result = await db
     .prepare(
       `UPDATE sketches SET ${assignments.join(", ")}
-        WHERE id = ? AND owner_id = ?`
+        WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`
     )
     .bind(...values, id, ownerId)
     .run();
@@ -459,7 +465,7 @@ export async function touchSketch(
  * Gist を紐付ける。
  *
  * 既に紐付いている作品は上書きしない。**作品と Gist は生涯 1 対 1** で、付け替える
- * 道は無い (切り離しは ADR 0025 で廃止した。Gist が消えた作品は凍結する)。
+ * 道は無い (切り離しは ADR 0026 で廃止した。Gist が消えた作品は凍結する)。
  * 「まだ無いときだけ書く」ので、**別タブが先に紐付けていたときに気付ける**ように
  * もなっている (false が返る)。
  */
@@ -488,7 +494,7 @@ export async function attachGist(
  * 保存経路だけでなく閲覧時の再検証からも書かれる (そこにログイン中の人はいない)。
  * 書き換えの入口は id を自分で引き当てた経路に限られる。
  *
- * **凍結した作品 (tombstone) では進めない** (ADR 0025)。消えたと確定した作品は
+ * **凍結した作品 (tombstone) では進めない** (ADR 0026)。消えたと確定した作品は
  * 最後の版で止まり、戻らない。確定は 404 を 2 回見てから (`confirmGistGone`) なので、
  * 一時的な 404 で凍ることはない。以前はここで tombstone を外していたが、凍結を
  * 取り消せない判断にしたので、版が進む口からも外さない。
@@ -713,7 +719,8 @@ export async function replaceTags(
     // 答えが出るよう、数を数えるのは DELETE ではなくこちら。
     db
       .prepare(
-        "UPDATE sketches SET updated_at = ? WHERE id = ? AND owner_id = ?"
+        `UPDATE sketches SET updated_at = ?
+          WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`
       )
       .bind(now, sketchId, ownerId),
     db
@@ -796,4 +803,111 @@ export async function listPublicSketchesByTag(
     })),
     limit
   );
+}
+
+/**
+ * 削除を受けるかの判断に要る状態 (`lib/sketches/deletion.ts`)。**墓石も引く。**
+ *
+ * `getSketch` は墓石を「無い」と答えるので、二度目の削除を冪等に返すにはこれが要る。
+ */
+export async function getDeletionSubject(
+  db: D1Database,
+  id: string
+): Promise<DeletionSubject | null> {
+  const row = await db
+    .prepare(
+      `SELECT owner_id, gist_deleted_at, deleted_at FROM sketches WHERE id = ?`
+    )
+    .bind(id)
+    .first<{
+      owner_id: number;
+      gist_deleted_at: number | null;
+      deleted_at: number | null;
+    }>();
+  if (row === null) return null;
+  return {
+    ownerId: row.owner_id,
+    gistDeletedAt: row.gist_deleted_at,
+    deletedAt: row.deleted_at,
+  };
+}
+
+/**
+ * 凍結した作品を消す (#165 / ADR 0026)。墓石が立ったら、その作品の Gist ID を返す。
+ *
+ * 行は墓石として残し (0015 のコメント)、名前・説明・タグと、履歴とアセット参照の
+ * 台帳を消す。台帳から `blob_refs` が消えるので、ほかに参照の無いアセットは回収
+ * (`ORPHAN_CONDITION`) に拾われる。R2 の写しは呼び出し側が `purgeSketchContent` で消す。
+ *
+ * 1 つの batch (トランザクション) で書く。後ろの 3 文は**この呼び出しが立てた墓石**
+ * (`deleted_at = now`) を条件にするので、条件を満たさず墓石が立たなかったときは
+ * 何も消さない。
+ */
+export async function deleteFrozenSketch(
+  db: D1Database,
+  id: string,
+  ownerId: number,
+  now: number
+): Promise<string | null> {
+  const tombstone = `SELECT gist_id FROM sketches WHERE id = ? AND deleted_at = ?`;
+  const results = await db.batch([
+    db
+      .prepare(
+        `UPDATE sketches
+            SET deleted_at = ?, title = '', description = '',
+                thumbnail_revision = NULL, updated_at = ?
+          WHERE id = ? AND owner_id = ?
+            AND gist_deleted_at IS NOT NULL AND deleted_at IS NULL`
+      )
+      .bind(now, now, id, ownerId),
+    db
+      .prepare(
+        `DELETE FROM sketch_tags
+          WHERE sketch_id IN (SELECT id FROM sketches WHERE id = ? AND deleted_at = ?)`
+      )
+      .bind(id, now),
+    db
+      .prepare(`DELETE FROM gist_revisions WHERE gist_id IN (${tombstone})`)
+      .bind(id, now),
+    db
+      .prepare(`DELETE FROM blob_refs WHERE gist_id IN (${tombstone})`)
+      .bind(id, now),
+    db.prepare(tombstone).bind(id, now),
+  ]);
+
+  if ((results[0]?.meta.changes ?? 0) === 0) return null;
+  const row = results[4]?.results[0] as { gist_id?: string | null } | undefined;
+  return row?.gist_id ?? null;
+}
+
+/** R2 の掃除が済んでいない墓石 (Cron の拾い直し)。古いものから。 */
+export async function listUnpurgedDeletions(
+  db: D1Database,
+  limit: number
+): Promise<{ id: string; gistId: string | null }[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, gist_id FROM sketches
+        WHERE deleted_at IS NOT NULL AND content_purged_at IS NULL
+        ORDER BY deleted_at
+        LIMIT ?`
+    )
+    .bind(limit)
+    .all<{ id: string; gist_id: string | null }>();
+  return results.map((row) => ({ id: row.id, gistId: row.gist_id }));
+}
+
+/** 墓石の R2 を消し終えた印を立てる。 */
+export async function markContentPurged(
+  db: D1Database,
+  id: string,
+  now: number
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE sketches SET content_purged_at = ?
+        WHERE id = ? AND deleted_at IS NOT NULL AND content_purged_at IS NULL`
+    )
+    .bind(now, id)
+    .run();
 }
