@@ -36,9 +36,9 @@ test.describe("エディタ設定", () => {
     await expect(line).toHaveCSS("font-size", "28px");
     await expect(line).toHaveCSS("line-height", lineHeightFor(28));
 
-    // 書き込みは間引かれるので、着地を待ってからリロードする。ページを離れる
-    // ときの書き切り (pagehide) は間に合わないことがあり、待たずに再読み込みすると
-    // 「保存されなかった」のか「復元されなかった」のか切り分けられない。
+    // 書き込みは間引かれるので、着地を待ってからリロードする。待たずに
+    // リロードしたときの取りこぼし (#26) は下のテストが別に見る。ここで待つのは、
+    // 普段の保存先 (IndexedDB) から復元できることを切り分けて確かめるため。
     await expect
       .poll(async () => {
         const stored = (await readStoredSettings(page)) as {
@@ -53,6 +53,40 @@ test.describe("エディタ設定", () => {
       "font-size",
       "28px"
     );
+  });
+
+  test("変えた直後にリロードしても残る (#26)", async ({ page }) => {
+    await openEditor(page);
+    await openSettings(page);
+
+    await (await settingControl(page, "fontSize")).fill("28");
+    await expect(page.locator("#editor .view-line").first()).toHaveCSS(
+      "font-size",
+      "28px"
+    );
+
+    // 間引き (300ms) の着地を待たない。IndexedDB への書き込みはページの破棄に
+    // 追い越されるので、離脱間際に localStorage へ逃がした分から戻る。
+    await page.reload();
+    await expect(page.locator("#editor .view-line").first()).toHaveCSS(
+      "font-size",
+      "28px"
+    );
+
+    // 引き継ぎが済めば保存先は IndexedDB の 1 つに戻る。
+    await expect
+      .poll(async () => {
+        const stored = (await readStoredSettings(page)) as {
+          fontSize?: number;
+        } | null;
+        return stored?.fontSize ?? null;
+      })
+      .toBe(28);
+    await expect
+      .poll(() =>
+        page.evaluate(() => localStorage.getItem("p5stage:settings-rescue"))
+      )
+      .toBeNull();
   });
 
   test("透明度は CSS 変数として当たる", async ({ page }) => {
