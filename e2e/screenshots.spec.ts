@@ -26,6 +26,7 @@ import {
   openEditor,
   openAccountMenu,
   openSettings,
+  openSketchInfo,
   saveNewSketch,
   setProjectName,
 } from "./helpers";
@@ -52,6 +53,7 @@ const SHOTS = [
   { file: "06-home.png", caption: "トップ (1440)" },
   { file: "07-home-narrow.png", caption: "トップ (390)" },
   { file: "08-admin.png", caption: "管理画面 (/admin)" },
+  { file: "09-sketch-info.png", caption: "作品の情報 (説明とタグ)" },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -137,5 +139,19 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#activity")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/08-admin.png`, fullPage: true });
+  });
+
+  test("作品の情報 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    await saveNewSketch(page, "tidal-glow-z2w", "public");
+    await openSketchInfo(page);
+    await page
+      .locator("#description-input")
+      .fill("ゆらぐ格子の習作。\nクリックで色が変わります。");
+    await page.locator("#tags-input").fill("generative, 格子");
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/09-sketch-info.png` });
   });
 });

@@ -193,7 +193,7 @@ test.describe("作品メニュー", () => {
     await expect(toggle).toHaveAttribute("aria-label", "作品メニューを閉じる");
 
     // この作品に何かを足す操作は、保存前から押せる。
-    await expect(menu.locator("#tags")).toBeVisible();
+    await expect(menu.locator("#sketch-info")).toBeVisible();
     await expect(menu.locator("#assets-toggle")).toBeVisible();
     // 置き場 (作品ページ・Gist) はまだ無いので出ない。
     await expect(menu.locator("#page-link")).toBeHidden();
@@ -208,9 +208,9 @@ test.describe("作品メニュー", () => {
     await openEditor(page);
     await openWorkMenu(page);
 
-    await page.locator("#tags").click();
+    await page.locator("#sketch-info").click();
 
-    await expect(page.locator("#tags-dialog")).toBeVisible();
+    await expect(page.locator("#sketch-info-dialog")).toBeVisible();
     await expect(page.locator("#work-menu")).toBeHidden();
   });
 

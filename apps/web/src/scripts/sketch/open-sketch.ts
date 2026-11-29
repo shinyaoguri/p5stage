@@ -48,6 +48,8 @@ export interface OpenedSketch {
   readonly truncated: readonly string[];
   /** 付いている名前 (#41 の 3)。応答に無ければ null。 */
   readonly title: string | null;
+  /** 付いている説明 (#85)。無ければ空。 */
+  readonly description: string;
   /** 付いているタグ (Phase 5)。無ければ空。 */
   readonly tags: readonly string[];
   /**
@@ -108,6 +110,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     truncated?: string[];
     sketch?: {
       title?: string;
+      description?: string;
       deliveryBlockedAt?: number | null;
       deliveryBlockedRevision?: string | null;
       gistDeletedAt?: number | null;
@@ -115,6 +118,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     tags?: unknown;
   };
   const title = body.sketch?.title;
+  const description = body.sketch?.description;
   // 印が立っていない (= null) 間は版も見ない。**時刻の方が印**で、版はその理由を
   // 指す添え物なので、片方だけ残った応答を「断られている」と読まない。
   const blocked = body.sketch?.deliveryBlockedAt;
@@ -125,6 +129,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     files: body.files ?? null,
     truncated: body.truncated ?? [],
     title: typeof title === "string" && title !== "" ? title : null,
+    description: typeof description === "string" ? description : "",
     // 応答の形を信じ切らない (他の項目と同じ扱い)。読めなければタグ無しとして開く。
     tags: Array.isArray(body.tags)
       ? body.tags.filter((tag): tag is string => typeof tag === "string")
