@@ -22,8 +22,9 @@ import { clampTransitionMs, isTransitionId } from "./transitions";
  *
  * 2: 実行の指示にアセットの URL 表を載せた (ADR 0014)。
  * 3: サムネイルの取得を足した (`capture` / `thumbnail` — ADR 0019)。
+ * 4: エディタ上のマウスの位置をスケッチへ渡す口を足した (`pointer` — ADR 0027)。
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -104,7 +105,17 @@ export type HostMessage =
    * 今表示している実行の 1 枚絵をくれ (ADR 0019)。
    * 画素に触れるのは実行環境だけなので、本体は「撮ってくれ」としか言えない。
    */
-  | { readonly type: "capture"; readonly gen: number };
+  | { readonly type: "capture"; readonly gen: number }
+  /**
+   * エディタ上でマウスが動いた (ADR 0027)。座標は**ランナー文書の左上を原点**とする
+   * CSS ピクセル。
+   *
+   * 透過エディタが実行面を覆っているため、そのままではスケッチにマウスが届かない。
+   * 本体が渡すのは位置だけで、イベントへ組み立ててスケッチへ届けるのはランナー。
+   * 実行の世代を持たないのは、届いた時点で表示しているスケッチへ渡せばよいため
+   * (古い実行に宛てた位置というものが無い)。
+   */
+  | { readonly type: "pointer"; readonly x: number; readonly y: number };
 
 /** ランナー → 本体。 */
 export type RunnerMessage =
@@ -210,12 +221,37 @@ function parseAssetUrls(value: unknown): AssetUrls | null {
   return urls;
 }
 
+/**
+ * マウスの座標として受けられる上限 (CSS ピクセル、絶対値)。
+ *
+ * 画面の外へ出た位置も負の値として正当に来るので、符号では弾かない。弾くのは
+ * 有限でない値と、どの画面でもあり得ない桁だけ (そのままイベントの `clientX` に
+ * なるので、`Infinity` や巨大値をスケッチの計算へ流さない)。
+ */
+export const MAX_POINTER_COORDINATE = 100_000;
+
+function isPointerCoordinate(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    Math.abs(value) <= MAX_POINTER_COORDINATE
+  );
+}
+
 /** 受信データを本体 → ランナーのメッセージとして読み取る。妥当でなければ null。 */
 export function parseHostMessage(value: unknown): HostMessage | null {
   const message = unwrap(value);
   if (message === null) return null;
 
   const { type, gen } = message as { type?: unknown; gen?: unknown };
+
+  // 世代を持たない唯一の指示。下の世代の検証より先に読む。
+  if (type === "pointer") {
+    const { x, y } = message as { x?: unknown; y?: unknown };
+    if (!isPointerCoordinate(x) || !isPointerCoordinate(y)) return null;
+    return { type: "pointer", x, y };
+  }
+
   if (!isNonNegativeInteger(gen)) return null;
 
   switch (type) {

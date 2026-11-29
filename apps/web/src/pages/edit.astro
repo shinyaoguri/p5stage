@@ -310,6 +310,21 @@ try {
         consolePanel.add(level, message, timestamp),
     });
 
+    // 透過エディタは実行面を覆っていて、そのままではスケッチにマウスが届かない。
+    // **動きだけ**を渡す (ADR 0027)。押す・離す・キー入力はコードを書く操作なので
+    // エディタに残す。聞くのはエディタの面だけで、上に浮いている操作列や
+    // コンソールの上では渡さない。タッチはスクロールの操作なので渡さない。
+    editorHost.addEventListener(
+      "pointermove",
+      (event) => {
+        if (!settings.pointerToSketch) return;
+        if (event.pointerType === "touch") return;
+        host.movePointer(event.clientX, event.clientY);
+      },
+      // 捕捉段で聞く。Monaco の内側が伝播を止めても取りこぼさない。
+      { passive: true, capture: true }
+    );
+
     // 演出は「なし」も選べるので、id が既知のときだけ指定として組み立てる。
     const selectedTransition = (): TransitionRequest | null =>
       isTransitionId(settings.transitionId)

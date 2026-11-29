@@ -55,6 +55,9 @@ export class PreviewHost {
   #pending: HostMessage | null = null;
   /** 答えを待っているサムネイルの要求 (世代 → 受け取り口)。 */
   readonly #captures = new Map<number, (image: Blob | null) => void>();
+  /** 次の描画で送るマウスの位置 (本体の viewport 座標)。送る予約が無ければ null。 */
+  #pointer: { readonly clientX: number; readonly clientY: number } | null =
+    null;
 
   constructor(container: HTMLElement, options: PreviewHostOptions) {
     this.#options = options;
@@ -137,6 +140,40 @@ export class PreviewHost {
       );
     });
   }
+
+  /**
+   * エディタ上のマウスの位置をスケッチへ渡す (ADR 0027)。座標は本体の viewport 基準
+   * (`PointerEvent.clientX/Y` をそのまま渡せばよい)。
+   *
+   * マウスは 1 秒に 100 回以上動くことがあるので、**1 描画に 1 回へ間引く**。
+   * 渡すのは最後の位置だけで、途中の位置は捨てる (スケッチも 1 フレームに 1 回しか
+   * 読まない)。つながる前の位置は溜めない — 届く頃には古い。
+   */
+  movePointer(clientX: number, clientY: number): void {
+    if (!this.#ready) return;
+    const scheduled = this.#pointer !== null;
+    this.#pointer = { clientX, clientY };
+    if (scheduled) return;
+    requestAnimationFrame(this.#flushPointer);
+  }
+
+  readonly #flushPointer = (): void => {
+    const pointer = this.#pointer;
+    this.#pointer = null;
+    const target = this.#frame.contentWindow;
+    if (pointer === null || target === null) return;
+
+    // ランナー文書の左上を原点にして渡す。ランナーは本体の画面の配置を知らない。
+    const rect = this.#frame.getBoundingClientRect();
+    target.postMessage(
+      envelope({
+        type: "pointer",
+        x: pointer.clientX - rect.left,
+        y: pointer.clientY - rect.top,
+      } satisfies HostMessage),
+      this.#origin
+    );
+  };
 
   dispose(): void {
     this.#abort.abort();

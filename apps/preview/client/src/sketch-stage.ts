@@ -143,9 +143,19 @@ export class SketchStage {
    * (もう 1 枚は次の実行を読み込み中か、既に空にした後)。
    */
   activeDocument(): Document | null {
+    return this.activeFrame()?.contentDocument ?? null;
+  }
+
+  /**
+   * 今表示しているスケッチのフレーム。まだ何も出していなければ null。
+   *
+   * 演出の間は 2 枚が重なっているが、返すのは**新しい方**。マウスの位置を
+   * 届ける先 (ADR 0027) で、消えていく方へ入力を渡しても意味が無い。
+   */
+  activeFrame(): HTMLIFrameElement | null {
     if (this.#frameGenerations[this.#activeIndex] === NO_GENERATION)
       return null;
-    return this.#frames[this.#activeIndex].contentDocument;
+    return this.#frames[this.#activeIndex];
   }
 
   /**

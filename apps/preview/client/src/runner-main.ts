@@ -21,6 +21,7 @@ import { buildSketchHtml, MissingEntryFileError } from "./build-html";
 import { captureSketch } from "./capture";
 import { consoleBridgeScript, fileLoaderBridgeScript } from "./bridge-scripts";
 import { mimeForFileName } from "./mime";
+import { PointerRelay } from "./pointer-relay";
 import { SketchStage } from "./sketch-stage";
 import { buildRuntimeUrlMap } from "./virtual-files";
 
@@ -121,6 +122,7 @@ function main(): void {
   };
 
   const stage = new SketchStage(document.body, { onRetired: releaseFileUrls });
+  const pointer = new PointerRelay();
 
   const run = async (
     generation: number,
@@ -216,6 +218,9 @@ function main(): void {
         return;
       case "stop":
         stage.stop();
+        return;
+      case "pointer":
+        pointer.move(stage.activeFrame(), message.x, message.y);
         return;
       case "capture":
         // 撮れなくても答える。返事をしないと、本体はサムネイルを知らない
