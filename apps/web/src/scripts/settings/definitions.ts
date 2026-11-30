@@ -323,6 +323,18 @@ export const SETTING_DEFS = {
     label: "スティッキースクロール",
     default: false,
   },
+  /**
+   * 型の誤りに赤線を引く (Issue #104 の段階 2)。
+   *
+   * 既定はオフ。instance mode や型定義の無いライブラリ (ml5 など) を使うスケッチに
+   * 誤検知が出るため。オンにしたときの緩め方は code-editor.ts の
+   * `configureJavaScriptDiagnostics`。
+   */
+  semanticDiagnostics: {
+    kind: "boolean",
+    label: "型の誤りに赤線を引く (名前の打ち間違い・引数の不足など)",
+    default: false,
+  },
 
   transitionId: {
     kind: "enum",
@@ -438,6 +450,7 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
       "bracketMatching",
       "smoothScrolling",
       "stickyScroll",
+      "semanticDiagnostics",
     ],
   },
   { title: "再実行の演出", keys: ["transitionId", "transitionMs"] },

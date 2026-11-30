@@ -117,6 +117,13 @@ p5 リファレンスの本文がそのまま JSDoc に入っているため、�
 補完だけを先に出す。診断は設定パネルのトグル (既定オフ) として足す — Issue #104 の
 段階 2。
 
+**補足 (Issue #104 の段階 2)**: 設定パネルの「型の誤りに赤線を引く」
+(`semanticDiagnostics`、既定オフ) として足した。オンにすると `checkJs: true` +
+`noImplicitAny: false` + `strictNullChecks: false` で意味解析を戻す。型定義は p5 2 系
+(ADR 0030) に変わっていたので測り直し、既定テンプレートと上の 2 つの書き方は赤線 0 件、
+打ち間違いと引数の不足は拾えることを `e2e/completion.spec.ts` で押さえた。既定をオフに
+したのは、instance mode や型定義の無いライブラリ (ml5 など) を使う人に誤検知が出るため。
+
 ## 影響
 
 - 補完・引数のヒント・説明文つきホバーが p5 の API に効く。`e2e/completion.spec.ts`

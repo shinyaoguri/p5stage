@@ -12,7 +12,14 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { addFile, openEditor, openFile, typeIntoEditor } from "./helpers";
+import {
+  addFile,
+  openEditor,
+  openFile,
+  openSettings,
+  settingControl,
+  typeIntoEditor,
+} from "./helpers";
 
 /** 補完リスト。Monaco は表示中だけ `.visible` を付ける。 */
 const suggestions = (page: Page) =>
@@ -78,8 +85,8 @@ test.describe("p5.js の補完", () => {
   });
 
   test("既定のテンプレートに赤線が出ない", async ({ page }) => {
-    // 意味解析は止めたままにしてある (段階 2 で戻す)。**戻すときの回帰の土台**として
-    // 「既定テンプレートが赤線ゼロ」をここに置く。ここが崩れると全利用者に出る。
+    // 意味解析は既定で止めてある (段階 2 で設定から戻せるようにした)。下の
+    // 「診断をオンにしても」と対で、**どちらでも**既定テンプレートは赤線ゼロ。
     await openEditor(page);
 
     // 型定義が届いた状態で数えたいが、`sketch.js` は既定のまま残す必要がある。
@@ -95,5 +102,86 @@ test.describe("p5.js の補完", () => {
       "createCanvas(windowWidth, windowHeight)"
     );
     await expect(page.locator("#editor .squiggly-error")).toHaveCount(0);
+  });
+});
+
+/** 型定義が届くまで待つ (補完の候補が出れば届いている)。開いていたファイルへ戻る。 */
+async function waitForP5Types(page: Page, back: string): Promise<void> {
+  await addFile(page, "probe.js");
+  await typeIntoEditor(page, "createCan");
+  await expect(suggestions(page).first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await openFile(page, back);
+}
+
+/** 設定パネルで型の診断を切り替える (Issue #104 の段階 2)。 */
+async function setSemanticDiagnostics(page: Page, on: boolean): Promise<void> {
+  await openSettings(page);
+  const toggle = await settingControl(page, "semanticDiagnostics");
+  if (on) await toggle.check();
+  else await toggle.uncheck();
+  await page.keyboard.press("Escape");
+}
+
+const squiggles = (page: Page) => page.locator("#editor .squiggly-error");
+
+test.describe("型の診断 (Issue #104 の段階 2)", () => {
+  test("既定はオフ: 打ち間違いにも赤線は出ない", async ({ page }) => {
+    // instance mode や型定義の無いライブラリを使う人に誤検知を見せないため。
+    await openEditor(page);
+    await waitForP5Types(page, "sketch.js");
+    await openSettings(page);
+    await expect(
+      await settingControl(page, "semanticDiagnostics")
+    ).not.toBeChecked();
+    await page.keyboard.press("Escape");
+
+    await typeIntoEditor(page, "circl(1, 2, 3);");
+    // 意味解析が走っていれば出ているはずの時間を置いてから数える。
+    await page.waitForTimeout(1500);
+    await expect(squiggles(page)).toHaveCount(0);
+  });
+
+  test("オンにしても既定のテンプレートに赤線が出ない", async ({ page }) => {
+    // 型定義は p5 2 系 (ADR 0030)。`let img;` を暗黙の any に、`select()` の戻り値を
+    // null かもしれない値にしないよう緩めてある (code-editor.ts)。
+    await openEditor(page);
+    await waitForP5Types(page, "sketch.js");
+    await setSemanticDiagnostics(page, true);
+
+    await expect(page.locator("#editor .view-lines")).toContainText(
+      "createCanvas(windowWidth, windowHeight)"
+    );
+    await page.waitForTimeout(1500);
+    await expect(squiggles(page)).toHaveCount(0);
+  });
+
+  test("オンにすると打ち間違いと引数の不足に赤線が出て、オフに戻すと消える", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await waitForP5Types(page, "sketch.js");
+    await setSemanticDiagnostics(page, true);
+
+    // 名前の打ち間違い (Cannot find name)。
+    await typeIntoEditor(page, "circl(1, 2, 3);");
+    await expect(squiggles(page)).not.toHaveCount(0);
+
+    // 引数の不足 (circle は x, y, d の 3 つ)。
+    await typeIntoEditor(page, "circle(1, 2);");
+    await expect(squiggles(page)).not.toHaveCount(0);
+
+    // p5 の書き方で必ず出る誤検知は出ない。
+    await typeIntoEditor(
+      page,
+      'let img; function setup() { createCanvas(100, 100); img = createGraphics(10, 10); select("#box").mousePressed(() => {}); }'
+    );
+    await page.waitForTimeout(1500);
+    await expect(squiggles(page)).toHaveCount(0);
+
+    await typeIntoEditor(page, "circl(1, 2, 3);");
+    await expect(squiggles(page)).not.toHaveCount(0);
+    await setSemanticDiagnostics(page, false);
+    await expect(squiggles(page)).toHaveCount(0);
   });
 });
