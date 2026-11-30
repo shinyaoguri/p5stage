@@ -58,21 +58,36 @@ function registerThemes(): void {
 }
 
 /**
- * JavaScript の意味解析を止める。構文エラーの検出は残す。
+ * JavaScript の診断 (赤線) を設定に合わせる (Issue #104 の段階 2)。構文エラーの検出は
+ * 常に残す。
  *
- * **型定義を配った後 (`configureP5Types`) も止めたままにしている。** Monaco の既定は
- * strict なので、戻すと `let img;` (`setup` で後から代入する定番の書き方) や
- * `select("#box").mousePressed(...)` が赤くなる。`noImplicitAny` と
- * `strictNullChecks` を緩めれば消えるところまでは分かっているが、設定パネルの
- * トグルとして出す段階の話なので分けた (Issue #104 の段階 2)。
+ * **意味解析 (型の誤り) は既定で止める** (`semanticDiagnostics` の既定はオフ)。
+ * instance mode や型定義の無いライブラリ (ml5 など) を使うスケッチに誤検知が出るため。
  *
- * 補完と診断は独立して切れるので、**補完だけ先に出せる**。
+ * オンにしたときは、JS のまま型を見る (`checkJs`) 一方で、p5 の書き方で必ず出る
+ * 誤検知を 2 つ緩める。Monaco の既定は strict で、そのままでは `let img;` (`setup` で
+ * 後から代入する定番の書き方) が暗黙の any に、`select("#box").mousePressed(...)` が
+ * null かもしれない値への呼び出しになる。
  *
- * Monaco 0.56 の既定も同じだが、上流の既定が変わると赤線だらけに転ぶので明示する。
+ * - `noImplicitAny: false`
+ * - `strictNullChecks: false`
+ *
+ * 残るのは名前の打ち間違い (`Cannot find name`) と引数の数・型の食い違いで、これが
+ * 拾いたいもの。既定テンプレートは赤線 0 件のまま (e2e/completion.spec.ts が押さえる)。
+ *
+ * `javascriptDefaults` はモジュールのグローバルで、全部のエディタ・モデルに効く。
+ * Monaco 0.56 の既定も意味解析なしだが、上流の既定が変わると赤線だらけに転ぶので
+ * オフのときも明示する。
  */
-function configureJavaScriptDiagnostics(): void {
+function configureJavaScriptDiagnostics(semantic: boolean): void {
+  javascriptDefaults.setCompilerOptions({
+    ...javascriptDefaults.getCompilerOptions(),
+    checkJs: semantic,
+    noImplicitAny: false,
+    strictNullChecks: false,
+  });
   javascriptDefaults.setDiagnosticsOptions({
-    noSemanticValidation: true,
+    noSemanticValidation: !semantic,
     noSyntaxValidation: false,
   });
 }
@@ -128,7 +143,7 @@ export class CodeEditor {
 
   constructor(container: HTMLElement, options: CodeEditorOptions) {
     registerThemes();
-    configureJavaScriptDiagnostics();
+    configureJavaScriptDiagnostics(options.settings.semanticDiagnostics);
     configureP5Types();
 
     this.#onFilesChanged = options.onFilesChanged;
@@ -207,6 +222,11 @@ export class CodeEditor {
    * (後で開いたときだけ古い幅、という食い違いを作らない)。
    */
   applySettings(settings: EditorSettings): void {
+    // 診断は言語サービス全体の設定で、変わったときだけ触る (触ると全ファイルを
+    // 解析し直す)。
+    if (settings.semanticDiagnostics !== this.#settings.semanticDiagnostics) {
+      configureJavaScriptDiagnostics(settings.semanticDiagnostics);
+    }
     this.#settings = settings;
     this.#editor.updateOptions(editorOptionsFor(settings));
     const modelOptions = modelOptionsFor(settings);
