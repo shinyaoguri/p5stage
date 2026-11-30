@@ -70,7 +70,7 @@ try {
             残る文字は 2 種類だけで、どちらも常時は出ない — ホバーの文面と、
             支援技術にだけ渡す状態 (色とドットは読み上げられないため)。
 
-            **常時出るのは保存・全画面・アカウントの 3 つ**。設定はアカウント
+            **常時出るのは保存・操作モード・全画面・アカウントの 4 つ**。設定はアカウント
             メニューへ畳んだ (#87 の段階 5)。ここは投影されている画面の隅なので、
             残すのは「今すぐ押す口」に限る。 */}
       <div class="chrome">
@@ -82,6 +82,9 @@ try {
               (実行・名前・作品メニュー) の場所で、保存はそこに置くと名前の一部の
               ように読める。 */}
         <div id="save-controls" />
+        {/* スケッチをクリック・キーで操作する (#178 / ADR 0031)。透過エディタを
+              一時的に退ける。 */}
+        <div id="interact-controls" />
         {/* 画面を最大化する (#87 の段階 1)。使えない環境では中身ごと出ない。 */}
         <div id="fullscreen-controls" />
         <div id="account" />
@@ -107,6 +110,7 @@ try {
     assetUrlsForFiles,
     isTransitionId,
     readAssetManifest,
+    shortcutAction,
     type TransitionRequest,
   } from "@p5stage/shared";
 
@@ -122,6 +126,7 @@ try {
   import { CodeEditor } from "../scripts/editor/code-editor";
   import { ConsolePanel } from "../scripts/editor/console-panel";
   import { FileTabs } from "../scripts/editor/file-tabs";
+  import { InteractMode } from "../scripts/editor/interact-mode";
   import { isRunShortcut } from "../scripts/editor/run-shortcut";
   import { PreviewHost } from "../scripts/preview-host";
   import { AdoptPanel } from "../scripts/sketch/adopt-panel";
@@ -194,6 +199,7 @@ try {
   const assetsHost = document.getElementById("assets");
   const projectBarHost = document.getElementById("project-bar");
   const frozenHost = document.getElementById("frozen-host");
+  const interactHost = document.getElementById("interact-controls");
   const accountHost = document.getElementById("account");
 
   /*
@@ -222,7 +228,8 @@ try {
       !infoHost ||
       !assetsHost ||
       !projectBarHost ||
-      !frozenHost
+      !frozenHost ||
+      !interactHost
     ) {
       return;
     }
@@ -333,6 +340,21 @@ try {
       onError: (message) => warnings.set("runtime", message),
       onConsole: (level, message, timestamp) =>
         consolePanel.add(level, message, timestamp),
+      // 操作モードの間はフォーカスがスケッチにあり、近道はランナーが中継してくる
+      // (ADR 0031)。戻るのと実行の 2 つだけ。
+      onShortcut: (action) => {
+        if (action === "exit-interact") interact.exit();
+        else run();
+      },
+    });
+
+    /**
+     * 操作モード (#178 / ADR 0031)。透過エディタを一時的に退けて、スケッチを
+     * クリック・キーで操作する。帯は凍結の帯と同じ置き場に出す。
+     */
+    const interact = new InteractMode(interactHost, frozenHost, {
+      onEnter: () => host.focusSketch(),
+      onExit: () => editor.focus(),
     });
 
     // 透過エディタは実行面を覆っていて、そのままではスケッチにマウスが届かない。
@@ -344,6 +366,9 @@ try {
       (event) => {
         if (!settings.pointerToSketch) return;
         if (event.pointerType === "touch") return;
+        // 操作モードの間は本物の入力がスケッチへ届く。合成すると二重になる (ADR 0031)。
+        // (エディタはクリックを通すので、ここへ来ることもほぼ無い。)
+        if (interact.active) return;
         host.movePointer(event.clientX, event.clientY);
       },
       // 捕捉段で聞く。Monaco の内側が伝播を止めても取りこぼさない。
@@ -959,6 +984,20 @@ try {
 
     // エディタの外 (ボタンやファイル選択) にフォーカスがあるときの ⌘/Ctrl+Enter。
     // エディタ内の keydown は CodeEditor 側が拾って伝播を止めるので二重に走らない。
+    // 操作モードの入り・戻り (⌘/Ctrl + \、JIS は ¥ — ADR 0031)。エディタの中でも
+    // 外でも効くよう、捕捉段で Monaco より先に聞く。スケッチにフォーカスがある間は
+    // ここへは来ず、ランナーが中継してくる (`onShortcut`)。
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (shortcutAction(event) !== "toggle-interact") return;
+        event.preventDefault();
+        event.stopPropagation();
+        interact.toggle();
+      },
+      { capture: true }
+    );
+
     window.addEventListener("keydown", (event) => {
       if (!isRunShortcut(event)) return;
       if (editorHost.contains(event.target as Node | null)) return;

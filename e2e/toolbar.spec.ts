@@ -34,9 +34,10 @@ test.describe("操作列", () => {
     await openEditor(page);
 
     const buttons = toolbarButtons(page);
-    // 出るのは 保存 / 全画面 / アカウント の 3 つだけ。作品に属する操作は中央の
-    // 作品メニューへ (#87 の段階 3)、設定はアカウントメニューの中へ移した (段階 5)。
-    await expect(buttons).toHaveCount(3);
+    // 出るのは 保存 / 操作モード / 全画面 / アカウント の 4 つだけ。作品に属する操作は
+    // 中央の作品メニューへ (#87 の段階 3)、設定はアカウントメニューの中へ移した
+    // (段階 5)。操作モード (ADR 0031) は書いている最中に押す口なのでここに置く。
+    await expect(buttons).toHaveCount(4);
 
     for (const button of await buttons.all()) {
       const label = await button.getAttribute("aria-label");

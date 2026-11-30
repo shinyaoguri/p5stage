@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { SHORTCUT_CASES } from "../../../packages/shared/test/shortcut-cases";
 import {
   consoleBridgeScript,
   fileLoaderBridgeScript,
   serializeForScript,
+  shortcutBridgeScript,
 } from "../client/src/bridge-scripts";
 
 describe("serializeForScript", () => {
@@ -189,4 +191,78 @@ describe("fileLoaderBridgeScript (実行)", () => {
     expect(image.src).toBe("cat.png");
     expect(fetched).toEqual(["cat.png", "other.png"]);
   });
+});
+
+/**
+ * 近道の中継 (#178 / ADR 0031) を、注入するスクリプトをそのまま走らせて確かめる。
+ *
+ * 判定の規則は `@p5stage/shared` の `shortcutAction` を文字列の中へ書き写したもの。
+ * **同じ表**で見て、片方だけ直ることを防ぐ。
+ */
+describe("shortcutBridgeScript (実行)", () => {
+  type Listener = (event: unknown) => void;
+
+  function runBridge() {
+    const body = shortcutBridgeScript("https://preview.example")
+      .replace(/^<script>/, "")
+      .replace(/<\/script>$/, "");
+    const listeners: { type: string; listener: Listener; capture: boolean }[] =
+      [];
+    const posted: { message: unknown; target: string }[] = [];
+    const win = {
+      addEventListener(type: string, listener: Listener, capture: boolean) {
+        listeners.push({ type, listener, capture });
+      },
+      parent: {
+        postMessage(message: unknown, target: string) {
+          posted.push({ message, target });
+        },
+      },
+    };
+    new Function("window", body)(win);
+    return { listeners, posted };
+  }
+
+  it("window の捕捉段で keydown を聞く (スケッチのリスナより先に)", () => {
+    const { listeners } = runBridge();
+    expect(listeners).toHaveLength(1);
+    expect(listeners[0]).toMatchObject({ type: "keydown", capture: true });
+  });
+
+  for (const { name, event, expected } of SHORTCUT_CASES) {
+    it(name, () => {
+      const { listeners, posted } = runBridge();
+      let prevented = false;
+      let stopped = false;
+      listeners[0]!.listener({
+        ...event,
+        preventDefault: () => {
+          prevented = true;
+        },
+        stopImmediatePropagation: () => {
+          stopped = true;
+        },
+      });
+
+      if (expected === null) {
+        // 近道でないキーはそのままスケッチへ届く。
+        expect(posted).toEqual([]);
+        expect(prevented).toBe(false);
+        expect(stopped).toBe(false);
+        return;
+      }
+      expect(posted).toEqual([
+        {
+          message: {
+            source: "p5stage-sketch",
+            kind: "shortcut",
+            action: expected,
+          },
+          target: "https://preview.example",
+        },
+      ]);
+      expect(prevented).toBe(true);
+      expect(stopped).toBe(true);
+    });
+  }
 });

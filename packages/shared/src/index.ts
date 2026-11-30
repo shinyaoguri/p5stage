@@ -56,6 +56,9 @@ export { DEFAULT_SKETCH_FILES, P5_CDN_URL, P5_VERSION } from "./defaults";
 
 export { SKETCH_ALLOW, SKETCH_SANDBOX } from "./embedding";
 
+export { shortcutAction } from "./shortcuts";
+export type { ShortcutAction, ShortcutEvent } from "./shortcuts";
+
 export {
   CHANNEL,
   MIN_RUNNER_PROTOCOL_VERSION,
@@ -71,6 +74,7 @@ export type {
   Envelope,
   HostMessage,
   RunnerMessage,
+  RunnerShortcut,
   TransitionRequest,
 } from "./protocol";
 

@@ -1,0 +1,156 @@
+/**
+ * 操作モード (#178 / ADR 0031) の回帰テスト。
+ *
+ * 透過エディタは実行面を覆っていて、クリックとキー入力はエディタが受ける
+ * (ADR 0028 で渡すのは移動だけ)。操作モードではエディタを退け、本物の入力を
+ * スケッチへ届ける。フォーカスは本体 → ランナー → スケッチと 2 段の iframe を
+ * 跨ぐので、途中のどこが切れても単体テストでは分からない。
+ *
+ * もう 1 つの肝は**戻る道**。スケッチにフォーカスがある間は本体に keydown が
+ * 届かないので、⌘/Ctrl + `\` と ⌘/Ctrl + Enter だけはランナーが中継する。
+ */
+
+import { expect, test, type Page } from "@playwright/test";
+
+import {
+  consolePanel,
+  expectGeneration,
+  openEditor,
+  previewFrame,
+  typeIntoEditor,
+} from "./helpers";
+
+/**
+ * クリックとキーを console へ書くスケッチ。素の JS で書く (p5 の版に依らない)。
+ * `typeIntoEditor` は改行を挟むブロックを崩すので 1 行に収める。
+ */
+const INPUT_LOGGER =
+  'window.addEventListener("pointerdown", () => console.log("e2e-pressed")); window.addEventListener("keydown", (e) => console.log("e2e-key:" + e.key));';
+
+/** 書き換えて実行し、差し替わるまで待つ。 */
+async function runSketch(page: Page, code: string): Promise<void> {
+  await typeIntoEditor(page, code);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expectGeneration(page, 2);
+}
+
+/** 実行面の中央 (エディタに覆われている場所)。 */
+async function stageCenter(page: Page): Promise<{ x: number; y: number }> {
+  const box = await previewFrame(page).boundingBox();
+  if (box === null) throw new Error("実行 iframe が表示されていません");
+  return {
+    x: Math.round(box.x + box.width / 2),
+    y: Math.round(box.y + box.height / 2),
+  };
+}
+
+/**
+ * 実行面の中央をクリックし、スケッチに届くまで待つ。
+ *
+ * 実行し直した直後は切り替えの演出 (既定 400ms) の最中で、入ってくるスケッチは
+ * 入力を受けない (下に潜っている間に横取りしないため — sketch-stage.ts)。その間の
+ * クリックは出ていく方へ届くので、届くまで押し直す。
+ */
+async function clickSketchUntilPressed(page: Page): Promise<void> {
+  const center = await stageCenter(page);
+  await expect(async () => {
+    await page.mouse.click(center.x, center.y);
+    await expect(consolePanel(page)).toContainText("e2e-pressed", {
+      timeout: 500,
+    });
+  }).toPass();
+}
+
+test.describe("操作モード", () => {
+  test("普段はクリックもキーもスケッチへ届かない (前提)", async ({ page }) => {
+    // 下のテストが「操作モードだから届いた」と言えるための対照。
+    await openEditor(page);
+    await runSketch(page, INPUT_LOGGER);
+
+    const center = await stageCenter(page);
+    await page.mouse.click(center.x, center.y);
+    await page.keyboard.type("q");
+
+    await expect(page.locator("#editor")).toContainText("q");
+    await expect(consolePanel(page)).not.toContainText("e2e-pressed");
+    await expect(consolePanel(page)).not.toContainText("e2e-key:");
+  });
+
+  test("ボタンで入ると、クリックがスケッチへ届き、キーはクリック無しで届く", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await runSketch(page, INPUT_LOGGER);
+    const code = await page.locator("#editor .view-lines").innerText();
+
+    await page.locator("#interact").click();
+
+    await expect(page.locator("#interact-band")).toBeVisible();
+    await expect(page.locator("#interact")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    // エディタは薄く残り、クリックは下へ通す。
+    await expect(page.locator("#editor")).toHaveCSS("pointer-events", "none");
+
+    // フォーカスはスケッチへ渡っている (ランナーへの `focus` 指示)。
+    await page.keyboard.press("a");
+    await expect(consolePanel(page)).toContainText("e2e-key:a");
+
+    await clickSketchUntilPressed(page);
+
+    // コードには何も打たれていない。
+    expect(await page.locator("#editor .view-lines").innerText()).toBe(code);
+  });
+
+  test("スケッチの中から ⌘/Ctrl + \\ で編集に戻り、そのまま書ける", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await runSketch(page, INPUT_LOGGER);
+
+    // エディタにフォーカスがある状態から近道で入る (Monaco より先に拾う)。
+    await page.keyboard.press("ControlOrMeta+Backslash");
+    await expect(page.locator("#interact-band")).toBeVisible();
+
+    await clickSketchUntilPressed(page);
+
+    // フォーカスはスケッチの文書にあり、本体には keydown が届かない。
+    // ランナーが中継して戻す。近道そのものはスケッチへは渡らない。
+    await page.keyboard.press("ControlOrMeta+Backslash");
+    await expect(page.locator("#interact-band")).toBeHidden();
+    await expect(page.locator("#editor")).toHaveCSS("pointer-events", "auto");
+    await expect(consolePanel(page)).not.toContainText("e2e-key:\\");
+
+    // 戻ったらエディタへフォーカスが返り、そのまま書ける。
+    await page.keyboard.type("// e2e-back");
+    await expect(page.locator("#editor")).toContainText("e2e-back");
+  });
+
+  test("スケッチの中の ⌘/Ctrl + Enter は実行になる", async ({ page }) => {
+    await openEditor(page);
+    await runSketch(page, INPUT_LOGGER);
+
+    await page.locator("#interact").click();
+    await clickSketchUntilPressed(page);
+
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expectGeneration(page, 3);
+    // 操作モードのまま (実行し直してもスケッチを触り続けられる)。
+    await expect(page.locator("#interact-band")).toBeVisible();
+  });
+
+  test("帯の「編集に戻る」でも戻れる", async ({ page }) => {
+    await openEditor(page);
+    await page.locator("#interact").click();
+    await expect(page.locator("#interact-band")).toBeVisible();
+
+    await page.locator("#interact-exit").click();
+
+    await expect(page.locator("#interact-band")).toBeHidden();
+    await expect(page.locator("#interact")).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+  });
+});

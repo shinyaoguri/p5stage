@@ -1,0 +1,56 @@
+/*
+ * 操作モード (#178 / ADR 0031)。組み立ては scripts/editor/interact-mode.ts。
+ *
+ * 透過エディタは**薄く残し、クリックは下へ通す**。書いていたコードが見えたまま
+ * スケッチを触れる。置き場所は凍結の帯と同じ (edit.astro の `#frozen-host`)。
+ */
+
+html[data-interact="true"] #editor {
+  pointer-events: none;
+  opacity: 0.3;
+}
+
+.interact-band {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  max-width: 40rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid rgb(255 255 255 / 0.4);
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.85);
+  color: #f2f2f5;
+  font-family: var(--ui-font-family);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.interact-band[hidden] {
+  display: none;
+}
+
+/* 他の帯 (凍結・古い下書き) と並んだときに詰まらない。 */
+#frozen-host > :not([hidden]) ~ .interact-band {
+  margin-top: 0.5rem;
+}
+
+.interact-band-message {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+
+.interact-band-action {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid rgb(255 255 255 / 0.6);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.interact-band-action:hover,
+.interact-band-action:focus-visible {
+  background: rgb(255 255 255 / 0.12);
+}
