@@ -26,6 +26,8 @@ blob-report/
 # 画面の証跡 (npm run shots)。**リポジトリに画像はコミットしない** — PR へは
 # CI が Gyazo へ上げて貼る (.github/workflows/ci.yml)。
 e2e/shots/
+# 体感の計測 (npm run perf) の数字。手元の機械に依るのでコミットしない。
+e2e/perf/
 
 # ログ
 *.log

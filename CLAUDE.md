@@ -18,6 +18,8 @@ npm test              # Vitest (DOM に依存しない純ロジック)
 npm run build         # 全ワークスペースのビルド
 npm run test:e2e      # Playwright (実ブラウザ。サーバ起動は config が受け持つ)
 npm run shots         # 画面の証跡を e2e/shots/ へ撮る (検証はしない。普段の E2E からは外してある)
+npm run measure:bundle # ビルド成果物の JS を gzip 後の大きさで並べる (--json で残し --compare で比べる)
+npm run perf          # /edit を開いてから打てるまでと LCP を測る (検証はしない。普段の E2E からは外してある)
 ```
 
 CI (.github/workflows/ci.yml) は上から順に `verify` ジョブで、`test:e2e` は
