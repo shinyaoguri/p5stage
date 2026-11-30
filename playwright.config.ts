@@ -211,7 +211,13 @@ export default defineConfig({
    * 撮るのは CI の PR (証跡として PR に載せる) と、手元で見た目を確かめたいとき
    * (`npm run shots`) だけ。
    */
-  grepInvert: process.env.SHOTS === "1" ? undefined : /@shots/,
+  //
+  // 体感の計測 (`@perf` — #18) も同じ理由で外す。数字を出すだけで何も検証せず、
+  // 1 回が長い。走らせるのは手元の `npm run perf` だけ。
+  grepInvert:
+    process.env.SHOTS === "1" || process.env.PERF === "1"
+      ? undefined
+      : /@shots|@perf/,
   fullyParallel: true,
   // .only の消し忘れで CI が一部しか回らないのを防ぐ。
   forbidOnly: isCI,
