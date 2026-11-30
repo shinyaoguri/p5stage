@@ -10,16 +10,23 @@ import {
   envelope,
   getTransition,
   parseHostMessage,
+  shortcutAction,
   type AssetUrls,
   type ConsoleLevel,
   type RunnerMessage,
+  type RunnerShortcut,
+  type ShortcutAction,
   type SketchFiles,
   type TransitionRequest,
 } from "@p5stage/shared";
 
 import { buildSketchHtml, MissingEntryFileError } from "./build-html";
 import { captureSketch } from "./capture";
-import { consoleBridgeScript, fileLoaderBridgeScript } from "./bridge-scripts";
+import {
+  consoleBridgeScript,
+  fileLoaderBridgeScript,
+  shortcutBridgeScript,
+} from "./bridge-scripts";
 import { mimeForFileName } from "./mime";
 import { PointerRelay } from "./pointer-relay";
 import { SketchStage } from "./sketch-stage";
@@ -84,6 +91,16 @@ function buildRuntimeUrls(
   return urls;
 }
 
+/**
+ * スケッチの中で押された近道を、本体へ送る形にする (ADR 0031)。
+ *
+ * 操作モードの切り替えは、スケッチにフォーカスがある = 操作モードの最中なので
+ * 「戻る」の意味しか持たない。
+ */
+function toRunnerShortcut(action: ShortcutAction): RunnerShortcut {
+  return action === "toggle-interact" ? "exit-interact" : "run";
+}
+
 function main(): void {
   // 構成ミスは黙って動かないより、ランナーを直接開いたときに読める形で出す。
   let webOrigin: string;
@@ -138,6 +155,8 @@ function main(): void {
     try {
       html = buildSketchHtml(files, {
         headScripts: [
+          // 近道の中継はスケッチのコードより先に聞き始める (ADR 0031)。
+          shortcutBridgeScript(window.location.origin),
           consoleBridgeScript(window.location.origin),
           fileLoaderBridgeScript(
             buildRuntimeUrlMap(runtimeUrls, document.baseURI)
@@ -185,11 +204,20 @@ function main(): void {
       if (!stage.isSketchWindow(event.source)) return;
       const data = event.data as {
         source?: unknown;
+        kind?: unknown;
+        action?: unknown;
         level?: unknown;
         message?: unknown;
         timestamp?: unknown;
       };
       if (data?.source !== "p5stage-sketch") return;
+      // 近道の中継 (ADR 0031)。知っている動作だけを本体の言葉に直して送る。
+      if (data.kind === "shortcut") {
+        if (data.action === "toggle-interact" || data.action === "run") {
+          toHost({ type: "shortcut", action: toRunnerShortcut(data.action) });
+        }
+        return;
+      }
       toHost({
         type: "console",
         level: toConsoleLevel(data.level),
@@ -222,6 +250,15 @@ function main(): void {
       case "pointer":
         pointer.move(stage.activeFrame(), message.x, message.y);
         return;
+      case "focus": {
+        // 本体が渡せるのはこの文書までで、スケッチの文書へは届かない。表示中の
+        // スケッチへ渡し、キーで操作するスケッチがクリック無しで入力を受けられる
+        // ようにする (ADR 0031)。
+        const frame = stage.activeFrame();
+        frame?.focus();
+        frame?.contentWindow?.focus();
+        return;
+      }
       case "capture":
         // 撮れなくても答える。返事をしないと、本体はサムネイルを知らない
         // 古いランナーと区別が付かず、タイムアウトまで待つことになる。
@@ -236,6 +273,19 @@ function main(): void {
         return;
     }
   });
+
+  // フォーカスがスケッチではなくランナーの文書にある間 (スケッチを渡す前・スケッチが
+  // 無い) の近道。スケッチの中ではブリッジが拾うので、ここには来ない。
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      const action = shortcutAction(event);
+      if (action === null) return;
+      event.preventDefault();
+      toHost({ type: "shortcut", action: toRunnerShortcut(action) });
+    },
+    true
+  );
 
   toHost({ type: "ready", protocolVersion: PROTOCOL_VERSION });
 }

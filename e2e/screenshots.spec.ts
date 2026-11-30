@@ -54,6 +54,10 @@ const SHOTS = [
   { file: "07-home-narrow.png", caption: "トップ (390)" },
   { file: "08-admin.png", caption: "管理画面 (/admin)" },
   { file: "09-sketch-info.png", caption: "作品の情報 (説明とタグ)" },
+  {
+    file: "10-interact.png",
+    caption: "操作モード (エディタを薄くしてスケッチを触る)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -153,5 +157,15 @@ test.describe("画面の証跡 @shots", () => {
     await page.locator("#tags-input").fill("generative, 格子");
     await settle(page);
     await page.screenshot({ path: `${OUT}/09-sketch-info.png` });
+  });
+
+  test("操作モード @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await setProjectName(page, "tidal-glow-z2w");
+    await page.locator("#interact").click();
+    await expect(page.locator("#interact-band")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/10-interact.png` });
   });
 });

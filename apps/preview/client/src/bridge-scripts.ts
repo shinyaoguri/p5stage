@@ -173,3 +173,55 @@ export function fileLoaderBridgeScript(
 })();
 </script>`;
 }
+
+/**
+ * キーボードの近道を親 (ランナー) へ中継する (操作モード — #178 / ADR 0031)。
+ *
+ * 操作モードの間はフォーカスがスケッチの文書にあり、本体にもランナーにも keydown は
+ * 届かない。拾うのは **⌘/Ctrl + `\` (戻る) と ⌘/Ctrl + Enter (実行) の 2 つだけ**で、
+ * それ以外のキーはすべてそのままスケッチへ届く。
+ *
+ * スケッチのコードより先に走るよう `<head>` の先頭に差し込み、`window` の捕捉段で
+ * 聞く。拾ったものは既定の動作を止め、スケッチの他のリスナにも渡さない (本体の操作で
+ * あって、スケッチへの入力ではない)。
+ *
+ * 判定の規則は `@p5stage/shared` の `shortcutAction` と同じものを ES5 で書き写して
+ * ある (この中身は文字列で、モジュールを読み込めない)。両者は同じ表でテストする
+ * (`packages/shared/test/shortcut-cases.ts`)。
+ */
+export function shortcutBridgeScript(runnerOrigin: string): string {
+  return `<script>
+(function () {
+  var TARGET = ${serializeForScript(runnerOrigin)};
+
+  function actionFor(event) {
+    if (event.isComposing || event.keyCode === 229) return null;
+    if (!(event.metaKey || event.ctrlKey) || event.altKey) return null;
+    if (event.key === "Enter") return "run";
+    if (event.key === "\\\\" || event.key === "\\u00a5" || event.code === "IntlYen") {
+      return "toggle-interact";
+    }
+    return null;
+  }
+
+  window.addEventListener(
+    "keydown",
+    function (event) {
+      var action = actionFor(event);
+      if (action === null) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      try {
+        window.parent.postMessage(
+          { source: "p5stage-sketch", kind: "shortcut", action: action },
+          TARGET
+        );
+      } catch (e) {
+        /* 中継に失敗しても、戻るボタンが残っている */
+      }
+    },
+    true
+  );
+})();
+</script>`;
+}

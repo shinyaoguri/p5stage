@@ -172,6 +172,12 @@ describe("parseHostMessage", () => {
     }
   });
 
+  it("focus を読み取る (世代は持たない — ADR 0031)", () => {
+    expect(parseHostMessage(envelope({ type: "focus" }))).toEqual({
+      type: "focus",
+    });
+  });
+
   it("ファイル構成が不正な run を無視する", () => {
     expect(parseHostMessage(envelope({ type: "run", gen: 1 }))).toBeNull();
     expect(
@@ -189,6 +195,23 @@ describe("parseRunnerMessage", () => {
         envelope({ type: "ready", protocolVersion: PROTOCOL_VERSION })
       )
     ).toEqual({ type: "ready", protocolVersion: PROTOCOL_VERSION });
+  });
+
+  it("shortcut を読み取る (ADR 0031)", () => {
+    for (const action of ["exit-interact", "run"] as const) {
+      expect(
+        parseRunnerMessage(envelope({ type: "shortcut", action }))
+      ).toEqual({ type: "shortcut", action });
+    }
+  });
+
+  it("知らない近道は捨てる", () => {
+    // 送り主は他者のコードが触れる文書の隣にいる。本体の操作を増やさせない。
+    for (const action of ["save", "", 1, undefined]) {
+      expect(
+        parseRunnerMessage(envelope({ type: "shortcut", action }))
+      ).toBeNull();
+    }
   });
 
   it("rendered を読み取る", () => {

@@ -15,6 +15,7 @@ import {
   type AssetUrls,
   type ConsoleLevel,
   type HostMessage,
+  type RunnerShortcut,
   type SketchFiles,
   type TransitionRequest,
 } from "@p5stage/shared";
@@ -30,6 +31,13 @@ export interface PreviewHostOptions {
   onReady?(): void;
   /** プロトコルの不一致など、本体側で気付いた異常。 */
   onError?(message: string): void;
+  /**
+   * スケッチの中で近道が押された (操作モード — ADR 0031)。
+   *
+   * 操作モードの間はフォーカスがスケッチにあり、本体には keydown が届かない。
+   * ランナーが拾って中継してくる。
+   */
+  onShortcut?(action: RunnerShortcut): void;
 }
 
 /** ランナーのパス。 */
@@ -175,6 +183,23 @@ export class PreviewHost {
     );
   };
 
+  /**
+   * 表示中のスケッチへフォーカスを渡す (操作モード — ADR 0031)。
+   *
+   * 本体が触れるのは自分の iframe 要素まで。その中のスケッチの文書へはランナーに
+   * 渡してもらう (`focus`)。つながる前は何もしない — 溜めると、つながった時点で
+   * 予約中の実行 (`#pending`) を押しのけてしまう。古いランナーは `focus` を捨てるので、
+   * そのときはキャンバスを 1 回クリックすればよい。
+   */
+  focusSketch(): void {
+    this.#frame.focus();
+    if (!this.#ready) return;
+    this.#frame.contentWindow?.postMessage(
+      envelope({ type: "focus" } satisfies HostMessage),
+      this.#origin
+    );
+  }
+
   dispose(): void {
     this.#abort.abort();
     this.#frame.remove();
@@ -231,6 +256,10 @@ export class PreviewHost {
       case "thumbnail":
         // 待っていない世代の答えは捨てる (追い越された実行の絵)。
         this.#captures.get(message.gen)?.(message.image);
+        return;
+      case "shortcut":
+        // 送り主は上で確かめた (今のランナーの window)。動作の種類はパーサが絞った。
+        this.#options.onShortcut?.(message.action);
         return;
     }
   };

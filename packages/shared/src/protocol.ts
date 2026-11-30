@@ -23,8 +23,9 @@ import { clampTransitionMs, isTransitionId } from "./transitions";
  * 2: 実行の指示にアセットの URL 表を載せた (ADR 0014)。
  * 3: サムネイルの取得を足した (`capture` / `thumbnail` — ADR 0019)。
  * 4: エディタ上のマウスの位置をスケッチへ渡す口を足した (`pointer` — ADR 0028)。
+ * 5: 操作モードを足した (`focus` / `shortcut` — ADR 0031)。
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -115,7 +116,27 @@ export type HostMessage =
    * 実行の世代を持たないのは、届いた時点で表示しているスケッチへ渡せばよいため
    * (古い実行に宛てた位置というものが無い)。
    */
-  | { readonly type: "pointer"; readonly x: number; readonly y: number };
+  | { readonly type: "pointer"; readonly x: number; readonly y: number }
+  /**
+   * 表示中のスケッチへフォーカスを渡してくれ (操作モード — ADR 0031)。
+   *
+   * 本体が触れるのは自分の iframe 要素までで、その中の (さらに内側の) スケッチの
+   * 文書へは届かない。キーで操作するスケッチが、キャンバスをクリックしなくても
+   * 入力を受けられるようにするため。世代は持たない (`pointer` と同じ理由)。
+   */
+  | { readonly type: "focus" };
+
+/**
+ * ランナーが本体へ中継するキーボードの近道 (ADR 0031)。
+ *
+ * - `exit-interact`: ⌘/Ctrl + `\` — 操作モードから編集へ戻る
+ * - `run`: ⌘/Ctrl + Enter — 実行
+ *
+ * 操作モードの間はフォーカスがスケッチにあり、本体には keydown が届かない。
+ */
+export type RunnerShortcut = "exit-interact" | "run";
+
+const RUNNER_SHORTCUTS: readonly string[] = ["exit-interact", "run"];
 
 /** ランナー → 本体。 */
 export type RunnerMessage =
@@ -138,7 +159,9 @@ export type RunnerMessage =
       readonly gen: number;
       readonly image: Blob | null;
       readonly reason: string | null;
-    };
+    }
+  /** スケッチの中で近道が押された (ADR 0031)。 */
+  | { readonly type: "shortcut"; readonly action: RunnerShortcut };
 
 /** postMessage に載せる封筒。中身だけでは自分宛てか判別できない。 */
 export interface Envelope<T> {
@@ -245,7 +268,8 @@ export function parseHostMessage(value: unknown): HostMessage | null {
 
   const { type, gen } = message as { type?: unknown; gen?: unknown };
 
-  // 世代を持たない唯一の指示。下の世代の検証より先に読む。
+  // 世代を持たない指示。下の世代の検証より先に読む。
+  if (type === "focus") return { type: "focus" };
   if (type === "pointer") {
     const { x, y } = message as { x?: unknown; y?: unknown };
     if (!isPointerCoordinate(x) || !isPointerCoordinate(y)) return null;
@@ -317,6 +341,11 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
           image === null ? (reason ?? "画像を受け取れませんでした") : null,
       };
     }
+    case "shortcut":
+      return typeof record.action === "string" &&
+        RUNNER_SHORTCUTS.includes(record.action)
+        ? { type: "shortcut", action: record.action as RunnerShortcut }
+        : null;
     case "console": {
       const { level, message: text, timestamp } = record;
       if (typeof level !== "string" || !CONSOLE_LEVELS.includes(level)) {
