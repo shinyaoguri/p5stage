@@ -35,6 +35,9 @@ function createFakeStore() {
     async delete(key) {
       values.delete(key);
     },
+    async entries() {
+      return [...values.entries()];
+    },
   };
 
   return {

@@ -46,6 +46,13 @@ export interface OpenedSketch {
   readonly files: SketchFiles | null;
   /** 大きすぎて中身を取れなかったファイル名。 */
   readonly truncated: readonly string[];
+  /**
+   * 開いた中身の版 (Gist のリビジョン)。まだ一度も保存していなければ null。
+   *
+   * 凍結した作品は Gist が無い (`gist` は null) ので、D1 に残る最後の版を採る。
+   * 下書きがどの版の上に書かれたかと比べるために使う (#168)。
+   */
+  readonly revision: string | null;
   /** 付いている名前 (#41 の 3)。応答に無ければ null。 */
   readonly title: string | null;
   /** 付いている説明 (#85)。無ければ空。 */
@@ -111,6 +118,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     sketch?: {
       title?: string;
       description?: string;
+      currentRevision?: string | null;
       deliveryBlockedAt?: number | null;
       deliveryBlockedRevision?: string | null;
       gistDeletedAt?: number | null;
@@ -124,10 +132,12 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
   const blocked = body.sketch?.deliveryBlockedAt;
   const blockedRevision =
     typeof blocked === "number" ? body.sketch?.deliveryBlockedRevision : null;
+  const revision = body.gist?.revision ?? body.sketch?.currentRevision;
   return {
     gist: body.gist ?? null,
     files: body.files ?? null,
     truncated: body.truncated ?? [],
+    revision: typeof revision === "string" && revision !== "" ? revision : null,
     title: typeof title === "string" && title !== "" ? title : null,
     description: typeof description === "string" ? description : "",
     // 応答の形を信じ切らない (他の項目と同じ扱い)。読めなければタグ無しとして開く。
@@ -149,6 +159,8 @@ export interface StartingPointInput {
   readonly draft: SketchDraft | null;
   /** Gist から読んだ中身。読めなかった・保存前なら null。 */
   readonly remoteFiles: SketchFiles | null;
+  /** 読んだ中身の版。読めなかった・保存前なら null。 */
+  readonly remoteRevision?: string | null;
 }
 
 export interface StartingPoint {
@@ -156,6 +168,12 @@ export interface StartingPoint {
   readonly activeFile: string;
   /** どこから来た内容か。人への知らせを変えるために持つ。 */
   readonly source: "draft" | "sketch" | "default";
+  /**
+   * 採らなかった下書き。作品の版が、下書きを書き始めたときの版から進んでいた (#168)。
+   *
+   * 黙って捨てない。作品の新しい版で開いたうえで、復元するか捨てるかを選ばせる。
+   */
+  readonly staleDraft: SketchDraft | null;
 }
 
 /** 最初に見せるファイル。`sketch.js` があればそれ、無ければ先頭。 */
@@ -169,18 +187,33 @@ export function preferredActiveFile(files: SketchFiles): string {
 /**
  * 何から始めるかを決める。
  *
- * 下書きは**その作品のものであるときだけ**採る。下書きは保存より新しい可能性が
- * あるので、同じ作品なら下書きが勝つ。別の作品のものを持ち込むと、開いた作品の
- * 中身が黙って別物に置き換わり、そのまま保存すると上書きしてしまう。
+ * 下書きは**その作品のものであるときだけ**採る。別の作品のものを持ち込むと、
+ * 開いた作品の中身が黙って別物に置き換わり、そのまま保存すると上書きしてしまう。
+ *
+ * 同じ作品の下書きでも、**書き始めたときの版が今の版と違えば採らない** (#168)。
+ * 別の端末やライブ同期の先で作品が進んでいて、下書きは古い版の上に書いたもの。
+ * 作品の新しい版で開き、下書きは `staleDraft` として返して選ばせる。
+ * 版が分からないとき (古い形の下書き・読めなかった) は、今までどおり下書きが勝つ —
+ * 下書きは保存より新しい可能性がある。
  */
 export function chooseStartingPoint(input: StartingPointInput): StartingPoint {
   const { sketchId, draft, remoteFiles } = input;
+  const remoteRevision = input.remoteRevision ?? null;
 
-  if (draft !== null && draft.sketchId === sketchId) {
+  const ownDraft = draft !== null && draft.sketchId === sketchId ? draft : null;
+  const stale =
+    ownDraft !== null &&
+    remoteFiles !== null &&
+    ownDraft.baseRevision !== null &&
+    remoteRevision !== null &&
+    ownDraft.baseRevision !== remoteRevision;
+
+  if (ownDraft !== null && !stale) {
     return {
-      files: draft.files,
-      activeFile: draft.activeFile,
+      files: ownDraft.files,
+      activeFile: ownDraft.activeFile,
       source: "draft",
+      staleDraft: null,
     };
   }
   if (remoteFiles !== null) {
@@ -188,11 +221,13 @@ export function chooseStartingPoint(input: StartingPointInput): StartingPoint {
       files: remoteFiles,
       activeFile: preferredActiveFile(remoteFiles),
       source: "sketch",
+      staleDraft: stale ? ownDraft : null,
     };
   }
   return {
     files: DEFAULT_SKETCH_FILES,
     activeFile: PREFERRED_ACTIVE_FILE,
     source: "default",
+    staleDraft: null,
   };
 }

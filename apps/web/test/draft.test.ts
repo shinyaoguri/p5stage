@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { parseDraft } from "../src/scripts/draft/draft";
+import {
+  draftKey,
+  parseDraft,
+  planDraftCleanup,
+} from "../src/scripts/draft/draft";
 
 const FILES = { "index.html": "<!doctype html>", "sketch.js": "// hi" };
 
@@ -20,7 +24,21 @@ describe("ドラフトの読み取り", () => {
       savedAt: 1234,
       sketchId: "AAAAAAAAAAAAAAAA",
       title: "neon-wave-7fq",
+      baseRevision: null,
     });
+  });
+
+  it("書き始めたときの版を読む。無い・形が違えば null (#168)", () => {
+    expect(
+      parseDraft({ files: FILES, baseRevision: "rev-1" })?.baseRevision
+    ).toBe("rev-1");
+    expect(parseDraft({ files: FILES })?.baseRevision).toBeNull();
+    expect(
+      parseDraft({ files: FILES, baseRevision: 3 })?.baseRevision
+    ).toBeNull();
+    expect(
+      parseDraft({ files: FILES, baseRevision: "" })?.baseRevision
+    ).toBeNull();
   });
 
   it("名前が読めなければ「まだ付いていない」として読む", () => {
@@ -67,5 +85,48 @@ describe("ドラフトの読み取り", () => {
     expect(
       parseDraft({ files: huge, activeFile: "index.html" })
     ).not.toBeNull();
+  });
+});
+
+describe("下書きのキー (#168)", () => {
+  it("作品ごとに 1 つ、新規は 1 つ", () => {
+    expect(draftKey("AAAAAAAAAAAAAAAA")).toBe("sketch:AAAAAAAAAAAAAAAA");
+    expect(draftKey(null)).toBe("new");
+  });
+});
+
+describe("下書きの掃除の計画 (#168)", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const NOW = 100 * DAY;
+  const entry = (key: string, ageDays: number | null) => ({
+    key,
+    savedAt: ageDays === null ? null : NOW - ageDays * DAY,
+  });
+
+  it("30 日を超えたもの・読めないものを消す", () => {
+    expect(
+      planDraftCleanup(
+        [entry("a", 31), entry("b", 30), entry("c", null), entry("d", 1)],
+        NOW
+      ).sort()
+    ).toEqual(["a", "c"]);
+  });
+
+  it("20 件を超えたら古いものから消す", () => {
+    const entries = Array.from({ length: 22 }, (_, i) => entry(`k${i}`, i));
+    expect(planDraftCleanup(entries, NOW).sort()).toEqual(["k20", "k21"]);
+  });
+
+  it("今開いている作品の下書きは、古くても数が溢れても消さない", () => {
+    const entries = [
+      ...Array.from({ length: 20 }, (_, i) => entry(`k${i}`, i)),
+      entry("open", 40),
+    ];
+    expect(planDraftCleanup(entries, NOW, { keep: "open" })).toEqual([]);
+  });
+
+  it("同じ時刻ならキーで決まる (毎回同じものを残す)", () => {
+    const entries = [entry("b", 1), entry("a", 1), entry("c", 1)];
+    expect(planDraftCleanup(entries, NOW, { maxCount: 2 })).toEqual(["c"]);
   });
 });

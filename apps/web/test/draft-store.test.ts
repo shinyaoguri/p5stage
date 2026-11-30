@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DraftSaver, loadDraft } from "../src/scripts/draft/draft-store";
+import {
+  cleanupDrafts,
+  DraftSaver,
+  loadDraft,
+} from "../src/scripts/draft/draft-store";
 import type { SketchDraft } from "../src/scripts/draft/draft";
 import type { Store } from "../src/scripts/storage/idb-store";
 
@@ -33,6 +37,10 @@ function createFakeStore() {
       if (failing) throw new Error("消せない");
       values.delete(key);
     },
+    async entries() {
+      if (failing) throw new Error("読めない");
+      return [...values.entries()];
+    },
   };
 
   return {
@@ -61,26 +69,95 @@ function createFakeStore() {
 describe("ドラフトの読み込み", () => {
   it("保存済みのものを読める", async () => {
     const fake = createFakeStore();
+    fake.values.set("new", {
+      files: FILES,
+      activeFile: "sketch.js",
+      savedAt: 5,
+      sketchId: null,
+      title: "calm-echo-2b9",
+    });
+    expect(await loadDraft(null, fake.store)).toEqual({
+      files: FILES,
+      activeFile: "sketch.js",
+      savedAt: 5,
+      sketchId: null,
+      title: "calm-echo-2b9",
+      baseRevision: null,
+    });
+  });
+
+  it("作品ごとに持ち分け、開く作品の分だけを読む (#168)", async () => {
+    const fake = createFakeStore();
+    fake.values.set("sketch:AAAAAAAAAAAAAAAA", {
+      files: { ...FILES, "sketch.js": "// A" },
+      sketchId: "AAAAAAAAAAAAAAAA",
+    });
+    fake.values.set("sketch:BBBBBBBBBBBBBBBB", {
+      files: { ...FILES, "sketch.js": "// B" },
+      sketchId: "BBBBBBBBBBBBBBBB",
+    });
+
+    const a = await loadDraft("AAAAAAAAAAAAAAAA", fake.store);
+    const b = await loadDraft("BBBBBBBBBBBBBBBB", fake.store);
+    expect(a?.files["sketch.js"]).toBe("// A");
+    expect(b?.files["sketch.js"]).toBe("// B");
+    // 新規の 1 枚はまだ無い。
+    expect(await loadDraft(null, fake.store)).toBeNull();
+  });
+
+  it("キーと中身の作品が食い違うものは採らない", async () => {
+    // 別の作品の中身として復元すると、そのまま保存したときに上書きしてしまう。
+    const fake = createFakeStore();
+    fake.values.set("sketch:AAAAAAAAAAAAAAAA", {
+      files: FILES,
+      sketchId: "BBBBBBBBBBBBBBBB",
+    });
+    expect(await loadDraft("AAAAAAAAAAAAAAAA", fake.store)).toBeNull();
+  });
+
+  it("古い形 (current の 1 本) は作品のキーへ一度だけ移す", async () => {
+    const fake = createFakeStore();
     fake.values.set("current", {
       files: FILES,
       activeFile: "sketch.js",
       savedAt: 5,
-      sketchId: null,
+      sketchId: "AAAAAAAAAAAAAAAA",
       title: "calm-echo-2b9",
     });
-    expect(await loadDraft(fake.store)).toEqual({
-      files: FILES,
-      activeFile: "sketch.js",
-      savedAt: 5,
-      sketchId: null,
-      title: "calm-echo-2b9",
-    });
+
+    // 別の作品を開いても移しは起きる (どの作品を開いたかに関係なく、起動時に一度)。
+    expect(await loadDraft(null, fake.store)).toBeNull();
+    expect(fake.values.has("current")).toBe(false);
+    expect(
+      (fake.values.get("sketch:AAAAAAAAAAAAAAAA") as SketchDraft).title
+    ).toBe("calm-echo-2b9");
+    expect((await loadDraft("AAAAAAAAAAAAAAAA", fake.store))?.files).toEqual(
+      FILES
+    );
+  });
+
+  it("移す先に新しい形の下書きがあれば、そちらを残す", async () => {
+    const fake = createFakeStore();
+    fake.values.set("current", { files: FILES, sketchId: null, title: "old" });
+    fake.values.set("new", { files: FILES, sketchId: null, title: "newer" });
+
+    expect((await loadDraft(null, fake.store))?.title).toBe("newer");
+    expect(fake.values.has("current")).toBe(false);
+  });
+
+  it("読めない古い形は移さずに消す", async () => {
+    const fake = createFakeStore();
+    fake.values.set("current", { files: "壊れている" });
+
+    expect(await loadDraft(null, fake.store)).toBeNull();
+    expect(fake.values.has("current")).toBe(false);
+    expect(fake.values.has("new")).toBe(false);
   });
 
   it("読めない環境でも投げずに null を返す", async () => {
     const fake = createFakeStore();
     fake.fail();
-    expect(await loadDraft(fake.store)).toBeNull();
+    expect(await loadDraft(null, fake.store)).toBeNull();
   });
 });
 
@@ -104,7 +181,7 @@ describe("ドラフトの保存", () => {
 
     await vi.advanceTimersByTimeAsync(100);
     expect(fake.calls).toEqual(["put"]);
-    expect((fake.values.get("current") as SketchDraft).files["sketch.js"]).toBe(
+    expect((fake.values.get("new") as SketchDraft).files["sketch.js"]).toBe(
       "12"
     );
   });
@@ -121,7 +198,8 @@ describe("ドラフトの保存", () => {
     });
     await vi.advanceTimersByTimeAsync(700);
 
-    const written = fake.values.get("current") as SketchDraft;
+    // 置き場のキーも作品で分ける (#168)。
+    const written = fake.values.get("sketch:AAAAAAAAAAAAAAAA") as SketchDraft;
     expect(written.sketchId).toBe("AAAAAAAAAAAAAAAA");
     expect(written.title).toBe("misty-dune-4kz");
   });
@@ -133,7 +211,7 @@ describe("ドラフトの保存", () => {
     saver.save(FILES, "sketch.js");
     await vi.advanceTimersByTimeAsync(700);
 
-    const written = fake.values.get("current") as SketchDraft;
+    const written = fake.values.get("new") as SketchDraft;
     expect(written.sketchId).toBeNull();
     expect(written.title).toBeNull();
   });
@@ -149,7 +227,7 @@ describe("ドラフトの保存", () => {
     }
 
     expect(fake.calls).toEqual(["put"]);
-    const saved = fake.values.get("current") as SketchDraft;
+    const saved = fake.values.get("new") as SketchDraft;
     // 3000ms 時点までに届いていた内容が書かれている (途中の姿でよい)。
     expect(saved.files["sketch.js"]).toBe("14");
   });
@@ -205,12 +283,59 @@ describe("ドラフトの保存", () => {
     const saver = new DraftSaver({ store: fake.store });
 
     saver.save(FILES, "sketch.js");
-    await saver.clear();
+    await saver.discard(null);
     await vi.advanceTimersByTimeAsync(5000);
 
     // 消した先から予約が書き戻したら、破棄したことにならない。
     expect(fake.calls).toEqual(["delete"]);
-    expect(fake.values.has("current")).toBe(false);
+    expect(fake.values.has("new")).toBe(false);
+  });
+
+  it("別の作品の下書きを破棄しても、予約中の保存は残る", async () => {
+    const fake = createFakeStore();
+    const saver = new DraftSaver({ store: fake.store });
+
+    saver.save(FILES, "sketch.js", { sketchId: "AAAAAAAAAAAAAAAA" });
+    await saver.discard("BBBBBBBBBBBBBBBB");
+    await vi.advanceTimersByTimeAsync(700);
+
+    expect(fake.values.has("sketch:AAAAAAAAAAAAAAAA")).toBe(true);
+  });
+
+  it("予約中に作品が変わったら、前の作品の分を先に書く", async () => {
+    // まとめると、前の作品の変更が次の作品のキーへ書かれる (あるいは落ちる)。
+    const fake = createFakeStore();
+    const saver = new DraftSaver({ store: fake.store });
+
+    saver.save({ ...FILES, "sketch.js": "// 新規" }, "sketch.js");
+    saver.save({ ...FILES, "sketch.js": "// A" }, "sketch.js", {
+      sketchId: "AAAAAAAAAAAAAAAA",
+    });
+    await vi.advanceTimersByTimeAsync(700);
+
+    expect((fake.values.get("new") as SketchDraft).files["sketch.js"]).toBe(
+      "// 新規"
+    );
+    expect(
+      (fake.values.get("sketch:AAAAAAAAAAAAAAAA") as SketchDraft).files[
+        "sketch.js"
+      ]
+    ).toBe("// A");
+  });
+
+  it("書き始めたときの版も一緒に書く (#168)", async () => {
+    const fake = createFakeStore();
+    const saver = new DraftSaver({ store: fake.store });
+
+    saver.save(FILES, "sketch.js", {
+      sketchId: "AAAAAAAAAAAAAAAA",
+      baseRevision: "rev-1",
+    });
+    await saver.flush();
+
+    expect(
+      (fake.values.get("sketch:AAAAAAAAAAAAAAAA") as SketchDraft).baseRevision
+    ).toBe("rev-1");
   });
 
   it("飛んでいる保存を破棄が追い越さない", async () => {
@@ -222,11 +347,64 @@ describe("ドラフトの保存", () => {
     fake.holdPut();
     saver.save(FILES, "sketch.js");
     const saving = saver.flush();
-    const clearing = saver.clear();
+    const clearing = saver.discard(null);
     fake.release();
     await Promise.all([saving, clearing]);
 
     expect(fake.calls).toEqual(["put", "delete"]);
-    expect(fake.values.has("current")).toBe(false);
+    expect(fake.values.has("new")).toBe(false);
+  });
+});
+
+describe("下書きの掃除 (#168)", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const NOW = 100 * DAY;
+
+  it("30 日より古いものと読めないものを消し、下書き以外のキーには触れない", async () => {
+    const fake = createFakeStore();
+    fake.values.set("sketch:AAAAAAAAAAAAAAAA", {
+      files: FILES,
+      sketchId: "AAAAAAAAAAAAAAAA",
+      savedAt: NOW - 31 * DAY,
+    });
+    fake.values.set("sketch:BBBBBBBBBBBBBBBB", {
+      files: FILES,
+      sketchId: "BBBBBBBBBBBBBBBB",
+      savedAt: NOW - 29 * DAY,
+    });
+    fake.values.set("sketch:CCCCCCCCCCCCCCCC", { files: "壊れている" });
+    fake.values.set("unrelated", { savedAt: 0 });
+
+    await cleanupDrafts({ now: NOW, store: fake.store });
+
+    expect([...fake.values.keys()].sort()).toEqual([
+      "sketch:BBBBBBBBBBBBBBBB",
+      "unrelated",
+    ]);
+  });
+
+  it("今開いている作品の下書きは古くても消さない", async () => {
+    const fake = createFakeStore();
+    fake.values.set("sketch:AAAAAAAAAAAAAAAA", {
+      files: FILES,
+      sketchId: "AAAAAAAAAAAAAAAA",
+      savedAt: NOW - 60 * DAY,
+    });
+
+    await cleanupDrafts({
+      now: NOW,
+      keep: "AAAAAAAAAAAAAAAA",
+      store: fake.store,
+    });
+
+    expect(fake.values.has("sketch:AAAAAAAAAAAAAAAA")).toBe(true);
+  });
+
+  it("読めない環境でも投げない", async () => {
+    const fake = createFakeStore();
+    fake.fail();
+    await expect(
+      cleanupDrafts({ now: NOW, store: fake.store })
+    ).resolves.toBeUndefined();
   });
 });

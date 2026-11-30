@@ -113,7 +113,12 @@ try {
   import { AssetsPanel } from "../scripts/assets/assets-panel";
   import { AccountPanel } from "../scripts/auth/account-panel";
   import { DraftIndicator } from "../scripts/draft/draft-indicator";
-  import { DraftSaver, loadDraft } from "../scripts/draft/draft-store";
+  import {
+    cleanupDrafts,
+    DraftSaver,
+    loadDraft,
+  } from "../scripts/draft/draft-store";
+  import { StaleDraftBanner } from "../scripts/draft/stale-draft-banner";
   import { CodeEditor } from "../scripts/editor/code-editor";
   import { ConsolePanel } from "../scripts/editor/console-panel";
   import { FileTabs } from "../scripts/editor/file-tabs";
@@ -239,7 +244,8 @@ try {
     let loadFailure: string | null = null;
     const [initialSettings, draft, opened] = await Promise.all([
       loadSettings(),
-      loadDraft(),
+      // 下書きは作品ごとに持つ (#168)。開く作品の分だけ読む。
+      loadDraft(sketchId),
       sketchId === null
         ? Promise.resolve(null)
         : loadSketch(sketchId).catch((error: unknown) => {
@@ -259,7 +265,23 @@ try {
       sketchId,
       draft,
       remoteFiles: opened?.files ?? null,
+      remoteRevision: opened?.revision ?? null,
     });
+    // 期限 (30 日) と件数 (20 件) を超えた下書きを消す (#168)。待たない — 開くのに
+    // 要るのは今の作品の下書きだけで、それは消さない。
+    void cleanupDrafts({ keep: sketchId });
+
+    /**
+     * 下書きが**どの版の上に書かれているか** (#168)。下書きに一緒に書き、次に開いた
+     * ときに作品の今の版と比べる。
+     *
+     * 下書きから始めたならその下書きの版 (分からなければ開いた版)、作品から始めたなら
+     * 開いた版。保存が通るたびに、その版へ進める。
+     */
+    let draftBase: string | null =
+      start.source === "draft"
+        ? (draft?.baseRevision ?? opened?.revision ?? null)
+        : (opened?.revision ?? null);
     // アセットの一覧が壊れていると保存が通らない (Phase 3-2)。**開いた時点で**
     // 言う — 保存で初めて弾かれると、書いた後に直す羽目になる。
     const manifest = readAssetManifest(start.files);
@@ -412,7 +434,17 @@ try {
       draftSaver.save(editor.getFiles(), editor.activeFile, {
         sketchId: saver.state.sketchId,
         title: projectBar.name,
+        baseRevision: draftBase,
       });
+
+    /**
+     * その作品の下書きを消し、消えた後で時刻の表示も消す (#41 の 6)。
+     *
+     * 表示を先に消すと、鎖の手前で飛んでいた書き込みの着地 (`onSaved`) が時刻を
+     * 出し直してしまう。
+     */
+    const discardDraft = (id: string | null) =>
+      draftSaver.discard(id).then(() => draftIndicator.setSavedAt(null));
 
     // 開いただけでは下書きを書かない (「復元しました」が出る条件になってしまう)。
     // 自動生成した名前が残るのは、リネームか編集で下書きを書いた後 — どちらも
@@ -494,6 +526,11 @@ try {
         visibilityItem.hidden = state.sketchId === null;
         // 器ができた時点で、その名前は正本に載っている。開き直しの往復を省く。
         if (state.sketchId !== null && state.status === "saved") {
+          // 下書きはこれから書く変更の版を、保存できた版へ進める (#168)。
+          if (state.gist !== null) draftBase = state.gist.revision;
+          // 下書きは**保存できていない変更**だけを表す (#168)。保存が通ったら消す。
+          // 往復の間に書き替えた分があれば、それはまだ送れていないので残す。
+          if (!saver.hasUnsentChanges) void discardDraft(state.sketchId);
           titleSaver.markSent(state.sketchId, projectBar.name);
           // 保存できた版の絵を撮って上げる (Phase 4-4)。実行 → 間引き保存 →
           // 着地の順なので、今画面に出ているのは保存された中身そのもの。
@@ -507,6 +544,10 @@ try {
       onFrozen: () => showFrozen(),
       onCreated: (id) => {
         showSketchIdInUrl(id);
+        // 新規の 1 枚は、この作品の下書きへ移る (#168)。往復の間に書き替えた分が
+        // あっても、移した先に残る (送れたら上の `saved` で消える)。
+        void draftSaver.discard(null);
+        saveDraft();
         /*
          * 尋ねずに作った以上、**何として作られたか**は必ず言う (#87 の段階 5)。
          *
@@ -541,6 +582,34 @@ try {
     });
 
     /**
+     * 古い版から書いた下書き (#168)。作品はその後に進んでいたので、新しい版で
+     * 開いた。下書きは黙って上書きも捨てもせず、ここで選ばせる。
+     *
+     * 復元すると、下書きの中身を**今の版の上の変更**として扱う (中身を差し替えると
+     * 編集として下書きと保存の両方に伝わる)。凍結の帯と同じ置き場に出す。
+     */
+    const staleDraft = start.staleDraft;
+    const staleDraftBanner = new StaleDraftBanner(frozenHost, {
+      onRestore: () => {
+        if (staleDraft === null) return;
+        staleDraftBanner.hide();
+        editor.setFiles(staleDraft.files, staleDraft.activeFile);
+        assetsPanel.refresh();
+        showToast("下書きを復元しました", "info");
+        run();
+      },
+      onDiscard: () => {
+        staleDraftBanner.hide();
+        // 開いてから書いた分があれば、置き場はもうその編集の下書き。消さない。
+        if (!saver.hasUnsentChanges) void discardDraft(sketchId);
+        showToast("下書きを捨てました", "info");
+      },
+    });
+    if (staleDraft !== null) {
+      staleDraftBanner.show(formatSavedAt(staleDraft.savedAt));
+    }
+
+    /**
      * 凍結した作品を消す (#165)。取り消せないので確認を挟む。
      *
      * 消した後のエディタには開いている作品が無い。下書きもこの作品のものなので捨て、
@@ -561,7 +630,7 @@ try {
         );
         return;
       }
-      await draftSaver.clear();
+      await draftSaver.discard(current);
       window.location.href = next;
     };
 
@@ -592,6 +661,8 @@ try {
     const continueAsNewSketch = async () => {
       const title = continuationTitle(projectBar.name);
       saver.detach();
+      // 新しい作品にはまだ版が無い。下書きの版も凍結した作品のものを引きずらない。
+      draftBase = null;
       hideFrozen();
       clearSketchIdInUrl();
       // 説明とタグは前の作品のもの。新しい作品には引き継がない (「新しいスケッチ」と同じ)。
@@ -705,11 +776,14 @@ try {
         // 取り込んだ作品のアセットに入れ替える (開いたままなら見えている一覧が
         // 前の作品のものになる)。
         assetsPanel.refresh();
-        void draftSaver.clear();
-        // 消した下書きの時刻を出したままにしない (#41 の 6)。復元できるものは
-        // もう無い。
-        draftIndicator.setSavedAt(null);
+        // 取り込んだ中身は保存済みの作品で、前の中身の下書きはもう要らない。
+        // 開いていた作品 (あれば) と新規の 1 枚の両方を消す。消した下書きの時刻も
+        // 出したままにしない (#41 の 6)。
+        const left = saver.state.sketchId;
+        if (left !== null) void discardDraft(left);
+        void discardDraft(null);
         saver.adopt(adopted.sketchId, adopted.gist);
+        draftBase = adopted.gist.revision;
         hideFrozen();
         if (adopted.publicity !== null) setPublicity(adopted.publicity);
         // 取り込みでできるのは新しい作品なので、前の作品の説明とタグを引きずらせない。
@@ -836,8 +910,12 @@ try {
           editor.setFiles(DEFAULT_SKETCH_FILES, "sketch.js");
           // 既定のファイルにアセットは無い。開いたままの一覧も空へ戻す。
           assetsPanel.refresh();
-          void draftSaver.clear();
-          draftIndicator.setSavedAt(null);
+          // 破棄するのは開いていた作品の下書きと、新規の 1 枚 (これから書く先)。
+          // 他の作品の下書きは残る (#168)。
+          const left = saver.state.sketchId;
+          if (left !== null) void discardDraft(left);
+          void discardDraft(null);
+          draftBase = null;
           // 別の作品として始めるので名前も新しく振る (前の名前が残ると、
           // 中身だけ入れ替わった同名の作品になる)。
           projectBar.setName(generateProjectName());

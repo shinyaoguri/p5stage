@@ -2,13 +2,14 @@
  * ドラフトの永続化。
  *
  * 保存先は設定と同じ IndexedDB (storage/idb-store.ts) の `drafts` ストア。
+ * 作品ごとに 1 つ、まだ保存していない新規の作品は 1 つ持つ (`draftKey` — #168)。
  *
  * 設定の保存 (SettingsSaver) との違いは 2 つある。
  *
  * - **最長待ち時間を持つ**。ドラフトを書くきっかけは打鍵で、間引きの期限を
  *   延ばし続けると「書き続けている間は一度も保存されない」になる。手が止まる
  *   のを待たずに、最初の変更から `MAX_SAVE_DELAY_MS` で一度は書く
- * - **書き込みを直列にする**。破棄 (`clear`) と間引き保存が重なると、消した
+ * - **書き込みを直列にする**。破棄 (`discard`) と間引き保存が重なると、消した
  *   直後に飛んでいた書き込みが着地してドラフトが甦る。put / delete を 1 本の
  *   鎖につないで、呼んだ順に着地させる
  *
@@ -17,16 +18,21 @@
  */
 
 import { createStore, type Store } from "../storage/idb-store";
-import { parseDraft, type SketchDraft } from "./draft";
+import {
+  draftKey,
+  isDraftKey,
+  parseDraft,
+  planDraftCleanup,
+  type DraftEntry,
+  type SketchDraft,
+} from "./draft";
 
 /**
- * ドラフトのキー。
+ * Phase 2 までのキー。下書きを 1 本しか持たなかった頃の置き場。
  *
- * Phase 1 は「編集中のスケッチ」が 1 つしか無いので固定。作品を保存できる
- * ようになったら (Phase 2) 作品 ID をキーにして、作品ごとに未保存の変更を
- * 持てるようにする。
+ * 起動時に一度だけ、中身の `sketchId` を見て作品ごとのキーへ移す (`loadDraft`)。
  */
-const DRAFT_KEY = "current";
+const LEGACY_DRAFT_KEY = "current";
 
 /** 打鍵が止まってから書くまで。 */
 const SAVE_DELAY_MS = 700;
@@ -37,18 +43,76 @@ const MAX_SAVE_DELAY_MS = 3000;
 const defaultStore = createStore<unknown>("drafts");
 
 /**
- * 保存済みのドラフトを読む。無いか読めなければ null。
+ * 古い形 (`current` の 1 本) の下書きを、作品ごとのキーへ移す。
+ *
+ * 移す先に既に下書きがあれば、そちらの方が新しい形で書かれたものなので残す。
+ * 読めない下書きは移さずに消す (移しても誰も開けない)。
+ */
+async function migrateLegacyDraft(store: Store<unknown>): Promise<void> {
+  const legacy = await store.get(LEGACY_DRAFT_KEY);
+  if (legacy === undefined) return;
+
+  const draft = parseDraft(legacy);
+  if (draft !== null) {
+    const key = draftKey(draft.sketchId);
+    if ((await store.get(key)) === undefined) await store.put(key, draft);
+  }
+  await store.delete(LEGACY_DRAFT_KEY);
+}
+
+/**
+ * その作品の下書きを読む。無いか読めなければ null。`sketchId` が null なら新規の 1 枚。
  *
  * 読めない環境でも既定のテンプレートで始められるようにする。ドラフトは
  * あくまで前回の続きで、読めないことがエディタを開けない理由にはならない。
+ *
+ * キーと中身の作品が食い違うものは採らない。別の作品の中身として復元すると、
+ * そのまま保存したときに上書きしてしまう。
  */
 export async function loadDraft(
+  sketchId: string | null,
   store: Store<unknown> = defaultStore
 ): Promise<SketchDraft | null> {
   try {
-    return parseDraft(await store.get(DRAFT_KEY));
+    await migrateLegacyDraft(store);
+  } catch {
+    // 移せなくても、作品ごとのキーにある下書きは読める。次の起動でまた試みる。
+  }
+  try {
+    const draft = parseDraft(await store.get(draftKey(sketchId)));
+    return draft !== null && draft.sketchId === sketchId ? draft : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * 期限 (30 日) と件数 (20 件) を超えた下書きを消す (#168)。
+ *
+ * 起動時に**待たずに**走らせる。今開いている作品の下書き (`keep`) は消さない。
+ * 失敗しても投げない (消し残しは次の起動で拾う)。
+ */
+export async function cleanupDrafts(
+  options: {
+    readonly now?: number;
+    readonly keep?: string | null;
+    readonly store?: Store<unknown>;
+  } = {}
+): Promise<void> {
+  const store = options.store ?? defaultStore;
+  try {
+    const entries: DraftEntry[] = (await store.entries())
+      .filter(([key]) => isDraftKey(key))
+      .map(([key, value]) => ({
+        key,
+        savedAt: parseDraft(value)?.savedAt ?? null,
+      }));
+    const doomed = planDraftCleanup(entries, options.now ?? Date.now(), {
+      keep: options.keep === undefined ? null : draftKey(options.keep),
+    });
+    for (const key of doomed) await store.delete(key);
+  } catch {
+    // 掃除できなくても編集は続けられる。
   }
 }
 
@@ -64,14 +128,16 @@ export interface DraftSaverOptions {
 /**
  * ファイル以外の付随情報。
  *
- * どちらも `string | null` なので、位置引数で並べると渡し違えても型で気付けない。
+ * どれも `string | null` なので、位置引数で並べると渡し違えても型で気付けない。
  * 名前で渡す形にしておく。
  */
 export interface DraftContext {
-  /** どの作品の下書きか。まだ保存していなければ null。 */
+  /** どの作品の下書きか。まだ保存していなければ null。置き場のキーもこれで決まる。 */
   readonly sketchId?: string | null;
   /** 作品の名前 (#41 の 3)。 */
   readonly title?: string | null;
+  /** 書き始めたときの版 (#168)。 */
+  readonly baseRevision?: string | null;
 }
 
 interface PendingDraft {
@@ -79,6 +145,7 @@ interface PendingDraft {
   readonly activeFile: string;
   readonly sketchId: string | null;
   readonly title: string | null;
+  readonly baseRevision: string | null;
 }
 
 export class DraftSaver {
@@ -103,11 +170,19 @@ export class DraftSaver {
     activeFile: string,
     context: DraftContext = {}
   ): void {
+    // 予約中の分が別の作品のものなら、先に書いてから差し替える。まとめると
+    // 前の作品の変更が次の作品のキーへ書かれる (あるいは落ちる)。
+    const sketchId = context.sketchId ?? null;
+    if (this.#pending !== null && this.#pending.sketchId !== sketchId) {
+      void this.flush();
+    }
+
     this.#pending = {
       files,
       activeFile,
-      sketchId: context.sketchId ?? null,
+      sketchId,
       title: context.title ?? null,
+      baseRevision: context.baseRevision ?? null,
     };
 
     if (this.#timer !== null) clearTimeout(this.#timer);
@@ -134,7 +209,7 @@ export class DraftSaver {
     const draft: SketchDraft = { ...pending, savedAt: Date.now() };
     return this.#enqueue(async () => {
       try {
-        await this.#store.put(DRAFT_KEY, draft);
+        await this.#store.put(draftKey(draft.sketchId), draft);
         this.#onSaved?.(draft);
       } catch {
         this.#onError?.();
@@ -142,13 +217,20 @@ export class DraftSaver {
     });
   }
 
-  /** 保存済みのドラフトを消す。予約中の保存も捨てる (消した先から書き戻さない)。 */
-  clear(): Promise<void> {
-    this.#clearTimers();
-    this.#pending = null;
+  /**
+   * その作品の下書きを消す。`sketchId` が null なら新規の 1 枚。
+   *
+   * 予約中の保存がその作品のものなら一緒に捨てる (消した先から書き戻さない)。
+   * 別の作品の予約は残す。
+   */
+  discard(sketchId: string | null): Promise<void> {
+    if (this.#pending !== null && this.#pending.sketchId === sketchId) {
+      this.#clearTimers();
+      this.#pending = null;
+    }
     return this.#enqueue(async () => {
       try {
-        await this.#store.delete(DRAFT_KEY);
+        await this.#store.delete(draftKey(sketchId));
       } catch {
         this.#onError?.();
       }

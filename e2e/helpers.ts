@@ -395,9 +395,22 @@ function readStored(
   );
 }
 
-/** 保存済みの下書き。 */
-export function readStoredDraft(page: Page): Promise<unknown> {
-  return readStored(page, "drafts", "current");
+/**
+ * 保存済みの下書き。
+ *
+ * 下書きは作品ごとに持つ (#168)。**今エディタが開いている作品** (URL の
+ * `?sketch=`) の分を読む。無ければまだ保存していない新規の 1 枚。キーの形の正本は
+ * `scripts/draft/draft.ts` の `draftKey`。
+ */
+export function readStoredDraft(
+  page: Page,
+  sketchId: string | null = new URL(page.url()).searchParams.get("sketch")
+): Promise<unknown> {
+  return readStored(
+    page,
+    "drafts",
+    sketchId === null || sketchId === "" ? "new" : `sketch:${sketchId}`
+  );
 }
 
 /** 保存済みのエディタ設定。 */
@@ -406,11 +419,12 @@ export function readStoredSettings(page: Page): Promise<unknown> {
 }
 
 /**
- * 下書きを消す。**保存済みの作品から離れて新しい作品を始めた状態**を作る。
+ * 下書きを全部消す。**保存済みの作品から離れて新しい作品を始めた状態**を作る。
  *
- * 下書きは `drafts/current` の 1 つきりなので、`/edit` を開き直すだけでは直前の
- * 作品がそのまま戻ってくる。作品を切り替えたときに画面から何が見えなくなるかを
- * 確かめたい場面 (3-5a の参照台帳) では、ここまで消してから開き直す。
+ * 下書きは作品ごとに持つ (#168) ので、`/edit` を開き直せば新規の 1 枚しか
+ * 読まれない。それでも消しておくのは、作品を切り替えたときに画面から何が
+ * 見えなくなるかを確かめたい場面 (3-5a の参照台帳) で、手元に何も残っていない
+ * ことを前提にできるようにするため。
  */
 export function clearStoredDraft(page: Page): Promise<void> {
   return page.evaluate(
@@ -428,7 +442,7 @@ export function clearStoredDraft(page: Page): Promise<void> {
           const remove = db
             .transaction("drafts", "readwrite")
             .objectStore("drafts")
-            .delete("current");
+            .clear();
           remove.onsuccess = () => {
             db.close();
             resolve();

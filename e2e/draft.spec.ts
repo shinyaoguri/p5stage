@@ -6,17 +6,21 @@
  * 揃って初めて確かめられる部分。
  */
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import {
   addFile,
   draftIndicator,
   fileTab,
   fileTabNames,
+  login,
   newSketch,
   openEditor,
   openFile,
   readStoredDraft,
+  saveAgain,
+  saveButton,
+  saveNewSketch,
   toasts,
   typeIntoEditor,
 } from "./helpers";
@@ -95,5 +99,160 @@ test.describe("下書き", () => {
     // 復元できるものが無いので印そのものが出ない。
     await expect(draftIndicator(page)).toBeHidden();
     await expect(page.locator("#editor")).not.toContainText("e2e-draft");
+  });
+});
+
+/** 1 行で書けるスケッチ (`typeIntoEditor` は改行を挟むブロックを崩す)。 */
+function sketchCode(marker: string): string {
+  return `function setup(){ createCanvas(120,120); background(20); noLoop(); } // ${marker}`;
+}
+
+/** 下書きに印が載るまで待つ (間引いて書かれるので、待たずに離れると切り分けられない)。 */
+async function waitForDraft(
+  page: Page,
+  marker: string,
+  sketchId?: string | null
+): Promise<void> {
+  await expect
+    .poll(async () => JSON.stringify(await readStoredDraft(page, sketchId)))
+    .toContain(marker);
+}
+
+test.describe("作品ごとの下書き (#168)", () => {
+  test("別の作品を開いても、前の作品の未保存の変更は消えない", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const first = await saveNewSketch(page, "E2E 下書き その 1", "unlisted");
+
+    page.once("dialog", (dialog) => void dialog.accept());
+    await newSketch(page);
+    const second = await saveNewSketch(page, "E2E 下書き その 2", "unlisted");
+
+    // 2 つ目に保存していない変更を残して、1 つ目へ移る。
+    // 書けたのは下書きの印で待つ (置き場のキーの形に寄りかからずに、振る舞いで見る)。
+    // 保存が通った直後は下書きが消えて印も消えている。
+    await expect(draftIndicator(page)).toBeHidden();
+    await typeIntoEditor(page, sketchCode("SECOND_UNSENT"));
+    await expect(draftIndicator(page)).toBeVisible();
+
+    await page.goto(`/edit?sketch=${first}`);
+    await expect(page.locator("#editor")).not.toContainText("SECOND_UNSENT");
+    await expect(draftIndicator(page)).toBeHidden();
+    await typeIntoEditor(page, sketchCode("FIRST_UNSENT"));
+    await expect(draftIndicator(page)).toBeVisible();
+
+    // 戻ると、それぞれの作品の続きから始まる。
+    await page.goto(`/edit?sketch=${second}`);
+    await expect(toasts(page, "info")).toContainText("下書きを復元しました");
+    await expect(page.locator("#editor")).toContainText("SECOND_UNSENT");
+
+    await page.goto(`/edit?sketch=${first}`);
+    await expect(page.locator("#editor")).toContainText("FIRST_UNSENT");
+  });
+
+  test("保存が通ると、その作品の下書きは消える", async ({ page }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "E2E 下書きを消す", "unlisted");
+    // 初めての保存で、新規の 1 枚はこの作品へ移って消えている。
+    await expect.poll(() => readStoredDraft(page, null)).toBeNull();
+
+    await typeIntoEditor(page, sketchCode("SENT_LATER"));
+    await waitForDraft(page, "SENT_LATER", id);
+    await expect(draftIndicator(page)).toBeVisible();
+
+    await saveAgain(page);
+
+    // 下書きは保存できていない変更だけを表す。送れたら要らない。
+    await expect.poll(() => readStoredDraft(page, id)).toBeNull();
+    await expect(draftIndicator(page)).toBeHidden();
+
+    // 開き直すと保存した中身から始まり、「復元しました」は出ない。
+    await page.reload();
+    await expect(page.locator("#editor")).toContainText("SENT_LATER");
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(toasts(page, "info")).toHaveCount(0);
+  });
+
+  test("作品が先に進んでいたら新しい版で開き、古い下書きは選ばせる", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "E2E 古い下書き", "unlisted");
+
+    await typeIntoEditor(page, sketchCode("STALE_DRAFT"));
+    await waitForDraft(page, "STALE_DRAFT", id);
+
+    // 別の端末で保存した (作品の版が進んだ) 状態を作る。保存の API を直に叩く。
+    const draft = (await readStoredDraft(page, id)) as {
+      files: Record<string, string>;
+    };
+    const status = await page.evaluate(
+      async ({ id, files }) => {
+        const response = await fetch(`/api/sketches/${id}/files`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ files }),
+        });
+        return response.status;
+      },
+      {
+        id,
+        files: { ...draft.files, "sketch.js": sketchCode("OTHER_DEVICE") },
+      }
+    );
+    expect(status).toBe(200);
+
+    await page.goto(`/edit?sketch=${id}`);
+
+    // 黙って上書きしない: 作品の新しい版で開く。黙って捨てもしない: 帯で選ばせる。
+    await expect(page.locator("#editor")).toContainText("OTHER_DEVICE");
+    const banner = page.locator("#stale-draft-banner");
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText("古い版から書いた下書き");
+
+    await page.locator("#stale-draft-restore").click();
+    await expect(banner).toBeHidden();
+    await expect(page.locator("#editor")).toContainText("STALE_DRAFT");
+    // 復元した中身は今の版の上の変更になる。開き直すと、今度は下書きから始まる。
+    await waitForDraft(page, "STALE_DRAFT", id);
+  });
+
+  test("古い下書きを捨てると、開き直しても出てこない", async ({ page }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "E2E 古い下書きを捨てる", "unlisted");
+
+    await typeIntoEditor(page, sketchCode("DISCARDED_DRAFT"));
+    await waitForDraft(page, "DISCARDED_DRAFT", id);
+    const draft = (await readStoredDraft(page, id)) as {
+      files: Record<string, string>;
+    };
+    await page.evaluate(
+      async ({ id, files }) => {
+        await fetch(`/api/sketches/${id}/files`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ files }),
+        });
+      },
+      {
+        id,
+        files: { ...draft.files, "sketch.js": sketchCode("OTHER_DEVICE") },
+      }
+    );
+
+    await page.goto(`/edit?sketch=${id}`);
+    await page.locator("#stale-draft-discard").click();
+    await expect(page.locator("#stale-draft-banner")).toBeHidden();
+    await expect.poll(() => readStoredDraft(page, id)).toBeNull();
+
+    await page.reload();
+    await expect(page.locator("#stale-draft-banner")).toBeHidden();
+    await expect(page.locator("#editor")).toContainText("OTHER_DEVICE");
+    await expect(page.locator("#editor")).not.toContainText("DISCARDED_DRAFT");
   });
 });
