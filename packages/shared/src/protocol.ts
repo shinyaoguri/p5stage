@@ -24,8 +24,9 @@ import { clampTransitionMs, isTransitionId } from "./transitions";
  * 3: サムネイルの取得を足した (`capture` / `thumbnail` — ADR 0019)。
  * 4: エディタ上のマウスの位置をスケッチへ渡す口を足した (`pointer` — ADR 0028)。
  * 5: 操作モードを足した (`focus` / `shortcut` — ADR 0031)。
+ * 6: 近道に分割表示の切り替えを足した (`shortcut` の `toggle-split` — ADR 0032)。
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -130,13 +131,19 @@ export type HostMessage =
  * ランナーが本体へ中継するキーボードの近道 (ADR 0031)。
  *
  * - `exit-interact`: ⌘/Ctrl + `\` — 操作モードから編集へ戻る
+ * - `toggle-split`: ⌘/Ctrl + Shift + `\` — 分割表示の切り替え (ADR 0032)
  * - `run`: ⌘/Ctrl + Enter — 実行
  *
- * 操作モードの間はフォーカスがスケッチにあり、本体には keydown が届かない。
+ * 操作モードの間 (と、分割表示でスケッチをクリックした後) はフォーカスがスケッチに
+ * あり、本体には keydown が届かない。
  */
-export type RunnerShortcut = "exit-interact" | "run";
+export type RunnerShortcut = "exit-interact" | "toggle-split" | "run";
 
-const RUNNER_SHORTCUTS: readonly string[] = ["exit-interact", "run"];
+const RUNNER_SHORTCUTS: readonly string[] = [
+  "exit-interact",
+  "toggle-split",
+  "run",
+];
 
 /** ランナー → 本体。 */
 export type RunnerMessage =

@@ -92,14 +92,21 @@ function buildRuntimeUrls(
 }
 
 /**
- * スケッチの中で押された近道を、本体へ送る形にする (ADR 0031)。
+ * スケッチの中で押された近道を、本体へ送る形にする (ADR 0031 / 0032)。
  *
  * 操作モードの切り替えは、スケッチにフォーカスがある = 操作モードの最中なので
- * 「戻る」の意味しか持たない。
+ * 「戻る」の意味しか持たない (分割表示の間は本体がこれを捨てる)。
  */
 function toRunnerShortcut(action: ShortcutAction): RunnerShortcut {
-  return action === "toggle-interact" ? "exit-interact" : "run";
+  return action === "toggle-interact" ? "exit-interact" : action;
 }
+
+/** ブリッジから届いた動作の名前のうち、知っているもの。 */
+const SHORTCUT_ACTIONS: readonly string[] = [
+  "toggle-interact",
+  "toggle-split",
+  "run",
+] satisfies readonly ShortcutAction[];
 
 function main(): void {
   // 構成ミスは黙って動かないより、ランナーを直接開いたときに読める形で出す。
@@ -213,8 +220,14 @@ function main(): void {
       if (data?.source !== "p5stage-sketch") return;
       // 近道の中継 (ADR 0031)。知っている動作だけを本体の言葉に直して送る。
       if (data.kind === "shortcut") {
-        if (data.action === "toggle-interact" || data.action === "run") {
-          toHost({ type: "shortcut", action: toRunnerShortcut(data.action) });
+        if (
+          typeof data.action === "string" &&
+          SHORTCUT_ACTIONS.includes(data.action)
+        ) {
+          toHost({
+            type: "shortcut",
+            action: toRunnerShortcut(data.action as ShortcutAction),
+          });
         }
         return;
       }

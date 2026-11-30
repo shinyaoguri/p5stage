@@ -198,7 +198,7 @@ describe("parseRunnerMessage", () => {
   });
 
   it("shortcut を読み取る (ADR 0031)", () => {
-    for (const action of ["exit-interact", "run"] as const) {
+    for (const action of ["exit-interact", "run", "toggle-split"] as const) {
       expect(
         parseRunnerMessage(envelope({ type: "shortcut", action }))
       ).toEqual({ type: "shortcut", action });
