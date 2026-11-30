@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  HIDDEN_SETTING_KEYS,
   SETTING_DEFS,
   SETTING_GROUPS,
   type SettingKey,
@@ -12,10 +13,14 @@ import {
 } from "../src/scripts/settings/settings";
 
 describe("設定の宣言", () => {
-  it("すべての項目がちょうど 1 度だけ設定パネルに並ぶ", () => {
+  it("すべての項目がちょうど 1 度だけ、設定パネルか隠す表のどちらかに並ぶ", () => {
     // 項目を足したのにグループへ入れ忘れると、既定値だけあって
     // 誰も触れない設定になる (定義とパネルが乖離する最初の一歩)。
-    const listed = SETTING_GROUPS.flatMap((group) => group.keys);
+    // パネルに出さない項目は、別の操作で変えると宣言した表に載せる (#182)。
+    const listed = [
+      ...SETTING_GROUPS.flatMap((group) => group.keys),
+      ...HIDDEN_SETTING_KEYS,
+    ];
     const defined = Object.keys(SETTING_DEFS) as SettingKey[];
 
     expect([...listed].sort()).toEqual([...defined].sort());
@@ -42,6 +47,17 @@ describe("設定の宣言", () => {
 });
 
 describe("sanitizeSettings", () => {
+  it("分割表示の配置と比率を読み、壊れた値は倒す (#182)", () => {
+    expect(DEFAULT_SETTINGS.layout).toBe("overlay");
+    expect(sanitizeSettings({ layout: "split" }).layout).toBe("split");
+    // 知らない配置 (先の版で足した値など) は重ね表示へ戻す。
+    expect(sanitizeSettings({ layout: "stacked" }).layout).toBe("overlay");
+    expect(sanitizeSettings({ splitRatio: 0.65 }).splitRatio).toBe(0.65);
+    // 仕切りが画面の端に張り付いて掴めなくなる値は端で止める。
+    expect(sanitizeSettings({ splitRatio: 0.99 }).splitRatio).toBe(0.8);
+    expect(sanitizeSettings({ splitRatio: 0 }).splitRatio).toBe(0.2);
+  });
+
   it("何も無ければ既定になる", () => {
     expect(sanitizeSettings(undefined)).toEqual(DEFAULT_SETTINGS);
     expect(sanitizeSettings(null)).toEqual(DEFAULT_SETTINGS);

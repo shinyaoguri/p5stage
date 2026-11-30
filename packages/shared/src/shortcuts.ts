@@ -2,9 +2,10 @@
  * 本体とランナーの両方が見るキーボードの近道 (#178 / ADR 0031)。
  *
  * 操作モードの間はフォーカスが別オリジンの iframe (スケッチ) にあり、本体の文書には
- * keydown が届かない。そこで**ランナーが 2 つだけ**を拾って本体へ中継する:
+ * keydown が届かない。そこで**ランナーが 3 つだけ**を拾って本体へ中継する:
  *
  * - ⌘/Ctrl + `\` (JIS 配列では ¥): 操作モードに入る・戻る
+ * - ⌘/Ctrl + Shift + `\` (JIS 配列では ¥): 分割表示の切り替え (#182 / ADR 0032)
  * - ⌘/Ctrl + Enter: 実行
  *
  * 修飾キーの付かないキーはすべてそのままスケッチへ届く (Esc を使うスケッチとも
@@ -25,7 +26,7 @@ export interface ShortcutEvent {
   readonly keyCode: number;
 }
 
-export type ShortcutAction = "toggle-interact" | "run";
+export type ShortcutAction = "toggle-interact" | "toggle-split" | "run";
 
 /** IME 変換中を示す旧 keyCode。isComposing が立たないブラウザの取りこぼし対策。 */
 const IME_KEY_CODE = 229;
@@ -37,6 +38,12 @@ const IME_KEY_CODE = 229;
  * `e.key` が `\` か `¥`、または `e.code === "IntlYen"`。**物理キーの `Backslash`
  * では見ない** — JIS 配列ではその位置が `]` で、⌘+] はブラウザの「進む」を奪う。
  *
+ * 分割表示の切り替えは同じキーに Shift を足したもの (ADR 0032)。Shift を足すと
+ * `e.key` は US 配列でも JIS 配列でも `|` になるので、`|` も受ける (mac の ⌘ を
+ * 伴うと Shift 前の文字のまま届くブラウザもあるので、`\` / `¥` / `IntlYen` も受ける)。
+ * **Shift 付きを先に判定する** — `IntlYen` は Shift の有無で変わらないので、
+ * 後に回すと JIS の ⌘⇧¥ が操作モードの切り替えに吸われる。
+ *
  * IME の変換中 (`isComposing` / keyCode 229) は除く。Alt を伴うものは除く
  * (mac の Option + ¥ は `\` を打つ操作で、近道ではない)。
  */
@@ -44,8 +51,10 @@ export function shortcutAction(event: ShortcutEvent): ShortcutAction | null {
   if (event.isComposing || event.keyCode === IME_KEY_CODE) return null;
   if (!(event.metaKey || event.ctrlKey) || event.altKey) return null;
   if (event.key === "Enter") return "run";
-  if (event.key === "\\" || event.key === "¥" || event.code === "IntlYen") {
-    return "toggle-interact";
+  const backslash =
+    event.key === "\\" || event.key === "¥" || event.code === "IntlYen";
+  if (event.shiftKey) {
+    return backslash || event.key === "|" ? "toggle-split" : null;
   }
-  return null;
+  return backslash ? "toggle-interact" : null;
 }

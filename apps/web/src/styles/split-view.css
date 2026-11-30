@@ -1,0 +1,118 @@
+/*
+ * 分割表示 (#182 / ADR 0032)。組み立ては scripts/editor/split-view.ts。
+ *
+ * `html[data-layout="split"]` のとき、エディタを左・スケッチを右に並べる。DOM は
+ * 組み替えず、edit.astro が重ね表示用に置いた `#stage` / `#editor` / `#console` の
+ * 位置だけを差し替える (セレクタに `html[...]` が付くので、ページの scoped style
+ * より強い)。比率 `--split-ratio` はエディタ側の幅で、css-variables.ts と仕切りの
+ * ドラッグが書き換える。
+ *
+ * 上端の帯 (`--split-header`) には、操作列・ファイルタブ・作品の名前が重ね表示の
+ * ときの配置のまま収まる。高さは edit.astro の `#editor` の上の余白と同じ。
+ */
+
+:root {
+  --split-ratio: 0.5;
+  --split-header: 2.75rem;
+}
+
+html[data-layout="split"] #stage {
+  top: var(--split-header);
+  left: calc(var(--split-ratio) * 100%);
+}
+
+html[data-layout="split"] #editor {
+  right: calc(
+    (1 - var(--split-ratio)) * 100% + max(0.5rem, var(--editor-padding))
+  );
+}
+
+/* コンソールはエディタの側の右下に寄せる。スケッチの上に重ねると絵を隠す。 */
+html[data-layout="split"] #console {
+  right: calc((1 - var(--split-ratio)) * 100% + 0.5rem);
+  max-width: calc(var(--split-ratio) * 100% - 1rem);
+}
+
+/* 分割表示ではスケッチを何も覆わないので、操作モードは要らない (ADR 0032)。 */
+html[data-layout="split"] #interact-controls {
+  display: none;
+}
+
+/* ドラッグが iframe の上を跨いでも、イベントを iframe に取られない。 */
+html.split-dragging #stage {
+  pointer-events: none;
+}
+
+html.split-dragging {
+  cursor: col-resize;
+}
+
+#split-divider {
+  display: none;
+}
+
+html[data-layout="split"] #split-divider {
+  display: block;
+  position: absolute;
+  /* 実行面とエディタ (10) より上、操作列 (20) とコンソールより下。 */
+  z-index: 15;
+  top: var(--split-header);
+  bottom: 0;
+  left: calc(var(--split-ratio) * 100%);
+  /* 線は 1px だが、掴める幅は広く取る。 */
+  width: 9px;
+  transform: translateX(-50%);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+#split-divider::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: rgb(255 255 255 / 0.15);
+  transition:
+    width 0.15s,
+    background 0.15s;
+}
+
+#split-divider:hover::before,
+#split-divider:focus-visible::before,
+html.split-dragging #split-divider::before {
+  width: 3px;
+  background: rgb(255 255 255 / 0.5);
+}
+
+#split-divider:focus-visible {
+  outline: none;
+}
+
+/*
+ * 狭い画面では左右に並べる幅が無い。上にスケッチ・下にエディタを積み、比率は
+ * 固定にして仕切りは出さない (canvastage と同じ線引き)。
+ */
+@media (max-width: 600px) {
+  html[data-layout="split"] #stage {
+    left: 0;
+    bottom: calc((100% - var(--split-header)) * 0.55);
+    border-bottom: 1px solid rgb(255 255 255 / 0.15);
+  }
+
+  html[data-layout="split"] #editor {
+    top: calc(var(--split-header) + (100% - var(--split-header)) * 0.45);
+    right: max(0.5rem, var(--editor-padding));
+  }
+
+  html[data-layout="split"] #console {
+    right: 0.5rem;
+    max-width: calc(100% - 1rem);
+  }
+
+  html[data-layout="split"] #split-divider {
+    display: none;
+  }
+}

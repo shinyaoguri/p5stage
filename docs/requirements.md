@@ -28,6 +28,7 @@ OpenProcessing との差別化:
 ### 3.1 エディタ
 
 - 透過 Monaco が実行キャンバスに重なるライブコーディング体験 (canvastage の code-editor / preview / transitions / settings を移植)
+- 絵柄でコードが読みにくいときのために、エディタとスケッチを左右に並べる分割表示も選べる (⌘/Ctrl + Shift + `\` — ADR 0032)
 - ファイル構成: index.html / style.css / sketch.js を既定とし、任意のテキストファイルを追加可能 (.js / .glsl / .json / .csv 等)。フォルダは無しのフラット構成 (Gist の制約。OpenProcessing のタブ構成と同等の自由度)
 - Ctrl/⌘+Enter で即時実行、再実行トランジション
 - ドラフト自動保存 (IndexedDB)。canvastage に相当実装は無く新規に作る

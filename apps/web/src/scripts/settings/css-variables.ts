@@ -70,6 +70,10 @@ export function cssVariablesFor(
       "#ffffff",
       settings.suggestTextOpacity
     ),
+
+    // 分割表示でエディタ側が占める幅 (ADR 0032)。重ね表示の間も書いておく
+    // (切り替えた瞬間に前の比率で並ぶように)。
+    "--split-ratio": `${settings.splitRatio}`,
   };
 }
 

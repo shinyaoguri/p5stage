@@ -96,4 +96,82 @@ export const SHORTCUT_CASES: readonly ShortcutCase[] = [
     event: press({ key: "\\", ctrlKey: true, keyCode: 229 }),
     expected: null,
   },
+  // 分割表示の切り替え (#182)。Shift を足すと key が変わる (US の Shift + \ も
+  // JIS の Shift + ¥ も `|`)。
+  {
+    name: "⌘ + Shift + \\ (US 配列、key が |) は分割表示の切り替え",
+    event: press({
+      key: "|",
+      code: "Backslash",
+      metaKey: true,
+      shiftKey: true,
+    }),
+    expected: "toggle-split",
+  },
+  {
+    name: "⌘ + Shift + \\ (mac で key が Shift 前の \\ のまま届く)",
+    event: press({
+      key: "\\",
+      code: "Backslash",
+      metaKey: true,
+      shiftKey: true,
+    }),
+    expected: "toggle-split",
+  },
+  {
+    name: "Ctrl + Shift + \\ は分割表示の切り替え",
+    event: press({
+      key: "|",
+      code: "Backslash",
+      ctrlKey: true,
+      shiftKey: true,
+    }),
+    expected: "toggle-split",
+  },
+  {
+    name: "⌘ + Shift + ¥ (JIS 配列) は操作モードではなく分割表示の切り替え",
+    event: press({ key: "|", code: "IntlYen", metaKey: true, shiftKey: true }),
+    expected: "toggle-split",
+  },
+  {
+    name: "Ctrl + Shift + ¥ (key が | でなくても code が IntlYen)",
+    event: press({ key: "¥", code: "IntlYen", ctrlKey: true, shiftKey: true }),
+    expected: "toggle-split",
+  },
+  {
+    name: "JIS の ] の位置 (物理キー Backslash) は Shift 付きでも見ない",
+    event: press({
+      key: "}",
+      code: "Backslash",
+      metaKey: true,
+      shiftKey: true,
+    }),
+    expected: null,
+  },
+  {
+    name: "修飾キーなしの | はスケッチへ",
+    event: press({ key: "|", code: "Backslash", shiftKey: true }),
+    expected: null,
+  },
+  {
+    name: "Option 付きの ⌘ + Shift + \\ は近道ではない",
+    event: press({
+      key: "|",
+      code: "Backslash",
+      metaKey: true,
+      shiftKey: true,
+      altKey: true,
+    }),
+    expected: null,
+  },
+  {
+    name: "⌘ + Shift + Enter も実行 (Shift は実行の判定に関わらない)",
+    event: press({
+      key: "Enter",
+      code: "Enter",
+      metaKey: true,
+      shiftKey: true,
+    }),
+    expected: "run",
+  },
 ];

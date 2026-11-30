@@ -178,8 +178,10 @@ export function fileLoaderBridgeScript(
  * キーボードの近道を親 (ランナー) へ中継する (操作モード — #178 / ADR 0031)。
  *
  * 操作モードの間はフォーカスがスケッチの文書にあり、本体にもランナーにも keydown は
- * 届かない。拾うのは **⌘/Ctrl + `\` (戻る) と ⌘/Ctrl + Enter (実行) の 2 つだけ**で、
- * それ以外のキーはすべてそのままスケッチへ届く。
+ * 届かない。拾うのは **⌘/Ctrl + `\` (戻る)・⌘/Ctrl + Shift + `\` (分割表示の切り替え —
+ * ADR 0032)・⌘/Ctrl + Enter (実行) の 3 つだけ**で、それ以外のキーはすべてそのまま
+ * スケッチへ届く。分割表示ではプレビューを何も覆わないので、スケッチをクリックした後は
+ * フォーカスがここにあることが多い。
  *
  * スケッチのコードより先に走るよう `<head>` の先頭に差し込み、`window` の捕捉段で
  * 聞く。拾ったものは既定の動作を止め、スケッチの他のリスナにも渡さない (本体の操作で
@@ -198,10 +200,12 @@ export function shortcutBridgeScript(runnerOrigin: string): string {
     if (event.isComposing || event.keyCode === 229) return null;
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return null;
     if (event.key === "Enter") return "run";
-    if (event.key === "\\\\" || event.key === "\\u00a5" || event.code === "IntlYen") {
-      return "toggle-interact";
+    var backslash =
+      event.key === "\\\\" || event.key === "\\u00a5" || event.code === "IntlYen";
+    if (event.shiftKey) {
+      return backslash || event.key === "|" ? "toggle-split" : null;
     }
-    return null;
+    return backslash ? "toggle-interact" : null;
   }
 
   window.addEventListener(

@@ -20,6 +20,12 @@ describe("cssVariablesFor", () => {
     expect(variables["--editor-cursor-bg"]).toBe("rgb(255 136 0 / 0.5)");
   });
 
+  it("分割表示の比率を単位なしの数で渡す (#182)", () => {
+    // CSS 側で calc(var(--split-ratio) * 100%) に掛けるので、単位を付けると壊れる。
+    const variables = cssVariablesFor(sanitizeSettings({ splitRatio: 0.35 }));
+    expect(variables["--split-ratio"]).toBe("0.35");
+  });
+
   it("長さには単位を付ける", () => {
     const variables = cssVariablesFor(
       sanitizeSettings({ textShadowBlur: 6, suggestBlur: 0 })
@@ -38,7 +44,7 @@ describe("cssVariablesFor", () => {
     expect(variables["--editor-selection-bg"]).toBe("rgb(255 255 255 / 0.3)");
   });
 
-  it("editor-overlay.css が読む変数をすべて埋める", () => {
+  it("CSS が読む変数をすべて埋める", () => {
     // 変数が欠けると、その項目だけ前の設定が残り続ける。
     expect(Object.keys(cssVariablesFor(DEFAULT_SETTINGS)).sort()).toEqual([
       "--editor-current-line-bg",
@@ -53,6 +59,8 @@ describe("cssVariablesFor", () => {
       "--editor-text-opacity",
       "--editor-text-shadow-blur",
       "--editor-text-shadow-color",
+      // 分割表示の比率 (split-view.css が読む — #182)。
+      "--split-ratio",
     ]);
   });
 });
