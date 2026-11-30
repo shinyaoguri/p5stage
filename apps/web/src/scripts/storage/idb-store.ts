@@ -46,6 +46,8 @@ export interface Store<V> {
   get(key: string): Promise<V | undefined>;
   put(key: string, value: V): Promise<void>;
   delete(key: string): Promise<void>;
+  /** 全部のキーと値。掃除 (下書きの期限と件数 — #168) のために使う。 */
+  entries(): Promise<[string, V][]>;
 }
 
 export function createStore<V>(storeName: StoreName): Store<V> {
@@ -61,6 +63,17 @@ export function createStore<V>(storeName: StoreName): Store<V> {
     async delete(key) {
       const db = await getDatabase();
       await db.delete(storeName, key);
+    },
+    async entries() {
+      const db = await getDatabase();
+      const tx = db.transaction(storeName, "readonly");
+      const [keys, values] = await Promise.all([
+        tx.store.getAllKeys(),
+        tx.store.getAll(),
+        tx.done,
+      ]);
+      // 同じ読み取りトランザクションの中なので、キーと値は同じ順に並ぶ。
+      return keys.map((key, index) => [String(key), values[index] as V]);
     },
   };
 }

@@ -1,0 +1,58 @@
+/*
+ * 古い版から書いた下書きの帯 (#168)。組み立ては scripts/draft/stale-draft-banner.ts。
+ *
+ * 置き場所は凍結の帯と同じ (edit.astro の `#frozen-host`)。凍結はもう直らない状態の
+ * 警告 (黄) で、こちらは選べば済む知らせなので、色は落ち着いた青にする。投影された
+ * 画面でも読めるよう、透過エディタの上でも背景を敷く。
+ */
+
+.stale-draft-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  max-width: 40rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid rgb(122 176 255 / 0.6);
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.85);
+  color: #a8c8ff;
+  font-family: var(--ui-font-family);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+/* 凍結の帯 (先に置かれる) と並んだときに詰まらない。 */
+.frozen-banner:not([hidden]) ~ .stale-draft-banner {
+  margin-top: 0.5rem;
+}
+
+.stale-draft-banner[hidden] {
+  display: none;
+}
+
+.stale-draft-banner-message {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+
+.stale-draft-banner-action {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid #a8c8ff;
+  border-radius: 4px;
+  background: transparent;
+  color: #a8c8ff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.stale-draft-banner-action:hover,
+.stale-draft-banner-action:focus-visible {
+  background: rgb(122 176 255 / 0.15);
+}
+
+/* 捨てるのは取り消せない方。枠を薄くして、復元する方を先に読ませる。 */
+.stale-draft-banner-discard {
+  border-color: rgb(122 176 255 / 0.4);
+  color: rgb(168 200 255 / 0.8);
+}

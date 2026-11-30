@@ -161,6 +161,17 @@ export class SketchSaver {
     return this.#status === "frozen";
   }
 
+  /**
+   * 送っていない変更があるか。
+   *
+   * 状態が `saved` でも真のことがある — 保存の往復の間に書き替えた分は、着地の
+   * 後にもう一度送られる (`#again`)。下書きを消してよいのは、これが偽のとき
+   * だけ (#168)。
+   */
+  get hasUnsentChanges(): boolean {
+    return this.#dirty;
+  }
+
   /** 内容が変わった。ここでは送らない (送るのは実行か明示の保存)。 */
   markDirty(): void {
     this.#dirty = true;

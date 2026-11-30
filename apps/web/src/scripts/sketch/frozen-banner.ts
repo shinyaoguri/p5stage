@@ -6,8 +6,8 @@
  * 押せる形で出す必要がある。ホバーしないと読めない場所に置くと、なぜ打てないのか
  * 分からないまま止まる。
  *
- * 下書きは作品 ID ごとではなく 1 本しか無い (`draft-store.ts`)。凍結した作品の
- * 未保存の変更は**別の作品を開くと上書きされる**ので、それも帯で言う。
+ * 凍結した作品の未保存の変更は下書きにしか残らないが、下書きは作品ごとに持つので
+ * (#168)、別の作品を開いても消えない (30 日は残る)。
  */
 
 import "../../styles/frozen-banner.css";
@@ -32,7 +32,7 @@ export class FrozenBanner {
     const message = document.createElement("p");
     message.className = "frozen-banner-message";
     message.textContent =
-      "GitHub 上で Gist が削除されたため、この作品は編集できません。続けるには、この中身で新しいスケッチを作ってください (別の作品を開くと、ここでの未保存の変更は失われます)。";
+      "GitHub 上で Gist が削除されたため、この作品は編集できません。続けるには、この中身で新しいスケッチを作ってください。";
 
     const button = document.createElement("button");
     button.type = "button";

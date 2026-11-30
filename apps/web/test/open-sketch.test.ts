@@ -24,13 +24,17 @@ const REMOTE_FILES = {
   "sketch.js": "// 保存済み",
 };
 
-function draft(sketchId: string | null): SketchDraft {
+function draft(
+  sketchId: string | null,
+  baseRevision: string | null = null
+): SketchDraft {
   return {
     files: DRAFT_FILES,
     activeFile: "index.html",
     savedAt: 1,
     sketchId,
     title: "e2e-下書きの名前",
+    baseRevision,
   };
 }
 
@@ -109,5 +113,74 @@ describe("chooseStartingPoint", () => {
 
     expect(start.source).toBe("default");
     expect(start.files).toEqual(DEFAULT_SKETCH_FILES);
+  });
+
+  describe("版の食い違い (#168)", () => {
+    it("下書きを書き始めた版が今の版と同じなら、下書きから始める", () => {
+      const start = chooseStartingPoint({
+        sketchId: "SKETCH0000000000",
+        draft: draft("SKETCH0000000000", "rev-1"),
+        remoteFiles: REMOTE_FILES,
+        remoteRevision: "rev-1",
+      });
+
+      expect(start.source).toBe("draft");
+      expect(start.staleDraft).toBeNull();
+    });
+
+    it("作品が先に進んでいたら新しい版で開き、下書きは選ばせるために返す", () => {
+      // 別の端末やライブ同期の先で進んだ。黙って上書きも捨てもしない。
+      const stale = draft("SKETCH0000000000", "rev-1");
+      const start = chooseStartingPoint({
+        sketchId: "SKETCH0000000000",
+        draft: stale,
+        remoteFiles: REMOTE_FILES,
+        remoteRevision: "rev-2",
+      });
+
+      expect(start.source).toBe("sketch");
+      expect(start.files).toEqual(REMOTE_FILES);
+      expect(start.staleDraft).toBe(stale);
+    });
+
+    it("版が分からなければ今までどおり下書きが勝つ", () => {
+      // 古い形の下書き (版を持たない) と、版を読めなかった作品。
+      for (const [base, remote] of [
+        [null, "rev-2"],
+        ["rev-1", null],
+      ] as const) {
+        const start = chooseStartingPoint({
+          sketchId: "SKETCH0000000000",
+          draft: draft("SKETCH0000000000", base),
+          remoteFiles: REMOTE_FILES,
+          remoteRevision: remote,
+        });
+        expect(start.source).toBe("draft");
+        expect(start.staleDraft).toBeNull();
+      }
+    });
+
+    it("作品を読めなかったときは、版が違っても下書きから始める", () => {
+      // 開けないと、手元の下書きにしか無い変更にも触れなくなる。
+      const start = chooseStartingPoint({
+        sketchId: "SKETCH0000000000",
+        draft: draft("SKETCH0000000000", "rev-1"),
+        remoteFiles: null,
+        remoteRevision: null,
+      });
+
+      expect(start.source).toBe("draft");
+    });
+
+    it("別の作品の下書きは、食い違いとしても返さない", () => {
+      const start = chooseStartingPoint({
+        sketchId: "SKETCH0000000000",
+        draft: draft("OTHERSKETCH00000", "rev-1"),
+        remoteFiles: REMOTE_FILES,
+        remoteRevision: "rev-2",
+      });
+
+      expect(start.staleDraft).toBeNull();
+    });
   });
 });
