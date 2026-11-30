@@ -358,6 +358,34 @@ export const SETTING_DEFS = {
     default: true,
   },
 
+  /**
+   * 編集画面の配置 (#182 / ADR 0032)。⌘/Ctrl + Shift + `\` でも切り替わる。
+   *
+   * 既定は重ね表示 (要件 3.1 のライブコーディング体験)。分割表示はスケッチの絵柄で
+   * コードが読みにくいときの逃げ道。
+   */
+  layout: {
+    kind: "enum",
+    label: "配置",
+    options: [
+      { value: "overlay", label: "重ねる (スケッチの上にエディタ)" },
+      { value: "split", label: "左右に並べる (左にエディタ・右にスケッチ)" },
+    ],
+    default: "overlay",
+  },
+  /**
+   * 分割表示でエディタ側が占める幅の割合 (ADR 0032)。仕切りのドラッグで変えるので、
+   * パネルには出さない (`HIDDEN_SETTING_KEYS`)。
+   */
+  splitRatio: {
+    kind: "number",
+    label: "分割表示の比率",
+    min: 0.2,
+    max: 0.8,
+    step: 0.01,
+    default: 0.5,
+  },
+
   defaultVisibility: {
     kind: "enum",
     label: "新しい作品",
@@ -390,6 +418,17 @@ export type EditorSettings = {
   readonly [K in SettingKey]: ValueOf<(typeof SETTING_DEFS)[K]>;
 };
 
+/**
+ * パネルに出さない設定。**別の操作で変える値**だけを載せる。
+ *
+ * - `splitRatio`: 分割表示の仕切りをドラッグして変える (ADR 0032)。スライダーを
+ *   並べても、仕切りを動かすほうが速くて分かりやすい
+ *
+ * パネルの並び (`SETTING_GROUPS`) とこの表で、宣言をちょうど 1 度ずつ覆う
+ * (settings.test.ts)。入れ忘れた項目が「誰も触れない設定」にならないようにするため。
+ */
+export const HIDDEN_SETTING_KEYS: readonly SettingKey[] = ["splitRatio"];
+
 /** 設定パネルの並び。ここに載せないキーは UI に出ない。 */
 export interface SettingGroup {
   readonly title: string;
@@ -407,6 +446,8 @@ export interface SettingGroup {
 
 export const SETTING_GROUPS: readonly SettingGroup[] = [
   { title: "テーマ", keys: ["editorTheme"], defaultOpen: true },
+  // 重ねるか並べるか (#182)。見た目を決める最初の選択なので、テーマの次に置く。
+  { title: "表示", keys: ["layout"] },
   {
     title: "フォント",
     keys: ["fontFamily", "fontSize", "fontWeight", "lineHeight"],

@@ -58,6 +58,11 @@ const SHOTS = [
     file: "10-interact.png",
     caption: "操作モード (エディタを薄くしてスケッチを触る)",
   },
+  {
+    file: "11-split.png",
+    caption: "分割表示 (左にエディタ・右にスケッチ — ⌘/Ctrl + Shift + \\)",
+  },
+  { file: "12-split-narrow.png", caption: "分割表示 (390 — 上下に積む)" },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -167,5 +172,21 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#interact-band")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/10-interact.png` });
+  });
+
+  test("分割表示 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await setProjectName(page, "tidal-glow-z2w");
+    await page.keyboard.press("ControlOrMeta+Shift+Backslash");
+    await expect(page.locator("#split-divider")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/11-split.png` });
+
+    // 設定は残るので、狭めればそのまま積んだ形になる。
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator("#split-divider")).toBeHidden();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/12-split-narrow.png` });
   });
 });

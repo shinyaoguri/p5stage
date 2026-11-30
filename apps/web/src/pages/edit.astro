@@ -127,6 +127,7 @@ try {
   import { ConsolePanel } from "../scripts/editor/console-panel";
   import { FileTabs } from "../scripts/editor/file-tabs";
   import { InteractMode } from "../scripts/editor/interact-mode";
+  import { SplitView, type Layout } from "../scripts/editor/split-view";
   import { isRunShortcut } from "../scripts/editor/run-shortcut";
   import { PreviewHost } from "../scripts/preview-host";
   import { AdoptPanel } from "../scripts/sketch/adopt-panel";
@@ -167,7 +168,9 @@ try {
   import { ThumbnailUploader } from "../scripts/sketch/thumbnail-uploader";
   import { TitleSaver } from "../scripts/sketch/title-saver";
   import { applyCssVariables } from "../scripts/settings/css-variables";
+  import type { EditorSettings } from "../scripts/settings/definitions";
   import { SettingsPanel } from "../scripts/settings/settings-panel";
+  import { withSetting } from "../scripts/settings/settings";
   import { mountFullscreenButton } from "../scripts/ui/fullscreen-button";
   import { formatSavedAt } from "../scripts/ui/format-saved-at";
   import { showToast } from "../scripts/ui/toast";
@@ -268,6 +271,16 @@ try {
     let settings = initialSettings;
     applyCssVariables(settings);
 
+    /**
+     * 分割表示 (#182 / ADR 0032)。設定を読んだ直後に写す — 後に回すと、重ね表示が
+     * 一瞬見えてから並び替わる。仕切りを動かし終えたら、比率を設定として残す。
+     */
+    const splitView = new SplitView(root, {
+      onCommitRatio: (ratio) =>
+        updateSettings(withSetting(settings, "splitRatio", ratio)),
+    });
+    splitView.apply(settings);
+
     const start = chooseStartingPoint({
       sketchId,
       draft,
@@ -342,8 +355,10 @@ try {
         consolePanel.add(level, message, timestamp),
       // 操作モードの間はフォーカスがスケッチにあり、近道はランナーが中継してくる
       // (ADR 0031)。戻るのと実行の 2 つだけ。
+      // 分割表示でスケッチをクリックした後も同じ (ADR 0032)。
       onShortcut: (action) => {
         if (action === "exit-interact") interact.exit();
+        else if (action === "toggle-split") toggleLayout();
         else run();
       },
     });
@@ -369,6 +384,9 @@ try {
         // 操作モードの間は本物の入力がスケッチへ届く。合成すると二重になる (ADR 0031)。
         // (エディタはクリックを通すので、ここへ来ることもほぼ無い。)
         if (interact.active) return;
+        // 分割表示ではエディタはスケッチの外にある。渡すと位置がキャンバスの外
+        // (負の座標) で届き、スケッチは本物の入力をそのまま受けられる (ADR 0032)。
+        if (splitView.split) return;
         host.movePointer(event.clientX, event.clientY);
       },
       // 捕捉段で聞く。Monaco の内側が伝播を止めても取りこぼさない。
@@ -841,13 +859,34 @@ try {
     // 開く口はアカウントメニューの中 (#87 の段階 5)。面そのものは画面の直下に
     // 置かれるので、ここに器は要らない。
     const settingsPanel = new SettingsPanel(settings, {
-      onChange: (next) => {
-        settings = next;
-        applyCssVariables(next);
-        editor.applySettings(next);
-        settingsSaver.save(next);
-      },
+      onChange: (next) => applySettings(next),
     });
+
+    /**
+     * 設定を画面に写して残す。パネルからの変更も、パネルの外の操作 (分割表示の
+     * 切り替え・仕切りのドラッグ — ADR 0032) もここを通る。
+     */
+    function applySettings(next: EditorSettings): void {
+      // 分割表示ではスケッチを何も覆わないので、操作モードは要らない。入ったまま
+      // 並べると、エディタが薄く透けたまま操作を受けない状態で残る。
+      if (next.layout === "split") interact.exit();
+      settings = next;
+      applyCssVariables(next);
+      splitView.apply(next);
+      editor.applySettings(next);
+      settingsSaver.save(next);
+    }
+
+    /** パネルの外から設定を変えた。パネルの表示も揃える。 */
+    function updateSettings(next: EditorSettings): void {
+      applySettings(next);
+      settingsPanel.setSettings(next);
+    }
+
+    function toggleLayout(): void {
+      const next: Layout = splitView.split ? "overlay" : "split";
+      updateSettings(withSetting(settings, "layout", next));
+    }
 
     // 間引いた書き込みがページを離れるときに残らないようにする。モバイルでは
     // pagehide が来ないまま破棄されることがあるので、隠れた時点でも書く。
@@ -987,13 +1026,17 @@ try {
     // 操作モードの入り・戻り (⌘/Ctrl + \、JIS は ¥ — ADR 0031)。エディタの中でも
     // 外でも効くよう、捕捉段で Monaco より先に聞く。スケッチにフォーカスがある間は
     // ここへは来ず、ランナーが中継してくる (`onShortcut`)。
+    // 分割表示の切り替え (⌘/Ctrl + Shift + \ — ADR 0032) も同じ場所で聞く。
+    // 分割表示の間の ⌘\ は何もしない (操作モードは要らない) が、既定の動作は止める。
     window.addEventListener(
       "keydown",
       (event) => {
-        if (shortcutAction(event) !== "toggle-interact") return;
+        const action = shortcutAction(event);
+        if (action !== "toggle-interact" && action !== "toggle-split") return;
         event.preventDefault();
         event.stopPropagation();
-        interact.toggle();
+        if (action === "toggle-split") toggleLayout();
+        else if (!splitView.split) interact.toggle();
       },
       { capture: true }
     );
