@@ -72,6 +72,8 @@ const SHOTS = [
   },
   { file: "14-user-narrow.png", caption: "ユーザーページ (390 — 縦に積む)" },
   { file: "15-admin-narrow.png", caption: "管理画面 (390 — 縦に積む)" },
+  { file: "16-not-found.png", caption: "404 ページ (1280)" },
+  { file: "17-not-found-narrow.png", caption: "404 ページ (390 — 縦に積む)" },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -179,6 +181,22 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     await page.screenshot({
       path: `${OUT}/15-admin-narrow.png`,
+      fullPage: true,
+    });
+  });
+
+  test("404 ページ @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/no-such-page");
+    await expect(page.locator(".stage[data-ready]")).toBeAttached();
+    // 点は散った位置から「404」の形へ集まってくるので、揃うまで待つ。
+    await page.waitForTimeout(2000);
+    await page.screenshot({ path: `${OUT}/16-not-found.png` });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(2000);
+    await page.screenshot({
+      path: `${OUT}/17-not-found-narrow.png`,
       fullPage: true,
     });
   });
