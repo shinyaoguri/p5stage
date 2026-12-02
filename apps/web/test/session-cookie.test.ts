@@ -10,10 +10,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildClearedSessionCookie,
+  buildClearedReturnToCookie,
   buildClearedStateCookie,
+  buildReturnToCookie,
   buildSessionCookie,
   buildStateCookie,
+  decodeReturnToCookie,
   readCookie,
+  RETURN_TO_COOKIE,
   SESSION_COOKIE,
   STATE_COOKIE,
 } from "../src/lib/session/cookie";
@@ -22,6 +26,7 @@ describe("cookie の名前", () => {
   it("どちらも __Host- プレフィックスを持つ", () => {
     expect(SESSION_COOKIE.startsWith("__Host-")).toBe(true);
     expect(STATE_COOKIE.startsWith("__Host-")).toBe(true);
+    expect(RETURN_TO_COOKIE.startsWith("__Host-")).toBe(true);
   });
 });
 
@@ -33,6 +38,8 @@ describe("発行する Set-Cookie", () => {
     ["state", buildStateCookie("xyz")],
     ["セッションの消去", buildClearedSessionCookie()],
     ["state の消去", buildClearedStateCookie()],
+    ["戻り先", buildReturnToCookie("/edit")],
+    ["戻り先の消去", buildClearedReturnToCookie()],
   ])("%s は __Host- の要件を満たす", (_label, cookie) => {
     for (const attribute of requiredAttributes) {
       expect(cookie).toContain(attribute);
@@ -49,11 +56,31 @@ describe("発行する Set-Cookie", () => {
   it("消去は Max-Age=0 で即時に落とす", () => {
     expect(buildClearedSessionCookie()).toContain("Max-Age=0");
     expect(buildClearedStateCookie()).toContain("Max-Age=0");
+    expect(buildClearedReturnToCookie()).toContain("Max-Age=0");
   });
 
   it("セッションには寿命がある", () => {
     expect(buildSessionCookie("abc")).toMatch(/Max-Age=\d+/);
     expect(buildSessionCookie("abc")).not.toContain("Max-Age=0");
+  });
+});
+
+describe("戻り先 cookie", () => {
+  it("区切り文字を含むパスも、読み戻すと元に戻る", () => {
+    const path = "/@alice/AbCdEfGhIjKlMnOp?q=a b;c=d#x";
+    const setCookie = buildReturnToCookie(path);
+    // `;` と空白がそのまま載ると、属性と取り違えられて値が途中で切れる。
+    const value = setCookie.slice(0, setCookie.indexOf(";"));
+    expect(value).not.toMatch(/[ ;]/);
+    const header = value;
+    expect(decodeReturnToCookie(readCookie(header, RETURN_TO_COOKIE))).toBe(
+      path
+    );
+  });
+
+  it("壊れたエンコードは無いものとして扱う", () => {
+    expect(decodeReturnToCookie("%E0%A4%A")).toBeNull();
+    expect(decodeReturnToCookie(null)).toBeNull();
   });
 });
 

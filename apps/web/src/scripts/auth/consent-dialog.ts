@@ -6,7 +6,13 @@
  * どちらかが古いまま残る。
  */
 
+import { buildLoginHref } from "../../lib/session/return-to";
 import "../../styles/consent-dialog.css";
+
+/** 今いるページ。ログイン後にここへ戻す。 */
+function currentPath(): string {
+  return `${location.pathname}${location.search}${location.hash}`;
+}
 
 /**
  * 認可の前に見せる説明。
@@ -44,9 +50,14 @@ export function buildConsentDialog(): HTMLDialogElement {
   cancel.addEventListener("click", () => dialog.close());
 
   // ここだけはリンクにする。トップレベルの遷移で cookie を確実に載せるため。
+  // 戻り先は今いるページ。エディタは保存で URL を書き換える (history) ので、
+  // 組み立てた時点の値で固めず、押した瞬間の場所で付け直す。
   const proceed = document.createElement("a");
   proceed.className = "account-consent-proceed";
-  proceed.href = "/api/auth/login";
+  proceed.href = buildLoginHref(currentPath());
+  proceed.addEventListener("click", () => {
+    proceed.href = buildLoginHref(currentPath());
+  });
   proceed.textContent = "GitHub へ進む";
 
   for (const node of [cancel, proceed]) actions.appendChild(node);

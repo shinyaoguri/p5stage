@@ -54,9 +54,10 @@ test.describe("ログインの導線", () => {
     await expect(consent).toContainText("p5stage で作成した Gist だけ");
 
     // ここを押すまで GitHub へは行かない (押した瞬間に飛ばさない)。
+    // 戻り先として今のページ (/edit) を next に載せる。
     await expect(consent.locator("a.account-consent-proceed")).toHaveAttribute(
       "href",
-      "/api/auth/login"
+      "/api/auth/login?next=%2Fedit"
     );
   });
 
