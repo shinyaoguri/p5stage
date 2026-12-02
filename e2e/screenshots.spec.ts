@@ -168,8 +168,8 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await setProjectName(page, "tidal-glow-z2w");
-    await page.locator("#interact").click();
-    await expect(page.locator("#interact-band")).toBeVisible();
+    await page.locator("#mode-interact").click();
+    await expect(page.locator("html")).toHaveAttribute("data-interact", "true");
     await settle(page);
     await page.screenshot({ path: `${OUT}/10-interact.png` });
   });

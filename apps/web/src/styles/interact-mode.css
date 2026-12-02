@@ -2,7 +2,7 @@
  * 操作モード (#178 / ADR 0031)。組み立ては scripts/editor/interact-mode.ts。
  *
  * 透過エディタは**薄く残し、クリックは下へ通す**。書いていたコードが見えたまま
- * スケッチを触れる。置き場所は凍結の帯と同じ (edit.astro の `#frozen-host`)。
+ * スケッチを触れる。今どちらのモードかは、画面の縁の枠と、操作列の切り替えで示す。
  */
 
 html[data-interact="true"] #editor {
@@ -10,47 +10,35 @@ html[data-interact="true"] #editor {
   opacity: 0.3;
 }
 
-.interact-band {
+/* 「編集 / 操作」の切り替え。ボタンの見た目は .toolbar-btn / .is-active のまま。 */
+.mode-switch {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 0.75rem;
-  align-items: center;
-  max-width: 40rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid rgb(255 255 255 / 0.4);
-  border-radius: 6px;
-  background: rgb(0 0 0 / 0.85);
-  color: #f2f2f5;
-  font-family: var(--ui-font-family);
-  font-size: 0.8125rem;
-  line-height: 1.5;
 }
 
-.interact-band[hidden] {
-  display: none;
+/* 操作中は、操作側のアイコンを枠と同じ差し色にする。同じ状態を指していると読める。 */
+html[data-interact="true"] #mode-interact,
+html[data-interact="true"] #mode-interact:hover {
+  color: var(--accent);
 }
 
-/* 他の帯 (凍結・古い下書き) と並んだときに詰まらない。 */
-#frozen-host > :not([hidden]) ~ .interact-band {
-  margin-top: 0.5rem;
+/* 画面の縁の枠。クリックは通し、どの面 (操作列・コンソール) より上に描く。 */
+html::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  box-shadow: inset 0 0 0 3px var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
 }
 
-.interact-band-message {
-  flex: 1 1 18rem;
-  margin: 0;
+html[data-interact="true"]::after {
+  opacity: 1;
 }
 
-.interact-band-action {
-  padding: 0.25rem 0.75rem;
-  border: 1px solid rgb(255 255 255 / 0.6);
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.interact-band-action:hover,
-.interact-band-action:focus-visible {
-  background: rgb(255 255 255 / 0.12);
+@media (prefers-reduced-motion: reduce) {
+  html::after {
+    transition: none;
+  }
 }

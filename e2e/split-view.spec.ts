@@ -144,19 +144,25 @@ test.describe("分割表示", () => {
   }) => {
     await openEditor(page);
 
-    await page.locator("#interact").click();
-    await expect(page.locator("#interact-band")).toBeVisible();
+    await page.locator("#mode-interact").click();
+    await expect(page.locator("html")).toHaveAttribute("data-interact", "true");
 
     await page.keyboard.press(SPLIT_SHORTCUT);
     await expect.poll(() => layout(page)).toBe("split");
-    await expect(page.locator("#interact-band")).toBeHidden();
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-interact",
+      "false"
+    );
     // エディタは薄いまま残らない (操作を受ける)。
     await expect(page.locator("#editor")).toHaveCSS("pointer-events", "auto");
-    await expect(page.locator("#interact")).toBeHidden();
+    await expect(page.locator("#mode-interact")).toBeHidden();
 
     // ⌘\ は何もしない。
     await page.keyboard.press("ControlOrMeta+Backslash");
-    await expect(page.locator("#interact-band")).toBeHidden();
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-interact",
+      "false"
+    );
     await expect(page.locator("#editor")).toHaveCSS("pointer-events", "auto");
   });
 

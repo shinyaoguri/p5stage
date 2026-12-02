@@ -115,6 +115,11 @@ export const ICONS = {
     <circle cx="8.5" cy="8.5" r="1.5"/>
     <polyline points="21 15 16 10 5 21"/>
   </svg>`,
+  /** 編集モード (ADR 0031)。山括弧 = 「コードを書く」。操作モードの `pointer` と対で並ぶ。 */
+  code: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="16 18 22 12 16 6"/>
+    <polyline points="8 6 2 12 8 18"/>
+  </svg>`,
   /** 操作モード (ADR 0031)。マウスの矢印 = 「スケッチを触る」。 */
   pointer: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/>
