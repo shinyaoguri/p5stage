@@ -87,9 +87,10 @@ test.describe("サイト共通のヘッダー", () => {
     await expect(consent).toBeVisible();
     await expect(consent).toContainText("全 Gist");
     await expect(consent).toContainText("p5stage で作成した Gist だけ");
+    // 戻り先として今のページ (/) を next に載せる。
     await expect(consent.locator("a.account-consent-proceed")).toHaveAttribute(
       "href",
-      "/api/auth/login"
+      "/api/auth/login?next=%2F"
     );
   });
 
@@ -101,9 +102,8 @@ test.describe("サイト共通のヘッダー", () => {
     await siteHeader(page).getByRole("button", { name: "ログイン" }).click();
     await page.locator("#login-consent .account-consent-proceed").click();
 
-    // 認可から戻る先はエディタ (callback の戻り先)。一覧へ戻ってヘッダーを見る。
-    await expect(page).toHaveURL(/\/edit/);
-    await page.goto("/");
+    // 認可から戻る先はログインを始めたページ (next)。そのままヘッダーを見る。
+    await expect(page).toHaveURL(/\/$/);
     await accountReady(page);
 
     const toggle = siteHeader(page).getByRole("button", {

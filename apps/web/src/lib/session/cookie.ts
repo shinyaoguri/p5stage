@@ -16,6 +16,14 @@ export const SESSION_COOKIE = "__Host-p5stage_session";
 /** OAuth の往復で state を持ち回るための短命な cookie。 */
 export const STATE_COOKIE = "__Host-p5stage_oauth_state";
 
+/**
+ * OAuth の往復のあいだ、ログイン後の戻り先を持ち回る cookie。
+ *
+ * 戻り先を認可 URL のクエリで往復させないのは、GitHub 側のログや Referer に載せないためと、
+ * 往復の途中で差し替えられる口を作らないため。state と同じく `__Host-` で守る。
+ */
+export const RETURN_TO_COOKIE = "__Host-p5stage_oauth_next";
+
 /** セッションの寿命。長すぎると盗まれたときの窓が広がる。 */
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 14;
 
@@ -56,6 +64,29 @@ export function buildStateCookie(state: string): string {
 /** 使い終わった state を消す。往復 1 回で必ず捨てる (再利用させない)。 */
 export function buildClearedStateCookie(): string {
   return `${STATE_COOKIE}=; ${hostCookieAttributes(0)}`;
+}
+
+/**
+ * 認可画面へ送り出す前に置く戻り先。値は検査済み (`sanitizeReturnTo`) のパスを渡す。
+ * cookie の値に使えない文字 (`;` や空白) を含みうるので URL エンコードして載せる。
+ */
+export function buildReturnToCookie(path: string): string {
+  return `${RETURN_TO_COOKIE}=${encodeURIComponent(path)}; ${hostCookieAttributes(STATE_MAX_AGE_SECONDS)}`;
+}
+
+/** 使い終わった戻り先を消す。state と同じく往復 1 回で捨てる。 */
+export function buildClearedReturnToCookie(): string {
+  return `${RETURN_TO_COOKIE}=; ${hostCookieAttributes(0)}`;
+}
+
+/** 戻り先 cookie の値を読み戻す。壊れたエンコードは無かったことにする。 */
+export function decodeReturnToCookie(value: string | null): string | null {
+  if (value === null) return null;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
 }
 
 /**

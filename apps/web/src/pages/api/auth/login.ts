@@ -4,18 +4,27 @@
  * popup は使わない。トップレベルのリダイレクトなら cookie が確実に載り、
  * ポップアップブロックの考慮も要らない。編集中の内容は Phase 1-6 のドラフト
  * (IndexedDB) が持っているので、離脱して戻っても失われない。
+ *
+ * クエリ `next` で戻り先 (同一オリジンのパス) を受け取り、state と並べて cookie に置く。
+ * 認可 URL には載せない — 戻り先を GitHub との往復に乗せず、こちらの cookie だけで持ち回る。
+ * 検査を通らない値は黙って捨て、callback の既定の戻り先に任せる。
  */
 
 import type { APIRoute } from "astro";
 
 import { buildAuthorizeUrl } from "../../../lib/github/oauth";
-import { buildStateCookie } from "../../../lib/session/cookie";
+import {
+  buildClearedReturnToCookie,
+  buildReturnToCookie,
+  buildStateCookie,
+} from "../../../lib/session/cookie";
 import {
   AuthConfigError,
   callbackUrl,
   githubOrigins,
   readOAuthConfig,
 } from "../../../lib/session/context";
+import { NEXT_PARAM, sanitizeReturnTo } from "../../../lib/session/return-to";
 
 export const prerender = false;
 
@@ -41,13 +50,19 @@ export const GET: APIRoute = ({ url }) => {
     webOrigin: githubOrigins().web,
   });
 
-  return new Response(null, {
-    status: 302,
-    headers: {
-      Location: authorizeUrl,
-      "Set-Cookie": buildStateCookie(state),
-      // 認可画面への入口を中間キャッシュに残さない。
-      "Cache-Control": "no-store",
-    },
+  // 戻り先が無い・通らないときは、前の往復の残りを確実に消す (別の往復の戻り先を拾わない)。
+  const next = sanitizeReturnTo(url.searchParams.get(NEXT_PARAM));
+
+  const headers = new Headers({
+    Location: authorizeUrl,
+    // 認可画面への入口を中間キャッシュに残さない。
+    "Cache-Control": "no-store",
   });
+  headers.append("Set-Cookie", buildStateCookie(state));
+  headers.append(
+    "Set-Cookie",
+    next === null ? buildClearedReturnToCookie() : buildReturnToCookie(next)
+  );
+
+  return new Response(null, { status: 302, headers });
 };

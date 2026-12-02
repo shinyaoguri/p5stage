@@ -16,9 +16,12 @@ import {
   GitHubOAuthError,
 } from "../../../lib/github/oauth";
 import {
+  buildClearedReturnToCookie,
   buildClearedStateCookie,
   buildSessionCookie,
+  decodeReturnToCookie,
   readCookie,
+  RETURN_TO_COOKIE,
   STATE_COOKIE,
 } from "../../../lib/session/cookie";
 import {
@@ -28,12 +31,24 @@ import {
   readOAuthConfig,
   tokenKey,
 } from "../../../lib/session/context";
+import { sanitizeReturnTo } from "../../../lib/session/return-to";
 import { createSession } from "../../../lib/session/store";
 
 export const prerender = false;
 
-/** 認可の結果を伝える相手。ログイン導線を置いているページに戻す。 */
+/**
+ * 認可の結果を伝える相手。戻り先 cookie が無い・通らないときの既定。
+ *
+ * **失敗はいつもここへ戻す**。失敗の理由 (`?auth=`) を画面へ出すのはエディタの
+ * アカウントメニューだけなので、ほかのページへ戻すと黙って失敗したように見える。
+ */
 const RETURN_PATH = "/edit";
+
+/** 往復で持ち回った cookie はどの結果でも捨てる。 */
+const CLEARED_ROUND_TRIP_COOKIES = [
+  buildClearedStateCookie(),
+  buildClearedReturnToCookie(),
+];
 
 /**
  * 失敗の理由。**固定の語彙に絞る**のは、外から来た文字列をそのまま URL に載せて
@@ -48,7 +63,7 @@ function redirect(path: string, cookies: readonly string[]): Response {
 }
 
 function fail(reason: Failure): Response {
-  return redirect(`${RETURN_PATH}?auth=${reason}`, [buildClearedStateCookie()]);
+  return redirect(`${RETURN_PATH}?auth=${reason}`, CLEARED_ROUND_TRIP_COOKIES);
 }
 
 export const GET: APIRoute = async ({ request, url }) => {
@@ -95,9 +110,17 @@ export const GET: APIRoute = async ({ request, url }) => {
       Date.now()
     );
 
-    return redirect(RETURN_PATH, [
+    // cookie の中身も外から来た値として扱い、送り出すときと同じ検査をもう一度通す。
+    const returnTo =
+      sanitizeReturnTo(
+        decodeReturnToCookie(
+          readCookie(request.headers.get("Cookie"), RETURN_TO_COOKIE)
+        )
+      ) ?? RETURN_PATH;
+
+    return redirect(returnTo, [
       buildSessionCookie(rawId),
-      buildClearedStateCookie(),
+      ...CLEARED_ROUND_TRIP_COOKIES,
     ]);
   } catch (error) {
     if (error instanceof GitHubOAuthError) return fail("failed");

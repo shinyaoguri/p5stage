@@ -197,6 +197,24 @@ test.describe("ログインの往復", () => {
     await expect(page.locator("#login")).toBeVisible();
     await expect(page.locator("#logout")).toBeHidden();
   });
+
+  test("作品ページでログインすると、エディタではなく同じページへ戻る", async ({
+    page,
+  }) => {
+    // シードの公開作品。持ち主ではない人として開き、サイト共通ヘッダーからログインする。
+    const sketchPath = "/@e2e-author/E2EPublicSketch0";
+    await page.goto(sketchPath);
+    await expect(
+      page.locator("#site-account[data-ready='true']")
+    ).toBeAttached();
+
+    await page.locator(".site-login").click();
+    await page.locator("#login-consent .account-consent-proceed").click();
+
+    // 戻り先は認可の往復を挟んでも、ログインを始めたページのまま (既定の /edit ではない)。
+    await expect(page).toHaveURL(new RegExp(`${sketchPath}$`));
+    await expect(page.locator(".site-account-toggle")).toBeVisible();
+  });
 });
 
 test.describe("保存から閲覧まで", () => {
