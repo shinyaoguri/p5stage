@@ -39,7 +39,7 @@ interface SketchRow {
   readonly gist_public: number | null;
 }
 
-interface SketchWithOwnerRow extends SketchRow {
+export interface SketchWithOwnerRow extends SketchRow {
   readonly owner_login: string;
   readonly owner_avatar_url: string | null;
 }
@@ -68,7 +68,9 @@ const COLUMN_NAMES = [
 const COLUMNS = COLUMN_NAMES.join(", ");
 
 /** 結合したときに列名がぶつからないよう、表の別名を付けた並び。 */
-const SKETCH_COLUMNS = COLUMN_NAMES.map((name) => `s.${name}`).join(", ");
+export const SKETCH_COLUMNS = COLUMN_NAMES.map((name) => `s.${name}`).join(
+  ", "
+);
 
 function toSketch(row: SketchRow): Sketch {
   return {
@@ -91,6 +93,19 @@ function toSketch(row: SketchRow): Sketch {
     forkedFromRevision: row.forked_from_revision,
     thumbnailRevision: row.thumbnail_revision,
     gistPublic: row.gist_public === null ? null : row.gist_public === 1,
+  };
+}
+
+/**
+ * 作者と結合した行を作品に直す。`SKETCH_COLUMNS` と `u.login AS owner_login,
+ * u.avatar_url AS owner_avatar_url` で引いた行が対象。クラスの提出一覧
+ * (`lib/classes/store.ts`) も同じ形で作品を並べるので外へ出す。
+ */
+export function toSketchWithOwner(row: SketchWithOwnerRow): SketchWithOwner {
+  return {
+    ...toSketch(row),
+    ownerLogin: row.owner_login,
+    ownerAvatarUrl: row.owner_avatar_url,
   };
 }
 
