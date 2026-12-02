@@ -162,14 +162,15 @@ describe("sanitizeSettings", () => {
    * (ADR 0010)。倒れる先を名指しで固定しておく。
    */
   it("公開範囲は保存された値を活かし、知らない値は既定へ倒す", () => {
-    expect(DEFAULT_SETTINGS.defaultVisibility).toBe("public");
+    // 既定は限定公開。ギャラリーに載るのは本人が公開を選んだときだけ。
+    expect(DEFAULT_SETTINGS.defaultVisibility).toBe("unlisted");
     expect(
-      sanitizeSettings({ defaultVisibility: "unlisted" }).defaultVisibility
-    ).toBe("unlisted");
-    // `private` は p5stage に無い (要件 3.4)。知らない値は既定へ。
+      sanitizeSettings({ defaultVisibility: "public" }).defaultVisibility
+    ).toBe("public");
+    // `private` は p5stage に無い (要件 3.4)。知らない値は既定 (限定公開) へ。
     expect(
       sanitizeSettings({ defaultVisibility: "private" }).defaultVisibility
-    ).toBe("public");
+    ).toBe("unlisted");
   });
 
   it("知らないキーは持ち込まない", () => {
