@@ -273,10 +273,9 @@ export async function saveNewSketch(
 ): Promise<string> {
   // 名前は画面上部の入力欄が常時持つ (#41 の 3)。
   await setProjectName(page, title);
-  // 既定 (公開) を求めているだけなら設定は触らない。ここを通る呼び出しは 20 近く
-  // あり、そのたびにドロワーを開け閉てすると全体が目に見えて遅くなる。**既定が
-  // 公開であること自体は単体テストが固定している** (settings.test.ts)。
-  if (visibility !== "public") await setDefaultVisibility(page, visibility);
+  // 既定 (限定公開) を求めているだけなら設定は触らない。**既定が限定公開で
+  // あること自体は単体テストが固定している** (settings.test.ts)。
+  if (visibility !== "unlisted") await setDefaultVisibility(page, visibility);
   await page.locator("#save").click();
 
   await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");

@@ -240,7 +240,7 @@ test.describe("保存から閲覧まで", () => {
    * エディタは投影されながら書かれる場所でもあるので、押した先に画面いっぱいの
    * 面を出さない。決めるべき値 (名前・公開範囲) は押す前から揃っている。
    */
-  test("保存はダイアログを出さず、設定の公開範囲 (既定は公開) で作る", async ({
+  test("保存はダイアログを出さず、設定の公開範囲 (既定は限定公開) で作る", async ({
     page,
     request,
   }) => {
@@ -255,31 +255,32 @@ test.describe("保存から閲覧まで", () => {
 
     // 尋ねない代わりに、**何として作られたか**は言う。ギャラリーに載るかどうかは
     // 知らずに済ませてよいことではないので、変え方と一緒に言う (#165)。
-    await expect(toasts(page, "success")).toContainText("公開で保存しました");
+    await expect(toasts(page, "success")).toContainText(
+      "限定公開で保存しました"
+    );
 
     const id = new URL(page.url()).searchParams.get("sketch") ?? "";
     expect(id).not.toBe("");
-    expect(await readVisibility(page, id)).toBe("public");
-    // 作品は公開でも、正本の Gist は secret (#165)。
+    // 何も選ばなければギャラリーには載らない。載せるのは本人が公開を選んだときだけ。
+    expect(await readVisibility(page, id)).toBe("unlisted");
+    // 器だけ限定公開で正本が公開、が起きていないことを正本側で確かめる。
     expect(await readGistIsPublic(request, await savedGistId(page))).toBe(
       false
     );
   });
 
-  test("設定を限定公開にすると、Gist も secret として作られる", async ({
+  test("設定を公開にすると作品は公開で作られ、Gist は secret のまま", async ({
     page,
     request,
   }) => {
     await signedInEditor(page);
 
     // `saveNewSketch` は設定で公開範囲を決めてから保存する (helpers.ts)。
-    const id = await saveNewSketch(page, "e2e-限定公開で保存", "unlisted");
+    const id = await saveNewSketch(page, "e2e-公開で保存", "public");
 
-    await expect(toasts(page, "success")).toContainText(
-      "限定公開で保存しました"
-    );
-    expect(await readVisibility(page, id)).toBe("unlisted");
-    // 器だけ限定公開で正本が公開、が起きていないことを正本側で確かめる。
+    await expect(toasts(page, "success")).toContainText("公開で保存しました");
+    expect(await readVisibility(page, id)).toBe("public");
+    // 作品は公開でも、正本の Gist は secret (#165)。
     expect(await readGistIsPublic(request, await savedGistId(page))).toBe(
       false
     );
