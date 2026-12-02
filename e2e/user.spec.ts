@@ -64,6 +64,53 @@ test.describe("ユーザーページ", () => {
     await expect(page.getByText("E2E 削除済みスケッチ")).toHaveCount(0);
   });
 
+  test("サイドバーに公開作品の数・参加日・よく使うタグが出る", async ({
+    page,
+  }) => {
+    await page.goto(`/@${AUTHOR}`);
+
+    const profile = page.getByRole("complementary", { name: "プロフィール" });
+    await expect(profile.locator(".fact-count strong")).toHaveText(/^\d+$/);
+    await expect(profile.locator(".fact-joined")).toContainText("から参加");
+
+    const tag = profile.getByRole("link", { name: /#e2e-tag/ });
+    await expect(tag).toHaveAttribute("href", "/tags/e2e-tag");
+  });
+
+  test("限定公開の作品はタグの数にも保存の数にも入らない", async ({ page }) => {
+    // 種では `e2e-tag` が公開 1 件・限定公開 1 件に付いている。2 と数えては、
+    // 一覧から外した作品の存在を数で漏らすことになる。
+    await page.goto(`/@${AUTHOR}`);
+
+    const tag = page.getByRole("link", { name: /#e2e-tag/ });
+    await expect(tag.locator(".tag-count")).toHaveText("1");
+
+    // 公開作品の数は一覧のカードの数と一致する (種の作者は 1 ページに収まる)。
+    const cards = page.locator(".grid > li");
+    const count = await page.locator(".fact-count strong").textContent();
+    await expect(cards).toHaveCount(Number(count));
+  });
+
+  test("活動グラフが描かれ、合計とマスの回数が一致する", async ({ page }) => {
+    await page.goto(`/@${AUTHOR}`);
+
+    const graph = page.getByRole("img", { name: /過去 1 年の保存: \d+ 回/ });
+    await expect(graph).toBeVisible();
+
+    // 53 週ぶんのマスがあり、マスの回数を足すと見出しの合計になる。
+    const counts = await graph
+      .locator("rect.cell")
+      .evaluateAll((cells) =>
+        cells.map((cell) => Number(cell.getAttribute("data-count")))
+      );
+    expect(counts.length).toBeGreaterThan(52 * 7);
+    const total = counts.reduce((sum, n) => sum + n, 0);
+    expect(total).toBeGreaterThan(0);
+    await expect(page.locator(".activity-total strong")).toHaveText(
+      String(total)
+    );
+  });
+
   test("大文字小文字の違う URL は正典へ 302", async ({ page }) => {
     // GitHub の login は大小を区別しない。同じ人に複数の URL を持たせない。
     const response = await page.goto("/@E2E-Author");

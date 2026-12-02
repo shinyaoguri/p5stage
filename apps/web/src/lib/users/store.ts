@@ -11,12 +11,15 @@ export interface PublicUser {
   readonly id: number;
   readonly login: string;
   readonly avatarUrl: string | null;
+  /** p5stage を初めて使った時刻 (ミリ秒)。プロフィールの「参加」に出す。 */
+  readonly createdAt: number;
 }
 
 interface UserRow {
   readonly id: number;
   readonly login: string;
   readonly avatar_url: string | null;
+  readonly created_at: number;
 }
 
 /**
@@ -37,7 +40,7 @@ export async function getUserByLogin(
 ): Promise<PublicUser | null> {
   const row = await db
     .prepare(
-      `SELECT id, login, avatar_url FROM users
+      `SELECT id, login, avatar_url, created_at FROM users
         WHERE login = ? COLLATE NOCASE
         ORDER BY updated_at DESC
         LIMIT 1`
@@ -46,5 +49,10 @@ export async function getUserByLogin(
     .first<UserRow>();
 
   if (row === null) return null;
-  return { id: row.id, login: row.login, avatarUrl: row.avatar_url };
+  return {
+    id: row.id,
+    login: row.login,
+    avatarUrl: row.avatar_url,
+    createdAt: row.created_at,
+  };
 }
