@@ -306,26 +306,10 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       # サーバ (両アプリの wrangler dev) の起動は playwright.config.ts が受け持つ。
-      #
-      # wrangler dev が E2E の途中で**プロセスごと落ちる**ことがある (#38)。原因は上流
-      # cloudflare/workers-sdk#14926 — miniflare が workerd を立て直しても wrangler が
-      # それに追随できず終了する。中身の無い `✘ [ERROR]` しか残らない。
-      #
-      # 一次の守りは playwright.config.ts の serve-with-restart (落ちたら立て直す)。
-      # ここはその上限に達した場合の受け皿で、サーバが死んだときだけ 1 度やり直す。
-      # テスト自体の失敗はやり直さない (揺れは Playwright の retries が受け持つ)。
-      # **どちらも #38 を隠しているだけ**で、上流が直るまで原因は残る。
-      - name: E2E (サーバが落ちたときだけやり直す)
+      # テストの揺れは Playwright の retries が受け持ち、ここではやり直さない。
+      - name: E2E
         if: steps.scope.outputs.run == 'true'
-        run: |
-          set -o pipefail
-          if npm run test:e2e 2>&1 | tee "$RUNNER_TEMP/e2e.log"; then exit 0; fi
-          if ! grep -q "ECONNREFUSED" "$RUNNER_TEMP/e2e.log"; then
-            echo "::error::E2E が落ちました (サーバの死亡ではなくテストの失敗です)"
-            exit 1
-          fi
-          echo "::warning::wrangler dev が落ちたので E2E をやり直します (#38)"
-          npm run test:e2e
+        run: npm run test:e2e
 
       # 画面の証跡 (e2e/screenshots.spec.ts)。
       #
