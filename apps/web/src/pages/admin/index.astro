@@ -1,9 +1,14 @@
 ---
 /**
- * 管理画面 (#166 / ADR 0025)。
+ * 管理画面 (#166 / ADR 0025、1 画面のダッシュボード — #200 / ADR 0034)。
  *
  * D1 から出せる**利用の数字**だけを出す。リクエスト数・エラー・R2 の CONTENT
  * バケットの容量・請求は Cloudflare のダッシュボードで見る (ここで作り直さない)。
+ *
+ * デスクトップでは、ヘッダーの下の画面全体を Grid で 4 つの面に分け、ページを
+ * スクロールしないで全部見えるようにする。グラフはサーバで描くインライン SVG で、
+ * クライアントの JS もグラフの描画ライブラリも使わない。生の数字は各面の
+ * 「数値で見る」に畳んで残す。
  *
  * 管理者でない人と未ログインの人には 404 を返す。「ここに何かある」とは教えない。
  * 応答はエッジにも載せない (`no-store`)。ヘッダーからのリンクも置かない。
@@ -12,26 +17,54 @@ import { env } from "cloudflare:workers";
 
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import { currentAdmin } from "../../lib/admin/access";
-import { formatBytes, formatPercent, intensity } from "../../lib/admin/format";
+import {
+  areaPath,
+  barLayout,
+  dailyIncrements,
+  delta,
+  linePath,
+  scalePoints,
+  usageLevel,
+  usageRatio,
+  type DayValue,
+} from "../../lib/admin/chart";
+import {
+  formatBytes,
+  formatPercent,
+  formatSigned,
+  intensity,
+} from "../../lib/admin/format";
 import {
   readOverview,
   recentDailyStats,
   recentRevisionTimes,
   topStorageUsers,
+  type DailyStats,
 } from "../../lib/admin/store";
-import { countByWeekHour, daysAgo } from "../../lib/admin/time";
+import {
+  countByWeekHour,
+  daysAgo,
+  jstDayKey,
+  nextDayKey,
+} from "../../lib/admin/time";
 
 export const prerender = false;
 
-/** ユーザー別容量の表に並べる人数。 */
+/** ユーザー別容量に並べる人数。入りきらない分は面の中でスクロールする。 */
 const STORAGE_LIMIT = 20;
-/** 推移の表に並べる日数。 */
-const DAILY_LIMIT = 30;
+/** 推移に並べる日数。増分を 30 日分出すため、行は 1 日多く読む。 */
+const DAILY_DAYS = 30;
 /** 曜日 × 時の表が数える期間 (日)。 */
 const ACTIVITY_DAYS = 30;
+/** タイルの「何日前と比べるか」。 */
+const COMPARE_DAYS = 7;
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+
+/** スパークラインと棒グラフの viewBox。CSS で面いっぱいに伸ばす。 */
+const SPARK = { width: 120, height: 28 };
+const FACET = { width: 300, height: 100 };
 
 Astro.response.headers.set("Cache-Control", "no-store");
 
@@ -44,52 +77,175 @@ if (admin === null) {
   });
 }
 
-const [overview, times, storage, daily] = await Promise.all([
+const [overview, times, storage, newestFirst] = await Promise.all([
   readOverview(env.DB, now),
   recentRevisionTimes(env.DB, daysAgo(now, ACTIVITY_DAYS)),
   topStorageUsers(env.DB, STORAGE_LIMIT),
-  recentDailyStats(env.DB, DAILY_LIMIT),
+  recentDailyStats(env.DB, DAILY_DAYS + 1),
 ]);
+
+/** グラフは左が古い。表は新しい日を上にしたいので、両方の並びを持つ。 */
+const daily = [...newestFirst].reverse();
+const dailyTable = newestFirst.slice(0, DAILY_DAYS);
+const compareRow = daily.find(
+  (row) => row.day === jstDayKey(daysAgo(now, COMPARE_DAYS))
+);
 
 const grid = countByWeekHour(times);
 const gridMax = Math.max(0, ...grid.flat());
+
+type Pick = (row: DailyStats) => number;
+
+/** 推移の目盛りの左端の日 (最後の日から `DAILY_DAYS - 1` 日前)。 */
+function firstDayOfWindow(lastDay: string): string {
+  return jstDayKey(
+    daysAgo(Date.parse(`${lastDay}T00:00:00+09:00`), DAILY_DAYS - 1)
+  );
+}
+
+/** スパークラインの線・面・最後の点。 */
+function spark(pick: Pick) {
+  const points = scalePoints(
+    daily.slice(-DAILY_DAYS).map(pick),
+    SPARK.width,
+    SPARK.height,
+    2,
+    DAILY_DAYS
+  );
+  return { line: linePath(points), area: areaPath(points, SPARK.height) };
+}
 
 const tiles = [
   {
     key: "users",
     label: "ユーザー",
-    value: overview.users.toLocaleString("ja-JP"),
+    value: overview.users,
+    format: (value: number) => value.toLocaleString("ja-JP"),
+    pick: ((row) => row.users) satisfies Pick,
     note: `新規 7 日 ${overview.newUsers7d} / 30 日 ${overview.newUsers30d}`,
   },
   {
     key: "active",
     label: "アクティブな作者",
-    value: overview.activeAuthors7d.toLocaleString("ja-JP"),
+    value: overview.activeAuthors7d,
+    format: (value: number) => value.toLocaleString("ja-JP"),
+    pick: ((row) => row.activeAuthors7d) satisfies Pick,
     note: `直近 7 日 (30 日では ${overview.activeAuthors30d})`,
   },
   {
     key: "sketches",
     label: "作品",
-    value: overview.sketches.toLocaleString("ja-JP"),
+    value: overview.sketches,
+    format: (value: number) => value.toLocaleString("ja-JP"),
+    pick: ((row) => row.sketches) satisfies Pick,
     note: `公開 ${overview.publicSketches} / 限定公開 ${overview.unlistedSketches}`,
   },
   {
     key: "revisions",
     label: "版の写し",
-    value: overview.revisions.toLocaleString("ja-JP"),
+    value: overview.revisions,
+    format: (value: number) => value.toLocaleString("ja-JP"),
+    pick: ((row) => row.revisions) satisfies Pick,
     note: "gist_revisions の行数",
   },
   {
     key: "blobs",
     label: "アセット",
-    value: formatBytes(overview.blobBytes),
+    value: overview.blobBytes,
+    format: formatBytes,
+    pick: ((row) => row.blobBytes) satisfies Pick,
     note: `${overview.blobs} 個 / うち回収待ち ${formatBytes(overview.orphanBytes)}`,
   },
+].map((tile) => ({
+  ...tile,
+  delta: delta(tile.value, compareRow ? tile.pick(compareRow) : undefined),
+  spark: spark(tile.pick),
+}));
+
+const ARROWS = { up: "▲", down: "▼", flat: "―" } as const;
+
+/** 推移の面の 1 枚。棒は 1 日ごとの増分、線は水準そのもの。 */
+function facet(
+  key: string,
+  label: string,
+  kind: "bar" | "line",
+  pick: Pick,
+  format: (value: number) => string = (value) => value.toLocaleString("ja-JP")
+) {
+  const days: DayValue[] =
+    kind === "bar"
+      ? dailyIncrements(daily, pick, nextDayKey)
+      : daily.map((row) => ({ day: row.day, value: pick(row) }));
+  // 記録が 30 日分に満たなくても目盛りは 30 日分に固定し、右詰めで置く
+  // (1 日分の棒が枠いっぱいに広がらないように)。足りない日は `null`。
+  const recent = days.slice(-DAILY_DAYS);
+  const shown: (DayValue | null)[] = [
+    ...new Array<null>(DAILY_DAYS - recent.length).fill(null),
+    ...recent,
+  ];
+  const values = shown.map((day) => day?.value ?? null);
+  const present = values.filter((value): value is number => value !== null);
+  const layout = barLayout(values, FACET.width, FACET.height, 2);
+  const points = scalePoints(
+    present.length === recent.length ? present : [],
+    FACET.width,
+    FACET.height,
+    4,
+    DAILY_DAYS
+  );
+  const lastDay = recent[recent.length - 1]?.day;
+  const latest = recent[recent.length - 1]?.value ?? null;
+  return {
+    key,
+    label,
+    kind,
+    shown,
+    layout,
+    line: linePath(points),
+    area: areaPath(points, FACET.height),
+    format,
+    latest: latest === null ? "—" : format(latest),
+    total:
+      kind === "bar" && present.length > 0
+        ? format(present.reduce((sum, value) => sum + value, 0))
+        : null,
+    max: present.length > 0 ? format(Math.max(...present)) : "—",
+    first: lastDay === undefined ? "" : firstDayOfWindow(lastDay).slice(5),
+    last: lastDay?.slice(5) ?? "",
+  };
+}
+
+const facets = [
+  facet("new-users", "新規ユーザー / 日", "bar", (row) => row.users),
+  facet("new-sketches", "新しい作品 / 日", "bar", (row) => row.sketches),
+  facet("saves", "保存 (版の写し) / 日", "bar", (row) => row.revisions),
+  facet(
+    "active",
+    "アクティブな作者 (7 日)",
+    "line",
+    (row) => row.activeAuthors7d
+  ),
 ];
+
+const LEVEL_LABEL = { ok: "", warn: "⚠ 注意", over: "⛔ 超過" } as const;
+const storageRows = storage.map((user) => {
+  const level = usageLevel(user.bytes, user.quotaBytes);
+  return {
+    ...user,
+    level,
+    levelLabel: LEVEL_LABEL[level],
+    ratio: usageRatio(user.bytes, user.quotaBytes),
+    percent: formatPercent(user.bytes, user.quotaBytes),
+  };
+});
+const storageAlerts = storageRows.filter((row) => row.level !== "ok").length;
+
+/** 凡例の濃淡の段 (少ない → 多い)。 */
+const LEGEND_STEPS = [0.15, 0.4, 0.65, 0.9];
 ---
 
 <SiteLayout title="管理 | p5stage" noindex={true}>
-  <main>
+  <main class="admin">
     <header class="admin-header">
       <h1>管理</h1>
       <p class="note">
@@ -98,25 +254,196 @@ const tiles = [
       </p>
     </header>
 
-    <section aria-labelledby="overview-heading">
-      <h2 id="overview-heading">いまの値</h2>
+    <section class="kpis" aria-labelledby="overview-heading">
+      <h2 id="overview-heading" class="sr-only">
+        いまの値
+      </h2>
       <dl class="tiles">
         {tiles.map((tile) => (
           <div class="tile" data-metric={tile.key}>
             <dt>{tile.label}</dt>
-            <dd class="value">{tile.value}</dd>
+            <dd class="value">{tile.format(tile.value)}</dd>
+            <dd class="tile-delta" data-direction={tile.delta?.direction}>
+              {tile.delta === null ? (
+                <span class="muted">{COMPARE_DAYS} 日前の記録なし</span>
+              ) : (
+                <>
+                  <span aria-hidden="true">{ARROWS[tile.delta.direction]}</span>
+                  {formatSigned(tile.delta.diff, tile.format)}
+                  <span class="muted"> / {COMPARE_DAYS} 日前比</span>
+                </>
+              )}
+            </dd>
+            <dd class="tile-spark" aria-hidden="true">
+              {tile.spark.line !== "" && (
+                <svg
+                  viewBox={`0 0 ${SPARK.width} ${SPARK.height}`}
+                  preserveAspectRatio="none"
+                >
+                  <path class="spark-area" d={tile.spark.area} />
+                  <path
+                    class="spark-line"
+                    d={tile.spark.line}
+                    vector-effect="non-scaling-stroke"
+                  />
+                </svg>
+              )}
+            </dd>
             <dd class="tile-note">{tile.note}</dd>
           </div>
         ))}
       </dl>
     </section>
 
-    <section aria-labelledby="activity-heading">
-      <h2 id="activity-heading">保存の時間帯 (直近 {ACTIVITY_DAYS} 日・JST)</h2>
-      <p class="note">
-        版の写しが増えた時刻を曜日 × 時で数えたもの。合計 {times.length} 件。
-      </p>
-      <div class="scroll">
+    <section class="panel trend" aria-labelledby="daily-heading">
+      <div class="panel-head">
+        <h2 id="daily-heading">推移 (直近 {DAILY_DAYS} 日)</h2>
+        <p class="note">日次の Cron が 1 日 1 行書く (JST の日付)。</p>
+      </div>
+      {daily.length < 2 ? (
+        <p class="empty">
+          記録が 2 日分たまると出ます (最初の Cron の翌日から)。
+        </p>
+      ) : (
+        <div class="facets">
+          {facets.map((item) => (
+            <figure class="facet" data-facet={item.key}>
+              <figcaption>
+                <span class="facet-label">{item.label}</span>
+                <span class="facet-latest">
+                  {item.latest}
+                  {item.total !== null && (
+                    <span class="muted"> · 計 {item.total}</span>
+                  )}
+                </span>
+              </figcaption>
+              <div class="facet-plot">
+                <svg
+                  viewBox={`0 0 ${FACET.width} ${FACET.height}`}
+                  preserveAspectRatio="none"
+                  role="img"
+                  aria-label={`${item.label}、${item.first} から ${item.last}`}
+                >
+                  <line
+                    class="baseline"
+                    x1="0"
+                    x2={FACET.width}
+                    y1={
+                      item.kind === "bar" ? item.layout.baseline : FACET.height
+                    }
+                    y2={
+                      item.kind === "bar" ? item.layout.baseline : FACET.height
+                    }
+                    vector-effect="non-scaling-stroke"
+                  />
+                  {item.kind === "bar" ? (
+                    item.layout.bars.map(
+                      (bar) =>
+                        bar !== null && (
+                          <rect
+                            class="bar"
+                            x={bar.x}
+                            y={bar.y}
+                            width={bar.width}
+                            height={bar.height}
+                          />
+                        )
+                    )
+                  ) : (
+                    <>
+                      <path class="line-area" d={item.area} />
+                      <path
+                        class="line"
+                        d={item.line}
+                        vector-effect="non-scaling-stroke"
+                      />
+                    </>
+                  )}
+                  {item.shown.map(
+                    (day, index) =>
+                      day !== null && (
+                        <rect
+                          class="hit"
+                          x={index * (FACET.width / item.shown.length)}
+                          y="0"
+                          width={FACET.width / item.shown.length}
+                          height={FACET.height}
+                        >
+                          <title>
+                          {day.day}:{" "}
+                          {day.value === null ? "記録なし" : item.format(day.value)}
+                        </title>
+                        </rect>
+                      )
+                  )}
+                </svg>
+              </div>
+              <div class="facet-axis muted" aria-hidden="true">
+                <span>{item.first}</span>
+                <span>最大 {item.max}</span>
+                <span>{item.last}</span>
+              </div>
+            </figure>
+          ))}
+        </div>
+      )}
+      {dailyTable.length > 0 && (
+        <details class="raw">
+          <summary>数値で見る</summary>
+          <div class="raw-body">
+            <table id="daily">
+              <thead>
+                <tr>
+                  <th scope="col">日付</th>
+                  <th scope="col" class="num">
+                    ユーザー
+                  </th>
+                  <th scope="col" class="num">
+                    アクティブ (7 日)
+                  </th>
+                  <th scope="col" class="num">
+                    作品
+                  </th>
+                  <th scope="col" class="num">
+                    版の写し
+                  </th>
+                  <th scope="col" class="num">
+                    アセット
+                  </th>
+                  <th scope="col" class="num">
+                    回収待ち
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {dailyTable.map((row) => (
+                  <tr>
+                    <th scope="row">{row.day}</th>
+                    <td class="num">{row.users}</td>
+                    <td class="num">{row.activeAuthors7d}</td>
+                    <td class="num">{row.sketches}</td>
+                    <td class="num">{row.revisions}</td>
+                    <td class="num">{formatBytes(row.blobBytes)}</td>
+                    <td class="num">{formatBytes(row.orphanBytes)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+    </section>
+
+    <section class="panel activity" aria-labelledby="activity-heading">
+      <div class="panel-head">
+        <h2 id="activity-heading">
+          保存の時間帯 (直近 {ACTIVITY_DAYS} 日・JST)
+        </h2>
+        <p class="note">
+          版の写しが増えた時刻を曜日 × 時で数えたもの。合計 {times.length} 件。
+        </p>
+      </div>
+      <div class="heatmap-wrap">
         <table class="heatmap" id="activity">
           <thead>
             <tr>
@@ -124,7 +451,11 @@ const tiles = [
                 <span class="sr-only">曜日</span>
               </th>
               {HOURS.map((hour) => (
-                <th scope="col">{hour}</th>
+                <th scope="col">
+                  <span class:list={{ "hour-minor": hour % 3 !== 0 }}>
+                    {hour}
+                  </span>
+                </th>
               ))}
             </tr>
           </thead>
@@ -134,10 +465,11 @@ const tiles = [
                 <th scope="row">{WEEKDAYS[weekday]}</th>
                 {row.map((value, hour) => (
                   <td
+                    data-count={value}
                     style={`--level: ${intensity(value, gridMax)}`}
                     title={`${WEEKDAYS[weekday]} ${hour} 時: ${value} 件`}
                   >
-                    {value > 0 ? value : ""}
+                    <span class="sr-only">{value}</span>
                   </td>
                 ))}
               </tr>
@@ -145,144 +477,170 @@ const tiles = [
           </tbody>
         </table>
       </div>
+      <div class="legend muted" aria-hidden="true">
+        <span>0</span>
+        <span class="legend-swatch" style="--level: 0"></span>
+        {LEGEND_STEPS.map((level) => (
+          <span class="legend-swatch" style={`--level: ${level}`} />
+        ))}
+        <span>最大 {gridMax} 件</span>
+      </div>
     </section>
 
-    <section aria-labelledby="storage-heading">
-      <h2 id="storage-heading">ユーザー別の容量 (上位 {STORAGE_LIMIT} 人)</h2>
-      <p class="note">
-        所有で数える (同じ実体を 2 人が持てば 2 人とも満額 — ADR 0003)。
-      </p>
-      {storage.length === 0 ? (
+    <section class="panel storage" aria-labelledby="storage-heading">
+      <div class="panel-head">
+        <h2 id="storage-heading">ユーザー別の容量 (上位 {STORAGE_LIMIT} 人)</h2>
+        <p class="note">
+          所有で数える (同じ実体を 2 人が持てば 2 人とも満額 — ADR 0003)。
+          {storageAlerts > 0 && (
+            <strong>上限に近い人 {storageAlerts} 人。</strong>
+          )}
+        </p>
+      </div>
+      {storageRows.length === 0 ? (
         <p class="empty">アセットを持っている人はまだいません。</p>
       ) : (
-        <div class="scroll">
-          <table id="storage">
-            <thead>
-              <tr>
-                <th scope="col">ユーザー</th>
-                <th scope="col" class="num">
-                  個数
-                </th>
-                <th scope="col" class="num">
-                  容量
-                </th>
-                <th scope="col" class="num">
-                  上限
-                </th>
-                <th scope="col" class="num">
-                  使用率
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {storage.map((user) => (
-                <tr>
-                  <td>
-                    <a href={`/@${user.login}`}>{user.login}</a>
-                  </td>
-                  <td class="num">{user.blobs}</td>
-                  <td class="num">{formatBytes(user.bytes)}</td>
-                  <td class="num">{formatBytes(user.quotaBytes)}</td>
-                  <td class="num">
-                    {formatPercent(user.bytes, user.quotaBytes)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-
-    <section aria-labelledby="daily-heading">
-      <h2 id="daily-heading">推移 (直近 {DAILY_LIMIT} 日)</h2>
-      <p class="note">日次の Cron が 1 日 1 行書く (JST の日付)。</p>
-      {daily.length === 0 ? (
-        <p class="empty">まだ記録がありません。最初の Cron の後に出ます。</p>
-      ) : (
-        <div class="scroll">
-          <table id="daily">
-            <thead>
-              <tr>
-                <th scope="col">日付</th>
-                <th scope="col" class="num">
-                  ユーザー
-                </th>
-                <th scope="col" class="num">
-                  アクティブ (7 日)
-                </th>
-                <th scope="col" class="num">
-                  作品
-                </th>
-                <th scope="col" class="num">
-                  版の写し
-                </th>
-                <th scope="col" class="num">
-                  アセット
-                </th>
-                <th scope="col" class="num">
-                  回収待ち
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {daily.map((row) => (
-                <tr>
-                  <th scope="row">{row.day}</th>
-                  <td class="num">{row.users}</td>
-                  <td class="num">{row.activeAuthors7d}</td>
-                  <td class="num">{row.sketches}</td>
-                  <td class="num">{row.revisions}</td>
-                  <td class="num">{formatBytes(row.blobBytes)}</td>
-                  <td class="num">{formatBytes(row.orphanBytes)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <ol class="usage-list">
+            {storageRows.map((user) => (
+              <li class="usage" data-level={user.level}>
+                <div class="usage-head">
+                  <a href={`/@${user.login}`}>{user.login}</a>
+                  <span class="usage-amount">
+                    {user.levelLabel !== "" && (
+                      <span class="usage-flag">{user.levelLabel}</span>
+                    )}
+                    {formatBytes(user.bytes)}
+                    <span class="muted">
+                      {" "}
+                      / {formatBytes(user.quotaBytes)} · {user.percent}
+                    </span>
+                  </span>
+                </div>
+                <div class="meter" aria-hidden="true">
+                  <span
+                    class="meter-fill"
+                    style={`width: ${(user.ratio * 100).toFixed(1)}%`}
+                  />
+                </div>
+              </li>
+            ))}
+          </ol>
+          <details class="raw">
+            <summary>数値で見る</summary>
+            <div class="raw-body">
+              <table id="storage">
+                <thead>
+                  <tr>
+                    <th scope="col">ユーザー</th>
+                    <th scope="col" class="num">
+                      個数
+                    </th>
+                    <th scope="col" class="num">
+                      容量
+                    </th>
+                    <th scope="col" class="num">
+                      上限
+                    </th>
+                    <th scope="col" class="num">
+                      使用率
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {storageRows.map((user) => (
+                    <tr>
+                      <td>
+                        <a href={`/@${user.login}`}>{user.login}</a>
+                      </td>
+                      <td class="num">{user.blobs}</td>
+                      <td class="num">{formatBytes(user.bytes)}</td>
+                      <td class="num">{formatBytes(user.quotaBytes)}</td>
+                      <td class="num">{user.percent}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </>
       )}
     </section>
   </main>
 </SiteLayout>
 
 <style>
-  main {
-    max-width: var(--page-max-width);
-    margin: 0 auto;
-    padding: 1.5rem var(--page-gutter) 4rem;
+  .admin {
+    /* 状態の色 (容量の注意・超過)。系列の色とは分け、必ず文字の印と組で出す。 */
+    --status-warn: #fbb315;
+    --status-over: #dc3c3d;
+    --line: color-mix(in srgb, var(--fg) 12%, transparent);
+    --track: color-mix(in srgb, var(--fg) 8%, transparent);
+
+    display: grid;
+    gap: 0.75rem;
+    padding: 1rem var(--page-gutter) 2rem;
   }
 
   h1 {
     margin: 0;
-    font-size: 1.25rem;
+    font-size: 1.125rem;
   }
 
   h2 {
-    margin: 2.5rem 0 0.5rem;
-    font-size: 1rem;
+    margin: 0;
+    font-size: 0.9375rem;
+  }
+
+  .admin-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    align-items: baseline;
   }
 
   .note,
   .empty {
-    margin: 0.25rem 0 1rem;
+    margin: 0;
     color: var(--muted);
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
   }
+
+  .note strong {
+    color: var(--fg);
+    font-weight: 600;
+  }
+
+  .muted {
+    color: var(--muted);
+  }
+
+  /* ---- KPI ---- */
 
   .tiles {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
     gap: 0.75rem;
     margin: 0;
   }
 
   .tile {
-    padding: 0.75rem 1rem;
-    border: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 40%;
+    grid-template-areas:
+      "label spark"
+      "value spark"
+      "delta spark"
+      "note  note";
+    column-gap: 0.75rem;
+    padding: 0.625rem 0.875rem;
+    border: 1px solid var(--line);
     border-radius: 0.5rem;
+    line-height: 1.4;
   }
 
   .tile dt {
+    grid-area: label;
     color: var(--muted);
     font-size: 0.8125rem;
   }
@@ -292,57 +650,314 @@ const tiles = [
   }
 
   .value {
-    font-size: 1.5rem;
+    grid-area: value;
+    font-size: 1.625rem;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
 
+  .tile-delta {
+    grid-area: delta;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tile-spark {
+    grid-area: spark;
+    align-self: center;
+    height: 2.5rem;
+  }
+
+  .tile-spark svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  .spark-area {
+    fill: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+
+  .spark-line {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-linejoin: round;
+  }
+
   .tile-note {
+    grid-area: note;
+    margin-top: 0.25rem;
     color: var(--muted);
     font-size: 0.75rem;
   }
 
-  /* 表が画面より広いときは表だけを横に流す (ページ全体を横に揺らさない)。 */
-  .scroll {
-    overflow-x: auto;
+  /* ---- 面 ---- */
+
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0.75rem 0.875rem;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+  }
+
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.75rem;
+    align-items: baseline;
+  }
+
+  /* ---- 推移 ---- */
+
+  .facets {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem 1.25rem;
+  }
+
+  .facet {
+    display: flex;
+    flex-direction: column;
+    min-height: 7rem;
+    margin: 0;
+  }
+
+  .facet figcaption {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .facet-label {
+    color: var(--muted);
+  }
+
+  .facet-latest {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .facet-plot {
+    position: relative;
+    flex: 1;
+    min-height: 3rem;
+    margin-top: 0.25rem;
+  }
+
+  .facet-plot svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .baseline {
+    stroke: var(--line);
+    stroke-width: 1;
+  }
+
+  .bar {
+    fill: var(--accent);
+  }
+
+  .line {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-linejoin: round;
+  }
+
+  .line-area {
+    fill: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+
+  /* ホバーの当たり判定。見た目は出さず、乗った日だけ薄く照らす。 */
+  .hit {
+    fill: transparent;
+  }
+
+  .hit:hover {
+    fill: color-mix(in srgb, var(--fg) 8%, transparent);
+  }
+
+  .facet-axis {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.6875rem;
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- 生の数字 ---- */
+
+  .raw summary {
+    color: var(--muted);
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+
+  .raw-body {
+    overflow: auto;
+    max-height: 16rem;
   }
 
   table {
     border-collapse: collapse;
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
     font-variant-numeric: tabular-nums;
   }
 
-  th,
-  td {
-    padding: 0.375rem 0.75rem;
-    border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
+  .raw th,
+  .raw td {
+    padding: 0.25rem 0.625rem;
+    border-bottom: 1px solid var(--line);
     text-align: left;
     white-space: nowrap;
+  }
+
+  .raw thead th {
+    position: sticky;
+    top: 0;
+    background: var(--bg);
   }
 
   .num {
     text-align: right;
   }
 
-  td a {
+  td a,
+  .usage a {
     color: var(--accent);
   }
 
-  .heatmap th,
-  .heatmap td {
-    padding: 0.25rem;
-    min-width: 1.75rem;
-    border: 0;
+  /* ---- 曜日 × 時 ---- */
+
+  .heatmap-wrap {
+    overflow-x: auto;
+  }
+
+  .heatmap {
+    width: 100%;
+    min-width: 32rem;
+    line-height: 1;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 2px;
+  }
+
+  .heatmap th {
+    padding: 0;
+    color: var(--muted);
+    font-size: 0.6875rem;
+    font-weight: 400;
     text-align: center;
-    font-size: 0.75rem;
+  }
+
+  .heatmap thead th:first-child {
+    width: 1.5rem;
   }
 
   .heatmap td {
+    height: 1.5rem;
+    padding: 0;
+    border-radius: 2px;
     background: color-mix(
       in srgb,
       var(--accent) calc(var(--level) * 100%),
-      transparent
+      var(--track)
     );
+  }
+
+  .heatmap td:hover {
+    outline: 2px solid var(--fg);
+    outline-offset: -1px;
+  }
+
+  .hour-minor {
+    visibility: hidden;
+  }
+
+  .legend {
+    display: flex;
+    gap: 0.25rem;
+    align-items: center;
+    justify-content: flex-end;
+    font-size: 0.6875rem;
+  }
+
+  .legend-swatch {
+    width: 0.875rem;
+    height: 0.875rem;
+    border-radius: 2px;
+    background: color-mix(
+      in srgb,
+      var(--accent) calc(var(--level) * 100%),
+      var(--track)
+    );
+  }
+
+  /* ---- 容量 ---- */
+
+  .usage-list {
+    display: grid;
+    gap: 0.625rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .usage-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .usage-head a {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .usage-amount {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .usage-flag {
+    margin-right: 0.375rem;
+    font-weight: 600;
+  }
+
+  .meter {
+    height: 0.375rem;
+    margin-top: 0.25rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--track);
+  }
+
+  .meter-fill {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    /* 平常は無彩色。色は「注意」「超過」の時だけ使い、目がそこへ行くようにする。 */
+    background: color-mix(in srgb, var(--fg) 45%, transparent);
+  }
+
+  .usage[data-level="warn"] .meter-fill {
+    background: var(--status-warn);
+  }
+
+  .usage[data-level="over"] .meter-fill {
+    background: var(--status-over);
   }
 
   .sr-only {
@@ -354,5 +969,129 @@ const tiles = [
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  /* 狭い画面では推移の面を 1 列にする (2 列だと見出しが折り返して潰れる)。 */
+  @media (max-width: 40rem) {
+    .facets {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .tile {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        "label"
+        "value"
+        "delta"
+        "spark"
+        "note";
+    }
+
+    .tile-spark {
+      height: 1.5rem;
+    }
+  }
+
+  /* ---- 1 画面に収める (デスクトップ) ----
+     body を縦の flex にし、ヘッダーの残りを main が埋める。管理画面のときだけ当てる。 */
+  @media (min-width: 64rem) and (min-height: 40rem) {
+    :global(body:has(main.admin)) {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    .admin {
+      flex: 1;
+      min-height: 0;
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+      grid-template-rows: auto auto minmax(0, 1.25fr) minmax(0, 1fr);
+      grid-template-areas:
+        "head     head"
+        "kpis     kpis"
+        "trend    storage"
+        "activity storage";
+      padding-bottom: 1rem;
+    }
+
+    .admin-header {
+      grid-area: head;
+    }
+
+    .kpis {
+      grid-area: kpis;
+    }
+
+    .trend {
+      grid-area: trend;
+    }
+
+    .activity {
+      grid-area: activity;
+    }
+
+    .storage {
+      grid-area: storage;
+    }
+
+    .panel {
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .facets {
+      flex: 1;
+      min-height: 0;
+      grid-template-rows: repeat(2, minmax(0, 1fr));
+    }
+
+    .facet {
+      min-height: 0;
+    }
+
+    /* 生の数字を開いたら、グラフの代わりに面の中で表を流す。 */
+    .raw[open] {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .trend:has(.raw[open]) .facets {
+      display: none;
+    }
+
+    .storage:has(.raw[open]) .usage-list {
+      display: none;
+    }
+
+    .raw[open] .raw-body {
+      flex: 1;
+      max-height: none;
+    }
+
+    .usage-list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      align-content: start;
+      padding-right: 0.25rem;
+    }
+
+    .heatmap-wrap {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .heatmap {
+      height: 100%;
+      min-width: 0;
+    }
+
+    .heatmap td {
+      height: auto;
+    }
   }
 </style>

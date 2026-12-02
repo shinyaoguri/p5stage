@@ -52,7 +52,10 @@ const SHOTS = [
   { file: "05-sketch-page.png", caption: "作品ページ" },
   { file: "06-home.png", caption: "トップ (1440)" },
   { file: "07-home-narrow.png", caption: "トップ (390)" },
-  { file: "08-admin.png", caption: "管理画面 (/admin)" },
+  {
+    file: "08-admin.png",
+    caption: "管理画面 (1280×800 — 1 画面に収める。スクロールなし)",
+  },
   { file: "09-sketch-info.png", caption: "作品の情報 (説明とタグ)" },
   {
     file: "10-interact.png",
@@ -68,6 +71,7 @@ const SHOTS = [
     caption: "ユーザーページ (1280 — 左にプロフィール・右に活動と作品)",
   },
   { file: "14-user-narrow.png", caption: "ユーザーページ (390 — 縦に積む)" },
+  { file: "15-admin-narrow.png", caption: "管理画面 (390 — 縦に積む)" },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -160,7 +164,7 @@ test.describe("画面の証跡 @shots", () => {
 
   test("管理画面 @shots", async ({ page }) => {
     // 数字が 0 ばかりの画面では表の濃淡が読めないので、1 つ保存してから撮る。
-    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await login(page);
     await saveNewSketch(page, "tidal-glow-z2w", "public");
@@ -168,7 +172,15 @@ test.describe("画面の証跡 @shots", () => {
     await page.goto("/admin");
     await expect(page.locator("#activity")).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/08-admin.png`, fullPage: true });
+    // 1 画面に収まることが見どころなので、ページ全体ではなく画面の分だけ撮る。
+    await page.screenshot({ path: `${OUT}/08-admin.png` });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/15-admin-narrow.png`,
+      fullPage: true,
+    });
   });
 
   test("作品の情報 @shots", async ({ page }) => {

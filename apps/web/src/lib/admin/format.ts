@@ -31,3 +31,15 @@ export function intensity(value: number, max: number): number {
   if (value <= 0 || max <= 0) return 0;
   return Math.min(1, value / max);
 }
+
+/**
+ * 増減を符号付きで書く (`+3` / `−2` / `±0`)。値の書式は `format` に任せる
+ * (容量なら `formatBytes`)。負の符号は読みやすい全角幅のマイナス (U+2212) にする。
+ */
+export function formatSigned(
+  diff: number,
+  format: (value: number) => string = (value) => value.toLocaleString("ja-JP")
+): string {
+  if (diff === 0) return `±${format(0)}`;
+  return `${diff > 0 ? "+" : "−"}${format(Math.abs(diff))}`;
+}
