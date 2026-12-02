@@ -6,9 +6,11 @@
  * 書く操作なのでエディタに残している。スケッチを操作したいときは、このモードで
  * エディタを一時的に退ける。
  *
- * - 入り方・戻り方: 操作列のボタンと ⌘/Ctrl + `\` (JIS は ¥)。入るのも戻るのも同じ
- * - 見せ方: 透過エディタは薄く残し (クリックは下へ通す)、上端に帯を出す。帯にも
- *   戻るボタンを置く (古いランナーで中継が効かないときの逃げ道にもなる)
+ * - 入り方・戻り方: 操作列の「編集 / 操作」の切り替えと ⌘/Ctrl + `\` (JIS は ¥)。
+ *   切り替えは**押した側のモードへ移る** (今いる側を押しても何も起きない)。近道は
+ *   入るのも戻るのも同じキー
+ * - 見せ方: 透過エディタは薄く残し (クリックは下へ通す)、画面の縁に差し色の枠を
+ *   出す。文言の帯は出さない — コードに重なり、戻る口が 2 つに割れるため
  * - 入ったらスケッチへフォーカスを渡す。戻ったらエディタへ返す
  *
  * 状態の正本はこのクラスで、画面には `html[data-interact]` として出す (見た目は
@@ -18,7 +20,7 @@
 
 import "../../styles/interact-mode.css";
 
-import { makeToolbarButton, setToolbarButtonLabel } from "../ui/toolbar-button";
+import { makeToolbarButton } from "../ui/toolbar-button";
 
 export interface InteractModeOptions {
   /** 入った。スケッチへフォーカスを渡す。 */
@@ -32,52 +34,40 @@ function shortcutLabel(): string {
   return navigator.userAgent.includes("Macintosh") ? "⌘\\" : "Ctrl+\\";
 }
 
-const ENTER_LABEL = "スケッチを操作する";
-const EXIT_LABEL = "編集に戻る";
-
 export class InteractMode {
   readonly #options: InteractModeOptions;
-  readonly #button: HTMLButtonElement;
-  readonly #band: HTMLElement;
+  readonly #editButton: HTMLButtonElement;
+  readonly #interactButton: HTMLButtonElement;
   #active = false;
 
-  constructor(
-    buttonHost: HTMLElement,
-    bandHost: HTMLElement,
-    options: InteractModeOptions
-  ) {
+  constructor(host: HTMLElement, options: InteractModeOptions) {
     this.#options = options;
     const keys = shortcutLabel();
 
-    this.#button = makeToolbarButton({
-      id: "interact",
-      icon: "pointer",
-      label: `${ENTER_LABEL} (${keys})`,
-      onClick: () => this.toggle(),
+    // 2 つで 1 つの切り替え。どちらも他の操作列ボタンと同じ見た目に乗せ、
+    // 選ばれている側を押下表示 (`.is-active`) にする。
+    const group = document.createElement("div");
+    group.className = "mode-switch";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", "モード");
+
+    this.#editButton = makeToolbarButton({
+      id: "mode-edit",
+      icon: "code",
+      label: `コードを編集する (${keys})`,
+      onClick: () => this.exit(),
     });
-    this.#button.setAttribute("aria-pressed", "false");
-    buttonHost.appendChild(this.#button);
+    this.#interactButton = makeToolbarButton({
+      id: "mode-interact",
+      icon: "pointer",
+      label: `スケッチを操作する (${keys})`,
+      onClick: () => this.enter(),
+    });
 
-    this.#band = document.createElement("div");
-    this.#band.className = "interact-band";
-    this.#band.id = "interact-band";
-    this.#band.setAttribute("role", "status");
-    this.#band.hidden = true;
-
-    const message = document.createElement("p");
-    message.className = "interact-band-message";
-    message.textContent = `操作モード — スケッチをクリック・キーで操作できます。${keys} で編集に戻る`;
-
-    const exit = document.createElement("button");
-    exit.type = "button";
-    exit.className = "interact-band-action";
-    exit.id = "interact-exit";
-    exit.textContent = EXIT_LABEL;
-    exit.addEventListener("click", () => this.exit());
-
-    this.#band.appendChild(message);
-    this.#band.appendChild(exit);
-    bandHost.appendChild(this.#band);
+    group.appendChild(this.#editButton);
+    group.appendChild(this.#interactButton);
+    host.appendChild(group);
+    this.#render(false);
   }
 
   get active(): boolean {
@@ -104,12 +94,12 @@ export class InteractMode {
   #render(active: boolean): void {
     this.#active = active;
     document.documentElement.dataset.interact = String(active);
-    this.#band.hidden = !active;
-    this.#button.setAttribute("aria-pressed", String(active));
-    this.#button.classList.toggle("is-active", active);
-    setToolbarButtonLabel(
-      this.#button,
-      `${active ? EXIT_LABEL : ENTER_LABEL} (${shortcutLabel()})`
-    );
+    for (const [button, selected] of [
+      [this.#editButton, !active],
+      [this.#interactButton, active],
+    ] as const) {
+      button.setAttribute("aria-pressed", String(selected));
+      button.classList.toggle("is-active", selected);
+    }
   }
 }

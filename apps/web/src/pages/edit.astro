@@ -70,7 +70,7 @@ try {
             残る文字は 2 種類だけで、どちらも常時は出ない — ホバーの文面と、
             支援技術にだけ渡す状態 (色とドットは読み上げられないため)。
 
-            **常時出るのは保存・操作モード・全画面・アカウントの 4 つ**。設定はアカウント
+            **常時出るのは保存・編集と操作の切り替え・全画面・アカウント**。設定はアカウント
             メニューへ畳んだ (#87 の段階 5)。ここは投影されている画面の隅なので、
             残すのは「今すぐ押す口」に限る。 */}
       <div class="chrome">
@@ -365,9 +365,9 @@ try {
 
     /**
      * 操作モード (#178 / ADR 0031)。透過エディタを一時的に退けて、スケッチを
-     * クリック・キーで操作する。帯は凍結の帯と同じ置き場に出す。
+     * クリック・キーで操作する。出入りは操作列の「編集 / 操作」の切り替え。
      */
-    const interact = new InteractMode(interactHost, frozenHost, {
+    const interact = new InteractMode(interactHost, {
       onEnter: () => host.focusSketch(),
       onExit: () => editor.focus(),
     });
@@ -917,7 +917,12 @@ try {
     const tabs = new FileTabs(tabsHost, {
       onSelect: (name, { moveFocusToEditor }) => {
         editor.open(name);
-        if (moveFocusToEditor) editor.focus();
+        // タブを選ぶのは書きに戻る操作。操作モードなら抜ける (抜けるとエディタへ
+        // フォーカスが戻る — ADR 0031)。
+        if (moveFocusToEditor) {
+          interact.exit();
+          editor.focus();
+        }
       },
       onAdd: (name) => {
         if (refuseWhenFrozen()) return;
@@ -1179,9 +1184,10 @@ try {
     /* エディタの左端と同じ縦線に揃える (#41 の 1-1)。 */
     left: max(0.5rem, var(--editor-padding));
     /* 右上の操作列に譲る幅。左の余白ぶんを差し引き、揃えた縦線を保ったまま
-       操作列と重ならないところで止める。常時出るのは 3 つ (保存・全画面・
-       アカウント) で、条件付きの 2 つ (警告・下書きの印) が出ても 13rem に収まる。 */
-    max-width: calc(100% - max(0.5rem, var(--editor-padding)) - 13rem);
+       操作列と重ならないところで止める。常時出るのは 5 つ (保存・編集と操作の
+       切り替え 2 つ・全画面・アカウント) で、条件付きの 2 つ (警告・下書きの印) が
+       出ても 15rem に収まる (28px × 7 + 間隔 8px × 5 = 236px)。 */
+    max-width: calc(100% - max(0.5rem, var(--editor-padding)) - 15rem);
   }
 
   /* 中身が無いことがある器は、場所ごと消える。器そのものが箱を作らないようにして、

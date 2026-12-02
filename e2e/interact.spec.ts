@@ -15,6 +15,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   consolePanel,
   expectGeneration,
+  fileTab,
   openEditor,
   previewFrame,
   typeIntoEditor,
@@ -32,6 +33,32 @@ async function runSketch(page: Page, code: string): Promise<void> {
   await typeIntoEditor(page, code);
   await page.keyboard.press("ControlOrMeta+Enter");
   await expectGeneration(page, 2);
+}
+
+/**
+ * 今どちらのモードか。状態の正本 (`html[data-interact]`) と、それを映す
+ * 切り替えの 2 つのボタンと、画面の縁の枠が揃っていること。
+ */
+async function expectInteract(page: Page, active: boolean): Promise<void> {
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-interact",
+    String(active)
+  );
+  await expect(page.locator("#mode-interact")).toHaveAttribute(
+    "aria-pressed",
+    String(active)
+  );
+  await expect(page.locator("#mode-edit")).toHaveAttribute(
+    "aria-pressed",
+    String(!active)
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => getComputedStyle(document.documentElement, "::after").opacity
+      )
+    )
+    .toBe(active ? "1" : "0");
 }
 
 /** 実行面の中央 (エディタに覆われている場所)。 */
@@ -83,13 +110,9 @@ test.describe("操作モード", () => {
     await runSketch(page, INPUT_LOGGER);
     const code = await page.locator("#editor .view-lines").innerText();
 
-    await page.locator("#interact").click();
+    await page.locator("#mode-interact").click();
 
-    await expect(page.locator("#interact-band")).toBeVisible();
-    await expect(page.locator("#interact")).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    );
+    await expectInteract(page, true);
     // エディタは薄く残り、クリックは下へ通す。
     await expect(page.locator("#editor")).toHaveCSS("pointer-events", "none");
 
@@ -111,14 +134,14 @@ test.describe("操作モード", () => {
 
     // エディタにフォーカスがある状態から近道で入る (Monaco より先に拾う)。
     await page.keyboard.press("ControlOrMeta+Backslash");
-    await expect(page.locator("#interact-band")).toBeVisible();
+    await expectInteract(page, true);
 
     await clickSketchUntilPressed(page);
 
     // フォーカスはスケッチの文書にあり、本体には keydown が届かない。
     // ランナーが中継して戻す。近道そのものはスケッチへは渡らない。
     await page.keyboard.press("ControlOrMeta+Backslash");
-    await expect(page.locator("#interact-band")).toBeHidden();
+    await expectInteract(page, false);
     await expect(page.locator("#editor")).toHaveCSS("pointer-events", "auto");
     await expect(consolePanel(page)).not.toContainText("e2e-key:\\");
 
@@ -131,26 +154,44 @@ test.describe("操作モード", () => {
     await openEditor(page);
     await runSketch(page, INPUT_LOGGER);
 
-    await page.locator("#interact").click();
+    await page.locator("#mode-interact").click();
     await clickSketchUntilPressed(page);
 
     await page.keyboard.press("ControlOrMeta+Enter");
     await expectGeneration(page, 3);
     // 操作モードのまま (実行し直してもスケッチを触り続けられる)。
-    await expect(page.locator("#interact-band")).toBeVisible();
+    await expectInteract(page, true);
   });
 
-  test("帯の「編集に戻る」でも戻れる", async ({ page }) => {
+  test("切り替えの「編集」で戻る。今いる側を押しても何も起きない", async ({
+    page,
+  }) => {
     await openEditor(page);
-    await page.locator("#interact").click();
-    await expect(page.locator("#interact-band")).toBeVisible();
+    await expectInteract(page, false);
 
-    await page.locator("#interact-exit").click();
+    // 編集中に「編集」を押しても編集のまま (押すたびに反転しない)。
+    await page.locator("#mode-edit").click();
+    await expectInteract(page, false);
 
-    await expect(page.locator("#interact-band")).toBeHidden();
-    await expect(page.locator("#interact")).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    );
+    await page.locator("#mode-interact").click();
+    await expectInteract(page, true);
+    await page.locator("#mode-interact").click();
+    await expectInteract(page, true);
+
+    await page.locator("#mode-edit").click();
+    await expectInteract(page, false);
+    await expect(page.locator("#editor")).toHaveCSS("pointer-events", "auto");
+  });
+
+  test("ファイルタブを押すと編集に戻り、そのまま書ける", async ({ page }) => {
+    await openEditor(page);
+    await page.locator("#mode-interact").click();
+    await expectInteract(page, true);
+
+    await fileTab(page, "sketch.js").click();
+
+    await expectInteract(page, false);
+    await page.keyboard.type("// e2e-tab");
+    await expect(page.locator("#editor")).toContainText("e2e-tab");
   });
 });
