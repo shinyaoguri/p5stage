@@ -2,11 +2,12 @@
  * 管理画面 (#166 / ADR 0025)。
  *
  * 管理者はログインする偽の利用者にしてある (`ADMIN_GITHUB_IDS` — playwright.config.ts)。
- * 見るのは 3 つ。
+ * 見るのは 4 つ。
  *
  * 1. **管理者でなければ 404** — 「ここに何かある」と教えない
  * 2. 管理者には D1 の数字が出る (保存した分が「保存の時間帯」に数えられる)
  * 3. 日次の Cron が当日 (JST) の行を書き、同じ日に何度起こしても行が増えない
+ * 4. デスクトップの画面ではページが縦にスクロールしない (#200 / ADR 0034)
  *
  * ログインした非管理者の 404 はここでは踏めない (偽 GitHub がログインさせるのは
  * 1 人だけ)。許可リストに載っていない ID を断ることは単体テスト
@@ -33,10 +34,12 @@ async function tileNumber(page: Page, metric: string): Promise<number> {
   return Number(text.replace(/[^0-9]/g, ""));
 }
 
-/** 曜日 × 時の表の合計。 */
+/** 曜日 × 時の表の合計 (升は数字を見せず、件数を `data-count` に持つ)。 */
 async function activityTotal(page: Page): Promise<number> {
-  const cells = await page.locator("#activity tbody td").allInnerTexts();
-  return cells.reduce((sum, text) => sum + (Number(text) || 0), 0);
+  const counts = await page
+    .locator("#activity tbody td")
+    .evaluateAll((cells) => cells.map((cell) => cell.dataset.count ?? "0"));
+  return counts.reduce((sum, text) => sum + (Number(text) || 0), 0);
 }
 
 test("未ログインでは 404 で、エッジにも載せない", async ({ request }) => {
@@ -89,4 +92,38 @@ test("日次の Cron が当日の行を 1 つだけ書く", async ({ page }) => 
 
   const today = page.locator("#daily tbody th", { hasText: jstToday() });
   await expect(today).toHaveCount(1);
+});
+
+test("デスクトップでは 1 画面に収まり、狭い画面では縦に積む", async ({
+  page,
+}) => {
+  await openEditor(page);
+  await login(page);
+  await saveNewSketch(page, "1 画面に収める", "public");
+  await page.request.get(`${WEB_ORIGIN}/__scheduled`);
+
+  /** ページ全体が縦にスクロールできる量。 */
+  const overflow = () =>
+    page.evaluate(
+      () => document.documentElement.scrollHeight - window.innerHeight
+    );
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/admin");
+  await expect(page.locator("#activity")).toBeVisible();
+  expect(await overflow()).toBeLessThanOrEqual(0);
+  // 4 つの面がどれも画面の中にある。
+  for (const id of ["#daily-heading", "#activity", "#storage-heading"]) {
+    await expect(page.locator(id)).toBeInViewport();
+  }
+
+  // 生の数字を開いても、表は面の中で流れてページは伸びない。
+  await page.locator(".trend .raw summary").click();
+  await expect(page.locator("#daily")).toBeVisible();
+  expect(await overflow()).toBeLessThanOrEqual(0);
+
+  // 狭い画面では今までどおり縦に積み、ページをスクロールして読む。
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin");
+  expect(await overflow()).toBeGreaterThan(0);
 });

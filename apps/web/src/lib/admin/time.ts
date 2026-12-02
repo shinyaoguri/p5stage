@@ -51,3 +51,10 @@ export function countByWeekHour(times: readonly number[]): WeekHourGrid {
   }
   return grid;
 }
+
+/** JST の日付キー (`YYYY-MM-DD`) の翌日。日次の行が続いているかを見るのに使う。 */
+export function nextDayKey(day: string): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MILLIS)
+    .toISOString()
+    .slice(0, 10);
+}
