@@ -1,0 +1,206 @@
+---
+/**
+ * 見つからないときのページ。
+ *
+ * 道筋のどれにも当たらない URL に加え、各ページが本文の無い 404
+ * (`new Response(null, { status: 404 })`) を返したときも Astro がここへ差し替える。
+ * 作品ページは「無い」と「他人の限定公開」を同じ 404 にしている (存在を漏らさない)
+ * ので、文言もどちらかに決めつけない。
+ *
+ * **静的にしない。** 静的な 404 は、道筋に当たらない URL で Astro がミドルウェアを
+ * 通さずに返すため、配信ホスト (他者の中身のオリジン) にも本体の画面が出てしまう。
+ * 要求ごとに描けばこのページ自体がミドルウェアを通り、配信ホストでは本文の無い
+ * 404 (「無い」とだけ) で断られる (ADR 0014)。
+ */
+import SiteLayout from "../layouts/SiteLayout.astro";
+
+export const prerender = false;
+---
+
+<SiteLayout title="ページが見つかりません — p5stage" noindex>
+  <main class="not-found">
+    <div class="stage" aria-hidden="true">
+      <canvas id="not-found-canvas"></canvas>
+      <span class="stage-fallback">404</span>
+    </div>
+
+    <div class="body">
+      <p class="code">404 Not Found</p>
+      <h1>ページが見つかりませんでした</h1>
+      <p class="message">
+        URL
+        が違っているか、作品が削除されたか、公開範囲が変わった可能性があります。
+      </p>
+
+      {/* 改行と字下げはビルドで畳まれるので、行を要素で組む */}
+      <code class="snippet" aria-hidden="true">
+        <span class="line">
+          <span class="kw">function</span> <span class="fn">draw</span>() {"{"}
+        </span>
+        <span class="line indent cm">// ここにはまだ何も描かれていません</span>
+        <span class="line">{"}"}</span>
+      </code>
+
+      <div class="actions">
+        <a class="primary" href="/">
+          トップへ戻る
+        </a>
+        <a class="secondary" href="/edit">
+          スケッチを作る
+        </a>
+      </div>
+    </div>
+  </main>
+</SiteLayout>
+
+<script>
+  import { startNotFoundStage } from "../scripts/ui/not-found-stage";
+
+  const canvas = document.querySelector<HTMLCanvasElement>("#not-found-canvas");
+  if (canvas) startNotFoundStage(canvas);
+</script>
+
+<style>
+  .not-found {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: clamp(2rem, 5vw, 4rem);
+    align-items: center;
+    max-width: 64rem;
+    min-height: calc(100dvh - 4rem);
+    margin: 0 auto;
+    padding: 3rem var(--page-gutter) 4rem;
+  }
+
+  @media (max-width: 48rem) {
+    .not-found {
+      grid-template-columns: minmax(0, 1fr);
+      min-height: 0;
+      padding-top: 2rem;
+    }
+  }
+
+  /* 作品カードの絵と同じ「キャンバスの枠」に見せる。 */
+  .stage {
+    position: relative;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--muted) 22%, transparent);
+    border-radius: 12px;
+    background:
+      radial-gradient(
+          circle at 1px 1px,
+          color-mix(in srgb, var(--muted) 28%, transparent) 1px,
+          transparent 0
+        )
+        0 0 / 16px 16px,
+      color-mix(in srgb, var(--muted) 5%, var(--bg));
+  }
+
+  .stage canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* 絵が描けない (JS 無し) ときだけ見える。描けたら JS が隠す。 */
+  .stage-fallback {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+    font-size: clamp(4rem, 14vw, 8rem);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+  }
+
+  .stage[data-ready] .stage-fallback {
+    display: none;
+  }
+
+  .code {
+    margin: 0 0 0.5rem;
+    color: var(--accent);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.875rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  h1 {
+    margin: 0 0 0.75rem;
+    font-size: clamp(1.5rem, 3.5vw, 2rem);
+    line-height: 1.35;
+  }
+
+  .message {
+    margin: 0 0 1.5rem;
+    color: var(--muted);
+  }
+
+  .snippet {
+    display: block;
+    margin: 0 0 2rem;
+    padding: 1rem 1.25rem;
+    overflow-x: auto;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--muted) 10%, var(--bg));
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.875rem;
+    line-height: 1.6;
+    white-space: nowrap;
+  }
+
+  .snippet .line {
+    display: block;
+  }
+
+  .snippet .indent {
+    padding-left: 2ch;
+  }
+
+  .snippet .kw {
+    color: var(--accent);
+  }
+
+  .snippet .fn {
+    font-weight: 600;
+  }
+
+  .snippet .cm {
+    color: var(--muted);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+
+  .actions a {
+    padding: 0.6rem 1.25rem;
+    border-radius: 999px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .actions .primary {
+    background: var(--accent);
+    color: #fff;
+  }
+
+  .actions .secondary {
+    border: 1px solid color-mix(in srgb, var(--muted) 35%, transparent);
+    color: var(--fg);
+  }
+
+  .actions a:hover {
+    filter: brightness(1.08);
+  }
+
+  .actions a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+</style>
