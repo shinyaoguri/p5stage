@@ -34,3 +34,26 @@
   border-color: var(--accent);
   color: var(--accent);
 }
+
+/* いいね (#201)。作品ページのメタ行に件数として載り、押せる人には JS がボタンに
+   差し替える。差し替えの前後で行の高さが変わらないよう、余白は文字の分だけにする。 */
+.sketch-like {
+  white-space: nowrap;
+}
+
+button.sketch-like {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.sketch-like:hover {
+  color: var(--accent);
+}
+
+button.sketch-like[aria-pressed="true"] {
+  color: var(--accent);
+}

@@ -24,6 +24,7 @@ import {
 } from "./delete-sketch";
 import { ForkDialog } from "./fork-dialog";
 import { ForkError, forkSketch } from "./fork-sketch";
+import { LikeButton } from "./like-button";
 
 /** ログインしている人のうち、ここが要るのは数値 ID だけ。 */
 interface Viewer {
@@ -75,6 +76,12 @@ export class SketchActions {
     if (viewer !== null && this.#sketchId !== "") {
       const own = this.#ownerId !== null && viewer.id === this.#ownerId;
       if (own) this.#host.appendChild(this.#editLink());
+      // いいねは作者以外にだけ押せる (ADR 0033 の決定 1)。セッションを引き直さないよう
+      // ここで引いた viewer を使い回す。待たない — ほかの操作の出現を遅らせない。
+      const like = document.getElementById("sketch-like");
+      if (!own && like !== null) {
+        void new LikeButton(like, this.#sketchId, this.#frozen).attach();
+      }
       /*
        * 過去の版を見ているときは出さない。
        *

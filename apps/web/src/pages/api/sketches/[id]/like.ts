@@ -1,0 +1,97 @@
+/**
+ * 作品へのいいね (#201 / ADR 0033 の決定 1・2)。
+ *
+ * - `GET`    — ログインしている人から見た状態 `{ liked, count }`
+ * - `PUT`    — 付ける (冪等)
+ * - `DELETE` — 外す (冪等)
+ *
+ * 作品ページの HTML は共有キャッシュに載るので、件数だけを載せ、「自分が押したか」は
+ * ここから引く。応答はどれも人ごとに違うので `private, no-store`。
+ *
+ * 押す頻度の制限 (rate limiting binding) は #201 の別項目で足す。
+ */
+
+import { env } from "cloudflare:workers";
+import type { APIRoute } from "astro";
+
+import {
+  jsonError,
+  rejectForeignOrigin,
+  requireSession,
+} from "../../../../lib/http/api";
+import { isSketchId } from "../../../../lib/sketches/id";
+import {
+  planReaction,
+  type ReactionAction,
+} from "../../../../lib/sketches/reaction";
+import {
+  getLikeState,
+  type LikeState,
+  setLike,
+} from "../../../../lib/sketches/reactions-store";
+import { getSketch } from "../../../../lib/sketches/store";
+
+export const prerender = false;
+
+function noStore(body: LikeState): Response {
+  return Response.json(body, {
+    headers: { "Cache-Control": "private, no-store" },
+  });
+}
+
+function notFound(): Response {
+  return jsonError(404, "not_found", "作品が見つかりません");
+}
+
+export const GET: APIRoute = async ({ params, request }) => {
+  const auth = await requireSession(request, Date.now());
+  if ("response" in auth) return auth.response;
+
+  const id = params.id ?? "";
+  if (!isSketchId(id)) return notFound();
+  // 墓石は「無い」(getSketch が引かない)。
+  if ((await getSketch(env.DB, id)) === null) return notFound();
+
+  return noStore(await getLikeState(env.DB, id, auth.session.user.id));
+};
+
+async function change(
+  params: Record<string, string | undefined>,
+  request: Request,
+  url: URL,
+  action: ReactionAction
+): Promise<Response> {
+  const foreign = rejectForeignOrigin(request, url);
+  if (foreign !== null) return foreign;
+
+  const auth = await requireSession(request, Date.now());
+  if ("response" in auth) return auth.response;
+
+  const id = params.id ?? "";
+  if (!isSketchId(id)) return notFound();
+
+  const plan = planReaction(
+    await getSketch(env.DB, id),
+    auth.session.user.id,
+    action
+  );
+  if (plan.kind === "reject") {
+    return jsonError(plan.status, plan.code, plan.message);
+  }
+
+  return noStore(
+    await setLike(
+      env.DB,
+      id,
+      auth.session.user.id,
+      action === "add",
+      Date.now()
+    )
+  );
+}
+
+export const PUT: APIRoute = ({ params, request, url }) =>
+  change(params, request, url, "add");
+
+export const DELETE: APIRoute = ({ params, request, url }) =>
+  change(params, request, url, "remove");

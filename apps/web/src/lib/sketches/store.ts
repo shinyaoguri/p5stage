@@ -37,6 +37,7 @@ interface SketchRow {
   readonly forked_from_revision: string | null;
   readonly thumbnail_revision: string | null;
   readonly gist_public: number | null;
+  readonly like_count: number;
 }
 
 export interface SketchWithOwnerRow extends SketchRow {
@@ -63,6 +64,7 @@ const COLUMN_NAMES = [
   "forked_from_revision",
   "thumbnail_revision",
   "gist_public",
+  "like_count",
 ] as const;
 
 const COLUMNS = COLUMN_NAMES.join(", ");
@@ -93,6 +95,7 @@ function toSketch(row: SketchRow): Sketch {
     forkedFromRevision: row.forked_from_revision,
     thumbnailRevision: row.thumbnail_revision,
     gistPublic: row.gist_public === null ? null : row.gist_public === 1,
+    likeCount: row.like_count,
   };
 }
 
@@ -154,6 +157,7 @@ export async function createSketch(
     forkedFromRevision: null,
     thumbnailRevision: null,
     gistPublic: null,
+    likeCount: 0,
   };
 }
 
@@ -226,6 +230,7 @@ export async function createSketchFromGist(
     forkedFromRevision,
     thumbnailRevision: null,
     gistPublic,
+    likeCount: 0,
   };
 }
 
@@ -865,7 +870,7 @@ export async function getDeletionSubject(
  * 台帳を消す。台帳から `blob_refs` が消えるので、ほかに参照の無いアセットは回収
  * (`ORPHAN_CONDITION`) に拾われる。R2 の写しは呼び出し側が `purgeSketchContent` で消す。
  *
- * 1 つの batch (トランザクション) で書く。後ろの 3 文は**この呼び出しが立てた墓石**
+ * 1 つの batch (トランザクション) で書く。2 文目以降は**この呼び出しが立てた墓石**
  * (`deleted_at = now`) を条件にするので、条件を満たさず墓石が立たなかったときは
  * 何も消さない。
  */
@@ -892,6 +897,18 @@ export async function deleteFrozenSketch(
           WHERE sketch_id IN (SELECT id FROM sketches WHERE id = ? AND deleted_at = ?)`
       )
       .bind(id, now),
+    // いいねの行も消す (ADR 0033 の「影響」)。墓石は誰にも見えないので件数も 0 に戻す。
+    db
+      .prepare(
+        `DELETE FROM sketch_reactions
+          WHERE sketch_id IN (SELECT id FROM sketches WHERE id = ? AND deleted_at = ?)`
+      )
+      .bind(id, now),
+    db
+      .prepare(
+        `UPDATE sketches SET like_count = 0 WHERE id = ? AND deleted_at = ?`
+      )
+      .bind(id, now),
     db
       .prepare(`DELETE FROM gist_revisions WHERE gist_id IN (${tombstone})`)
       .bind(id, now),
@@ -902,7 +919,8 @@ export async function deleteFrozenSketch(
   ]);
 
   if ((results[0]?.meta.changes ?? 0) === 0) return null;
-  const row = results[4]?.results[0] as { gist_id?: string | null } | undefined;
+  const row = results[results.length - 1]?.results[0] as
+    { gist_id?: string | null } | undefined;
   return row?.gist_id ?? null;
 }
 
