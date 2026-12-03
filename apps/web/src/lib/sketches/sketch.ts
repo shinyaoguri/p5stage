@@ -71,6 +71,11 @@ export interface Sketch {
    * 後から secret に戻せない)。限定公開の作品でもこれが true なら、GitHub 上では誰でも見られる。
    */
   readonly gistPublic: boolean | null;
+  /**
+   * いいねの件数 (#201 / ADR 0033)。行から数え直して持つキャッシュ列で、最大 60 秒古い
+   * HTML に載る。「自分が押したか」はここに無い (人ごとに違う値をキャッシュに載せない)。
+   */
+  readonly likeCount: number;
 }
 
 /** 派生の出どころ。作品を作るときに一緒に刻む。 */

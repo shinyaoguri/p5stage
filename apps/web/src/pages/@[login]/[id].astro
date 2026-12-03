@@ -303,6 +303,11 @@ const notice = (() => {
           {sketch.ownerLogin}
         </a>
         <span class="sketch-updated">更新 {updatedAt}</span>
+        {/* 件数だけを載せる (誰に対しても同じ HTML — ADR 0033 の決定 2)。押せる
+            ボタンへの差し替えは、ログインしていて作者でない人にだけ JS が行う */}
+        <span class="sketch-like" id="sketch-like">
+          ♡ いいね {sketch.likeCount}
+        </span>
         {gistUrl !== null && (
           <a href={gistUrl} target="_blank" rel="noopener noreferrer">
             Gist

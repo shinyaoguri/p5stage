@@ -39,6 +39,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     forkedFromRevision: null,
     thumbnailRevision: null,
     gistPublic: false,
+    likeCount: 0,
     ...overrides,
   };
 }
