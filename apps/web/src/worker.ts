@@ -17,6 +17,7 @@ import { runAssetGc } from "./lib/assets/gc";
 import { runOrphanGistGc } from "./lib/sketches/orphan-gists";
 import { sweepDeletedSketches } from "./lib/sketches/purge";
 import { runRevisionBackfill } from "./lib/sketches/revision-backfill";
+import { runThumbnailGc } from "./lib/sketches/thumbnail-gc";
 
 /**
  * 同期チャネル (Phase 4-2 / ADR 0017)。
@@ -30,7 +31,7 @@ export default {
   fetch: astroEntry.fetch,
 
   /**
-   * 定期実行。今のところ 5 つ。
+   * 定期実行。今のところ 6 つ。
    *
    * `waitUntil` に預けず待つのは、Cron の実行時間そのものがこの仕事の長さでよいため。
    * 途中で切れても次の起動が続きから拾う (進捗はどちらも D1 に持つ)。
@@ -40,6 +41,7 @@ export default {
    * 2. 孤児 blob の回収 (Phase 3-5b)
    * 3. リビジョン台帳のバックフィル (Phase 4-1)
    * 4. どの作品からも引けなくなった Gist の写しの回収 (#169 / ADR 0027)
+   * 5. 生きている作品の、古い版のサムネイルの回収 (#189 / ADR 0036)
    *
    * **0 を先に置く。** D1 の集計数本で終わる軽い仕事で、R2 を舐める 1〜3 の持ち時間に
    * 押し出されないようにするため。数えるのは回収の前の状態になるが、日次の推移を
@@ -56,6 +58,11 @@ export default {
    * **4 は 3 が済むまで走らせない。** 孤児は台帳 (`gist_revisions`) から見つけるので、
    * 埋め終える前は R2 にあって台帳に無い写しが見えない。4 で消えたアセット参照は、
    * 次の起動の 2 が拾う。
+   *
+   * **5 は 2〜4 の進み具合を待たず、最後に走らせる。** 見るのは今の 1 枚
+   * (`thumbnail_revision`) と R2 の `thumbs/` だけで、バックフィルが埋めている台帳に
+   * 依らない (サムネイルは 4-4 から。台帳に無い版に絵は無い)。最後に置くのは急がない
+   * ため — 猶予が 30 日あり、持ち時間が足りなければ真っ先に次の起動へ回ってよい。
    */
   async scheduled() {
     // 記録が書けなくても回収は止めない。回収が遅れると実体が溜まり続けるが、
@@ -68,8 +75,10 @@ export default {
     }
     await sweepDeletedSketches();
     const report = await runAssetGc(Date.now());
-    if (!report.backfillDone) return;
-    const revisions = await runRevisionBackfill();
-    if (revisions.done) await runOrphanGistGc(Date.now());
+    if (report.backfillDone) {
+      const revisions = await runRevisionBackfill();
+      if (revisions.done) await runOrphanGistGc(Date.now());
+    }
+    await runThumbnailGc(Date.now());
   },
 } satisfies ExportedHandler<Env>;
