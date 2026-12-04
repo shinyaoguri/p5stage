@@ -9,6 +9,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  broadcastNotice,
   LIVE_PONG,
   parseLiveMessage,
   revisionNotice,
@@ -48,6 +49,26 @@ describe("parseLiveMessage", () => {
       parseLiveMessage(JSON.stringify({ type: "run", revision: REVISION }))
     ).toBeNull();
     expect(parseLiveMessage(JSON.stringify({ revision: REVISION }))).toBeNull();
+  });
+
+  it("配信中かどうかの知らせを読み取れる", () => {
+    expect(parseLiveMessage(broadcastNotice(true))).toEqual({
+      type: "broadcast",
+      live: true,
+    });
+    expect(parseLiveMessage(broadcastNotice(false))).toEqual({
+      type: "broadcast",
+      live: false,
+    });
+  });
+
+  it("配信中かどうかが真偽値でなければ捨てる", () => {
+    // 「無い」「文字列の "false"」を配信中と読み違えない。
+    for (const live of [undefined, "false", "true", 1, 0, null]) {
+      expect(
+        parseLiveMessage(JSON.stringify({ type: "broadcast", live }))
+      ).toBeNull();
+    }
   });
 
   it("リビジョンの形が違えば捨てる", () => {

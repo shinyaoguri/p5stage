@@ -18,6 +18,7 @@ import { env } from "cloudflare:workers";
 
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import { configuredAssetsOrigin } from "../../lib/assets/delivery-origin";
+import { canBroadcast, showsLiveMark } from "../../lib/live/presence";
 import {
   initialFileName,
   isCanonicalLogin,
@@ -223,6 +224,17 @@ const shownRevision =
 const live = past === null && files !== null;
 
 /**
+ * 配信中の印 (#205 / ADR 0037)。作者がいまエディタで開いている作品。
+ *
+ * 器を置くのは**追従していて、配信できる作品** (公開・凍結していない) だけ。最初の
+ * 値は `live_since` から入れる (このページは共有キャッシュで最大 60 秒古い)。開いた
+ * 後はチャネルの知らせ (`sketch-view.ts`) が今の姿で上書きする — 開いたままのページで
+ * 作者が去っても「配信中」が残らない。
+ */
+const broadcastable = live && canBroadcast(sketch);
+const broadcasting = broadcastable && showsLiveMark(sketch);
+
+/**
  * 共有したときのカードに出す絵 (Phase 4-4 / ADR 0019)。
  *
  * 出すのは**最新の版を見ているとき**だけ。過去の版のページは `noindex` で
@@ -285,8 +297,18 @@ const notice = (() => {
     data-past={past !== null ? "1" : undefined}
     data-live={live ? "1" : undefined}
     data-frozen={frozen ? "1" : undefined}
+    data-broadcasting={broadcastable ? (broadcasting ? "1" : "0") : undefined}
   >
     <header class="sketch-header">
+      {/* 印を描くのは CSS で、条件は `data-broadcasting` (SSR が入れ、JS が上書きする) */}
+      {broadcastable && (
+        <p
+          class="sketch-broadcast"
+          title="作者がいまエディタで書いています。保存のたびにこのページも進みます"
+        >
+          配信中
+        </p>
+      )}
       <h1>{sketch.title}</h1>
       <p class="sketch-meta">
         <a class="sketch-author" href={userPath(sketch.ownerLogin)}>
@@ -660,6 +682,35 @@ const notice = (() => {
     height: 0.5rem;
     border-radius: 50%;
     background: currentcolor;
+    content: "";
+  }
+
+  /* 配信中の印 (#205)。題名の上に小さく。一覧のカードの印 (SketchGrid.astro) と
+     同じ形にして、入口で見た印と同じものだと分かるようにする。 */
+  .sketch-broadcast {
+    display: none;
+    gap: 0.3125rem;
+    align-items: center;
+    width: fit-content;
+    margin: 0 0 0.5rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--fg) 85%, transparent);
+    color: var(--bg);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .sketch-page[data-broadcasting="1"] .sketch-broadcast {
+    display: inline-flex;
+  }
+
+  .sketch-broadcast::before {
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: 50%;
+    background: var(--accent);
     content: "";
   }
 </style>

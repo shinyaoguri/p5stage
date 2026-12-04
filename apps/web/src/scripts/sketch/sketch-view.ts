@@ -112,6 +112,7 @@ export class SketchView {
       revision: this.#root.dataset.revision ?? null,
       applyRevision: (revision) => this.#applyRevision(sketchId, revision),
       onState: (state) => this.#showState(state),
+      onBroadcast: (live) => this.#showBroadcast(live),
     });
   }
 
@@ -211,5 +212,16 @@ export class SketchView {
   /** 追従しているかを画面に出す。印は CSS が `data-live-state` から描く。 */
   #showState(state: LiveState): void {
     this.#root.dataset.liveState = state;
+  }
+
+  /**
+   * 作者がいま配信中かを画面に出す (#205)。印は CSS が `data-broadcasting` から描く。
+   *
+   * 最初の値は SSR が `live_since` から入れている (共有キャッシュで最大 60 秒古い)。
+   * チャネルの知らせはそれを今の姿で上書きする。印の器はサーバが配信できる作品
+   * (公開・凍結していない) にしか置かないので、ここで公開範囲は見ない。
+   */
+  #showBroadcast(live: boolean): void {
+    this.#root.dataset.broadcasting = live ? "1" : "0";
   }
 }

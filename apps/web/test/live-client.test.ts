@@ -13,7 +13,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LIVE_BUSY_CODE, revisionNotice } from "../src/lib/live/message";
+import {
+  broadcastNotice,
+  LIVE_BUSY_CODE,
+  revisionNotice,
+} from "../src/lib/live/message";
 import {
   LiveClient,
   RECONNECT_MAX_MS,
@@ -304,6 +308,30 @@ describe("LiveClient", () => {
     // 覚えていたら「同じ版」として捨てられてしまう。
     socket().receive(revisionNotice(NEXT));
     await vi.waitFor(() => expect(applied).toEqual([NEXT, NEXT]));
+  });
+
+  it("配信中かどうかの知らせを伝え、版の切り替えには回さない", async () => {
+    const broadcasts: boolean[] = [];
+    const applied: string[] = [];
+    new LiveClient({
+      sketchId: SKETCH_ID,
+      revision: CURRENT,
+      applyRevision: (next) => {
+        applied.push(next);
+        return Promise.resolve();
+      },
+      onBroadcast: (live) => broadcasts.push(live),
+    });
+    socket().open();
+
+    socket().receive(broadcastNotice(true));
+    socket().receive(broadcastNotice(false));
+    // 壊れた知らせは伝えない (「配信中」を読み違えない)。
+    socket().receive(JSON.stringify({ type: "broadcast", live: "true" }));
+
+    expect(broadcasts).toEqual([true, false]);
+    await settle();
+    expect(applied).toEqual([]);
   });
 
   it("混雑で断られたら繋ぎ直さない", async () => {

@@ -82,6 +82,11 @@ export interface LiveClientOptions {
    */
   applyRevision(revision: string): Promise<void>;
   onState?(state: LiveState): void;
+  /**
+   * 作品がいま配信中か (#205 / ADR 0037)。繋いだ直後に今の姿が 1 回、その後は
+   * 作者の出入りのたびに届く。切れている間は届かない (最後に届いた姿のまま)。
+   */
+  onBroadcast?(live: boolean): void;
 }
 
 export class LiveClient {
@@ -133,7 +138,10 @@ export class LiveClient {
     socket.addEventListener("message", (event: MessageEvent) => {
       const message = parseLiveMessage(event.data);
       // 生存確認の応答も、壊れた値もここに来る。どちらも捨てるだけ。
-      if (message !== null) this.#accept(message.revision);
+      if (message?.type === "revision") this.#accept(message.revision);
+      else if (message?.type === "broadcast") {
+        this.#options.onBroadcast?.(message.live);
+      }
     });
 
     socket.addEventListener("close", (event: CloseEvent) => {
