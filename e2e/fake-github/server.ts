@@ -41,6 +41,8 @@ import {
 import {
   BLOCKED_GIST_ID,
   FAKE_AUTHOR,
+  FAKE_LOGIN_COOKIE,
+  FAKE_SECOND_VIEWER,
   FAKE_VIEWER,
   FOREIGN_ASSET_GIST_ID,
   FOREIGN_GIST_ID,
@@ -62,6 +64,20 @@ const VIEWER = {
 
 /** 交換後に配るトークン。実装が付け忘れたら分かるよう、素性の分かる値にする。 */
 const ACCESS_TOKEN = "gho_e2e_access_token";
+
+/**
+ * 2 人目の利用者 (#201)。認可画面への要求に `FAKE_LOGIN_COOKIE` が付いていたときだけ
+ * 出てくる。
+ *
+ * トークンは `/user` だけが受ける。Gist を持たない人なので、Gist の口
+ * (`hasCredentials`) はこのトークンを断る。
+ */
+const SECOND_VIEWER = {
+  id: FAKE_SECOND_VIEWER.id,
+  login: FAKE_SECOND_VIEWER.login,
+  avatar_url: FAKE_SECOND_VIEWER.avatarUrl,
+};
+const SECOND_ACCESS_TOKEN = "gho_e2e_access_token_second";
 
 /** GitHub の応答の形に移した、種の作品の作者 (Phase 4-3)。 */
 const AUTHOR = { id: FAKE_AUTHOR.id, login: FAKE_AUTHOR.login };
@@ -85,8 +101,17 @@ interface FakeGist {
 }
 
 const gists = new Map<string, FakeGist>();
-/** 発行済みの認可コード (使うと消える)。 */
-const authorizationCodes = new Set<string>();
+/** 要求の cookie から 1 つ読む。無ければ `null`。 */
+function readCookie(req: IncomingMessage, name: string): string | null {
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key === name) return rest.join("=");
+  }
+  return null;
+}
+
+/** 発行済みの認可コード (使うと消える) → 交換で配るトークン。 */
+const authorizationCodes = new Map<string, string>();
 let sequence = 0;
 
 /** 本物と同じ形 (40 桁 hex) にする。実装は文字列としてしか見ない。 */
@@ -459,9 +484,22 @@ const server = createServer((req, res) => {
         json(res, 400, { message: "redirect_uri is required" });
         return;
       }
+      // cookie で 2 人目を選べる (#201)。知らない値は書き間違いなので通さない。
+      const login = readCookie(req, FAKE_LOGIN_COOKIE);
+      if (
+        login !== null &&
+        login !== VIEWER.login &&
+        login !== SECOND_VIEWER.login
+      ) {
+        json(res, 400, { message: `fake-github does not know ${login}` });
+        return;
+      }
       sequence += 1;
       const code = `e2e-code-${sequence}`;
-      authorizationCodes.add(code);
+      authorizationCodes.set(
+        code,
+        login === SECOND_VIEWER.login ? SECOND_ACCESS_TOKEN : ACCESS_TOKEN
+      );
 
       const back = new URL(redirectUri);
       back.searchParams.set("code", code);
@@ -475,15 +513,17 @@ const server = createServer((req, res) => {
       const code = typeof body.code === "string" ? body.code : "";
       // 使い回しは**エラー本文つきの 200**。本物と同じ返し方にしておく
       // (ステータスだけ見ている実装はここで気付ける)。
-      if (!authorizationCodes.delete(code)) {
+      const token = authorizationCodes.get(code);
+      if (token === undefined) {
         json(res, 200, {
           error: "bad_verification_code",
           error_description: "The code passed is incorrect or expired.",
         });
         return;
       }
+      authorizationCodes.delete(code);
       json(res, 200, {
-        access_token: ACCESS_TOKEN,
+        access_token: token,
         token_type: "bearer",
         scope: "gist",
       });
@@ -491,6 +531,10 @@ const server = createServer((req, res) => {
     }
 
     if (path === "/user" && req.method === "GET") {
+      if (req.headers.authorization === `Bearer ${SECOND_ACCESS_TOKEN}`) {
+        json(res, 200, SECOND_VIEWER);
+        return;
+      }
       if (!hasCredentials(req)) {
         json(res, 401, { message: "Requires authentication" });
         return;
