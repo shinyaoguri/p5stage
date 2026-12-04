@@ -100,6 +100,10 @@ const SHOTS = [
   },
   { file: "23-live-card.png", caption: "配信中 — 一覧のカードの印 (検索)" },
   { file: "24-live-sketch-page.png", caption: "配信中 — 作品ページの印" },
+  {
+    file: "25-live-shelf.png",
+    caption: "配信中 — トップの「いま作っています」の棚 (ヒーローの直下)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -336,7 +340,7 @@ test.describe("画面の証跡 @shots", () => {
 
   test("配信中 @shots", async ({ page, browser }) => {
     // 作者がエディタで開いている間 (#205)。エディタを開いたまま、別の閲覧者が
-    // 一覧と作品ページを見る。
+    // 一覧・作品ページ・トップの棚を見る。
     const title = "tidal-glow-live";
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
@@ -366,6 +370,25 @@ test.describe("画面の証跡 @shots", () => {
       await expect(viewer.locator("iframe")).toBeVisible();
       await settle(viewer);
       await viewer.screenshot({ path: `${OUT}/24-live-sketch-page.png` });
+
+      // トップの棚。ヒーローとの並びが見どころなので、ページの頭から棚の終わりまでを
+      // 1 枚に収める (下の特徴・新着は 06 が写している)。
+      await viewer.goto("/");
+      const shelf = viewer.locator("section.live-shelf");
+      await expect(shelf.locator(".card-live").first()).toBeVisible();
+      await expect(viewer.locator("#hero-stage")).toHaveAttribute(
+        "data-state",
+        "running"
+      );
+      await settle(viewer);
+      const box = await shelf.boundingBox();
+      await viewer.screenshot({
+        path: `${OUT}/25-live-shelf.png`,
+        fullPage: true,
+        ...(box !== null && {
+          clip: { x: 0, y: 0, width: 1280, height: box.y + box.height },
+        }),
+      });
     } finally {
       await viewer.close();
     }
