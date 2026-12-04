@@ -8,7 +8,7 @@
  * 引けなければ何も出さない。ヘッダーのログイン欄が欠けても閲覧は壊れない。
  */
 
-import { userPath } from "../../lib/sketches/content";
+import { LIKES_PATH, userPath } from "../../lib/sketches/content";
 import { buildConsentDialog } from "../auth/consent-dialog";
 import { DropdownMenu, makeMenuItem, makeMenuLink } from "./menu";
 
@@ -60,7 +60,7 @@ export class SiteAccount {
     for (const node of [button, consent]) this.#host.appendChild(node);
   }
 
-  /** ログイン中: アバターから開くメニューに、自分のページとログアウト。 */
+  /** ログイン中: アバターから開くメニューに、自分のページ・いいねした作品・ログアウト。 */
   #renderViewer(viewer: Viewer): void {
     const toggle = document.createElement("button");
     toggle.type = "button";
@@ -98,13 +98,20 @@ export class SiteAccount {
     mine.removeAttribute("target");
     mine.removeAttribute("rel");
 
+    // いいねした作品は本人にだけ見せる (ADR 0033 の決定 6)。行き先は誰でも同じ
+    // URL で、中身をセッションで引く — 入口もログイン中の人にしか出ないここに置く。
+    const likes = makeMenuLink({ label: "いいねした作品", icon: "heart" });
+    likes.href = LIKES_PATH;
+    likes.removeAttribute("target");
+    likes.removeAttribute("rel");
+
     const logout = makeMenuItem({
       label: "ログアウト",
       icon: "logout",
       onClick: () => void this.#logout(),
     });
 
-    for (const node of [who, mine, logout]) menu.body.appendChild(node);
+    for (const node of [who, mine, likes, logout]) menu.body.appendChild(node);
   }
 
   async #logout(): Promise<void> {
