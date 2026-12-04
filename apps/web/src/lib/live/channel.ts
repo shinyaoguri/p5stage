@@ -274,8 +274,7 @@ export class SketchChannel extends DurableObject<Env> {
       .getWebSockets(AUTHOR_TAG)
       .filter(
         (socket) =>
-          socket.readyState === SOCKET_OPEN &&
-          !this.#leaving.has(socket)
+          socket.readyState === SOCKET_OPEN && !this.#leaving.has(socket)
       );
   }
 

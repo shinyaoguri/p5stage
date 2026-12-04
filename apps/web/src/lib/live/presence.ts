@@ -96,7 +96,9 @@ export interface PresenceTiming {
  * 0 以下・数でない値は書き損じなので既定へ戻す。0 を通すと、繋いだ瞬間に全員が
  * 失効して繋ぎ直しを繰り返す。
  */
-export function presenceTiming(pingSeconds: string | undefined): PresenceTiming {
+export function presenceTiming(
+  pingSeconds: string | undefined
+): PresenceTiming {
   const parsed =
     pingSeconds === undefined || pingSeconds.trim() === ""
       ? Number.NaN
