@@ -36,6 +36,16 @@ import { WEB_ORIGIN } from "./origins";
 const ARRIVAL_TIMEOUT_MS = 5_000;
 
 /**
+ * 切り替えが開いたままのページに届くまでの上限。**突き合わせの周期より短くする。**
+ *
+ * 作者がいる間、DO は生存確認 2 回ぶん (`LIVE_PRESENCE_PING_SECONDS` = 2 秒 —
+ * playwright.config.ts — の 2 倍で 4 秒) ごとに起きて受け付けの知らせを配り直す。
+ * 上限がそれより長いと、切り替えの API が DO に知らせる即時の経路
+ * (`refreshReactions`) が壊れていても、周期の配り直しが拾って緑のまま通る。
+ */
+const TOGGLE_TIMEOUT_MS = (2 * 1000 * 2) / 2;
+
+/**
  * 「届かない」を確かめるために待つ長さ。届くなら数百ミリ秒で着くので、その数倍を待つ。
  * 作者がいる間は DO が生存確認 2 回ぶん (ここでは 4 秒) ごとに起きて受け付けの知らせを
  * 配り直すが、リアクションは配り直さない。
@@ -250,18 +260,18 @@ test.describe("配信中のリアクション", () => {
       // 作者がオンにすると、開いたままのページにボタンが出る (読み直さない)。
       await setAccepting(page, true);
       await expect(picker(sending)).toBeVisible({
-        timeout: ARRIVAL_TIMEOUT_MS,
+        timeout: TOGGLE_TIMEOUT_MS,
       });
       // オフに戻すと引っ込む。
       await setAccepting(page, false);
       await expect(picker(sending)).toBeHidden({
-        timeout: ARRIVAL_TIMEOUT_MS,
+        timeout: TOGGLE_TIMEOUT_MS,
       });
 
       // 作者がエディタを閉じる (配信が終わる) と、受け付けていても出ない。
       await setAccepting(page, true);
       await expect(picker(sending)).toBeVisible({
-        timeout: ARRIVAL_TIMEOUT_MS,
+        timeout: TOGGLE_TIMEOUT_MS,
       });
       await page.close();
       await expect(picker(sending)).toBeHidden({ timeout: 15_000 });
