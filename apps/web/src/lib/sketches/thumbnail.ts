@@ -5,6 +5,9 @@
  * ので、アセット (`BLOBS`) ではなくリビジョンの写しと同じ寿命の側に置く。
  * キーが `(gistId, revision)` なので書いた絵は二度と変わらず、無効化が要らない
  * (`revision-store.ts` と同じ考え方 — ADR 0011)。
+ *
+ * 消える道は 2 つ。Gist ごと消える場合 (`purge.ts`) と、今の 1 枚に置き換わってから
+ * 猶予を過ぎた古い版の回収 (`thumbnail-gc.ts` — ADR 0036)。**保存の経路では消さない。**
  */
 
 import { THUMBNAIL_MIME } from "@p5stage/shared";
@@ -17,6 +20,31 @@ export const THUMBNAIL_KEY_PREFIX = "thumbs/";
 /** 1 枚のキー。配信も保存もここだけを見る。 */
 export function thumbnailKey(gistId: string, revision: string): string {
   return `${THUMBNAIL_KEY_PREFIX}${gistId}/${revision}.png`;
+}
+
+/**
+ * キーから `(gistId, revision)` を取り出す。形が違えば null (ADR 0036)。
+ *
+ * 古い版の回収は R2 の一覧からどの版の絵があるかを知るので、キーが唯一の手掛かりに
+ * なる。`thumbnailKey` の逆で、ずれていないことは単体テストが往復で確かめる
+ * (`parseRevisionKey` と同じ作法)。**読めない形のキーは回収の対象にしない** —
+ * 何か分からないものは消さない。
+ */
+export function parseThumbnailKey(
+  key: string
+): { readonly gistId: string; readonly revision: string } | null {
+  if (!key.startsWith(THUMBNAIL_KEY_PREFIX) || !key.endsWith(".png")) {
+    return null;
+  }
+
+  const middle = key.slice(THUMBNAIL_KEY_PREFIX.length, -".png".length);
+  const parts = middle.split("/");
+  if (parts.length !== 2) return null;
+
+  const [gistId, revision] = parts;
+  if (!gistId || !revision) return null;
+
+  return { gistId, revision };
 }
 
 /** 書く。同じキーには同じ絵しか来ないので、上書きを気にしない。 */

@@ -1,0 +1,210 @@
+/**
+ * 古い版のサムネイルの回収の匙加減 (#189 / ADR 0036)。
+ *
+ * 回収そのものは Cron からしか走らず、境界を実地で試すには**保存して 30 日待つ**しか
+ * ない。「どの絵を残し、どれをいつ消すか」をここで固定する。
+ *
+ * 間違うと作品の顔が消える方向に効くので、**残す側** (今の 1 枚・置き換えた絵が
+ * まだ無い版・猶予の内) を厚く見る。
+ */
+
+import { describe, expect, it } from "vitest";
+
+import { orphanCutoff } from "../src/lib/assets/gc-plan";
+import { parseThumbnailKey, thumbnailKey } from "../src/lib/sketches/thumbnail";
+import {
+  planThumbnailGc,
+  type StoredThumbnail,
+  THUMBNAIL_GC_GRACE_DAYS,
+  thumbnailGraceMillis,
+} from "../src/lib/sketches/thumbnail-gc-plan";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const GRACE_MS = THUMBNAIL_GC_GRACE_DAYS * DAY_MS;
+const NOW = 1_800_000_000_000;
+const CUTOFF = orphanCutoff(NOW, GRACE_MS);
+
+/** 版の名前。本物と同じ 16 進 40 桁にする。 */
+const rev = (digit: string): string => digit.repeat(40);
+
+const A = rev("a");
+const B = rev("b");
+const C = rev("c");
+const D = rev("d");
+
+/** `daysAgo` 日前に上がった絵。 */
+function uploaded(revision: string, daysAgo: number): StoredThumbnail {
+  return { revision, uploadedAt: NOW - daysAgo * DAY_MS };
+}
+
+describe("parseThumbnailKey", () => {
+  it("thumbnailKey が作ったキーから元の組が戻る", () => {
+    const gistId = "0123456789abcdef0123456789abcdef";
+
+    expect(parseThumbnailKey(thumbnailKey(gistId, A))).toEqual({
+      gistId,
+      revision: A,
+    });
+  });
+
+  it("別の前置きのオブジェクトは読まない (リビジョンの写しを絵と取り違えない)", () => {
+    expect(parseThumbnailKey("gists/abc/def.png")).toBeNull();
+  });
+
+  it("拡張子が違うものは読まない", () => {
+    expect(parseThumbnailKey("thumbs/abc/def.json")).toBeNull();
+  });
+
+  it("階層が合わないものは読まない", () => {
+    expect(parseThumbnailKey("thumbs/abc.png")).toBeNull();
+    expect(parseThumbnailKey("thumbs/abc/def/ghi.png")).toBeNull();
+  });
+
+  it("どちらかが空なら読まない", () => {
+    expect(parseThumbnailKey("thumbs//def.png")).toBeNull();
+    expect(parseThumbnailKey("thumbs/abc/.png")).toBeNull();
+  });
+});
+
+describe("thumbnailGraceMillis", () => {
+  it("設定が無ければ 30 日 (Issue #189 の決定)", () => {
+    expect(thumbnailGraceMillis(undefined)).toBe(30 * DAY_MS);
+  });
+
+  it("E2E は時間で縮められる", () => {
+    expect(thumbnailGraceMillis("1")).toBe(60 * 60 * 1000);
+    expect(thumbnailGraceMillis("0")).toBe(0);
+  });
+
+  it("読めない値は 30 日へ倒す — 孤児 blob の 7 日にも、短い方にも倒さない", () => {
+    expect(thumbnailGraceMillis("")).toBe(30 * DAY_MS);
+    expect(thumbnailGraceMillis("いつか")).toBe(30 * DAY_MS);
+    expect(thumbnailGraceMillis("-1")).toBe(30 * DAY_MS);
+  });
+});
+
+describe("planThumbnailGc", () => {
+  it("今の版に置き換わってから猶予を過ぎた古い版を消す", () => {
+    const plan = planThumbnailGc(B, [uploaded(A, 40), uploaded(B, 31)], CUTOFF);
+
+    expect(plan).toEqual({ due: [A], waiting: 0 });
+  });
+
+  it("置き換わってから猶予の内なら消さずに数える", () => {
+    // 古い版そのものは 40 日前の絵でも、置き換わったのは 29 日前。
+    const plan = planThumbnailGc(B, [uploaded(A, 40), uploaded(B, 29)], CUTOFF);
+
+    expect(plan).toEqual({ due: [], waiting: 1 });
+  });
+
+  it("ちょうど猶予が経った版は消す (境界は含む)", () => {
+    const stored = [
+      uploaded(A, 40),
+      { revision: B, uploadedAt: NOW - GRACE_MS },
+    ];
+
+    expect(planThumbnailGc(B, stored, CUTOFF).due).toEqual([A]);
+  });
+
+  it("1ms 足りない版は残す", () => {
+    const stored = [
+      uploaded(A, 40),
+      { revision: B, uploadedAt: NOW - GRACE_MS + 1 },
+    ];
+
+    expect(planThumbnailGc(B, stored, CUTOFF)).toEqual({ due: [], waiting: 1 });
+  });
+
+  it("今の 1 枚は、どれだけ古くても残す", () => {
+    const plan = planThumbnailGc(A, [uploaded(A, 400)], CUTOFF);
+
+    expect(plan).toEqual({ due: [], waiting: 0 });
+  });
+
+  it("今の 1 枚は、後から上がった古い絵があっても残す", () => {
+    // 撮影が保存に追いつかなかった・2 つのタブが競った、で今の 1 枚より後に上がった
+    // 絵が残ることがある。時刻だけで決めると作品の顔を消す。
+    const plan = planThumbnailGc(
+      A,
+      [uploaded(A, 90), uploaded(B, 80), uploaded(C, 70)],
+      CUTOFF
+    );
+
+    expect(plan.due).not.toContain(A);
+    expect(plan).toEqual({ due: [B], waiting: 0 });
+  });
+
+  it("置き換えた絵がまだ無い版は、今の 1 枚でなくても残す", () => {
+    // R2 へ書いた後、D1 が進む前に回収が走った形。次の瞬間に今の 1 枚になる。
+    const plan = planThumbnailGc(A, [uploaded(A, 90), uploaded(B, 80)], CUTOFF);
+
+    expect(plan).toEqual({ due: [], waiting: 0 });
+  });
+
+  it("今の 1 枚が無い作品 (thumbnail_revision が NULL) からは何も消さない", () => {
+    const plan = planThumbnailGc(
+      null,
+      [uploaded(A, 90), uploaded(B, 80), uploaded(C, 70)],
+      CUTOFF
+    );
+
+    expect(plan).toEqual({ due: [], waiting: 0 });
+  });
+
+  it("古い版が複数あれば、版ごとに「次の絵が上がった時刻」から数える", () => {
+    // A は 50 日前、B は 35 日前、C は 10 日前に置き換わった。
+    const plan = planThumbnailGc(
+      D,
+      [uploaded(A, 60), uploaded(B, 50), uploaded(C, 35), uploaded(D, 10)],
+      CUTOFF
+    );
+
+    expect(plan).toEqual({ due: [A, B], waiting: 1 });
+  });
+
+  it("R2 の一覧の順 (キーの順) に依らない", () => {
+    const plan = planThumbnailGc(
+      D,
+      [uploaded(D, 10), uploaded(B, 50), uploaded(A, 60), uploaded(C, 35)],
+      CUTOFF
+    );
+
+    expect(plan).toEqual({ due: [A, B], waiting: 1 });
+  });
+
+  it("撮れなかったスケッチ: 今の版より古い 1 枚を指したままでも、その 1 枚は残す", () => {
+    // `thumbnail_revision` (B) は `current_revision` より古い。B より後の絵は無い。
+    const plan = planThumbnailGc(
+      B,
+      [uploaded(A, 400), uploaded(B, 300)],
+      CUTOFF
+    );
+
+    expect(plan).toEqual({ due: [A], waiting: 0 });
+  });
+
+  it("一覧が途中で切れて今の 1 枚が見えなくても、消すのは置き換えた絵が古い版だけ", () => {
+    const plan = planThumbnailGc(
+      D,
+      [uploaded(A, 60), uploaded(B, 50), uploaded(C, 20)],
+      CUTOFF
+    );
+
+    // A は B に、B は C に置き換わった。C を置き換えた絵は一覧に無いので残す。
+    expect(plan).toEqual({ due: [A], waiting: 1 });
+  });
+
+  it("猶予 0 でも、今の 1 枚と最後に上がった絵は残る", () => {
+    const plan = planThumbnailGc(
+      B,
+      [uploaded(A, 2), uploaded(B, 1), uploaded(C, 0)],
+      orphanCutoff(NOW, 0)
+    );
+
+    expect(plan).toEqual({ due: [A], waiting: 0 });
+  });
+
+  it("絵が 1 枚も無ければ何もしない", () => {
+    expect(planThumbnailGc(A, [], CUTOFF)).toEqual({ due: [], waiting: 0 });
+  });
+});

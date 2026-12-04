@@ -1,0 +1,239 @@
+/**
+ * 生きている作品の、古い版のサムネイルの回収 (#189 / ADR 0036)。
+ *
+ * 回収は Cron からしか走らず、材料は D1 (今の 1 枚) と R2 (上がっている絵と、その時刻) の
+ * 両方にある。単体テストは「どれを消すか」の判断までしか見られないので、**保存の経路で
+ * 実際に上がった絵が、消えてよいものだけ消える**ことはここでしか確かめられない。
+ *
+ * 消えたことは**サムネイルの配信** (`/t/`) で見る (`orphan-gist-gc.spec.ts` と同じ)。
+ * あの口は D1 を引かず R2 にあるものを配るだけなので、R2 から消えたかどうかが外から
+ * 読める。ブラウザのキャッシュを通さないよう、`page.request` で引く。
+ *
+ * 「置き換わった直後は消えない」は確かめない。ほかの回収のテストが並行して
+ * `/__scheduled` を叩き、撮影が作品ページに出るまでの待ちも秒単位で揺れるので、
+ * 約 7 秒の猶予の内側を外から狙えない。境界は単体テスト (`thumbnail-gc.test.ts`) が見る。
+ */
+
+import { expect, test, type Browser, type Page } from "@playwright/test";
+
+import { FAKE_VIEWER } from "./fake-github/viewer";
+import {
+  login,
+  openEditor,
+  saveAgain,
+  saveNewSketch,
+  typeIntoEditor,
+} from "./helpers";
+import { WEB_ORIGIN } from "./origins";
+
+/**
+ * 猶予が過ぎるまでの待ち (ミリ秒)。
+ *
+ * playwright.config.ts の `THUMBNAIL_GC_GRACE_HOURS` (約 7 秒) より確実に長く取る。
+ */
+const GRACE_WAIT_MS = 9_000;
+
+/** 撮影 → 送信 → D1 → 作品ページ、が揃うまでの待ちの上限 (`thumbnail.spec.ts` と同じ)。 */
+const PAGE_WAIT_MS = 30_000;
+
+/**
+ * 回収が回ってくるまでの待ちの上限。
+ *
+ * 1 回の起動で見る作品は 50 件まで (`SKETCH_LIMIT`) で、続きは次の起動が拾う。
+ * ローカルの D1 は実行をまたいで作品が溜まるので、何周か要ることがある。
+ */
+const SWEEP_WAIT_MS = 60_000;
+
+/** エディタの操作 (開く・ログイン・実行・保存) に見ておく分。既定のテストの枠と同じ。 */
+const EDITING_BUDGET_MS = 30_000;
+
+/** 面を 1 色で塗るだけのスケッチ (1 行 — helpers.ts の作法)。 */
+function solidSketch(color: string): string {
+  return `function setup(){ createCanvas(240,150); background(${color}); noLoop(); }`;
+}
+
+/**
+ * 撮れないスケッチ。`setup` も `draw` も無いので p5 が動き出さず、canvas ができない
+ * (素の JS — p5 の版に依らない)。作品としては正常に保存できる。
+ */
+const NO_CANVAS_SKETCH = 'console.log("e2e-no-canvas");';
+
+/** ログインして、書ける状態のエディタを開く。 */
+async function signedInEditor(page: Page): Promise<void> {
+  await openEditor(page);
+  await login(page);
+  await openEditor(page);
+}
+
+/** そのコードを流し込んで実行する。 */
+async function runSketch(page: Page, code: string): Promise<void> {
+  await typeIntoEditor(page, code);
+  await page.keyboard.press("ControlOrMeta+Enter");
+}
+
+/** cookie を持たない閲覧者として作品ページを開く。 */
+async function openAsViewer(browser: Browser, sketchId: string): Promise<Page> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(`${WEB_ORIGIN}/@${FAKE_VIEWER.login}/${sketchId}`);
+  return page;
+}
+
+/** 作品ページが出している og:image (無ければ null)。 */
+async function ogImage(page: Page): Promise<string | null> {
+  return page.evaluate(
+    () =>
+      document
+        .querySelector('head meta[property="og:image"]')
+        ?.getAttribute("content") ?? null
+  );
+}
+
+/** 作品ページが出している版。 */
+async function shownRevision(page: Page): Promise<string> {
+  const revision = await page
+    .locator(".sketch-page")
+    .getAttribute("data-revision");
+  if (revision === null) throw new Error("作品ページに版がありません");
+  return revision;
+}
+
+/** 撮影は保存の後を追いかけるので、前と違う絵が出るまで開き直して待つ。 */
+async function waitForThumbnail(
+  page: Page,
+  previous: string | null = null
+): Promise<string> {
+  await expect
+    .poll(
+      async () => {
+        await page.reload();
+        const url = await ogImage(page);
+        return url !== null && url !== previous ? url : null;
+      },
+      { message: "サムネイルが作品ページに出ません", timeout: PAGE_WAIT_MS }
+    )
+    .not.toBeNull();
+
+  const url = await ogImage(page);
+  if (url === null) throw new Error("og:image が消えました");
+  return url;
+}
+
+/** 回収を 1 回起こす (`wrangler dev --test-scheduled` が開く口)。 */
+async function runGc(page: Page): Promise<void> {
+  const response = await page.request.get(`${WEB_ORIGIN}/__scheduled`);
+  expect(response.status()).toBe(200);
+}
+
+/** その絵が配信から引けるか。R2 にあるかどうかがそのまま出る。 */
+async function thumbnailStatus(page: Page, url: string): Promise<number> {
+  const response = await page.request.get(url);
+  return response.status();
+}
+
+/** 猶予を待ってから、その絵が消えるまで回収を起こす。 */
+async function sweepUntilGone(page: Page, url: string): Promise<void> {
+  await page.waitForTimeout(GRACE_WAIT_MS);
+
+  await expect
+    .poll(
+      async () => {
+        await runGc(page);
+        return thumbnailStatus(page, url);
+      },
+      { timeout: SWEEP_WAIT_MS, intervals: [1_000] }
+    )
+    .toBe(404);
+}
+
+test.describe("古い版のサムネイルの回収", () => {
+  test("保存し直すと、前の版の絵は猶予の後に消え、今の版の絵は残る", async ({
+    page,
+    browser,
+  }) => {
+    // 待ちの合計が既定の枠 (30 秒) を超える。上限を足し合わせて枠を決める (#72)。
+    test.setTimeout(
+      EDITING_BUDGET_MS + 2 * PAGE_WAIT_MS + GRACE_WAIT_MS + SWEEP_WAIT_MS
+    );
+
+    await signedInEditor(page);
+    await runSketch(page, solidSketch("255,0,0"));
+    // 限定公開で足りる (カードは限定公開でも出る — ADR 0019 の決定 7)。新着の一覧を
+    // 見るほかのテストに、この作品を混ぜない。
+    const sketchId = await saveNewSketch(
+      page,
+      "回収: 絵を撮り直す作品",
+      "unlisted"
+    );
+
+    const viewer = await openAsViewer(browser, sketchId);
+    const first = await waitForThumbnail(viewer);
+    expect(await thumbnailStatus(viewer, first)).toBe(200);
+
+    await runSketch(page, solidSketch("0,0,255"));
+    await saveAgain(page);
+    const second = await waitForThumbnail(viewer, first);
+
+    await sweepUntilGone(viewer, first);
+
+    // 今の 1 枚は、同じ回収を何度通っても残る。
+    expect(await thumbnailStatus(viewer, second)).toBe(200);
+    await viewer.reload();
+    expect(await ogImage(viewer)).toBe(second);
+
+    await viewer.context().close();
+  });
+
+  test("撮れない版を保存しても、最後に撮れた 1 枚は残る", async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(
+      EDITING_BUDGET_MS + 3 * PAGE_WAIT_MS + GRACE_WAIT_MS + SWEEP_WAIT_MS
+    );
+
+    await signedInEditor(page);
+    await runSketch(page, solidSketch("255,0,0"));
+    const sketchId = await saveNewSketch(
+      page,
+      "回収: 撮れない版がある作品",
+      "unlisted"
+    );
+
+    const viewer = await openAsViewer(browser, sketchId);
+    const first = await waitForThumbnail(viewer);
+    expect(await thumbnailStatus(viewer, first)).toBe(200);
+
+    await runSketch(page, solidSketch("0,0,255"));
+    await saveAgain(page);
+    const second = await waitForThumbnail(viewer, first);
+    const capturedRevision = await shownRevision(viewer);
+
+    // canvas を作らない版を保存する。版は進むが絵は撮れないので、作品の顔は
+    // **今の版より古い 1 枚**を指したままになる (ADR 0019 の決定 3)。
+    await runSketch(page, NO_CANVAS_SKETCH);
+    await saveAgain(page);
+    await expect
+      .poll(
+        async () => {
+          await viewer.reload();
+          return shownRevision(viewer);
+        },
+        { message: "保存した版が作品ページに出ません", timeout: PAGE_WAIT_MS }
+      )
+      .not.toBe(capturedRevision);
+    expect(await ogImage(viewer)).toBe(second);
+
+    // 同じ作品の古い絵が消えるところまで回す。**この作品に回収が回ってきた**ことの
+    // 証拠になる — これが無いと、下の「残っている」が単に回収が来ていないだけでも通る。
+    await sweepUntilGone(viewer, first);
+
+    // 最後に撮れた 1 枚は、今の版の絵でなくても、猶予を過ぎていても残る。
+    expect(await thumbnailStatus(viewer, second)).toBe(200);
+    await viewer.reload();
+    expect(await shownRevision(viewer)).not.toBe(capturedRevision);
+    expect(await ogImage(viewer)).toBe(second);
+
+    await viewer.context().close();
+  });
+});
