@@ -474,19 +474,14 @@ test.describe("配信中の印 (エディタ・一覧のカード・作品ペー
       };
     });
 
-    // 保存しようとして凍結に気付かせる (開き直すと、開いた時点で凍結と分かる)。
+    // 開いた時点で凍結と分かる作品 (作品を開く応答が Gist の消失を返す)。保存の
+    // 口は最初から閉じているので、保存して気付かせる段は要らない。
     await editor.goto(`/edit?sketch=${id}`);
-    await typeIntoEditor(editor, "// 凍結に気付かせる");
-    await editor.locator("#save").click();
     await expect(editor.locator("#frozen-banner")).toBeVisible();
-    await expect(broadcastState(editor)).toHaveAttribute(
-      "data-broadcast",
-      "off"
+    await expect(editor.locator("#save")).toHaveAttribute(
+      "data-save-status",
+      "frozen"
     );
-
-    // ここからが本題。開いた時点で凍結と分かる作品。
-    await editor.reload();
-    await expect(editor.locator("#frozen-banner")).toBeVisible();
     await expect(broadcastState(editor)).toHaveAttribute(
       "data-broadcast",
       "off"
