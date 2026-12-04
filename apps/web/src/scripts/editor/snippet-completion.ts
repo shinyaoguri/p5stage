@@ -23,7 +23,8 @@
  * - `entry-point`: p5 が呼ぶ関数 (`setup`・`mousePressed` など) の骨組み。関数の外で、
  *   まだ定義されていないときにだけ出し、型定義の候補より先に並べる
  * - `declaration`: 関数の外に書く宣言 (クラス)
- * - `statement`: 文の頭ならどこでも (ループ)
+ * - `statement`: 文の頭ならどこでも (ループ)。関数の中でも出すが、クラスの本体や
+ *   オブジェクトリテラルの中 (文を書く場所ではない) には出さない
  */
 export type SnippetRole = "entry-point" | "declaration" | "statement";
 
@@ -131,11 +132,7 @@ export const SNIPPETS: readonly Snippet[] = [
     label: "for",
     role: "statement",
     description: "回数を決めた繰り返し",
-    body: [
-      "for (let ${1:i} = 0; ${1:i} < ${2:10}; ${1:i}++) {",
-      "\t$0",
-      "}",
-    ],
+    body: ["for (let ${1:i} = 0; ${1:i} < ${2:10}; ${1:i}++) {", "\t$0", "}"],
   },
 ];
 
@@ -159,13 +156,55 @@ export function snippetPlainText(snippet: Snippet): string {
   );
 }
 
-type OpenBracket = "{" | "(" | "[";
+/**
+ * 開いたままの括弧。波括弧は、中に何を並べるかで 2 つに分ける。
+ *
+ * - `block`: 文を並べるブロック (関数の本体・`if` や `for` の本体)
+ * - `members`: それ以外 (クラスの本体・オブジェクトリテラル・分割代入)。中は文の頭では
+ *   ない
+ */
+export type OpenBracket = "block" | "members" | "(" | "[";
 
-const CLOSING: Readonly<Record<string, OpenBracket>> = {
-  "}": "{",
-  ")": "(",
-  "]": "[",
-};
+const CLOSING = new Set("})]");
+
+/** この語の直後の `{` は、文を並べるブロック (`else {`)。手前に語の切れ目が要る。 */
+const BLOCK_KEYWORD = /(?:^|[^\w$.])(?:else|do|try|finally)$/;
+
+/** `BLOCK_KEYWORD` と照らすのに要る長さ (いちばん長い `finally` と、その手前の 1 文字)。 */
+const BLOCK_KEYWORD_WINDOW = 8;
+
+/**
+ * `{` が、文を並べるブロックを開くか。手前の最後の 1 文字 (`lastIndex` の位置。無ければ
+ * -1) と、その `{` のすぐ外側の括弧から決める。
+ *
+ * ブロックと読むのは、そう言い切れる形だけ。クラスの本体 (`class Ball {`) や
+ * オブジェクトリテラル (`let o = {`・`foo({`・`return {`) をブロックと読むと、
+ * メソッドの名前やキーを打つ場所に `for` の骨組みが出る (クラスの本体では言語サービスが
+ * 何も出さないので、骨組みだけがリストに立つ)。
+ */
+function opensBlock(
+  before: string,
+  lastIndex: number,
+  outer: OpenBracket | null
+): boolean {
+  // ファイルの頭。
+  if (lastIndex === -1) return true;
+  const last = before[lastIndex] as string;
+
+  // `function draw() {`・`if (x) {`・メソッドの本体。裸のブロックは文の区切りの後ろ。
+  if (last === ")" || last === ";" || last === "{" || last === "}") return true;
+  // アロー関数の本体 (`() => {`)。
+  if (last === ">") return before[lastIndex - 1] === "=";
+  // `case 1: {` とラベル。オブジェクトリテラルの中の `key: {` は入れ子のオブジェクト。
+  if (last === ":") return outer === null || outer === "block";
+
+  return BLOCK_KEYWORD.test(
+    before.slice(
+      Math.max(0, lastIndex + 1 - BLOCK_KEYWORD_WINDOW),
+      lastIndex + 1
+    )
+  );
+}
 
 /** コードの中での位置。 */
 export interface CodePosition {
@@ -174,16 +213,16 @@ export interface CodePosition {
   /** すぐ外側の開いたままの括弧。どの括弧の中でもなければ null。 */
   readonly innermost: OpenBracket | null;
   /**
-   * 手前にある最後の 1 文字 (空白とコメントは数えない。文字列は閉じの引用符)。
-   * 何も無ければ null。
+   * 手前にある最後の 1 文字 (空白とコメントは数えない。文字列は閉じの引用符で、
+   * 閉じ忘れていれば打ち切った行の最後の文字)。何も無ければ null。
    */
   readonly last: string | null;
 }
 
 /**
- * ファイルの頭からカーソルまでを読んで、カーソルが括弧の何段目にいるかを数える。
- * **文字列・コメントの中にいるとき**と、**閉じ括弧が余っているとき** (読み違えている)
- * は null。
+ * ファイルの頭からカーソルまでを読んで、カーソルが括弧の何段目にいるか、すぐ外側が
+ * どの括弧かを数える。**文字列・コメントの中にいるとき**と、**閉じ括弧が余っている
+ * とき** (読み違えている) は null。
  *
  * 字下げだけでは関数の外か中かを決められない。関数の中の空行にカーソルを置くと
  * 行頭 (字下げなし) に立つので、そこで `mouse` と打つと関数の外と見分けが付かない。
@@ -196,7 +235,8 @@ export interface CodePosition {
  */
 export function codePositionAt(before: string): CodePosition | null {
   const open: OpenBracket[] = [];
-  let last: string | null = null;
+  /** 手前の最後の 1 文字の位置。まだ無ければ -1。 */
+  let lastIndex = -1;
 
   for (let index = 0; index < before.length; index += 1) {
     const char = before[index] as string;
@@ -205,7 +245,7 @@ export function codePositionAt(before: string): CodePosition | null {
       const end = endOfString(before, index);
       if (end === -1) return null;
       index = end;
-      last = char;
+      lastIndex = end;
       continue;
     }
 
@@ -226,18 +266,25 @@ export function codePositionAt(before: string): CodePosition | null {
       }
     }
 
-    if (char === "{" || char === "(" || char === "[") {
+    if (char === "{") {
+      const outer = open.at(-1) ?? null;
+      open.push(opensBlock(before, lastIndex, outer) ? "block" : "members");
+    } else if (char === "(" || char === "[") {
       open.push(char);
-    } else if (Object.hasOwn(CLOSING, char)) {
+    } else if (CLOSING.has(char)) {
       // 対になる開きかどうかまでは見ない (書いている途中のコードは食い違っている)。
       // 開きが 1 つも無いのに閉じたときだけ、読み違えとして諦める。
       if (open.pop() === undefined) return null;
     }
 
-    if (char.trim() !== "") last = char;
+    if (char.trim() !== "") lastIndex = index;
   }
 
-  return { depth: open.length, innermost: open.at(-1) ?? null, last };
+  return {
+    depth: open.length,
+    innermost: open.at(-1) ?? null,
+    last: before[lastIndex] ?? null,
+  };
 }
 
 /**
@@ -310,8 +357,11 @@ export function snippetContext(
   );
   // 文字列・コメントの中。
   if (position === null) return null;
-  // 引数や配列を折り返した途中 (`foo(` の次の行) は、文の頭ではない。
-  if (position.innermost === "(" || position.innermost === "[") return null;
+  // 文を並べる場所は、括弧の外か、ブロックの中だけ。引数や配列を折り返した途中
+  // (`foo(` の次の行)・クラスの本体・オブジェクトリテラルの中は、文の頭ではない。
+  if (position.innermost !== null && position.innermost !== "block") {
+    return null;
+  }
   if (position.last !== null && CONTINUES_STATEMENT.has(position.last)) {
     return null;
   }

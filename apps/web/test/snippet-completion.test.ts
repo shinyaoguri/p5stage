@@ -112,16 +112,15 @@ describe("SNIPPETS (一覧)", () => {
 
   it("タブストップの番号は 1 から続く", () => {
     for (const entry of SNIPPETS) {
-      const numbers = [
-        ...snippetInsertText(entry).matchAll(/\$\{?(\d+)/g),
-      ].map((match) => Number(match[1]));
+      const numbers = [...snippetInsertText(entry).matchAll(/\$\{?(\d+)/g)].map(
+        (match) => Number(match[1])
+      );
       const used = [...new Set(numbers)]
         .filter((number) => number !== 0)
         .sort((a, b) => a - b);
-      expect(
-        used,
-        entry.label
-      ).toEqual(used.map((_number, index) => index + 1));
+      expect(used, entry.label).toEqual(
+        used.map((_number, index) => index + 1)
+      );
     }
   });
 
@@ -198,7 +197,7 @@ describe("codePositionAt", () => {
   it("開いたままの括弧を数え、すぐ外側の種類を返す", () => {
     expect(codePositionAt("function draw() {\n")).toEqual({
       depth: 1,
-      innermost: "{",
+      innermost: "block",
       last: "{",
     });
     expect(codePositionAt("function draw() {\n  rect(\n")).toEqual({
@@ -209,10 +208,95 @@ describe("codePositionAt", () => {
     expect(codePositionAt("const xs = [\n")?.innermost).toBe("[");
   });
 
+  /** その `{` で終わるソースの、すぐ外側の括弧。 */
+  const innermostAfter = (source: string) =>
+    codePositionAt(`${source}\n`)?.innermost;
+
+  it("関数や制御構文の本体は、文を並べるブロック", () => {
+    for (const source of [
+      "function draw() {",
+      "async function setup() {",
+      "if (mouseIsPressed) {",
+      "for (let i = 0; i < 10; i++) {",
+      "while (true) {",
+      "switch (key) {",
+      "p.setup = function () {",
+      "new p5((p) => {",
+      "const step = () => {",
+      "if (a) {\n} else {",
+      "if (a) {\n} else if (b) {",
+      "do {",
+      "try {",
+      "try {\n} catch (error) {",
+      "try {\n} finally {",
+      "class Ball {\n  move() {",
+      "const o = {\n  move() {",
+    ]) {
+      expect(innermostAfter(source), source).toBe("block");
+    }
+  });
+
+  it("裸のブロックも、文を並べるブロック", () => {
+    expect(innermostAfter("{")).toBe("block");
+    expect(innermostAfter("let x = 1;\n{")).toBe("block");
+    expect(innermostAfter("function draw() {\n  {")).toBe("block");
+    expect(innermostAfter("function draw() {\n}\n{")).toBe("block");
+  });
+
+  it("クラスの本体は、文を並べる場所ではない", () => {
+    expect(innermostAfter("class Ball {")).toBe("members");
+    expect(innermostAfter("class Ball extends Shape {")).toBe("members");
+    expect(innermostAfter("const Ball = class {")).toBe("members");
+  });
+
+  it("オブジェクトリテラルと分割代入は、文を並べる場所ではない", () => {
+    for (const source of [
+      "const o = {",
+      "o = {",
+      "foo({",
+      "foo(1, {",
+      "const xs = [{",
+      "return {",
+      "const {",
+      "let a = b ? {",
+      "const f = (a = {",
+    ]) {
+      expect(innermostAfter(source), source).toBe("members");
+    }
+  });
+
+  it("`:` の後ろは、外側が文を並べる場所のときだけブロック", () => {
+    // `case 1: {` とラベル。
+    expect(innermostAfter("switch (key) {\n  case 1: {")).toBe("block");
+    expect(innermostAfter("outer: {")).toBe("block");
+    // オブジェクトリテラルの中の `key: {` は、入れ子のオブジェクト。
+    expect(innermostAfter("const o = {\n  position: {")).toBe("members");
+    expect(innermostAfter("foo(a ? b : {")).toBe("members");
+  });
+
+  it("ブロックを開く語は、語の切れ目から始まるものだけ", () => {
+    // `redo`・`retry` で終わる名前の後ろはブロックではない (`class Undo extends Redo {`)。
+    expect(innermostAfter("class Undo extends redo {")).toBe("members");
+    expect(innermostAfter("const o = retry {")).toBe("members");
+    expect(innermostAfter("o.do {")).toBe("members");
+    expect(innermostAfter("$else {")).toBe("members");
+    // いちばん長い語でも、手前の 1 文字まで見ている。
+    expect(innermostAfter("class Last extends Xfinally {")).toBe("members");
+    // 対照: ファイルの頭にあっても、語そのものなら開く。
+    expect(innermostAfter("try {")).toBe("block");
+    expect(innermostAfter("do {")).toBe("block");
+    // 間にコメントを挟んでも変わらない。
+    expect(innermostAfter("if (a) {\n} else /* それ以外 */ {")).toBe("block");
+  });
+
+  it("比較の `>` の後ろは、アロー関数の本体と読まない", () => {
+    expect(innermostAfter("const o = a > {")).toBe("members");
+  });
+
   it("閉じた括弧は数えない", () => {
-    expect(codePositionAt("function draw() {\n  circle(1, 2, 3);\n}\n")).toEqual(
-      { depth: 0, innermost: null, last: "}" }
-    );
+    expect(
+      codePositionAt("function draw() {\n  circle(1, 2, 3);\n}\n")
+    ).toEqual({ depth: 0, innermost: null, last: "}" });
   });
 
   it("文字列の中の括弧は数えない", () => {
@@ -251,9 +335,14 @@ describe("codePositionAt", () => {
     // 以降どこでもスニペットが出なくなる。
     expect(codePositionAt("let s = 'abc\nfunction draw() {\n")).toEqual({
       depth: 1,
-      innermost: "{",
+      innermost: "block",
       last: "{",
     });
+  });
+
+  it("文字列で終われば、手前の最後の 1 文字は閉じの引用符", () => {
+    expect(codePositionAt('let s = "abc"\n')?.last).toBe('"');
+    expect(codePositionAt("let s = `a\nb`\n")?.last).toBe("`");
   });
 
   it("閉じ括弧が余っていれば null (読み違えている)", () => {
@@ -375,6 +464,38 @@ describe("snippetContext", () => {
     expect(contextAt("const xs = [\n  for|")).toBeNull();
   });
 
+  it("クラスの本体・オブジェクトリテラルの中には出さない", () => {
+    // メソッドの名前やキーを打つ場所。クラスの本体では言語サービスが何も出さない
+    // ので、ここで答えると `fo` と打っただけで `for` の骨組みがリストに立つ。
+    expect(contextAt("class Ball {\n  fo|\n}")).toBeNull();
+    expect(
+      contextAt("class Ball {\n  constructor() {\n  }\n  fo|\n}")
+    ).toBeNull();
+    expect(contextAt("const o = {\n  fo|\n};")).toBeNull();
+    expect(
+      contextAt("const o = {\n  x: 1,\n  position: {\n    fo|")
+    ).toBeNull();
+    expect(contextAt("createButton({\n  fo|")).toBeNull();
+  });
+
+  it("クラスのメソッドの中は、文の頭", () => {
+    expect(contextAt("class Ball {\n  move() {\n    fo|\n  }\n}")).toEqual({
+      start: 4,
+      topLevel: false,
+    });
+    expect(contextAt("class Ball {\n  constructor() {\n    fo|")).toEqual({
+      start: 4,
+      topLevel: false,
+    });
+  });
+
+  it("クラスを閉じた後は、関数の外", () => {
+    expect(contextAt("class Ball {\n  move() {\n  }\n}\n\nmouse|")).toEqual({
+      start: 0,
+      topLevel: true,
+    });
+  });
+
   it("前の行から式が続いていれば出さない", () => {
     // Monaco はこの続きの行を字下げしない。
     expect(contextAt("let f =\nmouse|")).toBeNull();
@@ -390,7 +511,10 @@ describe("snippetContext", () => {
   });
 
   it("セミコロンの無い文の次の行は文の頭", () => {
-    expect(contextAt("let x = 1\nmouse|")).toEqual({ start: 0, topLevel: true });
+    expect(contextAt("let x = 1\nmouse|")).toEqual({
+      start: 0,
+      topLevel: true,
+    });
     expect(contextAt("noLoop()\nmouse|")).toEqual({ start: 0, topLevel: true });
   });
 
@@ -422,9 +546,9 @@ describe("definesFunction", () => {
     expect(definesFunction("function drawCircle() {}", "draw")).toBe(false);
     expect(definesFunction("function redraw() {}", "draw")).toBe(false);
     expect(definesFunction("const drawing = 1;", "draw")).toBe(false);
-    expect(definesFunction("function mousePressedOnce() {}", "mousePressed")).toBe(
-      false
-    );
+    expect(
+      definesFunction("function mousePressedOnce() {}", "mousePressed")
+    ).toBe(false);
   });
 
   it("呼び出しや比較は、定義と読まない", () => {
