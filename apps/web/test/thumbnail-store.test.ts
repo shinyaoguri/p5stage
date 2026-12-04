@@ -1,0 +1,123 @@
+/**
+ * サムネイルが撮れている版を記す書き込み (Phase 4-4 / ADR 0019、#215)。
+ *
+ * 受け取りの口 (`/api/sketches/[id]/thumbnail`) は「送られてきた版が今の版か」を
+ * D1 を読んで確かめてから R2 → D1 の順に書く。確かめてから書くまでの間に別のタブが
+ * 保存して版を進めることがあるので、**書く文そのものが「まだその版か」を条件に持つ**
+ * 必要がある。条件が無いと、後から着地した古い版の絵が作品の顔を巻き戻す。
+ *
+ * SQL の中にある性質なので、Node 同梱の SQLite (`node:sqlite`) に実際のマイグレーションを
+ * すべて当てて、本物の文を流して確かめる (D1 も SQLite)。
+ */
+
+import { readdirSync, readFileSync } from "node:fs";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+
+import { beforeEach, describe, expect, it } from "vitest";
+
+import {
+  getSketch,
+  setCurrentRevision,
+  setThumbnailRevision,
+} from "../src/lib/sketches/store";
+import {
+  isThumbnailRejection,
+  planThumbnailUpload,
+} from "../src/lib/sketches/thumbnail";
+
+const MIGRATIONS = new URL("../migrations/", import.meta.url);
+
+/** `node:sqlite` を、ここで使う範囲の D1 の形に合わせる。 */
+function asD1(sqlite: DatabaseSync): D1Database {
+  const statement = (sql: string, args: SQLInputValue[]) => ({
+    bind: (...next: SQLInputValue[]) => statement(sql, next),
+    run: () => {
+      const info = sqlite.prepare(sql).run(...args);
+      return Promise.resolve({
+        results: [],
+        success: true,
+        meta: { changes: Number(info.changes) },
+      });
+    },
+    first: () => Promise.resolve(sqlite.prepare(sql).get(...args) ?? null),
+  });
+  return {
+    prepare: (sql: string) => statement(sql, []),
+  } as unknown as D1Database;
+}
+
+const OWNER = 7;
+const OTHER = 8;
+const SKETCH = "AAAAAAAAAAAAAAAA";
+const GIST = "gist0000000000000000000000000000";
+const REV1 = "1111111111111111111111111111111111111111";
+const REV2 = "2222222222222222222222222222222222222222";
+
+let sqlite: DatabaseSync;
+let db: D1Database;
+
+beforeEach(() => {
+  sqlite = new DatabaseSync(":memory:");
+  db = asD1(sqlite);
+  // 番号の順に当てる (wrangler と同じ)。
+  for (const name of readdirSync(MIGRATIONS)
+    .filter((file) => file.endsWith(".sql"))
+    .sort()) {
+    sqlite.exec(readFileSync(new URL(name, MIGRATIONS), "utf8"));
+  }
+  sqlite.exec(
+    `INSERT INTO users (id, login, avatar_url, created_at, updated_at)
+     VALUES (${OWNER}, 'author', NULL, 0, 0), (${OTHER}, 'other', NULL, 0, 0)`
+  );
+  // 版 1 を配信中で、絵はまだ無い作品。
+  sqlite
+    .prepare(
+      `INSERT INTO sketches
+         (id, owner_id, gist_id, title, visibility, created_at, updated_at,
+          current_revision)
+       VALUES (?, ?, ?, 'sketch', 'public', 0, 0, ?)`
+    )
+    .run(SKETCH, OWNER, GIST, REV1);
+});
+
+function thumbnailRevision(): string | null {
+  const row = sqlite
+    .prepare("SELECT thumbnail_revision FROM sketches WHERE id = ?")
+    .get(SKETCH) as { thumbnail_revision: string | null };
+  return row.thumbnail_revision;
+}
+
+describe("setThumbnailRevision", () => {
+  it("今の版の絵なら記す", async () => {
+    expect(await setThumbnailRevision(db, SKETCH, OWNER, REV1)).toBe(true);
+    expect(thumbnailRevision()).toBe(REV1);
+  });
+
+  it("持ち主でなければ書かない", async () => {
+    expect(await setThumbnailRevision(db, SKETCH, OTHER, REV1)).toBe(false);
+    expect(thumbnailRevision()).toBeNull();
+  });
+
+  it("確かめた後に別のタブが版を進めていたら、古い版で巻き戻さない (#215)", async () => {
+    // タブ A: 版 1 の絵を送る。受け取りの口は「版 1 は今の版」と確かめる。
+    const seen = await getSketch(db, SKETCH);
+    expect(seen).not.toBeNull();
+    const plan = planThumbnailUpload(seen!, OWNER, REV1, "image/png");
+    expect(isThumbnailRejection(plan)).toBe(false);
+
+    // タブ B: 版 2 を保存し、版 2 の絵を記し終える。
+    await setCurrentRevision(db, SKETCH, REV2, null, 1);
+    expect(await setThumbnailRevision(db, SKETCH, OWNER, REV2)).toBe(true);
+
+    // タブ A の書き込みが遅れて着地する。版はもう 2 なので書かない。
+    expect(await setThumbnailRevision(db, SKETCH, OWNER, REV1)).toBe(false);
+    expect(thumbnailRevision()).toBe(REV2);
+  });
+
+  it("絵がまだ無い作品でも、進んだ後の古い版は記さない", async () => {
+    // 撮れない版が続いて、版 2 の絵が無いまま版が進んだ場合。
+    await setCurrentRevision(db, SKETCH, REV2, null, 1);
+    expect(await setThumbnailRevision(db, SKETCH, OWNER, REV1)).toBe(false);
+    expect(thumbnailRevision()).toBeNull();
+  });
+});

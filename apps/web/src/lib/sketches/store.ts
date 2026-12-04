@@ -664,6 +664,14 @@ export async function setCurrentRevision(
  * 上げた本人だけ (`setCurrentRevision` が絞らないのは、あちらが GitHub にある
  * 事実の写しで閲覧経路からも書かれるため)。
  *
+ * **まだその版が配信中のときだけ書く** (`current_revision = ?`、#215)。受け取りの口は
+ * 版を確かめてから R2 → D1 の順に書くので、その間に別のタブが保存して版を進め、
+ * 新しい版の絵まで記し終えていることがある。条件が無いと、後から着地した古い版が
+ * 作品の顔を巻き戻す。Gist を付け替えた後に前の Gist の版が着地する場合も、
+ * 版が一致しないのでここで止まる (R2 のキーは Gist ID を含む)。
+ *
+ * 書けなければ false — 持ち主でないか、版が進んでいた。
+ *
  * `updated_at` は動かさない。一覧の並びは「最後に手を入れた順」であってほしく、
  * 保存に付いてくる撮影で順番が動くと、中身が変わっていない作品が上がってくる。
  */
@@ -675,9 +683,10 @@ export async function setThumbnailRevision(
 ): Promise<boolean> {
   const result = await db
     .prepare(
-      "UPDATE sketches SET thumbnail_revision = ? WHERE id = ? AND owner_id = ?"
+      `UPDATE sketches SET thumbnail_revision = ?
+        WHERE id = ? AND owner_id = ? AND current_revision = ?`
     )
-    .bind(revision, id, ownerId)
+    .bind(revision, id, ownerId, revision)
     .run();
 
   return result.meta.changes > 0;
