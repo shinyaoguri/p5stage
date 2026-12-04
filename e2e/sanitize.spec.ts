@@ -16,34 +16,14 @@
  * apps/web/test/monaco-dompurify.test.ts が見る。
  */
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-import { openEditor, typeIntoEditor } from "./helpers";
-
-/**
- * ホバーの吹き出し。
- *
- * `.monaco-hover` は行番号側 (グリフ) にも常駐していて、隠れている間は
- * `.hidden` が付く。中身のホバーだけを掴む。
- */
-const hover = (page: Page) => page.locator(".monaco-hover:not(.hidden)");
-
-/**
- * 識別子にホバーして吹き出しを出す。
- *
- * 型定義は動的 import で遅れて届くので、出るまで待つ形で書く
- * (e2e/completion.spec.ts と同じ事情)。
- */
-async function hoverIdentifier(page: Page, name: string): Promise<void> {
-  await expect(async () => {
-    await page
-      .locator("#editor .view-lines")
-      .getByText(name, { exact: true })
-      .last()
-      .hover();
-    await expect(hover(page)).toBeVisible({ timeout: 1000 });
-  }).toPass();
-}
+import {
+  editorHover as hover,
+  hoverIdentifier,
+  openEditor,
+  typeIntoEditor,
+} from "./helpers";
 
 test.describe("エディタの説明文", () => {
   test("p5 の説明文がホバーに出る", async ({ page }) => {

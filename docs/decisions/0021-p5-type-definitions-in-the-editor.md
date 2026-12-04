@@ -229,3 +229,41 @@ p5 リファレンスの本文がそのまま JSDoc に入っているため、�
   (`apps/web/src/styles/editor-overlay.css`)。ピッカー自体は不透明な面で、手を入れていない
 - 入口チャンクは 334,545 → 336,653 バイト (gzip) で、増えるのは 2,108 バイト。
   段階 3 と同じ理由で遅延ロードにしない
+
+**補足 (Issue #195)**: 説明文にある p5.js のリファレンスへのリンクを、ホバーから押せる
+ようにした。2 系の説明文はリンクを HTML (`<a href="#/p5/fill">`) で書いていて、Monaco は
+ホバーの Markdown を HTML 無しで描く (`supportHtml` を立てない) ので、タグが落ちて文字
+だけが残っていた (ADR 0030 の決定 3)。
+
+- **書き換えるのは型定義を束ねるとき** (`apps/web/vite/p5-reference-links.ts`。
+  `p5-types.ts` が説明文を落とした後に呼ぶ)。Markdown のリンク
+  `[fill()](https://p5js.org/reference/p5/fill/)` にする。表示するとき
+  (`registerHoverProvider`) に足す形は採らない。提供元を足すと言語サービスのホバーと
+  内容が並んで 2 度出るので、組み込みのホバーを止めて作り直すことになり、補完の詳細と
+  引数のヒントにも別々に手が要る。束ねるときに書き換えれば、言語サービスが説明文を
+  そのまま渡す 3 つの面すべてに同じリンクが出る。型定義のチャンクは 804,705 → 821,696
+  バイト (raw)・175,265 → 175,874 バイト (gzip) で、入口チャンクは変わらない
+- **URL は公式サイトの今の構成へ写す。** 関数・変数 `#/p5/fill` → `/reference/p5/fill/`、
+  クラスのメンバ `#/p5.Vector/add` → `/reference/p5.Vector/add/`、クラス `#/p5.Color` →
+  `/reference/p5/p5.Color/`、定数 `#/p5/DEGREES` → `/reference/p5/constants/DEGREES/`
+  (`/reference/p5/DEGREES/` は 404)。説明文に混じるサイトの根からのパス
+  (`/reference/p5/angleMode/`) と公式の絶対 URL も同じ形に揃える。末尾の `/` まで
+  付けるのは、無いと 307 で付け直されるため。2.4.0 の説明文から作られる 241 通りの URL を
+  公式サイトに問い合わせ、234 が 200、7 が 404 だった。404 は上流のリンク先そのものに
+  ページが無いもの (`#/p5/split`・`#/p5/p5.createStorage` など) で、書き換えでは直さない。
+  クエリ・断片・余分な階層の付いたものは、どのページを指すか決められないので触らない
+- **押せるリンクにするのはリファレンスを指すものだけ。** 説明文は第三者の文章で、MDN や
+  Wikipedia などへの HTML のリンクは今までどおり文字として出す。Markdown の信頼
+  (`isTrusted`・`supportHtml`) にも、Monaco のリンクの開き方にも手を入れていない
+- **別のタブで開くのは Monaco の既定。** ホバーと補完の詳細の Markdown は
+  `MarkdownRendererService` が描き、押すと `openerService.open` へ渡る。http(s) の既定の
+  開き手は `window.open(url, '_blank', 'noopener')` (0.58 の
+  `editor/browser/services/openerService.js` と `base/browser/dom.js` の
+  `windowOpenNoOpener`) で、エディタのタブはその場に残り、開いた先から `window.opener`
+  も辿れない
+- **版を上げて説明文のリンクの書き方が変わると、書き換えは黙って 0 件に倒れる。**
+  `apps/web/test/p5-types.test.ts` が手元の p5 の型定義で、閉じたタグの相対リンクが
+  残っていないこと、書き換えたリンクが 1,000 件を超えて今の URL の形をしていることを
+  押さえる。形の崩れたタグ (2.4.0 で 4 か所。閉じていない・引用符が欠けている) と、
+  今の構成に写せない古い形の URL (`https://p5js.org/reference/#3D%20Primitives`) は
+  触らず、今と同じく文字として出る

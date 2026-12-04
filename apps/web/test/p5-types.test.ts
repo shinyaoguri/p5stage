@@ -242,6 +242,48 @@ describe("手元に入っている p5", () => {
     expect(global.length).toBeLessThan(raw.length * 0.75);
     expect(global).toMatch(/\*\/\nfunction fill\(/);
   });
+
+  describe("説明文のリファレンスへのリンク (Issue #195)", () => {
+    const global = contentOf(
+      collectP5TypeFiles(packageDirectory),
+      "global.d.ts"
+    );
+
+    it("閉じたタグの相対リンクは 1 つも残っていない", () => {
+      // 書き換えの正規表現とは別に、ゆるく拾う。残っているのは上流の説明文で
+      // 形が崩れたタグ (閉じていない・引用符が欠けている) だけのはず。
+      const leftovers = global.match(
+        /<a\b[^<>]*\bhref\s*=\s*"(?:#\/|\/reference\/)[^"<>]*"[^<>]*>[^<]*<\/a\s*>/g
+      );
+
+      expect(leftovers).toBeNull();
+    });
+
+    it("書き換えたリンクは公式サイトの今の形をしている", () => {
+      const urls = [
+        ...global.matchAll(/\]\((https:\/\/p5js\.org\/reference\/[^)]*)\)/g),
+      ].map((match) => match[1]);
+
+      // 版を上げて説明文のリンクの書き方が変わると、書き換えが 0 件に倒れる。
+      expect(urls.length).toBeGreaterThan(1000);
+      for (const url of urls) {
+        expect(url).toMatch(
+          /^https:\/\/p5js\.org\/reference\/(?:p5\/constants\/[A-Z][A-Z0-9_]*|p5\/(?:p5\.)?[\w$]+|p5\.[\w$]+\/[\w$]+)\/$/
+        );
+      }
+    });
+
+    it("fill の説明文に colorMode() のリンクが入る", () => {
+      const fillDoc = global.slice(
+        global.lastIndexOf("/**", global.search(/\nfunction fill\(/)),
+        global.search(/\nfunction fill\(/)
+      );
+
+      expect(fillDoc).toContain(
+        "[colorMode()](https://p5js.org/reference/p5/colorMode/)"
+      );
+    });
+  });
 });
 
 function contentOf(
