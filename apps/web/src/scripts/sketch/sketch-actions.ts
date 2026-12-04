@@ -25,6 +25,7 @@ import {
 import { ForkDialog } from "./fork-dialog";
 import { ForkError, forkSketch } from "./fork-sketch";
 import { LikeButton } from "./like-button";
+import { showViewCount } from "./view-count";
 
 /** ログインしている人のうち、ここが要るのは数値 ID だけ。 */
 interface Viewer {
@@ -70,12 +71,23 @@ export class SketchActions {
     this.#ownerId = Number.isSafeInteger(ownerId) ? ownerId : null;
   }
 
-  /** ログイン状態を引いて、その人にできることを足す。 */
-  async refresh(): Promise<void> {
+  /**
+   * ログイン状態を引いて、その人にできることを足す。
+   *
+   * 返すのは「見ているのが作者本人か」。閲覧の知らせ (`view-beacon.ts`) が、作者本人の
+   * 閲覧を送らないために使う (ADR 0033 の決定 3)。未ログイン・引けなかったときは
+   * `false` (作者だと確かめられた人だけを外す)。
+   */
+  async refresh(): Promise<{ readonly own: boolean }> {
     const viewer = await currentViewer();
+    let own = false;
     if (viewer !== null && this.#sketchId !== "") {
-      const own = this.#ownerId !== null && viewer.id === this.#ownerId;
+      own = this.#ownerId !== null && viewer.id === this.#ownerId;
       if (own) this.#host.appendChild(this.#editLink());
+      // 閲覧数は作者にだけ見せる (ADR 0033 の決定 6)。HTML には数が無く、ここで
+      // 作者だと分かってから引く。待たない — ほかの操作の出現を遅らせない。
+      const views = document.getElementById("sketch-views");
+      if (own && views !== null) void showViewCount(views, this.#sketchId);
       // いいねは作者以外にだけ押せる (ADR 0033 の決定 1)。セッションを引き直さないよう
       // ここで引いた viewer を使い回す。待たない — ほかの操作の出現を遅らせない。
       const like = document.getElementById("sketch-like");
@@ -103,6 +115,7 @@ export class SketchActions {
      * これが無いと「まだ引いていない」と「引いた結果、出ない」を外から区別できない。
      */
     this.#host.dataset.ready = "true";
+    return { own };
   }
 
   /** エディタで開くリンク。 */

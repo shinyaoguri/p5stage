@@ -45,8 +45,18 @@ function collectFiles(blocks: HTMLElement[]): SketchFiles {
   return files;
 }
 
+export interface SketchViewOptions {
+  /**
+   * 作品が画面に出た (ランナーの `rendered`)。追従で版が進むたびにも呼ばれる。
+   *
+   * 閲覧の知らせ (`view-beacon.ts`) が「動いた」の起点に使う。
+   */
+  onRendered?(): void;
+}
+
 export class SketchView {
   readonly #root: HTMLElement;
+  readonly #options: SketchViewOptions;
   readonly #codeHost: HTMLElement | null;
   readonly #tabHost: HTMLElement | null;
   readonly #assetsOrigin: string | null;
@@ -57,8 +67,9 @@ export class SketchView {
   #host: PreviewHost | null = null;
   #live: LiveClient | null = null;
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, options: SketchViewOptions = {}) {
     this.#root = root;
+    this.#options = options;
     this.#blocks = codeBlocks(root);
     this.#active = root.dataset.activeFile ?? null;
     this.#codeHost = root.querySelector<HTMLElement>(".sketch-code");
@@ -84,7 +95,10 @@ export class SketchView {
 
     // **ホストは持ち続ける。** 追従のたびに iframe を作り直すと、そのつど
     // ランナーとの握手からやり直しになる (`run` は世代を進めて差し替えるだけ)。
-    this.#host = new PreviewHost(stage, { previewOrigin });
+    this.#host = new PreviewHost(stage, {
+      previewOrigin,
+      onRendered: () => this.#options.onRendered?.(),
+    });
     this.#execute(collectFiles(this.#blocks));
   }
 

@@ -15,6 +15,10 @@
  * **知らないパスは 500 にして stderr に出す**。実装が新しい GitHub の口を叩き始めたら、
  * 黙って本物へ出ていくのではなくテストが落ちて気付ける形にする。
  *
+ * **Analytics Engine の SQL API もここが答える** (#201 / ADR 0033)。GitHub ではないが、
+ * Worker が外へ叩く先を差し替えるという役目が同じなので、同じポートに載せてある
+ * (`handleAnalytics`。数える部分は `fake-cloudflare/analytics.ts`)。
+ *
  * Node で直接動かす (型注釈は実行時に落とされる)。ポートは第 1 引数。
  */
 
@@ -25,6 +29,15 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 // Node が直接実行するファイルなので、相対 import には拡張子が要る
 // (spec 側は他の e2e ファイルと同じく拡張子なしで読む)。
+import {
+  FAKE_ANALYTICS_TOKEN,
+  FAKE_POINTS_PATH,
+  FAKE_SQL_API_PATH,
+  parseViewQuery,
+  readFakePoints,
+  runViewQuery,
+  type FakePoint,
+} from "../fake-cloudflare/analytics.ts";
 import {
   BLOCKED_GIST_ID,
   FAKE_AUTHOR,
@@ -116,20 +129,74 @@ function json(
   res.end(payload);
 }
 
-async function readJson(
-  req: IncomingMessage
-): Promise<Record<string, unknown>> {
+/** 本文をそのまま読む。SQL API は JSON ではなく SQL の文字列を受ける。 */
+async function readText(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
-  if (chunks.length === 0) return {};
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function parseJson(text: string): Record<string, unknown> {
+  if (text === "") return {};
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<
-      string,
-      unknown
-    >;
+    return JSON.parse(text) as Record<string, unknown>;
   } catch {
     return {};
   }
+}
+
+/**
+ * 偽 Analytics Engine に置いてある点 (#201 / ADR 0033)。作品 ID → その作品の点。
+ *
+ * 数える部分は `fake-cloudflare/analytics.ts`。ここは口を開くだけ — GitHub ではないが、
+ * **Worker が外へ叩く先を差し替える**という役目が同じなので、プロセスもポートも
+ * 増やさずに同じサーバに載せる。
+ */
+const analyticsPoints = new Map<string, FakePoint[]>();
+
+/** Analytics Engine の口を処理する。処理したら true。 */
+function handleAnalytics(
+  req: IncomingMessage,
+  res: ServerResponse,
+  path: string,
+  text: string
+): boolean {
+  // テストが点を置く口。その作品の点を丸ごと置き換える。
+  if (path.startsWith(`${FAKE_POINTS_PATH}/`) && req.method === "PUT") {
+    const sketchId = decodeURIComponent(
+      path.slice(FAKE_POINTS_PATH.length + 1)
+    );
+    const points = readFakePoints(sketchId, parseJson(text));
+    if (sketchId === "" || points === null) {
+      json(res, 400, { message: "points を読めません" });
+      return true;
+    }
+    analyticsPoints.set(sketchId, points);
+    json(res, 200, { points: points.length });
+    return true;
+  }
+
+  if (path === FAKE_SQL_API_PATH && req.method === "POST") {
+    // 本物と同じく、トークンの無い要求には答えない。
+    if (req.headers.authorization !== `Bearer ${FAKE_ANALYTICS_TOKEN}`) {
+      json(res, 403, {
+        success: false,
+        errors: [{ code: 10000, message: "Authentication error" }],
+      });
+      return true;
+    }
+    const query = parseViewQuery(text);
+    if (query === null) {
+      // 実装が聞き方を変えた。黙って空を返すと「閲覧が無かった」に見える。
+      console.error(`[fake-analytics] 読めない SQL:\n${text}`);
+      json(res, 400, { errors: [{ message: "unsupported query" }] });
+      return true;
+    }
+    json(res, 200, runViewQuery([...analyticsPoints.values()].flat(), query));
+    return true;
+  }
+
+  return false;
 }
 
 /** 本物の応答の形。実装の `parseGistContent` が読む項目だけ埋める。 */
@@ -374,10 +441,15 @@ const server = createServer((req, res) => {
   void (async () => {
     const url = new URL(req.url ?? "/", `http://localhost:${port}`);
     const path = url.pathname;
-    const body =
-      req.method === "POST" || req.method === "PATCH"
-        ? await readJson(req)
-        : {};
+    const text =
+      req.method === "POST" || req.method === "PATCH" || req.method === "PUT"
+        ? await readText(req)
+        : "";
+
+    // Analytics Engine の口 (#201)。本文が JSON とは限らないので、先に見る。
+    if (handleAnalytics(req, res, path, text)) return;
+
+    const body = parseJson(text);
 
     // 認可画面の代わり。本物はここで人が「許可」を押す。
     if (path === "/login/oauth/authorize" && req.method === "GET") {
