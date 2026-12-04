@@ -70,6 +70,22 @@
       "dataset": "p5stage_sketch_views",
     },
   ],
+  // いいねを付ける・外す頻度の上限 (#201 / ADR 0033 の決定 1 の補足)。鍵はセッションの
+  // 利用者 ID で、1 人あたり 60 秒に 20 回まで。超えた要求は 429 で断る
+  // (`lib/sketches/like-rate-limit.ts`)。数は Cloudflare の拠点ごとのおおよその値。
+  //
+  // `namespace_id` は**アカウント内で一意の整数** (文字列で書く)。同じ値の binding は
+  // Worker をまたいで数を共有するので、ほかの用途の制限を足すときは別の値にする。
+  // 期間 (`period`) は 10 か 60 しか選べず、`Retry-After` に出す秒数
+  // (`LIKE_RATE_LIMIT_PERIOD_SECONDS`) と揃える — ずれていないことは
+  // `test/like-rate-limit.test.ts` が見る。ローカル (`wrangler dev`) でも数える。
+  "ratelimits": [
+    {
+      "name": "LIKE_RATE_LIMITER",
+      "namespace_id": "201001",
+      "simple": { "limit": 20, "period": 60 },
+    },
+  ],
   // 準リアルタイム同期の配信 (Phase 4-2 / ADR 0017)。作品 1 件 = DO 1 つで、
   // 流すのはリビジョン SHA だけ (中身は上の CONTENT から配る)。
   //

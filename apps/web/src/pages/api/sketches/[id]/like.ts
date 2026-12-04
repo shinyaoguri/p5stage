@@ -8,7 +8,9 @@
  * 作品ページの HTML は共有キャッシュに載るので、件数だけを載せ、「自分が押したか」は
  * ここから引く。応答はどれも人ごとに違うので `private, no-store`。
  *
- * 押す頻度の制限 (rate limiting binding) は #201 の別項目で足す。
+ * 付ける・外すは利用者ごとに頻度を抑える (rate limiting binding — 超えたら 429)。
+ * 作品を引く前に数えるので、無い作品への連打も D1 に届かない
+ * (`lib/sketches/like-rate-limit.ts`)。状態を引く `GET` は数えない。
  */
 
 import { env } from "cloudflare:workers";
@@ -20,6 +22,7 @@ import {
   requireSession,
 } from "../../../../lib/http/api";
 import { isSketchId } from "../../../../lib/sketches/id";
+import { checkLikeRateLimit } from "../../../../lib/sketches/like-rate-limit";
 import {
   planReaction,
   type ReactionAction,
@@ -66,6 +69,12 @@ async function change(
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+
+  const limited = await checkLikeRateLimit(
+    env.LIKE_RATE_LIMITER,
+    auth.session.user.id
+  );
+  if (limited !== null) return limited;
 
   const id = params.id ?? "";
   if (!isSketchId(id)) return notFound();
