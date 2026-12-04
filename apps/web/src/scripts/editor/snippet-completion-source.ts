@@ -32,6 +32,9 @@ import {
  *
  * 言語サービスの候補の `sortText` は 2 桁の数字 (`"10"` 〜 `"18"`。TypeScript の
  * `SortText`) なので、`"0"` で始めればその前に、`"~"` で始めればその後ろに来る。
+ *
+ * 一致の強さのほうが先に効く。打った文字が名前と完全に一致する候補 (`set` と打った
+ * ときの関数の `set`、`key` と打ったときの変数の `key`) は、骨組みより前に立つ。
  */
 const SORT_BEFORE_TYPES = "0";
 const SORT_AFTER_TYPES = "~";
