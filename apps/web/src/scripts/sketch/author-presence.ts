@@ -91,6 +91,8 @@ export function pingIntervalFrom(value: string | undefined): number {
 export class AuthorPresence {
   readonly #options: AuthorPresenceOptions;
   #target: string | null = null;
+  /** `setTarget` が一度でも呼ばれたか。最初の状態を必ず知らせるため。 */
+  #announced = false;
   #socket: WebSocket | null = null;
   #attempt = 0;
   #reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -106,9 +108,13 @@ export class AuthorPresence {
    * 同じ作品をもう一度渡しても何もしない (保存のたびに呼ばれる)。**断られた後も
    * 同じ作品なら繋ぎ直さない** — 断られた理由は作品の状態で、状態が変われば
    * 呼び出し側が渡す値も変わる (限定公開 → null → 公開でもう一度 ID)。
+   *
+   * **最初の 1 回は同じ値でも状態を知らせる。** 初めの対象は null なので、最初に
+   * null (限定公開の作品・未保存) を渡されたときに黙ると、状態が一度も出ない。
    */
   setTarget(sketchId: string | null): void {
-    if (sketchId === this.#target) return;
+    if (sketchId === this.#target && this.#announced) return;
+    this.#announced = true;
     this.#target = sketchId;
     this.#teardown();
     this.#attempt = 0;

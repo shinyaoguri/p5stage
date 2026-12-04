@@ -179,6 +179,19 @@ describe("接続を保つ", () => {
     expect(socket().closed).toBe(false);
   });
 
+  it("最初に null を渡しても off を知らせる (限定公開の作品を開いた・保存した)", () => {
+    // 初めの対象も null なので「同じ値」として黙ると、状態が一度も出ない。
+    // エディタは何も知らないまま (`data-broadcast` が空のまま) になる。
+    const { presence, states } = start();
+    presence.setTarget(null);
+    expect(states).toEqual(["off"]);
+    expect(FakeSocket.instances).toHaveLength(0);
+
+    // 2 回目からは同じ値なら黙る (保存のたびに呼ばれる)。
+    presence.setTarget(null);
+    expect(states).toEqual(["off"]);
+  });
+
   it("null を渡すと切り、生存確認も止める (限定公開へ変えた)", () => {
     const { presence, states } = start();
     presence.setTarget(SKETCH_ID);
