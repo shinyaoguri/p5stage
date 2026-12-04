@@ -123,6 +123,13 @@
   border: none !important;
 }
 
+/* 色見本 (Issue #193)。Monaco の既定は明るい枠 (#eee) だけで、明るいスケッチの上では
+   白に近い色見本が枠ごと背景に溶ける。文字の影と同じ色の輪を外側に足し、明るい枠と
+   暗い輪の 2 重にして、どちらの背景の上でも輪郭を残す。 */
+.monaco-editor .colorpicker-color-decoration {
+  box-shadow: 0 0 0 1px var(--editor-text-shadow-color);
+}
+
 /* 補完候補。スケッチが透けると読めないので、ここだけは半透明の面を敷く。 */
 .monaco-editor .suggest-widget {
   border: 1px solid rgb(255 255 255 / 0.05) !important;
