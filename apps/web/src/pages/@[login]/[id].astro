@@ -330,6 +330,10 @@ const notice = (() => {
         <span class="sketch-like" id="sketch-like">
           ♡ いいね {sketch.likeCount}
         </span>
+        {/* 閲覧数の置き場 (ADR 0033 の決定 6)。**数は載せない** — 作者にだけ見せる値で、
+            この HTML は共有キャッシュ越しに全員へ配られる。作者だと分かったときだけ
+            JS が no-store の API から引いて埋める */}
+        <span class="sketch-views" id="sketch-views" hidden></span>
         {gistUrl !== null && (
           <a href={gistUrl} target="_blank" rel="noopener noreferrer">
             Gist
@@ -469,14 +473,22 @@ const notice = (() => {
 <script>
   import { SketchActions } from "../../scripts/sketch/sketch-actions";
   import { SketchView } from "../../scripts/sketch/sketch-view";
+  import { startViewBeacon } from "../../scripts/sketch/view-beacon";
 
   const root = document.querySelector<HTMLElement>(".sketch-page");
   if (root) {
-    new SketchView(root);
+    // 閲覧の知らせ (ADR 0033 の決定 3)。「作品が動いた」と「作者本人ではない」の
+    // 両方が分かってから送るので、下の 2 つがそれぞれ知らせる。
+    const beacon = startViewBeacon(root.dataset.sketchId ?? "");
+    new SketchView(root, { onRendered: () => beacon?.rendered() });
 
     // 実行と独立に走らせる。セッションの往復を待つ間、閲覧は止めない。
     const actions = root.querySelector<HTMLElement>("#sketch-actions");
-    if (actions) void new SketchActions(root, actions).refresh();
+    if (actions) {
+      void new SketchActions(root, actions).refresh().then((viewer) => {
+        if (!viewer.own) beacon?.allow();
+      });
+    }
   }
 </script>
 

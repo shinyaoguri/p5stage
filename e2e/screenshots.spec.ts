@@ -19,6 +19,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { FAKE_POINTS_PATH } from "./fake-cloudflare/analytics";
+import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   addFile,
   fileTab,
@@ -30,7 +32,7 @@ import {
   saveNewSketch,
   setProjectName,
 } from "./helpers";
-import { WEB_ORIGIN } from "./origins";
+import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 
 /** 置き場。gitignore 済み (リポジトリに画像はコミットしない)。 */
 const OUT = "e2e/shots";
@@ -87,6 +89,10 @@ const SHOTS = [
   {
     file: "20-explore-narrow.png",
     caption: "フィード /explore (390 — ヘッダーは 2 段)",
+  },
+  {
+    file: "21-sketch-views.png",
+    caption: "作品ページ (作者 — 自分にだけ見える閲覧数が操作の列に出る)",
   },
   {
     file: "22-live-editor-top.png",
@@ -261,6 +267,31 @@ test.describe("画面の証跡 @shots", () => {
       .click();
     await settle(page);
     await page.screenshot({ path: `${OUT}/18-likes.png` });
+  });
+
+  test("閲覧数 @shots", async ({ page }) => {
+    // 作者にだけ出る閲覧数 (#201)。0 では何も伝わらないので、偽の Analytics Engine に
+    // 昨日の点を置いて日次の集計を起こしておく (畳むのは終わった日だけ)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "tidal-glow-z2w", "public");
+    const yesterday = Math.floor(Date.now() / 1000) - 24 * 60 * 60;
+    await page.request.put(`${FAKE_GITHUB_ORIGIN}${FAKE_POINTS_PATH}/${id}`, {
+      data: {
+        points: ["visitor-1", "visitor-2", "visitor-3"].map((visitor) => ({
+          visitor,
+          timestamp: yesterday,
+        })),
+      },
+    });
+    await page.request.get("/__scheduled");
+
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator("iframe")).toBeVisible();
+    await expect(page.locator("#sketch-views")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/21-sketch-views.png` });
   });
 
   test("作品の情報 @shots", async ({ page }) => {

@@ -56,6 +56,20 @@
       "bucket_name": "p5stage-assets",
     },
   ],
+  // 閲覧数の書き先 (#201 / ADR 0033 の決定 4)。作品ページの beacon を受けた Worker が
+  // 1 点ずつ書き、日次 Cron が SQL API で数えて D1 へ畳む。**閲覧の経路で D1 に
+  // 書かない**ための置き場で、表示は D1 だけを読む。
+  //
+  // データセットは最初の書き込みで作られる (ダッシュボードで作る手順は無い)。名前は
+  // 集計の SQL (`lib/sketches/view-fold-plan.ts` の `VIEW_DATASET`) と揃える —
+  // ずれていないことは `test/view-fold.test.ts` が見る。ローカル (`wrangler dev`) では
+  // 書いた点は捨てられる。
+  "analytics_engine_datasets": [
+    {
+      "binding": "SKETCH_VIEWS",
+      "dataset": "p5stage_sketch_views",
+    },
+  ],
   // 準リアルタイム同期の配信 (Phase 4-2 / ADR 0017)。作品 1 件 = DO 1 つで、
   // 流すのはリビジョン SHA だけ (中身は上の CONTENT から配る)。
   //

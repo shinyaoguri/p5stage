@@ -11,6 +11,8 @@
  * 外部のホストへ流れる形は作らない。外向きの宛先を渡されたら黙って既定へ倒す。
  */
 
+import { loopbackOrigin } from "../http/loopback-origin";
+
 /** GitHub REST API。 */
 export const GITHUB_API_ORIGIN = "https://api.github.com";
 
@@ -28,14 +30,10 @@ const DEFAULT_ORIGINS: GitHubOrigins = {
 };
 
 /**
- * 差し替えを許すホスト。
- *
- * ループバックに限る。名前解決の先が動かないので、他所へ向けられない。
- */
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-/**
  * 宛先を決める。差し替えが無効なら本物の GitHub。
+ *
+ * 受け付けるのはループバックだけ (`loopbackOrigin`)。同じ判定を閲覧数の集計
+ * (Cloudflare の SQL API — ADR 0033) も使うので、判定そのものは共有の場所に置く。
  *
  * テストダブルは 1 つのサーバで API と OAuth の両方を受ける (パスが重ならない)。
  * 本物は 2 ホストに分かれるので、既定だけ 2 つ持つ。
@@ -43,22 +41,6 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export function resolveGitHubOrigins(
   override: string | null | undefined
 ): GitHubOrigins {
-  if (override === null || override === undefined || override === "") {
-    return DEFAULT_ORIGINS;
-  }
-
-  let url: URL;
-  try {
-    url = new URL(override);
-  } catch {
-    return DEFAULT_ORIGINS;
-  }
-
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    return DEFAULT_ORIGINS;
-  }
-  if (!LOOPBACK_HOSTS.has(url.hostname)) return DEFAULT_ORIGINS;
-
-  // パスやクエリを持ち込ませない (`origin` はスキーム + ホスト + ポートだけ)。
-  return { api: url.origin, web: url.origin };
+  const origin = loopbackOrigin(override);
+  return origin === null ? DEFAULT_ORIGINS : { api: origin, web: origin };
 }
