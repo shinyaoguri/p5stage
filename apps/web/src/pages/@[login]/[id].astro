@@ -16,6 +16,7 @@ import {
 } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
+import LocalTime from "../../components/LocalTime.astro";
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import { configuredAssetsOrigin } from "../../lib/assets/delivery-origin";
 import { canBroadcast, showsLiveMark } from "../../lib/live/presence";
@@ -177,17 +178,6 @@ Astro.response.headers.set(
     : "private, no-store"
 );
 
-const formatTime = (value: number): string =>
-  new Date(value).toLocaleString("ja-JP", {
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-
-const updatedAt = formatTime(sketch.updatedAt);
-
 /**
  * GitHub 側で Gist が消えて凍結した作品 (ADR 0026)。最後の版と過去の版はそのまま
  * 見せ、もう更新されないことだけを帯で言う。
@@ -324,7 +314,10 @@ const notice = (() => {
           )}
           {sketch.ownerLogin}
         </a>
-        <span class="sketch-updated">更新 {updatedAt}</span>
+        {/* 時刻は閲覧者のタイムゾーンで描き直す (#230 — このページも共有キャッシュに載る) */}
+        <span class="sketch-updated">
+          更新 <LocalTime value={sketch.updatedAt} />
+        </span>
         {/* 件数だけを載せる (誰に対しても同じ HTML — ADR 0033 の決定 2)。押せる
             ボタンへの差し替えは、ログインしていて作者でない人にだけ JS が行う */}
         <span class="sketch-like" id="sketch-like">
@@ -370,8 +363,15 @@ const notice = (() => {
       )}
       {past !== null && (
         <p class="sketch-past">
-          過去の版を見ています
-          {past.kind === "ready" && ` (${formatTime(past.createdAt)} の写し)`}。
+          {/* 「。」の前に空白を入れない (改行を挟むと空白 1 つとして描かれる) */}
+          {past.kind === "ready" ? (
+            <span>
+              過去の版を見ています (<LocalTime value={past.createdAt} />{" "}
+              の写し)。
+            </span>
+          ) : (
+            "過去の版を見ています。"
+          )}
           <a href={sketchPath(sketch.ownerLogin, sketch.id)}>最新の版へ</a>
         </p>
       )}
@@ -455,9 +455,7 @@ const notice = (() => {
                   }
                   aria-current={viewing ? "true" : undefined}
                 >
-                  <time datetime={new Date(entry.createdAt).toISOString()}>
-                    {formatTime(entry.createdAt)}
-                  </time>
+                  <LocalTime value={entry.createdAt} />
                   <code>{entry.revision.slice(0, 7)}</code>
                   {isCurrent && <span class="sketch-history-tag">最新</span>}
                 </a>

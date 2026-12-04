@@ -19,7 +19,21 @@ const NEXT_SELECTOR = "[data-infinite-next]";
 /** 画面の下端からどれだけ手前で読み始めるか。 */
 const PRELOAD_MARGIN = "600px";
 
-export function startInfiniteList(root: HTMLElement): void {
+export interface InfiniteListOptions {
+  /**
+   * 読み込んだカードを一覧へ足す**前に**呼ぶ。足すカードだけを入れた断片を渡す。
+   *
+   * 最初からあるカードにクライアントが手を入れるもの (時刻を閲覧者のタイムゾーンで
+   * 描き直す — #230) が、読み込んだカードにも同じことをするため。足す前に済ませるので、
+   * 手を入れる前の姿は画面に出ない。
+   */
+  beforeAppend?: (cards: DocumentFragment) => void;
+}
+
+export function startInfiniteList(
+  root: HTMLElement,
+  options: InfiniteListOptions = {}
+): void {
   const items = root.querySelector<HTMLElement>(ITEMS_SELECTOR);
   const next = root.querySelector<HTMLAnchorElement>(NEXT_SELECTOR);
   if (items === null || next === null) return;
@@ -33,7 +47,7 @@ export function startInfiniteList(root: HTMLElement): void {
       if (!entries.some((entry) => entry.isIntersecting)) return;
       loading = true;
       root.setAttribute("aria-busy", "true");
-      void loadNext(items, next)
+      void loadNext(items, next, options.beforeAppend)
         .then((more) => {
           // 足した後もまだ画面の中にリンクがあれば (画面が高い)、観測し直して
           // もう 1 ページ読む。`observe` し直すと交差の判定がやり直される。
@@ -62,7 +76,8 @@ export function startInfiniteList(root: HTMLElement): void {
  */
 async function loadNext(
   items: HTMLElement,
-  next: HTMLAnchorElement
+  next: HTMLAnchorElement,
+  beforeAppend: InfiniteListOptions["beforeAppend"]
 ): Promise<boolean> {
   const response = await fetch(next.href, { headers: { Accept: "text/html" } });
   if (!response.ok) throw new Error(String(response.status));
@@ -77,9 +92,12 @@ async function loadNext(
   if (incoming === null) throw new Error("一覧が見つかりません");
 
   // 別の文書の要素なので、取り込んでから足す。
+  const cards = document.createDocumentFragment();
   for (const card of Array.from(incoming.children)) {
-    items.appendChild(document.importNode(card, true));
+    cards.appendChild(document.importNode(card, true));
   }
+  beforeAppend?.(cards);
+  items.appendChild(cards);
 
   const following = doc.querySelector<HTMLAnchorElement>(
     `${INFINITE_LIST_SELECTOR} ${NEXT_SELECTOR}`
