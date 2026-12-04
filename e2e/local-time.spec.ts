@@ -23,6 +23,13 @@ import { WEB_ORIGIN } from "./origins";
 const PUBLIC_TITLE = "E2E 公開スケッチ";
 const PUBLIC_SKETCH_PATH = "/@e2e-author/E2EPublicSketch0";
 
+/**
+ * その作品が並ぶ一覧。**`/explore` は使わない** — 並列に走るほかの spec が公開作品を
+ * 保存すると、新着の 1 ページ目 (24 件) から種の作品が押し出される (CI で落ちた)。
+ * 種の作者としてログインするテストは無いので、作者のページの並びは動かない。
+ */
+const AUTHOR_PATH = "/@e2e-author";
+
 /** 公開作品をちょうど 30 件持つ作者 (e2e/seed.sql)。1 ページは 24 件。 */
 const CROWD_PATH = "/@e2e-crowd";
 const CROWD_SIZE = 30;
@@ -76,8 +83,8 @@ test.describe("時刻を閲覧者のタイムゾーンで出す (#230)", () => {
     try {
       const tokyoPage = await tokyo.newPage();
       const newYorkPage = await newYork.newPage();
-      await tokyoPage.goto("/explore");
-      await newYorkPage.goto("/explore");
+      await tokyoPage.goto(AUTHOR_PATH);
+      await newYorkPage.goto(AUTHOR_PATH);
 
       const tokyoTime = cardTime(tokyoPage);
       const newYorkTime = cardTime(newYorkPage);
@@ -106,7 +113,7 @@ test.describe("時刻を閲覧者のタイムゾーンで出す (#230)", () => {
     });
     try {
       const page = await context.newPage();
-      await page.goto("/explore");
+      await page.goto(AUTHOR_PATH);
 
       const time = cardTime(page);
       const datetime = (await time.getAttribute("datetime")) ?? "";
