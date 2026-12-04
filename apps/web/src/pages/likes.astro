@@ -1,0 +1,122 @@
+---
+/**
+ * いいねした作品 (#201 / ADR 0033 の決定 6)。**本人にだけ見せる**一覧。
+ *
+ * 誰が何にいいねしたかは、作品の側からもユーザーの側からも辿れないようにする
+ * 決まり。だから URL に人の名前を持たせない — 引く鍵はセッションの本人だけで、
+ * **他人の一覧を指す URL がそもそも無い**。ユーザーページ (`/@<login>`) に欄を
+ * 足さないのも同じ理由で、あちらは共有キャッシュ (`s-maxage=60`) に載るので
+ * 本人かどうかで変わる中身を混ぜられない。
+ *
+ * 人ごとに中身が変わるページなので、管理画面 (`/admin`) と同じくサーバで
+ * セッションを見て描き、どの応答も共有キャッシュに載せない (`private, no-store`)。
+ * 入口はヘッダーのアカウントメニュー (`site-account.ts`)。
+ *
+ * 並ぶのは公開中の作品だけ (`listLikedSketches`)。
+ */
+import { env } from "cloudflare:workers";
+
+import SketchGrid from "../components/SketchGrid.astro";
+import SiteLayout from "../layouts/SiteLayout.astro";
+import { assetsOrigin } from "../lib/assets/delivery-origin";
+import { currentSession } from "../lib/session/context";
+import { toSketchCards } from "../lib/sketches/card";
+import { nextPageHref, readPageCursor } from "../lib/sketches/page-cursor";
+import { listLikedSketches } from "../lib/sketches/reactions-store";
+
+export const prerender = false;
+
+/** 1 ページに並べる件数。続きは `?before=` で引く (ほかの一覧と同じ)。 */
+const LIKED_LIMIT = 24;
+
+// 描く前に決める。ログインしているかどうかで中身が変わるので、未ログインの姿も載せない。
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const session = await currentSession(Astro.request, Date.now());
+
+// 形の違うカーソルは D1 まで持って行かない (ほかの一覧と同じ)。
+const cursor = readPageCursor(Astro.url);
+if (session !== null && cursor.kind === "invalid") {
+  return new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+// 未ログインには何も引かない。ログインの入口はヘッダーにあり、済ませるとここへ戻る
+// (`next` — #210)。
+if (session === null) {
+  Astro.response.status = 401;
+  Astro.response.statusText = "Unauthorized";
+}
+
+// 引く鍵はセッションの本人だけ。URL から人を受け取らない。
+const page =
+  session === null
+    ? { items: [], next: null }
+    : await listLikedSketches(
+        env.DB,
+        session.user.id,
+        LIKED_LIMIT,
+        cursor.kind === "after" ? cursor.cursor : null
+      );
+const cards = toSketchCards(page.items, assetsOrigin());
+const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
+---
+
+<SiteLayout title="いいねした作品 | p5stage" noindex={true}>
+  <main>
+    <header class="likes-header">
+      <h1>いいねした作品</h1>
+      {session !== null && (
+        <p class="note">
+          あなたにだけ見える一覧です。公開中の作品だけが並びます。
+        </p>
+      )}
+    </header>
+
+    {session === null ? (
+      <p class="empty" id="likes-login-required">
+        ログインすると、いいねした作品がここに並びます。右上の「ログイン」から進んでください。
+      </p>
+    ) : cards.length === 0 ? (
+      <p class="empty" id="likes-empty">
+        いいねした作品はまだありません。
+        <a href="/">新着の作品を見る</a>
+      </p>
+    ) : (
+      <SketchGrid cards={cards} nextHref={nextHref} />
+    )}
+  </main>
+</SiteLayout>
+
+<style>
+  main {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  .likes-header {
+    margin-bottom: 1.5rem;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.25rem;
+  }
+
+  .note {
+    margin: 0.375rem 0 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .empty {
+    color: var(--muted);
+  }
+
+  .empty a {
+    color: var(--accent);
+  }
+</style>
