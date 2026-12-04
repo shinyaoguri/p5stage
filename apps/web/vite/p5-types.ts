@@ -19,6 +19,8 @@
  *   持っていて、スケッチの `fill` のホバーに出るのは後者。`p5.d.ts` 側はクラスの
  *   メンバの説明文で、名前と型が出れば大体足りる。全部残すと 474KB (gzip)、
  *   この配分で 170KB
+ * - **説明文のリファレンスへのリンクは Markdown のリンクに書き換える**
+ *   (Issue #195、`p5-reference-links.ts`)。HTML のままだとホバーで文字になる
  */
 
 import { readFileSync, readdirSync } from "node:fs";
@@ -26,6 +28,8 @@ import { createRequire } from "node:module";
 import { dirname, join, posix, relative, sep } from "node:path";
 
 import type { Plugin } from "vite";
+
+import { linkP5References } from "./p5-reference-links";
 
 /** エディタ側が import する ID。 */
 export const P5_TYPES_MODULE_ID = "virtual:p5-types";
@@ -164,12 +168,14 @@ export function collectP5TypeFiles(packageDirectory: string): P5TypeFile[] {
   for (const absolute of listTypeDeclarations(typesDirectory)) {
     const relativePath = relative(packageDirectory, absolute);
     const raw = readFileSync(absolute, "utf8");
+    const stripped =
+      relativePath === join("types", "global.d.ts")
+        ? stripWindowInterfaceJsDoc(raw)
+        : stripJsDoc(raw);
     files.push({
       filePath: extraLibPath(relativePath),
-      content:
-        relativePath === join("types", "global.d.ts")
-          ? stripWindowInterfaceJsDoc(raw)
-          : stripJsDoc(raw),
+      // 残した説明文のリファレンスへのリンクを、ホバーで押せる形にする。
+      content: linkP5References(stripped),
     });
   }
 
