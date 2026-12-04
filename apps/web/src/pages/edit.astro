@@ -787,10 +787,11 @@ const presencePingMs = presenceTiming(
     /**
      * 開いた作品の状態が揃ったか。**揃うまでは繋ぐ作品を決めない。**
      *
-     * 開くときは `saver.adopt` (保存済みとして状態が出る) → 凍結していれば
-     * `freezeEditor` の順に進む。間で決めると、凍結した作品に一瞬だけ繋いで
-     * すぐ閉じる (Worker が断るので DO は起きないが、要求が 1 本無駄になる)。
-     * 揃った時点で 1 回決める (下の `presenceReady = true` の直後)。
+     * 開くときは `saver.adopt` → 凍結していれば `freezeEditor` の順に状態が出る。
+     * 間で決めると、凍結した作品を「凍結していない保存済みの公開作品」として
+     * 扱いうる。今は凍結した作品を開く応答が `gist: null` を返すので `adopt` の時点で
+     * 「未保存」になり繋がないが、それは応答の形に頼った偶然で、順序の側では守れて
+     * いなかった。揃った時点で 1 回決める (下の `presenceReady = true` の直後)。
      */
     let presenceReady = false;
     const syncPresence = () => {

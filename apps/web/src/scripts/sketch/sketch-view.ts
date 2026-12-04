@@ -218,10 +218,14 @@ export class SketchView {
    * 作者がいま配信中かを画面に出す (#205)。印は CSS が `data-broadcasting` から描く。
    *
    * 最初の値は SSR が `live_since` から入れている (共有キャッシュで最大 60 秒古い)。
-   * チャネルの知らせはそれを今の姿で上書きする。印の器はサーバが配信できる作品
-   * (公開・凍結していない) にしか置かないので、ここで公開範囲は見ない。
+   * チャネルの知らせはそれを今の姿で上書きする。
+   *
+   * **SSR が属性を置いていないページでは何もしない。** 印の器はサーバが配信できる
+   * 作品 (公開・凍結していない) にしか置かず、限定公開の作品ページもチャネルには
+   * 繋ぐので、知らせ自体は届く。ここで公開範囲を判断し直さず、器の有無に従う。
    */
   #showBroadcast(live: boolean): void {
+    if (this.#root.dataset.broadcasting === undefined) return;
     this.#root.dataset.broadcasting = live ? "1" : "0";
   }
 }

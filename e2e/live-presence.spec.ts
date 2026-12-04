@@ -451,7 +451,8 @@ test.describe("配信中の印 (エディタ・一覧のカード・作品ペー
     request,
   }) => {
     // 開くときは保存済み → 凍結の順に状態が出る。間で繋ぐ作品を決めると、凍結した
-    // 作品に一瞬だけ繋いですぐ閉じる。作者の口へ張った接続をページの側で数える。
+    // 作品に一瞬だけ繋ぎうる (今は開く応答が `gist: null` なので繋がないが、順序の
+    // 側でも守る — edit.astro の `presenceReady`)。作者の口へ張った接続をページの側で数える。
     const id = await savePublicSketch(page, "e2e-凍結した作品は配信しない");
     const gistId = ((await gistLink(page).getAttribute("href")) ?? "")
       .split("/")
