@@ -339,6 +339,7 @@ function row(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     current_revision: REVISION,
     gist_deleted_at: null,
     live_since: null,
+    live_reactions: 0,
     ...overrides,
   };
 }
@@ -346,15 +347,15 @@ function row(overrides: Record<string, unknown> = {}): Record<string, unknown> {
 describe("印の読み書き (syncLiveSince)", () => {
   const NOW = 1_700_000_000_000;
 
+  /** 突き合わせた後に配信中か。 */
+  async function liveAfter(db: FakeD1, present: boolean): Promise<boolean> {
+    return (await syncLiveSince(db as unknown as D1Database, "S", present, NOW))
+      .live;
+  }
+
   it("立てる文は公開範囲の条件を自分でも持つ (読んだ後に限定公開へ変わっても立たない)", async () => {
     const db = new FakeD1(row());
-    const live = await syncLiveSince(
-      db as unknown as D1Database,
-      "S",
-      true,
-      NOW
-    );
-    expect(live).toBe(true);
+    expect(await liveAfter(db, true)).toBe(true);
     expect(db.writes).toHaveLength(1);
     const [update] = db.writes;
     expect(update).toContain("live_since IS NULL");
@@ -367,24 +368,18 @@ describe("印の読み書き (syncLiveSince)", () => {
 
   it("立てる文が空振りしたら (隙間で出せなくなった) 配信中ではない", async () => {
     const db = new FakeD1(row(), 0);
-    expect(
-      await syncLiveSince(db as unknown as D1Database, "S", true, NOW)
-    ).toBe(false);
+    expect(await liveAfter(db, true)).toBe(false);
   });
 
   it("作者がいる間の周期的な起床では読むだけで書かない", async () => {
     const db = new FakeD1(row({ live_since: NOW - 1 }));
-    expect(
-      await syncLiveSince(db as unknown as D1Database, "S", true, NOW)
-    ).toBe(true);
+    expect(await liveAfter(db, true)).toBe(true);
     expect(db.writes).toHaveLength(0);
   });
 
   it("作者がいなくなったら倒す", async () => {
     const db = new FakeD1(row({ live_since: NOW - 1 }));
-    expect(
-      await syncLiveSince(db as unknown as D1Database, "S", false, NOW)
-    ).toBe(false);
+    expect(await liveAfter(db, false)).toBe(false);
     expect(db.writes).toHaveLength(1);
     expect(db.writes[0]).toContain("live_since = NULL");
   });
@@ -393,18 +388,39 @@ describe("印の読み書き (syncLiveSince)", () => {
     const db = new FakeD1(
       row({ gist_deleted_at: NOW - 10, live_since: NOW - 1 })
     );
-    expect(
-      await syncLiveSince(db as unknown as D1Database, "S", true, NOW)
-    ).toBe(false);
+    expect(await liveAfter(db, true)).toBe(false);
     expect(db.statements[0]?.sql).not.toContain("deleted_at IS NULL");
     expect(db.writes).toHaveLength(1);
   });
 
   it("行が無ければ何も書かない", async () => {
     const db = new FakeD1(null);
-    expect(
-      await syncLiveSince(db as unknown as D1Database, "S", true, NOW)
-    ).toBe(false);
+    expect(await liveAfter(db, true)).toBe(false);
     expect(db.writes).toHaveLength(0);
+  });
+
+  it("リアクションの受け付けの設定を同じ 1 行の読み取りで返す (#206)", async () => {
+    // 作者がいる間の起床 (書かない) でも、作者が去った後 (倒す) でも読み直す。
+    for (const present of [true, false]) {
+      const on = new FakeD1(row({ live_since: NOW - 1, live_reactions: 1 }));
+      expect(
+        (await syncLiveSince(on as unknown as D1Database, "S", present, NOW))
+          .liveReactions
+      ).toBe(true);
+      expect(
+        on.statements.filter((s) => s.sql.includes("SELECT"))
+      ).toHaveLength(1);
+    }
+    const off = new FakeD1(row({ live_reactions: 0 }));
+    expect(
+      (await syncLiveSince(off as unknown as D1Database, "S", true, NOW))
+        .liveReactions
+    ).toBe(false);
+    // 行が無ければ受け付けない。
+    const gone = new FakeD1(null);
+    expect(
+      (await syncLiveSince(gone as unknown as D1Database, "S", true, NOW))
+        .liveReactions
+    ).toBe(false);
   });
 });

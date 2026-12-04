@@ -85,6 +85,11 @@ export interface Sketch {
    * (`lib/live/presence.ts` の `canBroadcast`)。
    */
   readonly liveSince: number | null;
+  /**
+   * 配信中に閲覧者からのリアクションを受け付けるか (#206 / ADR 0039)。作品ごとの設定で、
+   * 既定は false。配信していない間も値は残る (配信をまたいで覚える)。
+   */
+  readonly liveReactions: boolean;
 }
 
 /** 派生の出どころ。作品を作るときに一緒に刻む。 */

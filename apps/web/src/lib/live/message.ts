@@ -6,11 +6,20 @@
  * そのため shared には置かず、サーバとクライアントの両方から引ける純ロジックとして
  * ここに置く (`save-panel.ts` が `lib/sketches/content.ts` を引くのと同じ作法)。
  *
- * 流すのは**リビジョン SHA だけ**。中身は D1 のポインタ → R2 の不変オブジェクトで
+ * 版について流すのは**リビジョン SHA だけ**。中身は D1 のポインタ → R2 の不変オブジェクトで
  * 配る道が既にあり (ADR 0011)、DO に他者のコードを溜める理由が無い。
+ *
+ * 閲覧者から受け取るのはリアクションだけ (#206 / ADR 0039)。その形 (閲覧者 → DO) は
+ * `reactions.ts` が持ち、ここは DO から配る側の形を持つ。
  */
 
 import { isRevisionSha } from "../sketches/revision-view";
+
+import {
+  isReactionKind,
+  type ReactionFrom,
+  type ReactionKind,
+} from "./reactions";
 
 /**
  * 生存確認の往復。
@@ -46,6 +55,17 @@ export const LIVE_ENDED_CODE = 4002;
  * 相手は生きているので、**エディタは普通に繋ぎ直す** (混雑の 4001 とは逆)。
  */
 export const LIVE_STALE_CODE = 4003;
+
+/**
+ * 「リアクションを送りすぎたので切った」を伝える close code (閲覧者の接続だけ —
+ * ADR 0039)。
+ *
+ * 捨てられるリアクション (受け付けていない・間隔を守っていない) を短い間に何度も
+ * 送ってきた接続を Durable Object が閉じる。画面のボタンは間隔を守るので、普通に
+ * 使っていて届くことはない。**閲覧者は普通に繋ぎ直す** — 版の追従まで止める理由は無く、
+ * 繋ぎ直しは 1 回ぶんの要求として数えられるので、送り続ける側の手間になる。
+ */
+export const LIVE_REACTION_ABUSE_CODE = 4004;
 
 /** 版が進んだ。閲覧側はこれを受けて中身を取り直す。 */
 export interface RevisionNotice {
@@ -101,8 +121,75 @@ function readViewers(value: unknown): number | null {
     : null;
 }
 
+/**
+ * いまリアクションを受け付けているか (#206 / ADR 0039)。接続ごとに中身が違う。
+ *
+ * - `accepting` … 配信中で、作者がこの作品で受け付けをオンにしている。作者の
+ *   エディタには配信中かどうかに関わらず設定の値を送る (スイッチの表示を揃えるため)
+ * - `canSend` … この接続から送れるか (ログインしていて、作者本人ではない — Worker が
+ *   繋ぐときに確かめた)。作者の接続では常に false
+ *
+ * 閲覧側は両方が true のときだけ送るボタンを出す。送れない人にも、届いた
+ * リアクションは見せる (#206 の決めたこと 2)。
+ */
+export interface ReactionsNotice {
+  readonly type: "reactions";
+  readonly accepting: boolean;
+  readonly canSend: boolean;
+}
+
+/** 配る形に整える。 */
+export function reactionsNotice(accepting: boolean, canSend: boolean): string {
+  const notice: ReactionsNotice = { type: "reactions", accepting, canSend };
+  return JSON.stringify(notice);
+}
+
+/**
+ * 閲覧者が送ったリアクション (#206 / ADR 0039)。作者のエディタと全閲覧者 (送った
+ * 本人を含む) へ配る。
+ *
+ * `from` は Worker がセッションから確かめて DO に渡した送り主で、閲覧者が名乗った
+ * 値ではない。利用者 ID は配らない (画面に出すのは名前とアイコンだけ)。
+ */
+export interface ReactionNotice {
+  readonly type: "reaction";
+  readonly kind: ReactionKind;
+  readonly from: ReactionFrom;
+}
+
+/** 配る形に整える。 */
+export function reactionNotice(kind: ReactionKind, from: ReactionFrom): string {
+  const notice: ReactionNotice = {
+    type: "reaction",
+    kind,
+    from: { login: from.login, avatarUrl: from.avatarUrl },
+  };
+  return JSON.stringify(notice);
+}
+
+/** GitHub のログイン名の上限 (39 文字) に余裕を持たせた足切り。 */
+const MAX_LOGIN_LENGTH = 64;
+
+/** 送り主として読めるか。 */
+function readFrom(value: unknown): ReactionFrom | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { login, avatarUrl } = value as {
+    login?: unknown;
+    avatarUrl?: unknown;
+  };
+  if (
+    typeof login !== "string" ||
+    login === "" ||
+    login.length > MAX_LOGIN_LENGTH
+  ) {
+    return null;
+  }
+  return { login, avatarUrl: typeof avatarUrl === "string" ? avatarUrl : null };
+}
+
 /** 閲覧側が受け取る知らせ。 */
-export type LiveMessage = RevisionNotice | BroadcastNotice;
+export type LiveMessage =
+  RevisionNotice | BroadcastNotice | ReactionsNotice | ReactionNotice;
 
 /**
  * 受信データを読み取る。妥当でなければ null。
@@ -122,12 +209,30 @@ export function parseLiveMessage(data: unknown): LiveMessage | null {
   }
 
   if (typeof value !== "object" || value === null) return null;
-  const { type, revision, live, viewers } = value as {
-    type?: unknown;
-    revision?: unknown;
-    live?: unknown;
-    viewers?: unknown;
-  };
+  const { type, revision, live, viewers, accepting, canSend, kind, from } =
+    value as {
+      type?: unknown;
+      revision?: unknown;
+      live?: unknown;
+      viewers?: unknown;
+      accepting?: unknown;
+      canSend?: unknown;
+      kind?: unknown;
+      from?: unknown;
+    };
+  if (type === "reactions") {
+    if (typeof accepting !== "boolean" || typeof canSend !== "boolean") {
+      return null;
+    }
+    return { type: "reactions", accepting, canSend };
+  }
+  if (type === "reaction") {
+    // 一覧に無い種類は出さない (DO が捨てているはずだが、画面に出す値なので確かめる)。
+    if (!isReactionKind(kind)) return null;
+    const sender = readFrom(from);
+    if (sender === null) return null;
+    return { type: "reaction", kind, from: sender };
+  }
   if (type === "broadcast") {
     if (typeof live !== "boolean") return null;
     // 数が壊れていても、配信中かどうかは伝える (数が出ないだけ)。配信中でなければ

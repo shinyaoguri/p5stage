@@ -22,8 +22,9 @@ export const AUTHOR_TAG = "author";
  * Worker が Durable Object へ作者の接続を渡すときの宛先。
  *
  * DO は**パスがこれと完全に一致する要求だけ**を作者として受ける。閲覧者の口
- * (`/api/sketches/<id>/live`) は受けた要求をそのまま渡すので、そのパスがこれに
- * なることは無い — 外から来た値 (ヘッダ・クエリ) では作者を名乗れない。
+ * (`/api/sketches/<id>/live`) は宛先を `VIEWER_CHANNEL_URL` (`reactions.ts`) へ作り
+ * 直して渡すので、そのパスがこれになることは無い — 外から来た値 (ヘッダ・クエリ) では
+ * 作者を名乗れない。
  * 所有者の確認は、この宛先へ書き換える側 (`live/author.ts`) が済ませている。
  */
 export const AUTHOR_CHANNEL_URL = "https://sketch-channel.internal/author";
@@ -128,11 +129,18 @@ export function presenceTiming(
 /**
  * 作者の接続に持たせる覚え書き (`serializeAttachment`)。hibernate をまたいで残る。
  *
- * 繋いだ時刻だけを持つ。**まだ一度も生存確認を送っていない接続**には自動応答の
+ * 繋いだ時刻を持つ。**まだ一度も生存確認を送っていない接続**には自動応答の
  * 時刻が無いので、これが無いと「繋いだばかり」と「ずっと黙っている」を区別できない。
+ *
+ * リアクションを受け付けるか (作品ごとの設定 — #206 / ADR 0039) もここに持つ。
+ * DO は hibernate でインスタンス変数を失うので、D1 から読んだ値を作者の接続に
+ * 書き付けておく。書くのは突き合わせ (`#reconcileOnce`) で、作者が繋いだとき・
+ * 受け付けを切り替えたとき・alarm の起床のたびに D1 の値で上書きされる。繋いだ直後
+ * (まだ突き合わせていない) は持たない (= 受け付けていない)。
  */
 export interface AuthorAttachment {
   readonly connectedAt: number;
+  readonly liveReactions?: boolean;
 }
 
 /** 覚え書きから繋いだ時刻を読む。読めなければ null (= 失効として扱われる)。 */
@@ -142,6 +150,12 @@ export function readConnectedAt(attachment: unknown): number | null {
   return typeof connectedAt === "number" && Number.isFinite(connectedAt)
     ? connectedAt
     : null;
+}
+
+/** 覚え書きから受け付けの設定を読む。読めなければ false (受け付けない側に倒す)。 */
+export function readLiveReactions(attachment: unknown): boolean {
+  if (typeof attachment !== "object" || attachment === null) return false;
+  return (attachment as { liveReactions?: unknown }).liveReactions === true;
 }
 
 /**

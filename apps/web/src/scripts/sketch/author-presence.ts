@@ -6,8 +6,8 @@
  * その始まりと終わりを一覧用の印として D1 に書く。
  *
  * ここが持つのは「どの作品に繋ぐべきか」と、接続を保ち続ける段取り。受け取るのは
- * 今の閲覧者の数だけ (#205 第 4 段)。版の知らせも流れてくるが、作者は自分の版を
- * 既に持っているので捨てる。
+ * 今の閲覧者の数 (#205 第 4 段) と、閲覧者のリアクションとその受け付けの設定
+ * (#206)。版の知らせも流れてくるが、作者は自分の版を既に持っているので捨てる。
  */
 
 import {
@@ -15,6 +15,7 @@ import {
   LIVE_ENDED_CODE,
   LIVE_PING,
   parseLiveMessage,
+  type ReactionNotice,
 } from "../../lib/live/message";
 import { PRESENCE_PING_SECONDS } from "../../lib/live/presence";
 import type { Visibility } from "../../lib/sketches/sketch";
@@ -80,6 +81,14 @@ export interface AuthorPresenceOptions {
    * null** (最後に届いた数は古いので出さない)。
    */
   onViewers?(viewers: number | null): void;
+  /**
+   * この作品でリアクションを受け付ける設定か (#206 / ADR 0039)。DO が D1 から読み直した
+   * 値で、作者が繋いだ直後と、どこかのタブで切り替えたときに届く。スイッチの表示を
+   * 揃えるのに使う。
+   */
+  onReactionsSetting?(enabled: boolean): void;
+  /** 閲覧者がリアクションを送った。 */
+  onReaction?(reaction: ReactionNotice): void;
 }
 
 /**
@@ -159,8 +168,13 @@ export class AuthorPresence {
       if (this.#socket !== socket) return;
       const message = parseLiveMessage(event.data);
       // 生存確認の応答・版の知らせ・壊れた値は捨てる。
-      if (message?.type !== "broadcast") return;
-      this.#options.onViewers?.(message.live ? message.viewers : null);
+      if (message?.type === "broadcast") {
+        this.#options.onViewers?.(message.live ? message.viewers : null);
+      } else if (message?.type === "reactions") {
+        this.#options.onReactionsSetting?.(message.accepting);
+      } else if (message?.type === "reaction") {
+        this.#options.onReaction?.(message);
+      }
     });
 
     socket.addEventListener("close", (event: CloseEvent) => {

@@ -19,6 +19,8 @@ import {
   LIVE_PONG,
   LIVE_STALE_CODE,
   broadcastNotice,
+  reactionNotice,
+  reactionsNotice,
   revisionNotice,
 } from "../src/lib/live/message";
 import { PRESENCE_PING_SECONDS } from "../src/lib/live/presence";
@@ -356,5 +358,32 @@ describe("閲覧者の数 (#205 第 4 段)", () => {
 
     first.receive(broadcastNotice(true, 9));
     expect(viewers).toEqual([]);
+  });
+});
+
+describe("リアクション (#206)", () => {
+  it("受け付けの設定と届いたリアクションを伝える。古い接続からの分は捨てる", () => {
+    const settings: boolean[] = [];
+    const received: string[] = [];
+    const presence = new AuthorPresence({
+      pingIntervalMs: PING_MS,
+      onReactionsSetting: (enabled) => settings.push(enabled),
+      onReaction: (reaction) =>
+        received.push(`${reaction.from.login}:${reaction.kind}`),
+    });
+    presence.setTarget(SKETCH_ID);
+    const first = socket();
+    first.open();
+    first.receive(reactionsNotice(true, false));
+    first.receive(reactionNotice("wow", { login: "viewer", avatarUrl: null }));
+    expect(settings).toEqual([true]);
+    expect(received).toEqual(["viewer:wow"]);
+
+    presence.setTarget(OTHER_ID);
+    socket().open();
+    first.receive(reactionsNotice(false, false));
+    first.receive(reactionNotice("clap", { login: "late", avatarUrl: null }));
+    expect(settings).toEqual([true]);
+    expect(received).toEqual(["viewer:wow"]);
   });
 });

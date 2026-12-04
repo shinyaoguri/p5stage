@@ -25,6 +25,8 @@ import { initialFileName, orderedFileNames } from "../../lib/sketches/content";
 import { PreviewHost } from "../preview-host";
 
 import { LiveClient, revisionUrl, type LiveState } from "./live-client";
+import { ReactionFeed } from "./reaction-feed";
+import { ReactionPicker } from "./reaction-picker";
 
 /**
  * SSR が出したコード塊。
@@ -122,13 +124,37 @@ export class SketchView {
     if (this.#root.dataset.live !== "1" || !sketchId) return;
     if (this.#codeHost === null || this.#host === null) return;
 
+    const reactions = this.#mountReactions();
     this.#live = new LiveClient({
       sketchId,
       revision: this.#root.dataset.revision ?? null,
       applyRevision: (revision) => this.#applyRevision(sketchId, revision),
       onState: (state) => this.#showState(state),
       onBroadcast: (live, viewers) => this.#showBroadcast(live, viewers),
+      onReactions: (open) => reactions?.picker.setOpen(open),
+      onReaction: (reaction) => reactions?.feed.show(reaction),
     });
+  }
+
+  /**
+   * リアクションの置き場 (#206 / ADR 0039)。画面の右下に、届いたものの流れと送る
+   * ボタンを重ねる。
+   *
+   * 置くのは「配信中」の印の器がある作品 (追従していて、配信できる作品) だけ — それ
+   * 以外の作品はリアクションを受け付けない。送るボタンは受け付け中かつ送れる人
+   * (ログインしていて作者本人ではない — 判断はサーバ) にだけ出る。実行 iframe の
+   * 中には入れない (別オリジン — 要件 5.1)。
+   */
+  #mountReactions(): { feed: ReactionFeed; picker: ReactionPicker } | null {
+    if (this.#root.dataset.broadcasting === undefined) return null;
+    const dock = document.createElement("div");
+    dock.className = "sketch-reactions";
+    const feed = new ReactionFeed(dock);
+    const picker = new ReactionPicker(dock, {
+      onSend: (kind) => this.#live?.react(kind) ?? false,
+    });
+    this.#root.appendChild(dock);
+    return { feed, picker };
   }
 
   /** その版の中身を取って画面を差し替える。取れなければ投げる (今の表示を残す)。 */

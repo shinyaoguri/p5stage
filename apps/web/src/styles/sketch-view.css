@@ -40,3 +40,19 @@
   border-color: var(--accent);
   color: var(--fg);
 }
+
+/* リアクションの置き場 (#206 / ADR 0039)。右下に固定し、届いたものは送るボタンの
+   上に積む。置き場そのものは押せる面を持たない (中身の送るボタンだけが押せる) ので、
+   ページの下の方にあるコードや履歴のリンクを覆っても操作を遮らない。中身の見た目は
+   styles/reactions.css。 */
+.sketch-reactions {
+  position: fixed;
+  z-index: 30;
+  right: 1rem;
+  bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-end;
+  pointer-events: none;
+}

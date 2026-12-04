@@ -16,6 +16,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   broadcastNotice,
   LIVE_BUSY_CODE,
+  reactionNotice,
+  reactionsNotice,
   revisionNotice,
 } from "../src/lib/live/message";
 import {
@@ -376,5 +378,62 @@ describe("LiveClient", () => {
     await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 2);
     expect(FakeSocket.instances).toHaveLength(1);
     expect(states.at(-1)).toBe("off");
+  });
+});
+
+describe("リアクション (#206)", () => {
+  function startWithReactions(): {
+    client: LiveClient;
+    open: boolean[];
+    received: string[];
+  } {
+    const open: boolean[] = [];
+    const received: string[] = [];
+    const client = new LiveClient({
+      sketchId: SKETCH_ID,
+      revision: CURRENT,
+      applyRevision: () => Promise.resolve(),
+      onReactions: (value) => open.push(value),
+      onReaction: (reaction) =>
+        received.push(`${reaction.from.login}:${reaction.kind}`),
+    });
+    return { client, open, received };
+  }
+
+  it("受け付けていて、このページから送れるときだけ開く", () => {
+    const { open } = startWithReactions();
+    socket().open();
+    socket().receive(reactionsNotice(true, true));
+    socket().receive(reactionsNotice(true, false));
+    socket().receive(reactionsNotice(false, true));
+    expect(open.slice(-3)).toEqual([true, false, false]);
+  });
+
+  it("切れたら閉じる (繋がっていない間は送っても届かない)", () => {
+    const { open } = startWithReactions();
+    socket().open();
+    socket().receive(reactionsNotice(true, true));
+    socket().drop(1006);
+    expect(open.at(-1)).toBe(false);
+  });
+
+  it("届いたリアクションを渡す。壊れた知らせは渡さない", () => {
+    const { received } = startWithReactions();
+    socket().open();
+    socket().receive(
+      reactionNotice("clap", { login: "e2e-second", avatarUrl: null })
+    );
+    socket().receive(JSON.stringify({ type: "reaction", kind: "nope" }));
+    expect(received).toEqual(["e2e-second:clap"]);
+  });
+
+  it("送るのは種類だけ。繋がっていなければ送らない", () => {
+    const { client } = startWithReactions();
+    expect(client.react("fire")).toBe(false);
+    socket().open();
+    expect(client.react("fire")).toBe(true);
+    expect(socket().sent.map((data) => JSON.parse(data) as unknown)).toEqual([
+      { type: "react", kind: "fire" },
+    ]);
   });
 });

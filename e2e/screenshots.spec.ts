@@ -25,6 +25,7 @@ import {
   addFile,
   fileTab,
   login,
+  loginAsSecondViewer,
   openEditor,
   openAccountMenu,
   openSettings,
@@ -113,6 +114,16 @@ const SHOTS = [
     file: "27-live-viewers-sketch-page.png",
     caption:
       "配信中の閲覧者数 — 作品ページの「配信中」の印の中 (見ている本人を含めて 2)",
+  },
+  {
+    file: "28-live-reactions-editor.png",
+    caption:
+      "配信中のリアクション — エディタ (操作列の受け付けのスイッチがオン。届いたリアクションが右端に送り主付きで出て消える)",
+  },
+  {
+    file: "29-live-reactions-sketch-page.png",
+    caption:
+      "配信中のリアクション — 作品ページ (ログインした閲覧者の送るボタンと、届いたリアクション)",
   },
 ] as const;
 
@@ -456,6 +467,50 @@ test.describe("画面の証跡 @shots", () => {
       });
     } finally {
       await anonymous.close();
+    }
+  });
+
+  test("配信中のリアクション @shots", async ({ page, browser }) => {
+    // 作者が受け付けをオンにした作品に、ログインした 2 人目が作品ページから送る (#206)。
+    // 表示は数秒で消えるので、届いたらすぐ撮る。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "tidal-glow-reactions", "public");
+    await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
+    await page.locator("#reactions-toggle").click();
+    await expect(page.locator("#reactions-toggle")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    const sender = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: { width: 1280, height: 800 },
+    });
+    try {
+      const sending = await sender.newPage();
+      await openEditor(sending);
+      await loginAsSecondViewer(sending);
+      await sending.goto(`/@${FAKE_VIEWER.login}/${id}`);
+      await expect(sending.locator("#reaction-picker")).toBeVisible();
+      await expect(sending.locator("iframe")).toBeVisible();
+
+      await sending.locator('.reaction-send[data-kind="clap"]').click();
+      await expect(
+        page.locator("#reaction-feed .reaction-bubble").first()
+      ).toBeVisible();
+      await settle(page);
+      await page.screenshot({ path: `${OUT}/28-live-reactions-editor.png` });
+
+      await expect(
+        sending.locator("#reaction-feed .reaction-bubble").first()
+      ).toBeVisible();
+      await sending.screenshot({
+        path: `${OUT}/29-live-reactions-sketch-page.png`,
+      });
+    } finally {
+      await sender.close();
     }
   });
 });

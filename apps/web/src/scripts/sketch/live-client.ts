@@ -14,7 +14,9 @@ import {
   LIVE_BUSY_CODE,
   LIVE_PING,
   parseLiveMessage,
+  type ReactionNotice,
 } from "../../lib/live/message";
+import { reactionRequest, type ReactionKind } from "../../lib/live/reactions";
 
 /** 購読の状態。作品ページはこれを `data-live-state` に出す。 */
 export type LiveState =
@@ -90,6 +92,14 @@ export interface LiveClientOptions {
    * 閲覧者の出入りのたびにも届く。配信中でない・読めないときは null。
    */
   onBroadcast?(live: boolean, viewers: number | null): void;
+  /**
+   * いまリアクションを受け付けていて、このページから送れるか (#206 / ADR 0039)。
+   * 繋いだ直後 (配信中なら) と、作者が受け付けを切り替えたとき・作者の出入りのたびに
+   * 届く。**繋がっていない間は false** (送っても届かないので送る UI を引っ込める)。
+   */
+  onReactions?(open: boolean): void;
+  /** 誰かがリアクションを送った (自分が送った分も届く)。 */
+  onReaction?(reaction: ReactionNotice): void;
 }
 
 export class LiveClient {
@@ -121,6 +131,18 @@ export class LiveClient {
     this.#emit("off");
   }
 
+  /**
+   * リアクションを送る (#206)。送れた (繋がっていた) なら true。
+   *
+   * 送り主は付けない — 誰が送ったかはサーバが接続から知っている。受け付けていない・
+   * 間隔を守っていない分はサーバが黙って捨てる。間隔は呼び出し側 (ボタン) が守る。
+   */
+  react(kind: ReactionKind): boolean {
+    if (this.#socket?.readyState !== WebSocket.OPEN) return false;
+    this.#socket.send(reactionRequest(kind));
+    return true;
+  }
+
   #connect(): void {
     if (this.#stopped) return;
     this.#emit("connecting");
@@ -144,6 +166,10 @@ export class LiveClient {
       if (message?.type === "revision") this.#accept(message.revision);
       else if (message?.type === "broadcast") {
         this.#options.onBroadcast?.(message.live, message.viewers);
+      } else if (message?.type === "reactions") {
+        this.#options.onReactions?.(message.accepting && message.canSend);
+      } else if (message?.type === "reaction") {
+        this.#options.onReaction?.(message);
       }
     });
 
@@ -244,6 +270,8 @@ export class LiveClient {
   }
 
   #emit(state: LiveState): void {
+    // 繋がっていない間は送れない。繋がれば DO が今の姿を送ってくる。
+    if (state !== "live") this.#options.onReactions?.(false);
     this.#options.onState?.(state);
   }
 }
