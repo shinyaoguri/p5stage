@@ -62,6 +62,16 @@ const EXPIRY_SLACK_MS = 5_000;
 /** 配信が終わるのを待つ上限。閉じた知らせが届けばすぐ倒れるが、失効の道まで待つ。 */
 const END_TIMEOUT_MS = EXPIRY_MAX_MS + EXPIRY_SLACK_MS;
 
+/**
+ * 閲覧者が去ったときの数が「即時に」届いたとみなす上限 (ミリ秒)。
+ *
+ * 作者がいる間は Durable Object が生存確認 2 回ぶん (ここでは 4 秒) ごとに起きて、
+ * その突き合わせでも今の数を配り直す。既定の待ち時間で待つと、去ったときの知らせが
+ * 壊れていても突き合わせが追い付いて緑になる。**起床の周期の半分**で待ち、去った
+ * ときの知らせそのものを見る。
+ */
+const VIEWER_LEFT_TIMEOUT_MS = (PING_SECONDS * 1000 * 2) / 2;
+
 /** 作品の配信中の印。配信していなければ null。 */
 async function liveSince(page: Page, id: string): Promise<number | null> {
   const response = await page.request.get(`${WEB_ORIGIN}/api/sketches/${id}`);
@@ -580,23 +590,34 @@ test.describe("配信中の閲覧者数", () => {
         /いま 2 人が見ています/
       );
 
+      // 2 人目が作品ページを離れる → 減る。去ったときの知らせで即時に届く
+      // (突き合わせの起床を待たない — VIEWER_LEFT_TIMEOUT_MS)。
+      await second.goto("about:blank");
+      await expect(pageViewerCount(first)).toHaveAttribute(
+        "data-viewers",
+        "1",
+        {
+          timeout: VIEWER_LEFT_TIMEOUT_MS,
+        }
+      );
+      await expect(editorBroadcastMark(page)).toHaveAttribute(
+        "data-viewers",
+        "1",
+        { timeout: VIEWER_LEFT_TIMEOUT_MS }
+      );
+
       // 一覧のカードには数を出さない (印だけ)。
       await openSearch(second, title);
       await expect(cardLiveMark(second, id)).toBeVisible();
       await expect(
         second.locator(`a.card[href="/@${FAKE_VIEWER.login}/${id}"]`)
       ).not.toContainText("見ています");
-      // 2 人目は作品ページを離れた (検索へ移った) → 減る。
-      await expect(pageViewerCount(first)).toHaveAttribute("data-viewers", "1");
-      await expect(editorBroadcastMark(page)).toHaveAttribute(
-        "data-viewers",
-        "1"
-      );
 
       // 1 人目も閉じる → 作者のエディタは 0 になり、数を出さない。
       await first.close();
       await expect(editorBroadcastMark(page)).not.toHaveAttribute(
-        "data-viewers"
+        "data-viewers",
+        { timeout: VIEWER_LEFT_TIMEOUT_MS }
       );
       await expect(editorViewerCount(page)).toBeHidden();
       // 配信は続いている (閲覧者が去っても配信中の印はそのまま)。
