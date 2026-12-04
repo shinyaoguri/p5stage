@@ -1,0 +1,141 @@
+/*
+ * 配信中のリアクション (#206 / ADR 0039) の見た目。
+ *
+ * 組み立ては scripts/sketch/reaction-feed.ts (届いたものを出して消す — エディタと
+ * 作品ページ) と scripts/sketch/reaction-picker.ts (送るボタン — 作品ページ)。
+ *
+ * 置き場は各ページが決める (器の位置)。ここは中身の見た目だけを持つ。
+ */
+
+/* 届いたリアクション。下から積み、上へ流れて消える。押せる面を持たない —
+   エディタの上に重なっても、クリックも選択も下へ通す。 */
+.reaction-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.reaction-bubble {
+  display: inline-flex;
+  gap: 0.375rem;
+  align-items: center;
+  padding: 0.25rem 0.625rem 0.25rem 0.375rem;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-family: var(--ui-font-family, system-ui, sans-serif);
+  font-size: 0.75rem;
+  line-height: 1;
+  white-space: nowrap;
+  /* 長さは reaction-feed.ts の BUBBLE_LIFETIME_MS と揃える。 */
+  animation: reaction-float 4s ease-out forwards;
+}
+
+.reaction-bubble-emoji {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.reaction-bubble-from {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+  opacity: 0.85;
+}
+
+.reaction-bubble-avatar {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+}
+
+/* ふわっと出て、しばらく留まり、上へ流れながら消える。点滅はしない。 */
+@keyframes reaction-float {
+  0% {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+  10% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(-0.5rem);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-2rem);
+  }
+}
+
+/* 動きを減らす設定では、動かさずに出して消すだけ。 */
+@media (prefers-reduced-motion: reduce) {
+  .reaction-bubble {
+    animation-name: reaction-fade;
+  }
+
+  @keyframes reaction-fade {
+    0%,
+    80% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+}
+
+/* エディタの受け付けのスイッチ (scripts/sketch/reactions-toggle.ts)。受け付けている
+   間は配信中の印と同じアクセントの色にする (外から反応が来る状態だと分かるように)。 */
+.toolbar-btn.reactions-toggle[aria-pressed="true"],
+.toolbar-btn.reactions-toggle[aria-pressed="true"]:hover {
+  color: var(--accent);
+}
+
+/* 送るボタンの列 (作品ページ)。控えめに — 小さな丸いボタンを横に並べるだけ。 */
+.reaction-picker {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid color-mix(in srgb, var(--muted) 35%, transparent);
+  border-radius: 999px;
+  background: var(--bg);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
+  pointer-events: auto;
+}
+
+/* `display` を指定すると、ブラウザ既定の `[hidden] { display: none }` に勝って
+   しまう (toolbar-button.css と同じ事情)。 */
+.reaction-picker[hidden] {
+  display: none;
+}
+
+.reaction-send {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 1.125rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.reaction-send:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+
+.reaction-send:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* 送った直後の間隔のあいだ。押せないことが分かる程度に薄くする。 */
+.reaction-send:disabled {
+  cursor: default;
+  opacity: 0.4;
+}

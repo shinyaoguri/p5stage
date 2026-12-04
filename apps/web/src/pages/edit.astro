@@ -89,7 +89,8 @@ const presencePingMs = presenceTiming(
         {/* 下書きが今どうなっているか。書く前は何も出ない。 */}
         <div id="draft-controls" />
         {/* 配信中 (#205 / ADR 0037)。保存済みの公開作品を開いている間だけ出る。
-              押す口は無く、配信していることに気付くための印。 */}
+              配信の印は押す口が無く、配信していることに気付くためのもの。隣に
+              リアクションの受け付けのスイッチ (#206 / ADR 0039) が並ぶ。 */}
         <div id="broadcast-controls" />
         {/* 保存 (GitHub マーク)。**押す口は右上に揃える** — 中央は作品そのもの
               (実行・名前・作品メニュー) の場所で、保存はそこに置くと名前の一部の
@@ -104,6 +105,11 @@ const presencePingMs = presenceTiming(
       </div>
 
       <div id="console" />
+
+      {/* 閲覧者から届いたリアクション (#206 / ADR 0039)。右端にふわっと出て消える。
+            押せる面を持たず、書いているコードの操作を何も遮らない。実行 iframe の
+            中には入れない (別オリジン — 要件 5.1)。 */}
+      <div id="reaction-feed-host" />
 
       {/* 尋ねる面 (ダイアログ・ドロワー) の置き場。開く口はメニューの中に
             あるので、操作列には並ばない (#87 の段階 2-3)。 */}
@@ -151,6 +157,8 @@ const presencePingMs = presenceTiming(
     pingIntervalFrom,
   } from "../scripts/sketch/author-presence";
   import { BroadcastIndicator } from "../scripts/sketch/broadcast-indicator";
+  import { ReactionFeed } from "../scripts/sketch/reaction-feed";
+  import { ReactionsToggle } from "../scripts/sketch/reactions-toggle";
   import {
     chooseStartingPoint,
     clearSketchIdInUrl,
@@ -216,6 +224,7 @@ const presencePingMs = presenceTiming(
   const warningHost = document.getElementById("warning-controls");
   const draftHost = document.getElementById("draft-controls");
   const broadcastHost = document.getElementById("broadcast-controls");
+  const reactionFeedHost = document.getElementById("reaction-feed-host");
   const saveHost = document.getElementById("save-controls");
   const adoptHost = document.getElementById("adopt-controls");
   const infoHost = document.getElementById("sketch-info-controls");
@@ -247,6 +256,7 @@ const presencePingMs = presenceTiming(
       !warningHost ||
       !draftHost ||
       !broadcastHost ||
+      !reactionFeedHost ||
       !saveHost ||
       !adoptHost ||
       !infoHost ||
@@ -727,6 +737,8 @@ const presencePingMs = presenceTiming(
     const continueAsNewSketch = async () => {
       const title = continuationTitle(projectBar.name);
       saver.detach();
+      // 新しい作品の受け付けは既定 (オフ) から (#206)。
+      reactionsToggle.setEnabled(false);
       // 新しい作品にはまだ版が無い。下書きの版も凍結した作品のものを引きずらない。
       draftBase = null;
       hideFrozen();
@@ -777,14 +789,28 @@ const presencePingMs = presenceTiming(
      * 作者が気付けるのはこの印だけ (#205 の決めたこと 1)。
      */
     const broadcastIndicator = new BroadcastIndicator(broadcastHost);
+    /**
+     * リアクションの受け付け (#206 / ADR 0039)。作品ごとの設定で既定はオフ。最初の値は
+     * 開いた作品の応答から、その後はチャネルが D1 から読み直した値で揃える (別の
+     * タブで切り替えた場合も追う)。スイッチは配信の印の隣で、配信する作品でだけ出る。
+     */
+    const reactionsToggle = new ReactionsToggle(broadcastHost, {
+      getSketchId: () => saver.state.sketchId,
+      onError: (message) => showToast(message, "error"),
+    });
+    reactionsToggle.setEnabled(opened?.liveReactions ?? false);
+    const reactionFeed = new ReactionFeed(reactionFeedHost);
     const presence = new AuthorPresence({
       pingIntervalMs: pingIntervalFrom(root.dataset.presencePingMs),
       onState: (state) => {
         root.dataset.broadcast = state;
         broadcastIndicator.render(state);
+        reactionsToggle.setPresence(state);
       },
       // 今この作品を見ている数 (#205 第 4 段)。印の横に小さく添える。
       onViewers: (viewers) => broadcastIndicator.setViewers(viewers),
+      onReactionsSetting: (enabled) => reactionsToggle.setEnabled(enabled),
+      onReaction: (reaction) => reactionFeed.show(reaction),
     });
     /**
      * 開いた作品の状態が揃ったか。**揃うまでは繋ぐ作品を決めない。**
@@ -900,6 +926,8 @@ const presencePingMs = presenceTiming(
         void discardDraft(null);
         saver.adopt(adopted.sketchId, adopted.gist);
         draftBase = adopted.gist.revision;
+        // 取り込みでできるのは新しい作品。受け付けは既定 (オフ) から (#206)。
+        reactionsToggle.setEnabled(false);
         hideFrozen();
         if (adopted.publicity !== null) setPublicity(adopted.publicity);
         // 取り込みでできるのは新しい作品なので、前の作品の説明とタグを引きずらせない。
@@ -1068,6 +1096,8 @@ const presencePingMs = presenceTiming(
           // 前の作品の Gist を上書きする。
           saver.detach();
           hideFrozen();
+          // 次に保存してできる作品の受け付けは既定 (オフ) から (#206)。
+          reactionsToggle.setEnabled(false);
           setPublicity({
             visibility: settings.defaultVisibility,
             gistPublic: null,
@@ -1261,9 +1291,20 @@ const presencePingMs = presenceTiming(
     left: max(0.5rem, var(--editor-padding));
     /* 右上の操作列に譲る幅。左の余白ぶんを差し引き、揃えた縦線を保ったまま
        操作列と重ならないところで止める。常時出るのは 5 つ (保存・編集と操作の
-       切り替え 2 つ・全画面・アカウント) で、条件付きの 3 つ (警告・下書きの印・
-       配信中の印) が出ても 17.5rem に収まる (28px × 8 + 間隔 8px × 7 = 280px)。 */
-    max-width: calc(100% - max(0.5rem, var(--editor-padding)) - 17.5rem);
+       切り替え 2 つ・全画面・アカウント) で、条件付きの 4 つ (警告・下書きの印・
+       配信中の印・リアクションの受け付け — #206) が出ても 19.75rem に収まる
+       (28px × 9 + 間隔 8px × 8 = 316px)。 */
+    max-width: calc(100% - max(0.5rem, var(--editor-padding)) - 19.75rem);
+  }
+
+  /* 届いたリアクション (#206)。右端、コンソールの見出しより上から積む。操作列・
+     コンソールより下に置き、押せる面を持たない (中身は styles/reactions.css)。 */
+  #reaction-feed-host {
+    position: absolute;
+    z-index: 19;
+    right: max(0.5rem, var(--editor-padding));
+    bottom: 3.5rem;
+    pointer-events: none;
   }
 
   /* 中身が無いことがある器は、場所ごと消える。器そのものが箱を作らないようにして、
