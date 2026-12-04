@@ -14,6 +14,7 @@ import {
   WEB_PORT,
 } from "./e2e/origins";
 import { FAKE_VIEWER } from "./e2e/fake-github/viewer";
+import { assertE2ePortsAvailable } from "./e2e/port-occupancy";
 
 /**
  * E2E の対象は「本体 (web) と実行環境 (preview) を別オリジンで立てた構成」
@@ -35,6 +36,20 @@ const appDir = (name: string): string =>
   fileURLToPath(new URL(`apps/${name}/`, import.meta.url));
 
 const isCI = Boolean(process.env.CI);
+
+/*
+ * 固定ポートが他の worktree に取られていたら、サーバを掴む前に理由を出して止める (#58)。
+ *
+ * `npm run test:e2e` の前段ではなくここに置くのは、`npx playwright test` や
+ * `test:e2e:ui` を直に打っても必ず通る場所がこの config だけだから。
+ *
+ * - CI では見ない。runner は使い捨てで、ポートを取り合う相手が居ない
+ * - ワーカーでは見ない。ワーカーもこの config を読み直すが、その時点でポートを
+ *   持っているのは自分たちのサーバで、確かめ直す意味が無い
+ */
+if (!isCI && process.env.TEST_WORKER_INDEX === undefined) {
+  assertE2ePortsAvailable(fileURLToPath(new URL(".", import.meta.url)));
+}
 
 /** 起動には両アプリのビルドが要る。CI の冷えた環境でも足りる長さにする。 */
 const SERVER_TIMEOUT_MS = 180_000;
