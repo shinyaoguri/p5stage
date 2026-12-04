@@ -46,7 +46,6 @@ interface LoaderRule {
 
 const IMAGE: readonly MimePattern[] = ["image/"];
 const AUDIO: readonly MimePattern[] = ["audio/"];
-const MODEL: readonly MimePattern[] = ["model/"];
 const FONT: readonly MimePattern[] = ["font/"];
 /** データ (JSON・CSV・テキスト)。中身の形までは MIME から分からないので 1 群で扱う。 */
 const DATA: readonly MimePattern[] = [
@@ -62,21 +61,28 @@ const DATA: readonly MimePattern[] = [
  * アセットの allowlist に動画がまだ無く、出せる候補が 1 つも無いため (allowlist に
  * 足したときは、test/loader-completion.test.ts が「どの関数も読めない形式がある」と
  * 落ちて気付ける)。
+ *
+ * 絞る基準は「アセットの種類」ではなく**その関数が実際に読めるか**。読めない形式を
+ * 候補に出すと、選んだものが実行時に静かに失敗する。
  */
 const LOADER_RULES = {
   loadImage: { mimes: IMAGE },
   createImg: { mimes: IMAGE },
   loadSound: { mimes: AUDIO },
   createAudio: { mimes: AUDIO },
-  loadModel: { mimes: MODEL },
+  // p5 の `loadModel` が読むのは OBJ と STL だけ。allowlist にある glTF は 3D モデル
+  // だが読めないので出さない。STL は allowlist に無く、タブのファイル (テキストの
+  // STL) としてしか作品に入らない。
+  loadModel: { mimes: ["model/obj"], extensions: [".stl"] },
   loadFont: { mimes: FONT },
   loadJSON: { mimes: DATA },
   loadStrings: { mimes: DATA },
   loadTable: { mimes: DATA, extensions: [".tsv"] },
   loadXML: { mimes: [], extensions: [".xml"] },
   loadShader: { mimes: [], extensions: [".vert", ".frag", ".glsl"] },
-  // バイト列として読むだけなので、形式を問わない。
-  loadBytes: { mimes: [...IMAGE, ...AUDIO, ...MODEL, ...FONT, ...DATA] },
+  // バイト列として読むだけなので、形式を問わない。`model/` は glTF も含む 3D モデル
+  // 全部で、p5 に読む関数が無い glTF はここにだけ出る。
+  loadBytes: { mimes: [...IMAGE, ...AUDIO, "model/", ...FONT, ...DATA] },
 } as const satisfies Record<string, LoaderRule>;
 
 /** 候補を出す読み込み関数の名前。 */

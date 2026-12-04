@@ -230,6 +230,27 @@ describe("loadableNames", () => {
     ]);
   });
 
+  it("loadModel には p5 が読める形式 (OBJ と STL) だけを出す", () => {
+    // glTF も 3D モデルで allowlist にあるが、p5 の `loadModel` は読めない。
+    // 候補に出すと、選んだものが実行時に静かに失敗する。
+    const models = project(
+      {
+        "cube.obj": entry("model/obj"),
+        "scene.glb": entry("model/gltf-binary", "b"),
+        "scene.gltf": entry("model/gltf+json", "c"),
+      },
+      // STL は allowlist に無いので、タブのファイルとしてしか入らない。
+      ["sketch.js", "mesh.stl"]
+    );
+    expect(names("loadModel", models)).toEqual(["cube.obj", "mesh.stl"]);
+    // 形式を問わない関数には glTF も出る (STL は MIME を持たないので出ない)。
+    expect(names("loadBytes", models)).toEqual([
+      "cube.obj",
+      "scene.glb",
+      "scene.gltf",
+    ]);
+  });
+
   it("形式の合うアセットが無ければ何も出さない", () => {
     const soundOnly = project({ "beep.wav": entry("audio/wav") });
     expect(names("loadImage", soundOnly)).toEqual([]);
@@ -325,15 +346,23 @@ describe("loadableNames", () => {
 });
 
 describe("読み込み関数と形式の対応", () => {
-  it("allowlist のどの形式も、形式を絞る関数のどれかが読める", () => {
+  it("allowlist のどの形式も、形式を絞る関数のどれかが読める (glTF を除く)", () => {
     // allowlist に形式を足したのに対応を足し忘れると、そのアセットは
     // どこにも候補として出ない。`loadBytes` は何でも読むので数えない。
+    //
+    // glTF だけは**読む関数が p5 に無い** (`loadModel` は OBJ と STL だけ) ので、
+    // 例外として名指しし、どの関数にも出ないことの方を固定する。
+    const unreadable: readonly AssetMime[] = [
+      "model/gltf+json",
+      "model/gltf-binary",
+    ];
     const specific = LOADER_NAMES.filter((loader) => loader !== "loadBytes");
     for (const mime of Object.keys(ASSET_TYPES) as AssetMime[]) {
       const readers = specific.filter((loader) =>
         loaderAcceptsMime(loader, mime)
       );
-      expect(readers, mime).not.toEqual([]);
+      if (unreadable.includes(mime)) expect(readers, mime).toEqual([]);
+      else expect(readers, mime).not.toEqual([]);
     }
   });
 
@@ -347,6 +376,10 @@ describe("読み込み関数と形式の対応", () => {
     expect(loaderAcceptsMime("loadImage", "audio/wav")).toBe(false);
     expect(loaderAcceptsMime("loadSound", "image/png")).toBe(false);
     expect(loaderAcceptsMime("loadModel", "application/json")).toBe(false);
+    // 同じ 3D モデルの群の中でも、読めるのは OBJ だけ。
+    expect(loaderAcceptsMime("loadModel", "model/obj")).toBe(true);
+    expect(loaderAcceptsMime("loadModel", "model/gltf+json")).toBe(false);
+    expect(loaderAcceptsMime("loadModel", "model/gltf-binary")).toBe(false);
     expect(loaderAcceptsMime("loadJSON", "model/gltf+json")).toBe(false);
     expect(loaderAcceptsMime("loadFont", "text/plain")).toBe(false);
   });
