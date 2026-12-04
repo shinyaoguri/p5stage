@@ -10,9 +10,9 @@
  * 見せ、共有キャッシュ (`s-maxage=60`) から配る。閲覧者ごとの違いはヘッダーの
  * ログイン欄だけで、そこは JS が後から描く (`SiteHeader.astro`)。
  *
- * 並びは上から、ヒーロー → 特徴 → 新着の棚。**配信中の作品の棚 (#205) はヒーローの
- * すぐ下に入る** (下の本文に印を置いてある)。チュートリアルやクラスの欄は、機能が
- * できてから足す。
+ * 並びは上から、ヒーロー → 配信中の棚 → 特徴 → 新着の棚。**配信中の棚 (#205) は
+ * ヒーローのすぐ下**で、ライブコーディングを入口で見せる場所。配信中の作品が無ければ
+ * 棚ごと出さない。チュートリアルやクラスの欄は、機能ができてから足す。
  */
 import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
@@ -21,14 +21,15 @@ import SketchGrid from "../components/SketchGrid.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../lib/assets/delivery-origin";
 import { HERO_SKETCH_CODE, HERO_SKETCH_FILE } from "../lib/home/hero-sketch";
+import { loadLiveShelf } from "../lib/home/live-shelf";
 import { toSketchCards } from "../lib/sketches/card";
 import { listPublicSketches } from "../lib/sketches/store";
 
 export const prerender = false;
 
 /**
- * 棚に並べる新着の件数。棚は 4 列か 2 列で並ぶ (`SketchGrid` の `shelf`) ので、
- * 4 の倍数にして端数の行を出さない。
+ * 棚に並べる件数 (新着・配信中とも)。棚は 4 列か 2 列で並ぶ (`SketchGrid` の
+ * `shelf`) ので、4 の倍数にして端数の行を出さない (配信中は数が少なければその数だけ)。
  */
 const SHELF_LIMIT = 8;
 
@@ -52,8 +53,18 @@ try {
   if (!(error instanceof OriginConfigError)) throw error;
 }
 
-// 新着の棚。フィードと同じ問い合わせを、件数だけ絞って使う。
-const latest = await listPublicSketches(env.DB, SHELF_LIMIT);
+/*
+ * 2 つの棚は互いに依らないので、D1 へは並べて問い合わせる。
+ *
+ * - 新着: フィードと同じ問い合わせを、件数だけ絞って使う
+ * - 配信中 (#205 / ADR 0037): 作者がいまエディタで開いている公開作品。無ければ null で、
+ *   棚ごと (見出しも) 出さない。**HTML に焼くだけで、開いたまま追わない** — このページは
+ *   共有キャッシュに載るので、出入りは最大 60 秒遅れる (ADR 0037 の追記「トップの棚」)
+ */
+const [latest, liveCards] = await Promise.all([
+  listPublicSketches(env.DB, SHELF_LIMIT),
+  loadLiveShelf(env.DB, SHELF_LIMIT, assetsOrigin()),
+]);
 const cards = toSketchCards(latest.items, assetsOrigin());
 
 /**
@@ -153,9 +164,19 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
       </figure>
     </section>
 
-    {/* 配信中の作品の棚 (#205「いま作っています」) はここに入る。
-        ヒーローのすぐ下が、ライブコーディングを入口で見せる場所。
-        配信中が 0 件のときに空の枠を出さないこと。 */}
+    {/* 配信中の棚 (#205「いま作っています」)。ヒーローのすぐ下が、ライブコーディングを
+        入口で見せる場所。0 件なら棚ごと出さない (空の棚で「誰もいない」を見せない)。
+        `/explore` には配信中だけの絞り込みが無いので、新着の棚のような続きへの道は
+        置かない (行き先が無い) */}
+    {liveCards !== null && (
+      <section class="live-shelf" aria-labelledby="live-heading">
+        <h2 id="live-heading">いま作っています</h2>
+        <p class="shelf-lead">
+          作者がいまエディタで書いている作品です。開くと、作者が動かし直すたびに画面が追従します。
+        </p>
+        <SketchGrid cards={liveCards} shelf />
+      </section>
+    )}
 
     <section class="features" aria-labelledby="features-heading">
       <h2 id="features-heading">p5stage でできること</h2>
@@ -380,6 +401,35 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
   /* 1 度でも画面に出たら (止めた後も) 説明を出す。 */
   .hero-stage[data-state] ~ .hero-caption {
     visibility: visible;
+  }
+
+  /* ---- 配信中の棚 ---- */
+
+  .live-shelf {
+    padding: 0 0 4rem;
+  }
+
+  /* 見出しの前の点は、カードの「配信中」の印と同じ形 (SketchGrid.astro)。 */
+  .live-shelf h2 {
+    display: flex;
+    gap: 0.625rem;
+    align-items: center;
+    margin-bottom: 0.5rem;
+  }
+
+  .live-shelf h2::before {
+    flex: none;
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 50%;
+    background: var(--accent);
+    content: "";
+  }
+
+  .shelf-lead {
+    margin: 0 0 1.5rem;
+    color: var(--muted);
+    font-size: 0.9375rem;
   }
 
   /* ---- 特徴 ---- */

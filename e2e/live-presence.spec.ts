@@ -10,8 +10,9 @@
  * 観測は作品の API (`GET /api/sketches/:id` の `sketch.liveSince`) で行う。
  *
  * 第 2 段で画面の印が加わった (下の「配信中の印」)。エディタの操作列の印・一覧の
- * カードの印・作品ページの印。**手元の wrangler dev には共有キャッシュが無い**ので、
- * 本番なら最大 60 秒遅れる一覧の印も、ここでは読み直せばすぐ変わる。E2E が待つのは
+ * カードの印・作品ページの印。第 3 段でトップの「いま作っています」の棚が加わった。
+ * **手元の wrangler dev には共有キャッシュが無い**ので、本番なら最大 60 秒遅れる
+ * 一覧の印やトップの棚も、ここでは読み直せばすぐ変わる。E2E が待つのは
  * 閉じた知らせが届くまで (届かなければ失効まで) で、キャッシュの遅れは待たない。
  *
  * 生存確認の間隔は `LIVE_PRESENCE_PING_SECONDS` で縮めてある (playwright.config.ts)。
@@ -315,6 +316,16 @@ function pageLiveMark(page: Page) {
   return page.locator(".sketch-broadcast");
 }
 
+/** トップの「いま作っています」の棚 (第 3 段)。配信中が 0 件なら無い。 */
+function liveShelf(page: Page) {
+  return page.locator("section.live-shelf");
+}
+
+/** トップの棚にある、その作品のカード。 */
+function shelfCard(page: Page, id: string) {
+  return liveShelf(page).locator(`a.card[href="/@${FAKE_VIEWER.login}/${id}"]`);
+}
+
 /** 作品を検索で引く (名前は spec ごとに違うので、並列の保存に押し出されない)。 */
 async function openSearch(page: Page, title: string): Promise<void> {
   await page.goto(`/search?q=${encodeURIComponent(title)}`);
@@ -493,5 +504,83 @@ test.describe("配信中の印 (エディタ・一覧のカード・作品ペー
           (globalThis as { __authorSockets?: string[] }).__authorSockets ?? null
       )
     ).toEqual([]);
+  });
+});
+
+/** トップの「いま作っています」の棚 (第 3 段)。 */
+test.describe("トップの「いま作っています」の棚", () => {
+  test("作者が公開作品を開いている間だけ出て、閉じると読み直したトップから消える", async ({
+    page,
+    browser,
+  }, testInfo) => {
+    test.setTimeout(testInfo.timeout + END_TIMEOUT_MS);
+
+    const id = await savePublicSketch(page, "e2e-トップの棚に出る");
+    await expect.poll(() => liveSince(page, id)).not.toBeNull();
+
+    const anonymous = await anonymousContext(browser);
+    try {
+      const home = await anonymous.newPage();
+      // 棚は配信が始まったのが新しい順に 8 件。並列の spec が後から配信を始めても、
+      // 印が立った直後に読み直せば押し出されない。
+      await expect
+        .poll(async () => {
+          await home.goto("/");
+          return shelfCard(home, id).count();
+        })
+        .toBe(1);
+      await expect(liveShelf(home).locator("#live-heading")).toHaveText(
+        "いま作っています"
+      );
+      // 棚のカードにも配信中の印が付く。
+      await expect(shelfCard(home, id).locator(".card-live")).toBeVisible();
+      // 棚はヒーローのすぐ下 (特徴の紹介より前)。
+      expect(
+        await home.evaluate(() => {
+          const shelf = document.querySelector("section.live-shelf");
+          const hero = document.querySelector("section.hero");
+          return shelf?.previousElementSibling === hero;
+        })
+      ).toBe(true);
+      // 続きへの道 (新着の棚の「すべての作品を見る」) は置かない。行き先が無い。
+      await expect(liveShelf(home).locator('a[href="/explore"]')).toHaveCount(
+        0
+      );
+
+      // 作者がエディタを閉じる → 読み直したトップから消える (本番は共有キャッシュの
+      // ぶん最大 60 秒遅れる。手元の wrangler dev には共有キャッシュが無い)。
+      await page.close();
+      await expect
+        .poll(
+          async () => {
+            await home.goto("/");
+            return shelfCard(home, id).count();
+          },
+          { timeout: END_TIMEOUT_MS }
+        )
+        .toBe(0);
+    } finally {
+      await anonymous.close();
+    }
+  });
+
+  test("トップの棚は空の姿では出ない (見出しがあれば必ずカードがある)", async ({
+    page,
+  }) => {
+    // 「配信中が 0 件なら棚も見出しも出さない」は単体テスト
+    // (`live-sketches.test.ts` の `loadLiveShelf`) が固定している。E2E は並列に走る
+    // 他の spec が配信中の作品を作るので、0 件の状態を作れない。ここで見るのは、
+    // どちらの状態に当たっても成り立つこと — 棚が出ていれば中身があり、見出しだけが
+    // 残った空の棚は無い。
+    await page.goto("/");
+    const shelves = liveShelf(page);
+    const headings = page.locator("#live-heading");
+    if ((await shelves.count()) === 0) {
+      await expect(headings).toHaveCount(0);
+      await expect(page.getByText("いま作っています")).toHaveCount(0);
+    } else {
+      await expect(headings).toHaveCount(1);
+      expect(await shelves.locator("a.card").count()).toBeGreaterThan(0);
+    }
   });
 });
