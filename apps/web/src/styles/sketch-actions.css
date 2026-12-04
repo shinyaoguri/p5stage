@@ -41,6 +41,11 @@
   white-space: nowrap;
 }
 
+/* 閲覧数 (#201)。作者にだけ JS が埋める小さな数字。それ以外の人には `hidden` のまま。 */
+.sketch-views {
+  white-space: nowrap;
+}
+
 button.sketch-like {
   padding: 0;
   border: 0;
