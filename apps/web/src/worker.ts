@@ -14,6 +14,7 @@ import { env } from "cloudflare:workers";
 
 import { recordDailyStats } from "./lib/admin/store";
 import { runAssetGc } from "./lib/assets/gc";
+import { sweepLiveLeftovers } from "./lib/live/sweep";
 import { runOrphanGistGc } from "./lib/sketches/orphan-gists";
 import { sweepDeletedSketches } from "./lib/sketches/purge";
 import { runRevisionBackfill } from "./lib/sketches/revision-backfill";
@@ -32,7 +33,7 @@ export default {
   fetch: astroEntry.fetch,
 
   /**
-   * 定期実行。今のところ 7 つ。
+   * 定期実行。今のところ 8 つ。
    *
    * `waitUntil` に預けず待つのは、Cron の実行時間そのものがこの仕事の長さでよいため。
    * 途中で切れても次の起動が続きから拾う (進捗はどちらも D1 に持つ)。
@@ -44,6 +45,7 @@ export default {
    * 4. どの作品からも引けなくなった Gist の写しの回収 (#169 / ADR 0027)
    * 5. 生きている作品の、古い版のサムネイルの回収 (#189 / ADR 0036)
    * 6. 閲覧数の集計 (#201 / ADR 0033)
+   * 7. 立ったまま残った配信中の印の拾い直し (#205 / ADR 0037)
    *
    * **0 を先に置く。** D1 の集計数本で終わる軽い仕事で、R2 を舐める 1〜3 の持ち時間に
    * 押し出されないようにするため。数えるのは回収の前の状態になるが、日次の推移を
@@ -70,6 +72,9 @@ export default {
    * (`thumbnail_revision`) と R2 の `thumbs/` だけで、バックフィルが埋めている台帳に
    * 依らない (サムネイルは 4-4 から。台帳に無い版に絵は無い)。最後に置くのは急がない
    * ため — 猶予が 30 日あり、持ち時間が足りなければ真っ先に次の起動へ回ってよい。
+   *
+   * **7 は 6 のすぐ後に通す。** 印が立っている数件の Durable Object に声を掛けるだけの
+   * 軽い仕事で、R2 を舐める 1〜5 に押し出されないようにするため。失敗は中で握る。
    */
   async scheduled() {
     // 記録が書けなくても回収は止めない。回収が遅れると実体が溜まり続けるが、
@@ -87,6 +92,7 @@ export default {
     } catch (error) {
       console.error("閲覧数を畳めませんでした", error);
     }
+    await sweepLiveLeftovers();
     await sweepDeletedSketches();
     const report = await runAssetGc(Date.now());
     if (report.backfillDone) {

@@ -213,6 +213,19 @@ const PREPARE_WORKER =
  */
 const GC_GRACE_HOURS = 0.002;
 
+/**
+ * 配信中の作者が生存確認を送る間隔 (秒 — #205 / ADR 0037)。本番は 30 秒
+ * (`lib/live/presence.ts` の `PRESENCE_PING_SECONDS`)。
+ *
+ * 失効のしきい値 (3 回ぶん = 6 秒) と、失効を見に起きる間隔 (2 回ぶん = 4 秒) も
+ * ここから導かれる。縮めるのは、**黙った接続が失効する**ことを分単位で待たずに
+ * 確かめるため (`live-presence.spec.ts`)。1 秒まで縮めないのは、並列に走る E2E で
+ * 生存確認が間に合わず、生きているエディタが失効して繋ぎ直しを繰り返すのを避けるため。
+ * **E2E のためだけの上書き**で、本番の wrangler.jsonc には無い。
+ * 待ち時間は `live-presence.spec.ts` の `PING_SECONDS` と組。
+ */
+const LIVE_PRESENCE_PING_SECONDS = 2;
+
 export default defineConfig({
   testDir: "./e2e",
   // ブラウザを立てるのは `*.spec.ts` だけ。既定の testMatch は `*.test.ts` も拾うので、
@@ -272,7 +285,7 @@ export default defineConfig({
       // ビルドの後に `routes` を外す (下の STRIP_ROUTES)。付いたままだと
       // `wrangler dev` がその custom_domain をリクエスト URL のホストとして使い、
       // OAuth の `redirect_uri` が本番のドメインになって認可から戻れない。
-      command: `npm run build && ${PREPARE_WORKER} && npx wrangler d1 migrations apply p5stage --local --persist-to ${PERSIST_DIR} && ${SEED_COMMANDS} && npx wrangler dev --port ${WEB_PORT} --persist-to ${PERSIST_DIR} --test-scheduled --var PUBLIC_PREVIEW_ORIGIN:${PREVIEW_ORIGIN} --var PUBLIC_ASSETS_ORIGIN:${ASSETS_ORIGIN} --var ASSET_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var THUMBNAIL_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var GITHUB_CLIENT_ID:e2e-client-id --var GITHUB_CLIENT_SECRET:e2e-client-secret --var GITHUB_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var ADMIN_GITHUB_IDS:${FAKE_VIEWER.id} --var ANALYTICS_ACCOUNT_ID:${FAKE_ACCOUNT_ID} --var ANALYTICS_API_TOKEN:${FAKE_ANALYTICS_TOKEN} --var ANALYTICS_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --inspector-port ${WEB_INSPECTOR_PORT}`,
+      command: `npm run build && ${PREPARE_WORKER} && npx wrangler d1 migrations apply p5stage --local --persist-to ${PERSIST_DIR} && ${SEED_COMMANDS} && npx wrangler dev --port ${WEB_PORT} --persist-to ${PERSIST_DIR} --test-scheduled --var PUBLIC_PREVIEW_ORIGIN:${PREVIEW_ORIGIN} --var PUBLIC_ASSETS_ORIGIN:${ASSETS_ORIGIN} --var ASSET_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var THUMBNAIL_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var LIVE_PRESENCE_PING_SECONDS:${LIVE_PRESENCE_PING_SECONDS} --var GITHUB_CLIENT_ID:e2e-client-id --var GITHUB_CLIENT_SECRET:e2e-client-secret --var GITHUB_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var ADMIN_GITHUB_IDS:${FAKE_VIEWER.id} --var ANALYTICS_ACCOUNT_ID:${FAKE_ACCOUNT_ID} --var ANALYTICS_API_TOKEN:${FAKE_ANALYTICS_TOKEN} --var ANALYTICS_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --inspector-port ${WEB_INSPECTOR_PORT}`,
       cwd: appDir("web"),
       url: `${WEB_ORIGIN}/edit`,
       reuseExistingServer: !isCI,

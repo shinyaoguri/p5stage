@@ -4,6 +4,7 @@ import { env } from "cloudflare:workers";
 
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { configuredAssetsOrigin } from "../lib/assets/delivery-origin";
+import { presenceTiming } from "../lib/live/presence";
 /*
  * 既定の書体 (JetBrains Mono) を**自分のオリジンから配る**。
  *
@@ -39,6 +40,14 @@ try {
   if (!(error instanceof OriginConfigError)) throw error;
   originError = error.message;
 }
+
+// 作者として繋いだ接続が生存確認を送る間隔 (ADR 0037)。**サーバが失効を数える
+// 間隔と同じ設定から導く** — 片方だけ縮めると、生きているエディタが失効する。
+// 設定は E2E が待ちを縮めるためだけにあり (`wrangler.jsonc` には無い)、型に現れない。
+const presencePingMs = presenceTiming(
+  (env as unknown as Record<string, string | undefined>)
+    .LIVE_PRESENCE_PING_SECONDS
+).pingMs;
 ---
 
 <BaseLayout title="エディタ | p5stage">
@@ -49,6 +58,7 @@ try {
       id="editor-root"
       data-preview-origin={previewOrigin}
       data-assets-origin={assetsOrigin}
+      data-presence-ping-ms={presencePingMs}
     >
       {/* 実行キャンバス。エディタはこの上に透過で重なる (要件 3.1)。 */}
       <div id="stage" />
@@ -132,6 +142,11 @@ try {
   import { PreviewHost } from "../scripts/preview-host";
   import { AdoptPanel } from "../scripts/sketch/adopt-panel";
   import { adoptGist, GistAdoptError } from "../scripts/sketch/gist-adopt";
+  import {
+    AuthorPresence,
+    broadcastTarget,
+    pingIntervalFrom,
+  } from "../scripts/sketch/author-presence";
   import {
     chooseStartingPoint,
     clearSketchIdInUrl,
@@ -567,6 +582,8 @@ try {
         infoPanel.setSaved(state.sketchId !== null);
         // 公開範囲も器のもの。器ができた時点で変えられる (#165)。
         visibilityItem.hidden = state.sketchId === null;
+        // 保存できた・別の作品に替わった・凍結した。配信する作品を決め直す (ADR 0037)。
+        syncPresence();
         // 器ができた時点で、その名前は正本に載っている。開き直しの往復を省く。
         if (state.sketchId !== null && state.status === "saved") {
           // 下書きはこれから書く変更の版を、保存できた版へ進める (#168)。
@@ -739,7 +756,42 @@ try {
     const setPublicity = (next: Publicity) => {
       publicity = next;
       setMenuItemLabel(visibilityItem, visibilityMenuLabel(next.visibility));
+      // 公開にしたら配信が始まり、限定公開にしたら終わる (ADR 0037)。
+      syncPresence();
     };
+
+    /**
+     * 作者として同期チャネルに繋ぐ (#205 / ADR 0037)。
+     *
+     * **保存済みの公開作品を開いている間は配信中。** 始める・終えるの操作は無く、
+     * 繋ぐ作品は今の状態 (どの作品か・保存済みか・公開か・凍結していないか) から
+     * 決まる。状態が変わるところ (保存の着地・公開範囲の変更) から呼び直す。
+     *
+     * 状態は `data-broadcast` に出すだけで、画面にはまだ何も描かない (エディタの
+     * 「配信中」の表示は次の段)。
+     */
+    const presence = new AuthorPresence({
+      pingIntervalMs: pingIntervalFrom(root.dataset.presencePingMs),
+      onState: (state) => {
+        root.dataset.broadcast = state;
+      },
+    });
+    const syncPresence = () => {
+      presence.setTarget(
+        broadcastTarget({
+          sketchId: saver.state.sketchId,
+          saved: saver.state.gist !== null,
+          visibility: publicity.visibility,
+          frozen: saver.frozen,
+        })
+      );
+    };
+    // 離れるときは自分から閉じる。閉じた知らせがサーバへ届けば、失効を待たずに
+    // 配信が終わる。戻る操作でページが生き返ったら (bfcache)、繋ぎ直す。
+    window.addEventListener("pagehide", () => presence.dispose());
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) syncPresence();
+    });
     const changeVisibility = async () => {
       const current = saver.state.sketchId;
       if (current === null) return;

@@ -1,0 +1,243 @@
+/**
+ * 配信中かどうかの判断 (#205 / ADR 0037)。
+ *
+ * 「配信中」は**作者が公開作品をエディタで開いている間** — 作者として同期チャネルに
+ * 繋いでいる間。ここには D1 にも Durable Object にも触らない純ロジックだけを置く
+ * (`assets/gc-plan.ts` と同じ切り方)。本体 (`channel.ts`) は実物の WebSocket と alarm で
+ * しか動かず、境界を実地で試すには**回線を抜いて分単位で待つ**しかないので、
+ * 「誰を作者として数え、いつ失効させ、D1 に何を書くか」をここへ出して単体テストで固定する。
+ */
+
+import type { Sketch } from "../sketches/sketch";
+
+/**
+ * 作者の接続に付けるタグ (`acceptWebSocket(ws, [AUTHOR_TAG])`)。
+ *
+ * Durable Object は閲覧者と作者を**このタグだけ**で区別する。hibernate をまたいで
+ * 残るので、インスタンス変数に作者の集合を持たずに済む (ADR 0017 の「状態を持たない」)。
+ */
+export const AUTHOR_TAG = "author";
+
+/**
+ * Worker が Durable Object へ作者の接続を渡すときの宛先。
+ *
+ * DO は**パスがこれと完全に一致する要求だけ**を作者として受ける。閲覧者の口
+ * (`/api/sketches/<id>/live`) は受けた要求をそのまま渡すので、そのパスがこれに
+ * なることは無い — 外から来た値 (ヘッダ・クエリ) では作者を名乗れない。
+ * 所有者の確認は、この宛先へ書き換える側 (`live/author.ts`) が済ませている。
+ */
+export const AUTHOR_CHANNEL_URL = "https://sketch-channel.internal/author";
+
+/** その要求は作者の接続か (Worker が上の宛先へ書き換えたものか)。 */
+export function isAuthorChannelRequest(url: string): boolean {
+  try {
+    return new URL(url).pathname === new URL(AUTHOR_CHANNEL_URL).pathname;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 1 作品に同時に繋げる作者の接続数。
+ *
+ * 同じ作者が複数のタブ・端末で開くのは普通に起きる (最後の 1 本が切れるまで配信中)。
+ * 上限は**閲覧者の枠 (`MAX_SUBSCRIBERS`) と別に数える** — 閲覧者で枠が埋まった
+ * 作品こそ、作者が繋げなくなっては困る。8 本を超えるのはタブの開きっぱなしで、
+ * 超えた分は混雑として断る (既に繋いでいる分で配信は続く)。
+ */
+export const MAX_AUTHOR_CONNECTIONS = 8;
+
+/**
+ * 作者が生存確認を送る間隔の既定 (秒)。**時間を持つのはここ 1 か所。**
+ *
+ * 生存確認は `setWebSocketAutoResponse` が返すので、Durable Object は起きない
+ * (ADR 0017)。失効の判定はその最終時刻 (`getWebSocketAutoResponseTimestamp`) を見る。
+ *
+ * 閲覧者 (45 秒) より短いのは、**この間隔がそのまま「回線が切れてから一覧から消える
+ * まで」の長さを決める**ため (下の `presenceTiming`)。
+ */
+export const PRESENCE_PING_SECONDS = 30;
+
+/**
+ * 生存確認が何回ぶん途絶えたら失効とみなすか。
+ *
+ * 1 回の取りこぼしで倒さない。裏に回ったタブはタイマーが間引かれ (Chrome は
+ * 1 分に 1 回まで)、30 秒の間隔が 60 秒に延びる。3 回ぶん (90 秒) あれば、
+ * 間引かれた生きているタブを落とさない。
+ */
+export const PRESENCE_STALE_PINGS = 3;
+
+/**
+ * 失効を見に起きる間隔が、生存確認の何回ぶんか。
+ *
+ * 起きるたびに alarm の起床 1 回 (request 1 つ・DO の行の書き込み 1 つ) と D1 の
+ * 読み取り 1 回がかかる。**作者がいる作品でしか起きない**が、短くすればその分だけ
+ * 増える。2 回ぶん (60 秒) なら、回線が切れてから失効までは 90〜150 秒。
+ */
+export const PRESENCE_SWEEP_PINGS = 2;
+
+export interface PresenceTiming {
+  /** 作者 (エディタ) が生存確認を送る間隔。 */
+  readonly pingMs: number;
+  /** 最後に生きていると分かってから、これを超えたら失効。 */
+  readonly staleMs: number;
+  /** 作者がいる間、Durable Object が失効を見に起きる間隔。 */
+  readonly sweepMs: number;
+}
+
+/**
+ * 設定値 (秒) から、在席まわりの時間を導く。読めなければ既定 (30 秒)。
+ *
+ * 設定 (`LIVE_PRESENCE_PING_SECONDS`) は **E2E が失効の待ちを縮めるためだけ**にあり、
+ * 本番の `wrangler.jsonc` には置かない (`THUMBNAIL_GC_GRACE_HOURS` と同じ扱い)。
+ * 3 つの時間を別々に設定させないのは、**組で意味を持つ**ため — 失効のしきい値だけを
+ * 縮めると、生きているエディタまで生存確認の合間に失効する。
+ *
+ * 0 以下・数でない値は書き損じなので既定へ戻す。0 を通すと、繋いだ瞬間に全員が
+ * 失効して繋ぎ直しを繰り返す。
+ */
+export function presenceTiming(
+  pingSeconds: string | undefined
+): PresenceTiming {
+  const parsed =
+    pingSeconds === undefined || pingSeconds.trim() === ""
+      ? Number.NaN
+      : Number(pingSeconds);
+  const seconds =
+    Number.isFinite(parsed) && parsed > 0 ? parsed : PRESENCE_PING_SECONDS;
+  const pingMs = Math.round(seconds * 1000);
+  return {
+    pingMs,
+    staleMs: pingMs * PRESENCE_STALE_PINGS,
+    sweepMs: pingMs * PRESENCE_SWEEP_PINGS,
+  };
+}
+
+/**
+ * 作者の接続に持たせる覚え書き (`serializeAttachment`)。hibernate をまたいで残る。
+ *
+ * 繋いだ時刻だけを持つ。**まだ一度も生存確認を送っていない接続**には自動応答の
+ * 時刻が無いので、これが無いと「繋いだばかり」と「ずっと黙っている」を区別できない。
+ */
+export interface AuthorAttachment {
+  readonly connectedAt: number;
+}
+
+/** 覚え書きから繋いだ時刻を読む。読めなければ null (= 失効として扱われる)。 */
+export function readConnectedAt(attachment: unknown): number | null {
+  if (typeof attachment !== "object" || attachment === null) return null;
+  const { connectedAt } = attachment as { connectedAt?: unknown };
+  return typeof connectedAt === "number" && Number.isFinite(connectedAt)
+    ? connectedAt
+    : null;
+}
+
+/**
+ * その接続が最後に生きていると分かった時刻。
+ *
+ * 繋いだ時刻と、最後に生存確認へ自動応答した時刻の新しい方。どちらも分からなければ
+ * 0 (= 必ず失効)。分からない接続を「生きている」に倒すと、失効させる手段が無くなる。
+ */
+export function lastSeenAt(
+  connectedAt: number | null,
+  autoResponseAt: number | null
+): number {
+  return Math.max(connectedAt ?? 0, autoResponseAt ?? 0);
+}
+
+/**
+ * 失効したか。**しきい値ちょうどは、まだ生きている。**
+ *
+ * 時計が巻き戻って `now` の方が古くなった場合も生きている側に倒れる (差が負)。
+ */
+export function isAuthorStale(
+  seenAt: number,
+  now: number,
+  staleMs: number
+): boolean {
+  return now - seenAt > staleMs;
+}
+
+/**
+ * 作者の接続を、生きているものと失効したものに分ける。
+ *
+ * **1 本でも生きていれば作者はいる。** 同じ作者が複数のタブで開いているとき、
+ * 1 つのタブの回線が切れても配信は終わらない — 終わるのは最後の 1 本が切れたとき。
+ */
+export function splitAuthors<T extends { readonly seenAt: number }>(
+  authors: readonly T[],
+  now: number,
+  staleMs: number
+): { readonly fresh: T[]; readonly stale: T[] } {
+  const fresh: T[] = [];
+  const stale: T[] = [];
+  for (const author of authors) {
+    (isAuthorStale(author.seenAt, now, staleMs) ? stale : fresh).push(author);
+  }
+  return { fresh, stale };
+}
+
+/** 配信できるかの判断に要る作品の状態。 */
+export type BroadcastSubject = Pick<
+  Sketch,
+  "visibility" | "currentRevision" | "gistDeletedAt"
+>;
+
+/**
+ * 配信中として出してよい作品か。**一覧に並べる条件と同じ 3 つ** (`listPublicSketches`)。
+ *
+ * - **公開であること。** 限定公開は URL の推測困難性が唯一の防御 (ADR 0011) なので、
+ *   配信していても一覧・棚に出さない。出さないものは印も立てない — 立てなければ、
+ *   絞り忘れた問い合わせから漏れることも無い
+ * - **書き出し済みであること。** 一度も保存していない作品は、開いても中身が出ない
+ * - **凍結していないこと。** Gist が消えた作品はもう進まない (ADR 0026)
+ *
+ * SQL 側の同じ条件は `presence-store.ts` の `BROADCASTABLE_SQL`。片方だけ変えると、
+ * ここで「出せる」と読んだ作品に立てる文が空振りする (立ちはしないので安全側)。
+ */
+export function canBroadcast(subject: BroadcastSubject): boolean {
+  return (
+    subject.visibility === "public" &&
+    subject.currentRevision !== null &&
+    subject.gistDeletedAt === null
+  );
+}
+
+/** D1 に今ある姿。行が無い (消された・墓石) なら null を渡す。 */
+export interface LiveSubject extends BroadcastSubject {
+  readonly liveSince: number | null;
+}
+
+export interface LiveStep {
+  /**
+   * D1 に書くこと。書かなくてよければ null。
+   *
+   * **書くのは変わり目だけ。** 作者がいる間は周期的に呼ばれるが、既に立っている・
+   * 既に倒れているなら何も書かない (D1 の書き込みは配信の始まりと終わりの 2 回)。
+   */
+  readonly write: "start" | "end" | null;
+  /** この後、作品は配信中か。 */
+  readonly live: boolean;
+}
+
+/**
+ * 作者がいるか (`present`) と D1 の今の姿から、次の一手を決める。
+ *
+ * 呼ばれるのは作者が繋いだとき・切れたとき・Durable Object が失効を見に起きたとき。
+ * **どこから呼んでも同じ答えになる** (今の状態だけで決まる) ので、書き込みに失敗しても、
+ * 途中で DO が入れ替わっても、次に呼ばれたときに正しい姿へ寄る。
+ *
+ * 作者がいても出せない作品 (`live: false`) は、呼び出し側が作者の接続を閉じる。
+ */
+export function planLiveSince(
+  subject: LiveSubject | null,
+  present: boolean
+): LiveStep {
+  if (subject === null) return { write: null, live: false };
+
+  const live = present && canBroadcast(subject);
+  if (live) {
+    return { write: subject.liveSince === null ? "start" : null, live };
+  }
+  return { write: subject.liveSince === null ? null : "end", live };
+}
