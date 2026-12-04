@@ -22,8 +22,9 @@ export const AUTHOR_TAG = "author";
  * Worker が Durable Object へ作者の接続を渡すときの宛先。
  *
  * DO は**パスがこれと完全に一致する要求だけ**を作者として受ける。閲覧者の口
- * (`/api/sketches/<id>/live`) は受けた要求をそのまま渡すので、そのパスがこれに
- * なることは無い — 外から来た値 (ヘッダ・クエリ) では作者を名乗れない。
+ * (`/api/sketches/<id>/live`) は宛先を `VIEWER_CHANNEL_URL` (`reactions.ts`) へ作り
+ * 直して渡すので、そのパスがこれになることは無い — 外から来た値 (ヘッダ・クエリ) では
+ * 作者を名乗れない。
  * 所有者の確認は、この宛先へ書き換える側 (`live/author.ts`) が済ませている。
  */
 export const AUTHOR_CHANNEL_URL = "https://sketch-channel.internal/author";
