@@ -104,6 +104,16 @@ const SHOTS = [
     file: "25-live-shelf.png",
     caption: "配信中 — トップの「いま作っています」の棚 (ヒーローの直下)",
   },
+  {
+    file: "26-live-viewers-editor-top.png",
+    caption:
+      "配信中の閲覧者数 — エディタの操作列 (2 人が作品ページを開いている。上端の帯を拡大)",
+  },
+  {
+    file: "27-live-viewers-sketch-page.png",
+    caption:
+      "配信中の閲覧者数 — 作品ページの「配信中」の印の中 (見ている本人を含めて 2)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -391,6 +401,61 @@ test.describe("画面の証跡 @shots", () => {
       });
     } finally {
       await viewer.close();
+    }
+  });
+
+  test("配信中の閲覧者数 @shots", async ({ page, browser }) => {
+    // 作者がエディタで開いている作品を、ログインしていない閲覧者が 2 つのページで
+    // 見ている (#205 第 4 段)。数は作品ページとエディタにだけ出る (一覧には出ない)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "tidal-glow-viewers", "public");
+    await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
+
+    const anonymous = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: { width: 1280, height: 800 },
+    });
+    try {
+      const viewers = [await anonymous.newPage(), await anonymous.newPage()];
+      for (const viewer of viewers) {
+        await viewer.goto(`/@${FAKE_VIEWER.login}/${id}`);
+        await expect(viewer.locator(".sketch-broadcast")).toBeVisible();
+      }
+      const shown = viewers[0];
+      if (shown === undefined) throw new Error("閲覧者のページがありません");
+
+      // 説明はツールチップ (ブラウザが描くので写らない)。写るのは数と位置。
+      await expect(page.locator("#broadcast-status")).toHaveAttribute(
+        "data-viewers",
+        "2"
+      );
+      await settle(page);
+      await page.screenshot({
+        path: `${OUT}/26-live-viewers-editor-top.png`,
+        clip: { x: 0, y: 0, width: 1280, height: 48 },
+      });
+
+      await expect(shown.locator(".sketch-broadcast-viewers")).toHaveAttribute(
+        "data-viewers",
+        "2"
+      );
+      await expect(shown.locator("iframe")).toBeVisible();
+      await settle(shown);
+      // 印は題名の上の小さな帯。ページの頭 (ヘッダーと題名) までを写す。
+      const header = await shown.locator(".sketch-header").boundingBox();
+      await shown.screenshot({
+        path: `${OUT}/27-live-viewers-sketch-page.png`,
+        clip: {
+          x: 0,
+          y: 0,
+          width: 1280,
+          height: header !== null ? header.y + header.height + 16 : 240,
+        },
+      });
+    } finally {
+      await anonymous.close();
     }
   });
 });

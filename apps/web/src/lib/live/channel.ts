@@ -35,6 +35,12 @@
  * - 回線が切れた接続は、こちらからは繋がったままに見える。**作者がいる間だけ**
  *   alarm を回し、生存確認の最終時刻が古い接続を失効させる。alarm は DO の
  *   ストレージに残るので、DO が入れ替わっても鳴る
+ *
+ * ## 閲覧者数 (#205 第 4 段 / ADR 0037 の追記)
+ *
+ * 配信中は、閲覧者の接続の数を**作品ページとエディタへ即時に**配る
+ * (`#announceViewers`)。数も `getWebSockets()` が持っているのでどこにも保存しない。
+ * D1 には書かない — 一覧のカード・トップの棚には数を出さない (ADR 0033 の決定 6)。
  */
 
 import { DurableObject } from "cloudflare:workers";
@@ -51,6 +57,7 @@ import {
 import {
   AUTHOR_TAG,
   MAX_AUTHOR_CONNECTIONS,
+  MAX_SUBSCRIBERS,
   isAuthorChannelRequest,
   lastSeenAt,
   presenceTiming,
@@ -60,17 +67,6 @@ import {
   type PresenceTiming,
 } from "./presence";
 import { syncLiveSince } from "./presence-store";
-
-/**
- * 1 作品あたりの同時購読数の上限 (閲覧者)。
- *
- * 超えても**閲覧そのものは壊さない** — 作品ページは普通に見えて、追従だけしない。
- * 上限を設けるのは、1 つの作品がバズったときの挙動を自分で決めておくため
- * (Cloudflare 側の限界に当たって何が起きるかは、こちらから見えない)。
- *
- * 作者の接続はここに数えない (`MAX_AUTHOR_CONNECTIONS`)。
- */
-export const MAX_SUBSCRIBERS = 1000;
 
 /**
  * 在席まわりの時間 (ADR 0037)。
@@ -109,8 +105,8 @@ export class SketchChannel extends DurableObject<Env> {
   /** 突き合わせの最中に、作者の出入りがもう一度あった。終わったらやり直す。 */
   #reconcileAgain = false;
   /**
-   * 閉じる処理の最中の接続。`webSocketClose` の中では、閉じた当の接続がまだ
-   * `getWebSockets()` に残っていることがあるので、数えないよう覚えておく。
+   * 閉じる処理の最中の接続 (作者・閲覧者)。`webSocketClose` の中では、閉じた当の
+   * 接続がまだ `getWebSockets()` に残っていることがあるので、数えないよう覚えておく。
    */
   readonly #leaving = new WeakSet<WebSocket>();
 
@@ -153,20 +149,18 @@ export class SketchChannel extends DurableObject<Env> {
     // hibernate できなくなり、接続時間がそのまま課金される。
     this.ctx.acceptWebSocket(server);
 
-    const viewers =
-      this.ctx.getWebSockets().length -
-      this.ctx.getWebSockets(AUTHOR_TAG).length;
-    if (viewers > MAX_SUBSCRIBERS) {
+    if (this.#openViewers().length > MAX_SUBSCRIBERS) {
+      // 閉じかけになるので、この後の数 (`#openViewers`) には入らない。
       server.close(LIVE_BUSY_CODE, "busy");
+    } else if (this.#openAuthors().length > 0) {
+      // 配信中。繋いだ本人には今の姿を、ほかの全員 (作者を含む) には増えた数を渡す
+      // (#205 第 4 段)。D1 は引かない — 作者の接続は配信できる作品でしか残らない
+      // (できなければ突き合わせが 4002 で閉じる)。
+      this.#announceViewers();
     } else {
-      // 今配信中かを最初に 1 回渡す (#205)。作品ページの HTML は共有キャッシュから来て
-      // 最大 60 秒古い。D1 は引かず、作者の接続があるかで答える — 作者の接続は配信
-      // できる作品でしか残らない (できなければ突き合わせが 4002 で閉じる)。DO は
-      // この要求で既に起きているので、起床も読み取りも増えない。
-      this.#sendQuietly(
-        server,
-        broadcastNotice(this.#openAuthors().length > 0)
-      );
+      // 今配信中ではないことを最初に 1 回渡す (#205)。作品ページの HTML は共有
+      // キャッシュから来て最大 60 秒古い。配信していない作品では数を誰にも配らない。
+      this.#sendQuietly(server, broadcastNotice(false));
     }
 
     return new Response(null, { status: 101, webSocket: client });
@@ -248,22 +242,23 @@ export class SketchChannel extends DurableObject<Env> {
   }
 
   /**
-   * 接続が閉じた。作者の接続なら、配信が終わったかを確かめる。
+   * 接続が閉じた。作者の接続なら、配信が終わったかを確かめる。閲覧者の接続なら、
+   * 配信中のときだけ減った数を配る。
    *
    * エディタを閉じた・タブを落とした場合はここへ来るので、**alarm を待たずに
    * その場で倒せる**。alarm が要るのは、閉じたことがこちらへ届かない切れ方
    * (回線が切れた・端末が眠った) だけ。
    */
   override async webSocketClose(socket: WebSocket): Promise<void> {
-    await this.#authorLeft(socket);
+    await this.#left(socket);
   }
 
   /** 接続が壊れた。閉じたときと同じ扱い。 */
   override async webSocketError(socket: WebSocket): Promise<void> {
-    await this.#authorLeft(socket);
+    await this.#left(socket);
   }
 
-  async #authorLeft(socket: WebSocket): Promise<void> {
+  async #left(socket: WebSocket): Promise<void> {
     let author = false;
     try {
       author = this.ctx.getTags(socket).includes(AUTHOR_TAG);
@@ -272,20 +267,52 @@ export class SketchChannel extends DurableObject<Env> {
     }
     // 閉じる返礼。新しい互換日付ではランタイムが済ませているが、重ねても害は無い。
     closeQuietly(socket);
-    if (!author) return;
-
     this.#leaving.add(socket);
-    await this.#reconcile();
+
+    if (author) {
+      await this.#reconcile();
+      return;
+    }
+    // 閲覧者が去った。配信中なら減った数を配る (#205 第 4 段)。この呼び出しで DO は
+    // 既に起きている (ADR 0037 の「閲覧者が閉じたときにも DO を起こしうる」) ので、
+    // 増えるのは課金されない送信だけ。配信していない作品では何もしない。
+    if (this.#openAuthors().length > 0) this.#announceViewers();
   }
 
   /** 数えてよい作者の接続。閉じかけ・閉じる処理の最中のものは除く。 */
   #openAuthors(): WebSocket[] {
+    return this.ctx.getWebSockets(AUTHOR_TAG).filter((s) => this.#isOpen(s));
+  }
+
+  /**
+   * 数えてよい閲覧者の接続 (#205 第 4 段)。作者の接続・閉じかけ・閉じる処理の最中の
+   * ものは除く。混雑で断った接続は断った時点で閉じかけになるので入らない。
+   */
+  #openViewers(): WebSocket[] {
+    const authors = new Set(this.ctx.getWebSockets(AUTHOR_TAG));
     return this.ctx
-      .getWebSockets(AUTHOR_TAG)
-      .filter(
-        (socket) =>
-          socket.readyState === SOCKET_OPEN && !this.#leaving.has(socket)
-      );
+      .getWebSockets()
+      .filter((s) => !authors.has(s) && this.#isOpen(s));
+  }
+
+  #isOpen(socket: WebSocket): boolean {
+    return socket.readyState === SOCKET_OPEN && !this.#leaving.has(socket);
+  }
+
+  /**
+   * 配信中であることと、今の閲覧者の数を**開いている全員** (作者・閲覧者) へ配る
+   * (#205 第 4 段)。
+   *
+   * 呼ぶのは閲覧者の出入りと突き合わせのとき — どれも DO が既に起きている場面で、
+   * 増えるのは課金されない送信だけ。1 回の出入りで閲覧者の数だけ送る (O(N)) が、
+   * 間引かない (ADR 0037 の追記: 閲覧者数)。
+   */
+  #announceViewers(): void {
+    const viewers = this.#openViewers();
+    const message = broadcastNotice(true, viewers.length);
+    for (const socket of [...this.#openAuthors(), ...viewers]) {
+      this.#sendQuietly(socket, message);
+    }
   }
 
   /**
@@ -360,12 +387,15 @@ export class SketchChannel extends DurableObject<Env> {
       return;
     }
 
-    // 閲覧者へ今の姿を知らせる (#205)。変わり目かどうかは見ない — 今の状態だけで
-    // 決まる値を毎回配るので、取りこぼしても次の突き合わせで揃う。作者がいる間の
-    // 起床 (60 秒ごと) でも 1 通ずつ流れるが、送信は課金されない (ADR 0017)。
-    this.#notifyViewers(broadcastNotice(live));
-
-    if (live) return;
+    // 今の姿を知らせる (#205)。変わり目かどうかは見ない — 今の状態だけで決まる値を
+    // 毎回配るので、取りこぼしても次の突き合わせで揃う。作者がいる間の起床 (60 秒
+    // ごと) でも 1 通ずつ流れるが、送信は課金されない (ADR 0017)。配信中なら閲覧者の
+    // 数も載せて作者にも送る — 作者が繋いだ直後の数はここで届く (第 4 段)。
+    if (live) {
+      this.#announceViewers();
+      return;
+    }
+    this.#notifyViewers(broadcastNotice(false));
 
     // 作者はいるが、配信できない作品だった (限定公開へ変わった・凍結した)。
     // 繋いだままにしても alarm が回り続けるだけなので、理由を付けて閉じる。

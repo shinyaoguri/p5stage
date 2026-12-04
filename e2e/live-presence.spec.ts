@@ -62,6 +62,16 @@ const EXPIRY_SLACK_MS = 5_000;
 /** 配信が終わるのを待つ上限。閉じた知らせが届けばすぐ倒れるが、失効の道まで待つ。 */
 const END_TIMEOUT_MS = EXPIRY_MAX_MS + EXPIRY_SLACK_MS;
 
+/**
+ * 閲覧者が去ったときの数が「即時に」届いたとみなす上限 (ミリ秒)。
+ *
+ * 作者がいる間は Durable Object が生存確認 2 回ぶん (ここでは 4 秒) ごとに起きて、
+ * その突き合わせでも今の数を配り直す。既定の待ち時間で待つと、去ったときの知らせが
+ * 壊れていても突き合わせが追い付いて緑になる。**起床の周期の半分**で待ち、去った
+ * ときの知らせそのものを見る。
+ */
+const VIEWER_LEFT_TIMEOUT_MS = (PING_SECONDS * 1000 * 2) / 2;
+
 /** 作品の配信中の印。配信していなければ null。 */
 async function liveSince(page: Page, id: string): Promise<number | null> {
   const response = await page.request.get(`${WEB_ORIGIN}/api/sketches/${id}`);
@@ -316,6 +326,19 @@ function pageLiveMark(page: Page) {
   return page.locator(".sketch-broadcast");
 }
 
+/**
+ * 作品ページの「配信中」の印の中にある、今見ている数 (第 4 段)。数は
+ * `data-viewers` に、見せる数字は `.sketch-broadcast-viewers-count` に出る。
+ */
+function pageViewerCount(page: Page) {
+  return page.locator(".sketch-broadcast-viewers");
+}
+
+/** エディタの操作列の印に添える、今見ている数 (第 4 段)。 */
+function editorViewerCount(page: Page) {
+  return editorBroadcastMark(page).locator(".broadcast-viewers");
+}
+
 /** トップの「いま作っています」の棚 (第 3 段)。配信中が 0 件なら無い。 */
 function liveShelf(page: Page) {
   return page.locator("section.live-shelf");
@@ -441,6 +464,8 @@ test.describe("配信中の印 (エディタ・一覧のカード・作品ペー
       await expect(viewer.locator(".sketch-warning")).toBeVisible();
       // 印の器そのものを置かない (チャネルの知らせが来ても出しようが無い)。
       await expect(pageLiveMark(viewer)).toHaveCount(0);
+      // 閲覧者数の器も印の中にあるので無い (限定公開の閲覧者数はどこにも出ない)。
+      await expect(pageViewerCount(viewer)).toHaveCount(0);
       await expect(viewer.locator(".sketch-page")).not.toHaveAttribute(
         "data-broadcasting"
       );
@@ -504,6 +529,130 @@ test.describe("配信中の印 (エディタ・一覧のカード・作品ペー
           (globalThis as { __authorSockets?: string[] }).__authorSockets ?? null
       )
     ).toEqual([]);
+  });
+});
+
+/**
+ * 配信中の作品の閲覧者数 (第 4 段)。数は作品ページとエディタにだけ、チャネルの
+ * 知らせで即時に出る (一覧のカード・トップの棚には出さない — ADR 0037 の追記)。
+ * Durable Object は閲覧者の出入りのたびに数を配るので、待つのは知らせが届くまでで、
+ * 失効や alarm は待たない。
+ */
+test.describe("配信中の閲覧者数", () => {
+  test("閲覧者が作品ページを開くと作者のエディタと閲覧者のページの数が増え、閉じると減る", async ({
+    page,
+    browser,
+  }) => {
+    const title = "e2e-閲覧者数を見る";
+    const id = await savePublicSketch(page, title);
+    await expect(editorBroadcastMark(page)).toHaveClass(/is-live/);
+    // まだ誰も見ていない。エディタは 0 を出さない (印だけ)。
+    await expect(editorViewerCount(page)).toBeHidden();
+    await expect(editorBroadcastMark(page)).not.toHaveAttribute("data-viewers");
+
+    // ログインしていない閲覧者 (作者とは別の文脈)。数えるのはタブ (接続) ごと。
+    const anonymous = await anonymousContext(browser);
+    try {
+      const first = await anonymous.newPage();
+      await first.goto(`/@${FAKE_VIEWER.login}/${id}`);
+      await expect(pageLiveMark(first)).toBeVisible();
+      // 作品ページの数は見ている本人を含む。作者の側と同じ数になる。
+      await expect(pageViewerCount(first)).toHaveAttribute("data-viewers", "1");
+      await expect(pageViewerCount(first)).toBeVisible();
+      await expect(first.locator(".sketch-broadcast-viewers-count")).toHaveText(
+        "1"
+      );
+      await expect(pageViewerCount(first)).toHaveAttribute(
+        "aria-label",
+        /いま 1 人が見ています/
+      );
+      await expect(editorBroadcastMark(page)).toHaveAttribute(
+        "data-viewers",
+        "1"
+      );
+      await expect(editorViewerCount(page)).toHaveText("1");
+
+      // 2 人目が開く → 開いたままの 1 人目のページと、作者のエディタの数が増える。
+      const second = await anonymous.newPage();
+      await second.goto(`/@${FAKE_VIEWER.login}/${id}`);
+      await expect(pageViewerCount(second)).toHaveAttribute(
+        "data-viewers",
+        "2"
+      );
+      await expect(pageViewerCount(first)).toHaveAttribute("data-viewers", "2");
+      await expect(editorBroadcastMark(page)).toHaveAttribute(
+        "data-viewers",
+        "2"
+      );
+      await expect(editorViewerCount(page)).toHaveText("2");
+      await expect(editorBroadcastMark(page)).toHaveAttribute(
+        "aria-label",
+        /いま 2 人が見ています/
+      );
+
+      // 2 人目が作品ページを離れる → 減る。去ったときの知らせで即時に届く
+      // (突き合わせの起床を待たない — VIEWER_LEFT_TIMEOUT_MS)。
+      await second.goto("about:blank");
+      await expect(pageViewerCount(first)).toHaveAttribute(
+        "data-viewers",
+        "1",
+        {
+          timeout: VIEWER_LEFT_TIMEOUT_MS,
+        }
+      );
+      await expect(editorBroadcastMark(page)).toHaveAttribute(
+        "data-viewers",
+        "1",
+        { timeout: VIEWER_LEFT_TIMEOUT_MS }
+      );
+
+      // 一覧のカードには数を出さない (印だけ)。
+      await openSearch(second, title);
+      await expect(cardLiveMark(second, id)).toBeVisible();
+      await expect(
+        second.locator(`a.card[href="/@${FAKE_VIEWER.login}/${id}"]`)
+      ).not.toContainText("見ています");
+
+      // 1 人目も閉じる → 作者のエディタは 0 になり、数を出さない。
+      await first.close();
+      await expect(editorBroadcastMark(page)).not.toHaveAttribute(
+        "data-viewers",
+        { timeout: VIEWER_LEFT_TIMEOUT_MS }
+      );
+      await expect(editorViewerCount(page)).toBeHidden();
+      // 配信は続いている (閲覧者が去っても配信中の印はそのまま)。
+      await expect(editorBroadcastMark(page)).toHaveClass(/is-live/);
+    } finally {
+      await anonymous.close();
+    }
+  });
+
+  test("作者がエディタを閉じると、開いたままの作品ページから数も消える", async ({
+    page,
+    browser,
+  }, testInfo) => {
+    test.setTimeout(testInfo.timeout + END_TIMEOUT_MS);
+
+    const id = await savePublicSketch(page, "e2e-配信が終わると数も消える");
+    const anonymous = await anonymousContext(browser);
+    try {
+      const viewer = await anonymous.newPage();
+      await viewer.goto(`/@${FAKE_VIEWER.login}/${id}`);
+      await expect(pageViewerCount(viewer)).toHaveAttribute(
+        "data-viewers",
+        "1"
+      );
+
+      await page.close();
+      await expect(pageLiveMark(viewer)).toBeHidden({
+        timeout: END_TIMEOUT_MS,
+      });
+      // 配信中でない知らせには数が載らない。器も空に戻る。
+      await expect(pageViewerCount(viewer)).not.toHaveAttribute("data-viewers");
+      await expect(pageViewerCount(viewer)).toBeHidden();
+    } finally {
+      await anonymous.close();
+    }
   });
 });
 

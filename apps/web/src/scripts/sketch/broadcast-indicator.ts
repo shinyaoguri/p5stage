@@ -8,11 +8,13 @@
  * と支援技術 (`aria-label`) で読ませる。操作列は文字を置かない (#41 の 6) ので、
  * 印は電波のアイコン 1 つ。
  *
- * 状態は `AuthorPresence` の `onState` から来る。
+ * 状態は `AuthorPresence` の `onState` から来る。配信中は、今この作品を見ている
+ * 閲覧者の数を印の横に小さく添える (`onViewers` — #205 第 4 段)。
  */
 
 import "../../styles/broadcast-indicator.css";
 
+import { viewerCountView } from "../../lib/live/viewers";
 import { ICONS } from "../ui/toolbar-button";
 
 import type { AuthorPresenceState } from "./author-presence";
@@ -25,7 +27,12 @@ export interface BroadcastIndicatorView {
   readonly active: boolean;
   /** ホバーと読み上げの文面。隠すときは空。 */
   readonly label: string;
+  /** 印の横に添える閲覧者の数。添えないなら null (配信中でない・0 人)。 */
+  readonly viewers: string | null;
 }
+
+const LIVE_LABEL =
+  "配信中 — この作品を開いている間は、一覧に「配信中」として載ります (載せたくなければ作品メニューから限定公開に)";
 
 /**
  * 作者の接続の状態から、印の見せ方を決める。
@@ -38,24 +45,31 @@ export interface BroadcastIndicatorView {
  *   配信は続いている) か、作品がいま配信できない (別のタブで限定公開にした・凍結した)。
  *   どちらかはここからは分からないので、両方を言って薄く出す
  * - `off` … 配信しない作品。出さない
+ *
+ * 閲覧者の数 (`viewers`) は**繋がっている間だけ**添える。0 人なら添えない
+ * (`viewerCountView`)。数は印の文面にも入れて、ホバーと読み上げで読めるようにする。
  */
 export function broadcastIndicatorView(
-  state: AuthorPresenceState
+  state: AuthorPresenceState,
+  viewers: number | null = null
 ): BroadcastIndicatorView {
   switch (state) {
-    case "connected":
+    case "connected": {
+      const count = viewerCountView(viewers, "author");
       return {
         hidden: false,
         active: true,
-        label:
-          "配信中 — この作品を開いている間は、一覧に「配信中」として載ります (載せたくなければ作品メニューから限定公開に)",
+        label: count === null ? LIVE_LABEL : `${LIVE_LABEL}。${count.label}`,
+        viewers: count?.text ?? null,
       };
+    }
     case "connecting":
       return {
         hidden: false,
         active: false,
         label:
           "配信に接続しています (公開作品を開いている間は、一覧に「配信中」として載ります)",
+        viewers: null,
       };
     case "refused":
       return {
@@ -63,14 +77,20 @@ export function broadcastIndicatorView(
         active: false,
         label:
           "このタブは配信に加わっていません (同じ作品を開いているタブが多すぎるか、作品がいま配信できない状態です)",
+        viewers: null,
       };
     case "off":
-      return { hidden: true, active: false, label: "" };
+      return { hidden: true, active: false, label: "", viewers: null };
   }
 }
 
 export class BroadcastIndicator {
   readonly #element: HTMLElement;
+  /** 閲覧者の数を添える器 (目のアイコン + 数字)。読み上げは印の文面が受け持つ。 */
+  readonly #viewers: HTMLElement;
+  readonly #viewersCount: HTMLElement;
+  #state: AuthorPresenceState = "off";
+  #viewerCount: number | null = null;
 
   constructor(host: HTMLElement) {
     this.#element = document.createElement("span");
@@ -81,13 +101,38 @@ export class BroadcastIndicator {
     this.#element.innerHTML = ICONS.broadcast;
     this.#element.querySelector("svg")?.setAttribute("aria-hidden", "true");
     this.#element.hidden = true;
+
+    this.#viewers = document.createElement("span");
+    this.#viewers.className = "broadcast-viewers";
+    this.#viewers.setAttribute("aria-hidden", "true");
+    this.#viewers.innerHTML = ICONS.visibility;
+    this.#viewersCount = document.createElement("span");
+    this.#viewers.appendChild(this.#viewersCount);
+    this.#viewers.hidden = true;
+    this.#element.appendChild(this.#viewers);
+
     host.appendChild(this.#element);
   }
 
   render(state: AuthorPresenceState): void {
-    const view = broadcastIndicatorView(state);
+    this.#state = state;
+    this.#paint();
+  }
+
+  /** 閲覧者の数 (`AuthorPresence` の `onViewers`)。null なら添えない。 */
+  setViewers(viewers: number | null): void {
+    this.#viewerCount = viewers;
+    this.#paint();
+  }
+
+  #paint(): void {
+    const view = broadcastIndicatorView(this.#state, this.#viewerCount);
     this.#element.hidden = view.hidden;
     this.#element.classList.toggle("is-live", view.active);
+    this.#viewers.hidden = view.viewers === null;
+    this.#viewersCount.textContent = view.viewers ?? "";
+    if (view.viewers === null) delete this.#element.dataset.viewers;
+    else this.#element.dataset.viewers = String(this.#viewerCount);
     if (view.hidden) {
       this.#element.removeAttribute("title");
       this.#element.removeAttribute("aria-label");

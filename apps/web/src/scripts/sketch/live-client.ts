@@ -85,8 +85,11 @@ export interface LiveClientOptions {
   /**
    * 作品がいま配信中か (#205 / ADR 0037)。繋いだ直後に今の姿が 1 回、その後は
    * 作者の出入りのたびに届く。切れている間は届かない (最後に届いた姿のまま)。
+   *
+   * `viewers` は配信中のときの閲覧者の接続の数 (このページを含む — #205 第 4 段)。
+   * 閲覧者の出入りのたびにも届く。配信中でない・読めないときは null。
    */
-  onBroadcast?(live: boolean): void;
+  onBroadcast?(live: boolean, viewers: number | null): void;
 }
 
 export class LiveClient {
@@ -140,7 +143,7 @@ export class LiveClient {
       // 生存確認の応答も、壊れた値もここに来る。どちらも捨てるだけ。
       if (message?.type === "revision") this.#accept(message.revision);
       else if (message?.type === "broadcast") {
-        this.#options.onBroadcast?.(message.live);
+        this.#options.onBroadcast?.(message.live, message.viewers);
       }
     });
 
