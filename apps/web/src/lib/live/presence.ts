@@ -208,6 +208,18 @@ export interface LiveSubject extends BroadcastSubject {
   readonly liveSince: number | null;
 }
 
+/**
+ * 「配信中」の印を出してよいか (一覧のカード・作品ページ)。
+ *
+ * 印 (`live_since`) は配信できる作品にしか立たない (`syncLiveSince` が立てる文に
+ * 条件を持たせ、限定公開・凍結へ変える書き込みが同じ文で倒す)。それでも**出す側でも
+ * 同じ条件を見る** — 万一立ったまま残った行があっても、限定公開の作品に「配信中」を
+ * 出して入口へ誘うことはしない (ADR 0011)。
+ */
+export function showsLiveMark(subject: LiveSubject): boolean {
+  return subject.liveSince !== null && canBroadcast(subject);
+}
+
 export interface LiveStep {
   /**
    * D1 に書くこと。書かなくてよければ null。

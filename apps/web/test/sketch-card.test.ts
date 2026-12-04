@@ -70,6 +70,28 @@ describe("toSketchCards", () => {
     expect(card?.thumbnailUrl).toBeNull();
   });
 
+  it("配信していない作品には印を付けない", () => {
+    const [card] = toSketchCards([sketch()], ORIGIN);
+
+    expect(card?.live).toBe(false);
+  });
+
+  it("配信中の作品に印を付ける", () => {
+    const [card] = toSketchCards([sketch({ liveSince: NOW })], ORIGIN);
+
+    expect(card?.live).toBe(true);
+  });
+
+  it("印が残っていても、限定公開の作品には付けない", () => {
+    // 一覧は公開作品しか引かないが、カードの組み立てでも同じ線を引く (ADR 0011)。
+    const [card] = toSketchCards(
+      [sketch({ liveSince: NOW, visibility: "unlisted" })],
+      ORIGIN
+    );
+
+    expect(card?.live).toBe(false);
+  });
+
   it("配信オリジンが未設定でも一覧は成立する", () => {
     const [card] = toSketchCards([sketch()], null);
 
