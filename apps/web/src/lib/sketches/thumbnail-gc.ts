@@ -1,0 +1,232 @@
+/**
+ * 生きている作品の、古い版のサムネイルを回収する (#189 / ADR 0036)。
+ *
+ * サムネイルは保存のたびに `thumbs/<gistId>/<revision>.png` として 1 枚ずつ増える
+ * (ADR 0019)。作品が指すのは `sketches.thumbnail_revision` の 1 枚だけで、それより
+ * 古い版はどこからも使われない。Gist ごと消える場合 (`purge.ts`) のほかに消す道が
+ * 無かった分を、ここが受け持つ。
+ *
+ * 走るのは Cron からだけ (`worker.ts`)。**保存の経路には何も足さない** — 置き換わった
+ * 時刻は「次の絵が R2 に上がった時刻」として既に残っているので、印を書く必要が無い。
+ *
+ * 1 回の起動の流れ。
+ *
+ * 1. 続きの位置 (`gc_state`) から、作品を ID の順に `SKETCH_LIMIT` 件引く。引くのは
+ *    今の 1 枚があり、猶予より前の版を 2 つ以上持つ作品だけ
+ * 2. 作品ごとに R2 の `thumbs/<gistId>/` を一覧し、消す版を決める (`planThumbnailGc`)
+ * 3. 消して、続きの位置を進める。最後まで行ったら先頭へ戻る
+ *
+ * 台帳を持たないので、アセットの回収にある「R2 → D1 の順」の心配が無い。途中で
+ * 切れても、次の起動が同じ位置からやり直すだけ (R2 の削除は何度やっても同じ結果)。
+ */
+
+import { env } from "cloudflare:workers";
+
+import { orphanCutoff } from "../assets/gc-plan";
+import { readGcState, writeGcState } from "../assets/store";
+
+import {
+  parseThumbnailKey,
+  THUMBNAIL_KEY_PREFIX,
+  thumbnailKey,
+} from "./thumbnail";
+import {
+  LIST_PAGE_LIMIT,
+  planThumbnailGc,
+  SKETCH_LIMIT,
+  type StoredThumbnail,
+  thumbnailGraceMillis,
+} from "./thumbnail-gc-plan";
+
+/** 続きの位置 (`gc_state`)。最後に見た作品の ID。 */
+const CURSOR_KEY = "thumbnail_gc_cursor";
+
+/** 先頭から。どの作品 ID よりも前に並ぶ値。 */
+const CURSOR_START = "";
+
+/** R2 の `list` と `delete` が 1 回に受ける上限。 */
+const R2_BATCH = 1000;
+
+/** 回収を見に行く作品。 */
+export interface ThumbnailGcCandidate {
+  readonly id: string;
+  readonly gistId: string;
+  /** 今の 1 枚。これは必ず残す。 */
+  readonly thumbnailRevision: string;
+}
+
+/**
+ * 見に行く作品を、ID の順に `after` の続きから引く。
+ *
+ * - **今の 1 枚がある作品だけ** (`thumbnail_revision IS NOT NULL`)。残すべき 1 枚が
+ *   分からない作品には手を出さない
+ * - 削除した作品 (墓石) は除く。あちらは `purge.ts` が Gist ごと消す。凍結した作品
+ *   (ADR 0026) は含める — 顔は凍結した時点の 1 枚で、それより古い版は同じく使われない
+ * - **猶予より前の版を 2 つ以上持つ作品だけ**。消せる絵があるなら、その絵の版と
+ *   置き換えた絵の版の 2 つが、どちらも猶予より前に台帳へ載っている (絵を置けるのは
+ *   配信中の版だけで、版は台帳へ載ってから配信中になる — `publishRevision`)。
+ *   1 度しか保存していない作品や新しい作品のために R2 を一覧しないための足切りで、
+ *   外れても消し残すだけ (消しすぎる方には倒れない)
+ */
+export async function listThumbnailGcCandidates(
+  db: D1Database,
+  after: string,
+  cutoff: number,
+  limit: number
+): Promise<ThumbnailGcCandidate[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT s.id, s.gist_id, s.thumbnail_revision
+         FROM sketches s
+        WHERE s.id > ?
+          AND s.gist_id IS NOT NULL
+          AND s.thumbnail_revision IS NOT NULL
+          AND s.deleted_at IS NULL
+          AND EXISTS (SELECT 1 FROM gist_revisions r
+                       WHERE r.gist_id = s.gist_id AND r.created_at <= ?
+                       LIMIT 1 OFFSET 1)
+        ORDER BY s.id
+        LIMIT ?`
+    )
+    .bind(after, cutoff, limit)
+    .all<{
+      readonly id: string;
+      readonly gist_id: string;
+      readonly thumbnail_revision: string;
+    }>();
+
+  return results.map((row) => ({
+    id: row.id,
+    gistId: row.gist_id,
+    thumbnailRevision: row.thumbnail_revision,
+  }));
+}
+
+/**
+ * その Gist のサムネイルを R2 から一覧する (`LIST_PAGE_LIMIT` ページまで)。
+ *
+ * 読めない形のキーは飛ばす。何か分からないものは回収の対象にしない。
+ */
+async function listStoredThumbnails(
+  bucket: R2Bucket,
+  gistId: string
+): Promise<StoredThumbnail[]> {
+  const stored: StoredThumbnail[] = [];
+  let cursor: string | undefined;
+
+  for (let page = 0; page < LIST_PAGE_LIMIT; page += 1) {
+    const listed = await bucket.list({
+      prefix: `${THUMBNAIL_KEY_PREFIX}${gistId}/`,
+      limit: R2_BATCH,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+
+    for (const object of listed.objects) {
+      const parsed = parseThumbnailKey(object.key);
+      if (parsed === null || parsed.gistId !== gistId) continue;
+      stored.push({
+        revision: parsed.revision,
+        uploadedAt: object.uploaded.getTime(),
+      });
+    }
+
+    if (!listed.truncated) break;
+    cursor = listed.cursor;
+  }
+
+  return stored;
+}
+
+/** 1 作品分を回収する。消した数と、猶予の内で待っている数を返す。失敗したら投げる。 */
+async function collectSketchThumbnails(
+  bucket: R2Bucket,
+  candidate: ThumbnailGcCandidate,
+  cutoff: number
+): Promise<{ readonly deleted: number; readonly waiting: number }> {
+  const stored = await listStoredThumbnails(bucket, candidate.gistId);
+  const plan = planThumbnailGc(candidate.thumbnailRevision, stored, cutoff);
+
+  const keys = plan.due.map((revision) =>
+    thumbnailKey(candidate.gistId, revision)
+  );
+  for (let index = 0; index < keys.length; index += R2_BATCH) {
+    await bucket.delete(keys.slice(index, index + R2_BATCH));
+  }
+
+  return { deleted: keys.length, waiting: plan.waiting };
+}
+
+export interface ThumbnailGcReport {
+  /** 見に行った作品の数。 */
+  readonly scanned: number;
+  /** 消した絵の数。 */
+  readonly deleted: number;
+  /** 置き換わったが、まだ猶予の内にある絵の数。消さずに数えるだけ。 */
+  readonly waiting: number;
+  /** 一覧か削除に失敗した作品の数。次の周回がやり直す。 */
+  readonly failed: number;
+  /** 最後の作品まで見終えたか。見終えたら次の起動は先頭から。 */
+  readonly wrapped: boolean;
+}
+
+/** 回収を 1 回分走らせる (Cron)。 */
+export async function runThumbnailGc(now: number): Promise<ThumbnailGcReport> {
+  // 設定は E2E 専用で `wrangler.jsonc` に無い (= `wrangler types` の生成物に現れない)
+  // ので、型を通さずに読む (`session/context.ts` の `GITHUB_TEST_ORIGIN` と同じ)。
+  const values = env as unknown as Record<string, string | undefined>;
+  const cutoff = orphanCutoff(
+    now,
+    thumbnailGraceMillis(values.THUMBNAIL_GC_GRACE_HOURS)
+  );
+
+  const after = (await readGcState(env.DB, CURSOR_KEY)) ?? CURSOR_START;
+  const candidates = await listThumbnailGcCandidates(
+    env.DB,
+    after,
+    cutoff,
+    SKETCH_LIMIT
+  );
+
+  let deleted = 0;
+  let waiting = 0;
+  let failed = 0;
+  const collectedGists: string[] = [];
+  for (const candidate of candidates) {
+    try {
+      const result = await collectSketchThumbnails(
+        env.CONTENT,
+        candidate,
+        cutoff
+      );
+      deleted += result.deleted;
+      waiting += result.waiting;
+      if (result.deleted > 0) collectedGists.push(candidate.gistId);
+    } catch {
+      // 1 件の失敗で残りを止めない。位置は進めるが、周回が戻ってきたときにやり直す。
+      failed += 1;
+    }
+  }
+
+  // 上限まで引けたなら続きがある。引けなかったなら最後まで見たので、先頭へ戻す。
+  const last = candidates[candidates.length - 1];
+  const next =
+    last === undefined || candidates.length < SKETCH_LIMIT
+      ? CURSOR_START
+      : last.id;
+  const wrapped = next === CURSOR_START;
+  await writeGcState(env.DB, CURSOR_KEY, next, now);
+
+  const report = {
+    scanned: candidates.length,
+    deleted,
+    waiting,
+    failed,
+    wrapped,
+  };
+  // 消したものは戻せないので、何をどれだけ消したかを必ず残す (ADR 0015 と同じ)。
+  // 対象の Gist ID も出す。「共有したカードの絵が消えた」と言われたときの手掛かり。
+  console.log(
+    `thumbnail-gc ${JSON.stringify({ ...report, gists: collectedGists })}`
+  );
+  return report;
+}

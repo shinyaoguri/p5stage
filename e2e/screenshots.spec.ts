@@ -74,6 +74,11 @@ const SHOTS = [
   { file: "15-admin-narrow.png", caption: "管理画面 (390 — 縦に積む)" },
   { file: "16-not-found.png", caption: "404 ページ (1280)" },
   { file: "17-not-found-narrow.png", caption: "404 ページ (390 — 縦に積む)" },
+  {
+    file: "18-likes.png",
+    caption:
+      "いいねした作品 (1280 — 本人にだけ見える一覧と、アカウントメニューの入口)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -199,6 +204,24 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/17-not-found-narrow.png`,
       fullPage: true,
     });
+  });
+
+  test("いいねした作品 @shots", async ({ page }) => {
+    // 本人にだけ見える一覧 (#201)。並ぶのは種が付けてあるいいね (e2e/seed.sql)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    await page.goto("/likes");
+    await expect(
+      page.locator("#site-account[data-ready='true']")
+    ).toBeAttached();
+    // 入口 (アカウントメニューの項目) も同じ 1 枚に入れる。
+    await page
+      .locator("header.site-header")
+      .getByRole("button", { name: /アカウントのメニュー/ })
+      .click();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/18-likes.png` });
   });
 
   test("作品の情報 @shots", async ({ page }) => {

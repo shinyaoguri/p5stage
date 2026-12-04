@@ -47,17 +47,23 @@ export const BACKFILL_LIMIT = 200;
  * 0 を許すのは E2E のため — 猶予を待たずに回収させないと、回収されることを実ブラウザ
  * から確かめられない。負や数でない値は設定の書き損じなので、**短い方へ倒さず**既定に
  * 戻す (書き損じで回収が早まる方が、遅れるより取り返しがつかない)。
+ *
+ * `defaultHours` は回収ごとの既定。古い版のサムネイルの回収 (ADR 0036) は猶予の長さが
+ * 違うので、読み方だけをここと共有して既定を自分で渡す。
  */
-export function graceMillis(hours: string | undefined): number {
+export function graceMillis(
+  hours: string | undefined,
+  defaultHours: number = DEFAULT_GC_GRACE_HOURS
+): number {
   // 空文字を弾くのは `Number("")` が 0 になるため。**設定を消したつもりが「猶予無し」
   // になる**のが、この関数でいちばん起きやすい書き損じ。
   if (hours === undefined || hours.trim() === "") {
-    return DEFAULT_GC_GRACE_HOURS * HOUR_MS;
+    return defaultHours * HOUR_MS;
   }
 
   const value = Number(hours);
   if (!Number.isFinite(value) || value < 0) {
-    return DEFAULT_GC_GRACE_HOURS * HOUR_MS;
+    return defaultHours * HOUR_MS;
   }
 
   return value * HOUR_MS;

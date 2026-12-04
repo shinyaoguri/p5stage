@@ -165,7 +165,8 @@ test.describe("サムネイル", () => {
     expect(second).not.toBe(first);
     expect(await centerPixel(viewer, second)).toEqual(BLUE);
 
-    // 前の版の絵は消えない (鍵が版ごとに不変なので上書きが起きない)。
+    // 前の版の絵は上書きされない (鍵が版ごとに不変)。消えるのは置き換わってから
+    // 猶予を過ぎた後で、保存の経路では消さない (#189 / ADR 0036)。
     expect(await centerPixel(viewer, first)).toEqual(RED);
 
     await viewer.context().close();
