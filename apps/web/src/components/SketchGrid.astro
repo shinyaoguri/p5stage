@@ -7,6 +7,7 @@
  * 「配信中」の印 (#205) を出すかどうかも組み立て側が決めている (`card.live`)。
  */
 import type { SketchCard } from "../lib/sketches/card";
+import LocalTime from "./LocalTime.astro";
 
 interface Props {
   cards: readonly SketchCard[];
@@ -40,15 +41,6 @@ const {
   nextHref = null,
   shelf = false,
 } = Astro.props;
-
-const formatTime = (value: number): string =>
-  new Date(value).toLocaleString("ja-JP", {
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 ---
 
 <div class="sketch-list" data-infinite-list>
@@ -81,9 +73,7 @@ const formatTime = (value: number): string =>
                 {card.ownerLogin}
               </span>
             )}
-            <time datetime={new Date(card.updatedAt).toISOString()}>
-              {formatTime(card.updatedAt)}
-            </time>
+            <LocalTime value={card.updatedAt} />
           </p>
         </a>
       </li>
@@ -103,11 +93,14 @@ const formatTime = (value: number): string =>
     INFINITE_LIST_SELECTOR,
     startInfiniteList,
   } from "../scripts/ui/infinite-list";
+  import { localizeTimes } from "../scripts/ui/local-time";
 
   for (const root of document.querySelectorAll<HTMLElement>(
     INFINITE_LIST_SELECTOR
   )) {
-    startInfiniteList(root);
+    // 読み込んだカードの時刻も閲覧者のタイムゾーンで描き直す (#230)。最初から
+    // あるカードは LocalTime.astro のスクリプトが受け持つ。
+    startInfiniteList(root, { beforeAppend: (cards) => localizeTimes(cards) });
   }
 </script>
 
