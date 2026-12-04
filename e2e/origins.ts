@@ -29,6 +29,20 @@ export const FAKE_GITHUB_PORT = 8792;
 export const WEB_INSPECTOR_PORT = 9230;
 export const PREVIEW_INSPECTOR_PORT = 9231;
 
+/**
+ * E2E が塞ぐポートの一覧。回す前の占有の確認 (`port-occupancy.ts` — #58) がここを読む。
+ *
+ * **ポートを足したらここにも足す。** 載っていないポートは、他の worktree に
+ * 取られていても気付けない。`role` は止めたときのメッセージに出す呼び名。
+ */
+export const E2E_PORTS = [
+  { port: WEB_PORT, role: "web" },
+  { port: PREVIEW_PORT, role: "preview" },
+  { port: FAKE_GITHUB_PORT, role: "偽 GitHub" },
+  { port: WEB_INSPECTOR_PORT, role: "web の inspector" },
+  { port: PREVIEW_INSPECTOR_PORT, role: "preview の inspector" },
+] as const;
+
 /** 本体 (エディタ・ギャラリー・API)。 */
 export const WEB_ORIGIN = `http://localhost:${WEB_PORT}`;
 
