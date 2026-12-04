@@ -410,6 +410,45 @@ export async function listPublicSketchesByOwner(
   );
 }
 
+/**
+ * 配信中の公開作品を、配信が始まったのが新しい順に (#205 / ADR 0037。トップの棚)。
+ *
+ * 選定は `listPublicSketches` と同じ 3 条件 (公開・書き出し済み・凍結していない) に
+ * `live_since IS NOT NULL` を足すだけ。印は配信できる作品にしか立たないが、一覧の
+ * 条件は印に頼らず並べる (立てる側と出す側の両方が線を引く — `showsLiveMark`)。
+ *
+ * **部分インデックス `sketches_live` (0021) に乗せる。** 索引に載っているのは配信中の
+ * 行だけで、並びもその索引の順なので、作品が何件あっても読むのは配信中の数件。
+ *
+ * そのために `visibility` の比較に単項の `+` を付けて、**索引に使えない式にしてある**。
+ * 素の `s.visibility = 'public'` だと、統計の無い SQLite は等号で引ける
+ * `sketches_public` (visibility, updated_at) を選び、公開作品を全件読んでから一時表で
+ * 並べ替える (`node:sqlite` の `EXPLAIN QUERY PLAN` で確かめた — `live-sketches.test.ts`)。
+ * 意味は変わらない (`+` は値をそのまま返す)。
+ */
+export async function listLiveSketches(
+  db: D1Database,
+  limit: number
+): Promise<SketchWithOwner[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${SKETCH_COLUMNS},
+              u.login AS owner_login, u.avatar_url AS owner_avatar_url
+         FROM sketches s
+         JOIN users u ON u.id = s.owner_id
+        WHERE s.live_since IS NOT NULL
+          AND +s.visibility = 'public'
+          AND s.current_revision IS NOT NULL
+          AND s.gist_deleted_at IS NULL
+        ORDER BY s.live_since DESC
+        LIMIT ?`
+    )
+    .bind(limit)
+    .all<SketchWithOwnerRow>();
+
+  return results.map(toSketchWithOwner);
+}
+
 /** 作者の作品を新しい順に。 */
 export async function listSketchesByOwner(
   db: D1Database,
