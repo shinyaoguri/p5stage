@@ -19,6 +19,7 @@ import { runOrphanGistGc } from "./lib/sketches/orphan-gists";
 import { sweepDeletedSketches } from "./lib/sketches/purge";
 import { runRevisionBackfill } from "./lib/sketches/revision-backfill";
 import { runThumbnailGc } from "./lib/sketches/thumbnail-gc";
+import { runViewFold } from "./lib/sketches/view-fold";
 
 /**
  * 同期チャネル (Phase 4-2 / ADR 0017)。
@@ -32,7 +33,7 @@ export default {
   fetch: astroEntry.fetch,
 
   /**
-   * 定期実行。今のところ 7 つ。
+   * 定期実行。今のところ 8 つ。
    *
    * `waitUntil` に預けず待つのは、Cron の実行時間そのものがこの仕事の長さでよいため。
    * 途中で切れても次の起動が続きから拾う (進捗はどちらも D1 に持つ)。
@@ -43,11 +44,17 @@ export default {
    * 3. リビジョン台帳のバックフィル (Phase 4-1)
    * 4. どの作品からも引けなくなった Gist の写しの回収 (#169 / ADR 0027)
    * 5. 生きている作品の、古い版のサムネイルの回収 (#189 / ADR 0036)
-   * 6. 立ったまま残った配信中の印の拾い直し (#205 / ADR 0037)
+   * 6. 閲覧数の集計 (#201 / ADR 0033)
+   * 7. 立ったまま残った配信中の印の拾い直し (#205 / ADR 0037)
    *
    * **0 を先に置く。** D1 の集計数本で終わる軽い仕事で、R2 を舐める 1〜3 の持ち時間に
    * 押し出されないようにするため。数えるのは回収の前の状態になるが、日次の推移を
    * 見るには前後どちらでも変わらない。
+   *
+   * **6 は 0 の次、回収より先に走らせる** (ADR 0033 の「影響」)。Analytics Engine の
+   * SQL API を日数ぶん叩いて D1 へ書くだけの軽い仕事で、回収の持ち時間に押し出されると
+   * 作者に見せる数がまる 1 日遅れる。SQL API の設定 (secret) が無ければ何もせずに返る。
+   * 進捗は `gc_state` に持ち、同じ日を畳み直しても数は二重にならない (`view-fold.ts`)。
    *
    * **1 は 3 より先に通す。** 消し残した写しがあると、3 のバックフィルが R2 を舐めて、
    * 消したはずの台帳の行を拾い直す。1 で消えたアセット参照は 2 が拾う。
@@ -66,7 +73,7 @@ export default {
    * 依らない (サムネイルは 4-4 から。台帳に無い版に絵は無い)。最後に置くのは急がない
    * ため — 猶予が 30 日あり、持ち時間が足りなければ真っ先に次の起動へ回ってよい。
    *
-   * **6 は 0 のすぐ後に通す。** 印が立っている数件の Durable Object に声を掛けるだけの
+   * **7 は 6 のすぐ後に通す。** 印が立っている数件の Durable Object に声を掛けるだけの
    * 軽い仕事で、R2 を舐める 1〜5 に押し出されないようにするため。失敗は中で握る。
    */
   async scheduled() {
@@ -77,6 +84,13 @@ export default {
       await recordDailyStats(env.DB, Date.now());
     } catch (error) {
       console.error("日次スナップショットを書けませんでした", error);
+    }
+    // 閲覧数の集計も、自分の失敗を外へ漏らさない。数が 1 日遅れるだけで、次の起動が
+    // 同じ日をやり直す。後ろの回収はどれも投げうるので、その前に済ませておく (#216)。
+    try {
+      await runViewFold(Date.now());
+    } catch (error) {
+      console.error("閲覧数を畳めませんでした", error);
     }
     await sweepLiveLeftovers();
     await sweepDeletedSketches();

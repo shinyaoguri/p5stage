@@ -922,6 +922,19 @@ export async function deleteFrozenSketch(
         `UPDATE sketches SET like_count = 0 WHERE id = ? AND deleted_at = ?`
       )
       .bind(id, now),
+    // 閲覧数も同じ (ADR 0033 の決定 4)。日ごとの行を消し、合計を 0 に戻す。消した後に
+    // Cron が畳む分は、墓石には書かれない (`views-store.ts` の `UPSERT_DAY`)。
+    db
+      .prepare(
+        `DELETE FROM sketch_daily_views
+          WHERE sketch_id IN (SELECT id FROM sketches WHERE id = ? AND deleted_at = ?)`
+      )
+      .bind(id, now),
+    db
+      .prepare(
+        `UPDATE sketches SET view_count = 0 WHERE id = ? AND deleted_at = ?`
+      )
+      .bind(id, now),
     db
       .prepare(`DELETE FROM gist_revisions WHERE gist_id IN (${tombstone})`)
       .bind(id, now),
