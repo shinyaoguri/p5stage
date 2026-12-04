@@ -15,6 +15,8 @@ import { ASSET_MANIFEST_FILE, type SketchFiles } from "@p5stage/shared";
 import "../../styles/editor-overlay.css";
 import type { EditorSettings } from "../settings/definitions";
 import { editorOptionsFor, modelOptionsFor } from "../settings/editor-options";
+import { registerColorSources } from "./color-sources";
+import { colorSwatchSource } from "./color-swatch-source";
 import { registerCompletionSources } from "./completion-sources";
 import { nextActiveFile } from "./file-actions";
 import { javascriptDefaults, monaco } from "./monaco";
@@ -225,6 +227,14 @@ export class CodeEditor {
       registerCompletionSources([
         loaderCompletionSource((model) => this.#loaderProjectFor(model)),
         snippetCompletionSource((model) => this.#scriptsFor(model)),
+      ])
+    );
+
+    // 色の値の色見本とピッカー (Issue #193)。登録の口は color-sources.ts で、
+    // 補完と同じく言語単位のグローバルなので、エディタと一緒に破棄する。
+    this.#disposables.push(
+      registerColorSources([
+        colorSwatchSource((model) => this.#scriptsFor(model)),
       ])
     );
   }
@@ -471,7 +481,8 @@ export class CodeEditor {
   }
 
   /**
-   * スニペットの補完に渡す、作品の JavaScript の中身 (snippet-completion-source.ts)。
+   * スニペットの補完と色見本に渡す、作品の JavaScript の中身
+   * (snippet-completion-source.ts・color-swatch-source.ts)。
    *
    * p5 が呼ぶ関数 (`draw` など) が既に書かれているかは、書いているファイルだけでは
    * 決まらない (別のファイルに書いてあっても、グローバルには 1 つ)。写しを持たず、
