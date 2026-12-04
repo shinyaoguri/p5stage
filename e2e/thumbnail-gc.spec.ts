@@ -20,6 +20,7 @@ import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   login,
   openEditor,
+  runButton,
   saveAgain,
   saveNewSketch,
   typeIntoEditor,
@@ -52,12 +53,6 @@ function solidSketch(color: string): string {
   return `function setup(){ createCanvas(240,150); background(${color}); noLoop(); }`;
 }
 
-/**
- * 撮れないスケッチ。`setup` も `draw` も無いので p5 が動き出さず、canvas ができない
- * (素の JS — p5 の版に依らない)。作品としては正常に保存できる。
- */
-const NO_CANVAS_SKETCH = 'console.log("e2e-no-canvas");';
-
 /** ログインして、書ける状態のエディタを開く。 */
 async function signedInEditor(page: Page): Promise<void> {
   await openEditor(page);
@@ -65,10 +60,35 @@ async function signedInEditor(page: Page): Promise<void> {
   await openEditor(page);
 }
 
-/** そのコードを流し込んで実行する。 */
+/**
+ * そのコードを流し込んで実行する。
+ *
+ * 画面が差し替わるのを待たずに返す (`thumbnail.spec.ts` と同じ)。すぐ保存すると、
+ * 撮れる絵が**前の実行のもの**になることがある — 撮影は「今表示している文書」を撮り、
+ * 差し替えは p5 の読み込みを待つため。ここで見るのは絵の中身ではなく、絵が置かれて
+ * 消えることなので、どちらの絵でも構わない。**「絵が撮れないこと」をこの関数の後の
+ * 保存に期待してはいけない** (下の `saveWithoutCapture`)。
+ */
 async function runSketch(page: Page, code: string): Promise<void> {
   await typeIntoEditor(page, code);
   await page.keyboard.press("ControlOrMeta+Enter");
+}
+
+/**
+ * 絵が撮れない形で、今の中身を保存する。
+ *
+ * **止めてから保存する。** 停止は実行環境の 2 枚のフレームを空にするので、保存が
+ * 着地したときに撮れる文書が無い。停止 (`stop`) と撮影 (`capture`) は同じ窓へ順に
+ * 届くメッセージなので、読み込みの速さや保存の往復の長さに依らない。
+ *
+ * 「canvas を作らないコードを実行して保存する」では決まらない。差し替えの前に保存が
+ * 着地すると、まだ表示されている前の実行の canvas が新しい版の絵として撮れてしまう。
+ */
+async function saveWithoutCapture(page: Page): Promise<void> {
+  // 実行中の ▶/■ は「停止」。押すと止まる (実行はしない)。
+  await runButton(page).click();
+  await expect(runButton(page)).toHaveAttribute("data-running", "false");
+  await saveAgain(page);
 }
 
 /** cookie を持たない閲覧者として作品ページを開く。 */
@@ -209,10 +229,10 @@ test.describe("古い版のサムネイルの回収", () => {
     const second = await waitForThumbnail(viewer, first);
     const capturedRevision = await shownRevision(viewer);
 
-    // canvas を作らない版を保存する。版は進むが絵は撮れないので、作品の顔は
-    // **今の版より古い 1 枚**を指したままになる (ADR 0019 の決定 3)。
-    await runSketch(page, NO_CANVAS_SKETCH);
-    await saveAgain(page);
+    // 書き換えて、実行せずに止めてから保存する。版は進むが絵は撮れないので、作品の
+    // 顔は**今の版より古い 1 枚**を指したままになる (ADR 0019 の決定 3)。
+    await typeIntoEditor(page, solidSketch("0,255,0"));
+    await saveWithoutCapture(page);
     await expect
       .poll(
         async () => {
