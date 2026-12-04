@@ -441,8 +441,7 @@ const DEFAULT_COLOR_MODE =
  *
  * - **文字列**: 中身が丸ごと CSS の色の文字列リテラル。どの関数の引数か、そもそも
  *   引数かは問わない (`const palette = ['#e63946', …]` にも出す)。色空間に依らずに
- *   色が決まるので、`colorMode` を切り替えた作品でも出す。エスケープを含む文字列と
- *   テンプレートには出さない
+ *   色が決まるので、`colorMode` を切り替えた作品でも出す。テンプレートには出さない
  * - **数値**: `COLOR_FUNCTIONS` の呼び出しで、引数が 1〜4 個の数値リテラルだけで
  *   できていて、1 行に収まっているとき。`numeric` が false なら出さない
  *   (`usesCustomColorMode`)
@@ -461,9 +460,8 @@ export function findColorLiterals(
   for (const token of tokens(source)) {
     if (token.kind === "string") {
       const start = token.start + 1;
-      const text = source.slice(start, token.end);
-      if (text.includes("\\")) continue;
-      const parsed = parseCssColor(text);
+      // エスケープ (`\`) を含む中身は、どの色の書き方にも合わない。
+      const parsed = parseCssColor(source.slice(start, token.end));
       if (parsed !== null) {
         found.push({ start, end: token.end, color: parsed.color });
       }
