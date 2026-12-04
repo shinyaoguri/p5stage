@@ -1,0 +1,297 @@
+/**
+ * エディタから作者として繋ぐ段取り (#205 / ADR 0037)。
+ *
+ * ここで見るのは、壊れても**黙って配信中にならない / 終わらない**判断。
+ *
+ * - 繋ぐのは保存済みの公開作品を、凍結していない状態で開いているときだけ
+ *   (既定は限定公開で、エディタを開く人の多くは配信しない — 全員が繋ぐと
+ *   誰も見ない Durable Object が人数ぶん起きる)
+ * - 断られたら (配信できない作品・混雑) 繋ぎ直さない。失効で切られたら繋ぎ直す
+ * - 生存確認を送り続ける (途絶えるとサーバが配信を終える)
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  LIVE_BUSY_CODE,
+  LIVE_ENDED_CODE,
+  LIVE_PING,
+  LIVE_STALE_CODE,
+} from "../src/lib/live/message";
+import { PRESENCE_PING_SECONDS } from "../src/lib/live/presence";
+import {
+  AuthorPresence,
+  authorLiveUrl,
+  broadcastTarget,
+  pingIntervalFrom,
+  type AuthorPresenceState,
+  type BroadcastState,
+} from "../src/scripts/sketch/author-presence";
+
+const SKETCH_ID = "E2EPublicSketch0";
+const OTHER_ID = "E2EAssetSketch01";
+const ORIGIN = "https://p5stage.test";
+const PING_MS = 1_000;
+
+/** 制御できる WebSocket (`live-client.test.ts` と同じ形)。 */
+class FakeSocket {
+  static readonly OPEN = 1;
+  static instances: FakeSocket[] = [];
+
+  readyState = 0;
+  closed = false;
+  readonly sent: string[] = [];
+  readonly #listeners = new Map<string, ((event: unknown) => void)[]>();
+
+  constructor(readonly url: string) {
+    FakeSocket.instances.push(this);
+  }
+
+  addEventListener(type: string, handler: (event: never) => void): void {
+    const list = this.#listeners.get(type) ?? [];
+    list.push(handler as (event: unknown) => void);
+    this.#listeners.set(type, list);
+  }
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  close(): void {
+    this.closed = true;
+    this.readyState = 3;
+  }
+
+  open(): void {
+    this.readyState = FakeSocket.OPEN;
+    this.#emit("open", {});
+  }
+
+  drop(code = 1006): void {
+    this.readyState = 3;
+    this.#emit("close", { code });
+  }
+
+  #emit(type: string, event: unknown): void {
+    for (const handler of this.#listeners.get(type) ?? []) handler(event);
+  }
+}
+
+function socket(): FakeSocket {
+  const last = FakeSocket.instances.at(-1);
+  if (last === undefined) throw new Error("接続が作られていません");
+  return last;
+}
+
+function start(): { presence: AuthorPresence; states: AuthorPresenceState[] } {
+  const states: AuthorPresenceState[] = [];
+  const presence = new AuthorPresence({
+    pingIntervalMs: PING_MS,
+    onState: (state) => states.push(state),
+  });
+  return { presence, states };
+}
+
+beforeEach(() => {
+  FakeSocket.instances = [];
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.stubGlobal("window", { location: { origin: ORIGIN } });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("繋ぐ作品", () => {
+  const opened: BroadcastState = {
+    sketchId: SKETCH_ID,
+    saved: true,
+    visibility: "public",
+    frozen: false,
+  };
+
+  it("保存済みの公開作品を開いているときは繋ぐ", () => {
+    expect(broadcastTarget(opened)).toBe(SKETCH_ID);
+  });
+
+  it("限定公開は繋がない", () => {
+    expect(broadcastTarget({ ...opened, visibility: "unlisted" })).toBeNull();
+  });
+
+  it("まだ保存していない (器はあっても Gist が無い) 作品は繋がない", () => {
+    expect(broadcastTarget({ ...opened, saved: false })).toBeNull();
+  });
+
+  it("凍結した作品は繋がない", () => {
+    expect(broadcastTarget({ ...opened, frozen: true })).toBeNull();
+  });
+
+  it("器の無い新しいスケッチは繋がない", () => {
+    expect(broadcastTarget({ ...opened, sketchId: null })).toBeNull();
+  });
+});
+
+describe("URL と間隔", () => {
+  it("作者の口は同じオリジンの ws / wss", () => {
+    expect(authorLiveUrl("https://p5stage.org", SKETCH_ID)).toBe(
+      `wss://p5stage.org/api/sketches/${SKETCH_ID}/live/author`
+    );
+    expect(authorLiveUrl("http://localhost:8790", "a/b")).toBe(
+      "ws://localhost:8790/api/sketches/a%2Fb/live/author"
+    );
+  });
+
+  it("ページの属性から生存確認の間隔を読む", () => {
+    expect(pingIntervalFrom("2000")).toBe(2_000);
+  });
+
+  it.each([[undefined], [""], ["0"], ["-5"], ["abc"]])(
+    "読めない値 (%j) は既定 (0 を渡すと送り続けてしまう)",
+    (value) => {
+      expect(pingIntervalFrom(value)).toBe(PRESENCE_PING_SECONDS * 1000);
+    }
+  );
+});
+
+describe("接続を保つ", () => {
+  it("繋ぐと connected になり、間隔ごとに生存確認を送る", () => {
+    const { presence, states } = start();
+    presence.setTarget(SKETCH_ID);
+    expect(socket().url).toBe(
+      `wss://p5stage.test/api/sketches/${SKETCH_ID}/live/author`
+    );
+
+    socket().open();
+    expect(states).toEqual(["connecting", "connected"]);
+
+    vi.advanceTimersByTime(PING_MS * 3);
+    expect(socket().sent).toEqual([LIVE_PING, LIVE_PING, LIVE_PING]);
+  });
+
+  it("同じ作品をもう一度渡しても繋ぎ直さない (保存のたびに呼ばれる)", () => {
+    const { presence } = start();
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    presence.setTarget(SKETCH_ID);
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(socket().closed).toBe(false);
+  });
+
+  it("最初に null を渡しても off を知らせる (限定公開の作品を開いた・保存した)", () => {
+    // 初めの対象も null なので「同じ値」として黙ると、状態が一度も出ない。
+    // エディタは何も知らないまま (`data-broadcast` が空のまま) になる。
+    const { presence, states } = start();
+    presence.setTarget(null);
+    expect(states).toEqual(["off"]);
+    expect(FakeSocket.instances).toHaveLength(0);
+
+    // 2 回目からは同じ値なら黙る (保存のたびに呼ばれる)。
+    presence.setTarget(null);
+    expect(states).toEqual(["off"]);
+  });
+
+  it("null を渡すと切り、生存確認も止める (限定公開へ変えた)", () => {
+    const { presence, states } = start();
+    presence.setTarget(SKETCH_ID);
+    const first = socket();
+    first.open();
+
+    presence.setTarget(null);
+    expect(first.closed).toBe(true);
+    expect(states.at(-1)).toBe("off");
+
+    vi.advanceTimersByTime(PING_MS * 3);
+    expect(first.sent).toHaveLength(0);
+  });
+
+  it("別の作品に替わったら古い接続を閉じて繋ぎ直す", () => {
+    const { presence } = start();
+    presence.setTarget(SKETCH_ID);
+    const first = socket();
+    first.open();
+
+    presence.setTarget(OTHER_ID);
+    expect(first.closed).toBe(true);
+    expect(socket().url).toContain(OTHER_ID);
+  });
+
+  it("閉じた古い接続の知らせは、新しい接続の状態を乱さない", () => {
+    const { presence, states } = start();
+    presence.setTarget(SKETCH_ID);
+    const first = socket();
+    presence.setTarget(OTHER_ID);
+    socket().open();
+
+    first.drop(LIVE_ENDED_CODE);
+    expect(states.at(-1)).toBe("connected");
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.instances).toHaveLength(2);
+  });
+
+  it("dispose で切る (ページを離れる)", () => {
+    const { presence, states } = start();
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    presence.dispose();
+    expect(socket().closed).toBe(true);
+    expect(states.at(-1)).toBe("off");
+  });
+});
+
+describe("切れたとき", () => {
+  it.each([
+    ["配信できない作品", LIVE_ENDED_CODE],
+    ["混雑", LIVE_BUSY_CODE],
+  ])("%s で断られたら繋ぎ直さない", (_label, code) => {
+    const { presence, states } = start();
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    socket().drop(code);
+
+    expect(states.at(-1)).toBe("refused");
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  it.each([
+    ["生存確認の途絶で切られた", LIVE_STALE_CODE],
+    ["回線の瞬断", 1006],
+    ["サーバ側の入れ替え", 1001],
+  ])("%s なら繋ぎ直す", (_label, code) => {
+    const { presence, states } = start();
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    socket().drop(code);
+
+    expect(states.at(-1)).toBe("connecting");
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.instances).toHaveLength(2);
+    socket().open();
+    expect(states.at(-1)).toBe("connected");
+  });
+
+  it("切れた接続には生存確認を送らない", () => {
+    const { presence } = start();
+    presence.setTarget(SKETCH_ID);
+    const first = socket();
+    first.open();
+    first.drop(1006);
+
+    vi.advanceTimersByTime(PING_MS * 3);
+    expect(first.sent).toHaveLength(0);
+  });
+
+  it("断られた後でも、作品の状態が変われば繋ぎにいく (限定公開 → 公開)", () => {
+    const { presence, states } = start();
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    socket().drop(LIVE_ENDED_CODE);
+
+    presence.setTarget(null);
+    presence.setTarget(SKETCH_ID);
+    expect(FakeSocket.instances).toHaveLength(2);
+    expect(states.at(-1)).toBe("connecting");
+  });
+});

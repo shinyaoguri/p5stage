@@ -1,0 +1,97 @@
+/**
+ * 作者として同期チャネルに繋ぐ口 (#205 / ADR 0037)。
+ *
+ * エディタが自分の公開作品を開いている間、ここへ WebSocket を繋ぎっぱなしにする。
+ * **繋いでいる間が「配信中」**で、Durable Object がその始まりと終わりを D1
+ * (`sketches.live_since`) へ書き戻す。
+ *
+ * 閲覧者の口 (`../live.ts`) と分けてある。あちらはログイン不要で、セッションを
+ * 引かない。同じ口でセッションから作者を見分ける形にすると、**作者が自分の作品
+ * ページを眺めているだけで配信中になる** — 配信中は「エディタで開いている間」
+ * であって、作者がどこかで見ている間ではない。
+ *
+ * ここがやるのは「誰を作者として通すか」を決めることだけ。DO は Worker からしか
+ * 届かないので、**所有者の確認はここ 1 か所**で済ませ、DO へは宛先を書き換えて渡す
+ * (`AUTHOR_CHANNEL_URL`)。確かめるのは繋ぐときの 1 回で、繋いだ後にログアウト
+ * しても接続は切れない (ページを離れれば切れる)。
+ *
+ * 応答はどれもキャッシュに載らない (101 は載らず、断りは `no-store`)。
+ */
+
+import { env } from "cloudflare:workers";
+import type { APIRoute } from "astro";
+
+import {
+  jsonError,
+  rejectForeignOrigin,
+  requireSession,
+} from "../../../../../lib/http/api";
+import { LIVE_ENDED_CODE } from "../../../../../lib/live/message";
+import {
+  AUTHOR_CHANNEL_URL,
+  canBroadcast,
+} from "../../../../../lib/live/presence";
+import { isSketchId } from "../../../../../lib/sketches/id";
+import { getSketch } from "../../../../../lib/sketches/store";
+
+export const prerender = false;
+
+/** 見つからない。**他人のものだった場合もこれを返す** (存在を漏らさない)。 */
+function notFound(): Response {
+  return jsonError(404, "not_found", "作品が見つかりません");
+}
+
+/**
+ * 繋いだ直後に、理由を付けて閉じる。
+ *
+ * **ブラウザからは upgrade のステータスが読めない** (ADR 0017 の決定 5) ので、
+ * 4xx で断るとエディタは「配信できない作品」と「障害」を区別できず、繋ぎ直しを
+ * 投げ続ける。close code なら読めて、そこで止まれる。Durable Object は起こさない。
+ */
+function refuse(code: number, reason: string): Response {
+  const pair = new WebSocketPair();
+  const client = pair[0];
+  const server = pair[1];
+  server.accept();
+  server.close(code, reason);
+  return new Response(null, { status: 101, webSocket: client });
+}
+
+export const GET: APIRoute = async ({ request, url, params }) => {
+  if (request.headers.get("Upgrade") !== "websocket") {
+    return jsonError(
+      426,
+      "upgrade_required",
+      "この口は WebSocket でのみ使えます"
+    );
+  }
+
+  // 状態を変える口 (配信中の印を立てる) なので、書き込み口と同じ守りを通す
+  // (ADR 0008)。実行オリジンで動く他者のコードから、作者を配信中にさせない。
+  const foreign = rejectForeignOrigin(request, url);
+  if (foreign !== null) return foreign;
+
+  const auth = await requireSession(request, Date.now());
+  if ("response" in auth) return auth.response;
+
+  const id = params.id ?? "";
+  if (!isSketchId(id)) return notFound();
+
+  const sketch = await getSketch(env.DB, id);
+  if (sketch === null || sketch.ownerId !== auth.session.user.id) {
+    return notFound();
+  }
+
+  // 限定公開・未保存・凍結した作品は配信しない。エディタは繋ぎにこないはずだが
+  // (`broadcastTarget`)、別のタブで公開範囲を変えた後などには来うる。
+  // 立てる文も同じ条件を持つので (`syncLiveSince`)、ここは DO を起こさないための足切り。
+  if (!canBroadcast(sketch)) {
+    return refuse(LIVE_ENDED_CODE, "not broadcastable");
+  }
+
+  // 宛先だけを書き換えて渡す。ヘッダ (Upgrade など) は元の要求のまま。
+  const channel = env.SKETCH_CHANNEL;
+  return channel
+    .get(channel.idFromName(id))
+    .fetch(new Request(AUTHOR_CHANNEL_URL, request));
+};

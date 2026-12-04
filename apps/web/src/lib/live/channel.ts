@@ -1,7 +1,7 @@
 /**
  * 作品 1 件ぶんの同期チャネル (Phase 4-2 / ADR 0017)。
  *
- * 作者が版を進めたことを、その作品を開いている閲覧者へ配るだけの中継器。
+ * 作者が版を進めたことを、その作品を開いている閲覧者へ配る中継器。
  * 粒度は作品 1 件 = DO 1 つ (`idFromName(sketchId)`)。
  *
  * ## 状態を持たない
@@ -17,29 +17,102 @@
  *   埋める (`/api/sketches/:id/head`)。DO に覚えさせるより、既に真実を持っている
  *   D1 に聞く方が確かで、hibernate の制約とも噛み合う
  *
- * `ctx.storage` も使わない。SQLite backend を宣言しているのは、Workers Free plan の
+ * `ctx.storage` に値は置かない。SQLite backend を宣言しているのは、Workers Free plan の
  * Durable Objects が SQLite backend のものに限られるため (ADR 0017)。
+ *
+ * ## 作者の在席 (#205 / ADR 0037)
+ *
+ * 作者のエディタも Hibernation WebSocket で繋ぐ。**作者がここに繋いでいる間が
+ * 「配信中」**で、その始まりと終わりだけを D1 (`sketches.live_since`) へ書き戻す
+ * (一覧は D1 を引くだけで、DO を起こさない)。
+ *
+ * 在席も「状態を持たない」の内側で扱う。
+ *
+ * - 誰が作者かは接続のタグ (`AUTHOR_TAG`) が持つ。hibernate をまたいで残る
+ * - 今配信中かは D1 が持つ。ここは**作者がいるか**と D1 を突き合わせるだけ
+ *   (`#reconcileOnce`)。どこから呼んでも今の状態だけで答えが決まるので、
+ *   書き込みに失敗しても、デプロイで DO が入れ替わっても、次の突き合わせで直る
+ * - 回線が切れた接続は、こちらからは繋がったままに見える。**作者がいる間だけ**
+ *   alarm を回し、生存確認の最終時刻が古い接続を失効させる。alarm は DO の
+ *   ストレージに残るので、DO が入れ替わっても鳴る
  */
 
 import { DurableObject } from "cloudflare:workers";
 
 import {
   LIVE_BUSY_CODE,
+  LIVE_ENDED_CODE,
   LIVE_PING,
   LIVE_PONG,
+  LIVE_STALE_CODE,
   revisionNotice,
 } from "./message";
+import {
+  AUTHOR_TAG,
+  MAX_AUTHOR_CONNECTIONS,
+  isAuthorChannelRequest,
+  lastSeenAt,
+  presenceTiming,
+  readConnectedAt,
+  splitAuthors,
+  type AuthorAttachment,
+  type PresenceTiming,
+} from "./presence";
+import { syncLiveSince } from "./presence-store";
 
 /**
- * 1 作品あたりの同時購読数の上限。
+ * 1 作品あたりの同時購読数の上限 (閲覧者)。
  *
  * 超えても**閲覧そのものは壊さない** — 作品ページは普通に見えて、追従だけしない。
  * 上限を設けるのは、1 つの作品がバズったときの挙動を自分で決めておくため
  * (Cloudflare 側の限界に当たって何が起きるかは、こちらから見えない)。
+ *
+ * 作者の接続はここに数えない (`MAX_AUTHOR_CONNECTIONS`)。
  */
 export const MAX_SUBSCRIBERS = 1000;
 
+/**
+ * 在席まわりの時間 (ADR 0037)。
+ *
+ * 型を通さずに読むのは、`LIVE_PRESENCE_PING_SECONDS` が **E2E のためだけの上書き**で
+ * `wrangler.jsonc` に無く、`wrangler types` の生成物に現れないため。
+ */
+function presenceTimingFrom(env: Env): PresenceTiming {
+  const values = env as unknown as Record<string, string | undefined>;
+  return presenceTiming(values.LIVE_PRESENCE_PING_SECONDS);
+}
+
+/**
+ * `readyState` の「開いている」。
+ *
+ * 数で持つのは、定数の名前が実行環境で違うため (標準は `WebSocket.OPEN`、Workers の
+ * ランタイムは `WebSocket.READY_STATE_OPEN`)。値は仕様が決めていて、どちらも 1。
+ */
+const SOCKET_OPEN = 1;
+
+/** 閉じる。もう閉じている・閉じかけている接続に当たっても、他の処理を止めない。 */
+function closeQuietly(socket: WebSocket, code?: number, reason?: string): void {
+  try {
+    socket.close(code, reason);
+  } catch {
+    // この接続はもう使えない。次の呼び出しでは一覧に現れない。
+  }
+}
+
 export class SketchChannel extends DurableObject<Env> {
+  /**
+   * 走っている突き合わせ。**記憶ではなく、走っている間だけの順番待ち**で、
+   * hibernate で消えてよい (消えるときに走っている処理は無い)。
+   */
+  #reconciling: Promise<void> | null = null;
+  /** 突き合わせの最中に、作者の出入りがもう一度あった。終わったらやり直す。 */
+  #reconcileAgain = false;
+  /**
+   * 閉じる処理の最中の接続。`webSocketClose` の中では、閉じた当の接続がまだ
+   * `getWebSockets()` に残っていることがあるので、数えないよう覚えておく。
+   */
+  readonly #leaving = new WeakSet<WebSocket>();
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
 
@@ -68,15 +141,47 @@ export class SketchChannel extends DurableObject<Env> {
     const client = pair[0];
     const server = pair[1];
 
+    // 作者かどうかは Worker が決めて宛先に書いてくる (所有者の確認もあちら)。
+    // 外から来た値では決めない (`AUTHOR_CHANNEL_URL` のコメント)。
+    if (isAuthorChannelRequest(request.url)) {
+      await this.#acceptAuthor(server);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
     // `accept()` (標準 API) ではなくこちら。標準 API の WebSocket を持つ DO は
     // hibernate できなくなり、接続時間がそのまま課金される。
     this.ctx.acceptWebSocket(server);
 
-    if (this.ctx.getWebSockets().length > MAX_SUBSCRIBERS) {
+    const viewers =
+      this.ctx.getWebSockets().length -
+      this.ctx.getWebSockets(AUTHOR_TAG).length;
+    if (viewers > MAX_SUBSCRIBERS) {
       server.close(LIVE_BUSY_CODE, "busy");
     }
 
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /**
+   * 作者の接続をつなぐ (ADR 0037)。
+   *
+   * 繋いだ時刻を接続に持たせる。**まだ一度も生存確認を送っていない接続**には
+   * 自動応答の時刻が無く、これが無いと失効の起点が決まらない。
+   *
+   * 突き合わせを待ってから返す。配信できない作品だった場合に、**101 の直後の
+   * close code で断る** (閲覧者の混雑と同じ作法) ため。
+   */
+  async #acceptAuthor(server: WebSocket): Promise<void> {
+    this.ctx.acceptWebSocket(server, [AUTHOR_TAG]);
+    const attachment: AuthorAttachment = { connectedAt: Date.now() };
+    server.serializeAttachment(attachment);
+
+    if (this.#openAuthors().length > MAX_AUTHOR_CONNECTIONS) {
+      // 既に繋いでいる分で配信は続いている。増えた 1 本だけを断る。
+      server.close(LIVE_BUSY_CODE, "busy");
+      return;
+    }
+    await this.#reconcile();
   }
 
   /**
@@ -88,6 +193,8 @@ export class SketchChannel extends DurableObject<Env> {
    * 個々の送信は失敗しても無視する。**閉じかけの接続が 1 つあるだけで、
    * 他の閲覧者への配信を落とすわけにはいかない**。落ちた接続は
    * `webSocketClose` / `webSocketError` の後に一覧から消える。
+   *
+   * 作者の接続にも同じものが流れる (受け取る側が捨てる)。分けて送る理由が無い。
    */
   publish(revision: string): void {
     const notice = revisionNotice(revision);
@@ -101,12 +208,171 @@ export class SketchChannel extends DurableObject<Env> {
   }
 
   /**
-   * 閲覧者から来たメッセージ。**受け取るものは何も無い。**
+   * 作者がいるかと D1 の印を突き合わせる (ADR 0037)。
+   *
+   * 外から呼ぶのは Cron の取り残しの掃除 (`lib/live/sweep.ts`) だけ。印が立っている
+   * のに alarm が失われていた場合の、最後の拾い直し。
+   */
+  async reconcile(): Promise<void> {
+    await this.#reconcile();
+  }
+
+  /**
+   * 作者がいる間だけ鳴る (ADR 0037)。回線が切れたまま残った接続を失効させる。
+   *
+   * 投げない限り、鳴らし直すかどうかは突き合わせが決める。投げた場合 (ストレージの
+   * 不調) はランタイムが間を空けて鳴らし直す。
+   */
+  override async alarm(): Promise<void> {
+    await this.#reconcile();
+  }
+
+  /**
+   * 閲覧者・作者から来たメッセージ。**受け取るものは何も無い。**
    *
    * 生存確認は `setWebSocketAutoResponse` が拾うのでここへは来ない。つまりここへ
    * 届くのは想定外のものだけで、受信は課金対象 (20:1) なので黙って閉じる。
    */
   override webSocketMessage(socket: WebSocket): void {
     socket.close(LIVE_BUSY_CODE, "unexpected message");
+  }
+
+  /**
+   * 接続が閉じた。作者の接続なら、配信が終わったかを確かめる。
+   *
+   * エディタを閉じた・タブを落とした場合はここへ来るので、**alarm を待たずに
+   * その場で倒せる**。alarm が要るのは、閉じたことがこちらへ届かない切れ方
+   * (回線が切れた・端末が眠った) だけ。
+   */
+  override async webSocketClose(socket: WebSocket): Promise<void> {
+    await this.#authorLeft(socket);
+  }
+
+  /** 接続が壊れた。閉じたときと同じ扱い。 */
+  override async webSocketError(socket: WebSocket): Promise<void> {
+    await this.#authorLeft(socket);
+  }
+
+  async #authorLeft(socket: WebSocket): Promise<void> {
+    let author = false;
+    try {
+      author = this.ctx.getTags(socket).includes(AUTHOR_TAG);
+    } catch {
+      // この DO の接続ではない。数えようが無い。
+    }
+    // 閉じる返礼。新しい互換日付ではランタイムが済ませているが、重ねても害は無い。
+    closeQuietly(socket);
+    if (!author) return;
+
+    this.#leaving.add(socket);
+    await this.#reconcile();
+  }
+
+  /** 数えてよい作者の接続。閉じかけ・閉じる処理の最中のものは除く。 */
+  #openAuthors(): WebSocket[] {
+    return this.ctx
+      .getWebSockets(AUTHOR_TAG)
+      .filter(
+        (socket) =>
+          socket.readyState === SOCKET_OPEN && !this.#leaving.has(socket)
+      );
+  }
+
+  /**
+   * 突き合わせを 1 本ずつ走らせる。
+   *
+   * D1 への往復の間に、別の出入り (繋いだ直後に切れた、など) が割り込みうる。
+   * 並べて走らせると、**先に読んだ古い状態が後から書かれる** — 作者が去った後に
+   * 印が立ち、鳴らす alarm も無いまま残る。走っている最中に来た分は、終わってから
+   * もう一度だけ今の状態で突き合わせる。
+   */
+  #reconcile(): Promise<void> {
+    if (this.#reconciling !== null) {
+      this.#reconcileAgain = true;
+      return this.#reconciling;
+    }
+
+    const run = (async () => {
+      try {
+        do {
+          this.#reconcileAgain = false;
+          await this.#reconcileOnce();
+        } while (this.#reconcileAgain);
+      } finally {
+        this.#reconciling = null;
+      }
+    })();
+    this.#reconciling = run;
+    return run;
+  }
+
+  async #reconcileOnce(): Promise<void> {
+    // 作品の ID は DO の名前 (`idFromName(sketchId)`)。名前で引かれた DO なら
+    // alarm の中でも読める。読めないと D1 のどの行かが分からない。
+    const sketchId = this.ctx.id.name;
+    if (sketchId === undefined) {
+      console.error("同期チャネルの名前 (作品 ID) を読めませんでした");
+      return;
+    }
+
+    const now = Date.now();
+    const timing = presenceTimingFrom(this.env);
+
+    const { fresh, stale } = splitAuthors(
+      this.#openAuthors().map((socket) => ({
+        socket,
+        seenAt: lastSeenAt(
+          readConnectedAt(socket.deserializeAttachment()),
+          this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? null
+        ),
+      })),
+      now,
+      timing.staleMs
+    );
+    // 生きていれば繋ぎ直してくる (エディタは `LIVE_STALE_CODE` を再接続として扱う)。
+    for (const { socket } of stale) {
+      closeQuietly(socket, LIVE_STALE_CODE, "stale");
+    }
+    const present = fresh.length > 0;
+
+    // **先に次の起床を決める。** この後の D1 への書き込みが落ちても、DO ごと
+    // 落ちても、次の起床が同じ突き合わせをやり直す。
+    if (present) await this.#armAlarm(now + timing.sweepMs);
+
+    let live: boolean;
+    try {
+      live = await syncLiveSince(this.env.DB, sketchId, present, now);
+    } catch (error) {
+      console.error("配信中の印を合わせられませんでした", sketchId, error);
+      // 作者がもういなくても、書けるまで起き直す。ここで諦めると、倒し損ねた印が
+      // 鳴らす alarm も無いまま残る。
+      await this.#armAlarm(now + timing.sweepMs);
+      return;
+    }
+
+    if (live) return;
+
+    // 作者はいるが、配信できない作品だった (限定公開へ変わった・凍結した)。
+    // 繋いだままにしても alarm が回り続けるだけなので、理由を付けて閉じる。
+    for (const { socket } of fresh) {
+      closeQuietly(socket, LIVE_ENDED_CODE, "not broadcastable");
+    }
+    // 配信していない作品は起きなくてよい。
+    if ((await this.ctx.storage.getAlarm()) !== null) {
+      await this.ctx.storage.deleteAlarm();
+    }
+  }
+
+  /**
+   * 次の起床を決める。**既に決まっていれば動かさない。**
+   *
+   * 動かすと、作者が繋ぎ直すたびに起床が先へ逃げ、失効を見に起きないまま
+   * 時間が過ぎる。alarm の中から呼ばれたときは、鳴った分はもう消えているので
+   * 新しく決まる。
+   */
+  async #armAlarm(at: number): Promise<void> {
+    if ((await this.ctx.storage.getAlarm()) === null) {
+      await this.ctx.storage.setAlarm(at);
+    }
   }
 }

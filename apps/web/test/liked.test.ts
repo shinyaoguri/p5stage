@@ -40,6 +40,7 @@ const rows = (count: number): LikedSketch[] =>
     thumbnailRevision: null,
     gistPublic: null,
     likeCount: 1,
+    liveSince: null,
     ownerLogin: "author",
     ownerAvatarUrl: null,
     likedAt: LIKED_AT - index,
