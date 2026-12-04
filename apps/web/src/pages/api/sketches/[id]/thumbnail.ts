@@ -28,6 +28,7 @@ import {
   isThumbnailRejection,
   planThumbnailUpload,
   putThumbnail,
+  STALE_REVISION,
 } from "../../../../lib/sketches/thumbnail";
 
 export const prerender = false;
@@ -84,12 +85,31 @@ export const POST: APIRoute = async ({ request, params, url }) => {
 
   // R2 が先。台帳だけ進むと、指している絵が無い状態 (壊れた og:image) になる。
   await putThumbnail(env.CONTENT, plan.gistId, plan.revision, bytes);
-  await setThumbnailRevision(
+  const recorded = await setThumbnailRevision(
     env.DB,
     sketch.id,
     auth.session.user.id,
     plan.revision
   );
+
+  // 確かめてから書くまでの間に、別のタブの保存が版を進めていた (#215)。持ち主は
+  // 上で確かめてあり変わらないので、書けなかった理由はこれしか無い。
+  //
+  // 答えは上の版の食い違いと同じ 409 `stale_revision`。送った側から見れば
+  // 「確かめた時点で既に進んでいた」のと区別する意味が無く、どちらも次の保存が
+  // 撮り直す (`thumbnail-uploader.ts`)。2xx にすると、作品の顔にならなかった絵を
+  // 「置けた」と答えることになる。
+  //
+  // R2 に置いた絵は消さない。保存の経路では消さない決まりで (ADR 0036)、どこからも
+  // 指されない古い版の絵として回収の規則に乗る — 後から上がった絵が現れてから
+  // 猶予を過ぎれば消える。
+  if (!recorded) {
+    return jsonError(
+      STALE_REVISION.status,
+      STALE_REVISION.code,
+      STALE_REVISION.message
+    );
+  }
 
   return privateJson({ status: "stored", revision: plan.revision }, 201);
 };

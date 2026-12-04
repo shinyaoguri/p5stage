@@ -66,6 +66,19 @@ export interface ThumbnailRejection {
   readonly message: string;
 }
 
+/**
+ * 送られてきた版が配信中の版ではない。
+ *
+ * 出どころは 2 つあり、送った側には同じ答えを返す — 受け取りの時点で既に進んでいた
+ * (`planThumbnailUpload`) のと、確かめてから D1 に書くまでの間に進んだ
+ * (`setThumbnailRevision` が書けなかった — #215) のと。
+ */
+export const STALE_REVISION: ThumbnailRejection = {
+  status: 409,
+  code: "stale_revision",
+  message: "配信中の版と一致しません",
+};
+
 /** 受け付けたときの宛先。 */
 export interface ThumbnailTarget {
   readonly gistId: string;
@@ -108,11 +121,7 @@ export function planThumbnailUpload(
     };
   }
   if (revision === null || revision !== sketch.currentRevision) {
-    return {
-      status: 409,
-      code: "stale_revision",
-      message: "配信中の版と一致しません",
-    };
+    return STALE_REVISION;
   }
   if (declaredMime(contentType) !== THUMBNAIL_MIME) {
     return {

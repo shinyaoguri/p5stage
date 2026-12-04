@@ -1,0 +1,32 @@
+---
+/**
+ * 時刻 (#230)。サーバは JST で描き、クライアントが閲覧者のタイムゾーンで描き直す。
+ *
+ * このページの HTML は共有キャッシュに載りうるので、閲覧者ごとの出し分けは
+ * サーバではしない (`lib/time/date-time.ts`)。JS が動かなければ JST のまま残る。
+ *
+ * 後から DOM に足した `<time>` (無限スクロール) は、足した側が `localizeTimes` を
+ * 呼び直す (`SketchGrid.astro`)。
+ */
+import { formatDateTime, SERVER_TIME_ZONE } from "../lib/time/date-time";
+
+interface Props {
+  /** エポックミリ秒。 */
+  value: number;
+}
+
+const { value } = Astro.props;
+---
+
+{/* 中身は set:text で入れる。子に書くと整形が前後に空白を足す */}
+<time
+  datetime={new Date(value).toISOString()}
+  data-local-time
+  set:text={formatDateTime(value, SERVER_TIME_ZONE)}
+/>
+
+<script>
+  import { localizeTimes } from "../scripts/ui/local-time";
+
+  localizeTimes(document);
+</script>
