@@ -163,7 +163,10 @@ export class SketchChannel extends DurableObject<Env> {
       // 最大 60 秒古い。D1 は引かず、作者の接続があるかで答える — 作者の接続は配信
       // できる作品でしか残らない (できなければ突き合わせが 4002 で閉じる)。DO は
       // この要求で既に起きているので、起床も読み取りも増えない。
-      this.#sendQuietly(server, broadcastNotice(this.#openAuthors().length > 0));
+      this.#sendQuietly(
+        server,
+        broadcastNotice(this.#openAuthors().length > 0)
+      );
     }
 
     return new Response(null, { status: 101, webSocket: client });
