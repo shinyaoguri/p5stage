@@ -60,13 +60,34 @@ export function revisionNotice(revision: string): string {
 }
 
 /**
+ * 作品がいま配信中か (#205 / ADR 0037)。閲覧側は作品ページの「配信中」の印を出し入れする。
+ *
+ * 送るのは閲覧者が繋いだとき (その時点の姿) と、作者の出入りを突き合わせたとき。
+ * 作品ページの HTML は共有キャッシュに載っていて最大 60 秒古く、開いたままのページは
+ * 読み直さない限り変わらない。**繋いでいる閲覧者にはここで今の姿を渡す。**
+ */
+export interface BroadcastNotice {
+  readonly type: "broadcast";
+  readonly live: boolean;
+}
+
+/** 配る形に整える。 */
+export function broadcastNotice(live: boolean): string {
+  const notice: BroadcastNotice = { type: "broadcast", live };
+  return JSON.stringify(notice);
+}
+
+/** 閲覧側が受け取る知らせ。 */
+export type LiveMessage = RevisionNotice | BroadcastNotice;
+
+/**
  * 受信データを読み取る。妥当でなければ null。
  *
  * 送り主は自分たちのサーバだが、**受けた値はそのまま次の要求の URL に入る**ので
  * 形を確かめる。`isRevisionSha` は作品ページの `?rev=` と同じ足切りで、ここを
  * 通さないと `/api/sketches/<id>/revisions/<なんでも>` を組ませる口になる。
  */
-export function parseLiveMessage(data: unknown): RevisionNotice | null {
+export function parseLiveMessage(data: unknown): LiveMessage | null {
   if (typeof data !== "string") return null;
 
   let value: unknown;
@@ -77,7 +98,14 @@ export function parseLiveMessage(data: unknown): RevisionNotice | null {
   }
 
   if (typeof value !== "object" || value === null) return null;
-  const { type, revision } = value as { type?: unknown; revision?: unknown };
+  const { type, revision, live } = value as {
+    type?: unknown;
+    revision?: unknown;
+    live?: unknown;
+  };
+  if (type === "broadcast") {
+    return typeof live === "boolean" ? { type: "broadcast", live } : null;
+  }
   if (type !== "revision") return null;
   if (typeof revision !== "string" || !isRevisionSha(revision)) return null;
 

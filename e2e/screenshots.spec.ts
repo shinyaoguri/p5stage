@@ -32,7 +32,7 @@ import {
   saveNewSketch,
   setProjectName,
 } from "./helpers";
-import { FAKE_GITHUB_ORIGIN } from "./origins";
+import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 
 /** 置き場。gitignore 済み (リポジトリに画像はコミットしない)。 */
 const OUT = "e2e/shots";
@@ -94,6 +94,12 @@ const SHOTS = [
     file: "21-sketch-views.png",
     caption: "作品ページ (作者 — 自分にだけ見える閲覧数が操作の列に出る)",
   },
+  {
+    file: "22-live-editor-top.png",
+    caption: "配信中 — エディタの操作列の印 (上端の帯を拡大)",
+  },
+  { file: "23-live-card.png", caption: "配信中 — 一覧のカードの印 (検索)" },
+  { file: "24-live-sketch-page.png", caption: "配信中 — 作品ページの印" },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -326,5 +332,42 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#split-divider")).toBeHidden();
     await settle(page);
     await page.screenshot({ path: `${OUT}/12-split-narrow.png` });
+  });
+
+  test("配信中 @shots", async ({ page, browser }) => {
+    // 作者がエディタで開いている間 (#205)。エディタを開いたまま、別の閲覧者が
+    // 一覧と作品ページを見る。
+    const title = "tidal-glow-live";
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, title, "public");
+    await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
+    // 説明はツールチップ (ブラウザが描くので写らない)。写るのは印の色と位置。
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/22-live-editor-top.png`,
+      clip: { x: 0, y: 0, width: 1280, height: 48 },
+    });
+
+    // ログインしていない閲覧者 (cookie を持たない別の文脈)。
+    const viewer = await browser.newPage({
+      baseURL: WEB_ORIGIN,
+      viewport: { width: 1280, height: 800 },
+    });
+    try {
+      await viewer.goto(`/search?q=${encodeURIComponent(title)}`);
+      await expect(viewer.locator(".card-live").first()).toBeVisible();
+      await settle(viewer);
+      await viewer.screenshot({ path: `${OUT}/23-live-card.png` });
+
+      await viewer.goto(`/@e2e-user/${id}`);
+      await expect(viewer.locator(".sketch-broadcast")).toBeVisible();
+      await expect(viewer.locator("iframe")).toBeVisible();
+      await settle(viewer);
+      await viewer.screenshot({ path: `${OUT}/24-live-sketch-page.png` });
+    } finally {
+      await viewer.close();
+    }
   });
 });

@@ -45,6 +45,7 @@ import {
   LIVE_PING,
   LIVE_PONG,
   LIVE_STALE_CODE,
+  broadcastNotice,
   revisionNotice,
 } from "./message";
 import {
@@ -157,6 +158,15 @@ export class SketchChannel extends DurableObject<Env> {
       this.ctx.getWebSockets(AUTHOR_TAG).length;
     if (viewers > MAX_SUBSCRIBERS) {
       server.close(LIVE_BUSY_CODE, "busy");
+    } else {
+      // 今配信中かを最初に 1 回渡す (#205)。作品ページの HTML は共有キャッシュから来て
+      // 最大 60 秒古い。D1 は引かず、作者の接続があるかで答える — 作者の接続は配信
+      // できる作品でしか残らない (できなければ突き合わせが 4002 で閉じる)。DO は
+      // この要求で既に起きているので、起床も読み取りも増えない。
+      this.#sendQuietly(
+        server,
+        broadcastNotice(this.#openAuthors().length > 0)
+      );
     }
 
     return new Response(null, { status: 101, webSocket: client });
@@ -350,6 +360,11 @@ export class SketchChannel extends DurableObject<Env> {
       return;
     }
 
+    // 閲覧者へ今の姿を知らせる (#205)。変わり目かどうかは見ない — 今の状態だけで
+    // 決まる値を毎回配るので、取りこぼしても次の突き合わせで揃う。作者がいる間の
+    // 起床 (60 秒ごと) でも 1 通ずつ流れるが、送信は課金されない (ADR 0017)。
+    this.#notifyViewers(broadcastNotice(live));
+
     if (live) return;
 
     // 作者はいるが、配信できない作品だった (限定公開へ変わった・凍結した)。
@@ -360,6 +375,23 @@ export class SketchChannel extends DurableObject<Env> {
     // 配信していない作品は起きなくてよい。
     if ((await this.ctx.storage.getAlarm()) !== null) {
       await this.ctx.storage.deleteAlarm();
+    }
+  }
+
+  /** 閲覧者だけに送る。作者の接続 (エディタ) は配信中かを自分で知っている。 */
+  #notifyViewers(message: string): void {
+    const authors = new Set(this.ctx.getWebSockets(AUTHOR_TAG));
+    for (const socket of this.ctx.getWebSockets()) {
+      if (!authors.has(socket)) this.#sendQuietly(socket, message);
+    }
+  }
+
+  /** 送る。閉じかけの接続に当たっても、他の処理を止めない (`publish` と同じ)。 */
+  #sendQuietly(socket: WebSocket, message: string): void {
+    try {
+      socket.send(message);
+    } catch {
+      // この接続はもう使えない。次の呼び出しでは一覧に現れない。
     }
   }
 

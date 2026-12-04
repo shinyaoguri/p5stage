@@ -1,0 +1,38 @@
+/*
+ * エディタの「配信中」の印の見た目 (#205)。
+ *
+ * 組み立ては scripts/sketch/broadcast-indicator.ts。
+ *
+ * 操作列の一員として、アイコンボタンと同じ大きさの中にアイコンを置く。押せる口では
+ * ないので、触れても面は出さない (draft-indicator.css と同じ扱い)。
+ */
+
+.broadcast-indicator {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: center;
+  align-items: center;
+  width: var(--toolbar-btn-size);
+  height: var(--toolbar-btn-size);
+  /* 繋がっていない間 (接続中・断られた) は、ほかのアイコンの平常と同じ薄さ。 */
+  color: rgb(255 255 255 / 0.3);
+  cursor: default;
+}
+
+/* `display` を指定すると、ブラウザ既定の `[hidden] { display: none }` に勝って
+   しまう (toolbar-button.css と同じ事情 — #41 の 2 で踏んだ)。 */
+.broadcast-indicator[hidden] {
+  display: none;
+}
+
+.broadcast-indicator svg {
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+}
+
+/* 配信中。外から見えていることは作者が意識しておくべき状態なので色を付けるが、
+   点滅はさせない (投影している画面の隅で動き続けると気が散る)。色はサイトの
+   アクセント (BaseLayout) と同じで、一覧の印の点と揃う。 */
+.broadcast-indicator.is-live {
+  color: var(--accent);
+}

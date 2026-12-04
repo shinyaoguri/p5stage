@@ -88,6 +88,9 @@ const presencePingMs = presenceTiming(
         <div id="warning-controls" />
         {/* 下書きが今どうなっているか。書く前は何も出ない。 */}
         <div id="draft-controls" />
+        {/* 配信中 (#205 / ADR 0037)。保存済みの公開作品を開いている間だけ出る。
+              押す口は無く、配信していることに気付くための印。 */}
+        <div id="broadcast-controls" />
         {/* 保存 (GitHub マーク)。**押す口は右上に揃える** — 中央は作品そのもの
               (実行・名前・作品メニュー) の場所で、保存はそこに置くと名前の一部の
               ように読める。 */}
@@ -147,6 +150,7 @@ const presencePingMs = presenceTiming(
     broadcastTarget,
     pingIntervalFrom,
   } from "../scripts/sketch/author-presence";
+  import { BroadcastIndicator } from "../scripts/sketch/broadcast-indicator";
   import {
     chooseStartingPoint,
     clearSketchIdInUrl,
@@ -211,6 +215,7 @@ const presencePingMs = presenceTiming(
   const consoleHost = document.getElementById("console");
   const warningHost = document.getElementById("warning-controls");
   const draftHost = document.getElementById("draft-controls");
+  const broadcastHost = document.getElementById("broadcast-controls");
   const saveHost = document.getElementById("save-controls");
   const adoptHost = document.getElementById("adopt-controls");
   const infoHost = document.getElementById("sketch-info-controls");
@@ -241,6 +246,7 @@ const presencePingMs = presenceTiming(
       !consoleHost ||
       !warningHost ||
       !draftHost ||
+      !broadcastHost ||
       !saveHost ||
       !adoptHost ||
       !infoHost ||
@@ -767,16 +773,29 @@ const presencePingMs = presenceTiming(
      * 繋ぐ作品は今の状態 (どの作品か・保存済みか・公開か・凍結していないか) から
      * 決まる。状態が変わるところ (保存の着地・公開範囲の変更) から呼び直す。
      *
-     * 状態は `data-broadcast` に出すだけで、画面にはまだ何も描かない (エディタの
-     * 「配信中」の表示は次の段)。
+     * 状態は `data-broadcast` (E2E が見る) と操作列の印に出す。配信は勝手に始まるので、
+     * 作者が気付けるのはこの印だけ (#205 の決めたこと 1)。
      */
+    const broadcastIndicator = new BroadcastIndicator(broadcastHost);
     const presence = new AuthorPresence({
       pingIntervalMs: pingIntervalFrom(root.dataset.presencePingMs),
       onState: (state) => {
         root.dataset.broadcast = state;
+        broadcastIndicator.render(state);
       },
     });
+    /**
+     * 開いた作品の状態が揃ったか。**揃うまでは繋ぐ作品を決めない。**
+     *
+     * 開くときは `saver.adopt` → 凍結していれば `freezeEditor` の順に状態が出る。
+     * 間で決めると、凍結した作品を「凍結していない保存済みの公開作品」として
+     * 扱いうる。今は凍結した作品を開く応答が `gist: null` を返すので `adopt` の時点で
+     * 「未保存」になり繋がないが、それは応答の形に頼った偶然で、順序の側では守れて
+     * いなかった。揃った時点で 1 回決める (下の `presenceReady = true` の直後)。
+     */
+    let presenceReady = false;
     const syncPresence = () => {
+      if (!presenceReady) return;
       presence.setTarget(
         broadcastTarget({
           sketchId: saver.state.sketchId,
@@ -906,6 +925,9 @@ const presencePingMs = presenceTiming(
     } else {
       savePanel.render(saver.state);
     }
+    // 開いた作品の状態 (凍結を含む) が揃った。ここで初めて配信する作品を決める。
+    presenceReady = true;
+    syncPresence();
 
     const settingsSaver = new SettingsSaver();
     // 開く口はアカウントメニューの中 (#87 の段階 5)。面そのものは画面の直下に
@@ -1237,9 +1259,9 @@ const presencePingMs = presenceTiming(
     left: max(0.5rem, var(--editor-padding));
     /* 右上の操作列に譲る幅。左の余白ぶんを差し引き、揃えた縦線を保ったまま
        操作列と重ならないところで止める。常時出るのは 5 つ (保存・編集と操作の
-       切り替え 2 つ・全画面・アカウント) で、条件付きの 2 つ (警告・下書きの印) が
-       出ても 15rem に収まる (28px × 7 + 間隔 8px × 5 = 236px)。 */
-    max-width: calc(100% - max(0.5rem, var(--editor-padding)) - 15rem);
+       切り替え 2 つ・全画面・アカウント) で、条件付きの 3 つ (警告・下書きの印・
+       配信中の印) が出ても 17.5rem に収まる (28px × 8 + 間隔 8px × 7 = 280px)。 */
+    max-width: calc(100% - max(0.5rem, var(--editor-padding)) - 17.5rem);
   }
 
   /* 中身が無いことがある器は、場所ごと消える。器そのものが箱を作らないようにして、
@@ -1247,9 +1269,11 @@ const presencePingMs = presenceTiming(
      1 つ入っている)。
 
      - 警告と下書きの印 … 条件が無い間は出ない (#41 の 6)
+     - 配信中の印 … 配信しない作品では出ない (#205)
      - 全画面 … 対応していない環境ではボタンを作らない (#87) */
   #warning-controls,
   #draft-controls,
+  #broadcast-controls,
   #fullscreen-controls {
     display: contents;
   }

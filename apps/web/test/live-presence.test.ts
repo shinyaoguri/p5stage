@@ -23,6 +23,7 @@ import {
   planLiveSince,
   presenceTiming,
   readConnectedAt,
+  showsLiveMark,
   splitAuthors,
   type LiveSubject,
 } from "../src/lib/live/presence";
@@ -196,6 +197,33 @@ describe("配信できる作品", () => {
 
   it("凍結した作品は配信しない", () => {
     expect(canBroadcast(subject({ gistDeletedAt: 1 }))).toBe(false);
+  });
+});
+
+describe("配信中の印を出すか (showsLiveMark)", () => {
+  it("印が立っている公開作品に出す", () => {
+    expect(showsLiveMark(subject({ liveSince: 1_800_000_000_000 }))).toBe(true);
+  });
+
+  it("印が立っていなければ出さない", () => {
+    expect(showsLiveMark(subject())).toBe(false);
+  });
+
+  it("時刻が 0 でも立っている (null だけが「配信していない」)", () => {
+    expect(showsLiveMark(subject({ liveSince: 0 }))).toBe(true);
+  });
+
+  it("印が残っていても、限定公開・未保存・凍結の作品には出さない", () => {
+    // 立てる側が条件を持っているので本来は起きない。出す側でも同じ条件を見る。
+    for (const overrides of [
+      { visibility: "unlisted" as const },
+      { currentRevision: null },
+      { gistDeletedAt: 1 },
+    ]) {
+      expect(showsLiveMark(subject({ liveSince: 1, ...overrides }))).toBe(
+        false
+      );
+    }
   });
 });
 

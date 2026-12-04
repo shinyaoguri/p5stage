@@ -7,6 +7,8 @@
 
 import { thumbnailPath } from "@p5stage/shared";
 
+import { showsLiveMark } from "../live/presence";
+
 import { sketchPath } from "./content";
 import type { SketchWithOwner } from "./sketch";
 
@@ -19,6 +21,13 @@ export interface SketchCard {
   readonly updatedAt: number;
   /** 絵が引けないときは null (カード側はプレースホルダを出す)。 */
   readonly thumbnailUrl: string | null;
+  /**
+   * 配信中か (#205 / ADR 0037)。作者がいまエディタで開いている作品。
+   *
+   * 一覧は共有キャッシュ (`s-maxage=60`) から配るので、印の出入りは最大 60 秒遅れる
+   * (失効の遅れ 90〜150 秒と同じ桁として受け入れる — ADR 0037 の決定 5)。
+   */
+  readonly live: boolean;
 }
 
 /**
@@ -48,5 +57,6 @@ export function toSketchCards(
             thumbnailOrigin
           ).href
         : null,
+    live: showsLiveMark(sketch),
   }));
 }
