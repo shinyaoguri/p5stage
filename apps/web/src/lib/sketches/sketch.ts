@@ -76,6 +76,15 @@ export interface Sketch {
    * HTML に載る。「自分が押したか」はここに無い (人ごとに違う値をキャッシュに載せない)。
    */
   readonly likeCount: number;
+  /**
+   * 配信が始まった時刻 (#205 / ADR 0037)。配信していなければ null。
+   *
+   * 「配信中」は**作者が公開作品をエディタで開いている間** (= 作者として同期チャネルに
+   * 繋いでいる間)。繋いでいるかを知っているのは Durable Object だけなので、始まりと
+   * 終わりだけをここへ書き戻してある。限定公開・未保存・凍結した作品では立たない
+   * (`lib/live/presence.ts` の `canBroadcast`)。
+   */
+  readonly liveSince: number | null;
 }
 
 /** 派生の出どころ。作品を作るときに一緒に刻む。 */

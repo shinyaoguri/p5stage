@@ -30,6 +30,23 @@ export const LIVE_PONG = "pong";
  */
 export const LIVE_BUSY_CODE = 4001;
 
+/**
+ * 「この作品はいま配信できない」を伝える close code (作者の接続だけ — ADR 0037)。
+ *
+ * 限定公開・未保存・凍結した作品に作者として繋いだとき。**繋ぎ直しても同じ**なので、
+ * エディタは作品の状態が変わるまで繋ぎにいかない (公開へ変えた・初めて保存した)。
+ */
+export const LIVE_ENDED_CODE = 4002;
+
+/**
+ * 「生存確認が途絶えたので切った」を伝える close code (作者の接続だけ — ADR 0037)。
+ *
+ * 回線が切れた・端末が眠った接続は、こちらから見ると繋がったままに見える。
+ * 生存確認の間が空いた接続は Durable Object が失効させてこれで閉じる。届いたなら
+ * 相手は生きているので、**エディタは普通に繋ぎ直す** (混雑の 4001 とは逆)。
+ */
+export const LIVE_STALE_CODE = 4003;
+
 /** 版が進んだ。閲覧側はこれを受けて中身を取り直す。 */
 export interface RevisionNotice {
   readonly type: "revision";
