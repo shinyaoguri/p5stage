@@ -10,14 +10,17 @@
  *   既定値も範囲も持たない (正本は scripts/settings/definitions.ts)
  */
 
-import type { SketchFiles } from "@p5stage/shared";
+import { ASSET_MANIFEST_FILE, type SketchFiles } from "@p5stage/shared";
 
 import "../../styles/editor-overlay.css";
 import type { EditorSettings } from "../settings/definitions";
 import { editorOptionsFor, modelOptionsFor } from "../settings/editor-options";
+import { registerCompletionSources } from "./completion-sources";
 import { nextActiveFile } from "./file-actions";
 import { javascriptDefaults, monaco } from "./monaco";
 import { resolveLanguage } from "./languages";
+import type { LoaderProject } from "./loader-completion";
+import { loaderCompletionSource } from "./loader-completion-source";
 import { isRunShortcut } from "./run-shortcut";
 import {
   DEFAULT_THEME_DATA,
@@ -213,6 +216,15 @@ export class CodeEditor {
         })
       );
     }
+
+    // 言語サービスが知りようのない候補 (Issue #104 の段階 3)。**供給元を足すときは
+    // この一覧に並べる** (登録の口は completion-sources.ts)。Monaco への登録は
+    // 言語単位のグローバルなので、エディタと一緒に破棄する。
+    this.#disposables.push(
+      registerCompletionSources([
+        loaderCompletionSource((model) => this.#loaderProjectFor(model)),
+      ])
+    );
   }
 
   /**
@@ -435,6 +447,25 @@ export class CodeEditor {
     for (const model of this.#models.values()) model.dispose();
     this.#models.clear();
     this.#viewStates.clear();
+  }
+
+  /**
+   * 読み込み関数の補完に渡す、作品の今の姿 (loader-completion-source.ts)。
+   *
+   * 訊かれるたびにモデルから読む。アセットの一覧の正本は `assets.json` のモデル
+   * そのもので (assets/manifest-edit.ts)、写しを持つと、パネルからの追加・削除や
+   * 手での書き換えに遅れる。
+   *
+   * 補完の登録は言語単位のグローバルなので、**このエディタのものではないモデル**
+   * についても訊かれる。そのときは答えない (null)。
+   */
+  #loaderProjectFor(model: monaco.editor.ITextModel): LoaderProject | null {
+    if (![...this.#models.values()].includes(model)) return null;
+
+    return {
+      fileNames: this.fileNames,
+      manifest: this.#models.get(ASSET_MANIFEST_FILE)?.getValue() ?? null,
+    };
   }
 
   #createModel(fileName: string, content: string): monaco.editor.ITextModel {

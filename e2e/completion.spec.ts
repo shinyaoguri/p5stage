@@ -1,5 +1,6 @@
 /**
- * p5.js の補完 (Issue #104 の段階 1 / ADR 0021)。
+ * p5.js の補完 (Issue #104 / ADR 0021)。型定義から出る API の補完 (段階 1)・
+ * 型の診断 (段階 2)・アセット名の補完 (段階 3) を見る。
  *
  * 型定義を渡せているかは**実ブラウザでしか確かめられない**。Monaco の言語サービスは
  * ワーカーの中で動き、`addExtraLib` に渡した d.ts を TypeScript 自身が辿って
@@ -10,10 +11,18 @@
  * ので、候補が出るまで待つ形で書く。
  */
 
+import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 import { expect, test, type Page } from "@playwright/test";
 
 import {
   addFile,
+  assetRow,
+  closeAssets,
+  login,
+  openAssets,
   openEditor,
   openFile,
   openSettings,
@@ -21,9 +30,16 @@ import {
   typeIntoEditor,
 } from "./helpers";
 
-/** 補完リスト。Monaco は表示中だけ `.visible` を付ける。 */
+/** 補完の面。Monaco は表示中だけ `.visible` を付ける。 */
+const suggestWidget = (page: Page) => page.locator(".suggest-widget.visible");
+
+/** 補完リスト。 */
 const suggestions = (page: Page) =>
-  page.locator(".suggest-widget.visible .monaco-list-row");
+  suggestWidget(page).locator(".monaco-list-row");
+
+/** 補完リストのうち、その名前を持つ候補。 */
+const suggestionNamed = (page: Page, name: string) =>
+  suggestions(page).filter({ hasText: name });
 
 /** いま選ばれている候補。絞り込みの結果はここに出る。 */
 const focusedSuggestion = (page: Page) =>
@@ -183,5 +199,144 @@ test.describe("型の診断 (Issue #104 の段階 2)", () => {
     await expect(squiggles(page)).not.toHaveCount(0);
     await setSemanticDiagnostics(page, false);
     await expect(squiggles(page)).toHaveCount(0);
+  });
+});
+
+/** 2x1 の PNG。アセットとして持ち込む種。 */
+const DOT_PNG = readFileSync(
+  fileURLToPath(new URL("fixtures/dot.png", import.meta.url))
+);
+
+interface Upload {
+  readonly name: string;
+  readonly mimeType: string;
+  readonly buffer: Buffer;
+}
+
+/**
+ * 毎回違う中身の PNG。
+ *
+ * ローカルの D1 / R2 は `--persist-to` で実行をまたいで残る。中身が同じなら sha256 も
+ * 同じで、同じ名前の 2 つを別のアセットとして持ち込めない (asset-panel.spec.ts と
+ * 同じ理由)。PNG の復号は `IEND` で終わるので、後ろに乱数を足しても画像のまま。
+ */
+function pngUpload(name: string): Upload {
+  return {
+    name,
+    mimeType: "image/png",
+    buffer: Buffer.concat([DOT_PNG, randomBytes(16)]),
+  };
+}
+
+/** 毎回違う中身のテキスト。画像ではないアセットの代表。 */
+function textUpload(name: string): Upload {
+  return {
+    name,
+    mimeType: "text/plain",
+    buffer: Buffer.from(`${randomUUID()}\n`, "utf8"),
+  };
+}
+
+/** 画面から持ち込む (asset-panel.spec.ts と同じ道)。 */
+async function bringIn(page: Page, upload: Upload): Promise<void> {
+  await openAssets(page);
+  await page.locator("#assets-picker").setInputFiles(upload);
+  await expect(assetRow(page, upload.name)).toBeVisible();
+  await closeAssets(page);
+}
+
+/**
+ * 補完を明示的に呼ぶ (Ctrl+Space)。
+ *
+ * 「候補に出ない」を確かめるための足場。何も打たずに待つだけでは、出ていないのか
+ * まだ出ていないのかを区別できない。呼べば**面は必ず出る** (候補が無ければ
+ * その旨が出る) ので、出た面の中に無いことを見られる。
+ *
+ * 修飾キーは `editorModifier` で引かない。Monaco の割り当ては mac でも Ctrl+Space。
+ */
+async function invokeSuggestions(page: Page): Promise<void> {
+  await page.keyboard.press("Control+Space");
+  await expect(suggestWidget(page)).toBeVisible();
+}
+
+/**
+ * アセット名の補完 (Issue #104 の段階 3)。
+ *
+ * どこで出すか・何を出すかの境界は apps/web/test/loader-completion.test.ts が見る。
+ * ここでしか確かめられないのは、**Monaco の中で実際に出て、選ぶと入るか** —
+ * 引用符で起動すること、打った文字で絞り込まれること、持ち込み・削除に追従すること。
+ */
+test.describe("アセット名の補完 (Issue #104 の段階 3)", () => {
+  test("読み込み関数の文字列の中で、形式の合うアセットの名前が出る", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await bringIn(page, pngUpload("cat.png"));
+    await bringIn(page, textUpload("words.txt"));
+
+    // 引用符を打った時点で出る。Monaco は引用符を自動で閉じるので、カーソルは
+    // `loadImage("|")` の位置にいる。
+    await typeIntoEditor(page, 'loadImage("');
+    await expect(suggestionNamed(page, "cat.png")).toBeVisible();
+    // 対照: 同じリストに、形式の合わないアセットは並ばない (`loadImage` は画像だけ)。
+    await expect(suggestionNamed(page, "words.txt")).toHaveCount(0);
+
+    // 選ぶと名前が文字列の中に入る。
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#editor .view-lines")).toContainText(
+      'loadImage("cat.png")'
+    );
+
+    // 逆向きの対照: テキストを読む関数には、テキストだけが出る。
+    await typeIntoEditor(page, 'loadStrings("');
+    await expect(suggestionNamed(page, "words.txt")).toBeVisible();
+    await expect(suggestionNamed(page, "cat.png")).toHaveCount(0);
+  });
+
+  test("読み込み関数でない文字列と、2 つ目以降の引数には出ない", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await bringIn(page, pngUpload("cat.png"));
+
+    // 出る側を先に確かめる。ここが通らないと、下の「出ない」は何も言っていない。
+    await typeIntoEditor(page, 'loadImage("');
+    await expect(suggestionNamed(page, "cat.png")).toBeVisible();
+
+    await typeIntoEditor(page, 'text("');
+    await invokeSuggestions(page);
+    await expect(suggestionNamed(page, "cat.png")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    await typeIntoEditor(page, 'loadImage("cat.png", "');
+    await invokeSuggestions(page);
+    await expect(suggestionNamed(page, "cat.png")).toHaveCount(0);
+  });
+
+  test("打った文字で絞り込め、アセットを外すと候補から消える", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await bringIn(page, pngUpload("cat.png"));
+    await bringIn(page, pngUpload("dog.png"));
+
+    // 文字列の中で打ち進めると、打った分で絞り込まれる。
+    await typeIntoEditor(page, 'loadImage("do');
+    await expect(focusedSuggestion(page)).toContainText("dog.png");
+    await expect(suggestionNamed(page, "cat.png")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // 一覧の写しを持っていれば、ここで古い名前が残る。
+    await openAssets(page);
+    await assetRow(page, "dog.png").locator(".assets-remove").click();
+    await expect(assetRow(page, "dog.png")).toHaveCount(0);
+    await closeAssets(page);
+
+    await typeIntoEditor(page, 'loadImage("');
+    await expect(suggestionNamed(page, "cat.png")).toBeVisible();
+    await expect(suggestionNamed(page, "dog.png")).toHaveCount(0);
   });
 });
