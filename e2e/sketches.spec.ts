@@ -62,6 +62,8 @@ test.describe("作品 API", () => {
 
     // 401 ではなく 403。出どころの確認はログインの確認より先に来る。
     expect(response.status()).toBe(403);
+    // 断りはキャッシュさせない (401・404 と揃える — #238)。
+    expect(response.headers()["cache-control"]).toBe("no-store");
   });
 
   test("実行オリジンからの更新も 403 で弾く", async ({ page }) => {

@@ -100,4 +100,9 @@ describe("forbiddenResponse", () => {
     const response = forbiddenResponse({ ok: false, reason: "理由" });
     expect(response?.status).toBe(403);
   });
+
+  it("拒んだ応答はキャッシュさせない (API のほかの断りと揃える — #238)", () => {
+    const response = forbiddenResponse({ ok: false, reason: "理由" });
+    expect(response?.headers.get("Cache-Control")).toBe("no-store");
+  });
 });
