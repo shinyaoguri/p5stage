@@ -1,11 +1,18 @@
 ---
 /**
- * 作品のフィード (Phase 5 / #204)。公開作品の新着ギャラリー。
+ * 作品のフィード (Phase 5 / #204)。公開作品のギャラリー。
  *
  * 当初はトップページ (`/`) がこの一覧だった。トップをサービスの紹介ページにした
  * ときに (#204)、一覧をそのままここへ移した — 並び・ページ送り・無限スクロール・
  * JS 無しでの「もっと見る」は変えていない。共通ヘッダーの「作品を見る」の行き先で、
  * 配信中の印 (#205) や並び替え (UI 刷新 U-4 / #201) もここを舞台にする。
+ *
+ * 並びは 2 つで、見出しの下のリンクで切り替える (JS 不要)。
+ *
+ * - **新着** (既定) — 最後に手を入れた順
+ * - **人気** (`?sort=trending` — #201) — 日次 Cron が計算するスコアの順
+ *   (ADR 0033 の決定 5)。スコアが 0 の作品は出さない。スコアそのものはページにも
+ *   URL にも出さない (閲覧数を逆算できるため — 決定 6)
  *
  * ログイン無しで作品を発見できることが Phase 5 の完了条件の入口。一覧は D1 だけで
  * 引き、中身 (R2) には触れない — カードに要るのはメタデータとサムネイルの URL だけ。
@@ -16,30 +23,60 @@ import SketchGrid from "../components/SketchGrid.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../lib/assets/delivery-origin";
 import { toSketchCards } from "../lib/sketches/card";
-import { nextPageHref, readPageCursor } from "../lib/sketches/page-cursor";
-import { listPublicSketches } from "../lib/sketches/store";
+import {
+  exploreHref,
+  readExploreQuery,
+  trendingNextHref,
+  type ExploreSort,
+} from "../lib/sketches/explore-query";
+import { nextPageHref } from "../lib/sketches/page-cursor";
+import type { SketchWithOwner } from "../lib/sketches/sketch";
+import {
+  listPublicSketches,
+  listTrendingSketches,
+} from "../lib/sketches/store";
 
 export const prerender = false;
 
 /** 1 ページに並べる件数。続きは `?before=` で引く (UI 刷新 U-1)。 */
 const EXPLORE_LIST_LIMIT = 24;
 
-// 形の違うカーソルは D1 まで持って行かない。共有キャッシュにも載せない。
-const cursor = readPageCursor(Astro.url);
-if (cursor.kind === "invalid") {
-  return new Response(null, {
+/** 形の違う URL は 404。D1 まで持って行かず、共有キャッシュにも載せない。 */
+const notFound = () =>
+  new Response(null, {
     status: 404,
     headers: { "Cache-Control": "no-store" },
   });
-}
-const paged = cursor.kind === "after";
 
-const page = await listPublicSketches(
-  env.DB,
-  EXPLORE_LIST_LIMIT,
-  paged ? cursor.cursor : null
-);
-const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
+const query = readExploreQuery(Astro.url);
+if (query.sort === "invalid") return notFound();
+
+const sort: ExploreSort = query.sort;
+let paged: boolean;
+let items: readonly SketchWithOwner[];
+let nextHref: string | null;
+if (query.sort === "trending") {
+  paged = query.after !== null;
+  const page = await listTrendingSketches(
+    env.DB,
+    EXPLORE_LIST_LIMIT,
+    query.after
+  );
+  // 続きの境目の作品が人気順から外れた (Cron でスコアが 0 になった・行が無い)。
+  // 形の違うカーソルと同じく 404 にする。
+  if (page === null) return notFound();
+  items = page.items;
+  nextHref = page.next === null ? null : trendingNextHref(page.next.id);
+} else {
+  paged = query.cursor !== null;
+  const page = await listPublicSketches(
+    env.DB,
+    EXPLORE_LIST_LIMIT,
+    query.cursor
+  );
+  items = page.items;
+  nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
+}
 
 /**
  * サムネイルの配信オリジン (ADR 0014)。`/t/` は配信ホストからしか出ないので
@@ -47,9 +84,17 @@ const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
  * (絵だけ諦めてプレースホルダを出す) ので、作品ページと違いここでは設定エラーを
  * ページに出さない。
  */
-const cards = toSketchCards(page.items, assetsOrigin());
+const cards = toSketchCards(items, assetsOrigin());
 
-const canonicalUrl = new URL("/explore", Astro.url.origin).href;
+// 1 ページ目はその並びの URL を正典にする。続きのページは検索エンジンに並べない。
+const canonicalUrl = new URL(exploreHref(sort), Astro.url.origin).href;
+
+const sorts: readonly { sort: ExploreSort; label: string }[] = [
+  { sort: "latest", label: "新着" },
+  { sort: "trending", label: "人気" },
+];
+
+const heading = sort === "trending" ? "人気の作品" : "新着の作品";
 
 // 公開作品しか出さないのでエッジに載せる (作品ページの公開時と同じ)。
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
@@ -57,16 +102,38 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 
 {/* 続きのページは検索エンジンに並べない。中身が保存のたびにずれる URL なので。 */}
 <SiteLayout
-  title="作品を見る | p5stage"
-  description="p5stage に公開された p5.js スケッチの新着"
+  title={sort === "trending" ? "人気の作品 | p5stage" : "作品を見る | p5stage"}
+  description={
+    sort === "trending"
+      ? "p5stage に公開された p5.js スケッチのうち、いま人気の作品"
+      : "p5stage に公開された p5.js スケッチの新着"
+  }
   canonical={paged ? undefined : canonicalUrl}
   noindex={paged}
 >
   <main>
     <section class="latest" aria-labelledby="latest-heading">
-      <h1 id="latest-heading">新着の作品</h1>
+      <h1 id="latest-heading">{heading}</h1>
+      <nav class="sorts" aria-label="並び">
+        {sorts.map((entry) => (
+          <a
+            class="sort"
+            href={exploreHref(entry.sort)}
+            aria-current={entry.sort === sort ? "page" : undefined}
+          >
+            {entry.label}
+          </a>
+        ))}
+      </nav>
       {cards.length === 0 ? (
-        <p class="empty">公開された作品はまだありません。</p>
+        sort === "trending" ? (
+          <p class="empty">
+            まだ人気の作品はありません。
+            <a href={exploreHref("latest")}>新着の作品</a>を見てください。
+          </p>
+        ) : (
+          <p class="empty">公開された作品はまだありません。</p>
+        )
       ) : (
         <SketchGrid cards={cards} nextHref={nextHref} />
       )}
@@ -82,8 +149,34 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
   }
 
   h1 {
-    margin: 0 0 1rem;
+    margin: 0 0 0.75rem;
     font-size: 1.25rem;
+  }
+
+  .sorts {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 1.25rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
+  }
+
+  .sort {
+    margin-bottom: -1px;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .sort:hover {
+    color: var(--accent);
+  }
+
+  .sort[aria-current] {
+    border-bottom-color: var(--accent);
+    color: inherit;
   }
 
   .empty {
