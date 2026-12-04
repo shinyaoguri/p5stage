@@ -82,7 +82,7 @@ const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
     ) : cards.length === 0 ? (
       <p class="empty" id="likes-empty">
         いいねした作品はまだありません。
-        <a href="/">新着の作品を見る</a>
+        <a href="/explore">新着の作品を見る</a>
       </p>
     ) : (
       <SketchGrid cards={cards} nextHref={nextHref} />

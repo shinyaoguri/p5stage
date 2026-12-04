@@ -2,7 +2,7 @@
 /**
  * タグ別の一覧 (Phase 5)。同じ主題の公開作品を新しい順に並べる。
  *
- * 発見の 3 本目の線。トップページ (新着) が「今」、ユーザーページが「誰」で、
+ * 発見の 3 本目の線。フィード (`/explore` の新着) が「今」、ユーザーページが「誰」で、
  * ここが「何について」を担う。閲覧にログインは要らない。
  *
  * URL の値は正規化してから引く。**綴りが違えば正典へ 302** して、同じタグに
@@ -62,7 +62,7 @@ const page = await listPublicSketchesByTag(
 const cards = toSketchCards(page.items, assetsOrigin());
 const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 
-// 公開作品しか出さないのでエッジに載せる (トップページ・ユーザーページと同じ)。
+// 公開作品しか出さないのでエッジに載せる (フィード・ユーザーページと同じ)。
 // **誰も付けていないタグでも 404 にしない** — タグは自由語彙で、「まだ無い」は
 // 壊れた URL ではなく普通の状態。空の一覧を返す。
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
@@ -88,7 +88,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
       {cards.length === 0 ? (
         <p class="empty">
           このタグが付いた公開作品はまだありません。
-          <a href="/">新着の作品を見る</a>
+          <a href="/explore">新着の作品を見る</a>
         </p>
       ) : (
         <SketchGrid cards={cards} nextHref={nextHref} />

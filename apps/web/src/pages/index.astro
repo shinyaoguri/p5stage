@@ -1,94 +1,448 @@
 ---
 /**
- * トップページ (Phase 5)。公開作品の新着ギャラリー。
+ * トップページ (#204)。サービスの紹介ページ。
  *
- * ログイン無しで作品を発見できることが Phase 5 の完了条件の入口。一覧は D1 だけで
- * 引き、中身 (R2) には触れない — カードに要るのはメタデータとサムネイルの URL だけ。
+ * 初めて来た人に「何ができる場所か」を見せて、**書き始める** (`/edit`) か
+ * **作品を見に行く** (`/explore`) へ 1 クリックで送る。作品のフィードは `/explore` に
+ * ある (当初はここがフィードだった — #163 の U-1)。
+ *
+ * **誰に対しても同じ HTML を出す** (#204 の決定 2)。ログイン済みの人にも同じ紹介を
+ * 見せ、共有キャッシュ (`s-maxage=60`) から配る。閲覧者ごとの違いはヘッダーの
+ * ログイン欄だけで、そこは JS が後から描く (`SiteHeader.astro`)。
+ *
+ * 並びは上から、ヒーロー → 特徴 → 新着の棚。**配信中の作品の棚 (#205) はヒーローの
+ * すぐ下に入る** (下の本文に印を置いてある)。チュートリアルやクラスの欄は、機能が
+ * できてから足す。
  */
+import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
 import SketchGrid from "../components/SketchGrid.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../lib/assets/delivery-origin";
+import { HERO_SKETCH_CODE, HERO_SKETCH_FILE } from "../lib/home/hero-sketch";
 import { toSketchCards } from "../lib/sketches/card";
-import { nextPageHref, readPageCursor } from "../lib/sketches/page-cursor";
 import { listPublicSketches } from "../lib/sketches/store";
 
 export const prerender = false;
 
-/** 1 ページに並べる件数。続きは `?before=` で引く (UI 刷新 U-1)。 */
-const HOME_LIST_LIMIT = 24;
+/**
+ * 棚に並べる新着の件数。棚は 4 列か 2 列で並ぶ (`SketchGrid` の `shelf`) ので、
+ * 4 の倍数にして端数の行を出さない。
+ */
+const SHELF_LIMIT = 8;
 
-// 形の違うカーソルは D1 まで持って行かない。共有キャッシュにも載せない。
-const cursor = readPageCursor(Astro.url);
-if (cursor.kind === "invalid") {
-  return new Response(null, {
-    status: 404,
-    headers: { "Cache-Control": "no-store" },
-  });
-}
-const paged = cursor.kind === "after";
-
-const page = await listPublicSketches(
-  env.DB,
-  HOME_LIST_LIMIT,
-  paged ? cursor.cursor : null
-);
-const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
+const EXPLORE_PATH = "/explore";
+const EDITOR_PATH = "/edit";
 
 /**
- * サムネイルの配信オリジン (ADR 0014)。`/t/` は配信ホストからしか出ないので
- * 絶対 URL にする。オリジン解決は null 安全なものを使い、未設定でも一覧自体は出す
- * (絵だけ諦めてプレースホルダを出す) ので、作品ページと違いここでは設定エラーを
- * ページに出さない。
+ * 見本を動かす実行環境のオリジン (要件 5.1 / ADR 0007)。
+ *
+ * 作品ページと同じ検証を通す — **本体と同じオリジンなら動かさない**。設定が壊れて
+ * いるときは見本を諦めて、コードを載せた止まった枠だけを出す。ここは入口なので、
+ * 設定エラーの文面は出さない (気付く場所はエディタと作品ページにある)。
  */
-const cards = toSketchCards(page.items, assetsOrigin());
+let previewOrigin: string | null = null;
+try {
+  previewOrigin = resolveOrigins({
+    web: Astro.url.origin,
+    preview: env.PUBLIC_PREVIEW_ORIGIN,
+  }).preview;
+} catch (error) {
+  if (!(error instanceof OriginConfigError)) throw error;
+}
 
-// 公開作品しか出さないのでエッジに載せる (作品ページの公開時と同じ)。
+// 新着の棚。フィードと同じ問い合わせを、件数だけ絞って使う。
+const latest = await listPublicSketches(env.DB, SHELF_LIMIT);
+const cards = toSketchCards(latest.items, assetsOrigin());
+
+/**
+ * 特徴の紹介。**今動いているものだけを書く** (要件 3 の v1 のうち実装済みのもの)。
+ *
+ * `label` はコードのコメントに見立てた飾りで、意味は見出しが持つ。
+ */
+const FEATURES = [
+  {
+    label: "overlay",
+    title: "コードの向こうで絵が動く",
+    body: "エディタは実行中のスケッチの上に透けて重なります。⌘/Ctrl + Enter で、書いたそばから動かし直せます。",
+  },
+  {
+    label: "live",
+    title: "書いている様子が、見ている人に届く",
+    body: "保存した作品は、動かし直すたびに新しい版になります。作品ページを開いている人の画面も、数秒遅れでそれに追従します。",
+  },
+  {
+    label: "gist",
+    title: "コードは自分の GitHub Gist に",
+    body: "保存先はあなた自身の Gist です。作品は自分の持ち物のままで、既にある自分の Gist から始めることもできます。",
+  },
+  {
+    label: "history",
+    title: "版をさかのぼれる",
+    body: "保存のたびに版が残ります。作品ページの履歴から過去の版を開くと、当時の姿のまま動きます。",
+  },
+  {
+    label: "browser",
+    title: "ブラウザだけで始められる",
+    body: "インストールもログインも無しで書き始められます。書きかけは下書きとしてブラウザに残ります。",
+  },
+  {
+    label: "fork",
+    title: "フォークして続きを書く",
+    body: "気になった作品は、フォークして自分の作品として書き換えられます。どの作品から派生したかも残ります。",
+  },
+] as const;
+
+const canonicalUrl = new URL("/", Astro.url.origin).href;
+
+// 誰に対しても同じ中身なのでエッジに載せる (フィードや公開の作品ページと同じ)。
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 ---
 
-{/* 続きのページは検索エンジンに並べない。中身が保存のたびにずれる URL なので。 */}
-<SiteLayout title="p5stage" noindex={paged}>
-  <main>
-    {!paged && (
-      <p class="lead">
-        p5.js のスケッチを書いて、そのまま共有できる場所。
-        <a href="/edit">いますぐ書き始める</a>
-      </p>
-    )}
+<SiteLayout
+  title="p5stage — p5.js を書いて、動かして、そのまま見せる"
+  description="p5.js のスケッチをブラウザで書いて、そのまま共有できる場所。書いている様子は見ている人に届き、コードは自分の GitHub Gist に版ごと残ります。"
+  canonical={canonicalUrl}
+>
+  <main class="home">
+    <section class="hero" aria-labelledby="hero-heading">
+      <div class="hero-copy">
+        <p class="hero-eyebrow">p5.js スケッチの開発・共有プラットフォーム</p>
+        {/* 句ごとに折り返す。日本語は語の途中で折れると読みにくい */}
+        <h1 id="hero-heading">
+          <span>p5.js を書いて、</span>
+          <span>動かして、</span>
+          <span>そのまま見せる。</span>
+        </h1>
+        <p class="hero-lead">
+          p5stage は、p5.js
+          のスケッチをブラウザで書いて共有できる場所です。書いている様子は見ている人の画面に届き、コードは自分の
+          GitHub Gist に版ごと残ります。
+        </p>
+        <div class="actions">
+          <a class="primary" href={EDITOR_PATH}>
+            スケッチを書き始める
+          </a>
+          <a class="secondary" href={EXPLORE_PATH}>
+            作品を見る
+          </a>
+        </div>
+        <p class="hero-note">書いて動かすだけなら、ログインは要りません。</p>
+      </div>
+
+      <figure class="hero-figure">
+        {/* 見本は眺めるもの。操作も読み上げも受けない (`inert`) — 中の iframe に
+            フォーカスが入ったり、スマホで枠の上をなぞったときにページが送れなく
+            なったりしないようにする。意味は下の説明が持つ */}
+        <div
+          class="hero-stage"
+          id="hero-stage"
+          data-preview-origin={previewOrigin}
+          inert
+        >
+          <p class="hero-file">{HERO_SKETCH_FILE}</p>
+          {/* エディタと同じく、コードをスケッチの上に重ねる。実行に回るのと同じ
+              文字列をそのまま載せる (set:text は値をエスケープする) */}
+          <pre class="hero-code" set:text={HERO_SKETCH_CODE} />
+        </div>
+        {/* 動いたときだけ出す。JS が無い・実行環境に届かないときに嘘を言わない */}
+        <figcaption class="hero-caption">
+          重ねてあるコードが、この枠の中で実際に動いています。
+        </figcaption>
+      </figure>
+    </section>
+
+    {/* 配信中の作品の棚 (#205「いま作っています」) はここに入る。
+        ヒーローのすぐ下が、ライブコーディングを入口で見せる場所。
+        配信中が 0 件のときに空の枠を出さないこと。 */}
+
+    <section class="features" aria-labelledby="features-heading">
+      <h2 id="features-heading">p5stage でできること</h2>
+      <ul class="feature-list">
+        {FEATURES.map((feature) => (
+          <li class="feature">
+            <p class="feature-label" aria-hidden="true">
+              {`// ${feature.label}`}
+            </p>
+            <h3>{feature.title}</h3>
+            <p class="feature-body">{feature.body}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
 
     <section class="latest" aria-labelledby="latest-heading">
-      <h1 id="latest-heading">新着の作品</h1>
+      <h2 id="latest-heading">新着の作品</h2>
       {cards.length === 0 ? (
         <p class="empty">公開された作品はまだありません。</p>
       ) : (
-        <SketchGrid cards={cards} nextHref={nextHref} />
+        <Fragment>
+          <SketchGrid cards={cards} shelf />
+          <div class="actions latest-more">
+            <a class="secondary" href={EXPLORE_PATH}>
+              すべての作品を見る
+            </a>
+          </div>
+        </Fragment>
       )}
     </section>
   </main>
 </SiteLayout>
 
+<script>
+  import { HERO_SKETCH_FILES } from "../lib/home/hero-sketch";
+  import { startHeroStage } from "../scripts/ui/hero-stage";
+
+  const stage = document.querySelector<HTMLElement>("#hero-stage");
+  const previewOrigin = stage?.dataset.previewOrigin;
+  if (stage && previewOrigin) {
+    startHeroStage(stage, { previewOrigin, files: HERO_SKETCH_FILES });
+  }
+</script>
+
 <style>
-  main {
-    max-width: var(--page-max-width);
+  .home {
+    max-width: 72rem;
     margin: 0 auto;
-    padding: 1.5rem var(--page-gutter) 4rem;
+    padding: 0 var(--page-gutter) 5rem;
   }
 
-  /* サービスの説明は 1 行だけ。入口の主役は作品の並び (YouTube 型)。 */
-  .lead {
+  h2 {
     margin: 0 0 1.5rem;
-    color: var(--muted);
+    font-size: 1.375rem;
+    line-height: 1.4;
   }
 
-  .lead a {
+  /* ---- ヒーロー ---- */
+
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: clamp(2rem, 5vw, 4rem);
+    align-items: center;
+    padding: clamp(2.5rem, 7vw, 5rem) 0;
+  }
+
+  @media (width < 54rem) {
+    .hero {
+      grid-template-columns: minmax(0, 1fr);
+      padding-top: 2rem;
+    }
+  }
+
+  .hero-eyebrow {
+    margin: 0 0 0.75rem;
     color: var(--accent);
+    font-size: 0.875rem;
+    font-weight: 600;
   }
 
   h1 {
     margin: 0 0 1rem;
-    font-size: 1.25rem;
+    font-size: clamp(1.875rem, 4.4vw, 2.75rem);
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+  }
+
+  h1 span {
+    display: inline-block;
+  }
+
+  .hero-lead {
+    margin: 0 0 1.75rem;
+    color: var(--muted);
+  }
+
+  .hero-note {
+    margin: 1rem 0 0;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  /* 押す口は 404 ページと同じ形 (丸い 2 つのボタン)。 */
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+
+  .actions a {
+    padding: 0.6rem 1.25rem;
+    border-radius: 999px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .actions .primary {
+    background: var(--accent);
+    color: #fff;
+  }
+
+  .actions .secondary {
+    border: 1px solid color-mix(in srgb, var(--muted) 35%, transparent);
+    color: var(--fg);
+  }
+
+  .actions a:hover {
+    filter: brightness(1.08);
+  }
+
+  .actions .secondary:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .actions a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .hero-figure {
+    margin: 0;
+  }
+
+  /* 見本の枠。エディタの実行面と同じく下地は暗い色で、テーマには追従しない
+     (スケッチ自身が暗い背景を塗る)。動く前と JS が無いときは、点の下地の上に
+     コードだけが見える。 */
+  .hero-stage {
+    position: relative;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--muted) 22%, transparent);
+    border-radius: 12px;
+    background:
+      radial-gradient(
+          circle at 1px 1px,
+          rgb(255 255 255 / 0.12) 1px,
+          transparent 0
+        )
+        0 0 / 16px 16px,
+      #16161a;
+  }
+
+  .hero-stage :global(.preview-frame) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: none;
+  }
+
+  /* ファイルタブに見立てた札。 */
+  .hero-file {
+    position: absolute;
+    z-index: 1;
+    top: 0.75rem;
+    left: 1rem;
+    margin: 0;
+    padding: 0 0.125rem 0.125rem;
+    border-bottom: 2px solid var(--accent);
+    color: rgb(255 255 255 / 0.9);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    text-shadow: 0 0 3px #000;
+  }
+
+  /* 透過エディタの見え方を真似る (styles/editor-overlay.css のレシピ — 影を敷いて
+     明るい絵の上でも輪郭を残す)。枠より長い分は下へ薄れて消える。 */
+  .hero-code {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    margin: 0;
+    padding: 2.75rem 1rem 0;
+    overflow: hidden;
+    color: rgb(255 255 255 / 0.9);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: clamp(0.6875rem, 1.15vw, 0.8125rem);
+    line-height: 1.6;
+    tab-size: 2;
+    text-shadow: 0 0 3px #000;
+    mask-image:
+      linear-gradient(#000 70%, transparent 98%),
+      linear-gradient(
+        to right,
+        #000 calc(100% - 1.5rem),
+        transparent calc(100% - 0.25rem)
+      );
+    mask-composite: intersect;
+  }
+
+  .hero-caption {
+    visibility: hidden;
+    margin: 0.625rem 0 0;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  /* 1 度でも画面に出たら (止めた後も) 説明を出す。 */
+  .hero-stage[data-state] ~ .hero-caption {
+    visibility: visible;
+  }
+
+  /* ---- 特徴 ---- */
+
+  .features {
+    padding: 1rem 0 4rem;
+  }
+
+  .feature-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  @media (width < 60rem) {
+    .feature-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (width < 36rem) {
+    .feature-list {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .feature {
+    padding: 1.25rem 1.25rem 1.5rem;
+    border: 1px solid color-mix(in srgb, var(--muted) 22%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--muted) 5%, var(--bg));
+  }
+
+  /* コードのコメントに見立てた札 (404 ページの「404 Not Found」と同じ書体)。 */
+  .feature-label {
+    margin: 0 0 0.5rem;
+    color: var(--accent);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  h3 {
+    margin: 0 0 0.5rem;
+    font-size: 1.0625rem;
+    line-height: 1.45;
+  }
+
+  .feature-body {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9375rem;
+  }
+
+  /* ---- 新着の棚 ---- */
+
+  .latest-more {
+    justify-content: center;
+    margin-top: 2rem;
   }
 
   .empty {

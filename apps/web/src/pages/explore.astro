@@ -1,0 +1,92 @@
+---
+/**
+ * 作品のフィード (Phase 5 / #204)。公開作品の新着ギャラリー。
+ *
+ * 当初はトップページ (`/`) がこの一覧だった。トップをサービスの紹介ページにした
+ * ときに (#204)、一覧をそのままここへ移した — 並び・ページ送り・無限スクロール・
+ * JS 無しでの「もっと見る」は変えていない。共通ヘッダーの「作品を見る」の行き先で、
+ * 配信中の印 (#205) や並び替え (UI 刷新 U-4 / #201) もここを舞台にする。
+ *
+ * ログイン無しで作品を発見できることが Phase 5 の完了条件の入口。一覧は D1 だけで
+ * 引き、中身 (R2) には触れない — カードに要るのはメタデータとサムネイルの URL だけ。
+ */
+import { env } from "cloudflare:workers";
+
+import SketchGrid from "../components/SketchGrid.astro";
+import SiteLayout from "../layouts/SiteLayout.astro";
+import { assetsOrigin } from "../lib/assets/delivery-origin";
+import { toSketchCards } from "../lib/sketches/card";
+import { nextPageHref, readPageCursor } from "../lib/sketches/page-cursor";
+import { listPublicSketches } from "../lib/sketches/store";
+
+export const prerender = false;
+
+/** 1 ページに並べる件数。続きは `?before=` で引く (UI 刷新 U-1)。 */
+const EXPLORE_LIST_LIMIT = 24;
+
+// 形の違うカーソルは D1 まで持って行かない。共有キャッシュにも載せない。
+const cursor = readPageCursor(Astro.url);
+if (cursor.kind === "invalid") {
+  return new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+const paged = cursor.kind === "after";
+
+const page = await listPublicSketches(
+  env.DB,
+  EXPLORE_LIST_LIMIT,
+  paged ? cursor.cursor : null
+);
+const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
+
+/**
+ * サムネイルの配信オリジン (ADR 0014)。`/t/` は配信ホストからしか出ないので
+ * 絶対 URL にする。オリジン解決は null 安全なものを使い、未設定でも一覧自体は出す
+ * (絵だけ諦めてプレースホルダを出す) ので、作品ページと違いここでは設定エラーを
+ * ページに出さない。
+ */
+const cards = toSketchCards(page.items, assetsOrigin());
+
+const canonicalUrl = new URL("/explore", Astro.url.origin).href;
+
+// 公開作品しか出さないのでエッジに載せる (作品ページの公開時と同じ)。
+Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
+---
+
+{/* 続きのページは検索エンジンに並べない。中身が保存のたびにずれる URL なので。 */}
+<SiteLayout
+  title="作品を見る | p5stage"
+  description="p5stage に公開された p5.js スケッチの新着"
+  canonical={paged ? undefined : canonicalUrl}
+  noindex={paged}
+>
+  <main>
+    <section class="latest" aria-labelledby="latest-heading">
+      <h1 id="latest-heading">新着の作品</h1>
+      {cards.length === 0 ? (
+        <p class="empty">公開された作品はまだありません。</p>
+      ) : (
+        <SketchGrid cards={cards} nextHref={nextHref} />
+      )}
+    </section>
+  </main>
+</SiteLayout>
+
+<style>
+  main {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  h1 {
+    margin: 0 0 1rem;
+    font-size: 1.25rem;
+  }
+
+  .empty {
+    color: var(--muted);
+  }
+</style>

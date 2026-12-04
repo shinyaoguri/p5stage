@@ -27,7 +27,7 @@
 INSERT OR REPLACE INTO users (id, login, avatar_url, created_at, updated_at)
 VALUES (424242, 'e2e-author', NULL, 0, 0);
 
--- 公開。作品ページの本体を見るのはこちら。トップページの新着一覧 (Phase 5) にも
+-- 公開。作品ページの本体を見るのはこちら。フィード (`/explore`) の新着一覧 (Phase 5) にも
 -- この種が出る。時刻を今にしてあるのはそのため — 一覧は `updated_at DESC` で
 -- 24 件に切るので、1970 年のままだと並列の spec が保存する作品に押し出されうる。
 -- `thumbnail_revision` は新着カードの絵 (Phase 4-4 の仕組みを Phase 5 が使う)。
@@ -278,7 +278,7 @@ DELETE FROM sketches WHERE title LIKE 'E2E 検索%';
 --
 -- - 作者を分けるのは、その人のページ (`/@e2e-crowd`) の件数を実行ごとに
 --   変えないため (並行する spec が作品を増やすのは別の人のページ)
--- - 時刻は他の種より**古く**して、新着の 1 ページ目 (トップ・検索) を見る既存の
+-- - 時刻は他の種より**古く**して、新着の 1 ページ目 (フィード・検索) を見る既存の
 --   テストから押し出さない。1 件ずつ 1 秒ずらして並びを決める
 -- - 題は既存の検索語 (「公開スケッチ」など) に当たらない語にする
 INSERT OR REPLACE INTO users (id, login, avatar_url, created_at, updated_at)
