@@ -4,6 +4,14 @@
  * 押せるかの判断は `reaction.ts` が済ませている前提。ここは行と件数を揃えて書くだけ。
  */
 
+import { type LikedSketch, toLikedPage } from "./liked";
+import type { Page, PageCursor } from "./page-cursor";
+import {
+  SKETCH_COLUMNS,
+  type SketchWithOwnerRow,
+  toSketchWithOwner,
+} from "./store";
+
 /** ある人から見た、作品のいいねの状態。 */
 export interface LikeState {
   readonly liked: boolean;
@@ -73,4 +81,68 @@ export async function getLikeState(
 ): Promise<LikeState> {
   const row = await db.prepare(STATE).bind(userId, sketchId).first<StateRow>();
   return toState(row);
+}
+
+interface LikedRow extends SketchWithOwnerRow {
+  readonly liked_at: number;
+}
+
+/**
+ * ある人がいいねした作品を、いいねした順の新しい方から引く (ADR 0033 の決定 6)。
+ *
+ * **引く鍵は `userId` だけで、呼び出し側はセッションの本人の ID を渡す。** 誰が何に
+ * いいねしたかは本人の外に出さない決まりなので、URL やクエリから来た ID を
+ * ここへ渡す口を作らない。
+ *
+ * 選定は `listPublicSketches` と同じ 3 条件 (公開・書き出し済み・凍結していない)。
+ * **行は残したまま、引くときに絞る** — いいねした後に限定公開へ変わった作品は
+ * 一覧から外れ (URL の推測困難性が唯一の防御 — 決定 1)、公開へ戻れば元の位置に戻る。
+ * 削除された作品 (墓石) は凍結を経ているので同じ条件で外れ、行も削除のときに消える
+ * (`deleteFrozenSketch`)。
+ *
+ * 並びは `sketch_reactions_user (user_id, created_at DESC)` に乗る。同じミリ秒の
+ * いいねが並びうるので、作品 ID を第 2 の鍵にして全順序にする (`page-cursor.ts` と
+ * 同じ理由)。続きを引く条件も同じ 2 つの鍵で書く。
+ */
+export async function listLikedSketches(
+  db: D1Database,
+  userId: number,
+  limit: number,
+  before: PageCursor | null = null
+): Promise<Page<LikedSketch>> {
+  // カーソルの時刻の欄には、いいねした時刻が入っている (`toLikedPage`)。
+  const after =
+    before === null
+      ? { sql: "", binds: [] }
+      : {
+          sql: "AND (r.created_at < ? OR (r.created_at = ? AND r.sketch_id < ?))",
+          binds: [before.updatedAt, before.updatedAt, before.id],
+        };
+  const { results } = await db
+    .prepare(
+      `SELECT ${SKETCH_COLUMNS},
+              u.login AS owner_login, u.avatar_url AS owner_avatar_url,
+              r.created_at AS liked_at
+         FROM sketch_reactions r
+         JOIN sketches s ON s.id = r.sketch_id
+         JOIN users u ON u.id = s.owner_id
+        WHERE r.user_id = ?
+          AND r.kind = 'like'
+          AND s.visibility = 'public'
+          AND s.current_revision IS NOT NULL
+          AND s.gist_deleted_at IS NULL
+          ${after.sql}
+        ORDER BY r.created_at DESC, r.sketch_id DESC
+        LIMIT ?`
+    )
+    .bind(userId, ...after.binds, limit + 1)
+    .all<LikedRow>();
+
+  return toLikedPage(
+    results.map((row) => ({
+      ...toSketchWithOwner(row),
+      likedAt: row.liked_at,
+    })),
+    limit
+  );
 }

@@ -313,3 +313,36 @@ VALUES
   ('e2e1000000000000000000000000000a', 'e2e1111111111111111111111111111111111111',
    (unixepoch() - 86400) * 1000);
 DELETE FROM orphan_gists WHERE gist_id = 'e2e1000000000000000000000000000a';
+
+-- 「いいねした作品」の一覧 (#201 / ADR 0033 の決定 6) のための、付けてあるいいね。
+--
+-- いいねは API から付けられるが、**API では作れない状態**が 3 つあるのでここで直に置く
+-- (`e2e/likes.spec.ts`)。作品の種より後に置く (行が作品を参照している)。
+--
+-- 1. ログインする利用者 (20250812) が群れの 30 件に付けたいいね。1 ページ (24 件) を
+--    超える数が要る。**時刻は群れの更新順と逆** (番号の大きい方を最近いいねした) に
+--    して、一覧が作品の更新順ではなくいいねした順で並ぶことを見分けられるようにする。
+--    固定の古い値にするのは、並行する spec が今の時刻で付けるいいねより必ず後ろへ
+--    並べ、カーソルで「ここから先」を決まった中身で引けるようにするため
+-- 2. 同じ利用者が、凍結した作品に付けてあるいいね。凍結した作品には新しく付けられない
+--    (409) ので、「付けた後に凍結した」形は種でしか作れない。一覧には出ない
+-- 3. **別の利用者** (群れの作者 434343) が付けたいいね。ログインできる偽利用者は
+--    1 人だけなので、他人のいいねが自分の一覧に混ざらないことはこれで見る
+INSERT OR REPLACE INTO sketch_reactions (sketch_id, user_id, kind, created_at)
+WITH RECURSIVE crowd(n) AS (
+  SELECT 1 UNION ALL SELECT n + 1 FROM crowd WHERE n < 30
+)
+SELECT 'E2ECrowd' || printf('%08d', n), 20250812, 'like', 1000000 + n
+FROM crowd;
+
+INSERT OR REPLACE INTO sketch_reactions (sketch_id, user_id, kind, created_at)
+VALUES
+  ('E2ETombstoneSk01', 20250812, 'like', 2000000),
+  ('E2EBackfillSkt01', 434343, 'like', 2000000);
+
+-- 件数を行から数え直す (`reactions-store.ts` の RECOUNT と同じ式)。上の
+-- `INSERT OR REPLACE INTO sketches` は行を作り直すので `like_count` が 0 に戻る。
+-- 前回の実行が残したいいねの行とずれたままにしない。
+UPDATE sketches
+   SET like_count = (SELECT COUNT(*) FROM sketch_reactions r
+                      WHERE r.sketch_id = sketches.id AND r.kind = 'like');
