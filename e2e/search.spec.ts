@@ -78,6 +78,10 @@ test.describe("検索結果の選定", () => {
     );
 
     await expect(page.getByText("見つかりませんでした")).toBeVisible();
+    // 行き止まりにしない。送り先はフィード (#204 でトップから `/explore` へ移った)。
+    await expect(
+      page.getByRole("link", { name: "新着の作品を見る" })
+    ).toHaveAttribute("href", "/explore");
   });
 
   test("2 文字の語は引かずに案内する", async ({ page }) => {
