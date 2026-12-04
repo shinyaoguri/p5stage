@@ -62,6 +62,10 @@ test.describe("タグ別の一覧", () => {
 
     expect(response?.status()).toBe(200);
     await expect(page.getByText("公開作品はまだありません")).toBeVisible();
+    // 行き止まりにしない。送り先はフィード (#204 でトップから `/explore` へ移った)。
+    await expect(
+      page.getByRole("link", { name: "新着の作品を見る" })
+    ).toHaveAttribute("href", "/explore");
   });
 
   test("形が違う値は 404 (D1 まで持って行かない)", async ({ page }) => {

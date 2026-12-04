@@ -1,6 +1,6 @@
 /**
  * p5.js の補完 (Issue #104 / ADR 0021)。型定義から出る API の補完 (段階 1)・
- * 型の診断 (段階 2)・アセット名の補完 (段階 3) を見る。
+ * 型の診断 (段階 2)・アセット名の補完 (段階 3)・スニペット (Issue #194) を見る。
  *
  * 型定義を渡せているかは**実ブラウザでしか確かめられない**。Monaco の言語サービスは
  * ワーカーの中で動き、`addExtraLib` に渡した d.ts を TypeScript 自身が辿って
@@ -26,6 +26,7 @@ import {
   openEditor,
   openFile,
   openSettings,
+  readStoredDraft,
   settingControl,
   typeIntoEditor,
 } from "./helpers";
@@ -338,5 +339,93 @@ test.describe("アセット名の補完 (Issue #104 の段階 3)", () => {
     await typeIntoEditor(page, 'loadImage("');
     await expect(suggestionNamed(page, "cat.png")).toBeVisible();
     await expect(suggestionNamed(page, "dog.png")).toHaveCount(0);
+  });
+});
+
+/**
+ * `mousePressed` の骨組みの説明。型定義の同じ名前の候補 (関数の `mousePressed`) とは
+ * 名前で見分けられないので、骨組みの行はこの説明で引く
+ * (apps/web/src/scripts/editor/snippet-completion.ts の一覧と揃える)。
+ */
+const MOUSE_PRESSED_SNIPPET = "マウスのボタンを押したとき";
+const MOUSE_DRAGGED_SNIPPET = "ボタンを押したまま動かしたとき";
+
+/**
+ * `sketch.js` の今の中身。下書きの保存 (IndexedDB) から読む。
+ *
+ * 画面の行 (`.view-lines`) からは**字下げと行の並びが読めない** (空白は詰められ、
+ * 行の DOM は見た目の順に並ばない)。骨組みが入った後の形はここで見る。
+ */
+async function sketchSource(page: Page): Promise<string | null> {
+  const draft = (await readStoredDraft(page)) as {
+    files?: Record<string, string>;
+  } | null;
+  return draft?.files?.["sketch.js"] ?? null;
+}
+
+/**
+ * p5 のスニペット (Issue #194)。
+ *
+ * どこで出すか・何を出すかの境界は apps/web/test/snippet-completion.test.ts が見る。
+ * ここでしか確かめられないのは、**型定義の候補と同じリストにどう並び、選ぶと
+ * どう入るか** — 骨組みが先頭に立つこと、字下げとカーソルの位置、作品の他のファイルを
+ * 見て出し分けること (code-editor.ts の配線)。
+ */
+test.describe("p5 のスニペット (Issue #194)", () => {
+  test("関数の外で mouse と打つと mousePressed の骨組みが先頭に出て、選ぶと関数の形で入る", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    // 型定義が届いてから打つ。届く前は骨組みしか並ばず、「型定義の候補より先」を
+    // 見たことにならない。
+    await waitForP5Types(page, "sketch.js");
+
+    await typeIntoEditor(page, "mouse");
+    await expect(focusedSuggestion(page)).toContainText("mousePressed");
+    await expect(focusedSuggestion(page)).toContainText(MOUSE_PRESSED_SNIPPET);
+    // 型定義の候補も同じリストに残っている (骨組みが押しのけていない)。
+    await expect(suggestionNamed(page, "mouseIsPressed")).toBeVisible();
+
+    // 選ぶと関数の形で入り、カーソルは本体の中に立つ。続けて打ったものが、
+    // 1 段字下げされて閉じ括弧の手前に入る。
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("noLoop();");
+    await expect
+      .poll(() => sketchSource(page))
+      .toBe("function mousePressed() {\n  noLoop();\n}");
+  });
+
+  test("関数の中では骨組みが出ない", async ({ page }) => {
+    await openEditor(page);
+    await waitForP5Types(page, "sketch.js");
+
+    // 出る側を先に確かめる。ここが通らないと、下の「出ない」は何も言っていない。
+    await typeIntoEditor(page, "mouse");
+    await expect(suggestionNamed(page, MOUSE_PRESSED_SNIPPET)).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // 関数の中で同じ `mouse`。型定義の候補は出るが、骨組みは並ばない
+    // (骨組みは並べば先頭なので、見えている行に無ければ無い)。
+    await typeIntoEditor(page, "function draw() {\nmouse");
+    await expect(suggestionNamed(page, "mouseIsPressed")).toBeVisible();
+    await expect(suggestionNamed(page, MOUSE_PRESSED_SNIPPET)).toHaveCount(0);
+    await expect(suggestionNamed(page, MOUSE_DRAGGED_SNIPPET)).toHaveCount(0);
+  });
+
+  test("別のファイルに書いてある関数の骨組みは出ない", async ({ page }) => {
+    // p5 が呼ぶ関数はファイルを跨いで 1 つ。2 つ目を書くと後ろが前を上書きするので、
+    // 作品のどこかに定義があれば骨組みを出さない。
+    await openEditor(page);
+    await waitForP5Types(page, "sketch.js");
+
+    await addFile(page, "other.js");
+    await typeIntoEditor(page, "function mousePressed() {}");
+
+    await openFile(page, "sketch.js");
+    await typeIntoEditor(page, "mouse");
+    // 先頭は、まだ書かれていない次の骨組み。
+    await expect(focusedSuggestion(page)).toContainText("mouseDragged");
+    await expect(focusedSuggestion(page)).toContainText(MOUSE_DRAGGED_SNIPPET);
+    await expect(suggestionNamed(page, MOUSE_PRESSED_SNIPPET)).toHaveCount(0);
   });
 });

@@ -8,6 +8,10 @@
  * 見るのは群れの作者 (`e2e-crowd` — e2e/seed.sql) のページ。公開作品をちょうど
  * 30 件持ち、並行する spec が作品を増やすのは別の人なので、件数が実行ごとに
  * 変わらない。
+ *
+ * フィード (`/explore` — #204 でトップから移した) でも同じ仕組みが働くことを見る。
+ * こちらは並行する spec の保存で件数が動くので、**1 ページ目が 24 件で切れて
+ * 続きへ進める**ことだけを確かめ、境目の顔ぶれは群れのページに任せる。
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -15,6 +19,7 @@ import { expect, test, type Page } from "@playwright/test";
 const CROWD_PATH = "/@e2e-crowd";
 const CROWD_SIZE = 30;
 const PAGE_SIZE = 24;
+const EXPLORE_PATH = "/explore";
 
 function cards(page: Page) {
   return page.locator("[data-infinite-items] > li");
@@ -52,6 +57,25 @@ test.describe("JS が無いとき", () => {
       /noindex/
     );
   });
+
+  test("フィード (/explore) でも「もっと見る」で続きのページへ進める", async ({
+    page,
+  }) => {
+    await page.goto(EXPLORE_PATH);
+
+    // 公開作品は群れだけで 30 件あるので、1 ページ目は必ず 24 件で切れる。
+    await expect(cards(page)).toHaveCount(PAGE_SIZE);
+
+    await moreLink(page).click();
+
+    // 続きも同じパスの上 (トップへ戻らない)。カーソルは最後に並んだ作品。
+    await expect(page).toHaveURL(/\/explore\?before=\d+\.[A-Za-z0-9_-]{16}$/);
+    await expect(cards(page).first()).toBeVisible();
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      /noindex/
+    );
+  });
 });
 
 test.describe("JS があるとき", () => {
@@ -67,11 +91,24 @@ test.describe("JS があるとき", () => {
     await expect(moreLink(page)).toHaveCount(0);
     await expect(page).toHaveURL(CROWD_PATH);
   });
+
+  test("フィード (/explore) でもスクロールするだけで続きが足される", async ({
+    page,
+  }) => {
+    await page.goto(EXPLORE_PATH);
+    await expect(cards(page)).toHaveCount(PAGE_SIZE);
+
+    await moreLink(page).scrollIntoViewIfNeeded();
+
+    await expect.poll(() => cards(page).count()).toBeGreaterThan(PAGE_SIZE);
+    // URL は動かない (足すだけで、ページは移らない)。
+    await expect(page).toHaveURL(EXPLORE_PATH);
+  });
 });
 
 test.describe("形の違うカーソル", () => {
   for (const path of [
-    "/?before=abc",
+    "/explore?before=abc",
     "/search?q=" + encodeURIComponent("公開スケッチ") + "&before=",
     `${CROWD_PATH}?before=1.short`,
     "/tags/e2e-tag?before=-1.E2ECrowd00000001",

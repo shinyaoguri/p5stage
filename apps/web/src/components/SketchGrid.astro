@@ -1,6 +1,7 @@
 ---
 /**
- * 作品の一覧 (Phase 5)。トップページの新着と作者のページが同じ形で並べる。
+ * 作品の一覧 (Phase 5)。新着のフィード (`/explore`)・作者のページ・タグ・検索、
+ * それにトップページの棚が同じ形で並べる。
  *
  * 中身は `toSketchCards` が組み立て済みの値だけ。ここは見た目に専念する。
  */
@@ -22,9 +23,22 @@ interface Props {
    * 先で、無限スクロール (`infinite-list.ts`) はこのリンクを先回りして押すだけ。
    */
   nextHref?: string | null;
+  /**
+   * 棚として並べるか (トップページの見本 — #204)。
+   *
+   * 一覧は幅に入るだけ列を増やすが、棚は**数件だけ**を見せる場所なので、列数を
+   * 決め打ちにする (広い画面 4 列・狭い画面 2 列)。件数を 4 の倍数にしておけば、
+   * どの幅でも最後の行に端数が出ない。
+   */
+  shelf?: boolean;
 }
 
-const { cards, showAuthor = true, nextHref = null } = Astro.props;
+const {
+  cards,
+  showAuthor = true,
+  nextHref = null,
+  shelf = false,
+} = Astro.props;
 
 const formatTime = (value: number): string =>
   new Date(value).toLocaleString("ja-JP", {
@@ -37,7 +51,7 @@ const formatTime = (value: number): string =>
 ---
 
 <div class="sketch-list" data-infinite-list>
-  <ul class="grid" data-infinite-items>
+  <ul class:list={["grid", { "grid-shelf": shelf }]} data-infinite-items>
     {cards.map((card) => (
       <li>
         <a class="card" href={card.href}>
@@ -101,6 +115,18 @@ const formatTime = (value: number): string =>
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  /* 棚。列数を決め打ちにして、4 の倍数の件数が端数の行を作らないようにする。 */
+  .grid-shelf {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  @media (width < 60rem) {
+    .grid-shelf {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.25rem 1rem;
+    }
   }
 
   .card {
