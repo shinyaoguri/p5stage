@@ -73,9 +73,16 @@ function pickFile(page: Page, asset: Asset, name: string): Promise<void> {
  * 掴んで運ぶ動きは Playwright から起こせないので、窓が受け取る `drop` を
  * そのまま組み立てる。**確かめたいのは受け口**で、`preventDefault` を欠かすと
  * ブラウザがファイルを開いて画面ごと飛ぶ箇所でもある。
+ *
+ * **受け口ができてから落とす** (#250)。受け口はアセットパネルが作られるときに窓へ
+ * 付くが、エディタの初期化はログイン状態の表示と互いに待たない (`edit.astro`)。
+ * `login` が待つのはアカウントの表示だけなので、負荷が高いと受け口より先に落として
+ * 取りこぼす。ドロワーの器が文書に付くのと受け口が付くのは同じ構築の中なので、
+ * 器が付いたことを受け口ができた印にする。
  */
-function dropFile(page: Page, asset: Asset, name: string): Promise<void> {
-  return page.evaluate(
+async function dropFile(page: Page, asset: Asset, name: string): Promise<void> {
+  await expect(assetsDrawer(page)).toBeAttached();
+  await page.evaluate(
     ({ bytes, fileName }) => {
       const transfer = new DataTransfer();
       transfer.items.add(
