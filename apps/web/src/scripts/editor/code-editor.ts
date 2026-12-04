@@ -22,6 +22,7 @@ import { resolveLanguage } from "./languages";
 import type { LoaderProject } from "./loader-completion";
 import { loaderCompletionSource } from "./loader-completion-source";
 import { isRunShortcut } from "./run-shortcut";
+import { snippetCompletionSource } from "./snippet-completion-source";
 import {
   DEFAULT_THEME_DATA,
   DEFAULT_THEME_NAME,
@@ -217,12 +218,13 @@ export class CodeEditor {
       );
     }
 
-    // 言語サービスが知りようのない候補 (Issue #104 の段階 3)。**供給元を足すときは
-    // この一覧に並べる** (登録の口は completion-sources.ts)。Monaco への登録は
-    // 言語単位のグローバルなので、エディタと一緒に破棄する。
+    // 言語サービスが知りようのない候補 (Issue #104 の段階 3・Issue #194)。**供給元を
+    // 足すときはこの一覧に並べる** (登録の口は completion-sources.ts)。Monaco への
+    // 登録は言語単位のグローバルなので、エディタと一緒に破棄する。
     this.#disposables.push(
       registerCompletionSources([
         loaderCompletionSource((model) => this.#loaderProjectFor(model)),
+        snippetCompletionSource((model) => this.#scriptsFor(model)),
       ])
     );
   }
@@ -466,6 +468,24 @@ export class CodeEditor {
       fileNames: this.fileNames,
       manifest: this.#models.get(ASSET_MANIFEST_FILE)?.getValue() ?? null,
     };
+  }
+
+  /**
+   * スニペットの補完に渡す、作品の JavaScript の中身 (snippet-completion-source.ts)。
+   *
+   * p5 が呼ぶ関数 (`draw` など) が既に書かれているかは、書いているファイルだけでは
+   * 決まらない (別のファイルに書いてあっても、グローバルには 1 つ)。写しを持たず、
+   * 訊かれるたびに全部のモデルから読む。
+   *
+   * `#loaderProjectFor` と同じく、このエディタのものではないモデルには答えない。
+   */
+  #scriptsFor(model: monaco.editor.ITextModel): readonly string[] | null {
+    const models = [...this.#models.values()];
+    if (!models.includes(model)) return null;
+
+    return models
+      .filter((candidate) => candidate.getLanguageId() === "javascript")
+      .map((candidate) => candidate.getValue());
   }
 
   #createModel(fileName: string, content: string): monaco.editor.ITextModel {
