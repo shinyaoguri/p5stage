@@ -41,6 +41,20 @@
  * 配信中は、閲覧者の接続の数を**作品ページとエディタへ即時に**配る
  * (`#announceViewers`)。数も `getWebSockets()` が持っているのでどこにも保存しない。
  * D1 には書かない — 一覧のカード・トップの棚には数を出さない (ADR 0033 の決定 6)。
+ *
+ * ## リアクション (#206 / ADR 0039)
+ *
+ * **閲覧者から受け取るものができた** (ADR 0017 の決定 2 の「閲覧者から何も受け取らない」
+ * が変わった)。受け取るのはリアクションの種類だけで、配信中かつ作者が受け付けを
+ * オンにしている間、作者と全閲覧者へ送り主の名前を付けて配る。どこにも保存しない。
+ *
+ * - 送り主は Worker が接続を開くときにセッションから確かめ、宛先に書いてくる
+ *   (`readViewerSender`)。接続の覚え書きに持つので hibernate をまたいで残る
+ * - 受け付けの設定 (作品ごと) は作者の接続の覚え書きに持つ。突き合わせのたびに D1 の
+ *   値で書き直す (`#applyLiveReactions`)
+ * - 頻度の制限 (利用者ごとの間隔・作品全体の上限・違反の数) は**メモリにだけ持つ**。
+ *   hibernate で消えてよい — DO が hibernate するのは誰も何も送らずしばらく経った後で、
+ *   その時点でどの窓 (1 秒・10 秒) も閉じている
  */
 
 import { DurableObject } from "cloudflare:workers";
@@ -50,8 +64,11 @@ import {
   LIVE_ENDED_CODE,
   LIVE_PING,
   LIVE_PONG,
+  LIVE_REACTION_ABUSE_CODE,
   LIVE_STALE_CODE,
   broadcastNotice,
+  reactionNotice,
+  reactionsNotice,
   revisionNotice,
 } from "./message";
 import {
@@ -62,11 +79,23 @@ import {
   lastSeenAt,
   presenceTiming,
   readConnectedAt,
+  readLiveReactions,
   splitAuthors,
   type AuthorAttachment,
   type PresenceTiming,
 } from "./presence";
 import { syncLiveSince } from "./presence-store";
+import {
+  REACTION_INTERVAL_MS,
+  decideReaction,
+  parseReactionRequest,
+  readSenderAttachment,
+  readViewerSender,
+  recordStrike,
+  type ChannelWindow,
+  type StrikeWindow,
+  type ViewerAttachment,
+} from "./reactions";
 
 /**
  * 在席まわりの時間 (ADR 0037)。
@@ -109,6 +138,14 @@ export class SketchChannel extends DurableObject<Env> {
    * 接続がまだ `getWebSockets()` に残っていることがあるので、数えないよう覚えておく。
    */
   readonly #leaving = new WeakSet<WebSocket>();
+  /**
+   * リアクションの頻度の制限 (#206 / ADR 0039)。**記憶ではなく短い窓**で、hibernate で
+   * 消えてよい (上の「リアクション」)。利用者ごとの最後に通した時刻・接続ごとの違反の
+   * 窓・作品全体の配った数の窓。
+   */
+  readonly #lastReactionAt = new Map<number, number>();
+  readonly #strikes = new WeakMap<WebSocket, StrikeWindow>();
+  #reactionWindow: ChannelWindow | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -148,6 +185,12 @@ export class SketchChannel extends DurableObject<Env> {
     // `accept()` (標準 API) ではなくこちら。標準 API の WebSocket を持つ DO は
     // hibernate できなくなり、接続時間がそのまま課金される。
     this.ctx.acceptWebSocket(server);
+    // 送り主 (#206)。Worker がセッションから確かめて宛先に書いてきた値だけを信じる
+    // (`readViewerSender`)。未ログイン・作者本人・配信できない作品なら null。
+    const attachment: ViewerAttachment = {
+      sender: readViewerSender(request.url),
+    };
+    server.serializeAttachment(attachment);
 
     if (this.#openViewers().length > MAX_SUBSCRIBERS) {
       // 閉じかけになるので、この後の数 (`#openViewers`) には入らない。
@@ -157,9 +200,13 @@ export class SketchChannel extends DurableObject<Env> {
       // (#205 第 4 段)。D1 は引かない — 作者の接続は配信できる作品でしか残らない
       // (できなければ突き合わせが 4002 で閉じる)。
       this.#announceViewers();
+      // リアクションを受け付けているかは繋いだ本人にだけ (#206)。ほかの人の姿は
+      // 変わっていない。
+      this.#sendQuietly(server, this.#reactionsNoticeFor(server));
     } else {
       // 今配信中ではないことを最初に 1 回渡す (#205)。作品ページの HTML は共有
       // キャッシュから来て最大 60 秒古い。配信していない作品では数を誰にも配らない。
+      // リアクションの知らせは送らない — 閲覧側は受け付けていない状態から始まる。
       this.#sendQuietly(server, broadcastNotice(false));
     }
 
@@ -222,6 +269,18 @@ export class SketchChannel extends DurableObject<Env> {
   }
 
   /**
+   * 作者がリアクションの受け付けを切り替えた (#206 / ADR 0039)。呼ぶのは切り替えの
+   * API (`/api/sketches/:id/live/reactions`) で、D1 は書き終えている。
+   *
+   * 値を引数で受け取らず、**突き合わせで D1 から読み直す**。突き合わせは 1 本ずつ
+   * 走るので、走っている最中の突き合わせ (切り替える前の値を読んだもの) が後から
+   * 古い値を書き戻すことが無い — 最中に来た分は終わってからもう一度読み直す。
+   */
+  async refreshReactions(): Promise<void> {
+    await this.#reconcile();
+  }
+
+  /**
    * 作者がいる間だけ鳴る (ADR 0037)。回線が切れたまま残った接続を失効させる。
    *
    * 投げない限り、鳴らし直すかどうかは突き合わせが決める。投げた場合 (ストレージの
@@ -232,13 +291,130 @@ export class SketchChannel extends DurableObject<Env> {
   }
 
   /**
-   * 閲覧者・作者から来たメッセージ。**受け取るものは何も無い。**
+   * 閲覧者・作者から来たメッセージ。**受け取るのはリアクションだけ** (#206 / ADR 0039)。
    *
-   * 生存確認は `setWebSocketAutoResponse` が拾うのでここへは来ない。つまりここへ
-   * 届くのは想定外のものだけで、受信は課金対象 (20:1) なので黙って閉じる。
+   * 生存確認は `setWebSocketAutoResponse` が拾うのでここへは来ない。リアクションとして
+   * 読めないものは想定外で、受信は課金対象 (20:1) なので閉じる (ADR 0017 のまま)。
+   *
+   * 読めたリアクションは `decideReaction` が通すか決める。捨てるときは黙って捨て
+   * (送った側に何も返さない)、送り手の落ち度で捨てた分が短い間に溜まった接続は
+   * `LIVE_REACTION_ABUSE_CODE` で閉じる。
    */
-  override webSocketMessage(socket: WebSocket): void {
-    socket.close(LIVE_BUSY_CODE, "unexpected message");
+  override webSocketMessage(
+    socket: WebSocket,
+    message: string | ArrayBuffer
+  ): void {
+    const kind = parseReactionRequest(message);
+    if (kind === null) {
+      socket.close(LIVE_BUSY_CODE, "unexpected message");
+      return;
+    }
+
+    // 作者の接続は送り主を持たない (覚え書きの形が違う) ので、送れない側に倒れる。
+    const sender = readSenderAttachment(socket.deserializeAttachment());
+    const now = Date.now();
+    const decision = decideReaction({
+      accepting: this.#reactionsAccepting(),
+      sender,
+      lastSentAt:
+        sender === null ? undefined : this.#lastReactionAt.get(sender.userId),
+      channel: this.#reactionWindow,
+      now,
+    });
+
+    if (decision.kind === "drop") {
+      if (!decision.strike) return;
+      const { strikes, close } = recordStrike(this.#strikes.get(socket), now);
+      this.#strikes.set(socket, strikes);
+      if (close) closeQuietly(socket, LIVE_REACTION_ABUSE_CODE, "too many");
+      return;
+    }
+
+    // 通った。`decideReaction` は送り主がいるときしか通さない。
+    if (sender === null) return;
+    this.#reactionWindow = decision.channel;
+    this.#rememberReaction(sender.userId, now);
+    const notice = reactionNotice(kind, sender);
+    for (const target of [...this.#openAuthors(), ...this.#openViewers()]) {
+      this.#sendQuietly(target, notice);
+    }
+  }
+
+  /**
+   * 利用者が最後に通った時刻を覚える。間隔を過ぎた分は捨てて、大勢が出入りする作品で
+   * 表が膨らみ続けないようにする (hibernate すれば表ごと消える)。
+   */
+  #rememberReaction(userId: number, now: number): void {
+    this.#lastReactionAt.set(userId, now);
+    if (this.#lastReactionAt.size <= 256) return;
+    for (const [id, at] of this.#lastReactionAt) {
+      if (now - at >= REACTION_INTERVAL_MS) this.#lastReactionAt.delete(id);
+    }
+  }
+
+  /**
+   * いまリアクションを受け付けているか。**配信中** (作者の接続がある) で、作者の接続の
+   * 覚え書きに受け付けの設定が書かれているとき。
+   *
+   * 設定は突き合わせが全員の作者の接続に同じ値で書くので、1 本でも立っていれば
+   * 受け付けている。繋いだ直後でまだ突き合わせていない作者の接続は値を持たない。
+   */
+  #reactionsAccepting(): boolean {
+    return this.#openAuthors().some((socket) =>
+      readLiveReactions(socket.deserializeAttachment())
+    );
+  }
+
+  /** その接続に送る、受け付けているかの知らせ (接続ごとに中身が違う)。 */
+  #reactionsNoticeFor(
+    socket: WebSocket,
+    accepting: boolean = this.#reactionsAccepting()
+  ): string {
+    const attachment: unknown = socket.deserializeAttachment();
+    if (this.ctx.getTags(socket).includes(AUTHOR_TAG)) {
+      // 作者のエディタには設定そのものを渡す (スイッチの表示を揃える)。
+      return reactionsNotice(readLiveReactions(attachment), false);
+    }
+    return reactionsNotice(
+      accepting,
+      readSenderAttachment(attachment) !== null
+    );
+  }
+
+  /**
+   * 受け付けの設定を作者の接続に書き付ける (#206)。値が変わる接続だけ書く。
+   *
+   * D1 から読んだ値で、突き合わせのたびに呼ばれる。インスタンス変数に持たないのは
+   * hibernate で消えるため (ADR 0017 の「状態を持たない」)。
+   */
+  #applyLiveReactions(authors: readonly WebSocket[], enabled: boolean): void {
+    for (const socket of authors) {
+      const current: unknown = socket.deserializeAttachment();
+      if (readLiveReactions(current) === enabled) continue;
+      const connectedAt = readConnectedAt(current);
+      // 繋いだ時刻が読めない接続は失効の側に倒れている (`lastSeenAt`)。書き直しで
+      // 「今繋いだ」に化けさせない。
+      if (connectedAt === null) continue;
+      const next: AuthorAttachment = { connectedAt, liveReactions: enabled };
+      try {
+        socket.serializeAttachment(next);
+      } catch {
+        // 閉じかけの接続。次の呼び出しでは一覧に現れない。
+      }
+    }
+  }
+
+  /**
+   * 開いている全員へ、受け付けているかを配る (接続ごとに中身が違う)。
+   *
+   * 突き合わせのたびに呼ぶ (変わり目かどうかは見ない — 配信中の知らせと同じく、今の
+   * 状態だけで決まる値を毎回配るので、取りこぼしても次の突き合わせで揃う)。
+   */
+  #announceReactions(): void {
+    const accepting = this.#reactionsAccepting();
+    for (const socket of [...this.#openAuthors(), ...this.#openViewers()]) {
+      this.#sendQuietly(socket, this.#reactionsNoticeFor(socket, accepting));
+    }
   }
 
   /**
@@ -377,8 +553,14 @@ export class SketchChannel extends DurableObject<Env> {
     if (present) await this.#armAlarm(now + timing.sweepMs);
 
     let live: boolean;
+    let liveReactions: boolean;
     try {
-      live = await syncLiveSince(this.env.DB, sketchId, present, now);
+      ({ live, liveReactions } = await syncLiveSince(
+        this.env.DB,
+        sketchId,
+        present,
+        now
+      ));
     } catch (error) {
       console.error("配信中の印を合わせられませんでした", sketchId, error);
       // 作者がもういなくても、書けるまで起き直す。ここで諦めると、倒し損ねた印が
@@ -393,9 +575,19 @@ export class SketchChannel extends DurableObject<Env> {
     // 数も載せて作者にも送る — 作者が繋いだ直後の数はここで届く (第 4 段)。
     if (live) {
       this.#announceViewers();
+      // リアクションの受け付け (#206)。D1 から読み直した値を作者の接続に書き付けてから
+      // 全員へ配る。作者が繋いだとき・切り替えたとき (`refreshReactions`)・alarm の
+      // 起床のたびにここを通る。
+      this.#applyLiveReactions(
+        fresh.map(({ socket }) => socket),
+        liveReactions
+      );
+      this.#announceReactions();
       return;
     }
     this.#notifyViewers(broadcastNotice(false));
+    // 配信していなければ受け付けない。閲覧側は送るボタンを引っ込める。
+    this.#notifyViewers(reactionsNotice(false, false));
 
     // 作者はいるが、配信できない作品だった (限定公開へ変わった・凍結した)。
     // 繋いだままにしても alarm が回り続けるだけなので、理由を付けて閉じる。

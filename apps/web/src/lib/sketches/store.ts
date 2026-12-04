@@ -39,6 +39,7 @@ interface SketchRow {
   readonly gist_public: number | null;
   readonly like_count: number;
   readonly live_since: number | null;
+  readonly live_reactions: number;
 }
 
 export interface SketchWithOwnerRow extends SketchRow {
@@ -67,6 +68,7 @@ const COLUMN_NAMES = [
   "gist_public",
   "like_count",
   "live_since",
+  "live_reactions",
 ] as const;
 
 const COLUMNS = COLUMN_NAMES.join(", ");
@@ -99,6 +101,7 @@ function toSketch(row: SketchRow): Sketch {
     gistPublic: row.gist_public === null ? null : row.gist_public === 1,
     likeCount: row.like_count,
     liveSince: row.live_since,
+    liveReactions: row.live_reactions === 1,
   };
 }
 
@@ -162,6 +165,7 @@ export async function createSketch(
     gistPublic: null,
     likeCount: 0,
     liveSince: null,
+    liveReactions: false,
   };
 }
 
@@ -236,6 +240,7 @@ export async function createSketchFromGist(
     gistPublic,
     likeCount: 0,
     liveSince: null,
+    liveReactions: false,
   };
 }
 

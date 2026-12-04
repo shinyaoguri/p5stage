@@ -8,7 +8,7 @@
 
 import type { Visibility } from "../sketches/sketch";
 
-import { planLiveSince, type LiveSubject } from "./presence";
+import { canBroadcast, planLiveSince, type LiveSubject } from "./presence";
 
 /**
  * 配信中として出してよい作品の条件 (`presence.ts` の `canBroadcast` と同じ)。
@@ -27,10 +27,27 @@ interface LiveSubjectRow {
   readonly current_revision: string | null;
   readonly gist_deleted_at: number | null;
   readonly live_since: number | null;
+  readonly live_reactions: number | null;
+}
+
+/** 突き合わせた後の姿。 */
+export interface LiveState {
+  /** この後、配信中か。 */
+  readonly live: boolean;
+  /**
+   * 作者がこの作品でリアクションの受け付けをオンにしているか (#206 / ADR 0039)。
+   * 配信中かどうかとは別の値 (配信をまたいで覚える設定)。行が無ければ false。
+   */
+  readonly liveReactions: boolean;
 }
 
 /**
- * 作者がいるかどうかに、配信中の印を合わせる。返すのは「この後、配信中か」。
+ * 作者がいるかどうかに、配信中の印を合わせる。返すのは「この後、配信中か」と、
+ * リアクションの受け付けの設定。
+ *
+ * 受け付けの設定は**同じ 1 行の読み取りで一緒に引く** (#206)。Durable Object は
+ * hibernate で覚えていた値を失うので、突き合わせのたび (作者が繋いだ・受け付けを
+ * 切り替えた・alarm) にここで受け取り直す。読み取りは増えない。
  *
  * **墓石 (削除した作品) も読む** (`getSketch` と違って `deleted_at` で絞らない)。
  * 墓石が立つのは凍結した作品だけなので (`deleteFrozenSketch`)、出せない作品として
@@ -43,10 +60,11 @@ export async function syncLiveSince(
   sketchId: string,
   present: boolean,
   now: number
-): Promise<boolean> {
+): Promise<LiveState> {
   const row = await db
     .prepare(
-      `SELECT visibility, current_revision, gist_deleted_at, live_since
+      `SELECT visibility, current_revision, gist_deleted_at, live_since,
+              live_reactions
          FROM sketches
         WHERE id = ?`
     )
@@ -64,6 +82,7 @@ export async function syncLiveSince(
           liveSince: row.live_since,
         };
   const step = planLiveSince(subject, present);
+  const liveReactions = row?.live_reactions === 1;
 
   if (step.write === "start") {
     // `updated_at` は動かさない。一覧の並びは「最後に手を入れた順」で、エディタを
@@ -77,12 +96,45 @@ export async function syncLiveSince(
       .bind(now, sketchId)
       .run();
     // 読んでから書くまでの間に出せなくなっていた。立っていないので配信中ではない。
-    return result.meta.changes > 0;
+    return { live: result.meta.changes > 0, liveReactions };
   }
   if (step.write === "end") {
     await clearLiveSince(db, sketchId);
   }
-  return step.live;
+  return { live: step.live, liveReactions };
+}
+
+/**
+ * リアクションの受け付けを書く (#206 / ADR 0039)。**持ち主の作品だけ**が書ける。
+ *
+ * 返すのは書いた後に配信できる作品か (Durable Object へ知らせる要があるか)。持ち主で
+ * ない・無い・墓石なら null (呼び出し側は「無い」と同じ 404 にする)。
+ *
+ * `updated_at` は動かさない。一覧の並びは「最後に手を入れた順」で、受け付けを切り替え
+ * ただけで順番が動くと、中身が変わっていない作品が上がってくる (`live_since` と同じ)。
+ */
+export async function setLiveReactions(
+  db: D1Database,
+  sketchId: string,
+  ownerId: number,
+  enabled: boolean
+): Promise<{ readonly broadcastable: boolean } | null> {
+  const row = await db
+    .prepare(
+      `UPDATE sketches SET live_reactions = ?
+        WHERE id = ? AND owner_id = ? AND deleted_at IS NULL
+        RETURNING visibility, current_revision, gist_deleted_at`
+    )
+    .bind(enabled ? 1 : 0, sketchId, ownerId)
+    .first<Omit<LiveSubjectRow, "live_since" | "live_reactions">>();
+  if (row === null) return null;
+  return {
+    broadcastable: canBroadcast({
+      visibility: row.visibility as Visibility,
+      currentRevision: row.current_revision,
+      gistDeletedAt: row.gist_deleted_at,
+    }),
+  };
 }
 
 /** 配信中の印を倒す。立っていなければ何も書かない。 */

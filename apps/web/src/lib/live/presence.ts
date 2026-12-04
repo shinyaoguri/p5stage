@@ -128,11 +128,18 @@ export function presenceTiming(
 /**
  * 作者の接続に持たせる覚え書き (`serializeAttachment`)。hibernate をまたいで残る。
  *
- * 繋いだ時刻だけを持つ。**まだ一度も生存確認を送っていない接続**には自動応答の
+ * 繋いだ時刻を持つ。**まだ一度も生存確認を送っていない接続**には自動応答の
  * 時刻が無いので、これが無いと「繋いだばかり」と「ずっと黙っている」を区別できない。
+ *
+ * リアクションを受け付けるか (作品ごとの設定 — #206 / ADR 0039) もここに持つ。
+ * DO は hibernate でインスタンス変数を失うので、D1 から読んだ値を作者の接続に
+ * 書き付けておく。書くのは突き合わせ (`#reconcileOnce`) で、作者が繋いだとき・
+ * 受け付けを切り替えたとき・alarm の起床のたびに D1 の値で上書きされる。繋いだ直後
+ * (まだ突き合わせていない) は持たない (= 受け付けていない)。
  */
 export interface AuthorAttachment {
   readonly connectedAt: number;
+  readonly liveReactions?: boolean;
 }
 
 /** 覚え書きから繋いだ時刻を読む。読めなければ null (= 失効として扱われる)。 */
@@ -142,6 +149,12 @@ export function readConnectedAt(attachment: unknown): number | null {
   return typeof connectedAt === "number" && Number.isFinite(connectedAt)
     ? connectedAt
     : null;
+}
+
+/** 覚え書きから受け付けの設定を読む。読めなければ false (受け付けない側に倒す)。 */
+export function readLiveReactions(attachment: unknown): boolean {
+  if (typeof attachment !== "object" || attachment === null) return false;
+  return (attachment as { liveReactions?: unknown }).liveReactions === true;
 }
 
 /**

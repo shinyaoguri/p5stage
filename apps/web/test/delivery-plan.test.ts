@@ -38,6 +38,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     gistPublic: false,
     likeCount: 0,
     liveSince: null,
+    liveReactions: false,
     ...overrides,
   };
 }
