@@ -133,6 +133,42 @@ PR プレビューは `--preview-alias pr-<番号>` で PR ごとに固定の UR
 DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。ダッシュボードでの手作業は要らない
 (ゾーン `p5stage.org` が Cloudflare にあることが前提)。
 
+### Worker の secret
+
+`wrangler.jsonc` に書けない値は、本体の Worker (`p5stage-web`) の secret として入れる。
+一度入れればデプロイをまたいで残る。
+
+| 名前 | 用途 | 無いとき |
+|---|---|---|
+| `GITHUB_CLIENT_SECRET` | GitHub OAuth App の Client Secret (ADR 0009) | ログインできない |
+| `ANALYTICS_ACCOUNT_ID` | 閲覧数の集計が叩く Analytics Engine の SQL API のアカウント ID (ADR 0033) | 閲覧数が増えない (下記) |
+| `ANALYTICS_API_TOKEN` | 同じく API トークン。権限は **Account / Account Analytics / Read** だけ | 同上 |
+
+閲覧数 (ADR 0033) は、作品ページの知らせを Workers Analytics Engine に書き、日次の Cron が
+SQL API で数えて D1 へ畳む。書く側はバインディング (`wrangler.jsonc` の
+`analytics_engine_datasets`) だけで動き、データセットは最初の書き込みで作られる。
+**数える側だけが下の 2 つの secret を要る。**
+
+1. Cloudflare のダッシュボードで API トークンを作る (My Profile → API Tokens → Create Token →
+   Create Custom Token)。権限は **Account / Account Analytics / Read** の 1 つだけ、
+   Account Resources は p5stage のアカウントに絞る。デプロイ用の `CLOUDFLARE_API_TOKEN` とは
+   別のトークンにする (Worker に置くので、読むだけの権限に留める)
+2. secret を入れる (値は聞かれてから貼る。コマンドの引数に書かない)
+
+   ```bash
+   npx wrangler secret put ANALYTICS_ACCOUNT_ID --cwd apps/web
+   npx wrangler secret put ANALYTICS_API_TOKEN --cwd apps/web
+   ```
+
+3. 次の Cron (毎日 04:17 UTC = 13:17 JST) の後、ログ (Workers Logs) に
+   `view-fold {"skipped":false,"days":[…]}` が出ていれば畳めている。`view-fold skipped` は
+   secret が読めていない、`view-fold: SQL API が 403 を返しました` はトークンの権限か
+   アカウント ID が違う
+
+secret を入れる前でも、デプロイも閲覧も Cron のほかの仕事も止まらない。その間の知らせは
+Analytics Engine に溜まり (保持は 3 か月)、入れた後の Cron が 1 回に 7 日分ずつさかのぼって畳む。
+作者に見える閲覧数が 0 のままになるだけ。
+
 ## ライセンス
 
 [AGPL-3.0](LICENSE)。公開に至った経緯とライセンス選択の理由は
