@@ -115,10 +115,11 @@ export const SNIPPETS: readonly Snippet[] = [
     label: "windowResized",
     role: "entry-point",
     description: "ウィンドウの大きさが変わったとき",
+    // 本体はこの 1 行で足りていることが多い。`setup` のように空行を用意すると、
+    // 何も足さなかったときに字下げだけの行が残るので、カーソルは行末に置く。
     body: [
       "function windowResized() {",
-      "\tresizeCanvas(windowWidth, windowHeight);",
-      "\t$0",
+      "\tresizeCanvas(windowWidth, windowHeight);$0",
       "}",
     ],
   },
