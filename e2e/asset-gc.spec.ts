@@ -39,6 +39,17 @@ import { ASSETS_ORIGIN, WEB_ORIGIN } from "./origins";
  */
 const GRACE_WAIT_MS = 9_000;
 
+/**
+ * `sweepUntilCollected` が、捨て駒の回収を待つ上限 (ミリ秒)。
+ *
+ * 1 回の起動で回収まで進むとは限らない (台帳のバックフィルが先に要る) ので、
+ * 起こし直しながらここまで待つ。
+ */
+const SWEEP_POLL_TIMEOUT_MS = 30_000;
+
+/** `sweepUntilCollected` 1 回が待ちうる上限。捨て駒の猶予待ちと、その回収待ちの和。 */
+const SWEEP_MAX_WAIT_MS = GRACE_WAIT_MS + SWEEP_POLL_TIMEOUT_MS;
+
 /** 2x1 の PNG。中身は毎回変える (ローカルの D1 / R2 は実行をまたいで残る)。 */
 const DOT_PNG = readFileSync(
   fileURLToPath(new URL("fixtures/dot.png", import.meta.url))
@@ -154,13 +165,20 @@ async function sweepUntilCollected(page: Page): Promise<void> {
         await runGc(page);
         return deliveredStatus(page, orphan);
       },
-      { timeout: 30_000, intervals: [500] }
+      { timeout: SWEEP_POLL_TIMEOUT_MS, intervals: [500] }
     )
     .toBe(404);
 }
 
 test.describe("孤児 blob の回収", () => {
-  test("手放した実体は、猶予を過ぎてから消える", async ({ page }) => {
+  test("手放した実体は、猶予を過ぎてから消える", async ({ page }, testInfo) => {
+    // このテストは**待つこと自体が中身**で、待ちの上限だけで既定の枠を超える (#72)。
+    // 枠は待ちの設計から導く — 既定の枠は操作の分としてそのまま残し、そこへ
+    // 前段 (`sweepUntilCollected`) の待ちの上限と、手放した実体の猶予待ちを足す。
+    // 待ちを変えれば枠も一緒に動く。`test.slow()` (一律 3 倍) にしないのは、
+    // なぜその長さなのかが読めなくなるため。
+    test.setTimeout(testInfo.timeout + SWEEP_MAX_WAIT_MS + GRACE_WAIT_MS);
+
     await openEditor(page);
     await login(page);
 
