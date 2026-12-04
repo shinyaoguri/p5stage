@@ -19,6 +19,7 @@ import { runOrphanGistGc } from "./lib/sketches/orphan-gists";
 import { sweepDeletedSketches } from "./lib/sketches/purge";
 import { runRevisionBackfill } from "./lib/sketches/revision-backfill";
 import { runThumbnailGc } from "./lib/sketches/thumbnail-gc";
+import { refreshTrendingScores } from "./lib/sketches/trending-store";
 import { runViewFold } from "./lib/sketches/view-fold";
 
 /**
@@ -33,7 +34,7 @@ export default {
   fetch: astroEntry.fetch,
 
   /**
-   * 定期実行。今のところ 8 つ。
+   * 定期実行。今のところ 9 つ。
    *
    * `waitUntil` に預けず待つのは、Cron の実行時間そのものがこの仕事の長さでよいため。
    * 途中で切れても次の起動が続きから拾う (進捗はどちらも D1 に持つ)。
@@ -46,6 +47,7 @@ export default {
    * 5. 生きている作品の、古い版のサムネイルの回収 (#189 / ADR 0036)
    * 6. 閲覧数の集計 (#201 / ADR 0033)
    * 7. 立ったまま残った配信中の印の拾い直し (#205 / ADR 0037)
+   * 8. 人気順のスコアの計算 (#201 / ADR 0033 の決定 5)
    *
    * **0 を先に置く。** D1 の集計数本で終わる軽い仕事で、R2 を舐める 1〜3 の持ち時間に
    * 押し出されないようにするため。数えるのは回収の前の状態になるが、日次の推移を
@@ -75,6 +77,11 @@ export default {
    *
    * **7 は 6 のすぐ後に通す。** 印が立っている数件の Durable Object に声を掛けるだけの
    * 軽い仕事で、R2 を舐める 1〜5 に押し出されないようにするため。失敗は中で握る。
+   *
+   * **8 は 6 の後、回収より先に通す** (ADR 0033 の「影響」)。6 が畳んだばかりの閲覧数で
+   * 計算するため 6 より後で、D1 を 1 周読んで変わった分だけ書く軽い仕事なので、回収の
+   * 持ち時間に押し出されないよう 1〜5 より前に置く。7 との間に順序の縛りは無いので、
+   * 7 の「6 のすぐ後」を崩さないよう 7 の次にする。失敗は 6 と同じく外へ漏らさない。
    */
   async scheduled() {
     // 記録が書けなくても回収は止めない。回収が遅れると実体が溜まり続けるが、
@@ -93,6 +100,14 @@ export default {
       console.error("閲覧数を畳めませんでした", error);
     }
     await sweepLiveLeftovers();
+    // 人気順のスコアも、自分の失敗を外へ漏らさない。並びが 1 日古いままになるだけで、
+    // 次の起動が今の数から計算し直す。
+    try {
+      const report = await refreshTrendingScores(env.DB, Date.now());
+      console.log(`trending ${JSON.stringify(report)}`);
+    } catch (error) {
+      console.error("人気順のスコアを計算できませんでした", error);
+    }
     await sweepDeletedSketches();
     const report = await runAssetGc(Date.now());
     if (report.backfillDone) {
