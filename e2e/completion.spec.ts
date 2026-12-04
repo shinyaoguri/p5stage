@@ -1,6 +1,7 @@
 /**
  * p5.js の補完 (Issue #104 / ADR 0021)。型定義から出る API の補完 (段階 1)・
- * 型の診断 (段階 2)・アセット名の補完 (段階 3)・スニペット (Issue #194) を見る。
+ * 型の診断 (段階 2)・アセット名の補完 (段階 3)・スニペット (Issue #194)・
+ * 説明文のリファレンスへのリンク (Issue #195) を見る。
  *
  * 型定義を渡せているかは**実ブラウザでしか確かめられない**。Monaco の言語サービスは
  * ワーカーの中で動き、`addExtraLib` に渡した d.ts を TypeScript 自身が辿って
@@ -21,6 +22,8 @@ import {
   addFile,
   assetRow,
   closeAssets,
+  editorHover as hover,
+  hoverIdentifier,
   login,
   openAssets,
   openEditor,
@@ -427,5 +430,72 @@ test.describe("p5 のスニペット (Issue #194)", () => {
     await expect(focusedSuggestion(page)).toContainText("mouseDragged");
     await expect(focusedSuggestion(page)).toContainText(MOUSE_DRAGGED_SNIPPET);
     await expect(suggestionNamed(page, MOUSE_PRESSED_SNIPPET)).toHaveCount(0);
+  });
+});
+
+/** p5.js のリファレンス。説明文のリンクの行き先 (vite/p5-reference-links.ts)。 */
+const REFERENCE = "https://p5js.org/reference/";
+
+/**
+ * 説明文からリファレンスへ飛ぶ (Issue #195)。
+ *
+ * 2 系の説明文の相対リンク (`<a href="#/p5/colorMode">`) は、型定義を束ねるときに
+ * Markdown のリンクへ書き換えてある。書き換えの規則は apps/web/test/p5-reference-links.test.ts
+ * が見る。ここで見るのは、**Monaco がそれを押せるリンクとして描き、押すと別のタブで
+ * 開く**こと (エディタの作業を失わない)。
+ */
+test.describe("リファレンスへのリンク (Issue #195)", () => {
+  test.beforeEach(async ({ context }) => {
+    // 外へは繋がない。押した先は、開いたタブの URL で確かめる。
+    await context.route(`${REFERENCE}**`, (route) =>
+      route.fulfill({ status: 200, contentType: "text/html", body: "stub" })
+    );
+  });
+
+  test("fill のホバーにリファレンスへのリンクが出て、押すと別のタブで開く", async ({
+    page,
+    context,
+  }) => {
+    await openEditor(page);
+    // 型定義が届いてからホバーする。届く前の `fill` には説明文が無い。
+    await typeIntoEditor(page, "fil");
+    await expect(focusedSuggestion(page)).toContainText("fill");
+    await page.keyboard.type("l");
+    await page.keyboard.press("Escape");
+    await hoverIdentifier(page, "fill");
+
+    const link = hover(page).getByRole("link", { name: "colorMode()" }).first();
+    await expect(link).toHaveAttribute("href", `${REFERENCE}p5/colorMode/`);
+    // 押せるのはリファレンスへのリンクだけ。元の HTML のタグは文字として残らない。
+    for (const href of await hover(page)
+      .locator("a")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("href") ?? "")
+      )) {
+      expect(href.startsWith(REFERENCE)).toBe(true);
+    }
+    await expect(hover(page)).not.toContainText("<a");
+
+    const editorUrl = page.url();
+    const opened = context.waitForEvent("page");
+    await link.click();
+    const tab = await opened;
+    await tab.waitForURL(`${REFERENCE}p5/colorMode/`);
+    // エディタのタブはその場に残る。
+    expect(page.url()).toBe(editorUrl);
+    await expect(page.locator("#editor .view-lines")).toContainText("fill");
+  });
+
+  test("補完の詳細にも同じリンクが出る", async ({ page }) => {
+    await openEditor(page);
+    await typeIntoEditor(page, "fil");
+    await expect(focusedSuggestion(page)).toContainText("fill");
+
+    // 詳細の面を開く (Monaco の既定は閉じている。mac でも Ctrl+Space)。
+    await page.keyboard.press("Control+Space");
+
+    await expect(
+      page.locator(".suggest-details a", { hasText: "colorMode()" }).first()
+    ).toHaveAttribute("href", `${REFERENCE}p5/colorMode/`);
   });
 });

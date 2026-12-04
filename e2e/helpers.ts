@@ -109,6 +109,33 @@ export async function typeIntoEditor(page: Page, code: string): Promise<void> {
 }
 
 /**
+ * ホバーの吹き出し。
+ *
+ * `.monaco-hover` は行番号側 (グリフ) にも常駐していて、隠れている間は
+ * `.hidden` が付く。中身のホバーだけを掴む。
+ */
+export function editorHover(page: Page): Locator {
+  return page.locator(".monaco-hover:not(.hidden)");
+}
+
+/**
+ * 識別子にホバーして吹き出しを出す。
+ *
+ * 型定義は動的 import で遅れて届くので、出るまで待つ形で書く
+ * (e2e/completion.spec.ts と同じ事情)。
+ */
+export async function hoverIdentifier(page: Page, name: string): Promise<void> {
+  await expect(async () => {
+    await page
+      .locator("#editor .view-lines")
+      .getByText(name, { exact: true })
+      .last()
+      .hover();
+    await expect(editorHover(page)).toBeVisible({ timeout: 1000 });
+  }).toPass();
+}
+
+/**
  * ログインする (Phase 2-7)。
  *
  * 認可の往復は偽 GitHub が受ける (`fake-github/server.ts` / ADR 0013)。**押す順序も
