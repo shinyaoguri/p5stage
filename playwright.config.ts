@@ -159,7 +159,7 @@ const SEED_BLOBS = [
   .join(" && ");
 
 /**
- * サムネイルの実体 (Phase 4-4 / ADR 0019)。トップページの新着カード (Phase 5) に
+ * サムネイルの実体 (Phase 4-4 / ADR 0019)。フィードの新着カード (Phase 5) に
  * 絵が出ることを確かめる。キーは (gistId, revision) で、seed.sql の
  * `thumbnail_revision` と組。絵は 1x1 の dot.png で足りる — 見るのは
  * 「配信ホストから絵が返ること」で、絵の中身ではない。

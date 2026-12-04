@@ -1,76 +1,295 @@
 /**
- * トップページ (Phase 5)。公開作品の新着ギャラリー。
+ * トップページ (#204)。サービスの紹介ページ。
  *
- * ここで確かめるのは**未ログインで作品を発見できること**と、一覧の選定 —
- * 出るのは「開けば中身が出る公開作品」だけで、限定公開・未保存・削除済みは
- * 公開範囲や状態を理由に落ちること (`listPublicSketches`)。
+ * ここで確かめるのは 4 つ。
  *
- * 作品は種 (e2e/seed.sql) だけで足りる。出ない側の種の時刻も今にしてあるので、
- * 「LIMIT の外に落ちたから出なかった」という偽陰性はない。
+ * 1. **未ログインで、何をする場所かが分かり、「書き始める」と「作品を見る」の
+ *    両方へ 1 クリックで進める**こと (#204 の完了条件)
+ * 2. ヒーローの見本が**別オリジンの iframe**で動くこと (要件 5.1)。運営の見本でも
+ *    本体のオリジンでは実行しない
+ * 3. 見本が迷惑にならないこと — 画面の外では止まり、動きを減らす設定では
+ *    最初の 1 枚で止まる
+ * 4. **誰に対しても同じページ**を共有キャッシュから配ること (#204 の決定 2)
+ *
+ * 作品のフィードは `/explore` へ移った。そちらは `explore.spec.ts` と
+ * `paging.spec.ts` が見る。
  */
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Frame, type Page } from "@playwright/test";
 
-/** 種として置いてある作品 (e2e/seed.sql)。 */
-const PUBLIC_TITLE = "E2E 公開スケッチ";
-const PUBLIC_ID = "E2EPublicSketch0";
-const AUTHOR = "e2e-author";
+import { hasSketchCanvas } from "./helpers";
+import { PREVIEW_ORIGIN } from "./origins";
 
-/** 種のサムネイルが指す版 (e2e/seed.sql の `thumbnail_revision`)。 */
-const SEED_REVISION = "e2e1111111111111111111111111111111111111";
+/** ヒーローの見本の器。状態は `data-state` に出る (scripts/ui/hero-stage.ts)。 */
+function heroStage(page: Page) {
+  return page.locator("#hero-stage");
+}
 
-test.describe("トップページ", () => {
-  test("未ログインで公開作品が新着に並び、カードから作品ページへ行ける", async ({
+/** ヒーロー (説明と 2 つのボタン)。同じ名前のリンクがヘッダーにもあるので絞る。 */
+function hero(page: Page) {
+  return page.locator("section.hero");
+}
+
+/** 新着の棚。 */
+function shelf(page: Page) {
+  return page.locator("section.latest");
+}
+
+/**
+ * 見本が動いているスケッチ文書。
+ *
+ * ランナーはダブルバッファで 2 枚のフレームを持つので、canvas のある方を選ぶ
+ * (helpers.ts の `hasSketchCanvas` と同じ見方)。
+ */
+async function sketchFrame(page: Page): Promise<Frame> {
+  await expect.poll(() => hasSketchCanvas(page)).toBe(true);
+  for (const frame of page.frames()) {
+    if (frame.url() !== "about:srcdoc") continue;
+    if ((await frame.locator("canvas").count()) > 0) return frame;
+  }
+  throw new Error("見本のスケッチ文書が見つかりません");
+}
+
+/** 見本が描き続けているか (p5.js の `isLooping()`)。 */
+function isLooping(frame: Frame): Promise<boolean> {
+  return frame.evaluate(() =>
+    (window as unknown as { isLooping(): boolean }).isLooping()
+  );
+}
+
+test.describe("トップページ (紹介)", () => {
+  test("未ログインで、何をする場所かと主な特徴が分かる", async ({ page }) => {
+    await page.goto("/");
+
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(
+      "p5.js を書いて"
+    );
+    await expect(hero(page)).toContainText("共有できる場所");
+
+    // 差別化の 3 本 (要件 1) が特徴として読める。
+    const features = page.locator("section.features");
+    await expect(
+      features.getByRole("heading", { name: "p5stage でできること" })
+    ).toBeVisible();
+    await expect(features).toContainText("見ている人に届く");
+    await expect(features).toContainText("GitHub Gist");
+    await expect(features).toContainText("版をさかのぼれる");
+  });
+
+  test("「スケッチを書き始める」でエディタへ進める", async ({ page }) => {
+    await page.goto("/");
+
+    await hero(page)
+      .getByRole("link", { name: "スケッチを書き始める" })
+      .click();
+
+    await expect(page).toHaveURL("/edit");
+    await expect(page.locator("#editor")).toBeVisible();
+  });
+
+  test("「作品を見る」でフィードへ進める", async ({ page }) => {
+    await page.goto("/");
+
+    await hero(page)
+      .getByRole("link", { name: "作品を見る", exact: true })
+      .click();
+
+    await expect(page).toHaveURL("/explore");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "新着の作品"
+    );
+  });
+
+  test("新着の棚に公開作品が数件並び、フィードへの道で締まる", async ({
     page,
   }) => {
     await page.goto("/");
 
-    const card = page.getByRole("link", { name: PUBLIC_TITLE });
-    await expect(card).toBeVisible();
-    await expect(card).toContainText(AUTHOR);
-
-    await card.click();
-
-    await expect(page).toHaveURL(`/@${AUTHOR}/${PUBLIC_ID}`);
-    await expect(page.locator("h1")).toHaveText(PUBLIC_TITLE);
-  });
-
-  test("限定公開・未保存・削除済みの作品は並ばない", async ({ page }) => {
-    await page.goto("/");
-
-    // 一覧が空だから無い、と区別する。公開の種が出た上で他が無いことを見る。
-    await expect(page.getByText(PUBLIC_TITLE)).toBeVisible();
-
-    await expect(page.getByText("E2E 限定公開スケッチ")).toHaveCount(0);
-    await expect(page.getByText("E2E 未保存スケッチ")).toHaveCount(0);
-    await expect(page.getByText("E2E 削除済みスケッチ")).toHaveCount(0);
-  });
-
-  test("カードに配信ホストからのサムネイルが出る", async ({ page }) => {
-    await page.goto("/");
-
-    const thumb = page
-      .getByRole("link", { name: PUBLIC_TITLE })
-      .locator("img.thumb");
-
-    // `/t/` は配信ホストからしか出ない (ADR 0014) ので、src は絶対 URL になる。
-    await expect(thumb).toHaveAttribute(
-      "src",
-      new RegExp(
-        `^http.+/t/e2e10000000000000000000000000001/${SEED_REVISION}\\.png$`
-      )
+    // 並ぶ顔ぶれは並行する spec の保存で入れ替わるので、名指しでは見ない。
+    const cards = shelf(page).locator("[data-infinite-items] > li");
+    await expect(cards.first()).toBeVisible();
+    expect(await cards.count()).toBeLessThanOrEqual(8);
+    await expect(cards.first().getByRole("link")).toHaveAttribute(
+      "href",
+      /^\/@[^/]+\/[A-Za-z0-9_-]{16}$/
     );
-    // 属性が正しいだけでなく、実際に絵が返って描画されること (種は 1x1 の PNG)。
-    await expect
-      .poll(() => thumb.evaluate((img: HTMLImageElement) => img.naturalWidth))
-      .toBeGreaterThan(0);
+    // 選定はフィードと同じ。限定公開の種は時刻が今なので、漏れればここに出る。
+    await expect(page.getByText("E2E 限定公開スケッチ")).toHaveCount(0);
+
+    // 棚は数件を見せるだけ。続きはページ送りではなくフィードへ送る。
+    await expect(shelf(page).locator("[data-infinite-next]")).toHaveCount(0);
+    await expect(
+      shelf(page).getByRole("link", { name: "すべての作品を見る" })
+    ).toHaveAttribute("href", "/explore");
   });
 
-  test("「スケッチを作る」がエディタへ向く", async ({ page }) => {
+  test("スマホ幅でも横にはみ出さない", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    // ヘッダーがいちばん幅を取るのは、ログインのボタンが描かれた後。
+    await expect(
+      page.locator("#site-account[data-ready='true']")
+    ).toBeAttached();
+
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    // 狭い画面でも 2 つのボタンは最初の画面に収まる (見本より先に置く)。
+    await expect(
+      hero(page).getByRole("link", { name: "スケッチを書き始める" })
+    ).toBeInViewport();
+    await expect(
+      hero(page).getByRole("link", { name: "作品を見る", exact: true })
+    ).toBeInViewport();
+  });
+});
+
+test.describe("ヒーローの見本スケッチ", () => {
+  test("別オリジンの iframe で動く", async ({ page }) => {
     await page.goto("/");
 
+    const frame = heroStage(page).locator("iframe.preview-frame");
+    await expect(frame).toBeAttached();
+
+    // 運営の見本でも本体のオリジンでは実行しない (要件 5.1)。
+    const src = await frame.getAttribute("src");
+    expect(src).not.toBeNull();
+    const frameOrigin = new URL(src as string).origin;
+    expect(frameOrigin).toBe(PREVIEW_ORIGIN);
+    expect(frameOrigin).not.toBe(new URL(page.url()).origin);
+    await expect(frame).toHaveAttribute(
+      "sandbox",
+      "allow-scripts allow-same-origin"
+    );
+
+    // ランナーとの往復が通り、スケッチが canvas を描いて、描き続けている。
+    await expect(heroStage(page)).toHaveAttribute("data-state", "running");
+    expect(await isLooping(await sketchFrame(page))).toBe(true);
+  });
+
+  test("重ねて見せるコードは、実行しているコードそのもの", async ({ page }) => {
+    await page.goto("/");
+
+    const shown = await heroStage(page).locator("pre.hero-code").textContent();
+    expect(shown).toContain("function draw()");
+
+    // スケッチ文書に差し込まれた sketch.js を取りに行って突き合わせる
+    // (blob URL はランナーと同じオリジンのスケッチ文書からなら読める)。
+    const frame = await sketchFrame(page);
+    const running = await frame.evaluate(async () => {
+      const script = document.querySelector<HTMLScriptElement>(
+        'script[src^="blob:"]'
+      );
+      if (script === null) return null;
+      return await (await fetch(script.src)).text();
+    });
+    expect(running).toBe(shown);
+  });
+
+  test("画面の外へ出ると止まり、戻ると動き直す", async ({ page }) => {
+    await page.goto("/");
+    await expect(heroStage(page)).toHaveAttribute("data-state", "running");
+    await expect.poll(() => hasSketchCanvas(page)).toBe(true);
+
+    await page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    });
+
+    await expect(heroStage(page)).not.toBeInViewport();
+    await expect(heroStage(page)).toHaveAttribute("data-state", "paused");
+    // 止めるとスケッチ文書ごと空になる (タイマーも描画も残らない)。
+    await expect.poll(() => hasSketchCanvas(page)).toBe(false);
+
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+    });
+
+    await expect(heroStage(page)).toHaveAttribute("data-state", "running");
+    await expect.poll(() => hasSketchCanvas(page)).toBe(true);
+  });
+
+  test("見本は操作も読み上げも受けない (眺めるだけの枠)", async ({ page }) => {
+    await page.goto("/");
+    await expect(heroStage(page)).toHaveAttribute("data-state", "running");
+
+    // `inert` の中の iframe にはフォーカスが入らない。スマホで枠の上をなぞっても
+    // ページ送りを奪わない。
+    await expect(heroStage(page)).toHaveAttribute("inert", "");
+    await expect(page.locator(".hero-caption")).toBeVisible();
+  });
+
+  test.describe("動きを減らす設定のとき", () => {
+    test.use({ reducedMotion: "reduce" });
+
+    test("最初の 1 枚を描いて止まる", async ({ page }) => {
+      await page.goto("/");
+      await expect(heroStage(page)).toHaveAttribute("data-state", "running");
+
+      // 絵は出るが、描き続けない。
+      expect(await isLooping(await sketchFrame(page))).toBe(false);
+    });
+  });
+
+  test.describe("JS が無いとき", () => {
+    test.use({ javaScriptEnabled: false });
+
+    test("見本は動かないが、説明とボタンとコードは読める", async ({ page }) => {
+      await page.goto("/");
+
+      await expect(heroStage(page).locator("iframe")).toHaveCount(0);
+      await expect(heroStage(page).locator("pre.hero-code")).toContainText(
+        "createCanvas"
+      );
+      // 動いていないのに「動いています」とは言わない。
+      await expect(page.locator(".hero-caption")).toBeHidden();
+      await expect(
+        hero(page).getByRole("link", { name: "スケッチを書き始める" })
+      ).toHaveAttribute("href", "/edit");
+      await expect(
+        hero(page).getByRole("link", { name: "作品を見る", exact: true })
+      ).toHaveAttribute("href", "/explore");
+    });
+  });
+});
+
+test.describe("トップページの配り方", () => {
+  test("共有キャッシュに載せ、正典 URL を申告する", async ({ page }) => {
+    const response = await page.goto("/");
+
+    expect(response?.headers()["cache-control"]).toBe(
+      "public, max-age=0, s-maxage=60"
+    );
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      "href",
+      /^https?:\/\/[^/]+\/$/
+    );
+    await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+  });
+
+  test("ログイン済みでも同じ紹介ページが出る (フィードへ送らない)", async ({
+    page,
+  }) => {
+    await page.goto("/");
     await expect(
-      page.getByRole("link", { name: "スケッチを作る" })
-    ).toHaveAttribute("href", "/edit");
+      page.locator("#site-account[data-ready='true']")
+    ).toBeAttached();
+    const header = page.locator("header.site-header");
+    await header.getByRole("button", { name: "ログイン" }).click();
+    await page.locator("#login-consent .account-consent-proceed").click();
+
+    // 認可から戻る先はログインを始めたページ。ログイン後も紹介のまま。
+    await expect(page).toHaveURL(/\/$/);
+    await expect(
+      header.getByRole("button", { name: /アカウントのメニュー/ })
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(
+      "p5.js を書いて"
+    );
+    await expect(
+      hero(page).getByRole("link", { name: "作品を見る", exact: true })
+    ).toBeVisible();
   });
 });

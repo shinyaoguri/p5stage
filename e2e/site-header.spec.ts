@@ -19,6 +19,7 @@ const VIEWER = "e2e-user";
 /** ヘッダーを持つページ。 */
 const PAGES_WITH_HEADER = [
   "/",
+  "/explore",
   "/search?q=" + encodeURIComponent("公開スケッチ"),
   "/@e2e-author",
   "/tags/e2e-tag",
@@ -36,13 +37,17 @@ async function accountReady(page: Page): Promise<void> {
 
 test.describe("サイト共通のヘッダー", () => {
   for (const path of PAGES_WITH_HEADER) {
-    test(`${path} にロゴ・検索・作るが並ぶ`, async ({ page }) => {
+    test(`${path} にロゴ・作品を見る・検索・作るが並ぶ`, async ({ page }) => {
       await page.goto(path);
 
       const header = siteHeader(page);
       await expect(
         header.getByRole("link", { name: "p5stage" })
       ).toHaveAttribute("href", "/");
+      // フィードへの道 (#204)。トップが紹介ページになったので、一覧へはここから行く。
+      await expect(
+        header.getByRole("link", { name: "作品を見る", exact: true })
+      ).toHaveAttribute("href", "/explore");
       await expect(header.getByRole("searchbox")).toBeVisible();
       await expect(
         header.getByRole("link", { name: "スケッチを作る" })
@@ -51,6 +56,58 @@ test.describe("サイト共通のヘッダー", () => {
       await expect(page.getByRole("searchbox")).toHaveCount(1);
     });
   }
+
+  test("「作品を見る」でフィードへ行け、そこでは現在地の印が付く", async ({
+    page,
+  }) => {
+    await page.goto(SKETCH_PATH);
+
+    const explore = siteHeader(page).getByRole("link", {
+      name: "作品を見る",
+      exact: true,
+    });
+    await expect(explore).not.toHaveAttribute("aria-current", "page");
+
+    await explore.click();
+
+    await expect(page).toHaveURL("/explore");
+    await expect(
+      siteHeader(page).getByRole("link", { name: "作品を見る", exact: true })
+    ).toHaveAttribute("aria-current", "page");
+  });
+
+  test("狭い画面では 2 段に折り返し、横にはみ出さない", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/explore");
+    // いちばん幅を取るのは、ログインのボタンが描かれた後。
+    await accountReady(page);
+
+    const header = siteHeader(page);
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    // 1 段目はロゴと「作る」、2 段目は「作品を見る」と検索欄。
+    const top = async (name: "logo" | "create" | "explore" | "search") => {
+      const target = {
+        logo: header.getByRole("link", { name: "p5stage" }),
+        create: header.getByRole("link", { name: "スケッチを作る" }),
+        explore: header.getByRole("link", { name: "作品を見る", exact: true }),
+        search: header.getByRole("searchbox"),
+      }[name];
+      const box = await target.boundingBox();
+      if (box === null) throw new Error(`${name} が画面に出ていません`);
+      return box.y + box.height / 2;
+    };
+    const firstRow = await top("logo");
+    const secondRow = await top("search");
+    expect(secondRow).toBeGreaterThan(firstRow + 20);
+    expect(Math.abs((await top("create")) - firstRow)).toBeLessThan(12);
+    expect(Math.abs((await top("explore")) - secondRow)).toBeLessThan(12);
+  });
 
   test("エディタには載らない (自分の操作系を持つ)", async ({ page }) => {
     await page.goto("/edit");

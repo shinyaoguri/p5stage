@@ -2,8 +2,11 @@
 /**
  * サイト共通のヘッダー (UI 刷新 U-1 / #163)。
  *
- * 一覧と作品ページの上に置く (エディタは自分の操作系を持つので載せない)。
- * どのページからも「戻る・探す・作る・ログイン」が同じ場所でできるようにする。
+ * 紹介ページ・一覧・作品ページの上に置く (エディタは自分の操作系を持つので載せない)。
+ * どのページからも「戻る・見に行く・探す・作る・ログイン」が同じ場所でできるようにする。
+ *
+ * 「作品を見る」はフィード (`/explore`) への道 (#204)。トップが紹介ページになったので、
+ * 一覧へはここから 1 クリックで行けるようにしてある。
  *
  * **ログイン欄だけは中身を JS で描く** (`site-account.ts`)。ここに並ぶページは
  * 共有キャッシュに載るので、HTML に閲覧者ごとの違いを入れられない。
@@ -18,6 +21,10 @@ interface Props {
 }
 
 const { searchQuery = "", searchAutofocus = false } = Astro.props;
+
+/** フィードのパス。今いるページがここなら、リンクに印を付ける。 */
+const EXPLORE_PATH = "/explore";
+const onExplore = Astro.url.pathname === EXPLORE_PATH;
 ---
 
 <header class="site-header">
@@ -25,15 +32,24 @@ const { searchQuery = "", searchAutofocus = false } = Astro.props;
     <a class="site-logo" href="/">
       p5stage
     </a>
+    <nav class="site-nav" aria-label="サイト">
+      <a
+        class="site-nav-link"
+        href={EXPLORE_PATH}
+        aria-current={onExplore ? "page" : undefined}
+      >
+        作品を見る
+      </a>
+    </nav>
     <div class="site-search">
       <SearchForm query={searchQuery} autofocus={searchAutofocus} />
     </div>
-    <nav class="site-actions" aria-label="サイト">
+    <div class="site-actions">
       <a class="site-create" href="/edit">
         スケッチを作る
       </a>
       <div id="site-account" class="site-account"></div>
-    </nav>
+    </div>
   </div>
 </header>
 
@@ -56,7 +72,7 @@ const { searchQuery = "", searchAutofocus = false } = Astro.props;
 
   .site-header-inner {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
     gap: 0.75rem 1.5rem;
     align-items: center;
     max-width: var(--page-max-width);
@@ -70,6 +86,18 @@ const { searchQuery = "", searchAutofocus = false } = Astro.props;
     font-weight: 700;
     letter-spacing: 0.02em;
     text-decoration: none;
+  }
+
+  .site-nav-link {
+    color: inherit;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .site-nav-link:hover,
+  .site-nav-link[aria-current] {
+    color: var(--accent);
   }
 
   /* 検索欄は真ん中に置き、文章の幅で止める (YouTube の並び)。 */
@@ -142,18 +170,27 @@ const { searchQuery = "", searchAutofocus = false } = Astro.props;
     background: color-mix(in srgb, var(--muted) 20%, transparent);
   }
 
-  /* 狭い画面では検索欄を 2 段目へ下ろす。横に詰めると入力欄が数文字ぶんしか残らない。 */
-  @media (width < 40rem) {
+  /* 狭い画面では 2 段に分ける。1 段目はロゴと「作る・ログイン」、2 段目は
+     「作品を見る」と検索欄。横 1 列に詰めると入力欄が数文字ぶんしか残らず、
+     スマホ幅ではそもそも収まらない。 */
+  @media (width < 48rem) {
     .site-header-inner {
-      grid-template-columns: auto 1fr;
+      grid-template-columns: auto minmax(0, 1fr);
     }
 
     .site-actions {
+      grid-column: 2;
+      grid-row: 1;
       justify-self: end;
     }
 
+    .site-nav {
+      grid-column: 1;
+      grid-row: 2;
+    }
+
     .site-search {
-      grid-column: 1 / -1;
+      grid-column: 2;
       grid-row: 2;
       max-width: none;
     }

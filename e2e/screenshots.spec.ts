@@ -50,8 +50,11 @@ const SHOTS = [
   { file: "03-account-menu.png", caption: "アカウントメニュー" },
   { file: "04-settings.png", caption: "設定ドロワー" },
   { file: "05-sketch-page.png", caption: "作品ページ" },
-  { file: "06-home.png", caption: "トップ (1440)" },
-  { file: "07-home-narrow.png", caption: "トップ (390)" },
+  {
+    file: "06-home.png",
+    caption: "トップ — 紹介ページ (1440 — ヒーロー・特徴・新着の棚)",
+  },
+  { file: "07-home-narrow.png", caption: "トップ — 紹介ページ (390)" },
   {
     file: "08-admin.png",
     caption: "管理画面 (1280×800 — 1 画面に収める。スクロールなし)",
@@ -74,6 +77,11 @@ const SHOTS = [
   { file: "15-admin-narrow.png", caption: "管理画面 (390 — 縦に積む)" },
   { file: "16-not-found.png", caption: "404 ページ (1280)" },
   { file: "17-not-found-narrow.png", caption: "404 ページ (390 — 縦に積む)" },
+  { file: "18-explore.png", caption: "フィード /explore (1440)" },
+  {
+    file: "19-explore-narrow.png",
+    caption: "フィード /explore (390 — ヘッダーは 2 段)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -150,18 +158,42 @@ test.describe("画面の証跡 @shots", () => {
   });
 
   test("トップ @shots", async ({ page }) => {
-    // 広い画面で何列並ぶか、狭い画面でヘッダーがどう折り返すかを見る (#163)。
+    // 紹介ページ (#204)。ヒーローから新着の棚まで 1 枚で見たいので、ページ全体を撮る。
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await expect(
       page.locator("#site-account[data-ready='true']")
     ).toBeAttached();
+    // 見本が動き出すまで待つ (コードだけの枠を撮っても、動く姿が分からない)。
+    await expect(page.locator("#hero-stage")).toHaveAttribute(
+      "data-state",
+      "running"
+    );
     await settle(page);
-    await page.screenshot({ path: `${OUT}/06-home.png` });
+    await page.screenshot({ path: `${OUT}/06-home.png`, fullPage: true });
+
+    // 狭めると見本は画面の下へ押し出される。枠の大きさが変わるので描き直しを待つ。
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/07-home-narrow.png`,
+      fullPage: true,
+    });
+  });
+
+  test("フィード @shots", async ({ page }) => {
+    // 広い画面で何列並ぶか、狭い画面でヘッダーがどう折り返すかを見る (#163 / #204)。
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/explore");
+    await expect(
+      page.locator("#site-account[data-ready='true']")
+    ).toBeAttached();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/18-explore.png` });
 
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
-    await page.screenshot({ path: `${OUT}/07-home-narrow.png` });
+    await page.screenshot({ path: `${OUT}/19-explore-narrow.png` });
   });
 
   test("管理画面 @shots", async ({ page }) => {
