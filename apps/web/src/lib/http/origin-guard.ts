@@ -50,11 +50,16 @@ export function verifyRequestOrigin(
   return { ok: true };
 }
 
-/** 拒否をそのまま返せる形にする。理由は本文に出す (攻撃者に有用な情報は含まない)。 */
+/**
+ * 拒否をそのまま返せる形にする。理由は本文に出す (攻撃者に有用な情報は含まない)。
+ *
+ * `no-store` を付ける。API の断り (401・404) はどれも付けていて、ここだけが例外だった
+ * (#238)。全 API の出どころの検査がこれを返す。
+ */
 export function forbiddenResponse(verdict: OriginVerdict): Response | null {
   if (verdict.ok) return null;
   return Response.json(
     { error: "forbidden", reason: verdict.reason },
-    { status: 403 }
+    { status: 403, headers: { "Cache-Control": "no-store" } }
   );
 }
