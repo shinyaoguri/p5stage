@@ -73,7 +73,11 @@ describe("在席まわりの時間", () => {
   it("既定は 30 秒ごとの生存確認・90 秒で失効・60 秒ごとに見に起きる", () => {
     const timing = presenceTiming(undefined);
     expect(timing.pingMs).toBe(PRESENCE_PING_SECONDS * 1000);
-    expect(timing).toEqual({ pingMs: 30_000, staleMs: 90_000, sweepMs: 60_000 });
+    expect(timing).toEqual({
+      pingMs: 30_000,
+      staleMs: 90_000,
+      sweepMs: 60_000,
+    });
   });
 
   it("E2E の上書きは 3 つの時間を組のまま縮める", () => {
