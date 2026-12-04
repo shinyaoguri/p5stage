@@ -21,6 +21,33 @@ export const FAKE_VIEWER = {
 } as const;
 
 /**
+ * 2 人目のログインする利用者 (#201)。
+ *
+ * E2E はふつう全部が `FAKE_VIEWER` で並列に走る。**利用者ごとに数える状態**
+ * (いいねの頻度の上限など) を使い切るテストを同じ人で走らせると、並行するテストまで
+ * 断られる。そういうテストだけがこの人でログインする (`loginAsSecondViewer` —
+ * `helpers.ts`)。
+ *
+ * 偽 GitHub は認可画面への要求に付いた cookie (`FAKE_LOGIN_COOKIE`) でこの人を選ぶ。
+ * 本物の「GitHub 側で誰がログインしているか」に当たる。**Gist は持たない** —
+ * Gist の口はこの人のトークンを断る。
+ */
+export const FAKE_SECOND_VIEWER = {
+  id: 20250813,
+  login: "e2e-second",
+  avatarUrl: FAKE_VIEWER.avatarUrl,
+} as const;
+
+/**
+ * 偽 GitHub の認可画面が「誰でログインさせるか」を読む cookie。値は login。
+ *
+ * テストのブラウザ文脈が偽 GitHub のオリジンに置く (文脈はテストごとに使い捨てなので
+ * ほかのテストへ漏れない)。cookie はポートを区別しないので本体にも届くが、本体は
+ * 知らない cookie を読まない。
+ */
+export const FAKE_LOGIN_COOKIE = "fake_github_login";
+
+/**
  * 種の作品 (`e2e/seed.sql`) の作者。**ログインする人とは別人**。
  *
  * フォーク (Phase 4-3) が相手にするのは他人の Gist なので、偽 GitHub 側にも

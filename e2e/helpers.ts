@@ -8,6 +8,9 @@
 
 import { expect, type Frame, type Locator, type Page } from "@playwright/test";
 
+import { FAKE_LOGIN_COOKIE, FAKE_SECOND_VIEWER } from "./fake-github/viewer";
+import { FAKE_GITHUB_ORIGIN } from "./origins";
+
 /** ランナーが `srcdoc` で作るスケッチ文書の URL。 */
 const SKETCH_FRAME_URL = "about:srcdoc";
 
@@ -154,6 +157,25 @@ export async function login(page: Page): Promise<void> {
   await page.locator("#login-consent .account-consent-proceed").click();
 
   await expect(accountMenuToggle(page)).toBeVisible();
+}
+
+/**
+ * 2 人目の利用者 (`FAKE_SECOND_VIEWER`) でログインする (#201)。
+ *
+ * 利用者ごとに数える状態 (いいねの頻度の上限) を使い切るテストのためのもの。並列に
+ * 走るほかのテストの利用者 (`FAKE_VIEWER`) を巻き込まない。偽 GitHub は認可画面への
+ * 要求に付いた cookie で誰を通すかを決める。cookie はこのテストのブラウザ文脈にだけ
+ * 置かれる。
+ */
+export async function loginAsSecondViewer(page: Page): Promise<void> {
+  await page.context().addCookies([
+    {
+      name: FAKE_LOGIN_COOKIE,
+      value: FAKE_SECOND_VIEWER.login,
+      url: FAKE_GITHUB_ORIGIN,
+    },
+  ]);
+  await login(page);
 }
 
 /**
