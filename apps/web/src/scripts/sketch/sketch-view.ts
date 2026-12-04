@@ -20,6 +20,7 @@ import {
   type SketchFiles,
 } from "@p5stage/shared";
 
+import { viewerCountView } from "../../lib/live/viewers";
 import { initialFileName, orderedFileNames } from "../../lib/sketches/content";
 import { PreviewHost } from "../preview-host";
 
@@ -126,7 +127,7 @@ export class SketchView {
       revision: this.#root.dataset.revision ?? null,
       applyRevision: (revision) => this.#applyRevision(sketchId, revision),
       onState: (state) => this.#showState(state),
-      onBroadcast: (live) => this.#showBroadcast(live),
+      onBroadcast: (live, viewers) => this.#showBroadcast(live, viewers),
     });
   }
 
@@ -226,6 +227,8 @@ export class SketchView {
   /** 追従しているかを画面に出す。印は CSS が `data-live-state` から描く。 */
   #showState(state: LiveState): void {
     this.#root.dataset.liveState = state;
+    // 切れている間の数は古い。繋ぎ直せば DO が今の数を送ってくる。
+    if (state !== "live") this.#showViewers(null);
   }
 
   /**
@@ -238,8 +241,39 @@ export class SketchView {
    * 作品 (公開・凍結していない) にしか置かず、限定公開の作品ページもチャネルには
    * 繋ぐので、知らせ自体は届く。ここで公開範囲を判断し直さず、器の有無に従う。
    */
-  #showBroadcast(live: boolean): void {
+  #showBroadcast(live: boolean, viewers: number | null): void {
     if (this.#root.dataset.broadcasting === undefined) return;
     this.#root.dataset.broadcasting = live ? "1" : "0";
+    this.#showViewers(live ? viewers : null);
+  }
+
+  /**
+   * 今この作品を見ている数を「配信中」の印の中に出す (#205 第 4 段)。
+   *
+   * 器 (`.sketch-broadcast-viewers`) は「配信中」の印と同じ条件でしか置かれず、印ごと
+   * CSS が隠すので、配信が終われば数も見えなくなる。数はこのページを含む。
+   */
+  #showViewers(viewers: number | null): void {
+    const host = this.#root.querySelector<HTMLElement>(
+      ".sketch-broadcast-viewers"
+    );
+    if (host === null) return;
+
+    const view = viewerCountView(viewers, "viewer");
+    const count = host.querySelector<HTMLElement>(
+      ".sketch-broadcast-viewers-count"
+    );
+    host.hidden = view === null;
+    if (view === null) {
+      delete host.dataset.viewers;
+      host.removeAttribute("title");
+      host.removeAttribute("aria-label");
+      if (count !== null) count.textContent = "";
+      return;
+    }
+    host.dataset.viewers = String(viewers);
+    host.title = view.label;
+    host.setAttribute("aria-label", view.label);
+    if (count !== null) count.textContent = view.text;
   }
 }

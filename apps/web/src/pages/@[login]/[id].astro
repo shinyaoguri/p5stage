@@ -307,6 +307,24 @@ const notice = (() => {
           title="作者がいまエディタで書いています。保存のたびにこのページも進みます"
         >
           配信中
+          {/* 今見ている数 (#205 第 4 段)。HTML には数を載せない — 共有キャッシュで
+              古くなる値で、チャネルの知らせ (`sketch-view.ts`) が埋める。一覧の
+              カードには出さない (ADR 0037 の追記・ADR 0033 の決定 6) */}
+          <span class="sketch-broadcast-viewers" role="img" hidden>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+            <span class="sketch-broadcast-viewers-count"></span>
+          </span>
         </p>
       )}
       <h1>{sketch.title}</h1>
@@ -724,5 +742,28 @@ const notice = (() => {
     border-radius: 50%;
     background: var(--accent);
     content: "";
+  }
+
+  /* 今見ている数 (#205 第 4 段)。控えめに — 印の中に、細い区切りと目のアイコンと
+     数字だけ。大きなバッジにはしない (#205 の決めたこと (2))。 */
+  .sketch-broadcast-viewers {
+    display: inline-flex;
+    gap: 0.1875rem;
+    align-items: center;
+    margin-left: 0.125rem;
+    padding-left: 0.375rem;
+    border-left: 1px solid color-mix(in srgb, var(--bg) 40%, transparent);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* `display` を指定すると既定の `[hidden] { display: none }` に勝ってしまう。 */
+  .sketch-broadcast-viewers[hidden] {
+    display: none;
+  }
+
+  .sketch-broadcast-viewers svg {
+    width: 0.8125rem;
+    height: 0.8125rem;
   }
 </style>

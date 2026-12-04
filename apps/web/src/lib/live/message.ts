@@ -65,16 +65,40 @@ export function revisionNotice(revision: string): string {
  * 送るのは閲覧者が繋いだとき (その時点の姿) と、作者の出入りを突き合わせたとき。
  * 作品ページの HTML は共有キャッシュに載っていて最大 60 秒古く、開いたままのページは
  * 読み直さない限り変わらない。**繋いでいる閲覧者にはここで今の姿を渡す。**
+ *
+ * 配信中なら、今この作品に繋いでいる閲覧者の数 (`viewers`) も載せる (第 4 段 —
+ * ADR 0037 の追記)。作者の接続は数えない。配信中でなければ数は載せない (出す場所が無い)。
  */
 export interface BroadcastNotice {
   readonly type: "broadcast";
   readonly live: boolean;
+  /** 閲覧者の接続の数。配信中でないとき・読めないときは null。 */
+  readonly viewers: number | null;
 }
 
-/** 配る形に整える。 */
-export function broadcastNotice(live: boolean): string {
-  const notice: BroadcastNotice = { type: "broadcast", live };
+/**
+ * 配る形に整える。数は配信中のときだけ載せる。
+ *
+ * 限定公開の作品ページもチャネルには繋ぐ (版の追従のため)。配信中になるのは
+ * 公開作品だけなので、配信中でないときに数を載せないことで、限定公開の作品の
+ * 閲覧者数をどこにも流さない。
+ */
+export function broadcastNotice(
+  live: boolean,
+  viewers: number | null = null
+): string {
+  const notice: Omit<BroadcastNotice, "viewers"> & { viewers?: number } =
+    live && viewers !== null
+      ? { type: "broadcast", live, viewers }
+      : { type: "broadcast", live };
   return JSON.stringify(notice);
+}
+
+/** 閲覧者の数として読めるか。0 以上の整数だけ。 */
+function readViewers(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : null;
 }
 
 /** 閲覧側が受け取る知らせ。 */
@@ -98,13 +122,21 @@ export function parseLiveMessage(data: unknown): LiveMessage | null {
   }
 
   if (typeof value !== "object" || value === null) return null;
-  const { type, revision, live } = value as {
+  const { type, revision, live, viewers } = value as {
     type?: unknown;
     revision?: unknown;
     live?: unknown;
+    viewers?: unknown;
   };
   if (type === "broadcast") {
-    return typeof live === "boolean" ? { type: "broadcast", live } : null;
+    if (typeof live !== "boolean") return null;
+    // 数が壊れていても、配信中かどうかは伝える (数が出ないだけ)。配信中でなければ
+    // 数は意味を持たない。
+    return {
+      type: "broadcast",
+      live,
+      viewers: live ? readViewers(viewers) : null,
+    };
   }
   if (type !== "revision") return null;
   if (typeof revision !== "string" || !isRevisionSha(revision)) return null;

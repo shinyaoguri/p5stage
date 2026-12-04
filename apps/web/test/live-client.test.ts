@@ -311,7 +311,7 @@ describe("LiveClient", () => {
   });
 
   it("配信中かどうかの知らせを伝え、版の切り替えには回さない", async () => {
-    const broadcasts: boolean[] = [];
+    const broadcasts: [boolean, number | null][] = [];
     const applied: string[] = [];
     new LiveClient({
       sketchId: SKETCH_ID,
@@ -320,16 +320,22 @@ describe("LiveClient", () => {
         applied.push(next);
         return Promise.resolve();
       },
-      onBroadcast: (live) => broadcasts.push(live),
+      onBroadcast: (live, viewers) => broadcasts.push([live, viewers]),
     });
     socket().open();
 
     socket().receive(broadcastNotice(true));
+    // 配信中なら閲覧者の数も伝える (#205 第 4 段)。
+    socket().receive(broadcastNotice(true, 2));
     socket().receive(broadcastNotice(false));
     // 壊れた知らせは伝えない (「配信中」を読み違えない)。
     socket().receive(JSON.stringify({ type: "broadcast", live: "true" }));
 
-    expect(broadcasts).toEqual([true, false]);
+    expect(broadcasts).toEqual([
+      [true, null],
+      [true, 2],
+      [false, null],
+    ]);
     await settle();
     expect(applied).toEqual([]);
   });

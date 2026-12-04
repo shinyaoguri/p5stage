@@ -55,11 +55,51 @@ describe("parseLiveMessage", () => {
     expect(parseLiveMessage(broadcastNotice(true))).toEqual({
       type: "broadcast",
       live: true,
+      viewers: null,
     });
     expect(parseLiveMessage(broadcastNotice(false))).toEqual({
       type: "broadcast",
       live: false,
+      viewers: null,
     });
+  });
+
+  it("配信中なら閲覧者の数も読み取れる (0 も数)", () => {
+    expect(parseLiveMessage(broadcastNotice(true, 3))).toEqual({
+      type: "broadcast",
+      live: true,
+      viewers: 3,
+    });
+    // 作者のエディタは閲覧者が誰もいない 0 を受け取る。null と取り違えない。
+    expect(parseLiveMessage(broadcastNotice(true, 0))).toEqual({
+      type: "broadcast",
+      live: true,
+      viewers: 0,
+    });
+  });
+
+  it("配信中でなければ数を載せない (限定公開の作品の閲覧者数を流さない)", () => {
+    // 限定公開の作品ページもチャネルには繋ぐ。数を配るのは配信中だけ。
+    expect(JSON.parse(broadcastNotice(false, 5))).toEqual({
+      type: "broadcast",
+      live: false,
+    });
+    // 受け取る側も、配信中でない知らせの数は読まない。
+    expect(
+      parseLiveMessage(
+        JSON.stringify({ type: "broadcast", live: false, viewers: 5 })
+      )
+    ).toEqual({ type: "broadcast", live: false, viewers: null });
+  });
+
+  it("数が壊れていても、配信中かどうかは伝える (数だけ捨てる)", () => {
+    for (const viewers of [-1, 1.5, "3", null, Number.MAX_VALUE, true]) {
+      expect(
+        parseLiveMessage(
+          JSON.stringify({ type: "broadcast", live: true, viewers })
+        )
+      ).toEqual({ type: "broadcast", live: true, viewers: null });
+    }
   });
 
   it("配信中かどうかが真偽値でなければ捨てる", () => {

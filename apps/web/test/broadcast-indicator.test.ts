@@ -25,7 +25,32 @@ describe("broadcastIndicatorView", () => {
       hidden: true,
       active: false,
       label: "",
+      viewers: null,
     });
+  });
+
+  it("配信中は今見ている数を添え、文面でも読ませる (#205 第 4 段)", () => {
+    const view = broadcastIndicatorView("connected", 2);
+
+    expect(view.viewers).toBe("2");
+    expect(view.label).toMatch(/^配信中/);
+    expect(view.label).toContain("いま 2 人が見ています");
+  });
+
+  it("誰も見ていない (0 人) なら数を添えない", () => {
+    // 「0」を出し続けて、誰も来ていないことを毎回突きつけない。
+    expect(broadcastIndicatorView("connected", 0)).toEqual(
+      broadcastIndicatorView("connected")
+    );
+    expect(broadcastIndicatorView("connected", 0).viewers).toBeNull();
+  });
+
+  it("繋がっていない間は数を添えない (古い数を出さない)", () => {
+    for (const state of ["connecting", "refused", "off"] as const) {
+      const view = broadcastIndicatorView(state, 5);
+      expect(view.viewers).toBeNull();
+      expect(view.label).not.toContain("見ています");
+    }
   });
 
   it("繋いでいる最中・断られたときは、消さずに薄く出す", () => {

@@ -5,14 +5,16 @@
  * エディタで開いている間はここが繋ぎっぱなしにする。サーバ側 (Durable Object) が
  * その始まりと終わりを一覧用の印として D1 に書く。
  *
- * ここが持つのは「どの作品に繋ぐべきか」と、接続を保ち続ける段取りだけ。
- * 受け取るものは無い (版の知らせは流れてくるが、作者は自分の版を既に持っている)。
+ * ここが持つのは「どの作品に繋ぐべきか」と、接続を保ち続ける段取り。受け取るのは
+ * 今の閲覧者の数だけ (#205 第 4 段)。版の知らせも流れてくるが、作者は自分の版を
+ * 既に持っているので捨てる。
  */
 
 import {
   LIVE_BUSY_CODE,
   LIVE_ENDED_CODE,
   LIVE_PING,
+  parseLiveMessage,
 } from "../../lib/live/message";
 import { PRESENCE_PING_SECONDS } from "../../lib/live/presence";
 import type { Visibility } from "../../lib/sketches/sketch";
@@ -72,6 +74,12 @@ export interface AuthorPresenceOptions {
    */
   readonly pingIntervalMs: number;
   onState?(state: AuthorPresenceState): void;
+  /**
+   * 今この作品を見ている閲覧者の接続の数 (#205 第 4 段)。作者自身 (エディタ) は
+   * 数えない。繋がっている間、閲覧者の出入りのたびに届く。**繋がっていない間は
+   * null** (最後に届いた数は古いので出さない)。
+   */
+  onViewers?(viewers: number | null): void;
 }
 
 /**
@@ -147,6 +155,14 @@ export class AuthorPresence {
       this.#startPing(socket);
     });
 
+    socket.addEventListener("message", (event: MessageEvent) => {
+      if (this.#socket !== socket) return;
+      const message = parseLiveMessage(event.data);
+      // 生存確認の応答・版の知らせ・壊れた値は捨てる。
+      if (message?.type !== "broadcast") return;
+      this.#options.onViewers?.(message.live ? message.viewers : null);
+    });
+
     socket.addEventListener("close", (event: CloseEvent) => {
       if (this.#socket !== socket) return;
       this.#clearTimers();
@@ -204,6 +220,8 @@ export class AuthorPresence {
   }
 
   #emit(state: AuthorPresenceState): void {
+    // 繋がっていない間の数は古い。繋がれば DO が今の数を送ってくる。
+    if (state !== "connected") this.#options.onViewers?.(null);
     this.#options.onState?.(state);
   }
 }

@@ -16,7 +16,10 @@ import {
   LIVE_BUSY_CODE,
   LIVE_ENDED_CODE,
   LIVE_PING,
+  LIVE_PONG,
   LIVE_STALE_CODE,
+  broadcastNotice,
+  revisionNotice,
 } from "../src/lib/live/message";
 import { PRESENCE_PING_SECONDS } from "../src/lib/live/presence";
 import {
@@ -72,6 +75,10 @@ class FakeSocket {
     this.#emit("close", { code });
   }
 
+  receive(data: unknown): void {
+    this.#emit("message", { data });
+  }
+
   #emit(type: string, event: unknown): void {
     for (const handler of this.#listeners.get(type) ?? []) handler(event);
   }
@@ -83,13 +90,19 @@ function socket(): FakeSocket {
   return last;
 }
 
-function start(): { presence: AuthorPresence; states: AuthorPresenceState[] } {
+function start(): {
+  presence: AuthorPresence;
+  states: AuthorPresenceState[];
+  viewers: (number | null)[];
+} {
   const states: AuthorPresenceState[] = [];
+  const viewers: (number | null)[] = [];
   const presence = new AuthorPresence({
     pingIntervalMs: PING_MS,
     onState: (state) => states.push(state),
+    onViewers: (count) => viewers.push(count),
   });
-  return { presence, states };
+  return { presence, states, viewers };
 }
 
 beforeEach(() => {
@@ -293,5 +306,55 @@ describe("切れたとき", () => {
     presence.setTarget(SKETCH_ID);
     expect(FakeSocket.instances).toHaveLength(2);
     expect(states.at(-1)).toBe("connecting");
+  });
+});
+
+describe("閲覧者の数 (#205 第 4 段)", () => {
+  it("配信中の知らせから数を伝える (0 も数)", () => {
+    const { presence, viewers } = start();
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    viewers.length = 0;
+
+    socket().receive(broadcastNotice(true, 2));
+    socket().receive(broadcastNotice(true, 0));
+    expect(viewers).toEqual([2, 0]);
+  });
+
+  it("版の知らせ・生存確認の応答・壊れた値は数に回さない", () => {
+    const { presence, viewers } = start();
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    viewers.length = 0;
+
+    socket().receive(
+      revisionNotice("e2e1111111111111111111111111111111111111")
+    );
+    socket().receive(LIVE_PONG);
+    socket().receive("{");
+    expect(viewers).toEqual([]);
+  });
+
+  it("切れたら数を消す (繋がっていない間の数は古い)", () => {
+    const { presence, viewers } = start();
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    socket().receive(broadcastNotice(true, 3));
+
+    socket().drop(1006);
+    expect(viewers.at(-1)).toBeNull();
+  });
+
+  it("切り替えた後に古い接続から届いた数は捨てる", () => {
+    const { presence, viewers } = start();
+    presence.setTarget(SKETCH_ID);
+    const first = socket();
+    first.open();
+    presence.setTarget(OTHER_ID);
+    socket().open();
+    viewers.length = 0;
+
+    first.receive(broadcastNotice(true, 9));
+    expect(viewers).toEqual([]);
   });
 });

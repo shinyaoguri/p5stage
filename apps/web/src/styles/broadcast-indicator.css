@@ -10,9 +10,11 @@
 .broadcast-indicator {
   display: flex;
   flex: 0 0 auto;
+  gap: 0.25rem;
   justify-content: center;
   align-items: center;
-  width: var(--toolbar-btn-size);
+  /* 閲覧者の数を添えるときだけ横に伸びる。添えなければアイコンボタンと同じ幅。 */
+  min-width: var(--toolbar-btn-size);
   height: var(--toolbar-btn-size);
   /* 繋がっていない間 (接続中・断られた) は、ほかのアイコンの平常と同じ薄さ。 */
   color: rgb(255 255 255 / 0.3);
@@ -35,4 +37,26 @@
    アクセント (BaseLayout) と同じで、一覧の印の点と揃う。 */
 .broadcast-indicator.is-live {
   color: var(--accent);
+}
+
+/* 今この作品を見ている数 (#205 第 4 段)。控えめに — 小さな目のアイコンと数字だけで、
+   色は印より落とす (数を追わせない)。 */
+.broadcast-viewers {
+  display: inline-flex;
+  gap: 0.1875rem;
+  align-items: center;
+  padding-right: 0.375rem;
+  color: rgb(255 255 255 / 0.6);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.broadcast-viewers[hidden] {
+  display: none;
+}
+
+.broadcast-indicator .broadcast-viewers svg {
+  width: 0.8125rem;
+  height: 0.8125rem;
 }

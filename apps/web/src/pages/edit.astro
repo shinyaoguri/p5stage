@@ -783,6 +783,8 @@ const presencePingMs = presenceTiming(
         root.dataset.broadcast = state;
         broadcastIndicator.render(state);
       },
+      // 今この作品を見ている数 (#205 第 4 段)。印の横に小さく添える。
+      onViewers: (viewers) => broadcastIndicator.setViewers(viewers),
     });
     /**
      * 開いた作品の状態が揃ったか。**揃うまでは繋ぐ作品を決めない。**
