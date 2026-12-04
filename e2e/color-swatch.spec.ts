@@ -95,7 +95,9 @@ test.describe("色見本 (Issue #193)", () => {
     await expect.poll(() => sketchSource(page)).toBe("fill(20);");
 
     // 見本が打ち終えた中身で数え直されてから開く (打っている途中の見本を押すと、
-    // Monaco は古い場所の色でピッカーを開く)。
+    // Monaco は古い場所の色でピッカーを開く)。数え直す前は既定のテンプレートの見本が
+    // 残っているので、まず 1 つになるのを待つ (2 つあると toHaveCSS は待たずに落ちる)。
+    await expect(swatches(page)).toHaveCount(1);
     await expect(swatches(page)).toHaveCSS(
       "background-color",
       "rgb(20, 20, 20)"
