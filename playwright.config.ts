@@ -13,6 +13,10 @@ import {
   WEB_ORIGIN,
   WEB_PORT,
 } from "./e2e/origins";
+import {
+  FAKE_ACCOUNT_ID,
+  FAKE_ANALYTICS_TOKEN,
+} from "./e2e/fake-cloudflare/analytics";
 import { FAKE_VIEWER } from "./e2e/fake-github/viewer";
 import { assertE2ePortsAvailable } from "./e2e/port-occupancy";
 
@@ -260,10 +264,15 @@ export default defineConfig({
       // OAuth の値もここで渡す。GitHub の宛先は偽 GitHub (下の webServer) へ向けるので、
       // 素性の分かるダミーで足りる。手元の .dev.vars に依存させないため。
       //
+      // 閲覧数の集計 (#201 / ADR 0033) が叩く Analytics Engine の SQL API も、同じ
+      // 偽サーバへ向ける (`ANALYTICS_*`)。本番ではどれも Worker の secret で、
+      // 無ければ集計は何もせずに返る。ローカルの `wrangler dev` は書いた点を捨てるので、
+      // 数える元は `views.spec.ts` が偽サーバへ直に置く。
+      //
       // ビルドの後に `routes` を外す (下の STRIP_ROUTES)。付いたままだと
       // `wrangler dev` がその custom_domain をリクエスト URL のホストとして使い、
       // OAuth の `redirect_uri` が本番のドメインになって認可から戻れない。
-      command: `npm run build && ${PREPARE_WORKER} && npx wrangler d1 migrations apply p5stage --local --persist-to ${PERSIST_DIR} && ${SEED_COMMANDS} && npx wrangler dev --port ${WEB_PORT} --persist-to ${PERSIST_DIR} --test-scheduled --var PUBLIC_PREVIEW_ORIGIN:${PREVIEW_ORIGIN} --var PUBLIC_ASSETS_ORIGIN:${ASSETS_ORIGIN} --var ASSET_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var THUMBNAIL_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var GITHUB_CLIENT_ID:e2e-client-id --var GITHUB_CLIENT_SECRET:e2e-client-secret --var GITHUB_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var ADMIN_GITHUB_IDS:${FAKE_VIEWER.id} --inspector-port ${WEB_INSPECTOR_PORT}`,
+      command: `npm run build && ${PREPARE_WORKER} && npx wrangler d1 migrations apply p5stage --local --persist-to ${PERSIST_DIR} && ${SEED_COMMANDS} && npx wrangler dev --port ${WEB_PORT} --persist-to ${PERSIST_DIR} --test-scheduled --var PUBLIC_PREVIEW_ORIGIN:${PREVIEW_ORIGIN} --var PUBLIC_ASSETS_ORIGIN:${ASSETS_ORIGIN} --var ASSET_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var THUMBNAIL_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var GITHUB_CLIENT_ID:e2e-client-id --var GITHUB_CLIENT_SECRET:e2e-client-secret --var GITHUB_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var ADMIN_GITHUB_IDS:${FAKE_VIEWER.id} --var ANALYTICS_ACCOUNT_ID:${FAKE_ACCOUNT_ID} --var ANALYTICS_API_TOKEN:${FAKE_ANALYTICS_TOKEN} --var ANALYTICS_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --inspector-port ${WEB_INSPECTOR_PORT}`,
       cwd: appDir("web"),
       url: `${WEB_ORIGIN}/edit`,
       reuseExistingServer: !isCI,

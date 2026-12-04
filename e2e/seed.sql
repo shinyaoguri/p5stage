@@ -346,3 +346,18 @@ VALUES
 UPDATE sketches
    SET like_count = (SELECT COUNT(*) FROM sketch_reactions r
                       WHERE r.sketch_id = sketches.id AND r.kind = 'like');
+
+-- 閲覧数 (#201 / ADR 0033 の決定 6)。**他人の作品に、既に数がある状態**を置く。
+--
+-- 閲覧数は作者にだけ見せる。ログインできる偽利用者は 1 人だけなので、「他人の作品に
+-- 数があっても、自分には出ない・HTML にも API にも載らない」は種でしか作れない
+-- (`e2e/views.spec.ts`)。数は HTML に偶然現れない値にして、載っていないことを
+-- 文字列で確かめられるようにする。日付は Cron が畳み直さない古い日。
+INSERT OR REPLACE INTO sketch_daily_views (sketch_id, day, views)
+VALUES ('E2EPublicSketch0', '2026-01-01', 987654);
+
+-- 合計を行から数え直す (`views-store.ts` の RECOUNT と同じ式)。理由は上の `like_count` と
+-- 同じ — 作品の行を作り直すと `view_count` が 0 に戻る。
+UPDATE sketches
+   SET view_count = (SELECT COALESCE(SUM(v.views), 0) FROM sketch_daily_views v
+                      WHERE v.sketch_id = sketches.id);
