@@ -8,15 +8,27 @@
  * 本物の WebSocket が閉じた・黙ったときに印が倒れること。
  *
  * 観測は作品の API (`GET /api/sketches/:id` の `sketch.liveSince`) で行う。
- * 一覧・カードの印・エディタの表示は次の段で、この段では画面に出さない
- * (エディタは状態を `#editor-root[data-broadcast]` に出すだけ)。
+ *
+ * 第 2 段で画面の印が加わった (下の「配信中の印」)。エディタの操作列の印・一覧の
+ * カードの印・作品ページの印。**手元の wrangler dev には共有キャッシュが無い**ので、
+ * 本番なら最大 60 秒遅れる一覧の印も、ここでは読み直せばすぐ変わる。E2E が待つのは
+ * 閉じた知らせが届くまで (届かなければ失効まで) で、キャッシュの遅れは待たない。
  *
  * 生存確認の間隔は `LIVE_PRESENCE_PING_SECONDS` で縮めてある (playwright.config.ts)。
  */
 
-import { expect, test, type Page } from "@playwright/test";
-
 import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from "@playwright/test";
+
+import { FAKE_VIEWER } from "./fake-github/viewer";
+import {
+  gistLink,
   login,
   openEditor,
   openWorkMenu,
@@ -24,7 +36,7 @@ import {
   toasts,
   typeIntoEditor,
 } from "./helpers";
-import { WEB_ORIGIN } from "./origins";
+import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 
 /** 種として置いてある、**ログインする人とは別人**の公開作品 (e2e/seed.sql)。 */
 const FOREIGN_PUBLIC_ID = "E2EPublicSketch0";
@@ -285,5 +297,205 @@ test.describe("配信中 (作者の接続)", () => {
     await toggleVisibility(page, "限定公開にしました");
     expect(await liveSince(page, id)).toBeNull();
     await expect(broadcastState(page)).toHaveAttribute("data-broadcast", "off");
+  });
+});
+
+/** エディタの操作列の「配信中」の印 (`broadcast-indicator.ts`)。 */
+function editorBroadcastMark(page: Page) {
+  return page.locator("#broadcast-status");
+}
+
+/** 一覧のカード (検索の結果) にある、その作品の「配信中」の印。 */
+function cardLiveMark(page: Page, id: string) {
+  return page.locator(`a.card[href="/@${FAKE_VIEWER.login}/${id}"] .card-live`);
+}
+
+/** 作品ページの「配信中」の印。出ているかは `data-broadcasting` と CSS が決める。 */
+function pageLiveMark(page: Page) {
+  return page.locator(".sketch-broadcast");
+}
+
+/** 作品を検索で引く (名前は spec ごとに違うので、並列の保存に押し出されない)。 */
+async function openSearch(page: Page, title: string): Promise<void> {
+  await page.goto(`/search?q=${encodeURIComponent(title)}`);
+}
+
+/** ログインしていない閲覧者。 */
+async function anonymousContext(browser: Browser): Promise<BrowserContext> {
+  return browser.newContext({ baseURL: WEB_ORIGIN });
+}
+
+/** 作者が GitHub 側で Gist を消した状況を作る (ADR 0026 — flow.spec.ts と同じ)。 */
+async function deleteGistOnGitHub(
+  request: APIRequestContext,
+  gistId: string
+): Promise<void> {
+  const response = await request.delete(
+    `${FAKE_GITHUB_ORIGIN}/gists/${gistId}`,
+    { headers: { Authorization: "Basic e2e" } }
+  );
+  expect(response.status()).toBe(204);
+}
+
+test.describe("配信中の印 (エディタ・一覧のカード・作品ページ)", () => {
+  test("作者が公開作品を開いている間だけ、エディタ・カード・作品ページに出る", async ({
+    page,
+    context,
+    browser,
+  }, testInfo) => {
+    // 閉じた知らせが届かなかった場合は失効の道で倒れる。その待ちを 2 回ぶん足す
+    // (閉じる → 開き直す → もう一度閉じる)。
+    test.setTimeout(testInfo.timeout + END_TIMEOUT_MS * 2);
+
+    const title = "e2e-配信の印を見る";
+    const id = await savePublicSketch(page, title);
+
+    // エディタ: 繋がっている間は配信中として出る。
+    await expect(editorBroadcastMark(page)).toBeVisible();
+    await expect(editorBroadcastMark(page)).toHaveClass(/is-live/);
+    await expect(editorBroadcastMark(page)).toHaveAttribute(
+      "aria-label",
+      /^配信中/
+    );
+    await expect.poll(() => liveSince(page, id)).not.toBeNull();
+
+    const anonymous = await anonymousContext(browser);
+    try {
+      // 一覧のカード。
+      const list = await anonymous.newPage();
+      await openSearch(list, title);
+      await expect(cardLiveMark(list, id)).toBeVisible();
+
+      // 作品ページ。開いたままにして、作者の出入りを読み直さずに追う (チャネルの知らせ)。
+      const viewer = await anonymous.newPage();
+      await viewer.goto(`/@${FAKE_VIEWER.login}/${id}`);
+      await expect(viewer.locator(".sketch-page")).toHaveAttribute(
+        "data-live-state",
+        "live"
+      );
+      await expect(pageLiveMark(viewer)).toBeVisible();
+
+      // 作者がエディタを閉じる → 開いたままの作品ページから印が消える。
+      await page.close();
+      await expect(pageLiveMark(viewer)).toBeHidden({
+        timeout: END_TIMEOUT_MS,
+      });
+      // 一覧は読み直すと消えている (本番は共有キャッシュのぶん最大 60 秒遅れる)。
+      await expect
+        .poll(
+          async () => {
+            await openSearch(list, title);
+            return cardLiveMark(list, id).count();
+          },
+          { timeout: END_TIMEOUT_MS }
+        )
+        .toBe(0);
+
+      // 作者がもう一度開く → 開いたままの作品ページに印が戻る。
+      const editor = await context.newPage();
+      await editor.goto(`/edit?sketch=${id}`);
+      await expect(editorBroadcastMark(editor)).toHaveClass(/is-live/);
+      await expect(pageLiveMark(viewer)).toBeVisible();
+
+      const probe = await context.newPage();
+      await editor.close();
+      await expect
+        .poll(() => liveSince(probe, id), { timeout: END_TIMEOUT_MS })
+        .toBeNull();
+      await expect(pageLiveMark(viewer)).toBeHidden();
+    } finally {
+      await anonymous.close();
+    }
+  });
+
+  test("限定公開の作品では、エディタにも作品ページにも出ない", async ({
+    page,
+    browser,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await typeIntoEditor(
+      page,
+      "function setup(){ createCanvas(80,80); background(90); noLoop(); }"
+    );
+    const id = await saveNewSketch(page, "e2e-限定公開に印は無い", "unlisted");
+
+    await expect(broadcastState(page)).toHaveAttribute("data-broadcast", "off");
+    await expect(editorBroadcastMark(page)).toBeHidden();
+
+    const anonymous = await anonymousContext(browser);
+    try {
+      const viewer = await anonymous.newPage();
+      await viewer.goto(`/@${FAKE_VIEWER.login}/${id}`);
+      await expect(viewer.locator(".sketch-warning")).toBeVisible();
+      // 印の器そのものを置かない (チャネルの知らせが来ても出しようが無い)。
+      await expect(pageLiveMark(viewer)).toHaveCount(0);
+      await expect(viewer.locator(".sketch-page")).not.toHaveAttribute(
+        "data-broadcasting"
+      );
+    } finally {
+      await anonymous.close();
+    }
+
+    // 公開にすると印が出る (操作列の印は作品の状態を追う)。
+    await toggleVisibility(page, "公開にしました");
+    await expect(editorBroadcastMark(page)).toHaveClass(/is-live/);
+    // 限定公開へ戻すと消える。
+    await toggleVisibility(page, "限定公開にしました");
+    await expect(editorBroadcastMark(page)).toBeHidden();
+  });
+
+  test("凍結した作品をエディタで開いても、作者として繋ぎにいかない", async ({
+    page,
+    context,
+    request,
+  }) => {
+    // 開くときは保存済み → 凍結の順に状態が出る。間で繋ぐ作品を決めると、凍結した
+    // 作品に一瞬だけ繋いですぐ閉じる。作者の口へ張った接続をページの側で数える。
+    const id = await savePublicSketch(page, "e2e-凍結した作品は配信しない");
+    const gistId = ((await gistLink(page).getAttribute("href")) ?? "")
+      .split("/")
+      .pop();
+    expect(gistId).toBeTruthy();
+    await page.close();
+    await deleteGistOnGitHub(request, gistId ?? "");
+
+    const editor = await context.newPage();
+    await editor.addInitScript(() => {
+      const opened: string[] = [];
+      (globalThis as { __authorSockets?: string[] }).__authorSockets = opened;
+      const Native = globalThis.WebSocket;
+      globalThis.WebSocket = class extends Native {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(url, protocols);
+          if (String(url).includes("/live/author")) opened.push(String(url));
+        }
+      };
+    });
+
+    // 保存しようとして凍結に気付かせる (開き直すと、開いた時点で凍結と分かる)。
+    await editor.goto(`/edit?sketch=${id}`);
+    await typeIntoEditor(editor, "// 凍結に気付かせる");
+    await editor.locator("#save").click();
+    await expect(editor.locator("#frozen-banner")).toBeVisible();
+    await expect(broadcastState(editor)).toHaveAttribute(
+      "data-broadcast",
+      "off"
+    );
+
+    // ここからが本題。開いた時点で凍結と分かる作品。
+    await editor.reload();
+    await expect(editor.locator("#frozen-banner")).toBeVisible();
+    await expect(broadcastState(editor)).toHaveAttribute(
+      "data-broadcast",
+      "off"
+    );
+    await expect(editorBroadcastMark(editor)).toBeHidden();
+    expect(
+      await editor.evaluate(
+        () =>
+          (globalThis as { __authorSockets?: string[] }).__authorSockets ?? null
+      )
+    ).toEqual([]);
   });
 });
