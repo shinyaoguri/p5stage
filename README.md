@@ -169,6 +169,20 @@ secret を入れる前でも、デプロイも閲覧も Cron のほかの仕事�
 Analytics Engine に溜まり (保持は 3 か月)、入れた後の Cron が 1 回に 7 日分ずつさかのぼって畳む。
 作者に見える閲覧数が 0 のままになるだけ。
 
+### いいねの頻度の上限 (rate limiting binding)
+
+いいねを付ける・外す API は、利用者ごとに **60 秒に 20 回**までに抑える (ADR 0033 の
+決定 1 の補足)。数えるのは `wrangler.jsonc` の `ratelimits` (`LIKE_RATE_LIMITER`) で、
+secret もダッシュボードでの作業も要らない (この binding はダッシュボードに表示されない)。
+
+- 値を変えるときは `wrangler.jsonc` の `simple` を直してデプロイする。期間 (`period`) は
+  10 か 60 秒しか選べず、`Retry-After` の秒数 (`lib/sketches/like-rate-limit.ts`) と
+  揃える。上限 (`limit`) は E2E (`e2e/like-rate-limit.spec.ts`) にも同じ値がある
+- `namespace_id` はアカウント内で一意の整数。同じ値の binding は Worker をまたいで数を
+  共有するので、別の用途の制限を足すときは別の値にする
+- 数は Cloudflare の拠点ごとのおおよその値で、厳密な上限ではない。断った数はログに
+  出していない (429 の数は Workers の Observability で応答の状態から見る)
+
 ## ライセンス
 
 [AGPL-3.0](LICENSE)。公開に至った経緯とライセンス選択の理由は
