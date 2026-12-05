@@ -17,6 +17,7 @@ import {
 import { env } from "cloudflare:workers";
 
 import LocalTime from "../../components/LocalTime.astro";
+import SketchGrid from "../../components/SketchGrid.astro";
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import { configuredAssetsOrigin } from "../../lib/assets/delivery-origin";
 import { canBroadcast, showsLiveMark } from "../../lib/live/presence";
@@ -34,6 +35,7 @@ import {
   resolveSketchContent,
 } from "../../lib/sketches/delivery";
 import { isSketchId } from "../../lib/sketches/id";
+import { loadRelatedShelves } from "../../lib/sketches/related";
 import { listRevisions } from "../../lib/sketches/revision-log";
 import {
   listableGistId,
@@ -169,6 +171,13 @@ try {
   originError = error.message;
 }
 
+/**
+ * 関連作品 (UI 刷新 U-5)。見終えた人の次の行き先で、右の欄 (狭い画面では本文の下) に
+ * 並べる。**公開作品だけ**なので、限定公開の作品のページに出しても何も漏らさない。
+ * 3 つとも空なら欄ごと出さない。
+ */
+const related = await loadRelatedShelves(env.DB, sketch, assetsOrigin);
+
 // 限定公開の URL が共有キャッシュに載ると、ID を知らない相手にも届きうる。
 // 公開作品はエッジに載せる — 閲覧が伸びても Worker まで来る回数が増えない。
 Astro.response.headers.set(
@@ -276,7 +285,7 @@ const notice = (() => {
   image={thumbnailUrl}
 >
   <main
-    class="sketch-page"
+    class:list={["sketch-page", { "has-related": related.length > 0 }]}
     data-preview-origin={previewOrigin}
     data-assets-origin={assetsOrigin}
     data-active-file={activeFile}
@@ -289,199 +298,228 @@ const notice = (() => {
     data-frozen={frozen ? "1" : undefined}
     data-broadcasting={broadcastable ? (broadcasting ? "1" : "0") : undefined}
   >
-    <header class="sketch-header">
-      {/* 印を描くのは CSS で、条件は `data-broadcasting` (SSR が入れ、JS が上書きする) */}
-      {broadcastable && (
-        <p
-          class="sketch-broadcast"
-          title="作者がいまエディタで書いています。保存のたびにこのページも進みます"
-        >
-          配信中
-          {/* 今見ている数 (#205 第 4 段)。HTML には数を載せない — 共有キャッシュで
+    <div class="sketch-main">
+      {/* 実行面が本文の先頭 (UI 刷新 U-5)。キャンバスがこのページの主役 */}
+      {originError !== null ? (
+        <p class="sketch-notice">
+          実行環境のオリジン設定が不正です: {originError}
+        </p>
+      ) : (
+        notice !== null && <p class="sketch-notice">{notice}</p>
+      )}
+
+      {files !== null && originError === null && (
+        <div class="sketch-stage" id="stage" />
+      )}
+
+      <header class="sketch-header">
+        {/* 印を描くのは CSS で、条件は `data-broadcasting` (SSR が入れ、JS が上書きする) */}
+        {broadcastable && (
+          <p
+            class="sketch-broadcast"
+            title="作者がいまエディタで書いています。保存のたびにこのページも進みます"
+          >
+            配信中
+            {/* 今見ている数 (#205 第 4 段)。HTML には数を載せない — 共有キャッシュで
               古くなる値で、チャネルの知らせ (`sketch-view.ts`) が埋める。一覧の
               カードには出さない (ADR 0037 の追記・ADR 0033 の決定 6) */}
-          <span class="sketch-broadcast-viewers" role="img" hidden>
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-              <circle cx="12" cy="12" r="3"></circle>
-            </svg>
-            <span class="sketch-broadcast-viewers-count"></span>
+            <span class="sketch-broadcast-viewers" role="img" hidden>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              <span class="sketch-broadcast-viewers-count"></span>
+            </span>
+          </p>
+        )}
+        <h1>{sketch.title}</h1>
+        <p class="sketch-meta">
+          <a class="sketch-author" href={userPath(sketch.ownerLogin)}>
+            {sketch.ownerAvatarUrl !== null && (
+              <img
+                class="sketch-avatar"
+                src={sketch.ownerAvatarUrl}
+                alt=""
+                width="24"
+                height="24"
+                loading="lazy"
+              />
+            )}
+            {sketch.ownerLogin}
+          </a>
+          {/* 時刻は閲覧者のタイムゾーンで描き直す (#230 — このページも共有キャッシュに載る) */}
+          <span class="sketch-updated">
+            更新 <LocalTime value={sketch.updatedAt} />
           </span>
-        </p>
-      )}
-      <h1>{sketch.title}</h1>
-      <p class="sketch-meta">
-        <a class="sketch-author" href={userPath(sketch.ownerLogin)}>
-          {sketch.ownerAvatarUrl !== null && (
-            <img
-              class="sketch-avatar"
-              src={sketch.ownerAvatarUrl}
-              alt=""
-              width="24"
-              height="24"
-              loading="lazy"
-            />
-          )}
-          {sketch.ownerLogin}
-        </a>
-        {/* 時刻は閲覧者のタイムゾーンで描き直す (#230 — このページも共有キャッシュに載る) */}
-        <span class="sketch-updated">
-          更新 <LocalTime value={sketch.updatedAt} />
-        </span>
-        {/* 件数だけを載せる (誰に対しても同じ HTML — ADR 0033 の決定 2)。押せる
+          {/* 件数だけを載せる (誰に対しても同じ HTML — ADR 0033 の決定 2)。押せる
             ボタンへの差し替えは、ログインしていて作者でない人にだけ JS が行う */}
-        <span class="sketch-like" id="sketch-like">
-          ♡ いいね {sketch.likeCount}
-        </span>
-        {/* 閲覧数の置き場 (ADR 0033 の決定 6)。**数は載せない** — 作者にだけ見せる値で、
+          <span class="sketch-like" id="sketch-like">
+            ♡ いいね {sketch.likeCount}
+          </span>
+          {/* 閲覧数の置き場 (ADR 0033 の決定 6)。**数は載せない** — 作者にだけ見せる値で、
             この HTML は共有キャッシュ越しに全員へ配られる。作者だと分かったときだけ
             JS が no-store の API から引いて埋める */}
-        <span class="sketch-views" id="sketch-views" hidden></span>
-        {gistUrl !== null && (
-          <a href={gistUrl} target="_blank" rel="noopener noreferrer">
-            Gist
-          </a>
-        )}
-        {/* 追従できているときだけ出る。印を描くのは CSS で、条件は
+          <span class="sketch-views" id="sketch-views" hidden></span>
+          {gistUrl !== null && (
+            <a href={gistUrl} target="_blank" rel="noopener noreferrer">
+              Gist
+            </a>
+          )}
+          {/* 追従できているときだけ出る。印を描くのは CSS で、条件は
             `data-live-state`(JS が書く)。繋がる前・切れた後・混雑で断られたときは
             出ない — **閲覧そのものは何も変わらない**ので、失敗を言い立てない */}
-        {live && <span class="sketch-live">同期中</span>}
-      </p>
-      {sketch.description !== "" && (
-        <p class="sketch-description">{sketch.description}</p>
-      )}
-      {tags.length > 0 && (
-        <ul class="sketch-tags" aria-label="タグ">
-          {tags.map((tag) => (
-            <li>
-              <a href={tagPath(tag)}>{tag}</a>
-            </li>
-          ))}
-        </ul>
-      )}
-      {sketch.visibility === "unlisted" && (
-        <p class="sketch-warning">
-          限定公開 — この URL を知っている人は誰でも見られます
-          (非公開ではありません)。
+          {live && <span class="sketch-live">同期中</span>}
         </p>
-      )}
-      {frozen && (
-        <p class="sketch-frozen" role="status">
-          この作品の元になった Gist は GitHub
-          上で削除されました。この作品はこれ以上更新されません。
-        </p>
-      )}
-      {past !== null && (
-        <p class="sketch-past">
-          {/* 「。」の前に空白を入れない (改行を挟むと空白 1 つとして描かれる) */}
-          {past.kind === "ready" ? (
-            <span>
-              過去の版を見ています (<LocalTime value={past.createdAt} />{" "}
-              の写し)。
-            </span>
-          ) : (
-            "過去の版を見ています。"
-          )}
-          <a href={sketchPath(sketch.ownerLogin, sketch.id)}>最新の版へ</a>
-        </p>
-      )}
-      {sketch.forkedFromSketchId !== null && parent === null && (
-        // 派生元が削除された (墓石 — ADR 0026)。系譜は黙って消さず、消えたことだけ言う。
-        <p class="sketch-lineage">派生元の作品は削除されました</p>
-      )}
-      {parent !== null && (
-        <p class="sketch-lineage">
-          {parent.visibility === "public" ? (
-            <Fragment>
-              <a href={sketchPath(parent.ownerLogin, parent.id)}>
-                {parent.title}
-              </a>
-              {` (${parent.ownerLogin}) から派生`}
-            </Fragment>
-          ) : (
-            // 親の存在までは隠さない (子から辿れる事実なので) が、URL は出さない。
-            "限定公開の作品から派生"
-          )}
-        </p>
-      )}
-      {/* ログインしている人にだけ出る操作 (#43 / Phase 4-3)。**中身は JS が足す** —
+        {sketch.description !== "" && (
+          <p class="sketch-description">{sketch.description}</p>
+        )}
+        {tags.length > 0 && (
+          <ul class="sketch-tags" aria-label="タグ">
+            {tags.map((tag) => (
+              <li>
+                <a href={tagPath(tag)}>{tag}</a>
+              </li>
+            ))}
+          </ul>
+        )}
+        {sketch.visibility === "unlisted" && (
+          <p class="sketch-warning">
+            限定公開 — この URL を知っている人は誰でも見られます
+            (非公開ではありません)。
+          </p>
+        )}
+        {frozen && (
+          <p class="sketch-frozen" role="status">
+            この作品の元になった Gist は GitHub
+            上で削除されました。この作品はこれ以上更新されません。
+          </p>
+        )}
+        {past !== null && (
+          <p class="sketch-past">
+            {/* 「。」の前に空白を入れない (改行を挟むと空白 1 つとして描かれる) */}
+            {past.kind === "ready" ? (
+              <span>
+                過去の版を見ています (<LocalTime value={past.createdAt} />{" "}
+                の写し)。
+              </span>
+            ) : (
+              "過去の版を見ています。"
+            )}
+            <a href={sketchPath(sketch.ownerLogin, sketch.id)}>最新の版へ</a>
+          </p>
+        )}
+        {sketch.forkedFromSketchId !== null && parent === null && (
+          // 派生元が削除された (墓石 — ADR 0026)。系譜は黙って消さず、消えたことだけ言う。
+          <p class="sketch-lineage">派生元の作品は削除されました</p>
+        )}
+        {parent !== null && (
+          <p class="sketch-lineage">
+            {parent.visibility === "public" ? (
+              <Fragment>
+                <a href={sketchPath(parent.ownerLogin, parent.id)}>
+                  {parent.title}
+                </a>
+                {` (${parent.ownerLogin}) から派生`}
+              </Fragment>
+            ) : (
+              // 親の存在までは隠さない (子から辿れる事実なので) が、URL は出さない。
+              "限定公開の作品から派生"
+            )}
+          </p>
+        )}
+        {/* ログインしている人にだけ出る操作 (#43 / Phase 4-3)。**中身は JS が足す** —
           ここで出し分けると、その人向けの HTML がエッジキャッシュ越しに他人へ配られる */}
-      <div class="sketch-actions" id="sketch-actions"></div>
-    </header>
+        <div class="sketch-actions" id="sketch-actions"></div>
+      </header>
 
-    {originError !== null ? (
-      <p class="sketch-notice">
-        実行環境のオリジン設定が不正です: {originError}
-      </p>
-    ) : (
-      notice !== null && <p class="sketch-notice">{notice}</p>
-    )}
-
-    {files !== null && originError === null && (
-      <div class="sketch-stage" id="stage" />
-    )}
-
-    {files !== null && (
-      <section class="sketch-code">
-        <h2 class="sketch-code-heading">コード</h2>
-        {/* タブは JS が作る。中身は最初から DOM にあるので、JS 無しでも読める */}
-        <div class="sketch-tabs" id="sketch-tabs" />
-        {/* 中身は set:text で 1 要素に閉じる。子要素を挟むと整形が要素の間に
+      {files !== null && (
+        <section class="sketch-code">
+          <h2 class="sketch-code-heading">コード</h2>
+          {/* タブは JS が作る。中身は最初から DOM にあるので、JS 無しでも読める */}
+          <div class="sketch-tabs" id="sketch-tabs" />
+          {/* 中身は set:text で 1 要素に閉じる。子要素を挟むと整形が要素の間に
               改行を入れ、その空白がコードの一部として実行にも回ってしまう。
               set:text は値をエスケープするので、他者のコードを埋めても安全。 */}
-        {fileNames.map((name) => <pre
-          class="sketch-file"
-          data-file={name}
-          hidden={name !== activeFile}
-          set:text={files[name]}
-        ></pre>)}
-      </section>
-    )}
+          {fileNames.map((name) => <pre
+            class="sketch-file"
+            data-file={name}
+            hidden={name !== activeFile}
+            set:text={files[name]}
+          ></pre>)}
+        </section>
+      )}
 
-    {/* 版が 1 つしか無い作品に「履歴」は要らない (保存した直後がその状態)。 */}
-    {revisions.length > 1 && (
-      <section class="sketch-history">
-        <h2 class="sketch-history-heading">履歴</h2>
-        <p class="sketch-history-note">
-          p5stage が写しを持っている版です (Gist の全履歴ではありません)。
-        </p>
-        {/* ただのリンクなので JS 無しでも辿れる。 */}
-        <ol class="sketch-history-list">
-          {revisions.map((entry) => {
-            const isCurrent = entry.revision === sketch.currentRevision;
-            const viewing =
-              past === null ? isCurrent : entry.revision === past.revision;
-            return (
-              <li class="sketch-history-item">
-                <a
-                  href={
-                    isCurrent
-                      ? sketchPath(sketch.ownerLogin, sketch.id)
-                      : sketchRevisionPath(
-                          sketch.ownerLogin,
-                          sketch.id,
-                          entry.revision
-                        )
-                  }
-                  aria-current={viewing ? "true" : undefined}
-                >
-                  <LocalTime value={entry.createdAt} />
-                  <code>{entry.revision.slice(0, 7)}</code>
-                  {isCurrent && <span class="sketch-history-tag">最新</span>}
+      {/* 版が 1 つしか無い作品に「履歴」は要らない (保存した直後がその状態)。 */}
+      {revisions.length > 1 && (
+        <section class="sketch-history">
+          <h2 class="sketch-history-heading">履歴</h2>
+          <p class="sketch-history-note">
+            p5stage が写しを持っている版です (Gist の全履歴ではありません)。
+          </p>
+          {/* ただのリンクなので JS 無しでも辿れる。 */}
+          <ol class="sketch-history-list">
+            {revisions.map((entry) => {
+              const isCurrent = entry.revision === sketch.currentRevision;
+              const viewing =
+                past === null ? isCurrent : entry.revision === past.revision;
+              return (
+                <li class="sketch-history-item">
+                  <a
+                    href={
+                      isCurrent
+                        ? sketchPath(sketch.ownerLogin, sketch.id)
+                        : sketchRevisionPath(
+                            sketch.ownerLogin,
+                            sketch.id,
+                            entry.revision
+                          )
+                    }
+                    aria-current={viewing ? "true" : undefined}
+                  >
+                    <LocalTime value={entry.createdAt} />
+                    <code>{entry.revision.slice(0, 7)}</code>
+                    {isCurrent && <span class="sketch-history-tag">最新</span>}
+                  </a>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+    </div>
+
+    {related.length > 0 && (
+      <aside class="sketch-related" aria-labelledby="sketch-related-heading">
+        <h2 class="sketch-related-heading" id="sketch-related-heading">
+          関連作品
+        </h2>
+        {related.map((shelf) => (
+          <section class="related-shelf" data-related={shelf.kind}>
+            <div class="related-shelf-head">
+              <h3 class="related-shelf-heading">{shelf.heading}</h3>
+              {shelf.moreHref !== null && (
+                <a class="related-shelf-more" href={shelf.moreHref}>
+                  すべて見る
                 </a>
-              </li>
-            );
-          })}
-        </ol>
-      </section>
+              )}
+            </div>
+            {/* 作者の棚は見出しが作者を言っているので、カードには出さない */}
+            <SketchGrid
+              cards={shelf.cards}
+              showAuthor={shelf.kind !== "owner"}
+              rail
+            />
+          </section>
+        ))}
+      </aside>
     )}
   </main>
 </SiteLayout>
@@ -509,10 +547,60 @@ const notice = (() => {
 </script>
 
 <style>
+  /* 本文と関連作品の 2 カラム (UI 刷新 U-5)。幅は一覧と同じ上限と余白。狭い画面では
+     関連作品が本文の下に回る。 */
   .sketch-page {
-    max-width: 60rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.5rem;
+    max-width: var(--page-max-width);
     margin: 0 auto;
-    padding: 2rem 1.5rem 4rem;
+    padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  @media (width >= 64rem) {
+    .sketch-page.has-related {
+      grid-template-columns: minmax(0, 1fr) 22rem;
+    }
+  }
+
+  .sketch-header {
+    margin: 1.25rem 0 0;
+  }
+
+  .sketch-related-heading {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  .related-shelf {
+    margin: 1rem 0 0;
+  }
+
+  .related-shelf + .related-shelf {
+    margin-top: 1.75rem;
+  }
+
+  .related-shelf-head {
+    display: flex;
+    gap: 0.75rem;
+    align-items: baseline;
+    justify-content: space-between;
+    margin: 0 0 0.75rem;
+  }
+
+  .related-shelf-heading {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .related-shelf-more {
+    flex: none;
+    color: var(--accent);
+    font-size: 0.8125rem;
   }
 
   h1 {
@@ -611,7 +699,7 @@ const notice = (() => {
   }
 
   .sketch-notice {
-    margin: 1.5rem 0 0;
+    margin: 0;
     color: var(--muted);
   }
 
@@ -667,11 +755,15 @@ const notice = (() => {
     font-size: 0.75rem;
   }
 
-  /* 実行面。作品が縦横どちらでも収まるよう 16:10 の枠に収める。 */
+  /* 実行面。作品が縦横どちらでも収まるよう 16:10 の枠に収める。
+     幅は欄いっぱいだが、**画面の高さに収まる大きさ**を上限にする (U-5) — 広い画面で
+     キャンバスの下端が画面の外に出ると、見ながら操作できない。差し引く 8rem は
+     共通ヘッダーと上下の余白。 */
   .sketch-stage {
     position: relative;
     aspect-ratio: 16 / 10;
-    margin: 1.5rem 0 0;
+    width: min(100%, calc((100svh - 8rem) * 1.6));
+    margin: 0 auto;
     overflow: hidden;
     border-radius: 0.5rem;
     background: #000;

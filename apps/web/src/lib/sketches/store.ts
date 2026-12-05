@@ -985,6 +985,118 @@ export async function listPublicSketchesByTag(
   );
 }
 
+/**
+ * 作品ページの関連作品 (UI 刷新 U-5) の 3 つの棚を引く。
+ *
+ * どの棚も選定は `listPublicSketches` と同じ 3 条件 (公開・書き出し済み・凍結して
+ * いない)。**限定公開は出さない** — 作品ページは公開作品なら共有キャッシュで全員に
+ * 配る HTML で、限定公開の作品を並べれば「URL を知る人だけ」の前提が崩れる。
+ *
+ * 3 つの棚に同じ作品が 2 度出ないよう、**下の棚は上の棚に出うる作品を SQL で除く**:
+ *
+ * 1. 派生 — この作品から派生した作品 (`sketches_forked_from` 索引)
+ * 2. 同じ作者 — 自分と、自分の派生 (= 作者が自分の作品から作った写し) を除く
+ * 3. 同じタグ — 自分・同じ作者・自分の派生を除く。派生はタグを引き継ぐ (`copyTags`)
+ *    ので、除かないと派生の棚と同じ作品が並ぶ
+ *
+ * 件数で切ったせいで派生の棚からあふれた派生も、下の棚には出ない (派生であることが
+ * 関係の本体なので、別の理由で並べ直さない)。
+ */
+export async function listPublicDerivatives(
+  db: D1Database,
+  sketchId: string,
+  limit: number
+): Promise<SketchWithOwner[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${SKETCH_COLUMNS},
+              u.login AS owner_login, u.avatar_url AS owner_avatar_url
+         FROM sketches s
+         JOIN users u ON u.id = s.owner_id
+        WHERE s.forked_from_sketch_id = ?
+          AND s.visibility = 'public'
+          AND s.current_revision IS NOT NULL
+          AND s.gist_deleted_at IS NULL
+        ORDER BY s.updated_at DESC, s.id DESC
+        LIMIT ?`
+    )
+    .bind(sketchId, limit)
+    .all<SketchWithOwnerRow>();
+
+  return results.map(toSketchWithOwner);
+}
+
+/** 同じ作者の他の公開作品 (関連作品の 2 つ目の棚)。除くものは `listPublicDerivatives` を参照。 */
+export async function listOtherPublicSketchesByOwner(
+  db: D1Database,
+  ownerId: number,
+  sketchId: string,
+  limit: number
+): Promise<SketchWithOwner[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${SKETCH_COLUMNS},
+              u.login AS owner_login, u.avatar_url AS owner_avatar_url
+         FROM sketches s
+         JOIN users u ON u.id = s.owner_id
+        WHERE s.owner_id = ?
+          AND s.id <> ?
+          AND s.forked_from_sketch_id IS NOT ?
+          AND s.visibility = 'public'
+          AND s.current_revision IS NOT NULL
+          AND s.gist_deleted_at IS NULL
+        ORDER BY s.updated_at DESC, s.id DESC
+        LIMIT ?`
+    )
+    .bind(ownerId, sketchId, sketchId, limit)
+    .all<SketchWithOwnerRow>();
+
+  return results.map(toSketchWithOwner);
+}
+
+/**
+ * 自分のタグのどれかが付いた、他の作者の公開作品 (関連作品の 3 つ目の棚)。
+ * 除くものは `listPublicDerivatives` を参照。
+ *
+ * タグは作品ページに出ている全部を使う (どれか 1 つでも同じなら並べる)。**数えるのは
+ * 自分のタグだけ**で、自分が限定公開でもタグは作品ページに出ている値なので漏れはない。
+ *
+ * 読み方 (`EXPLAIN QUERY PLAN` で確かめた): 同じタグの作品の ID の集まりを
+ * `sketch_tags_tag` 索引で先に作り、公開作品を `sketches_public` の新しい順に読みながら
+ * 突き合わせて、件数に達したら止まる。同じタグの作品が古いほど読む行が増えるが、
+ * 公開作品の数の桁を超えない。重くなったら、タグ側から引いて並べ直す形に替える。
+ */
+export async function listPublicSketchesSharingTags(
+  db: D1Database,
+  sketchId: string,
+  ownerId: number,
+  limit: number
+): Promise<SketchWithOwner[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${SKETCH_COLUMNS},
+              u.login AS owner_login, u.avatar_url AS owner_avatar_url
+         FROM sketches s
+         JOIN users u ON u.id = s.owner_id
+        WHERE s.id IN (
+                SELECT t.sketch_id
+                  FROM sketch_tags t
+                 WHERE t.tag IN (SELECT tag FROM sketch_tags WHERE sketch_id = ?)
+              )
+          AND s.owner_id <> ?
+          AND s.forked_from_sketch_id IS NOT ?
+          AND s.visibility = 'public'
+          AND s.current_revision IS NOT NULL
+          AND s.gist_deleted_at IS NULL
+        ORDER BY s.updated_at DESC, s.id DESC
+        LIMIT ?`
+    )
+    .bind(sketchId, ownerId, sketchId, limit)
+    .all<SketchWithOwnerRow>();
+
+  return results.map(toSketchWithOwner);
+}
+
 /** よく使われているタグと、それが付いた公開作品の数。 */
 export interface PopularTag {
   readonly tag: string;

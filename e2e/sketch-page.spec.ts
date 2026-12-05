@@ -11,7 +11,7 @@
  * **このテストの間 Worker から GitHub へは出ていかない**。
  */
 
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 import { hasSketchCanvas } from "./helpers";
 
@@ -142,5 +142,101 @@ test.describe("作品ページ", () => {
     });
 
     expect(response.status()).toBe(404);
+  });
+});
+
+/**
+ * 関連作品 (UI 刷新 U-5)。種は e2e/seed.sql の `E2EKin…` (別の作者 `e2e-kin`)。
+ *
+ * どの棚も公開作品だけを出すこと・同じ作品を 2 つの棚に出さないことの細部は
+ * 単体テスト (`related-sketches.test.ts`) が固定する。ここで見るのは、作品ページに
+ * 3 つの棚が描かれ、限定公開が混ざらないことと、幅に応じた配置。
+ */
+test.describe("作品ページの関連作品", () => {
+  const shelf = (page: Page, kind: string) =>
+    page.locator(`.related-shelf[data-related="${kind}"]`);
+
+  test("この作品の派生が並び、限定公開の派生は出ない", async ({ page }) => {
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+
+    const derivatives = shelf(page, "derivatives");
+    await expect(derivatives.locator(".related-shelf-heading")).toHaveText(
+      "この作品の派生"
+    );
+    await expect(
+      derivatives.getByRole("link", { name: /E2E 関連の派生/ })
+    ).toHaveAttribute("href", "/@e2e-kin/E2EKinDerived001");
+    await expect(page.getByText("E2E 関連の限定派生")).toHaveCount(0);
+  });
+
+  test("同じ作者の他の作品が並び、自分と限定公開は出ない", async ({ page }) => {
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+
+    const owner = shelf(page, "owner");
+    await expect(owner.locator(".related-shelf-heading")).toHaveText(
+      `${AUTHOR} の他の作品`
+    );
+    await expect(
+      owner.getByRole("link", { name: /E2E アセットスケッチ/ })
+    ).toBeVisible();
+    await expect(
+      owner.getByRole("link", { name: /E2E 公開スケッチ/ })
+    ).toHaveCount(0);
+    await expect(page.getByText("E2E 限定公開スケッチ")).toHaveCount(0);
+  });
+
+  test("タグが同じ、他の作者の作品が並ぶ (派生は派生の棚にだけ出る)", async ({
+    page,
+  }) => {
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+
+    const tag = shelf(page, "tag");
+    await expect(
+      tag.getByRole("link", { name: /E2E 関連の同じタグ/ })
+    ).toBeVisible();
+    await expect(tag.getByRole("link", { name: /E2E 関連の派生/ })).toHaveCount(
+      0
+    );
+  });
+
+  test("限定公開の作品のページでも、並ぶのは公開作品だけ", async ({ page }) => {
+    await page.goto(`/@${AUTHOR}/${UNLISTED_ID}`);
+
+    // 同じ作者の公開の種は作者の棚に出る。限定公開の派生はどの棚にも出ない。
+    await expect(
+      shelf(page, "owner").getByRole("link", { name: /E2E 公開スケッチ/ })
+    ).toBeVisible();
+    await expect(page.getByText("E2E 関連の限定派生")).toHaveCount(0);
+  });
+
+  test("広い画面では本文の右に並び、実行面は画面の高さに収まる", async ({
+    page,
+  }) => {
+    // 横に広く縦に低い画面。幅いっぱいの 16:10 だと実行面の下端が画面の外に出る大きさで、
+    // 高さの上限が効いていることを見られる (1440x900 では上限に届かず見分けられない)。
+    await page.setViewportSize({ width: 1920, height: 700 });
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+
+    const main = await page.locator(".sketch-main").boundingBox();
+    const aside = await page.locator(".sketch-related").boundingBox();
+    const stage = await page.locator("#stage").boundingBox();
+    if (main === null || aside === null || stage === null)
+      throw new Error("本文・関連作品・実行面のどれかが描かれていません");
+
+    expect(aside.x).toBeGreaterThanOrEqual(main.x + main.width);
+    expect(aside.y).toBeLessThan(main.y + main.height);
+    expect(stage.y + stage.height).toBeLessThanOrEqual(700);
+  });
+
+  test("狭い画面では本文の下に回る", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+
+    const main = await page.locator(".sketch-main").boundingBox();
+    const aside = await page.locator(".sketch-related").boundingBox();
+    if (main === null || aside === null)
+      throw new Error("本文か関連作品が描かれていません");
+
+    expect(aside.y).toBeGreaterThanOrEqual(main.y + main.height);
   });
 });

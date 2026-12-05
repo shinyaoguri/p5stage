@@ -40,6 +40,13 @@ interface Props {
    * どの幅でも最後の行に端数が出ない。
    */
   shelf?: boolean;
+  /**
+   * 横長の小カードを縦 1 列に並べるか (作品ページの関連作品 — UI 刷新 U-5)。
+   *
+   * 絵を左・題と作者を右に置いて、細い欄に件数を詰める。狭い画面 (64rem 未満) では
+   * 欄が本文の下に回って幅が取れるので、普通のグリッドに戻す。
+   */
+  rail?: boolean;
 }
 
 const {
@@ -47,6 +54,7 @@ const {
   showAuthor = true,
   nextHref = null,
   shelf = false,
+  rail = false,
 } = Astro.props;
 
 /**
@@ -77,7 +85,10 @@ try {
   data-preview-origin={previewOrigin}
   data-assets-origin={assetsOrigin}
 >
-  <ul class:list={["grid", { "grid-shelf": shelf }]} data-infinite-items>
+  <ul
+    class:list={["grid", { "grid-shelf": shelf, "grid-rail": rail }]}
+    data-infinite-items
+  >
     {cards.map((card) => (
       <li>
         <a
@@ -178,6 +189,52 @@ try {
     .grid-shelf {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 1.25rem 1rem;
+    }
+  }
+
+  /* 関連作品の欄 (U-5)。狭い画面では本文の下に回るので、列を詰めたグリッドにする。 */
+  .grid-rail {
+    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+    gap: 1.25rem 1rem;
+  }
+
+  /* 広い画面では右の細い欄に、絵を左・文字を右に置いた横長のカードを縦に積む。 */
+  @media (width >= 64rem) {
+    .grid-rail {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.75rem;
+    }
+
+    .grid-rail .card {
+      display: grid;
+      grid-template-rows: auto 1fr;
+      grid-template-columns: 9rem minmax(0, 1fr);
+      column-gap: 0.75rem;
+    }
+
+    .grid-rail .thumb-box {
+      grid-row: 1 / span 2;
+    }
+
+    .grid-rail .card-title,
+    .grid-rail .card-meta {
+      grid-column: 2;
+    }
+
+    .grid-rail .card-title {
+      margin: 0;
+      font-size: 0.875rem;
+    }
+
+    .grid-rail .card-meta {
+      align-content: start;
+      font-size: 0.75rem;
+    }
+
+    .grid-rail .card-live {
+      top: 0.25rem;
+      left: 0.25rem;
+      font-size: 0.6875rem;
     }
   }
 
