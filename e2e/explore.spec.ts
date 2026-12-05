@@ -97,3 +97,109 @@ test.describe("フィード (/explore)", () => {
     await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
   });
 });
+
+test.describe("フィードの並びとタグのチップ (UI 刷新 U-4)", () => {
+  /** 種の群れ 30 件に付けたタグ (e2e/seed.sql)。いちばん多く使われている。 */
+  const CROWD_TAG = "e2e-群れのタグ";
+  /** 限定公開の種にだけ付いたタグ。 */
+  const UNLISTED_ONLY_TAG = "e2e-限定だけのタグ";
+
+  test("並びは新着・配信中・人気の 3 つで、今の並びに印が付く", async ({
+    page,
+  }) => {
+    await page.goto("/explore");
+
+    const sorts = page.getByRole("navigation", { name: "並び" });
+    await expect(sorts.getByRole("link")).toHaveText([
+      "新着",
+      "配信中",
+      "人気",
+    ]);
+    await expect(sorts.getByRole("link", { name: "新着" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
+    await expect(sorts.getByRole("link", { name: "配信中" })).toHaveAttribute(
+      "href",
+      "/explore?sort=live"
+    );
+  });
+
+  test("配信中の並びは公開作品の一覧として共有キャッシュに載り、続きのページは 404", async ({
+    page,
+  }) => {
+    const response = await page.goto("/explore?sort=live");
+    expect(response?.status()).toBe(200);
+    expect(response?.headers()["cache-control"]).toBe(
+      "public, max-age=0, s-maxage=60"
+    );
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      "href",
+      /\/explore\?sort=live$/
+    );
+
+    // ページ送りは無い。カーソルを付けた URL に 1 ページ目と同じ中身を返さない。
+    for (const query of [
+      "?sort=live&before=E2ECrowd00000024",
+      `?sort=live&before=1700000000000.E2ECrowd00000024`,
+      "?sort=live&before=",
+    ]) {
+      const paged = await page.request.get(`/explore${query}`);
+      expect(paged.status(), query).toBe(404);
+      expect(paged.headers()["cache-control"], query).toBe("no-store");
+    }
+  });
+
+  test("よく使われているタグがチップに並び、押すとタグ別の一覧へ進む", async ({
+    page,
+  }) => {
+    await page.goto("/explore");
+
+    const chips = page.getByRole("navigation", { name: "タグで絞り込む" });
+    const links = chips.getByRole("link");
+    // 先頭は「すべて」(今いる場所)、続いて使われている多い順。
+    await expect(links.first()).toHaveText("すべて");
+    await expect(links.first()).toHaveAttribute("aria-current", "page");
+    await expect(links.nth(1)).toHaveText(`#${CROWD_TAG}`);
+    // 限定公開にだけ付いたタグは並ばない (押した先が空になり、存在も漏らす)。
+    await expect(chips.getByText(UNLISTED_ONLY_TAG)).toHaveCount(0);
+
+    await links.nth(1).click();
+
+    await expect(page).toHaveURL(`/tags/${encodeURIComponent(CROWD_TAG)}`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(CROWD_TAG);
+    // タグ別の一覧でも同じ行が出て、今のタグに印が付く。「すべて」でフィードへ戻れる。
+    const here = page.getByRole("navigation", { name: "タグで絞り込む" });
+    await expect(
+      here.getByRole("link", { name: `#${CROWD_TAG}` })
+    ).toHaveAttribute("aria-current", "page");
+    await expect(here.getByRole("link", { name: "すべて" })).toHaveAttribute(
+      "href",
+      "/explore"
+    );
+    await expect(page.getByRole("link", { name: "E2E 群れ 01" })).toBeVisible();
+  });
+
+  test("配信中の並びの「すべて」は並びを変えない", async ({ page }) => {
+    await page.goto("/explore?sort=live");
+
+    await expect(
+      page
+        .getByRole("navigation", { name: "タグで絞り込む" })
+        .getByRole("link", { name: "すべて" })
+    ).toHaveAttribute("href", "/explore?sort=live");
+  });
+
+  test("上位に無いタグの一覧でも、そのタグがチップの行に出て印が付く", async ({
+    page,
+  }) => {
+    const tag = "e2e-まだ誰も付けていない";
+    await page.goto(`/tags/${encodeURIComponent(tag)}`);
+
+    await expect(
+      page
+        .getByRole("navigation", { name: "タグで絞り込む" })
+        .getByRole("link", { name: `#${tag}` })
+    ).toHaveAttribute("aria-current", "page");
+  });
+});

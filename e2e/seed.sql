@@ -154,7 +154,10 @@ INSERT INTO sketch_tags (sketch_id, tag, position)
 VALUES
   ('E2EPublicSketch0', 'e2e-tag', 0),
   ('E2EPublicSketch0', 'e2e-別のタグ', 1),
-  ('E2EUnlistedSkt01', 'e2e-tag', 0);
+  ('E2EUnlistedSkt01', 'e2e-tag', 0),
+  -- 限定公開の種にだけ付いたタグ。一覧のタグのチップの行 (UI 刷新 U-4) に
+  -- 並ばないことを確かめる (押した先が空になり、限定公開の作品があることも漏らす)。
+  ('E2EUnlistedSkt01', 'e2e-限定だけのタグ', 1);
 
 -- 新着一覧 (Phase 5) に出ない側の残り 2 状態。開いても中身が出ない作品は
 -- 一覧に見せない (`listPublicSketches`) — 未保存はまだ Gist へ書き出していない器、
@@ -304,6 +307,12 @@ SELECT
   'e2e1111111111111111111111111111111111111', '"e2e"',
   unixepoch() * 1000, NULL, NULL
 FROM crowd;
+
+-- 群れの全員に同じタグを 1 つ付ける (UI 刷新 U-4)。30 件ぶん付いたタグは、並列の
+-- spec がタグを付けても、タグのチップの行の先頭に必ず来る (`explore.spec.ts`)。
+DELETE FROM sketch_tags WHERE sketch_id LIKE 'E2ECrowd%';
+INSERT INTO sketch_tags (sketch_id, tag, position)
+SELECT id, 'e2e-群れのタグ', 0 FROM sketches WHERE id LIKE 'E2ECrowd%';
 
 -- どの作品からも引けない Gist の写し (#169 / ADR 0027)。**作品の行を置かない。**
 --

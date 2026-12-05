@@ -23,6 +23,7 @@ import { assetsOrigin } from "../lib/assets/delivery-origin";
 import { HERO_SKETCH_CODE, HERO_SKETCH_FILE } from "../lib/home/hero-sketch";
 import { loadLiveShelf } from "../lib/home/live-shelf";
 import { toSketchCards } from "../lib/sketches/card";
+import { exploreHref } from "../lib/sketches/explore-query";
 import { listPublicSketches } from "../lib/sketches/store";
 
 export const prerender = false;
@@ -166,8 +167,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 
     {/* 配信中の棚 (#205「いま作っています」)。ヒーローのすぐ下が、ライブコーディングを
         入口で見せる場所。0 件なら棚ごと出さない (空の棚で「誰もいない」を見せない)。
-        `/explore` には配信中だけの絞り込みが無いので、新着の棚のような続きへの道は
-        置かない (行き先が無い) */}
+        続きはフィードの配信中の並び (`/explore?sort=live` — UI 刷新 U-4) へ送る */}
     {liveCards !== null && (
       <section class="live-shelf" aria-labelledby="live-heading">
         <h2 id="live-heading">いま作っています</h2>
@@ -175,6 +175,11 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
           作者がいまエディタで書いている作品です。開くと、作者が動かし直すたびに画面が追従します。
         </p>
         <SketchGrid cards={liveCards} shelf />
+        <div class="actions latest-more">
+          <a class="secondary" href={exploreHref("live")}>
+            配信中の作品をすべて見る
+          </a>
+        </div>
       </section>
     )}
 

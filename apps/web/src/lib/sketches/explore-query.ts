@@ -1,10 +1,14 @@
 /**
  * フィード (`/explore`) の URL のクエリ — 並びとページ送りのカーソル (#201)。
  *
- * D1 にも DOM にも触らない純ロジック。並びは 2 つ。
+ * D1 にも DOM にも触らない純ロジック。並びは 3 つ。
  *
  * - **新着** (既定。`sort` 無し) — `updated_at DESC`。カーソルは `?before=<updatedAt>.<id>`
  *   (`page-cursor.ts` — UI 刷新 U-1)
+ * - **配信中** (`?sort=live` — UI 刷新 U-4) — 作者がいまエディタで開いている公開作品を、
+ *   配信が始まったのが新しい順に (#205 / ADR 0037)。**ページ送りは持たない** (カーソルを
+ *   付けたら invalid)。同時に配信している作品は 1 ページに収まる数を想定していて、
+ *   収まらなくなったら続きのページを足す
  * - **人気** (`?sort=trending`) — 日次 Cron が書く `trending_score` の高い順
  *   (ADR 0033 の決定 5)。カーソルは `?sort=trending&before=<id>`
  *
@@ -31,15 +35,19 @@ export const SORT_PARAM = "sort";
 /** 人気順の値。 */
 export const TRENDING_SORT = "trending";
 
+/** 配信中の値。 */
+export const LIVE_SORT = "live";
+
 /** フィードのパス。 */
 export const EXPLORE_PATH = "/explore";
 
 /** フィードの並び。 */
-export type ExploreSort = "latest" | "trending";
+export type ExploreSort = "latest" | "live" | "trending";
 
 /** URL から読んだフィードの状態。 */
 export type ExploreQuery =
   | { readonly sort: "latest"; readonly cursor: PageCursor | null }
+  | { readonly sort: "live" }
   | { readonly sort: "trending"; readonly after: string | null }
   | { readonly sort: "invalid" };
 
@@ -56,6 +64,13 @@ export function readExploreQuery(url: URL): ExploreQuery {
     };
   }
 
+  if (sort === LIVE_SORT) {
+    // 続きのページは無い。カーソルの付いた URL を 1 ページ目と同じ中身で返さない。
+    return url.searchParams.has(PAGE_CURSOR_PARAM)
+      ? { sort: "invalid" }
+      : { sort: "live" };
+  }
+
   if (sort !== TRENDING_SORT) return { sort: "invalid" };
 
   const before = url.searchParams.get(PAGE_CURSOR_PARAM);
@@ -67,9 +82,14 @@ export function readExploreQuery(url: URL): ExploreQuery {
 
 /** その並びの 1 ページ目の URL (パスとクエリ)。並びの切り替えのリンクに使う。 */
 export function exploreHref(sort: ExploreSort): string {
-  return sort === "trending"
-    ? `${EXPLORE_PATH}?${SORT_PARAM}=${TRENDING_SORT}`
-    : EXPLORE_PATH;
+  switch (sort) {
+    case "latest":
+      return EXPLORE_PATH;
+    case "live":
+      return `${EXPLORE_PATH}?${SORT_PARAM}=${LIVE_SORT}`;
+    case "trending":
+      return `${EXPLORE_PATH}?${SORT_PARAM}=${TRENDING_SORT}`;
+  }
 }
 
 /**

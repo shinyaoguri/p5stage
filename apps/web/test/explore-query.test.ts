@@ -57,18 +57,36 @@ describe("readExploreQuery", () => {
     expect(read("?sort=trending&before=short")).toEqual({ sort: "invalid" });
   });
 
+  it("sort=live は配信中の一覧 (U-4)", () => {
+    expect(read("?sort=live")).toEqual({ sort: "live" });
+  });
+
+  it("配信中にはページ送りが無い — カーソルを付けたら invalid", () => {
+    expect(read(`?sort=live&before=${ID}`)).toEqual({ sort: "invalid" });
+    expect(read(`?sort=live&before=1700000000000.${ID}`)).toEqual({
+      sort: "invalid",
+    });
+    expect(read("?sort=live&before=")).toEqual({ sort: "invalid" });
+  });
+
   it("知らない sort・空の sort・新着の名指しは invalid", () => {
     expect(read("?sort=popular")).toEqual({ sort: "invalid" });
     expect(read("?sort=")).toEqual({ sort: "invalid" });
     expect(read("?sort=latest")).toEqual({ sort: "invalid" });
     expect(read("?sort=TRENDING")).toEqual({ sort: "invalid" });
+    expect(read("?sort=LIVE")).toEqual({ sort: "invalid" });
   });
 });
 
 describe("exploreHref", () => {
-  it("新着は sort を付けず、人気は sort=trending", () => {
+  it("新着は sort を付けず、配信中は sort=live、人気は sort=trending", () => {
     expect(exploreHref("latest")).toBe("/explore");
+    expect(exploreHref("live")).toBe("/explore?sort=live");
     expect(exploreHref("trending")).toBe("/explore?sort=trending");
+    // 作った URL を読み直すと同じ並びになる。
+    expect(read(exploreHref("live").slice("/explore".length))).toEqual({
+      sort: "live",
+    });
   });
 });
 
