@@ -28,6 +28,7 @@ import {
   isThumbnailRejection,
   planThumbnailUpload,
   putThumbnail,
+  readUploadLayout,
   STALE_REVISION,
 } from "../../../../lib/sketches/thumbnail";
 
@@ -64,6 +65,11 @@ export const POST: APIRoute = async ({ request, params, url }) => {
   if (isThumbnailRejection(plan)) {
     return jsonError(plan.status, plan.code, plan.message);
   }
+  // 撮ったときの見え方 (ADR 0040)。絵と同じ文で台帳に書く。
+  const layout = readUploadLayout(url.searchParams.get("layout"));
+  if (isThumbnailRejection(layout)) {
+    return jsonError(layout.status, layout.code, layout.message);
+  }
 
   // 既にその版の絵がある。撮り直しても中身は変わらないので、書かずに終わる。
   if (sketch.thumbnailRevision === plan.revision) {
@@ -89,7 +95,8 @@ export const POST: APIRoute = async ({ request, params, url }) => {
     env.DB,
     sketch.id,
     auth.session.user.id,
-    plan.revision
+    plan.revision,
+    layout.layout
   );
 
   // 確かめてから書くまでの間に、別のタブの保存が版を進めていた (#215)。持ち主は

@@ -9,16 +9,48 @@
  * どれも実行の失敗ではないので、理由を添えて「撮れなかった」を返す。
  */
 
-import { THUMBNAIL_MIME, thumbnailSize } from "@p5stage/shared";
+import {
+  THUMBNAIL_MIME,
+  thumbnailLayout,
+  thumbnailSize,
+  type ThumbnailLayout,
+} from "@p5stage/shared";
 
 /** 撮影の結果。撮れなければ `image` は null で `reason` が入る。 */
 export interface CaptureResult {
   readonly image: Blob | null;
   readonly reason: string | null;
+  /** 撮ったときの見え方 (ADR 0040)。測れなければ null (絵は返す)。 */
+  readonly layout: ThumbnailLayout | null;
 }
 
 function failed(reason: string): CaptureResult {
-  return { image: null, reason };
+  return { image: null, reason, layout: null };
+}
+
+/**
+ * 撮った canvas の見え方を測る (UI 刷新 U-3 / ADR 0040)。測れなければ null。
+ *
+ * 一覧のカードでスケッチを動かすとき、**静止画と同じ見え方**にするための値。
+ * 文書の大きさは `innerWidth` / `innerHeight` (= p5 の `windowWidth` /
+ * `windowHeight`)、canvas の矩形は文書の左上からの CSS ピクセル (スクロールしていても
+ * 文書の中での位置にする)。`display: none` の canvas は大きさが 0 になり、null に倒れる。
+ */
+export function measureLayout(
+  doc: Document,
+  canvas: HTMLCanvasElement
+): ThumbnailLayout | null {
+  const view = doc.defaultView;
+  if (view === null) return null;
+  const rect = canvas.getBoundingClientRect();
+  return thumbnailLayout({
+    viewportWidth: view.innerWidth,
+    viewportHeight: view.innerHeight,
+    x: rect.left + view.scrollX,
+    y: rect.top + view.scrollY,
+    width: rect.width,
+    height: rect.height,
+  });
 }
 
 /**
@@ -76,6 +108,10 @@ export async function captureSketch(
   const context = target.getContext("2d");
   if (context === null) return failed("画像を組み立てられませんでした");
 
+  // 測るのは描き写す前。PNG にする間 (非同期) にスケッチが canvas を動かしても、
+  // 絵と見え方が別の瞬間のものにならないよう、同じ瞬間に揃える。
+  const layout = measureLayout(doc, source);
+
   try {
     context.drawImage(source, 0, 0, size.width, size.height);
     const image = await toPngBlob(target);
@@ -83,7 +119,7 @@ export async function captureSketch(
     // SecurityError になる。スケッチとしては正常なので、実行は何も変えない。
     return image === null
       ? failed("画像に変換できませんでした")
-      : { image, reason: null };
+      : { image, reason: null, layout };
   } catch {
     return failed(
       "canvas の中身を読み出せません (CORS 無しで読み込んだ画像がある可能性があります)"

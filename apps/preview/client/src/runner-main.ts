@@ -281,6 +281,7 @@ function main(): void {
             gen: message.gen,
             image: result.image,
             reason: result.reason,
+            layout: result.layout,
           });
         });
         return;

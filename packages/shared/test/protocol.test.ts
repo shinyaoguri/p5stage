@@ -271,7 +271,42 @@ describe("parseRunnerMessage", () => {
       parseRunnerMessage(
         envelope({ type: "thumbnail", gen: 4, image, reason: null })
       )
-    ).toEqual({ type: "thumbnail", gen: 4, image, reason: null });
+    ).toEqual({ type: "thumbnail", gen: 4, image, reason: null, layout: null });
+  });
+
+  it("thumbnail に添えた見え方を読み取る (ADR 0040)", () => {
+    const image = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+    const layout = {
+      viewport: { width: 800, height: 600 },
+      canvas: { x: 0, y: 0, width: 400, height: 400 },
+    };
+    expect(
+      parseRunnerMessage(
+        envelope({ type: "thumbnail", gen: 4, image, reason: null, layout })
+      )
+    ).toEqual({ type: "thumbnail", gen: 4, image, reason: null, layout });
+  });
+
+  it("読めない見え方は絵ごと捨てずに null に倒す", () => {
+    const image = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+    const parse = (layout: unknown) =>
+      parseRunnerMessage(
+        envelope({ type: "thumbnail", gen: 4, image, reason: null, layout })
+      );
+
+    expect(parse("800,600,0,0,400,400")).toMatchObject({ image, layout: null });
+    expect(
+      parse({
+        viewport: { width: 800.5, height: 600 },
+        canvas: { x: 0, y: 0, width: 400, height: 400 },
+      })
+    ).toMatchObject({ image, layout: null });
+    expect(
+      parse({
+        viewport: { width: 1e9, height: 600 },
+        canvas: { x: 0, y: 0, width: 400, height: 400 },
+      })
+    ).toMatchObject({ image, layout: null });
   });
 
   it("撮れなかった知らせを理由ごと読み取る", () => {
@@ -289,6 +324,7 @@ describe("parseRunnerMessage", () => {
       gen: 1,
       image: null,
       reason: "スケッチに canvas がありません",
+      layout: null,
     });
   });
 

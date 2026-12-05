@@ -172,6 +172,42 @@ test.describe("サムネイル", () => {
     await viewer.context().close();
   });
 
+  test("撮ったときの見え方が絵と一緒に残り、一覧のカードに渡る (ADR 0040)", async ({
+    page,
+    browser,
+  }) => {
+    await signedInEditor(page);
+    await runSketch(page, solidSketch("255,0,0"));
+
+    const upload = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        /\/api\/sketches\/[^/]+\/thumbnail\?/.test(request.url())
+    );
+    const title = `見え方の作品 ${Date.now()}`;
+    await saveNewSketch(page, title, "public");
+
+    // 寸法は画素ではなく CSS ピクセル (pixelDensity に左右されない)。文書の大きさは
+    // エディタの実行面の大きさなので、正の整数であることだけを見る。
+    const layout = new URL((await upload).url()).searchParams.get("layout");
+    expect(layout).toMatch(/^[1-9]\d*,[1-9]\d*,-?\d+,-?\d+,240,150$/);
+
+    // 台帳に残り、作者のページのカードが同じ値を持つ。
+    const viewer = await (await browser.newContext()).newPage();
+    const card = viewer.locator("a.card", { hasText: title });
+    await expect
+      .poll(
+        async () => {
+          await viewer.goto(`${WEB_ORIGIN}/@${FAKE_VIEWER.login}`);
+          return card.getAttribute("data-play-layout");
+        },
+        { message: "見え方がカードに出ません", timeout: 30_000 }
+      )
+      .toBe(layout);
+
+    await viewer.context().close();
+  });
+
   test("WEBGL のスケッチも撮れる", async ({ page, browser }) => {
     // WebGL の描画バッファは、既定では合成の後に捨てられる (読むと空になる)。
     // p5 が `preserveDrawingBuffer: true` で作っていることに乗っているので、

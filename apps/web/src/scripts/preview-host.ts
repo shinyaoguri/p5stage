@@ -17,12 +17,28 @@ import {
   type HostMessage,
   type RunnerShortcut,
   type SketchFiles,
+  type ThumbnailLayout,
   type TransitionRequest,
 } from "@p5stage/shared";
+
+/** 撮れた 1 枚絵と、撮ったときの見え方 (ADR 0019 / 0040)。 */
+export interface CapturedThumbnail {
+  readonly image: Blob;
+  /** 測れなかった・古いランナーなら null。 */
+  readonly layout: ThumbnailLayout | null;
+}
 
 export interface PreviewHostOptions {
   /** 実行環境のオリジン。本体と別であることは resolveOrigins で検証済みのものを渡す。 */
   readonly previewOrigin: string;
+  /**
+   * iframe の `allow` (Permissions Policy の委譲)。既定は {@link SKETCH_ALLOW}。
+   *
+   * 一覧のホバー再生 (ADR 0040) は空にする — 音 (`autoplay`) もカメラ・マイクも
+   * 委譲しない。マウスを乗せただけで音が鳴ったり、カメラの許可を求められたりしない
+   * ようにするため。
+   */
+  readonly allow?: string;
   /** スケッチのコンソール出力。 */
   onConsole?(level: ConsoleLevel, message: string, timestamp: number): void;
   /** 実行した世代が画面に出た。 */
@@ -62,7 +78,10 @@ export class PreviewHost {
   /** ランナーが ready を返す前に来た実行。つながった時点で流す。 */
   #pending: HostMessage | null = null;
   /** 答えを待っているサムネイルの要求 (世代 → 受け取り口)。 */
-  readonly #captures = new Map<number, (image: Blob | null) => void>();
+  readonly #captures = new Map<
+    number,
+    (captured: CapturedThumbnail | null) => void
+  >();
   /** 次の描画で送るマウスの位置 (本体の viewport 座標)。送る予約が無ければ null。 */
   #pointer: { readonly clientX: number; readonly clientY: number } | null =
     null;
@@ -75,7 +94,7 @@ export class PreviewHost {
     this.#frame.className = "preview-frame";
     this.#frame.title = "スケッチの実行結果";
     this.#frame.setAttribute("sandbox", SKETCH_SANDBOX);
-    this.#frame.setAttribute("allow", SKETCH_ALLOW);
+    this.#frame.setAttribute("allow", options.allow ?? SKETCH_ALLOW);
     this.#frame.src = new URL(RUNNER_PATH, this.#origin).href;
 
     window.addEventListener("message", this.#onMessage, {
@@ -116,6 +135,7 @@ export class PreviewHost {
 
   /**
    * 今出ている絵を PNG で受け取る。撮れなければ null (Phase 4-4 / ADR 0019)。
+   * 撮ったときの見え方 (ADR 0040) も一緒に受け取る。
    *
    * 撮るのは実行環境で、本体は画素に触れない。待ち切り・古いランナー・撮影の失敗は
    * すべて null に倒す — **サムネイルは飾りなので、呼び出し側に失敗の分岐を作らせない**。
@@ -123,12 +143,14 @@ export class PreviewHost {
    * 実行を待たせない (`#pending` に溜めない) のは、つながる前に撮った絵が存在しない
    * ため。溜めても、流れる頃には別の世代になっている。
    */
-  capture(timeoutMs: number = CAPTURE_TIMEOUT_MS): Promise<Blob | null> {
+  capture(
+    timeoutMs: number = CAPTURE_TIMEOUT_MS
+  ): Promise<CapturedThumbnail | null> {
     const target = this.#frame.contentWindow;
     if (!this.#ready || target === null) return Promise.resolve(null);
 
     const gen = this.#generation;
-    return new Promise<Blob | null>((resolve) => {
+    return new Promise<CapturedThumbnail | null>((resolve) => {
       const timer = setTimeout(() => {
         this.#captures.delete(gen);
         resolve(null);
@@ -136,10 +158,10 @@ export class PreviewHost {
 
       // 同じ世代で二度頼んだら、後の呼び出しに答えを渡す (前の待ちは null で閉じる)。
       this.#captures.get(gen)?.(null);
-      this.#captures.set(gen, (image) => {
+      this.#captures.set(gen, (captured) => {
         clearTimeout(timer);
         this.#captures.delete(gen);
-        resolve(image);
+        resolve(captured);
       });
 
       target.postMessage(
@@ -255,7 +277,11 @@ export class PreviewHost {
         return;
       case "thumbnail":
         // 待っていない世代の答えは捨てる (追い越された実行の絵)。
-        this.#captures.get(message.gen)?.(message.image);
+        this.#captures.get(message.gen)?.(
+          message.image === null
+            ? null
+            : { image: message.image, layout: message.layout }
+        );
         return;
       case "shortcut":
         // 送り主は上で確かめた (今のランナーの window)。動作の種類はパーサが絞った。

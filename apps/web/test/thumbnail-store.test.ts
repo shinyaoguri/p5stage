@@ -120,4 +120,35 @@ describe("setThumbnailRevision", () => {
     expect(await setThumbnailRevision(db, SKETCH, OWNER, REV1)).toBe(false);
     expect(thumbnailRevision()).toBeNull();
   });
+
+  it("見え方を絵と一緒に記し、読み戻せる (ADR 0040)", async () => {
+    const layout = {
+      viewport: { width: 800, height: 600 },
+      canvas: { x: 0, y: 0, width: 400, height: 400 },
+    };
+    expect(await setThumbnailRevision(db, SKETCH, OWNER, REV1, layout)).toBe(
+      true
+    );
+    expect((await getSketch(db, SKETCH))?.thumbnailLayout).toEqual(layout);
+  });
+
+  it("測れなかった新しい版の絵は、前の版の見え方を引き継がない", async () => {
+    const layout = {
+      viewport: { width: 800, height: 600 },
+      canvas: { x: 0, y: 0, width: 400, height: 400 },
+    };
+    await setThumbnailRevision(db, SKETCH, OWNER, REV1, layout);
+    await setCurrentRevision(db, SKETCH, REV2, null, 1);
+    expect(await setThumbnailRevision(db, SKETCH, OWNER, REV2, null)).toBe(
+      true
+    );
+    expect((await getSketch(db, SKETCH))?.thumbnailLayout).toBeNull();
+  });
+
+  it("台帳の値が読めなければ「測れていない」に倒す", async () => {
+    sqlite
+      .prepare("UPDATE sketches SET thumbnail_layout = ? WHERE id = ?")
+      .run("800,600,0,0,400", SKETCH);
+    expect((await getSketch(db, SKETCH))?.thumbnailLayout).toBeNull();
+  });
 });

@@ -33,6 +33,7 @@ function sketch(overrides: Partial<SketchWithOwner> = {}): SketchWithOwner {
     forkedFromSketchId: null,
     forkedFromRevision: null,
     thumbnailRevision: REVISION,
+    thumbnailLayout: null,
     gistPublic: false,
     likeCount: 0,
     liveSince: null,
@@ -98,5 +99,41 @@ describe("toSketchCards", () => {
 
     expect(card?.href).toBe("/@shinyaoguri/AbCdEfGhIjKlMnOp");
     expect(card?.thumbnailUrl).toBeNull();
+  });
+
+  it("公開作品は配信中の版を動かせる (U-3 / ADR 0040)", () => {
+    const [card] = toSketchCards([sketch()], ORIGIN);
+
+    expect(card?.playback).toEqual({
+      sketchId: "AbCdEfGhIjKlMnOp",
+      revision: REVISION,
+      layout: null,
+    });
+  });
+
+  it("撮ったときの見え方があれば添える", () => {
+    const [card] = toSketchCards(
+      [
+        sketch({
+          thumbnailLayout: {
+            viewport: { width: 800, height: 600 },
+            canvas: { x: 0, y: 0, width: 400, height: 400 },
+          },
+        }),
+      ],
+      ORIGIN
+    );
+
+    expect(card?.playback?.layout).toBe("800,600,0,0,400,400");
+  });
+
+  it("限定公開・未保存の作品は動かさない", () => {
+    const [unlisted, unsaved] = toSketchCards(
+      [sketch({ visibility: "unlisted" }), sketch({ currentRevision: null })],
+      ORIGIN
+    );
+
+    expect(unlisted?.playback).toBeNull();
+    expect(unsaved?.playback).toBeNull();
   });
 });
