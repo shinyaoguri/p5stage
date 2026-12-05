@@ -18,6 +18,6 @@ GITHUB_CLIENT_SECRET="ローカル用アプリの Client Secret"
 
 # 閲覧数の集計 (ADR 0033)。**ローカルでは要らない** — `wrangler dev` は Analytics Engine に
 # 書いた点を捨てるので、数える元が無い。未設定なら集計は何もせずに返る (本番では
-# `wrangler secret put` で入れる。README の「Worker の secret」)。
+# `wrangler secret put` で入れる。docs/operations.md の「Worker の secret」)。
 # ANALYTICS_ACCOUNT_ID="Cloudflare のアカウント ID"
 # ANALYTICS_API_TOKEN="Account Analytics の Read だけを持つ API トークン"

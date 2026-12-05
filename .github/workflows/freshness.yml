@@ -3,7 +3,7 @@
 #
 # PR の CI とは別建てにする。ここが見るのは「時間が経つと壊れる」種類のずれ (外部リンクの
 # 死活・番号を振り直した ADR 参照) で、PR 単体の diff には現れない。required check は
-# ci-gate 1 本に保つ方針 (README「マージ運用」) なので、この workflow は required にしない。
+# ci-gate 1 本に保つ方針 (docs/development.md「マージ運用」) なので、この workflow は required にしない。
 name: Freshness
 
 on:
@@ -39,7 +39,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
-          # localhost は README のコマンド表が案内する開発サーバ (`npm run dev` など)。
+          # localhost は docs/development.md のコマンド表が案内する開発サーバ (`npm run dev` など)。
           # ランナーからは当然繋がらず、毎週「接続拒否」を 3 件積むだけだった (#107)。
           # 見たいのは時間が経つと壊れる外部リンクなので、ループバックは対象から外す。
           args: --no-progress --exclude-loopback './**/*.md'

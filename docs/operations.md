@@ -1,0 +1,86 @@
+# デプロイと運用
+
+本番 (Cloudflare Workers) へのデプロイと、Worker に入れる設定。手元の開発は
+[development.md](development.md) を参照。
+
+## デプロイの流れ
+
+main への push で GitHub Actions が Cloudflare Workers へデプロイする。PR では
+`wrangler versions upload` で確認用 URL を発行し、PR にコメントする。
+
+必要な設定 (未設定の間はデプロイ / プレビューをスキップする。CI は落とさない)。
+
+| 種別 | 名前 | 用途 |
+|---|---|---|
+| secret | `CLOUDFLARE_API_TOKEN` | デプロイ・アップロード・D1 のマイグレーション適用 (**Account / D1 / Edit** の権限が要る。無いと migration だけ警告付きでスキップされ、認証が本番で動かない) |
+| secret | `CLOUDFLARE_ACCOUNT_ID` | 同上 |
+| variable | `CLOUDFLARE_WORKERS_SUBDOMAIN` | プレビュー URL の組み立て (`<alias>-<worker 名>.<subdomain>.workers.dev`)。公開 URL の一部なので secret ではなく variable |
+
+PR プレビューは `--preview-alias pr-<番号>` で PR ごとに固定の URL を使い、
+`--var` で両者のオリジンを互いのプレビュー URL に差し替える。本番オリジンのままだと
+実行 iframe が `frame-ancestors` に弾かれて動かないため (ADR 0007)。
+
+プレビュー URL は Cloudflare 側でオプトインが要る。独自ドメインを `routes` で宣言すると
+`workers_dev` が false と推論され、既定ではプレビュー URL も発行されないので、
+両 `wrangler.jsonc` に `preview_urls: true` を明示している。この設定はダッシュボードで
+切り替えても次のデプロイで設定ファイルの値に戻るため、設定ファイル側が正本になる。
+
+独自ドメインは各 `wrangler.jsonc` の `routes` に `custom_domain: true` で宣言してあり、
+DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。ダッシュボードでの手作業は要らない
+(ゾーン `p5stage.org` が Cloudflare にあることが前提)。
+
+## Worker の secret
+
+`wrangler.jsonc` に書けない値は、本体の Worker (`p5stage-web`) の secret として入れる。
+一度入れればデプロイをまたいで残る。
+
+| 名前 | 用途 | 無いとき |
+|---|---|---|
+| `GITHUB_CLIENT_SECRET` | GitHub OAuth App の Client Secret (ADR 0009) | ログインできない |
+| `ANALYTICS_ACCOUNT_ID` | 閲覧数の集計が叩く Analytics Engine の SQL API のアカウント ID (ADR 0033) | 閲覧数が増えない (下記) |
+| `ANALYTICS_API_TOKEN` | 同じく API トークン。権限は **Account / Account Analytics / Read** だけ | 同上 |
+
+閲覧数 (ADR 0033) は、作品ページの知らせを Workers Analytics Engine に書き、日次の Cron が
+SQL API で数えて D1 へ畳む。書く側はバインディング (`wrangler.jsonc` の
+`analytics_engine_datasets`) だけで動き、データセットは最初の書き込みで作られる。
+**数える側だけが下の 2 つの secret を要る。**
+
+1. Cloudflare のダッシュボードで API トークンを作る (My Profile → API Tokens → Create Token →
+   Create Custom Token)。権限は **Account / Account Analytics / Read** の 1 つだけ、
+   Account Resources は p5stage のアカウントに絞る。デプロイ用の `CLOUDFLARE_API_TOKEN` とは
+   別のトークンにする (Worker に置くので、読むだけの権限に留める)
+2. secret を入れる (値は聞かれてから貼る。コマンドの引数に書かない)
+
+   ```bash
+   npx wrangler secret put ANALYTICS_ACCOUNT_ID --cwd apps/web
+   npx wrangler secret put ANALYTICS_API_TOKEN --cwd apps/web
+   ```
+
+3. 次の Cron (毎日 04:17 UTC = 13:17 JST) の後、ログ (Workers Logs) に
+   `view-fold {"skipped":false,"days":[…]}` が出ていれば畳めている。`view-fold skipped` は
+   secret が読めていない、`view-fold: SQL API が 403 を返しました` はトークンの権限か
+   アカウント ID が違う
+
+secret を入れる前でも、デプロイも閲覧も Cron のほかの仕事も止まらない。その間の知らせは
+Analytics Engine に溜まり (保持は 3 か月)、入れた後の Cron が 1 回に 7 日分ずつさかのぼって畳む。
+作者に見える閲覧数が 0 のままになるだけ。
+
+## いいねの頻度の上限 (rate limiting binding)
+
+いいねを付ける・外す API は、利用者ごとに **60 秒に 20 回**までに抑える (ADR 0033 の
+決定 1 の補足)。数えるのは `wrangler.jsonc` の `ratelimits` (`LIKE_RATE_LIMITER`) で、
+secret もダッシュボードでの作業も要らない (この binding はダッシュボードに表示されない)。
+
+- 値を変えるときは `wrangler.jsonc` の `simple` を直してデプロイする。期間 (`period`) は
+  10 か 60 秒しか選べず、`Retry-After` の秒数 (`lib/sketches/like-rate-limit.ts`) と
+  揃える。上限 (`limit`) は E2E (`e2e/like-rate-limit.spec.ts`) にも同じ値がある
+- `namespace_id` はアカウント内で一意の整数。同じ値の binding は Worker をまたいで数を
+  共有するので、別の用途の制限を足すときは別の値にする
+- 数は Cloudflare の拠点ごとのおおよその値で、厳密な上限ではない。断った数はログに
+  出していない (429 の数は Workers の Observability で応答の状態から見る)
+
+
+## ソースの公開 (AGPL 13 条)
+
+AGPL 13 条により、ネットワーク越しに利用させる場合はソースの入手経路を示す必要がある。
+サイト共通のフッターを作るとき (Phase 5-6) にこのリポジトリへのリンクを含める。
