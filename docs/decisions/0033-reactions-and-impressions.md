@@ -296,6 +296,24 @@ D1 には触れない。AE への書き込みは応答を待たないので、be
   `wrangler dev` での振る舞いと使えるプランが文書に無い。集計の口は `view-fold.ts` の
   1 か所なので、条件が分かれば後から替えられる
 
+  **追記 (#235)。** Wrangler 4.169.0 で実際に確かめ、上の判断を保った。
+
+  - **ローカルに模擬が無く、`wrangler dev` が常に本番アカウントへ繋ぐ。** `remote` を
+    書かなくても `false` にしても remote proxy を張り、資格情報が無い環境
+    (CI・未ログインの手元) では **`wrangler dev` 自体が起動に失敗する**。binding を
+    `wrangler.jsonc` に足すだけで E2E と全員の手元が壊れ、ログイン済みの手元では
+    開発中の Worker が本番の点を読む
+  - **SQL の方言が REST の SQL API と違う。** データセットは
+    `events.analyticsEngine."<名前>"` と書き、間引きの列は `_sample_interval` ではなく
+    `sampleInterval`。`buildViewQuery` も偽の SQL API の読み取りも書き直しになる
+  - **存在しないデータセットでもエラーにならず空を返す。** 名前の誤りが「閲覧 0」に
+    見え、REST のように失敗として止まれない
+  - 応答は `{ data, rows, statistics }` (REST の `FORMAT JSON` の `meta` は無い)。失敗は
+    `retryable` を持つ例外で投げられる
+
+  乗り換えを考え直すのは、miniflare にローカルの模擬 (か、資格情報なしで起動できる
+  `remote: false`) が入ったとき
+
 ## 影響
 
 - migration が増える (`sketch_reactions`・`sketches.like_count`・`view_count`・
