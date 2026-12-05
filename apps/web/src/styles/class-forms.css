@@ -1,0 +1,80 @@
+/*
+ * クラス (#207) の画面のフォーム。一覧 (/classes)・クラスページ (/c/[id])・
+ * 招待ページで同じ見た目にする。
+ */
+
+.class-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.class-form label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.class-form input,
+.class-form textarea,
+.class-invite-url {
+  padding: 0.5rem 0.625rem;
+  border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
+  border-radius: 0.375rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+}
+
+.class-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.class-button {
+  padding: 0.4375rem 1.25rem;
+  border: 1px solid transparent;
+  border-radius: 0.375rem;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* 主でない操作 (コピー・作り直し)。枠だけにして、主の操作と見分ける。 */
+.class-button-secondary {
+  border-color: color-mix(in srgb, var(--muted) 40%, transparent);
+  background: transparent;
+  color: inherit;
+}
+
+.class-button-secondary:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.class-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.class-status {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.class-status:empty {
+  display: none;
+}
+
+/* 失敗は色だけに頼らず、太字でも区別する。 */
+.class-status[data-kind="error"] {
+  color: var(--accent);
+  font-weight: 600;
+}

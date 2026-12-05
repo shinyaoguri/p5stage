@@ -8,6 +8,7 @@
  * 引けなければ何も出さない。ヘッダーのログイン欄が欠けても閲覧は壊れない。
  */
 
+import { CLASSES_PATH } from "../../lib/classes/paths";
 import { LIKES_PATH, userPath } from "../../lib/sketches/content";
 import { buildConsentDialog } from "../auth/consent-dialog";
 import { DropdownMenu, makeMenuItem, makeMenuLink } from "./menu";
@@ -60,7 +61,7 @@ export class SiteAccount {
     for (const node of [button, consent]) this.#host.appendChild(node);
   }
 
-  /** ログイン中: アバターから開くメニューに、自分のページ・いいねした作品・ログアウト。 */
+  /** ログイン中: アバターから開くメニューに、自分のページ・いいねした作品・クラス・ログアウト。 */
   #renderViewer(viewer: Viewer): void {
     const toggle = document.createElement("button");
     toggle.type = "button";
@@ -105,13 +106,21 @@ export class SiteAccount {
     likes.removeAttribute("target");
     likes.removeAttribute("rel");
 
+    // 自分のクラス (#207)。中身はセッションの本人で引くので、これも誰でも同じ URL。
+    const classes = makeMenuLink({ label: "クラス", icon: "school" });
+    classes.href = CLASSES_PATH;
+    classes.removeAttribute("target");
+    classes.removeAttribute("rel");
+
     const logout = makeMenuItem({
       label: "ログアウト",
       icon: "logout",
       onClick: () => void this.#logout(),
     });
 
-    for (const node of [who, mine, likes, logout]) menu.body.appendChild(node);
+    for (const node of [who, mine, likes, classes, logout]) {
+      menu.body.appendChild(node);
+    }
   }
 
   async #logout(): Promise<void> {

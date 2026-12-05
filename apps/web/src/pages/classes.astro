@@ -1,0 +1,214 @@
+---
+/**
+ * 自分のクラスの一覧と、クラスの作成 (#207 / ADR 0035)。
+ *
+ * 教えているクラスと参加しているクラスを分けて並べる。どちらも本人にしか意味が
+ * ないので、引く鍵はセッションの本人だけ (いいねした作品 `/likes` と同じ作り)。
+ * 人ごとに中身が変わるので、どの応答も共有キャッシュに載せない (`private, no-store`)。
+ *
+ * 入口はヘッダーのアカウントメニュー (`site-account.ts`)。
+ */
+import { env } from "cloudflare:workers";
+
+import SiteLayout from "../layouts/SiteLayout.astro";
+import "../styles/class-forms.css";
+import type { Class } from "../lib/classes/class";
+import {
+  CLASS_DESCRIPTION_MAX_LENGTH,
+  CLASS_TERM_MAX_LENGTH,
+  CLASS_TITLE_MAX_LENGTH,
+} from "../lib/classes/input";
+import { classPath } from "../lib/classes/paths";
+import { listClassesForUser } from "../lib/classes/store";
+import { currentSession } from "../lib/session/context";
+
+export const prerender = false;
+
+// 描く前に決める。ログインしているかどうかで中身が変わるので、未ログインの姿も載せない。
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const session = await currentSession(Astro.request, Date.now());
+
+// 未ログインには何も引かない。ログインの入口はヘッダーにあり、済ませるとここへ戻る。
+if (session === null) {
+  Astro.response.status = 401;
+  Astro.response.statusText = "Unauthorized";
+}
+
+const classes =
+  session === null ? [] : await listClassesForUser(env.DB, session.user.id);
+const teaching = classes.filter((entry) => entry.role === "teacher");
+const attending = classes.filter((entry) => entry.role === "student");
+
+const sections: { id: string; heading: string; entries: { class: Class }[] }[] =
+  [
+    { id: "classes-teaching", heading: "教えているクラス", entries: teaching },
+    {
+      id: "classes-attending",
+      heading: "参加しているクラス",
+      entries: attending,
+    },
+  ];
+---
+
+<SiteLayout title="クラス | p5stage" noindex={true}>
+  <main>
+    <header class="classes-header">
+      <h1>クラス</h1>
+      {session !== null && (
+        <p class="note">
+          クラスのページは、参加している人にだけ見えます。学生は教員から受け取った招待
+          URL で参加します。
+        </p>
+      )}
+    </header>
+
+    {session === null ? (
+      <p class="empty" id="classes-login-required">
+        ログインすると、参加しているクラスがここに並びます。右上の「ログイン」から進んでください。
+      </p>
+    ) : (
+      <Fragment>
+        {sections.map((section) => (
+          <section class="class-section" id={section.id}>
+            <h2>{section.heading}</h2>
+            {section.entries.length === 0 ? (
+              <p class="empty">まだありません。</p>
+            ) : (
+              <ul class="class-list">
+                {section.entries.map((entry) => (
+                  <li>
+                    <a class="class-link" href={classPath(entry.class.id)}>
+                      <span class="class-title">{entry.class.title}</span>
+                      {entry.class.term !== "" && (
+                        <span class="class-term">{entry.class.term}</span>
+                      )}
+                      {entry.class.archivedAt !== null && (
+                        <span class="class-archived">終了</span>
+                      )}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ))}
+
+        <section class="class-section">
+          <h2>クラスを作る</h2>
+          <form id="class-create-form" class="class-form">
+            <label>
+              <span>タイトル</span>
+              <input
+                name="title"
+                required
+                maxlength={CLASS_TITLE_MAX_LENGTH}
+                placeholder="例: クリエイティブコーディング入門"
+              />
+            </label>
+            <label>
+              <span>学期 (任意)</span>
+              <input
+                name="term"
+                maxlength={CLASS_TERM_MAX_LENGTH}
+                placeholder="例: 2027 前期"
+              />
+            </label>
+            <label>
+              <span>説明 (任意)</span>
+              <textarea
+                name="description"
+                rows="4"
+                maxlength={CLASS_DESCRIPTION_MAX_LENGTH}
+              />
+            </label>
+            <div class="class-actions">
+              <button class="class-button" type="submit">
+                作る
+              </button>
+              <p class="class-status" data-form-status role="status"></p>
+            </div>
+          </form>
+        </section>
+      </Fragment>
+    )}
+  </main>
+</SiteLayout>
+
+<script>
+  import { startCreateClassForm } from "../scripts/classes/class-forms";
+
+  const form = document.querySelector<HTMLFormElement>("#class-create-form");
+  if (form) startCreateClassForm(form);
+</script>
+
+<style>
+  main {
+    max-width: 48rem;
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.25rem;
+  }
+
+  h2 {
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
+  }
+
+  .note {
+    margin: 0.375rem 0 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .classes-header {
+    margin-bottom: 2rem;
+  }
+
+  .class-section {
+    margin-bottom: 2.5rem;
+  }
+
+  .empty {
+    color: var(--muted);
+  }
+
+  .class-list {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .class-link {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: baseline;
+    padding: 0.75rem 1rem;
+    border: 1px solid color-mix(in srgb, var(--muted) 25%, transparent);
+    border-radius: 0.5rem;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .class-link:hover {
+    border-color: var(--accent);
+  }
+
+  .class-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .class-term,
+  .class-archived {
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+</style>

@@ -196,6 +196,39 @@ export async function getMembershipRole(
   return row === null ? null : (row.role as ClassRole);
 }
 
+/** 招待ページ (`/c/[id]/join/[token]`) に出す、参加先のクラス。 */
+export interface InviteTarget {
+  readonly class: Class;
+  /** 作った人の login。「誰の授業か」を参加の前に確かめられるように出す。 */
+  readonly ownerLogin: string;
+}
+
+/**
+ * 招待の鍵が合うクラスを引く。合わなければ (再発行で古くなった鍵も) null。
+ *
+ * 参加はさせない (`joinByInviteToken` の役目)。鍵を知っている人は参加できるので、
+ * 見せるのはその人がどのみち見られるものの一部 — タイトル・学期・作った人だけ。
+ */
+export async function getInviteTarget(
+  db: D1Database,
+  classId: string,
+  inviteToken: string
+): Promise<InviteTarget | null> {
+  const row = await db
+    .prepare(
+      `SELECT ${CLASS_COLUMNS}, u.login AS owner_login
+         FROM classes k
+         JOIN users u ON u.id = k.owner_id
+        WHERE k.id = ? AND k.invite_token = ?`
+    )
+    .bind(classId, inviteToken)
+    .first<ClassRow & { owner_login: string }>();
+
+  return row === null
+    ? null
+    : { class: toClass(row), ownerLogin: row.owner_login };
+}
+
 /**
  * 招待 URL から学生として参加する。参加後の立場を返し、鍵が合わなければ null。
  *

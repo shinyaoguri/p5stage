@@ -143,6 +143,15 @@ const SHOTS = [
     file: "32-sketch-page-narrow.png",
     caption: "作品ページ (390 — 関連作品は本文の下に回る — U-5)",
   },
+  {
+    file: "33-class-join.png",
+    caption: "クラスの招待ページ (未ログイン — ログインを挟んで参加する #207)",
+  },
+  {
+    file: "34-class-page.png",
+    caption:
+      "クラスページ (教員 — 招待 URL・教員と学生・コレクションの並び #207)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -342,6 +351,52 @@ test.describe("画面の証跡 @shots", () => {
       .click();
     await settle(page);
     await page.screenshot({ path: `${OUT}/18-likes.png` });
+  });
+
+  test("クラス @shots", async ({ page, browser }) => {
+    // 教員がクラスを作り、2 人目が招待 URL から参加する (#207)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    await page.goto("/classes");
+    const form = page.locator("#class-create-form");
+    await form.getByLabel("タイトル").fill("クリエイティブコーディング入門");
+    await form.getByLabel("学期 (任意)").fill("2027 前期");
+    await form
+      .getByLabel("説明 (任意)")
+      .fill(
+        "毎週の課題をここに出します。\n締切を過ぎても出せますが、Late の印が付きます。"
+      );
+    await form.getByRole("button", { name: "作る" }).click();
+    await expect(page.locator("#class-invite")).toBeVisible();
+    const invite = await page
+      .locator("#class-invite input[data-invite-url]")
+      .inputValue();
+
+    const visitor = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: { width: 1280, height: 800 },
+    });
+    try {
+      const joining = await visitor.newPage();
+      await joining.goto(invite);
+      await expect(joining.locator("#join-login")).toBeVisible();
+      await settle(joining);
+      await joining.screenshot({ path: `${OUT}/33-class-join.png` });
+
+      await openEditor(joining);
+      await loginAsSecondViewer(joining);
+      await joining.goto(invite);
+      await joining.getByRole("button", { name: "参加する" }).click();
+      await expect(joining.locator("#class-role")).toBeVisible();
+    } finally {
+      await visitor.close();
+    }
+
+    await page.reload();
+    await expect(page.locator("#class-students .count")).toHaveText("1");
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/34-class-page.png` });
   });
 
   test("閲覧数 @shots", async ({ page }) => {
