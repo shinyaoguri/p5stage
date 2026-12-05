@@ -97,7 +97,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
     return jsonError(
       409,
       "not_saved",
-      "この作品はまだ保存されていないので、フォークできません"
+      "この作品はまだ保存されていないので、派生させられません"
     );
   }
 
@@ -107,7 +107,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
     return jsonError(
       409,
       "gist_deleted",
-      "この作品の Gist は削除されたため、フォークできません"
+      "この作品の Gist は削除されたため、派生させられません"
     );
   }
 
@@ -153,7 +153,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
   if (missing.length > 0) {
     return fromRejection(
       "unknown_asset",
-      `元の作品が参照しているアセット ${missing.length} 件が見つからないため、フォークできません`
+      `元の作品が参照しているアセット ${missing.length} 件が見つからないため、派生させられません`
     );
   }
 

@@ -31,12 +31,10 @@ export class ForkDialog {
   readonly #proceed = document.createElement("button");
   readonly #error = document.createElement("p");
   readonly #run: ForkRunner;
-  readonly #verb: string;
   #busy = false;
 
   constructor(run: ForkRunner, options: ForkDialogOptions) {
     this.#run = run;
-    this.#verb = options.own ? "複製" : "フォーク";
     this.#dialog = this.#build(options);
     document.body.appendChild(this.#dialog);
   }
@@ -53,7 +51,7 @@ export class ForkDialog {
   #setBusy(busy: boolean): void {
     this.#busy = busy;
     this.#proceed.disabled = busy;
-    this.#proceed.textContent = busy ? `${this.#verb}中…` : `${this.#verb}する`;
+    this.#proceed.textContent = busy ? "作成中…" : "派生させる";
   }
 
   /**
@@ -86,7 +84,7 @@ export class ForkDialog {
     dialog.id = "fork-dialog";
 
     const heading = document.createElement("h2");
-    heading.textContent = `この作品を${this.#verb}する`;
+    heading.textContent = "この作品から派生させる";
 
     const note = document.createElement("p");
     note.className = "app-note";
@@ -111,7 +109,7 @@ export class ForkDialog {
     this.#proceed.type = "button";
     this.#proceed.id = "fork-confirm";
     this.#proceed.className = "app-dialog-proceed";
-    this.#proceed.textContent = `${this.#verb}する`;
+    this.#proceed.textContent = "派生させる";
     this.#proceed.addEventListener("click", () => void this.#fork());
 
     actions.appendChild(cancel);

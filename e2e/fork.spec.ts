@@ -1,5 +1,6 @@
 /**
- * 他人の作品をフォークする (Phase 4-3 / #44 / ADR 0018)。
+ * 他人の作品から派生させる (Phase 4-3 / #44 / ADR 0018)。画面では「派生」と呼び、
+ * GitHub 側の操作は fork のまま (ADR 0041)。
  *
  * ここでしか確かめられないのは 4 つ。**GitHub 側で別の Gist が立つこと**
  * (fork API を通った証拠)、**中身がそのまま複製されること**、**系譜が出ること**、
@@ -56,7 +57,10 @@ async function fork(page: Page, sketchId: string): Promise<string> {
   await page.goto(`/@${AUTHOR}/${sketchId}`);
   await settled(page);
 
-  await page.locator("#sketch-fork-button").click();
+  const button = page.locator("#sketch-fork-button");
+  // 相手によらず同じ名前 (ADR 0041)。
+  await expect(button).toHaveText("派生させる");
+  await button.click();
   await expect(page.locator("#fork-dialog")).toBeVisible();
   await page.locator("#fork-confirm").click();
 
@@ -67,8 +71,8 @@ async function fork(page: Page, sketchId: string): Promise<string> {
   return id;
 }
 
-test.describe("フォーク", () => {
-  test("他人の作品をフォークすると、自分の作品として中身ごと複製される", async ({
+test.describe("派生", () => {
+  test("他人の作品から派生させると、自分の作品として中身ごと複製される", async ({
     page,
   }) => {
     await openEditor(page);
@@ -122,7 +126,7 @@ test.describe("フォーク", () => {
     await expect(page.locator(".sketch-warning")).toContainText("限定公開");
   });
 
-  test("アセットを使う作品をフォークすると、実体を引き継いでそのまま保存できる", async ({
+  test("アセットを使う作品から派生させると、実体を引き継いでそのまま保存できる", async ({
     page,
   }) => {
     await openEditor(page);
@@ -142,7 +146,7 @@ test.describe("フォーク", () => {
     await saveAgain(page);
   });
 
-  test("自分の作品は、フォークではなく複製として新しい作品にできる", async ({
+  test("自分の作品からも、同じ「派生させる」で新しい作品にできる", async ({
     page,
   }) => {
     await openEditor(page);
@@ -154,11 +158,13 @@ test.describe("フォーク", () => {
     const sourceGist = await gistHref(page);
 
     /*
-     * **自分の Gist は自分で fork できない** (#44)。GitHub 上のフォークにならない
-     * ので、「フォーク」とは名乗らない (名乗ると嘘になる)。
+     * **自分の Gist は自分で fork できない** (#44) ので、GitHub 側の経路は copy に
+     * なる。それでも名前は同じ「派生」(ADR 0041)。id だけは経路を見分けるために分けてある。
      */
     await expect(page.locator("#sketch-fork-button")).toHaveCount(0);
-    await page.locator("#sketch-copy-button").click();
+    const copy = page.locator("#sketch-copy-button");
+    await expect(copy).toHaveText("派生させる");
+    await copy.click();
     await expect(page.locator("#fork-dialog")).toBeVisible();
     await page.locator("#fork-confirm").click();
 
