@@ -29,7 +29,7 @@ npm install
 npm run dev
 ```
 
-構成とアーキテクチャは [README](README.md) を参照してください。
+構成と開発環境の詳細は [開発ガイド](docs/development.md) を参照してください。
 
 ## 検証
 
