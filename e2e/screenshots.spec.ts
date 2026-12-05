@@ -53,7 +53,11 @@ const SHOTS = [
   },
   { file: "03-account-menu.png", caption: "アカウントメニュー" },
   { file: "04-settings.png", caption: "設定ドロワー" },
-  { file: "05-sketch-page.png", caption: "作品ページ" },
+  {
+    file: "05-sketch-page.png",
+    caption:
+      "作品ページ (1440 — 大きな実行面と、右の関連作品: 派生・同じ作者・同じタグ — U-5)",
+  },
   {
     file: "06-home.png",
     caption: "トップ — 紹介ページ (1440 — ヒーロー・特徴・新着の棚)",
@@ -135,6 +139,10 @@ const SHOTS = [
     caption:
       "タグ別の一覧 — フィードと同じタグのチップの行。今のタグが塗られ、「すべて」でフィードへ戻る (U-4)",
   },
+  {
+    file: "32-sketch-page-narrow.png",
+    caption: "作品ページ (390 — 関連作品は本文の下に回る — U-5)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -202,12 +210,21 @@ test.describe("画面の証跡 @shots", () => {
   });
 
   test("作品ページ @shots", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    // 実行面の大きさと、右の関連作品の欄 (U-5) を見る。
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/@${SEED_AUTHOR}/${SEED_SKETCH}`);
     // 実行 iframe が着くまで待つ (空の枠を撮っても何も分からない)。
-    await expect(page.locator("iframe")).toBeVisible();
+    await expect(page.locator("#stage iframe")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/05-sketch-page.png` });
+
+    // 狭い画面では関連作品が本文の下に回る。ページ全体を撮って並びを見る。
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/32-sketch-page-narrow.png`,
+      fullPage: true,
+    });
   });
 
   test("トップ @shots", async ({ page }) => {

@@ -314,6 +314,45 @@ DELETE FROM sketch_tags WHERE sketch_id LIKE 'E2ECrowd%';
 INSERT INTO sketch_tags (sketch_id, tag, position)
 SELECT id, 'e2e-群れのタグ', 0 FROM sketches WHERE id LIKE 'E2ECrowd%';
 
+-- 作品ページの関連作品 (UI 刷新 U-5) のための作品。公開の種 (`E2EPublicSketch0`) から
+-- 見て「派生」と「同じタグ」の棚に出るものを、**種の作者とも群れの作者とも別の人**に
+-- 持たせる (`/@e2e-author` と `/@e2e-crowd` の件数を変えない)。
+--
+-- - 公開の派生と限定公開の派生。派生の棚に前者だけが出ることを見る
+-- - 公開の種と同じタグ (`e2e-別のタグ`) を持つ作品。同じタグの棚に出る
+-- - 時刻は群れよりさらに古くして、新着の 1 ページ目を見る既存のテストから押し出さない
+-- - 題は既存の検索語 (「公開スケッチ」「スケッチ」など) に当たらない語にする
+INSERT OR REPLACE INTO users (id, login, avatar_url, created_at, updated_at)
+VALUES (454545, 'e2e-kin', NULL, 0, 0);
+
+INSERT OR REPLACE INTO sketches
+  (id, owner_id, gist_id, title, description, visibility,
+   created_at, updated_at, current_revision, revision_etag,
+   revision_checked_at, gist_deleted_at,
+   forked_from_sketch_id, forked_from_revision)
+VALUES
+  ('E2EKinDerived001', 454545, 'e2eb0000000000000000000000000001',
+   'E2E 関連の派生', '', 'public',
+   (unixepoch() - 2 * 86400) * 1000, (unixepoch() - 2 * 86400) * 1000,
+   'e2e1111111111111111111111111111111111111', '"e2e"',
+   unixepoch() * 1000, NULL,
+   'E2EPublicSketch0', 'e2e1111111111111111111111111111111111111'),
+  ('E2EKinDerived002', 454545, 'e2eb0000000000000000000000000002',
+   'E2E 関連の限定派生', '', 'unlisted',
+   (unixepoch() - 2 * 86400) * 1000, (unixepoch() - 2 * 86400) * 1000,
+   'e2e1111111111111111111111111111111111111', '"e2e"',
+   unixepoch() * 1000, NULL,
+   'E2EPublicSketch0', 'e2e1111111111111111111111111111111111111'),
+  ('E2EKinSameTag001', 454545, 'e2eb0000000000000000000000000003',
+   'E2E 関連の同じタグ', '', 'public',
+   (unixepoch() - 2 * 86400 - 1) * 1000, (unixepoch() - 2 * 86400 - 1) * 1000,
+   'e2e1111111111111111111111111111111111111', '"e2e"',
+   unixepoch() * 1000, NULL, NULL, NULL);
+
+DELETE FROM sketch_tags WHERE sketch_id LIKE 'E2EKin%';
+INSERT INTO sketch_tags (sketch_id, tag, position)
+VALUES ('E2EKinSameTag001', 'e2e-別のタグ', 0);
+
 -- どの作品からも引けない Gist の写し (#169 / ADR 0027)。**作品の行を置かない。**
 --
 -- 切り離し (ADR 0012、0026 で廃止) が残した形 — 台帳と R2 の写し・サムネイルは
