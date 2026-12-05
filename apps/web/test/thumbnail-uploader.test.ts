@@ -7,13 +7,17 @@
 
 import { describe, expect, it, vi } from "vitest";
 
+import type { CapturedThumbnail } from "../src/scripts/preview-host";
 import { ThumbnailUploader } from "../src/scripts/sketch/thumbnail-uploader";
 
 const SKETCH_ID = "sketch-1";
 const REVISION = "c".repeat(40);
 
-function png(size = 32): Blob {
-  return new Blob([new Uint8Array(size)], { type: "image/png" });
+function png(size = 32): CapturedThumbnail {
+  return {
+    image: new Blob([new Uint8Array(size)], { type: "image/png" }),
+    layout: null,
+  };
 }
 
 function ok(): Response {
@@ -35,6 +39,27 @@ describe("ThumbnailUploader", () => {
     expect(url).toBe(`/api/sketches/${SKETCH_ID}/thumbnail?rev=${REVISION}`);
     expect(init.method).toBe("POST");
     expect(new Headers(init.headers).get("Content-Type")).toBe("image/png");
+  });
+
+  it("撮ったときの見え方を ?layout= に添える (ADR 0040)", async () => {
+    const send = vi.fn(async () => ok());
+    const uploader = new ThumbnailUploader({
+      capture: async () => ({
+        ...png(),
+        layout: {
+          viewport: { width: 800, height: 600 },
+          canvas: { x: 0, y: -4, width: 400, height: 400 },
+        },
+      }),
+      send: send as unknown as typeof fetch,
+    });
+
+    await uploader.onSaved(SKETCH_ID, REVISION);
+
+    const [url] = send.mock.calls[0] as unknown as [string];
+    expect(url).toBe(
+      `/api/sketches/${SKETCH_ID}/thumbnail?rev=${REVISION}&layout=800%2C600%2C0%2C-4%2C400%2C400`
+    );
   });
 
   it("撮れなければ何も送らない", async () => {

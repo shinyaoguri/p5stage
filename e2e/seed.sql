@@ -32,17 +32,22 @@ VALUES (424242, 'e2e-author', NULL, 0, 0);
 -- 24 件に切るので、1970 年のままだと並列の spec が保存する作品に押し出されうる。
 -- `thumbnail_revision` は新着カードの絵 (Phase 4-4 の仕組みを Phase 5 が使う)。
 -- 実体は playwright.config.ts が `thumbs/` へ同じキーで置く。
+--
+-- `thumbnail_layout` は撮ったときの見え方 (UI 刷新 U-3 / ADR 0040)。中身
+-- (e2e/seed-content.json) は 200x200 の canvas を余白 0 の文書の左上に置くので、
+-- 800x600 の文書で撮ったことにする。カードのホバー再生 (card-player.spec.ts) が、
+-- この大きさで iframe を作って canvas を枠に収めることを見る。
 INSERT OR REPLACE INTO sketches
   (id, owner_id, gist_id, title, description, visibility,
    created_at, updated_at, current_revision, revision_etag,
-   revision_checked_at, gist_deleted_at, thumbnail_revision)
+   revision_checked_at, gist_deleted_at, thumbnail_revision, thumbnail_layout)
 VALUES
   ('E2EPublicSketch0', 424242, 'e2e10000000000000000000000000001', 'E2E 公開スケッチ',
    'E2E のための作品です。', 'public',
    unixepoch() * 1000, unixepoch() * 1000,
    'e2e1111111111111111111111111111111111111', '"e2e"',
    unixepoch() * 1000, NULL,
-   'e2e1111111111111111111111111111111111111');
+   'e2e1111111111111111111111111111111111111', '800,600,0,0,200,200');
 
 -- アセットを使う作品 (Phase 3-3)。中身は e2e/seed-content-assets.json、
 -- 実体 (e2e/fixtures/dot.png) は R2 の p5stage-assets へ同じ sha256 で置く。

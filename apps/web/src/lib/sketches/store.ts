@@ -6,6 +6,12 @@
  * **更新系は必ず owner_id を条件に含める**。
  */
 
+import {
+  formatThumbnailLayout,
+  parseThumbnailLayout,
+  type ThumbnailLayout,
+} from "@p5stage/shared";
+
 import type { DeletionSubject } from "./deletion";
 import { generateSketchId } from "./id";
 import { type Page, type PageCursor, toPage } from "./page-cursor";
@@ -36,6 +42,7 @@ interface SketchRow {
   readonly forked_from_sketch_id: string | null;
   readonly forked_from_revision: string | null;
   readonly thumbnail_revision: string | null;
+  readonly thumbnail_layout: string | null;
   readonly gist_public: number | null;
   readonly like_count: number;
   readonly live_since: number | null;
@@ -65,6 +72,7 @@ const COLUMN_NAMES = [
   "forked_from_sketch_id",
   "forked_from_revision",
   "thumbnail_revision",
+  "thumbnail_layout",
   "gist_public",
   "like_count",
   "live_since",
@@ -98,6 +106,8 @@ function toSketch(row: SketchRow): Sketch {
     forkedFromSketchId: row.forked_from_sketch_id,
     forkedFromRevision: row.forked_from_revision,
     thumbnailRevision: row.thumbnail_revision,
+    // 読めない値は「測れていない」と同じに扱う (ホバー再生はカードの大きさで動かす)。
+    thumbnailLayout: parseThumbnailLayout(row.thumbnail_layout),
     gistPublic: row.gist_public === null ? null : row.gist_public === 1,
     likeCount: row.like_count,
     liveSince: row.live_since,
@@ -162,6 +172,7 @@ export async function createSketch(
     forkedFromSketchId: null,
     forkedFromRevision: null,
     thumbnailRevision: null,
+    thumbnailLayout: null,
     gistPublic: null,
     likeCount: 0,
     liveSince: null,
@@ -237,6 +248,7 @@ export async function createSketchFromGist(
     forkedFromSketchId,
     forkedFromRevision,
     thumbnailRevision: null,
+    thumbnailLayout: null,
     gistPublic,
     likeCount: 0,
     liveSince: null,
@@ -684,14 +696,23 @@ export async function setThumbnailRevision(
   db: D1Database,
   id: string,
   ownerId: number,
-  revision: string
+  revision: string,
+  layout: ThumbnailLayout | null = null
 ): Promise<boolean> {
+  // 見え方 (ADR 0040) はその版の絵のものなので、版と同じ文で書く。測れていなければ
+  // NULL で上書きする — 前の版の見え方を新しい絵に当てない。
   const result = await db
     .prepare(
-      `UPDATE sketches SET thumbnail_revision = ?
+      `UPDATE sketches SET thumbnail_revision = ?, thumbnail_layout = ?
         WHERE id = ? AND owner_id = ? AND current_revision = ?`
     )
-    .bind(revision, id, ownerId, revision)
+    .bind(
+      revision,
+      layout === null ? null : formatThumbnailLayout(layout),
+      id,
+      ownerId,
+      revision
+    )
     .run();
 
   return result.meta.changes > 0;
@@ -1014,7 +1035,8 @@ export async function deleteFrozenSketch(
       .prepare(
         `UPDATE sketches
             SET deleted_at = ?, title = '', description = '',
-                thumbnail_revision = NULL, updated_at = ?
+                thumbnail_revision = NULL, thumbnail_layout = NULL,
+                updated_at = ?
           WHERE id = ? AND owner_id = ?
             AND gist_deleted_at IS NOT NULL AND deleted_at IS NULL`
       )

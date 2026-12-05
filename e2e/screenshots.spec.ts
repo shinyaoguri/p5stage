@@ -125,6 +125,11 @@ const SHOTS = [
     caption:
       "配信中のリアクション — 作品ページ (ログインした閲覧者の送るボタンと、届いたリアクション)",
   },
+  {
+    file: "30-card-hover.png",
+    caption:
+      "カードのホバー再生 — マウスを乗せた 1 枚だけが動く (撮ったときの見え方で縮めて、静止画と同じ範囲を見せる)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -237,6 +242,18 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
     await page.screenshot({ path: `${OUT}/20-explore-narrow.png` });
+  });
+
+  test("カードのホバー再生 @shots", async ({ page }) => {
+    // 種の作品は 800x600 の文書で撮ったことにしてある (e2e/seed.sql)。カードの枠に
+    // canvas が収まって見えるか、静止画との境目が無いかを見る (U-3 / ADR 0040)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/@${SEED_AUTHOR}`);
+    const card = page.locator(`a.card[data-play-sketch='${SEED_SKETCH}']`);
+    await card.hover();
+    await expect(card).toHaveAttribute("data-play", "playing");
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/30-card-hover.png` });
   });
 
   test("管理画面 @shots", async ({ page }) => {

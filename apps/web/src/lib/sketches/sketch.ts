@@ -5,6 +5,8 @@
  * この層は D1 にも DOM にも触らない純ロジックにしてある。
  */
 
+import type { ThumbnailLayout } from "@p5stage/shared";
+
 /**
  * 公開範囲 (要件 3.4)。
  *
@@ -63,6 +65,13 @@ export interface Sketch {
    * 撮れた版を指したままになる。実体は `thumbs/<gistId>/<revision>.png`。
    */
   readonly thumbnailRevision: string | null;
+  /**
+   * サムネイルを撮ったときの見え方 (UI 刷新 U-3 / ADR 0040)。測れていなければ null。
+   *
+   * `thumbnailRevision` の絵のもので、一覧のホバー再生が「静止画と同じ見え方」で
+   * 動かすのに使う。
+   */
+  readonly thumbnailLayout: ThumbnailLayout | null;
   /**
    * 正本の Gist が公開 (public) か。Gist がまだ無ければ null (#165)。
    *

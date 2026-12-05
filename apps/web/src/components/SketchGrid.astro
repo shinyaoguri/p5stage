@@ -5,7 +5,14 @@
  *
  * 中身は `toSketchCards` が組み立て済みの値だけ。ここは見た目に専念する。
  * 「配信中」の印 (#205) を出すかどうかも組み立て側が決めている (`card.live`)。
+ *
+ * マウスを乗せたカードは 1 枚だけ実際に動く (UI 刷新 U-3 / ADR 0040 —
+ * `scripts/ui/card-player.ts`)。動かす中身の在りかは `card.playback` が持つ。
  */
+import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
+import { env } from "cloudflare:workers";
+
+import { configuredAssetsOrigin } from "../lib/assets/delivery-origin";
 import type { SketchCard } from "../lib/sketches/card";
 import LocalTime from "./LocalTime.astro";
 
@@ -41,18 +48,58 @@ const {
   nextHref = null,
   shelf = false,
 } = Astro.props;
+
+/**
+ * カードを動かす実行環境のオリジン (要件 5.1 / ADR 0007) とアセットの配信オリジン
+ * (ADR 0014)。作品ページと同じ検証を通す — **本体と同じオリジンなら動かさない**。
+ * 設定が壊れていれば静止画のままにする (一覧は絵だけでも成り立つ。設定エラーに
+ * 気付く場所はエディタと作品ページにある)。
+ */
+let previewOrigin: string | null = null;
+let assetsOrigin: string | null = null;
+try {
+  const origins = resolveOrigins({
+    web: Astro.url.origin,
+    preview: env.PUBLIC_PREVIEW_ORIGIN,
+    assets: configuredAssetsOrigin() || null,
+  });
+  previewOrigin = origins.preview;
+  assetsOrigin = origins.assets;
+} catch (error) {
+  if (!(error instanceof OriginConfigError)) throw error;
+}
 ---
 
-<div class="sketch-list" data-infinite-list>
+<div
+  class="sketch-list"
+  data-infinite-list
+  data-card-player={previewOrigin !== null ? "" : undefined}
+  data-preview-origin={previewOrigin}
+  data-assets-origin={assetsOrigin}
+>
   <ul class:list={["grid", { "grid-shelf": shelf }]} data-infinite-items>
     {cards.map((card) => (
       <li>
-        <a class="card" href={card.href}>
-          {card.thumbnailUrl !== null ? (
-            <img class="thumb" src={card.thumbnailUrl} alt="" loading="lazy" />
-          ) : (
-            <div class="thumb thumb-placeholder" aria-hidden="true" />
-          )}
+        <a
+          class="card"
+          href={card.href}
+          data-play-sketch={card.playback?.sketchId}
+          data-play-revision={card.playback?.revision}
+          data-play-layout={card.playback?.layout ?? undefined}
+        >
+          {/* 絵の枠。マウスを乗せると、ここに実行 iframe が重なる (U-3)。 */}
+          <div class="thumb-box" data-play-box>
+            {card.thumbnailUrl !== null ? (
+              <img
+                class="thumb"
+                src={card.thumbnailUrl}
+                alt=""
+                loading="lazy"
+              />
+            ) : (
+              <div class="thumb thumb-placeholder" aria-hidden="true" />
+            )}
+          </div>
           <h3 class="card-title">{card.title}</h3>
           {/* 配信中 (#205)。絵の左上に重ねるが、DOM では名前の後に置く — リンクの
               読み上げが「作品名 配信中」の順になる。最大 60 秒遅れうる (card.ts) */}
@@ -90,6 +137,10 @@ const {
 
 <script>
   import {
+    CARD_PLAYER_SELECTOR,
+    startCardPlayer,
+  } from "../scripts/ui/card-player";
+  import {
     INFINITE_LIST_SELECTOR,
     startInfiniteList,
   } from "../scripts/ui/infinite-list";
@@ -102,6 +153,10 @@ const {
     // あるカードは LocalTime.astro のスクリプトが受け持つ。
     startInfiniteList(root, { beforeAppend: (cards) => localizeTimes(cards) });
   }
+
+  // 動かす役はページに 1 つ。トップの 2 つの棚のように一覧が複数あっても、
+  // 同時に動くのは 1 枚だけ (U-3 / ADR 0040)。
+  startCardPlayer(document.querySelectorAll<HTMLElement>(CARD_PLAYER_SELECTOR));
 </script>
 
 <style>
@@ -161,14 +216,49 @@ const {
     content: "";
   }
 
+  /* 絵の枠。動かすときの iframe はこの中に重ね、はみ出しを切る (U-3)。 */
+  .thumb-box {
+    position: relative;
+    overflow: hidden;
+    border-radius: 0.5rem;
+  }
+
   /* 絵の比率は撮る側の canvas 次第 (ADR 0019) なので、カードでは 4:3 に切り揃える。 */
   .thumb {
     display: block;
     width: 100%;
     aspect-ratio: 4 / 3;
     object-fit: cover;
-    border-radius: 0.5rem;
     background: color-mix(in srgb, var(--muted) 12%, transparent);
+  }
+
+  /* 動かしている iframe の器 (card-player.ts が置く)。大きさと縮め方はスクリプトが
+     決める。スケッチが画面に出るまでは透かして、下の静止画を見せておく。 */
+  .thumb-box :global(.card-stage) {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+
+  .card[data-play="playing"] :global(.card-stage) {
+    opacity: 1;
+  }
+
+  .thumb-box :global(.card-stage iframe) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .thumb-box :global(.card-stage) {
+      transition: none;
+    }
   }
 
   .card-title {
