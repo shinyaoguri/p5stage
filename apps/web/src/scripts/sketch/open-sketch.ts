@@ -76,7 +76,7 @@ export interface OpenedSketch {
   /** 公開範囲と、正本の Gist が公開か (#165)。応答から読めなければ null。 */
   readonly publicity: Publicity | null;
   /**
-   * 配信中のリアクションを受け付ける設定か (#206)。読めなければ false (既定のオフ)。
+   * ライブのリアクションを受け付ける設定か (#206)。読めなければ false (既定のオフ)。
    * 開いた後は同期チャネルが今の値を送ってくる。
    */
   readonly liveReactions: boolean;

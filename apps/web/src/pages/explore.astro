@@ -5,13 +5,13 @@
  * 当初はトップページ (`/`) がこの一覧だった。トップをサービスの紹介ページにした
  * ときに (#204)、一覧をそのままここへ移した — 並び・ページ送り・無限スクロール・
  * JS 無しでの「もっと見る」は変えていない。共通ヘッダーの「作品を見る」の行き先で、
- * 配信中の印 (#205) や並び替え (UI 刷新 U-4 / #201) もここを舞台にする。
+ * ライブの印 (#205) や並び替え (UI 刷新 U-4 / #201) もここを舞台にする。
  *
  * 並びは 3 つで、見出しの下のリンクで切り替える (JS 不要)。
  *
  * - **新着** (既定) — 最後に手を入れた順
- * - **配信中** (`?sort=live` — UI 刷新 U-4) — 作者がいまエディタで開いている公開作品を、
- *   配信が始まったのが新しい順に (ADR 0037)。ページ送りは無い (`explore-query.ts`)
+ * - **ライブ中** (`?sort=live` — UI 刷新 U-4) — 作者がいまエディタで開いている公開作品を、
+ *   ライブが始まったのが新しい順に (ADR 0037)。ページ送りは無い (`explore-query.ts`)
  * - **人気** (`?sort=trending` — #201) — 日次 Cron が計算するスコアの順
  *   (ADR 0033 の決定 5)。スコアが 0 の作品は出さない。スコアそのものはページにも
  *   URL にも出さない (閲覧数を逆算できるため — 決定 6)
@@ -50,8 +50,8 @@ export const prerender = false;
 const EXPLORE_LIST_LIMIT = 24;
 
 /**
- * 配信中の並びに出す上限 (U-4)。こちらはページ送りを持たないので、1 ページに
- * 収まる数として新着より多めに取る。同時に配信している作品がこれを超えるようなら、
+ * ライブの並びに出す上限 (U-4)。こちらはページ送りを持たないので、1 ページに
+ * 収まる数として新着より多めに取る。同時にライブ中の作品がこれを超えるようなら、
  * 続きのページを足す。
  */
 const LIVE_LIST_LIMIT = 48;
@@ -139,7 +139,7 @@ const canonicalUrl = new URL(exploreHref(sort), Astro.url.origin).href;
 
 const sorts: readonly { sort: ExploreSort; label: string }[] = [
   { sort: "latest", label: "新着" },
-  { sort: "live", label: "配信中" },
+  { sort: "live", label: "ライブ" },
   { sort: "trending", label: "人気" },
 ];
 
@@ -153,8 +153,8 @@ const PAGE_TEXT: Record<
     description: "p5stage に公開された p5.js スケッチの新着",
   },
   live: {
-    heading: "配信中の作品",
-    title: "配信中の作品 | p5stage",
+    heading: "ライブ中の作品",
+    title: "ライブ中の作品 | p5stage",
     description: "p5stage で、いま作者がライブで書いている p5.js スケッチ",
   },
   trending: {
@@ -194,7 +194,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
       {cards.length === 0 ? (
         sort === "live" ? (
           <p class="empty">
-            いま配信中の作品はありません。作者がエディタで公開作品を開いている間、ここに並びます。
+            いまライブ中の作品はありません。作者がエディタで公開作品を開いている間、ここに並びます。
             <a href={exploreHref("latest")}>新着の作品</a>を見てください。
           </p>
         ) : sort === "trending" ? (

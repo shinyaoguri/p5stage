@@ -223,12 +223,12 @@ const shownRevision =
 const live = past === null && files !== null;
 
 /**
- * 配信中の印 (#205 / ADR 0037)。作者がいまエディタで開いている作品。
+ * ライブの印 (#205 / ADR 0037)。作者がいまエディタで開いている作品。
  *
- * 器を置くのは**追従していて、配信できる作品** (公開・凍結していない) だけ。最初の
+ * 器を置くのは**追従していて、ライブにできる作品** (公開・凍結していない) だけ。最初の
  * 値は `live_since` から入れる (このページは共有キャッシュで最大 60 秒古い)。開いた
  * 後はチャネルの知らせ (`sketch-view.ts`) が今の姿で上書きする — 開いたままのページで
- * 作者が去っても「配信中」が残らない。
+ * 作者が去っても「ライブ」が残らない。
  */
 const broadcastable = live && canBroadcast(sketch);
 const broadcasting = broadcastable && showsLiveMark(sketch);
@@ -319,7 +319,7 @@ const notice = (() => {
             class="sketch-broadcast"
             title="作者がいまエディタで書いています。保存のたびにこのページも進みます"
           >
-            配信中
+            ライブ
             {/* 今見ている数 (#205 第 4 段)。HTML には数を載せない — 共有キャッシュで
               古くなる値で、チャネルの知らせ (`sketch-view.ts`) が埋める。一覧の
               カードには出さない (ADR 0037 の追記・ADR 0033 の決定 6) */}
@@ -805,7 +805,7 @@ const notice = (() => {
     content: "";
   }
 
-  /* 配信中の印 (#205)。題名の上に小さく。一覧のカードの印 (SketchGrid.astro) と
+  /* ライブの印 (#205)。題名の上に小さく。一覧のカードの印 (SketchGrid.astro) と
      同じ形にして、入口で見た印と同じものだと分かるようにする。 */
   .sketch-broadcast {
     display: none;

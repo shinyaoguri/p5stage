@@ -214,7 +214,7 @@ const PREPARE_WORKER =
 const GC_GRACE_HOURS = 0.002;
 
 /**
- * 配信中の作者が生存確認を送る間隔 (秒 — #205 / ADR 0037)。本番は 30 秒
+ * ライブ中の作者が生存確認を送る間隔 (秒 — #205 / ADR 0037)。本番は 30 秒
  * (`lib/live/presence.ts` の `PRESENCE_PING_SECONDS`)。
  *
  * 失効のしきい値 (3 回ぶん = 6 秒) と、失効を見に起きる間隔 (2 回ぶん = 4 秒) も

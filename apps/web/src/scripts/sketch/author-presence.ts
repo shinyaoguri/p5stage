@@ -1,7 +1,7 @@
 /**
  * エディタから同期チャネルへ、作者として繋ぐ (#205 / ADR 0037)。
  *
- * **繋いでいる間が「配信中」。** 始める・終えるのボタンは無く、作者が自分の公開作品を
+ * **繋いでいる間が「ライブ」。** 始める・終えるのボタンは無く、作者が自分の公開作品を
  * エディタで開いている間はここが繋ぎっぱなしにする。サーバ側 (Durable Object) が
  * その始まりと終わりを一覧用の印として D1 に書く。
  *
@@ -22,7 +22,7 @@ import type { Visibility } from "../../lib/sketches/sketch";
 
 import { reconnectDelay } from "./live-client";
 
-/** エディタが今開いているものの、配信に関わる状態。 */
+/** エディタが今開いているものの、ライブに関わる状態。 */
 export interface BroadcastState {
   /** 開いている作品。まだ器が無ければ null。 */
   readonly sketchId: string | null;
@@ -39,7 +39,7 @@ export interface BroadcastState {
  * 繋ぐのは**保存済みの公開作品を、凍結していない状態で開いているとき**だけ。
  * サーバも同じ条件で確かめるので (`canBroadcast`)、ここは「断られると分かっている
  * 接続を張らない」ための足切り — 既定の公開範囲は限定公開で、エディタを開く人の
- * 多くは配信しない。その全員が繋ぐと、誰も見ない Durable Object が人数ぶん起きる。
+ * 多くはライブにならない。その全員が繋ぐと、誰も見ない Durable Object が人数ぶん起きる。
  */
 export function broadcastTarget(state: BroadcastState): string | null {
   if (state.sketchId === null) return null;
@@ -65,7 +65,7 @@ export type AuthorPresenceState =
   | "connecting"
   /** 繋がっている。 */
   | "connected"
-  /** 断られた (配信できない作品・混雑)。作品の状態が変わるまで繋ぎにいかない。 */
+  /** 断られた (ライブにできない作品・混雑)。作品の状態が変わるまで繋ぎにいかない。 */
   | "refused";
 
 export interface AuthorPresenceOptions {
@@ -182,7 +182,7 @@ export class AuthorPresence {
       this.#clearTimers();
       this.#socket = null;
 
-      // 配信できない作品・混雑。繋ぎ直しても同じなので、作品が変わるまで待つ。
+      // ライブにできない作品・混雑。繋ぎ直しても同じなので、作品が変わるまで待つ。
       if (event.code === LIVE_ENDED_CODE || event.code === LIVE_BUSY_CODE) {
         this.#emit("refused");
         return;
@@ -206,7 +206,7 @@ export class AuthorPresence {
   }
 
   /**
-   * 生存確認。**これが途絶えると、サーバは回線が切れたとみなして配信を終える。**
+   * 生存確認。**これが途絶えると、サーバは回線が切れたとみなしてライブを終える。**
    *
    * サーバ側は `setWebSocketAutoResponse` が返すので Durable Object は起きない
    * (ADR 0017)。応答が返らないことはここでは見張らない — 切れたことはブラウザの

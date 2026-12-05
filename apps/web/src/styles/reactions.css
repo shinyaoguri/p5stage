@@ -1,5 +1,5 @@
 /*
- * 配信中のリアクション (#206 / ADR 0039) の見た目。
+ * ライブのリアクション (#206 / ADR 0039) の見た目。
  *
  * 組み立ては scripts/sketch/reaction-feed.ts (届いたものを出して消す — エディタと
  * 作品ページ) と scripts/sketch/reaction-picker.ts (送るボタン — 作品ページ)。
@@ -89,7 +89,7 @@
 }
 
 /* エディタの受け付けのスイッチ (scripts/sketch/reactions-toggle.ts)。受け付けている
-   間は配信中の印と同じアクセントの色にする (外から反応が来る状態だと分かるように)。 */
+   間はライブの印と同じアクセントの色にする (外から反応が来る状態だと分かるように)。 */
 .toolbar-btn.reactions-toggle[aria-pressed="true"],
 .toolbar-btn.reactions-toggle[aria-pressed="true"]:hover {
   color: var(--accent);

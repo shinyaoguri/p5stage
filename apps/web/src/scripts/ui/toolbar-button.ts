@@ -130,12 +130,12 @@ export const ICONS = {
     <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
     <line x1="7" y1="7" x2="7.01" y2="7"/>
   </svg>`,
-  /** 配信中 (#205)。電波 = 「いま開いている作品が外から見えている」。 */
+  /** ライブ中 (#205)。電波 = 「いま開いている作品が外から見えている」。 */
   broadcast: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="2"/>
     <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/>
   </svg>`,
-  /** 配信中のリアクションの受け付け (#206)。笑顔 = 「閲覧者の反応を受け取る」。 */
+  /** ライブのリアクションの受け付け (#206)。笑顔 = 「閲覧者の反応を受け取る」。 */
   reaction: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="10"/>
     <path d="M8 14s1.5 2 4 2 4-2 4-2"/>

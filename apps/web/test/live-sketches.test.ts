@@ -1,7 +1,7 @@
 /**
- * 配信中の作品の一覧 (#205 / ADR 0037。トップの棚が使う)。
+ * ライブ中の作品の一覧 (#205 / ADR 0037。トップの棚が使う)。
  *
- * 約束は 2 つ — **出すのは配信中の公開作品だけ**であることと、**部分インデックス
+ * 約束は 2 つ — **出すのはライブ中の公開作品だけ**であることと、**部分インデックス
  * `sketches_live` (0021) に乗る**こと。どちらも SQL の中にある性質なので、Node 同梱の
  * SQLite (`node:sqlite`) に実際のマイグレーションをすべて当てて、本物の文を流して
  * 確かめる (D1 も SQLite)。索引に乗るかは `EXPLAIN QUERY PLAN` で見る — 乗らなければ
@@ -70,7 +70,7 @@ beforeEach(() => {
   );
 });
 
-/** 作品を 1 件置く。既定は「配信中の公開作品」で、各テストは 1 か所だけ変える。 */
+/** 作品を 1 件置く。既定は「ライブ中の公開作品」で、各テストは 1 か所だけ変える。 */
 function insert(
   id: string,
   overrides: {
@@ -102,7 +102,7 @@ function insert(
 }
 
 describe("listLiveSketches", () => {
-  it("配信中の公開作品を、配信が始まったのが新しい順に並べる", async () => {
+  it("ライブ中の公開作品を、ライブが始まったのが新しい順に並べる", async () => {
     insert("older", { liveSince: 1_000 });
     insert("newer", { liveSince: 2_000 });
 
@@ -116,7 +116,7 @@ describe("listLiveSketches", () => {
     });
   });
 
-  it("配信していない作品は並べない", async () => {
+  it("ライブでない作品は並べない", async () => {
     insert("idle", { liveSince: null });
 
     expect(await listLiveSketches(db, 10)).toEqual([]);
@@ -162,12 +162,12 @@ describe("listLiveSketches", () => {
 
 /**
  * トップの棚 (第 3 段)。**0 件なら棚ごと出さない**ことはここで固定する — E2E は
- * 並列に走る他の spec が配信中の作品を作るので、0 件の状態を作れない。
+ * 並列に走る他の spec がライブ中の作品を作るので、0 件の状態を作れない。
  */
 describe("loadLiveShelf", () => {
   const ORIGIN = "https://assets.example";
 
-  it("配信中の作品が無ければ null を返す (棚も見出しも出さない)", async () => {
+  it("ライブ中の作品が無ければ null を返す (棚も見出しも出さない)", async () => {
     insert("idle", { liveSince: null });
 
     expect(await loadLiveShelf(db, 8, ORIGIN)).toBeNull();
@@ -184,7 +184,7 @@ describe("loadLiveShelf", () => {
     expect(await loadLiveShelf(db, 8, ORIGIN)).toBeNull();
   });
 
-  it("配信中の作品をカードにして、すべてに配信中の印を付ける", async () => {
+  it("ライブ中の作品をカードにして、すべてにライブの印を付ける", async () => {
     insert("older", { liveSince: 1_000 });
     insert("newer", { liveSince: 2_000 });
     insert("idle", { liveSince: null });
@@ -199,7 +199,7 @@ describe("loadLiveShelf", () => {
   });
 
   it("問い合わせが公開範囲の条件を落としても、印を出せない作品は並べない", async () => {
-    // 出す側でも線を引く (`card.live`)。「配信中」の棚に限定公開を誘い込まない (ADR 0011)。
+    // 出す側でも線を引く (`card.live`)。「ライブ」の棚に限定公開を誘い込まない (ADR 0011)。
     insert("unlisted", { visibility: "unlisted" });
     insert("shown");
     const leaky = asD1(sqlite, (sql) =>

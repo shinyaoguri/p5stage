@@ -23,13 +23,13 @@
  * ## 作者の在席 (#205 / ADR 0037)
  *
  * 作者のエディタも Hibernation WebSocket で繋ぐ。**作者がここに繋いでいる間が
- * 「配信中」**で、その始まりと終わりだけを D1 (`sketches.live_since`) へ書き戻す
+ * 「ライブ」**で、その始まりと終わりだけを D1 (`sketches.live_since`) へ書き戻す
  * (一覧は D1 を引くだけで、DO を起こさない)。
  *
  * 在席も「状態を持たない」の内側で扱う。
  *
  * - 誰が作者かは接続のタグ (`AUTHOR_TAG`) が持つ。hibernate をまたいで残る
- * - 今配信中かは D1 が持つ。ここは**作者がいるか**と D1 を突き合わせるだけ
+ * - 今ライブ中かは D1 が持つ。ここは**作者がいるか**と D1 を突き合わせるだけ
  *   (`#reconcileOnce`)。どこから呼んでも今の状態だけで答えが決まるので、
  *   書き込みに失敗しても、デプロイで DO が入れ替わっても、次の突き合わせで直る
  * - 回線が切れた接続は、こちらからは繋がったままに見える。**作者がいる間だけ**
@@ -38,14 +38,14 @@
  *
  * ## 閲覧者数 (#205 第 4 段 / ADR 0037 の追記)
  *
- * 配信中は、閲覧者の接続の数を**作品ページとエディタへ即時に**配る
+ * ライブ中は、閲覧者の接続の数を**作品ページとエディタへ即時に**配る
  * (`#announceViewers`)。数も `getWebSockets()` が持っているのでどこにも保存しない。
  * D1 には書かない — 一覧のカード・トップの棚には数を出さない (ADR 0033 の決定 6)。
  *
  * ## リアクション (#206 / ADR 0039)
  *
  * **閲覧者から受け取るものができた** (ADR 0017 の決定 2 の「閲覧者から何も受け取らない」
- * が変わった)。受け取るのはリアクションの種類だけで、配信中かつ作者が受け付けを
+ * が変わった)。受け取るのはリアクションの種類だけで、ライブ中かつ作者が受け付けを
  * オンにしている間、作者と全閲覧者へ送り主の名前を付けて配る。どこにも保存しない。
  *
  * - 送り主は Worker が接続を開くときにセッションから確かめ、宛先に書いてくる
@@ -187,7 +187,7 @@ export class SketchChannel extends DurableObject<Env> {
     // hibernate できなくなり、接続時間がそのまま課金される。
     this.ctx.acceptWebSocket(server);
     // 送り主 (#206)。Worker がセッションから確かめて宛先に書いてきた値だけを信じる
-    // (`readViewerSender`)。未ログイン・作者本人・配信できない作品なら null。
+    // (`readViewerSender`)。未ログイン・作者本人・ライブにできない作品なら null。
     const attachment: ViewerAttachment = {
       sender: readViewerSender(request.url),
     };
@@ -197,16 +197,16 @@ export class SketchChannel extends DurableObject<Env> {
       // 閉じかけになるので、この後の数 (`#openViewers`) には入らない。
       server.close(LIVE_BUSY_CODE, "busy");
     } else if (this.#openAuthors().length > 0) {
-      // 配信中。繋いだ本人には今の姿を、ほかの全員 (作者を含む) には増えた数を渡す
-      // (#205 第 4 段)。D1 は引かない — 作者の接続は配信できる作品でしか残らない
+      // ライブ中。繋いだ本人には今の姿を、ほかの全員 (作者を含む) には増えた数を渡す
+      // (#205 第 4 段)。D1 は引かない — 作者の接続はライブにできる作品でしか残らない
       // (できなければ突き合わせが 4002 で閉じる)。
       this.#announceViewers();
       // リアクションを受け付けているかは繋いだ本人にだけ (#206)。ほかの人の姿は
       // 変わっていない。
       this.#sendQuietly(server, this.#reactionsNoticeFor(server));
     } else {
-      // 今配信中ではないことを最初に 1 回渡す (#205)。作品ページの HTML は共有
-      // キャッシュから来て最大 60 秒古い。配信していない作品では数を誰にも配らない。
+      // 今ライブ中ではないことを最初に 1 回渡す (#205)。作品ページの HTML は共有
+      // キャッシュから来て最大 60 秒古い。ライブでない作品では数を誰にも配らない。
       // リアクションの知らせは送らない — 閲覧側は受け付けていない状態から始まる。
       this.#sendQuietly(server, broadcastNotice(false));
     }
@@ -220,7 +220,7 @@ export class SketchChannel extends DurableObject<Env> {
    * 繋いだ時刻を接続に持たせる。**まだ一度も生存確認を送っていない接続**には
    * 自動応答の時刻が無く、これが無いと失効の起点が決まらない。
    *
-   * 突き合わせを待ってから返す。配信できない作品だった場合に、**101 の直後の
+   * 突き合わせを待ってから返す。ライブにできない作品だった場合に、**101 の直後の
    * close code で断る** (閲覧者の混雑と同じ作法) ため。
    */
   async #acceptAuthor(server: WebSocket): Promise<void> {
@@ -229,7 +229,7 @@ export class SketchChannel extends DurableObject<Env> {
     server.serializeAttachment(attachment);
 
     if (this.#openAuthors().length > MAX_AUTHOR_CONNECTIONS) {
-      // 既に繋いでいる分で配信は続いている。増えた 1 本だけを断る。
+      // 既に繋いでいる分でライブは続いている。増えた 1 本だけを断る。
       server.close(LIVE_BUSY_CODE, "busy");
       return;
     }
@@ -354,7 +354,7 @@ export class SketchChannel extends DurableObject<Env> {
   }
 
   /**
-   * いまリアクションを受け付けているか。**配信中** (作者の接続がある) で、作者の接続の
+   * いまリアクションを受け付けているか。**ライブ中** (作者の接続がある) で、作者の接続の
    * 覚え書きに受け付けの設定が書かれているとき。
    *
    * 設定は突き合わせが全員の作者の接続に同じ値で書くので、1 本でも立っていれば
@@ -408,7 +408,7 @@ export class SketchChannel extends DurableObject<Env> {
   /**
    * 開いている全員へ、受け付けているかを配る (接続ごとに中身が違う)。
    *
-   * 突き合わせのたびに呼ぶ (変わり目かどうかは見ない — 配信中の知らせと同じく、今の
+   * 突き合わせのたびに呼ぶ (変わり目かどうかは見ない — ライブ中の知らせと同じく、今の
    * 状態だけで決まる値を毎回配るので、取りこぼしても次の突き合わせで揃う)。
    */
   #announceReactions(): void {
@@ -419,8 +419,8 @@ export class SketchChannel extends DurableObject<Env> {
   }
 
   /**
-   * 接続が閉じた。作者の接続なら、配信が終わったかを確かめる。閲覧者の接続なら、
-   * 配信中のときだけ減った数を配る。
+   * 接続が閉じた。作者の接続なら、ライブが終わったかを確かめる。閲覧者の接続なら、
+   * ライブ中のときだけ減った数を配る。
    *
    * エディタを閉じた・タブを落とした場合はここへ来るので、**alarm を待たずに
    * その場で倒せる**。alarm が要るのは、閉じたことがこちらへ届かない切れ方
@@ -450,9 +450,9 @@ export class SketchChannel extends DurableObject<Env> {
       await this.#reconcile();
       return;
     }
-    // 閲覧者が去った。配信中なら減った数を配る (#205 第 4 段)。この呼び出しで DO は
+    // 閲覧者が去った。ライブ中なら減った数を配る (#205 第 4 段)。この呼び出しで DO は
     // 既に起きている (ADR 0037 の「閲覧者が閉じたときにも DO を起こしうる」) ので、
-    // 増えるのは課金されない送信だけ。配信していない作品では何もしない。
+    // 増えるのは課金されない送信だけ。ライブでない作品では何もしない。
     if (this.#openAuthors().length > 0) this.#announceViewers();
   }
 
@@ -477,7 +477,7 @@ export class SketchChannel extends DurableObject<Env> {
   }
 
   /**
-   * 配信中であることと、今の閲覧者の数を**開いている全員** (作者・閲覧者) へ配る
+   * ライブ中であることと、今の閲覧者の数を**開いている全員** (作者・閲覧者) へ配る
    * (#205 第 4 段)。
    *
    * 呼ぶのは閲覧者の出入りと突き合わせのとき — どれも DO が既に起きている場面で、
@@ -563,7 +563,7 @@ export class SketchChannel extends DurableObject<Env> {
         now
       ));
     } catch (error) {
-      console.error("配信中の印を合わせられませんでした", sketchId, error);
+      console.error("ライブの印を合わせられませんでした", sketchId, error);
       // 作者がもういなくても、書けるまで起き直す。ここで諦めると、倒し損ねた印が
       // 鳴らす alarm も無いまま残る。
       await this.#armAlarm(now + timing.sweepMs);
@@ -572,7 +572,7 @@ export class SketchChannel extends DurableObject<Env> {
 
     // 今の姿を知らせる (#205)。変わり目かどうかは見ない — 今の状態だけで決まる値を
     // 毎回配るので、取りこぼしても次の突き合わせで揃う。作者がいる間の起床 (60 秒
-    // ごと) でも 1 通ずつ流れるが、送信は課金されない (ADR 0017)。配信中なら閲覧者の
+    // ごと) でも 1 通ずつ流れるが、送信は課金されない (ADR 0017)。ライブ中なら閲覧者の
     // 数も載せて作者にも送る — 作者が繋いだ直後の数はここで届く (第 4 段)。
     if (live) {
       this.#announceViewers();
@@ -587,21 +587,21 @@ export class SketchChannel extends DurableObject<Env> {
       return;
     }
     this.#notifyViewers(broadcastNotice(false));
-    // 配信していなければ受け付けない。閲覧側は送るボタンを引っ込める。
+    // ライブでなければ受け付けない。閲覧側は送るボタンを引っ込める。
     this.#notifyViewers(reactionsNotice(false, false));
 
-    // 作者はいるが、配信できない作品だった (限定公開へ変わった・凍結した)。
+    // 作者はいるが、ライブにできない作品だった (限定公開へ変わった・凍結した)。
     // 繋いだままにしても alarm が回り続けるだけなので、理由を付けて閉じる。
     for (const { socket } of fresh) {
       closeQuietly(socket, LIVE_ENDED_CODE, "not broadcastable");
     }
-    // 配信していない作品は起きなくてよい。
+    // ライブでない作品は起きなくてよい。
     if ((await this.ctx.storage.getAlarm()) !== null) {
       await this.ctx.storage.deleteAlarm();
     }
   }
 
-  /** 閲覧者だけに送る。作者の接続 (エディタ) は配信中かを自分で知っている。 */
+  /** 閲覧者だけに送る。作者の接続 (エディタ) はライブ中かを自分で知っている。 */
   #notifyViewers(message: string): void {
     const authors = new Set(this.ctx.getWebSockets(AUTHOR_TAG));
     for (const socket of this.ctx.getWebSockets()) {

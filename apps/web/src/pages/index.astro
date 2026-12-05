@@ -10,8 +10,8 @@
  * 見せ、共有キャッシュ (`s-maxage=60`) から配る。閲覧者ごとの違いはヘッダーの
  * ログイン欄だけで、そこは JS が後から描く (`SiteHeader.astro`)。
  *
- * 並びは上から、ヒーロー → 配信中の棚 → 特徴 → 新着の棚。**配信中の棚 (#205) は
- * ヒーローのすぐ下**で、ライブコーディングを入口で見せる場所。配信中の作品が無ければ
+ * 並びは上から、ヒーロー → ライブの棚 → 特徴 → 新着の棚。**ライブの棚 (#205) は
+ * ヒーローのすぐ下**で、ライブコーディングを入口で見せる場所。ライブ中の作品が無ければ
  * 棚ごと出さない。チュートリアルやクラスの欄は、機能ができてから足す。
  */
 import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
@@ -29,8 +29,8 @@ import { listPublicSketches } from "../lib/sketches/store";
 export const prerender = false;
 
 /**
- * 棚に並べる件数 (新着・配信中とも)。棚は 4 列か 2 列で並ぶ (`SketchGrid` の
- * `shelf`) ので、4 の倍数にして端数の行を出さない (配信中は数が少なければその数だけ)。
+ * 棚に並べる件数 (新着・ライブ中とも)。棚は 4 列か 2 列で並ぶ (`SketchGrid` の
+ * `shelf`) ので、4 の倍数にして端数の行を出さない (ライブ中は数が少なければその数だけ)。
  */
 const SHELF_LIMIT = 8;
 
@@ -58,7 +58,7 @@ try {
  * 2 つの棚は互いに依らないので、D1 へは並べて問い合わせる。
  *
  * - 新着: フィードと同じ問い合わせを、件数だけ絞って使う
- * - 配信中 (#205 / ADR 0037): 作者がいまエディタで開いている公開作品。無ければ null で、
+ * - ライブ中 (#205 / ADR 0037): 作者がいまエディタで開いている公開作品。無ければ null で、
  *   棚ごと (見出しも) 出さない。**HTML に焼くだけで、開いたまま追わない** — このページは
  *   共有キャッシュに載るので、出入りは最大 60 秒遅れる (ADR 0037 の追記「トップの棚」)
  */
@@ -165,9 +165,9 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
       </figure>
     </section>
 
-    {/* 配信中の棚 (#205「いま作っています」)。ヒーローのすぐ下が、ライブコーディングを
+    {/* ライブの棚 (#205「いま作っています」)。ヒーローのすぐ下が、ライブコーディングを
         入口で見せる場所。0 件なら棚ごと出さない (空の棚で「誰もいない」を見せない)。
-        続きはフィードの配信中の並び (`/explore?sort=live` — UI 刷新 U-4) へ送る */}
+        続きはフィードのライブの並び (`/explore?sort=live` — UI 刷新 U-4) へ送る */}
     {liveCards !== null && (
       <section class="live-shelf" aria-labelledby="live-heading">
         <h2 id="live-heading">いま作っています</h2>
@@ -177,7 +177,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
         <SketchGrid cards={liveCards} shelf />
         <div class="actions latest-more">
           <a class="secondary" href={exploreHref("live")}>
-            配信中の作品をすべて見る
+            ライブ中の作品をすべて見る
           </a>
         </div>
       </section>
@@ -408,13 +408,13 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     visibility: visible;
   }
 
-  /* ---- 配信中の棚 ---- */
+  /* ---- ライブの棚 ---- */
 
   .live-shelf {
     padding: 0 0 4rem;
   }
 
-  /* 見出しの前の点は、カードの「配信中」の印と同じ形 (SketchGrid.astro)。 */
+  /* 見出しの前の点は、カードの「ライブ」の印と同じ形 (SketchGrid.astro)。 */
   .live-shelf h2 {
     display: flex;
     gap: 0.625rem;

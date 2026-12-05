@@ -1,8 +1,8 @@
 /**
- * 配信中の印 (`sketches.live_since`) の読み書き (#205 / ADR 0037)。
+ * ライブの印 (`sketches.live_since`) の読み書き (#205 / ADR 0037)。
  *
  * 書くのは Durable Object (`channel.ts`) だけ。判断は `presence.ts` の純ロジックが
- * 持ち、ここは D1 との往復。**書くのは配信の始まりと終わりの 2 回** — 作者がいる間
+ * 持ち、ここは D1 との往復。**書くのはライブの始まりと終わりの 2 回** — 作者がいる間
  * 周期的に呼ばれても、変わり目でなければ読むだけで終わる。
  */
 
@@ -11,7 +11,7 @@ import type { Visibility } from "../sketches/sketch";
 import { canBroadcast, planLiveSince, type LiveSubject } from "./presence";
 
 /**
- * 配信中として出してよい作品の条件 (`presence.ts` の `canBroadcast` と同じ)。
+ * ライブ中として出してよい作品の条件 (`presence.ts` の `canBroadcast` と同じ)。
  *
  * 読んでから書くまでの間に作品が変わりうる (作者が別のタブで限定公開へ変えた) ので、
  * **立てる文そのものに条件を持たせる**。読んだ時点の判断だけを信じて書くと、
@@ -32,17 +32,17 @@ interface LiveSubjectRow {
 
 /** 突き合わせた後の姿。 */
 export interface LiveState {
-  /** この後、配信中か。 */
+  /** この後、ライブ中か。 */
   readonly live: boolean;
   /**
    * 作者がこの作品でリアクションの受け付けをオンにしているか (#206 / ADR 0039)。
-   * 配信中かどうかとは別の値 (配信をまたいで覚える設定)。行が無ければ false。
+   * ライブ中かどうかとは別の値 (ライブをまたいで覚える設定)。行が無ければ false。
    */
   readonly liveReactions: boolean;
 }
 
 /**
- * 作者がいるかどうかに、配信中の印を合わせる。返すのは「この後、配信中か」と、
+ * 作者がいるかどうかに、ライブの印を合わせる。返すのは「この後、ライブ中か」と、
  * リアクションの受け付けの設定。
  *
  * 受け付けの設定は**同じ 1 行の読み取りで一緒に引く** (#206)。Durable Object は
@@ -95,7 +95,7 @@ export async function syncLiveSince(
       )
       .bind(now, sketchId)
       .run();
-    // 読んでから書くまでの間に出せなくなっていた。立っていないので配信中ではない。
+    // 読んでから書くまでの間に出せなくなっていた。立っていないのでライブ中ではない。
     return { live: result.meta.changes > 0, liveReactions };
   }
   if (step.write === "end") {
@@ -107,7 +107,7 @@ export async function syncLiveSince(
 /**
  * リアクションの受け付けを書く (#206 / ADR 0039)。**持ち主の作品だけ**が書ける。
  *
- * 返すのは書いた後に配信できる作品か (Durable Object へ知らせる要があるか)。持ち主で
+ * 返すのは書いた後にライブにできる作品か (Durable Object へ知らせる要があるか)。持ち主で
  * ない・無い・墓石なら null (呼び出し側は「無い」と同じ 404 にする)。
  *
  * `updated_at` は動かさない。一覧の並びは「最後に手を入れた順」で、受け付けを切り替え
@@ -137,7 +137,7 @@ export async function setLiveReactions(
   };
 }
 
-/** 配信中の印を倒す。立っていなければ何も書かない。 */
+/** ライブの印を倒す。立っていなければ何も書かない。 */
 export async function clearLiveSince(
   db: D1Database,
   sketchId: string

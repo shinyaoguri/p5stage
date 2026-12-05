@@ -1,5 +1,5 @@
 /**
- * 配信中のリアクション (#206 / ADR 0039)。
+ * ライブのリアクション (#206 / ADR 0039)。
  *
  * 閲覧者 → Durable Object → 作者のエディタと全閲覧者、と流れる。判断そのもの (種類・
  * 送り主・頻度・受け付けの書き込み) は単体テストが固定している (`live-reactions.test.ts`)。
@@ -101,7 +101,7 @@ function picker(page: Page) {
   return page.locator("#reaction-picker");
 }
 
-/** 作品ページを開き、同期チャネルに繋がって配信中と分かるまで待つ。 */
+/** 作品ページを開き、同期チャネルに繋がってライブ中と分かるまで待つ。 */
 async function openSketchPage(page: Page, id: string): Promise<void> {
   await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
   await expect(page.locator(".sketch-page")).toHaveAttribute(
@@ -172,7 +172,7 @@ function rawCloseCode(page: Page): Promise<number | null> {
   );
 }
 
-test.describe("配信中のリアクション", () => {
+test.describe("ライブのリアクション", () => {
   test("受け付け中に送ると、作者のエディタと別の閲覧者に数秒以内に送り主付きで出る", async ({
     page,
     browser,
@@ -268,7 +268,7 @@ test.describe("配信中のリアクション", () => {
         timeout: TOGGLE_TIMEOUT_MS,
       });
 
-      // 作者がエディタを閉じる (配信が終わる) と、受け付けていても出ない。
+      // 作者がエディタを閉じる (ライブが終わる) と、受け付けていても出ない。
       await setAccepting(page, true);
       await expect(picker(sending)).toBeVisible({
         timeout: TOGGLE_TIMEOUT_MS,

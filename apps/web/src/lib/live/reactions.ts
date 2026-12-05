@@ -1,5 +1,5 @@
 /**
- * 配信中の作品に閲覧者が送るリアクション (#206 / ADR 0039)。
+ * ライブ中の作品に閲覧者が送るリアクション (#206 / ADR 0039)。
  *
  * 閲覧者 → Durable Object → 作者のエディタと全閲覧者、と流れて、画面の端にふわっと
  * 出て消える。**保存しない** (D1 にも R2 にも書かず、いいねにも数えない)。
@@ -79,7 +79,7 @@ export interface ReactionFrom {
 export const VIEWER_CHANNEL_URL = "https://sketch-channel.internal/viewer";
 
 /**
- * 閲覧者の接続の宛先を組み立てる。送り主が無ければ (未ログイン・作者本人・配信できない
+ * 閲覧者の接続の宛先を組み立てる。送り主が無ければ (未ログイン・作者本人・ライブにできない
  * 作品) クエリを付けない。
  */
 export function viewerChannelUrl(sender: ReactionSender | null): string {
@@ -165,7 +165,7 @@ export interface ReactionViewer {
  * - **ログインしていない人には付けない** (#206 の決めたこと 1)
  * - **作者本人には付けない。** 自分の作品にいいねを押せないのと同じ線 (ADR 0033 の
  *   決定 1)。作者は自分のエディタでリアクションを受け取る側
- * - **配信できない作品 (限定公開・未保存・凍結) には付けない。** 配信していない作品は
+ * - **ライブにできない作品 (限定公開・未保存・凍結) には付けない。** ライブでない作品は
  *   リアクションを受け付けない。限定公開の作品ページはチャネルに繋ぐ (版の追従) が、
  *   そこで閲覧者の名前を DO に渡す理由が無い
  *
@@ -267,7 +267,7 @@ export interface StrikeWindow {
 }
 
 export interface ReactionInput {
-  /** 今この作品は受け付けているか (配信中かつ作者がオンにしている)。 */
+  /** 今この作品は受け付けているか (ライブ中かつ作者がオンにしている)。 */
   readonly accepting: boolean;
   /** 送ってきた接続の送り主。null は送れない接続 (未ログイン・作者本人・作者の接続)。 */
   readonly sender: ReactionSender | null;
