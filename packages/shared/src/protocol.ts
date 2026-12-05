@@ -12,7 +12,12 @@ import {
   parseSketchFiles,
   type SketchFiles,
 } from "./files";
-import { MAX_THUMBNAIL_BYTES, THUMBNAIL_MIME } from "./thumbnails";
+import {
+  MAX_THUMBNAIL_BYTES,
+  readThumbnailLayout,
+  THUMBNAIL_MIME,
+  type ThumbnailLayout,
+} from "./thumbnails";
 import { clampTransitionMs, isTransitionId } from "./transitions";
 
 /**
@@ -25,8 +30,9 @@ import { clampTransitionMs, isTransitionId } from "./transitions";
  * 4: エディタ上のマウスの位置をスケッチへ渡す口を足した (`pointer` — ADR 0028)。
  * 5: 操作モードを足した (`focus` / `shortcut` — ADR 0031)。
  * 6: 近道に分割表示の切り替えを足した (`shortcut` の `toggle-split` — ADR 0032)。
+ * 7: サムネイルの答えに、撮ったときの見え方を足した (`thumbnail` の `layout` — ADR 0040)。
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -166,6 +172,13 @@ export type RunnerMessage =
       readonly gen: number;
       readonly image: Blob | null;
       readonly reason: string | null;
+      /**
+       * 撮ったときの見え方 (ADR 0040)。測れなかった・古いランナーなら null。
+       *
+       * 絵だけで受け取りは成り立つ (見え方は一覧のホバー再生が使う飾り) ので、
+       * 読めない値は絵ごと捨てずに null に倒す。
+       */
+      readonly layout: ThumbnailLayout | null;
     }
   /** スケッチの中で近道が押された (ADR 0031)。 */
   | { readonly type: "shortcut"; readonly action: RunnerShortcut };
@@ -346,6 +359,8 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
         image,
         reason:
           image === null ? (reason ?? "画像を受け取れませんでした") : null,
+        // 絵が無ければ見え方も意味を持たない。
+        layout: image === null ? null : readThumbnailLayout(record.layout),
       };
     }
     case "shortcut":

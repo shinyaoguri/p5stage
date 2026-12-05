@@ -8,11 +8,17 @@
  * 外部画像で汚れた canvas) は普通にある。編集の邪魔になる知らせを出す価値が無い。
  */
 
-import { MAX_THUMBNAIL_BYTES, THUMBNAIL_MIME } from "@p5stage/shared";
+import {
+  formatThumbnailLayout,
+  MAX_THUMBNAIL_BYTES,
+  THUMBNAIL_MIME,
+} from "@p5stage/shared";
+
+import type { CapturedThumbnail } from "../preview-host";
 
 export interface ThumbnailUploaderOptions {
   /** 今出ている絵を撮る。撮れなければ null (`PreviewHost.capture`)。 */
-  capture(): Promise<Blob | null>;
+  capture(): Promise<CapturedThumbnail | null>;
   /** 差し替えられる送信口 (テスト用)。既定は `fetch`。 */
   send?: typeof fetch;
 }
@@ -40,13 +46,19 @@ export class ThumbnailUploader {
     if (this.#busy || this.#done === revision) return;
     this.#busy = true;
     try {
-      const image = await this.#capture();
+      const captured = await this.#capture();
       // 撮れなかった。次の保存でまた試すので、`#done` は進めない。
-      if (image === null) return;
+      if (captured === null) return;
+      const { image, layout } = captured;
       if (image.size === 0 || image.size > MAX_THUMBNAIL_BYTES) return;
 
+      const query = new URLSearchParams({ rev: revision });
+      // 撮ったときの見え方 (ADR 0040)。測れなかったときは付けない — 絵だけでも
+      // 受け取りは成り立つ (一覧のホバー再生がカードの大きさのまま動かすだけ)。
+      if (layout !== null) query.set("layout", formatThumbnailLayout(layout));
+
       const response = await this.#send(
-        `/api/sketches/${encodeURIComponent(sketchId)}/thumbnail?rev=${encodeURIComponent(revision)}`,
+        `/api/sketches/${encodeURIComponent(sketchId)}/thumbnail?${query.toString()}`,
         {
           method: "POST",
           headers: { "Content-Type": THUMBNAIL_MIME },

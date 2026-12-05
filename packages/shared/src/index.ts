@@ -81,12 +81,17 @@ export type {
 export {
   MAX_THUMBNAIL_BYTES,
   MAX_THUMBNAIL_EDGE,
+  MAX_THUMBNAIL_LAYOUT_EDGE,
   THUMBNAIL_MIME,
   THUMBNAIL_ROUTE_PREFIX,
+  formatThumbnailLayout,
+  parseThumbnailLayout,
+  readThumbnailLayout,
+  thumbnailLayout,
   thumbnailPath,
   thumbnailSize,
 } from "./thumbnails";
-export type { ThumbnailSize } from "./thumbnails";
+export type { ThumbnailLayout, ThumbnailSize } from "./thumbnails";
 
 export {
   DEFAULT_TRANSITION_ID,

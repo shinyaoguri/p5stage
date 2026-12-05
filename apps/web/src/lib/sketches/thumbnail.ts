@@ -10,7 +10,11 @@
  * 猶予を過ぎた古い版の回収 (`thumbnail-gc.ts` — ADR 0036)。**保存の経路では消さない。**
  */
 
-import { THUMBNAIL_MIME } from "@p5stage/shared";
+import {
+  parseThumbnailLayout,
+  THUMBNAIL_MIME,
+  type ThumbnailLayout,
+} from "@p5stage/shared";
 
 import type { Sketch } from "./sketch";
 
@@ -134,9 +138,31 @@ export function planThumbnailUpload(
   return { gistId: sketch.gistId, revision };
 }
 
+/**
+ * 受け取りの口の `?layout=` を読む (撮ったときの見え方 — ADR 0040)。
+ *
+ * 無ければ null (測れなかった・この値を送らない古いエディタ)。**有るのに読めない値は
+ * 断る** — 送るのは自分たちのエディタだけで、形が崩れているなら壊れた送り手か
+ * 手で作った要求なので、黙って捨てずに 400 で知らせる。
+ */
+export function readUploadLayout(
+  value: string | null
+): { readonly layout: ThumbnailLayout | null } | ThumbnailRejection {
+  if (value === null) return { layout: null };
+  const layout = parseThumbnailLayout(value);
+  if (layout === null) {
+    return {
+      status: 400,
+      code: "invalid_layout",
+      message: "サムネイルの見え方を読めません",
+    };
+  }
+  return { layout };
+}
+
 /** 断りかどうか。 */
 export function isThumbnailRejection(
-  value: ThumbnailRejection | ThumbnailTarget
+  value: ThumbnailRejection | ThumbnailTarget | { readonly layout: unknown }
 ): value is ThumbnailRejection {
   return "status" in value;
 }

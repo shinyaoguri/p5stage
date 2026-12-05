@@ -5,7 +5,7 @@
  * 出すので、**どの作品にどの絵を当てるか**の判断をここ 1 つに置く。
  */
 
-import { thumbnailPath } from "@p5stage/shared";
+import { formatThumbnailLayout, thumbnailPath } from "@p5stage/shared";
 
 import { showsLiveMark } from "../live/presence";
 
@@ -28,6 +28,45 @@ export interface SketchCard {
    * (失効の遅れ 90〜150 秒と同じ桁として受け入れる — ADR 0037 の決定 5)。
    */
   readonly live: boolean;
+  /**
+   * マウスを乗せたときに動かす中身 (UI 刷新 U-3 / ADR 0040)。動かせなければ null。
+   *
+   * 取りに行くのは版の中身の口 (`/api/sketches/:id/revisions/:rev`)。公開作品の
+   * 中身は不変で `immutable` に配られるので、同じカードに何度乗せても取り直さない。
+   */
+  readonly playback: CardPlayback | null;
+}
+
+/** カードで動かす中身の在りか。 */
+export interface CardPlayback {
+  readonly sketchId: string;
+  /** 配信中の版。動かすのはいま作品ページで出るのと同じもの。 */
+  readonly revision: string;
+  /**
+   * サムネイルを撮ったときの見え方 (`formatThumbnailLayout` の形)。測れていなければ
+   * null で、そのときはカードの大きさのまま動かす。
+   */
+  readonly layout: string | null;
+}
+
+/**
+ * カードで動かせるか。動かせるなら在りかを返す。
+ *
+ * **公開作品だけ**。版の中身の口は公開作品にだけ共有キャッシュを許すので、一覧で
+ * マウスを動かすたびに Worker まで来る形にしない。一覧は公開作品しか並べないが、
+ * 本人にだけ見せる一覧 (いいねした作品) に限定公開が混ざっても動かさない。
+ */
+function playbackOf(sketch: SketchWithOwner): CardPlayback | null {
+  if (sketch.visibility !== "public") return null;
+  if (sketch.gistId === null || sketch.currentRevision === null) return null;
+  return {
+    sketchId: sketch.id,
+    revision: sketch.currentRevision,
+    layout:
+      sketch.thumbnailLayout === null
+        ? null
+        : formatThumbnailLayout(sketch.thumbnailLayout),
+  };
 }
 
 /**
@@ -58,5 +97,6 @@ export function toSketchCards(
           ).href
         : null,
     live: showsLiveMark(sketch),
+    playback: playbackOf(sketch),
   }));
 }

@@ -11,6 +11,7 @@ import type { Sketch } from "../src/lib/sketches/sketch";
 import {
   isThumbnailRejection,
   planThumbnailUpload,
+  readUploadLayout,
   thumbnailKey,
 } from "../src/lib/sketches/thumbnail";
 
@@ -38,6 +39,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     forkedFromSketchId: null,
     forkedFromRevision: null,
     thumbnailRevision: null,
+    thumbnailLayout: null,
     gistPublic: false,
     likeCount: 0,
     liveSince: null,
@@ -111,5 +113,28 @@ describe("thumbnailKey", () => {
     expect(thumbnailKey(GIST_ID, REVISION)).toBe(
       `thumbs/${GIST_ID}/${REVISION}.png`
     );
+  });
+});
+
+describe("readUploadLayout (ADR 0040)", () => {
+  it("無ければ「測れていない」で受ける", () => {
+    expect(readUploadLayout(null)).toEqual({ layout: null });
+  });
+
+  it("形の合う値を読む", () => {
+    expect(readUploadLayout("800,600,8,8,400,400")).toEqual({
+      layout: {
+        viewport: { width: 800, height: 600 },
+        canvas: { x: 8, y: 8, width: 400, height: 400 },
+      },
+    });
+  });
+
+  it("有るのに読めない値は 400 で断る", () => {
+    for (const value of ["", "800,600", "a,b,c,d,e,f", "0,600,8,8,400,400"]) {
+      const result = readUploadLayout(value);
+      expect(isThumbnailRejection(result), value).toBe(true);
+      expect(result).toMatchObject({ status: 400, code: "invalid_layout" });
+    }
   });
 });
