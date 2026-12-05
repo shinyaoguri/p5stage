@@ -41,3 +41,5 @@ Cloudflare がプレビュー URL を発行しないため (ADR 0017 の申し�
   same-origin iframe / 単一パッケージ / Pages Functions が前提で、設計が違う箇所は移植ではなく作り替えになる
 - `worker-configuration.d.ts` は `wrangler types` の生成物。コミットしない・手で編集しない
 - 設計判断 (技術選定・アーキテクチャ・運用方針) は `docs/decisions/` の ADR に残す
+- コミットメッセージと PR 本文に Claude のセッション URL (`Claude-Session:` 行・claude.ai/code の
+  セッションへのリンク) を入れない。`Co-Authored-By: Claude …` の行は入れてよい
