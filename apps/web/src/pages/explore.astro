@@ -7,12 +7,17 @@
  * JS 無しでの「もっと見る」は変えていない。共通ヘッダーの「作品を見る」の行き先で、
  * 配信中の印 (#205) や並び替え (UI 刷新 U-4 / #201) もここを舞台にする。
  *
- * 並びは 2 つで、見出しの下のリンクで切り替える (JS 不要)。
+ * 並びは 3 つで、見出しの下のリンクで切り替える (JS 不要)。
  *
  * - **新着** (既定) — 最後に手を入れた順
+ * - **配信中** (`?sort=live` — UI 刷新 U-4) — 作者がいまエディタで開いている公開作品を、
+ *   配信が始まったのが新しい順に (ADR 0037)。ページ送りは無い (`explore-query.ts`)
  * - **人気** (`?sort=trending` — #201) — 日次 Cron が計算するスコアの順
  *   (ADR 0033 の決定 5)。スコアが 0 の作品は出さない。スコアそのものはページにも
  *   URL にも出さない (閲覧数を逆算できるため — 決定 6)
+ *
+ * 並びの下には、よく使われているタグのチップの行を置く (U-4)。押すとタグ別の一覧へ
+ * 進む (`TagChips.astro`)。
  *
  * ログイン無しで作品を発見できることが Phase 5 の完了条件の入口。一覧は D1 だけで
  * 引き、中身 (R2) には触れない — カードに要るのはメタデータとサムネイルの URL だけ。
@@ -20,6 +25,7 @@
 import { env } from "cloudflare:workers";
 
 import SketchGrid from "../components/SketchGrid.astro";
+import TagChips from "../components/TagChips.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../lib/assets/delivery-origin";
 import { toSketchCards } from "../lib/sketches/card";
@@ -32,6 +38,8 @@ import {
 import { nextPageHref } from "../lib/sketches/page-cursor";
 import type { SketchWithOwner } from "../lib/sketches/sketch";
 import {
+  listLiveSketches,
+  listPopularTags,
   listPublicSketches,
   listTrendingSketches,
 } from "../lib/sketches/store";
@@ -40,6 +48,16 @@ export const prerender = false;
 
 /** 1 ページに並べる件数。続きは `?before=` で引く (UI 刷新 U-1)。 */
 const EXPLORE_LIST_LIMIT = 24;
+
+/**
+ * 配信中の並びに出す上限 (U-4)。こちらはページ送りを持たないので、1 ページに
+ * 収まる数として新着より多めに取る。同時に配信している作品がこれを超えるようなら、
+ * 続きのページを足す。
+ */
+const LIVE_LIST_LIMIT = 48;
+
+/** チップの行に並べるタグの数。 */
+const TAG_CHIP_LIMIT = 12;
 
 /** 形の違う URL は 404。D1 まで持って行かず、共有キャッシュにも載せない。 */
 const notFound = () =>
@@ -52,31 +70,61 @@ const query = readExploreQuery(Astro.url);
 if (query.sort === "invalid") return notFound();
 
 const sort: ExploreSort = query.sort;
-let paged: boolean;
-let items: readonly SketchWithOwner[];
-let nextHref: string | null;
-if (query.sort === "trending") {
-  paged = query.after !== null;
-  const page = await listTrendingSketches(
-    env.DB,
-    EXPLORE_LIST_LIMIT,
-    query.after
-  );
-  // 続きの境目の作品が人気順から外れた (Cron でスコアが 0 になった・行が無い)。
-  // 形の違うカーソルと同じく 404 にする。
-  if (page === null) return notFound();
-  items = page.items;
-  nextHref = page.next === null ? null : trendingNextHref(page.next.id);
-} else {
-  paged = query.cursor !== null;
-  const page = await listPublicSketches(
-    env.DB,
-    EXPLORE_LIST_LIMIT,
-    query.cursor
-  );
-  items = page.items;
-  nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
+
+/** その並びの 1 ページ。続きの境目が人気順から外れていたら null。 */
+async function loadList(): Promise<{
+  paged: boolean;
+  items: readonly SketchWithOwner[];
+  nextHref: string | null;
+} | null> {
+  switch (query.sort) {
+    case "live":
+      return {
+        paged: false,
+        items: await listLiveSketches(env.DB, LIVE_LIST_LIMIT),
+        nextHref: null,
+      };
+    case "trending": {
+      const page = await listTrendingSketches(
+        env.DB,
+        EXPLORE_LIST_LIMIT,
+        query.after
+      );
+      if (page === null) return null;
+      return {
+        paged: query.after !== null,
+        items: page.items,
+        nextHref: page.next === null ? null : trendingNextHref(page.next.id),
+      };
+    }
+    case "latest": {
+      const page = await listPublicSketches(
+        env.DB,
+        EXPLORE_LIST_LIMIT,
+        query.cursor
+      );
+      return {
+        paged: query.cursor !== null,
+        items: page.items,
+        nextHref:
+          page.next === null ? null : nextPageHref(Astro.url, page.next),
+      };
+    }
+    case "invalid":
+      return null;
+  }
 }
+
+// タグのチップの行は並びに依らない。一覧の問い合わせと並べて引く。
+const [list, popularTags] = await Promise.all([
+  loadList(),
+  listPopularTags(env.DB, TAG_CHIP_LIMIT),
+]);
+// 続きの境目の作品が人気順から外れた (Cron でスコアが 0 になった・行が無い)。
+// 形の違うカーソルと同じく 404 にする。
+if (list === null) return notFound();
+const { paged, items, nextHref } = list;
+const tags = popularTags.map((entry) => entry.tag);
 
 /**
  * サムネイルの配信オリジン (ADR 0014)。`/t/` は配信ホストからしか出ないので
@@ -91,10 +139,31 @@ const canonicalUrl = new URL(exploreHref(sort), Astro.url.origin).href;
 
 const sorts: readonly { sort: ExploreSort; label: string }[] = [
   { sort: "latest", label: "新着" },
+  { sort: "live", label: "配信中" },
   { sort: "trending", label: "人気" },
 ];
 
-const heading = sort === "trending" ? "人気の作品" : "新着の作品";
+const PAGE_TEXT: Record<
+  ExploreSort,
+  { heading: string; title: string; description: string }
+> = {
+  latest: {
+    heading: "新着の作品",
+    title: "作品を見る | p5stage",
+    description: "p5stage に公開された p5.js スケッチの新着",
+  },
+  live: {
+    heading: "配信中の作品",
+    title: "配信中の作品 | p5stage",
+    description: "p5stage で、いま作者がライブで書いている p5.js スケッチ",
+  },
+  trending: {
+    heading: "人気の作品",
+    title: "人気の作品 | p5stage",
+    description: "p5stage に公開された p5.js スケッチのうち、いま人気の作品",
+  },
+};
+const text = PAGE_TEXT[sort];
 
 // 公開作品しか出さないのでエッジに載せる (作品ページの公開時と同じ)。
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
@@ -102,18 +171,14 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 
 {/* 続きのページは検索エンジンに並べない。中身が保存のたびにずれる URL なので。 */}
 <SiteLayout
-  title={sort === "trending" ? "人気の作品 | p5stage" : "作品を見る | p5stage"}
-  description={
-    sort === "trending"
-      ? "p5stage に公開された p5.js スケッチのうち、いま人気の作品"
-      : "p5stage に公開された p5.js スケッチの新着"
-  }
+  title={text.title}
+  description={text.description}
   canonical={paged ? undefined : canonicalUrl}
   noindex={paged}
 >
   <main>
     <section class="latest" aria-labelledby="latest-heading">
-      <h1 id="latest-heading">{heading}</h1>
+      <h1 id="latest-heading">{text.heading}</h1>
       <nav class="sorts" aria-label="並び">
         {sorts.map((entry) => (
           <a
@@ -125,8 +190,14 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
           </a>
         ))}
       </nav>
+      <TagChips tags={tags} allHref={exploreHref(sort)} />
       {cards.length === 0 ? (
-        sort === "trending" ? (
+        sort === "live" ? (
+          <p class="empty">
+            いま配信中の作品はありません。作者がエディタで公開作品を開いている間、ここに並びます。
+            <a href={exploreHref("latest")}>新着の作品</a>を見てください。
+          </p>
+        ) : sort === "trending" ? (
           <p class="empty">
             まだ人気の作品はありません。
             <a href={exploreHref("latest")}>新着の作品</a>を見てください。

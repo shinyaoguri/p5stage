@@ -1,0 +1,111 @@
+---
+/**
+ * よく使われているタグのチップの行 (UI 刷新 U-4)。
+ *
+ * フィード (`/explore`) とタグ別の一覧 (`/tags/<tag>`) の見出しの下に並べ、主題で
+ * 絞り込む入口にする。**絞り込みはタグ別の一覧へのリンク**で、`/explore?tag=` のような
+ * 別の URL は作らない — 同じ中身に URL を 2 つ持たせず、共有キャッシュの鍵も増やさない。
+ * JS は要らない。
+ *
+ * 先頭の「すべて」はフィードへ戻るチップ。今いる場所 (`current`) のチップには
+ * `aria-current` を付けて塗る。今のタグが人気の上位に無くても、先頭に足して見せる
+ * (タグ別の一覧で「どのタグで絞っているか」が行から消えないように)。
+ */
+import { tagPath } from "../lib/sketches/content";
+import { EXPLORE_PATH } from "../lib/sketches/explore-query";
+
+interface Props {
+  /** 並べるタグ (人気の順)。 */
+  tags: readonly string[];
+  /** 今のタグ。フィードにいるなら null (「すべて」が今いる場所)。 */
+  current?: string | null;
+  /**
+   * 「すべて」の行き先。既定はフィードの新着。フィードの中では今の並び
+   * (`/explore?sort=live` など) を渡し、押しても並びが変わらないようにする。
+   */
+  allHref?: string;
+}
+
+const { tags, current = null, allHref = EXPLORE_PATH } = Astro.props;
+
+const shown =
+  current !== null && !tags.includes(current) ? [current, ...tags] : tags;
+---
+
+{shown.length > 0 && (
+  <nav class="tag-chips" aria-label="タグで絞り込む">
+    <ul>
+      <li>
+        <a
+          class="chip"
+          href={allHref}
+          aria-current={current === null ? "page" : undefined}
+        >
+          すべて
+        </a>
+      </li>
+      {shown.map((tag) => (
+        <li>
+          <a
+            class="chip"
+            href={tagPath(tag)}
+            aria-current={tag === current ? "page" : undefined}
+          >
+            #{tag}
+          </a>
+        </li>
+      ))}
+    </ul>
+  </nav>
+)}
+
+<style>
+  .tag-chips {
+    margin-bottom: 1.25rem;
+  }
+
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* 狭い画面では折り返さずに横へ流す (YouTube のチップの行と同じ)。縦に何段も
+     積むと、一覧が画面の下へ押し出される。 */
+  @media (width < 40rem) {
+    ul {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding-bottom: 0.25rem;
+      overscroll-behavior-x: contain;
+    }
+
+    li {
+      flex: none;
+    }
+  }
+
+  .chip {
+    display: inline-block;
+    padding: 0.3125rem 0.875rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--muted) 14%, transparent);
+    color: inherit;
+    font-size: 0.875rem;
+    font-weight: 500;
+    white-space: nowrap;
+    text-decoration: none;
+  }
+
+  .chip:hover {
+    background: color-mix(in srgb, var(--muted) 24%, transparent);
+  }
+
+  .chip[aria-current] {
+    background: var(--fg);
+    color: var(--bg);
+  }
+</style>

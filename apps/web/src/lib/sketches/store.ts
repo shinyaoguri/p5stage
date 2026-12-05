@@ -985,6 +985,46 @@ export async function listPublicSketchesByTag(
   );
 }
 
+/** よく使われているタグと、それが付いた公開作品の数。 */
+export interface PopularTag {
+  readonly tag: string;
+  readonly count: number;
+}
+
+/**
+ * 公開作品によく付いているタグを、付いた作品の多い順に (UI 刷新 U-4 のチップの行)。
+ * 同数はタグの字順で、並びを毎回同じにする。
+ *
+ * **数えるのは一覧に出る作品だけ** (`listPublicSketchesByTag` と同じ 3 条件)。限定公開に
+ * だけ付いたタグを並べると、押した先が空のタグを見せ、限定公開の作品があることも
+ * 漏らす。
+ *
+ * タグの表を全件まとめる問い合わせで、索引では絞れない。呼ぶのは共有キャッシュ
+ * (`s-maxage=60`) に載る一覧のページだけなので、Worker まで来るのは 60 秒に 1 回程度。
+ * 作品が増えて重くなったら、人気順のスコアと同じく日次の Cron で数えて置く形に移す。
+ */
+export async function listPopularTags(
+  db: D1Database,
+  limit: number
+): Promise<PopularTag[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT t.tag AS tag, COUNT(*) AS n
+         FROM sketch_tags t
+         JOIN sketches s ON s.id = t.sketch_id
+        WHERE s.visibility = 'public'
+          AND s.current_revision IS NOT NULL
+          AND s.gist_deleted_at IS NULL
+        GROUP BY t.tag
+        ORDER BY n DESC, t.tag ASC
+        LIMIT ?`
+    )
+    .bind(limit)
+    .all<{ tag: string; n: number }>();
+
+  return results.map((row) => ({ tag: row.tag, count: row.n }));
+}
+
 /**
  * 削除を受けるかの判断に要る状態 (`lib/sketches/deletion.ts`)。**墓石も引く。**
  *

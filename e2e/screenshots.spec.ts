@@ -130,6 +130,11 @@ const SHOTS = [
     caption:
       "カードのホバー再生 — マウスを乗せた 1 枚だけが動く (撮ったときの見え方で縮めて、静止画と同じ範囲を見せる)",
   },
+  {
+    file: "31-tag-chips.png",
+    caption:
+      "タグ別の一覧 — フィードと同じタグのチップの行。今のタグが塗られ、「すべて」でフィードへ戻る (U-4)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -254,6 +259,17 @@ test.describe("画面の証跡 @shots", () => {
     await expect(card).toHaveAttribute("data-play", "playing");
     await settle(page);
     await page.screenshot({ path: `${OUT}/30-card-hover.png` });
+  });
+
+  test("タグのチップ @shots", async ({ page }) => {
+    // フィード (19・20) にも同じ行が出る。ここではタグを選んだ側の見え方を撮る。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/tags/${encodeURIComponent("e2e-群れのタグ")}`);
+    await expect(
+      page.locator("#site-account[data-ready='true']")
+    ).toBeAttached();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/31-tag-chips.png` });
   });
 
   test("管理画面 @shots", async ({ page }) => {

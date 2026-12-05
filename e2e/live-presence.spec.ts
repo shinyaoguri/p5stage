@@ -691,7 +691,10 @@ test.describe("トップの「いま作っています」の棚", () => {
           return shelf?.previousElementSibling === hero;
         })
       ).toBe(true);
-      // 続きへの道 (新着の棚の「すべての作品を見る」) は置かない。行き先が無い。
+      // 続きはフィードの配信中の並びへ (U-4)。新着のフィードへは送らない。
+      await expect(
+        liveShelf(home).getByRole("link", { name: "配信中の作品をすべて見る" })
+      ).toHaveAttribute("href", "/explore?sort=live");
       await expect(liveShelf(home).locator('a[href="/explore"]')).toHaveCount(
         0
       );
@@ -730,6 +733,64 @@ test.describe("トップの「いま作っています」の棚", () => {
     } else {
       await expect(headings).toHaveCount(1);
       expect(await shelves.locator("a.card").count()).toBeGreaterThan(0);
+    }
+  });
+});
+
+test.describe("フィードの配信中の並び (/explore?sort=live — UI 刷新 U-4)", () => {
+  test("作者が公開作品を開いている間だけ並び、並ぶのは配信中の作品だけ", async ({
+    page,
+    browser,
+  }, testInfo) => {
+    test.setTimeout(testInfo.timeout + END_TIMEOUT_MS);
+
+    const id = await savePublicSketch(page, "e2e-配信中の並びに出る");
+    await expect.poll(() => liveSince(page, id)).not.toBeNull();
+
+    const anonymous = await anonymousContext(browser);
+    try {
+      const feed = await anonymous.newPage();
+      const card = feed.locator(`a.card[href="/@${FAKE_VIEWER.login}/${id}"]`);
+      await expect
+        .poll(async () => {
+          await feed.goto("/explore?sort=live");
+          return card.count();
+        })
+        .toBe(1);
+
+      await expect(feed.getByRole("heading", { level: 1 })).toHaveText(
+        "配信中の作品"
+      );
+      await expect(
+        feed.getByRole("navigation", { name: "並び" }).getByRole("link", {
+          name: "配信中",
+        })
+      ).toHaveAttribute("aria-current", "page");
+      // 並ぶカードはどれも配信中の印を持つ。配信していない公開作品 (種) は並ばない。
+      const cards = feed.locator("a.card");
+      expect(await feed.locator("a.card .card-live").count()).toBe(
+        await cards.count()
+      );
+      await expect(
+        feed.locator(`a.card[href="/@e2e-author/${FOREIGN_PUBLIC_ID}"]`)
+      ).toHaveCount(0);
+      // ページ送りは持たない。
+      await expect(feed.locator("[data-infinite-next]")).toHaveCount(0);
+
+      // 作者がエディタを閉じる → 読み直した並びから消える (本番は共有キャッシュの
+      // ぶん最大 60 秒遅れる)。
+      await page.close();
+      await expect
+        .poll(
+          async () => {
+            await feed.goto("/explore?sort=live");
+            return card.count();
+          },
+          { timeout: END_TIMEOUT_MS }
+        )
+        .toBe(0);
+    } finally {
+      await anonymous.close();
     }
   });
 });
