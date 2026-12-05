@@ -5,9 +5,9 @@
  *
  * - **新着** (既定。`sort` 無し) — `updated_at DESC`。カーソルは `?before=<updatedAt>.<id>`
  *   (`page-cursor.ts` — UI 刷新 U-1)
- * - **配信中** (`?sort=live` — UI 刷新 U-4) — 作者がいまエディタで開いている公開作品を、
- *   配信が始まったのが新しい順に (#205 / ADR 0037)。**ページ送りは持たない** (カーソルを
- *   付けたら invalid)。同時に配信している作品は 1 ページに収まる数を想定していて、
+ * - **ライブ中** (`?sort=live` — UI 刷新 U-4) — 作者がいまエディタで開いている公開作品を、
+ *   ライブが始まったのが新しい順に (#205 / ADR 0037)。**ページ送りは持たない** (カーソルを
+ *   付けたら invalid)。同時にライブ中の作品は 1 ページに収まる数を想定していて、
  *   収まらなくなったら続きのページを足す
  * - **人気** (`?sort=trending`) — 日次 Cron が書く `trending_score` の高い順
  *   (ADR 0033 の決定 5)。カーソルは `?sort=trending&before=<id>`
@@ -35,7 +35,7 @@ export const SORT_PARAM = "sort";
 /** 人気順の値。 */
 export const TRENDING_SORT = "trending";
 
-/** 配信中の値。 */
+/** ライブ中の値。 */
 export const LIVE_SORT = "live";
 
 /** フィードのパス。 */

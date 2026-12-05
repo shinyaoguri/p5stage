@@ -1,13 +1,13 @@
 /**
  * エディタの「リアクションを受け付ける」スイッチ (#206 / ADR 0039)。
  *
- * 配信中の印 (`broadcast-indicator.ts`) のすぐ隣に置く。受け付けは**作品ごと・既定は
+ * ライブの印 (`broadcast-indicator.ts`) のすぐ隣に置く。受け付けは**作品ごと・既定は
  * オフ**で、作者がオンにした作品は次に開いたときもオンのまま (D1 に持つ)。押すと
  * Worker が D1 を書き、同期チャネルに知らせて、開いている作品ページの送るボタンが
  * 出入りする。
  *
- * 出すのは配信する作品 (保存済みの公開作品で、凍結していない) を開いている間だけ —
- * 配信の印と同じ条件 (`AuthorPresence` の状態が `off` でない)。配信しない作品では
+ * 出すのはライブになる作品 (保存済みの公開作品で、凍結していない) を開いている間だけ —
+ * ライブの印と同じ条件 (`AuthorPresence` の状態が `off` でない)。ライブにならない作品では
  * 受け付ける相手がいない。
  *
  * 操作列は文字を置かない (#41 の 6) ので、笑顔のアイコン 1 つで、今の状態は
@@ -22,7 +22,7 @@ import type { AuthorPresenceState } from "./author-presence";
 
 /** スイッチの見せ方。 */
 export interface ReactionsToggleView {
-  /** 隠すか。配信しない作品 (未保存・限定公開・凍結) では出さない。 */
+  /** 隠すか。ライブにならない作品 (未保存・限定公開・凍結) では出さない。 */
   readonly hidden: boolean;
   /** 押されている (受け付けている) か。 */
   readonly pressed: boolean;
@@ -33,7 +33,7 @@ export interface ReactionsToggleView {
 }
 
 /**
- * 設定と配信の状態から、スイッチの見せ方を決める。
+ * 設定とライブの状態から、スイッチの見せ方を決める。
  *
  * 文面は**押すと何が起きるか** (`toolbar-button.ts` の決まり)。受け付けているときは
  * 「止める」、いないときは「受け付ける」と、誰の名前が出るかを言う。
@@ -48,8 +48,8 @@ export function reactionsToggleView(
     pressed: enabled,
     disabled: busy,
     label: enabled
-      ? "リアクションの受け付けを止める (いまは配信を見ている人が絵文字を送れます)"
-      : "リアクションを受け付ける (ログインして配信を見ている人が、名前付きで絵文字を送れるようになります)",
+      ? "リアクションの受け付けを止める (いまはライブを見ている人が絵文字を送れます)"
+      : "リアクションを受け付ける (ログインしてライブを見ている人が、名前付きで絵文字を送れるようになります)",
   };
 }
 
@@ -115,7 +115,7 @@ export class ReactionsToggle {
     this.#paint();
   }
 
-  /** 配信の状態 (`AuthorPresence` の `onState`)。 */
+  /** ライブの状態 (`AuthorPresence` の `onState`)。 */
   setPresence(state: AuthorPresenceState): void {
     this.#presence = state;
     this.#paint();

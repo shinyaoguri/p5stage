@@ -104,7 +104,7 @@ test.describe("フィードの並びとタグのチップ (UI 刷新 U-4)", () =
   /** 限定公開の種にだけ付いたタグ。 */
   const UNLISTED_ONLY_TAG = "e2e-限定だけのタグ";
 
-  test("並びは新着・配信中・人気の 3 つで、今の並びに印が付く", async ({
+  test("並びは新着・ライブ・人気の 3 つで、今の並びに印が付く", async ({
     page,
   }) => {
     await page.goto("/explore");
@@ -112,20 +112,20 @@ test.describe("フィードの並びとタグのチップ (UI 刷新 U-4)", () =
     const sorts = page.getByRole("navigation", { name: "並び" });
     await expect(sorts.getByRole("link")).toHaveText([
       "新着",
-      "配信中",
+      "ライブ",
       "人気",
     ]);
     await expect(sorts.getByRole("link", { name: "新着" })).toHaveAttribute(
       "aria-current",
       "page"
     );
-    await expect(sorts.getByRole("link", { name: "配信中" })).toHaveAttribute(
+    await expect(sorts.getByRole("link", { name: "ライブ" })).toHaveAttribute(
       "href",
       "/explore?sort=live"
     );
   });
 
-  test("配信中の並びは公開作品の一覧として共有キャッシュに載り、続きのページは 404", async ({
+  test("ライブの並びは公開作品の一覧として共有キャッシュに載り、続きのページは 404", async ({
     page,
   }) => {
     const response = await page.goto("/explore?sort=live");
@@ -180,7 +180,7 @@ test.describe("フィードの並びとタグのチップ (UI 刷新 U-4)", () =
     await expect(page.getByRole("link", { name: "E2E 群れ 01" })).toBeVisible();
   });
 
-  test("配信中の並びの「すべて」は並びを変えない", async ({ page }) => {
+  test("ライブの並びの「すべて」は並びを変えない", async ({ page }) => {
     await page.goto("/explore?sort=live");
 
     await expect(

@@ -1,7 +1,7 @@
 /**
- * 配信中 — 作者がエディタで開いている間 (#205 / ADR 0037)。
+ * ライブ中 — 作者がエディタで開いている間 (#205 / ADR 0037)。
  *
- * 「配信中」は作者が同期チャネルに繋いでいる間で、Durable Object がその始まりと
+ * 「ライブ」は作者が同期チャネルに繋いでいる間で、Durable Object がその始まりと
  * 終わりを D1 (`sketches.live_since`) に書く。判断そのものは単体テストが固定している
  * (`live-presence.test.ts`)。ここでしか確かめられないのは、**エディタ → Worker
  * (所有者の確認) → Durable Object → D1** という往復が実際につながることと、
@@ -9,7 +9,7 @@
  *
  * 観測は作品の API (`GET /api/sketches/:id` の `sketch.liveSince`) で行う。
  *
- * 第 2 段で画面の印が加わった (下の「配信中の印」)。エディタの操作列の印・一覧の
+ * 第 2 段で画面の印が加わった (下の「ライブの印」)。エディタの操作列の印・一覧の
  * カードの印・作品ページの印。第 3 段でトップの「いま作っています」の棚が加わった。
  * **手元の wrangler dev には共有キャッシュが無い**ので、本番なら最大 60 秒遅れる
  * 一覧の印やトップの棚も、ここでは読み直せばすぐ変わる。E2E が待つのは
@@ -59,7 +59,7 @@ const EXPIRY_MAX_MS = PING_SECONDS * 1000 * (3 + 2);
 /** 起床の揺れ・D1 への往復のぶん。 */
 const EXPIRY_SLACK_MS = 5_000;
 
-/** 配信が終わるのを待つ上限。閉じた知らせが届けばすぐ倒れるが、失効の道まで待つ。 */
+/** ライブが終わるのを待つ上限。閉じた知らせが届けばすぐ倒れるが、失効の道まで待つ。 */
 const END_TIMEOUT_MS = EXPIRY_MAX_MS + EXPIRY_SLACK_MS;
 
 /**
@@ -72,7 +72,7 @@ const END_TIMEOUT_MS = EXPIRY_MAX_MS + EXPIRY_SLACK_MS;
  */
 const VIEWER_LEFT_TIMEOUT_MS = (PING_SECONDS * 1000 * 2) / 2;
 
-/** 作品の配信中の印。配信していなければ null。 */
+/** 作品のライブの印。ライブでなければ null。 */
 async function liveSince(page: Page, id: string): Promise<number | null> {
   const response = await page.request.get(`${WEB_ORIGIN}/api/sketches/${id}`);
   expect(response.ok()).toBe(true);
@@ -149,15 +149,15 @@ async function savePublicSketch(page: Page, title: string): Promise<string> {
   return saveNewSketch(page, title, "public");
 }
 
-test.describe("配信中 (作者の接続)", () => {
-  test("作者が公開作品をエディタで開くと配信中になり、閉じると戻る", async ({
+test.describe("ライブ中 (作者の接続)", () => {
+  test("作者が公開作品をエディタで開くとライブ中になり、閉じると戻る", async ({
     page,
     context,
   }, testInfo) => {
     // 閉じた知らせが届かなかった場合は失効の道で倒れる。その待ちのぶんを足す。
     test.setTimeout(testInfo.timeout + END_TIMEOUT_MS);
 
-    const id = await savePublicSketch(page, "e2e-配信中になる");
+    const id = await savePublicSketch(page, "e2e-ライブ中になる");
     await expect(broadcastState(page)).toHaveAttribute(
       "data-broadcast",
       "connected"
@@ -172,14 +172,14 @@ test.describe("配信中 (作者の接続)", () => {
       .toBeNull();
   });
 
-  test("同じ作者が 2 つのタブで開いていると、最後の 1 本を閉じるまで配信は続く", async ({
+  test("同じ作者が 2 つのタブで開いていると、最後の 1 本を閉じるまでライブは続く", async ({
     page,
     context,
   }, testInfo) => {
     // 1 本目を閉じた後、失効しうる長さを待ち切ってから「まだ続いている」を見る。
     test.setTimeout(testInfo.timeout + END_TIMEOUT_MS * 2);
 
-    const id = await savePublicSketch(page, "e2e-2 つのタブで配信");
+    const id = await savePublicSketch(page, "e2e-2 つのタブでライブ");
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
     const since = await liveSince(page, id);
 
@@ -192,7 +192,7 @@ test.describe("配信中 (作者の接続)", () => {
 
     await page.close();
     // 残ったタブは生存確認を送り続けているので、失効の待ちを過ぎても終わらない。
-    // 時刻も動かない (配信は途切れていない)。
+    // 時刻も動かない (ライブは途切れていない)。
     await second.waitForTimeout(END_TIMEOUT_MS);
     expect(await liveSince(second, id)).toBe(since);
 
@@ -203,7 +203,7 @@ test.describe("配信中 (作者の接続)", () => {
       .toBeNull();
   });
 
-  test("生存確認が途絶えた作者の接続は失効し、配信が終わる", async ({
+  test("生存確認が途絶えた作者の接続は失効し、ライブが終わる", async ({
     page,
     context,
   }, testInfo) => {
@@ -262,11 +262,11 @@ test.describe("配信中 (作者の接続)", () => {
       .not.toBeNull();
     expect((await rawSocketState(page)).opened).toBe(false);
 
-    // 持ち主はログインしないので、この作品はどの spec からも配信中にならない。
+    // 持ち主はログインしないので、この作品はどの spec からもライブ中にならない。
     expect(await liveSince(page, FOREIGN_PUBLIC_ID)).toBeNull();
   });
 
-  test("限定公開の作品は配信中にならず、公開へ変えると始まり、戻すと終わる", async ({
+  test("限定公開の作品はライブ中にならず、公開へ変えると始まり、戻すと終わる", async ({
     page,
     context,
   }) => {
@@ -278,7 +278,7 @@ test.describe("配信中 (作者の接続)", () => {
     );
     const id = await saveNewSketch(
       page,
-      "e2e-限定公開は配信しない",
+      "e2e-限定公開はライブにならない",
       "unlisted"
     );
 
@@ -296,7 +296,7 @@ test.describe("配信中 (作者の接続)", () => {
       .toBe(4002);
     expect(await liveSince(probe, id)).toBeNull();
 
-    // 公開にすると、そのまま配信が始まる。
+    // 公開にすると、そのままライブが始まる。
     await toggleVisibility(page, "公開にしました");
     await expect(broadcastState(page)).toHaveAttribute(
       "data-broadcast",
@@ -311,23 +311,23 @@ test.describe("配信中 (作者の接続)", () => {
   });
 });
 
-/** エディタの操作列の「配信中」の印 (`broadcast-indicator.ts`)。 */
+/** エディタの操作列の「ライブ」の印 (`broadcast-indicator.ts`)。 */
 function editorBroadcastMark(page: Page) {
   return page.locator("#broadcast-status");
 }
 
-/** 一覧のカード (検索の結果) にある、その作品の「配信中」の印。 */
+/** 一覧のカード (検索の結果) にある、その作品の「ライブ」の印。 */
 function cardLiveMark(page: Page, id: string) {
   return page.locator(`a.card[href="/@${FAKE_VIEWER.login}/${id}"] .card-live`);
 }
 
-/** 作品ページの「配信中」の印。出ているかは `data-broadcasting` と CSS が決める。 */
+/** 作品ページの「ライブ」の印。出ているかは `data-broadcasting` と CSS が決める。 */
 function pageLiveMark(page: Page) {
   return page.locator(".sketch-broadcast");
 }
 
 /**
- * 作品ページの「配信中」の印の中にある、今見ている数 (第 4 段)。数は
+ * 作品ページの「ライブ」の印の中にある、今見ている数 (第 4 段)。数は
  * `data-viewers` に、見せる数字は `.sketch-broadcast-viewers-count` に出る。
  */
 function pageViewerCount(page: Page) {
@@ -339,7 +339,7 @@ function editorViewerCount(page: Page) {
   return editorBroadcastMark(page).locator(".broadcast-viewers");
 }
 
-/** トップの「いま作っています」の棚 (第 3 段)。配信中が 0 件なら無い。 */
+/** トップの「いま作っています」の棚 (第 3 段)。ライブ中が 0 件なら無い。 */
 function liveShelf(page: Page) {
   return page.locator("section.live-shelf");
 }
@@ -371,7 +371,7 @@ async function deleteGistOnGitHub(
   expect(response.status()).toBe(204);
 }
 
-test.describe("配信中の印 (エディタ・一覧のカード・作品ページ)", () => {
+test.describe("ライブの印 (エディタ・一覧のカード・作品ページ)", () => {
   test("作者が公開作品を開いている間だけ、エディタ・カード・作品ページに出る", async ({
     page,
     context,
@@ -381,15 +381,15 @@ test.describe("配信中の印 (エディタ・一覧のカード・作品ペー
     // (閉じる → 開き直す → もう一度閉じる)。
     test.setTimeout(testInfo.timeout + END_TIMEOUT_MS * 2);
 
-    const title = "e2e-配信の印を見る";
+    const title = "e2e-ライブの印を見る";
     const id = await savePublicSketch(page, title);
 
-    // エディタ: 繋がっている間は配信中として出る。
+    // エディタ: 繋がっている間はライブ中として出る。
     await expect(editorBroadcastMark(page)).toBeVisible();
     await expect(editorBroadcastMark(page)).toHaveClass(/is-live/);
     await expect(editorBroadcastMark(page)).toHaveAttribute(
       "aria-label",
-      /^配信中/
+      /^ライブ/
     );
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
 
@@ -489,7 +489,10 @@ test.describe("配信中の印 (エディタ・一覧のカード・作品ペー
     // 開くときは保存済み → 凍結の順に状態が出る。間で繋ぐ作品を決めると、凍結した
     // 作品に一瞬だけ繋ぎうる (今は開く応答が `gist: null` なので繋がないが、順序の
     // 側でも守る — edit.astro の `presenceReady`)。作者の口へ張った接続をページの側で数える。
-    const id = await savePublicSketch(page, "e2e-凍結した作品は配信しない");
+    const id = await savePublicSketch(
+      page,
+      "e2e-凍結した作品はライブにならない"
+    );
     const gistId = ((await gistLink(page).getAttribute("href")) ?? "")
       .split("/")
       .pop();
@@ -533,12 +536,12 @@ test.describe("配信中の印 (エディタ・一覧のカード・作品ペー
 });
 
 /**
- * 配信中の作品の閲覧者数 (第 4 段)。数は作品ページとエディタにだけ、チャネルの
+ * ライブ中の作品の閲覧者数 (第 4 段)。数は作品ページとエディタにだけ、チャネルの
  * 知らせで即時に出る (一覧のカード・トップの棚には出さない — ADR 0037 の追記)。
  * Durable Object は閲覧者の出入りのたびに数を配るので、待つのは知らせが届くまでで、
  * 失効や alarm は待たない。
  */
-test.describe("配信中の閲覧者数", () => {
+test.describe("ライブの閲覧者数", () => {
   test("閲覧者が作品ページを開くと作者のエディタと閲覧者のページの数が増え、閉じると減る", async ({
     page,
     browser,
@@ -620,7 +623,7 @@ test.describe("配信中の閲覧者数", () => {
         { timeout: VIEWER_LEFT_TIMEOUT_MS }
       );
       await expect(editorViewerCount(page)).toBeHidden();
-      // 配信は続いている (閲覧者が去っても配信中の印はそのまま)。
+      // ライブは続いている (閲覧者が去ってもライブの印はそのまま)。
       await expect(editorBroadcastMark(page)).toHaveClass(/is-live/);
     } finally {
       await anonymous.close();
@@ -633,7 +636,7 @@ test.describe("配信中の閲覧者数", () => {
   }, testInfo) => {
     test.setTimeout(testInfo.timeout + END_TIMEOUT_MS);
 
-    const id = await savePublicSketch(page, "e2e-配信が終わると数も消える");
+    const id = await savePublicSketch(page, "e2e-ライブが終わると数も消える");
     const anonymous = await anonymousContext(browser);
     try {
       const viewer = await anonymous.newPage();
@@ -647,7 +650,7 @@ test.describe("配信中の閲覧者数", () => {
       await expect(pageLiveMark(viewer)).toBeHidden({
         timeout: END_TIMEOUT_MS,
       });
-      // 配信中でない知らせには数が載らない。器も空に戻る。
+      // ライブ中でない知らせには数が載らない。器も空に戻る。
       await expect(pageViewerCount(viewer)).not.toHaveAttribute("data-viewers");
       await expect(pageViewerCount(viewer)).toBeHidden();
     } finally {
@@ -670,7 +673,7 @@ test.describe("トップの「いま作っています」の棚", () => {
     const anonymous = await anonymousContext(browser);
     try {
       const home = await anonymous.newPage();
-      // 棚は配信が始まったのが新しい順に 8 件。並列の spec が後から配信を始めても、
+      // 棚はライブが始まったのが新しい順に 8 件。並列の spec が後からライブを始めても、
       // 印が立った直後に読み直せば押し出されない。
       await expect
         .poll(async () => {
@@ -681,7 +684,7 @@ test.describe("トップの「いま作っています」の棚", () => {
       await expect(liveShelf(home).locator("#live-heading")).toHaveText(
         "いま作っています"
       );
-      // 棚のカードにも配信中の印が付く。
+      // 棚のカードにもライブの印が付く。
       await expect(shelfCard(home, id).locator(".card-live")).toBeVisible();
       // 棚はヒーローのすぐ下 (特徴の紹介より前)。
       expect(
@@ -691,9 +694,11 @@ test.describe("トップの「いま作っています」の棚", () => {
           return shelf?.previousElementSibling === hero;
         })
       ).toBe(true);
-      // 続きはフィードの配信中の並びへ (U-4)。新着のフィードへは送らない。
+      // 続きはフィードのライブの並びへ (U-4)。新着のフィードへは送らない。
       await expect(
-        liveShelf(home).getByRole("link", { name: "配信中の作品をすべて見る" })
+        liveShelf(home).getByRole("link", {
+          name: "ライブ中の作品をすべて見る",
+        })
       ).toHaveAttribute("href", "/explore?sort=live");
       await expect(liveShelf(home).locator('a[href="/explore"]')).toHaveCount(
         0
@@ -719,9 +724,9 @@ test.describe("トップの「いま作っています」の棚", () => {
   test("トップの棚は空の姿では出ない (見出しがあれば必ずカードがある)", async ({
     page,
   }) => {
-    // 「配信中が 0 件なら棚も見出しも出さない」は単体テスト
+    // 「ライブ中が 0 件なら棚も見出しも出さない」は単体テスト
     // (`live-sketches.test.ts` の `loadLiveShelf`) が固定している。E2E は並列に走る
-    // 他の spec が配信中の作品を作るので、0 件の状態を作れない。ここで見るのは、
+    // 他の spec がライブ中の作品を作るので、0 件の状態を作れない。ここで見るのは、
     // どちらの状態に当たっても成り立つこと — 棚が出ていれば中身があり、見出しだけが
     // 残った空の棚は無い。
     await page.goto("/");
@@ -737,14 +742,14 @@ test.describe("トップの「いま作っています」の棚", () => {
   });
 });
 
-test.describe("フィードの配信中の並び (/explore?sort=live — UI 刷新 U-4)", () => {
-  test("作者が公開作品を開いている間だけ並び、並ぶのは配信中の作品だけ", async ({
+test.describe("フィードのライブの並び (/explore?sort=live — UI 刷新 U-4)", () => {
+  test("作者が公開作品を開いている間だけ並び、並ぶのはライブ中の作品だけ", async ({
     page,
     browser,
   }, testInfo) => {
     test.setTimeout(testInfo.timeout + END_TIMEOUT_MS);
 
-    const id = await savePublicSketch(page, "e2e-配信中の並びに出る");
+    const id = await savePublicSketch(page, "e2e-ライブの並びに出る");
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
 
     const anonymous = await anonymousContext(browser);
@@ -759,14 +764,14 @@ test.describe("フィードの配信中の並び (/explore?sort=live — UI 刷�
         .toBe(1);
 
       await expect(feed.getByRole("heading", { level: 1 })).toHaveText(
-        "配信中の作品"
+        "ライブ中の作品"
       );
       await expect(
         feed.getByRole("navigation", { name: "並び" }).getByRole("link", {
-          name: "配信中",
+          name: "ライブ",
         })
       ).toHaveAttribute("aria-current", "page");
-      // 並ぶカードはどれも配信中の印を持つ。配信していない公開作品 (種) は並ばない。
+      // 並ぶカードはどれもライブの印を持つ。ライブでない公開作品 (種) は並ばない。
       const cards = feed.locator("a.card");
       expect(await feed.locator("a.card .card-live").count()).toBe(
         await cards.count()

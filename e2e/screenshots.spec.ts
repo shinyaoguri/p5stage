@@ -101,33 +101,33 @@ const SHOTS = [
   },
   {
     file: "22-live-editor-top.png",
-    caption: "配信中 — エディタの操作列の印 (上端の帯を拡大)",
+    caption: "ライブ — エディタの操作列の印 (上端の帯を拡大)",
   },
-  { file: "23-live-card.png", caption: "配信中 — 一覧のカードの印 (検索)" },
-  { file: "24-live-sketch-page.png", caption: "配信中 — 作品ページの印" },
+  { file: "23-live-card.png", caption: "ライブ — 一覧のカードの印 (検索)" },
+  { file: "24-live-sketch-page.png", caption: "ライブ — 作品ページの印" },
   {
     file: "25-live-shelf.png",
-    caption: "配信中 — トップの「いま作っています」の棚 (ヒーローの直下)",
+    caption: "ライブ — トップの「いま作っています」の棚 (ヒーローの直下)",
   },
   {
     file: "26-live-viewers-editor-top.png",
     caption:
-      "配信中の閲覧者数 — エディタの操作列 (2 人が作品ページを開いている。上端の帯を拡大)",
+      "ライブの閲覧者数 — エディタの操作列 (2 人が作品ページを開いている。上端の帯を拡大)",
   },
   {
     file: "27-live-viewers-sketch-page.png",
     caption:
-      "配信中の閲覧者数 — 作品ページの「配信中」の印の中 (見ている本人を含めて 2)",
+      "ライブの閲覧者数 — 作品ページの「ライブ」の印の中 (見ている本人を含めて 2)",
   },
   {
     file: "28-live-reactions-editor.png",
     caption:
-      "配信中のリアクション — エディタ (操作列の受け付けのスイッチがオン。届いたリアクションが右端に送り主付きで出て消える)",
+      "ライブのリアクション — エディタ (操作列の受け付けのスイッチがオン。届いたリアクションが右端に送り主付きで出て消える)",
   },
   {
     file: "29-live-reactions-sketch-page.png",
     caption:
-      "配信中のリアクション — 作品ページ (ログインした閲覧者の送るボタンと、届いたリアクション)",
+      "ライブのリアクション — 作品ページ (ログインした閲覧者の送るボタンと、届いたリアクション)",
   },
   {
     file: "30-card-hover.png",
@@ -464,7 +464,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.screenshot({ path: `${OUT}/12-split-narrow.png` });
   });
 
-  test("配信中 @shots", async ({ page, browser }) => {
+  test("ライブ中 @shots", async ({ page, browser }) => {
     // 作者がエディタで開いている間 (#205)。エディタを開いたまま、別の閲覧者が
     // 一覧・作品ページ・トップの棚を見る。
     const title = "tidal-glow-live";
@@ -520,7 +520,7 @@ test.describe("画面の証跡 @shots", () => {
     }
   });
 
-  test("配信中の閲覧者数 @shots", async ({ page, browser }) => {
+  test("ライブの閲覧者数 @shots", async ({ page, browser }) => {
     // 作者がエディタで開いている作品を、ログインしていない閲覧者が 2 つのページで
     // 見ている (#205 第 4 段)。数は作品ページとエディタにだけ出る (一覧には出ない)。
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -575,7 +575,7 @@ test.describe("画面の証跡 @shots", () => {
     }
   });
 
-  test("配信中のリアクション @shots", async ({ page, browser }) => {
+  test("ライブのリアクション @shots", async ({ page, browser }) => {
     // 作者が受け付けをオンにした作品に、ログインした 2 人目が作品ページから送る (#206)。
     // 表示は数秒で消えるので、届いたらすぐ撮る。
     await page.setViewportSize({ width: 1280, height: 800 });

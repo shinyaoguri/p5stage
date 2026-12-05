@@ -490,14 +490,14 @@ export async function listPublicSketchesByOwner(
 }
 
 /**
- * 配信中の公開作品を、配信が始まったのが新しい順に (#205 / ADR 0037。トップの棚)。
+ * ライブ中の公開作品を、ライブが始まったのが新しい順に (#205 / ADR 0037。トップの棚)。
  *
  * 選定は `listPublicSketches` と同じ 3 条件 (公開・書き出し済み・凍結していない) に
- * `live_since IS NOT NULL` を足すだけ。印は配信できる作品にしか立たないが、一覧の
+ * `live_since IS NOT NULL` を足すだけ。印はライブにできる作品にしか立たないが、一覧の
  * 条件は印に頼らず並べる (立てる側と出す側の両方が線を引く — `showsLiveMark`)。
  *
- * **部分インデックス `sketches_live` (0021) に乗せる。** 索引に載っているのは配信中の
- * 行だけで、並びもその索引の順なので、作品が何件あっても読むのは配信中の数件。
+ * **部分インデックス `sketches_live` (0021) に乗せる。** 索引に載っているのはライブ中の
+ * 行だけで、並びもその索引の順なので、作品が何件あっても読むのはライブ中の数件。
  *
  * そのために `visibility` の比較に単項の `+` を付けて、**索引に使えない式にしてある**。
  * 素の `s.visibility = 'public'` だと、統計の無い SQLite は等号で引ける
@@ -574,8 +574,8 @@ export async function updateSketch(
   if (patch.visibility !== undefined) {
     assignments.push("visibility = ?");
     values.push(patch.visibility);
-    // 配信中の印は公開作品だけのもの (ADR 0037)。**限定公開へ変える同じ文で倒す** —
-    // 倒すのを Durable Object の次の起床に任せると、その間「限定公開なのに配信中」の
+    // ライブの印は公開作品だけのもの (ADR 0037)。**限定公開へ変える同じ文で倒す** —
+    // 倒すのを Durable Object の次の起床に任せると、その間「限定公開なのにライブ中」の
     // 行が残る。公開へ戻したときに立て直すのは、繋ぎ直した作者の接続。
     if (patch.visibility !== "public") assignments.push("live_since = NULL");
   }
@@ -784,7 +784,7 @@ export async function clearDeliveryBlock(
  * 既に立っていれば時刻を動かさない。「いつ消えたか」は最初に気付いた時点が正しく、
  * 閲覧のたびに更新すると意味を失う。
  *
- * 配信中の印 (`live_since` — ADR 0037) も同じ文で倒す。凍結した作品はもう進まないので、
+ * ライブの印 (`live_since` — ADR 0037) も同じ文で倒す。凍結した作品はもう進まないので、
  * 作者がエディタを開いたままでも「いま作っています」ではない。
  */
 export async function markGistDeleted(

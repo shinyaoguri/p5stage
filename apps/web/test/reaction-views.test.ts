@@ -3,7 +3,7 @@
  *
  * - 届いたリアクションには送り主の名前 (`@login`) とアイコンを添える。出せない
  *   アイコンは出さない (名前だけ)
- * - エディタのスイッチは配信する作品でだけ出て、押すと何が起きるかを言う
+ * - エディタのスイッチはライブになる作品でだけ出て、押すと何が起きるかを言う
  */
 
 import { describe, expect, it } from "vitest";
@@ -45,7 +45,7 @@ describe("reactionBubbleView", () => {
 });
 
 describe("reactionsToggleView", () => {
-  it("配信しない作品では出さない", () => {
+  it("ライブにならない作品では出さない", () => {
     expect(reactionsToggleView(true, "off", false).hidden).toBe(true);
     for (const state of ["connecting", "connected", "refused"] as const) {
       expect(reactionsToggleView(false, state, false).hidden).toBe(false);

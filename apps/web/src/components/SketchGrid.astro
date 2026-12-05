@@ -4,7 +4,7 @@
  * それにトップページの棚が同じ形で並べる。
  *
  * 中身は `toSketchCards` が組み立て済みの値だけ。ここは見た目に専念する。
- * 「配信中」の印 (#205) を出すかどうかも組み立て側が決めている (`card.live`)。
+ * 「ライブ」の印 (#205) を出すかどうかも組み立て側が決めている (`card.live`)。
  *
  * マウスを乗せたカードは 1 枚だけ実際に動く (UI 刷新 U-3 / ADR 0040 —
  * `scripts/ui/card-player.ts`)。動かす中身の在りかは `card.playback` が持つ。
@@ -112,9 +112,9 @@ try {
             )}
           </div>
           <h3 class="card-title">{card.title}</h3>
-          {/* 配信中 (#205)。絵の左上に重ねるが、DOM では名前の後に置く — リンクの
-              読み上げが「作品名 配信中」の順になる。最大 60 秒遅れうる (card.ts) */}
-          {card.live && <span class="card-live">配信中</span>}
+          {/* ライブ中 (#205)。絵の左上に重ねるが、DOM では名前の後に置く — リンクの
+              読み上げが「作品名 ライブ中」の順になる。最大 60 秒遅れうる (card.ts) */}
+          {card.live && <span class="card-live">ライブ</span>}
           <p class="card-meta">
             {showAuthor && (
               <span class="card-author">
@@ -239,14 +239,14 @@ try {
   }
 
   .card {
-    /* 配信中の印を絵の上に重ねる基準。 */
+    /* ライブの印を絵の上に重ねる基準。 */
     position: relative;
     display: block;
     color: inherit;
     text-decoration: none;
   }
 
-  /* 配信中の印 (#205)。絵の左上に小さく重ねる。色だけに頼らず、点と文字の両方で
+  /* ライブの印 (#205)。絵の左上に小さく重ねる。色だけに頼らず、点と文字の両方で
      読めるようにする (作品ページの「同期中」と同じ作法)。絵の色に埋もれないよう
      下地を敷く。 */
   .card-live {

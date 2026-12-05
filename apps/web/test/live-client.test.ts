@@ -312,7 +312,7 @@ describe("LiveClient", () => {
     await vi.waitFor(() => expect(applied).toEqual([NEXT, NEXT]));
   });
 
-  it("配信中かどうかの知らせを伝え、版の切り替えには回さない", async () => {
+  it("ライブ中かどうかの知らせを伝え、版の切り替えには回さない", async () => {
     const broadcasts: [boolean, number | null][] = [];
     const applied: string[] = [];
     new LiveClient({
@@ -327,10 +327,10 @@ describe("LiveClient", () => {
     socket().open();
 
     socket().receive(broadcastNotice(true));
-    // 配信中なら閲覧者の数も伝える (#205 第 4 段)。
+    // ライブ中なら閲覧者の数も伝える (#205 第 4 段)。
     socket().receive(broadcastNotice(true, 2));
     socket().receive(broadcastNotice(false));
-    // 壊れた知らせは伝えない (「配信中」を読み違えない)。
+    // 壊れた知らせは伝えない (「ライブ」を読み違えない)。
     socket().receive(JSON.stringify({ type: "broadcast", live: "true" }));
 
     expect(broadcasts).toEqual([

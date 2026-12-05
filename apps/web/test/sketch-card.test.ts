@@ -72,13 +72,13 @@ describe("toSketchCards", () => {
     expect(card?.thumbnailUrl).toBeNull();
   });
 
-  it("配信していない作品には印を付けない", () => {
+  it("ライブでない作品には印を付けない", () => {
     const [card] = toSketchCards([sketch()], ORIGIN);
 
     expect(card?.live).toBe(false);
   });
 
-  it("配信中の作品に印を付ける", () => {
+  it("ライブ中の作品に印を付ける", () => {
     const [card] = toSketchCards([sketch({ liveSince: NOW })], ORIGIN);
 
     expect(card?.live).toBe(true);

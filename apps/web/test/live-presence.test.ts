@@ -1,5 +1,5 @@
 /**
- * 配信中かどうかの判断 (#205 / ADR 0037)。
+ * ライブ中かどうかの判断 (#205 / ADR 0037)。
  *
  * Durable Object (`channel.ts`) は実物の WebSocket と alarm でしか動かず、境界を
  * 実地で試すには回線を抜いて分単位で待つしかない。ここで固定するのは、壊れても
@@ -31,7 +31,7 @@ import { syncLiveSince } from "../src/lib/live/presence-store";
 
 const REVISION = "e2e1111111111111111111111111111111111111";
 
-/** 配信できる作品。各テストはここから 1 か所だけ変える。 */
+/** ライブにできる作品。各テストはここから 1 か所だけ変える。 */
 function subject(overrides: Partial<LiveSubject> = {}): LiveSubject {
   return {
     visibility: "public",
@@ -182,25 +182,25 @@ describe("失効の判定", () => {
   });
 });
 
-describe("配信できる作品", () => {
+describe("ライブにできる作品", () => {
   it("公開・書き出し済み・凍結していない作品だけ", () => {
     expect(canBroadcast(subject())).toBe(true);
   });
 
-  it("限定公開は配信しない (一覧に出さないものには印も立てない)", () => {
+  it("限定公開はライブにならない (一覧に出さないものには印も立てない)", () => {
     expect(canBroadcast(subject({ visibility: "unlisted" }))).toBe(false);
   });
 
-  it("一度も保存していない作品は配信しない", () => {
+  it("一度も保存していない作品はライブにならない", () => {
     expect(canBroadcast(subject({ currentRevision: null }))).toBe(false);
   });
 
-  it("凍結した作品は配信しない", () => {
+  it("凍結した作品はライブにならない", () => {
     expect(canBroadcast(subject({ gistDeletedAt: 1 }))).toBe(false);
   });
 });
 
-describe("配信中の印を出すか (showsLiveMark)", () => {
+describe("ライブの印を出すか (showsLiveMark)", () => {
   it("印が立っている公開作品に出す", () => {
     expect(showsLiveMark(subject({ liveSince: 1_800_000_000_000 }))).toBe(true);
   });
@@ -209,7 +209,7 @@ describe("配信中の印を出すか (showsLiveMark)", () => {
     expect(showsLiveMark(subject())).toBe(false);
   });
 
-  it("時刻が 0 でも立っている (null だけが「配信していない」)", () => {
+  it("時刻が 0 でも立っている (null だけが「ライブでない」)", () => {
     expect(showsLiveMark(subject({ liveSince: 0 }))).toBe(true);
   });
 
@@ -347,7 +347,7 @@ function row(overrides: Record<string, unknown> = {}): Record<string, unknown> {
 describe("印の読み書き (syncLiveSince)", () => {
   const NOW = 1_700_000_000_000;
 
-  /** 突き合わせた後に配信中か。 */
+  /** 突き合わせた後にライブ中か。 */
   async function liveAfter(db: FakeD1, present: boolean): Promise<boolean> {
     return (await syncLiveSince(db as unknown as D1Database, "S", present, NOW))
       .live;
@@ -366,7 +366,7 @@ describe("印の読み書き (syncLiveSince)", () => {
     expect(db.statements.at(-1)?.binds).toEqual([NOW, "S"]);
   });
 
-  it("立てる文が空振りしたら (隙間で出せなくなった) 配信中ではない", async () => {
+  it("立てる文が空振りしたら (隙間で出せなくなった) ライブ中ではない", async () => {
     const db = new FakeD1(row(), 0);
     expect(await liveAfter(db, true)).toBe(false);
   });

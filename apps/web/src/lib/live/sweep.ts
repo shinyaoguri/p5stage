@@ -1,5 +1,5 @@
 /**
- * 立ったまま残った配信中の印の拾い直し (#205 / ADR 0037)。日次の Cron から走る。
+ * 立ったまま残ったライブの印の拾い直し (#205 / ADR 0037)。日次の Cron から走る。
  *
  * 印 (`sketches.live_since`) を倒すのは普段は Durable Object 自身 — 作者の接続が
  * 閉じたとき、または alarm が失効を見つけたとき。alarm は DO のストレージに残るので、
@@ -9,7 +9,7 @@
  *
  * やることは、印が立っている作品の DO に**突き合わせを 1 回頼む**だけ。作者が本当に
  * いれば何も変わらず (alarm が無ければ掛け直される)、いなければ倒れる。判断は DO が
- * 持つので、長く配信している作品を時間で切ることはしない。
+ * 持つので、長くライブが続いている作品を時間で切ることはしない。
  *
  * 起こす DO は印が立っている作品の数だけ (全作品ではない)。
  */
@@ -21,7 +21,7 @@ import { listLiveSketchIds } from "./presence-store";
 /**
  * 1 回の起動で見る作品の数。
  *
- * 1 件ごとに DO を 1 回起こす (request 1 つ + D1 の読み取り 1 回)。同時に配信中の
+ * 1 件ごとに DO を 1 回起こす (request 1 つ + D1 の読み取り 1 回)。同時にライブ中の
  * 作品がこれを超える規模なら、立ってから長い順に見るので、古い取り残しから拾われる。
  */
 export const LIVE_SWEEP_LIMIT = 50;
@@ -45,11 +45,11 @@ export async function sweepLiveLeftovers(): Promise<void> {
       } catch (error) {
         // 1 件の失敗で残りを止めない。
         failed += 1;
-        console.error("配信中の印を突き合わせ直せませんでした", id, error);
+        console.error("ライブの印を突き合わせ直せませんでした", id, error);
       }
     }
   } catch (error) {
-    console.error("配信中の印の拾い直しを始められませんでした", error);
+    console.error("ライブの印の拾い直しを始められませんでした", error);
     return;
   }
   if (checked > 0 || failed > 0) {

@@ -88,8 +88,8 @@ const presencePingMs = presenceTiming(
         <div id="warning-controls" />
         {/* 下書きが今どうなっているか。書く前は何も出ない。 */}
         <div id="draft-controls" />
-        {/* 配信中 (#205 / ADR 0037)。保存済みの公開作品を開いている間だけ出る。
-              配信の印は押す口が無く、配信していることに気付くためのもの。隣に
+        {/* ライブ中 (#205 / ADR 0037)。保存済みの公開作品を開いている間だけ出る。
+              ライブの印は押す口が無く、ライブ中であることに気付くためのもの。隣に
               リアクションの受け付けのスイッチ (#206 / ADR 0039) が並ぶ。 */}
         <div id="broadcast-controls" />
         {/* 保存 (GitHub マーク)。**押す口は右上に揃える** — 中央は作品そのもの
@@ -598,7 +598,7 @@ const presencePingMs = presenceTiming(
         infoPanel.setSaved(state.sketchId !== null);
         // 公開範囲も器のもの。器ができた時点で変えられる (#165)。
         visibilityItem.hidden = state.sketchId === null;
-        // 保存できた・別の作品に替わった・凍結した。配信する作品を決め直す (ADR 0037)。
+        // 保存できた・別の作品に替わった・凍結した。ライブになる作品を決め直す (ADR 0037)。
         syncPresence();
         // 器ができた時点で、その名前は正本に載っている。開き直しの往復を省く。
         if (state.sketchId !== null && state.status === "saved") {
@@ -774,25 +774,25 @@ const presencePingMs = presenceTiming(
     const setPublicity = (next: Publicity) => {
       publicity = next;
       setMenuItemLabel(visibilityItem, visibilityMenuLabel(next.visibility));
-      // 公開にしたら配信が始まり、限定公開にしたら終わる (ADR 0037)。
+      // 公開にしたらライブが始まり、限定公開にしたら終わる (ADR 0037)。
       syncPresence();
     };
 
     /**
      * 作者として同期チャネルに繋ぐ (#205 / ADR 0037)。
      *
-     * **保存済みの公開作品を開いている間は配信中。** 始める・終えるの操作は無く、
+     * **保存済みの公開作品を開いている間はライブ中。** 始める・終えるの操作は無く、
      * 繋ぐ作品は今の状態 (どの作品か・保存済みか・公開か・凍結していないか) から
      * 決まる。状態が変わるところ (保存の着地・公開範囲の変更) から呼び直す。
      *
-     * 状態は `data-broadcast` (E2E が見る) と操作列の印に出す。配信は勝手に始まるので、
+     * 状態は `data-broadcast` (E2E が見る) と操作列の印に出す。ライブは勝手に始まるので、
      * 作者が気付けるのはこの印だけ (#205 の決めたこと 1)。
      */
     const broadcastIndicator = new BroadcastIndicator(broadcastHost);
     /**
      * リアクションの受け付け (#206 / ADR 0039)。作品ごとの設定で既定はオフ。最初の値は
      * 開いた作品の応答から、その後はチャネルが D1 から読み直した値で揃える (別の
-     * タブで切り替えた場合も追う)。スイッチは配信の印の隣で、配信する作品でだけ出る。
+     * タブで切り替えた場合も追う)。スイッチはライブの印の隣で、ライブになる作品でだけ出る。
      */
     const reactionsToggle = new ReactionsToggle(broadcastHost, {
       getSketchId: () => saver.state.sketchId,
@@ -834,7 +834,7 @@ const presencePingMs = presenceTiming(
       );
     };
     // 離れるときは自分から閉じる。閉じた知らせがサーバへ届けば、失効を待たずに
-    // 配信が終わる。戻る操作でページが生き返ったら (bfcache)、繋ぎ直す。
+    // ライブが終わる。戻る操作でページが生き返ったら (bfcache)、繋ぎ直す。
     window.addEventListener("pagehide", () => presence.dispose());
     window.addEventListener("pageshow", (event) => {
       if (event.persisted) syncPresence();
@@ -955,7 +955,7 @@ const presencePingMs = presenceTiming(
     } else {
       savePanel.render(saver.state);
     }
-    // 開いた作品の状態 (凍結を含む) が揃った。ここで初めて配信する作品を決める。
+    // 開いた作品の状態 (凍結を含む) が揃った。ここで初めてライブになる作品を決める。
     presenceReady = true;
     syncPresence();
 
@@ -1292,7 +1292,7 @@ const presencePingMs = presenceTiming(
     /* 右上の操作列に譲る幅。左の余白ぶんを差し引き、揃えた縦線を保ったまま
        操作列と重ならないところで止める。常時出るのは 5 つ (保存・編集と操作の
        切り替え 2 つ・全画面・アカウント) で、条件付きの 4 つ (警告・下書きの印・
-       配信中の印・リアクションの受け付け — #206) が出ても 19.75rem に収まる
+       ライブの印・リアクションの受け付け — #206) が出ても 19.75rem に収まる
        (28px × 9 + 間隔 8px × 8 = 316px)。 */
     max-width: calc(100% - max(0.5rem, var(--editor-padding)) - 19.75rem);
   }
@@ -1312,7 +1312,7 @@ const presencePingMs = presenceTiming(
      1 つ入っている)。
 
      - 警告と下書きの印 … 条件が無い間は出ない (#41 の 6)
-     - 配信中の印 … 配信しない作品では出ない (#205)
+     - ライブの印 … ライブにならない作品では出ない (#205)
      - 全画面 … 対応していない環境ではボタンを作らない (#87) */
   #warning-controls,
   #draft-controls,

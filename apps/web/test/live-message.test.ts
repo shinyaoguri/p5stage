@@ -51,7 +51,7 @@ describe("parseLiveMessage", () => {
     expect(parseLiveMessage(JSON.stringify({ revision: REVISION }))).toBeNull();
   });
 
-  it("配信中かどうかの知らせを読み取れる", () => {
+  it("ライブ中かどうかの知らせを読み取れる", () => {
     expect(parseLiveMessage(broadcastNotice(true))).toEqual({
       type: "broadcast",
       live: true,
@@ -64,7 +64,7 @@ describe("parseLiveMessage", () => {
     });
   });
 
-  it("配信中なら閲覧者の数も読み取れる (0 も数)", () => {
+  it("ライブ中なら閲覧者の数も読み取れる (0 も数)", () => {
     expect(parseLiveMessage(broadcastNotice(true, 3))).toEqual({
       type: "broadcast",
       live: true,
@@ -78,13 +78,13 @@ describe("parseLiveMessage", () => {
     });
   });
 
-  it("配信中でなければ数を載せない (限定公開の作品の閲覧者数を流さない)", () => {
-    // 限定公開の作品ページもチャネルには繋ぐ。数を配るのは配信中だけ。
+  it("ライブ中でなければ数を載せない (限定公開の作品の閲覧者数を流さない)", () => {
+    // 限定公開の作品ページもチャネルには繋ぐ。数を配るのはライブ中だけ。
     expect(JSON.parse(broadcastNotice(false, 5))).toEqual({
       type: "broadcast",
       live: false,
     });
-    // 受け取る側も、配信中でない知らせの数は読まない。
+    // 受け取る側も、ライブ中でない知らせの数は読まない。
     expect(
       parseLiveMessage(
         JSON.stringify({ type: "broadcast", live: false, viewers: 5 })
@@ -92,7 +92,7 @@ describe("parseLiveMessage", () => {
     ).toEqual({ type: "broadcast", live: false, viewers: null });
   });
 
-  it("数が壊れていても、配信中かどうかは伝える (数だけ捨てる)", () => {
+  it("数が壊れていても、ライブ中かどうかは伝える (数だけ捨てる)", () => {
     for (const viewers of [-1, 1.5, "3", null, Number.MAX_VALUE, true]) {
       expect(
         parseLiveMessage(
@@ -102,8 +102,8 @@ describe("parseLiveMessage", () => {
     }
   });
 
-  it("配信中かどうかが真偽値でなければ捨てる", () => {
-    // 「無い」「文字列の "false"」を配信中と読み違えない。
+  it("ライブ中かどうかが真偽値でなければ捨てる", () => {
+    // 「無い」「文字列の "false"」をライブ中と読み違えない。
     for (const live of [undefined, "false", "true", 1, 0, null]) {
       expect(
         parseLiveMessage(JSON.stringify({ type: "broadcast", live }))
