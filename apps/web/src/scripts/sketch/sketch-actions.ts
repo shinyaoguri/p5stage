@@ -131,15 +131,16 @@ export class SketchActions {
   /**
    * 派生を作るボタン。押すと確認が出る (押した瞬間には何も作らない)。
    *
-   * 自分の作品では**言葉を変える**。GitHub 上のフォークにはならない (自分の Gist は
-   * 自分で fork できない — #44) ので、「フォーク」と名乗ると嘘になる。
+   * 言葉は相手によらず「派生」(ADR 0040)。GitHub 上のフォークになるかは経路で
+   * 変わる (自分の Gist は自分で fork できない — #44) ので、ボタンでは名乗らず、
+   * ダイアログの本文で説明する。id だけは経路ごとに分けたまま (E2E が見分ける)。
    */
   #forkButton(own: boolean): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "sketch-action";
     button.id = own ? "sketch-copy-button" : "sketch-fork-button";
-    button.textContent = own ? "複製して新しい作品にする" : "フォーク";
+    button.textContent = "派生させる";
     button.addEventListener("click", () => this.#openForkDialog(own));
     return button;
   }

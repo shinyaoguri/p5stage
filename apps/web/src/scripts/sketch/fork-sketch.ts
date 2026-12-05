@@ -25,9 +25,9 @@ async function describeFailure(response: Response): Promise<string> {
     return body.message;
   }
   if (response.status === 401) {
-    return "フォークするにはログインが必要です";
+    return "派生させるにはログインが必要です";
   }
-  return `フォークできませんでした (${response.status})`;
+  return `派生を作れませんでした (${response.status})`;
 }
 
 /**
@@ -44,7 +44,7 @@ export async function forkSketch(sketchId: string): Promise<string> {
       { method: "POST", headers: { "Content-Type": "application/json" } }
     );
   } catch {
-    throw new ForkError("フォークできませんでした。接続を確認してください");
+    throw new ForkError("派生を作れませんでした。接続を確認してください");
   }
 
   if (!response.ok) throw new ForkError(await describeFailure(response));
@@ -52,7 +52,7 @@ export async function forkSketch(sketchId: string): Promise<string> {
   const body = (await response.json()) as ForkResponse;
   const id = body.sketch?.id;
   if (typeof id !== "string" || id === "") {
-    throw new ForkError("フォークできませんでした (応答を解釈できません)");
+    throw new ForkError("派生を作れませんでした (応答を解釈できません)");
   }
   return id;
 }

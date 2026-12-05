@@ -83,7 +83,7 @@ export function planSketchFork(
     return {
       kind: "reject",
       reason: "incomplete",
-      message: `大きすぎて読み込めないファイルがあるため、この作品はフォークできません (1MB まで): ${source.truncated.join(", ")}`,
+      message: `大きすぎて読み込めないファイルがあるため、この作品は派生させられません (1MB まで): ${source.truncated.join(", ")}`,
     };
   }
 
