@@ -59,6 +59,7 @@ import {
 import {
   buildGistFiles,
   gistDescription,
+  titleFileName,
 } from "../../../../lib/sketches/gist-payload";
 import { isSketchId } from "../../../../lib/sketches/id";
 import {
@@ -311,13 +312,16 @@ export const POST: APIRoute = async ({ params, request, url }) => {
        * 中身は**今読んだ親のもの**をそのまま送る。作成の応答は書き込みの形
        * (`history` を持つ) なので、fork のように読み直す必要はない。
        *
-       * `source.files` に親の `LICENSE` は入っていない (`parseGistContent` が外す)。
-       * 子の `LICENSE` はここで足す。
+       * `source.files` に親の `LICENSE` とタイトルファイルは入っていない
+       * (`parseGistContent` が外す)。子の分はここで足す。
        */
       const created = await createGist({
         apiOrigin: githubOrigins().api,
         token: auth.session.token,
-        files: buildGistFiles(source.files, [], licenseText),
+        files: buildGistFiles(source.files, {
+          title: parent.title,
+          license: licenseText,
+        }),
         description: gistDescription(parent.title),
         isPublic,
       });
@@ -329,6 +333,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
         ownerId: auth.session.user.id,
         isPublic,
         license: licenseText,
+        titleFiles: [titleFileName(parent.title)],
       };
     } else {
       const forkedGistId = await forkGist(
@@ -357,6 +362,9 @@ export const POST: APIRoute = async ({ params, request, url }) => {
         return await respond(existing, current, 200);
       }
 
+      // 親のタイトルファイルも付いてくるが、子の作品名は親と同じ (下の
+      // `createSketchFromGist`) なので書き直さない。子を改名して保存すれば差し替わる。
+      //
       // fork は親の Gist をファイルごと写すので、親の `LICENSE` も付いてくる。子の
       // ライセンスで上書きする。未指定 (null) の子では書かない — 付いてきたのは
       // 未指定の親の作者自身の `LICENSE` (取り込んだ Gist) だけで、写しの中身の権利は

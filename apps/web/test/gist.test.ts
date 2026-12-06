@@ -6,6 +6,7 @@
  * 「ログインし直す」「待つ」「直す」で変わるため)。
  */
 
+import { TITLE_FILE_MARKER } from "@p5stage/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -137,6 +138,39 @@ describe("parseGistContent", () => {
       "LICENSE.txt": "mine too",
     });
     expect(content.license).toBeNull();
+  });
+
+  it("印のあるタイトルファイルは作品のファイルから外し、名前だけ返す (#303)", () => {
+    const content = parseGistContent({
+      id: "abc",
+      html_url: "https://x",
+      history: [{ version: "v1" }],
+      files: {
+        "!波紋.md": { content: `${TITLE_FILE_MARKER}\n# 波紋\n` },
+        "sketch.js": { content: "// hi" },
+      },
+    });
+
+    expect(content.files).toEqual({ "sketch.js": "// hi" });
+    expect(content.truncated).toEqual([]);
+    expect(content.titleFiles).toEqual(["!波紋.md"]);
+  });
+
+  it("印の無い ! 始まりのファイルは作者のファイルとして残す", () => {
+    // 名前で外すと、取り込んだ Gist の作者のメモが保存で消える。
+    const content = parseGistContent({
+      id: "abc",
+      html_url: "https://x",
+      history: [{ version: "v1" }],
+      files: {
+        "!notes.md": { content: "# メモ\n" },
+        "!big.md": { truncated: true },
+      },
+    });
+
+    expect(content.files).toEqual({ "!notes.md": "# メモ\n" });
+    expect(content.truncated).toEqual(["!big.md"]);
+    expect(content.titleFiles).toEqual([]);
   });
 
   it("持ち主と公開範囲を読む (取り込みの判断材料)", () => {

@@ -12,12 +12,7 @@
  * 親の Gist には p5stage が書いた体の `LICENSE` (`PARENT_LICENSE_MARKER`) が置いてある。
  */
 
-import {
-  expect,
-  test,
-  type APIRequestContext,
-  type Page,
-} from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import {
   FAKE_AUTHOR,
@@ -32,6 +27,7 @@ import {
   openAdopt,
   openEditor,
   openSketchInfo,
+  readGistFiles,
   readStoredDraft,
   saveButton,
   saveNewSketch,
@@ -63,24 +59,6 @@ async function readSketch(
     };
   };
   return body.sketch;
-}
-
-/** 正本 (Gist) のファイル一式。`LICENSE` も含む (p5stage の読み出しを通さない)。 */
-async function readGistFiles(
-  request: APIRequestContext,
-  gistId: string
-): Promise<Record<string, string>> {
-  // 偽 GitHub は資格の無い要求を 401 で返す。中身は問わないので app 側の形で足りる。
-  const response = await request.get(`${FAKE_GITHUB_ORIGIN}/gists/${gistId}`, {
-    headers: { Authorization: "Basic e2e" },
-  });
-  expect(response.status()).toBe(200);
-  const body = (await response.json()) as {
-    files: Record<string, { content: string }>;
-  };
-  return Object.fromEntries(
-    Object.entries(body.files).map(([name, file]) => [name, file.content])
-  );
 }
 
 /** 作品の Gist の `LICENSE`。 */

@@ -65,10 +65,20 @@ describe("checkAddFile", () => {
     expect(checkAddFile("LICENSE.txt", DEFAULT)).toBeNull();
   });
 
-  it("ファイル数の上限で止める (LICENSE の 1 枠を空ける)", () => {
+  it("! で始まる名前 (タイトルファイル) は手で作れない (#303)", () => {
+    // 作者の `!!!.js` がタイトルファイルより前に並ぶと Gist の見出しを奪う。
+    expect(checkAddFile("!notes.md", DEFAULT)).toContain("! で始まる名前");
+    expect(checkRenameFile("sketch.js", "!a.js", DEFAULT)).toContain(
+      "! で始まる名前"
+    );
+    // 予約は先頭だけ。
+    expect(checkAddFile("a!.js", DEFAULT)).toBeNull();
+  });
+
+  it("ファイル数の上限で止める (LICENSE とタイトルファイルの 2 枠を空ける)", () => {
     const names = (count: number) =>
       Array.from({ length: count }, (_, i) => `f${i}.txt`);
-    expect(MAX_USER_FILE_COUNT).toBe(MAX_FILE_COUNT - 1);
+    expect(MAX_USER_FILE_COUNT).toBe(MAX_FILE_COUNT - 2);
     expect(checkAddFile("one-more.txt", names(MAX_USER_FILE_COUNT))).toContain(
       "上限"
     );

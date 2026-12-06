@@ -8,7 +8,13 @@
 
 import { randomUUID } from "node:crypto";
 
-import { expect, type Frame, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  type APIRequestContext,
+  type Frame,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 import {
   FAKE_LOGIN_COOKIE,
@@ -730,4 +736,25 @@ export async function settingControl(
     await group.locator(".settings-group-toggle").click();
   }
   return group.locator(`[data-setting-key="${key}"] :is(input, select)`);
+}
+
+/**
+ * 正本 (Gist) のファイル一式。`LICENSE` とタイトルファイルも含む (p5stage の読み出しを
+ * 通さず、偽 GitHub を直接読む)。
+ */
+export async function readGistFiles(
+  request: APIRequestContext,
+  gistId: string
+): Promise<Record<string, string>> {
+  // 偽 GitHub は資格の無い要求を 401 で返す。中身は問わないので app 側の形で足りる。
+  const response = await request.get(`${FAKE_GITHUB_ORIGIN}/gists/${gistId}`, {
+    headers: { Authorization: "Basic e2e" },
+  });
+  expect(response.status()).toBe(200);
+  const body = (await response.json()) as {
+    files: Record<string, { content: string }>;
+  };
+  return Object.fromEntries(
+    Object.entries(body.files).map(([name, file]) => [name, file.content])
+  );
 }

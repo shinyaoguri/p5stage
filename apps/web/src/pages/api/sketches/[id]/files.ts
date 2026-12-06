@@ -232,7 +232,7 @@ async function createAndAttach(
   const revision = await createGist({
     apiOrigin,
     token,
-    files: buildGistFiles(files, [], license),
+    files: buildGistFiles(files, { title: sketch.title, license }),
     description: gistDescription(sketch.title),
     // **Gist は常に secret** (#165)。作品が公開か限定公開かは p5stage 側
     // (`visibility`) だけで決め、いつでも変えられる。Gist を公開にすると、限定公開に
@@ -290,7 +290,12 @@ async function updateAttached(
     apiOrigin,
     token,
     gistId,
-    files: buildGistFiles(files, replaceableNames(current), license),
+    files: buildGistFiles(files, {
+      title: sketch.title,
+      previousNames: replaceableNames(current),
+      previousTitleFiles: current.titleFiles,
+      license,
+    }),
     description: gistDescription(sketch.title),
   });
 
