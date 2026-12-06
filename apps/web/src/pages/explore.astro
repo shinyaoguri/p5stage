@@ -191,7 +191,14 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
         ))}
       </nav>
       <TagChips tags={tags} allHref={exploreHref(sort)} />
-      {cards.length === 0 ? (
+      {cards.length === 0 && paged ? (
+        /* 続きのページが空 (最後の 1 件が消えた直後など — #226)。戻り先は
+             その並びの正典 URL (`exploreHref`) に揃える */
+        <p class="empty" id="list-end">
+          この先に並ぶ作品はありません。
+          <a href={exploreHref(sort)}>最初のページへ戻る</a>
+        </p>
+      ) : cards.length === 0 ? (
         sort === "live" ? (
           <p class="empty">
             いまライブ中の作品はありません。作者がエディタで公開作品を開いている間、ここに並びます。

@@ -86,6 +86,23 @@ async function pressLike(page: Page, method: "PUT" | "DELETE"): Promise<void> {
 }
 
 test.describe("いいねした作品の一覧", () => {
+  test("続きのページが空なら、1 ページ目へ戻る道を出す (#226)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+
+    // 時刻 0・いちばん小さい ID より後ろに並ぶものは無いので、必ず空の続きになる。
+    await page.goto(`${LIKES_PATH}?before=0.----------------`);
+
+    const end = page.locator("#list-end");
+    await expect(end).toContainText("この先に並ぶ作品はありません");
+    await expect(page.locator("#likes-empty")).toHaveCount(0);
+    await expect(
+      end.getByRole("link", { name: "最初のページへ戻る" })
+    ).toHaveAttribute("href", LIKES_PATH);
+  });
+
   test("作品ページでいいねすると並び、外すと消える", async ({ page }) => {
     await openEditor(page);
     await login(page);

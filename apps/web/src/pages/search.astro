@@ -15,7 +15,11 @@ import SketchGrid from "../components/SketchGrid.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../lib/assets/delivery-origin";
 import { toSketchCards } from "../lib/sketches/card";
-import { nextPageHref, readPageCursor } from "../lib/sketches/page-cursor";
+import {
+  firstPageHref,
+  nextPageHref,
+  readPageCursor,
+} from "../lib/sketches/page-cursor";
 import {
   parseSearchQuery,
   SEARCH_TERM_MIN_LENGTH,
@@ -92,6 +96,13 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
         <p class="empty">
           {SEARCH_TERM_MIN_LENGTH} 文字以上の語で探してください。
           <a href="/explore">新着の作品を見る</a>
+        </p>
+      ) : cards.length === 0 && cursor.kind === "after" ? (
+        /* 続きのページが空 (最後の 1 件が消えた直後など — #226)。1 件以上
+             当たった検索の続きで「見つかりませんでした」は事実と違う */
+        <p class="empty" id="list-end">
+          この先に並ぶ作品はありません。
+          <a href={firstPageHref(Astro.url)}>最初のページへ戻る</a>
         </p>
       ) : cards.length === 0 ? (
         <p class="empty">

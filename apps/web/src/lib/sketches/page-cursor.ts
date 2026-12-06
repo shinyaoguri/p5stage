@@ -114,3 +114,15 @@ export function nextPageHref(current: URL, next: PageCursor): string {
   url.searchParams.set(PAGE_CURSOR_PARAM, formatPageCursor(next));
   return `${url.pathname}${url.search}`;
 }
+
+/**
+ * 1 ページ目の URL を、今のページの URL から作る (#226)。
+ *
+ * 続きのページが空だったとき (最後の 1 件が消えた直後などに踏む) の戻り先。
+ * `nextPageHref` と同じく他のクエリ (検索語の `q`) は残し、カーソルだけ外す。
+ */
+export function firstPageHref(current: URL): string {
+  const url = new URL(current.href);
+  url.searchParams.delete(PAGE_CURSOR_PARAM);
+  return `${url.pathname}${url.search}`;
+}
