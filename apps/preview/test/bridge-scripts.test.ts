@@ -50,6 +50,16 @@ describe("fileLoaderBridgeScript", () => {
     expect(script).toContain("blob:https://preview.example/1");
   });
 
+  it("p5 の翻訳ファイルには、表に無ければ空の翻訳で答える (#229)", () => {
+    // 振る舞いは e2e/p5-translations.spec.ts が実ブラウザで見る。ここでは
+    // 判定の材料 (ブラウザの言語と文書の基準 URL) と答えの形を取り違えていないかだけ。
+    const script = fileLoaderBridgeScript({});
+    expect(script).toContain(
+      'new URL(navigator.language + ".json", document.baseURI)'
+    );
+    expect(script).toContain('new Response("{}"');
+  });
+
   it("対応表の内容が script タグを閉じない", () => {
     const script = fileLoaderBridgeScript({
       "https://preview.example/runner/</script>": "blob:x",
