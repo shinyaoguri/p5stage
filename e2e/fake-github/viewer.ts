@@ -130,6 +130,14 @@ export const FAKE_AUTHOR = {
 export const FOREIGN_GIST_ID = "e2e10000000000000000000000000006";
 
 /**
+ * 公開の親の Gist (`FOREIGN_GIST_ID`) に置いてある `LICENSE` の中身 (#289)。
+ *
+ * 派生した子の Gist にこの文字列が残っていれば、親の `LICENSE` が子へ移っている
+ * (子のライセンスで上書きできていない)。
+ */
+export const PARENT_LICENSE_MARKER = "E2E_PARENT_LICENSE_MARKER\n";
+
+/**
  * 限定公開の方 (secret gist)。
  *
  * fork は元が secret なら secret になるので、**公開範囲の意図しない昇格は

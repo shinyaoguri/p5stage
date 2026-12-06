@@ -8,7 +8,7 @@
  * 応答の検証は自前 (`assets.json` の検証も手書きにした — ADR 0003 の 3-2 補足)。
  */
 
-import type { SketchFiles } from "@p5stage/shared";
+import { LICENSE_FILE, type SketchFiles } from "@p5stage/shared";
 
 import type { GistFilePayload } from "../sketches/gist-payload";
 
@@ -69,6 +69,16 @@ export interface GistContent extends GistRevision {
    * これに合わせるしかない。
    */
   readonly isPublic: boolean;
+  /**
+   * `LICENSE` ファイルの中身 (#289 / ADR 0044)。無ければ null。
+   *
+   * **`files` には入れない。** `LICENSE` は p5stage が D1 のライセンスから書く写しで、
+   * 作者が編集するファイルではない。ここで外しておけば、エディタの読み込み・保存前の
+   * 差分 (`replaceableNames` に載らないので消されない)・配信の写し (R2)・取り込み・
+   * 派生の親の読み込みのすべてに一か所で効く。中身を別に持つのは、取り込みが
+   * 「元の Gist に作者自身の `LICENSE` があったか」を見分けるため。
+   */
+  readonly license: string | null;
 }
 
 /**
@@ -267,6 +277,7 @@ export function parseGistContent(value: unknown): GistContent {
 
   const files: Record<string, string> = {};
   const truncated: string[] = [];
+  let license: string | null = null;
 
   for (const [name, raw] of Object.entries(
     gist.files as Record<string, unknown>
@@ -274,6 +285,15 @@ export function parseGistContent(value: unknown): GistContent {
     // 削除されたファイルは null で並ぶことがある。
     if (typeof raw !== "object" || raw === null) continue;
     const file = raw as { content?: unknown; truncated?: unknown };
+
+    // truncated の判定より前に外す。外し損ねると、大きな `LICENSE` は「読めなかった
+    // ファイル」として名前が残り、取り込みや派生が断られる。名前はちょうど `LICENSE`
+    // だけ — `license` や `LICENSE.md` は作者のファイルとしてそのまま見せる (予約名も
+    // `LICENSE` ちょうどだけ — `isReservedFileName`)。
+    if (name === LICENSE_FILE) {
+      license = typeof file.content === "string" ? file.content : "";
+      continue;
+    }
 
     if (file.truncated === true || typeof file.content !== "string") {
       truncated.push(name);
@@ -291,6 +311,7 @@ export function parseGistContent(value: unknown): GistContent {
     // 読めなければ secret 扱い。**公開の側へは倒さない** (誤りが「意図しない公開」に
     // ならない向きを選ぶ)。
     isPublic: gist.public === true,
+    license,
   };
 }
 

@@ -1,7 +1,9 @@
 import {
   ASSET_MANIFEST_FILE,
   ENTRY_FILE,
+  LICENSE_FILE,
   MAX_FILE_COUNT,
+  MAX_USER_FILE_COUNT,
 } from "@p5stage/shared";
 import { describe, expect, it } from "vitest";
 
@@ -53,9 +55,26 @@ describe("checkAddFile", () => {
     );
   });
 
-  it("ファイル数の上限で止める", () => {
-    const full = Array.from({ length: MAX_FILE_COUNT }, (_, i) => `f${i}.txt`);
-    expect(checkAddFile("one-more.txt", full)).toContain("上限");
+  it("ライセンスを書く名前 (LICENSE ちょうど) は手で作れない", () => {
+    expect(checkAddFile(LICENSE_FILE, DEFAULT)).toContain(
+      "名前を変えてください"
+    );
+    // 予約は大文字小文字を区別した名前ちょうどだけ。以前の Gist にある `license` や
+    // 拡張子の付いた名前は作者のファイルとして使える。
+    expect(checkAddFile("license", DEFAULT)).toBeNull();
+    expect(checkAddFile("LICENSE.txt", DEFAULT)).toBeNull();
+  });
+
+  it("ファイル数の上限で止める (LICENSE の 1 枠を空ける)", () => {
+    const names = (count: number) =>
+      Array.from({ length: count }, (_, i) => `f${i}.txt`);
+    expect(MAX_USER_FILE_COUNT).toBe(MAX_FILE_COUNT - 1);
+    expect(checkAddFile("one-more.txt", names(MAX_USER_FILE_COUNT))).toContain(
+      "上限"
+    );
+    expect(
+      checkAddFile("one-more.txt", names(MAX_USER_FILE_COUNT - 1))
+    ).toBeNull();
   });
 });
 
@@ -68,6 +87,13 @@ describe("checkRenameFile", () => {
     expect(checkRenameFile(ENTRY_FILE, "main.html", DEFAULT)).toContain(
       ENTRY_FILE
     );
+  });
+
+  it("ライセンスを書く名前へは変えられない", () => {
+    expect(checkRenameFile("sketch.js", "LICENSE", DEFAULT)).toContain(
+      "名前を変えてください"
+    );
+    expect(checkRenameFile("sketch.js", "license", DEFAULT)).toBeNull();
   });
 
   it("同じ名前は操作の取り消しと同じなので拒まない", () => {

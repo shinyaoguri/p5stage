@@ -30,10 +30,12 @@ import {
 } from "../../../lib/http/api";
 import { githubOrigins } from "../../../lib/session/context";
 import {
+  hasAuthorLicense,
   planGistAdoption,
   type AdoptionRejectionReason,
 } from "../../../lib/sketches/gist-adopt";
 import { parseGistRef } from "../../../lib/sketches/gist-ref";
+import { DEFAULT_LICENSE } from "../../../lib/sketches/license";
 import { publishRevision } from "../../../lib/sketches/publish";
 import type { Sketch } from "../../../lib/sketches/sketch";
 import {
@@ -150,6 +152,12 @@ export const POST: APIRoute = async ({ request, url }) => {
         title: decision.title,
         description: "",
         visibility: decision.visibility,
+        // 元の Gist に作者自身のライセンスらしいファイルがあれば、ライセンスは未指定で
+        // 取り込む (#289 / ADR 0044)。既定の CC BY-SA を入れると、次の保存で p5stage の
+        // 写しが作者の書いた `LICENSE` を上書きする (`LICENSE.md` などなら、別の
+        // ライセンスを書き足す)。未指定なら書かず消さないので、作者のファイルはそのまま
+        // 残り、作者が p5stage で選び直したときに初めて `LICENSE` が置き換わる。
+        license: hasAuthorLicense(content) ? null : DEFAULT_LICENSE,
       },
       content.id,
       content.isPublic,

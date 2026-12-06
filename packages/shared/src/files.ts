@@ -20,6 +20,39 @@ export const DEFAULT_FILE_NAMES = [ENTRY_FILE, "style.css", "sketch.js"];
 export const MAX_FILE_COUNT = 300;
 
 /**
+ * 作品のライセンスを書くファイル (#289 / ADR 0044 の決定 3)。
+ *
+ * p5stage が保存のたびに Gist へ書き、読み出しでは作品のファイルから外す
+ * (`apps/web` の `parseGistContent`)。作者が直接編集できるファイルにしない — 正本は
+ * D1 の `sketches.license` で、Gist の `LICENSE` はその写し。
+ */
+export const LICENSE_FILE = "LICENSE";
+
+/**
+ * 利用者が持てるファイル数の上限。`LICENSE` の 1 枠を空けてある。
+ *
+ * Gist API が 1 回の読み出しで返すファイルは 300 まで。利用者のファイルで 300 を
+ * 埋めると、p5stage が足す `LICENSE` と合わせて読み出しからあふれる。
+ */
+export const MAX_USER_FILE_COUNT = MAX_FILE_COUNT - 1;
+
+/**
+ * p5stage が予約していて、利用者のファイルには使えない名前か。**ちょうど `LICENSE`
+ * だけ** (大文字小文字を区別する)。
+ *
+ * `license` や `LICENSE.md` は予約しない。この仕組みより前の Gist に作者がそういう
+ * ファイルを置いていることがあり、予約すると保存のたびに断られるようになる。Gist の
+ * ファイル名は大文字小文字を区別するので、`LICENSE` とは別のファイルとして共存できる。
+ *
+ * **`fileNameError` には入れない。** あちらは R2 の写し・下書き・実行環境との通信
+ * (`parseSketchFiles`) の検証にも通っていて、予約名を含む過去の写しや下書きが丸ごと
+ * 読めなくなる。断るのは利用者がファイルを足す・名前を変える・保存する口だけ。
+ */
+export function isReservedFileName(name: string): boolean {
+  return name === LICENSE_FILE;
+}
+
+/**
  * 1 ファイルのバイト数上限。
  * Gist API は 1MB を超えると truncated を返すため、超える前にサービス側で弾く。
  */

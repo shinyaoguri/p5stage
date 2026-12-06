@@ -37,6 +37,20 @@ describe("buildGistFiles", () => {
     expect(payload["sketch.js"]).toEqual({ content: "// hi" });
   });
 
+  it("LICENSE の中身を渡すと LICENSE として書く (#289)", () => {
+    const payload = buildGistFiles(FILES, ["index.html"], "SPDX: MIT");
+
+    expect(payload.LICENSE).toEqual({ content: "SPDX: MIT" });
+    expect(payload["sketch.js"]).toEqual({ content: "// hi" });
+  });
+
+  it("LICENSE が null (未指定) なら書かず、消しもしない", () => {
+    // 作者自身の LICENSE (取り込んだ Gist) を、未指定の作品の保存で消さない。
+    const payload = buildGistFiles(FILES, ["index.html", "sketch.js"], null);
+
+    expect(payload).not.toHaveProperty("LICENSE");
+  });
+
   it("増えたファイルは削除扱いにしない", () => {
     const payload = buildGistFiles(FILES, ["index.html"]);
 

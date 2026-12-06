@@ -6,7 +6,7 @@
  * は、応答の解釈より間違えやすく、そのわりに単体で確かめられるため。
  */
 
-import type { SketchFiles } from "@p5stage/shared";
+import { LICENSE_FILE, type SketchFiles } from "@p5stage/shared";
 
 import { DEFAULT_TITLE, TITLE_MAX_LENGTH } from "./sketch";
 
@@ -85,10 +85,16 @@ export function replaceableNames(content: {
  * `previousNames` は Gist に今あるファイル名 (`replaceableNames`)。そこから消えた
  * ものは `null` を送って削除する。PATCH は**送らなかったファイルをそのまま残す**ので、
  * これをやらないとエディタで消したファイルが Gist に残り続け、次に開いたときに甦る。
+ *
+ * `license` は `LICENSE` に書く中身 (#289 / ADR 0044 の決定 3 — `licenseFileContent`)。
+ * **null なら書かず、消しもしない。** ライセンスが未指定の作品 (決定 5) の Gist に
+ * 作者自身の `LICENSE` があれば、それは作者の持ち物なので残す。`previousNames` には
+ * `LICENSE` が載らない (`parseGistContent` が外す) ので、差分で消えることもない。
  */
 export function buildGistFiles(
   files: SketchFiles,
-  previousNames: readonly string[] = []
+  previousNames: readonly string[] = [],
+  license: string | null = null
 ): GistFilePayload {
   const payload: Record<string, { content: string } | null> = {};
 
@@ -98,6 +104,7 @@ export function buildGistFiles(
   for (const name of previousNames) {
     if (!(name in payload)) payload[name] = null;
   }
+  if (license !== null) payload[LICENSE_FILE] = { content: license };
 
   return payload;
 }

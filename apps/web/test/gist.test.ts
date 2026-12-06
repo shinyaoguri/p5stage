@@ -94,6 +94,51 @@ describe("parseGistContent", () => {
     expect(content.truncated).toEqual(["big.csv"]);
   });
 
+  it("LICENSE はファイルから外し、中身を別に持つ (#289)", () => {
+    // p5stage が書く写しなので、エディタにも配信の写しにも出さない。大きすぎて
+    // truncated になっていても「読めなかったファイル」には数えない。
+    const content = parseGistContent({
+      id: "abc",
+      html_url: "https://x",
+      history: [{ version: "v1" }],
+      files: {
+        LICENSE: { content: "SPDX-License-Identifier: MIT" },
+        "sketch.js": { content: "// hi" },
+      },
+    });
+
+    expect(content.files).toEqual({ "sketch.js": "// hi" });
+    expect(content.license).toBe("SPDX-License-Identifier: MIT");
+    expect(content.truncated).toEqual([]);
+
+    const big = parseGistContent({
+      id: "abc",
+      html_url: "https://x",
+      history: [{ version: "v1" }],
+      files: { LICENSE: { truncated: true }, "sketch.js": { content: "x" } },
+    });
+    expect(big.truncated).toEqual([]);
+    expect(big.license).not.toBeNull();
+  });
+
+  it("名前がちょうど LICENSE でなければ作者のファイルとして残す", () => {
+    const content = parseGistContent({
+      id: "abc",
+      html_url: "https://x",
+      history: [{ version: "v1" }],
+      files: {
+        license: { content: "mine" },
+        "LICENSE.txt": { content: "mine too" },
+      },
+    });
+
+    expect(content.files).toEqual({
+      license: "mine",
+      "LICENSE.txt": "mine too",
+    });
+    expect(content.license).toBeNull();
+  });
+
   it("持ち主と公開範囲を読む (取り込みの判断材料)", () => {
     const content = parseGistContent({
       id: "abc",

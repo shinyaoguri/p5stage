@@ -242,27 +242,31 @@ DELETE FROM gc_state WHERE key = 'revisions_backfill_cursor';
 --
 -- 作者は他の種と同じ 424242 で、**ログインする利用者とは別人**。それが
 -- 「自分の Gist は自分で fork できない」(#44) を踏まない条件になる。
+--
+-- 公開の親だけ CC BY-SA 4.0 にしてある (#289 / ADR 0044)。**他人の継承 (SA) の作品から
+-- 派生させると子も SA に固定される**ことを確かめる側 (e2e/license.spec.ts)。ほかの 2 つは
+-- この列より前の作品と同じ未指定のまま。
 INSERT OR REPLACE INTO sketches
   (id, owner_id, gist_id, title, description, visibility,
    created_at, updated_at, current_revision, revision_etag,
    revision_checked_at, gist_deleted_at,
-   forked_from_sketch_id, forked_from_revision)
+   forked_from_sketch_id, forked_from_revision, license)
 VALUES
   ('E2EForeignSkt001', 424242, 'e2e10000000000000000000000000006', 'E2E 他人のスケッチ',
    'フォークされる側の作品です。', 'public',
    0, 0, 'e2e1111111111111111111111111111111111111', '"e2e"',
-   unixepoch() * 1000, NULL, NULL, NULL),
+   unixepoch() * 1000, NULL, NULL, NULL, 'CC-BY-SA-4.0'),
   -- 限定公開の親。**系譜の表示で URL を漏らさない**ことを確かめる側 (ADR 0018)。
   ('E2EForeignUnl001', 424242, 'e2e10000000000000000000000000007',
    'E2E 他人の限定公開スケッチ', '', 'unlisted',
    0, 0, 'e2e1111111111111111111111111111111111111', '"e2e"',
-   unixepoch() * 1000, NULL, NULL, NULL),
+   unixepoch() * 1000, NULL, NULL, NULL, NULL),
   -- アセットを使う親。**他人の blob が自分に計上されるか**を見る側 (ADR 0003)。
   -- 参照する実体は上で置いた dot.png で、所有は誰も持っていない状態から始まる。
   ('E2EForeignAst001', 424242, 'e2e10000000000000000000000000008',
    'E2E 他人のアセット作品', '', 'public',
    0, 0, 'e2e1111111111111111111111111111111111111', '"e2e"',
-   unixepoch() * 1000, NULL, NULL, NULL);
+   unixepoch() * 1000, NULL, NULL, NULL, NULL);
 
 INSERT OR REPLACE INTO gist_revisions (gist_id, revision, created_at)
 VALUES

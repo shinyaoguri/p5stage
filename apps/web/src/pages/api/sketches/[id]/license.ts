@@ -1,0 +1,153 @@
+/**
+ * 作品のライセンスを変える (#289 / ADR 0044 の決定 2〜5)。
+ *
+ * - `PUT` `{ "license": "<SPDX の識別子>" }` — D1 の値を変え、Gist の `LICENSE` を書き直す
+ *
+ * メタデータの PATCH (`../[id].ts`) に混ぜないのは、こちらは **Gist にも書く** うえに
+ * **派生の縛り** (決定 4) を確かめる要があるから。タイトルや公開範囲の変更と同じ口に
+ * 置くと、どの項目を送ったかで GitHub へ行くかどうかが変わる口になる。
+ *
+ * 書けるのは作者本人だけ。他人の作品・無い作品・削除した作品は同じ 404 (存在を漏らさない)。
+ * Gist が消えて凍結した作品 (ADR 0026) は 409 — もう Gist に書けない。
+ *
+ * **この口は配信の版を進めない** (`publishRevision` を呼ばない)。`LICENSE` は配信の写しに
+ * 載らない (`parseGistContent` が外す) ので、ここで写しを作り直す意味が無い。ただし
+ * Gist の先頭は進むので、作者が GitHub で直接編集したときと同じく、配信の再検証
+ * (ADR 0011) が**中身の同じ版を 1 つ載せる**。ライブで見ている閲覧者には、そのとき
+ * 再読み込みが 1 回届く。
+ */
+
+import { env } from "cloudflare:workers";
+import type { APIRoute } from "astro";
+
+import { GistError } from "../../../../lib/github/gist";
+import { fromGistError } from "../../../../lib/github/gist-http";
+import {
+  jsonError,
+  readJsonBody,
+  rejectForeignOrigin,
+  requireSession,
+  requireTermsAccepted,
+} from "../../../../lib/http/api";
+import { githubOrigins } from "../../../../lib/session/context";
+import { isSketchId } from "../../../../lib/sketches/id";
+import { isLicense, licenseOptions } from "../../../../lib/sketches/license";
+import {
+  composeLicenseText,
+  writeGistLicense,
+} from "../../../../lib/sketches/license-sync";
+import {
+  getLicenseBoundary,
+  getSketch,
+  setSketchLicense,
+} from "../../../../lib/sketches/store";
+
+export const prerender = false;
+
+/** 見つからない。**他人のものだった場合もこれを返す** (存在を漏らさない)。 */
+function notFound(): Response {
+  return jsonError(404, "not_found", "作品が見つかりません");
+}
+
+export const PUT: APIRoute = async ({ request, url, params }) => {
+  // 状態を変える口なので、書き込み口と同じ守りを通す (ADR 0008)。
+  const foreign = rejectForeignOrigin(request, url);
+  if (foreign !== null) return foreign;
+
+  const auth = await requireSession(request, Date.now());
+  if ("response" in auth) return auth.response;
+
+  // 外へ出ていく Gist に書く口なので、保存と同じく今の版の規約への同意を求める (ADR 0045)。
+  const terms = await requireTermsAccepted(auth.session);
+  if ("response" in terms) return terms.response;
+
+  const id = params.id ?? "";
+  if (!isSketchId(id)) return notFound();
+
+  const parsed = await readJsonBody(request);
+  if ("response" in parsed) return parsed.response;
+
+  const sketch = await getSketch(env.DB, id);
+  if (sketch === null || sketch.ownerId !== auth.session.user.id) {
+    return notFound();
+  }
+  if (sketch.gistDeletedAt !== null) {
+    return jsonError(
+      409,
+      "gist_deleted",
+      "GitHub 上で Gist が削除されたため、この作品のライセンスはもう変えられません"
+    );
+  }
+
+  // 未指定 (null) へは戻させない。作者が一度選んだ外向きの許しを取り消すことになり、
+  // 新しく選ぶ作品に未指定を選ばせない決まり (決定 5) とも食い違う。
+  const license = (parsed.body as { license?: unknown } | null)?.license;
+  if (!isLicense(license)) {
+    return jsonError(400, "invalid_input", "ライセンスの指定が不正です");
+  }
+
+  // 縛りは系譜をさかのぼって決める。自分の作品からの派生でも、その先に他人の作品からの
+  // 派生があれば縛りを引き継ぐ (`LicenseBoundary`)。墓石の親も辿る。
+  const boundary = await getLicenseBoundary(env.DB, sketch.id);
+  const choice = licenseOptions(boundary);
+  if (!choice.options.includes(license)) {
+    return jsonError(
+      409,
+      "license_locked",
+      choice.options.length === 0
+        ? "派生元の作品のライセンスが未指定のため、この作品のライセンスは元の作者が選ぶまで変えられません"
+        : "派生元の作品のライセンスにより、この作品はそのライセンスに変えられません"
+    );
+  }
+
+  // 縛りの根拠を書き換えるのは、この作品自身が境界のときだけ (未指定の親の作者が後から
+  // 選んだ — `licenseOptions` の「解除」)。境界がもっと上の作品なら、その作品の値には
+  // 触らない — 判定のたびに境界の親の今の値を見るので、書き換えなくても同じ答えになる。
+  const forkedFromLicense =
+    boundary !== null && boundary.sketchId === sketch.id
+      ? choice.basis
+      : sketch.forkedFromLicense;
+  const next = { ...sketch, license, forkedFromLicense };
+
+  // 先に Gist へ書く。Gist に書けなかったのに D1 だけ変わると、画面は新しいライセンスを
+  // 言うのに外へ出ている写しは古いまま残る。逆 (Gist だけ進んだ) は、次の保存か
+  // ここをもう一度呼べば揃う。
+  if (sketch.gistId !== null) {
+    // 派生なら直接の親を引いて元の作者・元作品・元のライセンスを書く (削除した親も引く)。
+    const content = await composeLicenseText(
+      env.DB,
+      url.origin,
+      next,
+      auth.session.user.login
+    );
+    try {
+      await writeGistLicense({
+        apiOrigin: githubOrigins().api,
+        token: auth.session.token,
+        gistId: sketch.gistId,
+        content,
+        title: sketch.title,
+      });
+    } catch (error) {
+      // 404 でも凍結はしない (確かめ直して凍らせるのは保存の口の役目 — ADR 0026)。
+      // ここは「今は Gist に書けない」として返し、D1 は変えない。
+      if (error instanceof GistError) return fromGistError(error);
+      throw error;
+    }
+  }
+
+  const written = await setSketchLicense(
+    env.DB,
+    sketch.id,
+    auth.session.user.id,
+    license,
+    forkedFromLicense
+  );
+  // Gist に書いている間に削除・凍結された。
+  if (!written) return notFound();
+
+  return Response.json(
+    { license, options: choice.options },
+    { headers: { "Cache-Control": "no-store" } }
+  );
+};

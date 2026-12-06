@@ -1,0 +1,249 @@
+/**
+ * 作品の外向きのライセンス (#289 / ADR 0044 の決定 2〜5)。
+ *
+ * D1 にも DOM にも触らない純ロジック。サーバ (保存・派生・ライセンスの変更) と、
+ * 後から足す画面 (選択肢を出すダイアログ) が同じ判断をするよう、ここに集める。
+ *
+ * サイト内の閲覧・実行・派生の許しは利用規約が一律に持つ (決定 1) ので、ここで決めるのは
+ * **p5stage の外へ向けた許し**だけ。派生ボタンを出すかどうかはここに左右されない。
+ */
+
+/**
+ * 選べるライセンス (決定 2)。D1 には SPDX の識別子で持つ (`sketches.license` の CHECK と
+ * 同じ並び — migrations/0027)。
+ *
+ * 改変禁止 (ND) と「All rights reserved」は入れない。前者は派生の機能と両立せず、
+ * 後者は外へ出ていく Gist で派生の連鎖を途切れさせる。
+ */
+export const LICENSES = [
+  "CC-BY-SA-4.0",
+  "CC-BY-4.0",
+  "CC-BY-NC-SA-4.0",
+  "CC0-1.0",
+  "MIT",
+] as const;
+
+export type License = (typeof LICENSES)[number];
+
+/**
+ * 新しく作る作品のライセンス。
+ *
+ * CC BY-SA にするのは、派生の連鎖を開いたまま保ちながら作者のクレジットを必ず残せるから
+ * (決定 2)。新しい作品に「未指定」は選ばせない (決定 5)。
+ */
+export const DEFAULT_LICENSE: License = "CC-BY-SA-4.0";
+
+export function isLicense(value: unknown): value is License {
+  return typeof value === "string" && LICENSES.includes(value as License);
+}
+
+interface LicenseInfo {
+  /** 画面に出す短い名前 (ADR 0044 の表の「表示」)。 */
+  readonly label: string;
+  /** 正式な名前。`LICENSE` ファイルに書く (外の読み手に通じる名前)。 */
+  readonly name: string;
+  /** ライセンスの本文がある URL。全文を Gist に書かない代わりに指す (決定 3)。 */
+  readonly url: string;
+}
+
+const LICENSE_INFO: Readonly<Record<License, LicenseInfo>> = {
+  "CC-BY-SA-4.0": {
+    label: "表示 — 継承",
+    name: "Creative Commons Attribution-ShareAlike 4.0 International",
+    url: "https://creativecommons.org/licenses/by-sa/4.0/",
+  },
+  "CC-BY-4.0": {
+    label: "表示",
+    name: "Creative Commons Attribution 4.0 International",
+    url: "https://creativecommons.org/licenses/by/4.0/",
+  },
+  "CC-BY-NC-SA-4.0": {
+    label: "表示 — 非営利 — 継承",
+    name: "Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International",
+    url: "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+  },
+  "CC0-1.0": {
+    label: "権利を放棄",
+    name: "Creative Commons Zero v1.0 Universal",
+    url: "https://creativecommons.org/publicdomain/zero/1.0/",
+  },
+  MIT: {
+    label: "MIT",
+    name: "MIT License",
+    url: "https://opensource.org/license/mit",
+  },
+};
+
+/** 画面に出す短い名前。 */
+export function licenseLabel(license: License): string {
+  return LICENSE_INFO[license].label;
+}
+
+/** 正式な名前。 */
+export function licenseName(license: License): string {
+  return LICENSE_INFO[license].name;
+}
+
+/** ライセンスの本文がある URL。 */
+export function licenseUrl(license: License): string {
+  return LICENSE_INFO[license].url;
+}
+
+/**
+ * 親のライセンスから、派生 (子) が選べるライセンス (決定 4)。
+ *
+ * - 継承 (SA) の付く親からは、同じライセンスに固定する
+ * - 表示・MIT・CC0 の親からは、どれでも選べる (クレジットは系譜から自動で出る。MIT の
+ *   著作権表示は子の `LICENSE` に親の作者を書いて残す)
+ * - 未指定の親からは、未指定に固定する。親の作者が外向きに何も許していない以上、
+ *   子が外へ向けて許せるものは無い (親の作者が選ぶまで — `licenseOptions`)
+ *
+ * 自分の作品からの派生にはこれをそのまま当てない (権利者が同じなので、親との間では
+ * 縛らない)。ただし系譜をさかのぼって他人の作品からの派生があれば、その縛りを引き継ぐ
+ * (`licenseOptions` / `LicenseBoundary`)。
+ */
+export function allowedChildLicenses(
+  parent: License | null
+): readonly (License | null)[] {
+  if (parent === null) return [null];
+  if (parent === "CC-BY-SA-4.0" || parent === "CC-BY-NC-SA-4.0") {
+    return [parent];
+  }
+  return LICENSES;
+}
+
+/**
+ * 縛りの境界。作品から**持ち主が同じ親である限り**系譜をさかのぼり、最初に当たった
+ * 「持ち主が違う親からの派生」(`store.ts` の `getLicenseBoundary`)。
+ *
+ * 自分の作品からの派生は権利者が同じなので縛らないが、それは親自身が自由に選べる
+ * ときだけの話。他人の SA の作品から派生させた自分の作品を、さらに自分で派生させても、
+ * 中身の権利の一部は元の作者のもので、受け取った許しの範囲は変わらない。自分の作品を
+ * 1 つ挟むだけで縛りが外れると、誰でも 2 手で SA を外せる。
+ */
+export interface LicenseBoundary {
+  /** 境界の作品 (自分自身のこともある)。 */
+  readonly sketchId: string;
+  /** 境界の作品が派生した時点で、親 (他人の作品) が持っていたライセンス。 */
+  readonly forkedFromLicense: License | null;
+  /** 境界の親の今のライセンス。親の行が無ければ null。 */
+  readonly parentLicenseNow: License | null;
+}
+
+/** 変えられる先と、縛りの根拠。 */
+export interface LicenseOptions {
+  /** 選べるライセンス。空なら変えられない (未指定に固定されている)。 */
+  readonly options: readonly License[];
+  /**
+   * 縛りの根拠にしたライセンス。境界が無ければ null。境界の作品が派生した時点で親が
+   * 未指定で、親の作者がその後に選んでいれば、親の今の値になる (下の「解除」)。
+   * 境界の作品自身のライセンスを変えるときは、これを `forked_from_license` へ書く。
+   */
+  readonly basis: License | null;
+}
+
+/**
+ * 作品のライセンスを選べる範囲 (決定 4 / 5)。後から変えるとき・自分の作品から
+ * 派生させるときの両方で使う。
+ *
+ * - 境界が無い (派生でない・自分の作品だけの系譜) なら、5 つのどれでも選べる
+ * - 境界があれば、**境界の作品が派生した時点の親のライセンス**で縛る。親が後から
+ *   変えても縛りは動かさない (受け取った許しは取り消せない — その逆に、親が SA へ
+ *   締めても後から縛り直すこともしない)
+ * - ただし、派生した時点で親が未指定で、**親の作者がその後に選んだ**なら、親の今の値で
+ *   縛り直す。未指定の縛りは「親の作者が選ぶまで」の仮のもの (決定 4 の表) で、選んだ
+ *   時点で親の作者は外へ向けた許しを出している
+ *
+ * 未指定は選択肢に入れない (新しく選ぶ作品に未指定を選ばせない — 決定 5)。未指定に
+ * 固定されているときは選択肢が空になる。
+ */
+export function licenseOptions(
+  boundary: Pick<
+    LicenseBoundary,
+    "forkedFromLicense" | "parentLicenseNow"
+  > | null
+): LicenseOptions {
+  if (boundary === null) return { options: LICENSES, basis: null };
+
+  const basis = boundary.forkedFromLicense ?? boundary.parentLicenseNow;
+  return {
+    options: allowedChildLicenses(basis).filter(isLicense),
+    basis,
+  };
+}
+
+/** `LICENSE` に書く派生元の事実。 */
+export interface LicenseFileParent {
+  /** 派生元の作者 (GitHub の login)。 */
+  readonly authorLogin: string;
+  /**
+   * 派生元の作品の URL。**公開の作品のときだけ**渡す。限定公開の親の URL を書くと、
+   * 子の Gist を開いた全員へ配られる (作品ページの系譜の表示と同じ線 — ADR 0018)。
+   * 削除された親も URL を持たない。
+   */
+  readonly url: string | null;
+  /** 派生した時点で親が持っていたライセンス (`forked_from_license`)。 */
+  readonly license: License | null;
+}
+
+/** `LICENSE` に書く作品の事実。 */
+export interface LicenseFileSubject {
+  readonly license: License;
+  /** 作者 (GitHub の login)。 */
+  readonly authorLogin: string;
+  /**
+   * 作品の恒久リンク (`/s/<id>` — 改名で変わらない URL)。**公開の作品のときだけ**
+   * 渡す。Gist は公開のこともあり (取り込んだ公開 Gist・公開 Gist の fork など —
+   * #165)、限定公開の作品の URL を書くと GitHub 上で誰でも辿れてしまう。
+   */
+  readonly url: string | null;
+}
+
+/**
+ * Gist に書く `LICENSE` の中身 (決定 3)。
+ *
+ * 全文ではなく、識別子・名前・作者・作品の URL・ライセンスの URL の数行にする。
+ * 派生なら、元の作者・元作品の URL・元のライセンスも書く。
+ *
+ * **時刻を入れない。** 中身が同じなら毎回同じ文字列になり、保存のたびに `LICENSE` だけが
+ * 変わったリビジョンが積み上がらない (Gist は中身の変わらないファイルを差分に出さない)。
+ * ライセンスを変えた経緯は Gist のリビジョンそのものが持つ。
+ *
+ * 作品のタイトルも書かない。タイトルは保存を挟まずに変えられるので、書くと Gist の写しが
+ * 次の保存まで古いまま残る。作品は URL で指せば足りる。
+ */
+export function licenseFileContent(
+  subject: LicenseFileSubject,
+  parent: LicenseFileParent | null
+): string {
+  const lines = [
+    `SPDX-License-Identifier: ${subject.license}`,
+    `License: ${licenseName(subject.license)} (${licenseLabel(subject.license)})`,
+    `License URL: ${licenseUrl(subject.license)}`,
+    "",
+    `Copyright (c) ${subject.authorLogin}`,
+    `Author: ${subject.authorLogin} (https://github.com/${subject.authorLogin})`,
+    `Sketch: ${subject.url ?? "(限定公開の作品のため URL は載せません)"}`,
+  ];
+
+  if (parent !== null) {
+    lines.push(
+      "",
+      `Derived from: ${parent.url ?? "(非公開または削除された作品のため URL は載せません)"}`,
+      `Original author: ${parent.authorLogin} (https://github.com/${parent.authorLogin})`,
+      `Original license: ${
+        parent.license === null
+          ? "未指定 (not specified)"
+          : `${parent.license} (${licenseUrl(parent.license)})`
+      }`
+    );
+  }
+
+  lines.push(
+    "",
+    "このライセンスの対象は、作者が権利を持つ部分に限ります。作品に含めた他人の素材やライブラリは、それぞれのライセンスに従います。",
+    "This license covers only the parts the author holds rights to. Third-party assets and libraries included in this sketch remain under their own licenses.",
+    ""
+  );
+  return lines.join("\n");
+}
