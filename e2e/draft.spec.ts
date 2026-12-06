@@ -48,6 +48,20 @@ test.describe("下書き", () => {
     await expect(page.locator("#editor")).toContainText("e2e-draft");
   });
 
+  test("打った直後にホームへ戻っても、戻れば続きから始まる (#306)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await typeIntoEditor(page, 'console.log("e2e-left-home");');
+    // 間引きの間を待たずに離れる。離れる時点 (pagehide) で書き出されているはず。
+    await page.getByRole("link", { name: "ホームへ戻る" }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    await openEditor(page);
+    await expect(toasts(page, "info")).toContainText("下書きを復元しました");
+    await expect(page.locator("#editor")).toContainText("e2e-left-home");
+  });
+
   test("ファイル構成と開いていたファイルごと戻る", async ({ page }) => {
     await openEditor(page);
 

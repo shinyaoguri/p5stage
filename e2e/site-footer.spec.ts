@@ -5,13 +5,13 @@
  *
  * 1. 一覧・作品ページ・404 の**どこからでもソースへ辿れる** (13 条の義務の本体)
  * 2. 短いページでもフッターが**画面の下端**にある (本文の途中に浮かない)
- * 3. エディタにはフッターを載せず、**ログインしていなくても**アカウントメニューから
- *    同じ行き先へ辿れる
+ * 3. エディタにはフッターを載せず、**ログインしていなくても**左上のホームへ戻る
+ *    リンクからトップのフッターへ辿れる (#306。アカウントメニューにはもう置かない)
  */
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { openAccountMenu, openEditor } from "./helpers";
+import { login, openAccountMenu, openEditor } from "./helpers";
 
 /** ソースの置き場 (apps/web/src/lib/site/source.ts)。 */
 const SOURCE_URL = "https://github.com/shinyaoguri/p5stage";
@@ -41,10 +41,11 @@ test.describe("サイト共通のフッター", () => {
       await expect(
         footer.getByRole("link", { name: "AGPL-3.0" })
       ).toHaveAttribute("href", `${SOURCE_URL}/blob/main/LICENSE`);
-      // サイト内の導線。
+      // ページの終わりの合図。サイト内の導線はヘッダーが持つので重ねない (#308)。
+      await expect(footer).toContainText(/p5stage\s*© \d{4}/);
       await expect(
         footer.getByRole("link", { name: "作品を見る" })
-      ).toHaveAttribute("href", "/explore");
+      ).toHaveCount(0);
     });
   }
 
@@ -63,7 +64,24 @@ test.describe("サイト共通のフッター", () => {
     ).toBeLessThanOrEqual(0);
   });
 
-  test("狭い画面では縦に積み、横にはみ出さない", async ({ page }) => {
+  test("広い画面では名前とリンクを 1 段に並べる", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/explore");
+
+    const footer = siteFooter(page);
+    const logo = await footer.locator(".site-footer-logo").boundingBox();
+    const source = await footer
+      .getByRole("link", { name: "ソースコード" })
+      .boundingBox();
+    expect(logo).not.toBeNull();
+    expect(source).not.toBeNull();
+    // 縦の中心がほぼ揃う (別の段に落ちていない)。
+    expect(
+      Math.abs(logo!.y + logo!.height / 2 - (source!.y + source!.height / 2))
+    ).toBeLessThan(4);
+  });
+
+  test("狭い画面では段に分け、横にはみ出さない", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/explore");
 
@@ -77,20 +95,53 @@ test.describe("サイト共通のフッター", () => {
 });
 
 test.describe("エディタのソースの入手経路", () => {
-  test("フッターは載せず、未ログインでもアカウントメニューから辿れる", async ({
+  test("フッターは載せず、ホームへ戻るリンクからトップのフッターへ辿れる", async ({
     page,
   }) => {
     await openEditor(page);
 
     await expect(siteFooter(page)).toHaveCount(0);
 
-    await openAccountMenu(page);
-    const link = page
-      .locator("#account-menu")
-      .getByRole("link", { name: "ソースコード (AGPL-3.0)" });
-    await expect(link).toBeVisible();
-    await expect(link).toHaveAttribute("href", SOURCE_URL);
-    // 書きかけの作品を置き去りにしないよう、別のタブで開く。
-    await expect(link).toHaveAttribute("target", "_blank");
+    // 未ログインのまま。リンクはスクリプトを待たずマークアップにある (ADR 0022)。
+    const home = page.getByRole("link", { name: "ホームへ戻る" });
+    await expect(home).toBeVisible();
+    await expect(home).toHaveAttribute("href", "/");
+    // 書きかけは下書きに残るので、同じタブで移る。
+    await expect(home).not.toHaveAttribute("target", /.+/);
+
+    await home.click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(
+      siteFooter(page).getByRole("link", { name: "ソースコード" })
+    ).toHaveAttribute("href", SOURCE_URL);
   });
+
+  test.describe("スクリプトが動かなくても", () => {
+    test.use({ javaScriptEnabled: false });
+
+    test("ホームへ戻るリンクは出ている", async ({ page }) => {
+      await page.goto("/edit");
+      await expect(
+        page.getByRole("link", { name: "ホームへ戻る" })
+      ).toHaveAttribute("href", "/");
+    });
+  });
+
+  for (const loggedIn of [false, true]) {
+    test(`アカウントメニューにソースコードの項目は無い (${loggedIn ? "ログイン中" : "未ログイン"})`, async ({
+      page,
+    }) => {
+      await openEditor(page);
+      if (loggedIn) await login(page);
+
+      await openAccountMenu(page);
+      const menu = page.locator("#account-menu");
+      // 項目が揃うまで待ってから、無いことを確かめる (空のうちに見て通らないように)。
+      await expect(menu.locator(loggedIn ? "#logout" : "#login")).toBeVisible();
+      await expect(
+        menu.getByRole("link", { name: /ソースコード/ })
+      ).toHaveCount(0);
+      await expect(menu.locator(`a[href="${SOURCE_URL}"]`)).toHaveCount(0);
+    });
+  }
 });

@@ -21,6 +21,16 @@ import "@fontsource-variable/jetbrains-mono/wght.css";
 // クロームのトークン。下の scoped style が引くので、スクリプトの読み込みを
 // 待たずに当たるようページ側で読む (パネル群の CSS は各スクリプトが持つ)。
 import "../styles/editor-chrome.css";
+// ホームへ戻るリンクの絵と見た目 (.toolbar-btn)。リンクはスクリプトを待たずに
+// マークアップで出すので、見た目もページ側で読む (下の `#home-link`)。
+import { ICONS } from "../scripts/ui/toolbar-button";
+
+/*
+ * ホームへ戻るリンク (#306)。名前は `title` (ホバー) と `aria-label` (支援技術) が
+ * 持ち、絵は読み上げから外す (makeToolbarLink と同じ約束 — toolbar-button.ts)。
+ */
+const HOME_LABEL = "ホームへ戻る";
+const HOME_ICON = ICONS.home.replace("<svg ", '<svg aria-hidden="true" ');
 
 // 実行環境のオリジンは実行時に決まるので、このページは静的化しない。
 export const prerender = false;
@@ -63,6 +73,22 @@ const presencePingMs = presenceTiming(
       {/* 実行キャンバス。エディタはこの上に透過で重なる (要件 3.1)。 */}
       <div id="stage" />
       <div id="editor" />
+
+      {/* ホームへ戻る (#306)。エディタからサイトへ戻る唯一の導線で、AGPL 13 条の
+            ソースの入手経路もここから辿る (トップのフッター — ADR 0022)。
+
+            **スクリプトで組み立てず、素の `<a>` としてマークアップに書く** — エディタの
+            初期化が途中で抜けても、ログインしていなくても出ている必要がある。行き先は
+            誰にとっても `/` (閲覧者ごとに描き分けない)。同じタブで移る: 書きかけは
+            pagehide で下書きへ書き出され、戻れば復元される。 */}
+      <a
+        id="home-link"
+        class="toolbar-btn"
+        href="/"
+        title={HOME_LABEL}
+        aria-label={HOME_LABEL}
+        set:html={HOME_ICON}
+      />
 
       <div id="file-tabs" />
 
@@ -1172,6 +1198,39 @@ const presencePingMs = presenceTiming(
       titleSaver.cancelScheduled();
     };
     window.addEventListener("pagehide", flushAll);
+
+    /*
+     * ホームへ戻るリンク (#306)。素の `<a>` なのでスクリプトが無くても移れるが、
+     * 動いているなら**書き終えてから移る**。pagehide の書き出しは IndexedDB への
+     * 非同期の書き込みで、同じタブの移動では破棄が先に来て着地しない (#26 と同じ
+     * 形)。打った直後に押すと、間引き (700ms) の分の打鍵が下書きから落ちる。
+     *
+     * 待つのは普通のクリックだけ。修飾キー付き・中クリックは別のタブで開くので、
+     * このページは残る。書き込みが返ってこなくても閉じ込めないよう、期限で移る。
+     */
+    const LEAVE_FLUSH_TIMEOUT_MS = 1000;
+    document.getElementById("home-link")?.addEventListener("click", (event) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      const link = event.currentTarget;
+      if (!(link instanceof HTMLAnchorElement)) return;
+      event.preventDefault();
+      const written = Promise.all([settingsSaver.flush(), draftSaver.flush()]);
+      const deadline = new Promise((resolve) =>
+        setTimeout(resolve, LEAVE_FLUSH_TIMEOUT_MS)
+      );
+      void Promise.race([written, deadline]).finally(() => {
+        window.location.assign(link.href);
+      });
+    });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") flushAll();
     });
@@ -1479,22 +1538,39 @@ const presencePingMs = presenceTiming(
     pointer-events: auto;
   }
 
-  /* ファイルタブ。左上に置き、右上の実行ボタン群とは重ならない幅に収める。
-     中身の見た目は styles/file-tabs.css (JS が組み立てる DOM に届かせるため)。 */
+  /* ホームへ戻るリンク (#306)。左上の角、エディタの左端と同じ縦線に置く
+     (#41 の 1-1)。見た目は操作列と同じ .toolbar-btn — 平常時は薄く、投影している
+     画面で主張しない (#41 の 6)。 */
+  #home-link {
+    position: absolute;
+    /* ファイルタブと同じ理由で操作列より上。 */
+    z-index: 21;
+    top: 0.5rem;
+    left: max(0.5rem, var(--editor-padding));
+  }
+
+  /* ファイルタブ。ホームへ戻るリンクの右に置き、右上の実行ボタン群とは重ならない
+     幅に収める。中身の見た目は styles/file-tabs.css (JS が組み立てる DOM に
+     届かせるため)。 */
   #file-tabs {
     position: absolute;
     /* 操作列 (z-index: 20) より上。操作列は状態の文言で幅が伸び縮みし、伸びた分が
        タブの上に来ることがある。押せる面はタブの側なので、そちらを上に置く。 */
     z-index: 21;
     top: 0.5rem;
-    /* エディタの左端と同じ縦線に揃える (#41 の 1-1)。 */
-    left: max(0.5rem, var(--editor-padding));
-    /* 右上の操作列に譲る幅。左の余白ぶんを差し引き、揃えた縦線を保ったまま
+    /* 縦線 (#41 の 1-1) はホームへ戻るリンクが持つ。タブはその右、操作列の
+       ボタン同士と同じ隙間を空けて始まる (#306)。 */
+    --file-tabs-left: calc(
+      max(0.5rem, var(--editor-padding)) + var(--toolbar-btn-size) +
+        var(--toolbar-gap)
+    );
+    left: var(--file-tabs-left);
+    /* 右上の操作列に譲る幅。左のリンクぶんを差し引き、揃えた縦線を保ったまま
        操作列と重ならないところで止める。常時出るのは 5 つ (保存・編集と操作の
        切り替え 2 つ・全画面・アカウント) で、条件付きの 4 つ (警告・下書きの印・
        ライブの印・リアクションの受け付け — #206) が出ても 19.75rem に収まる
        (28px × 9 + 間隔 8px × 8 = 316px)。 */
-    max-width: calc(100% - max(0.5rem, var(--editor-padding)) - 19.75rem);
+    max-width: calc(100% - var(--file-tabs-left) - 19.75rem);
   }
 
   /* 届いたリアクション (#206)。右端、コンソールの見出しより上から積む。操作列・
