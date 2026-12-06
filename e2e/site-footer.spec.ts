@@ -38,9 +38,8 @@ test.describe("サイト共通のフッター", () => {
       await expect(
         footer.getByRole("link", { name: "ソースコード" })
       ).toHaveAttribute("href", SOURCE_URL);
-      await expect(
-        footer.getByRole("link", { name: "AGPL-3.0" })
-      ).toHaveAttribute("href", `${SOURCE_URL}/blob/main/LICENSE`);
+      // ライセンスの名前は載せない。入手経路はリポジトリで足りる (#317)。
+      await expect(footer).not.toContainText("AGPL");
       // ページの終わりの合図。サイト内の導線はヘッダーが持つので重ねない (#308)。
       await expect(footer).toContainText(/p5stage\s*© \d{4}/);
       await expect(

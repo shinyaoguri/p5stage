@@ -8,9 +8,12 @@
  * 辿らせる (#306)。**だからトップ (`/`) からは外さない**。
  *
  * - 形は GitHub のフッターに倣い、小さな文字の 1 段にまとめる (#308)。「作品を見る」
- *   「スケッチを作る」はヘッダーが全幅で持つので重ねて載せず、規約・ソース・ライセンスなど
+ *   「スケッチを作る」はヘッダーが全幅で持つので重ねて載せず、規約・ソースなど
  *   付帯のリンクだけを並べる。**「ソースコード」は文字のリンクで残す** (アイコンだけにしない。
  *   13 条の「目立つ形で」をここで満たすため)
+ * - ライセンスの名前 (AGPL-3.0) は載せない (#317)。Mastodon・Lichess など AGPL の
+ *   サービスも、フッターには「ソースコード」だけを置き、ライセンスはリポジトリの
+ *   `LICENSE` に任せている。13 条が求めるのはソースの入手経路で、名前の表記ではない
  * - ここに並ぶページは共有キャッシュに載るので、**閲覧者ごとの違いを入れない**
  *   (ヘッダーのログイン欄と同じ制約)。ログインの有無で変わる導線は置かない。
  *   著作権表記の年はリクエスト時の年で、閲覧者に依らない
@@ -22,11 +25,7 @@
  *   共有キャッシュに載っても閲覧者ごとの違いにはならない
  */
 import { readPrivacyVersion, readTermsVersion } from "../lib/legal/config";
-import {
-  SOURCE_CODE_URL,
-  SOURCE_LICENSE,
-  SOURCE_LICENSE_URL,
-} from "../lib/site/source";
+import { SOURCE_CODE_URL } from "../lib/site/source";
 
 const termsVersion = readTermsVersion();
 const privacyVersion = readPrivacyVersion();
@@ -60,9 +59,6 @@ const year = new Date().getFullYear();
         )}
         <li>
           <a href={SOURCE_CODE_URL}>ソースコード</a>
-        </li>
-        <li>
-          <a href={SOURCE_LICENSE_URL}>ライセンス ({SOURCE_LICENSE})</a>
         </li>
         <li>
           <a href="https://p5js.org/">p5.js</a>
