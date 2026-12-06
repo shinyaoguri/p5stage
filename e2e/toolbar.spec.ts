@@ -177,7 +177,7 @@ test.describe("操作列", () => {
  * にしない**という線引きは、操作列にあった頃と同じでなければならない —
  * 場所を移したときに条件付きの出し入れごと落とすのがいちばん起きやすい壊れ方。
  */
-test.describe("作品メニュー", () => {
+test.describe("スケッチのメニュー", () => {
   test("開くと作品の操作が並ぶ (まだ保存していない作品では置き場への道が出ない)", async ({
     page,
   }) => {
@@ -192,9 +192,15 @@ test.describe("作品メニュー", () => {
 
     await expect(menu).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(toggle).toHaveAttribute("aria-label", "作品メニューを閉じる");
+    await expect(toggle).toHaveAttribute(
+      "aria-label",
+      "スケッチのメニューを閉じる"
+    );
 
-    // この作品に何かを足す操作は、保存前から押せる。
+    // 新規・開くは先頭の群に入る (#307)。保存前から押せる。
+    await expect(menu.locator("#new")).toBeVisible();
+    await expect(menu.locator("#adopt")).toBeVisible();
+    // この作品に何かを足す操作も、保存前から押せる。
     await expect(menu.locator("#sketch-info")).toBeVisible();
     await expect(menu.locator("#assets-toggle")).toBeVisible();
     // 置き場 (作品ページ・Gist) はまだ無いので出ない。
@@ -203,7 +209,51 @@ test.describe("作品メニュー", () => {
     // 公開範囲は器 (作品) のもの。まだ作っていない作品では変える相手がいない。
     await expect(menu.locator("#visibility")).toBeHidden();
     // 出るものが後ろに無いので、その手前の区切りも出ない (線だけが残らない)。
-    await expect(menu.locator(".menu-separator")).toBeHidden();
+    // 新規・開くと今の作品の操作の間の区切りは残る。
+    await expect(menu.locator(".menu-separator:visible")).toHaveCount(1);
+  });
+
+  test("新規・開くはスケッチのメニューにあり、アカウントメニューには無い (#307)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    const work = page.locator("#work-menu");
+    const account = page.locator("#account-menu");
+
+    // 未ログイン。
+    await openAccountMenu(page);
+    await expect(account.locator("#new")).toHaveCount(0);
+    await expect(account.locator("#adopt")).toHaveCount(0);
+    await expect(work.locator("#new")).toHaveCount(1);
+    await expect(work.locator("#adopt")).toHaveCount(1);
+
+    // ログイン中も同じ。
+    await login(page);
+    await openAccountMenu(page);
+    await expect(account.locator("#new")).toHaveCount(0);
+    await expect(account.locator("#adopt")).toHaveCount(0);
+    // アカウントメニューに残る足し物は設定だけ。
+    await expect(account.locator("#settings-toggle")).toBeVisible();
+  });
+
+  test("自分のページへの口はログイン中だけ出て、別タブで /@<login> を開く (#307)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    // ログイン状態を引き終えてから見る (引く前は誰でも隠れている)。
+    await expect(
+      page.locator(".account-panel[data-ready='true']")
+    ).toBeAttached();
+    await openWorkMenu(page);
+    const mine = page.locator("#work-menu #my-page");
+    await expect(mine).toBeHidden();
+
+    await login(page);
+    await openWorkMenu(page);
+    await expect(mine).toBeVisible();
+    await expect(mine).toHaveAttribute("href", `/@${FAKE_VIEWER.login}`);
+    // まだ保存していない編集から離れない。
+    await expect(mine).toHaveAttribute("target", "_blank");
   });
 
   test("項目を押すと閉じる (開いた面に重ならない)", async ({ page }) => {

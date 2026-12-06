@@ -134,6 +134,7 @@ const presencePingMs = presenceTiming(
   } from "@p5stage/shared";
 
   import { AssetsPanel } from "../scripts/assets/assets-panel";
+  import { userPath } from "../lib/sketches/content";
   import { AccountPanel } from "../scripts/auth/account-panel";
   import { DraftIndicator } from "../scripts/draft/draft-indicator";
   import {
@@ -212,7 +213,11 @@ const presencePingMs = presenceTiming(
   import { mountFullscreenButton } from "../scripts/ui/fullscreen-button";
   import { formatSavedAt } from "../scripts/ui/format-saved-at";
   import { showToast } from "../scripts/ui/toast";
-  import { makeMenuItem, setMenuItemLabel } from "../scripts/ui/menu";
+  import {
+    makeMenuItem,
+    makeMenuLink,
+    setMenuItemLabel,
+  } from "../scripts/ui/menu";
   import { WarningIndicator } from "../scripts/ui/warning-indicator";
   import {
     SettingsSaver,
@@ -494,10 +499,10 @@ const presencePingMs = presenceTiming(
     projectBar.setName(initialName);
 
     /**
-     * 今開いている作品に対する操作の置き場 (#87 の段階 3)。
+     * スケッチのメニュー (#87 の段階 3 / #307)。
      *
-     * 中身は各パネルが持つ項目。全部が揃ってから並べるので、追加はこの下の
-     * まとめて 1 か所で行う。
+     * 中身は各パネルが持つ項目と、新規・開く。全部が揃ってから並べるので、追加は
+     * 「新しいスケッチ」の箇所から下でまとめて行う。
      */
     const workMenu = new WorkMenu(projectBar.menuHost);
 
@@ -767,8 +772,8 @@ const presencePingMs = presenceTiming(
             : `ライセンスは ${licenseShortName(license)}`;
         showToast(
           settings.defaultVisibility === "public"
-            ? `公開で保存しました (ギャラリーに載ります。${licenseNote}。公開範囲とライセンスは作品メニューから変えられます)`
-            : `限定公開で保存しました (URL を知る人は見られます。${licenseNote}。公開範囲とライセンスは作品メニューから変えられます)`,
+            ? `公開で保存しました (ギャラリーに載ります。${licenseNote}。公開範囲とライセンスはスケッチのメニューから変えられます)`
+            : `限定公開で保存しました (URL を知る人は見られます。${licenseNote}。公開範囲とライセンスはスケッチのメニューから変えられます)`,
           "success"
         );
       },
@@ -1020,21 +1025,6 @@ const presencePingMs = presenceTiming(
       onNotice: showToast,
     });
 
-    /*
-     * 作品メニューへ項目を並べる (#87 の段階 3)。
-     *
-     * 上の 3 つは**この作品そのもの**を変える操作 (タグ・アセット・公開範囲)、
-     * 下の 2 つは**この作品の置き場**へ行く操作。区切りはその境目に入れる。
-     *
-     * 押せる条件 (保存済みか・Gist が付いているか) はこれまでどおり各パネルが
-     * 握る — 場所が変わっても「押せない操作を出したままにしない」線引きは同じ。
-     */
-    workMenu.addItem(infoPanel.menuItem);
-    workMenu.addItem(assetsPanel.menuItem);
-    workMenu.addItem(visibilityItem);
-    workMenu.addSeparator();
-    for (const item of savePanel.menuItems) workMenu.addItem(item);
-
     /**
      * 既にある自分の Gist を取り込んで、その続きから始める (Phase 2-6)。
      *
@@ -1236,13 +1226,15 @@ const presencePingMs = presenceTiming(
     /*
      * これから何を書き始めるか、の操作 (#87 の段階 2)。
      *
-     * 行き先は**アカウントメニュー**。今開いている作品には属さない操作なので、
-     * 中央の作品メニューではなくこちらに入る。操作列から 2 つ減る。
+     * 行き先は**スケッチのメニューの先頭の群** (#307)。以前は「今開いている作品には
+     * 属さない」としてアカウントメニューに置いたが、利用者はファイルメニューの
+     * 「新規・開く」として探す。
      *
      * 下書きは黙って復元されるので、戻る道が無いと前回の続きから抜けられない。
-     * 「新しいスケッチ」はその口でもある。
+     * 「新しいスケッチ」はその口でもある。今の内容を捨てる操作なので、押した後に
+     * 確認を挟む (ログアウトと同じ面に並んでいた頃より押し間違えの相手は減った)。
      */
-    accountPanel?.addItem(
+    workMenu.addItem(
       makeMenuItem({
         id: "new",
         icon: "newSketch",
@@ -1291,7 +1283,7 @@ const presencePingMs = presenceTiming(
 
     // 既にある自分の Gist から始める道 (Phase 2-6)。尋ねる面は AdoptPanel が
     // 持ち、開く口だけがここに出る。
-    accountPanel?.addItem(
+    workMenu.addItem(
       makeMenuItem({
         id: "adopt",
         icon: "import",
@@ -1301,12 +1293,43 @@ const presencePingMs = presenceTiming(
     );
 
     /*
-     * エディタの設定 (#87 の段階 5)。
+     * 自分の作品の一覧 (`/@<login>`) へ行く口 (#307)。ログインしている間だけ出る。
      *
-     * 上の 2 つとは別の群なので区切りを挟む。あちらは「これから何を書き始めるか」、
-     * こちらは「自分の見え方」で、どちらもアカウントの持ち物ではあるが話が違う。
+     * 名前はサイトのヘッダーのアカウントメニューと同じ「自分のページ」。**別タブで開く**
+     * — エディタを離れると、まだ保存していない編集から目が離れる (下書きは残るが、
+     * 戻る道を探させることになる)。ログイン状態はアカウントメニューが引く。
      */
-    accountPanel?.addSeparator();
+    const mineItem = makeMenuLink({
+      id: "my-page",
+      icon: "person",
+      label: "自分のページ",
+    });
+    mineItem.hidden = true;
+    workMenu.addItem(mineItem);
+    accountPanel?.onViewerChange((login) => {
+      mineItem.hidden = login === null;
+      if (login === null) mineItem.removeAttribute("href");
+      else mineItem.href = userPath(login);
+    });
+
+    /*
+     * 今の作品の操作 (#87 の段階 3)。
+     *
+     * 上の群は**今の作品そのもの**を変える操作 (タグ・アセット・公開範囲)、
+     * 下の群は**この作品の置き場**へ行く操作。区切りはその境目に入れる。
+     *
+     * 押せる条件 (保存済みか・Gist が付いているか) はこれまでどおり各パネルが
+     * 握る — 場所が変わっても「押せない操作を出したままにしない」線引きは同じ。
+     */
+    workMenu.addSeparator();
+    workMenu.addItem(infoPanel.menuItem);
+    workMenu.addItem(assetsPanel.menuItem);
+    workMenu.addItem(visibilityItem);
+    workMenu.addSeparator();
+    for (const item of savePanel.menuItems) workMenu.addItem(item);
+
+    // エディタの設定 (#87 の段階 5)。「自分の見え方」はアカウントの持ち物なので、
+    // スケッチのメニューではなくアカウントメニューに残る (#307)。
     accountPanel?.addItem(settingsPanel.menuItem);
 
     // エディタの外 (ボタンやファイル選択) にフォーカスがあるときの ⌘/Ctrl+Enter。

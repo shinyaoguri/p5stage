@@ -12,10 +12,12 @@
  * 有無で操作列のアイコンが増減すると、押す場所も覚え直しになる。**器は常に同じ**に
  * して、中身だけが入れ替わる形にする。
  *
- * メニューには**アカウント以外の項目も入る** (新しいスケッチ・Gist から開く・
- * エディタの設定)。前の 2 つは「これから何を書き始めるか」、最後は「自分の見え方」で、
- * どれも今開いている作品には属さない (作品に属するものは中央の作品メニューが持つ)。
+ * メニューには**アカウント以外の項目も入る** (エディタの設定 = 「自分の見え方」)。
  * 足すのは持ち主 (edit.astro) の仕事で、ここは置き場と並び順だけを決める。
+ *
+ * 「新しいスケッチ」「Gist から開く」は以前ここにあったが、中央のスケッチのメニューへ
+ * 移した (#307)。利用者はそれをファイルメニューの「新規・開く」として探し、アカウントの
+ * 下は探さない。破棄を伴う「新しいスケッチ」がログアウトと同じ面に並ぶのも避けたかった。
  */
 
 import "../../styles/account-panel.css";
@@ -53,7 +55,7 @@ export class AccountPanel {
   /** 誰としてログインしているか。アイコンでは言えないので文字で持つ。 */
   readonly #who: HTMLParagraphElement;
   readonly #whoSeparator: HTMLElement;
-  /** 持ち主が足す項目の置き場 (作品を始める操作)。 */
+  /** 持ち主が足す項目の置き場 (エディタの設定)。 */
   readonly #extras: HTMLElement;
   readonly #extrasSeparator: HTMLElement;
   readonly #loginItem: HTMLButtonElement;
@@ -61,6 +63,9 @@ export class AccountPanel {
   /** ソースの入手経路 (AGPL 13 条 / #287)。 */
   readonly #sourceLink: HTMLAnchorElement;
   #viewer: Viewer | null = null;
+  /** ログイン状態を一度でも引き終えたか。 */
+  #ready = false;
+  readonly #viewerListeners: ((login: string | null) => void)[] = [];
 
   constructor(host: HTMLElement) {
     this.#host = host;
@@ -121,7 +126,7 @@ export class AccountPanel {
       labelFor: (open) => this.#toggleLabel(open),
     });
 
-    // 並びは「誰か → これから何を書き始めるか → セッション」。上から下へ、
+    // 並びは「誰か → 自分の見え方 → セッション」。上から下へ、
     // 見るだけのものから戻せない操作へ向かう。サービスそのものについての案内
     // (ソースの入手経路) は作業の操作ではないので、群の外の末尾に置く。
     for (const node of [
@@ -146,7 +151,7 @@ export class AccountPanel {
    * メニューへ項目を足す (アカウントに属さないもの)。
    *
    * 足された項目は**ログイン状態が変わっても消えない**。ログインの有無で入れ替わる
-   * のは「誰か」の行とログイン / ログアウトだけで、作品を始める操作はどちらでも要る。
+   * のは「誰か」の行とログイン / ログアウトだけで、設定はどちらでも要る。
    */
   addItem(item: HTMLElement): void {
     this.#extras.appendChild(item);
@@ -154,14 +159,15 @@ export class AccountPanel {
   }
 
   /**
-   * 足した項目の間に区切りを入れる (#87 の段階 5)。
+   * ログイン状態が分かるたびに、誰としてログインしているか (していなければ null) を渡す。
    *
-   * 「これから何を書き始めるか」と「自分の見え方の設定」は別の話なので、同じ群に
-   * 並べない。区切りは項目ではないため、下の空判定 (`#render`) は数に入れない。
+   * ログイン中にだけ出す口 (スケッチのメニューの「自分のページ」— #307) が、この
+   * パネルの外にもある。既に引き終えていれば、その場で一度呼ぶ — 足す側と引く側は
+   * 互いを待たずに走るので (edit.astro の `init` / `initAccount`)、どちらが先でも取りこぼさない。
    */
-  addSeparator(): void {
-    this.#extras.appendChild(makeMenuSeparator());
-    this.#render();
+  onViewerChange(listener: (login: string | null) => void): void {
+    this.#viewerListeners.push(listener);
+    if (this.#ready) listener(this.#viewer?.login ?? null);
   }
 
   /** ログイン状態を引き直して描く。 */
@@ -178,6 +184,10 @@ export class AccountPanel {
       this.#viewer = null;
     }
     this.#render();
+    this.#ready = true;
+    for (const listener of this.#viewerListeners) {
+      listener(this.#viewer?.login ?? null);
+    }
     /*
      * ログイン状態を引き終えたことを DOM に出す。
      *

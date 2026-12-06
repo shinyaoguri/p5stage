@@ -249,7 +249,7 @@ export class ForkDialog {
       (options.own
         ? "GitHub には新しい Gist ができます (自分の Gist は自分でフォークできないため、GitHub 上ではフォークになりません)。派生元は p5stage 側に記録されます。"
         : "GitHub にはあなたの Gist ができ、元の Gist からのフォークとして記録されます。") +
-      `公開範囲は元の作品を引き継ぎ、この作品は${options.isPublic ? "公開" : "限定公開"}になります (作った後に作品メニューから変えられます)。`;
+      `公開範囲は元の作品を引き継ぎ、この作品は${options.isPublic ? "公開" : "限定公開"}になります (作った後にスケッチのメニューから変えられます)。`;
 
     // 派生のライセンス (#289)。選択肢は開いたときに組む (`#prepareLicense`)。
     const licenseLabel = document.createElement("label");
