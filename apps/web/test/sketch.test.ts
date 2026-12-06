@@ -13,6 +13,7 @@ import {
   DESCRIPTION_MAX_LENGTH,
   isVisibility,
   normalizeDescription,
+  normalizeLicense,
   normalizeTitle,
   normalizeVisibility,
   parseSketchInput,
@@ -106,12 +107,38 @@ describe("parseSketchInput", () => {
       title: "波の習作",
       description: "説明",
       visibility: "public",
+      license: "CC-BY-SA-4.0",
     });
   });
 
   it("オブジェクトでなければ弾く", () => {
     expect(() => parseSketchInput(null)).toThrow(SketchInputError);
     expect(() => parseSketchInput("{}")).toThrow(SketchInputError);
+  });
+
+  it("選んだライセンスを通す", () => {
+    expect(parseSketchInput({ license: "MIT" }).license).toBe("MIT");
+  });
+});
+
+describe("ライセンス (#289 / ADR 0044)", () => {
+  it("指定が無ければ CC BY-SA 4.0 (新しい作品に未指定を選ばせない)", () => {
+    expect(normalizeLicense(undefined)).toBe("CC-BY-SA-4.0");
+    expect(parseSketchInput({}).license).toBe("CC-BY-SA-4.0");
+  });
+
+  it("未指定 (null) と知らない値は弾く", () => {
+    expect(() => normalizeLicense(null)).toThrow(SketchInputError);
+    expect(() => normalizeLicense("GPL-3.0")).toThrow(SketchInputError);
+    expect(() => parseSketchInput({ license: "cc-by-4.0" })).toThrow(
+      SketchInputError
+    );
+  });
+
+  it("メタデータの更新では受け付けない (専用の口が持つ)", () => {
+    expect(() => parseSketchPatch({ license: "MIT" })).toThrow(
+      SketchInputError
+    );
   });
 });
 

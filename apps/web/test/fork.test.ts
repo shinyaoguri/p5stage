@@ -9,7 +9,12 @@
 
 import { describe, expect, it } from "vitest";
 
-import { planSketchFork, type ForkSource } from "../src/lib/sketches/fork";
+import {
+  decideForkLicense,
+  planSketchFork,
+  type ForkSource,
+} from "../src/lib/sketches/fork";
+import { LICENSES } from "../src/lib/sketches/license";
 
 const VIEWER_ID = 4242;
 const AUTHOR_ID = 424242;
@@ -121,5 +126,49 @@ describe("planSketchFork", () => {
     const decision = planSketchFork(source(), VIEWER_ID);
 
     expect(decision).toMatchObject({ kind: "accept", digests: [] });
+  });
+});
+
+describe("decideForkLicense (#289 / ADR 0044 の決定 4)", () => {
+  it("他人の SA の作品からの派生は、選ばなければ SA になり、ほかは選べない", () => {
+    expect(decideForkLicense(false, "CC-BY-SA-4.0", undefined)).toEqual({
+      license: "CC-BY-SA-4.0",
+    });
+    expect(decideForkLicense(false, "CC-BY-SA-4.0", "MIT")).toBeNull();
+    expect(
+      decideForkLicense(false, "CC-BY-NC-SA-4.0", "CC-BY-SA-4.0")
+    ).toBeNull();
+  });
+
+  it("他人の CC BY の作品からは、どれでも選べる", () => {
+    for (const license of LICENSES) {
+      expect(decideForkLicense(false, "CC-BY-4.0", license)).toEqual({
+        license,
+      });
+    }
+    // 未指定へは下げさせない。
+    expect(decideForkLicense(false, "CC-BY-4.0", null)).toBeNull();
+  });
+
+  it("他人の未指定の作品からは未指定のまま (親の作者が選ぶまで)", () => {
+    expect(decideForkLicense(false, null, undefined)).toEqual({
+      license: null,
+    });
+    expect(decideForkLicense(false, null, null)).toEqual({ license: null });
+    expect(decideForkLicense(false, null, "CC0-1.0")).toBeNull();
+  });
+
+  it("自分の作品からの派生は縛らない", () => {
+    expect(decideForkLicense(true, "CC-BY-SA-4.0", "MIT")).toEqual({
+      license: "MIT",
+    });
+    // 選ばなければ親と同じ。親が未指定なら既定 (新しい作品に未指定を選ばせない)。
+    expect(decideForkLicense(true, "CC0-1.0", undefined)).toEqual({
+      license: "CC0-1.0",
+    });
+    expect(decideForkLicense(true, null, undefined)).toEqual({
+      license: "CC-BY-SA-4.0",
+    });
+    expect(decideForkLicense(true, "MIT", null)).toBeNull();
   });
 });

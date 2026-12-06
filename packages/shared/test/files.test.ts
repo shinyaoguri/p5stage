@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   ENTRY_FILE,
   MAX_FILE_BYTES,
+  LICENSE_FILE,
   MAX_FILE_COUNT,
   fileNameError,
+  isReservedFileName,
   isValidFileName,
   parseSketchFiles,
   validateSketchFiles,
@@ -23,6 +25,23 @@ describe("fileNameError", () => {
     expect(fileNameError("a".repeat(256))).toContain("長すぎ");
     expect(fileNameError("..")).toContain("使えません");
     expect(fileNameError(`a${String.fromCharCode(0)}b.js`)).toContain("文字");
+  });
+});
+
+describe("isReservedFileName", () => {
+  it("LICENSE を大文字小文字を問わず予約名にする", () => {
+    expect(isReservedFileName(LICENSE_FILE)).toBe(true);
+    expect(isReservedFileName("license")).toBe(true);
+    expect(isReservedFileName("License")).toBe(true);
+    expect(isReservedFileName("LICENSE.txt")).toBe(false);
+    expect(isReservedFileName("sketch.js")).toBe(false);
+  });
+
+  it("ファイル名としては妥当のまま (過去の写しや下書きを読めなくしない)", () => {
+    expect(fileNameError(LICENSE_FILE)).toBeNull();
+    expect(
+      parseSketchFiles({ [LICENSE_FILE]: "MIT", [ENTRY_FILE]: "" })
+    ).not.toBeNull();
   });
 });
 

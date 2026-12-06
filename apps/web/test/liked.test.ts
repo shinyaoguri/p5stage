@@ -44,6 +44,8 @@ const rows = (count: number): LikedSketch[] =>
     likeCount: 1,
     liveSince: null,
     liveReactions: false,
+    license: null,
+    forkedFromLicense: null,
     ownerLogin: "author",
     ownerAvatarUrl: null,
     likedAt: LIKED_AT - index,

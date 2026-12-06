@@ -16,6 +16,9 @@
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 import {
+  isReservedFileName,
+  LICENSE_FILE,
+  MAX_USER_FILE_COUNT,
   parseSketchFiles,
   validateSketchFiles,
   type SketchFiles,
@@ -54,6 +57,7 @@ import {
 } from "../../../../lib/sketches/gist-payload";
 import { githubOrigins } from "../../../../lib/session/context";
 import { isSketchId } from "../../../../lib/sketches/id";
+import { licenseTextFor } from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
 import { getRevision } from "../../../../lib/sketches/revision-store";
 import type { Sketch } from "../../../../lib/sketches/sketch";
@@ -142,6 +146,33 @@ function readFiles(
     return { response: jsonError(400, "invalid_files", errors.join(" / ")) };
   }
 
+  // `LICENSE` は p5stage が D1 のライセンスから書く写し (#289 / ADR 0044)。作者の
+  // ファイルとして受けると、次の保存で写しに上書きされて黙って消える。
+  const reserved = Object.keys(files).filter(isReservedFileName);
+  if (reserved.length > 0) {
+    return {
+      response: jsonError(
+        400,
+        "reserved_file_name",
+        `${reserved.join(", ")} は p5stage が作品のライセンスを書く名前 (${LICENSE_FILE}) と重なります。名前を変えてください`
+      ),
+    };
+  }
+
+  // `LICENSE` の 1 枠を空けておく。Gist API が返すのは 300 ファイルまでで、利用者の
+  // ファイルで埋めると写しと合わせて読み出しからあふれる。ライセンスが未指定の作品
+  // (`LICENSE` を書かない) でも同じ上限にする — 後から選んだ途端に保存できなくなるより、
+  // 上限が 1 つ低い方が分かりやすい。
+  if (Object.keys(files).length > MAX_USER_FILE_COUNT) {
+    return {
+      response: jsonError(
+        400,
+        "invalid_files",
+        `ファイル数が上限 (${MAX_USER_FILE_COUNT}) を超えています: ${Object.keys(files).length}`
+      ),
+    };
+  }
+
   // Gist は中身が空・空白だけのファイルを受け付けない (ADR 0010)。
   const unsavable = unsavableFileNames(files);
   if (unsavable.length > 0) {
@@ -181,17 +212,22 @@ async function checkManifestOwnership(
   return null;
 }
 
-/** 初回。Gist を作って作品に紐付ける。 */
+/**
+ * 初回。Gist を作って作品に紐付ける。
+ *
+ * `license` は `LICENSE` に書く中身 (`licenseTextFor`)。null (未指定) なら書かない。
+ */
 async function createAndAttach(
   apiOrigin: string,
   sketch: Sketch,
   token: string,
-  files: SketchFiles
+  files: SketchFiles,
+  license: string | null
 ): Promise<{ revision: GistRevision } | { response: Response }> {
   const revision = await createGist({
     apiOrigin,
     token,
-    files: buildGistFiles(files),
+    files: buildGistFiles(files, [], license),
     description: gistDescription(sketch.title),
     // **Gist は常に secret** (#165)。作品が公開か限定公開かは p5stage 側
     // (`visibility`) だけで決め、いつでも変えられる。Gist を公開にすると、限定公開に
@@ -224,13 +260,20 @@ async function createAndAttach(
   };
 }
 
-/** 2 回目以降。今の Gist との差分を作って PATCH する。 */
+/**
+ * 2 回目以降。今の Gist との差分を作って PATCH する。
+ *
+ * `LICENSE` は保存のたびに書き直す (`license`)。作者が GitHub 側で消したり書き換えたり
+ * しても、次の保存で D1 の値に戻る。null (未指定) なら書かず、消しもしない —
+ * 今の Gist の `LICENSE` は `replaceableNames` に載らない (`parseGistContent` が外す)。
+ */
 async function updateAttached(
   apiOrigin: string,
   sketch: Sketch,
   gistId: string,
   token: string,
-  files: SketchFiles
+  files: SketchFiles,
+  license: string | null
 ): Promise<GistRevision> {
   // 今 Gist にあるファイル名を先に見る。PATCH は**送らなかったファイルを残す**ので、
   // これが無いとエディタで消したファイルが Gist に残り、次に開くと甦る。
@@ -242,7 +285,7 @@ async function updateAttached(
     apiOrigin,
     token,
     gistId,
-    files: buildGistFiles(files, replaceableNames(current)),
+    files: buildGistFiles(files, replaceableNames(current), license),
     description: gistDescription(sketch.title),
   });
 
@@ -281,13 +324,23 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
 
   const apiOrigin = githubOrigins().api;
 
+  // R2 の写し (`publishRevision`) には載せない。`LICENSE` は作者のファイルではなく、
+  // 配信の写しは Gist から読み直すときも `parseGistContent` が外した姿で作られる。
+  const license = await licenseTextFor(
+    env.DB,
+    url.origin,
+    sketch,
+    auth.session.user.login
+  );
+
   try {
     if (sketch.gistId === null) {
       const created = await createAndAttach(
         apiOrigin,
         sketch,
         auth.session.token,
-        read.files
+        read.files,
+        license
       );
       if ("response" in created) return created.response;
       const published = await publishRevision(
@@ -310,7 +363,8 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
       sketch,
       sketch.gistId,
       auth.session.token,
-      read.files
+      read.files,
+      license
     );
     const published = await publishRevision(
       sketch.id,

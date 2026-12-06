@@ -9,6 +9,13 @@ import { validateSketchFiles, type SketchFiles } from "@p5stage/shared";
 
 import { checkManifest } from "../assets/manifest-check";
 
+import {
+  allowedChildLicenses,
+  DEFAULT_LICENSE,
+  LICENSES,
+  type License,
+} from "./license";
+
 /** 判断に要る、GitHub から読んだ**親の** Gist の姿。 */
 export interface ForkSource {
   /** Gist の持ち主 (GitHub の数値 ID)。読めなければ null。 */
@@ -37,9 +44,16 @@ export type ForkRoute = "fork" | "copy";
  * - `unknown_asset` 実体の無いアセットを参照している。**ここでは返さない** —
  *   台帳 (D1) にしか無い事実なので判定は呼び出し側。理由 → HTTP の対応表を
  *   1 か所に保つために種類だけ置いてある (`gist-adopt.ts` と同じ形)
+ * - `license_not_allowed` 選んだライセンスが親のライセンスの縛りの外 (#289 / ADR 0044
+ *   の決定 4)。これも**ここでは返さない** — 縛りを掛けるかは D1 の所有で決まる
+ *   (`allowedChildLicenses` を呼ぶのは呼び出し側)
  */
 export type ForkRejectionReason =
-  "incomplete" | "invalid_files" | "invalid_manifest" | "unknown_asset";
+  | "incomplete"
+  | "invalid_files"
+  | "invalid_manifest"
+  | "unknown_asset"
+  | "license_not_allowed";
 
 export type ForkDecision =
   | {
@@ -110,4 +124,32 @@ export function planSketchFork(
     route: source.ownerId === viewerId ? "copy" : "fork",
     digests: manifest.kind === "ok" ? manifest.digests : [],
   };
+}
+
+/**
+ * 派生のライセンスを決める (#289 / ADR 0044 の決定 4)。選べる範囲の外なら null。
+ *
+ * - 自分の作品からの派生 (`own`) は縛らない (5 つのどれでも — 権利者が同じ)。選んで
+ *   いなければ親と同じ、親が未指定なら既定。新しい作品に未指定は選ばせない (決定 5)
+ * - 他人の作品からの派生は `allowedChildLicenses(親)` の中から。選んでいなければ親と同じ
+ *   (未指定の親からは未指定のまま — 親の作者が選ぶまで)
+ *
+ * `requested` の `undefined` は「選んでいない」、null は「未指定のまま」の明示。
+ * 「自分の作品か」は D1 の所有で決める (経路を分ける `planSketchFork` は Gist の持ち主で
+ * 決める — あちらは GitHub の制約、こちらは権利の話)。
+ */
+export function decideForkLicense(
+  own: boolean,
+  parentLicense: License | null,
+  requested: License | null | undefined
+): { readonly license: License | null } | null {
+  if (own) {
+    const license =
+      requested === undefined ? (parentLicense ?? DEFAULT_LICENSE) : requested;
+    return license !== null && LICENSES.includes(license) ? { license } : null;
+  }
+  const license = requested === undefined ? parentLicense : requested;
+  return allowedChildLicenses(parentLicense).includes(license)
+    ? { license }
+    : null;
 }

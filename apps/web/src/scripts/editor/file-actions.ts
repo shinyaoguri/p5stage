@@ -10,8 +10,10 @@
 import {
   ASSET_MANIFEST_FILE,
   ENTRY_FILE,
-  MAX_FILE_COUNT,
+  LICENSE_FILE,
+  MAX_USER_FILE_COUNT,
   fileNameError,
+  isReservedFileName,
 } from "@p5stage/shared";
 
 /** 新規ファイル名の初期値。拡張子まで入れておくと言語が決まって編集を始めやすい。 */
@@ -39,8 +41,16 @@ export function isManagedFile(name: string): boolean {
   return name === ASSET_MANIFEST_FILE;
 }
 
-/** 予約名を使おうとしたときの理由。使ってよいなら null。 */
+/**
+ * 予約名を使おうとしたときの理由。使ってよいなら null。
+ *
+ * `LICENSE` (大文字小文字を問わない) は p5stage が作品のライセンスを書く名前
+ * (#289 / ADR 0044)。保存の口も同じ名前を断るので、ここで先に止めて理由を見せる。
+ */
 function reservedNameError(name: string): string | null {
+  if (isReservedFileName(name)) {
+    return `${LICENSE_FILE} は作品のライセンスを書く名前なので使えません。名前を変えてください`;
+  }
   if (!isManagedFile(name)) return null;
   return `${ASSET_MANIFEST_FILE} はアセットの一覧に使う名前です`;
 }
@@ -55,8 +65,9 @@ export function checkAddFile(
   if (existing.includes(name)) return `${name} は既にあります`;
   const reserved = reservedNameError(name);
   if (reserved !== null) return reserved;
-  if (existing.length >= MAX_FILE_COUNT) {
-    return `ファイル数の上限 (${MAX_FILE_COUNT}) です`;
+  // `LICENSE` の 1 枠は p5stage が使うので、利用者の上限は Gist の上限より 1 つ少ない。
+  if (existing.length >= MAX_USER_FILE_COUNT) {
+    return `ファイル数の上限 (${MAX_USER_FILE_COUNT}) です`;
   }
   return null;
 }

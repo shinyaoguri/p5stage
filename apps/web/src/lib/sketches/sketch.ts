@@ -7,6 +7,8 @@
 
 import type { MotionRef, ThumbnailLayout } from "@p5stage/shared";
 
+import { DEFAULT_LICENSE, isLicense, type License } from "./license";
+
 /**
  * 公開範囲 (要件 3.4)。
  *
@@ -107,12 +109,26 @@ export interface Sketch {
    * 既定は false。ライブでない間も値は残る (ライブをまたいで覚える)。
    */
   readonly liveReactions: boolean;
+  /**
+   * 外向きのライセンス (#289 / ADR 0044)。null は「未指定」で、この列より前に保存された
+   * 作品と、作者自身の `LICENSE` を持つ Gist を取り込んだ作品がこれになる (決定 5)。
+   * Gist の `LICENSE` はこの値の写し (決定 3)。
+   */
+  readonly license: License | null;
+  /**
+   * 派生した時点で親が持っていたライセンス。派生でない作品と、親が未指定だった派生は
+   * null。派生の縛り (決定 4 — `licenseOptions`) の根拠で、`LICENSE` の「元の
+   * ライセンス」にも書く。
+   */
+  readonly forkedFromLicense: License | null;
 }
 
 /** 派生の出どころ。作品を作るときに一緒に刻む。 */
 export interface SketchLineage {
   readonly sketchId: string;
   readonly revision: string;
+  /** その時点で親が持っていたライセンス (`forked_from_license`)。 */
+  readonly license: License | null;
 }
 
 /** 作品と、その作者の見せる情報。作品ページが要るのはこの形。 */
@@ -196,11 +212,31 @@ export function normalizeVisibility(value: unknown): Visibility {
   return value;
 }
 
+/**
+ * 新しく作る作品のライセンスを読む (#289 / ADR 0044)。
+ *
+ * 既定は CC BY-SA 4.0 (決定 2)。**未指定 (null) は受け付けない** — 新しく保存する作品に
+ * 未指定を選ばせない (決定 5)。null を「既定に戻す」と読む `normalizeVisibility` とは
+ * そこが違う。
+ */
+export function normalizeLicense(value: unknown): License {
+  if (value === undefined) return DEFAULT_LICENSE;
+  if (!isLicense(value)) {
+    throw new SketchInputError("ライセンスの指定が不正です");
+  }
+  return value;
+}
+
 /** 新規作成で受け取る値。 */
 export interface SketchInput {
   readonly title: string;
   readonly description: string;
   readonly visibility: Visibility;
+  /**
+   * 外向きのライセンス。null (未指定) になるのは、作者自身の `LICENSE` を持つ Gist を
+   * 取り込んだときと、未指定の親から他人が派生させたときだけ。
+   */
+  readonly license: License | null;
 }
 
 /** 外から来た JSON を、作成に使える形へ整える。 */
@@ -214,10 +250,16 @@ export function parseSketchInput(body: unknown): SketchInput {
     title: normalizeTitle(source.title),
     description: normalizeDescription(source.description),
     visibility: normalizeVisibility(source.visibility),
+    license: normalizeLicense(source.license),
   };
 }
 
-/** 更新で受け取る値。指定されたものだけを差し替える。 */
+/**
+ * 更新で受け取る値。指定されたものだけを差し替える。
+ *
+ * ライセンスはここに入れない。変えると Gist の `LICENSE` も書き換えることになり、
+ * 派生の縛りも確かめる要があるので、専用の口 (`PUT /api/sketches/:id/license`) が持つ。
+ */
 export interface SketchPatch {
   readonly title?: string;
   readonly description?: string;

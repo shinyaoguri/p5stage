@@ -14,6 +14,13 @@
  * 読んだ版の SHA がそのまま `forked_from_revision` になる (D1 の
  * `current_revision` で代用すると、作者が GitHub 側で直接編集していたときに
  * 実際に複製した版とは違う SHA を刻む)。
+ *
+ * **派生のライセンスは親のライセンスで縛る** (#289 / ADR 0044 の決定 4)。本文の
+ * `{ license }` で選べ (省略可。本文そのものが無くてもよい)、選べる範囲の外なら GitHub に
+ * 何かを作る前に 422 で断る。自分の作品からの派生は縛らない (権利者が同じ)。「自分の
+ * 作品か」は **D1 の所有**で決める — 経路 (fork / copy) を分ける Gist の持ち主とは別の
+ * 問いで、権利の話は p5stage 上の作者で決まる。できた Gist には `LICENSE` を書き、
+ * 元の作者・元作品・元のライセンスを残す。
  */
 
 import { env } from "cloudflare:workers";
@@ -41,8 +48,10 @@ import {
   requireSession,
   requireTermsAccepted,
 } from "../../../../lib/http/api";
+import { generateSketchId } from "../../../../lib/sketches/id";
 import { githubOrigins } from "../../../../lib/session/context";
 import {
+  decideForkLicense,
   planSketchFork,
   type ForkRejectionReason,
 } from "../../../../lib/sketches/fork";
@@ -51,13 +60,23 @@ import {
   gistDescription,
 } from "../../../../lib/sketches/gist-payload";
 import { isSketchId } from "../../../../lib/sketches/id";
+import {
+  isLicense,
+  licenseFileContent,
+  type License,
+} from "../../../../lib/sketches/license";
+import {
+  licenseFileParent,
+  sketchUrl,
+  writeGistLicense,
+} from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
 import type { Sketch } from "../../../../lib/sketches/sketch";
 import {
   copyTags,
   createSketchFromGist,
-  getSketch,
   getSketchByGistId,
+  getSketchWithOwner,
 } from "../../../../lib/sketches/store";
 
 export const prerender = false;
@@ -80,6 +99,40 @@ function noStore(body: unknown, status = 200): Response {
   });
 }
 
+/**
+ * 本文から選んだライセンスを読む。`undefined` は「選んでいない」(既定に任せる)。
+ *
+ * **本文が空でもよい。** 派生のボタンは本文なしで POST してきた (ライセンスを選ぶ画面は
+ * 後から足す)。`readJsonBody` は空の本文を壊れた JSON として 400 にするので、ここだけ
+ * 自前で読む。null は「未指定のまま」の明示で、未指定の親からの派生でだけ通る。
+ */
+async function readLicenseChoice(
+  request: Request
+): Promise<{ license: License | null | undefined } | { response: Response }> {
+  const text = await request.text();
+  if (text.trim() === "") return { license: undefined };
+
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return {
+      response: jsonError(400, "invalid_body", "本文を解釈できませんでした"),
+    };
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return { response: jsonError(400, "invalid_body", "本文が不正です") };
+  }
+
+  const license = (body as { license?: unknown }).license;
+  if (license === undefined || license === null || isLicense(license)) {
+    return { license };
+  }
+  return {
+    response: jsonError(400, "invalid_input", "ライセンスの指定が不正です"),
+  };
+}
+
 export const POST: APIRoute = async ({ params, request, url }) => {
   const foreign = rejectForeignOrigin(request, url);
   if (foreign !== null) return foreign;
@@ -93,7 +146,11 @@ export const POST: APIRoute = async ({ params, request, url }) => {
   const id = params.id ?? "";
   if (!isSketchId(id)) return notFound();
 
-  const parent = await getSketch(env.DB, id);
+  const choice = await readLicenseChoice(request);
+  if ("response" in choice) return choice.response;
+
+  // 作者込みで引く。子の `LICENSE` に元の作者を書く。
+  const parent = await getSketchWithOwner(env.DB, id);
   if (parent === null) return notFound();
 
   // まだ中身が書き出されていない作品には、複製する先がない。
@@ -178,6 +235,38 @@ export const POST: APIRoute = async ({ params, request, url }) => {
     if (over !== null) return jsonError(409, "quota_exceeded", over);
   }
 
+  // ライセンスの縛り (決定 4) も GitHub に何かを作る前に見る。断るときに、利用者の
+  // アカウントへ行き場の無い Gist を残さない。
+  const own = parent.ownerId === auth.session.user.id;
+  const decided = decideForkLicense(own, parent.license, choice.license);
+  if (decided === null) {
+    return fromRejection(
+      "license_not_allowed",
+      "元の作品のライセンスにより、そのライセンスでは派生させられません"
+    );
+  }
+
+  // 作品の ID を先に決める。`LICENSE` に作品の URL (`/s/<id>`) を書くので、Gist に
+  // 書く時点で要る。
+  const sketchId = generateSketchId();
+  const licenseText =
+    decided.license === null
+      ? null
+      : licenseFileContent(
+          {
+            license: decided.license,
+            authorLogin: auth.session.user.login,
+            url: sketchUrl(url.origin, sketchId),
+          },
+          // 元のライセンスは今の親の値 (= 子の `forked_from_license`)。
+          // 親は削除されていない (`getSketchWithOwner` は墓石を引かない)。
+          licenseFileParent(
+            url.origin,
+            { ...parent, deletedAt: null },
+            parent.license
+          )
+        );
+
   // 複製で作る Gist は常に secret (#165)。作品の公開範囲は親に揃える (下)。
   // fork 経路の Gist は GitHub が元に従わせる (元が公開なら公開) ので選べない。
   const isPublic = false;
@@ -190,11 +279,14 @@ export const POST: APIRoute = async ({ params, request, url }) => {
        *
        * 中身は**今読んだ親のもの**をそのまま送る。作成の応答は書き込みの形
        * (`history` を持つ) なので、fork のように読み直す必要はない。
+       *
+       * `source.files` に親の `LICENSE` は入っていない (`parseGistContent` が外す)。
+       * 子の `LICENSE` はここで足す。
        */
       const created = await createGist({
         apiOrigin: githubOrigins().api,
         token: auth.session.token,
-        files: buildGistFiles(source.files),
+        files: buildGistFiles(source.files, [], licenseText),
         description: gistDescription(parent.title),
         isPublic,
       });
@@ -205,6 +297,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
         description: gistDescription(parent.title),
         ownerId: auth.session.user.id,
         isPublic,
+        license: licenseText,
       };
     } else {
       const forkedGistId = await forkGist(
@@ -212,8 +305,50 @@ export const POST: APIRoute = async ({ params, request, url }) => {
         auth.session.token,
         parent.gistId
       );
+
+      // GitHub は同じ Gist の二度目の fork に、前にできた fork を返す。それが既に
+      // 作品になっていれば、利用者の目的は果たされている。その Gist はその作品の
+      // ものなので、`LICENSE` も書き換えず、失敗しても片付けない。
+      const existing = await getSketchByGistId(env.DB, forkedGistId);
+      if (existing !== null) {
+        if (existing.ownerId !== auth.session.user.id) {
+          return jsonError(
+            409,
+            "already_adopted",
+            "この Gist は既に別の作品として取り込まれています"
+          );
+        }
+        const current = await fetchGist(
+          githubOrigins().api,
+          auth.session.token,
+          forkedGistId
+        );
+        return await respond(existing, current, 200);
+      }
+
+      // fork は親の Gist をファイルごと写すので、親の `LICENSE` も付いてくる。子の
+      // ライセンスで上書きする。未指定 (null) の子では書かない — 付いてきたのは
+      // 未指定の親の作者自身の `LICENSE` (取り込んだ Gist) だけで、写しの中身の権利は
+      // その作者のものなので残す。
+      if (licenseText !== null) {
+        try {
+          await writeGistLicense({
+            apiOrigin: githubOrigins().api,
+            token: auth.session.token,
+            gistId: forkedGistId,
+            content: licenseText,
+            title: parent.title,
+          });
+        } catch (error) {
+          // 親の `LICENSE` を持ったままの fork を残さない。誰からも辿れない Gist を
+          // 利用者のアカウントに残さないのは `createAndAttach` と同じ後始末。
+          await discardGist(auth.session.token, forkedGistId);
+          throw error;
+        }
+      }
+
       // fork の応答は読み出しと同じ形ではない (中身も版も入らない) ので、
-      // できた Gist を改めて読む。
+      // できた Gist を改めて読む。`LICENSE` を書いた後に読むので、版はその後のもの。
       content = await fetchGist(
         githubOrigins().api,
         auth.session.token,
@@ -229,7 +364,12 @@ export const POST: APIRoute = async ({ params, request, url }) => {
   // 「保存できない作品」(直せない) かの違い。
   await claimBlobs(env.DB, auth.session.user.id, newDigests, Date.now());
 
-  const lineage = { sketchId: parent.id, revision: source.revision };
+  const lineage = {
+    sketchId: parent.id,
+    revision: source.revision,
+    // 派生した時点の親のライセンス。親が後から変えても子の縛りは動かない (決定 4)。
+    license: parent.license,
+  };
   let sketch: Sketch;
   try {
     sketch = await createSketchFromGist(
@@ -242,11 +382,13 @@ export const POST: APIRoute = async ({ params, request, url }) => {
         // 公開・secret に引きずられない。経路 (fork / 複製) で結果を変えない。
         // 限定公開の親から公開の作品ができる (意図しない昇格) こともない。
         visibility: parent.visibility,
+        license: decided.license,
       },
       content.id,
       content.isPublic,
       Date.now(),
-      lineage
+      lineage,
+      sketchId
     );
   } catch (error) {
     // GitHub が同じ Gist を返した (再 fork) 場合、`gist_id` の UNIQUE で落ちる。
@@ -258,11 +400,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
 
     // 誰からも辿れない Gist を利用者のアカウントに残さない (`createAndAttach` と
     // 同じ後始末)。片付けに失敗しても、伝えるべきは元の失敗の方。
-    try {
-      await deleteGist(githubOrigins().api, auth.session.token, content.id);
-    } catch {
-      /* 元の失敗を投げ直す */
-    }
+    await discardGist(auth.session.token, content.id);
     throw error;
   }
 
@@ -272,6 +410,18 @@ export const POST: APIRoute = async ({ params, request, url }) => {
 
   return await respond(sketch, content, 201);
 };
+
+/**
+ * 作ったばかりの Gist を片付ける。片付けに失敗しても、伝えるべきは元の失敗の方なので
+ * ここでは投げない。
+ */
+async function discardGist(token: string, gistId: string): Promise<void> {
+  try {
+    await deleteGist(githubOrigins().api, token, gistId);
+  } catch {
+    /* 元の失敗を投げ直す */
+  }
+}
 
 /** できた作品の中身を配信側へ渡してから応答する。 */
 async function respond(

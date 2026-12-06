@@ -42,10 +42,13 @@ export {
 export {
   DEFAULT_FILE_NAMES,
   ENTRY_FILE,
+  LICENSE_FILE,
   MAX_FILE_BYTES,
   MAX_FILE_COUNT,
+  MAX_USER_FILE_COUNT,
   fileByteLength,
   fileNameError,
+  isReservedFileName,
   isValidFileName,
   parseSketchFiles,
   validateSketchFiles,

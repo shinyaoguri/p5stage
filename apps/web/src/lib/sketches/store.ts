@@ -17,6 +17,7 @@ import {
 
 import type { DeletionSubject } from "./deletion";
 import { generateSketchId } from "./id";
+import type { License } from "./license";
 import { type Page, type PageCursor, toPage } from "./page-cursor";
 import type {
   Sketch,
@@ -51,6 +52,8 @@ interface SketchRow {
   readonly like_count: number;
   readonly live_since: number | null;
   readonly live_reactions: number;
+  readonly license: string | null;
+  readonly forked_from_license: string | null;
 }
 
 export interface SketchWithOwnerRow extends SketchRow {
@@ -82,6 +85,8 @@ const COLUMN_NAMES = [
   "like_count",
   "live_since",
   "live_reactions",
+  "license",
+  "forked_from_license",
 ] as const;
 
 const COLUMNS = COLUMN_NAMES.join(", ");
@@ -119,6 +124,9 @@ function toSketch(row: SketchRow): Sketch {
     likeCount: row.like_count,
     liveSince: row.live_since,
     liveReactions: row.live_reactions === 1,
+    // CHECK 制約が値を縛っている (migrations/0027)。絞り込みは型を合わせるためだけ。
+    license: row.license as License | null,
+    forkedFromLicense: row.forked_from_license as License | null,
   };
 }
 
@@ -147,8 +155,9 @@ export async function createSketch(
   await db
     .prepare(
       `INSERT INTO sketches
-         (id, owner_id, gist_id, title, description, visibility, created_at, updated_at)
-       VALUES (?, ?, NULL, ?, ?, ?, ?, ?)`
+         (id, owner_id, gist_id, title, description, visibility, created_at, updated_at,
+          license)
+       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       id,
@@ -157,7 +166,8 @@ export async function createSketch(
       input.description,
       input.visibility,
       now,
-      now
+      now,
+      input.license
     )
     .run();
 
@@ -185,6 +195,8 @@ export async function createSketch(
     likeCount: 0,
     liveSince: null,
     liveReactions: false,
+    license: input.license,
+    forkedFromLicense: null,
   };
 }
 
@@ -202,6 +214,9 @@ export async function createSketch(
  * 系譜を持つのはそのときだけなので `lineage` は省略できる。
  *
  * `gistPublic` はその Gist が公開かという GitHub 側の事実 (`visibility` とは別 — #165)。
+ *
+ * `id` は派生が先に決めて渡す。派生は作品を作る前に Gist へ `LICENSE` を書き、そこに
+ * 作品の URL (`/s/<id>`) が要る (#289 / ADR 0044 の決定 3)。
  */
 export async function createSketchFromGist(
   db: D1Database,
@@ -210,18 +225,20 @@ export async function createSketchFromGist(
   gistId: string,
   gistPublic: boolean,
   now: number,
-  lineage: SketchLineage | null = null
+  lineage: SketchLineage | null = null,
+  id: string = generateSketchId()
 ): Promise<Sketch> {
-  const id = generateSketchId();
   const forkedFromSketchId = lineage?.sketchId ?? null;
   const forkedFromRevision = lineage?.revision ?? null;
+  const forkedFromLicense = lineage?.license ?? null;
 
   await db
     .prepare(
       `INSERT INTO sketches
          (id, owner_id, gist_id, title, description, visibility, created_at, updated_at,
-          forked_from_sketch_id, forked_from_revision, gist_public)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          forked_from_sketch_id, forked_from_revision, gist_public,
+          license, forked_from_license)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       id,
@@ -234,7 +251,9 @@ export async function createSketchFromGist(
       now,
       forkedFromSketchId,
       forkedFromRevision,
-      gistPublic ? 1 : 0
+      gistPublic ? 1 : 0,
+      input.license,
+      forkedFromLicense
     )
     .run();
 
@@ -262,6 +281,8 @@ export async function createSketchFromGist(
     likeCount: 0,
     liveSince: null,
     liveReactions: false,
+    license: input.license,
+    forkedFromLicense,
   };
 }
 
@@ -604,6 +625,89 @@ export async function updateSketch(
   // 0 行なら「無い」か「他人のもの」。どちらも呼び出し側の扱いは同じ。
   if (result.meta.changes === 0) return null;
   return getSketch(db, id);
+}
+
+/**
+ * ライセンスを書き換える (#289 / ADR 0044)。持ち主でなければ何も起きず false。
+ *
+ * `forked_from_license` も同じ文で書く。縛りの根拠を親の今の値へ移す (未指定の親の作者が
+ * 後から選んだ — `licenseOptions`) ときだけ値が変わる。
+ *
+ * **`updated_at` は進めない** (`live_reactions` の先例 — migrations/0023)。一覧の並びは
+ * 「最後に中身へ手を入れた順」で、ライセンスを選び直しただけで作品が上がってこないように。
+ * 凍結した作品・削除した作品には書かない (どちらも口の側で先に断るが、文でも縛る)。
+ */
+export async function setSketchLicense(
+  db: D1Database,
+  id: string,
+  ownerId: number,
+  license: License,
+  forkedFromLicense: License | null
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE sketches SET license = ?, forked_from_license = ?
+        WHERE id = ? AND owner_id = ?
+          AND deleted_at IS NULL AND gist_deleted_at IS NULL`
+    )
+    .bind(license, forkedFromLicense, id, ownerId)
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/** 派生元として `LICENSE` と派生の縛りに要る、親の事実。 */
+export interface LicenseParent {
+  readonly id: string;
+  readonly ownerId: number;
+  readonly ownerLogin: string;
+  /** 墓石では空文字 (削除で名前を消す — `deleteFrozenSketch`)。 */
+  readonly title: string;
+  readonly license: License | null;
+  readonly visibility: Visibility;
+  /** 削除した作品 (墓石 — ADR 0026) なら非 null。 */
+  readonly deletedAt: number | null;
+}
+
+/**
+ * 派生元を引く (#289 / ADR 0044)。**削除した作品 (墓石) も引く。**
+ *
+ * 親が消えても、子が受け取った許しと元の作者のクレジットは消えない。`getSketch` は
+ * 墓石を「無い」と答えるので、`LICENSE` に元の作者を書くにも、親の所有で派生の縛りを
+ * 外すかを決めるにも足りない。
+ */
+export async function getLicenseParent(
+  db: D1Database,
+  id: string
+): Promise<LicenseParent | null> {
+  const row = await db
+    .prepare(
+      `SELECT s.id, s.owner_id, u.login AS owner_login, s.title, s.license,
+              s.visibility, s.deleted_at
+         FROM sketches s
+         JOIN users u ON u.id = s.owner_id
+        WHERE s.id = ?`
+    )
+    .bind(id)
+    .first<{
+      id: string;
+      owner_id: number;
+      owner_login: string;
+      title: string;
+      license: string | null;
+      visibility: string;
+      deleted_at: number | null;
+    }>();
+  if (row === null) return null;
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    ownerLogin: row.owner_login,
+    title: row.title,
+    license: row.license as License | null,
+    visibility: row.visibility as Visibility,
+    deletedAt: row.deleted_at,
+  };
 }
 
 /**
