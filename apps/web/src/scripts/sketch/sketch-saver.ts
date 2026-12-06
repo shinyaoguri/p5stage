@@ -15,6 +15,7 @@
 
 import type { SketchFiles } from "@p5stage/shared";
 
+import { isLicense, type License } from "../../lib/sketches/license";
 import { readFailureResponse } from "../legal/terms-required";
 
 /** 実行が続いている間、保存を待たせる時間。 */
@@ -53,10 +54,27 @@ export interface SaveState {
   readonly message: string | null;
 }
 
-/** 初回保存で決める値。公開範囲は後から作品メニューでも変えられる (#165)。 */
+/**
+ * 初回保存で決める値。公開範囲は後から作品メニューでも変えられる (#165)。
+ * ライセンスも後から作品の情報で変えられる (#289)。
+ */
 export interface SketchMeta {
   readonly title: string;
   readonly visibility: "public" | "unlisted";
+  /**
+   * 外向きのライセンス (ADR 0044 の決定 2)。設定の既定 (`defaultLicense`) を渡す。
+   *
+   * 省けるようにはしない。サーバは送られなければ CC BY-SA 4.0 を入れるので、渡し忘れた
+   * 呼び出し口があっても保存は通り、**設定を MIT にした人の作品が黙って CC BY-SA に
+   * なる**。型で全部の口に渡させる。
+   */
+  readonly license: License;
+}
+
+/** サーバが作った作品の値 (POST の応答)。 */
+export interface CreatedSketch {
+  /** 作られたライセンス。応答から読めなければ null。 */
+  readonly license: License | null;
 }
 
 export interface SketchSaverOptions {
@@ -66,8 +84,13 @@ export interface SketchSaverOptions {
   onState(state: SaveState): void;
   /** 既に開いている作品の ID (URL の `?sketch=`)。 */
   sketchId?: string | null;
-  /** 器ができた。URL に載せ直すために使う。 */
-  onCreated?(sketchId: string): void;
+  /**
+   * 器ができた。URL に載せ直すために使う。
+   *
+   * `created` はサーバが作った値 (#289)。送った値ではなくこちらを見せる — 送り損ねた
+   * ・サーバが補った値を、送ったつもりの値として言わないため。
+   */
+  onCreated?(sketchId: string, created: CreatedSketch): void;
   /** 保存しようとして、作品が凍結されていると分かった (ADR 0026)。 */
   onFrozen?(): void;
   /**
@@ -290,11 +313,12 @@ export class SketchSaver {
     try {
       let sketchId = this.#sketchId;
       if (sketchId === null) {
-        sketchId = await this.#createSketch(meta);
-        if (sketchId === null) return;
+        const created = await this.#createSketch(meta);
+        if (created === null) return;
         if (generation !== this.#generation) return;
+        sketchId = created.id;
         this.#sketchId = sketchId;
-        this.#onCreated?.(sketchId);
+        this.#onCreated?.(sketchId, { license: created.license });
       }
 
       const response = await fetch(
@@ -339,7 +363,9 @@ export class SketchSaver {
   }
 
   /** 器を作る。失敗したら null を返し、状態には理由を残す。 */
-  async #createSketch(meta: SketchMeta | null): Promise<string | null> {
+  async #createSketch(
+    meta: SketchMeta | null
+  ): Promise<(CreatedSketch & { readonly id: string }) | null> {
     const response = await fetch("/api/sketches", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -356,13 +382,16 @@ export class SketchSaver {
       return null;
     }
 
-    const body = (await response.json()) as { sketch?: { id?: string } };
+    const body = (await response.json()) as {
+      sketch?: { id?: string; license?: unknown };
+    };
     const id = body.sketch?.id;
     if (typeof id !== "string") {
       this.#fail("保存できませんでした (応答を解釈できません)");
       return null;
     }
-    return id;
+    const license = body.sketch?.license;
+    return { id, license: isLicense(license) ? license : null };
   }
 
   /**

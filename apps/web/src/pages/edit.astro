@@ -178,6 +178,14 @@ const presencePingMs = presenceTiming(
     DeleteSketchError,
   } from "../scripts/sketch/delete-sketch";
   import { FrozenBanner } from "../scripts/sketch/frozen-banner";
+  import { LICENSES, licenseShortName } from "../lib/sketches/license";
+  import {
+    LICENSE_PROMPT,
+    LICENSE_PROMPT_ACTION,
+    saveLicenseAfterTerms,
+    shouldPromptLicense,
+    type LicenseState,
+  } from "../scripts/sketch/license-change";
   import {
     otherVisibility,
     saveVisibility,
@@ -574,21 +582,85 @@ const presencePingMs = presenceTiming(
         if (saver.frozen) return FROZEN_MESSAGE;
         return await saveSketchInfo(current, info);
       },
+      /*
+       * ライセンスを変える (#289 / ADR 0044)。Gist の `LICENSE` も書き換える口なので、
+       * 保存と同じく利用規約への同意が要ることがある。断られたら同意を尋ねて一度だけ
+       * やり直す (取り込み・派生と同じ段取り — `retryAfterTerms`)。
+       */
+      onSaveLicense: async (license) => {
+        const current = saver.state.sketchId;
+        if (current === null) return "ライセンスは保存した作品で選べます";
+        if (saver.frozen) return FROZEN_MESSAGE;
+        const result = await saveLicenseAfterTerms(
+          current,
+          license,
+          confirmTerms
+        );
+        if (!result.ok) return result.message;
+        // LICENSE を書いた分だけ Gist の版が進む。下書きの版を据え置くと、次に開いたときに
+        // 「古い版の上の下書き」と見なされてしまう (#168)。保存していない変更があれば
+        // 下書きを新しい版で書き直す (無ければ下書きはもう消えている)。
+        if (result.revision !== null) {
+          draftBase = result.revision;
+          if (saver.hasUnsentChanges) saveDraft();
+        }
+        // 応答の範囲が読めなければ今までの範囲のまま (次に開き直せば正しい範囲が来る)。
+        // p5stage の LICENSE を書いたので、作者自身のライセンスのファイルはもう無い。
+        const next: LicenseState = {
+          license: result.license,
+          options: result.options ?? licenseState?.options ?? [result.license],
+          authorLicenseFile: false,
+        };
+        licenseState = next;
+        showToast(
+          `ライセンスを ${licenseShortName(result.license)} にしました`,
+          "success"
+        );
+        return next;
+      },
+      // 保存前の作品は、保存したときに設定の既定を受け取る。開いた時点の値を引く。
+      getDefaultLicense: () => settings.defaultLicense,
     });
     infoPanel.setInfo(
       opened === null
         ? EMPTY_SKETCH_INFO
         : { description: opened.description, tags: opened.tags }
     );
+    /**
+     * 開いている作品のライセンスと変えられる先 (#289)。保存前の作品は null。
+     *
+     * 作品が替わるところ (保存で器ができた・新しいスケッチ・取り込み・持ち出し) で
+     * 置き直す。ダイアログにも同じ値を渡す。
+     */
+    let licenseState: LicenseState | null =
+      opened === null
+        ? null
+        : {
+            license: opened.license,
+            options: opened.licenseOptions,
+            authorLicenseFile: opened.authorLicenseFile,
+          };
+    const setLicenseState = (next: LicenseState | null) => {
+      licenseState = next;
+      infoPanel.setLicense(next);
+    };
+    infoPanel.setLicense(licenseState);
 
     // 保存は右上の操作列。**押す口はそちらへ揃える** — 中央は作品そのもの
     // (実行・名前・作品メニュー) の場所で、そこに混ぜると名前の一部のように読める。
     // 何という作品を保存したかは、押す前から名前が見えていれば足りる。
     const savePanel = new SavePanel(saveHost, {
-      // 名前は画面上部の入力欄が持つ。初回の保存はそれと公開範囲を束ねて送る。
+      // 名前は画面上部の入力欄が持つ。初回の保存はそれと公開範囲・ライセンスを
+      // 束ねて送る。ライセンスも公開範囲と同じく設定が持つ (#289)。
       onSave: (visibility) =>
         void saver.saveNow(
-          visibility === null ? null : { title: projectBar.name, visibility }
+          visibility === null
+            ? null
+            : {
+                title: projectBar.name,
+                visibility,
+                license: settings.defaultLicense,
+              }
         ),
       // 公開範囲は設定が持つ (#87 の段階 5)。押した時点の値を引くので、ドロワーで
       // 変えた直後の保存にもその値が効く。
@@ -639,9 +711,9 @@ const presencePingMs = presenceTiming(
        * 利用規約への同意が要ると断られた (#290)。保存の状態はもう「利用規約への同意が
        * 必要です」の error になっている。同意してもらえたら同じ保存をやり直す。
        *
-       * 器がまだ無い (初回の) 保存なら、名前と公開範囲を付け直して送る — 保存ボタンが
-       * 束ねるのと同じ値 (画面上部の名前と、設定の公開範囲)。やめたら error のまま
-       * にしておき、次に保存を押したときにもう一度尋ねる。
+       * 器がまだ無い (初回の) 保存なら、名前と公開範囲・ライセンスを付け直して送る —
+       * 保存ボタンが束ねるのと同じ値 (画面上部の名前と、設定の公開範囲・ライセンス)。
+       * やめたら error のままにしておき、次に保存を押したときにもう一度尋ねる。
        */
       onTermsRequired: (version) => {
         void confirmTerms(version).then((accepted) => {
@@ -651,12 +723,13 @@ const presencePingMs = presenceTiming(
               ? {
                   title: projectBar.name,
                   visibility: settings.defaultVisibility,
+                  license: settings.defaultLicense,
                 }
               : null
           );
         });
       },
-      onCreated: (id) => {
+      onCreated: (id, created) => {
         showSketchIdInUrl(id);
         // 新規の 1 枚は、この作品の下書きへ移る (#168)。往復の間に書き替えた分が
         // あっても、移した先に残る (送れたら上の `saved` で消える)。
@@ -674,10 +747,20 @@ const presencePingMs = presenceTiming(
           visibility: settings.defaultVisibility,
           gistPublic: false,
         });
+        // ライセンスも設定の既定で作った (#289)。新しい作品は派生ではないので、
+        // 5 つのどれにでも変えられる。外へ出ていく許しなので、公開範囲と同じく
+        // 何で作ったかを言う。言う値は**サーバが作った値** (POST の応答) — 送った後で
+        // 設定を変えられても、作られたものと違う値を言わない。
+        const license = created.license;
+        setLicenseState({ license, options: LICENSES });
+        const licenseNote =
+          license === null
+            ? "ライセンスは未指定"
+            : `ライセンスは ${licenseShortName(license)}`;
         showToast(
           settings.defaultVisibility === "public"
-            ? "公開で保存しました (ギャラリーに載ります。公開範囲は作品メニューから変えられます)"
-            : "限定公開で保存しました (URL を知る人は見られます。公開範囲は作品メニューから変えられます)",
+            ? `公開で保存しました (ギャラリーに載ります。${licenseNote}。公開範囲とライセンスは作品メニューから変えられます)`
+            : `限定公開で保存しました (URL を知る人は見られます。${licenseNote}。公開範囲とライセンスは作品メニューから変えられます)`,
           "success"
         );
       },
@@ -751,11 +834,14 @@ const presencePingMs = presenceTiming(
     const showFrozen = () => {
       editor.setReadOnly(true, FROZEN_MESSAGE);
       frozenBanner.show();
+      // もう Gist に書けないので、ライセンスも変えさせない。
+      infoPanel.setFrozen(true);
     };
 
     const hideFrozen = () => {
       editor.setReadOnly(false);
       frozenBanner.hide();
+      infoPanel.setFrozen(false);
     };
 
     /** 開いた時点で凍結していると分かった。保存を止めてから表示を切り替える。 */
@@ -783,11 +869,18 @@ const presencePingMs = presenceTiming(
       clearSketchIdInUrl();
       // 説明とタグは前の作品のもの。新しい作品には引き継がない (「新しいスケッチ」と同じ)。
       infoPanel.setInfo(EMPTY_SKETCH_INFO);
+      // ライセンスも引き継がない。系譜が切れるので派生の縛りも外れ、設定の既定で
+      // 作り直す (ADR 0044 の実装時の注記)。保存が着地したら `onCreated` が置き直す。
+      setLicenseState(null);
       projectBar.setName(title);
       // 下書きの持ち主を新しい作品 (まだ ID が無い) に付け替える。付け替えないと、
       // 開き直したときに凍結した作品の下書きとして扱われる。
       saveDraft();
-      await saver.saveNow({ title, visibility: settings.defaultVisibility });
+      await saver.saveNow({
+        title,
+        visibility: settings.defaultVisibility,
+        license: settings.defaultLicense,
+      });
       editor.focus();
     };
 
@@ -976,6 +1069,13 @@ const presencePingMs = presenceTiming(
         // 取り込みでできるのは新しい作品なので、前の作品の説明とタグを引きずらせない。
         // (Gist の description は名前の方に入る。作品の説明は空で始まる。)
         infoPanel.setInfo(EMPTY_SKETCH_INFO);
+        // 変えられる先は応答に従う (既に取り込んだ派生の作品が返ることがある)。作者自身の
+        // ライセンスを持つ Gist は未指定で取り込まれる (#289)。
+        setLicenseState({
+          license: adopted.license,
+          options: adopted.licenseOptions,
+          authorLicenseFile: adopted.authorLicenseFile,
+        });
         // 名前は Gist の description に入っていたもの。取り込んだ側で作り直すと、
         // 同じ作品が別の名前で並ぶ。読めなかったときだけ新しく振る。
         const adoptedName = adopted.title ?? generateProjectName();
@@ -995,6 +1095,30 @@ const presencePingMs = presenceTiming(
       if (start.source === "draft") saver.markDirty();
       // 凍結した作品 (ADR 0026)。中身は R2 の最後の版か、それより新しい下書き。
       if (opened?.frozen === true) freezeEditor();
+      /*
+       * ライセンスが未指定の自分の作品 (#289 / ADR 0044 の決定 5)。開いたときに一度だけ、
+       * 消える知らせで選ぶよう促す。
+       *
+       * 警告アイコン (直すまで続く条件) には載せない。未指定のままでも保存も派生も
+       * できる (サイト内の許しは規約が持つ — 決定 1) ので、直さないと困る条件ではない。
+       * 選べる先が無い作品 (未指定の親からの派生) と凍結した作品には促さない。
+       * マイページはまだ無いので、促す場所はここだけ。
+       */
+      if (
+        opened !== null &&
+        shouldPromptLicense({
+          license: opened.license,
+          options: opened.licenseOptions,
+          frozen: opened.frozen,
+          authorLicenseFile: opened.authorLicenseFile,
+        })
+      ) {
+        showToast(LICENSE_PROMPT, "info", {
+          label: LICENSE_PROMPT_ACTION,
+          id: "license-prompt-action",
+          onClick: () => infoPanel.open(),
+        });
+      }
     } else {
       savePanel.render(saver.state);
     }
@@ -1147,6 +1271,8 @@ const presencePingMs = presenceTiming(
           });
           // 説明とタグも前の作品のもの。次に保存してできる作品には引き継がない。
           infoPanel.setInfo(EMPTY_SKETCH_INFO);
+          // ライセンスも同じ。次に保存したときに設定の既定で作られる。
+          setLicenseState(null);
           clearSketchIdInUrl();
           showToast("下書きを破棄しました", "info");
           run();

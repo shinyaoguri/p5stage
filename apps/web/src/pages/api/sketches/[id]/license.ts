@@ -1,7 +1,10 @@
 /**
  * 作品のライセンスを変える (#289 / ADR 0044 の決定 2〜5)。
  *
- * - `PUT` `{ "license": "<SPDX の識別子>" }` — D1 の値を変え、Gist の `LICENSE` を書き直す
+ * - `GET` — 今の値と、後から変えられる範囲 (`{ license, options }`)。持ち主だけ
+ * - `PUT` `{ "license": "<SPDX の識別子>" }` — D1 の値を変え、Gist の `LICENSE` を書き直す。
+ *   応答は `{ license, options, revision }` (`revision` は書いた後の Gist の版。Gist が
+ *   まだ無ければ null)
  *
  * メタデータの PATCH (`../[id].ts`) に混ぜないのは、こちらは **Gist にも書く** うえに
  * **派生の縛り** (決定 4) を確かめる要があるから。タイトルや公開範囲の変更と同じ口に
@@ -48,6 +51,40 @@ export const prerender = false;
 function notFound(): Response {
   return jsonError(404, "not_found", "作品が見つかりません");
 }
+
+/**
+ * 今のライセンスと、後から変えられる範囲 (`{ license, options }` — PUT の応答と同じ形)。
+ *
+ * 作品ページの派生のダイアログが、**自分の作品から派生させるとき**の選択肢に使う。
+ * 範囲は系譜をさかのぼって決まり (`getLicenseBoundary`)、作品ページの HTML には
+ * 焼けない (共有キャッシュに載るので、人ごとの値を入れない)。他人の作品からの派生の
+ * 選択肢は親のライセンスだけで決まる (`allowedChildLicenses`) ので、ここは要らない。
+ *
+ * 読むだけなので規約への同意は求めない。持ち主でなければ 404 (存在を漏らさない)。
+ * D1 だけを読み、GitHub へは行かない。
+ */
+export const GET: APIRoute = async ({ request, params }) => {
+  const auth = await requireSession(request, Date.now());
+  if ("response" in auth) return auth.response;
+
+  const id = params.id ?? "";
+  if (!isSketchId(id)) return notFound();
+
+  const sketch = await getSketch(env.DB, id);
+  if (sketch === null || sketch.ownerId !== auth.session.user.id) {
+    return notFound();
+  }
+
+  // 凍結した作品はもう Gist に書けず、変えられる先は無い (派生の元にもならない)。
+  const options =
+    sketch.gistDeletedAt !== null
+      ? []
+      : licenseOptions(await getLicenseBoundary(env.DB, sketch.id)).options;
+  return Response.json(
+    { license: sketch.license, options },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
+};
 
 export const PUT: APIRoute = async ({ request, url, params }) => {
   // 状態を変える口なので、書き込み口と同じ守りを通す (ADR 0008)。
@@ -112,6 +149,10 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
   // 先に Gist へ書く。Gist に書けなかったのに D1 だけ変わると、画面は新しいライセンスを
   // 言うのに外へ出ている写しは古いまま残る。逆 (Gist だけ進んだ) は、次の保存か
   // ここをもう一度呼べば揃う。
+  // Gist の新しい先頭の版。エディタは下書きの「どの版の上に書いたか」をこれへ進める
+  // (#168) — 進めないと、次に開いたとき下書きが古い版の上にあると読まれ、作者の
+  // コードは何も変わっていないのに「古い版から書いた下書き」の帯が出る。
+  let revision: string | null = null;
   if (sketch.gistId !== null) {
     // 派生なら直接の親を引いて元の作者・元作品・元のライセンスを書く (削除した親も引く)。
     const content = await composeLicenseText(
@@ -121,13 +162,14 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
       auth.session.user.login
     );
     try {
-      await writeGistLicense({
+      const written = await writeGistLicense({
         apiOrigin: githubOrigins().api,
         token: auth.session.token,
         gistId: sketch.gistId,
         content,
         title: sketch.title,
       });
+      revision = written.revision;
     } catch (error) {
       // 404 でも凍結はしない (確かめ直して凍らせるのは保存の口の役目 — ADR 0026)。
       // ここは「今は Gist に書けない」として返し、D1 は変えない。
@@ -147,7 +189,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
   if (!written) return notFound();
 
   return Response.json(
-    { license, options: choice.options },
+    { license, options: choice.options, revision },
     { headers: { "Cache-Control": "no-store" } }
   );
 };

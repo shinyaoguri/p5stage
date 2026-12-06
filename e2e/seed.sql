@@ -279,6 +279,13 @@ VALUES
 
 -- 前回の実行で作られたフォーク (と、その作者の計上) を落として、毎回同じ状態から
 -- 始める。**フォークは冪等ではない**ので、残しておくと実行のたびに積み上がる。
+-- 派生の派生 (e2e/license.spec.ts — 系譜をさかのぼる縛り) を先に落とす。子を
+-- 指したまま残ると、子を消したところで外部キーに断られる。
+DELETE FROM sketches
+ WHERE forked_from_sketch_id IN
+   (SELECT id FROM sketches
+     WHERE forked_from_sketch_id IN
+       ('E2EForeignSkt001', 'E2EForeignUnl001', 'E2EForeignAst001'));
 DELETE FROM sketches
  WHERE forked_from_sketch_id IN
    ('E2EForeignSkt001', 'E2EForeignUnl001', 'E2EForeignAst001');

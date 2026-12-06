@@ -7,11 +7,12 @@
  */
 
 import { DEFAULT_SKETCH_FILES } from "@p5stage/shared";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SketchDraft } from "../src/scripts/draft/draft";
 import {
   chooseStartingPoint,
+  loadSketch,
   sketchIdFromUrl,
 } from "../src/scripts/sketch/open-sketch";
 
@@ -182,5 +183,98 @@ describe("chooseStartingPoint", () => {
 
       expect(start.staleDraft).toBeNull();
     });
+  });
+});
+
+/**
+ * 開くときの応答からライセンスを読む (#289)。
+ *
+ * 選べる先を広く読み違えると、作品の情報で選ばせた値をサーバが断る (縛りで固定された
+ * 作品に別のライセンスを選ばせる)。狭く読み違える分には変えられないだけで済むので、
+ * 読めないときは「変えられる先なし」へ倒す。
+ */
+describe("loadSketch のライセンス", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function respondWith(sketch: unknown): void {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          sketch,
+          tags: [],
+          gist: null,
+          files: null,
+          truncated: [],
+        })
+      )
+    );
+  }
+
+  it("今のライセンスと変えられる先を読む", async () => {
+    respondWith({
+      visibility: "public",
+      license: "CC-BY-SA-4.0",
+      licenseOptions: ["CC-BY-SA-4.0"],
+    });
+
+    const opened = await loadSketch("SKETCH0000000000");
+
+    expect(opened.license).toBe("CC-BY-SA-4.0");
+    expect(opened.licenseOptions).toEqual(["CC-BY-SA-4.0"]);
+  });
+
+  it("未指定は null、選べる先が空なら空のまま (未指定に固定)", async () => {
+    respondWith({ visibility: "public", license: null, licenseOptions: [] });
+
+    const opened = await loadSketch("SKETCH0000000000");
+
+    expect(opened.license).toBeNull();
+    expect(opened.licenseOptions).toEqual([]);
+  });
+
+  it("知らない識別子は落とし、並びはサーバの順でなく決まった順にする", async () => {
+    respondWith({
+      visibility: "public",
+      license: "GPL-3.0",
+      licenseOptions: ["MIT", "GPL-3.0", "CC0-1.0", "MIT", 42],
+    });
+
+    const opened = await loadSketch("SKETCH0000000000");
+
+    // 知らない値を選べる値として出さない。今の値も未指定として読む。
+    expect(opened.license).toBeNull();
+    expect(opened.licenseOptions).toEqual(["CC0-1.0", "MIT"]);
+  });
+
+  it("Gist に作者自身のライセンスのファイルがあるかを読む (true のときだけ立てる)", async () => {
+    respondWith({
+      visibility: "public",
+      license: null,
+      licenseOptions: ["CC-BY-SA-4.0", "MIT"],
+      authorLicenseFile: true,
+    });
+    expect((await loadSketch("SKETCH0000000000")).authorLicenseFile).toBe(true);
+
+    respondWith({ visibility: "public", license: null, licenseOptions: [] });
+    expect((await loadSketch("SKETCH0000000000")).authorLicenseFile).toBe(
+      false
+    );
+
+    respondWith({ visibility: "public", authorLicenseFile: "yes" });
+    expect((await loadSketch("SKETCH0000000000")).authorLicenseFile).toBe(
+      false
+    );
+  });
+
+  it("選べる先が読めなければ空 (変えさせない) に倒す", async () => {
+    respondWith({ visibility: "public", license: "MIT" });
+
+    const opened = await loadSketch("SKETCH0000000000");
+
+    expect(opened.license).toBe("MIT");
+    expect(opened.licenseOptions).toEqual([]);
   });
 });

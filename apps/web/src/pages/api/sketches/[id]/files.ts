@@ -57,7 +57,12 @@ import {
 } from "../../../../lib/sketches/gist-payload";
 import { githubOrigins } from "../../../../lib/session/context";
 import { isSketchId } from "../../../../lib/sketches/id";
-import { licenseTextFor } from "../../../../lib/sketches/license-sync";
+import { hasAuthorLicense } from "../../../../lib/sketches/gist-adopt";
+import {
+  licenseTextFor,
+  withLicenseOptions,
+  type OwnerLicenseView,
+} from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
 import { getRevision } from "../../../../lib/sketches/revision-store";
 import type { Sketch } from "../../../../lib/sketches/sketch";
@@ -395,7 +400,10 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
  * `gist` は返さない (もう存在しない Gist へのリンクを出させない)。写しが無ければ
  * `files` も null になるが、凍結は `sketch.gistDeletedAt` が伝える。
  */
-async function frozenContent(sketch: Sketch, tags: readonly string[]) {
+async function frozenContent(
+  sketch: Sketch & OwnerLicenseView & { readonly authorLicenseFile?: boolean },
+  tags: readonly string[]
+) {
   const files =
     sketch.gistId !== null && sketch.currentRevision !== null
       ? await getRevision(env.CONTENT, sketch.gistId, sketch.currentRevision)
@@ -410,8 +418,9 @@ export const GET: APIRoute = async ({ request, params }) => {
   const id = params.id ?? "";
   if (!isSketchId(id)) return notFound();
 
-  const sketch = await ownedSketch(id, auth.session.user.id);
-  if (sketch === null) return notFound();
+  const owned = await ownedSketch(id, auth.session.user.id);
+  if (owned === null) return notFound();
+  const sketch = await withLicenseOptions(env.DB, owned);
 
   // タグは別の表なので作品と一緒には出てこない (Phase 5)。エディタは開いた時点の
   // タグを入力欄の初期値にするので、中身と一緒に渡して往復を増やさない。
@@ -432,7 +441,14 @@ export const GET: APIRoute = async ({ request, params }) => {
       sketch.gistId
     );
     return noStore({
-      sketch,
+      sketch: {
+        ...sketch,
+        // 未指定の作品の Gist に作者自身のライセンスらしいファイルがある (#289)。
+        // 未指定のまま取り込んだのは作者のライセンスを上書きしないためなので、
+        // エディタは開くたびに「選んでください」と促さない。選べば置き換わることは
+        // 作品の情報で言う。
+        authorLicenseFile: sketch.license === null && hasAuthorLicense(content),
+      },
       tags,
       gist: { id: content.id, url: content.url, revision: content.revision },
       files: content.files,

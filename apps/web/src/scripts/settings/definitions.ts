@@ -21,6 +21,11 @@ import {
 } from "@p5stage/shared";
 
 import { DEFAULT_THEME_NAME, THEME_OPTIONS } from "../editor/themes";
+import {
+  DEFAULT_LICENSE,
+  LICENSES,
+  licenseOptionLabel,
+} from "../../lib/sketches/license";
 import type { Visibility } from "../../lib/sketches/sketch";
 
 /** 選択肢 1 つ分。 */
@@ -109,6 +114,18 @@ const VISIBILITY_OPTIONS = [
   { value: "public", label: "公開 (ギャラリーに載る)" },
   { value: "unlisted", label: "限定公開 (URL を知る人は見られる)" },
 ] as const satisfies readonly { value: Visibility; label: string }[];
+
+/**
+ * 保存するときのライセンス (#289 / ADR 0044 の決定 2)。
+ *
+ * 公開範囲と同じく、保存のたびに尋ねずここで 1 度決める (保存のダイアログは #87 で
+ * 廃止した)。決めるのは**新しく作る作品**についてだけで、既にある作品は作品の情報から
+ * 変える。並びと名前は `LICENSES` から作る (選べる値を 2 か所に書かない)。
+ */
+const LICENSE_OPTIONS = LICENSES.map((license) => ({
+  value: license,
+  label: licenseOptionLabel(license),
+}));
 
 export const SETTING_DEFS = {
   editorTheme: {
@@ -388,12 +405,22 @@ export const SETTING_DEFS = {
 
   defaultVisibility: {
     kind: "enum",
-    label: "新しい作品",
+    label: "公開範囲",
     options: VISIBILITY_OPTIONS,
     // 既定は限定公開。ギャラリー (フィード・検索・タグ) に載せるのは本人が公開を
     // 選んだときだけにする — 書きかけが黙って人目に出る方向へ倒さない。
     // 既に保存された設定は本人の選択と区別できないので書き換えない。
     default: "unlisted",
+  },
+
+  defaultLicense: {
+    kind: "enum",
+    label: "ライセンス",
+    options: LICENSE_OPTIONS,
+    // 既定は CC BY-SA 4.0 (決定 2)。派生の連鎖を開いたまま保ちながら、作者の
+    // クレジットを必ず残せる。新しい作品に未指定は選ばせない (決定 5) ので、
+    // 選択肢にも未指定は無い。
+    default: DEFAULT_LICENSE,
   },
 } as const satisfies Record<string, SettingDef>;
 
@@ -501,6 +528,8 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
   // 透過エディタの下のスケッチへマウスの動きを届けるか (ADR 0028)。マウスに
   // 反応して描き足すスケッチでは、コードを書く手の動きまで絵に残るので切れるようにする。
   { title: "スケッチへの入力", keys: ["pointerToSketch"] },
-  // 保存のたびに尋ねる代わりに、ここで 1 度決める (#87 の段階 5)。
-  { title: "公開範囲", keys: ["defaultVisibility"] },
+  // 保存のたびに尋ねる代わりに、ここで 1 度決める (#87 の段階 5)。どちらも
+  // **新しく作る作品**の既定で、既にある作品は作品メニューから変える。同じ問いの
+  // 2 項目なので 1 つの群にまとめる (#289)。
+  { title: "新しい作品", keys: ["defaultVisibility", "defaultLicense"] },
 ];

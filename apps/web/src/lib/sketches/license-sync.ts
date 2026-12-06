@@ -15,11 +15,12 @@ import { sketchPermalink } from "./content";
 import { gistDescription } from "./gist-payload";
 import {
   licenseFileContent,
+  licenseOptions,
   type License,
   type LicenseFileParent,
 } from "./license";
-import type { Visibility } from "./sketch";
-import { getLicenseParent } from "./store";
+import type { Sketch, Visibility } from "./sketch";
+import { getLicenseBoundary, getLicenseParent } from "./store";
 
 /** 作品の恒久リンクの絶対 URL。改名で変わらない `/s/<id>` を使う。 */
 export function sketchUrl(origin: string, sketchId: string): string {
@@ -148,4 +149,26 @@ export async function writeGistLicense(
     files: { [LICENSE_FILE]: { content: options.content } },
     description: gistDescription(options.title),
   });
+}
+
+/** 持ち主にだけ見せる、ライセンスを後から変えられる範囲 (#289)。 */
+export interface OwnerLicenseView {
+  readonly licenseOptions: readonly License[];
+}
+
+/**
+ * 作品に、ライセンスを後から変えられる範囲を添える (#289 / ADR 0044 の決定 4)。
+ *
+ * エディタの「作品の情報」が選択肢に出す。範囲は系譜をさかのぼって決まり
+ * (`getLicenseBoundary`)、クライアントでは求められない。作品を開く応答
+ * (`GET .../files`) と取り込みの応答 (`POST /api/sketches/adopt` — 既に取り込んだ
+ * 派生の作品が返ることがある) に載せる。どちらも持ち主にしか答えない口なので、
+ * 人ごとの値を載せても混ざらない。
+ */
+export async function withLicenseOptions<S extends Sketch>(
+  db: D1Database,
+  sketch: S
+): Promise<S & OwnerLicenseView> {
+  const boundary = await getLicenseBoundary(db, sketch.id);
+  return { ...sketch, licenseOptions: licenseOptions(boundary).options };
 }

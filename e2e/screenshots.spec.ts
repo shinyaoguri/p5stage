@@ -67,7 +67,10 @@ const SHOTS = [
     file: "08-admin.png",
     caption: "管理画面 (1280×800 — 1 画面に収める。スクロールなし)",
   },
-  { file: "09-sketch-info.png", caption: "作品の情報 (説明とタグ)" },
+  {
+    file: "09-sketch-info.png",
+    caption: "作品の情報 (説明・タグ・ライセンス #289)",
+  },
   {
     file: "10-interact.png",
     caption: "操作モード (エディタを薄くしてスケッチを触る)",
@@ -160,11 +163,47 @@ const SHOTS = [
     caption:
       "クラスページ (学生 — 準備中のコレクションは見えない。「作品を提出」で自分の保存済み作品を選ぶ #207)",
   },
+  {
+    file: "36-fork-dialog-license.png",
+    caption:
+      "派生のダイアログ — 他人の CC BY-SA の作品からは CC BY-SA に固定 (理由を添えて選ばせない #289)",
+  },
+  {
+    file: "37-sketch-info-license-locked.png",
+    caption:
+      "作品の情報 — CC BY-SA の作品からの派生はライセンスが固定 (理由を添える #289)",
+  },
+  {
+    file: "38-sketch-license-badge.png",
+    caption:
+      "作品ページのメタ情報の行 — ライセンスのバッジ (ライト・本文へのリンク #289)",
+  },
+  {
+    file: "39-sketch-license-badge-dark.png",
+    caption: "作品ページのメタ情報の行 — ライセンスのバッジ (ダーク)",
+  },
+  {
+    file: "40-sketch-license-none.png",
+    caption:
+      "作品ページのメタ情報の行 — ライセンス未指定 (この仕組みより前の作品。控えめに、リンクなし)",
+  },
+  {
+    file: "41-license-prompt.png",
+    caption:
+      "エディタ — 未指定の自分の作品を開いたときの促し (押すと作品の情報が開く #289)",
+  },
+  {
+    file: "42-sketch-info-author-license.png",
+    caption:
+      "作品の情報 — Gist に作者自身のライセンスのファイルがある未指定の作品 (促さず、選ぶと置き換わることを言う #289)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
 const SEED_AUTHOR = "e2e-author";
 const SEED_SKETCH = "E2EPublicSketch0";
+/** 種の、他人の CC BY-SA 4.0 の公開作品 (#289)。 */
+const FOREIGN_SA_SKETCH = "E2EForeignSkt001";
 
 /**
  * 動きが落ち着くのを待つ。
@@ -516,8 +555,102 @@ test.describe("画面の証跡 @shots", () => {
       .locator("#description-input")
       .fill("ゆらぐ格子の習作。\nクリックで色が変わります。");
     await page.locator("#tags-input").fill("generative, 格子");
+    // ライセンスも選び直した姿を撮る (選んだものの向きが欄の下に出る — #289)。
+    await page.locator("#license-select").selectOption("CC-BY-4.0");
     await settle(page);
     await page.screenshot({ path: `${OUT}/09-sketch-info.png` });
+  });
+
+  test("ライセンス @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+
+    // 他人の CC BY-SA の作品 (種) の派生のダイアログ。固定と理由を見る。
+    await page.goto(`/@${SEED_AUTHOR}/${FOREIGN_SA_SKETCH}`);
+    await expect(
+      page.locator(".sketch-actions[data-ready='true']")
+    ).toBeAttached();
+    await page.locator("#sketch-fork-button").click();
+    await expect(page.locator("#fork-license-select")).toBeDisabled();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/36-fork-dialog-license.png` });
+
+    // そのまま派生させ、できた作品の情報を開く。
+    await page.locator("#fork-confirm").click();
+    await page.waitForURL(/\/edit\?sketch=/);
+    await openSketchInfo(page);
+    await expect(page.locator("#license-select")).toBeDisabled();
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/37-sketch-info-license-locked.png`,
+    });
+  });
+
+  test("作品ページのライセンス @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // メタ情報の行だけを撮る (ページ全体では小さすぎて札が読めない)。
+    const header = page.locator(".sketch-header");
+
+    await page.goto(`/@${SEED_AUTHOR}/${FOREIGN_SA_SKETCH}`);
+    await expect(page.locator("#sketch-license")).toBeVisible();
+    await header.screenshot({ path: `${OUT}/38-sketch-license-badge.png` });
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    await settle(page);
+    await header.screenshot({
+      path: `${OUT}/39-sketch-license-badge-dark.png`,
+    });
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto(`/@${SEED_AUTHOR}/${SEED_SKETCH}`);
+    await expect(page.locator("#sketch-license")).toBeVisible();
+    await header.screenshot({ path: `${OUT}/40-sketch-license-none.png` });
+  });
+
+  test("ライセンスの促し @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+
+    // 作者自身の LICENSE を持つ Gist を取り込むと、未指定の自分の作品になる。その
+    // LICENSE がある間は促さないので、GitHub 側で消した体にしてから開く。
+    const created = await page.request.post(`${FAKE_GITHUB_ORIGIN}/gists`, {
+      headers: { Authorization: "Basic e2e" },
+      data: {
+        description: "ライセンスを選ぶ前の作品",
+        public: false,
+        files: {
+          "index.html": { content: "<!doctype html>\n" },
+          "sketch.js": { content: "function draw() {}\n" },
+          LICENSE: { content: "E2E_AUTHOR_OWN_LICENSE\n" },
+        },
+      },
+    });
+    const gistId = ((await created.json()) as { id: string }).id;
+    const adopted = await page.request.post("/api/sketches/adopt", {
+      headers: { Origin: WEB_ORIGIN },
+      data: { gist: gistId },
+    });
+    const { sketch } = (await adopted.json()) as { sketch: { id: string } };
+
+    // LICENSE がある間の作品の情報 (促さず、置き換わることだけを言う)。
+    await page.goto(`/edit?sketch=${sketch.id}`);
+    await openSketchInfo(page);
+    await expect(page.locator("#license-select")).toBeEnabled();
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/42-sketch-info-author-license.png`,
+    });
+
+    await page.request.patch(`${FAKE_GITHUB_ORIGIN}/gists/${gistId}`, {
+      headers: { Authorization: "Basic e2e" },
+      data: { files: { LICENSE: null } },
+    });
+    await page.goto(`/edit?sketch=${sketch.id}`);
+    await expect(page.locator("#license-prompt-action")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/41-license-prompt.png` });
   });
 
   test("操作モード @shots", async ({ page }) => {
