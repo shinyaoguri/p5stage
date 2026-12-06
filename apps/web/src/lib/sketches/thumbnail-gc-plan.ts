@@ -9,6 +9,8 @@
 
 import { graceMillis } from "../assets/gc-plan";
 
+import { parseMotionKey, parseThumbnailKey, thumbnailKey } from "./thumbnail";
+
 /**
  * 猶予 (30 日)。**日数を持つのはここ 1 か所。**
  *
@@ -111,4 +113,68 @@ export function planThumbnailGc(
   });
 
   return { due, waiting };
+}
+
+/** R2 にある 1 つのオブジェクト (前置き `thumbs/<gistId>/` で一覧したもの)。 */
+export interface StoredObject {
+  readonly key: string;
+  /** R2 に上がった時刻 (ミリ秒)。 */
+  readonly uploadedAt: number;
+}
+
+/** 1 作品の今の 1 枚 (種別ごと)。どちらも無ければ null。 */
+export interface CurrentThumbnails {
+  readonly gistId: string;
+  /** 今の静止画の版 (`sketches.thumbnail_revision`)。 */
+  readonly thumbnailRevision: string | null;
+  /** 今の動画の版 (`sketches.motion_thumbnail` — ADR 0042)。 */
+  readonly motionRevision: string | null;
+}
+
+/**
+ * 1 作品のサムネイル (静止画と動画) のうち、どれを消すか。消すキーを返す。
+ *
+ * **静止画と動画は別々に {@link planThumbnailGc} にかける** (#268 / ADR 0042)。
+ * 今の 1 枚が種別ごとに違ううえ、置き換わった時刻は「同じ種別の次の 1 枚が上がった
+ * 時刻」だから。混ぜると、動画が上がっただけで静止画が置き換わったことになり、
+ * 撮れない版が続く作品の静止画 (今の 1 枚より新しい) を消しかねない。
+ *
+ * 読めない形のキー・別の Gist のキーは数えない。何か分からないものは消さない。
+ */
+export function planSketchThumbnailGc(
+  current: CurrentThumbnails,
+  stored: readonly StoredObject[],
+  cutoff: number
+): { readonly keys: readonly string[]; readonly waiting: number } {
+  const stills: StoredThumbnail[] = [];
+  const motions: StoredThumbnail[] = [];
+  // 動画の版 → キー。形式 (拡張子) は版ごとに違いうるので、キーは一覧から取る。
+  const motionKeys = new Map<string, string[]>();
+
+  for (const { key, uploadedAt } of stored) {
+    const still = parseThumbnailKey(key);
+    if (still !== null) {
+      if (still.gistId === current.gistId) {
+        stills.push({ revision: still.revision, uploadedAt });
+      }
+      continue;
+    }
+    const motion = parseMotionKey(key);
+    if (motion === null || motion.gistId !== current.gistId) continue;
+    const { revision } = motion.ref;
+    motions.push({ revision, uploadedAt });
+    motionKeys.set(revision, [...(motionKeys.get(revision) ?? []), key]);
+  }
+
+  const stillPlan = planThumbnailGc(current.thumbnailRevision, stills, cutoff);
+  const motionPlan = planThumbnailGc(current.motionRevision, motions, cutoff);
+  return {
+    keys: [
+      ...stillPlan.due.map((revision) =>
+        thumbnailKey(current.gistId, revision)
+      ),
+      ...motionPlan.due.flatMap((revision) => motionKeys.get(revision) ?? []),
+    ],
+    waiting: stillPlan.waiting + motionPlan.waiting,
+  };
 }

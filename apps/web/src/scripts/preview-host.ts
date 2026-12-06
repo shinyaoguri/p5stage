@@ -7,6 +7,7 @@
 
 import {
   MIN_RUNNER_PROTOCOL_VERSION,
+  MOTION_DURATION_MS,
   SKETCH_ALLOW,
   SKETCH_SANDBOX,
   envelope,
@@ -67,6 +68,12 @@ const RUNNER_PATH = "/runner/";
  */
 const CAPTURE_TIMEOUT_MS = 3000;
 
+/**
+ * 動くサムネイルの返事を待つ上限 (ADR 0042)。撮る長さに、描き写しの準備と
+ * エンコードの仕上げの分を足す。`record` を知らない古いランナーはここで待ち切る。
+ */
+const RECORD_TIMEOUT_MS = MOTION_DURATION_MS + 5000;
+
 export class PreviewHost {
   readonly #frame: HTMLIFrameElement;
   readonly #origin: string;
@@ -82,6 +89,8 @@ export class PreviewHost {
     number,
     (captured: CapturedThumbnail | null) => void
   >();
+  /** 答えを待っている動画の要求 (世代 → 受け取り口)。 */
+  readonly #recordings = new Map<number, (video: Blob | null) => void>();
   /** 次の描画で送るマウスの位置 (本体の viewport 座標)。送る予約が無ければ null。 */
   #pointer: { readonly clientX: number; readonly clientY: number } | null =
     null;
@@ -172,6 +181,37 @@ export class PreviewHost {
   }
 
   /**
+   * 今出ている実行を数秒撮った動画を受け取る。撮れなければ null (ADR 0042)。
+   *
+   * 作法は {@link capture} と同じ — 待ち切り・古いランナー・撮影の失敗はすべて null。
+   * 撮影の途中で再実行すると、ランナーが打ち切って null を答える。
+   */
+  record(timeoutMs: number = RECORD_TIMEOUT_MS): Promise<Blob | null> {
+    const target = this.#frame.contentWindow;
+    if (!this.#ready || target === null) return Promise.resolve(null);
+
+    const gen = this.#generation;
+    return new Promise<Blob | null>((resolve) => {
+      const timer = setTimeout(() => {
+        this.#recordings.delete(gen);
+        resolve(null);
+      }, timeoutMs);
+
+      this.#recordings.get(gen)?.(null);
+      this.#recordings.set(gen, (video) => {
+        clearTimeout(timer);
+        this.#recordings.delete(gen);
+        resolve(video);
+      });
+
+      target.postMessage(
+        envelope({ type: "record", gen } satisfies HostMessage),
+        this.#origin
+      );
+    });
+  }
+
+  /**
    * エディタ上のマウスの位置をスケッチへ渡す (ADR 0028)。座標は本体の viewport 基準
    * (`PointerEvent.clientX/Y` をそのまま渡せばよい)。
    *
@@ -229,6 +269,8 @@ export class PreviewHost {
     // 待つ Promise がタイムアウトまで残る。
     for (const settle of this.#captures.values()) settle(null);
     this.#captures.clear();
+    for (const settle of this.#recordings.values()) settle(null);
+    this.#recordings.clear();
   }
 
   #send(message: HostMessage): void {
@@ -282,6 +324,10 @@ export class PreviewHost {
             ? null
             : { image: message.image, layout: message.layout }
         );
+        return;
+      case "motion":
+        // 待っていない世代の答えは捨てる (追い越された実行の動画)。
+        this.#recordings.get(message.gen)?.(message.video);
         return;
       case "shortcut":
         // 送り主は上で確かめた (今のランナーの window)。動作の種類はパーサが絞った。

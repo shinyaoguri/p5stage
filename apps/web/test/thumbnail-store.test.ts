@@ -18,6 +18,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   getSketch,
   setCurrentRevision,
+  setMotionThumbnail,
   setThumbnailRevision,
 } from "../src/lib/sketches/store";
 import {
@@ -150,5 +151,56 @@ describe("setThumbnailRevision", () => {
       .prepare("UPDATE sketches SET thumbnail_layout = ? WHERE id = ?")
       .run("800,600,0,0,400", SKETCH);
     expect((await getSketch(db, SKETCH))?.thumbnailLayout).toBeNull();
+  });
+});
+
+describe("setMotionThumbnail (ADR 0042)", () => {
+  const motion = (revision: string) =>
+    ({ revision, mime: "video/webm" }) as const;
+
+  it("公開作品の配信中の版なら記し、読み戻せる", async () => {
+    expect(await setMotionThumbnail(db, SKETCH, OWNER, motion(REV1))).toBe(
+      true
+    );
+    expect((await getSketch(db, SKETCH))?.motionThumbnail).toEqual(
+      motion(REV1)
+    );
+  });
+
+  it("持ち主でなければ書かない", async () => {
+    expect(await setMotionThumbnail(db, SKETCH, OTHER, motion(REV1))).toBe(
+      false
+    );
+    expect((await getSketch(db, SKETCH))?.motionThumbnail).toBeNull();
+  });
+
+  it("版が進んでいたら古い版を記さない (#215 と同じ条件)", async () => {
+    await setCurrentRevision(db, SKETCH, REV2, null, 1);
+    expect(await setMotionThumbnail(db, SKETCH, OWNER, motion(REV1))).toBe(
+      false
+    );
+    expect((await getSketch(db, SKETCH))?.motionThumbnail).toBeNull();
+  });
+
+  it("確かめた後に限定公開へ変えられていたら記さない", async () => {
+    sqlite
+      .prepare("UPDATE sketches SET visibility = 'unlisted' WHERE id = ?")
+      .run(SKETCH);
+    expect(await setMotionThumbnail(db, SKETCH, OWNER, motion(REV1))).toBe(
+      false
+    );
+  });
+
+  it("静止画の版は動かさない (別々に持つ)", async () => {
+    await setThumbnailRevision(db, SKETCH, OWNER, REV1);
+    await setMotionThumbnail(db, SKETCH, OWNER, motion(REV1));
+    expect(thumbnailRevision()).toBe(REV1);
+  });
+
+  it("台帳の値が読めなければ「撮れていない」に倒す", async () => {
+    sqlite
+      .prepare("UPDATE sketches SET motion_thumbnail = ? WHERE id = ?")
+      .run(`${REV1}.mov`, SKETCH);
+    expect((await getSketch(db, SKETCH))?.motionThumbnail).toBeNull();
   });
 });

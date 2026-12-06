@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { MAX_MOTION_BYTES } from "../src/motion";
 import { MAX_THUMBNAIL_BYTES } from "../src/thumbnails";
 
 import {
@@ -136,6 +137,14 @@ describe("parseHostMessage", () => {
     expect(parseHostMessage(envelope({ type: "stop", gen: -1 }))).toBeNull();
     expect(parseHostMessage(envelope({ type: "stop", gen: 1.5 }))).toBeNull();
     expect(parseHostMessage(envelope({ type: "stop", gen: "1" }))).toBeNull();
+  });
+
+  it("record を読み取る (ADR 0042)", () => {
+    expect(parseHostMessage(envelope({ type: "record", gen: 3 }))).toEqual({
+      type: "record",
+      gen: 3,
+    });
+    expect(parseHostMessage(envelope({ type: "record" }))).toBeNull();
   });
 
   it("capture を読み取る", () => {
@@ -353,6 +362,52 @@ describe("parseRunnerMessage", () => {
         envelope({ type: "thumbnail", gen: 1, image, reason: null })
       )
     ).toMatchObject({ image: null });
+  });
+
+  it("motion の動画を読み取る (ADR 0042)", () => {
+    for (const type of ["video/mp4", "video/webm"]) {
+      const video = new Blob([new Uint8Array([1, 2, 3])], { type });
+      expect(
+        parseRunnerMessage(
+          envelope({ type: "motion", gen: 2, video, reason: null })
+        )
+      ).toEqual({ type: "motion", gen: 2, video, reason: null });
+    }
+  });
+
+  it("撮れなかった motion を理由ごと読み取る", () => {
+    expect(
+      parseRunnerMessage(
+        envelope({ type: "motion", gen: 2, video: null, reason: "再実行" })
+      )
+    ).toEqual({ type: "motion", gen: 2, video: null, reason: "再実行" });
+  });
+
+  it("約束と違う動画は「撮れなかった」に倒す", () => {
+    const parse = (video: unknown) =>
+      parseRunnerMessage(envelope({ type: "motion", gen: 2, video }));
+
+    // パラメータ付きの形式は送り手が落とす約束。そのまま Content-Type になるので通さない。
+    expect(
+      parse(new Blob(["x"], { type: "video/webm;codecs=vp8" }))
+    ).toMatchObject({ video: null });
+    expect(parse(new Blob(["x"], { type: "video/quicktime" }))).toMatchObject({
+      video: null,
+    });
+    expect(parse(new Blob([], { type: "video/webm" }))).toMatchObject({
+      video: null,
+    });
+    expect(
+      parse(
+        new Blob([new Uint8Array(MAX_MOTION_BYTES + 1)], { type: "video/webm" })
+      )
+    ).toMatchObject({ video: null, reason: "動画を受け取れませんでした" });
+  });
+
+  it("世代の無い motion は無視する", () => {
+    expect(
+      parseRunnerMessage(envelope({ type: "motion", video: null }))
+    ).toBeNull();
   });
 
   it("世代の無い thumbnail は無視する", () => {

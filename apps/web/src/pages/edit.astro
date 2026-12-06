@@ -192,6 +192,7 @@ const presencePingMs = presenceTiming(
     SketchInfoPanel,
   } from "../scripts/sketch/sketch-info-panel";
   import { WorkMenu } from "../scripts/sketch/work-menu";
+  import { MotionUploader } from "../scripts/sketch/motion-uploader";
   import { ThumbnailUploader } from "../scripts/sketch/thumbnail-uploader";
   import { TitleSaver } from "../scripts/sketch/title-saver";
   import { applyCssVariables } from "../scripts/settings/css-variables";
@@ -548,6 +549,9 @@ const presencePingMs = presenceTiming(
     // 保存に付いてくるサムネイルの撮影 (Phase 4-4)。画素に触れるのは実行環境で、
     // ここは「撮ってくれ」と頼んで受け取った PNG を送るだけ。
     const thumbnails = new ThumbnailUploader({ capture: () => host.capture() });
+    // 動くサムネイル (#268 / ADR 0042)。静止画が置けた後に数秒撮る。公開作品だけ・
+    // 撮れてから 10 分は撮らない (間引きは MotionUploader が持つ)。
+    const motions = new MotionUploader({ record: () => host.record() });
 
     // 名前の書き戻し。保存済みの作品だけが対象 (#41 の 3)。
     const titleSaver = new TitleSaver({
@@ -611,7 +615,18 @@ const presencePingMs = presenceTiming(
           // 保存できた版の絵を撮って上げる (Phase 4-4)。実行 → 間引き保存 →
           // 着地の順なので、今画面に出ているのは保存された中身そのもの。
           if (state.gist !== null) {
-            void thumbnails.onSaved(state.sketchId, state.gist.revision);
+            const { sketchId: savedId } = state;
+            const { revision } = state.gist;
+            void thumbnails.onSaved(savedId, revision).then((stored) => {
+              // 公開範囲は撮る直前に見る (保存の後に変えられていることがある)。
+              if (stored) {
+                void motions.onSaved(
+                  savedId,
+                  revision,
+                  publicity.visibility === "public"
+                );
+              }
+            });
           }
         }
       },

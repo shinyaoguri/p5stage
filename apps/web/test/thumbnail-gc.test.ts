@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 import { orphanCutoff } from "../src/lib/assets/gc-plan";
 import { parseThumbnailKey, thumbnailKey } from "../src/lib/sketches/thumbnail";
 import {
+  planSketchThumbnailGc,
   planThumbnailGc,
   type StoredThumbnail,
   THUMBNAIL_GC_GRACE_DAYS,
@@ -206,5 +207,73 @@ describe("planThumbnailGc", () => {
 
   it("絵が 1 枚も無ければ何もしない", () => {
     expect(planThumbnailGc(A, [], CUTOFF)).toEqual({ due: [], waiting: 0 });
+  });
+});
+
+describe("planSketchThumbnailGc (動くサムネイル — ADR 0042)", () => {
+  const gistId = "0123456789abcdef0123456789abcdef";
+  const still = (revision: string, daysAgo: number) => ({
+    key: thumbnailKey(gistId, revision),
+    uploadedAt: NOW - daysAgo * DAY_MS,
+  });
+  const motion = (revision: string, daysAgo: number, ext = "webm") => ({
+    key: `thumbs/${gistId}/${revision}.${ext}`,
+    uploadedAt: NOW - daysAgo * DAY_MS,
+  });
+
+  it("静止画と動画をそれぞれの今の 1 枚で判定する", () => {
+    const plan = planSketchThumbnailGc(
+      { gistId, thumbnailRevision: C, motionRevision: B },
+      [
+        still(A, 90),
+        still(B, 80),
+        still(C, 70),
+        motion(A, 90, "mp4"),
+        motion(B, 80),
+      ],
+      CUTOFF
+    );
+    // 静止画は A・B (C に置き換わった)、動画は A (B に置き換わった) を消す。
+    expect([...plan.keys].sort()).toEqual(
+      [
+        thumbnailKey(gistId, A),
+        thumbnailKey(gistId, B),
+        `thumbs/${gistId}/${A}.mp4`,
+      ].sort()
+    );
+  });
+
+  it("動画が上がっても、今の静止画より新しい静止画は消さない (種別を混ぜない)", () => {
+    // 静止画の今の 1 枚は B。B の後に上がった静止画は無いが、動画は後から上がっている。
+    const plan = planSketchThumbnailGc(
+      { gistId, thumbnailRevision: B, motionRevision: C },
+      [still(A, 90), still(B, 80), still(C, 70), motion(C, 60)],
+      CUTOFF
+    );
+    // 静止画 C は今の 1 枚 (B) より新しく、置き換えた静止画が無いので残る。
+    expect(plan.keys).toEqual([thumbnailKey(gistId, A)]);
+  });
+
+  it("今の動画が無ければ動画は消さない", () => {
+    const plan = planSketchThumbnailGc(
+      { gistId, thumbnailRevision: B, motionRevision: null },
+      [motion(A, 90), motion(B, 80)],
+      CUTOFF
+    );
+    expect(plan.keys).toEqual([]);
+  });
+
+  it("読めないキー・別の Gist のキーは数えない", () => {
+    const plan = planSketchThumbnailGc(
+      { gistId, thumbnailRevision: B, motionRevision: B },
+      [
+        { key: `thumbs/${gistId}/${A}.mov`, uploadedAt: NOW - 90 * DAY_MS },
+        motion(A, 90),
+        { key: `thumbs/other/${C}.webm`, uploadedAt: NOW - 85 * DAY_MS },
+        motion(B, 80),
+      ],
+      CUTOFF
+    );
+    expect(plan.keys).toEqual([`thumbs/${gistId}/${A}.webm`]);
   });
 });

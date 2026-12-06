@@ -34,6 +34,7 @@ function sketch(overrides: Partial<SketchWithOwner> = {}): SketchWithOwner {
     forkedFromRevision: null,
     thumbnailRevision: REVISION,
     thumbnailLayout: null,
+    motionThumbnail: null,
     gistPublic: false,
     likeCount: 0,
     liveSince: null,
@@ -135,5 +136,47 @@ describe("toSketchCards", () => {
 
     expect(unlisted?.playback).toBeNull();
     expect(unsaved?.playback).toBeNull();
+  });
+
+  describe("動くサムネイル (ADR 0042)", () => {
+    const OLDER = "0123456789abcdef0123456789abcdef01234567";
+    const motion = { revision: OLDER, mime: "video/mp4" } as const;
+
+    it("撮れていれば配信オリジンの絶対 URL を組む (静止画より古い版でもよい)", () => {
+      const [card] = toSketchCards(
+        [sketch({ motionThumbnail: motion })],
+        ORIGIN
+      );
+
+      expect(card?.motionUrl).toBe(`${ORIGIN}/t/abc123/${OLDER}.mp4`);
+    });
+
+    it("動画のあるカードはホバー再生しない", () => {
+      const [card] = toSketchCards(
+        [sketch({ motionThumbnail: motion })],
+        ORIGIN
+      );
+
+      expect(card?.playback).toBeNull();
+    });
+
+    it("撮れていない・静止画が無い・配信オリジンが無いなら出さない", () => {
+      const [none, noStill] = toSketchCards(
+        [
+          sketch(),
+          sketch({ motionThumbnail: motion, thumbnailRevision: null }),
+        ],
+        ORIGIN
+      );
+      const [noOrigin] = toSketchCards(
+        [sketch({ motionThumbnail: motion })],
+        null
+      );
+
+      expect(none?.motionUrl).toBeNull();
+      // poster の無い動画は読み込むまで空の枠になる。
+      expect(noStill?.motionUrl).toBeNull();
+      expect(noOrigin?.motionUrl).toBeNull();
+    });
   });
 });

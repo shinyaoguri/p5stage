@@ -41,16 +41,20 @@ export class ThumbnailUploader {
    *
    * 呼ぶのは保存が着地した瞬間 — **実行 → 間引き保存 → 着地**の順なので、
    * このとき画面に出ているのは保存された中身そのもの。
+   *
+   * その版の絵が置けている (今置いた・既に置いてあった) なら true。動くサムネイル
+   * (`MotionUploader`) はこれを見てから撮る — 静止画が撮れない作品は動画も撮れない。
    */
-  async onSaved(sketchId: string, revision: string): Promise<void> {
-    if (this.#busy || this.#done === revision) return;
+  async onSaved(sketchId: string, revision: string): Promise<boolean> {
+    if (this.#done === revision) return true;
+    if (this.#busy) return false;
     this.#busy = true;
     try {
       const captured = await this.#capture();
       // 撮れなかった。次の保存でまた試すので、`#done` は進めない。
-      if (captured === null) return;
+      if (captured === null) return false;
       const { image, layout } = captured;
-      if (image.size === 0 || image.size > MAX_THUMBNAIL_BYTES) return;
+      if (image.size === 0 || image.size > MAX_THUMBNAIL_BYTES) return false;
 
       const query = new URLSearchParams({ rev: revision });
       // 撮ったときの見え方 (ADR 0040)。測れなかったときは付けない — 絵だけでも
@@ -66,9 +70,12 @@ export class ThumbnailUploader {
         }
       );
       // 断られた理由は追わない。版が進んでいた (409) なら次の保存が撮り直す。
-      if (response.ok) this.#done = revision;
+      if (!response.ok) return false;
+      this.#done = revision;
+      return true;
     } catch {
       // 回線が切れていても編集は続く。次の保存で撮り直せばよい。
+      return false;
     } finally {
       this.#busy = false;
     }
