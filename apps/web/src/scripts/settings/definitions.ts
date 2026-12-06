@@ -84,21 +84,16 @@ export type SettingDef =
   | TextSettingDef;
 
 /**
- * 既定のフォント。**自分のオリジンから配る** JetBrains Mono (edit.astro が読む)。
+ * 既定のフォント。**自分のオリジンから配る** M PLUS 1 Code (BaseLayout.astro が読む)。
  *
- * canvastage と同じ書体だが、入れ方は変えてある。あちらは端末に入っているものを
- * 使う指定 (Web フォントを読まない) で、入れていない人の画面だけ別物になる。
- * p5stage は npm パッケージ同梱の woff2 を自分で配る — **第三者ドメインへ読みに
- * 行かない**という判断 (規約・プライバシー = Phase 6) はそのまま守れる。
- *
- * canvastage が Google Fonts から 21 種類まとめて読んでいるのは持ち込まない。
- * フォント名は自由入力なので、端末に入れてあるフォントは今でも指定できる。
+ * 書体の選定と、Google Fonts ではなく npm パッケージ同梱の woff2 を自分で配る判断は
+ * ADR 0047。フォント名は自由入力なので、端末に入れてあるフォントは今でも指定できる。
  *
  * **この値を変えるときは `settings.ts` の `LEGACY_FONT_FAMILIES` に前の値を積む。**
  * 触っていない人の設定を新しい既定へ引き継ぐための表になっている。
  */
 export const DEFAULT_FONT_FAMILY =
-  '"JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace';
+  '"M PLUS 1 Code Variable", ui-monospace, SFMono-Regular, Menlo, monospace';
 
 /**
  * 保存するときの公開範囲 (#87 の段階 5)。
@@ -139,7 +134,7 @@ export const SETTING_DEFS = {
     kind: "text",
     label: "書体",
     default: DEFAULT_FONT_FAMILY,
-    placeholder: "例: 'M PLUS 1 Code', monospace",
+    placeholder: "例: 'Source Code Pro', monospace",
   },
   fontSize: {
     kind: "number",

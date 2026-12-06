@@ -11,7 +11,8 @@
     "deploy": "astro build && wrangler deploy"
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@fontsource-variable/m-plus-1-code": "^5.3.2",
+    "@fontsource-variable/m-plus-u": "^5.3.2",
     "@p5stage/shared": "*",
     "dompurify": "^3.5.0",
     "idb": "^8.0.4",
