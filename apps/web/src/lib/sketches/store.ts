@@ -7,8 +7,11 @@
  */
 
 import {
+  formatMotionRef,
   formatThumbnailLayout,
+  parseMotionRef,
   parseThumbnailLayout,
+  type MotionRef,
   type ThumbnailLayout,
 } from "@p5stage/shared";
 
@@ -43,6 +46,7 @@ interface SketchRow {
   readonly forked_from_revision: string | null;
   readonly thumbnail_revision: string | null;
   readonly thumbnail_layout: string | null;
+  readonly motion_thumbnail: string | null;
   readonly gist_public: number | null;
   readonly like_count: number;
   readonly live_since: number | null;
@@ -73,6 +77,7 @@ const COLUMN_NAMES = [
   "forked_from_revision",
   "thumbnail_revision",
   "thumbnail_layout",
+  "motion_thumbnail",
   "gist_public",
   "like_count",
   "live_since",
@@ -108,6 +113,8 @@ function toSketch(row: SketchRow): Sketch {
     thumbnailRevision: row.thumbnail_revision,
     // 読めない値は「測れていない」と同じに扱う (ホバー再生はカードの大きさで動かす)。
     thumbnailLayout: parseThumbnailLayout(row.thumbnail_layout),
+    // 読めない値は「撮れていない」と同じに扱う (カードは静止画を出す)。
+    motionThumbnail: parseMotionRef(row.motion_thumbnail),
     gistPublic: row.gist_public === null ? null : row.gist_public === 1,
     likeCount: row.like_count,
     liveSince: row.live_since,
@@ -173,6 +180,7 @@ export async function createSketch(
     forkedFromRevision: null,
     thumbnailRevision: null,
     thumbnailLayout: null,
+    motionThumbnail: null,
     gistPublic: null,
     likeCount: 0,
     liveSince: null,
@@ -249,6 +257,7 @@ export async function createSketchFromGist(
     forkedFromRevision,
     thumbnailRevision: null,
     thumbnailLayout: null,
+    motionThumbnail: null,
     gistPublic,
     likeCount: 0,
     liveSince: null,
@@ -713,6 +722,33 @@ export async function setThumbnailRevision(
       ownerId,
       revision
     )
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/**
+ * 動くサムネイル (#268 / ADR 0042) が撮れた版を記す。
+ *
+ * 条件は静止画 (`setThumbnailRevision`) と同じ — 持ち主だけ・**その版がまだ配信中の
+ * ときだけ** (#215)。加えて公開作品だけに書く: 受け取りの口が確かめた後に限定公開へ
+ * 変えられていたら、一覧に出ない作品のために動画を指さない。
+ *
+ * 書けなければ false。`updated_at` は動かさない (静止画と同じ理由)。
+ */
+export async function setMotionThumbnail(
+  db: D1Database,
+  id: string,
+  ownerId: number,
+  ref: MotionRef
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE sketches SET motion_thumbnail = ?
+        WHERE id = ? AND owner_id = ? AND current_revision = ?
+          AND visibility = 'public'`
+    )
+    .bind(formatMotionRef(ref), id, ownerId, ref.revision)
     .run();
 
   return result.meta.changes > 0;
@@ -1188,6 +1224,7 @@ export async function deleteFrozenSketch(
         `UPDATE sketches
             SET deleted_at = ?, title = '', description = '',
                 thumbnail_revision = NULL, thumbnail_layout = NULL,
+                motion_thumbnail = NULL,
                 updated_at = ?
           WHERE id = ? AND owner_id = ?
             AND gist_deleted_at IS NOT NULL AND deleted_at IS NULL`

@@ -10,6 +10,10 @@ import { describe, expect, it } from "vitest";
 import type { Sketch } from "../src/lib/sketches/sketch";
 import {
   isThumbnailRejection,
+  motionKey,
+  parseMotionKey,
+  parseThumbnailKey,
+  planMotionUpload,
   planThumbnailUpload,
   readUploadLayout,
   thumbnailKey,
@@ -40,6 +44,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     forkedFromRevision: null,
     thumbnailRevision: null,
     thumbnailLayout: null,
+    motionThumbnail: null,
     gistPublic: false,
     likeCount: 0,
     liveSince: null,
@@ -136,5 +141,64 @@ describe("readUploadLayout (ADR 0040)", () => {
       expect(isThumbnailRejection(result), value).toBe(true);
       expect(result).toMatchObject({ status: 400, code: "invalid_layout" });
     }
+  });
+});
+
+describe("planMotionUpload (ADR 0042)", () => {
+  it("持ち主が公開作品の配信中の版に動画を置ける", () => {
+    expect(
+      planMotionUpload(sketch(), OWNER_ID, REVISION, "video/webm;codecs=vp8")
+    ).toEqual({
+      gistId: GIST_ID,
+      ref: { revision: REVISION, mime: "video/webm" },
+    });
+    expect(planMotionUpload(sketch(), OWNER_ID, REVISION, "video/mp4")).toEqual(
+      { gistId: GIST_ID, ref: { revision: REVISION, mime: "video/mp4" } }
+    );
+  });
+
+  it("限定公開の作品には置けない (一覧に出ないので誰にも見えない)", () => {
+    expect(
+      planMotionUpload(
+        sketch({ visibility: "unlisted" }),
+        OWNER_ID,
+        REVISION,
+        "video/webm"
+      )
+    ).toMatchObject({ status: 409, code: "not_public" });
+  });
+
+  it("静止画と同じ条件で断る (持ち主・版)", () => {
+    expect(
+      planMotionUpload(sketch(), OTHER_ID, REVISION, "video/webm")
+    ).toMatchObject({ status: 404 });
+    expect(
+      planMotionUpload(sketch(), OWNER_ID, "d".repeat(40), "video/webm")
+    ).toMatchObject({ status: 409, code: "stale_revision" });
+  });
+
+  it("動画以外の形式は断る", () => {
+    for (const type of ["image/png", "video/quicktime", null]) {
+      expect(
+        planMotionUpload(sketch(), OWNER_ID, REVISION, type)
+      ).toMatchObject({ status: 415 });
+    }
+  });
+});
+
+describe("motionKey / parseMotionKey (ADR 0042)", () => {
+  const ref = { revision: REVISION, mime: "video/mp4" } as const;
+
+  it("静止画の兄弟キーで、往復する", () => {
+    expect(motionKey(GIST_ID, ref)).toBe(`thumbs/${GIST_ID}/${REVISION}.mp4`);
+    expect(parseMotionKey(motionKey(GIST_ID, ref))).toEqual({
+      gistId: GIST_ID,
+      ref,
+    });
+  });
+
+  it("静止画と動画は互いのキーを読まない", () => {
+    expect(parseMotionKey(thumbnailKey(GIST_ID, REVISION))).toBeNull();
+    expect(parseThumbnailKey(motionKey(GIST_ID, ref))).toBeNull();
   });
 });

@@ -121,9 +121,26 @@ describe("ThumbnailUploader", () => {
       }) as unknown as typeof fetch,
     });
 
-    await expect(
-      uploader.onSaved(SKETCH_ID, REVISION)
-    ).resolves.toBeUndefined();
+    await expect(uploader.onSaved(SKETCH_ID, REVISION)).resolves.toBe(false);
+  });
+
+  it("置けた・既に置いてあるなら true を返す (動くサムネイルが続けて撮る合図)", async () => {
+    const uploader = new ThumbnailUploader({
+      capture: async () => png(),
+      send: (async () => ok()) as unknown as typeof fetch,
+    });
+
+    await expect(uploader.onSaved(SKETCH_ID, REVISION)).resolves.toBe(true);
+    await expect(uploader.onSaved(SKETCH_ID, REVISION)).resolves.toBe(true);
+  });
+
+  it("撮れなければ false を返す", async () => {
+    const uploader = new ThumbnailUploader({
+      capture: async () => null,
+      send: (async () => ok()) as unknown as typeof fetch,
+    });
+
+    await expect(uploader.onSaved(SKETCH_ID, REVISION)).resolves.toBe(false);
   });
 
   it("上限を超える絵は送らない", async () => {

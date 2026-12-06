@@ -11,6 +11,12 @@
  */
 
 import {
+  baseMime,
+  formatMotionRef,
+  isMotionMime,
+  type MotionMime,
+  type MotionRef,
+  parseMotionRef,
   parseThumbnailLayout,
   THUMBNAIL_MIME,
   type ThumbnailLayout,
@@ -49,6 +55,46 @@ export function parseThumbnailKey(
   if (!gistId || !revision) return null;
 
   return { gistId, revision };
+}
+
+/**
+ * 動くサムネイル (#268 / ADR 0042) のキー。静止画の兄弟で、拡張子だけが違う。
+ *
+ * 同じ前置き (`thumbs/<gistId>/`) に置くので、Gist ごと消す道 (`purge.ts` の前置き
+ * 削除) はそのまま動画も消す。
+ */
+export function motionKey(gistId: string, ref: MotionRef): string {
+  return `${THUMBNAIL_KEY_PREFIX}${gistId}/${formatMotionRef(ref)}`;
+}
+
+/**
+ * キーから `(gistId, 版と形式)` を取り出す。動画のキーでなければ null。
+ *
+ * `parseThumbnailKey` (静止画) とは互いに相手のキーを読まない — 回収はそれぞれの
+ * 「今の 1 枚」で別々に判定するので、種別を取り違えると今の 1 枚を消しうる。
+ */
+export function parseMotionKey(
+  key: string
+): { readonly gistId: string; readonly ref: MotionRef } | null {
+  if (!key.startsWith(THUMBNAIL_KEY_PREFIX)) return null;
+  const parts = key.slice(THUMBNAIL_KEY_PREFIX.length).split("/");
+  if (parts.length !== 2) return null;
+  const [gistId, file] = parts;
+  if (!gistId || !file) return null;
+  const ref = parseMotionRef(file);
+  return ref === null ? null : { gistId, ref };
+}
+
+/** 動画を書く。静止画と同じく、同じキーには同じ中身しか来ない。 */
+export async function putMotion(
+  bucket: R2Bucket,
+  gistId: string,
+  ref: MotionRef,
+  body: Uint8Array
+): Promise<void> {
+  await bucket.put(motionKey(gistId, ref), body, {
+    httpMetadata: { contentType: ref.mime },
+  });
 }
 
 /** 書く。同じキーには同じ絵しか来ないので、上書きを気にしない。 */
@@ -139,6 +185,48 @@ export function planThumbnailUpload(
 }
 
 /**
+ * その作品のその版に、この人が動くサムネイルを置けるか (#268 / ADR 0042)。
+ *
+ * 静止画 (`planThumbnailUpload`) の条件に 2 つを足す。
+ *
+ * - **公開作品だけ**。動画を出すのは一覧のカードで、一覧に並ぶのは公開作品だけ。
+ *   限定公開の作品のために撮って置いても誰にも見えない
+ * - 形式は MP4 か WebM (パラメータは落として見る)
+ */
+export function planMotionUpload(
+  sketch: Sketch,
+  viewerId: number,
+  revision: string | null,
+  contentType: string | null
+): ThumbnailRejection | MotionTarget {
+  // 持ち主・保存済み・凍結・版の確かめは静止画と同じ。形式はここで見るので PNG として通す。
+  const base = planThumbnailUpload(sketch, viewerId, revision, THUMBNAIL_MIME);
+  if (isThumbnailRejection(base)) return base;
+  if (sketch.visibility !== "public") {
+    return {
+      status: 409,
+      code: "not_public",
+      message: "動くサムネイルは公開作品にだけ置けます",
+    };
+  }
+  const mime = contentType === null ? null : baseMime(contentType);
+  if (!isMotionMime(mime)) {
+    return {
+      status: 415,
+      code: "unsupported_type",
+      message: "動くサムネイルは video/mp4 か video/webm だけを受け付けます",
+    };
+  }
+  return { gistId: base.gistId, ref: { revision: base.revision, mime } };
+}
+
+/** 動画を受け付けたときの宛先。 */
+export interface MotionTarget {
+  readonly gistId: string;
+  readonly ref: { readonly revision: string; readonly mime: MotionMime };
+}
+
+/**
  * 受け取りの口の `?layout=` を読む (撮ったときの見え方 — ADR 0040)。
  *
  * 無ければ null (測れなかった・この値を送らない古いエディタ)。**有るのに読めない値は
@@ -162,7 +250,11 @@ export function readUploadLayout(
 
 /** 断りかどうか。 */
 export function isThumbnailRejection(
-  value: ThumbnailRejection | ThumbnailTarget | { readonly layout: unknown }
+  value:
+    | ThumbnailRejection
+    | ThumbnailTarget
+    | MotionTarget
+    | { readonly layout: unknown }
 ): value is ThumbnailRejection {
   return "status" in value;
 }

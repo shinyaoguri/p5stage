@@ -6,6 +6,10 @@
 
 ADR 0019 の「影響」に積み残されていた「消す仕組みはまだ無い」を受け持つ (Issue #189)。
 
+追記 (2026-12-06): 同じ前置きに動くサムネイル (`<revision>.mp4|.webm`) が並ぶように
+なった。回収は静止画と動画を**別々に**、それぞれの今の 1 枚 (`thumbnail_revision` /
+`motion_thumbnail`) で判定する (`planSketchThumbnailGc`) → ADR 0042 の決定 5。
+
 ## 文脈
 
 サムネイルは保存のたびに `thumbs/<gistId>/<revision>.png` として R2 (`CONTENT`) に

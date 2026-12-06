@@ -8,15 +8,21 @@
  * 台帳 (D1) は引かない。鍵が `(gistId, revision)` で不変なので、R2 にあるかどうかが
  * そのまま答えになる。作品ページ側が `thumbnail_revision` を見て URL を出すかどうかを
  * 決めており、ここは「あるものを配る」だけでよい。
+ *
+ * 動くサムネイル (#268 / ADR 0042) も同じ口から配る (`<revision>.mp4|.webm`)。
+ * `<video>` は範囲を指定して取りに来る (Safari は 206 に答えない配信を再生しない) ので、
+ * 範囲の要求に答える。
  */
 
+import { parseMotionRef, THUMBNAIL_MIME } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
 import { IMMUTABLE_CACHE_CONTROL } from "../../../lib/assets/blob-store";
+import { bodyResponse } from "../../../lib/http/range";
 import { isGistId } from "../../../lib/sketches/gist-ref";
 import { isRevisionSha } from "../../../lib/sketches/revision-view";
-import { thumbnailKey } from "../../../lib/sketches/thumbnail";
+import { motionKey, thumbnailKey } from "../../../lib/sketches/thumbnail";
 
 export const prerender = false;
 
@@ -26,14 +32,15 @@ const SUFFIX = ".png";
 /**
  * 配信のヘッダ。アセット (`/a/`) と同じ作法で揃える。
  *
- * 中身は PNG だけだが、`nosniff` と `Content-Security-Policy` は同じように重ねる。
- * 他者の中身を返す口はどれも同じ守りにしておく方が、抜けに気付きやすい。
+ * 中身は PNG と動画だけだが、`nosniff` と `Content-Security-Policy` は同じように
+ * 重ねる。他者の中身を返す口はどれも同じ守りにしておく方が、抜けに気付きやすい。
  */
-function deliveryHeaders(etag: string): Headers {
+function deliveryHeaders(contentType: string, etag: string): Headers {
   return new Headers({
-    "Content-Type": "image/png",
+    "Content-Type": contentType,
     "Cache-Control": IMMUTABLE_CACHE_CONTROL,
     ETag: etag,
+    "Accept-Ranges": "bytes",
     "X-Content-Type-Options": "nosniff",
     "Access-Control-Allow-Origin": "*",
     "Cross-Origin-Resource-Policy": "cross-origin",
@@ -50,23 +57,38 @@ function notFound(): Response {
   });
 }
 
+/** URL のファイル名から、R2 のキーと配る形式を引く。形が違えば null。 */
+function resolveFile(
+  gistId: string,
+  file: string
+): { readonly key: string; readonly contentType: string } | null {
+  if (file.endsWith(SUFFIX)) {
+    const revision = file.slice(0, -SUFFIX.length);
+    return isRevisionSha(revision)
+      ? { key: thumbnailKey(gistId, revision), contentType: THUMBNAIL_MIME }
+      : null;
+  }
+  const ref = parseMotionRef(file);
+  if (ref === null || !isRevisionSha(ref.revision)) return null;
+  return { key: motionKey(gistId, ref), contentType: ref.mime };
+}
+
 export const GET: APIRoute = async ({ request, params }) => {
   const gistId = params.gistId ?? "";
-  const file = params.revision ?? "";
-  if (!file.endsWith(SUFFIX)) return notFound();
-
-  const revision = file.slice(0, -SUFFIX.length);
   // 形が違う値を R2 まで持って行かない。存在の確認ではなく足切り。
-  if (!isGistId(gistId) || !isRevisionSha(revision)) return notFound();
+  if (!isGistId(gistId)) return notFound();
+  const target = resolveFile(gistId, params.revision ?? "");
+  if (target === null) return notFound();
 
-  const object = await env.CONTENT.get(thumbnailKey(gistId, revision), {
-    // 条件付き GET は R2 に解釈させる (規則を 2 通り持たない)。
+  const object = await env.CONTENT.get(target.key, {
+    // 範囲と条件付き GET は R2 に解釈させる (規則を 2 通り持たない)。
+    range: request.headers,
     onlyIf: request.headers,
   });
   if (object === null) return notFound();
 
-  const headers = deliveryHeaders(object.httpEtag);
+  const headers = deliveryHeaders(target.contentType, object.httpEtag);
   if (!("body" in object)) return new Response(null, { status: 304, headers });
 
-  return new Response(object.body, { status: 200, headers });
+  return bodyResponse(request, object, headers);
 };

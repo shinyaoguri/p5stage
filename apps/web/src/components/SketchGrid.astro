@@ -8,6 +8,9 @@
  *
  * マウスを乗せたカードは 1 枚だけ実際に動く (UI 刷新 U-3 / ADR 0040 —
  * `scripts/ui/card-player.ts`)。動かす中身の在りかは `card.playback` が持つ。
+ *
+ * 動くサムネイル (#268 / ADR 0042) を撮れているカードは、静止画を poster にした動画を
+ * 画面に出ている間だけ繰り返す (`scripts/ui/card-motion.ts`)。そのカードはホバー再生しない。
  */
 import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
@@ -100,7 +103,23 @@ try {
         >
           {/* 絵の枠。マウスを乗せると、ここに実行 iframe が重なる (U-3)。 */}
           <div class="thumb-box" data-play-box>
-            {card.thumbnailUrl !== null ? (
+            {card.motionUrl !== null && card.thumbnailUrl !== null ? (
+              /* 飾り。読み上げは題名が受け持つ。再生はスクリプトが画面内だけで始める
+                 (動きを減らす設定では止めたまま)。JS が無ければ poster のまま */
+              <video
+                class="thumb"
+                src={card.motionUrl}
+                poster={card.thumbnailUrl}
+                muted
+                loop
+                playsinline
+                disablepictureinpicture
+                preload="none"
+                aria-hidden="true"
+                tabindex="-1"
+                data-card-motion
+              />
+            ) : card.thumbnailUrl !== null ? (
               <img
                 class="thumb"
                 src={card.thumbnailUrl}
@@ -155,6 +174,7 @@ try {
     INFINITE_LIST_SELECTOR,
     startInfiniteList,
   } from "../scripts/ui/infinite-list";
+  import { startCardMotion } from "../scripts/ui/card-motion";
   import { localizeTimes } from "../scripts/ui/local-time";
 
   for (const root of document.querySelectorAll<HTMLElement>(
@@ -168,6 +188,9 @@ try {
   // 動かす役はページに 1 つ。トップの 2 つの棚のように一覧が複数あっても、
   // 同時に動くのは 1 枚だけ (U-3 / ADR 0040)。
   startCardPlayer(document.querySelectorAll<HTMLElement>(CARD_PLAYER_SELECTOR));
+
+  // 動くサムネイルは画面に出ている分だけ、何枚でも同時に動かす (ADR 0042)。
+  startCardMotion();
 </script>
 
 <style>
@@ -286,6 +309,8 @@ try {
     width: 100%;
     aspect-ratio: 4 / 3;
     object-fit: cover;
+    /* 動くサムネイル (video) もリンクの一部。押したらカードのリンクとして働かせる。 */
+    pointer-events: none;
     background: color-mix(in srgb, var(--muted) 12%, transparent);
   }
 

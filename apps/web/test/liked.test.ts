@@ -39,6 +39,7 @@ const rows = (count: number): LikedSketch[] =>
     forkedFromRevision: null,
     thumbnailRevision: null,
     thumbnailLayout: null,
+    motionThumbnail: null,
     gistPublic: null,
     likeCount: 1,
     liveSince: null,

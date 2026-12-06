@@ -18,6 +18,7 @@ import {
   THUMBNAIL_MIME,
   type ThumbnailLayout,
 } from "./thumbnails";
+import { baseMime, isMotionMime, MAX_MOTION_BYTES } from "./motion";
 import { clampTransitionMs, isTransitionId } from "./transitions";
 
 /**
@@ -31,8 +32,9 @@ import { clampTransitionMs, isTransitionId } from "./transitions";
  * 5: 操作モードを足した (`focus` / `shortcut` — ADR 0031)。
  * 6: 近道に分割表示の切り替えを足した (`shortcut` の `toggle-split` — ADR 0032)。
  * 7: サムネイルの答えに、撮ったときの見え方を足した (`thumbnail` の `layout` — ADR 0040)。
+ * 8: 動くサムネイルの撮影を足した (`record` / `motion` — ADR 0042)。
  */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -115,6 +117,13 @@ export type HostMessage =
    */
   | { readonly type: "capture"; readonly gen: number }
   /**
+   * 今表示している実行を数秒撮ってくれ (動くサムネイル — ADR 0042)。
+   *
+   * `capture` と同じく、画素に触れるのは実行環境だけ。撮る長さと大きさは
+   * 共通の定数 (`motion.ts`) で決まっているので、本体からは渡さない。
+   */
+  | { readonly type: "record"; readonly gen: number }
+  /**
    * エディタ上でマウスが動いた (ADR 0028)。座標は**ランナー文書の左上を原点**とする
    * CSS ピクセル。
    *
@@ -179,6 +188,18 @@ export type RunnerMessage =
        * 読めない値は絵ごと捨てずに null に倒す。
        */
       readonly layout: ThumbnailLayout | null;
+    }
+  /**
+   * `record` の答え。撮れなければ `video` は null で、`reason` に理由が入る。
+   *
+   * `thumbnail` と同じく**撮れなかったことも必ず答える**。撮影の途中で再実行された
+   * (作者が書き換えた) ときも、打ち切って null で答える。
+   */
+  | {
+      readonly type: "motion";
+      readonly gen: number;
+      readonly video: Blob | null;
+      readonly reason: string | null;
     }
   /** スケッチの中で近道が押された (ADR 0031)。 */
   | { readonly type: "shortcut"; readonly action: RunnerShortcut };
@@ -313,6 +334,8 @@ export function parseHostMessage(value: unknown): HostMessage | null {
       return { type: "stop", gen };
     case "capture":
       return { type: "capture", gen };
+    case "record":
+      return { type: "record", gen };
     default:
       return null;
   }
@@ -329,6 +352,21 @@ function parseThumbnailImage(value: unknown): Blob | null {
   if (!(value instanceof Blob)) return null;
   if (value.type !== THUMBNAIL_MIME) return null;
   if (value.size === 0 || value.size > MAX_THUMBNAIL_BYTES) return null;
+  return value;
+}
+
+/**
+ * 受け取った動画を確かめる。形式・大きさが約束と違えば null (ADR 0042)。
+ *
+ * 形式はパラメータ (`;codecs=...`) を落としたものだけを受ける — 撮る側が落としてから
+ * 送る約束で、本体はこの Blob の `type` をそのまま `Content-Type` にして送る。
+ */
+function parseMotionVideo(value: unknown): Blob | null {
+  if (!(value instanceof Blob)) return null;
+  if (!isMotionMime(value.type) || baseMime(value.type) !== value.type) {
+    return null;
+  }
+  if (value.size === 0 || value.size > MAX_MOTION_BYTES) return null;
   return value;
 }
 
@@ -361,6 +399,19 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
           image === null ? (reason ?? "画像を受け取れませんでした") : null,
         // 絵が無ければ見え方も意味を持たない。
         layout: image === null ? null : readThumbnailLayout(record.layout),
+      };
+    }
+    case "motion": {
+      if (!isNonNegativeInteger(record.gen)) return null;
+      const video = parseMotionVideo(record.video);
+      // `thumbnail` と同じく、読めなかったときも「撮れなかった」として通す。
+      const reason = typeof record.reason === "string" ? record.reason : null;
+      return {
+        type: "motion",
+        gen: record.gen,
+        video,
+        reason:
+          video === null ? (reason ?? "動画を受け取れませんでした") : null,
       };
     }
     case "shortcut":

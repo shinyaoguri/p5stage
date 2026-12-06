@@ -36,6 +36,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     forkedFromRevision: null,
     thumbnailRevision: null,
     thumbnailLayout: null,
+    motionThumbnail: null,
     gistPublic: false,
     likeCount: 0,
     liveSince: null,

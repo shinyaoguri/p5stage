@@ -28,6 +28,7 @@ import {
   shortcutBridgeScript,
 } from "./bridge-scripts";
 import { mimeForFileName } from "./mime";
+import { recordSketch } from "./record";
 import { PointerRelay } from "./pointer-relay";
 import { SketchStage } from "./sketch-stage";
 import { buildRuntimeUrlMap } from "./virtual-files";
@@ -285,6 +286,23 @@ function main(): void {
           });
         });
         return;
+      case "record": {
+        // 動くサムネイル (ADR 0042)。`capture` と同じく、撮れなくても答える。
+        // 撮影の途中で再実行が表示を差し替えたら打ち切る — 撮っているのは保存が
+        // 着地した版の姿で、書き換えた後の絵を混ぜない。
+        const doc = stage.activeDocument();
+        void recordSketch(doc, {
+          isCurrent: () => stage.activeDocument() === doc,
+        }).then((result) => {
+          toHost({
+            type: "motion",
+            gen: message.gen,
+            video: result.video,
+            reason: result.reason,
+          });
+        });
+        return;
+      }
     }
   });
 

@@ -94,6 +94,24 @@ export {
 export type { ThumbnailLayout, ThumbnailSize } from "./thumbnails";
 
 export {
+  MAX_MOTION_BYTES,
+  MAX_MOTION_EDGE,
+  MOTION_BITS_PER_SECOND,
+  MOTION_DURATION_MS,
+  MOTION_FRAME_RATE,
+  MOTION_INTERVAL_MS,
+  MOTION_MIMES,
+  baseMime,
+  formatMotionRef,
+  isMotionMime,
+  motionExtension,
+  motionMimeForExtension,
+  motionPath,
+  parseMotionRef,
+} from "./motion";
+export type { MotionMime, MotionRef } from "./motion";
+
+export {
   DEFAULT_TRANSITION_ID,
   DEFAULT_TRANSITION_MS,
   MAX_TRANSITION_MS,

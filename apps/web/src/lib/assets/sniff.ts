@@ -12,7 +12,7 @@
  * 「読み込めるが仕様外」を弾いて利用者を困らせるだけになるため。
  */
 
-import type { AssetMime } from "@p5stage/shared";
+import type { AssetMime, MotionMime } from "@p5stage/shared";
 
 /** 先頭が一致するか。 */
 function startsWith(bytes: Uint8Array, pattern: readonly number[]): boolean {
@@ -82,4 +82,25 @@ export function matchesDeclaredType(
 ): boolean {
   const signature = SIGNATURES[mime];
   return signature === undefined || signature(bytes);
+}
+
+/**
+ * 動くサムネイル (#268 / ADR 0042) の中身が申告どおりの形式か。
+ *
+ * アセットと違って素通しの形式は無い — 受けるのは 2 つだけで、どちらも署名で見分け
+ * られる。配信は `nosniff` で申告どおりに配るので、受け取りの時点で止める。
+ *
+ * - MP4: 先頭の箱が `ftyp` (4 バイトの長さの後)
+ * - WebM: EBML の先頭 (`1A 45 DF A3`)。Matroska と同じ形で、中身の種別までは見ない
+ */
+export function matchesMotionType(
+  mime: MotionMime,
+  bytes: Uint8Array
+): boolean {
+  switch (mime) {
+    case "video/mp4":
+      return asciiAt(bytes, 4, "ftyp");
+    case "video/webm":
+      return startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3]);
+  }
 }

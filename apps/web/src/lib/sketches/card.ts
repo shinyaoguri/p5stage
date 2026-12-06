@@ -5,7 +5,11 @@
  * 出すので、**どの作品にどの絵を当てるか**の判断をここ 1 つに置く。
  */
 
-import { formatThumbnailLayout, thumbnailPath } from "@p5stage/shared";
+import {
+  formatThumbnailLayout,
+  motionPath,
+  thumbnailPath,
+} from "@p5stage/shared";
 
 import { showsLiveMark } from "../live/presence";
 
@@ -21,6 +25,13 @@ export interface SketchCard {
   readonly updatedAt: number;
   /** 絵が引けないときは null (カード側はプレースホルダを出す)。 */
   readonly thumbnailUrl: string | null;
+  /**
+   * 動くサムネイル (#268 / ADR 0042) の URL。撮れていなければ null。
+   *
+   * カードは静止画を poster にして、この動画を音無しで繰り返す。動画のあるカードは
+   * 既に動いているので、ホバー再生 (`playback`) はしない。
+   */
+  readonly motionUrl: string | null;
   /**
    * ライブ中か (#205 / ADR 0037)。作者がいまエディタで開いている作品。
    *
@@ -58,6 +69,9 @@ export interface CardPlayback {
  */
 function playbackOf(sketch: SketchWithOwner): CardPlayback | null {
   if (sketch.visibility !== "public") return null;
+  // 動くサムネイルがあるなら、それが動きを見せている。他人のコードを実行する
+  // iframe の費用 (ADR 0040 の「費用」) を払う理由が無い (ADR 0042)。
+  if (sketch.motionThumbnail !== null) return null;
   if (sketch.gistId === null || sketch.currentRevision === null) return null;
   return {
     sketchId: sketch.id,
@@ -81,6 +95,8 @@ export function toSketchCards(
   sketches: readonly SketchWithOwner[],
   thumbnailOrigin: string | null
 ): SketchCard[] {
+  const absolute = (path: string): string | null =>
+    thumbnailOrigin === null ? null : new URL(path, thumbnailOrigin).href;
   return sketches.map((sketch) => ({
     href: sketchPath(sketch.ownerLogin, sketch.id),
     title: sketch.title,
@@ -95,6 +111,14 @@ export function toSketchCards(
             thumbnailPath(sketch.gistId, sketch.thumbnailRevision),
             thumbnailOrigin
           ).href
+        : null,
+    // 静止画と同じく配信オリジンの絶対 URL。静止画が無ければ出さない — poster の無い
+    // 動画は読み込むまで空の枠になる。
+    motionUrl:
+      sketch.gistId !== null &&
+      sketch.thumbnailRevision !== null &&
+      sketch.motionThumbnail !== null
+        ? absolute(motionPath(sketch.gistId, sketch.motionThumbnail))
         : null,
     live: showsLiveMark(sketch),
     playback: playbackOf(sketch),
