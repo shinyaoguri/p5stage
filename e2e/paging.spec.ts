@@ -106,6 +106,45 @@ test.describe("JS があるとき", () => {
   });
 });
 
+/**
+ * 続きのページが空のとき (#226)。
+ *
+ * 「もっと見る」は続きがあるときだけ出るので普段は踏まないが、最後の 1 件が
+ * 消えた直後などに着く。作品が 1 件以上ある一覧の続きで「まだありません」と
+ * 言うのは事実と違うので、続きが無いことと 1 ページ目への道を出す。
+ *
+ * 時刻 0・いちばん小さい ID (`-` は base64url でいちばん前の字) のカーソルは
+ * 形が正しく、その後ろに並ぶ作品は無いので必ず空になる。時刻 0 の種があるので、
+ * ID の側も最小にしておかないと同じ時刻の種が後ろに残る。
+ */
+test.describe("続きのページが空のとき", () => {
+  const EMPTY_CURSOR = "0.----------------";
+  const SEARCH = "/search?q=" + encodeURIComponent("公開スケッチ");
+
+  for (const { path, first } of [
+    { path: `${EXPLORE_PATH}?before=${EMPTY_CURSOR}`, first: EXPLORE_PATH },
+    { path: `${CROWD_PATH}?before=${EMPTY_CURSOR}`, first: CROWD_PATH },
+    {
+      path: `/tags/e2e-tag?before=${EMPTY_CURSOR}`,
+      first: "/tags/e2e-tag",
+    },
+    { path: `${SEARCH}&before=${EMPTY_CURSOR}`, first: SEARCH },
+  ]) {
+    test(`${path} は「まだありません」と言わず、1 ページ目へ戻れる`, async ({
+      page,
+    }) => {
+      await page.goto(path);
+
+      const end = page.locator("#list-end");
+      await expect(end).toContainText("この先に並ぶ作品はありません");
+      await expect(page.getByText("まだありません")).toHaveCount(0);
+      await expect(
+        end.getByRole("link", { name: "最初のページへ戻る" })
+      ).toHaveAttribute("href", first);
+    });
+  }
+});
+
 test.describe("形の違うカーソル", () => {
   for (const path of [
     "/explore?before=abc",

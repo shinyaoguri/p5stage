@@ -9,6 +9,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  firstPageHref,
   formatPageCursor,
   nextPageHref,
   parsePageCursor,
@@ -104,5 +105,22 @@ describe("nextPageHref", () => {
     expect(nextPageHref(current, { updatedAt: TIME, id: ID })).toBe(
       `/search?q=%E6%B3%A2%E7%B4%8B&before=${String(TIME)}.${ID}`
     );
+  });
+});
+
+describe("firstPageHref", () => {
+  it("他のクエリを残してカーソルだけ外す", () => {
+    const current = new URL(
+      "https://p5stage.test/search?q=%E6%B3%A2%E7%B4%8B&before=1.AAAAAAAAAAAAAAAA"
+    );
+    expect(firstPageHref(current)).toBe("/search?q=%E6%B3%A2%E7%B4%8B");
+  });
+
+  it("カーソルしか無ければ、クエリの無いパスになる", () => {
+    const current = new URL(
+      "https://p5stage.test/@someone?before=1.AAAAAAAAAAAAAAAA"
+    );
+    // `?` だけが残ると 1 ページ目に別の綴りの URL ができる。
+    expect(firstPageHref(current)).toBe("/@someone");
   });
 });

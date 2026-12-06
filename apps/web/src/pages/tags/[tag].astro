@@ -19,7 +19,11 @@ import SiteLayout from "../../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../../lib/assets/delivery-origin";
 import { toSketchCards } from "../../lib/sketches/card";
 import { tagPath } from "../../lib/sketches/content";
-import { nextPageHref, readPageCursor } from "../../lib/sketches/page-cursor";
+import {
+  firstPageHref,
+  nextPageHref,
+  readPageCursor,
+} from "../../lib/sketches/page-cursor";
 import {
   listPopularTags,
   listPublicSketchesByTag,
@@ -100,7 +104,13 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
       <h2 id="works-heading" class="sr-only">
         このタグの作品
       </h2>
-      {cards.length === 0 ? (
+      {cards.length === 0 && paged ? (
+        /* 続きのページが空 (最後の 1 件が消えた直後など — #226) */
+        <p class="empty" id="list-end">
+          この先に並ぶ作品はありません。
+          <a href={firstPageHref(Astro.url)}>最初のページへ戻る</a>
+        </p>
+      ) : cards.length === 0 ? (
         <p class="empty">
           このタグが付いた公開作品はまだありません。
           <a href="/explore">新着の作品を見る</a>

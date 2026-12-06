@@ -22,7 +22,11 @@ import {
   tagPath,
   userPath,
 } from "../../lib/sketches/content";
-import { nextPageHref, readPageCursor } from "../../lib/sketches/page-cursor";
+import {
+  firstPageHref,
+  nextPageHref,
+  readPageCursor,
+} from "../../lib/sketches/page-cursor";
 import { listPublicSketchesByOwner } from "../../lib/sketches/store";
 import {
   activityStartDate,
@@ -195,7 +199,13 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
         <h2 id="works-heading" class="section-heading">
           公開中の作品
         </h2>
-        {cards.length === 0 ? (
+        {cards.length === 0 && paged ? (
+          /* 続きのページが空 (最後の 1 件が消えた直後など — #226) */
+          <p class="empty" id="list-end">
+            この先に並ぶ作品はありません。
+            <a href={firstPageHref(Astro.url)}>最初のページへ戻る</a>
+          </p>
+        ) : cards.length === 0 ? (
           /* 限定公開しか無い人もここに来る。**その事実は出さない** —
                一覧に出さないものの存在を文言で漏らしては同じことになる */
           <p class="empty">公開された作品はまだありません。</p>
