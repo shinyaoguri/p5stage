@@ -30,6 +30,7 @@ import {
   openAccountMenu,
   openSettings,
   openSketchInfo,
+  openWorkMenu,
   saveNewSketch,
   setProjectName,
 } from "./helpers";
@@ -197,6 +198,11 @@ const SHOTS = [
     caption:
       "作品の情報 — Gist に作者自身のライセンスのファイルがある未指定の作品 (促さず、選ぶと置き換わることを言う #289)",
   },
+  {
+    file: "43-sketch-menu.png",
+    caption:
+      "エディタ — スケッチのメニュー (新規・開くはアカウントメニューからこちらへ #307)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -239,6 +245,11 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/02-editor-top.png`,
       clip: { x: 0, y: 0, width: 1280, height: 48 },
     });
+
+    await openWorkMenu(page);
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/43-sketch-menu.png` });
+    await page.keyboard.press("Escape");
 
     await openAccountMenu(page);
     await settle(page);

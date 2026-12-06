@@ -308,19 +308,19 @@ export async function openAccountMenu(page: Page): Promise<void> {
 }
 
 /**
- * 「新しいスケッチ」を押す (アカウントメニューの中にある — #87 の段階 2)。
+ * 「新しいスケッチ」を押す (スケッチのメニューの中にある — #307)。
  *
  * 押した先の確認ダイアログは呼ぶ側が扱う (`page.on("dialog")` を張る場所が
  * テストごとに違う)。
  */
 export async function newSketch(page: Page): Promise<void> {
-  await openAccountMenu(page);
+  await openWorkMenu(page);
   await page.locator("#new").click();
 }
 
 /** 「Gist から開く」を押して、尋ねる面が出るまで待つ。 */
 export async function openAdopt(page: Page): Promise<void> {
-  await openAccountMenu(page);
+  await openWorkMenu(page);
   await page.locator("#adopt").click();
   await expect(page.locator("#adopt-dialog")).toBeVisible();
 }
