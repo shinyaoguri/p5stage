@@ -1,4 +1,4 @@
-# 0047: 書体を M PLUS U / M PLUS 1 Code にし、自分のオリジンから配る
+# 0048: 書体を M PLUS U / M PLUS 1 Code にし、自分のオリジンから配る
 
 ## 状態
 
