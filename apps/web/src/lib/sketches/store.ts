@@ -872,7 +872,11 @@ export async function setCurrentRevision(
  * 作品の顔を巻き戻す。Gist を付け替えた後に前の Gist の版が着地する場合も、
  * 版が一致しないのでここで止まる (R2 のキーは Gist ID を含む)。
  *
- * 書けなければ false — 持ち主でないか、版が進んでいた。
+ * **凍結 (ADR 0026) した作品にも書かない** (`gist_deleted_at IS NULL`、#248)。受け取りの口は
+ * 凍結を事前に確かめるが、確かめてから書くまでの間に凍結が着地しうる。凍結は
+ * `current_revision` を動かさないので、版の条件だけでは止まらない。
+ *
+ * 書けなければ false — 持ち主でないか、版が進んでいたか、凍結された。
  *
  * `updated_at` は動かさない。一覧の並びは「最後に手を入れた順」であってほしく、
  * 保存に付いてくる撮影で順番が動くと、中身が変わっていない作品が上がってくる。
@@ -889,7 +893,8 @@ export async function setThumbnailRevision(
   const result = await db
     .prepare(
       `UPDATE sketches SET thumbnail_revision = ?, thumbnail_layout = ?
-        WHERE id = ? AND owner_id = ? AND current_revision = ?`
+        WHERE id = ? AND owner_id = ? AND current_revision = ?
+          AND gist_deleted_at IS NULL`
     )
     .bind(
       revision,
@@ -907,7 +912,7 @@ export async function setThumbnailRevision(
  * 動くサムネイル (#268 / ADR 0042) が撮れた版を記す。
  *
  * 条件は静止画 (`setThumbnailRevision`) と同じ — 持ち主だけ・**その版がまだ配信中の
- * ときだけ** (#215)。加えて公開作品だけに書く: 受け取りの口が確かめた後に限定公開へ
+ * ときだけ** (#215)・凍結していない作品だけ (#248)。加えて公開作品だけに書く: 受け取りの口が確かめた後に限定公開へ
  * 変えられていたら、一覧に出ない作品のために動画を指さない。
  *
  * 書けなければ false。`updated_at` は動かさない (静止画と同じ理由)。
@@ -922,7 +927,7 @@ export async function setMotionThumbnail(
     .prepare(
       `UPDATE sketches SET motion_thumbnail = ?
         WHERE id = ? AND owner_id = ? AND current_revision = ?
-          AND visibility = 'public'`
+          AND gist_deleted_at IS NULL AND visibility = 'public'`
     )
     .bind(formatMotionRef(ref), id, ownerId, ref.revision)
     .run();

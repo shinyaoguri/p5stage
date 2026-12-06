@@ -88,7 +88,20 @@ function thumbnailRevision(): string | null {
   return row.thumbnail_revision;
 }
 
+/** 受け取りの口が確かめた後に、凍結 (ADR 0026) が着地した (#248)。 */
+function freeze(): void {
+  sqlite
+    .prepare("UPDATE sketches SET gist_deleted_at = 1 WHERE id = ?")
+    .run(SKETCH);
+}
+
 describe("setThumbnailRevision", () => {
+  it("確かめた後に凍結されていたら記さない (#248)", async () => {
+    freeze();
+    expect(await setThumbnailRevision(db, SKETCH, OWNER, REV1)).toBe(false);
+    expect(thumbnailRevision()).toBeNull();
+  });
+
   it("今の版の絵なら記す", async () => {
     expect(await setThumbnailRevision(db, SKETCH, OWNER, REV1)).toBe(true);
     expect(thumbnailRevision()).toBe(REV1);
@@ -176,6 +189,14 @@ describe("setMotionThumbnail (ADR 0042)", () => {
 
   it("版が進んでいたら古い版を記さない (#215 と同じ条件)", async () => {
     await setCurrentRevision(db, SKETCH, REV2, null, 1);
+    expect(await setMotionThumbnail(db, SKETCH, OWNER, motion(REV1))).toBe(
+      false
+    );
+    expect((await getSketch(db, SKETCH))?.motionThumbnail).toBeNull();
+  });
+
+  it("確かめた後に凍結されていたら記さない (#248)", async () => {
+    freeze();
     expect(await setMotionThumbnail(db, SKETCH, OWNER, motion(REV1))).toBe(
       false
     );
