@@ -1,0 +1,45 @@
+/**
+ * 作品名を Gist の見出しへ写す (#303 / ADR 0046)。
+ *
+ * gist.github.com の見出しはタイトルファイル (`!<作品名>.md`) なので、作品名を変えたら
+ * 保存を待たずに書き換える。保存の口はコードを変えたときしか走らないので、名前だけを
+ * 変えると古い見出しが残り続けるため。
+ */
+
+import { fetchGist, updateGist, type GistRevision } from "../github/gist";
+
+import { buildTitleFiles, gistDescription } from "./gist-payload";
+
+export interface WriteGistTitleOptions {
+  /** GitHub API の宛先 (`origins.ts`)。 */
+  readonly apiOrigin: string;
+  readonly token: string;
+  readonly gistId: string;
+  /** 今の作品名 (D1)。 */
+  readonly title: string;
+}
+
+/**
+ * Gist のタイトルファイルと description を今の作品名に揃える。
+ *
+ * 今の Gist を読んでから書く。消す対象 (今の名前でないタイトルファイル) と、上書きしない
+ * 対象 (同じ名前の作者のファイル) は Gist の今の中身からしか分からない — 保存の口と同じ
+ * 理由で、前の作品名を D1 に持たない。送るのはタイトルファイルと description だけで、
+ * 作者のファイルには触れない (PATCH は送らなかったファイルを残す)。
+ */
+export async function writeGistTitle(
+  options: WriteGistTitleOptions
+): Promise<GistRevision> {
+  const current = await fetchGist(
+    options.apiOrigin,
+    options.token,
+    options.gistId
+  );
+  return updateGist({
+    apiOrigin: options.apiOrigin,
+    token: options.token,
+    gistId: options.gistId,
+    files: buildTitleFiles(current, options.title),
+    description: gistDescription(options.title),
+  });
+}

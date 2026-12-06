@@ -168,13 +168,60 @@ export function buildGistFiles(
   const license = options.license ?? null;
   if (license !== null) payload[LICENSE_FILE] = { content: license };
 
-  const titleFile = titleFileName(options.title);
-  if (!(titleFile in payload)) {
-    payload[titleFile] = { content: titleFileContent(options.title) };
-  }
-  for (const name of options.previousTitleFiles ?? []) {
-    if (!(name in payload)) payload[name] = null;
-  }
+  return {
+    ...payload,
+    ...titleFileEntries(
+      options.title,
+      // 消す (null を送る) 作者のファイルは名前を空ける。
+      Object.keys(payload).filter((name) => payload[name] !== null),
+      options.previousTitleFiles ?? []
+    ),
+  };
+}
 
-  return payload;
+/**
+ * タイトルファイルの書き込みと、古いタイトルファイルの削除 (#303 / ADR 0046)。
+ *
+ * `taken` は作者のファイルなど、Gist に今ある (または同じ要求で書く) タイトルファイル
+ * 以外の名前。**今の作品名のファイル名がそこにあれば書かない** — 取り込んだ Gist に
+ * 印の無い `!<作品名>.md` があったとき、作者のファイルを上書きしないため。
+ * `previousTitleFiles` (`GistContent.titleFiles`) のうち今の名前でないものは `null` で消す。
+ */
+function titleFileEntries(
+  title: string,
+  taken: readonly string[],
+  previousTitleFiles: readonly string[]
+): Record<string, { content: string } | null> {
+  const entries: Record<string, { content: string } | null> = {};
+  const current = titleFileName(title);
+  if (!taken.includes(current)) {
+    entries[current] = { content: titleFileContent(title) };
+  }
+  for (const name of previousTitleFiles) {
+    if (name !== current && !taken.includes(name)) entries[name] = null;
+  }
+  return entries;
+}
+
+/**
+ * 作品名だけを変えたときに送るファイル (#303)。作者のファイルには触れない。
+ *
+ * 保存 (`buildGistFiles`) を待たずに見出しを新しい名前にするための口
+ * (`api/sketches/[id]/gist-title.ts`) が使う。PATCH は送らなかったファイルを残すので、
+ * 送るのはタイトルファイルの分だけで足りる。中身を読めなかった作者のファイル
+ * (`truncated`) とも名前を重ねない。
+ */
+export function buildTitleFiles(
+  content: {
+    readonly files: SketchFiles;
+    readonly truncated: readonly string[];
+    readonly titleFiles: readonly string[];
+  },
+  title: string
+): GistFilePayload {
+  return titleFileEntries(
+    title,
+    [...Object.keys(content.files), ...content.truncated],
+    content.titleFiles
+  );
 }

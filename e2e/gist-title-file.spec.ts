@@ -5,7 +5,8 @@
  * p5stage は保存のたびに `!<作品名>.md` を書く。タイトルファイルは Gist にしか
  * 現れない (エディタのファイル一覧には出ない) ので、偽 GitHub を直接読んで確かめる。
  * 改名の後始末 (古いタイトルファイルを消す) は、PATCH が送らなかったファイルを残す
- * 偽 GitHub の意味論と合わせて初めて確かめられる。
+ * 偽 GitHub の意味論と合わせて初めて確かめられる。作品名を変えただけでも (中身の保存が
+ * 走らなくても) 見出しは替わる — 名前の書き戻しが続けて Gist に書く。
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -17,6 +18,7 @@ import {
   openEditor,
   readGistFiles,
   saveAgain,
+  saveButton,
   saveNewSketch,
   setProjectName,
   typeIntoEditor,
@@ -71,7 +73,7 @@ test.describe("Gist のタイトルファイル", () => {
     );
   });
 
-  test("改名して保存すると、古いタイトルファイルが消えて新しい名前に替わる", async ({
+  test("作品名を変えるだけで、保存しなくても Gist の見出しが新しい名前に替わる", async ({
     page,
   }) => {
     await openEditor(page);
@@ -79,13 +81,38 @@ test.describe("Gist のタイトルファイル", () => {
     const id = await saveNewSketch(page, "E2E 旧い名前", "unlisted");
     expect(await gistFileNames(page, id)).toContain("!E2E 旧い名前.md");
 
+    // コードには触れない。中身の保存は走らないので、見出しを揃えるのは名前の書き戻し。
     await setProjectName(page, "E2E 新しい名前");
     await waitForTitle(page, id, "E2E 新しい名前");
+
+    await expect
+      .poll(() => gistFileNames(page, id), {
+        message: "Gist のタイトルファイルが新しい名前に替わっていません",
+      })
+      .toContain("!E2E 新しい名前.md");
+    const names = await gistFileNames(page, id);
+    expect(names).not.toContain("!E2E 旧い名前.md");
+    // 作者のファイルには触れない。
+    expect(names).toEqual(
+      expect.arrayContaining(["index.html", "sketch.js", "style.css"])
+    );
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+  });
+
+  test("改名してからコードを保存しても、古いタイトルファイルは残らない", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "E2E 保存前の名前", "unlisted");
+
+    await setProjectName(page, "E2E 保存後の名前");
+    await waitForTitle(page, id, "E2E 保存後の名前");
     await typeIntoEditor(page, "function setup() { createCanvas(10, 10); }");
     await saveAgain(page);
 
     const names = await gistFileNames(page, id);
-    expect(names).toContain("!E2E 新しい名前.md");
-    expect(names).not.toContain("!E2E 旧い名前.md");
+    expect(names).toContain("!E2E 保存後の名前.md");
+    expect(names).not.toContain("!E2E 保存前の名前.md");
   });
 });
