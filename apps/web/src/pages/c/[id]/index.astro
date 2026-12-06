@@ -500,6 +500,15 @@ const memberGroups = [
     );
     if (list) startWithdrawButtons(list, classId);
   }
+
+  /*
+   * フォームに手当てが付いた印 (#285)。どのフォームも送ると `location.reload()` で
+   * 描き直すので、読み込み直後・このスクリプトが走る前に「足す」を押すと、手当ての
+   * 無いネイティブ送信になって入力が消える。E2E はこの印を待ってから触る。
+   */
+  document
+    .querySelector<HTMLElement>("main[data-class-id]")
+    ?.setAttribute("data-forms-ready", "");
 </script>
 
 <style>
