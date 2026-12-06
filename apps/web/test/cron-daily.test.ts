@@ -1,0 +1,115 @@
+/**
+ * 日次の Cron の並べ方 (#216)。前の仕事が投げても後ろが走ること、順序の縛り
+ * (バックフィルが済むまで後段を走らせない) が残ることを確かめる。
+ */
+
+import { describe, expect, it } from "vitest";
+
+import { type DailyJobs, runDailyJobs } from "../src/lib/cron/daily";
+
+type JobName = keyof DailyJobs;
+
+const ORDER: readonly JobName[] = [
+  "recordDailyStats",
+  "foldViews",
+  "sweepLiveLeftovers",
+  "refreshTrendingScores",
+  "sweepDeletedSketches",
+  "runAssetGc",
+  "runRevisionBackfill",
+  "runOrphanGistGc",
+  "runThumbnailGc",
+];
+
+/**
+ * 走った順を記録する偽物の仕事。`failing` に挙げた仕事は投げる。
+ * バックフィルの進み具合は既定で「済んだ」。
+ */
+function fakeJobs(
+  options: {
+    failing?: readonly JobName[];
+    assetBackfillDone?: boolean;
+    revisionBackfillDone?: boolean;
+  } = {}
+) {
+  const ran: JobName[] = [];
+  const job =
+    <T>(name: JobName, value: T) =>
+    (): Promise<T> => {
+      ran.push(name);
+      if (options.failing?.includes(name) === true) {
+        return Promise.reject(new Error(`${name} failed`));
+      }
+      return Promise.resolve(value);
+    };
+  const jobs: DailyJobs = {
+    recordDailyStats: job("recordDailyStats", undefined),
+    foldViews: job("foldViews", undefined),
+    sweepLiveLeftovers: job("sweepLiveLeftovers", undefined),
+    refreshTrendingScores: job("refreshTrendingScores", undefined),
+    sweepDeletedSketches: job("sweepDeletedSketches", undefined),
+    runAssetGc: job("runAssetGc", {
+      backfillDone: options.assetBackfillDone ?? true,
+    }),
+    runRevisionBackfill: job("runRevisionBackfill", {
+      done: options.revisionBackfillDone ?? true,
+    }),
+    runOrphanGistGc: job("runOrphanGistGc", undefined),
+    runThumbnailGc: job("runThumbnailGc", undefined),
+  };
+  return { jobs, ran };
+}
+
+describe("runDailyJobs", () => {
+  it("すべて済めば、書いた順に 9 つ走らせる", async () => {
+    const { jobs, ran } = fakeJobs();
+    const failures: string[] = [];
+    await runDailyJobs(jobs, (label) => failures.push(label));
+    expect(ran).toEqual(ORDER);
+    expect(failures).toEqual([]);
+  });
+
+  it("途中の仕事が投げても、後ろの仕事は走る", async () => {
+    // R2 の一時的な失敗で消し残しの掃除が投げた日も、回収は止まらない。
+    const { jobs, ran } = fakeJobs({
+      failing: ["sweepLiveLeftovers", "sweepDeletedSketches"],
+    });
+    const failures: string[] = [];
+    await expect(
+      runDailyJobs(jobs, (label) => failures.push(label))
+    ).resolves.toBeUndefined();
+    expect(ran).toEqual(ORDER);
+    expect(failures).toEqual(["live-leftovers", "deleted-sketches"]);
+  });
+
+  it("孤児 blob の回収が投げたら、後段のバックフィルは走らせず、サムネイルの回収は走らせる", async () => {
+    const { jobs, ran } = fakeJobs({ failing: ["runAssetGc"] });
+    const failures: string[] = [];
+    await runDailyJobs(jobs, (label) => failures.push(label));
+    expect(ran).not.toContain("runRevisionBackfill");
+    expect(ran).not.toContain("runOrphanGistGc");
+    expect(ran.at(-1)).toBe("runThumbnailGc");
+    expect(failures).toEqual(["asset-gc"]);
+  });
+
+  it("リビジョン台帳のバックフィルが投げたら、孤児の Gist の回収は走らせない", async () => {
+    const { jobs, ran } = fakeJobs({ failing: ["runRevisionBackfill"] });
+    await runDailyJobs(jobs, () => {});
+    expect(ran).not.toContain("runOrphanGistGc");
+    expect(ran.at(-1)).toBe("runThumbnailGc");
+  });
+
+  it("参照台帳のバックフィルが済んでいなければ、後段を走らせない", async () => {
+    const { jobs, ran } = fakeJobs({ assetBackfillDone: false });
+    await runDailyJobs(jobs, () => {});
+    expect(ran).not.toContain("runRevisionBackfill");
+    expect(ran).not.toContain("runOrphanGistGc");
+  });
+
+  it("リビジョン台帳のバックフィルが済んでいなければ、孤児の Gist の回収を走らせない", async () => {
+    const { jobs, ran } = fakeJobs({ revisionBackfillDone: false });
+    await runDailyJobs(jobs, () => {});
+    expect(ran).toContain("runRevisionBackfill");
+    expect(ran).not.toContain("runOrphanGistGc");
+  });
+});

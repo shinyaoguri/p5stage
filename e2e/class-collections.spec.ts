@@ -41,6 +41,17 @@ function collection(page: Page, title: string): Locator {
   });
 }
 
+/**
+ * クラスのページのフォームに手当てが付くまで待つ (#285)。
+ *
+ * フォームを送るとページは `location.reload()` で描き直す。描き直した直後は見出しが
+ * 見えていても、手当てを付けるスクリプトがまだ走っていないことがあり、そこで送ると
+ * ネイティブ送信になって入力が消える (続けて 2 つ足すところでたまに落ちていた)。
+ */
+async function formsReady(page: Page): Promise<void> {
+  await expect(page.locator("main[data-forms-ready]")).toHaveCount(1);
+}
+
 /** 教員がコレクションを末尾に足す。足したコレクションが描き直されるまで待つ。 */
 async function addCollection(
   page: Page,
@@ -51,6 +62,7 @@ async function addCollection(
     draft?: boolean;
   }
 ): Promise<void> {
+  await formsReady(page);
   const panel = page.locator("#collection-create");
   await panel.locator("summary").click();
   await panel.getByLabel("タイトル").fill(fields.title);
@@ -69,6 +81,7 @@ async function addCollection(
 
 /** コレクションの「作品を提出」/「例を置く」の欄を開く。 */
 async function openSubmit(target: Locator): Promise<Locator> {
+  await formsReady(target.page());
   const panel = target.locator("[data-submit]");
   await panel.locator("summary").click();
   return panel;

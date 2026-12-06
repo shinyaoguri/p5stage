@@ -128,6 +128,11 @@ npx playwright install chromium
 ビルドしてから `wrangler dev` で立て、オリジンは `--var` で渡すので `.dev.vars` は要らない。
 ポートは開発サーバ (4321 / 8788) と分けてあり (8790 / 8791)、開発サーバを止めずに回せる。
 
+E2E のポートは全 worktree で共通なので、**同時に回せるのは 1 つの worktree だけ** (#278)。
+回している間は git の共通ディレクトリに `p5stage-e2e.lock` を持ち、別の worktree が
+始めると終わるまで待つ (最長 30 分)。落ちた実行が残したロックは、持ち主のプロセスが
+居なければ次の実行が取り直す。手で消すなら `rm "$(git rev-parse --git-common-dir)/p5stage-e2e.lock"`。
+
 | コマンド | 内容 |
 |---|---|
 | `npm run test:e2e` | 全件 |
