@@ -6,7 +6,24 @@
 ## デプロイの流れ
 
 main への push で GitHub Actions が Cloudflare Workers へデプロイする。PR では
-`wrangler versions upload` で確認用 URL を発行し、PR にコメントする。
+`verify` ジョブの終盤で両 Worker を `wrangler versions upload` し (本番のトラフィックは
+切り替えない)、結果を PR にコメントする。
+
+**URL が出るのは preview (実行環境) だけで、web (本体) には出ない。** `p5stage-web` は
+ライブ同期の Durable Object を持ち、Cloudflare は Durable Object を実装した Worker に
+プレビュー URL を発行しない (ADR 0017 の申し送り。`preview_urls: true` を書いても出ない)。
+web のアップロードはそれでも走らせ、本番デプロイが壊れる予兆をここで拾う。PR での
+確認は次のとおり。
+
+- 見た目: `e2e` ジョブが撮って PR に貼る画面の証跡 (Gyazo)
+- 動き: 手元の `npm run dev`
+- preview の URL: 上がったことの確認用。単独で開いても本体の iframe から読まれる前提の
+  プレースホルダが出るだけ
+
+新しい Durable Object を足す PR では、web のアップロードが code 10211 で通らない
+(Durable Object のクラスの作成・削除・改名は `versions upload` で適用できない)。
+この失敗だけは CI を落とさず、PR のコメントで知らせる。main へのマージ後の
+`wrangler deploy` が適用する。
 
 必要な設定 (未設定の間はデプロイ / プレビューをスキップする。CI は落とさない)。
 
@@ -18,7 +35,9 @@ main への push で GitHub Actions が Cloudflare Workers へデプロイする
 
 PR プレビューは `--preview-alias pr-<番号>` で PR ごとに固定の URL を使い、
 `--var` で両者のオリジンを互いのプレビュー URL に差し替える。本番オリジンのままだと
-実行 iframe が `frame-ancestors` に弾かれて動かないため (ADR 0007)。
+実行 iframe が `frame-ancestors` に弾かれて動かないため (ADR 0007)。web の
+プレビュー URL は上のとおり実在しないので、preview に渡す `PUBLIC_WEB_ORIGIN` は
+組み立てただけの名前で、そこから本体を開くことはできない。
 
 プレビュー URL は Cloudflare 側でオプトインが要る。独自ドメインを `routes` で宣言すると
 `workers_dev` が false と推論され、既定ではプレビュー URL も発行されないので、
