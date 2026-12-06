@@ -14,6 +14,7 @@ import { env } from "cloudflare:workers";
 
 import { recordDailyStats } from "./lib/admin/store";
 import { runAssetGc } from "./lib/assets/gc";
+import { runDailyJobs } from "./lib/cron/daily";
 import { sweepLiveLeftovers } from "./lib/live/sweep";
 import { runOrphanGistGc } from "./lib/sketches/orphan-gists";
 import { sweepDeletedSketches } from "./lib/sketches/purge";
@@ -35,6 +36,10 @@ export default {
 
   /**
    * 定期実行。今のところ 9 つ。
+   *
+   * **どの仕事も、投げても後ろを止めない** (#216)。仕事ごとに失敗を握ってログに残し、
+   * 次へ進む (`lib/cron/daily.ts`)。下の順序の縛り (3 は 2 の、4 は 3 の後) は残し、
+   * 前段が投げた起動では「済んでいない」と読んで後段を走らせない。
    *
    * `waitUntil` に預けず待つのは、Cron の実行時間そのものがこの仕事の長さでよいため。
    * 途中で切れても次の起動が続きから拾う (進捗はどちらも D1 に持つ)。
@@ -84,36 +89,24 @@ export default {
    * 7 の「6 のすぐ後」を崩さないよう 7 の次にする。失敗は 6 と同じく外へ漏らさない。
    */
   async scheduled() {
-    // 記録が書けなくても回収は止めない。回収が遅れると実体が溜まり続けるが、
-    // 記録が 1 日欠けても推移の表に穴が開くだけ (migration が未適用のまま
-    // デプロイされた場合などに起きる — ci.yml の D1 適用は失敗を警告に留める)。
-    try {
-      await recordDailyStats(env.DB, Date.now());
-    } catch (error) {
-      console.error("日次スナップショットを書けませんでした", error);
-    }
-    // 閲覧数の集計も、自分の失敗を外へ漏らさない。数が 1 日遅れるだけで、次の起動が
-    // 同じ日をやり直す。後ろの回収はどれも投げうるので、その前に済ませておく (#216)。
-    try {
-      await runViewFold(Date.now());
-    } catch (error) {
-      console.error("閲覧数を畳めませんでした", error);
-    }
-    await sweepLiveLeftovers();
-    // 人気順のスコアも、自分の失敗を外へ漏らさない。並びが 1 日古いままになるだけで、
-    // 次の起動が今の数から計算し直す。
-    try {
-      const report = await refreshTrendingScores(env.DB, Date.now());
-      console.log(`trending ${JSON.stringify(report)}`);
-    } catch (error) {
-      console.error("人気順のスコアを計算できませんでした", error);
-    }
-    await sweepDeletedSketches();
-    const report = await runAssetGc(Date.now());
-    if (report.backfillDone) {
-      const revisions = await runRevisionBackfill();
-      if (revisions.done) await runOrphanGistGc(Date.now());
-    }
-    await runThumbnailGc(Date.now());
+    // 仕事ごとに失敗を握り、前の仕事の不調で後ろを止めない (#216、`lib/cron/daily.ts`)。
+    // 記録 (0)・集計 (6)・スコア (8) が書けなくても回収は止めない。回収が遅れると
+    // 実体が溜まり続けるが、記録が 1 日欠けても推移の表に穴が開くだけ (migration が
+    // 未適用のままデプロイされた場合などに起きる — ci.yml の D1 適用は失敗を警告に
+    // 留める)。閲覧数・スコアも 1 日遅れるだけで、次の起動がやり直す。
+    await runDailyJobs({
+      recordDailyStats: () => recordDailyStats(env.DB, Date.now()),
+      foldViews: () => runViewFold(Date.now()),
+      sweepLiveLeftovers: () => sweepLiveLeftovers(),
+      refreshTrendingScores: async () => {
+        const report = await refreshTrendingScores(env.DB, Date.now());
+        console.log(`trending ${JSON.stringify(report)}`);
+      },
+      sweepDeletedSketches: () => sweepDeletedSketches(),
+      runAssetGc: () => runAssetGc(Date.now()),
+      runRevisionBackfill: () => runRevisionBackfill(),
+      runOrphanGistGc: () => runOrphanGistGc(Date.now()),
+      runThumbnailGc: () => runThumbnailGc(Date.now()),
+    });
   },
 } satisfies ExportedHandler<Env>;
