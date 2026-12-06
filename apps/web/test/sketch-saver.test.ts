@@ -362,3 +362,107 @@ describe("Gist が消えて凍結したとき (ADR 0026)", () => {
     expect(saver.state.status).toBe("saved");
   });
 });
+
+describe("利用規約への同意が要ると断られたとき (#290)", () => {
+  const termsRequired = () =>
+    Response.json(
+      {
+        error: "terms_required",
+        message: "利用規約への同意が必要です",
+        version: "2027-01-15",
+      },
+      { status: 403 }
+    );
+
+  function createTermsSaver(sketchId: string | null): {
+    saver: SketchSaver;
+    asked: string[];
+  } {
+    const asked: string[] = [];
+    const saver = new SketchSaver({
+      getFiles: () => FILES,
+      onState: () => {},
+      onTermsRequired: (version) => asked.push(version),
+      sketchId,
+    });
+    return { saver, asked };
+  }
+
+  it("初回の保存 (器を作る) で断られたら、版を知らせて error にする", async () => {
+    const calls = stubApi({ create: termsRequired });
+    const { saver, asked } = createTermsSaver(null);
+
+    await saver.saveNow({ title: "波紋", visibility: "public" });
+
+    expect(asked).toEqual(["2027-01-15"]);
+    expect(saver.state.status).toBe("error");
+    expect(saver.state.message).toBe("利用規約への同意が必要です");
+    // 器ができていないので中身は送らない。送れなかった変更は残る。
+    expect(calls.map((call) => call.method)).toEqual(["POST"]);
+    expect(saver.hasUnsentChanges).toBe(true);
+  });
+
+  it("保存済みの作品への書き込みで断られても、版を知らせて error にする", async () => {
+    stubApi({ put: termsRequired });
+    const { saver, asked } = createTermsSaver("SKETCH0000000000");
+    saver.adopt("SKETCH0000000000", GIST);
+    saver.markDirty();
+
+    await saver.saveNow();
+
+    expect(asked).toEqual(["2027-01-15"]);
+    expect(saver.state.status).toBe("error");
+    expect(saver.hasUnsentChanges).toBe(true);
+    // 凍結とは別物。同意すれば同じ作品へ保存を続けられる。
+    expect(saver.frozen).toBe(false);
+  });
+
+  it("断られた後は自動保存を送らず、明示の保存でやり直せる", async () => {
+    let refuse = true;
+    const calls = stubApi({
+      put: () => (refuse ? termsRequired() : Response.json({ gist: GIST })),
+    });
+    const { saver, asked } = createTermsSaver("SKETCH0000000000");
+    saver.adopt("SKETCH0000000000", GIST);
+    saver.markDirty();
+    await saver.saveNow();
+
+    // 実行のたびに断られに行って、ダイアログを出し直させない。
+    saver.markDirty();
+    saver.scheduleSave();
+    await vi.runAllTimersAsync();
+    expect(calls).toHaveLength(1);
+    expect(asked).toHaveLength(1);
+
+    // 同意した後のやり直し。
+    refuse = false;
+    await saver.saveNow();
+    expect(calls).toHaveLength(2);
+    expect(saver.state.status).toBe("saved");
+
+    // やり直しが通ったら、自動保存も戻る。
+    saver.markDirty();
+    saver.scheduleSave();
+    await vi.runAllTimersAsync();
+    expect(calls).toHaveLength(3);
+  });
+
+  it("版の無い terms_required は、ふつうの失敗として扱う", async () => {
+    stubApi({
+      put: () =>
+        Response.json(
+          { error: "terms_required", message: "利用規約への同意が必要です" },
+          { status: 403 }
+        ),
+    });
+    const { saver, asked } = createTermsSaver("SKETCH0000000000");
+    saver.adopt("SKETCH0000000000", GIST);
+    saver.markDirty();
+
+    await saver.saveNow();
+
+    // 何の版に同意するか分からないので尋ねない。
+    expect(asked).toEqual([]);
+    expect(saver.state.status).toBe("error");
+  });
+});

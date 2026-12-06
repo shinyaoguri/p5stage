@@ -148,6 +148,8 @@ const presencePingMs = presenceTiming(
   import { InteractMode } from "../scripts/editor/interact-mode";
   import { SplitView, type Layout } from "../scripts/editor/split-view";
   import { isRunShortcut } from "../scripts/editor/run-shortcut";
+  import { confirmTerms } from "../scripts/legal/terms-dialog";
+  import { retryAfterTerms } from "../scripts/legal/terms-required";
   import { PreviewHost } from "../scripts/preview-host";
   import { AdoptPanel } from "../scripts/sketch/adopt-panel";
   import { adoptGist, GistAdoptError } from "../scripts/sketch/gist-adopt";
@@ -633,6 +635,27 @@ const presencePingMs = presenceTiming(
       // 保存の途中で凍結と分かった。表示を凍結へ切り替える (開いた時点で分かる
       // 場合は下の `freezeEditor` を直接呼ぶ)。
       onFrozen: () => showFrozen(),
+      /*
+       * 利用規約への同意が要ると断られた (#290)。保存の状態はもう「利用規約への同意が
+       * 必要です」の error になっている。同意してもらえたら同じ保存をやり直す。
+       *
+       * 器がまだ無い (初回の) 保存なら、名前と公開範囲を付け直して送る — 保存ボタンが
+       * 束ねるのと同じ値 (画面上部の名前と、設定の公開範囲)。やめたら error のまま
+       * にしておき、次に保存を押したときにもう一度尋ねる。
+       */
+      onTermsRequired: (version) => {
+        void confirmTerms(version).then((accepted) => {
+          if (!accepted) return;
+          void saver.saveNow(
+            saver.state.sketchId === null
+              ? {
+                  title: projectBar.name,
+                  visibility: settings.defaultVisibility,
+                }
+              : null
+          );
+        });
+      },
       onCreated: (id) => {
         showSketchIdInUrl(id);
         // 新規の 1 枚は、この作品の下書きへ移る (#168)。往復の間に書き替えた分が
@@ -920,14 +943,19 @@ const presencePingMs = presenceTiming(
      */
     const adoptPanel = new AdoptPanel(adoptHost, {
       onAdopt: async (ref) => {
-        let adopted;
-        try {
-          adopted = await adoptGist(ref);
-        } catch (error) {
-          return error instanceof GistAdoptError
-            ? error.message
-            : "取り込めませんでした";
-        }
+        // 利用規約への同意が要ると断られたら、同意を尋ねてから一度だけやり直す (#290)。
+        const adopted = await retryAfterTerms(
+          () =>
+            adoptGist(ref).catch((error: unknown) =>
+              error instanceof GistAdoptError
+                ? error
+                : new GistAdoptError("取り込めませんでした")
+            ),
+          (result) =>
+            result instanceof GistAdoptError ? result.termsVersion : null,
+          confirmTerms
+        );
+        if (adopted instanceof GistAdoptError) return adopted.message;
 
         editor.setFiles(adopted.files, preferredActiveFile(adopted.files));
         // 取り込んだ作品のアセットに入れ替える (開いたままなら見えている一覧が

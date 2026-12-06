@@ -5,29 +5,45 @@
  * 持つのは**失敗をその人の次の一手に変えること** (`gist-adopt.ts` と同じ役)。
  */
 
+import { readFailureResponse } from "../legal/terms-required";
+
 /** フォークできなかった理由。利用者に見せる文言にする。 */
 export class ForkError extends Error {
-  constructor(message: string) {
+  /** API のエラーの種類。通信の失敗など、応答が無いときは null。 */
+  readonly code: string | null;
+  /**
+   * 利用規約への同意が要ると断られたときの、同意を求めている版 (#290)。
+   * 同意してもらえれば、同じフォークをやり直せる。
+   */
+  readonly termsVersion: string | null;
+
+  constructor(
+    message: string,
+    detail: {
+      readonly code?: string | null;
+      readonly termsVersion?: string | null;
+    } = {}
+  ) {
     super(message);
     this.name = "ForkError";
+    this.code = detail.code ?? null;
+    this.termsVersion = detail.termsVersion ?? null;
   }
 }
 
 interface ForkResponse {
   readonly sketch?: { readonly id?: string };
-  readonly message?: string;
 }
 
-/** 失敗の応答を、その人が次に何をすればいいか分かる文言にする。 */
-async function describeFailure(response: Response): Promise<string> {
-  const body = (await response.json().catch(() => ({}))) as ForkResponse;
-  if (typeof body.message === "string" && body.message !== "") {
-    return body.message;
-  }
-  if (response.status === 401) {
-    return "派生させるにはログインが必要です";
-  }
-  return `派生を作れませんでした (${response.status})`;
+/** 失敗の応答を、その人が次に何をすればいいか分かる理由にする。 */
+async function describeFailure(response: Response): Promise<ForkError> {
+  const failure = await readFailureResponse(response);
+  const message =
+    failure.message ??
+    (response.status === 401
+      ? "派生させるにはログインが必要です"
+      : `派生を作れませんでした (${response.status})`);
+  return new ForkError(message, failure);
 }
 
 /**
@@ -47,7 +63,7 @@ export async function forkSketch(sketchId: string): Promise<string> {
     throw new ForkError("派生を作れませんでした。接続を確認してください");
   }
 
-  if (!response.ok) throw new ForkError(await describeFailure(response));
+  if (!response.ok) throw await describeFailure(response);
 
   const body = (await response.json()) as ForkResponse;
   const id = body.sketch?.id;

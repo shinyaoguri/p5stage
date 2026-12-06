@@ -10,14 +10,20 @@
  *   (ヘッダーのログイン欄と同じ制約)。ログインの有無で変わる導線は置かない
  * - スタジオへの導線は載せない。招待制で、未ログインの訪問者には入口が要らない
  *   (所属者はアカウントメニューから入る)。外から見られるスタジオ (#283) が入ったら見直す
- * - 利用規約・プライバシーポリシーは、ページができるまで載せない (#290)。
- *   **存在しないページへはリンクしない**
+ * - 利用規約・プライバシーポリシーは、**版があるときだけ**載せる (#290 / ADR 0045)。
+ *   版が無い (`null` = 未公開) 間はページ自体が 404 なので、**存在しないページへは
+ *   リンクしない**。版は閲覧者に依らず、デプロイ (と E2E の env) だけで決まる値なので、
+ *   共有キャッシュに載っても閲覧者ごとの違いにはならない
  */
+import { readPrivacyVersion, readTermsVersion } from "../lib/legal/config";
 import {
   SOURCE_CODE_URL,
   SOURCE_LICENSE,
   SOURCE_LICENSE_URL,
 } from "../lib/site/source";
+
+const termsVersion = readTermsVersion();
+const privacyVersion = readPrivacyVersion();
 ---
 
 <footer class="site-footer">
@@ -34,6 +40,16 @@ import {
     <nav class="site-footer-nav" aria-label="フッター">
       <a href="/explore">作品を見る</a>
       <a href="/edit">スケッチを作る</a>
+      {termsVersion !== null && (
+        <a id="site-footer-terms" href="/terms">
+          利用規約
+        </a>
+      )}
+      {privacyVersion !== null && (
+        <a id="site-footer-privacy" href="/privacy">
+          プライバシーポリシー
+        </a>
+      )}
     </nav>
 
     <div class="site-footer-meta">

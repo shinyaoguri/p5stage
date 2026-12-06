@@ -21,7 +21,7 @@ import {
   studentContext,
 } from "./class-helpers";
 import { FAKE_SECOND_VIEWER, FAKE_VIEWER } from "./fake-github/viewer";
-import { login, openEditor } from "./helpers";
+import { completeLogin, login, openEditor } from "./helpers";
 
 /** 形は正しいが、どこにも無いクラス ID と鍵。 */
 const MISSING_CLASS_ID = "NoSuchClass00000";
@@ -176,10 +176,11 @@ test.describe("招待 URL で参加する", () => {
       await expect(student.locator("main")).toContainText(FAKE_VIEWER.login);
 
       // 同意ダイアログを挟んでログインし、招待ページへ戻ってくる (#210)。
+      // 利用規約に未同意なら同意の画面も挟んでから戻る (#290)。
       await student.locator("#join-login").click();
-      await student
-        .locator("#join-login-consent .account-consent-proceed")
-        .click();
+      await completeLogin(student, () =>
+        student.locator("#join-login-consent .account-consent-proceed").click()
+      );
       await expect(student).toHaveURL(invitePath);
 
       // ログインしても、参加するまではクラスページは見えない。

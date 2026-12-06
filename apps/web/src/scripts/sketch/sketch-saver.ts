@@ -15,6 +15,8 @@
 
 import type { SketchFiles } from "@p5stage/shared";
 
+import { readFailureResponse } from "../legal/terms-required";
+
 /** 実行が続いている間、保存を待たせる時間。 */
 const AUTO_SAVE_DELAY_MS = 1500;
 
@@ -68,18 +70,26 @@ export interface SketchSaverOptions {
   onCreated?(sketchId: string): void;
   /** 保存しようとして、作品が凍結されていると分かった (ADR 0026)。 */
   onFrozen?(): void;
+  /**
+   * 保存しようとして、利用規約への同意が要ると断られた (#290)。`version` は同意を
+   * 求めている規約の版。
+   *
+   * 呼ぶ前に状態は `error` (理由は「利用規約への同意が必要です」) にしてある。同意して
+   * もらえたら、呼び出し側が `saveNow` でやり直す。それまで自動保存は止める (実行の
+   * たびに断られに行かない)。
+   */
+  onTermsRequired?(version: string): void;
 }
 
-interface ApiError {
-  readonly error?: string;
-  readonly message?: string;
-}
+/** 同意が要ると断られたが、応答に文言が無いときの理由。 */
+export const TERMS_REQUIRED_MESSAGE = "利用規約への同意が必要です";
 
 export class SketchSaver {
   readonly #getFiles: SketchSaverOptions["getFiles"];
   readonly #onState: SketchSaverOptions["onState"];
   readonly #onCreated: SketchSaverOptions["onCreated"];
   readonly #onFrozen: SketchSaverOptions["onFrozen"];
+  readonly #onTermsRequired: SketchSaverOptions["onTermsRequired"];
 
   #sketchId: string | null;
   #gist: SavedGist | null = null;
@@ -97,12 +107,20 @@ export class SketchSaver {
    * 飛んでいる保存の応答が、その間に切り替わった別の作品の状態を上書きしないため。
    */
   #generation = 0;
+  /**
+   * 利用規約への同意が要ると断られ、まだ明示の保存で試し直していない (#290)。
+   *
+   * 立っている間は自動保存を送らない。同意するまで何度送っても断られるだけで、
+   * 実行のたびに同意のダイアログが出直すことになる。下ろすのは `saveNow` だけ。
+   */
+  #termsBlocked = false;
 
   constructor(options: SketchSaverOptions) {
     this.#getFiles = options.getFiles;
     this.#onState = options.onState;
     this.#onCreated = options.onCreated;
     this.#onFrozen = options.onFrozen;
+    this.#onTermsRequired = options.onTermsRequired;
     this.#sketchId = options.sketchId ?? null;
   }
 
@@ -199,6 +217,7 @@ export class SketchSaver {
    */
   scheduleSave(): void {
     if (this.#status === "frozen") return;
+    if (this.#termsBlocked) return;
     if (this.#gist === null || !this.#dirty) return;
 
     if (this.#timer !== null) clearTimeout(this.#timer);
@@ -216,6 +235,8 @@ export class SketchSaver {
   saveNow(meta: SketchMeta | null = null): Promise<void> {
     this.#clearTimer();
     if (this.#status === "frozen") return Promise.resolve();
+    // 明示の保存は、同意が要ると断られた後でも送る (同意した後のやり直しもここを通る)。
+    this.#termsBlocked = false;
     // 変わっていないなら送らない。同じ内容のリビジョンは履歴を読みにくくする。
     if (!this.#dirty && this.#gist !== null) return Promise.resolve();
     return this.#save(meta);
@@ -298,6 +319,10 @@ export class SketchSaver {
           this.#onFrozen?.();
           return;
         }
+        if (failure.termsVersion !== null) {
+          this.#requireTerms(failure.message, failure.termsVersion);
+          return;
+        }
         this.#fail(failure.message);
         return;
       }
@@ -322,7 +347,12 @@ export class SketchSaver {
     });
 
     if (!response.ok) {
-      this.#fail((await describeFailure(response)).message);
+      const failure = await describeFailure(response);
+      if (failure.termsVersion !== null) {
+        this.#requireTerms(failure.message, failure.termsVersion);
+      } else {
+        this.#fail(failure.message);
+      }
       return null;
     }
 
@@ -333,6 +363,16 @@ export class SketchSaver {
       return null;
     }
     return id;
+  }
+
+  /**
+   * 利用規約への同意が要ると断られた (#290)。失敗として理由を出し、自動保存を止めてから
+   * 呼び出し側に知らせる (同意のダイアログを出すのはあちら)。
+   */
+  #requireTerms(message: string, version: string): void {
+    this.#termsBlocked = true;
+    this.#fail(message);
+    this.#onTermsRequired?.(version);
   }
 
   #fail(message: string): void {
@@ -352,19 +392,29 @@ export class SketchSaver {
 /**
  * 失敗の応答を、その人が次に何をすればいいか分かる文言にする。
  *
- * 種類 (`code`) も返す。凍結 (`gist_deleted`) は文言を出すだけでは済まず、保存の
- * 状態そのものが変わるため。
+ * 種類 (`code`) も返す。凍結 (`gist_deleted`) と規約への同意 (`terms_required` —
+ * `termsVersion`) は文言を出すだけでは済まず、保存の状態そのものが変わるため。
  */
-async function describeFailure(
-  response: Response
-): Promise<{ readonly code: string | null; readonly message: string }> {
-  const body = (await response.json().catch(() => ({}))) as ApiError;
-  const code = typeof body.error === "string" ? body.error : null;
-  if (typeof body.message === "string" && body.message !== "") {
-    return { code, message: body.message };
+async function describeFailure(response: Response): Promise<{
+  readonly code: string | null;
+  readonly message: string;
+  readonly termsVersion: string | null;
+}> {
+  const { code, message, termsVersion } = await readFailureResponse(response);
+  if (message !== null) return { code, message, termsVersion };
+  if (termsVersion !== null) {
+    return { code, message: TERMS_REQUIRED_MESSAGE, termsVersion };
   }
   if (response.status === 401) {
-    return { code, message: "ログインが切れました。ログインし直してください" };
+    return {
+      code,
+      message: "ログインが切れました。ログインし直してください",
+      termsVersion,
+    };
   }
-  return { code, message: `保存できませんでした (${response.status})` };
+  return {
+    code,
+    message: `保存できませんでした (${response.status})`,
+    termsVersion,
+  };
 }

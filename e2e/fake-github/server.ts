@@ -47,6 +47,8 @@ import {
   FOREIGN_ASSET_GIST_ID,
   FOREIGN_GIST_ID,
   FOREIGN_UNLISTED_GIST_ID,
+  freshViewerByLogin,
+  freshViewerByToken,
 } from "./viewer.ts";
 
 const port = Number(process.argv[2]);
@@ -108,6 +110,16 @@ function readCookie(req: IncomingMessage, name: string): string | null {
     if (key === name) return rest.join("=");
   }
   return null;
+}
+
+/**
+ * 認可画面への要求の cookie (`FAKE_LOGIN_COOKIE`) の値から、配るトークンを決める。
+ * cookie が無ければ 1 人目。知らない値なら null (書き間違いを黙って 1 人目にしない)。
+ */
+function tokenForLogin(login: string | null): string | null {
+  if (login === null || login === VIEWER.login) return ACCESS_TOKEN;
+  if (login === SECOND_VIEWER.login) return SECOND_ACCESS_TOKEN;
+  return freshViewerByLogin(login)?.token ?? null;
 }
 
 /** 発行済みの認可コード (使うと消える) → 交換で配るトークン。 */
@@ -292,7 +304,21 @@ function requester(
   const value = req.headers.authorization ?? "";
   if (value === `Bearer ${ACCESS_TOKEN}`) return VIEWER;
   if (value === `Bearer ${SECOND_ACCESS_TOKEN}`) return SECOND_VIEWER;
+  // 使い捨ての利用者 (#290)。トークンの形から人を引き直す (このサーバは覚えておかない)。
+  if (value.startsWith("Bearer ")) {
+    const fresh = freshViewerByToken(value.slice("Bearer ".length));
+    if (fresh !== null) return viewerBody(fresh);
+  }
   return null;
+}
+
+/** GitHub の応答の形 (snake_case) に移す。 */
+function viewerBody(viewer: {
+  readonly id: number;
+  readonly login: string;
+  readonly avatarUrl: string;
+}): { id: number; login: string; avatar_url: string } {
+  return { id: viewer.id, login: viewer.login, avatar_url: viewer.avatarUrl };
 }
 
 /** ファイルの更新を今の Gist に当てる (PATCH の意味論)。 */
@@ -501,22 +527,17 @@ const server = createServer((req, res) => {
         json(res, 400, { message: "redirect_uri is required" });
         return;
       }
-      // cookie で 2 人目を選べる (#201)。知らない値は書き間違いなので通さない。
+      // cookie で 2 人目 (#201) と使い捨ての利用者 (#290) を選べる。
+      // 知らない値は書き間違いなので通さない。
       const login = readCookie(req, FAKE_LOGIN_COOKIE);
-      if (
-        login !== null &&
-        login !== VIEWER.login &&
-        login !== SECOND_VIEWER.login
-      ) {
+      const token = tokenForLogin(login);
+      if (token === null) {
         json(res, 400, { message: `fake-github does not know ${login}` });
         return;
       }
       sequence += 1;
       const code = `e2e-code-${sequence}`;
-      authorizationCodes.set(
-        code,
-        login === SECOND_VIEWER.login ? SECOND_ACCESS_TOKEN : ACCESS_TOKEN
-      );
+      authorizationCodes.set(code, token);
 
       const back = new URL(redirectUri);
       back.searchParams.set("code", code);
@@ -548,15 +569,12 @@ const server = createServer((req, res) => {
     }
 
     if (path === "/user" && req.method === "GET") {
-      if (req.headers.authorization === `Bearer ${SECOND_ACCESS_TOKEN}`) {
-        json(res, 200, SECOND_VIEWER);
-        return;
-      }
       if (!hasCredentials(req)) {
         json(res, 401, { message: "Requires authentication" });
         return;
       }
-      json(res, 200, VIEWER);
+      // client credentials (`Basic`) で来ることは無いが、来たら 1 人目として答える。
+      json(res, 200, requester(req) ?? VIEWER);
       return;
     }
 

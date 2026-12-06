@@ -99,3 +99,15 @@
 .app-dialog-error:empty {
   display: none;
 }
+
+/* ダイアログの中のリンク (規約への同意 — #290)。暗い面に既定の青は沈むので、
+   文字の色のまま下線で見分ける。 */
+.app-dialog a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.terms-dialog-links {
+  margin: 0.75rem 0 0;
+}

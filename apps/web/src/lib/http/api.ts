@@ -5,6 +5,11 @@
  * だけで穴になる。ここを通す形に揃えて、書き忘れをレビューで見つけやすくする。
  */
 
+import { env } from "cloudflare:workers";
+
+import { readTermsVersion } from "../legal/config";
+import { pendingTermsVersion, termsRequiredBody } from "../legal/gate";
+import { hasAcceptedTerms } from "../legal/store";
 import { AuthConfigError, currentSession } from "../session/context";
 import type { ActiveSession } from "../session/store";
 
@@ -43,6 +48,31 @@ export async function requireSession(
     }
     throw error;
   }
+}
+
+/**
+ * 今の版の利用規約に同意していなければ、403 の応答を返す (#290 / ADR 0045)。
+ *
+ * **作品を生む・外へ出す書き込み** (作品の作成・保存・派生・Gist の取り込み・提出) の
+ * 口だけで、`requireSession` の直後に呼ぶ。閲覧・実行・いいね・メタデータの変更・
+ * 削除は止めない。規約の版が無い (未公開の) 間は D1 を引かずに常に通す。
+ *
+ * 本文は `{ error: "terms_required", message, version }`。`version` は同意を求めている
+ * 今の版で、エディタは同意のダイアログからこれを同意 API へ送り返す。
+ */
+export async function requireTermsAccepted(
+  session: ActiveSession
+): Promise<{ ok: true } | { response: Response }> {
+  const pending = await pendingTermsVersion(readTermsVersion(), (version) =>
+    hasAcceptedTerms(env.DB, session.user.id, version)
+  );
+  if (pending === null) return { ok: true };
+  return {
+    response: Response.json(termsRequiredBody(pending), {
+      status: 403,
+      headers: { "Cache-Control": "no-store" },
+    }),
+  };
 }
 
 /**

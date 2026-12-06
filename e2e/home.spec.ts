@@ -17,7 +17,7 @@
 
 import { expect, test, type Frame, type Page } from "@playwright/test";
 
-import { hasSketchCanvas } from "./helpers";
+import { completeLogin, hasSketchCanvas } from "./helpers";
 import { PREVIEW_ORIGIN } from "./origins";
 
 /** ヒーローの見本の器。状態は `data-state` に出る (scripts/ui/hero-stage.ts)。 */
@@ -278,7 +278,10 @@ test.describe("トップページの配り方", () => {
     ).toBeAttached();
     const header = page.locator("header.site-header");
     await header.getByRole("button", { name: "ログイン" }).click();
-    await page.locator("#login-consent .account-consent-proceed").click();
+    // 利用規約に未同意なら同意の画面を挟む (#290)。
+    await completeLogin(page, () =>
+      page.locator("#login-consent .account-consent-proceed").click()
+    );
 
     // 認可から戻る先はログインを始めたページ。ログイン後も紹介のまま。
     await expect(page).toHaveURL(/\/$/);

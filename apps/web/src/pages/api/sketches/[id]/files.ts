@@ -44,6 +44,7 @@ import {
   readJsonBody,
   rejectForeignOrigin,
   requireSession,
+  requireTermsAccepted,
 } from "../../../../lib/http/api";
 import {
   buildGistFiles,
@@ -255,6 +256,9 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+
+  const terms = await requireTermsAccepted(auth.session);
+  if ("response" in terms) return terms.response;
 
   const id = params.id ?? "";
   if (!isSketchId(id)) return notFound();

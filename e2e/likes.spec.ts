@@ -12,7 +12,12 @@
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { login, openEditor } from "./helpers";
+import {
+  acceptTermsWithoutScript,
+  completeLogin,
+  login,
+  openEditor,
+} from "./helpers";
 
 const LIKES_PATH = "/likes";
 
@@ -184,7 +189,8 @@ test.describe("いいねした作品の一覧", () => {
       "href",
       "/api/auth/login?next=%2Flikes"
     );
-    await proceed.click();
+    // 利用規約に未同意なら同意の画面を挟んでから戻る (#290)。
+    await completeLogin(page, () => proceed.click());
 
     await expect(page).toHaveURL(LIKES_PATH);
     await expect(page.locator("#likes-login-required")).toHaveCount(0);
@@ -258,9 +264,12 @@ test.describe("いいねした作品のページ送り (JS が無いとき)", ()
   }) => {
     // 画面からのログイン (同意のダイアログ) には JS が要るので、認可の口を直に踏む。
     // 偽 GitHub がそのまま認可を返し、戻り先 (next) のこのページに着く。
+    // 利用規約に未同意なら同意の画面を挟む (#290)。そこのボタンも JS で動くので、
+    // 同意の API を直に叩いて越える。
     await page.goto(
       `/api/auth/login?next=${encodeURIComponent(SEED_PAGE_PATH)}`
     );
+    await acceptTermsWithoutScript(page);
     await expect(page).toHaveURL(SEED_PAGE_PATH);
 
     await expect(cards(page)).toHaveCount(PAGE_SIZE);
