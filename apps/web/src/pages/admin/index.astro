@@ -244,7 +244,7 @@ const storageAlerts = storageRows.filter((row) => row.level !== "ok").length;
 const LEGEND_STEPS = [0.15, 0.4, 0.65, 0.9];
 ---
 
-<SiteLayout title="管理 | p5stage" noindex={true}>
+<SiteLayout title="管理 | p5stage" noindex={true} footer={false}>
   <main class="admin">
     <header class="admin-header">
       <h1>管理</h1>
@@ -993,13 +993,20 @@ const LEGEND_STEPS = [0.15, 0.4, 0.65, 0.9];
   }
 
   /* ---- 1 画面に収める (デスクトップ) ----
-     body を縦の flex にし、ヘッダーの残りを main が埋める。管理画面のときだけ当てる。 */
+     body を縦の flex にし、ヘッダーの残りを main が埋める。管理画面のときだけ当てる。
+     body の flex は SiteLayout が既に組んでいるので、ここでは高さを画面に留め、
+     本文の箱 (`.site-content`) を main が伸びられる縦の flex にする。 */
   @media (min-width: 64rem) and (min-height: 40rem) {
     :global(body:has(main.admin)) {
-      display: flex;
-      flex-direction: column;
       height: 100dvh;
       overflow: hidden;
+    }
+
+    :global(.site-content:has(> main.admin)) {
+      display: flex;
+      flex: 1 1 0;
+      flex-direction: column;
+      min-height: 0;
     }
 
     .admin {

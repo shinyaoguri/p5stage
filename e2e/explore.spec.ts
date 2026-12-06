@@ -76,8 +76,11 @@ test.describe("フィード (/explore)", () => {
   test("「スケッチを作る」がエディタへ向く", async ({ page }) => {
     await page.goto("/explore");
 
+    // ヘッダーの作るボタン。フッター (#287) にも同じ名前のリンクがあるので絞る。
     await expect(
-      page.getByRole("link", { name: "スケッチを作る" })
+      page
+        .locator("header.site-header")
+        .getByRole("link", { name: "スケッチを作る" })
     ).toHaveAttribute("href", "/edit");
   });
 

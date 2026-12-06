@@ -112,6 +112,8 @@ test("デスクトップでは 1 画面に収まり、狭い画面では縦に�
   await page.goto("/admin");
   await expect(page.locator("#activity")).toBeVisible();
   expect(await overflow()).toBeLessThanOrEqual(0);
+  // サイト共通のフッターは外してある (1 画面に収めるため — #287)。
+  await expect(page.locator(".site-footer")).toHaveCount(0);
   // 4 つの面がどれも画面の中にある。
   for (const id of ["#daily-heading", "#activity", "#storage-heading"]) {
     await expect(page.locator(id)).toBeInViewport();
