@@ -69,8 +69,8 @@ const ACCESS_TOKEN = "gho_e2e_access_token";
  * 2 人目の利用者 (#201)。認可画面への要求に `FAKE_LOGIN_COOKIE` が付いていたときだけ
  * 出てくる。
  *
- * トークンは `/user` だけが受ける。Gist を持たない人なので、Gist の口
- * (`hasCredentials`) はこのトークンを断る。
+ * Gist の口もこのトークンを受け、作った Gist の持ち主はこの人になる
+ * (クラスの学生が自分の作品を保存して提出する — #207)。
  */
 const SECOND_VIEWER = {
   id: FAKE_SECOND_VIEWER.id,
@@ -278,8 +278,21 @@ function forkBody(gist: FakeGist): unknown {
  */
 function hasCredentials(req: IncomingMessage): boolean {
   const value = req.headers.authorization ?? "";
-  if (value === `Bearer ${ACCESS_TOKEN}`) return true;
+  if (requester(req) !== null) return true;
   return value.startsWith("Basic ");
+}
+
+/**
+ * 利用者のトークンから、誰の要求かを決める。client credentials (`Basic`) や
+ * 匿名は null — 利用者として Gist を作る・fork する立場にない。
+ */
+function requester(
+  req: IncomingMessage
+): { readonly id: number; readonly login: string } | null {
+  const value = req.headers.authorization ?? "";
+  if (value === `Bearer ${ACCESS_TOKEN}`) return VIEWER;
+  if (value === `Bearer ${SECOND_ACCESS_TOKEN}`) return SECOND_VIEWER;
+  return null;
 }
 
 /** ファイルの更新を今の Gist に当てる (PATCH の意味論)。 */
@@ -308,6 +321,10 @@ function handleGists(
     return true;
   }
 
+  // 作る・fork するのは利用者のトークンで来た人。client credentials で来ることは
+  // 無いが、来たら今までどおり 1 人目の利用者として扱う。
+  const owner = requester(req) ?? VIEWER;
+
   if (path === "/gists" && req.method === "POST") {
     const gist: FakeGist = {
       id: nextGistId(),
@@ -315,7 +332,7 @@ function handleGists(
       isPublic: body.public === true,
       files: new Map(),
       version: nextVersion(),
-      owner: VIEWER,
+      owner: { id: owner.id, login: owner.login },
     };
     applyFiles(gist, body.files);
     gists.set(gist.id, gist);
@@ -337,7 +354,7 @@ function handleGists(
      * 実装が **Gist の持ち主**で経路を分けている限りここへは来ない。
      * **来ないことを守る**ための口として置く。
      */
-    if (source.owner.id === VIEWER.id) {
+    if (source.owner.id === owner.id) {
       json(res, 422, { message: "You cannot fork your own gist." });
       return true;
     }
@@ -349,7 +366,7 @@ function handleGists(
       isPublic: source.isPublic,
       files: new Map(source.files),
       version: nextVersion(),
-      owner: VIEWER,
+      owner: { id: owner.id, login: owner.login },
     };
     gists.set(fork.id, fork);
     json(res, 201, forkBody(fork), { ETag: etagOf(fork) });
