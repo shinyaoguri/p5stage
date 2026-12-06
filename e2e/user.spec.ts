@@ -61,7 +61,7 @@ test.describe("ユーザーページ", () => {
 
     await expect(page.getByText("E2E 限定公開スケッチ")).toHaveCount(0);
     await expect(page.getByText("E2E 未保存スケッチ")).toHaveCount(0);
-    await expect(page.getByText("E2E 削除済みスケッチ")).toHaveCount(0);
+    await expect(page.getByText("E2E 凍結スケッチ")).toHaveCount(0);
   });
 
   test("サイドバーに公開作品の数・参加日・よく使うタグが出る", async ({

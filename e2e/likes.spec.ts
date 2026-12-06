@@ -32,7 +32,7 @@ const FOREIGN_UNLISTED = {
 };
 
 /** 種が付けてあるいいね (e2e/seed.sql の末尾)。 */
-const FROZEN = { id: "E2ETombstoneSk01", title: "E2E 削除済みスケッチ" };
+const FROZEN = { id: "E2EFrozenSketch0", title: "E2E 凍結スケッチ" };
 /** 別の利用者 (群れの作者) がいいねした作品。 */
 const LIKED_BY_OTHERS_TITLE = "E2E 埋め直しスケッチ";
 

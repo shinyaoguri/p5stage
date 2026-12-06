@@ -63,6 +63,9 @@ D1 に持つのは `sketches.thumbnail_revision` の 1 列だけ。**`current_re
 別に持つ** — 撮影は保存に必ず追いつくとは限らないので、最後に撮れた版を指したままに
 なる (何も出さないより、少し古い絵の方が役に立つ)。Gist が外れると R2 のキーごと
 意味を失うので、`detachGist` が一緒に NULL へ戻す。
+(**ADR 0026 で改めた**: Gist の切り離しと `detachGist` は廃止され、Gist が消えた作品は
+凍結する。凍結では `thumbnail_revision` に触れない — 作品と Gist が 1 対 1 になり、
+Gist の台帳がそのまま作品のものになったため (ADR 0026 の決定 5)。)
 
 **指し直すのは、まだその版が配信中のときだけ** (`setThumbnailRevision` の条件に
 `current_revision = ?` — #215 で補足)。受け取りは版を確かめてから R2 → D1 の順に書く
