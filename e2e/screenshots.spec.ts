@@ -83,7 +83,10 @@ const SHOTS = [
   },
   { file: "14-user-narrow.png", caption: "ユーザーページ (390 — 縦に積む)" },
   { file: "15-admin-narrow.png", caption: "管理画面 (390 — 縦に積む)" },
-  { file: "16-not-found.png", caption: "404 ページ (1280)" },
+  {
+    file: "16-not-found.png",
+    caption: "404 ページ (1280 — 短いページでもフッターは画面の下端)",
+  },
   { file: "17-not-found-narrow.png", caption: "404 ページ (390 — 縦に積む)" },
   {
     file: "18-likes.png",

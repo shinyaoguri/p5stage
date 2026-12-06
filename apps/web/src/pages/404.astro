@@ -61,21 +61,30 @@ export const prerender = false;
 </script>
 
 <style>
+  /* ヘッダーとフッターの間を埋め、絵と文を上下の真ん中に置く。本文の箱
+     (SiteLayout の `.site-content`) を縦の flex にして、その残りを main が取る。
+     flex の子は中央寄せ (`margin: 0 auto`) だと中身の幅まで縮むので、幅は明示する。 */
+  :global(.site-content:has(> .not-found)) {
+    display: flex;
+    flex-direction: column;
+  }
+
   .not-found {
     display: grid;
+    flex: 1 0 auto;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: clamp(2rem, 5vw, 4rem);
     align-items: center;
+    width: 100%;
     max-width: 64rem;
-    min-height: calc(100dvh - 4rem);
     margin: 0 auto;
     padding: 3rem var(--page-gutter) 4rem;
   }
 
   @media (max-width: 48rem) {
     .not-found {
+      flex: none;
       grid-template-columns: minmax(0, 1fr);
-      min-height: 0;
       padding-top: 2rem;
     }
   }

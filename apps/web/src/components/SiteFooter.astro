@@ -1,0 +1,134 @@
+---
+/**
+ * サイト共通のフッター (#287)。
+ *
+ * ページの終わりを示し、ヘッダーに載せきれない導線の定位置にする。いちばんの役目は
+ * **ソースの入手経路を画面に出すこと** (AGPL 13 条 / ADR 0022)。エディタは全画面の
+ * 操作系なのでここは載せず、同じ行き先をアカウントメニューに置く (`account-panel.ts`)。
+ *
+ * - ここに並ぶページは共有キャッシュに載るので、**閲覧者ごとの違いを入れない**
+ *   (ヘッダーのログイン欄と同じ制約)。ログインの有無で変わる導線は置かない
+ * - スタジオへの導線は載せない。招待制で、未ログインの訪問者には入口が要らない
+ *   (所属者はアカウントメニューから入る)。外から見られるスタジオ (#283) が入ったら見直す
+ * - 利用規約・プライバシーポリシーは、ページができるまで載せない (#290)。
+ *   **存在しないページへはリンクしない**
+ */
+import {
+  SOURCE_CODE_URL,
+  SOURCE_LICENSE,
+  SOURCE_LICENSE_URL,
+} from "../lib/site/source";
+---
+
+<footer class="site-footer">
+  <div class="site-footer-inner">
+    <div class="site-footer-brand">
+      <a class="site-footer-logo" href="/">
+        p5stage
+      </a>
+      <p class="site-footer-tagline">
+        p5.js スケッチの開発・共有プラットフォーム
+      </p>
+    </div>
+
+    <nav class="site-footer-nav" aria-label="フッター">
+      <a href="/explore">作品を見る</a>
+      <a href="/edit">スケッチを作る</a>
+    </nav>
+
+    <div class="site-footer-meta">
+      {/* 長い文の途中にリンクを挟むと、整形の折り返しがリンクの文字に空白を
+            足す。1 行に収まる「名前 + リンク」の形で置く */}
+      <p>
+        <a href={SOURCE_CODE_URL}>ソースコード</a> (GitHub)
+      </p>
+      <p>
+        ライセンス <a href={SOURCE_LICENSE_URL}>{SOURCE_LICENSE}</a>
+      </p>
+      <p>
+        Powered by <a href="https://p5js.org/">p5.js</a>
+      </p>
+    </div>
+  </div>
+</footer>
+
+<style>
+  /* 境界線と縦線はヘッダーと同じ調子に揃える (上下で同じ枠に見せる)。 */
+  .site-footer {
+    border-top: 1px solid color-mix(in srgb, var(--muted) 18%, transparent);
+    color: var(--muted);
+    font-size: 0.875rem;
+    line-height: 1.6;
+  }
+
+  .site-footer-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 1rem 3rem;
+    align-items: start;
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 2rem var(--page-gutter) 2.5rem;
+  }
+
+  .site-footer p {
+    margin: 0;
+  }
+
+  .site-footer a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .site-footer a:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+
+  /* ロゴはヘッダーと同じく本文の色で置き、押しても下線を引かない。 */
+  .site-footer .site-footer-logo {
+    color: var(--fg);
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  .site-footer .site-footer-logo:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .site-footer-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .site-footer-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  /* 文中のリンクは下線で文と見分ける (色だけに頼らない)。 */
+  .site-footer-meta a {
+    color: var(--fg);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent);
+    text-underline-offset: 0.2em;
+  }
+
+  /* 狭い画面では縦に積む。 */
+  @media (width < 48rem) {
+    .site-footer-inner {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.25rem;
+    }
+
+    .site-footer-nav {
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 0.25rem 1.25rem;
+    }
+  }
+</style>

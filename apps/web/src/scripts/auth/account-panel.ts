@@ -21,7 +21,13 @@
 import "../../styles/account-panel.css";
 
 import { buildConsentDialog } from "./consent-dialog";
-import { DropdownMenu, makeMenuItem, makeMenuSeparator } from "../ui/menu";
+import { SOURCE_CODE_URL, SOURCE_LICENSE } from "../../lib/site/source";
+import {
+  DropdownMenu,
+  makeMenuItem,
+  makeMenuLink,
+  makeMenuSeparator,
+} from "../ui/menu";
 import { makeToolbarButton, setToolbarButtonIcon } from "../ui/toolbar-button";
 
 /** 認可の結果を伝えるクエリ (`callback.ts` が付ける)。 */
@@ -52,6 +58,8 @@ export class AccountPanel {
   readonly #extrasSeparator: HTMLElement;
   readonly #loginItem: HTMLButtonElement;
   readonly #logoutItem: HTMLButtonElement;
+  /** ソースの入手経路 (AGPL 13 条 / #287)。 */
+  readonly #sourceLink: HTMLAnchorElement;
   #viewer: Viewer | null = null;
 
   constructor(host: HTMLElement) {
@@ -92,6 +100,21 @@ export class AccountPanel {
       onClick: () => void this.#logout(),
     });
 
+    /*
+     * ソースの入手経路 (AGPL 13 条 / ADR 0022 / #287)。
+     *
+     * エディタは全画面の操作系でフッターを載せないので、サイトのフッターと同じ
+     * 行き先をここに置く。画面の隅に常に出すリンクにしないのは、投影している画面に
+     * 映り続けるから。**持ち主に足させずこのパネル自身が持つ** — エディタの初期化が
+     * 途中で抜けても、ログインしていなくても出ている必要がある。
+     */
+    this.#sourceLink = makeMenuLink({
+      id: "source-code",
+      icon: "github",
+      label: `ソースコード (${SOURCE_LICENSE})`,
+    });
+    this.#sourceLink.href = SOURCE_CODE_URL;
+
     this.#menu = new DropdownMenu(this.#host, this.#toggle, {
       id: "account-menu",
       label: "アカウント",
@@ -99,7 +122,8 @@ export class AccountPanel {
     });
 
     // 並びは「誰か → これから何を書き始めるか → セッション」。上から下へ、
-    // 見るだけのものから戻せない操作へ向かう。
+    // 見るだけのものから戻せない操作へ向かう。サービスそのものについての案内
+    // (ソースの入手経路) は作業の操作ではないので、群の外の末尾に置く。
     for (const node of [
       this.#who,
       this.#whoSeparator,
@@ -107,6 +131,8 @@ export class AccountPanel {
       this.#extrasSeparator,
       this.#loginItem,
       this.#logoutItem,
+      makeMenuSeparator(),
+      this.#sourceLink,
     ]) {
       this.#menu.body.appendChild(node);
     }
