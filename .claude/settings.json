@@ -46,6 +46,16 @@
       "Bash(npx wrangler dev:*)",
       "Bash(npx wrangler types:*)"
     ],
+    "ask": [
+      "Bash(git push --force:*)",
+      "Bash(git push --force-with-lease:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push *--force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push *+*)",
+      "Bash(git stash drop:*)",
+      "Bash(git stash clear:*)"
+    ],
     "deny": [
       "Bash(npm run deploy:*)",
       "Bash(npx wrangler deploy:*)",
