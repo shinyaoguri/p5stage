@@ -36,6 +36,7 @@ import {
 } from "../../../lib/sketches/gist-adopt";
 import { parseGistRef } from "../../../lib/sketches/gist-ref";
 import { DEFAULT_LICENSE } from "../../../lib/sketches/license";
+import { withLicenseOptions } from "../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../lib/sketches/publish";
 import type { Sketch } from "../../../lib/sketches/sketch";
 import {
@@ -191,7 +192,14 @@ async function respond(
 
   return noStore(
     {
-      sketch: { ...sketch, gistId: content.id },
+      // 変えられる先も載せる (#289)。既に取り込んだ作品が返るときは派生のこともあり、
+      // 縛られた範囲をエディタが 5 つに広げて見せないようにする。
+      sketch: await withLicenseOptions(env.DB, {
+        ...sketch,
+        gistId: content.id,
+        // 未指定で、Gist に作者自身のライセンスがある (`GET .../files` と同じ印)。
+        authorLicenseFile: sketch.license === null && hasAuthorLicense(content),
+      }),
       gist: { id: content.id, url: content.url, revision: content.revision },
       // エディタはこの中身をそのまま開く。取り込み直後にもう一度読みに行くのは
       // GitHub の消費が二重になるだけ。

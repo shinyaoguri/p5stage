@@ -94,6 +94,11 @@ export interface OpenedSketch {
    * 範囲が分からないのに選ばせると、選んだ後でサーバに断られる)。
    */
   readonly licenseOptions: readonly License[];
+  /**
+   * 未指定の作品の Gist に、作者自身のライセンスらしいファイルがあるか (#289)。
+   * あれば開いたときに促さない (作者のライセンスを上書きしないために未指定にしてある)。
+   */
+  readonly authorLicenseFile: boolean;
 }
 
 /** 作品を開けなかった理由。利用者に見せる文言にする。 */
@@ -144,6 +149,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       liveReactions?: unknown;
       license?: unknown;
       licenseOptions?: unknown;
+      authorLicenseFile?: unknown;
     } | null;
     tags?: unknown;
   };
@@ -175,6 +181,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     liveReactions: body.sketch?.liveReactions === true,
     license: readLicense(body.sketch),
     licenseOptions: readLicenseOptions(body.sketch?.licenseOptions) ?? [],
+    authorLicenseFile: body.sketch?.authorLicenseFile === true,
   };
 }
 

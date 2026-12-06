@@ -9,7 +9,7 @@ import type { SketchFiles } from "@p5stage/shared";
 
 import { readFailureResponse } from "../legal/terms-required";
 import type { License } from "../../lib/sketches/license";
-import { readLicense } from "./license-change";
+import { readLicense, readLicenseOptions } from "./license-change";
 import type { SavedGist } from "./sketch-saver";
 import { readPublicity, type Publicity } from "./visibility-change";
 
@@ -29,10 +29,16 @@ export interface AdoptedSketch {
   readonly publicity: Publicity | null;
   /**
    * 取り込んだ作品のライセンス (#289)。Gist に作者自身のライセンスがあれば未指定 (null)
-   * で取り込まれる (上書きしないため — ADR 0044 の実装時の注記)。取り込んだ作品は
-   * 派生ではないので、変えられる先は 5 つ全部。
+   * で取り込まれる (上書きしないため — ADR 0044 の実装時の注記)。
    */
   readonly license: License | null;
+  /**
+   * 後から変えられる先。新しく取り込んだ作品は 5 つ全部だが、既に取り込んだ Gist を
+   * 渡すとその作品が返り、派生なら縛られている。応答から読めなければ空 (変えさせない)。
+   */
+  readonly licenseOptions: readonly License[];
+  /** 未指定で、Gist に作者自身のライセンスのファイルがあるか。 */
+  readonly authorLicenseFile: boolean;
 }
 
 /** 取り込めなかった理由。利用者に見せる文言にする。 */
@@ -66,6 +72,8 @@ interface AdoptResponse {
     readonly visibility?: unknown;
     readonly gistPublic?: unknown;
     readonly license?: unknown;
+    readonly licenseOptions?: unknown;
+    readonly authorLicenseFile?: unknown;
   };
   readonly gist?: SavedGist;
   readonly files?: SketchFiles;
@@ -115,5 +123,7 @@ export async function adoptGist(ref: string): Promise<AdoptedSketch> {
     title: typeof title === "string" && title !== "" ? title : null,
     publicity: readPublicity(body.sketch),
     license: readLicense(body.sketch),
+    licenseOptions: readLicenseOptions(body.sketch?.licenseOptions) ?? [],
+    authorLicenseFile: body.sketch?.authorLicenseFile === true,
   };
 }

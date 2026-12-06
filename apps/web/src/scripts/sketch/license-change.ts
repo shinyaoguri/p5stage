@@ -18,7 +18,7 @@ import {
   licenseSuitedFor,
   type License,
 } from "../../lib/sketches/license";
-import { readFailureResponse } from "../legal/terms-required";
+import { readFailureResponse, retryAfterTerms } from "../legal/terms-required";
 
 /** 作品の今のライセンスと、後から変えられる先。 */
 export interface LicenseState {
@@ -26,7 +26,16 @@ export interface LicenseState {
   readonly license: License | null;
   /** 変えられる先。空なら未指定に固定されている (元の作者が選ぶまで)。 */
   readonly options: readonly License[];
+  /**
+   * 未指定で、Gist に作者自身のライセンスのファイルがあるか (#289)。あれば、選ぶと
+   * そのファイルが p5stage の `LICENSE` に置き換わることを選ぶ画面で言う。
+   */
+  readonly authorLicenseFile?: boolean;
 }
+
+/** 作者自身のライセンスのファイルがある作品の、ライセンス欄の断り。 */
+export const AUTHOR_LICENSE_FILE_NOTE =
+  "Gist にある作者自身のライセンスのファイルは、ここで選ぶと p5stage の LICENSE に置き換わります";
 
 /**
  * ライセンスの対象の断り (決定 2)。選ぶ画面には必ず添える。
@@ -77,15 +86,19 @@ export function readLicenseOptions(value: unknown): readonly License[] | null {
 /**
  * 作品の情報でライセンスを選べない理由。選べるなら null。
  *
- * - 変えられる先が無い — 未指定の親からの派生で、元の作者が選ぶまで未指定に固定
+ * - 変えられる先が無い — 未指定の作品からの派生で、その作者が選ぶまで未指定に固定
  * - 変えられる先が今の値 1 つだけ — 継承 (SA) の作品からの派生で固定
  *
  * 変えられる先が 1 つでも今の値と違う (未指定の親の作者が後から選び、縛り直された)
  * なら固定ではない。その 1 つを選べる。
+ *
+ * 縛りの元は**直接の親とは限らない** (自分の作品を挟んでも、系譜の上の他人の作品の
+ * 縛りを引き継ぐ — `LicenseBoundary`)。どこが元かはここでは分からないので、「元の作品」
+ * とは言わず、系譜の上の他人の作品と言う。
  */
 export function licenseLockReason(state: LicenseState): string | null {
   if (state.options.length === 0) {
-    return "元の作品のライセンスが未指定なので、元の作品の作者がライセンスを選ぶまで未指定のままです";
+    return "系譜の元にある他人の作品のライセンスが未指定のため、その作者が選ぶまで未指定のままです";
   }
   const [only] = state.options;
   if (
@@ -94,7 +107,7 @@ export function licenseLockReason(state: LicenseState): string | null {
     only === state.license
   ) {
     const name = licenseShortName(only);
-    return `${name} の作品からの派生なので、ライセンスは ${name} に固定です`;
+    return `系譜の元にある他人の作品のライセンス (${name}) により、ライセンスは ${name} に固定です`;
   }
   return null;
 }
@@ -103,14 +116,22 @@ export function licenseLockReason(state: LicenseState): string | null {
  * 開いたときに、ライセンスを選ぶよう促すか (決定 5)。
  *
  * 未指定で、凍結しておらず (もう Gist に書けない)、選べる先がある作品だけ。未指定に
- * 固定された作品 (未指定の親からの派生) に促しても、選べるものが無い。
+ * 固定された作品 (未指定の親からの派生) に促しても、選べるものが無い。Gist に作者
+ * 自身のライセンスがある作品にも促さない — 上書きしないために未指定で取り込んだので、
+ * 開くたびに選べと言うのは筋が違う (選ぶ道は作品の情報に残る)。
  */
 export function shouldPromptLicense(input: {
   readonly license: License | null;
   readonly options: readonly License[];
   readonly frozen: boolean;
+  readonly authorLicenseFile: boolean;
 }): boolean {
-  return input.license === null && !input.frozen && input.options.length > 0;
+  return (
+    input.license === null &&
+    !input.frozen &&
+    !input.authorLicenseFile &&
+    input.options.length > 0
+  );
 }
 
 /** 派生のダイアログに出す選択肢。 */
@@ -147,16 +168,78 @@ export function forkDialogChoices(input: {
         }
       : { kind: "other", license: input.parentLicense }
   );
+  return { choices, initial, lockReason: forkLockReason(choices, input.own) };
+}
 
-  let lockReason: string | null = null;
+/**
+ * 派生のダイアログで選べない理由 (選べるものが 1 つしか無い)。選べるなら null。
+ *
+ * 他人の作品からなら縛りの元はその作品そのもの。自分の作品からなら、縛りの元は
+ * 系譜の上の他人の作品 (自分の作品は自分を縛らない) なので、そう言う。
+ */
+export function forkLockReason(
+  choices: readonly (License | null)[],
+  own: boolean
+): string | null {
   const [only] = choices;
-  if (choices.length === 1 && only !== undefined) {
-    lockReason =
-      only === null
-        ? "元の作品のライセンスが未指定なので、派生も未指定のままです (元の作品の作者が選ぶまで)"
-        : `元の作品が ${licenseShortName(only)} なので、派生も ${licenseShortName(only)} になります`;
+  if (choices.length !== 1 || only === undefined) return null;
+  if (only === null) {
+    return own
+      ? "系譜の元にある他人の作品のライセンスが未指定のため、派生も未指定のままです (その作者が選ぶまで)"
+      : "元の作品のライセンスが未指定なので、派生も未指定のままです (元の作品の作者が選ぶまで)";
   }
-  return { choices, initial, lockReason };
+  const name = licenseShortName(only);
+  return own
+    ? `系譜の元にある他人の作品のライセンス (${name}) により、派生も ${name} に固定です`
+    : `元の作品が ${name} なので、派生も ${name} になります`;
+}
+
+/** 派生を範囲の外として断られたときに、サーバが添える今の範囲。 */
+export interface ForkLicenseRefusal {
+  /** 元の作品の今のライセンス。 */
+  readonly parentLicense: License | null;
+  readonly choices: readonly (License | null)[];
+  readonly initial: License | null;
+}
+
+/**
+ * 422 `license_not_allowed` の本文から、今選べる範囲を読む。読めなければ null。
+ *
+ * 派生のダイアログは作品ページ (共有キャッシュに載る) の古い値で選択肢を組んでいる
+ * ことがある。断られたらこれで組み直す (選び直す先が無い行き止まりにしない)。
+ */
+export function readForkLicenseRefusal(
+  body: unknown
+): ForkLicenseRefusal | null {
+  if (typeof body !== "object" || body === null) return null;
+  const source = body as {
+    parentLicense?: unknown;
+    choices?: unknown;
+    initial?: unknown;
+  };
+  if (!Array.isArray(source.choices)) return null;
+  const raw: readonly unknown[] = source.choices;
+  // 並びは決まった順に揃え、未指定 (null) は最後に置く。知らない値は落とす。
+  const choices: (License | null)[] = LICENSES.filter((license) =>
+    raw.includes(license)
+  );
+  if (raw.includes(null)) choices.push(null);
+  if (choices.length === 0) return null;
+
+  const initial =
+    source.initial === null || isLicense(source.initial)
+      ? source.initial
+      : undefined;
+  return {
+    parentLicense: isLicense(source.parentLicense)
+      ? source.parentLicense
+      : null,
+    choices,
+    initial:
+      initial !== undefined && choices.includes(initial)
+        ? initial
+        : (choices[0] ?? null),
+  };
 }
 
 /** ライセンスを変えた結果。 */
@@ -166,6 +249,14 @@ export type LicenseSaveResult =
       readonly license: License;
       /** 応答の変えられる先。読めなければ null。 */
       readonly options: readonly License[] | null;
+      /**
+       * 書いた後の Gist の版。Gist がまだ無い・読めなければ null。
+       *
+       * `LICENSE` を書くと Gist の版が進む。エディタは下書きの「どの版の上に書いたか」を
+       * これへ進める (#168) — 進めないと、次に開いたとき作者のコードは何も変わって
+       * いないのに「古い版から書いた下書き」と読まれる。
+       */
+      readonly revision: string | null;
     }
   | {
       readonly ok: false;
@@ -218,6 +309,7 @@ export async function saveLicense(
   const body = (await response.json().catch(() => null)) as {
     license?: unknown;
     options?: unknown;
+    revision?: unknown;
   } | null;
   // 応答が読めなくても変更は通っている。送った値を持ち、選べる先は分からない (null —
   // 呼び出し側が今までの範囲を使い続ける。次に開き直せば正しい範囲が来る)。
@@ -225,7 +317,29 @@ export async function saveLicense(
     ok: true,
     license: isLicense(body?.license) ? body.license : license,
     options: readLicenseOptions(body?.options),
+    revision:
+      typeof body?.revision === "string" && body.revision !== ""
+        ? body.revision
+        : null,
   };
+}
+
+/**
+ * ライセンスを送り、利用規約への同意が要ると断られたら同意を尋ねて一度だけやり直す (#290)。
+ *
+ * LICENSE を Gist へ書く口なので、同意の要る書き込みに当たる。`confirm` は同意を尋ねて
+ * 記録まで済ませ、同意してもらえたかを返す (エディタでは `confirmTerms`)。
+ */
+export function saveLicenseAfterTerms(
+  sketchId: string,
+  license: License,
+  confirm: (version: string) => Promise<boolean>
+): Promise<LicenseSaveResult> {
+  return retryAfterTerms(
+    () => saveLicense(sketchId, license),
+    (outcome) => (outcome.ok ? null : outcome.termsVersion),
+    confirm
+  );
 }
 
 /**

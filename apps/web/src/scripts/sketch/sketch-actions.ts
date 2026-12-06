@@ -163,10 +163,9 @@ export class SketchActions {
       isPublic: this.#isPublic,
       parentLicense: this.#license,
       // 自分の作品から派生させるときの範囲は、元の作品が今変えられる範囲 (系譜を
-      // さかのぼって決まる)。HTML には無いので、持ち主にだけ答える口から引く。
-      loadOwnOptions: own
-        ? async () => (await loadLicenseState(this.#sketchId))?.options ?? null
-        : undefined,
+      // さかのぼって決まる)。HTML には無いので、持ち主にだけ答える口から引く。今の
+      // ライセンスも一緒に来る (HTML の値は共有キャッシュ越しに古いことがある)。
+      loadOwnState: own ? () => loadLicenseState(this.#sketchId) : undefined,
     });
     this.#forkDialog.open();
   }
@@ -199,22 +198,24 @@ export class SketchActions {
   }
 
   /**
-   * フォークして、できた作品をエディタで開く。失敗なら文言を返す。
+   * フォークして、できた作品をエディタで開く。失敗なら理由を返す (範囲の外として
+   * 断られたときは今の範囲も持つ — ダイアログが選択肢を組み直す)。
    *
    * 利用規約への同意が要ると断られたら、同意を尋ねてから一度だけやり直す (#290)。
    * 同意のダイアログは派生の確認の上に重ねて出る。
    */
-  async #fork(license: License | null): Promise<string | null> {
-    const failure = await retryAfterTerms(
+  async #fork(license: License | null | undefined): Promise<ForkError | null> {
+    return retryAfterTerms(
       () => this.#tryFork(license),
       (error) => error?.termsVersion ?? null,
       confirmTerms
     );
-    return failure?.message ?? null;
   }
 
   /** フォークを 1 度試す。成功なら null (もう移り始めている)、失敗なら理由。 */
-  async #tryFork(license: License | null): Promise<ForkError | null> {
+  async #tryFork(
+    license: License | null | undefined
+  ): Promise<ForkError | null> {
     try {
       const id = await forkSketch(this.#sketchId, license);
       /*

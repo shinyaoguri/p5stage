@@ -182,7 +182,7 @@ const presencePingMs = presenceTiming(
   import {
     LICENSE_PROMPT,
     LICENSE_PROMPT_ACTION,
-    saveLicense,
+    saveLicenseAfterTerms,
     shouldPromptLicense,
     type LicenseState,
   } from "../scripts/sketch/license-change";
@@ -591,16 +591,25 @@ const presencePingMs = presenceTiming(
         const current = saver.state.sketchId;
         if (current === null) return "ライセンスは保存した作品で選べます";
         if (saver.frozen) return FROZEN_MESSAGE;
-        const result = await retryAfterTerms(
-          () => saveLicense(current, license),
-          (outcome) => (outcome.ok ? null : outcome.termsVersion),
+        const result = await saveLicenseAfterTerms(
+          current,
+          license,
           confirmTerms
         );
         if (!result.ok) return result.message;
+        // LICENSE を書いた分だけ Gist の版が進む。下書きの版を据え置くと、次に開いたときに
+        // 「古い版の上の下書き」と見なされてしまう (#168)。保存していない変更があれば
+        // 下書きを新しい版で書き直す (無ければ下書きはもう消えている)。
+        if (result.revision !== null) {
+          draftBase = result.revision;
+          if (saver.hasUnsentChanges) saveDraft();
+        }
         // 応答の範囲が読めなければ今までの範囲のまま (次に開き直せば正しい範囲が来る)。
+        // p5stage の LICENSE を書いたので、作者自身のライセンスのファイルはもう無い。
         const next: LicenseState = {
           license: result.license,
           options: result.options ?? licenseState?.options ?? [result.license],
+          authorLicenseFile: false,
         };
         licenseState = next;
         showToast(
@@ -626,7 +635,11 @@ const presencePingMs = presenceTiming(
     let licenseState: LicenseState | null =
       opened === null
         ? null
-        : { license: opened.license, options: opened.licenseOptions };
+        : {
+            license: opened.license,
+            options: opened.licenseOptions,
+            authorLicenseFile: opened.authorLicenseFile,
+          };
     const setLicenseState = (next: LicenseState | null) => {
       licenseState = next;
       infoPanel.setLicense(next);
@@ -716,7 +729,7 @@ const presencePingMs = presenceTiming(
           );
         });
       },
-      onCreated: (id) => {
+      onCreated: (id, created) => {
         showSketchIdInUrl(id);
         // 新規の 1 枚は、この作品の下書きへ移る (#168)。往復の間に書き替えた分が
         // あっても、移した先に残る (送れたら上の `saved` で消える)。
@@ -736,10 +749,14 @@ const presencePingMs = presenceTiming(
         });
         // ライセンスも設定の既定で作った (#289)。新しい作品は派生ではないので、
         // 5 つのどれにでも変えられる。外へ出ていく許しなので、公開範囲と同じく
-        // 何で作ったかを言う。
-        const license = settings.defaultLicense;
+        // 何で作ったかを言う。言う値は**サーバが作った値** (POST の応答) — 送った後で
+        // 設定を変えられても、作られたものと違う値を言わない。
+        const license = created.license;
         setLicenseState({ license, options: LICENSES });
-        const licenseNote = `ライセンスは ${licenseShortName(license)}`;
+        const licenseNote =
+          license === null
+            ? "ライセンスは未指定"
+            : `ライセンスは ${licenseShortName(license)}`;
         showToast(
           settings.defaultVisibility === "public"
             ? `公開で保存しました (ギャラリーに載ります。${licenseNote}。公開範囲とライセンスは作品メニューから変えられます)`
@@ -1052,9 +1069,13 @@ const presencePingMs = presenceTiming(
         // 取り込みでできるのは新しい作品なので、前の作品の説明とタグを引きずらせない。
         // (Gist の description は名前の方に入る。作品の説明は空で始まる。)
         infoPanel.setInfo(EMPTY_SKETCH_INFO);
-        // 取り込んだ作品は派生ではないので、5 つのどれにでも変えられる。作者自身の
+        // 変えられる先は応答に従う (既に取り込んだ派生の作品が返ることがある)。作者自身の
         // ライセンスを持つ Gist は未指定で取り込まれる (#289)。
-        setLicenseState({ license: adopted.license, options: LICENSES });
+        setLicenseState({
+          license: adopted.license,
+          options: adopted.licenseOptions,
+          authorLicenseFile: adopted.authorLicenseFile,
+        });
         // 名前は Gist の description に入っていたもの。取り込んだ側で作り直すと、
         // 同じ作品が別の名前で並ぶ。読めなかったときだけ新しく振る。
         const adoptedName = adopted.title ?? generateProjectName();
@@ -1089,6 +1110,7 @@ const presencePingMs = presenceTiming(
           license: opened.license,
           options: opened.licenseOptions,
           frozen: opened.frozen,
+          authorLicenseFile: opened.authorLicenseFile,
         })
       ) {
         showToast(LICENSE_PROMPT, "info", {

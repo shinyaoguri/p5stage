@@ -57,14 +57,17 @@ import {
 } from "../../../../lib/sketches/gist-payload";
 import { githubOrigins } from "../../../../lib/session/context";
 import { isSketchId } from "../../../../lib/sketches/id";
-import { licenseOptions, type License } from "../../../../lib/sketches/license";
-import { licenseTextFor } from "../../../../lib/sketches/license-sync";
+import { hasAuthorLicense } from "../../../../lib/sketches/gist-adopt";
+import {
+  licenseTextFor,
+  withLicenseOptions,
+  type OwnerLicenseView,
+} from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
 import { getRevision } from "../../../../lib/sketches/revision-store";
 import type { Sketch } from "../../../../lib/sketches/sketch";
 import {
   attachGist,
-  getLicenseBoundary,
   getSketch,
   listTagsForSketch,
   markGistDeleted,
@@ -398,7 +401,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
  * `files` も null になるが、凍結は `sketch.gistDeletedAt` が伝える。
  */
 async function frozenContent(
-  sketch: Sketch & OwnerLicenseView,
+  sketch: Sketch & OwnerLicenseView & { readonly authorLicenseFile?: boolean },
   tags: readonly string[]
 ) {
   const files =
@@ -406,26 +409,6 @@ async function frozenContent(
       ? await getRevision(env.CONTENT, sketch.gistId, sketch.currentRevision)
       : null;
   return noStore({ sketch, tags, gist: null, files, truncated: [] });
-}
-
-/** 持ち主にだけ見せる、ライセンスを後から変えられる範囲 (#289)。 */
-interface OwnerLicenseView {
-  readonly licenseOptions: readonly License[];
-}
-
-/**
- * 作品に、ライセンスを後から変えられる範囲を添える (#289 / ADR 0044 の決定 4)。
- *
- * エディタの「作品の情報」が選択肢に出す。範囲は系譜をさかのぼって決まり
- * (`getLicenseBoundary`)、クライアントでは求められない。開くときの応答に載せておけば、
- * 選ぶ画面を開くたびに往復しなくて済む。ここは持ち主にしか答えない口なので、
- * 人ごとの値を載せても混ざらない。
- */
-async function withLicenseOptions(
-  sketch: Sketch
-): Promise<Sketch & OwnerLicenseView> {
-  const boundary = await getLicenseBoundary(env.DB, sketch.id);
-  return { ...sketch, licenseOptions: licenseOptions(boundary).options };
 }
 
 export const GET: APIRoute = async ({ request, params }) => {
@@ -437,7 +420,7 @@ export const GET: APIRoute = async ({ request, params }) => {
 
   const owned = await ownedSketch(id, auth.session.user.id);
   if (owned === null) return notFound();
-  const sketch = await withLicenseOptions(owned);
+  const sketch = await withLicenseOptions(env.DB, owned);
 
   // タグは別の表なので作品と一緒には出てこない (Phase 5)。エディタは開いた時点の
   // タグを入力欄の初期値にするので、中身と一緒に渡して往復を増やさない。
@@ -458,7 +441,14 @@ export const GET: APIRoute = async ({ request, params }) => {
       sketch.gistId
     );
     return noStore({
-      sketch,
+      sketch: {
+        ...sketch,
+        // 未指定の作品の Gist に作者自身のライセンスらしいファイルがある (#289)。
+        // 未指定のまま取り込んだのは作者のライセンスを上書きしないためなので、
+        // エディタは開くたびに「選んでください」と促さない。選べば置き換わることは
+        // 作品の情報で言う。
+        authorLicenseFile: sketch.license === null && hasAuthorLicense(content),
+      },
       tags,
       gist: { id: content.id, url: content.url, revision: content.revision },
       files: content.files,

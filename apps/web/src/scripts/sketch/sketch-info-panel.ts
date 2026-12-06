@@ -42,8 +42,9 @@ import {
   TAGS_MAX_COUNT,
   TAG_MAX_LENGTH,
 } from "../../lib/sketches/tags";
-import { makeMenuItem } from "../ui/menu";
+import { focusMenuOpener, makeMenuItem } from "../ui/menu";
 import {
+  AUTHOR_LICENSE_FILE_NOTE,
   LICENSE_SCOPE_NOTE,
   licenseHint,
   licenseLockReason,
@@ -98,6 +99,51 @@ export interface SketchInfoPanelOptions {
   getDefaultLicense(): License;
 }
 
+/** 「保存」1 回で送るもの。 */
+export interface SketchInfoSubmission {
+  readonly info: SketchInfo;
+  /** 選び直したライセンス。変えていなければ null (送らない)。 */
+  readonly license: License | null;
+}
+
+/**
+ * 「保存」の結果。`licenseState` はライセンスを変えられたときの新しい状態 (送らなかった・
+ * 断られたなら null)。説明とタグが断られても、ライセンスが通っていればここに載る。
+ */
+export type SketchInfoSubmitResult =
+  | { readonly ok: true; readonly licenseState: LicenseState | null }
+  | {
+      readonly ok: false;
+      readonly message: string;
+      readonly licenseState: LicenseState | null;
+    };
+
+/**
+ * 説明・タグとライセンスを送る。**ライセンスを先に送る。**
+ *
+ * ライセンスは Gist へ書く分だけ断られやすい (規約への同意・GitHub に届かない) ので、
+ * 断られたら説明とタグも送らずにその場で直させる。逆の順だと、説明とタグだけ書けて
+ * ライセンスが断られた半端な状態を作る。
+ */
+export async function submitSketchInfo(
+  submission: SketchInfoSubmission,
+  send: Pick<SketchInfoPanelOptions, "onSave" | "onSaveLicense">
+): Promise<SketchInfoSubmitResult> {
+  let licenseState: LicenseState | null = null;
+  if (submission.license !== null) {
+    const result = await send.onSaveLicense(submission.license);
+    if (typeof result === "string") {
+      return { ok: false, message: result, licenseState: null };
+    }
+    licenseState = result;
+  }
+
+  const failure = await send.onSave(submission.info);
+  return failure === null
+    ? { ok: true, licenseState }
+    : { ok: false, message: failure, licenseState };
+}
+
 export class SketchInfoPanel {
   readonly #onSave: SketchInfoPanelOptions["onSave"];
   readonly #onSaveLicense: SketchInfoPanelOptions["onSaveLicense"];
@@ -114,9 +160,12 @@ export class SketchInfoPanel {
   #info: SketchInfo = EMPTY_SKETCH_INFO;
   /** 今のライセンスと変えられる先。保存前・読めなかったときは null。 */
   #licenseState: LicenseState | null = null;
+  readonly #cancel: HTMLButtonElement;
   #saved = false;
   #frozen = false;
   #busy = false;
+  /** ライセンスの欄を選べない (保存前・凍結・固定・読めない)。`#renderLicense` が決める。 */
+  #licenseLocked = true;
 
   constructor(host: HTMLElement, options: SketchInfoPanelOptions) {
     this.#onSave = options.onSave;
@@ -130,6 +179,7 @@ export class SketchInfoPanel {
     this.#note = document.createElement("p");
     this.#error = document.createElement("p");
     this.#proceed = document.createElement("button");
+    this.#cancel = document.createElement("button");
     this.#dialog = this.#buildDialog();
 
     this.#button = makeMenuItem({
@@ -171,7 +221,11 @@ export class SketchInfoPanel {
     this.#licenseState =
       state === null
         ? null
-        : { license: state.license, options: [...state.options] };
+        : {
+            license: state.license,
+            options: [...state.options],
+            authorLicenseFile: state.authorLicenseFile === true,
+          };
   }
 
   /** 凍結した作品か (ADR 0026)。凍結した作品はもう Gist に書けず、ライセンスも変えられない。 */
@@ -218,6 +272,7 @@ export class SketchInfoPanel {
       const fallback = this.#getDefaultLicense();
       select.appendChild(this.#option(fallback));
       select.value = fallback;
+      this.#licenseLocked = true;
       select.disabled = true;
       this.#licenseHint.textContent = this.#saved
         ? "ライセンスを読み込めませんでした。開き直してください"
@@ -245,8 +300,23 @@ export class SketchInfoPanel {
     select.value = state.license ?? UNSPECIFIED_VALUE;
 
     const lock = this.#frozen ? FROZEN_LICENSE_HINT : licenseLockReason(state);
-    select.disabled = lock !== null;
+    this.#licenseLocked = lock !== null;
+    select.disabled = this.#licenseLocked;
     this.#licenseHint.textContent = lock ?? this.#hintFor(select.value);
+  }
+
+  /**
+   * 選んでいる値の説明。未指定なら選ぶよう促す。
+   *
+   * 未指定でも、Gist に作者自身のライセンスのファイルがあるなら促さない (ADR 0044 の
+   * 実装時の注記)。その作品はもう条件を持っているので、ここで選ぶとそのファイルが
+   * p5stage の LICENSE に置き換わることだけを言う。
+   */
+  #hintFor(value: string): string {
+    if (isLicense(value)) return licenseHint(value);
+    return this.#licenseState?.authorLicenseFile === true
+      ? AUTHOR_LICENSE_FILE_NOTE
+      : "ライセンスがまだありません。p5stage の外で再利用してよい条件を選んでください";
   }
 
   #option(license: License): HTMLOptionElement {
@@ -256,16 +326,9 @@ export class SketchInfoPanel {
     return option;
   }
 
-  /** 選んでいる値の説明。未指定なら選ぶよう促す。 */
-  #hintFor(value: string): string {
-    return isLicense(value)
-      ? licenseHint(value)
-      : "ライセンスがまだありません。p5stage の外で再利用してよい条件を選んでください";
-  }
-
   /** 選び直したライセンス。変えていなければ null。 */
   #chosenLicense(): License | null {
-    if (this.#license.disabled) return null;
+    if (this.#licenseLocked) return null;
     const value = this.#license.value;
     if (!isLicense(value)) return null;
     return value === this.#licenseState?.license ? null : value;
@@ -275,10 +338,20 @@ export class SketchInfoPanel {
     this.#error.textContent = message ?? "";
   }
 
+  /**
+   * 送っている間は入力も閉じる口も止める。
+   *
+   * 送った後に打ち替えられると、画面の値と送った値が食い違ったまま閉じる。途中で
+   * 閉じられると、ライセンスだけ通って説明とタグが送られない半端な状態を見せずに終わる。
+   */
   #setBusy(busy: boolean): void {
     this.#busy = busy;
     this.#proceed.disabled = busy;
     this.#proceed.textContent = busy ? "保存中…" : "保存";
+    this.#cancel.disabled = busy;
+    this.#description.disabled = busy || !this.#saved;
+    this.#tags.disabled = busy || !this.#saved;
+    this.#license.disabled = busy || this.#licenseLocked;
   }
 
   /**
@@ -305,33 +378,28 @@ export class SketchInfoPanel {
 
     this.#setBusy(true);
     this.#setError(null);
+    let result: SketchInfoSubmitResult;
     try {
-      // ライセンスを先に送る。こちらは Gist へ書く分だけ断られやすい (規約への同意・
-      // GitHub に届かない) ので、断られたら説明とタグも送らずにその場で直させる。
-      // 通った後で説明とタグが断られても、ライセンスは今の値として持ち直してあるので、
-      // もう一度「保存」を押しても二重には送らない。
-      const license = this.#chosenLicense();
-      if (license !== null) {
-        const result = await this.#onSaveLicense(license);
-        if (typeof result === "string") {
-          this.#setError(result);
-          return;
-        }
-        this.setLicense(result);
-        this.#renderLicense();
-      }
-
-      const failure = await this.#onSave(info);
-      if (failure !== null) {
-        // 失敗したらダイアログを閉じない。打ち直しがその場でできる。
-        this.#setError(failure);
-        return;
-      }
-      this.#info = info;
-      this.#dialog.close();
+      result = await submitSketchInfo(
+        { info, license: this.#chosenLicense() },
+        { onSave: this.#onSave, onSaveLicense: this.#onSaveLicense }
+      );
     } finally {
       this.#setBusy(false);
     }
+    // 説明とタグが断られても、通ったライセンスは今の値として持ち直す。もう一度
+    // 「保存」を押しても二重には送らない。
+    if (result.licenseState !== null) {
+      this.setLicense(result.licenseState);
+      this.#renderLicense();
+    }
+    if (!result.ok) {
+      // 失敗したらダイアログを閉じない。打ち直しがその場でできる。
+      this.#setError(result.message);
+      return;
+    }
+    this.#info = info;
+    this.#dialog.close();
   }
 
   #buildDialog(): HTMLDialogElement {
@@ -407,10 +475,25 @@ export class SketchInfoPanel {
     const actions = document.createElement("div");
     actions.className = "app-dialog-actions";
 
-    const cancel = document.createElement("button");
+    const cancel = this.#cancel;
     cancel.type = "button";
     cancel.textContent = "やめる";
-    cancel.addEventListener("click", () => dialog.close());
+    cancel.addEventListener("click", () => {
+      if (!this.#busy) dialog.close();
+    });
+    // Esc も送り終えるまでは閉じさせない (`#setBusy` の理由と同じ)。
+    dialog.addEventListener("cancel", (event) => {
+      if (this.#busy) event.preventDefault();
+    });
+    // 閉じたときにフォーカスの行き場が無ければ、開く口 (作品メニュー) へ戻す。
+    // 未指定のライセンスの促し (トーストの操作) から開くと、開いた口はもう消えていて、
+    // ダイアログが戻そうとする先が無い (フォーカスが body へ落ちる)。
+    dialog.addEventListener("close", () => {
+      const active = document.activeElement;
+      if (active === null || active === document.body) {
+        focusMenuOpener(this.#button);
+      }
+    });
 
     this.#proceed.type = "button";
     this.#proceed.id = "sketch-info-confirm";

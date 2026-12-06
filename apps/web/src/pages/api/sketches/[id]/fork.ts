@@ -62,9 +62,11 @@ import {
 } from "../../../../lib/sketches/gist-payload";
 import { isSketchId } from "../../../../lib/sketches/id";
 import {
+  forkLicenseChoices,
   isLicense,
   licenseFileContent,
   licenseOptions,
+  type ForkLicenseParent,
   type License,
 } from "../../../../lib/sketches/license";
 import {
@@ -243,7 +245,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
   //
   // 自分の作品からの派生でも、親自身が今変えられる範囲を引き継ぐ。親の系譜をさかのぼった
   // 先に他人の作品からの派生があれば、その縛りが子にも掛かる (`LicenseBoundary`)。
-  const decided = decideForkLicense(
+  const licenseParent: ForkLicenseParent =
     parent.ownerId === auth.session.user.id
       ? {
           kind: "own",
@@ -251,13 +253,23 @@ export const POST: APIRoute = async ({ params, request, url }) => {
           options: licenseOptions(await getLicenseBoundary(env.DB, parent.id))
             .options,
         }
-      : { kind: "other", license: parent.license },
-    choice.license
-  );
+      : { kind: "other", license: parent.license };
+  const decided = decideForkLicense(licenseParent, choice.license);
   if (decided === null) {
-    return fromRejection(
-      "license_not_allowed",
-      "元の作品のライセンスにより、そのライセンスでは派生させられません"
+    // 今選べる範囲も返す。派生のダイアログは作品ページ (共有キャッシュに載る) の
+    // 古い値で選択肢を組んでいることがあり、断るだけでは選び直す先が分からない
+    // (行き止まりになる)。ダイアログはこれで選択肢を組み直す。
+    const { choices, initial } = forkLicenseChoices(licenseParent);
+    return noStore(
+      {
+        error: "license_not_allowed",
+        message:
+          "元の作品のライセンスにより、そのライセンスでは派生させられません",
+        parentLicense: parent.license,
+        choices,
+        initial,
+      },
+      422
     );
   }
 
