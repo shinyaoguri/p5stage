@@ -411,6 +411,21 @@ export async function setDefaultVisibility(
 }
 
 /**
+ * 新しい作品のライセンスを設定で決める (#289)。`setDefaultVisibility` と同じ形で、
+ * 同じ群 (「新しい作品」) にある。
+ */
+export async function setDefaultLicense(
+  page: Page,
+  license: "CC-BY-SA-4.0" | "CC-BY-4.0" | "CC-BY-NC-SA-4.0" | "CC0-1.0" | "MIT"
+): Promise<void> {
+  await openSettings(page);
+  const control = await settingControl(page, "defaultLicense");
+  await control.selectOption(license);
+  await settingsDrawer(page).locator(".settings-panel-close").click();
+  await expect(settingsDrawer(page)).toBeHidden();
+}
+
+/**
  * 初回の保存。作品 ID を返す。
  *
  * **何も尋ねられない** (#87 の段階 5)。名前は画面上部の入力欄が、公開範囲は設定が、

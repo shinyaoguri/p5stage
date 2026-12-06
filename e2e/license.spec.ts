@@ -1,6 +1,7 @@
 /**
- * 作品のライセンス (#289 / ADR 0044 の決定 2〜5)。画面はまだ無く、ここで見るのは
- * データとサーバの側 — **正本 (Gist) に何が書かれたか**。
+ * 作品のライセンス (#289 / ADR 0044 の決定 2〜5)。前半はデータとサーバの側 —
+ * **正本 (Gist) に何が書かれたか**。後半 (「画面から」) は、設定・作品の情報・派生の
+ * ダイアログ・作品ページから選んだ値が、同じ正本まで届くか。
  *
  * `LICENSE` は Gist にしか現れない (エディタのファイル一覧にも、作品ページの写しにも
  * 出ない) ので、偽 GitHub を直接読んで確かめる。単体テストでは「送る形」までしか
@@ -29,7 +30,10 @@ import {
   fileTabNames,
   login,
   openEditor,
+  openSketchInfo,
   saveNewSketch,
+  setDefaultLicense,
+  toasts,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 
@@ -277,5 +281,212 @@ test.describe("作品のライセンス", () => {
     expect(files["sketch.js"]).toBe("// second\n");
     // 未指定の作品の保存は LICENSE を書かず、消しもしない。
     expect(files.LICENSE).toBe(authorLicense);
+  });
+});
+
+/**
+ * 作者自身の `LICENSE` を持つ Gist を取り込み、**未指定の自分の作品**を作る。
+ * 未指定の作品を作る道は、今はこれ (と未指定の親からの派生) しか無い — 新しく保存する
+ * 作品には必ず既定のライセンスが入る (決定 5)。
+ */
+async function adoptUnspecifiedSketch(page: Page): Promise<string> {
+  const created = await page.request.post(`${FAKE_GITHUB_ORIGIN}/gists`, {
+    headers: { Authorization: "Basic e2e" },
+    data: {
+      description: "E2E 未指定のライセンス",
+      public: false,
+      files: {
+        "index.html": { content: "<!doctype html>\n" },
+        "sketch.js": { content: "// unspecified\n" },
+        LICENSE: { content: "E2E_AUTHOR_OWN_LICENSE\n" },
+      },
+    },
+  });
+  expect(created.status()).toBe(201);
+  const gistId = ((await created.json()) as { id: string }).id;
+
+  const adopted = await page.request.post("/api/sketches/adopt", {
+    headers: { Origin: WEB_ORIGIN },
+    data: { gist: gistId },
+  });
+  expect(adopted.status()).toBe(201);
+  const body = (await adopted.json()) as {
+    sketch: { id: string; license: string | null };
+  };
+  expect(body.sketch.license).toBeNull();
+  return body.sketch.id;
+}
+
+test.describe("作品のライセンス (画面から)", () => {
+  test("設定の既定を MIT にして保存すると、作品も Gist の LICENSE も MIT になる", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await setDefaultLicense(page, "MIT");
+    const id = await saveNewSketch(page, "E2E ライセンスの既定", "unlisted");
+
+    // 尋ねずに作った以上、何で作ったかを言う (公開範囲と同じ)。
+    await expect(toasts(page, "success")).toContainText("ライセンスは MIT");
+    expect((await readSketch(page, id)).license).toBe("MIT");
+    expect(await readGistLicense(page, id)).toContain(
+      "SPDX-License-Identifier: MIT"
+    );
+  });
+
+  test("作品の情報でライセンスを変えると、作品と Gist の LICENSE が変わる", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(
+      page,
+      "E2E ライセンスを選び直す",
+      "unlisted"
+    );
+
+    await openSketchInfo(page);
+    const select = page.locator("#license-select");
+    // 派生でない作品は 5 つのどれにでも変えられる。今の値 (既定) が選ばれている。
+    await expect(select).toBeEnabled();
+    await expect(select).toHaveValue("CC-BY-SA-4.0");
+    await expect(select.locator("option")).toHaveCount(5);
+    // 対象の断り (他人の素材は対象外) を必ず添える。
+    await expect(page.locator("#license-scope-note")).toContainText(
+      "あなたが権利を持つ部分に限ります"
+    );
+
+    await select.selectOption("CC0-1.0");
+    await expect(page.locator("#license-hint")).toContainText(
+      "素材・テンプレート"
+    );
+    await page.locator("#sketch-info-confirm").click();
+    await expect(page.locator("#sketch-info-dialog")).toBeHidden();
+    // 保存の知らせがまだ残っていることがあるので、文言で絞る。
+    await expect(
+      toasts(page, "success").filter({
+        hasText: "ライセンスを CC0 1.0 にしました",
+      })
+    ).toHaveCount(1);
+
+    expect((await readSketch(page, id)).license).toBe("CC0-1.0");
+    expect(await readGistLicense(page, id)).toContain(
+      "SPDX-License-Identifier: CC0-1.0"
+    );
+
+    // 開き直すと、開く応答から今の値が戻る。選んだ作品には促しを出さない。
+    await page.goto(`/edit?sketch=${id}`);
+    await openSketchInfo(page);
+    await expect(page.locator("#license-select")).toHaveValue("CC0-1.0");
+    await expect(page.locator("#license-prompt-action")).toHaveCount(0);
+  });
+
+  test("他人の CC BY-SA の作品の派生ダイアログは CC BY-SA に固定され、派生も固定のまま", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await page.goto(`/@${FAKE_AUTHOR.login}/${FOREIGN_ID}`);
+    await expect(
+      page.locator(".sketch-actions[data-ready='true']")
+    ).toBeAttached();
+    await page.locator("#sketch-fork-button").click();
+
+    const select = page.locator("#fork-license-select");
+    await expect(select).toBeDisabled();
+    await expect(select).toHaveValue("CC-BY-SA-4.0");
+    await expect(page.locator("#fork-license-hint")).toHaveText(
+      "元の作品が CC BY-SA 4.0 なので、派生も CC BY-SA 4.0 になります"
+    );
+
+    await page.locator("#fork-confirm").click();
+    await page.waitForURL(/\/edit\?sketch=/);
+    const forkedId = new URL(page.url()).searchParams.get("sketch") ?? "";
+    expect((await readSketch(page, forkedId)).license).toBe("CC-BY-SA-4.0");
+
+    // 派生した作品の情報でも、固定と理由が見える (範囲はサーバが系譜から求める)。
+    await openSketchInfo(page);
+    await expect(page.locator("#license-select")).toBeDisabled();
+    await expect(page.locator("#license-hint")).toHaveText(
+      "CC BY-SA 4.0 の作品からの派生なので、ライセンスは CC BY-SA 4.0 に固定です"
+    );
+  });
+
+  test("自分の作品の派生ダイアログは、元の作品が今変えられる範囲から選べる", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await setDefaultLicense(page, "MIT");
+    const id = await saveNewSketch(page, "E2E 自分の作品からの派生", "public");
+
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(
+      page.locator(".sketch-actions[data-ready='true']")
+    ).toBeAttached();
+    await page.locator("#sketch-copy-button").click();
+
+    // 範囲は持ち主にだけ答える口から引く。引き終えると選べるようになる。
+    const select = page.locator("#fork-license-select");
+    await expect(select).toBeEnabled();
+    await expect(select.locator("option")).toHaveCount(5);
+    // 初期値は元の作品と同じ。
+    await expect(select).toHaveValue("MIT");
+  });
+
+  test("作品ページにライセンスのバッジが出て、ライセンスの本文へリンクする", async ({
+    page,
+  }) => {
+    await page.goto(`/@${FAKE_AUTHOR.login}/${FOREIGN_ID}`);
+    await expect(page.locator("main.sketch-page")).toHaveAttribute(
+      "data-license",
+      "CC-BY-SA-4.0"
+    );
+    const badge = page.locator("#sketch-license");
+    await expect(badge).toHaveText("CC BY-SA 4.0");
+    await expect(badge).toHaveAttribute(
+      "href",
+      "https://creativecommons.org/licenses/by-sa/4.0/"
+    );
+    await expect(badge).toHaveAttribute("rel", /\blicense\b/);
+
+    // 未指定の作品 (この仕組みより前の種) は控えめに言うだけで、リンクは出さない。
+    await page.goto(`/@${FAKE_AUTHOR.login}/E2EPublicSketch0`);
+    const none = page.locator("#sketch-license");
+    await expect(none).toHaveText("ライセンス未指定");
+    await expect(none).not.toHaveAttribute("href", /.*/);
+    await expect(page.locator("main.sketch-page")).not.toHaveAttribute(
+      "data-license",
+      /.*/
+    );
+  });
+
+  test("未指定の自分の作品を開くと選ぶよう促され、そこから選べる", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await adoptUnspecifiedSketch(page);
+
+    await page.goto(`/edit?sketch=${id}`);
+    await expect(toasts(page, "info")).toContainText(
+      "この作品のライセンスはまだ選ばれていません"
+    );
+    await page.locator("#license-prompt-action").click();
+
+    // 押すと作品の情報が開く。未指定は今の姿として出るだけで、選び直せる値ではない。
+    await expect(page.locator("#sketch-info-dialog")).toBeVisible();
+    const select = page.locator("#license-select");
+    await expect(select).toBeEnabled();
+    await expect(select).toHaveValue("");
+    await select.selectOption("MIT");
+    await page.locator("#sketch-info-confirm").click();
+    await expect(page.locator("#sketch-info-dialog")).toBeHidden();
+
+    expect((await readSketch(page, id)).license).toBe("MIT");
+    // 選んだ値で Gist の LICENSE を書く (作者の LICENSE は置き換わる — 画面で断ってある)。
+    expect(await readGistLicense(page, id)).toContain(
+      "SPDX-License-Identifier: MIT"
+    );
   });
 });
