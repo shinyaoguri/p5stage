@@ -118,6 +118,34 @@ describe("初回の保存", () => {
     expect(saver.state.gist).toEqual(GIST);
   });
 
+  it("できた作品のライセンスは、送った値ではなくサーバの応答で知らせる (#289)", async () => {
+    // 設定の既定 (送った値) と、サーバが入れた値は食い違うことがある (既定を読む前に
+    // 保存した・サーバ側の決まりで変わった)。知らせ・作品の情報は応答の値を見せる。
+    const respond = (license: unknown) => () =>
+      Response.json(
+        { sketch: { id: "SKETCH0000000000", license } },
+        { status: 201 }
+      );
+    const seen: unknown[] = [];
+    for (const license of ["CC0-1.0", null, "GPL-3.0"]) {
+      stubApi({ create: respond(license) });
+      const saver = new SketchSaver({
+        getFiles: () => FILES,
+        onState: () => {},
+        onCreated: (_id, created) => seen.push(created.license),
+        sketchId: null,
+      });
+      await saver.saveNow({
+        title: "波紋",
+        visibility: "public",
+        license: "MIT",
+      });
+    }
+
+    // 知らない値は未指定として読む (選べる値として扱わない)。
+    expect(seen).toEqual(["CC0-1.0", null, null]);
+  });
+
   it("自動保存では作らない", () => {
     const calls = stubApi();
     const { saver } = createSaver();

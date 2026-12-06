@@ -249,6 +249,26 @@ describe("loadSketch のライセンス", () => {
     expect(opened.licenseOptions).toEqual(["CC0-1.0", "MIT"]);
   });
 
+  it("Gist に作者自身のライセンスのファイルがあるかを読む (true のときだけ立てる)", async () => {
+    respondWith({
+      visibility: "public",
+      license: null,
+      licenseOptions: ["CC-BY-SA-4.0", "MIT"],
+      authorLicenseFile: true,
+    });
+    expect((await loadSketch("SKETCH0000000000")).authorLicenseFile).toBe(true);
+
+    respondWith({ visibility: "public", license: null, licenseOptions: [] });
+    expect((await loadSketch("SKETCH0000000000")).authorLicenseFile).toBe(
+      false
+    );
+
+    respondWith({ visibility: "public", authorLicenseFile: "yes" });
+    expect((await loadSketch("SKETCH0000000000")).authorLicenseFile).toBe(
+      false
+    );
+  });
+
   it("選べる先が読めなければ空 (変えさせない) に倒す", async () => {
     respondWith({ visibility: "public", license: "MIT" });
 

@@ -8,13 +8,14 @@
  */
 
 import { MAX_USER_FILE_COUNT } from "@p5stage/shared";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   hasAuthorLicense,
   planGistAdoption,
   type AdoptionSource,
 } from "../src/lib/sketches/gist-adopt";
+import { adoptGist } from "../src/scripts/sketch/gist-adopt";
 
 const VIEWER_ID = 4242;
 const DIGEST = "a".repeat(64);
@@ -241,5 +242,53 @@ describe("hasAuthorLicense (#289)", () => {
       ).toBe(false);
     }
     expect(hasAuthorLicense(base)).toBe(false);
+  });
+});
+
+describe("adoptGist (取り込んだ作品のライセンス — #289)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function respondWith(sketch: Record<string, unknown>): void {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          sketch: { id: "SKETCH0000000000", title: "波紋", ...sketch },
+          gist: {
+            id: "abc123",
+            url: "https://gist.github.com/u/abc123",
+            revision: "r1",
+          },
+          files: { "index.html": "" },
+        })
+      )
+    );
+  }
+
+  it("変えられる先と、作者自身のライセンスのファイルがあるかを読む", async () => {
+    // 取り込んだ直後に作品の情報を開いても選べるよう、応答が範囲を持ってくる。
+    respondWith({
+      license: null,
+      licenseOptions: ["MIT", "CC-BY-SA-4.0"],
+      authorLicenseFile: true,
+    });
+
+    const adopted = await adoptGist("abc123");
+
+    expect(adopted.license).toBeNull();
+    expect(adopted.licenseOptions).toEqual(["CC-BY-SA-4.0", "MIT"]);
+    expect(adopted.authorLicenseFile).toBe(true);
+  });
+
+  it("範囲が読めなければ空 (変えさせない)、ファイルの有無は true のときだけ立てる", async () => {
+    respondWith({ license: "CC-BY-SA-4.0" });
+
+    const adopted = await adoptGist("abc123");
+
+    expect(adopted.license).toBe("CC-BY-SA-4.0");
+    expect(adopted.licenseOptions).toEqual([]);
+    expect(adopted.authorLicenseFile).toBe(false);
   });
 });

@@ -2,24 +2,31 @@
  * ライセンスを選ぶ・変える画面の側 (#289 / ADR 0044 の決定 2〜5)。
  *
  * 選べる範囲の判断そのものは `license.test.ts` が表ごと押さえている。ここで見るのは、
- * 画面が**サーバと同じ答えを出すか**と、選べないときに**理由を言えるか**。
- * 画面だけが別の答えを出すと、選ばせた値をサーバが断る (あるいはその逆に、選べる
- * はずの値が出ない) ことになる。
+ * 選べないときに**理由を言えるか**と、サーバとの往復 (送る形・断られたときの読み方)。
+ * 選べる範囲は画面もサーバも同じ `forkLicenseChoices` で決めるので、両者の一致は
+ * 確かめ直さない (同じ関数を 2 度呼ぶだけの同語反復になる)。古い値で選ばせてしまった
+ * ときに行き止まりにならないことを、断られた後の読み方で確かめる。
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { decideForkLicense } from "../src/lib/sketches/fork";
-import { LICENSES, type License } from "../src/lib/sketches/license";
-import { ForkError, forkSketch } from "../src/scripts/sketch/fork-sketch";
+import { LICENSES } from "../src/lib/sketches/license";
+import {
+  ForkError,
+  forkSketch,
+  LICENSE_CHANGED_MESSAGE,
+} from "../src/scripts/sketch/fork-sketch";
 import {
   forkDialogChoices,
+  forkLockReason,
   licenseHint,
   licenseLockReason,
   loadLicenseState,
+  readForkLicenseRefusal,
   readLicense,
   readLicenseOptions,
   saveLicense,
+  saveLicenseAfterTerms,
   shouldPromptLicense,
 } from "../src/scripts/sketch/license-change";
 
@@ -28,14 +35,16 @@ describe("licenseLockReason (作品の情報で選べない理由)", () => {
     expect(licenseLockReason({ license: "MIT", options: LICENSES })).toBeNull();
   });
 
-  it("SA の作品からの派生は、固定されていることと何に固定かを言う", () => {
+  it("系譜に他人の SA の作品があれば、固定されていることと何に固定かを言う", () => {
+    // 直の親が自分の作品でも、系譜をさかのぼった他人の作品で縛られる。理由はその
+    // 他人の作品に置く (直の親の名を出すと、自分の作品が縛っているように読める)。
     expect(
       licenseLockReason({
         license: "CC-BY-SA-4.0",
         options: ["CC-BY-SA-4.0"],
       })
     ).toBe(
-      "CC BY-SA 4.0 の作品からの派生なので、ライセンスは CC BY-SA 4.0 に固定です"
+      "系譜の元にある他人の作品のライセンス (CC BY-SA 4.0) により、ライセンスは CC BY-SA 4.0 に固定です"
     );
     expect(
       licenseLockReason({
@@ -45,9 +54,9 @@ describe("licenseLockReason (作品の情報で選べない理由)", () => {
     ).toContain("CC BY-NC-SA 4.0 に固定です");
   });
 
-  it("未指定の親からの派生は、元の作者が選ぶまで未指定のままと言う", () => {
-    expect(licenseLockReason({ license: null, options: [] })).toContain(
-      "元の作品の作者がライセンスを選ぶまで未指定のままです"
+  it("系譜の他人の作品が未指定なら、その作者が選ぶまで未指定のままと言う", () => {
+    expect(licenseLockReason({ license: null, options: [] })).toBe(
+      "系譜の元にある他人の作品のライセンスが未指定のため、その作者が選ぶまで未指定のままです"
     );
   });
 
@@ -60,21 +69,28 @@ describe("licenseLockReason (作品の情報で選べない理由)", () => {
 });
 
 describe("shouldPromptLicense (未指定の作品を開いたときの促し)", () => {
+  const unspecified = {
+    license: null,
+    options: LICENSES,
+    frozen: false,
+    authorLicenseFile: false,
+  } as const;
+
   it("未指定で、選べる先があり、凍結していなければ促す", () => {
-    expect(
-      shouldPromptLicense({ license: null, options: LICENSES, frozen: false })
-    ).toBe(true);
+    expect(shouldPromptLicense(unspecified)).toBe(true);
   });
 
   it("もう選んでいる・凍結した・未指定に固定された作品には促さない", () => {
+    expect(shouldPromptLicense({ ...unspecified, license: "MIT" })).toBe(false);
+    expect(shouldPromptLicense({ ...unspecified, frozen: true })).toBe(false);
+    expect(shouldPromptLicense({ ...unspecified, options: [] })).toBe(false);
+  });
+
+  it("Gist に作者自身のライセンスのファイルがあれば促さない", () => {
+    // 未指定でも、その作品はもう条件を持っている。促すと、選んだ時点でその
+    // ファイルを p5stage の LICENSE で置き換えさせることになる。
     expect(
-      shouldPromptLicense({ license: "MIT", options: LICENSES, frozen: false })
-    ).toBe(false);
-    expect(
-      shouldPromptLicense({ license: null, options: LICENSES, frozen: true })
-    ).toBe(false);
-    expect(
-      shouldPromptLicense({ license: null, options: [], frozen: false })
+      shouldPromptLicense({ ...unspecified, authorLicenseFile: true })
     ).toBe(false);
   });
 });
@@ -123,7 +139,10 @@ describe("forkDialogChoices (派生のダイアログの選択肢)", () => {
       ownOptions: ["CC-BY-SA-4.0"],
     });
     expect(locked.choices).toEqual(["CC-BY-SA-4.0"]);
-    expect(locked.lockReason).not.toBeNull();
+    // 縛っているのは直の親 (自分の作品) ではなく系譜の他人の作品。
+    expect(locked.lockReason).toBe(
+      "系譜の元にある他人の作品のライセンス (CC BY-SA 4.0) により、派生も CC BY-SA 4.0 に固定です"
+    );
 
     // 親が自由に選べるのに未指定 (この仕組みより前の作品) なら既定から始める。
     const free = forkDialogChoices({
@@ -145,27 +164,72 @@ describe("forkDialogChoices (派生のダイアログの選択肢)", () => {
     expect(choices.initial).toBe("CC0-1.0");
     expect(choices.lockReason).toBeNull();
   });
+});
 
-  /**
-   * 画面とサーバで答えが食い違わないこと。初期値のまま送れば必ず通り、並べた
-   * 選択肢はどれもサーバが受け付ける。
-   */
-  it("並べる選択肢と初期値は、サーバの判定 (decideForkLicense) と一致する", () => {
-    const parents: (License | null)[] = [...LICENSES, null];
-    for (const parentLicense of parents) {
-      const dialog = forkDialogChoices({
-        own: false,
-        parentLicense,
-        ownOptions: null,
-      });
-      const parent = { kind: "other", license: parentLicense } as const;
-      expect(decideForkLicense(parent, undefined)).toEqual({
-        license: dialog.initial,
-      });
-      for (const choice of dialog.choices) {
-        expect(decideForkLicense(parent, choice)).toEqual({ license: choice });
-      }
-    }
+describe("forkLockReason (固定の理由)", () => {
+  it("選べるなら理由は無い", () => {
+    expect(forkLockReason(LICENSES, false)).toBeNull();
+    expect(forkLockReason(LICENSES, true)).toBeNull();
+  });
+
+  it("他人の作品からの派生は、元の作品の値を言う", () => {
+    expect(forkLockReason([null], false)).toBe(
+      "元の作品のライセンスが未指定なので、派生も未指定のままです (元の作品の作者が選ぶまで)"
+    );
+  });
+
+  it("自分の作品からの派生は、系譜の他人の作品のせいと言う", () => {
+    expect(forkLockReason([null], true)).toBe(
+      "系譜の元にある他人の作品のライセンスが未指定のため、派生も未指定のままです (その作者が選ぶまで)"
+    );
+  });
+});
+
+describe("readForkLicenseRefusal (派生が範囲の外で断られたときの今の範囲)", () => {
+  it("今の親の値・選べる先・初期値を読む。並びは決まった順で、未指定は最後", () => {
+    expect(
+      readForkLicenseRefusal({
+        error: "license_not_allowed",
+        parentLicense: "CC-BY-SA-4.0",
+        choices: ["CC-BY-SA-4.0"],
+        initial: "CC-BY-SA-4.0",
+      })
+    ).toEqual({
+      parentLicense: "CC-BY-SA-4.0",
+      choices: ["CC-BY-SA-4.0"],
+      initial: "CC-BY-SA-4.0",
+    });
+    expect(
+      readForkLicenseRefusal({
+        parentLicense: null,
+        choices: [null, "GPL-3.0"],
+        initial: null,
+      })
+    ).toEqual({ parentLicense: null, choices: [null], initial: null });
+    expect(
+      readForkLicenseRefusal({
+        parentLicense: "MIT",
+        choices: ["MIT", "CC0-1.0", "CC-BY-SA-4.0"],
+        initial: "MIT",
+      })?.choices
+    ).toEqual(["CC-BY-SA-4.0", "CC0-1.0", "MIT"]);
+  });
+
+  it("初期値が選べる先に無ければ先頭を使う", () => {
+    expect(
+      readForkLicenseRefusal({
+        parentLicense: "CC-BY-4.0",
+        choices: ["CC-BY-4.0", "MIT"],
+        initial: "CC0-1.0",
+      })?.initial
+    ).toBe("CC-BY-4.0");
+  });
+
+  it("範囲が無い・形が違う本文は null (組み直す材料にならない)", () => {
+    expect(readForkLicenseRefusal(null)).toBeNull();
+    expect(readForkLicenseRefusal({ error: "license_not_allowed" })).toBeNull();
+    expect(readForkLicenseRefusal({ choices: [] })).toBeNull();
+    expect(readForkLicenseRefusal({ choices: ["GPL-3.0"] })).toBeNull();
   });
 });
 
@@ -215,9 +279,9 @@ describe("saveLicense (PUT /api/sketches/:id/license)", () => {
     return { calls };
   }
 
-  it("選んだライセンスを送り、応答の値と変えられる先を返す", async () => {
+  it("選んだライセンスを送り、応答の値・変えられる先・Gist の版を返す", async () => {
     const { calls } = stubFetch(() =>
-      Response.json({ license: "MIT", options: LICENSES })
+      Response.json({ license: "MIT", options: LICENSES, revision: "rev-2" })
     );
 
     const result = await saveLicense("SKETCH0000000000", "MIT");
@@ -229,16 +293,22 @@ describe("saveLicense (PUT /api/sketches/:id/license)", () => {
         body: { license: "MIT" },
       },
     ]);
-    expect(result).toEqual({ ok: true, license: "MIT", options: LICENSES });
+    expect(result).toEqual({
+      ok: true,
+      license: "MIT",
+      options: LICENSES,
+      revision: "rev-2",
+    });
   });
 
-  it("応答の変えられる先が読めなければ null (呼び出し側が今までの範囲を使う)", async () => {
-    stubFetch(() => Response.json({ license: "MIT" }));
+  it("応答の変えられる先・版が読めなければ null (呼び出し側が今までの値を使う)", async () => {
+    stubFetch(() => Response.json({ license: "MIT", revision: "" }));
 
     expect(await saveLicense("SKETCH0000000000", "MIT")).toEqual({
       ok: true,
       license: "MIT",
       options: null,
+      revision: null,
     });
   });
 
@@ -297,12 +367,65 @@ describe("saveLicense (PUT /api/sketches/:id/license)", () => {
   });
 });
 
+describe("saveLicenseAfterTerms (規約への同意を挟んでやり直す)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const termsRequired = () =>
+    Response.json(
+      {
+        error: "terms_required",
+        message: "利用規約への同意が必要です",
+        version: "2027-01-15",
+      },
+      { status: 403 }
+    );
+
+  it("同意が要ると断られたら尋ね、同意してもらえたら一度だけやり直す", async () => {
+    const responses = [
+      termsRequired(),
+      Response.json({ license: "MIT", options: LICENSES, revision: "rev-2" }),
+    ];
+    const fetchStub = vi.fn(async () => responses.shift() ?? termsRequired());
+    vi.stubGlobal("fetch", fetchStub);
+    const confirm = vi.fn(async () => true);
+
+    const result = await saveLicenseAfterTerms(
+      "SKETCH0000000000",
+      "MIT",
+      confirm
+    );
+
+    expect(confirm).toHaveBeenCalledWith("2027-01-15");
+    expect(fetchStub).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ ok: true, license: "MIT" });
+  });
+
+  it("同意してもらえなければやり直さず、断られた結果を返す", async () => {
+    const fetchStub = vi.fn(async () => termsRequired());
+    vi.stubGlobal("fetch", fetchStub);
+
+    const result = await saveLicenseAfterTerms(
+      "SKETCH0000000000",
+      "MIT",
+      async () => false
+    );
+
+    expect(fetchStub).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      ok: false,
+      termsVersion: "2027-01-15",
+    });
+  });
+});
+
 describe("forkSketch (派生で選んだライセンスを送る)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it("選んだライセンスを本文に載せる。未指定のままは null で明示する", async () => {
+  it("選んだライセンスを本文に載せる。未指定のままは null、選んでいない (固定) なら載せない", async () => {
     const bodies: unknown[] = [];
     vi.stubGlobal(
       "fetch",
@@ -319,10 +442,46 @@ describe("forkSketch (派生で選んだライセンスを送る)", () => {
       "CHILD00000000000"
     );
     await forkSketch("SKETCH0000000000", null);
-    expect(bodies).toEqual([{ license: "MIT" }, { license: null }]);
+    // 固定のときは送らない。ダイアログの固定が古くても、サーバの今の値で作れる。
+    await forkSketch("SKETCH0000000000", undefined);
+    expect(bodies).toEqual([{ license: "MIT" }, { license: null }, {}]);
   });
 
-  it("範囲の外で断られたら (422)、サーバの文言を持って投げる", async () => {
+  it("範囲の外で断られたら (422)、選び直しを促し、今の範囲を持って投げる", async () => {
+    // 作品ページの古い値で MIT を選んだが、元の作品はその間に SA になっていた。
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            error: "license_not_allowed",
+            message:
+              "元の作品のライセンスにより、そのライセンスでは派生させられません",
+            parentLicense: "CC-BY-SA-4.0",
+            choices: ["CC-BY-SA-4.0"],
+            initial: "CC-BY-SA-4.0",
+          },
+          { status: 422 }
+        )
+      )
+    );
+
+    const error = await forkSketch("SKETCH0000000000", "MIT").catch(
+      (caught: unknown) => caught
+    );
+    expect(error).toBeInstanceOf(ForkError);
+    expect(error).toMatchObject({
+      code: "license_not_allowed",
+      message: LICENSE_CHANGED_MESSAGE,
+      licenseRefusal: {
+        parentLicense: "CC-BY-SA-4.0",
+        choices: ["CC-BY-SA-4.0"],
+        initial: "CC-BY-SA-4.0",
+      },
+    });
+  });
+
+  it("範囲を読めない 422 は、サーバの文言のまま (組み直す材料は無い)", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -340,11 +499,10 @@ describe("forkSketch (派生で選んだライセンスを送る)", () => {
     const error = await forkSketch("SKETCH0000000000", "MIT").catch(
       (caught: unknown) => caught
     );
-    expect(error).toBeInstanceOf(ForkError);
     expect(error).toMatchObject({
-      code: "license_not_allowed",
       message:
         "元の作品のライセンスにより、そのライセンスでは派生させられません",
+      licenseRefusal: null,
     });
   });
 });

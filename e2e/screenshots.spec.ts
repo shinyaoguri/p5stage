@@ -192,6 +192,11 @@ const SHOTS = [
     caption:
       "エディタ — 未指定の自分の作品を開いたときの促し (押すと作品の情報が開く #289)",
   },
+  {
+    file: "42-sketch-info-author-license.png",
+    caption:
+      "作品の情報 — Gist に作者自身のライセンスのファイルがある未指定の作品 (促さず、選ぶと置き換わることを言う #289)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -608,7 +613,8 @@ test.describe("画面の証跡 @shots", () => {
     await openEditor(page);
     await login(page);
 
-    // 作者自身の LICENSE を持つ Gist を取り込むと、未指定の自分の作品になる。
+    // 作者自身の LICENSE を持つ Gist を取り込むと、未指定の自分の作品になる。その
+    // LICENSE がある間は促さないので、GitHub 側で消した体にしてから開く。
     const created = await page.request.post(`${FAKE_GITHUB_ORIGIN}/gists`, {
       headers: { Authorization: "Basic e2e" },
       data: {
@@ -628,6 +634,19 @@ test.describe("画面の証跡 @shots", () => {
     });
     const { sketch } = (await adopted.json()) as { sketch: { id: string } };
 
+    // LICENSE がある間の作品の情報 (促さず、置き換わることだけを言う)。
+    await page.goto(`/edit?sketch=${sketch.id}`);
+    await openSketchInfo(page);
+    await expect(page.locator("#license-select")).toBeEnabled();
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/42-sketch-info-author-license.png`,
+    });
+
+    await page.request.patch(`${FAKE_GITHUB_ORIGIN}/gists/${gistId}`, {
+      headers: { Authorization: "Basic e2e" },
+      data: { files: { LICENSE: null } },
+    });
     await page.goto(`/edit?sketch=${sketch.id}`);
     await expect(page.locator("#license-prompt-action")).toBeVisible();
     await settle(page);
