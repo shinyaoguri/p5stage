@@ -726,7 +726,9 @@ const presencePingMs = presenceTiming(
           if (!saver.hasUnsentChanges) void discardDraft(state.sketchId);
           titleSaver.markSent(state.sketchId, projectBar.name);
           // 保存できた版の絵を撮って上げる (Phase 4-4)。実行 → 間引き保存 →
-          // 着地の順なので、今画面に出ているのは保存された中身そのもの。
+          // 着地の順だが、実行の表示の差し替え (p5 やアセットの読み込みを待つ) が
+          // 着地より遅いことがある。撮影は最後に頼んだ実行が画面に出るのを待ってから
+          // 頼み、ランナーも表示中の世代が違えば撮らない (#223、preview-host.ts)。
           if (state.gist !== null) {
             const { sketchId: savedId } = state;
             const { revision } = state.gist;

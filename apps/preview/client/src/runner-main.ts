@@ -33,6 +33,12 @@ import { PointerRelay } from "./pointer-relay";
 import { SketchStage } from "./sketch-stage";
 import { buildRuntimeUrlMap } from "./virtual-files";
 
+/**
+ * 表示中の実行が、撮影を頼まれた世代ではなかったときの理由 (#223)。本体は
+ * その世代が表示されてから頼むので、届くのは頼んだ直後に実行し直したときなど。
+ */
+const STALE_GENERATION_REASON = "表示中の実行が撮影を頼まれた版ではありません";
+
 const WEB_ORIGIN_META = "p5stage-web-origin";
 /** preview Worker が配信時に実値へ置き換えるプレースホルダ。 */
 const WEB_ORIGIN_PLACEHOLDER = "__P5STAGE_WEB_ORIGIN__";
@@ -276,6 +282,20 @@ function main(): void {
       case "capture":
         // 撮れなくても答える。返事をしないと、本体はサムネイルを知らない
         // 古いランナーと区別が付かず、タイムアウトまで待つことになる。
+        //
+        // 表示中の実行が頼まれた世代でなければ撮らない (#223)。まだ前の実行が表に
+        // いる (新しい実行を読み込み中) か、もう次の実行に替わった — どちらの絵も
+        // 頼まれた版の姿ではない。
+        if (stage.activeGeneration() !== message.gen) {
+          toHost({
+            type: "thumbnail",
+            gen: message.gen,
+            image: null,
+            reason: STALE_GENERATION_REASON,
+            layout: null,
+          });
+          return;
+        }
         void captureSketch(stage.activeDocument()).then((result) => {
           toHost({
             type: "thumbnail",
@@ -290,6 +310,17 @@ function main(): void {
         // 動くサムネイル (ADR 0042)。`capture` と同じく、撮れなくても答える。
         // 撮影の途中で再実行が表示を差し替えたら打ち切る — 撮っているのは保存が
         // 着地した版の姿で、書き換えた後の絵を混ぜない。
+        // 撮り始める時点で表示中の実行が頼まれた世代かを見るのは `capture` と同じ
+        // (#223)。途中で差し替わったら打ち切るのは `isCurrent` が受け持つ。
+        if (stage.activeGeneration() !== message.gen) {
+          toHost({
+            type: "motion",
+            gen: message.gen,
+            video: null,
+            reason: STALE_GENERATION_REASON,
+          });
+          return;
+        }
         const doc = stage.activeDocument();
         void recordSketch(doc, {
           isCurrent: () => stage.activeDocument() === doc,

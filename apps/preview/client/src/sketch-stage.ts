@@ -147,6 +147,18 @@ export class SketchStage {
   }
 
   /**
+   * 今表示しているスケッチの実行の世代。まだ何も出していなければ null (#223)。
+   *
+   * 撮影はこれが頼まれた世代と一致するときだけ撮る。新しい実行はまず裏のフレームに
+   * 読み込まれ、表に出るのは `load` と次の描画の後なので、その間に頼まれた撮影が
+   * 表の文書をそのまま撮ると、前の実行の絵が新しい版の顔になる。
+   */
+  activeGeneration(): number | null {
+    const generation = this.#frameGenerations[this.#activeIndex];
+    return generation === NO_GENERATION ? null : generation;
+  }
+
+  /**
    * 今表示しているスケッチのフレーム。まだ何も出していなければ null。
    *
    * 演出の間は 2 枚が重なっているが、返すのは**新しい方**。マウスの位置を

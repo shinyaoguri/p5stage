@@ -172,6 +172,33 @@ test.describe("サムネイル", () => {
     await viewer.context().close();
   });
 
+  test("実行の表示が保存の着地より遅れても、前の実行の絵を撮らない (#223)", async ({
+    page,
+    browser,
+  }) => {
+    await signedInEditor(page);
+    await runSketch(page, solidSketch("255,0,0"));
+    const sketchId = await saveNewSketch(page, "遅れて出る作品", "public");
+    const viewer = await openAsViewer(browser, sketchId);
+    const first = await waitForThumbnail(viewer);
+    expect(await centerPixel(viewer, first)).toEqual(RED);
+
+    // p5 の取得を遅らせ、新しい実行が表に出る前に保存を着地させる。ランナーは
+    // 新しい実行を裏のフレームで読み込むので、その間の表は前の実行 (赤) のまま。
+    await page.context().route("https://cdn.jsdelivr.net/**", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 4000));
+      await route.continue();
+    });
+    await runSketch(page, solidSketch("0,0,255"));
+    await saveAgain(page);
+
+    // 撮れるのは新しい実行が出てから。前の実行の絵 (赤) を新しい版の顔にしない。
+    const second = await waitForThumbnail(viewer, first);
+    expect(await centerPixel(viewer, second)).toEqual(BLUE);
+
+    await viewer.context().close();
+  });
+
   test("撮ったときの見え方が絵と一緒に残り、一覧のカードに渡る (ADR 0040)", async ({
     page,
     browser,
