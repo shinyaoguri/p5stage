@@ -201,6 +201,18 @@ export class CodeEditor {
       contextmenu: false,
     });
 
+    // **書体を読み終えたら文字幅を測り直す。** Monaco は作った時点の書体で 1 文字の
+    // 幅を測り、カーソルや選択の位置をその幅から計算する。既定の書体は Web フォント
+    // (ADR 0048) なので、読み込みより先に作ると代わりの書体の幅が残り、文字と
+    // カーソルがずれる。和文を打って subset が後から届いたときや、設定で書体を
+    // 替えたときも同じなので、読み込みが終わるたびに測り直す。
+    const remeasureFonts = () => monaco.editor.remeasureFonts();
+    document.fonts.addEventListener("loadingdone", remeasureFonts);
+    this.#disposables.push({
+      dispose: () =>
+        document.fonts.removeEventListener("loadingdone", remeasureFonts),
+    });
+
     this.#disposables.push(
       this.#editor.onKeyDown((event) => {
         if (!isRunShortcut(event.browserEvent)) return;

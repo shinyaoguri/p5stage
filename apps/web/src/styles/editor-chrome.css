@@ -31,16 +31,15 @@
    * - `--ui-font-family` … **固定する側**。設定パネル・メニュー・ボタン。書体を
    *   変えるたびに操作系の幅が動くと、見た目を見ながらの調整ができない
    *
-   * 既定はどちらも JetBrains Mono で、**自分のオリジンから配る** (edit.astro)。
-   * 第三者ドメインへ読みに行かない方針はそのまま (settings/definitions.ts の
-   * `DEFAULT_FONT_FAMILY` に記載)。読めなかったときの落とし先も並べてある。
+   * 既定はどちらも M PLUS 1 Code で、**自分のオリジンから配る** (BaseLayout.astro が
+   * 読む。ADR 0048)。読めなかったときの落とし先も並べてある。
    */
   /* **同じ値を 2 度書く。** 片方 (`--editor-font-family`) は設定が上書きする
      ものなので、もう片方をそこから引くと固定にならない。 */
   --editor-font-family:
-    "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+    "M PLUS 1 Code Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
   --ui-font-family:
-    "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+    "M PLUS 1 Code Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /*
    * 操作列のアイコンボタン (#41 の 2)。

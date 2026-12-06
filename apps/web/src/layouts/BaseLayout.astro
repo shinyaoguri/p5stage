@@ -1,4 +1,17 @@
 ---
+/*
+ * サイトの書体 (ADR 0048)。どちらも**自分のオリジンから配る**可変フォント。
+ *
+ * - M PLUS U … 既定 (本文・見出し・操作)。`--body-font-family`
+ * - M PLUS 1 Code … コード。エディタ (styles/editor-chrome.css) と、ページに
+ *   直接置くコード片。`--code-font-family`
+ *
+ * `wght.css` は subset ごとに `unicode-range` 付きの `@font-face` を並べるだけなので、
+ * ブラウザが実際に落とすのは表示する文字の分に留まる (和文も約 120 分割)。
+ */
+import "@fontsource-variable/m-plus-u/wght.css";
+import "@fontsource-variable/m-plus-1-code/wght.css";
+
 interface Props {
   title: string;
   description?: string;
@@ -65,9 +78,14 @@ const {
     --accent: #e5457b;
     /* 文章を読ませる面の書体。エディタ画面は操作系だけを等幅にする
        (`--ui-font-family` / styles/editor-chrome.css) ので、そこから戻す先として
-       変数で持つ。 */
+       変数で持つ。読めなかったときは端末の書体へ落とす。 */
     --body-font-family:
-      system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      "M PLUS U Variable", system-ui, -apple-system, "Hiragino Sans",
+      "Noto Sans JP", sans-serif;
+    /* ページに直接置くコード片 (トップのコード・404 の札・規約の `code` など)。
+       エディタの中身は設定で変えられる `--editor-font-family` 側に置く。 */
+    --code-font-family:
+      "M PLUS 1 Code Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
   @media (prefers-color-scheme: dark) {

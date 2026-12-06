@@ -32,6 +32,8 @@ const HEX_COLOR = /^#[0-9a-f]{6}$/i;
  */
 const LEGACY_FONT_FAMILIES = new Set([
   "ui-monospace, SFMono-Regular, Menlo, monospace",
+  // #94 〜 ADR 0048 の既定 (JetBrains Mono)
+  '"JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace',
 ]);
 
 /**

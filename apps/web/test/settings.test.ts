@@ -122,6 +122,12 @@ describe("sanitizeSettings", () => {
         fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
       }).fontFamily
     ).toBe(DEFAULT_SETTINGS.fontFamily);
+    expect(
+      sanitizeSettings({
+        fontFamily:
+          '"JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace',
+      }).fontFamily
+    ).toBe(DEFAULT_SETTINGS.fontFamily);
 
     // 自分で選んだ書体は動かさない。前の既定を含んでいても、同じでなければ別物。
     expect(sanitizeSettings({ fontFamily: "Menlo" }).fontFamily).toBe("Menlo");
