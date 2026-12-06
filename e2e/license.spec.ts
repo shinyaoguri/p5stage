@@ -21,6 +21,7 @@ import {
 import {
   FAKE_AUTHOR,
   FAKE_VIEWER,
+  FOREIGN_GIST_ID,
   PARENT_LICENSE_MARKER,
 } from "./fake-github/viewer";
 import {
@@ -107,7 +108,8 @@ test.describe("作品のライセンス", () => {
   }) => {
     await openEditor(page);
     await login(page);
-    const id = await saveNewSketch(page, "E2E ライセンスの保存", "unlisted");
+    // 公開の作品にする。作品自身の URL を書くのは公開の作品だけ。
+    const id = await saveNewSketch(page, "E2E ライセンスの保存", "public");
 
     // 新しい作品は既定の CC BY-SA 4.0 (決定 2)。
     expect((await readSketch(page, id)).license).toBe("CC-BY-SA-4.0");
@@ -116,7 +118,7 @@ test.describe("作品のライセンス", () => {
     expect(license).toContain("SPDX-License-Identifier: CC-BY-SA-4.0");
     expect(license).toContain(FAKE_VIEWER.login);
     // 改名で変わらない恒久リンク。
-    expect(license).toContain(`${WEB_ORIGIN}/s/${id}`);
+    expect(license).toContain(`Sketch: ${WEB_ORIGIN}/s/${id}`);
 
     // 開き直しても、LICENSE はタブに並ばない (読み出しで外れる)。
     await page.goto(`/edit?sketch=${id}`);
@@ -143,6 +145,8 @@ test.describe("作品のライセンス", () => {
 
     const after = await readGistFiles(page.request, gistId ?? "");
     expect(after.LICENSE).toContain("SPDX-License-Identifier: MIT");
+    // 限定公開の作品の URL は書かない (Gist が公開のこともあり、GitHub 上で辿れてしまう)。
+    expect(after.LICENSE).not.toContain(id);
     // 作者のファイルには触れない (PATCH は送らなかったファイルを残す)。
     expect(after["sketch.js"]).toBe(before["sketch.js"]);
     expect((await readSketch(page, id)).license).toBe("MIT");
@@ -201,5 +205,77 @@ test.describe("作品のライセンス", () => {
     expect(await response.json()).toMatchObject({
       error: "license_not_allowed",
     });
+  });
+
+  test("他人の作品のライセンスは変えられない (存在も漏らさない 404)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+
+    const response = await page.request.put(
+      `/api/sketches/${FOREIGN_ID}/license`,
+      { headers: { Origin: WEB_ORIGIN }, data: { license: "MIT" } }
+    );
+    expect(response.status()).toBe(404);
+    // Gist にも何も書いていない (所有の確認は GitHub へ行く前)。
+    const parentFiles = await readGistFiles(page.request, FOREIGN_GIST_ID);
+    expect(parentFiles.LICENSE).toBe(PARENT_LICENSE_MARKER);
+  });
+
+  test("作者自身の LICENSE を持つ Gist は未指定で取り込み、保存してもその LICENSE を消さない", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+
+    // p5stage の外で作った自分の Gist。作者が自分で LICENSE を置いている。
+    const authorLicense = "E2E_AUTHOR_OWN_LICENSE\n";
+    const created = await page.request.post(`${FAKE_GITHUB_ORIGIN}/gists`, {
+      headers: { Authorization: "Basic e2e" },
+      data: {
+        description: "E2E 作者のライセンス付き",
+        public: false,
+        files: {
+          "index.html": { content: "<!doctype html>\n" },
+          "sketch.js": { content: "// before\n" },
+          LICENSE: { content: authorLicense },
+        },
+      },
+    });
+    expect(created.status()).toBe(201);
+    const gistId = ((await created.json()) as { id: string }).id;
+
+    const adopted = await page.request.post("/api/sketches/adopt", {
+      headers: { Origin: WEB_ORIGIN },
+      data: { gist: gistId },
+    });
+    expect(adopted.status()).toBe(201);
+    const body = (await adopted.json()) as {
+      sketch: { id: string; license: string | null };
+      files: Record<string, string>;
+    };
+    expect(body.sketch.license).toBeNull();
+    // 取り込んだ中身にも LICENSE は出てこない (読み出しで外れる)。
+    expect(body.files).not.toHaveProperty("LICENSE");
+
+    // 保存を 2 回。どちらも今の Gist との差分を作る経路 (Gist はもう付いている)。
+    for (const marker of ["// first\n", "// second\n"]) {
+      const saved = await page.request.put(
+        `/api/sketches/${body.sketch.id}/files`,
+        {
+          headers: { Origin: WEB_ORIGIN },
+          data: {
+            files: { "index.html": "<!doctype html>\n", "sketch.js": marker },
+          },
+        }
+      );
+      expect(saved.status()).toBe(200);
+    }
+
+    const files = await readGistFiles(page.request, gistId);
+    expect(files["sketch.js"]).toBe("// second\n");
+    // 未指定の作品の保存は LICENSE を書かず、消しもしない。
+    expect(files.LICENSE).toBe(authorLicense);
   });
 });
