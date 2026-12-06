@@ -1,0 +1,64 @@
+---
+/**
+ * コレクションの作成・編集のフォーム (#207)。クラスページの教員向け。
+ *
+ * 締切の入力欄 (`datetime-local`) は時刻帯を持たないので、値はブラウザが埋めて
+ * ブラウザが読む (`lib/classes/deadline.ts`)。ここでは締切のミリ秒を
+ * `data-deadline` に置くだけ。送るのは `scripts/classes/class-forms.ts`。
+ */
+import type { ClassCollection } from "../lib/classes/class";
+import {
+  CLASS_DESCRIPTION_MAX_LENGTH,
+  CLASS_TITLE_MAX_LENGTH,
+} from "../lib/classes/input";
+
+interface Props {
+  /** 編集するコレクション。無ければ作成のフォーム。 */
+  collection?: ClassCollection;
+}
+
+const { collection } = Astro.props;
+---
+
+<form
+  class="class-form"
+  data-collection-form
+  data-collection-id={collection?.id}
+>
+  <label>
+    <span>タイトル</span>
+    <input
+      name="title"
+      required
+      maxlength={CLASS_TITLE_MAX_LENGTH}
+      value={collection?.title ?? ""}
+    />
+  </label>
+  <label>
+    <span>説明 (任意)</span>
+    <textarea
+      name="description"
+      rows="3"
+      maxlength={CLASS_DESCRIPTION_MAX_LENGTH}
+      set:text={collection?.description ?? ""}
+    />
+  </label>
+  <label>
+    <span>締切 (任意 — 過ぎても提出は受け、Late の印が付きます)</span>
+    <input
+      name="deadline"
+      type="datetime-local"
+      data-deadline={collection?.deadlineAt ?? undefined}
+    />
+  </label>
+  <label class="class-checkbox">
+    <input name="draft" type="checkbox" checked={collection?.draft ?? false} />
+    <span>準備中 (学生には見せない)</span>
+  </label>
+  <div class="class-actions">
+    <button class="class-button" type="submit">
+      {collection === undefined ? "足す" : "保存"}
+    </button>
+    <p class="class-status" data-form-status role="status"></p>
+  </div>
+</form>

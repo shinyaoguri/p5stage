@@ -6,6 +6,10 @@
  * 失敗の理由 (「タイトルを入れてください」など) が直すまで要る**今の状態**だから。
  */
 
+import {
+  deadlineFromLocalValue,
+  deadlineToLocalValue,
+} from "../../lib/classes/deadline";
 import { classJoinPath } from "../../lib/classes/paths";
 
 /** API の応答。失敗のときは利用者に見せる文言を `message` に入れて返す。 */
@@ -15,16 +19,21 @@ type ApiResult =
 
 async function sendJson(
   url: string,
-  method: "POST" | "PATCH",
-  payload: unknown
+  method: "POST" | "PATCH" | "PUT" | "DELETE",
+  payload?: unknown
 ): Promise<ApiResult> {
   let response: Response;
   try {
-    response = await fetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+    response = await fetch(
+      url,
+      payload === undefined
+        ? { method }
+        : {
+            method,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          }
+    );
   } catch {
     return { ok: false, message: "送れませんでした。接続を確かめてください" };
   }
@@ -215,6 +224,217 @@ export function startJoinButton(
       }
       const next = result.body.next;
       if (typeof next === "string") location.assign(next);
+    });
+  });
+}
+
+// --- コレクションと提出 -------------------------------------------------------
+
+function collectionsUrl(classId: string): string {
+  return `/api/classes/${encodeURIComponent(classId)}/collections`;
+}
+
+function collectionUrl(classId: string, collectionId: string): string {
+  return `${collectionsUrl(classId)}/${encodeURIComponent(collectionId)}`;
+}
+
+function submissionsUrl(classId: string, collectionId: string): string {
+  return `${collectionUrl(classId, collectionId)}/submissions`;
+}
+
+/**
+ * コレクションの作成・編集のフォーム (`CollectionForm.astro`)。
+ * `data-collection-id` があれば編集、無ければ作成。
+ *
+ * 締切は**このブラウザの時刻帯で**読み書きする。サーバへはミリ秒で送る
+ * (`lib/classes/deadline.ts`)。
+ */
+export function startCollectionForm(
+  form: HTMLFormElement,
+  classId: string
+): void {
+  const deadline = form.querySelector<HTMLInputElement>(
+    "input[name='deadline']"
+  );
+  const initial = deadline?.dataset.deadline;
+  if (deadline && initial !== undefined && initial !== "") {
+    deadline.value = deadlineToLocalValue(Number(initial));
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const text = (name: string): string => {
+      const value = data.get(name);
+      return typeof value === "string" ? value : "";
+    };
+    const deadlineAt = deadlineFromLocalValue(text("deadline"));
+    if (deadlineAt === undefined) {
+      setStatus(form, "締切の日時が読めません", "error");
+      return;
+    }
+    const payload = {
+      title: text("title"),
+      description: text("description"),
+      deadlineAt,
+      draft: data.get("draft") !== null,
+    };
+    const collectionId = form.dataset.collectionId;
+
+    void whileBusy(submitButton(form), async () => {
+      const result =
+        collectionId === undefined
+          ? await sendJson(collectionsUrl(classId), "POST", payload)
+          : await sendJson(
+              collectionUrl(classId, collectionId),
+              "PATCH",
+              payload
+            );
+      if (!result.ok) {
+        setStatus(form, result.message, "error");
+        return;
+      }
+      location.reload();
+    });
+  });
+}
+
+/** コレクションを消す前の確認。何が消え、何が残るかを両方言う。 */
+export const DELETE_COLLECTION_CONFIRM = [
+  "このコレクションを削除します。",
+  "",
+  "・中の提出の記録 (提出の日時・版) も消えます",
+  "・作品そのものは、それぞれの作者の手元に残ります",
+].join("\n");
+
+/** 並びの中でのコレクションの ID。ページに描かれた順。 */
+function collectionOrder(): string[] {
+  return [
+    ...document.querySelectorAll<HTMLElement>("[data-collection]"),
+  ].flatMap((item) => {
+    const id = item.dataset.collectionId;
+    return id === undefined ? [] : [id];
+  });
+}
+
+/**
+ * コレクションの「上へ / 下へ / 削除」(教員向け)。`root` はコレクション 1 つの操作欄で、
+ * 祖先の `[data-collection]` がどのコレクションかを持つ。
+ */
+export function startCollectionControls(
+  root: HTMLElement,
+  classId: string
+): void {
+  const collectionId =
+    root.closest<HTMLElement>("[data-collection]")?.dataset.collectionId;
+  if (collectionId === undefined) return;
+
+  for (const button of root.querySelectorAll<HTMLButtonElement>(
+    "[data-move]"
+  )) {
+    button.addEventListener("click", () => {
+      const order = collectionOrder();
+      const from = order.indexOf(collectionId);
+      const to = button.dataset.move === "up" ? from - 1 : from + 1;
+      if (from < 0 || to < 0 || to >= order.length) return;
+      [order[from], order[to]] = [order[to] ?? "", order[from] ?? ""];
+
+      void whileBusy(button, async () => {
+        const result = await sendJson(collectionsUrl(classId), "PUT", {
+          order,
+        });
+        if (!result.ok) {
+          setStatus(root, result.message, "error");
+          return;
+        }
+        location.reload();
+      });
+    });
+  }
+
+  const remove = root.querySelector<HTMLButtonElement>(
+    "[data-delete-collection]"
+  );
+  remove?.addEventListener("click", () => {
+    if (!confirm(DELETE_COLLECTION_CONFIRM)) return;
+    void whileBusy(remove, async () => {
+      const result = await sendJson(
+        collectionUrl(classId, collectionId),
+        "DELETE"
+      );
+      if (!result.ok) {
+        setStatus(root, result.message, "error");
+        return;
+      }
+      location.reload();
+    });
+  });
+}
+
+/**
+ * 作品を出すフォーム。学生は自分の作品を選ぶ。教員は自分の作品を選ぶか、
+ * 誰かの作品の URL を貼る (貼った方を優先する)。
+ */
+export function startSubmitForm(form: HTMLFormElement, classId: string): void {
+  const collectionId = form.dataset.collectionId;
+  if (collectionId === undefined) return;
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const pasted = data.get("reference");
+    const chosen = data.get("sketch");
+    const sketch =
+      typeof pasted === "string" && pasted.trim() !== ""
+        ? pasted.trim()
+        : typeof chosen === "string"
+          ? chosen
+          : "";
+    if (sketch === "") {
+      setStatus(form, "出す作品を選ぶか、作品の URL を入れてください", "error");
+      return;
+    }
+
+    void whileBusy(submitButton(form), async () => {
+      const result = await sendJson(
+        submissionsUrl(classId, collectionId),
+        "POST",
+        { sketch }
+      );
+      if (!result.ok) {
+        setStatus(form, result.message, "error");
+        return;
+      }
+      location.reload();
+    });
+  });
+}
+
+/** 出した作品を外すボタン (`[data-withdraw]`)。`root` の中の全てを受け持つ。 */
+export function startWithdrawButtons(root: HTMLElement, classId: string): void {
+  root.addEventListener("click", (event) => {
+    const button = (event.target as Element | null)?.closest<HTMLButtonElement>(
+      "button[data-withdraw]"
+    );
+    if (!button) return;
+    const { collectionId, sketchId } = button.dataset;
+    if (collectionId === undefined || sketchId === undefined) return;
+    if (
+      !confirm("この作品をコレクションから外します。作品そのものは消えません。")
+    ) {
+      return;
+    }
+
+    void whileBusy(button, async () => {
+      const result = await sendJson(
+        `${submissionsUrl(classId, collectionId)}/${encodeURIComponent(sketchId)}`,
+        "DELETE"
+      );
+      if (!result.ok) {
+        alert(result.message);
+        return;
+      }
+      location.reload();
     });
   });
 }

@@ -399,9 +399,13 @@ export async function createCollection(
   return row === null ? null : toCollection(row);
 }
 
-/** コレクションを書き換える。教員でなければ何も起きず false。 */
+/**
+ * コレクションを書き換える。教員でなければ (そのクラスのコレクションでなければ)
+ * 何も起きず false。
+ */
 export async function updateCollection(
   db: D1Database,
+  classId: string,
   collectionId: string,
   teacherId: number,
   input: CollectionInput,
@@ -411,10 +415,7 @@ export async function updateCollection(
     .prepare(
       `UPDATE class_collections
           SET title = ?, description = ?, deadline_at = ?, draft = ?, updated_at = ?
-        WHERE id = ?
-          AND EXISTS (SELECT 1 FROM class_members tm
-                       WHERE tm.class_id = class_collections.class_id
-                         AND tm.user_id = ? AND tm.role = 'teacher')`
+        WHERE id = ? AND class_id = ? AND ${IS_TEACHER}`
     )
     .bind(
       input.title,
@@ -423,6 +424,8 @@ export async function updateCollection(
       input.draft ? 1 : 0,
       now,
       collectionId,
+      classId,
+      classId,
       teacherId
     )
     .run();
@@ -461,28 +464,29 @@ export async function reorderCollections(
 
 /**
  * コレクションを消す。中の提出も一緒に消える (作品そのものは消えない)。
- * 教員でなければ何も起きず false。
+ * 教員でなければ (そのクラスのコレクションでなければ) 何も起きず false。
  *
  * 提出を先に消す。外部キーの参照元が残ったまま親を消さないため。
  */
 export async function deleteCollection(
   db: D1Database,
+  classId: string,
   collectionId: string,
   teacherId: number
 ): Promise<boolean> {
   const ownedCollection = `SELECT c.id FROM class_collections c
       JOIN class_members tm ON tm.class_id = c.class_id
-     WHERE c.id = ? AND tm.user_id = ? AND tm.role = 'teacher'`;
+     WHERE c.id = ? AND c.class_id = ? AND tm.user_id = ? AND tm.role = 'teacher'`;
 
   const results = await db.batch([
     db
       .prepare(
         `DELETE FROM class_submissions WHERE collection_id IN (${ownedCollection})`
       )
-      .bind(collectionId, teacherId),
+      .bind(collectionId, classId, teacherId),
     db
       .prepare(`DELETE FROM class_collections WHERE id IN (${ownedCollection})`)
-      .bind(collectionId, teacherId),
+      .bind(collectionId, classId, teacherId),
   ]);
 
   return (results[1]?.meta.changes ?? 0) > 0;
