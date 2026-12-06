@@ -98,6 +98,17 @@ export function consoleBridgeScript(runnerOrigin: string): string {
  * 渡す。画像が読めるかどうかはこちらの経路で決まるので、`src` の代入と
  * `setAttribute` も同じ表で解決する。
  *
+ * **p5 の翻訳ファイル (`./<navigator.language>.json`) には空の翻訳 `{}` で答える
+ * (#229)。** p5 2.x の FES は起動時に localStorage → 文書相対の `./<言語>.json` →
+ * CDN の `translations/<言語>/extracted.json` の順に翻訳を探し、取れたものを
+ * localStorage にしまう。スケッチは srcdoc なので 2 本目はランナー文書の URL 基準になり、
+ * ランナーにも CDN にも無いので毎回 404 が 2 本出ていた。空の翻訳は何も足さず、
+ * FES は組み込みの英語で出るので表示は変わらない。p5 がそれをしまうので、
+ * 同じ言語・同じ版では次の実行から fetch 自体が起きない。
+ * スケッチに同じ名前のファイルがあれば、上の表が先に当たってそちらが読まれる。
+ * 2.4.0 の時点で CDN にある翻訳 (`en` / `zh-CN`) は中身が英語で、塞いで失うものは無い。
+ * p5 が実際の翻訳を配るようになったら、ここで答えるのをやめるか CDN へ回すかを見直す。
+ *
  * @param runtimeUrls 絶対 URL → 実行時 URL (buildRuntimeUrlMap の出力)
  */
 export function fileLoaderBridgeScript(
@@ -116,14 +127,35 @@ export function fileLoaderBridgeScript(
     }
   }
 
+  var TRANSLATION_URL = null;
+  try {
+    TRANSLATION_URL = new URL(navigator.language + ".json", document.baseURI).href;
+  } catch (e) {}
+
+  function isTranslationRequest(input) {
+    if (TRANSLATION_URL === null || typeof input !== "string") return false;
+    try {
+      return new URL(input, document.baseURI).href === TRANSLATION_URL;
+    } catch (e) {
+      return false;
+    }
+  }
+
   var nativeFetch = window.fetch;
   if (nativeFetch) {
     window.fetch = function (input, init) {
       var target = typeof input === "string" ? input : input && input.url;
       var mapped = resolve(target);
-      return mapped
-        ? nativeFetch.call(window, mapped, init)
-        : nativeFetch.apply(window, arguments);
+      if (mapped) return nativeFetch.call(window, mapped, init);
+      if (typeof Response === "function" && isTranslationRequest(target)) {
+        return Promise.resolve(
+          new Response("{}", {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          })
+        );
+      }
+      return nativeFetch.apply(window, arguments);
     };
   }
 
