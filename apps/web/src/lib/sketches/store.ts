@@ -17,7 +17,7 @@ import {
 
 import type { DeletionSubject } from "./deletion";
 import { generateSketchId } from "./id";
-import type { License } from "./license";
+import type { License, LicenseBoundary } from "./license";
 import { type Page, type PageCursor, toPage } from "./page-cursor";
 import type {
   Sketch,
@@ -708,6 +708,78 @@ export async function getLicenseParent(
     visibility: row.visibility as Visibility,
     deletedAt: row.deleted_at,
   };
+}
+
+/**
+ * 系譜をさかのぼる深さの上限。系譜は親より後にしか作れないので輪にはならないが、
+ * 1 回の問い合わせで読む行数に天井を付けておく。超えた系譜は縛られているものとして
+ * 扱う (`getLicenseBoundary`)。
+ */
+export const LICENSE_LINEAGE_MAX_DEPTH = 64;
+
+/**
+ * 縛りの境界を引く (#289 / ADR 0044 の決定 4 — `LicenseBoundary`)。境界が無ければ null。
+ *
+ * 作品から `forked_from_sketch_id` を、**持ち主が同じ親である限り**さかのぼる。最初に
+ * 「持ち主が違う親からの派生」に当たった作品が境界で、その作品の `forked_from_license` と
+ * 親の今の `license` が縛りを決める。親の行が無い (系譜だけが残った) 作品も境界にする
+ * (縛りを外す根拠が無い)。**墓石も辿る** — 間の作品を消しても、受け取った許しは
+ * 変わらない。
+ *
+ * WITH RECURSIVE の 1 文で引く。さかのぼるのは同じ持ち主の間だけなので、境界の親より
+ * 上は読まない。深さの上限 (`LICENSE_LINEAGE_MAX_DEPTH`) に達してもまだ同じ持ち主の
+ * 親が続くときは、未指定に固定された境界として返す (分からないときに縛りを外す側へ
+ * 倒さない)。
+ */
+export async function getLicenseBoundary(
+  db: D1Database,
+  sketchId: string
+): Promise<LicenseBoundary | null> {
+  const { results } = await db
+    .prepare(
+      `WITH RECURSIVE chain(id, owner_id, parent_id, forked_from_license, depth) AS (
+         SELECT id, owner_id, forked_from_sketch_id, forked_from_license, 0
+           FROM sketches WHERE id = ?
+         UNION ALL
+         SELECT p.id, p.owner_id, p.forked_from_sketch_id, p.forked_from_license,
+                c.depth + 1
+           FROM chain c
+           JOIN sketches p ON p.id = c.parent_id
+          WHERE p.owner_id = c.owner_id AND c.depth < ?
+       )
+       SELECT c.id, c.owner_id, c.parent_id, c.forked_from_license, c.depth,
+              p.owner_id AS parent_owner_id, p.license AS parent_license
+         FROM chain c
+         LEFT JOIN sketches p ON p.id = c.parent_id
+        ORDER BY c.depth`
+    )
+    .bind(sketchId, LICENSE_LINEAGE_MAX_DEPTH)
+    .all<{
+      id: string;
+      owner_id: number;
+      parent_id: string | null;
+      forked_from_license: string | null;
+      depth: number;
+      parent_owner_id: number | null;
+      parent_license: string | null;
+    }>();
+
+  for (const row of results) {
+    if (row.parent_id === null) return null;
+    if (row.parent_owner_id === null || row.parent_owner_id !== row.owner_id) {
+      return {
+        sketchId: row.id,
+        forkedFromLicense: row.forked_from_license as License | null,
+        parentLicenseNow: row.parent_license as License | null,
+      };
+    }
+  }
+
+  // 作品が無い。
+  const last = results.at(-1);
+  if (last === undefined) return null;
+  // 上限まで同じ持ち主の親が続いた。縛りを外す側へは倒さない。
+  return { sketchId: last.id, forkedFromLicense: null, parentLicenseNow: null };
 }
 
 /**

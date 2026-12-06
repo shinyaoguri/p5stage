@@ -17,8 +17,9 @@
  *
  * **派生のライセンスは親のライセンスで縛る** (#289 / ADR 0044 の決定 4)。本文の
  * `{ license }` で選べ (省略可。本文そのものが無くてもよい)、選べる範囲の外なら GitHub に
- * 何かを作る前に 422 で断る。自分の作品からの派生は縛らない (権利者が同じ)。「自分の
- * 作品か」は **D1 の所有**で決める — 経路 (fork / copy) を分ける Gist の持ち主とは別の
+ * 何かを作る前に 422 で断る。自分の作品からの派生は親との間では縛らない (権利者が同じ)
+ * が、親自身が今変えられる範囲 (系譜をさかのぼった先の他人の作品からの縛り) は引き継ぐ。
+ * 「自分の作品か」は **D1 の所有**で決める — 経路 (fork / copy) を分ける Gist の持ち主とは別の
  * 問いで、権利の話は p5stage 上の作者で決まる。できた Gist には `LICENSE` を書き、
  * 元の作者・元作品・元のライセンスを残す。
  */
@@ -63,11 +64,12 @@ import { isSketchId } from "../../../../lib/sketches/id";
 import {
   isLicense,
   licenseFileContent,
+  licenseOptions,
   type License,
 } from "../../../../lib/sketches/license";
 import {
   licenseFileParent,
-  sketchUrl,
+  licenseSketchUrl,
   writeGistLicense,
 } from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
@@ -75,6 +77,7 @@ import type { Sketch } from "../../../../lib/sketches/sketch";
 import {
   copyTags,
   createSketchFromGist,
+  getLicenseBoundary,
   getSketchByGistId,
   getSketchWithOwner,
 } from "../../../../lib/sketches/store";
@@ -237,8 +240,20 @@ export const POST: APIRoute = async ({ params, request, url }) => {
 
   // ライセンスの縛り (決定 4) も GitHub に何かを作る前に見る。断るときに、利用者の
   // アカウントへ行き場の無い Gist を残さない。
-  const own = parent.ownerId === auth.session.user.id;
-  const decided = decideForkLicense(own, parent.license, choice.license);
+  //
+  // 自分の作品からの派生でも、親自身が今変えられる範囲を引き継ぐ。親の系譜をさかのぼった
+  // 先に他人の作品からの派生があれば、その縛りが子にも掛かる (`LicenseBoundary`)。
+  const decided = decideForkLicense(
+    parent.ownerId === auth.session.user.id
+      ? {
+          kind: "own",
+          license: parent.license,
+          options: licenseOptions(await getLicenseBoundary(env.DB, parent.id))
+            .options,
+        }
+      : { kind: "other", license: parent.license },
+    choice.license
+  );
   if (decided === null) {
     return fromRejection(
       "license_not_allowed",
@@ -256,7 +271,11 @@ export const POST: APIRoute = async ({ params, request, url }) => {
           {
             license: decided.license,
             authorLogin: auth.session.user.login,
-            url: sketchUrl(url.origin, sketchId),
+            // 子の公開範囲は親に揃える (下)。限定公開なら URL を書かない。
+            url: licenseSketchUrl(url.origin, {
+              id: sketchId,
+              visibility: parent.visibility,
+            }),
           },
           // 元のライセンスは今の親の値 (= 子の `forked_from_license`)。
           // 親は削除されていない (`getSketchWithOwner` は墓石を引かない)。
@@ -330,21 +349,20 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       // ライセンスで上書きする。未指定 (null) の子では書かない — 付いてきたのは
       // 未指定の親の作者自身の `LICENSE` (取り込んだ Gist) だけで、写しの中身の権利は
       // その作者のものなので残す。
+      //
+      // 書けなかったときも**ここでは Gist を消さない。** GitHub は同じ Gist の二度目の
+      // fork に前の fork を返すので、これは利用者が以前から持っている fork かもしれない
+      // (p5stage の作品になっていないだけで、利用者が GitHub で手を入れていることもある)。
+      // 消さずに失敗を返せば、再試行で同じ fork が返り、既存の子が無いので `LICENSE` を
+      // 書き直して作品を作り直せる。
       if (licenseText !== null) {
-        try {
-          await writeGistLicense({
-            apiOrigin: githubOrigins().api,
-            token: auth.session.token,
-            gistId: forkedGistId,
-            content: licenseText,
-            title: parent.title,
-          });
-        } catch (error) {
-          // 親の `LICENSE` を持ったままの fork を残さない。誰からも辿れない Gist を
-          // 利用者のアカウントに残さないのは `createAndAttach` と同じ後始末。
-          await discardGist(auth.session.token, forkedGistId);
-          throw error;
-        }
+        await writeGistLicense({
+          apiOrigin: githubOrigins().api,
+          token: auth.session.token,
+          gistId: forkedGistId,
+          content: licenseText,
+          title: parent.title,
+        });
       }
 
       // fork の応答は読み出しと同じ形ではない (中身も版も入らない) ので、

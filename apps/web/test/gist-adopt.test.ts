@@ -7,9 +7,11 @@
  * (タイトル・公開範囲・**所有を確かめる相手の sha256**)。
  */
 
+import { MAX_USER_FILE_COUNT } from "@p5stage/shared";
 import { describe, expect, it } from "vitest";
 
 import {
+  hasAuthorLicense,
   planGistAdoption,
   type AdoptionSource,
 } from "../src/lib/sketches/gist-adopt";
@@ -180,5 +182,64 @@ describe("planGistAdoption", () => {
 
     expect(decision).toMatchObject({ kind: "accept" });
     expect(decision).toHaveProperty("title", "あ".repeat(100));
+  });
+});
+
+/** `index.html` を含めて `count` 個のファイル。 */
+function manyFiles(count: number): Record<string, string> {
+  const files: Record<string, string> = { "index.html": "<!doctype html>" };
+  for (let i = 1; i < count; i += 1) files[`f${i}.txt`] = "x";
+  return files;
+}
+
+describe("ファイル数の上限 (#289)", () => {
+  it("LICENSE の 1 枠を空けた上限を超える Gist は断る", () => {
+    // 300 ファイルの Gist を受け入れると、p5stage が LICENSE を足した時点で
+    // Gist API の読み出し (300 まで) からあふれる。
+    expect(
+      planGistAdoption(
+        source({ files: manyFiles(MAX_USER_FILE_COUNT + 1) }),
+        VIEWER_ID
+      )
+    ).toMatchObject({ kind: "reject", reason: "invalid_files" });
+    expect(
+      planGistAdoption(
+        source({ files: manyFiles(MAX_USER_FILE_COUNT) }),
+        VIEWER_ID
+      )
+    ).toMatchObject({ kind: "accept" });
+  });
+});
+
+describe("hasAuthorLicense (#289)", () => {
+  const base = { files: { "index.html": "" }, truncated: [], license: null };
+
+  it("LICENSE があれば作者自身のライセンスとみなす", () => {
+    expect(hasAuthorLicense({ ...base, license: "MIT License" })).toBe(true);
+  });
+
+  it("license / license.* / copying / copying.* を大文字小文字を問わずに拾う", () => {
+    for (const name of [
+      "license",
+      "License.md",
+      "LICENSE.txt",
+      "COPYING",
+      "copying.lesser",
+    ]) {
+      expect(
+        hasAuthorLicense({ ...base, files: { ...base.files, [name]: "x" } }),
+        name
+      ).toBe(true);
+    }
+  });
+
+  it("ライセンスらしくない名前は拾わない", () => {
+    for (const name of ["licenses.js", "my-license.txt", "sketch.js"]) {
+      expect(
+        hasAuthorLicense({ ...base, files: { ...base.files, [name]: "x" } }),
+        name
+      ).toBe(false);
+    }
+    expect(hasAuthorLicense(base)).toBe(false);
   });
 });

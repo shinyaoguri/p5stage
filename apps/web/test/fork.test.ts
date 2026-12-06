@@ -7,6 +7,7 @@
  * そのファイルが消える。
  */
 
+import { MAX_USER_FILE_COUNT } from "@p5stage/shared";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -14,7 +15,7 @@ import {
   planSketchFork,
   type ForkSource,
 } from "../src/lib/sketches/fork";
-import { LICENSES } from "../src/lib/sketches/license";
+import { LICENSES, type License } from "../src/lib/sketches/license";
 
 const VIEWER_ID = 4242;
 const AUTHOR_ID = 424242;
@@ -129,46 +130,87 @@ describe("planSketchFork", () => {
   });
 });
 
+describe("ファイル数の上限 (#289)", () => {
+  it("LICENSE の 1 枠を空けた上限を超える作品からは派生させない", () => {
+    const files = (count: number) => {
+      const result: Record<string, string> = {
+        "index.html": "<!doctype html>",
+      };
+      for (let i = 1; i < count; i += 1) result[`f${i}.txt`] = "x";
+      return result;
+    };
+    expect(
+      planSketchFork(
+        source({ files: files(MAX_USER_FILE_COUNT + 1) }),
+        VIEWER_ID
+      )
+    ).toMatchObject({ kind: "reject", reason: "invalid_files" });
+    expect(
+      planSketchFork(source({ files: files(MAX_USER_FILE_COUNT) }), VIEWER_ID)
+    ).toMatchObject({ kind: "accept" });
+  });
+});
+
 describe("decideForkLicense (#289 / ADR 0044 の決定 4)", () => {
+  const other = (license: License | null) =>
+    ({ kind: "other", license }) as const;
+  const own = (license: License | null, options: readonly License[]) =>
+    ({ kind: "own", license, options }) as const;
+
   it("他人の SA の作品からの派生は、選ばなければ SA になり、ほかは選べない", () => {
-    expect(decideForkLicense(false, "CC-BY-SA-4.0", undefined)).toEqual({
+    expect(decideForkLicense(other("CC-BY-SA-4.0"), undefined)).toEqual({
       license: "CC-BY-SA-4.0",
     });
-    expect(decideForkLicense(false, "CC-BY-SA-4.0", "MIT")).toBeNull();
+    expect(decideForkLicense(other("CC-BY-SA-4.0"), "MIT")).toBeNull();
     expect(
-      decideForkLicense(false, "CC-BY-NC-SA-4.0", "CC-BY-SA-4.0")
+      decideForkLicense(other("CC-BY-NC-SA-4.0"), "CC-BY-SA-4.0")
     ).toBeNull();
   });
 
   it("他人の CC BY の作品からは、どれでも選べる", () => {
     for (const license of LICENSES) {
-      expect(decideForkLicense(false, "CC-BY-4.0", license)).toEqual({
+      expect(decideForkLicense(other("CC-BY-4.0"), license)).toEqual({
         license,
       });
     }
     // 未指定へは下げさせない。
-    expect(decideForkLicense(false, "CC-BY-4.0", null)).toBeNull();
+    expect(decideForkLicense(other("CC-BY-4.0"), null)).toBeNull();
   });
 
   it("他人の未指定の作品からは未指定のまま (親の作者が選ぶまで)", () => {
-    expect(decideForkLicense(false, null, undefined)).toEqual({
+    expect(decideForkLicense(other(null), undefined)).toEqual({
       license: null,
     });
-    expect(decideForkLicense(false, null, null)).toEqual({ license: null });
-    expect(decideForkLicense(false, null, "CC0-1.0")).toBeNull();
+    expect(decideForkLicense(other(null), null)).toEqual({ license: null });
+    expect(decideForkLicense(other(null), "CC0-1.0")).toBeNull();
   });
 
-  it("自分の作品からの派生は縛らない", () => {
-    expect(decideForkLicense(true, "CC-BY-SA-4.0", "MIT")).toEqual({
+  it("自由に選べる自分の作品からの派生は縛らない", () => {
+    expect(decideForkLicense(own("CC-BY-SA-4.0", LICENSES), "MIT")).toEqual({
       license: "MIT",
     });
     // 選ばなければ親と同じ。親が未指定なら既定 (新しい作品に未指定を選ばせない)。
-    expect(decideForkLicense(true, "CC0-1.0", undefined)).toEqual({
+    expect(decideForkLicense(own("CC0-1.0", LICENSES), undefined)).toEqual({
       license: "CC0-1.0",
     });
-    expect(decideForkLicense(true, null, undefined)).toEqual({
+    expect(decideForkLicense(own(null, LICENSES), undefined)).toEqual({
       license: "CC-BY-SA-4.0",
     });
-    expect(decideForkLicense(true, "MIT", null)).toBeNull();
+    expect(decideForkLicense(own("MIT", LICENSES), null)).toBeNull();
+  });
+
+  it("他人の SA の作品から派生させた自分の作品からは、SA の縛りを引き継ぐ", () => {
+    // 自分の作品を 1 つ挟んだだけで縛りが外れると、誰でも 2 手で SA を外せる。
+    const parent = own("CC-BY-SA-4.0", ["CC-BY-SA-4.0"]);
+    expect(decideForkLicense(parent, "MIT")).toBeNull();
+    expect(decideForkLicense(parent, undefined)).toEqual({
+      license: "CC-BY-SA-4.0",
+    });
+  });
+
+  it("未指定に固定された自分の作品からは、子も未指定 (既定を付けない)", () => {
+    const parent = own(null, []);
+    expect(decideForkLicense(parent, undefined)).toEqual({ license: null });
+    expect(decideForkLicense(parent, "CC-BY-SA-4.0")).toBeNull();
   });
 });

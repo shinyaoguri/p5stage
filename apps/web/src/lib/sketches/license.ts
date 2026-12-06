@@ -98,8 +98,9 @@ export function licenseUrl(license: License): string {
  * - 未指定の親からは、未指定に固定する。親の作者が外向きに何も許していない以上、
  *   子が外へ向けて許せるものは無い (親の作者が選ぶまで — `licenseOptions`)
  *
- * **自分の作品からの派生には使わない** (権利者が同じなので縛らない)。呼び出し側が
- * 所有で分ける。
+ * 自分の作品からの派生にはこれをそのまま当てない (権利者が同じなので、親との間では
+ * 縛らない)。ただし系譜をさかのぼって他人の作品からの派生があれば、その縛りを引き継ぐ
+ * (`licenseOptions` / `LicenseBoundary`)。
  */
 export function allowedChildLicenses(
   parent: License | null
@@ -111,58 +112,63 @@ export function allowedChildLicenses(
   return LICENSES;
 }
 
-/** 作品のライセンスを後から変えるときに要る、その作品の系譜の事実。 */
-export interface LicenseContext {
-  /** 派生元が自分の作品か。派生でなければ使わない。 */
-  readonly own: boolean;
-  /** 派生で作った作品か (`forked_from_sketch_id` を持つ)。 */
-  readonly isFork: boolean;
-  /** 派生した時点で親が持っていたライセンス (`forked_from_license`)。 */
+/**
+ * 縛りの境界。作品から**持ち主が同じ親である限り**系譜をさかのぼり、最初に当たった
+ * 「持ち主が違う親からの派生」(`store.ts` の `getLicenseBoundary`)。
+ *
+ * 自分の作品からの派生は権利者が同じなので縛らないが、それは親自身が自由に選べる
+ * ときだけの話。他人の SA の作品から派生させた自分の作品を、さらに自分で派生させても、
+ * 中身の権利の一部は元の作者のもので、受け取った許しの範囲は変わらない。自分の作品を
+ * 1 つ挟むだけで縛りが外れると、誰でも 2 手で SA を外せる。
+ */
+export interface LicenseBoundary {
+  /** 境界の作品 (自分自身のこともある)。 */
+  readonly sketchId: string;
+  /** 境界の作品が派生した時点で、親 (他人の作品) が持っていたライセンス。 */
   readonly forkedFromLicense: License | null;
-  /** 親の今のライセンス。親が消えていれば null。 */
+  /** 境界の親の今のライセンス。親の行が無ければ null。 */
   readonly parentLicenseNow: License | null;
 }
 
-/** 変えられる先と、変えたときに `forked_from_license` へ書く値。 */
+/** 変えられる先と、縛りの根拠。 */
 export interface LicenseOptions {
   /** 選べるライセンス。空なら変えられない (未指定に固定されている)。 */
   readonly options: readonly License[];
   /**
-   * 保存するときに `forked_from_license` へ書く値。縛りの根拠を親の今の値へ移した
-   * (下の「解除」) ときだけ、今の値と違う。
+   * 縛りの根拠にしたライセンス。境界が無ければ null。境界の作品が派生した時点で親が
+   * 未指定で、親の作者がその後に選んでいれば、親の今の値になる (下の「解除」)。
+   * 境界の作品自身のライセンスを変えるときは、これを `forked_from_license` へ書く。
    */
-  readonly forkedFromLicense: License | null;
+  readonly basis: License | null;
 }
 
 /**
- * 作品のライセンスを後から変えるときの選択肢 (決定 4 / 5)。
+ * 作品のライセンスを選べる範囲 (決定 4 / 5)。後から変えるとき・自分の作品から
+ * 派生させるときの両方で使う。
  *
- * - 派生でない作品・自分の作品からの派生は、5 つのどれにでも変えられる
- * - 他人の作品からの派生は、**派生した時点の親のライセンス**で縛る。親が後から変えても
- *   子の縛りは動かさない (受け取った許しは取り消せない — その逆に、親が SA へ変えても
- *   子を後から縛り直すこともしない)
+ * - 境界が無い (派生でない・自分の作品だけの系譜) なら、5 つのどれでも選べる
+ * - 境界があれば、**境界の作品が派生した時点の親のライセンス**で縛る。親が後から
+ *   変えても縛りは動かさない (受け取った許しは取り消せない — その逆に、親が SA へ
+ *   締めても後から縛り直すこともしない)
  * - ただし、派生した時点で親が未指定で、**親の作者がその後に選んだ**なら、親の今の値で
  *   縛り直す。未指定の縛りは「親の作者が選ぶまで」の仮のもの (決定 4 の表) で、選んだ
- *   時点で親の作者は外へ向けた許しを出している。このとき保存の側は `forked_from_license`
- *   も親の今の値へ書き換える (以後は親がまた変えても動かない)
+ *   時点で親の作者は外へ向けた許しを出している
  *
- * 未指定へ戻す選択肢は出さない (新しく選ぶ作品に未指定を選ばせない — 決定 5)。
+ * 未指定は選択肢に入れない (新しく選ぶ作品に未指定を選ばせない — 決定 5)。未指定に
+ * 固定されているときは選択肢が空になる。
  */
-export function licenseOptions(context: LicenseContext): LicenseOptions {
-  if (!context.isFork || context.own) {
-    return {
-      options: LICENSES,
-      forkedFromLicense: context.forkedFromLicense,
-    };
-  }
+export function licenseOptions(
+  boundary: Pick<
+    LicenseBoundary,
+    "forkedFromLicense" | "parentLicenseNow"
+  > | null
+): LicenseOptions {
+  if (boundary === null) return { options: LICENSES, basis: null };
 
-  const basis =
-    context.forkedFromLicense === null
-      ? context.parentLicenseNow
-      : context.forkedFromLicense;
+  const basis = boundary.forkedFromLicense ?? boundary.parentLicenseNow;
   return {
     options: allowedChildLicenses(basis).filter(isLicense),
-    forkedFromLicense: basis,
+    basis,
   };
 }
 
@@ -185,8 +191,12 @@ export interface LicenseFileSubject {
   readonly license: License;
   /** 作者 (GitHub の login)。 */
   readonly authorLogin: string;
-  /** 作品の恒久リンク (`/s/<id>` — 改名で変わらない URL)。 */
-  readonly url: string;
+  /**
+   * 作品の恒久リンク (`/s/<id>` — 改名で変わらない URL)。**公開の作品のときだけ**
+   * 渡す。Gist は公開のこともあり (取り込んだ公開 Gist・公開 Gist の fork など —
+   * #165)、限定公開の作品の URL を書くと GitHub 上で誰でも辿れてしまう。
+   */
+  readonly url: string | null;
 }
 
 /**
@@ -213,7 +223,7 @@ export function licenseFileContent(
     "",
     `Copyright (c) ${subject.authorLogin}`,
     `Author: ${subject.authorLogin} (https://github.com/${subject.authorLogin})`,
-    `Sketch: ${subject.url}`,
+    `Sketch: ${subject.url ?? "(限定公開の作品のため URL は載せません)"}`,
   ];
 
   if (parent !== null) {

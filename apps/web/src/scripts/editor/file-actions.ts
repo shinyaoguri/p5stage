@@ -44,7 +44,7 @@ export function isManagedFile(name: string): boolean {
 /**
  * 予約名を使おうとしたときの理由。使ってよいなら null。
  *
- * `LICENSE` (大文字小文字を問わない) は p5stage が作品のライセンスを書く名前
+ * `LICENSE` は p5stage が作品のライセンスを書く名前
  * (#289 / ADR 0044)。保存の口も同じ名前を断るので、ここで先に止めて理由を見せる。
  */
 function reservedNameError(name: string): string | null {

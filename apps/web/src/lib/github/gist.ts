@@ -288,8 +288,8 @@ export function parseGistContent(value: unknown): GistContent {
 
     // truncated の判定より前に外す。外し損ねると、大きな `LICENSE` は「読めなかった
     // ファイル」として名前が残り、取り込みや派生が断られる。名前はちょうど `LICENSE`
-    // だけ — `license` などは作者のファイルとしてそのまま見せる (保存の口が予約名として
-    // 名前を変えるよう案内する)。
+    // だけ — `license` や `LICENSE.md` は作者のファイルとしてそのまま見せる (予約名も
+    // `LICENSE` ちょうどだけ — `isReservedFileName`)。
     if (name === LICENSE_FILE) {
       license = typeof file.content === "string" ? file.content : "";
       continue;

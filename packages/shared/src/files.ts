@@ -37,17 +37,19 @@ export const LICENSE_FILE = "LICENSE";
 export const MAX_USER_FILE_COUNT = MAX_FILE_COUNT - 1;
 
 /**
- * p5stage が予約していて、利用者のファイルには使えない名前か (大文字小文字を区別しない)。
+ * p5stage が予約していて、利用者のファイルには使えない名前か。**ちょうど `LICENSE`
+ * だけ** (大文字小文字を区別する)。
  *
- * 大文字小文字を区別しないのは、`license` や `License` を許すと、大文字小文字を
- * 区別しないファイルシステム (Gist を clone した先) で `LICENSE` とぶつかるため。
+ * `license` や `LICENSE.md` は予約しない。この仕組みより前の Gist に作者がそういう
+ * ファイルを置いていることがあり、予約すると保存のたびに断られるようになる。Gist の
+ * ファイル名は大文字小文字を区別するので、`LICENSE` とは別のファイルとして共存できる。
  *
  * **`fileNameError` には入れない。** あちらは R2 の写し・下書き・実行環境との通信
  * (`parseSketchFiles`) の検証にも通っていて、予約名を含む過去の写しや下書きが丸ごと
  * 読めなくなる。断るのは利用者がファイルを足す・名前を変える・保存する口だけ。
  */
 export function isReservedFileName(name: string): boolean {
-  return name.toLowerCase() === LICENSE_FILE.toLowerCase();
+  return name === LICENSE_FILE;
 }
 
 /**

@@ -10,10 +10,11 @@
  * 書けるのは作者本人だけ。他人の作品・無い作品・削除した作品は同じ 404 (存在を漏らさない)。
  * Gist が消えて凍結した作品 (ADR 0026) は 409 — もう Gist に書けない。
  *
- * **配信の版は進めない** (`publishRevision` を呼ばない)。`LICENSE` は配信の写しに
- * 載らない (`parseGistContent` が外す) ので、写しを作り直す意味が無い。Gist の先頭が
- * D1 の `current_revision` より進むのは作者が GitHub で直接編集したときと同じ状態で、
- * 配信の再検証 (ADR 0011) が次に拾う。
+ * **この口は配信の版を進めない** (`publishRevision` を呼ばない)。`LICENSE` は配信の写しに
+ * 載らない (`parseGistContent` が外す) ので、ここで写しを作り直す意味が無い。ただし
+ * Gist の先頭は進むので、作者が GitHub で直接編集したときと同じく、配信の再検証
+ * (ADR 0011) が**中身の同じ版を 1 つ載せる**。ライブで見ている閲覧者には、そのとき
+ * 再読み込みが 1 回届く。
  */
 
 import { env } from "cloudflare:workers";
@@ -30,18 +31,13 @@ import {
 } from "../../../../lib/http/api";
 import { githubOrigins } from "../../../../lib/session/context";
 import { isSketchId } from "../../../../lib/sketches/id";
+import { isLicense, licenseOptions } from "../../../../lib/sketches/license";
 import {
-  isLicense,
-  licenseFileContent,
-  licenseOptions,
-} from "../../../../lib/sketches/license";
-import {
-  licenseFileParent,
-  sketchUrl,
+  composeLicenseText,
   writeGistLicense,
 } from "../../../../lib/sketches/license-sync";
 import {
-  getLicenseParent,
+  getLicenseBoundary,
   getSketch,
   setSketchLicense,
 } from "../../../../lib/sketches/store";
@@ -90,19 +86,10 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
     return jsonError(400, "invalid_input", "ライセンスの指定が不正です");
   }
 
-  // 派生なら親を引く (削除した親も引く — 元の作者のクレジットと縛りは消えない)。
-  const parent =
-    sketch.forkedFromSketchId === null
-      ? null
-      : await getLicenseParent(env.DB, sketch.forkedFromSketchId);
-  const choice = licenseOptions({
-    // 親の行そのものが無い (系譜だけが残った) なら、他人の作品からの派生として
-    // 派生した時点の値で縛る (縛りを外す根拠が無い)。
-    own: parent !== null && parent.ownerId === sketch.ownerId,
-    isFork: sketch.forkedFromSketchId !== null,
-    forkedFromLicense: sketch.forkedFromLicense,
-    parentLicenseNow: parent?.license ?? null,
-  });
+  // 縛りは系譜をさかのぼって決める。自分の作品からの派生でも、その先に他人の作品からの
+  // 派生があれば縛りを引き継ぐ (`LicenseBoundary`)。墓石の親も辿る。
+  const boundary = await getLicenseBoundary(env.DB, sketch.id);
+  const choice = licenseOptions(boundary);
   if (!choice.options.includes(license)) {
     return jsonError(
       409,
@@ -113,19 +100,25 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
     );
   }
 
+  // 縛りの根拠を書き換えるのは、この作品自身が境界のときだけ (未指定の親の作者が後から
+  // 選んだ — `licenseOptions` の「解除」)。境界がもっと上の作品なら、その作品の値には
+  // 触らない — 判定のたびに境界の親の今の値を見るので、書き換えなくても同じ答えになる。
+  const forkedFromLicense =
+    boundary !== null && boundary.sketchId === sketch.id
+      ? choice.basis
+      : sketch.forkedFromLicense;
+  const next = { ...sketch, license, forkedFromLicense };
+
   // 先に Gist へ書く。Gist に書けなかったのに D1 だけ変わると、画面は新しいライセンスを
   // 言うのに外へ出ている写しは古いまま残る。逆 (Gist だけ進んだ) は、次の保存か
   // ここをもう一度呼べば揃う。
   if (sketch.gistId !== null) {
-    const content = licenseFileContent(
-      {
-        license,
-        authorLogin: auth.session.user.login,
-        url: sketchUrl(url.origin, sketch.id),
-      },
-      parent === null
-        ? null
-        : licenseFileParent(url.origin, parent, choice.forkedFromLicense)
+    // 派生なら直接の親を引いて元の作者・元作品・元のライセンスを書く (削除した親も引く)。
+    const content = await composeLicenseText(
+      env.DB,
+      url.origin,
+      next,
+      auth.session.user.login
     );
     try {
       await writeGistLicense({
@@ -148,7 +141,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
     sketch.id,
     auth.session.user.id,
     license,
-    choice.forkedFromLicense
+    forkedFromLicense
   );
   // Gist に書いている間に削除・凍結された。
   if (!written) return notFound();

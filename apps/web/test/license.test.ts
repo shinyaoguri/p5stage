@@ -26,8 +26,17 @@ import {
   licenseUrl,
   type License,
 } from "../src/lib/sketches/license";
-import { licenseFileParent, sketchUrl } from "../src/lib/sketches/license-sync";
-import { getLicenseParent, setSketchLicense } from "../src/lib/sketches/store";
+import {
+  licenseFileParent,
+  licenseSketchUrl,
+  sketchUrl,
+} from "../src/lib/sketches/license-sync";
+import {
+  getLicenseBoundary,
+  getLicenseParent,
+  LICENSE_LINEAGE_MAX_DEPTH,
+  setSketchLicense,
+} from "../src/lib/sketches/store";
 
 describe("識別子", () => {
   it("5 つの SPDX 識別子だけを通す", () => {
@@ -72,54 +81,30 @@ describe("allowedChildLicenses (決定 4 の表)", () => {
   });
 });
 
-describe("licenseOptions (後から変えるときの選択肢)", () => {
-  it("派生でない作品は 5 つのどれにでも変えられる", () => {
-    expect(
-      licenseOptions({
-        own: false,
-        isFork: false,
-        forkedFromLicense: null,
-        parentLicenseNow: null,
-      })
-    ).toEqual({ options: LICENSES, forkedFromLicense: null });
+describe("licenseOptions (縛りの境界から求める選択肢)", () => {
+  it("境界が無い (派生でない・自分の作品だけの系譜) なら 5 つのどれでも", () => {
+    expect(licenseOptions(null)).toEqual({ options: LICENSES, basis: null });
   });
 
-  it("自分の作品からの派生は縛らない (権利者が同じ)", () => {
+  it("境界の親が SA なら SA に固定される", () => {
     expect(
       licenseOptions({
-        own: true,
-        isFork: true,
-        forkedFromLicense: "CC-BY-SA-4.0",
-        parentLicenseNow: "CC-BY-SA-4.0",
-      }).options
-    ).toEqual(LICENSES);
-  });
-
-  it("他人の SA の作品からの派生は SA に固定される", () => {
-    expect(
-      licenseOptions({
-        own: false,
-        isFork: true,
         forkedFromLicense: "CC-BY-SA-4.0",
         parentLicenseNow: "CC-BY-SA-4.0",
       })
-    ).toEqual({ options: ["CC-BY-SA-4.0"], forkedFromLicense: "CC-BY-SA-4.0" });
+    ).toEqual({ options: ["CC-BY-SA-4.0"], basis: "CC-BY-SA-4.0" });
   });
 
   it("親が後からライセンスを変えても、派生した時点の値で縛る", () => {
     // 子が受け取った許しは取り消せない。逆に、親が SA へ締めても子は縛り直さない。
     expect(
       licenseOptions({
-        own: false,
-        isFork: true,
         forkedFromLicense: "CC-BY-4.0",
         parentLicenseNow: "CC-BY-SA-4.0",
       }).options
     ).toEqual(LICENSES);
     expect(
       licenseOptions({
-        own: false,
-        isFork: true,
         forkedFromLicense: "CC-BY-SA-4.0",
         parentLicenseNow: "MIT",
       }).options
@@ -128,33 +113,21 @@ describe("licenseOptions (後から変えるときの選択肢)", () => {
 
   it("未指定の親のままなら変えられない", () => {
     expect(
-      licenseOptions({
-        own: false,
-        isFork: true,
-        forkedFromLicense: null,
-        parentLicenseNow: null,
-      })
-    ).toEqual({ options: [], forkedFromLicense: null });
+      licenseOptions({ forkedFromLicense: null, parentLicenseNow: null })
+    ).toEqual({ options: [], basis: null });
   });
 
   it("未指定だった親の作者が後で選んだら、親の今の値で縛り直す", () => {
     expect(
       licenseOptions({
-        own: false,
-        isFork: true,
         forkedFromLicense: null,
         parentLicenseNow: "CC-BY-SA-4.0",
       })
-    ).toEqual({ options: ["CC-BY-SA-4.0"], forkedFromLicense: "CC-BY-SA-4.0" });
-    // 縛りの根拠 (forkedFromLicense) も親の今の値へ移す。保存側はこれを書く。
+    ).toEqual({ options: ["CC-BY-SA-4.0"], basis: "CC-BY-SA-4.0" });
+    // 縛りの根拠も親の今の値へ移す。境界の作品自身を変えるときはこれを書く。
     expect(
-      licenseOptions({
-        own: false,
-        isFork: true,
-        forkedFromLicense: null,
-        parentLicenseNow: "MIT",
-      })
-    ).toEqual({ options: LICENSES, forkedFromLicense: "MIT" });
+      licenseOptions({ forkedFromLicense: null, parentLicenseNow: "MIT" })
+    ).toEqual({ options: LICENSES, basis: "MIT" });
   });
 });
 
@@ -228,6 +201,24 @@ describe("licenseFileContent (Gist に書く LICENSE)", () => {
     }
   });
 
+  it("限定公開の作品は自身の URL も書かない (公開 Gist から辿れてしまうため)", () => {
+    const id = "UnlistedSketch01";
+    const unlisted = licenseFileContent(
+      {
+        license: "MIT",
+        authorLogin: "alice",
+        url: licenseSketchUrl(ORIGIN, { id, visibility: "unlisted" }),
+      },
+      null
+    );
+    expect(unlisted).not.toContain(id);
+    expect(unlisted).toContain("Author: alice");
+
+    expect(licenseSketchUrl(ORIGIN, { id, visibility: "public" })).toBe(
+      `${ORIGIN}/s/${id}`
+    );
+  });
+
   it("時刻を入れない (同じ作品なら毎回同じ中身)", () => {
     const subject = {
       license: "MIT" as const,
@@ -258,6 +249,7 @@ describe("D1 の列 (sketches.license)", () => {
     const statement = (sql: string, args: SQLInputValue[]) => ({
       bind: (...next: SQLInputValue[]) => statement(sql, next),
       first: () => Promise.resolve(target.prepare(sql).get(...args) ?? null),
+      all: () => Promise.resolve({ results: target.prepare(sql).all(...args) }),
       run: () =>
         Promise.resolve({
           meta: { changes: Number(target.prepare(sql).run(...args).changes) },
@@ -300,6 +292,34 @@ describe("D1 の列 (sketches.license)", () => {
          VALUES (?, ?, ?, ?, 'public', 0, 5, ?)`
       )
       .run(id, OWNER, `gist-${id}`, id, deletedAt);
+  }
+
+  /** 系譜を持つ作品を置く (0027 を当てた後で)。 */
+  function insertFork(
+    id: string,
+    owner: number,
+    parent: string | null,
+    license: License | null,
+    forkedFromLicense: License | null = null,
+    deletedAt: number | null = null
+  ): void {
+    sqlite
+      .prepare(
+        `INSERT INTO sketches
+           (id, owner_id, gist_id, title, visibility, created_at, updated_at,
+            forked_from_sketch_id, license, forked_from_license, deleted_at)
+         VALUES (?, ?, ?, ?, 'public', 0, 5, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        owner,
+        `gist-${id}`,
+        id,
+        parent,
+        license,
+        forkedFromLicense,
+        deletedAt
+      );
   }
 
   function stored(id: string): {
@@ -358,6 +378,16 @@ describe("D1 の列 (sketches.license)", () => {
     });
   });
 
+  it("凍結した作品 (Gist が消えた) には書けない", async () => {
+    migrate(FROM);
+    insert("frozen");
+    sqlite.exec("UPDATE sketches SET gist_deleted_at = 1 WHERE id = 'frozen'");
+    expect(await setSketchLicense(db, "frozen", OWNER, "MIT", null)).toBe(
+      false
+    );
+    expect(stored("frozen").license).toBeNull();
+  });
+
   it("持ち主でない・削除した作品には書けない", async () => {
     migrate(FROM);
     insert("a");
@@ -379,5 +409,102 @@ describe("D1 の列 (sketches.license)", () => {
       deletedAt: 1,
     });
     expect(await getLicenseParent(db, "missing")).toBeNull();
+  });
+
+  describe("縛りの境界 (getLicenseBoundary)", () => {
+    beforeEach(() => migrate(FROM));
+
+    it("派生でない作品・自分の作品だけの系譜には境界が無い (5 つ自由)", async () => {
+      insertFork("root", OWNER, null, "CC-BY-SA-4.0");
+      insertFork("mine1", OWNER, "root", "MIT", "CC-BY-SA-4.0");
+      insertFork("mine2", OWNER, "mine1", "CC0-1.0", "MIT");
+
+      expect(await getLicenseBoundary(db, "root")).toBeNull();
+      expect(await getLicenseBoundary(db, "mine2")).toBeNull();
+      expect(
+        licenseOptions(await getLicenseBoundary(db, "mine2")).options
+      ).toEqual(LICENSES);
+    });
+
+    it("自分の作品を挟んでも、他人の SA の作品からの縛りを引き継ぐ", async () => {
+      // B が A の SA の作品から C を派生させ、C からさらに自分で D を作った。
+      insertFork("a", OTHER, null, "CC-BY-SA-4.0");
+      insertFork("c", OWNER, "a", "CC-BY-SA-4.0", "CC-BY-SA-4.0");
+      insertFork("d", OWNER, "c", "CC-BY-SA-4.0", "CC-BY-SA-4.0");
+
+      expect(await getLicenseBoundary(db, "d")).toEqual({
+        sketchId: "c",
+        forkedFromLicense: "CC-BY-SA-4.0",
+        parentLicenseNow: "CC-BY-SA-4.0",
+      });
+      expect(licenseOptions(await getLicenseBoundary(db, "d")).options).toEqual(
+        ["CC-BY-SA-4.0"]
+      );
+    });
+
+    it("未指定の他人の作品からの系譜は、自分の作品を挟んでも未指定に固定", async () => {
+      insertFork("a", OTHER, null, null);
+      insertFork("c", OWNER, "a", null, null);
+      insertFork("d", OWNER, "c", null, null);
+
+      const boundary = await getLicenseBoundary(db, "d");
+      expect(boundary?.sketchId).toBe("c");
+      expect(licenseOptions(boundary).options).toEqual([]);
+
+      // 親の作者が選んだら、境界の親の今の値で縛り直す。
+      sqlite.exec("UPDATE sketches SET license = 'CC-BY-4.0' WHERE id = 'a'");
+      expect(licenseOptions(await getLicenseBoundary(db, "d")).options).toEqual(
+        LICENSES
+      );
+    });
+
+    it("削除した作品 (墓石) を挟んでも辿れる", async () => {
+      insertFork("a", OTHER, null, "CC-BY-NC-SA-4.0");
+      insertFork("c", OWNER, "a", "CC-BY-NC-SA-4.0", "CC-BY-NC-SA-4.0", 1);
+      insertFork("d", OWNER, "c", "CC-BY-NC-SA-4.0", "CC-BY-NC-SA-4.0");
+
+      expect(await getLicenseBoundary(db, "d")).toMatchObject({
+        sketchId: "c",
+        forkedFromLicense: "CC-BY-NC-SA-4.0",
+      });
+    });
+
+    it("他人の作品からの直接の派生は自分が境界になる", async () => {
+      insertFork("a", OTHER, null, "MIT");
+      insertFork("c", OWNER, "a", "CC0-1.0", "MIT");
+
+      expect(await getLicenseBoundary(db, "c")).toEqual({
+        sketchId: "c",
+        forkedFromLicense: "MIT",
+        parentLicenseNow: "MIT",
+      });
+    });
+
+    it("親の行が無い系譜は境界にする (縛りを外す根拠が無い)", async () => {
+      sqlite.exec("PRAGMA foreign_keys = OFF");
+      insertFork("orphan", OWNER, "missing", null, "CC-BY-SA-4.0");
+
+      expect(await getLicenseBoundary(db, "orphan")).toEqual({
+        sketchId: "orphan",
+        forkedFromLicense: "CC-BY-SA-4.0",
+        parentLicenseNow: null,
+      });
+    });
+
+    it("深さの上限を超えた系譜は、縛りを外す側へ倒さない", async () => {
+      insertFork("s0", OWNER, null, "MIT");
+      for (let i = 1; i <= LICENSE_LINEAGE_MAX_DEPTH + 1; i += 1) {
+        insertFork(`s${i}`, OWNER, `s${i - 1}`, "MIT", "MIT");
+      }
+      const deepest = `s${LICENSE_LINEAGE_MAX_DEPTH + 1}`;
+
+      expect(
+        licenseOptions(await getLicenseBoundary(db, deepest)).options
+      ).toEqual([]);
+      // 上限の内側なら、最後まで辿れて境界は無い。
+      expect(
+        await getLicenseBoundary(db, `s${LICENSE_LINEAGE_MAX_DEPTH}`)
+      ).toBeNull();
+    });
   });
 });

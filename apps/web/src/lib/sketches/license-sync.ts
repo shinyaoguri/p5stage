@@ -26,6 +26,21 @@ export function sketchUrl(origin: string, sketchId: string): string {
   return new URL(sketchPermalink(sketchId), origin).href;
 }
 
+/**
+ * `LICENSE` に書く作品の URL。**公開の作品だけ**。
+ *
+ * Gist は公開のことがある (取り込んだ公開 Gist・公開 Gist の fork・#165 より前の作品)。
+ * 限定公開の作品の URL を書くと、GitHub 上で誰でも辿れてしまう。公開範囲を変えても
+ * `LICENSE` は書き直さない — 公開から限定公開へ変えたなら URL は公開中にすでに出ていた
+ * もので、限定公開から公開へ変えたなら次の保存で足される。
+ */
+export function licenseSketchUrl(
+  origin: string,
+  sketch: { readonly id: string; readonly visibility: Visibility }
+): string | null {
+  return sketch.visibility === "public" ? sketchUrl(origin, sketch.id) : null;
+}
+
 /** `LICENSE` に書く派生元の事実を、親の作品から組み立てる。 */
 export function licenseFileParent(
   origin: string,
@@ -53,6 +68,7 @@ export function licenseFileParent(
 /** `LICENSE` の中身を組み立てるのに要る、作品の事実。 */
 export interface LicenseSubject {
   readonly id: string;
+  readonly visibility: Visibility;
   readonly license: License | null;
   readonly forkedFromSketchId: string | null;
   readonly forkedFromLicense: License | null;
@@ -60,10 +76,6 @@ export interface LicenseSubject {
 
 /**
  * 作品の `LICENSE` の中身。ライセンスが未指定なら null (書かず、消しもしない)。
- *
- * 派生なら親を引いて元の作者・元作品の URL・元のライセンスを書く。親は削除されていても
- * 引く (`getLicenseParent`)。親の行そのものが無い (系譜だけが残った) ときは、派生元を
- * 書かずに作品の分だけを書く。
  *
  * `authorLogin` は作品の作者 (書き込みの口では本人のセッションの login)。
  */
@@ -73,8 +85,24 @@ export async function licenseTextFor(
   sketch: LicenseSubject,
   authorLogin: string
 ): Promise<string | null> {
-  if (sketch.license === null) return null;
+  const license = sketch.license;
+  if (license === null) return null;
+  return composeLicenseText(db, origin, { ...sketch, license }, authorLogin);
+}
 
+/**
+ * ライセンスの決まった作品の `LICENSE` の中身。
+ *
+ * 派生なら直接の親を引いて元の作者・元作品の URL・元のライセンスを書く。親は削除されて
+ * いても引く (`getLicenseParent`)。親の行そのものが無い (系譜だけが残った) ときは、
+ * 派生元を書かずに作品の分だけを書く。
+ */
+export async function composeLicenseText(
+  db: D1Database,
+  origin: string,
+  sketch: LicenseSubject & { readonly license: License },
+  authorLogin: string
+): Promise<string> {
   const parent =
     sketch.forkedFromSketchId === null
       ? null
@@ -84,7 +112,7 @@ export async function licenseTextFor(
     {
       license: sketch.license,
       authorLogin,
-      url: sketchUrl(origin, sketch.id),
+      url: licenseSketchUrl(origin, sketch),
     },
     parent === null
       ? null

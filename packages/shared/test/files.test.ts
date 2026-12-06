@@ -29,10 +29,11 @@ describe("fileNameError", () => {
 });
 
 describe("isReservedFileName", () => {
-  it("LICENSE を大文字小文字を問わず予約名にする", () => {
+  it("LICENSE ちょうどだけを予約名にする (大文字小文字を区別する)", () => {
     expect(isReservedFileName(LICENSE_FILE)).toBe(true);
-    expect(isReservedFileName("license")).toBe(true);
-    expect(isReservedFileName("License")).toBe(true);
+    // 以前の Gist にある作者のファイルを、保存のたびに断らないため。
+    expect(isReservedFileName("license")).toBe(false);
+    expect(isReservedFileName("License")).toBe(false);
     expect(isReservedFileName("LICENSE.txt")).toBe(false);
     expect(isReservedFileName("sketch.js")).toBe(false);
   });

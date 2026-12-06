@@ -55,11 +55,13 @@ describe("checkAddFile", () => {
     );
   });
 
-  it("ライセンスを書く名前は手で作れない (大文字小文字を問わない予約名)", () => {
-    for (const name of [LICENSE_FILE, "license", "License"]) {
-      expect(checkAddFile(name, DEFAULT)).toContain("名前を変えてください");
-    }
-    // 予約は名前ちょうどだけ。拡張子の付いた名前は作者のファイルとして使える。
+  it("ライセンスを書く名前 (LICENSE ちょうど) は手で作れない", () => {
+    expect(checkAddFile(LICENSE_FILE, DEFAULT)).toContain(
+      "名前を変えてください"
+    );
+    // 予約は大文字小文字を区別した名前ちょうどだけ。以前の Gist にある `license` や
+    // 拡張子の付いた名前は作者のファイルとして使える。
+    expect(checkAddFile("license", DEFAULT)).toBeNull();
     expect(checkAddFile("LICENSE.txt", DEFAULT)).toBeNull();
   });
 
@@ -91,15 +93,7 @@ describe("checkRenameFile", () => {
     expect(checkRenameFile("sketch.js", "LICENSE", DEFAULT)).toContain(
       "名前を変えてください"
     );
-    expect(checkRenameFile("sketch.js", "license", DEFAULT)).toContain(
-      "名前を変えてください"
-    );
-  });
-
-  it("予約名と重なる作者のファイルは、別の名前へ逃がせる", () => {
-    // 以前の Gist から来た `license` は、保存の口が断る。名前を変える道は塞がない。
-    const existing = [...DEFAULT, "license"];
-    expect(checkRenameFile("license", "license.txt", existing)).toBeNull();
+    expect(checkRenameFile("sketch.js", "license", DEFAULT)).toBeNull();
   });
 
   it("同じ名前は操作の取り消しと同じなので拒まない", () => {
