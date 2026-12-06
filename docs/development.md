@@ -88,8 +88,9 @@ npx playwright install chromium
 
 ## マージ運用
 
-main への required check は集約ジョブ **`ci-gate`** 1 本。`verify` / `e2e` / `deploy` /
-`preview-deploy` の結果を畳み、すべて success か skipped なら成功する。条件付きで
+main への required check は集約ジョブ **`ci-gate`** 1 本。`verify` / `e2e` / `deploy` の
+結果を畳み、すべて success か skipped なら成功する (PR のプレビューのアップロードは
+`verify` のステップに畳んである)。条件付きで
 skip されるジョブを個別に required にすると「実行されない PR」で永久 pending になり
 auto-merge が詰まるため、ゲートを 1 本に集約している。
 
