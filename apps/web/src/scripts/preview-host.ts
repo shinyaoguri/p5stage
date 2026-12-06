@@ -74,6 +74,16 @@ const CAPTURE_TIMEOUT_MS = 3000;
  */
 const RECORD_TIMEOUT_MS = MOTION_DURATION_MS + 5000;
 
+/**
+ * 撮影の前に、頼む世代が画面に出る (`rendered`) のを待つ上限 (#223)。
+ *
+ * ランナーは新しい実行を裏のフレームに読み込み、`load` (p5 の CDN やアセットの取得を
+ * 含む) と次の描画の後に表へ出す。保存がそれより先に着地することがあるので、撮る前に
+ * 出るのを待つ。読み込みが遅いスケッチでも撮れるよう長めに取り、待ち切ったら撮らない
+ * (前の実行の絵を新しい版の顔にしない)。
+ */
+const RENDER_WAIT_MS = 15_000;
+
 export class PreviewHost {
   readonly #frame: HTMLIFrameElement;
   readonly #origin: string;
@@ -82,6 +92,12 @@ export class PreviewHost {
 
   #ready = false;
   #generation = 0;
+  /** 最後に頼んだ実行 (`run`) の世代。止めた後は撮る絵が出てこない (#223)。 */
+  #runGeneration = 0;
+  /** ランナーが最後に「画面に出した」と答えた実行の世代 (#223)。 */
+  #renderedGeneration = 0;
+  /** 画面に出るのを待っている撮影の要求。出たか、待つ意味が無くなったら呼ぶ。 */
+  readonly #renderWaiters = new Set<() => void>();
   /** ランナーが ready を返す前に来た実行。つながった時点で流す。 */
   #pending: HostMessage | null = null;
   /** 答えを待っているサムネイルの要求 (世代 → 受け取り口)。 */
@@ -127,6 +143,9 @@ export class PreviewHost {
     transition: TransitionRequest | null = null
   ): void {
     this.#generation += 1;
+    this.#runGeneration = this.#generation;
+    // 前の世代を待っている撮影は、追い越されたので待つ意味が無くなった。
+    this.#notifyRenderWaiters();
     this.#send({
       type: "run",
       gen: this.#generation,
@@ -140,6 +159,8 @@ export class PreviewHost {
   stop(): void {
     this.#generation += 1;
     this.#send({ type: "stop", gen: this.#generation });
+    // 止めた後に出る絵は無い。前の世代を待っている撮影は待つ意味が無くなった。
+    this.#notifyRenderWaiters();
   }
 
   /**
@@ -159,6 +180,16 @@ export class PreviewHost {
     if (!this.#ready || target === null) return Promise.resolve(null);
 
     const gen = this.#generation;
+    return this.#whenRendered(gen).then((rendered) =>
+      rendered ? this.#requestCapture(target, gen, timeoutMs) : null
+    );
+  }
+
+  #requestCapture(
+    target: Window,
+    gen: number,
+    timeoutMs: number
+  ): Promise<CapturedThumbnail | null> {
     return new Promise<CapturedThumbnail | null>((resolve) => {
       const timer = setTimeout(() => {
         this.#captures.delete(gen);
@@ -191,6 +222,16 @@ export class PreviewHost {
     if (!this.#ready || target === null) return Promise.resolve(null);
 
     const gen = this.#generation;
+    return this.#whenRendered(gen).then((rendered) =>
+      rendered ? this.#requestRecord(target, gen, timeoutMs) : null
+    );
+  }
+
+  #requestRecord(
+    target: Window,
+    gen: number,
+    timeoutMs: number
+  ): Promise<Blob | null> {
     return new Promise<Blob | null>((resolve) => {
       const timer = setTimeout(() => {
         this.#recordings.delete(gen);
@@ -271,6 +312,40 @@ export class PreviewHost {
     this.#captures.clear();
     for (const settle of this.#recordings.values()) settle(null);
     this.#recordings.clear();
+    // 画面に出るのを待っている撮影も閉じる (世代を進めて、待つ意味が無いことにする)。
+    this.#generation += 1;
+    this.#notifyRenderWaiters();
+  }
+
+  /**
+   * 世代 `gen` の実行が画面に出るまで待つ (#223)。出たら true、待ち切った・追い越された
+   * (次の実行や停止で世代が進んだ)・閉じられたら false。
+   *
+   * 撮影を頼む時点で前の実行がまだ表にいると、ランナーはそれを撮らずに断る。ここで
+   * 待つのは、断られずに**頼んだ版の絵が撮れる**ようにするため。
+   */
+  #whenRendered(gen: number): Promise<boolean> {
+    if (this.#renderedGeneration === gen) return Promise.resolve(true);
+    // 止めた後 (最後の指示が実行ではない) は、待っても絵は出てこない。
+    if (this.#runGeneration !== gen) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      const settle = () => {
+        if (this.#renderedGeneration !== gen && this.#generation === gen)
+          return;
+        clearTimeout(timer);
+        this.#renderWaiters.delete(settle);
+        resolve(this.#renderedGeneration === gen);
+      };
+      const timer = setTimeout(() => {
+        this.#renderWaiters.delete(settle);
+        resolve(false);
+      }, RENDER_WAIT_MS);
+      this.#renderWaiters.add(settle);
+    });
+  }
+
+  #notifyRenderWaiters(): void {
+    for (const settle of [...this.#renderWaiters]) settle();
   }
 
   #send(message: HostMessage): void {
@@ -308,6 +383,12 @@ export class PreviewHost {
         return;
       }
       case "rendered":
+        // 追い越された実行の答えが後から届くことは無い (ランナーが差し替えない) が、
+        // 念のため古い世代では戻さない。
+        if (message.gen > this.#renderedGeneration) {
+          this.#renderedGeneration = message.gen;
+        }
+        this.#notifyRenderWaiters();
         this.#options.onRendered?.(message.gen);
         return;
       case "console":
