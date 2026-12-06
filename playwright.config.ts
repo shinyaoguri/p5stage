@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { defineConfig, devices } from "@playwright/test";
@@ -20,6 +21,7 @@ import {
 import { FAKE_VIEWER } from "./e2e/fake-github/viewer";
 import { E2E_PRIVACY_VERSION, E2E_TERMS_VERSION } from "./e2e/legal";
 import { assertE2ePortsAvailable } from "./e2e/port-occupancy";
+import { acquireE2eLock } from "./e2e/run-lock";
 
 /**
  * E2E の対象は「本体 (web) と実行環境 (preview) を別オリジンで立てた構成」
@@ -52,8 +54,19 @@ const isCI = Boolean(process.env.CI);
  * - ワーカーでは見ない。ワーカーもこの config を読み直すが、その時点でポートを
  *   持っているのは自分たちのサーバで、確かめ直す意味が無い
  */
+/*
+ * その前に、E2E を回している worktree を 1 つに絞るロックを取る (#278)。別の
+ * worktree が回していれば終わるまで待つ。ポートの検査は回し始める時点しか見られず、
+ * サーバがポートを listen するまでの十数秒 (ビルド・種まき) に始めた相手を見逃す。
+ * ロックはその窓を含めて終わるまで持つ。ポートの検査は、ロックの外で立てた
+ * サーバ (手元の `npm run dev` など) を見分けるために残す。
+ */
 if (!isCI && process.env.TEST_WORKER_INDEX === undefined) {
-  assertE2ePortsAvailable(fileURLToPath(new URL(".", import.meta.url)));
+  const ownRoot = realpathSync.native(
+    fileURLToPath(new URL(".", import.meta.url))
+  );
+  acquireE2eLock(ownRoot);
+  assertE2ePortsAvailable(ownRoot);
 }
 
 /** 起動には両アプリのビルドが要る。CI の冷えた環境でも足りる長さにする。 */
