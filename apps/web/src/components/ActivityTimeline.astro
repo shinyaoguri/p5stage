@@ -1,0 +1,209 @@
+---
+/**
+ * 活動 (ユーザーページ)。過去 12 か月を月ごとの列に並べ、その月に最初に保存した
+ * 作品をサムネイルで下から積む (#322)。
+ *
+ * 列は棒グラフと同じ読み方ができる: 高いほどその月に多く作った。1 列に絵で出すのは
+ * `TIMELINE_VISIBLE_WORKS` 枚までで、超えた分は「+n」。JS は使わない — 絵は作品への
+ * リンクで、`title` がホバーで作品名を言う。振り分けは `lib/users/activity.ts`。
+ */
+import type { SketchCard } from "../lib/sketches/card";
+import {
+  type ActivityTimeline,
+  TIMELINE_VISIBLE_WORKS,
+} from "../lib/users/activity";
+
+interface Props {
+  timeline: ActivityTimeline<SketchCard>;
+}
+
+const { timeline } = Astro.props;
+
+/** 列ごとの枠。下から積むので、絵の無い枠を上に詰めて高さを全列で揃える。 */
+const slotsOf = (works: readonly SketchCard[]): (SketchCard | null)[] => [
+  ...Array.from<null>({
+    length: TIMELINE_VISIBLE_WORKS - works.length,
+  }).fill(null),
+  // 新しい作品を下に置く (列の根元が最新)。
+  ...works.toReversed(),
+];
+
+const describe = (year: number, month: number, count: number): string =>
+  count === 0
+    ? `${year}年${month}月: 作品なし`
+    : `${year}年${month}月: ${count} 作品`;
+---
+
+<figure class="activity">
+  <figcaption class="activity-total">
+    過去 1 年で <strong>{timeline.total}</strong> 作品
+  </figcaption>
+  <div class="activity-scroll">
+    <ol class="timeline">
+      {timeline.months.map(({ year, month, works, overflow }, index) => {
+        const count = works.length + overflow;
+        // 年は最初の列と 1 月の列にだけ添える。
+        const showYear = index === 0 || month === 1;
+        return (
+          <li
+            class="month"
+            aria-label={describe(year, month, count)}
+            data-month={`${year}-${String(month).padStart(2, "0")}`}
+          >
+            <div class="stack">
+              {slotsOf(works).map((card, slot) =>
+                card === null ? (
+                  <span
+                    class:list={[
+                      "slot",
+                      // 作品の無い月は根元に薄い印だけを置く。
+                      {
+                        empty:
+                          count === 0 && slot === TIMELINE_VISIBLE_WORKS - 1,
+                      },
+                    ]}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <a class="slot work" href={card.href} title={card.title}>
+                    {card.thumbnailUrl !== null ? (
+                      <img
+                        src={card.thumbnailUrl}
+                        alt={card.title}
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    ) : (
+                      <span class="sr-only">{card.title}</span>
+                    )}
+                  </a>
+                )
+              )}
+            </div>
+            <span class="overflow">{overflow > 0 ? `+${overflow}` : ""}</span>
+            <span class="label" aria-hidden="true">
+              <span class="year">{showYear ? year : ""}</span>
+              {month}月
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  </div>
+</figure>
+
+<style>
+  .activity {
+    margin: 0;
+    padding: 1rem 1rem 0.75rem;
+    border: 1px solid var(--profile-border);
+    border-radius: 0.5rem;
+  }
+
+  .activity-total {
+    margin-bottom: 0.75rem;
+    font-size: 0.9375rem;
+  }
+
+  /* 狭い画面では潰さずに横へ送る。逆向きの flex にして、送りの初期位置を右端
+     (今月) にする — JS で巻き戻さずに済む。 */
+  .activity-scroll {
+    display: flex;
+    flex-direction: row-reverse;
+    overflow-x: auto;
+  }
+
+  /* 列の幅に上限を置く。広い画面で絵を大きくすると、作品の少ない人ほど空の
+     年表が縦に間延びする。余った幅は列の間に配る。 */
+  .timeline {
+    --column-min: 1.75rem;
+    --column-gap: 0.375rem;
+
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(12, minmax(var(--column-min), 2.75rem));
+    gap: var(--column-gap);
+    justify-content: space-between;
+    width: 100%;
+    min-width: calc(12 * var(--column-min) + 11 * var(--column-gap));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .month {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1875rem;
+  }
+
+  .slot {
+    display: block;
+    aspect-ratio: 1;
+    border-radius: 0.25rem;
+  }
+
+  .empty {
+    background: color-mix(in srgb, var(--muted) 16%, transparent);
+    /* 作品のある枠より控えめに。棒の無い月だと一目で分かればよい。 */
+    transform: scaleY(0.12);
+    transform-origin: bottom;
+  }
+
+  .work {
+    overflow: hidden;
+    /* 絵の無い作品は一覧のカードと同じ地の色 (SketchGrid.astro の .thumb)。 */
+    background: color-mix(in srgb, var(--muted) 12%, transparent);
+    outline-offset: 1px;
+  }
+
+  .work:hover,
+  .work:focus-visible {
+    outline: 2px solid var(--accent);
+  }
+
+  .work img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .overflow {
+    min-height: 1.1em;
+    margin-top: 0.1875rem;
+    color: var(--muted);
+    font-size: 0.6875rem;
+    line-height: 1.1;
+    text-align: center;
+  }
+
+  .label {
+    display: flex;
+    flex-direction: column;
+    color: var(--muted);
+    font-size: 0.6875rem;
+    line-height: 1.2;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .year {
+    min-height: 1.2em;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+</style>

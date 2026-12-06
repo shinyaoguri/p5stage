@@ -11,7 +11,7 @@
  */
 import { env } from "cloudflare:workers";
 
-import ActivityGraph from "../../components/ActivityGraph.astro";
+import ActivityTimeline from "../../components/ActivityTimeline.astro";
 import SketchGrid from "../../components/SketchGrid.astro";
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../../lib/assets/delivery-origin";
@@ -29,14 +29,14 @@ import {
 } from "../../lib/sketches/page-cursor";
 import { listPublicSketchesByOwner } from "../../lib/sketches/store";
 import {
-  activityStartDate,
-  buildActivityGrid,
+  buildActivityTimeline,
+  timelineStartDate,
   tokyoDate,
   tokyoDayStartMs,
 } from "../../lib/users/activity";
 import {
   countPublicSketchesByOwner,
-  listDailyActivityByOwner,
+  listFirstSavedSketchesByOwner,
   listTopTagsByOwner,
 } from "../../lib/users/profile";
 import { getUserByLogin } from "../../lib/users/store";
@@ -80,9 +80,9 @@ if (cursor.kind === "invalid") {
 }
 const paged = cursor.kind === "after";
 
-// サイドバーと活動グラフは人の情報なので、続きのページでも同じものを出す。
+// サイドバーと活動 (作品年表) は人の情報なので、続きのページでも同じものを出す。
 const today = tokyoDate(Date.now());
-const [page, sketchCount, topTags, dailyActivity] = await Promise.all([
+const [page, sketchCount, topTags, firstSaved] = await Promise.all([
   listPublicSketchesByOwner(
     env.DB,
     user.id,
@@ -91,13 +91,12 @@ const [page, sketchCount, topTags, dailyActivity] = await Promise.all([
   ),
   countPublicSketchesByOwner(env.DB, user.id),
   listTopTagsByOwner(env.DB, user.id, TOP_TAG_LIMIT),
-  listDailyActivityByOwner(
+  listFirstSavedSketchesByOwner(
     env.DB,
     user.id,
-    tokyoDayStartMs(activityStartDate(today))
+    tokyoDayStartMs(timelineStartDate(today))
   ),
 ]);
-const activity = buildActivityGrid(dailyActivity, today);
 
 const joined = new Date(user.createdAt).toLocaleDateString("ja-JP", {
   year: "numeric",
@@ -106,6 +105,20 @@ const joined = new Date(user.createdAt).toLocaleDateString("ja-JP", {
 });
 
 const cards = toSketchCards(page.items, assetsOrigin());
+// 年表の絵とリンクも一覧のカードと同じ組み立てに任せる (どの絵を当てるかを 1 か所に置く)。
+const firstSavedCards = toSketchCards(
+  firstSaved.map((entry) => entry.work),
+  assetsOrigin()
+);
+const activity = buildActivityTimeline(
+  firstSaved.flatMap((entry, i) => {
+    const card = firstSavedCards[i];
+    return card === undefined
+      ? []
+      : [{ firstSavedAt: entry.firstSavedAt, work: card }];
+  }),
+  today
+);
 const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 
 // 公開作品しか出さないのでエッジに載せる (トップページ・公開の作品ページと同じ)。
@@ -192,7 +205,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
         <h2 id="activity-heading" class="section-heading">
           活動
         </h2>
-        <ActivityGraph grid={activity} />
+        <ActivityTimeline timeline={activity} />
       </section>
 
       <section aria-labelledby="works-heading">

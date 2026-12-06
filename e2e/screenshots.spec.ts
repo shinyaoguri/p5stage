@@ -264,7 +264,7 @@ test.describe("画面の証跡 @shots", () => {
     // GitHub のプロフィールに倣った 2 カラムと、狭い画面での積み方を見る。
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`/@${SEED_AUTHOR}`);
-    await expect(page.locator(".activity-graph")).toBeVisible();
+    await expect(page.locator(".activity .timeline")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/13-user.png` });
 

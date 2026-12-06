@@ -27,7 +27,10 @@ test.describe("ユーザーページ", () => {
 
     await expect(page.locator("h1")).toHaveText(AUTHOR);
 
-    const card = page.getByRole("link", { name: PUBLIC_TITLE });
+    // 作品年表にも同じ名前のリンクがあるので、一覧のカードに絞る。
+    const card = page
+      .locator(".grid")
+      .getByRole("link", { name: PUBLIC_TITLE });
     await expect(card).toBeVisible();
 
     await card.click();
@@ -77,7 +80,7 @@ test.describe("ユーザーページ", () => {
     await expect(tag).toHaveAttribute("href", "/tags/e2e-tag");
   });
 
-  test("限定公開の作品はタグの数にも保存の数にも入らない", async ({ page }) => {
+  test("限定公開の作品はタグの数にも作品の数にも入らない", async ({ page }) => {
     // 種では `e2e-tag` が公開 1 件・限定公開 1 件に付いている。2 と数えては、
     // 一覧から外した作品の存在を数で漏らすことになる。
     await page.goto(`/@${AUTHOR}`);
@@ -91,24 +94,40 @@ test.describe("ユーザーページ", () => {
     await expect(cards).toHaveCount(Number(count));
   });
 
-  test("活動グラフが描かれ、合計とマスの回数が一致する", async ({ page }) => {
+  test("作品年表が 12 か月で描かれ、合計と作品の数が一致する", async ({
+    page,
+  }) => {
     await page.goto(`/@${AUTHOR}`);
 
-    const graph = page.getByRole("img", { name: /過去 1 年の保存: \d+ 回/ });
-    await expect(graph).toBeVisible();
+    const months = page.locator(".activity .month");
+    await expect(months).toHaveCount(12);
 
-    // 53 週ぶんのマスがあり、マスの回数を足すと見出しの合計になる。
-    const counts = await graph
-      .locator("rect.cell")
+    // 絵で出した作品と「+n」を足すと見出しの合計になる。
+    const shown = await page.locator(".activity a.work").count();
+    const overflow = await page
+      .locator(".activity .overflow")
       .evaluateAll((cells) =>
-        cells.map((cell) => Number(cell.getAttribute("data-count")))
+        cells.reduce(
+          (sum, cell) => sum + Number(cell.textContent?.slice(1) || 0),
+          0
+        )
       );
-    expect(counts.length).toBeGreaterThan(52 * 7);
-    const total = counts.reduce((sum, n) => sum + n, 0);
+    const total = shown + overflow;
+    // 種の公開作品は直近に保存してあるので、少なくとも 1 作品は今月に出る。
     expect(total).toBeGreaterThan(0);
     await expect(page.locator(".activity-total strong")).toHaveText(
       String(total)
     );
+    await expect(months.last().locator("a.work").first()).toBeVisible();
+
+    // 年表の作品はどれも一覧に出る公開作品 (限定公開を年表から漏らさない)。
+    const listed = await page
+      .locator(".grid > li a[href]")
+      .evaluateAll((links) => links.map((a) => a.getAttribute("href")));
+    const linked = await page
+      .locator(".activity a.work")
+      .evaluateAll((links) => links.map((a) => a.getAttribute("href")));
+    for (const href of linked) expect(listed).toContain(href);
   });
 
   test("大文字小文字の違う URL は正典へ 302", async ({ page }) => {
