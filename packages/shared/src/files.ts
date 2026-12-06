@@ -29,16 +29,44 @@ export const MAX_FILE_COUNT = 300;
 export const LICENSE_FILE = "LICENSE";
 
 /**
- * 利用者が持てるファイル数の上限。`LICENSE` の 1 枠を空けてある。
+ * 作品名を名前に持つファイル (タイトルファイル) の接頭辞 (#303 / ADR 0046)。
  *
- * Gist API が 1 回の読み出しで返すファイルは 300 まで。利用者のファイルで 300 を
- * 埋めると、p5stage が足す `LICENSE` と合わせて読み出しからあふれる。
+ * gist.github.com の一覧とページは「ASCII 順で先頭のファイル名」を見出しにする。
+ * `!` (0x21) は空白を除いてファイル名に使える最も前の文字で、`LICENSE`・数字・英大文字・
+ * `_` で始まるファイルのどれにも勝つ (実測は #303)。
  */
-export const MAX_USER_FILE_COUNT = MAX_FILE_COUNT - 1;
+export const TITLE_FILE_PREFIX = "!";
 
 /**
- * p5stage が予約していて、利用者のファイルには使えない名前か。**ちょうど `LICENSE`
- * だけ** (大文字小文字を区別する)。
+ * タイトルファイルの 1 行目に置く印 (#303 / ADR 0046)。
+ *
+ * p5stage のタイトルファイルかどうかは**名前ではなくこの印で**見分ける。取り込んだ
+ * Gist に作者自身の `!notes.md` があっても、作品のファイルとして残し、改名のときに
+ * 誤って消さないため。
+ */
+export const TITLE_FILE_MARKER = "<!-- p5stage:title -->";
+
+/** 中身が p5stage のタイトルファイルか (1 行目が印か)。 */
+export function isTitleFileContent(content: string): boolean {
+  const firstLine = content.split("\n", 1)[0] ?? "";
+  return firstLine.trimEnd() === TITLE_FILE_MARKER;
+}
+
+/**
+ * 利用者が持てるファイル数の上限。`LICENSE` とタイトルファイルの 2 枠を空けてある。
+ *
+ * Gist API が 1 回の読み出しで返すファイルは 300 まで。利用者のファイルで 300 を
+ * 埋めると、p5stage が足すファイルと合わせて読み出しからあふれる。
+ */
+export const MAX_USER_FILE_COUNT = MAX_FILE_COUNT - 2;
+
+/**
+ * p5stage が予約していて、利用者のファイルには使えない名前か。**ちょうど `LICENSE`**
+ * (大文字小文字を区別する) と、**`!` で始まる名前** (タイトルファイル — ADR 0046)。
+ *
+ * `!` 始まりを丸ごと予約するのは、作者が `!!!.js` のような名前を作るとタイトルファイルより
+ * 前に並び、Gist の見出しを奪うため。予約より前から Gist にある `!` 始まりのファイルは
+ * 作者のファイルとして読み・保存できる (断るのは足す・名前を変える口だけ)。
  *
  * `license` や `LICENSE.md` は予約しない。この仕組みより前の Gist に作者がそういう
  * ファイルを置いていることがあり、予約すると保存のたびに断られるようになる。Gist の
@@ -49,7 +77,7 @@ export const MAX_USER_FILE_COUNT = MAX_FILE_COUNT - 1;
  * 読めなくなる。断るのは利用者がファイルを足す・名前を変える・保存する口だけ。
  */
 export function isReservedFileName(name: string): boolean {
-  return name === LICENSE_FILE;
+  return name === LICENSE_FILE || name.startsWith(TITLE_FILE_PREFIX);
 }
 
 /**

@@ -6,7 +6,12 @@
  * は、応答の解釈より間違えやすく、そのわりに単体で確かめられるため。
  */
 
-import { LICENSE_FILE, type SketchFiles } from "@p5stage/shared";
+import {
+  LICENSE_FILE,
+  TITLE_FILE_MARKER,
+  TITLE_FILE_PREFIX,
+  type SketchFiles,
+} from "@p5stage/shared";
 
 import { DEFAULT_TITLE, TITLE_MAX_LENGTH } from "./sketch";
 
@@ -21,10 +26,9 @@ const DESCRIPTION_SUFFIX = " — p5stage";
 /**
  * Gist の description。
  *
- * 一覧 (gist.github.com) に並ぶのはこの文字列なので、作品名がそのまま読めるようにする。
- * canvastage は「ファイル名のアルファベット順で先頭に来る `_名前.md`」を足して一覧の
- * タイトルを作っていたが、こちらは持ち込まない。**利用者が書いていないファイルが
- * スケッチに混ざる**うえに、作品名は D1 にあって Gist から復元する必要が無い。
+ * gist.github.com の一覧では見出しの下に小さく出るだけで、見出しはファイル名になる
+ * (それはタイトルファイルが受け持つ — `titleFileName`)。それでも残すのは、取り込み
+ * (`titleFromDescription`) が作品名をここから戻すため。
  */
 export function gistDescription(title: string): string {
   return `${title}${DESCRIPTION_SUFFIX}`;
@@ -50,6 +54,43 @@ export function titleFromDescription(description: string): string {
   return collapsed.length > TITLE_MAX_LENGTH
     ? collapsed.slice(0, TITLE_MAX_LENGTH).trimEnd()
     : collapsed;
+}
+
+/** タイトルファイルの名前に使えない文字か (区切り・制御文字 C0 と DEL)。 */
+function isUnsafeTitleChar(char: string): boolean {
+  const code = char.codePointAt(0) ?? 0;
+  return char === "/" || char === "\\" || code < 0x20 || code === 0x7f;
+}
+
+/** 作品名が空・使えない文字だけのときの名前。 */
+const UNTITLED = "untitled";
+
+/**
+ * タイトルファイルの名前 (#303 / ADR 0046)。`!<作品名>.md`。
+ *
+ * gist.github.com の一覧とページの見出しは ASCII 順で先頭のファイル名になる。`!` で
+ * 始めて `LICENSE` や作者のファイルより前に並べ、見出しを作品名にする。Gist の
+ * ファイル名に使えない区切り (`/` `\`) と改行などの制御文字は `-` に置き換える
+ * (canvastage の `titleFileName` と同じ扱い)。作品名は `TITLE_MAX_LENGTH` (100) 文字
+ * までなので、ファイル名の長さ上限 (255) には届かない。
+ */
+export function titleFileName(title: string): string {
+  const safe = Array.from(title, (char) =>
+    isUnsafeTitleChar(char) ? "-" : char
+  )
+    .join("")
+    .trim();
+  return `${TITLE_FILE_PREFIX}${safe === "" ? UNTITLED : safe}.md`;
+}
+
+/**
+ * タイトルファイルの中身。1 行目の印 (`TITLE_FILE_MARKER`) で p5stage のものと見分ける。
+ *
+ * 作品の URL は書かない。限定公開の作品の URL を GitHub 上で辿れるようにしないため
+ * (`LICENSE` が公開の作品にだけ URL を書くのと同じ理由)。
+ */
+export function titleFileContent(title: string): string {
+  return `${TITLE_FILE_MARKER}\n# ${title}\n\np5stage sketch\n`;
 }
 
 /**
@@ -79,32 +120,61 @@ export function replaceableNames(content: {
   return Object.keys(content.files);
 }
 
+export interface BuildGistFilesOptions {
+  /** 作品名。タイトルファイル (`titleFileName`) を書く。 */
+  readonly title: string;
+  /**
+   * Gist に今ある作者のファイル名 (`replaceableNames`)。そこから消えたものは `null` を
+   * 送って削除する。新しく作る Gist なら空。
+   */
+  readonly previousNames?: readonly string[];
+  /**
+   * Gist に今あるタイトルファイルの名前 (`GistContent.titleFiles`)。今の作品名の
+   * ものでなければ `null` を送って消す (改名の後始末)。
+   */
+  readonly previousTitleFiles?: readonly string[];
+  /** `LICENSE` に書く中身 (`licenseTextFor`)。null なら書かない。 */
+  readonly license?: string | null;
+}
+
 /**
  * 送るファイルを組み立てる。
  *
- * `previousNames` は Gist に今あるファイル名 (`replaceableNames`)。そこから消えた
- * ものは `null` を送って削除する。PATCH は**送らなかったファイルをそのまま残す**ので、
- * これをやらないとエディタで消したファイルが Gist に残り続け、次に開いたときに甦る。
+ * `previousNames` から消えたものは `null` を送って削除する。PATCH は**送らなかった
+ * ファイルをそのまま残す**ので、これをやらないとエディタで消したファイルが Gist に
+ * 残り続け、次に開いたときに甦る。
  *
  * `license` は `LICENSE` に書く中身 (#289 / ADR 0044 の決定 3 — `licenseFileContent`)。
  * **null なら書かず、消しもしない。** ライセンスが未指定の作品 (決定 5) の Gist に
  * 作者自身の `LICENSE` があれば、それは作者の持ち物なので残す。`previousNames` には
  * `LICENSE` が載らない (`parseGistContent` が外す) ので、差分で消えることもない。
+ *
+ * タイトルファイル (#303 / ADR 0046) は保存のたびに書き、作品名が変わっていれば
+ * 古いものを消す。**作者のファイルに同じ名前があれば書かない** — 取り込んだ Gist に
+ * 印の無い `!<作品名>.md` があったとき、作者のファイルを上書きしないため。
  */
 export function buildGistFiles(
   files: SketchFiles,
-  previousNames: readonly string[] = [],
-  license: string | null = null
+  options: BuildGistFilesOptions
 ): GistFilePayload {
   const payload: Record<string, { content: string } | null> = {};
 
   for (const name of Object.keys(files)) {
     payload[name] = { content: files[name] ?? "" };
   }
-  for (const name of previousNames) {
+  for (const name of options.previousNames ?? []) {
     if (!(name in payload)) payload[name] = null;
   }
+  const license = options.license ?? null;
   if (license !== null) payload[LICENSE_FILE] = { content: license };
+
+  const titleFile = titleFileName(options.title);
+  if (!(titleFile in payload)) {
+    payload[titleFile] = { content: titleFileContent(options.title) };
+  }
+  for (const name of options.previousTitleFiles ?? []) {
+    if (!(name in payload)) payload[name] = null;
+  }
 
   return payload;
 }

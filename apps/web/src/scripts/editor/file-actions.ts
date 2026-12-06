@@ -12,6 +12,7 @@ import {
   ENTRY_FILE,
   LICENSE_FILE,
   MAX_USER_FILE_COUNT,
+  TITLE_FILE_PREFIX,
   fileNameError,
   isReservedFileName,
 } from "@p5stage/shared";
@@ -44,12 +45,15 @@ export function isManagedFile(name: string): boolean {
 /**
  * 予約名を使おうとしたときの理由。使ってよいなら null。
  *
- * `LICENSE` は p5stage が作品のライセンスを書く名前
- * (#289 / ADR 0044)。保存の口も同じ名前を断るので、ここで先に止めて理由を見せる。
+ * `LICENSE` は p5stage が作品のライセンスを書く名前 (#289 / ADR 0044)、`!` で始まる
+ * 名前は Gist の見出しに作品名を出すファイルの名前 (#303 / ADR 0046)。
  */
 function reservedNameError(name: string): string | null {
-  if (isReservedFileName(name)) {
+  if (name === LICENSE_FILE) {
     return `${LICENSE_FILE} は作品のライセンスを書く名前なので使えません。名前を変えてください`;
+  }
+  if (isReservedFileName(name)) {
+    return `${TITLE_FILE_PREFIX} で始まる名前は Gist に作品名を書くファイルに使うので使えません。名前を変えてください`;
   }
   if (!isManagedFile(name)) return null;
   return `${ASSET_MANIFEST_FILE} はアセットの一覧に使う名前です`;

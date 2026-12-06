@@ -8,37 +8,47 @@
 
 import { describe, expect, it } from "vitest";
 
+import { isTitleFileContent } from "@p5stage/shared";
+
 import {
   buildGistFiles,
   gistDescription,
   replaceableNames,
+  titleFileContent,
+  titleFileName,
   unsavableFileNames,
 } from "../src/lib/sketches/gist-payload";
 
 const FILES = { "index.html": "<!doctype html>", "sketch.js": "// hi" };
+const TITLE = "波紋";
+const TITLE_FILE = "!波紋.md";
 
 describe("buildGistFiles", () => {
-  it("今あるファイルをそのまま送る", () => {
-    expect(buildGistFiles(FILES)).toEqual({
+  it("今あるファイルとタイトルファイルを送る", () => {
+    expect(buildGistFiles(FILES, { title: TITLE })).toEqual({
       "index.html": { content: "<!doctype html>" },
       "sketch.js": { content: "// hi" },
+      [TITLE_FILE]: { content: titleFileContent(TITLE) },
     });
   });
 
   it("消えたファイルは null にして削除を伝える", () => {
     // PATCH は送らなかったファイルを残すので、これが無いと Gist に残骸が残る。
-    const payload = buildGistFiles(FILES, [
-      "index.html",
-      "sketch.js",
-      "style.css",
-    ]);
+    const payload = buildGistFiles(FILES, {
+      title: TITLE,
+      previousNames: ["index.html", "sketch.js", "style.css"],
+    });
 
     expect(payload["style.css"]).toBeNull();
     expect(payload["sketch.js"]).toEqual({ content: "// hi" });
   });
 
   it("LICENSE の中身を渡すと LICENSE として書く (#289)", () => {
-    const payload = buildGistFiles(FILES, ["index.html"], "SPDX: MIT");
+    const payload = buildGistFiles(FILES, {
+      title: TITLE,
+      previousNames: ["index.html"],
+      license: "SPDX: MIT",
+    });
 
     expect(payload.LICENSE).toEqual({ content: "SPDX: MIT" });
     expect(payload["sketch.js"]).toEqual({ content: "// hi" });
@@ -46,16 +56,116 @@ describe("buildGistFiles", () => {
 
   it("LICENSE が null (未指定) なら書かず、消しもしない", () => {
     // 作者自身の LICENSE (取り込んだ Gist) を、未指定の作品の保存で消さない。
-    const payload = buildGistFiles(FILES, ["index.html", "sketch.js"], null);
+    const payload = buildGistFiles(FILES, {
+      title: TITLE,
+      previousNames: ["index.html", "sketch.js"],
+      license: null,
+    });
 
     expect(payload).not.toHaveProperty("LICENSE");
   });
 
   it("増えたファイルは削除扱いにしない", () => {
-    const payload = buildGistFiles(FILES, ["index.html"]);
+    const payload = buildGistFiles(FILES, {
+      title: TITLE,
+      previousNames: ["index.html"],
+    });
 
-    expect(Object.keys(payload).sort()).toEqual(["index.html", "sketch.js"]);
+    expect(Object.keys(payload).sort()).toEqual([
+      TITLE_FILE,
+      "index.html",
+      "sketch.js",
+    ]);
     expect(payload["sketch.js"]).toEqual({ content: "// hi" });
+  });
+
+  describe("タイトルファイル (#303)", () => {
+    it("大文字・数字・_ で始まる作者のファイルや LICENSE より前 (ASCII 順) に並ぶ", () => {
+      // gist.github.com の見出しは ASCII 順で先頭のファイル名になる。
+      const payload = buildGistFiles(
+        {
+          "01.json": "{}",
+          "Ball.js": "// ball",
+          "README.md": "# readme",
+          "_notes.md": "notes",
+          "-a.js": "// a",
+          "sketch.js": "// hi",
+        },
+        { title: TITLE, license: "SPDX: MIT" }
+      );
+
+      const sorted = Object.keys(payload).sort();
+      expect(sorted[0]).toBe(TITLE_FILE);
+      expect(sorted).toContain("LICENSE");
+    });
+
+    it("改名すると古いタイトルファイルを null で消す", () => {
+      const payload = buildGistFiles(FILES, {
+        title: TITLE,
+        previousNames: ["index.html", "sketch.js"],
+        previousTitleFiles: ["!旧い名前.md"],
+      });
+
+      expect(payload["!旧い名前.md"]).toBeNull();
+      expect(payload[TITLE_FILE]).toEqual({
+        content: titleFileContent(TITLE),
+      });
+    });
+
+    it("作品名が変わっていなければ消さずに書き直す", () => {
+      const payload = buildGistFiles(FILES, {
+        title: TITLE,
+        previousTitleFiles: [TITLE_FILE],
+      });
+
+      expect(payload[TITLE_FILE]).toEqual({
+        content: titleFileContent(TITLE),
+      });
+    });
+
+    it("作者のファイルに同じ名前があれば上書きしない", () => {
+      // 取り込んだ Gist に印の無い `!波紋.md` があったとき。
+      const payload = buildGistFiles(
+        { ...FILES, [TITLE_FILE]: "作者のメモ" },
+        { title: TITLE }
+      );
+
+      expect(payload[TITLE_FILE]).toEqual({ content: "作者のメモ" });
+    });
+  });
+});
+
+describe("titleFileName", () => {
+  it("! と .md で作品名を挟む", () => {
+    expect(titleFileName("My Sketch")).toBe("!My Sketch.md");
+  });
+
+  it("区切り (/ \\) と改行・制御文字は - に置き換える", () => {
+    expect(titleFileName("a/b\\c\nd\te")).toBe("!a-b-c-d-e.md");
+  });
+
+  it("空・空白だけなら untitled", () => {
+    expect(titleFileName("")).toBe("!untitled.md");
+    expect(titleFileName("   ")).toBe("!untitled.md");
+  });
+
+  it("記号だらけの作品名もファイル名として使える形になる", () => {
+    const name = titleFileName("///");
+    expect(name).toBe("!---.md");
+    expect(titleFileName("!?*<>|:\"'")).toBe("!!?*<>|:\"'.md");
+  });
+});
+
+describe("titleFileContent", () => {
+  it("1 行目に印を置き、作品名を見出しにする", () => {
+    const content = titleFileContent(TITLE);
+    expect(isTitleFileContent(content)).toBe(true);
+    expect(content).toContain("# 波紋");
+  });
+
+  it("作者の Markdown は印と見なさない", () => {
+    expect(isTitleFileContent("# 波紋\n")).toBe(false);
+    expect(isTitleFileContent("x\n<!-- p5stage:title -->\n")).toBe(false);
   });
 });
 
@@ -69,9 +179,12 @@ describe("replaceableNames", () => {
     });
 
     expect(names).toEqual(["sketch.js"]);
-    expect(buildGistFiles({ "sketch.js": "// hi" }, names)).not.toHaveProperty(
-      "big.csv"
-    );
+    expect(
+      buildGistFiles(
+        { "sketch.js": "// hi" },
+        { title: TITLE, previousNames: names }
+      )
+    ).not.toHaveProperty("big.csv");
   });
 });
 
@@ -90,7 +203,7 @@ describe("unsavableFileNames", () => {
 
 describe("gistDescription", () => {
   it("作品名がそのまま読める", () => {
-    // gist.github.com の一覧に並ぶのはこの文字列。
+    // 取り込みはここから作品名を戻す (`titleFromDescription`)。
     expect(gistDescription("波紋")).toBe("波紋 — p5stage");
   });
 });

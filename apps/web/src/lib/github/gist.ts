@@ -8,7 +8,11 @@
  * 応答の検証は自前 (`assets.json` の検証も手書きにした — ADR 0003 の 3-2 補足)。
  */
 
-import { LICENSE_FILE, type SketchFiles } from "@p5stage/shared";
+import {
+  LICENSE_FILE,
+  isTitleFileContent,
+  type SketchFiles,
+} from "@p5stage/shared";
 
 import type { GistFilePayload } from "../sketches/gist-payload";
 
@@ -79,6 +83,15 @@ export interface GistContent extends GistRevision {
    * 「元の Gist に作者自身の `LICENSE` があったか」を見分けるため。
    */
   readonly license: string | null;
+  /**
+   * p5stage が書いたタイトルファイル (中身の 1 行目に印がある `!<作品名>.md`) の名前
+   * (#303 / ADR 0046)。
+   *
+   * `LICENSE` と同じ理由で **`files` には入れない**。名前だけを返すのは、保存が
+   * 「今の作品名ではないタイトルファイル」を消すため (改名の後始末)。前の作品名を
+   * D1 に持たなくて済む。
+   */
+  readonly titleFiles: readonly string[];
 }
 
 /**
@@ -278,6 +291,7 @@ export function parseGistContent(value: unknown): GistContent {
   const files: Record<string, string> = {};
   const truncated: string[] = [];
   let license: string | null = null;
+  const titleFiles: string[] = [];
 
   for (const [name, raw] of Object.entries(
     gist.files as Record<string, unknown>
@@ -288,10 +302,17 @@ export function parseGistContent(value: unknown): GistContent {
 
     // truncated の判定より前に外す。外し損ねると、大きな `LICENSE` は「読めなかった
     // ファイル」として名前が残り、取り込みや派生が断られる。名前はちょうど `LICENSE`
-    // だけ — `license` や `LICENSE.md` は作者のファイルとしてそのまま見せる (予約名も
-    // `LICENSE` ちょうどだけ — `isReservedFileName`)。
+    // だけ — `license` や `LICENSE.md` は作者のファイルとしてそのまま見せる。
     if (name === LICENSE_FILE) {
       license = typeof file.content === "string" ? file.content : "";
+      continue;
+    }
+
+    // タイトルファイルは名前ではなく中身の印で見分ける (ADR 0046)。印の無い
+    // `!notes.md` は作者のファイルとして残す。中身を読めなかった (1MB 超の) ファイルは
+    // p5stage が書いたものではあり得ないので、作者のファイルの側へ倒す。
+    if (typeof file.content === "string" && isTitleFileContent(file.content)) {
+      titleFiles.push(name);
       continue;
     }
 
@@ -312,6 +333,7 @@ export function parseGistContent(value: unknown): GistContent {
     // ならない向きを選ぶ)。
     isPublic: gist.public === true,
     license,
+    titleFiles,
   };
 }
 
