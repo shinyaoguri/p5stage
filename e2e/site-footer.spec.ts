@@ -41,10 +41,11 @@ test.describe("サイト共通のフッター", () => {
       await expect(
         footer.getByRole("link", { name: "AGPL-3.0" })
       ).toHaveAttribute("href", `${SOURCE_URL}/blob/main/LICENSE`);
-      // サイト内の導線。
+      // ページの終わりの合図。サイト内の導線はヘッダーが持つので重ねない (#308)。
+      await expect(footer).toContainText(/p5stage\s*© \d{4}/);
       await expect(
         footer.getByRole("link", { name: "作品を見る" })
-      ).toHaveAttribute("href", "/explore");
+      ).toHaveCount(0);
     });
   }
 
@@ -63,7 +64,24 @@ test.describe("サイト共通のフッター", () => {
     ).toBeLessThanOrEqual(0);
   });
 
-  test("狭い画面では縦に積み、横にはみ出さない", async ({ page }) => {
+  test("広い画面では名前とリンクを 1 段に並べる", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/explore");
+
+    const footer = siteFooter(page);
+    const logo = await footer.locator(".site-footer-logo").boundingBox();
+    const source = await footer
+      .getByRole("link", { name: "ソースコード" })
+      .boundingBox();
+    expect(logo).not.toBeNull();
+    expect(source).not.toBeNull();
+    // 縦の中心がほぼ揃う (別の段に落ちていない)。
+    expect(
+      Math.abs(logo!.y + logo!.height / 2 - (source!.y + source!.height / 2))
+    ).toBeLessThan(4);
+  });
+
+  test("狭い画面では段に分け、横にはみ出さない", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/explore");
 
