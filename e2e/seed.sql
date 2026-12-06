@@ -22,7 +22,7 @@
 --   …0002  限定公開                …0007  他人・限定公開
 --   …0003  アセットを使う          …0008  他人・アセットを使う
 --   …0004  台帳を持たない (埋め直し) …0009  作者が GitHub 側で壊した
---   …0005  削除済み (墓標)          …000a  どの作品からも引けない (孤児)
+--   …0005  凍結 (Gist が消えた)     …000a  どの作品からも引けない (孤児)
 
 INSERT OR REPLACE INTO users (id, login, avatar_url, created_at, updated_at)
 VALUES (424242, 'e2e-author', NULL, 0, 0);
@@ -161,9 +161,20 @@ VALUES
 
 -- 新着一覧 (Phase 5) に出ない側の残り 2 状態。開いても中身が出ない作品は
 -- 一覧に見せない (`listPublicSketches`) — 未保存はまだ Gist へ書き出していない器、
--- tombstone は元の Gist が GitHub 側で消された印付き (要件 6)。
+-- 凍結は元の Gist が GitHub 側で消された印付き (`gist_deleted_at` — 要件 6 / ADR 0026)。
+-- 墓石 (`deleted_at`) とは別の状態。
 -- どちらも公開 (visibility='public') にしてあるのが肝で、除外の理由が
 -- 公開範囲ではないことを確かめる。
+--
+-- 凍結の種は以前 `E2ETombstoneSk01` という名前だった (#217 で改名)。手元の
+-- `.wrangler/e2e` に前の行が残っていると、同じ gist_id の行を REPLACE が消そうとして
+-- 外部キーで落ちるので、前の名前の行を先に片付ける。
+DELETE FROM sketch_reactions WHERE sketch_id = 'E2ETombstoneSk01';
+DELETE FROM sketch_daily_views WHERE sketch_id = 'E2ETombstoneSk01';
+DELETE FROM sketch_tags WHERE sketch_id = 'E2ETombstoneSk01';
+DELETE FROM class_submissions WHERE sketch_id = 'E2ETombstoneSk01';
+DELETE FROM sketches WHERE id = 'E2ETombstoneSk01';
+
 INSERT OR REPLACE INTO sketches
   (id, owner_id, gist_id, title, description, visibility,
    created_at, updated_at, current_revision, revision_etag,
@@ -171,7 +182,7 @@ INSERT OR REPLACE INTO sketches
 VALUES
   ('E2EUnsavedSkt001', 424242, NULL, 'E2E 未保存スケッチ', '', 'public',
    unixepoch() * 1000, unixepoch() * 1000, NULL, NULL, NULL, NULL),
-  ('E2ETombstoneSk01', 424242, 'e2e10000000000000000000000000005', 'E2E 削除済みスケッチ',
+  ('E2EFrozenSketch0', 424242, 'e2e10000000000000000000000000005', 'E2E 凍結スケッチ',
    '', 'public',
    unixepoch() * 1000, unixepoch() * 1000,
    'e2e1111111111111111111111111111111111111', '"e2e"',
@@ -390,7 +401,7 @@ FROM crowd;
 
 INSERT OR REPLACE INTO sketch_reactions (sketch_id, user_id, kind, created_at)
 VALUES
-  ('E2ETombstoneSk01', 20250812, 'like', 2000000),
+  ('E2EFrozenSketch0', 20250812, 'like', 2000000),
   ('E2EBackfillSkt01', 434343, 'like', 2000000);
 
 -- 件数を行から数え直す (`reactions-store.ts` の RECOUNT と同じ式)。上の

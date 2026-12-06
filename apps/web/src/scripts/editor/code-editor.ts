@@ -82,8 +82,8 @@ function registerThemes(): void {
  * 拾いたいもの。既定テンプレートは赤線 0 件のまま (e2e/completion.spec.ts が押さえる)。
  *
  * `javascriptDefaults` はモジュールのグローバルで、全部のエディタ・モデルに効く。
- * Monaco 0.56 の既定も意味解析なしだが、上流の既定が変わると赤線だらけに転ぶので
- * オフのときも明示する。
+ * Monaco の JS の既定も意味解析なし (0.58 で確認) だが、上流の既定が変わると
+ * 赤線だらけに転ぶので、オフのときも明示する。
  */
 function configureJavaScriptDiagnostics(semantic: boolean): void {
   javascriptDefaults.setCompilerOptions({
@@ -116,8 +116,8 @@ let p5TypesRequested = false;
  * エディタは動く — 補完の材料が増えないだけ。
  *
  * ファイルを跨ぐ補完のために `setEagerModelSync(true)` を足す案もあったが、
- * **0.56 では要らなかった** (真偽どちらでも `other.js` の関数が `sketch.js` の
- * 候補に出る)。効かない設定は置かない。この振る舞いは
+ * **要らなかった** (0.56 で真偽どちらでも `other.js` の関数が `sketch.js` の
+ * 候補に出た。0.58 でも設定なしで出る)。効かない設定は置かない。この振る舞いは
  * e2e/completion.spec.ts が押さえている。
  */
 function configureP5Types(): void {

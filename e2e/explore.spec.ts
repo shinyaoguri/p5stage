@@ -50,7 +50,7 @@ test.describe("フィード (/explore)", () => {
 
     await expect(page.getByText("E2E 限定公開スケッチ")).toHaveCount(0);
     await expect(page.getByText("E2E 未保存スケッチ")).toHaveCount(0);
-    await expect(page.getByText("E2E 削除済みスケッチ")).toHaveCount(0);
+    await expect(page.getByText("E2E 凍結スケッチ")).toHaveCount(0);
   });
 
   test("カードに配信ホストからのサムネイルが出る", async ({ page }) => {
