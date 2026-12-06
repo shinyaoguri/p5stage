@@ -2,7 +2,8 @@
  * エディタ画面の骨格 (#41 の段階 1) の回帰テスト。
  *
  * 見るのは「余白を 1 か所が決めている」こと。値そのものより、**エディタと
- * ファイルタブが同じ縦線に載り、トークンを動かすと一緒に動く**という関係が要る。
+ * 左上のホームへ戻るリンクが同じ縦線に載り、トークンを動かすと一緒に動く**という
+ * 関係が要る。ファイルタブはその右に、操作列と同じ隙間を空けて続く (#306)。
  * 各所が自前の値を持っていた頃 (エディタ 32px / タブ 12px) の姿に戻ったら赤くなる。
  *
  * CSS は実ブラウザでしか確かめられない (vitest は DOM を持たない) のでここに置く。
@@ -23,6 +24,23 @@ function editorPadding(page: Page): Promise<number> {
   );
 }
 
+/** 操作列のボタンの大きさと隙間 (px)。 */
+function toolbarMetrics(page: Page): Promise<{ size: number; gap: number }> {
+  return page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    return {
+      size: Number.parseFloat(style.getPropertyValue("--toolbar-btn-size")),
+      gap: Number.parseFloat(style.getPropertyValue("--toolbar-gap")),
+    };
+  });
+}
+
+/** ファイルタブの左端があるべき位置 (ホームへ戻るリンクの右、隙間を空けて)。 */
+async function expectedTabsLeft(page: Page, padding: number): Promise<number> {
+  const { size, gap } = await toolbarMetrics(page);
+  return padding + size + gap;
+}
+
 /** 要素の左端 (ビューポート基準の px)。 */
 async function leftEdge(page: Page, selector: string): Promise<number> {
   const box = await page.locator(selector).boundingBox();
@@ -31,7 +49,9 @@ async function leftEdge(page: Page, selector: string): Promise<number> {
 }
 
 test.describe("エディタ画面の余白", () => {
-  test("エディタとファイルタブは同じ余白から左端を決める", async ({ page }) => {
+  test("エディタとホームへ戻るリンクは同じ余白から左端を決める", async ({
+    page,
+  }) => {
     await openEditor(page);
 
     const padding = await editorPadding(page);
@@ -39,10 +59,13 @@ test.describe("エディタ画面の余白", () => {
     expect(padding).toBeGreaterThan(8);
 
     expect(await leftEdge(page, "#editor")).toBe(padding);
-    expect(await leftEdge(page, "#file-tabs")).toBe(padding);
+    expect(await leftEdge(page, "#home-link")).toBe(padding);
+    expect(await leftEdge(page, "#file-tabs")).toBe(
+      await expectedTabsLeft(page, padding)
+    );
   });
 
-  test("狭い画面では余白が詰まり、両方が一緒に動く", async ({ page }) => {
+  test("狭い画面では余白が詰まり、どれも一緒に動く", async ({ page }) => {
     await openEditor(page);
     const wide = await editorPadding(page);
 
@@ -52,7 +75,10 @@ test.describe("エディタ画面の余白", () => {
 
     const narrow = await editorPadding(page);
     expect(await leftEdge(page, "#editor")).toBe(narrow);
-    expect(await leftEdge(page, "#file-tabs")).toBe(narrow);
+    expect(await leftEdge(page, "#home-link")).toBe(narrow);
+    expect(await leftEdge(page, "#file-tabs")).toBe(
+      await expectedTabsLeft(page, narrow)
+    );
   });
 });
 
