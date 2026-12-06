@@ -12,6 +12,7 @@ import { isTitleFileContent } from "@p5stage/shared";
 
 import {
   buildGistFiles,
+  buildTitleFiles,
   gistDescription,
   replaceableNames,
   titleFileContent,
@@ -132,6 +133,38 @@ describe("buildGistFiles", () => {
 
       expect(payload[TITLE_FILE]).toEqual({ content: "作者のメモ" });
     });
+  });
+});
+
+describe("buildTitleFiles (作品名だけを変えたとき — #303)", () => {
+  it("新しい名前のタイトルファイルを書き、古いものを消し、作者のファイルには触れない", () => {
+    const payload = buildTitleFiles(
+      { files: FILES, truncated: [], titleFiles: ["!旧い名前.md"] },
+      TITLE
+    );
+
+    expect(payload).toEqual({
+      [TITLE_FILE]: { content: titleFileContent(TITLE) },
+      "!旧い名前.md": null,
+    });
+  });
+
+  it("作者のファイル (中身を読めなかったものも) と同じ名前なら書かない", () => {
+    expect(
+      buildTitleFiles(
+        { files: FILES, truncated: [TITLE_FILE], titleFiles: [] },
+        TITLE
+      )
+    ).toEqual({});
+  });
+
+  it("今の名前のタイトルファイルは消さずに書き直す", () => {
+    expect(
+      buildTitleFiles(
+        { files: FILES, truncated: [], titleFiles: [TITLE_FILE] },
+        TITLE
+      )
+    ).toEqual({ [TITLE_FILE]: { content: titleFileContent(TITLE) } });
   });
 });
 

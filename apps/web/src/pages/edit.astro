@@ -566,6 +566,14 @@ const presencePingMs = presenceTiming(
     // 名前の書き戻し。保存済みの作品だけが対象 (#41 の 3)。
     const titleSaver = new TitleSaver({
       onError: (message) => showToast(message, "error"),
+      // Gist の見出し (タイトルファイル) を書いた分だけ Gist の版が進む (#303)。
+      // ライセンスの変更と同じく、下書きの版を進めて「古い版の上の下書き」と
+      // 見なされないようにする (#168)。
+      onRevision: (sketchId, revision) => {
+        if (saver.state.sketchId !== sketchId) return;
+        draftBase = revision;
+        if (saver.hasUnsentChanges) saveDraft();
+      },
     });
 
     /**
