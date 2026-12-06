@@ -16,6 +16,7 @@
 import type { SketchFiles } from "@p5stage/shared";
 
 import { isLicense, type License } from "../../lib/sketches/license";
+import { isVisibility, type Visibility } from "../../lib/sketches/sketch";
 import { readFailureResponse } from "../legal/terms-required";
 
 /** 実行が続いている間、保存を待たせる時間。 */
@@ -75,6 +76,11 @@ export interface SketchMeta {
 export interface CreatedSketch {
   /** 作られたライセンス。応答から読めなければ null。 */
   readonly license: License | null;
+  /**
+   * 作られた公開範囲 (#302)。応答から読めなければ送った値、それも無ければ null。
+   * 送った後で設定を変えられても、作られた値を言うために応答を先に見る。
+   */
+  readonly visibility: Visibility | null;
 }
 
 export interface SketchSaverOptions {
@@ -318,7 +324,10 @@ export class SketchSaver {
         if (generation !== this.#generation) return;
         sketchId = created.id;
         this.#sketchId = sketchId;
-        this.#onCreated?.(sketchId, { license: created.license });
+        this.#onCreated?.(sketchId, {
+          license: created.license,
+          visibility: created.visibility,
+        });
       }
 
       const response = await fetch(
@@ -383,7 +392,7 @@ export class SketchSaver {
     }
 
     const body = (await response.json()) as {
-      sketch?: { id?: string; license?: unknown };
+      sketch?: { id?: string; license?: unknown; visibility?: unknown };
     };
     const id = body.sketch?.id;
     if (typeof id !== "string") {
@@ -391,7 +400,14 @@ export class SketchSaver {
       return null;
     }
     const license = body.sketch?.license;
-    return { id, license: isLicense(license) ? license : null };
+    const visibility = body.sketch?.visibility;
+    return {
+      id,
+      license: isLicense(license) ? license : null,
+      visibility: isVisibility(visibility)
+        ? visibility
+        : (meta?.visibility ?? null),
+    };
   }
 
   /**

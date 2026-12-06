@@ -146,6 +146,33 @@ describe("初回の保存", () => {
     expect(seen).toEqual(["CC0-1.0", null, null]);
   });
 
+  it("できた作品の公開範囲も、サーバの応答で知らせる (#302)", async () => {
+    // 保存を押してから作成の応答が返るまでに設定の公開範囲を変えられても、知らせは
+    // 作られた値を言う。応答から読めなければ送った値に倒す。
+    const respond = (visibility: unknown) => () =>
+      Response.json(
+        { sketch: { id: "SKETCH0000000000", license: "MIT", visibility } },
+        { status: 201 }
+      );
+    const seen: unknown[] = [];
+    for (const visibility of ["unlisted", "public", "secret"]) {
+      stubApi({ create: respond(visibility) });
+      const saver = new SketchSaver({
+        getFiles: () => FILES,
+        onState: () => {},
+        onCreated: (_id, created) => seen.push(created.visibility),
+        sketchId: null,
+      });
+      await saver.saveNow({
+        title: "波紋",
+        visibility: "public",
+        license: "MIT",
+      });
+    }
+
+    expect(seen).toEqual(["unlisted", "public", "public"]);
+  });
+
   it("自動保存では作らない", () => {
     const calls = stubApi();
     const { saver } = createSaver();
