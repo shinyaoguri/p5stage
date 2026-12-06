@@ -51,7 +51,11 @@ test.describe("エディタの書体", () => {
     await page.evaluate(() => document.fonts.ready);
 
     await page.locator(".monaco-editor .view-lines").click();
+    // 先頭に空行を作ってから打つ。既にある行の頭に打つと、カーソルの後ろに
+    // 元の文字が残り、行末と比べられない。
     await page.keyboard.press("ControlOrMeta+Home");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowUp");
     await page.keyboard.type("// abcdefghijklmnopqrstuvwxyz0123456789");
 
     await expect
