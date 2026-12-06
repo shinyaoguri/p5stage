@@ -46,16 +46,31 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 
 ## コマンド
 
+コマンドの一覧の正本はここ。CLAUDE.md・CONTRIBUTING.md は写さずにここを指す
+(package.json の script がすべて載っているかは `scripts/check-doc-refs.sh` が週次で見る)。
+
+**検証** — PR を出す前に通す。CI (`.github/workflows/ci.yml`) は上から順に `verify` ジョブで、
+`test:e2e` は並行する `e2e` ジョブで走らせる。
+
+| コマンド | 内容 |
+|---|---|
+| `npm run lint` | ESLint (`npm run lint:fix` で直せるものは直す) |
+| `npm run format:check` | Prettier (`npm run format` で整形) |
+| `npm run check:numbering` | ADR・マイグレーションの番号の重なり (並行 PR のマージで起きる) |
+| `npm run typecheck` | `wrangler types` で型を生成してから各ワークスペースを型検査 |
+| `npm test` | Vitest (DOM に依存しない純ロジック。`npm run test:watch` で監視) |
+| `npm run build` | 全ワークスペースのビルド |
+| `npm run test:e2e` | Playwright (実ブラウザ。下記) |
+
+**開発・計測** — 検証はしない。普段の E2E からは外してある。
+
 | コマンド | 内容 |
 |---|---|
 | `npm run dev` | 本体の開発サーバ (http://localhost:4321) |
 | `npm run dev:preview` | 実行環境の開発サーバ (http://localhost:8788) |
-| `npm run lint` | ESLint |
-| `npm run format` / `npm run format:check` | Prettier |
-| `npm run typecheck` | `wrangler types` で型を生成してから各ワークスペースを型検査 |
-| `npm test` | Vitest (DOM に依存しない純ロジック) |
-| `npm run test:e2e` | Playwright (実ブラウザ。下記) |
-| `npm run build` | 全ワークスペースのビルド |
+| `npm run shots` | 画面の証跡を `e2e/shots/` へ撮る |
+| `npm run measure:bundle` | ビルド成果物の JS を gzip 後の大きさで並べる (`--json` で残し `--compare` で比べる) |
+| `npm run perf` | /edit を開いてから打てるまでと LCP を測る |
 
 エディタ (http://localhost:4321/edit) を触るときは両方を起動する
 (本体の iframe が実行環境を読み込む)。実行環境はブラウザ側のコード (`apps/preview/client/`)

@@ -9,22 +9,10 @@ p5.js スケッチの開発・共有プラットフォーム (OpenProcessing.org
 
 ## 検証コマンド
 
-```bash
-npm run lint          # ESLint
-npm run format:check  # Prettier
-npm run check:numbering # ADR・マイグレーションの番号の重なり (並行 PR のマージで起きる)
-npm run typecheck     # wrangler types → 各ワークスペースの型検査
-npm test              # Vitest (DOM に依存しない純ロジック)
-npm run build         # 全ワークスペースのビルド
-npm run test:e2e      # Playwright (実ブラウザ。サーバ起動は config が受け持つ)
-npm run shots         # 画面の証跡を e2e/shots/ へ撮る (検証はしない。普段の E2E からは外してある)
-npm run measure:bundle # ビルド成果物の JS を gzip 後の大きさで並べる (--json で残し --compare で比べる)
-npm run perf          # /edit を開いてから打てるまでと LCP を測る (検証はしない。普段の E2E からは外してある)
-```
-
-CI (.github/workflows/ci.yml) は上から順に `verify` ジョブで、`test:e2e` は
-並行する `e2e` ジョブで実行する。required check は集約ジョブ `ci-gate` 1 本。可逆な変更の PR は `gh pr merge <番号> --auto --squash` で
-CI green を待って自動マージする。
+一覧の正本は `docs/development.md` の「コマンド」(検証と、開発・計測に分けてある)。
+ここには写さない。required check は集約ジョブ `ci-gate` 1 本。可逆な変更の PR は
+`gh pr merge <番号> --auto --squash` で CI green を待って自動マージする。
+CI の完了を `gh run watch` で待たない (期限が無い)。
 
 **web (本体) に PR プレビュー URL は出ない。** Durable Object を持つ Worker には
 Cloudflare がプレビュー URL を発行しないため (ADR 0017 の申し送り)。PR での見た目の確認は

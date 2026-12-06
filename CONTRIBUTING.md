@@ -33,17 +33,9 @@ npm run dev
 
 ## 検証
 
-Pull Request を出す前に、以下が通ることを確認してください。CI (`.github/workflows/ci.yml`)
+Pull Request を出す前に、[開発ガイドの「コマンド」](docs/development.md#コマンド)にある
+**検証**のコマンドがすべて通ることを確認してください。CI (`.github/workflows/ci.yml`)
 でも同じものが走ります。
-
-```bash
-npm run lint          # ESLint
-npm run format:check  # Prettier
-npm run typecheck     # wrangler types → 各ワークスペースの型検査
-npm test              # Vitest (DOM に依存しない純ロジック)
-npm run build         # 全ワークスペースのビルド
-npm run test:e2e      # Playwright (実ブラウザ。サーバ起動は config が受け持つ)
-```
 
 `worker-configuration.d.ts` は `wrangler types` の生成物です。コミットしないでください。
 
