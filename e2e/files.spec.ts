@@ -51,6 +51,43 @@ test.describe("ファイルタブ", () => {
     );
   });
 
+  test("ファイルを足していっても、タブは中央の作品名の欄の下に潜らない (#310)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+
+    for (let i = 1; i <= 8; i += 1) {
+      await addFile(page, `extra-${i}.js`);
+    }
+
+    // タブの列は欄の左端の手前で止まり、あふれた分は横に流れる。
+    const tabsBox = await page.locator("#file-tabs").boundingBox();
+    const barBox = await page.locator("#project-bar").boundingBox();
+    if (tabsBox === null || barBox === null) {
+      throw new Error("タブか作品名の欄が画面に出ていません");
+    }
+    expect(tabsBox.x + tabsBox.width).toBeLessThanOrEqual(barBox.x);
+
+    // 「+」と各タブは、見えるところまで送ればタブの側が押せる (欄に覆われない)。
+    const targets = [
+      page.locator("#file-tabs .file-tab-add"),
+      ...(await page.locator("#file-tabs .file-tab").all()),
+    ];
+    for (const target of targets) {
+      await target.scrollIntoViewIfNeeded();
+      const hit = await target.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const top = document.elementFromPoint(
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2
+        );
+        return top !== null && element.contains(top);
+      });
+      expect(hit).toBe(true);
+    }
+  });
+
   test("使えない名前は理由が出て、入力はそのまま直せる", async ({ page }) => {
     await openEditor(page);
 
