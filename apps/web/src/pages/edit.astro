@@ -781,11 +781,11 @@ const presencePingMs = presenceTiming(
          * ようになった (#165) が、ギャラリーに載るかどうかは知らずに済ませてよい
          * ことではないので、変え方と一緒に言う。
          */
-        // 作った作品の公開範囲は設定の既定。Gist は常に secret で作る (#165)。
-        setPublicity({
-          visibility: settings.defaultVisibility,
-          gistPublic: false,
-        });
+        // 言う公開範囲は**サーバが作った値** (POST の応答、#302)。送った後で設定を
+        // 変えられても、作られたものと違う値を言わない (ライセンスと同じ)。Gist は常に
+        // secret で作る (#165)。
+        const visibility = created.visibility ?? settings.defaultVisibility;
+        setPublicity({ visibility, gistPublic: false });
         // ライセンスも設定の既定で作った (#289)。新しい作品は派生ではないので、
         // 5 つのどれにでも変えられる。外へ出ていく許しなので、公開範囲と同じく
         // 何で作ったかを言う。言う値は**サーバが作った値** (POST の応答) — 送った後で
@@ -797,7 +797,7 @@ const presencePingMs = presenceTiming(
             ? "ライセンスは未指定"
             : `ライセンスは ${licenseShortName(license)}`;
         showToast(
-          settings.defaultVisibility === "public"
+          visibility === "public"
             ? `公開で保存しました (ギャラリーに載ります。${licenseNote}。公開範囲とライセンスはスケッチのメニューから変えられます)`
             : `限定公開で保存しました (URL を知る人は見られます。${licenseNote}。公開範囲とライセンスはスケッチのメニューから変えられます)`,
           "success"
