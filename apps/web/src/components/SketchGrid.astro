@@ -58,6 +58,18 @@ const {
 } = Astro.props;
 
 /**
+ * カードごとの付け足し (クラスの提出の印や取り下げ — #207)。
+ *
+ * 子を関数で渡すと `(card, index)` で 1 枚ずつ呼び、カードのリンクの**外** (同じ `<li>`
+ * の中) に置く。ボタンをリンクの中に入れないため。子が無ければ何も足さない。
+ */
+const extras = Astro.slots.has("default")
+  ? await Promise.all(
+      cards.map((card, index) => Astro.slots.render("default", [card, index]))
+    )
+  : null;
+
+/**
  * カードを動かす実行環境のオリジン (要件 5.1 / ADR 0007) とアセットの配信オリジン
  * (ADR 0014)。作品ページと同じ検証を通す — **本体と同じオリジンなら動かさない**。
  * 設定が壊れていれば静止画のままにする (一覧は絵だけでも成り立つ。設定エラーに
@@ -89,7 +101,7 @@ try {
     class:list={["grid", { "grid-shelf": shelf, "grid-rail": rail }]}
     data-infinite-items
   >
-    {cards.map((card) => (
+    {cards.map((card, index) => (
       <li>
         <a
           class="card"
@@ -134,6 +146,7 @@ try {
             <LocalTime value={card.updatedAt} />
           </p>
         </a>
+        {extras !== null && <Fragment set:html={extras[index]} />}
       </li>
     ))}
   </ul>

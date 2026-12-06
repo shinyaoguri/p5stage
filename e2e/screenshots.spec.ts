@@ -150,7 +150,12 @@ const SHOTS = [
   {
     file: "34-class-page.png",
     caption:
-      "クラスページ (教員 — 招待 URL・教員と学生・コレクションの並び #207)",
+      "クラスページ (教員 — 招待 URL・教員と学生・コレクションと提出。締切後の提出に Late、教員が置いた作品に「例」の印 #207)",
+  },
+  {
+    file: "35-class-submit.png",
+    caption:
+      "クラスページ (学生 — 準備中のコレクションは見えない。「作品を提出」で自分の保存済み作品を選ぶ #207)",
   },
 ] as const;
 
@@ -372,6 +377,48 @@ test.describe("画面の証跡 @shots", () => {
     const invite = await page
       .locator("#class-invite input[data-invite-url]")
       .inputValue();
+    const classUrl = new URL(page.url()).pathname;
+
+    // コレクションを 3 つ。締切を過ぎたもの・先のもの・準備中のもの。
+    for (const fields of [
+      {
+        title: "第 1 回 円を描く",
+        description: "circle() を 3 つ以上使ってください。",
+        deadline: "2025-10-10T23:59",
+      },
+      {
+        title: "第 2 回 色を混ぜる",
+        description: "lerpColor() でグラデーションを作ります。",
+        deadline: "2099-04-17T23:59",
+      },
+      { title: "第 3 回 (準備中)", draft: true },
+    ]) {
+      const create = page.locator("#collection-create");
+      await create.locator("summary").click();
+      await create.getByLabel("タイトル").fill(fields.title);
+      if (fields.description !== undefined) {
+        await create.getByLabel("説明 (任意)").fill(fields.description);
+      }
+      if (fields.deadline !== undefined) {
+        await create.getByLabel(/締切/).fill(fields.deadline);
+      }
+      if (fields.draft === true) await create.getByLabel(/準備中/).check();
+      await create.getByRole("button", { name: "足す" }).click();
+      await expect(
+        page.getByRole("heading", { name: fields.title, exact: true })
+      ).toBeVisible();
+    }
+
+    // 教員がコミュニティの作品を例として置く (種の公開作品)。
+    const first = page
+      .locator("[data-collection]")
+      .filter({ hasText: "第 1 回 円を描く" });
+    await first.locator("[data-submit] summary").click();
+    await first
+      .getByLabel(/作品ページの URL/)
+      .fill(`${WEB_ORIGIN}/@${SEED_AUTHOR}/${SEED_SKETCH}`);
+    await first.getByRole("button", { name: "置く" }).click();
+    await expect(first.locator(".mark-example")).toBeVisible();
 
     const visitor = await browser.newContext({
       baseURL: WEB_ORIGIN,
@@ -389,14 +436,46 @@ test.describe("画面の証跡 @shots", () => {
       await joining.goto(invite);
       await joining.getByRole("button", { name: "参加する" }).click();
       await expect(joining.locator("#class-role")).toBeVisible();
+
+      // 学生が作品を保存し、締切を過ぎた回 (Late) と先の回に提出する。
+      await openEditor(joining);
+      const sketchId = await saveNewSketch(joining, "三つの円", "unlisted");
+      await joining.goto(classUrl);
+      for (const title of ["第 1 回 円を描く", "第 2 回 色を混ぜる"]) {
+        const target = joining
+          .locator("[data-collection]")
+          .filter({ hasText: title });
+        await target.locator("[data-submit] summary").click();
+        await target.getByLabel("提出する作品").selectOption(sketchId);
+        await target.getByRole("button", { name: "提出する" }).click();
+        await expect(
+          joining
+            .locator("[data-collection]")
+            .filter({ hasText: title })
+            .locator("[data-submission]")
+        ).not.toHaveCount(0);
+      }
+      await joining
+        .locator("[data-collection]")
+        .filter({ hasText: "第 2 回 色を混ぜる" })
+        .locator("[data-submit] summary")
+        .click();
+      // 全体を撮る。開いた欄へ動いたままだと、固定のヘッダーが途中に写り込む。
+      await joining.evaluate(() => window.scrollTo(0, 0));
+      await settle(joining);
+      await joining.screenshot({
+        path: `${OUT}/35-class-submit.png`,
+        fullPage: true,
+      });
     } finally {
       await visitor.close();
     }
 
     await page.reload();
     await expect(page.locator("#class-students .count")).toHaveText("1");
+    await page.evaluate(() => window.scrollTo(0, 0));
     await settle(page);
-    await page.screenshot({ path: `${OUT}/34-class-page.png` });
+    await page.screenshot({ path: `${OUT}/34-class-page.png`, fullPage: true });
   });
 
   test("閲覧数 @shots", async ({ page }) => {
