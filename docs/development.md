@@ -68,6 +68,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 |---|---|
 | `npm run dev` | 本体の開発サーバ (http://localhost:4321) |
 | `npm run dev:preview` | 実行環境の開発サーバ (http://localhost:8788) |
+| `npm run seed:samples` | 開発サーバの D1 / R2 にサンプル作品を置く (下記「サンプル作品」) |
 | `npm run shots` | 画面の証跡を `e2e/shots/` へ撮る |
 | `npm run measure:bundle` | ビルド成果物の JS を gzip 後の大きさで並べる (`--json` で残し `--compare` で比べる) |
 | `npm run perf` | /edit を開いてから打てるまでと LCP を測る |
@@ -78,6 +79,38 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 ビルドを挟んでから起動する。
 
 `worker-configuration.d.ts` は `wrangler.jsonc` から自動生成される型で、コミットしない。
+
+## サンプル作品
+
+手元の開発サーバは作品が空から始まるので、派生・タグ・履歴などを画面で確かめられない。
+`npm run seed:samples` で、架空の作者 4 人の p5.js の小品 14 点とクラス 1 つを
+開発サーバの D1 / R2 (`apps/web/.wrangler/state`) に直に置く。マイグレーションを当てた後に流す。
+
+```bash
+npm run seed:samples
+```
+
+何度流しても同じ状態に戻る (手元でログインした自分が付けたいいねやクラスへの参加は残す)。
+サムネイルは Playwright の chromium で撮る (E2E と同じ `npx playwright install chromium`)。
+ブラウザが無ければ撮らずに進み、カードが灰色の枠になるだけ。`-- --no-thumbnails` で撮らない。
+
+定義は [scripts/samples/catalog.ts](../scripts/samples/catalog.ts)、作品のコードは
+`scripts/samples/sketches/` にある。どの作品がどの機能の材料かは定義のコメントに書いてある。
+
+| 確かめられること | 入っているもの |
+|---|---|
+| 一覧・人気順・作者ページ | 4 人に散らした作品。いいね・閲覧数・作成日がばらけている |
+| 派生と系譜・派生の棚 | 「跳ねる玉」→「重力つき」→「Throw the balls」の 3 代と、限定公開の派生 |
+| ライセンス | CC BY-SA の親から継承した子孫、CC BY の親から MIT を選んだ派生、未指定の作品 |
+| 履歴・過去の版 | 「跳ねる玉」(3 版)・「Noise flow field」・「格子の波」(2 版) |
+| タグ・検索 | 複数の作品で共有するタグ、日本語と英語の題 |
+| 限定公開・凍結 | 一覧に出ない作品、元の Gist が消えた作品 |
+| クラス | 教員 1 人・学生 3 人・締切の前後・遅れた提出・準備中のコレクション。最後に出る招待 URL から自分も学生として入れる |
+
+**サンプルの Gist は GitHub に実在しない。** 配信の再検証 (10 分ごとに GitHub へ確かめに行く)
+を踏ませないよう時計を遠い未来にしてあるので閲覧はできるが、**サンプルからの派生とサンプルへの
+保存は GitHub の 404 で失敗する**。派生の操作は、自分で保存した作品 (本物の Gist) で確かめる。
+ライブ配信は種で作れないので含まない。
 
 ## E2E (Playwright)
 

@@ -3,6 +3,17 @@ import eslintPluginAstro from "eslint-plugin-astro";
 import prettier from "eslint-config-prettier";
 import globals from "globals";
 import tseslint from "typescript-eslint";
+import { readFileSync } from "node:fs";
+
+/** p5.js のグローバルモードで使える名前 (同梱の `types/global.d.ts` の宣言)。 */
+function p5Globals() {
+  const source = readFileSync(
+    new URL("node_modules/p5/types/global.d.ts", import.meta.url),
+    "utf8"
+  );
+  const names = source.matchAll(/^\s*(?:function|const|let|var) (\w+)/gm);
+  return Object.fromEntries([...names].map(([, name]) => [name, "writable"]));
+}
 
 export default tseslint.config(
   {
@@ -42,6 +53,21 @@ export default tseslint.config(
   {
     files: ["scripts/**/*.{ts,mjs}"],
     languageOptions: { globals: globals.node },
+  },
+  // サンプル作品のコード (npm run seed:samples が置く)。p5.js のグローバルモードで書く
+  // classic script なので、p5.js の名前は**同梱の型定義から**拾って既知にする — 実在しない
+  // 関数名の綴り違いは no-undef が拾える。`setup` や `draw` は型定義にも載っている名前を
+  // 作品の側で宣言して p5.js に名前で呼ばせるものなので、宣言し直しも未使用も咎めない。
+  {
+    files: ["scripts/samples/sketches/**/*.js"],
+    languageOptions: {
+      sourceType: "script",
+      globals: { ...globals.browser, ...p5Globals() },
+    },
+    rules: {
+      "@typescript-eslint/no-unused-vars": ["error", { vars: "local" }],
+      "no-redeclare": ["error", { builtinGlobals: false }],
+    },
   },
   prettier
 );

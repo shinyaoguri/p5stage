@@ -1,0 +1,342 @@
+/**
+ * サンプル作品の定義 (`catalog.ts`) から、D1 に流す SQL と R2 に置く中身を組み立てる。
+ *
+ * D1 にも R2 にもブラウザにも触らない純ロジック。書き込みは `scripts/seed-samples.ts`。
+ *
+ * **何度流しても同じ状態になる**ようにしてある。作品と利用者の行は消さずに上書きする
+ * (`ON CONFLICT DO UPDATE`)。消して入れ直すと、手元でログインした自分が付けた
+ * いいねやクラスへの参加が外部キーで消せなくなる。付属の行 (タグ・版の台帳・閲覧数・
+ * サンプルの作者どうしのいいね・クラスの所属) は、サンプルの範囲だけ落としてから入れる。
+ */
+
+import { trendingScore } from "../../apps/web/src/lib/sketches/trending.ts";
+
+import {
+  SAMPLE_CLASS,
+  SAMPLE_SKETCHES,
+  SAMPLE_USERS,
+  type SampleSketch,
+} from "./catalog.ts";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * 再検証の時計。**遠い未来にして、GitHub へ確かめに行かせない。**
+ *
+ * サンプルの Gist は GitHub に実在しない。確かめに行けば 404 が返り、作品が凍結される
+ * (`apps/web/src/lib/sketches/delivery.ts` の `revalidate`)。
+ */
+export const NEVER_REVALIDATE = Date.UTC(9999, 11, 31);
+
+/** サムネイルを撮るときの文書の大きさ。作品はどれも画面いっぱいの canvas を作る。 */
+export const CAPTURE_VIEWPORT = { width: 800, height: 600 } as const;
+
+/** 撮ったときの見え方 (`formatThumbnailLayout` の形)。カードのホバー再生が使う。 */
+export const CAPTURE_LAYOUT = [
+  CAPTURE_VIEWPORT.width,
+  CAPTURE_VIEWPORT.height,
+  0,
+  0,
+  CAPTURE_VIEWPORT.width,
+  CAPTURE_VIEWPORT.height,
+].join(",");
+
+/** Gist ID (16 進 32 桁)。本物と同じ形にする (`/t/` が形で足切りする)。 */
+export function sampleGistId(sketch: SampleSketch): string {
+  return `5a3e${String(sketch.number).padStart(28, "0")}`;
+}
+
+/** リビジョン (16 進 40 桁)。`version` は 1 始まり。 */
+export function sampleRevision(sketch: SampleSketch, version: number): string {
+  const head = `5a3e${String(sketch.number).padStart(4, "0")}`;
+  return `${head}${String(version).padStart(32, "0")}`;
+}
+
+/**
+ * 作品の `index.html` と `style.css`。新規スケッチの既定 (`packages/shared` の
+ * `DEFAULT_SKETCH_FILES`) と同じものを作る — 同じであることは単体テストが見る。
+ *
+ * shared を直に import しないのは、Node がこのスクリプトをそのまま実行するため
+ * (shared は拡張子なしの import と属性なしの JSON import を使うので Node では読めない)。
+ */
+export function sampleTemplate(p5Version: string): Record<string, string> {
+  const cdn = `https://cdn.jsdelivr.net/npm/p5@${p5Version}/lib/p5.min.js`;
+  return {
+    "index.html": `<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <title>sketch</title>
+    <script src="${cdn}"></script>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <script src="sketch.js"></script>
+  </body>
+</html>
+`,
+    "style.css": `html,
+body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+`,
+  };
+}
+
+/** 作品の 1 版の中身 (R2 の `gists/<gistId>/<revision>.json`)。 */
+export interface SampleObject {
+  readonly sketchId: string;
+  readonly gistId: string;
+  readonly revision: string;
+  readonly files: Readonly<Record<string, string>>;
+}
+
+/**
+ * 各版の中身を組み立てる。`readSketch` は `sketches/` のファイルを読む (テストでは差し替える)。
+ * `template` は新規スケッチの既定ファイル (`index.html` と `style.css` を借りる)。
+ */
+export function sampleObjects(
+  template: Readonly<Record<string, string>>,
+  readSketch: (file: string) => string
+): SampleObject[] {
+  return SAMPLE_SKETCHES.flatMap((sketch) =>
+    sketch.versions.map((version, index) => ({
+      sketchId: sketch.id,
+      gistId: sampleGistId(sketch),
+      revision: sampleRevision(sketch, index + 1),
+      files: { ...template, "sketch.js": readSketch(version.file) },
+    }))
+  );
+}
+
+/** SQL の文字列リテラル。 */
+function text(value: string | null): string {
+  return value === null ? "NULL" : `'${value.replaceAll("'", "''")}'`;
+}
+
+function num(value: number | null): string {
+  return value === null ? "NULL" : String(value);
+}
+
+function userId(login: string): number {
+  const user = SAMPLE_USERS.find((u) => u.login === login);
+  if (user === undefined) throw new Error(`サンプルに無い利用者: ${login}`);
+  return user.id;
+}
+
+function sketchById(id: string): SampleSketch {
+  const sketch = SAMPLE_SKETCHES.find((s) => s.id === id);
+  if (sketch === undefined) throw new Error(`サンプルに無い作品: ${id}`);
+  return sketch;
+}
+
+/** n 日前の時刻。同じ日の版どうしが並ぶよう、0 日前は 1 時間前にする。 */
+function daysAgo(now: number, days: number): number {
+  return days === 0 ? now - HOUR_MS : now - days * DAY_MS;
+}
+
+const SAMPLE_USER_IDS = SAMPLE_USERS.map((u) => u.id).join(", ");
+const SAMPLE_SKETCH_IDS = SAMPLE_SKETCHES.map((s) => text(s.id)).join(", ");
+
+/**
+ * D1 に流す SQL。
+ *
+ * `thumbnails` はサムネイルを置けた作品 ID の集合。撮れなかった作品はカードが
+ * 灰色の枠になるだけで、ほかは変わらない。
+ */
+export function sampleSql(
+  now: number,
+  thumbnails: ReadonlySet<string>
+): string {
+  const lines: string[] = [
+    "-- npm run seed:samples が生成する (scripts/samples/plan.ts)。",
+  ];
+
+  // 利用者。
+  for (const user of SAMPLE_USERS) {
+    lines.push(
+      `INSERT INTO users (id, login, avatar_url, created_at, updated_at)
+VALUES (${user.id}, ${text(user.login)}, NULL, ${now}, ${now})
+ON CONFLICT(id) DO UPDATE SET login = excluded.login, avatar_url = NULL;`
+    );
+  }
+
+  // 作品。親を先に入れる (`forked_from_sketch_id` が親を参照する)。
+  for (const sketch of SAMPLE_SKETCHES) {
+    const gistId = sampleGistId(sketch);
+    const last = sketch.versions.length;
+    const current = sampleRevision(sketch, last);
+    const createdAt = daysAgo(now, sketch.versions[0]?.daysAgo ?? 0);
+    const updatedAt = daysAgo(now, sketch.versions[last - 1]?.daysAgo ?? 0);
+    const parent =
+      sketch.forkedFrom === undefined ? null : sketchById(sketch.forkedFrom.id);
+    const listed = sketch.visibility === "public" && sketch.frozen !== true;
+    const score = listed
+      ? trendingScore(
+          { likes: sketch.likedBy.length, views: sketch.views, createdAt },
+          now
+        )
+      : 0;
+    const thumb = thumbnails.has(sketch.id);
+
+    lines.push(
+      `INSERT INTO sketches
+  (id, owner_id, gist_id, title, description, visibility,
+   created_at, updated_at, current_revision, revision_etag, revision_checked_at,
+   gist_deleted_at, thumbnail_revision, thumbnail_layout, motion_thumbnail,
+   forked_from_sketch_id, forked_from_revision, license, forked_from_license,
+   trending_score, deleted_at, content_purged_at, live_since,
+   delivery_blocked_at, delivery_blocked_revision)
+VALUES
+  (${text(sketch.id)}, ${userId(sketch.owner)}, ${text(gistId)},
+   ${text(sketch.title)}, ${text(sketch.description)}, ${text(sketch.visibility)},
+   ${createdAt}, ${updatedAt}, ${text(current)}, '"sample"', ${NEVER_REVALIDATE},
+   ${num(sketch.frozen === true ? updatedAt : null)},
+   ${text(thumb ? current : null)}, ${text(thumb ? CAPTURE_LAYOUT : null)}, NULL,
+   ${text(parent?.id ?? null)},
+   ${text(parent === null || sketch.forkedFrom === undefined ? null : sampleRevision(parent, sketch.forkedFrom.version))},
+   ${text(sketch.license)}, ${text(parent?.license ?? null)},
+   ${score}, NULL, NULL, NULL, NULL, NULL)
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, gist_id = excluded.gist_id,
+  title = excluded.title, description = excluded.description,
+  visibility = excluded.visibility, created_at = excluded.created_at,
+  updated_at = excluded.updated_at, current_revision = excluded.current_revision,
+  revision_etag = excluded.revision_etag,
+  revision_checked_at = excluded.revision_checked_at,
+  gist_deleted_at = excluded.gist_deleted_at,
+  thumbnail_revision = excluded.thumbnail_revision,
+  thumbnail_layout = excluded.thumbnail_layout, motion_thumbnail = NULL,
+  forked_from_sketch_id = excluded.forked_from_sketch_id,
+  forked_from_revision = excluded.forked_from_revision,
+  license = excluded.license, forked_from_license = excluded.forked_from_license,
+  trending_score = excluded.trending_score, deleted_at = NULL,
+  content_purged_at = NULL, live_since = NULL,
+  delivery_blocked_at = NULL, delivery_blocked_revision = NULL;`
+    );
+
+    // 版の台帳。履歴に並ぶのは中身 (R2) を置いた版だけ (ADR 0016)。
+    lines.push(`DELETE FROM gist_revisions WHERE gist_id = ${text(gistId)};`);
+    sketch.versions.forEach((version, index) => {
+      lines.push(
+        `INSERT INTO gist_revisions (gist_id, revision, created_at)
+VALUES (${text(gistId)}, ${text(sampleRevision(sketch, index + 1))}, ${daysAgo(now, version.daysAgo)});`
+      );
+    });
+
+    // タグ。
+    lines.push(`DELETE FROM sketch_tags WHERE sketch_id = ${text(sketch.id)};`);
+    sketch.tags.forEach((tag, position) => {
+      lines.push(
+        `INSERT INTO sketch_tags (sketch_id, tag, position)
+VALUES (${text(sketch.id)}, ${text(tag)}, ${position});`
+      );
+    });
+  }
+
+  // いいね。**サンプルの作者どうしの分だけ**入れ直す (手元の自分が付けた分は残す)。
+  lines.push(
+    `DELETE FROM sketch_reactions
+ WHERE sketch_id IN (${SAMPLE_SKETCH_IDS}) AND user_id IN (${SAMPLE_USER_IDS});`
+  );
+  for (const sketch of SAMPLE_SKETCHES) {
+    sketch.likedBy.forEach((login, index) => {
+      lines.push(
+        `INSERT INTO sketch_reactions (sketch_id, user_id, kind, created_at)
+VALUES (${text(sketch.id)}, ${userId(login)}, 'like', ${now - (index + 1) * HOUR_MS});`
+      );
+    });
+  }
+
+  // 閲覧数。直近 14 日に散らす (端数は今日へ)。
+  lines.push(
+    `DELETE FROM sketch_daily_views WHERE sketch_id IN (${SAMPLE_SKETCH_IDS});`
+  );
+  for (const sketch of SAMPLE_SKETCHES) {
+    const perDay = Math.floor(sketch.views / 14);
+    for (let day = 0; day < 14; day++) {
+      const views = day === 0 ? sketch.views - perDay * 13 : perDay;
+      if (views <= 0) continue;
+      const date = new Date(now - day * DAY_MS).toISOString().slice(0, 10);
+      lines.push(
+        `INSERT INTO sketch_daily_views (sketch_id, day, views)
+VALUES (${text(sketch.id)}, ${text(date)}, ${views});`
+      );
+    }
+  }
+
+  // 件数を行から数え直す (`reactions-store.ts` / `views-store.ts` の RECOUNT と同じ式)。
+  lines.push(
+    `UPDATE sketches
+   SET like_count = (SELECT COUNT(*) FROM sketch_reactions r
+                      WHERE r.sketch_id = sketches.id AND r.kind = 'like'),
+       view_count = (SELECT COALESCE(SUM(v.views), 0) FROM sketch_daily_views v
+                      WHERE v.sketch_id = sketches.id)
+ WHERE id IN (${SAMPLE_SKETCH_IDS});`
+  );
+
+  lines.push(...classSql(now));
+  return `${lines.join("\n\n")}\n`;
+}
+
+function classSql(now: number): string[] {
+  const klass = SAMPLE_CLASS;
+  const teacher = userId(klass.owner);
+  const lines: string[] = [
+    `INSERT INTO classes
+  (id, owner_id, title, description, term, invite_token, archived_at, created_at, updated_at)
+VALUES (${text(klass.id)}, ${teacher}, ${text(klass.title)}, ${text(klass.description)},
+        ${text(klass.term)}, ${text(klass.inviteToken)}, NULL, ${now - 60 * DAY_MS}, ${now})
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, title = excluded.title,
+  description = excluded.description, term = excluded.term,
+  invite_token = excluded.invite_token, archived_at = NULL;`,
+    // 所属。サンプルの人の分だけ入れ直す (招待 URL から入った手元の自分は残す)。
+    `DELETE FROM class_members
+ WHERE class_id = ${text(klass.id)} AND user_id IN (${SAMPLE_USER_IDS});`,
+    `INSERT INTO class_members (class_id, user_id, role, joined_at)
+VALUES (${text(klass.id)}, ${teacher}, 'teacher', ${now - 60 * DAY_MS});`,
+  ];
+  for (const login of klass.students) {
+    lines.push(
+      `INSERT INTO class_members (class_id, user_id, role, joined_at)
+VALUES (${text(klass.id)}, ${userId(login)}, 'student', ${now - 55 * DAY_MS});`
+    );
+  }
+
+  klass.collections.forEach((collection, position) => {
+    const deadline =
+      collection.deadlineDaysAgo === null
+        ? null
+        : now - collection.deadlineDaysAgo * DAY_MS;
+    lines.push(
+      `INSERT INTO class_collections
+  (id, class_id, title, description, position, deadline_at, draft, created_at, updated_at)
+VALUES (${text(collection.id)}, ${text(klass.id)}, ${text(collection.title)},
+        ${text(collection.description)}, ${position}, ${num(deadline)},
+        ${collection.draft ? 1 : 0}, ${now - 50 * DAY_MS}, ${now})
+ON CONFLICT(id) DO UPDATE SET
+  class_id = excluded.class_id, title = excluded.title,
+  description = excluded.description, position = excluded.position,
+  deadline_at = excluded.deadline_at, draft = excluded.draft;`,
+      `DELETE FROM class_submissions
+ WHERE collection_id = ${text(collection.id)} AND submitted_by IN (${SAMPLE_USER_IDS});`
+    );
+    for (const item of collection.items) {
+      const sketch = sketchById(item.sketch);
+      // 例題は教員が置き、提出は作品の作者が出す。
+      const by = item.kind === "example" ? teacher : userId(sketch.owner);
+      lines.push(
+        `INSERT INTO class_submissions
+  (collection_id, sketch_id, submitted_by, submitted_at, submitted_revision, kind)
+VALUES (${text(collection.id)}, ${text(sketch.id)}, ${by},
+        ${daysAgo(now, item.daysAgo)},
+        ${text(sampleRevision(sketch, sketch.versions.length))}, ${text(item.kind)});`
+      );
+    }
+  });
+  return lines;
+}

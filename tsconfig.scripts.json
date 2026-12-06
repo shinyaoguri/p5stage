@@ -1,9 +1,12 @@
 {
-  // CI を支えるスクリプト (scripts/) はワークスペースのどれにも属さないので、ここで型を見る。
-  // 見る対象はテストだけ (スクリプト本体は bash で、CI では npm ci より前に走るため)。
+  // 開発・CI を支えるスクリプト (scripts/) はワークスペースのどれにも属さないので、ここで型を見る。
+  // CI のスクリプト本体は bash (npm ci より前に走るため) で、見る対象はそのテスト。
+  // サンプル作品の投入 (seed-samples.ts と samples/) は Node が直接実行する TypeScript なので本体も見る。
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node"],
+    // Node の解決には拡張子付きの相対 import が要るので、それを型検査にも許す (tsconfig.e2e.json と同じ)。
+    "allowImportingTsExtensions": true
   },
   "include": ["scripts"]
 }

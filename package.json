@@ -26,7 +26,8 @@
     "test:e2e:ui": "playwright test --ui",
     "shots": "SHOTS=1 playwright test --grep @shots",
     "perf": "PERF=1 playwright test --grep @perf --workers 1",
-    "measure:bundle": "node scripts/measure-bundle.mjs"
+    "measure:bundle": "node scripts/measure-bundle.mjs",
+    "seed:samples": "node scripts/seed-samples.ts"
   },
   "overrides": {
     "dompurify": "^3.4.14"
