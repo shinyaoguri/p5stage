@@ -40,6 +40,10 @@ test.describe("サイト共通のフッター", () => {
       ).toHaveAttribute("href", SOURCE_URL);
       // ライセンスの名前は載せない。入手経路はリポジトリで足りる (#317)。
       await expect(footer).not.toContainText("AGPL");
+      // p5.js へのクレジットは載せない。並びの中で何のリンクか読み取れなかった。
+      await expect(footer.locator('a[href^="https://p5js.org"]')).toHaveCount(
+        0
+      );
       // ページの終わりの合図。サイト内の導線はヘッダーが持つので重ねない (#308)。
       await expect(footer).toContainText(/p5stage\s*© \d{4}/);
       await expect(
