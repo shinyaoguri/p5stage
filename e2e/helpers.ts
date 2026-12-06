@@ -6,10 +6,17 @@
  * テストが落ちないようにする。
  */
 
+import { randomUUID } from "node:crypto";
+
 import { expect, type Frame, type Locator, type Page } from "@playwright/test";
 
-import { FAKE_LOGIN_COOKIE, FAKE_SECOND_VIEWER } from "./fake-github/viewer";
-import { FAKE_GITHUB_ORIGIN } from "./origins";
+import {
+  FAKE_LOGIN_COOKIE,
+  FAKE_SECOND_VIEWER,
+  FRESH_LOGIN_PREFIX,
+} from "./fake-github/viewer";
+import { E2E_TERMS_VERSION, TERMS_ACCEPT_PATH } from "./legal";
+import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 
 /** ランナーが `srcdoc` で作るスケッチ文書の URL。 */
 const SKETCH_FRAME_URL = "about:srcdoc";
@@ -154,9 +161,103 @@ export async function login(page: Page): Promise<void> {
   await openAccountMenu(page);
   await page.locator("#login").click();
   // ここはリンク (トップレベル遷移で cookie を確実に載せるため)。
-  await page.locator("#login-consent .account-consent-proceed").click();
+  await completeLogin(page, () =>
+    page.locator("#login-consent .account-consent-proceed").click()
+  );
 
   await expect(accountMenuToggle(page)).toBeVisible();
+}
+
+/** OAuth のコールバック。ここが返す 302 の行き先で、同意の画面を挟むかが分かる。 */
+const CALLBACK_PATH = "/api/auth/callback";
+
+/**
+ * ログインを始める操作 (`start`) を踏み、認可から戻った先が**利用規約への同意の画面**
+ * なら同意して戻り先へ進む (#290 / ADR 0045)。
+ *
+ * E2E は規約の版を入れた状態で回すので (`e2e/legal.ts`)、今の版に同意していない人は
+ * コールバックの後に `/terms/accept` を挟む。手元の E2E は D1 を実行間で持ち越すため、
+ * 同じ人でも**初回だけ挟み、2 回目からは挟まない**。どちらになるかは、画面の様子では
+ * なくコールバックの応答 (302 の `Location`) で決める — 画面で待つと、遷移が着地する
+ * 前の元のページを「挟まなかった」と読み違える。
+ *
+ * 並列に走る spec が同じ人で同時に初回の同意をしても、同意の記録は冪等
+ * (`ON CONFLICT DO NOTHING`) なのでぶつからない。
+ *
+ * ログインを踏む spec は `login()` を通らなくても、ここを通して同意の画面を越える
+ * (サイトのヘッダー・招待ページ・認可の口を直に開く経路など)。
+ */
+export async function completeLogin(
+  page: Page,
+  start: () => Promise<unknown>
+): Promise<void> {
+  const callback = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === CALLBACK_PATH
+  );
+  await start();
+  const location = (await callback).headers()["location"] ?? "";
+  if (new URL(location, WEB_ORIGIN).pathname !== TERMS_ACCEPT_PATH) return;
+
+  await acceptOnTermsPage(page);
+  await page.waitForURL((url) => url.pathname !== TERMS_ACCEPT_PATH);
+}
+
+/**
+ * 同意の画面で「同意して進む」を押す (#290)。
+ *
+ * ボタンの働きはページの `<script>` (module) が付ける。**ボタンが見えた時点では
+ * まだ付いていないことがある** — 並列に走る E2E で読み込みが遅れると、押しても何も
+ * 起きずに同意の画面に留まる。module は DOMContentLoaded の前に実行され終わるので、
+ * それを待ってから押す。
+ */
+export async function acceptOnTermsPage(page: Page): Promise<void> {
+  await expect(page.locator("#terms-accept-page")).toBeVisible();
+  await page.waitForLoadState("domcontentloaded");
+  await page.locator("#terms-accept").click();
+}
+
+/**
+ * スクリプトを使わずに同意の画面を越える (#290)。**JS を切った spec のためのもの**。
+ *
+ * 同意の画面のボタンはスクリプトで同意の API を叩くので、JS が無いと押しても進まない。
+ * 同じ API をブラウザ文脈の cookie で直に叩き、同意の画面の `next` へ進む。
+ * 同意の画面に居ないとき (同意済み) は何もしない。
+ */
+export async function acceptTermsWithoutScript(page: Page): Promise<void> {
+  const current = new URL(page.url());
+  if (current.pathname !== TERMS_ACCEPT_PATH) return;
+  const response = await page.request.post("/api/terms/acceptances", {
+    headers: { Origin: WEB_ORIGIN },
+    data: { version: E2E_TERMS_VERSION },
+  });
+  expect(response.status()).toBe(204);
+  await page.goto(current.searchParams.get("next") ?? "/edit");
+}
+
+/**
+ * 使い捨ての利用者でログインする (#290)。返り値はその人の login。
+ *
+ * 呼ぶたびに**新しい人**になる (`e2e-fresh-<乱数>` — `fake-github/viewer.ts`)。D1 を
+ * 実行間で持ち越しても、まだ利用規約に同意していない人を毎回作れる。
+ *
+ * 同意の画面は**越えない** (越えるかどうかがテストの主題なので、呼ぶ側が扱う)。
+ * 戻り先の画面 (同意の画面) に着くまで待って返す。
+ */
+export async function loginAsFreshViewer(page: Page): Promise<string> {
+  const login = `${FRESH_LOGIN_PREFIX}${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+  await page
+    .context()
+    .addCookies([
+      { name: FAKE_LOGIN_COOKIE, value: login, url: FAKE_GITHUB_ORIGIN },
+    ]);
+  await expect(
+    page.locator(".account-panel[data-ready='true']")
+  ).toBeAttached();
+  await openAccountMenu(page);
+  await page.locator("#login").click();
+  await page.locator("#login-consent .account-consent-proceed").click();
+  await expect(page).toHaveURL((url) => url.pathname === TERMS_ACCEPT_PATH);
+  return login;
 }
 
 /**

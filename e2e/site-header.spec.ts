@@ -9,6 +9,8 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { completeLogin } from "./helpers";
+
 /** 種として置いてある作品と作者 (e2e/seed.sql)。 */
 const PUBLIC_TITLE = "E2E 公開スケッチ";
 const SKETCH_PATH = "/@e2e-author/E2EPublicSketch0";
@@ -157,7 +159,10 @@ test.describe("サイト共通のヘッダー", () => {
     await page.goto("/");
     await accountReady(page);
     await siteHeader(page).getByRole("button", { name: "ログイン" }).click();
-    await page.locator("#login-consent .account-consent-proceed").click();
+    // 利用規約に未同意なら同意の画面を挟む (#290)。
+    await completeLogin(page, () =>
+      page.locator("#login-consent .account-consent-proceed").click()
+    );
 
     // 認可から戻る先はログインを始めたページ (next)。そのままヘッダーを見る。
     await expect(page).toHaveURL(/\/$/);

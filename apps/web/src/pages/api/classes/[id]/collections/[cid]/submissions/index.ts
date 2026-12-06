@@ -31,6 +31,7 @@ import {
   readJsonBody,
   rejectForeignOrigin,
   requireSession,
+  requireTermsAccepted,
 } from "../../../../../../../lib/http/api";
 import { getSketch } from "../../../../../../../lib/sketches/store";
 
@@ -47,6 +48,9 @@ export const POST: APIRoute = async ({ request, url, params }) => {
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
   const userId = auth.session.user.id;
+
+  const terms = await requireTermsAccepted(auth.session);
+  if ("response" in terms) return terms.response;
 
   const id = params.id ?? "";
   const cid = params.cid ?? "";

@@ -1,0 +1,270 @@
+---
+/**
+ * プライバシーポリシー (#290 / ADR 0045)。
+ *
+ * **本文は叩き台。** 公開 (版を入れる) 前に専門家に確かめてもらう。運営者名・連絡先など
+ * 人が決める箇所は `【運営者が記入】` の空欄 (`.legal-blank`) にしてある。
+ *
+ * - 版 (`readPrivacyVersion`) が `null` の間は 404。フッターにも載らない
+ * - 規約と違い、**同意は求めない** (示すだけ)。版を上げても同意を取り直さない
+ * - 中身は閲覧者に依らないので、共有キャッシュに載せる
+ *
+ * 書いてあることはどれも現行コードの事実に合わせてある。扱う情報を増やす・変える変更
+ * (表・cookie・外部への送信) を入れるときは、ここも直して版を上げる。根拠の置き場:
+ *
+ * - 利用者とセッション: `migrations/0001_users_and_sessions.sql`・`lib/session/store.ts`
+ * - トークンの封筒: ADR 0009・`lib/session/crypto.ts`
+ * - cookie: `lib/session/cookie.ts`
+ * - 閲覧数: ADR 0033・`lib/sketches/view-visitor.ts`・`migrations/0020_sketch_views.sql`
+ * - いいね: `migrations/0019_sketch_reactions.sql`
+ * - ブラウザ内の保存: `scripts/storage/idb-store.ts`・`scripts/settings/settings-store.ts`
+ * - p5.js の読み込み元: `packages/shared/src/defaults.ts` (`P5_CDN_URL`)
+ */
+import SiteLayout from "../layouts/SiteLayout.astro";
+import { readPrivacyVersion, readTermsVersion } from "../lib/legal/config";
+import "../styles/legal.css";
+
+export const prerender = false;
+
+const version = readPrivacyVersion();
+if (version === null) {
+  return new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+// 規約が未公開なら、本文からリンクしない (存在しないページへはリンクしない)。
+const termsPublished = readTermsVersion() !== null;
+
+Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
+
+const blank = "【運営者が記入】";
+---
+
+<SiteLayout
+  title="プライバシーポリシー — p5stage"
+  description="p5stage が扱う利用者の情報 (GitHub アカウントの情報・アクセストークン・cookie・閲覧数の集計など) と、その使い道・保存先。"
+>
+  <main class="legal" id="privacy">
+    <p class="legal-eyebrow">p5stage</p>
+    <h1>プライバシーポリシー</h1>
+    <p class="legal-version">
+      施行日 <span id="privacy-version">{version}</span>
+    </p>
+
+    <p>
+      <span class="legal-blank">{blank}</span> (以下「運営者」) は、p5stage
+      (以下「本サービス」)
+      で扱う利用者の情報を、このポリシーに従って扱います。作品を見る・実行するだけであればログインは要らず、本サービスが利用者を特定する情報を受け取ることはありません。
+    </p>
+
+    <h2>1. 受け取る情報と使い道</h2>
+
+    <h3>GitHub アカウントの情報</h3>
+    <p>
+      ログインの際に、GitHub から利用者の
+      <strong>数値の ID・ユーザー名・アバター画像の URL</strong>
+      を受け取り、保存します。ログインした人を見分けることと、作品の作者として名前とアバターを表示することに使います。メールアドレスは保存しません。
+    </p>
+
+    <h3>GitHub のアクセストークン</h3>
+    <ul>
+      <li>
+        作品を利用者自身の Gist に保存するため、GitHub の <code>gist</code>
+        権限を持つアクセストークンを預かります。本サービスがこの権限で操作するのは、本サービスで作成した
+        Gist と、利用者が本サービスに取り込んだ Gist だけです。
+      </li>
+      <li>
+        トークンはサーバ側で暗号化 (AES-GCM)
+        してから保存し、ブラウザには渡しません。
+      </li>
+      <li>
+        トークンはログインごと (セッションごと)
+        に持ち、ログアウトするとそのセッションのトークンを削除します。ログアウトしなくても
+        14 日でセッションは切れ、そのトークンは使われなくなります
+        (切れたセッションは、次に使われようとした時点で削除します)。
+      </li>
+      <li>
+        GitHub 側の許可は、GitHub の設定画面 (Settings → Applications)
+        からいつでも取り消せます。
+      </li>
+    </ul>
+
+    <h3>作品と、作品に付ける情報</h3>
+    <p>
+      作品の名前・説明・タグ・公開範囲・派生元
+      (系譜)、作品の中身とアップロードされたファイル (アセット) の写し、作品の絵
+      (サムネイル)
+      を保存します。作品を表示・配信し、一覧や検索に載せるために使います。作品の正本は、作者の
+      GitHub アカウントの Gist にも置かれます (次の第 3 条)。
+    </p>
+
+    <h3>いいね</h3>
+    <p>
+      誰がどの作品にいいねしたかを保存します。いいねの取り消しと、本人にだけ見せる「いいねした作品」の一覧に使います。作品ごとのいいねの数は、誰でも見られます。
+    </p>
+
+    <h3>作品の閲覧数</h3>
+    <ul>
+      <li>
+        作品ページで作品が動くと、閲覧の知らせを本サービスに送ります。閲覧数は作者にだけ見せます。作者本人の閲覧は数えません。
+      </li>
+      <li>
+        知らせから記録するのは、作品の ID と、同じ人の重複を見分けるための値
+        (接続元の IP アドレスと User-Agent から作るハッシュ) だけです。
+        <strong>IP アドレスそのものは記録しません</strong>
+        。この値は日ごと・作品ごとに変わるため、日をまたいだり作品をまたいだりして同じ人を辿ることはできません。
+      </li>
+      <li>
+        記録した点は 3 か月で消え、作品ごと・日ごとの閲覧数だけが残ります。
+      </li>
+    </ul>
+
+    <h3>スタジオ (クラス) への参加と提出</h3>
+    <p>
+      どのスタジオに参加しているか、どの作品をいつ提出したかを保存します。参加すると、そのスタジオの主催者とほかの参加者に、利用者の
+      GitHub のユーザー名が見えます。
+    </p>
+
+    <h3>利用規約への同意</h3>
+    <p>
+      利用規約のどの版に、いつ同意したかを保存します。同意の記録は書き換えず、版ごとに残します。
+    </p>
+
+    <h3>保存しないもの</h3>
+    <p>
+      ライブ中の作品に送られるリアクションは、その場で配って消し、保存しません。
+    </p>
+
+    <h2>2. cookie とブラウザ内の保存</h2>
+    <p>
+      本サービスが使う cookie は、ログインのための次の 3
+      つだけです。広告や、ほかのサイトをまたいだ追跡のための cookie
+      は使いません。どれもブラウザのスクリプトからは読めず
+      (HttpOnly)、暗号化された通信でだけ送られます。
+    </p>
+    <div class="legal-table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">名前</th>
+            <th scope="col">用途</th>
+            <th scope="col">有効期間</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <code>__Host-p5stage_session</code>
+            </td>
+            <td>
+              ログインの状態 (セッションの
+              ID)。サーバにはこの値そのものではなく、ハッシュを保存します
+            </td>
+            <td>14 日</td>
+          </tr>
+          <tr>
+            <td>
+              <code>__Host-p5stage_oauth_state</code>
+            </td>
+            <td>GitHub でのログインの往復を、なりすましから守る値</td>
+            <td>10 分 (ログインが済んだら削除)</td>
+          </tr>
+          <tr>
+            <td>
+              <code>__Host-p5stage_oauth_next</code>
+            </td>
+            <td>ログインの後に戻るページ</td>
+            <td>10 分 (ログインが済んだら削除)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>
+      エディタの設定と、まだ保存していない編集中の下書きは、利用者のブラウザの中
+      (IndexedDB。設定はページを閉じる間際だけ localStorage にも)
+      に置きます。これらは本サービスのサーバには送りません。ブラウザのサイトデータを消すと消えます。
+    </p>
+
+    <h2>3. 外部のサービスに渡る情報</h2>
+    <ul>
+      <li>
+        <strong>GitHub</strong> — 作品は作者の GitHub アカウントの secret Gist
+        に保存されます。secret Gist は、URL を知っている人なら GitHub
+        上で読めます。GitHub での扱いは GitHub
+        のプライバシーに関する定めに従います。
+      </li>
+      <li>
+        <strong>Cloudflare</strong> — 本サービスは Cloudflare の基盤
+        (Workers・D1・R2 など)
+        で動いており、上に挙げた情報はそこに保存されます。動作の監視のため、Cloudflare
+        の機能で要求の記録 (日時・URL・エラーなど) を一定期間残します。
+        <span class="legal-blank">【運営者が記入】</span>
+        (記録の保持期間、データの所在地)
+      </li>
+      <li>
+        <strong>jsDelivr</strong> — 作品を実行するとき、p5.js 本体を jsDelivr
+        (CDN) から読み込みます。そのとき、閲覧者の IP アドレスなどが jsDelivr
+        に届きます。
+      </li>
+      <li>
+        <strong>作品そのもの</strong> —
+        作品はほかの利用者が書いたプログラムで、作品によっては外部のサイトと通信することがあります。その通信は作者のプログラムによるもので、本サービスは関与しません。
+      </li>
+    </ul>
+    <p>
+      本サービスは、広告や、閲覧者のブラウザで動くアクセス解析のスクリプトを使っていません。
+      <span class="legal-blank">【運営者が確認】</span>
+      (Cloudflare のダッシュボードで Web Analytics
+      などの自動挿入を有効にしていないこと)
+    </p>
+    <p>
+      上のほか、法令に基づく場合を除いて、利用者の情報を本人の同意なく第三者に渡すことはありません。
+    </p>
+
+    <h2>4. 公開される情報</h2>
+    <p>
+      公開の作品と、その作者の GitHub
+      のユーザー名・アバター、いいねの数、派生元は、誰でも見られます。限定公開の作品は、URL
+      を知っている人が見られます。
+    </p>
+
+    <h2>5. 情報の削除</h2>
+    <ul>
+      <li>ログアウトすると、そのセッションとトークンを削除します。</li>
+      <li>
+        作品の正本は作者の Gist にあります。Gist の削除は GitHub 上で行えます。
+      </li>
+      <li>
+        アカウントの情報や作品の写しの削除をご希望のときは、
+        <span class="legal-blank">{blank}</span>
+        までご連絡ください。
+      </li>
+    </ul>
+
+    <h2>6. 開示・訂正・利用停止の求め</h2>
+    <p>
+      ご本人の情報の開示・訂正・利用停止などをご希望のときは、
+      <span class="legal-blank">{blank}</span>
+      までご連絡ください。ご本人であることを確かめたうえで、法令に従って対応します。
+    </p>
+
+    <h2>7. このポリシーの変更</h2>
+    <p>
+      運営者はこのポリシーを変えることがあります。変えたときは、このページの施行日
+      (版) を改め、変更後のポリシーを掲示します。
+      {termsPublished && (
+        <Fragment>
+          本サービスの利用条件は<a href="/terms">利用規約</a>に定めます。
+        </Fragment>
+      )}
+    </p>
+
+    <h2>8. お問い合わせ</h2>
+    <p>
+      このポリシーについてのお問い合わせは、
+      <span class="legal-blank">{blank}</span>
+      までご連絡ください。
+    </p>
+  </main>
+</SiteLayout>

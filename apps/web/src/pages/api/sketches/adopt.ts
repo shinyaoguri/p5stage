@@ -26,6 +26,7 @@ import {
   readJsonBody,
   rejectForeignOrigin,
   requireSession,
+  requireTermsAccepted,
 } from "../../../lib/http/api";
 import { githubOrigins } from "../../../lib/session/context";
 import {
@@ -65,6 +66,9 @@ export const POST: APIRoute = async ({ request, url }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+
+  const terms = await requireTermsAccepted(auth.session);
+  if ("response" in terms) return terms.response;
 
   const parsed = await readJsonBody(request);
   if ("response" in parsed) return parsed.response;

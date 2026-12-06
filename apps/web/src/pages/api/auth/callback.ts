@@ -5,6 +5,9 @@
  * ブラウザにはセッション ID だけを cookie で返す。移植元 (canvastage) が
  * インライン script で `window.opener` にトークンを postMessage していた部分は、
  * まるごとこの形に置き換わる。
+ *
+ * 今の版の利用規約に同意していない人は、戻り先へ直接返さず同意の画面を挟む
+ * (#290 / ADR 0045)。戻り先は同意の画面の `next` に載せて渡す (`afterLoginPath`)。
  */
 
 import { env } from "cloudflare:workers";
@@ -15,6 +18,10 @@ import {
   fetchViewer,
   GitHubOAuthError,
 } from "../../../lib/github/oauth";
+import { afterLoginPath } from "../../../lib/legal/after-login";
+import { readTermsVersion } from "../../../lib/legal/config";
+import { pendingTermsVersion } from "../../../lib/legal/gate";
+import { hasAcceptedTerms } from "../../../lib/legal/store";
 import {
   buildClearedReturnToCookie,
   buildClearedStateCookie,
@@ -118,7 +125,12 @@ export const GET: APIRoute = async ({ request, url }) => {
         )
       ) ?? RETURN_PATH;
 
-    return redirect(returnTo, [
+    // 初めてのログイン (や規約の改訂後) は、同意の画面を挟んでから戻り先へ送る。
+    const pending = await pendingTermsVersion(readTermsVersion(), (version) =>
+      hasAcceptedTerms(env.DB, viewer.id, version)
+    );
+
+    return redirect(afterLoginPath(returnTo, pending), [
       buildSessionCookie(rawId),
       ...CLEARED_ROUND_TRIP_COOKIES,
     ]);

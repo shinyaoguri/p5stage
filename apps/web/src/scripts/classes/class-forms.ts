@@ -11,11 +11,23 @@ import {
   deadlineToLocalValue,
 } from "../../lib/classes/deadline";
 import { classJoinPath } from "../../lib/classes/paths";
+import { confirmTerms } from "../legal/terms-dialog";
+import { readApiFailure, retryAfterTerms } from "../legal/terms-required";
 
-/** API の応答。失敗のときは利用者に見せる文言を `message` に入れて返す。 */
+/**
+ * API の応答。失敗のときは利用者に見せる文言を `message` に入れて返す。
+ *
+ * 失敗の `code` は API のエラーの種類 (通信の失敗では null)。`termsVersion` は利用規約への
+ * 同意が要ると断られたときの、同意を求めている版 (#290)。
+ */
 type ApiResult =
   | { readonly ok: true; readonly body: Record<string, unknown> }
-  | { readonly ok: false; readonly message: string };
+  | {
+      readonly ok: false;
+      readonly message: string;
+      readonly code: string | null;
+      readonly termsVersion: string | null;
+    };
 
 async function sendJson(
   url: string,
@@ -35,7 +47,12 @@ async function sendJson(
           }
     );
   } catch {
-    return { ok: false, message: "送れませんでした。接続を確かめてください" };
+    return {
+      ok: false,
+      message: "送れませんでした。接続を確かめてください",
+      code: null,
+      termsVersion: null,
+    };
   }
 
   const body = (await response.json().catch(() => ({}))) as Record<
@@ -43,19 +60,26 @@ async function sendJson(
     unknown
   >;
   if (response.ok) return { ok: true, body };
+  const { code, message, termsVersion } = readApiFailure(body);
   if (response.status === 401) {
     return {
       ok: false,
       message: "ログインが切れました。ログインし直してください",
+      code,
+      termsVersion,
     };
   }
   return {
     ok: false,
-    message:
-      typeof body.message === "string" && body.message !== ""
-        ? body.message
-        : `うまくいきませんでした (${response.status})`,
+    message: message ?? `うまくいきませんでした (${response.status})`,
+    code,
+    termsVersion,
   };
+}
+
+/** 同意が要ると断られた結果なら、同意を求めている版。`retryAfterTerms` に渡す。 */
+function termsVersionOf(result: ApiResult): string | null {
+  return result.ok ? null : result.termsVersion;
 }
 
 /** フォームの中の状態の文。無ければ何も出さない (操作は壊さない)。 */
@@ -396,10 +420,13 @@ export function startSubmitForm(form: HTMLFormElement, classId: string): void {
     }
 
     void whileBusy(submitButton(form), async () => {
-      const result = await sendJson(
-        submissionsUrl(classId, collectionId),
-        "POST",
-        { sketch }
+      // 作品を外へ出す操作なので、利用規約への同意が要ると断られうる (#290)。
+      // 同意してもらえたら同じ提出を一度だけやり直す。
+      const result = await retryAfterTerms(
+        () =>
+          sendJson(submissionsUrl(classId, collectionId), "POST", { sketch }),
+        termsVersionOf,
+        confirmTerms
       );
       if (!result.ok) {
         setStatus(form, result.message, "error");

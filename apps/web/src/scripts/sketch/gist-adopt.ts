@@ -7,6 +7,7 @@
 
 import type { SketchFiles } from "@p5stage/shared";
 
+import { readFailureResponse } from "../legal/terms-required";
 import type { SavedGist } from "./sketch-saver";
 import { readPublicity, type Publicity } from "./visibility-change";
 
@@ -28,9 +29,25 @@ export interface AdoptedSketch {
 
 /** 取り込めなかった理由。利用者に見せる文言にする。 */
 export class GistAdoptError extends Error {
-  constructor(message: string) {
+  /** API のエラーの種類。通信の失敗など、応答が無いときは null。 */
+  readonly code: string | null;
+  /**
+   * 利用規約への同意が要ると断られたときの、同意を求めている版 (#290)。
+   * 同意してもらえれば、同じ取り込みをやり直せる。
+   */
+  readonly termsVersion: string | null;
+
+  constructor(
+    message: string,
+    detail: {
+      readonly code?: string | null;
+      readonly termsVersion?: string | null;
+    } = {}
+  ) {
     super(message);
     this.name = "GistAdoptError";
+    this.code = detail.code ?? null;
+    this.termsVersion = detail.termsVersion ?? null;
   }
 }
 
@@ -43,19 +60,17 @@ interface AdoptResponse {
   };
   readonly gist?: SavedGist;
   readonly files?: SketchFiles;
-  readonly message?: string;
 }
 
-/** 失敗の応答を、その人が次に何をすればいいか分かる文言にする。 */
-async function describeFailure(response: Response): Promise<string> {
-  const body = (await response.json().catch(() => ({}))) as AdoptResponse;
-  if (typeof body.message === "string" && body.message !== "") {
-    return body.message;
-  }
-  if (response.status === 401) {
-    return "取り込むにはログインが必要です";
-  }
-  return `取り込めませんでした (${response.status})`;
+/** 失敗の応答を、その人が次に何をすればいいか分かる理由にする。 */
+async function describeFailure(response: Response): Promise<GistAdoptError> {
+  const failure = await readFailureResponse(response);
+  const message =
+    failure.message ??
+    (response.status === 401
+      ? "取り込むにはログインが必要です"
+      : `取り込めませんでした (${response.status})`);
+  return new GistAdoptError(message, failure);
 }
 
 /** Gist を取り込む。失敗したら理由を持って投げる。 */
@@ -71,7 +86,7 @@ export async function adoptGist(ref: string): Promise<AdoptedSketch> {
     throw new GistAdoptError("取り込めませんでした。接続を確認してください");
   }
 
-  if (!response.ok) throw new GistAdoptError(await describeFailure(response));
+  if (!response.ok) throw await describeFailure(response);
 
   const body = (await response.json()) as AdoptResponse;
   const sketchId = body.sketch?.id;

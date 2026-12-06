@@ -1,0 +1,151 @@
+---
+/**
+ * 利用規約への同意の画面 (#290 / ADR 0045)。
+ *
+ * OAuth のコールバックは、今の版の規約に同意していない人をここへ送る
+ * (`lib/legal/after-login.ts`)。同意の後は `next` (ログインの戻り先) へ進む。
+ * ログイン後に挟む画面の前例は招待ページ (`c/[id]/join/[token].astro`)。
+ *
+ * - 版が `null` (未公開) → 404。同意を求めていない
+ * - 未ログイン → 規約のページへ。同意は人に紐づくので、ログインしていない人には記録できない
+ * - 今の版に同意済み → そのまま `next` へ (戻るボタンや開き直しで二度は尋ねない)
+ * - `next` は `sanitizeReturnTo` に通す (オープンリダイレクトにしない)。通らなければ
+ *   エディタへ
+ *
+ * 人ごとに中身が変わるので、どの応答も共有キャッシュに載せない (`private, no-store`)。
+ * 同意しない人を止める画面ではない (閲覧・実行・いいねは同意なしでできる)。閉じて
+ * 離れても、作品を生む書き込みのときにエディタのダイアログ (`terms-dialog.ts`) が
+ * もう一度尋ねる。
+ */
+import { env } from "cloudflare:workers";
+
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import { TERMS_ACCEPT_PATH } from "../../lib/legal/after-login";
+import { readPrivacyVersion, readTermsVersion } from "../../lib/legal/config";
+import { hasAcceptedTerms } from "../../lib/legal/store";
+import { currentSession } from "../../lib/session/context";
+import { NEXT_PARAM, sanitizeReturnTo } from "../../lib/session/return-to";
+import "../../styles/legal.css";
+
+export const prerender = false;
+
+/** `next` が無い・通らないときの行き先。ログインの既定の戻り先と同じくエディタ。 */
+const DEFAULT_NEXT = "/edit";
+
+const noStore = { "Cache-Control": "private, no-store" };
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const version = readTermsVersion();
+if (version === null) {
+  return new Response(null, { status: 404, headers: noStore });
+}
+
+const redirect = (location: string): Response =>
+  new Response(null, {
+    status: 303,
+    headers: { ...noStore, Location: location },
+  });
+
+const session = await currentSession(Astro.request, Date.now());
+if (session === null) return redirect("/terms");
+
+const sanitized = sanitizeReturnTo(Astro.url.searchParams.get(NEXT_PARAM));
+// この画面そのものへ戻すと、同意の後にもう一度ここへ来る輪になる。
+const next =
+  sanitized === null ||
+  new URL(sanitized, Astro.url).pathname === TERMS_ACCEPT_PATH
+    ? DEFAULT_NEXT
+    : sanitized;
+
+if (await hasAcceptedTerms(env.DB, session.user.id, version)) {
+  return redirect(next);
+}
+
+const privacyPublished = readPrivacyVersion() !== null;
+---
+
+<SiteLayout title="利用規約への同意 — p5stage" noindex={true}>
+  <main
+    class="legal"
+    id="terms-accept-page"
+    data-terms-version={version}
+    data-next={next}
+  >
+    <p class="legal-eyebrow">{session.user.login} さん、ようこそ</p>
+    <h1>利用規約への同意</h1>
+    <p class="legal-version">利用規約 施行日 {version}</p>
+
+    <p>
+      p5stage で作品を保存・派生・提出するには、
+      <a href="/terms" target="_blank" rel="noopener">
+        利用規約
+      </a>
+      への同意が必要です。おもな点は次のとおりです。
+    </p>
+    <ul>
+      <li>
+        作品はあなた自身の GitHub アカウントの secret Gist
+        に保存されます。p5stage が操作するのは、p5stage で作成・取り込んだ Gist
+        だけです。
+      </li>
+      <li>
+        作品の権利はあなたに残ります。作品を見られる人が p5stage
+        上で表示・実行し、p5stage
+        の派生の機能で派生を作ることを許していただきます。p5stage
+        の外での再利用は、この許しに含みません。
+      </li>
+      <li>
+        他人の権利を侵害する作品や、閲覧者を害するプログラムは置けません。
+      </li>
+    </ul>
+    {privacyPublished && (
+      <p>
+        情報の扱いは
+        <a href="/privacy" target="_blank" rel="noopener">
+          プライバシーポリシー
+        </a>
+        に定めています。
+      </p>
+    )}
+
+    <div class="legal-actions">
+      <button type="button" id="terms-accept">
+        利用規約に同意して進む
+      </button>
+    </div>
+    <p class="legal-error" id="terms-accept-error" role="alert"></p>
+  </main>
+</SiteLayout>
+
+<script>
+  import { acceptTerms } from "../../scripts/legal/terms-required";
+
+  const root = document.querySelector<HTMLElement>("#terms-accept-page");
+  const button = document.querySelector<HTMLButtonElement>("#terms-accept");
+  const error = document.querySelector<HTMLElement>("#terms-accept-error");
+  const version = root?.dataset.termsVersion ?? "";
+  // 行き先はサーバが検査済みの値。ここでは読むだけ。
+  const next = root?.dataset.next ?? "/edit";
+
+  if (button && error && version !== "") {
+    const label = button.textContent ?? "";
+    button.addEventListener("click", () => {
+      // 往復の間の二度押しで 2 本送らない。
+      if (button.disabled) return;
+      button.disabled = true;
+      button.textContent = "記録中…";
+      error.textContent = "";
+      void acceptTerms(version).then((result) => {
+        if (result.ok) {
+          // 戻るボタンでこの画面に戻らないよう、履歴を置き換える。
+          location.replace(next);
+          return;
+        }
+        button.disabled = false;
+        button.textContent = label;
+        error.textContent = result.message;
+      });
+    });
+  }
+</script>

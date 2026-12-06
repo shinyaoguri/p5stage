@@ -39,6 +39,73 @@ export const FAKE_SECOND_VIEWER = {
 } as const;
 
 /**
+ * 使い捨ての利用者の login の頭 (#290)。`e2e-fresh-<英数字>` の形の login を
+ * 偽 GitHub は「初めて来た人」として通す。
+ *
+ * 目的は**まだ利用規約に同意していない人**を毎回作ること。手元の E2E は D1 を
+ * 実行間で持ち越すので (`playwright.config.ts` の `PERSIST_DIR`)、固定の人では
+ * 2 回目の実行から同意済みになり、同意の画面を確かめられなくなる。
+ */
+export const FRESH_LOGIN_PREFIX = "e2e-fresh-";
+
+/** 使い捨ての利用者のトークンの頭。後ろに login の英数字の部分が付く。 */
+const FRESH_TOKEN_PREFIX = "gho_e2e_fresh_";
+
+/**
+ * 使い捨ての利用者の数値 ID の範囲。種の作者 (424242 など) とも、固定の 2 人
+ * (20250812 / 20250813) とも重ならない。
+ */
+const FRESH_ID_BASE = 1_000_000_000;
+const FRESH_ID_SPAN = 1_000_000_000;
+
+const FRESH_SUFFIX = /^[A-Za-z0-9]{1,40}$/;
+
+/** 使い捨ての利用者 1 人。Gist も持てる (作った Gist の持ち主になる)。 */
+export interface FreshViewer {
+  readonly id: number;
+  readonly login: string;
+  readonly avatarUrl: string;
+  /** 偽 GitHub がこの人に配るトークン。 */
+  readonly token: string;
+}
+
+/**
+ * login の英数字の部分から数値 ID を決める (FNV-1a)。同じ login なら毎回同じ ID になる
+ * — 偽 GitHub は実行のたびに立ち上がり直し、利用者を覚えておけないので、
+ * login とトークンだけから同じ人を引き直せる形にする。
+ */
+function freshIdOf(suffix: string): number {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < suffix.length; index += 1) {
+    hash ^= suffix.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return FRESH_ID_BASE + (hash % FRESH_ID_SPAN);
+}
+
+function freshViewerOfSuffix(suffix: string): FreshViewer | null {
+  if (!FRESH_SUFFIX.test(suffix)) return null;
+  return {
+    id: freshIdOf(suffix),
+    login: `${FRESH_LOGIN_PREFIX}${suffix}`,
+    avatarUrl: FAKE_VIEWER.avatarUrl,
+    token: `${FRESH_TOKEN_PREFIX}${suffix}`,
+  };
+}
+
+/** login (`e2e-fresh-<英数字>`) から使い捨ての利用者を引く。形が違えば null。 */
+export function freshViewerByLogin(login: string): FreshViewer | null {
+  if (!login.startsWith(FRESH_LOGIN_PREFIX)) return null;
+  return freshViewerOfSuffix(login.slice(FRESH_LOGIN_PREFIX.length));
+}
+
+/** トークン (`gho_e2e_fresh_<英数字>`) から使い捨ての利用者を引く。形が違えば null。 */
+export function freshViewerByToken(token: string): FreshViewer | null {
+  if (!token.startsWith(FRESH_TOKEN_PREFIX)) return null;
+  return freshViewerOfSuffix(token.slice(FRESH_TOKEN_PREFIX.length));
+}
+
+/**
  * 偽 GitHub の認可画面が「誰でログインさせるか」を読む cookie。値は login。
  *
  * テストのブラウザ文脈が偽 GitHub のオリジンに置く (文脈はテストごとに使い捨てなので

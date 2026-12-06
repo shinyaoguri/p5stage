@@ -39,6 +39,7 @@ import {
   jsonError,
   rejectForeignOrigin,
   requireSession,
+  requireTermsAccepted,
 } from "../../../../lib/http/api";
 import { githubOrigins } from "../../../../lib/session/context";
 import {
@@ -85,6 +86,9 @@ export const POST: APIRoute = async ({ params, request, url }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+
+  const terms = await requireTermsAccepted(auth.session);
+  if ("response" in terms) return terms.response;
 
   const id = params.id ?? "";
   if (!isSketchId(id)) return notFound();
