@@ -47,6 +47,7 @@ import {
   FOREIGN_ASSET_GIST_ID,
   FOREIGN_GIST_ID,
   FOREIGN_UNLISTED_GIST_ID,
+  PARENT_LICENSE_MARKER,
   freshViewerByLogin,
   freshViewerByToken,
 } from "./viewer.ts";
@@ -491,6 +492,11 @@ function seedForeignGists(): void {
     const files = JSON.parse(
       readFileSync(new URL(content, import.meta.url), "utf8")
     ) as Record<string, string>;
+    // 公開の親の Gist には p5stage が書いた体の `LICENSE` を置く (#289)。fork は
+    // ファイルごと写すので、**子の Gist に親の `LICENSE` が残らない**こと (子の
+    // ライセンスで上書きされる) を確かめられる。R2 の種には置かない — 読み出しで
+    // 外れるファイルなので、配信の写しに `LICENSE` は無いのが正しい姿。
+    if (id === FOREIGN_GIST_ID) files.LICENSE = PARENT_LICENSE_MARKER;
 
     gists.set(id, {
       id,
