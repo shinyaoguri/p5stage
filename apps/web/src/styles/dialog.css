@@ -37,6 +37,7 @@
 }
 
 .app-field input,
+.app-field select,
 .app-field textarea {
   display: block;
   width: 100%;
@@ -47,6 +48,33 @@
   background: rgb(255 255 255 / 0.06);
   color: inherit;
   font: inherit;
+}
+
+/* 但し書きの後に続く、別の話の欄 (作品の情報のライセンス — #289)。 */
+.app-field-separated {
+  margin-top: 1rem;
+}
+
+/* 選択肢 (ライセンス — #289)。開いた一覧も暗い面に揃える (面は常に暗い)。 */
+.app-field select {
+  color-scheme: dark;
+}
+
+/* 選べないときは、選べないと見て分かるように薄くする。 */
+.app-field select:disabled {
+  opacity: 0.6;
+}
+
+/* 欄のすぐ下の小さな説明 (選んでいるライセンスの向き・選べない理由)。 */
+.app-field-hint {
+  display: block;
+  margin-top: 0.25rem;
+  color: rgb(255 255 255 / 0.6);
+  font-size: 0.8125rem;
+}
+
+.app-field-hint:empty {
+  display: none;
 }
 
 /* 複数行の入力 (作品の説明 — #85)。縦にだけ伸ばせる。 */

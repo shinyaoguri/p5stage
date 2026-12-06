@@ -94,13 +94,23 @@ describe("初回の保存", () => {
     const calls = stubApi();
     const { saver, created } = createSaver();
 
-    await saver.saveNow({ title: "波紋", visibility: "public" });
+    await saver.saveNow({
+      title: "波紋",
+      visibility: "public",
+      license: "MIT",
+    });
 
     expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
       "POST /api/sketches",
       "PUT /api/sketches/SKETCH0000000000/files",
     ]);
-    expect(calls[0]?.body).toEqual({ title: "波紋", visibility: "public" });
+    // ライセンスも本文に乗る (#289)。サーバは省かれると既定の CC BY-SA 4.0 を
+    // 入れるので、設定で選んだ値が届いていることをここで押さえる。
+    expect(calls[0]?.body).toEqual({
+      title: "波紋",
+      visibility: "public",
+      license: "MIT",
+    });
     expect(calls[1]?.body).toEqual({ files: FILES });
     // URL に載せ直せるよう、できた ID を知らせる。
     expect(created).toEqual(["SKETCH0000000000"]);
@@ -351,7 +361,11 @@ describe("Gist が消えて凍結したとき (ADR 0026)", () => {
     saver.freeze();
 
     saver.detach();
-    await saver.saveNow({ title: "波紋 (続き)", visibility: "public" });
+    await saver.saveNow({
+      title: "波紋 (続き)",
+      visibility: "public",
+      license: "CC-BY-SA-4.0",
+    });
 
     // 凍結した作品には触れず、器から作り直す。
     expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
@@ -392,7 +406,11 @@ describe("利用規約への同意が要ると断られたとき (#290)", () => 
     const calls = stubApi({ create: termsRequired });
     const { saver, asked } = createTermsSaver(null);
 
-    await saver.saveNow({ title: "波紋", visibility: "public" });
+    await saver.saveNow({
+      title: "波紋",
+      visibility: "public",
+      license: "MIT",
+    });
 
     expect(asked).toEqual(["2027-01-15"]);
     expect(saver.state.status).toBe("error");

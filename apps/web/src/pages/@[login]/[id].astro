@@ -35,6 +35,11 @@ import {
   resolveSketchContent,
 } from "../../lib/sketches/delivery";
 import { isSketchId } from "../../lib/sketches/id";
+import {
+  licenseName,
+  licenseShortName,
+  licenseUrl,
+} from "../../lib/sketches/license";
 import { loadRelatedShelves } from "../../lib/sketches/related";
 import { listRevisions } from "../../lib/sketches/revision-log";
 import {
@@ -297,6 +302,7 @@ const notice = (() => {
     data-live={live ? "1" : undefined}
     data-frozen={frozen ? "1" : undefined}
     data-broadcasting={broadcastable ? (broadcasting ? "1" : "0") : undefined}
+    data-license={sketch.license ?? undefined}
   >
     <div class="sketch-main">
       {/* 実行面が本文の先頭 (UI 刷新 U-5)。キャンバスがこのページの主役 */}
@@ -372,6 +378,30 @@ const notice = (() => {
             <a href={gistUrl} target="_blank" rel="noopener noreferrer">
               Gist
             </a>
+          )}
+          {/* 外向きのライセンス (#289 / ADR 0044)。誰に対しても同じ値なので、共有
+            キャッシュに載る HTML に書いてよい。`rel="license"` で機械にも読めるように
+            する。未指定 (この仕組みより前の作品など) は控えめに言うだけで、リンクは
+            出さない — 指す先が無い */}
+          {sketch.license !== null ? (
+            <a
+              class="sketch-license"
+              id="sketch-license"
+              href={licenseUrl(sketch.license)}
+              rel="license noopener noreferrer"
+              target="_blank"
+              title={licenseName(sketch.license)}
+            >
+              {licenseShortName(sketch.license)}
+            </a>
+          ) : (
+            <span
+              class="sketch-license sketch-license-none"
+              id="sketch-license"
+              title="作者がまだライセンスを選んでいません (p5stage の外で再利用してよい条件が決まっていません)"
+            >
+              ライセンス未指定
+            </span>
           )}
           {/* 追従できているときだけ出る。印を描くのは CSS で、条件は
             `data-live-state`(JS が書く)。繋がる前・切れた後・混雑で断られたときは
@@ -633,6 +663,32 @@ const notice = (() => {
   .sketch-description a,
   .sketch-lineage a {
     color: var(--accent);
+  }
+
+  /*
+   * ライセンスのバッジ (#289)。メタ情報の並びの中の 1 つなので、文字の大きさは揃え、
+   * 細い枠だけで「札」に見せる。色は周りの語彙 (リンクは accent・控えめは muted) の
+   * ままにして、ライトとダークのどちらでも同じ変数から決まるようにする。
+   */
+  .sketch-license {
+    display: inline-block;
+    padding: 0 0.5rem;
+    border: 1px solid color-mix(in srgb, currentcolor 40%, transparent);
+    border-radius: 0.25rem;
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  a.sketch-license:hover {
+    border-color: currentcolor;
+  }
+
+  /* 未指定は控えめに。押せるものではないので枠も点線にして、リンクと見分ける。 */
+  .sketch-license-none {
+    border-style: dashed;
+    color: var(--muted);
   }
 
   .sketch-lineage {

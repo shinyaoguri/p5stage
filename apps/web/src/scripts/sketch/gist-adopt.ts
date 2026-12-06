@@ -8,6 +8,8 @@
 import type { SketchFiles } from "@p5stage/shared";
 
 import { readFailureResponse } from "../legal/terms-required";
+import type { License } from "../../lib/sketches/license";
+import { readLicense } from "./license-change";
 import type { SavedGist } from "./sketch-saver";
 import { readPublicity, type Publicity } from "./visibility-change";
 
@@ -25,6 +27,12 @@ export interface AdoptedSketch {
   readonly title: string | null;
   /** 取り込んだ作品の公開範囲 (Gist の公開・secret に従う — ADR 0012 の 4)。 */
   readonly publicity: Publicity | null;
+  /**
+   * 取り込んだ作品のライセンス (#289)。Gist に作者自身のライセンスがあれば未指定 (null)
+   * で取り込まれる (上書きしないため — ADR 0044 の実装時の注記)。取り込んだ作品は
+   * 派生ではないので、変えられる先は 5 つ全部。
+   */
+  readonly license: License | null;
 }
 
 /** 取り込めなかった理由。利用者に見せる文言にする。 */
@@ -57,6 +65,7 @@ interface AdoptResponse {
     readonly title?: string;
     readonly visibility?: unknown;
     readonly gistPublic?: unknown;
+    readonly license?: unknown;
   };
   readonly gist?: SavedGist;
   readonly files?: SketchFiles;
@@ -105,5 +114,6 @@ export async function adoptGist(ref: string): Promise<AdoptedSketch> {
     files: body.files,
     title: typeof title === "string" && title !== "" ? title : null,
     publicity: readPublicity(body.sketch),
+    license: readLicense(body.sketch),
   };
 }

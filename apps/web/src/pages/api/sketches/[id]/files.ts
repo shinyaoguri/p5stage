@@ -57,12 +57,14 @@ import {
 } from "../../../../lib/sketches/gist-payload";
 import { githubOrigins } from "../../../../lib/session/context";
 import { isSketchId } from "../../../../lib/sketches/id";
+import { licenseOptions, type License } from "../../../../lib/sketches/license";
 import { licenseTextFor } from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
 import { getRevision } from "../../../../lib/sketches/revision-store";
 import type { Sketch } from "../../../../lib/sketches/sketch";
 import {
   attachGist,
+  getLicenseBoundary,
   getSketch,
   listTagsForSketch,
   markGistDeleted,
@@ -395,12 +397,35 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
  * `gist` は返さない (もう存在しない Gist へのリンクを出させない)。写しが無ければ
  * `files` も null になるが、凍結は `sketch.gistDeletedAt` が伝える。
  */
-async function frozenContent(sketch: Sketch, tags: readonly string[]) {
+async function frozenContent(
+  sketch: Sketch & OwnerLicenseView,
+  tags: readonly string[]
+) {
   const files =
     sketch.gistId !== null && sketch.currentRevision !== null
       ? await getRevision(env.CONTENT, sketch.gistId, sketch.currentRevision)
       : null;
   return noStore({ sketch, tags, gist: null, files, truncated: [] });
+}
+
+/** 持ち主にだけ見せる、ライセンスを後から変えられる範囲 (#289)。 */
+interface OwnerLicenseView {
+  readonly licenseOptions: readonly License[];
+}
+
+/**
+ * 作品に、ライセンスを後から変えられる範囲を添える (#289 / ADR 0044 の決定 4)。
+ *
+ * エディタの「作品の情報」が選択肢に出す。範囲は系譜をさかのぼって決まり
+ * (`getLicenseBoundary`)、クライアントでは求められない。開くときの応答に載せておけば、
+ * 選ぶ画面を開くたびに往復しなくて済む。ここは持ち主にしか答えない口なので、
+ * 人ごとの値を載せても混ざらない。
+ */
+async function withLicenseOptions(
+  sketch: Sketch
+): Promise<Sketch & OwnerLicenseView> {
+  const boundary = await getLicenseBoundary(env.DB, sketch.id);
+  return { ...sketch, licenseOptions: licenseOptions(boundary).options };
 }
 
 export const GET: APIRoute = async ({ request, params }) => {
@@ -410,8 +435,9 @@ export const GET: APIRoute = async ({ request, params }) => {
   const id = params.id ?? "";
   if (!isSketchId(id)) return notFound();
 
-  const sketch = await ownedSketch(id, auth.session.user.id);
-  if (sketch === null) return notFound();
+  const owned = await ownedSketch(id, auth.session.user.id);
+  if (owned === null) return notFound();
+  const sketch = await withLicenseOptions(owned);
 
   // タグは別の表なので作品と一緒には出てこない (Phase 5)。エディタは開いた時点の
   // タグを入力欄の初期値にするので、中身と一緒に渡して往復を増やさない。

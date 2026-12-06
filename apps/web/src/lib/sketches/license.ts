@@ -38,8 +38,15 @@ export function isLicense(value: unknown): value is License {
 }
 
 interface LicenseInfo {
+  /**
+   * 識別子を人が読む形にした略称 (`CC BY-SA 4.0` など)。バッジや選択肢の頭に出す。
+   * CC の利用者に通じるのはこの形で、日本語の「表示」だけでは CC のどれか分からない。
+   */
+  readonly shortName: string;
   /** 画面に出す短い名前 (ADR 0044 の表の「表示」)。 */
   readonly label: string;
+  /** どんな作品に向いているか (ADR 0044 の表の「向いている作品」)。選ぶ画面に添える。 */
+  readonly suitedFor: string;
   /** 正式な名前。`LICENSE` ファイルに書く (外の読み手に通じる名前)。 */
   readonly name: string;
   /** ライセンスの本文がある URL。全文を Gist に書かない代わりに指す (決定 3)。 */
@@ -48,35 +55,65 @@ interface LicenseInfo {
 
 const LICENSE_INFO: Readonly<Record<License, LicenseInfo>> = {
   "CC-BY-SA-4.0": {
+    shortName: "CC BY-SA 4.0",
     label: "表示 — 継承",
+    suitedFor: "派生を開いたまま続けたい作品",
     name: "Creative Commons Attribution-ShareAlike 4.0 International",
     url: "https://creativecommons.org/licenses/by-sa/4.0/",
   },
   "CC-BY-4.0": {
+    shortName: "CC BY 4.0",
     label: "表示",
+    suitedFor: "自由に使ってほしい作品",
     name: "Creative Commons Attribution 4.0 International",
     url: "https://creativecommons.org/licenses/by/4.0/",
   },
   "CC-BY-NC-SA-4.0": {
+    shortName: "CC BY-NC-SA 4.0",
     label: "表示 — 非営利 — 継承",
+    suitedFor: "商用の再利用は断りたい作品",
     name: "Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International",
     url: "https://creativecommons.org/licenses/by-nc-sa/4.0/",
   },
   "CC0-1.0": {
+    shortName: "CC0 1.0",
     label: "権利を放棄",
+    suitedFor: "素材・テンプレート",
     name: "Creative Commons Zero v1.0 Universal",
     url: "https://creativecommons.org/publicdomain/zero/1.0/",
   },
   MIT: {
+    shortName: "MIT",
     label: "MIT",
+    suitedFor: "コードとして再利用してほしいもの (ライブラリ的な作品)",
     name: "MIT License",
     url: "https://opensource.org/license/mit",
   },
 };
 
+/** 略称 (`CC BY-SA 4.0` など)。 */
+export function licenseShortName(license: License): string {
+  return LICENSE_INFO[license].shortName;
+}
+
+/** どんな作品に向いているか。 */
+export function licenseSuitedFor(license: License): string {
+  return LICENSE_INFO[license].suitedFor;
+}
+
 /** 画面に出す短い名前。 */
 export function licenseLabel(license: License): string {
   return LICENSE_INFO[license].label;
+}
+
+/**
+ * 選択肢に出す名前 (`CC BY-SA 4.0 (表示 — 継承)`)。略称で CC のどれかを、日本語で中身を
+ * 言う。設定・作品の情報・派生のダイアログで同じ名前を使う。
+ */
+export function licenseOptionLabel(license: License): string {
+  const { shortName, label } = LICENSE_INFO[license];
+  // MIT は略称と「表示」が同じなので重ねない。
+  return shortName === label ? shortName : `${shortName} (${label})`;
 }
 
 /** 正式な名前。 */
@@ -169,6 +206,62 @@ export function licenseOptions(
   return {
     options: allowedChildLicenses(basis).filter(isLicense),
     basis,
+  };
+}
+
+/**
+ * 派生の親について、ライセンスの判定に要る事実。
+ *
+ * - `other` 他人の作品。子は親の今のライセンスで縛る (`allowedChildLicenses`)
+ * - `own` 自分の作品。親との間では縛らないが、**親自身が今変えられる範囲**
+ *   (`licenseOptions(親の境界)`) を子も引き継ぐ。系譜をさかのぼった先に他人の作品からの
+ *   派生があれば、その縛りが子にも掛かる (権利者が同じという前提が崩れるため)
+ */
+export type ForkLicenseParent =
+  | { readonly kind: "other"; readonly license: License | null }
+  | {
+      readonly kind: "own";
+      readonly license: License | null;
+      /** 親自身が今変えられる範囲 (`licenseOptions(...).options`)。空なら未指定に固定。 */
+      readonly options: readonly License[];
+    };
+
+/** 派生のときに選べるライセンスと、選んでいないときの値。 */
+export interface ForkLicenseChoices {
+  /** 選べるもの。null は「未指定のまま」(未指定の親から派生させるときだけ入る)。 */
+  readonly choices: readonly (License | null)[];
+  /** 選んでいないときの値 (ダイアログの初期値でもある)。 */
+  readonly initial: License | null;
+}
+
+/**
+ * 派生のときに選べるライセンス (#289 / ADR 0044 の決定 4)。
+ *
+ * サーバの判定 (`decideForkLicense`) と派生のダイアログの選択肢が同じ答えを出すよう、
+ * ここ 1 か所で決める。
+ *
+ * - 他人の作品からの派生は `allowedChildLicenses(親)` の中から。初期値は親と同じ
+ *   (未指定の親からは未指定のまま — 親の作者が選ぶまで)
+ * - 自分の作品からの派生は、親自身が今変えられる範囲の中から。親が未指定に固定されて
+ *   いれば子も未指定。初期値は親と同じ。親が自由に選べるのに未指定なら既定
+ *   (新しい作品に未指定を選ばせない — 決定 5)
+ */
+export function forkLicenseChoices(
+  parent: ForkLicenseParent
+): ForkLicenseChoices {
+  const choices: readonly (License | null)[] =
+    parent.kind === "other"
+      ? allowedChildLicenses(parent.license)
+      : parent.options.length === 0
+        ? [null]
+        : parent.options;
+
+  const fallback = choices.includes(DEFAULT_LICENSE)
+    ? DEFAULT_LICENSE
+    : (choices[0] ?? null);
+  return {
+    choices,
+    initial: choices.includes(parent.license) ? parent.license : fallback,
   };
 }
 

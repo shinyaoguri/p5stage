@@ -13,7 +13,11 @@ import {
 
 import { checkManifest } from "../assets/manifest-check";
 
-import { allowedChildLicenses, DEFAULT_LICENSE, type License } from "./license";
+import {
+  forkLicenseChoices,
+  type ForkLicenseParent,
+  type License,
+} from "./license";
 
 /** 判断に要る、GitHub から読んだ**親の** Gist の姿。 */
 export interface ForkSource {
@@ -136,31 +140,13 @@ export function planSketchFork(
   };
 }
 
-/**
- * 派生の親について、ライセンスの判定に要る事実。
- *
- * - `other` 他人の作品。子は親の今のライセンスで縛る (`allowedChildLicenses`)
- * - `own` 自分の作品。親との間では縛らないが、**親自身が今変えられる範囲**
- *   (`licenseOptions(親の境界)`) を子も引き継ぐ。系譜をさかのぼった先に他人の作品からの
- *   派生があれば、その縛りが子にも掛かる (権利者が同じという前提が崩れるため)
- */
-export type ForkLicenseParent =
-  | { readonly kind: "other"; readonly license: License | null }
-  | {
-      readonly kind: "own";
-      readonly license: License | null;
-      /** 親自身が今変えられる範囲 (`licenseOptions(...).options`)。空なら未指定に固定。 */
-      readonly options: readonly License[];
-    };
+export type { ForkLicenseParent };
 
 /**
  * 派生のライセンスを決める (#289 / ADR 0044 の決定 4)。選べる範囲の外なら null。
  *
- * - 他人の作品からの派生は `allowedChildLicenses(親)` の中から。選んでいなければ親と同じ
- *   (未指定の親からは未指定のまま — 親の作者が選ぶまで)
- * - 自分の作品からの派生は、親自身が今変えられる範囲の中から。親が未指定に固定されて
- *   いれば子も未指定。選んでいなければ親と同じ。親が自由に選べるのに未指定なら既定
- *   (新しい作品に未指定を選ばせない — 決定 5)
+ * 選べる範囲と、選んでいないときの値は `forkLicenseChoices` が決める (派生のダイアログが
+ * 選択肢を出すのにも同じ関数を使う)。
  *
  * `requested` の `undefined` は「選んでいない」、null は「未指定のまま」の明示。
  * 「自分の作品か」は D1 の所有で決める (経路を分ける `planSketchFork` は Gist の持ち主で
@@ -170,22 +156,7 @@ export function decideForkLicense(
   parent: ForkLicenseParent,
   requested: License | null | undefined
 ): { readonly license: License | null } | null {
-  const allowed: readonly (License | null)[] =
-    parent.kind === "other"
-      ? allowedChildLicenses(parent.license)
-      : parent.options.length === 0
-        ? [null]
-        : parent.options;
-
-  const fallback = allowed.includes(DEFAULT_LICENSE)
-    ? DEFAULT_LICENSE
-    : (allowed[0] ?? null);
-  const license =
-    requested !== undefined
-      ? requested
-      : allowed.includes(parent.license)
-        ? parent.license
-        : fallback;
-
-  return allowed.includes(license) ? { license } : null;
+  const { choices, initial } = forkLicenseChoices(parent);
+  const license = requested !== undefined ? requested : initial;
+  return choices.includes(license) ? { license } : null;
 }

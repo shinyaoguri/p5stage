@@ -11,6 +11,8 @@ import { DEFAULT_SKETCH_FILES, type SketchFiles } from "@p5stage/shared";
 import { SKETCH_PARAM } from "../../lib/sketches/content";
 import type { SketchDraft } from "../draft/draft";
 import type { SavedGist } from "./sketch-saver";
+import type { License } from "../../lib/sketches/license";
+import { readLicense, readLicenseOptions } from "./license-change";
 import { readPublicity, type Publicity } from "./visibility-change";
 
 /** 開き直すときに最初に見せるファイル。 */
@@ -80,6 +82,18 @@ export interface OpenedSketch {
    * 開いた後は同期チャネルが今の値を送ってくる。
    */
   readonly liveReactions: boolean;
+  /**
+   * 外向きのライセンス (#289 / ADR 0044)。未指定・読めなければ null。
+   *
+   * 未指定はこの仕組みより前の作品と、未指定の親からの派生。開いたときに選ぶよう促す。
+   */
+  readonly license: License | null;
+  /**
+   * 後から変えられる先 (`licenseOptions`)。系譜をさかのぼって決まるのでサーバが求める。
+   * 空なら未指定に固定 (元の作者が選ぶまで)。応答から読めなければ空 (変えさせない —
+   * 範囲が分からないのに選ばせると、選んだ後でサーバに断られる)。
+   */
+  readonly licenseOptions: readonly License[];
 }
 
 /** 作品を開けなかった理由。利用者に見せる文言にする。 */
@@ -128,6 +142,8 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       deliveryBlockedRevision?: string | null;
       gistDeletedAt?: number | null;
       liveReactions?: unknown;
+      license?: unknown;
+      licenseOptions?: unknown;
     } | null;
     tags?: unknown;
   };
@@ -157,6 +173,8 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     frozen: typeof body.sketch?.gistDeletedAt === "number",
     publicity: readPublicity(body.sketch),
     liveReactions: body.sketch?.liveReactions === true,
+    license: readLicense(body.sketch),
+    licenseOptions: readLicenseOptions(body.sketch?.licenseOptions) ?? [],
   };
 }
 

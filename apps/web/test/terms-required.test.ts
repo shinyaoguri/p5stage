@@ -204,7 +204,7 @@ describe("入口ごとの失敗が同意の版を運ぶ", () => {
   it("派生 (forkSketch) の ForkError", async () => {
     refuse();
 
-    const error = await forkSketch("SKETCH0000000000").catch(
+    const error = await forkSketch("SKETCH0000000000", null).catch(
       (caught: unknown) => caught
     );
     expect(error).toBeInstanceOf(ForkError);
@@ -232,7 +232,7 @@ describe("入口ごとの失敗が同意の版を運ぶ", () => {
       vi.fn(() => Promise.reject(new TypeError("offline")))
     );
 
-    const error = await forkSketch("SKETCH0000000000").catch(
+    const error = await forkSketch("SKETCH0000000000", null).catch(
       (caught: unknown) => caught
     );
     expect(error).toMatchObject({ code: null, termsVersion: null });

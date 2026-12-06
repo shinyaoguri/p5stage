@@ -5,6 +5,7 @@
  * 持つのは**失敗をその人の次の一手に変えること** (`gist-adopt.ts` と同じ役)。
  */
 
+import type { License } from "../../lib/sketches/license";
 import { readFailureResponse } from "../legal/terms-required";
 
 /** フォークできなかった理由。利用者に見せる文言にする。 */
@@ -52,12 +53,22 @@ async function describeFailure(response: Response): Promise<ForkError> {
  * **冪等ではない** (押すたびに Gist と作品が増える)。「1 つの作品から 2 つの派生」は
  * 正当な使い方なので口の側では止めず、二度押しは呼び出し側が塞ぐ。
  */
-export async function forkSketch(sketchId: string): Promise<string> {
+export async function forkSketch(
+  sketchId: string,
+  license: License | null
+): Promise<string> {
   let response: Response;
   try {
     response = await fetch(
       `/api/sketches/${encodeURIComponent(sketchId)}/fork`,
-      { method: "POST", headers: { "Content-Type": "application/json" } }
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        // 選んだライセンス (#289)。null は「未指定のまま」の明示 (未指定の親から
+        // 派生させるときだけ選べる)。範囲の外ならサーバが 422 `license_not_allowed` で
+        // 断り、その文言がダイアログに出る。
+        body: JSON.stringify({ license }),
+      }
     );
   } catch {
     throw new ForkError("派生を作れませんでした。接続を確認してください");

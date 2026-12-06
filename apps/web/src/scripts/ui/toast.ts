@@ -34,14 +34,37 @@ const DURATION_MS: Record<ToastType, number> = {
   error: 8000,
 };
 
+/**
+ * 操作を添えた知らせを出したままにする時間。
+ *
+ * 読んでから押すかどうかを決める間が要る。それでも消える — 押さなくても困らない
+ * 誘いだけを載せる (押さないと困るものは、消えない場所に置く)。
+ */
+const ACTION_DURATION_MS = 12000;
+
 /** 消える動きの長さ。CSS の `toast-exit` と合わせる。 */
 const EXIT_MS = 300;
+
+/**
+ * 知らせに添える操作 (#289)。
+ *
+ * 「今できること」への近道で、押すと知らせは畳む。**押さなくても済む誘いだけ**に使う
+ * (未指定のライセンスを選ぶ促しなど)。知らせは消えるので、そこにしか無い操作を置かない。
+ */
+export interface ToastAction {
+  readonly label: string;
+  /** 押したときの id (E2E が掴む)。 */
+  readonly id?: string;
+  onClick(): void;
+}
 
 interface LiveToast {
   readonly element: HTMLElement;
   readonly message: string;
   readonly type: ToastType;
   timer: ReturnType<typeof setTimeout> | null;
+  /** 出したままにする時間。 */
+  readonly duration: number;
 }
 
 let container: HTMLElement | null = null;
@@ -76,7 +99,11 @@ function toastContainer(): HTMLElement {
  * 普通の操作 (使えないファイル名を続けて入れるなど) で、そのたびに積むと画面が
  * 同じ文字で埋まる。
  */
-export function showToast(message: string, type: ToastType): void {
+export function showToast(
+  message: string,
+  type: ToastType,
+  action?: ToastAction
+): void {
   const shown = live.find(
     (toast) => toast.message === message && toast.type === type
   );
@@ -92,7 +119,26 @@ export function showToast(message: string, type: ToastType): void {
   element.textContent = message;
   toastContainer().appendChild(element);
 
-  const toast: LiveToast = { element, message, type, timer: null };
+  const toast: LiveToast = {
+    element,
+    message,
+    type,
+    timer: null,
+    duration: action === undefined ? DURATION_MS[type] : ACTION_DURATION_MS,
+  };
+  if (action !== undefined) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "toast-action";
+    if (action.id !== undefined) button.id = action.id;
+    button.textContent = action.label;
+    button.addEventListener("click", () => {
+      dismiss(toast);
+      action.onClick();
+    });
+    element.classList.add("has-action");
+    element.appendChild(button);
+  }
   live.push(toast);
   schedule(toast);
 
@@ -107,7 +153,7 @@ export function showToast(message: string, type: ToastType): void {
 
 function schedule(toast: LiveToast): void {
   if (toast.timer !== null) clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => dismiss(toast), DURATION_MS[toast.type]);
+  toast.timer = setTimeout(() => dismiss(toast), toast.duration);
 }
 
 function dismiss(toast: LiveToast): void {

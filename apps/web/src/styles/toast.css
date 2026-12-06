@@ -68,6 +68,35 @@
 }
 
 /*
+ * 操作を添えた知らせ (#289 — 未指定のライセンスを選ぶ促し)。
+ *
+ * 面は触れないままにして (上の `pointer-events: none`)、操作を持つ知らせだけを
+ * 押せるようにする。押せる面が増えるのは、押すものがある間だけ。
+ */
+.toast.has-action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.toast-action {
+  padding: 2px 10px;
+  border: 1px solid currentcolor;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.toast-action:hover,
+.toast-action:focus-visible {
+  background: rgb(255 255 255 / 0.12);
+}
+
+/*
  * 色は console-panel.css に揃える。
  *
  * canvastage の色 (info #6bb3ff / success #50fa7b / error #ff6b6b) をそのまま

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { LICENSES } from "../src/lib/sketches/license";
 import {
   HIDDEN_SETTING_KEYS,
   SETTING_DEFS,
@@ -171,6 +172,29 @@ describe("sanitizeSettings", () => {
     expect(
       sanitizeSettings({ defaultVisibility: "private" }).defaultVisibility
     ).toBe("unlisted");
+  });
+
+  /**
+   * ライセンスも**作品の作られ方**を決める (#289 / ADR 0044 の決定 2)。外へ出ていく
+   * Gist の `LICENSE` になるので、壊れた値は既定 (CC BY-SA 4.0) へ倒し、未指定には
+   * しない (新しい作品に未指定を選ばせない — 決定 5)。
+   */
+  it("ライセンスは保存された値を活かし、知らない値・未指定は既定へ倒す", () => {
+    expect(DEFAULT_SETTINGS.defaultLicense).toBe("CC-BY-SA-4.0");
+    expect(sanitizeSettings({ defaultLicense: "MIT" }).defaultLicense).toBe(
+      "MIT"
+    );
+    for (const value of ["GPL-3.0", "cc-by-sa-4.0", null, ""]) {
+      expect(sanitizeSettings({ defaultLicense: value }).defaultLicense).toBe(
+        "CC-BY-SA-4.0"
+      );
+    }
+  });
+
+  it("選べるライセンスは 5 つで、どれも表示名を持つ", () => {
+    const options = SETTING_DEFS.defaultLicense.options;
+    expect(options.map((option) => option.value)).toEqual([...LICENSES]);
+    for (const option of options) expect(option.label).not.toBe("");
   });
 
   it("知らないキーは持ち込まない", () => {

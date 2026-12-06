@@ -15,10 +15,22 @@
  *
  * **未保存の作品には書けない。** 置き場は D1 で、器ができるまで書き先が無い
  * (`SavePanel` の初回保存より前)。開いた先で理由を読ませる。
+ *
+ * **ライセンスもここで変える** (#289 / ADR 0044)。説明・タグとは別の口へ送るが
+ * (Gist の `LICENSE` も書き換え、派生の縛りも確かめる口)、作者から見れば同じ
+ * 「作品について決めること」なので、ダイアログは 1 つにして「保存」1 回で両方を送る。
+ * 選べる先はサーバが系譜から求めたもの (`LicenseState.options`) だけを出し、縛りで
+ * 固定されているときは理由を添えて選ばせない。
  */
 
 import "../../styles/dialog.css";
 
+import {
+  isLicense,
+  licenseOptionLabel,
+  licenseShortName,
+  type License,
+} from "../../lib/sketches/license";
 import {
   DESCRIPTION_MAX_LENGTH,
   normalizeDescription,
@@ -31,6 +43,12 @@ import {
   TAG_MAX_LENGTH,
 } from "../../lib/sketches/tags";
 import { makeMenuItem } from "../ui/menu";
+import {
+  LICENSE_SCOPE_NOTE,
+  licenseHint,
+  licenseLockReason,
+  type LicenseState,
+} from "./license-change";
 
 /** 書けるものの説明 (保存済みの作品を開いているとき)。 */
 const RULES_NOTE = `説明は ${DESCRIPTION_MAX_LENGTH} 文字まで。タグは ${TAGS_MAX_COUNT} 個まで、1 つ ${TAG_MAX_LENGTH} 文字まで。大文字は小文字に、語の間の空白は - になります。公開している作品はタグの一覧ページに並び、説明とタグで検索できます。`;
@@ -53,6 +71,13 @@ export interface SketchInfo {
 
 export const EMPTY_SKETCH_INFO: SketchInfo = { description: "", tags: [] };
 
+/** 凍結した作品のライセンス欄に添える理由。 */
+const FROZEN_LICENSE_HINT =
+  "GitHub 上で Gist が削除されたため、ライセンスは変えられません";
+
+/** 選択肢の「未指定」の値 (select は文字列しか持てない)。 */
+const UNSPECIFIED_VALUE = "";
+
 export interface SketchInfoPanelOptions {
   /**
    * 書き替えが確定した。**成功なら null、失敗なら見せる文言**を返す。
@@ -61,26 +86,47 @@ export interface SketchInfoPanelOptions {
    * 出し分けるだけ。
    */
   onSave(info: SketchInfo): Promise<string | null>;
+  /**
+   * ライセンスを変える (#289)。**成功なら変えた後の状態、失敗なら見せる文言**を返す。
+   *
+   * 説明・タグとは別の口 (`PUT .../license`) へ送る。Gist にも書き、派生の縛りも
+   * 確かめる口なので、メタデータの PATCH には混ぜない (ADR 0044 の実装時の注記)。
+   * ダイアログの「保存」1 回で、変えたときだけこちらも呼ぶ。
+   */
+  onSaveLicense(license: License): Promise<LicenseState | string>;
+  /** 保存前の作品が、保存したときに受け取るライセンス (設定の既定)。 */
+  getDefaultLicense(): License;
 }
 
 export class SketchInfoPanel {
   readonly #onSave: SketchInfoPanelOptions["onSave"];
+  readonly #onSaveLicense: SketchInfoPanelOptions["onSaveLicense"];
+  readonly #getDefaultLicense: SketchInfoPanelOptions["getDefaultLicense"];
   readonly #button: HTMLButtonElement;
   readonly #dialog: HTMLDialogElement;
   readonly #description: HTMLTextAreaElement;
   readonly #tags: HTMLInputElement;
+  readonly #license: HTMLSelectElement;
+  readonly #licenseHint: HTMLSpanElement;
   readonly #note: HTMLParagraphElement;
   readonly #error: HTMLParagraphElement;
   readonly #proceed: HTMLButtonElement;
   #info: SketchInfo = EMPTY_SKETCH_INFO;
+  /** 今のライセンスと変えられる先。保存前・読めなかったときは null。 */
+  #licenseState: LicenseState | null = null;
   #saved = false;
+  #frozen = false;
   #busy = false;
 
   constructor(host: HTMLElement, options: SketchInfoPanelOptions) {
     this.#onSave = options.onSave;
+    this.#onSaveLicense = options.onSaveLicense;
+    this.#getDefaultLicense = options.getDefaultLicense;
 
     this.#description = document.createElement("textarea");
     this.#tags = document.createElement("input");
+    this.#license = document.createElement("select");
+    this.#licenseHint = document.createElement("span");
     this.#note = document.createElement("p");
     this.#error = document.createElement("p");
     this.#proceed = document.createElement("button");
@@ -117,6 +163,30 @@ export class SketchInfoPanel {
     this.#info = { description: info.description, tags: [...info.tags] };
   }
 
+  /**
+   * 今のライセンスと変えられる先 (#289)。作品を開いたとき・保存で器ができたとき・
+   * 別の作品に切り替えたときに渡される。保存前の作品は null。
+   */
+  setLicense(state: LicenseState | null): void {
+    this.#licenseState =
+      state === null
+        ? null
+        : { license: state.license, options: [...state.options] };
+  }
+
+  /** 凍結した作品か (ADR 0026)。凍結した作品はもう Gist に書けず、ライセンスも変えられない。 */
+  setFrozen(frozen: boolean): void {
+    this.#frozen = frozen;
+  }
+
+  /**
+   * ダイアログを開く。作品メニューの項目のほか、未指定のライセンスを選ぶ促し
+   * (トーストの操作) からも開く (#289)。
+   */
+  open(): void {
+    this.#open();
+  }
+
   #open(): void {
     this.#description.value = this.#info.description;
     this.#tags.value = formatTagInput(this.#info.tags);
@@ -125,9 +195,80 @@ export class SketchInfoPanel {
     this.#tags.disabled = !this.#saved;
     this.#proceed.disabled = !this.#saved;
     this.#note.textContent = this.#saved ? RULES_NOTE : UNSAVED_NOTE;
+    this.#renderLicense();
     this.#setError(null);
     this.#dialog.showModal();
     if (this.#saved) this.#description.focus();
+  }
+
+  /**
+   * ライセンスの欄を今の状態で組み直す。
+   *
+   * 選べないとき (保存前・凍結・縛りで固定・範囲が読めない) は無効にして、**理由を
+   * 欄のすぐ下に書く**。無効の select だけでは、なぜ変えられないのか分からない。
+   */
+  #renderLicense(): void {
+    const select = this.#license;
+    select.replaceChildren();
+    const state = this.#licenseState;
+
+    if (!this.#saved || state === null) {
+      // 保存前は、保存したときに入る値 (設定の既定) を見せる。開いてみて「何で
+      // 作られるのか」が分かるように。
+      const fallback = this.#getDefaultLicense();
+      select.appendChild(this.#option(fallback));
+      select.value = fallback;
+      select.disabled = true;
+      this.#licenseHint.textContent = this.#saved
+        ? "ライセンスを読み込めませんでした。開き直してください"
+        : `保存すると設定の既定 (${licenseShortName(fallback)}) になります。保存した後にここで変えられます`;
+      return;
+    }
+
+    if (state.license === null) {
+      // 未指定は「選び直せる値」ではない (未指定へは戻せない — 決定 5)。今の姿として
+      // 先頭に出すだけで、選べないようにしておく。
+      const unspecified = document.createElement("option");
+      unspecified.value = UNSPECIFIED_VALUE;
+      unspecified.textContent = "未指定 (選んでください)";
+      unspecified.disabled = true;
+      select.appendChild(unspecified);
+    } else if (!state.options.includes(state.license)) {
+      // 今の値が範囲の外 (起きないはずだが、応答と食い違っても今の値は見せる)。
+      const current = this.#option(state.license);
+      current.disabled = true;
+      select.appendChild(current);
+    }
+    for (const license of state.options) {
+      select.appendChild(this.#option(license));
+    }
+    select.value = state.license ?? UNSPECIFIED_VALUE;
+
+    const lock = this.#frozen ? FROZEN_LICENSE_HINT : licenseLockReason(state);
+    select.disabled = lock !== null;
+    this.#licenseHint.textContent = lock ?? this.#hintFor(select.value);
+  }
+
+  #option(license: License): HTMLOptionElement {
+    const option = document.createElement("option");
+    option.value = license;
+    option.textContent = licenseOptionLabel(license);
+    return option;
+  }
+
+  /** 選んでいる値の説明。未指定なら選ぶよう促す。 */
+  #hintFor(value: string): string {
+    return isLicense(value)
+      ? licenseHint(value)
+      : "ライセンスがまだありません。p5stage の外で再利用してよい条件を選んでください";
+  }
+
+  /** 選び直したライセンス。変えていなければ null。 */
+  #chosenLicense(): License | null {
+    if (this.#license.disabled) return null;
+    const value = this.#license.value;
+    if (!isLicense(value)) return null;
+    return value === this.#licenseState?.license ? null : value;
   }
 
   #setError(message: string | null): void {
@@ -165,6 +306,21 @@ export class SketchInfoPanel {
     this.#setBusy(true);
     this.#setError(null);
     try {
+      // ライセンスを先に送る。こちらは Gist へ書く分だけ断られやすい (規約への同意・
+      // GitHub に届かない) ので、断られたら説明とタグも送らずにその場で直させる。
+      // 通った後で説明とタグが断られても、ライセンスは今の値として持ち直してあるので、
+      // もう一度「保存」を押しても二重には送らない。
+      const license = this.#chosenLicense();
+      if (license !== null) {
+        const result = await this.#onSaveLicense(license);
+        if (typeof result === "string") {
+          this.#setError(result);
+          return;
+        }
+        this.setLicense(result);
+        this.#renderLicense();
+      }
+
       const failure = await this.#onSave(info);
       if (failure !== null) {
         // 失敗したらダイアログを閉じない。打ち直しがその場でできる。
@@ -219,6 +375,27 @@ export class SketchInfoPanel {
     });
     tagsLabel.appendChild(this.#tags);
 
+    // ライセンス (#289 / ADR 0044)。選択肢と選べるかどうかは開くたびに決まる
+    // (`#renderLicense`)。説明は選び直すたびに変わる。
+    const licenseLabel = document.createElement("label");
+    // 上の但し書き (説明とタグの決まり) とは別の話なので、間を空ける。
+    licenseLabel.className = "app-field app-field-separated";
+    licenseLabel.textContent = "ライセンス";
+    this.#license.id = "license-select";
+    this.#license.addEventListener("change", () => {
+      this.#licenseHint.textContent = this.#hintFor(this.#license.value);
+    });
+    this.#licenseHint.className = "app-field-hint";
+    this.#licenseHint.id = "license-hint";
+    licenseLabel.appendChild(this.#license);
+    licenseLabel.appendChild(this.#licenseHint);
+
+    // 対象の断り (決定 2) と、Gist に写すこと。選ぶ画面には必ず出す。
+    const licenseNote = document.createElement("p");
+    licenseNote.className = "app-note";
+    licenseNote.id = "license-scope-note";
+    licenseNote.textContent = `${LICENSE_SCOPE_NOTE}選んだライセンスは Gist の LICENSE ファイルにも書かれます (同じ名前のファイルは置き換わります)。`;
+
     // 文面は開くたびに決まる (書き先があるかで変わる — `#open`)。
     this.#note.className = "app-note";
     this.#note.id = "sketch-info-note";
@@ -247,6 +424,8 @@ export class SketchInfoPanel {
       descriptionLabel,
       tagsLabel,
       this.#note,
+      licenseLabel,
+      licenseNote,
       this.#error,
       actions,
     ]) {

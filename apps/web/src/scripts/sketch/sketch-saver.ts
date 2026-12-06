@@ -15,6 +15,7 @@
 
 import type { SketchFiles } from "@p5stage/shared";
 
+import type { License } from "../../lib/sketches/license";
 import { readFailureResponse } from "../legal/terms-required";
 
 /** 実行が続いている間、保存を待たせる時間。 */
@@ -53,10 +54,21 @@ export interface SaveState {
   readonly message: string | null;
 }
 
-/** 初回保存で決める値。公開範囲は後から作品メニューでも変えられる (#165)。 */
+/**
+ * 初回保存で決める値。公開範囲は後から作品メニューでも変えられる (#165)。
+ * ライセンスも後から作品の情報で変えられる (#289)。
+ */
 export interface SketchMeta {
   readonly title: string;
   readonly visibility: "public" | "unlisted";
+  /**
+   * 外向きのライセンス (ADR 0044 の決定 2)。設定の既定 (`defaultLicense`) を渡す。
+   *
+   * 省けるようにはしない。サーバは送られなければ CC BY-SA 4.0 を入れるので、渡し忘れた
+   * 呼び出し口があっても保存は通り、**設定を MIT にした人の作品が黙って CC BY-SA に
+   * なる**。型で全部の口に渡させる。
+   */
+  readonly license: License;
 }
 
 export interface SketchSaverOptions {
