@@ -5,7 +5,7 @@
  */
 
 import { type LikedSketch, toLikedPage } from "./liked";
-import { LISTED_SKETCH } from "./listed";
+import { LISTED_SKETCH_INCLUDING_FROZEN } from "./listed";
 import type { Page, PageCursor } from "./page-cursor";
 import {
   SKETCH_COLUMNS,
@@ -95,11 +95,12 @@ interface LikedRow extends SketchWithOwnerRow {
  * いいねしたかは本人の外に出さない決まりなので、URL やクエリから来た ID を
  * ここへ渡す口を作らない。
  *
- * 選定は `listPublicSketches` と同じ 3 条件 (公開・書き出し済み・凍結していない)。
+ * 選定は公開・書き出し済み・墓石でない (`LISTED_SKETCH_INCLUDING_FROZEN`)。ほかの一覧と
+ * 違い、**凍結した作品も出す** (#224) — 本人がいいねを外せるよう一覧から辿れるようにする
+ * (#213)。カードには印が付く。
  * **行は残したまま、引くときに絞る** — いいねした後に限定公開へ変わった作品は
  * 一覧から外れ (URL の推測困難性が唯一の防御 — 決定 1)、公開へ戻れば元の位置に戻る。
- * 削除された作品 (墓石) は凍結を経ているので同じ条件で外れ、行も削除のときに消える
- * (`deleteFrozenSketch`)。
+ * 削除された作品 (墓石) は外れ、行も削除のときに消える (`deleteFrozenSketch`)。
  *
  * 並びは `sketch_reactions_user (user_id, created_at DESC)` に乗る。同じミリ秒の
  * いいねが並びうるので、作品 ID を第 2 の鍵にして全順序にする (`page-cursor.ts` と
@@ -129,7 +130,7 @@ export async function listLikedSketches(
          JOIN users u ON u.id = s.owner_id
         WHERE r.user_id = ?
           AND r.kind = 'like'
-          AND ${LISTED_SKETCH}
+          AND ${LISTED_SKETCH_INCLUDING_FROZEN}
           ${after.sql}
         ORDER BY r.created_at DESC, r.sketch_id DESC
         LIMIT ?`

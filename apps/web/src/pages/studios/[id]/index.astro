@@ -1,14 +1,17 @@
 ---
 /**
- * スタジオページ (#207 / #282、ADR 0035 の決定 3・ADR 0043)。**所属者にだけ**見せる。
+ * スタジオページ (#207 / #282 / #283、ADR 0035 の決定 3・ADR 0043 の決定 6・7)。
  *
- * 所属していない人と未ログインの人には 404 を返す。「見つからない」と「権限が無い」を
- * 区別しない — 区別すると、スタジオの存在を ID から確かめられてしまう。応答はどれも
- * 共有キャッシュに載せない (`private, no-store`)。
+ * 見える範囲が `members` (既定) なら**所属者にだけ**見せ、所属していない人と未ログインの
+ * 人には 404 を返す。「見つからない」と「権限が無い」を区別しない — 区別すると、
+ * スタジオの存在を ID から確かめられてしまう。`unlisted` なら URL を知る人なら誰でも
+ * 見られる (未ログインも)。応答はどちらも共有キャッシュに載せない (`private, no-store`)
+ * — メンバー向けの操作が同じページに混ざるため。
  *
  * 見出し (タイトル・説明)・主催とメンバー・コレクションの並び。主催には招待 URL
- * (コピーと作り直し) とスタジオの編集を出す。何を誰に見せるかは `loadStudioPage` が
- * `access.ts` の規則で絞って返すので、ここでは立場で出し分けるだけ。
+ * (コピーと作り直し)・見える範囲と参加の仕方・スタジオの編集を出す。誰でも参加できる
+ * スタジオ (`open`) では、非所属者に「参加する」を出す。何を誰に見せるかは
+ * `loadStudioPage` が `access.ts` の規則で絞って返すので、ここでは立場で出し分けるだけ。
  */
 import { env } from "cloudflare:workers";
 
@@ -17,7 +20,11 @@ import LocalTime from "../../../components/LocalTime.astro";
 import SketchGrid from "../../../components/SketchGrid.astro";
 import SiteLayout from "../../../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../../../lib/assets/delivery-origin";
-import { canManageStudio, canWithdraw } from "../../../lib/studios/access";
+import {
+  canJoinOpen,
+  canManageStudio,
+  canWithdraw,
+} from "../../../lib/studios/access";
 import { isStudioId } from "../../../lib/studios/id";
 import {
   STUDIO_DESCRIPTION_MAX_LENGTH,
@@ -50,22 +57,27 @@ const now = Date.now();
 const session = await currentSession(Astro.request, now);
 const viewerId = session?.user.id ?? null;
 const page = await loadStudioPage(env.DB, id, viewerId);
-if (page === null || viewerId === null) return notFound();
+if (page === null) return notFound();
 
 const studio = page.studio;
-const manage = canManageStudio(page.role);
+const role = page.role;
+const manage = canManageStudio(role);
 const archived = studio.archivedAt !== null;
+const unlisted = studio.visibility === "unlisted";
+/** 誰でも参加できるスタジオの「参加する」を出すか。未ログインならログインを挟む。 */
+const joinable = canJoinOpen(role, studio);
 
 /**
  * 作品を出す欄に並べる自分の作品。保存済み (版がある) だけ — 保存前は出せない
  * (`canAddEntry` の `not_saved`)。受付を閉じたスタジオでは欄ごと出さないので引かない。
  */
 const ENTRY_CHOICES_LIMIT = 100;
-const ownSketches: Sketch[] = archived
-  ? []
-  : (await listSketchesByOwner(env.DB, viewerId, ENTRY_CHOICES_LIMIT)).filter(
-      (sketch) => sketch.currentRevision !== null
-    );
+const ownSketches: Sketch[] =
+  archived || role === null || viewerId === null
+    ? []
+    : (await listSketchesByOwner(env.DB, viewerId, ENTRY_CHOICES_LIMIT)).filter(
+        (sketch) => sketch.currentRevision !== null
+      );
 
 const thumbnailOrigin = assetsOrigin();
 const collections = page.collections.map((entry) => ({
@@ -83,9 +95,18 @@ const inviteUrl =
     : new URL(studioJoinPath(studio.id, page.inviteToken), Astro.url.origin)
         .href;
 
+/**
+ * 非所属者には主催の名前とメンバーの人数だけを見せる (`loadStudioPage` が名簿を主催に
+ * 絞って返す)。`members` の間に参加した人の名前を、範囲を広げたことで外に出さない。
+ */
 const memberGroups = [
-  { id: "studio-hosts", heading: "主催", members: hosts },
-  { id: "studio-members", heading: "メンバー", members },
+  { id: "studio-hosts", heading: "主催", members: hosts, count: hosts.length },
+  {
+    id: "studio-members",
+    heading: "メンバー",
+    members: role === null ? null : members,
+    count: page.memberCount,
+  },
 ];
 ---
 
@@ -102,8 +123,15 @@ const memberGroups = [
             受付を閉じたスタジオ (作品は出せません)
           </span>
         )}
-        <span id="studio-role">
-          {page.role === "host" ? "あなたは主催です" : "あなたはメンバーです"}
+        {role !== null && (
+          <span id="studio-role">
+            {role === "host" ? "あなたは主催です" : "あなたはメンバーです"}
+          </span>
+        )}
+        <span id="studio-visibility" data-visibility={studio.visibility}>
+          {unlisted
+            ? "URL を知る人が見られます"
+            : "主催とメンバーだけが見られます"}
         </span>
       </p>
       {studio.description !== "" && (
@@ -112,6 +140,50 @@ const memberGroups = [
         </p>
       )}
     </header>
+
+    {role === null && (
+      <section class="studio-panel" id="studio-join" data-join>
+        {joinable ? (
+          session === null ? (
+            <Fragment>
+              <p class="note">
+                このスタジオには誰でも参加できます。参加するには GitHub
+                アカウントでログインしてください。ログインが済むと、このページに戻ってきます。
+              </p>
+              <div class="studio-actions">
+                <button class="studio-button" type="button" id="join-login">
+                  ログインして参加する
+                </button>
+              </div>
+            </Fragment>
+          ) : (
+            <Fragment>
+              <p class="note">
+                このスタジオには誰でも参加できます。参加すると作品を出せるようになり、主催とメンバーにあなたの
+                GitHub のユーザー名が見えます。
+              </p>
+              <div class="studio-actions">
+                <button
+                  class="studio-button"
+                  type="button"
+                  id="join-button"
+                  data-open-join
+                >
+                  参加する
+                </button>
+                <p class="studio-status" data-form-status role="status" />
+              </div>
+            </Fragment>
+          )
+        ) : (
+          <p class="note" id="studio-join-closed">
+            {archived
+              ? "このスタジオは受付を閉じているため、新しく参加できません。"
+              : "このスタジオへの参加には、主催が配る招待 URL が要ります。"}
+          </p>
+        )}
+      </section>
+    )}
 
     {manage && inviteUrl !== null && (
       <section class="studio-panel" id="studio-invite" data-invite>
@@ -246,22 +318,23 @@ const memberGroups = [
                                   {pick ? "置いた版" : "出した版"}
                                 </a>
                               )}
-                              {canWithdraw(
-                                page.role,
-                                viewerId,
-                                studio.archivedAt,
-                                added.addedBy
-                              ) && (
-                                <button
-                                  class="link-button"
-                                  type="button"
-                                  data-withdraw
-                                  data-collection-id={collection.id}
-                                  data-sketch-id={added.sketchId}
-                                >
-                                  {manage ? "外す" : "取り下げる"}
-                                </button>
-                              )}
+                              {viewerId !== null &&
+                                canWithdraw(
+                                  role,
+                                  viewerId,
+                                  studio.archivedAt,
+                                  added.addedBy
+                                ) && (
+                                  <button
+                                    class="link-button"
+                                    type="button"
+                                    data-withdraw
+                                    data-collection-id={collection.id}
+                                    data-sketch-id={added.sketchId}
+                                  >
+                                    {manage ? "外す" : "取り下げる"}
+                                  </button>
+                                )}
                             </div>
                           );
                         }}
@@ -269,7 +342,7 @@ const memberGroups = [
                     </div>
                   )}
 
-                  {!archived && (
+                  {!archived && role !== null && (
                     <details class="collection-panel" data-entry-panel>
                       <summary>
                         {manage ? "ピックを置く" : "作品を出す"}
@@ -327,6 +400,13 @@ const memberGroups = [
                               role="status"
                             />
                           </div>
+                        )}
+                        {unlisted && (
+                          <p class="note" data-exposure-note>
+                            このスタジオは URL
+                            を知る人が見られます。限定公開の作品も、ここに出すと
+                            URL を知る人に見えます。
+                          </p>
                         )}
                         {!manage && ownSketches.length > 0 && (
                           <p class="note">
@@ -397,9 +477,13 @@ const memberGroups = [
           <section id={group.id}>
             <h2>
               {group.heading}
-              <span class="count">{group.members.length}</span>
+              <span class="count">{group.count}</span>
             </h2>
-            {group.members.length === 0 ? (
+            {group.members === null ? (
+              <p class="empty" data-members-hidden>
+                メンバーの名前は、主催とメンバーにだけ見えます。
+              </p>
+            ) : group.members.length === 0 ? (
               <p class="empty">まだいません。</p>
             ) : (
               <ul class="member-list">
@@ -425,6 +509,92 @@ const memberGroups = [
         ))}
       </aside>
     </div>
+
+    {manage && (
+      <details class="studio-panel" id="studio-access">
+        <summary>見える範囲と参加の仕方</summary>
+        <form
+          id="studio-access-form"
+          class="studio-form"
+          data-current-visibility={studio.visibility}
+        >
+          <fieldset class="studio-choices">
+            <legend>見える範囲</legend>
+            <label class="studio-choice">
+              <input
+                type="radio"
+                name="visibility"
+                value="members"
+                checked={studio.visibility === "members"}
+              />
+              <span>
+                主催とメンバーだけ
+                <small>他の人には、スタジオがあることも分かりません。</small>
+              </span>
+            </label>
+            <label class="studio-choice">
+              <input
+                type="radio"
+                name="visibility"
+                value="unlisted"
+                checked={studio.visibility === "unlisted"}
+              />
+              <span>
+                URL を知る人
+                <small>
+                  ログインしていない人も、URL
+                  を知っていれば見られます。検索や一覧には載りません。
+                </small>
+              </span>
+            </label>
+          </fieldset>
+          {studio.visibility === "members" && (
+            <p class="note" data-widening-note>
+              「URL を知る人」に広げると、これから出される作品は URL
+              を知る人から見えるようになります。これまでに出された限定公開の作品は、外からは見えないままです
+              (作者が出し直すと見えるようになります)。メンバーの名前は外には出ません。
+            </p>
+          )}
+          <fieldset class="studio-choices">
+            <legend>参加の仕方</legend>
+            <label class="studio-choice">
+              <input
+                type="radio"
+                name="joinPolicy"
+                value="invite"
+                checked={studio.joinPolicy === "invite"}
+              />
+              <span>
+                招待 URL を知る人
+                <small>上の招待 URL を配った人だけが参加できます。</small>
+              </span>
+            </label>
+            <label class="studio-choice">
+              <input
+                type="radio"
+                name="joinPolicy"
+                value="open"
+                checked={studio.joinPolicy === "open"}
+                disabled={!unlisted}
+              />
+              <span>
+                誰でも
+                <small>
+                  ページを見た人がログインして「参加する」から参加できます。見える範囲が「URL
+                  を知る人」のときだけ選べます。招待 URL も使えます。
+                </small>
+              </span>
+            </label>
+          </fieldset>
+          <div class="studio-actions">
+            <button class="studio-button" type="submit">
+              保存
+            </button>
+            <p class="studio-status" data-form-status role="status"></p>
+          </div>
+        </form>
+      </details>
+    )}
 
     {manage && (
       <details class="studio-panel" id="studio-edit">
@@ -461,12 +631,15 @@ const memberGroups = [
 </SiteLayout>
 
 <script>
+  import { buildConsentDialog } from "../../../scripts/auth/consent-dialog";
   import {
+    startAccessForm,
     startCollectionControls,
     startCollectionForm,
     startEditStudioForm,
     startEntryForm,
     startInvitePanel,
+    startJoinButton,
     startWithdrawButtons,
   } from "../../../scripts/studios/studio-forms";
 
@@ -479,6 +652,29 @@ const memberGroups = [
 
   const edit = document.querySelector<HTMLFormElement>("#studio-edit-form");
   if (edit && studioId !== "") startEditStudioForm(edit, studioId);
+
+  const access = document.querySelector<HTMLFormElement>("#studio-access-form");
+  if (access && studioId !== "") {
+    startAccessForm(
+      access,
+      studioId,
+      access.dataset.currentVisibility === "unlisted" ? "unlisted" : "members"
+    );
+  }
+
+  // 誰でも参加できるスタジオ (ADR 0043 の決定 7)。招待の鍵は添えない。
+  const join = document.querySelector<HTMLButtonElement>("#join-button");
+  if (join && studioId !== "") startJoinButton(join, studioId, null);
+
+  // 未ログイン: 招待ページと同じ同意ダイアログを開く。戻り先は押した時点のこのページ。
+  const login = document.querySelector<HTMLButtonElement>("#join-login");
+  if (login) {
+    const consent = buildConsentDialog();
+    // ヘッダーのログイン欄も同じダイアログを作る。id が重ならないよう付け替える。
+    consent.id = "join-login-consent";
+    document.body.appendChild(consent);
+    login.addEventListener("click", () => consent.showModal());
+  }
 
   if (studioId !== "") {
     for (const form of document.querySelectorAll<HTMLFormElement>(

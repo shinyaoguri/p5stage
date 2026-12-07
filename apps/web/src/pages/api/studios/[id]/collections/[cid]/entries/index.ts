@@ -26,6 +26,7 @@ import {
 import { getSketch } from "../../../../../../../lib/sketches/store";
 import {
   canAddEntry,
+  entryExposure,
   isAfterDeadline,
 } from "../../../../../../../lib/studios/access";
 import { isStudioId } from "../../../../../../../lib/studios/id";
@@ -145,6 +146,9 @@ export const POST: APIRoute = async ({ request, url, params }) => {
       revision,
       afterDeadline:
         decision.kind === "entry" && isAfterDeadline(now, context.deadlineAt),
+      // 書いた文と同じ規則 (`upsertEntry`)。引いた後に主催が範囲を変えていれば食い違い
+      // うるが、画面の案内にだけ使う値で、見せるかどうかは表の値が決める。
+      exposed: entryExposure(context.visibility),
     },
     { headers: { "Cache-Control": "private, no-store" } }
   );

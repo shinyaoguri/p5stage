@@ -14,6 +14,7 @@ import {
   StudioInputError,
   parseCollectionInput,
   parseSketchReference,
+  parseStudioAccessInput,
   parseStudioInput,
 } from "../src/lib/studios/input";
 
@@ -156,6 +157,45 @@ describe("parseCollectionInput", () => {
   it("本文がオブジェクトでなければ断る", () => {
     expect(() => parseCollectionInput(null)).toThrow(StudioInputError);
     expect(() => parseCollectionInput([])).toThrow(StudioInputError);
+  });
+});
+
+describe("parseStudioAccessInput", () => {
+  it("見える範囲と参加の仕方を対で読む", () => {
+    expect(
+      parseStudioAccessInput({ visibility: "members", joinPolicy: "invite" })
+    ).toEqual({ visibility: "members", joinPolicy: "invite" });
+    expect(
+      parseStudioAccessInput({ visibility: "unlisted", joinPolicy: "invite" })
+    ).toEqual({ visibility: "unlisted", joinPolicy: "invite" });
+    expect(
+      parseStudioAccessInput({ visibility: "unlisted", joinPolicy: "open" })
+    ).toEqual({ visibility: "unlisted", joinPolicy: "open" });
+  });
+
+  it("open は unlisted のときだけ (所属者にしか見えないページは誰も参加できない)", () => {
+    expect(() =>
+      parseStudioAccessInput({ visibility: "members", joinPolicy: "open" })
+    ).toThrow(/URL を知る人/);
+  });
+
+  it("片方だけ・知らない値 (public など) は断る", () => {
+    expect(() => parseStudioAccessInput({ visibility: "unlisted" })).toThrow(
+      StudioInputError
+    );
+    expect(() => parseStudioAccessInput({ joinPolicy: "invite" })).toThrow(
+      StudioInputError
+    );
+    expect(() =>
+      parseStudioAccessInput({ visibility: "public", joinPolicy: "invite" })
+    ).toThrow(StudioInputError);
+    expect(() =>
+      parseStudioAccessInput({ visibility: "unlisted", joinPolicy: "anyone" })
+    ).toThrow(StudioInputError);
+  });
+
+  it("本文がオブジェクトでなければ断る", () => {
+    expect(() => parseStudioAccessInput(null)).toThrow(StudioInputError);
   });
 });
 

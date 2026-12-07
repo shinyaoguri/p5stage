@@ -5,6 +5,7 @@
  *
  * - **どの一覧にも、出る作品しか出ない。** 限定公開・未保存・凍結・墓石の作品は、新着・人気順・
  *   ユーザー・タグ・検索・いいね・ライブ・関連作品・タグの集計・プロフィールのどこにも出ない
+ *   (例外は 1 つ: 本人にだけ見せるいいねの一覧には、凍結した作品も出す — #224)
  *   (限定公開は URL の推測困難性だけが防御 — ADR 0011)
  * - **どの一覧も、条件を断片から取っている。** 断片を「常に真」へ書き換えると、出ない種が
  *   すべて出てくる。手で条件を書き並べた一覧があれば、書き換えが効かずにここで落ちる
@@ -20,6 +21,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   LISTED_SKETCH,
+  LISTED_SKETCH_INCLUDING_FROZEN,
   LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX,
 } from "../src/lib/sketches/listed";
 import { listLikedSketches } from "../src/lib/sketches/reactions-store";
@@ -74,6 +76,7 @@ function asD1(
 function withoutListedCondition(sql: string): string {
   return sql
     .replaceAll(LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX, "1")
+    .replaceAll(LISTED_SKETCH_INCLUDING_FROZEN, "1")
     .replaceAll(LISTED_SKETCH, "1");
 }
 
@@ -196,10 +199,6 @@ const LISTS: readonly [
     async (d) => (await listPublicSketchesByTag(d, "kaleido", 50)).items,
   ],
   ["検索", async (d) => (await searchPublicSketches(d, MATCH, 50)).items],
-  [
-    "いいねした作品",
-    async (d) => (await listLikedSketches(d, LIKER, 50)).items,
-  ],
   ["ライブ", (d) => listLiveSketches(d, 50)],
   ["派生", (d) => listPublicDerivatives(d, ORIGIN, 50)],
   [
@@ -237,6 +236,16 @@ describe("一覧に並べる作品の条件", () => {
       expect(seedIds(await list(leaky)).sort()).toEqual([...SEED_IDS].sort());
     }
   );
+
+  // 本人にだけ見せる一覧なので、凍結した作品も印を付けて出す (#224)。いいねを付けた人が
+  // 一覧から辿って外せるようにする (#213)。限定公開・未保存・墓石は出さない。
+  it("いいねした作品: 凍結した作品も出る (ほかの条件は同じ)", async () => {
+    const liked = async (d: D1Database) =>
+      seedIds((await listLikedSketches(d, LIKER, 50)).items).sort();
+
+    expect(await liked(db)).toEqual([LISTED, "Frozen0000000000"].sort());
+    expect(await liked(leaky)).toEqual([...SEED_IDS].sort());
+  });
 
   it("プロフィールの件数とタグは、出る作品だけを数える", async () => {
     expect(await countPublicSketchesByOwner(db, AUTHOR)).toBe(1);

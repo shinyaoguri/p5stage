@@ -1,5 +1,6 @@
 /**
- * スタジオ (#207 / #282) の e2e で共有する手順。`studios.spec.ts` と `studio-collections.spec.ts`。
+ * スタジオ (#207 / #282 / #283) の e2e で共有する手順。`studios.spec.ts`・
+ * `studio-collections.spec.ts`・`studio-visibility.spec.ts`。
  *
  * 主催は `FAKE_VIEWER` (e2e-user)、メンバーは `FAKE_SECOND_VIEWER` (e2e-second)。
  * メンバーは別のブラウザ文脈で動かす (cookie が混ざらないように)。スタジオはテストごとに
@@ -10,11 +11,12 @@ import {
   expect,
   type Browser,
   type BrowserContext,
+  type Locator,
   type Page,
 } from "@playwright/test";
 
 import { FAKE_LOGIN_COOKIE, FAKE_SECOND_VIEWER } from "./fake-github/viewer";
-import { login, openEditor } from "./helpers";
+import { login, openEditor, saveNewSketch } from "./helpers";
 import { FAKE_GITHUB_ORIGIN } from "./origins";
 
 export const STUDIOS_PATH = "/studios";
@@ -75,4 +77,124 @@ export async function joinAsMember(
   await member.goto(invite);
   await member.getByRole("button", { name: "参加する" }).click();
   await expect(member).toHaveURL(`/studios/${studioId}`);
+}
+
+/** スタジオページのコレクション 1 つ。 */
+export function collection(page: Page, title: string): Locator {
+  return page.locator("[data-collection]").filter({
+    has: page.getByRole("heading", { name: title, exact: true }),
+  });
+}
+
+/**
+ * スタジオのページのフォームに手当てが付くまで待つ (#285)。
+ *
+ * フォームを送るとページは `location.reload()` で描き直す。描き直した直後は見出しが
+ * 見えていても、手当てを付けるスクリプトがまだ走っていないことがあり、そこで送ると
+ * ネイティブ送信になって入力が消える (続けて 2 つ足すところでたまに落ちていた)。
+ */
+export async function formsReady(page: Page): Promise<void> {
+  await expect(page.locator("main[data-forms-ready]")).toHaveCount(1);
+}
+
+/** 主催がコレクションを末尾に足す。足したコレクションが描き直されるまで待つ。 */
+export async function addCollection(
+  page: Page,
+  fields: {
+    title: string;
+    description?: string;
+    deadline?: string;
+    draft?: boolean;
+  }
+): Promise<void> {
+  await formsReady(page);
+  const panel = page.locator("#collection-create");
+  await panel.locator("summary").click();
+  await panel.getByLabel("タイトル").fill(fields.title);
+  if (fields.description !== undefined) {
+    await panel.getByLabel("説明 (任意)").fill(fields.description);
+  }
+  if (fields.deadline !== undefined) {
+    await panel.getByLabel(/締切/).fill(fields.deadline);
+  }
+  if (fields.draft === true) {
+    await panel.getByLabel(/準備中/).check();
+  }
+  await panel.getByRole("button", { name: "足す" }).click();
+  await expect(collection(page, fields.title)).toBeVisible();
+}
+
+/** コレクションの「作品を出す」/「ピックを置く」の欄を開く。 */
+export async function openEntryPanel(target: Locator): Promise<Locator> {
+  await formsReady(target.page());
+  const panel = target.locator("[data-entry-panel]");
+  await panel.locator("summary").click();
+  return panel;
+}
+
+/** メンバーが自分の作品を選んで出し、一覧に並ぶまで待つ。 */
+export async function addOwn(
+  page: Page,
+  collectionTitle: string,
+  sketch: { readonly id: string; readonly title: string }
+): Promise<void> {
+  const sketchTitle = sketch.title;
+  const target = collection(page, collectionTitle);
+  const panel = await openEntryPanel(target);
+  // 選択肢の文言には公開範囲が添えられるので、値 (作品 ID) で選ぶ。
+  await panel.getByLabel("出す作品").selectOption(sketch.id);
+  await panel.getByRole("button", { name: "出す", exact: true }).click();
+  await expect(entry(page, collectionTitle, sketchTitle)).toBeVisible();
+}
+
+/** コレクションの中の、出された作品 1 件 (カードと印の行を含む `<li>`)。 */
+export function entry(
+  page: Page,
+  collectionTitle: string,
+  sketchTitle: string
+): Locator {
+  return collection(page, collectionTitle)
+    .locator("[data-entries] li")
+    .filter({ hasText: sketchTitle });
+}
+
+/** ページの中から API を叩く (出どころの検査は通る)。応答の状態を返す。 */
+export async function callApi(
+  page: Page,
+  method: string,
+  path: string,
+  body?: unknown
+): Promise<number> {
+  return page.evaluate(
+    async ({ method, path, body }) => {
+      const response = await fetch(path, {
+        method,
+        ...(body === undefined
+          ? {}
+          : {
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            }),
+      });
+      return response.status;
+    },
+    { method, path, body }
+  );
+}
+
+/**
+ * 参加済みのメンバーが作品を 1 つ保存し、スタジオページへ戻る。作品 ID を返す。
+ * 既定は限定公開 — スタジオの中でだけ見つかる作品 (ADR 0035 の決定 3) と、外に開いた
+ * スタジオで外に出ない作品 (ADR 0043 の決定 6) を確かめるため。
+ */
+export async function saveMemberSketch(
+  member: Page,
+  studioId: string,
+  title: string,
+  visibility: "public" | "unlisted" = "unlisted"
+): Promise<string> {
+  await openEditor(member);
+  const sketchId = await saveNewSketch(member, title, visibility);
+  await member.goto(`/studios/${studioId}`);
+  return sketchId;
 }

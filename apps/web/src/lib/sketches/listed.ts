@@ -32,3 +32,16 @@ export const LISTED_SKETCH = `s.visibility = 'public'
  * (`listLiveSketches` のコメント)。
  */
 export const LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX = `+${LISTED_SKETCH}`;
+
+/**
+ * 凍結した作品も含める形 (#224)。**いいねした作品の一覧 (`/likes`) だけが使う。**
+ *
+ * ほかの一覧が凍結を外すのは「新しく探す対象にしない」ためで、本人がいいねした作品の
+ * 一覧には当てはまらない。いいねは凍結した作品でも外せる (#213) ので、一覧から辿って
+ * 外せるようにする。カードには印を付ける (`card.ts` の `frozen`)。
+ *
+ * 限定公開・未保存・墓石は、ほかの一覧と同じく外す。
+ */
+export const LISTED_SKETCH_INCLUDING_FROZEN = `s.visibility = 'public'
+          AND s.current_revision IS NOT NULL
+          AND s.deleted_at IS NULL`;
