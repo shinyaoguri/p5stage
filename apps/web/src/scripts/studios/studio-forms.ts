@@ -773,3 +773,56 @@ export function startWithdrawButtons(
     });
   });
 }
+
+// --- 共同主催 (#271) -----------------------------------------------------------
+
+/** 名簿のボタンの種類 (`hostActions` の答え)。 */
+type HostButtonAction = "promote" | "remove" | "stepDown";
+
+function isHostButtonAction(
+  value: string | undefined
+): value is HostButtonAction {
+  return value === "promote" || value === "remove" || value === "stepDown";
+}
+
+/** 押す前の確認の文言。何ができるようになるか・何が残るかを言う。 */
+function hostChangeConfirm(action: HostButtonAction, login: string): string {
+  switch (action) {
+    case "promote":
+      return `${login} さんを主催にします。コレクションの編集や作品の整理、招待 URL の作り直しができるようになります。`;
+    case "remove":
+      return `${login} さんを主催から外します。メンバーに戻り、出した作品と所属はそのままです。`;
+    case "stepDown":
+      return "主催を降ります。メンバーに戻り、出した作品と所属はそのままです。主催に戻るには作成者に頼んでください。";
+  }
+}
+
+/**
+ * 名簿の「主催にする」「主催から外す」「主催を降りる」(#271)。どのボタンを出すかは
+ * ページが `hostActions` で決める。押すと確かめてから送り、立場が変わればページを
+ * 描き直す (主催の欄の出し入れも変わる)。
+ */
+export function startHostButtons(root: HTMLElement, studioId: string): void {
+  root.addEventListener("click", (event) => {
+    const button = (event.target as Element | null)?.closest(
+      "button[data-host-change]"
+    );
+    if (!(button instanceof HTMLButtonElement)) return;
+    const { hostChange, userId, login } = button.dataset;
+    if (!isHostButtonAction(hostChange) || userId === undefined) return;
+    if (!confirm(hostChangeConfirm(hostChange, login ?? ""))) return;
+
+    void whileBusy(button, async () => {
+      const result = await sendJson(
+        `/api/studios/${encodeURIComponent(studioId)}/members/${encodeURIComponent(userId)}`,
+        "PUT",
+        { role: hostChange === "promote" ? "host" : "member" }
+      );
+      if (!result.ok) {
+        alert(result.message);
+        return;
+      }
+      location.reload();
+    });
+  });
+}

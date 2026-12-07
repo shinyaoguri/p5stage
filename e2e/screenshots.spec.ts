@@ -231,6 +231,11 @@ const SHOTS = [
     caption:
       "スタジオページ — 既定のライセンスと違う作品を出すときの知らせ (既定に変えるかは作者が選ぶ。変えずに出してもよい #291)",
   },
+  {
+    file: "47-studio-hosts.png",
+    caption:
+      "スタジオページの名簿 (作成者が見る — 自分の行に「作成者」の印、メンバーの行に「主催にする」#271)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -693,6 +698,31 @@ test.describe("画面の証跡 @shots", () => {
     await page.screenshot({
       path: `${OUT}/34-studio-page.png`,
       fullPage: true,
+    });
+
+    // 作成者が見る名簿。メンバーの行に「主催にする」が出る (#271)。
+    const roster = page.locator("[data-studio-roster]");
+    await expect(
+      roster.getByRole("button", { name: "主催にする" })
+    ).toBeVisible();
+    // 欄は本文の高さまで伸びるので、主催とメンバーの 2 つの節だけを切り出す。
+    // 上端にあるので、固定のヘッダーが重ならないよう先頭に戻してから撮る。
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page);
+    const hosts = await page.locator("#studio-hosts").boundingBox();
+    const members = await page.locator("#studio-members").boundingBox();
+    if (hosts === null || members === null) {
+      throw new Error("名簿の節が見つかりません");
+    }
+    const padding = 12;
+    await page.screenshot({
+      path: `${OUT}/47-studio-hosts.png`,
+      clip: {
+        x: Math.min(hosts.x, members.x) - padding,
+        y: hosts.y - padding,
+        width: Math.max(hosts.width, members.width) + padding * 2,
+        height: members.y + members.height - hosts.y + padding * 2,
+      },
     });
 
     // 主催が見える範囲と参加の仕方の欄を開く (#283)。

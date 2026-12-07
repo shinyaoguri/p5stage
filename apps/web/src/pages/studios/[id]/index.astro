@@ -29,6 +29,9 @@ import {
   canJoinOpen,
   canManageStudio,
   canWithdraw,
+  hostActions,
+  type HostAction,
+  type StudioPerson,
 } from "../../../lib/studios/access";
 import { isStudioId } from "../../../lib/studios/id";
 import {
@@ -110,6 +113,26 @@ const inviteUrl =
  * 非所属者には主催の名前とメンバーの人数だけを見せる (`loadStudioPage` が名簿を主催に
  * 絞って返す)。`members` の間に参加した人の名前を、範囲を広げたことで外に出さない。
  */
+/**
+ * 名簿で主催の立場を変えるボタン (#271)。作成者にはメンバーを主催にする・共同主催を
+ * 外すボタン、共同主催には自分の行の降りるボタン。どれを出すかは `hostActions` が決める。
+ */
+const viewer: StudioPerson | null =
+  viewerId === null || role === null
+    ? null
+    : { userId: viewerId, role, isOwner: viewerId === studio.ownerId };
+const HOST_ACTION_LABELS: Record<HostAction, string> = {
+  promote: "主催にする",
+  remove: "主催から外す",
+  stepDown: "主催を降りる",
+};
+const rosterActions = (member: (typeof page.members)[number]): HostAction[] =>
+  hostActions(viewer, {
+    userId: member.userId,
+    role: member.role,
+    isOwner: member.userId === studio.ownerId,
+  });
+
 const memberGroups = [
   { id: "studio-hosts", heading: "主催", members: hosts, count: hosts.length },
   {
@@ -504,7 +527,7 @@ const memberGroups = [
         )}
       </section>
 
-      <aside class="studio-roster">
+      <aside class="studio-roster" data-studio-roster>
         {memberGroups.map((group) => (
           <section id={group.id}>
             <h2>
@@ -533,6 +556,22 @@ const memberGroups = [
                       )}
                       {member.login}
                     </a>
+                    {member.userId === studio.ownerId && (
+                      <span class="mark mark-owner" data-owner-mark>
+                        作成者
+                      </span>
+                    )}
+                    {rosterActions(member).map((action) => (
+                      <button
+                        class="link-button"
+                        type="button"
+                        data-host-change={action}
+                        data-user-id={member.userId}
+                        data-login={member.login}
+                      >
+                        {HOST_ACTION_LABELS[action]}
+                      </button>
+                    ))}
                   </li>
                 ))}
               </ul>
@@ -689,6 +728,7 @@ const memberGroups = [
     startCollectionForm,
     startEditStudioForm,
     startEntryForm,
+    startHostButtons,
     startInvitePanel,
     startJoinButton,
     startWithdrawButtons,
@@ -747,6 +787,8 @@ const memberGroups = [
       "[data-studio-collections]"
     );
     if (list) startWithdrawButtons(list, studioId);
+    const roster = document.querySelector<HTMLElement>("[data-studio-roster]");
+    if (roster) startHostButtons(roster, studioId);
   }
 
   /*
@@ -926,7 +968,8 @@ const memberGroups = [
   }
 
   .mark-draft,
-  .mark-pick {
+  .mark-pick,
+  .mark-owner {
     color: var(--muted);
   }
 
@@ -1003,6 +1046,13 @@ const memberGroups = [
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .member-list li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    align-items: center;
   }
 
   .member-list a {

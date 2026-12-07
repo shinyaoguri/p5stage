@@ -13,6 +13,8 @@ import {
   STUDIO_TITLE_MAX_LENGTH,
   StudioInputError,
   parseCollectionInput,
+  parseHostChange,
+  parseMemberUserId,
   parseSketchReference,
   parseStudioAccessInput,
   parseStudioDefaultLicense,
@@ -268,5 +270,33 @@ describe("parseSketchReference", () => {
         StudioInputError
       );
     }
+  });
+});
+
+describe("parseHostChange", () => {
+  it("role が host なら主催にする、member なら主催から外す", () => {
+    expect(parseHostChange({ role: "host" })).toBe("promote");
+    expect(parseHostChange({ role: "member" })).toBe("demote");
+  });
+
+  it("知らない役割・型の違う値・項目の無い本文は断る", () => {
+    expect(() => parseHostChange({ role: "owner" })).toThrow(StudioInputError);
+    expect(() => parseHostChange({ role: 1 })).toThrow(StudioInputError);
+    expect(() => parseHostChange({})).toThrow(StudioInputError);
+    expect(() => parseHostChange(null)).toThrow(StudioInputError);
+  });
+});
+
+describe("parseMemberUserId", () => {
+  it("正の整数の文字列を数に読む", () => {
+    expect(parseMemberUserId("1")).toBe(1);
+    expect(parseMemberUserId("123456")).toBe(123456);
+  });
+
+  it("0・負の数・小数・先頭の 0・数でない値・大きすぎる値は null", () => {
+    for (const value of ["0", "-1", "1.5", "01", "abc", "", "1e3", undefined]) {
+      expect(parseMemberUserId(value)).toBeNull();
+    }
+    expect(parseMemberUserId("9007199254740993")).toBeNull();
   });
 });

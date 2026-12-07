@@ -24,6 +24,7 @@ import {
   isAfterDeadline,
   isEntryVisible,
   visibleCollections,
+  type HostChange,
 } from "./access";
 import { generateInviteToken, generateStudioId } from "./id";
 import type {
@@ -397,6 +398,58 @@ export async function updateStudioDefaultLicense(
     .bind(license, now, studioId, studioId, hostId)
     .run();
 
+  return result.meta.changes > 0;
+}
+
+/**
+ * 主催の立場を変える (#271)。`promote` はメンバーを主催に、`demote` は共同主催を
+ * メンバーに戻す。変えられなければ何も起きず false — 呼び出し側は 404 に倒す。
+ *
+ * 規則の正本は純関数 `canChangeHost`。同じ規則を WHERE にも持たせ、守りの最後の線にする。
+ *
+ * - 主催にするのは作成者 (`owner_id`) だけ。対象はこのスタジオのメンバー
+ * - 外すのは作成者か本人 (降りる)。対象は作成者でない主催
+ *
+ * 所属の行は消さず、参加した時刻も変えない (出した作品と所属はそのまま)。
+ */
+export async function changeHostRole(
+  db: D1Database,
+  studioId: string,
+  actorId: number,
+  targetUserId: number,
+  change: HostChange
+): Promise<boolean> {
+  const isOwner = `EXISTS (
+    SELECT 1 FROM studios o WHERE o.id = ? AND o.owner_id = ?)`;
+  const statement =
+    change === "promote"
+      ? db
+          .prepare(
+            `UPDATE studio_members SET role = 'host'
+              WHERE studio_id = ? AND user_id = ? AND role = 'member'
+                AND ${isOwner}`
+          )
+          .bind(studioId, targetUserId, studioId, actorId)
+      : db
+          .prepare(
+            `UPDATE studio_members SET role = 'member'
+              WHERE studio_id = ? AND user_id = ? AND role = 'host'
+                AND NOT EXISTS (
+                  SELECT 1 FROM studios t WHERE t.id = ? AND t.owner_id = ?)
+                AND (? = ? OR ${isOwner})`
+          )
+          .bind(
+            studioId,
+            targetUserId,
+            studioId,
+            targetUserId,
+            actorId,
+            targetUserId,
+            studioId,
+            actorId
+          );
+
+  const result = await statement.run();
   return result.meta.changes > 0;
 }
 
