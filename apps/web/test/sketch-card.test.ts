@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { toSketchCards } from "../src/lib/sketches/card";
+import { hideCodeOfCard, toSketchCards } from "../src/lib/sketches/card";
 import type { SketchWithOwner } from "../src/lib/sketches/sketch";
 
 const NOW = 1_800_000_000_000;
@@ -191,5 +191,36 @@ describe("toSketchCards", () => {
     // 凍結しても最後の版と過去の版は見せる (作品ページと同じ — ADR 0026)。
     expect(frozen?.thumbnailUrl).not.toBeNull();
     expect(frozen?.playback).not.toBeNull();
+  });
+});
+
+describe("hideCodeOfCard (コードを隠したピック — #273 / ADR 0052)", () => {
+  it("作品ページへのリンクを外し、限定公開でも動きの在りかを渡す", () => {
+    const unlisted = sketch({ visibility: "unlisted" });
+    const [card] = toSketchCards([unlisted], ORIGIN);
+    // 一覧では限定公開は動かさない (ADR 0040)。
+    expect(card?.playback).toBeNull();
+
+    const hidden = hideCodeOfCard(card!, unlisted);
+    expect(hidden.href).toBeNull();
+    expect(hidden.playback).toEqual({
+      sketchId: "AbCdEfGhIjKlMnOp",
+      revision: REVISION,
+      layout: null,
+    });
+    // 絵は残す。
+    expect(hidden.thumbnailUrl).toBe(card?.thumbnailUrl);
+  });
+
+  it("動くサムネイルがあれば、ホバー再生はせずそちらに任せる", () => {
+    const moving = sketch({
+      visibility: "unlisted",
+      motionThumbnail: { revision: REVISION, mime: "video/mp4" },
+    });
+    const [card] = toSketchCards([moving], ORIGIN);
+    const hidden = hideCodeOfCard(card!, moving);
+    expect(hidden.href).toBeNull();
+    expect(hidden.motionUrl).not.toBeNull();
+    expect(hidden.playback).toBeNull();
   });
 });

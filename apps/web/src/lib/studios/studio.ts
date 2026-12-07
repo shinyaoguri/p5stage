@@ -93,6 +93,11 @@ export interface StudioCollection {
   readonly deadlineAt: number | null;
   /** 準備中。主催にしか見えない。 */
   readonly draft: boolean;
+  /**
+   * 出された作品を主催だけが見る (#273 / ADR 0052 の決定 1)。メンバーには自分が出した
+   * 作品と主催のピックだけを見せる。主催が「メンバーに見せる」と false になる。
+   */
+  readonly hostsOnly: boolean;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -102,6 +107,7 @@ export interface CollectionInput {
   readonly description: string;
   readonly deadlineAt: number | null;
   readonly draft: boolean;
+  readonly hostsOnly: boolean;
 }
 
 export interface StudioEntry {
@@ -117,4 +123,9 @@ export interface StudioEntry {
    * これが true の行だけ (`isEntryVisible`)。出し直すと、そのときの範囲で記録し直す。
    */
   readonly exposed: boolean;
+  /**
+   * スタジオのページでコードを隠すピックか (#273 / ADR 0052 の決定 2)。隠すのは作品が
+   * 限定公開の間だけ (`isCodeHidden`)。
+   */
+  readonly hideCode: boolean;
 }

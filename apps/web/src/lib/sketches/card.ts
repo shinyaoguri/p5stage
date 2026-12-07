@@ -18,7 +18,11 @@ import type { SketchWithOwner } from "./sketch";
 
 /** カード 1 枚に要る値。ここから先は見た目の話 (SketchGrid.astro)。 */
 export interface SketchCard {
-  readonly href: string;
+  /**
+   * 作品ページへのリンク。null ならリンクを張らずに描く (コードを隠したスタジオの
+   * ピック — #273 / ADR 0052)。
+   */
+  readonly href: string | null;
   readonly title: string;
   readonly ownerLogin: string;
   readonly ownerAvatarUrl: string | null;
@@ -76,6 +80,13 @@ export interface CardPlayback {
  */
 function playbackOf(sketch: SketchWithOwner): CardPlayback | null {
   if (sketch.visibility !== "public") return null;
+  return playbackIgnoringVisibility(sketch);
+}
+
+/** 公開範囲を問わずに、動かす中身の在りかを決める。 */
+function playbackIgnoringVisibility(
+  sketch: SketchWithOwner
+): CardPlayback | null {
   // 動くサムネイルがあるなら、それが動きを見せている。他人のコードを実行する
   // iframe の費用 (ADR 0040 の「費用」) を払う理由が無い (ADR 0042)。
   if (sketch.motionThumbnail !== null) return null;
@@ -131,4 +142,23 @@ export function toSketchCards(
     frozen: sketch.gistDeletedAt !== null,
     playback: playbackOf(sketch),
   }));
+}
+
+/**
+ * コードを隠したピックのカード (#273 / ADR 0052)。
+ *
+ * 作品ページへのリンクを外し、動きだけを見せる。限定公開の作品でもホバー再生の在りかを
+ * 渡すのは、ADR 0040 の「公開作品だけ」の例外 — スタジオのページは所属者向けで
+ * `private, no-store` に配られ、ピックは数が少ないので、Worker まで来る取り直しの費用が
+ * 小さい。動くサムネイルがあれば、今と同じくそちらが動きを見せる。
+ */
+export function hideCodeOfCard(
+  card: SketchCard,
+  sketch: SketchWithOwner
+): SketchCard {
+  return {
+    ...card,
+    href: null,
+    playback: playbackIgnoringVisibility(sketch),
+  };
 }

@@ -73,13 +73,14 @@ describe("duplicateCollections", () => {
       description: "",
       deadlineAt: null,
       draft: false,
+      hostsOnly: false,
       createdAt: CREATED,
       updatedAt: CREATED,
       ...fields,
     };
   }
 
-  it("タイトル・説明・準備中・締切 (ずらして) を写し、ID と時刻は落とす", () => {
+  it("タイトル・説明・準備中・主催だけ・締切 (ずらして) を写し、ID と時刻は落とす", () => {
     const deadline = CREATED + 2 * WEEK_MS;
     expect(
       duplicateCollections(
@@ -90,7 +91,12 @@ describe("duplicateCollections", () => {
             description: "circle() を使う",
             deadlineAt: deadline,
           }),
-          collection({ position: 1, title: "準備中の回", draft: true }),
+          collection({
+            position: 1,
+            title: "準備中の回",
+            draft: true,
+            hostsOnly: true,
+          }),
         ],
         WEEK_MS
       )
@@ -101,6 +107,7 @@ describe("duplicateCollections", () => {
         position: 0,
         deadlineAt: deadline + WEEK_MS,
         draft: false,
+        hostsOnly: false,
       },
       {
         title: "準備中の回",
@@ -108,6 +115,7 @@ describe("duplicateCollections", () => {
         position: 1,
         deadlineAt: null,
         draft: true,
+        hostsOnly: true,
       },
     ]);
   });

@@ -55,6 +55,14 @@ const { collection } = Astro.props;
     <input name="draft" type="checkbox" checked={collection?.draft ?? false} />
     <span>準備中 (メンバーには見せない)</span>
   </label>
+  <label class="studio-checkbox">
+    <input
+      name="hostsOnly"
+      type="checkbox"
+      checked={collection?.hostsOnly ?? false}
+    />
+    <span>出した作品は主催だけが見る (メンバーは自分の作品だけ)</span>
+  </label>
   <div class="studio-actions">
     <button class="studio-button" type="submit">
       {collection === undefined ? "足す" : "保存"}

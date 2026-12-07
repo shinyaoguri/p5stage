@@ -222,7 +222,35 @@ export function parseCollectionInput(body: unknown): CollectionInput {
     throw new StudioInputError("準備中は true か false で指定してください");
   }
 
-  return { title, description, deadlineAt, draft: rawDraft === true };
+  const rawHostsOnly = record.hostsOnly;
+  if (rawHostsOnly !== undefined && typeof rawHostsOnly !== "boolean") {
+    throw new StudioInputError(
+      "主催だけが見るかは true か false で指定してください"
+    );
+  }
+
+  return {
+    title,
+    description,
+    deadlineAt,
+    draft: rawDraft === true,
+    hostsOnly: rawHostsOnly === true,
+  };
+}
+
+/**
+ * 作品を出す本文の「コードを隠す」を読む (#273 / ADR 0052 の決定 2)。省けば隠さない。
+ * 付けられるか (主催のピックで、作品が限定公開か) は呼び出し側が `canHideCode` で見る。
+ */
+export function parseHideCode(body: unknown): boolean {
+  const value = asObject(body).hideCode;
+  if (value === undefined) return false;
+  if (typeof value !== "boolean") {
+    throw new StudioInputError(
+      "コードを隠すかは true か false で指定してください"
+    );
+  }
+  return value;
 }
 
 /**

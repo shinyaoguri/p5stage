@@ -15,7 +15,13 @@ import {
   type Page,
 } from "@playwright/test";
 
-import { FAKE_LOGIN_COOKIE, FAKE_SECOND_VIEWER } from "./fake-github/viewer";
+import { randomUUID } from "node:crypto";
+
+import {
+  FAKE_LOGIN_COOKIE,
+  FAKE_SECOND_VIEWER,
+  FRESH_LOGIN_PREFIX,
+} from "./fake-github/viewer";
 import { login, openEditor, saveNewSketch } from "./helpers";
 import { FAKE_GITHUB_ORIGIN } from "./origins";
 
@@ -50,13 +56,18 @@ export async function inviteUrl(page: Page): Promise<string> {
 /**
  * メンバー役のブラウザ文脈。偽 GitHub が 2 人目の利用者でログインさせるよう、
  * 認可画面に届く cookie を先に置いておく (`loginAsSecondViewer` と同じ仕掛け)。
+ *
+ * メンバーが 2 人要るテストは、2 人目に `freshLogin()` の使い捨ての利用者を渡す。
  */
-export async function memberContext(browser: Browser): Promise<BrowserContext> {
+export async function memberContext(
+  browser: Browser,
+  login: string = FAKE_SECOND_VIEWER.login
+): Promise<BrowserContext> {
   const context = await browser.newContext();
   await context.addCookies([
     {
       name: FAKE_LOGIN_COOKIE,
-      value: FAKE_SECOND_VIEWER.login,
+      value: login,
       url: FAKE_GITHUB_ORIGIN,
     },
   ]);
@@ -77,6 +88,11 @@ export async function joinAsMember(
   await member.goto(invite);
   await member.getByRole("button", { name: "参加する" }).click();
   await expect(member).toHaveURL(`/studios/${studioId}`);
+}
+
+/** 使い捨ての利用者の login (`fake-github/viewer.ts`)。呼ぶたびに新しい人になる。 */
+export function freshLogin(): string {
+  return `${FRESH_LOGIN_PREFIX}${randomUUID().replaceAll("-", "").slice(0, 16)}`;
 }
 
 /** スタジオページのコレクション 1 つ。 */
@@ -105,6 +121,7 @@ export async function addCollection(
     description?: string;
     deadline?: string;
     draft?: boolean;
+    hostsOnly?: boolean;
   }
 ): Promise<void> {
   await formsReady(page);
@@ -119,6 +136,9 @@ export async function addCollection(
   }
   if (fields.draft === true) {
     await panel.getByLabel(/準備中/).check();
+  }
+  if (fields.hostsOnly === true) {
+    await panel.getByLabel(/主催だけが見る/).check();
   }
   await panel.getByRole("button", { name: "足す" }).click();
   await expect(collection(page, fields.title)).toBeVisible();

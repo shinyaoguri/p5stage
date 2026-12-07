@@ -104,73 +104,77 @@ try {
     class:list={["grid", { "grid-shelf": shelf, "grid-rail": rail }]}
     data-infinite-items
   >
-    {cards.map((card, index) => (
-      <li>
-        <a
-          class="card"
-          href={card.href}
-          data-play-sketch={card.playback?.sketchId}
-          data-play-revision={card.playback?.revision}
-          data-play-layout={card.playback?.layout ?? undefined}
-        >
-          {/* 絵の枠。マウスを乗せると、ここに実行 iframe が重なる (U-3)。 */}
-          <div class="thumb-box" data-play-box>
-            {card.motionUrl !== null && card.thumbnailUrl !== null ? (
-              /* 飾り。読み上げは題名が受け持つ。再生はスクリプトが画面内だけで始める
+    {cards.map((card, index) => {
+      // リンクの無いカード (コードを隠したスタジオのピック — ADR 0052) は <div> で描く。
+      const Card = card.href === null ? "div" : "a";
+      return (
+        <li>
+          <Card
+            class="card"
+            href={card.href ?? undefined}
+            data-play-sketch={card.playback?.sketchId}
+            data-play-revision={card.playback?.revision}
+            data-play-layout={card.playback?.layout ?? undefined}
+          >
+            {/* 絵の枠。マウスを乗せると、ここに実行 iframe が重なる (U-3)。 */}
+            <div class="thumb-box" data-play-box>
+              {card.motionUrl !== null && card.thumbnailUrl !== null ? (
+                /* 飾り。読み上げは題名が受け持つ。再生はスクリプトが画面内だけで始める
                  (動きを減らす設定では止めたまま)。JS が無ければ poster のまま */
-              <video
-                class="thumb"
-                src={card.motionUrl}
-                poster={card.thumbnailUrl}
-                muted
-                loop
-                playsinline
-                disablepictureinpicture
-                preload="none"
-                aria-hidden="true"
-                tabindex="-1"
-                data-card-motion
-              />
-            ) : card.thumbnailUrl !== null ? (
-              <img
-                class="thumb"
-                src={card.thumbnailUrl}
-                alt=""
-                loading="lazy"
-              />
-            ) : (
-              <div class="thumb thumb-placeholder" aria-hidden="true" />
-            )}
-          </div>
-          <h3 class="card-title">{card.title}</h3>
-          {/* ライブ中 (#205)。絵の左上に重ねるが、DOM では名前の後に置く — リンクの
+                <video
+                  class="thumb"
+                  src={card.motionUrl}
+                  poster={card.thumbnailUrl}
+                  muted
+                  loop
+                  playsinline
+                  disablepictureinpicture
+                  preload="none"
+                  aria-hidden="true"
+                  tabindex="-1"
+                  data-card-motion
+                />
+              ) : card.thumbnailUrl !== null ? (
+                <img
+                  class="thumb"
+                  src={card.thumbnailUrl}
+                  alt=""
+                  loading="lazy"
+                />
+              ) : (
+                <div class="thumb thumb-placeholder" aria-hidden="true" />
+              )}
+            </div>
+            <h3 class="card-title">{card.title}</h3>
+            {/* ライブ中 (#205)。絵の左上に重ねるが、DOM では名前の後に置く — リンクの
               読み上げが「作品名 ライブ中」の順になる。最大 60 秒遅れうる (card.ts) */}
-          {card.live && <span class="card-live">ライブ</span>}
-          {/* 元の Gist が消えた作品 (#224 — いいねした作品の一覧にだけ並ぶ)。作品ページの帯
+            {card.live && <span class="card-live">ライブ</span>}
+            {/* 元の Gist が消えた作品 (#224 — いいねした作品の一覧にだけ並ぶ)。作品ページの帯
               「元になった Gist は GitHub 上で削除されました」と言葉を揃える */}
-          {card.frozen && <span class="card-frozen">Gist 削除済み</span>}
-          <p class="card-meta">
-            {showAuthor && (
-              <span class="card-author">
-                {card.ownerAvatarUrl !== null && (
-                  <img
-                    class="card-avatar"
-                    src={card.ownerAvatarUrl}
-                    alt=""
-                    width="20"
-                    height="20"
-                    loading="lazy"
-                  />
-                )}
-                {card.ownerLogin}
-              </span>
-            )}
-            <LocalTime value={card.updatedAt} />
-          </p>
-        </a>
-        {extras !== null && <Fragment set:html={extras[index]} />}
-      </li>
-    ))}
+            {card.frozen && <span class="card-frozen">Gist 削除済み</span>}
+            <p class="card-meta">
+              {showAuthor && (
+                <span class="card-author">
+                  {card.ownerAvatarUrl !== null && (
+                    <img
+                      class="card-avatar"
+                      src={card.ownerAvatarUrl}
+                      alt=""
+                      width="20"
+                      height="20"
+                      loading="lazy"
+                    />
+                  )}
+                  {card.ownerLogin}
+                </span>
+              )}
+              <LocalTime value={card.updatedAt} />
+            </p>
+          </Card>
+          {extras !== null && <Fragment set:html={extras[index]} />}
+        </li>
+      );
+    })}
   </ul>
   {nextHref !== null && (
     <nav class="pager" aria-label="ページ送り">
@@ -382,7 +386,7 @@ try {
     overflow-wrap: anywhere;
   }
 
-  .card:hover .card-title {
+  a.card:hover .card-title {
     color: var(--accent);
   }
 

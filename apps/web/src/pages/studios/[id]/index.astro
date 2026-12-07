@@ -30,6 +30,7 @@ import {
   canManageStudio,
   canWithdraw,
   hostActions,
+  isCodeHidden,
   type HostAction,
   type StudioPerson,
 } from "../../../lib/studios/access";
@@ -48,7 +49,7 @@ import {
 } from "../../../lib/sketches/license";
 import { loadStudioPage } from "../../../lib/studios/store";
 import { currentSession } from "../../../lib/session/context";
-import { toSketchCards } from "../../../lib/sketches/card";
+import { hideCodeOfCard, toSketchCards } from "../../../lib/sketches/card";
 import { sketchRevisionPath, userPath } from "../../../lib/sketches/content";
 import type { Sketch } from "../../../lib/sketches/sketch";
 import { listSketchesByOwner } from "../../../lib/sketches/store";
@@ -95,12 +96,24 @@ const ownSketches: Sketch[] =
       );
 
 const thumbnailOrigin = assetsOrigin();
+/**
+ * コードを隠したピック (#273 / ADR 0052) は、作品ページへのリンクを外して動きだけを
+ * 見せる。置いた後に作品が公開になれば、フィードからコードが見えるので隠さない。
+ */
+const codeHidden = (
+  item: (typeof page.collections)[number]["entries"][number]
+) => isCodeHidden(item.entry.hideCode, item.sketch.visibility);
 const collections = page.collections.map((entry) => ({
   ...entry,
   cards: toSketchCards(
     entry.entries.map((item) => item.sketch),
     thumbnailOrigin
-  ),
+  ).map((card, index) => {
+    const item = entry.entries[index];
+    return item !== undefined && codeHidden(item)
+      ? hideCodeOfCard(card, item.sketch)
+      : card;
+  }),
 }));
 const hosts = page.members.filter((member) => member.role === "host");
 const members = page.members.filter((member) => member.role === "member");
@@ -301,7 +314,17 @@ const memberGroups = [
                         準備中 (メンバーには見えません)
                       </span>
                     )}
+                    {collection.hostsOnly && (
+                      <span class="mark mark-hosts-only" data-hosts-only-mark>
+                        主催だけが見ています
+                      </span>
+                    )}
                   </header>
+                  {collection.hostsOnly && role === "member" && (
+                    <p class="note" data-hosts-only-note>
+                      出した作品は主催だけが見ます。見えているのはあなたが出した作品だけです。
+                    </p>
+                  )}
                   {collection.deadlineAt !== null && (
                     <p class="collection-deadline" data-deadline-line>
                       締切 <LocalTime value={collection.deadlineAt} />
@@ -331,6 +354,7 @@ const memberGroups = [
                           if (item === undefined) return null;
                           const { entry: added, sketch } = item;
                           const pick = added.kind === "pick";
+                          const hidden = codeHidden(item);
                           return (
                             <div
                               class="entry-meta"
@@ -340,6 +364,14 @@ const memberGroups = [
                               {pick && (
                                 <span class="mark mark-pick" data-pick-mark>
                                   主催のピック
+                                </span>
+                              )}
+                              {hidden && (
+                                <span
+                                  class="mark mark-code-hidden"
+                                  data-code-hidden-mark
+                                >
+                                  コードは伏せてあります
                                 </span>
                               )}
                               {item.afterDeadline && (
@@ -354,19 +386,20 @@ const memberGroups = [
                                 {pick ? "置いた日時" : "出した日時"}{" "}
                                 <LocalTime value={added.addedAt} />
                               </span>
-                              {added.addedRevision !==
-                                sketch.currentRevision && (
-                                <a
-                                  href={sketchRevisionPath(
-                                    sketch.ownerLogin,
-                                    sketch.id,
-                                    added.addedRevision
-                                  )}
-                                  data-added-revision
-                                >
-                                  {pick ? "置いた版" : "出した版"}
-                                </a>
-                              )}
+                              {!hidden &&
+                                added.addedRevision !==
+                                  sketch.currentRevision && (
+                                  <a
+                                    href={sketchRevisionPath(
+                                      sketch.ownerLogin,
+                                      sketch.id,
+                                      added.addedRevision
+                                    )}
+                                    data-added-revision
+                                  >
+                                    {pick ? "置いた版" : "出した版"}
+                                  </a>
+                                )}
                               {viewerId !== null &&
                                 canWithdraw(
                                   role,
@@ -400,6 +433,9 @@ const memberGroups = [
                         class="studio-form"
                         data-entry-form
                         data-collection-id={collection.id}
+                        data-hosts-only={
+                          collection.hostsOnly && !manage ? "" : undefined
+                        }
                         data-studio-license={studio.defaultLicense ?? ""}
                       >
                         {ownSketches.length === 0 && !manage ? (
@@ -420,6 +456,7 @@ const memberGroups = [
                                   <option
                                     value={sketch.id}
                                     data-license={sketch.license ?? ""}
+                                    data-visibility={sketch.visibility}
                                   >
                                     {sketch.title}
                                     {sketch.visibility === "unlisted"
@@ -441,6 +478,19 @@ const memberGroups = [
                               placeholder={`${Astro.url.origin}/@login/…`}
                             />
                           </label>
+                        )}
+                        {manage && (
+                          <div class="hide-code" data-hide-code>
+                            <label class="studio-checkbox">
+                              <input name="hideCode" type="checkbox" disabled />
+                              <span>コードを隠す (動きだけを見せる)</span>
+                            </label>
+                            <p class="note">
+                              限定公開の作品だけに付けられます。スタジオのページでは動きだけを出し、作品ページへの導線を出しません。作品の
+                              URL を知っている人、Gist の URL
+                              を知っている人にはコードが見えます。
+                            </p>
+                          </div>
                         )}
                         {ownSketches.length > 0 &&
                           studio.defaultLicense !== null && (
@@ -498,6 +548,15 @@ const memberGroups = [
                         >
                           下へ
                         </button>
+                        {collection.hostsOnly && (
+                          <button
+                            class="studio-button"
+                            type="button"
+                            data-reveal
+                          >
+                            メンバーに見せる
+                          </button>
+                        )}
                         <button
                           class="studio-button studio-button-danger"
                           type="button"
@@ -1054,6 +1113,8 @@ const memberGroups = [
 
   .mark-draft,
   .mark-pick,
+  .mark-hosts-only,
+  .mark-code-hidden,
   .mark-owner {
     color: var(--muted);
   }
