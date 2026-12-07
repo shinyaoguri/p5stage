@@ -26,7 +26,10 @@ import "monaco-editor/languages/definitions/typescript/register";
 import "monaco-editor/languages/features/css/register";
 import "monaco-editor/languages/features/html/register";
 import "monaco-editor/languages/features/json/register";
-export { javascriptDefaults } from "monaco-editor/languages/features/typescript/register";
+export {
+  getJavaScriptWorker,
+  javascriptDefaults,
+} from "monaco-editor/languages/features/typescript/register";
 
 import "./monaco-env";
 
