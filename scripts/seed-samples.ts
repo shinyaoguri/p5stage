@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SAMPLE_CLASS, SAMPLE_SKETCHES } from "./samples/catalog.ts";
+import { SAMPLE_SKETCHES, SAMPLE_STUDIO } from "./samples/catalog.ts";
 import {
   CAPTURE_VIEWPORT,
   sampleObjects,
@@ -205,7 +205,7 @@ async function main(): Promise<void> {
   ${origin}/explore
   ${origin}/@p5stage-sample-hana
   ${origin}/@p5stage-sample-hana/SampleBounce0001   (履歴・派生・ライセンス)
-  ${origin}/c/${SAMPLE_CLASS.id}/join/${SAMPLE_CLASS.inviteToken}   (クラスの招待 URL)`);
+  ${origin}/studios/${SAMPLE_STUDIO.id}/join/${SAMPLE_STUDIO.inviteToken}   (スタジオの招待 URL)`);
 }
 
 await main();

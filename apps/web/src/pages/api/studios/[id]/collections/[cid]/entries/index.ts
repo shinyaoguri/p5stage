@@ -1,0 +1,151 @@
+/**
+ * 作品をコレクションに出す / 出し直す (#207 / #282、ADR 0035・0043)。
+ *
+ * 本文は `{ sketch }` — 作品 ID か、このサイトの作品の URL (`parseSketchReference`)。
+ * メンバーは自分の作品を entry として、主催は誰の作品でも「主催のピック」(pick) として置く。
+ * 何を許すかは `access.ts` の `canAddEntry` が決め、`upsertEntry` が SQL の条件で
+ * 最後の線を守る。出し直しは出した時刻と版の上書き (締切を過ぎていれば締切後の印が付く)。
+ *
+ * 断り方:
+ * - 所属していない・メンバーに準備中のコレクション・URL のスタジオと食い違う → 404
+ *   (存在を漏らさない — ADR 0035 の決定 3)
+ * - 作品が無い・保存前・他人の作品をメンバーが出す → 400 / 403 で理由を言う
+ * - 受付を閉じたスタジオ・既に別の種類 (ピック / 出した作品) で置かれている → 409
+ */
+
+import { env } from "cloudflare:workers";
+import type { APIRoute } from "astro";
+
+import {
+  jsonError,
+  readJsonBody,
+  rejectForeignOrigin,
+  requireSession,
+  requireTermsAccepted,
+} from "../../../../../../../lib/http/api";
+import { getSketch } from "../../../../../../../lib/sketches/store";
+import {
+  canAddEntry,
+  isAfterDeadline,
+} from "../../../../../../../lib/studios/access";
+import { isStudioId } from "../../../../../../../lib/studios/id";
+import {
+  StudioInputError,
+  parseSketchReference,
+} from "../../../../../../../lib/studios/input";
+import {
+  getEntryContext,
+  upsertEntry,
+} from "../../../../../../../lib/studios/store";
+
+export const prerender = false;
+
+function notFound(): Response {
+  return jsonError(404, "not_found", "コレクションが見つかりません");
+}
+
+export const POST: APIRoute = async ({ request, url, params }) => {
+  const foreign = rejectForeignOrigin(request, url);
+  if (foreign !== null) return foreign;
+
+  const auth = await requireSession(request, Date.now());
+  if ("response" in auth) return auth.response;
+  const userId = auth.session.user.id;
+
+  const terms = await requireTermsAccepted(auth.session);
+  if ("response" in terms) return terms.response;
+
+  const id = params.id ?? "";
+  const cid = params.cid ?? "";
+  if (!isStudioId(id) || !isStudioId(cid)) return notFound();
+
+  const parsed = await readJsonBody(request);
+  if ("response" in parsed) return parsed.response;
+  const reference =
+    typeof parsed.body === "object" && parsed.body !== null
+      ? (parsed.body as Record<string, unknown>).sketch
+      : undefined;
+
+  let sketchId: string;
+  try {
+    sketchId = parseSketchReference(reference, url.origin);
+  } catch (error) {
+    if (error instanceof StudioInputError) {
+      return jsonError(400, "invalid_input", error.message);
+    }
+    throw error;
+  }
+
+  const context = await getEntryContext(env.DB, cid, userId);
+  if (context === null || context.studioId !== id) return notFound();
+
+  const sketch = await getSketch(env.DB, sketchId);
+  if (sketch === null) {
+    return jsonError(400, "sketch_not_found", "作品が見つかりません");
+  }
+
+  const decision = canAddEntry(
+    context.role,
+    userId,
+    {
+      studioArchivedAt: context.studioArchivedAt,
+      collectionDraft: context.collectionDraft,
+    },
+    { ownerId: sketch.ownerId, currentRevision: sketch.currentRevision }
+  );
+  if (!decision.allowed) {
+    switch (decision.reason) {
+      case "not_member":
+      case "not_visible":
+        return notFound();
+      case "archived":
+        return jsonError(
+          409,
+          "archived",
+          "受付を閉じたスタジオには作品を出せません"
+        );
+      case "not_owner":
+        return jsonError(403, "not_owner", "自分の作品だけを出せます");
+      case "not_saved":
+        return jsonError(
+          400,
+          "not_saved",
+          "保存していない作品は出せません。エディタで保存してください"
+        );
+    }
+  }
+
+  const now = Date.now();
+  // canAddEntry が通した作品は保存済み (版がある)。
+  const revision = sketch.currentRevision ?? "";
+  const written = await upsertEntry(
+    env.DB,
+    {
+      collectionId: cid,
+      sketchId,
+      addedBy: userId,
+      revision,
+      kind: decision.kind,
+    },
+    now
+  );
+  if (!written) {
+    return jsonError(
+      409,
+      "kind_conflict",
+      decision.kind === "pick"
+        ? "この作品はメンバーが出した作品として置かれています。ピックにはできません"
+        : "この作品は主催のピックとして置かれています。出し直すには主催に外してもらってください"
+    );
+  }
+
+  return Response.json(
+    {
+      kind: decision.kind,
+      revision,
+      afterDeadline:
+        decision.kind === "entry" && isAfterDeadline(now, context.deadlineAt),
+    },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
+};

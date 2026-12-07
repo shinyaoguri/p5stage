@@ -172,7 +172,7 @@ VALUES
 DELETE FROM sketch_reactions WHERE sketch_id = 'E2ETombstoneSk01';
 DELETE FROM sketch_daily_views WHERE sketch_id = 'E2ETombstoneSk01';
 DELETE FROM sketch_tags WHERE sketch_id = 'E2ETombstoneSk01';
-DELETE FROM class_submissions WHERE sketch_id = 'E2ETombstoneSk01';
+DELETE FROM studio_entries WHERE sketch_id = 'E2ETombstoneSk01';
 DELETE FROM sketches WHERE id = 'E2ETombstoneSk01';
 
 INSERT OR REPLACE INTO sketches

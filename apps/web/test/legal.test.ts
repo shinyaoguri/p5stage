@@ -106,7 +106,7 @@ describe("afterLoginPath", () => {
   });
 
   it("クエリやフラグメントの付いた戻り先も、同意の画面で元どおりに読み戻せる", () => {
-    const returnTo = "/classes/abc?tab=members&x=a%20b#join";
+    const returnTo = "/studios/abc?tab=members&x=a%20b#join";
     const path = afterLoginPath(returnTo, "2027-01-15");
 
     expect(readNext(path)).toBe(returnTo);

@@ -12,6 +12,9 @@
  * セッション cookie は `__Host-` なので配信ホストには届かない (ADR 0008)。
  * つまりこの振り分けが漏れても認証情報は渡らないが、**漏れないことを
  * コードで示せる**ようにこの層を置く。
+ *
+ * 本体のホストでは、ページへ渡す前にクラスの頃の URL をスタジオの URL へ転送する
+ * (`legacyRedirect` — #282)。
  */
 
 import { ASSET_ROUTE_PREFIX, THUMBNAIL_ROUTE_PREFIX } from "@p5stage/shared";
@@ -19,6 +22,7 @@ import { defineMiddleware } from "astro:middleware";
 
 import { isAssetsHost } from "./lib/assets/delivery-origin";
 import { drainRequestBody } from "./lib/http/body";
+import { legacyClassRedirect } from "./lib/studios/paths";
 
 /**
  * 配信ホストから出すもの。
@@ -27,6 +31,35 @@ import { drainRequestBody } from "./lib/http/body";
  * ブラウザから来たバイト列**で、本体のオリジンから配らない理由が同じ。
  */
 const DELIVERY_PREFIXES = [ASSET_ROUTE_PREFIX, THUMBNAIL_ROUTE_PREFIX];
+
+/**
+ * クラスの頃の画面の URL (`/classes`・`/c/<id>`・`/c/<id>/join/<token>`) を、スタジオの
+ * URL へ 301 で転送する (#282 / ADR 0043 の決定 1)。すでに配られた招待 URL や
+ * ブックマークを切らないため。当たらなければ null (ふだんどおり先へ進む)。
+ *
+ * 旧ルートのページを薄く残す形にせず、ここで受ける。ページのファイルを残すと、改名した
+ * ページ (`pages/studios/**`) が履歴の上で旧ページの写しになり、`git log --follow` で
+ * 辿れなくなるため。転送先の組み立ては `legacyClassRedirect` の純関数 (単体テストあり)。
+ *
+ * 画面を開く GET / HEAD だけを転送する (旧 URL は画面しか持っていなかった)。ID の形も
+ * 鍵も確かめずに転送するが、転送先が同じ規則 (所属者にだけ見せる・鍵が合わなければ
+ * 404) で答えるので、ここで先に断っても隠せるものは増えない。URL に招待の鍵が入るので、
+ * 転送の応答も共有キャッシュに載せない。
+ */
+function legacyRedirect(
+  request: Request,
+  url: URL,
+  onAssetsHost: boolean
+): Response | null {
+  if (onAssetsHost) return null;
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+  const target = legacyClassRedirect(url.pathname);
+  if (target === null) return null;
+  return new Response(null, {
+    status: 301,
+    headers: { Location: target, "Cache-Control": "private, no-store" },
+  });
+}
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const onAssetsHost = isAssetsHost(context.url);
@@ -38,7 +71,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
   // 「無い」とだけ答える (どちらのホストに何があるかを説明しない)。
   const response =
     onAssetsHost === wantsAsset
-      ? await next()
+      ? (legacyRedirect(context.request, context.url, onAssetsHost) ??
+        (await next()))
       : new Response(null, { status: 404 });
 
   // 応答を作った後に、誰も読まなかった本文を読み捨てる (#38)。

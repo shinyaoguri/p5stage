@@ -1,27 +1,27 @@
 ---
 /**
- * コレクションの作成・編集のフォーム (#207)。クラスページの教員向け。
+ * コレクションの作成・編集のフォーム (#207 / #282)。スタジオページの主催向け。
  *
  * 締切の入力欄 (`datetime-local`) は時刻帯を持たないので、値はブラウザが埋めて
- * ブラウザが読む (`lib/classes/deadline.ts`)。ここでは締切のミリ秒を
- * `data-deadline` に置くだけ。送るのは `scripts/classes/class-forms.ts`。
+ * ブラウザが読む (`lib/studios/deadline.ts`)。ここでは締切のミリ秒を
+ * `data-deadline` に置くだけ。送るのは `scripts/studios/studio-forms.ts`。
  */
-import type { ClassCollection } from "../lib/classes/class";
+import type { StudioCollection } from "../lib/studios/studio";
 import {
-  CLASS_DESCRIPTION_MAX_LENGTH,
-  CLASS_TITLE_MAX_LENGTH,
-} from "../lib/classes/input";
+  STUDIO_DESCRIPTION_MAX_LENGTH,
+  STUDIO_TITLE_MAX_LENGTH,
+} from "../lib/studios/input";
 
 interface Props {
   /** 編集するコレクション。無ければ作成のフォーム。 */
-  collection?: ClassCollection;
+  collection?: StudioCollection;
 }
 
 const { collection } = Astro.props;
 ---
 
 <form
-  class="class-form"
+  class="studio-form"
   data-collection-form
   data-collection-id={collection?.id}
 >
@@ -30,7 +30,7 @@ const { collection } = Astro.props;
     <input
       name="title"
       required
-      maxlength={CLASS_TITLE_MAX_LENGTH}
+      maxlength={STUDIO_TITLE_MAX_LENGTH}
       value={collection?.title ?? ""}
     />
   </label>
@@ -39,26 +39,26 @@ const { collection } = Astro.props;
     <textarea
       name="description"
       rows="3"
-      maxlength={CLASS_DESCRIPTION_MAX_LENGTH}
+      maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
       set:text={collection?.description ?? ""}
     />
   </label>
   <label>
-    <span>締切 (任意 — 過ぎても提出は受け、Late の印が付きます)</span>
+    <span>締切 (任意 — 過ぎても作品は出せ、締切後の印が付きます)</span>
     <input
       name="deadline"
       type="datetime-local"
       data-deadline={collection?.deadlineAt ?? undefined}
     />
   </label>
-  <label class="class-checkbox">
+  <label class="studio-checkbox">
     <input name="draft" type="checkbox" checked={collection?.draft ?? false} />
-    <span>準備中 (学生には見せない)</span>
+    <span>準備中 (メンバーには見せない)</span>
   </label>
-  <div class="class-actions">
-    <button class="class-button" type="submit">
+  <div class="studio-actions">
+    <button class="studio-button" type="submit">
       {collection === undefined ? "足す" : "保存"}
     </button>
-    <p class="class-status" data-form-status role="status"></p>
+    <p class="studio-status" data-form-status role="status"></p>
   </div>
 </form>

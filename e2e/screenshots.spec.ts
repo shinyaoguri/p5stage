@@ -151,18 +151,19 @@ const SHOTS = [
     caption: "作品ページ (390 — 関連作品は本文の下に回る — U-5)",
   },
   {
-    file: "33-class-join.png",
-    caption: "クラスの招待ページ (未ログイン — ログインを挟んで参加する #207)",
+    file: "33-studio-join.png",
+    caption:
+      "スタジオの招待ページ (未ログイン — ログインを挟んで参加する #207 / #282)",
   },
   {
-    file: "34-class-page.png",
+    file: "34-studio-page.png",
     caption:
-      "クラスページ (教員 — 招待 URL・教員と学生・コレクションと提出。締切後の提出に Late、教員が置いた作品に「例」の印 #207)",
+      "スタジオページ (主催 — 招待 URL・主催とメンバー・コレクションと出された作品。締切後に出した作品に「締切後」、主催が置いた作品に「主催のピック」の印 #207 / #282)",
   },
   {
-    file: "35-class-submit.png",
+    file: "35-studio-entry.png",
     caption:
-      "クラスページ (学生 — 準備中のコレクションは見えない。「作品を提出」で自分の保存済み作品を選ぶ #207)",
+      "スタジオページ (メンバー — 準備中のコレクションは見えない。「作品を出す」で自分の保存済み作品を選ぶ #207 / #282)",
   },
   {
     file: "36-fork-dialog-license.png",
@@ -411,26 +412,25 @@ test.describe("画面の証跡 @shots", () => {
     await page.screenshot({ path: `${OUT}/18-likes.png` });
   });
 
-  test("クラス @shots", async ({ page, browser }) => {
-    // 教員がクラスを作り、2 人目が招待 URL から参加する (#207)。
+  test("スタジオ @shots", async ({ page, browser }) => {
+    // 主催がスタジオを作り、2 人目が招待 URL から参加する (#207 / #282)。
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await login(page);
-    await page.goto("/classes");
-    const form = page.locator("#class-create-form");
+    await page.goto("/studios");
+    const form = page.locator("#studio-create-form");
     await form.getByLabel("タイトル").fill("クリエイティブコーディング入門");
-    await form.getByLabel("学期 (任意)").fill("2027 前期");
     await form
       .getByLabel("説明 (任意)")
       .fill(
-        "毎週の課題をここに出します。\n締切を過ぎても出せますが、Late の印が付きます。"
+        "2027 前期\n毎週のお題に作品を出します。締切を過ぎても出せますが、締切後の印が付きます。"
       );
     await form.getByRole("button", { name: "作る" }).click();
-    await expect(page.locator("#class-invite")).toBeVisible();
+    await expect(page.locator("#studio-invite")).toBeVisible();
     const invite = await page
-      .locator("#class-invite input[data-invite-url]")
+      .locator("#studio-invite input[data-invite-url]")
       .inputValue();
-    const classUrl = new URL(page.url()).pathname;
+    const studioUrl = new URL(page.url()).pathname;
 
     // コレクションを 3 つ。締切を過ぎたもの・先のもの・準備中のもの。
     for (const fields of [
@@ -462,16 +462,16 @@ test.describe("画面の証跡 @shots", () => {
       ).toBeVisible();
     }
 
-    // 教員がコミュニティの作品を例として置く (種の公開作品)。
+    // 主催がコミュニティの作品をピックとして置く (種の公開作品)。
     const first = page
       .locator("[data-collection]")
       .filter({ hasText: "第 1 回 円を描く" });
-    await first.locator("[data-submit] summary").click();
+    await first.locator("[data-entry-panel] summary").click();
     await first
       .getByLabel(/作品ページの URL/)
       .fill(`${WEB_ORIGIN}/@${SEED_AUTHOR}/${SEED_SKETCH}`);
     await first.getByRole("button", { name: "置く" }).click();
-    await expect(first.locator(".mark-example")).toBeVisible();
+    await expect(first.locator(".mark-pick")).toBeVisible();
 
     const visitor = await browser.newContext({
       baseURL: WEB_ORIGIN,
@@ -482,42 +482,42 @@ test.describe("画面の証跡 @shots", () => {
       await joining.goto(invite);
       await expect(joining.locator("#join-login")).toBeVisible();
       await settle(joining);
-      await joining.screenshot({ path: `${OUT}/33-class-join.png` });
+      await joining.screenshot({ path: `${OUT}/33-studio-join.png` });
 
       await openEditor(joining);
       await loginAsSecondViewer(joining);
       await joining.goto(invite);
       await joining.getByRole("button", { name: "参加する" }).click();
-      await expect(joining.locator("#class-role")).toBeVisible();
+      await expect(joining.locator("#studio-role")).toBeVisible();
 
-      // 学生が作品を保存し、締切を過ぎた回 (Late) と先の回に提出する。
+      // メンバーが作品を保存し、締切を過ぎた回 (締切後) と先の回に出す。
       await openEditor(joining);
       const sketchId = await saveNewSketch(joining, "三つの円", "unlisted");
-      await joining.goto(classUrl);
+      await joining.goto(studioUrl);
       for (const title of ["第 1 回 円を描く", "第 2 回 色を混ぜる"]) {
         const target = joining
           .locator("[data-collection]")
           .filter({ hasText: title });
-        await target.locator("[data-submit] summary").click();
-        await target.getByLabel("提出する作品").selectOption(sketchId);
-        await target.getByRole("button", { name: "提出する" }).click();
+        await target.locator("[data-entry-panel] summary").click();
+        await target.getByLabel("出す作品").selectOption(sketchId);
+        await target.getByRole("button", { name: "出す", exact: true }).click();
         await expect(
           joining
             .locator("[data-collection]")
             .filter({ hasText: title })
-            .locator("[data-submission]")
+            .locator("[data-entry]")
         ).not.toHaveCount(0);
       }
       await joining
         .locator("[data-collection]")
         .filter({ hasText: "第 2 回 色を混ぜる" })
-        .locator("[data-submit] summary")
+        .locator("[data-entry-panel] summary")
         .click();
       // 全体を撮る。開いた欄へ動いたままだと、固定のヘッダーが途中に写り込む。
       await joining.evaluate(() => window.scrollTo(0, 0));
       await settle(joining);
       await joining.screenshot({
-        path: `${OUT}/35-class-submit.png`,
+        path: `${OUT}/35-studio-entry.png`,
         fullPage: true,
       });
     } finally {
@@ -525,10 +525,13 @@ test.describe("画面の証跡 @shots", () => {
     }
 
     await page.reload();
-    await expect(page.locator("#class-students .count")).toHaveText("1");
+    await expect(page.locator("#studio-members .count")).toHaveText("1");
     await page.evaluate(() => window.scrollTo(0, 0));
     await settle(page);
-    await page.screenshot({ path: `${OUT}/34-class-page.png`, fullPage: true });
+    await page.screenshot({
+      path: `${OUT}/34-studio-page.png`,
+      fullPage: true,
+    });
   });
 
   test("閲覧数 @shots", async ({ page }) => {

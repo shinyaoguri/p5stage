@@ -16,7 +16,7 @@
  * 未同意の人は**使い捨ての利用者** (`loginAsFreshViewer`) で毎回作る。手元の E2E は
  * D1 を実行間で持ち越すので、固定の人では 2 回目の実行から同意済みになる。
  *
- * 派生・取り込み・提出の**ダイアログ**の経路は踏まない。ダイアログと「同意してから
+ * 派生・取り込み・スタジオへ出すときの**ダイアログ**の経路は踏まない。ダイアログと「同意してから
  * 一度だけやり直す」段取りは保存と同じ部品 (`terms-dialog.ts` の `confirmTerms` と
  * `terms-required.ts` の `retryAfterTerms`) で、入口ごとの応答の読み方とやり直しは
  * 単体テスト (`apps/web/test/terms-required.test.ts`) が押さえている。ここでは
@@ -67,7 +67,7 @@ const GATED_WRITES = [
   { method: "POST", path: "/api/sketches/adopt" },
   {
     method: "POST",
-    path: "/api/classes/AAAAAAAAAAAAAAAA/collections/AAAAAAAAAAAAAAAA/submissions",
+    path: "/api/studios/AAAAAAAAAAAAAAAA/collections/AAAAAAAAAAAAAAAA/entries",
   },
 ] as const;
 

@@ -73,7 +73,7 @@ const ACCESS_TOKEN = "gho_e2e_access_token";
  * 出てくる。
  *
  * Gist の口もこのトークンを受け、作った Gist の持ち主はこの人になる
- * (クラスの学生が自分の作品を保存して提出する — #207)。
+ * (スタジオのメンバーが自分の作品を保存して出す — #207 / #282)。
  */
 const SECOND_VIEWER = {
   id: FAKE_SECOND_VIEWER.id,
