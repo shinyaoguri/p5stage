@@ -44,8 +44,10 @@ import {
 import {
   STUDIOS_PATH,
   studioJoinPath,
+  studioLineagePath,
   studioProgressPath,
 } from "../../../lib/studios/paths";
+import { canStartFromTemplate } from "../../../lib/studios/template";
 import {
   LICENSES,
   licenseOptionLabel,
@@ -56,7 +58,11 @@ import { renderDescription } from "../../../lib/studios/markdown";
 import { loadStudioPage } from "../../../lib/studios/store";
 import { currentSession } from "../../../lib/session/context";
 import { hideCodeOfCard, toSketchCards } from "../../../lib/sketches/card";
-import { sketchRevisionPath, userPath } from "../../../lib/sketches/content";
+import {
+  sketchPath,
+  sketchRevisionPath,
+  userPath,
+} from "../../../lib/sketches/content";
 import type { Sketch } from "../../../lib/sketches/sketch";
 import { listSketchesByOwner } from "../../../lib/sketches/store";
 import "../../../styles/markdown.css";
@@ -354,6 +360,56 @@ const memberGroups = [
                     />
                   )}
 
+                  {entry.template !== null && (
+                    <div class="collection-template" data-template>
+                      {entry.template.deleted ? (
+                        <p class="note" data-template-gone>
+                          雛形の作品は削除されました。
+                        </p>
+                      ) : (
+                        <p class="template-line">
+                          <span class="template-label">雛形</span>
+                          <a
+                            href={sketchPath(
+                              entry.template.sketch.ownerLogin,
+                              entry.template.sketch.id
+                            )}
+                          >
+                            {entry.template.sketch.title}
+                          </a>
+                          <span class="template-owner">
+                            @{entry.template.sketch.ownerLogin}
+                          </span>
+                          {entry.template.frozen && (
+                            <span class="note" data-template-frozen>
+                              (Gist
+                              が消えて凍結したので、ここから始められません)
+                            </span>
+                          )}
+                        </p>
+                      )}
+                      {canStartFromTemplate(role, entry.template) && (
+                        <button
+                          class="studio-button"
+                          type="button"
+                          data-start-template
+                          data-sketch-id={entry.template.sketch.id}
+                          data-own={
+                            entry.template.sketch.ownerId === viewerId
+                              ? "1"
+                              : "0"
+                          }
+                          data-visibility={entry.template.sketch.visibility}
+                          data-license={
+                            entry.template.sketch.license ?? undefined
+                          }
+                        >
+                          この雛形から始める
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {entry.cards.length === 0 ? (
                     <p class="empty" data-no-entries>
                       まだ何も出ていません。
@@ -576,6 +632,15 @@ const memberGroups = [
                         >
                           進み具合
                         </a>
+                        {collection.templateSketchId !== null && (
+                          <a
+                            class="studio-button studio-button-secondary"
+                            href={studioLineagePath(studio.id, collection.id)}
+                            data-lineage-link
+                          >
+                            系譜
+                          </a>
+                        )}
                         <button
                           class="studio-button studio-button-danger"
                           type="button"
@@ -591,7 +656,20 @@ const memberGroups = [
                       </div>
                       <details class="collection-panel">
                         <summary>コレクションを編集</summary>
-                        <CollectionForm collection={collection} />
+                        <CollectionForm
+                          collection={collection}
+                          templateUrl={
+                            entry.template === null
+                              ? undefined
+                              : new URL(
+                                  sketchPath(
+                                    entry.template.sketch.ownerLogin,
+                                    entry.template.sketch.id
+                                  ),
+                                  Astro.url.origin
+                                ).href
+                          }
+                        />
                       </details>
                     </div>
                   )}
@@ -890,6 +968,7 @@ const memberGroups = [
     startJoinButton,
     startWithdrawButtons,
   } from "../../../scripts/studios/studio-forms";
+  import { startTemplateButtons } from "../../../scripts/studios/template-start";
   import { startCardMotion } from "../../../scripts/ui/card-motion";
 
   const studioId =
@@ -956,6 +1035,9 @@ const memberGroups = [
     const roster = document.querySelector<HTMLElement>("[data-studio-roster]");
     if (roster) startHostButtons(roster, studioId);
   }
+
+  // 「この雛形から始める」(#276)。作品ページの「派生させる」と同じ流れ。
+  startTemplateButtons(document);
 
   /*
    * フォームに手当てが付いた印 (#285)。どのフォームも送ると `location.reload()` で
@@ -1108,6 +1190,51 @@ const memberGroups = [
 
   .collection-description {
     margin: 0.75rem 0 0;
+  }
+
+  .collection-template {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: center;
+    margin-top: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
+    border-radius: 0.375rem;
+  }
+
+  .collection-template .note,
+  .template-line {
+    margin: 0;
+  }
+
+  .template-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    align-items: baseline;
+    font-size: 0.9375rem;
+  }
+
+  .template-line a {
+    color: inherit;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .template-line a:hover {
+    color: var(--accent);
+  }
+
+  .template-label,
+  .template-owner {
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .collection-template .studio-button {
+    padding: 0.25rem 0.75rem;
+    font-size: 0.875rem;
   }
 
   .collection .empty,

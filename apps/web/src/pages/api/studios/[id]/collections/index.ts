@@ -16,7 +16,9 @@ import {
   StudioInputError,
   parseCollectionInput,
 } from "../../../../../lib/studios/input";
+import { TEMPLATE_REJECTION_MESSAGES } from "../../../../../lib/studios/template";
 import {
+  checkTemplate,
   createCollection,
   reorderCollections,
 } from "../../../../../lib/studios/store";
@@ -53,12 +55,22 @@ export const POST: APIRoute = async ({ request, url, params }) => {
 
   let input;
   try {
-    input = parseCollectionInput(parsed.body);
+    input = parseCollectionInput(parsed.body, url.origin);
   } catch (error) {
     if (error instanceof StudioInputError) {
       return jsonError(400, "invalid_input", error.message);
     }
     throw error;
+  }
+
+  // 雛形にできる作品かを確かめる (#276 / ADR 0058)。
+  const rejection = await checkTemplate(env.DB, input.templateSketchId, null);
+  if (rejection !== null) {
+    return jsonError(
+      400,
+      "invalid_template",
+      TEMPLATE_REJECTION_MESSAGES[rejection]
+    );
   }
 
   const collection = await createCollection(

@@ -47,9 +47,11 @@ import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 import {
   addCollection,
   addOwn,
+  callApi,
   collection,
   createStudioAsHost,
   formsReady,
+  freshLogin,
   inviteUrl,
   joinAsMember,
   memberContext,
@@ -307,6 +309,16 @@ const SHOTS = [
     file: "53-studio-diff.png",
     caption:
       "出した版と最新の差分 (主催だけ — サーバで組んだ行の差分。足した行・消した行を + / - で示す #275)",
+  },
+  {
+    file: "54-studio-template.png",
+    caption:
+      "スタジオページ (メンバー — コレクションの雛形と「この雛形から始める」。作品ページの「派生させる」と同じ流れ #276)",
+  },
+  {
+    file: "55-studio-lineage.png",
+    caption:
+      "雛形からの派生の系譜 (主催だけ — 所属者の派生を孫まで入れ子で並べ、コレクションに出した作品に印 #276)",
   },
 ] as const;
 
@@ -1038,6 +1050,92 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     await page.locator("main").screenshot({
       path: `${OUT}/53-studio-diff.png`,
+    });
+  });
+
+  test("コレクションの雛形と派生の系譜 @shots", async ({ page, browser }) => {
+    // 主催が雛形を配り、メンバー 2 人が派生させる (1 人は友達の派生からさらに派生) (#276)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const id = await createStudioAsHost(page, { title: "後期 演習" });
+    await openEditor(page);
+    await typeIntoEditor(
+      page,
+      "function setup(){ createCanvas(400,400); } function draw(){ background(240); circle(200, 200, 80); }"
+    );
+    const templateId = await saveNewSketch(page, "円の雛形", "public");
+    await page.goto(`/studios/${id}`);
+    await addCollection(page, {
+      title: "第 4 回 円を動かす",
+      description: "雛形から始めて、円を動かしてください。",
+      template: templateId,
+    });
+    const collectionId =
+      (await collection(page, "第 4 回 円を動かす").getAttribute(
+        "data-collection-id"
+      )) ?? "";
+    const invite = await inviteUrl(page);
+
+    /** 押して派生を作り、できた作品の ID を返す。 */
+    const confirmFork = async (target: Page): Promise<string> => {
+      await target.locator("#fork-confirm").click();
+      await target.waitForURL(/\/edit\?sketch=/);
+      return new URL(target.url()).searchParams.get("sketch") ?? "";
+    };
+
+    const contextA = await memberContext(browser);
+    const contextB = await memberContext(browser, freshLogin());
+    try {
+      const memberA = await contextA.newPage();
+      await memberA.setViewportSize({ width: 1280, height: 800 });
+      await joinAsMember(memberA, id, invite);
+      await formsReady(memberA);
+
+      // メンバーが見る、雛形と「この雛形から始める」。
+      const target = collection(memberA, "第 4 回 円を動かす");
+      await target.evaluate((element) =>
+        element.scrollIntoView({ block: "center" })
+      );
+      await settle(memberA);
+      await target.screenshot({ path: `${OUT}/54-studio-template.png` });
+
+      await target.locator("[data-start-template]").click();
+      const forkA = await confirmFork(memberA);
+      await memberA.goto(`/studios/${id}`);
+      await callApi(
+        memberA,
+        "POST",
+        `/api/studios/${id}/collections/${collectionId}/entries`,
+        { sketch: forkA }
+      );
+
+      // もう 1 人は、雛形からと、友達の派生からの 2 つ。
+      const memberB = await contextB.newPage();
+      await joinAsMember(memberB, id, invite);
+      await formsReady(memberB);
+      await collection(memberB, "第 4 回 円を動かす")
+        .locator("[data-start-template]")
+        .click();
+      await confirmFork(memberB);
+      await memberB.goto(`/s/${forkA}`);
+      await expect(
+        memberB.locator(".sketch-actions[data-ready='true']")
+      ).toBeAttached();
+      await memberB.locator("#sketch-fork-button").click();
+      await confirmFork(memberB);
+    } finally {
+      await contextA.close();
+      await contextB.close();
+    }
+
+    await page.goto(`/studios/${id}`);
+    await formsReady(page);
+    await collection(page, "第 4 回 円を動かす")
+      .locator("[data-lineage-link]")
+      .click();
+    await expect(page.locator("[data-lineage-sketch]")).toHaveCount(3);
+    await settle(page);
+    await page.locator("main").screenshot({
+      path: `${OUT}/55-studio-lineage.png`,
     });
   });
 

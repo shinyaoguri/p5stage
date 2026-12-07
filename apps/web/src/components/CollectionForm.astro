@@ -16,9 +16,11 @@ import {
 interface Props {
   /** 編集するコレクション。無ければ作成のフォーム。 */
   collection?: StudioCollection;
+  /** 今の雛形の作品ページの URL (#276)。編集の欄の初期値にする。 */
+  templateUrl?: string;
 }
 
-const { collection } = Astro.props;
+const { collection, templateUrl } = Astro.props;
 ---
 
 <form
@@ -51,6 +53,18 @@ const { collection } = Astro.props;
       name="deadline"
       type="datetime-local"
       data-deadline={collection?.deadlineAt ?? undefined}
+    />
+  </label>
+  <label>
+    <span>
+      雛形 (任意 — メンバーがここから派生させて始める作品のページの URL)
+    </span>
+    <input
+      name="template"
+      inputmode="url"
+      autocomplete="off"
+      placeholder={`${Astro.url.origin}/@login/…`}
+      value={templateUrl ?? ""}
     />
   </label>
   <label class="studio-checkbox">

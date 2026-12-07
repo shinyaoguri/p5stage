@@ -22,6 +22,14 @@ export function studioProgressPath(
   return `${studioPath(studioId)}/collections/${encodeURIComponent(collectionId)}/progress`;
 }
 
+/** コレクションの雛形からの派生の系譜。主催だけ (#276 / ADR 0058)。 */
+export function studioLineagePath(
+  studioId: string,
+  collectionId: string
+): string {
+  return `${studioPath(studioId)}/collections/${encodeURIComponent(collectionId)}/lineage`;
+}
+
 /** 出された作品の 2 つの版の差分。主催だけ (#275 / ADR 0057)。 */
 export function studioDiffPath(
   studioId: string,

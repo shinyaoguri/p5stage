@@ -1,0 +1,199 @@
+---
+/**
+ * コレクションの雛形からの派生の系譜 (#276 / ADR 0058)。**主催だけ**。
+ *
+ * 雛形を根にして、スタジオの所属者が作った派生を孫まで入れ子で並べる。そのコレクションに
+ * 出した作品には印を付ける。所属していない人の派生 (とその下) は並べない — 限定公開の
+ * 作品を所属の外へ出さないため。辿る範囲は `loadCollectionLineage` が決める。
+ *
+ * 主催でなければ (未ログイン・メンバー・非所属者・別のスタジオの ID) 404 を返す
+ * (ADR 0035 の決定 3)。応答は共有キャッシュに載せない (`private, no-store`)。
+ */
+import { env } from "cloudflare:workers";
+
+import LineageList from "../../../../../components/LineageList.astro";
+import SiteLayout from "../../../../../layouts/SiteLayout.astro";
+import { sketchPath, userPath } from "../../../../../lib/sketches/content";
+import { isStudioId } from "../../../../../lib/studios/id";
+import {
+  countLineage,
+  LINEAGE_LIMIT,
+  lineageTree,
+} from "../../../../../lib/studios/lineage";
+import { STUDIOS_PATH, studioPath } from "../../../../../lib/studios/paths";
+import { loadCollectionLineage } from "../../../../../lib/studios/store";
+import { currentSession } from "../../../../../lib/session/context";
+
+export const prerender = false;
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const notFound = (): Response =>
+  new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+
+const id = Astro.params.id ?? "";
+const cid = Astro.params.cid ?? "";
+// 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。
+if (!isStudioId(id) || !isStudioId(cid)) return notFound();
+
+const session = await currentSession(Astro.request, Date.now());
+if (session === null) return notFound();
+
+const lineage = await loadCollectionLineage(env.DB, id, cid, session.user.id);
+if (lineage === null) return notFound();
+
+const { studio, collection, template } = lineage;
+const tree =
+  template === null ? [] : lineageTree(template.sketch.id, lineage.entries);
+const count = countLineage(tree);
+const submitted = lineage.entries.filter((entry) => entry.submitted).length;
+---
+
+<SiteLayout
+  title={`${collection.title} の系譜 | ${studio.title} | p5stage`}
+  noindex={true}
+>
+  <main data-lineage>
+    <p class="breadcrumb">
+      <a href={STUDIOS_PATH}>スタジオ</a>
+      <span aria-hidden="true">/</span>
+      <a href={studioPath(studio.id)}>{studio.title}</a>
+    </p>
+    <h1>{collection.title} の系譜</h1>
+    <p class="meta">
+      <span>派生 {count} 件</span>
+      <span>このコレクションに出した {submitted} 件</span>
+      <span>主催だけが見ています</span>
+    </p>
+    <p class="note">
+      雛形から派生した作品を、孫まで並べます。並べるのはこのスタジオに所属している人の作品だけです。
+    </p>
+
+    {template === null ? (
+      <p class="empty">このコレクションには雛形がありません。</p>
+    ) : (
+      <section class="lineage-root" data-lineage-root={template.sketch.id}>
+        <p class="root-row">
+          <span class="root-label">雛形</span>
+          {template.deleted ? (
+            <span>削除された作品</span>
+          ) : (
+            <>
+              <a
+                class="root-title"
+                href={sketchPath(
+                  template.sketch.ownerLogin,
+                  template.sketch.id
+                )}
+              >
+                {template.sketch.title}
+              </a>
+              <a class="root-owner" href={userPath(template.sketch.ownerLogin)}>
+                @{template.sketch.ownerLogin}
+              </a>
+            </>
+          )}
+          {template.frozen && <span class="mark">凍結</span>}
+        </p>
+        {tree.length === 0 ? (
+          <p class="empty">まだ誰も派生させていません。</p>
+        ) : (
+          <LineageList nodes={tree} />
+        )}
+        {lineage.truncated && (
+          <p class="note">
+            派生が多いので、先頭の {LINEAGE_LIMIT} 件だけを並べています。
+          </p>
+        )}
+      </section>
+    )}
+  </main>
+</SiteLayout>
+
+<style>
+  main {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  .breadcrumb {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0 0 0.5rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .breadcrumb a {
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    overflow-wrap: anywhere;
+  }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    margin: 0.25rem 0 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .note,
+  .empty {
+    margin: 0.75rem 0 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .lineage-root {
+    margin-top: 1.5rem;
+  }
+
+  .root-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: center;
+    margin: 0;
+  }
+
+  .root-label,
+  .root-owner {
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .root-title {
+    color: inherit;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .root-title:hover,
+  .root-owner:hover {
+    color: var(--accent);
+  }
+
+  .mark {
+    display: inline-block;
+    padding: 0 0.375rem;
+    border: 1px solid currentcolor;
+    border-radius: 0.25rem;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+</style>

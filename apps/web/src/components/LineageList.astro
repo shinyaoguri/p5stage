@@ -1,0 +1,96 @@
+---
+/**
+ * 雛形からの派生の系譜を、入れ子のリストで描く (#276 / ADR 0058)。子を自分自身で描く。
+ */
+import type { LineageNode } from "../lib/studios/lineage";
+import type { LineageEntry } from "../lib/studios/store";
+import { sketchPath, userPath } from "../lib/sketches/content";
+import LocalTime from "./LocalTime.astro";
+
+interface Props {
+  nodes: readonly LineageNode<LineageEntry>[];
+}
+
+const { nodes } = Astro.props;
+---
+
+<ul class="lineage-list">
+  {nodes.map(({ item, children }) => (
+    <li data-lineage-sketch={item.sketch.id} data-depth={item.depth}>
+      <div class="lineage-row">
+        <a
+          class="lineage-title"
+          href={sketchPath(item.sketch.ownerLogin, item.sketch.id)}
+        >
+          {item.sketch.title}
+        </a>
+        <a class="lineage-owner" href={userPath(item.sketch.ownerLogin)}>
+          @{item.sketch.ownerLogin}
+        </a>
+        <span class="lineage-time">
+          <LocalTime value={item.sketch.createdAt} /> に派生
+        </span>
+        {item.submitted && (
+          <span class="mark mark-submitted" data-submitted-mark>
+            出した
+          </span>
+        )}
+        {item.sketch.visibility === "unlisted" && (
+          <span class="mark">限定公開</span>
+        )}
+      </div>
+      {children.length > 0 && <Astro.self nodes={children} />}
+    </li>
+  ))}
+</ul>
+
+<style>
+  .lineage-list {
+    display: grid;
+    gap: 0.375rem;
+    margin: 0.375rem 0 0;
+    padding: 0 0 0 1.25rem;
+    border-left: 2px solid color-mix(in srgb, var(--muted) 30%, transparent);
+    list-style: none;
+  }
+
+  .lineage-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: center;
+    font-size: 0.9375rem;
+  }
+
+  .lineage-title {
+    color: inherit;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .lineage-owner,
+  .lineage-time {
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .lineage-title:hover,
+  .lineage-owner:hover {
+    color: var(--accent);
+  }
+
+  .mark {
+    display: inline-block;
+    padding: 0 0.375rem;
+    border: 1px solid currentcolor;
+    border-radius: 0.25rem;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .mark-submitted {
+    color: inherit;
+  }
+</style>

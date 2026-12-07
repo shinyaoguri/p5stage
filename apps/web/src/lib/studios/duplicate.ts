@@ -43,6 +43,8 @@ export interface DuplicatedCollection {
   readonly draft: boolean;
   /** 主催だけが見るか (#273)。複製では形の一部として写す。 */
   readonly hostsOnly: boolean;
+  /** 雛形 (#276)。お題と起点のコードは 1 組なので、複製でも写す。 */
+  readonly templateSketchId: string | null;
 }
 
 /**
@@ -61,5 +63,6 @@ export function duplicateCollections(
       deadlineAt: shiftDeadline(collection.deadlineAt, offset),
       draft: collection.draft,
       hostsOnly: collection.hostsOnly,
+      templateSketchId: collection.templateSketchId,
     }));
 }

@@ -18,16 +18,13 @@ import "../../styles/sketch-actions.css";
 
 import { editorPath } from "../../lib/sketches/content";
 import { isLicense, type License } from "../../lib/sketches/license";
-import { confirmTerms } from "../legal/terms-dialog";
-import { retryAfterTerms } from "../legal/terms-required";
 import {
   DELETE_CONFIRM,
   deleteSketch,
   DeleteSketchError,
 } from "./delete-sketch";
-import { ForkDialog } from "./fork-dialog";
-import { ForkError, forkSketch } from "./fork-sketch";
-import { loadLicenseState } from "./license-change";
+import type { ForkDialog } from "./fork-dialog";
+import { createForkDialog } from "./fork-flow";
 import { LikeButton } from "./like-button";
 import { showViewCount } from "./view-count";
 
@@ -158,14 +155,11 @@ export class SketchActions {
 
   #openForkDialog(own: boolean): void {
     // 作るのは最初に押されたときだけ。閲覧するだけの人に DOM を積まない。
-    this.#forkDialog ??= new ForkDialog((license) => this.#fork(license), {
+    this.#forkDialog ??= createForkDialog({
+      sketchId: this.#sketchId,
       own,
       isPublic: this.#isPublic,
-      parentLicense: this.#license,
-      // 自分の作品から派生させるときの範囲は、元の作品が今変えられる範囲 (系譜を
-      // さかのぼって決まる)。HTML には無いので、持ち主にだけ答える口から引く。今の
-      // ライセンスも一緒に来る (HTML の値は共有キャッシュ越しに古いことがある)。
-      loadOwnState: own ? () => loadLicenseState(this.#sketchId) : undefined,
+      license: this.#license,
     });
     this.#forkDialog.open();
   }
@@ -195,40 +189,5 @@ export class SketchActions {
       );
     });
     return button;
-  }
-
-  /**
-   * フォークして、できた作品をエディタで開く。失敗なら理由を返す (範囲の外として
-   * 断られたときは今の範囲も持つ — ダイアログが選択肢を組み直す)。
-   *
-   * 利用規約への同意が要ると断られたら、同意を尋ねてから一度だけやり直す (#290)。
-   * 同意のダイアログは派生の確認の上に重ねて出る。
-   */
-  async #fork(license: License | null | undefined): Promise<ForkError | null> {
-    return retryAfterTerms(
-      () => this.#tryFork(license),
-      (error) => error?.termsVersion ?? null,
-      confirmTerms
-    );
-  }
-
-  /** フォークを 1 度試す。成功なら null (もう移り始めている)、失敗なら理由。 */
-  async #tryFork(
-    license: License | null | undefined
-  ): Promise<ForkError | null> {
-    try {
-      const id = await forkSketch(this.#sketchId, license);
-      /*
-       * 行き先は作品ページではなくエディタ。
-       *
-       * フォークの次にやることは編集で、作品ページへ送ると `publishRevision` が
-       * 落ちていたときに「まだ保存されていません」だけが見える (中身は Gist にある)。
-       */
-      window.location.href = editorPath(id);
-      return null;
-    } catch (error) {
-      if (error instanceof ForkError) return error;
-      throw error;
-    }
   }
 }

@@ -98,6 +98,11 @@ export interface StudioCollection {
    * 作品と主催のピックだけを見せる。主催が「メンバーに見せる」と false になる。
    */
   readonly hostsOnly: boolean;
+  /**
+   * 雛形の作品 ID (#276 / ADR 0058)。所属者に「この雛形から始める」(派生) を出し、主催は
+   * そこからの派生を系譜で辿る。無ければ null。
+   */
+  readonly templateSketchId: string | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -108,6 +113,11 @@ export interface CollectionInput {
   readonly deadlineAt: number | null;
   readonly draft: boolean;
   readonly hostsOnly: boolean;
+  /**
+   * 雛形の作品 ID (#276 / ADR 0058)。無ければ null。雛形にできるか (`templateRejection`) は
+   * 作品を引ける呼び出し側が見る。
+   */
+  readonly templateSketchId: string | null;
 }
 
 export interface StudioEntry {
