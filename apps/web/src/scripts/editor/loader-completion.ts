@@ -147,12 +147,14 @@ function isStringQuote(char: string | undefined): char is StringQuote {
 }
 
 /**
- * 行の頭からカーソルまでを読んで、開いたままの文字列を探す。
+ * 行の頭からカーソルまでを読んで、開いたままの文字列を探す。無ければ null。
  *
  * 末尾から正規表現で遡ると、`text("loadImage('")` のような**文字列の中の引用符**を
  * 開きと読み違える。頭から順に、文字列・コメントの内外を数えていく。
+ *
+ * 文字列リテラルの型の補完 (string-literal-completion.ts) も同じ判定を使う。
  */
-function findOpenString(
+export function findOpenString(
   before: string
 ): { quote: StringQuote; start: number } | null {
   let open: { quote: StringQuote; start: number } | null = null;

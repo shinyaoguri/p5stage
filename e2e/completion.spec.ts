@@ -1,6 +1,7 @@
 /**
  * p5.js の補完 (Issue #104 / ADR 0021)。型定義から出る API の補完 (段階 1)・
- * 型の診断 (段階 2)・アセット名の補完 (段階 3)・スニペット (Issue #194)・
+ * 型の診断 (段階 2)・アセット名の補完 (段階 3)・文字列リテラルの型の引数の補完
+ * (Issue #221)・スニペット (Issue #194)・
  * 説明文のリファレンスへのリンク (Issue #195) を見る。
  *
  * 型定義を渡せているかは**実ブラウザでしか確かめられない**。Monaco の言語サービスは
@@ -342,6 +343,72 @@ test.describe("アセット名の補完 (Issue #104 の段階 3)", () => {
     await typeIntoEditor(page, 'loadImage("');
     await expect(suggestionNamed(page, "cat.png")).toBeVisible();
     await expect(suggestionNamed(page, "dog.png")).toHaveCount(0);
+  });
+});
+
+/**
+ * 文字列リテラルの型を持つ引数の候補 (Issue #221)。
+ *
+ * いつ訊くか・何を残すかの境界は apps/web/test/string-literal-completion.test.ts が
+ * 見る。ここでしか確かめられないのは、**言語サービスが実際にリテラルの候補を返し、
+ * 引用符だけで面が開くか** — と、Ctrl+Space で TypeScript アダプタの候補と二重に
+ * 並ばないこと (code-editor.ts の配線)。
+ *
+ * 型定義は遅れて届き、引用符で起きるのは打った 1 回きりなので、先に届くのを待つ。
+ */
+test.describe("文字列リテラルの型の引数の補完 (Issue #221)", () => {
+  test("引用符を打った時点で textAlign の候補が出て、選ぶと文字列の中に入る", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await waitForP5Types(page, "sketch.js");
+
+    // Ctrl+Space を押さない。Monaco は引用符を自動で閉じるので、カーソルは
+    // `textAlign("|")` の位置にいる。
+    await typeIntoEditor(page, 'textAlign("');
+    await expect(suggestionNamed(page, "left")).toBeVisible();
+    await expect(suggestionNamed(page, "center")).toBeVisible();
+    await expect(suggestionNamed(page, "right")).toBeVisible();
+
+    await typeIntoEditor(page, 'textAlign("ri');
+    await expect(focusedSuggestion(page)).toContainText("right");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#editor .view-lines")).toContainText(
+      'textAlign("right")'
+    );
+  });
+
+  test("関係の無い文字列では出ない", async ({ page }) => {
+    await openEditor(page);
+    await waitForP5Types(page, "sketch.js");
+
+    // 出る側を先に確かめる。ここが通らないと、下の「出ない」は何も言っていない。
+    await typeIntoEditor(page, 'textAlign("');
+    await expect(suggestionNamed(page, "left")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // 初学者の `text("Hello")` の入力を邪魔しない: 引用符では面が開かない。
+    await typeIntoEditor(page, 'text("');
+    // 出るなら出ているはずの時間を置いてから見る (上の textAlign はすぐ出る)。
+    await page.waitForTimeout(1500);
+    await expect(suggestWidget(page)).toBeHidden();
+
+    // 呼んでもリテラルの候補は無い。
+    await invokeSuggestions(page);
+    await expect(suggestionNamed(page, "left")).toHaveCount(0);
+  });
+
+  test("Ctrl+Space で呼んでも、同じ候補が二重に並ばない", async ({ page }) => {
+    await openEditor(page);
+    await waitForP5Types(page, "sketch.js");
+
+    await typeIntoEditor(page, 'textAlign("');
+    await expect(suggestionNamed(page, "left")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Ctrl+Space では TypeScript アダプタが答える。こちらも答えると 2 件になる。
+    await invokeSuggestions(page);
+    await expect(suggestionNamed(page, "left")).toHaveCount(1);
   });
 });
 
