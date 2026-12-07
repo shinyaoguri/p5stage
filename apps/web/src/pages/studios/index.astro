@@ -1,0 +1,201 @@
+---
+/**
+ * 自分のスタジオの一覧と、スタジオの作成 (#207 / #282、ADR 0035・0043)。
+ *
+ * 主催しているスタジオと参加しているスタジオを分けて並べる。どちらも本人にしか意味が
+ * ないので、引く鍵はセッションの本人だけ (いいねした作品 `/likes` と同じ作り)。
+ * 人ごとに中身が変わるので、どの応答も共有キャッシュに載せない (`private, no-store`)。
+ *
+ * 入口はヘッダーのアカウントメニュー (`site-account.ts`)。
+ */
+import { env } from "cloudflare:workers";
+
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import "../../styles/studio-forms.css";
+import type { Studio } from "../../lib/studios/studio";
+import {
+  STUDIO_DESCRIPTION_MAX_LENGTH,
+  STUDIO_TITLE_MAX_LENGTH,
+} from "../../lib/studios/input";
+import { studioPath } from "../../lib/studios/paths";
+import { listStudiosForUser } from "../../lib/studios/store";
+import { currentSession } from "../../lib/session/context";
+
+export const prerender = false;
+
+// 描く前に決める。ログインしているかどうかで中身が変わるので、未ログインの姿も載せない。
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const session = await currentSession(Astro.request, Date.now());
+
+// 未ログインには何も引かない。ログインの入口はヘッダーにあり、済ませるとここへ戻る。
+if (session === null) {
+  Astro.response.status = 401;
+  Astro.response.statusText = "Unauthorized";
+}
+
+const studios =
+  session === null ? [] : await listStudiosForUser(env.DB, session.user.id);
+const hosting = studios.filter((entry) => entry.role === "host");
+const joined = studios.filter((entry) => entry.role === "member");
+
+const sections: {
+  id: string;
+  heading: string;
+  entries: { studio: Studio }[];
+}[] = [
+  { id: "studios-hosting", heading: "主催しているスタジオ", entries: hosting },
+  { id: "studios-joined", heading: "参加しているスタジオ", entries: joined },
+];
+---
+
+<SiteLayout title="スタジオ | p5stage" noindex={true}>
+  <main>
+    <header class="studios-header">
+      <h1>スタジオ</h1>
+      {session !== null && (
+        <p class="note">
+          スタジオのページは、参加している人にだけ見えます。メンバーは主催から受け取った招待
+          URL で参加します。
+        </p>
+      )}
+    </header>
+
+    {session === null ? (
+      <p class="empty" id="studios-login-required">
+        ログインすると、参加しているスタジオがここに並びます。右上の「ログイン」から進んでください。
+      </p>
+    ) : (
+      <Fragment>
+        {sections.map((section) => (
+          <section class="studio-section" id={section.id}>
+            <h2>{section.heading}</h2>
+            {section.entries.length === 0 ? (
+              <p class="empty">まだありません。</p>
+            ) : (
+              <ul class="studio-list">
+                {section.entries.map((entry) => (
+                  <li>
+                    <a class="studio-link" href={studioPath(entry.studio.id)}>
+                      <span class="studio-title">{entry.studio.title}</span>
+                      {entry.studio.archivedAt !== null && (
+                        <span class="studio-archived">受付終了</span>
+                      )}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ))}
+
+        <section class="studio-section">
+          <h2>スタジオを作る</h2>
+          <form id="studio-create-form" class="studio-form">
+            <label>
+              <span>タイトル</span>
+              <input
+                name="title"
+                required
+                maxlength={STUDIO_TITLE_MAX_LENGTH}
+                placeholder="例: クリエイティブコーディング入門"
+              />
+            </label>
+            <label>
+              <span>説明 (任意)</span>
+              <textarea
+                name="description"
+                rows="4"
+                maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
+                placeholder="例: 2027 前期の授業 / 12/14 開催のワークショップ"
+              />
+            </label>
+            <div class="studio-actions">
+              <button class="studio-button" type="submit">
+                作る
+              </button>
+              <p class="studio-status" data-form-status role="status"></p>
+            </div>
+          </form>
+        </section>
+      </Fragment>
+    )}
+  </main>
+</SiteLayout>
+
+<script>
+  import { startCreateStudioForm } from "../../scripts/studios/studio-forms";
+
+  const form = document.querySelector<HTMLFormElement>("#studio-create-form");
+  if (form) startCreateStudioForm(form);
+</script>
+
+<style>
+  main {
+    max-width: 48rem;
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.25rem;
+  }
+
+  h2 {
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
+  }
+
+  .note {
+    margin: 0.375rem 0 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .studios-header {
+    margin-bottom: 2rem;
+  }
+
+  .studio-section {
+    margin-bottom: 2.5rem;
+  }
+
+  .empty {
+    color: var(--muted);
+  }
+
+  .studio-list {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .studio-link {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: baseline;
+    padding: 0.75rem 1rem;
+    border: 1px solid color-mix(in srgb, var(--muted) 25%, transparent);
+    border-radius: 0.5rem;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .studio-link:hover {
+    border-color: var(--accent);
+  }
+
+  .studio-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .studio-archived {
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+</style>

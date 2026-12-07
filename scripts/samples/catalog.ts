@@ -256,7 +256,7 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     owner: "p5stage-sample-sora",
     title: "アナログ時計",
     description:
-      "hour() / minute() / second() で針を回す。クラスの例題として置いてある。ライセンスは未指定。",
+      "hour() / minute() / second() で針を回す。スタジオの主催のピックとして置いてある。ライセンスは未指定。",
     visibility: "public",
     license: null,
     tags: ["clock", "beginner"],
@@ -282,16 +282,19 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
   },
 ];
 
-/** クラス (教員 1 人・学生 3 人)。招待 URL を踏めば、ログインした自分も学生として入れる。 */
-export const SAMPLE_CLASS = {
+/** スタジオ (主催 1 人・メンバー 3 人)。招待 URL を踏めば、ログインした自分もメンバーとして入れる。 */
+export const SAMPLE_STUDIO = {
+  /**
+   * クラスの頃からの ID。手元の DB ではマイグレーション 0028 がこの行をスタジオへ
+   * 移すので、ID を変えると入れ直しで同じサンプルが 2 つ並ぶ。
+   */
   id: "SampleClass00001",
   owner: "p5stage-sample-sora",
   title: "メディアアート演習 (サンプル)",
-  description: "p5.js で動く絵を作る演習。サンプルのクラスです。",
-  term: "2026 後期",
-  /** 24 文字 (`apps/web/src/lib/classes/id.ts` の `INVITE_TOKEN_LENGTH`)。 */
+  description: "2026 後期\np5.js で動く絵を作る演習。サンプルのスタジオです。",
+  /** 24 文字 (`apps/web/src/lib/studios/id.ts` の `INVITE_TOKEN_LENGTH`)。 */
   inviteToken: "sample-invite-token-0001",
-  students: ["p5stage-sample-hana", "p5stage-sample-ken", "p5stage-sample-mio"],
+  members: ["p5stage-sample-hana", "p5stage-sample-ken", "p5stage-sample-mio"],
   collections: [
     {
       id: "SampleCollect001",
@@ -301,10 +304,10 @@ export const SAMPLE_CLASS = {
       deadlineDaysAgo: 14 as number | null,
       draft: false,
       items: [
-        // 例題は教員が置く。学生の提出は作品の作者が出す。
-        { sketch: "SampleClock00001", kind: "example", daysAgo: 30 },
-        { sketch: "SampleBounce0001", kind: "submission", daysAgo: 12 },
-        { sketch: "SamplePolygons01", kind: "submission", daysAgo: 28 },
+        // ピックは主催が置く。entry は作品の作者が出す。
+        { sketch: "SampleClock00001", kind: "pick", daysAgo: 30 },
+        { sketch: "SampleBounce0001", kind: "entry", daysAgo: 12 },
+        { sketch: "SamplePolygons01", kind: "entry", daysAgo: 28 },
       ],
     },
     {
@@ -314,14 +317,15 @@ export const SAMPLE_CLASS = {
       deadlineDaysAgo: -7,
       draft: false,
       items: [
-        { sketch: "SampleMountains1", kind: "submission", daysAgo: 2 },
-        { sketch: "SampleFlowField1", kind: "submission", daysAgo: 1 },
+        { sketch: "SampleMountains1", kind: "entry", daysAgo: 2 },
+        { sketch: "SampleFlowField1", kind: "entry", daysAgo: 1 },
       ],
     },
     {
       id: "SampleCollect003",
       title: "第 3 回: 操作 (準備中)",
-      description: "マウスやキーで絵を動かす。準備中なので学生には見えない。",
+      description:
+        "マウスやキーで絵を動かす。準備中なのでメンバーには見えない。",
       deadlineDaysAgo: null,
       draft: true,
       items: [],

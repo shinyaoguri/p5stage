@@ -1,0 +1,52 @@
+/**
+ * スタジオ (#207 / #282) の画面の URL。
+ *
+ * サーバ (ページ・API) とブラウザ (フォームのスクリプト・ヘッダーのメニュー) の両方が
+ * 組み立てるので 1 か所に置く。片方だけ変えると、作った直後の遷移先や招待 URL が
+ * 静かに 404 になる。
+ */
+
+/** 自分のスタジオの一覧と作成。中身はセッションの本人で引く (URL に人を持たない)。 */
+export const STUDIOS_PATH = "/studios";
+
+/** スタジオページ。所属者にだけ見せる (ADR 0035 の決定 3 を ADR 0043 が引き継ぐ)。 */
+export function studioPath(studioId: string): string {
+  return `${STUDIOS_PATH}/${encodeURIComponent(studioId)}`;
+}
+
+/** 招待ページ。鍵を知っている人がメンバーとして参加する入口 (ADR 0043 の決定 1)。 */
+export function studioJoinPath(studioId: string, inviteToken: string): string {
+  return `${studioPath(studioId)}/join/${encodeURIComponent(inviteToken)}`;
+}
+
+/**
+ * クラスの頃の URL (`/classes`・`/c/<id>`・`/c/<id>/join/<token>`) を、いまの URL に
+ * 読み替える。当たらない URL は null。
+ *
+ * すでに配られた招待 URL やブックマークを切らないため、旧ルートはミドルウェア
+ * (`middleware.ts`) がここで求めた先へ 301 で転送する (ADR 0043 の決定 1)。
+ * 引数はデコード済みのパス片ではなく、リクエストの
+ * パスそのもの (`URL.pathname`) を受ける。パス片を一度デコードしてから組み立て直すので、
+ * 転送先の書き方は `studioPath` / `studioJoinPath` と必ず揃う。
+ */
+export function legacyClassRedirect(pathname: string): string | null {
+  if (pathname === "/classes" || pathname === "/classes/") return STUDIOS_PATH;
+  const match = /^\/c\/([^/]+)(?:\/join\/([^/]+))?\/?$/.exec(pathname);
+  if (match === null) return null;
+  const studioId = decodeSegment(match[1] ?? "");
+  if (studioId === null) return null;
+  const token = match[2];
+  if (token === undefined) return studioPath(studioId);
+  const inviteToken = decodeSegment(token);
+  if (inviteToken === null) return null;
+  return studioJoinPath(studioId, inviteToken);
+}
+
+/** 壊れたパーセント符号は転送しない (404 のままにする)。 */
+function decodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}

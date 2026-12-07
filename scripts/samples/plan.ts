@@ -12,7 +12,7 @@
 import { trendingScore } from "../../apps/web/src/lib/sketches/trending.ts";
 
 import {
-  SAMPLE_CLASS,
+  SAMPLE_STUDIO,
   SAMPLE_SKETCHES,
   SAMPLE_USERS,
   type SampleSketch,
@@ -278,60 +278,60 @@ VALUES (${text(sketch.id)}, ${text(date)}, ${views});`
  WHERE id IN (${SAMPLE_SKETCH_IDS});`
   );
 
-  lines.push(...classSql(now));
+  lines.push(...studioSql(now));
   return `${lines.join("\n\n")}\n`;
 }
 
-function classSql(now: number): string[] {
-  const klass = SAMPLE_CLASS;
-  const teacher = userId(klass.owner);
+function studioSql(now: number): string[] {
+  const studio = SAMPLE_STUDIO;
+  const host = userId(studio.owner);
   const lines: string[] = [
-    `INSERT INTO classes
-  (id, owner_id, title, description, term, invite_token, archived_at, created_at, updated_at)
-VALUES (${text(klass.id)}, ${teacher}, ${text(klass.title)}, ${text(klass.description)},
-        ${text(klass.term)}, ${text(klass.inviteToken)}, NULL, ${now - 60 * DAY_MS}, ${now})
+    `INSERT INTO studios
+  (id, owner_id, title, description, invite_token, archived_at, created_at, updated_at)
+VALUES (${text(studio.id)}, ${host}, ${text(studio.title)}, ${text(studio.description)},
+        ${text(studio.inviteToken)}, NULL, ${now - 60 * DAY_MS}, ${now})
 ON CONFLICT(id) DO UPDATE SET
   owner_id = excluded.owner_id, title = excluded.title,
-  description = excluded.description, term = excluded.term,
+  description = excluded.description,
   invite_token = excluded.invite_token, archived_at = NULL;`,
     // 所属。サンプルの人の分だけ入れ直す (招待 URL から入った手元の自分は残す)。
-    `DELETE FROM class_members
- WHERE class_id = ${text(klass.id)} AND user_id IN (${SAMPLE_USER_IDS});`,
-    `INSERT INTO class_members (class_id, user_id, role, joined_at)
-VALUES (${text(klass.id)}, ${teacher}, 'teacher', ${now - 60 * DAY_MS});`,
+    `DELETE FROM studio_members
+ WHERE studio_id = ${text(studio.id)} AND user_id IN (${SAMPLE_USER_IDS});`,
+    `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
+VALUES (${text(studio.id)}, ${host}, 'host', ${now - 60 * DAY_MS});`,
   ];
-  for (const login of klass.students) {
+  for (const login of studio.members) {
     lines.push(
-      `INSERT INTO class_members (class_id, user_id, role, joined_at)
-VALUES (${text(klass.id)}, ${userId(login)}, 'student', ${now - 55 * DAY_MS});`
+      `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
+VALUES (${text(studio.id)}, ${userId(login)}, 'member', ${now - 55 * DAY_MS});`
     );
   }
 
-  klass.collections.forEach((collection, position) => {
+  studio.collections.forEach((collection, position) => {
     const deadline =
       collection.deadlineDaysAgo === null
         ? null
         : now - collection.deadlineDaysAgo * DAY_MS;
     lines.push(
-      `INSERT INTO class_collections
-  (id, class_id, title, description, position, deadline_at, draft, created_at, updated_at)
-VALUES (${text(collection.id)}, ${text(klass.id)}, ${text(collection.title)},
+      `INSERT INTO studio_collections
+  (id, studio_id, title, description, position, deadline_at, draft, created_at, updated_at)
+VALUES (${text(collection.id)}, ${text(studio.id)}, ${text(collection.title)},
         ${text(collection.description)}, ${position}, ${num(deadline)},
         ${collection.draft ? 1 : 0}, ${now - 50 * DAY_MS}, ${now})
 ON CONFLICT(id) DO UPDATE SET
-  class_id = excluded.class_id, title = excluded.title,
+  studio_id = excluded.studio_id, title = excluded.title,
   description = excluded.description, position = excluded.position,
   deadline_at = excluded.deadline_at, draft = excluded.draft;`,
-      `DELETE FROM class_submissions
- WHERE collection_id = ${text(collection.id)} AND submitted_by IN (${SAMPLE_USER_IDS});`
+      `DELETE FROM studio_entries
+ WHERE collection_id = ${text(collection.id)} AND added_by IN (${SAMPLE_USER_IDS});`
     );
     for (const item of collection.items) {
       const sketch = sketchById(item.sketch);
-      // 例題は教員が置き、提出は作品の作者が出す。
-      const by = item.kind === "example" ? teacher : userId(sketch.owner);
+      // ピックは主催が置き、entry は作品の作者が出す。
+      const by = item.kind === "pick" ? host : userId(sketch.owner);
       lines.push(
-        `INSERT INTO class_submissions
-  (collection_id, sketch_id, submitted_by, submitted_at, submitted_revision, kind)
+        `INSERT INTO studio_entries
+  (collection_id, sketch_id, added_by, added_at, added_revision, kind)
 VALUES (${text(collection.id)}, ${text(sketch.id)}, ${by},
         ${daysAgo(now, item.daysAgo)},
         ${text(sampleRevision(sketch, sketch.versions.length))}, ${text(item.kind)});`

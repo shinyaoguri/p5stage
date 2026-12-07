@@ -1,0 +1,164 @@
+---
+/**
+ * 招待ページ (#207 / #282、ADR 0035 の決定 5・ADR 0043)。招待 URL を受け取った人の入口。
+ *
+ * - 鍵が合わない (作り直しで古くなったものも) → 404。鍵の当て推量に手掛かりを与えない
+ * - 既に所属している → そのスタジオのページへ送る
+ * - 未ログイン → 同意ダイアログ (要件 3.6) を挟んでログインし、ここへ戻る (`next` — #210)
+ * - ログイン済み → 「参加する」を押すとメンバーとして所属する
+ * - 受付を閉じたスタジオ → 新しくは参加できないと伝える
+ *
+ * 鍵を知っている人はどのみち参加できるので、参加の前に出すのはタイトル・
+ * 作った人だけ。URL に鍵が入るので、応答は共有キャッシュに載せず、検索にも載せない。
+ */
+import { env } from "cloudflare:workers";
+
+import SiteLayout from "../../../../layouts/SiteLayout.astro";
+import { isStudioId, isInviteToken } from "../../../../lib/studios/id";
+import { studioPath } from "../../../../lib/studios/paths";
+import {
+  getInviteTarget,
+  getMembershipRole,
+} from "../../../../lib/studios/store";
+import { currentSession } from "../../../../lib/session/context";
+import "../../../../styles/studio-forms.css";
+
+export const prerender = false;
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const notFound = (): Response =>
+  new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+
+const id = Astro.params.id ?? "";
+const token = Astro.params.token ?? "";
+// 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。
+if (!isStudioId(id) || !isInviteToken(token)) return notFound();
+
+const target = await getInviteTarget(env.DB, id, token);
+if (target === null) return notFound();
+
+const session = await currentSession(Astro.request, Date.now());
+const role =
+  session === null
+    ? null
+    : await getMembershipRole(env.DB, id, session.user.id);
+
+// 既に所属している人 (自分のスタジオの招待 URL を試しに開いた主催も) は中へ送る。
+if (role !== null) {
+  return new Response(null, {
+    status: 303,
+    headers: {
+      Location: studioPath(id),
+      "Cache-Control": "private, no-store",
+    },
+  });
+}
+
+const studio = target.studio;
+const archived = studio.archivedAt !== null;
+---
+
+<SiteLayout title={`${studio.title} に参加 | p5stage`} noindex={true}>
+  <main data-join data-studio-id={studio.id} data-invite-token={token}>
+    <p class="eyebrow">スタジオへの招待</p>
+    <h1 id="join-studio-title">{studio.title}</h1>
+    <p class="join-meta">
+      <span>主催: {target.ownerLogin}</span>
+    </p>
+
+    {archived ? (
+      <p class="join-note" id="join-archived">
+        このスタジオは受付を閉じているため、新しく参加できません。
+      </p>
+    ) : session === null ? (
+      <Fragment>
+        <p class="join-note">
+          参加するには GitHub
+          アカウントでログインしてください。作品はあなた自身の Gist
+          に保存されます。ログインが済むと、このページに戻ってきます。
+        </p>
+        <div class="studio-actions">
+          <button class="studio-button" type="button" id="join-login">
+            ログインして参加する
+          </button>
+        </div>
+      </Fragment>
+    ) : (
+      <Fragment>
+        <p class="join-note">
+          {session.user.login}{" "}
+          として、メンバーで参加します。参加すると、スタジオの主催とメンバーにあなたの
+          GitHub のユーザー名が見えます。
+        </p>
+        <div class="studio-actions">
+          <button class="studio-button" type="button" id="join-button">
+            参加する
+          </button>
+          <p class="studio-status" data-form-status role="status"></p>
+        </div>
+      </Fragment>
+    )}
+  </main>
+</SiteLayout>
+
+<script>
+  import { buildConsentDialog } from "../../../../scripts/auth/consent-dialog";
+  import { startJoinButton } from "../../../../scripts/studios/studio-forms";
+
+  const root = document.querySelector<HTMLElement>("main[data-join]");
+  const studioId = root?.dataset.studioId ?? "";
+  const token = root?.dataset.inviteToken ?? "";
+
+  const join = document.querySelector<HTMLButtonElement>("#join-button");
+  if (join && studioId !== "" && token !== "") {
+    startJoinButton(join, studioId, token);
+  }
+
+  // 未ログイン: ヘッダーの「ログイン」と同じ同意ダイアログを開く。戻り先は
+  // 押した時点のこのページ (consent-dialog.ts)。
+  const login = document.querySelector<HTMLButtonElement>("#join-login");
+  if (login) {
+    const consent = buildConsentDialog();
+    // ヘッダーのログイン欄も同じダイアログを作る。id が重ならないよう付け替える。
+    consent.id = "join-login-consent";
+    document.body.appendChild(consent);
+    login.addEventListener("click", () => consent.showModal());
+  }
+</script>
+
+<style>
+  main {
+    max-width: 36rem;
+    margin: 0 auto;
+    padding: 3rem var(--page-gutter) 4rem;
+  }
+
+  .eyebrow {
+    margin: 0 0 0.25rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    overflow-wrap: anywhere;
+  }
+
+  .join-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    margin: 0.25rem 0 1.5rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .join-note {
+    margin: 0 0 1rem;
+  }
+</style>

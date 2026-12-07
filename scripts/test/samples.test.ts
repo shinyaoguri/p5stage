@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { DEFAULT_SKETCH_FILES, validateSketchFiles } from "@p5stage/shared";
 import { describe, expect, it } from "vitest";
 
-import { isClassId, isInviteToken } from "../../apps/web/src/lib/classes/id";
+import { isInviteToken, isStudioId } from "../../apps/web/src/lib/studios/id";
 import { isGistId } from "../../apps/web/src/lib/sketches/gist-ref";
 import { isSketchId } from "../../apps/web/src/lib/sketches/id";
 import {
@@ -21,7 +21,7 @@ import {
 } from "../../apps/web/src/lib/sketches/license";
 import { parseTags } from "../../apps/web/src/lib/sketches/tags";
 import {
-  SAMPLE_CLASS,
+  SAMPLE_STUDIO,
   SAMPLE_SKETCHES,
   SAMPLE_USERS,
 } from "../samples/catalog";
@@ -143,12 +143,12 @@ describe("サンプルの定義", () => {
     expect(SAMPLE_SKETCHES.some((s) => s.license === null)).toBe(true);
   });
 
-  it("クラスの ID・招待トークンが本物と同じ形で、提出は定義にある作品", () => {
-    expect(isClassId(SAMPLE_CLASS.id)).toBe(true);
-    expect(isInviteToken(SAMPLE_CLASS.inviteToken)).toBe(true);
+  it("スタジオの ID・招待トークンが本物と同じ形で、出した作品は定義にある作品", () => {
+    expect(isStudioId(SAMPLE_STUDIO.id)).toBe(true);
+    expect(isInviteToken(SAMPLE_STUDIO.inviteToken)).toBe(true);
     const ids = new Set(SAMPLE_SKETCHES.map((s) => s.id));
-    for (const collection of SAMPLE_CLASS.collections) {
-      expect(isClassId(collection.id), collection.id).toBe(true);
+    for (const collection of SAMPLE_STUDIO.collections) {
+      expect(isStudioId(collection.id), collection.id).toBe(true);
       for (const item of collection.items) {
         expect(ids.has(item.sketch), item.sketch).toBe(true);
       }
@@ -203,9 +203,9 @@ describe("sampleSql", () => {
 
   it("作品と利用者は消さずに上書きする (手元の自分のいいねを外部キーで詰まらせない)", () => {
     const sql = sampleSql(NOW, new Set());
-    expect(sql).not.toMatch(/DELETE FROM (sketches|users|classes)\b/);
+    expect(sql).not.toMatch(/DELETE FROM (sketches|users|studios)\b/);
     expect(sql).not.toMatch(
-      /INSERT OR REPLACE INTO (sketches|users|classes)\b/
+      /INSERT OR REPLACE INTO (sketches|users|studios)\b/
     );
   });
 });

@@ -1,0 +1,741 @@
+/**
+ * スタジオ (#207 / #282) の読み書き (D1)。表は `migrations/0028_studios.sql`。
+ *
+ * 書き方は `lib/sketches/store.ts` に倣う。**更新系は権限を SQL の条件に含める** —
+ * 「引いてから呼び出し側で立場を比べる」形にすると、比べ忘れた口が 1 つでもあれば
+ * 他人のスタジオを書き換えられてしまう。主催だけの操作は `studio_members` に host の
+ * 行があることを、作品を出すことは所属していて受付を閉じていないことを、文の中で確かめる。
+ * 何を誰に許すかの規則そのものは `access.ts` が正本で、ここの条件はその守りの最後の線。
+ *
+ * 「見つからない」と「権限が無い」は区別せず false / null を返す。区別すると、
+ * 非所属者がスタジオの存在を ID から確かめられてしまう。
+ */
+
+import {
+  SKETCH_COLUMNS,
+  type SketchWithOwnerRow,
+  toSketchWithOwner,
+} from "../sketches/store";
+import type { SketchWithOwner } from "../sketches/sketch";
+import { isAfterDeadline, visibleCollections } from "./access";
+import { generateInviteToken, generateStudioId } from "./id";
+import type {
+  CollectionInput,
+  EntryKind,
+  Studio,
+  StudioCollection,
+  StudioEntry,
+  StudioInput,
+  StudioMember,
+  StudioRole,
+} from "./studio";
+
+interface StudioRow {
+  readonly id: string;
+  readonly owner_id: number;
+  readonly title: string;
+  readonly description: string;
+  readonly archived_at: number | null;
+  readonly created_at: number;
+  readonly updated_at: number;
+}
+
+interface CollectionRow {
+  readonly id: string;
+  readonly studio_id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly position: number;
+  readonly deadline_at: number | null;
+  readonly draft: number;
+  readonly created_at: number;
+  readonly updated_at: number;
+}
+
+interface MemberRow {
+  readonly user_id: number;
+  readonly login: string;
+  readonly avatar_url: string | null;
+  readonly role: string;
+  readonly joined_at: number;
+}
+
+interface EntryRow extends SketchWithOwnerRow {
+  readonly entry_collection_id: string;
+  readonly entry_added_by: number;
+  readonly entry_added_at: number;
+  readonly entry_added_revision: string;
+  readonly entry_kind: string;
+}
+
+/** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
+const STUDIO_COLUMNS =
+  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.created_at, st.updated_at";
+
+const COLLECTION_COLUMNS =
+  "id, studio_id, title, description, position, deadline_at, draft, created_at, updated_at";
+
+/**
+ * 「? の利用者が ? のスタジオの主催である」。bind は (studioId, userId) の順。
+ * 主催だけの更新系はどれもこれを WHERE に入れる。
+ */
+const IS_HOST = `EXISTS (
+  SELECT 1 FROM studio_members hm
+   WHERE hm.studio_id = ? AND hm.user_id = ? AND hm.role = 'host')`;
+
+function toStudio(row: StudioRow): Studio {
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    title: row.title,
+    description: row.description,
+    archivedAt: row.archived_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function toCollection(row: CollectionRow): StudioCollection {
+  return {
+    id: row.id,
+    studioId: row.studio_id,
+    title: row.title,
+    description: row.description,
+    position: row.position,
+    deadlineAt: row.deadline_at,
+    draft: row.draft === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function toMember(row: MemberRow): StudioMember {
+  return {
+    userId: row.user_id,
+    login: row.login,
+    avatarUrl: row.avatar_url,
+    // CHECK 制約が値を縛っているので、ここでの絞り込みは型を合わせるためだけ。
+    role: row.role as StudioRole,
+    joinedAt: row.joined_at,
+  };
+}
+
+// --- スタジオと所属 ---------------------------------------------------------
+
+/**
+ * スタジオを作る。作った人は host として所属する。
+ *
+ * 2 文を 1 度の `batch()` (トランザクション) にまとめる。途中で落ちて
+ * **主催のいないスタジオ**が残ると、誰も管理できない器になる。
+ */
+export async function createStudio(
+  db: D1Database,
+  ownerId: number,
+  input: StudioInput,
+  now: number
+): Promise<{ readonly studio: Studio; readonly inviteToken: string }> {
+  const id = generateStudioId();
+  const inviteToken = generateInviteToken();
+
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO studios
+           (id, owner_id, title, description, invite_token, archived_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`
+      )
+      .bind(id, ownerId, input.title, input.description, inviteToken, now, now),
+    db
+      .prepare(
+        `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
+         VALUES (?, ?, 'host', ?)`
+      )
+      .bind(id, ownerId, now),
+  ]);
+
+  return {
+    studio: {
+      id,
+      ownerId,
+      title: input.title,
+      description: input.description,
+      archivedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    },
+    inviteToken,
+  };
+}
+
+/** そのスタジオでの立場。所属していなければ (未ログインも) null。 */
+export async function getMembershipRole(
+  db: D1Database,
+  studioId: string,
+  userId: number | null
+): Promise<StudioRole | null> {
+  if (userId === null) return null;
+  const row = await db
+    .prepare(
+      `SELECT role FROM studio_members WHERE studio_id = ? AND user_id = ?`
+    )
+    .bind(studioId, userId)
+    .first<{ role: string }>();
+
+  return row === null ? null : (row.role as StudioRole);
+}
+
+/** 招待ページ (`/studios/[id]/join/[token]`) に出す、参加先のスタジオ。 */
+export interface InviteTarget {
+  readonly studio: Studio;
+  /** 作った人の login。「誰の集まりか」を参加の前に確かめられるように出す。 */
+  readonly ownerLogin: string;
+}
+
+/**
+ * 招待の鍵が合うスタジオを引く。合わなければ (再発行で古くなった鍵も) null。
+ *
+ * 参加はさせない (`joinByInviteToken` の役目)。鍵を知っている人は参加できるので、
+ * 見せるのはその人がどのみち見られるものの一部 — タイトル・作った人だけ。
+ */
+export async function getInviteTarget(
+  db: D1Database,
+  studioId: string,
+  inviteToken: string
+): Promise<InviteTarget | null> {
+  const row = await db
+    .prepare(
+      `SELECT ${STUDIO_COLUMNS}, u.login AS owner_login
+         FROM studios st
+         JOIN users u ON u.id = st.owner_id
+        WHERE st.id = ? AND st.invite_token = ?`
+    )
+    .bind(studioId, inviteToken)
+    .first<StudioRow & { owner_login: string }>();
+
+  return row === null
+    ? null
+    : { studio: toStudio(row), ownerLogin: row.owner_login };
+}
+
+/**
+ * 招待 URL からメンバーとして参加する。参加後の立場を返し、鍵が合わなければ null。
+ *
+ * 何度踏んでも行は増えない (`ON CONFLICT DO NOTHING`)。既に主催なら主催のまま —
+ * 自分のスタジオの招待 URL を試しに開いた主催をメンバーに格下げしない。
+ * 受付を閉じたスタジオには新しく参加させない (既に所属していれば立場をそのまま返す)。
+ */
+export async function joinByInviteToken(
+  db: D1Database,
+  studioId: string,
+  inviteToken: string,
+  userId: number,
+  now: number
+): Promise<StudioRole | null> {
+  const [, result] = await db.batch<{ role: string }>([
+    db
+      .prepare(
+        `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
+           SELECT id, ?, 'member', ? FROM studios
+            WHERE id = ? AND invite_token = ? AND archived_at IS NULL
+         ON CONFLICT (studio_id, user_id) DO NOTHING`
+      )
+      .bind(userId, now, studioId, inviteToken),
+    db
+      .prepare(
+        `SELECT m.role FROM studio_members m
+           JOIN studios st ON st.id = m.studio_id
+          WHERE st.id = ? AND st.invite_token = ? AND m.user_id = ?`
+      )
+      .bind(studioId, inviteToken, userId),
+  ]);
+
+  const row = result?.results[0];
+  return row === undefined ? null : (row.role as StudioRole);
+}
+
+/**
+ * 招待 URL を作り直す。旧 URL はその場で効かなくなる。主催でなければ null。
+ *
+ * 既に参加したメンバーはそのまま残る (URL が漏れたときに締め出すのは参加済みでない人)。
+ */
+export async function regenerateInviteToken(
+  db: D1Database,
+  studioId: string,
+  hostId: number,
+  now: number
+): Promise<string | null> {
+  const inviteToken = generateInviteToken();
+  const result = await db
+    .prepare(
+      `UPDATE studios SET invite_token = ?, updated_at = ?
+        WHERE id = ? AND ${IS_HOST}`
+    )
+    .bind(inviteToken, now, studioId, studioId, hostId)
+    .run();
+
+  return result.meta.changes > 0 ? inviteToken : null;
+}
+
+/** タイトル・説明を書き換える。主催でなければ何も起きず false。 */
+export async function updateStudio(
+  db: D1Database,
+  studioId: string,
+  hostId: number,
+  input: StudioInput,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studios SET title = ?, description = ?, updated_at = ?
+        WHERE id = ? AND ${IS_HOST}`
+    )
+    .bind(input.title, input.description, now, studioId, studioId, hostId)
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/** 受付を閉じる / 開け直す。主催でなければ何も起きず false。 */
+export async function setStudioArchived(
+  db: D1Database,
+  studioId: string,
+  hostId: number,
+  archived: boolean,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studios SET archived_at = ?, updated_at = ?
+        WHERE id = ? AND ${IS_HOST}`
+    )
+    .bind(archived ? now : null, now, studioId, studioId, hostId)
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/** 自分が所属するスタジオを、参加した新しい順に (`/studios`)。 */
+export async function listStudiosForUser(
+  db: D1Database,
+  userId: number
+): Promise<{ readonly studio: Studio; readonly role: StudioRole }[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${STUDIO_COLUMNS}, m.role AS role
+         FROM studio_members m
+         JOIN studios st ON st.id = m.studio_id
+        WHERE m.user_id = ?
+        ORDER BY m.joined_at DESC, st.id DESC`
+    )
+    .bind(userId)
+    .all<StudioRow & { role: string }>();
+
+  return results.map((row) => ({
+    studio: toStudio(row),
+    role: row.role as StudioRole,
+  }));
+}
+
+// --- コレクション -----------------------------------------------------------
+
+/**
+ * コレクションを末尾に足す。主催でなければ null。
+ *
+ * 末尾の位置は同じ文の中で求める。引いてから足す 2 手にすると、2 つの画面から同時に
+ * 足したときに位置が重なる。
+ */
+export async function createCollection(
+  db: D1Database,
+  studioId: string,
+  hostId: number,
+  input: CollectionInput,
+  now: number
+): Promise<StudioCollection | null> {
+  const row = await db
+    .prepare(
+      `INSERT INTO studio_collections
+         (id, studio_id, title, description, position, deadline_at, draft, created_at, updated_at)
+       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?
+         FROM (SELECT COALESCE(MAX(position) + 1, 0) AS next
+                 FROM studio_collections WHERE studio_id = ?)
+        WHERE ${IS_HOST}
+       RETURNING ${COLLECTION_COLUMNS}`
+    )
+    .bind(
+      generateStudioId(),
+      studioId,
+      input.title,
+      input.description,
+      input.deadlineAt,
+      input.draft ? 1 : 0,
+      now,
+      now,
+      studioId,
+      studioId,
+      hostId
+    )
+    .first<CollectionRow>();
+
+  return row === null ? null : toCollection(row);
+}
+
+/**
+ * コレクションを書き換える。主催でなければ (そのスタジオのコレクションでなければ)
+ * 何も起きず false。
+ */
+export async function updateCollection(
+  db: D1Database,
+  studioId: string,
+  collectionId: string,
+  hostId: number,
+  input: CollectionInput,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studio_collections
+          SET title = ?, description = ?, deadline_at = ?, draft = ?, updated_at = ?
+        WHERE id = ? AND studio_id = ? AND ${IS_HOST}`
+    )
+    .bind(
+      input.title,
+      input.description,
+      input.deadlineAt,
+      input.draft ? 1 : 0,
+      now,
+      collectionId,
+      studioId,
+      studioId,
+      hostId
+    )
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/**
+ * 並べ替える。`orderedIds` の順に position を 0 から振り直す。主催でなければ false。
+ *
+ * そのスタジオのコレクションでない ID は何も動かさない (`studio_id` を条件に含める)。
+ * 1 度の `batch()` にまとめ、途中で落ちて位置が半端に重なる状態を残さない。
+ */
+export async function reorderCollections(
+  db: D1Database,
+  studioId: string,
+  hostId: number,
+  orderedIds: readonly string[],
+  now: number
+): Promise<boolean> {
+  const role = await getMembershipRole(db, studioId, hostId);
+  if (role !== "host") return false;
+
+  await db.batch(
+    orderedIds.map((id, index) =>
+      db
+        .prepare(
+          `UPDATE studio_collections SET position = ?, updated_at = ?
+            WHERE id = ? AND studio_id = ? AND ${IS_HOST}`
+        )
+        .bind(index, now, id, studioId, studioId, hostId)
+    )
+  );
+  return true;
+}
+
+/**
+ * コレクションを消す。中に出された作品の行も一緒に消える (作品そのものは消えない)。
+ * 主催でなければ (そのスタジオのコレクションでなければ) 何も起きず false。
+ *
+ * 出された作品の行を先に消す。外部キーの参照元が残ったまま親を消さないため。
+ */
+export async function deleteCollection(
+  db: D1Database,
+  studioId: string,
+  collectionId: string,
+  hostId: number
+): Promise<boolean> {
+  const ownedCollection = `SELECT c.id FROM studio_collections c
+      JOIN studio_members hm ON hm.studio_id = c.studio_id
+     WHERE c.id = ? AND c.studio_id = ? AND hm.user_id = ? AND hm.role = 'host'`;
+
+  const results = await db.batch([
+    db
+      .prepare(
+        `DELETE FROM studio_entries WHERE collection_id IN (${ownedCollection})`
+      )
+      .bind(collectionId, studioId, hostId),
+    db
+      .prepare(
+        `DELETE FROM studio_collections WHERE id IN (${ownedCollection})`
+      )
+      .bind(collectionId, studioId, hostId),
+  ]);
+
+  return (results[1]?.meta.changes ?? 0) > 0;
+}
+
+// --- 作品を出す ---------------------------------------------------------------
+
+/** 作品を出せるかの判定 (`access.ts` の `canAddEntry`) に要る、出し先の状態と自分の立場。 */
+export interface EntryContext {
+  readonly studioId: string;
+  readonly role: StudioRole;
+  readonly studioArchivedAt: number | null;
+  readonly collectionDraft: boolean;
+  readonly deadlineAt: number | null;
+}
+
+/** 出し先を引く。所属していなければ (コレクションが無いのと同じく) null。 */
+export async function getEntryContext(
+  db: D1Database,
+  collectionId: string,
+  userId: number
+): Promise<EntryContext | null> {
+  const row = await db
+    .prepare(
+      `SELECT c.studio_id, m.role, st.archived_at, c.draft, c.deadline_at
+         FROM studio_collections c
+         JOIN studios st ON st.id = c.studio_id
+         JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
+        WHERE c.id = ?`
+    )
+    .bind(userId, collectionId)
+    .first<{
+      studio_id: string;
+      role: string;
+      archived_at: number | null;
+      draft: number;
+      deadline_at: number | null;
+    }>();
+
+  if (row === null) return null;
+  return {
+    studioId: row.studio_id,
+    role: row.role as StudioRole,
+    studioArchivedAt: row.archived_at,
+    collectionDraft: row.draft === 1,
+    deadlineAt: row.deadline_at,
+  };
+}
+
+export interface EntryInput {
+  readonly collectionId: string;
+  readonly sketchId: string;
+  readonly addedBy: number;
+  /** 出す版 (`sketches.current_revision`)。 */
+  readonly revision: string;
+  readonly kind: EntryKind;
+}
+
+/**
+ * 作品を出す / 出し直す。書けたら true。
+ *
+ * 呼び出し側は先に `canAddEntry` で許すか・何として置くかを決めておく。ここでは守りの
+ * 最後の線として、出す人が所属していること・受付を閉じていないこと・準備中の
+ * コレクションなら主催であることを文の中で確かめる。
+ *
+ * 出し直しは時刻と版の上書き (締切後の出し直しは締切後になる)。**種類が違う置き直しは
+ * しない** — メンバーが出した作品を主催がピックとして置き直すと、出した記録 (時刻・
+ * 締切後の印) がピックに化けて消えるため。種類が食い違えば false を返し、呼び出し側が断る。
+ */
+export async function upsertEntry(
+  db: D1Database,
+  input: EntryInput,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `INSERT INTO studio_entries
+         (collection_id, sketch_id, added_by, added_at, added_revision, kind)
+       SELECT c.id, ?, ?, ?, ?, ?
+         FROM studio_collections c
+         JOIN studios st ON st.id = c.studio_id
+         JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
+        WHERE c.id = ? AND st.archived_at IS NULL
+          AND (c.draft = 0 OR m.role = 'host')
+       ON CONFLICT (collection_id, sketch_id) DO UPDATE
+          SET added_by = excluded.added_by,
+              added_at = excluded.added_at,
+              added_revision = excluded.added_revision
+        WHERE studio_entries.kind = excluded.kind`
+    )
+    .bind(
+      input.sketchId,
+      input.addedBy,
+      now,
+      input.revision,
+      input.kind,
+      input.addedBy,
+      input.collectionId
+    )
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/**
+ * 出した作品を外す。外せたら true。
+ *
+ * 規則は `access.ts` の `canWithdraw` と同じ: 所属していて受付を閉じていないこと、
+ * メンバーは自分が出したものだけ、主催は誰のものでも。
+ */
+export async function deleteEntry(
+  db: D1Database,
+  collectionId: string,
+  sketchId: string,
+  actorId: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `DELETE FROM studio_entries
+        WHERE collection_id = ? AND sketch_id = ?
+          AND EXISTS (
+            SELECT 1 FROM studio_collections c
+              JOIN studios st ON st.id = c.studio_id
+              JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
+             WHERE c.id = studio_entries.collection_id
+               AND st.archived_at IS NULL
+               AND (m.role = 'host' OR studio_entries.added_by = ?))`
+    )
+    .bind(collectionId, sketchId, actorId, actorId)
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+// --- スタジオページ -----------------------------------------------------------
+
+/** 出された作品 1 件と、並べるための作品。 */
+export interface StudioPageEntry {
+  readonly entry: StudioEntry;
+  readonly sketch: SketchWithOwner;
+  /** 締切の後に出されたか (`isAfterDeadline`)。pick には付けない。 */
+  readonly afterDeadline: boolean;
+}
+
+export interface StudioPageCollection {
+  readonly collection: StudioCollection;
+  /** 主催のピックを先に、その後は出された古い順。 */
+  readonly entries: readonly StudioPageEntry[];
+}
+
+/** スタジオページ (`/studios/[id]`) に要るものを一括で。 */
+export interface StudioPage {
+  readonly studio: Studio;
+  readonly role: StudioRole;
+  /** 招待 URL の鍵。主催にだけ返し、メンバーには null。 */
+  readonly inviteToken: string | null;
+  /** 主催が先、その後は参加の古い順。 */
+  readonly members: readonly StudioMember[];
+  /** その立場に見えるコレクションだけ (`visibleCollections`)。 */
+  readonly collections: readonly StudioPageCollection[];
+}
+
+/**
+ * スタジオページを読む。所属していなければ (未ログインも) null — 呼び出し側は 404 に倒す。
+ *
+ * 立場を確かめてから中身を読む。中身の 3 つの問い合わせは 1 度の `batch()` で送る。
+ * 準備中のコレクションと、その中に出された作品は主催にしか返さない。削除した作品
+ * (墓石 — ADR 0026) は一覧に出さない。
+ */
+export async function loadStudioPage(
+  db: D1Database,
+  studioId: string,
+  viewerId: number | null
+): Promise<StudioPage | null> {
+  if (viewerId === null) return null;
+
+  const head = await db
+    .prepare(
+      `SELECT ${STUDIO_COLUMNS}, st.invite_token, m.role AS role
+         FROM studios st
+         JOIN studio_members m ON m.studio_id = st.id AND m.user_id = ?
+        WHERE st.id = ?`
+    )
+    .bind(viewerId, studioId)
+    .first<StudioRow & { invite_token: string; role: string }>();
+
+  if (head === null) return null;
+  const role = head.role as StudioRole;
+
+  const [members, collections, entries] = await db.batch<unknown>([
+    db
+      .prepare(
+        `SELECT m.user_id, u.login, u.avatar_url, m.role, m.joined_at
+           FROM studio_members m
+           JOIN users u ON u.id = m.user_id
+          WHERE m.studio_id = ?
+          ORDER BY m.role = 'host' DESC, m.joined_at, m.user_id`
+      )
+      .bind(studioId),
+    db
+      .prepare(
+        `SELECT ${COLLECTION_COLUMNS} FROM studio_collections
+          WHERE studio_id = ?
+          ORDER BY position, created_at, id`
+      )
+      .bind(studioId),
+    db
+      .prepare(
+        `SELECT ${SKETCH_COLUMNS},
+                u.login AS owner_login, u.avatar_url AS owner_avatar_url,
+                e.collection_id AS entry_collection_id,
+                e.added_by AS entry_added_by,
+                e.added_at AS entry_added_at,
+                e.added_revision AS entry_added_revision,
+                e.kind AS entry_kind
+           FROM studio_entries e
+           JOIN studio_collections c ON c.id = e.collection_id
+           JOIN sketches s ON s.id = e.sketch_id
+           JOIN users u ON u.id = s.owner_id
+          WHERE c.studio_id = ? AND s.deleted_at IS NULL
+          ORDER BY e.kind = 'pick' DESC, e.added_at, e.sketch_id`
+      )
+      .bind(studioId),
+  ]);
+
+  const visible = visibleCollections(
+    role,
+    ((collections?.results ?? []) as CollectionRow[]).map(toCollection)
+  );
+
+  const byCollection = new Map<string, StudioPageEntry[]>(
+    visible.map((collection) => [collection.id, []])
+  );
+  const deadlines = new Map(visible.map((c) => [c.id, c.deadlineAt]));
+
+  for (const row of (entries?.results ?? []) as EntryRow[]) {
+    // 見えないコレクションに出された作品はここで落とす (Map に枠が無い)。
+    const list = byCollection.get(row.entry_collection_id);
+    if (list === undefined) continue;
+    const kind = row.entry_kind as EntryKind;
+    list.push({
+      entry: {
+        collectionId: row.entry_collection_id,
+        sketchId: row.id,
+        addedBy: row.entry_added_by,
+        addedAt: row.entry_added_at,
+        addedRevision: row.entry_added_revision,
+        kind,
+      },
+      sketch: toSketchWithOwner(row),
+      afterDeadline:
+        kind === "entry" &&
+        isAfterDeadline(
+          row.entry_added_at,
+          deadlines.get(row.entry_collection_id) ?? null
+        ),
+    });
+  }
+
+  return {
+    studio: toStudio(head),
+    role,
+    inviteToken: role === "host" ? head.invite_token : null,
+    members: ((members?.results ?? []) as MemberRow[]).map(toMember),
+    collections: visible.map((collection) => ({
+      collection,
+      entries: byCollection.get(collection.id) ?? [],
+    })),
+  };
+}

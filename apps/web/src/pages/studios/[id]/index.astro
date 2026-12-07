@@ -1,0 +1,776 @@
+---
+/**
+ * スタジオページ (#207 / #282、ADR 0035 の決定 3・ADR 0043)。**所属者にだけ**見せる。
+ *
+ * 所属していない人と未ログインの人には 404 を返す。「見つからない」と「権限が無い」を
+ * 区別しない — 区別すると、スタジオの存在を ID から確かめられてしまう。応答はどれも
+ * 共有キャッシュに載せない (`private, no-store`)。
+ *
+ * 見出し (タイトル・説明)・主催とメンバー・コレクションの並び。主催には招待 URL
+ * (コピーと作り直し) とスタジオの編集を出す。何を誰に見せるかは `loadStudioPage` が
+ * `access.ts` の規則で絞って返すので、ここでは立場で出し分けるだけ。
+ */
+import { env } from "cloudflare:workers";
+
+import CollectionForm from "../../../components/CollectionForm.astro";
+import LocalTime from "../../../components/LocalTime.astro";
+import SketchGrid from "../../../components/SketchGrid.astro";
+import SiteLayout from "../../../layouts/SiteLayout.astro";
+import { assetsOrigin } from "../../../lib/assets/delivery-origin";
+import { canManageStudio, canWithdraw } from "../../../lib/studios/access";
+import { isStudioId } from "../../../lib/studios/id";
+import {
+  STUDIO_DESCRIPTION_MAX_LENGTH,
+  STUDIO_TITLE_MAX_LENGTH,
+} from "../../../lib/studios/input";
+import { STUDIOS_PATH, studioJoinPath } from "../../../lib/studios/paths";
+import { loadStudioPage } from "../../../lib/studios/store";
+import { currentSession } from "../../../lib/session/context";
+import { toSketchCards } from "../../../lib/sketches/card";
+import { sketchRevisionPath, userPath } from "../../../lib/sketches/content";
+import type { Sketch } from "../../../lib/sketches/sketch";
+import { listSketchesByOwner } from "../../../lib/sketches/store";
+import "../../../styles/studio-forms.css";
+
+export const prerender = false;
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const notFound = (): Response =>
+  new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+
+const id = Astro.params.id ?? "";
+// 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。
+if (!isStudioId(id)) return notFound();
+
+const now = Date.now();
+const session = await currentSession(Astro.request, now);
+const viewerId = session?.user.id ?? null;
+const page = await loadStudioPage(env.DB, id, viewerId);
+if (page === null || viewerId === null) return notFound();
+
+const studio = page.studio;
+const manage = canManageStudio(page.role);
+const archived = studio.archivedAt !== null;
+
+/**
+ * 作品を出す欄に並べる自分の作品。保存済み (版がある) だけ — 保存前は出せない
+ * (`canAddEntry` の `not_saved`)。受付を閉じたスタジオでは欄ごと出さないので引かない。
+ */
+const ENTRY_CHOICES_LIMIT = 100;
+const ownSketches: Sketch[] = archived
+  ? []
+  : (await listSketchesByOwner(env.DB, viewerId, ENTRY_CHOICES_LIMIT)).filter(
+      (sketch) => sketch.currentRevision !== null
+    );
+
+const thumbnailOrigin = assetsOrigin();
+const collections = page.collections.map((entry) => ({
+  ...entry,
+  cards: toSketchCards(
+    entry.entries.map((item) => item.sketch),
+    thumbnailOrigin
+  ),
+}));
+const hosts = page.members.filter((member) => member.role === "host");
+const members = page.members.filter((member) => member.role === "member");
+const inviteUrl =
+  page.inviteToken === null
+    ? null
+    : new URL(studioJoinPath(studio.id, page.inviteToken), Astro.url.origin)
+        .href;
+
+const memberGroups = [
+  { id: "studio-hosts", heading: "主催", members: hosts },
+  { id: "studio-members", heading: "メンバー", members },
+];
+---
+
+<SiteLayout title={`${studio.title} | スタジオ | p5stage`} noindex={true}>
+  <main data-studio-id={studio.id}>
+    <p class="breadcrumb">
+      <a href={STUDIOS_PATH}>スタジオ</a>
+    </p>
+    <header class="studio-header">
+      <h1 id="studio-title">{studio.title}</h1>
+      <p class="studio-meta">
+        {studio.archivedAt !== null && (
+          <span class="studio-archived">
+            受付を閉じたスタジオ (作品は出せません)
+          </span>
+        )}
+        <span id="studio-role">
+          {page.role === "host" ? "あなたは主催です" : "あなたはメンバーです"}
+        </span>
+      </p>
+      {studio.description !== "" && (
+        <p class="studio-description" id="studio-description">
+          {studio.description}
+        </p>
+      )}
+    </header>
+
+    {manage && inviteUrl !== null && (
+      <section class="studio-panel" id="studio-invite" data-invite>
+        <h2>招待 URL</h2>
+        <p class="note">
+          この URL を知っている人は、GitHub
+          でログインしてメンバーとして参加できます。チャットや LMS
+          などで配ってください。
+        </p>
+        <div class="studio-actions">
+          <input
+            class="studio-invite-url"
+            data-invite-url
+            readonly
+            value={inviteUrl}
+            aria-label="招待 URL"
+          />
+          <button
+            class="studio-button studio-button-secondary"
+            type="button"
+            data-invite-copy
+          >
+            コピー
+          </button>
+          <button
+            class="studio-button studio-button-secondary"
+            type="button"
+            data-invite-regenerate
+          >
+            作り直す
+          </button>
+        </div>
+        <p class="studio-status" data-form-status role="status"></p>
+      </section>
+    )}
+
+    <div class="studio-body">
+      <section
+        class="studio-collections"
+        id="studio-collections"
+        data-studio-collections
+      >
+        <h2>コレクション</h2>
+        {collections.length === 0 ? (
+          <p class="empty">
+            {manage
+              ? "コレクションはまだありません。下の「コレクションを足す」から、お題や回ごとに作ってください。"
+              : "コレクションはまだありません。"}
+          </p>
+        ) : (
+          <ol class="collection-list">
+            {collections.map((entry, position) => {
+              const collection = entry.collection;
+              const overdue =
+                collection.deadlineAt !== null && now > collection.deadlineAt;
+              return (
+                <li
+                  class="collection"
+                  data-collection
+                  data-collection-id={collection.id}
+                >
+                  <header class="collection-header">
+                    <h3>{collection.title}</h3>
+                    {collection.draft && (
+                      <span class="mark mark-draft" data-draft-mark>
+                        準備中 (メンバーには見えません)
+                      </span>
+                    )}
+                  </header>
+                  {collection.deadlineAt !== null && (
+                    <p class="collection-deadline" data-deadline-line>
+                      締切 <LocalTime value={collection.deadlineAt} />
+                      {overdue && (
+                        <span class="overdue">
+                          (過ぎています —
+                          これから出す作品には締切後の印が付きます)
+                        </span>
+                      )}
+                    </p>
+                  )}
+                  {collection.description !== "" && (
+                    <p class="collection-description">
+                      {collection.description}
+                    </p>
+                  )}
+
+                  {entry.cards.length === 0 ? (
+                    <p class="empty" data-no-entries>
+                      まだ何も出ていません。
+                    </p>
+                  ) : (
+                    <div class="entries" data-entries>
+                      <SketchGrid cards={entry.cards}>
+                        {(_card: unknown, index: number) => {
+                          const item = entry.entries[index];
+                          if (item === undefined) return null;
+                          const { entry: added, sketch } = item;
+                          const pick = added.kind === "pick";
+                          return (
+                            <div
+                              class="entry-meta"
+                              data-entry
+                              data-sketch-id={added.sketchId}
+                            >
+                              {pick && (
+                                <span class="mark mark-pick" data-pick-mark>
+                                  主催のピック
+                                </span>
+                              )}
+                              {item.afterDeadline && (
+                                <span
+                                  class="mark mark-after-deadline"
+                                  data-after-deadline
+                                >
+                                  締切後
+                                </span>
+                              )}
+                              <span class="added-at">
+                                {pick ? "置いた日時" : "出した日時"}{" "}
+                                <LocalTime value={added.addedAt} />
+                              </span>
+                              {added.addedRevision !==
+                                sketch.currentRevision && (
+                                <a
+                                  href={sketchRevisionPath(
+                                    sketch.ownerLogin,
+                                    sketch.id,
+                                    added.addedRevision
+                                  )}
+                                  data-added-revision
+                                >
+                                  {pick ? "置いた版" : "出した版"}
+                                </a>
+                              )}
+                              {canWithdraw(
+                                page.role,
+                                viewerId,
+                                studio.archivedAt,
+                                added.addedBy
+                              ) && (
+                                <button
+                                  class="link-button"
+                                  type="button"
+                                  data-withdraw
+                                  data-collection-id={collection.id}
+                                  data-sketch-id={added.sketchId}
+                                >
+                                  {manage ? "外す" : "取り下げる"}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        }}
+                      </SketchGrid>
+                    </div>
+                  )}
+
+                  {!archived && (
+                    <details class="collection-panel" data-entry-panel>
+                      <summary>
+                        {manage ? "ピックを置く" : "作品を出す"}
+                      </summary>
+                      <form
+                        class="studio-form"
+                        data-entry-form
+                        data-collection-id={collection.id}
+                      >
+                        {ownSketches.length === 0 && !manage ? (
+                          <p class="note">
+                            保存した作品がありません。
+                            <a href="/edit">エディタ</a>
+                            で作って保存してから出してください。
+                          </p>
+                        ) : (
+                          ownSketches.length > 0 && (
+                            <label>
+                              <span>
+                                {manage ? "自分の作品から" : "出す作品"}
+                              </span>
+                              <select name="sketch">
+                                {manage && <option value="">選ばない</option>}
+                                {ownSketches.map((sketch) => (
+                                  <option value={sketch.id}>
+                                    {sketch.title}
+                                    {sketch.visibility === "unlisted"
+                                      ? " (限定公開)"
+                                      : ""}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )
+                        )}
+                        {manage && (
+                          <label>
+                            <span>または作品ページの URL (誰の作品でも)</span>
+                            <input
+                              name="reference"
+                              inputmode="url"
+                              autocomplete="off"
+                              placeholder={`${Astro.url.origin}/@login/…`}
+                            />
+                          </label>
+                        )}
+                        {(manage || ownSketches.length > 0) && (
+                          <div class="studio-actions">
+                            <button class="studio-button" type="submit">
+                              {manage ? "置く" : "出す"}
+                            </button>
+                            <p
+                              class="studio-status"
+                              data-form-status
+                              role="status"
+                            />
+                          </div>
+                        )}
+                        {!manage && ownSketches.length > 0 && (
+                          <p class="note">
+                            出した時点の版が記録されます。直してから同じ作品を出し直すと、出した日時と版が新しくなります。
+                          </p>
+                        )}
+                      </form>
+                    </details>
+                  )}
+
+                  {manage && (
+                    <div class="collection-manage">
+                      <div class="studio-actions" data-collection-controls>
+                        <button
+                          class="studio-button studio-button-secondary"
+                          type="button"
+                          data-move="up"
+                          disabled={position === 0}
+                        >
+                          上へ
+                        </button>
+                        <button
+                          class="studio-button studio-button-secondary"
+                          type="button"
+                          data-move="down"
+                          disabled={position === collections.length - 1}
+                        >
+                          下へ
+                        </button>
+                        <button
+                          class="studio-button studio-button-danger"
+                          type="button"
+                          data-delete-collection
+                        >
+                          削除
+                        </button>
+                        <p
+                          class="studio-status"
+                          data-form-status
+                          role="status"
+                        />
+                      </div>
+                      <details class="collection-panel">
+                        <summary>コレクションを編集</summary>
+                        <CollectionForm collection={collection} />
+                      </details>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        {manage && (
+          <details
+            class="studio-panel collection-create"
+            id="collection-create"
+          >
+            <summary>コレクションを足す</summary>
+            <CollectionForm />
+          </details>
+        )}
+      </section>
+
+      <aside class="studio-roster">
+        {memberGroups.map((group) => (
+          <section id={group.id}>
+            <h2>
+              {group.heading}
+              <span class="count">{group.members.length}</span>
+            </h2>
+            {group.members.length === 0 ? (
+              <p class="empty">まだいません。</p>
+            ) : (
+              <ul class="member-list">
+                {group.members.map((member) => (
+                  <li>
+                    <a href={userPath(member.login)}>
+                      {member.avatarUrl !== null && (
+                        <img
+                          src={member.avatarUrl}
+                          alt=""
+                          width="24"
+                          height="24"
+                          loading="lazy"
+                        />
+                      )}
+                      {member.login}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ))}
+      </aside>
+    </div>
+
+    {manage && (
+      <details class="studio-panel" id="studio-edit">
+        <summary>スタジオの情報を編集</summary>
+        <form id="studio-edit-form" class="studio-form">
+          <label>
+            <span>タイトル</span>
+            <input
+              name="title"
+              required
+              maxlength={STUDIO_TITLE_MAX_LENGTH}
+              value={studio.title}
+            />
+          </label>
+          <label>
+            <span>説明 (任意)</span>
+            <textarea
+              name="description"
+              rows="4"
+              maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
+              set:text={studio.description}
+            />
+          </label>
+          <div class="studio-actions">
+            <button class="studio-button" type="submit">
+              保存
+            </button>
+            <p class="studio-status" data-form-status role="status"></p>
+          </div>
+        </form>
+      </details>
+    )}
+  </main>
+</SiteLayout>
+
+<script>
+  import {
+    startCollectionControls,
+    startCollectionForm,
+    startEditStudioForm,
+    startEntryForm,
+    startInvitePanel,
+    startWithdrawButtons,
+  } from "../../../scripts/studios/studio-forms";
+
+  const studioId =
+    document.querySelector<HTMLElement>("main[data-studio-id]")?.dataset
+      .studioId ?? "";
+
+  const invite = document.querySelector<HTMLElement>("[data-invite]");
+  if (invite && studioId !== "") startInvitePanel(invite, studioId);
+
+  const edit = document.querySelector<HTMLFormElement>("#studio-edit-form");
+  if (edit && studioId !== "") startEditStudioForm(edit, studioId);
+
+  if (studioId !== "") {
+    for (const form of document.querySelectorAll<HTMLFormElement>(
+      "form[data-collection-form]"
+    )) {
+      startCollectionForm(form, studioId);
+    }
+    for (const controls of document.querySelectorAll<HTMLElement>(
+      "[data-collection-controls]"
+    )) {
+      startCollectionControls(controls, studioId);
+    }
+    for (const form of document.querySelectorAll<HTMLFormElement>(
+      "form[data-entry-form]"
+    )) {
+      startEntryForm(form, studioId);
+    }
+    const list = document.querySelector<HTMLElement>(
+      "[data-studio-collections]"
+    );
+    if (list) startWithdrawButtons(list, studioId);
+  }
+
+  /*
+   * フォームに手当てが付いた印 (#285)。どのフォームも送ると `location.reload()` で
+   * 描き直すので、読み込み直後・このスクリプトが走る前に「足す」を押すと、手当ての
+   * 無いネイティブ送信になって入力が消える。E2E はこの印を待ってから触る。
+   */
+  document
+    .querySelector<HTMLElement>("main[data-studio-id]")
+    ?.setAttribute("data-forms-ready", "");
+</script>
+
+<style>
+  main {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  .breadcrumb {
+    margin: 0 0 0.5rem;
+    font-size: 0.875rem;
+  }
+
+  .breadcrumb a {
+    color: var(--muted);
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    overflow-wrap: anywhere;
+  }
+
+  h2 {
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
+  }
+
+  .studio-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    margin: 0.25rem 0 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .studio-archived {
+    font-weight: 600;
+  }
+
+  /* プレーンテキスト。改行だけを保つ (ADR 0035 の決定 6)。 */
+  .studio-description {
+    max-width: 48rem;
+    margin: 1rem 0 0;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  .studio-header {
+    margin-bottom: 2rem;
+  }
+
+  .note {
+    margin: 0 0 0.75rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .empty {
+    color: var(--muted);
+  }
+
+  .studio-panel {
+    max-width: 48rem;
+    margin-bottom: 2rem;
+    padding: 1rem 1.25rem;
+    border: 1px solid color-mix(in srgb, var(--muted) 25%, transparent);
+    border-radius: 0.5rem;
+  }
+
+  .studio-panel summary {
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .studio-panel[open] summary {
+    margin-bottom: 1rem;
+  }
+
+  .studio-invite-url {
+    flex: 1 1 20rem;
+    min-width: 0;
+    font-family: var(--code-font-family);
+    font-size: 0.8125rem;
+  }
+
+  #studio-invite .studio-status {
+    margin-top: 0.5rem;
+  }
+
+  /* 広い画面では、コレクションを本文に、所属者を右の細い欄に置く。 */
+  .studio-body {
+    display: grid;
+    gap: 2rem;
+    margin-bottom: 2rem;
+  }
+
+  @media (width >= 64rem) {
+    .studio-body {
+      grid-template-columns: minmax(0, 1fr) 16rem;
+    }
+  }
+
+  .collection-list {
+    display: grid;
+    gap: 1.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .collection {
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--muted) 20%, transparent);
+  }
+
+  .collection-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: baseline;
+  }
+
+  .collection h3 {
+    margin: 0;
+    font-size: 1.125rem;
+    overflow-wrap: anywhere;
+  }
+
+  .collection-deadline {
+    margin: 0.25rem 0 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .overdue {
+    margin-left: 0.5rem;
+  }
+
+  .collection-description {
+    max-width: 48rem;
+    margin: 0.75rem 0 0;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  .collection .empty,
+  .entries {
+    margin: 1rem 0 0;
+  }
+
+  /* 印。色だけに頼らず文字で言う (締切後・主催のピック・準備中)。 */
+  .mark {
+    display: inline-block;
+    padding: 0 0.375rem;
+    border: 1px solid currentcolor;
+    border-radius: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .mark-after-deadline {
+    color: var(--accent);
+  }
+
+  .mark-draft,
+  .mark-pick {
+    color: var(--muted);
+  }
+
+  .entry-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    align-items: center;
+    margin-top: 0.375rem;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .entry-meta a {
+    color: inherit;
+  }
+
+  .link-button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .link-button:hover,
+  .entry-meta a:hover {
+    color: var(--accent);
+  }
+
+  .collection-panel {
+    max-width: 48rem;
+    margin-top: 1rem;
+  }
+
+  .collection-panel summary {
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .collection-panel[open] summary {
+    margin-bottom: 0.75rem;
+  }
+
+  .collection-manage {
+    margin-top: 1rem;
+  }
+
+  .collection-manage .studio-button {
+    padding: 0.25rem 0.75rem;
+    font-size: 0.8125rem;
+  }
+
+  .collection-create {
+    margin-top: 2rem;
+  }
+
+  .studio-roster section + section {
+    margin-top: 1.5rem;
+  }
+
+  .count {
+    margin-left: 0.5rem;
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .member-list {
+    display: grid;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .member-list a {
+    display: inline-flex;
+    gap: 0.5rem;
+    align-items: center;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .member-list a:hover {
+    color: var(--accent);
+  }
+
+  .member-list img {
+    border-radius: 50%;
+  }
+</style>

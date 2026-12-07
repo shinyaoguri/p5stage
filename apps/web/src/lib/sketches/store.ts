@@ -132,8 +132,8 @@ function toSketch(row: SketchRow): Sketch {
 
 /**
  * 作者と結合した行を作品に直す。`SKETCH_COLUMNS` と `u.login AS owner_login,
- * u.avatar_url AS owner_avatar_url` で引いた行が対象。クラスの提出一覧
- * (`lib/classes/store.ts`) も同じ形で作品を並べるので外へ出す。
+ * u.avatar_url AS owner_avatar_url` で引いた行が対象。スタジオに出された
+ * 作品の一覧 (`lib/studios/store.ts`) も同じ形で作品を並べるので外へ出す。
  */
 export function toSketchWithOwner(row: SketchWithOwnerRow): SketchWithOwner {
   return {
