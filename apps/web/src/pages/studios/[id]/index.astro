@@ -41,7 +41,11 @@ import {
   STUDIO_DESCRIPTION_MAX_LENGTH,
   STUDIO_TITLE_MAX_LENGTH,
 } from "../../../lib/studios/input";
-import { STUDIOS_PATH, studioJoinPath } from "../../../lib/studios/paths";
+import {
+  STUDIOS_PATH,
+  studioJoinPath,
+  studioProgressPath,
+} from "../../../lib/studios/paths";
 import {
   LICENSES,
   licenseOptionLabel,
@@ -565,6 +569,13 @@ const memberGroups = [
                             メンバーに見せる
                           </button>
                         )}
+                        <a
+                          class="studio-button studio-button-secondary"
+                          href={studioProgressPath(studio.id, collection.id)}
+                          data-progress-link
+                        >
+                          進み具合
+                        </a>
                         <button
                           class="studio-button studio-button-danger"
                           type="button"
