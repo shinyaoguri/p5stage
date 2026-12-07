@@ -6,11 +6,10 @@
 
 import { describe, expect, it } from "vitest";
 
-import {
-  findConflicts,
-  formatComment,
-  MARKER_PREFIX,
-} from "../check-pr-numbering.mjs";
+// @ts-expect-error -- JS のスクリプト (型定義を持たない)。
+import * as guard from "../check-pr-numbering.mjs";
+
+const { findConflicts, formatComment, MARKER_PREFIX } = guard;
 
 const ADR = "docs/decisions";
 const MIGRATIONS = "apps/web/migrations";
