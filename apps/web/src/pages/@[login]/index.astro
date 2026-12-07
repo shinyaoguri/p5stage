@@ -36,7 +36,7 @@ import {
 } from "../../lib/users/activity";
 import {
   countPublicSketchesByOwner,
-  listFirstSavedSketchesByOwner,
+  listTimelineSketchesByOwner,
   listTopTagsByOwner,
 } from "../../lib/users/profile";
 import { getUserByLogin } from "../../lib/users/store";
@@ -82,7 +82,7 @@ const paged = cursor.kind === "after";
 
 // サイドバーと活動 (作品年表) は人の情報なので、続きのページでも同じものを出す。
 const today = tokyoDate(Date.now());
-const [page, sketchCount, topTags, firstSaved] = await Promise.all([
+const [page, sketchCount, topTags, timelineSketches] = await Promise.all([
   listPublicSketchesByOwner(
     env.DB,
     user.id,
@@ -91,7 +91,7 @@ const [page, sketchCount, topTags, firstSaved] = await Promise.all([
   ),
   countPublicSketchesByOwner(env.DB, user.id),
   listTopTagsByOwner(env.DB, user.id, TOP_TAG_LIMIT),
-  listFirstSavedSketchesByOwner(
+  listTimelineSketchesByOwner(
     env.DB,
     user.id,
     tokyoDayStartMs(timelineStartDate(today))
@@ -106,16 +106,14 @@ const joined = new Date(user.createdAt).toLocaleDateString("ja-JP", {
 
 const cards = toSketchCards(page.items, assetsOrigin());
 // 年表の絵とリンクも一覧のカードと同じ組み立てに任せる (どの絵を当てるかを 1 か所に置く)。
-const firstSavedCards = toSketchCards(
-  firstSaved.map((entry) => entry.work),
+const timelineCards = toSketchCards(
+  timelineSketches.map((entry) => entry.work),
   assetsOrigin()
 );
 const activity = buildActivityTimeline(
-  firstSaved.flatMap((entry, i) => {
-    const card = firstSavedCards[i];
-    return card === undefined
-      ? []
-      : [{ firstSavedAt: entry.firstSavedAt, work: card }];
+  timelineSketches.flatMap((entry, i) => {
+    const card = timelineCards[i];
+    return card === undefined ? [] : [{ ...entry, work: card }];
   }),
   today
 );

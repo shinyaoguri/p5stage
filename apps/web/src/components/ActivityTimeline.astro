@@ -1,11 +1,13 @@
 ---
 /**
  * 活動 (ユーザーページ)。過去 12 か月を月ごとの列に並べ、その月に最初に保存した
- * 作品をサムネイルで下から積む (#322)。
+ * 作品 (新作) をサムネイルで下から積み、その上に、その月に手を入れた前の作品を
+ * 控えめな絵で添える (#322 / #388)。
  *
- * 列は棒グラフと同じ読み方ができる: 高いほどその月に多く作った。1 列に絵で出すのは
- * `TIMELINE_VISIBLE_WORKS` 枚までで、超えた分は「+n」。JS は使わない — 絵は作品への
- * リンクで、`title` がホバーで作品名を言う。振り分けは `lib/users/activity.ts`。
+ * 列は棒グラフと同じ読み方ができる: 高いほどその月に多く作った・直した。1 列に絵で
+ * 出すのは `TIMELINE_VISIBLE_WORKS` 枚までで (新作が優先)、超えた分は「+n」。JS は
+ * 使わない — 絵は作品へのリンクで、`title` がホバーで作品名を言う。振り分けは
+ * `lib/users/activity.ts`。
  */
 import type { SketchCard } from "../lib/sketches/card";
 import {
@@ -19,75 +21,134 @@ interface Props {
 
 const { timeline } = Astro.props;
 
-/** 列ごとの枠。下から積むので、絵の無い枠を上に詰めて高さを全列で揃える。 */
-const slotsOf = (works: readonly SketchCard[]): (SketchCard | null)[] => [
-  ...Array.from<null>({
-    length: TIMELINE_VISIBLE_WORKS - works.length,
-  }).fill(null),
-  // 新しい作品を下に置く (列の根元が最新)。
-  ...works.toReversed(),
-];
+interface Slot {
+  readonly card: SketchCard;
+  readonly revised: boolean;
+}
 
-const describe = (year: number, month: number, count: number): string =>
-  count === 0
-    ? `${year}年${month}月: 作品なし`
-    : `${year}年${month}月: ${count} 作品`;
+/**
+ * 列ごとの枠。下から積むので、絵の無い枠を上に詰めて高さを全列で揃える。
+ * 根元から新作 (新しい順)、その上に手を入れた作品 (新しい順) を積む。
+ */
+const slotsOf = (
+  created: readonly SketchCard[],
+  revised: readonly SketchCard[]
+): (Slot | null)[] => {
+  const stacked: Slot[] = [
+    ...created.map((card) => ({ card, revised: false })),
+    ...revised.map((card) => ({ card, revised: true })),
+  ];
+  return [
+    ...Array.from<null>({
+      length: TIMELINE_VISIBLE_WORKS - stacked.length,
+    }).fill(null),
+    // 配列の先頭が列の根元に来るよう、上から順に並べ直す。
+    ...stacked.toReversed(),
+  ];
+};
+
+const describe = (
+  year: number,
+  month: number,
+  createdCount: number,
+  revisedCount: number
+): string => {
+  if (createdCount === 0 && revisedCount === 0) {
+    return `${year}年${month}月: 作品なし`;
+  }
+  const parts = [
+    createdCount > 0 ? `新作 ${createdCount} 作品` : null,
+    revisedCount > 0 ? `手を入れた作品 ${revisedCount}` : null,
+  ].filter((part) => part !== null);
+  return `${year}年${month}月: ${parts.join("・")}`;
+};
 ---
 
 <figure class="activity">
   <figcaption class="activity-total">
-    過去 1 年で <strong>{timeline.total}</strong> 作品
+    過去 1 年で 新作 <strong class="created-total">{timeline.total}</strong>{" "}
+    作品
+    {timeline.revisedTotal > 0 && (
+      <>
+        ・手を入れた作品{" "}
+        <strong class="revised-total">{timeline.revisedTotal}</strong>
+      </>
+    )}
   </figcaption>
   <div class="activity-scroll">
     <ol class="timeline">
-      {timeline.months.map(({ year, month, works, overflow }, index) => {
-        const count = works.length + overflow;
-        // 年は最初の列と 1 月の列にだけ添える。
-        const showYear = index === 0 || month === 1;
-        return (
-          <li
-            class="month"
-            aria-label={describe(year, month, count)}
-            data-month={`${year}-${String(month).padStart(2, "0")}`}
-          >
-            <div class="stack">
-              {slotsOf(works).map((card, slot) =>
-                card === null ? (
-                  <span
-                    class:list={[
-                      "slot",
-                      // 作品の無い月は根元に薄い印だけを置く。
-                      {
-                        empty:
-                          count === 0 && slot === TIMELINE_VISIBLE_WORKS - 1,
-                      },
-                    ]}
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <a class="slot work" href={card.href} title={card.title}>
-                    {card.thumbnailUrl !== null ? (
-                      <img
-                        src={card.thumbnailUrl}
-                        alt={card.title}
-                        loading="lazy"
-                        decoding="async"
-                      />
-                    ) : (
-                      <span class="sr-only">{card.title}</span>
-                    )}
-                  </a>
-                )
-              )}
-            </div>
-            <span class="overflow">{overflow > 0 ? `+${overflow}` : ""}</span>
-            <span class="label" aria-hidden="true">
-              <span class="year">{showYear ? year : ""}</span>
-              {month}月
-            </span>
-          </li>
-        );
-      })}
+      {timeline.months.map(
+        (
+          {
+            year,
+            month,
+            created,
+            revised,
+            createdCount,
+            revisedCount,
+            overflow,
+          },
+          index
+        ) => {
+          const count = createdCount + revisedCount;
+          // 年は最初の列と 1 月の列にだけ添える。
+          const showYear = index === 0 || month === 1;
+          return (
+            <li
+              class="month"
+              aria-label={describe(year, month, createdCount, revisedCount)}
+              data-month={`${year}-${String(month).padStart(2, "0")}`}
+              data-created={createdCount}
+              data-revised={revisedCount}
+            >
+              <div class="stack">
+                {slotsOf(created, revised).map((slot, position) =>
+                  slot === null ? (
+                    <span
+                      class:list={[
+                        "slot",
+                        // 作品の無い月は根元に薄い印だけを置く。
+                        {
+                          empty:
+                            count === 0 &&
+                            position === TIMELINE_VISIBLE_WORKS - 1,
+                        },
+                      ]}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <a
+                      class:list={["slot", "work", { revised: slot.revised }]}
+                      href={slot.card.href}
+                      title={
+                        slot.revised
+                          ? `${slot.card.title} (手を入れた)`
+                          : slot.card.title
+                      }
+                    >
+                      {slot.card.thumbnailUrl !== null ? (
+                        <img
+                          src={slot.card.thumbnailUrl}
+                          alt={slot.card.title}
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      ) : (
+                        <span class="sr-only">{slot.card.title}</span>
+                      )}
+                    </a>
+                  )
+                )}
+              </div>
+              <span class="overflow">{overflow > 0 ? `+${overflow}` : ""}</span>
+              <span class="label" aria-hidden="true">
+                <span class="year">{showYear ? year : ""}</span>
+                {month}月
+              </span>
+            </li>
+          );
+        }
+      )}
     </ol>
   </div>
 </figure>
@@ -166,6 +227,27 @@ const describe = (year: number, month: number, count: number): string =>
   .work:hover,
   .work:focus-visible {
     outline: 2px solid var(--accent);
+  }
+
+  /* 手を入れた作品は新作より控えめに。並んだときに「作った」と「直した」が見分けられ、
+     列の高さ (棒の読み) は両方を合わせた量になる。 */
+  .revised {
+    position: relative;
+    opacity: 0.45;
+    transition: opacity 0.15s;
+  }
+
+  .revised::after {
+    position: absolute;
+    inset: 0;
+    border: 1px dashed var(--muted);
+    border-radius: inherit;
+    content: "";
+  }
+
+  .revised:hover,
+  .revised:focus-visible {
+    opacity: 1;
   }
 
   .work img {
