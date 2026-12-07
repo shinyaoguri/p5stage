@@ -28,6 +28,7 @@ import {
 import {
   CAPTURE_LAYOUT,
   sampleGistId,
+  sampleGists,
   sampleObjects,
   sampleRevision,
   sampleSql,
@@ -177,6 +178,40 @@ describe("sampleObjects", () => {
         .filter((o) => o.sketchId === sketch.id)
         .map((o) => o.files["sketch.js"]);
       expect(new Set(codes).size, sketch.id).toBe(codes.length);
+    }
+  });
+});
+
+describe("sampleGists", () => {
+  const template = sampleTemplate(P5_VERSION);
+  const read = (file: string) => readFileSync(join(SKETCHES_DIR, file), "utf8");
+  const gists = sampleGists(template, read);
+  const objects = sampleObjects(template, read);
+
+  it("凍結していないサンプルの Gist を 1 つずつ置き、凍結のサンプルは置かない", () => {
+    const live = SAMPLE_SKETCHES.filter((s) => s.frozen !== true);
+    expect(live.length).toBeLessThan(SAMPLE_SKETCHES.length);
+    expect(gists.map((g) => g.gistId)).toEqual(live.map(sampleGistId));
+  });
+
+  it("版と中身は R2 の今の版と同じ (派生の元の版が種と揃う)", () => {
+    for (const sketch of SAMPLE_SKETCHES.filter((s) => s.frozen !== true)) {
+      const gist = gists.find((g) => g.gistId === sampleGistId(sketch));
+      const latest = sampleRevision(sketch, sketch.versions.length);
+      expect(gist?.revision, sketch.id).toBe(latest);
+      expect(gist?.files, sketch.id).toEqual(
+        objects.find((o) => o.revision === latest)?.files
+      );
+    }
+  });
+
+  it("持ち主はサンプルの作者で、公開範囲は作品と同じ", () => {
+    for (const sketch of SAMPLE_SKETCHES.filter((s) => s.frozen !== true)) {
+      const gist = gists.find((g) => g.gistId === sampleGistId(sketch));
+      expect(gist?.owner, sketch.id).toEqual(
+        SAMPLE_USERS.find((u) => u.login === sketch.owner)
+      );
+      expect(gist?.isPublic, sketch.id).toBe(sketch.visibility === "public");
     }
   });
 });

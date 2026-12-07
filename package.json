@@ -29,7 +29,8 @@
     "shots": "SHOTS=1 playwright test --grep @shots",
     "perf": "PERF=1 playwright test --grep @perf --workers 1",
     "measure:bundle": "node scripts/measure-bundle.mjs",
-    "seed:samples": "node scripts/seed-samples.ts"
+    "seed:samples": "node scripts/seed-samples.ts",
+    "dev:github": "node e2e/fake-github/server.ts 8789 --samples --state apps/web/.wrangler/state/fake-github.json"
   },
   "overrides": {
     "dompurify": "^3.4.14"
