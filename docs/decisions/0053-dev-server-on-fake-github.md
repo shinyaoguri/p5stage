@@ -1,4 +1,4 @@
-# 0050: 開発サーバも `GITHUB_TEST_ORIGIN` で偽 GitHub に繋ぐ (デモモード)
+# 0053: 開発サーバも `GITHUB_TEST_ORIGIN` で偽 GitHub に繋ぐ (デモモード)
 
 ## 状態
 

@@ -16,7 +16,7 @@ PUBLIC_ASSETS_ORIGIN="http://127.0.0.1:4321"
 GITHUB_CLIENT_ID="ローカル用アプリの Client ID"
 GITHUB_CLIENT_SECRET="ローカル用アプリの Client Secret"
 
-# デモモード (ADR 0050)。OAuth App の代わりに偽 GitHub に繋ぐ。上の 2 行を消して
+# デモモード (ADR 0053)。OAuth App の代わりに偽 GitHub に繋ぐ。上の 2 行を消して
 # 下の 3 行を生かし、別の端末で `npm run dev:github` を立ててから `npm run dev` する。
 # 誰でログインしても偽の利用者 `e2e-user` になり、サンプル作品から派生・保存できる
 # (docs/development.md の「サンプル作品」)。宛先はループバックしか受け付けない (ADR 0013)。

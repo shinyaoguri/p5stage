@@ -24,7 +24,7 @@ const HOUR_MS = 60 * 60 * 1000;
  *
  * サンプルの Gist は本物の GitHub に実在しない。確かめに行けば 404 が返り、作品が凍結される
  * (`apps/web/src/lib/sketches/delivery.ts` の `revalidate`)。デモモードで偽 GitHub に
- * 繋いでいても (`sampleGists` — ADR 0050)、確かめに行かない方が速く、本物の GitHub に
+ * 繋いでいても (`sampleGists` — ADR 0053)、確かめに行かない方が速く、本物の GitHub に
  * 繋いだ開発サーバでも同じ種が使える。
  */
 export const NEVER_REVALIDATE = Date.UTC(9999, 11, 31);
@@ -112,7 +112,7 @@ export function sampleObjects(
   );
 }
 
-/** 偽 GitHub に置く、サンプル作品の Gist 1 つ (デモモード — #326 / ADR 0050)。 */
+/** 偽 GitHub に置く、サンプル作品の Gist 1 つ (デモモード — #326 / ADR 0053)。 */
 export interface SampleGist {
   readonly gistId: string;
   /** 今の版。D1 の `current_revision` と R2 の写しに合わせる。 */
