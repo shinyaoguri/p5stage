@@ -1,10 +1,11 @@
 /**
- * スタジオの編集と、招待 URL の作り直し (#207 / #282 / #283 / #291、ADR 0035・0043・0044)。主催だけ。
+ * スタジオの編集と、招待 URL の作り直し (#207 / #282 / #283 / #291 / #272、ADR 0035・0043・0044)。主催だけ。
  *
  * 本文に `regenerateInvite: true` があれば招待の鍵を作り直す (古い URL はその場で
  * 効かなくなる)。タイトルなどの項目があれば書き換える。`visibility` / `joinPolicy`
  * があれば見える範囲と参加の仕方を変える (2 つは組で送る — `parseStudioAccessInput`)。
  * `defaultLicense` があれば既定のライセンスを変える (null は勧めない)。
+ * `archived` があれば受付を閉じる (true) / 開け直す (false) (#272)。
  * どれを 1 度に送ってもよい。
  *
  * 主催でなければ「無い」と同じ 404 を返す。区別すると、非所属者がスタジオの存在を
@@ -18,11 +19,13 @@ import { isStudioId } from "../../../lib/studios/id";
 import {
   StudioInputError,
   parseStudioAccessInput,
+  parseStudioArchived,
   parseStudioDefaultLicense,
   parseStudioInput,
 } from "../../../lib/studios/input";
 import {
   regenerateInviteToken,
+  setStudioArchived,
   updateStudio,
   updateStudioAccess,
   updateStudioDefaultLicense,
@@ -78,7 +81,8 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
   const edits = STUDIO_FIELDS.some((field) => field in record);
   const accessEdits = ACCESS_FIELDS.some((field) => field in record);
   const licenseEdit = "defaultLicense" in record;
-  if (!regenerate && !edits && !accessEdits && !licenseEdit) {
+  const archiveEdit = "archived" in record;
+  if (!regenerate && !edits && !accessEdits && !licenseEdit && !archiveEdit) {
     return jsonError(400, "invalid_input", "変更する項目がありません");
   }
 
@@ -86,10 +90,12 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
   let input: StudioInput | null = null;
   let access: StudioAccessInput | null = null;
   let defaultLicense: License | null = null;
+  let archived: boolean | null = null;
   try {
     if (edits) input = parseStudioInput(record);
     if (accessEdits) access = parseStudioAccessInput(record);
     if (licenseEdit) defaultLicense = parseStudioDefaultLicense(record);
+    if (archiveEdit) archived = parseStudioArchived(record);
   } catch (error) {
     if (error instanceof StudioInputError) {
       return jsonError(400, "invalid_input", error.message);
@@ -127,6 +133,17 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
       id,
       auth.session.user.id,
       defaultLicense,
+      now
+    );
+    if (!updated) return notFound();
+  }
+
+  if (archived !== null) {
+    const updated = await setStudioArchived(
+      env.DB,
+      id,
+      auth.session.user.id,
+      archived,
       now
     );
     if (!updated) return notFound();

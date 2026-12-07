@@ -121,6 +121,18 @@ export function parseStudioDefaultLicense(body: unknown): License | null {
 }
 
 /**
+ * 受付を閉じる / 開け直す本文を読む (#272)。`archived` は真偽値だけ — 文字列の
+ * "false" を真として読んで閉じてしまわないように。
+ */
+export function parseStudioArchived(body: unknown): boolean {
+  const archived = asObject(body).archived;
+  if (typeof archived !== "boolean") {
+    throw new StudioInputError("受付の指定は true か false で指定してください");
+  }
+  return archived;
+}
+
+/**
  * 主催の立場の変更の本文を読む (#271)。`role` が `host` なら主催にする、
  * `member` なら主催から外す (降りるのも同じ — 誰がするかで決まる)。
  */

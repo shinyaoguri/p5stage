@@ -17,6 +17,7 @@ import {
   parseMemberUserId,
   parseSketchReference,
   parseStudioAccessInput,
+  parseStudioArchived,
   parseStudioDefaultLicense,
   parseStudioInput,
 } from "../src/lib/studios/input";
@@ -298,5 +299,22 @@ describe("parseMemberUserId", () => {
       expect(parseMemberUserId(value)).toBeNull();
     }
     expect(parseMemberUserId("9007199254740993")).toBeNull();
+  });
+});
+
+describe("parseStudioArchived", () => {
+  it("true は受付を閉じる、false は開け直す", () => {
+    expect(parseStudioArchived({ archived: true })).toBe(true);
+    expect(parseStudioArchived({ archived: false })).toBe(false);
+  });
+
+  it('真偽値でない値・項目の無い本文は断る (文字列の "false" で閉じてしまわないように)', () => {
+    expect(() => parseStudioArchived({ archived: "false" })).toThrow(
+      StudioInputError
+    );
+    expect(() => parseStudioArchived({ archived: 1 })).toThrow(
+      StudioInputError
+    );
+    expect(() => parseStudioArchived({})).toThrow(StudioInputError);
   });
 });
