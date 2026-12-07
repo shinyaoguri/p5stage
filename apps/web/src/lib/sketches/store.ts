@@ -18,6 +18,10 @@ import {
 import type { DeletionSubject } from "./deletion";
 import { generateSketchId } from "./id";
 import type { License, LicenseBoundary } from "./license";
+import {
+  LISTED_SKETCH,
+  LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX,
+} from "./listed";
 import { type Page, type PageCursor, toPage } from "./page-cursor";
 import type {
   Sketch,
@@ -393,9 +397,7 @@ export async function listPublicSketches(
               u.login AS owner_login, u.avatar_url AS owner_avatar_url
          FROM sketches s
          JOIN users u ON u.id = s.owner_id
-        WHERE s.visibility = 'public'
-          AND s.current_revision IS NOT NULL
-          AND s.gist_deleted_at IS NULL
+        WHERE ${LISTED_SKETCH}
           ${after.sql}
         ORDER BY s.updated_at DESC, s.id DESC
         LIMIT ?`
@@ -438,9 +440,7 @@ export async function listTrendingSketches(
             u.login AS owner_login, u.avatar_url AS owner_avatar_url
        FROM sketches s
        JOIN users u ON u.id = s.owner_id
-      WHERE s.visibility = 'public'
-        AND s.current_revision IS NOT NULL
-        AND s.gist_deleted_at IS NULL
+      WHERE ${LISTED_SKETCH}
         AND s.trending_score > 0`;
   const order = "ORDER BY s.trending_score DESC, s.id DESC LIMIT ?";
 
@@ -499,9 +499,7 @@ export async function listPublicSketchesByOwner(
          FROM sketches s
          JOIN users u ON u.id = s.owner_id
         WHERE s.owner_id = ?
-          AND s.visibility = 'public'
-          AND s.current_revision IS NOT NULL
-          AND s.gist_deleted_at IS NULL
+          AND ${LISTED_SKETCH}
           ${after.sql}
         ORDER BY s.updated_at DESC, s.id DESC
         LIMIT ?`
@@ -546,9 +544,7 @@ export async function listLiveSketches(
          FROM sketches s
          JOIN users u ON u.id = s.owner_id
         WHERE s.live_since IS NOT NULL
-          AND +s.visibility = 'public'
-          AND s.current_revision IS NOT NULL
-          AND s.gist_deleted_at IS NULL
+          AND ${LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX}
         ORDER BY s.live_since DESC
         LIMIT ?`
     )
@@ -1054,9 +1050,7 @@ export async function searchPublicSketches(
          JOIN sketches s ON s.id = sketch_search.sketch_id
          JOIN users u ON u.id = s.owner_id
         WHERE sketch_search MATCH ?
-          AND s.visibility = 'public'
-          AND s.current_revision IS NOT NULL
-          AND s.gist_deleted_at IS NULL
+          AND ${LISTED_SKETCH}
           ${after.sql}
         ORDER BY s.updated_at DESC, s.id DESC
         LIMIT ?`
@@ -1182,9 +1176,7 @@ export async function listPublicSketchesByTag(
          JOIN sketches s ON s.id = t.sketch_id
          JOIN users u ON u.id = s.owner_id
         WHERE t.tag = ?
-          AND s.visibility = 'public'
-          AND s.current_revision IS NOT NULL
-          AND s.gist_deleted_at IS NULL
+          AND ${LISTED_SKETCH}
           ${after.sql}
         ORDER BY s.updated_at DESC, s.id DESC
         LIMIT ?`
@@ -1231,9 +1223,7 @@ export async function listPublicDerivatives(
          FROM sketches s
          JOIN users u ON u.id = s.owner_id
         WHERE s.forked_from_sketch_id = ?
-          AND s.visibility = 'public'
-          AND s.current_revision IS NOT NULL
-          AND s.gist_deleted_at IS NULL
+          AND ${LISTED_SKETCH}
         ORDER BY s.updated_at DESC, s.id DESC
         LIMIT ?`
     )
@@ -1259,9 +1249,7 @@ export async function listOtherPublicSketchesByOwner(
         WHERE s.owner_id = ?
           AND s.id <> ?
           AND s.forked_from_sketch_id IS NOT ?
-          AND s.visibility = 'public'
-          AND s.current_revision IS NOT NULL
-          AND s.gist_deleted_at IS NULL
+          AND ${LISTED_SKETCH}
         ORDER BY s.updated_at DESC, s.id DESC
         LIMIT ?`
     )
@@ -1302,9 +1290,7 @@ export async function listPublicSketchesSharingTags(
               )
           AND s.owner_id <> ?
           AND s.forked_from_sketch_id IS NOT ?
-          AND s.visibility = 'public'
-          AND s.current_revision IS NOT NULL
-          AND s.gist_deleted_at IS NULL
+          AND ${LISTED_SKETCH}
         ORDER BY s.updated_at DESC, s.id DESC
         LIMIT ?`
     )
@@ -1341,9 +1327,7 @@ export async function listPopularTags(
       `SELECT t.tag AS tag, COUNT(*) AS n
          FROM sketch_tags t
          JOIN sketches s ON s.id = t.sketch_id
-        WHERE s.visibility = 'public'
-          AND s.current_revision IS NOT NULL
-          AND s.gist_deleted_at IS NULL
+        WHERE ${LISTED_SKETCH}
         GROUP BY t.tag
         ORDER BY n DESC, t.tag ASC
         LIMIT ?`
