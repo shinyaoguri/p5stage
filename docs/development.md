@@ -69,7 +69,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run dev` | 本体の開発サーバ (http://localhost:4321) |
 | `npm run dev:preview` | 実行環境の開発サーバ (http://localhost:8788) |
 | `npm run seed:samples` | 開発サーバの D1 / R2 にサンプル作品を置く (下記「サンプル作品」) |
-| `npm run shots` | 画面の証跡を `e2e/shots/` へ撮る |
+| `npm run shots` | 画面の証跡を `e2e/shots/` へ撮る (動きの証跡 = アニメーション WebP には `ffmpeg` と `img2webp` が要る。無ければ動きだけ省く) |
 | `npm run measure:bundle` | ビルド成果物の JS を gzip 後の大きさで並べる (`--json` で残し `--compare` で比べる) |
 | `npm run perf` | /edit を開いてから打てるまでと LCP を測る |
 

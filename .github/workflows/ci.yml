@@ -311,6 +311,20 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: npm run test:e2e
 
+      # 動きの証跡 (アニメーション WebP — #297) は、録画 (webm) を ffmpeg で連番にして
+      # img2webp で束ねる。どちらも runner に無いので入れる。索引は上の
+      # `playwright install --with-deps` が引き直したばかりなので、まずは update せずに入れ、
+      # 通らなかったときだけ引き直す。入らなくても静止画は撮れる (spec は道具が無ければ
+      # 動きだけを省く) ので CI は止めない。
+      - name: 動きの証跡の道具を入れる
+        if: always() && steps.scope.outputs.run == 'true'
+        continue-on-error: true
+        run: |
+          set -eu
+          packages="ffmpeg webp"
+          sudo apt-get install -y --no-install-recommends $packages ||
+            { sudo apt-get update && sudo apt-get install -y --no-install-recommends $packages; }
+
       # 画面の証跡 (e2e/screenshots.spec.ts)。
       #
       # **web (本体) には PR プレビュー URL が出せない** — `p5stage-web` はライブ同期の
@@ -406,7 +420,7 @@ jobs:
                 `![${caption}](${url})`,
                 "",
               ]),
-              "**web (本体) には PR プレビュー URL が出せない** (Durable Object を持つ Worker は Cloudflare がプレビュー URL を発行しない — ADR 0017 の申し送り)。触って確かめたいときは手元で `npm run dev`。",
+              "**web (本体) には PR プレビュー URL が出せない** (Durable Object を持つ Worker は Cloudflare がプレビュー URL を発行しない — ADR 0017 の申し送り)。動きの証跡は上のアニメーション WebP (`e2e/screenshots.spec.ts` の録画)。手で触って確かめたいときは手元で `npm run dev`。",
               "",
               `commit: ${context.sha.slice(0, 7)}`,
             ].join("\n");

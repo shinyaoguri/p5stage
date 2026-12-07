@@ -17,7 +17,8 @@ CI の完了を `gh run watch` で待たない (期限が無い)。
 
 **web (本体) に PR プレビュー URL は出ない。** Durable Object を持つ Worker には
 Cloudflare がプレビュー URL を発行しないため (ADR 0017 の申し送り)。PR での見た目の確認は
-`e2e` ジョブが撮って PR に貼る証跡 (Gyazo)、動きの確認は手元の `npm run dev`。
+`e2e` ジョブが撮って PR に貼る静止画 (Gyazo)、動きの証跡は同じジョブが録画から作るアニメーション
+WebP (#297)、手で触っての確認は手元の `npm run dev`。
 証跡の共有にはリポジトリシークレット `GYAZO_ACCESS_TOKEN` が要る (無ければ黙って省かれる)。
 
 ## リポ固有の注意
