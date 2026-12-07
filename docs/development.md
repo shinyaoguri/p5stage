@@ -47,7 +47,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 
 ## コマンド
 
-コマンドの一覧の正本はここ。CLAUDE.md・CONTRIBUTING.md は写さずにここを指す
+コマンドの一覧の正本はここ。CLAUDE.md・CONTRIBUTING.md は一覧をコピーせずにここを指す
 (package.json の script がすべて載っているかは `scripts/check-doc-refs.sh` が週次で見る)。
 
 **検証** — PR を出す前に通す。CI (`.github/workflows/ci.yml`) は上から順に `verify` ジョブで、
@@ -168,7 +168,7 @@ npx playwright install chromium
 E2E のポートは全 worktree で共通なので、**同時に回せるのは 1 つの worktree だけ** (#278)。
 回している間は git の共通ディレクトリに `p5stage-e2e.lock` を持ち、別の worktree が
 始めると終わるまで待つ (最長 30 分)。落ちた実行が残したロックは、持ち主のプロセスが
-居なければ次の実行が取り直す。手で消すなら `rm "$(git rev-parse --git-common-dir)/p5stage-e2e.lock"`。
+居なければ次の実行が取得し直す。手で消すなら `rm "$(git rev-parse --git-common-dir)/p5stage-e2e.lock"`。
 
 | コマンド | 内容 |
 |---|---|
@@ -179,8 +179,8 @@ E2E のポートは全 worktree で共通なので、**同時に回せるのは 
 ## マージ運用
 
 main への required check は集約ジョブ **`ci-gate`** 1 本。`verify` / `e2e` / `deploy` の
-結果を畳み、すべて success か skipped なら成功する (PR のプレビューのアップロードは
-`verify` のステップに畳んである)。条件付きで
+結果を集約し、すべて success か skipped なら成功する (PR のプレビューのアップロードは
+`verify` のステップに含めてある)。条件付きで
 skip されるジョブを個別に required にすると「実行されない PR」で永久 pending になり
 auto-merge が詰まるため、ゲートを 1 本に集約している。
 
