@@ -9,6 +9,10 @@
  * (`/api/sketches/:id/revisions/:rev`) — ページ全体を読み直すと、閲覧者が見ている
  * 位置も開いているファイルも失われる。
  *
+ * #399 で「閲覧者がシークバーで版を行き来する」が加わった (ADR 0062)。差し替えの道は
+ * 追従と同じで、**取った版はページの中で覚えておく** (`RevisionCache`)。どの版を
+ * いつ見せるかと URL はシークバー (`revision-scrubber.ts`) が持つ。
+ *
  * エディタ (Monaco) は積まない。閲覧に 943KB を配るのは割に合わない (#18)。
  */
 
@@ -22,11 +26,18 @@ import {
 
 import { viewerCountView } from "../../lib/live/viewers";
 import { initialFileName, orderedFileNames } from "../../lib/sketches/content";
+import {
+  appendHead,
+  RevisionCache,
+  scrubTimeline,
+  type ScrubEntry,
+} from "../../lib/sketches/revision-scrub";
 import { PreviewHost } from "../preview-host";
 
 import { LiveClient, revisionUrl, type LiveState } from "./live-client";
 import { ReactionFeed } from "./reaction-feed";
 import { ReactionPicker } from "./reaction-picker";
+import { formatForViewer, RevisionScrubber } from "./revision-scrubber";
 
 /**
  * SSR が出したコード塊。
@@ -38,6 +49,40 @@ function codeBlocks(root: HTMLElement): HTMLElement[] {
 }
 
 /** DOM に出ている中身をファイル構成へ戻す。 */
+/**
+ * 履歴のリンク (SSR) から版の並びを読む。新しい順。
+ *
+ * 値を別の JSON で二重に持たない — リンクそのものが JS 無しの道で、シークバーは
+ * それを置き換えるだけ。
+ */
+function historyEntries(root: HTMLElement): ScrubEntry[] {
+  const entries: ScrubEntry[] = [];
+  for (const link of root.querySelectorAll<HTMLElement>(
+    ".sketch-history-item a[data-revision]"
+  )) {
+    const revision = link.dataset.revision;
+    const createdAt = Number(link.dataset.createdAt);
+    if (revision === undefined || !Number.isFinite(createdAt)) continue;
+    entries.push({ revision, createdAt });
+  }
+  return entries;
+}
+
+/** 版の中身を取る。取れなければ投げる。 */
+async function fetchRevision(
+  sketchId: string,
+  revision: string
+): Promise<SketchFiles> {
+  const response = await fetch(revisionUrl(sketchId, revision));
+  if (!response.ok) throw new Error(`版を取得できません (${response.status})`);
+
+  const body = (await response.json()) as { files?: unknown };
+  // 自分たちのサーバからの応答だが、実行に回る値なので形を確かめる。
+  const files = parseSketchFiles(body.files);
+  if (files === null) throw new Error("版の中身を解釈できません");
+  return files;
+}
+
 function collectFiles(blocks: HTMLElement[]): SketchFiles {
   const files: Record<string, string> = {};
   for (const block of blocks) {
@@ -70,6 +115,19 @@ export class SketchView {
   #host: PreviewHost | null = null;
   #live: LiveClient | null = null;
 
+  /** 取った版の中身 (ADR 0062)。追従もシークバーも同じものを引く。 */
+  readonly #cache: RevisionCache;
+  /** 作品の最新の版。作者の保存の知らせで進む。 */
+  #head: string | null;
+  /** コード面に出ている版。 */
+  #viewing: string | null;
+  /** 実行面で動いている版。シークバーを動かしている間はコード面より遅れる。 */
+  #running: string | null;
+  /** 差し替えの要求の通し番号。遅れて着いた古い要求を画面に出さない。 */
+  #seq = 0;
+  #scrubber: RevisionScrubber | null = null;
+  #timeline: ScrubEntry[] = [];
+
   constructor(root: HTMLElement, options: SketchViewOptions = {}) {
     this.#root = root;
     this.#options = options;
@@ -78,9 +136,22 @@ export class SketchView {
     this.#codeHost = root.querySelector<HTMLElement>(".sketch-code");
     this.#tabHost = root.querySelector<HTMLElement>("#sketch-tabs");
     this.#assetsOrigin = root.dataset.assetsOrigin ?? null;
+    this.#head = root.dataset.headRevision ?? null;
+    this.#viewing = root.dataset.revision ?? null;
+    this.#running = this.#viewing;
+
+    const sketchId = root.dataset.sketchId ?? "";
+    this.#cache = new RevisionCache((revision) =>
+      fetchRevision(sketchId, revision)
+    );
+    // 開いた時点の版は DOM にある。戻ってきたときに取り直さない。
+    if (this.#viewing !== null && this.#blocks.length > 0) {
+      this.#cache.seed(this.#viewing, collectFiles(this.#blocks));
+    }
 
     this.#buildTabs();
     this.#run();
+    this.#mountScrubber();
     this.#subscribe();
   }
 
@@ -114,10 +185,12 @@ export class SketchView {
   /**
    * 作者の保存に追従する (Phase 4-2)。
    *
-   * 購読するのは**最新の版を、中身が出ている状態で見ているとき**だけ
-   * (`data-live` はサーバがその条件で出す)。過去の版を開いている閲覧者を
-   * 勝手に最新へ動かさないのが 1 つ、中身が出ていない作品には差し替える先の
-   * DOM が無いのがもう 1 つ。
+   * 購読するのは**中身が出ている**とき (`data-live` はサーバがその条件で出す)。
+   * 中身が出ていない作品には差し替える先の DOM が無い。
+   *
+   * 過去の版を開いている閲覧者も繋ぐ (#399 / ADR 0062)。シークバーで最新へ戻れるので、
+   * 最新が進んだことは知っておく必要がある。**画面は勝手に動かさない** — 動かすのは
+   * 最新を見ているときだけ (`#applyHead`)。
    */
   #subscribe(): void {
     const sketchId = this.#root.dataset.sketchId;
@@ -127,8 +200,9 @@ export class SketchView {
     const reactions = this.#mountReactions();
     this.#live = new LiveClient({
       sketchId,
-      revision: this.#root.dataset.revision ?? null,
-      applyRevision: (revision) => this.#applyRevision(sketchId, revision),
+      // 知らせと比べるのは**最新の版**。過去の版を見ている間も、最新が進んだことは知る。
+      revision: this.#head,
+      applyRevision: (revision) => this.#applyHead(revision),
       onState: (state) => this.#showState(state),
       onBroadcast: (live, viewers) => this.#showBroadcast(live, viewers),
       onReactions: (open) => reactions?.picker.setOpen(open),
@@ -157,20 +231,141 @@ export class SketchView {
     return { feed, picker };
   }
 
-  /** その版の中身を取って画面を差し替える。取れなければ投げる (今の表示を残す)。 */
-  async #applyRevision(sketchId: string, revision: string): Promise<void> {
-    const response = await fetch(revisionUrl(sketchId, revision));
-    if (!response.ok)
-      throw new Error(`版を取得できません (${response.status})`);
+  /**
+   * 作者が保存して最新の版が進んだ (Phase 4-2)。
+   *
+   * **最新を見ている人だけ画面を動かす。** 過去の版を見ている人は最新が進んだことを
+   * 覚えるだけで、シークバーの右端に足す (ADR 0017 の「勝手に動かさない」— ADR 0062)。
+   *
+   * 取れなければ投げる。LiveClient はその版を覚えず、次の知らせでもう一度来る
+   * (そのときも「最新を見ている」と判断できるよう、取れるまで `#head` を進めない)。
+   */
+  async #applyHead(revision: string): Promise<void> {
+    const entry = { revision, createdAt: Date.now() };
+    const following = this.#viewing === this.#head;
+    if (!following) {
+      this.#advanceHead(entry, false);
+      return;
+    }
 
-    const body = (await response.json()) as { files?: unknown };
-    // 自分たちのサーバからの応答だが、実行に回る値なので形を確かめる。
-    const files = parseSketchFiles(body.files);
-    if (files === null) throw new Error("版の中身を解釈できません");
+    const seq = ++this.#seq;
+    const files = await this.#cache.get(revision);
+    // 取っている間に閲覧者がシークバーを動かした。最新が進んだことだけ覚える。
+    if (seq !== this.#seq) {
+      this.#advanceHead(entry, false);
+      return;
+    }
+    this.#advanceHead(entry, true);
+    this.#present(revision, files, true);
+  }
 
-    this.#render(files);
-    this.#execute(files);
-    this.#root.dataset.revision = revision;
+  #advanceHead(entry: ScrubEntry, follow: boolean): void {
+    this.#head = entry.revision;
+    this.#root.dataset.headRevision = entry.revision;
+    if (this.#scrubber !== null) {
+      this.#timeline = appendHead(this.#timeline, entry);
+      this.#scrubber.setTimeline(this.#timeline, follow);
+    }
+    this.#syncChrome();
+  }
+
+  /**
+   * シークバーが選んだ版を見せる。`run` なら実行もし直す。
+   *
+   * 出したら true。後から来た要求に追い越されたら出さずに false。取れなければ投げる。
+   */
+  async #showRevision(revision: string, run: boolean): Promise<boolean> {
+    const seq = ++this.#seq;
+    const files = await this.#cache.get(revision);
+    if (seq !== this.#seq) return false;
+    this.#present(revision, files, run);
+    return true;
+  }
+
+  /** 取れた版を画面に出す。同じ版を組み直したり、走らせ直したりはしない。 */
+  #present(revision: string, files: SketchFiles, run: boolean): void {
+    if (revision !== this.#viewing) {
+      this.#render(files);
+      this.#viewing = revision;
+      this.#root.dataset.revision = revision;
+    }
+    if (run && revision !== this.#running) {
+      this.#execute(files);
+      this.#running = revision;
+    }
+    this.#syncChrome();
+  }
+
+  /**
+   * シークバー (#399)。履歴のリンクを置き換える。
+   *
+   * 出すのは、差し替える先 (コード面) があり、最新の版が右端に来るときだけ
+   * (`scrubTimeline`)。出せないときは今までどおり履歴のリンクで遷移する。
+   */
+  #mountScrubber(): void {
+    const host = this.#root.querySelector<HTMLElement>("#sketch-scrub");
+    if (host === null || this.#codeHost === null || this.#viewing === null) {
+      return;
+    }
+    const timeline = scrubTimeline(historyEntries(this.#root), this.#head);
+    if (timeline === null) return;
+    if (!timeline.some((entry) => entry.revision === this.#viewing)) return;
+
+    this.#timeline = timeline;
+    this.#scrubber = new RevisionScrubber(host, {
+      timeline,
+      viewing: this.#viewing,
+      show: (revision, run) => this.#showRevision(revision, run),
+    });
+
+    const history = this.#root.querySelector<HTMLElement>("#sketch-history");
+    if (history !== null) history.hidden = true;
+
+    // 帯の「最新の版へ」もその場で戻す (リンクは JS 無しの道として残る)。
+    this.#root
+      .querySelector<HTMLAnchorElement>("#sketch-past-latest")
+      ?.addEventListener("click", (event) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey) return;
+        if (event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        this.#scrubber?.goToHead();
+      });
+
+    this.#syncChrome();
+  }
+
+  /**
+   * 見ている版に合わせて、ページの版ごとの表示を揃える。
+   *
+   * 最初の姿は SSR が出している。シークバーが無いページでは版が動かないので触らない。
+   *
+   * - `data-past` … 派生・削除のボタン、ライブの印、リアクションを CSS が隠す
+   * - 過去の版の帯 (いつの写しか)
+   * - Gist へのリンク (過去の版なら `/<sha>` を足す)
+   */
+  #syncChrome(): void {
+    if (this.#scrubber === null || this.#viewing === null) return;
+    const past = this.#viewing !== this.#head;
+
+    if (past) this.#root.dataset.past = "1";
+    else delete this.#root.dataset.past;
+
+    const banner = this.#root.querySelector<HTMLElement>("#sketch-past");
+    if (banner !== null) {
+      banner.hidden = !past;
+      const createdAt = this.#scrubber.createdAtOf(this.#viewing);
+      const time = banner.querySelector<HTMLTimeElement>("time");
+      if (past && time !== null && createdAt !== null) {
+        time.dateTime = new Date(createdAt).toISOString();
+        time.textContent = formatForViewer(createdAt);
+      }
+    }
+
+    const gist = this.#root.querySelector<HTMLAnchorElement>("#sketch-gist");
+    const base = gist?.dataset.gistBase;
+    if (gist != null && base !== undefined) {
+      gist.href = past ? `${base}/${this.#viewing}` : base;
+    }
   }
 
   /**
@@ -189,10 +384,17 @@ export class SketchView {
         ? this.#active
         : initialFileName(files);
 
+    // 読んでいた位置も引き継ぐ。版を見比べるとき、同じ箇所が並んで見えるように。
+    const previous = this.#blocks.find(
+      (block) => block.dataset.file === this.#active
+    );
+    const scrollTop = previous?.scrollTop ?? 0;
+
     for (const block of this.#blocks) block.remove();
     this.#blocks = names.map((name) => {
       const block = document.createElement("pre");
-      block.className = "sketch-file";
+      // `is-swapped` は差し替えたことを短いフェードで見せる (styles/sketch-view.css)。
+      block.className = "sketch-file is-swapped";
       block.dataset.file = name;
       // `textContent` なので中身は解釈されない (他者のコードを埋めても安全)。
       block.textContent = files[name] ?? "";
@@ -201,6 +403,10 @@ export class SketchView {
     });
 
     this.#buildTabs();
+    const active = this.#blocks.find(
+      (block) => block.dataset.file === this.#active
+    );
+    if (active !== undefined) active.scrollTop = scrollTop;
   }
 
   /** タブを組み直す。ファイルが 1 つなら選ぶものが無い。 */

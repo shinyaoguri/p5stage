@@ -184,11 +184,14 @@ test.describe("派生", () => {
     await login(page);
 
     // fork API は版を選べず、必ず最新から分かれる。見ているものと違う結果に
-    // なるので、`?rev=` を指定している人にはボタンを出さない。
+    // なるので、過去の版を見ている人にはボタンを見せない。版はシークバーで
+    // 行き来する (#399) ので、隠すのは CSS (`data-past`)。
     await page.goto(`/@${AUTHOR}/${WITH_HISTORY_ID}?rev=${PAST_REVISION}`);
     await settled(page);
 
-    await expect(page.locator("#sketch-fork-button")).toHaveCount(0);
+    // 置いてはあり (最新へ戻れば見える)、見えないこと。
+    await expect(page.locator("#sketch-fork-button")).toBeAttached();
+    await expect(page.locator("#sketch-fork-button")).toBeHidden();
   });
 
   test("未ログインでは出ない", async ({ page }) => {

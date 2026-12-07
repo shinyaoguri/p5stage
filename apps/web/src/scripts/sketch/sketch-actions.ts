@@ -53,8 +53,6 @@ export class SketchActions {
   readonly #sketchId: string;
   /** 作者の GitHub 数値 ID。読めなければ null (誰にも作者向けの操作を出さない)。 */
   readonly #ownerId: number | null;
-  /** 過去の版を見ているか。 */
-  readonly #past: boolean;
   /** 公開作品か。フォークの断り書きに使う。 */
   readonly #isPublic: boolean;
   /** Gist が消えて凍結した作品 (ADR 0026)。続きは作れない。 */
@@ -69,7 +67,6 @@ export class SketchActions {
   constructor(root: HTMLElement, host: HTMLElement) {
     this.#host = host;
     this.#sketchId = root.dataset.sketchId ?? "";
-    this.#past = root.dataset.past === "1";
     this.#isPublic = root.dataset.visibility === "public";
     this.#frozen = root.dataset.frozen === "1";
     const license = root.dataset.license;
@@ -103,21 +100,21 @@ export class SketchActions {
         void new LikeButton(like, this.#sketchId, this.#frozen).attach();
       }
       /*
-       * 過去の版を見ているときは出さない。
+       * 凍結した作品では出さない。続きを作らない決まりで、複製の元の Gist も無い。
        *
-       * 派生は版を選べず、**必ず最新から**分かれる (fork API の制約に合わせて
-       * 複製の側も揃えてある — #44)。`?rev=` を指定して見ている人にボタンを
-       * 出すと、押した結果が見ているものと違うことになる。
-       *
-       * 凍結した作品でも出さない。続きを作らない決まりで、複製の元の Gist も無い。
+       * 過去の版を見ているときも見せない。派生は版を選べず、**必ず最新から**分かれる
+       * (fork API の制約に合わせて複製の側も揃えてある — #44)。過去の版を見ている
+       * 人に見せると、押した結果が見ているものと違うことになる。版はシークバーで
+       * 行き来する (#399) ので、ここでは置くだけにして、隠すのは CSS が
+       * `data-past` を見て行う (styles/sketch-view.css)。
        */
-      if (!this.#past && !this.#frozen) {
+      if (!this.#frozen) {
         this.#host.appendChild(this.#forkButton(own));
       }
       // 作者は凍結しているかに関わらず消せる (#165 / ADR 0026、#387 / ADR 0060)。
-      // 過去の版を見ているときは出さない — 消えるのは版ではなく作品ごとなので、
-      // 版を見ている画面に置くと何が消えるのかを取り違える。
-      if (own && !this.#past) this.#host.appendChild(this.#deleteButton());
+      // 過去の版を見ているときは見せない (同じく CSS) — 消えるのは版ではなく作品
+      // ごとなので、版を見ている画面に置くと何が消えるのかを取り違える。
+      if (own) this.#host.appendChild(this.#deleteButton());
     }
     /*
      * 引き終えたことを DOM に出す (`AccountPanel` と同じ印)。

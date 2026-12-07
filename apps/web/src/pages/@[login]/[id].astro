@@ -203,10 +203,14 @@ const frozen = sketch.gistDeletedAt !== null;
 
 // 過去の版を見ているなら、GitHub 側もその版を指す (Gist は `<id>/<sha>` で開ける)。
 // 消えた Gist へのリンクは出さない (辿っても 404 になるだけ)。
-const gistUrl =
+const gistBaseUrl =
   sketch.gistId === null || frozen
     ? null
-    : `https://gist.github.com/${sketch.ownerLogin}/${sketch.gistId}` +
+    : `https://gist.github.com/${sketch.ownerLogin}/${sketch.gistId}`;
+const gistUrl =
+  gistBaseUrl === null
+    ? null
+    : gistBaseUrl +
       (past !== null && past.kind === "ready" ? `/${past.revision}` : "");
 
 // 今画面に出ている版。閲覧側はこれを起点に「進んだかどうか」を見る (Phase 4-2)。
@@ -220,15 +224,34 @@ const shownRevision =
       : null;
 
 /**
- * 作者の保存に追従するか (Phase 4-2 / ADR 0017)。
+ * 作者の保存の知らせを購読するか (Phase 4-2 / ADR 0017)。
  *
- * 追従するのは**最新の版を、中身が出ている状態で見ているとき**だけ。
+ * 購読するのは**中身が出ている**とき。中身が出ていない作品 (未保存・削除済み・
+ * 取得不能) には差し替える先の DOM が無い。保存された後の姿は、開き直せば出る。
  *
- * - 過去の版を開いている閲覧者を勝手に最新へ動かさない (`?rev=` を指定した意味が消える)
- * - 中身が出ていない作品 (未保存・削除済み・取得不能) には差し替える先の DOM が無い。
- *   保存された後の姿は、開き直せば出る
+ * 過去の版を開いた閲覧者も購読する (#399 / ADR 0062)。シークバーで最新へ戻れるので、
+ * 最新が進んだことは知っておく。**画面を勝手に最新へ動かさない**約束はそのままで、
+ * 動かすのは最新を見ているときだけ (`sketch-view.ts`)。過去の版を見ている間は
+ * 「同期中」・ライブの印・リアクションを CSS が隠す (`data-past`)。
  */
-const live = past === null && files !== null;
+const live = files !== null;
+
+/**
+ * 版のシークバー (#399 / ADR 0062) の器を置くか。中身は JS が履歴のリンクから組む。
+ * 出せない並び (最新が右端に来ない) なら JS が出さず、履歴のリンクが残る。
+ */
+const scrubbable = files !== null && revisions.length > 1;
+
+/**
+ * 作品の最新の版 (シークバーの右端 — #399)。最新を見ているなら**実際に配った版**を
+ * 使う。ポインタを埋め直す道では、このリクエストの中で版が進んで `sketch` の値より
+ * 新しくなることがある。
+ */
+const headRevision = past === null ? shownRevision : sketch.currentRevision;
+
+/** 過去の版の帯の時刻。過去の版でないときは帯を隠して置くだけなので何でもよい。 */
+const pastCreatedAt =
+  past !== null && past.kind === "ready" ? past.createdAt : sketch.updatedAt;
 
 /**
  * ライブの印 (#205 / ADR 0037)。作者がいまエディタで開いている作品。
@@ -301,6 +324,7 @@ const notice = (() => {
     data-owner-id={String(sketch.ownerId)}
     data-visibility={sketch.visibility}
     data-revision={shownRevision}
+    data-head-revision={headRevision ?? undefined}
     data-past={past !== null ? "1" : undefined}
     data-live={live ? "1" : undefined}
     data-frozen={frozen ? "1" : undefined}
@@ -363,6 +387,9 @@ const notice = (() => {
         </div>
       )}
 
+      {/* 版のシークバー (#399)。JS が組んで `hidden` を外す */}
+      {scrubbable && <div class="sketch-scrub" id="sketch-scrub" hidden />}
+
       <header class="sketch-header">
         {/* 印を描くのは CSS で、条件は `data-broadcasting` (SSR が入れ、JS が上書きする) */}
         {broadcastable && (
@@ -419,8 +446,15 @@ const notice = (() => {
             この HTML は共有キャッシュ越しに全員へ配られる。作者だと分かったときだけ
             JS が no-store の API から引いて埋める */}
           <span class="sketch-views" id="sketch-views" hidden></span>
+          {/* 版を行き来したら、JS が `data-gist-base` に `/<sha>` を足し直す (#399) */}
           {gistUrl !== null && (
-            <a href={gistUrl} target="_blank" rel="noopener noreferrer">
+            <a
+              id="sketch-gist"
+              href={gistUrl}
+              data-gist-base={gistBaseUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               Gist
             </a>
           )}
@@ -477,18 +511,25 @@ const notice = (() => {
             上で削除されました。この作品はこれ以上更新されません。
           </p>
         )}
-        {past !== null && (
-          <p class="sketch-past">
+        {/* シークバーで版を行き来するページでは、最新を見ていても帯を隠して置く
+            (JS が出し入れする — #399) */}
+        {(past !== null || scrubbable) && (
+          <p class="sketch-past" id="sketch-past" hidden={past === null}>
             {/* 「。」の前に空白を入れない (改行を挟むと空白 1 つとして描かれる) */}
-            {past.kind === "ready" ? (
+            {past === null || past.kind === "ready" ? (
               <span>
-                過去の版を見ています (<LocalTime value={past.createdAt} />{" "}
+                過去の版を見ています (<LocalTime value={pastCreatedAt} />{" "}
                 の写し)。
               </span>
             ) : (
               "過去の版を見ています。"
             )}
-            <a href={sketchPath(sketch.ownerLogin, sketch.id)}>最新の版へ</a>
+            <a
+              id="sketch-past-latest"
+              href={sketchPath(sketch.ownerLogin, sketch.id)}
+            >
+              最新の版へ
+            </a>
           </p>
         )}
         {sketch.forkedFromSketchId !== null && parent === null && (
@@ -517,12 +558,13 @@ const notice = (() => {
 
       {/* 版が 1 つしか無い作品に「履歴」は要らない (保存した直後がその状態)。 */}
       {revisions.length > 1 && (
-        <section class="sketch-history">
+        <section class="sketch-history" id="sketch-history">
           <h2 class="sketch-history-heading">履歴</h2>
           <p class="sketch-history-note">
             p5stage が写しを持っている版です (Gist の全履歴ではありません)。
           </p>
-          {/* ただのリンクなので JS 無しでも辿れる。 */}
+          {/* ただのリンクなので JS 無しでも辿れる。JS が動けばシークバー (#399) が
+              `data-revision` / `data-created-at` を読んで置き換える。 */}
           <ol class="sketch-history-list">
             {revisions.map((entry) => {
               const isCurrent = entry.revision === sketch.currentRevision;
@@ -541,6 +583,8 @@ const notice = (() => {
                           )
                     }
                     aria-current={viewing ? "true" : undefined}
+                    data-revision={entry.revision}
+                    data-created-at={entry.createdAt}
                   >
                     <LocalTime value={entry.createdAt} />
                     <code>{entry.revision.slice(0, 7)}</code>

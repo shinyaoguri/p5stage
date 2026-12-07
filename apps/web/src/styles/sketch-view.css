@@ -254,3 +254,180 @@
     contain: size;
   }
 }
+
+/*
+ * 差し替えたコード (#399 — 版の行き来と、作者の保存への追従)。短いフェードで
+ * 「入れ替わった」ことだけ見せる。終わりの値は書かない — 重ね・操作の薄さ (0.3) など、
+ * モードごとの値へそのまま戻る。
+ */
+.sketch-file.is-swapped {
+  animation: sketch-file-in 0.18s ease-out;
+}
+
+@keyframes sketch-file-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sketch-file.is-swapped {
+    animation: none;
+  }
+}
+
+/*
+ * 版のシークバー (#399 / ADR 0062)。実行面のすぐ下に、実行面と同じ幅で置く。
+ *
+ * 目盛り・吹き出し・つまみは同じ式で位置を決める (`--scrub-pos` は 0〜1)。
+ * つまみの中心は端からつまみの半径ぶん内側を動くので、その分を差し引く。
+ */
+.sketch-scrub {
+  --scrub-thumb: 14px;
+  --scrub-x: calc(
+    var(--scrub-thumb) / 2 + var(--scrub-pos, 1) * (100% - var(--scrub-thumb))
+  );
+
+  width: min(100%, calc((100svh - 8rem) * 1.6));
+  margin: 0.75rem auto 0;
+}
+
+.sketch-scrub-caption {
+  margin: 0 0 0.25rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.sketch-scrub-track {
+  position: relative;
+  /* 上は吹き出しの置き場。 */
+  padding-top: 1.75rem;
+}
+
+.sketch-scrub-ticks {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--scrub-thumb);
+  pointer-events: none;
+}
+
+.sketch-scrub-tick {
+  position: absolute;
+  top: 50%;
+  left: calc(
+    var(--scrub-thumb) / 2 + var(--scrub-pos) * (100% - var(--scrub-thumb))
+  );
+  width: 2px;
+  height: 8px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--fg) 35%, transparent);
+  transform: translate(-50%, -50%);
+}
+
+.sketch-scrub-range {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: var(--scrub-thumb);
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+}
+
+.sketch-scrub-range::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--fg) 20%, transparent);
+}
+
+.sketch-scrub-range::-moz-range-track {
+  height: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--fg) 20%, transparent);
+}
+
+.sketch-scrub-range::-webkit-slider-thumb {
+  width: var(--scrub-thumb);
+  height: var(--scrub-thumb);
+  /* 2px の軌道の真ん中に載せる。 */
+  margin-top: calc((2px - var(--scrub-thumb)) / 2);
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--accent);
+  appearance: none;
+}
+
+.sketch-scrub-range::-moz-range-thumb {
+  width: var(--scrub-thumb);
+  height: var(--scrub-thumb);
+  box-sizing: border-box;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* フォーカスの印はバー全体ではなく、つまみに輪として出す。 */
+.sketch-scrub-range:focus-visible {
+  outline: none;
+}
+
+.sketch-scrub-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.sketch-scrub-range:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* 吹き出し。端では内側へ寄せる (左端なら左揃え・右端なら右揃え)。 */
+.sketch-scrub-bubble {
+  position: absolute;
+  top: 0;
+  left: var(--scrub-x);
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--fg) 8%, var(--bg));
+  font-size: 0.75rem;
+  white-space: nowrap;
+  transform: translateX(calc(var(--scrub-pos, 1) * -100%));
+  pointer-events: none;
+}
+
+.sketch-scrub-bubble code {
+  color: var(--muted);
+}
+
+.sketch-scrub-tag {
+  color: var(--accent);
+}
+
+/* `display` を持つ規則が `[hidden]` に勝たないよう明示する。 */
+.sketch-scrub-tag[hidden] {
+  display: none;
+}
+
+/*
+ * 過去の版を見ている間は、最新にしか意味の無いものを隠す (#399)。
+ *
+ * - 派生・複製・削除のボタン (派生は必ず最新から分かれ、削除は作品ごと消える)
+ * - 「同期中」・ライブの印・リアクション (最新を見ている人だけが追従している)
+ *
+ * どれもページ側の規則 (Astro のスコープ付き) が `display` を持つので、ここで勝たせる。
+ */
+.sketch-page[data-past]
+  :is(
+    #sketch-fork-button,
+    #sketch-copy-button,
+    #sketch-delete-button,
+    .sketch-live,
+    .sketch-broadcast,
+    .sketch-reactions
+  ) {
+  display: none !important;
+}
