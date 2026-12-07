@@ -24,7 +24,7 @@ canvastage が既に「実行のたびに debounce PATCH → リビジョン化�
 - 公開範囲は public = 公開 Gist、限定公開 = secret gist (private ではない旨を明示)。
   真の非公開は要件から除外した
 - 更新検出: webhook が無いため、自サービス経由の更新はエディタがバックエンドへ通知し、
-  外部編集・削除は表示時の conditional GET (ETag) と 404 tombstone で拾う
+  外部編集・削除は表示時の conditional GET (ETag) と 404 tombstone で検出する
 
 ## 影響
 

@@ -21,8 +21,8 @@
 
 ## 決定
 
-1. **既定の書体は M PLUS U** (`--body-font-family`、BaseLayout.astro)。読めなかったときは
-   端末の書体へ落とす
+1. **既定の書体は M PLUS U** (`--body-font-family`、BaseLayout.astro)。読み込めなかったときは
+   端末の書体へフォールバックする
 2. **コードの書体は M PLUS 1 Code**。次の 3 か所すべてに当てる
    - エディタの中身 (`--editor-font-family`。設定の「書体」で変えられる既定)
    - エディタの操作系 (`--ui-font-family`。等幅のまま固定し、幅が動かないようにする)
@@ -36,10 +36,10 @@
 ## 理由 (自前配信)
 
 - **キャッシュの共有という利点はもう無い。** 主要ブラウザは 2020 年ごろから HTTP
-  キャッシュをサイトごとに分けている。「他のサイトで Google Fonts を落とし済みなら速い」は
+  キャッシュをサイトごとに分けている。「他のサイトで Google Fonts をダウンロード済みなら速い」は
   成り立たない
 - **和文の分割は同等。** fontsource は Google Fonts と同じ約 120 の `unicode-range` 分割を
-  持つ。ブラウザが落とすのは表示する文字の分だけ
+  持つ。ブラウザがダウンロードするのは表示する文字の分だけ
 - **接続が増えない。** Google Fonts では `fonts.googleapis.com` と `fonts.gstatic.com` へ
   接続が要る。自前なら HTML と同じオリジンで済む
 - **外部送信が増えない。** Google Fonts を読むと、閲覧者の IP アドレスと Referer が Google に

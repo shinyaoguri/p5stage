@@ -12,7 +12,7 @@ main への push で GitHub Actions が Cloudflare Workers へデプロイする
 **URL が出るのは preview (実行環境) だけで、web (本体) には出ない。** `p5stage-web` は
 ライブ同期の Durable Object を持ち、Cloudflare は Durable Object を実装した Worker に
 プレビュー URL を発行しない (ADR 0017 の申し送り。`preview_urls: true` を書いても出ない)。
-web のアップロードはそれでも走らせ、本番デプロイが壊れる予兆をここで拾う。PR での
+web のアップロードはそれでも走らせ、本番デプロイが壊れる予兆をここで検出する。PR での
 確認は次のとおり。
 
 - 見た目: `e2e` ジョブが撮って PR に貼る画面の証跡 (静止画。Gyazo)
@@ -54,7 +54,7 @@ DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。�
 版はタグ (`v0.x.y`) と GitHub Release だけで表し、リポジトリのファイルは変えない (ADR 0049)。
 出すのは `.github/workflows/release.yml` で、人がタグを打つことはない。
 
-- **日次に出る。** main への push の CI のうち、`deploy` が最後に成功した run の SHA (=
+- **日次で出る。** main への push の CI のうち、`deploy` が最後に成功した run の SHA (=
   本番に出ている SHA) に打つ。main の先端ではない
 - **上げ幅は squash の題で決まる。** 前の版から 0.x の間は `feat` と `!` で minor、`fix` と
   `perf` で patch。どれも無い日は出ない。ノートも同じ題から組む (`scripts/release.mjs`)
@@ -131,10 +131,10 @@ secret の変更は**最新の版を基に**新しい版を作ってデプロイ
 
 ### 閲覧数の集計の secret
 
-閲覧数 (ADR 0033) は、作品ページの知らせを Workers Analytics Engine に書き、日次の Cron が
-SQL API で数えて D1 へ畳む。書く側はバインディング (`wrangler.jsonc` の
+閲覧数 (ADR 0033) は、作品ページの閲覧イベントを Workers Analytics Engine に書き、日次の Cron が
+SQL API で数えて D1 へ集約する。書く側はバインディング (`wrangler.jsonc` の
 `analytics_engine_datasets`) だけで動き、データセットは最初の書き込みで作られる。
-**数える側だけが下の 2 つの secret を要る。**
+**数える側だけに下の 2 つの secret が要る。**
 
 1. Cloudflare のダッシュボードで API トークンを作る (My Profile → API Tokens → Create Token →
    Create Custom Token)。権限は **Account / Account Analytics / Read** の 1 つだけ、
@@ -149,12 +149,12 @@ SQL API で数えて D1 へ畳む。書く側はバインディング (`wrangler
    ```
 
 3. 次の Cron (毎日 04:17 UTC = 13:17 JST) の後、ログ (Workers Logs) に
-   `view-fold {"skipped":false,"days":[…]}` が出ていれば畳めている。`view-fold skipped` は
+   `view-fold {"skipped":false,"days":[…]}` が出ていれば集約できている。`view-fold skipped` は
    secret が読めていない、`view-fold: SQL API が 403 を返しました` はトークンの権限か
    アカウント ID が違う
 
-secret を入れる前でも、デプロイも閲覧も Cron のほかの仕事も止まらない。その間の知らせは
-Analytics Engine に溜まり (保持は 3 か月)、入れた後の Cron が 1 回に 7 日分ずつさかのぼって畳む。
+secret を入れる前でも、デプロイも閲覧も Cron のほかのジョブも止まらない。その間の閲覧イベントは
+Analytics Engine に溜まり (保持は 3 か月)、入れた後の Cron が 1 回に 7 日分ずつさかのぼって集約する。
 作者に見える閲覧数が 0 のままになるだけ。
 
 ## いいねの頻度の上限 (rate limiting binding)
