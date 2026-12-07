@@ -53,6 +53,43 @@ test.describe("操作列", () => {
     }
   });
 
+  test("並びは 保存状態 │ ライブ │ 表示モード │ 全画面・アカウント で、群の間は広く空く (#314)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+
+    // 器の並び (DOM 順)。中身が無い器も順番は持つ。
+    const order = await page
+      .locator(".chrome > *")
+      .evaluateAll((hosts) => hosts.map((host) => host.id));
+    expect(order).toEqual([
+      "warning-controls",
+      "draft-controls",
+      "save-controls",
+      "broadcast-controls",
+      "view-mode-controls",
+      "fullscreen-controls",
+      "account",
+    ]);
+
+    // 群の中の隙間 (全画面 → アカウント) より、群の間 (保存 → 表示モード、
+    // 表示モード → 全画面) の方が広い。
+    const box = async (selector: string) => {
+      const found = await page.locator(selector).boundingBox();
+      if (found === null) throw new Error(`${selector} が描かれていません`);
+      return found;
+    };
+    const save = await box("#save");
+    const viewMode = await box("#view-mode-controls");
+    const fullscreen = await box("#fullscreen");
+    const account = await box("#account");
+    const within = account.x - (fullscreen.x + fullscreen.width);
+    expect(viewMode.x - (save.x + save.width)).toBeGreaterThan(within);
+    expect(fullscreen.x - (viewMode.x + viewMode.width)).toBeGreaterThan(
+      within
+    );
+  });
+
   test("直すまで続く条件は警告アイコンに残り、押すと読み直せる", async ({
     page,
   }) => {
