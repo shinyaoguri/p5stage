@@ -186,7 +186,7 @@ jobs:
               marker,
               "",
               `- preview (実行環境): ${process.env.PREVIEW_URL} — **開いても何も動きません**。本体の iframe から読まれる前提の実行環境で、直接開くとプレースホルダが出るだけ (要件 5.1 / ADR 0007)。上がったことの確認用`,
-              "- web (本体): **プレビュー URL は出せません** — ライブ同期の Durable Object を持つ Worker には、Cloudflare がプレビュー URL を発行しないため ([制約](https://developers.cloudflare.com/workers/versions-and-deployments/preview-urls/#limitations) / ADR 0017 の申し送り)。画面は「📸 画面の証跡」のコメントで、動きは手元の `npm run dev` で確かめてください",
+              "- web (本体): **プレビュー URL は出せません** — ライブ同期の Durable Object を持つ Worker には、Cloudflare がプレビュー URL を発行しないため ([制約](https://developers.cloudflare.com/workers/versions-and-deployments/preview-urls/#limitations) / ADR 0017 の申し送り)。画面と動きは「📸 画面の証跡」のコメント (静止画とアニメーション WebP) で、手で触って確かめるのは手元の `npm run dev` で",
               ...(pending
                 ? [
                     "",
@@ -321,9 +321,8 @@ jobs:
         continue-on-error: true
         run: |
           set -eu
-          packages="ffmpeg webp"
-          sudo apt-get install -y --no-install-recommends $packages ||
-            { sudo apt-get update && sudo apt-get install -y --no-install-recommends $packages; }
+          sudo apt-get install -y --no-install-recommends ffmpeg webp ||
+            { sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg webp; }
 
       # 画面の証跡 (e2e/screenshots.spec.ts)。
       #
