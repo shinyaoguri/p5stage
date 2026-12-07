@@ -16,6 +16,14 @@ PUBLIC_ASSETS_ORIGIN="http://127.0.0.1:4321"
 GITHUB_CLIENT_ID="ローカル用アプリの Client ID"
 GITHUB_CLIENT_SECRET="ローカル用アプリの Client Secret"
 
+# デモモード (ADR 0049)。OAuth App の代わりに偽 GitHub に繋ぐ。上の 2 行を消して
+# 下の 3 行を生かし、別の端末で `npm run dev:github` を立ててから `npm run dev` する。
+# 誰でログインしても偽の利用者 `e2e-user` になり、サンプル作品から派生・保存できる
+# (docs/development.md の「サンプル作品」)。宛先はループバックしか受け付けない (ADR 0013)。
+# GITHUB_TEST_ORIGIN="http://localhost:8789"
+# GITHUB_CLIENT_ID="dev-client-id"
+# GITHUB_CLIENT_SECRET="dev-client-secret"
+
 # 閲覧数の集計 (ADR 0033)。**ローカルでは要らない** — `wrangler dev` は Analytics Engine に
 # 書いた点を捨てるので、数える元が無い。未設定なら集計は何もせずに返る (本番では
 # `wrangler secret put` で入れる。docs/operations.md の「Worker の secret」)。

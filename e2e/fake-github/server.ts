@@ -19,11 +19,20 @@
  * Worker が外へ叩く先を差し替えるという役目が同じなので、同じポートに載せてある
  * (`handleAnalytics`。数える部分は `fake-cloudflare/analytics.ts`)。
  *
- * Node で直接動かす (型注釈は実行時に落とされる)。ポートは第 1 引数。
+ * **開発サーバのデモモードもここに繋ぐ** (#326 / ADR 0049)。`npm run dev:github` が
+ * 次の 2 つを付けて立てる。E2E は何も付けないので、振る舞いは変わらない。
+ *
+ * - `--samples`: サンプル作品 (`npm run seed:samples`) の Gist を置く。OAuth App 無しで
+ *   ログインし、サンプルから派生できるようにする
+ * - `--state <file>`: Gist と版の連番をファイルに残し、起動時に読み戻す。開発の D1 は
+ *   残るので、立て直すたびに Gist が消えると、配信の再検証が 404 を見て作品を凍結する
+ *
+ * Node で直接動かす (型注釈は実行時に落とされる)。
+ * `node e2e/fake-github/server.ts <port> [--samples] [--state <file>]`
  */
 
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -52,9 +61,27 @@ import {
   freshViewerByToken,
 } from "./viewer.ts";
 
-const port = Number(process.argv[2]);
-if (!Number.isInteger(port) || port <= 0) {
-  console.error("usage: node e2e/fake-github/server.ts <port>");
+const USAGE =
+  "usage: node e2e/fake-github/server.ts <port> [--samples] [--state <file>]";
+
+const [portArg, ...flags] = process.argv.slice(2);
+const port = Number(portArg);
+const withSamples = flags.includes("--samples");
+const stateIndex = flags.indexOf("--state");
+const statePath = stateIndex === -1 ? null : (flags[stateIndex + 1] ?? null);
+const unknownFlags = flags.filter(
+  (flag, index) =>
+    flag !== "--samples" &&
+    flag !== "--state" &&
+    !(stateIndex !== -1 && index === stateIndex + 1)
+);
+if (
+  !Number.isInteger(port) ||
+  port <= 0 ||
+  (stateIndex !== -1 && statePath === null) ||
+  unknownFlags.length > 0
+) {
+  console.error(USAGE);
   process.exit(1);
 }
 
@@ -509,7 +536,80 @@ function seedForeignGists(): void {
   }
 }
 
+/** `--state` のファイルに残す形。Gist の中身と、版と認可コードの連番。 */
+interface SavedState {
+  readonly sequence: number;
+  readonly gists: readonly {
+    readonly id: string;
+    readonly description: string;
+    readonly isPublic: boolean;
+    readonly files: Readonly<Record<string, string>>;
+    readonly version: string;
+    readonly owner: { readonly id: number; readonly login: string };
+  }[];
+}
+
+/** `--state` のファイルから読み戻す。ファイルが無ければ何もしない (初回)。 */
+function loadState(path: string): void {
+  if (!existsSync(path)) return;
+  const saved = JSON.parse(readFileSync(path, "utf8")) as SavedState;
+  // 連番は戻さないと、同じ Gist に前と同じ版の SHA が出る。本体は版を不変の鍵として
+  // R2 に写すので (`gists/<id>/<rev>.json`)、別の中身が同じ鍵にぶつかる。
+  sequence = Math.max(sequence, saved.sequence);
+  for (const gist of saved.gists) {
+    gists.set(gist.id, {
+      ...gist,
+      files: new Map(Object.entries(gist.files)),
+    });
+  }
+}
+
+/** `--state` のファイルへ書く。Gist が変わる口 (作る・fork・保存・削除) の後に呼ぶ。 */
+function saveState(path: string): void {
+  const state: SavedState = {
+    sequence,
+    gists: [...gists.values()].map((gist) => ({
+      ...gist,
+      files: Object.fromEntries(gist.files),
+    })),
+  };
+  writeFileSync(path, `${JSON.stringify(state)}\n`);
+}
+
+/**
+ * サンプル作品の Gist を置く (デモモード — #326 / ADR 0049)。
+ *
+ * 組み立ては `scripts/samples/plan.ts` の `sampleGists` (D1・R2 の種と同じ定義から作る)。
+ * 起動のたびに置き直す。サンプルは架空の作者の持ち物で、ログインした人は書き換えられない
+ * ので、残した状態より定義を正とする。
+ */
+async function seedSampleGists(): Promise<void> {
+  const { sampleGists, sampleTemplate } =
+    await import("../../scripts/samples/plan.ts");
+  const root = new URL("../../", import.meta.url);
+  const shared = JSON.parse(
+    readFileSync(new URL("packages/shared/package.json", root), "utf8")
+  ) as { devDependencies: { p5: string } };
+  const samples = sampleGists(
+    sampleTemplate(shared.devDependencies.p5),
+    (file: string) =>
+      readFileSync(new URL(`scripts/samples/sketches/${file}`, root), "utf8")
+  );
+  for (const sample of samples) {
+    gists.set(sample.gistId, {
+      id: sample.gistId,
+      description: sample.description,
+      isPublic: sample.isPublic,
+      files: new Map(Object.entries(sample.files)),
+      version: sample.revision,
+      owner: sample.owner,
+    });
+  }
+}
+
 seedForeignGists();
+if (statePath !== null) loadState(statePath);
+if (withSamples) await seedSampleGists();
 
 const server = createServer((req, res) => {
   void (async () => {
@@ -585,7 +685,10 @@ const server = createServer((req, res) => {
     }
 
     if (path === "/gists" || path.startsWith("/gists/")) {
-      if (handleGists(req, res, path, body)) return;
+      if (handleGists(req, res, path, body)) {
+        if (statePath !== null && req.method !== "GET") saveState(statePath);
+        return;
+      }
     }
 
     // 実装が新しい口を叩き始めた。黙って本物へ出ていく形にしない。
@@ -595,5 +698,12 @@ const server = createServer((req, res) => {
 });
 
 server.listen(port, () => {
-  console.log(`[fake-github] ready on http://localhost:${port}`);
+  const extras = [
+    withSamples ? "samples" : null,
+    statePath === null ? null : `state=${statePath}`,
+  ].filter((extra) => extra !== null);
+  console.log(
+    `[fake-github] ready on http://localhost:${port}` +
+      (extras.length > 0 ? ` (${extras.join(", ")})` : "")
+  );
 });

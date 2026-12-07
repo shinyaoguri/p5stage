@@ -35,7 +35,8 @@ GitHub OAuth を使う (ログイン・保存) なら、`apps/web/.dev.vars` の
 `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` にローカル用の OAuth App の値を入れる。
 OAuth App は callback URL を 1 つしか持てないので、本番とは別のアプリを作り、
 callback URL は `http://localhost:4321/api/auth/callback` にする
-(`apps/web/.dev.vars.example` に手順あり)。
+(`apps/web/.dev.vars.example` に手順あり)。OAuth App を作らずに試すなら、偽 GitHub に繋ぐ
+デモモードがある (下記「サンプル作品」の「デモモード」)。
 
 セッションは D1 に置くので、ローカルの D1 にスキーマを当てる。
 本番への適用は CI (deploy ジョブ) が `--remote` で行うので、手で流す必要は無い。
@@ -69,6 +70,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run dev` | 本体の開発サーバ (http://localhost:4321) |
 | `npm run dev:preview` | 実行環境の開発サーバ (http://localhost:8788) |
 | `npm run seed:samples` | 開発サーバの D1 / R2 にサンプル作品を置く (下記「サンプル作品」) |
+| `npm run dev:github` | デモモードの偽 GitHub (http://localhost:8789。下記「サンプル作品」の「デモモード」) |
 | `npm run shots` | 画面の証跡を `e2e/shots/` へ撮る |
 | `npm run measure:bundle` | ビルド成果物の JS を gzip 後の大きさで並べる (`--json` で残し `--compare` で比べる) |
 | `npm run perf` | /edit を開いてから打てるまでと LCP を測る |
@@ -107,10 +109,43 @@ npm run seed:samples
 | 限定公開・凍結 | 一覧に出ない作品、元の Gist が消えた作品 |
 | スタジオ | 主催 1 人・メンバー 3 人・締切の前後・締切後に出した作品・主催のピック・準備中のコレクション。最後に出る招待 URL から自分もメンバーとして入れる |
 
-**サンプルの Gist は GitHub に実在しない。** 配信の再検証 (10 分ごとに GitHub へ確かめに行く)
-を踏ませないよう時計を遠い未来にしてあるので閲覧はできるが、**サンプルからの派生とサンプルへの
-保存は GitHub の 404 で失敗する**。派生の操作は、自分で保存した作品 (本物の Gist) で確かめる。
+**サンプルの Gist は本物の GitHub に実在しない。** 配信の再検証 (10 分ごとに GitHub へ確かめに
+行く) を踏ませないよう時計を遠い未来にしてあるので閲覧はできるが、本物の GitHub に繋いだ開発サーバ
+では**サンプルからの派生は GitHub の 404 で失敗する**。下のデモモードなら通る。サンプルは架空の作者の
+持ち物なので、サンプルそのものへの保存はどちらでもできない (自分の派生に保存する)。
 ライブ配信は種で作れないので含まない。
+
+### デモモード (偽 GitHub に繋ぐ)
+
+OAuth App を作らずに、ログイン・サンプルからの派生・保存・いいね・スタジオへの参加まで手元で
+通せる。E2E の偽 GitHub (`e2e/fake-github/server.ts`) を開発サーバにも繋ぐ (ADR 0049)。
+
+1. `apps/web/.dev.vars` の `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` を消し、デモモードの
+   3 行 (`GITHUB_TEST_ORIGIN` とダミーの ID・Secret — `.dev.vars.example` にコメントで置いてある)
+   を生かす
+2. マイグレーションと `npm run seed:samples` を済ませる
+3. 偽 GitHub・本体・実行環境を別々の端末で立てる
+
+```bash
+npm run dev:github
+```
+
+```bash
+npm run dev
+```
+
+```bash
+npm run dev:preview
+```
+
+ログインすると、誰でも偽の利用者 `e2e-user` になる (認可画面は出ない)。偽 GitHub はサンプルの
+Gist (凍結のものを除く) を種と同じ版で持っているので、サンプルから派生すると系譜も種の版に
+つながる。作った Gist は `apps/web/.wrangler/state/fake-github.json` に残り、偽 GitHub を
+立て直しても消えない (消えると配信の再検証が 404 を見て作品を凍結する)。手元の状態を
+まっさらにするときは、D1 / R2 と一緒にこのファイルも消える。
+
+本物の GitHub に戻すときは `.dev.vars` を OAuth App の値に戻す。デモモードで作った作品の Gist は
+本物には無いので、戻した後は開けても再検証で凍結される。
 
 ## E2E (Playwright)
 

@@ -24,8 +24,10 @@ const HOUR_MS = 60 * 60 * 1000;
 /**
  * 再検証の時計。**遠い未来にして、GitHub へ確かめに行かせない。**
  *
- * サンプルの Gist は GitHub に実在しない。確かめに行けば 404 が返り、作品が凍結される
- * (`apps/web/src/lib/sketches/delivery.ts` の `revalidate`)。
+ * サンプルの Gist は本物の GitHub に実在しない。確かめに行けば 404 が返り、作品が凍結される
+ * (`apps/web/src/lib/sketches/delivery.ts` の `revalidate`)。デモモードで偽 GitHub に
+ * 繋いでいても (`sampleGists` — ADR 0049)、確かめに行かない方が速く、本物の GitHub に
+ * 繋いだ開発サーバでも同じ種が使える。
  */
 export const NEVER_REVALIDATE = Date.UTC(9999, 11, 31);
 
@@ -109,6 +111,48 @@ export function sampleObjects(
       revision: sampleRevision(sketch, index + 1),
       files: { ...template, "sketch.js": readSketch(version.file) },
     }))
+  );
+}
+
+/** 偽 GitHub に置く、サンプル作品の Gist 1 つ (デモモード — #326 / ADR 0049)。 */
+export interface SampleGist {
+  readonly gistId: string;
+  /** 今の版。D1 の `current_revision` と R2 の写しに合わせる。 */
+  readonly revision: string;
+  readonly description: string;
+  readonly isPublic: boolean;
+  readonly owner: { readonly id: number; readonly login: string };
+  readonly files: Readonly<Record<string, string>>;
+}
+
+/**
+ * 偽 GitHub (`e2e/fake-github/server.ts --samples`) に置く Gist を組み立てる。
+ *
+ * 置くのは**今の版だけ**。本体は Gist の最新しか読まず (`GET /gists/{id}`)、過去の版は
+ * R2 の写しから配るため。版の SHA を D1・R2 と揃えるので、サンプルから派生すると
+ * 「親のどの版から派生したか」が種の版と一致する。
+ *
+ * **凍結のサンプルは置かない。** GitHub 側に Gist が無いのが凍結の正しい姿 (ADR 0026)。
+ */
+export function sampleGists(
+  template: Readonly<Record<string, string>>,
+  readSketch: (file: string) => string
+): SampleGist[] {
+  return SAMPLE_SKETCHES.filter((sketch) => sketch.frozen !== true).map(
+    (sketch) => {
+      const latest = sketch.versions.length;
+      const version = sketch.versions[latest - 1];
+      if (version === undefined)
+        throw new Error(`版の無いサンプル: ${sketch.id}`);
+      return {
+        gistId: sampleGistId(sketch),
+        revision: sampleRevision(sketch, latest),
+        description: sketch.title,
+        isPublic: sketch.visibility === "public",
+        owner: { id: userId(sketch.owner), login: sketch.owner },
+        files: { ...template, "sketch.js": readSketch(version.file) },
+      };
+    }
   );
 }
 
