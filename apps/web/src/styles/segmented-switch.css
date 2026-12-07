@@ -1,0 +1,36 @@
+/*
+ * アイコンを並べた択一の切り替え (#312)。組み立ては scripts/ui/segmented-switch.ts。
+ *
+ * 中のボタンは操作列と同じ .toolbar-btn。並べたボタンを**薄い枠 1 本で囲み**、
+ * 別々の 3 つのボタンではなく「1 つの切り替えの今どれか」と読ませる。選ばれている
+ * 側は .is-active の面で示す (toolbar-button.css)。
+ *
+ * 枠は `outline` で描く。箱の寸法に入らないので、操作列の他のボタンと高さが揃った
+ * まま並び、中のボタンの面より上に描かれる (枠が面に隠れない)。
+ *
+ * 色は変数で持つ。エディタはスケッチの上に重なる暗い面の前提で既定値を置き、
+ * 別の地に置く面 (作品ページ — #321) は変数だけを上書きする。
+ */
+
+.segmented-switch {
+  --segmented-border: rgb(255 255 255 / 0.15);
+  --segmented-radius: 0.375rem;
+
+  display: flex;
+  flex: 0 0 auto;
+  border-radius: var(--segmented-radius);
+  outline: 1px solid var(--segmented-border);
+}
+
+/* 中のボタンは隣どうし隙間なく並べ、角は外側だけ丸める。 */
+.segmented-switch > .toolbar-btn {
+  border-radius: 0;
+}
+
+.segmented-switch > .toolbar-btn:first-child {
+  border-radius: var(--segmented-radius) 0 0 var(--segmented-radius);
+}
+
+.segmented-switch > .toolbar-btn:last-child {
+  border-radius: 0 var(--segmented-radius) var(--segmented-radius) 0;
+}

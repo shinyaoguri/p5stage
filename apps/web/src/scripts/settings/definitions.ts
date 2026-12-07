@@ -371,7 +371,8 @@ export const SETTING_DEFS = {
   },
 
   /**
-   * 編集画面の配置 (#182 / ADR 0032)。⌘/Ctrl + Shift + `\` でも切り替わる。
+   * 編集画面の配置 (#182 / ADR 0032)。右上の表示モードの「分割」(#312) と
+   * ⌘/Ctrl + Shift + `\` で切り替える。パネルには出さない (`HIDDEN_SETTING_KEYS`)。
    *
    * 既定は重ね表示 (要件 3.1 のライブコーディング体験)。分割表示はスケッチの絵柄で
    * コードが読みにくいときの逃げ道。
@@ -446,13 +447,19 @@ export type EditorSettings = {
 /**
  * パネルに出さない設定。**別の操作で変える値**だけを載せる。
  *
+ * - `layout`: 右上の表示モード (重ね・編集 / 重ね・操作 / 分割 — #312) で変える。
+ *   分割の間は操作モードを抜けるので、配置は操作モードと 1 つの切り替えになっている。
+ *   パネルにも置くと、同じ切り替えの口が 2 つに割れる
  * - `splitRatio`: 分割表示の仕切りをドラッグして変える (ADR 0032)。スライダーを
  *   並べても、仕切りを動かすほうが速くて分かりやすい
  *
  * パネルの並び (`SETTING_GROUPS`) とこの表で、宣言をちょうど 1 度ずつ覆う
  * (settings.test.ts)。入れ忘れた項目が「誰も触れない設定」にならないようにするため。
  */
-export const HIDDEN_SETTING_KEYS: readonly SettingKey[] = ["splitRatio"];
+export const HIDDEN_SETTING_KEYS: readonly SettingKey[] = [
+  "layout",
+  "splitRatio",
+];
 
 /** 設定パネルの並び。ここに載せないキーは UI に出ない。 */
 export interface SettingGroup {
@@ -471,8 +478,6 @@ export interface SettingGroup {
 
 export const SETTING_GROUPS: readonly SettingGroup[] = [
   { title: "テーマ", keys: ["editorTheme"], defaultOpen: true },
-  // 重ねるか並べるか (#182)。見た目を決める最初の選択なので、テーマの次に置く。
-  { title: "表示", keys: ["layout"] },
   {
     title: "フォント",
     keys: ["fontFamily", "fontSize", "fontWeight", "lineHeight"],
