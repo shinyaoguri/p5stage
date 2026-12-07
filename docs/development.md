@@ -193,3 +193,9 @@ dependabot の PR だけ。CI の完了後に本文やラベルを直したと�
 ```bash
 gh pr merge <番号> --auto --squash
 ```
+
+並行する PR が同じ「次の番号」の ADR・マイグレーションを取ると、どちらの CI も通って両方入って
+しまう (番号の重なりは git の衝突にならない)。main に番号付きのファイルが入るたびに
+`numbering-guard` ワークフロー (`scripts/check-pr-numbering.mjs`・ADR 0059) が開いている PR を
+突き合わせ、重なった PR の auto-merge を外してコメントする。コメントが付いたら main を取り込み、
+空いている番号へ振り直して (「ADR NNNN」の参照も直す) push し、auto-merge を掛け直す。
