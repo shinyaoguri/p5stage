@@ -21,6 +21,7 @@ import {
   joinAsMember,
   memberContext,
   openEntryPanel,
+  openSettings,
   saveMemberSketch,
 } from "./studio-helpers";
 
@@ -90,14 +91,22 @@ test.describe("スタジオの既定のライセンス", () => {
       ).toHaveCount(0);
       await expect(member.locator("#studio-license")).toHaveCount(0);
 
-      // 主催が既定を CC BY 4.0 にする。
-      await formsReady(page);
+      // 主催が設定 (#397) で既定を CC BY 4.0 にする。
+      await openSettings(page, id);
       const edit = page.locator("#studio-edit");
-      await edit.locator("summary").click();
       await edit
         .getByLabel("既定のライセンス (任意)")
         .selectOption("CC-BY-4.0");
-      await edit.getByRole("button", { name: "保存" }).click();
+      // 保存の応答を待つ (選んだ値は送る前から画面にあるので、値では待てない)。
+      await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.request().method() === "PATCH" &&
+            r.url().includes("/api/studios/")
+        ),
+        edit.getByRole("button", { name: "保存" }).click(),
+      ]);
+      await page.goto(`/studios/${id}`);
       await expect(page.locator("#studio-license")).toContainText("CC BY 4.0");
 
       // メンバーの側: 見出しに出て、違う作品を選ぶと知らせる。

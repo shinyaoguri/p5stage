@@ -24,6 +24,7 @@ import {
   inviteUrl,
   joinAsMember,
   memberContext,
+  openSettings,
   saveMemberSketch,
 } from "./studio-helpers";
 
@@ -49,12 +50,15 @@ test.describe("受付の終了", () => {
       };
       await addOwn(member, "お題", sketch);
       await expect(member.locator("[data-withdraw]")).toHaveCount(1);
-      // 受付の欄は主催にだけ。
+      // 受付の欄 (設定) は主催にだけ。メンバーが設定を開いても 404。
       await expect(member.locator("#studio-reception")).toHaveCount(0);
+      expect((await member.goto(`/studios/${id}/settings`))?.status()).toBe(
+        404
+      );
+      await member.goto(`/studios/${id}`);
 
-      // 主催が閉じる。確かめに、止まることと戻せることを言う。
-      await page.reload();
-      await formsReady(page);
+      // 主催が設定で閉じる。確かめに、止まることと戻せることを言う。
+      await openSettings(page, id);
       const reception = page.locator("#studio-reception");
       let message = "";
       page.once("dialog", (dialog) => {
@@ -67,10 +71,10 @@ test.describe("受付の終了", () => {
       ).toBeVisible();
       expect(message).toContain("受付を閉じます");
       expect(message).toContain("いつでも開け直せます");
-      await expect(page.locator(".studio-archived")).toBeVisible();
 
       // メンバーの側: 作品は読めるが、出す欄も取り下げも無い。
       await member.reload();
+      await expect(member.locator(".studio-archived")).toBeVisible();
       await expect(entry(member, "お題", sketch.title)).toBeVisible();
       await expect(
         collection(member, "お題").locator("[data-entry-panel]")
@@ -89,8 +93,8 @@ test.describe("受付の終了", () => {
       await expect(
         reception.getByRole("button", { name: "受付を閉じる" })
       ).toBeVisible();
-      await expect(page.locator(".studio-archived")).toHaveCount(0);
       await member.reload();
+      await expect(member.locator(".studio-archived")).toHaveCount(0);
       await expect(
         collection(member, "お題").locator("[data-entry-panel]")
       ).toHaveCount(1);
@@ -139,7 +143,7 @@ test.describe("次の回のための複製", () => {
         title: "元の回の作品",
       };
       await addOwn(member, "第 1 回", sketch);
-      // メンバーには複製の欄が無く、API に直に送っても 404。
+      // メンバーには複製の欄 (設定) が無く、API に直に送っても 404。
       await expect(member.locator("#studio-duplicate")).toHaveCount(0);
       expect(
         await callApi(member, "POST", `/api/studios/${id}/duplicate`, {
@@ -150,11 +154,9 @@ test.describe("次の回のための複製", () => {
       await context.close();
     }
 
-    // 主催が複製する。作ってすぐなので締切はずらさないと示す。
-    await page.reload();
-    await formsReady(page);
+    // 主催が設定で複製する。作ってすぐなので締切はずらさないと示す。
+    await openSettings(page, id);
     const panel = page.locator("#studio-duplicate");
-    await panel.locator("summary").click();
     await expect(panel.locator("[data-deadline-shift]")).toContainText(
       "締切はそのまま写します"
     );
