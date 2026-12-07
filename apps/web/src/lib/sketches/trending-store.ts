@@ -11,6 +11,7 @@
  * 残りは次の起動が計算し直す。
  */
 
+import { LISTED_SKETCH } from "./listed";
 import { planTrendingUpdates, type TrendingRow } from "./trending";
 
 /** 1 回に読む作品の数。書くときも同じ区切りで JSON 1 つにまとめて渡す。 */
@@ -26,17 +27,13 @@ interface ScoreRow {
 }
 
 /**
- * 1 ページを読む。`listed` は一覧の選定条件 (`listPublicSketches` の 3 条件と
- * 墓石でないこと) をそのまま書いたもの。
+ * 1 ページを読む。`listed` は一覧の選定条件 (`listed.ts`) そのもの。
  */
-const SELECT_PAGE = `SELECT id, created_at, like_count, view_count, trending_score,
-       (visibility = 'public'
-        AND current_revision IS NOT NULL
-        AND gist_deleted_at IS NULL
-        AND deleted_at IS NULL) AS listed
-  FROM sketches
- WHERE id > ?1
- ORDER BY id
+const SELECT_PAGE = `SELECT s.id, s.created_at, s.like_count, s.view_count, s.trending_score,
+       (${LISTED_SKETCH}) AS listed
+  FROM sketches s
+ WHERE s.id > ?1
+ ORDER BY s.id
  LIMIT ?2`;
 
 /** 変わった分を書く。値は JSON 1 つにまとめる (束縛する値の数の上限に掛からない)。 */

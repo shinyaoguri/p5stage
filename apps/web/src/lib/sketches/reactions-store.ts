@@ -5,6 +5,7 @@
  */
 
 import { type LikedSketch, toLikedPage } from "./liked";
+import { LISTED_SKETCH } from "./listed";
 import type { Page, PageCursor } from "./page-cursor";
 import {
   SKETCH_COLUMNS,
@@ -128,9 +129,7 @@ export async function listLikedSketches(
          JOIN users u ON u.id = s.owner_id
         WHERE r.user_id = ?
           AND r.kind = 'like'
-          AND s.visibility = 'public'
-          AND s.current_revision IS NOT NULL
-          AND s.gist_deleted_at IS NULL
+          AND ${LISTED_SKETCH}
           ${after.sql}
         ORDER BY r.created_at DESC, r.sketch_id DESC
         LIMIT ?`
