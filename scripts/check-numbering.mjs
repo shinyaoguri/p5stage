@@ -20,7 +20,7 @@
 // 各 PR の検査時点では重なっていないのでここでは防げない。その場合は
 // `check-pr-numbering.mjs` (numbering-guard ワークフロー) が、main に番号付きの
 // ファイルが入った時点で開いている PR を突き合わせ、重なった PR の auto-merge を外す
-// (#378 / ADR 0059)。それもすり抜けたときは、main への push の CI がここで落ちる
+// (#378 / ADR 0061)。それもすり抜けたときは、main への push の CI がここで落ちる
 // (deploy も止まる) ので、後から番号を振り直す。
 //
 // 使い方: node scripts/check-numbering.mjs [リポジトリのルート]

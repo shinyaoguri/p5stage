@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 開いている PR が足す ADR・D1 マイグレーションの番号が、いまの main と重なっていないかを
-// 検査し、重なった PR の auto-merge を外してコメントする (#378 / ADR 0059)。
+// 検査し、重なった PR の auto-merge を外してコメントする (#378 / ADR 0061)。
 //
 // なぜ要るか: PR の CI はその時点の main と合わせた形で走るので、並行する 2 本の PR が
 // 同じ「次の番号」を取ると、どちらの CI も通り、auto-merge で両方 main に入る
@@ -106,7 +106,7 @@ export function formatComment(conflicts, headSha, autoMergeDisabled) {
     "",
     ...lines,
     "",
-    "直し方: main を取り込み、空いている番号へファイル名を変えて、本文や他のファイルからの参照 (「ADR NNNN」など) も合わせて直します。push して CI が通ったら auto-merge を掛け直してください (#378 / ADR 0059)。",
+    "直し方: main を取り込み、空いている番号へファイル名を変えて、本文や他のファイルからの参照 (「ADR NNNN」など) も合わせて直します。push して CI が通ったら auto-merge を掛け直してください (#378 / ADR 0061)。",
   ].join("\n");
 }
 
