@@ -22,6 +22,8 @@ import {
   type TransitionRequest,
 } from "@p5stage/shared";
 
+import { sameSketchFiles } from "./sketch/same-files";
+
 /** 撮れた 1 枚絵と、撮ったときの見え方 (ADR 0019 / 0040)。 */
 export interface CapturedThumbnail {
   readonly image: Blob;
@@ -94,6 +96,12 @@ export class PreviewHost {
   #generation = 0;
   /** 最後に頼んだ実行 (`run`) の世代。止めた後は撮る絵が出てこない (#223)。 */
   #runGeneration = 0;
+  /**
+   * 最後に頼んだ実行 (`run`) の中身。止めた後は null (#334)。
+   *
+   * 撮れるのはこの中身の絵なので、撮影を頼まれたら、付ける先の版の中身と比べる。
+   */
+  #runFiles: SketchFiles | null = null;
   /** ランナーが最後に「画面に出した」と答えた実行の世代 (#223)。 */
   #renderedGeneration = 0;
   /** 画面に出るのを待っている撮影の要求。出たか、待つ意味が無くなったら呼ぶ。 */
@@ -144,6 +152,7 @@ export class PreviewHost {
   ): void {
     this.#generation += 1;
     this.#runGeneration = this.#generation;
+    this.#runFiles = files;
     // 前の世代を待っている撮影は、追い越されたので待つ意味が無くなった。
     this.#notifyRenderWaiters();
     this.#send({
@@ -158,6 +167,7 @@ export class PreviewHost {
   /** 実行中のスケッチを止める。 */
   stop(): void {
     this.#generation += 1;
+    this.#runFiles = null;
     this.#send({ type: "stop", gen: this.#generation });
     // 止めた後に出る絵は無い。前の世代を待っている撮影は待つ意味が無くなった。
     this.#notifyRenderWaiters();
@@ -172,12 +182,20 @@ export class PreviewHost {
    *
    * 実行を待たせない (`#pending` に溜めない) のは、つながる前に撮った絵が存在しない
    * ため。溜めても、流れる頃には別の世代になっている。
+   *
+   * `files` は撮った絵を付ける先の中身 (保存が送った中身)。最後に頼んだ実行の中身と
+   * 違えば撮らない — 実行した後に書き換えて実行せずに保存すると、出ているのは保存した
+   * 版ではない絵になる (#334)。ここで実行し直して撮ることはしない (手で実行していない
+   * のに画面が動くため)。比べるのは世代を決めるのと同じ時点で、後から実行し直されても
+   * 下の世代の照合 (#223) が撮らせない。
    */
   capture(
+    files: SketchFiles,
     timeoutMs: number = CAPTURE_TIMEOUT_MS
   ): Promise<CapturedThumbnail | null> {
     const target = this.#frame.contentWindow;
     if (!this.#ready || target === null) return Promise.resolve(null);
+    if (!this.#isRunning(files)) return Promise.resolve(null);
 
     const gen = this.#generation;
     return this.#whenRendered(gen).then((rendered) =>
@@ -215,11 +233,16 @@ export class PreviewHost {
    * 今出ている実行を数秒撮った動画を受け取る。撮れなければ null (ADR 0042)。
    *
    * 作法は {@link capture} と同じ — 待ち切り・古いランナー・撮影の失敗はすべて null。
+   * 最後に頼んだ実行の中身が `files` と違えば撮らない (#334)。
    * 撮影の途中で再実行すると、ランナーが打ち切って null を答える。
    */
-  record(timeoutMs: number = RECORD_TIMEOUT_MS): Promise<Blob | null> {
+  record(
+    files: SketchFiles,
+    timeoutMs: number = RECORD_TIMEOUT_MS
+  ): Promise<Blob | null> {
     const target = this.#frame.contentWindow;
     if (!this.#ready || target === null) return Promise.resolve(null);
+    if (!this.#isRunning(files)) return Promise.resolve(null);
 
     const gen = this.#generation;
     return this.#whenRendered(gen).then((rendered) =>
@@ -314,6 +337,7 @@ export class PreviewHost {
     this.#recordings.clear();
     // 画面に出るのを待っている撮影も閉じる (世代を進めて、待つ意味が無いことにする)。
     this.#generation += 1;
+    this.#runFiles = null;
     this.#notifyRenderWaiters();
   }
 
@@ -342,6 +366,11 @@ export class PreviewHost {
       }, RENDER_WAIT_MS);
       this.#renderWaiters.add(settle);
     });
+  }
+
+  /** 最後に頼んだ実行が `files` の中身か (#334)。止めた後は何も動いていない。 */
+  #isRunning(files: SketchFiles): boolean {
+    return this.#runFiles !== null && sameSketchFiles(this.#runFiles, files);
   }
 
   #notifyRenderWaiters(): void {

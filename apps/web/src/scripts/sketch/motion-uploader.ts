@@ -9,11 +9,19 @@
  *   (debounce 1.5 秒)、毎回撮ると 3 秒の撮影と数百 KB の送信が編集の裏で回り続ける
  */
 
-import { MAX_MOTION_BYTES, MOTION_INTERVAL_MS } from "@p5stage/shared";
+import {
+  MAX_MOTION_BYTES,
+  MOTION_INTERVAL_MS,
+  type SketchFiles,
+} from "@p5stage/shared";
 
 export interface MotionUploaderOptions {
-  /** 今出ている実行を撮る。撮れなければ null (`PreviewHost.record`)。 */
-  record(): Promise<Blob | null>;
+  /**
+   * 今出ている実行を撮る。撮れなければ null (`PreviewHost.record`)。
+   *
+   * `files` はその保存が送った中身。最後に実行した中身と違えば撮らない (#334)。
+   */
+  record(files: SketchFiles): Promise<Blob | null>;
   /** 差し替えられる送信口 (テスト用)。既定は `fetch`。 */
   send?: typeof fetch;
   /** 差し替えられる時計 (テスト用)。 */
@@ -38,12 +46,15 @@ export class MotionUploader {
   /**
    * その版の動きを撮って上げる。撮らなかった・撮れなかったなら false。
    *
-   * 呼ぶのは静止画が置けた後 (`ThumbnailUploader.onSaved` が true)。画面に出ているのは
-   * 保存された中身そのもので、撮影の途中で書き換えられたらランナーが打ち切る。
+   * 呼ぶのは静止画が置けた後 (`ThumbnailUploader.onSaved` が true)。`files` はその保存が
+   * 送った中身で、静止画と同じく最後に実行した中身と違えば撮影の口が撮らない (#334)。
+   * 静止画を上げている間に別の中身を実行し直すことがあるので、撮る直前にもう一度比べる。
+   * 撮影の途中で再実行されたらランナーが打ち切る。
    */
   async onSaved(
     sketchId: string,
     revision: string,
+    files: SketchFiles,
     isPublic: boolean
   ): Promise<boolean> {
     if (!isPublic || this.#busy) return false;
@@ -54,7 +65,7 @@ export class MotionUploader {
 
     this.#busy = true;
     try {
-      const video = await this.#record();
+      const video = await this.#record(files);
       // 撮れなかった。次の保存でまた試す。
       if (video === null) return false;
       if (video.size === 0 || video.size > MAX_MOTION_BYTES) return false;

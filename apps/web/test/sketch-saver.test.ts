@@ -231,6 +231,91 @@ describe("保存済みの作品", () => {
   });
 });
 
+describe("着地で渡す、保存が送った中身 (#334)", () => {
+  /**
+   * 呼ぶたびに中身が変わる getFiles。保存の往復の間に書き換えた (打鍵した) ことにする。
+   */
+  function editingSaver(): {
+    saver: SketchSaver;
+    states: SaveState[];
+    edit: (code: string) => void;
+  } {
+    let current: Record<string, string> = { ...FILES };
+    const states: SaveState[] = [];
+    const saver = new SketchSaver({
+      getFiles: () => current,
+      onState: (state) => states.push(state),
+      sketchId: "SKETCH0000000000",
+    });
+    return {
+      saver,
+      states,
+      edit: (code) => {
+        current = { ...current, "sketch.js": code };
+        saver.markDirty();
+      },
+    };
+  }
+
+  it("保存できた状態は、その保存が送った中身を持つ", async () => {
+    stubApi();
+    const { saver, states, edit } = editingSaver();
+    saver.adopt("SKETCH0000000000", GIST);
+    edit("// sent");
+
+    await saver.saveNow();
+
+    const saved = states.filter((state) => state.status === "saved").at(-1);
+    expect(saved?.savedFiles).toEqual({ ...FILES, "sketch.js": "// sent" });
+  });
+
+  it("往復の間に書き換えた分は、最初の着地の中身に混ぜない", async () => {
+    // 未送信の変更がある着地 (`hasUnsentChanges`) でも、比べるべきは画面の今の中身
+    // ではなく、その保存が送った中身。
+    const calls = stubApi();
+    const { saver, states, edit } = editingSaver();
+    saver.adopt("SKETCH0000000000", GIST);
+    edit("// first");
+
+    const saving = saver.saveNow();
+    edit("// second");
+    await saving;
+
+    expect(calls).toHaveLength(2);
+    const landed = states
+      .filter((state) => state.status === "saved")
+      .map((state) => state.savedFiles?.["sketch.js"]);
+    // adopt の着地 (開いただけ — 何も送っていない) は中身を持たない。
+    expect(landed).toEqual([undefined, "// first", "// second"]);
+  });
+
+  it("開いただけ・切り離した・凍結した状態は、送った中身を持たない", async () => {
+    stubApi();
+    const { saver, edit } = editingSaver();
+    saver.adopt("SKETCH0000000000", GIST);
+    expect(saver.state.savedFiles).toBeNull();
+
+    edit("// sent");
+    await saver.saveNow();
+    expect(saver.state.savedFiles).not.toBeNull();
+
+    // 別の作品を開いた・新しく始めた — 前の作品の中身と比べさせない。
+    saver.adopt("SKETCH0000000001", GIST);
+    expect(saver.state.savedFiles).toBeNull();
+
+    edit("// again");
+    await saver.saveNow();
+    saver.detach();
+    expect(saver.state.savedFiles).toBeNull();
+
+    saver.adopt("SKETCH0000000000", GIST);
+    edit("// once more");
+    await saver.saveNow();
+    saver.freeze();
+    expect(saver.state.savedFiles).toBeNull();
+  });
+});
+
 describe("失敗したとき", () => {
   it("理由を残し、内容は未保存のまま抱えておく", async () => {
     stubApi({

@@ -13,6 +13,8 @@ import { MotionUploader } from "../src/scripts/sketch/motion-uploader";
 const SKETCH_ID = "sketch-1";
 const REV1 = "c".repeat(40);
 const REV2 = "d".repeat(40);
+/** その保存が送った中身。撮影の口へそのまま渡る (#334)。 */
+const FILES = { "index.html": "<!doctype html>", "sketch.js": "// saved" };
 
 function webm(size = 32): Blob {
   return new Blob([new Uint8Array(size)], { type: "video/webm" });
@@ -46,7 +48,9 @@ describe("MotionUploader", () => {
   it("撮れた動画をその版の口へ、形式を名乗って送る", async () => {
     const { uploader, send } = setup({});
 
-    await expect(uploader.onSaved(SKETCH_ID, REV1, true)).resolves.toBe(true);
+    await expect(uploader.onSaved(SKETCH_ID, REV1, FILES, true)).resolves.toBe(
+      true
+    );
 
     const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(`/api/sketches/${SKETCH_ID}/motion?rev=${REV1}`);
@@ -54,10 +58,22 @@ describe("MotionUploader", () => {
     expect(new Headers(init.headers).get("Content-Type")).toBe("video/webm");
   });
 
+  it("撮影の口へ、その保存が送った中身を渡す (#334)", async () => {
+    // 撮るかどうか (最後に実行した中身と同じか) は撮影の口 (`PreviewHost.record`) が
+    // 決める。ここは比べる相手を取り違えずに渡す。
+    const { uploader, record } = setup({});
+
+    await uploader.onSaved(SKETCH_ID, REV1, FILES, true);
+
+    expect(record).toHaveBeenCalledWith(FILES);
+  });
+
   it("公開作品でなければ撮らない", async () => {
     const { uploader, record, send } = setup({});
 
-    await expect(uploader.onSaved(SKETCH_ID, REV1, false)).resolves.toBe(false);
+    await expect(uploader.onSaved(SKETCH_ID, REV1, FILES, false)).resolves.toBe(
+      false
+    );
     expect(record).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   });
@@ -65,13 +81,17 @@ describe("MotionUploader", () => {
   it("上げられてから間を置くまでは撮らない", async () => {
     const { uploader, record, advance } = setup({});
 
-    await uploader.onSaved(SKETCH_ID, REV1, true);
+    await uploader.onSaved(SKETCH_ID, REV1, FILES, true);
     advance(MOTION_INTERVAL_MS - 1);
-    await expect(uploader.onSaved(SKETCH_ID, REV2, true)).resolves.toBe(false);
+    await expect(uploader.onSaved(SKETCH_ID, REV2, FILES, true)).resolves.toBe(
+      false
+    );
     expect(record).toHaveBeenCalledTimes(1);
 
     advance(1);
-    await expect(uploader.onSaved(SKETCH_ID, REV2, true)).resolves.toBe(true);
+    await expect(uploader.onSaved(SKETCH_ID, REV2, FILES, true)).resolves.toBe(
+      true
+    );
     expect(record).toHaveBeenCalledTimes(2);
   });
 
@@ -79,14 +99,18 @@ describe("MotionUploader", () => {
     let video: Blob | null = null;
     const { uploader, record } = setup({ record: async () => video });
 
-    await expect(uploader.onSaved(SKETCH_ID, REV1, true)).resolves.toBe(false);
+    await expect(uploader.onSaved(SKETCH_ID, REV1, FILES, true)).resolves.toBe(
+      false
+    );
     video = webm();
-    await expect(uploader.onSaved(SKETCH_ID, REV2, true)).resolves.toBe(true);
+    await expect(uploader.onSaved(SKETCH_ID, REV2, FILES, true)).resolves.toBe(
+      true
+    );
     expect(record).toHaveBeenCalledTimes(2);
 
     const rejected = setup({ status: 409 });
-    await rejected.uploader.onSaved(SKETCH_ID, REV1, true);
-    await rejected.uploader.onSaved(SKETCH_ID, REV2, true);
+    await rejected.uploader.onSaved(SKETCH_ID, REV1, FILES, true);
+    await rejected.uploader.onSaved(SKETCH_ID, REV2, FILES, true);
     expect(rejected.record).toHaveBeenCalledTimes(2);
   });
 
@@ -95,7 +119,7 @@ describe("MotionUploader", () => {
       record: async () => webm(1024 * 1024 + 1),
     });
 
-    await uploader.onSaved(SKETCH_ID, REV1, true);
+    await uploader.onSaved(SKETCH_ID, REV1, FILES, true);
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -110,8 +134,10 @@ describe("MotionUploader", () => {
       },
     });
 
-    const first = uploader.onSaved(SKETCH_ID, REV1, true);
-    await expect(uploader.onSaved(SKETCH_ID, REV2, true)).resolves.toBe(false);
+    const first = uploader.onSaved(SKETCH_ID, REV1, FILES, true);
+    await expect(uploader.onSaved(SKETCH_ID, REV2, FILES, true)).resolves.toBe(
+      false
+    );
     release();
     await first;
     expect(record).toHaveBeenCalledTimes(1);
@@ -125,6 +151,8 @@ describe("MotionUploader", () => {
       }) as unknown as typeof fetch,
     });
 
-    await expect(uploader.onSaved(SKETCH_ID, REV1, true)).resolves.toBe(false);
+    await expect(uploader.onSaved(SKETCH_ID, REV1, FILES, true)).resolves.toBe(
+      false
+    );
   });
 });
