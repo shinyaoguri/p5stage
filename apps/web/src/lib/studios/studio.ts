@@ -99,7 +99,7 @@ export interface StudioCollection {
    */
   readonly hostsOnly: boolean;
   /**
-   * 雛形の作品 ID (#276 / ADR 0058)。所属者に「この雛形から始める」(派生) を出し、主催は
+   * 雛形の作品 ID (#276 / ADR 0060)。所属者に「この雛形から始める」(派生) を出し、主催は
    * そこからの派生を系譜で辿る。無ければ null。
    */
   readonly templateSketchId: string | null;
@@ -114,7 +114,7 @@ export interface CollectionInput {
   readonly draft: boolean;
   readonly hostsOnly: boolean;
   /**
-   * 雛形の作品 ID (#276 / ADR 0058)。無ければ null。雛形にできるか (`templateRejection`) は
+   * 雛形の作品 ID (#276 / ADR 0060)。無ければ null。雛形にできるか (`templateRejection`) は
    * 作品を引ける呼び出し側が見る。
    */
   readonly templateSketchId: string | null;

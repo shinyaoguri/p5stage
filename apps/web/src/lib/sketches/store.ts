@@ -295,17 +295,42 @@ export async function createSketchFromGist(
  *
  * 所有者で絞らない。**他人が既に取り込んでいる Gist**も見えないと、UNIQUE 制約の
  * 違反として落ちるだけで理由を返せない。
+ *
+ * 墓石は返さない (`getSketch` と同じ)。墓石を案内先にすると、取り込みの口が消した
+ * 作品へ版を書き戻す。墓石かどうかは `isGistOfDeletedSketch` で別に引く。
  */
 export async function getSketchByGistId(
   db: D1Database,
   gistId: string
 ): Promise<Sketch | null> {
   const row = await db
-    .prepare(`SELECT ${COLUMNS} FROM sketches WHERE gist_id = ?`)
+    .prepare(
+      `SELECT ${COLUMNS} FROM sketches WHERE gist_id = ? AND deleted_at IS NULL`
+    )
     .bind(gistId)
     .first<SketchRow>();
 
   return row === null ? null : toSketch(row);
+}
+
+/**
+ * その Gist を正本にしていた作品が削除済み (墓石) か (#387 / ADR 0060)。
+ *
+ * 凍結していない作品を消しても Gist は GitHub に残るので、同じ Gist を「Gist から開く」に
+ * 渡されうる。墓石は `gist_id` を持ち続ける (UNIQUE) ので作品は作れない。取り込みの口は
+ * これを見て、理由の分かる言葉で断る。
+ */
+export async function isGistOfDeletedSketch(
+  db: D1Database,
+  gistId: string
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS hit FROM sketches WHERE gist_id = ? AND deleted_at IS NOT NULL`
+    )
+    .bind(gistId)
+    .first<{ hit: number }>();
+  return row !== null;
 }
 
 /**
@@ -597,7 +622,7 @@ export interface LicenseParent {
   readonly id: string;
   readonly ownerId: number;
   readonly ownerLogin: string;
-  /** 墓石では空文字 (削除で名前を消す — `deleteFrozenSketch`)。 */
+  /** 墓石では空文字 (削除で名前を消す — `deleteSketch`)。 */
   readonly title: string;
   readonly license: License | null;
   readonly visibility: Visibility;
@@ -777,6 +802,9 @@ export async function attachGist(
  * 最後の版で止まり、戻らない。確定は 404 を 2 回見てから (`confirmGistGone`) なので、
  * 一時的な 404 で凍ることはない。以前はここで tombstone を外していたが、凍結を
  * 取り消せない判断にしたので、版が進む口からも外さない。
+ *
+ * **墓石 (削除した作品) でも進めない** (ADR 0060)。保存は作品を確かめてから Gist に
+ * 書くので、その間に削除が着地しうる。版が進むと墓石が配れる版を持ってしまう。
  */
 export async function setCurrentRevision(
   db: D1Database,
@@ -789,7 +817,7 @@ export async function setCurrentRevision(
     .prepare(
       `UPDATE sketches
           SET current_revision = ?, revision_etag = ?, revision_checked_at = ?
-        WHERE id = ? AND gist_deleted_at IS NULL`
+        WHERE id = ? AND gist_deleted_at IS NULL AND deleted_at IS NULL`
     )
     .bind(revision, etag, now, id)
     .run();
@@ -1288,25 +1316,28 @@ export async function getDeletionSubject(
   id: string
 ): Promise<DeletionSubject | null> {
   const row = await db
-    .prepare(
-      `SELECT owner_id, gist_deleted_at, deleted_at FROM sketches WHERE id = ?`
-    )
+    .prepare(`SELECT owner_id, deleted_at FROM sketches WHERE id = ?`)
     .bind(id)
     .first<{
       owner_id: number;
-      gist_deleted_at: number | null;
       deleted_at: number | null;
     }>();
   if (row === null) return null;
   return {
     ownerId: row.owner_id,
-    gistDeletedAt: row.gist_deleted_at,
     deletedAt: row.deleted_at,
   };
 }
 
 /**
- * 凍結した作品を消す (#165 / ADR 0026)。墓石が立ったら、その作品の Gist ID を返す。
+ * 作品を消す (#165 / ADR 0026、#387 / ADR 0060)。墓石が立ったら、その作品の Gist ID を返す。
+ *
+ * 凍結しているかは問わない。凍結していない作品の Gist は GitHub に残し、触らない
+ * (ADR 0060)。墓石は `gist_id` を持ち続けるので、同じ Gist を別の作品として取り込み
+ * 直すことはできない (`gist_id` の UNIQUE。取り込みの口が墓石を見て断る)。
+ *
+ * 配る版 (`current_revision`) とライブの印 (`live_since`) も外す。R2 の写しは消える
+ * ので配る版はもう無く、凍結していない作品はライブ中のことがある (ADR 0037)。
  *
  * 行は墓石として残し (0015 のコメント)、名前・説明・タグと、履歴とアセット参照の
  * 台帳を消す。台帳から `blob_refs` が消えるので、ほかに参照の無いアセットは回収
@@ -1316,7 +1347,7 @@ export async function getDeletionSubject(
  * (`deleted_at = now`) を条件にするので、条件を満たさず墓石が立たなかったときは
  * 何も消さない。
  */
-export async function deleteFrozenSketch(
+export async function deleteSketch(
   db: D1Database,
   id: string,
   ownerId: number,
@@ -1330,9 +1361,9 @@ export async function deleteFrozenSketch(
             SET deleted_at = ?, title = '', description = '',
                 thumbnail_revision = NULL, thumbnail_layout = NULL,
                 motion_thumbnail = NULL,
+                current_revision = NULL, live_since = NULL,
                 updated_at = ?
-          WHERE id = ? AND owner_id = ?
-            AND gist_deleted_at IS NOT NULL AND deleted_at IS NULL`
+          WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`
       )
       .bind(now, now, id, ownerId),
     db

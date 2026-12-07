@@ -19,7 +19,7 @@ import "../../styles/sketch-actions.css";
 import { editorPath } from "../../lib/sketches/content";
 import { isLicense, type License } from "../../lib/sketches/license";
 import {
-  DELETE_CONFIRM,
+  deleteConfirm,
   deleteSketch,
   DeleteSketchError,
 } from "./delete-sketch";
@@ -114,8 +114,10 @@ export class SketchActions {
       if (!this.#past && !this.#frozen) {
         this.#host.appendChild(this.#forkButton(own));
       }
-      // 凍結した作品は作者が消せる (#165 / ADR 0026)。凍結していない作品は消せない。
-      if (own && this.#frozen) this.#host.appendChild(this.#deleteButton());
+      // 作者は凍結しているかに関わらず消せる (#165 / ADR 0026、#387 / ADR 0060)。
+      // 過去の版を見ているときは出さない — 消えるのは版ではなく作品ごとなので、
+      // 版を見ている画面に置くと何が消えるのかを取り違える。
+      if (own && !this.#past) this.#host.appendChild(this.#deleteButton());
     }
     /*
      * 引き終えたことを DOM に出す (`AccountPanel` と同じ印)。
@@ -164,7 +166,7 @@ export class SketchActions {
     this.#forkDialog.open();
   }
 
-  /** 凍結した作品を消すボタン。確認を挟み、消えたら作者のページへ移る。 */
+  /** 作品を消すボタン。確認を挟み、消えたら作者のページへ移る。 */
   #deleteButton(): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
@@ -172,7 +174,7 @@ export class SketchActions {
     button.id = "sketch-delete-button";
     button.textContent = "この作品を削除";
     button.addEventListener("click", () => {
-      if (!window.confirm(DELETE_CONFIRM)) return;
+      if (!window.confirm(deleteConfirm(this.#frozen))) return;
       button.disabled = true;
       deleteSketch(this.#sketchId).then(
         (next) => {

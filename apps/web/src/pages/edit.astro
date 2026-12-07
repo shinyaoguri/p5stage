@@ -200,7 +200,7 @@ const presencePingMs = presenceTiming(
   import { ProjectBar } from "../scripts/editor/project-bar";
   import { continuationTitle } from "../scripts/sketch/continue-title";
   import {
-    DELETE_CONFIRM,
+    deleteConfirm,
     deleteSketch,
     DeleteSketchError,
   } from "../scripts/sketch/delete-sketch";
@@ -800,6 +800,8 @@ const presencePingMs = presenceTiming(
         infoPanel.setSaved(state.sketchId !== null);
         // 公開範囲も器のもの。器ができた時点で変えられる (#165)。
         visibilityItem.hidden = state.sketchId === null;
+        // 消せるのも器ができてから (#387)。未保存の内容は「新しいスケッチ」で捨てる。
+        deleteItem.hidden = state.sketchId === null;
         // 保存できた・別の作品に替わった・凍結した。ライブになる作品を決め直す (ADR 0037)。
         syncPresence();
         // 器ができた時点で、その名前は正本に載っている。開き直しの往復を省く。
@@ -910,7 +912,7 @@ const presencePingMs = presenceTiming(
      */
     const frozenBanner = new FrozenBanner(frozenHost, {
       onContinue: () => void continueAsNewSketch(),
-      onDelete: () => void deleteFrozenSketch(),
+      onDelete: () => void deleteCurrentSketch(),
     });
 
     /**
@@ -942,14 +944,15 @@ const presencePingMs = presenceTiming(
     }
 
     /**
-     * 凍結した作品を消す (#165)。取り消せないので確認を挟む。
+     * 開いている作品を消す (#165 / ADR 0026、#387 / ADR 0060)。取り消せないので確認を挟む。
+     * 押す口は凍結の帯とスケッチのメニュー。確認文は凍結しているかで変わる (Gist の行)。
      *
      * 消した後のエディタには開いている作品が無い。下書きもこの作品のものなので捨て、
      * 作者のページへ移す。
      */
-    const deleteFrozenSketch = async () => {
+    const deleteCurrentSketch = async () => {
       const current = saver.state.sketchId;
-      if (current === null || !window.confirm(DELETE_CONFIRM)) return;
+      if (current === null || !window.confirm(deleteConfirm(frozen))) return;
       let next: string;
       try {
         next = await deleteSketch(current);
@@ -966,7 +969,11 @@ const presencePingMs = presenceTiming(
       window.location.href = next;
     };
 
+    /** 開いている作品が凍結しているか (ADR 0026)。削除の確認文が変わる。 */
+    let frozen = false;
+
     const showFrozen = () => {
+      frozen = true;
       editor.setReadOnly(true, FROZEN_MESSAGE);
       frozenBanner.show();
       // もう Gist に書けないので、ライセンスも変えさせない。
@@ -974,6 +981,7 @@ const presencePingMs = presenceTiming(
     };
 
     const hideFrozen = () => {
+      frozen = false;
       editor.setReadOnly(false);
       frozenBanner.hide();
       infoPanel.setFrozen(false);
@@ -1037,6 +1045,14 @@ const presencePingMs = presenceTiming(
       onClick: () => void changeVisibility(),
     });
     visibilityItem.hidden = true;
+    // 開いている作品を消す口 (#387 / ADR 0060)。凍結しているかを問わない。
+    const deleteItem = makeMenuItem({
+      id: "delete-sketch",
+      icon: "trash",
+      label: "作品を削除",
+      onClick: () => void deleteCurrentSketch(),
+    });
+    deleteItem.hidden = true;
     const setPublicity = (next: Publicity) => {
       publicity = next;
       setMenuItemLabel(visibilityItem, visibilityMenuLabel(next.visibility));
@@ -1564,6 +1580,10 @@ const presencePingMs = presenceTiming(
     });
     workMenu.addSeparator();
     for (const item of savePanel.menuItems) workMenu.addItem(item);
+    // 取り消せない操作は末尾に区切って置く (#387)。未保存で項目が隠れている間は、
+    // 区切りも CSS が畳む (menu.css の `.menu-separator`)。
+    workMenu.addSeparator();
+    workMenu.addItem(deleteItem);
 
     // エディタの設定 (#87 の段階 5)。「自分の見え方」はアカウントの持ち物なので、
     // スケッチのメニューではなくアカウントメニューに残る (#307)。

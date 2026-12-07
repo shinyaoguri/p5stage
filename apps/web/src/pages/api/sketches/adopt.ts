@@ -42,6 +42,7 @@ import type { Sketch } from "../../../lib/sketches/sketch";
 import {
   createSketchFromGist,
   getSketchByGistId,
+  isGistOfDeletedSketch,
 } from "../../../lib/sketches/store";
 
 export const prerender = false;
@@ -142,6 +143,16 @@ export const POST: APIRoute = async ({ request, url }) => {
       );
     }
     return await respond(existing, content, 200);
+  }
+  // 消した作品の Gist (#387 / ADR 0060)。Gist は GitHub に残るが、墓石が gist_id を
+  // 持ち続ける (UNIQUE) ので作品は作れない。所有者を問わず同じ答えにする — 墓石の
+  // 持ち主を漏らさないため。
+  if (await isGistOfDeletedSketch(env.DB, content.id)) {
+    return jsonError(
+      409,
+      "deleted_sketch",
+      "この Gist の作品は削除済みです。続けるには、GitHub で Gist を複製してから取り込んでください"
+    );
   }
 
   let sketch: Sketch;

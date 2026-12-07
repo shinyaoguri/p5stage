@@ -1013,7 +1013,7 @@ export interface StudioPageEntry {
   readonly afterDeadline: boolean;
 }
 
-/** スタジオのページに出す雛形 (#276 / ADR 0058)。 */
+/** スタジオのページに出す雛形 (#276 / ADR 0060)。 */
 export interface StudioPageTemplate {
   readonly sketch: SketchWithOwner;
   /** 作品が削除された (墓石 — ADR 0026)。題名は空になっている。 */
@@ -1365,7 +1365,7 @@ export async function loadCollectionProgress(
 }
 
 /**
- * コレクションに指定された雛形を確かめる (#276 / ADR 0058)。雛形にできなければ理由を返す。
+ * コレクションに指定された雛形を確かめる (#276 / ADR 0060)。雛形にできなければ理由を返す。
  *
  * `keep` は今の雛形 (編集のとき)。同じ雛形を保つだけなら確かめ直さない — 雛形が後で
  * 凍結しても、ほかの項目 (締切など) を直せるようにする。
@@ -1404,7 +1404,7 @@ export interface LineageEntry extends LineageItem {
   readonly submitted: boolean;
 }
 
-/** コレクションの雛形からの系譜 (#276 / ADR 0058)。主催だけが読む。 */
+/** コレクションの雛形からの系譜 (#276 / ADR 0060)。主催だけが読む。 */
 export interface CollectionLineage {
   readonly studio: Studio;
   readonly collection: StudioCollection;
