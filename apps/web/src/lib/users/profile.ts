@@ -58,16 +58,18 @@ export async function listTopTagsByOwner(
 }
 
 /**
- * `sinceMs` 以降に最初に保存した公開作品を、最初の保存が新しい順に (作品年表 — #322)。
+ * `sinceMs` 以降に版を保存した公開作品と、その保存時刻 (作品年表 — #322 / #388)。
  *
- * 「最初の保存」は `gist_revisions` の最も古い行、つまり **p5stage が最初に版の写しを
- * 持った時刻** (ADR 0016)。作品から版へは `sketches.gist_id` を経由するので、切り離して
- * 別の Gist で保存し直した作品は、新しい Gist の最初の版を最初の保存と数える。
+ * 年表は作品を「最初に保存した月」(新作) と「その後に版を保存した月」(手を入れた作品)
+ * の両方に置くので、範囲より前に作って範囲内で直した作品も拾う。新作かどうかの
+ * 振り分けは `firstSavedAt` を見て `activity.ts` がする — ここで範囲の下限を
+ * `MIN(r.created_at)` に掛けると、範囲の前に作った作品の手直しを落としてしまう。
  *
- * 範囲の下限は `HAVING` で最初の保存に掛ける。`WHERE r.created_at >= ?` にすると、
- * 前からある作品の最近の版だけを拾って「最近作った」ことにしてしまう。
+ * 「保存」は `gist_revisions` の行、つまり **p5stage が版の写しを持った時刻** (ADR 0016)。
+ * 作品から版へは `sketches.gist_id` を経由する。`savedAt` は範囲内の保存だけを返す
+ * (東京の暦への換算は SQL に書かず、`activity.ts` の 1 か所に置く)。
  */
-export async function listFirstSavedSketchesByOwner(
+export async function listTimelineSketchesByOwner(
   db: D1Database,
   ownerId: number,
   sinceMs: number
@@ -76,19 +78,28 @@ export async function listFirstSavedSketchesByOwner(
     .prepare(
       `SELECT ${SKETCH_COLUMNS},
               u.login AS owner_login, u.avatar_url AS owner_avatar_url,
-              MIN(r.created_at) AS first_saved_at
+              MIN(r.created_at) AS first_saved_at,
+              GROUP_CONCAT(
+                CASE WHEN r.created_at >= ?1 THEN r.created_at END
+              ) AS saved_in_range
          FROM sketches s
          JOIN users u ON u.id = s.owner_id
          JOIN gist_revisions r ON r.gist_id = s.gist_id
-        WHERE s.owner_id = ? AND ${LISTED_SKETCH}
+        WHERE s.owner_id = ?2 AND ${LISTED_SKETCH}
         GROUP BY s.id
-       HAVING first_saved_at >= ?
+       HAVING MAX(r.created_at) >= ?1
         ORDER BY first_saved_at DESC, s.id DESC`
     )
-    .bind(ownerId, sinceMs)
-    .all<SketchWithOwnerRow & { first_saved_at: number }>();
+    .bind(sinceMs, ownerId)
+    .all<
+      SketchWithOwnerRow & {
+        first_saved_at: number;
+        saved_in_range: string | null;
+      }
+    >();
   return results.map((row) => ({
     firstSavedAt: row.first_saved_at,
+    savedAt: (row.saved_in_range ?? "").split(",").filter(Boolean).map(Number),
     work: toSketchWithOwner(row),
   }));
 }
