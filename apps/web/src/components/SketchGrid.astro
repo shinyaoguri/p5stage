@@ -146,6 +146,9 @@ try {
           {/* ライブ中 (#205)。絵の左上に重ねるが、DOM では名前の後に置く — リンクの
               読み上げが「作品名 ライブ中」の順になる。最大 60 秒遅れうる (card.ts) */}
           {card.live && <span class="card-live">ライブ</span>}
+          {/* 元の Gist が消えた作品 (#224 — いいねした作品の一覧にだけ並ぶ)。作品ページの帯
+              「元になった Gist は GitHub 上で削除されました」と言葉を揃える */}
+          {card.frozen && <span class="card-frozen">Gist 削除済み</span>}
           <p class="card-meta">
             {showAuthor && (
               <span class="card-author">
@@ -267,7 +270,8 @@ try {
       font-size: 0.75rem;
     }
 
-    .grid-rail .card-live {
+    .grid-rail .card-live,
+    .grid-rail .card-frozen {
       top: 0.25rem;
       left: 0.25rem;
       font-size: 0.6875rem;
@@ -307,6 +311,21 @@ try {
     border-radius: 50%;
     background: var(--accent);
     content: "";
+  }
+
+  /* 元の Gist が消えた印 (#224)。ライブの印と同じ位置に重ねる (凍結した作品は
+     ライブにならないので並ばない)。注意を引く色にはせず、灰の下地で事実だけ言う。 */
+  .card-frozen {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 999px;
+    background: rgb(0 0 0 / 0.65);
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.5;
   }
 
   /* 絵の枠。動かすときの iframe はこの中に重ね、はみ出しを切る (U-3)。 */
