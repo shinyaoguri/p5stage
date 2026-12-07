@@ -123,10 +123,12 @@ function loaderAcceptsFileName(loader: LoaderName, name: string): boolean {
   return (rule.extensions ?? []).some((extension) => lower.endsWith(extension));
 }
 
-/** カーソルがいる文字列引数。位置は**行頭から数えた文字数** (0 始まり)。 */
-export interface LoaderStringContext {
-  /** どの読み込み関数の第 1 引数か。 */
-  readonly loader: LoaderName;
+/**
+ * カーソルがいる文字列の中身。位置は**行頭から数えた文字数** (0 始まり)。
+ *
+ * 文字列リテラルの型の補完 (string-literal-completion.ts) も同じ読み方をする。
+ */
+export interface StringContent {
   /** 文字列を開いている引用符。 */
   readonly quote: StringQuote;
   /** 文字列の中身が始まる位置 (開きの引用符の次)。 */
@@ -142,6 +144,12 @@ export interface LoaderStringContext {
   readonly typed: string;
 }
 
+/** カーソルがいる文字列引数。 */
+export interface LoaderStringContext extends StringContent {
+  /** どの読み込み関数の第 1 引数か。 */
+  readonly loader: LoaderName;
+}
+
 function isStringQuote(char: string | undefined): char is StringQuote {
   return (STRING_QUOTES as readonly (string | undefined)[]).includes(char);
 }
@@ -151,10 +159,8 @@ function isStringQuote(char: string | undefined): char is StringQuote {
  *
  * 末尾から正規表現で遡ると、`text("loadImage('")` のような**文字列の中の引用符**を
  * 開きと読み違える。頭から順に、文字列・コメントの内外を数えていく。
- *
- * 文字列リテラルの型の補完 (string-literal-completion.ts) も同じ判定を使う。
  */
-export function findOpenString(
+function findOpenString(
   before: string
 ): { quote: StringQuote; start: number } | null {
   let open: { quote: StringQuote; start: number } | null = null;
@@ -218,6 +224,32 @@ function lengthToClosingQuote(after: string, quote: StringQuote): number {
 const CALL_OPENING = /([A-Za-z_$][\w$]*)\s*\(\s*$/;
 
 /**
+ * カーソルが、丸ごと置き換えてよい文字列の中にいるかを判定する。いなければ null。
+ *
+ * 式を含むテンプレートは、中身がリテラルではなく組み立てた値なので null。
+ *
+ * @param before その行の、カーソルより前
+ * @param after その行の、カーソルより後ろ (置き換える範囲を決めるのに使う)
+ */
+export function stringContentAt(
+  before: string,
+  after: string
+): StringContent | null {
+  const open = findOpenString(before);
+  if (open === null) return null;
+
+  const typed = before.slice(open.start);
+  if (open.quote === "`" && typed.includes("${")) return null;
+
+  return {
+    quote: open.quote,
+    start: open.start,
+    end: before.length + lengthToClosingQuote(after, open.quote),
+    typed,
+  };
+}
+
+/**
  * カーソルが「読み込み関数の第 1 引数の文字列の中」にいるかを判定する。
  * いなければ null。
  *
@@ -228,26 +260,15 @@ export function loaderStringContext(
   before: string,
   after: string
 ): LoaderStringContext | null {
-  const open = findOpenString(before);
-  if (open === null) return null;
-
-  const typed = before.slice(open.start);
-  // テンプレートに式が入っていたら、名前そのものではなく組み立てた値を渡している。
-  // 丸ごと置き換える候補は出さない。
-  if (open.quote === "`" && typed.includes("${")) return null;
+  const content = stringContentAt(before, after);
+  if (content === null) return null;
 
   // 引用符の直前が `名前(` でなければ、2 つ目以降の引数か、呼び出しの外。
-  const call = CALL_OPENING.exec(before.slice(0, open.start - 1));
+  const call = CALL_OPENING.exec(before.slice(0, content.start - 1));
   const name = call?.[1];
   if (name === undefined || !isLoaderName(name)) return null;
 
-  return {
-    loader: name,
-    quote: open.quote,
-    start: open.start,
-    end: before.length + lengthToClosingQuote(after, open.quote),
-    typed,
-  };
+  return { loader: name, ...content };
 }
 
 /** 候補の出どころになる、作品の今の姿。 */

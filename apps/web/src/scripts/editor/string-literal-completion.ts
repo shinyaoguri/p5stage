@@ -12,17 +12,10 @@
  * (`text("Hello")` の入力を邪魔する)。代わりに、引用符を起動の文字にした供給元から
  * 言語サービスに訊き、**文字列リテラルの型から来た候補だけ**を返す。
  *
- * ここにあるのは副作用の無い判定だけで、Monaco には触れない (候補として登録するのは
- * string-literal-completion-source.ts)。
+ * ここにあるのは副作用の無い絞り込みだけで、Monaco には触れない (候補として登録する
+ * のは string-literal-completion-source.ts)。いつ訊くか・どこを置き換えるかは、
+ * 読み込み関数の補完と同じ `stringContentAt` (loader-completion.ts) で決める。
  */
-
-import { findOpenString } from "./loader-completion";
-
-/** 置き換える範囲 (モデルの先頭から数えた文字の位置と長さ)。 */
-export interface TextSpan {
-  readonly start: number;
-  readonly length: number;
-}
 
 /** 言語サービスが返す候補 1 件 (TypeScript の `CompletionEntry` のうち使う分)。 */
 export interface LanguageServiceEntry {
@@ -30,7 +23,6 @@ export interface LanguageServiceEntry {
   /** TypeScript の `ScriptElementKind`。 */
   readonly kind: string;
   readonly sortText: string;
-  readonly replacementSpan?: TextSpan;
 }
 
 /** 候補として出すもの 1 件。 */
@@ -39,8 +31,6 @@ export interface StringLiteralCandidate {
   readonly name: string;
   /** 言語サービスが付けた並び順。 */
   readonly sortText: string;
-  /** 言語サービスが付けた置き換える範囲。無ければ打ちかけの単語を置き換える。 */
-  readonly replacementSpan: TextSpan | undefined;
 }
 
 /**
@@ -53,27 +43,15 @@ export interface StringLiteralCandidate {
 const STRING_LITERAL_KIND = "string";
 
 /**
- * カーソルの手前 (その行だけ) を読んで、言語サービスに訊く価値があるか。
+ * 言語サービスの答えから、文字列リテラルの型の候補だけを残す。
  *
- * 引用符は文字列を**閉じる**ときにも打つ。開いたままの文字列の中にいなければ
- * 候補は出ないので、ワーカーへの往復を省く。式を含むテンプレートは、中身が
- * リテラルではなく組み立てた値なので訊かない (読み込み関数の補完と同じ扱い)。
+ * 答えに付く置き換える範囲 (`replacementSpan`) は使わない。ワーカーが読んだ時点の
+ * 中身から測られていて、訊いた時点より伸びていることがある (呼び出し側が行から決める)。
  */
-export function shouldAskLanguageService(before: string): boolean {
-  const open = findOpenString(before);
-  if (open === null) return false;
-  return !(open.quote === "`" && before.slice(open.start).includes("${"));
-}
-
-/** 言語サービスの答えから、文字列リテラルの型の候補だけを残す。 */
 export function stringLiteralCandidates(
   entries: readonly LanguageServiceEntry[] | undefined
 ): StringLiteralCandidate[] {
   return (entries ?? [])
     .filter((entry) => entry.kind === STRING_LITERAL_KIND)
-    .map((entry) => ({
-      name: entry.name,
-      sortText: entry.sortText,
-      replacementSpan: entry.replacementSpan,
-    }));
+    .map((entry) => ({ name: entry.name, sortText: entry.sortText }));
 }

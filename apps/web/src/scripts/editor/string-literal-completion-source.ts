@@ -14,10 +14,13 @@
  */
 
 import type { CompletionSource } from "./completion-sources";
-import { STRING_QUOTES, escapeForStringLiteral } from "./loader-completion";
+import {
+  STRING_QUOTES,
+  escapeForStringLiteral,
+  stringContentAt,
+} from "./loader-completion";
 import { getJavaScriptWorker, monaco } from "./monaco";
 import {
-  shouldAskLanguageService,
   stringLiteralCandidates,
   type LanguageServiceEntry,
 } from "./string-literal-completion";
@@ -36,13 +39,23 @@ export function stringLiteralCompletionSource(): CompletionSource {
 
       // 引用符を打つたびに呼ばれる。閉じの引用符ではワーカーへ往復しない。
       const line = model.getLineContent(position.lineNumber);
-      const before = line.slice(0, position.column - 1);
-      if (!shouldAskLanguageService(before)) return [];
-
-      const quote = STRING_QUOTES.find(
-        (candidate) => candidate === context.triggerCharacter
+      const cursor = position.column - 1;
+      const content = stringContentAt(
+        line.slice(0, cursor),
+        line.slice(cursor)
       );
-      if (quote === undefined) return [];
+      if (content === null) return [];
+
+      // 置き換える範囲は**ワーカーへ訊く前に**、今の行から決める (読み込み関数の
+      // 補完と同じ範囲)。答えに付く `replacementSpan` はワーカーが読んだ時点の中身で
+      // 測られていて、打つのが速いと訊いた時点より伸びている。Monaco は範囲を訊いた
+      // 時点の位置からの差で覚えるので、伸びた分だけ閉じの引用符と後ろを消す。
+      const range = new monaco.Range(
+        position.lineNumber,
+        content.start + 1,
+        position.lineNumber,
+        content.end + 1
+      );
 
       const resource = model.uri;
       const offset = model.getOffsetAt(position);
@@ -55,25 +68,11 @@ export function stringLiteralCompletionSource(): CompletionSource {
       )) as { entries?: LanguageServiceEntry[] } | undefined;
       if (model.isDisposed()) return [];
 
-      const word = model.getWordUntilPosition(position);
-      const wordRange = new monaco.Range(
-        position.lineNumber,
-        word.startColumn,
-        position.lineNumber,
-        word.endColumn
-      );
-
       return stringLiteralCandidates(info?.entries).map((candidate) => {
-        // 置き換える範囲はアダプタと同じ変換 (言語サービスの範囲を優先)。
-        const span = candidate.replacementSpan;
-        const range =
-          span === undefined
-            ? wordRange
-            : monaco.Range.fromPositions(
-                model.getPositionAt(span.start),
-                model.getPositionAt(span.start + span.length)
-              );
-        const insertText = escapeForStringLiteral(candidate.name, quote);
+        const insertText = escapeForStringLiteral(
+          candidate.name,
+          content.quote
+        );
         return {
           label: candidate.name,
           kind: monaco.languages.CompletionItemKind.Value,
