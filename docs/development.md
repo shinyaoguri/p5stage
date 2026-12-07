@@ -118,7 +118,7 @@ npm run seed:samples
 ### デモモード (偽 GitHub に繋ぐ)
 
 OAuth App を作らずに、ログイン・サンプルからの派生・保存・いいね・スタジオへの参加まで手元で
-通せる。E2E の偽 GitHub (`e2e/fake-github/server.ts`) を開発サーバにも繋ぐ (ADR 0049)。
+通せる。E2E の偽 GitHub (`e2e/fake-github/server.ts`) を開発サーバにも繋ぐ (ADR 0050)。
 
 1. `apps/web/.dev.vars` の `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` を消し、デモモードの
    3 行 (`GITHUB_TEST_ORIGIN` とダミーの ID・Secret — `.dev.vars.example` にコメントで置いてある)

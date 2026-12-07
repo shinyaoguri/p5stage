@@ -19,7 +19,7 @@
  * Worker が外へ叩く先を差し替えるという役目が同じなので、同じポートに載せてある
  * (`handleAnalytics`。数える部分は `fake-cloudflare/analytics.ts`)。
  *
- * **開発サーバのデモモードもここに繋ぐ** (#326 / ADR 0049)。`npm run dev:github` が
+ * **開発サーバのデモモードもここに繋ぐ** (#326 / ADR 0050)。`npm run dev:github` が
  * 次の 2 つを付けて立てる。E2E は何も付けないので、振る舞いは変わらない。
  *
  * - `--samples`: サンプル作品 (`npm run seed:samples`) の Gist を置く。OAuth App 無しで
@@ -577,7 +577,7 @@ function saveState(path: string): void {
 }
 
 /**
- * サンプル作品の Gist を置く (デモモード — #326 / ADR 0049)。
+ * サンプル作品の Gist を置く (デモモード — #326 / ADR 0050)。
  *
  * 組み立ては `scripts/samples/plan.ts` の `sampleGists` (D1・R2 の種と同じ定義から作る)。
  * 起動のたびに置き直す。サンプルは架空の作者の持ち物で、ログインした人は書き換えられない

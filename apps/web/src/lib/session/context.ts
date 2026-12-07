@@ -52,7 +52,7 @@ export function readOAuthConfig(): OAuthConfig {
  * GitHub の宛先。既定は本物で、差し替えが効くのはローカル向けだけ (ADR 0013)。
  *
  * `GITHUB_TEST_ORIGIN` は**偽 GitHub に繋ぐ口**で、E2E と開発サーバのデモモードが使う
- * (ADR 0049)。本番の `wrangler.jsonc` には置かない。
+ * (ADR 0050)。本番の `wrangler.jsonc` には置かない。
  */
 export function githubOrigins(): GitHubOrigins {
   const values = env as unknown as Record<string, string | undefined>;
