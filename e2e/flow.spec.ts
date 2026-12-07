@@ -642,11 +642,9 @@ test.describe("Gist が GitHub 側で消えた作品 (ADR 0026)", () => {
         viewerPage.locator(".sketch-meta a", { hasText: "Gist" })
       ).toHaveCount(0);
 
-      // 過去の版も開ける (履歴は残す約束)。
-      const past = viewerPage.locator(
-        '.sketch-history-item a:not([aria-current="true"])'
-      );
-      await past.first().click();
+      // 過去の版も開ける (履歴は残す約束)。版はシークバーで行き来する (#399)。
+      await viewerPage.locator(".sketch-scrub-range").focus();
+      await viewerPage.keyboard.press("Home");
       await expect(viewerPage.locator(".sketch-past")).toBeVisible();
       await expect(viewerPage.locator(".sketch-code")).toContainText(MARKER);
     } finally {
