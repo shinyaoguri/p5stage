@@ -14,10 +14,13 @@ p5.js スケッチの開発・共有プラットフォーム (OpenProcessing.org
 ここには写さない。required check は集約ジョブ `ci-gate` 1 本。可逆な変更の PR は
 `gh pr merge <番号> --auto --squash` で CI green を待って自動マージする。
 CI の完了を `gh run watch` で待たない (期限が無い)。
+merge で本番へ出たものは、日次の `release.yml` が本番の SHA に版のタグと Release を打つ
+(ADR 0049。タグは手で打たない。急ぐときは PR に `release:now`)。
 
 **web (本体) に PR プレビュー URL は出ない。** Durable Object を持つ Worker には
 Cloudflare がプレビュー URL を発行しないため (ADR 0017 の申し送り)。PR での見た目の確認は
-`e2e` ジョブが撮って PR に貼る証跡 (Gyazo)、動きの確認は手元の `npm run dev`。
+`e2e` ジョブが撮って PR に貼る静止画 (Gyazo)、動きの証跡は同じジョブが録画から作るアニメーション
+WebP (#297)、手で触っての確認は手元の `npm run dev`。
 証跡の共有にはリポジトリシークレット `GYAZO_ACCESS_TOKEN` が要る (無ければ黙って省かれる)。
 
 ## リポ固有の注意
@@ -29,6 +32,8 @@ Cloudflare がプレビュー URL を発行しないため (ADR 0017 の申し�
 - エディタ機能は `~/Repos/canvastage` (ローカルリポジトリ) を参考にする。ただしあちらは
   same-origin iframe / 単一パッケージ / Pages Functions が前提で、設計が違う箇所は移植ではなく作り替えになる
 - `worker-configuration.d.ts` は `wrangler types` の生成物。コミットしない・手で編集しない
-- 設計判断 (技術選定・アーキテクチャ・運用方針) は `docs/decisions/` の ADR に残す
+- 設計判断 (技術選定・アーキテクチャ・運用方針) は `docs/decisions/` の ADR に残す。新しい ADR には
+  「関係する ADR」の節を書く (同じ論点の既存 ADR を `npm run adr:related -- <語>...` で探し、決定ごとに
+  矛盾しない / 覆す (理由) を書く。書き方は ADR 0000 の追記。CI の `check:adr` が節の有無を見る)
 - コミットメッセージと PR 本文に Claude のセッション URL (`Claude-Session:` 行・claude.ai/code の
   セッションへのリンク) を入れない。`Co-Authored-By: Claude …` の行は入れてよい

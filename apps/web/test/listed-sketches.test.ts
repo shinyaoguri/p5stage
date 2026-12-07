@@ -1,0 +1,271 @@
+/**
+ * 一覧に並べる作品の条件 (`lib/sketches/listed.ts` — #225)。
+ *
+ * 約束は 2 つ。
+ *
+ * - **どの一覧にも、出る作品しか出ない。** 限定公開・未保存・凍結・墓石の作品は、新着・人気順・
+ *   ユーザー・タグ・検索・いいね・ライブ・関連作品・タグの集計・プロフィールのどこにも出ない
+ *   (例外は 1 つ: 本人にだけ見せるいいねの一覧には、凍結した作品も出す — #224)
+ *   (限定公開は URL の推測困難性だけが防御 — ADR 0011)
+ * - **どの一覧も、条件を断片から取っている。** 断片を「常に真」へ書き換えると、出ない種が
+ *   すべて出てくる。手で条件を書き並べた一覧があれば、書き換えが効かずにここで落ちる
+ *
+ * 条件は SQL の中にあるので、Node 同梱の SQLite (`node:sqlite`) に**全部の**マイグレーションを
+ * 当てて本物の文を流す (`trending-list.test.ts` と同じ形)。
+ */
+
+import { readdirSync, readFileSync } from "node:fs";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+
+import { beforeEach, describe, expect, it } from "vitest";
+
+import {
+  LISTED_SKETCH,
+  LISTED_SKETCH_INCLUDING_FROZEN,
+  LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX,
+} from "../src/lib/sketches/listed";
+import { listLikedSketches } from "../src/lib/sketches/reactions-store";
+import { parseSearchQuery } from "../src/lib/sketches/search";
+import {
+  listLiveSketches,
+  listOtherPublicSketchesByOwner,
+  listPopularTags,
+  listPublicDerivatives,
+  listPublicSketches,
+  listPublicSketchesByOwner,
+  listPublicSketchesByTag,
+  listPublicSketchesSharingTags,
+  listTrendingSketches,
+  searchPublicSketches,
+} from "../src/lib/sketches/store";
+import {
+  countPublicSketchesByOwner,
+  listFirstSavedSketchesByOwner,
+  listTopTagsByOwner,
+} from "../src/lib/users/profile";
+
+/**
+ * `node:sqlite` を、ここで使う範囲の D1 の形に合わせる。`rewrite` は流す前に文を書き換える
+ * (断片を外した「漏れる」問い合わせを作るため)。
+ */
+function asD1(
+  sqlite: DatabaseSync,
+  rewrite: (sql: string) => string = (sql) => sql
+): D1Database {
+  const statement = (sql: string, args: SQLInputValue[]) => ({
+    bind: (...next: SQLInputValue[]) => statement(sql, next),
+    all: () =>
+      Promise.resolve({
+        results: sqlite
+          .prepare(rewrite(sql))
+          .all(...args)
+          .map((row) => ({ ...row })),
+      }),
+    first: () => {
+      const row = sqlite.prepare(rewrite(sql)).get(...args);
+      return Promise.resolve(row === undefined ? null : { ...row });
+    },
+  });
+
+  return {
+    prepare: (sql: string) => statement(sql, []),
+  } as unknown as D1Database;
+}
+
+/** 断片を「常に真」へ。索引を外す版を先に置き換える (素の断片を中に含むため)。 */
+function withoutListedCondition(sql: string): string {
+  return sql
+    .replaceAll(LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX, "1")
+    .replaceAll(LISTED_SKETCH_INCLUDING_FROZEN, "1")
+    .replaceAll(LISTED_SKETCH, "1");
+}
+
+const MIGRATIONS = new URL("../migrations/", import.meta.url);
+
+const AUTHOR = 1;
+const LIKER = 2;
+const OTHER = 3;
+
+/** 種の派生元 (OTHER の作品)。派生の一覧を引く鍵。 */
+const ORIGIN = "Origin0000000000";
+/** 種とタグを共有する OTHER の作品。関連作品の一覧を引く鍵。 */
+const ANCHOR = "Anchor0000000000";
+
+const LISTED = "Listed0000000000";
+
+/** 種。`LISTED` だけが一覧に出る。ほかはどれか 1 つの条件で外れる。 */
+const SEEDS = [
+  { id: LISTED },
+  { id: "Unlisted00000000", visibility: "unlisted" },
+  { id: "Unsaved000000000", revision: null },
+  { id: "Frozen0000000000", frozen: true },
+  // 本物の墓石は凍結した作品にしか立たないが、凍結の条件が兼ねることに頼らないよう
+  // 削除の印だけを立てる (種はどれも、ちょうど 1 つの条件で外れる)。
+  { id: "Tombstone0000000", deleted: true },
+] as const satisfies readonly Seed[];
+
+const SEED_IDS: readonly string[] = SEEDS.map((seed) => seed.id);
+
+interface Seed {
+  readonly id: string;
+  readonly owner?: number;
+  readonly visibility?: "public" | "unlisted";
+  readonly revision?: string | null;
+  readonly frozen?: boolean;
+  readonly deleted?: boolean;
+  readonly forkedFrom?: string | null;
+}
+
+let sqlite: DatabaseSync;
+let db: D1Database;
+let leaky: D1Database;
+
+function insert(seed: Seed): void {
+  const revision = seed.revision === undefined ? "rev1" : seed.revision;
+  sqlite
+    .prepare(
+      `INSERT INTO sketches
+         (id, owner_id, gist_id, title, visibility, created_at, updated_at,
+          current_revision, gist_deleted_at, deleted_at, forked_from_sketch_id,
+          live_since, trending_score)
+       VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 1, 1)`
+    )
+    .run(
+      seed.id,
+      seed.owner ?? AUTHOR,
+      `gist-${seed.id}`,
+      `kaleidoscope ${seed.id}`,
+      seed.visibility ?? "public",
+      revision,
+      seed.frozen === true ? 1 : null,
+      seed.deleted === true ? 2 : null,
+      seed.forkedFrom === undefined ? ORIGIN : seed.forkedFrom
+    );
+  sqlite
+    .prepare(
+      `INSERT INTO sketch_tags (sketch_id, tag, position) VALUES (?, 'kaleido', 0)`
+    )
+    .run(seed.id);
+  sqlite
+    .prepare(
+      `INSERT INTO sketch_reactions (sketch_id, user_id, kind, created_at)
+       VALUES (?, ?, 'like', 1)`
+    )
+    .run(seed.id, LIKER);
+  // 未保存の種にも Gist の版を置く (年表は版の表と結ぶので、無いと条件より先に外れる)。
+  sqlite
+    .prepare(
+      `INSERT INTO gist_revisions (gist_id, revision, created_at) VALUES (?, 'rev1', 1)`
+    )
+    .run(`gist-${seed.id}`);
+}
+
+beforeEach(() => {
+  sqlite = new DatabaseSync(":memory:");
+  db = asD1(sqlite);
+  leaky = asD1(sqlite, withoutListedCondition);
+  for (const name of readdirSync(MIGRATIONS)
+    .filter((entry) => entry.endsWith(".sql"))
+    .sort()) {
+    sqlite.exec(readFileSync(new URL(name, MIGRATIONS), "utf8"));
+  }
+  sqlite.exec(
+    `INSERT INTO users (id, login, avatar_url, created_at, updated_at)
+     VALUES (1, 'author', NULL, 0, 0),
+            (2, 'liker', NULL, 0, 0),
+            (3, 'other', NULL, 0, 0)`
+  );
+  insert({ id: ORIGIN, owner: OTHER, forkedFrom: null });
+  insert({ id: ANCHOR, owner: OTHER, forkedFrom: null });
+  for (const seed of SEEDS) insert(seed);
+});
+
+const search = parseSearchQuery("kaleidoscope");
+const MATCH = search.kind === "ok" ? search.match : "";
+
+/** 作品を並べる一覧。どれも種を 5 つとも引き当てる鍵で呼ぶ。 */
+const LISTS: readonly [
+  string,
+  (db: D1Database) => Promise<readonly { readonly id: string }[]>,
+][] = [
+  ["新着", async (d) => (await listPublicSketches(d, 50)).items],
+  ["人気順", async (d) => (await listTrendingSketches(d, 50))?.items ?? []],
+  [
+    "ユーザーの作品",
+    async (d) => (await listPublicSketchesByOwner(d, AUTHOR, 50)).items,
+  ],
+  [
+    "タグ",
+    async (d) => (await listPublicSketchesByTag(d, "kaleido", 50)).items,
+  ],
+  ["検索", async (d) => (await searchPublicSketches(d, MATCH, 50)).items],
+  ["ライブ", (d) => listLiveSketches(d, 50)],
+  ["派生", (d) => listPublicDerivatives(d, ORIGIN, 50)],
+  [
+    "同じ作者のほかの作品",
+    (d) => listOtherPublicSketchesByOwner(d, AUTHOR, ANCHOR, 50),
+  ],
+  [
+    "タグの近い作品",
+    (d) => listPublicSketchesSharingTags(d, ANCHOR, OTHER, 50),
+  ],
+  [
+    "プロフィールの年表",
+    async (d) =>
+      (await listFirstSavedSketchesByOwner(d, AUTHOR, 0)).map(
+        (entry) => entry.work
+      ),
+  ],
+];
+
+function seedIds(items: readonly { readonly id: string }[]): string[] {
+  return items.map((item) => item.id).filter((id) => SEED_IDS.includes(id));
+}
+
+describe("一覧に並べる作品の条件", () => {
+  it.each(LISTS)(
+    "%s: 出るのは公開・保存済み・凍結していない作品だけ",
+    async (_, list) => {
+      expect(seedIds(await list(db))).toEqual([LISTED]);
+    }
+  );
+
+  it.each(LISTS)(
+    "%s: 条件は断片から取っている (外すと出ない種がすべて出る)",
+    async (_, list) => {
+      expect(seedIds(await list(leaky)).sort()).toEqual([...SEED_IDS].sort());
+    }
+  );
+
+  // 本人にだけ見せる一覧なので、凍結した作品も印を付けて出す (#224)。いいねを付けた人が
+  // 一覧から辿って外せるようにする (#213)。限定公開・未保存・墓石は出さない。
+  it("いいねした作品: 凍結した作品も出る (ほかの条件は同じ)", async () => {
+    const liked = async (d: D1Database) =>
+      seedIds((await listLikedSketches(d, LIKER, 50)).items).sort();
+
+    expect(await liked(db)).toEqual([LISTED, "Frozen0000000000"].sort());
+    expect(await liked(leaky)).toEqual([...SEED_IDS].sort());
+  });
+
+  it("プロフィールの件数とタグは、出る作品だけを数える", async () => {
+    expect(await countPublicSketchesByOwner(db, AUTHOR)).toBe(1);
+    expect(await listTopTagsByOwner(db, AUTHOR, 10)).toEqual([
+      { tag: "kaleido", count: 1 },
+    ]);
+
+    expect(await countPublicSketchesByOwner(leaky, AUTHOR)).toBe(SEEDS.length);
+    expect(await listTopTagsByOwner(leaky, AUTHOR, 10)).toEqual([
+      { tag: "kaleido", count: SEEDS.length },
+    ]);
+  });
+
+  it("よく使われているタグは、出る作品だけを数える", async () => {
+    // 種のほかに ORIGIN と ANCHOR (どちらも出る作品) が同じタグを持つ。
+    expect(await listPopularTags(db, 10)).toEqual([
+      { tag: "kaleido", count: 3 },
+    ]);
+    expect(await listPopularTags(leaky, 10)).toEqual([
+      { tag: "kaleido", count: SEEDS.length + 2 },
+    ]);
+  });
+});

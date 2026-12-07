@@ -8,7 +8,15 @@
 
 import { SKETCH_PARAM } from "../sketches/content";
 import { isSketchId } from "../sketches/id";
-import type { CollectionInput, StudioInput } from "./studio";
+import {
+  JOIN_POLICIES,
+  STUDIO_VISIBILITIES,
+  type CollectionInput,
+  type JoinPolicy,
+  type StudioAccessInput,
+  type StudioInput,
+  type StudioVisibility,
+} from "./studio";
 
 /** タイトルの上限。一覧の 1 行に収まる程度。作品のタイトルと揃える。 */
 export const STUDIO_TITLE_MAX_LENGTH = 100;
@@ -56,6 +64,39 @@ export function parseStudioInput(body: unknown): StudioInput {
   const description = multiLine(record.description);
 
   return { title, description };
+}
+
+/**
+ * 見える範囲と参加の仕方の変更の本文を読む (ADR 0043 の決定 6・7)。
+ *
+ * 2 つは組で受ける。片方だけを変えられる形にすると、「open のまま members へ狭める」
+ * のように組として成り立たない状態を作れてしまう。open は unlisted のときだけ
+ * (members のページは所属者にしか見えず、誰も「参加する」を押せない)。
+ */
+export function parseStudioAccessInput(body: unknown): StudioAccessInput {
+  const record = asObject(body);
+
+  const visibility = record.visibility;
+  if (!STUDIO_VISIBILITIES.includes(visibility as StudioVisibility)) {
+    throw new StudioInputError(
+      "見える範囲は members か unlisted で指定してください"
+    );
+  }
+  const joinPolicy = record.joinPolicy;
+  if (!JOIN_POLICIES.includes(joinPolicy as JoinPolicy)) {
+    throw new StudioInputError(
+      "参加の仕方は invite か open で指定してください"
+    );
+  }
+  if (joinPolicy === "open" && visibility !== "unlisted") {
+    throw new StudioInputError(
+      "誰でも参加できるようにするには、見える範囲を「URL を知る人」にしてください"
+    );
+  }
+  return {
+    visibility: visibility as StudioVisibility,
+    joinPolicy: joinPolicy as JoinPolicy,
+  };
 }
 
 /** 説明の値。改行を残す (ADR 0035 の決定 6)。 */

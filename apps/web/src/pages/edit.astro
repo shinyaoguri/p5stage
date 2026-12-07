@@ -93,7 +93,7 @@ const presencePingMs = presenceTiming(
             残る文字は 2 種類だけで、どちらも常時は出ない — ホバーの文面と、
             支援技術にだけ渡す状態 (色とドットは読み上げられないため)。
 
-            **常時出るのは保存・編集と操作の切り替え・全画面・アカウント**。設定はアカウント
+            **常時出るのは保存・表示モードの切り替え・全画面・アカウント**。設定はアカウント
             メニューへ畳んだ (#87 の段階 5)。ここは投影されている画面の隅なので、
             残すのは「今すぐ押す口」に限る。 */}
       <div class="chrome">
@@ -109,9 +109,9 @@ const presencePingMs = presenceTiming(
               (実行・名前・作品メニュー) の場所で、保存はそこに置くと名前の一部の
               ように読める。 */}
         <div id="save-controls" />
-        {/* スケッチをクリック・キーで操作する (#178 / ADR 0031)。透過エディタを
-              一時的に退ける。 */}
-        <div id="interact-controls" />
+        {/* 表示モード (#312)。「重ね・編集 / 重ね・操作 (#178 / ADR 0031) / 分割
+              (#182 / ADR 0032)」の 3 択を 1 つの切り替えで示す。 */}
+        <div id="view-mode-controls" />
         {/* 画面を最大化する (#87 の段階 1)。使えない環境では中身ごと出ない。 */}
         <div id="fullscreen-controls" />
         <div id="account" />
@@ -160,6 +160,10 @@ const presencePingMs = presenceTiming(
   import { ConsolePanel } from "../scripts/editor/console-panel";
   import { FileTabs } from "../scripts/editor/file-tabs";
   import { InteractMode } from "../scripts/editor/interact-mode";
+  import {
+    viewModeShortcuts,
+    type ViewMode,
+  } from "../scripts/editor/view-mode";
   import { SplitView, type Layout } from "../scripts/editor/split-view";
   import { isRunShortcut } from "../scripts/editor/run-shortcut";
   import { confirmTerms } from "../scripts/legal/terms-dialog";
@@ -224,6 +228,7 @@ const presencePingMs = presenceTiming(
   import { SettingsPanel } from "../scripts/settings/settings-panel";
   import { withSetting } from "../scripts/settings/settings";
   import { mountFullscreenButton } from "../scripts/ui/fullscreen-button";
+  import { SegmentedSwitch } from "../scripts/ui/segmented-switch";
   import { formatSavedAt } from "../scripts/ui/format-saved-at";
   import { showToast } from "../scripts/ui/toast";
   import {
@@ -260,7 +265,7 @@ const presencePingMs = presenceTiming(
   const assetsHost = document.getElementById("assets");
   const projectBarHost = document.getElementById("project-bar");
   const frozenHost = document.getElementById("frozen-host");
-  const interactHost = document.getElementById("interact-controls");
+  const viewModeHost = document.getElementById("view-mode-controls");
   const accountHost = document.getElementById("account");
 
   /*
@@ -292,7 +297,7 @@ const presencePingMs = presenceTiming(
       !assetsHost ||
       !projectBarHost ||
       !frozenHost ||
-      !interactHost
+      !viewModeHost
     ) {
       return;
     }
@@ -425,12 +430,78 @@ const presencePingMs = presenceTiming(
 
     /**
      * 操作モード (#178 / ADR 0031)。透過エディタを一時的に退けて、スケッチを
-     * クリック・キーで操作する。出入りは操作列の「編集 / 操作」の切り替え。
+     * クリック・キーで操作する。出入りは下の表示モードの切り替えと ⌘\。
      */
-    const interact = new InteractMode(interactHost, {
-      onEnter: () => host.focusSketch(),
-      onExit: () => editor.focus(),
+    const interact = new InteractMode({
+      onEnter: () => {
+        syncViewMode();
+        host.focusSketch();
+      },
+      onExit: () => {
+        syncViewMode();
+        editor.focus();
+      },
     });
+
+    /**
+     * 表示モード (#312)。重ね・編集 / 重ね・操作 / 分割 の 3 つは、分割の間は
+     * 操作モードを抜けるので 1 つの切り替えになる。正本は 2 つ (設定の `layout` と
+     * 操作モード) のまま持ち、今どれかはそこから導く — 近道 (⌘\ / ⌘⇧\) で
+     * 変わったときも、ここを通して部品の表示を揃える (`syncViewMode`)。
+     */
+    const keys = viewModeShortcuts();
+    const viewModeSwitch = new SegmentedSwitch<ViewMode>(viewModeHost, {
+      label: "表示モード",
+      value: currentViewMode(),
+      options: [
+        {
+          value: "edit",
+          id: "mode-edit",
+          icon: "code",
+          label: `重ねてコードを編集する (${keys.interact})`,
+        },
+        {
+          value: "interact",
+          id: "mode-interact",
+          icon: "pointer",
+          label: `重ねてスケッチを操作する (${keys.interact})`,
+        },
+        {
+          value: "split",
+          id: "mode-split",
+          icon: "split",
+          label: `エディタとスケッチを分けて並べる (${keys.split})`,
+        },
+      ],
+      onSelect: (mode) => selectViewMode(mode),
+    });
+
+    function currentViewMode(): ViewMode {
+      if (splitView.split) return "split";
+      return interact.active ? "interact" : "edit";
+    }
+
+    function syncViewMode(): void {
+      viewModeSwitch.value = currentViewMode();
+    }
+
+    function selectViewMode(mode: ViewMode): void {
+      if (mode === "split") {
+        // 操作モードは applySettings が抜ける (分割の間は要らない)。
+        updateSettings(withSetting(settings, "layout", "split"));
+        return;
+      }
+      if (splitView.split) {
+        updateSettings(withSetting(settings, "layout", "overlay"));
+      }
+      if (mode === "interact") interact.enter();
+      else {
+        interact.exit();
+        // 分割から戻ったときは操作モードに入っていないので exit は何もしない。
+        // 書きに戻る操作なのでエディタへフォーカスを返す。
+        editor.focus();
+      }
+    }
 
     // 透過エディタは実行面を覆っていて、そのままではスケッチにマウスが届かない。
     // **動きだけ**を渡す (ADR 0028)。押す・離す・キー入力はコードを書く操作なので
@@ -1172,6 +1243,7 @@ const presencePingMs = presenceTiming(
       settings = next;
       applyCssVariables(next);
       splitView.apply(next);
+      syncViewMode();
       editor.applySettings(next);
       settingsSaver.save(next);
     }

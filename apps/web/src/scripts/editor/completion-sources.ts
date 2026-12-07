@@ -3,8 +3,9 @@
  *
  * p5 の API の補完は言語サービスが型定義から出す (ADR 0021)。ここを通るのは
  * **言語サービスが知りようのない候補** — 作品が持つファイルの名前や、p5 が呼ぶ
- * 関数の骨組み (Issue #194) — で、`registerCompletionItemProvider` を呼ぶのは
- * このファイルだけにする。
+ * 関数の骨組み (Issue #194) — と、**言語サービスの候補を、アダプタが名乗らない
+ * 起動の文字で出す口** (文字列リテラルの型の引数を引用符で — Issue #221) で、
+ * `registerCompletionItemProvider` を呼ぶのはこのファイルだけにする。
  *
  * 候補の出どころ (供給元) を足すときは、`CompletionSource` を 1 つ書いて
  * code-editor.ts の一覧に並べる。登録と破棄はここがまとめて受け持つ。
@@ -31,11 +32,18 @@ export interface CompletionSource {
    * その位置に出す候補。出すものが無ければ空の配列。
    *
    * **起動の文字を打つたびに呼ばれる**ので、出すかどうかの判定は軽く保つ。
+   * 言語サービスに訊く供給元 (Issue #221) は非同期で答えてよい。
+   *
+   * @param context どう起動されたか (起動の文字か・Ctrl+Space か)。他のプロバイダと
+   *   同じ候補を出す供給元は、起動の仕方で答えるかを分けて二重に並ぶのを避ける
    */
   provide(
     model: monaco.editor.ITextModel,
-    position: monaco.Position
-  ): monaco.languages.CompletionItem[];
+    position: monaco.Position,
+    context: monaco.languages.CompletionContext
+  ):
+    | monaco.languages.CompletionItem[]
+    | Promise<monaco.languages.CompletionItem[]>;
 }
 
 /** 供給元をまとめて登録する。返り値を破棄すると全部外れる。 */
@@ -45,8 +53,8 @@ export function registerCompletionSources(
   const registrations = sources.map((source) =>
     monaco.languages.registerCompletionItemProvider(source.language, {
       triggerCharacters: [...(source.triggerCharacters ?? [])],
-      provideCompletionItems: (model, position) => ({
-        suggestions: source.provide(model, position),
+      provideCompletionItems: async (model, position, context) => ({
+        suggestions: await source.provide(model, position, context),
       }),
     })
   );

@@ -3,9 +3,10 @@
  *
  * **数えるのは公開作品だけ**。限定公開・未保存・削除済みの作品は一覧に出さないので、
  * 件数・タグ・年表でもその存在を漏らさない (一覧から外したものを数で見せては
- * 同じことになる)。条件は `listPublicSketchesByOwner` (sketches/store.ts) と揃える。
+ * 同じことになる)。条件は一覧と同じ断片 (`sketches/listed.ts`) を使う。
  */
 
+import { LISTED_SKETCH } from "../sketches/listed";
 import type { SketchWithOwner } from "../sketches/sketch";
 import {
   SKETCH_COLUMNS,
@@ -15,11 +16,6 @@ import {
 
 import type { TimelineEntry } from "./activity";
 
-/** 一覧に出る作品の条件。`s` は sketches の別名。 */
-const PUBLIC_SKETCH = `s.visibility = 'public'
-          AND s.current_revision IS NOT NULL
-          AND s.gist_deleted_at IS NULL`;
-
 /** 公開作品の数。 */
 export async function countPublicSketchesByOwner(
   db: D1Database,
@@ -28,7 +24,7 @@ export async function countPublicSketchesByOwner(
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS n FROM sketches s
-        WHERE s.owner_id = ? AND ${PUBLIC_SKETCH}`
+        WHERE s.owner_id = ? AND ${LISTED_SKETCH}`
     )
     .bind(ownerId)
     .first<{ n: number }>();
@@ -51,7 +47,7 @@ export async function listTopTagsByOwner(
       `SELECT t.tag AS tag, COUNT(*) AS n
          FROM sketch_tags t
          JOIN sketches s ON s.id = t.sketch_id
-        WHERE s.owner_id = ? AND ${PUBLIC_SKETCH}
+        WHERE s.owner_id = ? AND ${LISTED_SKETCH}
         GROUP BY t.tag
         ORDER BY n DESC, t.tag ASC
         LIMIT ?`
@@ -84,7 +80,7 @@ export async function listFirstSavedSketchesByOwner(
          FROM sketches s
          JOIN users u ON u.id = s.owner_id
          JOIN gist_revisions r ON r.gist_id = s.gist_id
-        WHERE s.owner_id = ? AND ${PUBLIC_SKETCH}
+        WHERE s.owner_id = ? AND ${LISTED_SKETCH}
         GROUP BY s.id
        HAVING first_saved_at >= ?
         ORDER BY first_saved_at DESC, s.id DESC`

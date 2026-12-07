@@ -15,8 +15,9 @@ main への push で GitHub Actions が Cloudflare Workers へデプロイする
 web のアップロードはそれでも走らせ、本番デプロイが壊れる予兆をここで拾う。PR での
 確認は次のとおり。
 
-- 見た目: `e2e` ジョブが撮って PR に貼る画面の証跡 (Gyazo)
-- 動き: 手元の `npm run dev`
+- 見た目: `e2e` ジョブが撮って PR に貼る画面の証跡 (静止画。Gyazo)
+- 動き: 同じジョブが録画から作って貼るアニメーション WebP (#297)。手で触って確かめるのは
+  手元の `npm run dev`
 - preview の URL: 上がったことの確認用。単独で開いても本体の iframe から読まれる前提の
   プレースホルダが出るだけ
 
@@ -47,6 +48,21 @@ PR プレビューは `--preview-alias pr-<番号>` で PR ごとに固定の UR
 独自ドメインは各 `wrangler.jsonc` の `routes` に `custom_domain: true` で宣言してあり、
 DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。ダッシュボードでの手作業は要らない
 (ゾーン `p5stage.org` が Cloudflare にあることが前提)。
+
+## リリース (版のタグ)
+
+版はタグ (`v0.x.y`) と GitHub Release だけで表し、リポジトリのファイルは変えない (ADR 0049)。
+出すのは `.github/workflows/release.yml` で、人がタグを打つことはない。
+
+- **日次に出る。** main への push の CI のうち、`deploy` が最後に成功した run の SHA (=
+  本番に出ている SHA) に打つ。main の先端ではない
+- **上げ幅は squash の題で決まる。** 前の版から 0.x の間は `feat` と `!` で minor、`fix` と
+  `perf` で patch。どれも無い日は出ない。ノートも同じ題から組む (`scripts/release.mjs`)
+- **急ぐときは PR に `release:now` ラベルを付けて merge する。** その merge の CI が deploy まで
+  成功したところで、日次を待たずに出る
+- **Cloudflare の version との辿り方。** `deploy` は `wrangler deploy --message <SHA>` で出すので、
+  タグ → SHA → Worker の version と辿れる (`npx wrangler deployments list --cwd apps/web` の
+  message 欄)。巻き戻すときは、この SHA から `wrangler rollback` の対象の version を選ぶ
 
 ## Worker の secret
 

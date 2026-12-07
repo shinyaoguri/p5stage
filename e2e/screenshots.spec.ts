@@ -11,13 +11,20 @@
  * 読み飛ばされる。検証は他の spec が受け持つので、ここでは待ち合わせ以上のことを
  * しない (`expect` は「撮る前に着いているか」を見るためだけに使う)。
  *
+ * **動きは録画からアニメーション WebP を作る** (#297)。静止画では正誤が分からない場面
+ * (ホバーで動き出す・切り替わる など) は、下の「動きの証跡」に場面を足す。Playwright の
+ * 録画 (webm) を `ffmpeg` で切り出して連番にし、`img2webp` で束ねる。静止画と同じ
+ * `SHOTS` に載せるので、上げ方・貼り方は静止画と変わらない。
+ *
  * 普段の E2E からは `grepInvert` で外してある (playwright.config.ts)。
- * 手元で見たいときは `npm run shots`。
+ * 手元で見たいときは `npm run shots` (動きの証跡には `ffmpeg` と `img2webp` が要る。
+ * 無ければ動きだけを省く)。
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
 import { FAKE_POINTS_PATH } from "./fake-cloudflare/analytics";
 import { FAKE_VIEWER } from "./fake-github/viewer";
@@ -95,7 +102,7 @@ const SHOTS = [
   {
     file: "18-likes.png",
     caption:
-      "いいねした作品 (1280 — 本人にだけ見える一覧と、アカウントメニューの入口)",
+      "いいねした作品 (1280 — 本人にだけ見える一覧と、アカウントメニューの入口。Gist が消えた作品は印付きで並ぶ)",
   },
   { file: "19-explore.png", caption: "フィード /explore (1440)" },
   {
@@ -140,6 +147,11 @@ const SHOTS = [
     file: "30-card-hover.png",
     caption:
       "カードのホバー再生 — マウスを乗せた 1 枚だけが動く (撮ったときの見え方で縮めて、静止画と同じ範囲を見せる)",
+  },
+  {
+    file: "44-card-hover-motion.webp",
+    caption:
+      "カードのホバー再生 (動き) — 静止画 → 乗せると実行に替わる → 外すと静止画へ戻る (種の作品は黒い四角を描くだけ。見るのは切り替えの境目。録画にマウスのカーソルは映らない)",
   },
   {
     file: "31-tag-chips.png",
@@ -204,6 +216,16 @@ const SHOTS = [
     caption:
       "エディタ — スケッチのメニュー (新規・開くはアカウントメニューからこちらへ #307)",
   },
+  {
+    file: "44-studio-access.png",
+    caption:
+      "スタジオページ (主催 — 見える範囲と参加の仕方。広げても、これまでの限定公開の作品は外から見えないままと示す #283)",
+  },
+  {
+    file: "45-studio-outsider.png",
+    caption:
+      "スタジオページ (URL を知る人 — 未ログイン。限定公開のまま出された作品は出ず、メンバーは人数だけ。誰でも参加できるので「ログインして参加する」#283)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -220,6 +242,141 @@ const FOREIGN_SA_SKETCH = "E2EForeignSkt001";
  */
 async function settle(page: Page): Promise<void> {
   await page.waitForTimeout(600);
+}
+
+/** 動きの証跡を録る画面の大きさ。録画もこの大きさで撮り、切り出しの座標をそろえる。 */
+const MOTION_VIEWPORT = { width: 1280, height: 800 } as const;
+/** 動きの証跡のコマ数と幅の上限 (gyazo-capture の目安: 幅 720 / 15fps)。 */
+const MOTION_FPS = 15;
+const MOTION_MAX_WIDTH = 720;
+/**
+ * 動きの証跡の大きさの目安。Gyazo の上限より先に GitHub の camo が詰まる
+ * (5MB 超で 404、その手前でも途中で切られる)。超えたら可逆の枠内で丸め直す。
+ */
+const MOTION_MAX_BYTES = 4 * 1024 * 1024;
+/** 切り出す範囲の、対象の周りの余白 (px)。 */
+const MOTION_PADDING = 16;
+
+function hasCommand(name: string): boolean {
+  return spawnSync(name, ["-h"], { stdio: "ignore" }).error === undefined;
+}
+
+function run(command: string, args: readonly string[]): void {
+  const result = spawnSync(command, args, {
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  if (result.status !== 0) {
+    throw new Error(
+      `${command} が失敗しました (${result.status}): ${result.stderr?.toString() ?? ""}`
+    );
+  }
+}
+
+/**
+ * 録画を閉じて、アニメーション WebP として `OUT` へ書く。
+ *
+ * - `from` … 録画の頭からの秒数。ここから後ろだけを使う (読み込みを映さない)
+ * - `clip` … 切り出す範囲 (CSS px。録画は `MOTION_VIEWPORT` の大きさで撮るので 1:1)
+ *
+ * **WebP は可逆で束ねる** (`img2webp` の既定)。`-mixed` / `-lossy` は使わない —
+ * 非可逆の段差は描画の不具合と見分けがつかない。大きすぎるときだけ
+ * `-near_lossless` (可逆の枠内での丸め) でやり直す。
+ *
+ * `ffmpeg` か `img2webp` が無ければ注記を残して作らない。CI はファイルの有無で
+ * 拾うので、静止画だけが貼られる。
+ */
+async function saveMotion(
+  page: Page,
+  testInfo: TestInfo,
+  {
+    file,
+    from,
+    clip,
+  }: {
+    file: (typeof SHOTS)[number]["file"];
+    from: number;
+    clip: { x: number; y: number; width: number; height: number };
+  }
+): Promise<void> {
+  const video = page.video();
+  if (video === null) {
+    throw new Error("録画が有効になっていません (コンテキストの recordVideo)");
+  }
+  // 録画はページを閉じるまで書き終わらない。
+  await page.close();
+  const webm = testInfo.outputPath("motion.webm");
+  await video.saveAs(webm);
+
+  const missing = ["ffmpeg", "img2webp"].filter((name) => !hasCommand(name));
+  if (missing.length > 0) {
+    const description = `${file} は作りません (${missing.join(" と ")} が見つからない)`;
+    testInfo.annotations.push({ type: "notice", description });
+    console.warn(`::notice::${description}`);
+    return;
+  }
+
+  const left = Math.max(0, Math.floor(clip.x - MOTION_PADDING));
+  const top = Math.max(0, Math.floor(clip.y - MOTION_PADDING));
+  const width =
+    Math.min(
+      MOTION_VIEWPORT.width,
+      Math.ceil(clip.x + clip.width + MOTION_PADDING)
+    ) - left;
+  const height =
+    Math.min(
+      MOTION_VIEWPORT.height,
+      Math.ceil(clip.y + clip.height + MOTION_PADDING)
+    ) - top;
+  const frames = testInfo.outputPath("frames");
+  mkdirSync(frames, { recursive: true });
+  run("ffmpeg", [
+    "-y",
+    "-loglevel",
+    "error",
+    "-ss",
+    from.toFixed(2),
+    "-i",
+    webm,
+    "-vf",
+    [
+      `crop=${width}:${height}:${left}:${top}`,
+      `fps=${MOTION_FPS}`,
+      `scale='min(${MOTION_MAX_WIDTH},iw)':-2:flags=lanczos`,
+    ].join(","),
+    `${frames}/f.%04d.png`,
+  ]);
+  const pngs = readdirSync(frames)
+    .filter((name) => name.endsWith(".png"))
+    .sort()
+    .map((name) => `${frames}/${name}`);
+  if (pngs.length < 2) {
+    throw new Error(
+      `${file}: 録画からコマが取れませんでした (${pngs.length} 枚)`
+    );
+  }
+
+  const out = `${OUT}/${file}`;
+  const delay = String(Math.round(1000 / MOTION_FPS));
+  run("img2webp", ["-loop", "0", "-d", delay, ...pngs, "-o", out]);
+  if (statSync(out).size > MOTION_MAX_BYTES) {
+    run("img2webp", [
+      "-loop",
+      "0",
+      "-near_lossless",
+      "60",
+      "-d",
+      delay,
+      ...pngs,
+      "-o",
+      out,
+    ]);
+  }
+  const size = statSync(out).size;
+  if (size > MOTION_MAX_BYTES) {
+    console.warn(
+      `::warning::${file} が ${size} バイトあり、PR で途中までしか見えないことがあります (場面を短くするか、切り出す範囲を狭める)`
+    );
+  }
 }
 
 test.describe("画面の証跡 @shots", () => {
@@ -532,6 +689,43 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/34-studio-page.png`,
       fullPage: true,
     });
+
+    // 主催が見える範囲と参加の仕方の欄を開く (#283)。
+    const access = page.locator("#studio-access");
+    await access.locator("summary").click();
+    await access.locator("input[name='visibility'][value='unlisted']").check();
+    await access.locator("input[name='joinPolicy'][value='open']").check();
+    // 端へ寄せると固定のヘッダーが欄の上に写り込むので、画面の中ほどへ動かす。
+    await access.evaluate((element) =>
+      element.scrollIntoView({ block: "center" })
+    );
+    await settle(page);
+    await access.screenshot({ path: `${OUT}/44-studio-access.png` });
+
+    // 広げて保存し、未ログインの人の見え方を撮る。メンバーの作品は限定公開のまま
+    // members の間に出したので、外からは見えない。
+    page.once("dialog", (dialog) => void dialog.accept());
+    await access.getByRole("button", { name: "保存" }).click();
+    await expect(page.locator("#studio-visibility")).toHaveAttribute(
+      "data-visibility",
+      "unlisted"
+    );
+    const outsider = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: { width: 1280, height: 800 },
+    });
+    try {
+      const viewing = await outsider.newPage();
+      await viewing.goto(studioUrl);
+      await expect(viewing.locator("#join-login")).toBeVisible();
+      await settle(viewing);
+      await viewing.screenshot({
+        path: `${OUT}/45-studio-outsider.png`,
+        fullPage: true,
+      });
+    } finally {
+      await outsider.close();
+    }
   });
 
   test("閲覧数 @shots", async ({ page }) => {
@@ -845,6 +1039,54 @@ test.describe("画面の証跡 @shots", () => {
       });
     } finally {
       await sender.close();
+    }
+  });
+
+  /*
+   * 動きの証跡 (#297)。録画はこの場面のために作るコンテキストにだけ掛ける (他の撮影まで
+   * 録画すると重い。`test.use({ video })` は describe の中に置けない)。
+   *
+   * 場面を足すときは: SHOTS に `.webp` の項目を足し、`recordingPage` で開いたページで
+   * 動かして最後に `saveMotion` を呼ぶ。切り出しの開始は `elapsed()` で、見せたい動きの
+   * 少し前に取る。
+   */
+  test("カードのホバー再生 (動き) @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      // 録画はページを作ったときから回る。そこからの経過で、読み込みの後ろだけを切り出す。
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await page.goto(`/@${SEED_AUTHOR}`);
+      const card = page.locator(`a.card[data-play-sketch='${SEED_SKETCH}']`);
+      await card.scrollIntoViewIfNeeded();
+      await expect(card).toBeVisible();
+      await settle(page);
+      const from = elapsed();
+      const clip = await card.boundingBox();
+      if (clip === null) throw new Error("カードが画面にありません");
+
+      // 静止画 → 乗せて動き出す → 外して静止画へ戻る、を一続きで見せる。
+      await page.waitForTimeout(1000);
+      await card.hover();
+      await expect(card).toHaveAttribute("data-play", "playing");
+      await page.waitForTimeout(2500);
+      await page.mouse.move(0, 0);
+      await expect(card).not.toHaveAttribute("data-play");
+      await page.waitForTimeout(1000);
+
+      await saveMotion(page, testInfo, {
+        file: "44-card-hover-motion.webp",
+        from,
+        clip,
+      });
+    } finally {
+      await context.close();
     }
   });
 });

@@ -2,17 +2,13 @@
  * 操作モード (#178 / ADR 0031)。組み立ては scripts/editor/interact-mode.ts。
  *
  * 透過エディタは**薄く残し、クリックは下へ通す**。書いていたコードが見えたまま
- * スケッチを触れる。今どちらのモードかは、画面の縁の枠と、操作列の切り替えで示す。
+ * スケッチを触れる。今どちらのモードかは、画面の縁の枠と、操作列の表示モードの
+ * 切り替え (#312 — scripts/ui/segmented-switch.ts) で示す。
  */
 
 html[data-interact="true"] #editor {
   pointer-events: none;
   opacity: 0.3;
-}
-
-/* 「編集 / 操作」の切り替え。ボタンの見た目は .toolbar-btn / .is-active のまま。 */
-.mode-switch {
-  display: flex;
 }
 
 /* 操作中は、操作側のアイコンを枠と同じ差し色にする。同じ状態を指していると読める。 */

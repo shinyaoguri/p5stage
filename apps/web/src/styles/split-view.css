@@ -33,11 +33,6 @@ html[data-layout="split"] #console {
   max-width: calc(var(--split-ratio) * 100% - 1rem);
 }
 
-/* 分割表示ではスケッチを何も覆わないので、操作モードは要らない (ADR 0032)。 */
-html[data-layout="split"] #interact-controls {
-  display: none;
-}
-
 /* ドラッグが iframe の上を跨いでも、イベントを iframe に取られない。 */
 html.split-dragging #stage {
   pointer-events: none;

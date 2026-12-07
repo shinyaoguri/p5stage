@@ -130,6 +130,14 @@ export const ICONS = {
     <path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/>
     <path d="M13 13l6 6"/>
   </svg>`,
+  /**
+   * 分割表示 (ADR 0032 / #312)。縦の仕切りの入った枠 = 「エディタとスケッチを分けて
+   * 並べる」。狭い画面では上下に積むが、絵は左右の形 1 つで通す。
+   */
+  split: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="4" width="18" height="16" rx="2" ry="2"/>
+    <line x1="12" y1="4" x2="12" y2="20"/>
+  </svg>`,
   /** タグ (Phase 5)。荷札。 */
   tag: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>

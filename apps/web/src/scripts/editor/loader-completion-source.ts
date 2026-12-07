@@ -7,7 +7,8 @@
  *
  * **型定義の補完 (ADR 0021) とは場所が重ならない。** 言語サービスが文字列の中で
  * 候補を出すのは、引数の型が文字列リテラルの並びのとき (`textAlign("` の
- * `left` / `center` / `right` など) だけで、読み込み関数の第 1 引数
+ * `left` / `center` / `right` など。同じく引用符で出す — Issue #221 の
+ * string-literal-completion-source.ts) だけで、読み込み関数の第 1 引数
  * (`string | Request`) には何も出さない。こちらは読み込み関数の中でしか出さない。
  */
 

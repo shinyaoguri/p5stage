@@ -1,5 +1,5 @@
 /*
- * スタジオ (#207 / #282) の画面のフォーム。一覧 (/studios)・スタジオページ (/studios/[id])・
+ * スタジオ (#207 / #282 / #283) の画面のフォーム。一覧 (/studios)・スタジオページ (/studios/[id])・
  * 招待ページで同じ見た目にする。
  */
 
@@ -85,6 +85,43 @@
   gap: 0.5rem;
   align-items: center;
   font-weight: 400;
+}
+
+/* 択一 (見える範囲・参加の仕方)。ラジオと文言を横に並べ、説明を下に添える。 */
+.studio-form .studio-choices {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-form .studio-choices legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.studio-form .studio-choice {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  font-weight: 400;
+}
+
+.studio-form .studio-choice input {
+  padding: 0;
+}
+
+.studio-form .studio-choice small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.studio-form .studio-choice:has(input:disabled) {
+  opacity: 0.6;
 }
 
 .studio-form select {

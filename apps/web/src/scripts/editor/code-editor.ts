@@ -25,6 +25,7 @@ import type { LoaderProject } from "./loader-completion";
 import { loaderCompletionSource } from "./loader-completion-source";
 import { isRunShortcut } from "./run-shortcut";
 import { snippetCompletionSource } from "./snippet-completion-source";
+import { stringLiteralCompletionSource } from "./string-literal-completion-source";
 import {
   DEFAULT_THEME_DATA,
   DEFAULT_THEME_NAME,
@@ -232,12 +233,14 @@ export class CodeEditor {
       );
     }
 
-    // 言語サービスが知りようのない候補 (Issue #104 の段階 3・Issue #194)。**供給元を
-    // 足すときはこの一覧に並べる** (登録の口は completion-sources.ts)。Monaco への
-    // 登録は言語単位のグローバルなので、エディタと一緒に破棄する。
+    // 言語サービスが知りようのない候補 (Issue #104 の段階 3・Issue #194) と、
+    // 言語サービスの候補を引用符で出す口 (Issue #221)。**供給元を足すときはこの一覧に
+    // 並べる** (登録の口は completion-sources.ts)。Monaco への登録は言語単位の
+    // グローバルなので、エディタと一緒に破棄する。
     this.#disposables.push(
       registerCompletionSources([
         loaderCompletionSource((model) => this.#loaderProjectFor(model)),
+        stringLiteralCompletionSource(),
         snippetCompletionSource((model) => this.#scriptsFor(model)),
       ])
     );

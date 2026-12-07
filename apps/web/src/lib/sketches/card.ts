@@ -40,6 +40,13 @@ export interface SketchCard {
    */
   readonly live: boolean;
   /**
+   * 元の Gist が GitHub 側で消えた (凍結した — ADR 0026) 作品か。
+   *
+   * 凍結した作品を並べるのはいいねした作品の一覧だけ (#224)。絵と再生はそのまま出し
+   * (作品ページも最後の版と過去の版を見せる)、印だけを付ける。
+   */
+  readonly frozen: boolean;
+  /**
    * マウスを乗せたときに動かす中身 (UI 刷新 U-3 / ADR 0040)。動かせなければ null。
    *
    * 取りに行くのは版の中身の口 (`/api/sketches/:id/revisions/:rev`)。公開作品の
@@ -121,6 +128,7 @@ export function toSketchCards(
         ? absolute(motionPath(sketch.gistId, sketch.motionThumbnail))
         : null,
     live: showsLiveMark(sketch),
+    frozen: sketch.gistDeletedAt !== null,
     playback: playbackOf(sketch),
   }));
 }

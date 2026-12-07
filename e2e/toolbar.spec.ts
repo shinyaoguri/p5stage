@@ -34,11 +34,11 @@ test.describe("操作列", () => {
     await openEditor(page);
 
     const buttons = toolbarButtons(page);
-    // 出るのは 保存 / 編集・操作の切り替え (2 つ) / 全画面 / アカウント の 5 つだけ。
-    // 作品に属する操作は中央の作品メニューへ (#87 の段階 3)、設定はアカウント
-    // メニューの中へ移した (段階 5)。切り替え (ADR 0031) は書いている最中に押す口
-    // なのでここに置く。
-    await expect(buttons).toHaveCount(5);
+    // 出るのは 保存 / 表示モードの切り替え (重ね・編集 / 重ね・操作 / 分割の 3 つ —
+    // #312) / 全画面 / アカウント の 6 つだけ。作品に属する操作は中央の作品メニューへ
+    // (#87 の段階 3)、設定はアカウントメニューの中へ移した (段階 5)。切り替え
+    // (ADR 0031 / 0032) は書いている最中に押す口なのでここに置く。
+    await expect(buttons).toHaveCount(6);
 
     for (const button of await buttons.all()) {
       const label = await button.getAttribute("aria-label");

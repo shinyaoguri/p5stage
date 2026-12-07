@@ -172,8 +172,12 @@ const onExplore = Astro.url.pathname === EXPLORE_PATH;
 
   /* 狭い画面では 2 段に分ける。1 段目はロゴと「作る・ログイン」、2 段目は
      「作品を見る」と検索欄。横 1 列に詰めると入力欄が数文字ぶんしか残らず、
-     スマホ幅ではそもそも収まらない。 */
-  @media (width < 48rem) {
+     スマホ幅ではそもそも収まらない。
+
+     境目は 56rem (896px)。1 段だと入力欄に残るのは「幅 − 約 610px」で、48rem で
+     折り返していた頃はタブレットの縦持ち (768〜834px) で 157〜220px しか無かった
+     (#231)。56rem からなら 1 段でも 277px 以上、2 段なら 500px 以上取れる。 */
+  @media (width < 56rem) {
     .site-header-inner {
       grid-template-columns: auto minmax(0, 1fr);
     }
