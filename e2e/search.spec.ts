@@ -104,8 +104,9 @@ test.describe("検索結果の選定", () => {
 });
 
 test.describe("検索への動線", () => {
-  test("トップページの入力欄から検索できる", async ({ page }) => {
-    await page.goto("/");
+  test("フィードの入力欄から検索できる", async ({ page }) => {
+    // 入力欄は作品を探す画面の本文に置く (ヘッダーは虫眼鏡だけ — #389)。
+    await page.goto("/explore");
 
     await page.getByRole("searchbox").fill("公開スケッチ");
     await page.getByRole("button", { name: "検索" }).click();

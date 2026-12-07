@@ -6,8 +6,12 @@
  * ログインも要らない道なので、スクリプトが落ちている環境で使えなくなるのは割に
  * 合わない。送り先は `/search` の 1 か所で、押した結果が URL に残る。
  *
- * 置き場所を跨いで使い回せるよう、見出しも余白も持たない。今の置き場は
- * サイト共通ヘッダー (`SiteHeader.astro`) の 1 か所で、どのページからも同じ欄で探す。
+ * 置き場所は作品を探す画面の本文 — 検索ページ (`/search`) とフィード (`/explore`)。
+ * サイト共通ヘッダーには入力欄を置かず、虫眼鏡のリンクで検索ページへ渡す (#389)。
+ * 検索は探すときに使えれば足り、ヘッダーの真ん中を常に占めるほどの役ではない。
+ *
+ * 見出しも外側の余白も持たない (置き場所の側で決める)。送るボタンは欄の右端に
+ * 収めた虫眼鏡で、名前 (「検索」) は読み上げにだけ出す。
  */
 import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
 
@@ -41,49 +45,69 @@ const { query = "", autofocus = false } = Astro.props;
     autocomplete="off"
     autofocus={autofocus}
   />
-  <button class="search-submit" type="submit">
-    検索
+  <button class="search-submit" type="submit" aria-label="検索">
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <path d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04a.75.75 0 1 1-1.06 1.06ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z" />
+    </svg>
   </button>
 </form>
 
 <style>
+  /* 枠は form 側に持たせ、入力欄とボタンを 1 つの欄に見せる。 */
   .search-form {
     display: flex;
-    gap: 0.5rem;
-  }
-
-  .search-input {
-    flex: 1;
-    min-width: 0;
-    padding: 0.5rem 0.75rem;
+    align-items: center;
     border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
     border-radius: 0.375rem;
     background: var(--bg);
-    color: var(--fg);
-    font: inherit;
-    font-size: 1rem;
   }
 
-  .search-input:focus-visible {
+  .search-form:focus-within {
     border-color: var(--accent);
     outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
     outline-offset: 1px;
   }
 
-  .search-submit {
-    padding: 0.5rem 1rem;
-    border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
-    border-radius: 0.375rem;
+  .search-input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.4375rem 0.75rem;
+    border: none;
     background: transparent;
-    color: inherit;
+    color: var(--fg);
     font: inherit;
-    font-weight: 600;
+    font-size: 1rem;
+  }
+
+  /* 枠の強調は form の :focus-within が持つ。 */
+  .search-input:focus-visible {
+    outline: none;
+  }
+
+  .search-submit {
+    display: flex;
+    align-self: stretch;
+    align-items: center;
+    padding: 0 0.75rem;
+    border: none;
+    border-radius: 0 0.375rem 0.375rem 0;
+    background: transparent;
+    color: var(--muted);
     cursor: pointer;
   }
 
-  .search-submit:hover {
-    border-color: var(--accent);
+  .search-submit:hover,
+  .search-submit:focus-visible {
     color: var(--accent);
+  }
+
+  .search-submit:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .search-submit svg {
+    fill: currentColor;
   }
 
   /* 入力欄のプレースホルダが同じことを言うので、ラベルは目に出さない

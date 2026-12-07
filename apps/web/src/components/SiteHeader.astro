@@ -8,23 +8,20 @@
  * 「作品を見る」はフィード (`/explore`) への道 (#204)。トップが紹介ページになったので、
  * 一覧へはここから 1 クリックで行けるようにしてある。
  *
+ * 検索は虫眼鏡のリンク 1 つで、入力欄は置かない (#389)。検索は作品を探すときに
+ * 使えれば足りるので、入力欄は探す画面 (`/search`・`/explore`) の本文に置き、
+ * ヘッダーの真ん中を常に占めさせない。行き先が URL 1 つなので JS は要らない。
+ *
  * **ログイン欄だけは中身を JS で描く** (`site-account.ts`)。ここに並ぶページは
  * 共有キャッシュに載るので、HTML に閲覧者ごとの違いを入れられない。
  */
-import SearchForm from "./SearchForm.astro";
-
-interface Props {
-  /** 検索欄の初期値 (検索ページで打った語を残す)。 */
-  searchQuery?: string;
-  /** 開いた直後に検索欄へ移るか (検索ページだけ)。 */
-  searchAutofocus?: boolean;
-}
-
-const { searchQuery = "", searchAutofocus = false } = Astro.props;
-
 /** フィードのパス。今いるページがここなら、リンクに印を付ける。 */
 const EXPLORE_PATH = "/explore";
 const onExplore = Astro.url.pathname === EXPLORE_PATH;
+
+/** 検索ページのパス。 */
+const SEARCH_PATH = "/search";
+const onSearch = Astro.url.pathname === SEARCH_PATH;
 ---
 
 <header class="site-header">
@@ -41,9 +38,17 @@ const onExplore = Astro.url.pathname === EXPLORE_PATH;
         作品を見る
       </a>
     </nav>
-    <div class="site-search">
-      <SearchForm query={searchQuery} autofocus={searchAutofocus} />
-    </div>
+    <a
+      class="site-search"
+      href={SEARCH_PATH}
+      aria-label="作品を検索"
+      title="作品を検索"
+      aria-current={onSearch ? "page" : undefined}
+    >
+      <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true">
+        <path d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04a.75.75 0 1 1-1.06 1.06ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z" />
+      </svg>
+    </a>
     <div class="site-actions">
       <a class="site-create" href="/edit">
         スケッチを作る
@@ -72,7 +77,7 @@ const onExplore = Astro.url.pathname === EXPLORE_PATH;
 
   .site-header-inner {
     display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-columns: auto 1fr auto auto;
     gap: 0.75rem 1.5rem;
     align-items: center;
     max-width: var(--page-max-width);
@@ -100,11 +105,28 @@ const onExplore = Astro.url.pathname === EXPLORE_PATH;
     color: var(--accent);
   }
 
-  /* 検索欄は真ん中に置き、文章の幅で止める (YouTube の並び)。 */
+  /* 検索は「作る」の手前に置く虫眼鏡。押せる広さはボタンと同じ高さに揃える。
+     列の間は広めに取ってあるので、「作る」側へは寄せる。 */
   .site-search {
-    justify-self: center;
-    width: 100%;
-    max-width: 36rem;
+    display: flex;
+    margin-right: -0.75rem;
+    padding: 0.375rem;
+    border-radius: 0.375rem;
+    color: var(--muted);
+  }
+
+  .site-search:hover,
+  .site-search[aria-current] {
+    color: var(--accent);
+  }
+
+  .site-search:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .site-search svg {
+    fill: currentColor;
   }
 
   .site-actions {
@@ -171,18 +193,29 @@ const onExplore = Astro.url.pathname === EXPLORE_PATH;
   }
 
   /* 狭い画面では 2 段に分ける。1 段目はロゴと「作る・ログイン」、2 段目は
-     「作品を見る」と検索欄。横 1 列に詰めると入力欄が数文字ぶんしか残らず、
-     スマホ幅ではそもそも収まらない。
+     「作品を見る」と虫眼鏡。
 
-     境目は 56rem (896px)。1 段だと入力欄に残るのは「幅 − 約 610px」で、48rem で
-     折り返していた頃はタブレットの縦持ち (768〜834px) で 157〜220px しか無かった
-     (#231)。56rem からなら 1 段でも 277px 以上、2 段なら 500px 以上取れる。 */
-  @media (width < 56rem) {
+     1 段に並べると約 530px 要る (ログインのボタンが描かれた後)。検索欄が入力欄だった
+     頃は欄の幅を取るために 56rem (896px) で折り返していたが (#231)、虫眼鏡に畳んで
+     からは (#389) 並びが収まる幅まで 1 段のままにできる。 */
+  @media (width < 36rem) {
+    /* 1 段目 (ロゴ・作る・ログイン) は 360px 幅でちょうど収まる程度しか余らないので、
+       間と余白を詰める。 */
     .site-header-inner {
-      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-columns: auto 1fr;
+      column-gap: 0.75rem;
+    }
+
+    .site-create {
+      padding-inline: 0.75rem;
+    }
+
+    .site-account :global(.site-login) {
+      padding-inline: 0.625rem;
     }
 
     .site-actions {
+      gap: 0.5rem;
       grid-column: 2;
       grid-row: 1;
       justify-self: end;
@@ -196,7 +229,8 @@ const onExplore = Astro.url.pathname === EXPLORE_PATH;
     .site-search {
       grid-column: 2;
       grid-row: 2;
-      max-width: none;
+      justify-self: end;
+      margin-right: -0.375rem;
     }
   }
 </style>
