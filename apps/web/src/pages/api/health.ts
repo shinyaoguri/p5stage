@@ -3,29 +3,54 @@ import type { APIRoute } from "astro";
 import { env } from "cloudflare:workers";
 
 import { configuredAssetsOrigin } from "../../lib/assets/delivery-origin";
+import { runHealthChecks } from "../../lib/health/checks";
 
 export const prerender = false;
 
 /**
- * 疎通確認用。静的アセットではなく Worker 側が動いていることと、
- * オリジン構成 (本体 / 実行 iframe / アセット — 要件 5.1 / ADR 0014) が
- * 妥当かをまとめて返す。
+ * ヘルスチェックの Durable Object の名前。作品の id (`idFromName(sketchId)`・16 文字・
+ * `lib/sketches/id.ts`) とは長さが違うので重ならない。
  */
-export const GET: APIRoute = ({ url }) => {
+const HEALTH_CHANNEL_NAME = "__health__";
+/** R2 で `head` するキー。置かれない前提で、`null` が返れば読めている。 */
+const HEALTH_R2_KEY = "__health__/probe";
+
+const NO_STORE = { "Cache-Control": "no-store" };
+
+/**
+ * 疎通確認用。外形監視 (Upptime・ADR 0050) が定期的に叩く。
+ *
+ * - オリジン構成 (本体 / 実行 iframe / アセット — 要件 5.1 / ADR 0014) が妥当か。
+ *   誤っていれば 500
+ * - 依存 (D1・R2・Durable Object) に届くか。1 つでも落ちていれば 503
+ */
+export const GET: APIRoute = async ({ url }) => {
+  let origins;
   try {
-    const origins = resolveOrigins({
+    origins = resolveOrigins({
       web: url.origin,
       preview: env.PUBLIC_PREVIEW_ORIGIN,
       assets: configuredAssetsOrigin(),
     });
-    return Response.json({ status: "ok", origins });
   } catch (error) {
     if (error instanceof OriginConfigError) {
       return Response.json(
         { status: "misconfigured", error: error.message },
-        { status: 500 }
+        { status: 500, headers: NO_STORE }
       );
     }
     throw error;
   }
+
+  const channel = env.SKETCH_CHANNEL;
+  const report = await runHealthChecks({
+    d1: () => env.DB.prepare("SELECT 1").first(),
+    content: () => env.CONTENT.head(HEALTH_R2_KEY),
+    blobs: () => env.BLOBS.head(HEALTH_R2_KEY),
+    live: () => channel.get(channel.idFromName(HEALTH_CHANNEL_NAME)).ping(),
+  });
+  return Response.json(
+    { ...report, origins },
+    { status: report.status === "ok" ? 200 : 503, headers: NO_STORE }
+  );
 };

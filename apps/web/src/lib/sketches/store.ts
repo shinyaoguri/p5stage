@@ -416,66 +416,6 @@ export async function listPublicSketches(
 }
 
 /**
- * 公開作品を人気順に、作者ごと引く (`/explore?sort=trending` — #201 / ADR 0033 の決定 5)。
- *
- * 選定は `listPublicSketches` と同じ 3 条件に、**スコアが 0 より大きい**ことが加わる。
- * スコアが 0 の作品 (反応が無い・日次 Cron がまだ計算していない) は並べない — 同点を
- * id で並べると、無作為に見える並びになるため。並びは `trending_score DESC, id DESC` で、
- * `sketches_trending` 索引 (0022) に乗る。
- *
- * 続きは `after` (前のページの最後の作品の ID) より後ろ。**境目のスコアは URL に
- * 載せず、その作品の行から引く** (スコアから閲覧数を逆算できるため — 決定 6)。
- * その作品が人気順の中に無い (行が無い・スコアが 0) ときは `null` を返す。
- * ページ側は形の違うカーソルと同じく 404 にする。
- *
- * スコアは日次でしか変わらないので、ページを辿る間に Cron が走ると境目の前後で
- * 数件が抜けたり重なったりする。新着が保存のたびに動くのと同じく許す。
- */
-export async function listTrendingSketches(
-  db: D1Database,
-  limit: number,
-  after: string | null = null
-): Promise<Page<SketchWithOwner> | null> {
-  const select = `SELECT ${SKETCH_COLUMNS},
-            u.login AS owner_login, u.avatar_url AS owner_avatar_url
-       FROM sketches s
-       JOIN users u ON u.id = s.owner_id
-      WHERE ${LISTED_SKETCH}
-        AND s.trending_score > 0`;
-  const order = "ORDER BY s.trending_score DESC, s.id DESC LIMIT ?";
-
-  let rows: readonly SketchWithOwnerRow[];
-  if (after === null) {
-    const { results } = await db
-      .prepare(`${select} ${order}`)
-      .bind(limit + 1)
-      .all<SketchWithOwnerRow>();
-    rows = results;
-  } else {
-    // 境目の作品があるかと、その後ろのページを 1 回の往復で引く。
-    const [anchor, page] = await db.batch<SketchWithOwnerRow>([
-      db
-        .prepare(
-          "SELECT 1 AS found FROM sketches WHERE id = ? AND trending_score > 0"
-        )
-        .bind(after),
-      db
-        .prepare(
-          `${select}
-              AND (s.trending_score, s.id) <
-                  (SELECT a.trending_score, a.id FROM sketches a WHERE a.id = ?)
-            ${order}`
-        )
-        .bind(after, limit + 1),
-    ]);
-    if (anchor === undefined || anchor.results.length === 0) return null;
-    rows = page?.results ?? [];
-  }
-
-  return toPage(rows.map(toSketchWithOwner), limit);
-}
-
-/**
  * ある作者の公開作品を新しい順に (Phase 5 のユーザーページ)。
  *
  * 選定は `listPublicSketches` と同じで、絞りに作者が加わるだけ。`owner_id` を
@@ -1316,7 +1256,7 @@ export interface PopularTag {
  *
  * タグの表を全件まとめる問い合わせで、索引では絞れない。呼ぶのは共有キャッシュ
  * (`s-maxage=60`) に載る一覧のページだけなので、Worker まで来るのは 60 秒に 1 回程度。
- * 作品が増えて重くなったら、人気順のスコアと同じく日次の Cron で数えて置く形に移す。
+ * 作品が増えて重くなったら、閲覧数の集計と同じく日次の Cron で数えて置く形に移す。
  */
 export async function listPopularTags(
   db: D1Database,

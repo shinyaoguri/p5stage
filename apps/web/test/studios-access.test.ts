@@ -10,11 +10,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   canAddEntry,
+  canChangeHost,
   canManageStudio,
   canViewStudio,
   canJoinOpen,
   canWithdraw,
   entryExposure,
+  hostActions,
   isAfterDeadline,
   isEntryVisible,
   isWidening,
@@ -266,5 +268,82 @@ describe("visibleCollections", () => {
       "a",
       "c",
     ]);
+  });
+});
+
+describe("canChangeHost", () => {
+  // 作成者 (owner) は 10、共同主催は 11 と 12、メンバーは 20、非所属者は 30。
+  const owner = { userId: 10, role: "host", isOwner: true } as const;
+  const coHost = { userId: 11, role: "host", isOwner: false } as const;
+  const otherCoHost = { userId: 12, role: "host", isOwner: false } as const;
+  const member = { userId: 20, role: "member", isOwner: false } as const;
+  const outsider = { userId: 30, role: null, isOwner: false } as const;
+
+  it("作成者はメンバーを主催にできる", () => {
+    expect(canChangeHost("promote", owner, member)).toBe(true);
+  });
+
+  it("作成者でない主催はメンバーを主催にできない", () => {
+    expect(canChangeHost("promote", coHost, member)).toBe(false);
+  });
+
+  it("メンバーも非所属者も、自分を含めて誰も主催にできない", () => {
+    expect(canChangeHost("promote", member, member)).toBe(false);
+    expect(canChangeHost("promote", member, coHost)).toBe(false);
+    expect(canChangeHost("promote", outsider, member)).toBe(false);
+  });
+
+  it("既に主催の人・非所属者は主催にする対象にならない", () => {
+    expect(canChangeHost("promote", owner, coHost)).toBe(false);
+    expect(canChangeHost("promote", owner, outsider)).toBe(false);
+  });
+
+  it("作成者は共同主催を外せる", () => {
+    expect(canChangeHost("demote", owner, coHost)).toBe(true);
+  });
+
+  it("共同主催は自分で降りられるが、ほかの共同主催は外せない", () => {
+    expect(canChangeHost("demote", coHost, coHost)).toBe(true);
+    expect(canChangeHost("demote", coHost, otherCoHost)).toBe(false);
+  });
+
+  it("作成者は誰からも (自分からも) 外されない", () => {
+    expect(canChangeHost("demote", owner, owner)).toBe(false);
+    expect(canChangeHost("demote", coHost, owner)).toBe(false);
+  });
+
+  it("メンバーは外す対象にならず、メンバーには外せない", () => {
+    expect(canChangeHost("demote", owner, member)).toBe(false);
+    expect(canChangeHost("demote", member, member)).toBe(false);
+    expect(canChangeHost("demote", member, coHost)).toBe(false);
+  });
+
+  it("非所属者は何もできない (同じ人を名乗っても)", () => {
+    const formerHost = { userId: 11, role: null, isOwner: false } as const;
+    expect(canChangeHost("demote", formerHost, coHost)).toBe(false);
+  });
+});
+
+describe("hostActions", () => {
+  const owner = { userId: 10, role: "host", isOwner: true } as const;
+  const coHost = { userId: 11, role: "host", isOwner: false } as const;
+  const member = { userId: 20, role: "member", isOwner: false } as const;
+
+  it("作成者には、メンバーの行に「主催にする」、共同主催の行に「主催から外す」", () => {
+    expect(hostActions(owner, member)).toEqual(["promote"]);
+    expect(hostActions(owner, coHost)).toEqual(["remove"]);
+    expect(hostActions(owner, owner)).toEqual([]);
+  });
+
+  it("共同主催には、自分の行にだけ「主催を降りる」", () => {
+    expect(hostActions(coHost, coHost)).toEqual(["stepDown"]);
+    expect(hostActions(coHost, member)).toEqual([]);
+    expect(hostActions(coHost, owner)).toEqual([]);
+  });
+
+  it("メンバーと非所属者には何も出さない", () => {
+    expect(hostActions(member, member)).toEqual([]);
+    expect(hostActions(member, coHost)).toEqual([]);
+    expect(hostActions(null, member)).toEqual([]);
   });
 });

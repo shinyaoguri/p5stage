@@ -1,8 +1,10 @@
+import type { License } from "../sketches/license";
+
 /**
- * スタジオ (#207 / #282 / #283) のデータの形。
+ * スタジオ (#207 / #282 / #283 / #291) のデータの形。
  *
  * D1 にも DOM にも触らない。表の定義は `migrations/0028_studios.sql` と
- * `0029_studio_visibility.sql`。
+ * `0029_studio_visibility.sql`・`0030_studio_default_license.sql`。
  */
 
 /** スタジオの中での立場。作成者は host として所属する。 */
@@ -53,6 +55,11 @@ export interface Studio {
   readonly archivedAt: number | null;
   readonly visibility: StudioVisibility;
   readonly joinPolicy: JoinPolicy;
+  /**
+   * 参加者に勧めるライセンス (ADR 0044 の決定 6)。null は勧めない。勧めるだけで、
+   * 作品のライセンスは作者が決める (`studioLicenseAdvice`)。
+   */
+  readonly defaultLicense: License | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }

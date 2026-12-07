@@ -5,8 +5,8 @@
 -- 無いと確かめられない**ので、ここで直に置く。
 --
 -- 中身 (R2) は e2e/seed-content.json を同じキーで置く (playwright.config.ts)。
--- `revision_checked_at` を今にしておくと再検証の間隔に入らないので、
--- テスト中に GitHub へ出ていかない。
+-- テスト中に GitHub へ出ていかないよう、`revision_checked_at` は末尾の UPDATE で
+-- 1 年先へ寄せる (再検証の間隔に入らない。投入した時刻では全件実行の長さに負ける — #360)。
 --
 -- リビジョンは**本物と同じ 16 進 40 桁**にしてある (偽 GitHub が返す形も同じ)。
 -- 作品ページの `?rev=` は形で足切りするので、種だけ現実と違う形にしておくと
@@ -436,3 +436,21 @@ VALUES ('E2EPublicSketch0', '2026-01-01', 987654);
 UPDATE sketches
    SET view_count = (SELECT COALESCE(SUM(v.views), 0) FROM sketch_daily_views v
                       WHERE v.sketch_id = sketches.id);
+
+-- 種は**テストの実行中に配信の再検証へ入らない**ようにしておく (#360)。
+--
+-- 再検証の間隔 (`REVALIDATE_AFTER_MS` — 10 分) を過ぎた作品を開くと、裏で GitHub に
+-- 確かめ直しに行く。偽 GitHub は種の Gist の多くを持たないので 404 を 2 回受けて
+-- **作品を凍結する** (一覧から外れる)。持っている Gist (他人の種) でも ETag が合わず
+-- 版が進む。どちらも別の spec が作品ページを開いただけで起き、種を前提にしたテストを
+-- 巻き込む。各行は `revision_checked_at` を投入した時刻にしているが、それだと全件実行が
+-- 10 分を超えたところで穴が開く (実行時間は spec が増えるほど延びる) ので、ここで
+-- 1 年先へ寄せる。後から足す種も、この 1 文で同じ扱いになる。
+--
+-- **わざと古くしてある種 (`revision_checked_at` が 0) は除く** — 作品ページを開いて
+-- 再検証を踏ませるための種 (`E2EBlockedAst001` — #70)。除き方を変えるときは
+-- `e2e/test/seed.test.ts` も合わせる (どの種が再検証に入るかをそこで確かめている)。
+UPDATE sketches
+   SET revision_checked_at = (unixepoch() + 365 * 86400) * 1000
+ WHERE id LIKE 'E2E%'
+   AND revision_checked_at <> 0;

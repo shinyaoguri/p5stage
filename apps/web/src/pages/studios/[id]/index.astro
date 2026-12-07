@@ -1,6 +1,7 @@
 ---
 /**
- * スタジオページ (#207 / #282 / #283、ADR 0035 の決定 3・ADR 0043 の決定 6・7)。
+ * スタジオページ (#207 / #282 / #283 / #291、ADR 0035 の決定 3・ADR 0043 の決定 6・7・
+ * ADR 0044 の決定 6)。
  *
  * 見える範囲が `members` (既定) なら**所属者にだけ**見せ、所属していない人と未ログインの
  * 人には 404 を返す。「見つからない」と「権限が無い」を区別しない — 区別すると、
@@ -12,6 +13,10 @@
  * (コピーと作り直し)・見える範囲と参加の仕方・スタジオの編集を出す。誰でも参加できる
  * スタジオ (`open`) では、非所属者に「参加する」を出す。何を誰に見せるかは
  * `loadStudioPage` が `access.ts` の規則で絞って返すので、ここでは立場で出し分けるだけ。
+ *
+ * 主催が既定のライセンスを決めていれば見出しに出し、作品を出す欄で選んだ作品の
+ * ライセンスと比べて知らせる (知らせ方は `lib/studios/license.ts` の `studioLicenseAdvice`、
+ * 作品の今の値と変えられる範囲はブラウザが `GET /api/sketches/:id/license` で引く)。
  */
 import { env } from "cloudflare:workers";
 
@@ -24,6 +29,9 @@ import {
   canJoinOpen,
   canManageStudio,
   canWithdraw,
+  hostActions,
+  type HostAction,
+  type StudioPerson,
 } from "../../../lib/studios/access";
 import { isStudioId } from "../../../lib/studios/id";
 import {
@@ -31,6 +39,12 @@ import {
   STUDIO_TITLE_MAX_LENGTH,
 } from "../../../lib/studios/input";
 import { STUDIOS_PATH, studioJoinPath } from "../../../lib/studios/paths";
+import {
+  LICENSES,
+  licenseOptionLabel,
+  licenseShortName,
+  licenseUrl,
+} from "../../../lib/sketches/license";
 import { loadStudioPage } from "../../../lib/studios/store";
 import { currentSession } from "../../../lib/session/context";
 import { toSketchCards } from "../../../lib/sketches/card";
@@ -99,6 +113,26 @@ const inviteUrl =
  * 非所属者には主催の名前とメンバーの人数だけを見せる (`loadStudioPage` が名簿を主催に
  * 絞って返す)。`members` の間に参加した人の名前を、範囲を広げたことで外に出さない。
  */
+/**
+ * 名簿で主催の立場を変えるボタン (#271)。作成者にはメンバーを主催にする・共同主催を
+ * 外すボタン、共同主催には自分の行の降りるボタン。どれを出すかは `hostActions` が決める。
+ */
+const viewer: StudioPerson | null =
+  viewerId === null || role === null
+    ? null
+    : { userId: viewerId, role, isOwner: viewerId === studio.ownerId };
+const HOST_ACTION_LABELS: Record<HostAction, string> = {
+  promote: "主催にする",
+  remove: "主催から外す",
+  stepDown: "主催を降りる",
+};
+const rosterActions = (member: (typeof page.members)[number]): HostAction[] =>
+  hostActions(viewer, {
+    userId: member.userId,
+    role: member.role,
+    isOwner: member.userId === studio.ownerId,
+  });
+
 const memberGroups = [
   { id: "studio-hosts", heading: "主催", members: hosts, count: hosts.length },
   {
@@ -133,6 +167,14 @@ const memberGroups = [
             ? "URL を知る人が見られます"
             : "主催とメンバーだけが見られます"}
         </span>
+        {studio.defaultLicense !== null && (
+          <span id="studio-license" data-license={studio.defaultLicense}>
+            既定のライセンス:{" "}
+            <a href={licenseUrl(studio.defaultLicense)}>
+              {licenseShortName(studio.defaultLicense)}
+            </a>
+          </span>
+        )}
       </p>
       {studio.description !== "" && (
         <p class="studio-description" id="studio-description">
@@ -351,6 +393,7 @@ const memberGroups = [
                         class="studio-form"
                         data-entry-form
                         data-collection-id={collection.id}
+                        data-studio-license={studio.defaultLicense ?? ""}
                       >
                         {ownSketches.length === 0 && !manage ? (
                           <p class="note">
@@ -367,7 +410,10 @@ const memberGroups = [
                               <select name="sketch">
                                 {manage && <option value="">選ばない</option>}
                                 {ownSketches.map((sketch) => (
-                                  <option value={sketch.id}>
+                                  <option
+                                    value={sketch.id}
+                                    data-license={sketch.license ?? ""}
+                                  >
                                     {sketch.title}
                                     {sketch.visibility === "unlisted"
                                       ? " (限定公開)"
@@ -389,6 +435,15 @@ const memberGroups = [
                             />
                           </label>
                         )}
+                        {ownSketches.length > 0 &&
+                          studio.defaultLicense !== null && (
+                            <div
+                              class="license-advice"
+                              data-license-advice
+                              aria-live="polite"
+                              hidden
+                            />
+                          )}
                         {(manage || ownSketches.length > 0) && (
                           <div class="studio-actions">
                             <button class="studio-button" type="submit">
@@ -472,7 +527,7 @@ const memberGroups = [
         )}
       </section>
 
-      <aside class="studio-roster">
+      <aside class="studio-roster" data-studio-roster>
         {memberGroups.map((group) => (
           <section id={group.id}>
             <h2>
@@ -501,6 +556,22 @@ const memberGroups = [
                       )}
                       {member.login}
                     </a>
+                    {member.userId === studio.ownerId && (
+                      <span class="mark mark-owner" data-owner-mark>
+                        作成者
+                      </span>
+                    )}
+                    {rosterActions(member).map((action) => (
+                      <button
+                        class="link-button"
+                        type="button"
+                        data-host-change={action}
+                        data-user-id={member.userId}
+                        data-login={member.login}
+                      >
+                        {HOST_ACTION_LABELS[action]}
+                      </button>
+                    ))}
                   </li>
                 ))}
               </ul>
@@ -618,6 +689,25 @@ const memberGroups = [
               set:text={studio.description}
             />
           </label>
+          <label>
+            <span>既定のライセンス (任意)</span>
+            <select name="defaultLicense">
+              <option value="" selected={studio.defaultLicense === null}>
+                勧めない
+              </option>
+              {LICENSES.map((license) => (
+                <option
+                  value={license}
+                  selected={studio.defaultLicense === license}
+                >
+                  {licenseOptionLabel(license)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p class="note">
+            参加者が作品を出すときに、このライセンスを勧めます。作品のライセンスを決めるのは作者で、出す前にその場で変えるかどうかを選べます。
+          </p>
           <div class="studio-actions">
             <button class="studio-button" type="submit">
               保存
@@ -638,6 +728,7 @@ const memberGroups = [
     startCollectionForm,
     startEditStudioForm,
     startEntryForm,
+    startHostButtons,
     startInvitePanel,
     startJoinButton,
     startWithdrawButtons,
@@ -696,6 +787,8 @@ const memberGroups = [
       "[data-studio-collections]"
     );
     if (list) startWithdrawButtons(list, studioId);
+    const roster = document.querySelector<HTMLElement>("[data-studio-roster]");
+    if (roster) startHostButtons(roster, studioId);
   }
 
   /*
@@ -875,7 +968,8 @@ const memberGroups = [
   }
 
   .mark-draft,
-  .mark-pick {
+  .mark-pick,
+  .mark-owner {
     color: var(--muted);
   }
 
@@ -952,6 +1046,13 @@ const memberGroups = [
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .member-list li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    align-items: center;
   }
 
   .member-list a {

@@ -17,12 +17,14 @@ import {
   type SketchWithOwnerRow,
   toSketchWithOwner,
 } from "../sketches/store";
+import { isLicense, type License } from "../sketches/license";
 import type { SketchWithOwner } from "../sketches/sketch";
 import {
   canViewStudio,
   isAfterDeadline,
   isEntryVisible,
   visibleCollections,
+  type HostChange,
 } from "./access";
 import { generateInviteToken, generateStudioId } from "./id";
 import type {
@@ -47,6 +49,7 @@ interface StudioRow {
   readonly archived_at: number | null;
   readonly visibility: string;
   readonly join_policy: string;
+  readonly default_license: string | null;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -82,7 +85,7 @@ interface EntryRow extends SketchWithOwnerRow {
 
 /** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
 const STUDIO_COLUMNS =
-  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.created_at, st.updated_at";
+  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.default_license, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
   "id, studio_id, title, description, position, deadline_at, draft, created_at, updated_at";
@@ -105,6 +108,8 @@ function toStudio(row: StudioRow): Studio {
     // CHECK 制約が値を縛っているので、ここでの絞り込みは型を合わせるためだけ。
     visibility: row.visibility as StudioVisibility,
     joinPolicy: row.join_policy as JoinPolicy,
+    // CHECK が 5 つに縛っているが、型を合わせるついでに識別子でないものは null に倒す。
+    defaultLicense: isLicense(row.default_license) ? row.default_license : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -178,6 +183,7 @@ export async function createStudio(
       // 作るときは既定 (所属者だけ・招待 URL だけ)。範囲はスタジオページで広げる。
       visibility: "members",
       joinPolicy: "invite",
+      defaultLicense: null,
       createdAt: now,
       updatedAt: now,
     },
@@ -370,6 +376,80 @@ export async function updateStudioAccess(
     .bind(input.visibility, input.joinPolicy, now, studioId, studioId, hostId)
     .run();
 
+  return result.meta.changes > 0;
+}
+
+/**
+ * 既定のライセンスを変える (ADR 0044 の決定 6)。null は勧めない。主催でなければ何も
+ * 起きず false。出された作品のライセンスには触らない (勧めるだけ)。
+ */
+export async function updateStudioDefaultLicense(
+  db: D1Database,
+  studioId: string,
+  hostId: number,
+  license: License | null,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studios SET default_license = ?, updated_at = ?
+        WHERE id = ? AND ${IS_HOST}`
+    )
+    .bind(license, now, studioId, studioId, hostId)
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/**
+ * 主催の立場を変える (#271)。`promote` はメンバーを主催に、`demote` は共同主催を
+ * メンバーに戻す。変えられなければ何も起きず false — 呼び出し側は 404 に倒す。
+ *
+ * 規則の正本は純関数 `canChangeHost`。同じ規則を WHERE にも持たせ、守りの最後の線にする。
+ *
+ * - 主催にするのは作成者 (`owner_id`) だけ。対象はこのスタジオのメンバー
+ * - 外すのは作成者か本人 (降りる)。対象は作成者でない主催
+ *
+ * 所属の行は消さず、参加した時刻も変えない (出した作品と所属はそのまま)。
+ */
+export async function changeHostRole(
+  db: D1Database,
+  studioId: string,
+  actorId: number,
+  targetUserId: number,
+  change: HostChange
+): Promise<boolean> {
+  const isOwner = `EXISTS (
+    SELECT 1 FROM studios o WHERE o.id = ? AND o.owner_id = ?)`;
+  const statement =
+    change === "promote"
+      ? db
+          .prepare(
+            `UPDATE studio_members SET role = 'host'
+              WHERE studio_id = ? AND user_id = ? AND role = 'member'
+                AND ${isOwner}`
+          )
+          .bind(studioId, targetUserId, studioId, actorId)
+      : db
+          .prepare(
+            `UPDATE studio_members SET role = 'member'
+              WHERE studio_id = ? AND user_id = ? AND role = 'host'
+                AND NOT EXISTS (
+                  SELECT 1 FROM studios t WHERE t.id = ? AND t.owner_id = ?)
+                AND (? = ? OR ${isOwner})`
+          )
+          .bind(
+            studioId,
+            targetUserId,
+            studioId,
+            targetUserId,
+            actorId,
+            targetUserId,
+            studioId,
+            actorId
+          );
+
+  const result = await statement.run();
   return result.meta.changes > 0;
 }
 

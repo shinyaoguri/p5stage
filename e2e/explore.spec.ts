@@ -107,17 +107,11 @@ test.describe("フィードの並びとタグのチップ (UI 刷新 U-4)", () =
   /** 限定公開の種にだけ付いたタグ。 */
   const UNLISTED_ONLY_TAG = "e2e-限定だけのタグ";
 
-  test("並びは新着・ライブ・人気の 3 つで、今の並びに印が付く", async ({
-    page,
-  }) => {
+  test("並びは新着・ライブの 2 つで、今の並びに印が付く", async ({ page }) => {
     await page.goto("/explore");
 
     const sorts = page.getByRole("navigation", { name: "並び" });
-    await expect(sorts.getByRole("link")).toHaveText([
-      "新着",
-      "ライブ",
-      "人気",
-    ]);
+    await expect(sorts.getByRole("link")).toHaveText(["新着", "ライブ"]);
     await expect(sorts.getByRole("link", { name: "新着" })).toHaveAttribute(
       "aria-current",
       "page"
@@ -126,6 +120,33 @@ test.describe("フィードの並びとタグのチップ (UI 刷新 U-4)", () =
       "href",
       "/explore?sort=live"
     );
+  });
+
+  // 人気順は取り除いた (ADR 0051)。共有・ブックマークされた古いリンクは 404 で切らず、
+  // カーソルの有無に依らず新着の 1 ページ目へ逃がす。
+  test("取り除いた人気順の古い URL は新着へ 301 で逃がす", async ({ page }) => {
+    for (const query of [
+      "?sort=trending",
+      "?sort=trending&before=E2ECrowd00000024",
+    ]) {
+      const response = await page.request.get(`/explore${query}`, {
+        maxRedirects: 0,
+      });
+      expect(response.status(), query).toBe(301);
+      // 宛先は新着の 1 ページ目 (カーソルを持ち越さない)。
+      const location = new URL(
+        response.headers()["location"] ?? "",
+        // 相対で返っても絶対で返っても、パスとクエリだけを比べる。
+        "http://base.invalid"
+      );
+      expect(location.pathname + location.search, query).toBe("/explore");
+    }
+
+    await page.goto("/explore?sort=trending");
+    await expect(page).toHaveURL(/\/explore$/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "新着の作品" })
+    ).toBeVisible();
   });
 
   test("ライブの並びは公開作品の一覧として共有キャッシュに載り、続きのページは 404", async ({

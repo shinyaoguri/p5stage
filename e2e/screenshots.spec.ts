@@ -226,6 +226,16 @@ const SHOTS = [
     caption:
       "スタジオページ (URL を知る人 — 未ログイン。限定公開のまま出された作品は出ず、メンバーは人数だけ。誰でも参加できるので「ログインして参加する」#283)",
   },
+  {
+    file: "46-studio-license.png",
+    caption:
+      "スタジオページ — 既定のライセンスと違う作品を出すときの知らせ (既定に変えるかは作者が選ぶ。変えずに出してもよい #291)",
+  },
+  {
+    file: "47-studio-hosts.png",
+    caption:
+      "スタジオページの名簿 (作成者が見る — 自分の行に「作成者」の印、メンバーの行に「主催にする」#271)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -690,6 +700,31 @@ test.describe("画面の証跡 @shots", () => {
       fullPage: true,
     });
 
+    // 作成者が見る名簿。メンバーの行に「主催にする」が出る (#271)。
+    const roster = page.locator("[data-studio-roster]");
+    await expect(
+      roster.getByRole("button", { name: "主催にする" })
+    ).toBeVisible();
+    // 欄は本文の高さまで伸びるので、主催とメンバーの 2 つの節だけを切り出す。
+    // 上端にあるので、固定のヘッダーが重ならないよう先頭に戻してから撮る。
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page);
+    const hosts = await page.locator("#studio-hosts").boundingBox();
+    const members = await page.locator("#studio-members").boundingBox();
+    if (hosts === null || members === null) {
+      throw new Error("名簿の節が見つかりません");
+    }
+    const padding = 12;
+    await page.screenshot({
+      path: `${OUT}/47-studio-hosts.png`,
+      clip: {
+        x: Math.min(hosts.x, members.x) - padding,
+        y: hosts.y - padding,
+        width: Math.max(hosts.width, members.width) + padding * 2,
+        height: members.y + members.height - hosts.y + padding * 2,
+      },
+    });
+
     // 主催が見える範囲と参加の仕方の欄を開く (#283)。
     const access = page.locator("#studio-access");
     await access.locator("summary").click();
@@ -726,6 +761,45 @@ test.describe("画面の証跡 @shots", () => {
     } finally {
       await outsider.close();
     }
+  });
+
+  test("スタジオの既定のライセンス @shots", async ({ page }) => {
+    // 主催が既定を CC BY 4.0 にしたスタジオへ、CC BY-SA 4.0 の自分の作品を出そうとする (#291)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    const sketchId = await saveNewSketch(page, "波の習作", "public");
+    await page.goto("/studios");
+    const form = page.locator("#studio-create-form");
+    await form.getByLabel("タイトル").fill("週末ワークショップ");
+    await form.getByRole("button", { name: "作る" }).click();
+    await expect(page.locator("#studio-invite")).toBeVisible();
+
+    const edit = page.locator("#studio-edit");
+    await edit.locator("summary").click();
+    await edit.getByLabel("既定のライセンス (任意)").selectOption("CC-BY-4.0");
+    await edit.getByRole("button", { name: "保存" }).click();
+    await expect(page.locator("#studio-license")).toContainText("CC BY 4.0");
+
+    const create = page.locator("#collection-create");
+    await create.locator("summary").click();
+    await create.getByLabel("タイトル").fill("成果発表");
+    await create.getByRole("button", { name: "足す" }).click();
+    const target = page
+      .locator("[data-collection]")
+      .filter({ hasText: "成果発表" });
+    await expect(target).toBeVisible();
+
+    await target.locator("[data-entry-panel] summary").click();
+    await target.getByLabel("出す作品").selectOption(sketchId);
+    await expect(target.locator("[data-license-advice]")).toContainText(
+      "変えずに出してもかまいません"
+    );
+    await target.evaluate((element) =>
+      element.scrollIntoView({ block: "center" })
+    );
+    await settle(page);
+    await target.screenshot({ path: `${OUT}/46-studio-license.png` });
   });
 
   test("閲覧数 @shots", async ({ page }) => {
