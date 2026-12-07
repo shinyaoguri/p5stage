@@ -13,6 +13,7 @@
  */
 
 import {
+  getSketch,
   SKETCH_COLUMNS,
   type SketchWithOwnerRow,
   toSketchWithOwner,
@@ -29,6 +30,8 @@ import {
 } from "./access";
 import { duplicateCollections, duplicateOffset } from "./duplicate";
 import { generateInviteToken, generateStudioId } from "./id";
+import { LINEAGE_LIMIT, LINEAGE_MAX_DEPTH, type LineageItem } from "./lineage";
+import { templateRejection, type TemplateRejection } from "./template";
 import type {
   CollectionInput,
   EntryKind,
@@ -65,6 +68,7 @@ interface CollectionRow {
   readonly deadline_at: number | null;
   readonly draft: number;
   readonly hosts_only: number;
+  readonly template_sketch_id: string | null;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -92,7 +96,7 @@ const STUDIO_COLUMNS =
   "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.default_license, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
-  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, created_at, updated_at";
+  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, created_at, updated_at";
 
 /**
  * 「? の利用者が ? のスタジオの主催である」。bind は (studioId, userId) の順。
@@ -129,6 +133,7 @@ function toCollection(row: CollectionRow): StudioCollection {
     deadlineAt: row.deadline_at,
     draft: row.draft === 1,
     hostsOnly: row.hosts_only === 1,
+    templateSketchId: row.template_sketch_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -267,8 +272,8 @@ export async function duplicateStudio(
         .prepare(
           `INSERT INTO studio_collections
              (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
-              created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              template_sketch_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           generateStudioId(),
@@ -279,6 +284,7 @@ export async function duplicateStudio(
           copy.deadlineAt,
           copy.draft ? 1 : 0,
           copy.hostsOnly ? 1 : 0,
+          copy.templateSketchId,
           now,
           now
         )
@@ -623,8 +629,8 @@ export async function createCollection(
     .prepare(
       `INSERT INTO studio_collections
          (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
-          created_at, updated_at)
-       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?
+          template_sketch_id, created_at, updated_at)
+       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?
          FROM (SELECT COALESCE(MAX(position) + 1, 0) AS next
                  FROM studio_collections WHERE studio_id = ?)
         WHERE ${IS_HOST}
@@ -638,6 +644,7 @@ export async function createCollection(
       input.deadlineAt,
       input.draft ? 1 : 0,
       input.hostsOnly ? 1 : 0,
+      input.templateSketchId,
       now,
       now,
       studioId,
@@ -665,7 +672,7 @@ export async function updateCollection(
     .prepare(
       `UPDATE studio_collections
           SET title = ?, description = ?, deadline_at = ?, draft = ?, hosts_only = ?,
-              updated_at = ?
+              template_sketch_id = ?, updated_at = ?
         WHERE id = ? AND studio_id = ? AND ${IS_HOST}`
     )
     .bind(
@@ -674,6 +681,7 @@ export async function updateCollection(
       input.deadlineAt,
       input.draft ? 1 : 0,
       input.hostsOnly ? 1 : 0,
+      input.templateSketchId,
       now,
       collectionId,
       studioId,
@@ -924,10 +932,24 @@ export interface StudioPageEntry {
   readonly afterDeadline: boolean;
 }
 
+/** スタジオのページに出す雛形 (#276 / ADR 0058)。 */
+export interface StudioPageTemplate {
+  readonly sketch: SketchWithOwner;
+  /** 作品が削除された (墓石 — ADR 0026)。題名は空になっている。 */
+  readonly deleted: boolean;
+  /** Gist が消えて凍結した。 */
+  readonly frozen: boolean;
+}
+
 export interface StudioPageCollection {
   readonly collection: StudioCollection;
   /** 主催のピックを先に、その後は出された古い順。 */
   readonly entries: readonly StudioPageEntry[];
+  /**
+   * 雛形。無ければ null。**所属者にだけ返す** — URL を知る人にも見せるスタジオで、
+   * 限定公開の雛形を所属の外へ出さないため (`canStartFromTemplate` と同じ考え)。
+   */
+  readonly template: StudioPageTemplate | null;
 }
 
 /** スタジオページ (`/studios/[id]`) に要るものを一括で。 */
@@ -978,7 +1000,7 @@ export async function loadStudioPage(
   const studio = toStudio(head);
   if (!canViewStudio(role, studio.visibility)) return null;
 
-  const [members, collections, entries] = await db.batch<unknown>([
+  const [members, collections, entries, templates] = await db.batch<unknown>([
     db
       .prepare(
         `SELECT m.user_id, u.login, u.avatar_url, m.role, m.joined_at
@@ -1012,6 +1034,19 @@ export async function loadStudioPage(
            JOIN users u ON u.id = s.owner_id
           WHERE c.studio_id = ? AND s.deleted_at IS NULL
           ORDER BY e.kind = 'pick' DESC, e.added_at, e.sketch_id`
+      )
+      .bind(studioId),
+    // 雛形は削除されても (墓石) 返す。ページは「削除されました」と出す。
+    db
+      .prepare(
+        `SELECT ${SKETCH_COLUMNS},
+                u.login AS owner_login, u.avatar_url AS owner_avatar_url,
+                c.id AS template_collection_id,
+                s.deleted_at AS template_deleted_at
+           FROM studio_collections c
+           JOIN sketches s ON s.id = c.template_sketch_id
+           JOIN users u ON u.id = s.owner_id
+          WHERE c.studio_id = ?`
       )
       .bind(studioId),
   ]);
@@ -1075,6 +1110,21 @@ export async function loadStudioPage(
 
   const roster = ((members?.results ?? []) as MemberRow[]).map(toMember);
 
+  const templateOf = new Map<string, StudioPageTemplate>();
+  if (role !== null) {
+    for (const row of (templates?.results ?? []) as (SketchWithOwnerRow & {
+      template_collection_id: string;
+      template_deleted_at: number | null;
+    })[]) {
+      const sketch = toSketchWithOwner(row);
+      templateOf.set(row.template_collection_id, {
+        sketch,
+        deleted: row.template_deleted_at !== null,
+        frozen: sketch.gistDeletedAt !== null,
+      });
+    }
+  }
+
   return {
     studio,
     role,
@@ -1087,6 +1137,7 @@ export async function loadStudioPage(
     collections: visible.map((collection) => ({
       collection,
       entries: byCollection.get(collection.id) ?? [],
+      template: templateOf.get(collection.id) ?? null,
     })),
   };
 }
@@ -1229,5 +1280,187 @@ export async function loadCollectionProgress(
         row.gist_id === null ? [] : (revisionsByGist.get(row.gist_id) ?? []),
     })),
     truncated: results.length > PROGRESS_ENTRY_LIMIT,
+  };
+}
+
+/**
+ * コレクションに指定された雛形を確かめる (#276 / ADR 0058)。雛形にできなければ理由を返す。
+ *
+ * `keep` は今の雛形 (編集のとき)。同じ雛形を保つだけなら確かめ直さない — 雛形が後で
+ * 凍結しても、ほかの項目 (締切など) を直せるようにする。
+ */
+export async function checkTemplate(
+  db: D1Database,
+  templateSketchId: string | null,
+  keep: string | null
+): Promise<TemplateRejection | null> {
+  if (templateSketchId === null || templateSketchId === keep) return null;
+  return templateRejection(await getSketch(db, templateSketchId));
+}
+
+/** コレクションの今の雛形。コレクションが無い・雛形が無ければ null。 */
+export async function getCollectionTemplateId(
+  db: D1Database,
+  studioId: string,
+  collectionId: string
+): Promise<string | null> {
+  const row = await db
+    .prepare(
+      `SELECT template_sketch_id FROM studio_collections
+        WHERE id = ? AND studio_id = ?`
+    )
+    .bind(collectionId, studioId)
+    .first<{ template_sketch_id: string | null }>();
+  return row?.template_sketch_id ?? null;
+}
+
+/** 系譜の 1 行 (雛形から辿った派生 1 つ)。 */
+export interface LineageEntry extends LineageItem {
+  readonly sketch: SketchWithOwner;
+  /** 雛形から数えた深さ (子が 1、孫が 2)。 */
+  readonly depth: number;
+  /** このコレクションに出した作品か (`kind = 'entry'`)。 */
+  readonly submitted: boolean;
+}
+
+/** コレクションの雛形からの系譜 (#276 / ADR 0058)。主催だけが読む。 */
+export interface CollectionLineage {
+  readonly studio: Studio;
+  readonly collection: StudioCollection;
+  /** 雛形。コレクションに雛形が無ければ null (派生も空)。 */
+  readonly template: StudioPageTemplate | null;
+  /** 浅い順、同じ深さでは派生した古い順。最大 `LINEAGE_LIMIT`。 */
+  readonly entries: readonly LineageEntry[];
+  /** `LINEAGE_LIMIT` を超えたので、先頭の分だけを返した。 */
+  readonly truncated: boolean;
+}
+
+/**
+ * 雛形からの派生を、スタジオの所属者の作品だけ辿って読む。主催でなければ null —
+ * 呼び出し側は 404 に倒す。
+ *
+ * `forked_from_sketch_id` を再帰の CTE で辿る。深さは孫 (`LINEAGE_MAX_DEPTH`) まで。
+ * **所属していない人の作品のところで辿るのを止める** (その下も並べない) — 限定公開の
+ * 作品を所属の外へ出さず、知らない人の作品を経た系譜も持ち込まないため。削除した作品
+ * (墓石) も並べず、その下も辿らない。主催かは SQL の条件でも確かめる (`IS_HOST`)。
+ */
+export async function loadCollectionLineage(
+  db: D1Database,
+  studioId: string,
+  collectionId: string,
+  viewerId: number
+): Promise<CollectionLineage | null> {
+  const head = await db
+    .prepare(
+      `SELECT ${STUDIO_COLUMNS} FROM studios st WHERE st.id = ? AND ${IS_HOST}`
+    )
+    .bind(studioId, studioId, viewerId)
+    .first<StudioRow>();
+  if (head === null) return null;
+
+  const collectionRow = await db
+    .prepare(
+      `SELECT ${COLLECTION_COLUMNS} FROM studio_collections
+        WHERE id = ? AND studio_id = ?`
+    )
+    .bind(collectionId, studioId)
+    .first<CollectionRow>();
+  if (collectionRow === null) return null;
+
+  const studio = toStudio(head);
+  const collection = toCollection(collectionRow);
+  const templateId = collection.templateSketchId;
+  if (templateId === null) {
+    return {
+      studio,
+      collection,
+      template: null,
+      entries: [],
+      truncated: false,
+    };
+  }
+
+  const [templateResult, treeResult] = await db.batch<unknown>([
+    db
+      .prepare(
+        `SELECT ${SKETCH_COLUMNS},
+                u.login AS owner_login, u.avatar_url AS owner_avatar_url,
+                s.deleted_at AS template_deleted_at
+           FROM sketches s
+           JOIN users u ON u.id = s.owner_id
+          WHERE s.id = ?`
+      )
+      .bind(templateId),
+    db
+      .prepare(
+        `WITH RECURSIVE tree(id, depth) AS (
+           SELECT s.id, 1
+             FROM sketches s
+             JOIN studio_members m ON m.studio_id = ? AND m.user_id = s.owner_id
+            WHERE s.forked_from_sketch_id = ? AND s.deleted_at IS NULL
+           UNION ALL
+           SELECT s.id, t.depth + 1
+             FROM tree t
+             JOIN sketches s ON s.forked_from_sketch_id = t.id
+             JOIN studio_members m ON m.studio_id = ? AND m.user_id = s.owner_id
+            WHERE t.depth < ? AND s.deleted_at IS NULL
+         )
+         SELECT ${SKETCH_COLUMNS},
+                u.login AS owner_login, u.avatar_url AS owner_avatar_url,
+                t.depth AS lineage_depth,
+                EXISTS (
+                  SELECT 1 FROM studio_entries e
+                   WHERE e.collection_id = ? AND e.sketch_id = s.id AND e.kind = 'entry'
+                ) AS lineage_submitted
+           FROM tree t
+           JOIN sketches s ON s.id = t.id
+           JOIN users u ON u.id = s.owner_id
+          ORDER BY t.depth, s.created_at, s.id
+          LIMIT ?`
+      )
+      .bind(
+        studioId,
+        templateId,
+        studioId,
+        LINEAGE_MAX_DEPTH,
+        collectionId,
+        LINEAGE_LIMIT + 1
+      ),
+  ]);
+
+  const templateRow = (templateResult?.results ?? [])[0] as
+    (SketchWithOwnerRow & { template_deleted_at: number | null }) | undefined;
+  const template =
+    templateRow === undefined
+      ? null
+      : (() => {
+          const sketch = toSketchWithOwner(templateRow);
+          return {
+            sketch,
+            deleted: templateRow.template_deleted_at !== null,
+            frozen: sketch.gistDeletedAt !== null,
+          };
+        })();
+
+  const rows = (treeResult?.results ?? []) as (SketchWithOwnerRow & {
+    lineage_depth: number;
+    lineage_submitted: number;
+  })[];
+  return {
+    studio,
+    collection,
+    template,
+    entries: rows.slice(0, LINEAGE_LIMIT).map((row) => {
+      const sketch = toSketchWithOwner(row);
+      return {
+        id: sketch.id,
+        parentId: sketch.forkedFromSketchId ?? "",
+        createdAt: sketch.createdAt,
+        sketch,
+        depth: row.lineage_depth,
+        submitted: row.lineage_submitted === 1,
+      };
+    }),
+    truncated: rows.length > LINEAGE_LIMIT,
   };
 }

@@ -122,6 +122,8 @@ export async function addCollection(
     deadline?: string;
     draft?: boolean;
     hostsOnly?: boolean;
+    /** 雛形の作品ページの URL か作品 ID (#276)。 */
+    template?: string;
   }
 ): Promise<void> {
   await formsReady(page);
@@ -139,6 +141,9 @@ export async function addCollection(
   }
   if (fields.hostsOnly === true) {
     await panel.getByLabel(/主催だけが見る/).check();
+  }
+  if (fields.template !== undefined) {
+    await panel.getByLabel(/雛形/).fill(fields.template);
   }
   await panel.getByRole("button", { name: "足す" }).click();
   await expect(collection(page, fields.title)).toBeVisible();

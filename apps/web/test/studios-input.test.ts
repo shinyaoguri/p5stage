@@ -102,39 +102,48 @@ describe("parseStudioInput", () => {
 });
 
 describe("parseCollectionInput", () => {
+  const ORIGIN = "https://p5stage.example";
+  const ID = "AbCdEfGhIjKl_-12";
+
   it("5 つの項目を読む", () => {
     expect(
-      parseCollectionInput({
-        title: "第 1 回 円を描く",
-        description: "円を 3 つ\r\n描いてください",
-        deadlineAt: 1_800_000_000_000,
-        draft: true,
-        hostsOnly: true,
-      })
+      parseCollectionInput(
+        {
+          title: "第 1 回 円を描く",
+          description: "円を 3 つ\r\n描いてください",
+          deadlineAt: 1_800_000_000_000,
+          draft: true,
+          hostsOnly: true,
+        },
+        ORIGIN
+      )
     ).toEqual({
       title: "第 1 回 円を描く",
       description: "円を 3 つ\n描いてください",
       deadlineAt: 1_800_000_000_000,
       draft: true,
       hostsOnly: true,
+      templateSketchId: null,
     });
   });
 
   it("説明・締切・準備中・主催だけは省ける (締切なし・メンバーに見せる)", () => {
-    expect(parseCollectionInput({ title: "第 1 回" })).toEqual({
+    expect(parseCollectionInput({ title: "第 1 回" }, ORIGIN)).toEqual({
       title: "第 1 回",
       description: "",
       deadlineAt: null,
       draft: false,
       hostsOnly: false,
+      templateSketchId: null,
     });
     expect(
-      parseCollectionInput({ title: "第 1 回", deadlineAt: null }).deadlineAt
+      parseCollectionInput({ title: "第 1 回", deadlineAt: null }, ORIGIN)
+        .deadlineAt
     ).toBeNull();
   });
 
   it("タイトルが無ければ断る", () => {
-    expect(() => parseCollectionInput({ title: " " })).toThrow(
+    expect(() => parseCollectionInput({ title: " " }, ORIGIN)).toThrow(
       "タイトルを入れてください"
     );
   });
@@ -147,27 +156,51 @@ describe("parseCollectionInput", () => {
       DEADLINE_MAX + 1,
       Number.NaN,
     ]) {
-      expect(() => parseCollectionInput({ title: "t", deadlineAt })).toThrow(
-        "締切の日時が読めません"
-      );
+      expect(() =>
+        parseCollectionInput({ title: "t", deadlineAt }, ORIGIN)
+      ).toThrow("締切の日時が読めません");
     }
     expect(
-      parseCollectionInput({ title: "t", deadlineAt: DEADLINE_MAX }).deadlineAt
+      parseCollectionInput({ title: "t", deadlineAt: DEADLINE_MAX }, ORIGIN)
+        .deadlineAt
     ).toBe(DEADLINE_MAX);
   });
 
   it("準備中・主催だけは真偽値だけを受ける", () => {
-    expect(() => parseCollectionInput({ title: "t", draft: "true" })).toThrow(
-      StudioInputError
-    );
     expect(() =>
-      parseCollectionInput({ title: "t", hostsOnly: "true" })
+      parseCollectionInput({ title: "t", draft: "true" }, ORIGIN)
+    ).toThrow(StudioInputError);
+    expect(() =>
+      parseCollectionInput({ title: "t", hostsOnly: "true" }, ORIGIN)
     ).toThrow(StudioInputError);
   });
 
   it("本文がオブジェクトでなければ断る", () => {
-    expect(() => parseCollectionInput(null)).toThrow(StudioInputError);
-    expect(() => parseCollectionInput([])).toThrow(StudioInputError);
+    expect(() => parseCollectionInput(null, ORIGIN)).toThrow(StudioInputError);
+    expect(() => parseCollectionInput([], ORIGIN)).toThrow(StudioInputError);
+  });
+
+  it("雛形は作品の URL か ID で読み、空なら雛形なし", () => {
+    const read = (template: unknown) =>
+      parseCollectionInput({ title: "t", template }, ORIGIN).templateSketchId;
+    expect(read(ID)).toBe(ID);
+    expect(read(`${ORIGIN}/@someone/${ID}`)).toBe(ID);
+    expect(read("")).toBeNull();
+    expect(read("  ")).toBeNull();
+    expect(read(null)).toBeNull();
+    expect(read(undefined)).toBeNull();
+  });
+
+  it("ほかのサイトの URL・文字列でない雛形は断る", () => {
+    expect(() =>
+      parseCollectionInput(
+        { title: "t", template: `https://evil.example/@someone/${ID}` },
+        ORIGIN
+      )
+    ).toThrow("このサイトの作品の URL を入れてください");
+    expect(() =>
+      parseCollectionInput({ title: "t", template: 1 }, ORIGIN)
+    ).toThrow(StudioInputError);
   });
 });
 

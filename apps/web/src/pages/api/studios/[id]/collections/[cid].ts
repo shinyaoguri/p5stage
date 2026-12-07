@@ -1,7 +1,8 @@
 /**
  * コレクションの編集と削除 (#207 / #282、ADR 0035・0043)。主催だけ。
  *
- * - `PATCH` — タイトル・説明・締切・準備中をまとめて書き換える (`parseCollectionInput`)
+ * - `PATCH` — タイトル・説明・締切・準備中・主催だけ・雛形をまとめて書き換える
+ *   (`parseCollectionInput`)。雛形を変えるときは、雛形にできる作品か確かめる (400 で理由)
  * - `DELETE` — 消す。中に出された作品の記録も消える (作品そのものは消えない)
  *
  * 主催でない・そのスタジオのコレクションでない、はどれも「無い」と同じ 404。
@@ -15,8 +16,11 @@ import {
   StudioInputError,
   parseCollectionInput,
 } from "../../../../../lib/studios/input";
+import { TEMPLATE_REJECTION_MESSAGES } from "../../../../../lib/studios/template";
 import {
+  checkTemplate,
   deleteCollection,
+  getCollectionTemplateId,
   updateCollection,
 } from "../../../../../lib/studios/store";
 import {
@@ -50,12 +54,26 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
 
   let input;
   try {
-    input = parseCollectionInput(parsed.body);
+    input = parseCollectionInput(parsed.body, url.origin);
   } catch (error) {
     if (error instanceof StudioInputError) {
       return jsonError(400, "invalid_input", error.message);
     }
     throw error;
+  }
+
+  // 雛形を変えるときだけ、雛形にできる作品かを確かめる (#276 / ADR 0058)。
+  const rejection = await checkTemplate(
+    env.DB,
+    input.templateSketchId,
+    await getCollectionTemplateId(env.DB, id, cid)
+  );
+  if (rejection !== null) {
+    return jsonError(
+      400,
+      "invalid_template",
+      TEMPLATE_REJECTION_MESSAGES[rejection]
+    );
   }
 
   const updated = await updateCollection(

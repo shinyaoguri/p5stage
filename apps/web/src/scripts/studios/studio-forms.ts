@@ -464,6 +464,8 @@ export function startCollectionForm(
       deadlineAt,
       draft: data.get("draft") !== null,
       hostsOnly: data.get("hostsOnly") !== null,
+      // 雛形 (#276)。空なら雛形なし。作品にできるかはサーバが確かめる。
+      template: text("template"),
     };
     const collectionId = form.dataset.collectionId;
 

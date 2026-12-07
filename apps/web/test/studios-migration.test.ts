@@ -34,6 +34,7 @@ const STUDIOS = (name: string) => name.startsWith("0028_");
 const VISIBILITY = (name: string) => name.startsWith("0029_");
 const DEFAULT_LICENSE = (name: string) => name.startsWith("0030_");
 const HIDDEN_ENTRIES = (name: string) => name.startsWith("0031_");
+const TEMPLATE = (name: string) => name.startsWith("0032_");
 
 /** 表の行を素のオブジェクトで (`node:sqlite` の行は null プロトタイプ)。 */
 function rows(sql: string): unknown[] {
@@ -369,5 +370,36 @@ describe("0031_studio_hidden_entries", () => {
     expect(() =>
       sqlite.exec("UPDATE studio_collections SET hosts_only = 2")
     ).toThrow(/CHECK/);
+  });
+});
+
+describe("0032_studio_collection_template", () => {
+  function migrateAll(): void {
+    migrate(STUDIOS);
+    migrate(VISIBILITY);
+    migrate(DEFAULT_LICENSE);
+    migrate(HIDDEN_ENTRIES);
+    migrate(TEMPLATE);
+  }
+
+  it("移した後のコレクションは雛形を持たない (今と同じ)", () => {
+    migrateAll();
+
+    expect(
+      rows("SELECT DISTINCT template_sketch_id FROM studio_collections")
+    ).toEqual([{ template_sketch_id: null }]);
+  });
+
+  it("雛形はある作品だけを指せる", () => {
+    migrateAll();
+
+    sqlite.exec(
+      "UPDATE studio_collections SET template_sketch_id = 'SketchByOther001'"
+    );
+    expect(() =>
+      sqlite.exec(
+        "UPDATE studio_collections SET template_sketch_id = 'NoSuchSketch0001'"
+      )
+    ).toThrow(/FOREIGN KEY/);
   });
 });

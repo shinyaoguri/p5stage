@@ -74,13 +74,14 @@ describe("duplicateCollections", () => {
       deadlineAt: null,
       draft: false,
       hostsOnly: false,
+      templateSketchId: null,
       createdAt: CREATED,
       updatedAt: CREATED,
       ...fields,
     };
   }
 
-  it("タイトル・説明・準備中・主催だけ・締切 (ずらして) を写し、ID と時刻は落とす", () => {
+  it("タイトル・説明・準備中・主催だけ・雛形・締切 (ずらして) を写し、ID と時刻は落とす", () => {
     const deadline = CREATED + 2 * WEEK_MS;
     expect(
       duplicateCollections(
@@ -96,6 +97,7 @@ describe("duplicateCollections", () => {
             title: "準備中の回",
             draft: true,
             hostsOnly: true,
+            templateSketchId: "TemplateSketch01",
           }),
         ],
         WEEK_MS
@@ -108,6 +110,7 @@ describe("duplicateCollections", () => {
         deadlineAt: deadline + WEEK_MS,
         draft: false,
         hostsOnly: false,
+        templateSketchId: null,
       },
       {
         title: "準備中の回",
@@ -116,6 +119,7 @@ describe("duplicateCollections", () => {
         deadlineAt: null,
         draft: true,
         hostsOnly: true,
+        templateSketchId: "TemplateSketch01",
       },
     ]);
   });

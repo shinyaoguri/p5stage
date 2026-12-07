@@ -193,7 +193,10 @@ export const DEADLINE_MAX = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
  *   サーバの時刻帯にずれる (`deadline.ts`)
  * - 準備中 `draft` は真偽値 (省略は false = メンバーに見せる)
  */
-export function parseCollectionInput(body: unknown): CollectionInput {
+export function parseCollectionInput(
+  body: unknown,
+  origin: string
+): CollectionInput {
   const record = asObject(body);
 
   const title = oneLine(record.title, "タイトル", STUDIO_TITLE_MAX_LENGTH);
@@ -229,12 +232,25 @@ export function parseCollectionInput(body: unknown): CollectionInput {
     );
   }
 
+  // 雛形は作品の URL か ID (ピックと同じ読み方)。空・省略は「雛形なし」。
+  const rawTemplate = record.template;
+  let templateSketchId: string | null = null;
+  if (rawTemplate !== undefined && rawTemplate !== null) {
+    if (typeof rawTemplate !== "string") {
+      throw new StudioInputError("雛形は作品の URL か ID で指定してください");
+    }
+    if (rawTemplate.trim() !== "") {
+      templateSketchId = parseSketchReference(rawTemplate, origin);
+    }
+  }
+
   return {
     title,
     description,
     deadlineAt,
     draft: rawDraft === true,
     hostsOnly: rawHostsOnly === true,
+    templateSketchId,
   };
 }
 
