@@ -159,6 +159,14 @@ export class SketchChannel extends DurableObject<Env> {
   }
 
   /**
+   * ヘルスチェック用 (#319 / ADR 0050)。Durable Object に届くことだけを確かめる。
+   * 状態に触れず、どの作品のチャンネルとも名前を共有しない専用の個体で呼ばれる。
+   */
+  ping(): string {
+    return "pong";
+  }
+
+  /**
    * 購読をつなぐ。上限を超えていたら、つないだ直後に理由を付けて閉じる。
    *
    * 101 を返さずに 503 で断つ形にしないのは、**ブラウザからは upgrade の
