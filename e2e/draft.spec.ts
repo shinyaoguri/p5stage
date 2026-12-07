@@ -54,6 +54,7 @@ test.describe("下書き", () => {
     await openEditor(page);
     await typeIntoEditor(page, 'console.log("e2e-left-home");');
     // 間引きの間を待たずに離れる。離れる時点 (pagehide) で書き出されているはず。
+    page.once("dialog", (dialog) => void dialog.accept());
     await page.getByRole("link", { name: "ホームへ戻る" }).click();
     await expect(page).toHaveURL(/\/$/);
 
