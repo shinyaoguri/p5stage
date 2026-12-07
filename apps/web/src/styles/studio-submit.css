@@ -1,0 +1,103 @@
+/*
+ * エディタの「スタジオへ出す」(#277) のダイアログ。面そのものは dialog.css の
+ * `.app-dialog` で、ここは候補の並びと知らせだけを持つ。
+ *
+ * JS が組み立てる DOM なので、Astro のスコープ付き CSS は届かない (dialog.css と同じ事情)。
+ */
+
+.studio-submit-dialog {
+  width: min(32rem, calc(100vw - 2rem));
+}
+
+.studio-submit-save {
+  margin-bottom: 1rem;
+}
+
+.studio-submit-first-save {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.studio-submit-first-save .app-field {
+  margin-bottom: 0;
+}
+
+/* 候補はスタジオごとの枠。多いときは面の中で送る (ダイアログが画面を越えないように)。 */
+.studio-submit-list {
+  display: grid;
+  gap: 0.75rem;
+  max-height: min(18rem, 40vh);
+  overflow-y: auto;
+}
+
+.studio-submit-studio {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid rgb(255 255 255 / 0.15);
+  border-radius: 0.375rem;
+}
+
+.studio-submit-studio legend {
+  padding: 0 0.25rem;
+  font-weight: 600;
+}
+
+.studio-submit-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 0.5rem;
+  align-items: baseline;
+  padding: 0.25rem 0;
+  cursor: pointer;
+}
+
+.studio-submit-option:has(input:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.studio-submit-title {
+  overflow-wrap: anywhere;
+}
+
+/* 出しているか・締切を過ぎたか。題の下に小さく添える。 */
+.studio-submit-state {
+  grid-column: 2;
+  color: rgb(255 255 255 / 0.6);
+  font-size: 0.8125rem;
+}
+
+.studio-submit-notes,
+.studio-submit-advice {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.studio-submit-notes:empty,
+.studio-submit-advice[hidden] {
+  display: none;
+}
+
+.studio-submit-advice p {
+  margin: 0;
+  color: rgb(255 255 255 / 0.75);
+}
+
+.studio-submit-advice label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.studio-submit-advice select {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid rgb(255 255 255 / 0.25);
+  border-radius: 0.25rem;
+  background: rgb(255 255 255 / 0.06);
+  color: inherit;
+  font: inherit;
+  color-scheme: dark;
+}

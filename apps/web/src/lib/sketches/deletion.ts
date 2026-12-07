@@ -1,17 +1,15 @@
 /**
- * 作品の削除を受けるかの判断 (#165 / ADR 0026)。
+ * 作品の削除を受けるかの判断 (#165 / ADR 0026、#387 / ADR 0060)。
  *
  * D1 にも R2 にも触らない純ロジック (`thumbnail.ts` の `planThumbnailUpload` と同じ切り方)。
  *
- * **消せるのは凍結した作品だけ。** 凍結していない作品を消すと、GitHub に残る Gist を
- * どうするかという別の判断が要る (残せば「消したのに Gist は残る」、消せば利用者の
- * GitHub に手を出す)。凍結した作品の Gist はもう無いので、その判断が要らない。
+ * **作者は凍結しているかに関わらず消せる** (ADR 0060)。凍結していない作品の Gist は
+ * GitHub に残す — p5stage は利用者の GitHub に手を出さず、消すのは p5stage 側の作品だけ。
  */
 
 /** 判断に要る作品の状態。墓石の印 (`deletedAt`) は `Sketch` には載せていない。 */
 export interface DeletionSubject {
   readonly ownerId: number;
-  readonly gistDeletedAt: number | null;
   readonly deletedAt: number | null;
 }
 
@@ -22,7 +20,7 @@ export type DeletionPlan =
   | { readonly kind: "already" }
   | {
       readonly kind: "reject";
-      readonly status: 404 | 409;
+      readonly status: 404;
       readonly code: string;
       readonly message: string;
     };
@@ -41,13 +39,5 @@ export function planSketchDeletion(
     };
   }
   if (sketch.deletedAt !== null) return { kind: "already" };
-  if (sketch.gistDeletedAt === null) {
-    return {
-      kind: "reject",
-      status: 409,
-      code: "not_frozen",
-      message: "削除できるのは、GitHub 上で Gist が削除された作品だけです",
-    };
-  }
   return { kind: "delete" };
 }

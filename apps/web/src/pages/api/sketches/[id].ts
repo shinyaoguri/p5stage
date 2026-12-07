@@ -24,7 +24,7 @@ import {
   SketchInputError,
 } from "../../../lib/sketches/sketch";
 import {
-  deleteFrozenSketch,
+  deleteSketch,
   getDeletionSubject,
   getSketch,
   listTagsForSketch,
@@ -163,9 +163,10 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
 };
 
 /**
- * 凍結した作品を消す (#165 / ADR 0026)。取り消せない。
+ * 作品を消す (#165 / ADR 0026、#387 / ADR 0060)。取り消せない。
  *
- * 消せるのは GitHub 上で Gist が消えて凍結した作品だけ (`planSketchDeletion`)。
+ * 作者は凍結しているかに関わらず消せる (`planSketchDeletion`)。凍結していない作品の
+ * Gist は GitHub に残し、触らない (ADR 0060)。
  * D1 に墓石を立ててから R2 を消す。墓石が立った時点で誰にも配られないので、R2 の
  * 掃除が途中で落ちても成功として返し、消し残しは Cron が拾う (`sweepDeletedSketches`)。
  *
@@ -198,7 +199,7 @@ export const DELETE: APIRoute = async ({ request, url, params }) => {
     );
   if (plan.kind === "already") return respond();
 
-  const gistId = await deleteFrozenSketch(env.DB, id, viewer.id, Date.now());
+  const gistId = await deleteSketch(env.DB, id, viewer.id, Date.now());
   // 判断と書き込みの間に別のタブが消していた。結果は同じなので成功として返す。
   if (gistId === null) return respond();
 

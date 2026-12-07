@@ -94,7 +94,7 @@ test.describe("ユーザーページ", () => {
     await expect(cards).toHaveCount(Number(count));
   });
 
-  test("作品年表が 12 か月で描かれ、合計と作品の数が一致する", async ({
+  test("作品年表が 12 か月で描かれ、見出しの数と列の作品の数が一致する", async ({
     page,
   }) => {
     await page.goto(`/@${AUTHOR}`);
@@ -102,7 +102,7 @@ test.describe("ユーザーページ", () => {
     const months = page.locator(".activity .month");
     await expect(months).toHaveCount(12);
 
-    // 絵で出した作品と「+n」を足すと見出しの合計になる。
+    // 絵で出した作品と「+n」を足すと、各列の件数 (新作と手を入れた作品) の合計になる。
     const shown = await page.locator(".activity a.work").count();
     const overflow = await page
       .locator(".activity .overflow")
@@ -112,11 +112,20 @@ test.describe("ユーザーページ", () => {
           0
         )
       );
-    const total = shown + overflow;
+    const counts = await months.evaluateAll((cells) =>
+      cells.map((cell) => ({
+        created: Number(cell.getAttribute("data-created")),
+        revised: Number(cell.getAttribute("data-revised")),
+      }))
+    );
+    const created = counts.reduce((sum, c) => sum + c.created, 0);
+    const revised = counts.reduce((sum, c) => sum + c.revised, 0);
+    expect(shown + overflow).toBe(created + revised);
+    // 新作は 1 作品 1 回なので、列の合計が見出しの新作の数になる。
     // 種の公開作品は直近に保存してあるので、少なくとも 1 作品は今月に出る。
-    expect(total).toBeGreaterThan(0);
-    await expect(page.locator(".activity-total strong")).toHaveText(
-      String(total)
+    expect(created).toBeGreaterThan(0);
+    await expect(page.locator(".activity-total .created-total")).toHaveText(
+      String(created)
     );
     await expect(months.last().locator("a.work").first()).toBeVisible();
 

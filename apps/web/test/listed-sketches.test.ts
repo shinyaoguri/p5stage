@@ -39,7 +39,7 @@ import {
 } from "../src/lib/sketches/store";
 import {
   countPublicSketchesByOwner,
-  listFirstSavedSketchesByOwner,
+  listTimelineSketchesByOwner,
   listTopTagsByOwner,
 } from "../src/lib/users/profile";
 
@@ -210,7 +210,7 @@ const LISTS: readonly [
   [
     "プロフィールの年表",
     async (d) =>
-      (await listFirstSavedSketchesByOwner(d, AUTHOR, 0)).map(
+      (await listTimelineSketchesByOwner(d, AUTHOR, 0)).map(
         (entry) => entry.work
       ),
   ],
@@ -265,5 +265,28 @@ describe("一覧に並べる作品の条件", () => {
     expect(await listPopularTags(leaky, 10)).toEqual([
       { tag: "kaleido", count: SEEDS.length + 2 },
     ]);
+  });
+});
+
+describe("プロフィールの年表に渡す保存時刻", () => {
+  it("範囲の前に作った作品も範囲内の保存で拾い、最初の保存と範囲内の保存を分けて返す", async () => {
+    // LISTED は時刻 1 に最初の保存がある (種)。範囲 (400 以降) に 2 回保存する。
+    const insertRevision = sqlite.prepare(
+      `INSERT INTO gist_revisions (gist_id, revision, created_at) VALUES (?, ?, ?)`
+    );
+    insertRevision.run(`gist-${LISTED}`, "rev2", 500);
+    insertRevision.run(`gist-${LISTED}`, "rev3", 900);
+
+    const entries = await listTimelineSketchesByOwner(db, AUTHOR, 400);
+
+    expect(entries.map((entry) => entry.work.id)).toEqual([LISTED]);
+    expect(entries[0]?.firstSavedAt).toBe(1);
+    expect([...(entries[0]?.savedAt ?? [])].sort((a, b) => a - b)).toEqual([
+      500, 900,
+    ]);
+  });
+
+  it("範囲内に保存の無い作品は拾わない", async () => {
+    expect(await listTimelineSketchesByOwner(db, AUTHOR, 400)).toEqual([]);
   });
 });

@@ -22,7 +22,7 @@ export function studioProgressPath(
   return `${studioPath(studioId)}/collections/${encodeURIComponent(collectionId)}/progress`;
 }
 
-/** コレクションの雛形からの派生の系譜。主催だけ (#276 / ADR 0058)。 */
+/** コレクションの雛形からの派生の系譜。主催だけ (#276 / ADR 0060)。 */
 export function studioLineagePath(
   studioId: string,
   collectionId: string

@@ -31,6 +31,7 @@ import {
 import { duplicateCollections, duplicateOffset } from "./duplicate";
 import { generateInviteToken, generateStudioId } from "./id";
 import { LINEAGE_LIMIT, LINEAGE_MAX_DEPTH, type LineageItem } from "./lineage";
+import type { SubmitTargetRow } from "./submit-target";
 import { templateRejection, type TemplateRejection } from "./template";
 import type {
   CollectionInput,
@@ -610,6 +611,86 @@ export async function listStudiosForUser(
   }));
 }
 
+/** エディタから出すときの候補の上限 (#277)。 */
+export const SUBMIT_TARGET_LIMIT = 200;
+
+/**
+ * エディタから作品を出すときの出し先の候補 (#277 / ADR 0059)。
+ *
+ * 自分が所属していて受付を閉じていないスタジオの、コレクション。準備中のコレクションは
+ * 主催にだけ返す (`upsertEntry` の条件と同じ — 返した候補が出すときに断られないように)。
+ * `sketchId` を渡すと、その作品がそのコレクションに置かれている行を添える (出しているか・
+ * 出し直せるかを示すため)。作品が自分のものかは呼び出し側が確かめる。
+ *
+ * 並びはスタジオに参加した新しい順・コレクションの並び順。`SUBMIT_TARGET_LIMIT` 件まで。
+ */
+export async function listSubmitTargets(
+  db: D1Database,
+  userId: number,
+  sketchId: string | null
+): Promise<SubmitTargetRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT st.id AS studio_id, st.title AS studio_title,
+              st.visibility AS studio_visibility, st.default_license AS studio_license,
+              m.role, m.joined_at,
+              c.id AS collection_id, c.title AS collection_title, c.position,
+              c.deadline_at, c.draft, c.hosts_only,
+              e.kind AS entry_kind, e.added_revision, e.added_at
+         FROM studio_members m
+         JOIN studios st ON st.id = m.studio_id
+         JOIN studio_collections c ON c.studio_id = st.id
+         LEFT JOIN studio_entries e ON e.collection_id = c.id AND e.sketch_id = ?
+        WHERE m.user_id = ? AND st.archived_at IS NULL
+          AND (c.draft = 0 OR m.role = 'host')
+        ORDER BY m.joined_at DESC, st.id DESC, c.position, c.id
+        LIMIT ?`
+    )
+    .bind(sketchId, userId, SUBMIT_TARGET_LIMIT)
+    .all<{
+      studio_id: string;
+      studio_title: string;
+      studio_visibility: string;
+      studio_license: string | null;
+      role: string;
+      joined_at: number;
+      collection_id: string;
+      collection_title: string;
+      position: number;
+      deadline_at: number | null;
+      draft: number;
+      hosts_only: number;
+      entry_kind: string | null;
+      added_revision: string | null;
+      added_at: number | null;
+    }>();
+
+  return results.map((row) => ({
+    studioId: row.studio_id,
+    studioTitle: row.studio_title,
+    studioVisibility: row.studio_visibility as StudioVisibility,
+    studioLicense: isLicense(row.studio_license) ? row.studio_license : null,
+    role: row.role as StudioRole,
+    joinedAt: row.joined_at,
+    collectionId: row.collection_id,
+    collectionTitle: row.collection_title,
+    position: row.position,
+    deadlineAt: row.deadline_at,
+    draft: row.draft === 1,
+    hostsOnly: row.hosts_only === 1,
+    existing:
+      row.entry_kind === null ||
+      row.added_revision === null ||
+      row.added_at === null
+        ? null
+        : {
+            kind: row.entry_kind as EntryKind,
+            addedRevision: row.added_revision,
+            addedAt: row.added_at,
+          },
+  }));
+}
+
 // --- コレクション -----------------------------------------------------------
 
 /**
@@ -932,7 +1013,7 @@ export interface StudioPageEntry {
   readonly afterDeadline: boolean;
 }
 
-/** スタジオのページに出す雛形 (#276 / ADR 0058)。 */
+/** スタジオのページに出す雛形 (#276 / ADR 0060)。 */
 export interface StudioPageTemplate {
   readonly sketch: SketchWithOwner;
   /** 作品が削除された (墓石 — ADR 0026)。題名は空になっている。 */
@@ -1284,7 +1365,7 @@ export async function loadCollectionProgress(
 }
 
 /**
- * コレクションに指定された雛形を確かめる (#276 / ADR 0058)。雛形にできなければ理由を返す。
+ * コレクションに指定された雛形を確かめる (#276 / ADR 0060)。雛形にできなければ理由を返す。
  *
  * `keep` は今の雛形 (編集のとき)。同じ雛形を保つだけなら確かめ直さない — 雛形が後で
  * 凍結しても、ほかの項目 (締切など) を直せるようにする。
@@ -1323,7 +1404,7 @@ export interface LineageEntry extends LineageItem {
   readonly submitted: boolean;
 }
 
-/** コレクションの雛形からの系譜 (#276 / ADR 0058)。主催だけが読む。 */
+/** コレクションの雛形からの系譜 (#276 / ADR 0060)。主催だけが読む。 */
 export interface CollectionLineage {
   readonly studio: Studio;
   readonly collection: StudioCollection;

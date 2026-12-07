@@ -100,7 +100,7 @@ interface LikedRow extends SketchWithOwnerRow {
  * (#213)。カードには印が付く。
  * **行は残したまま、引くときに絞る** — いいねした後に限定公開へ変わった作品は
  * 一覧から外れ (URL の推測困難性が唯一の防御 — 決定 1)、公開へ戻れば元の位置に戻る。
- * 削除された作品 (墓石) は外れ、行も削除のときに消える (`deleteFrozenSketch`)。
+ * 削除された作品 (墓石) は外れ、行も削除のときに消える (`deleteSketch`)。
  *
  * 並びは `sketch_reactions_user (user_id, created_at DESC)` に乗る。同じミリ秒の
  * いいねが並びうるので、作品 ID を第 2 の鍵にして全順序にする (`page-cursor.ts` と
