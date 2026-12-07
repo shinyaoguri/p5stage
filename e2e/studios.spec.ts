@@ -21,8 +21,10 @@ import { completeLogin, login, openEditor } from "./helpers";
 import {
   STUDIOS_PATH,
   createStudioAsHost,
+  formsReady,
   inviteUrl,
   memberContext,
+  openSettings,
 } from "./studio-helpers";
 
 /** 形は正しいが、どこにも無いスタジオ ID と鍵。 */
@@ -99,13 +101,19 @@ test.describe("スタジオを作る", () => {
     });
 
     const renamed = `E2E 編集後 ${Date.now()}`;
-    await page.locator("#studio-edit summary").click();
+    // スタジオ全体の管理は設定のページにある (#397)。見出しの「設定」から行く。
+    await page.locator("#studio-settings-link").click();
+    await expect(page).toHaveURL(`/studios/${id}/settings`);
+    await formsReady(page);
     const form = page.locator("#studio-edit-form");
     await expect(form.locator("[name='term']")).toHaveCount(0);
     await form.getByLabel("タイトル").fill(renamed);
     await form.getByLabel("説明 (任意)").fill("12/14 開催");
     await form.getByRole("button", { name: "保存" }).click();
+    // 設定のページが描き直され、パンくずにも新しい名前が出る。
+    await expect(page.locator("#studio-back")).toHaveText(renamed);
 
+    await page.locator("#studio-back").click();
     await expect(page.locator("#studio-title")).toHaveText(renamed);
     await expect(page.locator("#studio-description")).toHaveText("12/14 開催");
     await expect(page).toHaveURL(`/studios/${id}`);
@@ -211,9 +219,12 @@ test.describe("招待 URL で参加する", () => {
       await expect(member.locator("#studio-role")).toHaveText(
         "あなたはメンバーです"
       );
-      // 招待 URL と編集は主催だけ。
+      // 招待 URL と設定は主催だけ。設定のページはメンバーには無い (404)。
       await expect(member.locator("#studio-invite")).toHaveCount(0);
-      await expect(member.locator("#studio-edit")).toHaveCount(0);
+      await expect(member.locator("#studio-settings-link")).toHaveCount(0);
+      expect((await member.request.get(`${studioUrl}/settings`)).status()).toBe(
+        404
+      );
       await expect(member.locator("#studio-members")).toContainText(
         FAKE_SECOND_VIEWER.login
       );
@@ -261,7 +272,8 @@ test.describe("招待 URL で参加する", () => {
       await member.getByRole("button", { name: "参加する" }).click();
       await expect(member).toHaveURL(studioUrl);
 
-      // 作り直す。確認には「今の URL が使えなくなる」と出す。
+      // 設定で作り直す。確認には「今の URL が使えなくなる」と出す。
+      await openSettings(page, id);
       page.once("dialog", (dialog) => {
         expect(dialog.message()).toContain("今の URL はすぐに使えなくなります");
         expect(dialog.message()).toContain("参加済みのメンバー");

@@ -263,7 +263,7 @@ const SHOTS = [
   {
     file: "44-studio-access.png",
     caption:
-      "スタジオページ (主催 — 見える範囲と参加の仕方。広げても、これまでの限定公開の作品は外から見えないままと示す #283)",
+      "スタジオの設定 (主催 — 見える範囲と参加の仕方。広げても、これまでの限定公開の作品は外から見えないままと示す #283)",
   },
   {
     file: "45-studio-outsider.png",
@@ -283,7 +283,7 @@ const SHOTS = [
   {
     file: "48-studio-archive-duplicate.png",
     caption:
-      "スタジオページ (主催 — 受付を閉じる欄と、次の回のための複製。写すもの・写さないもの・締切のずらし方を示す #272)",
+      "スタジオの設定 (主催 — 受付を閉じる欄と、次の回のための複製。写すもの・写さないもの・締切のずらし方を示す #272)",
   },
   {
     file: "49-studio-hosts-only.png",
@@ -772,7 +772,8 @@ test.describe("画面の証跡 @shots", () => {
           .locator("[data-collection]")
           .filter({ hasText: title });
         await target.locator("[data-entry-panel] summary").click();
-        await target.getByLabel("出す作品").selectOption(sketchId);
+        // 主催の欄の見出しは「自分の作品から」(メンバーは「出す作品」)。
+        await target.getByLabel("自分の作品から").selectOption(sketchId);
         await target.getByRole("button", { name: "出す", exact: true }).click();
         await expect(
           joining
@@ -831,9 +832,10 @@ test.describe("画面の証跡 @shots", () => {
       },
     });
 
-    // 主催が見える範囲と参加の仕方の欄を開く (#283)。
+    // 主催が設定 (#397) で見える範囲と参加の仕方を変える (#283)。
+    await page.goto(`${studioUrl}/settings`);
+    await expect(page.locator("main[data-forms-ready]")).toHaveCount(1);
     const access = page.locator("#studio-access");
-    await access.locator("summary").click();
     await access.locator("input[name='visibility'][value='unlisted']").check();
     await access.locator("input[name='joinPolicy'][value='open']").check();
     // 端へ寄せると固定のヘッダーが欄の上に写り込むので、画面の中ほどへ動かす。
@@ -847,8 +849,8 @@ test.describe("画面の証跡 @shots", () => {
     // members の間に出したので、外からは見えない。
     page.once("dialog", (dialog) => void dialog.accept());
     await access.getByRole("button", { name: "保存" }).click();
-    await expect(page.locator("#studio-visibility")).toHaveAttribute(
-      "data-visibility",
+    await expect(page.locator("#studio-access-form")).toHaveAttribute(
+      "data-current-visibility",
       "unlisted"
     );
     const outsider = await browser.newContext({
@@ -874,7 +876,6 @@ test.describe("画面の証跡 @shots", () => {
     await page.reload();
     const reception = page.locator("#studio-reception");
     const duplicate = page.locator("#studio-duplicate");
-    await duplicate.locator("summary").click();
     await expect(duplicate.locator("[data-deadline-shift]")).toBeVisible();
     await reception.evaluate((element) =>
       element.scrollIntoView({ block: "start" })
@@ -1190,10 +1191,21 @@ test.describe("画面の証跡 @shots", () => {
     await form.getByRole("button", { name: "作る" }).click();
     await expect(page.locator("#studio-invite")).toBeVisible();
 
+    // 既定のライセンスは設定 (#397) で決める。
+    await page.locator("#studio-settings-link").click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(page.locator("main[data-forms-ready]")).toHaveCount(1);
     const edit = page.locator("#studio-edit");
-    await edit.locator("summary").click();
     await edit.getByLabel("既定のライセンス (任意)").selectOption("CC-BY-4.0");
-    await edit.getByRole("button", { name: "保存" }).click();
+    // 保存の応答を待つ (選んだ値は送る前から画面にあるので、値では待てない)。
+    await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.request().method() === "PATCH" && r.url().includes("/api/studios/")
+      ),
+      edit.getByRole("button", { name: "保存" }).click(),
+    ]);
+    await page.locator("#studio-back").click();
     await expect(page.locator("#studio-license")).toContainText("CC BY 4.0");
 
     const create = page.locator("#collection-create");
@@ -1206,7 +1218,8 @@ test.describe("画面の証跡 @shots", () => {
     await expect(target).toBeVisible();
 
     await target.locator("[data-entry-panel] summary").click();
-    await target.getByLabel("出す作品").selectOption(sketchId);
+    // 主催の欄の見出しは「自分の作品から」(メンバーは「出す作品」)。
+    await target.getByLabel("自分の作品から").selectOption(sketchId);
     await expect(target.locator("[data-license-advice]")).toContainText(
       "変えずに出してもかまいません"
     );

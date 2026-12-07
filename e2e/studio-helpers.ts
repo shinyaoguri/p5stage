@@ -48,7 +48,19 @@ export async function createStudioAsHost(
   return new URL(page.url()).pathname.split("/")[2] ?? "";
 }
 
-/** 主催のスタジオページに出ている招待 URL。 */
+/**
+ * 主催がスタジオの設定 (#397) を開き、フォームに手当てが付くまで待つ。
+ * 招待 URL の作り直し・見える範囲と参加の仕方・スタジオの情報・受付・複製はここにある。
+ */
+export async function openSettings(
+  page: Page,
+  studioId: string
+): Promise<void> {
+  await page.goto(`/studios/${studioId}/settings`);
+  await formsReady(page);
+}
+
+/** 主催のスタジオページ (見出しの行) に出ている招待 URL。 */
 export async function inviteUrl(page: Page): Promise<string> {
   return page.locator("#studio-invite input[data-invite-url]").inputValue();
 }

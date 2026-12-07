@@ -9,9 +9,11 @@
  * 見られる (未ログインも)。応答はどちらも共有キャッシュに載せない (`private, no-store`)
  * — メンバー向けの操作が同じページに混ざるため。
  *
- * 見出し (タイトル・説明)・主催とメンバー・コレクションの並び。主催には招待 URL
- * (コピーと作り直し)・見える範囲と参加の仕方・スタジオの編集を出す。誰でも参加できる
- * スタジオ (`open`) では、非所属者に「参加する」を出す。何を誰に見せるかは
+ * 見出し (タイトル・説明)・主催とメンバー・コレクションの並び。**スタジオ全体の管理
+ * (招待 URL の作り直し・見える範囲と参加の仕方・スタジオの情報・受付・複製) は
+ * 設定のページ (`settings.astro`) に分けてある** (#397)。ここは誰が見てもほぼ同じ
+ * 「作品を見る場所」にし、主催には見出しに設定への導線と招待 URL のコピーだけを出す。
+ * 誰でも参加できるスタジオ (`open`) では、非所属者に「参加する」を出す。何を誰に見せるかは
  * `loadStudioPage` が `access.ts` の規則で絞って返すので、ここでは立場で出し分けるだけ。
  *
  * 主催が既定のライセンスを決めていれば見出しに出し、作品を出す欄で選んだ作品の
@@ -22,7 +24,6 @@ import { env } from "cloudflare:workers";
 
 import CollectionForm from "../../../components/CollectionForm.astro";
 import LocalTime from "../../../components/LocalTime.astro";
-import MarkdownHint from "../../../components/MarkdownHint.astro";
 import SketchGrid from "../../../components/SketchGrid.astro";
 import SiteLayout from "../../../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../../../lib/assets/delivery-origin";
@@ -35,25 +36,16 @@ import {
   type HostAction,
   type StudioPerson,
 } from "../../../lib/studios/access";
-import { WEEK_MS, duplicateOffset } from "../../../lib/studios/duplicate";
 import { isStudioId } from "../../../lib/studios/id";
-import {
-  STUDIO_DESCRIPTION_MAX_LENGTH,
-  STUDIO_TITLE_MAX_LENGTH,
-} from "../../../lib/studios/input";
 import {
   STUDIOS_PATH,
   studioJoinPath,
   studioLineagePath,
   studioProgressPath,
+  studioSettingsPath,
 } from "../../../lib/studios/paths";
 import { canStartFromTemplate } from "../../../lib/studios/template";
-import {
-  LICENSES,
-  licenseOptionLabel,
-  licenseShortName,
-  licenseUrl,
-} from "../../../lib/sketches/license";
+import { licenseShortName, licenseUrl } from "../../../lib/sketches/license";
 import { renderDescription } from "../../../lib/studios/markdown";
 import { loadStudioPage } from "../../../lib/studios/store";
 import { currentSession } from "../../../lib/session/context";
@@ -160,12 +152,6 @@ const rosterActions = (member: (typeof page.members)[number]): HostAction[] =>
     isOwner: member.userId === studio.ownerId,
   });
 
-/**
- * 次の回のための複製で、締切を何週あとへずらすか (#272)。このスタジオを作ってからの
- * 経過を週に丸めたもの (`duplicateOffset`)。複製の欄で前もって示す。
- */
-const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
-
 const memberGroups = [
   { id: "studio-hosts", heading: "主催", members: hosts, count: hosts.length },
   {
@@ -183,7 +169,39 @@ const memberGroups = [
       <a href={STUDIOS_PATH}>スタジオ</a>
     </p>
     <header class="studio-header">
-      <h1 id="studio-title">{studio.title}</h1>
+      <div class="studio-heading">
+        <h1 id="studio-title">{studio.title}</h1>
+        {manage && (
+          <div class="studio-host-bar" id="studio-host-bar">
+            {inviteUrl !== null && (
+              <div class="studio-invite-copy" id="studio-invite" data-invite>
+                <input
+                  class="studio-invite-url"
+                  data-invite-url
+                  readonly
+                  value={inviteUrl}
+                  aria-label="招待 URL"
+                />
+                <button
+                  class="studio-button studio-button-secondary"
+                  type="button"
+                  data-invite-copy
+                >
+                  招待 URL をコピー
+                </button>
+                <p class="studio-status" data-form-status role="status" />
+              </div>
+            )}
+            <a
+              class="studio-button studio-button-secondary"
+              href={studioSettingsPath(studio.id)}
+              id="studio-settings-link"
+            >
+              設定
+            </a>
+          </div>
+        )}
+      </div>
       <p class="studio-meta">
         {studio.archivedAt !== null && (
           <span class="studio-archived">
@@ -259,41 +277,6 @@ const memberGroups = [
               : "このスタジオへの参加には、主催が配る招待 URL が要ります。"}
           </p>
         )}
-      </section>
-    )}
-
-    {manage && inviteUrl !== null && (
-      <section class="studio-panel" id="studio-invite" data-invite>
-        <h2>招待 URL</h2>
-        <p class="note">
-          この URL を知っている人は、GitHub
-          でログインしてメンバーとして参加できます。チャットや LMS
-          などで配ってください。
-        </p>
-        <div class="studio-actions">
-          <input
-            class="studio-invite-url"
-            data-invite-url
-            readonly
-            value={inviteUrl}
-            aria-label="招待 URL"
-          />
-          <button
-            class="studio-button studio-button-secondary"
-            type="button"
-            data-invite-copy
-          >
-            コピー
-          </button>
-          <button
-            class="studio-button studio-button-secondary"
-            type="button"
-            data-invite-regenerate
-          >
-            作り直す
-          </button>
-        </div>
-        <p class="studio-status" data-form-status role="status"></p>
       </section>
     )}
 
@@ -743,225 +726,14 @@ const memberGroups = [
         ))}
       </aside>
     </div>
-
-    {manage && (
-      <details class="studio-panel" id="studio-access">
-        <summary>見える範囲と参加の仕方</summary>
-        <form
-          id="studio-access-form"
-          class="studio-form"
-          data-current-visibility={studio.visibility}
-        >
-          <fieldset class="studio-choices">
-            <legend>見える範囲</legend>
-            <label class="studio-choice">
-              <input
-                type="radio"
-                name="visibility"
-                value="members"
-                checked={studio.visibility === "members"}
-              />
-              <span>
-                主催とメンバーだけ
-                <small>他の人には、スタジオがあることも分かりません。</small>
-              </span>
-            </label>
-            <label class="studio-choice">
-              <input
-                type="radio"
-                name="visibility"
-                value="unlisted"
-                checked={studio.visibility === "unlisted"}
-              />
-              <span>
-                URL を知る人
-                <small>
-                  ログインしていない人も、URL
-                  を知っていれば見られます。検索や一覧には載りません。
-                </small>
-              </span>
-            </label>
-          </fieldset>
-          {studio.visibility === "members" && (
-            <p class="note" data-widening-note>
-              「URL を知る人」に広げると、これから出される作品は URL
-              を知る人から見えるようになります。これまでに出された限定公開の作品は、外からは見えないままです
-              (作者が出し直すと見えるようになります)。メンバーの名前は外には出ません。
-            </p>
-          )}
-          <fieldset class="studio-choices">
-            <legend>参加の仕方</legend>
-            <label class="studio-choice">
-              <input
-                type="radio"
-                name="joinPolicy"
-                value="invite"
-                checked={studio.joinPolicy === "invite"}
-              />
-              <span>
-                招待 URL を知る人
-                <small>上の招待 URL を配った人だけが参加できます。</small>
-              </span>
-            </label>
-            <label class="studio-choice">
-              <input
-                type="radio"
-                name="joinPolicy"
-                value="open"
-                checked={studio.joinPolicy === "open"}
-                disabled={!unlisted}
-              />
-              <span>
-                誰でも
-                <small>
-                  ページを見た人がログインして「参加する」から参加できます。見える範囲が「URL
-                  を知る人」のときだけ選べます。招待 URL も使えます。
-                </small>
-              </span>
-            </label>
-          </fieldset>
-          <div class="studio-actions">
-            <button class="studio-button" type="submit">
-              保存
-            </button>
-            <p class="studio-status" data-form-status role="status"></p>
-          </div>
-        </form>
-      </details>
-    )}
-
-    {manage && (
-      <details class="studio-panel" id="studio-edit">
-        <summary>スタジオの情報を編集</summary>
-        <form id="studio-edit-form" class="studio-form">
-          <label>
-            <span>タイトル</span>
-            <input
-              name="title"
-              required
-              maxlength={STUDIO_TITLE_MAX_LENGTH}
-              value={studio.title}
-            />
-          </label>
-          <label>
-            <span>説明 (任意)</span>
-            <textarea
-              name="description"
-              rows="4"
-              maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
-              set:text={studio.description}
-            />
-          </label>
-          <MarkdownHint />
-          <label>
-            <span>既定のライセンス (任意)</span>
-            <select name="defaultLicense">
-              <option value="" selected={studio.defaultLicense === null}>
-                勧めない
-              </option>
-              {LICENSES.map((license) => (
-                <option
-                  value={license}
-                  selected={studio.defaultLicense === license}
-                >
-                  {licenseOptionLabel(license)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p class="note">
-            参加者が作品を出すときに、このライセンスを勧めます。作品のライセンスを決めるのは作者で、出す前にその場で変えるかどうかを選べます。
-          </p>
-          <div class="studio-actions">
-            <button class="studio-button" type="submit">
-              保存
-            </button>
-            <p class="studio-status" data-form-status role="status"></p>
-          </div>
-        </form>
-      </details>
-    )}
-
-    {manage && (
-      <section class="studio-panel" id="studio-reception" data-reception>
-        <h2>受付</h2>
-        {archived ? (
-          <p class="note">
-            受付を閉じています。作品を出す・取り下げる・新しく参加する、はできません。開け直すと、閉じる前と同じように受け付けます。
-          </p>
-        ) : (
-          <p class="note">
-            閉じると、作品を出す・取り下げる・新しく参加する、ができなくなります。ページはこれまでどおり読め、主催はスタジオの編集を続けられます。いつでも開け直せます。
-          </p>
-        )}
-        <div class="studio-actions">
-          <button
-            class="studio-button"
-            type="button"
-            data-archive-toggle={archived ? "open" : "close"}
-          >
-            {archived ? "受付を開け直す" : "受付を閉じる"}
-          </button>
-          <p class="studio-status" data-form-status role="status"></p>
-        </div>
-      </section>
-    )}
-
-    {manage && (
-      <details class="studio-panel" id="studio-duplicate">
-        <summary>次の回のために複製</summary>
-        <form id="studio-duplicate-form" class="studio-form">
-          <p class="note">
-            コレクション ({page.collections.length}{" "}
-            個。タイトル・説明・準備中・締切)
-            と、見える範囲・参加の仕方・既定のライセンスを写した新しいスタジオを作ります。出された作品・メンバー・招待
-            URL は写しません。新しいスタジオでは、あなたが作成者になります。
-          </p>
-          <p class="note" data-deadline-shift>
-            {duplicateWeeks > 0
-              ? `締切は ${duplicateWeeks} 週あとにずらします (このスタジオを作ってからの経過を週で数えたもの。曜日と時刻はそのまま)。複製した後に回ごとに直せます。`
-              : "締切はそのまま写します。複製した後に回ごとに直せます。"}
-          </p>
-          <label>
-            <span>タイトル</span>
-            <input
-              name="title"
-              required
-              maxlength={STUDIO_TITLE_MAX_LENGTH}
-              value={studio.title}
-            />
-          </label>
-          <label>
-            <span>説明 (任意)</span>
-            <textarea
-              name="description"
-              rows="3"
-              maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
-              set:text={studio.description}
-            />
-          </label>
-          <MarkdownHint />
-          <div class="studio-actions">
-            <button class="studio-button" type="submit">
-              複製して作る
-            </button>
-            <p class="studio-status" data-form-status role="status"></p>
-          </div>
-        </form>
-      </details>
-    )}
   </main>
 </SiteLayout>
 
 <script>
   import { buildConsentDialog } from "../../../scripts/auth/consent-dialog";
   import {
-    startAccessForm,
-    startArchiveToggle,
     startCollectionControls,
     startCollectionForm,
-    startDuplicateForm,
-    startEditStudioForm,
     startEntryForm,
     startHostButtons,
     startInvitePanel,
@@ -977,26 +749,6 @@ const memberGroups = [
 
   const invite = document.querySelector<HTMLElement>("[data-invite]");
   if (invite && studioId !== "") startInvitePanel(invite, studioId);
-
-  const edit = document.querySelector<HTMLFormElement>("#studio-edit-form");
-  if (edit && studioId !== "") startEditStudioForm(edit, studioId);
-
-  const reception = document.querySelector<HTMLElement>("[data-reception]");
-  if (reception && studioId !== "") startArchiveToggle(reception, studioId);
-
-  const duplicate = document.querySelector<HTMLFormElement>(
-    "#studio-duplicate-form"
-  );
-  if (duplicate && studioId !== "") startDuplicateForm(duplicate, studioId);
-
-  const access = document.querySelector<HTMLFormElement>("#studio-access-form");
-  if (access && studioId !== "") {
-    startAccessForm(
-      access,
-      studioId,
-      access.dataset.currentVisibility === "unlisted" ? "unlisted" : "members"
-    );
-  }
 
   // 誰でも参加できるスタジオ (ADR 0043 の決定 7)。招待の鍵は添えない。
   const join = document.querySelector<HTMLButtonElement>("#join-button");
@@ -1101,6 +853,39 @@ const memberGroups = [
     margin-bottom: 2rem;
   }
 
+  /* 見出しの行。主催には右に招待 URL のコピーと設定への導線を置く (#397)。 */
+  .studio-heading {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+
+  .studio-host-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .studio-invite-copy {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  /* URL は読み取り (と手でのコピー) のために置くが、見出しの行では目立たせない。 */
+  .studio-invite-copy .studio-invite-url {
+    width: 14rem;
+  }
+
+  .studio-invite-copy .studio-status {
+    flex-basis: 100%;
+    margin: 0;
+  }
+
   .note {
     margin: 0 0 0.75rem;
     color: var(--muted);
@@ -1129,14 +914,9 @@ const memberGroups = [
   }
 
   .studio-invite-url {
-    flex: 1 1 20rem;
     min-width: 0;
     font-family: var(--code-font-family);
     font-size: 0.8125rem;
-  }
-
-  #studio-invite .studio-status {
-    margin-top: 0.5rem;
   }
 
   /* 広い画面では、コレクションを本文に、所属者を右の細い欄に置く。 */

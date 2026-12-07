@@ -14,6 +14,14 @@ export function studioPath(studioId: string): string {
   return `${STUDIOS_PATH}/${encodeURIComponent(studioId)}`;
 }
 
+/**
+ * スタジオの設定。主催だけ (#397)。招待 URL・見える範囲と参加の仕方・スタジオの情報・
+ * 受付・複製を、作品を見るスタジオページから分けて置く。
+ */
+export function studioSettingsPath(studioId: string): string {
+  return `${studioPath(studioId)}/settings`;
+}
+
 /** コレクションの進み具合。主催だけ (#275 / ADR 0057)。 */
 export function studioProgressPath(
   studioId: string,

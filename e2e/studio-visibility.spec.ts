@@ -31,21 +31,24 @@ import {
   joinAsMember,
   memberContext,
   openEntryPanel,
+  openSettings,
   saveMemberSketch,
 } from "./studio-helpers";
 
 /**
- * 主催が見える範囲と参加の仕方を変える。広げる操作なら確認に答え、その文言を返す。
- * 保存するとページは描き直される。
+ * 主催が設定 (#397) で見える範囲と参加の仕方を変える。広げる操作なら確認に答え、
+ * その文言を返す。保存した後はスタジオページへ戻る。
  */
 async function setAccess(
   page: Page,
   visibility: "members" | "unlisted",
   joinPolicy: "invite" | "open"
 ): Promise<string | null> {
+  const studioUrl = /^\/studios\/[^/]+/.exec(new URL(page.url()).pathname)?.[0];
+  if (studioUrl === undefined) throw new Error("スタジオのページにいません");
+  await page.goto(`${studioUrl}/settings`);
   await formsReady(page);
   const panel = page.locator("#studio-access");
-  await panel.locator("summary").click();
   await panel
     .locator(`input[name='visibility'][value='${visibility}']`)
     .check();
@@ -59,6 +62,12 @@ async function setAccess(
     void dialog.accept();
   });
   await panel.getByRole("button", { name: "保存" }).click();
+  // 保存すると設定のページが描き直される。
+  await expect(page.locator("#studio-access-form")).toHaveAttribute(
+    "data-current-visibility",
+    visibility
+  );
+  await page.goto(studioUrl);
   await expect(page.locator("#studio-visibility")).toHaveAttribute(
     "data-visibility",
     visibility
@@ -105,6 +114,7 @@ test.describe("見える範囲を広げる", () => {
       await expect(page.locator("#studio-visibility")).toHaveText(
         "主催とメンバーだけが見られます"
       );
+      await openSettings(page, id);
       await expect(page.locator("[data-widening-note]")).toContainText(
         "見えないまま"
       );
@@ -181,9 +191,8 @@ test.describe("誰でも参加できるスタジオ", () => {
     const studioUrl = `/studios/${id}`;
 
     // 所属者だけのページは誰も「参加する」を押せないので、誰でもは選べない。
-    await formsReady(page);
+    await openSettings(page, id);
     const panel = page.locator("#studio-access");
-    await panel.locator("summary").click();
     const open = panel.locator("input[name='joinPolicy'][value='open']");
     await expect(open).toBeDisabled();
     await panel.locator("input[name='visibility'][value='unlisted']").check();
