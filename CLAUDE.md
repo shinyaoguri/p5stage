@@ -25,6 +25,9 @@ WebP (#297)、手で触っての確認は手元の `npm run dev`。
 
 ## リポ固有の注意
 
+- **作業は必ず Issue に紐づける** (ADR 0054)。着手前に対応する Issue を探し、無ければ起票してから
+  着手する。PR 本文の `Closes #N` を `ci-gate` が検査する (例外は `no-issue` ラベルだけ)
+
 - npm workspaces のモノレポ。`apps/web` (本体) / `apps/preview` (別オリジンの実行環境) /
   `packages/shared` (共有定義)
 - **他者コードを実行するため、実行 iframe は本体と必ず別オリジンに置く** (要件 5.1)。

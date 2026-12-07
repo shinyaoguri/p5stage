@@ -184,6 +184,10 @@ main への required check は集約ジョブ **`ci-gate`** 1 本。`verify` / `
 skip されるジョブを個別に required にすると「実行されない PR」で永久 pending になり
 auto-merge が詰まるため、ゲートを 1 本に集約している。
 
+`ci-gate` は PR が Issue に紐づいているか (本文の `Closes #N` を GitHub が閉じる対象として
+認識しているか) も確かめる (`scripts/check-pr-issue.mjs`・ADR 0054)。例外は `no-issue` ラベルと
+dependabot の PR だけ。CI の完了後に本文やラベルを直したときは CI を再実行する。
+
 可逆な変更の PR は CI green を待って自動マージする。
 
 ```bash

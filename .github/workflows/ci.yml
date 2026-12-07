@@ -552,8 +552,30 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # PR の紐づけ (closingIssuesReferences)・ラベル・作者を読むため
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
+      # PR が Issue に紐づいているか (#372 / ADR 0054)。verify ではなくここに置くのは、
+      # e2e を待った後に走るので、PR 作成の直後に付けた no-issue ラベルや本文の直しを
+      # 再実行なしで拾えるため。それより後に直したときは、pr-title と同じく CI を再実行する
+      # (types に edited / labeled を足すと全ジョブが走り直す)。
+      # 前段の失敗とは独立に結果を出したいので、前段の判定より先に always で走らせる。
+      - uses: actions/checkout@v7
+        if: always() && github.event_name == 'pull_request'
+        with:
+          sparse-checkout: scripts/check-pr-issue.mjs
+          sparse-checkout-cone-mode: false
+      - name: PR が Issue に紐づいているか確かめる
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/check-pr-issue.mjs "$PR_NUMBER" "$GITHUB_REPOSITORY"
+
       - name: 前段ジョブがすべて success か skipped であることを確かめる
+        if: always()
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
