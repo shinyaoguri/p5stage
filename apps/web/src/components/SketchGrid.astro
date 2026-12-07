@@ -105,7 +105,7 @@ try {
     data-infinite-items
   >
     {cards.map((card, index) => {
-      // リンクの無いカード (コードを隠したスタジオのピック — ADR 0052) は <div> で描く。
+      // リンクの無いカード (コードを隠したスタジオのピック — ADR 0055) は <div> で描く。
       const Card = card.href === null ? "div" : "a";
       return (
         <li>

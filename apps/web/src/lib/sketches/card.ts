@@ -20,7 +20,7 @@ import type { SketchWithOwner } from "./sketch";
 export interface SketchCard {
   /**
    * 作品ページへのリンク。null ならリンクを張らずに描く (コードを隠したスタジオの
-   * ピック — #273 / ADR 0052)。
+   * ピック — #273 / ADR 0055)。
    */
   readonly href: string | null;
   readonly title: string;
@@ -145,7 +145,7 @@ export function toSketchCards(
 }
 
 /**
- * コードを隠したピックのカード (#273 / ADR 0052)。
+ * コードを隠したピックのカード (#273 / ADR 0055)。
  *
  * 作品ページへのリンクを外し、動きだけを見せる。限定公開の作品でもホバー再生の在りかを
  * 渡すのは、ADR 0040 の「公開作品だけ」の例外 — スタジオのページは所属者向けで
