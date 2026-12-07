@@ -15,10 +15,13 @@
 .segmented-switch {
   --segmented-border: rgb(255 255 255 / 0.15);
   --segmented-radius: 0.375rem;
+  /* 地。エディタは敷かない (スケッチを隠さない)。 */
+  --segmented-bg: transparent;
 
   display: flex;
   flex: 0 0 auto;
   border-radius: var(--segmented-radius);
+  background: var(--segmented-bg);
   outline: 1px solid var(--segmented-border);
 }
 

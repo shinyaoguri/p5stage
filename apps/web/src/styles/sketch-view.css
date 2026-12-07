@@ -56,3 +56,201 @@
   align-items: flex-end;
   pointer-events: none;
 }
+
+/*
+ * 実行面とコードの器 (#321 / ADR 0052)。表示モードは `.sketch-page[data-view]`。
+ *
+ * - 属性なし・`interact` … 重ね・操作 (既定。SSR はこれで描く)
+ * - `read` … 重ね・読む
+ * - `split` … 分ける
+ *
+ * 重ねている間は、器が実行面の大きさ (16:10・画面の高さに収まる最大 — U-5) を持ち、
+ * 実行面とコード欄を同じ箱に重ねる。コードの読みやすさはエディタの重ね表示と同じ
+ * レシピ (白文字・黒の text-shadow・背景透明 — styles/editor-overlay.css)。
+ * 実行面が無い作品 (`has-stage` なし) は、ここの規則に乗らずコードを流れのまま出す。
+ */
+
+.sketch-view.has-stage {
+  /* 切り替えのボタンの大きさ。エディタは editor-chrome.css が持つ値で、作品ページは
+     それを読まないのでここで持つ。 */
+  --toolbar-btn-size: 28px;
+  --toolbar-icon-size: 16px;
+
+  position: relative;
+  aspect-ratio: 16 / 10;
+  /* 差し引く 8rem は共通ヘッダーと上下の余白。 */
+  width: min(100%, calc((100svh - 8rem) * 1.6));
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: #000;
+}
+
+.sketch-view.has-stage .sketch-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.sketch-view.has-stage .sketch-code {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0.5rem 1rem 0.75rem;
+  color: rgb(255 255 255 / 0.9);
+  text-shadow: 0 0 3px #000;
+}
+
+/* 見出しは読み上げにだけ残す (重ねているときも分けているときも、タブが代わりを務める)。 */
+.sketch-view.has-stage .sketch-code-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* タブは右上の切り替えに被らないところで止める。 */
+.sketch-view.has-stage .sketch-tabs {
+  flex: 0 0 auto;
+  padding-right: calc(var(--toolbar-btn-size) * 3 + 1rem);
+}
+
+.sketch-view.has-stage .sketch-tab {
+  border-color: rgb(255 255 255 / 0.2);
+  background: rgb(0 0 0 / 0.35);
+  color: rgb(255 255 255 / 0.6);
+  text-shadow: none;
+}
+
+.sketch-view.has-stage .sketch-tab:hover,
+.sketch-view.has-stage .sketch-tab[aria-selected="true"] {
+  color: #fff;
+}
+
+.sketch-view.has-stage .sketch-tab[aria-selected="true"] {
+  border-color: var(--accent);
+}
+
+/* 長いコードは枠の中でスクロールする (重ね・読む のとき)。 */
+.sketch-view.has-stage .sketch-file {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  overflow: auto;
+  border-radius: 0;
+  background: transparent;
+  /* 読み終えて端に着いても、ページまでは動かさない (実行面がずれて絵を見失う)。 */
+  overscroll-behavior: contain;
+  transition: opacity 0.2s;
+}
+
+/*
+ * 重ね・操作 (既定)。コードは素通しにして、マウスとキーをスケッチへ届ける。
+ * エディタの操作モード (ADR 0031) と同じく、コードは薄く残す。タブだけは押せる。
+ */
+.sketch-page:not([data-view="read"]) .sketch-view.has-stage .sketch-code {
+  pointer-events: none;
+}
+
+.sketch-page:not([data-view="read"]) .sketch-view.has-stage .sketch-tabs {
+  pointer-events: auto;
+}
+
+.sketch-page:not([data-view="read"]) .sketch-view.has-stage .sketch-file {
+  opacity: 0.3;
+}
+
+/* 表示モードの切り替え。どのモードでも器の右上 = 実行面の右上に置く。 */
+.sketch-view-mode {
+  position: absolute;
+  z-index: 2;
+  top: 0.5rem;
+  right: 0.5rem;
+}
+
+/* 作品の絵の上でも埋もれないよう、地を敷いて少し濃くする (エディタより目立たせる —
+   ここは書く人ではなく初めて見る人の画面)。 */
+.sketch-view-mode .segmented-switch {
+  --segmented-bg: rgb(0 0 0 / 0.45);
+}
+
+.sketch-view-mode .toolbar-btn {
+  color: rgb(255 255 255 / 0.6);
+}
+
+/*
+ * 分ける。広い画面ではコードを左・実行面を右に並べる (エディタの分割と同じ向き)。
+ * 実行面は 16:10 を保ち、コード欄は実行面と同じ高さで中だけスクロールする
+ * (`contain: size` で、コードの長さが行の高さに効かない)。
+ */
+.sketch-page[data-view="split"] .sketch-view.has-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  aspect-ratio: auto;
+  width: 100%;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+}
+
+.sketch-page[data-view="split"] .sketch-view.has-stage .sketch-stage {
+  position: relative;
+  inset: auto;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: #000;
+}
+
+.sketch-page[data-view="split"] .sketch-view.has-stage .sketch-code {
+  position: relative;
+  inset: auto;
+  padding: 0;
+  color: inherit;
+  text-shadow: none;
+}
+
+.sketch-page[data-view="split"] .sketch-view.has-stage .sketch-tabs {
+  padding-right: 0;
+}
+
+.sketch-page[data-view="split"] .sketch-view.has-stage .sketch-tab {
+  border-color: color-mix(in srgb, var(--fg) 15%, transparent);
+  background: transparent;
+  color: var(--muted);
+}
+
+.sketch-page[data-view="split"] .sketch-view.has-stage .sketch-tab:hover,
+.sketch-page[data-view="split"]
+  .sketch-view.has-stage
+  .sketch-tab[aria-selected="true"] {
+  color: var(--fg);
+}
+
+.sketch-page[data-view="split"] .sketch-view.has-stage .sketch-file {
+  padding: 1rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+
+@media (width >= 48rem) {
+  .sketch-page[data-view="split"] .sketch-view.has-stage {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .sketch-page[data-view="split"] .sketch-view.has-stage .sketch-stage {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .sketch-page[data-view="split"] .sketch-view.has-stage .sketch-code {
+    grid-row: 1;
+    grid-column: 1;
+    contain: size;
+  }
+}

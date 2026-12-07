@@ -64,7 +64,7 @@ const SHOTS = [
   {
     file: "05-sketch-page.png",
     caption:
-      "作品ページ (1440 — 大きな実行面と、右の関連作品: 派生・同じ作者・同じタグ — U-5)",
+      "作品ページ (1440 — 既定の重ね・操作: コードを実行面に薄く重ねる #321。右の関連作品: 派生・同じ作者・同じタグ — U-5)",
   },
   {
     file: "06-home.png",
@@ -161,6 +161,24 @@ const SHOTS = [
   {
     file: "32-sketch-page-narrow.png",
     caption: "作品ページ (390 — 関連作品は本文の下に回る — U-5)",
+  },
+  {
+    file: "60-sketch-page-read.png",
+    caption: "作品ページ — 重ね・読む (コードがスクロール・選択を受ける #321)",
+  },
+  {
+    file: "61-sketch-page-split.png",
+    caption:
+      "作品ページ — 分ける (1440 — コードを左・実行面を右。関連作品は下に回る #321)",
+  },
+  {
+    file: "62-sketch-page-split-narrow.png",
+    caption: "作品ページ — 分ける (390 — 実行面の下にコードを積む #321)",
+  },
+  {
+    file: "63-sketch-page-view-mode-motion.webp",
+    caption:
+      "作品ページの表示モード (動き) — 重ね・操作 → 重ね・読む → 分ける → 重ね・操作 と右上の切り替えを押す。スケッチは動いたまま (実行 iframe を付け替えない) #321",
   },
   {
     file: "33-studio-join.png",
@@ -458,8 +476,25 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     await page.screenshot({ path: `${OUT}/05-sketch-page.png` });
 
-    // 狭い画面では関連作品が本文の下に回る。ページ全体を撮って並びを見る。
+    // 表示モード (#321)。重ね・読む と 分ける。
+    await page.locator("#view-read").click();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/60-sketch-page-read.png` });
+    await page.locator("#view-split").click();
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/61-sketch-page-split.png`,
+      fullPage: true,
+    });
     await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/62-sketch-page-split-narrow.png`,
+      fullPage: true,
+    });
+
+    // 狭い画面では関連作品が本文の下に回る。ページ全体を撮って並びを見る (既定の形)。
+    await page.locator("#view-interact").click();
     await settle(page);
     await page.screenshot({
       path: `${OUT}/32-sketch-page-narrow.png`,
@@ -1192,6 +1227,45 @@ test.describe("画面の証跡 @shots", () => {
         file: "44-card-hover-motion.webp",
         from,
         clip,
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("作品ページの表示モード (動き) @shots", async ({
+    browser,
+  }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await page.goto(`/@${SEED_AUTHOR}/${SEED_SKETCH}`);
+      await expect(page.locator("#stage iframe")).toBeVisible();
+      await settle(page);
+      const from = elapsed();
+
+      // 既定 (重ね・操作) → 読む → 分ける → 重ね・操作 に戻す。
+      await page.waitForTimeout(1000);
+      for (const mode of ["read", "split", "interact"] as const) {
+        await page.locator(`#view-${mode}`).click();
+        await expect(page.locator(".sketch-page")).toHaveAttribute(
+          "data-view",
+          mode
+        );
+        await page.waitForTimeout(1500);
+      }
+
+      await saveMotion(page, testInfo, {
+        file: "63-sketch-page-view-mode-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
       });
     } finally {
       await context.close();
