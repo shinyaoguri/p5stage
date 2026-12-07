@@ -2,7 +2,7 @@
  * 次の回のための複製 (#272)。D1 にも DOM にも触らない純関数。
  *
  * 毎学期の授業や定期開催のワークショップ・勉強会で、前の回のスタジオの**形**だけを
- * 写して新しいスタジオを作る。写すのはコレクション (タイトル・説明・並び・準備中・締切)
+ * 写して新しいスタジオを作る。写すのはコレクション (タイトル・説明・並び・準備中・主催だけ・締切)
  * と設定で、作品とメンバーは持ち越さない (ストアの `duplicateStudio`)。
  *
  * 締切は、元のスタジオを作ってから今までの経過を**週単位に丸めた**幅だけ後ろへずらす。
@@ -41,6 +41,8 @@ export interface DuplicatedCollection {
   readonly position: number;
   readonly deadlineAt: number | null;
   readonly draft: boolean;
+  /** 主催だけが見るか (#273)。複製では形の一部として写す。 */
+  readonly hostsOnly: boolean;
 }
 
 /**
@@ -58,5 +60,6 @@ export function duplicateCollections(
       position,
       deadlineAt: shiftDeadline(collection.deadlineAt, offset),
       draft: collection.draft,
+      hostsOnly: collection.hostsOnly,
     }));
 }

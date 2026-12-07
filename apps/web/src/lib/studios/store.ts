@@ -22,7 +22,7 @@ import type { SketchWithOwner } from "../sketches/sketch";
 import {
   canViewStudio,
   isAfterDeadline,
-  isEntryVisible,
+  isEntryShown,
   visibleCollections,
   type HostChange,
 } from "./access";
@@ -63,6 +63,7 @@ interface CollectionRow {
   readonly position: number;
   readonly deadline_at: number | null;
   readonly draft: number;
+  readonly hosts_only: number;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -82,6 +83,7 @@ interface EntryRow extends SketchWithOwnerRow {
   readonly entry_added_revision: string;
   readonly entry_kind: string;
   readonly entry_exposed: number;
+  readonly entry_hide_code: number;
 }
 
 /** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
@@ -89,7 +91,7 @@ const STUDIO_COLUMNS =
   "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.default_license, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
-  "id, studio_id, title, description, position, deadline_at, draft, created_at, updated_at";
+  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, created_at, updated_at";
 
 /**
  * 「? の利用者が ? のスタジオの主催である」。bind は (studioId, userId) の順。
@@ -125,6 +127,7 @@ function toCollection(row: CollectionRow): StudioCollection {
     position: row.position,
     deadlineAt: row.deadline_at,
     draft: row.draft === 1,
+    hostsOnly: row.hosts_only === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -262,8 +265,9 @@ export async function duplicateStudio(
       db
         .prepare(
           `INSERT INTO studio_collections
-             (id, studio_id, title, description, position, deadline_at, draft, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
+              created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           generateStudioId(),
@@ -273,6 +277,7 @@ export async function duplicateStudio(
           copy.position,
           copy.deadlineAt,
           copy.draft ? 1 : 0,
+          copy.hostsOnly ? 1 : 0,
           now,
           now
         )
@@ -616,8 +621,9 @@ export async function createCollection(
   const row = await db
     .prepare(
       `INSERT INTO studio_collections
-         (id, studio_id, title, description, position, deadline_at, draft, created_at, updated_at)
-       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?
+         (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
+          created_at, updated_at)
+       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?
          FROM (SELECT COALESCE(MAX(position) + 1, 0) AS next
                  FROM studio_collections WHERE studio_id = ?)
         WHERE ${IS_HOST}
@@ -630,6 +636,7 @@ export async function createCollection(
       input.description,
       input.deadlineAt,
       input.draft ? 1 : 0,
+      input.hostsOnly ? 1 : 0,
       now,
       now,
       studioId,
@@ -656,7 +663,8 @@ export async function updateCollection(
   const result = await db
     .prepare(
       `UPDATE studio_collections
-          SET title = ?, description = ?, deadline_at = ?, draft = ?, updated_at = ?
+          SET title = ?, description = ?, deadline_at = ?, draft = ?, hosts_only = ?,
+              updated_at = ?
         WHERE id = ? AND studio_id = ? AND ${IS_HOST}`
     )
     .bind(
@@ -664,12 +672,36 @@ export async function updateCollection(
       input.description,
       input.deadlineAt,
       input.draft ? 1 : 0,
+      input.hostsOnly ? 1 : 0,
       now,
       collectionId,
       studioId,
       studioId,
       hostId
     )
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/**
+ * 主催だけのコレクションを「メンバーに見せる」(#273 / ADR 0052 の決定 1)。主催でなければ
+ * 何も起きず false。`hosts_only` を 0 にするだけで、出された作品の行には触らない —
+ * 見せた後に編集で隠し直すこともできる。締切では自動で開かない。
+ */
+export async function revealCollection(
+  db: D1Database,
+  studioId: string,
+  collectionId: string,
+  hostId: number,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studio_collections SET hosts_only = 0, updated_at = ?
+        WHERE id = ? AND studio_id = ? AND hosts_only = 1 AND ${IS_HOST}`
+    )
+    .bind(now, collectionId, studioId, studioId, hostId)
     .run();
 
   return result.meta.changes > 0;
@@ -791,6 +823,11 @@ export interface EntryInput {
   /** 出す版 (`sketches.current_revision`)。 */
   readonly revision: string;
   readonly kind: EntryKind;
+  /**
+   * スタジオのページでコードを隠すか (#273)。付けられるか (主催のピックで限定公開か) は
+   * 呼び出し側が `canHideCode` で見る。ピックだけという約束は表の CHECK でも守る。
+   */
+  readonly hideCode: boolean;
 }
 
 /**
@@ -816,8 +853,8 @@ export async function upsertEntry(
   const result = await db
     .prepare(
       `INSERT INTO studio_entries
-         (collection_id, sketch_id, added_by, added_at, added_revision, kind, exposed)
-       SELECT c.id, ?, ?, ?, ?, ?, st.visibility <> 'members'
+         (collection_id, sketch_id, added_by, added_at, added_revision, kind, exposed, hide_code)
+       SELECT c.id, ?, ?, ?, ?, ?, st.visibility <> 'members', ?
          FROM studio_collections c
          JOIN studios st ON st.id = c.studio_id
          JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
@@ -827,7 +864,8 @@ export async function upsertEntry(
           SET added_by = excluded.added_by,
               added_at = excluded.added_at,
               added_revision = excluded.added_revision,
-              exposed = excluded.exposed
+              exposed = excluded.exposed,
+              hide_code = excluded.hide_code
         WHERE studio_entries.kind = excluded.kind`
     )
     .bind(
@@ -836,6 +874,7 @@ export async function upsertEntry(
       now,
       input.revision,
       input.kind,
+      input.hideCode ? 1 : 0,
       input.addedBy,
       input.collectionId
     )
@@ -964,7 +1003,8 @@ export async function loadStudioPage(
                 e.added_at AS entry_added_at,
                 e.added_revision AS entry_added_revision,
                 e.kind AS entry_kind,
-                e.exposed AS entry_exposed
+                e.exposed AS entry_exposed,
+                e.hide_code AS entry_hide_code
            FROM studio_entries e
            JOIN studio_collections c ON c.id = e.collection_id
            JOIN sketches s ON s.id = e.sketch_id
@@ -985,6 +1025,7 @@ export async function loadStudioPage(
     visible.map((collection) => [collection.id, []])
   );
   const deadlines = new Map(visible.map((c) => [c.id, c.deadlineAt]));
+  const hostsOnly = new Map(visible.map((c) => [c.id, c.hostsOnly]));
 
   for (const row of (entries?.results ?? []) as EntryRow[]) {
     // 見えないコレクションに出された作品はここで落とす (Map に枠が無い)。
@@ -992,9 +1033,24 @@ export async function loadStudioPage(
     if (list === undefined) continue;
     const sketch = toSketchWithOwner(row);
     const exposed = row.entry_exposed === 1;
-    // members の間に出された限定公開の作品は、非所属者にはここで落とす。
-    if (!isEntryVisible(role, exposed, sketch.visibility)) continue;
     const kind = row.entry_kind as EntryKind;
+    // 主催だけのコレクションでほかの人が出した作品と、members の間に出された限定公開の
+    // 作品 (非所属者に) はここで落とす。HTML に出る前に (カードの href もサムネイルも)。
+    if (
+      !isEntryShown(
+        role,
+        viewerId,
+        hostsOnly.get(row.entry_collection_id) ?? false,
+        {
+          kind,
+          addedBy: row.entry_added_by,
+          exposed,
+          sketchVisibility: sketch.visibility,
+        }
+      )
+    ) {
+      continue;
+    }
     list.push({
       entry: {
         collectionId: row.entry_collection_id,
@@ -1004,6 +1060,7 @@ export async function loadStudioPage(
         addedRevision: row.entry_added_revision,
         kind,
         exposed,
+        hideCode: row.entry_hide_code === 1,
       },
       sketch,
       afterDeadline:

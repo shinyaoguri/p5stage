@@ -42,6 +42,18 @@ import {
   setProjectName,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
+import {
+  addCollection,
+  addOwn,
+  collection,
+  createStudioAsHost,
+  formsReady,
+  inviteUrl,
+  joinAsMember,
+  memberContext,
+  openEntryPanel,
+  saveMemberSketch,
+} from "./studio-helpers";
 
 /** 置き場。gitignore 済み (リポジトリに画像はコミットしない)。 */
 const OUT = "e2e/shots";
@@ -240,6 +252,16 @@ const SHOTS = [
     file: "48-studio-archive-duplicate.png",
     caption:
       "スタジオページ (主催 — 受付を閉じる欄と、次の回のための複製。写すもの・写さないもの・締切のずらし方を示す #272)",
+  },
+  {
+    file: "49-studio-hosts-only.png",
+    caption:
+      "スタジオページ (主催 — 「主催だけが見ています」のコレクション。メンバーの作品は主催にだけ見え、「メンバーに見せる」で一斉に見せる #273)",
+  },
+  {
+    file: "50-studio-hidden-code.png",
+    caption:
+      "スタジオページ (メンバー — コードを隠した主催のピック。作品ページへのリンクを出さず、動きだけを見せる #273)",
   },
 ] as const;
 
@@ -795,6 +817,63 @@ test.describe("画面の証跡 @shots", () => {
         height: bottom.y + bottom.height - top.y + 24,
       },
     });
+  });
+
+  test("主催だけのコレクションとコードを隠すピック @shots", async ({
+    page,
+    browser,
+  }) => {
+    // 主催だけのコレクションにメンバーが出し、主催が限定公開の作品をコードを隠して置く (#273)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const id = await createStudioAsHost(page, { title: "後期 演習" });
+    await openEditor(page);
+    const puzzle = await saveNewSketch(page, "この動きを書けるか", "unlisted");
+    await page.goto(`/studios/${id}`);
+    await addCollection(page, { title: "期末課題", hostsOnly: true });
+    await addCollection(page, { title: "動きを当てる" });
+    const invite = await inviteUrl(page);
+
+    const panel = await openEntryPanel(collection(page, "動きを当てる"));
+    await panel.getByLabel("自分の作品から").selectOption(puzzle);
+    await panel.getByLabel(/コードを隠す/).check();
+    await panel.getByRole("button", { name: "置く" }).click();
+    await expect(
+      collection(page, "動きを当てる").locator("[data-code-hidden-mark]")
+    ).toBeVisible();
+
+    const context = await memberContext(browser);
+    try {
+      const member = await context.newPage();
+      await member.setViewportSize({ width: 1280, height: 800 });
+      await joinAsMember(member, id, invite);
+      for (const title of ["円の習作", "波の習作"]) {
+        const sketchId = await saveMemberSketch(member, id, title);
+        await addOwn(member, "期末課題", { id: sketchId, title });
+      }
+
+      // メンバーが見る、コードを隠したピック。
+      await member.reload();
+      const hidden = collection(member, "動きを当てる");
+      await expect(hidden.locator("[data-code-hidden-mark]")).toBeVisible();
+      await hidden.evaluate((element) =>
+        element.scrollIntoView({ block: "center" })
+      );
+      await settle(member);
+      await hidden.screenshot({ path: `${OUT}/50-studio-hidden-code.png` });
+    } finally {
+      await context.close();
+    }
+
+    // 主催が見る、主催だけのコレクション。
+    await page.reload();
+    await formsReady(page);
+    const hostsOnly = collection(page, "期末課題");
+    await expect(hostsOnly.locator("[data-entries] li")).toHaveCount(2);
+    await hostsOnly.evaluate((element) =>
+      element.scrollIntoView({ block: "center" })
+    );
+    await settle(page);
+    await hostsOnly.screenshot({ path: `${OUT}/49-studio-hosts-only.png` });
   });
 
   test("スタジオの既定のライセンス @shots", async ({ page }) => {

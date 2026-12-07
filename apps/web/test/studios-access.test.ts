@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   canAddEntry,
   canChangeHost,
+  canHideCode,
   canManageStudio,
   canViewStudio,
   canJoinOpen,
@@ -18,6 +19,8 @@ import {
   entryExposure,
   hostActions,
   isAfterDeadline,
+  isCodeHidden,
+  isEntryShown,
   isEntryVisible,
   isWidening,
   visibleCollections,
@@ -345,5 +348,81 @@ describe("hostActions", () => {
     expect(hostActions(member, member)).toEqual([]);
     expect(hostActions(member, coHost)).toEqual([]);
     expect(hostActions(null, member)).toEqual([]);
+  });
+});
+
+describe("isEntryShown", () => {
+  // 主催は 1、メンバーは 2 と 3。作品はメンバー 2 が出したもの。
+  const own = {
+    kind: "entry",
+    addedBy: MEMBER,
+    exposed: false,
+    sketchVisibility: "unlisted",
+  } as const;
+  const pick = { ...own, kind: "pick", addedBy: HOST } as const;
+
+  it("主催だけでないコレクションは、今の規則 (isEntryVisible) のまま", () => {
+    expect(isEntryShown("member", OTHER_MEMBER, false, own)).toBe(true);
+    expect(isEntryShown(null, null, false, own)).toBe(false);
+    expect(
+      isEntryShown(null, null, false, { ...own, sketchVisibility: "public" })
+    ).toBe(true);
+  });
+
+  it("主催だけのコレクションでは、主催には全部見える", () => {
+    expect(isEntryShown("host", HOST, true, own)).toBe(true);
+    expect(isEntryShown("host", HOST, true, pick)).toBe(true);
+  });
+
+  it("メンバーには自分が出した作品だけ。ほかのメンバーの作品は見えない", () => {
+    expect(isEntryShown("member", MEMBER, true, own)).toBe(true);
+    expect(isEntryShown("member", OTHER_MEMBER, true, own)).toBe(false);
+  });
+
+  it("公開の作品でも、外に開いた後に出された作品でも、ほかのメンバーには見えない", () => {
+    expect(
+      isEntryShown("member", OTHER_MEMBER, true, {
+        ...own,
+        sketchVisibility: "public",
+        exposed: true,
+      })
+    ).toBe(false);
+  });
+
+  it("非所属者には、主催だけのコレクションの作品は exposed でも見えない", () => {
+    expect(
+      isEntryShown(null, null, true, {
+        ...own,
+        sketchVisibility: "public",
+        exposed: true,
+      })
+    ).toBe(false);
+  });
+
+  it("主催のピックは主催だけのコレクションでも見える (非所属者には今の規則で)", () => {
+    expect(isEntryShown("member", OTHER_MEMBER, true, pick)).toBe(true);
+    expect(isEntryShown(null, null, true, pick)).toBe(false);
+    expect(
+      isEntryShown(null, null, true, { ...pick, sketchVisibility: "public" })
+    ).toBe(true);
+  });
+});
+
+describe("canHideCode", () => {
+  it("コードを隠せるのは、限定公開の作品の主催のピックだけ", () => {
+    expect(canHideCode("pick", "unlisted")).toBe(true);
+    expect(canHideCode("pick", "public")).toBe(false);
+    expect(canHideCode("entry", "unlisted")).toBe(false);
+  });
+});
+
+describe("isCodeHidden", () => {
+  it("隠す印があり、作品が限定公開のままなら隠す", () => {
+    expect(isCodeHidden(true, "unlisted")).toBe(true);
+    expect(isCodeHidden(false, "unlisted")).toBe(false);
+  });
+
+  it("置いた後に作品が公開になったら隠さない (フィードからコードが見える)", () => {
+    expect(isCodeHidden(true, "public")).toBe(false);
   });
 });

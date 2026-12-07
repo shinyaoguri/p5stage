@@ -46,6 +46,64 @@ export function isEntryVisible(
   return role !== null || sketchVisibility === "public" || exposed;
 }
 
+/** 出された作品の行のうち、見せるかの判定に要るところ。 */
+export interface ShownEntry {
+  readonly kind: EntryKind;
+  readonly addedBy: number;
+  readonly exposed: boolean;
+  readonly sketchVisibility: Visibility;
+}
+
+/**
+ * コレクションの中で、出された作品の行を見せるか (#273 / ADR 0052 の決定 1)。
+ *
+ * 主催だけのコレクション (`hostsOnly`) では、メンバーが出した作品 (entry) を主催と
+ * 出した本人にだけ見せる。ほかのメンバーにも非所属者にも、公開の作品や外に開いた後に
+ * 出された作品 (`exposed`) でも見せない — **主催だけの設定を `exposed` より先に立てる**。
+ * 主催のピックは主催自身が置くものなので隠さない (見せたくなければ置かない)。
+ *
+ * 残りは今の規則 (`isEntryVisible`) に従う。
+ */
+export function isEntryShown(
+  role: StudioRole | null,
+  viewerId: number | null,
+  hostsOnly: boolean,
+  entry: ShownEntry
+): boolean {
+  if (
+    hostsOnly &&
+    entry.kind === "entry" &&
+    role !== "host" &&
+    (role === null || entry.addedBy !== viewerId)
+  ) {
+    return false;
+  }
+  return isEntryVisible(role, entry.exposed, entry.sketchVisibility);
+}
+
+/**
+ * スタジオに出した行に「コードを隠す」を付けられるか (#273 / ADR 0052 の決定 2)。
+ * 主催のピック (出題) で、作品が限定公開のときだけ — 公開の作品はフィードからコードが
+ * 見えるので、隠しても意味が無い。
+ */
+export function canHideCode(
+  kind: EntryKind,
+  sketchVisibility: Visibility
+): boolean {
+  return kind === "pick" && sketchVisibility === "unlisted";
+}
+
+/**
+ * スタジオのページで、その行のコードを隠すか。置いた後に作品が公開になったら隠さない
+ * (フィードからコードが見えるのに隠すと、隠せていると誤解させる)。
+ */
+export function isCodeHidden(
+  hideCode: boolean,
+  sketchVisibility: Visibility
+): boolean {
+  return hideCode && sketchVisibility !== "public";
+}
+
 /** 作品を出した時点の見える範囲から、外に出ることを承知で出したか (`exposed`) を決める。 */
 export function entryExposure(visibility: StudioVisibility): boolean {
   return visibility !== "members";

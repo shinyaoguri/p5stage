@@ -463,6 +463,7 @@ export function startCollectionForm(
       description: text("description"),
       deadlineAt,
       draft: data.get("draft") !== null,
+      hostsOnly: data.get("hostsOnly") !== null,
     };
     const collectionId = form.dataset.collectionId;
 
@@ -502,8 +503,27 @@ function collectionOrder(): string[] {
   });
 }
 
+/** 主催だけのコレクションを見せる前の確認 (#273)。一斉に見えることを言う。 */
+export const REVEAL_CONFIRM = [
+  "このコレクションに出された作品を、メンバー全員に見せます。",
+  "",
+  "・いま出ている作品が一斉に見えるようになります",
+  "・隠し直すには、コレクションの編集で「主催だけが見る」を付け直します",
+].join("\n");
+
 /**
- * コレクションの「上へ / 下へ / 削除」(主催向け)。`root` はコレクション 1 つの操作欄で、
+ * 主催だけのコレクションへ公開の作品を出す前の知らせ (#273 / ADR 0052)。
+ * 出すことは止めない — 作品そのものの公開範囲はコレクションの設定とは別。
+ */
+export const PUBLIC_IN_HOSTS_ONLY_CONFIRM = [
+  "公開の作品はフィードから誰でも見られます。",
+  "このコレクションでは主催だけが見ますが、作品そのものは公開のままです。",
+  "",
+  "このまま出しますか?",
+].join("\n");
+
+/**
+ * コレクションの「上へ / 下へ / メンバーに見せる / 削除」(主催向け)。`root` はコレクション 1 つの操作欄で、
  * 祖先の `[data-collection]` がどのコレクションかを持つ。
  */
 export function startCollectionControls(
@@ -537,6 +557,22 @@ export function startCollectionControls(
     });
   }
 
+  const reveal = root.querySelector<HTMLButtonElement>("[data-reveal]");
+  reveal?.addEventListener("click", () => {
+    if (!confirm(REVEAL_CONFIRM)) return;
+    void whileBusy(reveal, async () => {
+      const result = await sendJson(
+        `${collectionUrl(studioId, collectionId)}/reveal`,
+        "POST"
+      );
+      if (!result.ok) {
+        setStatus(root, result.message, "error");
+        return;
+      }
+      location.reload();
+    });
+  });
+
   const remove = root.querySelector<HTMLButtonElement>(
     "[data-delete-collection]"
   );
@@ -567,6 +603,7 @@ export function startEntryForm(form: HTMLFormElement, studioId: string): void {
   const licenseChoice = isLicense(studioLicense)
     ? startLicenseAdvice(form, studioLicense)
     : null;
+  startHideCodeToggle(form);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -583,6 +620,18 @@ export function startEntryForm(form: HTMLFormElement, studioId: string): void {
       setStatus(form, "出す作品を選ぶか、作品の URL を入れてください", "error");
       return;
     }
+
+    // 主催だけのコレクションでも、公開の作品はフィードから見える。知らせるだけで止めない。
+    if (
+      form.dataset.hostsOnly !== undefined &&
+      sketch === chosen &&
+      chosenVisibility(form) === "public" &&
+      !confirm(PUBLIC_IN_HOSTS_ONLY_CONFIRM)
+    ) {
+      return;
+    }
+    // 無効にしたチェックは FormData に載らない (= 隠さない)。
+    const hideCode = data.get("hideCode") !== null;
 
     // 貼った URL (主催が置く他人の作品) にはライセンスの知らせを出さない。
     const change =
@@ -615,7 +664,11 @@ export function startEntryForm(form: HTMLFormElement, studioId: string): void {
       // 作品を外へ出す操作なので、利用規約への同意が要ると断られうる (#290)。
       // 同意してもらえたら同じ操作を一度だけやり直す。
       const result = await retryAfterTerms(
-        () => sendJson(entriesUrl(studioId, collectionId), "POST", { sketch }),
+        () =>
+          sendJson(entriesUrl(studioId, collectionId), "POST", {
+            sketch,
+            hideCode,
+          }),
         termsVersionOf,
         confirmTerms
       );
@@ -626,6 +679,34 @@ export function startEntryForm(form: HTMLFormElement, studioId: string): void {
       location.reload();
     });
   });
+}
+
+/** 出す欄で選んでいる自分の作品の公開範囲。選んでいなければ undefined。 */
+function chosenVisibility(form: HTMLFormElement): string | undefined {
+  const select = form.querySelector("select[name='sketch']");
+  if (!(select instanceof HTMLSelectElement)) return undefined;
+  return select.selectedOptions[0]?.dataset.visibility;
+}
+
+/**
+ * ピックの「コードを隠す」を、付けられるときだけ有効にする (#273 / ADR 0052)。
+ *
+ * 付けられるのは限定公開の作品だけ (`canHideCode`)。自分の作品から選んだときは
+ * 選んだ作品の公開範囲で決める。URL を貼ったときはページの側では公開範囲が
+ * 分からないので有効にして、API の答え (400) に任せる。
+ */
+function startHideCodeToggle(form: HTMLFormElement): void {
+  const box = form.querySelector("input[name='hideCode']");
+  if (!(box instanceof HTMLInputElement)) return;
+  const reference = form.querySelector("input[name='reference']");
+  const update = (): void => {
+    const pasted =
+      reference instanceof HTMLInputElement && reference.value.trim() !== "";
+    box.disabled = !pasted && chosenVisibility(form) !== "unlisted";
+  };
+  form.addEventListener("input", update);
+  form.addEventListener("change", update);
+  update();
 }
 
 /** 出す前に変えるライセンス。 */

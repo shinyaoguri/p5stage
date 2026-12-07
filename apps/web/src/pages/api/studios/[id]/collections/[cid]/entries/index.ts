@@ -1,7 +1,9 @@
 /**
  * 作品をコレクションに出す / 出し直す (#207 / #282、ADR 0035・0043)。
  *
- * 本文は `{ sketch }` — 作品 ID か、このサイトの作品の URL (`parseSketchReference`)。
+ * 本文は `{ sketch, hideCode? }` — 作品 ID か、このサイトの作品の URL (`parseSketchReference`)。
+ * `hideCode` は主催のピックでコードを隠す印 (#273 / ADR 0052 の決定 2)。限定公開の作品の
+ * ピックにだけ付けられ、それ以外は 400 で理由を言う。
  * メンバーは自分の作品を entry として、主催は誰の作品でも「主催のピック」(pick) として置く。
  * 何を許すかは `access.ts` の `canAddEntry` が決め、`upsertEntry` が SQL の条件で
  * 最後の線を守る。出し直しは出した時刻と版の上書き (締切を過ぎていれば締切後の印が付く)。
@@ -26,12 +28,14 @@ import {
 import { getSketch } from "../../../../../../../lib/sketches/store";
 import {
   canAddEntry,
+  canHideCode,
   entryExposure,
   isAfterDeadline,
 } from "../../../../../../../lib/studios/access";
 import { isStudioId } from "../../../../../../../lib/studios/id";
 import {
   StudioInputError,
+  parseHideCode,
   parseSketchReference,
 } from "../../../../../../../lib/studios/input";
 import {
@@ -68,8 +72,10 @@ export const POST: APIRoute = async ({ request, url, params }) => {
       : undefined;
 
   let sketchId: string;
+  let hideCode: boolean;
   try {
     sketchId = parseSketchReference(reference, url.origin);
+    hideCode = parseHideCode(parsed.body);
   } catch (error) {
     if (error instanceof StudioInputError) {
       return jsonError(400, "invalid_input", error.message);
@@ -116,6 +122,17 @@ export const POST: APIRoute = async ({ request, url, params }) => {
     }
   }
 
+  // コードを隠せるのは、限定公開の作品の主催のピックだけ (#273 / ADR 0052 の決定 2)。
+  if (hideCode && !canHideCode(decision.kind, sketch.visibility)) {
+    return jsonError(
+      400,
+      "cannot_hide_code",
+      decision.kind === "pick"
+        ? "コードを隠せるのは限定公開の作品だけです。公開の作品はフィードからコードが見えます"
+        : "コードを隠せるのは主催のピックだけです"
+    );
+  }
+
   const now = Date.now();
   // canAddEntry が通した作品は保存済み (版がある)。
   const revision = sketch.currentRevision ?? "";
@@ -127,6 +144,7 @@ export const POST: APIRoute = async ({ request, url, params }) => {
       addedBy: userId,
       revision,
       kind: decision.kind,
+      hideCode,
     },
     now
   );

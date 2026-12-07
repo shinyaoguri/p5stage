@@ -33,6 +33,7 @@ const BEFORE = (name: string) => name < "0028";
 const STUDIOS = (name: string) => name.startsWith("0028_");
 const VISIBILITY = (name: string) => name.startsWith("0029_");
 const DEFAULT_LICENSE = (name: string) => name.startsWith("0030_");
+const HIDDEN_ENTRIES = (name: string) => name.startsWith("0031_");
 
 /** 表の行を素のオブジェクトで (`node:sqlite` の行は null プロトタイプ)。 */
 function rows(sql: string): unknown[] {
@@ -331,6 +332,42 @@ describe("0030_studio_default_license", () => {
     );
     expect(() =>
       sqlite.exec("UPDATE studios SET default_license = 'GPL-3.0'")
+    ).toThrow(/CHECK/);
+  });
+});
+
+describe("0031_studio_hidden_entries", () => {
+  function migrateAll(): void {
+    migrate(STUDIOS);
+    migrate(VISIBILITY);
+    migrate(DEFAULT_LICENSE);
+    migrate(HIDDEN_ENTRIES);
+  }
+
+  it("移した後のコレクションは誰にでも見せ、出した作品はコードを隠さない (今と同じ)", () => {
+    migrateAll();
+
+    expect(rows("SELECT DISTINCT hosts_only FROM studio_collections")).toEqual([
+      { hosts_only: 0 },
+    ]);
+    expect(rows("SELECT DISTINCT hide_code FROM studio_entries")).toEqual([
+      { hide_code: 0 },
+    ]);
+  });
+
+  it("コードを隠せるのは主催のピックだけ (保存の段でも断る)", () => {
+    migrateAll();
+
+    sqlite.exec(
+      "UPDATE studio_entries SET hide_code = 1 WHERE sketch_id = 'SketchByOther001'"
+    );
+    expect(() =>
+      sqlite.exec(
+        "UPDATE studio_entries SET hide_code = 1 WHERE sketch_id = 'SketchByStudent1'"
+      )
+    ).toThrow(/CHECK/);
+    expect(() =>
+      sqlite.exec("UPDATE studio_collections SET hosts_only = 2")
     ).toThrow(/CHECK/);
   });
 });

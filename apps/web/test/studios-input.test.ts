@@ -13,6 +13,7 @@ import {
   STUDIO_TITLE_MAX_LENGTH,
   StudioInputError,
   parseCollectionInput,
+  parseHideCode,
   parseHostChange,
   parseMemberUserId,
   parseSketchReference,
@@ -101,28 +102,31 @@ describe("parseStudioInput", () => {
 });
 
 describe("parseCollectionInput", () => {
-  it("4 つの項目を読む", () => {
+  it("5 つの項目を読む", () => {
     expect(
       parseCollectionInput({
         title: "第 1 回 円を描く",
         description: "円を 3 つ\r\n描いてください",
         deadlineAt: 1_800_000_000_000,
         draft: true,
+        hostsOnly: true,
       })
     ).toEqual({
       title: "第 1 回 円を描く",
       description: "円を 3 つ\n描いてください",
       deadlineAt: 1_800_000_000_000,
       draft: true,
+      hostsOnly: true,
     });
   });
 
-  it("説明・締切・準備中は省ける (締切なし・メンバーに見せる)", () => {
+  it("説明・締切・準備中・主催だけは省ける (締切なし・メンバーに見せる)", () => {
     expect(parseCollectionInput({ title: "第 1 回" })).toEqual({
       title: "第 1 回",
       description: "",
       deadlineAt: null,
       draft: false,
+      hostsOnly: false,
     });
     expect(
       parseCollectionInput({ title: "第 1 回", deadlineAt: null }).deadlineAt
@@ -152,10 +156,13 @@ describe("parseCollectionInput", () => {
     ).toBe(DEADLINE_MAX);
   });
 
-  it("準備中は真偽値だけを受ける", () => {
+  it("準備中・主催だけは真偽値だけを受ける", () => {
     expect(() => parseCollectionInput({ title: "t", draft: "true" })).toThrow(
       StudioInputError
     );
+    expect(() =>
+      parseCollectionInput({ title: "t", hostsOnly: "true" })
+    ).toThrow(StudioInputError);
   });
 
   it("本文がオブジェクトでなければ断る", () => {
@@ -316,5 +323,18 @@ describe("parseStudioArchived", () => {
       StudioInputError
     );
     expect(() => parseStudioArchived({})).toThrow(StudioInputError);
+  });
+});
+
+describe("parseHideCode", () => {
+  it("項目が無ければ隠さない。真偽値ならそのまま", () => {
+    expect(parseHideCode({ sketch: "x" })).toBe(false);
+    expect(parseHideCode({ sketch: "x", hideCode: true })).toBe(true);
+    expect(parseHideCode({ sketch: "x", hideCode: false })).toBe(false);
+  });
+
+  it("真偽値でない値は断る", () => {
+    expect(() => parseHideCode({ hideCode: "true" })).toThrow(StudioInputError);
+    expect(() => parseHideCode({ hideCode: 1 })).toThrow(StudioInputError);
   });
 });
