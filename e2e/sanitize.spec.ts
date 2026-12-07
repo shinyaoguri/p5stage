@@ -12,6 +12,10 @@
  * 実際には marked 側の `renderer.html` が先に落とすが、その後段に DOMPurify が
  * 控える形は変えていないことを、外から見える振る舞いで固定しておく。
  *
+ * 逆に、作者が書いた http(s) のリンクは**押せるままにする** (Issue #239・ADR 0024)。
+ * 押しても別のタブで `noopener` で開き、エディタのタブは残る — その前提が崩れたら
+ * 判断を見直す合図なので、これも振る舞いで固定する。
+ *
  * 差し替えの前提 (同梱版を読む口が 1 つだけ・版が逆転していない) は
  * apps/web/test/monaco-dompurify.test.ts が見る。
  */
@@ -65,5 +69,38 @@ test.describe("エディタの説明文", () => {
         () => (window as unknown as { __xss?: boolean }).__xss ?? false
       )
     ).toBe(false);
+  });
+
+  test("作者が書いた http(s) のリンクは押せるまま、別のタブで noopener で開く", async ({
+    page,
+    context,
+  }) => {
+    const target = "https://example.test/author-docs";
+    // 外へは繋がない。押した先は、開いたタブの URL で確かめる。
+    await context.route(`${target}**`, (route) =>
+      route.fulfill({ status: 200, contentType: "text/html", body: "stub" })
+    );
+
+    await openEditor(page);
+    await typeIntoEditor(
+      page,
+      `/** author [docs](${target}) */ function probe() {} probe`
+    );
+    await hoverIdentifier(page, "probe");
+
+    // 文字に落とさず、書かれた行き先のままのリンクとして出る。
+    const link = hover(page).getByRole("link", { name: "docs" });
+    await expect(link).toHaveAttribute("href", target);
+
+    const editorUrl = page.url();
+    const opened = context.waitForEvent("page");
+    await link.click();
+    const tab = await opened;
+    await tab.waitForURL(target);
+    // 開いた先からエディタへは手が届かない (`noopener`)。
+    expect(await tab.evaluate(() => window.opener)).toBeNull();
+    // エディタのタブはその場に残る。
+    expect(page.url()).toBe(editorUrl);
+    await expect(page.locator("#editor .view-lines")).toContainText("probe");
   });
 });
