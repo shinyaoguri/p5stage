@@ -26,6 +26,7 @@ import {
   visibleCollections,
   type HostChange,
 } from "./access";
+import { duplicateCollections, duplicateOffset } from "./duplicate";
 import { generateInviteToken, generateStudioId } from "./id";
 import type {
   CollectionInput,
@@ -184,6 +185,109 @@ export async function createStudio(
       visibility: "members",
       joinPolicy: "invite",
       defaultLicense: null,
+      createdAt: now,
+      updatedAt: now,
+    },
+    inviteToken,
+  };
+}
+
+/**
+ * 次の回のために複製する (#272)。主催でなければ何も作らず null。
+ *
+ * 写すのは設定 (見える範囲・参加の仕方・既定のライセンス) とコレクションの形
+ * (`duplicateCollections` — 締切は週単位でずらす) だけ。作品・メンバー・招待の鍵は
+ * 持ち越さず、受付は開いた状態で始める。複製した人が作成者・主催になる。
+ *
+ * 新しいスタジオの行は `INSERT … SELECT … WHERE 主催` で入れる。読んでから書くまでに
+ * 主催でなくなっていれば 0 行になり、続く所属とコレクションの INSERT が外部キーで
+ * 落ちて、`batch()` ごと巻き戻る (半端なスタジオを残さない)。
+ */
+export async function duplicateStudio(
+  db: D1Database,
+  sourceId: string,
+  hostId: number,
+  input: StudioInput,
+  now: number
+): Promise<{ readonly studio: Studio; readonly inviteToken: string } | null> {
+  const source = await db
+    .prepare(
+      `SELECT ${STUDIO_COLUMNS} FROM studios st WHERE st.id = ? AND ${IS_HOST}`
+    )
+    .bind(sourceId, sourceId, hostId)
+    .first<StudioRow>();
+  if (source === null) return null;
+
+  const collections = await db
+    .prepare(
+      `SELECT ${COLLECTION_COLUMNS} FROM studio_collections WHERE studio_id = ?`
+    )
+    .bind(sourceId)
+    .all<CollectionRow>();
+  const copies = duplicateCollections(
+    (collections.results ?? []).map(toCollection),
+    duplicateOffset(source.created_at, now)
+  );
+
+  const id = generateStudioId();
+  const inviteToken = generateInviteToken();
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO studios
+           (id, owner_id, title, description, invite_token, archived_at,
+            visibility, join_policy, default_license, created_at, updated_at)
+         SELECT ?, ?, ?, ?, ?, NULL, visibility, join_policy, default_license, ?, ?
+           FROM studios WHERE id = ? AND ${IS_HOST}`
+      )
+      .bind(
+        id,
+        hostId,
+        input.title,
+        input.description,
+        inviteToken,
+        now,
+        now,
+        sourceId,
+        sourceId,
+        hostId
+      ),
+    db
+      .prepare(
+        `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
+         VALUES (?, ?, 'host', ?)`
+      )
+      .bind(id, hostId, now),
+    ...copies.map((copy) =>
+      db
+        .prepare(
+          `INSERT INTO studio_collections
+             (id, studio_id, title, description, position, deadline_at, draft, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          generateStudioId(),
+          id,
+          copy.title,
+          copy.description,
+          copy.position,
+          copy.deadlineAt,
+          copy.draft ? 1 : 0,
+          now,
+          now
+        )
+    ),
+  ]);
+
+  const copied = toStudio(source);
+  return {
+    studio: {
+      ...copied,
+      id,
+      ownerId: hostId,
+      title: input.title,
+      description: input.description,
+      archivedAt: null,
       createdAt: now,
       updatedAt: now,
     },

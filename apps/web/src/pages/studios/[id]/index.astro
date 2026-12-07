@@ -33,6 +33,7 @@ import {
   type HostAction,
   type StudioPerson,
 } from "../../../lib/studios/access";
+import { WEEK_MS, duplicateOffset } from "../../../lib/studios/duplicate";
 import { isStudioId } from "../../../lib/studios/id";
 import {
   STUDIO_DESCRIPTION_MAX_LENGTH,
@@ -132,6 +133,12 @@ const rosterActions = (member: (typeof page.members)[number]): HostAction[] =>
     role: member.role,
     isOwner: member.userId === studio.ownerId,
   });
+
+/**
+ * 次の回のための複製で、締切を何週あとへずらすか (#272)。このスタジオを作ってからの
+ * 経過を週に丸めたもの (`duplicateOffset`)。複製の欄で前もって示す。
+ */
+const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
 
 const memberGroups = [
   { id: "studio-hosts", heading: "主催", members: hosts, count: hosts.length },
@@ -717,6 +724,74 @@ const memberGroups = [
         </form>
       </details>
     )}
+
+    {manage && (
+      <section class="studio-panel" id="studio-reception" data-reception>
+        <h2>受付</h2>
+        {archived ? (
+          <p class="note">
+            受付を閉じています。作品を出す・取り下げる・新しく参加する、はできません。開け直すと、閉じる前と同じように受け付けます。
+          </p>
+        ) : (
+          <p class="note">
+            閉じると、作品を出す・取り下げる・新しく参加する、ができなくなります。ページはこれまでどおり読め、主催はスタジオの編集を続けられます。いつでも開け直せます。
+          </p>
+        )}
+        <div class="studio-actions">
+          <button
+            class="studio-button"
+            type="button"
+            data-archive-toggle={archived ? "open" : "close"}
+          >
+            {archived ? "受付を開け直す" : "受付を閉じる"}
+          </button>
+          <p class="studio-status" data-form-status role="status"></p>
+        </div>
+      </section>
+    )}
+
+    {manage && (
+      <details class="studio-panel" id="studio-duplicate">
+        <summary>次の回のために複製</summary>
+        <form id="studio-duplicate-form" class="studio-form">
+          <p class="note">
+            コレクション ({page.collections.length}{" "}
+            個。タイトル・説明・準備中・締切)
+            と、見える範囲・参加の仕方・既定のライセンスを写した新しいスタジオを作ります。出された作品・メンバー・招待
+            URL は写しません。新しいスタジオでは、あなたが作成者になります。
+          </p>
+          <p class="note" data-deadline-shift>
+            {duplicateWeeks > 0
+              ? `締切は ${duplicateWeeks} 週あとにずらします (このスタジオを作ってからの経過を週で数えたもの。曜日と時刻はそのまま)。複製した後に回ごとに直せます。`
+              : "締切はそのまま写します。複製した後に回ごとに直せます。"}
+          </p>
+          <label>
+            <span>タイトル</span>
+            <input
+              name="title"
+              required
+              maxlength={STUDIO_TITLE_MAX_LENGTH}
+              value={studio.title}
+            />
+          </label>
+          <label>
+            <span>説明 (任意)</span>
+            <textarea
+              name="description"
+              rows="3"
+              maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
+              set:text={studio.description}
+            />
+          </label>
+          <div class="studio-actions">
+            <button class="studio-button" type="submit">
+              複製して作る
+            </button>
+            <p class="studio-status" data-form-status role="status"></p>
+          </div>
+        </form>
+      </details>
+    )}
   </main>
 </SiteLayout>
 
@@ -724,8 +799,10 @@ const memberGroups = [
   import { buildConsentDialog } from "../../../scripts/auth/consent-dialog";
   import {
     startAccessForm,
+    startArchiveToggle,
     startCollectionControls,
     startCollectionForm,
+    startDuplicateForm,
     startEditStudioForm,
     startEntryForm,
     startHostButtons,
@@ -743,6 +820,14 @@ const memberGroups = [
 
   const edit = document.querySelector<HTMLFormElement>("#studio-edit-form");
   if (edit && studioId !== "") startEditStudioForm(edit, studioId);
+
+  const reception = document.querySelector<HTMLElement>("[data-reception]");
+  if (reception && studioId !== "") startArchiveToggle(reception, studioId);
+
+  const duplicate = document.querySelector<HTMLFormElement>(
+    "#studio-duplicate-form"
+  );
+  if (duplicate && studioId !== "") startDuplicateForm(duplicate, studioId);
 
   const access = document.querySelector<HTMLFormElement>("#studio-access-form");
   if (access && studioId !== "") {

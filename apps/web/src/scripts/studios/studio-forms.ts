@@ -191,6 +191,63 @@ export function startEditStudioForm(
   });
 }
 
+/** 受付を閉じる前の確認 (#272)。止まることと、残ること・戻せることを両方言う。 */
+export const ARCHIVE_CONFIRM = [
+  "受付を閉じます。",
+  "",
+  "・作品を出す・取り下げる・新しく参加する、ができなくなります",
+  "・ページはこれまでどおり読め、主催はスタジオの編集を続けられます",
+  "・いつでも開け直せます",
+].join("\n");
+
+/**
+ * 受付を閉じる / 開け直す (#272)。閉じるときだけ確かめる (開け直すのは元に戻す操作)。
+ * 変わればページを描き直す (作品を出す欄の出し入れも変わる)。
+ */
+export function startArchiveToggle(root: HTMLElement, studioId: string): void {
+  const button = root.querySelector("button[data-archive-toggle]");
+  if (!(button instanceof HTMLButtonElement)) return;
+  button.addEventListener("click", () => {
+    const archived = button.dataset.archiveToggle === "close";
+    if (archived && !confirm(ARCHIVE_CONFIRM)) return;
+    void whileBusy(button, async () => {
+      const result = await sendJson(
+        `/api/studios/${encodeURIComponent(studioId)}`,
+        "PATCH",
+        { archived }
+      );
+      if (!result.ok) {
+        setStatus(root, result.message, "error");
+        return;
+      }
+      location.reload();
+    });
+  });
+}
+
+/** 次の回のために複製し、できたスタジオのページへ移る (#272)。 */
+export function startDuplicateForm(
+  form: HTMLFormElement,
+  studioId: string
+): void {
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void whileBusy(submitButton(form), async () => {
+      const result = await sendJson(
+        `/api/studios/${encodeURIComponent(studioId)}/duplicate`,
+        "POST",
+        readStudioFields(form)
+      );
+      if (!result.ok) {
+        setStatus(form, result.message, "error");
+        return;
+      }
+      const next = result.body.next;
+      if (typeof next === "string") location.assign(next);
+    });
+  });
+}
+
 /**
  * 見える範囲を広げる前の確認 (ADR 0043 の決定 6)。これから起きることと、起きないこと
  * (これまでの限定公開の作品は外に出ない) を両方言う。

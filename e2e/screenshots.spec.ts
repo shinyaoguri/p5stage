@@ -236,6 +236,11 @@ const SHOTS = [
     caption:
       "スタジオページの名簿 (作成者が見る — 自分の行に「作成者」の印、メンバーの行に「主催にする」#271)",
   },
+  {
+    file: "48-studio-archive-duplicate.png",
+    caption:
+      "スタジオページ (主催 — 受付を閉じる欄と、次の回のための複製。写すもの・写さないもの・締切のずらし方を示す #272)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -761,6 +766,35 @@ test.describe("画面の証跡 @shots", () => {
     } finally {
       await outsider.close();
     }
+
+    // 主催の受付の欄と、次の回のための複製の欄 (#272)。2 つを続けて切り出す。
+    // 開いた複製の欄まで 1 画面に収まるよう、撮る間だけ画面を高くする。
+    await page.setViewportSize({ width: 1280, height: 1100 });
+    await page.reload();
+    const reception = page.locator("#studio-reception");
+    const duplicate = page.locator("#studio-duplicate");
+    await duplicate.locator("summary").click();
+    await expect(duplicate.locator("[data-deadline-shift]")).toBeVisible();
+    await reception.evaluate((element) =>
+      element.scrollIntoView({ block: "start" })
+    );
+    // 固定のヘッダーの下へ逃がす。
+    await page.evaluate(() => window.scrollBy(0, -120));
+    await settle(page);
+    const top = await reception.boundingBox();
+    const bottom = await duplicate.boundingBox();
+    if (top === null || bottom === null) {
+      throw new Error("受付と複製の欄が見つかりません");
+    }
+    await page.screenshot({
+      path: `${OUT}/48-studio-archive-duplicate.png`,
+      clip: {
+        x: top.x - 12,
+        y: top.y - 12,
+        width: Math.max(top.width, bottom.width) + 24,
+        height: bottom.y + bottom.height - top.y + 24,
+      },
+    });
   });
 
   test("スタジオの既定のライセンス @shots", async ({ page }) => {
