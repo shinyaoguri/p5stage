@@ -10,6 +10,7 @@
  */
 import { env } from "cloudflare:workers";
 
+import MarkdownHint from "../../components/MarkdownHint.astro";
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import "../../styles/studio-forms.css";
 import type { Studio } from "../../lib/studios/studio";
@@ -110,6 +111,7 @@ const sections: {
                 placeholder="例: 2027 前期の授業 / 12/14 開催のワークショップ"
               />
             </label>
+            <MarkdownHint />
             <div class="studio-actions">
               <button class="studio-button" type="submit">
                 作る

@@ -26,8 +26,14 @@ const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
 /**
  * ページ全体の動くサムネイルを見張り始める。無限スクロールが後から足したカードも見る。
+ *
+ * `selector` を替えると、ほかの音なし・ループの動画にも同じ作法を当てられる
+ * (スタジオの説明に貼った動画 — #274 / ADR 0056)。
  */
-export function startCardMotion(root: Document | Element = document): void {
+export function startCardMotion(
+  root: Document | Element = document,
+  selector: string = CARD_MOTION_SELECTOR
+): void {
   if (typeof IntersectionObserver === "undefined") return;
 
   const reduced = window.matchMedia(REDUCED_MOTION);
@@ -55,9 +61,7 @@ export function startCardMotion(root: Document | Element = document): void {
   );
 
   const observeAll = (scope: Document | Element): void => {
-    for (const video of scope.querySelectorAll<HTMLVideoElement>(
-      CARD_MOTION_SELECTOR
-    )) {
+    for (const video of scope.querySelectorAll<HTMLVideoElement>(selector)) {
       view.observe(video);
     }
   };
@@ -67,7 +71,7 @@ export function startCardMotion(root: Document | Element = document): void {
     for (const record of records) {
       for (const node of record.addedNodes) {
         if (!(node instanceof Element)) continue;
-        if (node.matches(CARD_MOTION_SELECTOR)) {
+        if (node.matches(selector)) {
           view.observe(node as HTMLVideoElement);
         }
         observeAll(node);

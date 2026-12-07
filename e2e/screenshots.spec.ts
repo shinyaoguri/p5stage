@@ -281,6 +281,11 @@ const SHOTS = [
     caption:
       "スタジオページ (メンバー — コードを隠した主催のピック。作品ページへのリンクを出さず、動きだけを見せる #273)",
   },
+  {
+    file: "51-studio-markdown.png",
+    caption:
+      "スタジオページ (Markdown で書いた説明 — 見出し・リスト・リンク・コード。生の HTML は文字のまま #274)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -909,6 +914,54 @@ test.describe("画面の証跡 @shots", () => {
     );
     await settle(page);
     await hostsOnly.screenshot({ path: `${OUT}/49-studio-hosts-only.png` });
+  });
+
+  test("Markdown で書いた説明 @shots", async ({ page }) => {
+    // スタジオとコレクションの説明を Markdown で書いた姿 (#274)。外のホストの画像や
+    // 埋め込みは CI から読めないので、ここでは記法だけを撮る。
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await createStudioAsHost(page, {
+      title: "クリエイティブコーディング入門",
+      description: [
+        "## 進め方",
+        "",
+        "- 毎週 1 つ作って、このページの**お題**に出す",
+        "- 困ったら [p5.js のリファレンス](https://p5js.org/reference/) を見る",
+        "",
+        "> 締切を過ぎても出せます。締切後の印が付くだけです。",
+      ].join("\n"),
+    });
+    await addCollection(page, {
+      title: "第 1 回 円を描く",
+      description: [
+        "`circle()` を 3 つ以上使って、画面を埋めてください。",
+        "",
+        "```js",
+        "function draw() {",
+        "  circle(mouseX, mouseY, 40);",
+        "}",
+        "```",
+      ].join("\n"),
+    });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page);
+    const header = page.locator(".studio-header");
+    const first = collection(page, "第 1 回 円を描く");
+    const top = await header.boundingBox();
+    const bottom = await first.boundingBox();
+    if (top === null || bottom === null) {
+      throw new Error("説明とコレクションが見つかりません");
+    }
+    await page.screenshot({
+      path: `${OUT}/51-studio-markdown.png`,
+      fullPage: true,
+      clip: {
+        x: top.x - 12,
+        y: top.y - 12,
+        width: Math.max(top.width, bottom.width) + 24,
+        height: bottom.y + bottom.height - top.y + 24,
+      },
+    });
   });
 
   test("スタジオの既定のライセンス @shots", async ({ page }) => {

@@ -1,0 +1,20 @@
+---
+/**
+ * 説明の入力欄の下に置く、Markdown で書けることの注記 (#274 / ADR 0056)。
+ *
+ * 書き方の詳しい説明はしない。何が書けるかと、動画と埋め込みの書き方だけを言う。
+ */
+---
+
+<p class="markdown-hint" data-markdown-hint>
+  Markdown で書けます (リンク・リスト・コード・画像)。動画 (mp4 / webm)
+  は画像と同じ書き方、YouTube / Vimeo は URL だけを 1 行に書くと埋め込みます。
+</p>
+
+<style>
+  .markdown-hint {
+    margin: 0.25rem 0 0;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+</style>

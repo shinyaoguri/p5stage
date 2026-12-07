@@ -37,7 +37,7 @@ test.describe("スタジオを作る", () => {
       description: "2027 前期\n2 行目",
     });
 
-    // 説明はプレーンテキストで、改行だけを保つ (ADR 0035 の決定 6)。
+    // 説明は Markdown で、改行はそのまま改行になる (ADR 0056)。
     // 時期は説明に書く (学期の項目は持たない — ADR 0043 の決定 4)。
     await expect(page.locator("#studio-description")).toHaveText(
       "2027 前期\n2 行目",

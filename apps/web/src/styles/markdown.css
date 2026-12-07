@@ -1,0 +1,102 @@
+/*
+ * Markdown で書いた説明 (#274 / ADR 0056)。スタジオとコレクションの説明が使う。
+ *
+ * 中身は `lib/studios/markdown.ts` がサーバで描いた HTML (`set:html`) なので、
+ * コンポーネントの scoped な style は届かない。ここで `.markdown` の下に置く。
+ */
+
+.markdown {
+  max-width: 48rem;
+  overflow-wrap: anywhere;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown :is(p, ul, ol, pre, blockquote, table, .md-embed) {
+  margin: 0.75rem 0;
+}
+
+.markdown :is(h3, h4, h5, h6) {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.markdown ul,
+.markdown ol {
+  padding-left: 1.5rem;
+}
+
+.markdown li + li {
+  margin-top: 0.25rem;
+}
+
+.markdown a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.markdown code {
+  padding: 0.05em 0.3em;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--muted) 12%, var(--bg));
+  font-family: var(--code-font-family);
+  font-size: 0.875em;
+}
+
+.markdown pre {
+  overflow-x: auto;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--muted) 12%, var(--bg));
+  overflow-wrap: normal;
+}
+
+.markdown pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.875rem;
+}
+
+.markdown blockquote {
+  padding-left: 1rem;
+  border-left: 3px solid color-mix(in srgb, var(--muted) 40%, transparent);
+  color: var(--muted);
+}
+
+.markdown table {
+  border-collapse: collapse;
+}
+
+.markdown :is(th, td) {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
+}
+
+.markdown :is(img, video) {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+/* 埋め込みの再生器 (YouTube / Vimeo)。16:9 で幅いっぱいにする。 */
+.markdown .md-embed {
+  max-width: 40rem;
+  aspect-ratio: 16 / 9;
+}
+
+.markdown .md-embed iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 8px;
+}
