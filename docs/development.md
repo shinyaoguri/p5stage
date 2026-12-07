@@ -57,6 +57,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run lint` | ESLint (`npm run lint:fix` で直せるものは直す) |
 | `npm run format:check` | Prettier (`npm run format` で整形) |
 | `npm run check:numbering` | ADR・マイグレーションの番号の重なり (並行 PR のマージで起きる) |
+| `npm run check:adr` | 新しい ADR (0049 以降) に「関係する ADR」の節があるか (ADR 0000 の追記) |
 | `npm run typecheck` | `wrangler types` で型を生成してから各ワークスペースを型検査 |
 | `npm test` | Vitest (DOM に依存しない純ロジック。`npm run test:watch` で監視) |
 | `npm run build` | 全ワークスペースのビルド |
@@ -68,6 +69,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 |---|---|
 | `npm run dev` | 本体の開発サーバ (http://localhost:4321) |
 | `npm run dev:preview` | 実行環境の開発サーバ (http://localhost:8788) |
+| `npm run adr:related -- <語>...` | 語を含む既存の ADR を、題・状態・当たった行で並べる (「関係する ADR」の節の下調べ。矛盾の判定はしない) |
 | `npm run seed:samples` | 開発サーバの D1 / R2 にサンプル作品を置く (下記「サンプル作品」) |
 | `npm run shots` | 画面の証跡を `e2e/shots/` へ撮る |
 | `npm run measure:bundle` | ビルド成果物の JS を gzip 後の大きさで並べる (`--json` で残し `--compare` で比べる) |

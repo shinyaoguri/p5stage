@@ -19,6 +19,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:numbering": "node scripts/check-numbering.mjs",
+    "check:adr": "node scripts/check-adr-format.mjs",
+    "adr:related": "node scripts/related-adrs.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p tsconfig.e2e.json && tsc --noEmit -p tsconfig.scripts.json",
     "test": "vitest run",
     "test:watch": "vitest",
