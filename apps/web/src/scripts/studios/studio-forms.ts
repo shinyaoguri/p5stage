@@ -1,5 +1,6 @@
 /**
- * スタジオ (#207 / #282) の画面の操作。作成・編集・招待 URL の作り直しとコピー・参加。
+ * スタジオ (#207 / #282 / #283) の画面の操作。作成・編集・見える範囲と参加の仕方・
+ * 招待 URL の作り直しとコピー・参加。
  *
  * どれも同一オリジンの JSON API を叩くだけ (出どころの検査は API 側 — ADR 0008)。
  * 結果は画面の中の文で知らせる (`[data-form-status]`)。トーストにしないのは、
@@ -10,7 +11,14 @@ import {
   deadlineFromLocalValue,
   deadlineToLocalValue,
 } from "../../lib/studios/deadline";
+import { isWidening } from "../../lib/studios/access";
 import { studioJoinPath } from "../../lib/studios/paths";
+import {
+  JOIN_POLICIES,
+  STUDIO_VISIBILITIES,
+  type JoinPolicy,
+  type StudioVisibility,
+} from "../../lib/studios/studio";
 import { confirmTerms } from "../legal/terms-dialog";
 import { readApiFailure, retryAfterTerms } from "../legal/terms-required";
 
@@ -165,6 +173,80 @@ export function startEditStudioForm(
   });
 }
 
+/**
+ * 見える範囲を広げる前の確認 (ADR 0043 の決定 6)。これから起きることと、起きないこと
+ * (これまでの限定公開の作品は外に出ない) を両方言う。
+ */
+export const WIDENING_CONFIRM = [
+  "見える範囲を「URL を知る人」に広げます。",
+  "",
+  "・これから出される作品は、URL を知る人なら誰でも (ログインしていなくても) 見られます",
+  "・これまでに出された限定公開の作品は、外からは見えないままです (作者が出し直すと見えるようになります)",
+  "・公開の作品と、主催・メンバーの人数は外から見えます",
+].join("\n");
+
+function readChoice<T extends string>(
+  form: HTMLFormElement,
+  name: string,
+  values: readonly T[]
+): T | null {
+  const value = new FormData(form).get(name);
+  return values.includes(value as T) ? (value as T) : null;
+}
+
+/**
+ * 見える範囲と参加の仕方 (`/studios/[id]` の主催向け — ADR 0043 の決定 6・7)。
+ *
+ * 「誰でも参加できる」は「URL を知る人」のときだけ選べる (所属者だけのページは誰も
+ * 「参加する」を押せない)。範囲を「所属者だけ」に戻したら、参加の仕方も招待 URL に戻す。
+ * 広げる操作では、送る前に確かめる (`WIDENING_CONFIRM`)。
+ */
+export function startAccessForm(
+  form: HTMLFormElement,
+  studioId: string,
+  current: StudioVisibility
+): void {
+  const openChoice = form.querySelector<HTMLInputElement>(
+    "input[name='joinPolicy'][value='open']"
+  );
+  const inviteChoice = form.querySelector<HTMLInputElement>(
+    "input[name='joinPolicy'][value='invite']"
+  );
+  const sync = (): void => {
+    const visibility = readChoice(form, "visibility", STUDIO_VISIBILITIES);
+    const canOpen = visibility === "unlisted";
+    if (openChoice !== null) {
+      openChoice.disabled = !canOpen;
+      if (!canOpen && openChoice.checked && inviteChoice !== null) {
+        inviteChoice.checked = true;
+      }
+    }
+  };
+  form.addEventListener("change", sync);
+  sync();
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const visibility = readChoice(form, "visibility", STUDIO_VISIBILITIES);
+    const joinPolicy: JoinPolicy =
+      readChoice(form, "joinPolicy", JOIN_POLICIES) ?? "invite";
+    if (visibility === null) return;
+    if (isWidening(current, visibility) && !confirm(WIDENING_CONFIRM)) return;
+    void whileBusy(submitButton(form), async () => {
+      const result = await sendJson(
+        `/api/studios/${encodeURIComponent(studioId)}`,
+        "PATCH",
+        { visibility, joinPolicy }
+      );
+      if (!result.ok) {
+        setStatus(form, result.message, "error");
+        return;
+      }
+      location.reload();
+    });
+  });
+}
+
 /** 招待 URL を作り直す前の確認。何が起きて、何が起きないかを両方言う。 */
 export const REGENERATE_CONFIRM = [
   "招待 URL を作り直します。",
@@ -227,11 +309,16 @@ export function startInvitePanel(root: HTMLElement, studioId: string): void {
   });
 }
 
-/** 招待ページの「参加する」。参加できたらスタジオページへ移る。 */
+/**
+ * 「参加する」。参加できたらスタジオページへ移る (同じページなら描き直す)。
+ *
+ * 招待ページでは鍵を添え、誰でも参加できるスタジオのページ (ADR 0043 の決定 7) では
+ * 鍵なしで送る。
+ */
 export function startJoinButton(
   button: HTMLButtonElement,
   studioId: string,
-  inviteToken: string
+  inviteToken: string | null
 ): void {
   const root = button.closest("[data-join]") ?? document.body;
   button.addEventListener("click", () => {
@@ -239,7 +326,7 @@ export function startJoinButton(
       const result = await sendJson(
         `/api/studios/${encodeURIComponent(studioId)}/join`,
         "POST",
-        { token: inviteToken }
+        inviteToken === null ? {} : { token: inviteToken }
       );
       if (!result.ok) {
         setStatus(root, result.message, "error");

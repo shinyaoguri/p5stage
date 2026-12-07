@@ -1,5 +1,6 @@
 /**
- * スタジオ (#207 / #282) の読み書き (D1)。表は `migrations/0028_studios.sql`。
+ * スタジオ (#207 / #282 / #283) の読み書き (D1)。表は `migrations/0028_studios.sql` と
+ * `0029_studio_visibility.sql`。
  *
  * 書き方は `lib/sketches/store.ts` に倣う。**更新系は権限を SQL の条件に含める** —
  * 「引いてから呼び出し側で立場を比べる」形にすると、比べ忘れた口が 1 つでもあれば
@@ -17,7 +18,12 @@ import {
   toSketchWithOwner,
 } from "../sketches/store";
 import type { SketchWithOwner } from "../sketches/sketch";
-import { isAfterDeadline, visibleCollections } from "./access";
+import {
+  canViewStudio,
+  isAfterDeadline,
+  isEntryVisible,
+  visibleCollections,
+} from "./access";
 import { generateInviteToken, generateStudioId } from "./id";
 import type {
   CollectionInput,
@@ -25,9 +31,12 @@ import type {
   Studio,
   StudioCollection,
   StudioEntry,
+  StudioAccessInput,
   StudioInput,
   StudioMember,
   StudioRole,
+  StudioVisibility,
+  JoinPolicy,
 } from "./studio";
 
 interface StudioRow {
@@ -36,6 +45,8 @@ interface StudioRow {
   readonly title: string;
   readonly description: string;
   readonly archived_at: number | null;
+  readonly visibility: string;
+  readonly join_policy: string;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -66,11 +77,12 @@ interface EntryRow extends SketchWithOwnerRow {
   readonly entry_added_at: number;
   readonly entry_added_revision: string;
   readonly entry_kind: string;
+  readonly entry_exposed: number;
 }
 
 /** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
 const STUDIO_COLUMNS =
-  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.created_at, st.updated_at";
+  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
   "id, studio_id, title, description, position, deadline_at, draft, created_at, updated_at";
@@ -90,6 +102,9 @@ function toStudio(row: StudioRow): Studio {
     title: row.title,
     description: row.description,
     archivedAt: row.archived_at,
+    // CHECK 制約が値を縛っているので、ここでの絞り込みは型を合わせるためだけ。
+    visibility: row.visibility as StudioVisibility,
+    joinPolicy: row.join_policy as JoinPolicy,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -160,6 +175,9 @@ export async function createStudio(
       title: input.title,
       description: input.description,
       archivedAt: null,
+      // 作るときは既定 (所属者だけ・招待 URL だけ)。範囲はスタジオページで広げる。
+      visibility: "members",
+      joinPolicy: "invite",
       createdAt: now,
       updatedAt: now,
     },
@@ -254,6 +272,41 @@ export async function joinByInviteToken(
 }
 
 /**
+ * ページの「参加する」からメンバーとして参加する (ADR 0043 の決定 7)。参加後の立場を返し、
+ * 参加させられなければ null。
+ *
+ * 許す条件 (`access.ts` の `canJoinOpen` — unlisted かつ open で受付中) を INSERT の
+ * 条件に置く。主催が参加の仕方を invite に戻した直後に古い画面から押されても入れない。
+ * 既に所属していれば (主催も) 立場をそのまま返す — 招待 URL の参加と同じ。
+ */
+export async function joinOpenStudio(
+  db: D1Database,
+  studioId: string,
+  userId: number,
+  now: number
+): Promise<StudioRole | null> {
+  const [, result] = await db.batch<{ role: string }>([
+    db
+      .prepare(
+        `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
+           SELECT id, ?, 'member', ? FROM studios
+            WHERE id = ? AND visibility = 'unlisted' AND join_policy = 'open'
+              AND archived_at IS NULL
+         ON CONFLICT (studio_id, user_id) DO NOTHING`
+      )
+      .bind(userId, now, studioId),
+    db
+      .prepare(
+        `SELECT role FROM studio_members WHERE studio_id = ? AND user_id = ?`
+      )
+      .bind(studioId, userId),
+  ]);
+
+  const row = result?.results[0];
+  return row === undefined ? null : (row.role as StudioRole);
+}
+
+/**
  * 招待 URL を作り直す。旧 URL はその場で効かなくなる。主催でなければ null。
  *
  * 既に参加したメンバーはそのまま残る (URL が漏れたときに締め出すのは参加済みでない人)。
@@ -290,6 +343,31 @@ export async function updateStudio(
         WHERE id = ? AND ${IS_HOST}`
     )
     .bind(input.title, input.description, now, studioId, studioId, hostId)
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/**
+ * 見える範囲と参加の仕方を変える (ADR 0043 の決定 6・7)。主催でなければ何も起きず false。
+ *
+ * 2 つを 1 文で書く。open は unlisted のときだけという組の約束は、入力の検証
+ * (`parseStudioAccessInput`) と表の CHECK の両方で守る。範囲を広げても、出された
+ * 作品の `exposed` は書き換えない — members の間に出された限定公開の作品は外に出ない。
+ */
+export async function updateStudioAccess(
+  db: D1Database,
+  studioId: string,
+  hostId: number,
+  input: StudioAccessInput,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studios SET visibility = ?, join_policy = ?, updated_at = ?
+        WHERE id = ? AND ${IS_HOST}`
+    )
+    .bind(input.visibility, input.joinPolicy, now, studioId, studioId, hostId)
     .run();
 
   return result.meta.changes > 0;
@@ -483,6 +561,8 @@ export interface EntryContext {
   readonly studioArchivedAt: number | null;
   readonly collectionDraft: boolean;
   readonly deadlineAt: number | null;
+  /** 出し先のスタジオの見える範囲。出した作品が外から見えるかの案内に使う。 */
+  readonly visibility: StudioVisibility;
 }
 
 /** 出し先を引く。所属していなければ (コレクションが無いのと同じく) null。 */
@@ -493,7 +573,7 @@ export async function getEntryContext(
 ): Promise<EntryContext | null> {
   const row = await db
     .prepare(
-      `SELECT c.studio_id, m.role, st.archived_at, c.draft, c.deadline_at
+      `SELECT c.studio_id, m.role, st.archived_at, st.visibility, c.draft, c.deadline_at
          FROM studio_collections c
          JOIN studios st ON st.id = c.studio_id
          JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
@@ -504,6 +584,7 @@ export async function getEntryContext(
       studio_id: string;
       role: string;
       archived_at: number | null;
+      visibility: string;
       draft: number;
       deadline_at: number | null;
     }>();
@@ -515,6 +596,7 @@ export async function getEntryContext(
     studioArchivedAt: row.archived_at,
     collectionDraft: row.draft === 1,
     deadlineAt: row.deadline_at,
+    visibility: row.visibility as StudioVisibility,
   };
 }
 
@@ -534,6 +616,10 @@ export interface EntryInput {
  * 最後の線として、出す人が所属していること・受付を閉じていないこと・準備中の
  * コレクションなら主催であることを文の中で確かめる。
  *
+ * 出した時点でスタジオが members 以外だったか (`exposed` — `access.ts` の `entryExposure`) を
+ * **同じ文の中で**スタジオの今の範囲から決める。引いてから書く 2 手にすると、その間に主催が
+ * 範囲を変えたときに食い違う。出し直しでも記録し直す (ADR 0043 の決定 6)。
+ *
  * 出し直しは時刻と版の上書き (締切後の出し直しは締切後になる)。**種類が違う置き直しは
  * しない** — メンバーが出した作品を主催がピックとして置き直すと、出した記録 (時刻・
  * 締切後の印) がピックに化けて消えるため。種類が食い違えば false を返し、呼び出し側が断る。
@@ -546,8 +632,8 @@ export async function upsertEntry(
   const result = await db
     .prepare(
       `INSERT INTO studio_entries
-         (collection_id, sketch_id, added_by, added_at, added_revision, kind)
-       SELECT c.id, ?, ?, ?, ?, ?
+         (collection_id, sketch_id, added_by, added_at, added_revision, kind, exposed)
+       SELECT c.id, ?, ?, ?, ?, ?, st.visibility <> 'members'
          FROM studio_collections c
          JOIN studios st ON st.id = c.studio_id
          JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
@@ -556,7 +642,8 @@ export async function upsertEntry(
        ON CONFLICT (collection_id, sketch_id) DO UPDATE
           SET added_by = excluded.added_by,
               added_at = excluded.added_at,
-              added_revision = excluded.added_revision
+              added_revision = excluded.added_revision,
+              exposed = excluded.exposed
         WHERE studio_entries.kind = excluded.kind`
     )
     .bind(
@@ -622,41 +709,50 @@ export interface StudioPageCollection {
 /** スタジオページ (`/studios/[id]`) に要るものを一括で。 */
 export interface StudioPage {
   readonly studio: Studio;
-  readonly role: StudioRole;
-  /** 招待 URL の鍵。主催にだけ返し、メンバーには null。 */
+  /** 見ている人の立場。所属していない (未ログインも) なら null — unlisted のときだけ返る。 */
+  readonly role: StudioRole | null;
+  /** 招待 URL の鍵。主催にだけ返し、それ以外には null。 */
   readonly inviteToken: string | null;
-  /** 主催が先、その後は参加の古い順。 */
+  /**
+   * 主催が先、その後は参加の古い順。**非所属者には主催だけ**を返す — members の間に
+   * 参加した人の名前が、範囲を広げたことで外に出ないように (作品の `exposed` と同じ考え)。
+   */
   readonly members: readonly StudioMember[];
+  /** メンバー (主催を除く) の人数。非所属者にも人数だけは見せる。 */
+  readonly memberCount: number;
   /** その立場に見えるコレクションだけ (`visibleCollections`)。 */
   readonly collections: readonly StudioPageCollection[];
 }
 
 /**
- * スタジオページを読む。所属していなければ (未ログインも) null — 呼び出し側は 404 に倒す。
+ * スタジオページを読む。見られなければ null — 呼び出し側は 404 に倒す。
  *
- * 立場を確かめてから中身を読む。中身の 3 つの問い合わせは 1 度の `batch()` で送る。
- * 準備中のコレクションと、その中に出された作品は主催にしか返さない。削除した作品
- * (墓石 — ADR 0026) は一覧に出さない。
+ * 立場と見える範囲を確かめてから (`canViewStudio`) 中身を読む。members のスタジオは
+ * 所属者にだけ、unlisted のスタジオは誰にでも (未ログインにも) 返す。中身の 3 つの
+ * 問い合わせは 1 度の `batch()` で送る。準備中のコレクションとその中の作品は主催にしか、
+ * members の間に出された限定公開の作品は所属者にしか返さない (`isEntryVisible`)。
+ * 削除した作品 (墓石 — ADR 0026) は一覧に出さない。
  */
 export async function loadStudioPage(
   db: D1Database,
   studioId: string,
   viewerId: number | null
 ): Promise<StudioPage | null> {
-  if (viewerId === null) return null;
-
+  // 未ログインは user_id に当たらない値で引く (所属の行が無い = 非所属者)。
   const head = await db
     .prepare(
       `SELECT ${STUDIO_COLUMNS}, st.invite_token, m.role AS role
          FROM studios st
-         JOIN studio_members m ON m.studio_id = st.id AND m.user_id = ?
+         LEFT JOIN studio_members m ON m.studio_id = st.id AND m.user_id = ?
         WHERE st.id = ?`
     )
     .bind(viewerId, studioId)
-    .first<StudioRow & { invite_token: string; role: string }>();
+    .first<StudioRow & { invite_token: string; role: string | null }>();
 
   if (head === null) return null;
-  const role = head.role as StudioRole;
+  const role = head.role as StudioRole | null;
+  const studio = toStudio(head);
+  if (!canViewStudio(role, studio.visibility)) return null;
 
   const [members, collections, entries] = await db.batch<unknown>([
     db
@@ -683,7 +779,8 @@ export async function loadStudioPage(
                 e.added_by AS entry_added_by,
                 e.added_at AS entry_added_at,
                 e.added_revision AS entry_added_revision,
-                e.kind AS entry_kind
+                e.kind AS entry_kind,
+                e.exposed AS entry_exposed
            FROM studio_entries e
            JOIN studio_collections c ON c.id = e.collection_id
            JOIN sketches s ON s.id = e.sketch_id
@@ -696,6 +793,7 @@ export async function loadStudioPage(
 
   const visible = visibleCollections(
     role,
+    studio.visibility,
     ((collections?.results ?? []) as CollectionRow[]).map(toCollection)
   );
 
@@ -708,6 +806,10 @@ export async function loadStudioPage(
     // 見えないコレクションに出された作品はここで落とす (Map に枠が無い)。
     const list = byCollection.get(row.entry_collection_id);
     if (list === undefined) continue;
+    const sketch = toSketchWithOwner(row);
+    const exposed = row.entry_exposed === 1;
+    // members の間に出された限定公開の作品は、非所属者にはここで落とす。
+    if (!isEntryVisible(role, exposed, sketch.visibility)) continue;
     const kind = row.entry_kind as EntryKind;
     list.push({
       entry: {
@@ -717,8 +819,9 @@ export async function loadStudioPage(
         addedAt: row.entry_added_at,
         addedRevision: row.entry_added_revision,
         kind,
+        exposed,
       },
-      sketch: toSketchWithOwner(row),
+      sketch,
       afterDeadline:
         kind === "entry" &&
         isAfterDeadline(
@@ -728,11 +831,17 @@ export async function loadStudioPage(
     });
   }
 
+  const roster = ((members?.results ?? []) as MemberRow[]).map(toMember);
+
   return {
-    studio: toStudio(head),
+    studio,
     role,
     inviteToken: role === "host" ? head.invite_token : null,
-    members: ((members?.results ?? []) as MemberRow[]).map(toMember),
+    members:
+      role === null
+        ? roster.filter((member) => member.role === "host")
+        : roster,
+    memberCount: roster.filter((member) => member.role === "member").length,
     collections: visible.map((collection) => ({
       collection,
       entries: byCollection.get(collection.id) ?? [],

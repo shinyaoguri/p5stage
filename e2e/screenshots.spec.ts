@@ -204,6 +204,16 @@ const SHOTS = [
     caption:
       "エディタ — スケッチのメニュー (新規・開くはアカウントメニューからこちらへ #307)",
   },
+  {
+    file: "44-studio-access.png",
+    caption:
+      "スタジオページ (主催 — 見える範囲と参加の仕方。広げても、これまでの限定公開の作品は外から見えないままと示す #283)",
+  },
+  {
+    file: "45-studio-outsider.png",
+    caption:
+      "スタジオページ (URL を知る人 — 未ログイン。限定公開のまま出された作品は出ず、メンバーは人数だけ。誰でも参加できるので「ログインして参加する」#283)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -532,6 +542,43 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/34-studio-page.png`,
       fullPage: true,
     });
+
+    // 主催が見える範囲と参加の仕方の欄を開く (#283)。
+    const access = page.locator("#studio-access");
+    await access.locator("summary").click();
+    await access.locator("input[name='visibility'][value='unlisted']").check();
+    await access.locator("input[name='joinPolicy'][value='open']").check();
+    // 端へ寄せると固定のヘッダーが欄の上に写り込むので、画面の中ほどへ動かす。
+    await access.evaluate((element) =>
+      element.scrollIntoView({ block: "center" })
+    );
+    await settle(page);
+    await access.screenshot({ path: `${OUT}/44-studio-access.png` });
+
+    // 広げて保存し、未ログインの人の見え方を撮る。メンバーの作品は限定公開のまま
+    // members の間に出したので、外からは見えない。
+    page.once("dialog", (dialog) => void dialog.accept());
+    await access.getByRole("button", { name: "保存" }).click();
+    await expect(page.locator("#studio-visibility")).toHaveAttribute(
+      "data-visibility",
+      "unlisted"
+    );
+    const outsider = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: { width: 1280, height: 800 },
+    });
+    try {
+      const viewing = await outsider.newPage();
+      await viewing.goto(studioUrl);
+      await expect(viewing.locator("#join-login")).toBeVisible();
+      await settle(viewing);
+      await viewing.screenshot({
+        path: `${OUT}/45-studio-outsider.png`,
+        fullPage: true,
+      });
+    } finally {
+      await outsider.close();
+    }
   });
 
   test("閲覧数 @shots", async ({ page }) => {
