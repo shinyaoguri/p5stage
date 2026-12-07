@@ -22,10 +22,6 @@ interface Props {
   noindex?: boolean;
   canonical?: string;
   image?: string;
-  /** ヘッダーの検索欄の初期値。 */
-  searchQuery?: string;
-  /** ヘッダーの検索欄へ開いた直後に移るか。 */
-  searchAutofocus?: boolean;
   /**
    * フッターを出すか (既定は出す)。
    *
@@ -35,11 +31,11 @@ interface Props {
   footer?: boolean;
 }
 
-const { searchQuery, searchAutofocus, footer = true, ...base } = Astro.props;
+const { footer = true, ...base } = Astro.props;
 ---
 
 <BaseLayout {...base}>
-  <SiteHeader searchQuery={searchQuery} searchAutofocus={searchAutofocus} />
+  <SiteHeader />
   <div class="site-content">
     <slot />
   </div>

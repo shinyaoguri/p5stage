@@ -2,7 +2,7 @@
  * サイト共通のヘッダー (UI 刷新 U-1 / #163)。
  *
  * ここで確かめるのは 3 つ。一覧と作品ページの**どこからでも同じ道具に届く**こと
- * (戻る・探す・作る)、エディタには載らないこと、そしてログイン欄が**キャッシュに
+ * (戻る・見に行く・探す・作る)、エディタには載らないこと、そしてログイン欄が**キャッシュに
  * 載る HTML の外で**閲覧者ごとに描かれること — 未ログインなら同意を挟む
  * ログインの入口、ログイン中なら自分のページとログアウト。
  */
@@ -50,12 +50,14 @@ test.describe("サイト共通のヘッダー", () => {
       await expect(
         header.getByRole("link", { name: "作品を見る", exact: true })
       ).toHaveAttribute("href", "/explore");
-      await expect(header.getByRole("searchbox")).toBeVisible();
+      // 検索は虫眼鏡のリンクだけ。入力欄はヘッダーに置かない (#389)。
+      await expect(
+        header.getByRole("link", { name: "作品を検索" })
+      ).toHaveAttribute("href", "/search");
+      await expect(header.getByRole("searchbox")).toHaveCount(0);
       await expect(
         header.getByRole("link", { name: "スケッチを作る" })
       ).toHaveAttribute("href", "/edit");
-      // 検索欄はページに 1 つだけ (本文に残っていると id も役割も重なる)。
-      await expect(page.getByRole("searchbox")).toHaveCount(1);
     });
   }
 
@@ -78,69 +80,53 @@ test.describe("サイト共通のヘッダー", () => {
     ).toHaveAttribute("aria-current", "page");
   });
 
-  test("狭い画面では 2 段に折り返し、横にはみ出さない", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/explore");
-    // いちばん幅を取るのは、ログインのボタンが描かれた後。
-    await accountReady(page);
-
-    const header = siteHeader(page);
-    const overflow = await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth -
-        document.documentElement.clientWidth
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
-
-    // 1 段目はロゴと「作る」、2 段目は「作品を見る」と検索欄。
-    const top = async (name: "logo" | "create" | "explore" | "search") => {
-      const target = {
-        logo: header.getByRole("link", { name: "p5stage" }),
-        create: header.getByRole("link", { name: "スケッチを作る" }),
-        explore: header.getByRole("link", { name: "作品を見る", exact: true }),
-        search: header.getByRole("searchbox"),
-      }[name];
-      const box = await target.boundingBox();
-      if (box === null) throw new Error(`${name} が画面に出ていません`);
-      return box.y + box.height / 2;
-    };
-    const firstRow = await top("logo");
-    const secondRow = await top("search");
-    expect(secondRow).toBeGreaterThan(firstRow + 20);
-    expect(Math.abs((await top("create")) - firstRow)).toBeLessThan(12);
-    expect(Math.abs((await top("explore")) - secondRow)).toBeLessThan(12);
-  });
-
-  // 1 段のまま検索欄が細くなる帯を作らない (#231)。タブレットの縦持ち (768〜834px) は
-  // 2 段で検索欄を広く取り、1 段に戻すのは横に余裕のある幅から。
-  for (const { width, rows, minSearch } of [
-    { width: 820, rows: 2, minSearch: 400 },
-    { width: 1024, rows: 1, minSearch: 300 },
+  // 狭い画面は 2 段 (1 段目: ロゴと「作る」、2 段目: 「作品を見る」と虫眼鏡)。
+  // 検索欄を虫眼鏡に畳んだので (#389)、タブレット幅からは 1 段に収まる。
+  for (const { width, rows } of [
+    { width: 360, rows: 2 },
+    { width: 390, rows: 2 },
+    { width: 600, rows: 1 },
+    { width: 820, rows: 1 },
+    { width: 1024, rows: 1 },
   ]) {
-    test(`${width}px では ${rows} 段で、検索欄が ${minSearch}px 以上ある`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
+    test(`${width}px では ${rows} 段で、横にはみ出さない`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
       await page.goto("/explore");
       // いちばん幅を取るのは、ログインのボタンが描かれた後。
       await accountReady(page);
 
+      const overflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      );
+      expect(overflow).toBeLessThanOrEqual(0);
+
       const header = siteHeader(page);
-      const logo = await header
-        .getByRole("link", { name: "p5stage" })
-        .boundingBox();
-      const search = await header.getByRole("searchbox").boundingBox();
-      if (logo === null || search === null) {
-        throw new Error("ロゴか検索欄が画面に出ていません");
-      }
-      const middle = (box: { y: number; height: number }) =>
-        box.y + box.height / 2;
+      const middle = async (name: "logo" | "explore" | "search" | "create") => {
+        const target = {
+          logo: header.getByRole("link", { name: "p5stage" }),
+          explore: header.getByRole("link", {
+            name: "作品を見る",
+            exact: true,
+          }),
+          search: header.getByRole("link", { name: "作品を検索" }),
+          create: header.getByRole("link", { name: "スケッチを作る" }),
+        }[name];
+        const box = await target.boundingBox();
+        if (box === null) throw new Error(`${name} が画面に出ていません`);
+        return box.y + box.height / 2;
+      };
+      const firstRow = await middle("logo");
+      expect(Math.abs((await middle("create")) - firstRow)).toBeLessThan(12);
       if (rows === 1) {
-        expect(Math.abs(middle(search) - middle(logo))).toBeLessThan(12);
+        expect(Math.abs((await middle("explore")) - firstRow)).toBeLessThan(12);
+        expect(Math.abs((await middle("search")) - firstRow)).toBeLessThan(12);
       } else {
-        expect(middle(search)).toBeGreaterThan(middle(logo) + 20);
+        const secondRow = await middle("explore");
+        expect(secondRow).toBeGreaterThan(firstRow + 20);
+        expect(Math.abs((await middle("search")) - secondRow)).toBeLessThan(12);
       }
-      expect(search.width).toBeGreaterThanOrEqual(minSearch);
     });
   }
 
@@ -150,19 +136,26 @@ test.describe("サイト共通のヘッダー", () => {
     await expect(siteHeader(page)).toHaveCount(0);
   });
 
-  test("作品ページのヘッダーから検索できる", async ({ page }) => {
+  test("作品ページのヘッダーの虫眼鏡から検索できる", async ({ page }) => {
     await page.goto(SKETCH_PATH);
 
-    await siteHeader(page).getByRole("searchbox").fill("公開スケッチ");
-    await siteHeader(page).getByRole("button", { name: "検索" }).click();
+    await siteHeader(page).getByRole("link", { name: "作品を検索" }).click();
+
+    // 検索ページでは開いた直後に入力欄へ移っていて、そのまま打てる。
+    await expect(page).toHaveURL("/search");
+    await expect(
+      siteHeader(page).getByRole("link", { name: "作品を検索" })
+    ).toHaveAttribute("aria-current", "page");
+    const box = page.getByRole("searchbox");
+    await expect(box).toBeFocused();
+    await box.fill("公開スケッチ");
+    await page.getByRole("button", { name: "検索" }).click();
 
     await expect(page).toHaveURL(
       `/search?q=${encodeURIComponent("公開スケッチ")}`
     );
-    // 打った語はヘッダーの検索欄に残る。
-    await expect(siteHeader(page).getByRole("searchbox")).toHaveValue(
-      "公開スケッチ"
-    );
+    // 打った語は検索ページの入力欄に残る。
+    await expect(page.getByRole("searchbox")).toHaveValue("公開スケッチ");
     await expect(page.getByRole("link", { name: PUBLIC_TITLE })).toBeVisible();
   });
 
