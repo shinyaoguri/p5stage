@@ -69,16 +69,15 @@ test.describe("エディタ画面の余白", () => {
     await openEditor(page);
     const wide = await editorPadding(page);
 
-    // 段階 1 の時点で操作系の配置は変えない。動くのは余白だけ。
     await page.setViewportSize({ width: 600, height: 800 });
     await expect.poll(() => editorPadding(page)).toBeLessThan(wide);
 
+    // 狭い画面ではタブを 3 段目へ回し (#332)、ホームの右ではなくホームと同じ縦線から
+    // 始める。エディタ・ホーム・タブの左端が同じ余白で揃う。
     const narrow = await editorPadding(page);
     expect(await leftEdge(page, "#editor")).toBe(narrow);
     expect(await leftEdge(page, "#home-link")).toBe(narrow);
-    expect(await leftEdge(page, "#file-tabs")).toBe(
-      await expectedTabsLeft(page, narrow)
-    );
+    expect(await leftEdge(page, "#file-tabs")).toBe(narrow);
   });
 });
 

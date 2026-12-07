@@ -8,12 +8,14 @@
  * ドラッグが書き換える。
  *
  * 上端の帯 (`--split-header`) には、操作列・ファイルタブ・作品の名前が重ね表示の
- * ときの配置のまま収まる。高さは edit.astro の `#editor` の上の余白と同じ。
+ * ときの配置のまま収まる。高さは edit.astro の `#editor` の上の余白と同じ
+ * (どちらも `--editor-top`)。
  */
 
 :root {
   --split-ratio: 0.5;
-  --split-header: 2.75rem;
+  /* 上端の帯の高さ。狭い画面で 3 段に積むと一緒に伸びる (editor-chrome.css)。 */
+  --split-header: var(--editor-top);
 }
 
 html[data-layout="split"] #stage {
