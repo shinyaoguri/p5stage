@@ -92,6 +92,64 @@ export function canManageStudio(role: StudioRole | null): boolean {
   return role === "host";
 }
 
+/** 主催を足す (`promote`)・外す (`demote`) 操作 (#271)。 */
+export type HostChange = "promote" | "demote";
+
+/** 主催の変更の判定に要る、ある人のスタジオでの立場。 */
+export interface StudioPerson {
+  readonly userId: number;
+  /** 所属していなければ null。 */
+  readonly role: StudioRole | null;
+  /** スタジオの作成者 (`studios.owner_id`) か。 */
+  readonly isOwner: boolean;
+}
+
+/**
+ * `actor` が `target` の主催の立場を変えられるか (#271 の決めたこと)。
+ *
+ * - **主催にする** (`promote`) のは作成者だけ。対象はメンバー。主催用の招待 URL は無く、
+ *   共同主催はメンバーからの昇格でだけ迎える
+ * - **主催から外す** (`demote`) のは作成者か、対象の本人 (降りる)。対象は作成者でない主催。
+ *   作成者は誰からも (自分からも) 外されない
+ * - 外しても降りても所属は残り、メンバーに戻る
+ *
+ * ストアの `changeHostRole` は同じ規則を SQL の条件に持つ (判定と書き込みの間に
+ * 立場が変わっても、書き込みの側で断る)。
+ */
+export function canChangeHost(
+  change: HostChange,
+  actor: StudioPerson,
+  target: StudioPerson
+): boolean {
+  if (actor.role === null || target.role === null) return false;
+  if (change === "promote") {
+    return actor.isOwner && actor.role === "host" && target.role === "member";
+  }
+  if (target.role !== "host" || target.isOwner) return false;
+  return (
+    (actor.isOwner && actor.role === "host") || actor.userId === target.userId
+  );
+}
+
+/** 名簿の行に出す、主催の立場を変えるボタン。 */
+export type HostAction = "promote" | "remove" | "stepDown";
+
+/**
+ * 見ている人 (`viewer`) に、名簿の `member` の行で出すボタン。
+ * 外すのが本人なら「主催を降りる」、作成者なら「主催から外す」。
+ */
+export function hostActions(
+  viewer: StudioPerson | null,
+  member: StudioPerson
+): HostAction[] {
+  if (viewer === null) return [];
+  if (canChangeHost("promote", viewer, member)) return ["promote"];
+  if (canChangeHost("demote", viewer, member)) {
+    return [viewer.userId === member.userId ? "stepDown" : "remove"];
+  }
+  return [];
+}
+
 /** 作品を出せるかの判定に要る、出し先の状態。 */
 export interface EntryTarget {
   readonly studioArchivedAt: number | null;

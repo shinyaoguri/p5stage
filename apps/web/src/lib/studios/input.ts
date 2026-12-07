@@ -9,6 +9,7 @@
 import { SKETCH_PARAM } from "../sketches/content";
 import { isLicense, type License } from "../sketches/license";
 import { isSketchId } from "../sketches/id";
+import type { HostChange } from "./access";
 import {
   JOIN_POLICIES,
   STUDIO_VISIBILITIES,
@@ -117,6 +118,27 @@ export function parseStudioDefaultLicense(body: unknown): License | null {
     throw new StudioInputError("既定のライセンスの指定が不正です");
   }
   return value;
+}
+
+/**
+ * 主催の立場の変更の本文を読む (#271)。`role` が `host` なら主催にする、
+ * `member` なら主催から外す (降りるのも同じ — 誰がするかで決まる)。
+ */
+export function parseHostChange(body: unknown): HostChange {
+  const role = asObject(body).role;
+  if (role === "host") return "promote";
+  if (role === "member") return "demote";
+  throw new StudioInputError("役割は host か member で指定してください");
+}
+
+/**
+ * URL の利用者 ID を読む。正の整数 (先頭の 0 なし・安全な整数の範囲) だけ。
+ * 読めなければ null — 呼び出し側は 404 に倒す。
+ */
+export function parseMemberUserId(value: string | undefined): number | null {
+  if (value === undefined || !/^[1-9][0-9]{0,15}$/.test(value)) return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) ? id : null;
 }
 
 /** 説明の値。改行を残す (ADR 0035 の決定 6)。 */
