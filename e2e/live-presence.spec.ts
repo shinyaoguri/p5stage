@@ -391,6 +391,14 @@ test.describe("ライブの印 (エディタ・一覧のカード・作品ペー
       "aria-label",
       /^ライブ/
     );
+    // 並びは 保存状態 │ ライブ │ 表示モード (#314)。印は保存の右・表示モードの左。
+    const save = await page.locator("#save").boundingBox();
+    const mark = await editorBroadcastMark(page).boundingBox();
+    const viewMode = await page.locator("#view-mode-controls").boundingBox();
+    if (save === null || mark === null || viewMode === null)
+      throw new Error("保存・ライブの印・表示モードのどれかが描かれていません");
+    expect(mark.x).toBeGreaterThan(save.x + save.width);
+    expect(viewMode.x).toBeGreaterThan(mark.x + mark.width);
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
 
     const anonymous = await anonymousContext(browser);

@@ -53,6 +53,12 @@
   --toolbar-btn-size: 28px;
   --toolbar-icon-size: 16px;
   --toolbar-gap: 8px;
+  /*
+   * 操作列の群の間に足す余白 (#314)。群の中の隙間 (`--toolbar-gap`) に足して、群の間は
+   * その倍に見える。線は引かない (投影されている画面の隅に要素を増やさない)。狭い画面で
+   * `--toolbar-gap` を詰めると一緒に詰まる。
+   */
+  --toolbar-group-gap: var(--toolbar-gap);
 
   /*
    * 右端から出入りするドロワーの幅 (設定 #41 の 4 / アセット 3-4)。
