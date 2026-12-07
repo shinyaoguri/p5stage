@@ -71,6 +71,11 @@ const SHOTS = [
     file: "02-editor-top.png",
     caption: "上端の帯を拡大 (タブ・作品の名前・保存・操作列)",
   },
+  {
+    file: "64-editor-top-narrow.png",
+    caption:
+      "エディタの上端 (375 — 1 段目: ホーム │ 操作列、2 段目: 実行・作品名、3 段目: ファイルタブを全幅に #332)",
+  },
   { file: "03-account-menu.png", caption: "アカウントメニュー" },
   { file: "04-settings.png", caption: "設定ドロワー" },
   {
@@ -1081,6 +1086,20 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#license-prompt-action")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/41-license-prompt.png` });
+  });
+
+  test("エディタの上端 (狭い画面) @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await openEditor(page);
+    await addFile(page, "helper.js");
+    await fileTab(page, "sketch.js").click();
+    await setProjectName(page, "tidal-glow-z2w");
+    await settle(page);
+    // 3 段とエディタの書き出しまで (#332)。
+    await page.screenshot({
+      path: `${OUT}/64-editor-top-narrow.png`,
+      clip: { x: 0, y: 0, width: 375, height: 160 },
+    });
   });
 
   test("操作モード @shots", async ({ page }) => {

@@ -88,6 +88,57 @@ test.describe("ファイルタブ", () => {
     }
   });
 
+  test("狭い画面では上端を 3 段に積み、タブは全幅に並んで何とも重ならない (#332)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await openEditor(page);
+
+    const box = async (selector: string) => {
+      const found = await page.locator(selector).boundingBox();
+      if (found === null) throw new Error(`${selector} が描かれていません`);
+      return found;
+    };
+    const overlaps = (
+      a: { x: number; y: number; width: number; height: number },
+      b: { x: number; y: number; width: number; height: number }
+    ) =>
+      a.x < b.x + b.width &&
+      b.x < a.x + a.width &&
+      a.y < b.y + b.height &&
+      b.y < a.y + a.height;
+
+    const home = await box("#home-link");
+    const firstButton = await box(".chrome .toolbar-btn:visible >> nth=0");
+    const bar = await box("#project-bar");
+    const tabs = await box("#file-tabs");
+    const editor = await box("#editor");
+
+    // 1 段目: ホームと操作列。2 段目: 作品名の欄。3 段目: タブ。
+    expect(bar.y).toBeGreaterThanOrEqual(firstButton.y + firstButton.height);
+    expect(tabs.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+    expect(editor.y).toBeGreaterThanOrEqual(tabs.y + tabs.height);
+    // タブはホームと同じ縦線から始まり、ほぼ全幅を使える。
+    expect(Math.round(tabs.x)).toBe(Math.round(home.x));
+    const chrome = page.locator(".chrome .toolbar-btn:visible");
+    for (const button of await chrome.all()) {
+      const b = await button.boundingBox();
+      if (b === null) continue;
+      expect(overlaps(b, bar)).toBe(false);
+      expect(overlaps(b, tabs)).toBe(false);
+    }
+
+    // 狭い幅でもタブで切り替えられ、増やせる。
+    await addFile(page, "extra.js");
+    await fileTab(page, "index.html").click();
+    await expect(fileTab(page, "index.html")).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    const grown = await box("#file-tabs");
+    expect(grown.width).toBeGreaterThan(200);
+  });
+
   test("使えない名前は理由が出て、入力はそのまま直せる", async ({ page }) => {
     await openEditor(page);
 

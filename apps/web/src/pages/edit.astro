@@ -1591,7 +1591,7 @@ const presencePingMs = presenceTiming(
   #editor {
     position: absolute;
     z-index: 10;
-    inset: max(2.75rem, var(--editor-padding))
+    inset: max(var(--editor-top), var(--editor-padding))
       max(0.5rem, var(--editor-padding)) max(0.5rem, var(--editor-padding));
   }
 
@@ -1611,7 +1611,7 @@ const presencePingMs = presenceTiming(
   #frozen-host {
     position: absolute;
     z-index: 22;
-    top: 3rem;
+    top: calc(var(--editor-top) + 0.25rem);
     left: 50%;
     width: min(40rem, calc(100% - 1rem));
     transform: translateX(-50%);
@@ -1690,10 +1690,11 @@ const presencePingMs = presenceTiming(
     );
     left: var(--file-tabs-left);
     /* 右上の操作列に譲る幅。左のリンクぶんを差し引き、揃えた縦線を保ったまま
-       操作列と重ならないところで止める。常時出るのは 5 つ (保存・編集と操作の
-       切り替え 2 つ・全画面・アカウント) で、条件付きの 4 つ (警告・下書きの印・
-       ライブの印・リアクションの受け付け — #206) が出ても 19.75rem に収まる
-       (28px × 9 + 間隔 8px × 8 = 316px)。
+       操作列と重ならないところで止める。常時出るのは 6 つ (保存・表示モードの
+       3 択 #312・全画面・アカウント) で、19.75rem (316px) に収まる。条件付きの
+       4 つ (警告・下書きの印・ライブの印・リアクションの受け付け — #206) まで
+       出るとはみ出すが、はみ出した分は操作列がタブの上に重なるだけで、押せる面は
+       タブの側にある (z-index)。狭い画面ではタブを 3 段目へ回す (下の media query)。
 
        中央の実行ボタン・作品名の欄 (#project-bar) にも譲る (#310)。欄はタブより上
        (z-index 22) にあり、越えた分のタブは押せなくなる。欄の左端 (画面の半分から
@@ -1707,6 +1708,30 @@ const presencePingMs = presenceTiming(
           var(--file-tabs-left)
       )
     );
+  }
+
+  /*
+   * 狭い画面では上端を 3 段に積む (#332)。1 段に左のタブ・中央の欄・右の操作列が
+   * 並ぶ余地が無い (375px ではタブに 15px ほどしか残らず、中央の欄と操作列も
+   * 70px ほど重なる)。
+   *
+   * - 1 段目: ホーム │ 操作列。ライブの印や警告で操作列が伸びても、ぶつかる相手が無い
+   * - 2 段目: 実行・作品名・メニュー (中央のまま — #41 の 3)
+   * - 3 段目: ファイルタブ。ホームと同じ縦線から全幅に並べる (作品のファイルは数本なので
+   *   並び切り、1 タップで切り替えられる)
+   *
+   * エディタの上の余白は `--editor-top` (editor-chrome.css) が 3 段分に伸ばす。
+   */
+  @media (max-width: 600px) {
+    #project-bar {
+      top: 2.5rem;
+    }
+
+    #file-tabs {
+      --file-tabs-left: max(0.5rem, var(--editor-padding));
+      top: 4.375rem;
+      max-width: calc(100% - 2 * var(--file-tabs-left));
+    }
   }
 
   /* 届いたリアクション (#206)。右端、コンソールの見出しより上から積む。操作列・
