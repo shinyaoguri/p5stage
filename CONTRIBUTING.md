@@ -66,6 +66,12 @@ squash merge を使うため、**PR のタイトルがそのまま main のコ�
 タイトルも同じ形式で書いてください (CI が形式を検査します)。Issue を閉じる `Closes #N` は
 **コミットではなく PR 本文**に書いてください (squash ではコミット側の記述が GitHub に届きません)。
 
+**変更は Issue から始めます。** PR は必ず Issue を閉じる形で出してください。対応する Issue が
+無ければ先に起票します。CI の `ci-gate` が、PR がこのリポジトリの Issue を閉じるか (GitHub が
+`Closes #N` を紐づけとして認識しているか) を検査します。Issue を閉じない例外 PR だけ、作成と同時に
+`no-issue` ラベルを付けてください。CI の完了後に本文やラベルを直したときは CI を再実行します
+([ADR 0054](docs/decisions/0054-pull-requests-close-issues.md))。
+
 PR 本文には目的・変更点・確認方法を書いてください。画面の見た目や動きの証跡は CI の
 `e2e` ジョブが撮って PR にコメントします (静止画と、動きはアニメーション WebP)。
 撮る場面は `e2e/screenshots.spec.ts` が宣言しているので、見た目や動きが変わる変更では
