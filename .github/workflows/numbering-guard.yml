@@ -1,0 +1,52 @@
+# main に ADR・D1 マイグレーションが入るたびに、開いている PR が足すファイルの番号が
+# 新しい main と重なっていないかを確かめ、重なった PR の auto-merge を外してコメントする
+# (#378 / ADR 0061)。
+#
+# PR の CI はその時点の main と合わせた形で走るので、並行する PR が同じ「次の番号」を取ると
+# 両方 green になり、auto-merge で両方入ってしまう。番号の重なりは git の衝突にならないので
+# GitHub も止めない。重なりが生まれるのは main に番号付きのファイルが増えたときだけなので、
+# paths で絞る。
+#
+# required check にはしない (required は ci-gate 1 本。docs/development.md「マージ運用」)。
+# 重なりを見つけてもこのワークフローは落ちない。処置 (auto-merge を外す・コメント) が仕事。
+name: Numbering guard
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/decisions/**"
+      - "apps/web/migrations/**"
+  workflow_dispatch:
+
+# main が続けて進んでも、取り消さず順に突き合わせる (後の実行が古い main を見ないように)。
+concurrency:
+  group: numbering-guard
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  # auto-merge を外す・コメントする
+  pull-requests: write
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            scripts
+            docs/decisions
+            apps/web/migrations
+          sparse-checkout-cone-mode: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: 開いている PR の番号を main と突き合わせる
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-pr-numbering.mjs "$GITHUB_REPOSITORY"

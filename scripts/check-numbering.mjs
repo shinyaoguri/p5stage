@@ -16,9 +16,12 @@
 //
 // 防げる範囲: PR の CI は `refs/pull/N/merge` (main と合わせた形) で走るので、
 // 片方が先にマージされていれば、後の PR の CI がここで落ちる。main への push でも走る。
-// **両方の PR が同時に開いていて、互いの CI が相手をマージする前に green になり、
-// そのまま両方マージされた場合は防げない** (各 PR の検査時点では重なっていないため)。
-// そのときは main への push の CI がここで落ちるので、後から番号を振り直す。
+// 両方の PR が同時に開いていて、互いの CI が相手をマージする前に green になる場合は、
+// 各 PR の検査時点では重なっていないのでここでは防げない。その場合は
+// `check-pr-numbering.mjs` (numbering-guard ワークフロー) が、main に番号付きの
+// ファイルが入った時点で開いている PR を突き合わせ、重なった PR の auto-merge を外す
+// (#378 / ADR 0061)。それもすり抜けたときは、main への push の CI がここで落ちる
+// (deploy も止まる) ので、後から番号を振り直す。
 //
 // 使い方: node scripts/check-numbering.mjs [リポジトリのルート]
 // (省略時はこのスクリプトの 1 つ上。テストは一時ディレクトリを渡す)
@@ -28,17 +31,17 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** 検査するディレクトリ (ルートからの相対パス)。 */
-const TARGETS = ["docs/decisions", "apps/web/migrations"];
+export const TARGETS = ["docs/decisions", "apps/web/migrations"];
 
 /** ファイル名先頭の 4 桁の番号。`NNNN-` か `NNNN_` の形だけを番号とみなす。 */
-const NUMBERED = /^(\d{4})[-_]/;
+export const NUMBERED = /^(\d{4})[-_]/;
 
 /**
  * 同じ番号を持つファイルを集める。
  * @param {string[]} names ファイル名の一覧
  * @returns {Map<string, string[]>} 2 つ以上のファイルが重なった番号 → ファイル名
  */
-function findDuplicates(names) {
+export function findDuplicates(names) {
   /** @type {Map<string, string[]>} */
   const byNumber = new Map();
   for (const name of names) {
@@ -50,29 +53,36 @@ function findDuplicates(names) {
   return new Map([...byNumber].filter(([, files]) => files.length > 1));
 }
 
-const root = resolve(
-  process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), "..")
-);
-let failed = false;
+function main() {
+  const root = resolve(
+    process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), "..")
+  );
+  let failed = false;
 
-for (const dir of TARGETS) {
-  const names = readdirSync(join(root, dir), { withFileTypes: true })
-    .filter((e) => e.isFile())
-    .map((e) => e.name)
-    .sort();
-  const dups = findDuplicates(names);
-  if (dups.size === 0) {
-    console.log(`OK: ${dir} の番号に重なりは無い`);
-    continue;
+  for (const dir of TARGETS) {
+    const names = readdirSync(join(root, dir), { withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => e.name)
+      .sort();
+    const dups = findDuplicates(names);
+    if (dups.size === 0) {
+      console.log(`OK: ${dir} の番号に重なりは無い`);
+      continue;
+    }
+    failed = true;
+    for (const [n, files] of dups) {
+      console.error(`NG: ${dir} で番号 ${n} が重なっている`);
+      for (const f of files) console.error(`    ${f}`);
+    }
   }
-  failed = true;
-  for (const [n, files] of dups) {
-    console.error(`NG: ${dir} で番号 ${n} が重なっている`);
-    for (const f of files) console.error(`    ${f}`);
+
+  if (failed) {
+    console.error("番号を振り直し、参照 (「ADR NNNN」など) も合わせて直すこと");
+    process.exit(1);
   }
 }
 
-if (failed) {
-  console.error("番号を振り直し、参照 (「ADR NNNN」など) も合わせて直すこと");
-  process.exit(1);
+// `check-pr-numbering.mjs` が findDuplicates を import するので、直接起動されたときだけ走る。
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  main();
 }
