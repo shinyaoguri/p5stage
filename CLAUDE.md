@@ -29,6 +29,8 @@ Cloudflare がプレビュー URL を発行しないため (ADR 0017 の申し�
 - エディタ機能は `~/Repos/canvastage` (ローカルリポジトリ) を参考にする。ただしあちらは
   same-origin iframe / 単一パッケージ / Pages Functions が前提で、設計が違う箇所は移植ではなく作り替えになる
 - `worker-configuration.d.ts` は `wrangler types` の生成物。コミットしない・手で編集しない
-- 設計判断 (技術選定・アーキテクチャ・運用方針) は `docs/decisions/` の ADR に残す
+- 設計判断 (技術選定・アーキテクチャ・運用方針) は `docs/decisions/` の ADR に残す。新しい ADR には
+  「関係する ADR」の節を書く (同じ論点の既存 ADR を `npm run adr:related -- <語>...` で探し、決定ごとに
+  矛盾しない / 覆す (理由) を書く。書き方は ADR 0000 の追記。CI の `check:adr` が節の有無を見る)
 - コミットメッセージと PR 本文に Claude のセッション URL (`Claude-Session:` 行・claude.ai/code の
   セッションへのリンク) を入れない。`Co-Authored-By: Claude …` の行は入れてよい
