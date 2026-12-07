@@ -320,6 +320,11 @@ const SHOTS = [
     caption:
       "雛形からの派生の系譜 (主催だけ — 所属者の派生を孫まで入れ子で並べ、コレクションに出した作品に印 #276)",
   },
+  {
+    file: "56-editor-submit.png",
+    caption:
+      "エディタの「スタジオへ出す」(保存前の作品 — 公開範囲とライセンスを選んで保存してから出す。出し先はスタジオごと #277)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -1137,6 +1142,40 @@ test.describe("画面の証跡 @shots", () => {
     await page.locator("main").screenshot({
       path: `${OUT}/55-studio-lineage.png`,
     });
+  });
+
+  test("エディタからスタジオへ出す @shots", async ({ page, browser }) => {
+    // 使い捨てのメンバーが、まだ保存していない作品をエディタから出そうとする (#277)。
+    const id = await createStudioAsHost(page, { title: "後期 演習" });
+    await addCollection(page, {
+      title: "第 5 回 色を混ぜる",
+      deadline: "2099-01-20T23:59",
+    });
+    await addCollection(page, { title: "自由制作" });
+    const invite = await inviteUrl(page);
+
+    const context = await memberContext(browser, freshLogin());
+    try {
+      const member = await context.newPage();
+      await member.setViewportSize({ width: 1280, height: 800 });
+      await joinAsMember(member, id, invite);
+      await openEditor(member);
+      await typeIntoEditor(
+        member,
+        "function setup(){ createCanvas(400,400); } function draw(){ background(240, 200, 120); }"
+      );
+      await setProjectName(member, "色の重なり");
+      await openWorkMenu(member);
+      await member.locator("#studio-submit").click();
+      const dialog = member.locator("#studio-submit-dialog");
+      await expect(
+        dialog.locator("input[name='collection']:checked")
+      ).toBeAttached();
+      await settle(member);
+      await dialog.screenshot({ path: `${OUT}/56-editor-submit.png` });
+    } finally {
+      await context.close();
+    }
   });
 
   test("スタジオの既定のライセンス @shots", async ({ page }) => {

@@ -205,7 +205,11 @@ const presencePingMs = presenceTiming(
     DeleteSketchError,
   } from "../scripts/sketch/delete-sketch";
   import { FrozenBanner } from "../scripts/sketch/frozen-banner";
-  import { LICENSES, licenseShortName } from "../lib/sketches/license";
+  import {
+    LICENSES,
+    licenseShortName,
+    type License,
+  } from "../lib/sketches/license";
   import {
     LICENSE_PROMPT,
     LICENSE_PROMPT_ACTION,
@@ -229,6 +233,7 @@ const presencePingMs = presenceTiming(
     SketchInfoPanel,
   } from "../scripts/sketch/sketch-info-panel";
   import { WorkMenu } from "../scripts/sketch/work-menu";
+  import { StudioSubmitDialog } from "../scripts/studios/submit-dialog";
   import { MotionUploader } from "../scripts/sketch/motion-uploader";
   import { ThumbnailUploader } from "../scripts/sketch/thumbnail-uploader";
   import { TitleSaver } from "../scripts/sketch/title-saver";
@@ -680,6 +685,48 @@ const presencePingMs = presenceTiming(
       },
     });
 
+    /*
+     * ライセンスを変える (#289 / ADR 0044)。Gist の `LICENSE` も書き換える口なので、
+     * 保存と同じく利用規約への同意が要ることがある。断られたら同意を尋ねて一度だけ
+     * やり直す (取り込み・派生と同じ段取り — `retryAfterTerms`)。
+     *
+     * 作品の情報のダイアログと、スタジオへ出すダイアログ (#277) の両方から呼ぶ。
+     * 失敗なら理由を返す。
+     */
+    const applyLicenseChange = async (
+      license: License
+    ): Promise<string | LicenseState> => {
+      const current = saver.state.sketchId;
+      if (current === null) return "ライセンスは保存した作品で選べます";
+      if (saver.frozen) return FROZEN_MESSAGE;
+      const result = await saveLicenseAfterTerms(
+        current,
+        license,
+        confirmTerms
+      );
+      if (!result.ok) return result.message;
+      // LICENSE を書いた分だけ Gist の版が進む。下書きの版を据え置くと、次に開いたときに
+      // 「古い版の上の下書き」と見なされてしまう (#168)。保存していない変更があれば
+      // 下書きを新しい版で書き直す (無ければ下書きはもう消えている)。
+      if (result.revision !== null) {
+        draftBase = result.revision;
+        if (saver.hasUnsentChanges) saveDraft();
+      }
+      // 応答の範囲が読めなければ今までの範囲のまま (次に開き直せば正しい範囲が来る)。
+      // p5stage の LICENSE を書いたので、作者自身のライセンスのファイルはもう無い。
+      const next: LicenseState = {
+        license: result.license,
+        options: result.options ?? licenseState?.options ?? [result.license],
+        authorLicenseFile: false,
+      };
+      licenseState = next;
+      showToast(
+        `ライセンスを ${licenseShortName(result.license)} にしました`,
+        "success"
+      );
+      return next;
+    };
+
     /**
      * 作品の情報 (説明とタグ — Phase 5 / #85)。説明は作品ページと検索に、付けた
      * タグは `/tags/<tag>` に効く。名前は画面上部の入力欄が持つので、ここには無い。
@@ -694,42 +741,7 @@ const presencePingMs = presenceTiming(
         if (saver.frozen) return FROZEN_MESSAGE;
         return await saveSketchInfo(current, info);
       },
-      /*
-       * ライセンスを変える (#289 / ADR 0044)。Gist の `LICENSE` も書き換える口なので、
-       * 保存と同じく利用規約への同意が要ることがある。断られたら同意を尋ねて一度だけ
-       * やり直す (取り込み・派生と同じ段取り — `retryAfterTerms`)。
-       */
-      onSaveLicense: async (license) => {
-        const current = saver.state.sketchId;
-        if (current === null) return "ライセンスは保存した作品で選べます";
-        if (saver.frozen) return FROZEN_MESSAGE;
-        const result = await saveLicenseAfterTerms(
-          current,
-          license,
-          confirmTerms
-        );
-        if (!result.ok) return result.message;
-        // LICENSE を書いた分だけ Gist の版が進む。下書きの版を据え置くと、次に開いたときに
-        // 「古い版の上の下書き」と見なされてしまう (#168)。保存していない変更があれば
-        // 下書きを新しい版で書き直す (無ければ下書きはもう消えている)。
-        if (result.revision !== null) {
-          draftBase = result.revision;
-          if (saver.hasUnsentChanges) saveDraft();
-        }
-        // 応答の範囲が読めなければ今までの範囲のまま (次に開き直せば正しい範囲が来る)。
-        // p5stage の LICENSE を書いたので、作者自身のライセンスのファイルはもう無い。
-        const next: LicenseState = {
-          license: result.license,
-          options: result.options ?? licenseState?.options ?? [result.license],
-          authorLicenseFile: false,
-        };
-        licenseState = next;
-        showToast(
-          `ライセンスを ${licenseShortName(result.license)} にしました`,
-          "success"
-        );
-        return next;
-      },
+      onSaveLicense: (license) => applyLicenseChange(license),
       // 保存前の作品は、保存したときに設定の既定を受け取る。開いた時点の値を引く。
       getDefaultLicense: () => settings.defaultLicense,
     });
@@ -1475,6 +1487,81 @@ const presencePingMs = presenceTiming(
     workMenu.addItem(infoPanel.menuItem);
     workMenu.addItem(assetsPanel.menuItem);
     workMenu.addItem(visibilityItem);
+
+    /*
+     * スタジオへ出す (#277 / ADR 0059)。書いている最中の作品を、所属するスタジオの
+     * コレクションへ出す。**保存してから出す** — 保存していない変更は保存し、保存前の作品は
+     * ダイアログで公開範囲とライセンスを選んで作ってから出す。ログインしている間だけ出す。
+     */
+    const submitDialog = new StudioSubmitDialog({
+      getSketch: () => ({
+        sketchId: saver.state.sketchId,
+        hasUnsavedChanges:
+          saver.hasUnsentChanges || saver.state.status !== "saved",
+        frozen: saver.frozen,
+        visibility: publicity.visibility,
+        license: licenseState,
+      }),
+      getDefaults: () => ({
+        visibility: settings.defaultVisibility,
+        license: settings.defaultLicense,
+      }),
+      save: async (first) => {
+        // 保存の往復の間に書き換えた分は、着地の後にもう一度送られる (`#again`)。
+        // 送り終えるまで何度か待ち、出すのは保存し終えた版にする。
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          await saver.saveNow(
+            saver.state.sketchId === null
+              ? { title: projectBar.name, ...first }
+              : null
+          );
+          const state = saver.state;
+          if (state.status === "frozen") {
+            return { ok: false, message: FROZEN_MESSAGE };
+          }
+          if (state.status === "error") {
+            return {
+              ok: false,
+              message: state.message ?? "保存できませんでした",
+            };
+          }
+          if (
+            state.status === "saved" &&
+            state.sketchId !== null &&
+            !saver.hasUnsentChanges
+          ) {
+            return { ok: true, sketchId: state.sketchId };
+          }
+        }
+        return {
+          ok: false,
+          message: "保存が終わりませんでした。もう一度押してください",
+        };
+      },
+      changeLicense: async (license) => {
+        const result = await applyLicenseChange(license);
+        if (typeof result === "string") return result;
+        setLicenseState(result);
+        return null;
+      },
+      onSubmitted: (message, studioUrl) =>
+        showToast(message, "success", {
+          label: "スタジオを開く",
+          id: "studio-submit-open",
+          onClick: () => window.open(studioUrl, "_blank", "noopener"),
+        }),
+    });
+    const submitItem = makeMenuItem({
+      id: "studio-submit",
+      icon: "studio",
+      label: "スタジオへ出す",
+      onClick: () => submitDialog.open(),
+    });
+    submitItem.hidden = true;
+    workMenu.addItem(submitItem);
+    accountPanel?.onViewerChange((login) => {
+      submitItem.hidden = login === null;
+    });
     workMenu.addSeparator();
     for (const item of savePanel.menuItems) workMenu.addItem(item);
 

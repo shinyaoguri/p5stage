@@ -1,0 +1,180 @@
+/**
+ * エディタから作品を出すときの、出し先の候補 (#277 / ADR 0059)。
+ *
+ * D1 にも DOM にも触らない純関数。候補の行 (所属するスタジオの、受付中のコレクション) は
+ * ストアの `listSubmitTargets` が引き、ここは「その作品をそこへ出しているか」と並べ方を
+ * 決める。
+ *
+ * 出した版は固定で、出し直しは明示の操作にする (#277 の決定 2)。出した後に保存し直したら
+ * `stale` として示し、「出し直す」で版を進める。
+ */
+
+import type { License } from "../sketches/license";
+
+import { isAfterDeadline } from "./access";
+import type { EntryKind, StudioRole, StudioVisibility } from "./studio";
+
+/** その作品がコレクションに置かれている行。無ければ null。 */
+export interface ExistingEntry {
+  readonly kind: EntryKind;
+  readonly addedRevision: string;
+  readonly addedAt: number;
+}
+
+/** 出し先の候補 1 件 (コレクション 1 つ)。ストアが返す形。 */
+export interface SubmitTargetRow {
+  readonly studioId: string;
+  readonly studioTitle: string;
+  readonly studioVisibility: StudioVisibility;
+  readonly studioLicense: License | null;
+  readonly role: StudioRole;
+  /** スタジオに参加した時刻。スタジオの並び (新しい順) に使う。 */
+  readonly joinedAt: number;
+  readonly collectionId: string;
+  readonly collectionTitle: string;
+  readonly position: number;
+  readonly deadlineAt: number | null;
+  readonly draft: boolean;
+  readonly hostsOnly: boolean;
+  readonly existing: ExistingEntry | null;
+}
+
+/**
+ * その作品とコレクションの関係。
+ *
+ * - `none` まだ出していない
+ * - `submitted` 出していて、出した版が今の版
+ * - `stale` 出しているが、出した版より新しい保存がある (出し直せる)
+ * - `conflict` 別の種類で置かれている (主催が置いたピックを、メンバーが出し直すなど)。
+ *   API は種類の違う置き直しを 409 で断るので、選ばせない
+ */
+export type SubmitTargetState = "none" | "submitted" | "stale" | "conflict";
+
+/**
+ * その立場で出すと何として置かれるか。`canAddEntry` と同じ規則 (主催は自分の作品でも
+ * ピックになる)。
+ */
+export function submitKind(role: StudioRole): EntryKind {
+  return role === "host" ? "pick" : "entry";
+}
+
+/**
+ * 作品の今の版 (`currentRevision`。保存前なら null) から、コレクションとの関係を決める。
+ *
+ * 保存前の作品は行を持たないので、行があって版が無いことは起きない。起きたら
+ * 「出している」とだけ言う (新しいかどうかは比べられない)。
+ */
+export function submitTargetState(
+  role: StudioRole,
+  existing: ExistingEntry | null,
+  currentRevision: string | null
+): SubmitTargetState {
+  if (existing === null) return "none";
+  if (existing.kind !== submitKind(role)) return "conflict";
+  if (currentRevision === null || existing.addedRevision === currentRevision) {
+    return "submitted";
+  }
+  return "stale";
+}
+
+/**
+ * 送る操作。押せなければ null (今の版を出している・種類が違う)。
+ *
+ * `hasUnsavedChanges` はエディタに保存していない変更があるか。あれば出す前に保存して
+ * 版が進むので、今の版を出していても出し直せる (#277 の決定 1)。
+ */
+export function submitAction(
+  state: SubmitTargetState,
+  hasUnsavedChanges: boolean
+): "submit" | "resubmit" | null {
+  switch (state) {
+    case "none":
+      return "submit";
+    case "stale":
+      return "resubmit";
+    case "submitted":
+      return hasUnsavedChanges ? "resubmit" : null;
+    case "conflict":
+      return null;
+  }
+}
+
+/** 画面に並べるコレクション 1 つ。 */
+export interface SubmitTarget {
+  readonly id: string;
+  readonly title: string;
+  readonly deadlineAt: number | null;
+  /** 今出すと締切後になるか。締切ちょうどは間に合った扱い (`isAfterDeadline`)。 */
+  readonly pastDeadline: boolean;
+  readonly draft: boolean;
+  readonly hostsOnly: boolean;
+  readonly state: SubmitTargetState;
+  /** 出した時刻 (出していれば)。 */
+  readonly addedAt: number | null;
+}
+
+/** 画面に並べるスタジオ 1 つ。 */
+export interface SubmitTargetStudio {
+  readonly id: string;
+  readonly title: string;
+  readonly visibility: StudioVisibility;
+  readonly defaultLicense: License | null;
+  readonly role: StudioRole;
+  /** 出すと何として置かれるか。主催ならピック。 */
+  readonly kind: EntryKind;
+  readonly collections: readonly SubmitTarget[];
+}
+
+/**
+ * 候補の行を、スタジオごとにまとめる。
+ *
+ * スタジオは参加した新しい順 (同時刻は ID の大きい順。`/studios` の並びと同じ)、
+ * コレクションはスタジオの中の並び順。
+ */
+export function groupSubmitTargets(
+  rows: readonly SubmitTargetRow[],
+  currentRevision: string | null,
+  now: number
+): SubmitTargetStudio[] {
+  const studios = new Map<
+    string,
+    { head: SubmitTargetRow; rows: SubmitTargetRow[] }
+  >();
+  for (const row of rows) {
+    const group = studios.get(row.studioId);
+    if (group === undefined)
+      studios.set(row.studioId, { head: row, rows: [row] });
+    else group.rows.push(row);
+  }
+
+  return [...studios.values()]
+    .sort(
+      (a, b) =>
+        b.head.joinedAt - a.head.joinedAt ||
+        (a.head.studioId < b.head.studioId ? 1 : -1)
+    )
+    .map(({ head, rows: group }) => ({
+      id: head.studioId,
+      title: head.studioTitle,
+      visibility: head.studioVisibility,
+      defaultLicense: head.studioLicense,
+      role: head.role,
+      kind: submitKind(head.role),
+      collections: [...group]
+        .sort(
+          (a, b) =>
+            a.position - b.position ||
+            (a.collectionId < b.collectionId ? -1 : 1)
+        )
+        .map((row) => ({
+          id: row.collectionId,
+          title: row.collectionTitle,
+          deadlineAt: row.deadlineAt,
+          pastDeadline: isAfterDeadline(now, row.deadlineAt),
+          draft: row.draft,
+          hostsOnly: row.hostsOnly,
+          state: submitTargetState(row.role, row.existing, currentRevision),
+          addedAt: row.existing?.addedAt ?? null,
+        })),
+    }));
+}
