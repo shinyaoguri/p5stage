@@ -79,7 +79,7 @@ env の `TERMS_VERSION` / `PRIVACY_VERSION` があれば、コードの定数よ
 | `PUT /api/sketches/[id]/files` | 作品を保存する |
 | `POST /api/sketches/[id]/fork` | 派生を作る |
 | `POST /api/sketches/adopt` | 既存の Gist を取り込む |
-| `POST /api/classes/[id]/collections/[cid]/submissions` | スタジオへ作品を出す |
+| `POST /api/studios/[id]/collections/[cid]/entries` | スタジオへ作品を出す |
 
 止めないもの: 閲覧・実行、いいね、作品の情報の変更 (`PATCH` — 名前・説明・タグ・
 公開範囲)、アセットとサムネイルの書き込み、作品の削除、スタジオの作成・参加、ライブ。

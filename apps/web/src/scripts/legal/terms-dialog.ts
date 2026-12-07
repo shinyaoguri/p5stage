@@ -50,7 +50,7 @@ function ask(version: string): Promise<boolean> {
     const note = document.createElement("p");
     note.className = "app-note";
     note.textContent =
-      "作品を保存・派生・提出するには、p5stage の利用規約に同意してください。保存した作品は、見られる人が p5stage 上で表示・実行し、派生を作れるようになります (p5stage の外での再利用は含みません)。";
+      "作品を保存・派生したり、スタジオに出したりするには、p5stage の利用規約に同意してください。保存した作品は、見られる人が p5stage 上で表示・実行し、派生を作れるようになります (p5stage の外での再利用は含みません)。";
 
     const links = document.createElement("p");
     links.className = "terms-dialog-links";
