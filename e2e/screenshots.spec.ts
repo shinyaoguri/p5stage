@@ -38,8 +38,10 @@ import {
   openSettings,
   openSketchInfo,
   openWorkMenu,
+  saveAgain,
   saveNewSketch,
   setProjectName,
+  typeIntoEditor,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 import {
@@ -290,6 +292,16 @@ const SHOTS = [
     file: "51-studio-markdown.png",
     caption:
       "スタジオページ (Markdown で書いた説明 — 見出し・リスト・リンク・コード。生の HTML は文字のまま #274)",
+  },
+  {
+    file: "52-studio-progress.png",
+    caption:
+      "コレクションの進み具合 (主催だけ — メンバーごとの版の時系列。出した版・出した後の保存の印と締切の線 #275)",
+  },
+  {
+    file: "53-studio-diff.png",
+    caption:
+      "出した版と最新の差分 (主催だけ — サーバで組んだ行の差分。足した行・消した行を + / - で示す #275)",
   },
 ] as const;
 
@@ -966,6 +978,61 @@ test.describe("画面の証跡 @shots", () => {
         width: Math.max(top.width, bottom.width) + 24,
         height: bottom.y + bottom.height - top.y + 24,
       },
+    });
+  });
+
+  test("コレクションの進み具合と版の差分 @shots", async ({ page, browser }) => {
+    // メンバーが作品を出した後に 2 回保存し直し、主催が進み具合と差分を見る (#275)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const id = await createStudioAsHost(page, { title: "後期 演習" });
+    await addCollection(page, {
+      title: "第 3 回 波を描く",
+      deadline: "2099-04-17T23:59",
+    });
+    const invite = await inviteUrl(page);
+    const steps = [
+      "function setup(){ createCanvas(400,400); } function draw(){ background(240); }",
+      "function setup(){ createCanvas(400,400); } function draw(){ background(240); for (let x = 0; x < width; x += 10) { circle(x, 200 + sin(x * 0.05) * 50, 8); } }",
+      "function setup(){ createCanvas(400,400); noStroke(); } function draw(){ background(20); for (let x = 0; x < width; x += 10) { circle(x, 200 + sin(x * 0.05 + frameCount * 0.05) * 80, 8); } }",
+    ];
+
+    const context = await memberContext(browser);
+    try {
+      const editor = await context.newPage();
+      await joinAsMember(editor, id, invite);
+      await openEditor(editor);
+      await typeIntoEditor(editor, steps[0] ?? "");
+      const sketchId = await saveNewSketch(editor, "波の習作", "unlisted");
+      const studio = await context.newPage();
+      await studio.goto(`/studios/${id}`);
+      await addOwn(studio, "第 3 回 波を描く", {
+        id: sketchId,
+        title: "波の習作",
+      });
+      for (const code of steps.slice(1)) {
+        await typeIntoEditor(editor, code);
+        await saveAgain(editor);
+      }
+    } finally {
+      await context.close();
+    }
+
+    await page.goto(`/studios/${id}`);
+    await formsReady(page);
+    await collection(page, "第 3 回 波を描く")
+      .locator("[data-progress-link]")
+      .click();
+    await expect(page.locator("li[data-revision]")).toHaveCount(3);
+    await settle(page);
+    await page.locator("main").screenshot({
+      path: `${OUT}/52-studio-progress.png`,
+    });
+
+    await page.locator("[data-submitted-diff]").click();
+    await expect(page.locator("[data-sketch-diff]")).toBeVisible();
+    await settle(page);
+    await page.locator("main").screenshot({
+      path: `${OUT}/53-studio-diff.png`,
     });
   });
 

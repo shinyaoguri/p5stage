@@ -14,6 +14,32 @@ export function studioPath(studioId: string): string {
   return `${STUDIOS_PATH}/${encodeURIComponent(studioId)}`;
 }
 
+/** コレクションの進み具合。主催だけ (#275 / ADR 0057)。 */
+export function studioProgressPath(
+  studioId: string,
+  collectionId: string
+): string {
+  return `${studioPath(studioId)}/collections/${encodeURIComponent(collectionId)}/progress`;
+}
+
+/** 出された作品の 2 つの版の差分。主催だけ (#275 / ADR 0057)。 */
+export function studioDiffPath(
+  studioId: string,
+  collectionId: string,
+  diff: {
+    readonly sketchId: string;
+    readonly from: string;
+    readonly to: string;
+  }
+): string {
+  const query = new URLSearchParams({
+    sketch: diff.sketchId,
+    from: diff.from,
+    to: diff.to,
+  });
+  return `${studioPath(studioId)}/collections/${encodeURIComponent(collectionId)}/diff?${query.toString()}`;
+}
+
 /** 招待ページ。鍵を知っている人がメンバーとして参加する入口 (ADR 0043 の決定 1)。 */
 export function studioJoinPath(studioId: string, inviteToken: string): string {
   return `${studioPath(studioId)}/join/${encodeURIComponent(inviteToken)}`;

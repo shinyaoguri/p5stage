@@ -18,6 +18,7 @@ import {
   toSketchWithOwner,
 } from "../sketches/store";
 import { isLicense, type License } from "../sketches/license";
+import type { RevisionEntry } from "../sketches/revision-log";
 import type { SketchWithOwner } from "../sketches/sketch";
 import {
   canViewStudio,
@@ -1087,5 +1088,146 @@ export async function loadStudioPage(
       collection,
       entries: byCollection.get(collection.id) ?? [],
     })),
+  };
+}
+
+/** 進み具合に並べる作品の数。作品ごとに版の一覧を引くので、問い合わせの数に上限を置く。 */
+export const PROGRESS_ENTRY_LIMIT = 100;
+
+/** 進み具合の 1 行 (出された作品 1 つ)。 */
+export interface ProgressEntry {
+  readonly entry: StudioEntry;
+  readonly sketch: SketchWithOwner;
+  /** 出した人の login。 */
+  readonly addedByLogin: string;
+  /** 新しい順。並べる数より 1 つ多く引く (いちばん古い行の直前の版のため)。 */
+  readonly revisions: readonly RevisionEntry[];
+}
+
+/** コレクションの進み具合 (#275 / ADR 0057)。主催だけが読む。 */
+export interface CollectionProgress {
+  readonly studio: Studio;
+  readonly collection: StudioCollection;
+  /** 出した人の login の順、同じ人の中では出した古い順。 */
+  readonly entries: readonly ProgressEntry[];
+  /** `PROGRESS_ENTRY_LIMIT` を超えたので、先頭の分だけを返した。 */
+  readonly truncated: boolean;
+}
+
+/**
+ * コレクションの進み具合を読む。主催でなければ null — 呼び出し側は 404 に倒す。
+ *
+ * 並べるのは `kind = 'entry'` の行 (メンバーが出した作品) だけ。ピックは主催自身が
+ * 置くものなので並べない。削除した作品 (墓石) も並べない。`sketchId` を渡すと、
+ * その作品の行だけを返す (差分のページが、作品がこのコレクションに出されたものかを
+ * 確かめるのに使う)。主催かは SQL の条件でも確かめる (`IS_HOST`)。
+ */
+export async function loadCollectionProgress(
+  db: D1Database,
+  studioId: string,
+  collectionId: string,
+  viewerId: number,
+  options: {
+    readonly sketchId?: string;
+    /** 作品ごとに引く版の数。0 なら版を引かない。 */
+    readonly revisionLimit: number;
+  }
+): Promise<CollectionProgress | null> {
+  const head = await db
+    .prepare(
+      `SELECT ${STUDIO_COLUMNS} FROM studios st WHERE st.id = ? AND ${IS_HOST}`
+    )
+    .bind(studioId, studioId, viewerId)
+    .first<StudioRow>();
+  if (head === null) return null;
+
+  const collectionRow = await db
+    .prepare(
+      `SELECT ${COLLECTION_COLUMNS} FROM studio_collections
+        WHERE id = ? AND studio_id = ?`
+    )
+    .bind(collectionId, studioId)
+    .first<CollectionRow>();
+  if (collectionRow === null) return null;
+
+  const sketchFilter =
+    options.sketchId === undefined ? "" : "AND e.sketch_id = ?";
+  const { results } = await db
+    .prepare(
+      `SELECT ${SKETCH_COLUMNS},
+              u.login AS owner_login, u.avatar_url AS owner_avatar_url,
+              e.collection_id AS entry_collection_id,
+              e.added_by AS entry_added_by,
+              e.added_at AS entry_added_at,
+              e.added_revision AS entry_added_revision,
+              e.kind AS entry_kind,
+              e.exposed AS entry_exposed,
+              e.hide_code AS entry_hide_code,
+              adder.login AS entry_added_by_login
+         FROM studio_entries e
+         JOIN sketches s ON s.id = e.sketch_id
+         JOIN users u ON u.id = s.owner_id
+         JOIN users adder ON adder.id = e.added_by
+        WHERE e.collection_id = ? AND e.kind = 'entry' AND s.deleted_at IS NULL
+              ${sketchFilter}
+        ORDER BY adder.login COLLATE NOCASE, e.added_at, e.sketch_id
+        LIMIT ?`
+    )
+    .bind(
+      collectionId,
+      ...(options.sketchId === undefined ? [] : [options.sketchId]),
+      PROGRESS_ENTRY_LIMIT + 1
+    )
+    .all<EntryRow & { entry_added_by_login: string }>();
+
+  const rows = results.slice(0, PROGRESS_ENTRY_LIMIT);
+  // 作品ごとの版の一覧は 1 度の batch() で引く。Gist の無い作品は版も無い。
+  const withGist =
+    options.revisionLimit === 0
+      ? []
+      : rows.filter((row) => row.gist_id !== null);
+  const revisionResults =
+    withGist.length === 0
+      ? []
+      : await db.batch<{ revision: string; created_at: number }>(
+          withGist.map((row) =>
+            db
+              .prepare(
+                `SELECT revision, created_at FROM gist_revisions
+                  WHERE gist_id = ? ORDER BY created_at DESC LIMIT ?`
+              )
+              .bind(row.gist_id, options.revisionLimit)
+          )
+        );
+  const revisionsByGist = new Map<string, RevisionEntry[]>(
+    withGist.map((row, index) => [
+      row.gist_id ?? "",
+      (revisionResults[index]?.results ?? []).map((revision) => ({
+        revision: revision.revision,
+        createdAt: revision.created_at,
+      })),
+    ])
+  );
+
+  return {
+    studio: toStudio(head),
+    collection: toCollection(collectionRow),
+    entries: rows.map((row) => ({
+      entry: {
+        collectionId: row.entry_collection_id,
+        sketchId: row.id,
+        addedBy: row.entry_added_by,
+        addedAt: row.entry_added_at,
+        addedRevision: row.entry_added_revision,
+        kind: row.entry_kind as EntryKind,
+        exposed: row.entry_exposed === 1,
+        hideCode: row.entry_hide_code === 1,
+      },
+      sketch: toSketchWithOwner(row),
+      addedByLogin: row.entry_added_by_login,
+      revisions:
+        row.gist_id === null ? [] : (revisionsByGist.get(row.gist_id) ?? []),
+    })),
+    truncated: results.length > PROGRESS_ENTRY_LIMIT,
   };
 }

@@ -1,0 +1,400 @@
+---
+/**
+ * コレクションの進み具合 (#275 / ADR 0057)。**主催だけ**。
+ *
+ * 出された作品の版を、メンバーごとに時系列 (古い順) で並べる。締切の線と、出した版・
+ * 締切後・出した後の保存の印を付け、各版から作品ページの過去版 (`?rev=`) と、直前の版
+ * との差分へ飛べる。並べるのはこのコレクションに出された作品だけで、ピックは並べない。
+ *
+ * 主催でなければ (未ログイン・メンバー・非所属者・別のスタジオの ID) 404 を返す。
+ * 「見つからない」と「権限が無い」を区別しない (ADR 0035 の決定 3)。応答は
+ * 共有キャッシュに載せない (`private, no-store`)。
+ *
+ * 版の時刻は p5stage が写しを持った時刻 (ADR 0016)。出した版の印は最後に出した版に
+ * だけ付く (`studio_entries` は出し直しで上書きされる)。
+ */
+import { env } from "cloudflare:workers";
+
+import LocalTime from "../../../../../components/LocalTime.astro";
+import SiteLayout from "../../../../../layouts/SiteLayout.astro";
+import {
+  sketchPath,
+  sketchRevisionPath,
+  userPath,
+} from "../../../../../lib/sketches/content";
+import { isAfterDeadline } from "../../../../../lib/studios/access";
+import { isStudioId } from "../../../../../lib/studios/id";
+import {
+  STUDIOS_PATH,
+  studioDiffPath,
+  studioPath,
+} from "../../../../../lib/studios/paths";
+import {
+  PROGRESS_REVISION_LIMIT,
+  progressTimeline,
+  type ProgressTimeline,
+} from "../../../../../lib/studios/progress";
+import {
+  loadCollectionProgress,
+  PROGRESS_ENTRY_LIMIT,
+  type ProgressEntry,
+} from "../../../../../lib/studios/store";
+import { currentSession } from "../../../../../lib/session/context";
+
+export const prerender = false;
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const notFound = (): Response =>
+  new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+
+const id = Astro.params.id ?? "";
+const cid = Astro.params.cid ?? "";
+// 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。
+if (!isStudioId(id) || !isStudioId(cid)) return notFound();
+
+const session = await currentSession(Astro.request, Date.now());
+if (session === null) return notFound();
+
+// いちばん古い行にも直前の版を添えたいので、並べる数より 1 つ多く引く。
+const progress = await loadCollectionProgress(
+  env.DB,
+  id,
+  cid,
+  session.user.id,
+  { revisionLimit: PROGRESS_REVISION_LIMIT + 1 }
+);
+if (progress === null) return notFound();
+
+const { studio, collection } = progress;
+const deadlineAt = collection.deadlineAt;
+
+interface Row {
+  readonly item: ProgressEntry;
+  readonly timeline: ProgressTimeline;
+}
+
+/** 出した人ごとにまとめる。ストアが出した人の順に並べて返す。 */
+const groups: { login: string; rows: Row[] }[] = [];
+for (const item of progress.entries) {
+  const row: Row = {
+    item,
+    timeline: progressTimeline(item.revisions, item.entry, deadlineAt),
+  };
+  const last = groups.at(-1);
+  if (last !== undefined && last.login === item.addedByLogin) {
+    last.rows.push(row);
+  } else {
+    groups.push({ login: item.addedByLogin, rows: [row] });
+  }
+}
+
+const shortRevision = (revision: string): string => revision.slice(0, 7);
+const diffHref = (sketchId: string, from: string, to: string): string =>
+  studioDiffPath(studio.id, collection.id, { sketchId, from, to });
+---
+
+<SiteLayout
+  title={`${collection.title} の進み具合 | ${studio.title} | p5stage`}
+  noindex={true}
+>
+  <main data-progress>
+    <p class="breadcrumb">
+      <a href={STUDIOS_PATH}>スタジオ</a>
+      <span aria-hidden="true">/</span>
+      <a href={studioPath(studio.id)}>{studio.title}</a>
+    </p>
+    <h1>{collection.title} の進み具合</h1>
+    <p class="meta">
+      {deadlineAt === null ? (
+        <span>締切なし</span>
+      ) : (
+        <span>
+          締切 <LocalTime value={deadlineAt} />
+        </span>
+      )}
+      <span>出された作品 {progress.entries.length} 件</span>
+      <span>主催だけが見ています</span>
+    </p>
+    <p class="note">
+      版は p5stage
+      が保存を受け取った時刻の順に並びます。「出した版」の印は、最後に出した版にだけ付きます。差分は
+      p5stage が写しを持っている版どうしで出せます。
+    </p>
+    {progress.truncated && (
+      <p class="note">
+        出された作品が多いので、先頭の {PROGRESS_ENTRY_LIMIT}{" "}
+        件だけを並べています。
+      </p>
+    )}
+
+    {groups.length === 0 ? (
+      <p class="empty">まだ作品が出されていません。</p>
+    ) : (
+      groups.map((group) => (
+        <section class="member" data-progress-member={group.login}>
+          <h2>
+            <a href={userPath(group.login)}>@{group.login}</a>
+          </h2>
+          {group.rows.map(({ item, timeline }) => {
+            const { entry, sketch } = item;
+            const late = isAfterDeadline(entry.addedAt, deadlineAt);
+            const deadlineLine = deadlineAt !== null && (
+              <li class="deadline-line" data-deadline-line>
+                <span>
+                  締切 <LocalTime value={deadlineAt} />
+                </span>
+              </li>
+            );
+            return (
+              <article class="sketch" data-progress-sketch={sketch.id}>
+                <h3>
+                  <a href={sketchPath(sketch.ownerLogin, sketch.id)}>
+                    {sketch.title}
+                  </a>
+                </h3>
+                <p class="sketch-meta">
+                  <span>
+                    出した日時 <LocalTime value={entry.addedAt} />
+                  </span>
+                  {late && <span class="mark mark-late">締切後</span>}
+                  <span>
+                    出した版{" "}
+                    <a
+                      href={sketchRevisionPath(
+                        sketch.ownerLogin,
+                        sketch.id,
+                        entry.addedRevision
+                      )}
+                    >
+                      <code>{shortRevision(entry.addedRevision)}</code>
+                    </a>
+                  </span>
+                  {timeline.latest !== null &&
+                    timeline.latest !== entry.addedRevision && (
+                      <a
+                        href={diffHref(
+                          sketch.id,
+                          entry.addedRevision,
+                          timeline.latest
+                        )}
+                        data-submitted-diff
+                      >
+                        出した版と最新の差分
+                      </a>
+                    )}
+                </p>
+                {timeline.revisions.length === 0 ? (
+                  <p class="empty">p5stage に版の記録がありません。</p>
+                ) : (
+                  <>
+                    {timeline.truncated && (
+                      <p class="note">
+                        新しい {PROGRESS_REVISION_LIMIT}{" "}
+                        個の版だけを並べています。
+                      </p>
+                    )}
+                    {!timeline.submittedShown && (
+                      <p class="note">
+                        出した版は、この一覧より古いか、p5stage
+                        に記録がありません。
+                      </p>
+                    )}
+                    <ol class="timeline">
+                      {timeline.revisions.map((revision, index) => (
+                        <>
+                          {index === timeline.deadlineIndex && deadlineLine}
+                          <li
+                            class="revision"
+                            data-revision={revision.revision}
+                          >
+                            <a
+                              href={sketchRevisionPath(
+                                sketch.ownerLogin,
+                                sketch.id,
+                                revision.revision
+                              )}
+                            >
+                              <code>{shortRevision(revision.revision)}</code>
+                            </a>
+                            <LocalTime value={revision.createdAt} />
+                            {revision.submitted && (
+                              <span class="mark mark-submitted">出した版</span>
+                            )}
+                            {revision.afterSubmit && (
+                              <span class="mark">出した後の保存</span>
+                            )}
+                            {revision.afterDeadline && (
+                              <span class="mark mark-late">締切後</span>
+                            )}
+                            {revision.previous !== null && (
+                              <a
+                                class="diff-link"
+                                href={diffHref(
+                                  sketch.id,
+                                  revision.previous,
+                                  revision.revision
+                                )}
+                                data-previous-diff
+                              >
+                                直前との差分
+                              </a>
+                            )}
+                          </li>
+                        </>
+                      ))}
+                      {timeline.deadlineIndex === timeline.revisions.length &&
+                        deadlineLine}
+                    </ol>
+                  </>
+                )}
+              </article>
+            );
+          })}
+        </section>
+      ))
+    )}
+  </main>
+</SiteLayout>
+
+<style>
+  main {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  .breadcrumb {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0 0 0.5rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .breadcrumb a {
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    overflow-wrap: anywhere;
+  }
+
+  h2 {
+    margin: 0 0 0.75rem;
+    font-size: 1.0625rem;
+  }
+
+  h2 a {
+    color: inherit;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+  }
+
+  .meta,
+  .sketch-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    align-items: center;
+    margin: 0.25rem 0 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .sketch-meta a,
+  .diff-link {
+    color: inherit;
+  }
+
+  .sketch-meta a:hover,
+  .diff-link:hover,
+  .revision a:hover {
+    color: var(--accent);
+  }
+
+  .note,
+  .empty {
+    margin: 0.75rem 0 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .member {
+    margin-top: 2rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
+  }
+
+  .sketch + .sketch {
+    margin-top: 1.5rem;
+  }
+
+  .timeline {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0.75rem 0 0;
+    padding: 0 0 0 1rem;
+    border-left: 2px solid color-mix(in srgb, var(--muted) 30%, transparent);
+    list-style: none;
+    font-size: 0.875rem;
+  }
+
+  .revision {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: center;
+  }
+
+  .revision a {
+    color: inherit;
+  }
+
+  .deadline-line {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0.25rem 0;
+    color: var(--accent);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  .deadline-line::after {
+    flex: 1;
+    border-top: 2px dashed currentcolor;
+    content: "";
+  }
+
+  /* 印。色だけに頼らず文字で言う。 */
+  .mark {
+    display: inline-block;
+    padding: 0 0.375rem;
+    border: 1px solid currentcolor;
+    border-radius: 0.25rem;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .mark-submitted {
+    color: inherit;
+  }
+
+  .mark-late {
+    color: var(--accent);
+  }
+</style>
