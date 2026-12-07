@@ -1,9 +1,10 @@
 /**
- * スタジオの編集と、招待 URL の作り直し (#207 / #282 / #283、ADR 0035・0043)。主催だけ。
+ * スタジオの編集と、招待 URL の作り直し (#207 / #282 / #283 / #291、ADR 0035・0043・0044)。主催だけ。
  *
  * 本文に `regenerateInvite: true` があれば招待の鍵を作り直す (古い URL はその場で
  * 効かなくなる)。タイトルなどの項目があれば書き換える。`visibility` / `joinPolicy`
  * があれば見える範囲と参加の仕方を変える (2 つは組で送る — `parseStudioAccessInput`)。
+ * `defaultLicense` があれば既定のライセンスを変える (null は勧めない)。
  * どれを 1 度に送ってもよい。
  *
  * 主催でなければ「無い」と同じ 404 を返す。区別すると、非所属者がスタジオの存在を
@@ -17,13 +18,16 @@ import { isStudioId } from "../../../lib/studios/id";
 import {
   StudioInputError,
   parseStudioAccessInput,
+  parseStudioDefaultLicense,
   parseStudioInput,
 } from "../../../lib/studios/input";
 import {
   regenerateInviteToken,
   updateStudio,
   updateStudioAccess,
+  updateStudioDefaultLicense,
 } from "../../../lib/studios/store";
+import type { License } from "../../../lib/sketches/license";
 import type {
   StudioAccessInput,
   StudioInput,
@@ -73,16 +77,19 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
   const regenerate = record.regenerateInvite === true;
   const edits = STUDIO_FIELDS.some((field) => field in record);
   const accessEdits = ACCESS_FIELDS.some((field) => field in record);
-  if (!regenerate && !edits && !accessEdits) {
+  const licenseEdit = "defaultLicense" in record;
+  if (!regenerate && !edits && !accessEdits && !licenseEdit) {
     return jsonError(400, "invalid_input", "変更する項目がありません");
   }
 
   // 書き始める前にすべて読み切る。一部だけ書いてから断ると、半端な状態が残る。
   let input: StudioInput | null = null;
   let access: StudioAccessInput | null = null;
+  let defaultLicense: License | null = null;
   try {
     if (edits) input = parseStudioInput(record);
     if (accessEdits) access = parseStudioAccessInput(record);
+    if (licenseEdit) defaultLicense = parseStudioDefaultLicense(record);
   } catch (error) {
     if (error instanceof StudioInputError) {
       return jsonError(400, "invalid_input", error.message);
@@ -109,6 +116,17 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
       id,
       auth.session.user.id,
       access,
+      now
+    );
+    if (!updated) return notFound();
+  }
+
+  if (licenseEdit) {
+    const updated = await updateStudioDefaultLicense(
+      env.DB,
+      id,
+      auth.session.user.id,
+      defaultLicense,
       now
     );
     if (!updated) return notFound();

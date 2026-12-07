@@ -226,6 +226,11 @@ const SHOTS = [
     caption:
       "スタジオページ (URL を知る人 — 未ログイン。限定公開のまま出された作品は出ず、メンバーは人数だけ。誰でも参加できるので「ログインして参加する」#283)",
   },
+  {
+    file: "46-studio-license.png",
+    caption:
+      "スタジオページ — 既定のライセンスと違う作品を出すときの知らせ (既定に変えるかは作者が選ぶ。変えずに出してもよい #291)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -726,6 +731,45 @@ test.describe("画面の証跡 @shots", () => {
     } finally {
       await outsider.close();
     }
+  });
+
+  test("スタジオの既定のライセンス @shots", async ({ page }) => {
+    // 主催が既定を CC BY 4.0 にしたスタジオへ、CC BY-SA 4.0 の自分の作品を出そうとする (#291)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    const sketchId = await saveNewSketch(page, "波の習作", "public");
+    await page.goto("/studios");
+    const form = page.locator("#studio-create-form");
+    await form.getByLabel("タイトル").fill("週末ワークショップ");
+    await form.getByRole("button", { name: "作る" }).click();
+    await expect(page.locator("#studio-invite")).toBeVisible();
+
+    const edit = page.locator("#studio-edit");
+    await edit.locator("summary").click();
+    await edit.getByLabel("既定のライセンス (任意)").selectOption("CC-BY-4.0");
+    await edit.getByRole("button", { name: "保存" }).click();
+    await expect(page.locator("#studio-license")).toContainText("CC BY 4.0");
+
+    const create = page.locator("#collection-create");
+    await create.locator("summary").click();
+    await create.getByLabel("タイトル").fill("成果発表");
+    await create.getByRole("button", { name: "足す" }).click();
+    const target = page
+      .locator("[data-collection]")
+      .filter({ hasText: "成果発表" });
+    await expect(target).toBeVisible();
+
+    await target.locator("[data-entry-panel] summary").click();
+    await target.getByLabel("出す作品").selectOption(sketchId);
+    await expect(target.locator("[data-license-advice]")).toContainText(
+      "変えずに出してもかまいません"
+    );
+    await target.evaluate((element) =>
+      element.scrollIntoView({ block: "center" })
+    );
+    await settle(page);
+    await target.screenshot({ path: `${OUT}/46-studio-license.png` });
   });
 
   test("閲覧数 @shots", async ({ page }) => {

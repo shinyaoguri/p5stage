@@ -1,6 +1,6 @@
 /**
- * スタジオ (#207 / #282 / #283) の画面の操作。作成・編集・見える範囲と参加の仕方・
- * 招待 URL の作り直しとコピー・参加。
+ * スタジオ (#207 / #282 / #283 / #291) の画面の操作。作成・編集・見える範囲と参加の仕方・
+ * 招待 URL の作り直しとコピー・参加・作品を出すときの既定のライセンスの知らせ。
  *
  * どれも同一オリジンの JSON API を叩くだけ (出どころの検査は API 側 — ADR 0008)。
  * 結果は画面の中の文で知らせる (`[data-form-status]`)。トーストにしないのは、
@@ -11,7 +11,17 @@ import {
   deadlineFromLocalValue,
   deadlineToLocalValue,
 } from "../../lib/studios/deadline";
+import {
+  isLicense,
+  licenseOptionLabel,
+  licenseShortName,
+  type License,
+} from "../../lib/sketches/license";
 import { isWidening } from "../../lib/studios/access";
+import {
+  studioLicenseAdvice,
+  type StudioLicenseAdvice,
+} from "../../lib/studios/license";
 import { studioJoinPath } from "../../lib/studios/paths";
 import {
   JOIN_POLICIES,
@@ -151,18 +161,26 @@ export function startCreateStudioForm(form: HTMLFormElement): void {
   });
 }
 
-/** スタジオの情報を書き換え、描き直す (`/studios/[id]` の主催向け)。 */
+/**
+ * スタジオの情報を書き換え、描き直す (`/studios/[id]` の主催向け)。
+ *
+ * 既定のライセンスの欄があれば一緒に送る (空は勧めない — ADR 0044 の決定 6)。
+ */
 export function startEditStudioForm(
   form: HTMLFormElement,
   studioId: string
 ): void {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    const select = form.querySelector("select[name='defaultLicense']");
+    const license = select instanceof HTMLSelectElement ? select : null;
     void whileBusy(submitButton(form), async () => {
       const result = await sendJson(
         `/api/studios/${encodeURIComponent(studioId)}`,
         "PATCH",
-        readStudioFields(form)
+        license === null
+          ? readStudioFields(form)
+          : { ...readStudioFields(form), defaultLicense: license.value }
       );
       if (!result.ok) {
         setStatus(form, result.message, "error");
@@ -488,6 +506,10 @@ export function startCollectionControls(
 export function startEntryForm(form: HTMLFormElement, studioId: string): void {
   const collectionId = form.dataset.collectionId;
   if (collectionId === undefined) return;
+  const studioLicense = form.dataset.studioLicense;
+  const licenseChoice = isLicense(studioLicense)
+    ? startLicenseAdvice(form, studioLicense)
+    : null;
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -505,7 +527,34 @@ export function startEntryForm(form: HTMLFormElement, studioId: string): void {
       return;
     }
 
+    // 貼った URL (主催が置く他人の作品) にはライセンスの知らせを出さない。
+    const change =
+      sketch === chosen && licenseChoice !== null ? licenseChoice() : null;
+
     void whileBusy(submitButton(form), async () => {
+      // 出す前にライセンスを変える指定があれば、先に変える。断られたら出さない
+      // (作者が「変えて出す」と決めたのに、変わらないまま出すことになるため)。
+      if (change !== null) {
+        const changed = await retryAfterTerms(
+          () =>
+            sendJson(
+              `/api/sketches/${encodeURIComponent(change.sketchId)}/license`,
+              "PUT",
+              { license: change.license }
+            ),
+          termsVersionOf,
+          confirmTerms
+        );
+        if (!changed.ok) {
+          setStatus(
+            form,
+            `ライセンスを変えられなかったので、出していません: ${changed.message}`,
+            "error"
+          );
+          return;
+        }
+      }
+
       // 作品を外へ出す操作なので、利用規約への同意が要ると断られうる (#290)。
       // 同意してもらえたら同じ操作を一度だけやり直す。
       const result = await retryAfterTerms(
@@ -520,6 +569,177 @@ export function startEntryForm(form: HTMLFormElement, studioId: string): void {
       location.reload();
     });
   });
+}
+
+/** 出す前に変えるライセンス。 */
+interface LicenseChange {
+  readonly sketchId: string;
+  readonly license: License;
+}
+
+/**
+ * 作品を出す欄の、スタジオの既定のライセンスの知らせ (#291 / ADR 0044 の決定 6)。
+ *
+ * 選んだ作品の今のライセンスと変えられる範囲を `GET /api/sketches/:id/license` で引き
+ * (派生の縛りは系譜をさかのぼらないと決まらない)、`studioLicenseAdvice` の答えで
+ * `[data-license-advice]` に知らせを描く。引けなければ何も出さない (出すことは妨げない)。
+ *
+ * 既定に変えるかどうかは作者が選ぶ。「既定に変える」のチェックは外した状態で出す —
+ * ライセンスの変更は Gist にも書く、作者の明示の操作にする。
+ *
+ * 返す関数は、出す前に変えるライセンスを答える (変えないなら null)。
+ */
+function startLicenseAdvice(
+  form: HTMLFormElement,
+  studioLicense: License
+): () => LicenseChange | null {
+  // 型引数で絞らず `instanceof` で確かめる。Worker の型 (HTMLRewriter の `Element`) と
+  // 重なる型検査の中で、`HTMLSelectElement` を型引数に渡せないため。
+  const select = form.querySelector("select[name='sketch']");
+  const box = form.querySelector<HTMLElement>("[data-license-advice]");
+  if (!(select instanceof HTMLSelectElement) || box === null) return () => null;
+
+  let shown: { sketchId: string; advice: StudioLicenseAdvice } | null = null;
+  // 選び直したときに、前の作品への応答で描き直さないための番号。
+  let request = 0;
+
+  const render = async (): Promise<void> => {
+    const ticket = ++request;
+    const sketchId = select.value;
+    shown = null;
+    box.replaceChildren();
+    box.hidden = true;
+    if (sketchId === "") return;
+
+    let current: { license: License | null; options: License[] };
+    try {
+      const response = await fetch(
+        `/api/sketches/${encodeURIComponent(sketchId)}/license`
+      );
+      if (!response.ok) return;
+      const body = (await response.json()) as {
+        license?: unknown;
+        options?: unknown;
+      };
+      current = {
+        license: isLicense(body.license) ? body.license : null,
+        options: Array.isArray(body.options)
+          ? body.options.filter(isLicense)
+          : [],
+      };
+    } catch {
+      return;
+    }
+    if (ticket !== request) return;
+
+    const advice = studioLicenseAdvice(
+      studioLicense,
+      current.license,
+      current.options
+    );
+    shown = { sketchId, advice };
+    const nodes = adviceNodes(advice);
+    if (nodes.length === 0) return;
+    box.replaceChildren(...nodes);
+    box.hidden = false;
+  };
+
+  select.addEventListener("change", () => void render());
+  void render();
+
+  return () => {
+    if (shown === null || shown.sketchId !== select.value) return null;
+    const { advice, sketchId } = shown;
+    if (advice.kind === "differs") {
+      const adopt = box.querySelector<HTMLInputElement>(
+        "input[name='adoptLicense']"
+      );
+      return adopt?.checked === true
+        ? { sketchId, license: advice.studio }
+        : null;
+    }
+    if (advice.kind === "unspecified") {
+      const chooser = box.querySelector("select[name='chooseLicense']");
+      const chosen =
+        chooser instanceof HTMLSelectElement ? chooser.value : undefined;
+      return isLicense(chosen) ? { sketchId, license: chosen } : null;
+    }
+    return null;
+  };
+}
+
+function paragraph(text: string): HTMLParagraphElement {
+  const element = document.createElement("p");
+  element.textContent = text;
+  return element;
+}
+
+/** 知らせの中身。何も言わないときは空。 */
+function adviceNodes(advice: StudioLicenseAdvice): HTMLElement[] {
+  switch (advice.kind) {
+    case "none":
+      return [];
+    case "matches":
+      return [
+        paragraph(
+          `この作品はスタジオの既定のライセンス (${licenseShortName(advice.studio)}) です。`
+        ),
+      ];
+    case "differs": {
+      const label = document.createElement("label");
+      label.className = "studio-checkbox";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.name = "adoptLicense";
+      // `append` は Worker の型と重なるので、`appendChild` で足す (上の `instanceof` と同じ事情)。
+      label.appendChild(input);
+      label.appendChild(
+        document.createTextNode(
+          `出す前に既定の ${licenseShortName(advice.studio)} に変える`
+        )
+      );
+      return [
+        paragraph(
+          `この作品は ${licenseShortName(advice.sketch)} です。スタジオの既定のライセンスは ${licenseShortName(advice.studio)} です。変えずに出してもかまいません。`
+        ),
+        label,
+      ];
+    }
+    case "locked":
+      return [
+        paragraph(
+          advice.sketch === null
+            ? `この作品のライセンスは未指定です。派生元の作品の作者が選ぶまで変えられないため、スタジオの既定 (${licenseShortName(advice.studio)}) にはできません。`
+            : `この作品は ${licenseShortName(advice.sketch)} です。派生元の作品のライセンスにより、スタジオの既定 (${licenseShortName(advice.studio)}) には変えられません。`
+        ),
+      ];
+    case "unspecified": {
+      const label = document.createElement("label");
+      const caption = document.createElement("span");
+      caption.textContent = "出す前にライセンスを選ぶ";
+      const chooser = document.createElement("select");
+      chooser.name = "chooseLicense";
+      for (const license of advice.options) {
+        chooser.appendChild(
+          new Option(
+            licenseOptionLabel(license),
+            license,
+            false,
+            license === advice.initial
+          )
+        );
+      }
+      chooser.appendChild(new Option("未指定のまま出す", ""));
+      label.appendChild(caption);
+      label.appendChild(chooser);
+      return [
+        paragraph(
+          `この作品のライセンスは未指定です。スタジオの既定は ${licenseShortName(advice.studio)} です。選ぶと Gist に LICENSE ファイルを書きます (同じ名前のファイルは置き換わります)。`
+        ),
+        label,
+      ];
+    }
+  }
 }
 
 /** 出した作品を外すボタン (`[data-withdraw]`)。`root` の中の全てを受け持つ。 */
