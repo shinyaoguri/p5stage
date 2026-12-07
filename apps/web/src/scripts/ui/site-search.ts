@@ -253,7 +253,7 @@ export class SiteSearch {
         const kind = document.createElement("span");
         kind.className = "site-search-option-kind";
         kind.textContent = kindOf(option);
-        item.append(label, kind);
+        item.replaceChildren(label, kind);
         return item;
       })
     );
