@@ -2,7 +2,7 @@
  * 作品をコレクションに出す / 出し直す (#207 / #282、ADR 0035・0043)。
  *
  * 本文は `{ sketch, hideCode? }` — 作品 ID か、このサイトの作品の URL (`parseSketchReference`)。
- * `hideCode` は主催のピックでコードを隠す印 (#273 / ADR 0054 の決定 3)。限定公開の作品の
+ * `hideCode` は主催のピックでコードを隠す印 (#273 / ADR 0055 の決定 3)。限定公開の作品の
  * ピックにだけ付けられ、それ以外は 400 で理由を言う。
  * メンバーは自分の作品を entry として、主催は誰の作品でも「主催のピック」(pick) として置く。
  * 何を許すかは `access.ts` の `canAddEntry` が決め、`upsertEntry` が SQL の条件で
@@ -122,7 +122,7 @@ export const POST: APIRoute = async ({ request, url, params }) => {
     }
   }
 
-  // コードを隠せるのは、限定公開の作品の主催のピックだけ (#273 / ADR 0054 の決定 3)。
+  // コードを隠せるのは、限定公開の作品の主催のピックだけ (#273 / ADR 0055 の決定 3)。
   if (hideCode && !canHideCode(decision.kind, sketch.visibility)) {
     return jsonError(
       400,
