@@ -11,12 +11,7 @@ import {
   deadlineFromLocalValue,
   deadlineToLocalValue,
 } from "../../lib/studios/deadline";
-import {
-  isLicense,
-  licenseOptionLabel,
-  licenseShortName,
-  type License,
-} from "../../lib/sketches/license";
+import { isLicense, type License } from "../../lib/sketches/license";
 import { isWidening } from "../../lib/studios/access";
 import {
   studioLicenseAdvice,
@@ -32,13 +27,15 @@ import {
 import { confirmTerms } from "../legal/terms-dialog";
 import { readApiFailure, retryAfterTerms } from "../legal/terms-required";
 
+import { chosenAdviceLicense, licenseAdviceNodes } from "./license-advice";
+
 /**
  * API の応答。失敗のときは利用者に見せる文言を `message` に入れて返す。
  *
  * 失敗の `code` は API のエラーの種類 (通信の失敗では null)。`termsVersion` は利用規約への
  * 同意が要ると断られたときの、同意を求めている版 (#290)。
  */
-type ApiResult =
+export type ApiResult =
   | { readonly ok: true; readonly body: Record<string, unknown> }
   | {
       readonly ok: false;
@@ -47,7 +44,7 @@ type ApiResult =
       readonly termsVersion: string | null;
     };
 
-async function sendJson(
+export async function sendJson(
   url: string,
   method: "POST" | "PATCH" | "PUT" | "DELETE",
   payload?: unknown
@@ -96,7 +93,7 @@ async function sendJson(
 }
 
 /** 同意が要ると断られた結果なら、同意を求めている版。`retryAfterTerms` に渡す。 */
-function termsVersionOf(result: ApiResult): string | null {
+export function termsVersionOf(result: ApiResult): string | null {
   return result.ok ? null : result.termsVersion;
 }
 
@@ -778,7 +775,7 @@ function startLicenseAdvice(
       current.options
     );
     shown = { sketchId, advice };
-    const nodes = adviceNodes(advice);
+    const nodes = licenseAdviceNodes(advice);
     if (nodes.length === 0) return;
     box.replaceChildren(...nodes);
     box.hidden = false;
@@ -790,96 +787,9 @@ function startLicenseAdvice(
   return () => {
     if (shown === null || shown.sketchId !== select.value) return null;
     const { advice, sketchId } = shown;
-    if (advice.kind === "differs") {
-      const adopt = box.querySelector<HTMLInputElement>(
-        "input[name='adoptLicense']"
-      );
-      return adopt?.checked === true
-        ? { sketchId, license: advice.studio }
-        : null;
-    }
-    if (advice.kind === "unspecified") {
-      const chooser = box.querySelector("select[name='chooseLicense']");
-      const chosen =
-        chooser instanceof HTMLSelectElement ? chooser.value : undefined;
-      return isLicense(chosen) ? { sketchId, license: chosen } : null;
-    }
-    return null;
+    const license = chosenAdviceLicense(box, advice);
+    return license === null ? null : { sketchId, license };
   };
-}
-
-function paragraph(text: string): HTMLParagraphElement {
-  const element = document.createElement("p");
-  element.textContent = text;
-  return element;
-}
-
-/** 知らせの中身。何も言わないときは空。 */
-function adviceNodes(advice: StudioLicenseAdvice): HTMLElement[] {
-  switch (advice.kind) {
-    case "none":
-      return [];
-    case "matches":
-      return [
-        paragraph(
-          `この作品はスタジオの既定のライセンス (${licenseShortName(advice.studio)}) です。`
-        ),
-      ];
-    case "differs": {
-      const label = document.createElement("label");
-      label.className = "studio-checkbox";
-      const input = document.createElement("input");
-      input.type = "checkbox";
-      input.name = "adoptLicense";
-      // `append` は Worker の型と重なるので、`appendChild` で足す (上の `instanceof` と同じ事情)。
-      label.appendChild(input);
-      label.appendChild(
-        document.createTextNode(
-          `出す前に既定の ${licenseShortName(advice.studio)} に変える`
-        )
-      );
-      return [
-        paragraph(
-          `この作品は ${licenseShortName(advice.sketch)} です。スタジオの既定のライセンスは ${licenseShortName(advice.studio)} です。変えずに出してもかまいません。`
-        ),
-        label,
-      ];
-    }
-    case "locked":
-      return [
-        paragraph(
-          advice.sketch === null
-            ? `この作品のライセンスは未指定です。派生元の作品の作者が選ぶまで変えられないため、スタジオの既定 (${licenseShortName(advice.studio)}) にはできません。`
-            : `この作品は ${licenseShortName(advice.sketch)} です。派生元の作品のライセンスにより、スタジオの既定 (${licenseShortName(advice.studio)}) には変えられません。`
-        ),
-      ];
-    case "unspecified": {
-      const label = document.createElement("label");
-      const caption = document.createElement("span");
-      caption.textContent = "出す前にライセンスを選ぶ";
-      const chooser = document.createElement("select");
-      chooser.name = "chooseLicense";
-      for (const license of advice.options) {
-        chooser.appendChild(
-          new Option(
-            licenseOptionLabel(license),
-            license,
-            false,
-            license === advice.initial
-          )
-        );
-      }
-      chooser.appendChild(new Option("未指定のまま出す", ""));
-      label.appendChild(caption);
-      label.appendChild(chooser);
-      return [
-        paragraph(
-          `この作品のライセンスは未指定です。スタジオの既定は ${licenseShortName(advice.studio)} です。選ぶと Gist に LICENSE ファイルを書きます (同じ名前のファイルは置き換わります)。`
-        ),
-        label,
-      ];
-    }
-  }
 }
 
 /** 出した作品を外すボタン (`[data-withdraw]`)。`root` の中の全てを受け持つ。 */
