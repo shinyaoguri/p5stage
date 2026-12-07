@@ -194,7 +194,7 @@ describe("toSketchCards", () => {
   });
 });
 
-describe("hideCodeOfCard (コードを隠したピック — #273 / ADR 0052)", () => {
+describe("hideCodeOfCard (コードを隠したピック — #273 / ADR 0054)", () => {
   it("作品ページへのリンクを外し、限定公開でも動きの在りかを渡す", () => {
     const unlisted = sketch({ visibility: "unlisted" });
     const [card] = toSketchCards([unlisted], ORIGIN);

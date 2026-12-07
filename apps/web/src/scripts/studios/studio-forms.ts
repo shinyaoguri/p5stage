@@ -512,7 +512,7 @@ export const REVEAL_CONFIRM = [
 ].join("\n");
 
 /**
- * 主催だけのコレクションへ公開の作品を出す前の知らせ (#273 / ADR 0052)。
+ * 主催だけのコレクションへ公開の作品を出す前の知らせ (#273 / ADR 0054)。
  * 出すことは止めない — 作品そのものの公開範囲はコレクションの設定とは別。
  */
 export const PUBLIC_IN_HOSTS_ONLY_CONFIRM = [
@@ -689,7 +689,7 @@ function chosenVisibility(form: HTMLFormElement): string | undefined {
 }
 
 /**
- * ピックの「コードを隠す」を、付けられるときだけ有効にする (#273 / ADR 0052)。
+ * ピックの「コードを隠す」を、付けられるときだけ有効にする (#273 / ADR 0054)。
  *
  * 付けられるのは限定公開の作品だけ (`canHideCode`)。自分の作品から選んだときは
  * 選んだ作品の公開範囲で決める。URL を貼ったときはページの側では公開範囲が

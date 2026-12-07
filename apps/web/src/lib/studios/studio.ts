@@ -94,7 +94,7 @@ export interface StudioCollection {
   /** 準備中。主催にしか見えない。 */
   readonly draft: boolean;
   /**
-   * 出された作品を主催だけが見る (#273 / ADR 0052 の決定 1)。メンバーには自分が出した
+   * 出された作品を主催だけが見る (#273 / ADR 0054 の決定 2)。メンバーには自分が出した
    * 作品と主催のピックだけを見せる。主催が「メンバーに見せる」と false になる。
    */
   readonly hostsOnly: boolean;
@@ -124,7 +124,7 @@ export interface StudioEntry {
    */
   readonly exposed: boolean;
   /**
-   * スタジオのページでコードを隠すピックか (#273 / ADR 0052 の決定 2)。隠すのは作品が
+   * スタジオのページでコードを隠すピックか (#273 / ADR 0054 の決定 3)。隠すのは作品が
    * 限定公開の間だけ (`isCodeHidden`)。
    */
   readonly hideCode: boolean;
