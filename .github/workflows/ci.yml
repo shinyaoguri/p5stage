@@ -501,9 +501,11 @@ jobs:
         if: steps.guard.outputs.ready == 'true'
 
       # 実行環境を先に出す。本体だけ先に上がると iframe の参照先が欠ける。
+      # Worker の各 version に SHA を残す (#281)。版のタグ (release.yml) → SHA → Cloudflare の
+      # version と辿れ、`wrangler rollback` の対象を特定できる。
       - name: preview (別オリジン実行環境) をデプロイ
         if: steps.guard.outputs.ready == 'true'
-        run: npx wrangler deploy
+        run: npx wrangler deploy --message "$GITHUB_SHA"
         working-directory: apps/preview
 
       # スキーマはコードより先に上げる。逆にすると、新しいコードが
@@ -523,7 +525,7 @@ jobs:
 
       - name: web (本体) をデプロイ
         if: steps.guard.outputs.ready == 'true'
-        run: npx wrangler deploy
+        run: npx wrangler deploy --message "$GITHUB_SHA"
         working-directory: apps/web
 
   # ruleset の required check はこの 1 本に集約する。deploy は条件付きで skip されるので、
