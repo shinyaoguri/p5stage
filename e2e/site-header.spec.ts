@@ -184,6 +184,22 @@ test.describe("サイト共通のヘッダー", () => {
     ).toBeFocused();
   });
 
+  test("Ctrl+K / ⌘+K でも開き、背景を押すと閉じる", async ({ page }) => {
+    await page.goto("/explore");
+    const dialog = page.getByRole("dialog", { name: "作品を検索" });
+
+    for (const shortcut of ["Control+k", "Meta+k"]) {
+      await page.locator("h1").click();
+      await page.keyboard.press(shortcut);
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("combobox")).toBeFocused();
+
+      // 外側 (背景) を押すと閉じる。dialog の外の座標を押す。
+      await page.mouse.click(5, 5);
+      await expect(dialog).toBeHidden();
+    }
+  });
+
   test("入力欄で / を打っても開かない", async ({ page }) => {
     await page.goto("/explore");
 
