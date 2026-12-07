@@ -176,6 +176,9 @@ try {
   originError = error.message;
 }
 
+/** 実行面を出せるか。出せないときはコードだけを流れのまま読ませる (#321)。 */
+const hasStage = files !== null && originError === null;
+
 /**
  * 関連作品 (UI 刷新 U-5)。見終えた人の次の行き先で、右の欄 (狭い画面では本文の下) に
  * 並べる。**公開作品だけ**なので、限定公開の作品のページに出しても何も漏らさない。
@@ -314,8 +317,50 @@ const notice = (() => {
         notice !== null && <p class="sketch-notice">{notice}</p>
       )}
 
-      {files !== null && originError === null && (
-        <div class="sketch-stage" id="stage" />
+      {/* 実行面とコードの器 (#321 / ADR 0052)。表示モード (重ね・読む / 重ね・操作 /
+            分ける) は `data-view` と CSS だけで変える — 実行 iframe を付け替えると
+            スケッチが最初からやり直しになる。**SSR は属性を付けず既定 (重ね・操作) で
+            描く** (共有キャッシュに載る HTML を閲覧者ごとに変えない)。差し替えは
+            scripts/sketch/sketch-view-mode.ts。実行面が無いとき (オリジン設定の誤り)
+            は `has-stage` を付けず、コードは流れのまま読ませる。 */}
+      {files !== null && (
+        <div class:list={["sketch-view", { "has-stage": hasStage }]}>
+          {hasStage && <div class="sketch-stage" id="stage" />}
+          <section class="sketch-code">
+            <h2 class="sketch-code-heading">コード</h2>
+            {/* タブは JS が作る。中身は最初から DOM にあるので、JS 無しでも読める */}
+            <div class="sketch-tabs" id="sketch-tabs" />
+            {/* 中身は set:text で 1 要素に閉じる。子要素を挟むと整形が要素の間に
+                改行を入れ、その空白がコードの一部として実行にも回ってしまう。
+                set:text は値をエスケープするので、他者のコードを埋めても安全。 */}
+            {fileNames.map((name) => <pre
+              class="sketch-file"
+              data-file={name}
+              hidden={name !== activeFile}
+              set:text={files[name]}
+            ></pre>)}
+          </section>
+          {/* 表示モードの切り替え (#321)。部品はエディタと同じ (#312)。JS が組み立てる。 */}
+          {hasStage && <div class="sketch-view-mode" id="sketch-view-mode" />}
+          {/* JS が動かない環境ではスケッチも動かず、切り替えも出ない。重ねたコードを
+              読めるよう、素通しと薄さを外す (今の「JS 無しでもコードが読める」を保つ)。
+              選択子は styles/sketch-view.css の重ね・操作の規則と同じにして、後に
+              読まれるこちらが勝つ。 */}
+          <noscript>
+            <style is:inline>
+              .sketch-page:not([data-view="read"])
+                .sketch-view.has-stage
+                .sketch-code {
+                pointer-events: auto;
+              }
+              .sketch-page:not([data-view="read"])
+                .sketch-view.has-stage
+                .sketch-file {
+                opacity: 1;
+              }
+            </style>
+          </noscript>
+        </div>
       )}
 
       <header class="sketch-header">
@@ -470,23 +515,6 @@ const notice = (() => {
         <div class="sketch-actions" id="sketch-actions"></div>
       </header>
 
-      {files !== null && (
-        <section class="sketch-code">
-          <h2 class="sketch-code-heading">コード</h2>
-          {/* タブは JS が作る。中身は最初から DOM にあるので、JS 無しでも読める */}
-          <div class="sketch-tabs" id="sketch-tabs" />
-          {/* 中身は set:text で 1 要素に閉じる。子要素を挟むと整形が要素の間に
-              改行を入れ、その空白がコードの一部として実行にも回ってしまう。
-              set:text は値をエスケープするので、他者のコードを埋めても安全。 */}
-          {fileNames.map((name) => <pre
-            class="sketch-file"
-            data-file={name}
-            hidden={name !== activeFile}
-            set:text={files[name]}
-          ></pre>)}
-        </section>
-      )}
-
       {/* 版が 1 つしか無い作品に「履歴」は要らない (保存した直後がその状態)。 */}
       {revisions.length > 1 && (
         <section class="sketch-history">
@@ -557,6 +585,7 @@ const notice = (() => {
 <script>
   import { SketchActions } from "../../scripts/sketch/sketch-actions";
   import { SketchView } from "../../scripts/sketch/sketch-view";
+  import { mountSketchViewMode } from "../../scripts/sketch/sketch-view-mode";
   import { startViewBeacon } from "../../scripts/sketch/view-beacon";
 
   const root = document.querySelector<HTMLElement>(".sketch-page");
@@ -565,6 +594,8 @@ const notice = (() => {
     // 両方が分かってから送るので、下の 2 つがそれぞれ知らせる。
     const beacon = startViewBeacon(root.dataset.sketchId ?? "");
     new SketchView(root, { onRendered: () => beacon?.rendered() });
+    // 表示モード (#321)。保存値・`?view=` を当てるのは実行と独立。
+    mountSketchViewMode(root);
 
     // 実行と独立に走らせる。セッションの往復を待つ間、閲覧は止めない。
     const actions = root.querySelector<HTMLElement>("#sketch-actions");
@@ -591,6 +622,12 @@ const notice = (() => {
   @media (width >= 64rem) {
     .sketch-page.has-related {
       grid-template-columns: minmax(0, 1fr) 22rem;
+    }
+
+    /* 分けている間は本文を全幅にし、関連作品を下に回す (#321)。コードと実行面を
+       並べるには右の 22rem が邪魔になる。 */
+    .sketch-page.has-related[data-view="split"] {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 
@@ -811,20 +848,10 @@ const notice = (() => {
     font-size: 0.75rem;
   }
 
-  /* 実行面。作品が縦横どちらでも収まるよう 16:10 の枠に収める。
-     幅は欄いっぱいだが、**画面の高さに収まる大きさ**を上限にする (U-5) — 広い画面で
-     キャンバスの下端が画面の外に出ると、見ながら操作できない。差し引く 8rem は
-     共通ヘッダーと上下の余白。 */
-  .sketch-stage {
-    position: relative;
-    aspect-ratio: 16 / 10;
-    width: min(100%, calc((100svh - 8rem) * 1.6));
-    margin: 0 auto;
-    overflow: hidden;
-    border-radius: 0.5rem;
-    background: #000;
-  }
-
+  /* 実行面とコードの器の大きさ・重ね方・表示モードは styles/sketch-view.css (#321)。
+     作品が縦横どちらでも収まるよう 16:10 の枠に収め、幅は欄いっぱいだが
+     **画面の高さに収まる大きさ**を上限にする (U-5) — 広い画面でキャンバスの下端が
+     画面の外に出ると、見ながら操作できない。 */
   .sketch-stage :global(.preview-frame) {
     width: 100%;
     height: 100%;
