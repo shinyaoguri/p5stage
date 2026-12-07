@@ -1,7 +1,7 @@
 /**
  * p5.js の補完 (Issue #104 / ADR 0021)。型定義から出る API の補完 (段階 1)・
  * 型の診断 (段階 2)・アセット名の補完 (段階 3)・文字列リテラルの型の引数の補完
- * (Issue #221)・スニペット (Issue #194)・
+ * (Issue #221)・index.html の src / href の補完 (Issue #220)・スニペット (Issue #194)・
  * 説明文のリファレンスへのリンク (Issue #195) を見る。
  *
  * 型定義を渡せているかは**実ブラウザでしか確かめられない**。Monaco の言語サービスは
@@ -409,6 +409,57 @@ test.describe("文字列リテラルの型の引数の補完 (Issue #221)", () =
     // Ctrl+Space では TypeScript アダプタが答える。こちらも答えると 2 件になる。
     await invokeSuggestions(page);
     await expect(suggestionNamed(page, "left")).toHaveCount(1);
+  });
+});
+
+/**
+ * index.html の `src` / `href` の補完 (Issue #220)。
+ *
+ * どこで出すか・何を出すかの境界は apps/web/test/html-reference-completion.test.ts が
+ * 見る。ここでしか確かめられないのは、**HTML のモデルで実際に引用符から出て、選ぶと
+ * 入るか**と、Monaco の HTML 言語サービスの候補とどう並ぶか。
+ */
+test.describe("index.html の src / href の補完 (Issue #220)", () => {
+  test("script には JavaScript、link には CSS のファイル名が出て、選ぶと入る", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await openFile(page, "index.html");
+
+    // Monaco は引用符を自動で閉じるので、カーソルは `src="|"` の位置にいる。
+    await typeIntoEditor(page, '<script src="');
+    await expect(suggestionNamed(page, "sketch.js")).toBeVisible();
+    // 形式の合わないファイルは並ばない。HTML 言語サービスも `src` の値には何も
+    // 出さないので、面に並ぶのはこちらの 1 件だけ。
+    await expect(suggestions(page)).toHaveCount(1);
+
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#editor .view-lines")).toContainText(
+      '<script src="sketch.js"'
+    );
+
+    await typeIntoEditor(page, '<link rel="stylesheet" href="');
+    await expect(suggestionNamed(page, "style.css")).toBeVisible();
+    await expect(suggestionNamed(page, "sketch.js")).toHaveCount(0);
+  });
+
+  test("img には画像のアセットが出て、関係の無い属性には出ない", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await bringIn(page, pngUpload("cat.png"));
+    await openFile(page, "index.html");
+
+    await typeIntoEditor(page, '<img src="');
+    await expect(suggestionNamed(page, "cat.png")).toBeVisible();
+    await expect(suggestionNamed(page, "sketch.js")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // 出る側を確かめた上で、関係の無い属性では呼んでも出ない。
+    await typeIntoEditor(page, '<img alt="');
+    await invokeSuggestions(page);
+    await expect(suggestionNamed(page, "cat.png")).toHaveCount(0);
   });
 });
 

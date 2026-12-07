@@ -31,8 +31,11 @@ export type StringQuote = (typeof STRING_QUOTES)[number];
 /** MIME の指定。`/` で終わるものは前方一致 (`image/` は画像すべて)。 */
 type MimePattern = AssetMime | `${string}/`;
 
-/** 読み込み関数 1 つが読めるもの。 */
-interface LoaderRule {
+/**
+ * 読み込み関数 1 つ (や、HTML の要素の属性 1 つ — html-reference-completion.ts) が
+ * 読めるもの。
+ */
+export interface NameRule {
   /** 読めるアセットの MIME。 */
   readonly mimes: readonly MimePattern[];
   /**
@@ -83,7 +86,7 @@ const LOADER_RULES = {
   // バイト列として読むだけなので、形式を問わない。`model/` は glTF も含む 3D モデル
   // 全部で、p5 に読む関数が無い glTF はここにだけ出る。
   loadBytes: { mimes: [...IMAGE, ...AUDIO, "model/", ...FONT, ...DATA] },
-} as const satisfies Record<string, LoaderRule>;
+} as const satisfies Record<string, NameRule>;
 
 /** 候補を出す読み込み関数の名前。 */
 export type LoaderName = keyof typeof LOADER_RULES;
@@ -96,29 +99,32 @@ function isLoaderName(name: string): name is LoaderName {
   return Object.hasOwn(LOADER_RULES, name);
 }
 
-/** その関数はこの MIME のアセットを読めるか。 */
-export function loaderAcceptsMime(
-  loader: LoaderName,
-  mime: AssetMime
-): boolean {
-  const rule: LoaderRule = LOADER_RULES[loader];
+/** その規則はこの MIME のアセットを読めるか。 */
+function ruleAcceptsMime(rule: NameRule, mime: AssetMime): boolean {
   return rule.mimes.some((pattern) =>
     pattern.endsWith("/") ? mime.startsWith(pattern) : mime === pattern
   );
 }
 
+/** その関数はこの MIME のアセットを読めるか。 */
+export function loaderAcceptsMime(
+  loader: LoaderName,
+  mime: AssetMime
+): boolean {
+  return ruleAcceptsMime(LOADER_RULES[loader], mime);
+}
+
 /**
- * その関数はこの名前のファイル (タブに並ぶテキスト) を読めるか。
+ * その規則はこの名前のファイル (タブに並ぶテキスト) を読めるか。
  *
  * ファイルは MIME を持たないので、拡張子から決める。アセットと同じ形式
  * (`data.json` など) は allowlist の対応表で MIME に直して同じ規則に通し、
  * allowlist に無い形式だけを `extensions` で受ける。
  */
-function loaderAcceptsFileName(loader: LoaderName, name: string): boolean {
+function ruleAcceptsFileName(rule: NameRule, name: string): boolean {
   const mime = assetMimeForFileName(name);
-  if (mime !== null && loaderAcceptsMime(loader, mime)) return true;
+  if (mime !== null && ruleAcceptsMime(rule, mime)) return true;
 
-  const rule: LoaderRule = LOADER_RULES[loader];
   const lower = name.toLowerCase();
   return (rule.extensions ?? []).some((extension) => lower.endsWith(extension));
 }
@@ -288,8 +294,7 @@ export interface LoadableName {
 }
 
 /**
- * その読み込み関数に渡せる名前を並べる。アセットが先 (名前順)、タブのファイルが後
- * (タブの並び順)。
+ * 規則に合う名前を並べる。アセットが先 (名前順)、タブのファイルが後 (タブの並び順)。
  *
  * **打ってある途中の文字では絞らない。** 絞り込みは Monaco の側が曖昧一致で行うので、
  * ここで前方一致に絞ると `png` と打って `cat.png` を探すことができなくなる。
@@ -297,8 +302,8 @@ export interface LoadableName {
  * 読めないマニフェストからはアセットを出さない (実行時の名前解決も同じ読み方で
  * 諦める — `assetUrlsForFiles`)。タブのファイルはマニフェストに依らないので出す。
  */
-export function loadableNames(
-  loader: LoaderName,
+export function namesMatchingRule(
+  rule: NameRule,
   project: LoaderProject
 ): LoadableName[] {
   const names: LoadableName[] = [];
@@ -310,7 +315,7 @@ export function loadableNames(
     const assets = parsed.manifest.assets;
     for (const name of Object.keys(assets).sort((a, b) => a.localeCompare(b))) {
       const mime = assets[name]?.mime;
-      if (mime === undefined || !loaderAcceptsMime(loader, mime)) continue;
+      if (mime === undefined || !ruleAcceptsMime(rule, mime)) continue;
       names.push({ name, mime });
       seen.add(name);
     }
@@ -321,12 +326,20 @@ export function loadableNames(
     if (name === ASSET_MANIFEST_FILE) continue;
     // 同じ名前がアセットにもある (保存で断られる形)。二度は並べない。
     if (seen.has(name)) continue;
-    if (!loaderAcceptsFileName(loader, name)) continue;
+    if (!ruleAcceptsFileName(rule, name)) continue;
     names.push({ name, mime: null });
     seen.add(name);
   }
 
   return names;
+}
+
+/** その読み込み関数に渡せる名前を並べる (並びは `namesMatchingRule`)。 */
+export function loadableNames(
+  loader: LoaderName,
+  project: LoaderProject
+): LoadableName[] {
+  return namesMatchingRule(LOADER_RULES[loader], project);
 }
 
 /**
