@@ -111,6 +111,39 @@ test.describe("サイト共通のヘッダー", () => {
     expect(Math.abs((await top("explore")) - secondRow)).toBeLessThan(12);
   });
 
+  // 1 段のまま検索欄が細くなる帯を作らない (#231)。タブレットの縦持ち (768〜834px) は
+  // 2 段で検索欄を広く取り、1 段に戻すのは横に余裕のある幅から。
+  for (const { width, rows, minSearch } of [
+    { width: 820, rows: 2, minSearch: 400 },
+    { width: 1024, rows: 1, minSearch: 300 },
+  ]) {
+    test(`${width}px では ${rows} 段で、検索欄が ${minSearch}px 以上ある`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/explore");
+      // いちばん幅を取るのは、ログインのボタンが描かれた後。
+      await accountReady(page);
+
+      const header = siteHeader(page);
+      const logo = await header
+        .getByRole("link", { name: "p5stage" })
+        .boundingBox();
+      const search = await header.getByRole("searchbox").boundingBox();
+      if (logo === null || search === null) {
+        throw new Error("ロゴか検索欄が画面に出ていません");
+      }
+      const middle = (box: { y: number; height: number }) =>
+        box.y + box.height / 2;
+      if (rows === 1) {
+        expect(Math.abs(middle(search) - middle(logo))).toBeLessThan(12);
+      } else {
+        expect(middle(search)).toBeGreaterThan(middle(logo) + 20);
+      }
+      expect(search.width).toBeGreaterThanOrEqual(minSearch);
+    });
+  }
+
   test("エディタには載らない (自分の操作系を持つ)", async ({ page }) => {
     await page.goto("/edit");
     await expect(page.locator("#editor")).toBeVisible();
