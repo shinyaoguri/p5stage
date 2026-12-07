@@ -59,6 +59,62 @@ DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。�
 | `ANALYTICS_ACCOUNT_ID` | 閲覧数の集計が叩く Analytics Engine の SQL API のアカウント ID (ADR 0033) | 閲覧数が増えない (下記) |
 | `ANALYTICS_API_TOKEN` | 同じく API トークン。権限は **Account / Account Analytics / Read** だけ | 同上 |
 
+### secret を入れる・替える
+
+**`npx wrangler secret put` をそのまま打っても、ほぼいつも通らない** (#243)。
+
+```
+✘ [ERROR] Secret edit failed. You attempted to modify a secret, but the latest version of your Worker isn't currently deployed.
+```
+
+PR の CI が PR ごとに `p5stage-web` の版を `wrangler versions upload` で上げる (デプロイは
+しない) ので、「最新の版」が未マージの PR のコードになり、本番に出ている版と食い違う。
+secret の変更は**最新の版を基に**新しい版を作ってデプロイするので、そのまま通すと未マージの
+コードが本番に出てしまう。wrangler (API) はそれを防ぐために拒んでいる。
+
+そこで、**最新の版を本番の版にそろえてから** `wrangler secret put` する。
+
+1. main の最新の push の CI を確かめる。**最新でない run を再実行すると古いコードへ戻る**ので、
+   必ず最新の 1 本を使う (実行中なら終わるのを待つ。終われば 3 へ進んでよい)
+
+   ```bash
+   gh run list --workflow ci.yml --branch main --event push --limit 1
+   ```
+
+2. その run の `deploy` ジョブを再実行する (Actions の画面で deploy を Re-run しても同じ)。
+   `wrangler deploy` が main のコードで版を作って 100% 出すので、最新の版 = 本番の版になる。
+   D1 のマイグレーションは適用済みが読み飛ばされ、preview・web は同じコードを出し直すだけ
+
+   ```bash
+   gh run view <run の ID> --json jobs -q '.jobs[] | select(.name | startswith("deploy")) | .databaseId'
+   gh run rerun <run の ID> --job <上で出た job の ID>
+   ```
+
+3. 終わったらすぐ secret を入れる (値は聞かれてから貼る。コマンドの引数に書かない)
+
+   ```bash
+   npx wrangler secret put <名前> --cwd apps/web
+   ```
+
+4. また同じエラーで拒まれたら、2 と 3 の間に PR の版が上がった。2 からやり直す。
+   拒まれている間は何も変わっていない (失敗の仕方が安全側に倒れている)
+5. 最新のデプロイが secret の変更の版で 100% になっていることを確かめる
+
+   ```bash
+   npx wrangler deployments list --cwd apps/web
+   ```
+
+使わないもの:
+
+- **`wrangler versions secret put`** (エラーが勧める 1 つ目): 最新の版 = 未マージの PR の
+  コードを基に版を作る。それをデプロイすると PR のコードが本番に出る
+- **ダッシュボード** (Settings → Variables and Secrets): どの版を基に新しい版を作るかが
+  公式のドキュメントに書かれておらず、未マージのコードを出さないと確かめられない
+
+表のどの secret (`GITHUB_CLIENT_SECRET` を含む) も、足すときも替えるときもこの手順で入れる。
+
+### 閲覧数の集計の secret
+
 閲覧数 (ADR 0033) は、作品ページの知らせを Workers Analytics Engine に書き、日次の Cron が
 SQL API で数えて D1 へ畳む。書く側はバインディング (`wrangler.jsonc` の
 `analytics_engine_datasets`) だけで動き、データセットは最初の書き込みで作られる。
@@ -68,7 +124,8 @@ SQL API で数えて D1 へ畳む。書く側はバインディング (`wrangler
    Create Custom Token)。権限は **Account / Account Analytics / Read** の 1 つだけ、
    Account Resources は p5stage のアカウントに絞る。デプロイ用の `CLOUDFLARE_API_TOKEN` とは
    別のトークンにする (Worker に置くので、読むだけの権限に留める)
-2. secret を入れる (値は聞かれてから貼る。コマンドの引数に書かない)
+2. 上の「secret を入れる・替える」の手順で、2 つの secret を入れる (1・2 で最新の版を
+   本番の版にそろえてから、続けて打つ)
 
    ```bash
    npx wrangler secret put ANALYTICS_ACCOUNT_ID --cwd apps/web
