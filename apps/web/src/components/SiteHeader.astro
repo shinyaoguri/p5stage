@@ -8,9 +8,11 @@
  * 「作品を見る」はフィード (`/explore`) への道 (#204)。トップが紹介ページになったので、
  * 一覧へはここから 1 クリックで行けるようにしてある。
  *
- * 検索は虫眼鏡のリンク 1 つで、入力欄は置かない (#389)。検索は作品を探すときに
- * 使えれば足りるので、入力欄は探す画面 (`/search`・`/explore`) の本文に置き、
- * ヘッダーの真ん中を常に占めさせない。行き先が URL 1 つなので JS は要らない。
+ * 検索はヘッダーでは控えめな入口だけにする (#389)。広い幅では「作品を検索」と
+ * `/` の印を出した擬似入力欄、狭い幅では虫眼鏡で、どちらも中身は `/search` への
+ * リンク。**JS が動けば、押す・`/` を打つ・`Ctrl/⌘+K` でその場にオーバーレイを
+ * 開き** (`site-search.ts` / #396)、今見ているページを離れずに打てる。JS が無ければ
+ * リンクのまま検索ページへ行き、そこで本文の入力欄に打つ。
  *
  * **ログイン欄だけは中身を JS で描く** (`site-account.ts`)。ここに並ぶページは
  * 共有キャッシュに載るので、HTML に閲覧者ごとの違いを入れられない。
@@ -22,6 +24,7 @@ const onExplore = Astro.url.pathname === EXPLORE_PATH;
 /** 検索ページのパス。 */
 const SEARCH_PATH = "/search";
 const onSearch = Astro.url.pathname === SEARCH_PATH;
+import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
 ---
 
 <header class="site-header">
@@ -42,12 +45,18 @@ const onSearch = Astro.url.pathname === SEARCH_PATH;
       class="site-search"
       href={SEARCH_PATH}
       aria-label="作品を検索"
-      title="作品を検索"
+      title="作品を検索 (/)"
       aria-current={onSearch ? "page" : undefined}
     >
       <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true">
         <path d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04a.75.75 0 1 1-1.06 1.06ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z" />
       </svg>
+      <span class="site-search-label" aria-hidden="true">
+        作品を検索
+      </span>
+      <kbd class="site-search-key" aria-hidden="true">
+        /
+      </kbd>
     </a>
     <div class="site-actions">
       <a class="site-create" href="/edit">
@@ -56,13 +65,61 @@ const onSearch = Astro.url.pathname === SEARCH_PATH;
       <div id="site-account" class="site-account"></div>
     </div>
   </div>
+  <!-- その場で開く検索 (#396)。JS が開くまでは閉じたまま (JS が無ければ上のリンクが働く)。 -->
+  <dialog
+    id="site-search-dialog"
+    class="site-search-dialog"
+    aria-label="作品を検索"
+  >
+    <form
+      class="site-search-form"
+      method="get"
+      action={SEARCH_PATH}
+      role="search"
+    >
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04a.75.75 0 1 1-1.06 1.06ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z" />
+      </svg>
+      <input
+        class="site-search-input"
+        type="text"
+        name="q"
+        role="combobox"
+        aria-label="作品を検索"
+        aria-autocomplete="list"
+        aria-controls="site-search-options"
+        aria-expanded="false"
+        placeholder="作品を検索 (3 文字以上)"
+        maxlength={SEARCH_QUERY_MAX_LENGTH}
+        autocomplete="off"
+        enterkeyhint="search"
+      />
+      <kbd class="site-search-key">Esc</kbd>
+    </form>
+    <p class="site-search-hint" role="status" hidden></p>
+    <ul
+      id="site-search-options"
+      class="site-search-options"
+      role="listbox"
+      aria-label="候補"
+      hidden
+    ></ul>
+  </dialog>
 </header>
 
 <script>
   import { SiteAccount } from "../scripts/ui/site-account";
+  import { rememberCurrentSearch, SiteSearch } from "../scripts/ui/site-search";
 
   const host = document.querySelector<HTMLElement>("#site-account");
   if (host) void new SiteAccount(host).refresh();
+
+  const trigger = document.querySelector<HTMLAnchorElement>("a.site-search");
+  const dialog = document.querySelector<HTMLDialogElement>(
+    "#site-search-dialog"
+  );
+  if (trigger && dialog) new SiteSearch(trigger, dialog);
+  rememberCurrentSearch(new URL(location.href));
 </script>
 
 <style>
@@ -113,6 +170,7 @@ const onSearch = Astro.url.pathname === SEARCH_PATH;
     padding: 0.375rem;
     border-radius: 0.375rem;
     color: var(--muted);
+    text-decoration: none;
   }
 
   .site-search:hover,
@@ -126,7 +184,147 @@ const onSearch = Astro.url.pathname === SEARCH_PATH;
   }
 
   .site-search svg {
+    flex: none;
     fill: currentColor;
+  }
+
+  /* 擬似入力欄の文字とキーの印は、広い幅でだけ出す (下の @media)。 */
+  .site-search-label,
+  .site-search > .site-search-key {
+    display: none;
+  }
+
+  .site-search-key {
+    padding: 0 0.375rem;
+    border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
+    border-radius: 0.25rem;
+    color: var(--muted);
+    font-family: ui-monospace, monospace;
+    font-size: 0.75rem;
+    line-height: 1.25rem;
+  }
+
+  /* 広い幅では GitHub のように「作品を検索」と `/` を出した擬似入力欄にする。
+     見た目は欄だが中身はリンク (押すとその場で開く — site-search.ts)。
+     色は控えめなまま、ヘッダーの主役にはしない。
+
+     1 段に収まる 36rem〜48rem では虫眼鏡のまま (#231 の轍: 欄の幅で並びがはみ出す)。 */
+  @media (width >= 48rem) {
+    .site-search {
+      gap: 0.5rem;
+      align-items: center;
+      width: 14rem;
+      padding: 0.3125rem 0.375rem 0.3125rem 0.625rem;
+      border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
+      background: var(--bg);
+      font-size: 0.875rem;
+    }
+
+    .site-search svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    .site-search-label {
+      display: block;
+      flex: 1;
+    }
+
+    .site-search > .site-search-key {
+      display: block;
+    }
+
+    .site-search:hover {
+      border-color: var(--accent);
+    }
+  }
+
+  /* その場で開く検索。ヘッダーの上の方に浮かべ、後ろは暗くする。 */
+  .site-search-dialog {
+    width: min(40rem, 100vw - 2 * var(--page-gutter));
+    max-height: min(28rem, 100dvh - 6rem);
+    margin: 4rem auto auto;
+    padding: 0;
+    overflow: auto;
+    border: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
+    border-radius: 0.5rem;
+    background: var(--bg);
+    color: var(--fg);
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.25);
+  }
+
+  .site-search-dialog::backdrop {
+    background: rgb(0 0 0 / 0.35);
+  }
+
+  .site-search-form {
+    display: flex;
+    gap: 0.625rem;
+    align-items: center;
+    padding: 0.625rem 0.875rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--muted) 20%, transparent);
+    color: var(--muted);
+  }
+
+  .site-search-form svg {
+    flex: none;
+    fill: currentColor;
+  }
+
+  .site-search-input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.25rem 0;
+    border: none;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    font-size: 1rem;
+  }
+
+  .site-search-input:focus-visible {
+    outline: none;
+  }
+
+  .site-search-hint {
+    margin: 0;
+    padding: 0.5rem 0.875rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .site-search-options {
+    margin: 0;
+    padding: 0.375rem;
+    list-style: none;
+  }
+
+  /* 候補は site-search.ts が DOM で組むので、スコープを外して当てる。 */
+  .site-search-options :global(.site-search-option) {
+    display: flex;
+    gap: 0.75rem;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0.5rem 0.625rem;
+    border-radius: 0.375rem;
+    cursor: pointer;
+  }
+
+  .site-search-options :global(.site-search-option:hover),
+  .site-search-options :global(.site-search-option[aria-selected="true"]) {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+
+  .site-search-options :global(.site-search-option-label) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .site-search-options :global(.site-search-option-kind) {
+    flex: none;
+    color: var(--muted);
+    font-size: 0.75rem;
   }
 
   .site-actions {

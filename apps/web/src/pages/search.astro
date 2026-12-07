@@ -72,7 +72,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
   <main>
     <header class="search-header">
       <h1>{raw === "" ? "検索" : `「${raw}」の検索結果`}</h1>
-      {/* 検索欄は本文のこの 1 つ (ヘッダーは虫眼鏡のリンクだけ — #389)。
+      {/* 検索欄は本文のこの 1 つ (ヘッダーはその場で開く入口だけ — #389 / #396)。
             打った語はここに残し、続けて言い換えられるよう開いた直後に移る。 */}
       <div class="search-box">
         <SearchForm query={raw} autofocus={true} />

@@ -50,7 +50,8 @@ test.describe("サイト共通のヘッダー", () => {
       await expect(
         header.getByRole("link", { name: "作品を見る", exact: true })
       ).toHaveAttribute("href", "/explore");
-      // 検索は虫眼鏡のリンクだけ。入力欄はヘッダーに置かない (#389)。
+      // 検索の入口はリンク (JS 無しでも検索ページへ行ける)。入力欄はヘッダーの並びに
+      // 置かず、押したときにオーバーレイで開く (#389 / #396)。
       await expect(
         header.getByRole("link", { name: "作品を検索" })
       ).toHaveAttribute("href", "/search");
@@ -136,20 +137,27 @@ test.describe("サイト共通のヘッダー", () => {
     await expect(siteHeader(page)).toHaveCount(0);
   });
 
-  test("作品ページのヘッダーの虫眼鏡から検索できる", async ({ page }) => {
+  test("作品ページのヘッダーの虫眼鏡で、その場で検索を開いて引ける", async ({
+    page,
+  }) => {
     await page.goto(SKETCH_PATH);
 
-    await siteHeader(page).getByRole("link", { name: "作品を検索" }).click();
+    const trigger = siteHeader(page).getByRole("link", { name: "作品を検索" });
+    await trigger.click();
 
-    // 検索ページでは開いた直後に入力欄へ移っていて、そのまま打てる。
-    await expect(page).toHaveURL("/search");
-    await expect(
-      siteHeader(page).getByRole("link", { name: "作品を検索" })
-    ).toHaveAttribute("aria-current", "page");
-    const box = page.getByRole("searchbox");
+    // ページは移らず、オーバーレイの入力欄へフォーカスが移る (#396)。
+    await expect(page).toHaveURL(SKETCH_PATH);
+    const dialog = page.getByRole("dialog", { name: "作品を検索" });
+    await expect(dialog).toBeVisible();
+    const box = dialog.getByRole("combobox", { name: "作品を検索" });
     await expect(box).toBeFocused();
+
     await box.fill("公開スケッチ");
-    await page.getByRole("button", { name: "検索" }).click();
+    // 先頭の候補は「今打った語で検索」。候補を選ばずに Enter で結果ページへ行く。
+    await expect(dialog.getByRole("option").first()).toContainText(
+      "「公開スケッチ」で作品を検索"
+    );
+    await box.press("Enter");
 
     await expect(page).toHaveURL(
       `/search?q=${encodeURIComponent("公開スケッチ")}`
@@ -157,6 +165,86 @@ test.describe("サイト共通のヘッダー", () => {
     // 打った語は検索ページの入力欄に残る。
     await expect(page.getByRole("searchbox")).toHaveValue("公開スケッチ");
     await expect(page.getByRole("link", { name: PUBLIC_TITLE })).toBeVisible();
+  });
+
+  test("/ で開き、Esc で閉じると開くボタンへフォーカスが戻る", async ({
+    page,
+  }) => {
+    await page.goto("/");
+
+    await page.keyboard.press("/");
+    const dialog = page.getByRole("dialog", { name: "作品を検索" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("combobox")).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(
+      siteHeader(page).getByRole("link", { name: "作品を検索" })
+    ).toBeFocused();
+  });
+
+  test("入力欄で / を打っても開かない", async ({ page }) => {
+    await page.goto("/explore");
+
+    // フィードの本文の入力欄 (打ち直し・言い換え用に残してある)。
+    const box = page.getByRole("searchbox");
+    await box.click();
+    await page.keyboard.type("a/b");
+
+    await expect(box).toHaveValue("a/b");
+    await expect(page.getByRole("dialog", { name: "作品を検索" })).toBeHidden();
+  });
+
+  test("短い語では理由を出し、候補の ↑↓ と Enter で開ける", async ({
+    page,
+  }) => {
+    await page.goto("/explore");
+    await siteHeader(page).getByRole("link", { name: "作品を検索" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "作品を検索" });
+    const box = dialog.getByRole("combobox");
+    await box.fill("e2e-tag");
+    await box.press("ArrowDown");
+    await box.press("ArrowDown");
+    // 2 つ目は同じ名前のタグへの近道。
+    await expect(dialog.getByRole("option", { selected: true })).toContainText(
+      "タグ「e2e-tag」の作品を見る"
+    );
+    await box.press("Enter");
+    await expect(page).toHaveURL("/tags/e2e-tag");
+
+    await siteHeader(page).getByRole("link", { name: "作品を検索" }).click();
+    await page.getByRole("dialog").getByRole("combobox").fill("波");
+    await expect(page.getByRole("dialog")).toContainText(
+      "3 文字以上の語で探してください"
+    );
+  });
+
+  test("前に引いた語が最近の検索として出る", async ({ page }) => {
+    await page.goto("/search?q=" + encodeURIComponent("公開スケッチ"));
+    // 検索ページは本文の入力欄にフォーカスがあるので、/ ではなくボタンで開く。
+    await siteHeader(page).getByRole("link", { name: "作品を検索" }).click();
+
+    await expect(
+      page.getByRole("dialog").getByRole("option", { name: /公開スケッチ/ })
+    ).toBeVisible();
+  });
+
+  test.describe("JS が動かないとき", () => {
+    test.use({ javaScriptEnabled: false });
+
+    test("虫眼鏡は検索ページへのリンクとして働く", async ({ page }) => {
+      await page.goto(SKETCH_PATH);
+
+      await siteHeader(page).getByRole("link", { name: "作品を検索" }).click();
+
+      await expect(page).toHaveURL("/search");
+      await expect(
+        siteHeader(page).getByRole("link", { name: "作品を検索" })
+      ).toHaveAttribute("aria-current", "page");
+      await expect(page.getByRole("searchbox")).toBeVisible();
+    });
   });
 
   test("未ログインなら、ログインは同意を挟んでから認可へ進む", async ({
