@@ -576,10 +576,16 @@ const presencePingMs = presenceTiming(
 
     // 保存に付いてくるサムネイルの撮影 (Phase 4-4)。画素に触れるのは実行環境で、
     // ここは「撮ってくれ」と頼んで受け取った PNG を送るだけ。
-    const thumbnails = new ThumbnailUploader({ capture: () => host.capture() });
+    // 撮るのは、最後に実行した中身が保存した中身と同じときだけ (#334 — 比べるのは
+    // PreviewHost)。
+    const thumbnails = new ThumbnailUploader({
+      capture: (files) => host.capture(files),
+    });
     // 動くサムネイル (#268 / ADR 0042)。静止画が置けた後に数秒撮る。公開作品だけ・
     // 撮れてから 10 分は撮らない (間引きは MotionUploader が持つ)。
-    const motions = new MotionUploader({ record: () => host.record() });
+    const motions = new MotionUploader({
+      record: (files) => host.record(files),
+    });
 
     // 名前の書き戻し。保存済みの作品だけが対象 (#41 の 3)。
     const titleSaver = new TitleSaver({
@@ -716,19 +722,28 @@ const presencePingMs = presenceTiming(
           // 着地の順だが、実行の表示の差し替え (p5 やアセットの読み込みを待つ) が
           // 着地より遅いことがある。撮影は最後に頼んだ実行が画面に出るのを待ってから
           // 頼み、ランナーも表示中の世代が違えば撮らない (#223、preview-host.ts)。
-          if (state.gist !== null) {
-            const { sketchId: savedId } = state;
+          //
+          // 実行した後に書き換えて実行せずに保存すると、出ているのは保存した版ではない
+          // 絵になる。撮るのは**その保存が送った中身** (`savedFiles` — 往復の間の書き換えは
+          // 含まない) が最後に実行した中身と同じときだけで、違えば撮らない (#334)。
+          // 開いただけ (`adopt`) の `saved` は何も送っていないので撮らない — Gist を
+          // 取り込んだ直後は前の作品の絵が出ている。
+          if (state.gist !== null && state.savedFiles !== null) {
+            const { sketchId: savedId, savedFiles } = state;
             const { revision } = state.gist;
-            void thumbnails.onSaved(savedId, revision).then((stored) => {
-              // 公開範囲は撮る直前に見る (保存の後に変えられていることがある)。
-              if (stored) {
-                void motions.onSaved(
-                  savedId,
-                  revision,
-                  publicity.visibility === "public"
-                );
-              }
-            });
+            void thumbnails
+              .onSaved(savedId, revision, savedFiles)
+              .then((stored) => {
+                // 公開範囲は撮る直前に見る (保存の後に変えられていることがある)。
+                if (stored) {
+                  void motions.onSaved(
+                    savedId,
+                    revision,
+                    savedFiles,
+                    publicity.visibility === "public"
+                  );
+                }
+              });
           }
         }
       },

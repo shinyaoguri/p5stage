@@ -53,6 +53,15 @@ export interface SaveState {
   readonly savedAt: number | null;
   /** 失敗の理由 (status が error のときだけ)。 */
   readonly message: string | null;
+  /**
+   * 最後に保存できたときに**その保存が送った中身** (#334)。保存の往復で送っていない
+   * (開いただけ・切り離した・凍結した) なら null。
+   *
+   * 着地でサムネイルを撮るかの判定に使う — 撮れるのは最後に実行した中身の絵なので、
+   * これと違えばその版の顔にならない。往復の間に書き換えた分 (`hasUnsentChanges`) は
+   * 含まない。比べる相手は画面の今の中身ではなく、この版に入った中身。
+   */
+  readonly savedFiles: SketchFiles | null;
 }
 
 /**
@@ -125,6 +134,8 @@ export class SketchSaver {
   #status: SaveStatus = "unsaved";
   #savedAt: number | null = null;
   #message: string | null = null;
+  /** 最後に保存できたときに送った中身 (#334)。`SaveState.savedFiles`。 */
+  #savedFiles: SketchFiles | null = null;
   #dirty = false;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #inFlight: Promise<void> | null = null;
@@ -160,6 +171,7 @@ export class SketchSaver {
       gist: this.#gist,
       savedAt: this.#savedAt,
       message: this.#message,
+      savedFiles: this.#savedFiles,
     };
   }
 
@@ -168,6 +180,8 @@ export class SketchSaver {
     this.#generation += 1;
     this.#sketchId = sketchId;
     this.#gist = gist;
+    // 開いた中身は送っていない。前の作品で送った中身と比べさせない (#334)。
+    this.#savedFiles = null;
     this.#dirty = false;
     this.#emit(gist === null ? "unsaved" : "saved");
   }
@@ -184,6 +198,7 @@ export class SketchSaver {
     this.#sketchId = null;
     this.#gist = null;
     this.#savedAt = null;
+    this.#savedFiles = null;
     this.#dirty = false;
     this.#again = false;
     this.#emit("unsaved");
@@ -200,6 +215,7 @@ export class SketchSaver {
     this.#clearTimer();
     this.#generation += 1;
     this.#gist = null;
+    this.#savedFiles = null;
     this.#again = false;
     this.#emit("frozen");
   }
@@ -363,6 +379,8 @@ export class SketchSaver {
       const body = (await response.json()) as { gist?: SavedGist };
       this.#gist = body.gist ?? this.#gist;
       this.#savedAt = Date.now();
+      // 着地に渡すのは、送ると決めた時点で採った中身 (#334)。
+      this.#savedFiles = files;
       this.#message = null;
       this.#emit("saved");
     } catch {

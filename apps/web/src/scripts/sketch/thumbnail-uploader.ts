@@ -12,13 +12,18 @@ import {
   formatThumbnailLayout,
   MAX_THUMBNAIL_BYTES,
   THUMBNAIL_MIME,
+  type SketchFiles,
 } from "@p5stage/shared";
 
 import type { CapturedThumbnail } from "../preview-host";
 
 export interface ThumbnailUploaderOptions {
-  /** 今出ている絵を撮る。撮れなければ null (`PreviewHost.capture`)。 */
-  capture(): Promise<CapturedThumbnail | null>;
+  /**
+   * 今出ている絵を撮る。撮れなければ null (`PreviewHost.capture`)。
+   *
+   * `files` はその保存が送った中身。最後に実行した中身と違えば撮らない (#334)。
+   */
+  capture(files: SketchFiles): Promise<CapturedThumbnail | null>;
   /** 差し替えられる送信口 (テスト用)。既定は `fetch`。 */
   send?: typeof fetch;
 }
@@ -39,18 +44,24 @@ export class ThumbnailUploader {
   /**
    * その版の絵を撮って上げる。
    *
-   * 呼ぶのは保存が着地した瞬間 — **実行 → 間引き保存 → 着地**の順なので、
-   * このとき画面に出ているのは保存された中身そのもの。
+   * 呼ぶのは保存が着地した瞬間。`files` はその保存が送った中身 (`SaveState.savedFiles`)。
+   * 画面に出ているのは最後に実行した中身で、**実行した後に書き換えて実行せずに
+   * 保存すると、保存された中身とは違う** (#334)。その場合は撮影の口が撮らずに null を
+   * 返すので、ここでは撮れなかったときと同じく何もしない (次に実行 → 保存で撮れる)。
    *
    * その版の絵が置けている (今置いた・既に置いてあった) なら true。動くサムネイル
    * (`MotionUploader`) はこれを見てから撮る — 静止画が撮れない作品は動画も撮れない。
    */
-  async onSaved(sketchId: string, revision: string): Promise<boolean> {
+  async onSaved(
+    sketchId: string,
+    revision: string,
+    files: SketchFiles
+  ): Promise<boolean> {
     if (this.#done === revision) return true;
     if (this.#busy) return false;
     this.#busy = true;
     try {
-      const captured = await this.#capture();
+      const captured = await this.#capture(files);
       // 撮れなかった。次の保存でまた試すので、`#done` は進めない。
       if (captured === null) return false;
       const { image, layout } = captured;

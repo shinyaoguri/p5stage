@@ -12,6 +12,8 @@ import { ThumbnailUploader } from "../src/scripts/sketch/thumbnail-uploader";
 
 const SKETCH_ID = "sketch-1";
 const REVISION = "c".repeat(40);
+/** その保存が送った中身。撮影の口へそのまま渡る (#334)。 */
+const FILES = { "index.html": "<!doctype html>", "sketch.js": "// saved" };
 
 function png(size = 32): CapturedThumbnail {
   return {
@@ -32,13 +34,27 @@ describe("ThumbnailUploader", () => {
       send: send as unknown as typeof fetch,
     });
 
-    await uploader.onSaved(SKETCH_ID, REVISION);
+    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
 
     expect(send).toHaveBeenCalledTimes(1);
     const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(`/api/sketches/${SKETCH_ID}/thumbnail?rev=${REVISION}`);
     expect(init.method).toBe("POST");
     expect(new Headers(init.headers).get("Content-Type")).toBe("image/png");
+  });
+
+  it("撮影の口へ、その保存が送った中身を渡す (#334)", async () => {
+    // 撮るかどうか (最後に実行した中身と同じか) は撮影の口 (`PreviewHost.capture`) が
+    // 決める。ここは比べる相手を取り違えずに渡す。
+    const capture = vi.fn(async () => png());
+    const uploader = new ThumbnailUploader({
+      capture,
+      send: (async () => ok()) as unknown as typeof fetch,
+    });
+
+    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
+
+    expect(capture).toHaveBeenCalledWith(FILES);
   });
 
   it("撮ったときの見え方を ?layout= に添える (ADR 0040)", async () => {
@@ -54,7 +70,7 @@ describe("ThumbnailUploader", () => {
       send: send as unknown as typeof fetch,
     });
 
-    await uploader.onSaved(SKETCH_ID, REVISION);
+    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
 
     const [url] = send.mock.calls[0] as unknown as [string];
     expect(url).toBe(
@@ -69,7 +85,7 @@ describe("ThumbnailUploader", () => {
       send: send as unknown as typeof fetch,
     });
 
-    await uploader.onSaved(SKETCH_ID, REVISION);
+    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
 
     expect(send).not.toHaveBeenCalled();
   });
@@ -81,8 +97,8 @@ describe("ThumbnailUploader", () => {
       send: send as unknown as typeof fetch,
     });
 
-    await uploader.onSaved(SKETCH_ID, REVISION);
-    await uploader.onSaved(SKETCH_ID, REVISION);
+    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
+    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
 
     expect(send).toHaveBeenCalledTimes(1);
   });
@@ -94,8 +110,8 @@ describe("ThumbnailUploader", () => {
       send: send as unknown as typeof fetch,
     });
 
-    await uploader.onSaved(SKETCH_ID, REVISION);
-    await uploader.onSaved(SKETCH_ID, "d".repeat(40));
+    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
+    await uploader.onSaved(SKETCH_ID, "d".repeat(40), FILES);
 
     expect(send).toHaveBeenCalledTimes(2);
   });
@@ -107,8 +123,8 @@ describe("ThumbnailUploader", () => {
       send: send as unknown as typeof fetch,
     });
 
-    await uploader.onSaved(SKETCH_ID, REVISION);
-    await uploader.onSaved(SKETCH_ID, REVISION);
+    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
+    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
 
     expect(send).toHaveBeenCalledTimes(2);
   });
@@ -121,7 +137,9 @@ describe("ThumbnailUploader", () => {
       }) as unknown as typeof fetch,
     });
 
-    await expect(uploader.onSaved(SKETCH_ID, REVISION)).resolves.toBe(false);
+    await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
+      false
+    );
   });
 
   it("置けた・既に置いてあるなら true を返す (動くサムネイルが続けて撮る合図)", async () => {
@@ -130,8 +148,12 @@ describe("ThumbnailUploader", () => {
       send: (async () => ok()) as unknown as typeof fetch,
     });
 
-    await expect(uploader.onSaved(SKETCH_ID, REVISION)).resolves.toBe(true);
-    await expect(uploader.onSaved(SKETCH_ID, REVISION)).resolves.toBe(true);
+    await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
+      true
+    );
+    await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
+      true
+    );
   });
 
   it("撮れなければ false を返す", async () => {
@@ -140,7 +162,9 @@ describe("ThumbnailUploader", () => {
       send: (async () => ok()) as unknown as typeof fetch,
     });
 
-    await expect(uploader.onSaved(SKETCH_ID, REVISION)).resolves.toBe(false);
+    await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
+      false
+    );
   });
 
   it("上限を超える絵は送らない", async () => {
@@ -150,7 +174,7 @@ describe("ThumbnailUploader", () => {
       send: send as unknown as typeof fetch,
     });
 
-    await uploader.onSaved(SKETCH_ID, REVISION);
+    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
 
     expect(send).not.toHaveBeenCalled();
   });
@@ -168,8 +192,8 @@ describe("ThumbnailUploader", () => {
       send: send as unknown as typeof fetch,
     });
 
-    const first = uploader.onSaved(SKETCH_ID, REVISION);
-    await uploader.onSaved(SKETCH_ID, "d".repeat(40));
+    const first = uploader.onSaved(SKETCH_ID, REVISION, FILES);
+    await uploader.onSaved(SKETCH_ID, "d".repeat(40), FILES);
     release();
     await first;
 

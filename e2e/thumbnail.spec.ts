@@ -199,6 +199,65 @@ test.describe("サムネイル", () => {
     await viewer.context().close();
   });
 
+  test("実行した後に書き換えて実行せずに保存した版には、前の実行の絵を付けない (#334)", async ({
+    page,
+    browser,
+  }) => {
+    await signedInEditor(page);
+
+    // この作品で送られたサムネイルの版 (`?rev=`) を全部控える。
+    const thumbnailRevisions: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "POST") return;
+      const url = new URL(request.url());
+      if (!/^\/api\/sketches\/[^/]+\/thumbnail$/.test(url.pathname)) return;
+      thumbnailRevisions.push(url.searchParams.get("rev") ?? "");
+    });
+
+    await runSketch(page, solidSketch("255,0,0"));
+    const sketchId = await saveNewSketch(
+      page,
+      "書き換えて保存した作品",
+      "public"
+    );
+    const viewer = await openAsViewer(browser, sketchId);
+    const first = await waitForThumbnail(viewer);
+    expect(await centerPixel(viewer, first)).toEqual(RED);
+
+    // 青に書き換え、**実行せずに**保存する。画面に出ているのは赤のまま。
+    await typeIntoEditor(page, solidSketch("0,0,255"));
+    const unrunSave = page.waitForResponse(
+      (response) =>
+        response.request().method() === "PUT" &&
+        response.url().endsWith(`/api/sketches/${sketchId}/files`)
+    );
+    await saveAgain(page);
+    const unrunRevision = (
+      (await (await unrunSave).json()) as { gist: { revision: string } }
+    ).gist.revision;
+
+    // 次に実行した版 (緑) は撮れる。実行で間引き保存が走り、その着地で撮る。
+    // 上の版を撮ってしまうなら、それは着地の直後 (緑の保存より 1.5 秒以上前) に起きる。
+    await typeIntoEditor(page, solidSketch("0,255,0"));
+    const ranUpload = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        /\/api\/sketches\/[^/]+\/thumbnail\?/.test(request.url())
+    );
+    await page.keyboard.press("ControlOrMeta+Enter");
+    const ranRevision = new URL((await ranUpload).url()).searchParams.get(
+      "rev"
+    );
+    expect(ranRevision).not.toBe(unrunRevision);
+    const third = await waitForThumbnail(viewer, first);
+    expect(await centerPixel(viewer, third)).toEqual(GREEN);
+
+    // 実行せずに保存した版 (青) には、赤の絵を付けていない。
+    expect(thumbnailRevisions).not.toContain(unrunRevision);
+
+    await viewer.context().close();
+  });
+
   test("撮ったときの見え方が絵と一緒に残り、一覧のカードに渡る (ADR 0040)", async ({
     page,
     browser,
