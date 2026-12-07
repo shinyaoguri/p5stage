@@ -58,7 +58,7 @@
 }
 
 /*
- * 実行面とコードの器 (#321 / ADR 0049)。表示モードは `.sketch-page[data-view]`。
+ * 実行面とコードの器 (#321 / ADR 0052)。表示モードは `.sketch-page[data-view]`。
  *
  * - 属性なし・`interact` … 重ね・操作 (既定。SSR はこれで描く)
  * - `read` … 重ね・読む
