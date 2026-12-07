@@ -1,7 +1,8 @@
 /**
- * スタジオ (#207 / #282) のデータの形。
+ * スタジオ (#207 / #282 / #283) のデータの形。
  *
- * D1 にも DOM にも触らない。表の定義は `migrations/0028_studios.sql`。
+ * D1 にも DOM にも触らない。表の定義は `migrations/0028_studios.sql` と
+ * `0029_studio_visibility.sql`。
  */
 
 /** スタジオの中での立場。作成者は host として所属する。 */
@@ -13,6 +14,29 @@ export type StudioRole = (typeof STUDIO_ROLES)[number];
 export const ENTRY_KINDS = ["pick", "entry"] as const;
 
 export type EntryKind = (typeof ENTRY_KINDS)[number];
+
+/**
+ * スタジオページの見える範囲 (ADR 0043 の決定 6)。
+ *
+ * - members: 所属者だけ。他の人には 404
+ * - unlisted: URL を知る人なら誰でも (ログインしていなくても)
+ */
+export const STUDIO_VISIBILITIES = ["members", "unlisted"] as const;
+
+export type StudioVisibility = (typeof STUDIO_VISIBILITIES)[number];
+
+/**
+ * 参加の仕方 (ADR 0043 の決定 7)。
+ *
+ * - invite: 招待 URL を知る人が参加できる
+ * - open: ページを見られるログイン済みの人なら、ページの「参加する」から。
+ *   unlisted のときだけ選べる (members のページは所属者にしか見えない)
+ *
+ * 招待 URL はどちらでも使える。
+ */
+export const JOIN_POLICIES = ["invite", "open"] as const;
+
+export type JoinPolicy = (typeof JOIN_POLICIES)[number];
 
 /**
  * スタジオ 1 件。
@@ -27,6 +51,8 @@ export interface Studio {
   readonly description: string;
   /** 受付を閉じた時刻。閉じたスタジオは読めるが作品を受けない。 */
   readonly archivedAt: number | null;
+  readonly visibility: StudioVisibility;
+  readonly joinPolicy: JoinPolicy;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -34,6 +60,12 @@ export interface Studio {
 export interface StudioInput {
   readonly title: string;
   readonly description: string;
+}
+
+/** 見える範囲と参加の仕方。2 つは組で決まる (open は unlisted のときだけ)。 */
+export interface StudioAccessInput {
+  readonly visibility: StudioVisibility;
+  readonly joinPolicy: JoinPolicy;
 }
 
 export interface StudioMember {
@@ -73,4 +105,9 @@ export interface StudioEntry {
   /** 出した時点の版 (Gist の SHA)。 */
   readonly addedRevision: string;
   readonly kind: EntryKind;
+  /**
+   * 出した時点でスタジオが members 以外だったか。非所属者に見せるのは、公開作品と
+   * これが true の行だけ (`isEntryVisible`)。出し直すと、そのときの範囲で記録し直す。
+   */
+  readonly exposed: boolean;
 }

@@ -1,8 +1,9 @@
 /**
- * スタジオで誰が何を見られ、何をできるか (#207 / #282)。
+ * スタジオで誰が何を見られ、何をできるか (#207 / #282 / #283)。
  *
- * 約束は 3 つ: 非所属者にはスタジオの中身を何も出さない / メンバーに他人の作品を
- * 出させない / 準備中のコレクションをメンバーに見せない。
+ * 約束は 4 つ: `members` のスタジオは非所属者に中身を何も出さない / `members` の間に
+ * 出された限定公開の作品は、範囲を広げても非所属者に出さない / メンバーに他人の作品を
+ * 出させない / 準備中のコレクションをメンバーにも非所属者にも見せない。
  */
 
 import { describe, expect, it } from "vitest";
@@ -11,8 +12,12 @@ import {
   canAddEntry,
   canManageStudio,
   canViewStudio,
+  canJoinOpen,
   canWithdraw,
+  entryExposure,
   isAfterDeadline,
+  isEntryVisible,
+  isWidening,
   visibleCollections,
 } from "../src/lib/studios/access";
 
@@ -24,13 +29,96 @@ const open = { studioArchivedAt: null, collectionDraft: false };
 const ownWork = { ownerId: MEMBER, currentRevision: "abc" };
 
 describe("canViewStudio", () => {
-  it("主催とメンバーは見られる", () => {
-    expect(canViewStudio("host")).toBe(true);
-    expect(canViewStudio("member")).toBe(true);
+  it("主催とメンバーは、どちらの見える範囲でも見られる", () => {
+    for (const visibility of ["members", "unlisted"] as const) {
+      expect(canViewStudio("host", visibility)).toBe(true);
+      expect(canViewStudio("member", visibility)).toBe(true);
+    }
   });
 
-  it("非所属者 (未ログインを含む) は見られない", () => {
-    expect(canViewStudio(null)).toBe(false);
+  it("非所属者 (未ログインを含む) は members のスタジオを見られない", () => {
+    expect(canViewStudio(null, "members")).toBe(false);
+  });
+
+  it("非所属者も unlisted のスタジオは見られる", () => {
+    expect(canViewStudio(null, "unlisted")).toBe(true);
+  });
+});
+
+describe("isEntryVisible", () => {
+  it("所属者には、出した時点の範囲にかかわらず全部見せる", () => {
+    for (const role of ["host", "member"] as const) {
+      for (const exposed of [false, true]) {
+        for (const sketch of ["public", "unlisted"] as const) {
+          expect(isEntryVisible(role, exposed, sketch)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("非所属者には公開作品を見せる", () => {
+    expect(isEntryVisible(null, false, "public")).toBe(true);
+    expect(isEntryVisible(null, true, "public")).toBe(true);
+  });
+
+  it("非所属者には、外に開いた後に出された限定公開の作品を見せる", () => {
+    expect(isEntryVisible(null, true, "unlisted")).toBe(true);
+  });
+
+  it("members の間に出された限定公開の作品は、非所属者に見せない", () => {
+    expect(isEntryVisible(null, false, "unlisted")).toBe(false);
+  });
+});
+
+describe("entryExposure", () => {
+  it("members 以外のスタジオに出した作品は、外に出ることを承知で出したと記録する", () => {
+    expect(entryExposure("members")).toBe(false);
+    expect(entryExposure("unlisted")).toBe(true);
+  });
+});
+
+describe("canJoinOpen", () => {
+  const openStudio = {
+    visibility: "unlisted",
+    joinPolicy: "open",
+    archivedAt: null,
+  } as const;
+
+  it("unlisted かつ open で受付中なら、非所属者は参加できる", () => {
+    expect(canJoinOpen(null, openStudio)).toBe(true);
+  });
+
+  it("既に所属していれば参加の口は出さない", () => {
+    expect(canJoinOpen("member", openStudio)).toBe(false);
+    expect(canJoinOpen("host", openStudio)).toBe(false);
+  });
+
+  it("invite のスタジオには招待 URL でしか参加できない", () => {
+    expect(canJoinOpen(null, { ...openStudio, joinPolicy: "invite" })).toBe(
+      false
+    );
+  });
+
+  it("members のスタジオには参加の口を開けない (見えない人は押せない)", () => {
+    expect(canJoinOpen(null, { ...openStudio, visibility: "members" })).toBe(
+      false
+    );
+  });
+
+  it("受付を閉じたスタジオには新しく参加できない", () => {
+    expect(canJoinOpen(null, { ...openStudio, archivedAt: 100 })).toBe(false);
+  });
+});
+
+describe("isWidening", () => {
+  it("members から unlisted は広げる操作", () => {
+    expect(isWidening("members", "unlisted")).toBe(true);
+  });
+
+  it("同じ範囲のまま・狭める操作は広げる操作ではない", () => {
+    expect(isWidening("members", "members")).toBe(false);
+    expect(isWidening("unlisted", "unlisted")).toBe(false);
+    expect(isWidening("unlisted", "members")).toBe(false);
   });
 });
 
@@ -152,8 +240,10 @@ describe("visibleCollections", () => {
     { id: "c", draft: false },
   ];
 
+  const ids = (list: readonly { id: string }[]) => list.map((c) => c.id);
+
   it("主催には準備中も含めて全部、並びを保って見せる", () => {
-    expect(visibleCollections("host", collections).map((c) => c.id)).toEqual([
+    expect(ids(visibleCollections("host", "members", collections))).toEqual([
       "a",
       "b",
       "c",
@@ -161,13 +251,20 @@ describe("visibleCollections", () => {
   });
 
   it("メンバーには準備中を見せない", () => {
-    expect(visibleCollections("member", collections).map((c) => c.id)).toEqual([
+    expect(ids(visibleCollections("member", "members", collections))).toEqual([
       "a",
       "c",
     ]);
   });
 
-  it("非所属者には何も見せない", () => {
-    expect(visibleCollections(null, collections)).toEqual([]);
+  it("members のスタジオでは、非所属者には何も見せない", () => {
+    expect(visibleCollections(null, "members", collections)).toEqual([]);
+  });
+
+  it("unlisted のスタジオでは、非所属者にも準備中以外を見せる", () => {
+    expect(ids(visibleCollections(null, "unlisted", collections))).toEqual([
+      "a",
+      "c",
+    ]);
   });
 });

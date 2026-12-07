@@ -1,11 +1,16 @@
 /**
- * 招待 URL からメンバーとして参加する (#207 / #282、ADR 0035 の決定 5・ADR 0043 の決定 3)。
+ * スタジオにメンバーとして参加する (#207 / #282 / #283、ADR 0035 の決定 5・ADR 0043 の決定 3・7)。
  *
- * 本文の `token` が今の招待の鍵と合えば member として所属する。何度叩いても
- * 行は増えず、既に主催なら主催のまま (`joinByInviteToken`)。
+ * - 本文に `token` があれば招待 URL からの参加。今の招待の鍵と合えば member として所属する
+ *   (`joinByInviteToken`)
+ * - `token` が無ければページの「参加する」からの参加。スタジオが unlisted かつ open で
+ *   受付中のときだけ所属する (`joinOpenStudio`)
  *
- * 鍵が合わない・スタジオが無い・受付を閉じたスタジオに新しく入ろうとした、はどれも同じ 404。
- * 区別すると、鍵を当てずっぽうで試す相手に手掛かりを与える。
+ * どちらも何度叩いても行は増えず、既に主催なら主催のまま。
+ *
+ * 鍵が合わない・スタジオが無い・受付を閉じたスタジオに新しく入ろうとした・open でない、
+ * はどれも同じ 404。区別すると、鍵を当てずっぽうで試す相手や members のスタジオの
+ * 存在を確かめたい相手に手掛かりを与える。
  */
 
 import { env } from "cloudflare:workers";
@@ -13,7 +18,10 @@ import type { APIRoute } from "astro";
 
 import { isStudioId, isInviteToken } from "../../../../lib/studios/id";
 import { studioPath } from "../../../../lib/studios/paths";
-import { joinByInviteToken } from "../../../../lib/studios/store";
+import {
+  joinByInviteToken,
+  joinOpenStudio,
+} from "../../../../lib/studios/store";
 import {
   jsonError,
   readJsonBody,
@@ -47,18 +55,26 @@ export const POST: APIRoute = async ({ request, url, params }) => {
     typeof parsed.body === "object" && parsed.body !== null
       ? (parsed.body as Record<string, unknown>).token
       : undefined;
-  if (typeof token !== "string" || !isInviteToken(token)) {
-    return invalidInvite();
-  }
 
-  const role = await joinByInviteToken(
-    env.DB,
-    id,
-    token,
-    auth.session.user.id,
-    Date.now()
-  );
-  if (role === null) return invalidInvite();
+  let role;
+  if (token === undefined) {
+    role = await joinOpenStudio(env.DB, id, auth.session.user.id, Date.now());
+    if (role === null) {
+      return jsonError(404, "not_found", "このスタジオには参加できません");
+    }
+  } else {
+    if (typeof token !== "string" || !isInviteToken(token)) {
+      return invalidInvite();
+    }
+    role = await joinByInviteToken(
+      env.DB,
+      id,
+      token,
+      auth.session.user.id,
+      Date.now()
+    );
+    if (role === null) return invalidInvite();
+  }
 
   return Response.json(
     { role, next: studioPath(id) },

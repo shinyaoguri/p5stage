@@ -31,6 +31,7 @@ function migrate(filter: (name: string) => boolean): void {
 
 const BEFORE = (name: string) => name < "0028";
 const STUDIOS = (name: string) => name.startsWith("0028_");
+const VISIBILITY = (name: string) => name.startsWith("0029_");
 
 /** 表の行を素のオブジェクトで (`node:sqlite` の行は null プロトタイプ)。 */
 function rows(sql: string): unknown[] {
@@ -256,5 +257,54 @@ describe("0028_studios", () => {
          VALUES ('Collection000001', 'SketchByOther001', ${OTHER}, 0, 'r', 'submission')`
       )
     ).toThrow(/CHECK/);
+  });
+});
+
+describe("0029_studio_visibility", () => {
+  it("移した後のスタジオと作品は、所属者だけ・招待 URL だけ・外に出していない、になる", () => {
+    migrate(STUDIOS);
+    migrate(VISIBILITY);
+
+    expect(
+      rows(
+        "SELECT DISTINCT visibility, join_policy FROM studios ORDER BY visibility"
+      )
+    ).toEqual([{ visibility: "members", join_policy: "invite" }]);
+    expect(rows("SELECT DISTINCT exposed FROM studio_entries")).toEqual([
+      { exposed: 0 },
+    ]);
+  });
+
+  it("open を選べるのは unlisted のときだけ (保存の段でも断る)", () => {
+    migrate(STUDIOS);
+    migrate(VISIBILITY);
+
+    expect(() =>
+      sqlite.exec(
+        "UPDATE studios SET join_policy = 'open' WHERE id = 'ClassBothFields1'"
+      )
+    ).toThrow(/CHECK/);
+    sqlite.exec(
+      `UPDATE studios SET visibility = 'unlisted', join_policy = 'open'
+        WHERE id = 'ClassBothFields1'`
+    );
+    // open のまま範囲だけを狭めることもできない (参加の口だけが残る)。
+    expect(() =>
+      sqlite.exec(
+        "UPDATE studios SET visibility = 'members' WHERE id = 'ClassBothFields1'"
+      )
+    ).toThrow(/CHECK/);
+  });
+
+  it("知らない値 (public など) は受けない", () => {
+    migrate(STUDIOS);
+    migrate(VISIBILITY);
+
+    expect(() =>
+      sqlite.exec("UPDATE studios SET visibility = 'public'")
+    ).toThrow(/CHECK/);
+    expect(() => sqlite.exec("UPDATE studio_entries SET exposed = 2")).toThrow(
+      /CHECK/
+    );
   });
 });
