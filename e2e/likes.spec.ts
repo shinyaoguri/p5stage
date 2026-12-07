@@ -140,7 +140,9 @@ test.describe("いいねした作品の一覧", () => {
     await expect(card(page, FOREIGN.title)).toHaveCount(0);
   });
 
-  test("並ぶのは自分がいいねした公開中の作品だけ", async ({ page }) => {
+  test("並ぶのは自分がいいねした公開中の作品だけ (凍結した作品は印付きで並ぶ)", async ({
+    page,
+  }) => {
     await openEditor(page);
     await login(page);
     // 限定公開の作品にも、URL を知っていればいいねは付けられる。
@@ -158,8 +160,21 @@ test.describe("いいねした作品の一覧", () => {
     const main = page.locator("main");
     // 限定公開: URL の推測困難性が唯一の防御なので、本人の一覧にも出さない。
     await expect(main.getByText(FOREIGN_UNLISTED.title)).toHaveCount(0);
-    // いいねした後に凍結した作品 (ほかの一覧と同じ選定)。
-    await expect(main.getByText(FROZEN.title)).toHaveCount(0);
+    // いいねした後に凍結した作品は、印を付けて並べる (#224)。ほかの一覧と違い、本人が
+    // 一覧から辿っていいねを外せるようにする (#213)。
+    const frozenCard = card(page, FROZEN.title);
+    await expect(frozenCard).toBeVisible();
+    await expect(frozenCard).toHaveAttribute(
+      "href",
+      new RegExp(`/${FROZEN.id}$`)
+    );
+    await expect(frozenCard.locator(".card-frozen")).toHaveText(
+      "Gist 削除済み"
+    );
+    // 印は凍結した作品にだけ付く。
+    await expect(
+      card(page, FOREIGN_PUBLIC.title).locator(".card-frozen")
+    ).toHaveCount(0);
     // 別の利用者のいいね。
     await expect(main.getByText(LIKED_BY_OTHERS_TITLE)).toHaveCount(0);
 

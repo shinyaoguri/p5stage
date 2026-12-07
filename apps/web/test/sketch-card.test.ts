@@ -181,4 +181,15 @@ describe("toSketchCards", () => {
       expect(noOrigin?.motionUrl).toBeNull();
     });
   });
+  it("Gist が消えた (凍結した) 作品にだけ印を付ける — 絵と再生はそのまま", () => {
+    const [live, frozen] = toSketchCards(
+      [sketch(), sketch({ id: "Frozen0000000000", gistDeletedAt: NOW })],
+      ORIGIN
+    );
+    expect(live?.frozen).toBe(false);
+    expect(frozen?.frozen).toBe(true);
+    // 凍結しても最後の版と過去の版は見せる (作品ページと同じ — ADR 0026)。
+    expect(frozen?.thumbnailUrl).not.toBeNull();
+    expect(frozen?.playback).not.toBeNull();
+  });
 });
