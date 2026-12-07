@@ -8,16 +8,17 @@ import { presenceTiming } from "../lib/live/presence";
 // クロームのトークン。下の scoped style が引くので、スクリプトの読み込みを
 // 待たずに当たるようページ側で読む (パネル群の CSS は各スクリプトが持つ)。
 import "../styles/editor-chrome.css";
-// ホームへ戻るリンクの絵と見た目 (.toolbar-btn)。リンクはスクリプトを待たずに
+// ホームへ戻るリンクの見た目 (.toolbar-btn)。リンクはスクリプトを待たずに
 // マークアップで出すので、見た目もページ側で読む (下の `#home-link`)。
-import { ICONS } from "../scripts/ui/toolbar-button";
+import "../styles/toolbar-button.css";
 
 /*
  * ホームへ戻るリンク (#306)。名前は `title` (ホバー) と `aria-label` (支援技術) が
  * 持ち、絵は読み上げから外す (makeToolbarLink と同じ約束 — toolbar-button.ts)。
+ * 絵はこのアプリのロゴ。形の正本は favicon なので、描き写さずにそれを読む。
  */
 const HOME_LABEL = "ホームへ戻る";
-const HOME_ICON = ICONS.home.replace("<svg ", '<svg aria-hidden="true" ');
+const LOGO_SRC = "/favicon.svg";
 
 // 実行環境のオリジンは実行時に決まるので、このページは静的化しない。
 export const prerender = false;
@@ -67,15 +68,17 @@ const presencePingMs = presenceTiming(
             **スクリプトで組み立てず、素の `<a>` としてマークアップに書く** — エディタの
             初期化が途中で抜けても、ログインしていなくても出ている必要がある。行き先は
             誰にとっても `/` (閲覧者ごとに描き分けない)。同じタブで移る: 書きかけは
-            pagehide で下書きへ書き出され、戻れば復元される。 */}
+            pagehide で下書きへ書き出され、戻れば復元される。押すとまず確認を挟む
+            (下のスクリプト。左上の角は誤って押しやすい)。 */}
       <a
         id="home-link"
         class="toolbar-btn"
         href="/"
         title={HOME_LABEL}
         aria-label={HOME_LABEL}
-        set:html={HOME_ICON}
-      />
+      >
+        <img src={LOGO_SRC} alt="" width="16" height="16" />
+      </a>
 
       <div id="file-tabs" />
 
@@ -1283,7 +1286,12 @@ const presencePingMs = presenceTiming(
      *
      * 待つのは普通のクリックだけ。修飾キー付き・中クリックは別のタブで開くので、
      * このページは残る。書き込みが返ってこなくても閉じ込めないよう、期限で移る。
+     *
+     * 移る前に確認を挟む。左上の角はファイルタブの隣で誤って押しやすく、押せば
+     * エディタごと離れてしまう。別のタブで開く押し方はこのページが残るので聞かない。
      */
+    const LEAVE_CONFIRM =
+      "エディタを離れてホームへ戻ります。書きかけの内容は下書きに残ります。";
     const LEAVE_FLUSH_TIMEOUT_MS = 1000;
     document.getElementById("home-link")?.addEventListener("click", (event) => {
       if (
@@ -1299,6 +1307,7 @@ const presencePingMs = presenceTiming(
       const link = event.currentTarget;
       if (!(link instanceof HTMLAnchorElement)) return;
       event.preventDefault();
+      if (!window.confirm(LEAVE_CONFIRM)) return;
       const written = Promise.all([settingsSaver.flush(), draftSaver.flush()]);
       const deadline = new Promise((resolve) =>
         setTimeout(resolve, LEAVE_FLUSH_TIMEOUT_MS)
@@ -1636,13 +1645,26 @@ const presencePingMs = presenceTiming(
 
   /* ホームへ戻るリンク (#306)。左上の角、エディタの左端と同じ縦線に置く
      (#41 の 1-1)。見た目は操作列と同じ .toolbar-btn — 平常時は薄く、投影している
-     画面で主張しない (#41 の 6)。 */
+     画面で主張しない (#41 の 6)。ロゴは自前の色を持つので、薄さは不透明度で出す。 */
   #home-link {
     position: absolute;
     /* ファイルタブと同じ理由で操作列より上。 */
     z-index: 21;
     top: 0.5rem;
     left: max(0.5rem, var(--editor-padding));
+  }
+
+  #home-link img {
+    display: block;
+    width: var(--toolbar-icon-size);
+    height: var(--toolbar-icon-size);
+    opacity: 0.5;
+    transition: opacity 0.15s;
+  }
+
+  #home-link:hover img,
+  #home-link:focus-visible img {
+    opacity: 1;
   }
 
   /* ファイルタブ。ホームへ戻るリンクの右に置き、右上の実行ボタン群とは重ならない

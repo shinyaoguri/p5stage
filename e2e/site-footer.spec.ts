@@ -112,11 +112,39 @@ test.describe("エディタのソースの入手経路", () => {
     // 書きかけは下書きに残るので、同じタブで移る。
     await expect(home).not.toHaveAttribute("target", /.+/);
 
+    // 押すと確認を挟む (誤って押してもエディタを離れない)。
+    page.once("dialog", (dialog) => void dialog.accept());
     await home.click();
     await expect(page).toHaveURL(/\/$/);
     await expect(
       siteFooter(page).getByRole("link", { name: "ソースコード" })
     ).toHaveAttribute("href", SOURCE_URL);
+  });
+
+  test("ホームへ戻るリンクはロゴを出し、押すと確認を挟む", async ({ page }) => {
+    await openEditor(page);
+    const home = page.getByRole("link", { name: "ホームへ戻る" });
+
+    // 絵はアプリのロゴ (favicon と同じ正本)。名前はリンクが持つので絵は読まない。
+    const logo = home.locator("img");
+    await expect(logo).toHaveAttribute("src", "/favicon.svg");
+    await expect(logo).toHaveAttribute("alt", "");
+
+    // 取り消せばエディタに留まる。
+    const dismissed = page.waitForEvent("dialog");
+    const click = home.click();
+    const dialog = await dismissed;
+    expect(dialog.type()).toBe("confirm");
+    expect(dialog.message()).toContain("ホームへ戻ります");
+    await dialog.dismiss();
+    await click;
+    await expect(page).toHaveURL(/\/edit/);
+    await expect(page.locator("#editor")).toBeVisible();
+
+    // 了承すればホームへ移る。
+    page.once("dialog", (d) => void d.accept());
+    await home.click();
+    await expect(page).toHaveURL(/\/$/);
   });
 
   test.describe("スクリプトが動かなくても", () => {
