@@ -1,0 +1,158 @@
+# 版のタグと GitHub Release (#281 / ADR 0049)。
+#
+# **版は「本番に出た SHA」にだけ打つ。** main の先端ではなく、CI / Deploy の `deploy` ジョブが
+# 最後に成功した run の SHA を拾う。「タグ = 本番にあった状態」を保ち、障害の調査や巻き戻しの
+# 起点にする (Worker の各 version には `wrangler deploy --message` で同じ SHA が残る)。
+#
+# **リリースはリポジトリのファイルを 1 つも変えない** (version の書き換えも CHANGELOG.md も
+# 無い)。理由と版の決め方は scripts/release.mjs の冒頭。出すものが無い日は何も出ない。
+name: Release
+
+on:
+  schedule:
+    # 日に 1 度、溜まったぶんを出す。**分を 0 から外し、他の workflow とも重ねない**
+    # (00 分は最も混む枠で、到着が大きく遅れる。freshness は月曜 00:00 UTC)。
+    # 到着は GitHub の混雑で動くので、どこにも「何時に出る」と書かない。
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+  # 急ぎの印 `release:now` (下の decide)。merge の時点 (`pull_request: closed`) では
+  # まだ本番に出ていないので、deploy まで終わった CI の完了を起点にする。
+  workflow_run:
+    workflows: ["CI / Deploy"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # 出すかどうかと、どの SHA に打つかを決める。書き込みの権限は持たない。
+  decide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # CI の run と job の結果を読む
+      contents: read
+      pull-requests: read # merge した PR のラベルを読む
+    outputs:
+      sha: ${{ steps.target.outputs.sha }}
+    steps:
+      # CI の完了で起きたときは、`release:now` を付けた PR の merge だけを通す。
+      # 普段の merge はここで止まり、日次の cron がまとめて出す。
+      - name: release:now の印を確かめる
+        id: trigger
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -eu
+          if [ "$RUN_EVENT" != "push" ] || [ "$CONCLUSION" != "success" ]; then
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          labels=$(gh api "repos/$REPO/commits/$HEAD_SHA/pulls" \
+            --jq '[.[].labels[].name] | join(",")')
+          case ",$labels," in
+            *,release:now,*) echo "go=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "go=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      # main への push の CI を新しい順に見て、`deploy` が成功した最初の run の SHA を取る。
+      # 新しい run の deploy が走っている途中・失敗した回は飛ばす (本番はまだ前の SHA)。
+      # ジョブの名前は ci.yml の deploy の `name:` と揃える。
+      - name: 本番に出た SHA を拾う
+        id: target
+        if: github.event_name != 'workflow_run' || steps.trigger.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DEPLOY_JOB: deploy (cloudflare workers)
+        run: |
+          set -eu
+          runs=$(gh run list -R "$REPO" --workflow ci.yml --branch main --event push \
+            --limit 30 --json databaseId --jq '.[].databaseId')
+          for id in $runs; do
+            sha=$(gh run view -R "$REPO" "$id" --json headSha,jobs --jq \
+              'select(any(.jobs[]; .name == env.DEPLOY_JOB and .conclusion == "success")) | .headSha')
+            if [ -n "$sha" ]; then
+              echo "本番に出た SHA: $sha (run $id)"
+              echo "sha=$sha" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::warning::main の直近 30 本の CI に deploy が成功した run が無いので、版を出さない"
+
+  # 版を決めてタグを打ち、Release を作る。**contents: write を持つのはこのジョブだけ。**
+  #
+  # 版を出す run は 1 本ずつ並べる (日次と release:now が重なると、どちらも同じ版を決めて
+  # 後から push した側がタグの重複で落ちる)。待った側は先の版のタグを見てから版を決めるので、
+  # 新しい SHA なら次の版を出し、同じ SHA なら見送る。concurrency をここだけに掛けるのは、
+  # decide で止まる run (普段の merge ごとに起きる) を列に並ばせないため。
+  release:
+    needs: decide
+    if: needs.decide.outputs.sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: release-tag
+      cancel-in-progress: false
+    permissions:
+      contents: write # タグを push し、Release を作る
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 版は履歴とタグから決まる。
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: 次の版を決める
+        id: version
+        env:
+          SHA: ${{ needs.decide.outputs.sha }}
+        run: |
+          set +e
+          version=$(node scripts/release.mjs next-version "$SHA")
+          status=$?
+          set -e
+          if [ "$status" -eq 2 ]; then
+            echo "出すものが無いので見送る (中身の無い版は出さない)"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+          echo "版: $version ($SHA)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: リリースノートを組む
+        if: steps.version.outputs.skip != 'true'
+        env:
+          SHA: ${{ needs.decide.outputs.sha }}
+        run: |
+          node scripts/release.mjs notes "$SHA" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: タグを打つ
+        if: steps.version.outputs.skip != 'true'
+        env:
+          SHA: ${{ needs.decide.outputs.sha }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git tag "$VERSION" "$SHA"
+          git push origin "$VERSION"
+
+      - name: Release を作る
+        if: steps.version.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "$VERSION" --verify-tag --title "$VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md"

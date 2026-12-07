@@ -49,6 +49,21 @@ PR プレビューは `--preview-alias pr-<番号>` で PR ごとに固定の UR
 DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。ダッシュボードでの手作業は要らない
 (ゾーン `p5stage.org` が Cloudflare にあることが前提)。
 
+## リリース (版のタグ)
+
+版はタグ (`v0.x.y`) と GitHub Release だけで表し、リポジトリのファイルは変えない (ADR 0049)。
+出すのは `.github/workflows/release.yml` で、人がタグを打つことはない。
+
+- **日次に出る。** main への push の CI のうち、`deploy` が最後に成功した run の SHA (=
+  本番に出ている SHA) に打つ。main の先端ではない
+- **上げ幅は squash の題で決まる。** 前の版から 0.x の間は `feat` と `!` で minor、`fix` と
+  `perf` で patch。どれも無い日は出ない。ノートも同じ題から組む (`scripts/release.mjs`)
+- **急ぐときは PR に `release:now` ラベルを付けて merge する。** その merge の CI が deploy まで
+  成功したところで、日次を待たずに出る
+- **Cloudflare の version との辿り方。** `deploy` は `wrangler deploy --message <SHA>` で出すので、
+  タグ → SHA → Worker の version と辿れる (`npx wrangler deployments list --cwd apps/web` の
+  message 欄)。巻き戻すときは、この SHA から `wrangler rollback` の対象の version を選ぶ
+
 ## Worker の secret
 
 `wrangler.jsonc` に書けない値は、本体の Worker (`p5stage-web`) の secret として入れる。
