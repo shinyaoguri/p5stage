@@ -19,6 +19,7 @@ import { registerColorSources } from "./color-sources";
 import { colorSwatchSource } from "./color-swatch-source";
 import { registerCompletionSources } from "./completion-sources";
 import { nextActiveFile } from "./file-actions";
+import { htmlReferenceCompletionSource } from "./html-reference-completion-source";
 import { javascriptDefaults, monaco } from "./monaco";
 import { resolveLanguage } from "./languages";
 import type { LoaderProject } from "./loader-completion";
@@ -233,13 +234,14 @@ export class CodeEditor {
       );
     }
 
-    // 言語サービスが知りようのない候補 (Issue #104 の段階 3・Issue #194) と、
+    // 言語サービスが知りようのない候補 (Issue #104 の段階 3・Issue #220・Issue #194) と、
     // 言語サービスの候補を引用符で出す口 (Issue #221)。**供給元を足すときはこの一覧に
     // 並べる** (登録の口は completion-sources.ts)。Monaco への登録は言語単位の
     // グローバルなので、エディタと一緒に破棄する。
     this.#disposables.push(
       registerCompletionSources([
         loaderCompletionSource((model) => this.#loaderProjectFor(model)),
+        htmlReferenceCompletionSource((model) => this.#loaderProjectFor(model)),
         stringLiteralCompletionSource(),
         snippetCompletionSource((model) => this.#scriptsFor(model)),
       ])
@@ -477,7 +479,8 @@ export class CodeEditor {
   }
 
   /**
-   * 読み込み関数の補完に渡す、作品の今の姿 (loader-completion-source.ts)。
+   * 読み込み関数の補完と index.html の `src` / `href` の補完に渡す、作品の今の姿
+   * (loader-completion-source.ts・html-reference-completion-source.ts)。
    *
    * 訊かれるたびにモデルから読む。アセットの一覧の正本は `assets.json` のモデル
    * そのもので (assets/manifest-edit.ts)、写しを持つと、パネルからの追加・削除や
