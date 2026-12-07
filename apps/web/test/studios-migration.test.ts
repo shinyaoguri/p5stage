@@ -32,6 +32,7 @@ function migrate(filter: (name: string) => boolean): void {
 const BEFORE = (name: string) => name < "0028";
 const STUDIOS = (name: string) => name.startsWith("0028_");
 const VISIBILITY = (name: string) => name.startsWith("0029_");
+const DEFAULT_LICENSE = (name: string) => name.startsWith("0030_");
 
 /** 表の行を素のオブジェクトで (`node:sqlite` の行は null プロトタイプ)。 */
 function rows(sql: string): unknown[] {
@@ -306,5 +307,30 @@ describe("0029_studio_visibility", () => {
     expect(() => sqlite.exec("UPDATE studio_entries SET exposed = 2")).toThrow(
       /CHECK/
     );
+  });
+});
+
+describe("0030_studio_default_license", () => {
+  it("移した後のスタジオは既定のライセンスを持たない (勧めない)", () => {
+    migrate(STUDIOS);
+    migrate(VISIBILITY);
+    migrate(DEFAULT_LICENSE);
+
+    expect(rows("SELECT DISTINCT default_license FROM studios")).toEqual([
+      { default_license: null },
+    ]);
+  });
+
+  it("作品のライセンスと同じ 5 つの識別子だけを受ける", () => {
+    migrate(STUDIOS);
+    migrate(VISIBILITY);
+    migrate(DEFAULT_LICENSE);
+
+    sqlite.exec(
+      "UPDATE studios SET default_license = 'CC-BY-4.0' WHERE id = 'ClassBothFields1'"
+    );
+    expect(() =>
+      sqlite.exec("UPDATE studios SET default_license = 'GPL-3.0'")
+    ).toThrow(/CHECK/);
   });
 });

@@ -17,6 +17,7 @@ import {
   type SketchWithOwnerRow,
   toSketchWithOwner,
 } from "../sketches/store";
+import { isLicense, type License } from "../sketches/license";
 import type { SketchWithOwner } from "../sketches/sketch";
 import {
   canViewStudio,
@@ -47,6 +48,7 @@ interface StudioRow {
   readonly archived_at: number | null;
   readonly visibility: string;
   readonly join_policy: string;
+  readonly default_license: string | null;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -82,7 +84,7 @@ interface EntryRow extends SketchWithOwnerRow {
 
 /** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
 const STUDIO_COLUMNS =
-  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.created_at, st.updated_at";
+  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.default_license, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
   "id, studio_id, title, description, position, deadline_at, draft, created_at, updated_at";
@@ -105,6 +107,8 @@ function toStudio(row: StudioRow): Studio {
     // CHECK 制約が値を縛っているので、ここでの絞り込みは型を合わせるためだけ。
     visibility: row.visibility as StudioVisibility,
     joinPolicy: row.join_policy as JoinPolicy,
+    // CHECK が 5 つに縛っているが、型を合わせるついでに識別子でないものは null に倒す。
+    defaultLicense: isLicense(row.default_license) ? row.default_license : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -178,6 +182,7 @@ export async function createStudio(
       // 作るときは既定 (所属者だけ・招待 URL だけ)。範囲はスタジオページで広げる。
       visibility: "members",
       joinPolicy: "invite",
+      defaultLicense: null,
       createdAt: now,
       updatedAt: now,
     },
@@ -368,6 +373,28 @@ export async function updateStudioAccess(
         WHERE id = ? AND ${IS_HOST}`
     )
     .bind(input.visibility, input.joinPolicy, now, studioId, studioId, hostId)
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/**
+ * 既定のライセンスを変える (ADR 0044 の決定 6)。null は勧めない。主催でなければ何も
+ * 起きず false。出された作品のライセンスには触らない (勧めるだけ)。
+ */
+export async function updateStudioDefaultLicense(
+  db: D1Database,
+  studioId: string,
+  hostId: number,
+  license: License | null,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studios SET default_license = ?, updated_at = ?
+        WHERE id = ? AND ${IS_HOST}`
+    )
+    .bind(license, now, studioId, studioId, hostId)
     .run();
 
   return result.meta.changes > 0;

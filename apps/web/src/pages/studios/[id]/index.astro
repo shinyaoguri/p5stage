@@ -1,6 +1,7 @@
 ---
 /**
- * スタジオページ (#207 / #282 / #283、ADR 0035 の決定 3・ADR 0043 の決定 6・7)。
+ * スタジオページ (#207 / #282 / #283 / #291、ADR 0035 の決定 3・ADR 0043 の決定 6・7・
+ * ADR 0044 の決定 6)。
  *
  * 見える範囲が `members` (既定) なら**所属者にだけ**見せ、所属していない人と未ログインの
  * 人には 404 を返す。「見つからない」と「権限が無い」を区別しない — 区別すると、
@@ -12,6 +13,10 @@
  * (コピーと作り直し)・見える範囲と参加の仕方・スタジオの編集を出す。誰でも参加できる
  * スタジオ (`open`) では、非所属者に「参加する」を出す。何を誰に見せるかは
  * `loadStudioPage` が `access.ts` の規則で絞って返すので、ここでは立場で出し分けるだけ。
+ *
+ * 主催が既定のライセンスを決めていれば見出しに出し、作品を出す欄で選んだ作品の
+ * ライセンスと比べて知らせる (知らせ方は `lib/studios/license.ts` の `studioLicenseAdvice`、
+ * 作品の今の値と変えられる範囲はブラウザが `GET /api/sketches/:id/license` で引く)。
  */
 import { env } from "cloudflare:workers";
 
@@ -31,6 +36,12 @@ import {
   STUDIO_TITLE_MAX_LENGTH,
 } from "../../../lib/studios/input";
 import { STUDIOS_PATH, studioJoinPath } from "../../../lib/studios/paths";
+import {
+  LICENSES,
+  licenseOptionLabel,
+  licenseShortName,
+  licenseUrl,
+} from "../../../lib/sketches/license";
 import { loadStudioPage } from "../../../lib/studios/store";
 import { currentSession } from "../../../lib/session/context";
 import { toSketchCards } from "../../../lib/sketches/card";
@@ -133,6 +144,14 @@ const memberGroups = [
             ? "URL を知る人が見られます"
             : "主催とメンバーだけが見られます"}
         </span>
+        {studio.defaultLicense !== null && (
+          <span id="studio-license" data-license={studio.defaultLicense}>
+            既定のライセンス:{" "}
+            <a href={licenseUrl(studio.defaultLicense)}>
+              {licenseShortName(studio.defaultLicense)}
+            </a>
+          </span>
+        )}
       </p>
       {studio.description !== "" && (
         <p class="studio-description" id="studio-description">
@@ -351,6 +370,7 @@ const memberGroups = [
                         class="studio-form"
                         data-entry-form
                         data-collection-id={collection.id}
+                        data-studio-license={studio.defaultLicense ?? ""}
                       >
                         {ownSketches.length === 0 && !manage ? (
                           <p class="note">
@@ -367,7 +387,10 @@ const memberGroups = [
                               <select name="sketch">
                                 {manage && <option value="">選ばない</option>}
                                 {ownSketches.map((sketch) => (
-                                  <option value={sketch.id}>
+                                  <option
+                                    value={sketch.id}
+                                    data-license={sketch.license ?? ""}
+                                  >
                                     {sketch.title}
                                     {sketch.visibility === "unlisted"
                                       ? " (限定公開)"
@@ -389,6 +412,15 @@ const memberGroups = [
                             />
                           </label>
                         )}
+                        {ownSketches.length > 0 &&
+                          studio.defaultLicense !== null && (
+                            <div
+                              class="license-advice"
+                              data-license-advice
+                              aria-live="polite"
+                              hidden
+                            />
+                          )}
                         {(manage || ownSketches.length > 0) && (
                           <div class="studio-actions">
                             <button class="studio-button" type="submit">
@@ -618,6 +650,25 @@ const memberGroups = [
               set:text={studio.description}
             />
           </label>
+          <label>
+            <span>既定のライセンス (任意)</span>
+            <select name="defaultLicense">
+              <option value="" selected={studio.defaultLicense === null}>
+                勧めない
+              </option>
+              {LICENSES.map((license) => (
+                <option
+                  value={license}
+                  selected={studio.defaultLicense === license}
+                >
+                  {licenseOptionLabel(license)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p class="note">
+            参加者が作品を出すときに、このライセンスを勧めます。作品のライセンスを決めるのは作者で、出す前にその場で変えるかどうかを選べます。
+          </p>
           <div class="studio-actions">
             <button class="studio-button" type="submit">
               保存
