@@ -3,7 +3,7 @@
  *
  * 約束は 2 つ。
  *
- * - **どの一覧にも、出る作品しか出ない。** 限定公開・未保存・凍結・墓石の作品は、新着・人気順・
+ * - **どの一覧にも、出る作品しか出ない。** 限定公開・未保存・凍結・墓石の作品は、新着・
  *   ユーザー・タグ・検索・いいね・ライブ・関連作品・タグの集計・プロフィールのどこにも出ない
  *   (例外は 1 つ: 本人にだけ見せるいいねの一覧には、凍結した作品も出す — #224)
  *   (限定公開は URL の推測困難性だけが防御 — ADR 0011)
@@ -11,7 +11,7 @@
  *   すべて出てくる。手で条件を書き並べた一覧があれば、書き換えが効かずにここで落ちる
  *
  * 条件は SQL の中にあるので、Node 同梱の SQLite (`node:sqlite`) に**全部の**マイグレーションを
- * 当てて本物の文を流す (`trending-list.test.ts` と同じ形)。
+ * 当てて本物の文を流す (`live-sketches.test.ts` と同じ形)。
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -35,7 +35,6 @@ import {
   listPublicSketchesByOwner,
   listPublicSketchesByTag,
   listPublicSketchesSharingTags,
-  listTrendingSketches,
   searchPublicSketches,
 } from "../src/lib/sketches/store";
 import {
@@ -127,8 +126,8 @@ function insert(seed: Seed): void {
       `INSERT INTO sketches
          (id, owner_id, gist_id, title, visibility, created_at, updated_at,
           current_revision, gist_deleted_at, deleted_at, forked_from_sketch_id,
-          live_since, trending_score)
-       VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 1, 1)`
+          live_since)
+       VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 1)`
     )
     .run(
       seed.id,
@@ -189,7 +188,6 @@ const LISTS: readonly [
   (db: D1Database) => Promise<readonly { readonly id: string }[]>,
 ][] = [
   ["新着", async (d) => (await listPublicSketches(d, 50)).items],
-  ["人気順", async (d) => (await listTrendingSketches(d, 50))?.items ?? []],
   [
     "ユーザーの作品",
     async (d) => (await listPublicSketchesByOwner(d, AUTHOR, 50)).items,
