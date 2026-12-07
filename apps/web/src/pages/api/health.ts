@@ -18,7 +18,7 @@ const HEALTH_R2_KEY = "__health__/probe";
 const NO_STORE = { "Cache-Control": "no-store" };
 
 /**
- * 疎通確認用。外形監視 (Upptime・ADR 0049) が定期的に叩く。
+ * 疎通確認用。外形監視 (Upptime・ADR 0050) が定期的に叩く。
  *
  * - オリジン構成 (本体 / 実行 iframe / アセット — 要件 5.1 / ADR 0014) が妥当か。
  *   誤っていれば 500

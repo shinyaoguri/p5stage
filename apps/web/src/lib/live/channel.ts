@@ -159,7 +159,7 @@ export class SketchChannel extends DurableObject<Env> {
   }
 
   /**
-   * ヘルスチェック用 (#319 / ADR 0049)。Durable Object に届くことだけを確かめる。
+   * ヘルスチェック用 (#319 / ADR 0050)。Durable Object に届くことだけを確かめる。
    * 状態に触れず、どの作品のチャンネルとも名前を共有しない専用の個体で呼ばれる。
    */
   ping(): string {

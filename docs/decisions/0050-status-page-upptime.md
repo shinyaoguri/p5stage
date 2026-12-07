@@ -1,4 +1,4 @@
-# 0049: 稼働状況は Upptime を別リポジトリで動かし、status.p5stage.org で公開する
+# 0050: 稼働状況は Upptime を別リポジトリで動かし、status.p5stage.org で公開する
 
 ## 状態
 

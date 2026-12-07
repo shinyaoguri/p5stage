@@ -1,5 +1,5 @@
 /**
- * ヘルスチェック (#319 / ADR 0049)。外形監視が叩く `/api/health` が、本物の配線
+ * ヘルスチェック (#319 / ADR 0050)。外形監視が叩く `/api/health` が、本物の配線
  * (D1・R2・Durable Object) を通って 200 を返すことを確かめる。判定そのもの
  * (1 つでも落ちたら 503) は `apps/web/test/health-checks.test.ts` が見る。
  */
