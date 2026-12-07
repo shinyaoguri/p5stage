@@ -16,6 +16,9 @@
  * **項目の群はアコーディオン**。30 項目を一度に広げると、目当ての 1 つを探すのに
  * スクロールが要る。畳んだ見出しの列なら全体が 1 画面に収まり、開くのは触る群だけで済む。
  *
+ * **群は 2 つの節に分ける** (#313): 自分の見え方 (今の画面にすぐ効く) と、新しい作品の
+ * 既定 (次に作る作品にだけ効く)。効く先の違うものを同じ格で並べない。
+ *
  * **開く口はアカウントメニューの中** (#87 の段階 5)。設定は書いている間ずっと触る
  * ものではなく、最初に自分の見え方を決めたら以降はほとんど押さない。右上に出したまま
  * にする理由が無いので、同じ「自分の持ち物」であるアカウントメニューへ畳む
@@ -26,11 +29,12 @@
 import "../../styles/settings-panel.css";
 import {
   SETTING_DEFS,
-  SETTING_GROUPS,
+  SETTING_SECTIONS,
   type EditorSettings,
   type SettingDef,
   type SettingGroup,
   type SettingKey,
+  type SettingSection,
 } from "./definitions";
 import { DEFAULT_SETTINGS, withSetting } from "./settings";
 import { focusMenuOpener, makeMenuItem, setMenuItemLabel } from "../ui/menu";
@@ -87,8 +91,13 @@ export class SettingsPanel {
     // 項目だけがスクロールする面。ヘッダとフッタはその外に置く。
     const content = document.createElement("div");
     content.className = "settings-panel-content";
-    for (const [index, group] of SETTING_GROUPS.entries()) {
-      content.appendChild(this.#createGroup(group, index));
+    // 群の id に振る通し番号 (節をまたいで重ならないように、外で数える)。
+    let groupIndex = 0;
+    for (const section of SETTING_SECTIONS) {
+      const groups = section.groups.map((group) =>
+        this.#createGroup(group, groupIndex++)
+      );
+      content.appendChild(this.#createSection(section, groups));
     }
     this.#body.replaceChildren(
       this.#createHeader(),
@@ -203,6 +212,35 @@ export class SettingsPanel {
     return header;
   }
 
+  /**
+   * 節 1 つ (#313)。見出しと注記の下に群を並べる。
+   *
+   * 見出しの階層は パネル名 (h2) / 節 (h3) / 群 (h4)。見出しの一覧で辿る人にも、
+   * どの群がどちらの節に属するかが階層で分かる。
+   */
+  #createSection(
+    section: SettingSection,
+    groups: readonly HTMLElement[]
+  ): HTMLElement {
+    const element = document.createElement("section");
+    element.className = "settings-section";
+
+    const heading = document.createElement("h3");
+    heading.className = "settings-section-title";
+    heading.textContent = section.title;
+    element.appendChild(heading);
+
+    if (section.note !== undefined) {
+      const note = document.createElement("p");
+      note.className = "settings-section-note";
+      note.textContent = section.note;
+      element.appendChild(note);
+    }
+
+    for (const group of groups) element.appendChild(group);
+    return element;
+  }
+
   #createGroup(group: SettingGroup, index: number): HTMLElement {
     const section = document.createElement("section");
     section.className = "settings-group";
@@ -215,9 +253,15 @@ export class SettingsPanel {
       body.appendChild(this.#createRow(key, SETTING_DEFS[key]));
     }
 
-    // 見出しは見出しのまま押せるようにする (h2 をボタンで置き換えない)。
+    // 見出しの無い群は畳まない (節の見出しが群の名前を兼ねる — definitions.ts)。
+    if (group.title === undefined) {
+      section.replaceChildren(body);
+      return section;
+    }
+
+    // 見出しは見出しのまま押せるようにする (h4 をボタンで置き換えない)。
     // 見出しの一覧で辿る人にとって、群の名前は畳んでいても目次のまま。
-    const heading = document.createElement("h2");
+    const heading = document.createElement("h4");
     heading.className = "settings-group-title";
     const toggle = document.createElement("button");
     toggle.type = "button";

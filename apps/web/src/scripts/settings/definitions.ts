@@ -453,7 +453,7 @@ export type EditorSettings = {
  * - `splitRatio`: 分割表示の仕切りをドラッグして変える (ADR 0032)。スライダーを
  *   並べても、仕切りを動かすほうが速くて分かりやすい
  *
- * パネルの並び (`SETTING_GROUPS`) とこの表で、宣言をちょうど 1 度ずつ覆う
+ * パネルの並び (`SETTING_SECTIONS`) とこの表で、宣言をちょうど 1 度ずつ覆う
  * (settings.test.ts)。入れ忘れた項目が「誰も触れない設定」にならないようにするため。
  */
 export const HIDDEN_SETTING_KEYS: readonly SettingKey[] = [
@@ -461,9 +461,13 @@ export const HIDDEN_SETTING_KEYS: readonly SettingKey[] = [
   "splitRatio",
 ];
 
-/** 設定パネルの並び。ここに載せないキーは UI に出ない。 */
+/** 設定パネルの群 1 つ。 */
 export interface SettingGroup {
-  readonly title: string;
+  /**
+   * 群の見出し。省くと**畳まない平らな群**になる — 節にその群しか無く、
+   * 節の見出しが群の名前を兼ねるとき (同じ名前を 2 段に重ねない)。
+   */
+  readonly title?: string;
   readonly keys: readonly SettingKey[];
   /**
    * 開いた状態で出す群 (#41 の 4)。
@@ -476,60 +480,91 @@ export interface SettingGroup {
   readonly defaultOpen?: boolean;
 }
 
-export const SETTING_GROUPS: readonly SettingGroup[] = [
-  { title: "テーマ", keys: ["editorTheme"], defaultOpen: true },
+/**
+ * 設定パネルの節。性格の違う設定を見出しで分ける (#313)。
+ *
+ * パネルには「自分の見え方 (と書き心地)」と「新しく作る作品の既定値」という、
+ * 効く先の違う 2 種類が載る。前者は今のエディタの見た目にすぐ効き、後者は次に作る
+ * 作品の公開範囲とライセンスにだけ効く。同じ格の群として 1 列に並べると、どちらも
+ * 「今の自分の画面の設定」に見えるので、節の見出しで分ける。
+ */
+export interface SettingSection {
+  readonly title: string;
+  /** 見出しの下に添える 1 文。効く先が見出しだけでは伝わらないときに。 */
+  readonly note?: string;
+  readonly groups: readonly SettingGroup[];
+}
+
+/** 設定パネルの並び。ここに載せないキーは UI に出ない。 */
+export const SETTING_SECTIONS: readonly SettingSection[] = [
   {
-    title: "フォント",
-    keys: ["fontFamily", "fontSize", "fontWeight", "lineHeight"],
-    defaultOpen: true,
-  },
-  {
-    title: "文字",
-    keys: [
-      "textOpacity",
-      "textShadowBlur",
-      "textShadowColor",
-      "lineNumberOpacity",
+    title: "自分の見え方",
+    groups: [
+      { title: "テーマ", keys: ["editorTheme"], defaultOpen: true },
+      {
+        title: "フォント",
+        keys: ["fontFamily", "fontSize", "fontWeight", "lineHeight"],
+        defaultOpen: true,
+      },
+      {
+        title: "文字",
+        keys: [
+          "textOpacity",
+          "textShadowBlur",
+          "textShadowColor",
+          "lineNumberOpacity",
+        ],
+      },
+      {
+        title: "カーソル",
+        keys: [
+          "cursorColor",
+          "cursorOpacity",
+          "cursorWidth",
+          "cursorStyle",
+          "cursorBlinking",
+        ],
+      },
+      {
+        title: "選択と現在行",
+        keys: ["selectionOpacity", "currentLineColor", "currentLineOpacity"],
+      },
+      {
+        title: "補完候補",
+        keys: ["suggestBackgroundOpacity", "suggestBlur", "suggestTextOpacity"],
+      },
+      {
+        title: "編集",
+        keys: [
+          "tabSize",
+          "wordWrap",
+          "renderWhitespace",
+          "indentGuides",
+          "bracketPairGuides",
+          "bracketMatching",
+          "smoothScrolling",
+          "stickyScroll",
+          "semanticDiagnostics",
+        ],
+      },
+      { title: "再実行の演出", keys: ["transitionId", "transitionMs"] },
+      // 透過エディタの下のスケッチへマウスの動きを届けるか (ADR 0028)。マウスに
+      // 反応して描き足すスケッチでは、コードを書く手の動きまで絵に残るので切れるようにする。
+      { title: "スケッチへの入力", keys: ["pointerToSketch"] },
     ],
   },
   {
-    title: "カーソル",
-    keys: [
-      "cursorColor",
-      "cursorOpacity",
-      "cursorWidth",
-      "cursorStyle",
-      "cursorBlinking",
-    ],
+    // 保存のたびに尋ねる代わりに、ここで 1 度決める (#87 の段階 5)。どちらも
+    // **新しく作る作品**の既定で、既にある作品は作品メニューから変える。同じ問いの
+    // 2 項目なので 1 つの群にまとめる (#289)。群が 1 つなので見出しは節が兼ね、
+    // 畳まずに出す (2 項目しか無く、畳むと開く手間だけが増える)。
+    title: "新しい作品の既定",
+    note: "新しく作る作品にだけ効きます。既にある作品は作品メニューから変えます。",
+    groups: [{ keys: ["defaultVisibility", "defaultLicense"] }],
   },
-  {
-    title: "選択と現在行",
-    keys: ["selectionOpacity", "currentLineColor", "currentLineOpacity"],
-  },
-  {
-    title: "補完候補",
-    keys: ["suggestBackgroundOpacity", "suggestBlur", "suggestTextOpacity"],
-  },
-  {
-    title: "編集",
-    keys: [
-      "tabSize",
-      "wordWrap",
-      "renderWhitespace",
-      "indentGuides",
-      "bracketPairGuides",
-      "bracketMatching",
-      "smoothScrolling",
-      "stickyScroll",
-      "semanticDiagnostics",
-    ],
-  },
-  { title: "再実行の演出", keys: ["transitionId", "transitionMs"] },
-  // 透過エディタの下のスケッチへマウスの動きを届けるか (ADR 0028)。マウスに
-  // 反応して描き足すスケッチでは、コードを書く手の動きまで絵に残るので切れるようにする。
-  { title: "スケッチへの入力", keys: ["pointerToSketch"] },
-  // 保存のたびに尋ねる代わりに、ここで 1 度決める (#87 の段階 5)。どちらも
-  // **新しく作る作品**の既定で、既にある作品は作品メニューから変える。同じ問いの
-  // 2 項目なので 1 つの群にまとめる (#289)。
-  { title: "新しい作品", keys: ["defaultVisibility", "defaultLicense"] },
 ];
+
+/** 節をならした群の並び。 */
+export const SETTING_GROUPS: readonly SettingGroup[] = SETTING_SECTIONS.flatMap(
+  (section) => section.groups
+);
