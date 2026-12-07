@@ -7,7 +7,8 @@
  * 変更が即座に効いてリロードを跨いで残ること。
  *
  * 加えて、面としての振る舞い (#41 の 4): 右端に貼り付く全高のドロワーであること、
- * 群がアコーディオンであること、閉じる口が届くこと。
+ * 群がアコーディオンであること、閉じる口が届くこと。群が「自分の見え方」と
+ * 「新しい作品の既定」の 2 節に分かれていること (#313)。
  */
 
 import { expect, test } from "@playwright/test";
@@ -220,5 +221,45 @@ test.describe("エディタ設定", () => {
     await expect(
       group.locator("[data-setting-key='cursorStyle']")
     ).toBeVisible();
+  });
+
+  test("項目は「自分の見え方」と「新しい作品の既定」の 2 節に分かれる (#313)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await openSettings(page);
+
+    const sections = settingsDrawer(page).locator(".settings-section");
+    await expect(sections.locator(".settings-section-title")).toHaveText([
+      "自分の見え方",
+      "新しい作品の既定",
+    ]);
+    // 見出しの階層: パネル名 h2 / 節 h3 / 群 h4。
+    await expect(
+      sections.first().getByRole("heading", { level: 3 })
+    ).toHaveText("自分の見え方");
+    await expect(
+      sections.first().getByRole("heading", { level: 4, name: "フォント" })
+    ).toBeVisible();
+
+    // 見た目の設定は 1 つ目、新しい作品の既定値は 2 つ目の節にだけある。
+    const [own, defaults] = [sections.nth(0), sections.nth(1)];
+    for (const key of ["editorTheme", "fontSize", "cursorStyle"]) {
+      await expect(own.locator(`[data-setting-key='${key}']`)).toHaveCount(1);
+      await expect(defaults.locator(`[data-setting-key='${key}']`)).toHaveCount(
+        0
+      );
+    }
+    for (const key of ["defaultVisibility", "defaultLicense"]) {
+      await expect(own.locator(`[data-setting-key='${key}']`)).toHaveCount(0);
+      // 2 項目だけの節は畳まない。見出しを押さずに項目が見える。
+      await expect(
+        defaults.locator(`[data-setting-key='${key}']`)
+      ).toBeVisible();
+    }
+    await expect(defaults.locator(".settings-group-toggle")).toHaveCount(0);
+    await expect(defaults.locator(".settings-section-note")).toContainText(
+      "新しく作る作品にだけ効きます"
+    );
   });
 });

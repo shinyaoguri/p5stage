@@ -113,6 +113,31 @@
   overflow-y: auto;
 }
 
+/*
+ * 節 (#313)。群の見出し (小さく薄い字) より一段強い見出しを置き、2 つ目からは
+ * 区切り線で前の節と分ける。群の見た目は節の中でもそのまま。
+ */
+.settings-section + .settings-section {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid rgb(255 255 255 / 0.1);
+}
+
+.settings-section-title {
+  margin: 0;
+  padding: 0.5rem 1rem 0;
+  color: rgb(255 255 255 / 0.8);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.settings-section-note {
+  margin: 0.25rem 0 0;
+  padding: 0 1rem;
+  color: rgb(255 255 255 / 0.45);
+  line-height: 1.5;
+}
+
 .settings-group {
   padding: 0.5rem 1rem 0.75rem;
 }

@@ -81,6 +81,11 @@ const SHOTS = [
   { file: "03-account-menu.png", caption: "アカウントメニュー" },
   { file: "04-settings.png", caption: "設定ドロワー" },
   {
+    file: "65-settings-narrow.png",
+    caption:
+      "設定ドロワー (375 — 下までスクロール: 「自分の見え方」と「新しい作品の既定」の 2 節に分ける #313)",
+  },
+  {
     file: "05-sketch-page.png",
     caption:
       "作品ページ (1440 — 既定の重ね・操作: コードを実行面に薄く重ねる #321。右の関連作品: 派生・同じ作者・同じタグ — U-5)",
@@ -1220,6 +1225,18 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/64-editor-top-narrow.png`,
       clip: { x: 0, y: 0, width: 375, height: 160 },
     });
+  });
+
+  test("設定ドロワー (狭い画面) @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await openEditor(page);
+    await openSettings(page);
+    // 2 つ目の節 (新しい作品の既定) が見えるところまで、項目の面を下へ送る (#313)。
+    await page
+      .locator(".settings-panel-content")
+      .evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/65-settings-narrow.png` });
   });
 
   test("操作モード @shots", async ({ page }) => {
