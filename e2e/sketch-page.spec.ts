@@ -152,6 +152,217 @@ test.describe("作品ページ", () => {
  * 単体テスト (`related-sketches.test.ts`) が固定する。ここで見るのは、作品ページに
  * 3 つの棚が描かれ、限定公開が混ざらないことと、幅に応じた配置。
  */
+/** 実行面の中央に何があるか (重ねたコードが素通しなら実行 iframe)。 */
+async function topAtStageCenter(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const stage = document.querySelector("#stage");
+    if (stage === null) return "none";
+    const box = stage.getBoundingClientRect();
+    const top = document.elementFromPoint(
+      box.x + box.width / 2,
+      box.y + box.height / 2
+    );
+    if (top === null) return "none";
+    if (top.matches("iframe.preview-frame")) return "sketch";
+    if (top.closest(".sketch-code") !== null) return "code";
+    return top.tagName.toLowerCase();
+  });
+}
+
+/** 今開いているファイルを、枠より長くなるまで伸ばす (スクロールを確かめるため)。 */
+async function makeCodeLong(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const block = document.querySelector<HTMLElement>(
+      '.sketch-file[data-file="sketch.js"]'
+    );
+    if (block === null) throw new Error("sketch.js が描かれていません");
+    block.textContent += Array.from(
+      { length: 200 },
+      (_, i) => `// e2e-line ${i}`
+    ).join("\n");
+  });
+}
+
+async function codeScrollTop(page: Page): Promise<number> {
+  return page
+    .locator('.sketch-file[data-file="sketch.js"]')
+    .evaluate((block) => block.scrollTop);
+}
+
+function viewButton(page: Page, mode: "read" | "interact" | "split") {
+  return page.locator(`#view-${mode}`);
+}
+
+test.describe("作品ページの表示モード (#321)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+  });
+
+  test("既定は重ね・操作。コードは実行面に重なり、マウスはスケッチへ届く", async ({
+    page,
+  }) => {
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await expect(viewButton(page, "interact")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    // コードは実行面の箱の中にある。
+    const stage = await page.locator("#stage").boundingBox();
+    const code = await page
+      .locator('.sketch-file[data-file="sketch.js"]')
+      .boundingBox();
+    if (stage === null || code === null)
+      throw new Error("実行面かコードが描かれていません");
+    expect(code.y).toBeGreaterThanOrEqual(stage.y);
+    expect(code.y + code.height).toBeLessThanOrEqual(stage.y + stage.height);
+
+    await expect(page.locator(".sketch-code")).toHaveCSS(
+      "pointer-events",
+      "none"
+    );
+    expect(await topAtStageCenter(page)).toBe("sketch");
+
+    // 重ねている間も、タブは押せる。
+    await page.locator('.sketch-tab[data-file="notes.txt"]').click();
+    await expect(
+      page.locator('.sketch-file[data-file="notes.txt"]')
+    ).toBeVisible();
+  });
+
+  test("重ね・読む では、コードがホイールを受けて枠の中でスクロールする", async ({
+    page,
+  }) => {
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await makeCodeLong(page);
+    const stage = await page.locator("#stage").boundingBox();
+    if (stage === null) throw new Error("実行面が描かれていません");
+    const center = {
+      x: stage.x + stage.width / 2,
+      y: stage.y + stage.height / 2,
+    };
+
+    // 重ね・操作の間は、ホイールはコードに届かない。
+    await page.mouse.move(center.x, center.y);
+    await page.mouse.wheel(0, 400);
+    // スクロールは非同期に進む。届いていれば動き出す間を置いてから見る。
+    await page.waitForTimeout(500);
+    expect(await codeScrollTop(page)).toBe(0);
+
+    await viewButton(page, "read").click();
+    await expect(page.locator(".sketch-page")).toHaveAttribute(
+      "data-view",
+      "read"
+    );
+    expect(await topAtStageCenter(page)).toBe("code");
+    // 重ね・操作の間のホイールはスケッチの文書からページへ伝わることがある
+    // (滑らかなスクロールが続く)。止まってから位置を測り直す。
+    await expect
+      .poll(async () => {
+        const first = await page.evaluate(() => window.scrollY);
+        await page.waitForTimeout(150);
+        return first === (await page.evaluate(() => window.scrollY));
+      })
+      .toBe(true);
+    const before = await page.locator("#stage").boundingBox();
+    if (before === null) throw new Error("実行面が描かれていません");
+    await page.mouse.move(
+      before.x + before.width / 2,
+      before.y + before.height / 2
+    );
+    await page.mouse.wheel(0, 400);
+    await expect.poll(() => codeScrollTop(page)).toBeGreaterThan(0);
+    // ページ自体はスクロールしない (コードの枠の中で受ける)。
+    const after = await page.locator("#stage").boundingBox();
+    expect(after?.y).toBe(before.y);
+  });
+
+  test("分ける: 広い画面ではコードが左・実行面が右に並び、関連作品は下に回る", async ({
+    page,
+  }) => {
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await viewButton(page, "split").click();
+    await expect(page.locator(".sketch-page")).toHaveAttribute(
+      "data-view",
+      "split"
+    );
+
+    const stage = await page.locator("#stage").boundingBox();
+    const code = await page.locator(".sketch-code").boundingBox();
+    const main = await page.locator(".sketch-main").boundingBox();
+    const aside = await page.locator(".sketch-related").boundingBox();
+    if (stage === null || code === null || main === null || aside === null)
+      throw new Error(
+        "実行面・コード・本文・関連作品のどれかが描かれていません"
+      );
+
+    expect(code.x + code.width).toBeLessThanOrEqual(stage.x);
+    // コード欄は実行面と同じ高さに収まる (長いコードでページが伸びない)。
+    expect(Math.round(code.height)).toBe(Math.round(stage.height));
+    expect(aside.y).toBeGreaterThanOrEqual(main.y + main.height);
+    expect(await topAtStageCenter(page)).toBe("sketch");
+  });
+
+  test("分ける: 狭い画面では実行面の下にコードを積む", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}?view=split`);
+
+    const stage = await page.locator("#stage").boundingBox();
+    const code = await page.locator(".sketch-code").boundingBox();
+    if (stage === null || code === null)
+      throw new Error("実行面かコードが描かれていません");
+    expect(code.y).toBeGreaterThanOrEqual(stage.y + stage.height);
+  });
+
+  test("選んだモードは再読み込みしても残り、?view= はそれより優先する", async ({
+    page,
+  }) => {
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await viewButton(page, "read").click();
+
+    await page.reload();
+    await expect(page.locator(".sketch-page")).toHaveAttribute(
+      "data-view",
+      "read"
+    );
+    await expect(viewButton(page, "read")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    // URL の指定は覚えた値より強い。切り替えると URL の値も変わる (そのまま共有できる)。
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}?view=split`);
+    await expect(page.locator(".sketch-page")).toHaveAttribute(
+      "data-view",
+      "split"
+    );
+    await viewButton(page, "interact").click();
+    await expect(page).toHaveURL(/[?&]view=interact\b/);
+
+    // `?view=` が無い URL には足さない (正典の URL を汚さない)。
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await viewButton(page, "split").click();
+    expect(new URL(page.url()).search).toBe("");
+  });
+});
+
+test.describe("作品ページの表示モード (JS 無し)", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("重ねたコードを読め、スクロールできる", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+
+    const code = page.locator('.sketch-file[data-file="sketch.js"]');
+    await expect(code).toContainText("E2E_SKETCH_MARKER");
+    await expect(page.locator(".sketch-code")).toHaveCSS(
+      "pointer-events",
+      "auto"
+    );
+    await expect(code).toHaveCSS("opacity", "1");
+  });
+});
+
 test.describe("作品ページの関連作品", () => {
   const shelf = (page: Page, kind: string) =>
     page.locator(`.related-shelf[data-related="${kind}"]`);
