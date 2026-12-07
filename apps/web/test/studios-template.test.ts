@@ -1,5 +1,5 @@
 /**
- * コレクションの雛形 (#276 / ADR 0058)。
+ * コレクションの雛形 (#276 / ADR 0060)。
  */
 
 import { describe, expect, it } from "vitest";

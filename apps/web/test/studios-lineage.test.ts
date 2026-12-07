@@ -1,5 +1,5 @@
 /**
- * 雛形からの派生の系譜 (#276 / ADR 0058)。
+ * 雛形からの派生の系譜 (#276 / ADR 0060)。
  */
 
 import { describe, expect, it } from "vitest";

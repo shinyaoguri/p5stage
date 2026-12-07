@@ -63,7 +63,7 @@ export const POST: APIRoute = async ({ request, url, params }) => {
     throw error;
   }
 
-  // 雛形にできる作品かを確かめる (#276 / ADR 0058)。
+  // 雛形にできる作品かを確かめる (#276 / ADR 0060)。
   const rejection = await checkTemplate(env.DB, input.templateSketchId, null);
   if (rejection !== null) {
     return jsonError(
