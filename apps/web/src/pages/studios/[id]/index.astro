@@ -22,6 +22,7 @@ import { env } from "cloudflare:workers";
 
 import CollectionForm from "../../../components/CollectionForm.astro";
 import LocalTime from "../../../components/LocalTime.astro";
+import MarkdownHint from "../../../components/MarkdownHint.astro";
 import SketchGrid from "../../../components/SketchGrid.astro";
 import SiteLayout from "../../../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../../../lib/assets/delivery-origin";
@@ -47,12 +48,14 @@ import {
   licenseShortName,
   licenseUrl,
 } from "../../../lib/sketches/license";
+import { renderDescription } from "../../../lib/studios/markdown";
 import { loadStudioPage } from "../../../lib/studios/store";
 import { currentSession } from "../../../lib/session/context";
 import { hideCodeOfCard, toSketchCards } from "../../../lib/sketches/card";
 import { sketchRevisionPath, userPath } from "../../../lib/sketches/content";
 import type { Sketch } from "../../../lib/sketches/sketch";
 import { listSketchesByOwner } from "../../../lib/sketches/store";
+import "../../../styles/markdown.css";
 import "../../../styles/studio-forms.css";
 
 export const prerender = false;
@@ -197,9 +200,11 @@ const memberGroups = [
         )}
       </p>
       {studio.description !== "" && (
-        <p class="studio-description" id="studio-description">
-          {studio.description}
-        </p>
+        <div
+          class="studio-description markdown"
+          id="studio-description"
+          set:html={renderDescription(studio.description, { headingBase: 3 })}
+        />
       )}
     </header>
 
@@ -337,9 +342,12 @@ const memberGroups = [
                     </p>
                   )}
                   {collection.description !== "" && (
-                    <p class="collection-description">
-                      {collection.description}
-                    </p>
+                    <div
+                      class="collection-description markdown"
+                      set:html={renderDescription(collection.description, {
+                        headingBase: 4,
+                      })}
+                    />
                   )}
 
                   {entry.cards.length === 0 ? (
@@ -755,6 +763,7 @@ const memberGroups = [
               set:text={studio.description}
             />
           </label>
+          <MarkdownHint />
           <label>
             <span>既定のライセンス (任意)</span>
             <select name="defaultLicense">
@@ -842,6 +851,7 @@ const memberGroups = [
               set:text={studio.description}
             />
           </label>
+          <MarkdownHint />
           <div class="studio-actions">
             <button class="studio-button" type="submit">
               複製して作る
@@ -869,6 +879,7 @@ const memberGroups = [
     startJoinButton,
     startWithdrawButtons,
   } from "../../../scripts/studios/studio-forms";
+  import { startCardMotion } from "../../../scripts/ui/card-motion";
 
   const studioId =
     document.querySelector<HTMLElement>("main[data-studio-id]")?.dataset
@@ -943,6 +954,9 @@ const memberGroups = [
   document
     .querySelector<HTMLElement>("main[data-studio-id]")
     ?.setAttribute("data-forms-ready", "");
+
+  // 説明に貼った動画 (#274)。画面に出ている間だけ、動きを減らす設定でなければ再生する。
+  startCardMotion(document, "video[data-md-video]");
 </script>
 
 <style>
@@ -985,12 +999,9 @@ const memberGroups = [
     font-weight: 600;
   }
 
-  /* プレーンテキスト。改行だけを保つ (ADR 0035 の決定 6)。 */
+  /* Markdown で書いた説明 (#274 / ADR 0056)。中の型は styles/markdown.css。 */
   .studio-description {
-    max-width: 48rem;
     margin: 1rem 0 0;
-    white-space: pre-line;
-    overflow-wrap: anywhere;
   }
 
   .studio-header {
@@ -1085,10 +1096,7 @@ const memberGroups = [
   }
 
   .collection-description {
-    max-width: 48rem;
     margin: 0.75rem 0 0;
-    white-space: pre-line;
-    overflow-wrap: anywhere;
   }
 
   .collection .empty,

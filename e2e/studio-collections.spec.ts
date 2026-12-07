@@ -73,7 +73,7 @@ test.describe("コレクション", () => {
     await addCollection(page, { title: "第 2 回" });
 
     const first = collection(page, "第 1 回");
-    // 説明はプレーンテキストで改行だけを保つ。締切は閲覧者の時刻帯で出す。
+    // 説明は Markdown で、改行はそのまま改行になる (ADR 0056)。締切は閲覧者の時刻帯で出す。
     await expect(first.locator(".collection-description")).toHaveText(
       "円を描く\n3 つ以上",
       { useInnerText: true }

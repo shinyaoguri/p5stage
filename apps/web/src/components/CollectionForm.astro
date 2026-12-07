@@ -7,6 +7,7 @@
  * `data-deadline` に置くだけ。送るのは `scripts/studios/studio-forms.ts`。
  */
 import type { StudioCollection } from "../lib/studios/studio";
+import MarkdownHint from "./MarkdownHint.astro";
 import {
   STUDIO_DESCRIPTION_MAX_LENGTH,
   STUDIO_TITLE_MAX_LENGTH,
@@ -43,6 +44,7 @@ const { collection } = Astro.props;
       set:text={collection?.description ?? ""}
     />
   </label>
+  <MarkdownHint />
   <label>
     <span>締切 (任意 — 過ぎても作品は出せ、締切後の印が付きます)</span>
     <input

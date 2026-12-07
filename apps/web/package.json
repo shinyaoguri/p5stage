@@ -16,6 +16,7 @@
     "@p5stage/shared": "*",
     "dompurify": "^3.5.0",
     "idb": "^8.0.4",
+    "markdown-it": "^15.0.3",
     "monaco-editor": "^0.58.0"
   },
   "devDependencies": {
