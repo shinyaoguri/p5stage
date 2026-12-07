@@ -1,8 +1,8 @@
 /**
  * フィード (`/explore`) の URL のクエリ — 並びとカーソル (#201)。
  *
- * 形の違う URL を D1 まで持って行かない (ページ側は 404) ことと、人気順のカーソルに
- * スコアが載らない (作品 ID だけ) ことを固定する。
+ * 形の違う URL を D1 まで持って行かない (ページ側は 404) ことと、取り除いた人気順の
+ * URL を新着へ逃がす (ページ側は 301 — ADR 0051) ことを固定する。
  */
 
 import { describe, expect, it } from "vitest";
@@ -10,7 +10,6 @@ import { describe, expect, it } from "vitest";
 import {
   exploreHref,
   readExploreQuery,
-  trendingNextHref,
 } from "../src/lib/sketches/explore-query";
 
 const ID = "E2ECrowd00000024";
@@ -35,26 +34,15 @@ describe("readExploreQuery", () => {
     expect(read(`?before=${ID}`)).toEqual({ sort: "invalid" });
   });
 
-  it("sort=trending は人気順の 1 ページ目", () => {
-    expect(read("?sort=trending")).toEqual({ sort: "trending", after: null });
-  });
-
-  it("人気順の続きは作品 ID だけのカーソル", () => {
-    expect(read(`?sort=trending&before=${ID}`)).toEqual({
-      sort: "trending",
-      after: ID,
-    });
-  });
-
-  it("人気順に新着の形のカーソルを付けたら invalid", () => {
-    expect(read(`?sort=trending&before=1700000000000.${ID}`)).toEqual({
-      sort: "invalid",
-    });
-  });
-
-  it("人気順の空のカーソル・形の違う ID は invalid", () => {
-    expect(read("?sort=trending&before=")).toEqual({ sort: "invalid" });
-    expect(read("?sort=trending&before=short")).toEqual({ sort: "invalid" });
+  it("取り除いた人気順 (sort=trending) は、カーソルの有無や形に依らず retired", () => {
+    for (const search of [
+      "?sort=trending",
+      `?sort=trending&before=${ID}`,
+      `?sort=trending&before=1700000000000.${ID}`,
+      "?sort=trending&before=",
+    ]) {
+      expect(read(search)).toEqual({ sort: "retired" });
+    }
   });
 
   it("sort=live はライブ中の一覧 (U-4)", () => {
@@ -79,25 +67,12 @@ describe("readExploreQuery", () => {
 });
 
 describe("exploreHref", () => {
-  it("新着は sort を付けず、ライブ中は sort=live、人気は sort=trending", () => {
+  it("新着は sort を付けず、ライブ中は sort=live", () => {
     expect(exploreHref("latest")).toBe("/explore");
     expect(exploreHref("live")).toBe("/explore?sort=live");
-    expect(exploreHref("trending")).toBe("/explore?sort=trending");
     // 作った URL を読み直すと同じ並びになる。
     expect(read(exploreHref("live").slice("/explore".length))).toEqual({
       sort: "live",
-    });
-  });
-});
-
-describe("trendingNextHref", () => {
-  it("作品 ID だけを載せる", () => {
-    const href = trendingNextHref(ID);
-    expect(href).toBe(`/explore?sort=trending&before=${ID}`);
-    // 作った URL を読み直すと同じカーソルになる。
-    expect(read(href.slice("/explore".length))).toEqual({
-      sort: "trending",
-      after: ID,
     });
   });
 });

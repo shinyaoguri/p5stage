@@ -13,7 +13,6 @@ const ORDER: readonly JobName[] = [
   "recordDailyStats",
   "foldViews",
   "sweepLiveLeftovers",
-  "refreshTrendingScores",
   "sweepDeletedSketches",
   "runAssetGc",
   "runRevisionBackfill",
@@ -46,7 +45,6 @@ function fakeJobs(
     recordDailyStats: job("recordDailyStats", undefined),
     foldViews: job("foldViews", undefined),
     sweepLiveLeftovers: job("sweepLiveLeftovers", undefined),
-    refreshTrendingScores: job("refreshTrendingScores", undefined),
     sweepDeletedSketches: job("sweepDeletedSketches", undefined),
     runAssetGc: job("runAssetGc", {
       backfillDone: options.assetBackfillDone ?? true,

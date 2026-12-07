@@ -20,7 +20,6 @@ import { runOrphanGistGc } from "./lib/sketches/orphan-gists";
 import { sweepDeletedSketches } from "./lib/sketches/purge";
 import { runRevisionBackfill } from "./lib/sketches/revision-backfill";
 import { runThumbnailGc } from "./lib/sketches/thumbnail-gc";
-import { refreshTrendingScores } from "./lib/sketches/trending-store";
 import { runViewFold } from "./lib/sketches/view-fold";
 
 /**
@@ -52,7 +51,6 @@ export default {
    * 5. 生きている作品の、古い版のサムネイルの回収 (#189 / ADR 0036)
    * 6. 閲覧数の集計 (#201 / ADR 0033)
    * 7. 立ったまま残ったライブの印の拾い直し (#205 / ADR 0037)
-   * 8. 人気順のスコアの計算 (#201 / ADR 0033 の決定 5)
    *
    * **0 を先に置く。** D1 の集計数本で終わる軽い仕事で、R2 を舐める 1〜3 の持ち時間に
    * 押し出されないようにするため。数えるのは回収の前の状態になるが、日次の推移を
@@ -83,25 +81,18 @@ export default {
    * **7 は 6 のすぐ後に通す。** 印が立っている数件の Durable Object に声を掛けるだけの
    * 軽い仕事で、R2 を舐める 1〜5 に押し出されないようにするため。失敗は中で握る。
    *
-   * **8 は 6 の後、回収より先に通す** (ADR 0033 の「影響」)。6 が畳んだばかりの閲覧数で
-   * 計算するため 6 より後で、D1 を 1 周読んで変わった分だけ書く軽い仕事なので、回収の
-   * 持ち時間に押し出されないよう 1〜5 より前に置く。7 との間に順序の縛りは無いので、
-   * 7 の「6 のすぐ後」を崩さないよう 7 の次にする。失敗は 6 と同じく外へ漏らさない。
+   * (8 の人気順のスコアの計算は、人気順ごと取り除いた — ADR 0051)
    */
   async scheduled() {
     // 仕事ごとに失敗を握り、前の仕事の不調で後ろを止めない (#216、`lib/cron/daily.ts`)。
-    // 記録 (0)・集計 (6)・スコア (8) が書けなくても回収は止めない。回収が遅れると
+    // 記録 (0)・集計 (6) が書けなくても回収は止めない。回収が遅れると
     // 実体が溜まり続けるが、記録が 1 日欠けても推移の表に穴が開くだけ (migration が
     // 未適用のままデプロイされた場合などに起きる — ci.yml の D1 適用は失敗を警告に
-    // 留める)。閲覧数・スコアも 1 日遅れるだけで、次の起動がやり直す。
+    // 留める)。閲覧数も 1 日遅れるだけで、次の起動がやり直す。
     await runDailyJobs({
       recordDailyStats: () => recordDailyStats(env.DB, Date.now()),
       foldViews: () => runViewFold(Date.now()),
       sweepLiveLeftovers: () => sweepLiveLeftovers(),
-      refreshTrendingScores: async () => {
-        const report = await refreshTrendingScores(env.DB, Date.now());
-        console.log(`trending ${JSON.stringify(report)}`);
-      },
       sweepDeletedSketches: () => sweepDeletedSketches(),
       runAssetGc: () => runAssetGc(Date.now()),
       runRevisionBackfill: () => runRevisionBackfill(),

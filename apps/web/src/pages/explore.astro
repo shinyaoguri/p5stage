@@ -7,14 +7,13 @@
  * JS 無しでの「もっと見る」は変えていない。共通ヘッダーの「作品を見る」の行き先で、
  * ライブの印 (#205) や並び替え (UI 刷新 U-4 / #201) もここを舞台にする。
  *
- * 並びは 3 つで、見出しの下のリンクで切り替える (JS 不要)。
+ * 並びは 2 つで、見出しの下のリンクで切り替える (JS 不要)。
  *
  * - **新着** (既定) — 最後に手を入れた順
  * - **ライブ中** (`?sort=live` — UI 刷新 U-4) — 作者がいまエディタで開いている公開作品を、
  *   ライブが始まったのが新しい順に (ADR 0037)。ページ送りは無い (`explore-query.ts`)
- * - **人気** (`?sort=trending` — #201) — 日次 Cron が計算するスコアの順
- *   (ADR 0033 の決定 5)。スコアが 0 の作品は出さない。スコアそのものはページにも
- *   URL にも出さない (閲覧数を逆算できるため — 決定 6)
+ *
+ * 人気 (`?sort=trending` — #201) は取り除いた (ADR 0051)。古いリンクは新着へ 301 で逃がす。
  *
  * 並びの下には、よく使われているタグのチップの行を置く (U-4)。押すとタグ別の一覧へ
  * 進む (`TagChips.astro`)。
@@ -32,7 +31,6 @@ import { toSketchCards } from "../lib/sketches/card";
 import {
   exploreHref,
   readExploreQuery,
-  trendingNextHref,
   type ExploreSort,
 } from "../lib/sketches/explore-query";
 import { nextPageHref } from "../lib/sketches/page-cursor";
@@ -41,7 +39,6 @@ import {
   listLiveSketches,
   listPopularTags,
   listPublicSketches,
-  listTrendingSketches,
 } from "../lib/sketches/store";
 
 export const prerender = false;
@@ -68,50 +65,39 @@ const notFound = () =>
 
 const query = readExploreQuery(Astro.url);
 if (query.sort === "invalid") return notFound();
+// 取り除いた並び (人気 — ADR 0051) の古いリンクは、新着の 1 ページ目へ逃がす。
+if (query.sort === "retired") return Astro.redirect(exploreHref("latest"), 301);
 
-const sort: ExploreSort = query.sort;
+// 絞り込んだ型を関数の中へ持ち込むため、定数に受け直す。
+const feed = query;
+const sort: ExploreSort = feed.sort;
 
-/** その並びの 1 ページ。続きの境目が人気順から外れていたら null。 */
+/** その並びの 1 ページ。 */
 async function loadList(): Promise<{
   paged: boolean;
   items: readonly SketchWithOwner[];
   nextHref: string | null;
-} | null> {
-  switch (query.sort) {
+}> {
+  switch (feed.sort) {
     case "live":
       return {
         paged: false,
         items: await listLiveSketches(env.DB, LIVE_LIST_LIMIT),
         nextHref: null,
       };
-    case "trending": {
-      const page = await listTrendingSketches(
-        env.DB,
-        EXPLORE_LIST_LIMIT,
-        query.after
-      );
-      if (page === null) return null;
-      return {
-        paged: query.after !== null,
-        items: page.items,
-        nextHref: page.next === null ? null : trendingNextHref(page.next.id),
-      };
-    }
     case "latest": {
       const page = await listPublicSketches(
         env.DB,
         EXPLORE_LIST_LIMIT,
-        query.cursor
+        feed.cursor
       );
       return {
-        paged: query.cursor !== null,
+        paged: feed.cursor !== null,
         items: page.items,
         nextHref:
           page.next === null ? null : nextPageHref(Astro.url, page.next),
       };
     }
-    case "invalid":
-      return null;
   }
 }
 
@@ -120,9 +106,6 @@ const [list, popularTags] = await Promise.all([
   loadList(),
   listPopularTags(env.DB, TAG_CHIP_LIMIT),
 ]);
-// 続きの境目の作品が人気順から外れた (Cron でスコアが 0 になった・行が無い)。
-// 形の違うカーソルと同じく 404 にする。
-if (list === null) return notFound();
 const { paged, items, nextHref } = list;
 const tags = popularTags.map((entry) => entry.tag);
 
@@ -140,7 +123,6 @@ const canonicalUrl = new URL(exploreHref(sort), Astro.url.origin).href;
 const sorts: readonly { sort: ExploreSort; label: string }[] = [
   { sort: "latest", label: "新着" },
   { sort: "live", label: "ライブ" },
-  { sort: "trending", label: "人気" },
 ];
 
 const PAGE_TEXT: Record<
@@ -156,11 +138,6 @@ const PAGE_TEXT: Record<
     heading: "ライブ中の作品",
     title: "ライブ中の作品 | p5stage",
     description: "p5stage で、いま作者がライブで書いている p5.js スケッチ",
-  },
-  trending: {
-    heading: "人気の作品",
-    title: "人気の作品 | p5stage",
-    description: "p5stage に公開された p5.js スケッチのうち、いま人気の作品",
   },
 };
 const text = PAGE_TEXT[sort];
@@ -202,11 +179,6 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
         sort === "live" ? (
           <p class="empty">
             いまライブ中の作品はありません。作者がエディタで公開作品を開いている間、ここに並びます。
-            <a href={exploreHref("latest")}>新着の作品</a>を見てください。
-          </p>
-        ) : sort === "trending" ? (
-          <p class="empty">
-            まだ人気の作品はありません。
             <a href={exploreHref("latest")}>新着の作品</a>を見てください。
           </p>
         ) : (
