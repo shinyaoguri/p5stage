@@ -222,6 +222,34 @@ const SHOTS = [
       "作品ページの版のシークバー (動き) — つまみを左へ引くとコードと実行が過去の版に入れ替わり、右へ戻すと最新に戻る。ページは遷移しない (#399)",
   },
   {
+    file: "67-grid.png",
+    caption:
+      "作品の一覧 (1440 — 大きさは初期値の小。正方形のタイルを間 2px で並べ、作品と作品の間の交点ごとに十字。最後の行が欠けた所は作品がある交点だけ #417)",
+  },
+  {
+    file: "68-grid-hover.png",
+    caption:
+      "作品の一覧 — 乗せた作品の下端に題を墨の反転で重ねる (作者のページなので作者は出さない #417)",
+  },
+  {
+    file: "69-grid-large.png",
+    caption: "作品の一覧 — 大きさを大にしたところ (右上の切り替え #417)",
+  },
+  {
+    file: "70-grid-narrow.png",
+    caption: "作品の一覧 (390 — 小で 2 列 #417)",
+  },
+  {
+    file: "71-grid-dark.png",
+    caption:
+      "作品の一覧 (暗い面 — 十字の下に地の色の縁を敷いて、作品の色の上でも読めるようにする #417)",
+  },
+  {
+    file: "72-grid-hover-motion.webp",
+    caption:
+      "作品の一覧の重ね (動き) — 乗せると下から 400ms でせり上がり、外すとすぐ消える。隣へ移ると移った先に出る #417",
+  },
+  {
     file: "33-studio-join.png",
     caption:
       "スタジオの招待ページ (未ログイン — ログインを挟んで参加する #207 / #282)",
@@ -638,6 +666,48 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
     await page.screenshot({ path: `${OUT}/20-explore-narrow.png` });
+  });
+
+  test("作品の一覧の並び @shots", async ({ page }) => {
+    // 30 件持つ群れの作者で、交点の十字が何列でも合っているかを見る (#417)。
+    const CROWD = "/@e2e-crowd";
+    const sizes = page.getByRole("group", { name: "作品の大きさ" });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(CROWD);
+    await expect(sizes).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/67-grid.png` });
+
+    const card = page.locator("a.card").nth(1);
+    await card.hover();
+    await expect(card.locator(".card-caption")).toHaveCSS("opacity", "1");
+    await settle(page);
+    const box = (await card.boundingBox())!;
+    await page.screenshot({
+      path: `${OUT}/68-grid-hover.png`,
+      clip: {
+        x: Math.max(0, box.x - box.width),
+        y: Math.max(0, box.y - 40),
+        width: box.width * 3,
+        height: box.height + 80,
+      },
+    });
+    await page.mouse.move(0, 0);
+
+    await sizes.getByRole("button", { name: "大", exact: true }).click();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/69-grid-large.png` });
+
+    await sizes.getByRole("button", { name: "小", exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/70-grid-narrow.png` });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/71-grid-dark.png` });
   });
 
   test("カードのホバー再生 @shots", async ({ page }) => {
@@ -1684,6 +1754,49 @@ test.describe("画面の証跡 @shots", () => {
         file: "63-sketch-page-view-mode-motion.webp",
         from,
         clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("作品の一覧の重ね (動き) @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await page.goto("/@e2e-crowd");
+      const cards = page.locator("a.card");
+      await expect(cards.nth(2)).toBeVisible();
+      await settle(page);
+      const from = elapsed();
+
+      // 乗せる → 外す → 隣へ移る → 外す。外す側は待たせない (ADR 0064 追記)。
+      await page.waitForTimeout(600);
+      for (const index of [0, 1, 2]) {
+        await cards.nth(index).hover();
+        await page.waitForTimeout(900);
+      }
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(900);
+
+      const first = (await cards.nth(0).boundingBox())!;
+      const third = (await cards.nth(2).boundingBox())!;
+      await saveMotion(page, testInfo, {
+        file: "72-grid-hover-motion.webp",
+        from,
+        clip: {
+          x: first.x,
+          y: first.y,
+          width: third.x + third.width - first.x,
+          height: first.height,
+        },
       });
     } finally {
       await context.close();

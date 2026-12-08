@@ -79,6 +79,15 @@ test.describe("JS が無いとき", () => {
 });
 
 test.describe("JS があるとき", () => {
+  // 一覧はぎっしり並ぶ (#417) ので、初期値 (小) では 1 ページ目が 1 画面に収まり、
+  // 「もっと見る」が最初から見えて先に読み込まれてしまう。大きさを大にして、
+  // 一覧を画面より長くしてからスクロールする。
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("p5stage:sketch-grid-size", "l");
+    });
+  });
+
   test("スクロールするだけで続きが足される", async ({ page }) => {
     await page.goto(CROWD_PATH);
     await expect(cards(page)).toHaveCount(PAGE_SIZE);
