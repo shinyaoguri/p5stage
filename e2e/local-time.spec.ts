@@ -4,8 +4,12 @@
  * 一覧・作品ページの HTML は共有キャッシュに載るので、サーバは JST で描いた文字を
  * `<time datetime>` に入れて配り、クライアントが閲覧者のタイムゾーンで描き直す
  * (`components/LocalTime.astro`)。ここで見るのは実ブラウザでしか確かめられない側 —
- * **描き直しが効いていること** (タイムゾーンで文字が変わり、`datetime` は変わらない)、
- * JS が無ければ JST のまま残ること、無限スクロールで後から足したカードも描き直すこと。
+ * **描き直しが効いていること** (タイムゾーンで文字が変わり、`datetime` は変わらない) と、
+ * JS が無ければ JST のまま残ること。
+ *
+ * 一覧のカードには時刻を出さない (#417 / ADR 0064 の追記 — 題と作者だけを重ねる) ので、
+ * 確かめる場所は作品ページの「更新」。無限スクロールで足したカードの描き直しも、
+ * 描き直す時刻が無くなったので見ない。
  * 書式そのもの (日付・年の変わり目など) は単体テスト (`apps/web/test/date-time.test.ts`)
  * が見る。
  *
@@ -20,20 +24,7 @@ import { formatDateTime } from "../apps/web/src/lib/time/date-time";
 import { WEB_ORIGIN } from "./origins";
 
 /** 種として置いてある作品 (e2e/seed.sql)。 */
-const PUBLIC_TITLE = "E2E 公開スケッチ";
 const PUBLIC_SKETCH_PATH = "/@e2e-author/E2EPublicSketch0";
-
-/**
- * その作品が並ぶ一覧。**`/explore` は使わない** — 並列に走るほかの spec が公開作品を
- * 保存すると、新着の 1 ページ目 (24 件) から種の作品が押し出される (CI で落ちた)。
- * 種の作者としてログインするテストは無いので、作者のページの並びは動かない。
- */
-const AUTHOR_PATH = "/@e2e-author";
-
-/** 公開作品をちょうど 30 件持つ作者 (e2e/seed.sql)。1 ページは 24 件。 */
-const CROWD_PATH = "/@e2e-crowd";
-const CROWD_SIZE = 30;
-const PAGE_SIZE = 24;
 
 const TOKYO = "Asia/Tokyo";
 const NEW_YORK = "America/New_York";
@@ -45,9 +36,9 @@ function openContext(
   return browser.newContext({ baseURL: WEB_ORIGIN, ...options });
 }
 
-/** 種の公開作品のカードにある時刻。 */
-function cardTime(page: Page) {
-  return page.getByRole("link", { name: PUBLIC_TITLE }).locator("time");
+/** 種の公開作品のページにある「更新」の時刻。 */
+function updatedTime(page: Page) {
+  return page.locator(".sketch-updated time");
 }
 
 /** `datetime` を指定したタイムゾーンで描いた文字 (サーバと同じ書式)。 */
@@ -75,7 +66,7 @@ async function mismatchedTimes(page: Page, timeZone: string) {
 }
 
 test.describe("時刻を閲覧者のタイムゾーンで出す (#230)", () => {
-  test("一覧のカードの時刻は閲覧者のタイムゾーンで出て、datetime は同じ", async ({
+  test("時刻は閲覧者のタイムゾーンで出て、datetime は同じ", async ({
     browser,
   }) => {
     const tokyo = await openContext(browser, { timezoneId: TOKYO });
@@ -83,11 +74,11 @@ test.describe("時刻を閲覧者のタイムゾーンで出す (#230)", () => {
     try {
       const tokyoPage = await tokyo.newPage();
       const newYorkPage = await newYork.newPage();
-      await tokyoPage.goto(AUTHOR_PATH);
-      await newYorkPage.goto(AUTHOR_PATH);
+      await tokyoPage.goto(PUBLIC_SKETCH_PATH);
+      await newYorkPage.goto(PUBLIC_SKETCH_PATH);
 
-      const tokyoTime = cardTime(tokyoPage);
-      const newYorkTime = cardTime(newYorkPage);
+      const tokyoTime = updatedTime(tokyoPage);
+      const newYorkTime = updatedTime(newYorkPage);
       const datetime = (await tokyoTime.getAttribute("datetime")) ?? "";
       expect(datetime).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
       // 同じ作品の同じ時刻。HTML (共有キャッシュに載る) は閲覧者によらない。
@@ -113,34 +104,11 @@ test.describe("時刻を閲覧者のタイムゾーンで出す (#230)", () => {
     });
     try {
       const page = await context.newPage();
-      await page.goto(AUTHOR_PATH);
+      await page.goto(PUBLIC_SKETCH_PATH);
 
-      const time = cardTime(page);
+      const time = updatedTime(page);
       const datetime = (await time.getAttribute("datetime")) ?? "";
       await expect(time).toHaveText(expectedText(datetime, TOKYO));
-    } finally {
-      await context.close();
-    }
-  });
-
-  test("無限スクロールで足したカードの時刻も描き直す", async ({ browser }) => {
-    const context = await openContext(browser, { timezoneId: NEW_YORK });
-    try {
-      const page = await context.newPage();
-      await page.goto(CROWD_PATH);
-
-      const cards = page.locator("[data-infinite-items] > li");
-      await expect(cards).toHaveCount(PAGE_SIZE);
-      await page
-        .getByRole("link", { name: "もっと見る" })
-        .scrollIntoViewIfNeeded();
-      await expect(cards).toHaveCount(CROWD_SIZE);
-
-      // 足した 6 枚も含めて全部が New York の文字 (JST のまま残っていない)。
-      await expect(page.locator("time[data-local-time]")).toHaveCount(
-        CROWD_SIZE
-      );
-      await expect.poll(() => mismatchedTimes(page, NEW_YORK)).toEqual([]);
     } finally {
       await context.close();
     }
