@@ -31,6 +31,7 @@ import {
 import { playbackFrame } from "../../lib/sketches/card-playback";
 import { PreviewHost } from "../preview-host";
 import { revisionUrl } from "../sketch/live-client";
+import { prefersReducedMotion } from "./reduced-motion";
 
 /** 動かせる一覧の器。実行環境と配信のオリジンを `data-` で持つ (SketchGrid.astro)。 */
 export const CARD_PLAYER_SELECTOR = "[data-card-player]";
@@ -64,9 +65,6 @@ interface Active {
   readonly visibility: IntersectionObserver | null;
 }
 
-const reducedMotion = (): boolean =>
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 class CardPlayer {
   #pending: { card: HTMLElement; timer: number } | null = null;
   #active: Active | null = null;
@@ -96,7 +94,7 @@ class CardPlayer {
 
   #play(card: HTMLElement): void {
     // 設定は開いている間にも変えられるので、動かす直前に見る。
-    if (reducedMotion()) return;
+    if (prefersReducedMotion()) return;
     const root = card.closest<HTMLElement>(CARD_PLAYER_SELECTOR);
     const box = card.querySelector<HTMLElement>(BOX_SELECTOR);
     const previewOrigin = root?.dataset.previewOrigin;
@@ -194,7 +192,7 @@ class CardPlayer {
  */
 export function startCardPlayer(roots: Iterable<HTMLElement>): void {
   // 動きを減らす設定では、きっかけを拾うところから始めない。
-  if (reducedMotion()) return;
+  if (prefersReducedMotion()) return;
   const player = new CardPlayer();
   const touch = window.matchMedia("(hover: none)").matches;
 

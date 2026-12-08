@@ -8,6 +8,7 @@
 
 import { buildLoginHref } from "../../lib/session/return-to";
 import "../../styles/consent-dialog.css";
+import { frameDialog } from "../ui/dialog-frame";
 
 /** 今いるページ。ログイン後にここへ戻す。 */
 function currentPath(): string {
@@ -64,5 +65,6 @@ export function buildConsentDialog(): HTMLDialogElement {
   for (const node of [title, scope, policy, storage, actions]) {
     dialog.appendChild(node);
   }
+  frameDialog(dialog);
   return dialog;
 }

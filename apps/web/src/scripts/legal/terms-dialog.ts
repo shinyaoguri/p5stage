@@ -17,6 +17,7 @@
  */
 
 import "../../styles/dialog.css";
+import { frameDialog } from "../ui/dialog-frame";
 
 import { acceptTerms } from "./terms-required";
 
@@ -113,6 +114,7 @@ function ask(version: string): Promise<boolean> {
     for (const node of [heading, note, links, error, actions]) {
       dialog.appendChild(node);
     }
+    frameDialog(dialog);
     document.body.appendChild(dialog);
     dialog.showModal();
   });

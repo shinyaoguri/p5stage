@@ -16,13 +16,13 @@
  *   再生するまで動画を取りに行かない
  */
 
+import { REDUCED_MOTION_QUERY } from "./reduced-motion";
+
 /** 動くサムネイルの `<video>` (SketchGrid.astro)。 */
 export const CARD_MOTION_SELECTOR = "video[data-card-motion]";
 
 /** 画面の手前でも少し先に動かし始める余白。スクロールして現れた瞬間に止まって見えない。 */
 const VIEW_MARGIN = "100px 0px";
-
-const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
 /**
  * ページ全体の動くサムネイルを見張り始める。無限スクロールが後から足したカードも見る。
@@ -36,7 +36,7 @@ export function startCardMotion(
 ): void {
   if (typeof IntersectionObserver === "undefined") return;
 
-  const reduced = window.matchMedia(REDUCED_MOTION);
+  const reduced = window.matchMedia(REDUCED_MOTION_QUERY);
   const visible = new Set<HTMLVideoElement>();
 
   const play = (video: HTMLVideoElement): void => {

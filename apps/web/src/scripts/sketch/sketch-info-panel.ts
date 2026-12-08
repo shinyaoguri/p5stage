@@ -24,6 +24,7 @@
  */
 
 import "../../styles/dialog.css";
+import { frameDialog } from "../ui/dialog-frame";
 
 import {
   isLicense,
@@ -514,6 +515,7 @@ export class SketchInfoPanel {
     ]) {
       dialog.appendChild(node);
     }
+    frameDialog(dialog);
     return dialog;
   }
 }

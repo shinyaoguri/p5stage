@@ -21,6 +21,7 @@
 
 import "../../styles/dialog.css";
 import "../../styles/studio-submit.css";
+import { frameDialog } from "../ui/dialog-frame";
 
 import {
   LICENSES,
@@ -253,6 +254,7 @@ export class StudioSubmitDialog {
     dialog.appendChild(this.#advice);
     dialog.appendChild(this.#error);
     dialog.appendChild(actions);
+    frameDialog(dialog);
   }
 
   #field(caption: string, control: Node): HTMLLabelElement {

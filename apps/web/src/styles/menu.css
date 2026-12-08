@@ -5,9 +5,12 @@
  * (account-panel.css・file-tabs.css と同じ事情)。置き場所は持ち主が決め、
  * ここは中身だけを持つ。
  *
- * 元はアカウントメニュー (#56) だけの意匠だった。面が 2 つになったので一般化する。
- * 設定パネルと同じ流儀 (ボタンの真下・半透明・blur) に揃えて、開き方の作法を
- * 画面の中で統一する。
+ * 元はアカウントメニュー (#56) だけの意匠だった。面が 2 つになったので一般化した。
+ *
+ * 見た目は ADR 0064: 地 `--bg` に 1.5px の墨の枠、角は 0、影も半透明も blur も使わない。
+ * **枠と地は SVG が描く** (scripts/ui/frame.ts。十字と同じ座標で描くため)。ここで
+ * `border` / `background` を付けると二重になる。明暗は置き場の `color-scheme` に従う
+ * (エディタは `<html data-scheme="dark">` で暗い側、サイトのヘッダーは端末の明暗)。
  */
 
 /* 面はボタンから浮かせる (`position: absolute` の基準)。開閉のたびに操作列の
@@ -18,30 +21,33 @@
   align-items: center;
 }
 
+/* 外側: 置き場所・開閉・枠 (SVG の基準)。 */
 .menu-panel {
   position: absolute;
   z-index: 1;
-  top: calc(100% + 0.375rem);
+  /* ボタンとの間は十字の半分 + 1 単位。十字がボタンに掛からない。 */
+  top: calc(100% + var(--cross) / 2 + var(--unit) / 2);
   right: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
   min-width: 11rem;
   max-width: 16rem;
-  padding: 0.375rem;
-  border: 1px solid rgb(255 255 255 / 0.12);
-  border-radius: 0.375rem;
-  background: rgb(0 0 0 / 0.72);
-  color: rgb(255 255 255 / 0.75);
+  color: var(--fg);
   font-family: var(--ui-font-family);
   font-size: 0.75rem;
-  backdrop-filter: blur(10px);
 }
 
 /* `display` を指定した時点でブラウザ既定の `[hidden] { display: none }` に勝つ
-   (toolbar-button.css で踏んだのと同じ罠)。 */
+   (toolbar-button.css で踏んだのと同じ罠)。外側は `display` を持たないが、内側と
+   揃えて明示しておく。 */
 .menu-panel[hidden] {
   display: none;
+}
+
+/* 内側: 項目の並び。枠の線 (`--stroke`) の内側に余白を取る。 */
+.menu-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: calc(var(--stroke) + 0.25rem);
 }
 
 /* 項目。押せる面は行いっぱいに取る (絵と文字のどちらを狙っても届く)。 */
@@ -51,7 +57,7 @@
   align-items: center;
   padding: 0.3125rem 0.375rem;
   border: none;
-  border-radius: 0.25rem;
+  border-radius: 0;
   background: none;
   color: inherit;
   font: inherit;
@@ -64,15 +70,18 @@
   display: none;
 }
 
+/* 触れている行は面 (`--surface`) を敷く。 */
 .menu-item:hover,
 .menu-item:focus-visible {
-  background: rgb(255 255 255 / 0.1);
-  color: #fff;
+  background: var(--surface);
+  color: var(--fg);
 }
 
+/* フォーカスの輪はティール (ADR 0064 決定 3)。行が隙間なく並ぶので、外へ 3px 空けると
+   隣の行に掛かる。ここだけは輪を行の内側に引く。 */
 .menu-item:focus-visible {
-  outline: 2px solid rgb(255 255 255 / 0.5);
-  outline-offset: 1px;
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(-1 * var(--focus-width));
 }
 
 /* 絵は文字より控えめに。ここでの主役は文字の方 (縦に並ぶと絵だけでは見分けが
@@ -84,7 +93,7 @@
   align-items: center;
   width: 1rem;
   height: 1rem;
-  color: rgb(255 255 255 / 0.55);
+  color: var(--muted);
 }
 
 .menu-item:hover .menu-item-icon,
@@ -98,14 +107,11 @@
 }
 
 /* 押せない項目 (書き先がまだ無いものなど)。 */
-.menu-item:disabled {
-  color: rgb(255 255 255 / 0.35);
-  cursor: default;
-}
-
+.menu-item:disabled,
 .menu-item:disabled:hover {
   background: none;
-  color: rgb(255 255 255 / 0.35);
+  color: var(--muted);
+  cursor: default;
 }
 
 /* 項目のまとまり。器そのものは箱を作らず、中の項目が面の直接の子として並ぶ
@@ -125,16 +131,16 @@
   margin: 0;
   padding: 0.25rem 0.375rem;
   overflow: hidden;
-  color: rgb(255 255 255 / 0.45);
+  color: var(--muted);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 /* 意味の違う群の間だけに入れる区切り。 */
 .menu-separator {
-  height: 1px;
+  height: var(--stroke-rule);
   margin: 0.25rem 0.125rem;
-  background: rgb(255 255 255 / 0.12);
+  background: var(--rule);
 }
 
 /*

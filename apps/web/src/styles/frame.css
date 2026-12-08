@@ -1,0 +1,49 @@
+/*
+ * 枠の線と十字を描く SVG (ADR 0064 追記「枠と十字の描き方」)。
+ *
+ * 組み立ては scripts/ui/frame.ts。箱は `position` を持つこと (SVG の基準になる)。
+ * 色はトークンから引くので、箱の `color-scheme` で明暗が決まる。
+ */
+
+/* SVG を `z-index: -1` で中身の後ろに回す。その -1 が箱の外 (ページの地の後ろ) まで
+   落ちないよう、箱で重なりの文脈を閉じる。 */
+.frame-host {
+  isolation: isolate;
+}
+
+.frame {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* 十字は箱の外へ半分はみ出す。 */
+  overflow: visible;
+  pointer-events: none;
+}
+
+.frame-ground {
+  fill: var(--bg);
+}
+
+.frame-line,
+.frame-cross {
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: var(--stroke);
+  /* 角は 0。線の端を丸めない。 */
+  stroke-linecap: butt;
+}
+
+/* 伸びる動き (appear.ts) は `stroke-dashoffset` を 1 → 0 にする。長さは `pathLength="1"`。
+   動いていない間は 0 のままで、線は全部見えている。 */
+.frame-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+
+/* 十字は中心から打つ (縮んだ状態から広がる)。 */
+.frame-cross {
+  transform-box: fill-box;
+  transform-origin: center;
+}
