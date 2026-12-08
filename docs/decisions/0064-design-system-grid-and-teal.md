@@ -114,6 +114,9 @@
 - `BaseLayout.astro` の `:root` を上の 8 つのトークンに置き換える。p5.js に近いピンク (`#e5457b`) は
   使わなくなり、`--accent` を参照している所 (エディタの操作モードの枠 = ADR 0031、配信中の印 =
   ADR 0037、リアクションの受付 = ADR 0039 など) は、書き換えなしにティールになる
+  (実装 #410: トークンの置き場は `apps/web/src/styles/tokens.css` で、BaseLayout が読む。色は
+  `light-dark(明, 暗)` で 1 行ずつ書き、使う要素の `color-scheme` で明暗が決まる。エディタは
+  `<html data-scheme="dark">` で暗い側に固定する。文字の色の 4.5:1 は `design-tokens.test.ts` が縛る)
 - ボタン・チップ・区画 (十字付き)・メニュー・入力・タブ (切り替え) を共通の部品にし、
   `studio-button`・`sketch-actions.css`・`toolbar-button.css`・`.site-create` の 4 系統を寄せる。
   共通部品ができるまで、画面ごとの値の直書きは残る

@@ -1,0 +1,80 @@
+/*
+ * サイトのデザイントークン (#410)。
+ *
+ * **値の正本は ADR 0064 (と 2026-12-08 の追記)。ここはその写し**で、値を変えるときは
+ * 先に ADR を改める。文字の色が地に対して 4.5:1 以上あることは
+ * test/design-tokens.test.ts が縛る。
+ *
+ * 色は `light-dark(明, 暗)` で 1 行ずつ書く。どちらが選ばれるかは、**使う要素の
+ * `color-scheme`** で決まる。
+ *
+ * - サイトは端末の明暗に従う (`:root` の `color-scheme: light dark`)
+ * - エディタは常に暗い側 (`<html data-scheme="dark">`。BaseLayout の `scheme` prop)
+ * - `color-scheme: dark` を持つ要素の中 (設定パネル・ダイアログなど) も暗い側になる
+ *
+ * 角は 0 なので、角丸のトークンは置かない。影も使わない (暗い面の発光 `--glow` だけが例外)。
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* 色 (決定 2)。ティールの使いどころは決定 3 */
+  --bg: light-dark(#ffffff, #0d0d0e); /* 地 */
+  --fg: light-dark(#111111, #f2f2ee); /* 墨 (文字・構造の線・反転の塗り) */
+  --muted: light-dark(#5e5e59, #9b9b95); /* 副 (補う文字・ラベル) */
+  --surface: light-dark(#f1f1ee, #1a1a1b); /* 面 (選択中の行・コードの地) */
+  --rule: light-dark(#d4d4cf, #34342f); /* 罫 (区画の中の区切り) */
+  --accent: light-dark(#0e7c74, #2fc8b6); /* ティール */
+  --on-accent: light-dark(#ffffff, #0d0d0e); /* ティールの塗りに載せる文字 */
+  --danger: light-dark(#b3261e, #ff7a6e); /* 取り返しのつかない操作の文字 */
+
+  /* 線 (決定 4)。構造は `--fg`、区画の中の区切りは `--rule` で引く。
+     `--line` は admin ページがローカルに使っているので名前を分ける */
+  --stroke: 1.5px;
+  --stroke-rule: 1px;
+
+  /* 十字 (決定 5)。線の太さは `--stroke` */
+  --cross: 13px;
+
+  /* フォーカスの輪 (決定 3 の「選択中」)。色は `--accent` */
+  --focus-width: 2px;
+  --focus-offset: 3px;
+
+  /* 発光 (追記「発光」)。暗い面のティールだけを光らせる。明るい面では色が透明になり、
+     実質かからない。`text-shadow` / `box-shadow` にそのまま渡す */
+  --glow: 0 0 5px
+    light-dark(transparent, color-mix(in srgb, var(--accent) 75%, transparent));
+
+  /* 文字 (決定 6)。書体の変数は BaseLayout にある */
+  --text-label: 11px; /* 短い漢字のラベル (`--muted`) */
+  --text-meta: 13px; /* メタ情報の等幅の値 */
+  --text-body: 15px;
+  --text-number: clamp(36px, 6vw, 64px); /* 大きな数字 (等幅) */
+
+  /* 寸法 (決定 6)。8px の倍数で取る */
+  --unit: 8px;
+  --control: 44px; /* 押せるものの高さ */
+  --control-dense: 32px; /* エディタの操作列のように詰める所 */
+
+  /* 一覧 (追記「一覧」)。タイルの最小幅を見る人が 4 段階から選ぶ。初期値は `--tile-s` */
+  --tile-xs: 96px;
+  --tile-s: 136px;
+  --tile-m: 184px;
+  --tile-l: 256px;
+  --tile-gap: 2px;
+
+  /* 動き (追記「動き」)。現れる動きは「十字 → 線 → 中身」で、表の長さはこの単位から
+     組み立てる (例: 出現の十字は角ごとに `--dur-stagger` ずつずらした `--dur-cross`)。
+     不透明度だけの変化は等速にする。動きを減らす設定では、使う側がどれも省く */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --dur-cross: 240ms;
+  --dur-line: 480ms;
+  --dur-fade: 320ms;
+  --dur-stagger: 80ms;
+  --dur-overlay: 400ms; /* 一覧で題と作者を重ねる */
+  --dur-blink: 1s; /* ライブの印の点滅の周期・締切の刻み */
+}
+
+:root[data-scheme="dark"] {
+  color-scheme: dark;
+}
