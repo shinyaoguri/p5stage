@@ -207,6 +207,21 @@ const SHOTS = [
       "作品ページの表示モード (動き) — 重ね・操作 → 重ね・読む → 分ける → 重ね・操作 と右上の切り替えを押す。スケッチは動いたまま (実行 iframe を付け替えない) #321",
   },
   {
+    file: "64-sketch-page-scrub.png",
+    caption:
+      "作品ページの版のシークバー — 実行面の下。右端が最新で、吹き出しに写した時刻と SHA (#399)",
+  },
+  {
+    file: "65-sketch-page-scrub-past.png",
+    caption:
+      "作品ページの版のシークバー — 過去の版へ動かした後。帯が出て「同期中」が消える。ページは遷移していない (#399)",
+  },
+  {
+    file: "66-sketch-page-scrub-motion.webp",
+    caption:
+      "作品ページの版のシークバー (動き) — つまみを左へ引くとコードと実行が過去の版に入れ替わり、右へ戻すと最新に戻る。ページは遷移しない (#399)",
+  },
+  {
     file: "33-studio-join.png",
     caption:
       "スタジオの招待ページ (未ログイン — ログインを挟んで参加する #207 / #282)",
@@ -566,6 +581,23 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/32-sketch-page-narrow.png`,
       fullPage: true,
     });
+  });
+
+  test("作品ページの版のシークバー @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/@${SEED_AUTHOR}/${SEED_SKETCH}`);
+    await expect(page.locator("#stage iframe")).toBeVisible();
+    // シークバーと帯が同じ画面に入るところまで送る。
+    await page.locator("#sketch-scrub").scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, 160));
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/64-sketch-page-scrub.png` });
+
+    await page.locator(".sketch-scrub-range").focus();
+    await page.keyboard.press("Home");
+    await expect(page.locator("#sketch-past")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/65-sketch-page-scrub-past.png` });
   });
 
   test("トップ @shots", async ({ page }) => {
@@ -1649,6 +1681,56 @@ test.describe("画面の証跡 @shots", () => {
 
       await saveMotion(page, testInfo, {
         file: "63-sketch-page-view-mode-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("作品ページの版のシークバー (動き) @shots", async ({
+    browser,
+  }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await page.goto(`/@${SEED_AUTHOR}/${SEED_SKETCH}`);
+      await expect(page.locator("#stage iframe")).toBeVisible();
+      await page.locator("#sketch-scrub").scrollIntoViewIfNeeded();
+      await page.evaluate(() => window.scrollBy(0, 160));
+      await settle(page);
+      const from = elapsed();
+
+      const range = page.locator(".sketch-scrub-range");
+      const box = await range.boundingBox();
+      if (box === null) throw new Error("シークバーが見えていません");
+      const y = box.y + box.height / 2;
+
+      // 右端 (最新) から左端へ引き、間を置いて右端へ戻す。
+      await page.waitForTimeout(1000);
+      await page.mouse.move(box.x + box.width - 4, y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 2, y, { steps: 20 });
+      await page.mouse.up();
+      await expect(page.locator("#sketch-past")).toBeVisible();
+      await page.waitForTimeout(1500);
+      await page.mouse.move(box.x + 2, y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 4, y, { steps: 20 });
+      await page.mouse.up();
+      await expect(page.locator("#sketch-past")).toBeHidden();
+      await page.waitForTimeout(1500);
+
+      await saveMotion(page, testInfo, {
+        file: "66-sketch-page-scrub-motion.webp",
         from,
         clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
       });

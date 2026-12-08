@@ -120,14 +120,19 @@ test.describe("同期閲覧", () => {
     await expect(sketchPage(page)).toHaveAttribute("data-live-state", "live");
   });
 
-  test("過去の版を開いた画面は追従しない", async ({ page }) => {
-    // `?rev=` を指定した閲覧者を勝手に最新へ動かさない (ADR 0017)。
+  test("過去の版を開いた画面は、繋いでも追従の印を出さない", async ({
+    page,
+  }) => {
+    // `?rev=` を指定した閲覧者を勝手に最新へ動かさない (ADR 0017)。繋ぐのは、
+    // シークバーで最新へ戻ったときのために最新が進んだことを知っておくため
+    // (#399 / ADR 0062)。動かさないことそのものは revision-scrub.spec.ts が見る。
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}?rev=${PREV}`);
 
     await expect(page.locator(".sketch-past")).toBeVisible();
-    await expect(sketchPage(page)).not.toHaveAttribute("data-live", "1");
-    // 印そのものが出ない (状態が変わっても現れない)。
-    await expect(page.locator(".sketch-live")).toHaveCount(0);
+    await expect(sketchPage(page)).toHaveAttribute("data-past", "1");
+    await expect(sketchPage(page)).toHaveAttribute("data-live-state", "live");
+    // 「同期中」は出ない (繋がっていても、追従はしていない)。
+    await expect(page.locator(".sketch-live")).toBeHidden();
   });
 
   test("ブラウザ以外からは購読できない", async ({ page }) => {
