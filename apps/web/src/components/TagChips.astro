@@ -88,24 +88,6 @@ const shown =
     }
   }
 
-  .chip {
-    display: inline-block;
-    padding: 0.3125rem 0.875rem;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--muted) 14%, transparent);
-    color: inherit;
-    font-size: 0.875rem;
-    font-weight: 500;
-    white-space: nowrap;
-    text-decoration: none;
-  }
-
-  .chip:hover {
-    background: color-mix(in srgb, var(--muted) 24%, transparent);
-  }
-
-  .chip[aria-current] {
-    background: var(--fg);
-    color: var(--bg);
-  }
+  /* チップそのものの見た目は共通の .chip (chip.css、#415)。選んでいるタグ (aria-current) は
+     ティールの塗りになる */
 </style>

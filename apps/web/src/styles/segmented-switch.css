@@ -3,37 +3,36 @@
  *
  * 中のボタンは操作列と同じ .toolbar-btn。並べたボタンを**薄い枠 1 本で囲み**、
  * 別々の 3 つのボタンではなく「1 つの切り替えの今どれか」と読ませる。選ばれている
- * 側は .is-active の背景で示す (toolbar-button.css)。
+ * 側は .is-active をティールで塗って示す。
  *
  * 枠は `outline` で描く。箱の寸法に入らないので、操作列の他のボタンと高さが揃った
  * まま並び、中のボタンの背景より上に描かれる (枠が背景に隠れない)。
  *
- * 色は変数で持つ。エディタはスケッチの上に重なる暗い背景の前提で既定値を置き、
- * 別の地に置く箇所 (作品ページ — #321) は変数だけを上書きする。
+ * 色は tokens.css から引く。地だけは変数で持ち、別の地に置く箇所 (作品ページ — #321) は
+ * 変数だけを上書きする。
  */
 
 .segmented-switch {
-  --segmented-border: rgb(255 255 255 / 0.15);
-  --segmented-radius: 0.375rem;
   /* 地。エディタは敷かない (スケッチを隠さない)。 */
   --segmented-bg: transparent;
 
   display: flex;
   flex: 0 0 auto;
-  border-radius: var(--segmented-radius);
+  border-radius: 0;
   background: var(--segmented-bg);
-  outline: 1px solid var(--segmented-border);
+  outline: var(--stroke-rule) solid var(--rule);
 }
 
-/* 中のボタンは隣どうし隙間なく並べ、角は外側だけ丸める。 */
+/* 中のボタンは隣どうし隙間なく並べる。角は 0 (ADR 0064 決定 4)。 */
 .segmented-switch > .toolbar-btn {
   border-radius: 0;
 }
 
-.segmented-switch > .toolbar-btn:first-child {
-  border-radius: var(--segmented-radius) 0 0 var(--segmented-radius);
-}
-
-.segmented-switch > .toolbar-btn:last-child {
-  border-radius: 0 var(--segmented-radius) var(--segmented-radius) 0;
+/* 選ばれている側はティールの塗り (ADR 0064 決定 3 の 3「表示モード」、#415)。操作列の他の
+   `.toolbar-btn.is-active` (押している間の表示) はこの切り替えの外なので変えない。 */
+.segmented-switch > .toolbar-btn.is-active {
+  background: var(--accent);
+  color: var(--on-accent);
+  /* 暗い面だけ光る (tokens.css) */
+  box-shadow: var(--glow);
 }

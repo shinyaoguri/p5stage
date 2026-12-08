@@ -73,6 +73,8 @@ export function licenseAdviceNodes(advice: StudioLicenseAdvice): HTMLElement[] {
       caption.textContent = "出す前にライセンスを選ぶ";
       const chooser = document.createElement("select");
       chooser.name = "chooseLicense";
+      // 共通の入力欄 (field.css、#415)。知らせの行の中で選び直すので詰める
+      chooser.className = "field field-dense";
       for (const license of advice.options) {
         chooser.appendChild(
           new Option(

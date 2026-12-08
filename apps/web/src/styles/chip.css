@@ -1,0 +1,47 @@
+/*
+ * サイトのチップ (#415、ADR 0064)。タグの絞り込み・作品やユーザーに付いたタグ。
+ *
+ * それまで TagChips・作品ページ・ユーザーページでそれぞれ丸い (999px) 面のチップを
+ * 持っていたものを、ここに寄せた。角は 0、区切りは 1px の `--rule` の線 (決定 4。面の
+ * 背景色で区切らない)。値はすべて tokens.css から引く。
+ *
+ * **選択中** (`aria-current` / `aria-pressed="true"`) はティールの塗り (決定 3 の 3)。
+ * 墨の反転は「立場」(主催など) に取っておくので、選択中には使わない。
+ */
+
+.chip {
+  display: inline-flex;
+  box-sizing: border-box;
+  min-height: var(--control-dense);
+  padding: 0 calc(var(--unit) * 1.5);
+  align-items: center;
+  border: var(--stroke-rule) solid var(--rule);
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-meta);
+  font-weight: 500;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+a.chip:hover,
+button.chip:hover {
+  border-color: var(--fg);
+}
+
+.chip:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: var(--focus-offset);
+}
+
+.chip[aria-current],
+.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  /* 暗い面だけ光る (tokens.css) */
+  box-shadow: var(--glow);
+}

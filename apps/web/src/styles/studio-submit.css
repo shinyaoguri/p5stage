@@ -36,8 +36,8 @@
 .studio-submit-studio {
   margin: 0;
   padding: 0.5rem 0.75rem;
-  border: 1px solid rgb(255 255 255 / 0.15);
-  border-radius: 0.375rem;
+  border: var(--stroke-rule) solid var(--rule);
+  border-radius: 0;
 }
 
 .studio-submit-studio legend {
@@ -66,7 +66,7 @@
 /* 出しているか・締切を過ぎたか。題の下に小さく添える。 */
 .studio-submit-state {
   grid-column: 2;
-  color: rgb(255 255 255 / 0.6);
+  color: var(--muted);
   font-size: 0.8125rem;
 }
 
@@ -84,21 +84,11 @@
 
 .studio-submit-advice p {
   margin: 0;
-  color: rgb(255 255 255 / 0.75);
+  color: color-mix(in srgb, var(--fg) 75%, transparent);
 }
 
 .studio-submit-advice label {
   display: flex;
   gap: 0.5rem;
   align-items: center;
-}
-
-.studio-submit-advice select {
-  padding: 0.25rem 0.5rem;
-  border: 1px solid rgb(255 255 255 / 0.25);
-  border-radius: 0.25rem;
-  background: rgb(255 255 255 / 0.06);
-  color: inherit;
-  font: inherit;
-  color-scheme: dark;
 }

@@ -182,7 +182,7 @@
 }
 
 .sketch-view-mode .toolbar-btn {
-  color: rgb(255 255 255 / 0.6);
+  color: color-mix(in srgb, var(--fg) 60%, transparent);
 }
 
 /*

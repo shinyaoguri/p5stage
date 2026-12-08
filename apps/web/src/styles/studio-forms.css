@@ -1,6 +1,8 @@
 /*
  * スタジオ (#207 / #282 / #283 / #291) の画面のフォーム。一覧 (/studios)・スタジオページ (/studios/[id])・
  * 招待ページで同じ見た目にする。
+ *
+ * 入力欄そのものの見た目は共通の `.field` (field.css、#415)。ここはフォームの中の並びだけを持つ。
  */
 
 .studio-form {
@@ -13,18 +15,6 @@
   gap: 0.25rem;
   font-size: 0.875rem;
   font-weight: 600;
-}
-
-.studio-form input,
-.studio-form textarea,
-.studio-invite-url {
-  padding: 0.5rem 0.625rem;
-  border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
-  border-radius: 0.375rem;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-weight: 400;
 }
 
 .studio-actions {
@@ -105,14 +95,4 @@
 
 .studio-form .license-advice p {
   margin: 0;
-}
-
-.studio-form select {
-  padding: 0.5rem 0.625rem;
-  border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
-  border-radius: 0.375rem;
-  background: var(--bg);
-  color: inherit;
-  font: inherit;
-  font-weight: 400;
 }

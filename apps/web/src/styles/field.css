@@ -1,0 +1,57 @@
+/*
+ * サイトの入力欄 (#415、ADR 0064)。
+ *
+ * それまでスタジオのフォーム (studio-forms.css)・作品を出すダイアログ (studio-submit.css)・
+ * 検索欄でそれぞれ角丸と直書きの枠を持っていたものを、ここに寄せた。JS が組み立てる入力
+ * (submit-dialog.ts・license-advice.ts) にも届くよう、スコープ付きではなくグローバルに
+ * 置き、BaseLayout が全ページで読む。値はすべて tokens.css から引く。
+ *
+ * - `.field` … input (文字の欄)・textarea・select。ボタンと同じ 1.5px の墨の枠と高さで、
+ *   横に並べても揃う。角は 0 (決定 4)、フォーカスはボタンと同じティールの輪
+ * - `.field-dense` … 詰める所 (行の中で選び直す select など)
+ *
+ * チェックボックスとラジオには付けない (ブラウザの部品の形のまま、`accent-color` だけ揃える)。
+ */
+
+.field {
+  box-sizing: border-box;
+  min-height: var(--control);
+  padding: 0 calc(var(--unit) * 1.5);
+  border: var(--stroke) solid var(--fg);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 400;
+}
+
+/* 複数行は高さを中身に任せ、上下にも余白を取る。 */
+textarea.field {
+  padding-block: var(--unit);
+  line-height: 1.5;
+}
+
+.field::placeholder {
+  color: var(--muted);
+}
+
+.field:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: var(--focus-offset);
+}
+
+.field:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.field-dense {
+  min-height: var(--control-dense);
+  padding: 0 var(--unit);
+  font-size: var(--text-meta);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
