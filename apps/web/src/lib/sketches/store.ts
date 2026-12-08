@@ -21,6 +21,7 @@ import type { License, LicenseBoundary } from "./license";
 import {
   LISTED_SKETCH,
   LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX,
+  OWN_UNLISTED_SKETCH,
 } from "./listed";
 import { type Page, type PageCursor, toPage } from "./page-cursor";
 import type {
@@ -481,6 +482,38 @@ export async function listPublicSketchesByOwner(
     })),
     limit
   );
+}
+
+/**
+ * 本人の限定公開の作品を新しい順に (#426)。並びとページ送りは `listPublicSketchesByOwner`
+ * と同じで、条件だけが違う (`OWN_UNLISTED_SKETCH`)。
+ *
+ * **呼ぶのは本人だと確かめた後だけ。** 限定公開は URL の推測困難性だけが防御なので
+ * (ADR 0011)、結果を他人や共有キャッシュへ渡さない (`/@<login>/unlisted` が線を引く)。
+ */
+export async function listUnlistedSketchesByOwner(
+  db: D1Database,
+  ownerId: number,
+  limit: number,
+  before: PageCursor | null = null
+): Promise<Page<SketchWithOwner>> {
+  const after = beforeClause(before);
+  const { results } = await db
+    .prepare(
+      `SELECT ${SKETCH_COLUMNS},
+              u.login AS owner_login, u.avatar_url AS owner_avatar_url
+         FROM sketches s
+         JOIN users u ON u.id = s.owner_id
+        WHERE s.owner_id = ?
+          AND ${OWN_UNLISTED_SKETCH}
+          ${after.sql}
+        ORDER BY s.updated_at DESC, s.id DESC
+        LIMIT ?`
+    )
+    .bind(ownerId, ...after.binds, limit + 1)
+    .all<SketchWithOwnerRow>();
+
+  return toPage(results.map(toSketchWithOwner), limit);
 }
 
 /**

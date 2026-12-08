@@ -1,0 +1,125 @@
+---
+/**
+ * 本人の限定公開の作品 (#426)。**本人にだけ返す**一覧。
+ *
+ * プロフィール (`/@<login>`) は共有キャッシュに載るので限定公開を混ぜられない。
+ * こちらは `likes.astro` と同じくサーバでセッションを見て描き、どの応答も共有キャッシュに
+ * 載せない (`private, no-store`)。入口はプロフィールの「限定公開」タブ (本人にだけ JS が出す)。
+ *
+ * 本人でなければ (未ログインも) 404。「その人はいるが見せない」と「いない」を
+ * 区別せず、他人には何も示さない。限定公開は URL の推測困難性だけが防御なので
+ * (ADR 0011)、ID を本人以外へ渡さない。
+ */
+import { env } from "cloudflare:workers";
+
+import ProfileFrame from "../../components/ProfileFrame.astro";
+import SketchGrid from "../../components/SketchGrid.astro";
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import { assetsOrigin } from "../../lib/assets/delivery-origin";
+import { currentSession } from "../../lib/session/context";
+import { toSketchCards } from "../../lib/sketches/card";
+import {
+  isCanonicalLogin,
+  isGitHubLogin,
+  userUnlistedPath,
+} from "../../lib/sketches/content";
+import {
+  firstPageHref,
+  nextPageHref,
+  readPageCursor,
+} from "../../lib/sketches/page-cursor";
+import { listUnlistedSketchesByOwner } from "../../lib/sketches/store";
+import {
+  countPublicSketchesByOwner,
+  countUnlistedSketchesByOwner,
+  listTopTagsByOwner,
+} from "../../lib/users/profile";
+import { getUserByLogin } from "../../lib/users/store";
+
+export const prerender = false;
+
+/** 1 ページに並べる件数。プロフィールの一覧と同じ。 */
+const UNLISTED_LIST_LIMIT = 24;
+
+/** サイドバーに並べるタグの数。プロフィールと同じ。 */
+const TOP_TAG_LIMIT = 8;
+
+const notFound = () =>
+  new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+
+// 描く前に決める。本人かどうかで中身が変わるので、どの応答も共有キャッシュに載せない。
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const login = Astro.params.login ?? "";
+const session = await currentSession(Astro.request, Date.now());
+
+// 本人でなければ D1 の作品まで引かない。綴り違いの 302 も本人にだけ返す
+// (他人に返すと「その login の人がいる」ことを示してしまう)。
+if (session === null || !isGitHubLogin(login)) return notFound();
+const user = await getUserByLogin(env.DB, login);
+if (user === null || user.id !== session.user.id) return notFound();
+
+if (!isCanonicalLogin(login, user.login)) {
+  return Astro.redirect(userUnlistedPath(user.login), 302);
+}
+
+const cursor = readPageCursor(Astro.url);
+if (cursor.kind === "invalid") return notFound();
+const paged = cursor.kind === "after";
+
+const [page, unlistedCount, sketchCount, topTags] = await Promise.all([
+  listUnlistedSketchesByOwner(
+    env.DB,
+    user.id,
+    UNLISTED_LIST_LIMIT,
+    paged ? cursor.cursor : null
+  ),
+  countUnlistedSketchesByOwner(env.DB, user.id),
+  countPublicSketchesByOwner(env.DB, user.id),
+  listTopTagsByOwner(env.DB, user.id, TOP_TAG_LIMIT),
+]);
+
+const cards = toSketchCards(page.items, assetsOrigin());
+const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
+---
+
+<SiteLayout title={`限定公開の作品 | ${user.login} | p5stage`} noindex={true}>
+  <ProfileFrame
+    user={user}
+    sketchCount={sketchCount}
+    topTags={topTags}
+    current="unlisted"
+    unlistedCount={unlistedCount}
+  >
+    <section aria-labelledby="unlisted-heading">
+      <h2 id="unlisted-heading" class="profile-section-heading">
+        限定公開の作品
+      </h2>
+      <p class="note">
+        あなたにだけ見える一覧です。どの作品も、URL
+        を知っている人は誰でも見られます (非公開ではありません)。
+      </p>
+      {cards.length === 0 && paged ? (
+        <p class="profile-empty" id="list-end">
+          この先に並ぶ作品はありません。
+          <a href={firstPageHref(Astro.url)}>最初のページへ戻る</a>
+        </p>
+      ) : cards.length === 0 ? (
+        <p class="profile-empty">限定公開の作品はありません。</p>
+      ) : (
+        <SketchGrid cards={cards} showAuthor={false} nextHref={nextHref} />
+      )}
+    </section>
+  </ProfileFrame>
+</SiteLayout>
+
+<style>
+  .note {
+    margin: 0 0 0.75rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+</style>

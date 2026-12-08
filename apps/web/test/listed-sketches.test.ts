@@ -5,7 +5,8 @@
  *
  * - **どの一覧にも、出る作品しか出ない。** 限定公開・未保存・凍結・tombstone の作品は、新着・
  *   ユーザー・タグ・検索・いいね・ライブ・関連作品・タグの集計・プロフィールのどこにも出ない
- *   (例外は 1 つ: 本人にだけ見せるいいねの一覧には、凍結した作品も出す — #224)
+ *   (例外は 2 つ: 本人にだけ見せるいいねの一覧には、凍結した作品も出す — #224。本人にだけ返す
+ *   限定公開の一覧 (`OWN_UNLISTED_SKETCH`) は逆向きで、本人の限定公開だけを出す — #426)
  *   (限定公開は URL の推測困難性だけが防御 — ADR 0011)
  * - **どの一覧も、条件を断片から取っている。** 断片を「常に真」へ書き換えると、出ない種が
  *   すべて出てくる。手で条件を書き並べた一覧があれば、書き換えが効かずにここで落ちる
@@ -23,6 +24,7 @@ import {
   LISTED_SKETCH,
   LISTED_SKETCH_INCLUDING_FROZEN,
   LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX,
+  OWN_UNLISTED_SKETCH,
 } from "../src/lib/sketches/listed";
 import { listLikedSketches } from "../src/lib/sketches/reactions-store";
 import { parseSearchQuery } from "../src/lib/sketches/search";
@@ -35,10 +37,12 @@ import {
   listPublicSketchesByOwner,
   listPublicSketchesByTag,
   listPublicSketchesSharingTags,
+  listUnlistedSketchesByOwner,
   searchPublicSketches,
 } from "../src/lib/sketches/store";
 import {
   countPublicSketchesByOwner,
+  countUnlistedSketchesByOwner,
   listTimelineSketchesByOwner,
   listTopTagsByOwner,
 } from "../src/lib/users/profile";
@@ -76,7 +80,8 @@ function withoutListedCondition(sql: string): string {
   return sql
     .replaceAll(LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX, "1")
     .replaceAll(LISTED_SKETCH_INCLUDING_FROZEN, "1")
-    .replaceAll(LISTED_SKETCH, "1");
+    .replaceAll(LISTED_SKETCH, "1")
+    .replaceAll(OWN_UNLISTED_SKETCH, "1");
 }
 
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
@@ -288,5 +293,69 @@ describe("プロフィールの年表に渡す保存時刻", () => {
 
   it("範囲内に保存の無い作品は取得しない", async () => {
     expect(await listTimelineSketchesByOwner(db, AUTHOR, 400)).toEqual([]);
+  });
+});
+
+/**
+ * 本人の限定公開の作品 (#426)。ほかの一覧と逆向きで、出るのは限定公開だけ。
+ * 本人にしか返さないページ (`/@<login>/unlisted`) が使う。
+ */
+describe("本人の限定公開の作品", () => {
+  const UNLISTED = "Unlisted00000000";
+  /** 限定公開で凍結した作品。本人が辿れるよう、印を付けて出す。 */
+  const UNLISTED_FROZEN = "UnlistedFrozen00";
+  /** 外れる種: 限定公開だが未保存・tombstone、それに他人の限定公開。 */
+  const UNLISTED_UNSAVED = "UnlistedUnsaved0";
+  const UNLISTED_DELETED = "UnlistedDeleted0";
+  const OTHERS_UNLISTED = "OthersUnlisted00";
+
+  beforeEach(() => {
+    insert({ id: UNLISTED_FROZEN, visibility: "unlisted", frozen: true });
+    insert({ id: UNLISTED_UNSAVED, visibility: "unlisted", revision: null });
+    insert({ id: UNLISTED_DELETED, visibility: "unlisted", deleted: true });
+    insert({ id: OTHERS_UNLISTED, visibility: "unlisted", owner: OTHER });
+  });
+
+  const ids = async (d: D1Database, owner = AUTHOR) =>
+    (await listUnlistedSketchesByOwner(d, owner, 50)).items
+      .map((item) => item.id)
+      .sort();
+
+  it("出るのは本人の、保存済みの限定公開の作品だけ (凍結した作品も出る)", async () => {
+    expect(await ids(db)).toEqual([UNLISTED, UNLISTED_FROZEN].sort());
+    expect(await countUnlistedSketchesByOwner(db, AUTHOR)).toBe(2);
+  });
+
+  it("公開の作品は出ない (公開の一覧とは重ならない)", async () => {
+    expect(await ids(db)).not.toContain(LISTED);
+  });
+
+  it("他人の限定公開の作品は出ない", async () => {
+    expect(await ids(db, OTHER)).toEqual([OTHERS_UNLISTED]);
+    expect(await ids(db)).not.toContain(OTHERS_UNLISTED);
+  });
+
+  it("条件は断片から取っている (外すと本人の作品がすべて出る)", async () => {
+    const all = [
+      ...SEED_IDS,
+      UNLISTED_FROZEN,
+      UNLISTED_UNSAVED,
+      UNLISTED_DELETED,
+    ].sort();
+    expect(await ids(leaky)).toEqual(all);
+    expect(await countUnlistedSketchesByOwner(leaky, AUTHOR)).toBe(all.length);
+  });
+
+  it("ページ送りは新しい順で、続きのカーソルを返す", async () => {
+    sqlite
+      .prepare("UPDATE sketches SET updated_at = 10 WHERE id = ?")
+      .run(UNLISTED_FROZEN);
+    const first = await listUnlistedSketchesByOwner(db, AUTHOR, 1);
+    expect(first.items.map((item) => item.id)).toEqual([UNLISTED_FROZEN]);
+    expect(first.next).not.toBeNull();
+
+    const second = await listUnlistedSketchesByOwner(db, AUTHOR, 1, first.next);
+    expect(second.items.map((item) => item.id)).toEqual([UNLISTED]);
+    expect(second.next).toBeNull();
   });
 });
