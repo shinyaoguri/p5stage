@@ -222,30 +222,40 @@ const SHOTS = [
       "作品ページの版のシークバー (動き) — つまみを左へ引くとコードと実行が過去の版に入れ替わり、右へ戻すと最新に戻る。ページは遷移しない (#399)",
   },
   {
-    file: "67-grid.png",
+    file: "67-menu-appear-motion.webp",
+    caption:
+      "メニューの出現 (動き) — 十字 → 線 → 中身で開き、開き切ってから閉じると即座に消える。2 回目は開く途中で閉じ、逆に戻してから消える (#416)",
+  },
+  {
+    file: "68-dialog-appear-motion.webp",
+    caption:
+      "ダイアログの出現 (動き) — ログインの同意。十字 → 線 → 地 → 中身が項目ごとにずれて出る。閉じるのは即時 (#416)",
+  },
+  {
+    file: "69-grid.png",
     caption:
       "作品の一覧 (1440 — 大きさは初期値の小。正方形のタイルを間 2px で並べ、作品と作品の間の交点ごとに十字。最後の行が欠けた所は作品がある交点だけ #417)",
   },
   {
-    file: "68-grid-hover.png",
+    file: "70-grid-hover.png",
     caption:
       "作品の一覧 — 乗せた作品の下端に題を墨の反転で重ねる (作者のページなので作者は出さない #417)",
   },
   {
-    file: "69-grid-large.png",
+    file: "71-grid-large.png",
     caption: "作品の一覧 — 大きさを大にしたところ (右上の切り替え #417)",
   },
   {
-    file: "70-grid-narrow.png",
+    file: "72-grid-narrow.png",
     caption: "作品の一覧 (390 — 小で 2 列 #417)",
   },
   {
-    file: "71-grid-dark.png",
+    file: "73-grid-dark.png",
     caption:
       "作品の一覧 (暗い面 — 十字の下に地の色の縁を敷いて、作品の色の上でも読めるようにする #417)",
   },
   {
-    file: "72-grid-hover-motion.webp",
+    file: "74-grid-hover-motion.webp",
     caption:
       "作品の一覧の重ね (動き) — 乗せると下から 400ms でせり上がり、外すとすぐ消える。隣へ移ると移った先に出る #417",
   },
@@ -385,6 +395,23 @@ const FOREIGN_SA_SKETCH = "E2EForeignSkt001";
  */
 async function settle(page: Page): Promise<void> {
   await page.waitForTimeout(600);
+  // 出現の動き (#416) は 880ms から項目の数だけ延びる。開いた直後に撮ると途中の姿が
+  // 写るので、有限の動きが終わるまで待つ (点滅のような終わらない動きは待たない)。
+  // 撮ることが本題なので、待ち切れなくても撮って進む。
+  await page
+    .waitForFunction(
+      () =>
+        document
+          .getAnimations()
+          .every(
+            (animation) =>
+              animation.playState !== "running" ||
+              animation.effect?.getComputedTiming().endTime === Infinity
+          ),
+      undefined,
+      { timeout: 5000 }
+    )
+    .catch(() => undefined);
 }
 
 /** 動きの証跡を録る画面の大きさ。録画もこの大きさで撮り、切り出しの座標をそろえる。 */
@@ -677,7 +704,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.goto(CROWD);
     await expect(sizes).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/67-grid.png` });
+    await page.screenshot({ path: `${OUT}/69-grid.png` });
 
     const card = page.locator("a.card").nth(1);
     await card.hover();
@@ -685,7 +712,7 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     const box = (await card.boundingBox())!;
     await page.screenshot({
-      path: `${OUT}/68-grid-hover.png`,
+      path: `${OUT}/70-grid-hover.png`,
       clip: {
         x: Math.max(0, box.x - box.width),
         y: Math.max(0, box.y - 40),
@@ -697,17 +724,17 @@ test.describe("画面の証跡 @shots", () => {
 
     await sizes.getByRole("button", { name: "大", exact: true }).click();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/69-grid-large.png` });
+    await page.screenshot({ path: `${OUT}/71-grid-large.png` });
 
     await sizes.getByRole("button", { name: "小", exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
-    await page.screenshot({ path: `${OUT}/70-grid-narrow.png` });
+    await page.screenshot({ path: `${OUT}/72-grid-narrow.png` });
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
     await settle(page);
-    await page.screenshot({ path: `${OUT}/71-grid-dark.png` });
+    await page.screenshot({ path: `${OUT}/73-grid-dark.png` });
   });
 
   test("カードのホバー再生 @shots", async ({ page }) => {
@@ -1721,6 +1748,91 @@ test.describe("画面の証跡 @shots", () => {
     }
   });
 
+  test("メニューの出現 (動き) @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await openEditor(page);
+      await settle(page);
+      const toggle = page.locator("#account-menu-toggle");
+      const panel = page.locator("#account-menu");
+      const from = elapsed();
+
+      // 開いて開き切るのを待ち、閉じる (即時)。もう一度開いて途中で閉じる (逆に戻す)。
+      await page.waitForTimeout(600);
+      await toggle.click();
+      await expect(panel).toBeVisible();
+      await page.waitForTimeout(2000);
+      await toggle.click();
+      await expect(panel).toBeHidden();
+      await page.waitForTimeout(800);
+      await toggle.click();
+      await page.waitForTimeout(400);
+      await toggle.click();
+      await expect(panel).toBeHidden();
+      await page.waitForTimeout(800);
+
+      // 面は右上に開く。十字のはみ出しと開閉ボタンが入るよう右上を切り出す。
+      await saveMotion(page, testInfo, {
+        file: "67-menu-appear-motion.webp",
+        from,
+        clip: {
+          x: MOTION_VIEWPORT.width - 400,
+          y: 0,
+          width: 400,
+          height: 240,
+        },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("ダイアログの出現 (動き) @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await openEditor(page);
+      await openAccountMenu(page);
+      await settle(page);
+      const from = elapsed();
+
+      await page.waitForTimeout(600);
+      await page
+        .locator("#account-menu .menu-item")
+        .filter({ hasText: "ログイン" })
+        .click();
+      const dialog = page.locator("#login-consent");
+      await expect(dialog).toBeVisible();
+      await page.waitForTimeout(2000);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await page.waitForTimeout(800);
+
+      await saveMotion(page, testInfo, {
+        file: "68-dialog-appear-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
   test("作品ページの表示モード (動き) @shots", async ({
     browser,
   }, testInfo) => {
@@ -1789,7 +1901,7 @@ test.describe("画面の証跡 @shots", () => {
       const first = (await cards.nth(0).boundingBox())!;
       const third = (await cards.nth(2).boundingBox())!;
       await saveMotion(page, testInfo, {
-        file: "72-grid-hover-motion.webp",
+        file: "74-grid-hover-motion.webp",
         from,
         clip: {
           x: first.x,

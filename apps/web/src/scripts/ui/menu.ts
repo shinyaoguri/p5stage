@@ -10,10 +10,16 @@
  *
  * **中はアイコンだけにしない。** 操作列ではアイコンだけで足りていたものも、縦に
  * 並ぶと見分けが付かない。項目はアイコンと文字を両方持つ (`makeMenuItem`)。
+ *
+ * **枠と十字は SVG で描き、「十字 → 線 → 中身」で現れる** (ADR 0064 追記、#416)。
+ * パネルは外側 (`.menu-panel`: 開閉・名前・枠) と内側 (`.menu-body`: 項目の並び) の
+ * 2 枚で、持ち主が項目を入れるのは内側 (`body`)。閉じるのは即時で、開く途中なら逆に戻す。
  */
 
 import "../../styles/menu.css";
 
+import { Appearance, visibleElements } from "./appear";
+import { drawFrame } from "./frame";
 import { ICONS, type IconName } from "./toolbar-button";
 
 export interface DropdownMenuOptions {
@@ -39,7 +45,9 @@ export interface DropdownMenuOptions {
 export class DropdownMenu {
   readonly #host: HTMLElement;
   readonly #toggle: HTMLButtonElement;
+  readonly #panel: HTMLElement;
   readonly #body: HTMLElement;
+  readonly #appearance: Appearance;
   readonly #labelFor: ((open: boolean) => string) | null;
   #open = false;
 
@@ -52,18 +60,34 @@ export class DropdownMenu {
     this.#toggle = toggle;
     this.#labelFor = options.labelFor ?? null;
 
-    this.#body = document.createElement("div");
-    this.#body.className = "menu-panel";
-    this.#body.id = options.id;
-    this.#body.setAttribute("role", "group");
-    this.#body.setAttribute("aria-label", options.label);
+    this.#panel = document.createElement("div");
+    this.#panel.className = "menu-panel";
+    this.#panel.id = options.id;
+    this.#panel.setAttribute("role", "group");
+    this.#panel.setAttribute("aria-label", options.label);
+    this.#panel.hidden = true;
 
-    toggle.setAttribute("aria-controls", this.#body.id);
+    this.#body = document.createElement("div");
+    this.#body.className = "menu-body";
+    this.#panel.appendChild(this.#body);
+
+    const frame = drawFrame(this.#panel, { bordered: true });
+    const body = this.#body;
+    this.#appearance = new Appearance({
+      frame: frame.parts,
+      // 群 (`menu-group`) は箱を作らないので、項目を直に数える。
+      items: () =>
+        visibleElements(
+          body.querySelectorAll(".menu-item, .menu-note, .menu-separator")
+        ),
+    });
+
+    toggle.setAttribute("aria-controls", this.#panel.id);
     toggle.addEventListener("click", () => this.toggle());
 
     this.#host.classList.add("menu-host");
     this.#host.appendChild(toggle);
-    this.#host.appendChild(this.#body);
+    this.#host.appendChild(this.#panel);
 
     this.#bindDismissals();
     this.#apply();
@@ -113,7 +137,7 @@ export class DropdownMenu {
 
     // 項目を押したら閉じる。開いた先 (ダイアログ・ドロワー) にメニューが重なった
     // まま残らないようにする。委譲で受けるので、後から足された項目にも効く。
-    this.#body.addEventListener("click", (event) => {
+    this.#panel.addEventListener("click", (event) => {
       const target = event.target;
       if (target instanceof Element && target.closest(".menu-item") !== null) {
         this.close();
@@ -136,9 +160,21 @@ export class DropdownMenu {
     });
   }
 
-  /** 開閉の状態を DOM へ映す。 */
+  /**
+   * 開閉の状態を DOM へ映す。
+   *
+   * 開閉の状態 (`aria-expanded`・押されたままの見た目) はすぐ切り替える。パネルを隠すのは
+   * `Appearance` が決める — 開き切っていれば即時、開く途中なら逆に戻し切ってから。
+   */
   #apply(): void {
-    this.#body.hidden = !this.#open;
+    if (this.#open) {
+      this.#panel.hidden = false;
+      this.#appearance.open();
+    } else if (!this.#panel.hidden) {
+      this.#appearance.close(() => {
+        this.#panel.hidden = true;
+      });
+    }
     this.#toggle.setAttribute("aria-expanded", String(this.#open));
     // 開いている間は押されたままに見せる (アイコンなので文字で示せない)。
     this.#toggle.classList.toggle("is-active", this.#open);

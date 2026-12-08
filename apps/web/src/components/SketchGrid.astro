@@ -267,15 +267,14 @@ const sizable = !loose && !shelf && !rail;
     startInfiniteList,
   } from "../scripts/ui/infinite-list";
   import { startCardMotion } from "../scripts/ui/card-motion";
-  import { localizeTimes } from "../scripts/ui/local-time";
   import { startSketchGrid } from "../scripts/ui/sketch-grid";
 
   for (const root of document.querySelectorAll<HTMLElement>(
     INFINITE_LIST_SELECTOR
   )) {
-    // 読み込んだカードの時刻も閲覧者のタイムゾーンで描き直す (#230)。最初から
-    // あるカードは LocalTime.astro のスクリプトが受け持つ。
-    startInfiniteList(root, { beforeAppend: (cards) => localizeTimes(cards) });
+    // 足すカードに時刻は無い (一覧は題と作者だけを重ねる — #417)。時刻を出すのは
+    // 付け足しのある一覧 (スタジオ) だけで、そこはページ送りを持たない。
+    startInfiniteList(root);
   }
 
   // 動かす役はページに 1 つ。トップの 2 つの棚のように一覧が複数あっても、

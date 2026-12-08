@@ -1,0 +1,183 @@
+/**
+ * 枠と十字の SVG と、出現の動き「十字 → 線 → 中身」(#416、ADR 0064 追記) の回帰テスト。
+ *
+ * 時刻表の値そのものは Vitest (`apps/web/test/appear-schedule.test.ts`) が見る。ここでは
+ * 実物のブラウザで、メニューとダイアログが SVG を持つこと、閉じる側を待たせないこと
+ * (開き切っていれば即時・開く途中なら逆に戻す)、連打で動きを積まないこと、動きを減らす
+ * 設定では動かさないことを見る。
+ *
+ * 動きの数は Web Animations の `getAnimations({ subtree: true })` を面に対して数える
+ * (開閉ボタンの CSS の遷移は数に入らない)。
+ */
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { accountMenuToggle, openEditor } from "./helpers";
+
+const MENU = "#account-menu";
+
+/** 面とその中で動いている Web Animations の数。 */
+function animationCount(page: Page, selector: string): Promise<number> {
+  return page.evaluate(
+    (target) =>
+      document.querySelector(target)?.getAnimations({ subtree: true }).length ??
+      0,
+    selector
+  );
+}
+
+/** 動きが終わる (止めて CSS の状態へ返す) のを待つ。 */
+async function waitSettled(page: Page, selector: string): Promise<void> {
+  await expect.poll(() => animationCount(page, selector)).toBe(0);
+}
+
+test.describe("出現の動き", () => {
+  test("メニューは枠の線と十字を 1 枚の SVG に描き、十字 → 線 → 中身で現れる", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await accountMenuToggle(page).click();
+
+    const panel = page.locator(MENU);
+    await expect(panel).toBeVisible();
+    const frame = panel.locator(":scope > svg.frame");
+    await expect(frame).toHaveAttribute("aria-hidden", "true");
+    await expect(frame.locator(".frame-cross")).toHaveCount(4);
+    await expect(frame.locator(".frame-line")).toHaveCount(4);
+    // 項目は内側の器に入り、持ち主の `body` もそこを指す。
+    await expect(
+      panel.locator(":scope > .menu-body .menu-item")
+    ).not.toHaveCount(0);
+
+    // 開いた直後は動いていて、終わると止めて CSS の状態に返す (面は出たまま)。
+    expect(await animationCount(page, MENU)).toBeGreaterThan(0);
+    await waitSettled(page, MENU);
+    await expect(panel).toBeVisible();
+
+    // 十字の中心は線の中心に乗る (同じ座標で描いている)。
+    const aligned = await page.evaluate((target) => {
+      const svg = document.querySelector(`${target} > svg.frame`);
+      const top = svg?.querySelector<SVGLineElement>("[data-side=top]");
+      const cross = svg?.querySelector<SVGPathElement>(
+        "[data-corner=top-left]"
+      );
+      const d = cross?.getAttribute("d") ?? "";
+      // "M{x-6.5} {y}H{x+6.5}M{x} {y-6.5}V{y+6.5}" の y と、上の線の y を比べる。
+      const y = Number(/^M[-\d.]+ ([-\d.]+)H/.exec(d)?.[1]);
+      return y === Number(top?.getAttribute("y1"));
+    }, MENU);
+    expect(aligned).toBe(true);
+  });
+
+  test("開き切ったメニューは即座に閉じる", async ({ page }) => {
+    await openEditor(page);
+    const toggle = accountMenuToggle(page);
+    await toggle.click();
+    await waitSettled(page, MENU);
+
+    const hiddenAtOnce = await page.evaluate((target) => {
+      document.querySelector<HTMLElement>("#account-menu-toggle")?.click();
+      return document.querySelector<HTMLElement>(target)?.hidden;
+    }, MENU);
+    expect(hiddenAtOnce).toBe(true);
+  });
+
+  test("開く途中で閉じると逆に戻してから隠し、連打しても動きを積まない", async ({
+    page,
+  }) => {
+    await openEditor(page);
+
+    const result = await page.evaluate(async (target) => {
+      const toggle = document.querySelector<HTMLElement>(
+        "#account-menu-toggle"
+      );
+      const panel = document.querySelector<HTMLElement>(target);
+      if (toggle === null || panel === null) throw new Error("メニューが無い");
+      const count = (): number => panel.getAnimations({ subtree: true }).length;
+      const wait = (ms: number): Promise<void> =>
+        new Promise((resolve) => setTimeout(resolve, ms));
+
+      toggle.click();
+      const once = count();
+      // 開閉を 4 回重ねて (開いたまま) 終える。動きは作り直さず 1 組のまま。
+      for (let i = 0; i < 4; i++) toggle.click();
+      const mashed = count();
+
+      await wait(600);
+      toggle.click(); // 開く途中で閉じる (600ms 分を 4 倍速で戻すので 150ms かかる)
+      // 速さの変更 (`updatePlaybackRate`) は保留され、`ready` で効く。それを待って見る。
+      const animations = panel.getAnimations({ subtree: true });
+      await Promise.all(animations.map((animation) => animation.ready));
+      const reversing =
+        animations.length > 0 &&
+        animations.every((animation) => animation.playbackRate < 0);
+      const hiddenRightAway = panel.hidden;
+      await wait(800);
+      return {
+        once,
+        mashed,
+        reversing,
+        hiddenRightAway,
+        hiddenLater: panel.hidden,
+        left: count(),
+      };
+    }, MENU);
+
+    expect(result.once).toBeGreaterThan(0);
+    expect(result.mashed).toBe(result.once);
+    expect(result.reversing).toBe(true);
+    expect(result.hiddenRightAway).toBe(false);
+    expect(result.hiddenLater).toBe(true);
+    expect(result.left).toBe(0);
+  });
+
+  test("ダイアログも枠と十字を持ち、開くたびに現れて、閉じるのは即時", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await accountMenuToggle(page).click();
+    await page
+      .locator(`${MENU} .menu-item`)
+      .filter({ hasText: "ログイン" })
+      .click();
+
+    const dialog = page.locator("#login-consent");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator(":scope > svg.frame .frame-cross")).toHaveCount(
+      4
+    );
+    // 中身は内側の器へ移り、持ち主が組んだ見出しと答えのボタンはその中にある。
+    await expect(dialog.locator(":scope > .frame-body > h2")).toBeVisible();
+    await expect(
+      dialog.locator(".frame-body .account-consent-proceed")
+    ).toBeVisible();
+    expect(await animationCount(page, "#login-consent")).toBeGreaterThan(0);
+
+    const closed = await page.evaluate(() => {
+      const element =
+        document.querySelector<HTMLDialogElement>("#login-consent");
+      element?.close();
+      return element?.open;
+    });
+    expect(closed).toBe(false);
+    await waitSettled(page, "#login-consent");
+  });
+});
+
+test.describe("動きを減らす設定", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("メニューもダイアログも動かさずにすぐ出す", async ({ page }) => {
+    await openEditor(page);
+    await accountMenuToggle(page).click();
+    await expect(page.locator(MENU)).toBeVisible();
+    expect(await animationCount(page, MENU)).toBe(0);
+
+    await page
+      .locator(`${MENU} .menu-item`)
+      .filter({ hasText: "ログイン" })
+      .click();
+    await expect(page.locator("#login-consent")).toBeVisible();
+    expect(await animationCount(page, "#login-consent")).toBe(0);
+  });
+});

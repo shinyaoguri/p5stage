@@ -9,13 +9,26 @@
  * 同じ事情)。使う側のスクリプトがこのファイルを読み込む。
  */
 
+/*
+ * 見た目は ADR 0064: 地 `--bg` に 1.5px の墨の枠、角は 0、影は使わない。**枠と地は SVG が
+ * 描く** (scripts/ui/dialog-frame.ts。十字と同じ座標で描き、開くたびに「十字 → 線 → 中身」で
+ * 現れる)。ダイアログ本体は箱の大きさと置き場所だけを持ち、`border` / `background` を付けない。
+ *
+ * **ダイアログは常に暗い** (`color-scheme: dark` でトークンの暗い側を引く)。エディタの上でもサイトの
+ * 明るいページの上でも、同じ暗いパネルで問う。
+ */
 .app-dialog {
   max-width: min(32rem, calc(100vw - 2rem));
-  padding: 1.25rem;
-  border: 1px solid rgb(255 255 255 / 0.2);
-  border-radius: 0.5rem;
-  background: #14141a;
-  color: #f2f2f5;
+  /* 十字は箱の外へ半分はみ出すので切らない。縦に溢れたら内側 (`.frame-body`) が
+     スクロールする。ブラウザ既定の `dialog:modal` は `overflow: auto` で高さも絞る。 */
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  color-scheme: dark;
   font-size: 0.875rem;
   /* 操作列は等幅 (`--ui-font-family`) だが、ここは日本語の説明を読ませるパネル
      なので本文の書体に戻す。ダイアログは操作列の子孫にいるので、明示しないと
@@ -24,8 +37,18 @@
   line-height: 1.7;
 }
 
+/* 中身の器 (dialog-frame.ts が作る)。線の内側に余白を取り、画面に収まらなければ
+   ここだけがスクロールする。上下に十字の半分ずつと 1rem を空ける。 */
+.app-dialog > .frame-body {
+  max-height: calc(100dvh - 2rem - var(--cross));
+  overflow: auto;
+  padding: 1.25rem;
+}
+
+/* 背後の幕。ダイアログの暗い地を透かして敷く (影ではなく、後ろを沈めるだけ)。 */
 .app-dialog::backdrop {
-  background: rgb(0 0 0 / 0.6);
+  color-scheme: dark;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
 }
 
 .app-dialog h2 {
@@ -45,9 +68,9 @@
   width: 100%;
   margin-top: 0.25rem;
   padding: 0.375rem 0.5rem;
-  border: 1px solid rgb(255 255 255 / 0.25);
-  border-radius: 0.25rem;
-  background: rgb(255 255 255 / 0.06);
+  border: var(--stroke-rule) solid var(--muted);
+  border-radius: 0;
+  background: var(--surface);
   color: inherit;
   font: inherit;
 }
@@ -55,11 +78,6 @@
 /* 但し書きの後に続く、別の話の欄 (作品の情報のライセンス — #289)。 */
 .app-field-separated {
   margin-top: 1rem;
-}
-
-/* 選択肢 (ライセンス — #289)。開いた一覧も暗い背景に揃える (パネルは常に暗い)。 */
-.app-field select {
-  color-scheme: dark;
 }
 
 /* 選べないときは、選べないと見て分かるように薄くする。 */
@@ -71,7 +89,7 @@
 .app-field-hint {
   display: block;
   margin-top: 0.25rem;
-  color: rgb(255 255 255 / 0.6);
+  color: var(--muted);
   font-size: 0.8125rem;
 }
 
@@ -88,7 +106,7 @@
 /* 決める前に読ませたい但し書き。選択肢のすぐ下に置く。 */
 .app-note {
   margin: 0;
-  color: rgb(255 255 255 / 0.6);
+  color: var(--muted);
 }
 
 .app-dialog-actions {
@@ -99,39 +117,66 @@
   margin-top: 1rem;
 }
 
+/*
+ * 問いの答えのボタン。主でないものは墨の枠、決めるもの (`.app-dialog-proceed`) は
+ * ティールの塗り (ADR 0064 決定 3 の「主な操作」)。暗い面なので `--glow` で光る。
+ * ボタンの共通部品 (#414) ができたら、そちらのクラスへ寄せる。
+ */
 .app-dialog-actions button {
-  padding: 0.375rem 0.75rem;
-  border: 1px solid rgb(255 255 255 / 0.25);
-  border-radius: 0.25rem;
+  min-height: var(--control-dense);
+  padding: 0.25rem 0.875rem;
+  border: var(--stroke) solid var(--fg);
+  border-radius: 0;
   background: transparent;
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 
-.app-dialog-proceed {
-  border-color: transparent;
-  background: #2f6feb;
-  color: #fff;
-  font-weight: 600;
+.app-dialog-actions button:hover {
+  background: var(--fg);
+  color: var(--bg);
 }
 
-.app-dialog-proceed:hover {
-  background: #3b7ef5;
+.app-dialog-actions button:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: var(--focus-offset);
+}
+
+.app-dialog-actions .app-dialog-proceed {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  box-shadow: var(--glow);
+}
+
+.app-dialog-actions .app-dialog-proceed:hover {
+  border-color: var(--fg);
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.app-dialog-actions button:disabled {
+  border-color: var(--rule);
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+  cursor: default;
 }
 
 /* 進めなかった理由。空のときは行を占めない。 */
 .app-dialog-error {
   margin: 0.75rem 0 0;
-  color: var(--accent, #ff8fb1);
+  color: var(--danger);
 }
 
 .app-dialog-error:empty {
   display: none;
 }
 
-/* ダイアログの中のリンク (規約への同意 — #290)。暗い背景に既定の青は沈むので、
-   文字の色のまま下線で見分ける。 */
+/* ダイアログの中のリンク (規約への同意 — #290)。既定の青は使わず、文字の色のまま
+   下線で見分ける。 */
 .app-dialog a {
   color: inherit;
   text-decoration: underline;
