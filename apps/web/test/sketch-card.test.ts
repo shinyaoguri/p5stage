@@ -1,7 +1,7 @@
 /**
  * 一覧のカードの組み立て (Phase 5)。
  *
- * ここで見るのは**絵を当てられないときに黙って諦められるか**。フィードも
+ * ここで見るのは**サムネイルを出せないときに黙って諦められるか**。フィードも
  * 作者のページも、サムネイルが無いだけで一覧ごと欠けてはいけない。
  */
 
@@ -61,13 +61,13 @@ describe("toSketchCards", () => {
     expect(card?.thumbnailUrl).toBe(`${ORIGIN}/t/abc123/${REVISION}.png`);
   });
 
-  it("撮れていない作品は絵を諦める", () => {
+  it("撮れていない作品はサムネイルを諦める", () => {
     const [card] = toSketchCards([sketch({ thumbnailRevision: null })], ORIGIN);
 
     expect(card?.thumbnailUrl).toBeNull();
   });
 
-  it("Gist から切り離された作品は絵を諦める", () => {
+  it("Gist から切り離された作品はサムネイルを諦める", () => {
     // R2 のキーは gist_id を含む。切り離しは thumbnail_revision も NULL へ戻すが、
     // 片方だけ残っていても壊れた URL を組まない。
     const [card] = toSketchCards([sketch({ gistId: null })], ORIGIN);
@@ -87,7 +87,7 @@ describe("toSketchCards", () => {
     expect(card?.live).toBe(true);
   });
 
-  it("印が残っていても、限定公開の作品には付けない", () => {
+  it("フラグが残っていても、限定公開の作品には印を付けない", () => {
     // 一覧は公開作品しか引かないが、カードの組み立てでも同じ線を引く (ADR 0011)。
     const [card] = toSketchCards(
       [sketch({ liveSince: NOW, visibility: "unlisted" })],
@@ -181,7 +181,7 @@ describe("toSketchCards", () => {
       expect(noOrigin?.motionUrl).toBeNull();
     });
   });
-  it("Gist が消えた (凍結した) 作品にだけ印を付ける — 絵と再生はそのまま", () => {
+  it("Gist が消えた (凍結した) 作品にだけ印を付ける — サムネイルと再生はそのまま", () => {
     const [live, frozen] = toSketchCards(
       [sketch(), sketch({ id: "Frozen0000000000", gistDeletedAt: NOW })],
       ORIGIN
@@ -208,7 +208,7 @@ describe("hideCodeOfCard (コードを隠したピック — #273 / ADR 0055)", 
       revision: REVISION,
       layout: null,
     });
-    // 絵は残す。
+    // サムネイルは残す。
     expect(hidden.thumbnailUrl).toBe(card?.thumbnailUrl);
   });
 

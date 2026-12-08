@@ -13,7 +13,7 @@ import { login, openEditor, saveNewSketch } from "./helpers";
 /** 種として置いてある他人の作品 (e2e/seed.sql)。ログインする偽利用者とは別人。 */
 const FOREIGN_PATH = "/@e2e-author/E2EPublicSketch0";
 
-/** セッションを引き終えるまで待つ (`SketchActions` の印)。 */
+/** セッションを引き終えるまで待つ (`SketchActions` の `data-ready` 属性)。 */
 async function settled(page: Page): Promise<void> {
   await expect(
     page.locator(".sketch-actions[data-ready='true']")

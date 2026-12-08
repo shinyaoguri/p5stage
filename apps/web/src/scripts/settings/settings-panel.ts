@@ -5,25 +5,27 @@
  * テーブルへの追記だけで済み、ここには項目ごとの分岐を書かない
  * (移植元 canvastage は 886 行の innerHTML 生成で、項目とマークアップが混ざっていた)。
  *
- * スケッチの上に重なる面なので、開いている間だけ場所を取り、閉じればボタンだけになる。
+ * スケッチの上に重なるパネルなので、開いている間だけ場所を取り、閉じればボタンだけに
+ * なる。
  * 変更は即時に反映する。ライブコーディング中に「適用」を押させると、調整のたびに
  * 手が止まる。
  *
  * **ドロワーの中身は 3 段** (canvastage と同じ): 見出しと閉じるボタン / 項目 /
- * 「既定に戻す」。スクロールするのは真ん中だけで、閉じる口と戻す口はどれだけ
+ * 「既定に戻す」。スクロールするのは真ん中だけで、閉じるボタンと戻すボタンはどれだけ
  * 下まで潜っても同じ場所にある。
  *
  * **項目の群はアコーディオン**。30 項目を一度に広げると、目当ての 1 つを探すのに
- * スクロールが要る。畳んだ見出しの列なら全体が 1 画面に収まり、開くのは触る群だけで済む。
+ * スクロールが要る。折りたたんだ見出しの列なら全体が 1 画面に収まり、開くのは触る
+ * 群だけで済む。
  *
  * **群は 2 つの節に分ける** (#313): 自分の見え方 (今の画面にすぐ効く) と、新しい作品の
  * 既定 (次に作る作品にだけ効く)。効く先の違うものを同じ格で並べない。
  *
- * **開く口はアカウントメニューの中** (#87 の段階 5)。設定は書いている間ずっと触る
+ * **開くボタンはアカウントメニューの中** (#87 の段階 5)。設定は書いている間ずっと触る
  * ものではなく、最初に自分の見え方を決めたら以降はほとんど押さない。右上に出したまま
- * にする理由が無いので、同じ「自分の持ち物」であるアカウントメニューへ畳む
+ * にする理由が無いので、同じ「自分の持ち物」であるアカウントメニューへまとめる
  * (作品に属するものは中央の作品メニューが持つ、という #87 の分け方はそのまま)。
- * 開く口の作りは AssetsPanel と同じ (scripts/assets/assets-panel.ts の `menuItem`)。
+ * 開くボタンの作りは AssetsPanel と同じ (scripts/assets/assets-panel.ts の `menuItem`)。
  */
 
 import "../../styles/settings-panel.css";
@@ -55,7 +57,7 @@ interface Control {
  * 群の開閉を示す山形 (canvastage の `▾` に相当)。
  *
  * 操作列のアイコン (ui/toolbar-button.ts) には載せない。あちらは「押すと何かが
- * 起きるボタンの絵」の一覧で、これは見出しに添える装飾。回転させるので
+ * 起きるボタンのアイコン」の一覧で、これは見出しに添える装飾。回転させるので
  * `currentColor` の線で描く。
  */
 const CHEVRON = `<svg class="settings-group-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -88,7 +90,7 @@ export class SettingsPanel {
     this.#body.setAttribute("aria-label", "エディタ設定");
     this.#toggle.setAttribute("aria-controls", this.#body.id);
 
-    // 項目だけがスクロールする面。ヘッダとフッタはその外に置く。
+    // 項目だけがスクロールする領域。ヘッダとフッタはその外に置く。
     const content = document.createElement("div");
     content.className = "settings-panel-content";
     // 群の id に振る通し番号 (節をまたいで重ならないように、外で数える)。
@@ -105,19 +107,19 @@ export class SettingsPanel {
       this.#createFooter()
     );
 
-    // パネルの上で Escape を押したら閉じる。透過エディタの上に乗る面なので、
-    // 「消して手元を見たい」がすぐ叶うようにする。開く口の側は見なくてよい —
+    // パネルの上で Escape を押したら閉じる。透過エディタの上に乗るパネルなので、
+    // 「消して手元を見たい」がすぐ叶うようにする。開くボタンの側は見なくてよい —
     // 開いている間、トグルはメニューの中で閉じられている (押した時点でメニューが
-    // 畳まれる) ので、そこに Escape が来ることは無い。
+    // 閉じる) ので、そこに Escape が来ることは無い。
     this.#body.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || !this.#open) return;
       event.stopPropagation();
       this.close();
     });
 
-    // **ドロワーは画面に対して置く面なので、DOM も画面の直下に置く。**
-    // 開く口が並ぶメニューは z-index で重なりの層を作っており、その中に残すと
-    // 全高の面がファイルタブや実行ボタンより下に潜る。
+    // **ドロワーは画面に対して置くパネルなので、DOM も画面の直下に置く。**
+    // 開くボタンが並ぶメニューは z-index で重なりの層を作っており、その中に残すと
+    // 全高のパネルがファイルタブや実行ボタンより下に潜る。
     document.body.appendChild(this.#body);
     this.#syncControls();
     this.#renderChrome();
@@ -134,7 +136,7 @@ export class SettingsPanel {
     this.#syncControls();
   }
 
-  /** アカウントメニューへ差す項目 (開く口)。 */
+  /** アカウントメニューへ差す項目 (開くボタン)。 */
   get menuItem(): HTMLButtonElement {
     return this.#toggle;
   }
@@ -145,7 +147,7 @@ export class SettingsPanel {
   }
 
   close(): void {
-    // 閉じた面は `inert` にするので、中にフォーカスが残っていると行き場を失う
+    // 閉じたパネルは `inert` にするので、中にフォーカスが残っていると行き場を失う
     // (キーボードだけの人は画面の先頭まで戻される)。開けた項目へ返す — ただし
     // 項目はアカウントメニューの中にあり、閉じていれば押せない。そのときは
     // メニューの開閉ボタンへ返す (#87 の段階 5)。
@@ -162,7 +164,7 @@ export class SettingsPanel {
   }
 
   dispose(): void {
-    // 開く口はメニューの持ち物、ドロワーは body 直下。どちらもこの器の外にあるので
+    // 開くボタンはメニューの持ち物、ドロワーは body 直下。どちらもこの器の外にあるので
     // 明示的に外す。
     this.#toggle.remove();
     this.#body.remove();
@@ -171,12 +173,12 @@ export class SettingsPanel {
 
   #renderChrome(): void {
     this.#body.classList.toggle("is-open", this.#open);
-    // `hidden` では消さない。**出入りを見せる面**なので、閉じている間も要素は
+    // `hidden` では消さない。**出入りを見せるパネル**なので、閉じている間も要素は
     // 残す (CSS が画面の外へ滑らせる)。代わりに `inert` で、見えていない間は
     // フォーカスも読み上げも届かないようにする。
     this.#body.toggleAttribute("inert", !this.#open);
     this.#toggle.setAttribute("aria-expanded", String(this.#open));
-    // 開いている項目の印 (アセットの項目と同じ扱い)。
+    // 開いている項目の目印 (アセットの項目と同じ扱い)。
     this.#toggle.classList.toggle("is-active", this.#open);
     setMenuItemLabel(
       this.#toggle,
@@ -187,8 +189,9 @@ export class SettingsPanel {
   /**
    * ドロワーの見出し行。
    *
-   * 閉じる口をここに置く。トグル (右上の歯車) は開いている間もそのまま閉じる
-   * ボタンだが、全高の面に隠れて遠い。**開いた面の中に、その面を閉じる口を置く**。
+   * 閉じるボタンをここに置く。トグル (右上の歯車) は開いている間もそのまま閉じる
+   * ボタンだが、全高のパネルに隠れて遠い。**開いたパネルの中に、そのパネルを閉じる
+   * ボタンを置く**。
    */
   #createHeader(): HTMLElement {
     const header = document.createElement("div");
@@ -201,7 +204,7 @@ export class SettingsPanel {
     const close = document.createElement("button");
     close.type = "button";
     close.className = "settings-panel-close";
-    // 絵 (×) は読み上げから外し、名前は title と aria-label が持つ
+    // 記号 (×) は読み上げから外し、名前は title と aria-label が持つ
     // (アイコンボタンの作法は ui/toolbar-button.ts と同じ)。
     close.innerHTML = `<span aria-hidden="true">×</span>`;
     close.title = "設定を閉じる";
@@ -253,14 +256,14 @@ export class SettingsPanel {
       body.appendChild(this.#createRow(key, SETTING_DEFS[key]));
     }
 
-    // 見出しの無い群は畳まない (節の見出しが群の名前を兼ねる — definitions.ts)。
+    // 見出しの無い群は折りたたまない (節の見出しが群の名前を兼ねる — definitions.ts)。
     if (group.title === undefined) {
       section.replaceChildren(body);
       return section;
     }
 
     // 見出しは見出しのまま押せるようにする (h4 をボタンで置き換えない)。
-    // 見出しの一覧で辿る人にとって、群の名前は畳んでいても目次のまま。
+    // 見出しの一覧で辿る人にとって、群の名前は折りたたんでいても目次のまま。
     const heading = document.createElement("h4");
     heading.className = "settings-group-title";
     const toggle = document.createElement("button");

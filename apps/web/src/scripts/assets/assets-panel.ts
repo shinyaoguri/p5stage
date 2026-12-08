@@ -2,11 +2,11 @@
  * 作品のアセットを扱うパネル。画面右端から出入りするドロワー (Phase 3-4)。
  *
  * 出入りと `inert` の作法は設定パネル (#41 の 4) と同じ。**開いている間だけ場所を
- * 取り、閉じればアイコンだけになる**面で、コードを見ながらアセットの名前を
+ * 取り、閉じればアイコンだけになる**パネルで、コードを見ながらアセットの名前を
  * 確かめられるようにする (モーダルにすると確かめたい相手が隠れる)。
  *
- * 映すのは `assets.json` そのもので、パネルは写しを持たない — 開くたびに今の
- * ファイル構成から読み直す。手で編集する道は 3-2 が意図して残してあり、写しを
+ * 映すのは `assets.json` そのもので、パネルはコピーを持たない — 開くたびに今の
+ * ファイル構成から読み直す。手で編集する道は 3-2 が意図して残してあり、コピーを
  * 正にすると手で直した内容を次の操作で踏み潰す (詳細は assets/manifest-edit.ts)。
  *
  * 落とす先は**画面のどこでもよい**。ドロワーの中だけで受けると、閉じているときに
@@ -90,7 +90,7 @@ export class AssetsPanel {
    * 「持っているアセット」を開いているか。
    *
    * 一覧は書き換えのたびに組み直すので、`details` の開閉は要素の外に持たないと
-   * **削除した拍子に畳まれる** (次の 1 件を消すたびに開き直すことになる)。
+   * **削除した拍子に折りたたまれる** (次の 1 件を消すたびに開き直すことになる)。
    */
   #libraryOpen = false;
   /** ファイルを掴んだまま窓の上にいる。落とせる先を光らせる。 */
@@ -100,8 +100,8 @@ export class AssetsPanel {
     this.#container = container;
     this.#options = options;
 
-    // 開く口は作品メニューの中 (#87 の段階 3)。器 (`container`) に残るものは無い —
-    // ドロワーは画面の直下に置くので、この面はどこからも浮いている。
+    // 開くボタンは作品メニューの中 (#87 の段階 3)。器 (`container`) に残るものは
+    // 無い — ドロワーは画面の直下に置くので、このパネルはどこからも浮いている。
     this.#toggle = makeMenuItem({
       id: "assets-toggle",
       icon: "image",
@@ -153,7 +153,7 @@ export class AssetsPanel {
     this.#container.addEventListener("keydown", closeOnEscape);
     this.#body.addEventListener("keydown", closeOnEscape);
 
-    // ドロワーは画面に対して置く面なので、DOM も画面の直下に置く (設定パネルと
+    // ドロワーは画面に対して置くパネルなので、DOM も画面の直下に置く (設定パネルと
     // 同じ理由 — 操作列の中に残すと、その z-index の層に潜る)。
     document.body.appendChild(this.#body);
 
@@ -171,8 +171,8 @@ export class AssetsPanel {
   }
 
   close(): void {
-    // 閉じた面は `inert` になるので、中にフォーカスが残ると行き場を失う。
-    // 開く口は作品メニューの中にあり、メニューが閉じていれば押せない
+    // 閉じたパネルは `inert` になるので、中にフォーカスが残ると行き場を失う。
+    // 開くボタンは作品メニューの中にあり、メニューが閉じていれば押せない
     // (そのときは開閉ボタンへ戻る — #87 の段階 3)。
     if (this.#body.contains(document.activeElement)) {
       focusMenuOpener(this.#toggle);
@@ -186,7 +186,7 @@ export class AssetsPanel {
     else this.open();
   }
 
-  /** 作品メニューへ差す項目 (開く口)。 */
+  /** 作品メニューへ差す項目 (開くボタン)。 */
   get menuItem(): HTMLButtonElement {
     return this.#toggle;
   }
@@ -204,7 +204,7 @@ export class AssetsPanel {
 
   #renderChrome(): void {
     this.#body.classList.toggle("is-open", this.#open);
-    // `hidden` では消さない (出入りを見せる面)。見えていない間にフォーカスと
+    // `hidden` では消さない (出入りを見せるパネル)。見えていない間にフォーカスと
     // 読み上げが届かないようにするのは `inert` の役目。
     this.#body.toggleAttribute("inert", !this.#open);
     this.#toggle.setAttribute("aria-expanded", String(this.#open));
@@ -226,7 +226,7 @@ export class AssetsPanel {
     const close = document.createElement("button");
     close.type = "button";
     close.className = "assets-panel-close";
-    // 絵 (×) は読み上げから外し、名前は title と aria-label が持つ。
+    // 記号 (×) は読み上げから外し、名前は title と aria-label が持つ。
     close.innerHTML = `<span aria-hidden="true">×</span>`;
     close.title = "アセットを閉じる";
     close.setAttribute("aria-label", "アセットを閉じる");
@@ -319,7 +319,7 @@ export class AssetsPanel {
     remove.className = "assets-remove";
     remove.innerHTML = `<span aria-hidden="true">×</span>`;
     // 「削除」とは書かない。消えるのは作品からの参照だけで、実体も所有も残る
-    // (手放す口は 3-4b)。
+    // (手放す導線は 3-4b)。
     remove.title = `${asset.name} を作品から外す`;
     remove.setAttribute("aria-label", `${asset.name} を作品から外す`);
     remove.addEventListener("click", () => this.#remove(asset.name));
@@ -399,7 +399,7 @@ export class AssetsPanel {
     meta.className = "assets-owned-meta";
     meta.textContent = `${typeBadge(asset.mime)} · ${formatBytes(asset.size)} · ${formatDate(asset.createdAt)}`;
 
-    // 使用中の印は右端ではなくメタの下。横に並べると、どちらも省略されて
+    // 使用中の表示は右端ではなくメタの下。横に並べると、どちらも省略されて
     // 「PNG · 86B · 2026…」と「cat.pn…」の両方が読めなくなる。
     const body = document.createElement("span");
     body.className = "assets-owned-body";
@@ -420,7 +420,7 @@ export class AssetsPanel {
   }
 
   /**
-   * 削除の口。今の作品が使っているアセットには出さない (null)。
+   * 削除ボタン。今の作品が使っているアセットには出さない (null)。
    *
    * 手放すと**次の保存で断られる** (マニフェストが指せるのは自分が所有している
    * blob だけ — 3-2)。手放した瞬間ではなく次に保存したときに壊れるので、気付ける
@@ -524,7 +524,7 @@ export class AssetsPanel {
 
   async #refreshLibrary(): Promise<void> {
     this.#library = await fetchAssetLibrary();
-    // 使用量だけでなく所有一覧も変わるので、面ごと組み直す。
+    // 使用量だけでなく所有一覧も変わるので、パネルごと組み直す。
     this.#render();
   }
 
@@ -540,7 +540,7 @@ export class AssetsPanel {
    * 見ないまま進み、2 つ目以降が同じ名前に着く。
    *
    * 送っている最中に落とされた分は**待ち行列に積む**。走っているループが続けて
-   * 拾うので、上げ切るまでの数秒に落としたファイルが黙って消えることはない。
+   * 処理するので、上げ切るまでの数秒に落としたファイルが黙って消えることはない。
    */
   async #accept(files: readonly File[]): Promise<void> {
     if (files.length === 0) return;

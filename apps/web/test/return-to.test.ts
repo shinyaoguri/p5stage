@@ -1,7 +1,7 @@
 /**
  * ログイン後の戻り先 (`next`) の検査。
  *
- * 外から来た値を `Location` に載せる口なので、**別オリジンへ出る値を 1 つも通さない**ことを
+ * 外から来た値を `Location` に載せる経路なので、**別オリジンへ出る値を 1 つも通さない**ことを
  * 見る。弾いた値は呼び出し側が既定の戻り先へ倒す。
  */
 
@@ -32,7 +32,7 @@ describe("sanitizeReturnTo", () => {
     ["空", ""],
     ["タブを挟んだプロトコル相対", "/\t/evil.example"],
     ["改行を挟んだプロトコル相対", "/\n/evil.example"],
-    ["ログインの口そのもの", "/api/auth/login?next=/"],
+    ["ログインのエンドポイントそのもの", "/api/auth/login?next=/"],
   ])("%s は弾く", (_label, raw) => {
     expect(sanitizeReturnTo(raw)).toBeNull();
   });

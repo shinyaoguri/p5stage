@@ -149,7 +149,7 @@ export interface ForkDialogChoices {
  *
  * - 他人の作品からなら、親のライセンスだけで決まる (`allowedChildLicenses`)
  * - 自分の作品からなら、親自身が今変えられる範囲 (`ownOptions` — 持ち主にだけ答える
- *   口から引く)。引けなかった (null) ときは 5 つを並べ、範囲の外ならサーバが 422 で断る。
+ *   エンドポイントから引く)。引けなかった (null) ときは 5 つを並べ、範囲の外ならサーバが 422 で断る。
  *   どれを選べるか分からないまま固定して見せるより、選ばせて断る方が誤りが残らない
  *
  * 判定の本体はサーバと同じ `forkLicenseChoices`。ここで足すのは理由の言い方だけ。
@@ -327,7 +327,7 @@ export async function saveLicense(
 /**
  * ライセンスを送り、利用規約への同意が要ると断られたら同意を尋ねて一度だけやり直す (#290)。
  *
- * LICENSE を Gist へ書く口なので、同意の要る書き込みに当たる。`confirm` は同意を尋ねて
+ * LICENSE を Gist へ書くエンドポイントなので、同意の要る書き込みに当たる。`confirm` は同意を尋ねて
  * 記録まで済ませ、同意してもらえたかを返す (エディタでは `confirmTerms`)。
  */
 export function saveLicenseAfterTerms(

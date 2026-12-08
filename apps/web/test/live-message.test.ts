@@ -3,7 +3,7 @@
  *
  * 受けた値は**そのまま次の要求の URL に入る** (`/api/sketches/:id/revisions/:rev`)。
  * 送り主は自分たちのサーバだが、境界の作法どおり形を確かめる — ここが緩むと、
- * 通知を装って任意のパスを組ませる口になる。
+ * 通知を装って任意のパスを組ませる抜け道になる。
  */
 
 import { describe, expect, it } from "vitest";
@@ -26,7 +26,7 @@ describe("parseLiveMessage", () => {
   });
 
   it("生存確認の応答は通知ではない", () => {
-    // `setWebSocketAutoResponse` が返す pong も同じ口に届く。
+    // `setWebSocketAutoResponse` が返す pong も同じ WebSocket に届く。
     expect(parseLiveMessage(LIVE_PONG)).toBeNull();
   });
 

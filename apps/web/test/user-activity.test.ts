@@ -3,7 +3,7 @@
  *
  * ここで見るのは、年表が今月で終わる 12 か月になること、作品が東京の暦で
  * 最初に保存した月の列に新作として入ること、後の月の保存が手を入れた作品として
- * 1 か月 1 回まで入ること、1 列に絵で出す数の上限と溢れた件数、範囲の外の保存を
+ * 1 か月 1 回まで入ること、1 列にサムネイルで出す数の上限と溢れた件数、範囲の外の保存を
  * 数えないこと。
  */
 
@@ -124,7 +124,7 @@ describe("buildActivityTimeline", () => {
     expect(june?.overflow).toBe(0);
   });
 
-  it("上限を超えた分は絵に出さず件数で持つ", () => {
+  it("上限を超えた分はサムネイルに出さず件数で持つ", () => {
     const entries = Array.from({ length: TIMELINE_VISIBLE_WORKS + 1 }, (_, i) =>
       savedAt(`2026-06-0${i + 1}T12:00`, `w${i}`)
     );
@@ -263,7 +263,7 @@ describe("buildActivityTimeline: 手を入れた作品", () => {
     expect(timeline.months.at(-1)?.revised).toEqual(["a", "b"]);
   });
 
-  it("絵の枠は新作が優先で、出しきれなかった分は種類を問わず +n に入る", () => {
+  it("サムネイルの枠は新作が優先で、出しきれなかった分は種類を問わず +n に入る", () => {
     const created = Array.from({ length: TIMELINE_VISIBLE_WORKS - 1 }, (_, i) =>
       savedAt(`2026-12-01T1${i}:00`, `new${i}`)
     );
@@ -283,7 +283,7 @@ describe("buildActivityTimeline: 手を入れた作品", () => {
     expect(december?.overflow).toBe(1);
   });
 
-  it("新作で枠が埋まった月は、手を入れた作品を絵に出さず件数にだけ入れる", () => {
+  it("新作で枠が埋まった月は、手を入れた作品をサムネイルに出さず件数にだけ入れる", () => {
     const created = Array.from({ length: TIMELINE_VISIBLE_WORKS }, (_, i) =>
       savedAt(`2026-12-01T1${i}:00`, `new${i}`)
     );

@@ -1,17 +1,17 @@
 /**
  * 一覧に並べる作品の条件 (#225)。
  *
- * **公開・書き出し済み・凍結していない・墓石でない** の 4 つ。限定公開の作品は URL の推測困難性だけが
- * 防御なので (ADR 0011)、一覧・検索・件数のどこからも存在を漏らさない。未保存
- * (`current_revision IS NULL`) は開いても中身が出ず、凍結 (`gist_deleted_at` — ADR 0026)
- * した作品は探す対象にしない。
+ * **公開・書き出し済み・凍結していない・tombstone でない** の 4 つ。限定公開の作品は
+ * URL の推測困難性だけが防御なので (ADR 0011)、一覧・検索・件数のどこからも存在を
+ * 漏らさない。未保存 (`current_revision IS NULL`) は開いても中身が出ず、凍結
+ * (`gist_deleted_at` — ADR 0026) した作品は探す対象にしない。
  *
  * 一覧の問い合わせはどれもここの断片を `WHERE` に差し込む。条件を手で書き並べると、
  * 1 か所の書き落としが E2E の種に当たらない限り気付けないため。差し込む先の文では、
  * sketches に **`s` の別名**を付ける。
  *
- * 墓石 (`deleted_at`) も明示で外す。凍結していない作品も消せる (`deleteSketch`、
- * ADR 0060) ので、凍結の条件では墓石を外せない (墓石は誰にも見えない
+ * tombstone (`deleted_at`) も明示で外す。凍結していない作品も消せる (`deleteSketch`、
+ * ADR 0060) ので、凍結の条件では tombstone を外せない (tombstone は誰にも見えない
  * 行 — migrations/0015)。`sketches_unpurged` は `deleted_at IS NOT NULL` の部分索引なので、
  * この条件で計画が寄ることはない。
  *
@@ -38,9 +38,9 @@ export const LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX = `+${LISTED_SKETCH}`;
  *
  * ほかの一覧が凍結を外すのは「新しく探す対象にしない」ためで、本人がいいねした作品の
  * 一覧には当てはまらない。いいねは凍結した作品でも外せる (#213) ので、一覧から辿って
- * 外せるようにする。カードには印を付ける (`card.ts` の `frozen`)。
+ * 外せるようにする。カードには凍結の目印を付ける (`card.ts` の `frozen`)。
  *
- * 限定公開・未保存・墓石は、ほかの一覧と同じく外す。
+ * 限定公開・未保存・tombstone は、ほかの一覧と同じく外す。
  */
 export const LISTED_SKETCH_INCLUDING_FROZEN = `s.visibility = 'public'
           AND s.current_revision IS NOT NULL

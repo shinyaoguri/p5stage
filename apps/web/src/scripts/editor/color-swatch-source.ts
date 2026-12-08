@@ -18,7 +18,7 @@ import { monaco } from "./monaco";
  * @param scriptsFor そのモデルが属する作品の、JavaScript のファイルの中身
  *   (そのモデル自身も含む)。属していなければ null。`colorMode` を切り替えているかは
  *   ファイルを跨いで見る (`setup` で切り替え、別のファイルの関数で `fill` する)。
- *   **訊かれるたびに読む** (写しを持たない)
+ *   **訊かれるたびに読む** (コピーを持たない)
  */
 export function colorSwatchSource(
   scriptsFor: (model: monaco.editor.ITextModel) => readonly string[] | null

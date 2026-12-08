@@ -291,7 +291,7 @@ describe("0029_studio_visibility", () => {
       `UPDATE studios SET visibility = 'unlisted', join_policy = 'open'
         WHERE id = 'ClassBothFields1'`
     );
-    // open のまま範囲だけを狭めることもできない (参加の口だけが残る)。
+    // open のまま範囲だけを狭めることもできない (参加の導線だけが残る)。
     expect(() =>
       sqlite.exec(
         "UPDATE studios SET visibility = 'members' WHERE id = 'ClassBothFields1'"

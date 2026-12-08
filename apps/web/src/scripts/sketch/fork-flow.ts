@@ -36,7 +36,7 @@ export function createForkDialog(source: ForkSourceSketch): ForkDialog {
     isPublic: source.isPublic,
     parentLicense: source.license,
     // 自分の作品から派生させるときの範囲は、元の作品が今変えられる範囲 (系譜を
-    // さかのぼって決まる)。HTML には無いので、持ち主にだけ答える口から引く。今の
+    // さかのぼって決まる)。HTML には無いので、持ち主にだけ答える API から引く。今の
     // ライセンスも一緒に来る (HTML の値は共有キャッシュ越しに古いことがある)。
     loadOwnState: source.own
       ? () => loadLicenseState(source.sketchId)

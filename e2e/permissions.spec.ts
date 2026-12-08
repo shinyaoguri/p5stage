@@ -8,7 +8,7 @@
  *
  * `SKETCH_ALLOW` (`@p5stage/shared`) はこれを通すための委譲で、効いているかは実ブラウザで
  * しか分からない (単体テストで見えるのは「属性に文字列が入っていること」まで)。
- * 効き目を握るのは **1 段目 (本体 → ランナー) のクロスオリジン境界**で、2 段目は
+ * 効き目を決めるのは **1 段目 (本体 → ランナー) のクロスオリジン境界**で、2 段目は
  * `srcdoc` が親の許可を継承するため外しても届く。だから対照実験は 1 段目を剥がす。
  *
  * 測り方に 2 つ落とし穴がある。
@@ -35,7 +35,7 @@ test.use({
     args: [
       // 実機のデスクトップ Chrome と同じ autoplay policy。
       "--autoplay-policy=document-user-activation-required",
-      // 実デバイスの代わり。許可の可否は Permissions Policy が握るので、
+      // 実デバイスの代わり。許可の可否は Permissions Policy が決めるので、
       // 「委譲が切れていれば失敗する」という検証はこの下でも成立する。
       "--use-fake-device-for-media-stream",
       "--use-fake-ui-for-media-stream",
@@ -124,7 +124,7 @@ test.describe("スケッチへの権限委譲", () => {
       frame.setAttribute("allow", "");
       frame.src = url;
     });
-    // 読み込み直したランナーと本体が握手し直すのを待つ (#1 の再実行)。
+    // 読み込み直したランナーと本体がハンドシェイクし直すのを待つ (#1 の再実行)。
     await expectGeneration(page, 1);
 
     await runProbe(page);

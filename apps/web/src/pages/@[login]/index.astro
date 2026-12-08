@@ -5,9 +5,9 @@
  * 閲覧にログインは要らない。作品ページのヘッダーから辿れる先がここで、
  * 「作品 → 作者 → その人の他の作品」が Phase 5 の完了条件にある発見の動線。
  *
- * 正典 URL は `/@<login>`。作品ページと違い **login が引く鍵**になるが、鍵として
- * 使うのは大文字小文字を無視した突き合わせまでで、綴りが今の値と違えば正典へ 302
- * する (`users.login` は改名で変わる — ADR 0011)。
+ * 正規 URL は `/@<login>`。作品ページと違い **login が引くキー**になるが、キー
+ * として使うのは大文字小文字を無視した突き合わせまでで、綴りが今の値と違えば
+ * 正規 URL へ 302 する (`users.login` は改名で変わる — ADR 0011)。
  */
 import { env } from "cloudflare:workers";
 
@@ -65,7 +65,8 @@ if (user === null) {
 
 const canonicalUrl = new URL(userPath(user.login), Astro.url.origin).href;
 
-// 大小違い・改名前の綴りで来たら正典へ寄せる (同じ人に複数の URL を持たせない)。
+// 大小違い・改名前の綴りで来たら正規 URL へ寄せる (同じ人に複数の URL を
+// 持たせない)。
 if (!isCanonicalLogin(login, user.login)) {
   return Astro.redirect(canonicalUrl, 302);
 }
@@ -105,7 +106,8 @@ const joined = new Date(user.createdAt).toLocaleDateString("ja-JP", {
 });
 
 const cards = toSketchCards(page.items, assetsOrigin());
-// 年表の絵とリンクも一覧のカードと同じ組み立てに任せる (どの絵を当てるかを 1 か所に置く)。
+// 年表のサムネイルとリンクも一覧のカードと同じ組み立てに任せる (どのサムネイルを
+// 当てるかを 1 か所に置く)。
 const timelineCards = toSketchCards(
   timelineSketches.map((entry) => entry.work),
   assetsOrigin()

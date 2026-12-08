@@ -81,7 +81,7 @@ describe("duplicateCollections", () => {
     };
   }
 
-  it("タイトル・説明・準備中・主催だけ・雛形・締切 (ずらして) を写し、ID と時刻は落とす", () => {
+  it("タイトル・説明・準備中・主催だけ・雛形・締切 (ずらして) をコピーし、ID と時刻は落とす", () => {
     const deadline = CREATED + 2 * WEEK_MS;
     expect(
       duplicateCollections(

@@ -214,7 +214,7 @@ describe("parseRunnerMessage", () => {
     }
   });
 
-  it("知らない近道は捨てる", () => {
+  it("知らないショートカットは捨てる", () => {
     // 送り主は他者のコードが触れる文書の隣にいる。本体の操作を増やさせない。
     for (const action of ["save", "", 1, undefined]) {
       expect(
@@ -296,7 +296,7 @@ describe("parseRunnerMessage", () => {
     ).toEqual({ type: "thumbnail", gen: 4, image, reason: null, layout });
   });
 
-  it("読めない見え方は絵ごと捨てずに null に倒す", () => {
+  it("読めない見え方は画像ごと捨てずに null に倒す", () => {
     const image = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
     const parse = (layout: unknown) =>
       parseRunnerMessage(
@@ -343,7 +343,7 @@ describe("parseRunnerMessage", () => {
         envelope({ type: "thumbnail", gen: 1, image, reason: null })
       );
 
-    // 受け取った Blob はそのまま保存の口へ送られるので、形式を確かめる。
+    // 受け取った Blob はそのまま保存のエンドポイントへ送られるので、形式を確かめる。
     expect(parse(new Blob(["x"], { type: "image/svg+xml" }))).toMatchObject({
       image: null,
     });

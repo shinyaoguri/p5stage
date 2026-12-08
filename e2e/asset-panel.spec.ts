@@ -175,7 +175,7 @@ test.describe("アセットパネル", () => {
     await expect(assetsDrawer(page).locator(".assets-row")).toHaveCount(1);
 
     // 中身が違えば別のアセット。上書きすると loadImage("cat.png") が黙って
-    // 別の絵に変わる。
+    // 別の画像に変わる。
     const second = makePng();
     await pickFile(page, second, "cat.png");
     await expect(assetRow(page, "cat-2.png")).toBeVisible();
@@ -273,7 +273,7 @@ test.describe("アセットパネル", () => {
    * 参照台帳 (3-5a) が守るのはこの形。
    *
    * **別の作品を開いていると、画面は使用中だと知りようがない。** 3-4b の印は今
-   * 開いている作品のマニフェストとの突き合わせでしか出せないので、削除の口はそのまま
+   * 開いている作品のマニフェストとの突き合わせでしか出せないので、削除ボタンはそのまま
    * 出る。押せてしまうと、保存済みの作品が次の保存で `unknown_asset` になる
    * — 手放した瞬間ではなく後から壊れる、気付けない形。サーバが台帳を見て断る。
    */

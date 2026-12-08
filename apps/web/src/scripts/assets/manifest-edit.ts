@@ -1,7 +1,7 @@
 /**
  * 作品のアセット一覧 (assets.json) の読み書き — 画面から切り離した純ロジック (Phase 3-4)。
  *
- * **マニフェストの正本はエディタが持つファイルそのもの**で、この層は写しを持たない。
+ * **マニフェストの正本はエディタが持つファイルそのもの**で、この層はコピーを持たない。
  * 手で編集する道は 3-2 が意図して残してある (壊れたものを直す手段が要る) ため、
  * パネルが自分の中に一覧を抱えると、手で直した内容を次の操作で踏み潰す。
  * 読むのも書くのも、そのときのファイル構成を渡してもらう形にしてある。
@@ -86,7 +86,7 @@ function takenNames(files: SketchFiles, manifest: AssetManifest): Set<string> {
 /**
  * 空いている名前を返す。埋まっていれば `cat-2.png` のように連番を足す。
  *
- * 上書きしないのは、コードの `loadImage("cat.png")` が**黙って別の絵に変わる**のを
+ * 上書きしないのは、コードの `loadImage("cat.png")` が**黙って別の画像に変わる**のを
  * 避けるため。中身が違えば別のアセットとして持つ方が、content-addressed な実体
  * (ADR 0003) の見え方とも揃う。
  */
@@ -168,7 +168,7 @@ export function addAsset(
  *
  * 実体 (R2 の blob) には触れない。**外すのは作品からの参照だけ**で、所有は
  * 残るので同じものを落とし直せば転送なしで戻る (ADR 0003 の dedup)。
- * 所有そのものを手放す口は 3-4b。
+ * 所有そのものを手放す導線は 3-4b。
  */
 export function removeAsset(files: SketchFiles, name: string): ManifestEdit {
   const state = readManifestState(files);

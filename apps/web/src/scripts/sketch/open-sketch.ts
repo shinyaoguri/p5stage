@@ -155,8 +155,8 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
   };
   const title = body.sketch?.title;
   const description = body.sketch?.description;
-  // 印が立っていない (= null) 間は版も見ない。**時刻の方が印**で、版はその理由を
-  // 指す添え物なので、片方だけ残った応答を「断られている」と読まない。
+  // フラグが立っていない (= null) 間は版も見ない。**時刻の方がフラグ**で、版は
+  // その理由を指す添え物なので、片方だけ残った応答を「断られている」と読まない。
   const blocked = body.sketch?.deliveryBlockedAt;
   const blockedRevision =
     typeof blocked === "number" ? body.sketch?.deliveryBlockedRevision : null;

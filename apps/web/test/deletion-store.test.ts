@@ -1,13 +1,15 @@
 /**
  * 作品を消す書き込み (`deleteSketch` — #387 / ADR 0060)。
  *
- * 凍結していない作品も消せるようになったので、墓石は「Gist が GitHub に残っている」
- * 「ライブ中だった」作品にも立つ。約束は次のとおり。
+ * 凍結していない作品も消せるようになったので、tombstone (削除済みを示す行) は
+ * 「Gist が GitHub に残っている」「ライブ中だった」作品にも立つ。約束は次のとおり。
  *
- * - 凍結していない作品も、持ち主なら墓石になる。他人には立てられない
- * - 墓石は配る版とライブの印を持たない (R2 の写しは消える。ライブの印が残ると一覧に出る)
- * - 削除と競合して後から着地した保存は、墓石の版を進めない
- * - 墓石は「Gist から引く」で返らず、墓石であることは別に分かる (取り込みの口が断るため)
+ * - 凍結していない作品も、持ち主なら tombstone になる。他人には立てられない
+ * - tombstone は配る版とライブのフラグを持たない (R2 のコピーは消える。ライブのフラグが
+ *   残ると一覧に出る)
+ * - 削除と競合して後から着地した保存は、tombstone の版を進めない
+ * - tombstone は「Gist から引く」で返らず、tombstone であることは別に分かる (取り込みの
+ *   エンドポイントが断るため)
  *
  * SQL の中にある性質なので、Node 同梱の SQLite (`node:sqlite`) に実際のマイグレーションを
  * すべて当てて、本物の文を流して確かめる (`thumbnail-store.test.ts` と同じ形)。
@@ -112,13 +114,13 @@ function row(): Record<string, unknown> {
 }
 
 describe("deleteSketch", () => {
-  it("凍結していない作品も持ち主なら墓石になり、Gist ID を返す", async () => {
+  it("凍結していない作品も持ち主なら tombstone になり、Gist ID を返す", async () => {
     expect(await deleteSketch(db, SKETCH, OWNER, 100)).toBe(GIST);
     expect(row()).toMatchObject({ deleted_at: 100, gist_id: GIST, title: "" });
     expect(await getSketch(db, SKETCH)).toBeNull();
   });
 
-  it("墓石は配る版とライブの印を持たない", async () => {
+  it("tombstone は配る版とライブのフラグを持たない", async () => {
     await deleteSketch(db, SKETCH, OWNER, 100);
     expect(row()).toMatchObject({ current_revision: null, live_since: null });
   });
@@ -134,13 +136,13 @@ describe("deleteSketch", () => {
     expect(row()).toMatchObject({ deleted_at: 100 });
   });
 
-  it("削除の後に着地した保存は、墓石の版を進めない", async () => {
+  it("削除の後に着地した保存は、tombstone の版を進めない", async () => {
     await deleteSketch(db, SKETCH, OWNER, 100);
     await setCurrentRevision(db, SKETCH, REV2, null, 150);
     expect(row()).toMatchObject({ current_revision: null });
   });
 
-  it("墓石は Gist から引けず、墓石であることは別に分かる", async () => {
+  it("tombstone は Gist から引けず、tombstone であることは別に分かる", async () => {
     expect(await getSketchByGistId(db, GIST)).not.toBeNull();
     expect(await isGistOfDeletedSketch(db, GIST)).toBe(false);
 

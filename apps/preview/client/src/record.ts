@@ -39,7 +39,7 @@ export interface RecordOptions {
   /**
    * 撮っている文書がまだ表示中か。再実行で差し替わったら false を返す。
    *
-   * 撮っているのは保存が着地した版の姿なので、途中で書き換えられた絵を混ぜない。
+   * 撮っているのは保存が着地した版の姿なので、途中で書き換えられたフレームを混ぜない。
    */
   isCurrent(): boolean;
   /** 撮る長さ (テスト用に縮められる)。 */
@@ -83,7 +83,7 @@ export async function recordSketch(
 
   try {
     context.drawImage(source, 0, 0, size.width, size.height);
-    // 外部の画像を CORS 無しで読み込んだ canvas は汚染されていて、写し先も汚染される。
+    // 外部の画像を CORS 無しで読み込んだ canvas は汚染されていて、描画先も汚染される。
     // そのまま録ろうとすると `captureStream` が SecurityError になるので、先に確かめる。
     context.getImageData(0, 0, 1, 1);
   } catch {

@@ -46,7 +46,7 @@ interface Props {
   /**
    * 横長の小カードを縦 1 列に並べるか (作品ページの関連作品 — UI 刷新 U-5)。
    *
-   * 絵を左・題と作者を右に置いて、細い欄に件数を詰める。狭い画面 (64rem 未満) では
+   * サムネイルを左・題と作者を右に置いて、細い欄に件数を詰める。狭い画面 (64rem 未満) では
    * 欄が本文の下に回って幅が取れるので、普通のグリッドに戻す。
    */
   rail?: boolean;
@@ -75,7 +75,7 @@ const extras = Astro.slots.has("default")
 /**
  * カードを動かす実行環境のオリジン (要件 5.1 / ADR 0007) とアセットの配信オリジン
  * (ADR 0014)。作品ページと同じ検証を通す — **本体と同じオリジンなら動かさない**。
- * 設定が壊れていれば静止画のままにする (一覧は絵だけでも成り立つ。設定エラーに
+ * 設定が壊れていれば静止画のままにする (一覧は静止画だけでも成り立つ。設定エラーに
  * 気付く場所はエディタと作品ページにある)。
  */
 let previewOrigin: string | null = null;
@@ -116,7 +116,7 @@ try {
             data-play-revision={card.playback?.revision}
             data-play-layout={card.playback?.layout ?? undefined}
           >
-            {/* 絵の枠。マウスを乗せると、ここに実行 iframe が重なる (U-3)。 */}
+            {/* サムネイルの枠。マウスを乗せると、ここに実行 iframe が重なる (U-3)。 */}
             <div class="thumb-box" data-play-box>
               {card.motionUrl !== null && card.thumbnailUrl !== null ? (
                 /* 飾り。読み上げは題名が受け持つ。再生はスクリプトが画面内だけで始める
@@ -146,8 +146,8 @@ try {
               )}
             </div>
             <h3 class="card-title">{card.title}</h3>
-            {/* ライブ中 (#205)。絵の左上に重ねるが、DOM では名前の後に置く — リンクの
-              読み上げが「作品名 ライブ中」の順になる。最大 60 秒遅れうる (card.ts) */}
+            {/* ライブ中 (#205)。サムネイルの左上に重ねるが、DOM では名前の後に置く —
+              リンクの読み上げが「作品名 ライブ中」の順になる。最大 60 秒遅れうる (card.ts) */}
             {card.live && <span class="card-live">ライブ</span>}
             {/* 元の Gist が消えた作品 (#224 — いいねした作品の一覧にだけ並ぶ)。作品ページの帯
               「元になった Gist は GitHub 上で削除されました」と言葉を揃える */}
@@ -283,15 +283,15 @@ try {
   }
 
   .card {
-    /* ライブの印を絵の上に重ねる基準。 */
+    /* ライブの印をサムネイルの上に重ねる基準。 */
     position: relative;
     display: block;
     color: inherit;
     text-decoration: none;
   }
 
-  /* ライブの印 (#205)。絵の左上に小さく重ねる。色だけに頼らず、点と文字の両方で
-     読めるようにする (作品ページの「同期中」と同じ作法)。絵の色に埋もれないよう
+  /* ライブの印 (#205)。サムネイルの左上に小さく重ねる。色だけに頼らず、点と文字の両方で
+     読めるようにする (作品ページの「同期中」と同じ作法)。サムネイルの色に埋もれないよう
      下地を敷く。 */
   .card-live {
     position: absolute;
@@ -332,14 +332,15 @@ try {
     line-height: 1.5;
   }
 
-  /* 絵の枠。動かすときの iframe はこの中に重ね、はみ出しを切る (U-3)。 */
+  /* サムネイルの枠。動かすときの iframe はこの中に重ね、はみ出しを切る (U-3)。 */
   .thumb-box {
     position: relative;
     overflow: hidden;
     border-radius: 0.5rem;
   }
 
-  /* 絵の比率は撮る側の canvas 次第 (ADR 0019) なので、カードでは 4:3 に切り揃える。 */
+  /* サムネイルの比率は撮る側の canvas 次第 (ADR 0019) なので、カードでは 4:3 に
+     切り揃える。 */
   .thumb {
     display: block;
     width: 100%;

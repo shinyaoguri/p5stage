@@ -8,7 +8,7 @@
  * 作者にしか見せない値なので共有キャッシュに載せられない。
  *
  * **beacon は D1 に書かない** (ADR 0025 の決定 3)。Analytics Engine に 1 点書くだけで、
- * 数は日次の Cron が D1 へ畳む (`lib/sketches/view-fold.ts`)。読むのは作品 1 行と、
+ * 数は日次の Cron が D1 へ集計する (`lib/sketches/view-fold.ts`)。読むのは作品 1 行と、
  * cookie を持つ人のセッション (作者本人を数えないため) だけ。
  */
 
@@ -106,7 +106,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
   if (isLikelyBot(userAgent)) return accepted();
 
   const now = Date.now();
-  // 墓石は「無い」(getSketch が引かない)。
+  // tombstone は「無い」扱い (getSketch が引かない)。
   const plan = planView(
     await getSketch(env.DB, id),
     await viewerId(request, now),

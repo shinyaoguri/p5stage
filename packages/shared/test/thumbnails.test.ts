@@ -12,7 +12,7 @@ import {
 } from "../src/thumbnails";
 
 describe("thumbnailSize", () => {
-  it("上限より小さい絵はそのまま (拡大しない)", () => {
+  it("上限より小さい画像はそのまま (拡大しない)", () => {
     expect(thumbnailSize(400, 300)).toEqual({ width: 400, height: 300 });
   });
 
@@ -37,7 +37,7 @@ describe("thumbnailSize", () => {
     });
   });
 
-  it("極端に細長い絵でも 1px は残す (canvas を作れなくなるため)", () => {
+  it("極端に細長い画像でも 1px は残す (canvas を作れなくなるため)", () => {
     expect(thumbnailSize(100000, 10)).toEqual({
       width: MAX_THUMBNAIL_EDGE,
       height: 1,
@@ -112,7 +112,7 @@ describe("見え方 (ThumbnailLayout — ADR 0040)", () => {
     ).not.toBeNull();
   });
 
-  it("文字列との往復で値が変わらない", () => {
+  it("文字列とのラウンドトリップで値が変わらない", () => {
     const text = formatThumbnailLayout(layout);
     expect(text).toBe("800,600,8,8,400,400");
     expect(parseThumbnailLayout(text)).toEqual(layout);

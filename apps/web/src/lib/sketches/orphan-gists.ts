@@ -1,5 +1,5 @@
 /**
- * どの作品からも引けなくなった Gist の写しを回収する (#169 / ADR 0027)。
+ * どの作品からも引けなくなった Gist のコピーを回収する (#169 / ADR 0027)。
  *
  * 生まれたのは切り離し (detach — ADR 0012) の名残。`detachGist` は `sketches.gist_id` を
  * 落とすだけで、台帳 (`gist_revisions` / `blob_refs`) と R2 の `gists/<gistId>/` ・
@@ -7,17 +7,17 @@
  * 既にあるものは誰にも配られないまま残っている。
  *
  * 「孤児」= 台帳に行があるのに、**どの作品の `gist_id` にも無い** Gist。削除した作品の
- * 墓石は `gist_id` を残すので孤児に入らない (あちらは `purge.ts` が片付ける)。
+ * tombstone は `gist_id` を残すので孤児に入らない (あちらは `purge.ts` が片付ける)。
  *
  * **順番に意味がある** (アセットの回収 — ADR 0015 — と同じ形)。
  *
  * 1. 復活 (`reviveOrphanGists`) を回収より先に。猶予の間に取り込み直された (adopt)
- *    Gist の写しは、そのまま新しい作品の履歴になる
- * 2. 印 (`markOrphanGists`) を立ててから回収。猶予の間は数えるだけ
+ *    Gist のコピーは、そのまま新しい作品の履歴になる
+ * 2. マーク (`markOrphanGists`) を付けてから回収。猶予の間は数えるだけ
  * 3. 消すのは R2 → D1 の順。逆にすると台帳から消えて実体だけが残り、二度と見つけられない
  *
  * 台帳の行を消すと `blob_refs` も消えるので、ほかに参照の無いアセットは次の起動で
- * アセットの回収 (`ORPHAN_CONDITION`) に拾われる。
+ * アセットの回収 (`ORPHAN_CONDITION`) の対象になる。
  */
 
 import { env } from "cloudflare:workers";
@@ -27,28 +27,31 @@ import { graceMillis, orphanCutoff } from "../assets/gc-plan";
 import { deleteGistContent } from "./purge";
 
 /**
- * 1 回の起動で印を立てる上限。
+ * 1 回の起動でマークを付ける上限。
  *
- * 台帳 2 表の Gist を舐めるので、多いほど 1 回が重い。取りこぼしは次の起動が拾う。
+ * 台帳 2 表の Gist を走査するので、多いほど 1 回が重い。取りこぼしは次の起動が処理する。
  */
 const MARK_LIMIT = 200;
 
 /**
- * 1 回の起動で回収する上限。1 件ごとに R2 の一覧と削除を 2 前置き分、D1 を 1 往復する。
- * 同じ Cron の中でアセットの回収とバックフィルも走るので、小さく取る。
+ * 1 回の起動で回収する上限。1 件ごとに R2 の一覧と削除を 2 前置き分、D1 へのクエリを
+ * 1 回行う。同じ Cron の中でアセットの回収とバックフィルも走るので、小さく取る。
  */
 const SWEEP_LIMIT = 20;
 
-/** 台帳に行がある Gist (写しの台帳と、アセット参照の台帳の和)。 */
+/** 台帳に行がある Gist (コピーの台帳と、アセット参照の台帳の和)。 */
 const LEDGER_GISTS = `SELECT gist_id FROM gist_revisions
                       UNION
                       SELECT gist_id FROM blob_refs`;
 
-/** その Gist を指す作品が無い。墓石 (`deleted_at`) も「指している」に数える。 */
+/** その Gist を指す作品が無い。tombstone (`deleted_at`) も「指している」に数える。 */
 const UNREFERENCED = (column: string) =>
   `NOT EXISTS (SELECT 1 FROM sketches s WHERE s.gist_id = ${column})`;
 
-/** 孤児に印を立てる。立てた数を返す。既に印のあるものは触らない (猶予を振り出しに戻さない)。 */
+/**
+ * 孤児にマークを付ける。付けた数を返す。既にマークのあるものは触らない (猶予を
+ * 振り出しに戻さない)。
+ */
 export async function markOrphanGists(
   db: D1Database,
   now: number,
@@ -69,12 +72,12 @@ export async function markOrphanGists(
 }
 
 /**
- * 作品が付き直した Gist の印を消す。消した数を返す。
+ * 作品が付き直した Gist のマークを外す。外した数を返す。
  *
  * 取り込み (adopt) は自分の Gist なら何度でも通るので、切り離した Gist を同じ人が
- * 取り込み直すことはある。そのとき残っていた写しと履歴は**新しい作品の履歴になる**
+ * 取り込み直すことはある。そのとき残っていたコピーと履歴は**新しい作品の履歴になる**
  * (台帳は Gist 主体 — ADR 0026 の 5)。件数の上限を持たないのは、取りこぼすと
- * 配っている写しを消すため。
+ * 配っているコピーを消すため。
  */
 export async function reviveOrphanGists(db: D1Database): Promise<number> {
   const result = await db
@@ -86,7 +89,7 @@ export async function reviveOrphanGists(db: D1Database): Promise<number> {
   return result.meta.changes ?? 0;
 }
 
-/** 猶予を過ぎた孤児。`cutoff` はこれ以前に印が付いたもの。古い順。 */
+/** 猶予を過ぎた孤児。`cutoff` はこれ以前にマークが付いたもの。古い順。 */
 export async function dueOrphanGists(
   db: D1Database,
   cutoff: number,
@@ -109,7 +112,7 @@ export async function dueOrphanGists(
  * 台帳から Gist を落とす。落とせたら true。
  *
  * どの文も「作品が指していない」を条件にする。対象を引いてから R2 を消すまでの間に
- * 取り込み直されたら、台帳は残る (印は次の起動の復活で消える)。そのとき消えた写しは
+ * 取り込み直されたら、台帳は残る (マークは次の起動の復活で外れる)。そのとき消えたコピーは
  * 配信が GitHub から埋め直す (ADR 0011 の fill)。
  */
 export async function forgetOrphanGist(
@@ -135,15 +138,15 @@ export async function forgetOrphanGist(
 }
 
 export interface OrphanGistGcReport {
-  /** 印を消した (作品が付き直した) 数。 */
+  /** マークを外した (作品が付き直した) 数。 */
   readonly revived: number;
-  /** 新しく印を立てた数。猶予の間はここに数えるだけで消さない。 */
+  /** 新しくマークを付けた数。猶予の間はここに数えるだけで消さない。 */
   readonly marked: number;
   /** R2 と台帳から消した数。 */
   readonly collected: number;
   /** R2 は消したが、その間に作品が付き直して台帳を残した数。 */
   readonly stale: number;
-  /** R2 の削除に失敗した数。印は残るので次の起動がやり直す。 */
+  /** R2 の削除に失敗した数。マークは残るので次の起動がやり直す。 */
   readonly failed: number;
 }
 
@@ -151,7 +154,7 @@ export interface OrphanGistGcReport {
  * 回収を 1 回分走らせる (Cron)。
  *
  * 呼び出し側は**リビジョン台帳のバックフィルが済んでから**呼ぶ (`worker.ts`)。
- * 孤児は台帳から見つけるので、R2 にあって台帳に無い写しは見えない。
+ * 孤児は台帳から見つけるので、R2 にあって台帳に無いコピーは見えない。
  */
 export async function runOrphanGistGc(
   now: number
@@ -169,7 +172,7 @@ export async function runOrphanGistGc(
     try {
       await deleteGistContent(gistId);
     } catch {
-      // 1 件の失敗で残りを止めない。印も台帳も残っているので次の起動が拾う。
+      // 1 件の失敗で残りを止めない。マークも台帳も残っているので次の起動が再処理する。
       failed += 1;
       continue;
     }

@@ -38,7 +38,7 @@ export function templateRejection(
 
 /** スタジオのページに出す雛形の状態。 */
 export interface TemplateState {
-  /** 作品が削除された (墓石 — ADR 0026)。 */
+  /** 作品が削除された (tombstone — ADR 0026)。 */
   readonly deleted: boolean;
   /** Gist が消えて凍結した。 */
   readonly frozen: boolean;

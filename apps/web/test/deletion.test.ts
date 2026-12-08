@@ -28,7 +28,7 @@ describe("planSketchDeletion", () => {
     });
   });
 
-  it("他人の消えた作品は 404 のまま (墓石の存在も漏らさない)", () => {
+  it("他人の消えた作品は 404 のまま (tombstone の存在も漏らさない)", () => {
     expect(planSketchDeletion({ ...live, deletedAt: 20 }, 2)).toMatchObject({
       status: 404,
     });

@@ -1,5 +1,5 @@
 /**
- * 近道の判定の表 (#178 / ADR 0031)。
+ * ショートカットの判定の表 (#178 / ADR 0031)。
  *
  * 本体とランナーが使う `shortcutAction` (TS) と、スケッチ文書へ差し込むブリッジ
  * (文字列の中に手で書き写した同じ規則) の両方をこの表で確かめる。片方だけ直ると
@@ -62,7 +62,7 @@ export const SHORTCUT_CASES: readonly ShortcutCase[] = [
     expected: null,
   },
   {
-    name: "Option + ¥ (mac で \\ を打つ操作) は近道ではない",
+    name: "Option + ¥ (mac で \\ を打つ操作) はショートカットではない",
     event: press({ key: "\\", code: "IntlYen", metaKey: true, altKey: true }),
     expected: null,
   },
@@ -154,7 +154,7 @@ export const SHORTCUT_CASES: readonly ShortcutCase[] = [
     expected: null,
   },
   {
-    name: "Option 付きの ⌘ + Shift + \\ は近道ではない",
+    name: "Option 付きの ⌘ + Shift + \\ はショートカットではない",
     event: press({
       key: "|",
       code: "Backslash",

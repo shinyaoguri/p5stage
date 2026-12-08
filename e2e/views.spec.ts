@@ -5,11 +5,11 @@
  *
  * 1. **知らせる** — 作品が見えている状態で数秒動くと、作品ページが beacon を送る。
  *    作者本人は送らず、同じタブの再読み込みでも送らない
- * 2. **畳む** — 日次の Cron が Analytics Engine (AE) の SQL API で数え、D1 へ書く
+ * 2. **集計する** — 日次の Cron が Analytics Engine (AE) の SQL API で数え、D1 へ書く
  * 3. **見せる** — 数は作者にだけ出る。それ以外の人には出ず、HTML にも API にも載らない
  *
  * **1 と 2 は繋がっていない。** ローカルの `wrangler dev` は AE に書いた点を捨てるので、
- * beacon が届いたことは要求で見て、畳む元の点は偽の SQL API
+ * beacon が届いたことは要求で見て、集計する元の点は偽の SQL API
  * (`fake-cloudflare/analytics.ts`) へこのテストが直に置く。Cron は
  * `wrangler dev --test-scheduled` が開く `/__scheduled` から起こす。
  */
@@ -58,7 +58,7 @@ const QUIET_WAIT_MS = VIEW_DWELL_MS + QUIET_MARGIN_MS;
 /** Playwright の既定の枠。待ちの分をこれに足して各テストの枠にする。 */
 const BASE_TIMEOUT_MS = 30_000;
 
-/** Cron が数を D1 へ書くまでの待ち (並行する spec も同じ口を叩くので、何度か起こす)。 */
+/** Cron が数を D1 へ書くまでの待ち (並行する spec も同じ `/__scheduled` を叩くので、何度か起こす)。 */
 const FOLD_WAIT_MS = 30_000;
 
 const DAY_SECONDS = 24 * 60 * 60;
@@ -80,7 +80,7 @@ function countBeacons(page: Page, sketchId: string): () => number {
   return () => count;
 }
 
-/** セッションを引き終えるまで待つ (`SketchActions` の印)。 */
+/** セッションを引き終えるまで待つ (`SketchActions` の `data-ready` 属性)。 */
 async function settled(page: Page): Promise<void> {
   await expect(
     page.locator(".sketch-actions[data-ready='true']")
@@ -123,8 +123,8 @@ function callViewApi(
 /**
  * 偽 AE に、その作品の点を置く (丸ごと置き換え)。
  *
- * 時刻は「今から何秒前か」で渡す。畳むのは終わった日 (JST) だけなので、
- * **ちょうど 1 日前**は、テストの途中で日付が変わっても畳み直す範囲 (直近 2 日) に入る。
+ * 時刻は「今から何秒前か」で渡す。集計するのは終わった日 (JST) だけなので、
+ * **ちょうど 1 日前**は、テストの途中で日付が変わっても集計し直す範囲 (直近 2 日) に入る。
  */
 async function putPoints(
   page: Page,
@@ -162,12 +162,12 @@ async function foldUntil(
   await expect
     .poll(
       async () => {
-        // 起こすだけ。ほかの仕事の成否はここでは見ない (集計は自分の失敗も
-        // ほかの失敗も外へ漏らさない作り)。
+        // 起こすだけ。ほかのジョブの成否はここでは見ない (集計は自分の失敗も
+        // ほかの失敗も外へ波及させない作り)。
         await page.request.get(`${WEB_ORIGIN}/__scheduled`);
         return ownerViews(page, sketchId);
       },
-      { message: "閲覧数が畳まれません", timeout: FOLD_WAIT_MS }
+      { message: "閲覧数が集計されません", timeout: FOLD_WAIT_MS }
     )
     .toBe(views);
 }
@@ -276,7 +276,7 @@ test.describe("閲覧数の集計と表示", () => {
       await settled(page);
       await expect(viewCount(page)).toHaveText("閲覧 0");
 
-      // 昨日、3 人が見た。うち 1 人は 2 回 (重複は畳まれる)。
+      // 昨日、3 人が見た。うち 1 人は 2 回 (重複は 1 人にまとめられる)。
       // 1 時間後の点は、まだ終わっていない日の分なので数えない。
       await putPoints(page, id, [
         { visitor: "visitor-1", secondsAgo: DAY_SECONDS },
@@ -287,7 +287,7 @@ test.describe("閲覧数の集計と表示", () => {
       ]);
       await foldUntil(page, id, 3);
 
-      // もう一度畳んでも増えない (同じ日を二重に数えない)。
+      // もう一度集計しても増えない (同じ日を二重に数えない)。
       await page.request.get(`${WEB_ORIGIN}/__scheduled`);
       expect(await ownerViews(page, id)).toBe(3);
 

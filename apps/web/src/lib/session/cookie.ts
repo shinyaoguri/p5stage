@@ -3,24 +3,24 @@
  *
  * 実行環境 `preview.p5stage.org` は本体と **same-site** なので、preview 上で動く他者コードは
  * `domain=.p5stage.org` の cookie を書ける (cookie tossing)。`__Host-` プレフィックスは
- * 「Secure かつ Path=/ かつ Domain 属性なし」をブラウザが強制する印で、この条件を満たす
+ * 「Secure かつ Path=/ かつ Domain 属性なし」をブラウザが強制する目印で、この条件を満たす
  * cookie は**サブドメインから上書きも削除もできない**。だから名前の側で守る。
  *
  * 前提として、`SameSite` は CSRF 防御に数えない (same-site サブドメインからの要求は
- * `Lax` を素通りする)。状態を変える口は `origin-guard.ts` で別途守る。
+ * `Lax` を素通りする)。状態を変えるエンドポイントは `origin-guard.ts` で別途守る。
  */
 
 /** ログインセッション。`__Host-` は飾りではなく、上書き不能性の要件そのもの。 */
 export const SESSION_COOKIE = "__Host-p5stage_session";
 
-/** OAuth の往復で state を持ち回るための短命な cookie。 */
+/** OAuth のやり取りで state を持ち回るための短命な cookie。 */
 export const STATE_COOKIE = "__Host-p5stage_oauth_state";
 
 /**
- * OAuth の往復のあいだ、ログイン後の戻り先を持ち回る cookie。
+ * OAuth のやり取りのあいだ、ログイン後の戻り先を持ち回る cookie。
  *
- * 戻り先を認可 URL のクエリで往復させないのは、GitHub 側のログや Referer に載せないためと、
- * 往復の途中で差し替えられる口を作らないため。state と同じく `__Host-` で守る。
+ * 戻り先を認可 URL のクエリで持ち回らないのは、GitHub 側のログや Referer に載せないためと、
+ * やり取りの途中で差し替えられる隙を作らないため。state と同じく `__Host-` で守る。
  */
 export const RETURN_TO_COOKIE = "__Host-p5stage_oauth_next";
 
@@ -61,7 +61,7 @@ export function buildStateCookie(state: string): string {
   return `${STATE_COOKIE}=${state}; ${hostCookieAttributes(STATE_MAX_AGE_SECONDS)}`;
 }
 
-/** 使い終わった state を消す。往復 1 回で必ず捨てる (再利用させない)。 */
+/** 使い終わった state を消す。1 回のやり取りで必ず捨てる (再利用させない)。 */
 export function buildClearedStateCookie(): string {
   return `${STATE_COOKIE}=; ${hostCookieAttributes(0)}`;
 }
@@ -74,7 +74,7 @@ export function buildReturnToCookie(path: string): string {
   return `${RETURN_TO_COOKIE}=${encodeURIComponent(path)}; ${hostCookieAttributes(STATE_MAX_AGE_SECONDS)}`;
 }
 
-/** 使い終わった戻り先を消す。state と同じく往復 1 回で捨てる。 */
+/** 使い終わった戻り先を消す。state と同じく 1 回のやり取りで捨てる。 */
 export function buildClearedReturnToCookie(): string {
   return `${RETURN_TO_COOKIE}=; ${hostCookieAttributes(0)}`;
 }

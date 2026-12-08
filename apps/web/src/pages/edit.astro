@@ -14,8 +14,8 @@ import "../styles/toolbar-button.css";
 
 /*
  * ホームへ戻るリンク (#306)。名前は `title` (ホバー) と `aria-label` (支援技術) が
- * 持ち、絵は読み上げから外す (makeToolbarLink と同じ約束 — toolbar-button.ts)。
- * 絵はこのアプリのロゴ。形の正本は favicon なので、描き写さずにそれを読む。
+ * 持ち、アイコンは読み上げから外す (makeToolbarLink と同じ約束 — toolbar-button.ts)。
+ * アイコンはこのアプリのロゴ。形の正本は favicon なので、描き写さずにそれを読む。
  */
 const HOME_LABEL = "ホームへ戻る";
 const LOGO_SRC = "/favicon.svg";
@@ -97,25 +97,25 @@ const presencePingMs = presenceTiming(
             支援技術にだけ渡す状態 (色とドットは読み上げられないため)。
 
             **常時出るのは保存・表示モードの切り替え・全画面・アカウント**。設定はアカウント
-            メニューへ畳んだ (#87 の段階 5)。ここは投影されている画面の隅なので、
-            残すのは「今すぐ押す口」に限る。
+            メニューへまとめた (#87 の段階 5)。ここは投影されている画面の隅なので、
+            残すのは「今すぐ押すボタン」に限る。
 
             並びは 4 つの群 (#314): **保存状態 (警告・下書き・保存) │ ライブ (印と
             リアクションの受け付け) │ 表示モード │ 全画面・アカウント**。同じことを示す
             ものを隣に置く — 下書きと保存の間にライブが挟まると、保存状態が 2 か所に
-            割れて読める。群の間は線ではなく余白で分ける (線を足すと絵の上に要素が
+            割れて読める。群の間は線ではなく余白で分ける (線を足すとスケッチの上に要素が
             1 つ増える — #41 の 6)。余白の付け方は下の style の `--toolbar-group-gap`。 */}
       <div class="chrome">
         {/* 直すまで続く条件。無い間は何も出ない (#41 の 6)。 */}
         <div id="warning-controls" />
         {/* 下書きが今どうなっているか。書く前は何も出ない。 */}
         <div id="draft-controls" />
-        {/* 保存 (GitHub マーク)。**押す口は右上に揃える** — 中央は作品そのもの
+        {/* 保存 (GitHub マーク)。**押すボタンは右上に揃える** — 中央は作品そのもの
               (実行・名前・作品メニュー) の場所で、保存はそこに置くと名前の一部の
               ように読める。 */}
         <div id="save-controls" />
         {/* ライブ中 (#205 / ADR 0037)。保存済みの公開作品を開いている間だけ出る。
-              ライブの印は押す口が無く、ライブ中であることに気付くためのもの。隣に
+              ライブの印には押す操作が無く、ライブ中であることに気付くためのもの。隣に
               リアクションの受け付けのスイッチ (#206 / ADR 0039) が並ぶ。 */}
         <div id="broadcast-controls" />
         {/* 表示モード (#312)。「重ね・編集 / 重ね・操作 (#178 / ADR 0031) / 分割
@@ -129,16 +129,16 @@ const presencePingMs = presenceTiming(
       <div id="console" />
 
       {/* 閲覧者から届いたリアクション (#206 / ADR 0039)。右端にふわっと出て消える。
-            押せる面を持たず、書いているコードの操作を何も遮らない。実行 iframe の
+            押せる要素を持たず、書いているコードの操作を何も遮らない。実行 iframe の
             中には入れない (別オリジン — 要件 5.1)。 */}
       <div id="reaction-feed-host" />
 
-      {/* 尋ねる面 (ダイアログ・ドロワー) の置き場。開く口はメニューの中に
+      {/* 入力を尋ねるパネル (ダイアログ・ドロワー) の置き場。開く導線はメニューの中に
             あるので、操作列には並ばない (#87 の段階 2-3)。 */}
       <div id="adopt-controls" />
       {/* 作品の主題 (Phase 5)。保存した作品にだけ付けられる。 */}
       <div id="sketch-info-controls" />
-      {/* 作品が使うアセット (Phase 3-4)。面そのものは画面の直下に置かれる。 */}
+      {/* 作品が使うアセット (Phase 3-4)。パネルそのものは body の直下に置かれる。 */}
       <div id="assets" />
     </div>
   )}
@@ -432,7 +432,7 @@ const presencePingMs = presenceTiming(
       onError: (message) => warnings.set("runtime", message),
       onConsole: (level, message, timestamp) =>
         consolePanel.add(level, message, timestamp),
-      // 操作モードの間はフォーカスがスケッチにあり、近道はランナーが中継してくる
+      // 操作モードの間はフォーカスがスケッチにあり、ショートカットはランナーが中継してくる
       // (ADR 0031)。戻るのと実行の 2 つだけ。
       // 分割表示でスケッチをクリックした後も同じ (ADR 0032)。
       onShortcut: (action) => {
@@ -460,7 +460,7 @@ const presencePingMs = presenceTiming(
     /**
      * 表示モード (#312)。重ね・編集 / 重ね・操作 / 分割 の 3 つは、分割の間は
      * 操作モードを抜けるので 1 つの切り替えになる。正本は 2 つ (設定の `layout` と
-     * 操作モード) のまま持ち、今どれかはそこから導く — 近道 (⌘\ / ⌘⇧\) で
+     * 操作モード) のまま持ち、今どれかはそこから導く — ショートカット (⌘\ / ⌘⇧\) で
      * 変わったときも、ここを通して部品の表示を揃える (`syncViewMode`)。
      */
     const keys = viewModeShortcuts();
@@ -519,7 +519,7 @@ const presencePingMs = presenceTiming(
 
     // 透過エディタは実行面を覆っていて、そのままではスケッチにマウスが届かない。
     // **動きだけ**を渡す (ADR 0028)。押す・離す・キー入力はコードを書く操作なので
-    // エディタに残す。聞くのはエディタの面だけで、上に浮いている操作列や
+    // エディタに残す。聞くのはエディタの領域だけで、上に浮いている操作列や
     // コンソールの上では渡さない。タッチはスクロールの操作なので渡さない。
     editorHost.addEventListener(
       "pointermove",
@@ -547,7 +547,7 @@ const presencePingMs = presenceTiming(
     const run = () => {
       consolePanel.clear();
       const files = editor.getFiles();
-      // 名前 → 配信 URL の解決は本体の仕事 (ADR 0014)。壊れたマニフェストは
+      // 名前 → 配信 URL の解決は本体の役目 (ADR 0014)。壊れたマニフェストは
       // 空の表になる — その知らせは開いた時点で既に出している。
       host.run(
         files,
@@ -686,7 +686,7 @@ const presencePingMs = presenceTiming(
     });
 
     /*
-     * ライセンスを変える (#289 / ADR 0044)。Gist の `LICENSE` も書き換える口なので、
+     * ライセンスを変える (#289 / ADR 0044)。Gist の `LICENSE` も書き換える操作なので、
      * 保存と同じく利用規約への同意が要ることがある。断られたら同意を尋ねて一度だけ
      * やり直す (取り込み・派生と同じ段取り — `retryAfterTerms`)。
      *
@@ -770,7 +770,7 @@ const presencePingMs = presenceTiming(
     };
     infoPanel.setLicense(licenseState);
 
-    // 保存は右上の操作列。**押す口はそちらへ揃える** — 中央は作品そのもの
+    // 保存は右上の操作列。**押すボタンはそちらへ揃える** — 中央は作品そのもの
     // (実行・名前・作品メニュー) の場所で、そこに混ぜると名前の一部のように読める。
     // 何という作品を保存したかは、押す前から名前が見えていれば足りる。
     const savePanel = new SavePanel(saveHost, {
@@ -804,24 +804,24 @@ const presencePingMs = presenceTiming(
         deleteItem.hidden = state.sketchId === null;
         // 保存できた・別の作品に替わった・凍結した。ライブになる作品を決め直す (ADR 0037)。
         syncPresence();
-        // 器ができた時点で、その名前は正本に載っている。開き直しの往復を省く。
+        // 器ができた時点で、その名前は正本に載っている。開き直しのリクエストを省く。
         if (state.sketchId !== null && state.status === "saved") {
           // 下書きはこれから書く変更の版を、保存できた版へ進める (#168)。
           if (state.gist !== null) draftBase = state.gist.revision;
           // 下書きは**保存できていない変更**だけを表す (#168)。保存が通ったら消す。
-          // 往復の間に書き替えた分があれば、それはまだ送れていないので残す。
+          // リクエスト中に書き替えた分があれば、それはまだ送れていないので残す。
           if (!saver.hasUnsentChanges) void discardDraft(state.sketchId);
           titleSaver.markSent(state.sketchId, projectBar.name);
-          // 保存できた版の絵を撮って上げる (Phase 4-4)。実行 → 間引き保存 →
-          // 着地の順だが、実行の表示の差し替え (p5 やアセットの読み込みを待つ) が
-          // 着地より遅いことがある。撮影は最後に頼んだ実行が画面に出るのを待ってから
-          // 頼み、ランナーも表示中の世代が違えば撮らない (#223、preview-host.ts)。
+          // 保存できた版のサムネイルを撮ってアップロードする (Phase 4-4)。実行 →
+          // 間引き保存 → 着地の順だが、実行の表示の差し替え (p5 やアセットの読み込みを
+          // 待つ) が着地より遅いことがある。撮影は最後に頼んだ実行が画面に出るのを待って
+          // から頼み、ランナーも表示中の世代が違えば撮らない (#223、preview-host.ts)。
           //
-          // 実行した後に書き換えて実行せずに保存すると、出ているのは保存した版ではない
-          // 絵になる。撮るのは**その保存が送った中身** (`savedFiles` — 往復の間の書き換えは
-          // 含まない) が最後に実行した中身と同じときだけで、違えば撮らない (#334)。
+          // 実行した後に書き換えて実行せずに保存すると、出ているのは保存した版の実行
+          // 結果ではない。撮るのは**その保存が送った中身** (`savedFiles` — リクエスト中の
+          // 書き換えは含まない) が最後に実行した中身と同じときだけで、違えば撮らない (#334)。
           // 開いただけ (`adopt`) の `saved` は何も送っていないので撮らない — Gist を
-          // 取り込んだ直後は前の作品の絵が出ている。
+          // 取り込んだ直後は前の作品の実行結果が出ている。
           if (state.gist !== null && state.savedFiles !== null) {
             const { sketchId: savedId, savedFiles } = state;
             const { revision } = state.gist;
@@ -868,7 +868,7 @@ const presencePingMs = presenceTiming(
       },
       onCreated: (id, created) => {
         showSketchIdInUrl(id);
-        // 新規の 1 枚は、この作品の下書きへ移る (#168)。往復の間に書き替えた分が
+        // 新規の 1 枚は、この作品の下書きへ移る (#168)。リクエスト中に書き替えた分が
         // あっても、移した先に残る (送れたら上の `saved` で消える)。
         void draftSaver.discard(null);
         saveDraft();
@@ -945,7 +945,8 @@ const presencePingMs = presenceTiming(
 
     /**
      * 開いている作品を消す (#165 / ADR 0026、#387 / ADR 0060)。取り消せないので確認を挟む。
-     * 押す口は凍結の帯とスケッチのメニュー。確認文は凍結しているかで変わる (Gist の行)。
+     * 押すボタンは凍結の帯とスケッチのメニューにある。確認文は凍結しているかで変わる
+     * (Gist の行)。
      *
      * 消した後のエディタには開いている作品が無い。下書きもこの作品のものなので捨て、
      * 作者のページへ移す。
@@ -1045,7 +1046,7 @@ const presencePingMs = presenceTiming(
       onClick: () => void changeVisibility(),
     });
     visibilityItem.hidden = true;
-    // 開いている作品を消す口 (#387 / ADR 0060)。凍結しているかを問わない。
+    // 開いている作品を消すメニュー項目 (#387 / ADR 0060)。凍結しているかを問わない。
     const deleteItem = makeMenuItem({
       id: "delete-sketch",
       icon: "trash",
@@ -1263,14 +1264,14 @@ const presencePingMs = presenceTiming(
     syncPresence();
 
     const settingsSaver = new SettingsSaver();
-    // 開く口はアカウントメニューの中 (#87 の段階 5)。面そのものは画面の直下に
+    // 開く項目はアカウントメニューの中 (#87 の段階 5)。パネルそのものは body の直下に
     // 置かれるので、ここに器は要らない。
     const settingsPanel = new SettingsPanel(settings, {
       onChange: (next) => applySettings(next),
     });
 
     /**
-     * 設定を画面に写して残す。パネルからの変更も、パネルの外の操作 (分割表示の
+     * 設定を画面に反映して残す。パネルからの変更も、パネルの外の操作 (分割表示の
      * 切り替え・仕切りのドラッグ — ADR 0032) もここを通る。
      */
     function applySettings(next: EditorSettings): void {
@@ -1304,7 +1305,7 @@ const presencePingMs = presenceTiming(
       // 着地していない分だけを localStorage へ同期で逃がし、次の起動で採る。
       settingsSaver.rescue();
       void draftSaver.flush();
-      // Gist への保存は往復が要るので、離脱間際に始めても着地しない。予約は
+      // Gist への保存はラウンドトリップが要るので、離脱間際に始めても着地しない。予約は
       // 捨てて未保存のままにする (中身は下書きに残るので次に開けば続けられる)。
       saver.cancelScheduled();
       // 名前も同じ理由で送り切れない。次に開いたときは下書きの名前が出る。
@@ -1409,8 +1410,8 @@ const presencePingMs = presenceTiming(
      * 「新規・開く」として探す。
      *
      * 下書きは黙って復元されるので、戻る道が無いと前回の続きから抜けられない。
-     * 「新しいスケッチ」はその口でもある。今の内容を捨てる操作なので、押した後に
-     * 確認を挟む (ログアウトと同じ面に並んでいた頃より押し間違えの相手は減った)。
+     * 「新しいスケッチ」はその導線でもある。今の内容を捨てる操作なので、押した後に
+     * 確認を挟む (ログアウトと同じメニューに並んでいた頃より押し間違えの相手は減った)。
      */
     workMenu.addItem(
       makeMenuItem({
@@ -1459,8 +1460,8 @@ const presencePingMs = presenceTiming(
       })
     );
 
-    // 既にある自分の Gist から始める道 (Phase 2-6)。尋ねる面は AdoptPanel が
-    // 持ち、開く口だけがここに出る。
+    // 既にある自分の Gist から始める導線 (Phase 2-6)。入力を尋ねるパネルは AdoptPanel が
+    // 持ち、開くメニュー項目だけがここに出る。
     workMenu.addItem(
       makeMenuItem({
         id: "adopt",
@@ -1471,7 +1472,7 @@ const presencePingMs = presenceTiming(
     );
 
     /*
-     * 自分の作品の一覧 (`/@<login>`) へ行く口 (#307)。ログインしている間だけ出る。
+     * 自分の作品の一覧 (`/@<login>`) へ行く導線 (#307)。ログインしている間だけ出る。
      *
      * 名前はサイトのヘッダーのアカウントメニューと同じ「自分のページ」。**別タブで開く**
      * — エディタを離れると、まだ保存していない編集から目が離れる (下書きは残るが、
@@ -1497,7 +1498,7 @@ const presencePingMs = presenceTiming(
      * 下の群は**この作品の置き場**へ行く操作。区切りはその境目に入れる。
      *
      * 押せる条件 (保存済みか・Gist が付いているか) はこれまでどおり各パネルが
-     * 握る — 場所が変わっても「押せない操作を出したままにしない」線引きは同じ。
+     * 持つ — 場所が変わっても「押せない操作を出したままにしない」線引きは同じ。
      */
     workMenu.addSeparator();
     workMenu.addItem(infoPanel.menuItem);
@@ -1523,7 +1524,7 @@ const presencePingMs = presenceTiming(
         license: settings.defaultLicense,
       }),
       save: async (first) => {
-        // 保存の往復の間に書き換えた分は、着地の後にもう一度送られる (`#again`)。
+        // 保存のリクエスト中に書き換えた分は、着地の後にもう一度送られる (`#again`)。
         // 送り終えるまで何度か待ち、出すのは保存し終えた版にする。
         for (let attempt = 0; attempt < 3; attempt += 1) {
           await saver.saveNow(
@@ -1581,7 +1582,7 @@ const presencePingMs = presenceTiming(
     workMenu.addSeparator();
     for (const item of savePanel.menuItems) workMenu.addItem(item);
     // 取り消せない操作は末尾に区切って置く (#387)。未保存で項目が隠れている間は、
-    // 区切りも CSS が畳む (menu.css の `.menu-separator`)。
+    // 区切りも CSS が隠す (menu.css の `.menu-separator`)。
     workMenu.addSeparator();
     workMenu.addItem(deleteItem);
 
@@ -1590,7 +1591,7 @@ const presencePingMs = presenceTiming(
     accountPanel?.addItem(settingsPanel.menuItem);
 
     // エディタの外 (ボタンやファイル選択) にフォーカスがあるときの ⌘/Ctrl+Enter。
-    // エディタ内の keydown は CodeEditor 側が拾って伝播を止めるので二重に走らない。
+    // エディタ内の keydown は CodeEditor 側が受け取って伝播を止めるので二重に走らない。
     // 操作モードの入り・戻り (⌘/Ctrl + \、JIS は ¥ — ADR 0031)。エディタの中でも
     // 外でも効くよう、捕捉段で Monaco より先に聞く。スケッチにフォーカスがある間は
     // ここへは来ず、ランナーが中継してくる (`onShortcut`)。
@@ -1629,7 +1630,7 @@ const presencePingMs = presenceTiming(
   const initAccount = async () => {
     if (accountPanel === null) return;
 
-    // 認可から戻った直後の失敗はここで拾う (成功時は何も出さない)。もう一度
+    // 認可から戻った直後の失敗はここで受け取る (成功時は何も出さない)。もう一度
     // ログインすれば済む出来事なので、パネルに残さずトーストで言う (#41 の 5)。
     const failure = AccountPanel.takeFailureMessage();
     if (failure !== null) showToast(failure, "error");
@@ -1707,7 +1708,7 @@ const presencePingMs = presenceTiming(
   #project-bar {
     position: absolute;
     /* 操作列より上。状態の文言は左へ伸びて中央に届くことがあり、そのとき
-       押せる面はこちら側なので上に置く (ファイルタブと同じ理由)。 */
+       押せる要素はこちら側なので上に置く (ファイルタブと同じ理由)。 */
     z-index: 22;
     top: 0.5rem;
     left: 50%;
@@ -1748,7 +1749,7 @@ const presencePingMs = presenceTiming(
     font-family: var(--ui-font-family);
     text-shadow: 0 0 3px #000;
     /* その空きはクリックも通す。操作列は右上に浮いているだけで、左上のタブを
-       覆う面ではない (覆うと、タブが見えているのに押せない状態になる)。 */
+       覆う領域ではない (覆うと、タブが見えているのに押せない状態になる)。 */
     pointer-events: none;
   }
 
@@ -1786,7 +1787,7 @@ const presencePingMs = presenceTiming(
   #file-tabs {
     position: absolute;
     /* 操作列 (z-index: 20) より上。操作列は状態の文言で幅が伸び縮みし、伸びた分が
-       タブの上に来ることがある。押せる面はタブの側なので、そちらを上に置く。 */
+       タブの上に来ることがある。押せる要素はタブの側なので、そちらを上に置く。 */
     z-index: 21;
     top: 0.5rem;
     /* 縦線 (#41 の 1-1) はホームへ戻るリンクが持つ。タブはその右、操作列の
@@ -1800,7 +1801,7 @@ const presencePingMs = presenceTiming(
        操作列と重ならないところで止める。常時出るのは 6 つ (保存・表示モードの
        3 択 #312・全画面・アカウント) で、19.75rem (316px) に収まる。条件付きの
        4 つ (警告・下書きの印・ライブの印・リアクションの受け付け — #206) まで
-       出るとはみ出すが、はみ出した分は操作列がタブの上に重なるだけで、押せる面は
+       出るとはみ出すが、はみ出した分は操作列がタブの上に重なるだけで、押せる要素は
        タブの側にある (z-index)。狭い画面ではタブを 3 段目へ回す (下の media query)。
 
        中央の実行ボタン・作品名の欄 (#project-bar) にも譲る (#310)。欄はタブより上
@@ -1842,7 +1843,7 @@ const presencePingMs = presenceTiming(
   }
 
   /* 届いたリアクション (#206)。右端、コンソールの見出しより上から積む。操作列・
-     コンソールより下に置き、押せる面を持たない (中身は styles/reactions.css)。 */
+     コンソールより下に置き、押せる要素を持たない (中身は styles/reactions.css)。 */
   #reaction-feed-host {
     position: absolute;
     z-index: 19;

@@ -1,6 +1,6 @@
 /**
- * 日次の Cron の並べ方 (#216)。前の仕事が投げても後ろが走ること、順序の縛り
- * (バックフィルが済むまで後段を走らせない) が残ることを確かめる。
+ * 日次の Cron の並べ方 (#216)。前のジョブが例外を投げても後ろのジョブが走ること、
+ * 順序の縛り (バックフィルが済むまで後段を走らせない) が残ることを確かめる。
  */
 
 import { describe, expect, it } from "vitest";
@@ -21,7 +21,7 @@ const ORDER: readonly JobName[] = [
 ];
 
 /**
- * 走った順を記録する偽物の仕事。`failing` に挙げた仕事は投げる。
+ * 走った順を記録する偽のジョブ。`failing` に挙げたジョブは例外を投げる。
  * バックフィルの進み具合は既定で「済んだ」。
  */
 function fakeJobs(
@@ -67,7 +67,7 @@ describe("runDailyJobs", () => {
     expect(failures).toEqual([]);
   });
 
-  it("途中の仕事が投げても、後ろの仕事は走る", async () => {
+  it("途中のジョブが例外を投げても、後ろのジョブは走る", async () => {
     // R2 の一時的な失敗で消し残しの掃除が投げた日も、回収は止まらない。
     const { jobs, ran } = fakeJobs({
       failing: ["sweepLiveLeftovers", "sweepDeletedSketches"],

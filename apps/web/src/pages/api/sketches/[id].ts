@@ -56,15 +56,15 @@ export const GET: APIRoute = async ({ params }) => {
   if (sketch === null) return notFound();
 
   // タグは別の表なので作品と一緒には出てこない (Phase 5)。エディタが開いた作品に
-  // 今どのタグが付いているかを知る口はここ。
+  // 今どのタグが付いているかを知るエンドポイントはここ。
   const tags = await listTagsForSketch(env.DB, id);
 
   return Response.json(
     { sketch, tags },
     {
       // 限定公開の URL が共有キャッシュに載ると、ID を知らない相手にも届きうる。
-      // この口は公開範囲を見ずに答えるので、まとめて載せない。エッジに載せるのは
-      // 公開範囲を分かって描く作品ページの方 (ADR 0011)。
+      // このエンドポイントは公開範囲を見ずに答えるので、まとめて載せない。エッジに
+      // 載せるのは公開範囲を分かって描く作品ページの方 (ADR 0011)。
       headers: { "Cache-Control": "private, no-store" },
     }
   );
@@ -119,7 +119,7 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
 
     // 公開範囲はいつでも変えられる (#165)。Gist は常に secret で作るので、変えるのは
     // D1 だけで済む。以前の公開の Gist に付いた作品 (`gistPublic`) を限定公開にしても
-    // GitHub 上は公開のままだが、それは画面が変える前に言う (ADR 0010 の補足)。
+    // GitHub 上は公開のままだが、それは画面が変更の前に伝える (ADR 0010 の補足)。
 
     // 持ち主でなければどちらも空振りする。「無い」と同じ応答にして、存在を
     // 確かめる手掛かりを与えない。
@@ -167,8 +167,9 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
  *
  * 作者は凍結しているかに関わらず消せる (`planSketchDeletion`)。凍結していない作品の
  * Gist は GitHub に残し、触らない (ADR 0060)。
- * D1 に墓石を立ててから R2 を消す。墓石が立った時点で誰にも配られないので、R2 の
- * 掃除が途中で落ちても成功として返し、消し残しは Cron が拾う (`sweepDeletedSketches`)。
+ * D1 に tombstone (削除済みを示す行) を立ててから R2 を消す。tombstone が立った
+ * 時点で誰にも配られないので、R2 の掃除が途中で落ちても成功として返し、消し残しは
+ * Cron が回収する (`sweepDeletedSketches`)。
  *
  * 応答には作者のページの URL を載せる。消した後に居場所が無くなるエディタと作品ページが
  * 行き先に使う。
@@ -206,7 +207,7 @@ export const DELETE: APIRoute = async ({ request, url, params }) => {
   try {
     await purgeSketchContent(id, gistId);
   } catch {
-    // 墓石は立っている。R2 の消し残しは Cron が拾う。
+    // tombstone は立っている。R2 の消し残しは Cron が回収する。
   }
   return respond();
 };

@@ -8,7 +8,7 @@
 //
 // したがって:
 //   - 版は履歴から決める。起点は最新の `vX.Y.Z` タグ、終点は**本番に出た SHA**
-//     (workflow が「最後に deploy が成功した CI run」から拾って渡す)
+//     (workflow が「最後に deploy が成功した CI run」から取得して渡す)
 //   - 上げ幅は squash したコミットの題 (Conventional Commits) から機械的に決める。
 //     0.x の間は `!` (破壊的変更) と `feat` で minor、`fix` と `perf` で patch。
 //     どれも無ければ出さない (中身の無い版を作らない)。1.0 は人が決めて出す
@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url";
 const EXIT_SKIP = 2;
 
 const TAG_PATTERN = /^v(\d+)\.(\d+)\.(\d+)$/;
-/** Conventional Commits の頭。`!` は破壊的変更の印。 */
+/** Conventional Commits の題の先頭。`!` は破壊的変更を示す記号。 */
 const TITLE_PATTERN = /^(?<type>[a-z]+)(?:\([^)]*\))?(?<breaking>!)?: /;
 
 /** ノートの節。並びがそのままノートの並びになる。 */

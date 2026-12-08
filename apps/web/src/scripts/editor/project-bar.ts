@@ -5,18 +5,18 @@
  * 右上の操作列に混ぜず、中央に単独で置いて狙いやすくする。
  *
  * 状態は文字ではなくアイコンで示す (#41 の 6)。`実行 #3` / `停止しました` の
- * ような文字はここに畳んだ。
+ * ような文字はアイコンに置き換えた。
  *
  * - 動いていない … ▶ (押すと実行)
  * - 動いている … ■ (押すと停止)
  * - 動いていて、実行してから編集した … ■ + 青いドット (押すと停止)
  *
- * **絵と押す先を決めるのは「動いているか」だけ** (canvastage の `runStopBtn` と
+ * **アイコンと押す先を決めるのは「動いているか」だけ** (canvastage の `runStopBtn` と
  * 同じ)。実行してから編集したことは**ドットだけ**が示し、■ が ▶ に化けることは
  * ない — 打っている最中に押す先が入れ替わると、止めるつもりで押した手が
  * 再実行を起こす。書き換えた内容を動かす道は ⌘/Ctrl+Enter が常に持っている。
  *
- * 実行の**世代**は `data-generation` に載せる。文字を消しても、往復の
+ * 実行の**世代**は `data-generation` に載せる。文字を消しても、ランナーとの
  * ハンドシェイクが通ったことを機械が読めるようにしておく必要がある (ADR 0007)。
  *
  * 名前は常時編集できる `<input>`。下線だけの控えめな見た目にして、スケッチの
@@ -69,7 +69,7 @@ export class ProjectBar {
       icon: "play",
       label: "実行",
       // 動いていれば止める、止まっていれば動かす。それだけ。実行してから
-      // 編集したかどうかは押す先を変えない (絵と食い違わせないため)。
+      // 編集したかどうかは押す先を変えない (アイコンと食い違わせないため)。
       onClick: () => {
         if (this.#running) this.#options.onStop();
         else this.#options.onRun();
@@ -153,15 +153,17 @@ export class ProjectBar {
   /**
    * 画面に出ている実行の世代 (#41 の 6)。
    *
-   * ランナーが `rendered` を返した = 往復が通ったときだけ進む。文字で `実行 #n` と
-   * 出していた頃と同じ材料を、機械が読める形で残す (E2E の待ち合わせ — ADR 0007)。
+   * ランナーが `rendered` を返した = ハンドシェイクが通ったときだけ進む。
+   * 文字で `実行 #n` と出していた頃と同じ材料を、機械が読める形で残す (E2E の
+   * 待ち合わせ — ADR 0007)。
    */
   setGeneration(generation: number): void {
     this.#button.dataset.generation = String(generation);
   }
 
   #renderButton(): void {
-    // 絵も名前も「動いているか」だけで決まる。押すと何が起きるかと食い違わせない。
+    // アイコンも名前も「動いているか」だけで決まる。押すと何が起きるかと
+    // 食い違わせない。
     setToolbarButtonIcon(this.#button, this.#running ? "stop" : "play");
     setToolbarButtonLabel(
       this.#button,
@@ -170,7 +172,7 @@ export class ProjectBar {
     // 「実行中で、かつ実行後に編集した」だけ。止まっているときは出さない。
     this.#button.classList.toggle("is-stale", this.#running && this.#stale);
     // 動いているかどうかは、意匠ではなく構造で読めるようにしておく (E2E は
-    // ▶/■ の絵ではなくこちらを見る)。
+    // ▶/■ のアイコンではなくこちらを見る)。
     this.#button.dataset.running = String(this.#running);
   }
 }

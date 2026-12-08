@@ -16,7 +16,7 @@ import {
 const render = (text: string, headingBase = 3): string =>
   renderDescription(text, { headingBase });
 
-/** 描いた HTML を DOM にせず、出てきた開きタグの名前だけを拾う。 */
+/** 描いた HTML を DOM にせず、出てきた開きタグの名前だけを取り出す。 */
 function tagsOf(html: string): string[] {
   return [...html.matchAll(/<([a-z0-9]+)[\s>]/g)].map(
     (match) => match[1] ?? ""

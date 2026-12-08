@@ -2,7 +2,7 @@
  * 分割表示 (#182 / ADR 0032) と、右上の表示モードの切り替え (#312) の回帰テスト。
  *
  * 配置は CSS だけで切り替えるので、単体テストでは「本当に並んだか」「スケッチが
- * ペインの寸法で動くか」が分からない。もう 1 つの肝は近道で、⌘/Ctrl + Shift + `\`
+ * ペインの寸法で動くか」が分からない。もう 1 つの肝はショートカットで、⌘/Ctrl + Shift + `\`
  * はスケッチをクリックした後 (フォーカスが 2 段の iframe の奥にあるとき) も
  * ランナーの中継で効かなければならない。
  */
@@ -120,7 +120,7 @@ test.describe("分割表示", () => {
     expect(Math.round((await stageBox(page)).x)).toBe(viewport.width / 2);
   });
 
-  test("表示モードは 3 つを行き来でき、近道で変えても切り替えの表示が追随する", async ({
+  test("表示モードは 3 つを行き来でき、ショートカットで変えても切り替えの表示が追随する", async ({
     page,
   }) => {
     await openEditor(page);
@@ -143,7 +143,7 @@ test.describe("分割表示", () => {
     await page.keyboard.type("// e2e-back");
     await expect(page.locator("#editor")).toContainText("e2e-back");
 
-    // 近道で変えても、切り替えの表示が正本と揃う。
+    // ショートカットで変えても、切り替えの表示が正本と揃う。
     await page.keyboard.press(SPLIT_SHORTCUT);
     await expectMode(page, "split");
     await page.keyboard.press(SPLIT_SHORTCUT);
@@ -193,12 +193,12 @@ test.describe("分割表示", () => {
     await openEditor(page);
     await runSketch(page, PANE_LOGGER);
 
-    // エディタにフォーカスがあるとき (本体が Monaco より先に拾う)。
+    // エディタにフォーカスがあるとき (本体が Monaco より先に受け取る)。
     await page.keyboard.press(SPLIT_SHORTCUT);
     await expect.poll(() => layout(page)).toBe("split");
 
     // フォーカスはスケッチの文書へ移り、本体には keydown が届かない。ランナーが
-    // 中継して戻す。近道そのものはスケッチへは渡らない。
+    // 中継して戻す。ショートカットそのものはスケッチへは渡らない。
     await clickSketchUntilPressed(page);
     await page.keyboard.press(SPLIT_SHORTCUT);
     await expect.poll(() => layout(page)).toBe("overlay");

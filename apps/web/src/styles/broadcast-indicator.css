@@ -3,8 +3,8 @@
  *
  * 組み立ては scripts/sketch/broadcast-indicator.ts。
  *
- * 操作列の一員として、アイコンボタンと同じ大きさの中にアイコンを置く。押せる口では
- * ないので、触れても面は出さない (draft-indicator.css と同じ扱い)。
+ * 操作列の一員として、アイコンボタンと同じ大きさの中にアイコンを置く。押せる
+ * ボタンではないので、触れても背景は出さない (draft-indicator.css と同じ扱い)。
  */
 
 .broadcast-indicator {

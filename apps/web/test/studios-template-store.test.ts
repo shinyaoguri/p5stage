@@ -201,7 +201,7 @@ describe("スタジオのページの雛形 (loadStudioPage)", () => {
     expect(anonymous?.collections[0]?.template).toBeNull();
   });
 
-  it("凍結・削除した雛形も印を付けて返す", async () => {
+  it("凍結・削除した雛形もフラグを付けて返す", async () => {
     sqlite.exec(
       `UPDATE sketches SET gist_deleted_at = 1 WHERE id = '${TEMPLATE}'`
     );
@@ -248,7 +248,7 @@ describe("系譜 (loadCollectionLineage)", () => {
     );
   });
 
-  it("所属者の派生を、子と孫まで浅い順・古い順で返し、出した印を付ける", async () => {
+  it("所属者の派生を、子と孫まで浅い順・古い順で返し、出したかどうかを付ける", async () => {
     const lineage = await loadCollectionLineage(db, STUDIO, collectionId, HOST);
     expect(lineage?.template?.sketch.id).toBe(TEMPLATE);
     expect(

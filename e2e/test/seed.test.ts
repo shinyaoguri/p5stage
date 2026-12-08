@@ -69,7 +69,7 @@ describe("E2E の種", () => {
   const rows = seededSketches();
   const later = Date.now() + RUN_ALLOWANCE_MS;
 
-  /** 配信の道に乗る (写しを配り、再検証の対象になりうる) 種。 */
+  /** 配信の道に乗る (コピーを配り、再検証の対象になりうる) 種。 */
   const served = rows.filter(
     (row) => planDelivery(toSketch(row), Date.now()).kind === "serve"
   );

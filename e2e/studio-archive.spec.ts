@@ -6,7 +6,7 @@
  * - 主催が受付を閉じると、メンバーは作品を出すことも取り下げることもできない。
  *   出された作品とページはそのまま読める。開け直すと元に戻る
  * - 受付の欄は主催にだけ出る。メンバーが API に直に送っても 404
- * - 複製すると、コレクションの形 (準備中・締切も) と設定を写した新しいスタジオができ、
+ * - 複製すると、コレクションの形 (準備中・締切も) と設定をコピーした新しいスタジオができ、
  *   作品とメンバーは持ち越さない。複製した人が主催になり、受付は開いた状態で始まる
  */
 
@@ -113,7 +113,7 @@ test.describe("受付の終了", () => {
 });
 
 test.describe("次の回のための複製", () => {
-  test("コレクションと設定を写し、作品とメンバーは持ち越さない", async ({
+  test("コレクションと設定をコピーし、作品とメンバーは持ち越さない", async ({
     page,
     browser,
   }) => {
@@ -158,7 +158,7 @@ test.describe("次の回のための複製", () => {
     await openSettings(page, id);
     const panel = page.locator("#studio-duplicate");
     await expect(panel.locator("[data-deadline-shift]")).toContainText(
-      "締切はそのまま写します"
+      "締切はそのまま引き継ぎます"
     );
     await expect(panel.getByLabel("タイトル")).toHaveValue(sourceTitle);
     await panel.getByLabel("タイトル").fill(`${sourceTitle} (後期)`);

@@ -28,7 +28,7 @@ describe("studioLicenseAdvice", () => {
     });
   });
 
-  it("既定と違い、既定に変えられるなら、変える口を出す", () => {
+  it("既定と違い、既定に変えられるなら、変える導線を出す", () => {
     expect(studioLicenseAdvice("CC-BY-4.0", "CC-BY-SA-4.0", LICENSES)).toEqual({
       kind: "differs",
       studio: "CC-BY-4.0",

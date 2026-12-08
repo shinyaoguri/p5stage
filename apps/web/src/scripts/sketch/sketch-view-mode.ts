@@ -11,7 +11,7 @@
  *   エディタの設定 `layout` (IndexedDB) とは共有しない — 書く場所と見る場所で、
  *   欲しい形が違う
  * - 切り替えたら覚える。URL に `?view=` があるときだけ、その値も書き換える (再読み込みで
- *   見ている形が保たれ、そのまま共有できる)。無いときは足さない — 正典の URL を汚さない
+ *   見ている形が保たれ、そのまま共有できる)。無いときは足さない — 正規 URL を汚さない
  */
 
 import {
@@ -49,7 +49,7 @@ function syncUrl(mode: SketchViewMode): void {
 
 /**
  * 表示モードを当て、切り替えを組み立てる。置き場 (`#sketch-view-mode`) が無い
- * ページ (実行面を出せない作品) では何もしない。
+ * ページ (実行領域を出せない作品) では何もしない。
  */
 export function mountSketchViewMode(root: HTMLElement): void {
   const host = root.querySelector<HTMLElement>("#sketch-view-mode");

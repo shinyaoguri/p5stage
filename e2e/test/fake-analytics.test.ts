@@ -29,7 +29,7 @@ const A = "AAAAAAAAAAAAAAAA";
 const B = "BBBBBBBBBBBBBBBB";
 const C = "CCCCCCCCCCCCCCCC";
 
-/** 実装が畳む 1 日の範囲。 */
+/** 実装が集計する 1 日の範囲。 */
 function rangeOf(day: string): DayRange {
   const found = dayRange(day);
   if (found === null) throw new Error(`範囲を作れません: ${day}`);
@@ -97,7 +97,7 @@ describe("runViewQuery", () => {
     ]);
   });
 
-  it("同じ人の重複は種類数で畳まれ、実装はそれを閲覧数として読む", () => {
+  it("同じ人の重複は種類数で 1 人にまとめられ、実装はそれを閲覧数として読む", () => {
     const parsed = ask([
       point(A, "v1", from + 1),
       point(A, "v1", from + 2),

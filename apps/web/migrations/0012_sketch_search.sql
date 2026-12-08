@@ -1,7 +1,7 @@
 -- 作品の検索索引 (Phase 5 / ADR 0020)。
 --
 -- 発見の 4 本目の線。トップページが「今」、ユーザーページが「誰」、タグが「何に
--- ついて」で、ここが**言葉から引く**道を担う。
+-- ついて」で、ここが**言葉から引く**経路を担う。
 --
 -- 探すのはタイトル・説明・タグの 3 つ。コードの中身は入れない (正本は Gist で、
 -- D1 には無い — ADR 0002)。
@@ -17,7 +17,7 @@ CREATE VIRTUAL TABLE sketch_search USING fts5(
   title,
   description,
   -- 作品に付いた全タグを空白で連ねたもの。タグに空白は入らない
-  -- (`normalizeTag` が `-` へ畳む) ので、連ねても語の境界は壊れない。
+  -- (`normalizeTag` が `-` にまとめる) ので、連ねても語の境界は壊れない。
   tags,
   tokenize = 'trigram'
 );
@@ -33,7 +33,7 @@ SELECT s.rowid, s.id, s.title, s.description,
        )
   FROM sketches s;
 
--- 同期はトリガーで持つ。**アプリ側から呼ぶ形にしない** — 作品に触る口は
+-- 同期はトリガーで持つ。**アプリ側から呼ぶ形にしない** — 作品を書き換える経路は
 -- 作成・更新・フォーク・取り込み・切り離しと既に多く、1 つでも呼び忘れると
 -- 「保存したのに検索に出ない」が起きる。所有の確認を SQL の中でやるのと同じ理由
 -- (lib/sketches/store.ts)。
@@ -51,7 +51,7 @@ CREATE TRIGGER sketches_search_insert AFTER INSERT ON sketches BEGIN
 END;
 
 -- 公開範囲は索引に持たせない (絞りは検索時に `sketches` 側でやる) ので、
--- ここで拾うのは題と説明が変わったときだけ。
+-- ここで反映するのは題と説明が変わったときだけ。
 CREATE TRIGGER sketches_search_update
 AFTER UPDATE OF title, description ON sketches BEGIN
   UPDATE sketch_search

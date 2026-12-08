@@ -52,7 +52,7 @@ export type Owner =
   | { readonly kind: "outside"; readonly cwd: string };
 
 /**
- * `lsof -F pcn` の出力から、見ているポートを LISTEN しているプロセスを拾う。
+ * `lsof -F pcn` の出力から、見ているポートを LISTEN しているプロセスを取り出す。
  *
  * 出力は 1 行 1 項目で、先頭の 1 文字が項目の種類 — `p` (pid) と `c` (コマンド名) が
  * プロセスごとに 1 回、`n` (待ち受けの宛先) がソケットごとに出る。宛先は
@@ -95,7 +95,7 @@ export function parseListeners(
   return listeners;
 }
 
-/** `lsof -d cwd -F pn` の出力から、pid ごとの cwd を拾う。 */
+/** `lsof -d cwd -F pn` の出力から、pid ごとの cwd を取り出す。 */
 export function parseCwds(output: string): Map<number, string> {
   const cwds = new Map<number, string>();
   let pid: number | undefined;

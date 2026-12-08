@@ -22,7 +22,7 @@ export interface MotionUploaderOptions {
    * `files` はその保存が送った中身。最後に実行した中身と違えば撮らない (#334)。
    */
   record(files: SketchFiles): Promise<Blob | null>;
-  /** 差し替えられる送信口 (テスト用)。既定は `fetch`。 */
+  /** 差し替えられる送信関数 (テスト用)。既定は `fetch`。 */
   send?: typeof fetch;
   /** 差し替えられる時計 (テスト用)。 */
   now?: () => number;
@@ -47,7 +47,7 @@ export class MotionUploader {
    * その版の動きを撮って上げる。撮らなかった・撮れなかったなら false。
    *
    * 呼ぶのは静止画が置けた後 (`ThumbnailUploader.onSaved` が true)。`files` はその保存が
-   * 送った中身で、静止画と同じく最後に実行した中身と違えば撮影の口が撮らない (#334)。
+   * 送った中身で、静止画と同じく最後に実行した中身と違えば撮影の処理が撮らない (#334)。
    * 静止画を上げている間に別の中身を実行し直すことがあるので、撮る直前にもう一度比べる。
    * 撮影の途中で再実行されたらランナーが打ち切る。
    */

@@ -72,7 +72,7 @@ describe("planGistAdoption", () => {
   });
 
   it("中身を全部読めていない Gist は断る", () => {
-    // 欠けた姿で写しを作ると、次の保存で読めなかったファイルだけが取り残される。
+    // 欠けたままコピーを作ると、次の保存で読めなかったファイルだけが取り残される。
     const decision = planGistAdoption(
       source({ truncated: ["big.json"] }),
       VIEWER_ID
@@ -194,7 +194,7 @@ function manyFiles(count: number): Record<string, string> {
 }
 
 describe("ファイル数の上限 (#289)", () => {
-  it("LICENSE の 1 枠を空けた上限を超える Gist は断る", () => {
+  it("LICENSE の 1 ファイル分を空けた上限を超える Gist は断る", () => {
     // 300 ファイルの Gist を受け入れると、p5stage が LICENSE を足した時点で
     // Gist API の読み出し (300 まで) からあふれる。
     expect(
@@ -219,7 +219,7 @@ describe("hasAuthorLicense (#289)", () => {
     expect(hasAuthorLicense({ ...base, license: "MIT License" })).toBe(true);
   });
 
-  it("license / license.* / copying / copying.* を大文字小文字を問わずに拾う", () => {
+  it("license / license.* / copying / copying.* を大文字小文字を問わずに検出する", () => {
     for (const name of [
       "license",
       "License.md",
@@ -234,7 +234,7 @@ describe("hasAuthorLicense (#289)", () => {
     }
   });
 
-  it("ライセンスらしくない名前は拾わない", () => {
+  it("ライセンスらしくない名前は検出しない", () => {
     for (const name of ["licenses.js", "my-license.txt", "sketch.js"]) {
       expect(
         hasAuthorLicense({ ...base, files: { ...base.files, [name]: "x" } }),

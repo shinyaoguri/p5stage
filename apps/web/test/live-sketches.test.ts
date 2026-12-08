@@ -122,8 +122,8 @@ describe("listLiveSketches", () => {
     expect(await listLiveSketches(db, 10)).toEqual([]);
   });
 
-  it("印が残っていても、限定公開・未保存・凍結の作品は並べない", async () => {
-    // 立てる側 (`syncLiveSince`) が条件を持つので本来は起きない。一覧も印に頼らない。
+  it("フラグが残っていても、限定公開・未保存・凍結の作品は並べない", async () => {
+    // 立てる側 (`syncLiveSince`) が条件を持つので本来は起きない。一覧もフラグに頼らない。
     insert("unlisted", { visibility: "unlisted" });
     insert("unsaved", { currentRevision: null });
     insert("frozen", { gistDeletedAt: 1 });
@@ -177,8 +177,8 @@ describe("loadLiveShelf", () => {
     expect(await loadLiveShelf(db, 8, ORIGIN)).toBeNull();
   });
 
-  it("印が残っていても出せない作品しか無ければ null を返す", async () => {
-    // 限定公開に印が残った行。一覧の条件で落ちるので、棚は空 = 出さない。
+  it("フラグが残っていても出せない作品しか無ければ null を返す", async () => {
+    // 限定公開なのにフラグが残った行。一覧の条件で落ちるので、棚は空 = 出さない。
     insert("unlisted", { visibility: "unlisted" });
 
     expect(await loadLiveShelf(db, 8, ORIGIN)).toBeNull();

@@ -9,7 +9,7 @@
  * - `gist` scope の意味を、認可へ送り出す前に画面へ出していること (要件 3.6 の義務)
  * - Worker が実際に返す `Set-Cookie` が `__Host-` の要件を満たしていること (ADR 0008)。
  *   属性を 1 つ落とすとサブドメインから cookie を上書きできてしまう
- * - 状態を変える口が、実行オリジン (same-site) からの要求を弾くこと
+ * - 状態を変えるエンドポイントが、実行オリジン (same-site) からの要求を弾くこと
  *
  * 弾かれる要求に**ボディを付けない**のは、`wrangler dev` の都合。ボディを読まないまま
  * 403 で捨てる要求が続くと、CI (ubuntu) の `wrangler dev` が本文の無い `✘ [ERROR]` を
@@ -26,7 +26,7 @@ import { FAKE_GITHUB_ORIGIN, PREVIEW_ORIGIN, WEB_ORIGIN } from "./origins";
 const HOST_COOKIE_ATTRIBUTES = ["Path=/", "Secure", "HttpOnly", "SameSite=Lax"];
 
 test.describe("ログインの導線", () => {
-  test("未ログインでもメニューは開き、中にログインの口がある", async ({
+  test("未ログインでもメニューは開き、中にログインのボタンがある", async ({
     page,
   }) => {
     await openEditor(page);
@@ -87,7 +87,7 @@ test.describe("ログインの導線", () => {
   }) => {
     /*
      * 「遅い」を待ち時間で作らない。CI の速さで揺れるうえ、押す前に着地してしまえば
-     * 競合そのものが起きずテストが意味を失う。こちらが解放するまで返さない口を挟み、
+     * 競合そのものが起きずテストが意味を失う。こちらが解放するまで返さないルートを挟み、
      * **押した後に必ず着地する**順序を決める (E2E で `page.route` を使うのはここだけ)。
      */
     let release = (): void => {};
@@ -107,14 +107,14 @@ test.describe("ログインの導線", () => {
     const consent = page.locator("#login-consent");
     await expect(consent).toBeVisible();
 
-    // 押した後にセッションが着地する。描き直しが開いている面を巻き込まないこと。
+    // 押した後にセッションが着地する。描き直しが開いているメニューを巻き込まないこと。
     release();
     await expect(
       page.locator(".account-panel[data-ready='true']")
     ).toBeAttached();
 
     await expect(consent).toBeVisible();
-    // 見えているだけでなく、認可へ進む口がそのまま押せること。
+    // 見えているだけでなく、認可へ進むボタンがそのまま押せること。
     await expect(consent.locator("a.account-consent-proceed")).toBeVisible();
   });
 });
@@ -163,7 +163,7 @@ test.describe("認証エンドポイント", () => {
 
     expect(response.status()).toBe(302);
     expect(response.headers()["location"]).toContain("auth=invalid_state");
-    // 失敗した往復でセッション cookie が出ていないこと。
+    // 失敗したやり取りでセッション cookie が出ていないこと。
     expect(response.headers()["set-cookie"] ?? "").not.toContain(
       "__Host-p5stage_session="
     );

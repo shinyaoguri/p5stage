@@ -24,17 +24,17 @@ export type DeliveryPlan =
   /**
    * 作者が GitHub 側で消した (tombstone)。以後 GitHub を叩かない。
    *
-   * 凍結した作品 (ADR 0026)。`revision` があれば、R2 の写しから**最後の版を配り続ける**
-   * (作品の履歴は残す約束)。一度も写しを持てなかった作品だけ `null` になる。
+   * 凍結した作品 (ADR 0026)。`revision` があれば、R2 のコピーから**最後の版を
+   * 配り続ける** (作品の履歴は残す約束)。一度もコピーを持てなかった作品だけ `null` になる。
    */
   | { readonly kind: "deleted"; readonly revision: string | null }
-  /** 写しがある。`revalidate` が立っていれば裏で確かめ直す。 */
+  /** コピーがある。`revalidate` が立っていれば裏で確かめ直す。 */
   | {
       readonly kind: "serve";
       readonly revision: string;
       readonly revalidate: boolean;
     }
-  /** 写しがまだ無い。GitHub から取って埋める。 */
+  /** コピーがまだ無い。GitHub から取って埋める。 */
   | { readonly kind: "fill" };
 
 /** 作品の今の状態から、通る道を決める。 */

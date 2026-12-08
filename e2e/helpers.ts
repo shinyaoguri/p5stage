@@ -42,7 +42,7 @@ export function runButton(page: Page): Locator {
  * 指定の世代が画面に出るまで待つ。
  *
  * `data-generation` が進むのは、本体 → ランナーの `run` に対してランナーが
- * `rendered` を返したときだけ。つまりこれを待つことが、往復のハンドシェイクが
+ * `rendered` を返したときだけ。つまりこれを待つことが、双方向のハンドシェイクが
  * 通ったことの確認になる (ADR 0007)。
  *
  * `実行 #n` の文字を消した後も、待ち合わせの材料は要る (#41 の 6)。文字ではなく
@@ -154,7 +154,7 @@ export async function hoverIdentifier(page: Page, name: string): Promise<void> {
 /**
  * ログインする (Phase 2-7)。
  *
- * 認可の往復は偽 GitHub が受ける (`fake-github/server.ts` / ADR 0013)。**押す順序も
+ * 認可のやり取りは偽 GitHub が受ける (`fake-github/server.ts` / ADR 0013)。**押す順序も
  * 含めて本物と同じ道**を通る — 同意を読んでから GitHub へ進み、`state` を持って戻り、
  * `__Host-` の cookie でログイン済みになる。
  */
@@ -191,7 +191,7 @@ const CALLBACK_PATH = "/api/auth/callback";
  * (`ON CONFLICT DO NOTHING`) なのでぶつからない。
  *
  * ログインを踏む spec は `login()` を通らなくても、ここを通して同意の画面を越える
- * (サイトのヘッダー・招待ページ・認可の口を直に開く経路など)。
+ * (サイトのヘッダー・招待ページ・認可のエンドポイントを直に開く経路など)。
  */
 export async function completeLogin(
   page: Page,
@@ -298,7 +298,7 @@ export function accountMenuToggle(page: Page): Locator {
 /**
  * アカウントメニューを開く。
  *
- * 開いている面は押し直すと閉じてしまうので、**閉じているときだけ押す**。
+ * 開いているときに押し直すと閉じてしまうので、**閉じているときだけ押す**。
  */
 export async function openAccountMenu(page: Page): Promise<void> {
   const toggle = accountMenuToggle(page);
@@ -318,7 +318,7 @@ export async function newSketch(page: Page): Promise<void> {
   await page.locator("#new").click();
 }
 
-/** 「Gist から開く」を押して、尋ねる面が出るまで待つ。 */
+/** 「Gist から開く」を押して、尋ねるダイアログが出るまで待つ。 */
 export async function openAdopt(page: Page): Promise<void> {
   await openWorkMenu(page);
   await page.locator("#adopt").click();
@@ -328,7 +328,7 @@ export async function openAdopt(page: Page): Promise<void> {
 /**
  * ログアウトする。
  *
- * **ログアウトの口はアカウントメニューの中にある。** アバターを押すこと自体は
+ * **ログアウトのボタンはアカウントメニューの中にある。** アバターを押すこと自体は
  * メニューを開くだけで、押しただけでセッションは切れない。
  */
 export async function logout(page: Page): Promise<void> {
@@ -348,7 +348,7 @@ export function saveStatus(page: Page): Locator {
 }
 
 /**
- * 保存ボタン。**右上の操作列**にある (押す口はそちらへ揃えてある)。
+ * 保存ボタン。**右上の操作列**にある (押す場所はそちらへ揃えてある)。
  *
  * 状態は 2 つの属性から読む — `data-gist` が「Gist に載っているか」、
  * `data-save-status` が「手元に送っていない変更があるか / 送っている最中か」。
@@ -411,7 +411,7 @@ export async function setDefaultVisibility(
   await openSettings(page);
   const control = await settingControl(page, "defaultVisibility");
   await control.selectOption(visibility);
-  // 面を出したままにしない (保存ボタンは中央にあるが、開いた面は視界を塞ぐ)。
+  // ドロワーを出したままにしない (保存ボタンは中央にあるが、開いたドロワーは視界を塞ぐ)。
   await settingsDrawer(page).locator(".settings-panel-close").click();
   await expect(settingsDrawer(page)).toBeHidden();
 }
@@ -629,7 +629,7 @@ export function clearStoredDraft(page: Page): Promise<void> {
 /**
  * 設定ドロワー (#41 の 4)。
  *
- * 面は開く口の中ではなく body 直下にあるので、項目と同じ祖先では指せない。
+ * ドロワーは開くボタンの中ではなく body 直下にあるので、項目と同じ祖先では指せない。
  */
 export const settingsDrawer = (page: Page): Locator =>
   page.locator("#settings-panel-body");
@@ -637,7 +637,7 @@ export const settingsDrawer = (page: Page): Locator =>
 /**
  * 設定パネルを開く。
  *
- * 開く口はアカウントメニューの中にある (#87 の段階 5)。操作列に歯車は無い。
+ * 開くボタンはアカウントメニューの中にある (#87 の段階 5)。操作列に歯車は無い。
  */
 export async function openSettings(page: Page): Promise<void> {
   await openAccountMenu(page);
@@ -652,7 +652,7 @@ export const assetsDrawer = (page: Page): Locator =>
 /**
  * 作品メニューを開く (#87 の段階 3)。
  *
- * 中央のバー (実行ボタンと名前の右) から下りる面。開いている面を押し直すと
+ * 中央のバー (実行ボタンと名前の右) から下りるメニュー。開いているときに押し直すと
  * 閉じてしまうので、**閉じているときだけ押す**。
  */
 export async function openWorkMenu(page: Page): Promise<void> {
@@ -662,14 +662,14 @@ export async function openWorkMenu(page: Page): Promise<void> {
   await expect(page.locator("#work-menu")).toBeVisible();
 }
 
-/** アセットパネルを開く (開く口は作品メニューの中)。 */
+/** アセットパネルを開く (開くボタンは作品メニューの中)。 */
 export async function openAssets(page: Page): Promise<void> {
   await openWorkMenu(page);
   await page.locator("#assets-toggle").click();
   await expect(assetsDrawer(page)).toBeVisible();
 }
 
-/** 作品の情報 (説明とタグ) のダイアログを開く (開く口は作品メニューの中)。 */
+/** 作品の情報 (説明とタグ) のダイアログを開く (開くボタンは作品メニューの中)。 */
 export async function openSketchInfo(page: Page): Promise<void> {
   await openWorkMenu(page);
   await page.locator("#sketch-info").click();
@@ -679,8 +679,8 @@ export async function openSketchInfo(page: Page): Promise<void> {
 /**
  * アセットパネルを閉じる。
  *
- * 面は右端から出るので、**開いている間は右上の操作列が隠れる**。開く口
- * (`#assets-toggle`) も面の下になるので、閉じるのは面が持つ × から。
+ * パネルは右端から出るので、**開いている間は右上の操作列が隠れる**。開くボタン
+ * (`#assets-toggle`) もパネルの下になるので、閉じるのはパネルが持つ × から。
  */
 export async function closeAssets(page: Page): Promise<void> {
   await assetsDrawer(page).locator(".assets-panel-close").click();
@@ -695,7 +695,7 @@ export function assetRow(page: Page, name: string): Locator {
 /**
  * 「持っているアセット」を開く (Phase 3-4b)。
  *
- * 作品の一覧の下に畳んで置いてある面なので、**開くまで中身は無い**。
+ * 作品の一覧の下に折りたたんで置いてある領域なので、**開くまで中身は無い**。
  */
 export async function openOwnedAssets(page: Page): Promise<void> {
   const summary = assetsDrawer(page).locator(".assets-owned-summary");
@@ -721,7 +721,7 @@ export function ownedAssetRow(page: Page, sha256: string): Locator {
 /**
  * 設定 1 項目のコントロール。
  *
- * 群はアコーディオンで、既定では畳んである群がある。**畳んでいれば開いてから**
+ * 群はアコーディオンで、既定では折りたたんである群がある。**折りたたまれていれば開いてから**
  * 返す — 呼ぶ側が「その項目がどの群にあり、その群が開いているか」を知っている
  * 必要は無い。
  */

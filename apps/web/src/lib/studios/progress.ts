@@ -3,7 +3,8 @@
  *
  * D1 にも DOM にも触らない純ロジック。版の列は `gist_revisions` (ADR 0016) から、
  * 出した版は `studio_entries` から来る。`studio_entries` は出し直しで上書きされるので、
- * 印を付けられるのは**最後に出した版だけ**になる (過去に出した版の履歴は残っていない)。
+ * 「出した」の目印を付けられるのは**最後に出した版だけ**になる (過去に出した版の
+ * 履歴は残っていない)。
  */
 
 import type { RevisionEntry } from "../sketches/revision-log";
@@ -15,7 +16,7 @@ export const PROGRESS_REVISION_LIMIT = 30;
 /** 進み具合の 1 行 (版 1 つ)。 */
 export interface ProgressRevision {
   readonly revision: string;
-  /** p5stage が写しを持った時刻 (ADR 0016)。 */
+  /** p5stage がコピーを持った時刻 (ADR 0016)。 */
   readonly createdAt: number;
   /** 最後に出した版か。 */
   readonly submitted: boolean;

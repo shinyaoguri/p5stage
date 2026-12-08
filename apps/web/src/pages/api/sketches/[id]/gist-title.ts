@@ -5,14 +5,15 @@
  *   まだ無ければ null)
  *
  * エディタは作品名を書き戻した (`PATCH /api/sketches/:id`) 後にここを呼ぶ。メタデータの
- * PATCH に混ぜないのは、こちらが **Gist に書く** 口だから (`license.ts` と同じ理由 —
- * どの項目を送ったかで GitHub へ行くかどうかが変わる口にしない)。名前そのものは D1 の
- * 値を使い、本文では受け取らない。名前の正本は D1 で、ここはその写しを作るだけ。
+ * PATCH に混ぜないのは、こちらが **Gist に書く** エンドポイントだから (`license.ts` と
+ * 同じ理由 — どの項目を送ったかで GitHub へ行くかどうかが変わるエンドポイントに
+ * しない)。名前そのものは D1 の値を使い、本文では受け取らない。名前の正本は D1 で、
+ * ここはそのコピーを作るだけ。
  *
  * 書けるのは作者本人だけ。他人の作品・無い作品・削除した作品は同じ 404。Gist が消えて
  * 凍結した作品 (ADR 0026) は 409。
  *
- * **配信の版は進めない** (`publishRevision` を呼ばない)。タイトルファイルは配信の写しに
+ * **配信の版は進めない** (`publishRevision` を呼ばない)。タイトルファイルは配信用のコピーに
  * 載らない (`parseGistContent` が外す)。`license.ts` と同じく、配信の再検証が中身の同じ版を
  * 1 つ載せるだけ。
  */
@@ -41,14 +42,14 @@ function notFound(): Response {
 }
 
 export const POST: APIRoute = async ({ request, url, params }) => {
-  // 状態を変える口なので、書き込み口と同じ守りを通す (ADR 0008)。
+  // 状態を変えるので、書き込み系のエンドポイントと同じ守りを通す (ADR 0008)。
   const foreign = rejectForeignOrigin(request, url);
   if (foreign !== null) return foreign;
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
 
-  // 外へ出ていく Gist に書く口なので、保存と同じく今の版の規約への同意を求める (ADR 0045)。
+  // 外へ出ていく Gist に書くので、保存と同じく今の版の規約への同意を求める (ADR 0045)。
   const terms = await requireTermsAccepted(auth.session);
   if ("response" in terms) return terms.response;
 
@@ -87,7 +88,7 @@ export const POST: APIRoute = async ({ request, url, params }) => {
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    // 404 でも凍結はしない (確かめ直して凍らせるのは保存の口の役目 — ADR 0026)。
+    // 404 でも凍結はしない (確かめ直して凍らせるのは保存のエンドポイントの役目 — ADR 0026)。
     if (error instanceof GistError) return fromGistError(error);
     throw error;
   }

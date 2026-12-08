@@ -12,7 +12,7 @@
  *   `@p5stage/shared` の devDependency で、`P5_VERSION` もそこから導く。
  *   実行と補完の版がずれない
  * - **1 ファイルへ平坦化しない**。`global.d.ts` は `import P5 from './p5.js'` で
- *   `p5.d.ts` を引く。パッケージ内の相対パスをそのまま写して渡し、
+ *   `p5.d.ts` を引く。パッケージ内の相対パスを保ったまま渡し、
  *   TypeScript 自身のモジュール解決に辿らせる
  * - **説明文 (JSDoc) はグローバル宣言にだけ残す**。`global.d.ts` は同じ説明文を
  *   `interface Window` と素のグローバル宣言 (`function fill(...)`) の両方に
@@ -200,7 +200,7 @@ function listTypeDeclarations(directory: string): string[] {
  * `@p5stage/shared` が依存している p5 のディレクトリ。
  *
  * p5 の持ち主は shared (`P5_VERSION` の正本) なので、shared の位置から解決する。
- * p5 の `exports` は `package.json` を出さないため、入口 (`dist/app.js`) から
+ * p5 の `exports` は `package.json` を出さないため、エントリポイント (`dist/app.js`) から
  * 2 つ上がる。
  */
 export function resolveP5PackageDirectory(): string {

@@ -52,7 +52,7 @@ export const GET: APIRoute = async ({ params, request }) => {
 
   const id = params.id ?? "";
   if (!isSketchId(id)) return notFound();
-  // 墓石は「無い」(getSketch が引かない)。
+  // tombstone は「無い」扱い (getSketch が引かない)。
   if ((await getSketch(env.DB, id)) === null) return notFound();
 
   return noStore(await getLikeState(env.DB, id, auth.session.user.id));

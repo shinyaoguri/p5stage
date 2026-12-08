@@ -29,7 +29,7 @@ describe("planReaction", () => {
     });
   });
 
-  it("無い作品 (墓石を含む) は 404", () => {
+  it("無い作品 (tombstone を含む) は 404", () => {
     expect(planReaction(null, VIEWER, "add")).toMatchObject({ status: 404 });
     expect(planReaction(null, VIEWER, "remove")).toMatchObject({ status: 404 });
   });

@@ -3,8 +3,8 @@
  * 同じ所有の規則を守っているか** (#65)。
  *
  * 単体テストが見るのは純ロジック (allowlist・署名・クォータの判定) だけで、
- * **R2 と D1 に実際に着地するか**はここでしか確かめられない。加えて、この口は
- * `crypto.subtle` でハッシュを計算してから送る往復なので、**ブラウザから同じ手順で
+ * **R2 と D1 に実際に着地するか**はここでしか確かめられない。加えて、このエンドポイントは
+ * `crypto.subtle` でハッシュを計算してから送るリクエストなので、**ブラウザから同じ手順で
  * 踏む**ことにも意味がある (3-4 のアップロード UI が通る道そのもの)。
  *
  * ローカルの D1 / R2 は `--persist-to` で実行をまたいで残る。中身が同じなら
@@ -398,7 +398,7 @@ test.describe("アセットの配信", () => {
     expect(headers["content-type"]).toBe("image/png");
     // 中身が変わらないキーなので、上限まで効かせる (ADR 0014)。
     expect(headers["cache-control"]).toContain("immutable");
-    // 他者の中身を返す口。申告した形式以外に解釈させない (要件 5.1)。
+    // 他者の中身を返すエンドポイント。申告した形式以外に解釈させない (要件 5.1)。
     expect(headers["x-content-type-options"]).toBe("nosniff");
     // 実行 iframe は別オリジン。p5 は画像に crossOrigin を付ける。
     expect(headers["access-control-allow-origin"]).toBe("*");
@@ -511,7 +511,7 @@ const ADOPTED_INDEX_HTML =
  * 偽 GitHub に Gist を直接作る。
  *
  * **保存経路 (UI) を通さずに用意する**。通すとマニフェストの検査で先に弾かれ、
- * 「外にある Gist を取り込む」という別の口を踏めない。資格は形しか見られない
+ * 「外にある Gist を取り込む」という別の経路を踏めない。資格は形しか見られない
  * (`fake-github/server.ts` の `hasCredentials`)。
  */
 async function createGist(
@@ -562,7 +562,7 @@ function adopt(page: Page, gistId: string): Promise<ApiResult> {
  * 取り込み (adopt) にも同じ所有の規則が掛かること (#65)。
  *
  * 取り込みは**その Gist をそのまま正本にする**操作なので (ADR 0012)、受け入れた
- * 中身は保存を経ずに R2 の写し・参照台帳・配信のポインタまで進む。配信
+ * 中身は保存を経ずに R2 のコピー・参照台帳・配信のポインタまで進む。配信
  * (`/a/<sha256>/<name>`) は D1 を引かないため、素通しすると**実際に配られる**。
  */
 test.describe("取り込みとアセットの所有", () => {

@@ -90,7 +90,7 @@ export async function loadDraft(
  * 期限 (30 日) と件数 (20 件) を超えた下書きを消す (#168)。
  *
  * 起動時に**待たずに**走らせる。今開いている作品の下書き (`keep`) は消さない。
- * 失敗しても投げない (消し残しは次の起動で拾う)。
+ * 失敗しても投げない (消し残しは次の起動で再処理する)。
  */
 export async function cleanupDrafts(
   options: {
@@ -238,7 +238,7 @@ export class DraftSaver {
   }
 
   #enqueue(task: () => Promise<void>): Promise<void> {
-    // task は自分で失敗を握るので、鎖が拒否済みになることはない。
+    // task は自分で失敗を捕捉するので、鎖が拒否済みになることはない。
     this.#queue = this.#queue.then(task);
     return this.#queue;
   }

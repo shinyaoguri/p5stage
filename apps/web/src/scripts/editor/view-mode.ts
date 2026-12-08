@@ -7,7 +7,7 @@
 
 export type ViewMode = "edit" | "interact" | "split";
 
-/** 近道の表記。mac は ⌘、それ以外は Ctrl。 */
+/** ショートカットの表記。mac は ⌘、それ以外は Ctrl。 */
 export function viewModeShortcuts(): { interact: string; split: string } {
   const mac = navigator.userAgent.includes("Macintosh");
   return mac

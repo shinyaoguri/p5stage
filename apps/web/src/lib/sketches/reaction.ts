@@ -7,7 +7,7 @@
  * 既に付けたものを外すのは断らない — 押した人が取り消せない状態を作らない。
  */
 
-/** 判断に要る作品の状態。墓石 (削除済み) は `null` として渡す。 */
+/** 判断に要る作品の状態。tombstone (削除済み) は `null` として渡す。 */
 export interface ReactionSubject {
   readonly ownerId: number;
   readonly currentRevision: string | null;

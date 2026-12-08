@@ -2,7 +2,7 @@
  * 一覧に並べるカードの組み立て (Phase 5)。
  *
  * D1 にも DOM にも触らない純ロジック。フィードやトップの棚と作者のページが同じカードを
- * 出すので、**どの作品にどの絵を当てるか**の判断をここ 1 つに置く。
+ * 出すので、**どの作品にどのサムネイルを当てるか**の判断をここ 1 つに置く。
  */
 
 import {
@@ -27,7 +27,7 @@ export interface SketchCard {
   readonly ownerLogin: string;
   readonly ownerAvatarUrl: string | null;
   readonly updatedAt: number;
-  /** 絵が引けないときは null (カード側はプレースホルダを出す)。 */
+  /** サムネイルが引けないときは null (カード側はプレースホルダを出す)。 */
   readonly thumbnailUrl: string | null;
   /**
    * 動くサムネイル (#268 / ADR 0042) の URL。撮れていなければ null。
@@ -39,22 +39,23 @@ export interface SketchCard {
   /**
    * ライブ中か (#205 / ADR 0037)。作者がいまエディタで開いている作品。
    *
-   * 一覧は共有キャッシュ (`s-maxage=60`) から配るので、印の出入りは最大 60 秒遅れる
-   * (失効の遅れ 90〜150 秒と同じ桁として受け入れる — ADR 0037 の決定 5)。
+   * 一覧は共有キャッシュ (`s-maxage=60`) から配るので、「ライブ」の表示の出入りは
+   * 最大 60 秒遅れる (失効の遅れ 90〜150 秒と同じ桁として受け入れる — ADR 0037 の決定 5)。
    */
   readonly live: boolean;
   /**
    * 元の Gist が GitHub 側で消えた (凍結した — ADR 0026) 作品か。
    *
-   * 凍結した作品を並べるのはいいねした作品の一覧だけ (#224)。絵と再生はそのまま出し
-   * (作品ページも最後の版と過去の版を見せる)、印だけを付ける。
+   * 凍結した作品を並べるのはいいねした作品の一覧だけ (#224)。サムネイルと再生は
+   * そのまま出し (作品ページも最後の版と過去の版を見せる)、凍結の目印だけを付ける。
    */
   readonly frozen: boolean;
   /**
    * マウスを乗せたときに動かす中身 (UI 刷新 U-3 / ADR 0040)。動かせなければ null。
    *
-   * 取りに行くのは版の中身の口 (`/api/sketches/:id/revisions/:rev`)。公開作品の
-   * 中身は不変で `immutable` に配られるので、同じカードに何度乗せても取り直さない。
+   * 取りに行くのは版の中身のエンドポイント (`/api/sketches/:id/revisions/:rev`)。
+   * 公開作品の中身は不変で `immutable` に配られるので、同じカードに何度乗せても
+   * 取り直さない。
    */
   readonly playback: CardPlayback | null;
 }
@@ -74,8 +75,8 @@ export interface CardPlayback {
 /**
  * カードで動かせるか。動かせるなら在りかを返す。
  *
- * **公開作品だけ**。版の中身の口は公開作品にだけ共有キャッシュを許すので、一覧で
- * マウスを動かすたびに Worker まで来る形にしない。一覧は公開作品しか並べないが、
+ * **公開作品だけ**。版の中身のエンドポイントは公開作品にだけ共有キャッシュを許す
+ * ので、一覧でマウスを動かすたびに Worker まで来る形にしない。一覧は公開作品しか並べないが、
  * 本人にだけ見せる一覧 (いいねした作品) に限定公開が混ざっても動かさない。
  */
 function playbackOf(sketch: SketchWithOwner): CardPlayback | null {
@@ -106,7 +107,7 @@ function playbackIgnoringVisibility(
  *
  * サムネイルの URL は**配信オリジンの絶対 URL**にする。`/t/` は配信ホストからしか
  * 出ない (ADR 0014) ため。撮れていない作品 (`thumbnailRevision` が NULL) や、
- * 配信オリジンが未設定の環境では null に倒す — 絵が無くても一覧は成立するので、
+ * 配信オリジンが未設定の環境では null に倒す — サムネイルが無くても一覧は成立するので、
  * 壊れた画像を出すより諦める方がよい。
  */
 export function toSketchCards(

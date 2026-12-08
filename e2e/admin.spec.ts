@@ -69,7 +69,7 @@ test("管理者には D1 の数字が出る", async ({ page }) => {
   // いま保存した人が直近 7 日の作者に入る。
   expect(await tileNumber(page, "active")).toBeGreaterThanOrEqual(1);
   expect(await tileNumber(page, "sketches")).toBeGreaterThanOrEqual(1);
-  // いまの保存が版の写しとして数えられている。
+  // いまの保存が版のコピーとして数えられている。
   expect(await activityTotal(page)).toBeGreaterThanOrEqual(1);
 
   // 表は 7 曜日 × 24 時。
@@ -119,7 +119,7 @@ test("デスクトップでは 1 画面に収まり、狭い画面では縦に�
     await expect(page.locator(id)).toBeInViewport();
   }
 
-  // 生の数字を開いても、表は面の中で流れてページは伸びない。
+  // 生の数字を開いても、表は自分の領域の中でスクロールし、ページは伸びない。
   await page.locator(".trend .raw summary").click();
   await expect(page.locator("#daily")).toBeVisible();
   expect(await overflow()).toBeLessThanOrEqual(0);

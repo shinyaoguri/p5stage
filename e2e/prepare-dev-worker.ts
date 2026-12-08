@@ -29,7 +29,7 @@
  *
  * `wrangler dev --test-scheduled` が開く `/__scheduled` は、**バンドル時に差し込まれる
  * ミドルウェア**として実装されている (wrangler の `templates/middleware/`)。アダプタの
- * 出力は「もうバンドル済み」の印 (`no_bundle: true`) を持つため、そのままでは差し込みが
+ * 出力は「もうバンドル済み」のフラグ (`no_bundle: true`) を持つため、そのままでは差し込みが
  * 起きず、`/__scheduled` は Astro の 404 に落ちて **Cron を起こせない**。
  *
  * 外すと wrangler がもう一度バンドルし直すが、応答は変わらない (アプリの動きは E2E 全体が

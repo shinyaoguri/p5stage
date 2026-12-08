@@ -123,33 +123,33 @@ test.describe("操作列", () => {
   /**
    * 設定はアカウントメニューの中 (#87 の段階 5)。
    *
-   * 操作列に歯車は無く、メニューを開いて初めて出る。**押すとメニューは畳まれ**、
-   * 開いたドロワーが右上ごと覆う — 閉じる口は面の中にある (settings.spec)。
+   * 操作列に歯車は無く、メニューを開いて初めて出る。**押すとメニューは閉じ**、
+   * 開いたドロワーが右上ごと覆う — 閉じるボタンはドロワーの中にある (settings.spec)。
    */
-  test("設定はアカウントメニューの中にあり、押すと面が開く", async ({
+  test("設定はアカウントメニューの中にあり、押すとドロワーが開く", async ({
     page,
   }) => {
     await openEditor(page);
 
-    // 畳んだ先はメニューの中なので、開くまでは見えない。
+    // 入っている先はメニューの中なので、開くまでは見えない。
     const toggle = page.locator("#settings-toggle");
     await expect(toggle).toBeHidden();
 
     await openAccountMenu(page);
     await expect(toggle).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    // 縦に並ぶ行なので、絵だけでなく文字も持つ (アイコンだけの行は見分けが付かない)。
+    // 縦に並ぶ行なので、アイコンだけでなく文字も持つ (アイコンだけの行は見分けが付かない)。
     await expect(toggle.locator(".menu-item-label")).toHaveText(
       "エディタの設定を開く"
     );
 
     await openSettings(page);
 
-    // 面が開いた = 開く口の役目は終わり、メニューは畳まれる。
+    // ドロワーが開いた = 開くボタンの役目は終わり、メニューは閉じる。
     await expect(toggle).toBeHidden();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
 
-    // 面の中の閉じる口で戻すと、メニューはまた開ける (押す場所は変わっていない)。
+    // ドロワーの中の閉じるボタンで戻すと、メニューはまた開ける (押す場所は変わっていない)。
     await settingsDrawer(page).locator(".settings-panel-close").click();
     await openAccountMenu(page);
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -175,8 +175,8 @@ test.describe("操作列", () => {
     await expect(button).toHaveAttribute("data-fullscreen", "true");
     // アイコンの向きが変わるだけでは「押すと戻る」ことが読み上げに伝わらない。
     await expect(button).toHaveAttribute("aria-label", "全画面表示を終わる");
-    // **押されたままには見せない** (#87 の段階 5)。`is-active` は面を開いている印で、
-    // 全画面は面ではない。広がったことは画面全体が示している。
+    // **押されたままには見せない** (#87 の段階 5)。`is-active` はパネルを開いている印で、
+    // 全画面はパネルではない。広がったことは画面全体が示している。
     await expect(button).not.toHaveClass(/is-active/);
     expect(await page.evaluate(() => document.fullscreenElement !== null)).toBe(
       true
@@ -197,7 +197,7 @@ test.describe("操作列", () => {
     await login(page);
 
     const toggle = accountMenuToggle(page);
-    // 文字の login 名は出さない。アバターの絵だけが並ぶ (#41)。
+    // 文字の login 名は出さない。アバターの画像だけが並ぶ (#41)。
     await expect(toggle.locator("img.account-avatar")).toBeVisible();
     await expect(toggle).toHaveAttribute(
       "aria-label",
@@ -210,7 +210,7 @@ test.describe("操作列", () => {
 /**
  * 作品メニュー (#87 の段階 3)。
  *
- * 中央のバー (実行ボタンと名前の右) から下りる面。**押せない操作を出したまま
+ * 中央のバー (実行ボタンと名前の右) から下りるメニュー。**押せない操作を出したまま
  * にしない**という線引きは、操作列にあった頃と同じでなければならない —
  * 場所を移したときに条件付きの出し入れごと落とすのがいちばん起きやすい壊れ方。
  */
@@ -273,7 +273,7 @@ test.describe("スケッチのメニュー", () => {
     await expect(account.locator("#settings-toggle")).toBeVisible();
   });
 
-  test("自分のページへの口はログイン中だけ出て、別タブで /@<login> を開く (#307)", async ({
+  test("自分のページへのリンクはログイン中だけ出て、別タブで /@<login> を開く (#307)", async ({
     page,
   }) => {
     await openEditor(page);
@@ -293,7 +293,7 @@ test.describe("スケッチのメニュー", () => {
     await expect(mine).toHaveAttribute("target", "_blank");
   });
 
-  test("項目を押すと閉じる (開いた面に重ならない)", async ({ page }) => {
+  test("項目を押すと閉じる (開いたパネルに重ならない)", async ({ page }) => {
     await openEditor(page);
     await openWorkMenu(page);
 
@@ -343,7 +343,7 @@ test.describe("アカウントメニュー", () => {
     await expect(page.locator("#login")).toBeHidden();
     // アイコンだけでは分からない「誰としてログインしているか」を文字で読める。
     await expect(menu).toContainText(FAKE_VIEWER.login);
-    // ログアウトの口はこの中にある。
+    // ログアウトのボタンはこの中にある。
     await expect(menu.locator("#logout")).toBeVisible();
   });
 
@@ -370,7 +370,7 @@ test.describe("アカウントメニュー", () => {
     await accountMenuToggle(page).click();
     await expect(page.locator("#account-menu")).toBeVisible();
 
-    // スケッチの面 (メニューの外) を押す。
+    // スケッチの領域 (メニューの外) を押す。
     await page.locator("#stage").click({ position: { x: 10, y: 10 } });
 
     await expect(page.locator("#account-menu")).toBeHidden();

@@ -8,7 +8,7 @@
 import type { DailyView } from "./view-fold-plan";
 
 /**
- * 作者から見た閲覧数。作品が無い・墓石・**作者でない**ときは `null`。
+ * 作者から見た閲覧数。作品が無い・tombstone・**作者でない**ときは `null`。
  *
  * 閲覧数は作者にしか見せない (決定 6)。「作者か」の確認と数の取り出しを 1 文に
  * まとめ、確かめずに数だけ読む道を作らない。`view_count` は `Sketch` の型に載せて
@@ -36,10 +36,10 @@ export async function getViewCountForOwner(
 const FOLD_CHUNK = 500;
 
 /**
- * その日の行を**置き換え**で書く。同じ日を何度畳んでも結果は同じ。
+ * その日の行を**置き換え**で書く。同じ日を何度集計しても結果は同じ。
  *
- * 作品が消えていたら (墓石・行ごと無い) 書かない。beacon を受けた後、畳むまでの間に
- * 削除されることがある。
+ * 作品が消えていたら (tombstone・行ごと無い) 書かない。beacon を受けた後、集計する
+ * までの間に削除されることがある。
  */
 const UPSERT_DAY = `INSERT INTO sketch_daily_views (sketch_id, day, views)
   SELECT j.value ->> 'id', ?1, j.value ->> 'views'
@@ -48,14 +48,14 @@ const UPSERT_DAY = `INSERT INTO sketch_daily_views (sketch_id, day, views)
                   WHERE s.id = j.value ->> 'id' AND s.deleted_at IS NULL)
   ON CONFLICT (sketch_id, day) DO UPDATE SET views = excluded.views`;
 
-/** 合計を行から数え直して書き戻す。差分で足さないので、畳み直してもずれない。 */
+/** 合計を行から数え直して書き戻す。差分で足さないので、集計し直してもずれない。 */
 const RECOUNT = `UPDATE sketches
     SET view_count = (SELECT COALESCE(SUM(v.views), 0) FROM sketch_daily_views v
                        WHERE v.sketch_id = sketches.id)
   WHERE id IN (SELECT j.value ->> 'id' FROM json_each(?1) AS j)`;
 
 /**
- * 1 日分を畳む。書いた行の数を返す。
+ * 1 日分を集計する。書いた行の数を返す。
  *
  * 行の置き換えと合計の数え直しを 1 batch (トランザクション) で書く。作品が多ければ
  * 何回かに分けるが、途中で切れても**残りは次の起動が同じ日をやり直す** (どちらの文も

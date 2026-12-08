@@ -69,7 +69,7 @@ export function checkAddFile(
   if (existing.includes(name)) return `${name} は既にあります`;
   const reserved = reservedNameError(name);
   if (reserved !== null) return reserved;
-  // `LICENSE` の 1 枠は p5stage が使うので、利用者の上限は Gist の上限より 1 つ少ない。
+  // `LICENSE` の 1 ファイル分は p5stage が使うので、利用者の上限は Gist の上限より 1 つ少ない。
   if (existing.length >= MAX_USER_FILE_COUNT) {
     return `ファイル数の上限 (${MAX_USER_FILE_COUNT}) です`;
   }

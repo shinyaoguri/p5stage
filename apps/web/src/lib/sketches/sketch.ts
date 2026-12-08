@@ -42,10 +42,10 @@ export interface Sketch {
   /** 作者が GitHub 側で Gist を消した時刻 (要件 6 の tombstone)。 */
   readonly gistDeletedAt: number | null;
   /**
-   * 配信が断った版を拾った時刻 (#70)。断りが解けていなければ非 null。
+   * 配信が断った版を検出した時刻 (#70)。断りが解けていなければ非 null。
    *
    * 断るのは「所有していない blob を参照する `assets.json`」で、断り方は
-   * **版を進めない**こと。閲覧者は直前の版を見続けるので、この印が立っている間は
+   * **版を進めない**こと。閲覧者は直前の版を見続けるので、このフラグが立っている間は
    * `currentRevision` が GitHub 側の最新より古い。
    */
   readonly deliveryBlockedAt: number | null;
@@ -55,7 +55,7 @@ export interface Sketch {
    * 派生元の作品 (Phase 4-3 / #44)。フォークで作られた作品だけが持つ。
    *
    * GitHub の `Forked from` は経路によって付かない (自分の Gist は fork できない)
-   * ので、**系譜はこちらが正典**。
+   * ので、**系譜はこちらが正本**。
    */
   readonly forkedFromSketchId: string | null;
   /** 派生した時点で親が配っていたリビジョン。新しい Gist 自身の SHA ではない。 */
@@ -70,7 +70,7 @@ export interface Sketch {
   /**
    * サムネイルを撮ったときの見え方 (UI 刷新 U-3 / ADR 0040)。測れていなければ null。
    *
-   * `thumbnailRevision` の絵のもので、一覧のホバー再生が「静止画と同じ見え方」で
+   * `thumbnailRevision` のサムネイルのもので、一覧のホバー再生が「静止画と同じ見え方」で
    * 動かすのに使う。
    */
   readonly thumbnailLayout: ThumbnailLayout | null;
@@ -112,7 +112,7 @@ export interface Sketch {
   /**
    * 外向きのライセンス (#289 / ADR 0044)。null は「未指定」で、この列より前に保存された
    * 作品と、作者自身の `LICENSE` を持つ Gist を取り込んだ作品がこれになる (決定 5)。
-   * Gist の `LICENSE` はこの値の写し (決定 3)。
+   * Gist の `LICENSE` はこの値のコピー (決定 3)。
    */
   readonly license: License | null;
   /**
@@ -258,7 +258,8 @@ export function parseSketchInput(body: unknown): SketchInput {
  * 更新で受け取る値。指定されたものだけを差し替える。
  *
  * ライセンスはここに入れない。変えると Gist の `LICENSE` も書き換えることになり、
- * 派生の縛りも確かめる要があるので、専用の口 (`PUT /api/sketches/:id/license`) が持つ。
+ * 派生の縛りも確かめる要があるので、専用のエンドポイント
+ * (`PUT /api/sketches/:id/license`) が持つ。
  */
 export interface SketchPatch {
   readonly title?: string;

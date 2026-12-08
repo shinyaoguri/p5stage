@@ -13,7 +13,7 @@ import { deriveTokenKey } from "./crypto";
 import { readCookie, SESSION_COOKIE } from "./cookie";
 import { readSession, type ActiveSession } from "./store";
 
-/** 設定が足りない。開発中に気付けるよう、握り潰さず 500 にする。 */
+/** 設定が足りない。開発中に気付けるよう、黙って無視せず 500 にする。 */
 export class AuthConfigError extends Error {
   constructor(name: string) {
     super(`${name} が設定されていません`);
@@ -33,7 +33,7 @@ export interface OAuthConfig {
  * どちらも同じ名前なので、ここでは区別しない。
  *
  * 型を通さずに読むのは、**secret が `wrangler types` の生成物に現れないため**。
- * `wrangler.jsonc` に secret は書けず、手元では `.dev.vars` から拾われて型が付く一方、
+ * `wrangler.jsonc` に secret は書けず、手元では `.dev.vars` から読まれて型が付く一方、
  * CI には `.dev.vars` が無いので型が消える (= 手元で通る型検査が CI で落ちる)。
  * 環境によって有無が変わる値なので、型に頼らずここで 1 度だけ実体を確かめる。
  */
@@ -51,7 +51,7 @@ export function readOAuthConfig(): OAuthConfig {
 /**
  * GitHub の宛先。既定は本物で、差し替えが効くのはローカル向けだけ (ADR 0013)。
  *
- * `GITHUB_TEST_ORIGIN` は**偽 GitHub に繋ぐ口**で、E2E と開発サーバのデモモードが使う
+ * `GITHUB_TEST_ORIGIN` は**偽 GitHub に繋ぐ経路**で、E2E と開発サーバのデモモードが使う
  * (ADR 0053)。本番の `wrangler.jsonc` には置かない。
  */
 export function githubOrigins(): GitHubOrigins {

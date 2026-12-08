@@ -190,7 +190,7 @@ describe("readAssetManifest", () => {
 });
 
 describe("manifestDigests", () => {
-  it("同じ実体を指す 2 つのアセットは 1 つに畳む", () => {
+  it("同じ実体を指す 2 つのアセットは 1 つにまとめる", () => {
     const digests = manifestDigests({
       version: 1,
       assets: {
@@ -216,7 +216,7 @@ describe("referencedDigests", () => {
     ).toEqual([]);
   });
 
-  it("同じ実体を別の名前で参照していても 1 つに畳む", () => {
+  it("同じ実体を別の名前で参照していても 1 つにまとめる", () => {
     const digests = referencedDigests({
       [ASSET_MANIFEST_FILE]: manifestText({
         "cat.png": { sha256: DIGEST, size: 1, mime: "image/png" },

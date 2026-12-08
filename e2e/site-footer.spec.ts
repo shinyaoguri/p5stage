@@ -125,7 +125,7 @@ test.describe("エディタのソースの入手経路", () => {
     await openEditor(page);
     const home = page.getByRole("link", { name: "ホームへ戻る" });
 
-    // 絵はアプリのロゴ (favicon と同じ正本)。名前はリンクが持つので絵は読まない。
+    // 画像はアプリのロゴ (favicon と同じ正本)。名前はリンクが持つので画像は読み上げない。
     const logo = home.locator("img");
     await expect(logo).toHaveAttribute("src", "/favicon.svg");
     await expect(logo).toHaveAttribute("alt", "");

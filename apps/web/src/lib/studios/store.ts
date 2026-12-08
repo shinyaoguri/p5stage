@@ -3,7 +3,7 @@
  * `0029_studio_visibility.sql`。
  *
  * 書き方は `lib/sketches/store.ts` に倣う。**更新系は権限を SQL の条件に含める** —
- * 「引いてから呼び出し側で立場を比べる」形にすると、比べ忘れた口が 1 つでもあれば
+ * 「引いてから呼び出し側で立場を比べる」形にすると、比べ忘れた経路が 1 つでもあれば
  * 他人のスタジオを書き換えられてしまう。主催だけの操作は `studio_members` に host の
  * 行があることを、作品を出すことは所属していて受付を閉じていないことを、文の中で確かめる。
  * 何を誰に許すかの規則そのものは `access.ts` が正本で、ここの条件はその守りの最後の線。
@@ -933,7 +933,7 @@ export interface EntryInput {
  *
  * 出し直しは時刻と版の上書き (締切後の出し直しは締切後になる)。**種類が違う置き直しは
  * しない** — メンバーが出した作品を主催がピックとして置き直すと、出した記録 (時刻・
- * 締切後の印) がピックに化けて消えるため。種類が食い違えば false を返し、呼び出し側が断る。
+ * 締切後の目印) がピックに化けて消えるため。種類が食い違えば false を返し、呼び出し側が断る。
  */
 export async function upsertEntry(
   db: D1Database,
@@ -1016,7 +1016,7 @@ export interface StudioPageEntry {
 /** スタジオのページに出す雛形 (#276 / ADR 0060)。 */
 export interface StudioPageTemplate {
   readonly sketch: SketchWithOwner;
-  /** 作品が削除された (墓石 — ADR 0026)。題名は空になっている。 */
+  /** 作品が削除された (tombstone — ADR 0026)。題名は空になっている。 */
   readonly deleted: boolean;
   /** Gist が消えて凍結した。 */
   readonly frozen: boolean;
@@ -1058,7 +1058,7 @@ export interface StudioPage {
  * 所属者にだけ、unlisted のスタジオは誰にでも (未ログインにも) 返す。中身の 3 つの
  * 問い合わせは 1 度の `batch()` で送る。準備中のコレクションとその中の作品は主催にしか、
  * members の間に出された限定公開の作品は所属者にしか返さない (`isEntryVisible`)。
- * 削除した作品 (墓石 — ADR 0026) は一覧に出さない。
+ * 削除した作品 (tombstone — ADR 0026) は一覧に出さない。
  */
 export async function loadStudioPage(
   db: D1Database,
@@ -1117,7 +1117,7 @@ export async function loadStudioPage(
           ORDER BY e.kind = 'pick' DESC, e.added_at, e.sketch_id`
       )
       .bind(studioId),
-    // 雛形は削除されても (墓石) 返す。ページは「削除されました」と出す。
+    // 雛形は削除されても (tombstone) 返す。ページは「削除されました」と出す。
     db
       .prepare(
         `SELECT ${SKETCH_COLUMNS},
@@ -1145,7 +1145,7 @@ export async function loadStudioPage(
   const hostsOnly = new Map(visible.map((c) => [c.id, c.hostsOnly]));
 
   for (const row of (entries?.results ?? []) as EntryRow[]) {
-    // 見えないコレクションに出された作品はここで落とす (Map に枠が無い)。
+    // 見えないコレクションに出された作品はここで落とす (Map にキーが無い)。
     const list = byCollection.get(row.entry_collection_id);
     if (list === undefined) continue;
     const sketch = toSketchWithOwner(row);
@@ -1250,7 +1250,7 @@ export interface CollectionProgress {
  * コレクションの進み具合を読む。主催でなければ null — 呼び出し側は 404 に倒す。
  *
  * 並べるのは `kind = 'entry'` の行 (メンバーが出した作品) だけ。ピックは主催自身が
- * 置くものなので並べない。削除した作品 (墓石) も並べない。`sketchId` を渡すと、
+ * 置くものなので並べない。削除した作品 (tombstone) も並べない。`sketchId` を渡すと、
  * その作品の行だけを返す (差分のページが、作品がこのコレクションに出されたものかを
  * 確かめるのに使う)。主催かは SQL の条件でも確かめる (`IS_HOST`)。
  */
@@ -1423,7 +1423,7 @@ export interface CollectionLineage {
  * `forked_from_sketch_id` を再帰の CTE で辿る。深さは孫 (`LINEAGE_MAX_DEPTH`) まで。
  * **所属していない人の作品のところで辿るのを止める** (その下も並べない) — 限定公開の
  * 作品を所属の外へ出さず、知らない人の作品を経た系譜も持ち込まないため。削除した作品
- * (墓石) も並べず、その下も辿らない。主催かは SQL の条件でも確かめる (`IS_HOST`)。
+ * (tombstone) も並べず、その下も辿らない。主催かは SQL の条件でも確かめる (`IS_HOST`)。
  */
 export async function loadCollectionLineage(
   db: D1Database,

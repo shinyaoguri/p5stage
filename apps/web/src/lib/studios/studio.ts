@@ -44,7 +44,7 @@ export type JoinPolicy = (typeof JOIN_POLICIES)[number];
  * スタジオ 1 件。
  *
  * 招待 URL の鍵は持たせない。知っていれば誰でも参加できる値なので、メンバーにも渡る
- * この形に混ぜず、主催にだけ別の口 (`StudioPage.inviteToken` など) で返す。
+ * この形に混ぜず、主催にだけ別の経路 (`StudioPage.inviteToken` など) で返す。
  */
 export interface Studio {
   readonly id: string;

@@ -9,7 +9,7 @@
  * - **打てるまで**: ページの読み込み開始から、エディタにフォーカスが入るまで。
  *   エディタは初期化の最後に `editor.focus()` を呼ぶので (edit.astro)、フォーカスが
  *   入った時点で打てる。ページの中で `requestAnimationFrame` ごとに見て時刻を残す
- * - **LCP**: Largest Contentful Paint (PerformanceObserver で拾う)
+ * - **LCP**: Largest Contentful Paint (PerformanceObserver で取得する)
  * - **それまでに読んだ JS**: 打てるまでに読み終えたスクリプトの大きさ (展開後) と数
  *
  * 普段の E2E からは `grepInvert` で外してある (playwright.config.ts)。手元で

@@ -69,7 +69,7 @@ test.describe("作品ページ", () => {
     ).toBeHidden();
   });
 
-  test("login が違えば正典 URL へ 302 する", async ({ page }) => {
+  test("login が違えば正規 URL へ 302 する", async ({ page }) => {
     // 作者が GitHub で改名しても古いリンクが生きる形。Gist は同じ形の URL が
     // 改名で 404 になるので、その穴をこちらで塞いでいる (ADR 0011)。
     const response = await page.goto(`/@oldname/${PUBLIC_ID}`);
@@ -78,13 +78,13 @@ test.describe("作品ページ", () => {
     expect(new URL(page.url()).pathname).toBe(`/@${AUTHOR}/${PUBLIC_ID}`);
   });
 
-  test("恒久リンク /s/:id も正典 URL へ 302 する", async ({ page }) => {
+  test("恒久リンク /s/:id も正規 URL へ 302 する", async ({ page }) => {
     await page.goto(`/s/${PUBLIC_ID}`);
 
     expect(new URL(page.url()).pathname).toBe(`/@${AUTHOR}/${PUBLIC_ID}`);
   });
 
-  test("正典 URL を canonical として申告する", async ({ page }) => {
+  test("正規 URL を canonical として申告する", async ({ page }) => {
     // /s/:id からも来られるので、検索エンジンには 1 つを正として伝える。
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
 
@@ -339,7 +339,7 @@ test.describe("作品ページの表示モード (#321)", () => {
     await viewButton(page, "interact").click();
     await expect(page).toHaveURL(/[?&]view=interact\b/);
 
-    // `?view=` が無い URL には足さない (正典の URL を汚さない)。
+    // `?view=` が無い URL には足さない (正規 URL を汚さない)。
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
     await viewButton(page, "split").click();
     expect(new URL(page.url()).search).toBe("");

@@ -14,10 +14,10 @@ permissions:
   contents: read
 
 jobs:
-  # **秒で終わる仕事に独立したジョブを与えない。** Actions の課金はジョブ単位の
+  # **秒で終わる処理に独立したジョブを与えない。** Actions の課金はジョブ単位の
   # 分切り上げなので、3 秒のジョブも 1 分として引かれる。pr-title (平均 2.7 秒) と
   # preview deploy (平均 23 秒) はどちらも他ジョブを待つ必要が無く、verify のステップ
-  # として畳める。required check は ci-gate 1 本なので、畳んでも ruleset は変わらない。
+  # としてまとめられる。required check は ci-gate 1 本なので、まとめても ruleset は変わらない。
   verify:
     name: lint / typecheck / test / build
     runs-on: ubuntu-latest
@@ -31,7 +31,7 @@ jobs:
       # squash merge では PR タイトルがそのまま main のコミットメッセージになるため、
       # 形式の崩れが履歴全体に残る。
       #
-      # 走るのは pull_request のときだけ。types に edited は含めない — edited を拾うと、
+      # 走るのは pull_request のときだけ。types に edited は含めない — edited でも走らせると、
       # コード変更なしに同じ SHA へ ci-gate の結果を上書きしてしまう。タイトルだけ
       # 直したときは CI を再実行する。
       - name: PR タイトルが Conventional Commits 形式か確かめる
@@ -62,7 +62,7 @@ jobs:
       #
       # E2E は待たない。落ちたときに実物を見て切り分けられるよう、確認用の URL は先に出す。
       # (以前は preview-deploy という別ジョブだったが、needs は verify だけで他を待って
-      #  おらず、npm ci と build を verify と二重に走らせていた。ここへ畳んで両方を解消。)
+      #  おらず、npm ci と build を verify と二重に走らせていた。ここへまとめて両方を解消。)
       #
       # プレビュー URL は <alias>-<worker 名>.<subdomain>.workers.dev で決まる。
       # 先に両方の URL を確定させてから、互いのオリジンを var で上書きしてアップロードする。
@@ -127,7 +127,7 @@ jobs:
       # (ADR 0017) を持ち、Cloudflare は DO を実装した Worker にプレビュー URL を
       # 発行しない (`preview_urls: true` を書いても出ない — プラットフォーム側の制約)。
       #
-      # それでもアップロードは走らせる。**本番デプロイが壊れる予兆をここで拾う**のが
+      # それでもアップロードは走らせる。**本番デプロイが壊れる予兆をここで検出する**のが
       # プレビューデプロイを ci-gate の内側に置いている理由で、URL が出るかどうかとは別。
       # 画面の確認は e2e ジョブが撮る証跡が受け持つ。
       #
@@ -156,11 +156,11 @@ jobs:
           # 適用できない、というプラットフォーム側の制約。
           #
           # したがって**新しい DO を入れる PR は必ずここで落ちる**。落とし続けると
-          # required check (ci-gate) が詰まって、その migration を適用する唯一の道
+          # required check (ci-gate) が詰まって、その migration を適用する唯一の手段
           # (main への deploy) に永久に辿り着けない。
           #
           # 見逃すのはこの 1 コードだけ。他の失敗は今までどおり止める — 本番デプロイが
-          # 壊れる予兆をここで拾えるのが、この検査を ci-gate の内側に置いている理由。
+          # 壊れる予兆をここで検出できるのが、この検査を ci-gate の内側に置いている理由。
           if grep -q "10211" upload.log; then
             echo "pending_do_migration=true" >> "$GITHUB_OUTPUT"
             echo "::notice::未適用の Durable Object migration があるため web のバージョンを上げられません (main への deploy で適用されます)"
@@ -344,7 +344,7 @@ jobs:
       #
       # **web (本体) には PR プレビュー URL が出せない** — `p5stage-web` はライブ同期の
       # Durable Object (ADR 0017) を持ち、Cloudflare は DO を実装した Worker に
-      # プレビュー URL を発行しない。触って確かめる道が無いので、代わりに同じ画面を
+      # プレビュー URL を発行しない。触って確かめる手段が無いので、代わりに同じ画面を
       # ここで撮って PR へ添える。
       #
       # **E2E が落ちても撮る** (`always`)。見た目が壊れているから落ちている、という
@@ -559,7 +559,7 @@ jobs:
     steps:
       # PR が Issue に紐づいているか (#372 / ADR 0054)。verify ではなくここに置くのは、
       # e2e を待った後に走るので、PR 作成の直後に付けた no-issue ラベルや本文の直しを
-      # 再実行なしで拾えるため。それより後に直したときは、pr-title と同じく CI を再実行する
+      # 再実行なしで反映できるため。それより後に直したときは、pr-title と同じく CI を再実行する
       # (types に edited / labeled を足すと全ジョブが走り直す)。
       # 前段の失敗とは独立に結果を出したいので、前段の判定より先に always で走らせる。
       - uses: actions/checkout@v7

@@ -268,10 +268,10 @@ export class SketchChannel extends DurableObject<Env> {
   }
 
   /**
-   * 作者がいるかと D1 の印を突き合わせる (ADR 0037)。
+   * 作者がいるかと D1 のフラグを突き合わせる (ADR 0037)。
    *
-   * 外から呼ぶのは Cron の取り残しの掃除 (`lib/live/sweep.ts`) だけ。印が立っている
-   * のに alarm が失われていた場合の、最後の拾い直し。
+   * 外から呼ぶのは Cron の取り残しの掃除 (`lib/live/sweep.ts`) だけ。フラグが立っている
+   * のに alarm が失われていた場合に取り残しを回収する、最後の手段。
    */
   async reconcile(): Promise<void> {
     await this.#reconcile();
@@ -302,7 +302,7 @@ export class SketchChannel extends DurableObject<Env> {
   /**
    * 閲覧者・作者から来たメッセージ。**受け取るのはリアクションだけ** (#206 / ADR 0039)。
    *
-   * 生存確認は `setWebSocketAutoResponse` が拾うのでここへは来ない。リアクションとして
+   * 生存確認は `setWebSocketAutoResponse` が応えるのでここへは来ない。リアクションとして
    * 読めないものは想定外で、受信は課金対象 (20:1) なので閉じる (ADR 0017 のまま)。
    *
    * 読めたリアクションは `decideReaction` が通すか決める。捨てるときは黙って捨て
@@ -503,9 +503,9 @@ export class SketchChannel extends DurableObject<Env> {
   /**
    * 突き合わせを 1 本ずつ走らせる。
    *
-   * D1 への往復の間に、別の出入り (繋いだ直後に切れた、など) が割り込みうる。
+   * D1 への問い合わせの間に、別の出入り (繋いだ直後に切れた、など) が割り込みうる。
    * 並べて走らせると、**先に読んだ古い状態が後から書かれる** — 作者が去った後に
-   * 印が立ち、鳴らす alarm も無いまま残る。走っている最中に来た分は、終わってから
+   * フラグが立ち、鳴らす alarm も無いまま残る。走っている最中に来た分は、終わってから
    * もう一度だけ今の状態で突き合わせる。
    */
   #reconcile(): Promise<void> {
@@ -571,8 +571,8 @@ export class SketchChannel extends DurableObject<Env> {
         now
       ));
     } catch (error) {
-      console.error("ライブの印を合わせられませんでした", sketchId, error);
-      // 作者がもういなくても、書けるまで起き直す。ここで諦めると、倒し損ねた印が
+      console.error("ライブのフラグを合わせられませんでした", sketchId, error);
+      // 作者がもういなくても、書けるまで起き直す。ここで諦めると、下ろし損ねたフラグが
       // 鳴らす alarm も無いまま残る。
       await this.#armAlarm(now + timing.sweepMs);
       return;

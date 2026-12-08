@@ -13,11 +13,11 @@ import { env, waitUntil } from "cloudflare:workers";
  *
  * **待たない。** 正本 (Gist) にも R2 にも既に書けているので、知らせが届いたかどうかは
  * 保存の成否と関係が無い。ここで待つと、閲覧者が 1 人もいない作品の保存まで
- * DO への往復ぶん遅くなる。
+ * DO へのラウンドトリップぶん遅くなる。
  *
- * 失敗も握り潰す。届かなかった閲覧者は、次の再接続で現在の版を引き直して追いつく
+ * 失敗も無視する。届かなかった閲覧者は、次の再接続で現在の版を引き直して追いつく
  * (`/api/sketches/:id/head`)。**知らせは取りこぼしても回復する経路がある**ことが、
- * ここを「落ちてもよい仕事」にしている。
+ * ここを「落ちてもよい処理」にしている。
  */
 export function notifyRevision(sketchId: string, revision: string): void {
   waitUntil(deliver(sketchId, revision));

@@ -10,7 +10,7 @@
  * 「見つからない」と「権限が無い」を区別しない (ADR 0035 の決定 3)。応答は
  * 共有キャッシュに載せない (`private, no-store`)。
  *
- * 版の時刻は p5stage が写しを持った時刻 (ADR 0016)。出した版の印は最後に出した版に
+ * 版の時刻は p5stage がコピーを持った時刻 (ADR 0016)。出した版の目印は最後に出した版に
  * だけ付く (`studio_entries` は出し直しで上書きされる)。
  */
 import { env } from "cloudflare:workers";
@@ -122,7 +122,7 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
     <p class="note">
       版は p5stage
       が保存を受け取った時刻の順に並びます。「出した版」の印は、最後に出した版にだけ付きます。差分は
-      p5stage が写しを持っている版どうしで出せます。
+      p5stage がコピーを持っている版どうしで出せます。
     </p>
     {progress.truncated && (
       <p class="note">

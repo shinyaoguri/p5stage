@@ -120,7 +120,7 @@ async function settle(): Promise<void> {
   for (let step = 0; step < 5; step += 1) await Promise.resolve();
 }
 
-/** 今の版を答える口。 */
+/** 今の版を答えるエンドポイント。 */
 function stubHead(revision: string | null): void {
   vi.stubGlobal(
     "fetch",
@@ -367,7 +367,7 @@ describe("LiveClient", () => {
     expect(FakeSocket.instances).toHaveLength(2);
   });
 
-  it("畳んだら繋ぎ直さない", async () => {
+  it("破棄したら繋ぎ直さない", async () => {
     vi.useFakeTimers();
     const { client, states } = start(CURRENT);
     socket().open();

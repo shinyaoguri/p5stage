@@ -81,7 +81,7 @@ blob URL に寄せることで、HTML へのインライン展開で必要にな
   `running` で始まるため、「クリックで開始」の導線は置かない。`getUserMedia` も委譲で通る。
   効果を左右するのは 1 段目 (本体 → ランナー) の委譲だけで、2 段目は `srcdoc` が親の許可を
   継承する。検証は `e2e/permissions.spec.ts`
-- iframe が 2 段になるぶん、初回のロードが 1 往復増える。ランナーは本体の起動時に
+- iframe が 2 段になるぶん、初回のロードでラウンドトリップが 1 回増える。ランナーは本体の起動時に
   先読みして `ready` を返せる状態にしておく
 - E2E は「別オリジンであること」を検証する。canvastage の
   `preview-origin.spec.ts` / `transition.spec.ts` は主張が逆なので書き直す

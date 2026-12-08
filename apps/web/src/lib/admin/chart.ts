@@ -58,7 +58,7 @@ export function linePath(points: readonly Point[]): string {
     .join(" ");
 }
 
-/** 折れ線の下を底 (`baseline`) まで塗る面の `d`。2 点未満では面にならないので空文字。 */
+/** 折れ線の下を底 (`baseline`) まで塗る領域の `d`。2 点未満では塗れないので空文字。 */
 export function areaPath(points: readonly Point[], baseline: number): string {
   if (points.length < 2) return "";
   const first = points[0]!;

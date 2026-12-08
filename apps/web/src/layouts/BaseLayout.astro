@@ -29,9 +29,9 @@ interface Props {
   /** 同じ内容に複数の URL があるページで、正とみなす URL。 */
   canonical?: string;
   /**
-   * 共有したときにカードへ出す絵の絶対 URL (Phase 4-4)。
+   * 共有したときにカードへ出す画像の絶対 URL (Phase 4-4)。
    *
-   * 無ければ `og:image` ごと出さない。**存在しない画像を指すより、絵の無いカードの
+   * 無ければ `og:image` ごと出さない。**存在しない画像を指すより、画像の無いカードの
    * 方がまし**で、SNS 側は画像が引けないと本文まで出さないことがある。
    */
   image?: string;
@@ -68,7 +68,7 @@ const {
     {image !== undefined && (
       <Fragment>
         <meta property="og:image" content={image} />
-        {/* 絵があるときだけ大きいカードにする。無いのに宣言すると、
+        {/* 画像があるときだけ大きいカードにする。無いのに宣言すると、
               画像の入る場所が空いたままのカードになる */}
         <meta name="twitter:card" content="summary_large_image" />
       </Fragment>
@@ -82,7 +82,7 @@ const {
 
 <style is:global>
   :root {
-    /* 文章を読ませる面の書体。エディタ画面は操作系だけを等幅にする
+    /* 文章を読ませる画面の書体。エディタ画面は操作系だけを等幅にする
        (`--ui-font-family` / styles/editor-chrome.css) ので、そこから戻す先として
        変数で持つ。読めなかったときは端末の書体へ落とす。 */
     --body-font-family:

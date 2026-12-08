@@ -80,8 +80,8 @@ function pickFile(page: Page, asset: Asset, name: string): Promise<void> {
 /**
  * 回収を 1 回起こす。
  *
- * `/__scheduled` は `wrangler dev --test-scheduled` が差し込む口で、本番には無い。
- * 回収に外から起こす口は無い (判断の材料は全部サーバ側にあり、利用者が起こす理由も
+ * `/__scheduled` は `wrangler dev --test-scheduled` が差し込むエンドポイントで、本番には無い。
+ * 回収を外から起こすエンドポイントは無い (判断の材料は全部サーバ側にあり、利用者が起こす理由も
  * 無い) ので、実ブラウザから踏めるのはこの形だけ。
  */
 async function runGc(page: Page): Promise<void> {
@@ -200,7 +200,7 @@ test.describe("孤児 blob の回収", () => {
     await owned.locator(".assets-owned-release").click();
     await expect(owned).toHaveCount(0);
 
-    // 手放した直後の回収では印が付くだけ。**取り返しがつく間がある**ことが猶予の
+    // 手放した直後の回収ではマークが付くだけ。**取り返しがつく間がある**ことが猶予の
     // 意味で、ここが効かないと「消したつもりが違った」に手が無くなる。
     await runGc(page);
     expect(await deliveredStatus(page, asset.sha256)).toBe(200);

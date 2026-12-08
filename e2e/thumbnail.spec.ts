@@ -5,7 +5,7 @@
  * 撮るのは実行環境 (preview)、受け取るのは本体 (web)、配るのは配信ホスト
  * (assets) — 3 つのオリジンをまたぐので、単体テストでは形しか見られない。
  *
- * 確認は画素で行う。「200 が返った」ではなく **今動いているスケッチの絵であること**
+ * 確認は画素で行う。「200 が返った」ではなく **今動いているスケッチの描画であること**
  * まで見たいのと、canvas から画素を読めること自体が配信の CORS
  * (`Access-Control-Allow-Origin: *`) が効いている確認になるため。
  */
@@ -29,7 +29,7 @@ const RED: Pixel = [255, 0, 0, 255];
 const BLUE: Pixel = [0, 0, 255, 255];
 const GREEN: Pixel = [0, 255, 0, 255];
 
-/** 面を 1 色で塗るだけのスケッチ (1 行 — helpers.ts の作法)。 */
+/** キャンバスを 1 色で塗るだけのスケッチ (1 行 — helpers.ts の作法)。 */
 function solidSketch(color: string): string {
   return `function setup(){ createCanvas(240,150); background(${color}); noLoop(); }`;
 }
@@ -135,7 +135,7 @@ async function openAsViewer(browser: Browser, sketchId: string): Promise<Page> {
 }
 
 test.describe("サムネイル", () => {
-  test("保存すると、そのときの絵が作品ページのカードに出る", async ({
+  test("保存すると、そのときの描画が作品ページのカードに出る", async ({
     page,
     browser,
   }) => {
@@ -154,10 +154,10 @@ test.describe("サムネイル", () => {
     expect(response.headers()["content-type"]).toBe("image/png");
     expect(response.headers()["x-content-type-options"]).toBe("nosniff");
 
-    // 撮れているのは「今動いているスケッチ」の絵。
+    // 撮れているのは「今動いているスケッチ」の描画。
     expect(await centerPixel(viewer, first)).toEqual(RED);
 
-    // 保存し直すと、その版の絵に入れ替わる。
+    // 保存し直すと、その版の画像に入れ替わる。
     await runSketch(page, solidSketch("0,0,255"));
     await saveAgain(page);
 
@@ -165,14 +165,14 @@ test.describe("サムネイル", () => {
     expect(second).not.toBe(first);
     expect(await centerPixel(viewer, second)).toEqual(BLUE);
 
-    // 前の版の絵は上書きされない (鍵が版ごとに不変)。消えるのは置き換わってから
+    // 前の版の画像は上書きされない (鍵が版ごとに不変)。消えるのは置き換わってから
     // 猶予を過ぎた後で、保存の経路では消さない (#189 / ADR 0036)。
     expect(await centerPixel(viewer, first)).toEqual(RED);
 
     await viewer.context().close();
   });
 
-  test("実行の表示が保存の着地より遅れても、前の実行の絵を撮らない (#223)", async ({
+  test("実行の表示が保存の着地より遅れても、前の実行の描画を撮らない (#223)", async ({
     page,
     browser,
   }) => {
@@ -192,14 +192,14 @@ test.describe("サムネイル", () => {
     await runSketch(page, solidSketch("0,0,255"));
     await saveAgain(page);
 
-    // 撮れるのは新しい実行が出てから。前の実行の絵 (赤) を新しい版の顔にしない。
+    // 撮れるのは新しい実行が出てから。前の実行の描画 (赤) を新しい版の顔にしない。
     const second = await waitForThumbnail(viewer, first);
     expect(await centerPixel(viewer, second)).toEqual(BLUE);
 
     await viewer.context().close();
   });
 
-  test("実行した後に書き換えて実行せずに保存した版には、前の実行の絵を付けない (#334)", async ({
+  test("実行した後に書き換えて実行せずに保存した版には、前の実行の画像を付けない (#334)", async ({
     page,
     browser,
   }) => {
@@ -252,7 +252,7 @@ test.describe("サムネイル", () => {
     const third = await waitForThumbnail(viewer, first);
     expect(await centerPixel(viewer, third)).toEqual(GREEN);
 
-    // 実行せずに保存した版 (青) には、赤の絵を付けていない。
+    // 実行せずに保存した版 (青) には、赤の画像を付けていない。
     expect(thumbnailRevisions).not.toContain(unrunRevision);
 
     await viewer.context().close();

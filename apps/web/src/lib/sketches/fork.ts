@@ -85,7 +85,7 @@ export type ForkDecision =
  * 「自分ではない」= fork 経路に倒す。
  *
  * **中身を全部読めていない Gist は断る** (ADR 0012 決定 3 と同じ理由)。GitHub 側は
- * 1MB 超のファイルも複製するが、こちらは中身を持っていないので、配信の写しが
+ * 1MB 超のファイルも複製するが、こちらは中身を持っていないので、配信用のコピーが
  * 欠けた姿で作られ、フォーク先の次の保存でそのファイルだけが消える。
  *
  * **アセットの一覧も保存経路と同じ厳しさで見る。** 読めないまま受け入れると、
@@ -113,8 +113,9 @@ export function planSketchFork(
     };
   }
 
-  // `LICENSE` の 1 枠を空ける (保存の口と同じ上限 — #289)。300 ファイルの Gist を受け入れると、
-  // p5stage が `LICENSE` を足した時点で Gist API の読み出し (300 まで) からあふれる。
+  // `LICENSE` の 1 ファイル分を空ける (保存のエンドポイントと同じ上限 — #289)。
+  // 300 ファイルの Gist を受け入れると、p5stage が `LICENSE` を足した時点で
+  // Gist API の読み出し (300 まで) からあふれる。
   const count = Object.keys(source.files).length;
   if (count > MAX_USER_FILE_COUNT) {
     return {

@@ -2,7 +2,7 @@
  * ユーザーページ (Phase 5)。作者の公開作品を並べる。
  *
  * ここで確かめるのは**作品から作者へ辿れること** (これまで作品ページの作者リンクは
- * ページの無い URL を指していた) と、一覧の選定・正典 URL への 302。
+ * ページの無い URL を指していた) と、一覧の選定・正規 URL への 302。
  *
  * 見るのは種の作者 (`e2e-author`) の方。ログインする利用者 (`e2e-user` —
  * e2e/fake-github/viewer.ts) は別人で、並行する spec が保存やフォークで作品を
@@ -102,7 +102,7 @@ test.describe("ユーザーページ", () => {
     const months = page.locator(".activity .month");
     await expect(months).toHaveCount(12);
 
-    // 絵で出した作品と「+n」を足すと、各列の件数 (新作と手を入れた作品) の合計になる。
+    // サムネイルで出した作品と「+n」を足すと、各列の件数 (新作と手を入れた作品) の合計になる。
     const shown = await page.locator(".activity a.work").count();
     const overflow = await page
       .locator(".activity .overflow")
@@ -139,7 +139,7 @@ test.describe("ユーザーページ", () => {
     for (const href of linked) expect(listed).toContain(href);
   });
 
-  test("大文字小文字の違う URL は正典へ 302", async ({ page }) => {
+  test("大文字小文字の違う URL は正規 URL へ 302", async ({ page }) => {
     // GitHub の login は大小を区別しない。同じ人に複数の URL を持たせない。
     const response = await page.goto("/@E2E-Author");
 

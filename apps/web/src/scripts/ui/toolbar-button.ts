@@ -2,8 +2,8 @@
  * 右上の操作列に並べるアイコンボタン (#41 の 2)。
  *
  * 移植元は canvastage の `ICONS` / `makeToolbarButton()` (`src/main.ts`)。
- * スケッチの上に重なる面なので、操作系は枠付きのテキストではなく**薄いアイコン**に
- * して、下の絵をできるだけ隠さない。
+ * スケッチの上に重なる UI なので、操作系は枠付きのテキストではなく**薄いアイコン**に
+ * して、下のスケッチをできるだけ隠さない。
  *
  * **アイコンだけのボタンは名前を持たない。** 支援技術には「ボタン」としか読まれず、
  * マウスでも何のボタンか分からない。`title` (ホバー) と `aria-label` (支援技術) の
@@ -54,7 +54,7 @@ export const ICONS = {
    * 下に何かが開くことを示す山形 (#87 の段階 3)。
    *
    * 設定パネルの群にも山形があるが (settings-panel.ts の `CHEVRON`)、あちらは
-   * **見出しに添える装飾**で回転する。こちらは**押すボタンそのものの絵**なので、
+   * **見出しに添える装飾**で回転する。こちらは**押すボタンそのもののアイコン**なので、
    * 他のアイコンと同じ場所に置く。
    */
   chevronDown: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -91,7 +91,7 @@ export const ICONS = {
     <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
     <circle cx="12" cy="7" r="4"/>
   </svg>`,
-  /** 外の面を開く (作品ページ)。 */
+  /** 外のページを開く (作品ページ)。 */
   externalLink: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
     <polyline points="15 3 21 3 21 9"/>
@@ -106,8 +106,9 @@ export const ICONS = {
   /**
    * アセット (Phase 3-4)。
    *
-   * 絵は画像だが、指すのは画像だけではない (音声・3D モデル・データ・フォント)。
-   * それでも額縁の絵にするのは、**いちばん多く持ち込まれるのが画像**で、
+   * アイコンは画像の形だが、指すのは画像だけではない (音声・3D モデル・データ・
+   * フォント)。
+   * それでも額縁のアイコンにするのは、**いちばん多く持ち込まれるのが画像**で、
    * 一覧に並ぶのもその見本だから。
    */
   image: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -127,7 +128,7 @@ export const ICONS = {
   </svg>`,
   /**
    * 分割表示 (ADR 0032 / #312)。縦の仕切りの入った枠 = 「エディタとスケッチを分けて
-   * 並べる」。狭い画面では上下に積むが、絵は左右の形 1 つで通す。
+   * 並べる」。狭い画面では上下に積むが、アイコンは左右の形 1 つで通す。
    */
   split: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <rect x="3" y="4" width="18" height="16" rx="2" ry="2"/>
@@ -150,7 +151,7 @@ export const ICONS = {
     <line x1="9" y1="9" x2="9.01" y2="9"/>
     <line x1="15" y1="9" x2="15.01" y2="9"/>
   </svg>`,
-  /** いいね (#201)。作品ページの「♡ いいね」と同じ印。 */
+  /** いいね (#201)。作品ページの「♡ いいね」と同じマーク。 */
   trash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M3 6h18" />
     <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
@@ -216,8 +217,8 @@ export interface ToolbarLinkOptions {
  * 操作列のアイコンリンクを作る。
  *
  * 行き先 (作品ページ・Gist) は**文字で名乗らせない**。操作列は他がすべてアイコン
- * なので、そこだけ文字が並ぶと列が途切れて見える。押す先が外部の面であることは
- * 絵で示し、名前はホバーと読み上げが持つ。
+ * なので、そこだけ文字が並ぶと列が途切れて見える。押す先が外部のページであることは
+ * アイコンで示し、名前はホバーと読み上げが持つ。
  *
  * ボタンと同じ見た目 (`.toolbar-btn`) に乗せるが、**リンクはリンクのまま**にする —
  * 別のタブで開く・URL をコピーするといった、リンクにしかできない操作が要る。
@@ -252,7 +253,10 @@ export function setToolbarButtonLabel(
   button.setAttribute("aria-label", label);
 }
 
-/** ボタンの絵を差し替える。名前は `aria-label` が持つので SVG は読み上げから外す。 */
+/**
+ * ボタンのアイコンを差し替える。名前は `aria-label` が持つので SVG は読み上げから
+ * 外す。
+ */
 export function setToolbarButtonIcon(
   button: ToolbarElement,
   icon: IconName

@@ -82,7 +82,7 @@ test.describe("サイト共通のヘッダー", () => {
   });
 
   // 狭い画面は 2 段 (1 段目: ロゴと「作る」、2 段目: 「作品を見る」と虫眼鏡)。
-  // 検索欄を虫眼鏡に畳んだので (#389)、タブレット幅からは 1 段に収まる。
+  // 検索欄を虫眼鏡のボタンに折りたたんだので (#389)、タブレット幅からは 1 段に収まる。
   for (const { width, rows } of [
     { width: 360, rows: 2 },
     { width: 390, rows: 2 },
@@ -223,7 +223,7 @@ test.describe("サイト共通のヘッダー", () => {
     await box.fill("e2e-tag");
     await box.press("ArrowDown");
     await box.press("ArrowDown");
-    // 2 つ目は同じ名前のタグへの近道。
+    // 2 つ目は同じ名前のタグへのリンク。
     await expect(dialog.getByRole("option", { selected: true })).toContainText(
       "タグ「e2e-tag」の作品を見る"
     );

@@ -1,10 +1,10 @@
 /**
  * 作品の情報の「保存」1 回で、ライセンスと説明・タグを送る順序 (#289)。
  *
- * ライセンスは Gist にも書く口なので断られやすい (規約への同意・縛り・GitHub に届かない)。
- * 先に送り、断られたら説明とタグ (PATCH) は送らない。逆だと説明とタグだけ書けて
- * ライセンスが断られた半端な状態を残す。通信は fetch の差し替えで実物の口
- * (`saveLicenseAfterTerms` / `saveSketchInfo`) を通し、送った順を見る。
+ * ライセンスは Gist にも書くエンドポイントなので断られやすい (規約への同意・縛り・
+ * GitHub に届かない)。先に送り、断られたら説明とタグ (PATCH) は送らない。逆だと説明と
+ * タグだけ書けてライセンスが断られた半端な状態を残す。通信は fetch の差し替えで実物の
+ * 関数 (`saveLicenseAfterTerms` / `saveSketchInfo`) を通し、送った順を見る。
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -40,7 +40,7 @@ function stubFetch(responses: (() => Response)[]): Call[] {
   return calls;
 }
 
-/** エディタ (`edit.astro`) と同じ形で、2 つの口を「保存」へつなぐ。 */
+/** エディタ (`edit.astro`) と同じ形で、2 つの関数を「保存」へつなぐ。 */
 function senders(confirm: (version: string) => Promise<boolean>) {
   return {
     onSave: (info: typeof INFO) => saveSketchInfo(SKETCH_ID, info),
