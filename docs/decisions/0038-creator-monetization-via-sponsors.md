@@ -102,11 +102,49 @@ p5stage のログインは GitHub OAuth で、利用者は全員 GitHub アカ�
 
 ## 未検証のこと
 
-**支援関係を今の OAuth スコープ (`gist` のみ) で読めるか。** GraphQL の
-`User.isSponsoredBy` 等で判定する想定だが、必要なスコープと、非公開の支援 (private
-sponsorship) が見えるかは確かめていない。スコープを足すなら要件 3.6 の明示 UI も
-直すことになる (`apps/web/src/lib/github/oauth.ts` の `OAUTH_SCOPE`)。決定 5 の 2 段目に
-着手するとき、最初に確かめる。読めなかった場合は、この ADR の判定方法を見直す。
+**支援関係を今の OAuth スコープ (`gist` のみ) で読めるか。** 必要なスコープと、非公開の支援
+(private sponsorship) が見えるかが問いだった。2026-12-08 に分かる範囲を確かめた (#419)。
+残りは実際の支援が無いと確かめられないので、決定 5 の 2 段目に着手するとき最初に確かめる。
+
+### 判定に使うフィールド
+
+閲覧者**本人のトークン**で、作者 (`User` / `Organization` はどちらも `Sponsorable`) に問い合わせる。
+
+- `viewerIsSponsoring` — 閲覧者がこの作者を支援しているか (真偽値)
+- `sponsorshipForViewerAsSponsor { tier { monthlyPriceInCents isOneTime } }` — 支援の中身。
+  金額の下限で分けたくなったときに使う
+
+作者のトークンで `isSponsoredBy(accountLogin:)` を引く手もあるが、作者がログイン済みで
+トークンを持っている必要があり、閲覧者の申告した login 名を信じることにもなるので採らない。
+
+### 確かめたこと
+
+`read:user` を持たない classic トークン (`gist`・`read:org`・`repo` などを持つ) でクエリを投げた。
+GitHub はスコープの検査をクエリの実行前にフィールド単位で行うので、該当するデータが無くても
+エラーの有無で要るスコープが分かる。
+
+- **`read:user` 無しで通った**: `viewerIsSponsoring`、`sponsorshipForViewerAsSponsor`、
+  `viewer.sponsorshipsAsSponsor` / `viewer.sponsoring`、`tier { monthlyPriceInCents isOneTime }`
+- **`read:user` が要る** (`INSUFFICIENT_SCOPES`): `Sponsorship` の `isActive`・
+  `isOneTimePayment`・`privacyLevel`・`createdAt`
+
+したがって、**支援が今も有効か (`isActive`) と、一回払いかどうか (`isOneTimePayment`) は
+`read:user` 無しでは読めない**。一回払いの支援を参加権に数えるかを決めるには、このスコープが要る。
+
+### まだ確かめていないこと
+
+- **`gist` だけのトークンで `viewerIsSponsoring` が通るか。** 試したトークンは `read:org` 等も
+  持っていたので、`gist` だけで足りるかは言えない
+- **支援しているときに true が返るか、とくに非公開の支援と一回払いの支援で。** 試した
+  アカウントは誰も支援しておらず、false しか見ていない。第三者の実装の報告に「スコープ無しの
+  トークンでは非公開・一回払いの支援者が非支援者と判定された。`read:user` を足して直した」と
+  いうものがあるが、GitHub の文書では裏付けられていない
+
+確かめるには、`gist` だけ・`gist` + `read:user` の 2 本の classic トークンと、作者への実際の
+支援 (公開・非公開・一回払い) が要る。結果によっては `OAUTH_SCOPE` に `read:user` を足し、
+要件 3.6 の明示 UI も直す (`apps/web/src/lib/github/oauth.ts`)。`read:user` はプロフィールの
+読み取りだけで、書き込みの権限は増えない。それでも非公開の支援を読めない場合は、
+「公開の支援だけを数える」と明示するか、この ADR の判定方法を見直す。
 
 ## 影響
 
