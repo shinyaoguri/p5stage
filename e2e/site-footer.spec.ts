@@ -1,12 +1,13 @@
 /**
  * サイト共通のフッターと、ソースの入手経路 (#287 / AGPL 13 条 / ADR 0022)。
  *
- * 確かめるのは 3 つ。
+ * 確かめるのは 4 つ。
  *
  * 1. 一覧・作品ページ・404 の**どこからでもソースへ辿れる** (13 条の義務の本体)
  * 2. 短いページでもフッターが**画面の下端**にある (本文の途中に浮かない)
  * 3. エディタにはフッターを載せず、**ログインしていなくても**左上のホームへ戻る
  *    リンクからトップのフッターへ辿れる (#306。アカウントメニューにはもう置かない)
+ * 4. どこからでも稼働状況のページ (ADR 0050) へ辿れる (#425)
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -15,6 +16,9 @@ import { login, openAccountMenu, openEditor } from "./helpers";
 
 /** ソースの置き場 (apps/web/src/lib/site/source.ts)。 */
 const SOURCE_URL = "https://github.com/shinyaoguri/p5stage";
+
+/** 稼働状況のページ (apps/web/src/lib/site/status.ts)。 */
+const STATUS_URL = "https://status.p5stage.org";
 
 /** フッターを持つページ (種は e2e/seed.sql)。 */
 const PAGES_WITH_FOOTER = [
@@ -38,6 +42,10 @@ test.describe("サイト共通のフッター", () => {
       await expect(
         footer.getByRole("link", { name: "ソースコード" })
       ).toHaveAttribute("href", SOURCE_URL);
+      // 障害に気付いたときに確かめに行ける (#425)。
+      await expect(
+        footer.getByRole("link", { name: "稼働状況" })
+      ).toHaveAttribute("href", STATUS_URL);
       // ライセンスの名前は載せない。入手経路はリポジトリで足りる (#317)。
       await expect(footer).not.toContainText("AGPL");
       // p5.js へのクレジットは載せない。並びの中で何のリンクか読み取れなかった。
