@@ -128,7 +128,7 @@ describe("送り主の宛先 (Worker → DO)", () => {
     expect(readViewerSender(viewerChannelUrl(null))).toBeNull();
   });
 
-  it("閲覧者の口の URL に付けたクエリでは名乗れない (パスが違う)", () => {
+  it("閲覧者用エンドポイントの URL に付けたクエリでは名乗れない (パスが違う)", () => {
     expect(
       readViewerSender(
         "https://p5stage.org/api/sketches/S/live?user=1&login=mallory"
@@ -387,7 +387,7 @@ describe("アバターの URL (safeAvatarUrl)", () => {
 });
 
 /**
- * 受け付けの設定の書き込み。持ち主の条件・墓石・`updated_at` を動かさないことは
+ * 受け付けの設定の書き込み。持ち主の条件・tombstone・`updated_at` を動かさないことは
  * SQL の中にある性質なので、実際のマイグレーションを当てた SQLite で確かめる
  * (`live-sketches.test.ts` と同じ作法)。
  */

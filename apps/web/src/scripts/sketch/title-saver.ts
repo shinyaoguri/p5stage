@@ -67,7 +67,7 @@ export class TitleSaver {
   /**
    * 「この名前は正本に載っている」ことを覚える。
    *
-   * 開いた直後と初回保存の直後に呼ぶ。読んだ名前をそのまま送り返す往復を
+   * 開いた直後と初回保存の直後に呼ぶ。読んだ名前をそのまま送り返すリクエストを
    * 省くため。
    */
   markSent(sketchId: string, title: string): void {

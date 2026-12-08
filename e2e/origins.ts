@@ -15,7 +15,7 @@ export const PREVIEW_PORT = 8791;
 /**
  * 偽 GitHub (`fake-github/server.ts`)。
  *
- * ログインと保存の通しを踏むには GitHub の往復が要り、それは Worker の中で起きる
+ * ログインと保存の通しを踏むには GitHub とのやり取りが要り、それは Worker の中で起きる
  * (ADR 0010 / 0013)。本体の `GITHUB_TEST_ORIGIN` をここへ向ける。
  */
 export const FAKE_GITHUB_PORT = 8792;

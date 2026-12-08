@@ -14,7 +14,7 @@ CREATE TABLE daily_stats (
   -- 直近 7 日に版が増えた作品の作者の数。
   active_authors_7d INTEGER NOT NULL,
   sketches INTEGER NOT NULL,
-  -- p5stage が持つ版の写しの数 (`gist_revisions`)。
+  -- p5stage が持つ版のコピーの数 (`gist_revisions`)。
   revisions INTEGER NOT NULL,
   -- アセットの実体の総量 (`blobs.size` の合計)。回収待ちを含む。
   blob_bytes INTEGER NOT NULL,

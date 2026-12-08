@@ -238,7 +238,7 @@ export type EntryDecision =
  * - 主催は誰の作品でも pick として置ける (自分の作品もピックになる)
  * - 保存前の作品は出せない (版が無いと「何を出したか」を残せない)
  *
- * 締切は見ない。締切後も受けて、締切後の印で示す (`isAfterDeadline`)。
+ * 締切は見ない。締切後も受けて、締切後の目印で示す (`isAfterDeadline`)。
  */
 export function canAddEntry(
   role: StudioRole | null,
@@ -284,7 +284,7 @@ export function canWithdraw(
 /**
  * 締切の後に出された作品か。締切ちょうどは間に合った扱い、締切なしは遅れようがない。
  *
- * 保存せずに読むたびに求める。締切を後から動かしても印が付け直される。
+ * 保存せずに読むたびに求める。締切を後から動かしても目印が付け直される。
  */
 export function isAfterDeadline(
   addedAt: number,

@@ -13,7 +13,7 @@ import { MotionUploader } from "../src/scripts/sketch/motion-uploader";
 const SKETCH_ID = "sketch-1";
 const REV1 = "c".repeat(40);
 const REV2 = "d".repeat(40);
-/** その保存が送った中身。撮影の口へそのまま渡る (#334)。 */
+/** その保存が送った中身。撮影の入口へそのまま渡る (#334)。 */
 const FILES = { "index.html": "<!doctype html>", "sketch.js": "// saved" };
 
 function webm(size = 32): Blob {
@@ -45,7 +45,7 @@ function setup(options: {
 }
 
 describe("MotionUploader", () => {
-  it("撮れた動画をその版の口へ、形式を名乗って送る", async () => {
+  it("撮れた動画をその版のエンドポイントへ、形式を名乗って送る", async () => {
     const { uploader, send } = setup({});
 
     await expect(uploader.onSaved(SKETCH_ID, REV1, FILES, true)).resolves.toBe(
@@ -58,8 +58,8 @@ describe("MotionUploader", () => {
     expect(new Headers(init.headers).get("Content-Type")).toBe("video/webm");
   });
 
-  it("撮影の口へ、その保存が送った中身を渡す (#334)", async () => {
-    // 撮るかどうか (最後に実行した中身と同じか) は撮影の口 (`PreviewHost.record`) が
+  it("撮影の入口へ、その保存が送った中身を渡す (#334)", async () => {
+    // 撮るかどうか (最後に実行した中身と同じか) は撮影の入口 (`PreviewHost.record`) が
     // 決める。ここは比べる相手を取り違えずに渡す。
     const { uploader, record } = setup({});
 

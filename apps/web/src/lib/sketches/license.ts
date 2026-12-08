@@ -302,8 +302,8 @@ export interface LicenseFileSubject {
  * 変わったリビジョンが積み上がらない (Gist は中身の変わらないファイルを差分に出さない)。
  * ライセンスを変えた経緯は Gist のリビジョンそのものが持つ。
  *
- * 作品のタイトルも書かない。タイトルは保存を挟まずに変えられるので、書くと Gist の写しが
- * 次の保存まで古いまま残る。作品は URL で指せば足りる。
+ * 作品のタイトルも書かない。タイトルは保存を挟まずに変えられるので、書くと Gist の
+ * `LICENSE` が次の保存まで古いタイトルのまま残る。作品は URL で指せば足りる。
  */
 export function licenseFileContent(
   subject: LicenseFileSubject,

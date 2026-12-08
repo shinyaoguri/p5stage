@@ -9,7 +9,7 @@
  * そのまま答えになる。作品ページ側が `thumbnail_revision` を見て URL を出すかどうかを
  * 決めており、ここは「あるものを配る」だけでよい。
  *
- * 動くサムネイル (#268 / ADR 0042) も同じ口から配る (`<revision>.mp4|.webm`)。
+ * 動くサムネイル (#268 / ADR 0042) も同じエンドポイントから配る (`<revision>.mp4|.webm`)。
  * `<video>` は範囲を指定して取りに来る (Safari は 206 に答えない配信を再生しない) ので、
  * 範囲の要求に答える。
  */
@@ -33,7 +33,7 @@ const SUFFIX = ".png";
  * 配信のヘッダ。アセット (`/a/`) と同じ作法で揃える。
  *
  * 中身は PNG と動画だけだが、`nosniff` と `Content-Security-Policy` は同じように
- * 重ねる。他者の中身を返す口はどれも同じ守りにしておく方が、抜けに気付きやすい。
+ * 重ねる。他者の中身を返すエンドポイントはどれも同じ守りにしておく方が、抜けに気付きやすい。
  */
 function deliveryHeaders(contentType: string, etag: string): Headers {
   return new Headers({
@@ -49,7 +49,7 @@ function deliveryHeaders(contentType: string, etag: string): Headers {
   });
 }
 
-/** 見つからない。中身を返す口なので理由は説明しない。 */
+/** 見つからない。中身を返すエンドポイントなので理由は説明しない。 */
 function notFound(): Response {
   return new Response(null, {
     status: 404,

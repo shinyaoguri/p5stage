@@ -11,7 +11,7 @@ import {
 
 describe("エディタのテーマ", () => {
   it("どのテーマでも背景は完全な透明", () => {
-    // これが崩れるとスケッチがエディタの面に隠れる (要件 3.1 の前提)。
+    // これが崩れるとスケッチがエディタの領域に隠れる (要件 3.1 の前提)。
     const all = [
       DEFAULT_THEME_DATA,
       ...Object.values(PALETTES).map(createThemeData),

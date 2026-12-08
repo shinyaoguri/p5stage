@@ -218,7 +218,7 @@ async function viewAsGuest(
   try {
     const page = await context.newPage();
     await page.goto(`/s/${sketchId}`);
-    // 正典 URL へ 302 で寄る (ADR 0011)。作者は偽 GitHub がログインさせた人。
+    // 正規 URL へ 302 で寄る (ADR 0011)。作者は偽 GitHub がログインさせた人。
     expect(new URL(page.url()).pathname).toBe(
       `/@${FAKE_VIEWER.login}/${sketchId}`
     );

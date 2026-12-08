@@ -5,10 +5,10 @@
  * D1 から出せる**利用の数字**だけを出す。リクエスト数・エラー・R2 の CONTENT
  * バケットの容量・請求は Cloudflare のダッシュボードで見る (ここで作り直さない)。
  *
- * デスクトップでは、ヘッダーの下の画面全体を Grid で 4 つの面に分け、ページを
+ * デスクトップでは、ヘッダーの下の画面全体を Grid で 4 つのパネルに分け、ページを
  * スクロールしないで全部見えるようにする。グラフはサーバで描くインライン SVG で、
- * クライアントの JS もグラフの描画ライブラリも使わない。生の数字は各面の
- * 「数値で見る」に畳んで残す。
+ * クライアントの JS もグラフの描画ライブラリも使わない。生の数字は各パネルの
+ * 「数値で見る」に折りたたんで残す。
  *
  * 管理者でない人と未ログインの人には 404 を返す。「ここに何かある」とは教えない。
  * 応答はエッジにも載せない (`no-store`)。ヘッダーからのリンクも置かない。
@@ -50,7 +50,7 @@ import {
 
 export const prerender = false;
 
-/** ユーザー別容量に並べる人数。入りきらない分は面の中でスクロールする。 */
+/** ユーザー別容量に並べる人数。入りきらない分はパネルの中でスクロールする。 */
 const STORAGE_LIMIT = 20;
 /** 推移に並べる日数。増分を 30 日分出すため、行は 1 日多く読む。 */
 const DAILY_DAYS = 30;
@@ -62,7 +62,7 @@ const COMPARE_DAYS = 7;
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
-/** スパークラインと棒グラフの viewBox。CSS で面いっぱいに伸ばす。 */
+/** スパークラインと棒グラフの viewBox。CSS でパネルいっぱいに伸ばす。 */
 const SPARK = { width: 120, height: 28 };
 const FACET = { width: 300, height: 100 };
 
@@ -103,7 +103,7 @@ function firstDayOfWindow(lastDay: string): string {
   );
 }
 
-/** スパークラインの線・面・最後の点。 */
+/** スパークラインの線・塗り・最後の点。 */
 function spark(pick: Pick) {
   const points = scalePoints(
     daily.slice(-DAILY_DAYS).map(pick),
@@ -142,7 +142,7 @@ const tiles = [
   },
   {
     key: "revisions",
-    label: "版の写し",
+    label: "版のコピー",
     value: overview.revisions,
     format: (value: number) => value.toLocaleString("ja-JP"),
     pick: ((row) => row.revisions) satisfies Pick,
@@ -164,7 +164,7 @@ const tiles = [
 
 const ARROWS = { up: "▲", down: "▼", flat: "―" } as const;
 
-/** 推移の面の 1 枚。棒は 1 日ごとの増分、線は水準そのもの。 */
+/** 推移パネルの 1 枚。棒は 1 日ごとの増分、線は水準そのもの。 */
 function facet(
   key: string,
   label: string,
@@ -218,7 +218,7 @@ function facet(
 const facets = [
   facet("new-users", "新規ユーザー / 日", "bar", (row) => row.users),
   facet("new-sketches", "新しい作品 / 日", "bar", (row) => row.sketches),
-  facet("saves", "保存 (版の写し) / 日", "bar", (row) => row.revisions),
+  facet("saves", "保存 (版のコピー) / 日", "bar", (row) => row.revisions),
   facet(
     "active",
     "アクティブな作者 (7 日)",
@@ -405,7 +405,7 @@ const LEGEND_STEPS = [0.15, 0.4, 0.65, 0.9];
                     作品
                   </th>
                   <th scope="col" class="num">
-                    版の写し
+                    版のコピー
                   </th>
                   <th scope="col" class="num">
                     アセット
@@ -440,7 +440,8 @@ const LEGEND_STEPS = [0.15, 0.4, 0.65, 0.9];
           保存の時間帯 (直近 {ACTIVITY_DAYS} 日・JST)
         </h2>
         <p class="note">
-          版の写しが増えた時刻を曜日 × 時で数えたもの。合計 {times.length} 件。
+          版のコピーが増えた時刻を曜日 × 時で数えたもの。合計 {times.length}{" "}
+          件。
         </p>
       </div>
       <div class="heatmap-wrap">
@@ -693,7 +694,7 @@ const LEGEND_STEPS = [0.15, 0.4, 0.65, 0.9];
     font-size: 0.75rem;
   }
 
-  /* ---- 面 ---- */
+  /* ---- パネル ---- */
 
   .panel {
     display: flex;
@@ -971,7 +972,7 @@ const LEGEND_STEPS = [0.15, 0.4, 0.65, 0.9];
     white-space: nowrap;
   }
 
-  /* 狭い画面では推移の面を 1 列にする (2 列だと見出しが折り返して潰れる)。 */
+  /* 狭い画面では推移パネルを 1 列にする (2 列だと見出しが折り返して潰れる)。 */
   @media (max-width: 40rem) {
     .facets {
       grid-template-columns: minmax(0, 1fr);
@@ -1057,7 +1058,7 @@ const LEGEND_STEPS = [0.15, 0.4, 0.65, 0.9];
       min-height: 0;
     }
 
-    /* 生の数字を開いたら、グラフの代わりに面の中で表を流す。 */
+    /* 生の数字を開いたら、グラフの代わりにパネルの中で表を流す。 */
     .raw[open] {
       flex: 1;
       min-height: 0;

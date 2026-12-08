@@ -1,9 +1,9 @@
 /**
  * ファイルタブ (要件 3.2 のマルチファイル編集の入口)。
  *
- * スケッチの上に重なる UI なので、面をできるだけ張らずに文字と枠線だけで見せる。
+ * スケッチの上に重なる UI なので、背景をできるだけ塗らずに文字と枠線だけで見せる。
  * 追加とリネームはタブの位置でそのまま入力させる (別のダイアログを開くと、
- * 透過エディタの上に不透明な面が乗って下のスケッチが隠れる)。
+ * 透過エディタの上に不透明な背景が乗って下のスケッチが隠れる)。
  *
  * 操作の可否判定は file-actions.ts の純関数に寄せてあり、ここは DOM と
  * 入力の取り回しだけを持つ。
@@ -70,7 +70,7 @@ export class FileTabs {
   render(fileNames: readonly string[], activeFile: string): void {
     this.#fileNames = [...fileNames];
     this.#activeFile = activeFile;
-    // 名前を変えている途中にそのファイルが消えたら入力も畳む。
+    // 名前を変えている途中にそのファイルが消えたら入力も閉じる。
     if (
       this.#editing?.kind === "rename" &&
       !this.#fileNames.includes(this.#editing.fileName)
@@ -245,7 +245,7 @@ export class FileTabs {
       this.#options.onError(error);
       return;
     }
-    // onSelect は呼び出し側から render を呼び戻すので、入力中の印を先に立てておく。
+    // onSelect は呼び出し側から render を呼び戻すので、入力中であることを先に記録する。
     // フォーカスはその再描画では当てず、最後の #draw() で当てる。
     this.#editing = { kind: "rename", fileName };
     // 名前を変えるファイルを開いておく (編集対象と表示のずれを作らない)。
@@ -276,7 +276,7 @@ export class FileTabs {
    * 入力を確定する。確定または取り消しで決着したら true。
    *
    * 名前が不正なとき、Enter は入力を残して直させ、フォーカスが外れたときは
-   * 取り消す (面が残り続けると下のスケッチを隠すため)。
+   * 取り消す (入力欄が残り続けると下のスケッチを隠すため)。
    */
   #commit(value: string, options: { viaBlur: boolean }): boolean {
     const editing = this.#editing;

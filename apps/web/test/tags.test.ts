@@ -25,7 +25,7 @@ describe("タグ 1 つの正規化", () => {
     expect(normalizeTag("  Generative  ")).toBe("generative");
   });
 
-  it("語の間の空白は - に畳む (URL に出る値なので落とさない)", () => {
+  it("語の間の空白は - にまとめる (URL に出る値なので落とさない)", () => {
     expect(normalizeTag("flow field")).toBe("flow-field");
     expect(normalizeTag("flow \t field")).toBe("flow-field");
   });
@@ -71,7 +71,7 @@ describe("タグ 1 つの正規化", () => {
 });
 
 describe("タグの並び", () => {
-  it("正規化した結果が同じものは 1 つに畳む (先に出た方を残す)", () => {
+  it("正規化した結果が同じものは 1 つにまとめる (先に出た方を残す)", () => {
     expect(parseTags(["Neon", "neon", "NEON"])).toEqual(["neon"]);
   });
 
@@ -122,7 +122,7 @@ describe("入力欄の読み書き", () => {
 });
 
 describe("URL の値", () => {
-  it("正典の形はそのまま返る", () => {
+  it("正規の形はそのまま返る", () => {
     expect(canonicalTag("neon")).toBe("neon");
   });
 

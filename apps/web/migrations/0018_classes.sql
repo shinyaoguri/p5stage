@@ -55,7 +55,7 @@ CREATE TABLE class_collections (
   position INTEGER NOT NULL,
   -- 締切。NULL は締切なし (例題だけを置くコレクションなど)。
   -- 締切後も提出は受ける。遅れたかどうかは提出時刻と比べて**読むたびに求める**ので、
-  -- 締切を後から動かしても印が正しく付け直される。
+  -- 締切を後から動かしても、遅れの判定が正しく付け直される。
   deadline_at INTEGER,
   -- 準備中。1 の間は教員にしか見えない (学生には存在ごと出さない)。
   draft INTEGER NOT NULL DEFAULT 0 CHECK (draft IN (0, 1)),

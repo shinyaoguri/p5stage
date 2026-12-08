@@ -3,7 +3,7 @@
  *
  * ここで作る文字列は**スケッチ文書の中で**動く。ランナーとスケッチはどちらも
  * preview オリジンなので (ADR 0007)、両者の postMessage は同一オリジン間の通信になる。
- * 本体まで届けるのはランナーの仕事で、ブリッジは親 (= ランナー) までしか知らない。
+ * 本体まで届けるのはランナーの役目で、ブリッジは親 (= ランナー) までしか知らない。
  */
 
 /**
@@ -91,7 +91,7 @@ export function consoleBridgeScript(runnerOrigin: string): string {
  *
  * 振り替え先は 2 種類ある — スケッチ内のテキストファイル (blob URL) と、
  * アセット (配信オリジンの URL — ADR 0014)。どちらも「絶対 URL → 実行時 URL」の
- * 1 つの表に畳んであるので、ここでは区別しない。
+ * 1 つの表にまとめてあるので、ここでは区別しない。
  *
  * **fetch と XHR だけでは足りない。** p5 1.x の `loadImage` は、GIF を見分けるために
  * 一度 `fetch(path)` した後、GIF でなければ `img.src = path` に**元のパスをそのまま**
@@ -190,7 +190,7 @@ export function fileLoaderBridgeScript(
   patchUrlProperty(window.HTMLMediaElement && HTMLMediaElement.prototype, "src");
   patchUrlProperty(window.HTMLSourceElement && HTMLSourceElement.prototype, "src");
 
-  // 属性で書く道 (createImg 相当・独自ローダ)。src / href だけを見る。
+  // 属性で書く経路 (createImg 相当・独自ローダ)。src / href だけを見る。
   var nativeSetAttribute = Element.prototype.setAttribute;
   Element.prototype.setAttribute = function (name, value) {
     if (typeof name === "string") {
@@ -207,16 +207,16 @@ export function fileLoaderBridgeScript(
 }
 
 /**
- * キーボードの近道を親 (ランナー) へ中継する (操作モード — #178 / ADR 0031)。
+ * キーボードショートカットを親 (ランナー) へ中継する (操作モード — #178 / ADR 0031)。
  *
  * 操作モードの間はフォーカスがスケッチの文書にあり、本体にもランナーにも keydown は
- * 届かない。拾うのは **⌘/Ctrl + `\` (戻る)・⌘/Ctrl + Shift + `\` (分割表示の切り替え —
+ * 届かない。中継するのは **⌘/Ctrl + `\` (戻る)・⌘/Ctrl + Shift + `\` (分割表示の切り替え —
  * ADR 0032)・⌘/Ctrl + Enter (実行) の 3 つだけ**で、それ以外のキーはすべてそのまま
  * スケッチへ届く。分割表示ではプレビューを何も覆わないので、スケッチをクリックした後は
  * フォーカスがここにあることが多い。
  *
  * スケッチのコードより先に走るよう `<head>` の先頭に差し込み、`window` の捕捉段で
- * 聞く。拾ったものは既定の動作を止め、スケッチの他のリスナにも渡さない (本体の操作で
+ * 聞く。中継するキーは既定の動作を止め、スケッチの他のリスナにも渡さない (本体の操作で
  * あって、スケッチへの入力ではない)。
  *
  * 判定の規則は `@p5stage/shared` の `shortcutAction` と同じものを ES5 で書き写して

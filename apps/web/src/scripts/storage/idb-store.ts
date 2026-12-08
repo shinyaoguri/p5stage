@@ -33,7 +33,7 @@ function getDatabase(): Promise<IDBPDatabase> {
         }
       },
     });
-    // 失敗した Promise を握り続けると、以降の読み書きが同じ失敗を再利用して
+    // 失敗した Promise を保持し続けると、以降の読み書きが同じ失敗を再利用して
     // 永久に回復しない。捨てて次回やり直せるようにする (canvastage の知見)。
     dbPromise.catch(() => {
       dbPromise = null;

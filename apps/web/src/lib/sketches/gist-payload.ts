@@ -20,7 +20,7 @@ export type GistFilePayload = Readonly<
   Record<string, { content: string } | null>
 >;
 
-/** description に付ける印。付ける側と剥がす側で形がずれないよう 1 か所に置く。 */
+/** description に付ける目印。付ける側と剥がす側で形がずれないよう 1 か所に置く。 */
 const DESCRIPTION_SUFFIX = " — p5stage";
 
 /**
@@ -37,7 +37,7 @@ export function gistDescription(title: string): string {
 /**
  * description から作品名を復元する (取り込み — Phase 2-6)。
  *
- * 自分が付けた印だけを剥がす。それ以外の description は**そのまま作品名にする** —
+ * 自分が付けた目印だけを剥がす。それ以外の description は**そのまま作品名にする** —
  * 他所で作られた Gist に p5stage の書式を期待しても仕方がないし、書いた本人には
  * その文字列が作品名として最も近い。
  *
@@ -84,7 +84,7 @@ export function titleFileName(title: string): string {
 }
 
 /**
- * タイトルファイルの中身。1 行目の印 (`TITLE_FILE_MARKER`) で p5stage のものと見分ける。
+ * タイトルファイルの中身。1 行目の目印 (`TITLE_FILE_MARKER`) で p5stage のものと見分ける。
  *
  * 作品の URL は書かない。限定公開の作品の URL を GitHub 上で辿れるようにしないため
  * (`LICENSE` が公開の作品にだけ URL を書くのと同じ理由)。
@@ -151,7 +151,7 @@ export interface BuildGistFilesOptions {
  *
  * タイトルファイル (#303 / ADR 0046) は保存のたびに書き、作品名が変わっていれば
  * 古いものを消す。**作者のファイルに同じ名前があれば書かない** — 取り込んだ Gist に
- * 印の無い `!<作品名>.md` があったとき、作者のファイルを上書きしないため。
+ * 目印の無い `!<作品名>.md` があったとき、作者のファイルを上書きしないため。
  */
 export function buildGistFiles(
   files: SketchFiles,
@@ -184,7 +184,7 @@ export function buildGistFiles(
  *
  * `taken` は作者のファイルなど、Gist に今ある (または同じ要求で書く) タイトルファイル
  * 以外の名前。**今の作品名のファイル名がそこにあれば書かない** — 取り込んだ Gist に
- * 印の無い `!<作品名>.md` があったとき、作者のファイルを上書きしないため。
+ * 目印の無い `!<作品名>.md` があったとき、作者のファイルを上書きしないため。
  * `previousTitleFiles` (`GistContent.titleFiles`) のうち今の名前でないものは `null` で消す。
  */
 function titleFileEntries(
@@ -206,7 +206,7 @@ function titleFileEntries(
 /**
  * 作品名だけを変えたときに送るファイル (#303)。作者のファイルには触れない。
  *
- * 保存 (`buildGistFiles`) を待たずに見出しを新しい名前にするための口
+ * 保存 (`buildGistFiles`) を待たずに見出しを新しい名前にするためのエンドポイント
  * (`api/sketches/[id]/gist-title.ts`) が使う。PATCH は送らなかったファイルを残すので、
  * 送るのはタイトルファイルの分だけで足りる。中身を読めなかった作者のファイル
  * (`truncated`) とも名前を重ねない。

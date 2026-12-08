@@ -2,12 +2,12 @@
 /**
  * 活動 (ユーザーページ)。過去 12 か月を月ごとの列に並べ、その月に最初に保存した
  * 作品 (新作) をサムネイルで下から積み、その上に、その月に手を入れた前の作品を
- * 控えめな絵で添える (#322 / #388)。
+ * 控えめなサムネイルで添える (#322 / #388)。
  *
- * 列は棒グラフと同じ読み方ができる: 高いほどその月に多く作った・直した。1 列に絵で
- * 出すのは `TIMELINE_VISIBLE_WORKS` 枚までで (新作が優先)、超えた分は「+n」。JS は
- * 使わない — 絵は作品へのリンクで、`title` がホバーで作品名を言う。振り分けは
- * `lib/users/activity.ts`。
+ * 列は棒グラフと同じ読み方ができる: 高いほどその月に多く作った・直した。1 列に
+ * サムネイルで出すのは `TIMELINE_VISIBLE_WORKS` 枚までで (新作が優先)、超えた分は
+ * 「+n」。JS は使わない — サムネイルは作品へのリンクで、`title` がホバーで作品名を
+ * 言う。振り分けは `lib/users/activity.ts`。
  */
 import type { SketchCard } from "../lib/sketches/card";
 import {
@@ -27,7 +27,7 @@ interface Slot {
 }
 
 /**
- * 列ごとの枠。下から積むので、絵の無い枠を上に詰めて高さを全列で揃える。
+ * 列ごとの枠。下から積むので、作品の入らない枠を上に詰めて高さを全列で揃える。
  * 根元から新作 (新しい順)、その上に手を入れた作品 (新しい順) を積む。
  */
 const slotsOf = (
@@ -107,7 +107,7 @@ const describe = (
                     <span
                       class:list={[
                         "slot",
-                        // 作品の無い月は根元に薄い印だけを置く。
+                        // 作品の無い月は根元に薄い目印だけを置く。
                         {
                           empty:
                             count === 0 &&
@@ -174,7 +174,7 @@ const describe = (
     overflow-x: auto;
   }
 
-  /* 列の幅に上限を置く。広い画面で絵を大きくすると、作品の少ない人ほど空の
+  /* 列の幅に上限を置く。広い画面でサムネイルを大きくすると、作品の少ない人ほど空の
      年表が縦に間延びする。余った幅は列の間に配る。 */
   .timeline {
     --column-min: 1.75rem;
@@ -219,7 +219,8 @@ const describe = (
 
   .work {
     overflow: hidden;
-    /* 絵の無い作品は一覧のカードと同じ地の色 (SketchGrid.astro の .thumb)。 */
+    /* サムネイルの無い作品は一覧のカードと同じ地の色
+       (SketchGrid.astro の .thumb)。 */
     background: color-mix(in srgb, var(--muted) 12%, transparent);
     outline-offset: 1px;
   }

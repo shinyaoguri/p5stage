@@ -47,13 +47,14 @@ describe("作者の宛先", () => {
     expect(isAuthorChannelRequest(AUTHOR_CHANNEL_URL)).toBe(true);
   });
 
-  it("閲覧者の口のパスは作者にならない (外から来た URL では名乗れない)", () => {
+  it("閲覧者用エンドポイントのパスは作者にならない (外から来た URL では名乗れない)", () => {
     expect(
       isAuthorChannelRequest(
         "https://p5stage.org/api/sketches/E2EPublicSketch0/live"
       )
     ).toBe(false);
-    // 作者の口そのもののパスも、DO の宛先とは違う。書き換えずに渡すと作者にならない。
+    // 作者用エンドポイントそのもののパスも、DO の宛先とは違う。書き換えずに渡すと
+    // 作者にならない。
     expect(
       isAuthorChannelRequest(
         "https://p5stage.org/api/sketches/E2EPublicSketch0/live/author"
@@ -187,7 +188,7 @@ describe("ライブにできる作品", () => {
     expect(canBroadcast(subject())).toBe(true);
   });
 
-  it("限定公開はライブにならない (一覧に出さないものには印も立てない)", () => {
+  it("限定公開はライブにならない (一覧に出さないものにはフラグも立てない)", () => {
     expect(canBroadcast(subject({ visibility: "unlisted" }))).toBe(false);
   });
 
@@ -201,11 +202,11 @@ describe("ライブにできる作品", () => {
 });
 
 describe("ライブの印を出すか (showsLiveMark)", () => {
-  it("印が立っている公開作品に出す", () => {
+  it("フラグが立っている公開作品に出す", () => {
     expect(showsLiveMark(subject({ liveSince: 1_800_000_000_000 }))).toBe(true);
   });
 
-  it("印が立っていなければ出さない", () => {
+  it("フラグが立っていなければ出さない", () => {
     expect(showsLiveMark(subject())).toBe(false);
   });
 
@@ -213,7 +214,7 @@ describe("ライブの印を出すか (showsLiveMark)", () => {
     expect(showsLiveMark(subject({ liveSince: 0 }))).toBe(true);
   });
 
-  it("印が残っていても、限定公開・未保存・凍結の作品には出さない", () => {
+  it("フラグが残っていても、限定公開・未保存・凍結の作品には出さない", () => {
     // 立てる側が条件を持っているので本来は起きない。出す側でも同じ条件を見る。
     for (const overrides of [
       { visibility: "unlisted" as const },
@@ -271,7 +272,7 @@ describe("D1 への次の一手", () => {
     ["限定公開", { visibility: "unlisted" as const }],
     ["凍結", { gistDeletedAt: 1 }],
   ])(
-    "%s へ変わった作品に立ったままの印は、作者がいても倒す",
+    "%s へ変わった作品に立ったままのフラグは、作者がいても倒す",
     (_label, overrides) => {
       expect(
         planLiveSince(subject({ ...overrides, liveSince: 1 }), true)
@@ -344,7 +345,7 @@ function row(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   };
 }
 
-describe("印の読み書き (syncLiveSince)", () => {
+describe("フラグの読み書き (syncLiveSince)", () => {
   const NOW = 1_700_000_000_000;
 
   /** 突き合わせた後にライブ中か。 */
@@ -384,7 +385,7 @@ describe("印の読み書き (syncLiveSince)", () => {
     expect(db.writes[0]).toContain("live_since = NULL");
   });
 
-  it("墓石に残った印も倒す (読むときに削除で絞らない)", async () => {
+  it("tombstone に残ったフラグも倒す (読むときに削除で絞らない)", async () => {
     const db = new FakeD1(
       row({ gist_deleted_at: NOW - 10, live_since: NOW - 1 })
     );

@@ -1,8 +1,8 @@
 /**
- * 閲覧数を D1 へ畳む書き込み (#201 / ADR 0033 の決定 4・6)。
+ * 閲覧数を D1 へ集計する書き込み (#201 / ADR 0033 の決定 4・6)。
  *
- * 約束は 3 つ — **同じ日を何度畳んでも数が二重にならない**こと、消えた作品・知らない
- * 作品 ID の分で畳み全体を落とさないこと、数は作者にしか読めないこと。どれも SQL の
+ * 約束は 3 つ — **同じ日を何度集計しても数が二重にならない**こと、消えた作品・知らない
+ * 作品 ID の分で集計全体を落とさないこと、数は作者にしか読めないこと。どれも SQL の
  * 中にある性質なので、Node 同梱の SQLite (`node:sqlite`) に実際のマイグレーション
  * (0020) を当てて、本物の文を流して確かめる。D1 も SQLite で、ここで使う機能
  * (`ON CONFLICT`・`json_each`・`->>`・STRICT) は同じ。
@@ -113,7 +113,7 @@ describe("foldDailyViews", () => {
     expect(total(B)).toBe(1);
   });
 
-  it("同じ日を 2 回畳んでも、数は二重にならない", async () => {
+  it("同じ日を 2 回集計しても、数は二重にならない", async () => {
     await foldDailyViews(db, "2026-12-03", [{ id: A, views: 3 }]);
     await foldDailyViews(db, "2026-12-03", [{ id: A, views: 3 }]);
 
@@ -123,9 +123,9 @@ describe("foldDailyViews", () => {
     expect(total(A)).toBe(3);
   });
 
-  it("畳み直して数が変わったら、足さずに置き換える", async () => {
+  it("集計し直して数が変わったら、足さずに置き換える", async () => {
     await foldDailyViews(db, "2026-12-03", [{ id: A, views: 3 }]);
-    // 遅れて現れた点を拾った。
+    // 遅れて現れた点を取り込んだ。
     await foldDailyViews(db, "2026-12-03", [{ id: A, views: 5 }]);
 
     expect(total(A)).toBe(5);
@@ -151,7 +151,7 @@ describe("foldDailyViews", () => {
     ]);
   });
 
-  it("削除された作品 (墓石) には書かない", async () => {
+  it("削除された作品 (tombstone) には書かない", async () => {
     await foldDailyViews(db, "2026-12-03", [{ id: GONE, views: 4 }]);
 
     expect(dailyRows()).toEqual([]);
@@ -163,7 +163,7 @@ describe("foldDailyViews", () => {
     expect(dailyRows()).toEqual([]);
   });
 
-  it("1 回の batch に収まらない数でも、全部畳む", async () => {
+  it("1 回の batch に収まらない数でも、全部集計する", async () => {
     const ids = Array.from(
       { length: 1200 },
       (_, index) => `S${String(index).padStart(15, "0")}`

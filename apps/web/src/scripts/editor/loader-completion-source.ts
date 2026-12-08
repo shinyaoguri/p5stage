@@ -24,7 +24,7 @@ import { monaco } from "./monaco";
 
 /**
  * @param projectFor そのモデルが属する作品の今の姿。属していなければ null。
- *   **候補を出すたびに訊く** (写しを持たない) ので、アセットの追加・削除も
+ *   **候補を出すたびに訊く** (コピーを持たない) ので、アセットの追加・削除も
  *   ファイルの追加・改名も、次に候補を出すときにはもう映っている
  */
 export function loaderCompletionSource(

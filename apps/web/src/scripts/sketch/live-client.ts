@@ -2,7 +2,7 @@
  * 作品ページの同期購読 (Phase 4-2 / ADR 0017)。
  *
  * 受け取るのは**リビジョン SHA だけ**。中身をどう取って画面へ流すかは持たない
- * (それは `sketch-view.ts` の仕事) — ここが持つのは「いつ・どの版へ切り替えるべきか」
+ * (それは `sketch-view.ts` の役目) — ここが持つのは「いつ・どの版へ切り替えるべきか」
  * と、接続を保ち続ける段取り。
  *
  * サーバ側は Durable Object で、hibernate から戻るたびに記憶を失う。つまり
@@ -78,7 +78,7 @@ export interface LiveClientOptions {
   /** 今画面に出ている版。ここから進んだ通知だけが意味を持つ。 */
   readonly revision: string | null;
   /**
-   * 版を切り替える。**成功したときだけ resolve する**こと — 失敗を握って
+   * 版を切り替える。**成功したときだけ resolve する**こと — 失敗を捕捉して
    * resolve すると、切り替えられていない版を「出した」と記録してしまい、
    * 次の通知まで画面が古いまま止まる。
    */
@@ -109,7 +109,7 @@ export class LiveClient {
   #attempt = 0;
   #reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   #pingTimer: ReturnType<typeof setInterval> | null = null;
-  /** 自分から畳んだ。以降は繋ぎ直さない。 */
+  /** 自分から閉じた。以降は繋ぎ直さない。 */
   #stopped = false;
   /** 切り替えの最中。着地するまで次を走らせない。 */
   #applying = false;
@@ -156,7 +156,7 @@ export class LiveClient {
       this.#attempt = 0;
       this.#emit("live");
       this.#startPing();
-      // 繋がっていない間に進んだ版を拾う。**知らせは取りこぼしても、ここで回復する**。
+      // 繋がっていない間に進んだ版を取る。**知らせは取りこぼしても、ここで回復する**。
       void this.#catchUp();
     });
 

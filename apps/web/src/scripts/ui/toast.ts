@@ -2,7 +2,7 @@
  * 一過性の知らせ (#41 の 5)。
  *
  * 移植元は canvastage の `showToast()` (`src/toast.ts`)。画面右上に短く出して
- * 自分で消える面で、**出来事の報告だけ**を載せる。
+ * 自分で消える通知で、**出来事の報告だけ**を載せる。
  *
  * 載せるものと載せないものの線引きは「消えても状態が分からなくならないか」。
  *
@@ -19,7 +19,7 @@ import "../../styles/toast.css";
 
 export type ToastType = "info" | "success" | "error";
 
-/** 同時に出す上限。溢れたら古い方から畳む。 */
+/** 同時に出す上限。溢れたら古い方から閉じる。 */
 const MAX_VISIBLE = 3;
 
 /**
@@ -48,7 +48,7 @@ const EXIT_MS = 300;
 /**
  * 知らせに添える操作 (#289)。
  *
- * 「今できること」への近道で、押すと知らせは畳む。**押さなくても済む誘いだけ**に使う
+ * 「今できること」への導線で、押すと通知は閉じる。**押さなくても済む誘いだけ**に使う
  * (未指定のライセンスを選ぶ促しなど)。知らせは消えるので、そこにしか無い操作を置かない。
  */
 export interface ToastAction {
@@ -75,7 +75,7 @@ interface LiveToast {
 
 let container: HTMLElement | null = null;
 
-/** 出ている知らせ。古い順に並ぶ (溢れたときに畳む順序でもある)。 */
+/** 出ている知らせ。古い順に並ぶ (溢れたときに閉じる順序でもある)。 */
 const live: LiveToast[] = [];
 
 function toastContainer(): HTMLElement {
@@ -160,7 +160,7 @@ export function showToast(
   live.push(toast);
   schedule(toast);
 
-  // 溢れた分は古い方から畳む。畳んでいる最中のものは `live` から外れているので、
+  // 溢れた分は古い方から閉じる。閉じている最中のものは `live` から外れているので、
   // 消える動きが終わるのを待たずに数え直せる。触れている操作の知らせは飛ばす。
   while (live.length > MAX_VISIBLE) {
     const oldest = live.find((toast) => !isHeld(toast));

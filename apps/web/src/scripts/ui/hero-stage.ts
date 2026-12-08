@@ -51,7 +51,7 @@ export function startHeroStage(
     if (playing) return;
     playing = true;
     // **ホストは持ち続ける。** 止めるたびに iframe を捨てると、戻ってくるたびに
-    // ランナーとの握手からやり直しになる。
+    // ランナーとのハンドシェイクからやり直しになる。
     host ??= new PreviewHost(stage, {
       previewOrigin: options.previewOrigin,
       onRendered: () => {

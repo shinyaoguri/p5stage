@@ -2,7 +2,7 @@
  * 偽 GitHub がログインさせる利用者 (Phase 2-7)。
  *
  * サーバ (`server.ts`) とテスト (`flow.spec.ts`) の両方が見る。作者名は作品ページの
- * 正典 URL (`/@<login>/<id>`) に出るので、片方だけ変えると通しが静かにずれる。
+ * 正規 URL (`/@<login>/<id>`) に出るので、片方だけ変えると通しが静かにずれる。
  *
  * `e2e/seed.sql` が置く作者 (424242 / e2e-author) とは**別人**にする。種の作品が
  * 他人のものとして扱われることが、所有者の確認が効いていることの確認にもなる。
@@ -30,7 +30,7 @@ export const FAKE_VIEWER = {
  *
  * 偽 GitHub は認可画面への要求に付いた cookie (`FAKE_LOGIN_COOKIE`) でこの人を選ぶ。
  * 本物の「GitHub 側で誰がログインしているか」に当たる。**Gist は持たない** —
- * Gist の口はこの人のトークンを断る。
+ * Gist の API はこの人のトークンを断る。
  */
 export const FAKE_SECOND_VIEWER = {
   id: 20250813,
@@ -160,7 +160,7 @@ export const FOREIGN_ASSET_GIST_ID = "e2e10000000000000000000000000008";
  *
  * 中身は `seed-content-assets.json` — **所有者が誰もいない実体** (dot.png の
  * sha256) を `assets.json` が指している。p5stage 側の作品は `e2e-user` のもの
- * なので、配信の再検証がこれを拾うと所有の検査に引っかかる。
+ * なので、配信の再検証がこれを取得すると所有の検査に引っかかる。
  *
  * 偽 GitHub 側の持ち主も `e2e-user` にする。**自分の Gist を自分で書き換えた**
  * のがこの Issue の状況で、他人の Gist の話ではない。

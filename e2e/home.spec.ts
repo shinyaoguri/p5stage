@@ -165,7 +165,7 @@ test.describe("ヒーローの見本スケッチ", () => {
       "allow-scripts allow-same-origin"
     );
 
-    // ランナーとの往復が通り、スケッチが canvas を描いて、描き続けている。
+    // ランナーとのハンドシェイクが通り、スケッチが canvas を描いて、描き続けている。
     await expect(heroStage(page)).toHaveAttribute("data-state", "running");
     expect(await isLooping(await sketchFrame(page))).toBe(true);
   });
@@ -228,7 +228,7 @@ test.describe("ヒーローの見本スケッチ", () => {
       await page.goto("/");
       await expect(heroStage(page)).toHaveAttribute("data-state", "running");
 
-      // 絵は出るが、描き続けない。
+      // 描画は出るが、描き続けない。
       expect(await isLooping(await sketchFrame(page))).toBe(false);
     });
   });
@@ -256,7 +256,7 @@ test.describe("ヒーローの見本スケッチ", () => {
 });
 
 test.describe("トップページの配り方", () => {
-  test("共有キャッシュに載せ、正典 URL を申告する", async ({ page }) => {
+  test("共有キャッシュに載せ、正規 URL を申告する", async ({ page }) => {
     const response = await page.goto("/");
 
     expect(response?.headers()["cache-control"]).toBe(

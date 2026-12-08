@@ -32,5 +32,5 @@ CREATE TABLE sessions (
 
 -- 期限切れの掃除で使う。
 CREATE INDEX sessions_expires_at ON sessions (expires_at);
--- ログアウト時に同じユーザーの他セッションを畳めるようにする。
+-- ログアウト時に同じユーザーの他セッションをまとめて消せるようにする。
 CREATE INDEX sessions_user_id ON sessions (user_id);

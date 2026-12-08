@@ -22,11 +22,11 @@ import {
 } from "./reactions";
 
 /**
- * 生存確認の往復。
+ * 生存確認の ping / pong。
  *
  * この 2 つは Durable Object の `setWebSocketAutoResponse` に登録するので、
  * **DO を起こさずに返る** (wall-clock を消費しないので duration 課金も無い —
- * ADR 0017)。中間プロキシがアイドル接続を切る環境で、再接続の往復より安く保つ。
+ * ADR 0017)。中間プロキシがアイドル接続を切る環境で、再接続のラウンドトリップより安く保つ。
  */
 export const LIVE_PING = "ping";
 export const LIVE_PONG = "pong";
@@ -80,7 +80,8 @@ export function revisionNotice(revision: string): string {
 }
 
 /**
- * 作品がいまライブ中か (#205 / ADR 0037)。閲覧側は作品ページの「ライブ」の印を出し入れする。
+ * 作品がいまライブ中か (#205 / ADR 0037)。閲覧側は作品ページの「ライブ」の表示を
+ * 出し入れする。
  *
  * 送るのは閲覧者が繋いだとき (その時点の姿) と、作者の出入りを突き合わせたとき。
  * 作品ページの HTML は共有キャッシュに載っていて最大 60 秒古く、開いたままのページは
@@ -196,7 +197,7 @@ export type LiveMessage =
  *
  * 送り主は自分たちのサーバだが、**受けた値はそのまま次の要求の URL に入る**ので
  * 形を確かめる。`isRevisionSha` は作品ページの `?rev=` と同じ足切りで、ここを
- * 通さないと `/api/sketches/<id>/revisions/<なんでも>` を組ませる口になる。
+ * 通さないと `/api/sketches/<id>/revisions/<なんでも>` を組ませる抜け道になる。
  */
 export function parseLiveMessage(data: unknown): LiveMessage | null {
   if (typeof data !== "string") return null;

@@ -9,7 +9,7 @@
 // 突き合わせ、後から入りそうな方の auto-merge を外して止める。
 //
 // 止めるのは重なった PR だけ。番号に関係しない PR には何もしない。重なりを見つけても
-// 終了コードは 0 (検知と処置が仕事で、main のワークフローを赤くする理由ではない)。
+// 終了コードは 0 (検知と処置が役目で、main のワークフローを赤くする理由ではない)。
 // API の失敗は非 0 で落とす。
 //
 // 使い方 (numbering-guard ワークフローから、main のチェックアウトの上で):
@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 
 import { findDuplicates, NUMBERED, TARGETS } from "./check-numbering.mjs";
 
-/** コメントの印。head SHA ごとに 1 度だけ書く (main が進むたびに同じ指摘を重ねない)。 */
+/** コメントのマーカー。head SHA ごとに 1 度だけ書く (main が進むたびに同じ指摘を重ねない)。 */
 export const MARKER_PREFIX = "<!-- numbering-guard:";
 
 /** PR の変更で、そのパスが足される状態 (renamed / copied は新しい名前が足される)。 */
@@ -86,7 +86,7 @@ export function findConflicts(mainNames, prFiles) {
 /**
  * PR に書くコメントの本文。
  * @param {Conflict[]} conflicts
- * @param {string} headSha PR の head SHA (印に入れる)
+ * @param {string} headSha PR の head SHA (マーカーに入れる)
  * @param {boolean} autoMergeDisabled auto-merge を外したか
  */
 export function formatComment(conflicts, headSha, autoMergeDisabled) {

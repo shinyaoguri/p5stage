@@ -181,7 +181,7 @@ describe("describeConflicts", () => {
 });
 
 describe("parseListeners", () => {
-  it("プロセスごとに、待ち受けているポートを拾う", () => {
+  it("プロセスごとに、待ち受けているポートを取得する", () => {
     const output = [
       "p4961",
       "cnode",
@@ -219,7 +219,7 @@ describe("parseListeners", () => {
     ]);
   });
 
-  it("同じポートを別々のプロセスが持っていたら、両方を拾う", () => {
+  it("同じポートを別々のプロセスが持っていたら、両方を取得する", () => {
     // IPv4 側と IPv6 側を別のプロセスが取っている形。片方だけ他人でも気付きたい。
     const output = [
       "p1",
@@ -238,7 +238,7 @@ describe("parseListeners", () => {
     ]);
   });
 
-  it("見ていないポートは拾わない", () => {
+  it("見ていないポートは取得しない", () => {
     const output = ["p1", "cnode", "f3", "n*:18790", "f4", "n*:879", ""].join(
       "\n"
     );
@@ -246,13 +246,13 @@ describe("parseListeners", () => {
     expect(parseListeners(output, [8790])).toEqual([]);
   });
 
-  it("誰も待っていなければ (出力が空なら) 何も拾わない", () => {
+  it("誰も待っていなければ (出力が空なら) 何も取得しない", () => {
     expect(parseListeners("", [8790])).toEqual([]);
   });
 });
 
 describe("parseCwds", () => {
-  it("pid ごとの cwd を拾う", () => {
+  it("pid ごとの cwd を取得する", () => {
     const output = [
       "p4961",
       "fcwd",

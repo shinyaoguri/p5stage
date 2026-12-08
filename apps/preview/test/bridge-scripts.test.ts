@@ -204,7 +204,7 @@ describe("fileLoaderBridgeScript (実行)", () => {
 });
 
 /**
- * 近道の中継 (#178 / ADR 0031) を、注入するスクリプトをそのまま走らせて確かめる。
+ * ショートカットの中継 (#178 / ADR 0031) を、注入するスクリプトをそのまま走らせて確かめる。
  *
  * 判定の規則は `@p5stage/shared` の `shortcutAction` を文字列の中へ書き写したもの。
  * **同じ表**で見て、片方だけ直ることを防ぐ。
@@ -255,7 +255,7 @@ describe("shortcutBridgeScript (実行)", () => {
       });
 
       if (expected === null) {
-        // 近道でないキーはそのままスケッチへ届く。
+        // ショートカットでないキーはそのままスケッチへ届く。
         expect(posted).toEqual([]);
         expect(prevented).toBe(false);
         expect(stopped).toBe(false);

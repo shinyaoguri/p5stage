@@ -32,7 +32,7 @@ describe("scrubTimeline", () => {
   });
 
   it("最新の版が右端に来ないなら出さない", () => {
-    // 埋め直しで、今の版より後に写した旧版が先頭に並んだ。
+    // 埋め直しで、今の版より後にコピーした旧版が先頭に並んだ。
     expect(scrubTimeline([entry(A, 3), entry(C, 2), entry(B, 1)], C)).toBe(
       null
     );
@@ -48,7 +48,7 @@ describe("scrubTimeline", () => {
     expect(scrubTimeline([], C)).toBe(null);
   });
 
-  it("同じ版が重なっていても 1 つに畳む", () => {
+  it("同じ版が重なっていても 1 つにまとめる", () => {
     const timeline = scrubTimeline([entry(C, 3), entry(A, 1), entry(A, 1)], C);
     expect(timeline?.map((item) => item.revision)).toEqual([A, C]);
   });
@@ -79,7 +79,7 @@ describe("scrubUrl", () => {
     expect(scrubUrl(`${PAGE}?rev=${B}`, A, C)).toBe(`${PAGE}?rev=${A}`);
   });
 
-  it("最新はクエリの無い正典 URL に戻す", () => {
+  it("最新はクエリの無い正規 URL に戻す", () => {
     expect(scrubUrl(`${PAGE}?rev=${A}`, C, C)).toBe(PAGE);
   });
 

@@ -32,7 +32,7 @@ function writeViewed(sketchId: string, day: string): void {
   try {
     window.sessionStorage.setItem(viewedStorageKey(sketchId), day);
   } catch {
-    // 残せないだけ。再読み込みでもう 1 回送るが、サーバ側の重複の除去が畳む。
+    // 残せないだけ。再読み込みでもう 1 回送るが、サーバ側の重複の除去で 1 件にまとまる。
   }
 }
 
@@ -44,7 +44,7 @@ function writeViewed(sketchId: string, day: string): void {
  */
 export function startViewBeacon(sketchId: string): ViewDwell | null {
   if (sketchId === "") return null;
-  // 同じタブでの再読み込みを数えない。別のタブ・別のブラウザの分はサーバが畳む。
+  // 同じタブでの再読み込みを数えない。別のタブ・別のブラウザの分はサーバがまとめる。
   if (alreadyViewed(readViewed(sketchId), viewDayKey(Date.now()))) return null;
 
   const dwell = new ViewDwell({

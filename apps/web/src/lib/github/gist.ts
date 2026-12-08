@@ -76,15 +76,15 @@ export interface GistContent extends GistRevision {
   /**
    * `LICENSE` ファイルの中身 (#289 / ADR 0044)。無ければ null。
    *
-   * **`files` には入れない。** `LICENSE` は p5stage が D1 のライセンスから書く写しで、
+   * **`files` には入れない。** `LICENSE` は p5stage が D1 のライセンスから書くコピーで、
    * 作者が編集するファイルではない。ここで外しておけば、エディタの読み込み・保存前の
-   * 差分 (`replaceableNames` に載らないので消されない)・配信の写し (R2)・取り込み・
+   * 差分 (`replaceableNames` に載らないので消されない)・配信用のコピー (R2)・取り込み・
    * 派生の親の読み込みのすべてに一か所で効く。中身を別に持つのは、取り込みが
    * 「元の Gist に作者自身の `LICENSE` があったか」を見分けるため。
    */
   readonly license: string | null;
   /**
-   * p5stage が書いたタイトルファイル (中身の 1 行目に印がある `!<作品名>.md`) の名前
+   * p5stage が書いたタイトルファイル (中身の 1 行目に目印がある `!<作品名>.md`) の名前
    * (#303 / ADR 0046)。
    *
    * `LICENSE` と同じ理由で **`files` には入れない**。名前だけを返すのは、保存が
@@ -105,7 +105,7 @@ function gistUrl(apiOrigin: string, gistId: string): URL {
   return new URL(`/gists/${encodeURIComponent(gistId)}`, apiOrigin);
 }
 
-/** fork の口 (Phase 4-3)。 */
+/** fork のエンドポイント (Phase 4-3)。 */
 function forkUrl(apiOrigin: string, gistId: string): URL {
   return new URL(`/gists/${encodeURIComponent(gistId)}/forks`, apiOrigin);
 }
@@ -308,7 +308,7 @@ export function parseGistContent(value: unknown): GistContent {
       continue;
     }
 
-    // タイトルファイルは名前ではなく中身の印で見分ける (ADR 0046)。印の無い
+    // タイトルファイルは名前ではなく中身の目印で見分ける (ADR 0046)。目印の無い
     // `!notes.md` は作者のファイルとして残す。中身を読めなかった (1MB 超の) ファイルは
     // p5stage が書いたものではあり得ないので、作者のファイルの側へ倒す。
     if (typeof file.content === "string" && isTitleFileContent(file.content)) {
@@ -346,8 +346,9 @@ export interface CreateGistOptions {
   /**
    * 公開 Gist にするか。
    *
-   * **作成時にしか決められない** (GitHub は後から secret に戻せない)。保存の口は
-   * 常に false で作り、作品の公開範囲は p5stage 側だけで持つ (#165 / ADR 0010 の補足)。
+   * **作成時にしか決められない** (GitHub は後から secret に戻せない)。保存の
+   * エンドポイントは常に false で作り、作品の公開範囲は p5stage 側だけで持つ
+   * (#165 / ADR 0010 の補足)。
    */
   readonly isPublic: boolean;
 }
@@ -449,7 +450,7 @@ export async function deleteGist(
  * レート制限は IP ごと 60 回/時で、Workers の出口 IP は多数の利用者で共有される。
  * 認証付きなら利用者ごと 5000 回/時になるので、**読みも本人のトークンで**行う。
  *
- * 閲覧者への配信はこの口を使わない (トークンを持つ人がいない) → `fetchGistForDelivery`。
+ * 閲覧者への配信はこの関数を使わない (トークンを持つ人がいない) → `fetchGistForDelivery`。
  */
 export async function fetchGist(
   apiOrigin: string,

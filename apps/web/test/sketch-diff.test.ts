@@ -116,7 +116,7 @@ describe("行の差分", () => {
     expect(diff?.kind === "lines" && diff.hunks[1]?.oldStart).toBe(25);
   });
 
-  it("末尾の改行が無い行には印を付ける", () => {
+  it("末尾の改行が無い行にはフラグを付ける", () => {
     const [diff] = diffSketchFiles({ "a.js": "x\ny" }, { "a.js": "x\ny\n" });
     expect(linesOf(diff)).toEqual([" 1/1 x", "-2 y", "+2 y"]);
     if (diff?.kind !== "lines") throw new Error("lines ではない");

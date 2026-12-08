@@ -12,7 +12,7 @@
  * ブラウザ (同意ダイアログ) とサーバ (login / callback) の両方から使う純関数。
  */
 
-/** ログインを始める口。戻り先はクエリ `next` で受け取る。 */
+/** ログインを始めるエンドポイント。戻り先はクエリ `next` で受け取る。 */
 export const LOGIN_PATH = "/api/auth/login";
 
 /** 戻り先を載せるクエリの名前。 */
@@ -53,7 +53,7 @@ export function sanitizeReturnTo(
   if (parsed.origin !== PROBE_ORIGIN) return null;
 
   const path = `${parsed.pathname}${parsed.search}${parsed.hash}`;
-  // ログインの口そのものへ戻すと、もう一度認可へ送り出す輪になる。
+  // ログインのエンドポイントそのものへ戻すと、もう一度認可へ送り出す輪になる。
   if (parsed.pathname.startsWith("/api/auth/")) return null;
   return path;
 }

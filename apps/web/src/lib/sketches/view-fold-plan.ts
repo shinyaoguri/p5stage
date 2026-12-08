@@ -1,9 +1,9 @@
 /**
- * 閲覧数を日次で D1 へ畳むときの匙加減 (#201 / ADR 0033 の決定 4)。
+ * 閲覧数を日次で D1 へ集計するときの匙加減 (#201 / ADR 0033 の決定 4)。
  *
  * D1 も Analytics Engine (AE) も触らない純ロジックだけを置く (`thumbnail-gc-plan.ts` と
  * 同じ切り方)。集計の本体 (`view-fold.ts`) は Cron からしか走らず、相手は本番の
- * アカウントにしか無い AE なので、「どの日を畳むか」「SQL API に何を聞くか」
+ * アカウントにしか無い AE なので、「どの日を集計するか」「SQL API に何を聞くか」
  * 「返ってきたものをどう読むか」をここに出して単体テストで固定する。
  *
  * 1 日は **JST の日付**で切る (`views.ts` の `viewDayKey` と同じ境界)。
@@ -23,21 +23,21 @@ export const VIEW_DATASET = "p5stage_sketch_views";
 export const CLOUDFLARE_API_ORIGIN = "https://api.cloudflare.com";
 
 /**
- * 毎回畳み直す日数 (直近の、終わった日から数えて)。
+ * 毎回集計し直す日数 (直近の、終わった日から数えて)。
  *
- * 畳んだ日を二度と見ない作りにすると、Cron が日付の変わり目をまたいで起きたときや、
+ * 集計した日を二度と見ない作りにすると、Cron が日付の変わり目をまたいで起きたときや、
  * AE に遅れて現れた点があったときに、その分が永久に抜ける。1 日の行は**置き換え**で
- * 書くので、畳み直しても数は二重にならない。費用は SQL API への問い合わせが
+ * 書くので、集計し直しても数は二重にならない。費用は SQL API への問い合わせが
  * 1 日 1 回増えるだけ。
  */
 export const REFOLD_DAYS = 2;
 
 /**
- * 1 回の起動で畳む日数の上限。
+ * 1 回の起動で集計する日数の上限。
  *
  * Cron が何日か止まっていた後や、秘密を入れる前に溜まった分を、数回の起動に分けて
  * 追い付く。1 日につき SQL API を 1 回以上叩くので、Workers Free の外向きの要求の
- * 上限 (1 起動 50 回) を同じ Cron のほかの仕事と分け合える数に留める。
+ * 上限 (1 起動 50 回) を同じ Cron のほかのジョブと分け合える数に留める。
  */
 export const MAX_FOLD_DAYS = 7;
 
@@ -78,25 +78,26 @@ function dayNumberFromKey(day: string): number | null {
   const millis = Date.parse(`${day}T00:00:00Z`);
   if (Number.isNaN(millis)) return null;
   const dayNumber = millis / (DAY_SECONDS * 1000);
-  // `2026-02-31` のような日付は Date が次の月へ繰り上げる。往復して元に戻るものだけ通す。
+  // `2026-02-31` のような日付は Date が次の月へ繰り上げる。文字列へ戻して元と
+  // 一致するものだけ通す。
   return dayKeyOf(dayNumber) === day ? dayNumber : null;
 }
 
-/** 畳んだ印 (`gc_state`) として読める値か。 */
+/** 集計の進捗 (`gc_state`) として読める値か。 */
 export function isDayKey(value: string): boolean {
   return dayNumberFromKey(value) !== null;
 }
 
 /**
- * この起動で畳む日を、古い方から並べる。
+ * この起動で集計する日を、古い方から並べる。
  *
- * - 畳むのは**終わった日だけ** (昨日まで)。今日の分は明日の起動が数える
- * - 印 (`lastFolded` — 最後まで畳んだ日) の翌日から続ける。ただし直近 `REFOLD_DAYS` 日は
- *   印より前でも畳み直す
- * - 印が無い (初めて走る・読めない) ときは、1 回で畳める分だけさかのぼる。秘密を
- *   入れる前に書かれた点を拾うため
- * - 1 回に畳むのは `MAX_FOLD_DAYS` 日まで。追い付いていなければ古い方から進める
- *   (印を飛ばさないため)
+ * - 集計するのは**終わった日だけ** (昨日まで)。今日の分は明日の起動が数える
+ * - 進捗 (`lastFolded` — 最後まで集計した日) の翌日から続ける。ただし直近
+ *   `REFOLD_DAYS` 日は進捗より前でも集計し直す
+ * - 進捗が無い (初めて走る・読めない) ときは、1 回で集計できる分だけさかのぼる。秘密を
+ *   入れる前に書かれた点を回収するため
+ * - 1 回に集計するのは `MAX_FOLD_DAYS` 日まで。追い付いていなければ古い方から進める
+ *   (進捗を飛ばさないため)
  */
 export function planViewFold(lastFolded: string | null, now: number): string[] {
   const today = dayNumberOf(now);
@@ -221,8 +222,8 @@ function readCount(value: unknown): number | null {
 /**
  * SQL API の応答 (`FORMAT JSON`) を読む。形が違えば `null`。
  *
- * **読めない行が 1 つでもあれば全体を捨てる。** 一部だけ畳むと、欠けた数のまま
- * その日を畳んだことになる。捨てておけば次の起動が同じ日をやり直す。
+ * **読めない行が 1 つでもあれば全体を捨てる。** 一部だけ集計すると、欠けた数のまま
+ * その日を集計したことになる。捨てておけば次の起動が同じ日をやり直す。
  *
  * 作品 ID の形をしていない index の行だけは読み飛ばす。beacon は形を確かめてから
  * 書くので現れないはずだが、現れても数える先の作品が無い。
@@ -255,7 +256,7 @@ export function parseViewRows(body: unknown): ViewRows | null {
 /**
  * 1 行から、その日の閲覧数を出す。
  *
- * 数えたいのは「同じ人の重複を畳んだ数」なので、基本は `visitors` (ハッシュの種類数)。
+ * 数えたいのは「同じ人の重複をまとめた数」なので、基本は `visitors` (ハッシュの種類数)。
  * 間引かれていなければ (`events === points`) それがそのまま答えになる。
  *
  * 間引かれていると、残った行から数えた種類数は実際より少ない。**残った行 1 つが
@@ -270,13 +271,13 @@ export function estimateViews(row: ViewRow): number {
   return Math.max(1, Math.round((visitors * row.events) / row.points));
 }
 
-/** D1 へ畳む 1 件。 */
+/** D1 へ集計する 1 件。 */
 export interface DailyView {
   readonly id: string;
   readonly views: number;
 }
 
-/** SQL API の行を、D1 へ畳む形に直す。数が 0 の行は落とす。 */
+/** SQL API の行を、D1 へ集計する形に直す。数が 0 の行は落とす。 */
 export function toDailyViews(rows: readonly ViewRow[]): DailyView[] {
   // 同じ作品が 2 行に分かれて返ることは `GROUP BY` の上では無いが、ページの継ぎ目で
   // 重なっても二重に数えないよう、後から来た方で置き換える。

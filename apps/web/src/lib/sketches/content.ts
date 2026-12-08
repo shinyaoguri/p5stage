@@ -7,7 +7,7 @@
 import { DEFAULT_FILE_NAMES, type SketchFiles } from "@p5stage/shared";
 
 /**
- * ユーザーページの正典 URL (Phase 5)。
+ * ユーザーページの正規 URL (Phase 5)。
  *
  * `/@<login>` を組む場所をここ 1 つにして、作品ページの URL
  * (`/@<login>/<id>`) と綴りがずれないようにする。
@@ -17,7 +17,7 @@ export function userPath(login: string): string {
 }
 
 /**
- * 作品ページの正典 URL。
+ * 作品ページの正規 URL。
  *
  * login は**表示のための飾り**で、引く鍵ではない (`users.login` は改名で変わる)。
  * URL の login が今の持ち主と違えばここへ 302 する。Gist は
@@ -41,8 +41,8 @@ export function tagPath(tag: string): string {
  * 検索結果の URL (Phase 5)。
  *
  * 検索語はパスではなくクエリに載せる。**打った字はそのまま残す** — タグ
- * (`tagPath`) は正規化した値が正典で、綴りが違えば 302 で寄せるが、検索語には
- * 正典が無く、寄せると「自分が何を打ったか」が画面から消える。
+ * (`tagPath`) は正規化した値が正規の形で、綴りが違えば 302 で寄せるが、検索語には
+ * 正規の形が無く、寄せると「自分が何を打ったか」が画面から消える。
  */
 export function searchPath(query: string): string {
   return `/search?q=${encodeURIComponent(query)}`;
@@ -58,7 +58,7 @@ export function searchPath(query: string): string {
 export const LIKES_PATH = "/likes";
 
 /**
- * login に依存しない恒久リンク。常に正典 URL へ 302 する。
+ * login に依存しない恒久リンク。常に正規 URL へ 302 する。
  *
  * 「持ち主が改名しても確実に生きている URL」が要る場面 (外部に貼る・引用する) 用。
  */
@@ -69,9 +69,9 @@ export function sketchPermalink(sketchId: string): string {
 /**
  * 過去の版の URL (Phase 4-1)。
  *
- * 正典 URL にクエリを足すだけにしてある。**パスを分けない**のは、`<link rel="canonical">`
- * がクエリの無い URL を指し続ける形にしたいため (公開作品の版は増え続けるので、
- * 検索エンジンに近似重複を大量に見せない — ADR 0016)。
+ * 正規 URL にクエリを足すだけにしてある。**パスを分けない**のは、
+ * `<link rel="canonical">` がクエリの無い URL を指し続ける形にしたいため (公開作品の
+ * 版は増え続けるので、検索エンジンに近似重複を大量に見せない — ADR 0016)。
  */
 export function sketchRevisionPath(
   ownerLogin: string,
@@ -110,10 +110,10 @@ export function isGitHubLogin(value: string): boolean {
 }
 
 /**
- * URL の login が正典どおりか。
+ * URL の login が正規の綴りどおりか。
  *
  * GitHub の login は大文字小文字を区別しないので、綴りが同じでも表記が違えば
- * 正典へ寄せる。同じ作品に複数の URL が生まれるのを避ける。
+ * 正規 URL へ寄せる。同じ作品に複数の URL が生まれるのを避ける。
  */
 export function isCanonicalLogin(
   urlLogin: string,

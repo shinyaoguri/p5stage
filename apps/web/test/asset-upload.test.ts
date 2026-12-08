@@ -1,7 +1,7 @@
 /**
  * アセットを持ち込む段取り (Phase 3-4)。
  *
- * 順序そのものが仕様になっている口なので、**呼んだ相手と回数**を見る。
+ * 順序そのものが仕様になっている処理なので、**呼んだ相手と回数**を見る。
  * 申告 (claim) を飛ばして送ると上限を超える転送が起き、既にある中身に送ると
  * 同じバイト列を二度運ぶ (ADR 0003 の dedup が効かない)。
  */
@@ -25,7 +25,7 @@ interface Call {
  * sha256 は結果を固定する。
  *
  * 中身から鍵が決まること自体は shared の単体テストが見ている。ここで確かめたいのは
- * 「その鍵をどの口へどの順で運ぶか」なので、値は動かない方が読みやすい。
+ * 「その鍵をどのエンドポイントへどの順で送るか」なので、値は動かない方が読みやすい。
  */
 function stubDigest(): void {
   vi.stubGlobal("crypto", {
@@ -35,7 +35,7 @@ function stubDigest(): void {
   });
 }
 
-/** 口ごとに応答を決める fetch。呼ばれた記録も残す。 */
+/** エンドポイントごとに応答を決める fetch。呼ばれた記録も残す。 */
 function stubApi(handlers: {
   claim?: () => Response;
   put?: () => Response;
@@ -62,7 +62,7 @@ function stubApi(handlers: {
   return calls;
 }
 
-/** 3 バイトの「PNG」。中身の検査はサーバの仕事なので、ここでは中身を問わない。 */
+/** 3 バイトの「PNG」。中身の検査はサーバの役目なので、ここでは中身を問わない。 */
 function pngFile(name = "cat.png"): File {
   return new File([new Uint8Array([1, 2, 3])], name, { type: "image/png" });
 }

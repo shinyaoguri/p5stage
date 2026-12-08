@@ -1,7 +1,7 @@
 /**
  * 作品のライセンスを Gist の `LICENSE` へ写す (#289 / ADR 0044 の決定 3)。
  *
- * 正本は D1 の `sketches.license` で、`LICENSE` はその写し。Gist は p5stage の外へ
+ * 正本は D1 の `sketches.license` で、`LICENSE` はそのコピー。Gist は p5stage の外へ
  * 出ていくので、D1 にだけ持っても読む人に伝わらない。書くのは 3 か所 — 保存
  * (`api/sketches/[id]/files.ts`)・ライセンスの変更 (`.../license.ts`)・派生
  * (`.../fork.ts`) — で、中身の組み立てはここに 1 つ置く。
@@ -78,7 +78,7 @@ export interface LicenseSubject {
 /**
  * 作品の `LICENSE` の中身。ライセンスが未指定なら null (書かず、消しもしない)。
  *
- * `authorLogin` は作品の作者 (書き込みの口では本人のセッションの login)。
+ * `authorLogin` は作品の作者 (書き込みのエンドポイントでは本人のセッションの login)。
  */
 export async function licenseTextFor(
   db: D1Database,
@@ -136,8 +136,8 @@ export interface WriteGistLicenseOptions {
  * Gist の `LICENSE` だけを書き換える。
  *
  * 送るのは `LICENSE` と description だけ。Gist の PATCH は**送らなかったファイルを
- * そのまま残す**ので、作者のコードには触れない (保存の口と違って、今の中身を読んで
- * 差分を作る要が無い)。
+ * そのまま残す**ので、作者のコードには触れない (保存のエンドポイントと違って、今の
+ * 中身を読んで差分を作る要が無い)。
  */
 export async function writeGistLicense(
   options: WriteGistLicenseOptions
@@ -162,8 +162,8 @@ export interface OwnerLicenseView {
  * エディタの「作品の情報」が選択肢に出す。範囲は系譜をさかのぼって決まり
  * (`getLicenseBoundary`)、クライアントでは求められない。作品を開く応答
  * (`GET .../files`) と取り込みの応答 (`POST /api/sketches/adopt` — 既に取り込んだ
- * 派生の作品が返ることがある) に載せる。どちらも持ち主にしか答えない口なので、
- * 人ごとの値を載せても混ざらない。
+ * 派生の作品が返ることがある) に載せる。どちらも持ち主にしか答えないエンドポイント
+ * なので、人ごとの値を載せても混ざらない。
  */
 export async function withLicenseOptions<S extends Sketch>(
   db: D1Database,

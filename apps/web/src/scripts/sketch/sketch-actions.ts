@@ -117,7 +117,7 @@ export class SketchActions {
       if (own) this.#host.appendChild(this.#deleteButton());
     }
     /*
-     * 引き終えたことを DOM に出す (`AccountPanel` と同じ印)。
+     * 引き終えたことを DOM に出す (`AccountPanel` と同じ目印)。
      *
      * これが無いと「まだ引いていない」と「引いた結果、出ない」を外から区別できない。
      */

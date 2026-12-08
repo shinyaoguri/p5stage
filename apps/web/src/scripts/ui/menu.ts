@@ -1,15 +1,15 @@
 /**
  * 開閉するだけのドロップダウン (#87 の段階 2)。
  *
- * 操作列に 12 個のアイコンが並んでいた状態から、押す頻度の低いものをここへ畳む。
- * 面が 2 つ (アカウント・作品) になるので、開閉の作法を 1 か所で持つ。
+ * 操作列に 12 個のアイコンが並んでいた状態から、押す頻度の低いものをここへ移す。
+ * メニューが 2 つ (アカウント・作品) になるので、開閉の作法を 1 か所で持つ。
  *
- * **矢印キーで辿る `menu` ではなく、開閉するだけの面として作る** (アカウント
+ * **矢印キーで辿る `menu` ではなく、開閉するだけのパネルとして作る** (アカウント
  * メニューが先に選んだ形をそのまま部品にした)。項目は Tab で辿れる普通のボタンで、
  * `role="menu"` を名乗って矢印キーの期待だけ生む、ということをしない。
  *
- * **中はアイコンだけにしない。** 操作列では絵だけで足りていたものも、縦に並ぶと
- * 見分けが付かない。項目は絵と文字を両方持つ (`makeMenuItem`)。
+ * **中はアイコンだけにしない。** 操作列ではアイコンだけで足りていたものも、縦に
+ * 並ぶと見分けが付かない。項目はアイコンと文字を両方持つ (`makeMenuItem`)。
  */
 
 import "../../styles/menu.css";
@@ -19,7 +19,7 @@ import { ICONS, type IconName } from "./toolbar-button";
 export interface DropdownMenuOptions {
   /** メニュー本体の id (`aria-controls` の行き先)。 */
   readonly id: string;
-  /** 面の名前。中身が何の集まりかを支援技術へ渡す。 */
+  /** メニューの名前。中身が何の集まりかを支援技術へ渡す。 */
   readonly label: string;
   /**
    * 開閉に合わせた**開閉ボタンの名前**。
@@ -31,9 +31,9 @@ export interface DropdownMenuOptions {
 }
 
 /**
- * 開閉ボタンと、その下に開く面。
+ * 開閉ボタンと、その下に開くパネル。
  *
- * 器 (`host`) には開閉ボタンと面だけが入る。**面はボタンの直後**に置く —
+ * 器 (`host`) には開閉ボタンとパネルだけが入る。**パネルはボタンの直後**に置く —
  * Tab で開いた次に中身へ入れる並びになる。
  */
 export class DropdownMenu {
@@ -69,7 +69,7 @@ export class DropdownMenu {
     this.#apply();
   }
 
-  /** 項目を入れる面。中身の差し替えは持ち主の仕事。 */
+  /** 項目を入れるパネル。中身の差し替えは持ち主の役目。 */
   get body(): HTMLElement {
     return this.#body;
   }
@@ -99,7 +99,7 @@ export class DropdownMenu {
   /**
    * 閉じ方は開閉ボタンの押し直し以外に 3 つ。
    *
-   * ドロップダウンは「外を触れば消える」面として期待されるし、キーボードだけで
+   * ドロップダウンは「外を触れば消える」パネルとして期待されるし、キーボードだけで
    * 使う人には**触る外側が無い**ので Escape とフォーカス外れの両方が要る。
    * 張るのは**器に対して 1 度だけ**。中身を作り直しても積み上がらない。
    */
@@ -122,7 +122,7 @@ export class DropdownMenu {
 
     this.#host.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || !this.#open) return;
-      // 面の中の Escape はここで止める (下のダイアログや Monaco へ渡さない)。
+      // パネルの中の Escape はここで止める (下のダイアログや Monaco へ渡さない)。
       event.stopPropagation();
       this.closeAndFocus();
     });
@@ -195,7 +195,7 @@ export function makeMenuLink(options: MenuLinkOptions): HTMLAnchorElement {
 /**
  * 項目の名前を差し替える。
  *
- * 開いている面を閉じる項目 (ドロワーの開閉) は、押すと何が起きるかが状態で
+ * 開いているパネルを閉じる項目 (ドロワーの開閉) は、押すと何が起きるかが状態で
  * 変わる。**文字が名前を持つ**ので、`title` / `aria-label` ではなくこちらを直す。
  */
 export function setMenuItemLabel(item: HTMLElement, label: string): void {
@@ -204,7 +204,7 @@ export function setMenuItemLabel(item: HTMLElement, label: string): void {
 }
 
 /**
- * 項目から開いた面を閉じた後、フォーカスを戻す。
+ * 項目から開いたパネルを閉じた後、フォーカスを戻す。
  *
  * 戻し先は**その項目**…だが、メニューが閉じていれば項目は見えず `focus()` が
  * 効かない (フォーカスが body へ落ちて行き場を失う)。そのときは代わりに
@@ -231,9 +231,9 @@ export function makeMenuSeparator(): HTMLElement {
 }
 
 /**
- * 項目の中身 (絵 + 文字)。
+ * 項目の中身 (アイコン + 文字)。
  *
- * 絵は読み上げから外す。名前は文字の方が持つので、両方読ませると二重になる
+ * アイコンは読み上げから外す。名前は文字の方が持つので、両方読ませると二重になる
  * (操作列のアイコンボタンが `aria-label` を持つのとは事情が逆)。
  */
 function fillMenuItem(

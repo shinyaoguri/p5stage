@@ -2,7 +2,7 @@
  * 作品メタデータの読み書き (D1)。
  *
  * 所有者の確認はここで一緒にやる。「引いてから呼び出し側で持ち主を比べる」形にすると、
- * 比べ忘れた口が 1 つでもあれば他人の作品を書き換えられてしまうため、
+ * 比べ忘れた経路が 1 つでもあれば他人の作品を書き換えられてしまうため、
  * **更新系は必ず owner_id を条件に含める**。
  */
 
@@ -296,8 +296,9 @@ export async function createSketchFromGist(
  * 所有者で絞らない。**他人が既に取り込んでいる Gist**も見えないと、UNIQUE 制約の
  * 違反として落ちるだけで理由を返せない。
  *
- * 墓石は返さない (`getSketch` と同じ)。墓石を案内先にすると、取り込みの口が消した
- * 作品へ版を書き戻す。墓石かどうかは `isGistOfDeletedSketch` で別に引く。
+ * tombstone は返さない (`getSketch` と同じ)。tombstone を案内先にすると、取り込みの
+ * エンドポイントが消した作品へ版を書き戻す。tombstone かどうかは
+ * `isGistOfDeletedSketch` で別に引く。
  */
 export async function getSketchByGistId(
   db: D1Database,
@@ -314,11 +315,11 @@ export async function getSketchByGistId(
 }
 
 /**
- * その Gist を正本にしていた作品が削除済み (墓石) か (#387 / ADR 0060)。
+ * その Gist を正本にしていた作品が削除済み (tombstone) か (#387 / ADR 0060)。
  *
  * 凍結していない作品を消しても Gist は GitHub に残るので、同じ Gist を「Gist から開く」に
- * 渡されうる。墓石は `gist_id` を持ち続ける (UNIQUE) ので作品は作れない。取り込みの口は
- * これを見て、理由の分かる言葉で断る。
+ * 渡されうる。tombstone は `gist_id` を持ち続ける (UNIQUE) ので作品は作れない。
+ * 取り込みのエンドポイントはこれを見て、理由の分かる言葉で断る。
  */
 export async function isGistOfDeletedSketch(
   db: D1Database,
@@ -368,8 +369,8 @@ export async function getSketchWithOwner(
  * 公開範囲で絞らない。`unlisted` は「URL を知る人は見られる」という約束なので、
  * ID を知っていることが閲覧の条件そのものになる (要件 3.4)。
  *
- * **削除した作品 (墓石 — ADR 0026) は引かない。** 作品ページ・API・エディタはどれも
- * ここか `getSketchWithOwner` を通るので、墓石を「無い」に揃える場所はこの 2 つだけ。
+ * **削除した作品 (tombstone — ADR 0026) は引かない。** 作品ページ・API・エディタはどれも
+ * ここか `getSketchWithOwner` を通るので、tombstone を「無い」に揃える場所はこの 2 つだけ。
  */
 export async function getSketch(
   db: D1Database,
@@ -486,8 +487,8 @@ export async function listPublicSketchesByOwner(
  * ライブ中の公開作品を、ライブが始まったのが新しい順に (#205 / ADR 0037。トップの棚)。
  *
  * 選定は `listPublicSketches` と同じ 3 条件 (公開・書き出し済み・凍結していない) に
- * `live_since IS NOT NULL` を足すだけ。印はライブにできる作品にしか立たないが、一覧の
- * 条件は印に頼らず並べる (立てる側と出す側の両方が線を引く — `showsLiveMark`)。
+ * `live_since IS NOT NULL` を足すだけ。フラグはライブにできる作品にしか立たないが、一覧の
+ * 条件はフラグに頼らず並べる (立てる側と出す側の両方が線を引く — `showsLiveMark`)。
  *
  * **部分インデックス `sketches_live` (0021) に乗せる。** 索引に載っているのはライブ中の
  * 行だけで、並びもその索引の順なので、作品が何件あっても読むのはライブ中の数件。
@@ -565,8 +566,8 @@ export async function updateSketch(
   if (patch.visibility !== undefined) {
     assignments.push("visibility = ?");
     values.push(patch.visibility);
-    // ライブの印は公開作品だけのもの (ADR 0037)。**限定公開へ変える同じ文で倒す** —
-    // 倒すのを Durable Object の次の起床に任せると、その間「限定公開なのにライブ中」の
+    // ライブのフラグは公開作品だけのもの (ADR 0037)。**限定公開へ変える同じ文で下ろす** —
+    // 下ろすのを Durable Object の次の起床に任せると、その間「限定公開なのにライブ中」の
     // 行が残る。公開へ戻したときに立て直すのは、繋ぎ直した作者の接続。
     if (patch.visibility !== "public") assignments.push("live_since = NULL");
   }
@@ -596,7 +597,8 @@ export async function updateSketch(
  *
  * **`updated_at` は進めない** (`live_reactions` の先例 — migrations/0023)。一覧の並びは
  * 「最後に中身へ手を入れた順」で、ライセンスを選び直しただけで作品が上がってこないように。
- * 凍結した作品・削除した作品には書かない (どちらも口の側で先に断るが、文でも縛る)。
+ * 凍結した作品・削除した作品には書かない (どちらもエンドポイントの側で先に断るが、
+ * 文でも縛る)。
  */
 export async function setSketchLicense(
   db: D1Database,
@@ -622,19 +624,19 @@ export interface LicenseParent {
   readonly id: string;
   readonly ownerId: number;
   readonly ownerLogin: string;
-  /** 墓石では空文字 (削除で名前を消す — `deleteSketch`)。 */
+  /** tombstone では空文字 (削除で名前を消す — `deleteSketch`)。 */
   readonly title: string;
   readonly license: License | null;
   readonly visibility: Visibility;
-  /** 削除した作品 (墓石 — ADR 0026) なら非 null。 */
+  /** 削除した作品 (tombstone — ADR 0026) なら非 null。 */
   readonly deletedAt: number | null;
 }
 
 /**
- * 派生元を引く (#289 / ADR 0044)。**削除した作品 (墓石) も引く。**
+ * 派生元を引く (#289 / ADR 0044)。**削除した作品 (tombstone) も引く。**
  *
  * 親が消えても、子が受け取った許しと元の作者のクレジットは消えない。`getSketch` は
- * 墓石を「無い」と答えるので、`LICENSE` に元の作者を書くにも、親の所有で派生の縛りを
+ * tombstone を「無い」と答えるので、`LICENSE` に元の作者を書くにも、親の所有で派生の縛りを
  * 外すかを決めるにも足りない。
  */
 export async function getLicenseParent(
@@ -684,7 +686,7 @@ export const LICENSE_LINEAGE_MAX_DEPTH = 64;
  * 作品から `forked_from_sketch_id` を、**持ち主が同じ親である限り**さかのぼる。最初に
  * 「持ち主が違う親からの派生」に当たった作品が境界で、その作品の `forked_from_license` と
  * 親の今の `license` が縛りを決める。親の行が無い (系譜だけが残った) 作品も境界にする
- * (縛りを外す根拠が無い)。**墓石も辿る** — 間の作品を消しても、受け取った許しは
+ * (縛りを外す根拠が無い)。**tombstone も辿る** — 間の作品を消しても、受け取った許しは
  * 変わらない。
  *
  * WITH RECURSIVE の 1 文で引く。さかのぼるのは同じ持ち主の間だけなので、境界の親より
@@ -771,7 +773,7 @@ export async function touchSketch(
  * 「まだ無いときだけ書く」ので、**別タブが先に紐付けていたときに気付ける**ように
  * もなっている (false が返る)。
  *
- * 紐付く Gist は保存の口が作ったもので、常に secret (`gist_public = 0` — #165)。
+ * 紐付く Gist は保存のエンドポイントが作ったもので、常に secret (`gist_public = 0` — #165)。
  */
 export async function attachGist(
   db: D1Database,
@@ -794,17 +796,17 @@ export async function attachGist(
 /**
  * 配信するリビジョンを進める (ADR 0011)。
  *
- * 所有者で絞らない。**これは持ち主が決める値ではなく、GitHub にある事実の写し**で、
+ * 所有者で絞らない。**これは持ち主が決める値ではなく、GitHub にある事実のコピー**で、
  * 保存経路だけでなく閲覧時の再検証からも書かれる (そこにログイン中の人はいない)。
  * 書き換えの入口は id を自分で引き当てた経路に限られる。
  *
  * **凍結した作品 (tombstone) では進めない** (ADR 0026)。消えたと確定した作品は
  * 最後の版で止まり、戻らない。確定は 404 を 2 回見てから (`confirmGistGone`) なので、
  * 一時的な 404 で凍ることはない。以前はここで tombstone を外していたが、凍結を
- * 取り消せない判断にしたので、版が進む口からも外さない。
+ * 取り消せない判断にしたので、版が進む経路からも外さない。
  *
- * **墓石 (削除した作品) でも進めない** (ADR 0060)。保存は作品を確かめてから Gist に
- * 書くので、その間に削除が着地しうる。版が進むと墓石が配れる版を持ってしまう。
+ * **tombstone (削除した作品) でも進めない** (ADR 0060)。保存は作品を確かめてから Gist に
+ * 書くので、その間に削除が着地しうる。版が進むと tombstone が配れる版を持ってしまう。
  */
 export async function setCurrentRevision(
   db: D1Database,
@@ -826,19 +828,19 @@ export async function setCurrentRevision(
 /**
  * サムネイルが撮れている版を記す (Phase 4-4 / ADR 0019)。
  *
- * 所有者で絞る。**これは持ち主の操作の結果**で、書けるのは自分の作品の絵を
+ * 所有者で絞る。**これは持ち主の操作の結果**で、書けるのは自分の作品のサムネイルを
  * 上げた本人だけ (`setCurrentRevision` が絞らないのは、あちらが GitHub にある
- * 事実の写しで閲覧経路からも書かれるため)。
+ * 事実のコピーで閲覧経路からも書かれるため)。
  *
- * **まだその版が配信中のときだけ書く** (`current_revision = ?`、#215)。受け取りの口は
- * 版を確かめてから R2 → D1 の順に書くので、その間に別のタブが保存して版を進め、
- * 新しい版の絵まで記し終えていることがある。条件が無いと、後から着地した古い版が
- * 作品の顔を巻き戻す。Gist を付け替えた後に前の Gist の版が着地する場合も、
+ * **まだその版が配信中のときだけ書く** (`current_revision = ?`、#215)。受け取りの
+ * エンドポイントは版を確かめてから R2 → D1 の順に書くので、その間に別のタブが保存して
+ * 版を進め、新しい版のサムネイルまで記し終えていることがある。条件が無いと、後から
+ * 着地した古い版が作品の顔を巻き戻す。Gist を付け替えた後に前の Gist の版が着地する場合も、
  * 版が一致しないのでここで止まる (R2 のキーは Gist ID を含む)。
  *
- * **凍結 (ADR 0026) した作品にも書かない** (`gist_deleted_at IS NULL`、#248)。受け取りの口は
- * 凍結を事前に確かめるが、確かめてから書くまでの間に凍結が着地しうる。凍結は
- * `current_revision` を動かさないので、版の条件だけでは止まらない。
+ * **凍結 (ADR 0026) した作品にも書かない** (`gist_deleted_at IS NULL`、#248)。
+ * 受け取りのエンドポイントは凍結を事前に確かめるが、確かめてから書くまでの間に凍結が
+ * 着地しうる。凍結は `current_revision` を動かさないので、版の条件だけでは止まらない。
  *
  * 書けなければ false — 持ち主でないか、版が進んでいたか、凍結された。
  *
@@ -852,8 +854,8 @@ export async function setThumbnailRevision(
   revision: string,
   layout: ThumbnailLayout | null = null
 ): Promise<boolean> {
-  // 見え方 (ADR 0040) はその版の絵のものなので、版と同じ文で書く。測れていなければ
-  // NULL で上書きする — 前の版の見え方を新しい絵に当てない。
+  // 見え方 (ADR 0040) はその版のサムネイルのものなので、版と同じ文で書く。測れて
+  // いなければ NULL で上書きする — 前の版の見え方を新しいサムネイルに当てない。
   const result = await db
     .prepare(
       `UPDATE sketches SET thumbnail_revision = ?, thumbnail_layout = ?
@@ -876,8 +878,9 @@ export async function setThumbnailRevision(
  * 動くサムネイル (#268 / ADR 0042) が撮れた版を記す。
  *
  * 条件は静止画 (`setThumbnailRevision`) と同じ — 持ち主だけ・**その版がまだ配信中の
- * ときだけ** (#215)・凍結していない作品だけ (#248)。加えて公開作品だけに書く: 受け取りの口が確かめた後に限定公開へ
- * 変えられていたら、一覧に出ない作品のために動画を指さない。
+ * ときだけ** (#215)・凍結していない作品だけ (#248)。加えて公開作品だけに書く:
+ * 受け取りのエンドポイントが確かめた後に限定公開へ変えられていたら、一覧に出ない
+ * 作品のために動画を指さない。
  *
  * 書けなければ false。`updated_at` は動かさない (静止画と同じ理由)。
  */
@@ -912,14 +915,14 @@ export async function markRevisionChecked(
 }
 
 /**
- * 配信が断った版の印を立てる (#70)。
+ * 配信が断った版のフラグを立てる (#70)。
  *
  * `revision_checked_at` も一緒に進める。**断りは「変わっていなかった」とは違う**が、
  * 次に確かめるまでの間隔は同じでよく、進めないと閲覧のたびに GitHub を叩き続ける。
  * `revision_etag` は書かない — 書くと次の再検証が 304 で返り、作者が GitHub 側を
  * 直しても永久に気付かない。
  *
- * 既に印が立っていても上書きする。`markGistDeleted` (最初に気付いた時点が正しい)
+ * 既にフラグが立っていても上書きする。`markGistDeleted` (最初に気付いた時点が正しい)
  * とは逆で、**断った版は編集のたびに変わる**ので、作者に見せるのは最後に断った版。
  */
 export async function markDeliveryBlocked(
@@ -940,7 +943,7 @@ export async function markDeliveryBlocked(
 }
 
 /**
- * 断りの印を消す (#70)。
+ * 断りのフラグを消す (#70)。
  *
  * 呼ぶのは配信が進んだとき 1 か所 (`publishRevision`) だけ。作者が保存で直しても、
  * GitHub 側を直して再検証が通っても、**版が進んだ**という同じ事実で解ける。
@@ -960,13 +963,13 @@ export async function clearDeliveryBlock(
 }
 
 /**
- * Gist が GitHub 側で消えた印を立てる (要件 6 の tombstone)。
+ * Gist が GitHub 側で消えたフラグを立てる (要件 6 の tombstone)。
  *
  * 既に立っていれば時刻を動かさない。「いつ消えたか」は最初に気付いた時点が正しく、
  * 閲覧のたびに更新すると意味を失う。
  *
- * ライブの印 (`live_since` — ADR 0037) も同じ文で倒す。凍結した作品はもう進まないので、
- * 作者がエディタを開いたままでも「いま作っています」ではない。
+ * ライブのフラグ (`live_since` — ADR 0037) も同じ文で下ろす。凍結した作品はもう
+ * 進まないので、作者がエディタを開いたままでも「いま作っています」ではない。
  */
 export async function markGistDeleted(
   db: D1Database,
@@ -1059,12 +1062,13 @@ export async function listTagsForSketch(
  *
  * 1 度の `batch()` にまとめる (D1 の batch はトランザクション)。**途中で落ちると
  * タグが消えただけの状態が残る**のを避けるため、消す側と足す側を分けない。
- * 所有の確認も SQL の中でやる — 引いてから比べる形にすると、比べ忘れた口が 1 つでも
+ * 所有の確認も SQL の中でやる — 引いてから比べる形にすると、比べ忘れた経路が 1 つでも
  * あれば他人の作品を書き換えられる (この表は `owner_id` を持たないので、
  * 毎回 `sketches` を経由して絞る)。
  *
  * `updated_at` は進める。タグ付けは作者が作品に手を入れた出来事で、一覧の並びが
- * それで動くのは筋が通っている (絵を撮り直しただけの `setThumbnailRevision` とは違う)。
+ * それで動くのは筋が通っている (サムネイルを撮り直しただけの `setThumbnailRevision`
+ * とは違う)。
  */
 export async function replaceTags(
   db: D1Database,
@@ -1172,7 +1176,7 @@ export async function listPublicSketchesByTag(
  * 3 つの棚に同じ作品が 2 度出ないよう、**下の棚は上の棚に出うる作品を SQL で除く**:
  *
  * 1. 派生 — この作品から派生した作品 (`sketches_forked_from` 索引)
- * 2. 同じ作者 — 自分と、自分の派生 (= 作者が自分の作品から作った写し) を除く
+ * 2. 同じ作者 — 自分と、自分の派生 (= 作者が自分の作品から作ったコピー) を除く
  * 3. 同じタグ — 自分・同じ作者・自分の派生を除く。派生はタグを引き継ぐ (`copyTags`)
  *    ので、除かないと派生の棚と同じ作品が並ぶ
  *
@@ -1307,9 +1311,9 @@ export async function listPopularTags(
 }
 
 /**
- * 削除を受けるかの判断に要る状態 (`lib/sketches/deletion.ts`)。**墓石も引く。**
+ * 削除を受けるかの判断に要る状態 (`lib/sketches/deletion.ts`)。**tombstone も引く。**
  *
- * `getSketch` は墓石を「無い」と答えるので、二度目の削除を冪等に返すにはこれが要る。
+ * `getSketch` は tombstone を「無い」と答えるので、二度目の削除を冪等に返すにはこれが要る。
  */
 export async function getDeletionSubject(
   db: D1Database,
@@ -1330,21 +1334,24 @@ export async function getDeletionSubject(
 }
 
 /**
- * 作品を消す (#165 / ADR 0026、#387 / ADR 0060)。墓石が立ったら、その作品の Gist ID を返す。
+ * 作品を消す (#165 / ADR 0026、#387 / ADR 0060)。tombstone が立ったら、その作品の
+ * Gist ID を返す。
  *
  * 凍結しているかは問わない。凍結していない作品の Gist は GitHub に残し、触らない
- * (ADR 0060)。墓石は `gist_id` を持ち続けるので、同じ Gist を別の作品として取り込み
- * 直すことはできない (`gist_id` の UNIQUE。取り込みの口が墓石を見て断る)。
+ * (ADR 0060)。tombstone は `gist_id` を持ち続けるので、同じ Gist を別の作品として
+ * 取り込み直すことはできない (`gist_id` の UNIQUE。取り込みのエンドポイントが
+ * tombstone を見て断る)。
  *
- * 配る版 (`current_revision`) とライブの印 (`live_since`) も外す。R2 の写しは消える
+ * 配る版 (`current_revision`) とライブのフラグ (`live_since`) も外す。R2 のコピーは消える
  * ので配る版はもう無く、凍結していない作品はライブ中のことがある (ADR 0037)。
  *
- * 行は墓石として残し (0015 のコメント)、名前・説明・タグと、履歴とアセット参照の
+ * 行は tombstone として残し (0015 のコメント)、名前・説明・タグと、履歴とアセット参照の
  * 台帳を消す。台帳から `blob_refs` が消えるので、ほかに参照の無いアセットは回収
- * (`ORPHAN_CONDITION`) に拾われる。R2 の写しは呼び出し側が `purgeSketchContent` で消す。
+ * (`ORPHAN_CONDITION`) の対象になる。R2 のコピーは呼び出し側が `purgeSketchContent`
+ * で消す。
  *
- * 1 つの batch (トランザクション) で書く。2 文目以降は**この呼び出しが立てた墓石**
- * (`deleted_at = now`) を条件にするので、条件を満たさず墓石が立たなかったときは
+ * 1 つの batch (トランザクション) で書く。2 文目以降は**この呼び出しが立てた tombstone**
+ * (`deleted_at = now`) を条件にするので、条件を満たさず tombstone が立たなかったときは
  * 何も消さない。
  */
 export async function deleteSketch(
@@ -1372,7 +1379,8 @@ export async function deleteSketch(
           WHERE sketch_id IN (SELECT id FROM sketches WHERE id = ? AND deleted_at = ?)`
       )
       .bind(id, now),
-    // いいねの行も消す (ADR 0033 の「影響」)。墓石は誰にも見えないので件数も 0 に戻す。
+    // いいねの行も消す (ADR 0033 の「影響」)。tombstone は誰にも見えないので件数も
+    // 0 に戻す。
     db
       .prepare(
         `DELETE FROM sketch_reactions
@@ -1385,7 +1393,7 @@ export async function deleteSketch(
       )
       .bind(id, now),
     // 閲覧数も同じ (ADR 0033 の決定 4)。日ごとの行を消し、合計を 0 に戻す。消した後に
-    // Cron が畳む分は、墓石には書かれない (`views-store.ts` の `UPSERT_DAY`)。
+    // Cron が集計する分は、tombstone には書かれない (`views-store.ts` の `UPSERT_DAY`)。
     db
       .prepare(
         `DELETE FROM sketch_daily_views
@@ -1412,7 +1420,7 @@ export async function deleteSketch(
   return row?.gist_id ?? null;
 }
 
-/** R2 の掃除が済んでいない墓石 (Cron の拾い直し)。古いものから。 */
+/** R2 の掃除が済んでいない tombstone (Cron の再処理)。古いものから。 */
 export async function listUnpurgedDeletions(
   db: D1Database,
   limit: number
@@ -1429,7 +1437,7 @@ export async function listUnpurgedDeletions(
   return results.map((row) => ({ id: row.id, gistId: row.gist_id }));
 }
 
-/** 墓石の R2 を消し終えた印を立てる。 */
+/** tombstone の R2 を消し終えたフラグを立てる。 */
 export async function markContentPurged(
   db: D1Database,
   id: string,

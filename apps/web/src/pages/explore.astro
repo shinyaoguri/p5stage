@@ -116,12 +116,12 @@ const tags = popularTags.map((entry) => entry.tag);
 /**
  * サムネイルの配信オリジン (ADR 0014)。`/t/` は配信ホストからしか出ないので
  * 絶対 URL にする。オリジン解決は null 安全なものを使い、未設定でも一覧自体は出す
- * (絵だけ諦めてプレースホルダを出す) ので、作品ページと違いここでは設定エラーを
+ * (サムネイルだけ諦めてプレースホルダを出す) ので、作品ページと違いここでは設定エラーを
  * ページに出さない。
  */
 const cards = toSketchCards(items, assetsOrigin());
 
-// 1 ページ目はその並びの URL を正典にする。続きのページは検索エンジンに並べない。
+// 1 ページ目はその並びの URL を正規 URL にする。続きのページは検索エンジンに並べない。
 const canonicalUrl = new URL(exploreHref(sort), Astro.url.origin).href;
 
 const sorts: readonly { sort: ExploreSort; label: string }[] = [
@@ -179,7 +179,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
       <TagChips tags={tags} allHref={exploreHref(sort)} />
       {cards.length === 0 && paged ? (
         /* 続きのページが空 (最後の 1 件が消えた直後など — #226)。戻り先は
-             その並びの正典 URL (`exploreHref`) に揃える */
+             その並びの正規 URL (`exploreHref`) に揃える */
         <p class="empty" id="list-end">
           この先に並ぶ作品はありません。
           <a href={exploreHref(sort)}>最初のページへ戻る</a>

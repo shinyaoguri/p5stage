@@ -6,9 +6,9 @@
  * 積み残した分)、そして **`?rev=` が配信の約束を崩さないこと** — 過去の版を
  * 出すために GitHub を叩き始めたり、限定公開が共有キャッシュに載ったりしない。
  *
- * 作品と 2 世代の写しは playwright.config.ts が D1 と R2 に直に置いている。
+ * 作品と 2 世代のコピーは playwright.config.ts が D1 と R2 に直に置いている。
  * 種の `revision_checked_at` は今なので、このテストの間 Worker から GitHub へは
- * 出ていかない (偽 GitHub にも履歴の口は無い)。
+ * 出ていかない (偽 GitHub にも履歴のエンドポイントは無い)。
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -20,7 +20,7 @@ const AUTHOR = "e2e-author";
 const PUBLIC_ID = "E2EPublicSketch0";
 const ASSET_ID = "E2EAssetSketch01";
 const UNLISTED_ID = "E2EUnlistedSkt01";
-/** 写しはあるが台帳を持たない作品 (Cron の埋め直しを見る)。 */
+/** コピーはあるが台帳を持たない作品 (Cron の埋め直しを見る)。 */
 const BACKFILL_ID = "E2EBackfillSkt01";
 
 /** 種のリビジョン (playwright.config.ts と同じ値)。 */
@@ -56,12 +56,12 @@ async function readImageSrc(page: Page): Promise<string | null> {
 }
 
 test.describe("リビジョン履歴", () => {
-  test("履歴に今の版と旧版が新しい順に並び、今の版に印が付く", async ({
+  test("履歴に今の版と旧版が新しい順に並び、今の版に目印が付く", async ({
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
 
-    // 今の版の行はクエリの無い正典 URL を指す。
+    // 今の版の行はクエリの無い正規 URL を指す。
     const current = page.locator(
       `.sketch-history-item a[href="/@${AUTHOR}/${PUBLIC_ID}"]`
     );
@@ -69,9 +69,9 @@ test.describe("リビジョン履歴", () => {
     await expect(current).toContainText(CURRENT.slice(0, 7));
     await expect(current).toContainText("最新");
 
-    // **件数も「先頭が今の版」も当てにしない。** 並びの基準は「p5stage が写しを
+    // **件数も「先頭が今の版」も当てにしない。** 並びの基準は「p5stage がコピーを
     // 持った時刻」(ADR 0016) で、ローカルの R2 は実行をまたいで残るため、以前の種が
-    // 置いた写しを埋め直しが後から拾って前に並ぶことがある。順序として確かめられる
+    // 置いたコピーを埋め直しが後から取り込んで前に並ぶことがある。順序として確かめられる
     // のは、**同じ作品の中で旧版が今の版より後ろに来る**こと。
     const hrefs = await page
       .locator(".sketch-history-item a")
@@ -101,7 +101,7 @@ test.describe("リビジョン履歴", () => {
       "content",
       /noindex/
     );
-    // canonical はクエリの無い正典 URL のまま。
+    // canonical はクエリの無い正規 URL のまま。
     await expect(page.locator("head link[rel=canonical]")).toHaveAttribute(
       "href",
       new RegExp(`/@${AUTHOR}/${PUBLIC_ID}$`)
@@ -133,7 +133,7 @@ test.describe("リビジョン履歴", () => {
       .toBe(`${ASSETS_ORIGIN}/a/${BLOB_CURRENT}/cat.png`);
   });
 
-  test("今の版を指す ?rev= は正典 URL へ寄せる", async ({ page }) => {
+  test("今の版を指す ?rev= は正規 URL へ寄せる", async ({ page }) => {
     // 同じ中身に 2 つの URL があると、キャッシュも検索結果も割れる。
     const response = await page.goto(`/@${AUTHOR}/${PUBLIC_ID}?rev=${CURRENT}`);
 
@@ -168,17 +168,17 @@ test.describe("リビジョン履歴", () => {
     expect(response.headers()["cache-control"]).toBe("private, no-store");
   });
 
-  test("Cron が、台帳を持たない作品の履歴を写しから埋め直す", async ({
+  test("Cron が、台帳を持たない作品の履歴をコピーから埋め直す", async ({
     page,
   }) => {
     // 4-1 より前に書き出された作品には台帳が無い。種の埋め直し用の作品がその状態で
-    // (e2e/seed.sql)、R2 には 2 世代の写しだけがある。
+    // (e2e/seed.sql)、R2 には 2 世代のコピーだけがある。
     //
     // 埋まる前の状態は見ない。**同じ口 (`/__scheduled`) を他のテストも叩く**ので、
     // 「まだ空であること」を当てにすると並行実行で崩れる。
     //
     // 1 回では終わらないことがある。参照台帳のバックフィル (3-5b) が先に通るまで
-    // こちらは走らず (`worker.ts`)、走り始めても R2 は続きから舐めるため、
+    // こちらは走らず (`worker.ts`)、走り始めても R2 は続きから走査するため、
     // **起こし直しながら待つ**。
     await expect
       .poll(
@@ -188,7 +188,7 @@ test.describe("リビジョン履歴", () => {
           await page.goto(`/@${AUTHOR}/${BACKFILL_ID}`);
           return page.locator(".sketch-history-item a").count();
         },
-        { message: "写しから履歴が起きていません", timeout: 20_000 }
+        { message: "コピーから履歴が作られていません", timeout: 20_000 }
       )
       .toBeGreaterThanOrEqual(2);
 
@@ -199,7 +199,7 @@ test.describe("リビジョン履歴", () => {
     ).toContainText("E2E_SKETCH_MARKER_PREV");
   });
 
-  test("恒久リンクは版の指定を保ったまま正典 URL へ飛ばす", async ({
+  test("恒久リンクは版の指定を保ったまま正規 URL へ飛ばす", async ({
     request,
   }) => {
     // 落とすと、過去の版へのリンクが黙って最新にすり替わる。

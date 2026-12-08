@@ -2,7 +2,7 @@
  * 作品ページの URL と中身の並べ方 (Phase 2-4)。
  *
  * URL は「ID が正で login は飾り」という取り決めがそのまま表れる場所なので、
- * **飾りが違ったときに正典へ寄せられるか**を中心に見る (ADR 0011)。
+ * **飾りが違ったときに正規 URL へ寄せられるか**を中心に見る (ADR 0011)。
  */
 
 import { describe, expect, it } from "vitest";
@@ -18,7 +18,7 @@ import {
 } from "../src/lib/sketches/content";
 
 describe("userPath", () => {
-  it("正典 URL は @login", () => {
+  it("正規 URL は @login", () => {
     expect(userPath("shinyaoguri")).toBe("/@shinyaoguri");
   });
 
@@ -50,7 +50,7 @@ describe("isGitHubLogin", () => {
 });
 
 describe("sketchPath", () => {
-  it("正典 URL は @login/sketchId", () => {
+  it("正規 URL は @login/sketchId", () => {
     expect(sketchPath("shinyaoguri", "AbCdEfGhIjKlMnOp")).toBe(
       "/@shinyaoguri/AbCdEfGhIjKlMnOp"
     );
@@ -71,17 +71,17 @@ describe("sketchPermalink", () => {
 });
 
 describe("isCanonicalLogin", () => {
-  it("持ち主と同じなら正典", () => {
+  it("持ち主と同じなら正規", () => {
     expect(isCanonicalLogin("shinyaoguri", "shinyaoguri")).toBe(true);
   });
 
-  it("改名前の login は正典ではない (302 して救う)", () => {
+  it("改名前の login は正規ではない (302 して救う)", () => {
     expect(isCanonicalLogin("oldname", "shinyaoguri")).toBe(false);
   });
 
-  it("大文字小文字の違いも正典ではない", () => {
+  it("大文字小文字の違いも正規ではない", () => {
     // GitHub の login は大文字小文字を区別しないので、綴りが同じでも表記が違えば
-    // 別 URL になってしまう。正典へ寄せる。
+    // 別 URL になってしまう。正規 URL へ寄せる。
     expect(isCanonicalLogin("ShinyaOguri", "shinyaoguri")).toBe(false);
   });
 });

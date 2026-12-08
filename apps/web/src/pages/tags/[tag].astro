@@ -8,7 +8,7 @@
  * 見出しの下にはフィードと同じタグのチップの行を置き、このタグを塗って見せる
  * (UI 刷新 U-4)。「すべて」でフィードへ戻れ、隣のタグへ移れる。
  *
- * URL の値は正規化してから引く。**綴りが違えば正典へ 302** して、同じタグに
+ * URL の値は正規化してから引く。**綴りが違えば正規 URL へ 302** して、同じタグに
  * 複数の URL を持たせない (ユーザーページと同じ考え方)。
  */
 import { env } from "cloudflare:workers";
@@ -52,7 +52,7 @@ if (tag === null) {
 
 const canonicalUrl = new URL(tagPath(tag), Astro.url.origin).href;
 
-// 大小違い・空白の入った綴りで来たら正典へ寄せる。
+// 大小違い・空白の入った綴りで来たら正規 URL へ寄せる。
 if (tag !== raw) {
   return Astro.redirect(canonicalUrl, 302);
 }

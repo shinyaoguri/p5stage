@@ -81,7 +81,7 @@ test.describe("派生", () => {
     const forkedId = await fork(page, FOREIGN_ID);
 
     await page.goto(`/s/${forkedId}`);
-    // 中身は元の作品と同じ (R2 の写しまで届いている)。
+    // 中身は元の作品と同じ (R2 のコピーまで届いている)。
     await expect(
       page.locator('.sketch-file[data-file="sketch.js"]')
     ).toContainText("E2E_SKETCH_MARKER");
@@ -89,7 +89,7 @@ test.describe("派生", () => {
     // **別の Gist が立っている** = fork API を通った (元の Gist を指していない)。
     expect(await gistHref(page)).not.toContain(FOREIGN_GIST_ID);
 
-    // 系譜が出る。GitHub 側の `Forked from` ではなく D1 が正典 (#44)。
+    // 系譜が出る。GitHub 側の `Forked from` ではなく D1 が正本 (#44)。
     await expect(page.locator(".sketch-lineage")).toContainText(
       "E2E 他人のスケッチ"
     );

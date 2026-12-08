@@ -8,7 +8,7 @@
 # paths で絞る。
 #
 # required check にはしない (required は ci-gate 1 本。docs/development.md「マージ運用」)。
-# 重なりを見つけてもこのワークフローは落ちない。処置 (auto-merge を外す・コメント) が仕事。
+# 重なりを見つけてもこのワークフローは落ちない。役目は処置 (auto-merge を外す・コメント) だけ。
 name: Numbering guard
 
 on:

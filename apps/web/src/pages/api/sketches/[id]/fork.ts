@@ -1,10 +1,10 @@
 /**
  * 作品をフォークする (Phase 4-3 / #44 / ADR 0018)。
  *
- * 作品から作品を作る道。D1 には**系譜を刻んだ新しい作品**ができ、GitHub 側では
+ * 作品から作品を作る経路。D1 には**系譜を刻んだ新しい作品**ができ、GitHub 側では
  * 相手によって違うことをする — 他人の Gist なら fork API (`Forked from` が付き、
  * blob も共有される)、自分の Gist なら新規作成 (**自分の Gist は自分で fork
- * できない** — #44)。系譜の正典はこちら側で、GitHub のリンクはボーナス。
+ * できない** — #44)。系譜の正本はこちら側で、GitHub のリンクはボーナス。
  *
  * 分岐は **Gist の持ち主**で取る。回避したい制約は GitHub 側のものであって、
  * D1 の所有ではない。
@@ -291,7 +291,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
             }),
           },
           // 元のライセンスは今の親の値 (= 子の `forked_from_license`)。
-          // 親は削除されていない (`getSketchWithOwner` は墓石を引かない)。
+          // 親は削除されていない (`getSketchWithOwner` は tombstone を引かない)。
           licenseFileParent(
             url.origin,
             { ...parent, deletedAt: null },
@@ -367,7 +367,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       //
       // fork は親の Gist をファイルごと写すので、親の `LICENSE` も付いてくる。子の
       // ライセンスで上書きする。未指定 (null) の子では書かない — 付いてきたのは
-      // 未指定の親の作者自身の `LICENSE` (取り込んだ Gist) だけで、写しの中身の権利は
+      // 未指定の親の作者自身の `LICENSE` (取り込んだ Gist) だけで、コピーした中身の権利は
       // その作者のものなので残す。
       //
       // 書けなかったときも**ここでは Gist を消さない。** GitHub は同じ Gist の二度目の

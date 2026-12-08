@@ -482,7 +482,7 @@ describe("colorPresentation (書き戻し)", () => {
     );
   });
 
-  it("書き戻した文字は、もう一度読むと選んだ色になる (往復)", () => {
+  it("書き戻した文字は、もう一度読むと選んだ色になる (ラウンドトリップ)", () => {
     const picked = rgba(12, 200, 99, 77);
     for (const original of [
       "1",

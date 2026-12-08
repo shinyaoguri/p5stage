@@ -11,7 +11,7 @@
  * 失敗しても続きに行けなくなることはない。
  */
 
-/** 一覧の器の印。中にカードの `ul` と「次へ」のリンクを持つ。 */
+/** 一覧の器のセレクタ。中にカードの `ul` と「次へ」のリンクを持つ。 */
 export const INFINITE_LIST_SELECTOR = "[data-infinite-list]";
 const ITEMS_SELECTOR = "[data-infinite-items]";
 const NEXT_SELECTOR = "[data-infinite-next]";

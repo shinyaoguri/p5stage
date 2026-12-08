@@ -132,14 +132,14 @@ test.describe("操作モード", () => {
     await openEditor(page);
     await runSketch(page, INPUT_LOGGER);
 
-    // エディタにフォーカスがある状態から近道で入る (Monaco より先に拾う)。
+    // エディタにフォーカスがある状態からショートカットで入る (Monaco より先に受け取る)。
     await page.keyboard.press("ControlOrMeta+Backslash");
     await expectInteract(page, true);
 
     await clickSketchUntilPressed(page);
 
     // フォーカスはスケッチの文書にあり、本体には keydown が届かない。
-    // ランナーが中継して戻す。近道そのものはスケッチへは渡らない。
+    // ランナーが中継して戻す。ショートカットそのものはスケッチへは渡らない。
     await page.keyboard.press("ControlOrMeta+Backslash");
     await expectInteract(page, false);
     await expect(page.locator("#editor")).toHaveCSS("pointer-events", "auto");

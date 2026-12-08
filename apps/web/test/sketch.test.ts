@@ -135,7 +135,7 @@ describe("ライセンス (#289 / ADR 0044)", () => {
     );
   });
 
-  it("メタデータの更新では受け付けない (専用の口が持つ)", () => {
+  it("メタデータの更新では受け付けない (専用のエンドポイントが持つ)", () => {
     expect(() => parseSketchPatch({ license: "MIT" })).toThrow(
       SketchInputError
     );

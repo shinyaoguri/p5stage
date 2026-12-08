@@ -34,7 +34,7 @@ const WEB = join(ROOT, "apps/web");
 const SKETCHES_DIR = join(ROOT, "scripts/samples/sketches");
 const P5_FILE = join(ROOT, "node_modules/p5/lib/p5.min.js");
 const CONTENT_BUCKET = "p5stage-content";
-/** サムネイルを撮る前に動かしておく時間。残像や積み重ねで絵ができる作品があるため。 */
+/** サムネイルを撮る前に動かしておく時間。残像や積み重ねで描画が仕上がる作品があるため。 */
 const WARMUP_MS = 2500;
 
 function wrangler(args: readonly string[]): void {

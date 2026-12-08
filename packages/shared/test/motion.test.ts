@@ -26,7 +26,7 @@ describe("isMotionMime / baseMime", () => {
 });
 
 describe("formatMotionRef / parseMotionRef", () => {
-  it("往復する", () => {
+  it("format と parse のラウンドトリップで元に戻る", () => {
     for (const mime of ["video/mp4", "video/webm"] as const) {
       const ref = { revision: REV, mime };
       expect(parseMotionRef(formatMotionRef(ref))).toEqual(ref);

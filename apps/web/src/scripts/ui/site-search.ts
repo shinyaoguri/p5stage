@@ -9,10 +9,10 @@
  * 入力欄と候補は combobox + listbox の組み (ARIA 1.2)。フォーカスは入力欄に置いた
  * まま、`↑↓` で選んだ候補を `aria-activedescendant` で指す。候補を選ばずに Enter を
  * 押すと、オーバーレイの中の素の `<form>` がそのまま `/search?q=…` へ送る。
- * 最近の検索は、送った口を問わず結果ページを開いた時点で覚える
+ * 最近の検索は、送った入口を問わず結果ページを開いた時点で覚える
  * (`rememberCurrentSearch`)。
  *
- * **近道のキーは入力中には奪わない。** `/` は入力欄・textarea・contenteditable
+ * **ショートカットキーは入力中には奪わない。** `/` は入力欄・textarea・contenteditable
  * (Monaco もここに入る) にフォーカスがあるときは素通しする。サイト共通ヘッダーは
  * エディタに載らないので Monaco の `Ctrl+K` とはぶつからないが、念のため同じ判定を
  * `Ctrl/⌘+K` にも掛ける。
@@ -56,7 +56,7 @@ function saveRecent(query: string): void {
   }
 }
 
-/** 近道のキーを奪ってはいけない場所 (打っている最中) か。 */
+/** ショートカットキーを奪ってはいけない場所 (打っている最中) か。 */
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;
@@ -88,7 +88,7 @@ function labelOf(option: SearchSuggestion): string {
   }
 }
 
-/** 候補 1 行の右に添える種類の印。 */
+/** 候補 1 行の右に添える種類のラベル。 */
 function kindOf(option: SearchSuggestion): string {
   switch (option.kind) {
     case "search":
@@ -268,7 +268,7 @@ export class SiteSearch {
 
 /**
  * 検索結果のページで引いた語も最近の検索に入れる。結果ページや `/explore` の
- * 本文の入力欄から送った語もここを通るので、送った口を問わず残る。
+ * 本文の入力欄から送った語もここを通るので、送った入口を問わず残る。
  */
 export function rememberCurrentSearch(url: URL): void {
   if (url.pathname !== "/search") return;

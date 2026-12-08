@@ -142,7 +142,7 @@ function studioCount(): number {
 }
 
 describe("duplicateStudio", () => {
-  it("主催は、設定とコレクションを写した新しいスタジオを作れる", async () => {
+  it("主催は、設定とコレクションをコピーした新しいスタジオを作れる", async () => {
     const created = await duplicateStudio(db, SOURCE, HOST, INPUT, NOW);
     expect(created).not.toBeNull();
     const id = created?.studio.id ?? "";

@@ -14,8 +14,8 @@
 -- 回収待ちの行だけが値を持つ。
 ALTER TABLE blobs ADD COLUMN orphaned_at INTEGER;
 
--- 回収の対象を引く経路。印の付いた行は全体のごく一部なので、部分インデックスにする
--- (印を立てる側は `blobs` の全走査で、そちらはインデックスで速くならない)。
+-- 回収の対象を引く経路。マークの付いた行は全体のごく一部なので、部分インデックスにする
+-- (マークを付ける側は `blobs` の全走査で、そちらはインデックスで速くならない)。
 CREATE INDEX blobs_orphaned ON blobs (orphaned_at) WHERE orphaned_at IS NOT NULL;
 
 -- 回収を回す側の進捗。

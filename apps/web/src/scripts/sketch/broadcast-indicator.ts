@@ -1,15 +1,15 @@
 /**
- * エディタの「ライブ」の印 (#205 / ADR 0037)。
+ * エディタの「ライブ」のインジケータ (#205 / ADR 0037)。
  *
  * ライブは自動で始まる (#205 の決めたこと 1)。始める・終えるのボタンが無い代わりに、
- * **作者が今ライブ中であることに気付ける**よう操作列に印を置く。押す口は無い
- * (ライブに対してできる操作が無い — 止めたければ限定公開にする) ので、下書きの印
- * (`draft-indicator.ts`) と同じくボタンではなくただの印にし、説明はホバー (`title`)
+ * **作者が今ライブ中であることに気付ける**よう操作列にインジケータを置く。押せるボタンは無い
+ * (ライブに対してできる操作が無い — 止めたければ限定公開にする) ので、下書きのインジケータ
+ * (`draft-indicator.ts`) と同じくボタンではなくただの表示にし、説明はホバー (`title`)
  * と支援技術 (`aria-label`) で読ませる。操作列は文字を置かない (#41 の 6) ので、
- * 印は電波のアイコン 1 つ。
+ * インジケータは電波のアイコン 1 つ。
  *
  * 状態は `AuthorPresence` の `onState` から来る。ライブ中は、今この作品を見ている
- * 閲覧者の数を印の横に小さく添える (`onViewers` — #205 第 4 段)。
+ * 閲覧者の数をインジケータの横に小さく添える (`onViewers` — #205 第 4 段)。
  */
 
 import "../../styles/broadcast-indicator.css";
@@ -19,15 +19,15 @@ import { ICONS } from "../ui/toolbar-button";
 
 import type { AuthorPresenceState } from "./author-presence";
 
-/** 印の見せ方。 */
+/** インジケータの見せ方。 */
 export interface BroadcastIndicatorView {
-  /** 印ごと隠すか。ライブにならない作品 (未保存・限定公開・凍結) では出さない。 */
+  /** インジケータごと隠すか。ライブにならない作品 (未保存・限定公開・凍結) では出さない。 */
   readonly hidden: boolean;
   /** ライブ中として目立たせるか。繋がっていないときは薄く出す。 */
   readonly active: boolean;
   /** ホバーと読み上げの文面。隠すときは空。 */
   readonly label: string;
-  /** 印の横に添える閲覧者の数。添えないなら null (ライブ中でない・0 人)。 */
+  /** インジケータの横に添える閲覧者の数。添えないなら null (ライブ中でない・0 人)。 */
   readonly viewers: string | null;
 }
 
@@ -35,7 +35,7 @@ const LIVE_LABEL =
   "ライブ — この作品を開いている間は、一覧に「ライブ」として載ります (載せたくなければスケッチのメニューから限定公開に)";
 
 /**
- * 作者の接続の状態から、印の見せ方を決める。
+ * 作者の接続の状態から、インジケータの見せ方を決める。
  *
  * - `connected` … ライブ中。一覧に載ることと、載せたくなければ限定公開にすればよい
  *   ことを言う (#205 の決めたこと 1)
@@ -47,7 +47,7 @@ const LIVE_LABEL =
  * - `off` … ライブにならない作品。出さない
  *
  * 閲覧者の数 (`viewers`) は**繋がっている間だけ**添える。0 人なら添えない
- * (`viewerCountView`)。数は印の文面にも入れて、ホバーと読み上げで読めるようにする。
+ * (`viewerCountView`)。数はインジケータの文面にも入れて、ホバーと読み上げで読めるようにする。
  */
 export function broadcastIndicatorView(
   state: AuthorPresenceState,
@@ -86,7 +86,7 @@ export function broadcastIndicatorView(
 
 export class BroadcastIndicator {
   readonly #element: HTMLElement;
-  /** 閲覧者の数を添える器 (目のアイコン + 数字)。読み上げは印の文面が受け持つ。 */
+  /** 閲覧者の数を添える器 (目のアイコン + 数字)。読み上げはインジケータの文面が受け持つ。 */
   readonly #viewers: HTMLElement;
   readonly #viewersCount: HTMLElement;
   #state: AuthorPresenceState = "off";

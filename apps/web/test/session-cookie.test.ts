@@ -111,7 +111,7 @@ describe("Cookie ヘッダの読み取り", () => {
     expect(readCookie(header, SESSION_COOKIE)).toBe("first");
   });
 
-  it("前方一致する別の名前を拾わない", () => {
+  it("前方一致する別の名前は読まない", () => {
     const header = `${SESSION_COOKIE}_other=wrong; ${SESSION_COOKIE}=right`;
     expect(readCookie(header, SESSION_COOKIE)).toBe("right");
   });

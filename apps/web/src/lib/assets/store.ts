@@ -251,7 +251,7 @@ export async function blobSizes(
  * 1 回の `batch` に載せる文の数。
  *
  * Gist は 300 ファイルまで持てるので、マニフェストが指す blob も同じ桁になりうる。
- * 1 文ずつ束縛を持つので `DIGEST_CHUNK` の制約は掛からないが、1 回の往復に
+ * 1 文ずつ束縛を持つので `DIGEST_CHUNK` の制約は掛からないが、1 回のリクエストに
  * 際限なく積むのは避ける。
  */
 const REF_CHUNK = 50;
@@ -292,7 +292,7 @@ export async function claimBlobs(
  * 配られないので、回収から守る理由も無い。
  *
  * 二度目以降は何も起きない (保存の再試行や閲覧時の fill で同じ組が来る)。
- * 参照を**消す口は無い**: 過去リビジョンは R2 に残り続け、いつでも配りうる。
+ * 参照を**消す経路は無い**: 過去リビジョンは R2 に残り続け、いつでも配りうる。
  */
 export async function recordRefs(
   db: D1Database,
@@ -378,10 +378,10 @@ const ORPHAN_CONDITION = `NOT EXISTS (SELECT 1 FROM user_blobs ub WHERE ub.sha25
    AND NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256 = blobs.sha256)`;
 
 /**
- * 孤児に印を立てる。立てた数を返す (3-5b)。
+ * 孤児にマークを付ける。付けた数を返す (3-5b)。
  *
- * 印の時刻から猶予を数えるので、**気付いた時刻を記録する**のがこの操作の意味。
- * 既に印のあるものは触らない (`orphaned_at IS NULL` の条件) — 触ると猶予が
+ * マークの時刻から猶予を数えるので、**気付いた時刻を記録する**のがこの操作の意味。
+ * 既にマークのあるものは触らない (`orphaned_at IS NULL` の条件) — 触ると猶予が
  * 毎回振り出しに戻り、いつまでも回収されない。
  */
 export async function markOrphanBlobs(
@@ -405,11 +405,11 @@ export async function markOrphanBlobs(
 }
 
 /**
- * 所有か参照が戻った blob の印を消す。消した数を返す (3-5b)。
+ * 所有か参照が戻った blob のマークを外す。外した数を返す (3-5b)。
  *
  * 手放した実体をもう一度持ち込む道は開いている (同じ中身なら転送も要らない — 3-1)。
  * 猶予の間に戻ってきたものを回収するのは筋が通らないので、**回収の前に必ずここを
- * 通す**。件数の上限を持たないのは、印の付いた行が部分インデックスで引ける少数で、
+ * 通す**。件数の上限を持たないのは、マークの付いた行が部分インデックスで引ける少数で、
  * かつ取りこぼすと消してはいけないものを消すため。
  */
 export async function unmarkRevivedBlobs(db: D1Database): Promise<number> {
@@ -423,7 +423,7 @@ export async function unmarkRevivedBlobs(db: D1Database): Promise<number> {
   return result.meta.changes ?? 0;
 }
 
-/** 猶予を過ぎた孤児の sha256 (3-5b)。`cutoff` はこれ以前に印が付いたもの。 */
+/** 猶予を過ぎた孤児の sha256 (3-5b)。`cutoff` はこれ以前にマークが付いたもの。 */
 export async function dueOrphanBlobs(
   db: D1Database,
   cutoff: number,

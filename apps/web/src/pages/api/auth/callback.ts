@@ -1,5 +1,5 @@
 /**
- * 認可画面から戻ってくる口 (ADR 0009)。
+ * 認可画面から戻ってくるエンドポイント (ADR 0009)。
  *
  * ここで受け取ったアクセストークンは**ブラウザへ渡さない**。封筒に入れて D1 に置き、
  * ブラウザにはセッション ID だけを cookie で返す。移植元 (canvastage) が
@@ -51,7 +51,7 @@ export const prerender = false;
  */
 const RETURN_PATH = "/edit";
 
-/** 往復で持ち回った cookie はどの結果でも捨てる。 */
+/** 認可フローで持ち回った cookie はどの結果でも捨てる。 */
 const CLEARED_ROUND_TRIP_COOKIES = [
   buildClearedStateCookie(),
   buildClearedReturnToCookie(),
@@ -81,7 +81,7 @@ export const GET: APIRoute = async ({ request, url }) => {
   const state = url.searchParams.get("state");
   const expectedState = readCookie(request.headers.get("Cookie"), STATE_COOKIE);
 
-  // state は 1 往復で使い切る。cookie が無い = 経路を踏んでいない。
+  // state は 1 回の認可フローで使い切る。cookie が無い = 経路を踏んでいない。
   if (code === null || state === null || expectedState === null) {
     return fail("invalid_state");
   }

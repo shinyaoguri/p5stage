@@ -1,11 +1,12 @@
 /**
- * 閲覧数を日次で畳むときの匙加減 (#201 / ADR 0033 の決定 4)。
+ * 閲覧数を日次で集計するときの匙加減 (#201 / ADR 0033 の決定 4)。
  *
  * 集計は Cron からしか走らず、相手 (Analytics Engine の SQL API) は本番のアカウントに
- * しか無い。「どの日を畳むか」「何を聞くか」「返ってきたものをどう読むか」をここで固定する。
+ * しか無い。「どの日を集計するか」「何を聞くか」「返ってきたものをどう読むか」を
+ * ここで固定する。
  *
- * 間違うと**数が抜ける** (畳まない日ができる) か**数が膨らむ** (同じ閲覧を別の日にも
- * 数える) 方向に効くので、日付の変わり目と、印の進め方を厚く見る。
+ * 間違うと**数が抜ける** (集計しない日ができる) か**数が膨らむ** (同じ閲覧を別の日にも
+ * 数える) 方向に効くので、日付の変わり目と、集計済みの日の記録の進め方を厚く見る。
  */
 
 import { readFileSync } from "node:fs";
@@ -41,8 +42,8 @@ const A = "AAAAAAAAAAAAAAAA";
 const B = "BBBBBBBBBBBBBBBB";
 
 describe("planViewFold", () => {
-  it("毎日走っていれば、昨日と、畳み直す 1 日前を畳む", () => {
-    // 前回 (12-03 の起動) は 12-02 まで畳んでいる。
+  it("毎日走っていれば、昨日と、集計し直す 1 日前を集計する", () => {
+    // 前回 (12-03 の起動) は 12-02 まで集計している。
     expect(planViewFold("2026-12-02", NOW)).toEqual([
       "2026-12-02",
       "2026-12-03",
@@ -50,13 +51,13 @@ describe("planViewFold", () => {
     expect(REFOLD_DAYS).toBe(2);
   });
 
-  it("今日の分は畳まない (終わった日だけ)", () => {
+  it("今日の分は集計しない (終わった日だけ)", () => {
     const days = planViewFold("2026-12-02", NOW);
     expect(days).not.toContain(viewDayKey(NOW));
     expect(days.at(-1)).toBe("2026-12-03");
   });
 
-  it("同じ日にもう一度走っても、進む先は無く、直近を畳み直すだけ", () => {
+  it("同じ日にもう一度走っても、進む先は無く、直近を集計し直すだけ", () => {
     expect(planViewFold("2026-12-03", NOW)).toEqual([
       "2026-12-02",
       "2026-12-03",
@@ -70,14 +71,14 @@ describe("planViewFold", () => {
     expect(planViewFold("2026-12-03", after).at(-1)).toBe("2026-12-04");
   });
 
-  it("印が無ければ、1 回で畳める分だけさかのぼる", () => {
+  it("記録が無ければ、1 回で集計できる分だけさかのぼる", () => {
     const days = planViewFold(null, NOW);
     expect(days).toHaveLength(MAX_FOLD_DAYS);
     expect(days[0]).toBe("2026-11-27");
     expect(days.at(-1)).toBe("2026-12-03");
   });
 
-  it("何日か止まっていたら、印の翌日から古い順に上限まで進める", () => {
+  it("何日か止まっていたら、記録の翌日から古い順に上限まで進める", () => {
     // 12 日分の遅れ。1 回では追い付かない。
     const days = planViewFold("2026-11-21", NOW);
     expect(days).toHaveLength(MAX_FOLD_DAYS);
@@ -104,7 +105,7 @@ describe("planViewFold", () => {
     expect(days).toHaveLength(MAX_FOLD_DAYS);
   });
 
-  it("読めない印・未来の印でも、直近は畳む", () => {
+  it("読めない記録・未来の記録でも、直近は集計する", () => {
     expect(planViewFold("こわれた値", NOW).at(-1)).toBe("2026-12-03");
     expect(planViewFold("2026-02-31", NOW).at(-1)).toBe("2026-12-03");
     expect(planViewFold("2099-01-01", NOW)).toEqual([
@@ -274,7 +275,7 @@ describe("parseViewRows", () => {
     expect(parseViewRows({ errors: [{ message: "bad token" }] })).toBeNull();
   });
 
-  it("読めない行が 1 つでもあれば丸ごと捨てる (欠けた数で畳まない)", () => {
+  it("読めない行が 1 つでもあれば丸ごと捨てる (欠けた数で集計しない)", () => {
     const good = { sketch_id: A, events: 1, points: 1, visitors: 1 };
     expect(
       parseViewRows({ data: [good, { sketch_id: B, events: "many" }] })
@@ -313,7 +314,7 @@ describe("estimateViews", () => {
     visitors,
   });
 
-  it("間引かれていなければ、重複を畳んだ人数がそのまま閲覧数", () => {
+  it("間引かれていなければ、重複をまとめた人数がそのまま閲覧数", () => {
     expect(estimateViews(row(5, 5, 5))).toBe(5);
     // 同じ人が 3 回 (再読み込み・別タブ)。
     expect(estimateViews(row(3, 3, 1))).toBe(1);

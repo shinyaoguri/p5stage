@@ -4,7 +4,7 @@
  * 閲覧者 → Durable Object → 作者のエディタと全閲覧者、と流れる。判断そのもの (種類・
  * 送り主・頻度・受け付けの書き込み) は単体テストが固定している (`live-reactions.test.ts`)。
  * ここでしか確かめられないのは、**作品ページ → Worker (セッションの確認) → DO → エディタ・
- * 別の閲覧者**の往復が実際につながることと、受け付けの切り替えが D1 と DO を通って
+ * 別の閲覧者**の経路が実際につながることと、受け付けの切り替えが D1 と DO を通って
  * 開いたままのページのボタンを出し入れすること。
  *
  * 作者は `FAKE_VIEWER`、送る人は `FAKE_SECOND_VIEWER` (別人でないと作者本人として
@@ -41,7 +41,7 @@ const ARRIVAL_TIMEOUT_MS = 5_000;
  * 作者がいる間、DO は生存確認 2 回ぶん (`LIVE_PRESENCE_PING_SECONDS` = 2 秒 —
  * playwright.config.ts — の 2 倍で 4 秒) ごとに起きて受け付けの知らせを配り直す。
  * 上限がそれより長いと、切り替えの API が DO に知らせる即時の経路
- * (`refreshReactions`) が壊れていても、周期の配り直しが拾って緑のまま通る。
+ * (`refreshReactions`) が壊れていても、周期の配り直しが補って緑のまま通る。
  */
 const TOGGLE_TIMEOUT_MS = (2 * 1000 * 2) / 2;
 
@@ -323,7 +323,7 @@ test.describe("ライブのリアクション", () => {
 
     // 作品を返す API にも出る。
     const sketch = async (): Promise<{ liveReactions?: unknown }> => {
-      // ページを閉じた後にも引くので、文脈の要求口を使う。
+      // ページを閉じた後にも引くので、コンテキストの `request` を使う。
       const response = await context.request.get(
         `${WEB_ORIGIN}/api/sketches/${id}`
       );

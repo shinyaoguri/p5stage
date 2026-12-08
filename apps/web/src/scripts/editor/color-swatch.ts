@@ -57,7 +57,7 @@ export interface ColorLiteral {
   readonly color: Rgba;
 }
 
-/** 読み取りで拾うもの。 */
+/** 読み取りで取り出すもの。 */
 type Token =
   /** 閉じている `'…'` か `"…"`。`start` は開きの、`end` は閉じの引用符の位置。 */
   | { readonly kind: "string"; readonly start: number; readonly end: number }
@@ -76,7 +76,7 @@ const IDENTIFIER_START = /[A-Za-z_$]/;
 const IDENTIFIER_PART = /[\w$]/;
 
 /**
- * ソースを頭から読み、文字列と呼び出しを順に拾う。**コメントの中は読まない。**
+ * ソースを頭から読み、文字列と呼び出しを順に取り出す。**コメントの中は読まない。**
  *
  * 構文木までは引かない (色見本は編集のたびに数え直す)。snippet-completion.ts と同じく
  * 文字列とコメントを読み飛ばすだけで、**正規表現リテラルは読まない**。`/'/` のような
@@ -97,7 +97,7 @@ function* tokens(source: string): Generator<Token> {
 
     if (char === "`") {
       // テンプレートの中は読まない (`${ }` の入れ子も追わない)。閉じていなければ
-      // 後ろは全部テンプレートの中で、拾うものは無い。
+      // 後ろは全部テンプレートの中で、取り出すものは無い。
       const end = endOfTemplate(source, index);
       if (end === -1) return;
       index = end;
@@ -141,7 +141,7 @@ function* tokens(source: string): Generator<Token> {
           open,
         };
       }
-      // 引数の中も読み続ける (`fill(color('#fff'))` の文字列を拾う)。
+      // 引数の中も読み続ける (`fill(color('#fff'))` の文字列を取り出す)。
       index = end - 1;
     }
   }

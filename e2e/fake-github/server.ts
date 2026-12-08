@@ -3,16 +3,16 @@
  *
  * Phase 2 の完了条件は「ログイン → 作成 → 保存 → 別ブラウザの作品ページで閲覧」。
  * GitHub を叩くのは **Worker (サーバ)** なので (ADR 0010)、ブラウザ側の仕掛けでは
- * その往復を差し替えられない。宛先ごと差し替えて、ここが GitHub の代わりに答える。
+ * そのリクエストを差し替えられない。宛先ごと差し替えて、ここが GitHub の代わりに答える。
  *
  * 本物に似せるのは**実装が実際に見ている形だけ**。
  *
- * - 認可コードは 1 往復で使い切る (使い回しは `error` 付きの 200 で返す — 本物の罠)
+ * - 認可コードは 1 回の交換で使い切る (使い回しは `error` 付きの 200 で返す — 本物の罠)
  * - 書き込みの応答に `history[0].version` を載せる (これが作品のリビジョン)
  * - PATCH は**送られなかったファイルを残す**。`null` のファイルだけ消す
  * - `If-None-Match` が合えば 304 (配信の再検証がここを踏む)
  *
- * **知らないパスは 500 にして stderr に出す**。実装が新しい GitHub の口を叩き始めたら、
+ * **知らないパスは 500 にして stderr に出す**。実装が新しい GitHub の API を叩き始めたら、
  * 黙って本物へ出ていくのではなくテストが落ちて気付ける形にする。
  *
  * **Analytics Engine の SQL API もここが答える** (#201 / ADR 0033)。GitHub ではないが、
@@ -99,7 +99,7 @@ const ACCESS_TOKEN = "gho_e2e_access_token";
  * 2 人目の利用者 (#201)。認可画面への要求に `FAKE_LOGIN_COOKIE` が付いていたときだけ
  * 出てくる。
  *
- * Gist の口もこのトークンを受け、作った Gist の持ち主はこの人になる
+ * Gist の API もこのトークンを受け、作った Gist の持ち主はこの人になる
  * (スタジオのメンバーが自分の作品を保存して出す — #207 / #282)。
  */
 const SECOND_VIEWER = {
@@ -213,20 +213,20 @@ function parseJson(text: string): Record<string, unknown> {
 /**
  * 偽 Analytics Engine に置いてある点 (#201 / ADR 0033)。作品 ID → その作品の点。
  *
- * 数える部分は `fake-cloudflare/analytics.ts`。ここは口を開くだけ — GitHub ではないが、
+ * 数える部分は `fake-cloudflare/analytics.ts`。ここはエンドポイントを開くだけ — GitHub ではないが、
  * **Worker が外へ叩く先を差し替える**という役目が同じなので、プロセスもポートも
  * 増やさずに同じサーバに載せる。
  */
 const analyticsPoints = new Map<string, FakePoint[]>();
 
-/** Analytics Engine の口を処理する。処理したら true。 */
+/** Analytics Engine のエンドポイントを処理する。処理したら true。 */
 function handleAnalytics(
   req: IncomingMessage,
   res: ServerResponse,
   path: string,
   text: string
 ): boolean {
-  // テストが点を置く口。その作品の点を丸ごと置き換える。
+  // テストが点を置くエンドポイント。その作品の点を丸ごと置き換える。
   if (path.startsWith(`${FAKE_POINTS_PATH}/`) && req.method === "PUT") {
     const sketchId = decodeURIComponent(
       path.slice(FAKE_POINTS_PATH.length + 1)
@@ -406,7 +406,7 @@ function handleGists(
      * 本物と同じ断り方 (#44 の出発点)。
      *
      * 実装が **Gist の持ち主**で経路を分けている限りここへは来ない。
-     * **来ないことを守る**ための口として置く。
+     * **来ないことを守る**ための経路として置く。
      */
     if (source.owner.id === owner.id) {
       json(res, 422, { message: "You cannot fork your own gist." });
@@ -506,7 +506,7 @@ function seedForeignGists(): void {
       "../seed-content-assets.json",
       AUTHOR,
     ],
-    // 作者が GitHub 側で壊した自分の Gist (#70)。配信の再検証がこれを拾う。
+    // 作者が GitHub 側で壊した自分の Gist (#70)。配信の再検証がこれを検出する。
     // **持ち主はログインする人**で、上の 3 つ (他人の Gist) とはそこが違う。
     [
       BLOCKED_GIST_ID,
@@ -522,7 +522,7 @@ function seedForeignGists(): void {
     // 公開の親の Gist には p5stage が書いた体の `LICENSE` を置く (#289)。fork は
     // ファイルごと写すので、**子の Gist に親の `LICENSE` が残らない**こと (子の
     // ライセンスで上書きされる) を確かめられる。R2 の種には置かない — 読み出しで
-    // 外れるファイルなので、配信の写しに `LICENSE` は無いのが正しい姿。
+    // 外れるファイルなので、配信のコピーに `LICENSE` は無いのが正しい姿。
     if (id === FOREIGN_GIST_ID) files.LICENSE = PARENT_LICENSE_MARKER;
 
     gists.set(id, {
@@ -564,7 +564,7 @@ function loadState(path: string): void {
   }
 }
 
-/** `--state` のファイルへ書く。Gist が変わる口 (作る・fork・保存・削除) の後に呼ぶ。 */
+/** `--state` のファイルへ書く。Gist が変わる要求 (作る・fork・保存・削除) の後に呼ぶ。 */
 function saveState(path: string): void {
   const state: SavedState = {
     sequence,
@@ -620,7 +620,7 @@ const server = createServer((req, res) => {
         ? await readText(req)
         : "";
 
-    // Analytics Engine の口 (#201)。本文が JSON とは限らないので、先に見る。
+    // Analytics Engine のエンドポイント (#201)。本文が JSON とは限らないので、先に見る。
     if (handleAnalytics(req, res, path, text)) return;
 
     const body = parseJson(text);
@@ -691,7 +691,7 @@ const server = createServer((req, res) => {
       }
     }
 
-    // 実装が新しい口を叩き始めた。黙って本物へ出ていく形にしない。
+    // 実装が新しい API を叩き始めた。黙って本物へ出ていく形にしない。
     console.error(`[fake-github] 未対応の要求: ${req.method} ${path}`);
     json(res, 500, { message: "fake-github does not implement this endpoint" });
   })();

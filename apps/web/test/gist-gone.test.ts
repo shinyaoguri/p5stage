@@ -36,7 +36,7 @@ describe("confirmGistGone", () => {
 });
 
 describe("isGistNotFound", () => {
-  it("404 の GistError だけを拾う", () => {
+  it("404 の GistError だけを検出する", () => {
     expect(isGistNotFound(new GistError("not_found", ""))).toBe(true);
     expect(isGistNotFound(new GistError("api", ""))).toBe(false);
     expect(isGistNotFound(new Error(""))).toBe(false);

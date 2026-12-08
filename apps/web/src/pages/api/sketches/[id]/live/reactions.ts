@@ -34,7 +34,7 @@ function notFound(): Response {
 }
 
 export const PUT: APIRoute = async ({ request, url, params }) => {
-  // 状態を変える口なので、書き込み口と同じ守りを通す (ADR 0008)。
+  // 状態を変えるので、書き込み系のエンドポイントと同じ守りを通す (ADR 0008)。
   const foreign = rejectForeignOrigin(request, url);
   if (foreign !== null) return foreign;
 

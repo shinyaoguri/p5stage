@@ -46,7 +46,7 @@ describe("assetMimeForFileName", () => {
     expect(assetMimeForFileName("data.csv")).toBe("text/csv");
   });
 
-  it("同じ形式の別表記も拾う", () => {
+  it("同じ形式の別表記も認識する", () => {
     expect(assetMimeForFileName("photo.jpeg")).toBe("image/jpeg");
     expect(assetMimeForFileName("photo.jpg")).toBe("image/jpeg");
   });

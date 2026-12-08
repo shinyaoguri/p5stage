@@ -2,7 +2,7 @@
  * 「書いたものが別オリジンで実行される」ことの回帰テスト (Phase 1 の完了条件)。
  *
  * 本体 → ランナー → スケッチと 2 段の iframe を跨ぐ経路なので、途中のどこが
- * 切れても単体テストでは分からない。ここでは往復のハンドシェイク・コンソール
+ * 切れても単体テストでは分からない。ここではハンドシェイク・コンソール
  * ブリッジ・マルチファイルの実行時解決を、実際に動かして確かめる。
  */
 
@@ -22,7 +22,7 @@ import {
 
 test.describe("スケッチの実行", () => {
   test("既定のテンプレートは開いただけで描画まで通る", async ({ page }) => {
-    // openEditor が待つ「実行 #1」は ready → run → rendered の往復が
+    // openEditor が待つ「実行 #1」は ready → run → rendered のやり取りが
     // 通ったことを意味する。
     await openEditor(page);
 
@@ -59,7 +59,7 @@ test.describe("スケッチの実行", () => {
     await expectGeneration(page, 2);
     await expect(consolePanel(page)).toContainText("e2e-boom");
     await expect(consoleLines(page).first()).toHaveClass(/console-error/);
-    // 畳んでいても気付けるよう、件数の脇にエラー数が出る。
+    // 折りたたんでいても気付けるよう、件数の脇にエラー数が出る。
     await expect(page.locator("#console .console-panel-count")).toContainText(
       "エラー"
     );

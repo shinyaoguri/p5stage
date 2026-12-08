@@ -11,7 +11,7 @@
 
 import { TERMS_REQUIRED_ERROR } from "../../lib/legal/gate";
 
-/** 同意を記録する口 (`POST { version }` → 204)。 */
+/** 同意を記録するエンドポイント (`POST { version }` → 204)。 */
 export const TERMS_ACCEPTANCES_URL = "/api/terms/acceptances";
 
 /** 失敗の応答本文のうち、ここで読むもの (`jsonError` の形 + 同意が要るときの `version`)。 */

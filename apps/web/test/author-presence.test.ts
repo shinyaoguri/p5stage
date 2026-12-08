@@ -149,7 +149,7 @@ describe("繋ぐ作品", () => {
 });
 
 describe("URL と間隔", () => {
-  it("作者の口は同じオリジンの ws / wss", () => {
+  it("作者用のエンドポイントは同じオリジンの ws / wss", () => {
     expect(authorLiveUrl("https://p5stage.org", SKETCH_ID)).toBe(
       `wss://p5stage.org/api/sketches/${SKETCH_ID}/live/author`
     );

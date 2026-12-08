@@ -3,7 +3,7 @@
  *
  * **繋いでいる間が「ライブ」。** 始める・終えるのボタンは無く、作者が自分の公開作品を
  * エディタで開いている間はここが繋ぎっぱなしにする。サーバ側 (Durable Object) が
- * その始まりと終わりを一覧用の印として D1 に書く。
+ * その始まりと終わりを一覧用のフラグとして D1 に書く。
  *
  * ここが持つのは「どの作品に繋ぐべきか」と、接続を保ち続ける段取り。受け取るのは
  * 今の閲覧者の数 (#205 第 4 段) と、閲覧者のリアクションとその受け付けの設定
@@ -188,7 +188,7 @@ export class AuthorPresence {
         return;
       }
       // それ以外 (回線の瞬断・サーバ側の入れ替え・生存確認の途絶で切られた) は
-      // 繋ぎ直す。繋ぎ直せば、サーバ側の印もそこで立て直される。
+      // 繋ぎ直す。繋ぎ直せば、サーバ側のフラグもそこで立て直される。
       this.#scheduleReconnect(sketchId);
     });
   }
@@ -210,7 +210,7 @@ export class AuthorPresence {
    *
    * サーバ側は `setWebSocketAutoResponse` が返すので Durable Object は起きない
    * (ADR 0017)。応答が返らないことはここでは見張らない — 切れたことはブラウザの
-   * close イベントで分かり、分からない切れ方はサーバ側が失効で拾う。
+   * close イベントで分かり、分からない切れ方はサーバ側が失効で検出する。
    */
   #startPing(socket: WebSocket): void {
     this.#pingTimer = setInterval(() => {
@@ -225,7 +225,7 @@ export class AuthorPresence {
     this.#pingTimer = null;
   }
 
-  /** 今の接続と予約を畳む。閉じた知らせは、持ち主を外してあるので拾われない。 */
+  /** 今の接続と予約を片付ける。閉じた知らせは、持ち主を外してあるので処理されない。 */
   #teardown(): void {
     this.#clearTimers();
     const socket = this.#socket;

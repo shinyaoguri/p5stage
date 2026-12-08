@@ -1,5 +1,5 @@
 /**
- * GitHub OAuth (Web application flow) の口。
+ * GitHub OAuth (Web application flow) のエンドポイント。
  *
  * GitHub App ではなく **OAuth App** を使う。GitHub App は Gist API に対応しておらず、
  * 正本を Gist に置く設計 (ADR 0002) と噛み合わないため。
@@ -11,7 +11,7 @@
 /** 要求する権限。増やすときは要件 3.6 の明示 UI も一緒に直す。 */
 export const OAUTH_SCOPE = "gist";
 
-/** OAuth の往復が失敗したことを表す。理由は利用者に見せる文言にする。 */
+/** OAuth のやり取りが失敗したことを表す。理由は利用者に見せる文言にする。 */
 export class GitHubOAuthError extends Error {
   constructor(message: string) {
     super(message);

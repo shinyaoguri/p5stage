@@ -110,7 +110,7 @@ test.describe("コレクション", () => {
       .click();
     await expect(titles).toHaveText(["第 1 回"]);
 
-    // URL のスタジオと違うスタジオの口からは、自分のコレクションでも触れない。
+    // URL のスタジオと違うスタジオの API からは、自分のコレクションでも触れない。
     const otherId = "NoSuchStudio0000";
     const cid = await collection(page, "第 1 回").getAttribute(
       "data-collection-id"

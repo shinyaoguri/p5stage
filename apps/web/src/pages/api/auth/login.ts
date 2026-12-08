@@ -6,7 +6,8 @@
  * (IndexedDB) が持っているので、離脱して戻っても失われない。
  *
  * クエリ `next` で戻り先 (同一オリジンのパス) を受け取り、state と並べて cookie に置く。
- * 認可 URL には載せない — 戻り先を GitHub との往復に乗せず、こちらの cookie だけで持ち回る。
+ * 認可 URL には載せない — 戻り先を GitHub とのリダイレクトに乗せず、こちらの cookie
+ * だけで持ち回る。
  * 検査を通らない値は黙って捨て、callback の既定の戻り先に任せる。
  */
 
@@ -50,7 +51,8 @@ export const GET: APIRoute = ({ url }) => {
     webOrigin: githubOrigins().web,
   });
 
-  // 戻り先が無い・通らないときは、前の往復の残りを確実に消す (別の往復の戻り先を拾わない)。
+  // 戻り先が無い・通らないときは、前の認可フローの残りを確実に消す (別のフローの
+  // 戻り先を取り違えない)。
   const next = sanitizeReturnTo(url.searchParams.get(NEXT_PARAM));
 
   const headers = new Headers({

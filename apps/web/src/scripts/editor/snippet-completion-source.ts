@@ -48,7 +48,7 @@ function preview(snippet: Snippet): monaco.IMarkdownString {
 /**
  * @param scriptsFor そのモデルが属する作品の、JavaScript のファイルの中身
  *   (そのモデル自身も含む)。属していなければ null。p5 が呼ぶ関数が既に書かれて
- *   いるかを見るのに使う。**候補を出すたびに訊く** (写しを持たない)
+ *   いるかを見るのに使う。**候補を出すたびに訊く** (コピーを持たない)
  */
 export function snippetCompletionSource(
   scriptsFor: (model: monaco.editor.ITextModel) => readonly string[] | null

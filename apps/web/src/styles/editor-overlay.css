@@ -130,7 +130,7 @@
   box-shadow: 0 0 0 1px var(--editor-text-shadow-color);
 }
 
-/* 補完候補。スケッチが透けると読めないので、ここだけは半透明の面を敷く。 */
+/* 補完候補。スケッチが透けると読めないので、ここだけは半透明の背景を敷く。 */
 .monaco-editor .suggest-widget {
   border: 1px solid rgb(255 255 255 / 0.05) !important;
   background: var(--editor-suggest-bg) !important;
