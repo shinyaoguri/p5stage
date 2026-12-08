@@ -10,6 +10,7 @@
  */
 
 import "../../styles/dialog.css";
+import { frameDialog } from "../ui/dialog-frame";
 
 export interface AdoptPanelOptions {
   /**
@@ -145,6 +146,7 @@ export class AdoptPanel {
     for (const node of [heading, label, note, this.#error, actions]) {
       dialog.appendChild(node);
     }
+    frameDialog(dialog);
     return dialog;
   }
 }

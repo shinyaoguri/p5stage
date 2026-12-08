@@ -7,6 +7,8 @@
  * 動きを減らす設定の閲覧者には、止まった画像を 1 枚だけ描く。
  */
 
+import { prefersReducedMotion } from "./reduced-motion";
+
 interface Dot {
   /** 帰る位置 (CSS ピクセル)。 */
   homeX: number;
@@ -28,9 +30,7 @@ export function startNotFoundStage(canvas: HTMLCanvasElement): void {
   const context = canvas.getContext("2d");
   if (!context) return;
 
-  const reducedMotion = window.matchMedia(
-    "(prefers-reduced-motion: reduce)"
-  ).matches;
+  const reducedMotion = prefersReducedMotion();
 
   let dots: Dot[] = [];
   let width = 0;

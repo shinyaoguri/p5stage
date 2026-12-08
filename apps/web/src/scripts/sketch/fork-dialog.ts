@@ -20,6 +20,7 @@
  */
 
 import "../../styles/dialog.css";
+import { frameDialog } from "../ui/dialog-frame";
 
 import {
   isLicense,
@@ -298,6 +299,7 @@ export class ForkDialog {
     dialog.appendChild(licenseNote);
     dialog.appendChild(this.#error);
     dialog.appendChild(actions);
+    frameDialog(dialog);
     return dialog;
   }
 }

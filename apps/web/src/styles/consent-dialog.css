@@ -11,22 +11,38 @@
  *
  * ここだけは「読ませる」面なので、操作列の透過的な見た目から離して不透明にする。
  * gist scope の意味を読み飛ばされると要件 3.6 を満たしたことにならない。
+ *
+ * 面の作りは dialog.css の `.app-dialog` と同じ (ADR 0064。枠と地は SVG が描き、
+ * 開くたびに「十字 → 線 → 中身」で現れる。面は常に暗い)。このファイルだけを読むページ
+ * (サイトのヘッダー) もあるので、dialog.css は当てにせず同じ規則をここにも持つ。
  */
 .account-consent {
   max-width: min(32rem, calc(100vw - 2rem));
-  padding: 1.25rem;
-  border: 1px solid rgb(255 255 255 / 0.2);
-  border-radius: 0.5rem;
-  background: #14141a;
-  color: #f2f2f5;
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  color-scheme: dark;
   font-size: 0.875rem;
   /* 操作列の等幅から本文の書体へ戻す (dialog.css の `.app-dialog` と同じ理由)。 */
   font-family: var(--body-font-family);
   line-height: 1.7;
 }
 
+/* 中身の器 (dialog-frame.ts が作る)。溢れたらここだけがスクロールする。 */
+.account-consent > .frame-body {
+  max-height: calc(100dvh - 2rem - var(--cross));
+  overflow: auto;
+  padding: 1.25rem;
+}
+
+/* 背後の幕。ダイアログの暗い地を透かして敷く。 */
 .account-consent::backdrop {
-  background: rgb(0 0 0 / 0.6);
+  color-scheme: dark;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
 }
 
 .account-consent h2 {
@@ -39,7 +55,7 @@
 }
 
 .account-consent-note {
-  color: rgb(255 255 255 / 0.6);
+  color: var(--muted);
 }
 
 .account-consent-actions {
@@ -50,25 +66,44 @@
   margin-top: 1rem;
 }
 
-.account-consent-actions button {
-  padding: 0.375rem 0.75rem;
-  border: 1px solid rgb(255 255 255 / 0.25);
-  border-radius: 0.25rem;
+/* 答えのボタン。主でないものは墨の枠、進む方はティールの塗り (dialog.css の
+   `.app-dialog-actions` と同じ)。 */
+.account-consent-actions button,
+.account-consent-proceed {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-dense);
+  padding: 0.25rem 0.875rem;
+  border: var(--stroke) solid var(--fg);
+  border-radius: 0;
   background: transparent;
   color: inherit;
   font: inherit;
+  text-decoration: none;
   cursor: pointer;
 }
 
+.account-consent-actions button:hover {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.account-consent-actions button:focus-visible,
+.account-consent-proceed:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: var(--focus-offset);
+}
+
 .account-consent-proceed {
-  padding: 0.375rem 0.875rem;
-  border-radius: 0.25rem;
-  background: #2f6feb;
-  color: #fff;
-  font-weight: 600;
-  text-decoration: none;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  box-shadow: var(--glow);
 }
 
 .account-consent-proceed:hover {
-  background: #3b7ef5;
+  border-color: var(--fg);
+  background: var(--fg);
+  color: var(--bg);
 }

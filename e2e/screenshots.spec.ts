@@ -222,6 +222,16 @@ const SHOTS = [
       "作品ページの版のシークバー (動き) — つまみを左へ引くとコードと実行が過去の版に入れ替わり、右へ戻すと最新に戻る。ページは遷移しない (#399)",
   },
   {
+    file: "67-menu-appear-motion.webp",
+    caption:
+      "メニューの出現 (動き) — 十字 → 線 → 中身で開き、開き切ってから閉じると即座に消える。2 回目は開く途中で閉じ、逆に戻してから消える (#416)",
+  },
+  {
+    file: "68-dialog-appear-motion.webp",
+    caption:
+      "ダイアログの出現 (動き) — ログインの同意。十字 → 線 → 地 → 中身が項目ごとにずれて出る。閉じるのは即時 (#416)",
+  },
+  {
     file: "33-studio-join.png",
     caption:
       "スタジオの招待ページ (未ログイン — ログインを挟んで参加する #207 / #282)",
@@ -357,6 +367,23 @@ const FOREIGN_SA_SKETCH = "E2EForeignSkt001";
  */
 async function settle(page: Page): Promise<void> {
   await page.waitForTimeout(600);
+  // 出現の動き (#416) は 880ms から項目の数だけ延びる。開いた直後に撮ると途中の姿が
+  // 写るので、有限の動きが終わるまで待つ (点滅のような終わらない動きは待たない)。
+  // 撮ることが本題なので、待ち切れなくても撮って進む。
+  await page
+    .waitForFunction(
+      () =>
+        document
+          .getAnimations()
+          .every(
+            (animation) =>
+              animation.playState !== "running" ||
+              animation.effect?.getComputedTiming().endTime === Infinity
+          ),
+      undefined,
+      { timeout: 5000 }
+    )
+    .catch(() => undefined);
 }
 
 /** 動きの証跡を録る画面の大きさ。録画もこの大きさで撮り、切り出しの座標をそろえる。 */
@@ -1645,6 +1672,91 @@ test.describe("画面の証跡 @shots", () => {
         file: "44-card-hover-motion.webp",
         from,
         clip,
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("メニューの出現 (動き) @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await openEditor(page);
+      await settle(page);
+      const toggle = page.locator("#account-menu-toggle");
+      const panel = page.locator("#account-menu");
+      const from = elapsed();
+
+      // 開いて開き切るのを待ち、閉じる (即時)。もう一度開いて途中で閉じる (逆に戻す)。
+      await page.waitForTimeout(600);
+      await toggle.click();
+      await expect(panel).toBeVisible();
+      await page.waitForTimeout(2000);
+      await toggle.click();
+      await expect(panel).toBeHidden();
+      await page.waitForTimeout(800);
+      await toggle.click();
+      await page.waitForTimeout(400);
+      await toggle.click();
+      await expect(panel).toBeHidden();
+      await page.waitForTimeout(800);
+
+      // 面は右上に開く。十字のはみ出しと開閉ボタンが入るよう右上を切り出す。
+      await saveMotion(page, testInfo, {
+        file: "67-menu-appear-motion.webp",
+        from,
+        clip: {
+          x: MOTION_VIEWPORT.width - 400,
+          y: 0,
+          width: 400,
+          height: 240,
+        },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("ダイアログの出現 (動き) @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await openEditor(page);
+      await openAccountMenu(page);
+      await settle(page);
+      const from = elapsed();
+
+      await page.waitForTimeout(600);
+      await page
+        .locator("#account-menu .menu-item")
+        .filter({ hasText: "ログイン" })
+        .click();
+      const dialog = page.locator("#login-consent");
+      await expect(dialog).toBeVisible();
+      await page.waitForTimeout(2000);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await page.waitForTimeout(800);
+
+      await saveMotion(page, testInfo, {
+        file: "68-dialog-appear-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
       });
     } finally {
       await context.close();
