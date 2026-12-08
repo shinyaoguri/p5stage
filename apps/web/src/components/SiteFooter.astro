@@ -27,9 +27,12 @@
  *   版が無い (`null` = 未公開) 間はページ自体が 404 なので、**存在しないページへは
  *   リンクしない**。版は閲覧者に依らず、デプロイ (と E2E の env) だけで決まる値なので、
  *   共有キャッシュに載っても閲覧者ごとの違いにはならない
+ * - 稼働状況のページ (ADR 0050) へのリンクを置く (#425)。本体と別の障害ドメインで
+ *   公開しているので、障害に気付いた利用者がここから確かめに行ける
  */
 import { readPrivacyVersion, readTermsVersion } from "../lib/legal/config";
 import { SOURCE_CODE_URL } from "../lib/site/source";
+import { STATUS_PAGE_URL } from "../lib/site/status";
 
 const termsVersion = readTermsVersion();
 const privacyVersion = readPrivacyVersion();
@@ -61,6 +64,9 @@ const year = new Date().getFullYear();
             </a>
           </li>
         )}
+        <li>
+          <a href={STATUS_PAGE_URL}>稼働状況</a>
+        </li>
         <li>
           <a href={SOURCE_CODE_URL}>ソースコード</a>
         </li>
