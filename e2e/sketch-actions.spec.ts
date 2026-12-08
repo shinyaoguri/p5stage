@@ -5,7 +5,7 @@
  *
  * 出し分けはクライアントで行う (エッジキャッシュに載る HTML は誰に対しても同じ —
  * ADR 0011)。「まだセッションを引いていない」と「引いた結果、出ない」は見た目が
- * 同じなので、**判定が済んだ印を待ってから**見る。
+ * 同じなので、**判定が済んだ目印を待ってから**見る。
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -33,7 +33,7 @@ test.describe("作品ページの作者向け操作", () => {
     await login(page);
     const id = await saveNewSketch(page, "作者の作品", "public");
 
-    // login に依存しない恒久リンクから入る (正典 URL へ 302 する)。
+    // login に依存しない恒久リンクから入る (正規 URL へ 302 する)。
     await page.goto(`/s/${id}`);
     await settled(page);
 

@@ -1,5 +1,5 @@
 /**
- * 配信の再検証が拾った中身に、所有の検査を通す (#70)。
+ * 配信の再検証が取得した中身に、所有の検査を通す (#70)。
  *
  * 保存・取り込み・フォークには前から検査があるが、**配信の裏で走る再検証**には
  * 無かった。作者が gist.github.com で `assets.json` に他人の sha256 を書けば、
@@ -39,7 +39,7 @@ test.describe("配信の再検証と所有の検査", () => {
     await page.goto(`/@${OWNER}/${SKETCH_ID}`);
     await expect(page.locator("h1")).toHaveText("E2E 壊れたマニフェストの作品");
 
-    // 断りが D1 に着いたことは、作者だけが読める口 (エディタ) で見る。
+    // 断りが D1 に着いたことは、作者だけが読める画面 (エディタ) で見る。
     // **検査が無ければここは永久に出ない** — 版が進んで正常に見えるため。
     await openEditor(page);
     await login(page);
@@ -52,7 +52,7 @@ test.describe("配信の再検証と所有の検査", () => {
       /所有していないアセット/
     );
 
-    // 印が着いている = 再検証は終わっている。配信の版が動いていないことを見る。
+    // 警告の印が出ている = 再検証は終わっている。配信の版が動いていないことを見る。
     await page.goto(`/@${OWNER}/${SKETCH_ID}`);
     await expect(page.locator(".sketch-page")).toHaveAttribute(
       "data-revision",

@@ -14,27 +14,6 @@
   display: none;
 }
 
-/* リンク (エディタで開く) とボタン (フォーク) が並ぶ。行き先があるものはリンクの
-   まま置く — 別のタブで開く・URL をコピーするといった操作が要る。 */
-.sketch-action {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.3125rem 0.75rem;
-  border: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-size: 0.8125rem;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.sketch-action:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
 /* いいね (#201)。作品ページのメタ行に件数として載り、押せる人には JS がボタンに
    差し替える。差し替えの前後で行の高さが変わらないよう、余白は文字の分だけにする。 */
 .sketch-like {

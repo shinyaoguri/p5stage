@@ -24,7 +24,7 @@ export const MAX_FILE_COUNT = 300;
  *
  * p5stage が保存のたびに Gist へ書き、読み出しでは作品のファイルから外す
  * (`apps/web` の `parseGistContent`)。作者が直接編集できるファイルにしない — 正本は
- * D1 の `sketches.license` で、Gist の `LICENSE` はその写し。
+ * D1 の `sketches.license` で、Gist の `LICENSE` はそのコピー。
  */
 export const LICENSE_FILE = "LICENSE";
 
@@ -38,22 +38,22 @@ export const LICENSE_FILE = "LICENSE";
 export const TITLE_FILE_PREFIX = "!";
 
 /**
- * タイトルファイルの 1 行目に置く印 (#303 / ADR 0046)。
+ * タイトルファイルの 1 行目に置く目印 (#303 / ADR 0046)。
  *
- * p5stage のタイトルファイルかどうかは**名前ではなくこの印で**見分ける。取り込んだ
+ * p5stage のタイトルファイルかどうかは**名前ではなくこの目印で**見分ける。取り込んだ
  * Gist に作者自身の `!notes.md` があっても、作品のファイルとして残し、改名のときに
  * 誤って消さないため。
  */
 export const TITLE_FILE_MARKER = "<!-- p5stage:title -->";
 
-/** 中身が p5stage のタイトルファイルか (1 行目が印か)。 */
+/** 中身が p5stage のタイトルファイルか (1 行目が目印か)。 */
 export function isTitleFileContent(content: string): boolean {
   const firstLine = content.split("\n", 1)[0] ?? "";
   return firstLine.trimEnd() === TITLE_FILE_MARKER;
 }
 
 /**
- * 利用者が持てるファイル数の上限。`LICENSE` とタイトルファイルの 2 枠を空けてある。
+ * 利用者が持てるファイル数の上限。`LICENSE` とタイトルファイルの 2 ファイル分を空けてある。
  *
  * Gist API が 1 回の読み出しで返すファイルは 300 まで。利用者のファイルで 300 を
  * 埋めると、p5stage が足すファイルと合わせて読み出しからあふれる。
@@ -66,15 +66,15 @@ export const MAX_USER_FILE_COUNT = MAX_FILE_COUNT - 2;
  *
  * `!` 始まりを丸ごと予約するのは、作者が `!!!.js` のような名前を作るとタイトルファイルより
  * 前に並び、Gist の見出しを奪うため。予約より前から Gist にある `!` 始まりのファイルは
- * 作者のファイルとして読み・保存できる (断るのは足す・名前を変える口だけ)。
+ * 作者のファイルとして読み・保存できる (断るのは足す・名前を変える経路だけ)。
  *
  * `license` や `LICENSE.md` は予約しない。この仕組みより前の Gist に作者がそういう
  * ファイルを置いていることがあり、予約すると保存のたびに断られるようになる。Gist の
  * ファイル名は大文字小文字を区別するので、`LICENSE` とは別のファイルとして共存できる。
  *
- * **`fileNameError` には入れない。** あちらは R2 の写し・下書き・実行環境との通信
- * (`parseSketchFiles`) の検証にも通っていて、予約名を含む過去の写しや下書きが丸ごと
- * 読めなくなる。断るのは利用者がファイルを足す・名前を変える・保存する口だけ。
+ * **`fileNameError` には入れない。** あちらは R2 のコピー・下書き・実行環境との通信
+ * (`parseSketchFiles`) の検証にも通っていて、予約名を含む過去のコピーや下書きが丸ごと
+ * 読めなくなる。断るのは利用者がファイルを足す・名前を変える・保存する経路だけ。
  */
 export function isReservedFileName(name: string): boolean {
   return name === LICENSE_FILE || name.startsWith(TITLE_FILE_PREFIX);

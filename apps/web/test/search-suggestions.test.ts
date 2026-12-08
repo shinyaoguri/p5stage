@@ -22,7 +22,7 @@ describe("suggestSearch", () => {
     ]);
   });
 
-  it("引ける語なら「で作品を検索」を先頭に、続けてタグへの近道を出す", () => {
+  it("引ける語なら「で作品を検索」を先頭に、続けてタグへのリンクを出す", () => {
     const r = suggestSearch("Neon", []);
     expect(r.hint).toBeNull();
     expect(r.options).toEqual([
@@ -31,7 +31,7 @@ describe("suggestSearch", () => {
     ]);
   });
 
-  it("3 文字未満なら検索の行を出さず、理由を添える (タグへの近道は残す)", () => {
+  it("3 文字未満なら検索の行を出さず、理由を添える (タグへのリンクは残す)", () => {
     const r = suggestSearch("波", []);
     expect(r.hint).toBe("3 文字以上の語で探してください");
     expect(r.options).toEqual([
@@ -45,7 +45,7 @@ describe("suggestSearch", () => {
     expect(r.hint).toContain("「3d」");
   });
 
-  it("空白を含む語はタグの近道を出さない", () => {
+  it("空白を含む語はタグへのリンクを出さない", () => {
     const r = suggestSearch("flow field", []);
     expect(r.options.map((o) => o.kind)).toEqual(["search"]);
   });

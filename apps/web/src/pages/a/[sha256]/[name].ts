@@ -1,15 +1,15 @@
 /**
  * アセットの配信 (Phase 3-3 / ADR 0014)。
  *
- * ここは**他者がアップロードした中身をそのまま返す**唯一の口で、本体とは別の
- * ホストからしか出さない (middleware.ts)。認証は無く、sha256 を知っていれば誰でも
+ * ここは**他者がアップロードした中身をそのまま返す**唯一のエンドポイントで、本体とは
+ * 別のホストからしか出さない (middleware.ts)。認証は無く、sha256 を知っていれば誰でも
  * 取れる — マニフェストは公開作品の Gist に載るので、実質公開のものを配っている。
  *
- * 引く鍵は sha256 だけで、**URL のファイル名は使わない**。名前が付いているのは
+ * 引くキーは sha256 だけで、**URL のファイル名は使わない**。名前が付いているのは
  * p5 の `loadModel` が拡張子で形式を判定するため (ADR 0014)。
  *
  * 台帳 (D1) は引かない。実体があるかどうかは R2 だけで決まり、台帳から消えた blob を
- * 実際に消すのは GC (3-5) の仕事になる。
+ * 実際に消すのは GC (3-5) の役目になる。
  */
 
 import { isAssetMime, isSha256Hex } from "@p5stage/shared";
@@ -37,7 +37,8 @@ const FALLBACK_MIME = "application/octet-stream";
  *   `*` でよい (ADR 0014)
  * - `Cross-Origin-Resource-Policy`: 別オリジンから読ませるための明示
  * - `Content-Security-Policy`: 万一ブラウザが文書として開いても何も動かさない。
- *   `nosniff` があるので通常は届かない層だが、ここは他者の中身を返す口なので重ねる
+ *   `nosniff` があるので通常は届かない層だが、ここは他者の中身を返すエンドポイント
+ *   なので重ねる
  */
 function deliveryHeaders(contentType: string, etag: string): Headers {
   return new Headers({
@@ -53,7 +54,7 @@ function deliveryHeaders(contentType: string, etag: string): Headers {
   });
 }
 
-/** 見つからない。中身を返す口なので理由は説明しない。 */
+/** 見つからない。中身を返すエンドポイントなので理由は説明しない。 */
 function notFound(): Response {
   return new Response(null, {
     status: 404,

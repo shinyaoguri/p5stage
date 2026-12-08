@@ -34,8 +34,8 @@ export interface BackfillBatch {
 /**
  * 続きから 1 バッチ分だけ進める。
  *
- * 全部を 1 回で舐めないのは、Cron 1 回の持ち時間に収める必要があるため。位置を
- * 呼び出し側 (`gc.ts`) が D1 に持ち越すので、途中で切れても次の起動が続きを拾う。
+ * 全部を 1 回で走査しないのは、Cron 1 回の持ち時間に収める必要があるため。位置を
+ * 呼び出し側 (`gc.ts`) が D1 に持ち越すので、途中で切れても次の起動が続きを処理する。
  */
 export async function backfillRefs(
   cursor: string | null,
@@ -53,7 +53,7 @@ export async function backfillRefs(
     const parsed = parseRevisionKey(object.key);
     if (parsed === null) continue;
 
-    // 読めないものは飛ばす。壊れた写しは配信でも埋め直しの対象になる
+    // 読めないものは飛ばす。壊れたコピーは配信でも埋め直しの対象になる
     // (`getRevision` が null を返す) ので、守る参照も無い。
     const files = await getRevision(
       env.CONTENT,

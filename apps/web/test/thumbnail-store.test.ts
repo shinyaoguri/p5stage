@@ -1,10 +1,10 @@
 /**
  * サムネイルが撮れている版を記す書き込み (Phase 4-4 / ADR 0019、#215)。
  *
- * 受け取りの口 (`/api/sketches/[id]/thumbnail`) は「送られてきた版が今の版か」を
+ * 受け取りのエンドポイント (`/api/sketches/[id]/thumbnail`) は「送られてきた版が今の版か」を
  * D1 を読んで確かめてから R2 → D1 の順に書く。確かめてから書くまでの間に別のタブが
  * 保存して版を進めることがあるので、**書く文そのものが「まだその版か」を条件に持つ**
- * 必要がある。条件が無いと、後から着地した古い版の絵が作品の顔を巻き戻す。
+ * 必要がある。条件が無いと、後から着地した古い版のサムネイルが作品の顔を巻き戻す。
  *
  * SQL の中にある性質なので、Node 同梱の SQLite (`node:sqlite`) に実際のマイグレーションを
  * すべて当てて、本物の文を流して確かめる (D1 も SQLite)。
@@ -70,7 +70,7 @@ beforeEach(() => {
     `INSERT INTO users (id, login, avatar_url, created_at, updated_at)
      VALUES (${OWNER}, 'author', NULL, 0, 0), (${OTHER}, 'other', NULL, 0, 0)`
   );
-  // 版 1 を配信中で、絵はまだ無い作品。
+  // 版 1 を配信中で、サムネイルはまだ無い作品。
   sqlite
     .prepare(
       `INSERT INTO sketches
@@ -88,7 +88,7 @@ function thumbnailRevision(): string | null {
   return row.thumbnail_revision;
 }
 
-/** 受け取りの口が確かめた後に、凍結 (ADR 0026) が着地した (#248)。 */
+/** 受け取りのエンドポイントが確かめた後に、凍結 (ADR 0026) が着地した (#248)。 */
 function freeze(): void {
   sqlite
     .prepare("UPDATE sketches SET gist_deleted_at = 1 WHERE id = ?")
@@ -102,7 +102,7 @@ describe("setThumbnailRevision", () => {
     expect(thumbnailRevision()).toBeNull();
   });
 
-  it("今の版の絵なら記す", async () => {
+  it("今の版のサムネイルなら記す", async () => {
     expect(await setThumbnailRevision(db, SKETCH, OWNER, REV1)).toBe(true);
     expect(thumbnailRevision()).toBe(REV1);
   });
@@ -113,13 +113,14 @@ describe("setThumbnailRevision", () => {
   });
 
   it("確かめた後に別のタブが版を進めていたら、古い版で巻き戻さない (#215)", async () => {
-    // タブ A: 版 1 の絵を送る。受け取りの口は「版 1 は今の版」と確かめる。
+    // タブ A: 版 1 のサムネイルを送る。受け取りのエンドポイントは「版 1 は今の版」と
+    // 確かめる。
     const seen = await getSketch(db, SKETCH);
     expect(seen).not.toBeNull();
     const plan = planThumbnailUpload(seen!, OWNER, REV1, "image/png");
     expect(isThumbnailRejection(plan)).toBe(false);
 
-    // タブ B: 版 2 を保存し、版 2 の絵を記し終える。
+    // タブ B: 版 2 を保存し、版 2 のサムネイルを記し終える。
     await setCurrentRevision(db, SKETCH, REV2, null, 1);
     expect(await setThumbnailRevision(db, SKETCH, OWNER, REV2)).toBe(true);
 
@@ -128,14 +129,14 @@ describe("setThumbnailRevision", () => {
     expect(thumbnailRevision()).toBe(REV2);
   });
 
-  it("絵がまだ無い作品でも、進んだ後の古い版は記さない", async () => {
-    // 撮れない版が続いて、版 2 の絵が無いまま版が進んだ場合。
+  it("サムネイルがまだ無い作品でも、進んだ後の古い版は記さない", async () => {
+    // 撮れない版が続いて、版 2 のサムネイルが無いまま版が進んだ場合。
     await setCurrentRevision(db, SKETCH, REV2, null, 1);
     expect(await setThumbnailRevision(db, SKETCH, OWNER, REV1)).toBe(false);
     expect(thumbnailRevision()).toBeNull();
   });
 
-  it("見え方を絵と一緒に記し、読み戻せる (ADR 0040)", async () => {
+  it("見え方をサムネイルと一緒に記し、読み戻せる (ADR 0040)", async () => {
     const layout = {
       viewport: { width: 800, height: 600 },
       canvas: { x: 0, y: 0, width: 400, height: 400 },
@@ -146,7 +147,7 @@ describe("setThumbnailRevision", () => {
     expect((await getSketch(db, SKETCH))?.thumbnailLayout).toEqual(layout);
   });
 
-  it("測れなかった新しい版の絵は、前の版の見え方を引き継がない", async () => {
+  it("測れなかった新しい版のサムネイルは、前の版の見え方を引き継がない", async () => {
     const layout = {
       viewport: { width: 800, height: 600 },
       canvas: { x: 0, y: 0, width: 400, height: 400 },

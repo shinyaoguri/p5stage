@@ -1,5 +1,5 @@
 /**
- * 保存できた版の絵を撮って上げる側 (Phase 4-4)。
+ * 保存できた版のサムネイルを撮ってアップロードする側 (Phase 4-4)。
  *
  * ここが守るのは「撮れなかったときに何もしない」ことと、「同じ版を二度上げない」こと。
  * 撮影は失敗が普通にあるので、**失敗しても次の保存で撮り直せる**状態が要る。
@@ -12,7 +12,7 @@ import { ThumbnailUploader } from "../src/scripts/sketch/thumbnail-uploader";
 
 const SKETCH_ID = "sketch-1";
 const REVISION = "c".repeat(40);
-/** その保存が送った中身。撮影の口へそのまま渡る (#334)。 */
+/** その保存が送った中身。撮影の入口へそのまま渡る (#334)。 */
 const FILES = { "index.html": "<!doctype html>", "sketch.js": "// saved" };
 
 function png(size = 32): CapturedThumbnail {
@@ -27,7 +27,7 @@ function ok(): Response {
 }
 
 describe("ThumbnailUploader", () => {
-  it("撮れた絵をその版の口へ送る", async () => {
+  it("撮れた画像をその版のエンドポイントへ送る", async () => {
     const send = vi.fn(async () => ok());
     const uploader = new ThumbnailUploader({
       capture: async () => png(),
@@ -43,8 +43,8 @@ describe("ThumbnailUploader", () => {
     expect(new Headers(init.headers).get("Content-Type")).toBe("image/png");
   });
 
-  it("撮影の口へ、その保存が送った中身を渡す (#334)", async () => {
-    // 撮るかどうか (最後に実行した中身と同じか) は撮影の口 (`PreviewHost.capture`) が
+  it("撮影の入口へ、その保存が送った中身を渡す (#334)", async () => {
+    // 撮るかどうか (最後に実行した中身と同じか) は撮影の入口 (`PreviewHost.capture`) が
     // 決める。ここは比べる相手を取り違えずに渡す。
     const capture = vi.fn(async () => png());
     const uploader = new ThumbnailUploader({
@@ -167,7 +167,7 @@ describe("ThumbnailUploader", () => {
     );
   });
 
-  it("上限を超える絵は送らない", async () => {
+  it("上限を超える画像は送らない", async () => {
     const send = vi.fn(async () => ok());
     const uploader = new ThumbnailUploader({
       capture: async () => png(512 * 1024 + 1),

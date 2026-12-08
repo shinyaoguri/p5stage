@@ -5,8 +5,8 @@
  * 別ブラウザの作品ページで閲覧**。他の spec が「ログインが要る操作は踏めない」と
  * 書いて避けてきた道を、ここだけが通しで踏む。
  *
- * GitHub の往復は偽 GitHub が受ける (`fake-github/server.ts` / ADR 0013)。
- * 差し替わっているのは**宛先だけ**で、認可コードの往復も `state` の検証も
+ * GitHub へのリクエストは偽 GitHub が受ける (`fake-github/server.ts` / ADR 0013)。
+ * 差し替わっているのは**宛先だけ**で、認可コードのやり取りも `state` の検証も
  * `__Host-` cookie の発行も本物と同じ経路を通る。
  *
  * 閲覧側を `browser.newContext()` で開くのは、**cookie を持たない人**として見るため。
@@ -71,7 +71,7 @@ async function savedGistId(page: Page): Promise<string> {
 /**
  * **正本 (Gist) に何が書かれたか**を直接見る。
  *
- * 作品ページに出るのは R2 の写しで、これは保存要求の中身をそのまま書いたもの
+ * 作品ページに出るのは R2 のコピーで、これは保存要求の中身をそのまま書いたもの
  * (ADR 0011)。つまり作品ページだけを見ていると「Gist には書けていないのに
  * 正しく見える」状態を見逃す。正本の確認はここでしかできない。
  */
@@ -157,14 +157,14 @@ async function readVisibility(page: Page, sketchId: string): Promise<string> {
   return body.sketch?.visibility ?? "";
 }
 
-test.describe("ログインの往復", () => {
+test.describe("ログインの一連の流れ", () => {
   test("認可から戻るとログイン済みになり、セッションは __Host- cookie に載る", async ({
     page,
     context,
   }) => {
     await signedInEditor(page);
 
-    // 誰としてログインしているかは、操作列ではアバター 1 つに畳んである (#41 の 2)。
+    // 誰としてログインしているかは、操作列ではアバター 1 つにまとめてある (#41 の 2)。
     // 文字では出ないので、ボタンの名前 (ホバーと支援技術が読むもの) で確かめる。
     await expect(accountMenuToggle(page)).toHaveAttribute(
       "aria-label",
@@ -190,7 +190,8 @@ test.describe("ログインの往復", () => {
 
     await logout(page);
 
-    // 開閉ボタンは残り、絵がアバターから人へ戻る。中身はログインの口へ入れ替わる。
+    // 開閉ボタンは残り、アイコンがアバターから人の形へ戻る。中身はログインの導線へ
+    // 入れ替わる。
     await expect(
       accountMenuToggle(page).locator("img.account-avatar")
     ).toHaveCount(0);
@@ -209,13 +210,16 @@ test.describe("ログインの往復", () => {
       page.locator("#site-account[data-ready='true']")
     ).toBeAttached();
 
-    await page.locator(".site-login").click();
+    await page
+      .locator("#site-account")
+      .getByRole("button", { name: "ログイン" })
+      .click();
     // 利用規約に未同意なら同意の画面を挟む (#290)。戻り先はその先でも変わらない。
     await completeLogin(page, () =>
       page.locator("#login-consent .account-consent-proceed").click()
     );
 
-    // 戻り先は認可の往復を挟んでも、ログインを始めたページのまま (既定の /edit ではない)。
+    // 戻り先は認可のリダイレクトを挟んでも、ログインを始めたページのまま (既定の /edit ではない)。
     await expect(page).toHaveURL(new RegExp(`${sketchPath}$`));
     await expect(page.locator(".site-account-toggle")).toBeVisible();
   });
@@ -260,7 +264,7 @@ test.describe("保存から閲覧まで", () => {
    * 保存は尋ねない (#87 の段階 5)。
    *
    * エディタは投影されながら書かれる場所でもあるので、押した先に画面いっぱいの
-   * 面を出さない。決めるべき値 (名前・公開範囲) は押す前から揃っている。
+   * ダイアログを出さない。決めるべき値 (名前・公開範囲) は押す前から揃っている。
    */
   test("保存はダイアログを出さず、設定の公開範囲 (既定は限定公開) で作る", async ({
     page,
@@ -271,7 +275,7 @@ test.describe("保存から閲覧まで", () => {
 
     await page.locator("#save").click();
 
-    // 尋ねる面はどれも開かない (以前はここで公開範囲を選ばせていた)。
+    // 尋ねるダイアログはどれも開かない (以前はここで公開範囲を選ばせていた)。
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
 
@@ -391,7 +395,7 @@ test.describe("保存から閲覧まで", () => {
     const viewer = await browser.newContext({ baseURL: WEB_ORIGIN });
     const viewerPage = await viewer.newPage();
     try {
-      // 恒久リンクから入っても正典 URL に着く (ADR 0011)。
+      // 恒久リンクから入っても正規 URL に着く (ADR 0011)。
       await viewerPage.goto(`/s/${id}`);
       expect(new URL(viewerPage.url()).pathname).toBe(
         `/@${FAKE_VIEWER.login}/${id}`
@@ -401,7 +405,7 @@ test.describe("保存から閲覧まで", () => {
       await expect(viewerPage.locator(".sketch-author")).toContainText(
         FAKE_VIEWER.login
       );
-      // 中身は R2 の写しから出る (閲覧経路は GitHub を叩かない — ADR 0011)。
+      // 中身は R2 のコピーから出る (閲覧経路は GitHub を叩かない — ADR 0011)。
       await expect(
         viewerPage.locator('.sketch-file[data-file="sketch.js"]')
       ).toContainText(MARKER);
@@ -429,7 +433,7 @@ test.describe("保存から閲覧まで", () => {
     await saveAgain(page);
 
     // 正本が書き変わっていること (作品ページだけ見ていると、Gist へ届いて
-    // いなくても写しのおかげで正しく見えてしまう)。
+    // いなくてもコピーのおかげで正しく見えてしまう)。
     expect((await readGistFiles(request, gistId))["sketch.js"]).toContain(
       "AFTER_MARKER"
     );
@@ -468,7 +472,7 @@ test.describe("保存から閲覧まで", () => {
     await fileTab(page, "memo.txt").locator(".file-tab-remove").click();
     await saveAgain(page);
 
-    // 正本から消えていること。写し (R2) は保存要求の中身をそのまま書くので、
+    // 正本から消えていること。コピー (R2) は保存要求の中身をそのまま書くので、
     // 作品ページだけ見ていると Gist に残ったままでも消えたように見える。
     const names = Object.keys(await readGistFiles(request, gistId));
     expect(names).not.toContain("memo.txt");
@@ -618,7 +622,7 @@ test.describe("Gist が GitHub 側で消えた作品 (ADR 0026)", () => {
     browser,
   }) => {
     const { id } = await frozenSketch(page, request, "見せ続ける作品");
-    // 凍結に気付かせる (保存の口から)。
+    // 凍結に気付かせる (保存の操作から)。
     await typeIntoEditor(page, sketchCode("NEVER_SAVED"));
     await page.locator("#save").click();
     await expect(page.locator("#frozen-banner")).toBeVisible();
@@ -764,7 +768,7 @@ test.describe("作品の削除 (#387 / ADR 0060)", () => {
     });
     expect(gist.status()).toBe(200);
 
-    // 残った Gist から作品を作り直させない (墓石が Gist を持ち続ける)。理由の分かる
+    // 残った Gist から作品を作り直させない (tombstone が Gist を持ち続ける)。理由の分かる
     // 409 で断り、消した作品へ版を書き戻さない。
     const adopted = await page.request.post("/api/sketches/adopt", {
       headers: { Origin: WEB_ORIGIN, "Content-Type": "application/json" },
@@ -779,7 +783,7 @@ test.describe("作品の削除 (#387 / ADR 0060)", () => {
     page,
   }) => {
     await signedInEditor(page);
-    // 保存していない内容には消す作品が無い。メニューに口を出さない。
+    // 保存していない内容には消す作品が無い。メニューに項目を出さない。
     await openWorkMenu(page);
     await expect(page.locator("#delete-sketch")).toBeHidden();
     await page.keyboard.press("Escape");

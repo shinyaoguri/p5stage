@@ -5,14 +5,14 @@
  * 置き換える。つまみを動かすと**ページを遷移せずに**コードとプレビューだけが入れ替わる。
  * JS が動かなければ、今までどおり履歴のリンクで遷移する。
  *
- * 取りに行く回数を抑えるのがここの仕事の半分 (ADR 0062)。
+ * 取りに行く回数を抑えるのがここの役目の半分 (ADR 0062)。
  *
  * - 目盛りを通り過ぎただけでは取らない。**止まった位置だけ** (`CODE_DELAY_MS`)
  * - 一度取った版は覚えておく (`RevisionCache` — 差し替え側が持つ)
  * - 実行し直すのは、離したときか、止まってしばらく経ったとき (`RUN_DELAY_MS`)。
  *   目盛りを通るたびに p5 を最初から走らせると重く、画面もちらつく
  *
- * 差し替えそのもの (取得・コード面・実行) は `SketchView` が持ち、ここは
+ * 差し替えそのもの (取得・コード領域・実行) は `SketchView` が持ち、ここは
  * **どの版をいつ見せるか**と URL (`pushState` / `popstate`) を持つ。
  */
 
@@ -24,7 +24,7 @@ import {
 } from "../../lib/sketches/revision-scrub";
 import { formatDateTime } from "../../lib/time/date-time";
 
-/** 止まってからコード面を差し替えるまで。通り過ぎた目盛りの版は取らない。 */
+/** 止まってからコード領域を差し替えるまで。通り過ぎた目盛りの版は取らない。 */
 const CODE_DELAY_MS = 120;
 /** 止まってから実行し直すまで (離せばすぐ)。 */
 const RUN_DELAY_MS = 350;
@@ -73,7 +73,7 @@ export class RevisionScrubber {
     const caption = document.createElement("p");
     caption.className = "sketch-scrub-caption";
     caption.textContent =
-      "履歴 — p5stage が写しを持っている版です (Gist の全履歴ではありません)";
+      "履歴 — p5stage がコピーを持っている版です (Gist の全履歴ではありません)";
 
     const track = document.createElement("div");
     track.className = "sketch-scrub-track";
@@ -120,7 +120,7 @@ export class RevisionScrubber {
     return this.#timeline[this.#timeline.length - 1]?.revision ?? "";
   }
 
-  /** その版を写した時刻。並んでいなければ null。 */
+  /** その版のコピーを取った時刻。並んでいなければ null。 */
   createdAtOf(revision: string): number | null {
     return (
       this.#timeline.find((entry) => entry.revision === revision)?.createdAt ??
@@ -251,7 +251,7 @@ export class RevisionScrubber {
         }
       },
       () => {
-        // 取れなかった。普通の遷移に落とせば、サーバが事情 (無い・写しが残っていない)
+        // 取れなかった。普通の遷移に落とせば、サーバが事情 (無い・コピーが残っていない)
         // をそのまま出す。
         window.location.assign(scrubUrl(window.location.href, revision, head));
       }

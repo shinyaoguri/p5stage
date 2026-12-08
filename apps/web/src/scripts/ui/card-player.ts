@@ -9,7 +9,7 @@
  *
  * - **同時に動かすのはページ全体で常に 1 枚。** 次のカードを動かす前に前の iframe を
  *   捨てる。1 ページで持てる WebGL の描画領域には上限があり、他人のコードを N 本
- *   同時に走らせる CPU も、iframe 1 枚ごとの取得 (Workers のリクエスト枠) も重い
+ *   同時に走らせる CPU も、iframe 1 枚ごとの取得 (Workers のリクエスト数の上限) も重い
  * - **外れたら・画面外に出たら止める。** 止めるときは iframe ごと捨てる (裏で走らせ
  *   続けない)
  * - **動きを減らす設定 (`prefers-reduced-motion`) では動かさない**
@@ -37,7 +37,7 @@ import { prefersReducedMotion } from "./reduced-motion";
 export const CARD_PLAYER_SELECTOR = "[data-card-player]";
 /** 動かせるカード。中身の在りかを `data-play-*` で持つ。 */
 const CARD_SELECTOR = "[data-play-sketch]";
-/** iframe を重ねる絵の枠。 */
+/** iframe を重ねるサムネイルの枠。 */
 const BOX_SELECTOR = "[data-play-box]";
 
 /** マウスを乗せてから動かし始めるまで。横切っただけのカードは動かさない。 */
@@ -121,7 +121,7 @@ class CardPlayer {
     card.dataset.play = "loading" satisfies CardPlayState;
 
     const abort = new AbortController();
-    // ランナーとの握手と中身の取得を並べて走らせる。中身が先に届いても、
+    // ランナーとのハンドシェイクと中身の取得を並べて走らせる。中身が先に届いても、
     // `run` はつながるまで預かってもらえる。
     const host: PreviewHost = new PreviewHost(stage, {
       previewOrigin,
@@ -188,10 +188,10 @@ class CardPlayer {
 }
 
 /**
- * 一覧の器ごとに、動かすきっかけを拾い始める。動かす役 (`CardPlayer`) はページに 1 つ。
+ * 一覧の器ごとに、動かすきっかけを監視し始める。動かす役 (`CardPlayer`) はページに 1 つ。
  */
 export function startCardPlayer(roots: Iterable<HTMLElement>): void {
-  // 動きを減らす設定では、きっかけを拾うところから始めない。
+  // 動きを減らす設定では、きっかけを監視するところから始めない。
   if (prefersReducedMotion()) return;
   const player = new CardPlayer();
   const touch = window.matchMedia("(hover: none)").matches;
@@ -203,7 +203,10 @@ export function startCardPlayer(roots: Iterable<HTMLElement>): void {
   }
 }
 
-/** マウスを乗せたカードを動かす。後から足されたカード (無限スクロール) にも効くよう、器で拾う。 */
+/**
+ * マウスを乗せたカードを動かす。後から足されたカード (無限スクロール) にも効くよう、
+ * 器でイベントを受ける。
+ */
 function watchHover(root: HTMLElement, player: CardPlayer): void {
   const cardOf = (target: EventTarget | null): HTMLElement | null =>
     target instanceof Element

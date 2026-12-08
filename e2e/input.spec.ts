@@ -19,7 +19,7 @@ import {
   typeIntoEditor,
 } from "./helpers";
 
-/** エディタの面の上の一点 (本体の viewport 座標)。上に浮いている操作列やコンソールは避ける。 */
+/** エディタの領域の上の一点 (本体の viewport 座標)。上に浮いている操作列やコンソールは避ける。 */
 async function pointOverEditor(
   page: Page,
   fx: number,

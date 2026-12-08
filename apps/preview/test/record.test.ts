@@ -27,7 +27,7 @@ describe("recordingSize", () => {
     expect(recordingSize(401, 301)).toEqual({ width: 400, height: 300 });
   });
 
-  it("小さい絵は拡大しない", () => {
+  it("小さい画像は拡大しない", () => {
     expect(recordingSize(200, 100)).toEqual({ width: 200, height: 100 });
   });
 

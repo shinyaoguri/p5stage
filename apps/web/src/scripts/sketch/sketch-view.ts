@@ -42,7 +42,7 @@ import { formatForViewer, RevisionScrubber } from "./revision-scrubber";
 /**
  * SSR が出したコード塊。
  *
- * クラスで絞る。`[data-file]` だけだと、タブ (同じ属性を持つ) まで拾ってしまう。
+ * クラスで絞る。`[data-file]` だけだと、タブ (同じ属性を持つ) まで含めてしまう。
  */
 function codeBlocks(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>("pre.sketch-file[data-file]")];
@@ -119,9 +119,9 @@ export class SketchView {
   readonly #cache: RevisionCache;
   /** 作品の最新の版。作者の保存の知らせで進む。 */
   #head: string | null;
-  /** コード面に出ている版。 */
+  /** コード領域に出ている版。 */
   #viewing: string | null;
-  /** 実行面で動いている版。シークバーを動かしている間はコード面より遅れる。 */
+  /** 実行領域で動いている版。シークバーを動かしている間はコード領域より遅れる。 */
   #running: string | null;
   /** 差し替えの要求の通し番号。遅れて着いた古い要求を画面に出さない。 */
   #seq = 0;
@@ -155,7 +155,7 @@ export class SketchView {
     this.#subscribe();
   }
 
-  /** 購読を畳む。 */
+  /** 購読を止める。 */
   dispose(): void {
     this.#live?.dispose();
     this.#live = null;
@@ -168,7 +168,7 @@ export class SketchView {
     if (stage === null || !previewOrigin || this.#blocks.length === 0) return;
 
     // **ホストは持ち続ける。** 追従のたびに iframe を作り直すと、そのつど
-    // ランナーとの握手からやり直しになる (`run` は世代を進めて差し替えるだけ)。
+    // ランナーとのハンドシェイクからやり直しになる (`run` は世代を進めて差し替えるだけ)。
     this.#host = new PreviewHost(stage, {
       previewOrigin,
       onRendered: () => this.#options.onRendered?.(),
@@ -214,8 +214,8 @@ export class SketchView {
    * リアクションの置き場 (#206 / ADR 0039)。画面の右下に、届いたものの流れと送る
    * ボタンを重ねる。
    *
-   * 置くのは「ライブ」の印の器がある作品 (追従していて、ライブにできる作品) だけ — それ
-   * 以外の作品はリアクションを受け付けない。送るボタンは受け付け中かつ送れる人
+   * 置くのは「ライブ」のインジケータの器がある作品 (追従していて、ライブにできる
+   * 作品) だけ — それ以外の作品はリアクションを受け付けない。送るボタンは受け付け中かつ送れる人
    * (ログインしていて作者本人ではない — 判断はサーバ) にだけ出る。実行 iframe の
    * 中には入れない (別オリジン — 要件 5.1)。
    */
@@ -299,7 +299,7 @@ export class SketchView {
   /**
    * シークバー (#399)。履歴のリンクを置き換える。
    *
-   * 出すのは、差し替える先 (コード面) があり、最新の版が右端に来るときだけ
+   * 出すのは、差し替える先 (コード領域) があり、最新の版が右端に来るときだけ
    * (`scrubTimeline`)。出せないときは今までどおり履歴のリンクで遷移する。
    */
   #mountScrubber(): void {
@@ -339,8 +339,8 @@ export class SketchView {
    *
    * 最初の姿は SSR が出している。シークバーが無いページでは版が動かないので触らない。
    *
-   * - `data-past` … 派生・削除のボタン、ライブの印、リアクションを CSS が隠す
-   * - 過去の版の帯 (いつの写しか)
+   * - `data-past` … 派生・削除のボタン、ライブのインジケータ、リアクションを CSS が隠す
+   * - 過去の版の帯 (いつのコピーか)
    * - Gist へのリンク (過去の版なら `/<sha>` を足す)
    */
   #syncChrome(): void {
@@ -456,7 +456,7 @@ export class SketchView {
     }
   }
 
-  /** 追従しているかを画面に出す。印は CSS が `data-live-state` から描く。 */
+  /** 追従しているかを画面に出す。インジケータは CSS が `data-live-state` から描く。 */
   #showState(state: LiveState): void {
     this.#root.dataset.liveState = state;
     // 切れている間の数は古い。繋ぎ直せば DO が今の数を送ってくる。
@@ -464,14 +464,15 @@ export class SketchView {
   }
 
   /**
-   * 作者がいまライブ中かを画面に出す (#205)。印は CSS が `data-broadcasting` から描く。
+   * 作者がいまライブ中かを画面に出す (#205)。インジケータは CSS が
+   * `data-broadcasting` から描く。
    *
    * 最初の値は SSR が `live_since` から入れている (共有キャッシュで最大 60 秒古い)。
    * チャネルの知らせはそれを今の姿で上書きする。
    *
-   * **SSR が属性を置いていないページでは何もしない。** 印の器はサーバがライブにできる
-   * 作品 (公開・凍結していない) にしか置かず、限定公開の作品ページもチャネルには
-   * 繋ぐので、知らせ自体は届く。ここで公開範囲を判断し直さず、器の有無に従う。
+   * **SSR が属性を置いていないページでは何もしない。** インジケータの器はサーバが
+   * ライブにできる作品 (公開・凍結していない) にしか置かず、限定公開の作品ページも
+   * チャネルには繋ぐので、知らせ自体は届く。ここで公開範囲を判断し直さず、器の有無に従う。
    */
   #showBroadcast(live: boolean, viewers: number | null): void {
     if (this.#root.dataset.broadcasting === undefined) return;
@@ -480,10 +481,11 @@ export class SketchView {
   }
 
   /**
-   * 今この作品を見ている数を「ライブ」の印の中に出す (#205 第 4 段)。
+   * 今この作品を見ている数を「ライブ」のインジケータの中に出す (#205 第 4 段)。
    *
-   * 器 (`.sketch-broadcast-viewers`) は「ライブ」の印と同じ条件でしか置かれず、印ごと
-   * CSS が隠すので、ライブが終われば数も見えなくなる。数はこのページを含む。
+   * 器 (`.sketch-broadcast-viewers`) は「ライブ」のインジケータと同じ条件でしか
+   * 置かれず、インジケータごと CSS が隠すので、ライブが終われば数も見えなくなる。
+   * 数はこのページを含む。
    */
   #showViewers(viewers: number | null): void {
     const host = this.#root.querySelector<HTMLElement>(

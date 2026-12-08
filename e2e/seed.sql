@@ -1,7 +1,7 @@
 -- E2E 用の作品 (Phase 2-4)。
 --
 -- 作品を作るには GitHub の認可が要り、E2E では踏めない。作品ページの表示・
--- 正典 URL への 302・キャッシュヘッダ・別オリジンでの実行は**作品が 1 件でも
+-- 正規 URL への 302・キャッシュヘッダ・別オリジンでの実行は**作品が 1 件でも
 -- 無いと確かめられない**ので、ここで直に置く。
 --
 -- 中身 (R2) は e2e/seed-content.json を同じキーで置く (playwright.config.ts)。
@@ -15,7 +15,7 @@
 -- `isGistId` で足切りする — Phase 5 / #81)。
 --
 -- 16 進にすると名前で読めなくなるので、どれがどの種かはここで引く。末尾の 1 桁だけが
--- 違い、頭はすべて `e2e1` + 0 の並び。同じ値を playwright.config.ts (R2 の写し) と
+-- 違い、頭はすべて `e2e1` + 0 の並び。同じ値を playwright.config.ts (R2 のコピー) と
 -- e2e/fake-github/viewer.ts (偽 GitHub 側の実物) も持つ。
 --
 --   …0001  公開                    …0006  他人 (フォークの相手)
@@ -30,7 +30,7 @@ VALUES (424242, 'e2e-author', NULL, 0, 0);
 -- 公開。作品ページの本体を見るのはこちら。フィード (`/explore`) の新着一覧 (Phase 5) にも
 -- この種が出る。時刻を今にしてあるのはそのため — 一覧は `updated_at DESC` で
 -- 24 件に切るので、1970 年のままだと並列の spec が保存する作品に押し出されうる。
--- `thumbnail_revision` は新着カードの絵 (Phase 4-4 の仕組みを Phase 5 が使う)。
+-- `thumbnail_revision` は新着カードのサムネイル (Phase 4-4 の仕組みを Phase 5 が使う)。
 -- 実体は playwright.config.ts が `thumbs/` へ同じキーで置く。
 --
 -- `thumbnail_layout` は撮ったときの見え方 (UI 刷新 U-3 / ADR 0040)。中身
@@ -161,8 +161,8 @@ VALUES
 
 -- 新着一覧 (Phase 5) に出ない側の残り 2 状態。開いても中身が出ない作品は
 -- 一覧に見せない (`listPublicSketches`) — 未保存はまだ Gist へ書き出していない器、
--- 凍結は元の Gist が GitHub 側で消された印付き (`gist_deleted_at` — 要件 6 / ADR 0026)。
--- 墓石 (`deleted_at`) とは別の状態。
+-- 凍結は元の Gist が GitHub 側で消されたフラグ付き (`gist_deleted_at` — 要件 6 / ADR 0026)。
+-- tombstone (`deleted_at`) とは別の状態。
 -- どちらも公開 (visibility='public') にしてあるのが肝で、除外の理由が
 -- 公開範囲ではないことを確かめる。
 --
@@ -209,14 +209,14 @@ VALUES
    (unixepoch() - 3600) * 1000);
 
 -- 4-1 以前の種が置いていた版 (`e2erev01`) を落とす。ローカルの D1 と R2 は実行を
--- またいで残り、**埋め直しが古い写しを拾って履歴に混ざる**。形も本物と違うので
+-- またいで残り、**埋め直しが古いコピーを取り込んで履歴に混ざる**。形も本物と違うので
 -- (16 進 40 桁ではない)、残っていると画面の確認が読みにくくなる。
 DELETE FROM gist_revisions WHERE revision = 'e2erev01';
 
 -- 4-1 より前に書き出された作品 (Phase 4-1)。**台帳をあえて持たせない。**
 --
--- 履歴は Cron が R2 の写しから埋め直す (`revision-backfill.ts`)。それが実際に効く
--- ことを確かめられるよう、種は「写しはあるが台帳に無い」形をここで作る。
+-- 履歴は Cron が R2 のコピーから埋め直す (`revision-backfill.ts`)。それが実際に効く
+-- ことを確かめられるよう、種は「コピーはあるが台帳に無い」形をここで作る。
 -- 他の作品と分けてあるのは、埋まる前は `?rev=` が 404 になり、**並行して走る
 -- 他のテストを巻き込む**ため。
 INSERT OR REPLACE INTO sketches
@@ -375,11 +375,11 @@ DELETE FROM sketch_tags WHERE sketch_id LIKE 'E2EKin%';
 INSERT INTO sketch_tags (sketch_id, tag, position)
 VALUES ('E2EKinSameTag001', 'e2e-別のタグ', 0);
 
--- どの作品からも引けない Gist の写し (#169 / ADR 0027)。**作品の行を置かない。**
+-- どの作品からも引けない Gist のコピー (#169 / ADR 0027)。**作品の行を置かない。**
 --
--- 切り離し (ADR 0012、0026 で廃止) が残した形 — 台帳と R2 の写し・サムネイルは
+-- 切り離し (ADR 0012、0026 で廃止) が残した形 — 台帳と R2 のコピー・サムネイルは
 -- あるのに、どの作品の `gist_id` にも無い。回収 (`orphan-gists.ts`) に消されることを
--- `orphan-gist-gc.spec.ts` が見る。写しとサムネイルは playwright.config.ts が置く。
+-- `orphan-gist-gc.spec.ts` が見る。コピーとサムネイルは playwright.config.ts が置く。
 --
 -- 印 (`orphan_gists`) を落として、実行のたびに「まだ気付いていない」から始める
 -- (ローカルの D1 は実行をまたいで残る)。
@@ -427,7 +427,7 @@ UPDATE sketches
 -- 閲覧数は作者にだけ見せる。ログインできる偽利用者は 1 人だけなので、「他人の作品に
 -- 数があっても、自分には出ない・HTML にも API にも載らない」は種でしか作れない
 -- (`e2e/views.spec.ts`)。数は HTML に偶然現れない値にして、載っていないことを
--- 文字列で確かめられるようにする。日付は Cron が畳み直さない古い日。
+-- 文字列で確かめられるようにする。日付は Cron が集計し直さない古い日。
 INSERT OR REPLACE INTO sketch_daily_views (sketch_id, day, views)
 VALUES ('E2EPublicSketch0', '2026-01-01', 987654);
 

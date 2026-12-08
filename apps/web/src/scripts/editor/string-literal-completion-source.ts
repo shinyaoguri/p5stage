@@ -37,7 +37,7 @@ export function stringLiteralCompletionSource(): CompletionSource {
         return [];
       }
 
-      // 引用符を打つたびに呼ばれる。閉じの引用符ではワーカーへ往復しない。
+      // 引用符を打つたびに呼ばれる。閉じの引用符ではワーカーへ問い合わせない。
       const line = model.getLineContent(position.lineNumber);
       const cursor = position.column - 1;
       const content = stringContentAt(

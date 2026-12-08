@@ -2,7 +2,7 @@
  * スケッチのコンソールパネル。
  *
  * ランナーから届いた出力の受け口 (ADR 0007)。スケッチの上に重なるので、
- * 面はできるだけ張らず、行が無いときは丸ごと消える。
+ * 背景はできるだけ塗らず、行が無いときは丸ごと消える。
  *
  * 表示は差分で更新する。全行を組み直すと、draw() の中の log で毎秒 60 回
  * DOM を作り直すことになる。何を足して何を捨てるかの判断は console-log.ts が返し、
@@ -113,8 +113,8 @@ export class ConsolePanel {
     this.#toggle.setAttribute("aria-expanded", String(!this.#collapsed));
     this.#toggle.title = this.#collapsed
       ? "コンソールを開く"
-      : "コンソールを畳む";
-    // 畳んでいてもエラーの有無だけは分かるようにする。
+      : "コンソールを折りたたむ";
+    // 折りたたんでいてもエラーの有無だけは分かるようにする。
     this.#countEl.textContent =
       errors > 0 ? `${total} 件 (エラー ${errors})` : `${total} 件`;
     this.#countEl.classList.toggle("has-error", errors > 0);

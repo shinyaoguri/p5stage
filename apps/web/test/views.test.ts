@@ -36,7 +36,7 @@ describe("planView", () => {
     });
   });
 
-  it("無い作品 (墓石を含む) は not_found", () => {
+  it("無い作品 (tombstone を含む) は not_found", () => {
     expect(planView(null, null, BROWSER)).toEqual({ kind: "not_found" });
     expect(planView(null, OWNER, BROWSER)).toEqual({ kind: "not_found" });
   });

@@ -64,7 +64,7 @@ describe("reactionsToggleView", () => {
     expect(off.label).toContain("名前付き");
   });
 
-  it("切り替えの往復の最中は押せない", () => {
+  it("切り替えのリクエスト中は押せない", () => {
     expect(reactionsToggleView(false, "connected", true).disabled).toBe(true);
     expect(reactionsToggleView(false, "connected", false).disabled).toBe(false);
   });

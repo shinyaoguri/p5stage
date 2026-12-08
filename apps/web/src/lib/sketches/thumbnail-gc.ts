@@ -7,7 +7,7 @@
  * 無かった分を、ここが受け持つ。
  *
  * 走るのは Cron からだけ (`worker.ts`)。**保存の経路には何も足さない** — 置き換わった
- * 時刻は「次の絵が R2 に上がった時刻」として既に残っているので、印を書く必要が無い。
+ * 時刻は「次の 1 枚が R2 に上がった時刻」として既に残っているので、マークを書く必要が無い。
  *
  * 1 回の起動の流れ。
  *
@@ -64,11 +64,11 @@ export interface ThumbnailGcCandidate {
  *
  * - **今の 1 枚がある作品だけ** (`thumbnail_revision` か `motion_thumbnail` が
  *   NULL でない)。残すべき 1 枚が分からない種別には手を出さない (`planThumbnailGc`)
- * - 削除した作品 (墓石) は除く。あちらは `purge.ts` が Gist ごと消す。凍結した作品
+ * - 削除した作品 (tombstone) は除く。あちらは `purge.ts` が Gist ごと消す。凍結した作品
  *   (ADR 0026) は含める — 顔は凍結した時点の 1 枚で、それより古い版は同じく使われない
- * - **猶予より前の版を 2 つ以上持つ作品だけ**。消せる絵があるなら、その絵の版と
- *   置き換えた絵の版の 2 つが、どちらも猶予より前に台帳へ載っている (絵を置けるのは
- *   配信中の版だけで、版は台帳へ載ってから配信中になる — `publishRevision`)。
+ * - **猶予より前の版を 2 つ以上持つ作品だけ**。消せる 1 枚があるなら、その 1 枚の版と
+ *   それを置き換えた 1 枚の版の 2 つが、どちらも猶予より前に台帳へ載っている
+ *   (サムネイルを置けるのは配信中の版だけで、版は台帳へ載ってから配信中になる — `publishRevision`)。
  *   1 度しか保存していない作品や新しい作品のために R2 を一覧しないための足切りで、
  *   外れても消し残すだけ (消しすぎる方には倒れない)
  */
@@ -158,9 +158,9 @@ async function collectSketchThumbnails(
 export interface ThumbnailGcReport {
   /** 見に行った作品の数。 */
   readonly scanned: number;
-  /** 消した絵の数。 */
+  /** 消したサムネイルの数。 */
   readonly deleted: number;
-  /** 置き換わったが、まだ猶予の内にある絵の数。消さずに数えるだけ。 */
+  /** 置き換わったが、まだ猶予の内にあるサムネイルの数。消さずに数えるだけ。 */
   readonly waiting: number;
   /** 一覧か削除に失敗した作品の数。次の周回がやり直す。 */
   readonly failed: number;
@@ -223,7 +223,7 @@ export async function runThumbnailGc(now: number): Promise<ThumbnailGcReport> {
     wrapped,
   };
   // 消したものは戻せないので、何をどれだけ消したかを必ず残す (ADR 0015 と同じ)。
-  // 対象の Gist ID も出す。「共有したカードの絵が消えた」と言われたときの手掛かり。
+  // 対象の Gist ID も出す。「共有したカードのサムネイルが消えた」と言われたときの手掛かり。
   console.log(
     `thumbnail-gc ${JSON.stringify({ ...report, gists: collectedGists })}`
   );

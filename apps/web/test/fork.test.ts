@@ -131,7 +131,7 @@ describe("planSketchFork", () => {
 });
 
 describe("ファイル数の上限 (#289)", () => {
-  it("LICENSE の 1 枠を空けた上限を超える作品からは派生させない", () => {
+  it("LICENSE の 1 ファイル分を空けた上限を超える作品からは派生させない", () => {
     const files = (count: number) => {
       const result: Record<string, string> = {
         "index.html": "<!doctype html>",

@@ -1,0 +1,101 @@
+/*
+ * サイトのボタン (#414、ADR 0064)。
+ *
+ * それまで `studio-button`・ヘッダーの `.site-create` / `.site-login`・作品ページの
+ * `.sketch-action` と系統が分かれていたものを、ここに寄せた。JS が組み立てるボタン
+ * (sketch-actions.ts・site-account.ts) にも届くよう、スコープ付きではなくグローバルに
+ * 置き、BaseLayout が全ページで読む。値はすべて tokens.css から引く。
+ *
+ * - `.button` … 既定 (主でない操作)。墨の枠で、触れると墨の反転
+ * - `.button-primary` … 主な操作 (ADR 0064 決定 3 の 2)。1 つの区画に 1 つ
+ * - `.button-danger` … 取り返しのつかない操作。文字だけ赤くし、塗らない (決定 3)
+ * - `.button-dense` … 詰める所 (ヘッダー・行の中の操作)
+ *
+ * エディタのアイコンボタン (`.toolbar-btn`) は、スケッチの上に重なって絵を隠さない
+ * 役割が違うので別の系統 (toolbar-button.css)。
+ */
+
+.button {
+  display: inline-flex;
+  box-sizing: border-box;
+  min-height: var(--control);
+  padding: 0 calc(var(--unit) * 2);
+  justify-content: center;
+  align-items: center;
+  gap: var(--unit);
+  border: var(--stroke) solid var(--fg);
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.button:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: var(--focus-offset);
+}
+
+.button:disabled,
+.button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.button:disabled:hover,
+.button[aria-disabled="true"]:hover {
+  background: transparent;
+  color: var(--fg);
+}
+
+/* `display` を指定した時点で、ブラウザ既定の `[hidden] { display: none }` に勝って
+   しまう。出し入れを `hidden` で行うボタンが出たままにならないよう打ち消す。 */
+.button[hidden] {
+  display: none;
+}
+
+.button-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  /* 暗い面だけ光る。明るい面では色が透明なので実質かからない (tokens.css) */
+  box-shadow: var(--glow);
+}
+
+.button-primary:hover {
+  border-color: color-mix(in srgb, var(--accent) 85%, var(--fg));
+  background: color-mix(in srgb, var(--accent) 85%, var(--fg));
+  color: var(--on-accent);
+}
+
+.button-primary:disabled:hover,
+.button-primary[aria-disabled="true"]:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button-danger {
+  border-color: transparent;
+  color: var(--danger);
+}
+
+.button-danger:hover {
+  border-color: var(--danger);
+  background: transparent;
+  color: var(--danger);
+}
+
+.button-dense {
+  min-height: var(--control-dense);
+  padding: 0 calc(var(--unit) * 1.5);
+  font-size: var(--text-meta);
+}

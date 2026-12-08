@@ -209,7 +209,7 @@ const SHOTS = [
   {
     file: "64-sketch-page-scrub.png",
     caption:
-      "作品ページの版のシークバー — 実行面の下。右端が最新で、吹き出しに写した時刻と SHA (#399)",
+      "作品ページの版のシークバー — 実行面の下。右端が最新で、吹き出しにコピーを保存した時刻と SHA (#399)",
   },
   {
     file: "65-sketch-page-scrub-past.png",
@@ -362,7 +362,8 @@ const FOREIGN_SA_SKETCH = "E2EForeignSkt001";
  * 動きが落ち着くのを待つ。
  *
  * スケッチは描き続けるので**完全に止まることは無い**。ここで待つのは
- * 「面が出入りするアニメーション」の方で、着いた後の絵の揺れは証跡として問題ない。
+ * 「パネルが出入りするアニメーション」の方で、着いた後の描画の揺れは証跡として
+ * 問題ない。
  */
 async function settle(page: Page): Promise<void> {
   await page.waitForTimeout(600);
@@ -424,7 +425,7 @@ function run(command: string, args: readonly string[]): void {
  * `-near_lossless` (可逆の枠内での丸め) でやり直す。
  *
  * `ffmpeg` か `img2webp` が無ければ注記を残して作らない。CI はファイルの有無で
- * 拾うので、静止画だけが貼られる。
+ * 検出するので、静止画だけが貼られる。
  */
 async function saveMotion(
   page: Page,
@@ -524,7 +525,7 @@ test.describe("画面の証跡 @shots", () => {
   test.beforeAll(() => {
     mkdirSync(OUT, { recursive: true });
     // 撮る前に書く。**撮れなかった画面があっても対応表は残す** — CI 側は
-    // ファイルの有無で拾うので、欠けた分は黙って落ちる。
+    // ファイルの有無で検出するので、欠けた分は黙って落ちる。
     writeFileSync(`${OUT}/manifest.json`, JSON.stringify(SHOTS, null, 2));
   });
 
@@ -1291,7 +1292,7 @@ test.describe("画面の証跡 @shots", () => {
 
   test("閲覧数 @shots", async ({ page }) => {
     // 作者にだけ出る閲覧数 (#201)。0 では何も伝わらないので、偽の Analytics Engine に
-    // 昨日の点を置いて日次の集計を起こしておく (畳むのは終わった日だけ)。
+    // 昨日の点を置いて日次の集計を起こしておく (集計するのは終わった日だけ)。
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await login(page);
@@ -1440,7 +1441,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 375, height: 800 });
     await openEditor(page);
     await openSettings(page);
-    // 2 つ目の節 (新しい作品の既定) が見えるところまで、項目の面を下へ送る (#313)。
+    // 2 つ目の節 (新しい作品の既定) が見えるところまで、項目のパネルを下へスクロールする (#313)。
     await page
       .locator(".settings-panel-content")
       .evaluate((element) => element.scrollTo(0, element.scrollHeight));

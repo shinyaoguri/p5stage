@@ -6,8 +6,8 @@
  * 「今の版 1 件」に見える。
  *
  * 手掛かりは参照台帳のバックフィル (3-5b) と同じく R2 (`CONTENT`) のキーだが、
- * **こちらは中身を読まない**。`(gistId, revision)` はキーだけで決まり、写した時刻は
- * R2 のメタデータ (`uploaded`) が持っている — 走査した時刻より、実際に写した時刻の
+ * **こちらは中身を読まない**。`(gistId, revision)` はキーだけで決まり、コピーした時刻は
+ * R2 のメタデータ (`uploaded`) が持っている — 走査した時刻より、実際にコピーした時刻の
  * 方が履歴の並びとして正しい。
  *
  * 続きの位置は `gc_state` に持つが、**参照台帳側とは別のキー**にする。あちらは
@@ -25,15 +25,15 @@ import { parseRevisionKey, REVISION_KEY_PREFIX } from "./revision-store";
 /** 続きの位置 (`gc_state`)。 */
 const BACKFILL_KEY = "revisions_backfill_cursor";
 
-/** 最後まで舐め終えた印。カーソルと同じ列に置くので、位置に使えない値にする。 */
+/** 最後まで走査し終えた目印。カーソルと同じ列に置くので、位置に使えない値にする。 */
 const BACKFILL_DONE = "done";
 
 /**
- * 1 回の起動で舐めるオブジェクトの数。
+ * 1 回の起動で走査するオブジェクトの数。
  *
  * 中身を読まないので参照台帳側 (200) より多く取れるが、**同じ Cron の中で回収も
  * 走る**ので持ち時間を使い切らない大きさにしておく。台帳への書き込みは
- * `recordRevisions` が束ねるので、ここの数がそのまま往復数にはならない。
+ * `recordRevisions` が束ねるので、ここの数がそのままクエリ数にはならない。
  */
 const BACKFILL_LIMIT = 300;
 
@@ -42,15 +42,15 @@ export interface RevisionBackfillReport {
   readonly scanned: number;
   /** 台帳へ載せた版の数 (既にあった分を含む)。 */
   readonly recorded: number;
-  /** 舐め終えたか。 */
+  /** 走査し終えたか。 */
   readonly done: boolean;
 }
 
 /**
  * 続きから 1 バッチ分だけ進める。
  *
- * 全部を 1 回で舐めないのは、Cron 1 回の持ち時間に収める必要があるため。途中で
- * 切れても次の起動が続きを拾う。
+ * 全部を 1 回で走査しないのは、Cron 1 回の持ち時間に収める必要があるため。途中で
+ * 切れても次の起動が続きを処理する。
  */
 export async function runRevisionBackfill(): Promise<RevisionBackfillReport> {
   const cursor = await readGcState(env.DB, BACKFILL_KEY);

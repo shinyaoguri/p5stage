@@ -6,15 +6,15 @@
  * (`user_blobs`) と参照 (`blob_refs`) を持ったが、実体を消す経路がまだ無く、
  * 誰にも計上されず誰にも参照されていない実体が R2 に残り続けていた。
  *
- * 走るのは Cron からだけ (`src/worker.ts`)。外に口を開けない — 判断の材料は全部
- * サーバ側にあり、利用者が起こす理由が無い。
+ * 走るのは Cron からだけ (`src/worker.ts`)。外にエンドポイントを開けない — 判断の
+ * 材料は全部サーバ側にあり、利用者が起こす理由が無い。
  *
  * **順番に意味がある。**
  *
  * 1. バックフィルが終わるまで回収を始めない。台帳は 3-5a 以降のリビジョンしか
  *    知らないので、埋める前に回収すると既存の作品が使っている実体を孤児と見なす
  * 2. 復活 (`unmarkRevivedBlobs`) を回収より先に。猶予の間に戻ってきたものを消さない
- * 3. 印 (`markOrphanBlobs`) を立ててから回収。猶予 0 の設定では同じ起動で消える
+ * 3. マーク (`markOrphanBlobs`) を付けてから回収。猶予 0 の設定では同じ起動で消える
  *    (E2E がこの形を踏む)
  */
 
@@ -42,7 +42,7 @@ import {
 /** バックフィルの続きの位置 (`gc_state`)。 */
 const BACKFILL_KEY = "refs_backfill_cursor";
 
-/** 最後まで舐め終えた印。カーソルと同じ列に置くので、位置に使えない値にする。 */
+/** 最後まで走査し終えた目印。カーソルと同じ列に置くので、位置に使えない値にする。 */
 const BACKFILL_DONE = "done";
 
 export interface AssetGcReport {
@@ -50,9 +50,9 @@ export interface AssetGcReport {
   readonly backfilled: number;
   /** バックフィルが済んでいるか。済むまで回収は動かない。 */
   readonly backfillDone: boolean;
-  /** 印を消した (所有か参照が戻った) 数。 */
+  /** マークを外した (所有か参照が戻った) 数。 */
   readonly revived: number;
-  /** 新しく印を立てた数。 */
+  /** 新しくマークを付けた数。 */
   readonly marked: number;
   /** 実体と台帳を落とした数。 */
   readonly collected: number;

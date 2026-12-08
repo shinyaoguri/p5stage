@@ -24,7 +24,7 @@ import {
 
 import { sameSketchFiles } from "./sketch/same-files";
 
-/** 撮れた 1 枚絵と、撮ったときの見え方 (ADR 0019 / 0040)。 */
+/** 撮れた静止画と、撮ったときの見え方 (ADR 0019 / 0040)。 */
 export interface CapturedThumbnail {
   readonly image: Blob;
   /** 測れなかった・古いランナーなら null。 */
@@ -51,10 +51,10 @@ export interface PreviewHostOptions {
   /** プロトコルの不一致など、本体側で気付いた異常。 */
   onError?(message: string): void;
   /**
-   * スケッチの中で近道が押された (操作モード — ADR 0031)。
+   * スケッチの中でショートカットが押された (操作モード — ADR 0031)。
    *
    * 操作モードの間はフォーカスがスケッチにあり、本体には keydown が届かない。
-   * ランナーが拾って中継してくる。
+   * ランナーが受け取って中継してくる。
    */
   onShortcut?(action: RunnerShortcut): void;
 }
@@ -82,7 +82,7 @@ const RECORD_TIMEOUT_MS = MOTION_DURATION_MS + 5000;
  * ランナーは新しい実行を裏のフレームに読み込み、`load` (p5 の CDN やアセットの取得を
  * 含む) と次の描画の後に表へ出す。保存がそれより先に着地することがあるので、撮る前に
  * 出るのを待つ。読み込みが遅いスケッチでも撮れるよう長めに取り、待ち切ったら撮らない
- * (前の実行の絵を新しい版の顔にしない)。
+ * (前の実行の画像を新しい版の顔にしない)。
  */
 const RENDER_WAIT_MS = 15_000;
 
@@ -94,12 +94,12 @@ export class PreviewHost {
 
   #ready = false;
   #generation = 0;
-  /** 最後に頼んだ実行 (`run`) の世代。止めた後は撮る絵が出てこない (#223)。 */
+  /** 最後に頼んだ実行 (`run`) の世代。止めた後は撮れる描画が出てこない (#223)。 */
   #runGeneration = 0;
   /**
    * 最後に頼んだ実行 (`run`) の中身。止めた後は null (#334)。
    *
-   * 撮れるのはこの中身の絵なので、撮影を頼まれたら、付ける先の版の中身と比べる。
+   * 撮れるのはこの中身の描画なので、撮影を頼まれたら、付ける先の版の中身と比べる。
    */
   #runFiles: SketchFiles | null = null;
   /** ランナーが最後に「画面に出した」と答えた実行の世代 (#223)。 */
@@ -108,12 +108,12 @@ export class PreviewHost {
   readonly #renderWaiters = new Set<() => void>();
   /** ランナーが ready を返す前に来た実行。つながった時点で流す。 */
   #pending: HostMessage | null = null;
-  /** 答えを待っているサムネイルの要求 (世代 → 受け取り口)。 */
+  /** 答えを待っているサムネイルの要求 (世代 → 結果を受け取る関数)。 */
   readonly #captures = new Map<
     number,
     (captured: CapturedThumbnail | null) => void
   >();
-  /** 答えを待っている動画の要求 (世代 → 受け取り口)。 */
+  /** 答えを待っている動画の要求 (世代 → 結果を受け取る関数)。 */
   readonly #recordings = new Map<number, (video: Blob | null) => void>();
   /** 次の描画で送るマウスの位置 (本体の viewport 座標)。送る予約が無ければ null。 */
   #pointer: { readonly clientX: number; readonly clientY: number } | null =
@@ -143,7 +143,7 @@ export class PreviewHost {
    * (ADR 0007)、実行のたびに指示に乗せて渡す。
    *
    * アセットの URL 表も同じく毎回渡す。マニフェストを読んで URL に変えるのは
-   * **本体の仕事**で、実行環境は配信オリジンを知らない (ADR 0014)。
+   * **本体の役目**で、実行環境は配信オリジンを知らない (ADR 0014)。
    */
   run(
     files: SketchFiles,
@@ -169,23 +169,23 @@ export class PreviewHost {
     this.#generation += 1;
     this.#runFiles = null;
     this.#send({ type: "stop", gen: this.#generation });
-    // 止めた後に出る絵は無い。前の世代を待っている撮影は待つ意味が無くなった。
+    // 止めた後に出る描画は無い。前の世代を待っている撮影は待つ意味が無くなった。
     this.#notifyRenderWaiters();
   }
 
   /**
-   * 今出ている絵を PNG で受け取る。撮れなければ null (Phase 4-4 / ADR 0019)。
+   * 今出ている描画を PNG で受け取る。撮れなければ null (Phase 4-4 / ADR 0019)。
    * 撮ったときの見え方 (ADR 0040) も一緒に受け取る。
    *
    * 撮るのは実行環境で、本体は画素に触れない。待ち切り・古いランナー・撮影の失敗は
    * すべて null に倒す — **サムネイルは飾りなので、呼び出し側に失敗の分岐を作らせない**。
    *
-   * 実行を待たせない (`#pending` に溜めない) のは、つながる前に撮った絵が存在しない
+   * 実行を待たせない (`#pending` に溜めない) のは、つながる前に撮った画像が存在しない
    * ため。溜めても、流れる頃には別の世代になっている。
    *
-   * `files` は撮った絵を付ける先の中身 (保存が送った中身)。最後に頼んだ実行の中身と
+   * `files` は撮った画像を付ける先の中身 (保存が送った中身)。最後に頼んだ実行の中身と
    * 違えば撮らない — 実行した後に書き換えて実行せずに保存すると、出ているのは保存した
-   * 版ではない絵になる (#334)。ここで実行し直して撮ることはしない (手で実行していない
+   * 版ではない画像になる (#334)。ここで実行し直して撮ることはしない (手で実行していない
    * のに画面が動くため)。比べるのは世代を決めるのと同じ時点で、後から実行し直されても
    * 下の世代の照合 (#223) が撮らせない。
    */
@@ -346,11 +346,11 @@ export class PreviewHost {
    * (次の実行や停止で世代が進んだ)・閉じられたら false。
    *
    * 撮影を頼む時点で前の実行がまだ表にいると、ランナーはそれを撮らずに断る。ここで
-   * 待つのは、断られずに**頼んだ版の絵が撮れる**ようにするため。
+   * 待つのは、断られずに**頼んだ版の描画が撮れる**ようにするため。
    */
   #whenRendered(gen: number): Promise<boolean> {
     if (this.#renderedGeneration === gen) return Promise.resolve(true);
-    // 止めた後 (最後の指示が実行ではない) は、待っても絵は出てこない。
+    // 止めた後 (最後の指示が実行ではない) は、待っても描画は出てこない。
     if (this.#runGeneration !== gen) return Promise.resolve(false);
     return new Promise<boolean>((resolve) => {
       const settle = () => {
@@ -428,7 +428,7 @@ export class PreviewHost {
         );
         return;
       case "thumbnail":
-        // 待っていない世代の答えは捨てる (追い越された実行の絵)。
+        // 待っていない世代の答えは捨てる (追い越された実行の画像)。
         this.#captures.get(message.gen)?.(
           message.image === null
             ? null

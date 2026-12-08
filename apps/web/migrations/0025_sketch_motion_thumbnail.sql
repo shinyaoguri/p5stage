@@ -9,6 +9,6 @@
 --   「一部だけ NULL」が起こらない — 0024 の見え方と同じ理由)
 -- - `thumbnail_revision` とは別に持つ。動画は公開作品だけ・10 分に 1 回まで撮るので、
 --   静止画より古い版を指していることがある (少し古い動きでも、無いより役に立つ)
--- - 書くのは受け取りの口 (`setMotionThumbnail`) だけで、その版が配信中のときだけ書く
+-- - 書くのは受け取りの処理 (`setMotionThumbnail`) だけで、その版が配信中のときだけ書く
 -- - NULL は「撮れていない」。カードは静止画を出す
 ALTER TABLE sketches ADD COLUMN motion_thumbnail TEXT;

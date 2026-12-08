@@ -2,9 +2,9 @@
  * 古い版のサムネイルの回収の匙加減 (#189 / ADR 0036)。
  *
  * 回収そのものは Cron からしか走らず、境界を実地で試すには**保存して 30 日待つ**しか
- * ない。「どの絵を残し、どれをいつ消すか」をここで固定する。
+ * ない。「どのサムネイルを残し、どれをいつ消すか」をここで固定する。
  *
- * 間違うと作品の顔が消える方向に効くので、**残す側** (今の 1 枚・置き換えた絵が
+ * 間違うと作品の顔が消える方向に効くので、**残す側** (今の 1 枚・置き換えたサムネイルが
  * まだ無い版・猶予の内) を厚く見る。
  */
 
@@ -33,7 +33,7 @@ const B = rev("b");
 const C = rev("c");
 const D = rev("d");
 
-/** `daysAgo` 日前に上がった絵。 */
+/** `daysAgo` 日前に上がったサムネイル。 */
 function uploaded(revision: string, daysAgo: number): StoredThumbnail {
   return { revision, uploadedAt: NOW - daysAgo * DAY_MS };
 }
@@ -48,7 +48,7 @@ describe("parseThumbnailKey", () => {
     });
   });
 
-  it("別の前置きのオブジェクトは読まない (リビジョンの写しを絵と取り違えない)", () => {
+  it("別の前置きのオブジェクトは読まない (リビジョンのコピーをサムネイルと取り違えない)", () => {
     expect(parseThumbnailKey("gists/abc/def.png")).toBeNull();
   });
 
@@ -92,7 +92,7 @@ describe("planThumbnailGc", () => {
   });
 
   it("置き換わってから猶予の内なら消さずに数える", () => {
-    // 古い版そのものは 40 日前の絵でも、置き換わったのは 29 日前。
+    // 古い版そのものは 40 日前のサムネイルでも、置き換わったのは 29 日前。
     const plan = planThumbnailGc(B, [uploaded(A, 40), uploaded(B, 29)], CUTOFF);
 
     expect(plan).toEqual({ due: [], waiting: 1 });
@@ -122,9 +122,9 @@ describe("planThumbnailGc", () => {
     expect(plan).toEqual({ due: [], waiting: 0 });
   });
 
-  it("今の 1 枚は、後から上がった古い絵があっても残す", () => {
+  it("今の 1 枚は、後から上がった古いサムネイルがあっても残す", () => {
     // 撮影が保存に追いつかなかった・2 つのタブが競った、で今の 1 枚より後に上がった
-    // 絵が残ることがある。時刻だけで決めると作品の顔を消す。
+    // サムネイルが残ることがある。時刻だけで決めると作品の顔を消す。
     const plan = planThumbnailGc(
       A,
       [uploaded(A, 90), uploaded(B, 80), uploaded(C, 70)],
@@ -135,7 +135,7 @@ describe("planThumbnailGc", () => {
     expect(plan).toEqual({ due: [B], waiting: 0 });
   });
 
-  it("置き換えた絵がまだ無い版は、今の 1 枚でなくても残す", () => {
+  it("置き換えたサムネイルがまだ無い版は、今の 1 枚でなくても残す", () => {
     // R2 へ書いた後、D1 が進む前に回収が走った形。次の瞬間に今の 1 枚になる。
     const plan = planThumbnailGc(A, [uploaded(A, 90), uploaded(B, 80)], CUTOFF);
 
@@ -152,7 +152,7 @@ describe("planThumbnailGc", () => {
     expect(plan).toEqual({ due: [], waiting: 0 });
   });
 
-  it("古い版が複数あれば、版ごとに「次の絵が上がった時刻」から数える", () => {
+  it("古い版が複数あれば、版ごとに「次のサムネイルが上がった時刻」から数える", () => {
     // A は 50 日前、B は 35 日前、C は 10 日前に置き換わった。
     const plan = planThumbnailGc(
       D,
@@ -174,7 +174,7 @@ describe("planThumbnailGc", () => {
   });
 
   it("撮れなかったスケッチ: 今の版より古い 1 枚を指したままでも、その 1 枚は残す", () => {
-    // `thumbnail_revision` (B) は `current_revision` より古い。B より後の絵は無い。
+    // `thumbnail_revision` (B) は `current_revision` より古い。B より後のサムネイルは無い。
     const plan = planThumbnailGc(
       B,
       [uploaded(A, 400), uploaded(B, 300)],
@@ -184,18 +184,18 @@ describe("planThumbnailGc", () => {
     expect(plan).toEqual({ due: [A], waiting: 0 });
   });
 
-  it("一覧が途中で切れて今の 1 枚が見えなくても、消すのは置き換えた絵が古い版だけ", () => {
+  it("一覧が途中で切れて今の 1 枚が見えなくても、消すのは置き換えたサムネイルが古い版だけ", () => {
     const plan = planThumbnailGc(
       D,
       [uploaded(A, 60), uploaded(B, 50), uploaded(C, 20)],
       CUTOFF
     );
 
-    // A は B に、B は C に置き換わった。C を置き換えた絵は一覧に無いので残す。
+    // A は B に、B は C に置き換わった。C を置き換えたサムネイルは一覧に無いので残す。
     expect(plan).toEqual({ due: [A], waiting: 1 });
   });
 
-  it("猶予 0 でも、今の 1 枚と最後に上がった絵は残る", () => {
+  it("猶予 0 でも、今の 1 枚と最後に上がったサムネイルは残る", () => {
     const plan = planThumbnailGc(
       B,
       [uploaded(A, 2), uploaded(B, 1), uploaded(C, 0)],
@@ -205,7 +205,7 @@ describe("planThumbnailGc", () => {
     expect(plan).toEqual({ due: [A], waiting: 0 });
   });
 
-  it("絵が 1 枚も無ければ何もしない", () => {
+  it("サムネイルが 1 枚も無ければ何もしない", () => {
     expect(planThumbnailGc(A, [], CUTOFF)).toEqual({ due: [], waiting: 0 });
   });
 });

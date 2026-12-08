@@ -120,7 +120,7 @@ describe("formatComment", () => {
     },
   ];
 
-  it("head SHA の印と重なったファイルを書く", () => {
+  it("head SHA のマーカーと重なったファイルを書く", () => {
     const body = formatComment(conflicts, "abc123", true);
     expect(body.startsWith(`${MARKER_PREFIX}abc123 -->`)).toBe(true);
     expect(body).toContain("`0057-other.md` (この PR)");

@@ -276,7 +276,7 @@ export function parseHideCode(body: unknown): boolean {
  * `/s/<id>`・エディタ `/edit?sketch=<id>`。過去の版 `?rev=` 付きも可) を受ける。
  * 主催はコミュニティの作品のページを開いて URL を貼るのが自然なため。
  *
- * **別のオリジンの URL は断る**。同じ形のパスを持つ他所の URL から ID を拾うと、
+ * **別のオリジンの URL は断る**。同じ形のパスを持つ他所の URL から ID を取り出すと、
  * 主催の意図と違う作品を置いてしまう。`origin` はこのサイトのオリジン。
  */
 export function parseSketchReference(value: unknown, origin: string): string {

@@ -17,7 +17,7 @@ html[data-interact="true"] #mode-interact:hover {
   color: var(--accent);
 }
 
-/* 画面の縁の枠。クリックは通し、どの面 (操作列・コンソール) より上に描く。 */
+/* 画面の縁の枠。クリックは通し、どの要素 (操作列・コンソール) より上に描く。 */
 html::after {
   content: "";
   position: fixed;

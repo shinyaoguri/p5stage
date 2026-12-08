@@ -61,12 +61,12 @@ export async function listTopTagsByOwner(
  * `sinceMs` 以降に版を保存した公開作品と、その保存時刻 (作品年表 — #322 / #388)。
  *
  * 年表は作品を「最初に保存した月」(新作) と「その後に版を保存した月」(手を入れた作品)
- * の両方に置くので、範囲より前に作って範囲内で直した作品も拾う。新作かどうかの
+ * の両方に置くので、範囲より前に作って範囲内で直した作品も含める。新作かどうかの
  * 振り分けは `firstSavedAt` を見て `activity.ts` がする — ここで範囲の下限を
  * `MIN(r.created_at)` に掛けると、範囲の前に作った作品の手直しを落としてしまう。
  *
- * 「保存」は `gist_revisions` の行、つまり **p5stage が版の写しを持った時刻** (ADR 0016)。
- * 作品から版へは `sketches.gist_id` を経由する。`savedAt` は範囲内の保存だけを返す
+ * 「保存」は `gist_revisions` の行、つまり **p5stage が版のコピーを持った時刻**
+ * (ADR 0016)。作品から版へは `sketches.gist_id` を経由する。`savedAt` は範囲内の保存だけを返す
  * (東京の暦への換算は SQL に書かず、`activity.ts` の 1 か所に置く)。
  */
 export async function listTimelineSketchesByOwner(

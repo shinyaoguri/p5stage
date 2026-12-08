@@ -27,7 +27,7 @@ export function isRevisionSha(value: string): boolean {
 export type RevisionView =
   /** 今配信している版 (`?rev=` 無し)。 */
   | { readonly kind: "current" }
-  /** 今の版を指す `?rev=` が付いていた。クエリの無い正典 URL へ寄せる。 */
+  /** 今の版を指す `?rev=` が付いていた。クエリの無い正規 URL へ寄せる。 */
   | { readonly kind: "canonical" }
   /**
    * 過去の版。台帳と R2 だけで解決する (GitHub へは行かない)。
@@ -50,7 +50,7 @@ export type RevisionView =
  * (未保存) ときだけ。過去に切り離された作品も、今は Gist が付いていないのでここに入る。
  *
  * 作者が GitHub 側で消した作品 (tombstone) は**過去の版も開ける**。凍結しても作品の
- * 履歴は残すと決めた (ADR 0026)。台帳と写しは `gist_id` を鍵にしているが、切り離しを
+ * 履歴は残すと決めた (ADR 0026)。台帳とコピーは `gist_id` を鍵にしているが、切り離しを
  * 廃止したので作品と Gist は生涯 1 対 1 で、Gist の履歴がそのまま作品の履歴になる。
  */
 export function planRevisionView(

@@ -75,7 +75,7 @@ export type AdoptionDecision =
  * ここで中身を複製して受け入れてしまうと、その `Forked from` と blob 共有を捨てる
  * ことになる。
  *
- * **中身を全部読めていない Gist も断る**。受け入れると配信の写しがその欠けた姿で
+ * **中身を全部読めていない Gist も断る**。受け入れると配信用のコピーがその欠けた姿で
  * 作られ、次の保存では読めなかったファイルだけが取り残される。サービス側で
  * 1MB 以下を強制する前提 (要件 6) から外れた Gist は、外に置いたままの方が安全。
  *
@@ -112,8 +112,9 @@ export function planGistAdoption(
     };
   }
 
-  // `LICENSE` の 1 枠を空ける (保存の口と同じ上限 — #289)。300 ファイルの Gist を受け入れると、
-  // p5stage が `LICENSE` を足した時点で Gist API の読み出し (300 まで) からあふれる。
+  // `LICENSE` の 1 ファイル分を空ける (保存のエンドポイントと同じ上限 — #289)。
+  // 300 ファイルの Gist を受け入れると、p5stage が `LICENSE` を足した時点で
+  // Gist API の読み出し (300 まで) からあふれる。
   const count = Object.keys(source.files).length;
   if (count > MAX_USER_FILE_COUNT) {
     return {
@@ -152,7 +153,7 @@ const AUTHOR_LICENSE_NAME = /^(license|copying)(\..*)?$/;
  * ライセンスで出していた Gist に p5stage が別の `LICENSE` を書き足すことになる。
  * `LICENSE` そのものは読み出しでファイルから外れている (`license` に入る) ので、それも
  * 見る。名前は `license` / `license.*` / `copying` / `copying.*` を大文字小文字を問わずに
- * 拾う — 作者の書き方は揃っていない。
+ * 探す — 作者の書き方は揃っていない。
  */
 export function hasAuthorLicense(content: {
   readonly files: SketchFiles;

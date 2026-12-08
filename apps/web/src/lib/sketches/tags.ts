@@ -8,7 +8,7 @@
 
 import { SketchInputError } from "./sketch";
 
-/** 1 タグの上限 (文字数)。長い語は主題ではなく説明文なので、説明欄の仕事。 */
+/** 1 タグの上限 (文字数)。長い語は主題ではなく説明文なので、説明欄の役目。 */
 export const TAG_MAX_LENGTH = 30;
 
 /**
@@ -29,9 +29,9 @@ export const TAGS_MAX_COUNT = 5;
 const FORBIDDEN = /[\p{Cc}\p{Cf},]/u;
 
 /**
- * タグ 1 つを正典の形へ。
+ * タグ 1 つを正規の形へ。
  *
- * 前後の空白を落とし、内部の空白類は `-` へ畳み、小文字にする。**日本語はそのまま
+ * 前後の空白を落とし、内部の空白類は `-` 1 つにまとめ、小文字にする。**日本語はそのまま
  * 通る** (`toLowerCase` で変わらない) — ラテン文字だけの語彙に狭めると、この
  * サービスの利用者の半分が主題を書けない。
  *
@@ -103,11 +103,11 @@ export function formatTagInput(tags: readonly string[]): string {
 }
 
 /**
- * URL から来た値を正典のタグへ。形が違えば null。
+ * URL から来た値を正規のタグへ。形が違えば null。
  *
  * `isGitHubLogin` / `isSketchId` と同じ位置づけの関門だが、こちらは**寄せ先も返す** —
  * タグは正規化で変わりうる (`Neon` → `neon`) ので、ページ側は「弾く (404)」と
- * 「正典へ寄せる (302)」を区別する必要がある。
+ * 「正規の形へ寄せる (302)」を区別する必要がある。
  */
 export function canonicalTag(value: string): string | null {
   try {

@@ -10,10 +10,10 @@ import type { SketchFiles } from "@p5stage/shared";
 
 import { REVISION_LIST_LIMIT } from "./revision-view";
 
-/** シークバーの目盛り 1 つ = p5stage が写しを持っている版 1 つ。 */
+/** シークバーの目盛り 1 つ = p5stage がコピーを持っている版 1 つ。 */
 export interface ScrubEntry {
   readonly revision: string;
-  /** p5stage が写しを持った時刻 (エポックミリ秒 — ADR 0016)。 */
+  /** p5stage がコピーを持った時刻 (エポックミリ秒 — ADR 0016)。 */
   readonly createdAt: number;
 }
 
@@ -21,7 +21,7 @@ export interface ScrubEntry {
  * 履歴 (新しい順) を、シークバーの並び (古い → 新しい) にする。
  *
  * **最新の版が右端に来ないときは null** (シークバーを出さず、今の履歴リンクのままにする)。
- * 台帳の並びは「写しを持った時刻」なので、埋め直しの都合で今の版より後に写した旧版が
+ * 台帳の並びは「コピーを持った時刻」なので、埋め直しの都合で今の版より後にコピーした旧版が
  * 並ぶことがある。右端が最新でないシークバーは「右へ動かすほど新しい」の約束が崩れ、
  * 最新へ戻る位置も分からなくなる。1 つしか無ければ動かす先が無い。
  */
@@ -69,7 +69,7 @@ const REVISION_PARAM = "rev";
 /**
  * その版を見ているときの URL。
  *
- * **最新ならクエリの無い正典 URL** (同じ中身に 2 つの URL を持たせない — ADR 0016)。
+ * **最新ならクエリの無い正規 URL** (同じ中身に 2 つの URL を持たせない — ADR 0016)。
  * 版以外のクエリ (表示モードの `?view=` — #321) は残す。
  */
 export function scrubUrl(

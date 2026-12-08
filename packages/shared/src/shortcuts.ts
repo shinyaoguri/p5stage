@@ -1,8 +1,8 @@
 /**
- * 本体とランナーの両方が見るキーボードの近道 (#178 / ADR 0031)。
+ * 本体とランナーの両方が見るキーボードショートカット (#178 / ADR 0031)。
  *
  * 操作モードの間はフォーカスが別オリジンの iframe (スケッチ) にあり、本体の文書には
- * keydown が届かない。そこで**ランナーが 3 つだけ**を拾って本体へ中継する:
+ * keydown が届かない。そこで**ランナーが 3 つだけ**を検出して本体へ中継する:
  *
  * - ⌘/Ctrl + `\` (JIS 配列では ¥): 操作モードに入る・戻る
  * - ⌘/Ctrl + Shift + `\` (JIS 配列では ¥): 分割表示の切り替え (#182 / ADR 0032)
@@ -32,7 +32,7 @@ export type ShortcutAction = "toggle-interact" | "toggle-split" | "run";
 const IME_KEY_CODE = 229;
 
 /**
- * この keydown が近道ならその動作、そうでなければ null。
+ * この keydown がショートカットならその動作、そうでなければ null。
  *
  * 操作モードの切り替えは canvastage の `isSplitToggleShortcut` と同じ判定にする。
  * `e.key` が `\` か `¥`、または `e.code === "IntlYen"`。**物理キーの `Backslash`
@@ -45,7 +45,7 @@ const IME_KEY_CODE = 229;
  * 後に回すと JIS の ⌘⇧¥ が操作モードの切り替えに吸われる。
  *
  * IME の変換中 (`isComposing` / keyCode 229) は除く。Alt を伴うものは除く
- * (mac の Option + ¥ は `\` を打つ操作で、近道ではない)。
+ * (mac の Option + ¥ は `\` を打つ操作で、ショートカットではない)。
  */
 export function shortcutAction(event: ShortcutEvent): ShortcutAction | null {
   if (event.isComposing || event.keyCode === IME_KEY_CODE) return null;

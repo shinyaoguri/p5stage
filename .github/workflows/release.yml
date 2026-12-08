@@ -1,7 +1,7 @@
 # 版のタグと GitHub Release (#281 / ADR 0049)。
 #
 # **版は「本番に出た SHA」にだけ打つ。** main の先端ではなく、CI / Deploy の `deploy` ジョブが
-# 最後に成功した run の SHA を拾う。「タグ = 本番にあった状態」を保ち、障害の調査や巻き戻しの
+# 最後に成功した run の SHA を取得する。「タグ = 本番にあった状態」を保ち、障害の調査や巻き戻しの
 # 起点にする (Worker の各 version には `wrangler deploy --message` で同じ SHA が残る)。
 #
 # **リリースはリポジトリのファイルを 1 つも変えない** (version の書き換えも CHANGELOG.md も
@@ -11,11 +11,11 @@ name: Release
 on:
   schedule:
     # 日に 1 度、溜まったぶんを出す。**分を 0 から外し、他の workflow とも重ねない**
-    # (00 分は最も混む枠で、到着が大きく遅れる。freshness は月曜 00:00 UTC)。
+    # (00 分は最も混む時間帯で、到着が大きく遅れる。freshness は月曜 00:00 UTC)。
     # 到着は GitHub の混雑で動くので、どこにも「何時に出る」と書かない。
     - cron: "23 3 * * *"
   workflow_dispatch:
-  # 急ぎの印 `release:now` (下の decide)。merge の時点 (`pull_request: closed`) では
+  # 急ぎのラベル `release:now` (下の decide)。merge の時点 (`pull_request: closed`) では
   # まだ本番に出ていないので、deploy まで終わった CI の完了を起点にする。
   workflow_run:
     workflows: ["CI / Deploy"]
@@ -39,7 +39,7 @@ jobs:
     steps:
       # CI の完了で起きたときは、`release:now` を付けた PR の merge だけを通す。
       # 普段の merge はここで止まり、日次の cron がまとめて出す。
-      - name: release:now の印を確かめる
+      - name: release:now のラベルを確かめる
         id: trigger
         if: github.event_name == 'workflow_run'
         env:
@@ -64,7 +64,7 @@ jobs:
       # main への push の CI を新しい順に見て、`deploy` が成功した最初の run の SHA を取る。
       # 新しい run の deploy が走っている途中・失敗した回は飛ばす (本番はまだ前の SHA)。
       # ジョブの名前は ci.yml の deploy の `name:` と揃える。
-      - name: 本番に出た SHA を拾う
+      - name: 本番に出た SHA を取得する
         id: target
         if: github.event_name != 'workflow_run' || steps.trigger.outputs.go == 'true'
         env:

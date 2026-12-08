@@ -23,7 +23,7 @@ export const TOKYO_OFFSET_MS = 9 * 60 * 60 * 1000;
 /** 並べる月の数。今月を含めて過去 1 年。 */
 export const TIMELINE_MONTHS = 12;
 
-/** 1 つの月に絵で出す作品の数。超えた分は件数 (`overflow`) だけを示す。 */
+/** 1 つの月にサムネイルで出す作品の数。超えた分は件数 (`overflow`) だけを示す。 */
 export const TIMELINE_VISIBLE_WORKS = 4;
 
 /** 年表に置く作品 1 つ。`work` の中身 (カードなど) はここでは見ない。 */
@@ -40,18 +40,18 @@ export interface TimelineMonth<T> {
   readonly year: number;
   /** 1〜12。 */
   readonly month: number;
-  /** 絵で出す新作。最初の保存が新しい順。 */
+  /** サムネイルで出す新作。最初の保存が新しい順。 */
   readonly created: readonly T[];
   /**
-   * 絵で出す手を入れた作品。その月の最後の保存が新しい順。絵の枠は新作が優先で、
-   * 残った枠にだけ入る (`created` と合わせて最大 `TIMELINE_VISIBLE_WORKS` 件)。
+   * サムネイルで出す、手を入れた作品。その月の最後の保存が新しい順。表示枠は
+   * 新作が優先で、残った枠にだけ入る (`created` と合わせて最大 `TIMELINE_VISIBLE_WORKS` 件)。
    */
   readonly revised: readonly T[];
-  /** 新作の数 (絵に出しきれなかった分も含む)。 */
+  /** 新作の数 (サムネイルで出しきれなかった分も含む)。 */
   readonly createdCount: number;
   /** 手を入れた作品の数 (同上)。 */
   readonly revisedCount: number;
-  /** 絵に出しきれなかった作品の数 (種類を問わない)。 */
+  /** サムネイルで出しきれなかった作品の数 (種類を問わない)。 */
   readonly overflow: number;
 }
 

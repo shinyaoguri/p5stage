@@ -1,5 +1,5 @@
 /**
- * 保存できた版の絵を撮って上げる (Phase 4-4 / ADR 0019)。
+ * 保存できた版のサムネイルを撮って上げる (Phase 4-4 / ADR 0019)。
  *
  * 撮るのはエディタだけ。作品ページ (閲覧者側) は撮らない — 他人の実行結果が
  * 作者の作品の顔になる経路を作らないため。
@@ -19,12 +19,12 @@ import type { CapturedThumbnail } from "../preview-host";
 
 export interface ThumbnailUploaderOptions {
   /**
-   * 今出ている絵を撮る。撮れなければ null (`PreviewHost.capture`)。
+   * 今出ている描画を撮る。撮れなければ null (`PreviewHost.capture`)。
    *
    * `files` はその保存が送った中身。最後に実行した中身と違えば撮らない (#334)。
    */
   capture(files: SketchFiles): Promise<CapturedThumbnail | null>;
-  /** 差し替えられる送信口 (テスト用)。既定は `fetch`。 */
+  /** 差し替えられる送信関数 (テスト用)。既定は `fetch`。 */
   send?: typeof fetch;
 }
 
@@ -42,15 +42,15 @@ export class ThumbnailUploader {
   }
 
   /**
-   * その版の絵を撮って上げる。
+   * その版のサムネイルを撮って上げる。
    *
    * 呼ぶのは保存が着地した瞬間。`files` はその保存が送った中身 (`SaveState.savedFiles`)。
    * 画面に出ているのは最後に実行した中身で、**実行した後に書き換えて実行せずに
-   * 保存すると、保存された中身とは違う** (#334)。その場合は撮影の口が撮らずに null を
+   * 保存すると、保存された中身とは違う** (#334)。その場合は撮影の処理が撮らずに null を
    * 返すので、ここでは撮れなかったときと同じく何もしない (次に実行 → 保存で撮れる)。
    *
-   * その版の絵が置けている (今置いた・既に置いてあった) なら true。動くサムネイル
-   * (`MotionUploader`) はこれを見てから撮る — 静止画が撮れない作品は動画も撮れない。
+   * その版のサムネイルが置けている (今置いた・既に置いてあった) なら true。動く
+   * サムネイル (`MotionUploader`) はこれを見てから撮る — 静止画が撮れない作品は動画も撮れない。
    */
   async onSaved(
     sketchId: string,
@@ -68,7 +68,7 @@ export class ThumbnailUploader {
       if (image.size === 0 || image.size > MAX_THUMBNAIL_BYTES) return false;
 
       const query = new URLSearchParams({ rev: revision });
-      // 撮ったときの見え方 (ADR 0040)。測れなかったときは付けない — 絵だけでも
+      // 撮ったときの見え方 (ADR 0040)。測れなかったときは付けない — 画像だけでも
       // 受け取りは成り立つ (一覧のホバー再生がカードの大きさのまま動かすだけ)。
       if (layout !== null) query.set("layout", formatThumbnailLayout(layout));
 

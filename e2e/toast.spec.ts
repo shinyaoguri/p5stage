@@ -82,7 +82,7 @@ test.describe("トースト", () => {
 
     // 押さなくても消える。消える動き (0.3s) の分まで待つ。
     await expect(toasts(page)).toHaveCount(0, { timeout: 10_000 });
-    // 出し入れのたびに増える面ではない (畳んだ後は DOM からも外れる)。
+    // 出し入れのたびに積み上がる要素ではない (閉じた後は DOM からも外れる)。
     await expect(page.locator("#toast-container .toast")).toHaveCount(0);
   });
 });

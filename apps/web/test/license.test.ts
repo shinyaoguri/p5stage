@@ -236,7 +236,7 @@ describe("licenseFileContent (Gist に書く LICENSE)", () => {
 
 /**
  * 列 (migrations/0027) の性質。CHECK・既存行が NULL のまま・書き換えで `updated_at` を
- * 動かさないこと・墓石の親も引けることは SQL の中にあるので、実物の SQLite で確かめる。
+ * 動かさないこと・tombstone の親も引けることは SQL の中にあるので、実物の SQLite で確かめる。
  */
 describe("D1 の列 (sketches.license)", () => {
   const MIGRATIONS = new URL("../migrations/", import.meta.url);
@@ -397,7 +397,7 @@ describe("D1 の列 (sketches.license)", () => {
     expect(stored("a").license).toBeNull();
   });
 
-  it("派生元は削除した作品 (墓石) でも引ける", async () => {
+  it("派生元は削除した作品 (tombstone) でも引ける", async () => {
     migrate(FROM);
     insert("gone", 1);
     sqlite.exec("UPDATE sketches SET license = 'CC0-1.0' WHERE id = 'gone'");
@@ -458,7 +458,7 @@ describe("D1 の列 (sketches.license)", () => {
       );
     });
 
-    it("削除した作品 (墓石) を挟んでも辿れる", async () => {
+    it("削除した作品 (tombstone) を挟んでも辿れる", async () => {
       insertFork("a", OTHER, null, "CC-BY-NC-SA-4.0");
       insertFork("c", OWNER, "a", "CC-BY-NC-SA-4.0", "CC-BY-NC-SA-4.0", 1);
       insertFork("d", OWNER, "c", "CC-BY-NC-SA-4.0", "CC-BY-NC-SA-4.0");

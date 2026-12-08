@@ -6,7 +6,7 @@
  * 止まった位置の分だけで済むこと (Workers のリクエストを増やしすぎない約束)。
  *
  * 作品はテストの中でエディタから保存して作る。種の作品は、ローカルの R2 が実行を
- * またいで残るため、埋め直しが後から拾った版が最新より後ろに並ぶことがあり
+ * またいで残るため、埋め直しが後から取り込んだ版が最新より後ろに並ぶことがあり
  * (`revisions.spec.ts` の注意)、そうなるとシークバーは出ない (`scrubTimeline`)。
  */
 
@@ -22,12 +22,12 @@ import {
 } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 
-/** 1 行で書ける形 (Monaco の自動補完と喧嘩しない — helpers.ts)。実行面にも印を残す。 */
+/** 1 行で書ける形 (Monaco の自動補完と喧嘩しない — helpers.ts)。実行面にも目印を残す。 */
 function sketchCode(marker: string): string {
   return `function setup(){ createCanvas(120,120); background(20); noLoop(); createDiv('${marker}').id('marker'); }`;
 }
 
-/** 実行中のスケッチが残した印 (`live.spec.ts` と同じ読み方)。 */
+/** 実行中のスケッチが残した目印 (`live.spec.ts` と同じ読み方)。 */
 async function sketchMarkers(page: Page): Promise<string[]> {
   const found: string[] = [];
   for (const frame of page.frames()) {
@@ -71,10 +71,10 @@ function scrubber(page: Page) {
 }
 
 /**
- * ページを読み直していないかを確かめる印を置く。
+ * ページを読み直していないかを確かめる目印を置く。
  *
  * `framenavigated` は `pushState` でも起きるので数えられない。代わりに window に
- * 印を置き、読み直されれば消えることを使う。
+ * 目印を置き、読み直されれば消えることを使う。
  */
 async function markDocument(page: Page): Promise<() => Promise<boolean>> {
   await page.evaluate(() => {
@@ -128,7 +128,7 @@ test.describe("版のシークバー", () => {
     // 過去の版では「同期中」を出さない (追従していない)。
     await expect(page.locator(".sketch-live")).toBeHidden();
 
-    // 戻るで最新へ。URL は正典 (クエリ無し) に戻る。
+    // 戻るで最新へ。URL は正規 URL (クエリ無し) に戻る。
     await page.evaluate(() => window.history.back());
     await expect(codeOf(page)).toContainText("SCRUB_V2");
     await expect(page).toHaveURL(`${WEB_ORIGIN}${path}`);

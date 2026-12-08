@@ -1,6 +1,6 @@
 /**
  * ヘルスチェックの依存確認 (#319 / ADR 0050)。外形監視 (Upptime) が `/api/health` を
- * 定期的に叩き、トップページだけでは拾えない依存の故障 (D1・R2・Durable Object) を
+ * 定期的に叩き、トップページだけでは検出できない依存の故障 (D1・R2・Durable Object) を
  * 503 で知らせる。
  *
  * プローブは関数で受け、ここでは並べ方と判定だけを持つ (単体テストで差し替えるため)。
@@ -10,7 +10,7 @@
 export type HealthProbes = {
   /** D1 (`DB`) にクエリが通るか */
   d1: () => Promise<unknown>;
-  /** R2 (`CONTENT`・リビジョンの写し) を読めるか */
+  /** R2 (`CONTENT`・リビジョンのコピー) を読めるか */
   content: () => Promise<unknown>;
   /** R2 (`BLOBS`・アセットの正本) を読めるか */
   blobs: () => Promise<unknown>;

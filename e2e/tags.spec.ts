@@ -48,7 +48,7 @@ test.describe("タグ別の一覧", () => {
     await expect(page.getByText("E2E 限定公開スケッチ")).toHaveCount(0);
   });
 
-  test("大文字混じりの URL は正典へ 302", async ({ page }) => {
+  test("大文字混じりの URL は正規 URL へ 302", async ({ page }) => {
     const response = await page.goto("/tags/E2E-Tag");
 
     await expect(page).toHaveURL(`/tags/${SEEDED_TAG}`);

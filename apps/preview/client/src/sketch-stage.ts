@@ -139,7 +139,7 @@ export class SketchStage {
    * 今表示しているスケッチの文書。まだ何も出していなければ null (Phase 4-4)。
    *
    * 読めるのはランナーとスケッチが同一オリジンだから (ADR 0007)。
-   * 表示中のフレームに限るのは、**画面に出ていない絵を作品の姿として配らない**ため
+   * 表示中のフレームに限るのは、**画面に出ていない画像を作品の姿として配らない**ため
    * (もう 1 枚は次の実行を読み込み中か、既に空にした後)。
    */
   activeDocument(): Document | null {
@@ -151,7 +151,7 @@ export class SketchStage {
    *
    * 撮影はこれが頼まれた世代と一致するときだけ撮る。新しい実行はまず裏のフレームに
    * 読み込まれ、表に出るのは `load` と次の描画の後なので、その間に頼まれた撮影が
-   * 表の文書をそのまま撮ると、前の実行の絵が新しい版の顔になる。
+   * 表の文書をそのまま撮ると、前の実行の画像が新しい版のサムネイルになる。
    */
   activeGeneration(): number | null {
     const generation = this.#frameGenerations[this.#activeIndex];
@@ -231,7 +231,7 @@ export class SketchStage {
     // 追い越されていたら、後から来た実行が既に両フレームを組み替えている。
     if (generation !== this.#generation) return true;
 
-    // 終わった演出を残すと fill: forwards が終端の状態を握り続け、この後の
+    // 終わった演出を残すと fill: forwards が終端の状態を保持し続け、この後の
     // インラインスタイルが効かなくなる。打ち切りと後始末は同じ操作で済む。
     this.#cancelAnimations();
     resetLayerStyle(incoming);
@@ -258,7 +258,7 @@ export class SketchStage {
   /**
    * 実際に演出を使うか。
    *
-   * 初回の実行は剥がす相手 (描画済みの旧フレーム) が無く、黒い面から出てくるだけに
+   * 初回の実行は剥がす相手 (描画済みの旧フレーム) が無く、黒い画面から現れるだけに
    * なるので演出しない。
    */
   #usableTransition(options: RunOptions): TransitionPlan | null {

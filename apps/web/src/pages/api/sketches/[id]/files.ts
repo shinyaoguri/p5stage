@@ -1,14 +1,14 @@
 /**
  * 作品の中身 (ファイル一式) の読み書き。
  *
- * 正本は作者自身の Gist で、ここはその代理をする口 (ADR 0002 / 0010)。D1 に入るのは
+ * 正本は作者自身の Gist で、ここはその代理をするエンドポイント (ADR 0002 / 0010)。D1 に入るのは
  * `gist_id` だけで、コードは通り過ぎるだけ。
  *
  * **どちらも所有者に限る**。閲覧者への配信は別経路 (D1 のポインタ → R2 の不変
  * オブジェクト — ADR 0011) が受け持つ。ここを匿名に開けると、閲覧のたびに
  * GitHub を叩く形に戻ってしまう。
  *
- * **Gist が GitHub 側で消えた作品は凍結する** (ADR 0026)。消えたと確定したら印を立て、
+ * **Gist が GitHub 側で消えた作品は凍結する** (ADR 0026)。消えたと確定したらフラグを立て、
  * 以後の保存は GitHub へ行かずに 409 `gist_deleted` で断る。読み込みは R2 に残る
  * 最後の版を返す (エディタはそれを読み取り専用で見せ、新しいスケッチへ持ち出させる)。
  */
@@ -151,8 +151,8 @@ function readFiles(
     return { response: jsonError(400, "invalid_files", errors.join(" / ")) };
   }
 
-  // `LICENSE` は p5stage が D1 のライセンスから書く写し (#289 / ADR 0044)。作者の
-  // ファイルとして受けると、次の保存で写しに上書きされて黙って消える。
+  // `LICENSE` は p5stage が D1 のライセンスから書き出すコピー (#289 / ADR 0044)。作者の
+  // ファイルとして受けると、次の保存でそのコピーに上書きされて黙って消える。
   const reserved = Object.keys(files).filter(isReservedFileName);
   if (reserved.length > 0) {
     return {
@@ -164,8 +164,8 @@ function readFiles(
     };
   }
 
-  // `LICENSE` の 1 枠を空けておく。Gist API が返すのは 300 ファイルまでで、利用者の
-  // ファイルで埋めると写しと合わせて読み出しからあふれる。ライセンスが未指定の作品
+  // `LICENSE` の 1 ファイル分を空けておく。Gist API が返すのは 300 ファイルまでで、利用者の
+  // ファイルで埋めると `LICENSE` と合わせて読み出しからあふれる。ライセンスが未指定の作品
   // (`LICENSE` を書かない) でも同じ上限にする — 後から選んだ途端に保存できなくなるより、
   // 上限が 1 つ低い方が分かりやすい。
   if (Object.keys(files).length > MAX_USER_FILE_COUNT) {
@@ -334,8 +334,8 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
 
   const apiOrigin = githubOrigins().api;
 
-  // R2 の写し (`publishRevision`) には載せない。`LICENSE` は作者のファイルではなく、
-  // 配信の写しは Gist から読み直すときも `parseGistContent` が外した姿で作られる。
+  // R2 のコピー (`publishRevision`) には載せない。`LICENSE` は作者のファイルではなく、
+  // 配信用のコピーは Gist から読み直すときも `parseGistContent` が外した姿で作られる。
   const license = await licenseTextFor(
     env.DB,
     url.origin,
@@ -402,7 +402,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
 /**
  * 凍結した作品の中身。R2 に残る最後の版を返す。
  *
- * `gist` は返さない (もう存在しない Gist へのリンクを出させない)。写しが無ければ
+ * `gist` は返さない (もう存在しない Gist へのリンクを出させない)。コピーが無ければ
  * `files` も null になるが、凍結は `sketch.gistDeletedAt` が伝える。
  */
 async function frozenContent(
@@ -428,7 +428,7 @@ export const GET: APIRoute = async ({ request, params }) => {
   const sketch = await withLicenseOptions(env.DB, owned);
 
   // タグは別の表なので作品と一緒には出てこない (Phase 5)。エディタは開いた時点の
-  // タグを入力欄の初期値にするので、中身と一緒に渡して往復を増やさない。
+  // タグを入力欄の初期値にするので、中身と一緒に渡してリクエストを増やさない。
   const tags = await listTagsForSketch(env.DB, id);
 
   // 器だけ作って一度も保存していない状態。エラーではない。

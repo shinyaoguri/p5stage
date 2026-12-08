@@ -16,7 +16,7 @@
 --   開いただけで順番が動くと、中身が変わっていない作品が上がってくる
 ALTER TABLE sketches ADD COLUMN live_since INTEGER;
 
--- 配信中の作品を引く (トップの棚・`/explore` の印と並び替え・Cron の取り残しの掃除)。
+-- 配信中の作品を引く (トップの棚・`/explore` のライブの印と並び替え・Cron の取り残しの掃除)。
 --
 -- 対象は配信中の行だけ (全体のごく一部) なので部分インデックス。配信の出入りで
 -- 書くのもこの索引の 1 行だけで済む。
@@ -24,7 +24,7 @@ ALTER TABLE sketches ADD COLUMN live_since INTEGER;
 -- **公開範囲の 3 条件 (公開・書き出し済み・凍結していない) は索引の条件に入れない。**
 -- 一覧の問い合わせは `live_since IS NOT NULL` に 3 条件を並べて引けばこの索引に乗り、
 -- 残りの条件は引いた数行に当てるだけで済む (配信中の行は多くて数十)。条件に入れると、
--- 「立ったまま残った行をすべて拾う」掃除の側 (`lib/live/sweep.ts`) がこの索引に
--- 乗れなくなる — 掃除が拾いたいのは、まさに 3 条件から外れたのに立っている行。
+-- 「立ったまま残った行をすべて検出する」掃除の側 (`lib/live/sweep.ts`) がこの索引に
+-- 乗れなくなる — 掃除が検出したいのは、まさに 3 条件から外れたのに立っている行。
 CREATE INDEX sketches_live ON sketches (live_since DESC)
   WHERE live_since IS NOT NULL;

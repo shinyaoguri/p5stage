@@ -1,7 +1,7 @@
 /// <reference types="astro/client" />
 
 // バインディングと変数の型 (グローバルの `Env`) は wrangler.jsonc から
-// `wrangler types` が worker-configuration.d.ts に生成する (tsconfig の include 経由で拾う)。
+// `wrangler types` が worker-configuration.d.ts に生成する (tsconfig の include で読み込む)。
 // 値には `import { env } from "cloudflare:workers"` で触る。
 
 // p5.js の型定義。実体は vite/p5-types.ts のプラグインがビルド時に作る (ADR 0021)。

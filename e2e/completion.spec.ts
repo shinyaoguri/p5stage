@@ -35,7 +35,7 @@ import {
   typeIntoEditor,
 } from "./helpers";
 
-/** 補完の面。Monaco は表示中だけ `.visible` を付ける。 */
+/** 補完のポップアップ。Monaco は表示中だけ `.visible` を付ける。 */
 const suggestWidget = (page: Page) => page.locator(".suggest-widget.visible");
 
 /** 補完リスト。 */
@@ -254,8 +254,8 @@ async function bringIn(page: Page, upload: Upload): Promise<void> {
  * 補完を明示的に呼ぶ (Ctrl+Space)。
  *
  * 「候補に出ない」を確かめるための足場。何も打たずに待つだけでは、出ていないのか
- * まだ出ていないのかを区別できない。呼べば**面は必ず出る** (候補が無ければ
- * その旨が出る) ので、出た面の中に無いことを見られる。
+ * まだ出ていないのかを区別できない。呼べば**ポップアップは必ず出る** (候補が無ければ
+ * その旨が出る) ので、出たポップアップの中に無いことを見られる。
  *
  * 修飾キーは `editorModifier` で引かない。Monaco の割り当ては mac でも Ctrl+Space。
  */
@@ -334,7 +334,7 @@ test.describe("アセット名の補完 (Issue #104 の段階 3)", () => {
     await expect(suggestionNamed(page, "cat.png")).toHaveCount(0);
     await page.keyboard.press("Escape");
 
-    // 一覧の写しを持っていれば、ここで古い名前が残る。
+    // 一覧のコピーを持っていれば、ここで古い名前が残る。
     await openAssets(page);
     await assetRow(page, "dog.png").locator(".assets-remove").click();
     await expect(assetRow(page, "dog.png")).toHaveCount(0);
@@ -351,7 +351,7 @@ test.describe("アセット名の補完 (Issue #104 の段階 3)", () => {
  *
  * いつ訊くか・何を残すかの境界は apps/web/test/string-literal-completion.test.ts が
  * 見る。ここでしか確かめられないのは、**言語サービスが実際にリテラルの候補を返し、
- * 引用符だけで面が開くか** — と、Ctrl+Space で TypeScript アダプタの候補と二重に
+ * 引用符だけでポップアップが開くか** —と、Ctrl+Space で TypeScript アダプタの候補と二重に
  * 並ばないこと (code-editor.ts の配線)。
  *
  * 型定義は遅れて届き、引用符で起きるのは打った 1 回きりなので、先に届くのを待つ。
@@ -387,7 +387,7 @@ test.describe("文字列リテラルの型の引数の補完 (Issue #221)", () =
     await expect(suggestionNamed(page, "left")).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // 初学者の `text("Hello")` の入力を邪魔しない: 引用符では面が開かない。
+    // 初学者の `text("Hello")` の入力を邪魔しない: 引用符ではポップアップが開かない。
     await typeIntoEditor(page, 'text("');
     // 出るなら出ているはずの時間を置いてから見る (上の textAlign はすぐ出る)。
     await page.waitForTimeout(1500);
@@ -430,7 +430,7 @@ test.describe("index.html の src / href の補完 (Issue #220)", () => {
     await typeIntoEditor(page, '<script src="');
     await expect(suggestionNamed(page, "sketch.js")).toBeVisible();
     // 形式の合わないファイルは並ばない。HTML 言語サービスも `src` の値には何も
-    // 出さないので、面に並ぶのはこちらの 1 件だけ。
+    // 出さないので、ポップアップに並ぶのはこちらの 1 件だけ。
     await expect(suggestions(page)).toHaveCount(1);
 
     await page.keyboard.press("Enter");
@@ -609,7 +609,7 @@ test.describe("リファレンスへのリンク (Issue #195)", () => {
     await typeIntoEditor(page, "fil");
     await expect(focusedSuggestion(page)).toContainText("fill");
 
-    // 詳細の面を開く (Monaco の既定は閉じている。mac でも Ctrl+Space)。
+    // 詳細のパネルを開く (Monaco の既定は閉じている。mac でも Ctrl+Space)。
     await page.keyboard.press("Control+Space");
 
     await expect(

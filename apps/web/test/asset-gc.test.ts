@@ -48,17 +48,17 @@ describe("orphanCutoff", () => {
     expect(orphanCutoff(NOW, HOUR_MS)).toBe(NOW - HOUR_MS);
   });
 
-  it("ちょうど猶予が経った印は対象に入る (境界は含む)", () => {
+  it("ちょうど猶予が経ったマークは対象に入る (境界は含む)", () => {
     const markedAt = NOW - HOUR_MS;
     expect(markedAt <= orphanCutoff(NOW, HOUR_MS)).toBe(true);
   });
 
-  it("1ms 足りない印は残る", () => {
+  it("1ms 足りないマークは残る", () => {
     const markedAt = NOW - HOUR_MS + 1;
     expect(markedAt <= orphanCutoff(NOW, HOUR_MS)).toBe(false);
   });
 
-  it("猶予 0 なら今この瞬間の印まで対象", () => {
+  it("猶予 0 なら今この瞬間のマークまで対象", () => {
     expect(NOW <= orphanCutoff(NOW, 0)).toBe(true);
   });
 });

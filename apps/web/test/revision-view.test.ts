@@ -75,7 +75,7 @@ describe("planRevisionView", () => {
     expect(planRevisionView(sketch(), null)).toEqual({ kind: "current" });
   });
 
-  it("今の版を指す指定は正典 URL へ寄せる", () => {
+  it("今の版を指す指定は正規 URL へ寄せる", () => {
     // 同じ中身に 2 つの URL があると、キャッシュも検索結果も割れる。
     expect(planRevisionView(sketch(), CURRENT)).toEqual({ kind: "canonical" });
   });
@@ -95,7 +95,7 @@ describe("planRevisionView", () => {
   });
 
   it("Gist が付いていない作品では過去の版も開かない", () => {
-    // 過去に切り離された作品もここに入る。写しは R2 に残っているが、この作品の
+    // 過去に切り離された作品もここに入る。コピーは R2 に残っているが、この作品の
     // ものとして配る根拠は無い。
     expect(
       planRevisionView(sketch({ gistId: null, currentRevision: null }), PAST)

@@ -1,7 +1,7 @@
 /**
  * 実行ショートカット (⌘/Ctrl+Enter) の判定。
  *
- * Monaco の `KeyMod.CtrlCmd` は mac で ⌘ にだけ割り当たり物理 Ctrl を拾わないため、
+ * Monaco の `KeyMod.CtrlCmd` は mac で ⌘ にだけ割り当たり物理 Ctrl に反応しないため、
  * キーバインドではなく keydown を直接見て全 OS で両方の修飾を受け付ける
  * (移植元 canvastage と同じ判断)。判定だけを純関数にして、IME の除外を
  * ブラウザ無しで検証できるようにしている。

@@ -112,7 +112,7 @@ function toHunk(hunk: {
   for (const raw of hunk.lines) {
     const marker = raw.charAt(0);
     if (marker === "\\") {
-      // 「\ No newline at end of file」は直前の行に付ける印にする。
+      // 「\ No newline at end of file」は直前の行に付けるフラグにする。
       const previous = lines.pop();
       if (previous !== undefined) {
         lines.push({ ...previous, noNewlineAtEnd: true });

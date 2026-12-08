@@ -260,7 +260,7 @@ describe("loadRelatedShelves", () => {
   const subject = { id: SUBJECT, ownerId: AUTHOR, ownerLogin: "author" };
 
   it("3 つの棚を派生・同じ作者・同じタグの順に並べ、同じ作品を 2 度出さない", async () => {
-    // 自分の写し: 派生であり、同じ作者でもあり、タグも引き継いでいる。
+    // 自分のコピー: 派生であり、同じ作者でもあり、タグも引き継いでいる。
     insert("copy", { forkedFrom: SUBJECT, tags: ["circle"] });
     insert("mine");
     insert("theirs", { owner: OTHER, tags: ["noise"] });

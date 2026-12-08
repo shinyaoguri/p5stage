@@ -51,7 +51,7 @@ const session = await currentSession(Astro.request, Date.now());
 if (session === null) return redirect("/terms");
 
 const sanitized = sanitizeReturnTo(Astro.url.searchParams.get(NEXT_PARAM));
-// この画面そのものへ戻すと、同意の後にもう一度ここへ来る輪になる。
+// この画面そのものへ戻すと、同意の後にもう一度ここへ来るループになる。
 const next =
   sanitized === null ||
   new URL(sanitized, Astro.url).pathname === TERMS_ACCEPT_PATH
@@ -131,7 +131,7 @@ const privacyPublished = readPrivacyVersion() !== null;
   if (button && error && version !== "") {
     const label = button.textContent ?? "";
     button.addEventListener("click", () => {
-      // 往復の間の二度押しで 2 本送らない。
+      // リクエスト中の二度押しで 2 本送らない。
       if (button.disabled) return;
       button.disabled = true;
       button.textContent = "記録中…";

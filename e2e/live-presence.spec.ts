@@ -4,8 +4,8 @@
  * 「ライブ」は作者が同期チャネルに繋いでいる間で、Durable Object がその始まりと
  * 終わりを D1 (`sketches.live_since`) に書く。判断そのものは単体テストが固定している
  * (`live-presence.test.ts`)。ここでしか確かめられないのは、**エディタ → Worker
- * (所有者の確認) → Durable Object → D1** という往復が実際につながることと、
- * 本物の WebSocket が閉じた・黙ったときに印が倒れること。
+ * (所有者の確認) → Durable Object → D1** という経路が実際につながることと、
+ * 本物の WebSocket が閉じた・黙ったときにライブの印が消えること。
  *
  * 観測は作品の API (`GET /api/sketches/:id` の `sketch.liveSince`) で行う。
  *
@@ -56,7 +56,7 @@ const PING_SECONDS = 2;
  */
 const EXPIRY_MAX_MS = PING_SECONDS * 1000 * (3 + 2);
 
-/** 起床の揺れ・D1 への往復のぶん。 */
+/** 起床の揺れ・D1 へのラウンドトリップのぶん。 */
 const EXPIRY_SLACK_MS = 5_000;
 
 /** ライブが終わるのを待つ上限。閉じた知らせが届けばすぐ倒れるが、失効の道まで待つ。 */
@@ -89,10 +89,10 @@ function broadcastState(page: Page) {
 }
 
 /**
- * エディタを通さずに、作者の口へ素の WebSocket を張る。**生存確認を送らない。**
+ * エディタを通さずに、作者用のエンドポイントへ素の WebSocket を張る。**生存確認を送らない。**
  *
  * 張った後の様子 (開いたか・閉じた code) はページに残し、`rawSocketState` で読む。
- * 呼ぶページは本体のオリジンに居ること (作者の口は出どころを確かめる)。
+ * 呼ぶページは本体のオリジンに居ること (作者用のエンドポイントは出どころを確かめる)。
  */
 async function openRawAuthorSocket(page: Page, id: string): Promise<void> {
   await page.evaluate(
@@ -286,8 +286,8 @@ test.describe("ライブ中 (作者の接続)", () => {
     await expect(broadcastState(page)).toHaveAttribute("data-broadcast", "off");
     expect(await liveSince(page, id)).toBeNull();
 
-    // 自分の作品でも、限定公開なら作者の口は繋いだ直後に理由を付けて閉じる
-    // (`LIVE_ENDED_CODE`)。一覧に出さないものには印も立てない (ADR 0011)。
+    // 自分の作品でも、限定公開なら作者用のエンドポイントは繋いだ直後に理由を付けて
+    // 閉じる (`LIVE_ENDED_CODE`)。一覧に出さないものには印も立てない (ADR 0011)。
     const probe = await context.newPage();
     await probe.goto("/");
     await openRawAuthorSocket(probe, id);
@@ -304,7 +304,7 @@ test.describe("ライブ中 (作者の接続)", () => {
     );
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
 
-    // 限定公開へ戻すと、変える同じ書き込みで印が倒れる (Durable Object の起床を待たない)。
+    // 限定公開へ戻すと、変える同じ書き込みで印が消える (Durable Object の起床を待たない)。
     await toggleVisibility(page, "限定公開にしました");
     expect(await liveSince(page, id)).toBeNull();
     await expect(broadcastState(page)).toHaveAttribute("data-broadcast", "off");
@@ -496,7 +496,8 @@ test.describe("ライブの印 (エディタ・一覧のカード・作品ペー
   }) => {
     // 開くときは保存済み → 凍結の順に状態が出る。間で繋ぐ作品を決めると、凍結した
     // 作品に一瞬だけ繋ぎうる (今は開く応答が `gist: null` なので繋がないが、順序の
-    // 側でも守る — edit.astro の `presenceReady`)。作者の口へ張った接続をページの側で数える。
+    // 側でも守る — edit.astro の `presenceReady`)。作者用のエンドポイントへ張った接続を
+    // ページの側で数える。
     const id = await savePublicSketch(
       page,
       "e2e-凍結した作品はライブにならない"
@@ -522,7 +523,7 @@ test.describe("ライブの印 (エディタ・一覧のカード・作品ペー
     });
 
     // 開いた時点で凍結と分かる作品 (作品を開く応答が Gist の消失を返す)。保存の
-    // 口は最初から閉じているので、保存して気付かせる段は要らない。
+    // 導線は最初から閉じているので、保存して気付かせる段は要らない。
     await editor.goto(`/edit?sketch=${id}`);
     await expect(editor.locator("#frozen-banner")).toBeVisible();
     await expect(editor.locator("#save")).toHaveAttribute(

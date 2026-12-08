@@ -96,7 +96,7 @@ describe("parseGistContent", () => {
   });
 
   it("LICENSE はファイルから外し、中身を別に持つ (#289)", () => {
-    // p5stage が書く写しなので、エディタにも配信の写しにも出さない。大きすぎて
+    // p5stage が書くコピーなので、エディタにも配信用のコピーにも出さない。大きすぎて
     // truncated になっていても「読めなかったファイル」には数えない。
     const content = parseGistContent({
       id: "abc",
@@ -140,7 +140,7 @@ describe("parseGistContent", () => {
     expect(content.license).toBeNull();
   });
 
-  it("印のあるタイトルファイルは作品のファイルから外し、名前だけ返す (#303)", () => {
+  it("目印のあるタイトルファイルは作品のファイルから外し、名前だけ返す (#303)", () => {
     const content = parseGistContent({
       id: "abc",
       html_url: "https://x",
@@ -156,7 +156,7 @@ describe("parseGistContent", () => {
     expect(content.titleFiles).toEqual(["!波紋.md"]);
   });
 
-  it("印の無い ! 始まりのファイルは作者のファイルとして残す", () => {
+  it("目印の無い ! 始まりのファイルは作者のファイルとして残す", () => {
     // 名前で外すと、取り込んだ Gist の作者のメモが保存で消える。
     const content = parseGistContent({
       id: "abc",

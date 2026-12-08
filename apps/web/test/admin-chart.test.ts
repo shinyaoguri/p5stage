@@ -71,7 +71,7 @@ describe("linePath / areaPath", () => {
     expect(linePath([])).toBe("");
   });
 
-  it("面は底まで下ろして閉じる。2 点未満では描かない", () => {
+  it("塗りの領域は底まで下ろして閉じる。2 点未満では描かない", () => {
     expect(areaPath(points, 20)).toBe("M0 10 L50 2 L50 20 L0 20 Z");
     expect(areaPath([{ x: 0, y: 1 }], 20)).toBe("");
   });

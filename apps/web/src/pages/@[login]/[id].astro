@@ -2,8 +2,8 @@
 /**
  * 作品ページ (Phase 2-4)。閲覧にログインは要らない (要件 3.4)。
  *
- * 正典 URL は `/@<login>/<sketchId>`。引く鍵は sketchId だけで、**login は表示の
- * ための飾り**。違っていれば正典へ 302 する (`users.login` は改名で変わるため。
+ * 正規 URL は `/@<login>/<sketchId>`。引くキーは sketchId だけで、**login は表示の
+ * ための飾り**。違っていれば正規 URL へ 302 する (`users.login` は改名で変わるため。
  * Gist は同じ形で 404 になるが、こちらはそうならない — ADR 0011)。
  *
  * 中身は D1 のポインタ → R2 の不変オブジェクトで解決する。閲覧が GitHub を
@@ -79,7 +79,7 @@ if (view.kind === "unknown") {
   });
 }
 
-// 正典 URL は `<link rel="canonical">` の値。**過去の版でもクエリの無いこの URL を
+// 正規 URL は `<link rel="canonical">` の値。**過去の版でもクエリの無いこの URL を
 // 指す** — 版は増え続けるので、検索エンジンに近似重複を並べない (ADR 0016)。
 const canonicalUrl = new URL(
   sketchPath(sketch.ownerLogin, sketch.id),
@@ -100,7 +100,7 @@ if (!isCanonicalLogin(login, sketch.ownerLogin)) {
   );
 }
 
-// 今の版を指す `?rev=` は正典へ寄せる (同じ中身に 2 つの URL を持たせない)。
+// 今の版を指す `?rev=` は正規 URL へ寄せる (同じ中身に 2 つの URL を持たせない)。
 if (view.kind === "canonical") {
   return Astro.redirect(canonicalUrl, 302);
 }
@@ -133,7 +133,7 @@ const files =
 const fileNames = files === null ? [] : orderedFileNames(files);
 const activeFile = files === null ? null : initialFileName(files);
 
-// 履歴は「p5stage が写しを持っている版」の一覧 (ADR 0016)。開けない版は並べない。
+// 履歴は「p5stage がコピーを持っている版」の一覧 (ADR 0016)。開けない版は並べない。
 const historyGistId = listableGistId(sketch);
 const revisions =
   historyGistId === null
@@ -141,7 +141,7 @@ const revisions =
     : await listRevisions(env.DB, historyGistId, REVISION_LIST_LIMIT);
 
 /**
- * 派生元 (Phase 4-3 / #44)。系譜の正典は D1 にある。
+ * 派生元 (Phase 4-3 / #44)。系譜の正本は D1 にある。
  *
  * **リンクを出すのは親が公開のときだけ。** 限定公開の親の URL を公開の子に出すと、
  * エッジキャッシュ越しに**その URL を知らない全員へ配られる**。`unlisted` は
@@ -265,7 +265,7 @@ const broadcastable = live && canBroadcast(sketch);
 const broadcasting = broadcastable && showsLiveMark(sketch);
 
 /**
- * 共有したときのカードに出す絵 (Phase 4-4 / ADR 0019)。
+ * 共有したときのカードに出す画像 (Phase 4-4 / ADR 0019)。
  *
  * 出すのは**最新の版を見ているとき**だけ。過去の版のページは `noindex` で
  * 近似重複を並べない方針 (ADR 0016) なので、カードも作らない。
@@ -288,7 +288,7 @@ const thumbnailUrl =
 /** 中身が出せないときに、閲覧者へ見せる説明。 */
 const notice = (() => {
   if (past !== null) {
-    // 台帳にあるのに写しが読めない。埋め直せるのは今の版だけ (ADR 0016)。
+    // 台帳にあるのにコピーが読めない。埋め直せるのは今の版だけ (ADR 0016)。
     return past.kind === "gone" ? "この版の中身は残っていません。" : null;
   }
   // `past` と `content` は排他 (どちらか一方だけを解決する)。
@@ -300,7 +300,7 @@ const notice = (() => {
     case "unsaved":
       return "この作品はまだ保存されていません。";
     case "deleted":
-      // 凍結した作品のうち、配れる写しも無いもの。帯が事情を言うので中身の欠落だけ伝える。
+      // 凍結した作品のうち、配れるコピーも無いもの。帯が事情を言うので中身の欠落だけ伝える。
       return "この作品の中身は残っていません。";
     case "unavailable":
       return `いま中身を表示できません (${content.reason})。`;
@@ -519,7 +519,7 @@ const notice = (() => {
             {past === null || past.kind === "ready" ? (
               <span>
                 過去の版を見ています (<LocalTime value={pastCreatedAt} />{" "}
-                の写し)。
+                のコピー)。
               </span>
             ) : (
               "過去の版を見ています。"
@@ -533,7 +533,8 @@ const notice = (() => {
           </p>
         )}
         {sketch.forkedFromSketchId !== null && parent === null && (
-          // 派生元が削除された (墓石 — ADR 0026)。系譜は黙って消さず、消えたことだけ言う。
+          // 派生元が削除された (tombstone — ADR 0026)。系譜は黙って消さず、
+          // 消えたことだけ言う。
           <p class="sketch-lineage">派生元の作品は削除されました</p>
         )}
         {parent !== null && (
@@ -561,7 +562,7 @@ const notice = (() => {
         <section class="sketch-history" id="sketch-history">
           <h2 class="sketch-history-heading">履歴</h2>
           <p class="sketch-history-note">
-            p5stage が写しを持っている版です (Gist の全履歴ではありません)。
+            p5stage がコピーを持っている版です (Gist の全履歴ではありません)。
           </p>
           {/* ただのリンクなので JS 無しでも辿れる。JS が動けばシークバー (#399) が
               `data-revision` / `data-created-at` を読んで置き換える。 */}
@@ -641,7 +642,7 @@ const notice = (() => {
     // 表示モード (#321)。保存値・`?view=` を当てるのは実行と独立。
     mountSketchViewMode(root);
 
-    // 実行と独立に走らせる。セッションの往復を待つ間、閲覧は止めない。
+    // 実行と独立に走らせる。セッションの問い合わせを待つ間、閲覧は止めない。
     const actions = root.querySelector<HTMLElement>("#sketch-actions");
     if (actions) {
       void new SketchActions(root, actions).refresh().then((viewer) => {
@@ -876,7 +877,7 @@ const notice = (() => {
     background: color-mix(in srgb, var(--fg) 6%, transparent);
   }
 
-  /* 今見ている版。色だけに頼らず、印としても読めるよう左に線を引く。 */
+  /* 今見ている版。色だけに頼らず、目印としても読めるよう左に線を引く。 */
   .sketch-history-item a[aria-current] {
     background: color-mix(in srgb, var(--accent) 12%, transparent);
     box-shadow: inset 3px 0 0 var(--accent);

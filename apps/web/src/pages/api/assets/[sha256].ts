@@ -135,7 +135,7 @@ async function upload(
 
   // R2 → D1 の順で書く。逆にすると「台帳にあるのに実体が無い」が生まれ、
   // 閲覧側から見て壊れた作品になる。この順なら最悪でも台帳に載らない
-  // 実体が残るだけで、それは GC (3-5) が拾える。
+  // 実体が残るだけで、それは GC (3-5) が回収できる。
   await putBlob(env.BLOBS, sha256, bytes, asset.mime);
   await recordBlob(env.DB, userId, asset);
 
@@ -210,7 +210,7 @@ export const DELETE: APIRoute = async ({ request, url, params }) => {
 export const PUT: APIRoute = async ({ request, url, params }) => {
   const response = await upload(request, url, params.sha256 ?? "");
   // 読まずに弾いた本文を読み切る (#38)。middleware も最後に同じことをするが、
-  // **この口がいちばんその形を作りやすい**ので、経緯ごとここに残す
+  // **このエンドポイントがいちばんその形を作りやすい**ので、経緯ごとここに残す
   // (上限を超える本文を弾いた直後など、読み切る量が大きいのもここ)。
   await drainRequestBody(request);
   return response;

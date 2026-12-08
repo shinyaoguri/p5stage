@@ -146,7 +146,7 @@ describe("addAsset", () => {
     expect(edit.ok).toBe(true);
     if (!edit.ok) return;
     expect(edit.name).toBe("cat-2.png");
-    // 元の参照はそのまま。コードの loadImage("cat.png") が別の絵に変わらない。
+    // 元の参照はそのまま。コードの loadImage("cat.png") が別の画像に変わらない。
     expect(parse(edit.content)).toEqual({ "cat.png": CAT, "cat-2.png": DOG });
   });
 

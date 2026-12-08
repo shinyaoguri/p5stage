@@ -1,5 +1,5 @@
 /**
- * サムネイル (実行結果の 1 枚絵) の共通定義。
+ * サムネイル (実行結果の静止画) の共通定義。
  *
  * 撮るのは実行環境 (preview)、受け取って置くのは本体 (web)、URL を組み立てるのは
  * 作品ページ — 3 つの場所が同じ形式・同じ上限・同じ URL の作法を見る必要があるので、
@@ -13,7 +13,7 @@ export const THUMBNAIL_MIME = "image/png";
  * 受け取る上限 (バイト)。
  *
  * 撮る側が長辺 {@link MAX_THUMBNAIL_EDGE} まで縮めてから送るので、通常はこれに
- * 遠く及ばない。上限があるのは**送り手を信用しないため** — 口は認証済みでも、
+ * 遠く及ばない。上限があるのは**送り手を信用しないため** — エンドポイントは認証済みでも、
  * 中身のバイト列は利用者のブラウザから来る。
  */
 export const MAX_THUMBNAIL_BYTES = 512 * 1024;
@@ -50,7 +50,7 @@ export interface ThumbnailSize {
  * 長辺が上限に収まる寸法を返す。描けない大きさ (0 以下・数でない) なら null。
  *
  * **縦横比は保つ**。作品は正方形も縦長もあり、決め打ちの枠に押し込めると
- * 作品ページで見えている絵と違うものが配られる。上限より小さい絵は拡大しない
+ * 作品ページで見えている画像と違うものが配られる。上限より小さい画像は拡大しない
  * (引き伸ばしても情報は増えず、バイト数だけ増える)。
  */
 export function thumbnailSize(
@@ -73,7 +73,7 @@ export function thumbnailSize(
  * サムネイルを撮ったときの見え方 (UI 刷新 U-3 / ADR 0040)。単位は CSS ピクセルの整数。
  *
  * 一覧のカードは普段は静止画を出し、マウスを乗せた 1 枚だけを実際に動かす。そのとき
- * **静止画と同じ見え方**にするために、撮った時点の 2 つの値を絵と一緒に残す。
+ * **静止画と同じ見え方**にするために、撮った時点の 2 つの値を画像と一緒に残す。
  *
  * - `viewport` … スケッチの文書の大きさ (= p5 の `windowWidth` / `windowHeight`)。
  *   画面幅に合わせて描くスケッチを、撮ったときと同じ大きさで描かせるため
@@ -120,7 +120,7 @@ function isLayoutOffset(value: number): boolean {
  *
  * 測る側 (ランナー) は `getBoundingClientRect` の小数をそのまま渡してよい。ここで
  * 整数に丸めてから上限を確かめる — **見え方は飾り**なので、1px の誤差より
- * 「保存の口と台帳が同じ形を持つ」ことを取る。
+ * 「保存のエンドポイントと台帳が同じ形を持つ」ことを取る。
  */
 export function thumbnailLayout(values: {
   readonly viewportWidth: number;
@@ -159,8 +159,8 @@ export function thumbnailLayout(values: {
 /**
  * 見え方を 1 行の文字列にする (`<文書の幅>,<高さ>,<canvas の x>,<y>,<幅>,<高さ>`)。
  *
- * 受け取りの口の `?layout=` と、台帳の列 (`sketches.thumbnail_layout`)、カードの
- * `data-` 属性が同じ形を使う。読むのは {@link parseThumbnailLayout} 1 つ。
+ * 受け取りのエンドポイントの `?layout=` と、台帳の列 (`sketches.thumbnail_layout`)、
+ * カードの `data-` 属性が同じ形を使う。読むのは {@link parseThumbnailLayout} 1 つ。
  */
 export function formatThumbnailLayout(layout: ThumbnailLayout): string {
   return [
@@ -179,7 +179,7 @@ const INTEGER = /^-?\d{1,6}$/;
 /**
  * {@link formatThumbnailLayout} の逆。形が違えば null。
  *
- * 値は利用者のブラウザから来る (受け取りの口) ので、信頼境界の作法どおり、
+ * 値は利用者のブラウザから来る (受け取りのエンドポイント) ので、信頼境界の作法どおり、
  * 整数 6 つ以外の形はすべて弾く。
  */
 export function parseThumbnailLayout(value: unknown): ThumbnailLayout | null {

@@ -7,17 +7,18 @@
  *   まだ無ければ null)
  *
  * メタデータの PATCH (`../[id].ts`) に混ぜないのは、こちらは **Gist にも書く** うえに
- * **派生の縛り** (決定 4) を確かめる要があるから。タイトルや公開範囲の変更と同じ口に
- * 置くと、どの項目を送ったかで GitHub へ行くかどうかが変わる口になる。
+ * **派生の縛り** (決定 4) を確かめる要があるから。タイトルや公開範囲の変更と同じ
+ * エンドポイントに置くと、どの項目を送ったかで GitHub へ行くかどうかが変わる
+ * エンドポイントになる。
  *
  * 書けるのは作者本人だけ。他人の作品・無い作品・削除した作品は同じ 404 (存在を漏らさない)。
  * Gist が消えて凍結した作品 (ADR 0026) は 409 — もう Gist に書けない。
  *
- * **この口は配信の版を進めない** (`publishRevision` を呼ばない)。`LICENSE` は配信の写しに
- * 載らない (`parseGistContent` が外す) ので、ここで写しを作り直す意味が無い。ただし
- * Gist の先頭は進むので、作者が GitHub で直接編集したときと同じく、配信の再検証
- * (ADR 0011) が**中身の同じ版を 1 つ載せる**。ライブで見ている閲覧者には、そのとき
- * 再読み込みが 1 回届く。
+ * **このエンドポイントは配信の版を進めない** (`publishRevision` を呼ばない)。`LICENSE` は
+ * 配信用のコピーに載らない (`parseGistContent` が外す) ので、ここでコピーを作り直す
+ * 意味が無い。ただし Gist の先頭は進むので、作者が GitHub で直接編集したときと
+ * 同じく、配信の再検証 (ADR 0011) が**中身の同じ版を 1 つ載せる**。ライブで見ている
+ * 閲覧者には、そのとき再読み込みが 1 回届く。
  */
 
 import { env } from "cloudflare:workers";
@@ -87,14 +88,14 @@ export const GET: APIRoute = async ({ request, params }) => {
 };
 
 export const PUT: APIRoute = async ({ request, url, params }) => {
-  // 状態を変える口なので、書き込み口と同じ守りを通す (ADR 0008)。
+  // 状態を変えるので、書き込み系のエンドポイントと同じ守りを通す (ADR 0008)。
   const foreign = rejectForeignOrigin(request, url);
   if (foreign !== null) return foreign;
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
 
-  // 外へ出ていく Gist に書く口なので、保存と同じく今の版の規約への同意を求める (ADR 0045)。
+  // 外へ出ていく Gist に書くので、保存と同じく今の版の規約への同意を求める (ADR 0045)。
   const terms = await requireTermsAccepted(auth.session);
   if ("response" in terms) return terms.response;
 
@@ -124,7 +125,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
   }
 
   // 縛りは系譜をさかのぼって決める。自分の作品からの派生でも、その先に他人の作品からの
-  // 派生があれば縛りを引き継ぐ (`LicenseBoundary`)。墓石の親も辿る。
+  // 派生があれば縛りを引き継ぐ (`LicenseBoundary`)。tombstone になった親も辿る。
   const boundary = await getLicenseBoundary(env.DB, sketch.id);
   const choice = licenseOptions(boundary);
   if (!choice.options.includes(license)) {
@@ -147,7 +148,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
   const next = { ...sketch, license, forkedFromLicense };
 
   // 先に Gist へ書く。Gist に書けなかったのに D1 だけ変わると、画面は新しいライセンスを
-  // 言うのに外へ出ている写しは古いまま残る。逆 (Gist だけ進んだ) は、次の保存か
+  // 示すのに外へ出ているコピーは古いまま残る。逆 (Gist だけ進んだ) は、次の保存か
   // ここをもう一度呼べば揃う。
   // Gist の新しい先頭の版。エディタは下書きの「どの版の上に書いたか」をこれへ進める
   // (#168) — 進めないと、次に開いたとき下書きが古い版の上にあると読まれ、作者の
@@ -171,7 +172,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
       });
       revision = written.revision;
     } catch (error) {
-      // 404 でも凍結はしない (確かめ直して凍らせるのは保存の口の役目 — ADR 0026)。
+      // 404 でも凍結はしない (確かめ直して凍らせるのは保存のエンドポイントの役目 — ADR 0026)。
       // ここは「今は Gist に書けない」として返し、D1 は変えない。
       if (error instanceof GistError) return fromGistError(error);
       throw error;

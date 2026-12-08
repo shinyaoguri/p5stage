@@ -16,8 +16,8 @@
  * **未保存の作品には書けない。** 置き場は D1 で、器ができるまで書き先が無い
  * (`SavePanel` の初回保存より前)。開いた先で理由を読ませる。
  *
- * **ライセンスもここで変える** (#289 / ADR 0044)。説明・タグとは別の口へ送るが
- * (Gist の `LICENSE` も書き換え、派生の縛りも確かめる口)、作者から見れば同じ
+ * **ライセンスもここで変える** (#289 / ADR 0044)。説明・タグとは別のエンドポイントへ送るが
+ * (Gist の `LICENSE` も書き換え、派生の縛りも確かめるエンドポイント)、作者から見れば同じ
  * 「作品について決めること」なので、ダイアログは 1 つにして「保存」1 回で両方を送る。
  * 選べる先はサーバが系譜から求めたもの (`LicenseState.options`) だけを出し、縛りで
  * 固定されているときは理由を添えて選ばせない。
@@ -91,8 +91,8 @@ export interface SketchInfoPanelOptions {
   /**
    * ライセンスを変える (#289)。**成功なら変えた後の状態、失敗なら見せる文言**を返す。
    *
-   * 説明・タグとは別の口 (`PUT .../license`) へ送る。Gist にも書き、派生の縛りも
-   * 確かめる口なので、メタデータの PATCH には混ぜない (ADR 0044 の実装時の注記)。
+   * 説明・タグとは別のエンドポイント (`PUT .../license`) へ送る。Gist にも書き、派生の縛りも
+   * 確かめるエンドポイントなので、メタデータの PATCH には混ぜない (ADR 0044 の実装時の注記)。
    * ダイアログの「保存」1 回で、変えたときだけこちらも呼ぶ。
    */
   onSaveLicense(license: License): Promise<LicenseState | string>;
@@ -190,11 +190,11 @@ export class SketchInfoPanel {
       onClick: () => this.#open(),
     });
 
-    // 開く口は作品メニューの中 (#87 の段階 3)。器に残るのは尋ねる面だけ。
+    // 開くボタンは作品メニューの中 (#87 の段階 3)。器に残るのは尋ねるダイアログだけ。
     host.appendChild(this.#dialog);
   }
 
-  /** 作品メニューへ差す項目 (開く口)。 */
+  /** 作品メニューへ差す項目 (開くボタン)。 */
   get menuItem(): HTMLButtonElement {
     return this.#button;
   }
@@ -340,7 +340,7 @@ export class SketchInfoPanel {
   }
 
   /**
-   * 送っている間は入力も閉じる口も止める。
+   * 送っている間は入力も閉じるボタンも止める。
    *
    * 送った後に打ち替えられると、画面の値と送った値が食い違ったまま閉じる。途中で
    * 閉じられると、ライセンスだけ通って説明とタグが送られない半端な状態を見せずに終わる。
@@ -359,7 +359,7 @@ export class SketchInfoPanel {
    * 書き替えを送る。
    *
    * 形の検査はここでも通す (`normalizeDescription` / `parseTagInput`)。サーバも
-   * 同じ規則で見るが、往復する前に直せる方が速い — 規則そのものは 1 か所
+   * 同じ規則で見るが、サーバへ送る前に直せる方が速い — 規則そのものは 1 か所
    * (`lib/sketches/`) にあるので、2 度見ても食い違わない。
    */
   async #run(): Promise<void> {
@@ -459,7 +459,7 @@ export class SketchInfoPanel {
     licenseLabel.appendChild(this.#license);
     licenseLabel.appendChild(this.#licenseHint);
 
-    // 対象の断り (決定 2) と、Gist に写すこと。選ぶ画面には必ず出す。
+    // 対象の断り (決定 2) と、Gist に書き写すこと。選ぶ画面には必ず出す。
     const licenseNote = document.createElement("p");
     licenseNote.className = "app-note";
     licenseNote.id = "license-scope-note";
@@ -486,8 +486,8 @@ export class SketchInfoPanel {
     dialog.addEventListener("cancel", (event) => {
       if (this.#busy) event.preventDefault();
     });
-    // 閉じたときにフォーカスの行き場が無ければ、開く口 (作品メニュー) へ戻す。
-    // 未指定のライセンスの促し (トーストの操作) から開くと、開いた口はもう消えていて、
+    // 閉じたときにフォーカスの行き場が無ければ、開くボタン (作品メニュー) へ戻す。
+    // 未指定のライセンスの促し (トーストの操作) から開くと、開いたボタンはもう消えていて、
     // ダイアログが戻そうとする先が無い (フォーカスが body へ落ちる)。
     dialog.addEventListener("close", () => {
       const active = document.activeElement;

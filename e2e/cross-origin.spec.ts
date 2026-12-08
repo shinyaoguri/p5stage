@@ -83,7 +83,7 @@ test.describe("別オリジン実行", () => {
   test("本体は宛先の違う postMessage を受け付けない", async ({ page }) => {
     await openEditor(page);
 
-    // postMessage は誰でも送れる共有チャネルで、他人のメッセージも同じ口に届く。
+    // postMessage は誰でも送れる共有チャネルで、他人のメッセージも同じ window に届く。
     // 本体は origin・source・封筒 (channel) の 3 つで自分宛てだけを選り分ける。
 
     // (1) 本体オリジンから、ランナーになりすまして送る。
@@ -103,7 +103,7 @@ test.describe("別オリジン実行", () => {
     });
 
     // (2) ランナーから、別のチャネルの封筒で送る。origin も source も正しいので、
-    // 選り分けられるのは封筒の宛名だけ (同じ口に他人のメッセージが流れてくる)。
+    // 選り分けられるのは封筒の宛名だけ (同じ window に他人のメッセージが流れてくる)。
     await runnerFrame(page, PREVIEW_ORIGIN).evaluate((webOrigin: string) => {
       window.parent.postMessage(
         {
@@ -118,7 +118,7 @@ test.describe("別オリジン実行", () => {
         webOrigin
       );
 
-      // 正しい経路で送った印。これが出た時点で、上の 2 通の配送も終わっている
+      // 正しい経路で送った目印。これが出た時点で、上の 2 通の配送も終わっている
       // (同じ窓へ送ったメッセージは送った順に処理される)。この 1 通が出ること
       // 自体が、経路が生きている証拠にもなる。
       window.parent.postMessage(

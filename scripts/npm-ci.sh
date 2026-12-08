@@ -16,7 +16,7 @@ sleep_unit="${NPM_CI_SLEEP:-15}"
 cmd="${NPM_CI_CMD:-npm ci}"
 
 # npm はネットワーク由来のとき必ず `npm error network` を出す。レジストリが 5xx を返した
-# ときは HTTP のステータス行しか出ないことがあるので、そちらも拾う。
+# ときは HTTP のステータス行しか出ないことがあるので、そちらも検出する。
 network_error='npm error network|npm error code (ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|ERR_SOCKET_TIMEOUT)|npm error 5[0-9][0-9] '
 
 log="$(mktemp)"

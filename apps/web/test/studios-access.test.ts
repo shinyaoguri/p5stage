@@ -93,7 +93,7 @@ describe("canJoinOpen", () => {
     expect(canJoinOpen(null, openStudio)).toBe(true);
   });
 
-  it("既に所属していれば参加の口は出さない", () => {
+  it("既に所属していれば参加の導線は出さない", () => {
     expect(canJoinOpen("member", openStudio)).toBe(false);
     expect(canJoinOpen("host", openStudio)).toBe(false);
   });
@@ -104,7 +104,7 @@ describe("canJoinOpen", () => {
     );
   });
 
-  it("members のスタジオには参加の口を開けない (見えない人は押せない)", () => {
+  it("members のスタジオには参加の導線を出さない (見えない人は押せない)", () => {
     expect(canJoinOpen(null, { ...openStudio, visibility: "members" })).toBe(
       false
     );
@@ -417,7 +417,7 @@ describe("canHideCode", () => {
 });
 
 describe("isCodeHidden", () => {
-  it("隠す印があり、作品が限定公開のままなら隠す", () => {
+  it("隠すフラグがあり、作品が限定公開のままなら隠す", () => {
     expect(isCodeHidden(true, "unlisted")).toBe(true);
     expect(isCodeHidden(false, "unlisted")).toBe(false);
   });

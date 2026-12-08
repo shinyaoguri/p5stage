@@ -2,15 +2,15 @@
 --
 -- 一覧のカードは普段は静止画で、マウスを乗せた 1 枚だけを実際に動かす。動かすときに
 -- **静止画と同じ見え方**にするため、撮った時点の文書の大きさ (= `windowWidth` /
--- `windowHeight`) と canvas の矩形を、絵と一緒に残す。ホバー再生はこの大きさで
+-- `windowHeight`) と canvas の矩形を、画像と一緒に残す。ホバー再生はこの大きさで
 -- 実行 iframe を作り、canvas がカードの枠に収まるように縮める。
 --
 -- 形は `<文書の幅>,<高さ>,<canvas の x>,<y>,<幅>,<高さ>` (CSS ピクセルの整数 6 つ)。
--- 受け取りの口の `?layout=` と同じ形で、読むのは `parseThumbnailLayout`
+-- 受け取りのエンドポイントの `?layout=` と同じ形で、読むのは `parseThumbnailLayout`
 -- (packages/shared/src/thumbnails.ts) 1 つ。読めない値は「無い」に倒す。
 --
 -- - 書くのはサムネイルの受け取り (`setThumbnailRevision`) だけで、**`thumbnail_revision`
---   と同じ文で一緒に書く** — 見え方はその版の絵のもの
--- - NULL は「測れていない」。この列より前に撮った絵と、測れなかった絵がそう。ホバー
+--   と同じ文で一緒に書く** — 見え方はその版の画像のもの
+-- - NULL は「測れていない」。この列より前に撮った画像と、測れなかった画像がそう。ホバー
 --   再生はカードの大きさのまま実行する (見え方は変わりうる — 受け入れる)
 ALTER TABLE sketches ADD COLUMN thumbnail_layout TEXT;

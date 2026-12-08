@@ -9,7 +9,7 @@
  * 一覧へはここから 1 クリックで行けるようにしてある。
  *
  * 検索はヘッダーでは控えめな入口だけにする (#389)。広い幅では「作品を検索」と
- * `/` の印を出した擬似入力欄、狭い幅では虫眼鏡で、どちらも中身は `/search` への
+ * `/` のキー表示を出した擬似入力欄、狭い幅では虫眼鏡で、どちらも中身は `/search` への
  * リンク。**JS が動けば、押す・`/` を打つ・`Ctrl/⌘+K` でその場にオーバーレイを
  * 開き** (`site-search.ts` / #396)、今見ているページを離れずに打てる。JS が無ければ
  * リンクのまま検索ページへ行き、そこで本文の入力欄に打つ。
@@ -17,7 +17,7 @@
  * **ログイン欄だけは中身を JS で描く** (`site-account.ts`)。ここに並ぶページは
  * 共有キャッシュに載るので、HTML に閲覧者ごとの違いを入れられない。
  */
-/** フィードのパス。今いるページがここなら、リンクに印を付ける。 */
+/** フィードのパス。今いるページがここなら、リンクに目印を付ける。 */
 const EXPLORE_PATH = "/explore";
 const onExplore = Astro.url.pathname === EXPLORE_PATH;
 
@@ -59,7 +59,7 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
       </kbd>
     </a>
     <div class="site-actions">
-      <a class="site-create" href="/edit">
+      <a class="button button-primary button-dense" href="/edit">
         スケッチを作る
       </a>
       <div id="site-account" class="site-account"></div>
@@ -188,7 +188,7 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     fill: currentColor;
   }
 
-  /* 擬似入力欄の文字とキーの印は、広い幅でだけ出す (下の @media)。 */
+  /* 擬似入力欄の文字とキーの表示は、広い幅でだけ出す (下の @media)。 */
   .site-search-label,
   .site-search > .site-search-key {
     display: none;
@@ -333,16 +333,6 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     align-items: center;
   }
 
-  .site-create {
-    padding: 0.4375rem 1rem;
-    border-radius: 0.375rem;
-    background: var(--accent);
-    color: #fff;
-    font-weight: 600;
-    text-decoration: none;
-    white-space: nowrap;
-  }
-
   /* ログイン欄は JS が描くまで空。描き終わるまで幅を取っておき、ボタンが
      現れたときに作るボタンが横へ跳ねないようにする。 */
   .site-account {
@@ -352,22 +342,6 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
   }
 
   /* 中身は site-account.ts が DOM で組むので、スコープを外して当てる。 */
-  .site-account :global(.site-login) {
-    padding: 0.375rem 0.875rem;
-    border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
-    border-radius: 0.375rem;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .site-account :global(.site-login:hover) {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
 
   .site-account :global(.site-account-toggle) {
     display: flex;
@@ -394,7 +368,7 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
      「作品を見る」と虫眼鏡。
 
      1 段に並べると約 530px 要る (ログインのボタンが描かれた後)。検索欄が入力欄だった
-     頃は欄の幅を取るために 56rem (896px) で折り返していたが (#231)、虫眼鏡に畳んで
+     頃は欄の幅を取るために 56rem (896px) で折り返していたが (#231)、虫眼鏡だけにして
      からは (#389) 並びが収まる幅まで 1 段のままにできる。 */
   @media (width < 36rem) {
     /* 1 段目 (ロゴ・作る・ログイン) は 360px 幅でちょうど収まる程度しか余らないので、
@@ -402,14 +376,6 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     .site-header-inner {
       grid-template-columns: auto 1fr;
       column-gap: 0.75rem;
-    }
-
-    .site-create {
-      padding-inline: 0.75rem;
-    }
-
-    .site-account :global(.site-login) {
-      padding-inline: 0.625rem;
     }
 
     .site-actions {

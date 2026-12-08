@@ -125,7 +125,7 @@ describe("buildGistFiles", () => {
     });
 
     it("作者のファイルに同じ名前があれば上書きしない", () => {
-      // 取り込んだ Gist に印の無い `!波紋.md` があったとき。
+      // 取り込んだ Gist に目印の無い `!波紋.md` があったとき。
       const payload = buildGistFiles(
         { ...FILES, [TITLE_FILE]: "作者のメモ" },
         { title: TITLE }
@@ -190,13 +190,13 @@ describe("titleFileName", () => {
 });
 
 describe("titleFileContent", () => {
-  it("1 行目に印を置き、作品名を見出しにする", () => {
+  it("1 行目に目印を置き、作品名を見出しにする", () => {
     const content = titleFileContent(TITLE);
     expect(isTitleFileContent(content)).toBe(true);
     expect(content).toContain("# 波紋");
   });
 
-  it("作者の Markdown は印と見なさない", () => {
+  it("作者の Markdown は目印と見なさない", () => {
     expect(isTitleFileContent("# 波紋\n")).toBe(false);
     expect(isTitleFileContent("x\n<!-- p5stage:title -->\n")).toBe(false);
   });
@@ -222,14 +222,14 @@ describe("replaceableNames", () => {
 });
 
 describe("unsavableFileNames", () => {
-  it("中身が空白だけのファイルを拾う", () => {
+  it("中身が空白だけのファイルを検出する", () => {
     // Gist API は空・空白だけのファイルを 422 で拒む (ADR 0010)。
     expect(
       unsavableFileNames({ "a.js": "", "b.js": " \n\t", "c.js": "x" })
     ).toEqual(["a.js", "b.js"]);
   });
 
-  it("中身があれば何も拾わない", () => {
+  it("中身があれば何も検出しない", () => {
     expect(unsavableFileNames(FILES)).toEqual([]);
   });
 });

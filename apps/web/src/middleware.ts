@@ -6,7 +6,7 @@
  * 画面と API、配信は**他者がアップロードした中身**。
  *
  * どちらのホストでも両方が出てしまうと、オリジンを分けた意味が半分無くなる
- * (本体のホストから他者のアセットが配られ、配信のホストでログインの口が開く)。
+ * (本体のホストから他者のアセットが配られ、配信のホストでログインの入口が開く)。
  * 混ざらないことをここで固定する。
  *
  * セッション cookie は `__Host-` なので配信ホストには届かない (ADR 0008)。
@@ -38,7 +38,7 @@ const DELIVERY_PREFIXES = [ASSET_ROUTE_PREFIX, THUMBNAIL_ROUTE_PREFIX];
  * ブックマークを切らないため。当たらなければ null (ふだんどおり先へ進む)。
  *
  * 旧ルートのページを薄く残す形にせず、ここで受ける。ページのファイルを残すと、改名した
- * ページ (`pages/studios/**`) が履歴の上で旧ページの写しになり、`git log --follow` で
+ * ページ (`pages/studios/**`) が履歴の上で旧ページのコピーになり、`git log --follow` で
  * 辿れなくなるため。転送先の組み立ては `legacyClassRedirect` の純関数 (単体テストあり)。
  *
  * 画面を開く GET / HEAD だけを転送する (旧 URL は画面しか持っていなかった)。ID の形も
@@ -76,7 +76,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
       : new Response(null, { status: 404 });
 
   // 応答を作った後に、誰も読まなかった本文を読み捨てる (#38)。
-  // 弾く口は本文を見る前に断るので、この形はここを通る要求のあちこちで起きる。
+  // 弾くエンドポイントは本文を見る前に断るので、この形はここを通る要求のあちこちで
+  // 起きる。
   await drainRequestBody(context.request);
 
   return response;

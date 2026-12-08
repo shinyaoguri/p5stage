@@ -15,7 +15,7 @@
 export interface RevisionEntry {
   readonly revision: string;
   /**
-   * **p5stage が写しを持った時刻**。GitHub のコミット時刻ではない (ADR 0016)。
+   * **p5stage がコピーを持った時刻**。GitHub のコミット時刻ではない (ADR 0016)。
    * 作者が GitHub 側で直接編集した分は、再検証で気付いた時刻になる。
    */
   readonly createdAt: number;
@@ -34,7 +34,7 @@ function toEntry(row: RevisionRow): RevisionEntry {
  * 版を台帳に載せる。
  *
  * 呼ぶのは**中身を R2 へ書けた後**だけ (`storeRevision`)。台帳が意味するのは
- * 「配れるスナップショットがある」ことなので、写しの無い版を載せると一覧から
+ * 「配れるスナップショットがある」ことなので、コピーの無い版を載せると一覧から
  * 開けない行が並ぶ。
  *
  * 二度目以降は何も起きない。`created_at` を更新しないのは、並び順が**最初に
@@ -55,13 +55,13 @@ export async function recordRevision(
     .run();
 }
 
-/** 1 回の往復に束ねる件数 (バックフィル用)。 */
+/** 1 回のクエリに束ねる件数 (バックフィル用)。 */
 const RECORD_CHUNK = 50;
 
 /**
  * まとめて載せる (バックフィル用 — `revision-backfill.ts`)。
  *
- * 1 件ずつ往復すると、R2 の走査 1 バッチ分で D1 への往復が同じ数だけ並ぶ。
+ * 1 件ずつ送ると、R2 の走査 1 バッチ分で D1 へのクエリが同じ数だけ並ぶ。
  * Cron の持ち時間はそれで埋まってしまうので、束ねて投げる。
  */
 export async function recordRevisions(
@@ -116,7 +116,7 @@ export async function listRevisions(
  * その版がこの Gist のものか確かめる。
  *
  * `?rev=` は URL から来る値なので、**R2 を引く前にここを通す** (ADR 0016)。
- * 台帳を見ずに引きに行くと、写しの無い版が配信の埋め合わせ経路 (GitHub) に
+ * 台帳を見ずに引きに行くと、コピーの無い版が配信の埋め合わせ経路 (GitHub) に
  * 落ちてしまう。
  */
 export async function findRevision(

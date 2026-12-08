@@ -7,13 +7,13 @@
  * GitHub と同じく宛先ごと差し替えて、ここが代わりに答える (ADR 0013)。
  *
  * 持つのは「テストが置いた点」と、それを集計の SQL のとおりに数える部分だけ。
- * 点を置く口と SQL API の口は、偽 GitHub のサーバ (`fake-github/server.ts`) が同じ
+ * 点を置くエンドポイントと SQL API は、偽 GitHub のサーバ (`fake-github/server.ts`) が同じ
  * ポートで開く (プロセスもポートも増やさない)。
  *
  * 本物に似せるのは**実装が実際に見ている形だけ**。
  *
  * - 範囲 (`timestamp >= toDateTime(a) AND timestamp < toDateTime(b)`) を守る。守らないと
- *   同じ点が畳む日の数だけ数えられ、日付の境界の誤りが見えなくなる
+ *   同じ点が集計する日の数だけ数えられ、日付の境界の誤りが見えなくなる
  * - 件数は `_sample_interval` の合計で、**数字の文字列**で返す (本物は 64 bit の整数を
  *   文字列で返すことがある)
  * - 読めない SQL は断る。実装が聞き方を変えたら、黙って空を返すのではなく落ちて気付ける
@@ -29,11 +29,11 @@
 export const FAKE_ACCOUNT_ID = "e2eacc00000000000000000000000001";
 export const FAKE_ANALYTICS_TOKEN = "e2e-analytics-token";
 
-/** SQL API の口。本物と同じパス。 */
+/** SQL API のパス。本物と同じ。 */
 export const FAKE_SQL_API_PATH = `/client/v4/accounts/${FAKE_ACCOUNT_ID}/analytics_engine/sql`;
 
 /**
- * テストが点を置く口 (`PUT <ここ>/<作品 ID>`)。**その作品の点を丸ごと置き換える**ので、
+ * テストが点を置くエンドポイント (`PUT <ここ>/<作品 ID>`)。**その作品の点を丸ごと置き換える**ので、
  * 同じテストをやり直しても積み上がらない。本物には無い。
  */
 export const FAKE_POINTS_PATH = "/__analytics/points";
@@ -61,7 +61,7 @@ export interface FakeQuery {
 /**
  * 集計の SQL (`view-fold-plan.ts` の `buildViewQuery`) を読む。読めなければ `null`。
  *
- * SQL を解釈するのではなく、**決まった形の中の数字だけ**を拾う。形が変わったら
+ * SQL を解釈するのではなく、**決まった形の中の数字だけ**を取り出す。形が変わったら
  * 読めなくなり、テストが落ちる。
  */
 export function parseViewQuery(sql: string): FakeQuery | null {

@@ -115,7 +115,7 @@ export function sampleObjects(
 /** 偽 GitHub に置く、サンプル作品の Gist 1 つ (デモモード — #326 / ADR 0053)。 */
 export interface SampleGist {
   readonly gistId: string;
-  /** 今の版。D1 の `current_revision` と R2 の写しに合わせる。 */
+  /** 今の版。D1 の `current_revision` と R2 のコピーに合わせる。 */
   readonly revision: string;
   readonly description: string;
   readonly isPublic: boolean;
@@ -127,7 +127,7 @@ export interface SampleGist {
  * 偽 GitHub (`e2e/fake-github/server.ts --samples`) に置く Gist を組み立てる。
  *
  * 置くのは**今の版だけ**。本体は Gist の最新しか読まず (`GET /gists/{id}`)、過去の版は
- * R2 の写しから配るため。版の SHA を D1・R2 と揃えるので、サンプルから派生すると
+ * R2 のコピーから配るため。版の SHA を D1・R2 と揃えるので、サンプルから派生すると
  * 「親のどの版から派生したか」が種の版と一致する。
  *
  * **凍結のサンプルは置かない。** GitHub 側に Gist が無いのが凍結の正しい姿 (ADR 0026)。

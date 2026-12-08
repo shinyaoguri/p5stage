@@ -120,7 +120,7 @@ describe("linkP5References", () => {
     expect(linkP5References(source)).toBe(source);
   });
 
-  it("閉じていないタグから JSDoc の外の </a> までは拾わない", () => {
+  it("閉じていないタグから JSDoc の外の </a> までは検出しない", () => {
     const source = [
       '/** Use this when calling <a href="#/p5/createCanvas"> (for example,',
       " */",
@@ -131,7 +131,7 @@ describe("linkP5References", () => {
     expect(linkP5References(source)).toBe(source);
   });
 
-  it("閉じていないタグから段落をまたいだ </a> までは拾わない", () => {
+  it("閉じていないタグから段落をまたいだ </a> までは検出しない", () => {
     const source = [
       ' * a <a href="#/p5.Color">p5.Color> object',
       " * ",

@@ -3,7 +3,7 @@
  * **正本 (Gist) に何が書かれたか**。後半 (「画面から」) は、設定・作品の情報・派生の
  * ダイアログ・作品ページから選んだ値が、同じ正本まで届くか。
  *
- * `LICENSE` は Gist にしか現れない (エディタのファイル一覧にも、作品ページの写しにも
+ * `LICENSE` は Gist にしか現れない (エディタのファイル一覧にも、作品ページのコピーにも
  * 出ない) ので、偽 GitHub を直接読んで確かめる。単体テストでは「送る形」までしか
  * 見られず、PATCH が送らなかったファイルを残すこと・fork が親のファイルを写すことは
  * 偽 GitHub の意味論と合わせて初めて確かめられる。
@@ -452,7 +452,7 @@ test.describe("作品のライセンス (画面から)", () => {
     await openSketchPage(page, FAKE_VIEWER.login, childId);
     await page.locator("#sketch-copy-button").click();
 
-    // 自分の作品なので、直の親 (自分の派生) が今変えられる範囲を持ち主の口から引く。
+    // 自分の作品なので、直の親 (自分の派生) が今変えられる範囲を持ち主向けの API から引く。
     // 引けないと 5 つを並べてしまう (選んだ値はサーバが断る) — 固定で出ること自体が
     // 範囲を引けていることの確かめ。
     const select = page.locator("#fork-license-select");
@@ -523,7 +523,7 @@ test.describe("作品のライセンス (画面から)", () => {
     await openSketchPage(page, FAKE_VIEWER.login, id);
     await page.locator("#sketch-copy-button").click();
 
-    // 範囲は持ち主にだけ答える口から引く。引き終えると選べるようになる。
+    // 範囲は持ち主にだけ答える API から引く。引き終えると選べるようになる。
     const select = page.locator("#fork-license-select");
     await expect(select).toBeEnabled();
     await expect(select.locator("option")).toHaveCount(5);
@@ -582,7 +582,7 @@ test.describe("作品のライセンス (画面から)", () => {
     await page.locator("#sketch-info-confirm").click();
     await expect(page.locator("#sketch-info-dialog")).toBeHidden();
 
-    // 閉じた後のフォーカスは、消えたボタンではなく作品メニューの開く口へ戻る。
+    // 閉じた後のフォーカスは、消えたボタンではなく作品メニューの開閉ボタンへ戻る。
     await expect(page.locator("#work-menu-toggle")).toBeFocused();
 
     expect((await readSketch(page, id)).license).toBe("MIT");
@@ -598,13 +598,13 @@ test.describe("作品のライセンス (画面から)", () => {
     await login(page);
     const id = await adoptUnspecifiedSketch(page, { keepAuthorLicense: false });
 
-    // 時計を握ってから開く (消えるまでの 12 秒を待たずに進める)。
+    // 時計をテスト側で制御してから開く (消えるまでの 12 秒を待たずに進める)。
     await page.clock.install();
     await page.goto(`/edit?sketch=${id}`);
     const action = page.locator("#license-prompt-action");
     await expect(action).toBeVisible();
 
-    // 知らせの面は押せない (下の操作列やスケッチへのクリックを吸わない)。押せるのは
+    // 知らせの領域は押せない (下の操作列やスケッチへのクリックを吸わない)。押せるのは
     // ボタンだけ。
     const toast = page.locator(".toast.has-action");
     await expect(toast).toHaveCSS("pointer-events", "none");

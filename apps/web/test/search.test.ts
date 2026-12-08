@@ -46,7 +46,7 @@ describe("検索語の読み取り", () => {
     });
   });
 
-  it("大小の違いは畳む", () => {
+  it("大文字小文字の違いは区別しない", () => {
     expect(parseSearchQuery("Particle")).toMatchObject({
       terms: ["particle"],
     });

@@ -67,7 +67,7 @@ export function isLikelyBot(userAgent: string | null): boolean {
   return /bot|crawl|spider|headless/i.test(userAgent);
 }
 
-/** 判断に要る作品の状態。墓石 (削除済み) と無い作品は `null` として渡す。 */
+/** 判断に要る作品の状態。tombstone (削除済み) と無い作品は `null` として渡す。 */
 export interface ViewSubject {
   readonly ownerId: number;
   readonly currentRevision: string | null;
@@ -110,7 +110,7 @@ export function planView(
   return { kind: "count" };
 }
 
-/** `ViewDwell` が外に頼るもの。DOM を持ち込まず、テストから時計を握れるようにする。 */
+/** `ViewDwell` が外に頼るもの。DOM を持ち込まず、テストから時計を動かせるようにする。 */
 export interface ViewDwellDeps {
   /** 見えている状態で続けて経つべき長さ (ミリ秒)。 */
   readonly dwellMs: number;

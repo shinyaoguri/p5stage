@@ -91,7 +91,7 @@ export const POST: APIRoute = async ({ request, url }) => {
   let content: GistContent;
   try {
     // 本人のトークンで読む。secret gist も自分のものなら読めるうえ、レート制限も
-    // 本人の枠に載る (ADR 0010)。
+    // 本人の分として数えられる (ADR 0010)。
     content = await fetchGist(githubOrigins().api, auth.session.token, ref);
   } catch (error) {
     if (error instanceof GistError) {
@@ -117,7 +117,7 @@ export const POST: APIRoute = async ({ request, url }) => {
   // アセット付きの作品が作れてしまう (ADR 0003 の補足)。
   //
   // **この位置でしか塞げない**。以下の 3 つの出口 (新規 201 / 既に取り込み済み 200 /
-  // 競合 200) はどれも `respond` = `publishRevision` に落ち、R2 の写しと参照台帳と
+  // 競合 200) はどれも `respond` = `publishRevision` に落ち、R2 のコピーと参照台帳と
   // 配信のポインタが同時に進む。分岐の前なら D1 へ 1 行も書かずに断れる。
   const unclaimed = await unclaimedDigests(
     env.DB,
@@ -144,9 +144,9 @@ export const POST: APIRoute = async ({ request, url }) => {
     }
     return await respond(existing, content, 200);
   }
-  // 消した作品の Gist (#387 / ADR 0060)。Gist は GitHub に残るが、墓石が gist_id を
-  // 持ち続ける (UNIQUE) ので作品は作れない。所有者を問わず同じ答えにする — 墓石の
-  // 持ち主を漏らさないため。
+  // 消した作品の Gist (#387 / ADR 0060)。Gist は GitHub に残るが、tombstone
+  // (削除済みを示す行) が gist_id を持ち続ける (UNIQUE) ので作品は作れない。所有者を
+  // 問わず同じ答えにする — tombstone の持ち主を漏らさないため。
   if (await isGistOfDeletedSketch(env.DB, content.id)) {
     return jsonError(
       409,
@@ -165,10 +165,10 @@ export const POST: APIRoute = async ({ request, url }) => {
         description: "",
         visibility: decision.visibility,
         // 元の Gist に作者自身のライセンスらしいファイルがあれば、ライセンスは未指定で
-        // 取り込む (#289 / ADR 0044)。既定の CC BY-SA を入れると、次の保存で p5stage の
-        // 写しが作者の書いた `LICENSE` を上書きする (`LICENSE.md` などなら、別の
-        // ライセンスを書き足す)。未指定なら書かず消さないので、作者のファイルはそのまま
-        // 残り、作者が p5stage で選び直したときに初めて `LICENSE` が置き換わる。
+        // 取り込む (#289 / ADR 0044)。既定の CC BY-SA を入れると、次の保存で p5stage が
+        // 書き出すコピーが作者の書いた `LICENSE` を上書きする (`LICENSE.md` などなら、
+        // 別のライセンスを書き足す)。未指定なら書かず消さないので、作者のファイルは
+        // そのまま残り、作者が p5stage で選び直したときに初めて `LICENSE` が置き換わる。
         license: hasAuthorLicense(content) ? null : DEFAULT_LICENSE,
       },
       content.id,
@@ -208,7 +208,7 @@ async function respond(
       sketch: await withLicenseOptions(env.DB, {
         ...sketch,
         gistId: content.id,
-        // 未指定で、Gist に作者自身のライセンスがある (`GET .../files` と同じ印)。
+        // 未指定で、Gist に作者自身のライセンスがある (`GET .../files` と同じ判定)。
         authorLicenseFile: sketch.license === null && hasAuthorLicense(content),
       }),
       gist: { id: content.id, url: content.url, revision: content.revision },

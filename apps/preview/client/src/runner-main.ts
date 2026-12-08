@@ -99,7 +99,7 @@ function buildRuntimeUrls(
 }
 
 /**
- * スケッチの中で押された近道を、本体へ送る形にする (ADR 0031 / 0032)。
+ * スケッチの中で押されたショートカットを、本体へ送る形にする (ADR 0031 / 0032)。
  *
  * 操作モードの切り替えは、スケッチにフォーカスがある = 操作モードの最中なので
  * 「戻る」の意味しか持たない (分割表示の間は本体がこれを捨てる)。
@@ -169,7 +169,7 @@ function main(): void {
     try {
       html = buildSketchHtml(files, {
         headScripts: [
-          // 近道の中継はスケッチのコードより先に聞き始める (ADR 0031)。
+          // ショートカットの中継はスケッチのコードより先に聞き始める (ADR 0031)。
           shortcutBridgeScript(window.location.origin),
           consoleBridgeScript(window.location.origin),
           fileLoaderBridgeScript(
@@ -191,7 +191,7 @@ function main(): void {
 
     fileUrlsByGeneration.set(generation, fileUrls);
 
-    // 差し替えの失敗を握り潰すと、本体からは「実行したのに応答が無い」に見える。
+    // 差し替えの失敗を無視して続けると、本体からは「実行したのに応答が無い」に見える。
     const swapped = await stage
       .run(html, generation, {
         transition:
@@ -225,7 +225,7 @@ function main(): void {
         timestamp?: unknown;
       };
       if (data?.source !== "p5stage-sketch") return;
-      // 近道の中継 (ADR 0031)。知っている動作だけを本体の言葉に直して送る。
+      // ショートカットの中継 (ADR 0031)。知っている動作だけを本体の言葉に直して送る。
       if (data.kind === "shortcut") {
         if (
           typeof data.action === "string" &&
@@ -283,8 +283,8 @@ function main(): void {
         // 撮れなくても答える。返事をしないと、本体はサムネイルを知らない
         // 古いランナーと区別が付かず、タイムアウトまで待つことになる。
         //
-        // 表示中の実行が頼まれた世代でなければ撮らない (#223)。まだ前の実行が表に
-        // いる (新しい実行を読み込み中) か、もう次の実行に替わった — どちらの絵も
+        // 表示中の実行が頼まれた世代でなければ撮らない (#223)。まだ前の実行が表示
+        // されている (新しい実行を読み込み中) か、もう次の実行に替わった — どちらの画像も
         // 頼まれた版の姿ではない。
         if (stage.activeGeneration() !== message.gen) {
           toHost({
@@ -309,7 +309,7 @@ function main(): void {
       case "record": {
         // 動くサムネイル (ADR 0042)。`capture` と同じく、撮れなくても答える。
         // 撮影の途中で再実行が表示を差し替えたら打ち切る — 撮っているのは保存が
-        // 着地した版の姿で、書き換えた後の絵を混ぜない。
+        // 着地した版の姿で、書き換えた後のフレームを混ぜない。
         // 撮り始める時点で表示中の実行が頼まれた世代かを見るのは `capture` と同じ
         // (#223)。途中で差し替わったら打ち切るのは `isCurrent` が受け持つ。
         if (stage.activeGeneration() !== message.gen) {
@@ -338,7 +338,7 @@ function main(): void {
   });
 
   // フォーカスがスケッチではなくランナーの文書にある間 (スケッチを渡す前・スケッチが
-  // 無い) の近道。スケッチの中ではブリッジが拾うので、ここには来ない。
+  // 無い) のショートカット。スケッチの中ではブリッジが中継するので、ここには来ない。
   window.addEventListener(
     "keydown",
     (event) => {

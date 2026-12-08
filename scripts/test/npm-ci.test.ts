@@ -44,7 +44,7 @@ afterEach(async () => {
 });
 
 /**
- * 呼ばれるたびに印を 1 つ足す偽 npm。`failUntil` 回目までは `message` を吐いて失敗し、
+ * 呼ばれるたびにカウンタへ 1 文字足す偽 npm。`failUntil` 回目までは `message` を吐いて失敗し、
  * それ以降は成功する (`failUntil` に Infinity 相当を渡せば常に失敗)。
  */
 const fakeNpm = async (message: string, failUntil: number): Promise<string> => {

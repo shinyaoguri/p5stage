@@ -11,7 +11,7 @@
  * - 同意の画面を素通りしても、作品を生む書き込みで止まり、エディタのダイアログから
  *   同意すると同じ保存がやり直されて通る
  * - 同意は人に残り、次のログインからは同意の画面を挟まない
- * - 止める 5 つの口が、どれも同意の前は `terms_required` で断り、同意の後は断らない
+ * - 止める 5 つのエンドポイントが、どれも同意の前は `terms_required` で断り、同意の後は断らない
  *
  * 未同意の人は**使い捨ての利用者** (`loginAsFreshViewer`) で毎回作る。手元の E2E は
  * D1 を実行間で持ち越すので、固定の人では 2 回目の実行から同意済みになる。
@@ -20,7 +20,7 @@
  * 一度だけやり直す」段取りは保存と同じ部品 (`terms-dialog.ts` の `confirmTerms` と
  * `terms-required.ts` の `retryAfterTerms`) で、入口ごとの応答の読み方とやり直しは
  * 単体テスト (`apps/web/test/terms-required.test.ts`) が押さえている。ここでは
- * サーバがその 4 つの口でも断ることを、API を直に叩いて確かめるに留める。
+ * サーバがその 4 つのエンドポイントでも断ることを、API を直に叩いて確かめるに留める。
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -53,8 +53,8 @@ function termsDialog(page: Page) {
 }
 
 /**
- * 止める書き込みの口 (`requireTermsAccepted` を通すもの)。同意の判定はログインの直後に
- * 置いてあるので、ID や本文の形を見る前に断る。同意の後は、その先の検査で
+ * 止める書き込みのエンドポイント (`requireTermsAccepted` を通すもの)。同意の判定は
+ * ログインの直後に置いてあるので、ID や本文の形を見る前に断る。同意の後は、その先の検査で
  * それぞれの理由 (404・400) で断られる — **`terms_required` ではなくなる**ことを見る。
  *
  * 本文は付けない (弾かれる要求に本文を付けない — `sketches.spec.ts` と同じ事情)。
@@ -203,7 +203,7 @@ test.describe("利用規約への同意", () => {
     });
     expect(accepted.status()).toBe(204);
 
-    // 同意の後は、どの口も同意を理由には断らない (その先の検査で 400・404 になる)。
+    // 同意の後は、どのエンドポイントも同意を理由には断らない (その先の検査で 400・404 になる)。
     for (const write of GATED_WRITES) {
       const result = await callGated(page, write);
       expect(result.status, `${write.method} ${write.path}`).not.toBe(403);

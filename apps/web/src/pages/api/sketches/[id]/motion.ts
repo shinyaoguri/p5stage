@@ -28,7 +28,7 @@ import {
 
 export const prerender = false;
 
-/** 人によって答えが変わる口なので、共有キャッシュに載せない。 */
+/** 人によって答えが変わるエンドポイントなので、共有キャッシュに載せない。 */
 function privateJson(body: unknown, status: number): Response {
   return Response.json(body, {
     status,

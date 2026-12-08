@@ -1,5 +1,5 @@
 /**
- * 実行中のスケッチから 1 枚絵を撮る (Phase 4-4 / ADR 0019)。
+ * 実行中のスケッチから静止画を 1 枚撮る (Phase 4-4 / ADR 0019)。
  *
  * **画素に触れられるのはここだけ。** スケッチ文書はランナーと同一オリジンなので
  * (`srcdoc` + `allow-same-origin` — ADR 0007) canvas を直接読めるが、本体は
@@ -20,7 +20,7 @@ import {
 export interface CaptureResult {
   readonly image: Blob | null;
   readonly reason: string | null;
-  /** 撮ったときの見え方 (ADR 0040)。測れなければ null (絵は返す)。 */
+  /** 撮ったときの見え方 (ADR 0040)。測れなければ null (画像は返す)。 */
   readonly layout: ThumbnailLayout | null;
 }
 
@@ -109,7 +109,7 @@ export async function captureSketch(
   if (context === null) return failed("画像を組み立てられませんでした");
 
   // 測るのは描き写す前。PNG にする間 (非同期) にスケッチが canvas を動かしても、
-  // 絵と見え方が別の瞬間のものにならないよう、同じ瞬間に揃える。
+  // 画像と見え方が別の瞬間のものにならないよう、同じ瞬間に揃える。
   const layout = measureLayout(doc, source);
 
   try {

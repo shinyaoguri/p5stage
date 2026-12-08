@@ -92,7 +92,7 @@ describe("planThumbnailUpload", () => {
     expect(isThumbnailRejection(plan) && plan.code).toBe("gist_deleted");
   });
 
-  it("配信中でない版は断る (撮った絵と作品がずれる)", () => {
+  it("配信中でない版は断る (撮った画像と作品がずれる)", () => {
     const plan = planThumbnailUpload(
       sketch(),
       OWNER_ID,
@@ -116,7 +116,7 @@ describe("planThumbnailUpload", () => {
 });
 
 describe("thumbnailKey", () => {
-  it("リビジョンの写しと同じ単位で、混ざらない前置きを持つ", () => {
+  it("リビジョンのコピーと同じ単位で、混ざらない前置きを持つ", () => {
     expect(thumbnailKey(GIST_ID, REVISION)).toBe(
       `thumbs/${GIST_ID}/${REVISION}.png`
     );
@@ -191,7 +191,7 @@ describe("planMotionUpload (ADR 0042)", () => {
 describe("motionKey / parseMotionKey (ADR 0042)", () => {
   const ref = { revision: REVISION, mime: "video/mp4" } as const;
 
-  it("静止画の兄弟キーで、往復する", () => {
+  it("静止画の兄弟キーで、ラウンドトリップする", () => {
     expect(motionKey(GIST_ID, ref)).toBe(`thumbs/${GIST_ID}/${REVISION}.mp4`);
     expect(parseMotionKey(motionKey(GIST_ID, ref))).toEqual({
       gistId: GIST_ID,

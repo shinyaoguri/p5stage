@@ -2,12 +2,12 @@
 /**
  * 見つからないときのページ。
  *
- * 道筋のどれにも当たらない URL に加え、各ページが本文の無い 404
+ * どのルートにも当たらない URL に加え、各ページが本文の無い 404
  * (`new Response(null, { status: 404 })`) を返したときも Astro がここへ差し替える。
  * 作品ページは「無い」と「他人の限定公開」を同じ 404 にしている (存在を漏らさない)
  * ので、文言もどちらかに決めつけない。
  *
- * **静的にしない。** 静的な 404 は、道筋に当たらない URL で Astro がミドルウェアを
+ * **静的にしない。** 静的な 404 は、ルートに当たらない URL で Astro がミドルウェアを
  * 通さずに返すため、配信ホスト (他者の中身のオリジン) にも本体の画面が出てしまう。
  * 要求ごとに描けばこのページ自体がミドルウェアを通り、配信ホストでは本文の無い
  * 404 (「無い」とだけ) で断られる (ADR 0014)。
@@ -32,7 +32,7 @@ export const prerender = false;
         が違っているか、作品が削除されたか、公開範囲が変わった可能性があります。
       </p>
 
-      {/* 改行と字下げはビルドで畳まれるので、行を要素で組む */}
+      {/* 改行と字下げはビルドで詰められるので、行を要素で組む */}
       <code class="snippet" aria-hidden="true">
         <span class="line">
           <span class="kw">function</span> <span class="fn">draw</span>() {"{"}
@@ -61,7 +61,7 @@ export const prerender = false;
 </script>
 
 <style>
-  /* ヘッダーとフッターの間を埋め、絵と文を上下の真ん中に置く。本文の箱
+  /* ヘッダーとフッターの間を埋め、キャンバスと文を上下の真ん中に置く。本文の箱
      (SiteLayout の `.site-content`) を縦の flex にして、その残りを main が取る。
      flex の子は中央寄せ (`margin: 0 auto`) だと中身の幅まで縮むので、幅は明示する。 */
   :global(.site-content:has(> .not-found)) {
@@ -89,7 +89,7 @@ export const prerender = false;
     }
   }
 
-  /* 作品カードの絵と同じ「キャンバスの枠」に見せる。 */
+  /* 作品カードのサムネイルと同じ「キャンバスの枠」に見せる。 */
   .stage {
     position: relative;
     aspect-ratio: 4 / 3;
@@ -112,7 +112,7 @@ export const prerender = false;
     height: 100%;
   }
 
-  /* 絵が描けない (JS 無し) ときだけ見える。描けたら JS が隠す。 */
+  /* キャンバスに描けない (JS 無し) ときだけ見える。描けたら JS が隠す。 */
   .stage-fallback {
     position: absolute;
     inset: 0;

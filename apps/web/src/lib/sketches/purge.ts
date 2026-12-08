@@ -1,12 +1,12 @@
 /**
  * 削除した作品の R2 を片付ける (#165 / ADR 0026)。
  *
- * 消すのは作品の Gist の下にある 2 種類 — リビジョンの写し (`gists/<gistId>/`) と
+ * 消すのは作品の Gist の下にある 2 種類 — リビジョンのコピー (`gists/<gistId>/`) と
  * サムネイル (`thumbs/<gistId>/`)。どちらも同じ `CONTENT` バケットにある。
  *
- * 写しを残すと、リビジョン台帳のバックフィル (`revision-backfill.ts`) が R2 を舐めて
- * 消したはずの台帳の行を拾い直す。サムネイルの配信 (`/t/<gistId>/...`) は D1 を
- * 引かないので、残っている間は誰にでも出る。
+ * コピーを残すと、リビジョン台帳のバックフィル (`revision-backfill.ts`) が R2 を走査して
+ * 見つけ直し、消したはずの台帳の行を戻してしまう。サムネイルの配信
+ * (`/t/<gistId>/...`) は D1 を引かないので、残っている間は誰にでも出る。
  */
 
 import { env } from "cloudflare:workers";
@@ -27,7 +27,7 @@ async function deletePrefix(bucket: R2Bucket, prefix: string): Promise<void> {
 }
 
 /**
- * Gist の下にある R2 を全部消す (写しとサムネイル)。失敗したら投げる。
+ * Gist の下にある R2 を全部消す (コピーとサムネイル)。失敗したら投げる。
  *
  * 削除した作品 (ここ) と、どの作品からも引けなくなった Gist の回収
  * (`orphan-gists.ts` — #169) の 2 か所が使う。
@@ -38,10 +38,11 @@ export async function deleteGistContent(gistId: string): Promise<void> {
 }
 
 /**
- * 作品の R2 を消し、済んだ印を立てる。失敗したら投げる (印は立たず、Cron が拾い直す)。
+ * 作品の R2 を消し、済んだフラグを立てる。失敗したら投げる (フラグは立たず、Cron が
+ * 再処理する)。
  *
  * Gist が一度も付かなかった作品 (`gistId` が null) には消すものが無い。凍結した作品
- * しか消せないので実際には来ないが、印だけは立てて拾い直しの対象から外す。
+ * しか消せないので実際には来ないが、フラグだけは立てて再処理の対象から外す。
  */
 export async function purgeSketchContent(
   sketchId: string,
@@ -51,13 +52,13 @@ export async function purgeSketchContent(
   await markContentPurged(env.DB, sketchId, Date.now());
 }
 
-/** 1 回の起動で拾い直す墓石の数。消し残しはふつう起きないので小さくてよい。 */
+/** 1 回の起動で再処理する tombstone の数。消し残しはふつう起きないので小さくてよい。 */
 const SWEEP_LIMIT = 20;
 
 /**
- * 削除の要求の中で消し切れなかった R2 を拾い直す (Cron)。
+ * 削除の要求の中で消し切れなかった R2 を後から消す (Cron)。
  *
- * 1 件の失敗で残りを止めない。次の起動がまた拾う。
+ * 1 件の失敗で残りを止めない。次の起動がまた処理する。
  */
 export async function sweepDeletedSketches(): Promise<void> {
   const pending = await listUnpurgedDeletions(env.DB, SWEEP_LIMIT);
@@ -65,7 +66,7 @@ export async function sweepDeletedSketches(): Promise<void> {
     try {
       await purgeSketchContent(sketch.id, sketch.gistId);
     } catch {
-      // 次の起動で拾い直す。
+      // 次の起動で再処理する。
     }
   }
 }

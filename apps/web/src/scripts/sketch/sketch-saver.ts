@@ -1,7 +1,7 @@
 /**
  * 作品を Gist へ保存する側の段取り (Phase 2-3)。
  *
- * GitHub を叩くのはサーバ (ADR 0010)。ここが相手にするのは自分のオリジンの口だけで、
+ * GitHub を叩くのはサーバ (ADR 0010)。ここが相手にするのは自分のオリジンの API だけで、
  * 持つのは「今どういう状態か」と「いつ送るか」。
  *
  * 保存の起点は 2 つある。
@@ -54,11 +54,11 @@ export interface SaveState {
   /** 失敗の理由 (status が error のときだけ)。 */
   readonly message: string | null;
   /**
-   * 最後に保存できたときに**その保存が送った中身** (#334)。保存の往復で送っていない
+   * 最後に保存できたときに**その保存が送った中身** (#334)。保存で送っていない
    * (開いただけ・切り離した・凍結した) なら null。
    *
-   * 着地でサムネイルを撮るかの判定に使う — 撮れるのは最後に実行した中身の絵なので、
-   * これと違えばその版の顔にならない。往復の間に書き換えた分 (`hasUnsentChanges`) は
+   * 着地でサムネイルを撮るかの判定に使う — 撮れるのは最後に実行した中身の描画なので、
+   * これと違えばその版の顔にならない。通信の間に書き換えた分 (`hasUnsentChanges`) は
    * 含まない。比べる相手は画面の今の中身ではなく、この版に入った中身。
    */
   readonly savedFiles: SketchFiles | null;
@@ -75,8 +75,8 @@ export interface SketchMeta {
    * 外向きのライセンス (ADR 0044 の決定 2)。設定の既定 (`defaultLicense`) を渡す。
    *
    * 省けるようにはしない。サーバは送られなければ CC BY-SA 4.0 を入れるので、渡し忘れた
-   * 呼び出し口があっても保存は通り、**設定を MIT にした人の作品が黙って CC BY-SA に
-   * なる**。型で全部の口に渡させる。
+   * 呼び出し箇所があっても保存は通り、**設定を MIT にした人の作品が黙って CC BY-SA に
+   * なる**。型で全部の呼び出し箇所に渡させる。
    */
   readonly license: License;
 }
@@ -227,7 +227,7 @@ export class SketchSaver {
   /**
    * 送っていない変更があるか。
    *
-   * 状態が `saved` でも真のことがある — 保存の往復の間に書き替えた分は、着地の
+   * 状態が `saved` でも真のことがある — 保存の通信の間に書き替えた分は、着地の
    * 後にもう一度送られる (`#again`)。下書きを消してよいのは、これが偽のとき
    * だけ (#168)。
    */
@@ -238,7 +238,7 @@ export class SketchSaver {
   /** 内容が変わった。ここでは送らない (送るのは実行か明示の保存)。 */
   markDirty(): void {
     this.#dirty = true;
-    // 凍結中は印だけ持つ。表示は凍結のまま (どこにも保存しないので「未保存」と
+    // 凍結中はフラグだけ持つ。表示は凍結のまま (どこにも保存しないので「未保存」と
     // 言い直す意味が無い)。
     if (this.#status === "frozen") return;
 
@@ -328,7 +328,7 @@ export class SketchSaver {
   async #perform(meta: SketchMeta | null): Promise<void> {
     const generation = this.#generation;
     this.#emit("saving");
-    // 送ると決めた時点の中身を採る。往復の間に変わった分は #again で拾う。
+    // 送ると決めた時点の中身を採る。通信の間に変わった分は #again で送り直す。
     const files = this.#getFiles();
     this.#dirty = false;
 
@@ -355,14 +355,14 @@ export class SketchSaver {
         }
       );
 
-      // 往復の間に別の作品へ切り替わっていたら、この結果は今の状態ではない。
+      // 通信の間に別の作品へ切り替わっていたら、この結果は今の状態ではない。
       if (generation !== this.#generation) return;
 
       if (!response.ok) {
         const failure = await describeFailure(response);
         if (generation !== this.#generation) return;
         if (failure.code === "gist_deleted") {
-          // 送れなかった中身は手元 (と下書き) にしか無い。印を戻してから凍る。
+          // 送れなかった中身は手元 (と下書き) にしか無い。フラグを戻してから凍る。
           this.#dirty = true;
           this.freeze();
           this.#onFrozen?.();
@@ -439,7 +439,7 @@ export class SketchSaver {
   }
 
   #fail(message: string): void {
-    // 送れなかった内容はまだ手元にしか無い。次の保存で送り直せるよう印を戻す。
+    // 送れなかった内容はまだ手元にしか無い。次の保存で送り直せるようフラグを戻す。
     this.#dirty = true;
     this.#message = message;
     this.#emit("error");

@@ -2,7 +2,7 @@
  * 人が貼り付けた文字列から Gist の ID を取り出す (Phase 2-6)。
  *
  * 取り込みの入口は「Gist の URL を貼る」なので、ここが**外から来る値の最初の関門**に
- * なる。GitHub まで持っていく前に形で足切りしておくと、無駄な往復もレート制限の
+ * なる。GitHub まで持っていく前に形で足切りしておくと、無駄なリクエストもレート制限の
  * 消費も起きない。
  */
 
@@ -27,7 +27,7 @@ export function isGistId(value: string): boolean {
 /**
  * Gist の URL として受け付けるホスト。
  *
- * ここを見ずに「16 進らしき部分」を拾うと、無関係な URL でも取り込みが始まって
+ * ここを見ずに「16 進らしき部分」を取り出すと、無関係な URL でも取り込みが始まって
  * しまう。読みに行く先は GitHub だけなので、入口でもそう名乗るものだけ通す。
  */
 const HOSTS = new Set([
@@ -56,8 +56,8 @@ function githubPathSegments(input: string): string[] | null {
 /**
  * Gist の URL または ID から ID を取り出す。読めなければ null。
  *
- * 拾うのは**最初に見つかった 16 進の区切り**。`/<login>/<id>/raw/<sha>/<file>` の
- * ような形では sha も 16 進なので、後ろから拾うと別物 (リビジョン) を掴む。
+ * 取り出すのは**最初に見つかった 16 進の区切り**。`/<login>/<id>/raw/<sha>/<file>` の
+ * ような形では sha も 16 進なので、後ろから取り出すと別物 (リビジョン) を掴む。
  * ID は必ず sha より前に来る。
  */
 export function parseGistRef(input: string): string | null {

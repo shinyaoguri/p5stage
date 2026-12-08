@@ -112,7 +112,7 @@ export class SplitView {
       dragging = true;
       this.#divider.setPointerCapture(event.pointerId);
       // iframe の上を跨ぐとイベントを iframe に取られる。ドラッグの間だけ
-      // 実行面の pointer-events を切る (split-view.css の `.split-dragging`)。
+      // 実行領域の pointer-events を切る (split-view.css の `.split-dragging`)。
       html.classList.add("split-dragging");
     });
 

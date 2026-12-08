@@ -1,7 +1,7 @@
 /**
  * ログアウト。セッションを D1 から消し、cookie も落とす。
  *
- * 状態を変える口なので `Origin` / `Sec-Fetch-Site` を検証する (ADR 0008)。
+ * 状態を変えるエンドポイントなので `Origin` / `Sec-Fetch-Site` を検証する (ADR 0008)。
  * 実行オリジンは same-site サブドメインにあり、`SameSite=Lax` はそこからの要求を
  * 素通ししてしまうため、cookie の属性だけでは守れない。
  */

@@ -1,5 +1,5 @@
 /**
- * `related-adrs.mjs` の拾い出し (#246)。
+ * `related-adrs.mjs` の抽出 (#246)。
  *
  * 一時ディレクトリに docs/decisions だけを作り、`--root` でそこへ向けて走らせる。
  */

@@ -28,9 +28,9 @@ import { clampTransitionMs, isTransitionId } from "./transitions";
  *
  * 2: 実行の指示にアセットの URL 表を載せた (ADR 0014)。
  * 3: サムネイルの取得を足した (`capture` / `thumbnail` — ADR 0019)。
- * 4: エディタ上のマウスの位置をスケッチへ渡す口を足した (`pointer` — ADR 0028)。
+ * 4: エディタ上のマウスの位置をスケッチへ渡す経路を足した (`pointer` — ADR 0028)。
  * 5: 操作モードを足した (`focus` / `shortcut` — ADR 0031)。
- * 6: 近道に分割表示の切り替えを足した (`shortcut` の `toggle-split` — ADR 0032)。
+ * 6: ショートカットに分割表示の切り替えを足した (`shortcut` の `toggle-split` — ADR 0032)。
  * 7: サムネイルの答えに、撮ったときの見え方を足した (`thumbnail` の `layout` — ADR 0040)。
  * 8: 動くサムネイルの撮影を足した (`record` / `motion` — ADR 0042)。
  */
@@ -64,7 +64,7 @@ export function isSupportedRunnerVersion(version: number): boolean {
 }
 
 /**
- * 交信を識別する印。
+ * 通信を識別するマーカー。
  * postMessage は誰でも送れる共有チャネルなので (Vite の HMR なども流れる)、
  * 自分宛てでないメッセージを確実に無視できるようにする。
  */
@@ -94,7 +94,7 @@ export interface TransitionRequest {
 /**
  * アセットの実行時 URL (ファイル名 → 絶対 URL)。
  *
- * マニフェスト (assets.json) を読んで URL に変えるのは**本体の仕事**で、ランナーは
+ * マニフェスト (assets.json) を読んで URL に変えるのは**本体の役目**で、ランナーは
  * この表を引くだけ (ADR 0014)。実行環境に配信オリジンの設定を持たせないため。
  */
 export type AssetUrls = Readonly<Record<string, string>>;
@@ -112,7 +112,7 @@ export type HostMessage =
     }
   | { readonly type: "stop"; readonly gen: number }
   /**
-   * 今表示している実行の 1 枚絵をくれ (ADR 0019)。
+   * 今表示している実行の静止画をくれ (ADR 0019)。
    * 画素に触れるのは実行環境だけなので、本体は「撮ってくれ」としか言えない。
    */
   | { readonly type: "capture"; readonly gen: number }
@@ -143,7 +143,7 @@ export type HostMessage =
   | { readonly type: "focus" };
 
 /**
- * ランナーが本体へ中継するキーボードの近道 (ADR 0031)。
+ * ランナーが本体へ中継するキーボードショートカット (ADR 0031)。
  *
  * - `exit-interact`: ⌘/Ctrl + `\` — 操作モードから編集へ戻る
  * - `toggle-split`: ⌘/Ctrl + Shift + `\` — 分割表示の切り替え (ADR 0032)
@@ -184,8 +184,8 @@ export type RunnerMessage =
       /**
        * 撮ったときの見え方 (ADR 0040)。測れなかった・古いランナーなら null。
        *
-       * 絵だけで受け取りは成り立つ (見え方は一覧のホバー再生が使う飾り) ので、
-       * 読めない値は絵ごと捨てずに null に倒す。
+       * 画像だけで受け取りは成り立つ (見え方は一覧のホバー再生が使う飾り) ので、
+       * 読めない値は画像ごと捨てずに null に倒す。
        */
       readonly layout: ThumbnailLayout | null;
     }
@@ -201,7 +201,7 @@ export type RunnerMessage =
       readonly video: Blob | null;
       readonly reason: string | null;
     }
-  /** スケッチの中で近道が押された (ADR 0031)。 */
+  /** スケッチの中でショートカットが押された (ADR 0031)。 */
   | { readonly type: "shortcut"; readonly action: RunnerShortcut };
 
 /** postMessage に載せる封筒。中身だけでは自分宛てか判別できない。 */
@@ -255,7 +255,7 @@ function parseTransition(value: unknown): TransitionRequest | null {
  *
  * 送り主は本体 (origin と source を確かめた相手) だが、**この値はそのまま
  * `img.src` や `fetch` の宛先になる**ので、信頼境界の作法どおり中身を確かめる。
- * `javascript:` や `data:` を通すと、スケッチの中で任意のコードを走らせる口になる。
+ * `javascript:` や `data:` を通すと、スケッチの中で任意のコードを走らせる入口になる。
  */
 function parseAssetUrls(value: unknown): AssetUrls | null {
   if (value === undefined) return {};
@@ -346,7 +346,7 @@ export function parseHostMessage(value: unknown): HostMessage | null {
  *
  * 送り主は実行環境 (origin と source を確かめた相手) だが、**そこで動いているのは
  * 他者のコードが触れる文書**なので、信頼境界の作法どおり中身を確かめる。ここを
- * 通った Blob だけが本体から保存の口へ送られる。
+ * 通った Blob だけが本体から保存のエンドポイントへ送られる。
  */
 function parseThumbnailImage(value: unknown): Blob | null {
   if (!(value instanceof Blob)) return null;
@@ -397,7 +397,7 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
         image,
         reason:
           image === null ? (reason ?? "画像を受け取れませんでした") : null,
-        // 絵が無ければ見え方も意味を持たない。
+        // 画像が無ければ見え方も意味を持たない。
         layout: image === null ? null : readThumbnailLayout(record.layout),
       };
     }

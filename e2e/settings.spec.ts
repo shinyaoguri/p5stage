@@ -6,8 +6,8 @@
  * CSS 変数へ、Monaco が自前で管理するものは Monaco のオプションへ — と、
  * 変更が即座に効いてリロードを跨いで残ること。
  *
- * 加えて、面としての振る舞い (#41 の 4): 右端に貼り付く全高のドロワーであること、
- * 群がアコーディオンであること、閉じる口が届くこと。群が「自分の見え方」と
+ * 加えて、パネルとしての振る舞い (#41 の 4): 右端に貼り付く全高のドロワーであること、
+ * 群がアコーディオンであること、閉じるボタンに手が届くこと。群が「自分の見え方」と
  * 「新しい作品の既定」の 2 節に分かれていること (#313)。
  */
 
@@ -158,7 +158,7 @@ test.describe("エディタ設定", () => {
 
     // スケッチの上に重なる面なので、「消して手元を見たい」がすぐ叶うようにする。
     await expect(settingsDrawer(page)).toBeHidden();
-    // 開けた項目はアカウントメニューの中で畳まれているので、フォーカスはその
+    // 開けた項目は閉じたアカウントメニューの中にあるので、フォーカスはその
     // 開閉ボタンへ返る (#87 の段階 5 — 押せない項目へは返さない)。
     await expect(accountMenuToggle(page)).toBeFocused();
   });
@@ -169,12 +169,12 @@ test.describe("エディタ設定", () => {
     await openEditor(page);
     await openSettings(page);
 
-    // 開いた面の中にも閉じる口が要る。全高のドロワーに隠れて、開けた歯車は遠い
+    // 開いたドロワーの中にも閉じるボタンが要る。全高のドロワーに隠れて、開けた歯車は遠い
     // (しかもメニューの中なので、開き直すところから始めることになる)。
     await settingsDrawer(page).locator(".settings-panel-close").click();
 
     await expect(settingsDrawer(page)).toBeHidden();
-    // 閉じた面は inert になる。中にフォーカスを取り残さない。
+    // 閉じたドロワーは inert になる。中にフォーカスを取り残さない。
     await expect(accountMenuToggle(page)).toBeFocused();
   });
 
@@ -201,11 +201,11 @@ test.describe("エディタ設定", () => {
     expect(Math.round(box.x + box.width)).toBe(viewport.width);
   });
 
-  test("項目の群は畳んであり、見出しを押すと開く", async ({ page }) => {
+  test("項目の群は折りたたんであり、見出しを押すと開く", async ({ page }) => {
     await openEditor(page);
     await openSettings(page);
 
-    // 「カーソル」は既定で畳んである群 (開くのはテーマとフォントだけ)。
+    // 「カーソル」は既定で折りたたんである群 (開くのはテーマとフォントだけ)。
     const group = settingsDrawer(page).locator(
       ".settings-group:has([data-setting-key='cursorStyle'])"
     );
@@ -252,7 +252,7 @@ test.describe("エディタ設定", () => {
     }
     for (const key of ["defaultVisibility", "defaultLicense"]) {
       await expect(own.locator(`[data-setting-key='${key}']`)).toHaveCount(0);
-      // 2 項目だけの節は畳まない。見出しを押さずに項目が見える。
+      // 2 項目だけの節は折りたたまない。見出しを押さずに項目が見える。
       await expect(
         defaults.locator(`[data-setting-key='${key}']`)
       ).toBeVisible();

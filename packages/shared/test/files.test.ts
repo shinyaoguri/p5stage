@@ -38,7 +38,7 @@ describe("isReservedFileName", () => {
     expect(isReservedFileName("sketch.js")).toBe(false);
   });
 
-  it("ファイル名としては妥当のまま (過去の写しや下書きを読めなくしない)", () => {
+  it("ファイル名としては妥当のまま (過去のコピーや下書きを読めなくしない)", () => {
     expect(fileNameError(LICENSE_FILE)).toBeNull();
     expect(
       parseSketchFiles({ [LICENSE_FILE]: "MIT", [ENTRY_FILE]: "" })

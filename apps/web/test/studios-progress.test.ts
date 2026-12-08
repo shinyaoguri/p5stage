@@ -32,7 +32,7 @@ describe("時系列", () => {
     expect(timeline.truncated).toBe(false);
   });
 
-  it("出した版と、出した後の保存に印を付ける", () => {
+  it("出した版と、出した後の保存に目印を付ける", () => {
     const timeline = progressTimeline(
       ledger,
       { addedRevision: "b", addedAt: 250 },

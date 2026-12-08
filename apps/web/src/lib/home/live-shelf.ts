@@ -19,9 +19,9 @@ import { listLiveSketches } from "../sketches/store";
 /**
  * 棚に並べるカード。ライブ中の作品が無ければ null (棚を出さない)。
  *
- * 並べるのは**印を出せるカードだけ** (`card.live`)。問い合わせ (`listLiveSketches`) も
- * 同じ条件で絞っているので本来は同じ結果だが、「ライブ」の棚に印の無いカードが
- * 混じらないよう、出す側でも線を引く (`showsLiveMark` と同じ作法)。
+ * 並べるのは**「ライブ」の表示を出せるカードだけ** (`card.live`)。問い合わせ
+ * (`listLiveSketches`) も同じ条件で絞っているので本来は同じ結果だが、「ライブ」の棚に
+ * その表示の無いカードが混じらないよう、出す側でも線を引く (`showsLiveMark` と同じ作法)。
  */
 export async function loadLiveShelf(
   db: D1Database,

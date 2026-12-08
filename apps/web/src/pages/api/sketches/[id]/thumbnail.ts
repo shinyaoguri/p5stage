@@ -34,7 +34,7 @@ import {
 
 export const prerender = false;
 
-/** 人によって答えが変わる口なので、共有キャッシュに載せない。 */
+/** 人によって答えが変わるエンドポイントなので、共有キャッシュに載せない。 */
 function privateJson(body: unknown, status: number): Response {
   return Response.json(body, {
     status,
@@ -65,13 +65,13 @@ export const POST: APIRoute = async ({ request, params, url }) => {
   if (isThumbnailRejection(plan)) {
     return jsonError(plan.status, plan.code, plan.message);
   }
-  // 撮ったときの見え方 (ADR 0040)。絵と同じ文で台帳に書く。
+  // 撮ったときの見え方 (ADR 0040)。サムネイルと同じ文で台帳に書く。
   const layout = readUploadLayout(url.searchParams.get("layout"));
   if (isThumbnailRejection(layout)) {
     return jsonError(layout.status, layout.code, layout.message);
   }
 
-  // 既にその版の絵がある。撮り直しても中身は変わらないので、書かずに終わる。
+  // 既にその版のサムネイルがある。撮り直しても中身は変わらないので、書かずに終わる。
   if (sketch.thumbnailRevision === plan.revision) {
     return privateJson({ status: "stored", revision: plan.revision }, 200);
   }
@@ -89,7 +89,7 @@ export const POST: APIRoute = async ({ request, params, url }) => {
     return jsonError(400, "invalid_image", "PNG として読めません");
   }
 
-  // R2 が先。台帳だけ進むと、指している絵が無い状態 (壊れた og:image) になる。
+  // R2 が先。台帳だけ進むと、指している画像が無い状態 (壊れた og:image) になる。
   await putThumbnail(env.CONTENT, plan.gistId, plan.revision, bytes);
   const recorded = await setThumbnailRevision(
     env.DB,
@@ -105,11 +105,11 @@ export const POST: APIRoute = async ({ request, params, url }) => {
   // 答えは上の版の食い違いと同じ 409 `stale_revision`。送った側から見れば
   // 「確かめた時点で既に進んでいた」のと区別する意味が無く、どちらも次の保存が
   // 撮り直す (`thumbnail-uploader.ts`)。凍結した作品はそもそも保存できないので、
-  // 凍結を別の code で言い分けても送った側の次の手は変わらない。2xx にすると、作品の顔にならなかった絵を
-  // 「置けた」と答えることになる。
+  // 凍結を別の code で言い分けても送った側の次の手は変わらない。2xx にすると、
+  // 作品の顔にならなかった画像を「置けた」と答えることになる。
   //
-  // R2 に置いた絵は消さない。保存の経路では消さない決まりで (ADR 0036)、どこからも
-  // 指されない古い版の絵として回収の規則に乗る — 後から上がった絵が現れてから
+  // R2 に置いた画像は消さない。保存の経路では消さない決まりで (ADR 0036)、どこからも
+  // 指されない古い版の画像として回収の規則に乗る — 後から上がった画像が現れてから
   // 猶予を過ぎれば消える。
   if (!recorded) {
     return jsonError(

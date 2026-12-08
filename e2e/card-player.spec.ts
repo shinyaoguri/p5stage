@@ -5,7 +5,7 @@
  * ここで確かめるのは次のこと。
  *
  * 1. 乗せたカードが別オリジン (要件 5.1) の iframe で動き、音やカメラを委譲しない
- * 2. 撮ったときの見え方 (`thumbnail_layout`) の大きさで iframe を作り、canvas が絵の枠に
+ * 2. 撮ったときの見え方 (`thumbnail_layout`) の大きさで iframe を作り、canvas がサムネイルの枠に
  *    収まるように縮める (静止画と同じ見え方)
  * 3. 同時に動くのはページ全体で 1 枚。外れたら iframe ごと捨てる
  * 4. 中身が取れなければ静止画のまま戻る
@@ -24,7 +24,7 @@ const AUTHOR_PAGE = "/@e2e-author";
 /** 種の 200x200 の canvas を 800x600 の文書で撮ったことにしてある。 */
 const PUBLIC_TITLE = "E2E 公開スケッチ";
 const ASSET_TITLE = "E2E アセットスケッチ";
-/** R2 に中身を持たない群れ (e2e/seed.sql)。版の中身の口が 404 を返す。 */
+/** R2 に中身を持たない群れ (e2e/seed.sql)。版の中身のエンドポイントが 404 を返す。 */
 const CROWD_PAGE = "/@e2e-crowd";
 
 /** 動かすまでの待ち (card-player.ts の HOVER_DELAY_MS) より十分長い間。 */
@@ -82,7 +82,7 @@ test.describe("カードのホバー再生", () => {
     await expect(target).not.toHaveAttribute("data-play", /.*/);
   });
 
-  test("撮ったときの文書の大きさで動かし、canvas を絵の枠に収める", async ({
+  test("撮ったときの文書の大きさで動かし、canvas をサムネイルの枠に収める", async ({
     page,
   }) => {
     await page.goto(AUTHOR_PAGE);

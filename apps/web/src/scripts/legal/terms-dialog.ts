@@ -4,7 +4,7 @@
  * 作品を生む書き込み (保存・派生・Gist の取り込み・スタジオに出す) が `terms_required` で断られた
  * ときに出す。同意できたら呼び出し側が同じ操作をやり直す (`retryAfterTerms`)。
  * ログイン直後に挟む同意の画面 (`/terms/accept`) を通っていない人 — 規約を出す前から
- * ログインしている人や、版が上がった後の人 — をここで拾う。
+ * ログインしている人や、版が上がった後の人 — をここで受け止める。
  *
  * 見た目は `.app-dialog` (`fork-dialog.ts` / `adopt-panel.ts` と同じ)。ログイン前の
  * gist 権限の説明 (`#login-consent` — `auth/consent-dialog.ts`) とは別物なので、id と
@@ -85,7 +85,7 @@ function ask(version: string): Promise<boolean> {
     proceed.className = "app-dialog-proceed terms-dialog-accept";
     proceed.textContent = "同意する";
     proceed.addEventListener("click", () => {
-      // 往復の間の二度押しで 2 本送らない (記録は冪等だが、閉じる処理が重なる)。
+      // 通信の間の二度押しで 2 本送らない (記録は冪等だが、閉じる処理が重なる)。
       if (busy) return;
       busy = true;
       proceed.disabled = true;

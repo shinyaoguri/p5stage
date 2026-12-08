@@ -72,9 +72,10 @@ export interface ReactionFrom {
 /**
  * 閲覧者の接続を Durable Object へ渡すときの宛先。
  *
- * 作者の口 (`AUTHOR_CHANNEL_URL`) と同じく、**Worker が組み立てた宛先だけ**を DO は
- * 信じる。閲覧者の口は外から来た要求の URL を捨てて、ここへ書き換えてから渡す — 外から
- * 来た値 (ヘッダ・クエリ) で送り主を名乗れないのは、宛先をまるごと作り直しているから。
+ * 作者の経路 (`AUTHOR_CHANNEL_URL`) と同じく、**Worker が組み立てた宛先だけ**を DO は
+ * 信じる。閲覧者のエンドポイントは外から来た要求の URL を捨てて、ここへ書き換えてから
+ * 渡す — 外から来た値 (ヘッダ・クエリ) で送り主を名乗れないのは、宛先をまるごと
+ * 作り直しているから。
  */
 export const VIEWER_CHANNEL_URL = "https://sketch-channel.internal/viewer";
 

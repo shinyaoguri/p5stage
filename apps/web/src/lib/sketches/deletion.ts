@@ -7,7 +7,7 @@
  * GitHub に残す — p5stage は利用者の GitHub に手を出さず、消すのは p5stage 側の作品だけ。
  */
 
-/** 判断に要る作品の状態。墓石の印 (`deletedAt`) は `Sketch` には載せていない。 */
+/** 判断に要る作品の状態。tombstone のフラグ (`deletedAt`) は `Sketch` には載せていない。 */
 export interface DeletionSubject {
   readonly ownerId: number;
   readonly deletedAt: number | null;

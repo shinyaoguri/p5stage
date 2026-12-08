@@ -74,7 +74,7 @@ CREATE TABLE studio_collections (
   position INTEGER NOT NULL,
   -- 締切。NULL は締切なし (主催のピックだけを置くコレクションなど)。
   -- 締切後も作品は受ける。締切後かどうかは出した時刻と比べて**読むたびに求める**ので、
-  -- 締切を後から動かしても印が正しく付け直される。
+  -- 締切を後から動かしても締切後の目印が正しく付け直される。
   deadline_at INTEGER,
   -- 準備中。1 の間は主催にしか見えない (メンバーには存在ごと出さない)。
   draft INTEGER NOT NULL DEFAULT 0 CHECK (draft IN (0, 1)),
@@ -91,7 +91,7 @@ CREATE TABLE studio_entries (
   -- 置いた人。メンバーが出した作品なら作品の作者と同じ。主催が他人の作品をピックとして
   -- 置いたときは主催になる (作品の作者は sketches.owner_id で分かる)。
   added_by INTEGER NOT NULL REFERENCES users(id),
-  -- 最後に出した時刻。出し直しで上書きする。締切後の印は保存せず
+  -- 最後に出した時刻。出し直しで上書きする。締切後かどうかは保存せず
   -- `added_at > studio_collections.deadline_at` で求める (締切ちょうどは間に合った扱い)。
   added_at INTEGER NOT NULL,
   -- 出した時点の `sketches.current_revision`。締切の後に Gist を書き換えられても、

@@ -28,7 +28,7 @@ interface Call {
 }
 
 /**
- * 口ごとに応答を決める fetch。
+ * エンドポイントごとに応答を決める fetch。
  *
  * 実際の順番 (POST /api/sketches → PUT .../files) を確かめたいので、
  * 呼ばれた記録も残す。
@@ -233,7 +233,7 @@ describe("保存済みの作品", () => {
 
 describe("着地で渡す、保存が送った中身 (#334)", () => {
   /**
-   * 呼ぶたびに中身が変わる getFiles。保存の往復の間に書き換えた (打鍵した) ことにする。
+   * 呼ぶたびに中身が変わる getFiles。保存のリクエスト中に書き換えた (打鍵した) ことにする。
    */
   function editingSaver(): {
     saver: SketchSaver;
@@ -269,7 +269,7 @@ describe("着地で渡す、保存が送った中身 (#334)", () => {
     expect(saved?.savedFiles).toEqual({ ...FILES, "sketch.js": "// sent" });
   });
 
-  it("往復の間に書き換えた分は、最初の着地の中身に混ぜない", async () => {
+  it("リクエスト中に書き換えた分は、最初の着地の中身に混ぜない", async () => {
     // 未送信の変更がある着地 (`hasUnsentChanges`) でも、比べるべきは画面の今の中身
     // ではなく、その保存が送った中身。
     const calls = stubApi();

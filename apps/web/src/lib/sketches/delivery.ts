@@ -2,7 +2,7 @@
  * 閲覧者へ中身を配るまでの道筋 (Phase 2-4 / ADR 0011)。
  *
  * **閲覧は GitHub を叩かない**。D1 のポインタ (`current_revision`) と R2 の不変
- * オブジェクトだけで閉じる。GitHub を叩くのは、まだ写しが無いときの埋め合わせと、
+ * オブジェクトだけで閉じる。GitHub を叩くのは、まだコピーが無いときの埋め合わせと、
  * 古くなったポインタの確かめ直しに限る。おかげで GitHub の消費が閲覧数から
  * 切り離され、**実際に中身が変わった回数**に比例する形になる。
  *
@@ -42,7 +42,10 @@ import {
 /** 閲覧画面に渡す中身。 */
 export type SketchContent =
   | { readonly kind: "unsaved" }
-  /** Gist が消えて凍結し、配れる写しも無い (ADR 0026)。写しがあれば `ready` で出す。 */
+  /**
+   * Gist が消えて凍結し、配れるコピーも無い (ADR 0026)。コピーがあれば `ready` で
+   * 出す。
+   */
   | { readonly kind: "deleted" }
   | {
       readonly kind: "ready";
@@ -59,13 +62,13 @@ function deliveryAuth(): GistAuth {
 }
 
 /**
- * GitHub から拾った中身を配信に載せてよいか確かめる (#70)。
+ * GitHub から取得した中身を配信に載せてよいか確かめる (#70)。
  *
- * **保存を経ずに配信へ入る口には、保存と同じ所有の検査が要る。** 作者が
+ * **保存を経ずに配信へ入る経路には、保存と同じ所有の検査が要る。** 作者が
  * gist.github.com で `assets.json` に他人の sha256 を書けば、この 2 経路が閲覧の
  * たびにそれを R2 と参照台帳へ運び、配信 `/a/<sha256>/<name>` は D1 を引かないので
  * 実際に配られる (#65 と同じ結果に別経路から到達する)。ADR 0003 の「補足 (#65)」が
- * **まだ残っている口**と書いた経路がここ。
+ * **まだ残っている経路**と書いたのがここ。
  *
  * 照会する所有者は**作品の持ち主**で迷いが無い。この中身は作者自身の Gist から
  * 来ていて、その Gist を正本にしているのはこの作品だけ (`gist_id` は UNIQUE)。
@@ -88,7 +91,7 @@ async function gateContent(
 /**
  * GitHub から取って R2 とポインタを埋める。
  *
- * 書けたかどうかは見ない。**中身は手元にあるので閲覧者には配れる** — 写しを
+ * 書けたかどうかは見ない。**中身は手元にあるので閲覧者には配れる** — コピーを
  * 残せなかっただけなら、この閲覧を失敗にする理由が無い (次の閲覧がもう一度
  * 埋めにくる)。4-1 までは `storeRevision` の失敗が例外として上がり、配れるのに
  * `unavailable` へ化けていた。
@@ -162,7 +165,7 @@ async function revalidate(sketch: Sketch, now: number): Promise<void> {
 
     // 所有していない blob を参照していれば**版を進めない** (#70)。閲覧者は直前の
     // 正しい版を見続けるので作品は止まらず、配らない以上その版を参照台帳で守る
-    // 理由も無い。作者にはエディタで知らせる (この印がその置き場)。
+    // 理由も無い。作者にはエディタで知らせる (このフラグがその置き場)。
     const gate = await gateContent(sketch, content.files);
     if (gate.kind === "reject") {
       await markDeliveryBlocked(env.DB, sketch.id, content.revision, now);
@@ -190,7 +193,7 @@ async function revalidate(sketch: Sketch, now: number): Promise<void> {
   }
 }
 
-/** 消えたかどうかの確かめ直し。手元の写しと比べない (条件付きにしない)。 */
+/** 消えたかどうかの確かめ直し。手元のコピーと比べない (条件付きにしない)。 */
 async function recheckForDelivery(gistId: string): Promise<unknown> {
   return fetchGistForDelivery(
     githubOrigins().api,
@@ -216,7 +219,7 @@ function unavailableReason(error: unknown): string {
 /**
  * 閲覧者へ渡す中身を用意する。
  *
- * R2 に写しがあれば GitHub には行かない。写しが無い (2-3 以前に保存された作品・
+ * R2 にコピーがあれば GitHub には行かない。コピーが無い (2-3 以前に保存された作品・
  * R2 側で失われた) ときだけ取りに行って埋め直す。
  */
 export async function resolveSketchContent(
@@ -247,7 +250,7 @@ export async function resolveSketchContent(
         if (plan.revalidate) waitUntil(revalidate(sketch, now));
         return { kind: "ready", files, revision: plan.revision };
       }
-      // ポインタはあるのに写しが無い。埋め直して自分で治る。
+      // ポインタはあるのにコピーが無い。埋め直して自分で治る。
     }
 
     return await fill(sketch, gistId);
@@ -270,20 +273,20 @@ export async function resolveSketchContent(
 export type RevisionContent =
   /** 台帳にない版。作品ページと同じ 404 に揃える。 */
   | { readonly kind: "unknown" }
-  /** 台帳にはあるが、R2 の写しが読めない。作品は存在する。 */
+  /** 台帳にはあるが、R2 のコピーが読めない。作品は存在する。 */
   | { readonly kind: "gone"; readonly revision: string }
   | {
       readonly kind: "ready";
       readonly files: SketchFiles;
       readonly revision: string;
-      /** p5stage が写しを持った時刻 (GitHub のコミット時刻ではない — ADR 0016)。 */
+      /** p5stage がコピーを持った時刻 (GitHub のコミット時刻ではない — ADR 0016)。 */
       readonly createdAt: number;
     };
 
 /**
  * 過去の版の中身を用意する (Phase 4-1 / ADR 0016)。
  *
- * **`resolveSketchContent` と道を分けてある。** あちらは写しが無ければ GitHub から
+ * **`resolveSketchContent` と道を分けてある。** あちらはコピーが無ければ GitHub から
  * 取って埋めるが、その埋め合わせが取ってくるのは**今の Gist** なので、過去の版の
  * 解決に流用すると「古い版のラベルで最新の中身」を配ることになる。存在しない版を
  * 並べた要求のたびに GitHub を叩く形にもなり、閲覧経路から GitHub を外した
@@ -302,7 +305,7 @@ export async function resolveRevisionContent(
   if (entry === null) return { kind: "unknown" };
 
   const files = await getRevision(env.CONTENT, gistId, revision);
-  // 写しが失われていても埋め直さない。埋め直せるのは今の版だけで、過去の版の
+  // コピーが失われていても埋め直さない。埋め直せるのは今の版だけで、過去の版の
   // 中身は GitHub の Gist API からしか取れない (= 閲覧経路が GitHub に戻る)。
   if (files === null) return { kind: "gone", revision };
 
