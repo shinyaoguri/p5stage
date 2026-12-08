@@ -182,18 +182,14 @@ const memberGroups = [
                   value={inviteUrl}
                   aria-label="招待 URL"
                 />
-                <button
-                  class="studio-button studio-button-secondary"
-                  type="button"
-                  data-invite-copy
-                >
+                <button class="button" type="button" data-invite-copy>
                   招待 URL をコピー
                 </button>
                 <p class="studio-status" data-form-status role="status" />
               </div>
             )}
             <a
-              class="studio-button studio-button-secondary"
+              class="button"
               href={studioSettingsPath(studio.id)}
               id="studio-settings-link"
             >
@@ -246,7 +242,11 @@ const memberGroups = [
                 アカウントでログインしてください。ログインが済むと、このページに戻ってきます。
               </p>
               <div class="studio-actions">
-                <button class="studio-button" type="button" id="join-login">
+                <button
+                  class="button button-primary"
+                  type="button"
+                  id="join-login"
+                >
                   ログインして参加する
                 </button>
               </div>
@@ -259,7 +259,7 @@ const memberGroups = [
               </p>
               <div class="studio-actions">
                 <button
-                  class="studio-button"
+                  class="button button-primary"
                   type="button"
                   id="join-button"
                   data-open-join
@@ -373,7 +373,7 @@ const memberGroups = [
                       )}
                       {canStartFromTemplate(role, entry.template) && (
                         <button
-                          class="studio-button"
+                          class="button button-primary button-dense"
                           type="button"
                           data-start-template
                           data-sketch-id={entry.template.sketch.id}
@@ -554,7 +554,7 @@ const memberGroups = [
                           )}
                         {(manage || ownSketches.length > 0) && (
                           <div class="studio-actions">
-                            <button class="studio-button" type="submit">
+                            <button class="button button-primary" type="submit">
                               {manage ? "置く" : "出す"}
                             </button>
                             <p
@@ -584,7 +584,7 @@ const memberGroups = [
                     <div class="collection-manage">
                       <div class="studio-actions" data-collection-controls>
                         <button
-                          class="studio-button studio-button-secondary"
+                          class="button button-dense"
                           type="button"
                           data-move="up"
                           disabled={position === 0}
@@ -592,7 +592,7 @@ const memberGroups = [
                           上へ
                         </button>
                         <button
-                          class="studio-button studio-button-secondary"
+                          class="button button-dense"
                           type="button"
                           data-move="down"
                           disabled={position === collections.length - 1}
@@ -601,7 +601,7 @@ const memberGroups = [
                         </button>
                         {collection.hostsOnly && (
                           <button
-                            class="studio-button"
+                            class="button button-primary button-dense"
                             type="button"
                             data-reveal
                           >
@@ -609,7 +609,7 @@ const memberGroups = [
                           </button>
                         )}
                         <a
-                          class="studio-button studio-button-secondary"
+                          class="button button-dense"
                           href={studioProgressPath(studio.id, collection.id)}
                           data-progress-link
                         >
@@ -617,7 +617,7 @@ const memberGroups = [
                         </a>
                         {collection.templateSketchId !== null && (
                           <a
-                            class="studio-button studio-button-secondary"
+                            class="button button-dense"
                             href={studioLineagePath(studio.id, collection.id)}
                             data-lineage-link
                           >
@@ -625,7 +625,7 @@ const memberGroups = [
                           </a>
                         )}
                         <button
-                          class="studio-button studio-button-danger"
+                          class="button button-danger button-dense"
                           type="button"
                           data-delete-collection
                         >
@@ -1012,11 +1012,6 @@ const memberGroups = [
     font-size: 0.8125rem;
   }
 
-  .collection-template .studio-button {
-    padding: 0.25rem 0.75rem;
-    font-size: 0.875rem;
-  }
-
   .collection .empty,
   .entries {
     margin: 1rem 0 0;
@@ -1091,11 +1086,6 @@ const memberGroups = [
 
   .collection-manage {
     margin-top: 1rem;
-  }
-
-  .collection-manage .studio-button {
-    padding: 0.25rem 0.75rem;
-    font-size: 0.8125rem;
   }
 
   .collection-create {

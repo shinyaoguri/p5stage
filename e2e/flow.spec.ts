@@ -209,7 +209,10 @@ test.describe("ログインの往復", () => {
       page.locator("#site-account[data-ready='true']")
     ).toBeAttached();
 
-    await page.locator(".site-login").click();
+    await page
+      .locator("#site-account")
+      .getByRole("button", { name: "ログイン" })
+      .click();
     // 利用規約に未同意なら同意の画面を挟む (#290)。戻り先はその先でも変わらない。
     await completeLogin(page, () =>
       page.locator("#login-consent .account-consent-proceed").click()

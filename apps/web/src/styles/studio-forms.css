@@ -34,36 +34,6 @@
   align-items: center;
 }
 
-.studio-button {
-  padding: 0.4375rem 1.25rem;
-  border: 1px solid transparent;
-  border-radius: 0.375rem;
-  background: var(--accent);
-  color: #fff;
-  font: inherit;
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-/* 主でない操作 (コピー・作り直し)。枠だけにして、主の操作と見分ける。 */
-.studio-button-secondary {
-  border-color: color-mix(in srgb, var(--muted) 40%, transparent);
-  background: transparent;
-  color: inherit;
-}
-
-.studio-button-secondary:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.studio-button:disabled {
-  opacity: 0.6;
-  cursor: wait;
-}
-
 .studio-status {
   margin: 0;
   font-size: 0.875rem;
@@ -145,11 +115,4 @@
   color: inherit;
   font: inherit;
   font-weight: 400;
-}
-
-/* 消すなど取り返しのつかない操作。主の操作と並んでも見分ける。 */
-.studio-button-danger {
-  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
-  background: transparent;
-  color: var(--accent);
 }

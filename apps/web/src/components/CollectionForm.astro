@@ -80,7 +80,7 @@ const { collection, templateUrl } = Astro.props;
     <span>出した作品は主催だけが見る (メンバーは自分の作品だけ)</span>
   </label>
   <div class="studio-actions">
-    <button class="studio-button" type="submit">
+    <button class="button button-primary" type="submit">
       {collection === undefined ? "足す" : "保存"}
     </button>
     <p class="studio-status" data-form-status role="status"></p>

@@ -54,7 +54,7 @@ export class SiteAccount {
     const consent = buildConsentDialog();
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "site-login";
+    button.className = "button button-dense";
     button.textContent = "ログイン";
     button.addEventListener("click", () => consent.showModal());
     // `append` は Workers の型 (HTMLRewriter の Element) と衝突するので使わない。

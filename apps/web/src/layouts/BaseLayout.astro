@@ -13,6 +13,8 @@ import "@fontsource-variable/m-plus-u/wght.css";
 import "@fontsource-variable/m-plus-1-code/wght.css";
 /* 色・線・寸法・動きのトークン (ADR 0064)。色の明暗の切り替えもここが持つ */
 import "../styles/tokens.css";
+/* ボタン (#414)。JS が組み立てるボタンにも届くよう、全ページでグローバルに読む */
+import "../styles/button.css";
 
 interface Props {
   title: string;
