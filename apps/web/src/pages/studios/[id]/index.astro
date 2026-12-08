@@ -176,7 +176,7 @@ const memberGroups = [
             {inviteUrl !== null && (
               <div class="studio-invite-copy" id="studio-invite" data-invite>
                 <input
-                  class="studio-invite-url"
+                  class="field field-dense studio-invite-url"
                   data-invite-url
                   readonly
                   value={inviteUrl}
@@ -501,7 +501,7 @@ const memberGroups = [
                               <span>
                                 {manage ? "自分の作品から" : "出す作品"}
                               </span>
-                              <select name="sketch">
+                              <select class="field" name="sketch">
                                 {manage && <option value="">選ばない</option>}
                                 {ownSketches.map((sketch) => (
                                   <option
@@ -523,6 +523,7 @@ const memberGroups = [
                           <label>
                             <span>または作品ページの URL (誰の作品でも)</span>
                             <input
+                              class="field"
                               name="reference"
                               inputmode="url"
                               autocomplete="off"
@@ -1129,7 +1130,9 @@ const memberGroups = [
     color: var(--accent);
   }
 
+  /* アバターも四角 (ADR 0064 決定 4) */
   .member-list img {
-    border-radius: 50%;
+    border-radius: 0;
+    background: var(--surface);
   }
 </style>

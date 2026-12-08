@@ -104,7 +104,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
         </p>
         <div class="studio-actions">
           <input
-            class="studio-invite-url"
+            class="field studio-invite-url"
             data-invite-url
             readonly
             value={inviteUrl}
@@ -211,6 +211,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
         <label>
           <span>タイトル</span>
           <input
+            class="field"
             name="title"
             required
             maxlength={STUDIO_TITLE_MAX_LENGTH}
@@ -220,6 +221,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
         <label>
           <span>説明 (任意)</span>
           <textarea
+            class="field"
             name="description"
             rows="4"
             maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
@@ -229,7 +231,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
         <MarkdownHint />
         <label>
           <span>既定のライセンス (任意)</span>
-          <select name="defaultLicense">
+          <select class="field" name="defaultLicense">
             <option value="" selected={studio.defaultLicense === null}>
               勧めない
             </option>
@@ -296,6 +298,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
         <label>
           <span>タイトル</span>
           <input
+            class="field"
             name="title"
             required
             maxlength={STUDIO_TITLE_MAX_LENGTH}
@@ -305,6 +308,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
         <label>
           <span>説明 (任意)</span>
           <textarea
+            class="field"
             name="description"
             rows="3"
             maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}

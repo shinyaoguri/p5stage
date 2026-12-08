@@ -13,8 +13,9 @@
 /* アバターは操作列で唯一の「絵」なので、他のアイコンより一段はっきり出す
    (誰としてログインしているかを文字なしで伝える唯一の手掛かり — #41)。 */
 .account-avatar {
-  border-radius: 50%;
-  background: rgb(255 255 255 / 0.15);
+  /* アバターも四角 (ADR 0064 決定 4) */
+  border-radius: 0;
+  background: var(--surface);
 }
 
 .account-menu-toggle:has(.account-avatar) {

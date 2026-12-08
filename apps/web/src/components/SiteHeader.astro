@@ -168,7 +168,7 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     display: flex;
     margin-right: -0.75rem;
     padding: 0.375rem;
-    border-radius: 0.375rem;
+    border-radius: 0;
     color: var(--muted);
     text-decoration: none;
   }
@@ -179,8 +179,8 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
   }
 
   .site-search:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
   }
 
   .site-search svg {
@@ -196,8 +196,8 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
 
   .site-search-key {
     padding: 0 0.375rem;
-    border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
-    border-radius: 0.25rem;
+    border: var(--stroke-rule) solid var(--rule);
+    border-radius: 0;
     color: var(--muted);
     font-family: ui-monospace, monospace;
     font-size: 0.75rem;
@@ -215,7 +215,8 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
       align-items: center;
       width: 14rem;
       padding: 0.3125rem 0.375rem 0.3125rem 0.625rem;
-      border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
+      /* 控えめな擬似入力欄なので、区切りの細い線 (ADR 0064 決定 4 の 2 種類のうち細い方) */
+      border: var(--stroke-rule) solid var(--rule);
       background: var(--bg);
       font-size: 0.875rem;
     }
@@ -235,7 +236,7 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     }
 
     .site-search:hover {
-      border-color: var(--accent);
+      border-color: var(--fg);
     }
   }
 
@@ -246,15 +247,15 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     margin: 4rem auto auto;
     padding: 0;
     overflow: auto;
-    border: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
-    border-radius: 0.5rem;
+    /* 浮くものも影は使わず、構造の線と地で浮かせる (ADR 0064 決定 4) */
+    border: var(--stroke) solid var(--fg);
+    border-radius: 0;
     background: var(--bg);
     color: var(--fg);
-    box-shadow: 0 12px 32px rgb(0 0 0 / 0.25);
   }
 
   .site-search-dialog::backdrop {
-    background: rgb(0 0 0 / 0.35);
+    background: color-mix(in srgb, var(--bg) 70%, transparent);
   }
 
   .site-search-form {
@@ -262,7 +263,7 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     gap: 0.625rem;
     align-items: center;
     padding: 0.625rem 0.875rem;
-    border-bottom: 1px solid color-mix(in srgb, var(--muted) 20%, transparent);
+    border-bottom: var(--stroke-rule) solid var(--rule);
     color: var(--muted);
   }
 
@@ -306,13 +307,22 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     align-items: baseline;
     justify-content: space-between;
     padding: 0.5rem 0.625rem;
-    border-radius: 0.375rem;
+    border-radius: 0;
     cursor: pointer;
   }
 
-  .site-search-options :global(.site-search-option:hover),
-  .site-search-options :global(.site-search-option[aria-selected="true"]) {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  .site-search-options :global(.site-search-option:hover) {
+    background: var(--surface);
+  }
+
+  /* 選んでいる候補はティールの塗り (ADR 0064 決定 3 の 3)。種類の小さな字も読めるよう地に合わせる */
+  .site-search-options :global(.site-search-option[aria-selected="true"]),
+  .site-search-options
+    :global(
+      .site-search-option[aria-selected="true"] .site-search-option-kind
+    ) {
+    background: var(--accent);
+    color: var(--on-accent);
   }
 
   .site-search-options :global(.site-search-option-label) {
@@ -347,7 +357,7 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     display: flex;
     padding: 0;
     border: none;
-    border-radius: 50%;
+    border-radius: 0;
     background: none;
     color: inherit;
     font: inherit;
@@ -355,13 +365,14 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
   }
 
   .site-account :global(.site-account-toggle:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
   }
 
+  /* アバターも四角 (ADR 0064 決定 4)。画像が来るまでの地は --surface */
   .site-account :global(.site-avatar) {
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--muted) 20%, transparent);
+    border-radius: 0;
+    background: var(--surface);
   }
 
   /* 狭い画面では 2 段に分ける。1 段目はロゴと「作る・ログイン」、2 段目は

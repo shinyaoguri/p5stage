@@ -31,6 +31,7 @@ const { collection, templateUrl } = Astro.props;
   <label>
     <span>タイトル</span>
     <input
+      class="field"
       name="title"
       required
       maxlength={STUDIO_TITLE_MAX_LENGTH}
@@ -40,6 +41,7 @@ const { collection, templateUrl } = Astro.props;
   <label>
     <span>説明 (任意)</span>
     <textarea
+      class="field"
       name="description"
       rows="3"
       maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
@@ -50,6 +52,7 @@ const { collection, templateUrl } = Astro.props;
   <label>
     <span>締切 (任意 — 過ぎても作品は出せ、締切後の印が付きます)</span>
     <input
+      class="field"
       name="deadline"
       type="datetime-local"
       data-deadline={collection?.deadlineAt ?? undefined}
@@ -60,6 +63,7 @@ const { collection, templateUrl } = Astro.props;
       雛形 (任意 — メンバーがここから派生させて始める作品のページの URL)
     </span>
     <input
+      class="field"
       name="template"
       inputmode="url"
       autocomplete="off"
