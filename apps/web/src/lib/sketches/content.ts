@@ -17,6 +17,14 @@ export function userPath(login: string): string {
 }
 
 /**
+ * 本人の限定公開の作品の一覧 (#426)。本人にしか返さないページで、プロフィールのタブから辿る。
+ * 作品 ID は 16 文字なので `/@<login>/<id>` と綴りが重ならない。
+ */
+export function userUnlistedPath(login: string): string {
+  return `${userPath(login)}/unlisted`;
+}
+
+/**
  * 作品ページの正規 URL。
  *
  * login は**表示のための飾り**で、引く鍵ではない (`users.login` は改名で変わる)。

@@ -797,6 +797,24 @@ test.describe("画面の証跡 @shots", () => {
     });
   });
 
+  test("本人の限定公開の作品 @shots", async ({ page }) => {
+    // 本人にだけ出るタブと、本人にだけ返す一覧 (#426)。並べるものを 1 つは持たせる。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    await saveNewSketch(page, "限定公開の作品の見本", "unlisted");
+    await page.goto(`/@${FAKE_VIEWER.login}`);
+    await expect(
+      page.locator("main[data-own-tabs-ready='true']")
+    ).toBeAttached();
+    await page.locator("[data-own-tab]").click();
+    await expect(
+      page.getByRole("heading", { name: "限定公開の作品", exact: true })
+    ).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/74-own-unlisted.png` });
+  });
+
   test("いいねした作品 @shots", async ({ page }) => {
     // 本人にだけ見える一覧 (#201)。並ぶのは種が付けてあるいいね (e2e/seed.sql)。
     await page.setViewportSize({ width: 1280, height: 800 });

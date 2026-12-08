@@ -81,8 +81,8 @@ describe("アバターとチップは四角", () => {
       ".site-account :global(.site-account-toggle)",
     ],
     ["pages/studios/[id]/index.astro", ".member-list img"],
-    ["pages/@[login]/index.astro", ".avatar"],
-    ["pages/@[login]/index.astro", ".badge"],
+    ["components/ProfileFrame.astro", ".avatar"],
+    ["components/ProfileFrame.astro", ".badge"],
     ["pages/@[login]/[id].astro", ".sketch-avatar"],
   ])("%s の %s に丸い角が無い", (file, selector) => {
     const body = ruleBody(styleOf(file), selector);
