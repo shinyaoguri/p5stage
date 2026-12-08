@@ -110,18 +110,10 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
             value={inviteUrl}
             aria-label="招待 URL"
           />
-          <button
-            class="studio-button studio-button-secondary"
-            type="button"
-            data-invite-copy
-          >
+          <button class="button" type="button" data-invite-copy>
             コピー
           </button>
-          <button
-            class="studio-button studio-button-secondary"
-            type="button"
-            data-invite-regenerate
-          >
+          <button class="button" type="button" data-invite-regenerate>
             作り直す
           </button>
         </div>
@@ -205,7 +197,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
           </label>
         </fieldset>
         <div class="studio-actions">
-          <button class="studio-button" type="submit">
+          <button class="button button-primary" type="submit">
             保存
           </button>
           <p class="studio-status" data-form-status role="status"></p>
@@ -255,7 +247,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
           参加者が作品を出すときに、このライセンスを勧めます。作品のライセンスを決めるのは作者で、出す前にその場で変えるかどうかを選べます。
         </p>
         <div class="studio-actions">
-          <button class="studio-button" type="submit">
+          <button class="button button-primary" type="submit">
             保存
           </button>
           <p class="studio-status" data-form-status role="status"></p>
@@ -277,9 +269,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
       <div class="studio-actions">
         {/* 閉じるのは主の操作ではなく影響の大きい操作なので、主ボタンの色にしない (#397)。 */}
         <button
-          class={
-            archived ? "studio-button" : "studio-button studio-button-secondary"
-          }
+          class={archived ? "button button-primary" : "button"}
           type="button"
           data-archive-toggle={archived ? "open" : "close"}
         >
@@ -323,7 +313,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
         </label>
         <MarkdownHint />
         <div class="studio-actions">
-          <button class="studio-button" type="submit">
+          <button class="button button-primary" type="submit">
             複製して作る
           </button>
           <p class="studio-status" data-form-status role="status"></p>

@@ -128,7 +128,7 @@ export class SketchActions {
   /** エディタで開くリンク。 */
   #editLink(): HTMLAnchorElement {
     const link = document.createElement("a");
-    link.className = "sketch-action";
+    link.className = "button button-dense";
     link.id = "sketch-edit-link";
     link.href = editorPath(this.#sketchId);
     link.textContent = "エディタで開く";
@@ -145,7 +145,7 @@ export class SketchActions {
   #forkButton(own: boolean): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "sketch-action";
+    button.className = "button button-dense";
     button.id = own ? "sketch-copy-button" : "sketch-fork-button";
     button.textContent = "派生させる";
     button.addEventListener("click", () => this.#openForkDialog(own));
@@ -167,7 +167,7 @@ export class SketchActions {
   #deleteButton(): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "sketch-action";
+    button.className = "button button-dense";
     button.id = "sketch-delete-button";
     button.textContent = "この作品を削除";
     button.addEventListener("click", () => {

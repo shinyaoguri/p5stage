@@ -17,9 +17,9 @@
   height: var(--toolbar-btn-size);
   padding: 0;
   border: none;
-  border-radius: 0.25rem;
+  border-radius: 0;
   background: transparent;
-  color: rgb(255 255 255 / 0.3);
+  color: color-mix(in srgb, var(--fg) 30%, transparent);
   cursor: pointer;
   transition:
     background 0.15s,
@@ -35,8 +35,8 @@
 
 .toolbar-btn:hover,
 .toolbar-btn:focus-visible {
-  background: rgb(255 255 255 / 0.1);
-  color: rgb(255 255 255 / 0.7);
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
 }
 
 .toolbar-btn:focus {
@@ -44,7 +44,7 @@
 }
 
 .toolbar-btn:focus-visible {
-  outline: 2px solid rgb(255 255 255 / 0.6);
+  outline: var(--focus-width) solid var(--accent);
   outline-offset: 1px;
 }
 
@@ -55,7 +55,7 @@
 
 .toolbar-btn:disabled:hover {
   background: transparent;
-  color: rgb(255 255 255 / 0.3);
+  color: color-mix(in srgb, var(--fg) 30%, transparent);
 }
 
 /* 絵はボタンより一回り小さく。余白がクリックできる面になる。 */
@@ -66,6 +66,6 @@
 
 /* 開いている間は押されたままに見せる (設定など、面を開くボタン用)。 */
 .toolbar-btn.is-active {
-  background: rgb(255 255 255 / 0.15);
-  color: rgb(255 255 255 / 0.85);
+  background: color-mix(in srgb, var(--fg) 15%, transparent);
+  color: color-mix(in srgb, var(--fg) 85%, transparent);
 }

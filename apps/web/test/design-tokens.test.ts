@@ -90,7 +90,11 @@ describe("色のトークン", () => {
   });
 
   it("色の値は tokens.css だけに置き、BaseLayout に直書きしない", () => {
-    expect(baseLayout).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    // コメントの Issue 番号 (`#414` など) は色ではないので、コメントを除いて見る
+    const code = baseLayout
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "");
+    expect(code).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(baseLayout).toContain('import "../styles/tokens.css"');
   });
 });
