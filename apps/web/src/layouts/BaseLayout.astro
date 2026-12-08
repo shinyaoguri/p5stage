@@ -11,6 +11,8 @@
  */
 import "@fontsource-variable/m-plus-u/wght.css";
 import "@fontsource-variable/m-plus-1-code/wght.css";
+/* 色・線・寸法・動きのトークン (ADR 0064)。色の明暗の切り替えもここが持つ */
+import "../styles/tokens.css";
 
 interface Props {
   title: string;
@@ -31,6 +33,12 @@ interface Props {
    * 方がまし**で、SNS 側は画像が引けないと本文まで出さないことがある。
    */
   image?: string;
+  /**
+   * 端末の明暗設定にかかわらず、この明暗でトークンを引く。
+   *
+   * エディタは常に暗い側を使う (ADR 0064 決定 2)。省くと端末に従う。
+   */
+  scheme?: "dark";
 }
 
 const {
@@ -39,11 +47,12 @@ const {
   noindex = false,
   canonical,
   image,
+  scheme,
 } = Astro.props;
 ---
 
 <!doctype html>
-<html lang="ja">
+<html lang="ja" data-scheme={scheme}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -71,11 +80,6 @@ const {
 
 <style is:global>
   :root {
-    color-scheme: light dark;
-    --bg: #ffffff;
-    --fg: #16161a;
-    --muted: #6b6b76;
-    --accent: #e5457b;
     /* 文章を読ませる画面の書体。エディタ画面は操作系だけを等幅にする
        (`--ui-font-family` / styles/editor-chrome.css) ので、そこから戻す先として
        変数で持つ。読めなかったときは端末の書体へ落とす。 */
@@ -86,14 +90,6 @@ const {
        エディタの中身は設定で変えられる `--editor-font-family` 側に置く。 */
     --code-font-family:
       "M PLUS 1 Code Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #16161a;
-      --fg: #f2f2f5;
-      --muted: #9a9aa6;
-    }
   }
 
   * {
