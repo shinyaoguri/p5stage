@@ -6,7 +6,7 @@
  * 同じことになる)。条件は一覧と同じ断片 (`sketches/listed.ts`) を使う。
  */
 
-import { LISTED_SKETCH } from "../sketches/listed";
+import { LISTED_SKETCH, OWN_UNLISTED_SKETCH } from "../sketches/listed";
 import type { SketchWithOwner } from "../sketches/sketch";
 import {
   SKETCH_COLUMNS,
@@ -25,6 +25,24 @@ export async function countPublicSketchesByOwner(
     .prepare(
       `SELECT COUNT(*) AS n FROM sketches s
         WHERE s.owner_id = ? AND ${LISTED_SKETCH}`
+    )
+    .bind(ownerId)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+/**
+ * 本人の限定公開の作品の数 (#426)。上の「公開作品だけを数える」の例外で、
+ * **本人にだけ返す `/@<login>/unlisted` のタブにしか出さない**。
+ */
+export async function countUnlistedSketchesByOwner(
+  db: D1Database,
+  ownerId: number
+): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM sketches s
+        WHERE s.owner_id = ? AND ${OWN_UNLISTED_SKETCH}`
     )
     .bind(ownerId)
     .first<{ n: number }>();

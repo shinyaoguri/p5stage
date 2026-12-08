@@ -45,3 +45,15 @@ export const LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX = `+${LISTED_SKETCH}`;
 export const LISTED_SKETCH_INCLUDING_FROZEN = `s.visibility = 'public'
           AND s.current_revision IS NOT NULL
           AND s.deleted_at IS NULL`;
+
+/**
+ * 本人にだけ見せる、自分の限定公開の作品 (#426)。**`/@<login>/unlisted` だけが使う。**
+ *
+ * ほかの断片と逆向きで、`visibility = 'unlisted'` を条件にする。このページは本人にしか
+ * 返さず `private, no-store` で配るので、限定公開の ID が共有キャッシュに載らない。
+ * 凍結した作品は印を付けて出す (いいねの一覧と同じ — 本人が辿れなくなる方が困る)。
+ * 未保存 (開いても中身が出ない) と tombstone は外す。
+ */
+export const OWN_UNLISTED_SKETCH = `s.visibility = 'unlisted'
+          AND s.current_revision IS NOT NULL
+          AND s.deleted_at IS NULL`;

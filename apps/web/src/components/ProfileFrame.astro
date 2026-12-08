@@ -1,0 +1,374 @@
+---
+/**
+ * ユーザーページの骨格 (Phase 5 / #426)。左に人の欄、右にタブ列と中身 (slot) を置く。
+ *
+ * 作品の一覧 (`/@<login>`) と、本人にだけ返す限定公開の一覧 (`/@<login>/unlisted`) が
+ * 同じ骨格を使う。**人の欄に出す数は公開作品だけ** — 限定公開の数は本人のページの
+ * タブにしか出さない (`unlistedCount`)。
+ *
+ * 「限定公開」のタブは、作品の一覧では `hidden` で描き、本人だと分かったら
+ * `profile-own-tabs.ts` が出す。作品の一覧は共有キャッシュ (`s-maxage=60`) に載るので、
+ * 本人かどうかで HTML を変えられない。タブに件数を載せないのも同じ理由 (「限定公開が
+ * ある」こと自体を漏らさない)。
+ */
+import {
+  OWN_TAB_SELECTOR_ATTRIBUTE,
+  PROFILE_LOGIN_ATTRIBUTE,
+} from "../lib/users/own-tabs";
+import { tagPath, userPath, userUnlistedPath } from "../lib/sketches/content";
+import type { TagCount } from "../lib/users/profile";
+
+interface Props {
+  user: {
+    readonly login: string;
+    readonly avatarUrl: string | null;
+    readonly createdAt: number;
+  };
+  /** 公開作品の数。人の欄と「作品」タブに出す。 */
+  sketchCount: number;
+  topTags: readonly TagCount[];
+  /** いま見ているタブ。 */
+  current: "works" | "unlisted";
+  /**
+   * 限定公開の作品の数。**本人にだけ返すページでだけ渡す** (`current` が "unlisted")。
+   * 渡さなければ「限定公開」タブは隠して描き、件数も出さない。
+   */
+  unlistedCount?: number;
+}
+
+const { user, sketchCount, topTags, current, unlistedCount } = Astro.props;
+
+const joined = new Date(user.createdAt).toLocaleDateString("ja-JP", {
+  year: "numeric",
+  month: "long",
+  timeZone: "Asia/Tokyo",
+});
+
+const profileLoginAttribute = { [PROFILE_LOGIN_ATTRIBUTE]: user.login };
+const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
+---
+
+{/* GitHub のプロフィールに倣い、左に人・右に活動と作品を置く。 */}
+<main class="profile-page" {...profileLoginAttribute}>
+  <aside class="profile" aria-label="プロフィール">
+    <div class="identity">
+      {user.avatarUrl !== null ? (
+        <img
+          class="avatar"
+          src={user.avatarUrl}
+          alt=""
+          width="260"
+          height="260"
+        />
+      ) : (
+        <div class="avatar avatar-placeholder" aria-hidden="true">
+          {user.login.slice(0, 1).toUpperCase()}
+        </div>
+      )}
+      <h1>{user.login}</h1>
+    </div>
+
+    <a
+      class="github"
+      href={`https://github.com/${encodeURIComponent(user.login)}`}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      GitHub で見る
+    </a>
+
+    <ul class="facts">
+      <li class="fact-count">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M2 2.75C2 1.78 2.78 1 3.75 1h8.5c.97 0 1.75.78 1.75 1.75v10.5c0 .97-.78 1.75-1.75 1.75h-8.5C2.78 15 2 14.22 2 13.25Zm1.75-.25a.25.25 0 0 0-.25.25v10.5c0 .14.11.25.25.25h8.5a.25.25 0 0 0 .25-.25V2.75a.25.25 0 0 0-.25-.25ZM5 5h6v1.5H5Zm0 3h6v1.5H5Z" />
+        </svg>
+        公開作品 <strong>{sketchCount}</strong>
+      </li>
+      <li class="fact-joined">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M4.75 0a.75.75 0 0 1 .75.75V2h5V.75a.75.75 0 0 1 1.5 0V2h1.25c.97 0 1.75.78 1.75 1.75v10.5A1.75 1.75 0 0 1 13.25 16H2.75A1.75 1.75 0 0 1 1 14.25V3.75C1 2.78 1.78 2 2.75 2H4V.75A.75.75 0 0 1 4.75 0ZM2.5 7.5v6.75c0 .14.11.25.25.25h10.5a.25.25 0 0 0 .25-.25V7.5Zm10.75-4H2.75a.25.25 0 0 0-.25.25V6h11V3.75a.25.25 0 0 0-.25-.25Z" />
+        </svg>
+        {joined}から参加
+      </li>
+    </ul>
+
+    {topTags.length > 0 && (
+      <section class="tags" aria-labelledby="tags-heading">
+        <h2 id="tags-heading">よく使うタグ</h2>
+        <ul>
+          {topTags.map(({ tag, count }) => (
+            <li>
+              <a class="chip tag" href={tagPath(tag)}>
+                #{tag}
+                <span class="tag-count">{count}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+  </aside>
+
+  <div class="content">
+    <nav class="tabs" aria-label="プロフィールの表示">
+      {current === "works" ? (
+        <span class="tab" aria-current="page">
+          作品
+          <span class="badge">{sketchCount}</span>
+        </span>
+      ) : (
+        <a class="tab" href={userPath(user.login)}>
+          作品
+          <span class="badge">{sketchCount}</span>
+        </a>
+      )}
+      {current === "unlisted" ? (
+        <span class="tab" aria-current="page">
+          限定公開
+          <span class="badge">{unlistedCount ?? 0}</span>
+        </span>
+      ) : (
+        <a
+          class="tab"
+          href={userUnlistedPath(user.login)}
+          hidden
+          {...ownTabAttribute}
+        >
+          限定公開
+        </a>
+      )}
+    </nav>
+
+    <slot />
+  </div>
+</main>
+
+<script>
+  import { startOwnTabs } from "../scripts/ui/profile-own-tabs";
+
+  void startOwnTabs(document);
+</script>
+
+<style>
+  .profile-page {
+    --profile-border: color-mix(in srgb, var(--muted) 30%, transparent);
+
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 2rem var(--page-gutter) 4rem;
+  }
+
+  /* 広い画面では GitHub と同じく左に人の欄を固定幅で置く。 */
+  @media (min-width: 48rem) {
+    .profile-page {
+      grid-template-columns: 16rem minmax(0, 1fr);
+      gap: 2rem;
+    }
+  }
+
+  @media (min-width: 64rem) {
+    .profile-page {
+      grid-template-columns: 18rem minmax(0, 1fr);
+    }
+  }
+
+  .profile {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  /* 狭い画面ではアバターを小さくして名前と横に並べる。 */
+  .identity {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+  }
+
+  .avatar {
+    flex: none;
+    width: 4.5rem;
+    height: 4.5rem;
+    border: 1px solid var(--profile-border);
+    /* アバターも四角 (ADR 0064 決定 4) */
+    border-radius: 0;
+  }
+
+  .avatar-placeholder {
+    display: grid;
+    place-items: center;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 2rem;
+    font-weight: 700;
+  }
+
+  @media (min-width: 48rem) {
+    .identity {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .avatar {
+      width: 100%;
+      height: auto;
+      aspect-ratio: 1;
+    }
+
+    .avatar-placeholder {
+      font-size: 6rem;
+    }
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .github {
+    display: block;
+    padding: 0.375rem 1rem;
+    border: 1px solid var(--profile-border);
+    border-radius: 0.375rem;
+    background: color-mix(in srgb, var(--muted) 8%, var(--bg));
+    color: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-align: center;
+    text-decoration: none;
+  }
+
+  .github:hover {
+    background: color-mix(in srgb, var(--muted) 16%, var(--bg));
+  }
+
+  .facts {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+    list-style: none;
+  }
+
+  .facts li {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .facts svg {
+    flex: none;
+    fill: currentColor;
+  }
+
+  .facts strong {
+    color: var(--fg);
+  }
+
+  .tags {
+    padding-top: 1rem;
+    border-top: 1px solid var(--profile-border);
+  }
+
+  .tags h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  .tags ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* チップの見た目は共通の .chip (chip.css、#415)。ここは件数との間だけ */
+  .tag {
+    gap: 0.375rem;
+  }
+
+  .tag-count {
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  .content {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    min-width: 0;
+  }
+
+  /* GitHub のプロフィールのタブ列。 */
+  .tabs {
+    display: flex;
+    gap: 0.5rem;
+    border-bottom: 1px solid var(--profile-border);
+  }
+
+  .tab {
+    display: inline-flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-bottom: -1px;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  /* `display` を指定すると `hidden` 属性が効かなくなるので、隠す方を明示する。 */
+  .tab[hidden] {
+    display: none;
+  }
+
+  .tab[aria-current="page"] {
+    border-bottom-color: var(--accent);
+    color: var(--fg);
+  }
+
+  a.tab:hover {
+    border-bottom-color: var(--profile-border);
+    color: var(--fg);
+  }
+
+  .badge {
+    min-width: 1.25rem;
+    padding: 0 0.375rem;
+    border-radius: 0;
+    background: var(--surface);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    text-align: center;
+  }
+
+  /* 中身 (slot) の見出しと空の欄は、どのタブでも同じ形にする。 */
+  .content :global(.profile-section-heading) {
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
+    font-weight: 400;
+  }
+
+  .content :global(.profile-empty) {
+    padding: 2rem 1rem;
+    border: 1px dashed var(--profile-border);
+    border-radius: 0.5rem;
+    color: var(--muted);
+    text-align: center;
+  }
+</style>
