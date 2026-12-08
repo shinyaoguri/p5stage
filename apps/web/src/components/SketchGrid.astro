@@ -156,7 +156,7 @@ const sizable = !loose && !shelf && !rail;
           {SKETCH_GRID_SIZES.map((size) => (
             <button
               type="button"
-              class="grid-size-option"
+              class="button button-dense grid-size-option"
               aria-pressed={
                 size === DEFAULT_SKETCH_GRID_SIZE ? "true" : "false"
               }
@@ -245,7 +245,12 @@ const sizable = !loose && !shelf && !rail;
   </div>
   {nextHref !== null && (
     <nav class="pager" aria-label="ページ送り">
-      <a class="pager-next" href={nextHref} rel="next" data-infinite-next>
+      <a
+        class="button pager-next"
+        href={nextHref}
+        rel="next"
+        data-infinite-next
+      >
         もっと見る
       </a>
     </nav>
@@ -308,19 +313,6 @@ const sizable = !loose && !shelf && !rail;
     display: none;
   }
 
-  .grid-size-option {
-    min-width: var(--control-dense);
-    height: var(--control-dense);
-    padding: 0 0.75rem;
-    border: var(--stroke) solid var(--fg);
-    border-radius: 0;
-    background: var(--bg);
-    color: var(--fg);
-    font: inherit;
-    font-size: var(--text-meta);
-    cursor: pointer;
-  }
-
   /* 隣り合う枠を 1 本に重ねる。 */
   .grid-size-option + .grid-size-option {
     margin-left: calc(-1 * var(--stroke));
@@ -336,10 +328,10 @@ const sizable = !loose && !shelf && !rail;
     cursor: default;
   }
 
+  /* 重ねた隣の枠に、フォーカスの輪と選択中の枠を隠させない。 */
   .grid-size-option:focus-visible {
     position: relative;
-    outline: var(--focus-width) solid var(--accent);
-    outline-offset: var(--focus-offset);
+    z-index: 1;
   }
 
   /* 覚えた大きさ (`<html data-tile-size>`) でタイルの最小幅を選ぶ。初期値は小。 */
@@ -625,20 +617,6 @@ const sizable = !loose && !shelf && !rail;
     display: flex;
     justify-content: center;
     margin-top: 2rem;
-  }
-
-  .pager-next {
-    padding: 0.5rem 1.5rem;
-    border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
-    border-radius: 999px;
-    color: inherit;
-    font-weight: 600;
-    text-decoration: none;
-  }
-
-  .pager-next:hover {
-    border-color: var(--accent);
-    color: var(--accent);
   }
 
   /* 関連作品の欄 (U-5)。広い画面では右の細い欄に、サムネイルを左・題と作者を右に置いた横長の
