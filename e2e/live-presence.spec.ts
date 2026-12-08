@@ -730,6 +730,44 @@ test.describe("トップの「いま作っています」の棚", () => {
     }
   });
 
+  test("作者が閉じると、開いたままのトップからもライブの印が外れる (#428)", async ({
+    page,
+    browser,
+  }, testInfo) => {
+    test.setTimeout(testInfo.timeout + END_TIMEOUT_MS);
+
+    const id = await savePublicSketch(page, "e2e-開いたまま印が外れる");
+    await expect.poll(() => liveSince(page, id)).not.toBeNull();
+    // 閉じた後もライブの状態を引けるように、作者のコンテキストに別のページを残す。
+    const probe = await page.context().newPage();
+
+    const anonymous = await anonymousContext(browser);
+    try {
+      const home = await anonymous.newPage();
+      // 一覧のスクリプトは 1 分ごとに引くので、時計を進めて待たずに確かめる。
+      await home.clock.install();
+      await expect
+        .poll(async () => {
+          await home.goto("/");
+          return shelfCard(home, id).locator(".card-live").count();
+        })
+        .toBe(1);
+
+      // 作者がエディタを閉じ、ライブが終わるまで待つ。トップは読み直さない。
+      await page.close();
+      await expect
+        .poll(() => liveSince(probe, id), { timeout: END_TIMEOUT_MS })
+        .toBeNull();
+
+      // 引き直す間隔を過ぎると、印だけが外れる (カードは抜かない)。
+      await home.clock.runFor(60_000);
+      await expect(shelfCard(home, id).locator(".card-live")).toHaveCount(0);
+      await expect(shelfCard(home, id)).toHaveCount(1);
+    } finally {
+      await anonymous.close();
+    }
+  });
+
   test("トップの棚は空の姿では出ない (見出しがあれば必ずカードがある)", async ({
     page,
   }) => {

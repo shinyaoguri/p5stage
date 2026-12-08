@@ -16,7 +16,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { loadLiveShelf } from "../src/lib/home/live-shelf";
-import { listLiveSketches } from "../src/lib/sketches/store";
+import { listLiveSketchIds, listLiveSketches } from "../src/lib/sketches/store";
 
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
 
@@ -156,6 +156,50 @@ describe("listLiveSketches", () => {
 
     expect(plan.some((detail) => detail.includes("sketches_live"))).toBe(true);
     // 索引の順に読めていれば、並べ替えは要らない。
+    expect(plan.some((detail) => detail.includes("TEMP B-TREE"))).toBe(false);
+  });
+});
+
+/**
+ * 開いたままの一覧が、終わったライブの印を外すために引く ID (#428)。棚と同じ条件で、
+ * 同じ索引に乗ることを確かめる — 食い違えば、棚に並んだカードの印を外してしまう。
+ */
+describe("listLiveSketchIds", () => {
+  it("棚 (listLiveSketches) と同じ作品を、同じ順に返す", async () => {
+    insert("older", { liveSince: 1_000 });
+    insert("newer", { liveSince: 2_000 });
+    insert("idle", { liveSince: null });
+    insert("unlisted", { visibility: "unlisted" });
+    insert("unsaved", { currentRevision: null });
+    insert("frozen", { gistDeletedAt: 1 });
+
+    const ids = await listLiveSketchIds(db, 10);
+
+    expect(ids).toEqual(["newer", "older"]);
+    expect(ids).toEqual(
+      (await listLiveSketches(db, 10)).map((sketch) => sketch.id)
+    );
+  });
+
+  it("件数で切る", async () => {
+    insert("a", { liveSince: 1 });
+    insert("b", { liveSince: 2 });
+    insert("c", { liveSince: 3 });
+
+    expect(await listLiveSketchIds(db, 2)).toEqual(["c", "b"]);
+  });
+
+  it("部分インデックス sketches_live に乗る", async () => {
+    await listLiveSketchIds(db, 10);
+    const query = prepared.at(-1);
+    if (query === undefined) throw new Error("問い合わせが流れていません");
+
+    const plan = sqlite
+      .prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
+      .all(...query.args)
+      .map((row) => String(row.detail));
+
+    expect(plan.some((detail) => detail.includes("sketches_live"))).toBe(true);
     expect(plan.some((detail) => detail.includes("TEMP B-TREE"))).toBe(false);
   });
 });

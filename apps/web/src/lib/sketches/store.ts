@@ -484,6 +484,13 @@ export async function listPublicSketchesByOwner(
 }
 
 /**
+ * ライブ中の公開作品の条件 (別名 `s` の `sketches` に対して)。`listLiveSketches` と
+ * `listLiveSketchIds` が共有する。
+ */
+const LIVE_SKETCH_CONDITION = `s.live_since IS NOT NULL
+          AND ${LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX}`;
+
+/**
  * ライブ中の公開作品を、ライブが始まったのが新しい順に (#205 / ADR 0037。トップの棚)。
  *
  * 選定は `listPublicSketches` と同じ 3 条件 (公開・書き出し済み・凍結していない) に
@@ -509,8 +516,7 @@ export async function listLiveSketches(
               u.login AS owner_login, u.avatar_url AS owner_avatar_url
          FROM sketches s
          JOIN users u ON u.id = s.owner_id
-        WHERE s.live_since IS NOT NULL
-          AND ${LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX}
+        WHERE ${LIVE_SKETCH_CONDITION}
         ORDER BY s.live_since DESC
         LIMIT ?`
     )
@@ -518,6 +524,31 @@ export async function listLiveSketches(
     .all<SketchWithOwnerRow>();
 
   return results.map(toSketchWithOwner);
+}
+
+/**
+ * ライブ中の公開作品の ID だけを、`listLiveSketches` と同じ条件・同じ順で (#428)。
+ *
+ * 開いたままの一覧が「ライブ」の印を外すために引く (`/api/sketches/live`)。条件を
+ * `listLiveSketches` と同じ断片 (`LIVE_SKETCH_CONDITION`) から作るので、棚に並ぶ作品と
+ * ここで「まだライブ」と言う作品は食い違わない。読むのは `sketches_live` の索引だけ。
+ */
+export async function listLiveSketchIds(
+  db: D1Database,
+  limit: number
+): Promise<string[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT s.id AS id
+         FROM sketches s
+        WHERE ${LIVE_SKETCH_CONDITION}
+        ORDER BY s.live_since DESC
+        LIMIT ?`
+    )
+    .bind(limit)
+    .all<{ id: string }>();
+
+  return results.map((row) => row.id);
 }
 
 /** 作者の作品を新しい順に。 */

@@ -231,8 +231,13 @@ const sizable = !loose && !shelf && !rail;
                 )}
               </div>
               {/* ライブ中 (#205)。サムネイルの左上に重ねるが、DOM では名前の後に置く — リンクの
-                読み上げが「作品名 作者 ライブ中」の順になる。最大 60 秒遅れうる (card.ts) */}
-              {card.live && <span class="card-live">ライブ</span>}
+                読み上げが「作品名 作者 ライブ中」の順になる。最大 60 秒遅れうる (card.ts)。
+                開いたままでも、終わったライブの印は live-marks.ts が後から外す (#428) */}
+              {card.live && (
+                <span class="card-live" data-live-sketch-id={card.id}>
+                  ライブ
+                </span>
+              )}
               {/* 元の Gist が消えた作品 (#224 — いいねした作品の一覧にだけ並ぶ)。作品ページの帯
                 「元になった Gist は GitHub 上で削除されました」と言葉を揃える */}
               {card.frozen && <span class="card-frozen">Gist 削除済み</span>}
@@ -268,6 +273,7 @@ const sizable = !loose && !shelf && !rail;
   } from "../scripts/ui/infinite-list";
   import { startCardMotion } from "../scripts/ui/card-motion";
   import { startSketchGrid } from "../scripts/ui/sketch-grid";
+  import { startLiveMarks } from "../scripts/ui/live-marks";
 
   for (const root of document.querySelectorAll<HTMLElement>(
     INFINITE_LIST_SELECTOR
@@ -286,6 +292,9 @@ const sizable = !loose && !shelf && !rail;
 
   // 交点の十字と大きさの切り替え (#417)。
   startSketchGrid();
+
+  // 開いたままのページで、終わったライブの印を外す (#428)。一覧が複数あっても 1 つ。
+  startLiveMarks();
 </script>
 
 <style>

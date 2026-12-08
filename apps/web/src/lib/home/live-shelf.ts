@@ -11,6 +11,8 @@
  *
  * HTML はトップの共有キャッシュ (`s-maxage=60`) に載るので、棚の出入りは最大 60 秒
  * 遅れる (失効の遅れ 90〜150 秒と同じ桁として受け入れる — ADR 0037 の追記)。
+ * 開いたままのトップでは、終わったライブの印を一覧のスクリプトが後から外す
+ * (カードは抜かない — `scripts/ui/live-marks.ts` / #428)。
  */
 
 import { toSketchCards, type SketchCard } from "../sketches/card";
