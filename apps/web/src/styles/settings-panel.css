@@ -10,6 +10,10 @@
  * パネルが 0.25s で滑り込み、ヘッダとフッタは固定して中身だけがスクロールする。
  * 設定は「見た目を見ながら」調整するものなので、パネルは 20rem に留めて画面の大半は
  * 塞がない (#41 の 1-4)。
+ *
+ * 地は `--surface` の塗り、左端に `--rule` の線、角 0 (ADR 0069 決定 5)。canvastage の
+ * ように半透明の黒にぼかしをかけない — 発光と同じく滲んで縁が曖昧になる (ADR 0067
+ * 決定 3)。色はトークンから引く。
  */
 
 /* 開く項目 (歯車) はアカウントメニューの項目なので、意匠は menu.css が持つ
@@ -30,15 +34,9 @@
   height: 100%;
   /* ヘッダとフッタを固定し、項目だけをスクロールさせる。 */
   overflow: hidden;
-  border-left: 1px solid rgb(255 255 255 / 0.1);
-  background: rgb(0 0 0 / 0.85);
-  color: rgb(255 255 255 / 0.75);
-  /* 暗い背景に載るので、ブラウザが描く部品 (select の一覧・スライダー・チェック)
-     にも暗い側を選ばせる。canvastage は select を自前の custom-select に置き換えて
-     いるが、あれは選択肢を各フォントで見せるための造りで、書体を自由入力にした
-     p5stage (settings/definitions.ts の DEFAULT_FONT_FAMILY) には要らない。 */
-  color-scheme: dark;
-  backdrop-filter: blur(20px);
+  border-left: var(--stroke-rule) solid var(--rule);
+  background: var(--surface);
+  color: var(--fg);
 
   /*
    * 閉じている間は画面の外へ逃がす。
@@ -71,12 +69,12 @@
   align-items: center;
   justify-content: space-between;
   padding: 0.75rem 1rem;
-  border-bottom: 1px solid rgb(255 255 255 / 0.1);
+  border-bottom: var(--stroke-rule) solid var(--rule);
 }
 
 .settings-panel-title {
   margin: 0;
-  color: rgb(255 255 255 / 0.8);
+  color: var(--fg);
   font-size: 0.8125rem;
   font-weight: 500;
 }
@@ -88,9 +86,9 @@
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 0.25rem;
+  border-radius: 0;
   background: none;
-  color: rgb(255 255 255 / 0.4);
+  color: var(--muted);
   font: inherit;
   font-size: 1.125rem;
   line-height: 1;
@@ -101,8 +99,8 @@
 }
 
 .settings-panel-close:hover {
-  background: rgb(255 255 255 / 0.1);
-  color: rgb(255 255 255 / 0.8);
+  background: var(--rule);
+  color: var(--fg);
 }
 
 /* ヘッダとフッタの間。ここだけがスクロールする。 */
@@ -120,13 +118,13 @@
 .settings-section + .settings-section {
   margin-top: 0.5rem;
   padding-top: 0.5rem;
-  border-top: 1px solid rgb(255 255 255 / 0.1);
+  border-top: var(--stroke-rule) solid var(--rule);
 }
 
 .settings-section-title {
   margin: 0;
   padding: 0.5rem 1rem 0;
-  color: rgb(255 255 255 / 0.8);
+  color: var(--fg);
   font-size: 0.75rem;
   font-weight: 600;
 }
@@ -134,7 +132,7 @@
 .settings-section-note {
   margin: 0.25rem 0 0;
   padding: 0 1rem;
-  color: rgb(255 255 255 / 0.45);
+  color: var(--muted);
   line-height: 1.5;
 }
 
@@ -158,7 +156,7 @@
   padding: 0;
   border: none;
   background: none;
-  color: rgb(255 255 255 / 0.45);
+  color: var(--muted);
   font: inherit;
   font-size: 0.6875rem;
   font-weight: 500;
@@ -168,7 +166,7 @@
 }
 
 .settings-group-toggle:hover {
-  color: rgb(255 255 255 / 0.75);
+  color: var(--fg);
 }
 
 /* 開いていれば下向き、折りたたんでいれば右向き。回転で「開くと下に出る」を示す。 */
@@ -201,11 +199,11 @@
 }
 
 .settings-row-label {
-  color: rgb(255 255 255 / 0.7);
+  color: var(--fg);
 }
 
 .settings-row-value {
-  color: rgb(255 255 255 / 0.45);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -218,17 +216,17 @@
 
 .settings-row input[type="range"] {
   height: 1rem;
-  accent-color: rgb(255 255 255 / 0.85);
+  accent-color: var(--accent);
   cursor: pointer;
 }
 
 .settings-row input[type="text"],
 .settings-row select {
   padding: 0.125rem 0.25rem;
-  border: 1px solid rgb(255 255 255 / 0.2);
-  border-radius: 0.25rem;
-  background: rgb(0 0 0 / 0.5);
-  color: #fff;
+  border: var(--stroke-rule) solid var(--rule);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--fg);
   font: inherit;
 }
 
@@ -240,8 +238,8 @@
   width: 2rem;
   height: 1.25rem;
   padding: 0;
-  border: 1px solid rgb(255 255 255 / 0.2);
-  border-radius: 0.25rem;
+  border: var(--stroke-rule) solid var(--rule);
+  border-radius: 0;
   background: none;
   cursor: pointer;
 }
@@ -253,26 +251,26 @@
 
 .settings-row input[type="color"]::-webkit-color-swatch {
   border: none;
-  border-radius: 0.125rem;
+  border-radius: 0;
 }
 
 .settings-row input[type="checkbox"] {
   justify-self: end;
   margin: 0;
-  accent-color: rgb(255 255 255 / 0.85);
+  accent-color: var(--accent);
   cursor: pointer;
 }
 
 /* フォーカスの見え方はドロワーの中で 1 か所にまとめる (#41 の 1-5)。 */
 .settings-panel-body :is(button, input, select):focus-visible {
-  outline: 2px solid rgb(255 255 255 / 0.5);
+  outline: var(--focus-width) solid var(--accent);
   outline-offset: 1px;
 }
 
 .settings-panel-footer {
   flex-shrink: 0;
   padding: 0.75rem 1rem 1.25rem;
-  border-top: 1px solid rgb(255 255 255 / 0.1);
+  border-top: var(--stroke-rule) solid var(--rule);
 }
 
 /* パネルの幅いっぱいに置く。押すと全項目が戻るので、他の操作と紛れる場所には
@@ -280,10 +278,10 @@
 .settings-panel-reset {
   width: 100%;
   padding: 0.375rem 0.5rem;
-  border: 1px solid rgb(255 255 255 / 0.2);
-  border-radius: 0.25rem;
+  border: var(--stroke-rule) solid var(--rule);
+  border-radius: 0;
   background: none;
-  color: rgb(255 255 255 / 0.6);
+  color: var(--muted);
   font: inherit;
   cursor: pointer;
   transition:
@@ -293,6 +291,6 @@
 
 .settings-panel-reset:hover,
 .settings-panel-reset:focus-visible {
-  border-color: rgb(255 255 255 / 0.4);
-  color: #fff;
+  border-color: var(--muted);
+  color: var(--fg);
 }

@@ -2,8 +2,12 @@
  * 操作モード (#178 / ADR 0031)。組み立ては scripts/editor/interact-mode.ts。
  *
  * 透過エディタは**薄く残し、クリックは下へ通す**。書いていたコードが見えたまま
- * スケッチを触れる。今どちらのモードかは、画面の縁の枠と、操作列の表示モードの
- * 切り替え (#312 — scripts/ui/segmented-switch.ts) で示す。
+ * スケッチを触れる。今どちらのモードかは、上端の帯のすぐ下に出す文字の帯と、
+ * 操作列の表示モードの切り替え (#312 — scripts/ui/segmented-switch.ts) で示す
+ * (ADR 0069 決定 6)。
+ *
+ * 画面の縁に主色の枠を出していた頃は、何のモードかが文字で分からず、主色を状態の
+ * 表示に使うことにもなっていた (主色は操作・リンク・選択中だけ — ADR 0067 決定 2)。
  */
 
 html[data-interact="true"] #editor {
@@ -11,30 +15,33 @@ html[data-interact="true"] #editor {
   opacity: 0.3;
 }
 
-/* 操作中は、操作側のアイコンを枠と同じ差し色にする。同じ状態を指していると読める。 */
-html[data-interact="true"] #mode-interact,
-html[data-interact="true"] #mode-interact:hover {
-  color: var(--accent);
-}
-
-/* 画面の縁の枠。クリックは通し、どの要素 (操作列・コンソール) より上に描く。 */
-html::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  box-shadow: inset 0 0 0 3px var(--accent);
-  opacity: 0;
+/*
+ * 文字の帯。上端の帯の直下に、画面の幅いっぱいに敷く。地は墨の札と同じ `--bg`、
+ * 下端に `--rule` の線。押す所は持たず、クリックは下の作品へ通す。
+ * 操作モードの間だけ出す (帯そのものは初めから DOM にある)。
+ */
+.interact-banner {
+  display: none;
+  position: absolute;
+  z-index: 19;
+  top: var(--editor-top);
+  right: 0;
+  left: 0;
+  margin: 0;
+  padding: 0.25rem max(0.5rem, var(--editor-padding));
+  border-bottom: var(--stroke-rule) solid var(--rule);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-family: var(--ui-font-family);
   pointer-events: none;
-  transition: opacity 0.2s;
 }
 
-html[data-interact="true"]::after {
-  opacity: 1;
+.interact-banner strong {
+  color: var(--fg);
+  font-weight: 600;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html::after {
-    transition: none;
-  }
+html[data-interact="true"] .interact-banner {
+  display: block;
 }
