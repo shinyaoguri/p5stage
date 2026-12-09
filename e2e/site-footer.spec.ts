@@ -80,16 +80,24 @@ test.describe("サイト共通のフッター", () => {
     await page.goto("/explore");
 
     const footer = siteFooter(page);
-    const logo = await footer.locator(".site-footer-logo").boundingBox();
-    const source = await footer
-      .getByRole("link", { name: "ソースコード" })
-      .boundingBox();
-    expect(logo).not.toBeNull();
-    expect(source).not.toBeNull();
+    await expect(footer).toBeVisible();
+    // 2 つの位置は同じフレームで測る (#433)。`/explore` はカードの読み込みでレイアウトが
+    // 動くので、`boundingBox()` を 2 回に分けると、間にフッターごと縦にずれて差が出る。
+    const offset = await footer.evaluate((root) => {
+      const centerY = (element: Element | null | undefined): number => {
+        if (element == null) throw new Error("フッターの要素が見つかりません");
+        const rect = element.getBoundingClientRect();
+        return rect.top + rect.height / 2;
+      };
+      const source = [...root.querySelectorAll("a")].find(
+        (link) => link.textContent?.trim() === "ソースコード"
+      );
+      return Math.abs(
+        centerY(root.querySelector(".site-footer-logo")) - centerY(source)
+      );
+    });
     // 縦の中心がほぼ揃う (別の段に落ちていない)。
-    expect(
-      Math.abs(logo!.y + logo!.height / 2 - (source!.y + source!.height / 2))
-    ).toBeLessThan(4);
+    expect(offset).toBeLessThan(4);
   });
 
   test("狭い画面では段に分け、横にはみ出さない", async ({ page }) => {
