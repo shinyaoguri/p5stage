@@ -127,22 +127,19 @@ export function toSketchCards(
     ownerLogin: sketch.ownerLogin,
     ownerAvatarUrl: sketch.ownerAvatarUrl,
     updatedAt: sketch.updatedAt,
+    // 鍵は作品の ID。Gist の ID は閲覧者に渡さない (#445)。
     thumbnailUrl:
-      sketch.gistId !== null &&
-      sketch.thumbnailRevision !== null &&
-      thumbnailOrigin !== null
+      sketch.thumbnailRevision !== null && thumbnailOrigin !== null
         ? new URL(
-            thumbnailPath(sketch.gistId, sketch.thumbnailRevision),
+            thumbnailPath(sketch.id, sketch.thumbnailRevision),
             thumbnailOrigin
           ).href
         : null,
     // 静止画と同じく配信オリジンの絶対 URL。静止画が無ければ出さない — poster の無い
     // 動画は読み込むまで空の枠になる。
     motionUrl:
-      sketch.gistId !== null &&
-      sketch.thumbnailRevision !== null &&
-      sketch.motionThumbnail !== null
-        ? absolute(motionPath(sketch.gistId, sketch.motionThumbnail))
+      sketch.thumbnailRevision !== null && sketch.motionThumbnail !== null
+        ? absolute(motionPath(sketch.id, sketch.motionThumbnail))
         : null,
     live: showsLiveMark(sketch),
     frozen: sketch.gistDeletedAt !== null,

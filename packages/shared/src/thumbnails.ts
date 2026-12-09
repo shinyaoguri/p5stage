@@ -33,11 +33,14 @@ export const THUMBNAIL_ROUTE_PREFIX = "/t/";
 /**
  * サムネイルの配信パス。
  *
- * 鍵は作品ではなく **(gist, リビジョン)**。中身と同じ単位にすることで、
- * 書いた画像は二度と変わらず (ADR 0011 と同じ考え方)、無効化の仕組みが要らない。
+ * 鍵は **(作品, リビジョン)**。リビジョンまで含めることで、書いた画像は二度と
+ * 変わらず (ADR 0011 と同じ考え方)、無効化の仕組みが要らない。
+ *
+ * 作品の ID であって Gist の ID ではない。Gist は作者の記録の置き場で、閲覧者に
+ * その場所を渡さない (#445)。
  */
-export function thumbnailPath(gistId: string, revision: string): string {
-  return `${THUMBNAIL_ROUTE_PREFIX}${gistId}/${revision}.png`;
+export function thumbnailPath(sketchId: string, revision: string): string {
+  return `${THUMBNAIL_ROUTE_PREFIX}${sketchId}/${revision}.png`;
 }
 
 /** 縮小後の寸法。 */

@@ -2,12 +2,9 @@
  * 作品をフォークする (Phase 4-3 / #44 / ADR 0018)。
  *
  * 作品から作品を作る経路。D1 には**系譜を刻んだ新しい作品**ができ、GitHub 側では
- * 相手によって違うことをする — 他人の Gist なら fork API (`Forked from` が付き、
- * blob も共有される)、自分の Gist なら新規作成 (**自分の Gist は自分で fork
- * できない** — #44)。系譜の正本はこちら側で、GitHub のリンクはボーナス。
- *
- * 分岐は **Gist の持ち主**で取る。回避したい制約は GitHub 側のものであって、
- * D1 の所有ではない。
+ * 相手を問わず**新しい Gist を作る** (#445)。系譜の正本はこちら側 (ADR 0018)。
+ * fork API は使わない — 派生させた人の Gist に GitHub が元の Gist へのリンク
+ * (`Forked from`) を付け、閲覧者に他人の Gist の場所が渡るため。
  *
  * **GitHub に何かを作る前に、親の Gist を 1 回読む。** 検証もクォータの判定も
  * 手前で済ませ、断るときに利用者のアカウントへフォーク済みの Gist を残さない。
@@ -19,8 +16,7 @@
  * `{ license }` で選べ (省略可。本文そのものが無くてもよい)、選べる範囲の外なら GitHub に
  * 何かを作る前に 422 で断る。自分の作品からの派生は親との間では縛らない (権利者が同じ)
  * が、親自身が今変えられる範囲 (系譜をさかのぼった先の他人の作品からの縛り) は引き継ぐ。
- * 「自分の作品か」は **D1 の所有**で決める — 経路 (fork / copy) を分ける Gist の持ち主とは別の
- * 問いで、権利の話は p5stage 上の作者で決まる。できた Gist には `LICENSE` を書き、
+ * 「自分の作品か」は **D1 の所有**で決める — 権利の話は p5stage 上の作者で決まる。できた Gist には `LICENSE` を書き、
  * 元の作者・元作品・元のライセンスを残す。
  */
 
@@ -38,7 +34,6 @@ import {
   createGist,
   deleteGist,
   fetchGist,
-  forkGist,
   GistError,
   type GistContent,
 } from "../../../../lib/github/gist";
@@ -73,7 +68,6 @@ import {
 import {
   licenseFileParent,
   licenseSketchUrl,
-  writeGistLicense,
 } from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
 import type { Sketch } from "../../../../lib/sketches/sketch";
@@ -81,7 +75,6 @@ import {
   copyTags,
   createSketchFromGist,
   getLicenseBoundary,
-  getSketchByGistId,
   getSketchWithOwner,
 } from "../../../../lib/sketches/store";
 
@@ -203,7 +196,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
     throw error;
   }
 
-  const decision = planSketchFork(source, auth.session.user.id);
+  const decision = planSketchFork(source);
   if (decision.kind === "reject") {
     return fromRejection(decision.reason, decision.message);
   }
@@ -299,100 +292,43 @@ export const POST: APIRoute = async ({ params, request, url }) => {
           )
         );
 
-  // 複製で作る Gist は常に secret (#165)。作品の公開範囲は親に揃える (下)。
-  // fork 経路の Gist は GitHub が元に従わせる (元が公開なら公開) ので選べない。
+  // 作る Gist は常に secret (#165)。作品の公開範囲は親に揃える (下)。
   const isPublic = false;
 
   let content: GistContent;
   try {
-    if (decision.route === "copy") {
-      /*
-       * 自分の Gist は自分で fork できない (422) ので、新しい Gist を作る (#44)。
-       *
-       * 中身は**今読んだ親のもの**をそのまま送る。作成の応答は書き込みの形
-       * (`history` を持つ) なので、fork のように読み直す必要はない。
-       *
-       * `source.files` に親の `LICENSE` とタイトルファイルは入っていない
-       * (`parseGistContent` が外す)。子の分はここで足す。
-       */
-      const created = await createGist({
-        apiOrigin: githubOrigins().api,
-        token: auth.session.token,
-        files: buildGistFiles(source.files, {
-          title: parent.title,
-          license: licenseText,
-        }),
-        description: gistDescription(parent.title),
-        isPublic,
-      });
-      content = {
-        ...created,
-        files: source.files,
-        truncated: [],
-        description: gistDescription(parent.title),
-        ownerId: auth.session.user.id,
-        isPublic,
+    /*
+     * 相手を問わず新しい Gist を作る (#445)。fork API を使うと、派生させた人の Gist に
+     * GitHub が元の Gist へのリンク (`Forked from`) を付け、他人の Gist の場所が渡る。
+     * 自分の Gist は自分で fork できない (#44) ので、自分の作品からの派生は以前から
+     * この形だった。
+     *
+     * 中身は**今読んだ親のもの**をそのまま送る。作成の応答は書き込みの形
+     * (`history` を持つ) なので、読み直す必要はない。
+     *
+     * `source.files` に親の `LICENSE` とタイトルファイルは入っていない
+     * (`parseGistContent` が外す)。子の分はここで足す。
+     */
+    const created = await createGist({
+      apiOrigin: githubOrigins().api,
+      token: auth.session.token,
+      files: buildGistFiles(source.files, {
+        title: parent.title,
         license: licenseText,
-        titleFiles: [titleFileName(parent.title)],
-      };
-    } else {
-      const forkedGistId = await forkGist(
-        githubOrigins().api,
-        auth.session.token,
-        parent.gistId
-      );
-
-      // GitHub は同じ Gist の二度目の fork に、前にできた fork を返す。それが既に
-      // 作品になっていれば、利用者の目的は果たされている。その Gist はその作品の
-      // ものなので、`LICENSE` も書き換えず、失敗しても片付けない。
-      const existing = await getSketchByGistId(env.DB, forkedGistId);
-      if (existing !== null) {
-        if (existing.ownerId !== auth.session.user.id) {
-          return jsonError(
-            409,
-            "already_adopted",
-            "この Gist は既に別の作品として取り込まれています"
-          );
-        }
-        const current = await fetchGist(
-          githubOrigins().api,
-          auth.session.token,
-          forkedGistId
-        );
-        return await respond(existing, current, 200);
-      }
-
-      // 親のタイトルファイルも付いてくるが、子の作品名は親と同じ (下の
-      // `createSketchFromGist`) なので書き直さない。子を改名して保存すれば差し替わる。
-      //
-      // fork は親の Gist をファイルごと写すので、親の `LICENSE` も付いてくる。子の
-      // ライセンスで上書きする。未指定 (null) の子では書かない — 付いてきたのは
-      // 未指定の親の作者自身の `LICENSE` (取り込んだ Gist) だけで、コピーした中身の権利は
-      // その作者のものなので残す。
-      //
-      // 書けなかったときも**ここでは Gist を消さない。** GitHub は同じ Gist の二度目の
-      // fork に前の fork を返すので、これは利用者が以前から持っている fork かもしれない
-      // (p5stage の作品になっていないだけで、利用者が GitHub で手を入れていることもある)。
-      // 消さずに失敗を返せば、再試行で同じ fork が返り、既存の子が無いので `LICENSE` を
-      // 書き直して作品を作り直せる。
-      if (licenseText !== null) {
-        await writeGistLicense({
-          apiOrigin: githubOrigins().api,
-          token: auth.session.token,
-          gistId: forkedGistId,
-          content: licenseText,
-          title: parent.title,
-        });
-      }
-
-      // fork の応答は読み出しと同じ形ではない (中身も版も入らない) ので、
-      // できた Gist を改めて読む。`LICENSE` を書いた後に読むので、版はその後のもの。
-      content = await fetchGist(
-        githubOrigins().api,
-        auth.session.token,
-        forkedGistId
-      );
-    }
+      }),
+      description: gistDescription(parent.title),
+      isPublic,
+    });
+    content = {
+      ...created,
+      files: source.files,
+      truncated: [],
+      description: gistDescription(parent.title),
+      ownerId: auth.session.user.id,
+      isPublic,
+      license: licenseText,
+      titleFiles: [titleFileName(parent.title)],
+    };
   } catch (error) {
     if (error instanceof GistError) return fromGistError(error);
     throw error;
@@ -417,7 +353,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
         title: parent.title,
         description: parent.description,
         // **親に揃える** (#165)。公開範囲は Gist から切り離したので、できた Gist の
-        // 公開・secret に引きずられない。経路 (fork / 複製) で結果を変えない。
+        // 公開・secret に引きずられない。
         // 限定公開の親から公開の作品ができる (意図しない昇格) こともない。
         visibility: parent.visibility,
         license: decided.license,
@@ -429,13 +365,6 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       sketchId
     );
   } catch (error) {
-    // GitHub が同じ Gist を返した (再 fork) 場合、`gist_id` の UNIQUE で落ちる。
-    // 先にできている作品が自分のものなら、利用者の目的は果たされている。
-    const raced = await getSketchByGistId(env.DB, content.id);
-    if (raced !== null && raced.ownerId === auth.session.user.id) {
-      return await respond(raced, content, 200);
-    }
-
     // 誰からも辿れない Gist を利用者のアカウントに残さない (`createAndAttach` と
     // 同じ後始末)。片付けに失敗しても、伝えるべきは元の失敗の方。
     await discardGist(auth.session.token, content.id);

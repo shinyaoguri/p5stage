@@ -18,7 +18,7 @@ const GIST_ID = /^[0-9a-f]{16,64}$/i;
  * Gist の ID の形か。
  *
  * 外から来た値を GitHub や R2 のキーに使う前の足切り。取り込みの入口
- * (`parseGistRef`) と、サムネイルの配信 (`/t/<gistId>/...` — Phase 4-4) が同じ規則を見る。
+ * (`parseGistRef`) が使う。
  */
 export function isGistId(value: string): boolean {
   return GIST_ID.test(value);

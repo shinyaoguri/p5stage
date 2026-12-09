@@ -201,18 +201,6 @@ Astro.response.headers.set(
  */
 const frozen = sketch.gistDeletedAt !== null;
 
-// 過去の版を見ているなら、GitHub 側もその版を指す (Gist は `<id>/<sha>` で開ける)。
-// 消えた Gist へのリンクは出さない (辿っても 404 になるだけ)。
-const gistBaseUrl =
-  sketch.gistId === null || frozen
-    ? null
-    : `https://gist.github.com/${sketch.ownerLogin}/${sketch.gistId}`;
-const gistUrl =
-  gistBaseUrl === null
-    ? null
-    : gistBaseUrl +
-      (past !== null && past.kind === "ready" ? `/${past.revision}` : "");
-
 // 今画面に出ている版。閲覧側はこれを起点に「進んだかどうか」を見る (Phase 4-2)。
 const shownRevision =
   past !== null
@@ -271,18 +259,14 @@ const broadcasting = broadcastable && showsLiveMark(sketch);
  * 近似重複を並べない方針 (ADR 0016) なので、カードも作らない。
  *
  * 限定公開でも出す。「URL を知る人は見られる」ものを共有した先でカードが出るのは
- * 本来の用途で、画像の鍵は gist の ID とリビジョン SHA なので推測もできない
- * (ページ自体は今までどおり `noindex` / `private, no-store`)。
+ * 本来の用途で、画像の鍵は作品の ID とリビジョン SHA なので推測もできない
+ * (ページ自体は今までどおり `noindex` / `private, no-store`)。Gist の ID は
+ * 閲覧者に渡さない (#445)。
  */
 const thumbnailUrl =
-  past === null &&
-  sketch.gistId !== null &&
-  sketch.thumbnailRevision !== null &&
-  assetsOrigin !== null
-    ? new URL(
-        thumbnailPath(sketch.gistId, sketch.thumbnailRevision),
-        assetsOrigin
-      ).href
+  past === null && sketch.thumbnailRevision !== null && assetsOrigin !== null
+    ? new URL(thumbnailPath(sketch.id, sketch.thumbnailRevision), assetsOrigin)
+        .href
     : undefined;
 
 /** 中身が出せないときに、閲覧者へ見せる説明。 */
@@ -446,18 +430,13 @@ const notice = (() => {
             この HTML は共有キャッシュ越しに全員へ配られる。作者だと分かったときだけ
             JS が no-store の API から引いて埋める */}
           <span class="sketch-views" id="sketch-views" hidden></span>
-          {/* 版を行き来したら、JS が `data-gist-base` に `/<sha>` を足し直す (#399) */}
-          {gistUrl !== null && (
-            <a
-              id="sketch-gist"
-              href={gistUrl}
-              data-gist-base={gistBaseUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Gist
-            </a>
-          )}
+          {/* Gist へのリンクは**作者にだけ**出す (#445)。この HTML は共有キャッシュ越しに
+            全員へ配られるので、Gist の場所は書かない。作者だと分かったときだけ JS が
+            no-store の API から引いて `href` と `data-gist-base` を埋める。版を行き来
+            したら、JS が `data-gist-base` に `/<sha>` を足し直す (#399) */}
+          <a id="sketch-gist" target="_blank" rel="noopener noreferrer" hidden>
+            Gist
+          </a>
           {/* 外向きのライセンス (#289 / ADR 0044)。誰に対しても同じ値なので、共有
             キャッシュに載る HTML に書いてよい。`rel="license"` で機械にも読めるように
             する。未指定 (この仕組みより前の作品など) は控えめに言うだけで、リンクは

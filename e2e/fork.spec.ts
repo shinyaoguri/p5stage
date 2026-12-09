@@ -1,14 +1,14 @@
 /**
- * 他人の作品から派生させる (Phase 4-3 / #44 / ADR 0018)。画面では「派生」と呼び、
- * GitHub 側の操作は fork のまま (ADR 0041)。
+ * 他人の作品から派生させる (Phase 4-3 / #44 / ADR 0018)。画面では「派生」と呼ぶ
+ * (ADR 0041)。GitHub 側では相手を問わず新しい Gist を作り、fork API は使わない (#445)。
+ * 偽 GitHub は `/forks` に答えないので、呼べばこのテストが落ちる。
  *
- * ここでしか確かめられないのは 4 つ。**GitHub 側で別の Gist が立つこと**
- * (fork API を通った証拠)、**中身がそのまま複製されること**、**系譜が出ること**、
- * そして**限定公開の親の URL を漏らさないこと**。
+ * ここでしか確かめられないのは 4 つ。**GitHub 側で別の Gist が立つこと**、
+ * **中身がそのまま複製されること**、**系譜が出ること**、そして**限定公開の親の URL を
+ * 漏らさないこと**。
  *
  * 相手は種の作品 (`e2e/seed.sql`)。作者は 424242 / e2e-author で、ログインする
- * 偽利用者とは別人 — それが「自分の Gist は自分で fork できない」(#44) を
- * 踏まない条件になる。偽 GitHub 側にも同じ `gist_id` で実物が置いてある。
+ * 偽利用者とは別人。偽 GitHub 側にも同じ `gist_id` で実物が置いてある (親を読むため)。
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -34,11 +34,16 @@ const FOREIGN_ASSET_ID = "E2EForeignAst001";
 const PAST_REVISION = "e2e0000000000000000000000000000000000000";
 const WITH_HISTORY_ID = "E2EPublicSketch0";
 
-/** 作品ページが指している Gist。別の Gist が立ったかを見るのに使う。 */
-function gistHref(page: Page): Promise<string | null> {
-  return page
-    .locator(".sketch-meta a", { hasText: "Gist" })
-    .getAttribute("href");
+/**
+ * 作品ページが指している Gist。別の Gist が立ったかを見るのに使う。
+ *
+ * リンクは**作者にだけ**、セッションを引いた後に JS が差し込む (#445)。ここで開く
+ * 作品はどれもログインした本人のもの。
+ */
+async function gistHref(page: Page): Promise<string | null> {
+  const link = page.locator("#sketch-gist");
+  await expect(link).toHaveAttribute("href", /gist\.github\.com/);
+  return link.getAttribute("href");
 }
 
 /** セッションを引き終えるまで待つ。「まだ」と「出ない」は見た目が同じ。 */
@@ -86,7 +91,7 @@ test.describe("派生", () => {
       page.locator('.sketch-file[data-file="sketch.js"]')
     ).toContainText("E2E_SKETCH_MARKER");
 
-    // **別の Gist が立っている** = fork API を通った (元の Gist を指していない)。
+    // **別の Gist が立っている** (元の Gist を指していない)。
     expect(await gistHref(page)).not.toContain(FOREIGN_GIST_ID);
 
     // 系譜が出る。GitHub 側の `Forked from` ではなく D1 が正本 (#44)。
@@ -122,7 +127,7 @@ test.describe("派生", () => {
     );
     await expect(page.locator(".sketch-lineage a")).toHaveCount(0);
 
-    // 公開範囲は元を引き継ぐ (fork した Gist も secret になる — #44)。
+    // 公開範囲は元を引き継ぐ (作る Gist は常に secret — #165)。
     await expect(page.locator(".sketch-warning")).toContainText("限定公開");
   });
 
@@ -158,8 +163,8 @@ test.describe("派生", () => {
     const sourceGist = await gistHref(page);
 
     /*
-     * **自分の Gist は自分で fork できない** (#44) ので、GitHub 側の経路は copy に
-     * なる。それでも名前は同じ「派生」(ADR 0041)。id だけは経路を見分けるために分けてある。
+     * 名前は他人の作品と同じ「派生」(ADR 0041)。ボタンの id は、自分の作品か
+     * どうかで分けてある (#sketch-copy-button)。
      */
     await expect(page.locator("#sketch-fork-button")).toHaveCount(0);
     const copy = page.locator("#sketch-copy-button");
@@ -183,7 +188,7 @@ test.describe("派生", () => {
     await openEditor(page);
     await login(page);
 
-    // fork API は版を選べず、必ず最新から分かれる。見ているものと違う結果に
+    // 派生は必ず最新の版から分かれる。見ているものと違う結果に
     // なるので、過去の版を見ている人にはボタンを見せない。版はシークバーで
     // 行き来する (#399) ので、隠すのは CSS (`data-past`)。
     await page.goto(`/@${AUTHOR}/${WITH_HISTORY_ID}?rev=${PAST_REVISION}`);

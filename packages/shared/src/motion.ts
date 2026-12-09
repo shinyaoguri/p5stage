@@ -120,8 +120,8 @@ export function parseMotionRef(value: unknown): MotionRef | null {
 
 /**
  * 動くサムネイルの配信パス。静止画 (`thumbnailPath`) の兄弟で、鍵は同じ
- * **(gist, リビジョン)** — 書いた動画は二度と変わらず、無効化が要らない (ADR 0019)。
+ * **(作品, リビジョン)** — 書いた動画は二度と変わらず、無効化が要らない (ADR 0019 / #445)。
  */
-export function motionPath(gistId: string, ref: MotionRef): string {
-  return `${THUMBNAIL_ROUTE_PREFIX}${gistId}/${formatMotionRef(ref)}`;
+export function motionPath(sketchId: string, ref: MotionRef): string {
+  return `${THUMBNAIL_ROUTE_PREFIX}${sketchId}/${formatMotionRef(ref)}`;
 }

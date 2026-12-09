@@ -4,6 +4,10 @@
  * 取得はログイン不要 (閲覧に会員登録は要らない — 要件 3.4)。`unlisted` も ID を
  * 知っていれば読める。**「URL を知る人は誰でも見られる」がその公開範囲の定義**であって、
  * 隠されているのは ID だけ。
+ *
+ * ただし **Gist の ID と URL は作者本人にだけ返す** (#445 — `gist-exposure.ts`)。
+ * 作品ページは共有キャッシュに載るので Gist へのリンクを書かず、作者だと分かった後に
+ * ここから引いて差し込む。
  */
 
 import { env } from "cloudflare:workers";
@@ -17,6 +21,7 @@ import {
 } from "../../../lib/http/api";
 import { userPath } from "../../../lib/sketches/content";
 import { planSketchDeletion } from "../../../lib/sketches/deletion";
+import { sketchForViewer } from "../../../lib/sketches/gist-exposure";
 import { isSketchId } from "../../../lib/sketches/id";
 import { purgeSketchContent } from "../../../lib/sketches/purge";
 import {
@@ -32,6 +37,7 @@ import {
   updateSketch,
 } from "../../../lib/sketches/store";
 import { parseTags } from "../../../lib/sketches/tags";
+import { currentSession } from "../../../lib/session/context";
 
 export const prerender = false;
 
@@ -47,7 +53,7 @@ function hasKey(body: unknown, key: string): boolean {
   return typeof body === "object" && body !== null && key in body;
 }
 
-export const GET: APIRoute = async ({ params }) => {
+export const GET: APIRoute = async ({ params, request }) => {
   const id = params.id ?? "";
   // 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。
   if (!isSketchId(id)) return notFound();
@@ -59,11 +65,22 @@ export const GET: APIRoute = async ({ params }) => {
   // 今どのタグが付いているかを知るエンドポイントはここ。
   const tags = await listTagsForSketch(env.DB, id);
 
+  // 作者かどうかで形が変わる。セッションを確かめられなければ作者ではない側に倒す
+  // (Gist の場所を出さない側)。
+  let viewer = null;
+  try {
+    viewer = (await currentSession(request, Date.now()))?.user ?? null;
+  } catch (error) {
+    console.error("sketch: セッションを確かめられませんでした", error);
+  }
+  const view = sketchForViewer(sketch, viewer);
+
   return Response.json(
-    { sketch, tags },
+    { sketch: view.sketch, gistUrl: view.gistUrl, tags },
     {
       // 限定公開の URL が共有キャッシュに載ると、ID を知らない相手にも届きうる。
-      // このエンドポイントは公開範囲を見ずに答えるので、まとめて載せない。エッジに
+      // このエンドポイントは公開範囲を見ずに答え、作者かどうかで形も変わるので、
+      // まとめて載せない。エッジに
       // 載せるのは公開範囲を分かって描く作品ページの方 (ADR 0011)。
       headers: { "Cache-Control": "private, no-store" },
     }

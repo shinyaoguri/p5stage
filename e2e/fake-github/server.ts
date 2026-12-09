@@ -124,8 +124,7 @@ interface FakeGist {
    * 持ち主 (Phase 4-3)。
    *
    * ここまでは利用者 1 人しか出てこなかったので固定で足りていたが、フォークは
-   * **他人の Gist** を相手にする (自分のものは fork できない — #44)。持ち主を
-   * Gist 側に持たせないと、その状況を作れない。
+   * **他人の Gist** を読んで写す。持ち主を Gist 側に持たせないと、その状況を作れない。
    */
   readonly owner: { readonly id: number; readonly login: string };
 }
@@ -287,29 +286,6 @@ function gistBody(gist: FakeGist): unknown {
 }
 
 /**
- * fork の応答 (Phase 4-3)。**読み出しと同じ形にしない**。
- *
- * 本物の `POST /gists/{id}/forks` が返すのは base-gist 相当で、`history` も
- * `files[].content` も入らない。ここを GET と同じ本文にすると、**E2E は通るのに
- * 本番だけが落ちる**経路ができる (実装はここから ID だけを読み、中身と版は
- * 改めて GET で取り直す)。
- */
-function forkBody(gist: FakeGist): unknown {
-  const files: Record<string, unknown> = {};
-  for (const [name, content] of gist.files) {
-    files[name] = { filename: name, truncated: false, size: content.length };
-  }
-  return {
-    id: gist.id,
-    html_url: `https://gist.github.com/${gist.owner.login}/${gist.id}`,
-    description: gist.description,
-    public: gist.isPublic,
-    owner: gist.owner,
-    files,
-  };
-}
-
-/**
  * 資格を確かめる。
  *
  * 利用者のトークン (`Bearer`) と OAuth App の client credentials (`Basic`) の
@@ -324,7 +300,7 @@ function hasCredentials(req: IncomingMessage): boolean {
 
 /**
  * 利用者のトークンから、誰の要求かを決める。client credentials (`Basic`) や
- * 匿名は null — 利用者として Gist を作る・fork する立場にない。
+ * 匿名は null — 利用者として Gist を作る立場にない。
  */
 function requester(
   req: IncomingMessage
@@ -375,7 +351,7 @@ function handleGists(
     return true;
   }
 
-  // 作る・fork するのは利用者のトークンで来た人。client credentials で来ることは
+  // 作るのは利用者のトークンで来た人。client credentials で来ることは
   // 無いが、来たら今までどおり 1 人目の利用者として扱う。
   const owner = requester(req) ?? VIEWER;
 
@@ -391,39 +367,6 @@ function handleGists(
     applyFiles(gist, body.files);
     gists.set(gist.id, gist);
     json(res, 201, gistBody(gist), { ETag: etagOf(gist) });
-    return true;
-  }
-
-  const forkMatch = /^\/gists\/([^/]+)\/forks$/.exec(path);
-  if (forkMatch !== null && req.method === "POST") {
-    const source = gists.get(decodeURIComponent(forkMatch[1] ?? ""));
-    if (source === undefined) {
-      json(res, 404, { message: "Not Found" });
-      return true;
-    }
-
-    /*
-     * 本物と同じ断り方 (#44 の出発点)。
-     *
-     * 実装が **Gist の持ち主**で経路を分けている限りここへは来ない。
-     * **来ないことを守る**ための経路として置く。
-     */
-    if (source.owner.id === owner.id) {
-      json(res, 422, { message: "You cannot fork your own gist." });
-      return true;
-    }
-
-    const fork: FakeGist = {
-      id: nextGistId(),
-      description: source.description,
-      // 元が secret なら fork も secret (公開範囲の意図しない昇格は起きない — #44)。
-      isPublic: source.isPublic,
-      files: new Map(source.files),
-      version: nextVersion(),
-      owner: { id: owner.id, login: owner.login },
-    };
-    gists.set(fork.id, fork);
-    json(res, 201, forkBody(fork), { ETag: etagOf(fork) });
     return true;
   }
 
@@ -472,7 +415,8 @@ function handleGists(
  * 他人の Gist を 1 つ置く (Phase 4-3)。
  *
  * D1 と R2 の種 (`e2e/seed.sql` / `seed-content.json`) が持つ作品と `gist_id` で
- * 対応する。フォークは GitHub 側にも実物がないと fork API まで辿り着けない。
+ * 対応する。フォークは親の Gist を GitHub から読んで写すので、GitHub 側にも実物が要る。
+ * fork API は使わない (#445) ので、このサーバも `/forks` には答えない。
  *
  * **中身は R2 の種と同じファイルから読む。** 書き写すと、片方だけ直したときに
  * 「作品ページで見たものと、フォークで複製されるもの」が静かにずれる。
@@ -490,7 +434,7 @@ function seedForeignGists(): void {
       "../seed-content.json",
       AUTHOR,
     ],
-    // fork は元が secret なら secret になる。系譜の見せ方が変わる側。
+    // 限定公開の親。系譜の見せ方が変わる側。
     [
       FOREIGN_UNLISTED_GIST_ID,
       "E2E 他人の限定公開スケッチ",
@@ -519,9 +463,9 @@ function seedForeignGists(): void {
     const files = JSON.parse(
       readFileSync(new URL(content, import.meta.url), "utf8")
     ) as Record<string, string>;
-    // 公開の親の Gist には p5stage が書いた体の `LICENSE` を置く (#289)。fork は
-    // ファイルごと写すので、**子の Gist に親の `LICENSE` が残らない**こと (子の
-    // ライセンスで上書きされる) を確かめられる。R2 の種には置かない — 読み出しで
+    // 公開の親の Gist には p5stage が書いた体の `LICENSE` を置く (#289)。
+    // **子の Gist に親の `LICENSE` が残らない**こと (子のライセンスで書かれる) を
+    // 確かめられる。R2 の種には置かない — 読み出しで
     // 外れるファイルなので、配信のコピーに `LICENSE` は無いのが正しい姿。
     if (id === FOREIGN_GIST_ID) files.LICENSE = PARENT_LICENSE_MARKER;
 
@@ -564,7 +508,7 @@ function loadState(path: string): void {
   }
 }
 
-/** `--state` のファイルへ書く。Gist が変わる要求 (作る・fork・保存・削除) の後に呼ぶ。 */
+/** `--state` のファイルへ書く。Gist が変わる要求 (作る・保存・削除) の後に呼ぶ。 */
 function saveState(path: string): void {
   const state: SavedState = {
     sequence,

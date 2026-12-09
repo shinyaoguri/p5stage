@@ -115,7 +115,7 @@ export function planThumbnailGc(
   return { due, waiting };
 }
 
-/** R2 にある 1 つのオブジェクト (前置き `thumbs/<gistId>/` で一覧したもの)。 */
+/** R2 にある 1 つのオブジェクト (前置き `thumbs/<sketchId>/` で一覧したもの)。 */
 export interface StoredObject {
   readonly key: string;
   /** R2 に上がった時刻 (ミリ秒)。 */
@@ -124,7 +124,8 @@ export interface StoredObject {
 
 /** 1 作品の今の 1 枚 (種別ごと)。どちらも無ければ null。 */
 export interface CurrentThumbnails {
-  readonly gistId: string;
+  /** 作品の ID。サムネイルの鍵の主体 (#445)。 */
+  readonly sketchId: string;
   /** 今の静止画の版 (`sketches.thumbnail_revision`)。 */
   readonly thumbnailRevision: string | null;
   /** 今の動画の版 (`sketches.motion_thumbnail` — ADR 0042)。 */
@@ -139,7 +140,7 @@ export interface CurrentThumbnails {
  * 時刻」だから。混ぜると、動画が上がっただけで静止画が置き換わったことになり、
  * 撮れない版が続く作品の静止画 (今の 1 枚より新しい) を消しかねない。
  *
- * 読めない形のキー・別の Gist のキーは数えない。何か分からないものは消さない。
+ * 読めない形のキー・別の作品のキーは数えない。何か分からないものは消さない。
  */
 export function planSketchThumbnailGc(
   current: CurrentThumbnails,
@@ -154,13 +155,13 @@ export function planSketchThumbnailGc(
   for (const { key, uploadedAt } of stored) {
     const still = parseThumbnailKey(key);
     if (still !== null) {
-      if (still.gistId === current.gistId) {
+      if (still.sketchId === current.sketchId) {
         stills.push({ revision: still.revision, uploadedAt });
       }
       continue;
     }
     const motion = parseMotionKey(key);
-    if (motion === null || motion.gistId !== current.gistId) continue;
+    if (motion === null || motion.sketchId !== current.sketchId) continue;
     const { revision } = motion.ref;
     motions.push({ revision, uploadedAt });
     motionKeys.set(revision, [...(motionKeys.get(revision) ?? []), key]);
@@ -171,7 +172,7 @@ export function planSketchThumbnailGc(
   return {
     keys: [
       ...stillPlan.due.map((revision) =>
-        thumbnailKey(current.gistId, revision)
+        thumbnailKey(current.sketchId, revision)
       ),
       ...motionPlan.due.flatMap((revision) => motionKeys.get(revision) ?? []),
     ],

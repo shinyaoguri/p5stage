@@ -18,7 +18,7 @@ function sketch(overrides: Partial<SketchWithOwner> = {}): SketchWithOwner {
   return {
     id: "AbCdEfGhIjKlMnOp",
     ownerId: 1,
-    gistId: "abc123",
+    gistId: "abc123abc123abc123abc123abc123ab",
     title: "波紋",
     description: "",
     visibility: "public",
@@ -58,7 +58,10 @@ describe("toSketchCards", () => {
       updatedAt: NOW,
     });
     // `/t/` は配信ホストからしか出ない (ADR 0014) ので、相対 URL では届かない。
-    expect(card?.thumbnailUrl).toBe(`${ORIGIN}/t/abc123/${REVISION}.png`);
+    // 鍵は作品の ID (#445)。
+    expect(card?.thumbnailUrl).toBe(
+      `${ORIGIN}/t/AbCdEfGhIjKlMnOp/${REVISION}.png`
+    );
   });
 
   it("撮れていない作品はサムネイルを諦める", () => {
@@ -67,12 +70,16 @@ describe("toSketchCards", () => {
     expect(card?.thumbnailUrl).toBeNull();
   });
 
-  it("Gist から切り離された作品はサムネイルを諦める", () => {
-    // R2 のキーは gist_id を含む。切り離しは thumbnail_revision も NULL へ戻すが、
-    // 片方だけ残っていても壊れた URL を組まない。
-    const [card] = toSketchCards([sketch({ gistId: null })], ORIGIN);
+  it("カードのどこにも Gist の ID を出さない (#445)", () => {
+    const [card] = toSketchCards(
+      [sketch({ motionThumbnail: { revision: REVISION, mime: "video/mp4" } })],
+      ORIGIN
+    );
 
-    expect(card?.thumbnailUrl).toBeNull();
+    expect(card?.motionUrl).not.toBeNull();
+    expect(JSON.stringify(card)).not.toContain(
+      "abc123abc123abc123abc123abc123ab"
+    );
   });
 
   it("ライブでない作品には印を付けない", () => {
@@ -150,7 +157,7 @@ describe("toSketchCards", () => {
         ORIGIN
       );
 
-      expect(card?.motionUrl).toBe(`${ORIGIN}/t/abc123/${OLDER}.mp4`);
+      expect(card?.motionUrl).toBe(`${ORIGIN}/t/AbCdEfGhIjKlMnOp/${OLDER}.mp4`);
     });
 
     it("動画のあるカードはホバー再生しない", () => {

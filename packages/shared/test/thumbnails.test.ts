@@ -53,7 +53,7 @@ describe("thumbnailSize", () => {
 });
 
 describe("thumbnailPath", () => {
-  it("鍵は (gist, リビジョン) の組", () => {
+  it("鍵は (作品, リビジョン) の組", () => {
     expect(thumbnailPath("abc123", "def456")).toBe("/t/abc123/def456.png");
   });
 });

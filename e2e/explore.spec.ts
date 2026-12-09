@@ -63,9 +63,7 @@ test.describe("フィード (/explore)", () => {
     // `/t/` は配信ホストからしか出ない (ADR 0014) ので、src は絶対 URL になる。
     await expect(thumb).toHaveAttribute(
       "src",
-      new RegExp(
-        `^http.+/t/e2e10000000000000000000000000001/${SEED_REVISION}\\.png$`
-      )
+      new RegExp(`^http.+/t/${PUBLIC_ID}/${SEED_REVISION}\\.png$`)
     );
     // 属性が正しいだけでなく、実際に画像が返って描画されること (種は 1x1 の PNG)。
     await expect

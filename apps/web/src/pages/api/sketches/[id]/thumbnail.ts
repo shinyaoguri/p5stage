@@ -90,7 +90,7 @@ export const POST: APIRoute = async ({ request, params, url }) => {
   }
 
   // R2 が先。台帳だけ進むと、指している画像が無い状態 (壊れた og:image) になる。
-  await putThumbnail(env.CONTENT, plan.gistId, plan.revision, bytes);
+  await putThumbnail(env.CONTENT, plan.sketchId, plan.revision, bytes);
   const recorded = await setThumbnailRevision(
     env.DB,
     sketch.id,

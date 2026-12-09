@@ -641,10 +641,9 @@ test.describe("Gist が GitHub 側で消えた作品 (ADR 0026)", () => {
       await expect(viewerPage.locator(".sketch-code")).not.toContainText(
         "NEVER_SAVED"
       );
-      // 消えた Gist へのリンクは出さない (辿っても 404 になるだけ)。
-      await expect(
-        viewerPage.locator(".sketch-meta a", { hasText: "Gist" })
-      ).toHaveCount(0);
+      // Gist へのリンクは閲覧者には出さない (#445)。作者にも、消えた Gist へは
+      // 出さない (辿っても 404 になるだけ — 下で作者として開いて見る)。
+      await expect(viewerPage.locator("#sketch-gist")).toBeHidden();
 
       // 過去の版も開ける (履歴は残す約束)。版はシークバーで行き来する (#399)。
       await viewerPage.locator(".sketch-scrub-range").focus();
@@ -666,6 +665,8 @@ test.describe("Gist が GitHub 側で消えた作品 (ADR 0026)", () => {
     await expect(page.locator("#sketch-copy-button")).toHaveCount(0);
     // 凍結した作品は作者が消せる (#165)。
     await expect(page.locator("#sketch-delete-button")).toBeVisible();
+    // 消えた Gist へのリンクは作者にも出さない (辿っても 404 になるだけ)。
+    await expect(page.locator("#sketch-gist")).toBeHidden();
   });
 
   test("凍結した作品をエディタから消すと、作品ページも過去の版も開けなくなる", async ({
