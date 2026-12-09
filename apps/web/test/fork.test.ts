@@ -61,19 +61,23 @@ describe("planSketchFork", () => {
   });
 
   it("スケッチとして成り立たない構成は断る", () => {
-    const decision = planSketchFork(source({ files: { "sketch.js": "// hi" } }));
+    const decision = planSketchFork(
+      source({ files: { "sketch.js": "// hi" } })
+    );
 
     expect(decision).toMatchObject({ kind: "reject", reason: "invalid_files" });
   });
 
   it("読めない assets.json は断る", () => {
-    const decision = planSketchFork(source({
+    const decision = planSketchFork(
+      source({
         files: {
           "index.html": "<!doctype html>",
           "sketch.js": "// hi",
           "assets.json": "{ 壊れている",
         },
-      }));
+      })
+    );
 
     expect(decision).toMatchObject({
       kind: "reject",
@@ -82,13 +86,15 @@ describe("planSketchFork", () => {
   });
 
   it("参照している実体を、所有を確かめる相手として出す", () => {
-    const decision = planSketchFork(source({
+    const decision = planSketchFork(
+      source({
         files: {
           "index.html": "<!doctype html>",
           "sketch.js": "// hi",
           "assets.json": manifest({ "cat.png": DIGEST }),
         },
-      }));
+      })
+    );
 
     // ここは D1 に触らないので、計上できるかの判断は呼び出し側に渡す。
     expect(decision).toMatchObject({ kind: "accept", digests: [DIGEST] });

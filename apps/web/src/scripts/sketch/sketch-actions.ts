@@ -25,6 +25,7 @@ import {
 } from "./delete-sketch";
 import type { ForkDialog } from "./fork-dialog";
 import { createForkDialog } from "./fork-flow";
+import { showGistLink } from "./gist-link";
 import { LikeButton } from "./like-button";
 import { showViewCount } from "./view-count";
 
@@ -93,6 +94,11 @@ export class SketchActions {
       // 作者だと分かってから引く。待たない — ほかの操作の出現を遅らせない。
       const views = document.getElementById("sketch-views");
       if (own && views !== null) void showViewCount(views, this.#sketchId);
+      // Gist へのリンクも作者にだけ (#445)。HTML には場所が無く、ここで引く。待たない。
+      const gist = document.getElementById("sketch-gist");
+      if (own && gist instanceof HTMLAnchorElement) {
+        void showGistLink(gist, this.#sketchId);
+      }
       // いいねは作者以外にだけ押せる (ADR 0033 の決定 1)。セッションを引き直さないよう
       // ここで引いた viewer を使い回す。待たない — ほかの操作の出現を遅らせない。
       const like = document.getElementById("sketch-like");
@@ -103,7 +109,7 @@ export class SketchActions {
        * 凍結した作品では出さない。続きを作らない決まりで、複製の元の Gist も無い。
        *
        * 過去の版を見ているときも見せない。派生は版を選べず、**必ず最新から**分かれる
-       * (fork API の制約に合わせて複製の側も揃えてある — #44)。過去の版を見ている
+       * (親の Gist の今の中身を読んで写す)。過去の版を見ている
        * 人に見せると、押した結果が見ているものと違うことになる。版はシークバーで
        * 行き来する (#399) ので、ここでは置くだけにして、隠すのは CSS が
        * `data-past` を見て行う (styles/sketch-view.css)。
