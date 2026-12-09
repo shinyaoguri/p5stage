@@ -76,15 +76,18 @@ const year = new Date().getFullYear();
 </footer>
 
 <style>
-  /* 境界線と縦線はヘッダーと同じ調子に揃える (上下で同じ枠に見せる)。 */
+  /* 境界線と縦線はヘッダーと同じ調子に揃える (上下で同じ枠に見せる)。
+     線は区画の中の区切りの細い線 (ADR 0067)。 */
   .site-footer {
-    border-top: 1px solid color-mix(in srgb, var(--muted) 18%, transparent);
+    border-top: var(--stroke-rule) solid var(--rule);
     color: var(--muted);
     font-size: 0.75rem;
     line-height: 1.5;
   }
 
-  /* GitHub のフッターと同じく、左に名前と著作権表記、続けてリンクを 1 段に並べる。 */
+  /* GitHub のフッターと同じく、左に名前と著作権表記、続けてリンクを 1 段に並べる。
+     狭い画面でも中央には寄せず、左揃えのまま折り返す (#473)。ヘッダーのロゴと
+     同じ縦の線に名前が並ぶ。 */
   .site-footer-inner {
     display: flex;
     flex-wrap: wrap;
@@ -137,17 +140,5 @@ const year = new Date().getFullYear();
   .site-footer .site-footer-logo:focus-visible {
     color: var(--accent);
     text-decoration: none;
-  }
-
-  /* 狭い画面では名前の段とリンクの段に分け、どちらも中央に寄せる。 */
-  @media (width < 48rem) {
-    .site-footer-inner {
-      flex-direction: column;
-      gap: 0.75rem;
-    }
-
-    .site-footer-nav ul {
-      justify-content: center;
-    }
   }
 </style>

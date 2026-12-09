@@ -100,7 +100,9 @@ test.describe("サイト共通のフッター", () => {
     expect(offset).toBeLessThan(4);
   });
 
-  test("狭い画面では段に分け、横にはみ出さない", async ({ page }) => {
+  test("狭い画面では左揃えのまま折り返し、横にはみ出さない", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/explore");
 
@@ -110,6 +112,16 @@ test.describe("サイト共通のフッター", () => {
         () => document.documentElement.scrollWidth - window.innerWidth
       )
     ).toBeLessThanOrEqual(0);
+    // 中央には寄せず、ヘッダーのロゴと同じ縦の線に名前が並ぶ (#473)。
+    const left = await page.evaluate(() => {
+      const x = (selector: string): number => {
+        const element = document.querySelector(selector);
+        if (element === null) throw new Error(`${selector} が見つかりません`);
+        return Math.round(element.getBoundingClientRect().left);
+      };
+      return { header: x(".site-logo"), footer: x(".site-footer-logo") };
+    });
+    expect(left.footer).toBe(left.header);
   });
 });
 
