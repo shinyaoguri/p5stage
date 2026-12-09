@@ -14,8 +14,7 @@
  * 描く** (scripts/ui/dialog-frame.ts。十字と同じ座標で描き、開くたびに「十字 → 線 → 中身」で
  * 現れる)。ダイアログ本体は箱の大きさと置き場所だけを持ち、`border` / `background` を付けない。
  *
- * **ダイアログは常に暗い** (`color-scheme: dark` でトークンの暗い側を引く)。エディタの上でもサイトの
- * 明るいページの上でも、同じ暗いパネルで問う。
+ * サイトは墨の暗い面に固定している (ADR 0067) ので、ダイアログもトークンをそのまま引く。
  */
 .app-dialog {
   max-width: min(32rem, calc(100vw - 2rem));
@@ -28,7 +27,6 @@
   border-radius: 0;
   background: transparent;
   color: var(--fg);
-  color-scheme: dark;
   font-size: 0.875rem;
   /* 操作列は等幅 (`--ui-font-family`) だが、ここは日本語の説明を読ませるパネル
      なので本文の書体に戻す。ダイアログは操作列の子孫にいるので、明示しないと
@@ -47,7 +45,6 @@
 
 /* 背後の幕。ダイアログの暗い地を透かして敷く (影ではなく、後ろを沈めるだけ)。 */
 .app-dialog::backdrop {
-  color-scheme: dark;
   background: color-mix(in srgb, var(--bg) 72%, transparent);
 }
 
@@ -119,7 +116,7 @@
 
 /*
  * 問いの答えのボタン。主でないものは墨の枠、決めるもの (`.app-dialog-proceed`) は
- * ティールの塗り (ADR 0064 決定 3 の「主な操作」)。暗い面なので `--glow` で光る。
+ * ティールの塗り (ADR 0064 決定 3 の「主な操作」)。光らせない (ADR 0067 決定 3)。
  * ボタンの共通部品 (#414) ができたら、そちらのクラスへ寄せる。
  */
 .app-dialog-actions button {
@@ -148,7 +145,6 @@
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 700;
-  box-shadow: var(--glow);
 }
 
 .app-dialog-actions .app-dialog-proceed:hover {

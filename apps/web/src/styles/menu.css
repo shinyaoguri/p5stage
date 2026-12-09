@@ -10,8 +10,7 @@
  *
  * 見た目は ADR 0064: 地 `--bg` に 1.5px の墨の枠、角は 0、影も半透明も blur も使わない。
  * **枠と地は SVG が描く** (scripts/ui/frame.ts。十字と同じ座標で描くため)。ここで
- * `border` / `background` を付けると二重になる。明暗は置き場の `color-scheme` に従う
- * (エディタは `<html data-scheme="dark">` で暗い側、サイトのヘッダーは端末の明暗)。
+ * `border` / `background` を付けると二重になる。
  */
 
 /* パネルはボタンから浮かせる (`position: absolute` の基準)。開閉のたびに操作列の

@@ -12,8 +12,8 @@
  *
  * 並びは上から、ヒーロー → ライブ中 → 新着 → タグから → できること。
  *
- * - **ヒーロー**は全幅の暗い面 (墨の反転) で、運営の見本を面いっぱいに動かし、その上に
- *   見出しとボタンを載せる (ADR 0066)
+ * - **ヒーロー**は 2 カラム。左に見出しとボタン、右に枠で囲んだ見本 (実行中のコードと
+ *   動いている面) を置く。作品の上に文字を重ねない (ADR 0067 決定 6)
  * - 棚は作品をぎっしり並べる (`SketchGrid` の `shelf`)。数字は強調せず、件数や時刻は
  *   見出しの横の小さな等幅の値にとどめる
  * - **作品の少ない棚は出さない** (ライブ中は 0 件、タグは数件未満)。空の棚で
@@ -111,35 +111,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
   canonical={canonicalUrl}
 >
   <main>
-    <section class="hero" aria-labelledby="hero-heading" data-scheme="dark">
-      {/* 見本は眺めるもの。操作も読み上げも受けない (`inert`) — 中の iframe に
-          フォーカスが入ったり、スマホで面の上をなぞったときにページが送れなく
-          なったりしないようにする。意味は見出しと説明が持つ */}
-      <div
-        class="hero-stage"
-        id="hero-stage"
-        data-preview-origin={previewOrigin}
-        inert
-      >
-        <div class="hero-source">
-          <p class="hero-file">{HERO_SKETCH_FILE}</p>
-          {/* エディタと同じく、コードをスケッチの上に重ねる。実行に回るのと同じ
-              文字列をそのまま載せる (set:text は値をエスケープする) */}
-          <pre class="hero-code" set:text={HERO_SKETCH_CODE} />
-        </div>
-      </div>
-
-      {/* キャンバスの原点と寸法 (ADR 0064 決定 5)。寸法は動いている面を測って出す
-          (下のスクリプト)。JS が無ければ寸法は空のまま */}
-      <p class="hero-origin" aria-hidden="true">
-        0,0
-      </p>
-      <p class="hero-size" aria-hidden="true" data-hero-size></p>
-      {/* 動いたときだけ出す。JS が無い・実行環境に届かないときに嘘を言わない */}
-      <p class="hero-caption">
-        重ねてあるコードが、この面で実際に動いています。
-      </p>
-
+    <section class="hero" aria-labelledby="hero-heading">
       <div class="hero-copy">
         <p class="hero-eyebrow">p5.js スケッチの開発・共有プラットフォーム</p>
         {/* 句ごとに折り返す。日本語は語の途中で折れると読みにくい */}
@@ -162,6 +134,38 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
           </a>
         </div>
         <p class="hero-note">書いて動かすだけなら、ログインは要りません。</p>
+      </div>
+
+      {/* 見本の枠。左の欄に実行するコード、右の面でそれが動く (エディタと同じ並び)。
+          枠の四隅だけに十字を打つ — 実行している面の印 (ADR 0067 決定 4) */}
+      <div class="hero-frame">
+        <p class="hero-bar" aria-hidden="true">
+          <span class="hero-file">{HERO_SKETCH_FILE}</span>
+          {/* 面の寸法 (ADR 0064 決定 5)。動いている面を測って出す (下のスクリプト)。
+              JS が無ければ空のまま */}
+          <span class="hero-size" data-hero-size></span>
+        </p>
+        <div class="hero-body">
+          <div class="hero-source">
+            {/* 実行に回るのと同じ文字列をそのまま載せる (set:text は値をエスケープする) */}
+            <pre class="hero-code" set:text={HERO_SKETCH_CODE} />
+          </div>
+          {/* 見本は眺めるもの。操作も読み上げも受けない (`inert`) — 中の iframe に
+              フォーカスが入ったり、スマホで面の上をなぞったときにページが送れなく
+              なったりしないようにする。意味は見出しと説明が持つ */}
+          <div
+            class="hero-stage"
+            id="hero-stage"
+            data-preview-origin={previewOrigin}
+            inert
+          ></div>
+          {/* 動いたときだけ出す。JS が無い・実行環境に届かないときに嘘を言わない */}
+          <p class="hero-caption">このコードが、この面で実際に動いています</p>
+        </div>
+        <span class="hero-cross hero-cross-tl" aria-hidden="true"></span>
+        <span class="hero-cross hero-cross-tr" aria-hidden="true"></span>
+        <span class="hero-cross hero-cross-bl" aria-hidden="true"></span>
+        <span class="hero-cross hero-cross-br" aria-hidden="true"></span>
       </div>
     </section>
 
@@ -274,38 +278,129 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 <style>
   /* ---- ヒーロー ---- */
 
-  /* 全幅の暗い面 (墨の反転 — ADR 0066)。端末の明暗に追従せず、暗い側のトークンを引く
-     (スケッチ自身が暗い背景を塗る)。中の文字とボタンも暗い側の色になる。
-     暗い側にするのは `data-scheme="dark"` の属性で、CSS の `color-scheme` ではない —
-     本番ビルドではトークンをこの要素で宣言し直さないと切り替わらない (styles/tokens.css)。 */
+  /* 2 カラム (ADR 0067 決定 6)。本文 (.home) と同じ幅と縦線にそろえる。
+     狭い画面では見出しの下に見本を回す。 */
   .hero {
-    position: relative;
     display: grid;
-    grid-template-rows: 1fr auto;
-    min-height: clamp(30rem, 72vh, 46rem);
-    overflow: hidden;
-    background: var(--bg);
-    color: var(--fg);
-    /* 見出しや説明を作品の上で読ませるための影。ADR 0064 の「影は使わない」の
-       **意図した例外**で、浮かせるためではない (styles/editor-overlay.css と同じレシピ)。
-       子へ継がせて、面の上の文字すべてに 1 か所で効かせる。 */
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- 作品の色の上で文字を読ませる影 (ADR 0066) */
-    text-shadow: 0 0 6px var(--bg);
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: calc(var(--unit) * 6);
+    align-items: center;
+    box-sizing: border-box;
+    max-width: calc(72rem + var(--page-gutter) * 2);
+    margin: 0 auto;
+    padding: calc(var(--unit) * 8) var(--page-gutter) calc(var(--unit) * 6);
   }
 
-  /* 見本の面。ヒーロー全体に敷く。動く前と JS が無いときは、点の下地の上にコードだけが
-     見える。実行面は枠の無い箱なので線を付けない (ADR 0064 追記「枠と十字の描き方」)。 */
-  .hero-stage {
+  @media (width < 60rem) {
+    .hero {
+      grid-template-columns: minmax(0, 1fr);
+      gap: calc(var(--unit) * 5);
+      padding-top: calc(var(--unit) * 5);
+    }
+  }
+
+  /* ラベルの扱い。主色は操作・リンク・選択中だけに使う (ADR 0067 決定 2) ので塗らない。 */
+  .hero-eyebrow {
+    margin: 0 0 calc(var(--unit) * 1.5);
+    color: var(--muted);
+    font-size: var(--text-label);
+    font-weight: 600;
+  }
+
+  h1 {
+    margin: 0 0 calc(var(--unit) * 2.5);
+    font-size: clamp(2.25rem, 4.2vw, 3.25rem);
+    line-height: 1.12;
+    letter-spacing: -0.015em;
+  }
+
+  h1 span {
+    display: inline-block;
+  }
+
+  .hero-lead {
+    max-width: 30em;
+    margin: 0 0 calc(var(--unit) * 3.5);
+    color: var(--fg);
+    font-size: var(--text-body);
+    line-height: 1.8;
+  }
+
+  .hero-note {
+    margin: calc(var(--unit) * 2) 0 0;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  /* ボタンの形は共通部品 (styles/button.css) が持つ。ここは並べるだけ。 */
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) * 1.5);
+  }
+
+  /* 見本の枠。地は面 (`--surface`) で、線は `--rule`。十字の基準にする。 */
+  .hero-frame {
+    position: relative;
+    border: var(--stroke-rule) solid var(--rule);
+    background: var(--surface);
+  }
+
+  /* 枠の上の帯。ファイル名と面の寸法を等幅の小さな値で並べる (ADR 0064 決定 6)。 */
+  .hero-bar {
+    display: flex;
+    gap: calc(var(--unit) * 2);
+    align-items: center;
+    min-height: calc(var(--unit) * 4);
+    margin: 0;
+    padding: 0 calc(var(--unit) * 1.5);
+    border-bottom: var(--stroke-rule) solid var(--rule);
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+  }
+
+  .hero-file {
+    color: var(--fg);
+  }
+
+  .hero-size {
+    margin-left: auto;
+  }
+
+  /* 枠の中: 左にコード、右に動く面。下の帯に「動いています」を出す。 */
+  .hero-body {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-rows: auto auto;
+  }
+
+  .hero-source {
+    position: relative;
+    overflow: hidden;
+    padding: calc(var(--unit) * 1.5);
+    border-right: var(--stroke-rule) solid var(--rule);
+  }
+
+  /* 面の高さに収まらない分は下へ薄れて消える (マスクは不透明度だけを見るので、色は
+     何でもよい — 直書きを避けて `--fg` を使う)。 */
+  .hero-code {
     position: absolute;
-    inset: 0;
-    background:
-      radial-gradient(
-          circle at 1px 1px,
-          color-mix(in srgb, var(--fg) 12%, transparent) 1px,
-          transparent 0
-        )
-        0 0 / 16px 16px,
-      var(--bg);
+    inset: calc(var(--unit) * 1.5);
+    margin: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    font-size: 0.6875rem;
+    line-height: 1.7;
+    tab-size: 2;
+    mask-image: linear-gradient(var(--fg) 75%, transparent 98%);
+  }
+
+  /* 動く面。見本は `windowWidth × windowHeight` (= この箱の大きさ) で描く。 */
+  .hero-stage {
+    position: relative;
+    aspect-ratio: 4 / 3;
   }
 
   .hero-stage :global(.preview-frame) {
@@ -316,182 +411,94 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     border: none;
     /* 実行環境の文書は color-scheme を持たない (= light)。埋め込む要素の明暗が文書と
        食い違うと、ブラウザは iframe の後ろを不透明に塗る (CSS Color Adjust)。
-       上の `color-scheme: dark` を iframe にまで継がせない。 */
+       サイトの `color-scheme: dark` を iframe にまで継がせない。 */
     color-scheme: light;
   }
 
-  /* ヒーローの中の段組み。本文 (.home) と同じ縦線にそろえる。 */
-  .hero-copy,
-  .hero-origin,
-  .hero-size,
-  .hero-caption {
-    position: relative;
-    z-index: 1;
-  }
+  @media (width < 36rem) {
+    .hero-body {
+      grid-template-columns: minmax(0, 1fr);
+    }
 
-  /* 重ねたコード。面の右側に置き、見出しと重ならないようにする。透過エディタの
-     見え方を真似る (影は .hero から継ぐ)。枠より長い分は下へ薄れて消える
-     (マスクは不透明度だけを見るので、色は何でもよい — 直書きを避けて `--fg` を使う)。 */
-  .hero-source {
-    position: absolute;
-    z-index: 1;
-    top: calc(var(--unit) * 5);
-    right: max(
-      var(--page-gutter),
-      calc((100% - 72rem) / 2 + var(--page-gutter))
-    );
-    bottom: 0;
-    width: var(--hero-source-width);
-    mask-image: linear-gradient(var(--fg) 60%, transparent 96%);
-  }
-
-  .hero {
-    --hero-source-width: min(30rem, 38%);
-  }
-
-  @media (width < 54rem) {
     .hero-source {
       display: none;
     }
   }
 
-  /* ファイルタブに見立てた札。 */
-  .hero-file {
-    display: inline-block;
-    margin: 0 0 var(--unit);
-    padding: 0 0.125rem 0.125rem;
-    border-bottom: 2px solid var(--accent);
-    color: color-mix(in srgb, var(--fg) 90%, transparent);
-    font-family: var(--code-font-family);
-    font-size: 0.75rem;
-    line-height: 1.5;
-  }
-
-  .hero-code {
-    margin: 0;
-    overflow: hidden;
-    color: color-mix(in srgb, var(--fg) 75%, transparent);
-    font-family: var(--code-font-family);
-    font-size: 0.75rem;
-    line-height: 1.6;
-    tab-size: 2;
-  }
-
-  /* 原点・寸法・説明は等幅の小さな値 (決定 6)。四隅に寄せる。 */
-  .hero-origin,
-  .hero-size,
+  /* 動いているときの帯。実行中の印は主色の四角 (エディタの実行の状態と同じ扱い)。 */
   .hero-caption {
-    position: absolute;
+    display: flex;
+    grid-column: 1 / -1;
+    gap: var(--unit);
+    align-items: center;
     margin: 0;
+    padding: calc(var(--unit) * 0.75) calc(var(--unit) * 1.5);
+    border-top: var(--stroke-rule) solid var(--rule);
     color: var(--muted);
-    font-family: var(--code-font-family);
     font-size: var(--text-label);
-  }
-
-  /* 小さな文字は、作品の明るい粒の上では影だけでは読めない。面の地を敷いて、
-     地と文字を反転させた札にする (ADR 0064 の方向 — 地と文字の反転)。 */
-  .hero-origin,
-  .hero-size,
-  .hero-caption,
-  .hero-eyebrow,
-  .hero-lead,
-  .hero-note {
-    width: fit-content;
-    padding: 0.125em 0.375em;
-    background: var(--bg);
-  }
-
-  .hero-origin {
-    top: var(--unit);
-    left: var(--page-gutter);
-  }
-
-  .hero-size {
-    right: var(--page-gutter);
-    bottom: var(--unit);
-  }
-
-  .hero-caption {
-    top: var(--unit);
-    right: var(--page-gutter);
     visibility: hidden;
   }
 
-  /* 1 度でも画面に出たら (止めた後も) 説明を出す。 */
+  .hero-caption::before {
+    flex: none;
+    width: 0.4375rem;
+    height: 0.4375rem;
+    background: var(--accent);
+    content: "";
+  }
+
+  /* 1 度でも画面に出たら (止めた後も) 出す。 */
   .hero-stage[data-state] ~ .hero-caption {
     visibility: visible;
   }
 
-  .hero-copy {
-    grid-row: 2;
-    box-sizing: border-box;
-    width: 100%;
-    max-width: calc(72rem + var(--page-gutter) * 2);
-    margin: 0 auto;
-    padding: calc(var(--unit) * 4) var(--page-gutter) calc(var(--unit) * 6);
+  /* 枠の四隅の十字 (ADR 0064 決定 5)。線は `--stroke-rule` の 2 本を擬似要素で引く。 */
+  .hero-cross {
+    position: absolute;
+    width: var(--cross);
+    height: var(--cross);
+    pointer-events: none;
   }
 
-  /* 見出しと説明は、コードの欄の左に収める。コードの欄の幅と右端は本文の縦線から
-     測っているので、同じ値を右の余白に取れば重ならない (どちらの % もヒーローの幅を見る)。
-     上の `padding` の一括指定より後に置く。 */
-  @media (width >= 54rem) {
-    .hero-copy {
-      padding-right: calc(var(--hero-source-width) + var(--page-gutter) * 2);
-    }
-  }
-
-  /* ラベルの扱い。ティールは 5 つの用途 (ADR 0064 決定 3) にだけ使うので塗らない。 */
-  .hero-eyebrow {
-    margin: 0 0 var(--unit);
-    color: var(--muted);
-    font-size: var(--text-label);
-    font-weight: 600;
-  }
-
-  /* 大小の対比を極端に取る (決定 6)。 */
-  h1 {
-    margin: 0 0 calc(var(--unit) * 2);
-    font-size: clamp(2.5rem, 5.5vw, 4.5rem);
-    line-height: 1.08;
-    letter-spacing: -0.02em;
-  }
-
-  h1 span {
-    display: inline-block;
-  }
-
-  .hero-lead {
-    max-width: 34em;
-    margin: 0 0 calc(var(--unit) * 3);
-    font-size: var(--text-body);
-  }
-
-  .hero-note {
-    margin: calc(var(--unit) * 1.5) 0 0;
-    color: var(--muted);
-    font-size: 0.8125rem;
-  }
-
-  /* ボタンの形は共通部品 (styles/button.css) が持つ。ここは並べるだけ。
-     ボタンの中の文字には、面の上の文字の影を継がせない (主ボタンは発光を持つ)。 */
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: calc(var(--unit) * 1.5);
-  }
-
-  .actions .button {
-    text-shadow: none;
-  }
-
-  /* 枠を持たない副ボタンは、作品の上で地が透けると読めない。面の地を敷く。 */
-  .actions .button:not(.button-primary) {
-    background: var(--bg);
-  }
-
-  .actions .button:not(.button-primary):hover {
+  .hero-cross::before,
+  .hero-cross::after {
+    position: absolute;
     background: var(--fg);
-    color: var(--bg);
+    content: "";
+  }
+
+  .hero-cross::before {
+    top: 0;
+    left: calc(50% - 0.5px);
+    width: 1px;
+    height: 100%;
+  }
+
+  .hero-cross::after {
+    top: calc(50% - 0.5px);
+    left: 0;
+    width: 100%;
+    height: 1px;
+  }
+
+  .hero-cross-tl,
+  .hero-cross-tr {
+    top: calc(var(--cross) / -2);
+  }
+
+  .hero-cross-bl,
+  .hero-cross-br {
+    bottom: calc(var(--cross) / -2);
+  }
+
+  .hero-cross-tl,
+  .hero-cross-bl {
+    left: calc(var(--cross) / -2);
+  }
+
+  .hero-cross-tr,
+  .hero-cross-br {
+    right: calc(var(--cross) / -2);
   }
 
   /* ---- 本文 ---- */
@@ -499,7 +506,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
   .home {
     max-width: 72rem;
     margin: 0 auto;
-    padding: calc(var(--unit) * 5) var(--page-gutter) calc(var(--unit) * 10);
+    padding: calc(var(--unit) * 4) var(--page-gutter) calc(var(--unit) * 10);
   }
 
   h2 {
@@ -511,18 +518,17 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
   /* ---- 棚 ---- */
 
   .shelf {
-    margin-bottom: calc(var(--unit) * 6);
+    margin-bottom: calc(var(--unit) * 7);
   }
 
-  /* 節の頭は 1.5px の墨の線 (ADR 0064 決定 4)。見出し・小さなメタ・行き先を 1 行に並べる。 */
+  /* 節の頭。区切りは余白で取り、線は引かない (ADR 0067 決定 4)。見出し・小さなメタ・
+     行き先を 1 行に並べる。 */
   .shelf-head {
     display: flex;
     flex-wrap: wrap;
     gap: var(--unit) calc(var(--unit) * 2);
     align-items: baseline;
     margin-bottom: calc(var(--unit) * 1.5);
-    padding-top: calc(var(--unit) * 1.25);
-    border-top: var(--stroke) solid var(--fg);
   }
 
   .shelf-head h3 {
@@ -545,9 +551,10 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     font-size: var(--text-label);
   }
 
+  /* 行き先はリンクなので主色 (ADR 0067 決定 2)。 */
   .shelf-more {
     margin-left: auto;
-    color: var(--fg);
+    color: var(--accent);
     font-size: 0.875rem;
     text-decoration: none;
   }
@@ -561,7 +568,8 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     outline-offset: var(--focus-offset);
   }
 
-  /* ライブは「いまの状態」なのでティールの四角 (ADR 0064 決定 3。カードの印と同じ形)。 */
+  /* ライブは「いま起きていること」なので琥珀の四角 (ADR 0067 決定 2。カードの印と同じ形)。
+     点滅はさせない — 動いているかはカードの琥珀の枠と印が示す。 */
   .live-shelf h2 {
     display: flex;
     gap: 0.625rem;
@@ -572,7 +580,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     flex: none;
     width: 0.625rem;
     height: 0.625rem;
-    background: var(--accent);
+    background: var(--live);
     content: "";
   }
 
@@ -590,22 +598,16 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     margin-bottom: calc(var(--unit) * 2);
   }
 
-  /* タグごとの棚は「タグから」の中の小節。頭の線は区画の中の区切り (1px の罫)。 */
+  /* タグごとの棚は「タグから」の中の小節。 */
   .tag-shelf {
     margin-bottom: calc(var(--unit) * 4);
   }
 
-  .tag-shelf .shelf-head {
-    border-top: var(--stroke-rule) solid var(--rule);
-  }
-
   /* ---- できること ---- */
 
-  /* 1 行の帯。外枠は構造の線、マスの間は罫 (決定 4)。 */
+  /* 1 行の帯。上を罫で区切り、マスの間も罫 (ADR 0067 決定 4 — 線は要所だけ)。 */
   .features h2 {
     margin-bottom: calc(var(--unit) * 1.5);
-    padding-top: calc(var(--unit) * 1.25);
-    border-top: var(--stroke) solid var(--fg);
   }
 
   .feature-list {
@@ -613,7 +615,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     grid-template-columns: repeat(6, minmax(0, 1fr));
     margin: 0;
     padding: 0;
-    border: var(--stroke) solid var(--fg);
+    border-top: var(--stroke-rule) solid var(--rule);
     list-style: none;
   }
 
@@ -637,13 +639,18 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 
   .feature {
     margin: 0 calc(-1 * var(--stroke-rule)) calc(-1 * var(--stroke-rule)) 0;
-    padding: calc(var(--unit) * 1.5);
+    padding: calc(var(--unit) * 2) calc(var(--unit) * 2) calc(var(--unit) * 2.5)
+      0;
     border-right: var(--stroke-rule) solid var(--rule);
     border-bottom: var(--stroke-rule) solid var(--rule);
   }
 
+  .feature + .feature {
+    padding-left: calc(var(--unit) * 2);
+  }
+
   /* コードのコメントに見立てた札。メタ情報と同じ等幅の値の扱い (決定 6) で、
-     ティールの用途ではないので塗らない。 */
+     主色の用途ではないので塗らない。 */
   .feature-label {
     margin: 0 0 0.25rem;
     color: var(--muted);
