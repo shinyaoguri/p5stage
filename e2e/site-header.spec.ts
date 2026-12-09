@@ -39,7 +39,7 @@ async function accountReady(page: Page): Promise<void> {
 
 test.describe("サイト共通のヘッダー", () => {
   for (const path of PAGES_WITH_HEADER) {
-    test(`${path} にロゴ・作品を見る・検索・作るが並ぶ`, async ({ page }) => {
+    test(`${path} にロゴ・作品・検索・作るが並ぶ`, async ({ page }) => {
       await page.goto(path);
 
       const header = siteHeader(page);
@@ -48,7 +48,7 @@ test.describe("サイト共通のヘッダー", () => {
       ).toHaveAttribute("href", "/");
       // フィードへの道 (#204)。トップが紹介ページになったので、一覧へはここから行く。
       await expect(
-        header.getByRole("link", { name: "作品を見る", exact: true })
+        header.getByRole("link", { name: "作品", exact: true })
       ).toHaveAttribute("href", "/explore");
       // 検索の入口はリンク (JS 無しでも検索ページへ行ける)。入力欄はヘッダーの並びに
       // 置かず、押したときにオーバーレイで開く (#389 / #396)。
@@ -62,13 +62,13 @@ test.describe("サイト共通のヘッダー", () => {
     });
   }
 
-  test("「作品を見る」でフィードへ行け、そこでは現在地の印が付く", async ({
+  test("「作品」でフィードへ行け、そこでは現在地の印が付く", async ({
     page,
   }) => {
     await page.goto(SKETCH_PATH);
 
     const explore = siteHeader(page).getByRole("link", {
-      name: "作品を見る",
+      name: "作品",
       exact: true,
     });
     await expect(explore).not.toHaveAttribute("aria-current", "page");
@@ -76,21 +76,23 @@ test.describe("サイト共通のヘッダー", () => {
     await explore.click();
 
     await expect(page).toHaveURL("/explore");
-    await expect(
-      siteHeader(page).getByRole("link", { name: "作品を見る", exact: true })
-    ).toHaveAttribute("aria-current", "page");
+    const current = siteHeader(page).getByRole("link", {
+      name: "作品",
+      exact: true,
+    });
+    await expect(current).toHaveAttribute("aria-current", "page");
+    // 印は文字色だけでなく、下端の主色の線でも示す (色だけに頼らない — #473)。
+    const underline = await current.evaluate((link) => {
+      const after = getComputedStyle(link, "::after");
+      return { content: after.content, height: after.height };
+    });
+    expect(underline).toEqual({ content: '""', height: "2px" });
   });
 
-  // 狭い画面は 2 段 (1 段目: ロゴと「作る」、2 段目: 「作品を見る」と虫眼鏡)。
-  // 検索欄を虫眼鏡のボタンに折りたたんだので (#389)、タブレット幅からは 1 段に収まる。
-  for (const { width, rows } of [
-    { width: 360, rows: 2 },
-    { width: 390, rows: 2 },
-    { width: 600, rows: 1 },
-    { width: 820, rows: 1 },
-    { width: 1024, rows: 1 },
-  ]) {
-    test(`${width}px では ${rows} 段で、横にはみ出さない`, async ({ page }) => {
+  // どの幅でも 1 段 (#473)。前は 36rem 未満で 2 段に折り返し、sticky の帯が狭い画面の
+  // 上端を約 100px 取っていた。狭い幅では検索を虫眼鏡に、作るを「＋作る」に縮めて収める。
+  for (const width of [360, 390, 600, 820, 1024]) {
+    test(`${width}px では 1 段で、横にはみ出さない`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/explore");
       // いちばん幅を取るのは、ログインのボタンが描かれた後。
@@ -104,30 +106,30 @@ test.describe("サイト共通のヘッダー", () => {
       expect(overflow).toBeLessThanOrEqual(0);
 
       const header = siteHeader(page);
-      const middle = async (name: "logo" | "explore" | "search" | "create") => {
-        const target = {
-          logo: header.getByRole("link", { name: "p5stage" }),
-          explore: header.getByRole("link", {
-            name: "作品を見る",
-            exact: true,
-          }),
-          search: header.getByRole("link", { name: "作品を検索" }),
-          create: header.getByRole("link", { name: "スケッチを作る" }),
-        }[name];
+      const targets = [
+        header.getByRole("link", { name: "p5stage" }),
+        header.getByRole("link", { name: "作品", exact: true }),
+        header.getByRole("link", { name: "作品を検索" }),
+        header.getByRole("link", { name: "スケッチを作る" }),
+        header.getByRole("button", { name: "ログイン" }),
+      ];
+      const boxes = [];
+      for (const target of targets) {
         const box = await target.boundingBox();
-        if (box === null) throw new Error(`${name} が画面に出ていません`);
-        return box.y + box.height / 2;
-      };
-      const firstRow = await middle("logo");
-      expect(Math.abs((await middle("create")) - firstRow)).toBeLessThan(12);
-      if (rows === 1) {
-        expect(Math.abs((await middle("explore")) - firstRow)).toBeLessThan(12);
-        expect(Math.abs((await middle("search")) - firstRow)).toBeLessThan(12);
-      } else {
-        const secondRow = await middle("explore");
-        expect(secondRow).toBeGreaterThan(firstRow + 20);
-        expect(Math.abs((await middle("search")) - secondRow)).toBeLessThan(12);
+        if (box === null) throw new Error(`${target} が画面に出ていません`);
+        boxes.push(box);
       }
+      // 縦の中心が揃い (同じ段)、左から順に重ならずに並ぶ。
+      const firstRow = boxes[0]!.y + boxes[0]!.height / 2;
+      for (const [index, box] of boxes.entries()) {
+        expect(Math.abs(box.y + box.height / 2 - firstRow)).toBeLessThan(4);
+        if (index > 0) {
+          const previous = boxes[index - 1]!;
+          expect(box.x).toBeGreaterThanOrEqual(previous.x + previous.width);
+        }
+      }
+      // 帯の高さはエディタの帯 (`--editor-top`) と同じ。
+      expect((await header.boundingBox())?.height).toBe(44);
     });
   }
 
