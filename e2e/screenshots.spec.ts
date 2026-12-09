@@ -30,18 +30,20 @@ import { FAKE_POINTS_PATH } from "./fake-cloudflare/analytics";
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   addFile,
+  answerConfirm,
+  confirmDialog,
   fileTab,
+  typeIntoEditor,
   login,
   loginAsSecondViewer,
-  openEditor,
   openAccountMenu,
+  openEditor,
   openSettings,
   openSketchInfo,
   openWorkMenu,
   saveAgain,
   saveNewSketch,
   setProjectName,
-  typeIntoEditor,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 import {
@@ -230,7 +232,7 @@ const SHOTS = [
   {
     file: "68-dialog-appear-motion.webp",
     caption:
-      "ダイアログの出現 (動き) — ログインの同意。十字 → 線 → 地 → 中身が項目ごとにずれて出る。閉じるのは即時 (#416)",
+      "ダイアログの出現 (動き) — ログインの同意。十字 → 線 → 地 → 中身が項目ごとにずれて出る。メニューの半分の長さ (#471)。閉じるのは即時 (#416)",
   },
   {
     file: "69-grid.png",
@@ -259,6 +261,21 @@ const SHOTS = [
     file: "74-grid-hover-motion.webp",
     caption:
       "作品の一覧の重ね (動き) — 乗せると下から 400ms でせり上がり、外すとすぐ消える。隣へ移ると移った先に出る #417",
+  },
+  {
+    file: "75-confirm-danger.png",
+    caption:
+      "取り消せない操作の確認 (エディタのファイルの削除) — 墨の枠と十字、右寄せの [やめる][削除する]。危険な答えは珊瑚の枠と文字で塗らない。最初のフォーカスは「やめる」 #471",
+  },
+  {
+    file: "76-confirm-narrow.png",
+    caption:
+      "確認の問い (390 — 作品の削除。狭い画面でも答えは縦に積まず右寄せ #471)",
+  },
+  {
+    file: "77-confirm-motion.webp",
+    caption:
+      "確認の問いの出現 (動き) — 十字 → 線 → 中身をメニューの半分の長さで。「やめる」で即座に閉じ、もう一度開いて「削除する」でファイルが消える #471",
   },
   {
     file: "33-studio-join.png",
@@ -396,7 +413,7 @@ const FOREIGN_SA_SKETCH = "E2EForeignSkt001";
  */
 async function settle(page: Page): Promise<void> {
   await page.waitForTimeout(600);
-  // 出現の動き (#416) は 880ms から項目の数だけ延びる。開いた直後に撮ると途中の姿が
+  // 出現の動き (#416) は 880ms から項目の数だけ延びる (ダイアログはその半分 — #471)。開いた直後に撮ると途中の姿が
   // 写るので、有限の動きが終わるまで待つ (点滅のような終わらない動きは待たない)。
   // 撮ることが本題なので、待ち切れなくても撮って進む。
   await page
@@ -996,8 +1013,8 @@ test.describe("画面の証跡 @shots", () => {
 
     // 広げて保存し、未ログインの人の見え方を撮る。メンバーの作品は限定公開のまま
     // members の間に出したので、外からは見えない。
-    page.once("dialog", (dialog) => void dialog.accept());
     await access.getByRole("button", { name: "保存" }).click();
+    await answerConfirm(page, "広げる");
     await expect(page.locator("#studio-access-form")).toHaveAttribute(
       "data-current-visibility",
       "unlisted"
@@ -1804,6 +1821,73 @@ test.describe("画面の証跡 @shots", () => {
           width: 400,
           height: 240,
         },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("確認の問い @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await addFile(page, "memo.txt");
+    await typeIntoEditor(page, "e2e-memo");
+    await fileTab(page, "memo.txt").locator(".file-tab-remove").click();
+    await expect(confirmDialog(page)).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/75-confirm-danger.png` });
+    await answerConfirm(page, "やめる");
+
+    // 作品ページの削除 (箇条の多い問い) を狭い画面で。
+    await login(page);
+    const id = await saveNewSketch(page, "消す前の確認", "unlisted");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator("#sketch-actions")).toHaveAttribute(
+      "data-ready",
+      "true"
+    );
+    await page.locator("#sketch-delete-button").click();
+    await expect(confirmDialog(page)).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/76-confirm-narrow.png` });
+    await answerConfirm(page, "やめる");
+  });
+
+  test("確認の問い (動き) @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await openEditor(page);
+      await addFile(page, "memo.txt");
+      await typeIntoEditor(page, "e2e-memo");
+      await settle(page);
+      const from = elapsed();
+
+      const remove = fileTab(page, "memo.txt").locator(".file-tab-remove");
+      await page.waitForTimeout(600);
+      await remove.click();
+      await expect(confirmDialog(page)).toBeVisible();
+      await page.waitForTimeout(1500);
+      await answerConfirm(page, "やめる");
+      await page.waitForTimeout(800);
+      await remove.click();
+      await page.waitForTimeout(1500);
+      await answerConfirm(page, "削除する");
+      await expect(fileTab(page, "memo.txt")).toHaveCount(0);
+      await page.waitForTimeout(800);
+
+      await saveMotion(page, testInfo, {
+        file: "77-confirm-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
       });
     } finally {
       await context.close();

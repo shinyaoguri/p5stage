@@ -21,6 +21,7 @@
 
 import "../../styles/dialog.css";
 import "../../styles/studio-submit.css";
+import { askConfirm } from "../ui/confirm-dialog";
 import { frameDialog } from "../ui/dialog-frame";
 
 import {
@@ -238,11 +239,12 @@ export class StudioSubmitDialog {
     actions.className = "app-dialog-actions";
     const cancel = document.createElement("button");
     cancel.type = "button";
+    cancel.className = "button";
     cancel.textContent = "やめる";
     cancel.addEventListener("click", () => this.#dialog.close());
     this.#proceed.type = "button";
     this.#proceed.id = "studio-submit-confirm";
-    this.#proceed.className = "app-dialog-proceed";
+    this.#proceed.className = "button button-primary app-dialog-proceed";
     this.#proceed.addEventListener("click", () => void this.#submit());
     actions.appendChild(cancel);
     actions.appendChild(this.#proceed);
@@ -515,7 +517,7 @@ export class StudioSubmitDialog {
       collection.hostsOnly &&
       studio.kind === "entry" &&
       visibility === "public" &&
-      !confirm(PUBLIC_IN_HOSTS_ONLY_CONFIRM)
+      !(await askConfirm(PUBLIC_IN_HOSTS_ONLY_CONFIRM))
     ) {
       return;
     }

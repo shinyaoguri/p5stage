@@ -45,7 +45,8 @@
 
 .account-consent h2 {
   margin: 0 0 0.75rem;
-  font-size: 1rem;
+  font-size: 1.125rem;
+  line-height: 1.4;
 }
 
 .account-consent p {
@@ -56,51 +57,12 @@
   color: var(--muted);
 }
 
+/* 答えの並び。ボタンの形は共通部品 (styles/button.css) が持つ (#423 / #471)。 */
 .account-consent-actions {
   display: flex;
+  flex-wrap: nowrap;
   gap: 0.75rem;
   justify-content: flex-end;
   align-items: center;
   margin-top: 1rem;
-}
-
-/* 答えのボタン。主でないものは墨の枠、進む方はティールの塗り (dialog.css の
-   `.app-dialog-actions` と同じ)。 */
-.account-consent-actions button,
-.account-consent-proceed {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--control-dense);
-  padding: 0.25rem 0.875rem;
-  border: var(--stroke) solid var(--fg);
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.account-consent-actions button:hover {
-  background: var(--fg);
-  color: var(--bg);
-}
-
-.account-consent-actions button:focus-visible,
-.account-consent-proceed:focus-visible {
-  outline: var(--focus-width) solid var(--accent);
-  outline-offset: var(--focus-offset);
-}
-
-.account-consent-proceed {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 700;
-}
-
-.account-consent-proceed:hover {
-  border-color: var(--fg);
-  background: var(--fg);
-  color: var(--bg);
 }

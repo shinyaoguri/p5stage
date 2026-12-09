@@ -12,7 +12,7 @@
 
 import { expect, test } from "@playwright/test";
 
-import { openEditor, saveNewSketch } from "./helpers";
+import { answerConfirm, openEditor, saveNewSketch } from "./helpers";
 import {
   addCollection,
   addOwn,
@@ -67,18 +67,13 @@ test.describe("主催だけのコレクション", () => {
       );
       const panel = await openEntryPanel(collection(memberA, "試験"));
       await panel.getByLabel("出す作品").selectOption(publicA);
-      let message = "";
-      memberA.once("dialog", (dialog) => {
-        message = dialog.message();
-        void dialog.dismiss();
-      });
       await panel.getByRole("button", { name: "出す", exact: true }).click();
-      await expect
-        .poll(() => message)
-        .toContain("作品そのものは公開のままです");
+      expect(await answerConfirm(memberA, "やめる")).toContain(
+        "作品そのものは公開のままです"
+      );
       await expect(entry(memberA, "試験", "A の公開作品")).toHaveCount(0);
-      memberA.once("dialog", (dialog) => void dialog.accept());
       await panel.getByRole("button", { name: "出す", exact: true }).click();
+      await answerConfirm(memberA, "このまま出す");
       await expect(entry(memberA, "試験", "A の公開作品")).toBeVisible();
 
       // もう 1 人のメンバー: 自分の作品だけが見え、A の作品 (公開でも) は見えない。
@@ -113,14 +108,10 @@ test.describe("主催だけのコレクション", () => {
       for (const title of ["A の答案", "A の公開作品", "B の答案"]) {
         await expect(entry(page, "試験", title)).toBeVisible();
       }
-      let revealMessage = "";
-      page.once("dialog", (dialog) => {
-        revealMessage = dialog.message();
-        void dialog.accept();
-      });
       await collection(page, "試験")
         .getByRole("button", { name: "メンバーに見せる" })
         .click();
+      const revealMessage = await answerConfirm(page, "見せる");
       await expect(
         collection(page, "試験").locator("[data-hosts-only-mark]")
       ).toHaveCount(0);

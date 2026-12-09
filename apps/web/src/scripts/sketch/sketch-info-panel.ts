@@ -478,6 +478,7 @@ export class SketchInfoPanel {
 
     const cancel = this.#cancel;
     cancel.type = "button";
+    cancel.className = "button";
     cancel.textContent = "やめる";
     cancel.addEventListener("click", () => {
       if (!this.#busy) dialog.close();
@@ -498,7 +499,7 @@ export class SketchInfoPanel {
 
     this.#proceed.type = "button";
     this.#proceed.id = "sketch-info-confirm";
-    this.#proceed.className = "app-dialog-proceed";
+    this.#proceed.className = "button button-primary app-dialog-proceed";
     this.#proceed.textContent = "保存";
     this.#proceed.addEventListener("click", () => void this.#run());
 

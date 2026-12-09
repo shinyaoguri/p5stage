@@ -16,6 +16,7 @@ import {
   DUR_FADE,
   DUR_LINE,
   DUR_STAGGER,
+  DIALOG_RATE,
   EASE_OUT,
   type AppearStep,
 } from "../src/lib/ui/appear-schedule";
@@ -88,6 +89,28 @@ describe("appearSchedule", () => {
     const empty = appearSchedule(0);
     expect(empty.some((step) => step.part.kind === "item")).toBe(false);
     expect(appearDuration(empty)).toBe(640);
+  });
+});
+
+describe("ダイアログの倍率 (#471)", () => {
+  const steps = appearSchedule(1, { rate: DIALOG_RATE });
+
+  it("ダイアログは半分の長さ: 中身が 1 項目で 440ms、1 項目増えるごとに 40ms 延びる", () => {
+    expect(appearDuration(steps)).toBe(440);
+    expect(appearDuration(appearSchedule(3, { rate: DIALOG_RATE }))).toBe(520);
+  });
+
+  it("並びは変えず、どの時刻も半分にする", () => {
+    expect(span(steps, "cross:bottom-left")).toEqual([120, 240]);
+    expect(span(steps, "line:right")).toEqual([120, 320]);
+    expect(span(steps, "ground")).toEqual([160, 320]);
+    expect(span(steps, "item:0")).toEqual([280, 440]);
+  });
+
+  it("緩急は等倍と同じ", () => {
+    expect(steps.map((step) => step.easing)).toEqual(
+      appearSchedule(1).map((step) => step.easing)
+    );
   });
 });
 

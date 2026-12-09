@@ -10,13 +10,14 @@ import { expect, test } from "@playwright/test";
 
 import {
   addFile,
+  answerConfirm,
   editorModifier,
   fileTab,
   fileTabNames,
+  typeIntoEditor,
+  toasts,
   openEditor,
   openFile,
-  toasts,
-  typeIntoEditor,
 } from "./helpers";
 
 test.describe("ファイルタブ", () => {
@@ -199,12 +200,12 @@ test.describe("ファイルタブ", () => {
     await typeIntoEditor(page, "e2e-memo");
 
     // 取り消せない操作なので、まず断ったときに残ることを見る。
-    page.once("dialog", (dialog) => void dialog.dismiss());
     await fileTab(page, "memo.txt").locator(".file-tab-remove").click();
+    await answerConfirm(page, "やめる");
     await expect(fileTab(page, "memo.txt")).toBeVisible();
 
-    page.once("dialog", (dialog) => void dialog.accept());
     await fileTab(page, "memo.txt").locator(".file-tab-remove").click();
+    await answerConfirm(page, "削除する");
     await expect(fileTab(page, "memo.txt")).toHaveCount(0);
   });
 

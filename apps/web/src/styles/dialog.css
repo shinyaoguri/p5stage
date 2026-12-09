@@ -50,7 +50,23 @@
 
 .app-dialog h2 {
   margin: 0 0 0.75rem;
-  font-size: 1rem;
+  font-size: 1.125rem;
+  line-height: 1.4;
+}
+
+/* 確認の問い (scripts/ui/confirm-dialog.ts) の本文と箇条。 */
+.confirm-dialog-body {
+  margin: 0 0 0.5rem;
+}
+
+.confirm-dialog-points {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--muted);
+}
+
+.confirm-dialog-points li + li {
+  margin-top: 0.25rem;
 }
 
 .app-field {
@@ -108,6 +124,8 @@
 
 .app-dialog-actions {
   display: flex;
+  /* 狭い画面でも縦に積まず、いつも右寄せの [やめる][主] で並べる (#471)。 */
+  flex-wrap: nowrap;
   gap: 0.75rem;
   justify-content: flex-end;
   align-items: center;
@@ -115,50 +133,17 @@
 }
 
 /*
- * 問いの答えのボタン。主でないものは墨の枠、決めるもの (`.app-dialog-proceed`) は
- * ティールの塗り (ADR 0064 決定 3 の「主な操作」)。光らせない (ADR 0067 決定 3)。
- * ボタンの共通部品 (#414) ができたら、そちらのクラスへ寄せる。
+ * 答えのボタンの形は共通部品 (styles/button.css の `.button` / `.button-primary`) が持つ
+ * (#423 / #471)。高さは標準の `--control` (44px)。主でないものは墨の枠、決めるものは
+ * ティールの塗り。取り消せない答えは `.button-danger` で、ダイアログの中では珊瑚の枠と
+ * 文字にする (塗らない — ADR 0064 決定 3)。
  */
-.app-dialog-actions button {
-  min-height: var(--control-dense);
-  padding: 0.25rem 0.875rem;
-  border: var(--stroke) solid var(--fg);
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
+.app-dialog-actions .button-danger {
+  border-color: var(--danger);
 }
 
-.app-dialog-actions button:hover {
-  background: var(--fg);
-  color: var(--bg);
-}
-
-.app-dialog-actions button:focus-visible {
-  outline: var(--focus-width) solid var(--accent);
-  outline-offset: var(--focus-offset);
-}
-
-.app-dialog-actions .app-dialog-proceed {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 700;
-}
-
-.app-dialog-actions .app-dialog-proceed:hover {
-  border-color: var(--fg);
-  background: var(--fg);
-  color: var(--bg);
-}
-
-.app-dialog-actions button:disabled {
-  border-color: var(--rule);
-  background: transparent;
-  color: var(--muted);
-  box-shadow: none;
-  cursor: default;
+.app-dialog-actions .button-danger:hover {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
 }
 
 /* 進めなかった理由。空のときは行を占めない。 */

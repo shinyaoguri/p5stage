@@ -23,6 +23,7 @@ import {
   deleteSketch,
   DeleteSketchError,
 } from "./delete-sketch";
+import { askConfirm } from "../ui/confirm-dialog";
 import type { ForkDialog } from "./fork-dialog";
 import { createForkDialog } from "./fork-flow";
 import { showGistLink } from "./gist-link";
@@ -176,22 +177,23 @@ export class SketchActions {
     button.className = "button button-dense";
     button.id = "sketch-delete-button";
     button.textContent = "この作品を削除";
+    // 消せなかった理由は確認のダイアログの中に出し、開いたままにする (#471)。
     button.addEventListener("click", () => {
-      if (!window.confirm(deleteConfirm(this.#frozen))) return;
-      button.disabled = true;
-      deleteSketch(this.#sketchId).then(
-        (next) => {
-          window.location.href = next;
-        },
-        (error: unknown) => {
-          button.disabled = false;
-          window.alert(
-            error instanceof DeleteSketchError
+      void askConfirm({
+        ...deleteConfirm(this.#frozen),
+        run: async () => {
+          let next: string;
+          try {
+            next = await deleteSketch(this.#sketchId);
+          } catch (error) {
+            return error instanceof DeleteSketchError
               ? error.message
-              : "削除できませんでした"
-          );
-        }
-      );
+              : "削除できませんでした";
+          }
+          window.location.href = next;
+          return null;
+        },
+      });
     });
     return button;
   }

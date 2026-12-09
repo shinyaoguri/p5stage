@@ -25,6 +25,7 @@ import {
   type StudioVisibility,
 } from "../../lib/studios/studio";
 import { confirmTerms } from "../legal/terms-dialog";
+import { askConfirm, type ConfirmOptions } from "../ui/confirm-dialog";
 import { readApiFailure, retryAfterTerms } from "../legal/terms-required";
 
 import { chosenAdviceLicense, licenseAdviceNodes } from "./license-advice";
@@ -189,13 +190,16 @@ export function startEditStudioForm(
 }
 
 /** 受付を閉じる前の確認 (#272)。止まることと、残ること・戻せることを両方言う。 */
-export const ARCHIVE_CONFIRM = [
-  "受付を閉じます。",
-  "",
-  "・作品を出す・取り下げる・新しく参加する、ができなくなります",
-  "・ページはこれまでどおり読め、主催はスタジオの編集を続けられます",
-  "・いつでも開け直せます",
-].join("\n");
+export const ARCHIVE_CONFIRM: ConfirmOptions = {
+  title: "受付を閉じますか",
+  body: [],
+  points: [
+    "作品を出す・取り下げる・新しく参加する、ができなくなります",
+    "ページはこれまでどおり読め、主催はスタジオの編集を続けられます",
+    "いつでも開け直せます",
+  ],
+  confirmLabel: "受付を閉じる",
+};
 
 /**
  * 受付を閉じる / 開け直す (#272)。閉じるときだけ確かめる (開け直すのは元に戻す操作)。
@@ -204,10 +208,11 @@ export const ARCHIVE_CONFIRM = [
 export function startArchiveToggle(root: HTMLElement, studioId: string): void {
   const button = root.querySelector("button[data-archive-toggle]");
   if (!(button instanceof HTMLButtonElement)) return;
-  button.addEventListener("click", () => {
+  button.addEventListener("click", () => void toggle());
+  const toggle = async (): Promise<void> => {
     const archived = button.dataset.archiveToggle === "close";
-    if (archived && !confirm(ARCHIVE_CONFIRM)) return;
-    void whileBusy(button, async () => {
+    if (archived && !(await askConfirm(ARCHIVE_CONFIRM))) return;
+    await whileBusy(button, async () => {
       const result = await sendJson(
         `/api/studios/${encodeURIComponent(studioId)}`,
         "PATCH",
@@ -219,7 +224,7 @@ export function startArchiveToggle(root: HTMLElement, studioId: string): void {
       }
       location.reload();
     });
-  });
+  };
 }
 
 /** 次の回のために複製し、できたスタジオのページへ移る (#272)。 */
@@ -249,13 +254,16 @@ export function startDuplicateForm(
  * 見える範囲を広げる前の確認 (ADR 0043 の決定 6)。これから起きることと、起きないこと
  * (これまでの限定公開の作品は外に出ない) を両方言う。
  */
-export const WIDENING_CONFIRM = [
-  "見える範囲を「URL を知る人」に広げます。",
-  "",
-  "・これから出される作品は、URL を知る人なら誰でも (ログインしていなくても) 見られます",
-  "・これまでに出された限定公開の作品は、外からは見えないままです (作者が出し直すと見えるようになります)",
-  "・公開の作品と、主催・メンバーの人数は外から見えます",
-].join("\n");
+export const WIDENING_CONFIRM: ConfirmOptions = {
+  title: "見える範囲を「URL を知る人」に広げますか",
+  body: [],
+  points: [
+    "これから出される作品は、URL を知る人なら誰でも (ログインしていなくても) 見られます",
+    "これまでに出された限定公開の作品は、外からは見えないままです (作者が出し直すと見えるようになります)",
+    "公開の作品と、主催・メンバーの人数は外から見えます",
+  ],
+  confirmLabel: "広げる",
+};
 
 function readChoice<T extends string>(
   form: HTMLFormElement,
@@ -299,12 +307,20 @@ export function startAccessForm(
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    void send();
+  });
+  const send = async (): Promise<void> => {
     const visibility = readChoice(form, "visibility", STUDIO_VISIBILITIES);
     const joinPolicy: JoinPolicy =
       readChoice(form, "joinPolicy", JOIN_POLICIES) ?? "invite";
     if (visibility === null) return;
-    if (isWidening(current, visibility) && !confirm(WIDENING_CONFIRM)) return;
-    void whileBusy(submitButton(form), async () => {
+    if (
+      isWidening(current, visibility) &&
+      !(await askConfirm(WIDENING_CONFIRM))
+    ) {
+      return;
+    }
+    await whileBusy(submitButton(form), async () => {
       const result = await sendJson(
         `/api/studios/${encodeURIComponent(studioId)}`,
         "PATCH",
@@ -316,16 +332,20 @@ export function startAccessForm(
       }
       location.reload();
     });
-  });
+  };
 }
 
 /** 招待 URL を作り直す前の確認。何が起きて、何が起きないかを両方言う。 */
-export const REGENERATE_CONFIRM = [
-  "招待 URL を作り直します。",
-  "",
-  "・今の URL はすぐに使えなくなります",
-  "・参加済みのメンバーはそのまま残ります",
-].join("\n");
+export const REGENERATE_CONFIRM: ConfirmOptions = {
+  title: "招待 URL を作り直しますか",
+  body: [],
+  points: [
+    "今の URL はすぐに使えなくなります",
+    "参加済みのメンバーはそのまま残ります",
+  ],
+  confirmLabel: "作り直す",
+  danger: true,
+};
 
 /**
  * 招待 URL の欄 (`/studios/[id]` の主催向け)。コピーと作り直し。
@@ -355,29 +375,31 @@ export function startInvitePanel(root: HTMLElement, studioId: string): void {
   });
 
   regenerate?.addEventListener("click", () => {
-    if (!confirm(REGENERATE_CONFIRM)) return;
-    void whileBusy(regenerate, async () => {
-      const result = await sendJson(
-        `/api/studios/${encodeURIComponent(studioId)}`,
-        "PATCH",
-        { regenerateInvite: true }
-      );
-      if (!result.ok) {
-        setStatus(root, result.message, "error");
-        return;
-      }
-      const token = result.body.inviteToken;
-      if (typeof token !== "string") return;
-      field.value = new URL(
-        studioJoinPath(studioId, token),
-        location.origin
-      ).href;
-      setStatus(
-        root,
-        "招待 URL を作り直しました。前の URL はもう使えません",
-        "info"
-      );
-    });
+    void (async () => {
+      if (!(await askConfirm(REGENERATE_CONFIRM))) return;
+      await whileBusy(regenerate, async () => {
+        const result = await sendJson(
+          `/api/studios/${encodeURIComponent(studioId)}`,
+          "PATCH",
+          { regenerateInvite: true }
+        );
+        if (!result.ok) {
+          setStatus(root, result.message, "error");
+          return;
+        }
+        const token = result.body.inviteToken;
+        if (typeof token !== "string") return;
+        field.value = new URL(
+          studioJoinPath(studioId, token),
+          location.origin
+        ).href;
+        setStatus(
+          root,
+          "招待 URL を作り直しました。前の URL はもう使えません",
+          "info"
+        );
+      });
+    })();
   });
 }
 
@@ -485,12 +507,16 @@ export function startCollectionForm(
 }
 
 /** コレクションを消す前の確認。何が消え、何が残るかを両方言う。 */
-export const DELETE_COLLECTION_CONFIRM = [
-  "このコレクションを削除します。",
-  "",
-  "・中に出された作品の記録 (出した日時・版) も消えます",
-  "・作品そのものは、それぞれの作者の手元に残ります",
-].join("\n");
+export const DELETE_COLLECTION_CONFIRM: ConfirmOptions = {
+  title: "このコレクションを削除しますか",
+  body: "元に戻せません。",
+  points: [
+    "中に出された作品の記録 (出した日時・版) も消えます",
+    "作品そのものは、それぞれの作者の手元に残ります",
+  ],
+  confirmLabel: "削除する",
+  danger: true,
+};
 
 /** 並びの中でのコレクションの ID。ページに描かれた順。 */
 function collectionOrder(): string[] {
@@ -503,23 +529,28 @@ function collectionOrder(): string[] {
 }
 
 /** 主催だけのコレクションを見せる前の確認 (#273)。一斉に見えることを言う。 */
-export const REVEAL_CONFIRM = [
-  "このコレクションに出された作品を、メンバー全員に見せます。",
-  "",
-  "・いま出ている作品が一斉に見えるようになります",
-  "・隠し直すには、コレクションの編集で「主催だけが見る」を付け直します",
-].join("\n");
+export const REVEAL_CONFIRM: ConfirmOptions = {
+  title: "出された作品をメンバー全員に見せますか",
+  body: [],
+  points: [
+    "いま出ている作品が一斉に見えるようになります",
+    "隠し直すには、コレクションの編集で「主催だけが見る」を付け直します",
+  ],
+  confirmLabel: "見せる",
+};
 
 /**
  * 主催だけのコレクションへ公開の作品を出す前の知らせ (#273 / ADR 0055)。
  * 出すことは止めない — 作品そのものの公開範囲はコレクションの設定とは別。
  */
-export const PUBLIC_IN_HOSTS_ONLY_CONFIRM = [
-  "公開の作品はフィードから誰でも見られます。",
-  "このコレクションでは主催だけが見ますが、作品そのものは公開のままです。",
-  "",
-  "このまま出しますか?",
-].join("\n");
+export const PUBLIC_IN_HOSTS_ONLY_CONFIRM: ConfirmOptions = {
+  title: "公開の作品のまま出しますか",
+  body: [
+    "公開の作品はフィードから誰でも見られます。",
+    "このコレクションでは主催だけが見ますが、作品そのものは公開のままです。",
+  ],
+  confirmLabel: "このまま出す",
+};
 
 /**
  * コレクションの「上へ / 下へ / メンバーに見せる / 削除」(主催向け)。`root` はコレクション 1 つの操作欄で、
@@ -558,36 +589,40 @@ export function startCollectionControls(
 
   const reveal = root.querySelector<HTMLButtonElement>("[data-reveal]");
   reveal?.addEventListener("click", () => {
-    if (!confirm(REVEAL_CONFIRM)) return;
-    void whileBusy(reveal, async () => {
-      const result = await sendJson(
-        `${collectionUrl(studioId, collectionId)}/reveal`,
-        "POST"
-      );
-      if (!result.ok) {
-        setStatus(root, result.message, "error");
-        return;
-      }
-      location.reload();
-    });
+    void (async () => {
+      if (!(await askConfirm(REVEAL_CONFIRM))) return;
+      await whileBusy(reveal, async () => {
+        const result = await sendJson(
+          `${collectionUrl(studioId, collectionId)}/reveal`,
+          "POST"
+        );
+        if (!result.ok) {
+          setStatus(root, result.message, "error");
+          return;
+        }
+        location.reload();
+      });
+    })();
   });
 
   const remove = root.querySelector<HTMLButtonElement>(
     "[data-delete-collection]"
   );
   remove?.addEventListener("click", () => {
-    if (!confirm(DELETE_COLLECTION_CONFIRM)) return;
-    void whileBusy(remove, async () => {
-      const result = await sendJson(
-        collectionUrl(studioId, collectionId),
-        "DELETE"
-      );
-      if (!result.ok) {
-        setStatus(root, result.message, "error");
-        return;
-      }
-      location.reload();
-    });
+    void (async () => {
+      if (!(await askConfirm(DELETE_COLLECTION_CONFIRM))) return;
+      await whileBusy(remove, async () => {
+        const result = await sendJson(
+          collectionUrl(studioId, collectionId),
+          "DELETE"
+        );
+        if (!result.ok) {
+          setStatus(root, result.message, "error");
+          return;
+        }
+        location.reload();
+      });
+    })();
   });
 }
 
@@ -606,6 +641,9 @@ export function startEntryForm(form: HTMLFormElement, studioId: string): void {
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    void submit();
+  });
+  const submit = async (): Promise<void> => {
     const data = new FormData(form);
     const pasted = data.get("reference");
     const chosen = data.get("sketch");
@@ -625,7 +663,7 @@ export function startEntryForm(form: HTMLFormElement, studioId: string): void {
       form.dataset.hostsOnly !== undefined &&
       sketch === chosen &&
       chosenVisibility(form) === "public" &&
-      !confirm(PUBLIC_IN_HOSTS_ONLY_CONFIRM)
+      !(await askConfirm(PUBLIC_IN_HOSTS_ONLY_CONFIRM))
     ) {
       return;
     }
@@ -636,7 +674,7 @@ export function startEntryForm(form: HTMLFormElement, studioId: string): void {
     const change =
       sketch === chosen && licenseChoice !== null ? licenseChoice() : null;
 
-    void whileBusy(submitButton(form), async () => {
+    await whileBusy(submitButton(form), async () => {
       // 出す前にライセンスを変える指定があれば、先に変える。断られたら出さない
       // (作者が「変えて出す」と決めたのに、変わらないまま出すことになるため)。
       if (change !== null) {
@@ -677,7 +715,7 @@ export function startEntryForm(form: HTMLFormElement, studioId: string): void {
       }
       location.reload();
     });
-  });
+  };
 }
 
 /** 出す欄で選んでいる自分の作品の公開範囲。選んでいなければ undefined。 */
@@ -804,22 +842,19 @@ export function startWithdrawButtons(
     if (!button) return;
     const { collectionId, sketchId } = button.dataset;
     if (collectionId === undefined || sketchId === undefined) return;
-    if (
-      !confirm("この作品をコレクションから外します。作品そのものは消えません。")
-    ) {
-      return;
-    }
-
-    void whileBusy(button, async () => {
-      const result = await sendJson(
-        `${entriesUrl(studioId, collectionId)}/${encodeURIComponent(sketchId)}`,
-        "DELETE"
-      );
-      if (!result.ok) {
-        alert(result.message);
-        return;
-      }
-      location.reload();
+    void askConfirm({
+      title: "この作品をコレクションから外しますか",
+      body: "作品そのものは消えません。",
+      confirmLabel: "外す",
+      run: async () => {
+        const result = await sendJson(
+          `${entriesUrl(studioId, collectionId)}/${encodeURIComponent(sketchId)}`,
+          "DELETE"
+        );
+        if (!result.ok) return result.message;
+        location.reload();
+        return null;
+      },
     });
   });
 }
@@ -835,15 +870,30 @@ function isHostButtonAction(
   return value === "promote" || value === "remove" || value === "stepDown";
 }
 
-/** 押す前の確認の文言。何ができるようになるか・何が残るかを言う。 */
-function hostChangeConfirm(action: HostButtonAction, login: string): string {
+/** 押す前の確認。何ができるようになるか・何が残るかを言う。 */
+function hostChangeConfirm(
+  action: HostButtonAction,
+  login: string
+): Omit<ConfirmOptions, "run"> {
   switch (action) {
     case "promote":
-      return `${login} さんを主催にします。コレクションの編集や作品の整理、招待 URL の作り直しができるようになります。`;
+      return {
+        title: `${login} さんを主催にしますか`,
+        body: "コレクションの編集や作品の整理、招待 URL の作り直しができるようになります。",
+        confirmLabel: "主催にする",
+      };
     case "remove":
-      return `${login} さんを主催から外します。メンバーに戻り、出した作品と所属はそのままです。`;
+      return {
+        title: `${login} さんを主催から外しますか`,
+        body: "メンバーに戻り、出した作品と所属はそのままです。",
+        confirmLabel: "主催から外す",
+      };
     case "stepDown":
-      return "主催を降ります。メンバーに戻り、出した作品と所属はそのままです。主催に戻るには作成者に頼んでください。";
+      return {
+        title: "主催を降りますか",
+        body: "メンバーに戻り、出した作品と所属はそのままです。主催に戻るには作成者に頼んでください。",
+        confirmLabel: "主催を降りる",
+      };
   }
 }
 
@@ -860,19 +910,18 @@ export function startHostButtons(root: HTMLElement, studioId: string): void {
     if (!(button instanceof HTMLButtonElement)) return;
     const { hostChange, userId, login } = button.dataset;
     if (!isHostButtonAction(hostChange) || userId === undefined) return;
-    if (!confirm(hostChangeConfirm(hostChange, login ?? ""))) return;
-
-    void whileBusy(button, async () => {
-      const result = await sendJson(
-        `/api/studios/${encodeURIComponent(studioId)}/members/${encodeURIComponent(userId)}`,
-        "PUT",
-        { role: hostChange === "promote" ? "host" : "member" }
-      );
-      if (!result.ok) {
-        alert(result.message);
-        return;
-      }
-      location.reload();
+    void askConfirm({
+      ...hostChangeConfirm(hostChange, login ?? ""),
+      run: async () => {
+        const result = await sendJson(
+          `/api/studios/${encodeURIComponent(studioId)}/members/${encodeURIComponent(userId)}`,
+          "PUT",
+          { role: hostChange === "promote" ? "host" : "member" }
+        );
+        if (!result.ok) return result.message;
+        location.reload();
+        return null;
+      },
     });
   });
 }

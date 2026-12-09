@@ -18,7 +18,13 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { FAKE_SECOND_VIEWER, FAKE_VIEWER } from "./fake-github/viewer";
-import { completeLogin, login, openEditor } from "./helpers";
+import {
+  answerConfirm,
+  completeLogin,
+  confirmDialog,
+  login,
+  openEditor,
+} from "./helpers";
 import {
   addCollection,
   addOwn,
@@ -56,12 +62,16 @@ async function setAccess(
     .locator(`input[name='joinPolicy'][value='${joinPolicy}']`)
     .check();
 
-  let confirmed: string | null = null;
-  page.once("dialog", (dialog) => {
-    confirmed = dialog.message();
-    void dialog.accept();
-  });
   await panel.getByRole("button", { name: "保存" }).click();
+  // 広げるときだけ確かめの問いが出る。出たら答える。
+  const settled = page.locator(
+    `#studio-access-form[data-current-visibility='${visibility}']`
+  );
+  await expect(confirmDialog(page).or(settled).first()).toBeVisible();
+  let confirmed: string | null = null;
+  if (await confirmDialog(page).isVisible()) {
+    confirmed = await answerConfirm(page, "広げる");
+  }
   // 保存すると設定のページが描き直される。
   await expect(page.locator("#studio-access-form")).toHaveAttribute(
     "data-current-visibility",

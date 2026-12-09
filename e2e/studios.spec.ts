@@ -17,7 +17,7 @@
 import { expect, test } from "@playwright/test";
 
 import { FAKE_SECOND_VIEWER, FAKE_VIEWER } from "./fake-github/viewer";
-import { completeLogin, login, openEditor } from "./helpers";
+import { answerConfirm, completeLogin, login, openEditor } from "./helpers";
 import {
   STUDIOS_PATH,
   createStudioAsHost,
@@ -274,15 +274,13 @@ test.describe("招待 URL で参加する", () => {
 
       // 設定で作り直す。確認には「今の URL が使えなくなる」と出す。
       await openSettings(page, id);
-      page.once("dialog", (dialog) => {
-        expect(dialog.message()).toContain("今の URL はすぐに使えなくなります");
-        expect(dialog.message()).toContain("参加済みのメンバー");
-        void dialog.accept();
-      });
       await page
         .locator("#studio-invite")
         .getByRole("button", { name: "作り直す" })
         .click();
+      const regenerateMessage = await answerConfirm(page, "作り直す");
+      expect(regenerateMessage).toContain("今の URL はすぐに使えなくなります");
+      expect(regenerateMessage).toContain("参加済みのメンバー");
       await expect(
         page.locator("#studio-invite [data-form-status]")
       ).toHaveText(/作り直しました/);

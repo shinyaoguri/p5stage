@@ -29,13 +29,14 @@ import {
 
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
+  answerConfirm,
   gistLink,
+  typeIntoEditor,
   login,
+  toasts,
   openEditor,
   openWorkMenu,
   saveNewSketch,
-  toasts,
-  typeIntoEditor,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 
@@ -130,9 +131,9 @@ function rawSocketState(
 
 /** 作品メニューから公開範囲を切り替える (確認には同意する)。 */
 async function toggleVisibility(page: Page, toastText: string): Promise<void> {
-  page.once("dialog", (dialog) => void dialog.accept());
   await openWorkMenu(page);
   await page.locator("#visibility").click();
+  await answerConfirm(page, /^(公開|限定公開)にする$/);
   await expect(
     toasts(page, "success").filter({ hasText: toastText })
   ).toBeVisible();

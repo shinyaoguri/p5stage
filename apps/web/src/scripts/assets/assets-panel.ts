@@ -18,6 +18,7 @@ import { ASSET_TYPES, assetUrl, type SketchFiles } from "@p5stage/shared";
 
 import { formatBytes } from "../../lib/assets/asset";
 import "../../styles/assets-panel.css";
+import { askConfirm } from "../ui/confirm-dialog";
 import type { ToastType } from "../ui/toast";
 import { focusMenuOpener, makeMenuItem, setMenuItemLabel } from "../ui/menu";
 import {
@@ -454,10 +455,14 @@ export class AssetsPanel {
    */
   async #release(asset: AssetBlob): Promise<void> {
     if (
-      !window.confirm(
-        "このアセットを削除して容量を空けます。戻すには同じファイルを" +
-          "もう一度アップロードする必要があります。"
-      )
+      !(await askConfirm({
+        title: "このアセットを削除しますか",
+        body:
+          "削除して容量を空けます。戻すには同じファイルを" +
+          "もう一度アップロードする必要があります。",
+        confirmLabel: "削除する",
+        danger: true,
+      }))
     ) {
       this.#render();
       return;
