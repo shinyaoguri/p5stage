@@ -62,69 +62,77 @@ const presencePingMs = presenceTiming(
       <div id="stage" />
       <div id="editor" />
 
-      {/* ホームへ戻る (#306)。エディタからサイトへ戻る唯一の導線で、AGPL 13 条の
-            ソースの入手経路もここから辿る (トップのフッター — ADR 0022)。
+      {/* 上端の墨の帯 (ADR 0069 決定 4)。左: ホーム・ファイルタブ │ 中: 実行・作品名・
+            作品メニュー │ 右: 操作列。3 群を 1 本の帯の格子に並べるので、群どうしが幅を
+            譲り合う仕掛け (#310 の実測) は要らない。実行面はこの帯の下から始まる
+            (帯が作品を隠さない — ADR 0067 決定 3)。 */}
+      <header class="editor-bar">
+        <div class="editor-bar-start">
+          {/* ホームへ戻る (#306)。エディタからサイトへ戻る唯一の導線で、AGPL 13 条の
+                ソースの入手経路もここから辿る (トップのフッター — ADR 0022)。
 
-            **スクリプトで組み立てず、素の `<a>` としてマークアップに書く** — エディタの
-            初期化が途中で抜けても、ログインしていなくても出ている必要がある。行き先は
-            誰にとっても `/` (閲覧者ごとに描き分けない)。同じタブで移る: 書きかけは
-            pagehide で下書きへ書き出され、戻れば復元される。押すとまず確認を挟む
-            (下のスクリプト。左上の角は誤って押しやすい)。 */}
-      <a
-        id="home-link"
-        class="toolbar-btn"
-        href="/"
-        title={HOME_LABEL}
-        aria-label={HOME_LABEL}
-      >
-        <img src={LOGO_SRC} alt="" width="16" height="16" />
-      </a>
+                **スクリプトで組み立てず、素の `<a>` としてマークアップに書く** — エディタの
+                初期化が途中で抜けても、ログインしていなくても出ている必要がある。行き先は
+                誰にとっても `/` (閲覧者ごとに描き分けない)。同じタブで移る: 書きかけは
+                pagehide で下書きへ書き出され、戻れば復元される。押すとまず確認を挟む
+                (下のスクリプト。左上の角は誤って押しやすい)。 */}
+          <a
+            id="home-link"
+            class="toolbar-btn"
+            href="/"
+            title={HOME_LABEL}
+            aria-label={HOME_LABEL}
+          >
+            <img src={LOGO_SRC} alt="" width="16" height="16" />
+          </a>
 
-      <div id="file-tabs" />
+          <div id="file-tabs" />
+        </div>
 
-      {/* 実行ボタンと作品の名前。編集中に最も多く押す操作なので、右上の操作列に
-            混ぜず画面上部中央に単独で置く (#41 の 3)。 */}
-      <div id="project-bar" />
+        {/* 実行ボタンと作品の名前。編集中に最も多く押す操作なので、右の操作列に
+              混ぜず帯の中央に単独で置く (#41 の 3)。 */}
+        <div id="project-bar" />
+
+        {/* 操作列。**文字はもう無い** (#41 の 6)。今そうである状態はそれぞれの
+              アイコン自身が持ち (保存の色とドット・実行ボタンの ▶/■)、もう終わった
+              出来事はトースト (scripts/ui/toast.ts) が受け持つ。
+
+              残る文字は 2 種類だけで、どちらも常時は出ない — ホバーの文面と、
+              支援技術にだけ渡す状態 (色とドットは読み上げられないため)。
+
+              **常時出るのは保存・表示モードの切り替え・全画面・アカウント**。設定はアカウント
+              メニューへまとめた (#87 の段階 5)。ここは投影されている画面の隅なので、
+              残すのは「今すぐ押すボタン」に限る。
+
+              並びは 4 つの群 (#314): **保存状態 (警告・下書き・保存) │ ライブ (印と
+              リアクションの受け付け) │ 表示モード │ 全画面・アカウント**。同じことを示す
+              ものを隣に置く — 下書きと保存の間にライブが挟まると、保存状態が 2 か所に
+              割れて読める。群の間は線ではなく余白で分ける (線を足すとスケッチの上に要素が
+              1 つ増える — #41 の 6)。余白の付け方は下の style の `--toolbar-group-gap`。 */}
+        <div class="chrome">
+          {/* 直すまで続く条件。無い間は何も出ない (#41 の 6)。 */}
+          <div id="warning-controls" />
+          {/* 下書きが今どうなっているか。書く前は何も出ない。 */}
+          <div id="draft-controls" />
+          {/* 保存 (GitHub マーク)。**押すボタンは右上に揃える** — 中央は作品そのもの
+                (実行・名前・作品メニュー) の場所で、保存はそこに置くと名前の一部の
+                ように読める。 */}
+          <div id="save-controls" />
+          {/* ライブ中 (#205 / ADR 0037)。保存済みの公開作品を開いている間だけ出る。
+                ライブの印には押す操作が無く、ライブ中であることに気付くためのもの。隣に
+                リアクションの受け付けのスイッチ (#206 / ADR 0039) が並ぶ。 */}
+          <div id="broadcast-controls" />
+          {/* 表示モード (#312)。「重ね・編集 / 重ね・操作 (#178 / ADR 0031) / 分割
+                (#182 / ADR 0032)」の 3 択を 1 つの切り替えで示す。 */}
+          <div id="view-mode-controls" />
+          {/* 画面を最大化する (#87 の段階 1)。使えない環境では中身ごと出ない。 */}
+          <div id="fullscreen-controls" />
+          <div id="account" />
+        </div>
+      </header>
 
       {/* Gist が消えて凍結した作品の帯 (ADR 0026)。凍結していない間は何も出ない。 */}
       <div id="frozen-host" />
-
-      {/* 操作列。**文字はもう無い** (#41 の 6)。今そうである状態はそれぞれの
-            アイコン自身が持ち (保存の色とドット・実行ボタンの ▶/■)、もう終わった
-            出来事はトースト (scripts/ui/toast.ts) が受け持つ。
-
-            残る文字は 2 種類だけで、どちらも常時は出ない — ホバーの文面と、
-            支援技術にだけ渡す状態 (色とドットは読み上げられないため)。
-
-            **常時出るのは保存・表示モードの切り替え・全画面・アカウント**。設定はアカウント
-            メニューへまとめた (#87 の段階 5)。ここは投影されている画面の隅なので、
-            残すのは「今すぐ押すボタン」に限る。
-
-            並びは 4 つの群 (#314): **保存状態 (警告・下書き・保存) │ ライブ (印と
-            リアクションの受け付け) │ 表示モード │ 全画面・アカウント**。同じことを示す
-            ものを隣に置く — 下書きと保存の間にライブが挟まると、保存状態が 2 か所に
-            割れて読める。群の間は線ではなく余白で分ける (線を足すとスケッチの上に要素が
-            1 つ増える — #41 の 6)。余白の付け方は下の style の `--toolbar-group-gap`。 */}
-      <div class="chrome">
-        {/* 直すまで続く条件。無い間は何も出ない (#41 の 6)。 */}
-        <div id="warning-controls" />
-        {/* 下書きが今どうなっているか。書く前は何も出ない。 */}
-        <div id="draft-controls" />
-        {/* 保存 (GitHub マーク)。**押すボタンは右上に揃える** — 中央は作品そのもの
-              (実行・名前・作品メニュー) の場所で、保存はそこに置くと名前の一部の
-              ように読める。 */}
-        <div id="save-controls" />
-        {/* ライブ中 (#205 / ADR 0037)。保存済みの公開作品を開いている間だけ出る。
-              ライブの印には押す操作が無く、ライブ中であることに気付くためのもの。隣に
-              リアクションの受け付けのスイッチ (#206 / ADR 0039) が並ぶ。 */}
-        <div id="broadcast-controls" />
-        {/* 表示モード (#312)。「重ね・編集 / 重ね・操作 (#178 / ADR 0031) / 分割
-              (#182 / ADR 0032)」の 3 択を 1 つの切り替えで示す。 */}
-        <div id="view-mode-controls" />
-        {/* 画面を最大化する (#87 の段階 1)。使えない環境では中身ごと出ない。 */}
-        <div id="fullscreen-controls" />
-        <div id="account" />
-      </div>
 
       <div id="console" />
 
@@ -1648,42 +1656,23 @@ const presencePingMs = presenceTiming(
     if (host !== null) mountFullscreenButton(host);
   };
 
-  /**
-   * ファイルタブが中央の実行ボタン・作品名の欄の下に潜らないよう、欄の幅を
-   * タブへ渡す (#310)。
-   *
-   * 欄の幅は中身 (作品メニューの有無・狭い画面での名前の幅) で変わるので、見積もりの
-   * 定数ではなく実測を CSS 変数 `--project-bar-width` に置く。タブの `max-width` が
-   * これを読み、欄の左端の手前で止まって横に流れる。
-   */
-  const initTabsClearance = () => {
-    const bar = document.getElementById("project-bar");
-    const tabs = document.getElementById("file-tabs");
-    if (bar === null || tabs === null) return;
-    const apply = () => {
-      tabs.style.setProperty("--project-bar-width", `${bar.offsetWidth}px`);
-    };
-    apply();
-    new ResizeObserver(apply).observe(bar);
-  };
-
   void init();
   void initAccount();
   initFullscreen();
-  initTabsClearance();
 </script>
 
 <style>
   #editor-root {
     position: fixed;
     inset: 0;
-    /* スケッチが描き切らない領域は黒。透過エディタの下地でもある。 */
-    background: #000;
+    /* 作品が描き切らない領域は墨。透過エディタの下地でもある。 */
+    background: var(--bg);
   }
 
+  /* 実行面。上端の帯の下から始める (帯が作品を隠さない — ADR 0069 決定 4)。 */
   #stage {
     position: absolute;
-    inset: 0;
+    inset: var(--editor-top) 0 0;
   }
 
   #stage :global(.preview-frame) {
@@ -1692,30 +1681,65 @@ const presencePingMs = presenceTiming(
     border: none;
   }
 
-  /* 透過エディタ。スケッチの上に重ね、端はスケッチが見えるよう余白を空ける。
-     左右と下は共通の余白 (styles/editor-chrome.css)。上だけは操作列とファイルタブの
-     分を空ける。アイコン列になった今 (#41 の 2-3)、必要な高さは 28px のボタンと
-     上下の余白で 2.75rem に収まる (テキストボタンが折り返していた頃は 3.5rem 要った)。 */
+  /* 透過エディタ。作品の上に重ね、端は作品が見えるよう余白を空ける。
+     左右と下は共通の余白 (styles/editor-chrome.css)。上は帯の下から、同じ下限の余白を
+     空けて始める (帯にコードの先頭行が貼り付かないように)。 */
   #editor {
     position: absolute;
     z-index: 10;
-    inset: max(var(--editor-top), var(--editor-padding))
-      max(0.5rem, var(--editor-padding)) max(0.5rem, var(--editor-padding));
+    inset: calc(var(--editor-top) + 0.5rem) max(0.5rem, var(--editor-padding))
+      max(0.5rem, var(--editor-padding));
   }
 
-  /* 実行ボタンと作品の名前。画面幅の中央に置く (#41 の 3)。
-     中身の見た目は styles/project-bar.css。 */
-  #project-bar {
+  /*
+   * 上端の墨の帯 (ADR 0069 決定 4)。
+   *
+   * 3 群を格子の 3 列に並べる。左右の列は同じ割合で伸び、中央の実行・作品名は帯の
+   * 中央に来る。右の列 (操作列) は中身より狭くならない — ライブの印や警告で伸びた分は
+   * 左の列 (タブ) が譲り、タブは列の中で横に流れる。群どうしが重ならないので、
+   * 押せる要素の取り合い (z-index) も無い。
+   */
+  .editor-bar {
+    display: grid;
     position: absolute;
-    /* 操作列より上。状態の文言は左へ伸びて中央に届くことがあり、そのとき
-       押せる要素はこちら側なので上に置く (ファイルタブと同じ理由)。 */
-    z-index: 22;
-    top: 0.5rem;
-    left: 50%;
-    transform: translateX(-50%);
+    z-index: 20;
+    top: 0;
+    right: 0;
+    left: 0;
+    grid-template-areas: "start center end";
+    grid-template-columns: minmax(0, 1fr) auto minmax(min-content, 1fr);
+    gap: var(--toolbar-gap);
+    align-items: center;
+    height: var(--editor-top);
+    /* 左右の端はエディタと同じ縦線に揃える (styles/editor-chrome.css)。 */
+    padding-inline: max(0.5rem, var(--editor-padding));
+    border-bottom: var(--stroke-rule) solid var(--rule);
+    background: var(--bg);
+    color: var(--fg);
+    font-size: 0.8125rem;
+    /* 操作系は設定の「書体」に追従させない (幅が動いて調整の邪魔になる)。 */
+    font-family: var(--ui-font-family);
   }
 
-  /* 凍結した作品の帯 (ADR 0026)。実行ボタンと名前のすぐ下、画面幅の中央。 */
+  /* 左の群: ホームとファイルタブ。タブは操作列のボタン同士と同じ隙間を空けて始まり
+     (#306)、あふれた分は横に流れる (styles/file-tabs.css)。 */
+  .editor-bar-start {
+    display: flex;
+    grid-area: start;
+    gap: var(--toolbar-gap);
+    align-items: center;
+    min-width: 0;
+  }
+
+  #file-tabs {
+    min-width: 0;
+  }
+
+  #project-bar {
+    grid-area: center;
+  }
+
+  /* 凍結した作品の帯 (ADR 0026)。上端の帯のすぐ下、画面幅の中央。 */
   #frozen-host {
     position: absolute;
     z-index: 22;
@@ -1730,115 +1754,59 @@ const presencePingMs = presenceTiming(
   }
 
   .chrome {
-    position: absolute;
-    z-index: 20;
-    top: 0;
-    right: 0;
     display: flex;
-    flex-wrap: wrap;
-    /* 折り返しても右端に揃える。左へ伸びた部分は空きになり、下のファイルタブが
-       見えたまま残る。 */
+    grid-area: end;
     justify-content: flex-end;
     gap: var(--toolbar-gap);
     align-items: center;
-    /* 右端はエディタと同じ縦線に揃える (styles/editor-chrome.css)。 */
-    padding: 0.5rem max(0.5rem, var(--editor-padding));
-    color: #fff;
-    font-size: 0.8125rem;
-    /* 操作系は設定の「書体」に追従させない (幅が動いて調整の邪魔になる)。 */
-    font-family: var(--ui-font-family);
-    text-shadow: 0 0 3px #000;
-    /* その空きはクリックも通す。操作列は右上に浮いているだけで、左上のタブを
-       覆う領域ではない (覆うと、タブが見えているのに押せない状態になる)。 */
-    pointer-events: none;
   }
 
-  .chrome > * {
-    pointer-events: auto;
-  }
-
-  /* ホームへ戻るリンク (#306)。左上の角、エディタの左端と同じ縦線に置く
-     (#41 の 1-1)。見た目は操作列と同じ .toolbar-btn — 平常時は薄く、投影している
-     画面で主張しない (#41 の 6)。ロゴは自前の色を持つので、薄さは不透明度で出す。 */
-  #home-link {
-    position: absolute;
-    /* ファイルタブと同じ理由で操作列より上。 */
-    z-index: 21;
-    top: 0.5rem;
-    left: max(0.5rem, var(--editor-padding));
-  }
-
+  /* ホームへ戻るリンク (#306)。帯の左端、エディタの左端と同じ縦線に置く (#41 の 1-1)。
+     見た目は操作列と同じ .toolbar-btn。ロゴは自前の色を持つので、そのまま出す
+     (墨の帯の上なので薄めて沈める必要は無い)。 */
   #home-link img {
     display: block;
     width: var(--toolbar-icon-size);
     height: var(--toolbar-icon-size);
-    opacity: 0.5;
-    transition: opacity 0.15s;
-  }
-
-  #home-link:hover img,
-  #home-link:focus-visible img {
-    opacity: 1;
-  }
-
-  /* ファイルタブ。ホームへ戻るリンクの右に置き、右上の実行ボタン群とは重ならない
-     幅に収める。中身の見た目は styles/file-tabs.css (JS が組み立てる DOM に
-     届かせるため)。 */
-  #file-tabs {
-    position: absolute;
-    /* 操作列 (z-index: 20) より上。操作列は状態の文言で幅が伸び縮みし、伸びた分が
-       タブの上に来ることがある。押せる要素はタブの側なので、そちらを上に置く。 */
-    z-index: 21;
-    top: 0.5rem;
-    /* 縦線 (#41 の 1-1) はホームへ戻るリンクが持つ。タブはその右、操作列の
-       ボタン同士と同じ隙間を空けて始まる (#306)。 */
-    --file-tabs-left: calc(
-      max(0.5rem, var(--editor-padding)) + var(--toolbar-btn-size) +
-        var(--toolbar-gap)
-    );
-    left: var(--file-tabs-left);
-    /* 右上の操作列に譲る幅。左のリンクぶんを差し引き、揃えた縦線を保ったまま
-       操作列と重ならないところで止める。常時出るのは 6 つ (保存・表示モードの
-       3 択 #312・全画面・アカウント) で、19.75rem (316px) に収まる。条件付きの
-       4 つ (警告・下書きの印・ライブの印・リアクションの受け付け — #206) まで
-       出るとはみ出すが、はみ出した分は操作列がタブの上に重なるだけで、押せる要素は
-       タブの側にある (z-index)。狭い画面ではタブを 3 段目へ回す (下の media query)。
-
-       中央の実行ボタン・作品名の欄 (#project-bar) にも譲る (#310)。欄はタブより上
-       (z-index 22) にあり、越えた分のタブは押せなくなる。欄の左端 (画面の半分から
-       欄の半幅を引いた位置) の手前、ボタン同士と同じ隙間で止める。欄の幅は実測を
-       スクリプトが `--project-bar-width` に置く (`initTabsClearance`)。届く前は
-       欄のおおよその幅 (実行ボタン + 名前 + メニュー) で見積もる。 */
-    max-width: min(
-      calc(100% - var(--file-tabs-left) - 19.75rem),
-      calc(
-        50% - var(--project-bar-width, 11rem) / 2 - var(--toolbar-gap) -
-          var(--file-tabs-left)
-      )
-    );
   }
 
   /*
-   * 狭い画面では上端を 3 段に積む (#332)。1 段に左のタブ・中央の欄・右の操作列が
-   * 並ぶ余地が無い (375px ではタブに 15px ほどしか残らず、中央の欄と操作列も
-   * 70px ほど重なる)。
+   * 狭い画面では帯を 3 段に積む (#332)。1 段に左のタブ・中央の欄・右の操作列が
+   * 並ぶ余地が無い (375px ではタブに 15px ほどしか残らず、中央の欄と操作列も重なる)。
    *
    * - 1 段目: ホーム │ 操作列。ライブの印や警告で操作列が伸びても、ぶつかる相手が無い
    * - 2 段目: 実行・作品名・メニュー (中央のまま — #41 の 3)
    * - 3 段目: ファイルタブ。ホームと同じ縦線から全幅に並べる (作品のファイルは数本なので
    *   並び切り、1 タップで切り替えられる)
    *
-   * エディタの上の余白は `--editor-top` (editor-chrome.css) が 3 段分に伸ばす。
+   * 帯の高さは `--editor-top` (editor-chrome.css) が 3 段分に伸ばす。左の群は箱を
+   * 作らず、ホームとタブを別々の段へ置く。
    */
   @media (max-width: 600px) {
-    #project-bar {
-      top: 2.5rem;
+    .editor-bar {
+      grid-template-areas:
+        "home end"
+        "center center"
+        "tabs tabs";
+      grid-template-rows: 2.5rem 1.75rem 2.25rem;
+      grid-template-columns: auto minmax(min-content, 1fr);
+      row-gap: 0;
+    }
+
+    .editor-bar-start {
+      display: contents;
+    }
+
+    #home-link {
+      grid-area: home;
     }
 
     #file-tabs {
-      --file-tabs-left: max(0.5rem, var(--editor-padding));
-      top: 4.375rem;
-      max-width: calc(100% - 2 * var(--file-tabs-left));
+      grid-area: tabs;
+    }
+
+    #project-bar {
+      justify-self: center;
     }
   }
 

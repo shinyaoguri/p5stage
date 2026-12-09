@@ -4,10 +4,10 @@
  * 組み立ては scripts/editor/project-bar.ts、置き場所はページ側 (edit.astro)。
  * ここは中身の意匠だけを持つ (file-tabs.css と同じ分担)。
  *
- * 移植元は canvastage の `#project-bar`。**寸法も薄さもあちらに揃えてある** —
- * 中央に置くものは押す場所であって、見せるものではない。丸くして目立たせていた
- * 実行ボタンは、操作列と同じ角丸四角へ戻した (形で役割を分ける必要は無く、
- * 位置と大きさで既に分かれている)。
+ * 移植元は canvastage の `#project-bar`。中央に置くものは押す場所であって、見せる
+ * ものではない。実行ボタンは操作列と同じ大きさ・同じ四角にそろえる (形で役割を
+ * 分ける必要は無く、位置で既に分かれている)。墨の帯 (ADR 0069 決定 4) に載るので、
+ * 色はトークンから引く。
  */
 
 .project-bar {
@@ -16,16 +16,10 @@
   align-items: center;
 }
 
-/* 実行・停止。操作列より一段小さいだけで、色の語彙は同じ。 */
+/* 実行・停止。大きさは操作列と同じ (`.toolbar-btn` の `--toolbar-btn-size`)。
+   ドットを角に置くための基準だけを持つ。 */
 .run-btn {
   position: relative;
-  width: 24px;
-  height: 24px;
-}
-
-.run-btn svg {
-  width: 12px;
-  height: 12px;
 }
 
 /*
@@ -35,7 +29,10 @@
  * 読み流される。実行し直せば消えるものなので、実行し直すボタンに小さく付ける。
  *
  * **アイコンに手を加えるのはここだけ**。▶ と ■ の入れ替わりは「動いているか」だけが
- * 決めるので (scripts/editor/project-bar.ts)、古さはこのドットが単独で受け持つ。
+ * 決めるので (scripts/editor/project-bar.ts)、古さはこの印が単独で受け持つ。
+ *
+ * 印はトップのヒーローの「実行中」と同じ主色の四角 (ADR 0069 決定 4)。押すと
+ * 直る (実行し直す) 操作の印なので、主色の「操作」の側に入る。
  */
 .run-btn.is-stale::after {
   content: "";
@@ -46,8 +43,7 @@
   right: 1px;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
-  background: rgb(120 180 255 / 0.9);
+  background: var(--accent);
 }
 
 /* 作品メニューの置き場 (#87 の段階 3)。中身の意匠は menu.css が持ち、
@@ -81,7 +77,7 @@
   border: none;
   border-bottom: 1px solid transparent;
   background: none;
-  color: rgb(255 255 255 / 0.4);
+  color: var(--muted);
   font-family: var(--editor-font-family);
   font-size: 11px;
   text-align: center;
@@ -92,13 +88,13 @@
 
 /* ホバーは字が少し起きるだけ (線は出さない)。 */
 .project-name:hover {
-  color: rgb(255 255 255 / 0.6);
+  color: var(--fg);
 }
 
 /* 打っている間だけ下線。ここが編集中であることの印。 */
 .project-name:focus {
-  border-bottom-color: rgb(255 255 255 / 0.3);
-  color: rgb(255 255 255 / 0.8);
+  border-bottom-color: var(--accent);
+  color: var(--fg);
   outline: none;
 }
 
