@@ -120,11 +120,6 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
           <span>動かして、</span>
           <span>そのまま見せる。</span>
         </h1>
-        <p class="hero-lead">
-          p5stage は、p5.js
-          のスケッチをブラウザで書いて共有できる場所です。書いている様子は見ている人の画面に届き、コードは自分の
-          GitHub Gist に版ごと残ります。
-        </p>
         <div class="actions">
           <a class="button button-primary" href={EDITOR_PATH}>
             スケッチを書き始める
@@ -133,7 +128,6 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
             作品を見る
           </a>
         </div>
-        <p class="hero-note">書いて動かすだけなら、ログインは要りません。</p>
       </div>
 
       {/* 見本の枠。左の欄に実行するコード、右の面でそれが動く (エディタと同じ並び)。
@@ -152,15 +146,13 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
           </div>
           {/* 見本は眺めるもの。操作も読み上げも受けない (`inert`) — 中の iframe に
               フォーカスが入ったり、スマホで面の上をなぞったときにページが送れなく
-              なったりしないようにする。意味は見出しと説明が持つ */}
+              なったりしないようにする。意味は見出しが持つ */}
           <div
             class="hero-stage"
             id="hero-stage"
             data-preview-origin={previewOrigin}
             inert
           ></div>
-          {/* 動いたときだけ出す。JS が無い・実行環境に届かないときに嘘を言わない */}
-          <p class="hero-caption">このコードが、この面で実際に動いています</p>
         </div>
         <span class="hero-cross hero-cross-tl" aria-hidden="true"></span>
         <span class="hero-cross hero-cross-tr" aria-hidden="true"></span>
@@ -308,7 +300,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
   }
 
   h1 {
-    margin: 0 0 calc(var(--unit) * 2.5);
+    margin: 0 0 calc(var(--unit) * 3.5);
     font-size: clamp(2.25rem, 4.2vw, 3.25rem);
     line-height: 1.12;
     letter-spacing: -0.015em;
@@ -316,20 +308,6 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 
   h1 span {
     display: inline-block;
-  }
-
-  .hero-lead {
-    max-width: 30em;
-    margin: 0 0 calc(var(--unit) * 3.5);
-    color: var(--fg);
-    font-size: var(--text-body);
-    line-height: 1.8;
-  }
-
-  .hero-note {
-    margin: calc(var(--unit) * 2) 0 0;
-    color: var(--muted);
-    font-size: 0.8125rem;
   }
 
   /* ボタンの形は共通部品 (styles/button.css) が持つ。ここは並べるだけ。 */
@@ -423,33 +401,6 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     .hero-source {
       display: none;
     }
-  }
-
-  /* 動いているときの帯。実行中の印は主色の四角 (エディタの実行の状態と同じ扱い)。 */
-  .hero-caption {
-    display: flex;
-    grid-column: 1 / -1;
-    gap: var(--unit);
-    align-items: center;
-    margin: 0;
-    padding: calc(var(--unit) * 0.75) calc(var(--unit) * 1.5);
-    border-top: var(--stroke-rule) solid var(--rule);
-    color: var(--muted);
-    font-size: var(--text-label);
-    visibility: hidden;
-  }
-
-  .hero-caption::before {
-    flex: none;
-    width: 0.4375rem;
-    height: 0.4375rem;
-    background: var(--accent);
-    content: "";
-  }
-
-  /* 1 度でも画面に出たら (止めた後も) 出す。 */
-  .hero-stage[data-state] ~ .hero-caption {
-    visibility: visible;
   }
 
   /* 枠の四隅の十字 (ADR 0064 決定 5)。線は `--stroke-rule` の 2 本を擬似要素で引く。 */

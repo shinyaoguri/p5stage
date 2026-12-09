@@ -67,8 +67,7 @@ export function broadcastIndicatorView(
       return {
         hidden: false,
         active: false,
-        label:
-          "接続しています (公開作品を開いている間は、一覧に「ライブ」として載ります)",
+        label: "接続しています",
         viewers: null,
       };
     case "refused":

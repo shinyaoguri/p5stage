@@ -72,8 +72,7 @@ export class RevisionScrubber {
 
     const caption = document.createElement("p");
     caption.className = "sketch-scrub-caption";
-    caption.textContent =
-      "履歴 — p5stage がコピーを持っている版です (Gist の全履歴ではありません)";
+    caption.textContent = "履歴";
 
     const track = document.createElement("div");
     track.className = "sketch-scrub-track";

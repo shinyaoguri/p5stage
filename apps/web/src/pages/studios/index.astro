@@ -54,17 +54,11 @@ const sections: {
   <main>
     <header class="studios-header">
       <h1>スタジオ</h1>
-      {session !== null && (
-        <p class="note">
-          スタジオのページは、参加している人にだけ見えます。メンバーは主催から受け取った招待
-          URL で参加します。
-        </p>
-      )}
     </header>
 
     {session === null ? (
       <p class="empty" id="studios-login-required">
-        ログインすると、参加しているスタジオがここに並びます。右上の「ログイン」から進んでください。
+        ログインすると、参加しているスタジオがここに並びます。
       </p>
     ) : (
       <Fragment>
@@ -149,12 +143,6 @@ const sections: {
   h2 {
     margin: 0 0 0.75rem;
     font-size: 1rem;
-  }
-
-  .note {
-    margin: 0.375rem 0 0;
-    color: var(--muted);
-    font-size: 0.875rem;
   }
 
   .studios-header {

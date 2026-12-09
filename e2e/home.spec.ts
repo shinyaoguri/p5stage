@@ -25,7 +25,7 @@ function heroStage(page: Page) {
   return page.locator("#hero-stage");
 }
 
-/** ヒーロー (説明と 2 つのボタン)。同じ名前のリンクがヘッダーにもあるので絞る。 */
+/** ヒーロー (見出しと 2 つのボタン)。同じ名前のリンクがヘッダーにもあるので絞る。 */
 function hero(page: Page) {
   return page.locator("section.hero");
 }
@@ -240,7 +240,6 @@ test.describe("ヒーローの見本スケッチ", () => {
     // `inert` の中の iframe にはフォーカスが入らない。スマホで枠の上をなぞっても
     // ページ送りを奪わない。
     await expect(heroStage(page)).toHaveAttribute("inert", "");
-    await expect(page.locator(".hero-caption")).toBeVisible();
   });
 
   test.describe("動きを減らす設定のとき", () => {
@@ -258,15 +257,15 @@ test.describe("ヒーローの見本スケッチ", () => {
   test.describe("JS が無いとき", () => {
     test.use({ javaScriptEnabled: false });
 
-    test("見本は動かないが、説明とボタンとコードは読める", async ({ page }) => {
+    test("見本は動かないが、見出しとボタンとコードは読める", async ({
+      page,
+    }) => {
       await page.goto("/");
 
       await expect(heroStage(page).locator("iframe")).toHaveCount(0);
       await expect(hero(page).locator("pre.hero-code")).toContainText(
         "createCanvas"
       );
-      // 動いていないのに「動いています」とは言わない。
-      await expect(page.locator(".hero-caption")).toBeHidden();
       await expect(
         hero(page).getByRole("link", { name: "スケッチを書き始める" })
       ).toHaveAttribute("href", "/edit");
