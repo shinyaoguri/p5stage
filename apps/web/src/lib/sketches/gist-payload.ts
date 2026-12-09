@@ -13,6 +13,7 @@ import {
   type SketchFiles,
 } from "@p5stage/shared";
 
+import { aiInvolvementTitleLine, type AiInvolvement } from "./ai-involvement";
 import { DEFAULT_TITLE, TITLE_MAX_LENGTH } from "./sketch";
 
 /** Gist の files パラメータ。null を送ったファイルは Gist から削除される。 */
@@ -89,8 +90,17 @@ export function titleFileName(title: string): string {
  * 作品の URL は書かない。限定公開の作品の URL を GitHub 上で辿れるようにしないため
  * (`LICENSE` が公開の作品にだけ URL を書くのと同じ理由)。
  */
-export function titleFileContent(title: string): string {
-  return `${TITLE_FILE_MARKER}\n# ${title}\n\np5stage sketch\n`;
+export function titleFileContent(
+  title: string,
+  aiInvolvement: AiInvolvement | null = null
+): string {
+  // AI の関与の申告 (#458 / ADR 0071) は、作者が選んだときだけ 1 行足す。
+  const involvement = aiInvolvementTitleLine(aiInvolvement);
+  const meta =
+    involvement === null
+      ? "p5stage sketch"
+      : `p5stage sketch\n\n${involvement}`;
+  return `${TITLE_FILE_MARKER}\n# ${title}\n\n${meta}\n`;
 }
 
 /**
@@ -135,6 +145,8 @@ export interface BuildGistFilesOptions {
   readonly previousTitleFiles?: readonly string[];
   /** `LICENSE` に書く中身 (`licenseTextFor`)。null なら書かない。 */
   readonly license?: string | null;
+  /** タイトルファイルに書く AI の関与の申告 (ADR 0071)。null・省略は未申告。 */
+  readonly aiInvolvement?: AiInvolvement | null;
 }
 
 /**
@@ -172,6 +184,7 @@ export function buildGistFiles(
     ...payload,
     ...titleFileEntries(
       options.title,
+      options.aiInvolvement ?? null,
       // 消す (null を送る) 作者のファイルは名前を空ける。
       Object.keys(payload).filter((name) => payload[name] !== null),
       options.previousTitleFiles ?? []
@@ -189,13 +202,14 @@ export function buildGistFiles(
  */
 function titleFileEntries(
   title: string,
+  aiInvolvement: AiInvolvement | null,
   taken: readonly string[],
   previousTitleFiles: readonly string[]
 ): Record<string, { content: string } | null> {
   const entries: Record<string, { content: string } | null> = {};
   const current = titleFileName(title);
   if (!taken.includes(current)) {
-    entries[current] = { content: titleFileContent(title) };
+    entries[current] = { content: titleFileContent(title, aiInvolvement) };
   }
   for (const name of previousTitleFiles) {
     if (name !== current && !taken.includes(name)) entries[name] = null;
@@ -204,7 +218,7 @@ function titleFileEntries(
 }
 
 /**
- * 作品名だけを変えたときに送るファイル (#303)。作者のファイルには触れない。
+ * 作品名か AI の関与の申告だけを変えたときに送るファイル (#303 / ADR 0071)。作者のファイルには触れない。
  *
  * 保存 (`buildGistFiles`) を待たずに見出しを新しい名前にするためのエンドポイント
  * (`api/sketches/[id]/gist-title.ts`) が使う。PATCH は送らなかったファイルを残すので、
@@ -217,10 +231,12 @@ export function buildTitleFiles(
     readonly truncated: readonly string[];
     readonly titleFiles: readonly string[];
   },
-  title: string
+  title: string,
+  aiInvolvement: AiInvolvement | null = null
 ): GistFilePayload {
   return titleFileEntries(
     title,
+    aiInvolvement,
     [...Object.keys(content.files), ...content.truncated],
     content.titleFiles
   );

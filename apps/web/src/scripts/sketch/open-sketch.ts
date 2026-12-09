@@ -11,6 +11,10 @@ import { DEFAULT_SKETCH_FILES, type SketchFiles } from "@p5stage/shared";
 import { SKETCH_PARAM } from "../../lib/sketches/content";
 import type { SketchDraft } from "../draft/draft";
 import type { SavedGist } from "./sketch-saver";
+import {
+  isAiInvolvement,
+  type AiInvolvement,
+} from "../../lib/sketches/ai-involvement";
 import type { License } from "../../lib/sketches/license";
 import { readLicense, readLicenseOptions } from "./license-change";
 import { readPublicity, type Publicity } from "./visibility-change";
@@ -99,6 +103,8 @@ export interface OpenedSketch {
    * あれば開いたときに促さない (作者のライセンスを上書きしないために未指定にしてある)。
    */
   readonly authorLicenseFile: boolean;
+  /** AI の関与の申告 (#458 / ADR 0071)。未申告・読めなければ null。 */
+  readonly aiInvolvement: AiInvolvement | null;
 }
 
 /** 作品を開けなかった理由。利用者に見せる文言にする。 */
@@ -150,6 +156,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       license?: unknown;
       licenseOptions?: unknown;
       authorLicenseFile?: unknown;
+      aiInvolvement?: unknown;
     } | null;
     tags?: unknown;
   };
@@ -182,6 +189,9 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     license: readLicense(body.sketch),
     licenseOptions: readLicenseOptions(body.sketch?.licenseOptions) ?? [],
     authorLicenseFile: body.sketch?.authorLicenseFile === true,
+    aiInvolvement: isAiInvolvement(body.sketch?.aiInvolvement)
+      ? body.sketch.aiInvolvement
+      : null,
   };
 }
 

@@ -21,11 +21,22 @@
  * 「作品について決めること」なので、ダイアログは 1 つにして「保存」1 回で両方を送る。
  * 選べる先はサーバが系譜から求めたもの (`LicenseState.options`) だけを出し、縛りで
  * 固定されているときは理由を添えて選ばせない。
+ *
+ * **AI の関与の申告もここで選ぶ** (#458 / ADR 0071)。作者の自己申告で、選ばなければ
+ * 「未申告」のまま。説明・タグと同じ PATCH で D1 へ送り、変えたときだけページ側が Gist の
+ * タイトルファイルを書き直させる。既定値も催促も持たない。
  */
 
 import "../../styles/dialog.css";
 import { frameDialog } from "../ui/dialog-frame";
 
+import {
+  AI_INVOLVEMENTS,
+  aiInvolvementDescription,
+  aiInvolvementLabel,
+  isAiInvolvement,
+  type AiInvolvement,
+} from "../../lib/sketches/ai-involvement";
 import {
   isLicense,
   licenseOptionLabel,
@@ -69,9 +80,19 @@ const UNSAVED_NOTE =
 export interface SketchInfo {
   readonly description: string;
   readonly tags: readonly string[];
+  /** AI の関与の申告。null は「未申告」。 */
+  readonly aiInvolvement: AiInvolvement | null;
 }
 
-export const EMPTY_SKETCH_INFO: SketchInfo = { description: "", tags: [] };
+export const EMPTY_SKETCH_INFO: SketchInfo = {
+  description: "",
+  tags: [],
+  aiInvolvement: null,
+};
+
+/** AI の関与の欄に常に添える断り。 */
+export const AI_INVOLVEMENT_NOTE =
+  "作者の申告として作品ページと Gist の見出しのファイルに出ます。p5stage は確かめません。";
 
 /** 凍結した作品のライセンス欄に添える理由。 */
 const FROZEN_LICENSE_HINT =
@@ -87,7 +108,7 @@ export interface SketchInfoPanelOptions {
    * 通信はページ側が持つ (`AdoptPanel` と同じ形)。ここは入力を整えて結果を
    * 出し分けるだけ。
    */
-  onSave(info: SketchInfo): Promise<string | null>;
+  onSave(info: SketchInfo, previous: SketchInfo): Promise<string | null>;
   /**
    * ライセンスを変える (#289)。**成功なら変えた後の状態、失敗なら見せる文言**を返す。
    *
@@ -103,6 +124,8 @@ export interface SketchInfoPanelOptions {
 /** 「保存」1 回で送るもの。 */
 export interface SketchInfoSubmission {
   readonly info: SketchInfo;
+  /** 開いたときの情報。変えたものを見分けるのに使う (AI の関与の申告)。 */
+  readonly previous: SketchInfo;
   /** 選び直したライセンス。変えていなければ null (送らない)。 */
   readonly license: License | null;
 }
@@ -139,7 +162,7 @@ export async function submitSketchInfo(
     licenseState = result;
   }
 
-  const failure = await send.onSave(submission.info);
+  const failure = await send.onSave(submission.info, submission.previous);
   return failure === null
     ? { ok: true, licenseState }
     : { ok: false, message: failure, licenseState };
@@ -155,6 +178,8 @@ export class SketchInfoPanel {
   readonly #tags: HTMLInputElement;
   readonly #license: HTMLSelectElement;
   readonly #licenseHint: HTMLSpanElement;
+  readonly #aiInvolvement: HTMLSelectElement;
+  readonly #aiInvolvementHint: HTMLSpanElement;
   readonly #note: HTMLParagraphElement;
   readonly #error: HTMLParagraphElement;
   readonly #proceed: HTMLButtonElement;
@@ -177,6 +202,8 @@ export class SketchInfoPanel {
     this.#tags = document.createElement("input");
     this.#license = document.createElement("select");
     this.#licenseHint = document.createElement("span");
+    this.#aiInvolvement = document.createElement("select");
+    this.#aiInvolvementHint = document.createElement("span");
     this.#note = document.createElement("p");
     this.#error = document.createElement("p");
     this.#proceed = document.createElement("button");
@@ -211,7 +238,11 @@ export class SketchInfoPanel {
 
   /** 今の情報。作品を開いたとき・別の作品に切り替えたときに渡される。 */
   setInfo(info: SketchInfo): void {
-    this.#info = { description: info.description, tags: [...info.tags] };
+    this.#info = {
+      description: info.description,
+      tags: [...info.tags],
+      aiInvolvement: info.aiInvolvement,
+    };
   }
 
   /**
@@ -248,6 +279,11 @@ export class SketchInfoPanel {
     // 書き先が無ければ、開いた先で理由を読ませて書かせない。
     this.#description.disabled = !this.#saved;
     this.#tags.disabled = !this.#saved;
+    this.#aiInvolvement.value = this.#info.aiInvolvement ?? UNSPECIFIED_VALUE;
+    this.#aiInvolvement.disabled = this.#aiInvolvementLocked();
+    this.#aiInvolvementHint.textContent = this.#aiInvolvementHintFor(
+      this.#aiInvolvement.value
+    );
     this.#proceed.disabled = !this.#saved;
     this.#note.textContent = this.#saved ? RULES_NOTE : UNSAVED_NOTE;
     this.#renderLicense();
@@ -335,6 +371,28 @@ export class SketchInfoPanel {
     return value === this.#licenseState?.license ? null : value;
   }
 
+  /** AI の関与の欄を選べないか。書き先が無い・凍結した作品 (Gist に写せない) は選べない。 */
+  #aiInvolvementLocked(): boolean {
+    return !this.#saved || this.#frozen;
+  }
+
+  /** 選んでいる段階の説明。未申告なら、選ばなくてよいことを言う。 */
+  #aiInvolvementHintFor(value: string): string {
+    if (this.#frozen) {
+      return "GitHub 上で Gist が削除されたため、AI の関与の申告は変えられません";
+    }
+    return isAiInvolvement(value)
+      ? aiInvolvementDescription(value)
+      : "選ばなければ「未申告」と出ます";
+  }
+
+  /** 選んでいる AI の関与の申告。選べないときは開いたときの値のまま。 */
+  #chosenAiInvolvement(): AiInvolvement | null {
+    if (this.#aiInvolvementLocked()) return this.#info.aiInvolvement;
+    const value = this.#aiInvolvement.value;
+    return isAiInvolvement(value) ? value : null;
+  }
+
   #setError(message: string | null): void {
     this.#error.textContent = message ?? "";
   }
@@ -353,6 +411,7 @@ export class SketchInfoPanel {
     this.#description.disabled = busy || !this.#saved;
     this.#tags.disabled = busy || !this.#saved;
     this.#license.disabled = busy || this.#licenseLocked;
+    this.#aiInvolvement.disabled = busy || this.#aiInvolvementLocked();
   }
 
   /**
@@ -370,6 +429,7 @@ export class SketchInfoPanel {
       info = {
         description: normalizeDescription(this.#description.value),
         tags: parseTagInput(this.#tags.value),
+        aiInvolvement: this.#chosenAiInvolvement(),
       };
     } catch (error) {
       if (!(error instanceof SketchInputError)) throw error;
@@ -382,7 +442,7 @@ export class SketchInfoPanel {
     let result: SketchInfoSubmitResult;
     try {
       result = await submitSketchInfo(
-        { info, license: this.#chosenLicense() },
+        { info, previous: this.#info, license: this.#chosenLicense() },
         { onSave: this.#onSave, onSaveLicense: this.#onSaveLicense }
       );
     } finally {
@@ -465,6 +525,37 @@ export class SketchInfoPanel {
     licenseNote.id = "license-scope-note";
     licenseNote.textContent = `${LICENSE_SCOPE_NOTE}選んだライセンスは Gist の LICENSE ファイルにも書かれます (同じ名前のファイルは置き換わります)。`;
 
+    // AI の関与の申告 (#458 / ADR 0071)。「未申告」はいつでも選び直せる値として先頭に置く
+    // (ライセンスと違い、申告を取り下げることもできる)。
+    const aiLabel = document.createElement("label");
+    aiLabel.className = "app-field app-field-separated";
+    aiLabel.textContent = "AI の関与";
+    this.#aiInvolvement.id = "ai-involvement-select";
+    const undeclared = document.createElement("option");
+    undeclared.value = UNSPECIFIED_VALUE;
+    undeclared.textContent = "未申告";
+    this.#aiInvolvement.appendChild(undeclared);
+    for (const value of AI_INVOLVEMENTS) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = aiInvolvementLabel(value);
+      this.#aiInvolvement.appendChild(option);
+    }
+    this.#aiInvolvement.addEventListener("change", () => {
+      this.#aiInvolvementHint.textContent = this.#aiInvolvementHintFor(
+        this.#aiInvolvement.value
+      );
+    });
+    this.#aiInvolvementHint.className = "app-field-hint";
+    this.#aiInvolvementHint.id = "ai-involvement-hint";
+    aiLabel.appendChild(this.#aiInvolvement);
+    aiLabel.appendChild(this.#aiInvolvementHint);
+
+    const aiNote = document.createElement("p");
+    aiNote.className = "app-note";
+    aiNote.id = "ai-involvement-note";
+    aiNote.textContent = AI_INVOLVEMENT_NOTE;
+
     // 文面は開くたびに決まる (書き先があるかで変わる — `#open`)。
     this.#note.className = "app-note";
     this.#note.id = "sketch-info-note";
@@ -511,6 +602,8 @@ export class SketchInfoPanel {
       this.#note,
       licenseLabel,
       licenseNote,
+      aiLabel,
+      aiNote,
       this.#error,
       actions,
     ]) {

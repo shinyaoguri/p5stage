@@ -762,11 +762,19 @@ const presencePingMs = presenceTiming(
      * ADR 0002)。書き先は器なので、**保存するまでは書けない**。
      */
     const infoPanel = new SketchInfoPanel(infoHost, {
-      onSave: async (info) => {
+      onSave: async (info, previous) => {
         const current = saver.state.sketchId;
         if (current === null) return "作品の情報は保存した作品に書けます";
         if (saver.frozen) return FROZEN_MESSAGE;
-        return await saveSketchInfo(current, info);
+        const failure = await saveSketchInfo(current, info, previous);
+        if (failure !== null) return failure;
+        // AI の関与の申告は Gist のタイトルファイルにも 1 行で出る (#458 / ADR 0071)。
+        // 作品名と同じく D1 を書いた後で見出しを揃える。失敗はトーストで伝え、次の保存が
+        // 見出しを書き直す。
+        if (info.aiInvolvement !== previous.aiInvolvement) {
+          await titleSaver.writeGistTitle(current);
+        }
+        return null;
       },
       onSaveLicense: (license) => applyLicenseChange(license),
       // 保存前の作品は、保存したときに設定の既定を受け取る。開いた時点の値を引く。
@@ -775,7 +783,11 @@ const presencePingMs = presenceTiming(
     infoPanel.setInfo(
       opened === null
         ? EMPTY_SKETCH_INFO
-        : { description: opened.description, tags: opened.tags }
+        : {
+            description: opened.description,
+            tags: opened.tags,
+            aiInvolvement: opened.aiInvolvement,
+          }
     );
     /**
      * 開いている作品のライセンスと変えられる先 (#289)。保存前の作品は null。

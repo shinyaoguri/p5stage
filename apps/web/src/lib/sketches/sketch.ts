@@ -7,6 +7,7 @@
 
 import type { MotionRef, ThumbnailLayout } from "@p5stage/shared";
 
+import { isAiInvolvement, type AiInvolvement } from "./ai-involvement";
 import { DEFAULT_LICENSE, isLicense, type License } from "./license";
 
 /**
@@ -121,6 +122,11 @@ export interface Sketch {
    * ライセンス」にも書く。
    */
   readonly forkedFromLicense: License | null;
+  /**
+   * AI の関与の度合い (#458 / ADR 0071)。作者の自己申告で、null は「未申告」。
+   * 派生・取り込みでは引き継がず null から始まる。Gist のタイトルファイルに 1 行で写す。
+   */
+  readonly aiInvolvement: AiInvolvement | null;
 }
 
 /** 派生の出どころ。作品を作るときに一緒に刻む。 */
@@ -265,6 +271,20 @@ export interface SketchPatch {
   readonly title?: string;
   readonly description?: string;
   readonly visibility?: Visibility;
+  /**
+   * AI の関与の度合い。null は「未申告へ戻す」。Gist のタイトルファイルへの書き出しは
+   * 作品名と同じく、エディタが後から呼ぶ `POST .../gist-title` が持つ (ADR 0071)。
+   */
+  readonly aiInvolvement?: AiInvolvement | null;
+}
+
+/** AI の関与の度合い。null (未申告) か、選べる値だけを受け付ける。 */
+export function normalizeAiInvolvement(value: unknown): AiInvolvement | null {
+  if (value === null) return null;
+  if (!isAiInvolvement(value)) {
+    throw new SketchInputError("AI の関与の度合いが不正です");
+  }
+  return value;
 }
 
 /**
@@ -283,6 +303,7 @@ export function parseSketchPatch(body: unknown): SketchPatch {
     title?: string;
     description?: string;
     visibility?: Visibility;
+    aiInvolvement?: AiInvolvement | null;
   } = {};
 
   if ("title" in source) patch.title = normalizeTitle(source.title);
@@ -291,6 +312,9 @@ export function parseSketchPatch(body: unknown): SketchPatch {
   }
   if ("visibility" in source) {
     patch.visibility = normalizeVisibility(source.visibility);
+  }
+  if ("aiInvolvement" in source) {
+    patch.aiInvolvement = normalizeAiInvolvement(source.aiInvolvement);
   }
 
   if (Object.keys(patch).length === 0) {

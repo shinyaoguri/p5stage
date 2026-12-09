@@ -102,17 +102,20 @@ export class TitleSaver {
       this.#onError?.("名前を保存できませんでした。接続を確認してください");
       return;
     }
-    await this.#writeGistTitle(pending.sketchId);
+    await this.writeGistTitle(pending.sketchId);
   }
 
   /**
    * Gist の見出しを D1 の今の名前に揃える (`POST .../gist-title`)。
    *
+   * AI の関与の申告を変えたとき (#458 / ADR 0071) も、作品の情報のダイアログから呼ばれる。
+   * 見出しのファイルに申告の 1 行も入るため。
+   *
    * 名前は D1 から読ませる (本文で送らない)。続けて改名しても、最後に呼んだ分が最後の
    * 名前で書く。利用規約への同意が要ると断られたら黙る — 同意は次の保存が尋ね、
    * その保存が見出しも揃える。
    */
-  async #writeGistTitle(sketchId: string): Promise<void> {
+  async writeGistTitle(sketchId: string): Promise<void> {
     let response: Response;
     try {
       response = await fetch(

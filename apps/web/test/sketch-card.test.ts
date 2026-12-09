@@ -41,6 +41,7 @@ function sketch(overrides: Partial<SketchWithOwner> = {}): SketchWithOwner {
     liveReactions: false,
     license: null,
     forkedFromLicense: null,
+    aiInvolvement: null,
     ownerLogin: "shinyaoguri",
     ownerAvatarUrl: null,
     ...overrides,
