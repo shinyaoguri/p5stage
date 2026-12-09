@@ -1,0 +1,257 @@
+{
+  "apps/web/src/components/ActivityTimeline.astro": {
+    "declaration-property-value-allowed-list": {
+      "count": 3
+    }
+  },
+  "apps/web/src/components/LineageList.astro": {
+    "declaration-property-value-allowed-list": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/ProfileFrame.astro": {
+    "declaration-property-value-allowed-list": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/SketchDiff.astro": {
+    "color-no-hex": {
+      "count": 6
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/SketchGrid.astro": {
+    "color-no-hex": {
+      "count": 2
+    },
+    "function-disallowed-list": {
+      "count": 2
+    }
+  },
+  "apps/web/src/pages/404.astro": {
+    "color-no-hex": {
+      "count": 1
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 3
+    }
+  },
+  "apps/web/src/pages/edit.astro": {
+    "color-no-hex": {
+      "count": 3
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/index.astro": {
+    "color-no-hex": {
+      "count": 6
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 6
+    },
+    "function-disallowed-list": {
+      "count": 3
+    }
+  },
+  "apps/web/src/styles/assets-panel.css": {
+    "declaration-property-value-allowed-list": {
+      "count": 9
+    },
+    "function-disallowed-list": {
+      "count": 43
+    }
+  },
+  "apps/web/src/styles/broadcast-indicator.css": {
+    "function-disallowed-list": {
+      "count": 2
+    }
+  },
+  "apps/web/src/styles/console-panel.css": {
+    "color-no-hex": {
+      "count": 4
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 3
+    },
+    "function-disallowed-list": {
+      "count": 8
+    }
+  },
+  "apps/web/src/styles/draft-indicator.css": {
+    "declaration-property-value-allowed-list": {
+      "count": 1
+    },
+    "function-disallowed-list": {
+      "count": 2
+    }
+  },
+  "apps/web/src/styles/editor-overlay.css": {
+    "color-no-hex": {
+      "count": 1
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 2
+    },
+    "function-disallowed-list": {
+      "count": 12
+    }
+  },
+  "apps/web/src/styles/frozen-banner.css": {
+    "color-no-hex": {
+      "count": 3
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 2
+    },
+    "function-disallowed-list": {
+      "count": 5
+    }
+  },
+  "apps/web/src/styles/legal.css": {
+    "color-no-hex": {
+      "count": 1
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 4
+    }
+  },
+  "apps/web/src/styles/markdown.css": {
+    "declaration-property-value-allowed-list": {
+      "count": 4
+    }
+  },
+  "apps/web/src/styles/project-bar.css": {
+    "declaration-property-value-allowed-list": {
+      "count": 1
+    },
+    "function-disallowed-list": {
+      "count": 5
+    }
+  },
+  "apps/web/src/styles/reactions.css": {
+    "color-no-hex": {
+      "count": 1
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 1
+    },
+    "function-disallowed-list": {
+      "count": 2
+    }
+  },
+  "apps/web/src/styles/save-panel.css": {
+    "color-no-hex": {
+      "count": 2
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 1
+    },
+    "function-disallowed-list": {
+      "count": 8
+    }
+  },
+  "apps/web/src/styles/settings-panel.css": {
+    "color-no-hex": {
+      "count": 2
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 5
+    },
+    "function-disallowed-list": {
+      "count": 25
+    }
+  },
+  "apps/web/src/styles/sketch-view.css": {
+    "color-no-hex": {
+      "count": 4
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 14
+    },
+    "function-disallowed-list": {
+      "count": 5
+    }
+  },
+  "apps/web/src/styles/split-view.css": {
+    "function-disallowed-list": {
+      "count": 3
+    }
+  },
+  "apps/web/src/styles/stale-draft-banner.css": {
+    "color-no-hex": {
+      "count": 3
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 2
+    },
+    "function-disallowed-list": {
+      "count": 5
+    }
+  },
+  "apps/web/src/styles/toast.css": {
+    "color-no-hex": {
+      "count": 3
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 2
+    },
+    "function-disallowed-list": {
+      "count": 5
+    }
+  },
+  "apps/web/src/styles/warning-indicator.css": {
+    "color-no-hex": {
+      "count": 2
+    },
+    "function-disallowed-list": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/@[login]/[id].astro": {
+    "declaration-property-value-allowed-list": {
+      "count": 5
+    }
+  },
+  "apps/web/src/pages/admin/index.astro": {
+    "color-no-hex": {
+      "count": 2
+    },
+    "declaration-property-value-allowed-list": {
+      "count": 6
+    }
+  },
+  "apps/web/src/pages/studios/index.astro": {
+    "declaration-property-value-allowed-list": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/studios/[id]/index.astro": {
+    "declaration-property-value-allowed-list": {
+      "count": 3
+    }
+  },
+  "apps/web/src/pages/studios/[id]/settings.astro": {
+    "declaration-property-value-allowed-list": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/studios/[id]/collections/[cid]/diff.astro": {
+    "declaration-property-value-allowed-list": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/studios/[id]/collections/[cid]/lineage.astro": {
+    "declaration-property-value-allowed-list": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/studios/[id]/collections/[cid]/progress.astro": {
+    "declaration-property-value-allowed-list": {
+      "count": 1
+    }
+  }
+}

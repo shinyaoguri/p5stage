@@ -48,6 +48,10 @@ jobs:
       # やり直すため (#131)。理由と判定はスクリプトのコメントにある。
       - run: ./scripts/npm-ci.sh
       - run: npm run lint
+      # ADR 0064 の線 (色は変数だけ・角は 0・影は inset と発光だけ)。既存の違反は
+      # stylelint-suppressions.json に入っていて、一覧は減る一方 (#435)
+      - run: npm run lint:css
+      - run: npm run check:style-suppressions
       - run: npm run format:check
       # ADR とマイグレーションの番号の重なり (並行 PR のマージで起きる)
       - run: npm run check:numbering

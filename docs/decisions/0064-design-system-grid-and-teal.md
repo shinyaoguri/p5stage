@@ -210,6 +210,12 @@
 ### 影響 (追記の分)
 
 - stylelint で縛る予定の「影は inset だけ」には、発光の 1 つ (トークンにした値) だけを例外として通す
+  (実装 #435: `stylelint.config.js` が `apps/web/src` の CSS と Astro に、色は変数だけ (16 進・名前の色・
+  `rgb()` などの色の関数を禁じる。`tokens.css` は除く)・角は 0・`box-shadow` は `inset` と `var(--glow)`・
+  `text-shadow` は `var(--glow)` だけ、を当てる。入れた時点の違反は移行待ちの一覧
+  `stylelint-suppressions.json` に入れ、`check:style-suppressions` が一覧を減る一方に保つ。
+  意図した例外は理由付きの `stylelint-disable` で残す。作品の上に重ねるコードの「白文字・黒の影」の
+  レシピ (`editor-overlay.css` ほか) も、例外にするか変数にするかを決めるまでは一覧に入っている)
 - 一覧のグリッド (`SketchGrid.astro`) の間 (`1.5rem`) と最小幅 (`16rem`) は、上の値に変わる。
   トップの棚 (`grid-shelf`) と関連作品の欄 (`grid-rail`) を同じ密度にするかは、当てるときに決める
 - 動きは静止画では判断できないので、実装の PR には e2e の録画から作るアニメーション WebP (#297) を添える
