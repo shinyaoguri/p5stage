@@ -133,10 +133,10 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
           GitHub Gist に版ごと残ります。
         </p>
         <div class="actions">
-          <a class="primary" href={EDITOR_PATH}>
+          <a class="button button-primary" href={EDITOR_PATH}>
             スケッチを書き始める
           </a>
-          <a class="secondary" href={EXPLORE_PATH}>
+          <a class="button" href={EXPLORE_PATH}>
             作品を見る
           </a>
         </div>
@@ -176,7 +176,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
         </p>
         <SketchGrid cards={liveCards} shelf />
         <div class="actions latest-more">
-          <a class="secondary" href={exploreHref("live")}>
+          <a class="button" href={exploreHref("live")}>
             ライブ中の作品をすべて見る
           </a>
         </div>
@@ -206,7 +206,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
         <Fragment>
           <SketchGrid cards={cards} shelf />
           <div class="actions latest-more">
-            <a class="secondary" href={EXPLORE_PATH}>
+            <a class="button" href={EXPLORE_PATH}>
               すべての作品を見る
             </a>
           </div>
@@ -257,9 +257,10 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     }
   }
 
+  /* ラベルの扱い。ティールは 5 つの用途 (ADR 0064 決定 3) にだけ使うので塗らない。 */
   .hero-eyebrow {
     margin: 0 0 0.75rem;
-    color: var(--accent);
+    color: var(--muted);
     font-size: 0.875rem;
     font-weight: 600;
   }
@@ -286,65 +287,34 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     font-size: 0.8125rem;
   }
 
-  /* ボタンは 404 ページと同じ形 (丸い 2 つのボタン)。 */
+  /* ボタンの形は共通部品 (styles/button.css) が持つ。ここは並べるだけ。 */
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.75rem;
-  }
-
-  .actions a {
-    padding: 0.6rem 1.25rem;
-    border-radius: 999px;
-    font-weight: 600;
-    text-decoration: none;
-  }
-
-  .actions .primary {
-    background: var(--accent);
-    color: #fff;
-  }
-
-  .actions .secondary {
-    border: 1px solid color-mix(in srgb, var(--muted) 35%, transparent);
-    color: var(--fg);
-  }
-
-  .actions a:hover {
-    filter: brightness(1.08);
-  }
-
-  .actions .secondary:hover {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-
-  .actions a:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    gap: calc(var(--unit) * 1.5);
   }
 
   .hero-figure {
     margin: 0;
   }
 
-  /* 見本の枠。エディタの実行面と同じく下地は暗い色で、テーマには追従しない
-     (スケッチ自身が暗い背景を塗る)。動く前と JS が無いときは、点の下地の上に
+  /* 見本の枠。エディタの実行面と同じく暗い側に固定し、端末の明暗には追従しない
+     (スケッチ自身が暗い背景を塗る)。実行面は枠の無い箱なので線も角丸も付けない
+     (ADR 0064 追記「枠と十字の描き方」)。動く前と JS が無いときは、点の下地の上に
      コードだけが見える。 */
   .hero-stage {
     position: relative;
     aspect-ratio: 4 / 3;
     overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--muted) 22%, transparent);
-    border-radius: 12px;
+    color-scheme: dark;
     background:
       radial-gradient(
           circle at 1px 1px,
-          rgb(255 255 255 / 0.12) 1px,
+          color-mix(in srgb, var(--fg) 12%, transparent) 1px,
           transparent 0
         )
         0 0 / 16px 16px,
-      #16161a;
+      var(--bg);
   }
 
   .hero-stage :global(.preview-frame) {
@@ -353,6 +323,10 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     width: 100%;
     height: 100%;
     border: none;
+    /* 実行環境の文書は color-scheme を持たない (= light)。埋め込む要素の明暗が文書と
+       食い違うと、ブラウザは iframe の後ろを不透明に塗る (CSS Color Adjust)。
+       上の `color-scheme: dark` を iframe にまで継がせない。 */
+    color-scheme: light;
   }
 
   /* ファイルタブに見立てた札。 */
@@ -364,15 +338,19 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     margin: 0;
     padding: 0 0.125rem 0.125rem;
     border-bottom: 2px solid var(--accent);
-    color: rgb(255 255 255 / 0.9);
+    color: color-mix(in srgb, var(--fg) 90%, transparent);
     font-family: var(--code-font-family);
     font-size: 0.75rem;
     line-height: 1.5;
-    text-shadow: 0 0 3px #000;
+    /* 下の .hero-code と同じ理由の、意図した例外の影。 */
+    text-shadow: 0 0 3px var(--bg);
   }
 
   /* 透過エディタの見え方を真似る (styles/editor-overlay.css のレシピ — 影を敷いて
-     明るいスケッチの上でも輪郭を残す)。枠より長い分は下へ薄れて消える。 */
+     明るいスケッチの上でも輪郭を残す)。この影は ADR 0064 の「影は使わない」の
+     **意図した例外**で、浮かせるためではなく、作品の色の上で文字を読ませるため。
+     色は暗い面の地 (`--bg`)。枠より長い分は下へ薄れて消える (マスクは不透明度だけを
+     見るので、色は何でもよい — 直書きを避けて `--fg` を使う)。 */
   .hero-code {
     position: absolute;
     z-index: 1;
@@ -380,17 +358,17 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     margin: 0;
     padding: 2.75rem 1rem 0;
     overflow: hidden;
-    color: rgb(255 255 255 / 0.9);
+    color: color-mix(in srgb, var(--fg) 90%, transparent);
     font-family: var(--code-font-family);
     font-size: clamp(0.6875rem, 1.15vw, 0.8125rem);
     line-height: 1.6;
     tab-size: 2;
-    text-shadow: 0 0 3px #000;
+    text-shadow: 0 0 3px var(--bg);
     mask-image:
-      linear-gradient(#000 70%, transparent 98%),
+      linear-gradient(var(--fg) 70%, transparent 98%),
       linear-gradient(
         to right,
-        #000 calc(100% - 1.5rem),
+        var(--fg) calc(100% - 1.5rem),
         transparent calc(100% - 0.25rem)
       );
     mask-composite: intersect;
@@ -414,7 +392,8 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     padding: 0 0 4rem;
   }
 
-  /* 見出しの前の点は、カードの「ライブ」の印と同じ形 (SketchGrid.astro)。 */
+  /* 見出しの前の点は、カードの「ライブ」の印と同じ四角 (SketchGrid.astro の
+     `.card-live::before`)。ライブは「いまの状態」なのでティール (ADR 0064 決定 3)。 */
   .live-shelf h2 {
     display: flex;
     gap: 0.625rem;
@@ -426,7 +405,6 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     flex: none;
     width: 0.625rem;
     height: 0.625rem;
-    border-radius: 50%;
     background: var(--accent);
     content: "";
   }
@@ -464,19 +442,19 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     }
   }
 
+  /* 面の背景色と枠で囲まず、項目の頭の罫で区切る (ADR 0064 決定 4)。 */
   .feature {
-    padding: 1.25rem 1.25rem 1.5rem;
-    border: 1px solid color-mix(in srgb, var(--muted) 22%, transparent);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--muted) 5%, var(--bg));
+    padding: calc(var(--unit) * 2) 0 calc(var(--unit) * 1.5);
+    border-top: var(--stroke-rule) solid var(--rule);
   }
 
-  /* コードのコメントに見立てた札 (404 ページの「404 Not Found」と同じ書体)。 */
+  /* コードのコメントに見立てた札。メタ情報と同じ等幅の値の扱い (決定 6) で、
+     ティールの用途ではないので塗らない。 */
   .feature-label {
     margin: 0 0 0.5rem;
-    color: var(--accent);
+    color: var(--muted);
     font-family: var(--code-font-family);
-    font-size: 0.8125rem;
+    font-size: var(--text-meta);
     font-weight: 600;
     letter-spacing: 0.04em;
   }
