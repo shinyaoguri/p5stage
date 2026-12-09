@@ -55,3 +55,91 @@ input[type="checkbox"],
 input[type="radio"] {
   accent-color: var(--accent);
 }
+
+/*
+ * 検索欄 (#480)。虫眼鏡 → 入力 → 右端の添え物 (Esc の印など) を 1 つの欄に並べる。
+ * 本文の欄 (SearchForm.astro) とヘッダーから開くオーバーレイ (SiteHeader.astro) が
+ * 同じ並び・高さ・余白で見えるよう、ここに 1 つだけ置く。
+ *
+ * - `.search-field` … 並びだけ。枠は持たない (オーバーレイでは枠をダイアログの SVG が描く)
+ * - `.search-field-bordered` … 本文に置くときの枠。`.field` と同じ墨の線で、フォーカスは
+ *   欄全体に輪を出す (入力欄と虫眼鏡を 1 つの欄に見せるため)
+ * - `.search-field-icon` … 虫眼鏡。本文の欄ではこれが送るボタンを兼ねる
+ */
+.search-field {
+  display: flex;
+  gap: var(--unit);
+  align-items: center;
+  box-sizing: border-box;
+  min-height: var(--control);
+  padding: 0 calc(var(--unit) * 1.5);
+  color: var(--muted);
+}
+
+.search-field-bordered {
+  border: var(--stroke) solid var(--fg);
+  background: var(--bg);
+}
+
+.search-field-bordered:focus-within {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: var(--focus-offset);
+}
+
+.search-field-input {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.search-field-input::placeholder {
+  color: var(--muted);
+}
+
+/* 輪は欄全体 (`.search-field-bordered:focus-within`) かダイアログが持つ。 */
+.search-field-input:focus-visible {
+  outline: none;
+}
+
+/* ブラウザ既定の消すボタン (`type="search"` の「×」) は出さない。オーバーレイの欄には
+   無く、ブラウザごとに形も違う。打った語は Esc やふつうの削除で消せる。 */
+.search-field-input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.search-field-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  color: inherit;
+}
+
+.search-field-icon svg {
+  fill: currentColor;
+}
+
+/* 送るボタンを兼ねる虫眼鏡。押せる幅は欄の左端まで広げ、虫眼鏡の位置は飾りのときと揃える。 */
+button.search-field-icon {
+  align-self: stretch;
+  margin-left: calc(var(--unit) * -1.5);
+  padding: 0 0 0 calc(var(--unit) * 1.5);
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+button.search-field-icon:hover,
+button.search-field-icon:focus-visible {
+  color: var(--accent);
+}
+
+button.search-field-icon:focus-visible {
+  outline: none;
+}

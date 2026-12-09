@@ -11,8 +11,9 @@
  * (#389 / #396)。JS が動かないときは、ヘッダーの入口がリンクとしてここへ渡す。
  * 検索は探すときに使えれば足り、ヘッダーの真ん中を常に占めるほどの役ではない。
  *
- * 見出しも外側の余白も持たない (置き場所の側で決める)。送るボタンは欄の右端に
- * 収めた虫眼鏡で、名前 (「検索」) は読み上げにだけ出す。
+ * 見出しも外側の余白も持たない (置き場所の側で決める)。形はヘッダーのオーバーレイと
+ * 共通の検索欄 (field.css の `.search-field`、#480)。送るボタンは欄の左端の虫眼鏡で、
+ * 名前 (「検索」) は読み上げにだけ出す。
  */
 import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
 
@@ -31,88 +32,37 @@ interface Props {
 const { query = "", autofocus = false } = Astro.props;
 ---
 
-<form class="search-form" method="get" action="/search" role="search">
+<form
+  class="search-field search-field-bordered"
+  method="get"
+  action="/search"
+  role="search"
+>
   <label class="sr-only" for="search-q">
     作品を検索
   </label>
+  <button class="search-field-icon" type="submit" aria-label="検索">
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <path d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04a.75.75 0 1 1-1.06 1.06ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z" />
+    </svg>
+  </button>
   <input
     id="search-q"
-    class="search-input"
+    class="search-field-input"
     type="search"
     name="q"
     value={query}
     placeholder="作品を検索 (3 文字以上)"
     maxlength={SEARCH_QUERY_MAX_LENGTH}
     autocomplete="off"
+    enterkeyhint="search"
     autofocus={autofocus}
   />
-  <button class="search-submit" type="submit" aria-label="検索">
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-      <path d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04a.75.75 0 1 1-1.06 1.06ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z" />
-    </svg>
-  </button>
 </form>
 
 <style>
-  /* 枠は form 側に持たせ、入力欄とボタンを 1 つの欄に見せる。 */
-  .search-form {
-    display: flex;
-    align-items: center;
-    box-sizing: border-box;
-    min-height: var(--control);
-    /* 入力欄の見た目は共通の .field (field.css、#415) と同じ線と角。ここでは欄とボタンを
-       1 つに見せるため、枠を form 側に持たせる */
-    border: var(--stroke) solid var(--fg);
-    border-radius: 0;
-    background: var(--bg);
-  }
-
-  .search-form:focus-within {
-    outline: var(--focus-width) solid var(--accent);
-    outline-offset: var(--focus-offset);
-  }
-
-  .search-input {
-    flex: 1;
-    min-width: 0;
-    padding: 0 calc(var(--unit) * 1.5);
-    border: none;
-    background: transparent;
-    color: var(--fg);
-    font: inherit;
-    font-size: 1rem;
-  }
-
-  /* 枠の強調は form の :focus-within が持つ。 */
-  .search-input:focus-visible {
-    outline: none;
-  }
-
-  .search-submit {
-    display: flex;
-    align-self: stretch;
-    align-items: center;
-    padding: 0 0.75rem;
-    border: none;
-    border-radius: 0;
-    background: transparent;
-    color: var(--muted);
-    cursor: pointer;
-  }
-
-  .search-submit:hover,
-  .search-submit:focus-visible {
-    color: var(--accent);
-  }
-
-  .search-submit:focus-visible {
-    outline: var(--focus-width) solid var(--accent);
-    outline-offset: calc(var(--focus-width) * -1);
-  }
-
-  .search-submit svg {
-    fill: currentColor;
-  }
+  /* 欄の並び・枠・虫眼鏡は共通の検索欄 (field.css の `.search-field`、#480) が持つ。
+     ヘッダーから開くオーバーレイと同じ形にするため、ここでは足さない。 */
 
   /* 入力欄のプレースホルダが同じことを言うので、ラベルは目に出さない
      (読み上げには要る)。 */

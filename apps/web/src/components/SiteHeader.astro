@@ -86,16 +86,18 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     aria-label="作品を検索"
   >
     <form
-      class="site-search-form"
+      class="site-search-form search-field"
       method="get"
       action={SEARCH_PATH}
       role="search"
     >
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-        <path d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04a.75.75 0 1 1-1.06 1.06ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z" />
-      </svg>
+      <span class="search-field-icon">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04a.75.75 0 1 1-1.06 1.06ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z" />
+        </svg>
+      </span>
       <input
-        class="site-search-input"
+        class="search-field-input"
         type="text"
         name="q"
         role="combobox"
@@ -122,6 +124,7 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
 </header>
 
 <script>
+  import { frameDialog } from "../scripts/ui/dialog-frame";
   import { SiteAccount } from "../scripts/ui/site-account";
   import { rememberCurrentSearch, SiteSearch } from "../scripts/ui/site-search";
 
@@ -132,7 +135,11 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
   const dialog = document.querySelector<HTMLDialogElement>(
     "#site-search-dialog"
   );
-  if (trigger && dialog) new SiteSearch(trigger, dialog);
+  if (trigger && dialog) {
+    new SiteSearch(trigger, dialog);
+    // 枠と十字は他のダイアログと同じ (#478 / #480)。開くたびに「十字 → 線 → 中身」で現れる。
+    frameDialog(dialog);
+  }
   rememberCurrentSearch(new URL(location.href));
 </script>
 
@@ -217,63 +224,48 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     fill: currentColor;
   }
 
-  /* その場で開く検索。ヘッダーの上の方に浮かべ、後ろは暗くする。 */
+  /* その場で開く検索。ヘッダーの上の方に浮かべ、後ろは暗くする。
+     枠と地は他のダイアログ (styles/dialog.css の `.app-dialog`) と同じく SVG が描く
+     (frameDialog、#480)。箱は大きさと置き場所だけを持ち、十字が外へはみ出すので切らない。 */
   .site-search-dialog {
     width: min(40rem, 100vw - 2 * var(--page-gutter));
-    max-height: min(28rem, 100dvh - 6rem);
+    max-height: none;
     margin: 4rem auto auto;
     padding: 0;
-    overflow: auto;
-    /* 浮くものも影は使わず、構造の線と地で浮かせる (ADR 0064 決定 4) */
-    border: var(--stroke) solid var(--fg);
+    overflow: visible;
+    border: none;
     border-radius: 0;
-    background: var(--bg);
+    background: transparent;
     color: var(--fg);
+  }
+
+  /* 中身の器 (frameDialog が作る)。候補が多くて溢れたらここだけがスクロールする。 */
+  .site-search-dialog > :global(.frame-body) {
+    max-height: min(28rem, 100dvh - 6rem);
+    overflow: auto;
   }
 
   .site-search-dialog::backdrop {
-    background: color-mix(in srgb, var(--bg) 70%, transparent);
+    background: color-mix(in srgb, var(--bg) 72%, transparent);
   }
 
+  /* 欄の並び・高さ・余白は共通の検索欄 (field.css の `.search-field`) が持つ。
+     ここでは候補との区切りの線だけを足す。 */
   .site-search-form {
-    display: flex;
-    gap: 0.625rem;
-    align-items: center;
-    padding: 0.625rem 0.875rem;
     border-bottom: var(--stroke-rule) solid var(--rule);
-    color: var(--muted);
-  }
-
-  .site-search-form svg {
-    flex: none;
-    fill: currentColor;
-  }
-
-  .site-search-input {
-    flex: 1;
-    min-width: 0;
-    padding: 0.25rem 0;
-    border: none;
-    background: transparent;
-    color: var(--fg);
-    font: inherit;
-    font-size: 1rem;
-  }
-
-  .site-search-input:focus-visible {
-    outline: none;
   }
 
   .site-search-hint {
     margin: 0;
-    padding: 0.5rem 0.875rem;
+    padding: var(--unit) calc(var(--unit) * 1.5);
     color: var(--muted);
     font-size: 0.875rem;
   }
 
+  /* 候補の行は欄と同じ左右の余白で端から端まで塗る (欄・知らせと字の左端が揃う)。 */
   .site-search-options {
     margin: 0;
-    padding: 0.375rem;
+    padding: calc(var(--unit) / 2) 0;
     list-style: none;
   }
 
@@ -283,7 +275,7 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     gap: 0.75rem;
     align-items: baseline;
     justify-content: space-between;
-    padding: 0.5rem 0.625rem;
+    padding: var(--unit) calc(var(--unit) * 1.5);
     border-radius: 0;
     cursor: pointer;
   }
