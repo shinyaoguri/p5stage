@@ -14,6 +14,8 @@
  *
  * 文字の色はテーマ (scripts/editor/themes.ts) が持つ。札の濃さの下限は、既定テーマの
  * 文字色が真っ白な作品の上でも 4.5:1 を保つ値 (test/editor-card-contrast.test.ts)。
+ * サイトが明のとき (ADR 0070)、既定テーマの札は `--bg` に従って紙になり、構文色は
+ * 紙の札の版に替わる。ほかのテーマの札は墨 (`--ink`) のまま (css-variables.ts)。
  */
 
 :root {

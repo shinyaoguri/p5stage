@@ -409,6 +409,10 @@ const SHOTS = [
     caption:
       "ヘッダーの「明暗」メニュー (端末に従う / ライト / ダーク。今の選択に印 #482)",
   },
+  {
+    file: "80-editor-light.png",
+    caption: "エディタ (ライト — 既定テーマは紙の札と、紙の札の構文色 #482)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -696,6 +700,12 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#stage iframe")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/78-sketch-page-light.png` });
+
+    // エディタ。既定テーマは紙の札と、紙の札の構文色で作品に重ねる。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/80-editor-light.png` });
   });
 
   test("作品ページの版のシークバー @shots", async ({ page }) => {

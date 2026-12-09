@@ -125,6 +125,15 @@ describe("色のトークン", () => {
     expect(lightBlock).not.toMatch(/--(ink|paper):/);
   });
 
+  it("明の地は紙、暗の地は墨と同じ値 (エディタの札のコントラストはこの値で測る)", () => {
+    expect(SCHEMES.light.get("bg")).toBe(
+      darkBlock.match(/--paper:\s*(#[0-9a-f]{6})/i)?.[1]
+    );
+    expect(SCHEMES.dark.get("bg")).toBe(
+      darkBlock.match(/--ink:\s*(#[0-9a-f]{6})/i)?.[1]
+    );
+  });
+
   it("相対輝度の計算が WCAG の基準値に合う (白と黒で 21:1)", () => {
     expect(contrast("#ffffff", "#000000")).toBeCloseTo(21, 5);
     expect(contrast("#777777", "#ffffff")).toBeCloseTo(4.48, 2);

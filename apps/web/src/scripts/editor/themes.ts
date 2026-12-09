@@ -6,9 +6,15 @@
  * 文字の下には行ごとに墨の札を敷く (styles/editor-overlay.css・ADR 0068)。
  * 既定テーマはサイトの配色に合わせたもの、ほかのパレットは移植元 canvastage の配色を
  * そのまま引き継いだもの。
+ *
+ * サイトが明のとき (ADR 0070) は、既定テーマを選んでいる人には紙の札と
+ * `PAPER_PALETTE` の構文色 (`LIGHT_THEME_NAME`) を当てる。ほかのテーマは暗い札で
+ * 読む配色なので、明のときも札を墨 (`--ink`) のまま敷く (`cardBaseFor`)。
  */
 
 import type { editor } from "monaco-editor";
+
+import type { ResolvedColorScheme } from "../../lib/color-scheme";
 
 /** テーマ 1 つ分の構文色。`#` は付けない (Monaco のトークン色は RRGGBB 文字列)。 */
 export interface ThemePalette {
@@ -35,7 +41,7 @@ export interface ThemePalette {
  */
 export const CODE_MUTED = "AAAAA4";
 
-/** 全テーマ共通の色。背景の透明はここで担保する。 */
+/** 全テーマ共通の色 (暗い札)。背景の透明はここで担保する。 */
 const TRANSPARENT_COLORS: Readonly<Record<string, string>> = {
   "editor.background": "#00000000",
   // 行番号は札の上に載るので、テーマを問わず札の上で読める色にそろえる。
@@ -49,6 +55,22 @@ const TRANSPARENT_COLORS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * 紙の札のコメントと行番号の色 (ADR 0070)。札の濃さの下限 (80%) で真っ黒な作品の
+ * 上に置いても 4.5:1 を保つ。test/editor-card-contrast.test.ts が縛る。
+ */
+export const PAPER_CODE_MUTED = "4A4A45";
+
+/** 紙の札の共通の色。暗い札の白の半透明を、墨の半透明に置き換える。 */
+const PAPER_COLORS: Readonly<Record<string, string>> = {
+  ...TRANSPARENT_COLORS,
+  "editorLineNumber.foreground": `#${PAPER_CODE_MUTED}`,
+  "editorLineNumber.activeForeground": "#0B0B0C",
+  "editor.lineHighlightBackground": "#0b0b0c08",
+  "editorIndentGuide.background1": "#0b0b0c20",
+  "editorIndentGuide.activeBackground1": "#0b0b0c45",
+};
+
+/**
  * 既定テーマの名前。
  *
  * 保存済みの設定がこの名前を持っているので、配色を差し替えても名前は変えない
@@ -56,12 +78,13 @@ const TRANSPARENT_COLORS: Readonly<Record<string, string>> = {
  */
 export const DEFAULT_THEME_NAME = "transparent-dark";
 
-/** パレットから Monaco のテーマ定義を作る。 */
+/** パレットから Monaco のテーマ定義を作る。`light` は紙の札に載せる配色。 */
 export function createThemeData(
-  palette: ThemePalette
+  palette: ThemePalette,
+  scheme: ResolvedColorScheme = "dark"
 ): editor.IStandaloneThemeData {
   return {
-    base: "vs-dark",
+    base: scheme === "light" ? "vs" : "vs-dark",
     inherit: true,
     rules: [
       { token: "comment", foreground: palette.comment, fontStyle: "italic" },
@@ -74,7 +97,7 @@ export function createThemeData(
       { token: "constant", foreground: palette.constant },
     ],
     colors: {
-      ...TRANSPARENT_COLORS,
+      ...(scheme === "light" ? PAPER_COLORS : TRANSPARENT_COLORS),
       "editor.foreground": `#${palette.foreground ?? "F8F8F2"}`,
       ...(palette.lineHighlight === undefined
         ? {}
@@ -105,6 +128,56 @@ export const INK_PALETTE: ThemePalette = {
 /** 既定テーマの定義。 */
 export const DEFAULT_THEME_DATA: editor.IStandaloneThemeData =
   createThemeData(INK_PALETTE);
+
+/**
+ * 既定テーマの明の版の名前。保存値には出てこない (設定は `DEFAULT_THEME_NAME` のまま、
+ * 明のときにだけ `resolveThemeName` がこちらへ読み替える)。
+ */
+export const LIGHT_THEME_NAME = "transparent-light";
+
+/**
+ * 紙の札に載せる既定テーマの配色 (ADR 0070)。色相は `INK_PALETTE` にそろえて暗く寄せる。
+ * どの色も、札の濃さの下限で真っ黒な作品の上に置いて 4.5:1 を保つ
+ * (test/editor-card-contrast.test.ts)。
+ */
+export const PAPER_PALETTE: ThemePalette = {
+  comment: PAPER_CODE_MUTED,
+  keyword: "5A2FB8",
+  string: "2A5A00",
+  number: "0A4B87",
+  type: "8F1A54",
+  function: "0B0B0C",
+  variable: "0B0B0C",
+  constant: "0A4B87",
+  foreground: "0B0B0C",
+};
+
+/** 既定テーマの明の版の定義。 */
+export const LIGHT_THEME_DATA: editor.IStandaloneThemeData = createThemeData(
+  PAPER_PALETTE,
+  "light"
+);
+
+/**
+ * 設定のテーマ名と、いま見えている明暗から、Monaco に当てるテーマ名を決める。
+ * 明に読み替えるのは既定テーマだけ (ほかのテーマは暗い札で読む配色)。
+ */
+export function resolveThemeName(
+  name: string,
+  scheme: ResolvedColorScheme
+): string {
+  return name === DEFAULT_THEME_NAME && scheme === "light"
+    ? LIGHT_THEME_NAME
+    : name;
+}
+
+/**
+ * 札の地にするトークン。既定テーマはサイトの地 (`--bg` — 明なら紙、暗なら墨) に従い、
+ * ほかのテーマは明暗に関係なく墨 (`--ink`) にする。
+ */
+export function cardBaseFor(name: string): "--bg" | "--ink" {
+  return name === DEFAULT_THEME_NAME ? "--bg" : "--ink";
+}
 
 /** テーマ名 → パレット。設定パネル (1-5) はここを一覧の元にする。 */
 export const PALETTES: Readonly<Record<string, ThemePalette>> = {

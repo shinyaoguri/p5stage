@@ -167,7 +167,12 @@ const presencePingMs = presenceTiming(
   import { userPath } from "../lib/sketches/content";
   import { AccountPanel } from "../scripts/auth/account-panel";
   import {
+    COLOR_SCHEME_CHANGE_EVENT,
+    type ResolvedColorScheme,
+  } from "../lib/color-scheme";
+  import {
     appendColorSchemeItems,
+    currentColorScheme,
     watchSystemColorScheme,
   } from "../scripts/ui/color-scheme";
   import { DraftIndicator } from "../scripts/draft/draft-indicator";
@@ -665,12 +670,20 @@ const presencePingMs = presenceTiming(
       files: start.files,
       activeFile: start.activeFile,
       settings,
+      // 既定テーマの札と構文色はサイトの明暗に従う (ADR 0070)。切り替えは下で拾う。
+      colorScheme: currentColorScheme(),
       onRun: run,
       onChange: onEdited,
       onFilesChanged: (fileNames, activeFile) => {
         tabs.render(fileNames, activeFile);
         onEdited();
       },
+    });
+
+    // 明暗が変わったら Monaco のテーマを当て直す (CSS 変数を読めないため)。札の地は
+    // `--bg` から引くので CSS だけで追従する。
+    window.addEventListener(COLOR_SCHEME_CHANGE_EVENT, (event) => {
+      editor.setColorScheme((event as CustomEvent<ResolvedColorScheme>).detail);
     });
 
     // 保存に付いてくるサムネイルの撮影 (Phase 4-4)。画素に触れるのは実行環境で、

@@ -13,6 +13,7 @@
 import { ASSET_MANIFEST_FILE, type SketchFiles } from "@p5stage/shared";
 
 import "../../styles/editor-overlay.css";
+import type { ResolvedColorScheme } from "../../lib/color-scheme";
 import type { EditorSettings } from "../settings/definitions";
 import { editorOptionsFor, modelOptionsFor } from "../settings/editor-options";
 import { registerColorSources } from "./color-sources";
@@ -30,6 +31,8 @@ import { stringLiteralCompletionSource } from "./string-literal-completion-sourc
 import {
   DEFAULT_THEME_DATA,
   DEFAULT_THEME_NAME,
+  LIGHT_THEME_DATA,
+  LIGHT_THEME_NAME,
   PALETTES,
   createThemeData,
 } from "./themes";
@@ -41,6 +44,8 @@ export interface CodeEditorOptions {
   readonly activeFile?: string;
   /** 見た目の設定 (検証済みのもの)。 */
   readonly settings: EditorSettings;
+  /** いま見えているサイトの明暗 (ADR 0070)。既定テーマの札と構文色が従う。 */
+  readonly colorScheme?: ResolvedColorScheme;
   /** ⌘/Ctrl+Enter が押された。 */
   onRun(): void;
   /** 編集された (引数は編集されたファイル名)。ドラフト保存 (1-6) の受け口。 */
@@ -60,6 +65,7 @@ function registerThemes(): void {
   if (themesRegistered) return;
   themesRegistered = true;
   monaco.editor.defineTheme(DEFAULT_THEME_NAME, DEFAULT_THEME_DATA);
+  monaco.editor.defineTheme(LIGHT_THEME_NAME, LIGHT_THEME_DATA);
   for (const [name, palette] of Object.entries(PALETTES)) {
     monaco.editor.defineTheme(name, createThemeData(palette));
   }
@@ -148,6 +154,7 @@ export class CodeEditor {
   readonly #onChange: CodeEditorOptions["onChange"];
   #activeFile: string;
   #settings: EditorSettings;
+  #colorScheme: ResolvedColorScheme;
 
   constructor(container: HTMLElement, options: CodeEditorOptions) {
     registerThemes();
@@ -157,6 +164,7 @@ export class CodeEditor {
     this.#onFilesChanged = options.onFilesChanged;
     this.#onChange = options.onChange;
     this.#settings = options.settings;
+    this.#colorScheme = options.colorScheme ?? "dark";
 
     const names = Object.keys(options.files);
     if (names.length === 0) {
@@ -179,7 +187,7 @@ export class CodeEditor {
       model: this.#models.get(this.#activeFile) ?? null,
       // 設定で変わる見た目はここでまとめて当てる。以下は設定に出さない固定値
       // (スケッチの上に重ねる以上、選べても困るだけのもの)。
-      ...editorOptionsFor(this.#settings),
+      ...editorOptionsFor(this.#settings, this.#colorScheme),
       lineNumbers: "on",
       lineNumbersMinChars: 3,
       minimap: { enabled: false },
@@ -269,10 +277,22 @@ export class CodeEditor {
       configureJavaScriptDiagnostics(settings.semanticDiagnostics);
     }
     this.#settings = settings;
-    this.#editor.updateOptions(editorOptionsFor(settings));
+    this.#editor.updateOptions(editorOptionsFor(settings, this.#colorScheme));
     const modelOptions = modelOptionsFor(settings);
     for (const model of this.#models.values())
       model.updateOptions(modelOptions);
+  }
+
+  /**
+   * サイトの明暗が変わった (ADR 0070)。Monaco のテーマは CSS 変数を読めないので、
+   * 既定テーマを選んでいれば紙の札の版と墨の版を当て直す。
+   */
+  setColorScheme(scheme: ResolvedColorScheme): void {
+    if (scheme === this.#colorScheme) return;
+    this.#colorScheme = scheme;
+    this.#editor.updateOptions({
+      theme: editorOptionsFor(this.#settings, scheme).theme,
+    });
   }
 
   /** いま開いているファイル。 */
