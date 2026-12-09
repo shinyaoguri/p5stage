@@ -21,6 +21,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
+  LATEST_PER_AUTHOR_WINDOW,
   LISTED_SKETCH,
   LISTED_SKETCH_INCLUDING_FROZEN,
   LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX,
@@ -75,9 +76,16 @@ function asD1(
   } as unknown as D1Database;
 }
 
-/** 断片を「常に真」へ。索引を外す版を先に置き換える (素の断片を中に含むため)。 */
+/**
+ * 断片を「常に真」へ。索引を外す版を先に置き換える (素の断片を中に含むため)。
+ *
+ * 新着の作者ごとの間引き (#449) も外す。種はどれも同じ作者・同じ時刻なので、残すと
+ * 間引きが種を隠し、一覧の条件を外したときに漏れるかどうかが見えなくなる。間引き自体は
+ * `latest-per-author.test.ts` が見る。
+ */
 function withoutListedCondition(sql: string): string {
   return sql
+    .replaceAll(LATEST_PER_AUTHOR_WINDOW, "1")
     .replaceAll(LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX, "1")
     .replaceAll(LISTED_SKETCH_INCLUDING_FROZEN, "1")
     .replaceAll(LISTED_SKETCH, "1")
