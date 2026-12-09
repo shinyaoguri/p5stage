@@ -1,5 +1,5 @@
 /**
- * 新着の作者ごとの間引き (`LATEST_PER_AUTHOR_WINDOW` — #449 / ADR 0067)。
+ * 新着の作者ごとの間引き (`LATEST_PER_AUTHOR_WINDOW` — #449 / ADR 0068)。
  *
  * 約束は 3 つ。
  *

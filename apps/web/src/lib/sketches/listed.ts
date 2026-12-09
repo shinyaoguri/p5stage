@@ -35,14 +35,14 @@ export function listedSketch(alias: string): string {
 export const LISTED_SKETCH = listedSketch("s");
 
 /**
- * 新着の間引きの区切りの幅 (ミリ秒)。#449 / ADR 0067。
+ * 新着の間引きの区切りの幅 (ミリ秒)。#449 / ADR 0068。
  *
  * 規模に応じて変える。広げるほど 1 人が新着に出られる回数が減る。
  */
 export const LATEST_WINDOW_MS = 60 * 60 * 1000;
 
 /**
- * 新着で、作者ごとに区切り 1 つにつき最新の 1 件だけを残す (#449 / ADR 0067)。
+ * 新着で、作者ごとに区切り 1 つにつき最新の 1 件だけを残す (#449 / ADR 0068)。
  *
  * `updated_at` を `LATEST_WINDOW_MS` の区切り (UTC の時刻の境目) で切り、同じ作者・同じ
  * 区切りに**もっと新しい一覧に載る作品**があれば外す。同じ時刻なら ID の大きい方を残す
