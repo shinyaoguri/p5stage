@@ -18,6 +18,8 @@ import type { SketchWithOwner } from "./sketch";
 
 /** カード 1 枚に要る値。ここから先は見た目の話 (SketchGrid.astro)。 */
 export interface SketchCard {
+  /** 作品 ID。開いたままの一覧が終わったライブの印を外すときの目印 (#428)。 */
+  readonly id: string;
   /**
    * 作品ページへのリンク。null ならリンクを張らずに描く (コードを隠したスタジオの
    * ピック — #273 / ADR 0055)。
@@ -41,6 +43,8 @@ export interface SketchCard {
    *
    * 一覧は共有キャッシュ (`s-maxage=60`) から配るので、「ライブ」の表示の出入りは
    * 最大 60 秒遅れる (失効の遅れ 90〜150 秒と同じ桁として受け入れる — ADR 0037 の決定 5)。
+   * 開いたままのページでは、一覧のスクリプトが終わったライブの印を後から外す
+   * (`scripts/ui/live-marks.ts` — #428)。
    */
   readonly live: boolean;
   /**
@@ -117,6 +121,7 @@ export function toSketchCards(
   const absolute = (path: string): string | null =>
     thumbnailOrigin === null ? null : new URL(path, thumbnailOrigin).href;
   return sketches.map((sketch) => ({
+    id: sketch.id,
     href: sketchPath(sketch.ownerLogin, sketch.id),
     title: sketch.title,
     ownerLogin: sketch.ownerLogin,
