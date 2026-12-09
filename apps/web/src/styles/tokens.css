@@ -5,9 +5,12 @@
  * 先に ADR を改める。文字の色が地に対して 4.5:1 以上あることは
  * test/design-tokens.test.ts が縛る。
  *
- * サイトは墨の暗い面に固定している (ADR 0067 決定 1)。端末の明暗には従わず、
- * 色は 1 つの値で書く (`light-dark()` は使わない — 本番ビルドの CSS の変換で、
- * 入れ子の明暗が切り替わらなくなる。#456 / #459)。
+ * 明暗は見る人が選ぶ (ADR 0070)。`:root` が暗 (墨) の値、`<html data-scheme="light">` と
+ * 「端末が明るい配色で、暗を選んでいない」ときに明の値で**トークンを丸ごと宣言し直す**。
+ * 明の値は下の 2 か所に同じものを書く (test/design-tokens.test.ts が揃っていることを縛る)。
+ * `light-dark()` と入れ子の `color-scheme` は使わない — 本番ビルドの CSS の変換で、
+ * 入れ子の明暗が切り替わらなくなる (#456 / #459)。属性は BaseLayout の描画前の
+ * スクリプトが当てる (lib/color-scheme.ts)。
  *
  * 角は 0 なので、角丸のトークンは置かない。影も発光も使わない (ADR 0067 決定 3)。
  * ほかのファイルで色をじかに書く・角を丸める・影を付けると stylelint が落とす (#435。
@@ -28,6 +31,14 @@
   --live: #ffc24b; /* ライブ (いま起きていること)。点滅させてよいのはこの色の印だけ */
   --on-live: #1a1200; /* ライブの塗りに載せる文字 */
   --danger: #ff6b5e; /* 取り返しのつかない操作・エラーの文字 */
+  --ok: #7ad98a; /* 済んだこと (保存できた・差分の足した行) */
+  --info: #8ec5ff; /* 知らせ (古い下書きがある など) */
+  --warn: #ffcc66; /* 気をつけること (凍結・警告)。ライブの琥珀とは別 */
+
+  /* 明暗で変わらない墨と紙 (ADR 0070)。作品やキャンバスの上に重ねる札のように、
+     地の明暗に関係なく同じに見せる所だけに使う */
+  --ink: #0b0b0c;
+  --paper: #f6f6f1;
 
   /* 線 (決定 4)。構造は `--fg`、区画の中の区切りは `--rule` で引く。
      `--line` は admin ページがローカルに使っているので名前を分ける */
@@ -69,4 +80,44 @@
   --dur-stagger: 80ms;
   --dur-overlay: 400ms; /* 一覧で題と作者を重ねる */
   --dur-blink: 1s; /* ライブの印の点滅の周期・締切の刻み */
+}
+
+/* 明 (ADR 0070)。見る人が明を選んだとき */
+:root[data-scheme="light"] {
+  color-scheme: light;
+
+  --bg: #f6f6f1;
+  --fg: #0b0b0c;
+  --muted: #5a5a55;
+  --surface: #ebebe5;
+  --rule: #d4d4ce;
+  --accent: #00756a;
+  --on-accent: #ffffff;
+  --live: #8f5b00;
+  --on-live: #ffffff;
+  --danger: #b93226;
+  --ok: #21753a;
+  --info: #1d5fa6;
+  --warn: #9a4a00;
+}
+
+/* 明 (ADR 0070)。端末が明るい配色で、暗を選んでいないとき。値は上と同じ */
+@media (prefers-color-scheme: light) {
+  :root:not([data-scheme="dark"]) {
+    color-scheme: light;
+
+    --bg: #f6f6f1;
+    --fg: #0b0b0c;
+    --muted: #5a5a55;
+    --surface: #ebebe5;
+    --rule: #d4d4ce;
+    --accent: #00756a;
+    --on-accent: #ffffff;
+    --live: #8f5b00;
+    --on-live: #ffffff;
+    --danger: #b93226;
+    --ok: #21753a;
+    --info: #1d5fa6;
+    --warn: #9a4a00;
+  }
 }

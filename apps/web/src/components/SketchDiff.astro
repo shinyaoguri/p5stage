@@ -222,10 +222,10 @@ const CHANGE_LABEL: Record<FileChange, string> = {
   }
 
   .sketch-diff {
-    --diff-added-bg: color-mix(in srgb, #2da44e 18%, transparent);
-    --diff-removed-bg: color-mix(in srgb, #cf222e 18%, transparent);
-    --diff-added-text: #3fb950;
-    --diff-removed-text: #f85149;
+    --diff-added-bg: color-mix(in srgb, var(--ok) 18%, transparent);
+    --diff-removed-bg: color-mix(in srgb, var(--danger) 18%, transparent);
+    --diff-added-text: var(--ok);
+    --diff-removed-text: var(--danger);
   }
 
   .sr-only {

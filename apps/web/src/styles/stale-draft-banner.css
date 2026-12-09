@@ -13,10 +13,10 @@
   align-items: center;
   max-width: 40rem;
   padding: 0.5rem 0.75rem;
-  border: 1px solid rgb(122 176 255 / 0.6);
+  border: 1px solid color-mix(in srgb, var(--info) 60%, transparent);
   border-radius: 6px;
-  background: rgb(0 0 0 / 0.85);
-  color: #a8c8ff;
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  color: var(--info);
   font-family: var(--ui-font-family);
   font-size: 0.8125rem;
   line-height: 1.5;
@@ -38,21 +38,21 @@
 
 .stale-draft-banner-action {
   padding: 0.25rem 0.75rem;
-  border: 1px solid #a8c8ff;
+  border: 1px solid var(--info);
   border-radius: 4px;
   background: transparent;
-  color: #a8c8ff;
+  color: var(--info);
   font: inherit;
   cursor: pointer;
 }
 
 .stale-draft-banner-action:hover,
 .stale-draft-banner-action:focus-visible {
-  background: rgb(122 176 255 / 0.15);
+  background: color-mix(in srgb, var(--info) 15%, transparent);
 }
 
 /* 捨てるのは取り消せない方。枠を薄くして、復元する方を先に読ませる。 */
 .stale-draft-banner-discard {
-  border-color: rgb(122 176 255 / 0.4);
-  color: rgb(168 200 255 / 0.8);
+  border-color: color-mix(in srgb, var(--info) 40%, transparent);
+  color: color-mix(in srgb, var(--info) 80%, transparent);
 }

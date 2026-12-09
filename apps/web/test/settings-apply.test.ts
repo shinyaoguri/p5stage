@@ -56,11 +56,38 @@ describe("cssVariablesFor", () => {
     expect(settings.suggestBlur).toBeUndefined();
   });
 
-  it("選択範囲は白を基準にする", () => {
+  it("選択範囲は札の上の文字色を基準にする (明なら墨、暗なら白 — ADR 0070)", () => {
     const variables = cssVariablesFor(
       sanitizeSettings({ selectionOpacity: 0.3 })
     );
-    expect(variables["--editor-selection-bg"]).toBe("rgb(255 255 255 / 0.3)");
+    expect(variables["--editor-selection-bg"]).toBe(
+      "color-mix(in srgb, var(--fg) 30%, transparent)"
+    );
+  });
+
+  it("既定テーマ以外は明暗に関係なく墨の札に紙の文字色で載せる", () => {
+    const variables = cssVariablesFor(
+      sanitizeSettings({ editorTheme: "monokai", selectionOpacity: 0.3 })
+    );
+    expect(variables["--editor-card-bg"]).toBe(
+      "color-mix(in srgb, var(--ink) 80%, transparent)"
+    );
+    expect(variables["--editor-selection-bg"]).toBe(
+      "color-mix(in srgb, var(--paper) 30%, transparent)"
+    );
+    expect(variables["--editor-cursor-bg"]).toBe(
+      "color-mix(in srgb, var(--paper) 80%, transparent)"
+    );
+  });
+
+  it("カーソルと現在行は、既定の白のままなら札の上の文字色に合わせる", () => {
+    const variables = cssVariablesFor(DEFAULT_SETTINGS);
+    expect(variables["--editor-cursor-bg"]).toBe(
+      `color-mix(in srgb, var(--fg) ${Math.round(DEFAULT_SETTINGS.cursorOpacity * 100)}%, transparent)`
+    );
+    expect(variables["--editor-current-line-bg"]).toBe(
+      `color-mix(in srgb, var(--fg) ${Math.round(DEFAULT_SETTINGS.currentLineOpacity * 100)}%, transparent)`
+    );
   });
 
   it("CSS が読む変数をすべて埋める", () => {
@@ -79,6 +106,19 @@ describe("cssVariablesFor", () => {
 });
 
 describe("editorOptionsFor", () => {
+  it("既定テーマはサイトが明なら紙の札の版を当てる (ADR 0070)", () => {
+    expect(editorOptionsFor(DEFAULT_SETTINGS, "light").theme).toBe(
+      "transparent-light"
+    );
+    expect(editorOptionsFor(DEFAULT_SETTINGS, "dark").theme).toBe(
+      "transparent-dark"
+    );
+    expect(editorOptionsFor(DEFAULT_SETTINGS).theme).toBe("transparent-dark");
+    expect(
+      editorOptionsFor(sanitizeSettings({ editorTheme: "nord" }), "light").theme
+    ).toBe("nord");
+  });
+
   it("行の高さは倍率から px に直す", () => {
     // Monaco の lineHeight は px。倍率のまま渡すと 1.5px の行になる。
     const options = editorOptionsFor(

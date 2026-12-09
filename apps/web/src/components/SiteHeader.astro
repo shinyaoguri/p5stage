@@ -76,6 +76,9 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
           <span class="site-new-sketch-object">スケッチを</span>作る
         </span>
       </a>
+      {/* 明暗 (#482 / ADR 0070)。ログインしていない人も使うのでアカウント欄の外に置く。
+          JS が無ければ切り替えられないので隠しておき、color-scheme.ts が外す */}
+      <div id="site-scheme" class="site-scheme" hidden></div>
       <div id="site-account" class="site-account"></div>
     </div>
   </div>
@@ -125,11 +128,15 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
 
 <script>
   import { frameDialog } from "../scripts/ui/dialog-frame";
+  import { mountColorSchemeMenu } from "../scripts/ui/color-scheme";
   import { SiteAccount } from "../scripts/ui/site-account";
   import { rememberCurrentSearch, SiteSearch } from "../scripts/ui/site-search";
 
   const host = document.querySelector<HTMLElement>("#site-account");
   if (host) void new SiteAccount(host).refresh();
+
+  const schemeHost = document.querySelector<HTMLElement>("#site-scheme");
+  if (schemeHost) mountColorSchemeMenu(schemeHost);
 
   const trigger = document.querySelector<HTMLAnchorElement>("a.site-search");
   const dialog = document.querySelector<HTMLDialogElement>(
@@ -336,6 +343,52 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     justify-content: flex-end;
   }
 
+  /* 明暗 (#482)。ナビのリンクと同じ控えめな文字で、触れると --fg。中身は
+     color-scheme.ts が DOM で組むので、スコープを外して当てる。 */
+  .site-scheme {
+    display: flex;
+  }
+
+  .site-scheme[hidden] {
+    display: none;
+  }
+
+  .site-scheme :global(.site-scheme-toggle) {
+    display: flex;
+    gap: 0.375rem;
+    align-items: center;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .site-scheme :global(.site-scheme-toggle:hover),
+  .site-scheme :global(.site-scheme-toggle[aria-expanded="true"]) {
+    color: var(--fg);
+  }
+
+  .site-scheme :global(.site-scheme-toggle:focus-visible) {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .site-scheme :global(.site-scheme-icon) {
+    display: flex;
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .site-scheme :global(.site-scheme-icon svg) {
+    width: 100%;
+    height: 100%;
+  }
+
   /* 中身は site-account.ts が DOM で組むので、スコープを外して当てる。 */
 
   .site-account :global(.site-account-toggle) {
@@ -365,8 +418,9 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
      名前は aria-label が持つので、見える文字を削っても読み上げは変わらない。
      360px でログインのボタンが描かれた後に収まることを e2e (site-header.spec.ts) が見る。 */
   @media (width < 36rem) {
+    /* 明暗のボタン (#482) が並んだ分、間を詰める。360px で収まることを e2e が見る */
     .site-header-inner {
-      gap: 0.75rem;
+      gap: 0.5rem;
     }
 
     .site-logo {
@@ -374,11 +428,11 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     }
 
     .site-nav {
-      gap: 0.875rem;
+      gap: 0.75rem;
     }
 
     .site-actions {
-      gap: 0.5rem;
+      gap: 0.375rem;
     }
 
     .site-new-sketch {
@@ -386,7 +440,8 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     }
 
     .site-search-label,
-    .site-new-sketch-object {
+    .site-new-sketch-object,
+    .site-scheme :global(.site-scheme-label) {
       display: none;
     }
   }

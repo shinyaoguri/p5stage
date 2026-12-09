@@ -52,7 +52,7 @@
   padding: 10px 16px;
   border: 1px solid transparent;
   border-radius: 6px;
-  background: rgb(0 0 0 / 0.6);
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
   /* **エディタと同じ書体**に追従させる (canvastage と同じ)。知らせは押す場所では
      なく読む場所なので、操作系ではなく本文の側に揃う。 */
   font-family: var(--editor-font-family);
@@ -94,30 +94,30 @@
 
 .toast-action:hover,
 .toast-action:focus-visible {
-  background: rgb(255 255 255 / 0.12);
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
 }
 
 /*
  * 色は console-panel.css に揃える。
  *
- * canvastage の色 (info #6bb3ff / success #50fa7b / error #ff6b6b) をそのまま
+ * canvastage の色 (info #6bb3ff / success var(--ok) / error #ff6b6b) をそのまま
  * 持ち込まない。p5stage の暗いクロームには既に語彙があり (コンソールの
  * ログ / 警告 / エラー)、同じ画面で 2 通りの「エラーの色」が出るのは避ける。
  * 緑だけは元から無いので canvastage の値を採る。
  */
 .toast-info {
-  border-color: rgb(142 199 255 / 0.35);
-  color: #8ec7ff;
+  border-color: color-mix(in srgb, var(--info) 35%, transparent);
+  color: var(--info);
 }
 
 .toast-success {
-  border-color: rgb(80 250 123 / 0.35);
-  color: #50fa7b;
+  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
+  color: var(--ok);
 }
 
 .toast-error {
-  border-color: rgb(255 128 149 / 0.35);
-  color: #ff8095;
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  color: var(--danger);
 }
 
 @keyframes toast-enter {

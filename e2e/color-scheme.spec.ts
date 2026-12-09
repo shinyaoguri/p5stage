@@ -1,0 +1,141 @@
+/**
+ * サイトの明暗 (#482 / ADR 0070)。
+ *
+ * 選べるのは「端末に従う / ライト / ダーク」で、既定は端末に従う。選んだ値は端末ごとに
+ * 覚え、次に開いたときは描画の前に当てる (BaseLayout のインラインスクリプト)。
+ * 色は `<html data-scheme>` とメディアクエリで `:root` のトークンを宣言し直すだけで切り替える
+ * (`light-dark()` は本番ビルドの変換で入れ子が崩れた — #456 / #459)。E2E はビルドしたものを
+ * 配るので、ここで本番と同じ CSS を見る。
+ *
+ * 値の正本は styles/tokens.css。暗: 地 #0b0b0c・文字 #f2f2ee、明: 地 #f6f6f1・文字 #0b0b0c。
+ */
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { openAccountMenu, openEditor } from "./helpers";
+
+const DARK = { page: "rgb(11, 11, 12)", text: "rgb(242, 242, 238)" };
+const LIGHT = { page: "rgb(246, 246, 241)", text: "rgb(11, 11, 12)" };
+
+/** ページの地と本文の文字の色。 */
+async function colors(page: Page) {
+  return page.evaluate(() => ({
+    page: getComputedStyle(document.body).backgroundColor,
+    text: getComputedStyle(document.body).color,
+  }));
+}
+
+/** ヘッダーの「明暗」から選ぶ。 */
+async function chooseFromHeader(page: Page, label: string): Promise<void> {
+  await page.getByRole("button", { name: "明暗を選ぶ" }).click();
+  const menu = page.locator("#site-scheme-menu");
+  await expect(menu).toBeVisible();
+  await menu.getByRole("button", { name: label }).click();
+}
+
+test.describe("明暗", () => {
+  test("何も選んでいなければ端末の明暗に従う", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/explore");
+    expect(await colors(page)).toEqual(LIGHT);
+    await expect(page.locator("html")).not.toHaveAttribute("data-scheme");
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    expect(await colors(page)).toEqual(DARK);
+  });
+
+  test("ライトを選ぶと端末が暗くても明になり、開き直しても保たれる", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/explore");
+    expect(await colors(page)).toEqual(DARK);
+
+    await chooseFromHeader(page, "ライト");
+    expect(await colors(page)).toEqual(LIGHT);
+
+    // 開き直したときは、モジュールのスクリプトより前 (描画の前) に属性が当たっている。
+    // DOMContentLoaded の時点で見るので、後から差し替えて一瞬暗く見えることは無い。
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.locator("html")).toHaveAttribute("data-scheme", "light");
+    expect(await colors(page)).toEqual(LIGHT);
+
+    // 今の選択はメニューの中で押されたままに見える。
+    await page.getByRole("button", { name: "明暗を選ぶ" }).click();
+    await expect(
+      page.locator("#site-scheme-menu").getByRole("button", { name: "ライト" })
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("ダークを選ぶと端末が明るくても暗になる", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/explore");
+    expect(await colors(page)).toEqual(LIGHT);
+
+    await chooseFromHeader(page, "ダーク");
+    expect(await colors(page)).toEqual(DARK);
+    await expect(page.locator("html")).toHaveAttribute("data-scheme", "dark");
+  });
+
+  test("端末に従うに戻すと属性を外し、端末の明暗に戻る", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/explore");
+    await chooseFromHeader(page, "ダーク");
+    expect(await colors(page)).toEqual(DARK);
+
+    await chooseFromHeader(page, "端末に従う");
+    await expect(page.locator("html")).not.toHaveAttribute("data-scheme");
+    expect(await colors(page)).toEqual(LIGHT);
+  });
+
+  test("壊れた保存値は採らず、端末に従う", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.addInitScript(() => {
+      localStorage.setItem("p5stage:color-scheme", "sepia");
+    });
+    await page.goto("/explore");
+    await expect(page.locator("html")).not.toHaveAttribute("data-scheme");
+    expect(await colors(page)).toEqual(LIGHT);
+  });
+
+  test("エディタのアカウントメニューから選ぶと、コードの札と構文色も明になる", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await openEditor(page);
+    // Monaco はテーマの土台 (vs / vs-dark) を外側の要素の class に出す。
+    const monacoRoot = page.locator(".monaco-editor").first();
+    await expect(monacoRoot).toHaveClass(/\bvs-dark\b/);
+
+    await openAccountMenu(page);
+    await page
+      .locator("#account-menu")
+      .getByRole("button", { name: "ライト" })
+      .click();
+    await expect(page.locator("html")).toHaveAttribute("data-scheme", "light");
+    // 既定テーマは紙の札の版 (transparent-light、土台は vs) に当て直す。
+    await expect(monacoRoot).toHaveClass(/\bvs\b/);
+    await expect(monacoRoot).not.toHaveClass(/\bvs-dark\b/);
+
+    // 開き直しても最初から明の版で描く。
+    await openEditor(page);
+    await expect(page.locator(".monaco-editor").first()).toHaveClass(/\bvs\b/);
+
+    // サイトの側にも引き継がれる (同じ端末の同じ覚え)。
+    await page.goto("/explore");
+    expect(await colors(page)).toEqual(LIGHT);
+  });
+
+  test("端末に従っている間は、端末の明暗の変化でエディタのテーマも変わる", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await openEditor(page);
+    const monacoRoot = page.locator(".monaco-editor").first();
+    await expect(monacoRoot).toHaveClass(/\bvs-dark\b/);
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(monacoRoot).not.toHaveClass(/\bvs-dark\b/);
+    await expect(monacoRoot).toHaveClass(/\bvs\b/);
+  });
+});

@@ -1,9 +1,10 @@
 /**
- * サイトの色のトークン (#410、ADR 0064 決定 2 → ADR 0067)。
+ * サイトの色のトークン (#410、ADR 0064 決定 2 → ADR 0067 → ADR 0070)。
  *
- * サイトは墨の暗い面に固定している (ADR 0067 決定 1)。色は `styles/tokens.css` に
- * 1 つの値で 1 か所だけ書く。見るのは、10 の色が揃っていること、明暗の切り替え
- * (`light-dark()`) に戻っていないこと、文字に使う色が地に対して 4.5:1 以上あること
+ * 色は `styles/tokens.css` にだけ書く。暗 (墨) は `:root`、明は `:root[data-scheme="light"]` と
+ * 端末が明るいときのメディアクエリの 2 か所に同じ値で宣言し直す (ADR 0070)。見るのは、
+ * どちらの系統にも同じ色の名前が揃っていること、明の 2 か所が揃っていること、
+ * `light-dark()` に戻っていないこと、文字に使う色が地と面に対して 4.5:1 以上あること
  * (WCAG 2.x の AA)、色の値がほかの置き場 (BaseLayout) に戻っていないこと。
  */
 
@@ -31,6 +32,9 @@ const COLOR_TOKENS = [
   "live",
   "on-live",
   "danger",
+  "ok",
+  "info",
+  "warn",
 ] as const;
 type ColorToken = (typeof COLOR_TOKENS)[number];
 
@@ -47,6 +51,18 @@ function readColors(css: string): Map<ColorToken, string> {
   return colors;
 }
 
+/** 中括弧の対応をたどって、`selector {` から始まる宣言の塊を取り出す。 */
+function block(css: string, selector: string): string {
+  const start = css.indexOf(`${selector} {`);
+  if (start < 0) return "";
+  let depth = 0;
+  for (let i = css.indexOf("{", start); i < css.length; i++) {
+    if (css[i] === "{") depth++;
+    if (css[i] === "}" && --depth === 0) return css.slice(start, i + 1);
+  }
+  return "";
+}
+
 /** WCAG 2.x の相対輝度。 */
 function luminance(hex: string): number {
   const channel = (offset: number) => {
@@ -61,18 +77,61 @@ function contrast(a: string, b: string): number {
   return (hi! + 0.05) / (lo! + 0.05);
 }
 
-const colors = readColors(tokensCss);
-const color = (token: ColorToken) => colors.get(token)!;
+const code = tokensCss.replace(/\/\*[\s\S]*?\*\//g, "");
+const darkBlock = block(code, ":root");
+const lightBlock = block(code, ':root[data-scheme="light"]');
+const mediaBlock = block(
+  block(code, "@media (prefers-color-scheme: light)"),
+  ':root:not([data-scheme="dark"])'
+);
+const SCHEMES = {
+  dark: readColors(darkBlock),
+  light: readColors(lightBlock),
+} as const;
 
 describe("色のトークン", () => {
-  it("10 の色がすべて 1 つの値で定義されている", () => {
-    expect([...colors.keys()].sort()).toEqual([...COLOR_TOKENS].sort());
+  it.each(Object.keys(SCHEMES) as (keyof typeof SCHEMES)[])(
+    "%s の系統に 13 の色がすべて 1 つの値で定義されている",
+    (scheme) => {
+      expect([...SCHEMES[scheme].keys()].sort()).toEqual(
+        [...COLOR_TOKENS].sort()
+      );
+    }
+  );
+
+  it("端末が明るいときの明の値が、明を選んだときと同じ", () => {
+    expect(mediaBlock).not.toBe("");
+    expect(Object.fromEntries(readColors(mediaBlock))).toEqual(
+      Object.fromEntries(SCHEMES.light)
+    );
   });
 
-  it("明暗で切り替えない (light-dark() を使わず、color-scheme は dark だけ)", () => {
-    const code = tokensCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  it("暗を選んだ人には端末が明るくても明の値を当てない", () => {
+    expect(code).toMatch(
+      /@media \(prefers-color-scheme: light\)\s*\{\s*:root:not\(\[data-scheme="dark"\]\)/
+    );
+  });
+
+  it("light-dark() を使わず、color-scheme を系統ごとに宣言する", () => {
     expect(code).not.toContain("light-dark(");
-    expect(code).toMatch(/color-scheme:\s*dark;/);
+    expect(darkBlock).toMatch(/color-scheme:\s*dark;/);
+    expect(lightBlock).toMatch(/color-scheme:\s*light;/);
+    expect(mediaBlock).toMatch(/color-scheme:\s*light;/);
+  });
+
+  it("明暗で変わらない墨と紙は :root にだけ置く", () => {
+    expect(darkBlock).toMatch(/--ink:\s*#0b0b0c;/);
+    expect(darkBlock).toMatch(/--paper:\s*#f6f6f1;/);
+    expect(lightBlock).not.toMatch(/--(ink|paper):/);
+  });
+
+  it("明の地は紙、暗の地は墨と同じ値 (エディタの札のコントラストはこの値で測る)", () => {
+    expect(SCHEMES.light.get("bg")).toBe(
+      darkBlock.match(/--paper:\s*(#[0-9a-f]{6})/i)?.[1]
+    );
+    expect(SCHEMES.dark.get("bg")).toBe(
+      darkBlock.match(/--ink:\s*(#[0-9a-f]{6})/i)?.[1]
+    );
   });
 
   it("相対輝度の計算が WCAG の基準値に合う (白と黒で 21:1)", () => {
@@ -80,23 +139,41 @@ describe("色のトークン", () => {
     expect(contrast("#777777", "#ffffff")).toBeCloseTo(4.48, 2);
   });
 
-  it.each(["fg", "muted", "accent", "live", "danger"] as const)(
-    "文字に使う --%s が地 (--bg) と面 (--surface) に対して 4.5:1 以上ある",
-    (token) => {
-      expect(contrast(color(token), color("bg"))).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(color(token), color("surface"))).toBeGreaterThanOrEqual(
-        4.5
-      );
-    }
-  );
+  describe.each(Object.keys(SCHEMES) as (keyof typeof SCHEMES)[])(
+    "%s の系統",
+    (scheme) => {
+      const color = (token: ColorToken) => SCHEMES[scheme].get(token)!;
 
-  it.each([
-    ["on-accent", "accent"],
-    ["on-live", "live"],
-  ] as const)(
-    "塗りに載せる --%s が --%s に対して 4.5:1 以上ある",
-    (on, fill) => {
-      expect(contrast(color(on), color(fill))).toBeGreaterThanOrEqual(4.5);
+      it.each([
+        "fg",
+        "muted",
+        "accent",
+        "live",
+        "danger",
+        "ok",
+        "info",
+        "warn",
+      ] as const)(
+        "文字に使う --%s が地 (--bg) と面 (--surface) に対して 4.5:1 以上ある",
+        (token) => {
+          expect(contrast(color(token), color("bg"))).toBeGreaterThanOrEqual(
+            4.5
+          );
+          expect(
+            contrast(color(token), color("surface"))
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      );
+
+      it.each([
+        ["on-accent", "accent"],
+        ["on-live", "live"],
+      ] as const)(
+        "塗りに載せる --%s が --%s に対して 4.5:1 以上ある",
+        (on, fill) => {
+          expect(contrast(color(on), color(fill))).toBeGreaterThanOrEqual(4.5);
+        }
+      );
     }
   );
 

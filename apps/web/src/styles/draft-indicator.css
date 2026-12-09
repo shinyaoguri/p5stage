@@ -29,9 +29,9 @@
   height: 6px;
   border-radius: 50%;
   /* 書けていることは平常。目の端に入るだけでよく、読ませる必要は無い。 */
-  background: rgb(255 255 255 / 0.35);
+  background: color-mix(in srgb, var(--fg) 35%, transparent);
 }
 
 .draft-indicator:hover::before {
-  background: rgb(255 255 255 / 0.7);
+  background: color-mix(in srgb, var(--fg) 70%, transparent);
 }

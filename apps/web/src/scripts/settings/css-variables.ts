@@ -10,7 +10,8 @@
  * みなして落とすことがあり、変数を分けると本番だけ色が消える (canvastage の知見)。
  */
 
-import type { EditorSettings } from "./definitions";
+import { cardBaseFor } from "../editor/themes";
+import { SETTING_DEFS, type EditorSettings } from "./definitions";
 
 /** `#rrggbb` と不透明度から `rgb(r g b / a)` を作る。色は検証済みの前提。 */
 function withAlpha(hex: string, alpha: number): string {
@@ -19,6 +20,34 @@ function withAlpha(hex: string, alpha: number): string {
   const g = (value >> 8) & 0xff;
   const b = value & 0xff;
   return `rgb(${r} ${g} ${b} / ${alpha})`;
+}
+
+/** CSS 変数の色を不透明度つきで混ぜる (`color-mix` の中の `var()` はミニファイアに消されない)。 */
+function mixVar(token: string, alpha: number): string {
+  return `color-mix(in srgb, var(${token}) ${Math.round(alpha * 100)}%, transparent)`;
+}
+
+/**
+ * 札の上の文字のトークン。札の地 (`cardBaseFor`) の反対側。既定テーマはサイトの
+ * 文字色 (明なら墨、暗なら白) に従い、ほかのテーマは墨の札の上なので紙にする。
+ */
+function cardTextFor(theme: string): "--fg" | "--paper" {
+  return cardBaseFor(theme) === "--bg" ? "--fg" : "--paper";
+}
+
+/**
+ * カーソルと現在行の色。**既定のまま (白) なら札の上の文字色に合わせる** (ADR 0070)。
+ * 明のときに白のカーソルが紙の札の上で消えないようにする。手で選んだ色はそのまま使う。
+ */
+function cardColor(
+  hex: string,
+  fallback: string,
+  theme: string,
+  alpha: number
+): string {
+  return hex.toLowerCase() === fallback.toLowerCase()
+    ? mixVar(cardTextFor(theme), alpha)
+    : withAlpha(hex, alpha);
 }
 
 /**
@@ -40,24 +69,33 @@ export function cssVariablesFor(
     "--editor-font-family": settings.fontFamily,
 
     /*
-     * 文字の下に敷く墨の札 (ADR 0068)。地の色はサイトの `--bg` から引き、濃さだけを
-     * 設定で決める。`transparent` と混ぜると `--bg` の不透明度だけが下がる。
-     * 割合は丸めて渡す (0.8 * 100 は 80.00000000000001 になる)。
+     * 文字の下に敷く札 (ADR 0068)。地の色はサイトの `--bg` から引き (明なら紙、暗なら墨 —
+     * ADR 0070)、濃さだけを設定で決める。既定テーマ以外は暗い札で読む配色なので、
+     * 明暗に関係なく墨 (`--ink`) にする (`cardBaseFor`)。`transparent` と混ぜると地の
+     * 不透明度だけが下がる。割合は丸めて渡す (0.8 * 100 は 80.00000000000001 になる)。
      */
-    "--editor-card-bg": `color-mix(in srgb, var(--bg) ${Math.round(
-      settings.cardOpacity * 100
-    )}%, transparent)`,
+    "--editor-card-bg": mixVar(
+      cardBaseFor(settings.editorTheme),
+      settings.cardOpacity
+    ),
 
     // カーソルの幅は CSS に出さない (Monaco 側のオプションで持つ)。
-    "--editor-cursor-bg": withAlpha(
+    "--editor-cursor-bg": cardColor(
       settings.cursorColor,
+      SETTING_DEFS.cursorColor.default,
+      settings.editorTheme,
       settings.cursorOpacity
     ),
 
-    "--editor-selection-bg": withAlpha("#ffffff", settings.selectionOpacity),
+    "--editor-selection-bg": mixVar(
+      cardTextFor(settings.editorTheme),
+      settings.selectionOpacity
+    ),
 
-    "--editor-current-line-bg": withAlpha(
+    "--editor-current-line-bg": cardColor(
       settings.currentLineColor,
+      SETTING_DEFS.currentLineColor.default,
+      settings.editorTheme,
       settings.currentLineOpacity
     ),
 

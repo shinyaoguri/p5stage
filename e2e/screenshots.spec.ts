@@ -253,9 +253,9 @@ const SHOTS = [
     caption: "作品の一覧 (390 — 小で 2 列 #417)",
   },
   {
-    file: "73-grid-dark.png",
+    file: "73-grid-light.png",
     caption:
-      "作品の一覧 (暗い面 — 十字の下に地の色の縁を敷いて、作品の色の上でも読めるようにする #417)",
+      "作品の一覧 (ライト — 十字の下に地の色の縁を敷いて、作品の色の上でも読めるようにする #417 / #482)",
   },
   {
     file: "74-grid-hover-motion.webp",
@@ -395,6 +395,23 @@ const SHOTS = [
     file: "56-editor-submit.png",
     caption:
       "エディタの「スタジオへ出す」(保存前の作品 — 公開範囲とライセンスを選んで保存してから出す。出し先はスタジオごと #277)",
+  },
+  {
+    file: "77-home-light.png",
+    caption: "トップ (ライト — 端末が明るい配色なら明の値で描く #482)",
+  },
+  {
+    file: "78-sketch-page-light.png",
+    caption: "作品ページ (ライト #482)",
+  },
+  {
+    file: "79-scheme-menu.png",
+    caption:
+      "ヘッダーの「明暗」メニュー (端末に従う / ライト / ダーク。今の選択に印 #482)",
+  },
+  {
+    file: "80-editor-light.png",
+    caption: "エディタ (ライト — 既定テーマは紙の札と、紙の札の構文色 #482)",
   },
 ] as const;
 
@@ -657,6 +674,40 @@ test.describe("画面の証跡 @shots", () => {
     });
   });
 
+  test("ライト @shots", async ({ page }) => {
+    // 明暗 (#482 / ADR 0070)。端末が明るい配色なら、選んでいなくても明の値で描く。
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await expect(page.locator("#hero-stage")).toHaveAttribute(
+      "data-state",
+      "running"
+    );
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/77-home-light.png`, fullPage: true });
+
+    // 明暗のメニュー。帯とメニューの入るところだけを切り出す。
+    await page.getByRole("button", { name: "明暗を選ぶ" }).click();
+    await expect(page.locator("#site-scheme-menu")).toBeVisible();
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/79-scheme-menu.png`,
+      clip: { x: 1440 - 480, y: 0, width: 480, height: 260 },
+    });
+    await page.keyboard.press("Escape");
+
+    await page.goto(`/@${SEED_AUTHOR}/${SEED_SKETCH}`);
+    await expect(page.locator("#stage iframe")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/78-sketch-page-light.png` });
+
+    // エディタ。既定テーマは紙の札と、紙の札の構文色で作品に重ねる。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/80-editor-light.png` });
+  });
+
   test("作品ページの版のシークバー @shots", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/@${SEED_AUTHOR}/${SEED_SKETCH}`);
@@ -750,9 +801,9 @@ test.describe("画面の証跡 @shots", () => {
     await page.screenshot({ path: `${OUT}/72-grid-narrow.png` });
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.emulateMedia({ colorScheme: "dark" });
+    await page.emulateMedia({ colorScheme: "light" });
     await settle(page);
-    await page.screenshot({ path: `${OUT}/73-grid-dark.png` });
+    await page.screenshot({ path: `${OUT}/73-grid-light.png` });
   });
 
   test("カードのホバー再生 @shots", async ({ page }) => {
@@ -1464,6 +1515,7 @@ test.describe("画面の証跡 @shots", () => {
     // メタ情報の行だけを撮る (ページ全体では小さすぎて札が読めない)。
     const header = page.locator(".sketch-header");
 
+    await page.emulateMedia({ colorScheme: "light" });
     await page.goto(`/@${SEED_AUTHOR}/${FOREIGN_SA_SKETCH}`);
     await expect(page.locator("#sketch-license")).toBeVisible();
     await header.screenshot({ path: `${OUT}/38-sketch-license-badge.png` });

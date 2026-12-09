@@ -12,6 +12,8 @@
 
 import type { editor } from "monaco-editor";
 
+import type { ResolvedColorScheme } from "../../lib/color-scheme";
+import { resolveThemeName } from "../editor/themes";
 import type { EditorSettings } from "./definitions";
 
 /**
@@ -21,10 +23,12 @@ import type { EditorSettings } from "./definitions";
  * 倍率なので、ここで掛けてから渡す。
  */
 export function editorOptionsFor(
-  settings: EditorSettings
+  settings: EditorSettings,
+  scheme: ResolvedColorScheme = "dark"
 ): editor.IEditorOptions & editor.IGlobalEditorOptions {
   return {
-    theme: settings.editorTheme,
+    // 既定テーマはサイトの明暗で紙の札の版に読み替える (ADR 0070)。
+    theme: resolveThemeName(settings.editorTheme, scheme),
     fontFamily: settings.fontFamily,
     fontSize: settings.fontSize,
     fontWeight: `${settings.fontWeight}`,

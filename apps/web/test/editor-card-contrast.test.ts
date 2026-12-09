@@ -1,5 +1,8 @@
 /**
- * エディタのコードの札で、既定テーマの文字が読めること (ADR 0068)。
+ * エディタのコードの札で、既定テーマの文字が読めること (ADR 0068 / ADR 0070)。
+ *
+ * サイトが明のときは札が紙になり、構文色は `PAPER_PALETTE` になる。そちらでいちばん
+ * 厳しいのは**真っ黒な作品の上**。
  *
  * コードは作品の上に重なり、文字の下には行ごとに墨の札を敷く。札は少し透かすので、
  * 地の実効の色は下の作品で変わる。いちばん厳しいのは**真っ白な作品の上**で、そこでも
@@ -11,7 +14,12 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { CODE_MUTED, INK_PALETTE } from "../src/scripts/editor/themes";
+import {
+  CODE_MUTED,
+  INK_PALETTE,
+  PAPER_CODE_MUTED,
+  PAPER_PALETTE,
+} from "../src/scripts/editor/themes";
 import { SETTING_DEFS } from "../src/scripts/settings/definitions";
 
 const tokensCss = readFileSync(
@@ -50,8 +58,8 @@ function contrast(a: string, b: string): number {
  * `color-mix(in srgb, var(--bg) N%, transparent)` を下の色の上に重ねた結果と同じ
  * (sRGB の値のまま混ぜる)。
  */
-function cardOver(behind: string, opacity: number): string {
-  const card = channels(token("bg"));
+function cardOver(behind: string, opacity: number, cardToken = "bg"): string {
+  const card = channels(token(cardToken));
   const under = channels(behind);
   return `#${card
     .map((value, i) =>
@@ -63,6 +71,7 @@ function cardOver(behind: string, opacity: number): string {
 }
 
 const WHITE = "#ffffff";
+const BLACK = "#000000";
 const minimum = SETTING_DEFS.cardOpacity.min;
 
 describe("コードの札", () => {
@@ -95,5 +104,24 @@ describe("コードの札", () => {
     expect(contrast(token("muted"), cardOver(WHITE, minimum))).toBeLessThan(
       4.5
     );
+  });
+
+  it("明の札の地は紙 (明暗で変わらない --paper と同じ値)", () => {
+    expect(cardOver(BLACK, 1, "paper")).toBe(token("paper"));
+  });
+
+  it.each(Object.entries(PAPER_PALETTE))(
+    "紙の札の %s (#%s) が、下限の濃さの札を真っ黒な作品に重ねても 4.5:1 以上ある",
+    (_role, hex) => {
+      expect(
+        contrast(`#${hex}`, cardOver(BLACK, minimum, "paper"))
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  );
+
+  it("紙の札の行番号の色も同じ条件で 4.5:1 以上ある", () => {
+    expect(
+      contrast(`#${PAPER_CODE_MUTED}`, cardOver(BLACK, minimum, "paper"))
+    ).toBeGreaterThanOrEqual(4.5);
   });
 });

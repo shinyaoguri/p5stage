@@ -13,10 +13,10 @@
   align-items: center;
   max-width: 40rem;
   padding: 0.5rem 0.75rem;
-  border: 1px solid rgb(255 204 102 / 0.6);
+  border: 1px solid color-mix(in srgb, var(--warn) 60%, transparent);
   border-radius: 6px;
-  background: rgb(0 0 0 / 0.85);
-  color: #ffcc66;
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  color: var(--warn);
   font-family: var(--ui-font-family);
   font-size: 0.8125rem;
   line-height: 1.5;
@@ -33,21 +33,21 @@
 
 .frozen-banner-action {
   padding: 0.25rem 0.75rem;
-  border: 1px solid #ffcc66;
+  border: 1px solid var(--warn);
   border-radius: 4px;
   background: transparent;
-  color: #ffcc66;
+  color: var(--warn);
   font: inherit;
   cursor: pointer;
 }
 
 .frozen-banner-action:hover,
 .frozen-banner-action:focus-visible {
-  background: rgb(255 204 102 / 0.15);
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
 }
 
 /* 消すのは従の操作。枠を薄くして、持ち出す方を先に読ませる。 */
 .frozen-banner-delete {
-  border-color: rgb(255 204 102 / 0.4);
-  color: rgb(255 204 102 / 0.8);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  color: color-mix(in srgb, var(--warn) 80%, transparent);
 }
