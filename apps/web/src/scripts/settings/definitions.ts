@@ -162,35 +162,20 @@ export const SETTING_DEFS = {
     default: 1.5,
   },
 
-  textOpacity: {
+  /*
+   * 行ごとに文字の下に敷く墨の札の濃さ (ADR 0068)。白文字と影で読ませていた頃の
+   * 「不透明度・影のぼかし・影の色・行番号の不透明度」の置き換え。
+   *
+   * 下限は、真っ白な作品の上でも既定テーマの文字色がどれも 4.5:1 を保つ濃さ
+   * (test/editor-card-contrast.test.ts が縛る)。それより薄くはさせない。
+   */
+  cardOpacity: {
     kind: "number",
-    label: "不透明度",
-    min: 0.2,
+    label: "札の濃さ",
+    min: 0.8,
     max: 1,
     step: 0.05,
-    default: 0.9,
-  },
-  textShadowBlur: {
-    kind: "number",
-    label: "影のぼかし",
-    min: 0,
-    max: 10,
-    step: 1,
-    default: 3,
-    unit: "px",
-  },
-  textShadowColor: {
-    kind: "color",
-    label: "影の色",
-    default: "#000000",
-  },
-  lineNumberOpacity: {
-    kind: "number",
-    label: "行番号の不透明度",
-    min: 0,
-    max: 1,
-    step: 0.05,
-    default: 0.3,
+    default: 0.8,
   },
 
   cursorColor: { kind: "color", label: "色", default: "#ffffff" },
@@ -253,32 +238,6 @@ export const SETTING_DEFS = {
     max: 0.3,
     step: 0.01,
     default: 0.05,
-  },
-
-  suggestBackgroundOpacity: {
-    kind: "number",
-    label: "背景の濃さ",
-    min: 0,
-    max: 1,
-    step: 0.05,
-    default: 0.4,
-  },
-  suggestBlur: {
-    kind: "number",
-    label: "背景のぼかし",
-    min: 0,
-    max: 20,
-    step: 1,
-    default: 8,
-    unit: "px",
-  },
-  suggestTextOpacity: {
-    kind: "number",
-    label: "文字の不透明度",
-    min: 0.2,
-    max: 1,
-    step: 0.05,
-    default: 0.5,
   },
 
   tabSize: {
@@ -506,15 +465,7 @@ export const SETTING_SECTIONS: readonly SettingSection[] = [
         keys: ["fontFamily", "fontSize", "fontWeight", "lineHeight"],
         defaultOpen: true,
       },
-      {
-        title: "文字",
-        keys: [
-          "textOpacity",
-          "textShadowBlur",
-          "textShadowColor",
-          "lineNumberOpacity",
-        ],
-      },
+      { title: "コードの札", keys: ["cardOpacity"] },
       {
         title: "カーソル",
         keys: [
@@ -528,10 +479,6 @@ export const SETTING_SECTIONS: readonly SettingSection[] = [
       {
         title: "選択と現在行",
         keys: ["selectionOpacity", "currentLineColor", "currentLineOpacity"],
-      },
-      {
-        title: "補完候補",
-        keys: ["suggestBackgroundOpacity", "suggestBlur", "suggestTextOpacity"],
       },
       {
         title: "編集",

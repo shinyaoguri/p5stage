@@ -26,20 +26,39 @@ describe("cssVariablesFor", () => {
     expect(variables["--split-ratio"]).toBe("0.35");
   });
 
-  it("長さには単位を付ける", () => {
-    const variables = cssVariablesFor(
-      sanitizeSettings({ textShadowBlur: 6, suggestBlur: 0 })
+  it("札の地はサイトの墨 (--bg) を濃さの割合で透かす (ADR 0068)", () => {
+    // 地の色を設定で持たず、サイトのトークンから引く。割合は丸めた整数
+    // (0.85 * 100 は 85.00000000000001 になる)。
+    expect(
+      cssVariablesFor(sanitizeSettings({ cardOpacity: 0.85 }))[
+        "--editor-card-bg"
+      ]
+    ).toBe("color-mix(in srgb, var(--bg) 85%, transparent)");
+    expect(cssVariablesFor(DEFAULT_SETTINGS)["--editor-card-bg"]).toBe(
+      "color-mix(in srgb, var(--bg) 80%, transparent)"
     );
-    expect(variables["--editor-text-shadow-blur"]).toBe("6px");
-    expect(variables["--editor-suggest-blur"]).toBe("0px");
   });
 
-  it("行番号・選択範囲は白を基準にする", () => {
+  it("札は下限より薄くできない (保存値が下限を割っていても丸める)", () => {
+    // 白文字と影の頃の「不透明度 0.5」のような値を持ち込まれても、読めない薄さに
+    // ならない。
+    expect(sanitizeSettings({ cardOpacity: 0.3 }).cardOpacity).toBe(0.8);
+  });
+
+  it("影で読ませていた頃の設定は捨てる", () => {
+    const settings = sanitizeSettings({
+      textOpacity: 0.5,
+      textShadowBlur: 6,
+      suggestBlur: 0,
+    }) as Record<string, unknown>;
+    expect(settings.textOpacity).toBeUndefined();
+    expect(settings.textShadowBlur).toBeUndefined();
+    expect(settings.suggestBlur).toBeUndefined();
+  });
+
+  it("選択範囲は白を基準にする", () => {
     const variables = cssVariablesFor(
-      sanitizeSettings({ lineNumberOpacity: 0.25, selectionOpacity: 0.3 })
-    );
-    expect(variables["--editor-line-number-color"]).toBe(
-      "rgb(255 255 255 / 0.25)"
+      sanitizeSettings({ selectionOpacity: 0.3 })
     );
     expect(variables["--editor-selection-bg"]).toBe("rgb(255 255 255 / 0.3)");
   });
@@ -47,18 +66,12 @@ describe("cssVariablesFor", () => {
   it("CSS が読む変数をすべて埋める", () => {
     // 変数が欠けると、その項目だけ前の設定が残り続ける。
     expect(Object.keys(cssVariablesFor(DEFAULT_SETTINGS)).sort()).toEqual([
+      "--editor-card-bg",
       "--editor-current-line-bg",
       "--editor-cursor-bg",
       // 書体だけはエディタの外にも効く (タブ・作品の名前・コンソール・トースト)。
       "--editor-font-family",
-      "--editor-line-number-color",
       "--editor-selection-bg",
-      "--editor-suggest-bg",
-      "--editor-suggest-blur",
-      "--editor-suggest-text-color",
-      "--editor-text-opacity",
-      "--editor-text-shadow-blur",
-      "--editor-text-shadow-color",
       // 分割表示の比率 (split-view.css が読む — #182)。
       "--split-ratio",
     ]);

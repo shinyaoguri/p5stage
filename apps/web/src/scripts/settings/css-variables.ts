@@ -39,14 +39,14 @@ export function cssVariablesFor(
      */
     "--editor-font-family": settings.fontFamily,
 
-    "--editor-text-opacity": `${settings.textOpacity}`,
-    "--editor-text-shadow-blur": `${settings.textShadowBlur}px`,
-    "--editor-text-shadow-color": settings.textShadowColor,
-
-    "--editor-line-number-color": withAlpha(
-      "#ffffff",
-      settings.lineNumberOpacity
-    ),
+    /*
+     * 文字の下に敷く墨の札 (ADR 0068)。地の色はサイトの `--bg` から引き、濃さだけを
+     * 設定で決める。`transparent` と混ぜると `--bg` の不透明度だけが下がる。
+     * 割合は丸めて渡す (0.8 * 100 は 80.00000000000001 になる)。
+     */
+    "--editor-card-bg": `color-mix(in srgb, var(--bg) ${Math.round(
+      settings.cardOpacity * 100
+    )}%, transparent)`,
 
     // カーソルの幅は CSS に出さない (Monaco 側のオプションで持つ)。
     "--editor-cursor-bg": withAlpha(
@@ -59,16 +59,6 @@ export function cssVariablesFor(
     "--editor-current-line-bg": withAlpha(
       settings.currentLineColor,
       settings.currentLineOpacity
-    ),
-
-    "--editor-suggest-bg": withAlpha(
-      "#000000",
-      settings.suggestBackgroundOpacity
-    ),
-    "--editor-suggest-blur": `${settings.suggestBlur}px`,
-    "--editor-suggest-text-color": withAlpha(
-      "#ffffff",
-      settings.suggestTextOpacity
     ),
 
     // 分割表示でエディタ側が占める幅 (ADR 0032)。重ね表示の間も書いておく
