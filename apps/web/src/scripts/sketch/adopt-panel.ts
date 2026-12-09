@@ -133,12 +133,13 @@ export class AdoptPanel {
 
     const cancel = document.createElement("button");
     cancel.type = "button";
+    cancel.className = "button";
     cancel.textContent = "やめる";
     cancel.addEventListener("click", () => this.#dialog.close());
 
     this.#proceed.type = "button";
     this.#proceed.id = "adopt-confirm";
-    this.#proceed.className = "app-dialog-proceed";
+    this.#proceed.className = "button button-primary app-dialog-proceed";
     this.#proceed.textContent = "取り込む";
     this.#proceed.addEventListener("click", () => void this.#run());
 

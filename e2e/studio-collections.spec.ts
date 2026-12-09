@@ -18,6 +18,7 @@ import { expect, test } from "@playwright/test";
 
 import { FAKE_SECOND_VIEWER } from "./fake-github/viewer";
 import {
+  answerConfirm,
   openEditor,
   saveAgain,
   saveButton,
@@ -101,13 +102,10 @@ test.describe("コレクション", () => {
     await expect(edit.getByLabel(/締切/)).toHaveValue(FUTURE_DEADLINE);
 
     // 消すときは、出された作品の記録が消え作品は残ることを確かめさせる。
-    page.once("dialog", (dialog) => {
-      expect(dialog.message()).toContain("作品そのものは");
-      void dialog.accept();
-    });
     await collection(page, "第 2 回")
       .getByRole("button", { name: "削除" })
       .click();
+    expect(await answerConfirm(page, "削除する")).toContain("作品そのものは");
     await expect(titles).toHaveText(["第 1 回"]);
 
     // URL のスタジオと違うスタジオの API からは、自分のコレクションでも触れない。
@@ -279,10 +277,10 @@ test.describe("作品を出すことと締切", () => {
       await expect(revisionLink).toHaveCount(0);
 
       // 取り下げると一覧から消える (作品は残る)。
-      member.once("dialog", (dialog) => void dialog.accept());
       await entry(member, "過ぎたお題", "円のお題")
         .getByRole("button", { name: "取り下げる" })
         .click();
+      await answerConfirm(member, "外す");
       await expect(
         collection(member, "過ぎたお題").locator("[data-no-entries]")
       ).toBeVisible();
@@ -397,10 +395,10 @@ test.describe("作品を出すことと締切", () => {
       await expect(entry(page, "見本とお題", "主催の見本")).toBeVisible();
 
       // 主催は誰のピックでも外せる。
-      page.once("dialog", (dialog) => void dialog.accept());
       await entry(page, "見本とお題", "メンバーの傑作")
         .getByRole("button", { name: "外す" })
         .click();
+      await answerConfirm(page, "外す");
       await expect(entry(page, "見本とお題", "メンバーの傑作")).toHaveCount(0);
     } finally {
       await context.close();

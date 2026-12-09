@@ -39,6 +39,37 @@ export default tseslint.config(
       globals: { ...globals.browser, ...globals.worker },
     },
   },
+  // サイト (本体) ではネイティブの confirm / alert を使わない (#471、ADR 0064 追記)。
+  // 墨の面にならず、危険の色も動詞の答えも出せない。確認は scripts/ui/confirm-dialog.ts。
+  {
+    files: ["apps/web/src/**/*.{ts,astro}"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "confirm",
+          message: "scripts/ui/confirm-dialog.ts の askConfirm を使う (#471)",
+        },
+        {
+          name: "alert",
+          message: "失敗は askConfirm の run かトーストで知らせる (#471)",
+        },
+      ],
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "window",
+          property: "confirm",
+          message: "scripts/ui/confirm-dialog.ts の askConfirm を使う (#471)",
+        },
+        {
+          object: "window",
+          property: "alert",
+          message: "失敗は askConfirm の run かトーストで知らせる (#471)",
+        },
+      ],
+    },
+  },
   // ビルド設定・Vitest 設定は Node で動く
   {
     files: ["**/*.config.{js,mjs,ts}"],

@@ -29,6 +29,12 @@ const LINE_LATE = { start: 240, end: 640 } as const;
 const GROUND = { start: DUR_FADE, end: DUR_FADE * 2 } as const;
 const ITEM_START = 560;
 
+/**
+ * ダイアログの倍率 (#471)。答えを早く求める問い (削除・同意) で待たせないよう、
+ * ダイアログだけ表の全体を半分の長さで出す (中身が 1 項目で 440ms)。メニューは等倍のまま。
+ */
+export const DIALOG_RATE = 0.5;
+
 /** 十字の並び。左上から時計回りに打つ。 */
 export const CORNERS = [
   "top-left",
@@ -57,6 +63,11 @@ export interface AppearStep {
   readonly easing: string;
 }
 
+export interface AppearScheduleOptions {
+  /** 表のすべての時刻に掛ける倍率 (既定 1)。ダイアログは `DIALOG_RATE`。 */
+  readonly rate?: number;
+}
+
 /**
  * 中身が `itemCount` 項目のときの時刻表。
  *
@@ -69,9 +80,14 @@ export interface AppearStep {
  * | 中身 | 560ms から項目ごとに 80ms ずらして各 320ms (不透明度) |
  *
  * 全体は 880ms (中身が 1 項目のとき) で、1 項目増えるごとに 80ms 延びる。
- * 中身が 0 項目でも枠と地は同じ時刻で出る。
+ * 中身が 0 項目でも枠と地は同じ時刻で出る。`rate` を渡すと、すべての時刻に掛ける
+ * (並びと緩急は変わらない)。
  */
-export function appearSchedule(itemCount: number): AppearStep[] {
+export function appearSchedule(
+  itemCount: number,
+  options: AppearScheduleOptions = {}
+): AppearStep[] {
+  const rate = options.rate ?? 1;
   const steps: AppearStep[] = [];
 
   CORNERS.forEach((corner, i) => {
@@ -109,7 +125,12 @@ export function appearSchedule(itemCount: number): AppearStep[] {
     });
   }
 
-  return steps;
+  if (rate === 1) return steps;
+  return steps.map((step) => ({
+    ...step,
+    delay: step.delay * rate,
+    duration: step.duration * rate,
+  }));
 }
 
 /** 時刻表の全体の長さ (最後の部品が出終わる時刻)。 */

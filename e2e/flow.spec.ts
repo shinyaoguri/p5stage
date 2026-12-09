@@ -24,25 +24,26 @@ import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   accountMenuToggle,
   addFile,
+  answerConfirm,
   completeLogin,
   fileTab,
   gistLink,
   hasSketchCanvas,
+  typeIntoEditor,
   login,
   logout,
+  toasts,
   openAccountMenu,
   openAdopt,
   openEditor,
   openWorkMenu,
-  projectName,
   readStoredDraft,
+  projectName,
   saveAgain,
   saveButton,
   saveNewSketch,
   saveStatus,
   setProjectName,
-  toasts,
-  typeIntoEditor,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 
@@ -320,14 +321,12 @@ test.describe("保存から閲覧まで", () => {
     const id = await saveNewSketch(page, "e2e-公開範囲を変える", "public");
     const gistId = await savedGistId(page);
 
-    page.once("dialog", (dialog) => {
-      expect(dialog.message()).toContain("限定公開にします");
-      // secret の Gist なので、GitHub 上は公開のまま、の断りは出ない。
-      expect(dialog.message()).not.toContain("GitHub 上の Gist は公開のまま");
-      void dialog.accept();
-    });
     await openWorkMenu(page);
     await page.locator("#visibility").click();
+    const message = await answerConfirm(page, "限定公開にする");
+    expect(message).toContain("限定公開にします");
+    // secret の Gist なので、GitHub 上は公開のまま、の断りは出ない。
+    expect(message).not.toContain("GitHub 上の Gist は公開のまま");
 
     // 直前の保存・取り込みのトーストがまだ残っているので、文言で絞る。
     await expect(
@@ -357,12 +356,11 @@ test.describe("保存から閲覧まで", () => {
     await page.locator("#adopt-confirm").click();
     await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
 
-    page.once("dialog", (dialog) => {
-      expect(dialog.message()).toContain("GitHub 上の Gist は公開のまま");
-      void dialog.accept();
-    });
     await openWorkMenu(page);
     await page.locator("#visibility").click();
+    expect(await answerConfirm(page, "限定公開にする")).toContain(
+      "GitHub 上の Gist は公開のまま"
+    );
 
     // 直前の保存・取り込みのトーストがまだ残っているので、文言で絞る。
     await expect(
@@ -468,8 +466,8 @@ test.describe("保存から閲覧まで", () => {
       "memo.txt"
     );
 
-    page.once("dialog", (dialog) => void dialog.accept());
     await fileTab(page, "memo.txt").locator(".file-tab-remove").click();
+    await answerConfirm(page, "削除する");
     await saveAgain(page);
 
     // 正本から消えていること。コピー (R2) は保存要求の中身をそのまま書くので、
@@ -701,11 +699,8 @@ test.describe("Gist が GitHub 側で消えた作品 (ADR 0026)", () => {
     // 開いた時点で GitHub に確かめて凍結に気付く。
     await expect(page.locator("#frozen-banner")).toBeVisible();
 
-    page.once("dialog", (dialog) => {
-      expect(dialog.message()).toContain("取り消せません");
-      void dialog.accept();
-    });
     await page.locator("#frozen-delete").click();
+    expect(await answerConfirm(page, "削除する")).toContain("取り消せません");
     await page.waitForURL(`**/@${FAKE_VIEWER.login}`);
 
     expect(
@@ -749,13 +744,11 @@ test.describe("作品の削除 (#387 / ADR 0060)", () => {
       "data-ready",
       "true"
     );
-    page.once("dialog", (dialog) => {
-      expect(dialog.message()).toContain("取り消せません");
-      // 凍結していない作品の確認文は、Gist が残ることを言う (ADR 0060)。
-      expect(dialog.message()).toContain("GitHub の Gist は残ります");
-      void dialog.accept();
-    });
     await page.locator("#sketch-delete-button").click();
+    const deleteMessage = await answerConfirm(page, "削除する");
+    expect(deleteMessage).toContain("取り消せません");
+    // 凍結していない作品の確認文は、Gist が残ることを言う (ADR 0060)。
+    expect(deleteMessage).toContain("GitHub の Gist は残ります");
     await page.waitForURL(`**/@${FAKE_VIEWER.login}`);
 
     expect(
@@ -792,13 +785,11 @@ test.describe("作品の削除 (#387 / ADR 0060)", () => {
     await typeIntoEditor(page, sketchCode(MARKER));
     const id = await saveNewSketch(page, "メニューから消す作品", "public");
 
-    page.once("dialog", (dialog) => {
-      expect(dialog.message()).toContain("取り消せません");
-      expect(dialog.message()).toContain("GitHub の Gist は残ります");
-      void dialog.accept();
-    });
     await openWorkMenu(page);
     await page.locator("#delete-sketch").click();
+    const editorDeleteMessage = await answerConfirm(page, "削除する");
+    expect(editorDeleteMessage).toContain("取り消せません");
+    expect(editorDeleteMessage).toContain("GitHub の Gist は残ります");
     await page.waitForURL(`**/@${FAKE_VIEWER.login}`);
 
     expect((await page.request.get(`/api/sketches/${id}`)).status()).toBe(404);

@@ -8,6 +8,7 @@
  */
 
 import type { Visibility } from "../../lib/sketches/sketch";
+import type { ConfirmOptions } from "../ui/confirm-dialog";
 
 /** 作品の公開範囲と、正本の Gist が公開か。 */
 export interface Publicity {
@@ -47,27 +48,30 @@ export function visibilityMenuLabel(current: Visibility): string {
 export function visibilityChangeConfirm(
   next: Visibility,
   gistPublic: boolean | null
-): string {
+): ConfirmOptions {
   if (next === "public") {
-    return [
-      "この作品を公開にします。",
-      "",
-      "・ギャラリーと検索に載ります",
-      "・いつでも限定公開に戻せます",
-    ].join("\n");
+    return {
+      title: "この作品を公開にしますか",
+      body: [],
+      points: ["ギャラリーと検索に載ります", "いつでも限定公開に戻せます"],
+      confirmLabel: "公開にする",
+    };
   }
-  const lines = [
-    "この作品を限定公開にします。",
-    "",
-    "・ギャラリーと検索から外れます",
-    "・URL を知っている人は今までどおり見られます (非公開ではありません)",
+  const points = [
+    "ギャラリーと検索から外れます",
+    "URL を知っている人は今までどおり見られます (非公開ではありません)",
   ];
   if (gistPublic === true) {
-    lines.push(
-      "・GitHub 上の Gist は公開のままです (GitHub の仕様で secret に戻せません)"
+    points.push(
+      "GitHub 上の Gist は公開のままです (GitHub の仕様で secret に戻せません)"
     );
   }
-  return lines.join("\n");
+  return {
+    title: "この作品を限定公開にしますか",
+    body: [],
+    points,
+    confirmLabel: "限定公開にする",
+  };
 }
 
 /** 公開範囲を送る。成功なら null、失敗なら理由。 */

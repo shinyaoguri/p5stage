@@ -253,6 +253,7 @@ const presencePingMs = presenceTiming(
   import { SegmentedSwitch } from "../scripts/ui/segmented-switch";
   import { formatSavedAt } from "../scripts/ui/format-saved-at";
   import { showToast } from "../scripts/ui/toast";
+  import { askConfirm } from "../scripts/ui/confirm-dialog";
   import {
     makeMenuItem,
     makeMenuLink,
@@ -962,21 +963,24 @@ const presencePingMs = presenceTiming(
      */
     const deleteCurrentSketch = async () => {
       const current = saver.state.sketchId;
-      if (current === null || !window.confirm(deleteConfirm(frozen))) return;
-      let next: string;
-      try {
-        next = await deleteSketch(current);
-      } catch (error) {
-        showToast(
-          error instanceof DeleteSketchError
-            ? error.message
-            : "削除できませんでした",
-          "error"
-        );
-        return;
-      }
-      await draftSaver.discard(current);
-      window.location.href = next;
+      if (current === null) return;
+      // 消せなかった理由は確認のダイアログの中に出し、開いたままにする (#471)。
+      await askConfirm({
+        ...deleteConfirm(frozen),
+        run: async () => {
+          let next: string;
+          try {
+            next = await deleteSketch(current);
+          } catch (error) {
+            return error instanceof DeleteSketchError
+              ? error.message
+              : "削除できませんでした";
+          }
+          await draftSaver.discard(current);
+          window.location.href = next;
+          return null;
+        },
+      });
     };
 
     /** 開いている作品が凍結しているか (ADR 0026)。削除の確認文が変わる。 */
@@ -1136,7 +1140,7 @@ const presencePingMs = presenceTiming(
       if (current === null) return;
       const next = otherVisibility(publicity.visibility);
       if (
-        !window.confirm(visibilityChangeConfirm(next, publicity.gistPublic))
+        !(await askConfirm(visibilityChangeConfirm(next, publicity.gistPublic)))
       ) {
         return;
       }
@@ -1334,8 +1338,11 @@ const presencePingMs = presenceTiming(
      * 移る前に確認を挟む。左上の角はファイルタブの隣で誤って押しやすく、押せば
      * エディタごと離れてしまう。別のタブで開く押し方はこのページが残るので聞かない。
      */
-    const LEAVE_CONFIRM =
-      "エディタを離れてホームへ戻ります。書きかけの内容は下書きに残ります。";
+    const LEAVE_CONFIRM = {
+      title: "エディタを離れますか",
+      body: "ホームへ戻ります。書きかけの内容は下書きに残ります。",
+      confirmLabel: "離れる",
+    };
     const LEAVE_FLUSH_TIMEOUT_MS = 1000;
     document.getElementById("home-link")?.addEventListener("click", (event) => {
       if (
@@ -1351,14 +1358,19 @@ const presencePingMs = presenceTiming(
       const link = event.currentTarget;
       if (!(link instanceof HTMLAnchorElement)) return;
       event.preventDefault();
-      if (!window.confirm(LEAVE_CONFIRM)) return;
-      const written = Promise.all([settingsSaver.flush(), draftSaver.flush()]);
-      const deadline = new Promise((resolve) =>
-        setTimeout(resolve, LEAVE_FLUSH_TIMEOUT_MS)
-      );
-      void Promise.race([written, deadline]).finally(() => {
+      void (async () => {
+        if (!(await askConfirm(LEAVE_CONFIRM))) return;
+        const written = Promise.all([
+          settingsSaver.flush(),
+          draftSaver.flush(),
+        ]);
+        const deadline = new Promise((resolve) =>
+          setTimeout(resolve, LEAVE_FLUSH_TIMEOUT_MS)
+        );
+        // 書き込みが失敗しても離れる (閉じ込めない)。
+        await Promise.race([written, deadline]).catch(() => undefined);
         window.location.assign(link.href);
-      });
+      })();
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") flushAll();
@@ -1396,14 +1408,21 @@ const presencePingMs = presenceTiming(
         // 削除は取り消せない (下書きも削除後の姿で上書きされる)。
         // 中身があるときだけ確認する。
         const content = editor.getFiles()[name] ?? "";
-        if (
-          content.trim() !== "" &&
-          !window.confirm(`${name} を削除します。元に戻せません。`)
-        ) {
-          return;
-        }
-        editor.removeFile(name);
-        editor.focus();
+        void (async () => {
+          if (
+            content.trim() !== "" &&
+            !(await askConfirm({
+              title: `${name} を削除しますか`,
+              body: "元に戻せません。",
+              confirmLabel: "削除する",
+              danger: true,
+            }))
+          ) {
+            return;
+          }
+          editor.removeFile(name);
+          editor.focus();
+        })();
       },
       // 使えない名前・消せないファイルはトーストで断る (#41 の 5)。実行の状態
       // (`#status`) に出していた頃は、次の実行が来た瞬間に理由が消えていた。
@@ -1428,46 +1447,53 @@ const presencePingMs = presenceTiming(
         icon: "newSketch",
         label: "新しいスケッチ",
         onClick: () => {
-          if (
-            !window.confirm("編集中の内容を破棄して新しいスケッチを始めます。")
-          ) {
-            return;
-          }
-          // 差し替えで onFilesChanged が走り保存が予約される。その予約ごと
-          // 捨てるため、破棄はファイルを入れ替えた**後**に行う。
-          editor.setFiles(DEFAULT_SKETCH_FILES, "sketch.js");
-          // 既定のファイルにアセットは無い。開いたままの一覧も空へ戻す。
-          assetsPanel.refresh();
-          // 破棄するのは開いていた作品の下書きと、新規の 1 枚 (これから書く先)。
-          // 他の作品の下書きは残る (#168)。
-          const left = saver.state.sketchId;
-          if (left !== null) void discardDraft(left);
-          void discardDraft(null);
-          draftBase = null;
-          // 別の作品として始めるので名前も新しく振る (前の名前が残ると、
-          // 中身だけ入れ替わった同名の作品になる)。
-          projectBar.setName(generateProjectName());
-          // 開いていた作品から切り離す。ここを忘れると、新しく書き始めた内容が
-          // 前の作品の Gist を上書きする。
-          saver.detach();
-          hideFrozen();
-          // 次に保存してできる作品の受け付けは既定 (オフ) から (#206)。
-          reactionsToggle.setEnabled(false);
-          setPublicity({
-            visibility: settings.defaultVisibility,
-            gistPublic: null,
+          void askConfirm({
+            title: "新しいスケッチを始めますか",
+            body: "編集中の内容を破棄します。",
+            confirmLabel: "破棄して始める",
+            danger: true,
+          }).then((ok) => {
+            if (ok) startNewSketch();
           });
-          // 説明とタグも前の作品のもの。次に保存してできる作品には引き継がない。
-          infoPanel.setInfo(EMPTY_SKETCH_INFO);
-          // ライセンスも同じ。次に保存したときに設定の既定で作られる。
-          setLicenseState(null);
-          clearSketchIdInUrl();
-          showToast("下書きを破棄しました", "info");
-          run();
-          editor.focus();
         },
       })
     );
+
+    /** 今の内容を捨てて、既定のファイルから書き始める (確かめた後に呼ぶ)。 */
+    function startNewSketch(): void {
+      // 差し替えで onFilesChanged が走り保存が予約される。その予約ごと
+      // 捨てるため、破棄はファイルを入れ替えた**後**に行う。
+      editor.setFiles(DEFAULT_SKETCH_FILES, "sketch.js");
+      // 既定のファイルにアセットは無い。開いたままの一覧も空へ戻す。
+      assetsPanel.refresh();
+      // 破棄するのは開いていた作品の下書きと、新規の 1 枚 (これから書く先)。
+      // 他の作品の下書きは残る (#168)。
+      const left = saver.state.sketchId;
+      if (left !== null) void discardDraft(left);
+      void discardDraft(null);
+      draftBase = null;
+      // 別の作品として始めるので名前も新しく振る (前の名前が残ると、
+      // 中身だけ入れ替わった同名の作品になる)。
+      projectBar.setName(generateProjectName());
+      // 開いていた作品から切り離す。ここを忘れると、新しく書き始めた内容が
+      // 前の作品の Gist を上書きする。
+      saver.detach();
+      hideFrozen();
+      // 次に保存してできる作品の受け付けは既定 (オフ) から (#206)。
+      reactionsToggle.setEnabled(false);
+      setPublicity({
+        visibility: settings.defaultVisibility,
+        gistPublic: null,
+      });
+      // 説明とタグも前の作品のもの。次に保存してできる作品には引き継がない。
+      infoPanel.setInfo(EMPTY_SKETCH_INFO);
+      // ライセンスも同じ。次に保存したときに設定の既定で作られる。
+      setLicenseState(null);
+      clearSketchIdInUrl();
+      showToast("下書きを破棄しました", "info");
+      run();
+      editor.focus();
+    }
 
     // 既にある自分の Gist から始める導線 (Phase 2-6)。入力を尋ねるパネルは AdoptPanel が
     // 持ち、開くメニュー項目だけがここに出る。

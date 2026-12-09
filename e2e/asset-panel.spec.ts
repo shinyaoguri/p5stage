@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  answerConfirm,
   assetRow,
   assetsDrawer,
   clearStoredDraft,
@@ -226,11 +227,8 @@ test.describe("アセットパネル", () => {
     await expect(assetRow(page, "cat.png")).toHaveCount(0);
     await expect(owned).toBeVisible();
 
-    page.once("dialog", (dialog) => {
-      expect(dialog.message()).toContain("容量を空けます");
-      void dialog.accept();
-    });
     await owned.locator(".assets-owned-release").click();
+    expect(await answerConfirm(page, "削除する")).toContain("容量を空けます");
 
     // 台帳から自分の行が消えた = クォータが空いた。**合計の数字では確かめない** —
     // E2E は同じ利用者で並列に走るので、他のテストのアップロードで動く (3-1)。
@@ -261,8 +259,8 @@ test.describe("アセットパネル", () => {
     await openOwnedAssets(page);
     const owned = ownedAssetRow(page, asset.sha256);
 
-    page.once("dialog", (dialog) => void dialog.dismiss());
     await owned.locator(".assets-owned-release").click();
+    await answerConfirm(page, "やめる");
 
     await expect(owned).toBeVisible();
     // 断った後もまた押せる (押した拍子に無効のまま残らない)。
@@ -302,8 +300,8 @@ test.describe("アセットパネル", () => {
     // 印が出ないことまで見る。**画面が守れていない**ことがこのテストの前提。
     await expect(owned.locator(".assets-owned-used")).toHaveCount(0);
 
-    page.once("dialog", (dialog) => void dialog.accept());
     await owned.locator(".assets-owned-release").click();
+    await answerConfirm(page, "削除する");
 
     await expect(toasts(page, "error")).toContainText("で使っています");
     // 断られた後も一覧に残る (画面だけ先に消えると、消えたと思い込む)。
@@ -331,8 +329,8 @@ test.describe("アセットパネル", () => {
     await openAssets(page);
     await openOwnedAssets(page);
     const owned = ownedAssetRow(page, asset.sha256);
-    page.once("dialog", (dialog) => void dialog.accept());
     await owned.locator(".assets-owned-release").click();
+    await answerConfirm(page, "削除する");
 
     await expect(toasts(page, "info").last()).toContainText("削除しました");
     await expect(owned).toHaveCount(0);

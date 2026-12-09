@@ -47,6 +47,7 @@ export function buildConsentDialog(): HTMLDialogElement {
 
   const cancel = document.createElement("button");
   cancel.type = "button";
+  cancel.className = "button";
   cancel.textContent = "やめる";
   cancel.addEventListener("click", () => dialog.close());
 
@@ -54,7 +55,7 @@ export function buildConsentDialog(): HTMLDialogElement {
   // 戻り先は今いるページ。エディタは保存で URL を書き換える (history) ので、
   // 組み立てた時点の値で固めず、押した瞬間の場所で付け直す。
   const proceed = document.createElement("a");
-  proceed.className = "account-consent-proceed";
+  proceed.className = "button button-primary account-consent-proceed";
   proceed.href = buildLoginHref(currentPath());
   proceed.addEventListener("click", () => {
     proceed.href = buildLoginHref(currentPath());

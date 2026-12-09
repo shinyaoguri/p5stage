@@ -27,6 +27,7 @@ import {
   openSettings,
   saveMemberSketch,
 } from "./studio-helpers";
+import { answerConfirm } from "./helpers";
 
 test.describe("受付の終了", () => {
   test("閉じると出す・取り下げるができず、開け直すと戻る", async ({
@@ -60,12 +61,8 @@ test.describe("受付の終了", () => {
       // 主催が設定で閉じる。確かめに、止まることと戻せることを言う。
       await openSettings(page, id);
       const reception = page.locator("#studio-reception");
-      let message = "";
-      page.once("dialog", (dialog) => {
-        message = dialog.message();
-        void dialog.accept();
-      });
       await reception.getByRole("button", { name: "受付を閉じる" }).click();
+      const message = await answerConfirm(page, "受付を閉じる");
       await expect(
         reception.getByRole("button", { name: "受付を開け直す" })
       ).toBeVisible();

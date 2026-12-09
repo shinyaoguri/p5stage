@@ -16,17 +16,18 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  answerConfirm,
   assetRow,
   clearStoredDraft,
   closeAssets,
   login,
+  toasts,
   openAssets,
   openEditor,
   openOwnedAssets,
   ownedAssetRow,
   saveAgain,
   saveNewSketch,
-  toasts,
 } from "./helpers";
 import { ASSETS_ORIGIN, WEB_ORIGIN } from "./origins";
 
@@ -196,8 +197,8 @@ test.describe("孤児 blob の回収", () => {
 
     await openOwnedAssets(page);
     const owned = ownedAssetRow(page, asset.sha256);
-    page.once("dialog", (dialog) => void dialog.accept());
     await owned.locator(".assets-owned-release").click();
+    await answerConfirm(page, "削除する");
     await expect(owned).toHaveCount(0);
 
     // 手放した直後の回収ではマークが付くだけ。**取り返しがつく間がある**ことが猶予の
@@ -256,8 +257,8 @@ test.describe("孤児 blob の回収", () => {
     await openAssets(page);
     await openOwnedAssets(page);
     const owned = ownedAssetRow(page, asset.sha256);
-    page.once("dialog", (dialog) => void dialog.accept());
     await owned.locator(".assets-owned-release").click();
+    await answerConfirm(page, "削除する");
     await expect(toasts(page, "info").last()).toContainText("削除しました");
 
     // ここからが 3-5b。**過去のリビジョンはまだ配りうる** (R2 に残り、作品ページの

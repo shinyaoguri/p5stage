@@ -10,19 +10,20 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   addFile,
+  answerConfirm,
   draftIndicator,
   fileTab,
   fileTabNames,
+  typeIntoEditor,
   login,
   newSketch,
+  toasts,
   openEditor,
   openFile,
   readStoredDraft,
   saveAgain,
   saveButton,
   saveNewSketch,
-  toasts,
-  typeIntoEditor,
 } from "./helpers";
 
 test.describe("下書き", () => {
@@ -54,8 +55,8 @@ test.describe("下書き", () => {
     await openEditor(page);
     await typeIntoEditor(page, 'console.log("e2e-left-home");');
     // 間引きの間を待たずに離れる。離れる時点 (pagehide) で書き出されているはず。
-    page.once("dialog", (dialog) => void dialog.accept());
     await page.getByRole("link", { name: "ホームへ戻る" }).click();
+    await answerConfirm(page, "離れる");
     await expect(page).toHaveURL(/\/$/);
 
     await openEditor(page);
@@ -93,12 +94,12 @@ test.describe("下書き", () => {
     await expect(draftIndicator(page)).toBeVisible();
 
     // 復元は黙ってやるが、破棄は取り消せないので確認を挟む。
-    page.once("dialog", (dialog) => void dialog.dismiss());
     await newSketch(page);
+    await answerConfirm(page, "やめる");
     await expect(page.locator("#editor")).toContainText("e2e-draft");
 
-    page.once("dialog", (dialog) => void dialog.accept());
     await newSketch(page);
+    await answerConfirm(page, "破棄して始める");
 
     await expect(toasts(page, "info")).toHaveText(["下書きを破棄しました"]);
     await expect(page.locator("#editor")).toContainText("function setup()");
@@ -141,8 +142,8 @@ test.describe("作品ごとの下書き (#168)", () => {
     await login(page);
     const first = await saveNewSketch(page, "E2E 下書き その 1", "unlisted");
 
-    page.once("dialog", (dialog) => void dialog.accept());
     await newSketch(page);
+    await answerConfirm(page, "破棄して始める");
     const second = await saveNewSketch(page, "E2E 下書き その 2", "unlisted");
 
     // 2 つ目に保存していない変更を残して、1 つ目へ移る。

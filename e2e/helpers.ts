@@ -310,12 +310,34 @@ export async function openAccountMenu(page: Page): Promise<void> {
 /**
  * 「新しいスケッチ」を押す (スケッチのメニューの中にある — #307)。
  *
- * 押した先の確認ダイアログは呼ぶ側が扱う (`page.on("dialog")` を張る場所が
- * テストごとに違う)。
+ * 押した先の確認の問いは呼ぶ側が `answerConfirm` で答える (答え方がテストごとに違う)。
  */
 export async function newSketch(page: Page): Promise<void> {
   await openWorkMenu(page);
   await page.locator("#new").click();
+}
+
+/** 開いている確認の問い (`scripts/ui/confirm-dialog.ts` — #471)。 */
+export function confirmDialog(page: Page): Locator {
+  return page.locator("dialog.confirm-dialog[open]");
+}
+
+/**
+ * 確認の問いが出るのを待ち、`answer` の名前のボタンで答える。問いの文 (見出し・本文・
+ * 箇条) を返す。サイトはネイティブの `confirm` を使わない (#471) ので、`page.on("dialog")`
+ * ではなくこれで答える。
+ */
+export async function answerConfirm(
+  page: Page,
+  answer: string | RegExp
+): Promise<string> {
+  const dialog = confirmDialog(page);
+  await expect(dialog).toBeVisible();
+  const text = await dialog.innerText();
+  await dialog
+    .getByRole("button", { name: answer, exact: typeof answer === "string" })
+    .click();
+  return text;
 }
 
 /** 「Gist から開く」を押して、尋ねるダイアログが出るまで待つ。 */

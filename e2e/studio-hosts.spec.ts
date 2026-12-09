@@ -26,6 +26,7 @@ import {
   memberContext,
   saveMemberSketch,
 } from "./studio-helpers";
+import { answerConfirm } from "./helpers";
 
 /** ログインしている人の利用者 ID (`users.id`)。 */
 async function sessionUserId(page: Page): Promise<number> {
@@ -50,13 +51,9 @@ async function pressRosterButton(
   name: string
 ): Promise<string> {
   await formsReady(page);
-  let message = "";
-  page.once("dialog", (dialog) => {
-    message = dialog.message();
-    void dialog.accept();
-  });
   const reloaded = page.waitForEvent("load");
   await rosterRow(page, login).getByRole("button", { name }).click();
+  const message = await answerConfirm(page, name);
   await reloaded;
   return message;
 }

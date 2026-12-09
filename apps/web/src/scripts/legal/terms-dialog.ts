@@ -76,13 +76,14 @@ function ask(version: string): Promise<boolean> {
 
     const cancel = document.createElement("button");
     cancel.type = "button";
-    cancel.className = "terms-dialog-cancel";
+    cancel.className = "button terms-dialog-cancel";
     cancel.textContent = "やめる";
     cancel.addEventListener("click", () => dialog.close());
 
     const proceed = document.createElement("button");
     proceed.type = "button";
-    proceed.className = "app-dialog-proceed terms-dialog-accept";
+    proceed.className =
+      "button button-primary app-dialog-proceed terms-dialog-accept";
     proceed.textContent = "同意する";
     proceed.addEventListener("click", () => {
       // 通信の間の二度押しで 2 本送らない (記録は冪等だが、閉じる処理が重なる)。
