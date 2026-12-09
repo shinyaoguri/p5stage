@@ -56,6 +56,8 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | コマンド | 内容 |
 |---|---|
 | `npm run lint` | ESLint (`npm run lint:fix` で直せるものは直す) |
+| `npm run lint:css` | stylelint。ADR 0064 の線 (色は変数だけ・角は 0・影は inset と発光だけ) を `apps/web/src` の CSS と Astro に当てる。既存の違反は移行待ちの一覧 `stylelint-suppressions.json` に入っている。直したら `npm run lint:css -- --suppress` で一覧から外す |
+| `npm run check:style-suppressions` | 移行待ちの一覧がいまの違反と一致するか (直したのに一覧から外さないと落ちる。一覧は減る一方) |
 | `npm run format:check` | Prettier (`npm run format` で整形) |
 | `npm run check:numbering` | ADR・マイグレーションの番号の重なり (並行 PR のマージで起きる) |
 | `npm run check:adr` | 新しい ADR (0049 以降) に「関係する ADR」の節があるか (ADR 0000 の追記) |
