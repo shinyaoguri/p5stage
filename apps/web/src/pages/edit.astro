@@ -455,6 +455,7 @@ const presencePingMs = presenceTiming(
      * クリック・キーで操作する。出入りは下の表示モードの切り替えと ⌘\。
      */
     const interact = new InteractMode({
+      ...(root === null ? {} : { bannerHost: root }),
       onEnter: () => {
         syncViewMode();
         host.focusSketch();

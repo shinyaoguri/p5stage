@@ -40,26 +40,12 @@
   },
   "apps/web/src/styles/assets-panel.css": {
     "declaration-property-value-allowed-list": {
-      "count": 9
-    },
-    "function-disallowed-list": {
-      "count": 43
+      "count": 1
     }
   },
   "apps/web/src/styles/broadcast-indicator.css": {
     "function-disallowed-list": {
       "count": 2
-    }
-  },
-  "apps/web/src/styles/console-panel.css": {
-    "color-no-hex": {
-      "count": 4
-    },
-    "declaration-property-value-allowed-list": {
-      "count": 3
-    },
-    "function-disallowed-list": {
-      "count": 8
     }
   },
   "apps/web/src/styles/draft-indicator.css": {
@@ -114,17 +100,6 @@
     },
     "function-disallowed-list": {
       "count": 8
-    }
-  },
-  "apps/web/src/styles/settings-panel.css": {
-    "color-no-hex": {
-      "count": 2
-    },
-    "declaration-property-value-allowed-list": {
-      "count": 5
-    },
-    "function-disallowed-list": {
-      "count": 25
     }
   },
   "apps/web/src/styles/sketch-view.css": {

@@ -37,7 +37,7 @@ async function runSketch(page: Page, code: string): Promise<void> {
 
 /**
  * 今どちらのモードか。状態の正本 (`html[data-interact]`) と、それを映す
- * 切り替えの 2 つのボタンと、画面の縁の枠が揃っていること。
+ * 切り替えの 2 つのボタンと、上端の帯の下の文字の帯 (ADR 0069 決定 6) が揃っていること。
  */
 async function expectInteract(page: Page, active: boolean): Promise<void> {
   await expect(page.locator("html")).toHaveAttribute(
@@ -52,13 +52,15 @@ async function expectInteract(page: Page, active: boolean): Promise<void> {
     "aria-pressed",
     String(!active)
   );
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => getComputedStyle(document.documentElement, "::after").opacity
-      )
-    )
-    .toBe(active ? "1" : "0");
+  const banner = page.locator("#interact-banner");
+  if (active) {
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText("操作モード");
+    // 押す所を持たず、クリックは下の作品へ通す。
+    await expect(banner).toHaveCSS("pointer-events", "none");
+  } else {
+    await expect(banner).toBeHidden();
+  }
 }
 
 /** 実行面の中央 (エディタに覆われている場所)。 */
@@ -116,9 +118,17 @@ test.describe("操作モード", () => {
     // エディタは薄く残り、クリックは下へ通す。
     await expect(page.locator("#editor")).toHaveCSS("pointer-events", "none");
 
-    // フォーカスはスケッチへ渡っている (ランナーへの `focus` 指示)。
-    await page.keyboard.press("a");
-    await expect(consolePanel(page)).toContainText("e2e-key:a");
+    // フォーカスはスケッチへ渡っている (ランナーへの `focus` 指示)。指示は
+    // postMessage で実行 iframe の中の作品の枠まで非同期に届くので、届くまで打ち直す
+    // (`clickSketchUntilPressed` と同じ形。縁の枠の 0.2 秒の出入りを待っていた頃は、
+    // その待ちがこの間を埋めていた)。クリックはしないので、キーがクリック無しで届く
+    // ことは変わらず確かめられる。
+    await expect(async () => {
+      await page.keyboard.press("a");
+      await expect(consolePanel(page)).toContainText("e2e-key:a", {
+        timeout: 500,
+      });
+    }).toPass();
 
     await clickSketchUntilPressed(page);
 
