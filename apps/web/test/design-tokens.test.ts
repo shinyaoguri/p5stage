@@ -1,8 +1,9 @@
 /**
- * サイトの色のトークン (#410、ADR 0064 決定 2)。
+ * サイトの色のトークン (#410、ADR 0064 決定 2 → ADR 0067)。
  *
- * 色は `styles/tokens.css` に `light-dark(明, 暗)` で 1 か所だけ書く。見るのは、
- * 8 つの色が明暗の両方で揃っていること、文字に使う色が地に対して 4.5:1 以上あること
+ * サイトは墨の暗い面に固定している (ADR 0067 決定 1)。色は `styles/tokens.css` に
+ * 1 つの値で 1 か所だけ書く。見るのは、10 の色が揃っていること、明暗の切り替え
+ * (`light-dark()`) に戻っていないこと、文字に使う色が地に対して 4.5:1 以上あること
  * (WCAG 2.x の AA)、色の値がほかの置き場 (BaseLayout) に戻っていないこと。
  */
 
@@ -27,19 +28,20 @@ const COLOR_TOKENS = [
   "rule",
   "accent",
   "on-accent",
+  "live",
+  "on-live",
   "danger",
 ] as const;
 type ColorToken = (typeof COLOR_TOKENS)[number];
-type Scheme = "light" | "dark";
 
-/** `--name: light-dark(#明, #暗);` から明暗の 2 値を取り出す。 */
-function readColors(css: string): Map<ColorToken, Record<Scheme, string>> {
-  const colors = new Map<ColorToken, Record<Scheme, string>>();
-  const pattern =
-    /--([a-z-]+):\s*light-dark\(\s*(#[0-9a-f]{6})\s*,\s*(#[0-9a-f]{6})\s*\)\s*;/gi;
-  for (const [, name, light, dark] of css.matchAll(pattern)) {
+/** `--name: #rrggbb;` から色を取り出す。 */
+function readColors(css: string): Map<ColorToken, string> {
+  const colors = new Map<ColorToken, string>();
+  for (const [, name, value] of css.matchAll(
+    /--([a-z-]+):\s*(#[0-9a-f]{6})\s*;/gi
+  )) {
     if ((COLOR_TOKENS as readonly string[]).includes(name!)) {
-      colors.set(name as ColorToken, { light: light!, dark: dark! });
+      colors.set(name as ColorToken, value!);
     }
   }
   return colors;
@@ -60,11 +62,17 @@ function contrast(a: string, b: string): number {
 }
 
 const colors = readColors(tokensCss);
-const color = (token: ColorToken, scheme: Scheme) => colors.get(token)![scheme];
+const color = (token: ColorToken) => colors.get(token)!;
 
 describe("色のトークン", () => {
-  it("8 つの色がすべて明暗の両方で定義されている", () => {
+  it("10 の色がすべて 1 つの値で定義されている", () => {
     expect([...colors.keys()].sort()).toEqual([...COLOR_TOKENS].sort());
+  });
+
+  it("明暗で切り替えない (light-dark() を使わず、color-scheme は dark だけ)", () => {
+    const code = tokensCss.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(code).not.toContain("light-dark(");
+    expect(code).toMatch(/color-scheme:\s*dark;/);
   });
 
   it("相対輝度の計算が WCAG の基準値に合う (白と黒で 21:1)", () => {
@@ -72,22 +80,25 @@ describe("色のトークン", () => {
     expect(contrast("#777777", "#ffffff")).toBeCloseTo(4.48, 2);
   });
 
-  describe.each(["light", "dark"] as const)("%s", (scheme) => {
-    it.each(["fg", "muted", "accent", "danger"] as const)(
-      "文字に使う --%s が地 (--bg) に対して 4.5:1 以上ある",
-      (token) => {
-        expect(
-          contrast(color(token, scheme), color("bg", scheme))
-        ).toBeGreaterThanOrEqual(4.5);
-      }
-    );
+  it.each(["fg", "muted", "accent", "live", "danger"] as const)(
+    "文字に使う --%s が地 (--bg) と面 (--surface) に対して 4.5:1 以上ある",
+    (token) => {
+      expect(contrast(color(token), color("bg"))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(color(token), color("surface"))).toBeGreaterThanOrEqual(
+        4.5
+      );
+    }
+  );
 
-    it("ティールの塗りに載せる --on-accent が --accent に対して 4.5:1 以上ある", () => {
-      expect(
-        contrast(color("on-accent", scheme), color("accent", scheme))
-      ).toBeGreaterThanOrEqual(4.5);
-    });
-  });
+  it.each([
+    ["on-accent", "accent"],
+    ["on-live", "live"],
+  ] as const)(
+    "塗りに載せる --%s が --%s に対して 4.5:1 以上ある",
+    (on, fill) => {
+      expect(contrast(color(on), color(fill))).toBeGreaterThanOrEqual(4.5);
+    }
+  );
 
   it("色の値は tokens.css だけに置き、BaseLayout に直書きしない", () => {
     // コメントの Issue 番号 (`#414` など) は色ではないので、コメントを除いて見る
