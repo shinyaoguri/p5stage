@@ -4,8 +4,10 @@
  * ボタンは scripts/ui/toolbar-button.ts が組み立てるので、Astro のスコープ付き CSS は
  * 届かない (file-tabs.css と同じ事情)。置き場所はページ側が決め、ここは中身だけを持つ。
  *
- * 移植元は canvastage の `.toolbar-btn`。スケッチの上に重なるので、平常時は
- * **枠も背景も持たず薄い文字色だけ**にしてスケッチを隠さない。触れたときだけ背景が出る。
+ * 移植元は canvastage の `.toolbar-btn`。平常時は**枠も背景も持たず文字色だけ**で、
+ * 触れたときだけ背景が出る。ボタンは墨の帯 (ADR 0069 決定 4) の上に載るので、平常時の
+ * 色は `--muted` (canvastage は作品の上に浮かせていたので `--fg` の 30% だった。墨の
+ * 地では読めない)。乗せると `--fg` に起きる。
  */
 
 .toolbar-btn {
@@ -19,7 +21,7 @@
   border: none;
   border-radius: 0;
   background: transparent;
-  color: color-mix(in srgb, var(--fg) 30%, transparent);
+  color: var(--muted);
   cursor: pointer;
   transition:
     background 0.15s,
@@ -35,8 +37,8 @@
 
 .toolbar-btn:hover,
 .toolbar-btn:focus-visible {
-  background: color-mix(in srgb, var(--fg) 10%, transparent);
-  color: color-mix(in srgb, var(--fg) 70%, transparent);
+  background: var(--surface);
+  color: var(--fg);
 }
 
 .toolbar-btn:focus {
@@ -55,7 +57,7 @@
 
 .toolbar-btn:disabled:hover {
   background: transparent;
-  color: color-mix(in srgb, var(--fg) 30%, transparent);
+  color: var(--muted);
 }
 
 /* アイコンはボタンより一回り小さく。余白がクリックできる範囲になる。 */
@@ -66,6 +68,6 @@
 
 /* 開いている間は押されたままに見せる (設定など、パネルを開くボタン用)。 */
 .toolbar-btn.is-active {
-  background: color-mix(in srgb, var(--fg) 15%, transparent);
-  color: color-mix(in srgb, var(--fg) 85%, transparent);
+  background: var(--rule);
+  color: var(--fg);
 }

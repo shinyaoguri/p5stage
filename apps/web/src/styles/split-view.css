@@ -7,9 +7,8 @@
  * より強い)。比率 `--split-ratio` はエディタ側の幅で、css-variables.ts と仕切りの
  * ドラッグが書き換える。
  *
- * 上端の帯 (`--split-header`) には、操作列・ファイルタブ・作品の名前が重ね表示の
- * ときの配置のまま収まる。高さは edit.astro の `#editor` の上の余白と同じ
- * (どちらも `--editor-top`)。
+ * 上端の墨の帯 (`--split-header`) は重ね表示と同じ帯 (ADR 0069 決定 4)。高さは
+ * `--editor-top` で、実行面は重ね表示と同じく帯の下から始まる。
  */
 
 :root {
@@ -71,7 +70,7 @@ html[data-layout="split"] #split-divider {
   left: 50%;
   width: 1px;
   transform: translateX(-50%);
-  background: rgb(255 255 255 / 0.15);
+  background: var(--rule);
   transition:
     width 0.15s,
     background 0.15s;
@@ -81,7 +80,7 @@ html[data-layout="split"] #split-divider {
 #split-divider:focus-visible::before,
 html.split-dragging #split-divider::before {
   width: 3px;
-  background: rgb(255 255 255 / 0.5);
+  background: var(--muted);
 }
 
 #split-divider:focus-visible {
@@ -96,7 +95,7 @@ html.split-dragging #split-divider::before {
   html[data-layout="split"] #stage {
     left: 0;
     bottom: calc((100% - var(--split-header)) * 0.55);
-    border-bottom: 1px solid rgb(255 255 255 / 0.15);
+    border-bottom: var(--stroke-rule) solid var(--rule);
   }
 
   html[data-layout="split"] #editor {

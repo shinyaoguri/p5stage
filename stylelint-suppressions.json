@@ -38,14 +38,6 @@
       "count": 3
     }
   },
-  "apps/web/src/pages/edit.astro": {
-    "color-no-hex": {
-      "count": 3
-    },
-    "declaration-property-value-allowed-list": {
-      "count": 1
-    }
-  },
   "apps/web/src/styles/assets-panel.css": {
     "declaration-property-value-allowed-list": {
       "count": 1
@@ -88,14 +80,6 @@
       "count": 4
     }
   },
-  "apps/web/src/styles/project-bar.css": {
-    "declaration-property-value-allowed-list": {
-      "count": 1
-    },
-    "function-disallowed-list": {
-      "count": 5
-    }
-  },
   "apps/web/src/styles/reactions.css": {
     "color-no-hex": {
       "count": 1
@@ -127,11 +111,6 @@
     },
     "function-disallowed-list": {
       "count": 5
-    }
-  },
-  "apps/web/src/styles/split-view.css": {
-    "function-disallowed-list": {
-      "count": 3
     }
   },
   "apps/web/src/styles/stale-draft-banner.css": {

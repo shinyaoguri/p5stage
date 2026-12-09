@@ -5,10 +5,9 @@
  * (エディタ本体の editor-overlay.css と同じ事情)。位置はページ側が決め、
  * ここは中身の見た目だけを持つ。
  *
- * スケッチの上に重なるため、背景は張らず文字だけで見せる。開いているファイルだけ
- * ティールで塗り、どれを編集しているかが下のスケッチの明暗によらず分かるようにする。
- * 角は 0、色は tokens.css から引く (ADR 0064、#415)。エディタは暗い側に固定なので
- * `--fg` は白に近い。
+ * 墨の帯 (ADR 0069 決定 4) の上に並ぶ。背景は張らず文字だけで見せ、開いている
+ * ファイルだけティールで塗って、どれを編集しているかを示す。平常時は操作列と同じ
+ * `--muted`、乗せると `--fg`。角は 0、色は tokens.css から引く (ADR 0064、#415)。
  *
  * **値は canvastage の `#file-tabs` に揃えてある** — 11px・隙間 2px・枠なし。
  * 枠線と黒い背景と影を足していた頃は、タブだけが画面から浮いて見えた。書体も
@@ -24,7 +23,7 @@
   align-items: center;
   overflow-x: auto;
   scrollbar-width: none;
-  color: color-mix(in srgb, var(--fg) 30%, transparent);
+  color: var(--muted);
   font-size: 11px;
   font-family: var(--editor-font-family);
 }
@@ -51,7 +50,7 @@
 }
 
 .file-tab:hover {
-  color: color-mix(in srgb, var(--fg) 60%, transparent);
+  color: var(--fg);
 }
 
 /* 開いているファイル。ティールの塗り (ADR 0064 決定 3 の 3、#415)。下のスケッチの明暗に
@@ -96,8 +95,8 @@
 /* 入力中のタブ。幅は文字数に合わせず固定にして、打つたびに並びが揺れないようにする。
    打てる場所であることは、選択中より一段濃い背景で示す (枠は足さない)。 */
 .file-tab.is-editing {
-  background: color-mix(in srgb, var(--fg) 14%, transparent);
-  color: color-mix(in srgb, var(--fg) 90%, transparent);
+  background: var(--rule);
+  color: var(--fg);
 }
 
 .file-tab-input {
@@ -129,6 +128,6 @@
 }
 
 .file-tab-add:hover {
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
-  color: color-mix(in srgb, var(--fg) 60%, transparent);
+  background: var(--surface);
+  color: var(--fg);
 }

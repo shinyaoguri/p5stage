@@ -81,6 +81,53 @@ test.describe("エディタ画面の余白", () => {
   });
 });
 
+test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
+  /** 要素の箱。描かれていなければ落とす。 */
+  async function box(page: Page, selector: string) {
+    const found = await page.locator(selector).boundingBox();
+    if (found === null) throw new Error(`${selector} が画面に出ていません`);
+    return found;
+  }
+
+  test("ホーム・タブ・実行と作品名・操作列が 1 本の帯に収まり、実行面は帯の下から始まる", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+
+    const bar = page.locator(".editor-bar");
+    // 3 群がどれもこの帯の中にある (別々に浮かせていた頃に戻ると外れる)。
+    for (const selector of [
+      "#home-link",
+      "#file-tabs",
+      "#project-bar",
+      ".chrome",
+    ]) {
+      await expect(bar.locator(selector)).toHaveCount(1);
+    }
+    // 地は墨 (`--bg`) で、作品は帯の下に隠れない。
+    await expect(bar).toHaveCSS("background-color", "rgb(11, 11, 12)");
+    const barBox = await box(page, ".editor-bar");
+    expect(barBox.y).toBe(0);
+    expect(barBox.width).toBe(1280);
+    const stage = await box(page, "#stage");
+    expect(stage.y).toBe(barBox.y + barBox.height);
+    expect((await box(page, "#editor")).y).toBeGreaterThan(stage.y);
+
+    // 実行と作品名は帯の中央に来る。
+    const center = await box(page, "#project-bar");
+    expect(Math.abs(center.x + center.width / 2 - 640)).toBeLessThanOrEqual(1);
+  });
+
+  test("実行ボタンは操作列のボタンと同じ大きさ", async ({ page }) => {
+    await openEditor(page);
+    const run = await box(page, "#run");
+    const account = await box(page, ".chrome .toolbar-btn:visible >> nth=-1");
+    expect(run.width).toBe(account.width);
+    expect(run.height).toBe(account.height);
+  });
+});
+
 test.describe("モーション低減", () => {
   /**
    * 一括停止は `*` に当ててあるので、自前の CSS だけでなく Monaco が持ち込む
