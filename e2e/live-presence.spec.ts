@@ -695,12 +695,14 @@ test.describe("トップの「いま作っています」の棚", () => {
       );
       // 棚のカードにもライブの印が付く。
       await expect(shelfCard(home, id).locator(".card-live")).toBeVisible();
-      // 棚はヒーローのすぐ下 (特徴の紹介より前)。
+      // 棚はヒーローのすぐ下 (新着より前)。棚は本文の囲みの中にあるので、兄弟要素では
+      // なく、ページの節を文書の順に並べて「ヒーローの次の節」であることを見る。
       expect(
         await home.evaluate(() => {
+          const sections = [...document.querySelectorAll("main section")];
           const shelf = document.querySelector("section.live-shelf");
           const hero = document.querySelector("section.hero");
-          return shelf?.previousElementSibling === hero;
+          return sections[0] === hero && sections[1] === shelf;
         })
       ).toBe(true);
       // 続きはフィードのライブの並びへ (U-4)。新着のフィードへは送らない。

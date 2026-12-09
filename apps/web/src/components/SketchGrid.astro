@@ -53,11 +53,12 @@ interface Props {
    */
   nextHref?: string | null;
   /**
-   * 棚として並べるか (トップページの見本 — #204)。
+   * 棚として並べるか (トップページ — #204 / #453)。
    *
-   * 一覧は幅に入るだけ列を増やすが、棚は**数件だけ**を見せる場所なので、列数を
-   * 決め打ちにする (広い画面 4 列・狭い画面 2 列)。件数を 4 の倍数にしておけば、
-   * どの幅でも最後の行に端数が出ない。
+   * 一覧は幅に入るだけ列を増やすが、棚は**決まった件数**を見せる場所なので、列数を
+   * 決め打ちにする (広い画面 8 列・中くらいの画面 4 列・狭い画面 2 列)。件数を 8 の
+   * 倍数にしておけば、どの幅でも最後の行に端数が出ない。狭い幅では縦に長くなり
+   * すぎないよう、先頭から 12 件 (4 列 × 3 行)・8 件 (2 列 × 4 行) だけを見せる。
    */
   shelf?: boolean;
   /**
@@ -393,15 +394,30 @@ const sizable = !loose && !shelf && !rail;
     gap: var(--tile-gap);
   }
 
-  /* 棚。列数を決め打ちにして、4 の倍数の件数が端数の行を作らないようにする。
-     密度は一覧と同じで、大きさの切り替えは効かせない。 */
+  /* 棚。列数を決め打ちにして、8 の倍数の件数が端数の行を作らないようにする。
+     密度は一覧と同じで、大きさの切り替えは効かせない。狭い幅で見せない分は
+     display: none で外す (交点の十字は大きさ 0 のタイルを数えない — sketch-grid.ts)。 */
   .grid-shelf {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
   }
 
   @media (width < 60rem) {
     .grid-shelf {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .grid-shelf > li:nth-child(n + 13) {
+      display: none;
+    }
+  }
+
+  @media (width < 36rem) {
+    .grid-shelf {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .grid-shelf > li:nth-child(n + 9) {
+      display: none;
     }
   }
 

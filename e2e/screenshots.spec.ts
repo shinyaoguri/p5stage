@@ -94,9 +94,10 @@ const SHOTS = [
   },
   {
     file: "06-home.png",
-    caption: "トップ — 紹介ページ (1440 — ヒーロー・特徴・新着の棚)",
+    caption:
+      "トップ (1440 — 暗い面のヒーロー・ライブ中・新着・タグから・できることの帯 #453)",
   },
-  { file: "07-home-narrow.png", caption: "トップ — 紹介ページ (390)" },
+  { file: "07-home-narrow.png", caption: "トップ (390)" },
   {
     file: "08-admin.png",
     caption: "管理画面 (1280×800 — 1 画面に収める。スクロールなし)",
@@ -657,7 +658,7 @@ test.describe("画面の証跡 @shots", () => {
   });
 
   test("トップ @shots", async ({ page }) => {
-    // 紹介ページ (#204)。ヒーローから新着の棚まで 1 枚で見たいので、ページ全体を撮る。
+    // トップ (#204 / #453)。ヒーローから最後の帯まで 1 枚で見たいので、ページ全体を撮る。
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await expect(

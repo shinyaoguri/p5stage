@@ -45,7 +45,7 @@ export const HERO_SKETCH_CODE = `function setup() {
 }
 
 function draw() {
-  background(22, 22, 26);
+  background(13, 13, 14);
   // 粒の間隔は幅から決める
   const gap = max(18, width / 26);
   const zoom = 4 / width;
@@ -54,7 +54,7 @@ function draw() {
     for (let x = gap / 2; x < width; x += gap) {
       const n = noise(x * zoom, y * zoom, t);
       const wave = n * n * 2;
-      fill(229, 69, 123, wave * 255);
+      fill(47, 200, 182, wave * 255);
       circle(x, y, gap * wave);
     }
   }
