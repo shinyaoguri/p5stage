@@ -112,17 +112,23 @@ test.describe("作品の一覧の並び", () => {
     await expect.poll(mismatch).toBeNull();
   });
 
-  test("乗せると題が作品の下端に重なり、外すと消える", async ({ page }) => {
+  test("題と作者は作品の左下の札に常に出し、乗せると札が反転する", async ({
+    page,
+  }) => {
+    // ADR 0067 決定 5。乗せたときだけ出す作り方をやめ、タッチ端末でも読めるようにした。
     await page.goto(CROWD_PATH);
     const card = page.locator("a.card").first();
     const caption = card.locator(".card-caption");
 
-    await expect(caption).toHaveCSS("opacity", "0");
-    await card.hover();
-    await expect(caption).toHaveCSS("opacity", "1");
+    // 乗せる前から見えていて、墨の地 (--bg #0b0b0c) に載る。
+    await expect(caption).toBeVisible();
     await expect(caption).toContainText("E2E 群れ 01");
+    await expect(caption).toHaveCSS("background-color", "rgb(11, 11, 12)");
 
+    // 乗せると札が反転する (--fg #f2f2ee の地)。外すと戻る。
+    await card.hover();
+    await expect(caption).toHaveCSS("background-color", "rgb(242, 242, 238)");
     await page.mouse.move(0, 0);
-    await expect(caption).toHaveCSS("opacity", "0");
+    await expect(caption).toHaveCSS("background-color", "rgb(11, 11, 12)");
   });
 });
