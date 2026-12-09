@@ -920,8 +920,8 @@ test.describe("画面の証跡 @shots", () => {
           .locator("[data-collection]")
           .filter({ hasText: title });
         await target.locator("[data-entry-panel] summary").click();
-        // 主催の欄の見出しは「自分の作品から」(メンバーは「出す作品」)。
-        await target.getByLabel("自分の作品から").selectOption(sketchId);
+        // メンバーの欄の見出しは「出す作品」(主催は「自分の作品から」)。
+        await target.getByLabel("出す作品").selectOption(sketchId);
         await target.getByRole("button", { name: "出す", exact: true }).click();
         await expect(
           joining
