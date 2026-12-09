@@ -542,9 +542,6 @@ const notice = (() => {
       {revisions.length > 1 && (
         <section class="sketch-history" id="sketch-history">
           <h2 class="sketch-history-heading">履歴</h2>
-          <p class="sketch-history-note">
-            p5stage がコピーを持っている版です (Gist の全履歴ではありません)。
-          </p>
           {/* ただのリンクなので JS 無しでも辿れる。JS が動けばシークバー (#399) が
               `data-revision` / `data-created-at` を読んで置き換える。 */}
           <ol class="sketch-history-list">
@@ -821,12 +818,6 @@ const notice = (() => {
   .sketch-history-heading {
     margin: 0;
     font-size: 1rem;
-  }
-
-  .sketch-history-note {
-    margin: 0.25rem 0 0.75rem;
-    color: var(--muted);
-    font-size: 0.8125rem;
   }
 
   .sketch-history-list {

@@ -98,10 +98,6 @@ const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
       <h2 id="unlisted-heading" class="profile-section-heading">
         限定公開の作品
       </h2>
-      <p class="note">
-        あなたにだけ見える一覧です。どの作品も、URL
-        を知っている人は誰でも見られます (非公開ではありません)。
-      </p>
       {cards.length === 0 && paged ? (
         <p class="profile-empty" id="list-end">
           この先に並ぶ作品はありません。
@@ -116,10 +112,4 @@ const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
   </ProfileFrame>
 </SiteLayout>
 
-<style>
-  .note {
-    margin: 0 0 0.75rem;
-    color: var(--muted);
-    font-size: 0.875rem;
-  }
-</style>
+<style></style>

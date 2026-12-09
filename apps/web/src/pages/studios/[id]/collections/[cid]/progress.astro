@@ -119,11 +119,6 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
       <span>出された作品 {progress.entries.length} 件</span>
       <span>主催だけが見ています</span>
     </p>
-    <p class="note">
-      版は p5stage
-      が保存を受け取った時刻の順に並びます。「出した版」の印は、最後に出した版にだけ付きます。差分は
-      p5stage がコピーを持っている版どうしで出せます。
-    </p>
     {progress.truncated && (
       <p class="note">
         出された作品が多いので、先頭の {PROGRESS_ENTRY_LIMIT}{" "}

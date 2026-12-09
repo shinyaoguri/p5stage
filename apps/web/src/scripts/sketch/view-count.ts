@@ -33,7 +33,6 @@ export async function showViewCount(
   if (views === null) return;
 
   host.textContent = `閲覧 ${views}`;
-  host.title =
-    "閲覧数 (あなたにだけ表示されています。前日までの集計で、自分の閲覧は含みません)";
+  host.title = "閲覧数 (前日までの集計)";
   host.hidden = false;
 }

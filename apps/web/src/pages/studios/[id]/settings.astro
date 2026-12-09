@@ -87,11 +87,6 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
     </p>
     <header class="settings-header">
       <h1>スタジオの設定</h1>
-      <p class="note">
-        ここは主催だけが見られます。メンバーからの見え方は
-        <a href={studioPath(studio.id)}>スタジオのページ</a>
-        で確かめられます。
-      </p>
     </header>
 
     {inviteUrl !== null && (
