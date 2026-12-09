@@ -1,5 +1,5 @@
 /**
- * 作品名を Gist の見出しへ写す (#303 / ADR 0046)。
+ * 作品名と AI の関与の申告を Gist の見出しへ写す (#303 / ADR 0046 / ADR 0071)。
  *
  * gist.github.com の見出しはタイトルファイル (`!<作品名>.md`) なので、作品名を変えたら
  * 保存を待たずに書き換える。保存のエンドポイントはコードを変えたときしか走らないので、
@@ -8,6 +8,7 @@
 
 import { fetchGist, updateGist, type GistRevision } from "../github/gist";
 
+import type { AiInvolvement } from "./ai-involvement";
 import { buildTitleFiles, gistDescription } from "./gist-payload";
 
 export interface WriteGistTitleOptions {
@@ -17,6 +18,8 @@ export interface WriteGistTitleOptions {
   readonly gistId: string;
   /** 今の作品名 (D1)。 */
   readonly title: string;
+  /** 今の AI の関与の申告 (D1)。タイトルファイルに 1 行で写す (ADR 0071)。 */
+  readonly aiInvolvement: AiInvolvement | null;
 }
 
 /**
@@ -39,7 +42,7 @@ export async function writeGistTitle(
     apiOrigin: options.apiOrigin,
     token: options.token,
     gistId: options.gistId,
-    files: buildTitleFiles(current, options.title),
+    files: buildTitleFiles(current, options.title, options.aiInvolvement),
     description: gistDescription(options.title),
   });
 }

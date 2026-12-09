@@ -15,10 +15,17 @@ import {
   type LicenseState,
 } from "../src/scripts/sketch/license-change";
 import { saveSketchInfo } from "../src/scripts/sketch/save-sketch-info";
-import { submitSketchInfo } from "../src/scripts/sketch/sketch-info-panel";
+import {
+  submitSketchInfo,
+  type SketchInfo,
+} from "../src/scripts/sketch/sketch-info-panel";
 
 const SKETCH_ID = "SKETCH0000000000";
-const INFO = { description: "説明", tags: ["generative"] };
+const INFO: SketchInfo = {
+  description: "説明",
+  tags: ["generative"],
+  aiInvolvement: null,
+};
 
 interface Call {
   readonly method: string;
@@ -43,7 +50,8 @@ function stubFetch(responses: (() => Response)[]): Call[] {
 /** エディタ (`edit.astro`) と同じ形で、2 つの関数を「保存」へつなぐ。 */
 function senders(confirm: (version: string) => Promise<boolean>) {
   return {
-    onSave: (info: typeof INFO) => saveSketchInfo(SKETCH_ID, info),
+    onSave: (info: SketchInfo, previous: SketchInfo) =>
+      saveSketchInfo(SKETCH_ID, info, previous),
     onSaveLicense: async (license: License): Promise<LicenseState | string> => {
       const result = await saveLicenseAfterTerms(SKETCH_ID, license, confirm);
       return result.ok
@@ -81,7 +89,7 @@ describe("submitSketchInfo (作品の情報の「保存」)", () => {
     const calls = stubFetch([licenseSaved, infoSaved]);
 
     const result = await submitSketchInfo(
-      { info: INFO, license: "MIT" },
+      { info: INFO, previous: INFO, license: "MIT" },
       senders(async () => true)
     );
 
@@ -106,7 +114,7 @@ describe("submitSketchInfo (作品の情報の「保存」)", () => {
     ]);
 
     const result = await submitSketchInfo(
-      { info: INFO, license: "MIT" },
+      { info: INFO, previous: INFO, license: "MIT" },
       senders(async () => true)
     );
 
@@ -124,7 +132,7 @@ describe("submitSketchInfo (作品の情報の「保存」)", () => {
     const confirm = vi.fn(async () => true);
 
     const result = await submitSketchInfo(
-      { info: INFO, license: "MIT" },
+      { info: INFO, previous: INFO, license: "MIT" },
       senders(confirm)
     );
 
@@ -137,7 +145,7 @@ describe("submitSketchInfo (作品の情報の「保存」)", () => {
     const calls = stubFetch([termsRequired]);
 
     const result = await submitSketchInfo(
-      { info: INFO, license: "MIT" },
+      { info: INFO, previous: INFO, license: "MIT" },
       senders(async () => false)
     );
 
@@ -156,7 +164,7 @@ describe("submitSketchInfo (作品の情報の「保存」)", () => {
     ]);
 
     const result = await submitSketchInfo(
-      { info: INFO, license: "MIT" },
+      { info: INFO, previous: INFO, license: "MIT" },
       senders(async () => true)
     );
 
@@ -171,7 +179,7 @@ describe("submitSketchInfo (作品の情報の「保存」)", () => {
     const calls = stubFetch([infoSaved]);
 
     const result = await submitSketchInfo(
-      { info: INFO, license: null },
+      { info: INFO, previous: INFO, license: null },
       senders(async () => true)
     );
 

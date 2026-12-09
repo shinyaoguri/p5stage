@@ -47,7 +47,12 @@ function notFound(): Response {
 }
 
 /** `sketches` の列にあたる項目。タグはここに入らない (別の表 — Phase 5)。 */
-const COLUMN_FIELDS = ["title", "description", "visibility"] as const;
+const COLUMN_FIELDS = [
+  "title",
+  "description",
+  "visibility",
+  "aiInvolvement",
+] as const;
 
 function hasKey(body: unknown, key: string): boolean {
   return typeof body === "object" && body !== null && key in body;
@@ -118,7 +123,9 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
     const editsContent =
       tags !== null ||
       patch?.title !== undefined ||
-      patch?.description !== undefined;
+      patch?.description !== undefined ||
+      // AI の関与の申告も Gist のタイトルファイルへ写すものなので、凍結後は止める (ADR 0071)。
+      patch?.aiInvolvement !== undefined;
     if (editsContent) {
       const current = await getSketch(env.DB, id);
       if (

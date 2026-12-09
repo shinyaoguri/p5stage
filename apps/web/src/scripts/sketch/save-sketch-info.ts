@@ -1,5 +1,5 @@
 /**
- * 作品の情報 (説明とタグ) を正本 (D1) へ送る処理 (Phase 5 / #85)。
+ * 作品の情報 (説明・タグ・AI の関与の申告) を正本 (D1) へ送る処理 (Phase 5 / #85)。
  *
  * どちらも Gist に持たせない。GitHub 側に置き場が無い上、あちらに書けば保存の
  * リクエストが 1 つ増える — 発見のための情報は p5stage が持つ D1 のもの (ADR 0002)。
@@ -13,17 +13,31 @@
 
 import type { SketchInfo } from "./sketch-info-panel";
 
-/** 説明とタグを送る。成功なら null、失敗なら理由。 */
+/**
+ * 説明とタグを送る。成功なら null、失敗なら理由。
+ *
+ * AI の関与の申告 (#458 / ADR 0071) は `previous` から変えたときだけ同じ PATCH に載せる。
+ * D1 だけを書くので説明・タグと同じ要求で済む。Gist のタイトルファイルへ写すのは、
+ * 作品名と同じく呼び出し側が後から `POST .../gist-title` で行う。
+ */
 export async function saveSketchInfo(
   sketchId: string,
-  info: SketchInfo
+  info: SketchInfo,
+  previous: SketchInfo
 ): Promise<string | null> {
+  const body: Record<string, unknown> = {
+    description: info.description,
+    tags: info.tags,
+  };
+  if (info.aiInvolvement !== previous.aiInvolvement) {
+    body.aiInvolvement = info.aiInvolvement;
+  }
   let response: Response;
   try {
     response = await fetch(`/api/sketches/${encodeURIComponent(sketchId)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ description: info.description, tags: info.tags }),
+      body: JSON.stringify(body),
     });
   } catch {
     return "作品の情報を保存できませんでした。接続を確認してください";

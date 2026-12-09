@@ -34,6 +34,11 @@ import {
   resolveRevisionContent,
   resolveSketchContent,
 } from "../../lib/sketches/delivery";
+import {
+  AI_INVOLVEMENT_UNDECLARED_LABEL,
+  aiInvolvementDescription,
+  aiInvolvementLabel,
+} from "../../lib/sketches/ai-involvement";
 import { isSketchId } from "../../lib/sketches/id";
 import {
   licenseName,
@@ -461,6 +466,25 @@ const notice = (() => {
               ライセンス未指定
             </span>
           )}
+          {/* AI の関与 (#458 / ADR 0071)。作者の自己申告で p5stage は確かめないので、
+            説明 (title) で必ずそう断る。未申告は咎めずに控えめに言うだけ */}
+          {sketch.aiInvolvement !== null ? (
+            <span
+              class="sketch-ai-involvement"
+              id="sketch-ai-involvement"
+              title={`AI の関与 (作者の申告): ${aiInvolvementDescription(sketch.aiInvolvement)}`}
+            >
+              AI: {aiInvolvementLabel(sketch.aiInvolvement)}
+            </span>
+          ) : (
+            <span
+              class="sketch-ai-involvement sketch-ai-involvement-none"
+              id="sketch-ai-involvement"
+              title="作者は AI の関与を申告していません"
+            >
+              AI {AI_INVOLVEMENT_UNDECLARED_LABEL}
+            </span>
+          )}
           {/* 追従できているときだけ出る。印を描くのは CSS で、条件は
             `data-live-state`(JS が書く)。繋がる前・切れた後・混雑で断られたときは
             出ない — **閲覧そのものは何も変わらない**ので、失敗を言い立てない */}
@@ -749,6 +773,25 @@ const notice = (() => {
 
   /* 未指定は控えめに。押せるものではないので枠も点線にして、リンクと見分ける。 */
   .sketch-license-none {
+    border-style: dashed;
+    color: var(--muted);
+  }
+
+  /*
+   * AI の関与の札 (#458 / ADR 0071)。ライセンスの札と並ぶので大きさを揃える。押せるもの
+   * ではないので下線も hover も持たない。未申告は点線と控えめな色で、ライセンス未指定と
+   * 同じ扱いにする。
+   */
+  .sketch-ai-involvement {
+    display: inline-block;
+    padding: 0 calc(var(--unit) / 2);
+    border: var(--stroke-rule) solid var(--rule);
+    font-size: var(--text-meta);
+    line-height: 1.6;
+    white-space: nowrap;
+  }
+
+  .sketch-ai-involvement-none {
     border-style: dashed;
     color: var(--muted);
   }

@@ -17,6 +17,7 @@ import {
 
 import type { DeletionSubject } from "./deletion";
 import { generateSketchId } from "./id";
+import type { AiInvolvement } from "./ai-involvement";
 import type { License, LicenseBoundary } from "./license";
 import {
   LATEST_PER_AUTHOR_WINDOW,
@@ -60,6 +61,7 @@ interface SketchRow {
   readonly live_reactions: number;
   readonly license: string | null;
   readonly forked_from_license: string | null;
+  readonly ai_involvement: string | null;
 }
 
 export interface SketchWithOwnerRow extends SketchRow {
@@ -93,6 +95,7 @@ const COLUMN_NAMES = [
   "live_reactions",
   "license",
   "forked_from_license",
+  "ai_involvement",
 ] as const;
 
 const COLUMNS = COLUMN_NAMES.join(", ");
@@ -133,6 +136,8 @@ function toSketch(row: SketchRow): Sketch {
     // CHECK 制約が値を縛っている (migrations/0027)。絞り込みは型を合わせるためだけ。
     license: row.license as License | null,
     forkedFromLicense: row.forked_from_license as License | null,
+    // CHECK 制約が値を縛っている (migrations/0035)。
+    aiInvolvement: row.ai_involvement as AiInvolvement | null,
   };
 }
 
@@ -203,6 +208,7 @@ export async function createSketch(
     liveReactions: false,
     license: input.license,
     forkedFromLicense: null,
+    aiInvolvement: null,
   };
 }
 
@@ -289,6 +295,8 @@ export async function createSketchFromGist(
     liveReactions: false,
     license: input.license,
     forkedFromLicense,
+    // 派生・取り込みでは引き継がない。書いた人が変われば関与も変わる (ADR 0071)。
+    aiInvolvement: null,
   };
 }
 
@@ -624,7 +632,7 @@ export async function updateSketch(
   now: number
 ): Promise<Sketch | null> {
   const assignments: string[] = [];
-  const values: (string | number)[] = [];
+  const values: (string | number | null)[] = [];
 
   if (patch.title !== undefined) {
     assignments.push("title = ?");
@@ -642,10 +650,20 @@ export async function updateSketch(
     // 行が残る。公開へ戻したときに立て直すのは、繋ぎ直した作者の接続。
     if (patch.visibility !== "public") assignments.push("live_since = NULL");
   }
+  // 中身への手入れかどうか。AI の関与の申告だけなら `updated_at` を進めない —
+  // 一覧の並びは「最後に中身へ手を入れた順」で、申告を選び直しただけで順番を動かさない
+  // (ライセンスと同じ — migrations/0035)。
+  const touchesContent = assignments.length > 0;
+  if (patch.aiInvolvement !== undefined) {
+    assignments.push("ai_involvement = ?");
+    values.push(patch.aiInvolvement);
+  }
   if (assignments.length === 0) return null;
 
-  assignments.push("updated_at = ?");
-  values.push(now);
+  if (touchesContent) {
+    assignments.push("updated_at = ?");
+    values.push(now);
+  }
 
   const result = await db
     .prepare(

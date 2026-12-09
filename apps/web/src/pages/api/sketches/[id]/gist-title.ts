@@ -1,5 +1,6 @@
 /**
- * Gist の見出し (タイトルファイル) を、D1 の今の作品名に揃える (#303 / ADR 0046)。
+ * Gist の見出し (タイトルファイル) を、D1 の今の作品名と AI の関与の申告に揃える
+ * (#303 / ADR 0046 / ADR 0071)。
  *
  * - `POST` (本文なし) — `{ revision }` を返す (`revision` は書いた後の Gist の版。Gist が
  *   まだ無ければ null)
@@ -82,6 +83,7 @@ export const POST: APIRoute = async ({ request, url, params }) => {
       token: auth.session.token,
       gistId: sketch.gistId,
       title: sketch.title,
+      aiInvolvement: sketch.aiInvolvement,
     });
     return Response.json(
       { revision: written.revision },

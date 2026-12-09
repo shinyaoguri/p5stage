@@ -46,6 +46,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     liveReactions: false,
     license: null,
     forkedFromLicense: null,
+    aiInvolvement: null,
     ...overrides,
   };
 }
