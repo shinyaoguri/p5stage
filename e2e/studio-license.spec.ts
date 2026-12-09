@@ -97,15 +97,11 @@ test.describe("スタジオの既定のライセンス", () => {
       await edit
         .getByLabel("既定のライセンス (任意)")
         .selectOption("CC-BY-4.0");
-      // 保存の応答を待つ (選んだ値は送る前から画面にあるので、値では待てない)。
-      await Promise.all([
-        page.waitForResponse(
-          (r) =>
-            r.request().method() === "PATCH" &&
-            r.url().includes("/api/studios/")
-        ),
-        edit.getByRole("button", { name: "保存" }).click(),
-      ]);
+      // 保存できると設定ページが自分で描き直す。応答だけ待って次へ遷移すると、
+      // その描き直しとぶつかって遷移が中断される (#464)。描き直しの完了まで待つ。
+      const reloaded = page.waitForEvent("load");
+      await edit.getByRole("button", { name: "保存" }).click();
+      await reloaded;
       await page.goto(`/studios/${id}`);
       await expect(page.locator("#studio-license")).toContainText("CC BY 4.0");
 
