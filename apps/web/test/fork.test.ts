@@ -17,8 +17,6 @@ import {
 } from "../src/lib/sketches/fork";
 import { LICENSES, type License } from "../src/lib/sketches/license";
 
-const VIEWER_ID = 4242;
-const AUTHOR_ID = 424242;
 const DIGEST = "a".repeat(64);
 
 /** アセット 1 件を持つ assets.json。 */
@@ -36,7 +34,6 @@ function manifest(entries: Record<string, string>): string {
 
 function source(overrides: Partial<ForkSource> = {}): ForkSource {
   return {
-    ownerId: AUTHOR_ID,
     files: {
       "index.html": "<!doctype html>",
       "sketch.js": "// hi",
@@ -47,31 +44,14 @@ function source(overrides: Partial<ForkSource> = {}): ForkSource {
 }
 
 describe("planSketchFork", () => {
-  it("他人の Gist は fork API の経路になる", () => {
-    const decision = planSketchFork(source(), VIEWER_ID);
+  it("読めた Gist は受け入れる (経路は相手を問わず新しい Gist の作成 — #445)", () => {
+    const decision = planSketchFork(source());
 
-    expect(decision).toMatchObject({ kind: "accept", route: "fork" });
-  });
-
-  it("自分の Gist は fork できないので複製の経路になる", () => {
-    const decision = planSketchFork(source({ ownerId: VIEWER_ID }), VIEWER_ID);
-
-    expect(decision).toMatchObject({ kind: "accept", route: "copy" });
-  });
-
-  it("持ち主が読めない Gist は自分のものに倒さない", () => {
-    // 匿名 Gist には owner が無い。「自分ではない」= fork 経路へ倒す
-    // (逆に倒すと、fork できるものを新規作成に回すことになる)。
-    const decision = planSketchFork(source({ ownerId: null }), VIEWER_ID);
-
-    expect(decision).toMatchObject({ kind: "accept", route: "fork" });
+    expect(decision).toEqual({ kind: "accept", digests: [] });
   });
 
   it("中身を全部読めていない Gist は断る", () => {
-    const decision = planSketchFork(
-      source({ truncated: ["big.txt"] }),
-      VIEWER_ID
-    );
+    const decision = planSketchFork(source({ truncated: ["big.txt"] }));
 
     expect(decision).toMatchObject({ kind: "reject", reason: "incomplete" });
     if (decision.kind === "reject") {
@@ -81,25 +61,19 @@ describe("planSketchFork", () => {
   });
 
   it("スケッチとして成り立たない構成は断る", () => {
-    const decision = planSketchFork(
-      source({ files: { "sketch.js": "// hi" } }),
-      VIEWER_ID
-    );
+    const decision = planSketchFork(source({ files: { "sketch.js": "// hi" } }));
 
     expect(decision).toMatchObject({ kind: "reject", reason: "invalid_files" });
   });
 
   it("読めない assets.json は断る", () => {
-    const decision = planSketchFork(
-      source({
+    const decision = planSketchFork(source({
         files: {
           "index.html": "<!doctype html>",
           "sketch.js": "// hi",
           "assets.json": "{ 壊れている",
         },
-      }),
-      VIEWER_ID
-    );
+      }));
 
     expect(decision).toMatchObject({
       kind: "reject",
@@ -108,23 +82,20 @@ describe("planSketchFork", () => {
   });
 
   it("参照している実体を、所有を確かめる相手として出す", () => {
-    const decision = planSketchFork(
-      source({
+    const decision = planSketchFork(source({
         files: {
           "index.html": "<!doctype html>",
           "sketch.js": "// hi",
           "assets.json": manifest({ "cat.png": DIGEST }),
         },
-      }),
-      VIEWER_ID
-    );
+      }));
 
     // ここは D1 に触らないので、計上できるかの判断は呼び出し側に渡す。
     expect(decision).toMatchObject({ kind: "accept", digests: [DIGEST] });
   });
 
   it("アセットを使っていない作品の digests は空", () => {
-    const decision = planSketchFork(source(), VIEWER_ID);
+    const decision = planSketchFork(source());
 
     expect(decision).toMatchObject({ kind: "accept", digests: [] });
   });
@@ -140,13 +111,10 @@ describe("ファイル数の上限 (#289)", () => {
       return result;
     };
     expect(
-      planSketchFork(
-        source({ files: files(MAX_USER_FILE_COUNT + 1) }),
-        VIEWER_ID
-      )
+      planSketchFork(source({ files: files(MAX_USER_FILE_COUNT + 1) }))
     ).toMatchObject({ kind: "reject", reason: "invalid_files" });
     expect(
-      planSketchFork(source({ files: files(MAX_USER_FILE_COUNT) }), VIEWER_ID)
+      planSketchFork(source({ files: files(MAX_USER_FILE_COUNT) }))
     ).toMatchObject({ kind: "accept" });
   });
 });
