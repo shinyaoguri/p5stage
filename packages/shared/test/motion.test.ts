@@ -50,7 +50,7 @@ describe("formatMotionRef / parseMotionRef", () => {
 });
 
 describe("motionPath", () => {
-  it("静止画の兄弟 (鍵は gist とリビジョン)", () => {
+  it("静止画の兄弟 (鍵は作品とリビジョン)", () => {
     expect(motionPath("abc123", { revision: REV, mime: "video/mp4" })).toBe(
       `/t/abc123/${REV}.mp4`
     );

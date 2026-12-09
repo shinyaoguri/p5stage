@@ -78,7 +78,7 @@ export const POST: APIRoute = async ({ request, params, url }) => {
   }
 
   // R2 が先。台帳だけ進むと、指している動画が無い状態になる。
-  await putMotion(env.CONTENT, plan.gistId, plan.ref, bytes);
+  await putMotion(env.CONTENT, plan.sketchId, plan.ref, bytes);
   const recorded = await setMotionThumbnail(
     env.DB,
     sketch.id,

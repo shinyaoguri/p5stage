@@ -271,18 +271,14 @@ const broadcasting = broadcastable && showsLiveMark(sketch);
  * 近似重複を並べない方針 (ADR 0016) なので、カードも作らない。
  *
  * 限定公開でも出す。「URL を知る人は見られる」ものを共有した先でカードが出るのは
- * 本来の用途で、画像の鍵は gist の ID とリビジョン SHA なので推測もできない
- * (ページ自体は今までどおり `noindex` / `private, no-store`)。
+ * 本来の用途で、画像の鍵は作品の ID とリビジョン SHA なので推測もできない
+ * (ページ自体は今までどおり `noindex` / `private, no-store`)。Gist の ID は
+ * 閲覧者に渡さない (#445)。
  */
 const thumbnailUrl =
-  past === null &&
-  sketch.gistId !== null &&
-  sketch.thumbnailRevision !== null &&
-  assetsOrigin !== null
-    ? new URL(
-        thumbnailPath(sketch.gistId, sketch.thumbnailRevision),
-        assetsOrigin
-      ).href
+  past === null && sketch.thumbnailRevision !== null && assetsOrigin !== null
+    ? new URL(thumbnailPath(sketch.id, sketch.thumbnailRevision), assetsOrigin)
+        .href
     : undefined;
 
 /** 中身が出せないときに、閲覧者へ見せる説明。 */

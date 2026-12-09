@@ -23,10 +23,11 @@ const OWNER_ID = 4242;
 const OTHER_ID = 424242;
 const GIST_ID = "b".repeat(32);
 const REVISION = "c".repeat(40);
+const SKETCH_ID = "Sk3tch_Id-012345";
 
 function sketch(overrides: Partial<Sketch> = {}): Sketch {
   return {
-    id: "sketch-1",
+    id: SKETCH_ID,
     ownerId: OWNER_ID,
     gistId: GIST_ID,
     title: "作品",
@@ -58,13 +59,13 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
 describe("planThumbnailUpload", () => {
   it("持ち主が配信中の版に PNG を置ける", () => {
     const plan = planThumbnailUpload(sketch(), OWNER_ID, REVISION, "image/png");
-    expect(plan).toEqual({ gistId: GIST_ID, revision: REVISION });
+    expect(plan).toEqual({ sketchId: SKETCH_ID, revision: REVISION });
   });
 
   it("`charset` などが付いた Content-Type も受ける", () => {
     expect(
       planThumbnailUpload(sketch(), OWNER_ID, REVISION, "image/PNG; charset=x")
-    ).toEqual({ gistId: GIST_ID, revision: REVISION });
+    ).toEqual({ sketchId: SKETCH_ID, revision: REVISION });
   });
 
   it("他人の作品には置けない (存在も漏らさない)", () => {
@@ -117,8 +118,8 @@ describe("planThumbnailUpload", () => {
 
 describe("thumbnailKey", () => {
   it("リビジョンのコピーと同じ単位で、混ざらない前置きを持つ", () => {
-    expect(thumbnailKey(GIST_ID, REVISION)).toBe(
-      `thumbs/${GIST_ID}/${REVISION}.png`
+    expect(thumbnailKey(SKETCH_ID, REVISION)).toBe(
+      `thumbs/${SKETCH_ID}/${REVISION}.png`
     );
   });
 });
@@ -151,11 +152,11 @@ describe("planMotionUpload (ADR 0042)", () => {
     expect(
       planMotionUpload(sketch(), OWNER_ID, REVISION, "video/webm;codecs=vp8")
     ).toEqual({
-      gistId: GIST_ID,
+      sketchId: SKETCH_ID,
       ref: { revision: REVISION, mime: "video/webm" },
     });
     expect(planMotionUpload(sketch(), OWNER_ID, REVISION, "video/mp4")).toEqual(
-      { gistId: GIST_ID, ref: { revision: REVISION, mime: "video/mp4" } }
+      { sketchId: SKETCH_ID, ref: { revision: REVISION, mime: "video/mp4" } }
     );
   });
 
@@ -192,15 +193,17 @@ describe("motionKey / parseMotionKey (ADR 0042)", () => {
   const ref = { revision: REVISION, mime: "video/mp4" } as const;
 
   it("静止画の兄弟キーで、ラウンドトリップする", () => {
-    expect(motionKey(GIST_ID, ref)).toBe(`thumbs/${GIST_ID}/${REVISION}.mp4`);
-    expect(parseMotionKey(motionKey(GIST_ID, ref))).toEqual({
-      gistId: GIST_ID,
+    expect(motionKey(SKETCH_ID, ref)).toBe(
+      `thumbs/${SKETCH_ID}/${REVISION}.mp4`
+    );
+    expect(parseMotionKey(motionKey(SKETCH_ID, ref))).toEqual({
+      sketchId: SKETCH_ID,
       ref,
     });
   });
 
   it("静止画と動画は互いのキーを読まない", () => {
-    expect(parseMotionKey(thumbnailKey(GIST_ID, REVISION))).toBeNull();
-    expect(parseThumbnailKey(motionKey(GIST_ID, ref))).toBeNull();
+    expect(parseMotionKey(thumbnailKey(SKETCH_ID, REVISION))).toBeNull();
+    expect(parseThumbnailKey(motionKey(SKETCH_ID, ref))).toBeNull();
   });
 });

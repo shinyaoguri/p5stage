@@ -1,9 +1,9 @@
 /**
  * 生きている作品の、古い版のサムネイルを回収する (#189 / ADR 0036)。
  *
- * サムネイルは保存のたびに `thumbs/<gistId>/<revision>.png` として 1 枚ずつ増える
+ * サムネイルは保存のたびに `thumbs/<sketchId>/<revision>.png` として 1 枚ずつ増える
  * (ADR 0019)。作品が指すのは `sketches.thumbnail_revision` の 1 枚だけで、それより
- * 古い版はどこからも使われない。Gist ごと消える場合 (`purge.ts`) のほかに消す道が
+ * 古い版はどこからも使われない。作品ごと消える場合 (`purge.ts`) のほかに消す道が
  * 無かった分を、ここが受け持つ。
  *
  * 走るのは Cron からだけ (`worker.ts`)。**保存の経路には何も足さない** — 置き換わった
@@ -13,7 +13,7 @@
  *
  * 1. 続きの位置 (`gc_state`) から、作品を ID の順に `SKETCH_LIMIT` 件引く。引くのは
  *    今の 1 枚があり、猶予より前の版を 2 つ以上持つ作品だけ
- * 2. 作品ごとに R2 の `thumbs/<gistId>/` を一覧し、消す版を決める (`planSketchThumbnailGc`)
+ * 2. 作品ごとに R2 の `thumbs/<sketchId>/` を一覧し、消す版を決める (`planSketchThumbnailGc`)
  * 3. 消して、続きの位置を進める。最後まで行ったら先頭へ戻る
  *
  * 台帳を持たないので、アセットの回収にある「R2 → D1 の順」の心配が無い。途中で
@@ -31,7 +31,7 @@ import { env } from "cloudflare:workers";
 import { orphanCutoff } from "../assets/gc-plan";
 import { readGcState, writeGcState } from "../assets/store";
 
-import { THUMBNAIL_KEY_PREFIX } from "./thumbnail";
+import { thumbnailPrefix } from "./thumbnail";
 import {
   LIST_PAGE_LIMIT,
   planSketchThumbnailGc,
@@ -51,8 +51,8 @@ const R2_BATCH = 1000;
 
 /** 回収を見に行く作品。 */
 export interface ThumbnailGcCandidate {
+  /** 作品の ID。サムネイルの鍵の主体 (#445)。 */
   readonly id: string;
-  readonly gistId: string;
   /** 今の静止画の版。これは必ず残す。無ければ静止画は消さない。 */
   readonly thumbnailRevision: string | null;
   /** 今の動画の版 (ADR 0042)。これは必ず残す。無ければ動画は消さない。 */
@@ -80,7 +80,7 @@ export async function listThumbnailGcCandidates(
 ): Promise<ThumbnailGcCandidate[]> {
   const { results } = await db
     .prepare(
-      `SELECT s.id, s.gist_id, s.thumbnail_revision, s.motion_thumbnail
+      `SELECT s.id, s.thumbnail_revision, s.motion_thumbnail
          FROM sketches s
         WHERE s.id > ?
           AND s.gist_id IS NOT NULL
@@ -95,14 +95,12 @@ export async function listThumbnailGcCandidates(
     .bind(after, cutoff, limit)
     .all<{
       readonly id: string;
-      readonly gist_id: string;
       readonly thumbnail_revision: string | null;
       readonly motion_thumbnail: string | null;
     }>();
 
   return results.map((row) => ({
     id: row.id,
-    gistId: row.gist_id,
     thumbnailRevision: row.thumbnail_revision,
     // 読めない値は「無い」に倒す — 動画は消さない側へ倒れる。
     motionRevision: parseMotionRef(row.motion_thumbnail)?.revision ?? null,
@@ -110,20 +108,20 @@ export async function listThumbnailGcCandidates(
 }
 
 /**
- * その Gist のサムネイル (静止画と動画) を R2 から一覧する (`LIST_PAGE_LIMIT` ページまで)。
+ * その作品のサムネイル (静止画と動画) を R2 から一覧する (`LIST_PAGE_LIMIT` ページまで)。
  *
  * 種別の振り分けと、読めない形のキーを飛ばすのは計画の側 (`planSketchThumbnailGc`)。
  */
 async function listStoredObjects(
   bucket: R2Bucket,
-  gistId: string
+  sketchId: string
 ): Promise<StoredObject[]> {
   const stored: StoredObject[] = [];
   let cursor: string | undefined;
 
   for (let page = 0; page < LIST_PAGE_LIMIT; page += 1) {
     const listed = await bucket.list({
-      prefix: `${THUMBNAIL_KEY_PREFIX}${gistId}/`,
+      prefix: thumbnailPrefix(sketchId),
       limit: R2_BATCH,
       ...(cursor === undefined ? {} : { cursor }),
     });
@@ -145,8 +143,12 @@ async function collectSketchThumbnails(
   candidate: ThumbnailGcCandidate,
   cutoff: number
 ): Promise<{ readonly deleted: number; readonly waiting: number }> {
-  const stored = await listStoredObjects(bucket, candidate.gistId);
-  const plan = planSketchThumbnailGc(candidate, stored, cutoff);
+  const stored = await listStoredObjects(bucket, candidate.id);
+  const plan = planSketchThumbnailGc(
+    { ...candidate, sketchId: candidate.id },
+    stored,
+    cutoff
+  );
 
   for (let index = 0; index < plan.keys.length; index += R2_BATCH) {
     await bucket.delete(plan.keys.slice(index, index + R2_BATCH));
@@ -189,7 +191,7 @@ export async function runThumbnailGc(now: number): Promise<ThumbnailGcReport> {
   let deleted = 0;
   let waiting = 0;
   let failed = 0;
-  const collectedGists: string[] = [];
+  const collectedSketches: string[] = [];
   for (const candidate of candidates) {
     try {
       const result = await collectSketchThumbnails(
@@ -199,7 +201,7 @@ export async function runThumbnailGc(now: number): Promise<ThumbnailGcReport> {
       );
       deleted += result.deleted;
       waiting += result.waiting;
-      if (result.deleted > 0) collectedGists.push(candidate.gistId);
+      if (result.deleted > 0) collectedSketches.push(candidate.id);
     } catch {
       // 1 件の失敗で残りを止めない。位置は進めるが、周回が戻ってきたときにやり直す。
       failed += 1;
@@ -223,9 +225,9 @@ export async function runThumbnailGc(now: number): Promise<ThumbnailGcReport> {
     wrapped,
   };
   // 消したものは戻せないので、何をどれだけ消したかを必ず残す (ADR 0015 と同じ)。
-  // 対象の Gist ID も出す。「共有したカードのサムネイルが消えた」と言われたときの手掛かり。
+  // 対象の作品 ID も出す。「共有したカードのサムネイルが消えた」と言われたときの手掛かり。
   console.log(
-    `thumbnail-gc ${JSON.stringify({ ...report, gists: collectedGists })}`
+    `thumbnail-gc ${JSON.stringify({ ...report, sketches: collectedSketches })}`
   );
   return report;
 }

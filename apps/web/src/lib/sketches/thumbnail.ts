@@ -3,10 +3,14 @@
  *
  * 実体は配信用の R2 (`CONTENT`)。**正本ではない** — 失っても次の保存で撮り直せる
  * ので、アセット (`BLOBS`) ではなくリビジョンのコピーと同じ寿命の側に置く。
- * キーが `(gistId, revision)` なので書いた画像は二度と変わらず、無効化が要らない
+ * キーが `(sketchId, revision)` なので書いた画像は二度と変わらず、無効化が要らない
  * (`revision-store.ts` と同じ考え方 — ADR 0011)。
  *
- * 消える道は 2 つ。Gist ごと消える場合 (`purge.ts`) と、今の 1 枚に置き換わってから
+ * 鍵の主体は**作品**で、Gist ではない。サムネイルは作品のページとカードのための
+ * もので、配信・回収・削除のどれも Gist の ID を知らずに済むようにする — Gist は
+ * 作者の記録の置き場で、閲覧者にその場所を渡さない (#445)。
+ *
+ * 消える道は 2 つ。作品ごと消える場合 (`purge.ts`) と、今の 1 枚に置き換わってから
  * 猶予を過ぎた古い版の回収 (`thumbnail-gc.ts` — ADR 0036)。**保存の経路では消さない。**
  */
 
@@ -28,12 +32,17 @@ import type { Sketch } from "./sketch";
 export const THUMBNAIL_KEY_PREFIX = "thumbs/";
 
 /** 1 枚のキー。配信も保存もここだけを見る。 */
-export function thumbnailKey(gistId: string, revision: string): string {
-  return `${THUMBNAIL_KEY_PREFIX}${gistId}/${revision}.png`;
+export function thumbnailKey(sketchId: string, revision: string): string {
+  return `${THUMBNAIL_KEY_PREFIX}${sketchId}/${revision}.png`;
+}
+
+/** 作品のサムネイル (静止画と動画) がまとまっている前置き。回収と削除が一覧に使う。 */
+export function thumbnailPrefix(sketchId: string): string {
+  return `${THUMBNAIL_KEY_PREFIX}${sketchId}/`;
 }
 
 /**
- * キーから `(gistId, revision)` を取り出す。形が違えば null (ADR 0036)。
+ * キーから `(sketchId, revision)` を取り出す。形が違えば null (ADR 0036)。
  *
  * 古い版の回収は R2 の一覧からどの版のサムネイルがあるかを知るので、キーが唯一の
  * 手掛かりになる。`thumbnailKey` の逆で、ずれていないことは単体テストが
@@ -43,7 +52,7 @@ export function thumbnailKey(gistId: string, revision: string): string {
  */
 export function parseThumbnailKey(
   key: string
-): { readonly gistId: string; readonly revision: string } | null {
+): { readonly sketchId: string; readonly revision: string } | null {
   if (!key.startsWith(THUMBNAIL_KEY_PREFIX) || !key.endsWith(".png")) {
     return null;
   }
@@ -52,48 +61,48 @@ export function parseThumbnailKey(
   const parts = middle.split("/");
   if (parts.length !== 2) return null;
 
-  const [gistId, revision] = parts;
-  if (!gistId || !revision) return null;
+  const [sketchId, revision] = parts;
+  if (!sketchId || !revision) return null;
 
-  return { gistId, revision };
+  return { sketchId, revision };
 }
 
 /**
  * 動くサムネイル (#268 / ADR 0042) のキー。静止画の兄弟で、拡張子だけが違う。
  *
- * 同じ前置き (`thumbs/<gistId>/`) に置くので、Gist ごと消す道 (`purge.ts` の前置き
+ * 同じ前置き (`thumbs/<sketchId>/`) に置くので、作品ごと消す道 (`purge.ts` の前置き
  * 削除) はそのまま動画も消す。
  */
-export function motionKey(gistId: string, ref: MotionRef): string {
-  return `${THUMBNAIL_KEY_PREFIX}${gistId}/${formatMotionRef(ref)}`;
+export function motionKey(sketchId: string, ref: MotionRef): string {
+  return `${THUMBNAIL_KEY_PREFIX}${sketchId}/${formatMotionRef(ref)}`;
 }
 
 /**
- * キーから `(gistId, 版と形式)` を取り出す。動画のキーでなければ null。
+ * キーから `(sketchId, 版と形式)` を取り出す。動画のキーでなければ null。
  *
  * `parseThumbnailKey` (静止画) とは互いに相手のキーを読まない — 回収はそれぞれの
  * 「今の 1 枚」で別々に判定するので、種別を取り違えると今の 1 枚を消しうる。
  */
 export function parseMotionKey(
   key: string
-): { readonly gistId: string; readonly ref: MotionRef } | null {
+): { readonly sketchId: string; readonly ref: MotionRef } | null {
   if (!key.startsWith(THUMBNAIL_KEY_PREFIX)) return null;
   const parts = key.slice(THUMBNAIL_KEY_PREFIX.length).split("/");
   if (parts.length !== 2) return null;
-  const [gistId, file] = parts;
-  if (!gistId || !file) return null;
+  const [sketchId, file] = parts;
+  if (!sketchId || !file) return null;
   const ref = parseMotionRef(file);
-  return ref === null ? null : { gistId, ref };
+  return ref === null ? null : { sketchId, ref };
 }
 
 /** 動画を書く。静止画と同じく、同じキーには同じ中身しか来ない。 */
 export async function putMotion(
   bucket: R2Bucket,
-  gistId: string,
+  sketchId: string,
   ref: MotionRef,
   body: Uint8Array
 ): Promise<void> {
-  await bucket.put(motionKey(gistId, ref), body, {
+  await bucket.put(motionKey(sketchId, ref), body, {
     httpMetadata: { contentType: ref.mime },
   });
 }
@@ -101,11 +110,11 @@ export async function putMotion(
 /** 書く。同じキーには同じ画像しか来ないので、上書きを気にしない。 */
 export async function putThumbnail(
   bucket: R2Bucket,
-  gistId: string,
+  sketchId: string,
   revision: string,
   body: Uint8Array
 ): Promise<void> {
-  await bucket.put(thumbnailKey(gistId, revision), body, {
+  await bucket.put(thumbnailKey(sketchId, revision), body, {
     httpMetadata: { contentType: THUMBNAIL_MIME },
   });
 }
@@ -132,7 +141,7 @@ export const STALE_REVISION: ThumbnailRejection = {
 
 /** 受け付けたときの宛先。 */
 export interface ThumbnailTarget {
-  readonly gistId: string;
+  readonly sketchId: string;
   readonly revision: string;
 }
 
@@ -182,7 +191,7 @@ export function planThumbnailUpload(
     };
   }
 
-  return { gistId: sketch.gistId, revision };
+  return { sketchId: sketch.id, revision };
 }
 
 /**
@@ -218,12 +227,12 @@ export function planMotionUpload(
       message: "動くサムネイルは video/mp4 か video/webm だけを受け付けます",
     };
   }
-  return { gistId: base.gistId, ref: { revision: base.revision, mime } };
+  return { sketchId: base.sketchId, ref: { revision: base.revision, mime } };
 }
 
 /** 動画を受け付けたときの宛先。 */
 export interface MotionTarget {
-  readonly gistId: string;
+  readonly sketchId: string;
   readonly ref: { readonly revision: string; readonly mime: MotionMime };
 }
 

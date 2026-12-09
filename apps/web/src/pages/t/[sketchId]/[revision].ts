@@ -5,8 +5,8 @@
  * 描いた画素なので、アセット (`/a/`) と同じ扱いにする — 本体のオリジンから
  * 利用者由来のバイト列を配らない (ADR 0014)。
  *
- * 台帳 (D1) は引かない。鍵が `(gistId, revision)` で不変なので、R2 にあるかどうかが
- * そのまま答えになる。作品ページ側が `thumbnail_revision` を見て URL を出すかどうかを
+ * 台帳 (D1) は引かない。鍵が `(sketchId, revision)` で不変なので、R2 にあるかどうかが
+ * そのまま答えになる。鍵は作品の ID で、Gist の ID は URL に出さない (#445)。作品ページ側が `thumbnail_revision` を見て URL を出すかどうかを
  * 決めており、ここは「あるものを配る」だけでよい。
  *
  * 動くサムネイル (#268 / ADR 0042) も同じエンドポイントから配る (`<revision>.mp4|.webm`)。
@@ -20,7 +20,7 @@ import type { APIRoute } from "astro";
 
 import { IMMUTABLE_CACHE_CONTROL } from "../../../lib/assets/blob-store";
 import { bodyResponse } from "../../../lib/http/range";
-import { isGistId } from "../../../lib/sketches/gist-ref";
+import { isSketchId } from "../../../lib/sketches/id";
 import { isRevisionSha } from "../../../lib/sketches/revision-view";
 import { motionKey, thumbnailKey } from "../../../lib/sketches/thumbnail";
 
@@ -59,25 +59,25 @@ function notFound(): Response {
 
 /** URL のファイル名から、R2 のキーと配る形式を引く。形が違えば null。 */
 function resolveFile(
-  gistId: string,
+  sketchId: string,
   file: string
 ): { readonly key: string; readonly contentType: string } | null {
   if (file.endsWith(SUFFIX)) {
     const revision = file.slice(0, -SUFFIX.length);
     return isRevisionSha(revision)
-      ? { key: thumbnailKey(gistId, revision), contentType: THUMBNAIL_MIME }
+      ? { key: thumbnailKey(sketchId, revision), contentType: THUMBNAIL_MIME }
       : null;
   }
   const ref = parseMotionRef(file);
   if (ref === null || !isRevisionSha(ref.revision)) return null;
-  return { key: motionKey(gistId, ref), contentType: ref.mime };
+  return { key: motionKey(sketchId, ref), contentType: ref.mime };
 }
 
 export const GET: APIRoute = async ({ request, params }) => {
-  const gistId = params.gistId ?? "";
+  const sketchId = params.sketchId ?? "";
   // 形が違う値を R2 まで持って行かない。存在の確認ではなく足切り。
-  if (!isGistId(gistId)) return notFound();
-  const target = resolveFile(gistId, params.revision ?? "");
+  if (!isSketchId(sketchId)) return notFound();
+  const target = resolveFile(sketchId, params.revision ?? "");
   if (target === null) return notFound();
 
   const object = await env.CONTENT.get(target.key, {
