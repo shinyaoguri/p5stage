@@ -47,14 +47,8 @@
     }
   },
   "apps/web/src/pages/index.astro": {
-    "color-no-hex": {
-      "count": 6
-    },
     "declaration-property-value-allowed-list": {
-      "count": 6
-    },
-    "function-disallowed-list": {
-      "count": 3
+      "count": 2
     }
   },
   "apps/web/src/styles/assets-panel.css": {
