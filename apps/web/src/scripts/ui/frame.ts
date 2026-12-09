@@ -8,8 +8,8 @@
  * - 箱に CSS の `border` と `background` は付けない。枠と地はこの SVG が受け持つ
  * - 箱は `position` を持ち (SVG の基準)、SVG は `z-index: -1` で中身の後ろに回る
  *   (`isolation: isolate` で箱の中に閉じる — styles/frame.css)
- * - 線の太さと十字の長さはトークン (`--stroke` / `--cross`) を読む。色も CSS が
- *   `--fg` / `--bg` で塗るので、箱の `color-scheme` に従って明暗が決まる
+ * - 線の太さと十字の長さはトークン (`--stroke` / `--cross`) を読む。色は CSS が
+ *   `--fg` / `--bg` で塗る
  *
  * 出現の動き (`appear.ts`) は、ここで作った部品 (`FrameParts`) を動かす。
  */

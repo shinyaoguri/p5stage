@@ -76,28 +76,25 @@ test.describe("トップページ (紹介)", () => {
     await expect(features).toContainText("版をさかのぼれる");
   });
 
-  test("ヒーローは明るい配色の端末でも暗い面 (トークンの暗い側) で描く", async ({
-    page,
-  }) => {
-    // 本番ビルドは CSS の `light-dark()` を古いブラウザ向けに書き換え、色のトークンを
-    // `:root` で決めてしまう。要素に `color-scheme: dark` を付けるだけでは暗い側に
-    // 切り替わらない (#456 で起きた)。E2E はビルドしたものを配るので、ここで捕まえる。
+  test("明るい配色の端末でも、サイトは墨の暗い面で描く", async ({ page }) => {
+    // サイトは端末の明暗に従わない (ADR 0067 決定 1)。本番ビルドは CSS の
+    // `light-dark()` を書き換えるので、明暗の切り替えに戻すと入れ子の所が崩れる
+    // (#456 / #459)。E2E はビルドしたものを配るので、ここで捕まえる。
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/");
 
-    const colors = await hero(page).evaluate((section) => {
-      const heading = section.querySelector("h1");
-      const lead = section.querySelector(".hero-lead");
-      if (heading === null || lead === null) return null;
+    const colors = await page.evaluate(() => {
+      const heading = document.querySelector("h1");
+      if (heading === null) return null;
       return {
+        page: getComputedStyle(document.body).backgroundColor,
         heading: getComputedStyle(heading).color,
-        lead: getComputedStyle(lead).backgroundColor,
       };
     });
-    // 暗い側の墨 (#f2f2ee) と地 (#0d0d0e)。値の正本は tokens.css。
+    // 地 (#0b0b0c) と文字 (#f2f2ee)。値の正本は tokens.css。
     expect(colors).toEqual({
+      page: "rgb(11, 11, 12)",
       heading: "rgb(242, 242, 238)",
-      lead: "rgb(13, 13, 14)",
     });
   });
 
@@ -198,7 +195,7 @@ test.describe("ヒーローの見本スケッチ", () => {
   test("重ねて見せるコードは、実行しているコードそのもの", async ({ page }) => {
     await page.goto("/");
 
-    const shown = await heroStage(page).locator("pre.hero-code").textContent();
+    const shown = await hero(page).locator("pre.hero-code").textContent();
     expect(shown).toContain("function draw()");
 
     // スケッチ文書に差し込まれた sketch.js を取りに行って突き合わせる
@@ -265,7 +262,7 @@ test.describe("ヒーローの見本スケッチ", () => {
       await page.goto("/");
 
       await expect(heroStage(page).locator("iframe")).toHaveCount(0);
-      await expect(heroStage(page).locator("pre.hero-code")).toContainText(
+      await expect(hero(page).locator("pre.hero-code")).toContainText(
         "createCanvas"
       );
       // 動いていないのに「動いています」とは言わない。

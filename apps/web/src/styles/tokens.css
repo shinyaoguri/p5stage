@@ -1,46 +1,33 @@
 /*
  * サイトのデザイントークン (#410)。
  *
- * **値の正本は ADR 0064 (と 2026-12-08 の追記)。ここはその写し**で、値を変えるときは
+ * **値の正本は ADR 0064 と ADR 0067。ここはその写し**で、値を変えるときは
  * 先に ADR を改める。文字の色が地に対して 4.5:1 以上あることは
  * test/design-tokens.test.ts が縛る。
  *
- * 色は `light-dark(明, 暗)` で 1 行ずつ書く。どちらが選ばれるかは、**使う要素の
- * `color-scheme`** で決まる。
+ * サイトは墨の暗い面に固定している (ADR 0067 決定 1)。端末の明暗には従わず、
+ * 色は 1 つの値で書く (`light-dark()` は使わない — 本番ビルドの CSS の変換で、
+ * 入れ子の明暗が切り替わらなくなる。#456 / #459)。
  *
- * - サイトは端末の明暗に従う (`:root` の `color-scheme: light dark`)
- * - エディタは常に暗い側 (`<html data-scheme="dark">`。BaseLayout の `scheme` prop)
- * - `color-scheme: dark` を持つ要素の中 (設定パネル・ダイアログなど) も暗い側になる
- *
- * 角は 0 なので、角丸のトークンは置かない。影も使わない (暗い面の発光 `--glow` だけが例外)。
+ * 角は 0 なので、角丸のトークンは置かない。影も発光も使わない (ADR 0067 決定 3)。
  * ほかのファイルで色をじかに書く・角を丸める・影を付けると stylelint が落とす (#435。
  * `stylelint.config.js`)。色をじかに書いてよいのはこのファイルだけ。
  */
 
-/*
- * トークンは `:root` に加えて、`data-scheme` を持つ要素の上でも宣言し直す。
- *
- * 本番ビルドは CSS を縮めるとき、`light-dark()` を古いブラウザ向けの
- * `var(--lightningcss-light, 明) var(--lightningcss-dark, 暗)` に書き換える。カスタム
- * プロパティの中の `var()` は**宣言した要素で値が決まる**ので、`:root` で宣言しただけだと
- * トークンは `:root` の明暗で固まり、子の要素に `color-scheme: dark` を付けても暗い側に
- * 切り替わらない (開発サーバは書き換えないので気付きにくい — #456)。
- * 入れ子で明暗を切り替える要素には `data-scheme="dark"` を付け、そこでトークンを
- * 宣言し直させる (例: トップのヒーロー)。
- */
-:root,
-[data-scheme] {
-  color-scheme: light dark;
+:root {
+  color-scheme: dark;
 
-  /* 色 (決定 2)。ティールの使いどころは決定 3 */
-  --bg: light-dark(#ffffff, #0d0d0e); /* 地 */
-  --fg: light-dark(#111111, #f2f2ee); /* 墨 (文字・構造の線・反転の塗り) */
-  --muted: light-dark(#5e5e59, #9b9b95); /* 副 (補う文字・ラベル) */
-  --surface: light-dark(#f1f1ee, #1a1a1b); /* 面 (選択中の行・コードの地) */
-  --rule: light-dark(#d4d4cf, #34342f); /* 罫 (区画の中の区切り) */
-  --accent: light-dark(#0e7c74, #2fc8b6); /* ティール */
-  --on-accent: light-dark(#ffffff, #0d0d0e); /* ティールの塗りに載せる文字 */
-  --danger: light-dark(#b3261e, #ff7a6e); /* 取り返しのつかない操作の文字 */
+  /* 色 (ADR 0067 決定 2)。主色 `--accent` は操作・リンク・選択中だけに使う */
+  --bg: #0b0b0c; /* 地 (墨) */
+  --fg: #f2f2ee; /* 文字・構造の線・反転の塗り */
+  --muted: #9b9b95; /* 副 (補う文字・ラベル) */
+  --surface: #161618; /* 面 (選択中の行・コードの地) */
+  --rule: #2e2e30; /* 罫 (区画の中の区切り) */
+  --accent: #3df5d6; /* 主色 (明るいティール) */
+  --on-accent: #04110f; /* 主色の塗りに載せる文字 */
+  --live: #ffc24b; /* ライブ (いま起きていること)。点滅させてよいのはこの色の印だけ */
+  --on-live: #1a1200; /* ライブの塗りに載せる文字 */
+  --danger: #ff6b5e; /* 取り返しのつかない操作・エラーの文字 */
 
   /* 線 (決定 4)。構造は `--fg`、区画の中の区切りは `--rule` で引く。
      `--line` は admin ページがローカルに使っているので名前を分ける */
@@ -53,11 +40,6 @@
   /* フォーカスの輪 (決定 3 の「選択中」)。色は `--accent` */
   --focus-width: 2px;
   --focus-offset: 3px;
-
-  /* 発光 (追記「発光」)。暗い面のティールだけを光らせる。明るい面では色が透明になり、
-     実質かからない。`text-shadow` / `box-shadow` にそのまま渡す */
-  --glow: 0 0 5px
-    light-dark(transparent, color-mix(in srgb, var(--accent) 75%, transparent));
 
   /* 文字 (決定 6)。書体の変数は BaseLayout にある */
   --text-label: 11px; /* 短い漢字のラベル (`--muted`) */
@@ -87,8 +69,4 @@
   --dur-stagger: 80ms;
   --dur-overlay: 400ms; /* 一覧で題と作者を重ねる */
   --dur-blink: 1s; /* ライブの印の点滅の周期・締切の刻み */
-}
-
-[data-scheme="dark"] {
-  color-scheme: dark;
 }

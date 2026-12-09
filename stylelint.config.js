@@ -38,9 +38,9 @@ export default {
       "/^border(-(top|bottom|start|end)-(left|right|start|end))?-radius$/": [
         "0",
       ],
-      // 影は使わない。inset の線と、暗い面のティールの発光だけ (決定 4・追記「発光」)
-      "box-shadow": ["none", "inherit", "/^inset\\b/", "var(--glow)"],
-      "text-shadow": ["none", "inherit", "var(--glow)"],
+      // 影も発光も使わない。inset の線だけ (ADR 0064 決定 4・ADR 0067 決定 3)
+      "box-shadow": ["none", "inherit", "/^inset\\b/"],
+      "text-shadow": ["none", "inherit"],
     },
   },
   overrides: [

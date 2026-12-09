@@ -95,7 +95,7 @@ const SHOTS = [
   {
     file: "06-home.png",
     caption:
-      "トップ (1440 — 暗い面のヒーロー・ライブ中・新着・タグから・できることの帯 #453)",
+      "トップ (1440 — 2 カラムのヒーロー・ライブ中・新着・タグから・できることの帯 #462)",
   },
   { file: "07-home-narrow.png", caption: "トップ (390)" },
   {
@@ -1346,14 +1346,10 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("main[data-forms-ready]")).toHaveCount(1);
     const edit = page.locator("#studio-edit");
     await edit.getByLabel("既定のライセンス (任意)").selectOption("CC-BY-4.0");
-    // 保存の応答を待つ (選んだ値は送る前から画面にあるので、値では待てない)。
-    await Promise.all([
-      page.waitForResponse(
-        (r) =>
-          r.request().method() === "PATCH" && r.url().includes("/api/studios/")
-      ),
-      edit.getByRole("button", { name: "保存" }).click(),
-    ]);
+    // 保存できると設定ページが自分で描き直す。その完了まで待ってから戻る (#464)。
+    const reloaded = page.waitForEvent("load");
+    await edit.getByRole("button", { name: "保存" }).click();
+    await reloaded;
     await page.locator("#studio-back").click();
     await expect(page.locator("#studio-license")).toContainText("CC BY 4.0");
 

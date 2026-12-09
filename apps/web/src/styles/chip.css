@@ -42,6 +42,4 @@ button.chip:hover {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
-  /* 暗い面だけ光る (tokens.css) */
-  box-shadow: var(--glow);
 }

@@ -67,8 +67,6 @@
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
-  /* 暗い面だけ光る。明るい面では色が透明なので実質かからない (tokens.css) */
-  box-shadow: var(--glow);
 }
 
 .button-primary:hover {

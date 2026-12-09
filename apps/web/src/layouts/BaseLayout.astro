@@ -38,12 +38,6 @@ interface Props {
    * 方がまし**で、SNS 側は画像が引けないと本文まで出さないことがある。
    */
   image?: string;
-  /**
-   * 端末の明暗設定にかかわらず、この明暗でトークンを引く。
-   *
-   * エディタは常に暗い側を使う (ADR 0064 決定 2)。省くと端末に従う。
-   */
-  scheme?: "dark";
 }
 
 const {
@@ -52,12 +46,11 @@ const {
   noindex = false,
   canonical,
   image,
-  scheme,
 } = Astro.props;
 ---
 
 <!doctype html>
-<html lang="ja" data-scheme={scheme}>
+<html lang="ja">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
