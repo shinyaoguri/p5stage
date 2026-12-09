@@ -78,17 +78,6 @@
       "count": 2
     }
   },
-  "apps/web/src/styles/editor-overlay.css": {
-    "color-no-hex": {
-      "count": 1
-    },
-    "declaration-property-value-allowed-list": {
-      "count": 2
-    },
-    "function-disallowed-list": {
-      "count": 12
-    }
-  },
   "apps/web/src/styles/frozen-banner.css": {
     "color-no-hex": {
       "count": 3

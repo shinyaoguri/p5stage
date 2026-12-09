@@ -7,27 +7,26 @@
  * 書き換える。**`:root` の値は設定が当たるまでの一瞬に効くだけ**で、既定値の正本は
  * scripts/settings/definitions.ts (両者がずれても見えるのは初回描画の数フレーム)。
  *
- * 移植元は canvastage の style.css。スケッチの上で文字が読めるかどうかは
- * 「背景を透明にする」だけでは決まらず、text-shadow・行番号の薄さ・選択色まで
- * まとめて 1 つのレシピになっている。個別に外すと読めなくなる。
+ * 作品の上で文字を読ませるのは**行ごとに敷く墨の札** (ADR 0068)。移植元の canvastage は
+ * 白文字に黒の影を付けて読ませていたが、影は滲んで見え、明るい作品の上では足りない
+ * (ADR 0067 決定 3)。札は少し透かし、作品の色が札の間と札越しに見えるようにする。
+ * ぼかし (`backdrop-filter`) は使わない。
+ *
+ * 文字の色はテーマ (scripts/editor/themes.ts) が持つ。札の濃さの下限は、既定テーマの
+ * 文字色が真っ白な作品の上でも 4.5:1 を保つ値 (test/editor-card-contrast.test.ts)。
  */
 
 :root {
-  --editor-text-opacity: 0.9;
-  --editor-text-shadow-blur: 3px;
-  --editor-text-shadow-color: #000000;
+  /* 札の地。濃さは設定の「札の濃さ」(既定 80%) */
+  --editor-card-bg: color-mix(in srgb, var(--bg) 80%, transparent);
+  /* 札を文字の左右へ広げる幅。文字の位置は動かさない (下の `.view-line > span`) */
+  --editor-card-pad: 4px;
 
-  --editor-line-number-color: rgb(255 255 255 / 0.3);
+  --editor-cursor-bg: color-mix(in srgb, var(--fg) 80%, transparent);
 
-  --editor-cursor-bg: rgb(255 255 255 / 0.8);
+  --editor-selection-bg: color-mix(in srgb, var(--fg) 15%, transparent);
 
-  --editor-selection-bg: rgb(255 255 255 / 0.15);
-
-  --editor-current-line-bg: rgb(255 255 255 / 0.05);
-
-  --editor-suggest-bg: rgb(0 0 0 / 0.4);
-  --editor-suggest-blur: 8px;
-  --editor-suggest-text-color: rgb(255 255 255 / 0.5);
+  --editor-current-line-bg: color-mix(in srgb, var(--fg) 5%, transparent);
 }
 
 /* 背景の透過。Monaco は入れ子の各層が自前の背景色を持つため、まとめて消す。 */
@@ -50,10 +49,12 @@
   outline: none !important;
 }
 
-/* 行番号。`.monaco-editor .line-numbers` と同一セレクタにすると CSS の
-   ミニファイアに元の規則とマージされて消えるため、間に一段挟む。 */
+/* 行番号。色はテーマ (`editorLineNumber.foreground`) が持ち、ここは札だけを敷く。
+   番号は行ごとに同じ幅の札になり、縦に並んで 1 本の欄に見える。
+   `.monaco-editor .line-numbers` と同一セレクタにすると CSS のミニファイアに元の規則と
+   マージされて消えるため、間に一段挟む。 */
 .monaco-editor .margin-view-overlays .line-numbers {
-  color: var(--editor-line-number-color) !important;
+  background: var(--editor-card-bg);
 }
 
 /* カーソルの色だけをここで持つ。幅は Monaco のオプション (設定の「太さ」) に
@@ -70,11 +71,35 @@
   caret-color: transparent !important;
 }
 
-/* 文字。影を敷くことで明るいスケッチの上でも輪郭が残る。 */
-.monaco-editor .view-line span {
-  opacity: var(--editor-text-opacity) !important;
-  text-shadow: 0 0 var(--editor-text-shadow-blur)
-    var(--editor-text-shadow-color);
+/*
+ * 札。行の中身を包む span (`.view-line > span`) に地を敷く。
+ *
+ * - inline-block にして行の高さいっぱいに敷く (inline のままだと字の高さだけになり、
+ *   行の間に作品が縞で見える)
+ * - 左右は負の margin と同じ幅の padding で広げる。**文字の位置は 1px も動かさない** —
+ *   Monaco はクリックした位置やカーソルの位置を、文字の描かれた位置から測る
+ * - 空の行 (`<span><span></span></span>`) には札を出さない。札の並びが段落の切れ目になる
+ */
+.monaco-editor .view-line > span {
+  display: inline-block;
+  margin-inline: calc(-1 * var(--editor-card-pad));
+  padding-inline: var(--editor-card-pad);
+  background: var(--editor-card-bg);
+  vertical-align: top;
+}
+
+.monaco-editor .view-line > span:has(> span:only-child:empty) {
+  background: transparent;
+}
+
+/*
+ * 選択範囲・現在行・検索の一致は Monaco が文字の**下の層** (`.view-overlays`) に描く。
+ * 札がその上を覆うと選択が見えなくなるので、層ごと文字の上へ出す。色は薄い塗りなので
+ * 文字は透けて読める。クリックは下の文字へ通す (Monaco は文字の層で位置を測る)。
+ */
+.monaco-editor .lines-content .view-overlays {
+  z-index: 1;
+  pointer-events: none;
 }
 
 .monaco-editor .selected-text {
@@ -110,7 +135,7 @@
 .monaco-editor .findMatch,
 .monaco-editor .findMatchHighlight {
   border: none !important;
-  background: rgb(255 255 255 / 0.1) !important;
+  background: color-mix(in srgb, var(--fg) 10%, transparent) !important;
 }
 
 .monaco-editor .view-overlays > div > div {
@@ -124,18 +149,18 @@
 }
 
 /* 色見本 (Issue #193)。Monaco の既定は明るい枠 (#eee) だけで、明るいスケッチの上では
-   白に近い色見本が枠ごと背景に溶ける。文字の影と同じ色の輪を外側に足し、明るい枠と
-   暗い輪の 2 重にして、どちらの背景の上でも輪郭を残す。 */
+   白に近い色見本が枠ごと背景に溶ける。墨の輪を外側に足し、明るい枠と暗い輪の 2 重に
+   して、どちらの背景の上でも輪郭を残す (影ではなく線で — ADR 0067 決定 3)。 */
 .monaco-editor .colorpicker-color-decoration {
-  box-shadow: 0 0 0 1px var(--editor-text-shadow-color);
+  outline: 1px solid var(--bg);
 }
 
-/* 補完候補。スケッチが透けると読めないので、ここだけは半透明の背景を敷く。 */
+/* 補完候補。作品が透けると読めないので、札より濃い塗りの面にする (ぼかさない)。
+   選んでいる行は `--rule` の地、打った文字と一致した所は主色 (選択中の印)。 */
 .monaco-editor .suggest-widget {
-  border: 1px solid rgb(255 255 255 / 0.05) !important;
-  background: var(--editor-suggest-bg) !important;
+  border: var(--stroke-rule) solid var(--rule) !important;
+  background: var(--surface) !important;
   box-shadow: none !important;
-  backdrop-filter: blur(var(--editor-suggest-blur)) !important;
 }
 
 .monaco-editor .suggest-widget .monaco-list {
@@ -143,23 +168,23 @@
 }
 
 .monaco-editor .suggest-widget .monaco-list-row {
-  color: var(--editor-suggest-text-color) !important;
+  color: var(--muted) !important;
 }
 
 .monaco-editor .suggest-widget .monaco-list-row.focused {
-  background: rgb(255 255 255 / 0.08) !important;
-  color: rgb(255 255 255 / 0.8) !important;
+  background: var(--rule) !important;
+  color: var(--fg) !important;
 }
 
 .monaco-editor .suggest-widget .monaco-list-row .highlight {
-  color: rgb(255 255 255 / 0.9) !important;
+  color: var(--accent) !important;
 }
 
 .monaco-editor .suggest-widget .details {
-  border-color: rgb(255 255 255 / 0.05) !important;
-  background: var(--editor-suggest-bg) !important;
+  border-color: var(--rule) !important;
+  background: var(--surface) !important;
 }
 
 .monaco-editor .suggest-widget .details .body {
-  color: var(--editor-suggest-text-color) !important;
+  color: var(--fg) !important;
 }

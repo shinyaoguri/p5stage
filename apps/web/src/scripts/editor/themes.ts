@@ -1,9 +1,11 @@
 /**
  * 透過エディタのテーマ。
  *
- * 実行キャンバスの上に文字だけを浮かせる (要件 3.1) ため、どのテーマでも
+ * 実行キャンバスの上にコードを重ねる (要件 3.1) ため、どのテーマでも
  * `editor.background` は完全な透明で固定し、変えるのは構文色だけにする。
- * パレットは移植元 canvastage の配色をそのまま引き継いだもの。
+ * 文字の下には行ごとに墨の札を敷く (styles/editor-overlay.css・ADR 0068)。
+ * 既定テーマはサイトの配色に合わせたもの、ほかのパレットは移植元 canvastage の配色を
+ * そのまま引き継いだもの。
  */
 
 import type { editor } from "monaco-editor";
@@ -24,9 +26,21 @@ export interface ThemePalette {
   readonly lineHighlight?: string;
 }
 
+/**
+ * 既定テーマのコメントと行番号の色 (ADR 0068)。
+ *
+ * サイトの `--muted` (#9b9b95) より一段明るい。札の濃さの下限 (80%) で真っ白な作品の
+ * 上に置いても 4.5:1 を保つため (`--muted` のままでは 3.95:1)。
+ * test/editor-card-contrast.test.ts が縛る。
+ */
+export const CODE_MUTED = "AAAAA4";
+
 /** 全テーマ共通の色。背景の透明はここで担保する。 */
 const TRANSPARENT_COLORS: Readonly<Record<string, string>> = {
   "editor.background": "#00000000",
+  // 行番号は札の上に載るので、テーマを問わず札の上で読める色にそろえる。
+  "editorLineNumber.foreground": `#${CODE_MUTED}`,
+  "editorLineNumber.activeForeground": "#F2F2EE",
   "editor.lineHighlightBackground": "#ffffff08",
   "editor.lineHighlightBorder": "#00000000",
   // インデントガイドは既定が薄すぎてスケッチの上では見えない。
@@ -34,7 +48,12 @@ const TRANSPARENT_COLORS: Readonly<Record<string, string>> = {
   "editorIndentGuide.activeBackground1": "#ffffff45",
 };
 
-/** 構文色を持たない既定テーマ (vs-dark の色をそのまま透過背景に載せる)。 */
+/**
+ * 既定テーマの名前。
+ *
+ * 保存済みの設定がこの名前を持っているので、配色を差し替えても名前は変えない
+ * (vs-dark の色をそのまま載せていた頃からの名前)。
+ */
 export const DEFAULT_THEME_NAME = "transparent-dark";
 
 /** パレットから Monaco のテーマ定義を作る。 */
@@ -64,13 +83,28 @@ export function createThemeData(
   };
 }
 
-/** 構文色を持たない既定テーマの定義。 */
-export const DEFAULT_THEME_DATA: editor.IStandaloneThemeData = {
-  base: "vs-dark",
-  inherit: true,
-  rules: [],
-  colors: { ...TRANSPARENT_COLORS },
+/**
+ * 既定テーマの配色 (ADR 0068)。
+ *
+ * 主色 (#3df5d6 — 操作・選択中)・ライブ (#ffc24b)・危険 (#ff6b5e) と取り違えない
+ * 色相に寄せる。前景・関数・変数はサイトの文字色 `--fg` と同じ。どの色も、札の濃さの
+ * 下限で真っ白な作品の上に置いて 4.5:1 を保つ (test/editor-card-contrast.test.ts)。
+ */
+export const INK_PALETTE: ThemePalette = {
+  comment: CODE_MUTED,
+  keyword: "C7B8FF",
+  string: "B8E07A",
+  number: "8EC5FF",
+  type: "FFA8D2",
+  function: "F2F2EE",
+  variable: "F2F2EE",
+  constant: "8EC5FF",
+  foreground: "F2F2EE",
 };
+
+/** 既定テーマの定義。 */
+export const DEFAULT_THEME_DATA: editor.IStandaloneThemeData =
+  createThemeData(INK_PALETTE);
 
 /** テーマ名 → パレット。設定パネル (1-5) はここを一覧の元にする。 */
 export const PALETTES: Readonly<Record<string, ThemePalette>> = {
@@ -156,13 +190,13 @@ export const PALETTES: Readonly<Record<string, ThemePalette>> = {
  * 設定パネルに出す選択肢 (既定テーマを先頭に置く)。
  *
  * ラベルは配色の通称なので訳さない。既定テーマだけは通称を持たないため、
- * 何が起きるか (vs-dark の色をそのまま透過背景に載せる) が分かる名前にする。
+ * サイトの配色 (墨) に合わせたものだと分かる名前にする。
  */
 export const THEME_OPTIONS: readonly {
   readonly value: string;
   readonly label: string;
 }[] = [
-  { value: DEFAULT_THEME_NAME, label: "既定 (ダーク)" },
+  { value: DEFAULT_THEME_NAME, label: "既定 (墨)" },
   { value: "monokai", label: "Monokai" },
   { value: "dracula", label: "Dracula" },
   { value: "github-dark", label: "GitHub Dark" },

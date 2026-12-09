@@ -90,22 +90,29 @@ test.describe("エディタ設定", () => {
       .toBeNull();
   });
 
-  test("透明度は CSS 変数として当たる", async ({ page }) => {
+  test("札の濃さは CSS 変数として当たり、行の札に敷かれる", async ({
+    page,
+  }) => {
     await openEditor(page);
     await openSettings(page);
 
-    await (await settingControl(page, "textOpacity")).fill("0.5");
+    await (await settingControl(page, "cardOpacity")).fill("1");
 
-    // CSS でしか触れない層。Monaco のオプションと二重に指定しない。
+    // CSS でしか触れない層。Monaco のオプションと二重に指定しない (ADR 0068)。
     await expect
       .poll(() =>
         page.evaluate(() =>
-          document.documentElement.style.getPropertyValue(
-            "--editor-text-opacity"
-          )
+          document.documentElement.style.getPropertyValue("--editor-card-bg")
         )
       )
-      .toBe("0.5");
+      .toBe("color-mix(in srgb, var(--bg) 100%, transparent)");
+    // 札は行の中身 (`.view-line > span`) に敷かれる。濃さ 100% なら墨 (#0b0b0c) が
+    // 透けずに載る (`color-mix()` の結果は `color(srgb …)` の形で返る。不透明なので
+    // 4 つ目の値が付かない)。
+    await expect(page.locator("#editor .view-line > span").first()).toHaveCSS(
+      "background-color",
+      "color(srgb 0.0431373 0.0431373 0.0470588)"
+    );
   });
 
   test("括弧の色分けはモデル側で無効になっている", async ({ page }) => {
