@@ -10,11 +10,11 @@
  */
 
 .warning-indicator {
-  color: #ffcc66;
+  color: var(--warn);
 }
 
 .warning-indicator:hover,
 .warning-indicator:focus-visible {
-  background: rgb(255 204 102 / 0.15);
-  color: #ffcc66;
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  color: var(--warn);
 }

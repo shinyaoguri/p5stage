@@ -271,6 +271,10 @@ export default defineConfig({
     actionTimeout: 15_000,
     // 落ちた 1 回目は素通しし、やり直しのときだけ詳細を採る。
     trace: "on-first-retry",
+    // 端末の明暗は暗に揃える。サイトは端末に従うので (ADR 0070)、Playwright の既定
+    // (明) のままだと検査ごとに見る色が変わる。明の検査は emulateMedia で明に切り替える
+    // (color-scheme.spec.ts)。
+    colorScheme: "dark",
   },
   expect: { timeout: 15_000 },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],

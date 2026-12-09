@@ -83,7 +83,7 @@
   margin: 0 auto;
   overflow: hidden;
   border-radius: 0.5rem;
-  background: #000;
+  background: var(--ink);
 }
 
 .sketch-view.has-stage .sketch-stage {
@@ -99,8 +99,8 @@
   flex-direction: column;
   margin: 0;
   padding: 0.5rem 1rem 0.75rem;
-  color: rgb(255 255 255 / 0.9);
-  text-shadow: 0 0 3px #000;
+  color: color-mix(in srgb, var(--paper) 90%, transparent);
+  text-shadow: 0 0 3px var(--ink);
 }
 
 /* 見出しは読み上げにだけ残す (重ねているときも分けているときも、タブが代わりを務める)。 */
@@ -120,15 +120,15 @@
 }
 
 .sketch-view.has-stage .sketch-tab {
-  border-color: rgb(255 255 255 / 0.2);
-  background: rgb(0 0 0 / 0.35);
-  color: rgb(255 255 255 / 0.6);
+  border-color: color-mix(in srgb, var(--paper) 20%, transparent);
+  background: color-mix(in srgb, var(--ink) 35%, transparent);
+  color: color-mix(in srgb, var(--paper) 60%, transparent);
   text-shadow: none;
 }
 
 .sketch-view.has-stage .sketch-tab:hover,
 .sketch-view.has-stage .sketch-tab[aria-selected="true"] {
-  color: #fff;
+  color: var(--paper);
 }
 
 .sketch-view.has-stage .sketch-tab[aria-selected="true"] {
@@ -175,7 +175,7 @@
 /* スケッチの上でも埋もれないよう、地を敷いて少し濃くする (エディタより目立たせる —
    ここは書く人ではなく初めて見る人の画面)。 */
 .sketch-view-mode .segmented-switch {
-  --segmented-bg: rgb(0 0 0 / 0.45);
+  --segmented-bg: color-mix(in srgb, var(--ink) 45%, transparent);
 }
 
 .sketch-view-mode .toolbar-btn {
@@ -204,7 +204,7 @@
   aspect-ratio: 16 / 10;
   overflow: hidden;
   border-radius: 0.5rem;
-  background: #000;
+  background: var(--ink);
 }
 
 .sketch-page[data-view="split"] .sketch-view.has-stage .sketch-code {

@@ -166,6 +166,10 @@ const presencePingMs = presenceTiming(
   import { AssetsPanel } from "../scripts/assets/assets-panel";
   import { userPath } from "../lib/sketches/content";
   import { AccountPanel } from "../scripts/auth/account-panel";
+  import {
+    appendColorSchemeItems,
+    watchSystemColorScheme,
+  } from "../scripts/ui/color-scheme";
   import { DraftIndicator } from "../scripts/draft/draft-indicator";
   import {
     cleanupDrafts,
@@ -1623,6 +1627,16 @@ const presencePingMs = presenceTiming(
     // エディタの設定 (#87 の段階 5)。「自分の見え方」はアカウントの持ち物なので、
     // スケッチのメニューではなくアカウントメニューに残る (#307)。
     accountPanel?.addItem(settingsPanel.menuItem);
+
+    // 明暗 (#482 / ADR 0070)。サイトのヘッダーと同じ 3 択。エディタの帯には常に出すもの
+    // しか置かないので、ここも「自分の見え方」としてアカウントメニューに入れる。
+    const schemeGroup = document.createElement("div");
+    schemeGroup.className = "menu-group";
+    schemeGroup.setAttribute("role", "group");
+    schemeGroup.setAttribute("aria-label", "明暗");
+    appendColorSchemeItems(schemeGroup);
+    accountPanel?.addItem(schemeGroup);
+    watchSystemColorScheme();
 
     // エディタの外 (ボタンやファイル選択) にフォーカスがあるときの ⌘/Ctrl+Enter。
     // エディタ内の keydown は CodeEditor 側が受け取って伝播を止めるので二重に走らない。

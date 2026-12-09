@@ -40,13 +40,13 @@
  * 目立たせない** — 保存していないことを咎める表示ではなく、これから押す場所。
  */
 #save {
-  color: rgb(255 255 255 / 0.3);
+  color: color-mix(in srgb, var(--fg) 30%, transparent);
 }
 
 #save:hover,
 #save:focus-visible {
-  background: rgb(255 255 255 / 0.1);
-  color: rgb(255 255 255 / 0.7);
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
 }
 
 /*
@@ -57,25 +57,25 @@
  * 静かな帯の中でここだけが光る。
  */
 #save[data-gist="present"] {
-  color: rgb(80 250 123 / 0.5);
+  color: color-mix(in srgb, var(--ok) 50%, transparent);
 }
 
 #save[data-gist="present"]:hover,
 #save[data-gist="present"]:focus-visible {
-  background: rgb(80 250 123 / 0.1);
-  color: rgb(80 250 123 / 0.8);
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+  color: color-mix(in srgb, var(--ok) 80%, transparent);
 }
 
 /* 保存できなかった。**次の保存まで消えない**ので、Gist の有無より前に出す。 */
 #save[data-save-status="error"],
 #save[data-save-status="error"][data-gist="present"] {
-  color: #ff8095;
+  color: var(--danger);
 }
 
 #save[data-save-status="error"]:hover,
 #save[data-save-status="error"]:focus-visible {
-  background: rgb(255 128 149 / 0.15);
-  color: #ff8095;
+  background: color-mix(in srgb, var(--danger) 15%, transparent);
+  color: var(--danger);
 }
 
 /*
@@ -121,7 +121,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: rgb(255 179 71 / 0.8);
+  background: color-mix(in srgb, var(--warn) 80%, transparent);
 }
 
 /*

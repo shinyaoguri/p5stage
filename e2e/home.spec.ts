@@ -76,28 +76,6 @@ test.describe("トップページ (紹介)", () => {
     await expect(features).toContainText("版をさかのぼれる");
   });
 
-  test("明るい配色の端末でも、サイトは墨の暗い面で描く", async ({ page }) => {
-    // サイトは端末の明暗に従わない (ADR 0067 決定 1)。本番ビルドは CSS の
-    // `light-dark()` を書き換えるので、明暗の切り替えに戻すと入れ子の所が崩れる
-    // (#456 / #459)。E2E はビルドしたものを配るので、ここで捕まえる。
-    await page.emulateMedia({ colorScheme: "light" });
-    await page.goto("/");
-
-    const colors = await page.evaluate(() => {
-      const heading = document.querySelector("h1");
-      if (heading === null) return null;
-      return {
-        page: getComputedStyle(document.body).backgroundColor,
-        heading: getComputedStyle(heading).color,
-      };
-    });
-    // 地 (#0b0b0c) と文字 (#f2f2ee)。値の正本は tokens.css。
-    expect(colors).toEqual({
-      page: "rgb(11, 11, 12)",
-      heading: "rgb(242, 242, 238)",
-    });
-  });
-
   test("「スケッチを書き始める」でエディタへ進める", async ({ page }) => {
     await page.goto("/");
 

@@ -573,8 +573,8 @@ const LEGEND_STEPS = [0.15, 0.4, 0.65, 0.9];
 <style>
   .admin {
     /* 状態の色 (容量の注意・超過)。系列の色とは分け、必ず文字の印と組で出す。 */
-    --status-warn: #fbb315;
-    --status-over: #dc3c3d;
+    --status-warn: var(--warn);
+    --status-over: var(--danger);
     --line: color-mix(in srgb, var(--fg) 12%, transparent);
     --track: color-mix(in srgb, var(--fg) 8%, transparent);
 
