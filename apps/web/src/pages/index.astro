@@ -1,38 +1,50 @@
 ---
 /**
- * トップページ (#204)。サービスの紹介ページ。
+ * トップページ (#204 / #453)。サイトの入口。
  *
  * 初めて来た人に「何ができる場所か」を見せて、**書き始める** (`/edit`) か
- * **作品を見に行く** (`/explore`) へ 1 クリックで送る。作品のフィードは `/explore` に
- * ある (当初はここがフィードだった — #163 の U-1)。
+ * **作品を見に行く** (`/explore`) へ 1 クリックで送る。そのうえで、**作品をたくさん並べる**
+ * (#453 — 紹介の文より、ここで作られているものを見せる)。
  *
- * **誰に対しても同じ HTML を出す** (#204 の決定 2)。ログイン済みの人にも同じ紹介を
+ * **誰に対しても同じ HTML を出す** (#204 の決定 2)。ログイン済みの人にも同じページを
  * 見せ、共有キャッシュ (`s-maxage=60`) から配る。閲覧者ごとの違いはヘッダーの
  * ログイン欄だけで、そこは JS が後から描く (`SiteHeader.astro`)。
  *
- * 並びは上から、ヒーロー → ライブの棚 → 特徴 → 新着の棚。**ライブの棚 (#205) は
- * ヒーローのすぐ下**で、ライブコーディングを入口で見せる場所。ライブ中の作品が無ければ
- * 棚ごと出さない。チュートリアルやスタジオの欄は、機能ができてから足す。
+ * 並びは上から、ヒーロー → ライブ中 → 新着 → タグから → できること。
+ *
+ * - **ヒーロー**は全幅の暗い面 (墨の反転) で、運営の見本を面いっぱいに動かし、その上に
+ *   見出しとボタンを載せる (ADR 0066)
+ * - 棚は作品をぎっしり並べる (`SketchGrid` の `shelf`)。数字は強調せず、件数や時刻は
+ *   見出しの横の小さな等幅の値にとどめる
+ * - **作品の少ない棚は出さない** (ライブ中は 0 件、タグは数件未満)。空の棚で
+ *   「誰もいない」を見せない。新着だけは 0 件でも案内の文を出す
  */
 import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
+import LocalTime from "../components/LocalTime.astro";
 import SketchGrid from "../components/SketchGrid.astro";
+import TagChips from "../components/TagChips.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../lib/assets/delivery-origin";
 import { HERO_SKETCH_CODE, HERO_SKETCH_FILE } from "../lib/home/hero-sketch";
 import { loadLiveShelf } from "../lib/home/live-shelf";
+import { loadTagShelves } from "../lib/home/tag-shelves";
 import { toSketchCards } from "../lib/sketches/card";
+import { tagPath } from "../lib/sketches/content";
 import { exploreHref } from "../lib/sketches/explore-query";
 import { listPublicSketches } from "../lib/sketches/store";
 
 export const prerender = false;
 
 /**
- * 棚に並べる件数 (新着・ライブ中とも)。棚は 4 列か 2 列で並ぶ (`SketchGrid` の
- * `shelf`) ので、4 の倍数にして端数の行を出さない (ライブ中は数が少なければその数だけ)。
+ * 新着の棚に並べる件数。棚は 8 列・4 列・2 列で並ぶ (`SketchGrid` の `shelf`) ので、
+ * 8 の倍数にして端数の行を出さない。広い画面で 3 行。
  */
-const SHELF_LIMIT = 8;
+const LATEST_LIMIT = 24;
+
+/** ライブ中の棚に並べる件数 (広い画面の 1 行)。少なければその数だけ。 */
+const LIVE_LIMIT = 8;
 
 const EXPLORE_PATH = "/explore";
 const EDITOR_PATH = "/edit";
@@ -41,7 +53,7 @@ const EDITOR_PATH = "/edit";
  * 見本を動かす実行環境のオリジン (要件 5.1 / ADR 0007)。
  *
  * 作品ページと同じ検証を通す — **本体と同じオリジンなら動かさない**。設定が壊れて
- * いるときは見本を諦めて、コードを載せた止まった枠だけを出す。ここは入口なので、
+ * いるときは見本を諦めて、コードを載せた止まった面だけを出す。ここは入口なので、
  * 設定エラーの文面は出さない (気付く場所はエディタと作品ページにある)。
  */
 let previewOrigin: string | null = null;
@@ -55,55 +67,36 @@ try {
 }
 
 /*
- * 2 つの棚は互いに依らないので、D1 へは並べて問い合わせる。
+ * 棚は互いに依らないので、D1 へは並べて問い合わせる。
  *
  * - 新着: フィードと同じ問い合わせを、件数だけ絞って使う
  * - ライブ中 (#205 / ADR 0037): 作者がいまエディタで開いている公開作品。無ければ null で、
  *   棚ごと (見出しも) 出さない。**HTML に焼くだけで、開いたまま追わない** — このページは
  *   共有キャッシュに載るので、出入りは最大 60 秒遅れる (ADR 0037 の追記「トップの棚」)
+ * - タグから (#453): 人気タグの上位を棚に、残りをチップに。作品の少ないタグは棚にしない
  */
-const [latest, liveCards] = await Promise.all([
-  listPublicSketches(env.DB, SHELF_LIMIT),
-  loadLiveShelf(env.DB, SHELF_LIMIT, assetsOrigin()),
+const [latest, liveCards, tagShelves] = await Promise.all([
+  listPublicSketches(env.DB, LATEST_LIMIT),
+  loadLiveShelf(env.DB, LIVE_LIMIT, assetsOrigin()),
+  loadTagShelves(env.DB, assetsOrigin()),
 ]);
 const cards = toSketchCards(latest.items, assetsOrigin());
+const latestUpdatedAt = cards[0]?.updatedAt ?? null;
+const showTags = tagShelves.shelves.length > 0 || tagShelves.chips.length > 0;
 
 /**
- * 特徴の紹介。**今動いているものだけを書く** (要件 3 の v1 のうち実装済みのもの)。
+ * できること。**今動いているものだけを書く** (要件 3 の v1 のうち実装済みのもの)。
  *
- * `label` はコードのコメントに見立てた飾りで、意味は見出しが持つ。
+ * ページの最後の 1 行の帯に縮めてある (#453)。`label` はコードのコメントに見立てた
+ * 飾りで、意味は題が持つ。
  */
 const FEATURES = [
-  {
-    label: "overlay",
-    title: "コードの向こうで絵が動く",
-    body: "エディタは実行中のスケッチの上に透けて重なります。⌘/Ctrl + Enter で、書いたそばから動かし直せます。",
-  },
-  {
-    label: "live",
-    title: "書いている様子が、見ている人に届く",
-    body: "保存した作品は、動かし直すたびに新しい版になります。作品ページを開いている人の画面も、数秒遅れでそれに追従します。",
-  },
-  {
-    label: "gist",
-    title: "コードは自分の GitHub Gist に",
-    body: "保存先はあなた自身の Gist です。作品は自分の持ち物のままで、既にある自分の Gist から始めることもできます。",
-  },
-  {
-    label: "history",
-    title: "版をさかのぼれる",
-    body: "保存のたびに版が残ります。作品ページの履歴から過去の版を開くと、当時の姿のまま動きます。",
-  },
-  {
-    label: "browser",
-    title: "ブラウザだけで始められる",
-    body: "インストールもログインも無しで書き始められます。書きかけは下書きとしてブラウザに残ります。",
-  },
-  {
-    label: "remix",
-    title: "派生させて続きを書く",
-    body: "気になった作品から派生させて、自分の作品として書き換えられます。どの作品から派生したかも残ります。",
-  },
+  { label: "overlay", title: "コードの向こうで絵が動く" },
+  { label: "live", title: "書いている様子が、見ている人に届く" },
+  { label: "gist", title: "コードは自分の GitHub Gist に" },
+  { label: "history", title: "版をさかのぼれる" },
+  { label: "browser", title: "ブラウザだけで始められる" },
+  { label: "remix", title: "派生させて続きを書く" },
 ] as const;
 
 const canonicalUrl = new URL("/", Astro.url.origin).href;
@@ -117,8 +110,36 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
   description="p5.js のスケッチをブラウザで書いて、そのまま共有できる場所。書いている様子は見ている人に届き、コードは自分の GitHub Gist に版ごと残ります。"
   canonical={canonicalUrl}
 >
-  <main class="home">
+  <main>
     <section class="hero" aria-labelledby="hero-heading">
+      {/* 見本は眺めるもの。操作も読み上げも受けない (`inert`) — 中の iframe に
+          フォーカスが入ったり、スマホで面の上をなぞったときにページが送れなく
+          なったりしないようにする。意味は見出しと説明が持つ */}
+      <div
+        class="hero-stage"
+        id="hero-stage"
+        data-preview-origin={previewOrigin}
+        inert
+      >
+        <div class="hero-source">
+          <p class="hero-file">{HERO_SKETCH_FILE}</p>
+          {/* エディタと同じく、コードをスケッチの上に重ねる。実行に回るのと同じ
+              文字列をそのまま載せる (set:text は値をエスケープする) */}
+          <pre class="hero-code" set:text={HERO_SKETCH_CODE} />
+        </div>
+      </div>
+
+      {/* キャンバスの原点と寸法 (ADR 0064 決定 5)。寸法は動いている面を測って出す
+          (下のスクリプト)。JS が無ければ寸法は空のまま */}
+      <p class="hero-origin" aria-hidden="true">
+        0,0
+      </p>
+      <p class="hero-size" aria-hidden="true" data-hero-size></p>
+      {/* 動いたときだけ出す。JS が無い・実行環境に届かないときに嘘を言わない */}
+      <p class="hero-caption">
+        重ねてあるコードが、この面で実際に動いています。
+      </p>
+
       <div class="hero-copy">
         <p class="hero-eyebrow">p5.js スケッチの開発・共有プラットフォーム</p>
         {/* 句ごとに折り返す。日本語は語の途中で折れると読みにくい */}
@@ -142,77 +163,91 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
         </div>
         <p class="hero-note">書いて動かすだけなら、ログインは要りません。</p>
       </div>
-
-      <figure class="hero-figure">
-        {/* 見本は眺めるもの。操作も読み上げも受けない (`inert`) — 中の iframe に
-            フォーカスが入ったり、スマホで枠の上をなぞったときにページが送れなく
-            なったりしないようにする。意味は下の説明が持つ */}
-        <div
-          class="hero-stage"
-          id="hero-stage"
-          data-preview-origin={previewOrigin}
-          inert
-        >
-          <p class="hero-file">{HERO_SKETCH_FILE}</p>
-          {/* エディタと同じく、コードをスケッチの上に重ねる。実行に回るのと同じ
-              文字列をそのまま載せる (set:text は値をエスケープする) */}
-          <pre class="hero-code" set:text={HERO_SKETCH_CODE} />
-        </div>
-        {/* 動いたときだけ出す。JS が無い・実行環境に届かないときに嘘を言わない */}
-        <figcaption class="hero-caption">
-          重ねてあるコードが、この枠の中で実際に動いています。
-        </figcaption>
-      </figure>
     </section>
 
-    {/* ライブの棚 (#205「いま作っています」)。ヒーローのすぐ下が、ライブコーディングを
-        入口で見せる場所。0 件なら棚ごと出さない (空の棚で「誰もいない」を見せない)。
-        続きはフィードのライブの並び (`/explore?sort=live` — UI 刷新 U-4) へ送る */}
-    {liveCards !== null && (
-      <section class="live-shelf" aria-labelledby="live-heading">
-        <h2 id="live-heading">いま作っています</h2>
-        <p class="shelf-lead">
-          作者がいまエディタで書いている作品です。開くと、作者が動かし直すたびに画面が追従します。
-        </p>
-        <SketchGrid cards={liveCards} shelf />
-        <div class="actions latest-more">
-          <a class="button" href={exploreHref("live")}>
-            ライブ中の作品をすべて見る
-          </a>
-        </div>
-      </section>
-    )}
-
-    <section class="features" aria-labelledby="features-heading">
-      <h2 id="features-heading">p5stage でできること</h2>
-      <ul class="feature-list">
-        {FEATURES.map((feature) => (
-          <li class="feature">
-            <p class="feature-label" aria-hidden="true">
-              {`// ${feature.label}`}
-            </p>
-            <h3>{feature.title}</h3>
-            <p class="feature-body">{feature.body}</p>
-          </li>
-        ))}
-      </ul>
-    </section>
-
-    <section class="latest" aria-labelledby="latest-heading">
-      <h2 id="latest-heading">新着の作品</h2>
-      {cards.length === 0 ? (
-        <p class="empty">公開された作品はまだありません。</p>
-      ) : (
-        <Fragment>
-          <SketchGrid cards={cards} shelf />
-          <div class="actions latest-more">
-            <a class="button" href={EXPLORE_PATH}>
-              すべての作品を見る
+    <div class="home">
+      {/* ライブの棚 (#205「いま作っています」)。ヒーローのすぐ下が、ライブコーディングを
+          入口で見せる場所。0 件なら棚ごと出さない。続きはフィードのライブの並びへ */}
+      {liveCards !== null && (
+        <section class="shelf live-shelf" aria-labelledby="live-heading">
+          <div class="shelf-head">
+            <h2 id="live-heading">いま作っています</h2>
+            <a class="shelf-more" href={exploreHref("live")}>
+              ライブ中の作品をすべて見る<span aria-hidden="true"> →</span>
             </a>
           </div>
-        </Fragment>
+          <SketchGrid cards={liveCards} shelf />
+        </section>
       )}
-    </section>
+
+      <section class="shelf latest" aria-labelledby="latest-heading">
+        <div class="shelf-head">
+          <h2 id="latest-heading">新着の作品</h2>
+          {latestUpdatedAt !== null && (
+            <p class="shelf-meta">
+              <span class="shelf-meta-label">更新</span>
+              <LocalTime value={latestUpdatedAt} />
+            </p>
+          )}
+          {cards.length > 0 && (
+            <a class="shelf-more" href={EXPLORE_PATH}>
+              すべての作品を見る<span aria-hidden="true"> →</span>
+            </a>
+          )}
+        </div>
+        {cards.length === 0 ? (
+          <p class="empty">公開された作品はまだありません。</p>
+        ) : (
+          <SketchGrid cards={cards} shelf />
+        )}
+      </section>
+
+      {showTags && (
+        <section class="tags" aria-labelledby="tags-heading">
+          <h2 id="tags-heading" class="tags-heading">
+            タグから
+          </h2>
+          {tagShelves.shelves.map((shelf) => (
+            <section
+              class="shelf tag-shelf"
+              aria-labelledby={`tag-heading-${shelf.tag}`}
+            >
+              <div class="shelf-head">
+                <h3 id={`tag-heading-${shelf.tag}`}>#{shelf.tag}</h3>
+                <p class="shelf-meta">
+                  <span class="shelf-meta-label">作品</span>
+                  {shelf.count}
+                </p>
+                <a class="shelf-more" href={tagPath(shelf.tag)}>
+                  #{shelf.tag} の作品をすべて見る
+                  <span aria-hidden="true"> →</span>
+                </a>
+              </div>
+              <SketchGrid cards={shelf.cards} shelf />
+            </section>
+          ))}
+          {tagShelves.chips.length > 0 && (
+            <div class="tag-more">
+              <TagChips tags={tagShelves.chips} />
+            </div>
+          )}
+        </section>
+      )}
+
+      <section class="features" aria-labelledby="features-heading">
+        <h2 id="features-heading">p5stage でできること</h2>
+        <ul class="feature-list">
+          {FEATURES.map((feature) => (
+            <li class="feature">
+              <p class="feature-label" aria-hidden="true">
+                {`// ${feature.label}`}
+              </p>
+              <h3>{feature.title}</h3>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
   </main>
 </SiteLayout>
 
@@ -225,88 +260,43 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
   if (stage && previewOrigin) {
     startHeroStage(stage, { previewOrigin, files: HERO_SKETCH_FILES });
   }
+
+  // 面の寸法 (見本は `windowWidth × windowHeight` = 面の大きさで描く)。
+  const size = document.querySelector<HTMLElement>("[data-hero-size]");
+  if (stage && size && typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(() => {
+      const { width, height } = stage.getBoundingClientRect();
+      size.textContent = `${Math.round(width)}×${Math.round(height)}`;
+    }).observe(stage);
+  }
 </script>
 
 <style>
-  .home {
-    max-width: 72rem;
-    margin: 0 auto;
-    padding: 0 var(--page-gutter) 5rem;
-  }
-
-  h2 {
-    margin: 0 0 1.5rem;
-    font-size: 1.375rem;
-    line-height: 1.4;
-  }
-
   /* ---- ヒーロー ---- */
 
+  /* 全幅の暗い面 (墨の反転 — ADR 0066)。端末の明暗に追従せず、暗い側のトークンを引く
+     (スケッチ自身が暗い背景を塗る)。中の文字とボタンも暗い側の色になる。 */
   .hero {
-    display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-    gap: clamp(2rem, 5vw, 4rem);
-    align-items: center;
-    padding: clamp(2.5rem, 7vw, 5rem) 0;
-  }
-
-  @media (width < 54rem) {
-    .hero {
-      grid-template-columns: minmax(0, 1fr);
-      padding-top: 2rem;
-    }
-  }
-
-  /* ラベルの扱い。ティールは 5 つの用途 (ADR 0064 決定 3) にだけ使うので塗らない。 */
-  .hero-eyebrow {
-    margin: 0 0 0.75rem;
-    color: var(--muted);
-    font-size: 0.875rem;
-    font-weight: 600;
-  }
-
-  h1 {
-    margin: 0 0 1rem;
-    font-size: clamp(1.875rem, 4.4vw, 2.75rem);
-    line-height: 1.3;
-    letter-spacing: -0.01em;
-  }
-
-  h1 span {
-    display: inline-block;
-  }
-
-  .hero-lead {
-    margin: 0 0 1.75rem;
-    color: var(--muted);
-  }
-
-  .hero-note {
-    margin: 1rem 0 0;
-    color: var(--muted);
-    font-size: 0.8125rem;
-  }
-
-  /* ボタンの形は共通部品 (styles/button.css) が持つ。ここは並べるだけ。 */
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: calc(var(--unit) * 1.5);
-  }
-
-  .hero-figure {
-    margin: 0;
-  }
-
-  /* 見本の枠。エディタの実行面と同じく暗い側に固定し、端末の明暗には追従しない
-     (スケッチ自身が暗い背景を塗る)。実行面は枠の無い箱なので線も角丸も付けない
-     (ADR 0064 追記「枠と十字の描き方」)。動く前と JS が無いときは、点の下地の上に
-     コードだけが見える。 */
-  .hero-stage {
     position: relative;
-    aspect-ratio: 4 / 3;
+    display: grid;
+    grid-template-rows: 1fr auto;
+    min-height: clamp(30rem, 72vh, 46rem);
     overflow: hidden;
     color-scheme: dark;
+    background: var(--bg);
+    color: var(--fg);
+    /* 見出しや説明を作品の上で読ませるための影。ADR 0064 の「影は使わない」の
+       **意図した例外**で、浮かせるためではない (styles/editor-overlay.css と同じレシピ)。
+       子へ継がせて、面の上の文字すべてに 1 か所で効かせる。 */
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- 作品の色の上で文字を読ませる影 (ADR 0066) */
+    text-shadow: 0 0 6px var(--bg);
+  }
+
+  /* 見本の面。ヒーロー全体に敷く。動く前と JS が無いときは、点の下地の上にコードだけが
+     見える。実行面は枠の無い箱なので線を付けない (ADR 0064 追記「枠と十字の描き方」)。 */
+  .hero-stage {
+    position: absolute;
+    inset: 0;
     background:
       radial-gradient(
           circle at 1px 1px,
@@ -329,56 +319,101 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     color-scheme: light;
   }
 
-  /* ファイルタブに見立てた札。 */
-  .hero-file {
+  /* ヒーローの中の段組み。本文 (.home) と同じ縦線にそろえる。 */
+  .hero-copy,
+  .hero-origin,
+  .hero-size,
+  .hero-caption {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* 重ねたコード。面の右側に置き、見出しと重ならないようにする。透過エディタの
+     見え方を真似る (影は .hero から継ぐ)。枠より長い分は下へ薄れて消える
+     (マスクは不透明度だけを見るので、色は何でもよい — 直書きを避けて `--fg` を使う)。 */
+  .hero-source {
     position: absolute;
     z-index: 1;
-    top: 0.75rem;
-    left: 1rem;
-    margin: 0;
+    top: calc(var(--unit) * 5);
+    right: max(
+      var(--page-gutter),
+      calc((100% - 72rem) / 2 + var(--page-gutter))
+    );
+    bottom: 0;
+    width: var(--hero-source-width);
+    mask-image: linear-gradient(var(--fg) 60%, transparent 96%);
+  }
+
+  .hero {
+    --hero-source-width: min(30rem, 38%);
+  }
+
+  @media (width < 54rem) {
+    .hero-source {
+      display: none;
+    }
+  }
+
+  /* ファイルタブに見立てた札。 */
+  .hero-file {
+    display: inline-block;
+    margin: 0 0 var(--unit);
     padding: 0 0.125rem 0.125rem;
     border-bottom: 2px solid var(--accent);
     color: color-mix(in srgb, var(--fg) 90%, transparent);
     font-family: var(--code-font-family);
     font-size: 0.75rem;
     line-height: 1.5;
-    /* 下の .hero-code と同じ理由の、意図した例外の影。 */
-    text-shadow: 0 0 3px var(--bg);
   }
 
-  /* 透過エディタの見え方を真似る (styles/editor-overlay.css のレシピ — 影を敷いて
-     明るいスケッチの上でも輪郭を残す)。この影は ADR 0064 の「影は使わない」の
-     **意図した例外**で、浮かせるためではなく、作品の色の上で文字を読ませるため。
-     色は暗い面の地 (`--bg`)。枠より長い分は下へ薄れて消える (マスクは不透明度だけを
-     見るので、色は何でもよい — 直書きを避けて `--fg` を使う)。 */
   .hero-code {
-    position: absolute;
-    z-index: 1;
-    inset: 0;
     margin: 0;
-    padding: 2.75rem 1rem 0;
     overflow: hidden;
-    color: color-mix(in srgb, var(--fg) 90%, transparent);
+    color: color-mix(in srgb, var(--fg) 75%, transparent);
     font-family: var(--code-font-family);
-    font-size: clamp(0.6875rem, 1.15vw, 0.8125rem);
+    font-size: 0.75rem;
     line-height: 1.6;
     tab-size: 2;
-    text-shadow: 0 0 3px var(--bg);
-    mask-image:
-      linear-gradient(var(--fg) 70%, transparent 98%),
-      linear-gradient(
-        to right,
-        var(--fg) calc(100% - 1.5rem),
-        transparent calc(100% - 0.25rem)
-      );
-    mask-composite: intersect;
+  }
+
+  /* 原点・寸法・説明は等幅の小さな値 (決定 6)。四隅に寄せる。 */
+  .hero-origin,
+  .hero-size,
+  .hero-caption {
+    position: absolute;
+    margin: 0;
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+  }
+
+  /* 小さな文字は、作品の明るい粒の上では影だけでは読めない。面の地を敷いて、
+     地と文字を反転させた札にする (ADR 0064 の方向 — 地と文字の反転)。 */
+  .hero-origin,
+  .hero-size,
+  .hero-caption,
+  .hero-eyebrow,
+  .hero-lead,
+  .hero-note {
+    width: fit-content;
+    padding: 0.125em 0.375em;
+    background: var(--bg);
+  }
+
+  .hero-origin {
+    top: var(--unit);
+    left: var(--page-gutter);
+  }
+
+  .hero-size {
+    right: var(--page-gutter);
+    bottom: var(--unit);
   }
 
   .hero-caption {
+    top: var(--unit);
+    right: var(--page-gutter);
     visibility: hidden;
-    margin: 0.625rem 0 0;
-    color: var(--muted);
-    font-size: 0.8125rem;
   }
 
   /* 1 度でも画面に出たら (止めた後も) 説明を出す。 */
@@ -386,19 +421,150 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     visibility: visible;
   }
 
-  /* ---- ライブの棚 ---- */
-
-  .live-shelf {
-    padding: 0 0 4rem;
+  .hero-copy {
+    grid-row: 2;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: calc(72rem + var(--page-gutter) * 2);
+    margin: 0 auto;
+    padding: calc(var(--unit) * 4) var(--page-gutter) calc(var(--unit) * 6);
   }
 
-  /* 見出しの前の点は、カードの「ライブ」の印と同じ四角 (SketchGrid.astro の
-     `.card-live::before`)。ライブは「いまの状態」なのでティール (ADR 0064 決定 3)。 */
+  /* 見出しと説明は、コードの欄の左に収める。コードの欄の幅と右端は本文の縦線から
+     測っているので、同じ値を右の余白に取れば重ならない (どちらの % もヒーローの幅を見る)。
+     上の `padding` の一括指定より後に置く。 */
+  @media (width >= 54rem) {
+    .hero-copy {
+      padding-right: calc(var(--hero-source-width) + var(--page-gutter) * 2);
+    }
+  }
+
+  /* ラベルの扱い。ティールは 5 つの用途 (ADR 0064 決定 3) にだけ使うので塗らない。 */
+  .hero-eyebrow {
+    margin: 0 0 var(--unit);
+    color: var(--muted);
+    font-size: var(--text-label);
+    font-weight: 600;
+  }
+
+  /* 大小の対比を極端に取る (決定 6)。 */
+  h1 {
+    margin: 0 0 calc(var(--unit) * 2);
+    font-size: clamp(2.5rem, 5.5vw, 4.5rem);
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+  }
+
+  h1 span {
+    display: inline-block;
+  }
+
+  .hero-lead {
+    max-width: 34em;
+    margin: 0 0 calc(var(--unit) * 3);
+    font-size: var(--text-body);
+  }
+
+  .hero-note {
+    margin: calc(var(--unit) * 1.5) 0 0;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  /* ボタンの形は共通部品 (styles/button.css) が持つ。ここは並べるだけ。
+     ボタンの中の文字には、面の上の文字の影を継がせない (主ボタンは発光を持つ)。 */
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) * 1.5);
+  }
+
+  .actions .button {
+    text-shadow: none;
+  }
+
+  /* 枠を持たない副ボタンは、作品の上で地が透けると読めない。面の地を敷く。 */
+  .actions .button:not(.button-primary) {
+    background: var(--bg);
+  }
+
+  .actions .button:not(.button-primary):hover {
+    background: var(--fg);
+    color: var(--bg);
+  }
+
+  /* ---- 本文 ---- */
+
+  .home {
+    max-width: 72rem;
+    margin: 0 auto;
+    padding: calc(var(--unit) * 5) var(--page-gutter) calc(var(--unit) * 10);
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 1.375rem;
+    line-height: 1.4;
+  }
+
+  /* ---- 棚 ---- */
+
+  .shelf {
+    margin-bottom: calc(var(--unit) * 6);
+  }
+
+  /* 節の頭は 1.5px の墨の線 (ADR 0064 決定 4)。見出し・小さなメタ・行き先を 1 行に並べる。 */
+  .shelf-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit) calc(var(--unit) * 2);
+    align-items: baseline;
+    margin-bottom: calc(var(--unit) * 1.5);
+    padding-top: calc(var(--unit) * 1.25);
+    border-top: var(--stroke) solid var(--fg);
+  }
+
+  .shelf-head h3 {
+    margin: 0;
+    font-size: 1.125rem;
+    line-height: 1.4;
+  }
+
+  /* 件数や時刻は強調しない。短い漢字のラベル + 等幅の値 (決定 6)。 */
+  .shelf-meta {
+    margin: 0;
+    font-family: var(--code-font-family);
+    font-size: var(--text-meta);
+  }
+
+  .shelf-meta-label {
+    margin-right: 0.375em;
+    color: var(--muted);
+    font-family: var(--body-font-family);
+    font-size: var(--text-label);
+  }
+
+  .shelf-more {
+    margin-left: auto;
+    color: var(--fg);
+    font-size: 0.875rem;
+    text-decoration: none;
+  }
+
+  .shelf-more:hover {
+    text-decoration: underline;
+  }
+
+  .shelf-more:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  /* ライブは「いまの状態」なのでティールの四角 (ADR 0064 決定 3。カードの印と同じ形)。 */
   .live-shelf h2 {
     display: flex;
     gap: 0.625rem;
     align-items: center;
-    margin-bottom: 0.5rem;
   }
 
   .live-shelf h2::before {
@@ -409,76 +575,86 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     content: "";
   }
 
-  .shelf-lead {
-    margin: 0 0 1.5rem;
+  .empty {
     color: var(--muted);
-    font-size: 0.9375rem;
   }
 
-  /* ---- 特徴 ---- */
+  /* ---- タグから ---- */
 
-  .features {
-    padding: 1rem 0 4rem;
+  .tags {
+    margin-bottom: calc(var(--unit) * 6);
+  }
+
+  .tags-heading {
+    margin-bottom: calc(var(--unit) * 2);
+  }
+
+  /* タグごとの棚は「タグから」の中の小節。頭の線は区画の中の区切り (1px の罫)。 */
+  .tag-shelf {
+    margin-bottom: calc(var(--unit) * 4);
+  }
+
+  .tag-shelf .shelf-head {
+    border-top: var(--stroke-rule) solid var(--rule);
+  }
+
+  /* ---- できること ---- */
+
+  /* 1 行の帯。外枠は構造の線、マスの間は罫 (決定 4)。 */
+  .features h2 {
+    margin-bottom: calc(var(--unit) * 1.5);
+    padding-top: calc(var(--unit) * 1.25);
+    border-top: var(--stroke) solid var(--fg);
   }
 
   .feature-list {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1.25rem;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     margin: 0;
     padding: 0;
+    border: var(--stroke) solid var(--fg);
     list-style: none;
   }
 
   @media (width < 60rem) {
     .feature-list {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 
   @media (width < 36rem) {
     .feature-list {
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
-  /* 面の背景色と枠で囲まず、項目の頭の罫で区切る (ADR 0064 決定 4)。 */
+  /* マスの右と下に罫を引き、外枠と重なる分は外枠の内側で切れて見えなくなる
+     (はみ出しを隠す)。 */
+  .feature-list {
+    overflow: hidden;
+  }
+
   .feature {
-    padding: calc(var(--unit) * 2) 0 calc(var(--unit) * 1.5);
-    border-top: var(--stroke-rule) solid var(--rule);
+    margin: 0 calc(-1 * var(--stroke-rule)) calc(-1 * var(--stroke-rule)) 0;
+    padding: calc(var(--unit) * 1.5);
+    border-right: var(--stroke-rule) solid var(--rule);
+    border-bottom: var(--stroke-rule) solid var(--rule);
   }
 
   /* コードのコメントに見立てた札。メタ情報と同じ等幅の値の扱い (決定 6) で、
      ティールの用途ではないので塗らない。 */
   .feature-label {
-    margin: 0 0 0.5rem;
+    margin: 0 0 0.25rem;
     color: var(--muted);
     font-family: var(--code-font-family);
-    font-size: var(--text-meta);
+    font-size: var(--text-label);
     font-weight: 600;
     letter-spacing: 0.04em;
   }
 
   h3 {
-    margin: 0 0 0.5rem;
-    font-size: 1.0625rem;
-    line-height: 1.45;
-  }
-
-  .feature-body {
     margin: 0;
-    color: var(--muted);
     font-size: 0.9375rem;
-  }
-
-  /* ---- 新着の棚 ---- */
-
-  .latest-more {
-    justify-content: center;
-    margin-top: 2rem;
-  }
-
-  .empty {
-    color: var(--muted);
+    line-height: 1.45;
   }
 </style>

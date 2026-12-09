@@ -1,5 +1,5 @@
 /**
- * トップページ (#204)。サービスの紹介ページ。
+ * トップページ (#204 / #453)。サイトの入口。
  *
  * ここで確かめるのは 4 つ。
  *
@@ -100,7 +100,7 @@ test.describe("トップページ (紹介)", () => {
     );
   });
 
-  test("新着の棚に公開作品が数件並び、フィードへの道で締まる", async ({
+  test("新着の棚に公開作品が並び、見出しの横からフィードへ進める", async ({
     page,
   }) => {
     await page.goto("/");
@@ -108,7 +108,7 @@ test.describe("トップページ (紹介)", () => {
     // 並ぶ顔ぶれは並行する spec の保存で入れ替わるので、名指しでは見ない。
     const cards = shelf(page).locator("[data-infinite-items] > li");
     await expect(cards.first()).toBeVisible();
-    expect(await cards.count()).toBeLessThanOrEqual(8);
+    expect(await cards.count()).toBeLessThanOrEqual(24);
     await expect(cards.first().getByRole("link")).toHaveAttribute(
       "href",
       /^\/@[^/]+\/[A-Za-z0-9_-]{16}$/
