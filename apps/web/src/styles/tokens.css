@@ -17,7 +17,19 @@
  * `stylelint.config.js`)。色をじかに書いてよいのはこのファイルだけ。
  */
 
-:root {
+/*
+ * トークンは `:root` に加えて、`data-scheme` を持つ要素の上でも宣言し直す。
+ *
+ * 本番ビルドは CSS を縮めるとき、`light-dark()` を古いブラウザ向けの
+ * `var(--lightningcss-light, 明) var(--lightningcss-dark, 暗)` に書き換える。カスタム
+ * プロパティの中の `var()` は**宣言した要素で値が決まる**ので、`:root` で宣言しただけだと
+ * トークンは `:root` の明暗で固まり、子の要素に `color-scheme: dark` を付けても暗い側に
+ * 切り替わらない (開発サーバは書き換えないので気付きにくい — #456)。
+ * 入れ子で明暗を切り替える要素には `data-scheme="dark"` を付け、そこでトークンを
+ * 宣言し直させる (例: トップのヒーロー)。
+ */
+:root,
+[data-scheme] {
   color-scheme: light dark;
 
   /* 色 (決定 2)。ティールの使いどころは決定 3 */
@@ -77,6 +89,6 @@
   --dur-blink: 1s; /* ライブの印の点滅の周期・締切の刻み */
 }
 
-:root[data-scheme="dark"] {
+[data-scheme="dark"] {
   color-scheme: dark;
 }

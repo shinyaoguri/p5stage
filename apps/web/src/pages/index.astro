@@ -111,7 +111,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
   canonical={canonicalUrl}
 >
   <main>
-    <section class="hero" aria-labelledby="hero-heading">
+    <section class="hero" aria-labelledby="hero-heading" data-scheme="dark">
       {/* 見本は眺めるもの。操作も読み上げも受けない (`inert`) — 中の iframe に
           フォーカスが入ったり、スマホで面の上をなぞったときにページが送れなく
           なったりしないようにする。意味は見出しと説明が持つ */}
@@ -275,14 +275,15 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
   /* ---- ヒーロー ---- */
 
   /* 全幅の暗い面 (墨の反転 — ADR 0066)。端末の明暗に追従せず、暗い側のトークンを引く
-     (スケッチ自身が暗い背景を塗る)。中の文字とボタンも暗い側の色になる。 */
+     (スケッチ自身が暗い背景を塗る)。中の文字とボタンも暗い側の色になる。
+     暗い側にするのは `data-scheme="dark"` の属性で、CSS の `color-scheme` ではない —
+     本番ビルドではトークンをこの要素で宣言し直さないと切り替わらない (styles/tokens.css)。 */
   .hero {
     position: relative;
     display: grid;
     grid-template-rows: 1fr auto;
     min-height: clamp(30rem, 72vh, 46rem);
     overflow: hidden;
-    color-scheme: dark;
     background: var(--bg);
     color: var(--fg);
     /* 見出しや説明を作品の上で読ませるための影。ADR 0064 の「影は使わない」の

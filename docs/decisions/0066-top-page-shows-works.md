@@ -66,6 +66,11 @@
 ## 影響
 
 - `apps/web/src/pages/index.astro` を組み直した。棚の読み込みに `lib/home/tag-shelves.ts` を足した
+- ヒーローは `data-scheme="dark"` の属性で暗い側にする。本番ビルドは `light-dark()` を
+  `var(--lightningcss-*)` に書き換えるので、トークンを `:root` で宣言しただけでは、子の要素の
+  `color-scheme: dark` で暗い側に切り替わらない。`tokens.css` は `data-scheme` を持つ要素の上でも
+  トークンを宣言し直す (ダイアログなど、CSS の `color-scheme: dark` だけで暗くしている部品は
+  同じ理由で本番では切り替わっていない — #459 で直す)
 - `SketchGrid` の `shelf` の列数が変わった (4 / 2 列 → 8 / 4 / 2 列)。`shelf` を使っているのは
   トップだけ
 - トップの問い合わせは、新着・ライブ中・人気タグに、タグごとの作品 (最大 3 本) が加わる。

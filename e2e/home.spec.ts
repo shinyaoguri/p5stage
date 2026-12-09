@@ -76,6 +76,31 @@ test.describe("トップページ (紹介)", () => {
     await expect(features).toContainText("版をさかのぼれる");
   });
 
+  test("ヒーローは明るい配色の端末でも暗い面 (トークンの暗い側) で描く", async ({
+    page,
+  }) => {
+    // 本番ビルドは CSS の `light-dark()` を古いブラウザ向けに書き換え、色のトークンを
+    // `:root` で決めてしまう。要素に `color-scheme: dark` を付けるだけでは暗い側に
+    // 切り替わらない (#456 で起きた)。E2E はビルドしたものを配るので、ここで捕まえる。
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/");
+
+    const colors = await hero(page).evaluate((section) => {
+      const heading = section.querySelector("h1");
+      const lead = section.querySelector(".hero-lead");
+      if (heading === null || lead === null) return null;
+      return {
+        heading: getComputedStyle(heading).color,
+        lead: getComputedStyle(lead).backgroundColor,
+      };
+    });
+    // 暗い側の墨 (#f2f2ee) と地 (#0d0d0e)。値の正本は tokens.css。
+    expect(colors).toEqual({
+      heading: "rgb(242, 242, 238)",
+      lead: "rgb(13, 13, 14)",
+    });
+  });
+
   test("「スケッチを書き始める」でエディタへ進める", async ({ page }) => {
     await page.goto("/");
 
