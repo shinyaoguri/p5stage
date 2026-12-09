@@ -64,7 +64,7 @@ test.describe("トップページ (紹介)", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText(
       "p5.js を書いて"
     );
-    await expect(hero(page)).toContainText("共有できる場所");
+    await expect(hero(page)).toContainText("共有プラットフォーム");
 
     // 差別化の 3 本 (要件 1) が特徴として読める。
     const features = page.locator("section.features");
