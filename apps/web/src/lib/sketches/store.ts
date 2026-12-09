@@ -19,6 +19,7 @@ import type { DeletionSubject } from "./deletion";
 import { generateSketchId } from "./id";
 import type { License, LicenseBoundary } from "./license";
 import {
+  LATEST_PER_AUTHOR_WINDOW,
   LISTED_SKETCH,
   LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX,
   OWN_UNLISTED_SKETCH,
@@ -405,12 +406,17 @@ function beforeClause(before: PageCursor | null): {
 }
 
 /**
- * 公開作品を新しい順に、作者ごと引く (Phase 5 の新着ギャラリー)。
+ * 公開作品を新しい順に、作者ごと引く (Phase 5 の新着ギャラリー。`/explore` の新着と
+ * トップの新着の棚)。
  *
  * `visibility` を先頭に置いた `sketches_public` インデックス (0002) に乗る形。
  * **開けない作品と止まった作品は並べない** — 未保存 (`current_revision IS NULL`) は
  * 開いても中身が出ない。GitHub 側で消されて凍結した作品 (`gist_deleted_at`) は
  * 最後の版を見せ続けるが (ADR 0026)、もう更新されないので新着として探す対象にしない。
+ *
+ * **作者ごとに間引く** (`LATEST_PER_AUTHOR_WINDOW` — #449 / ADR 0068)。1 人の連投や
+ * 続けての保存で新着が埋まらないよう、同じ作者は区切り 1 つにつき最新の 1 件だけ出す。
+ * 間引いた作品も作者ページ・タグ・検索には出る。
  */
 export async function listPublicSketches(
   db: D1Database,
@@ -425,6 +431,7 @@ export async function listPublicSketches(
          FROM sketches s
          JOIN users u ON u.id = s.owner_id
         WHERE ${LISTED_SKETCH}
+          AND ${LATEST_PER_AUTHOR_WINDOW}
           ${after.sql}
         ORDER BY s.updated_at DESC, s.id DESC
         LIMIT ?`

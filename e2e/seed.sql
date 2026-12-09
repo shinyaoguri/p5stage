@@ -309,7 +309,9 @@ DELETE FROM sketches WHERE title LIKE 'E2E 検索%';
 -- - 作者を分けるのは、その人のページ (`/@e2e-crowd`) の件数を実行ごとに
 --   変えないため (並行する spec が作品を増やすのは別の人のページ)
 -- - 時刻は他の種より**古く**して、新着の 1 ページ目 (フィード・検索) を見る既存の
---   テストから押し出さない。1 件ずつ 1 秒ずらして並びを決める
+--   テストから押し出さない。1 件ずつ 1 時間ずらして並びを決める。新着は同じ作者を
+--   1 時間の区切りにつき 1 件に間引く (ADR 0068 / `LATEST_WINDOW_MS`) ので、
+--   区切りより細かくずらすと群れがフィードで 1 件に畳まれ、1 ページを超えなくなる
 -- - 題は既存の検索語 (「公開スケッチ」など) に当たらない語にする
 INSERT OR REPLACE INTO users (id, login, avatar_url, created_at, updated_at)
 VALUES (434343, 'e2e-crowd', NULL, 0, 0);
@@ -325,7 +327,7 @@ SELECT
   'E2ECrowd' || printf('%08d', n), 434343,
   'e2ec' || printf('%028d', n), 'E2E 群れ ' || printf('%02d', n),
   '', 'public',
-  (unixepoch() - 86400 - n) * 1000, (unixepoch() - 86400 - n) * 1000,
+  (unixepoch() - 86400 - n * 3600) * 1000, (unixepoch() - 86400 - n * 3600) * 1000,
   'e2e1111111111111111111111111111111111111', '"e2e"',
   unixepoch() * 1000, NULL, NULL
 FROM crowd;

@@ -18,11 +18,58 @@
  * 単体テスト: `test/listed-sketches.test.ts` (一覧ごとに、出ない種が出ないことを固定する)。
  */
 
+/**
+ * 一覧に並べる作品の条件を、sketches の別名 `alias` で作る。
+ *
+ * 一覧の問い合わせは `LISTED_SKETCH` (別名 `s`) を使う。別名を変えたいのは、同じ表を
+ * 副問い合わせでもう一度引く断片 (`LATEST_PER_AUTHOR_WINDOW`) だけ。
+ */
+export function listedSketch(alias: string): string {
+  return `${alias}.visibility = 'public'
+          AND ${alias}.current_revision IS NOT NULL
+          AND ${alias}.gist_deleted_at IS NULL
+          AND ${alias}.deleted_at IS NULL`;
+}
+
 /** 一覧に並べる作品 (`s` は sketches の別名)。 */
-export const LISTED_SKETCH = `s.visibility = 'public'
-          AND s.current_revision IS NOT NULL
-          AND s.gist_deleted_at IS NULL
-          AND s.deleted_at IS NULL`;
+export const LISTED_SKETCH = listedSketch("s");
+
+/**
+ * 新着の間引きの区切りの幅 (ミリ秒)。#449 / ADR 0068。
+ *
+ * 規模に応じて変える。広げるほど 1 人が新着に出られる回数が減る。
+ */
+export const LATEST_WINDOW_MS = 60 * 60 * 1000;
+
+/**
+ * 新着で、作者ごとに区切り 1 つにつき最新の 1 件だけを残す (#449 / ADR 0068)。
+ *
+ * `updated_at` を `LATEST_WINDOW_MS` の区切り (UTC の時刻の境目) で切り、同じ作者・同じ
+ * 区切りに**もっと新しい一覧に載る作品**があれば外す。同じ時刻なら ID の大きい方を残す
+ * (新着の並び `updated_at DESC, id DESC` の先頭を残すのと同じ)。新着は保存のたびに上へ
+ * 来るので、新しく作る連投だけでなく、手持ちの作品を次々に保存しても 1 人で埋まらない。
+ *
+ * 副問い合わせは「同じ区切りの末尾より前」だけを見る。区切りの先頭の側は、`s` より新しい
+ * ことで足りる (`s` より新しければ `s` の区切りの先頭より後)。
+ *
+ * 行ごとに決まる条件なので、キーセット方式のページ送り (`page-cursor.ts`) がそのまま使え、
+ * 誰に対しても同じ結果になる (共有キャッシュの前提を崩さない)。副問い合わせは
+ * `sketches_owner (owner_id, updated_at DESC)` の索引に乗る。
+ *
+ * 限定公開・凍結・削除した作品は、ほかの作品を隠さない (副問い合わせも一覧の条件で絞る)。
+ * 作者ページ・タグ・検索には使わない — 間引くのは「今」を見せる新着だけ。
+ *
+ * `LISTED_SKETCH` と並べて `WHERE` に差し込む。sketches の別名は `s`。
+ */
+export const LATEST_PER_AUTHOR_WINDOW = `NOT EXISTS (
+            SELECT 1
+              FROM sketches t
+             WHERE t.owner_id = s.owner_id
+               AND t.updated_at < (s.updated_at / ${String(LATEST_WINDOW_MS)} + 1) * ${String(LATEST_WINDOW_MS)}
+               AND (t.updated_at > s.updated_at
+                    OR (t.updated_at = s.updated_at AND t.id > s.id))
+               AND ${listedSketch("t")}
+          )`;
 
 /**
  * 同じ条件で、`visibility` を索引に使わせない形 (単項の `+`)。
