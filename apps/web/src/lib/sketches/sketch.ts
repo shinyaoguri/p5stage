@@ -8,6 +8,8 @@
 import type { MotionRef, ThumbnailLayout } from "@p5stage/shared";
 
 import { isAiInvolvement, type AiInvolvement } from "./ai-involvement";
+import type { ModerationHold } from "../moderation/report";
+
 import type { ListingHold } from "./fingerprint";
 import { DEFAULT_LICENSE, isLicense, type License } from "./license";
 
@@ -137,6 +139,15 @@ export interface Sketch {
    * (`sketchForViewer` が落とす)。
    */
   readonly listingHold: ListingHold | null;
+  /**
+   * 運営の処分 (`moderation_hold` — #451 / ADR 0085)。通報がたまって仮に外している
+   * (`pending`)・運営が外すと決めた (`hidden`) なら値を持ち、公開でも一覧に出ない。
+   * 保存では動かない。
+   *
+   * **持ち主にだけ返す**。他人に返すと、通報を受けていることが外から分かる
+   * (`sketchForViewer` が落とす)。
+   */
+  readonly moderationHold: ModerationHold | null;
 }
 
 /** 一覧に載せない理由として読める値か。 */

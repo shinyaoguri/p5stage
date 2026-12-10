@@ -12,13 +12,21 @@
 import type { Sketch } from "./sketch";
 
 /**
- * 作者以外に返してよい作品の形。Gist の ID と、一覧に載せない理由 (`listingHold` —
- * #551) を持たない。後者は返すと「派生して何も変えていない」が外から分かる。
+ * 作者以外に返してよい作品の形。Gist の ID・一覧に載せない理由 (`listingHold` — #551)・
+ * 運営の処分 (`moderationHold` — #451) を持たない。返すと「派生して何も変えていない」
+ * 「通報を受けている」が外から分かる。
  */
-export type SketchForViewer = Omit<Sketch, "gistId" | "listingHold">;
+export type SketchForViewer = Omit<
+  Sketch,
+  "gistId" | "listingHold" | "moderationHold"
+>;
 
 /** 作者以外への応答から落とす鍵。 */
-const OWNER_ONLY_KEYS: ReadonlySet<string> = new Set(["gistId", "listingHold"]);
+const OWNER_ONLY_KEYS: ReadonlySet<string> = new Set([
+  "gistId",
+  "listingHold",
+  "moderationHold",
+]);
 
 /** 応答を組む相手。未ログインなら null。 */
 export interface GistViewer {

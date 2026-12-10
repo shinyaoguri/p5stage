@@ -48,6 +48,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     forkedFromLicense: null,
     aiInvolvement: null,
     listingHold: null,
+    moderationHold: null,
     ...overrides,
   };
 }
@@ -84,6 +85,20 @@ describe("sketchForViewer", () => {
       // 鍵ごと落とす (null にすると「載せてよい作品」と読める)。
       expect("listingHold" in view.sketch).toBe(false);
       expect(JSON.stringify(view)).not.toContain("unchanged_fork");
+    }
+  });
+
+  it("運営の処分は作者にだけ返す (#451)", () => {
+    const held = sketch({ moderationHold: "pending" });
+
+    expect(sketchForViewer(held, OWNER).sketch).toMatchObject({
+      moderationHold: "pending",
+    });
+    for (const viewer of [OTHER, null]) {
+      const view = sketchForViewer(held, viewer);
+      // 通報を受けていることが外から分からないように、鍵ごと落とす。
+      expect("moderationHold" in view.sketch).toBe(false);
+      expect(JSON.stringify(view)).not.toContain("pending");
     }
   });
 

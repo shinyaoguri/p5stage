@@ -29,6 +29,10 @@ import {
   type AiInvolvement,
 } from "../../lib/sketches/ai-involvement";
 import { sketchPermalink } from "../../lib/sketches/content";
+import {
+  moderationHoldNote,
+  type ModerationHold,
+} from "../../lib/moderation/report";
 import type { ListingHold } from "../../lib/sketches/fingerprint";
 import {
   isLicense,
@@ -136,6 +140,8 @@ export class SketchAboutDrawer {
   #visibility: Visibility | null = null;
   /** 一覧に載せない理由 (#551)。持ち主への応答にしか来ない。 */
   #listingHold: ListingHold | null = null;
+  /** 運営の処分 (#451)。持ち主への応答にしか来ない。保存では動かない。 */
+  #moderationHold: ModerationHold | null = null;
   #saved = false;
   #frozen = false;
   #busy = false;
@@ -248,6 +254,15 @@ export class SketchAboutDrawer {
    */
   setListingHold(hold: ListingHold | null): void {
     this.#listingHold = hold;
+    this.#renderFacts();
+  }
+
+  /**
+   * 運営の処分 (#451 / ADR 0085)。作品を開いたときに渡される。公開範囲によらず、公開範囲の
+   * 行で「運営の確認のため、一覧から外しています」と言う (一覧に載せない理由より先に)。
+   */
+  setModerationHold(hold: ModerationHold | null): void {
+    this.#moderationHold = hold;
     this.#renderFacts();
   }
 
@@ -531,11 +546,13 @@ export class SketchAboutDrawer {
     this.#visibilityButton.textContent = visibilityMenuLabel(this.#visibility);
     const nodes: Node[] = [label, this.#visibilityButton];
     const note =
-      this.#visibility === "unlisted"
-        ? UNLISTED_NOTE
-        : this.#listingHold === null
-          ? null
-          : listingHoldNote(this.#listingHold);
+      this.#moderationHold !== null
+        ? moderationHoldNote()
+        : this.#visibility === "unlisted"
+          ? UNLISTED_NOTE
+          : this.#listingHold === null
+            ? null
+            : listingHoldNote(this.#listingHold);
     if (note !== null) {
       const hint = document.createElement("span");
       hint.className = "app-field-hint";

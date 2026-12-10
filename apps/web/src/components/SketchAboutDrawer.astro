@@ -254,6 +254,17 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
     hidden
   ></section>
 
+  {/* 通報 (#451 / ADR 0085)。削除と同じく区切りの下に置き、ログインしていて作者でない人に
+    だけ SketchActions が節を出してボタンを足す (作者には削除、ほかの人には通報 — 同時には
+    出ない)。過去の版を見ていても出す (通報は版ではなく作品に向ける)。 */}
+  {view !== null && (
+    <section
+      class="sketch-drawer-section sketch-danger sketch-report"
+      id="sketch-report"
+      hidden
+    ></section>
+  )}
+
   {/* 保存は下端に固定する (#549 — 設定ドロワーのフッタと同じ形)。長い説明を書いても、
     スクロールせずに押せる */}
   {view === null && (

@@ -7,6 +7,10 @@
  * 戻せないので、限定公開にしても GitHub 上では誰でも見られる。それを変える前に言う。
  */
 
+import {
+  isModerationHold,
+  type ModerationHold,
+} from "../../lib/moderation/report";
 import type { ListingHold } from "../../lib/sketches/fingerprint";
 import { isListingHold, type Visibility } from "../../lib/sketches/sketch";
 import { listingHoldReason } from "../../lib/sketches/sketch-about";
@@ -44,6 +48,16 @@ export function readListingHold(sketch: unknown): ListingHold | null {
   if (typeof sketch !== "object" || sketch === null) return null;
   const value = (sketch as { listingHold?: unknown }).listingHold;
   return isListingHold(value) ? value : null;
+}
+
+/**
+ * API の応答の `sketch` から、運営の処分を読む (#451 / ADR 0085)。無い・読めないなら null。
+ * 持ち主への応答にしか載らない。
+ */
+export function readModerationHold(sketch: unknown): ModerationHold | null {
+  if (typeof sketch !== "object" || sketch === null) return null;
+  const value = (sketch as { moderationHold?: unknown }).moderationHold;
+  return isModerationHold(value) ? value : null;
 }
 
 /** 反対側の公開範囲 (メニューは今と違う側へ切り替える 1 項目だけを出す)。 */

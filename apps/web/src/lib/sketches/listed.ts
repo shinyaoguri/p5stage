@@ -19,6 +19,9 @@
  * 消さず、本人と URL からは見える (限定公開と同じ)。ライブの棚も同じ条件で外す
  * (ライブで書いた中身を一度保存すれば載る)。
  *
+ * 運営の処分 (`moderation_hold` — #451 / ADR 0085) の付いた作品も外す。通報がたまって
+ * 仮に外している作品と、運営が外すと決めた作品。これも作品は消さない。
+ *
  * 単体テスト: `test/listed-sketches.test.ts` (一覧ごとに、出ない種が出ないことを固定する)。
  */
 
@@ -33,7 +36,8 @@ export function listedSketch(alias: string): string {
           AND ${alias}.current_revision IS NOT NULL
           AND ${alias}.gist_deleted_at IS NULL
           AND ${alias}.deleted_at IS NULL
-          AND ${alias}.listing_hold IS NULL`;
+          AND ${alias}.listing_hold IS NULL
+          AND ${alias}.moderation_hold IS NULL`;
 }
 
 /** 一覧に並べる作品 (`s` は sketches の別名)。 */

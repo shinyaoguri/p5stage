@@ -117,6 +117,9 @@ const SEEDS = [
   // 中身が雛形・派生元のまま (#450 / ADR 0084)。本人と URL からは見えるが一覧には出ない。
   { id: "Template00000000", hold: "template" },
   { id: "UnchangedFork000", hold: "unchanged_fork" },
+  // 運営の処分 (#451 / ADR 0085)。通報がたまって仮に外している・運営が外すと決めた。
+  { id: "ModPending000000", moderation: "pending" },
+  { id: "ModHidden0000000", moderation: "hidden" },
 ] as const satisfies readonly Seed[];
 
 const SEED_IDS: readonly string[] = SEEDS.map((seed) => seed.id);
@@ -130,6 +133,7 @@ interface Seed {
   readonly deleted?: boolean;
   readonly forkedFrom?: string | null;
   readonly hold?: "template" | "unchanged_fork";
+  readonly moderation?: "pending" | "hidden";
 }
 
 let sqlite: DatabaseSync;
@@ -143,8 +147,8 @@ function insert(seed: Seed): void {
       `INSERT INTO sketches
          (id, owner_id, gist_id, title, visibility, created_at, updated_at,
           current_revision, gist_deleted_at, deleted_at, forked_from_sketch_id,
-          live_since, listing_hold)
-       VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 1, ?)`
+          live_since, listing_hold, moderation_hold)
+       VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 1, ?, ?)`
     )
     .run(
       seed.id,
@@ -156,7 +160,8 @@ function insert(seed: Seed): void {
       seed.frozen === true ? 1 : null,
       seed.deleted === true ? 2 : null,
       seed.forkedFrom === undefined ? ORIGIN : seed.forkedFrom,
-      seed.hold ?? null
+      seed.hold ?? null,
+      seed.moderation ?? null
     );
   sqlite
     .prepare(
@@ -256,7 +261,8 @@ describe("一覧に並べる作品の条件", () => {
   // 本人にだけ見せる一覧なので、凍結した作品も印を付けて出す (#224)。いいねを付けた人が
   // 一覧から辿って外せるようにする (#213)。限定公開・未保存・tombstone は出さない。
   // 雛形・派生元のままの作品も出す (#450)。いいねを付けた本人が辿れなくなる方が困る。
-  it("いいねした作品: 凍結した作品と、雛形・派生元のままの作品も出る (ほかの条件は同じ)", async () => {
+  // 運営が外した作品も同じ (#451)。外したのは新しく探す対象からで、URL からは開ける。
+  it("いいねした作品: 凍結した作品と、一覧からだけ外した作品も出る (ほかの条件は同じ)", async () => {
     const liked = async (d: D1Database) =>
       seedIds((await listLikedSketches(d, LIKER, 50)).items).sort();
 
@@ -266,6 +272,8 @@ describe("一覧に並べる作品の条件", () => {
         "Frozen0000000000",
         "Template00000000",
         "UnchangedFork000",
+        "ModPending000000",
+        "ModHidden0000000",
       ].sort()
     );
     expect(await liked(leaky)).toEqual([...SEED_IDS].sort());
