@@ -49,3 +49,9 @@ p5stage では起きていない。
 - PR テンプレートの冒頭に `Closes #` の行を置き、`CONTRIBUTING.md`・`CLAUDE.md`・
   `docs/development.md` に書く
 - 本文やラベルを CI の完了後に直したときは CI を再実行する (edited / labeled で CI を起こさない)
+
+## 追記 (2026-12-10): 「どれから進めるか」の置き場を Milestone に移した (#495)
+
+文脈の括弧書き「どれから進めるかは `docs/roadmap.md` が並べる」は **ADR 0074** で置き換えた。
+進める順番は GitHub の Milestone が持ち、roadmap.md は Milestone の並びとその理由だけを書く。
+この ADR の決定 (PR は Issue に紐づける・`ci-gate` で検査する) は変わらない。

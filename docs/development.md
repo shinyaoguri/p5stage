@@ -190,6 +190,10 @@ auto-merge が詰まるため、ゲートを 1 本に集約している。
 認識しているか) も確かめる (`scripts/check-pr-issue.mjs`・ADR 0054)。例外は `no-issue` ラベルと
 dependabot の PR だけ。CI の完了後に本文やラベルを直したときは CI を再実行する。
 
+Issue は起票したらその場で Milestone を付ける (どれから進めるかは Milestone が並べる。並びとその理由は
+`docs/roadmap.md`・ADR 0074)。Milestone の無い未完了の Issue は、週次の freshness が
+`scripts/check-issue-milestones.mjs` で拾って報告する。
+
 可逆な変更の PR は CI green を待って自動マージする。
 
 ```bash

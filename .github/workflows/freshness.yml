@@ -1,4 +1,5 @@
-# 週次の陳腐化検知: ドキュメントが挙げる参照の実在チェック + 全 Markdown のリンク切れ。
+# 週次の陳腐化検知: ドキュメントが挙げる参照の実在チェック + 全 Markdown のリンク切れ +
+# Milestone に入っていない未完了の Issue (進める順番から漏れた Issue。ADR 0072)。
 # ドリフトを検知したら label:freshness の Issue へ自動起票 (open が既にあればコメント追記)。
 #
 # PR の CI とは別建てにする。ここが見るのは「時間が経つと壊れる」種類のずれ (外部リンクの
@@ -33,6 +34,15 @@ jobs:
           ./scripts/check-doc-refs.sh 2>&1 | tee refs-report.txt
           exit "${PIPESTATUS[0]}"
 
+      - name: Milestone の無い未完了の Issue (#495 / ADR 0072)
+        id: milestones
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/check-issue-milestones.mjs "${{ github.repository }}" 2>&1 | tee milestones-report.txt
+          exit "${PIPESTATUS[0]}"
+
       - name: リンク切れチェック (lychee)
         id: lychee
         uses: lycheeverse/lychee-action@v2
@@ -47,7 +57,7 @@ jobs:
           fail: false
 
       - name: ドリフトを Issue へ知らせる
-        if: steps.refs.outcome == 'failure' || steps.lychee.outputs.exit_code != '0'
+        if: steps.refs.outcome == 'failure' || steps.milestones.outcome == 'failure' || steps.lychee.outputs.exit_code != '0'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -57,6 +67,11 @@ jobs:
             echo "## ドキュメント参照 (scripts/check-doc-refs.sh)"
             echo '```'
             cat refs-report.txt 2>/dev/null || echo "(green)"
+            echo '```'
+            echo
+            echo "## Milestone の無い未完了の Issue (scripts/check-issue-milestones.mjs)"
+            echo '```'
+            cat milestones-report.txt 2>/dev/null || echo "(green)"
             echo '```'
             echo
             echo "## リンクチェック (lychee)"
@@ -79,5 +94,5 @@ jobs:
           fi
 
       - name: 検知があれば run を赤にする
-        if: steps.refs.outcome == 'failure' || steps.lychee.outputs.exit_code != '0'
+        if: steps.refs.outcome == 'failure' || steps.milestones.outcome == 'failure' || steps.lychee.outputs.exit_code != '0'
         run: exit 1
