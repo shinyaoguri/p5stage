@@ -6,6 +6,9 @@
  * 受け取れないので、暗い面の値で塗った写しを置く。見るのは、2 つの形 (要素・並び・寸法) が
  * 同じこと、写しの色が正本の塗りのトークンの暗い面の値であること、ページの中の印が
  * 写しを `<img>` で読む形に戻っていないこと。
+ *
+ * ライブ中のエディタのタブのアイコン `public/favicon-live.svg` (#556) も同じ形の写しで、
+ * タイルだけを暗い面の `--live` で塗る。
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -19,6 +22,7 @@ const read = (path: string): string =>
 
 const logoMark = read("../src/components/LogoMark.astro");
 const favicon = read("../public/favicon.svg");
+const liveFavicon = read("../public/favicon-live.svg");
 const tokensCss = read("../src/styles/tokens.css");
 
 interface Shape {
@@ -94,6 +98,22 @@ describe("ロゴの印", () => {
 
   it("主色は明暗で変わるトークンで塗る (明るい面で「p5」の文字と揃う)", () => {
     expect(fillTokenOf("logo-mark-tile")).toBe("accent");
+  });
+
+  it("ライブ中のタブのアイコンは同じ形で、タイルだけをライブの色で塗る", () => {
+    const live = shapesOf(liveFavicon);
+    expect(live.map(({ tag, geometry }) => ({ tag, geometry }))).toEqual(
+      source.map(({ tag, geometry }) => ({ tag, geometry }))
+    );
+    expect(liveFavicon).toMatch(/viewBox="0 0 32 32"/);
+    source.forEach((shape, i) => {
+      const expected =
+        shape.className === "logo-mark-tile"
+          ? darkToken("live")
+          : copy[i]?.fill;
+      expect(expected, shape.className).toBeDefined();
+      expect(live[i]?.fill?.toLowerCase()).toBe(expected?.toLowerCase());
+    });
   });
 
   it("ページの中の印は favicon を画像で読まない", () => {

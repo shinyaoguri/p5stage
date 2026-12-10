@@ -268,6 +268,7 @@ const presencePingMs = presenceTiming(
   import { SegmentedSwitch } from "../scripts/ui/segmented-switch";
   import { formatSavedAt } from "../scripts/ui/format-saved-at";
   import { showToast } from "../scripts/ui/toast";
+  import { LiveFavicon } from "../scripts/ui/live-favicon";
   import { askConfirm } from "../scripts/ui/confirm-dialog";
   import {
     makeMenuItem,
@@ -1218,6 +1219,9 @@ const presencePingMs = presenceTiming(
      * 作者が気付けるのはこの印だけ (#205 の決めたこと 1)。
      */
     const broadcastIndicator = new BroadcastIndicator(broadcastHost);
+    // タブのアイコンもライブ中だけライブの色の判子にする (#556)。タブを何枚も
+    // 開いていても、ライブで開発中のエディタを見分けられる。
+    const liveFavicon = new LiveFavicon();
     /**
      * リアクションの受け付け (#206 / ADR 0039)。作品ごとの設定で既定はオフ。最初の値は
      * 開いた作品の応答から、その後はチャネルが D1 から読み直した値で揃える (別の
@@ -1234,6 +1238,7 @@ const presencePingMs = presenceTiming(
       onState: (state) => {
         root.dataset.broadcast = state;
         broadcastIndicator.render(state);
+        liveFavicon.render(state);
         reactionsToggle.setPresence(state);
       },
       // 今この作品を見ている数 (#205 第 4 段)。印の横に小さく添える。

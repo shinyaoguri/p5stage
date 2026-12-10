@@ -286,6 +286,8 @@ test.describe("ライブ中 (作者の接続)", () => {
     // エディタは限定公開の作品には繋ぎにいかない。
     await expect(broadcastState(page)).toHaveAttribute("data-broadcast", "off");
     expect(await liveSince(page, id)).toBeNull();
+    // タブのアイコンも通常のまま (#556)。
+    await expect(tabIcon(page)).toHaveAttribute("href", "/favicon.svg");
 
     // 自分の作品でも、限定公開なら作者用のエンドポイントは繋いだ直後に理由を付けて
     // 閉じる (`LIVE_ENDED_CODE`)。一覧に出さないものには印も立てない (ADR 0011)。
@@ -304,13 +306,21 @@ test.describe("ライブ中 (作者の接続)", () => {
       "connected"
     );
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
+    // ライブ中はタブのアイコンがライブの色の判子になる (#556)。
+    await expect(tabIcon(page)).toHaveAttribute("href", "/favicon-live.svg");
 
     // 限定公開へ戻すと、変える同じ書き込みで印が消える (Durable Object の起床を待たない)。
     await toggleVisibility(page, "限定公開にしました");
     expect(await liveSince(page, id)).toBeNull();
     await expect(broadcastState(page)).toHaveAttribute("data-broadcast", "off");
+    await expect(tabIcon(page)).toHaveAttribute("href", "/favicon.svg");
   });
 });
+
+/** タブのアイコン (`BaseLayout.astro` の `<link rel="icon">`、ライブ中の差し替えは `live-favicon.ts`)。 */
+function tabIcon(page: Page) {
+  return page.locator('link[rel="icon"]');
+}
 
 /** エディタの操作列の「ライブ」の印 (`broadcast-indicator.ts`)。 */
 function editorBroadcastMark(page: Page) {
