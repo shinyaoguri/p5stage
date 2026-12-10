@@ -122,6 +122,32 @@
   color: var(--muted);
 }
 
+/* 通報の理由 (#451)。ラジオを縦に並べる。`.app-field input` の幅いっぱいを打ち消す。 */
+.report-reasons {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.75rem 0 1rem;
+  padding: 0;
+  border: 0;
+}
+
+.report-reasons legend {
+  margin-bottom: 0.25rem;
+  padding: 0;
+}
+
+.report-reason {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.report-reasons input[type="radio"] {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+}
+
 .app-dialog-actions {
   display: flex;
   /* 狭い画面でも縦に積まず、いつも右寄せの [やめる][主] で並べる (#471)。 */

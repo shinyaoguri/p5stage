@@ -889,6 +889,8 @@ const presencePingMs = presenceTiming(
       infoPanel.setListingHold(next);
     };
     infoPanel.setListingHold(listingHold);
+    // 運営の処分 (#451)。保存では動かないので、開いたときに 1 度だけ受け取る。
+    infoPanel.setModerationHold(opened?.moderationHold ?? null);
 
     // 保存は右上の操作列。**押すボタンはそちらへ揃える** — 中央は作品そのもの
     // (実行・名前・作品メニュー) の場所で、そこに混ぜると名前の一部のように読める。
@@ -1022,6 +1024,7 @@ const presencePingMs = presenceTiming(
         setPublicity({ visibility, gistPublic: false });
         // 器ができただけで、版はまだ無い。保存が着地したら応答から受け取る (#551)。
         setListingHold(null);
+        infoPanel.setModerationHold(null);
         // ライセンスも設定の既定で作った (#289)。新しい作品は派生ではないので、
         // 5 つのどれにでも変えられる。外へ出ていく許しなので、公開範囲と同じく
         // 何で作ったかを言う。言う値は**サーバが作った値** (POST の応答) — 送った後で
@@ -1160,6 +1163,7 @@ const presencePingMs = presenceTiming(
       setLicenseState(null);
       // 一覧に載せない理由も新しい作品の保存が着地したら受け取り直す (系譜が切れる)。
       setListingHold(null);
+      infoPanel.setModerationHold(null);
       projectBar.setName(title);
       infoPanel.setTitle(title);
       // 下書きの持ち主を新しい作品 (まだ ID が無い) に付け替える。付け替えないと、
@@ -1373,6 +1377,7 @@ const presencePingMs = presenceTiming(
           authorLicenseFile: adopted.authorLicenseFile,
         });
         setListingHold(adopted.listingHold);
+        infoPanel.setModerationHold(adopted.moderationHold);
         // 名前は Gist の description に入っていたもの。取り込んだ側で作り直すと、
         // 同じ作品が別の名前で並ぶ。読めなかったときだけ新しく振る。
         const adoptedName = adopted.title ?? generateProjectName();
@@ -1641,6 +1646,7 @@ const presencePingMs = presenceTiming(
       // ライセンスも同じ。次に保存したときに設定の既定で作られる。
       setLicenseState(null);
       setListingHold(null);
+      infoPanel.setModerationHold(null);
       clearSketchIdInUrl();
       showToast("下書きを破棄しました", "info");
       run();

@@ -15,6 +15,7 @@ import {
   isAiInvolvement,
   type AiInvolvement,
 } from "../../lib/sketches/ai-involvement";
+import type { ModerationHold } from "../../lib/moderation/report";
 import type { ListingHold } from "../../lib/sketches/fingerprint";
 import type { License } from "../../lib/sketches/license";
 import {
@@ -24,6 +25,7 @@ import {
 import { readLicense, readLicenseOptions } from "./license-change";
 import {
   readListingHold,
+  readModerationHold,
   readPublicity,
   type Publicity,
 } from "./visibility-change";
@@ -125,6 +127,8 @@ export interface OpenedSketch {
   readonly parent: SketchAboutParent | null;
   /** 一覧に載せない理由 (#551 / ADR 0084)。載せてよい・読めなければ null。 */
   readonly listingHold: ListingHold | null;
+  /** 運営の処分 (#451 / ADR 0085)。外していない・読めなければ null。 */
+  readonly moderationHold: ModerationHold | null;
 }
 
 /**
@@ -246,6 +250,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       typeof body.about?.ownerLogin === "string" ? body.about.ownerLogin : null,
     parent: readAboutParent(body.about?.parent),
     listingHold: readListingHold(body.sketch),
+    moderationHold: readModerationHold(body.sketch),
   };
 }
 

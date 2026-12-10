@@ -1,0 +1,254 @@
+---
+/**
+ * 通報の確認 (#451 / ADR 0085 の決定 4)。
+ *
+ * 未処理の通報のある作品を通報の多い順に並べ、運営が「一覧から外す」「問題なしとして
+ * 戻す」を決める。どちらもその作品の未処理の通報を片付ける。外した作品は下に並べ、
+ * 後から戻せるようにする。
+ *
+ * 操作はフォームの POST (`/api/admin/reports/:sketchId`) で、クライアントの JS は使わない
+ * (ADR 0034)。認可は `/admin` と同じで、管理者でなければ本文の無い 404。
+ */
+import { env } from "cloudflare:workers";
+
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import { currentAdmin } from "../../lib/admin/access";
+import {
+  moderationHoldLabel,
+  REPORT_REASONS,
+  reportReasonLabel,
+} from "../../lib/moderation/report";
+import {
+  listHiddenSketches,
+  listReportedSketches,
+} from "../../lib/moderation/store";
+import { sketchPath } from "../../lib/sketches/content";
+import { formatDateTime, SERVER_TIME_ZONE } from "../../lib/time/date-time";
+
+export const prerender = false;
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+const admin = await currentAdmin(Astro.request, Date.now());
+if (admin === null) {
+  return new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+const [reported, hidden] = await Promise.all([
+  listReportedSketches(env.DB),
+  listHiddenSketches(env.DB),
+]);
+
+/** 理由ごとの数 (並びは REPORT_REASONS の順、0 件の理由は出さない)。 */
+function reasonCounts(reports: readonly { readonly reason: string }[]) {
+  return REPORT_REASONS.map((reason) => ({
+    label: reason.label,
+    count: reports.filter((report) => report.reason === reason.value).length,
+  })).filter((entry) => entry.count > 0);
+}
+
+const actionPath = (sketchId: string) =>
+  `/api/admin/reports/${encodeURIComponent(sketchId)}`;
+---
+
+<SiteLayout title="通報 | 管理 | p5stage" noindex={true} footer={false}>
+  <main class="reports">
+    <header class="reports-header">
+      <h1>通報</h1>
+      <p class="note">
+        {admin.login} として表示。<a href="/admin">管理の数字へ</a>
+      </p>
+    </header>
+
+    <section aria-labelledby="open-heading">
+      <h2 id="open-heading">未処理の通報 ({reported.length} 件の作品)</h2>
+      {reported.length === 0 ? (
+        <p class="note">未処理の通報はありません</p>
+      ) : (
+        <ul class="report-list">
+          {reported.map((entry) => (
+            <li class="report-item" data-sketch-id={entry.sketchId}>
+              <div class="report-head">
+                {entry.deleted ? (
+                  <span class="title">{entry.title} (削除済み)</span>
+                ) : (
+                  <a
+                    class="title"
+                    href={sketchPath(entry.ownerLogin, entry.sketchId)}
+                  >
+                    {entry.title}
+                  </a>
+                )}
+                <span class="note">
+                  @{entry.ownerLogin} ・{" "}
+                  {entry.visibility === "public" ? "公開" : "限定公開"} ・{" "}
+                  <span class="hold">{moderationHoldLabel(entry.hold)}</span>
+                </span>
+              </div>
+              <p class="counts">
+                {entry.reports.length} 件:{" "}
+                {reasonCounts(entry.reports)
+                  .map((reason) => `${reason.label} ${reason.count}`)
+                  .join(" / ")}
+              </p>
+              <ul class="report-notes">
+                {entry.reports.map((report) => (
+                  <li>
+                    <span class="note">
+                      {formatDateTime(report.createdAt, SERVER_TIME_ZONE)} @
+                      {report.reporterLogin} ・
+                      {reportReasonLabel(report.reason)}
+                    </span>
+                    {report.note !== null && (
+                      <p class="report-note">{report.note}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <div class="report-actions">
+                <form method="post" action={actionPath(entry.sketchId)}>
+                  <button
+                    class="button button-danger button-dense"
+                    type="submit"
+                    name="action"
+                    value="hide"
+                  >
+                    一覧から外す
+                  </button>
+                </form>
+                <form method="post" action={actionPath(entry.sketchId)}>
+                  <button
+                    class="button button-dense"
+                    type="submit"
+                    name="action"
+                    value="restore"
+                  >
+                    問題なしとして戻す
+                  </button>
+                </form>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+
+    <section aria-labelledby="hidden-heading">
+      <h2 id="hidden-heading">一覧から外している作品</h2>
+      {hidden.length === 0 ? (
+        <p class="note">外している作品はありません</p>
+      ) : (
+        <ul class="report-list">
+          {hidden.map((entry) => (
+            <li class="report-item hidden-item" data-sketch-id={entry.sketchId}>
+              <a href={sketchPath(entry.ownerLogin, entry.sketchId)}>
+                {entry.title}
+              </a>
+              <span class="note">@{entry.ownerLogin}</span>
+              <form method="post" action={actionPath(entry.sketchId)}>
+                <button
+                  class="button button-dense"
+                  type="submit"
+                  name="action"
+                  value="restore"
+                >
+                  一覧に戻す
+                </button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  </main>
+</SiteLayout>
+
+<style>
+  .reports {
+    display: grid;
+    gap: calc(var(--unit) * 3);
+    max-width: 56rem;
+    padding: 1rem var(--page-gutter) 2rem;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.125rem;
+  }
+
+  h2 {
+    margin: 0 0 var(--unit);
+    font-size: 0.9375rem;
+  }
+
+  .reports-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    align-items: baseline;
+  }
+
+  .note {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .report-list {
+    display: grid;
+    gap: calc(var(--unit) * 2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .report-item {
+    display: grid;
+    gap: var(--unit);
+    padding: calc(var(--unit) * 2);
+    border: var(--stroke) solid var(--fg);
+  }
+
+  .hidden-item {
+    grid-template-columns: 1fr auto auto;
+    align-items: center;
+  }
+
+  .report-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    align-items: baseline;
+  }
+
+  .title {
+    font-weight: 600;
+  }
+
+  .counts {
+    margin: 0;
+  }
+
+  .report-notes {
+    display: grid;
+    gap: var(--unit);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .report-note {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .report-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit);
+  }
+</style>

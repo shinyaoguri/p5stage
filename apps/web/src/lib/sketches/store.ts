@@ -15,6 +15,8 @@ import {
   type ThumbnailLayout,
 } from "@p5stage/shared";
 
+import { isModerationHold } from "../moderation/report";
+
 import type { DeletionSubject } from "./deletion";
 import type { ContentVerdict, ListingHold } from "./fingerprint";
 import { generateSketchId } from "./id";
@@ -65,6 +67,7 @@ interface SketchRow {
   readonly forked_from_license: string | null;
   readonly ai_involvement: string | null;
   readonly listing_hold: string | null;
+  readonly moderation_hold: string | null;
 }
 
 export interface SketchWithOwnerRow extends SketchRow {
@@ -100,6 +103,7 @@ const COLUMN_NAMES = [
   "forked_from_license",
   "ai_involvement",
   "listing_hold",
+  "moderation_hold",
 ] as const;
 
 const COLUMNS = COLUMN_NAMES.join(", ");
@@ -144,6 +148,10 @@ function toSketch(row: SketchRow): Sketch {
     aiInvolvement: row.ai_involvement as AiInvolvement | null,
     // CHECK 制約が値を縛っている (migrations/0037)。知らない値は「載せてよい」と読む。
     listingHold: isListingHold(row.listing_hold) ? row.listing_hold : null,
+    // CHECK 制約が値を縛っている (migrations/0038)。知らない値は「外していない」と読む。
+    moderationHold: isModerationHold(row.moderation_hold)
+      ? row.moderation_hold
+      : null,
   };
 }
 
@@ -216,6 +224,7 @@ export async function createSketch(
     forkedFromLicense: null,
     aiInvolvement: null,
     listingHold: null,
+    moderationHold: null,
   };
 }
 
@@ -307,6 +316,7 @@ export async function createSketchFromGist(
     // 派生・取り込みでは引き継がない。書いた人が変われば関与も変わる (ADR 0071)。
     aiInvolvement: null,
     listingHold: null,
+    moderationHold: null,
   };
 }
 

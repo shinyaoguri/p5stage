@@ -8,12 +8,14 @@
 import type { SketchFiles } from "@p5stage/shared";
 
 import { readFailureResponse } from "../legal/terms-required";
+import type { ModerationHold } from "../../lib/moderation/report";
 import type { ListingHold } from "../../lib/sketches/fingerprint";
 import type { License } from "../../lib/sketches/license";
 import { readLicense, readLicenseOptions } from "./license-change";
 import type { SavedGist } from "./sketch-saver";
 import {
   readListingHold,
+  readModerationHold,
   readPublicity,
   type Publicity,
 } from "./visibility-change";
@@ -46,6 +48,8 @@ export interface AdoptedSketch {
   readonly authorLicenseFile: boolean;
   /** 一覧に載せない理由 (#551 / ADR 0084)。載せてよい・読めなければ null。 */
   readonly listingHold: ListingHold | null;
+  /** 運営の処分 (#451 / ADR 0085)。外していない・読めなければ null。 */
+  readonly moderationHold: ModerationHold | null;
 }
 
 /** 取り込めなかった理由。利用者に見せる文言にする。 */
@@ -133,5 +137,6 @@ export async function adoptGist(ref: string): Promise<AdoptedSketch> {
     licenseOptions: readLicenseOptions(body.sketch?.licenseOptions) ?? [],
     authorLicenseFile: body.sketch?.authorLicenseFile === true,
     listingHold: readListingHold(body.sketch),
+    moderationHold: readModerationHold(body.sketch),
   };
 }

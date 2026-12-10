@@ -28,6 +28,7 @@ import type { ForkDialog } from "./fork-dialog";
 import { createForkDialog } from "./fork-flow";
 import { showGistLink } from "./gist-link";
 import { LikeButton } from "./like-button";
+import { ReportDialog, reportSender } from "./report-dialog";
 import { showViewCount } from "./view-count";
 
 /**
@@ -36,11 +37,14 @@ import { showViewCount } from "./view-count";
  * - `bar` … 帯の中。派生・エディタで開く。引き終えた目印 (`data-ready`) もここに立てる
  * - `own` … ドロワーの「作者にだけ見えます」の節。作者だと分かったら出す
  * - `danger` … ドロワーの終わりの、区切りの下の節。削除を置き、作者だと分かったら出す
+ * - `report` … 同じく区切りの下の節。通報を置き、ログインしていて作者でないと分かったら
+ *   出す (#451 / ADR 0085)
  */
 export interface SketchActionHosts {
   readonly bar: HTMLElement;
   readonly own: HTMLElement | null;
   readonly danger: HTMLElement | null;
+  readonly report?: HTMLElement | null;
 }
 
 /** ログインしている人のうち、ここが要るのは数値 ID だけ。 */
@@ -67,6 +71,7 @@ export class SketchActions {
   readonly #host: HTMLElement;
   readonly #own: HTMLElement | null;
   readonly #danger: HTMLElement | null;
+  readonly #report: HTMLElement | null;
   readonly #sketchId: string;
   /** 作者の GitHub 数値 ID。読めなければ null (誰にも作者向けの操作を出さない)。 */
   readonly #ownerId: number | null;
@@ -80,11 +85,13 @@ export class SketchActions {
    */
   readonly #license: License | null;
   #forkDialog: ForkDialog | null = null;
+  #reportDialog: ReportDialog | null = null;
 
   constructor(root: HTMLElement, hosts: SketchActionHosts) {
     this.#host = hosts.bar;
     this.#own = hosts.own;
     this.#danger = hosts.danger;
+    this.#report = hosts.report ?? null;
     this.#sketchId = root.dataset.sketchId ?? "";
     this.#isPublic = root.dataset.visibility === "public";
     this.#frozen = root.dataset.frozen === "1";
@@ -146,6 +153,12 @@ export class SketchActions {
         this.#danger.appendChild(this.#deleteButton());
         this.#danger.hidden = false;
       }
+      // 通報は作者以外にだけ (#451 / ADR 0085)。凍結した作品・過去の版を見ているときも
+      // 出す — 問題のある中身は消えていない。
+      if (!own && this.#report !== null) {
+        this.#report.appendChild(this.#reportButton());
+        this.#report.hidden = false;
+      }
     }
     /*
      * 引き終えたことを DOM に出す (`AccountPanel` と同じ目印)。
@@ -193,6 +206,21 @@ export class SketchActions {
       license: this.#license,
     });
     this.#forkDialog.open();
+  }
+
+  /** 通報のボタン。押すと理由を選ぶダイアログが開く (押した瞬間には何も送らない)。 */
+  #reportButton(): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button button-dense";
+    button.id = "sketch-report-button";
+    button.textContent = "この作品を通報";
+    button.addEventListener("click", () => {
+      // 作るのは最初に押されたときだけ。閲覧するだけの人に DOM を積まない。
+      this.#reportDialog ??= new ReportDialog(reportSender(this.#sketchId));
+      this.#reportDialog.open();
+    });
+    return button;
   }
 
   /** 作品を消すボタン。確認を挟み、消えたら作者のページへ移る。 */
