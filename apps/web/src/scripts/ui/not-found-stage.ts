@@ -73,7 +73,7 @@ export function startNotFoundStage(canvas: HTMLCanvasElement): void {
   const draw = (time: number): void => {
     const accent = getComputedStyle(canvas).getPropertyValue("--accent").trim();
     context.clearRect(0, 0, width, height);
-    context.fillStyle = accent || "#e5457b";
+    context.fillStyle = accent || "#3df5d6";
     const t = time / 1000;
     const radius = GRID * 0.36;
 

@@ -19,11 +19,6 @@
       "count": 1
     }
   },
-  "apps/web/src/pages/404.astro": {
-    "declaration-property-value-allowed-list": {
-      "count": 3
-    }
-  },
   "apps/web/src/styles/assets-panel.css": {
     "declaration-property-value-allowed-list": {
       "count": 1
