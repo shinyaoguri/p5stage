@@ -42,6 +42,7 @@ import {
   termsVersionOf,
 } from "./studio-forms";
 import { EXPOSURE_NOTE, PICK_NOTE } from "./submit-dialog";
+import { GIST_CLONE_SUBMIT_NOTICE } from "../../lib/studios/gist-clone";
 
 /** 候補にする自分の作品 (保存済み)。 */
 export interface EntrySketch {
@@ -72,6 +73,8 @@ export interface StudioEntryDialogOptions {
   readonly kind: EntryKind;
   /** URL を知る人に見えるスタジオか。 */
   readonly unlisted: boolean;
+  /** 主催が作品の Gist をまとめて取得できるスタジオか (#446 / ADR 0087)。 */
+  readonly gistClone: boolean;
   readonly studioLicense: License | null;
   readonly sketches: readonly EntrySketch[];
   /** URL を貼る欄の見本に使うオリジン。 */
@@ -276,7 +279,19 @@ export class StudioEntryDialog {
       note.dataset.pickNote = "";
       notes.push(note);
     }
+    // 主催が Gist をまとめて取得できるスタジオ (#446 / ADR 0087)。対象はメンバーが出した
+    // 作品だけなので、ピックには出さない (エディタの出すダイアログと同じ)。
+    if (this.#gistCloneNoticed()) {
+      const note = this.#message(GIST_CLONE_SUBMIT_NOTICE);
+      note.dataset.gistCloneNotice = "";
+      notes.push(note);
+    }
     this.#notes.replaceChildren(...notes);
+  }
+
+  /** Gist をまとめて取得できることを、このダイアログで知らせるか。 */
+  #gistCloneNoticed(): boolean {
+    return this.#options.gistClone && this.#options.kind === "entry";
   }
 
   #renderList(target: EntryTarget): void {
@@ -559,7 +574,13 @@ export class StudioEntryDialog {
       // 作品を外へ出す操作なので、利用規約への同意が要ると断られうる (#290)。
       // 同意してもらえたら同じ操作を一度だけやり直す。
       const result = await retryAfterTerms(
-        () => sendJson(url, "POST", { sketch, hideCode }),
+        () =>
+          sendJson(url, "POST", {
+            sketch,
+            hideCode,
+            // 主催が Gist をまとめて取得できることを、このダイアログで知らせたか (#446)。
+            gistCloneNotice: this.#gistCloneNoticed(),
+          }),
         termsVersionOf,
         confirmTerms
       );

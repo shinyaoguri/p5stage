@@ -45,6 +45,7 @@ import {
   saveAgain,
   saveNewSketch,
   setProjectName,
+  wakeSketchCards,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 import {
@@ -237,6 +238,11 @@ const SHOTS = [
     file: "65-sketch-page-scrub-past.png",
     caption:
       "作品ページの版のシークバー — 過去の版へ動かした後。左上に過去の版の札と「最新へ」が出る。ページは遷移していない (#399 / #466)",
+  },
+  {
+    file: "87-sketch-page-cards-motion.webp",
+    caption:
+      "作品ページの札の出し入れ (動き) — 開いた直後は版と反応の札が出ていて、しばらく触らないと消える。作品の上でポインタを動かすと出る (#505)",
   },
   {
     file: "66-sketch-page-scrub-motion.webp",
@@ -468,6 +474,16 @@ const SHOTS = [
       "スタジオの設定 (主催 — メンバーの欄。メンバーの行に「外す」。外した人は招待 URL から戻れず、ここから戻す #364)",
   },
   {
+    file: "90-studio-gist-clone-settings.png",
+    caption:
+      "スタジオの設定 (主催 — 作品の Gist をまとめて取得。許している間に出された作品の件数と、スクリプトの取得 #446)",
+  },
+  {
+    file: "91-studio-gist-clone-notice.png",
+    caption:
+      "スタジオのページ (メンバー — 作品を出すダイアログ。主催が Gist をまとめて取得できることの告知 #446 / #397)",
+  },
+  {
     file: "82-studio-delete.png",
     caption:
       "スタジオの設定 (作成者だけ — スタジオを削除する欄。見えなくなるものと、作品は作者のもとに残ることを書く #364)",
@@ -506,6 +522,15 @@ async function settle(page: Page): Promise<void> {
       { timeout: 5000 }
     )
     .catch(() => undefined);
+}
+
+/**
+ * 作品ページの版と反応の札を出したまま撮る (#505)。札は手を動かした時だけ出て、
+ * しばらくで消えるので、出してからポインタを札に乗せておく (乗っている間は消えない)。
+ */
+async function holdSketchCards(page: Page): Promise<void> {
+  await wakeSketchCards(page);
+  await page.locator("#sketch-scrub").hover({ position: { x: 8, y: 8 } });
 }
 
 /** 動きの証跡を録る画面の大きさ。録画もこの大きさで撮り、切り出しの座標をそろえる。 */
@@ -714,6 +739,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.goto(`/@${SEED_AUTHOR}/${SEED_SKETCH}`);
     // 実行 iframe が着くまで待つ (空の枠を撮っても何も分からない)。
     await expect(page.locator("#stage iframe")).toBeVisible();
+    await holdSketchCards(page);
     await settle(page);
     await page.screenshot({ path: `${OUT}/05-sketch-page.png` });
 
@@ -789,6 +815,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.goto(`/@${SEED_AUTHOR}/${SEED_SKETCH}`);
     await expect(page.locator("#stage iframe")).toBeVisible();
     await expect(page.locator("#sketch-scrub")).toBeVisible();
+    await holdSketchCards(page);
     await settle(page);
     await page.screenshot({ path: `${OUT}/64-sketch-page-scrub.png` });
 
@@ -1226,6 +1253,61 @@ test.describe("画面の証跡 @shots", () => {
     );
     await settle(page);
     await deletion.screenshot({ path: `${OUT}/82-studio-delete.png` });
+  });
+
+  test("Gist のまとめての取得 @shots", async ({ page, browser }) => {
+    // 主催が設定で許し、メンバーが出す欄で告知を見て出す (#446)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const id = await createStudioAsHost(page, { title: "前期 演習" });
+    await addCollection(page, { title: "第 3 回 ノイズ" });
+    const invite = await inviteUrl(page);
+    await page.goto(`/studios/${id}/settings`);
+    await formsReady(page);
+    const reloaded = page.waitForEvent("load");
+    await page
+      .locator("#studio-gist-clone")
+      .getByRole("button", { name: "取得を許す" })
+      .click();
+    await answerConfirm(page, "取得を許す");
+    await reloaded;
+
+    const context = await memberContext(browser);
+    try {
+      const member = await context.newPage();
+      await member.setViewportSize({ width: 1280, height: 800 });
+      await joinAsMember(member, id, invite);
+      const title = "ノイズの習作";
+      const sketchId = await saveMemberSketch(member, id, title);
+      const panel = await openEntryPanel(collection(member, "第 3 回 ノイズ"));
+      await chooseSketch(panel, sketchId);
+      await expect(panel.locator("[data-gist-clone-notice]")).toBeVisible();
+      await settle(member);
+      await panel.screenshot({
+        path: `${OUT}/91-studio-gist-clone-notice.png`,
+      });
+      await panel.getByRole("button", { name: "出す", exact: true }).click();
+      await expect(
+        collection(member, "第 3 回 ノイズ")
+          .locator("[data-entries] li")
+          .filter({ hasText: title })
+      ).toBeVisible();
+    } finally {
+      await context.close();
+    }
+
+    await page.reload();
+    await formsReady(page);
+    const section = page.locator("#studio-gist-clone");
+    await expect(section.locator("[data-gist-clone-count]")).toContainText(
+      "今の対象は 1 件です。"
+    );
+    await section.evaluate((element) =>
+      element.scrollIntoView({ block: "center" })
+    );
+    await settle(page);
+    await section.screenshot({
+      path: `${OUT}/90-studio-gist-clone-settings.png`,
+    });
   });
 
   test("主催だけのコレクションとコードを隠すピック @shots", async ({
@@ -1875,6 +1957,8 @@ test.describe("画面の証跡 @shots", () => {
       await expect(sending.locator("#reaction-picker")).toBeVisible();
       await expect(sending.locator("iframe")).toBeVisible();
 
+      // 送るボタンは手を動かした時だけ出る (#505)。
+      await wakeSketchCards(sending);
       await sending.locator('.reaction-send[data-kind="clap"]').click();
       await expect(
         page.locator("#reaction-feed .reaction-bubble").first()
@@ -2253,6 +2337,54 @@ test.describe("画面の証跡 @shots", () => {
     }
   });
 
+  test("作品ページの札の出し入れ (動き) @shots", async ({
+    browser,
+  }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await page.goto(`/@${SEED_AUTHOR}/${SEED_SKETCH}`);
+      await expect(page.locator("#stage iframe")).toBeVisible();
+      await expect(page.locator("#sketch-scrub")).toBeVisible();
+      const from = elapsed();
+
+      // 開いた直後は出ていて、触らなければ消える。
+      const sketchPage = page.locator(".sketch-page");
+      await expect(sketchPage).toHaveAttribute("data-cards", "hidden", {
+        timeout: 10_000,
+      });
+      await page.waitForTimeout(1000);
+
+      // 作品の上で動かすと出る (ランナーの知らせ)。止めるとまた消える。
+      const stage = await page.locator("#stage").boundingBox();
+      if (stage === null) throw new Error("実行面が見えていません");
+      const cx = stage.x + stage.width / 2;
+      const cy = stage.y + stage.height / 2;
+      await page.mouse.move(cx, cy);
+      await page.mouse.move(cx + 120, cy + 40, { steps: 15 });
+      await expect(sketchPage).toHaveAttribute("data-cards", "shown");
+      await expect(sketchPage).toHaveAttribute("data-cards", "hidden", {
+        timeout: 10_000,
+      });
+      await page.waitForTimeout(1000);
+
+      await saveMotion(page, testInfo, {
+        file: "87-sketch-page-cards-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
   test("作品ページの版のシークバー (動き) @shots", async ({
     browser,
   }, testInfo) => {
@@ -2277,8 +2409,10 @@ test.describe("画面の証跡 @shots", () => {
       if (box === null) throw new Error("シークバーが見えていません");
       const y = box.y + box.height / 2;
 
-      // 右端 (最新) から左端へ引き、間を置いて右端へ戻す。
+      // 右端 (最新) から左端へ引き、間を置いて右端へ戻す。札は手を動かした時だけ
+      // 出て、消えている間は掴めない (#505)。
       await page.waitForTimeout(1000);
+      await wakeSketchCards(page);
       await page.mouse.move(box.x + box.width - 4, y);
       await page.mouse.down();
       await page.mouse.move(box.x + 2, y, { steps: 20 });

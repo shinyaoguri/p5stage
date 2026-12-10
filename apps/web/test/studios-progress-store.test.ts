@@ -154,6 +154,7 @@ beforeEach(async () => {
         revision,
         kind,
         hideCode: false,
+        gistCloneNotice: false,
       },
       NOW - 100
     );

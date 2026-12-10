@@ -223,6 +223,23 @@ describe("parseRunnerMessage", () => {
     }
   });
 
+  it("activity を読み取る (#505)。余計な値は落とす", () => {
+    expect(parseRunnerMessage(envelope({ type: "activity" }))).toEqual({
+      type: "activity",
+    });
+    // 中身を持たない約束。送り主が何を載せても本体へは通さない。
+    expect(
+      parseRunnerMessage(envelope({ type: "activity", x: 1, html: "<b>" }))
+    ).toEqual({ type: "activity" });
+  });
+
+  it("封筒に入っていない activity は捨てる", () => {
+    expect(parseRunnerMessage({ type: "activity" })).toBeNull();
+    expect(
+      parseRunnerMessage({ channel: "other", message: { type: "activity" } })
+    ).toBeNull();
+  });
+
   it("rendered を読み取る", () => {
     expect(parseRunnerMessage(envelope({ type: "rendered", gen: 2 }))).toEqual({
       type: "rendered",

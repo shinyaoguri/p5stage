@@ -333,6 +333,24 @@ export async function openSketchDrawer(page: Page): Promise<Locator> {
   return drawer;
 }
 
+/**
+ * 作品ページの版と反応の札を出す (#505)。札は手を動かした時だけ出て、しばらくで消える
+ * (消えている間は押せない)。押す前に帯の上でポインタを動かす — 帯は本体の文書なので
+ * その場で出る (作品の上の動きはランナーの知らせで少し遅れて届く)。
+ */
+export async function wakeSketchCards(page: Page): Promise<void> {
+  const bar = await page.locator(".sketch-bar").boundingBox();
+  if (bar === null) throw new Error("作品ページの帯が見えていません");
+  const y = bar.y + bar.height / 2;
+  // 帯の真ん中は作品の題と作者 (押しても何も起きない所)。
+  await page.mouse.move(bar.x + bar.width / 2, y);
+  await page.mouse.move(bar.x + bar.width / 2 + 2, y);
+  await expect(page.locator(".sketch-page")).toHaveAttribute(
+    "data-cards",
+    "shown"
+  );
+}
+
 /** 開いている確認の問い (`scripts/ui/confirm-dialog.ts` — #471)。 */
 export function confirmDialog(page: Page): Locator {
   return page.locator("dialog.confirm-dialog[open]");
