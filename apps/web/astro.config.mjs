@@ -2,6 +2,7 @@
 import cloudflare from "@astrojs/cloudflare";
 import { defineConfig } from "astro/config";
 
+import { PRE_PAINT_SCRIPTS, cspScriptHash } from "./src/lib/csp/pre-paint.ts";
 import { monacoDompurify } from "./vite/monaco-dompurify.ts";
 import { p5Types } from "./vite/p5-types.ts";
 
@@ -26,7 +27,38 @@ export default defineConfig({
   // ただしこれが弾くのは「フォーム系の Content-Type か Content-Type 無し」の要求だけで、
   // `application/json` は素通りする (astro/dist/core/app/origin-check.js)。
   // JSON で叩く API は lib/http/origin-guard.ts が守る (ADR 0008)。
-  security: { checkOrigin: true },
+  //
+  // 本体のページの CSP (ADR 0075)。ページはすべてオンデマンド描画なので、Astro は
+  // 応答ヘッダーで出す。束ねたスクリプトのハッシュは Astro が数え、実行時にしか
+  // 決まらない部分 (実行 iframe のオリジン・frame-ancestors・nonce) はミドルウェアが
+  // 足す (src/lib/csp/policy.ts)。開発サーバ (`astro dev`) では効かない。
+  security: {
+    checkOrigin: true,
+    csp: {
+      directives: [
+        "default-src 'self'",
+        // スタジオの説明の Markdown は外部の画像と動画を https で載せられる (ADR 0056)。
+        // サムネイルとアセットは配信オリジンから来る。
+        "img-src 'self' data: blob: https:",
+        "media-src 'self' blob: https:",
+        "font-src 'self' data:",
+        "connect-src 'self'",
+        // Monaco の言語サービスは自分のオリジンのワーカー。
+        "worker-src 'self' blob:",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+      ],
+      scriptDirective: {
+        resources: ["'self'"],
+        // is:inline の先読みは Astro が数えないので、本文と同じ定数から足す。
+        hashes: await Promise.all(PRE_PAINT_SCRIPTS.map(cspScriptHash)),
+      },
+      // Monaco が <style> と style 属性を描画中に差し込むので、スタイルはハッシュで
+      // 縛れない。'unsafe-inline' を置くと Astro はスタイルのハッシュを出さない。
+      styleDirective: { resources: ["'self'", "'unsafe-inline'"] },
+    },
+  },
   // セッションは GitHub OAuth を入れる Phase 2 で設計する。
   // それまで SESSION KV バインディングを要求させない。
   session: false,

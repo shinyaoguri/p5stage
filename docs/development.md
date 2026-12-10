@@ -70,7 +70,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 
 | コマンド | 内容 |
 |---|---|
-| `npm run dev` | 本体の開発サーバ (http://localhost:4321) |
+| `npm run dev` | 本体の開発サーバ (http://localhost:4321)。本体の CSP (ADR 0075) は開発サーバでは効かないので、CSP に関わる変更は `npm run test:e2e` (ビルドした本体で動く) で確かめる |
 | `npm run dev:preview` | 実行環境の開発サーバ (http://localhost:8788) |
 | `npm run adr:related -- <語>...` | 語を含む既存の ADR を、題・状態・当たった行で並べる (「関係する ADR」の節の下調べ。矛盾の判定はしない) |
 | `npm run seed:samples` | 開発サーバの D1 / R2 にサンプル作品を置く (下記「サンプル作品」) |

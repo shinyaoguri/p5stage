@@ -14,13 +14,21 @@
  * コードで示せる**ようにこの層を置く。
  *
  * 本体のホストでは、ページへ渡す前にクラスの頃の URL をスタジオの URL へ転送する
- * (`legacyRedirect` — #282)。
+ * (`legacyRedirect` — #282)。ページの応答には、Astro が付けた CSP を実行時の値で
+ * 仕上げて返す (`withRuntimeCsp` — ADR 0075)。
  */
 
-import { ASSET_ROUTE_PREFIX, THUMBNAIL_ROUTE_PREFIX } from "@p5stage/shared";
+import {
+  ASSET_ROUTE_PREFIX,
+  OriginConfigError,
+  THUMBNAIL_ROUTE_PREFIX,
+  resolveOrigins,
+} from "@p5stage/shared";
 import { defineMiddleware } from "astro:middleware";
+import { env } from "cloudflare:workers";
 
-import { isAssetsHost } from "./lib/assets/delivery-origin";
+import { assetsOrigin, isAssetsHost } from "./lib/assets/delivery-origin";
+import { CSP_HEADER, createCspNonce, finalizeCsp } from "./lib/csp/policy";
 import { drainRequestBody } from "./lib/http/body";
 import { legacyClassRedirect } from "./lib/studios/paths";
 
@@ -61,6 +69,50 @@ function legacyRedirect(
   });
 }
 
+/**
+ * 実行 iframe のオリジン。設定が壊れていれば null — CSP では iframe を許さず、
+ * 設定エラーはエディタと作品ページが画面で知らせる (SketchGrid と同じ扱い)。
+ */
+function previewOrigin(url: URL): string | null {
+  try {
+    return resolveOrigins({
+      web: url.origin,
+      preview: env.PUBLIC_PREVIEW_ORIGIN,
+    }).preview;
+  } catch (error) {
+    if (error instanceof OriginConfigError) return null;
+    throw error;
+  }
+}
+
+/**
+ * 本体のページの応答 (Astro が CSP を付けたもの) だけを仕上げる (ADR 0075)。API の
+ * JSON には Astro の CSP が付かないので触らない。配信ホストのアセットは自前の CSP
+ * (`default-src 'none'; sandbox`) を持つので、ホストで先に外す。
+ */
+function withRuntimeCsp(
+  response: Response,
+  url: URL,
+  onAssetsHost: boolean
+): Response {
+  if (onAssetsHost) return response;
+  const header = response.headers.get(CSP_HEADER);
+  if (header === null) return response;
+  const finalized = finalizeCsp(header, {
+    previewOrigin: previewOrigin(url),
+    assetsOrigin: assetsOrigin(),
+    nonce: createCspNonce(),
+  });
+  // ページの応答のヘッダーは書き換えられない (immutable) ことがあるので、作り直す。
+  const headers = new Headers(response.headers);
+  headers.set(CSP_HEADER, finalized);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 export const onRequest = defineMiddleware(async (context, next) => {
   const onAssetsHost = isAssetsHost(context.url);
   const wantsAsset = DELIVERY_PREFIXES.some((prefix) =>
@@ -72,7 +124,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const response =
     onAssetsHost === wantsAsset
       ? (legacyRedirect(context.request, context.url, onAssetsHost) ??
-        (await next()))
+        withRuntimeCsp(await next(), context.url, onAssetsHost))
       : new Response(null, { status: 404 });
 
   // 応答を作った後に、誰も読まなかった本文を読み捨てる (#38)。

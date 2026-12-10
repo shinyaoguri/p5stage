@@ -27,12 +27,12 @@ import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
 import { configuredAssetsOrigin } from "../lib/assets/delivery-origin";
+import { SKETCH_GRID_SIZE_PRE_PAINT_SCRIPT } from "../lib/csp/pre-paint";
 import type { SketchCard } from "../lib/sketches/card";
 import {
   DEFAULT_SKETCH_GRID_SIZE,
   SKETCH_GRID_SIZES,
   SKETCH_GRID_SIZE_LABELS,
-  SKETCH_GRID_SIZE_STORAGE_KEY,
 } from "../lib/sketches/grid-size";
 import LocalTime from "./LocalTime.astro";
 
@@ -128,23 +128,9 @@ const sizable = !loose && !shelf && !rail;
   {sizable && (
     <>
       {/* 覚えた大きさを描画の前に当てる (一覧が一度並んでから組み直されるのを防ぐ)。
-          値は 4 段階のどれかのときだけ採る。切り替えの組み立ては sketch-grid.ts */}
-      <script
-        is:inline
-        define:vars={{
-          key: SKETCH_GRID_SIZE_STORAGE_KEY,
-          sizes: SKETCH_GRID_SIZES,
-        }}
-      >
-        try {
-          const size = localStorage.getItem(key);
-          if (sizes.includes(size)) {
-            document.documentElement.dataset.tileSize = size;
-          }
-        } catch {
-          // 覚えた値が読めなければ初期値 (小) で並べる。
-        }
-      </script>
+          値は 4 段階のどれかのときだけ採る。切り替えの組み立ては sketch-grid.ts。
+          本文は lib/csp/pre-paint.ts (CSP のハッシュと同じ定数から出す) */}
+      <script is:inline set:html={SKETCH_GRID_SIZE_PRE_PAINT_SCRIPT} />
       {/* JS が無ければ切り替えられないので出さない (sketch-grid.ts が hidden を外す)。 */}
       <div class="grid-tools">
         <div
