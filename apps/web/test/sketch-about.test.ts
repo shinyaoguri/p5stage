@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   describeParent,
   readAboutParent,
+  sketchByline,
   sketchFacts,
   UNLISTED_NOTE,
   visibilityLabel,
@@ -29,11 +30,24 @@ const BASE: SketchAbout = {
 const byKey = (about: SketchAbout) =>
   new Map(sketchFacts(about).map((fact) => [fact.key, fact]));
 
+describe("sketchByline", () => {
+  it("作者は作者のページへリンクする", () => {
+    expect(sketchByline(BASE).owner).toMatchObject({
+      text: "alice",
+      href: "/@alice",
+    });
+  });
+
+  it("更新は時刻で、サーバでの姿は JST で書く", () => {
+    const { updated } = sketchByline(BASE);
+    expect(updated.time).toBe(BASE.updatedAt);
+    expect(updated.text).toContain("12:04");
+  });
+});
+
 describe("sketchFacts", () => {
-  it("作者・更新・公開範囲・ライセンス・AI の関与の順に並べ、派生でなければ派生元を出さない", () => {
+  it("公開範囲・ライセンス・AI の関与の順に並べ、派生でなければ派生元を出さない", () => {
     expect(sketchFacts(BASE).map((fact) => fact.label)).toEqual([
-      "作者",
-      "更新",
       "公開範囲",
       "ライセンス",
       "AI の関与",
@@ -43,20 +57,13 @@ describe("sketchFacts", () => {
   it("派生元は最後に足す", () => {
     const facts = sketchFacts({ ...BASE, parent: { kind: "deleted" } });
     expect(facts.at(-1)?.key).toBe("parent");
-    expect(facts).toHaveLength(6);
+    expect(facts).toHaveLength(4);
   });
 
-  it("作者は作者のページへリンクする", () => {
-    expect(byKey(BASE).get("owner")).toMatchObject({
-      text: "alice",
-      href: "/@alice",
-    });
-  });
-
-  it("更新は時刻の行で、サーバでの姿は JST で書く", () => {
-    const updated = byKey(BASE).get("updated");
-    expect(updated?.time).toBe(BASE.updatedAt);
-    expect(updated?.text).toContain("12:04");
+  it("作者と更新は行に並べない (題の下の sketchByline が持つ)", () => {
+    const keys = sketchFacts(BASE).map((fact) => fact.key);
+    expect(keys).not.toContain("owner");
+    expect(keys).not.toContain("updated");
   });
 
   it("公開範囲は名前と意味を出す。限定公開は非公開ではないと断る", () => {
