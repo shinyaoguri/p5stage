@@ -206,6 +206,11 @@ export const DEADLINE_MAX = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
  *   済ませてから送る** — `datetime-local` の値は時刻帯を持たないので、サーバで読むと
  *   サーバの時刻帯にずれる (`deadline.ts`)
  * - 準備中 `draft` は真偽値 (省略は false = メンバーに見せる)
+ * - 受付の開始 `opensAt` は締切と同じ形 (#530)。締切より前でなければ断る (同じ時刻も断る —
+ *   受け付ける時間が無い)
+ * - 締切で受付を止める `closeAtDeadline` は真偽値 (省略は false = 今の柔らかい締切)。
+ *   締切が無ければ断る
+ * - 1 人が出せる作品の数 `entryLimit` は 1〜99 の整数か null (無制限。#531)
  */
 export function parseCollectionInput(
   body: unknown,
@@ -220,18 +225,21 @@ export function parseCollectionInput(
 
   const description = multiLine(record.description);
 
-  const rawDeadline = record.deadlineAt;
-  let deadlineAt: number | null = null;
-  if (rawDeadline !== undefined && rawDeadline !== null) {
-    if (
-      typeof rawDeadline !== "number" ||
-      !Number.isSafeInteger(rawDeadline) ||
-      rawDeadline < 0 ||
-      rawDeadline > DEADLINE_MAX
-    ) {
-      throw new StudioInputError("締切の日時が読めません");
-    }
-    deadlineAt = rawDeadline;
+  const deadlineAt = moment(record.deadlineAt, "締切の日時が読めません");
+  const opensAt = moment(record.opensAt, "受付の開始の日時が読めません");
+  if (opensAt !== null && deadlineAt !== null && opensAt >= deadlineAt) {
+    throw new StudioInputError("受付の開始は締切より前にしてください");
+  }
+
+  const rawClose = record.closeAtDeadline;
+  if (rawClose !== undefined && typeof rawClose !== "boolean") {
+    throw new StudioInputError(
+      "締切で受付を止めるかは true か false で指定してください"
+    );
+  }
+  // 締切が無いと効かない設定を保存させない (画面で「止める」に見えて止まらない)。
+  if (rawClose === true && deadlineAt === null) {
+    throw new StudioInputError("締切で受付を止めるには締切を入れてください");
   }
 
   const rawDraft = record.draft;
@@ -265,7 +273,46 @@ export function parseCollectionInput(
     draft: rawDraft === true,
     hostsOnly: rawHostsOnly === true,
     templateSketchId,
+    opensAt,
+    closeAtDeadline: rawClose === true,
+    entryLimit: parseEntryLimit(record.entryLimit),
   };
+}
+
+/** 1 人が出せる作品の数の上限の範囲 (#531)。表の CHECK と同じ。 */
+export const ENTRY_LIMIT_MAX = 99;
+
+/** 1 人が出せる作品の数 (#531)。1〜99 の整数か、無制限の null (省略も null)。 */
+function parseEntryLimit(raw: unknown): number | null {
+  if (raw === undefined || raw === null) return null;
+  if (
+    typeof raw !== "number" ||
+    !Number.isInteger(raw) ||
+    raw < 1 ||
+    raw > ENTRY_LIMIT_MAX
+  ) {
+    throw new StudioInputError(
+      `1 人が出せる作品の数は 1 から ${ENTRY_LIMIT_MAX} までの整数で指定してください`
+    );
+  }
+  return raw;
+}
+
+/**
+ * 日時 (締切・受付の開始) を読む。エポックミリ秒か null。省略も null。
+ * `datetime-local` が描ける範囲 (`DEADLINE_MAX`) を超えるものは断る。
+ */
+function moment(raw: unknown, message: string): number | null {
+  if (raw === undefined || raw === null) return null;
+  if (
+    typeof raw !== "number" ||
+    !Number.isSafeInteger(raw) ||
+    raw < 0 ||
+    raw > DEADLINE_MAX
+  ) {
+    throw new StudioInputError(message);
+  }
+  return raw;
 }
 
 /**

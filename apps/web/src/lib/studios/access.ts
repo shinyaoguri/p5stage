@@ -253,10 +253,53 @@ export function canRestoreMember(actor: StudioPerson | null): boolean {
   return actor !== null && actor.role === "host";
 }
 
+/**
+ * コレクションの受付の窓 (#530 / ADR 0089)。開始と締切はどちらも任意。
+ * `closeAtDeadline` がオンのときだけ、締切の後に受付を止める (既定は止めない — ADR 0035 の決定 4)。
+ */
+export interface ReceivingWindow {
+  readonly opensAt: number | null;
+  readonly deadlineAt: number | null;
+  readonly closeAtDeadline: boolean;
+}
+
+/**
+ * メンバーが作品を出せる時期か。
+ *
+ * - `before_open` 受付の開始より前。コレクションは見えるが、まだ出せない
+ * - `open` 受付中 (締切を過ぎても、止めない設定なら受付中で、締切後の印が付く)
+ * - `closed` 締切で受付を止める設定で、締切を過ぎた
+ */
+export type ReceivingState = "before_open" | "open" | "closed";
+
+/**
+ * 今が受付のどの時期か。**開始ちょうどは受付中、締切ちょうどは間に合った扱い**
+ * (`isAfterDeadline` と同じ境界)。締切が無ければ、止める指定があっても止まらない。
+ *
+ * 主催のピックはこの時期に縛られない (出した作品ではない)。縛るかは呼び出し側
+ * (`canAddEntry` / `canWithdraw`) が立場で決める。
+ */
+export function receivingState(
+  window: ReceivingWindow,
+  now: number
+): ReceivingState {
+  if (window.opensAt !== null && now < window.opensAt) return "before_open";
+  if (window.closeAtDeadline && isAfterDeadline(now, window.deadlineAt)) {
+    return "closed";
+  }
+  return "open";
+}
+
 /** 作品を出せるかの判定に要る、出し先の状態。 */
 export interface EntryTarget {
   readonly studioArchivedAt: number | null;
   readonly collectionDraft: boolean;
+  /** 今が受付のどの時期か (`receivingState`)。メンバーにだけ効く。 */
+  readonly receiving: ReceivingState;
+  /** 1 人が出せる作品の数の上限 (#531)。null は無制限。 */
+  readonly entryLimit: number | null;
+  /** 出す人がこのコレクションに出している作品 (entry) の数。主催のピックは数えない。 */
+  readonly ownEntries: number;
 }
 
 /** 作品を出せるかの判定に要る、作品の状態。 */
@@ -264,6 +307,8 @@ export interface EntrySketch {
   readonly ownerId: number;
   /** 出す版。保存前の作品は null。 */
   readonly currentRevision: string | null;
+  /** この作品をもうこのコレクションに出しているか (出し直しは上限に数えない — #531)。 */
+  readonly entered: boolean;
 }
 
 export type EntryDecision =
@@ -271,7 +316,14 @@ export type EntryDecision =
   | {
       readonly allowed: false;
       readonly reason:
-        "not_member" | "archived" | "not_visible" | "not_owner" | "not_saved";
+        | "not_member"
+        | "archived"
+        | "not_visible"
+        | "not_open"
+        | "closed"
+        | "limit_reached"
+        | "not_owner"
+        | "not_saved";
     };
 
 /**
@@ -281,9 +333,14 @@ export type EntryDecision =
  * - メンバーは自分の作品だけを entry として出す。準備中のコレクションは
  *   メンバーには存在しないので出せない
  * - 主催は誰の作品でも pick として置ける (自分の作品もピックになる)
+ * - メンバーは受付の開始より前 (`not_open`) と、締切で受付を止めたコレクションの締切後
+ *   (`closed`) には出せない (#530)。主催のピックは時期に縛られない
  * - 保存前の作品は出せない (版が無いと「何を出したか」を残せない)
+ * - メンバーは 1 人が出せる数の上限 (#531) に達していたら新しい作品を出せない
+ *   (`limit_reached`)。出している作品の出し直しは数えない。主催のピックは数えも縛りもしない
  *
- * 締切は見ない。締切後も受けて、締切後の目印で示す (`isAfterDeadline`)。
+ * 締切で止めない (既定の) コレクションでは締切を見ない。締切後も受けて、締切後の目印で
+ * 示す (`isAfterDeadline`)。
  */
 export function canAddEntry(
   role: StudioRole | null,
@@ -298,11 +355,24 @@ export function canAddEntry(
   if (!isCollectionVisible(role, target.collectionDraft)) {
     return { allowed: false, reason: "not_visible" };
   }
+  if (role === "member" && target.receiving === "before_open") {
+    return { allowed: false, reason: "not_open" };
+  }
+  if (role === "member" && target.receiving === "closed") {
+    return { allowed: false, reason: "closed" };
+  }
   if (role === "member" && sketch.ownerId !== viewerId) {
     return { allowed: false, reason: "not_owner" };
   }
   if (sketch.currentRevision === null) {
     return { allowed: false, reason: "not_saved" };
+  }
+  if (
+    role === "member" &&
+    !sketch.entered &&
+    entryLimitReached(target.entryLimit, target.ownEntries)
+  ) {
+    return { allowed: false, reason: "limit_reached" };
   }
   return {
     allowed: true,
@@ -311,19 +381,37 @@ export function canAddEntry(
 }
 
 /**
+ * 1 人が出せる作品の数の上限に達しているか (#531 / ADR 0091)。**上限ちょうどで達した扱い**
+ * (もう 1 つは出せない)。上限なし (null) は達しない。上限を後から下げて超えている場合も
+ * 「達している」で、新しく出すのだけを断る (出したものは残す)。
+ */
+export function entryLimitReached(
+  limit: number | null,
+  ownEntries: number
+): boolean {
+  return limit !== null && ownEntries >= limit;
+}
+
+/**
  * 出した作品を取り下げられるか。
  *
  * メンバーは自分が出したものだけ、主催は誰のものでも外せる。受付を閉じたスタジオでは
  * 出せないのと同じく外せない (集まりの記録として固まっている)。
+ *
+ * 締切で受付を止めたコレクションの締切後 (`closed`) は、メンバーは取り下げられない —
+ * 応募の集まりを締切で固める (#530)。主催は外せる (応募者の頼みや規約違反に応じる経路)。
+ * 受付前 (`before_open`) は取り下げられる (開始を後から先へ動かしたときに出ていた作品)。
  */
 export function canWithdraw(
   role: StudioRole | null,
   viewerId: number,
   studioArchivedAt: number | null,
-  addedBy: number
+  addedBy: number,
+  receiving: ReceivingState
 ): boolean {
   if (role === null || studioArchivedAt !== null) return false;
-  return role === "host" || addedBy === viewerId;
+  if (role === "host") return true;
+  return addedBy === viewerId && receiving !== "closed";
 }
 
 /**

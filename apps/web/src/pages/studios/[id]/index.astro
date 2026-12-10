@@ -37,11 +37,14 @@ import {
   canJoinOpen,
   canManageStudio,
   canWithdraw,
+  entryLimitReached,
   isAfterDeadline,
+  receivingState,
   memberLabel,
   memberNamesVisible,
   isCodeHidden,
 } from "../../../lib/studios/access";
+import { loadStudioLive } from "../../../lib/studios/live";
 import { splitRoster } from "../../../lib/studios/roster";
 import { GIST_CLONE_JOIN_NOTICE } from "../../../lib/studios/gist-clone";
 import { isStudioId } from "../../../lib/studios/id";
@@ -180,6 +183,18 @@ const collections = page.collections.map((entry) => ({
       : card;
   }),
 }));
+/**
+ * 「いま書いています」(#534 / ADR 0090)。所属者がいまライブで書いている作品のうち、見える
+ * コレクションに出された作品と、その雛形から派生した作品。所属者にだけ出し、0 件なら
+ * 欄ごと出さない (null)。このページは `private, no-store` なので描くたびに新しい。
+ */
+const liveCards = await loadStudioLive(
+  env.DB,
+  studio.id,
+  role,
+  page.collections,
+  thumbnailOrigin
+);
 const hosts = page.members.filter((member) => member.role === "host");
 const members = page.members.filter((member) => member.role === "member");
 const inviteUrl =
@@ -393,6 +408,20 @@ const memberGroups = [
       </section>
     )}
 
+    {/* 所属者のうち、いまライブで書いている人の作品 (#534)。トップの「いま作っています」と
+        同じ見せ方 (見出しの琥珀の点・棚の並び)。終わったライブの印は live-marks.ts が外す */}
+    {liveCards !== null && (
+      <section
+        class="studio-live"
+        id="studio-live"
+        aria-labelledby="studio-live-heading"
+        data-studio-live
+      >
+        <h2 id="studio-live-heading">いま書いています</h2>
+        <SketchGrid cards={liveCards} shelf />
+      </section>
+    )}
+
     <div class="studio-body">
       <section
         class="studio-collections"
@@ -412,6 +441,19 @@ const memberGroups = [
               const collection = entry.collection;
               const overdue =
                 collection.deadlineAt !== null && now > collection.deadlineAt;
+              // 受付の時期 (#530)。メンバーは受付中にだけ出せる (主催のピックは縛らない)。
+              const receiving = receivingState(collection, now);
+              const memberShut = role === "member" && receiving !== "open";
+              // 1 人が出せる作品の数の上限 (#531)。自分が出した作品 (ピックは除く) を数える。
+              const limitReached =
+                role === "member" &&
+                entryLimitReached(
+                  collection.entryLimit,
+                  entry.entries.filter(
+                    ({ entry: added }) =>
+                      added.kind === "entry" && added.addedBy === viewerId
+                  ).length
+                );
               return (
                 <li
                   class="collection"
@@ -431,12 +473,21 @@ const memberGroups = [
                           主催だけが見ています
                         </span>
                       )}
-                      {overdue ? (
+                      {receiving === "closed" ? (
+                        <span class="chip chip-scope" data-deadline-chip>
+                          受付を終えました
+                        </span>
+                      ) : receiving === "before_open" && !archived ? (
+                        <span class="chip chip-scope" data-deadline-chip>
+                          受付前
+                        </span>
+                      ) : overdue ? (
                         <span class="chip chip-scope" data-deadline-chip>
                           締切を過ぎました
                         </span>
                       ) : (
-                        collection.deadlineAt !== null &&
+                        (collection.deadlineAt !== null ||
+                          collection.opensAt !== null) &&
                         !archived &&
                         !collection.draft && (
                           <span class="chip chip-now" data-deadline-chip>
@@ -445,9 +496,9 @@ const memberGroups = [
                         )
                       )}
                     </div>
-                    {(canSubmit || manage) && (
+                    {((canSubmit && !memberShut) || manage) && (
                       <div class="collection-actions">
-                        {canSubmit && (
+                        {canSubmit && !memberShut && (
                           <button
                             class="button button-primary button-dense"
                             type="button"
@@ -461,6 +512,10 @@ const memberGroups = [
                                 ? ""
                                 : undefined
                             }
+                            data-entry-limit={
+                              collection.entryLimit ?? undefined
+                            }
+                            data-limit-reached={limitReached ? "" : undefined}
                             data-entry-states={entryStates(entry.entries)}
                             data-hidden-code={hiddenCode(entry.entries)}
                             disabled
@@ -514,14 +569,32 @@ const memberGroups = [
                       出した作品は主催だけが見ます。見えているのはあなたが出した作品だけです。
                     </p>
                   )}
+                  {collection.entryLimit !== null && (
+                    <p class="collection-deadline" data-entry-limit-line>
+                      1 人 {collection.entryLimit} 作品まで
+                    </p>
+                  )}
+                  {collection.opensAt !== null && (
+                    <p class="collection-deadline" data-opens-line>
+                      受付開始 <LocalTime value={collection.opensAt} />
+                    </p>
+                  )}
                   {collection.deadlineAt !== null && (
                     <p class="collection-deadline" data-deadline-line>
                       締切 <LocalTime value={collection.deadlineAt} />
-                      {overdue && (
+                      {collection.closeAtDeadline ? (
                         <span class="overdue">
-                          —
-                          過ぎています。これから出す作品には締切後の印が付きます
+                          {overdue
+                            ? "— 締切で受付を終えました"
+                            : "— 締切で受付を終えます"}
                         </span>
+                      ) : (
+                        overdue && (
+                          <span class="overdue">
+                            —
+                            過ぎています。これから出す作品には締切後の印が付きます
+                          </span>
+                        )
                       )}
                     </p>
                   )}
@@ -662,7 +735,8 @@ const memberGroups = [
                                   role,
                                   viewerId,
                                   studio.archivedAt,
-                                  added.addedBy
+                                  added.addedBy,
+                                  receiving
                                 ) && (
                                   <button
                                     class="button button-dense entry-withdraw"
@@ -929,6 +1003,11 @@ const memberGroups = [
             title: opener.dataset.collectionTitle ?? "",
             hostsOnly: opener.dataset.hostsOnly !== undefined,
             pastDeadline: opener.dataset.pastDeadline !== undefined,
+            entryLimit:
+              opener.dataset.entryLimit === undefined
+                ? null
+                : Number(opener.dataset.entryLimit),
+            limitReached: opener.dataset.limitReached !== undefined,
             states: readJson<Record<string, SubmitTargetState>>(
               opener.dataset.entryStates,
               {}
@@ -1075,6 +1154,25 @@ const memberGroups = [
   }
 
   /* 広い画面では、コレクションを本文に、所属者を右の細い欄に置く。 */
+  /* 「いま書いています」(#534)。見出しの点はトップの「いま作っています」と同じ琥珀。 */
+  .studio-live {
+    margin-bottom: 2rem;
+  }
+
+  .studio-live h2 {
+    display: flex;
+    gap: 0.625rem;
+    align-items: center;
+  }
+
+  .studio-live h2::before {
+    flex: none;
+    width: 0.625rem;
+    height: 0.625rem;
+    background: var(--live);
+    content: "";
+  }
+
   .studio-body {
     display: grid;
     gap: 2rem;

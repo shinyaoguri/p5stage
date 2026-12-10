@@ -46,6 +46,12 @@ export interface DuplicatedCollection {
   readonly hostsOnly: boolean;
   /** 雛形 (#276)。お題と起点のコードは 1 組なので、複製でも写す。 */
   readonly templateSketchId: string | null;
+  /** 受付の開始 (#530)。締切と同じ幅でずらす。 */
+  readonly opensAt: number | null;
+  /** 締切で受付を止めるか (#530)。設定の一部として写す。 */
+  readonly closeAtDeadline: boolean;
+  /** 1 人が出せる作品の数の上限 (#531)。設定の一部として写す。 */
+  readonly entryLimit: number | null;
 }
 
 /**
@@ -65,5 +71,10 @@ export function duplicateCollections(
       draft: collection.draft,
       hostsOnly: collection.hostsOnly,
       templateSketchId: collection.templateSketchId,
+      // 開始と締切を同じ幅でずらすので、開始が締切より前という約束は保たれる
+      // (崩れるのは締切が上限 = 9999 年末で止まるときだけで、扱わない)。
+      opensAt: shiftDeadline(collection.opensAt, offset),
+      closeAtDeadline: collection.closeAtDeadline,
+      entryLimit: collection.entryLimit,
     }));
 }

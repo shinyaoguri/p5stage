@@ -56,11 +56,12 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | コマンド | 内容 |
 |---|---|
 | `npm run lint` | ESLint (`npm run lint:fix` で直せるものは直す) |
-| `npm run lint:css` | stylelint。ADR 0064 の線 (色は変数だけ・角は 0・影は inset と発光だけ) を `apps/web/src` の CSS と Astro に当てる。既存の違反は移行待ちの一覧 `stylelint-suppressions.json` に入っている。直したら `npm run lint:css -- --suppress` で一覧から外す |
-| `npm run check:style-suppressions` | 移行待ちの一覧がいまの違反と一致するか (直したのに一覧から外さないと落ちる。一覧は減る一方) |
+| `npm run lint:css` | stylelint。ADR 0064 の線 (色は変数だけ・角は 0・影は inset と発光だけ) を `apps/web/src` の CSS と Astro に当てる。移行待ちの一覧 `stylelint-suppressions.json` は #577 で空になった。新しい違反は一覧に足さず直す |
+| `npm run check:style-suppressions` | 移行待ちの一覧がいまの違反と一致するか (一覧は減る一方で、いまは空) |
 | `npm run format:check` | Prettier (`npm run format` で整形) |
 | `npm run check:numbering` | ADR・マイグレーションの番号の重なり (並行 PR のマージで起きる) |
 | `npm run check:adr` | 新しい ADR (0049 以降) に「関係する ADR」の節があるか (ADR 0000 の追記) |
+| `npm run check:rephrase` | #375 / #413 で直した、和語へ言い換えすぎた語 (一覧は `scripts/rephrase-terms.mjs`) が、`origin/main` との分岐点からの追加行に戻っていないか。いまは警告だけ (#412)。`-- --all` で作業ツリー全体、`-- --base <rev>` で起点を変える |
 | `npm run typecheck` | `wrangler types` で型を生成してから各ワークスペースを型検査 |
 | `npm test` | Vitest (DOM に依存しない純ロジック。`npm run test:watch` で監視) |
 | `npm run build` | 全ワークスペースのビルド |

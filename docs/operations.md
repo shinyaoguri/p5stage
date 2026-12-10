@@ -6,25 +6,31 @@
 ## デプロイの流れ
 
 main への push で GitHub Actions が Cloudflare Workers へデプロイする。PR では
-`verify` ジョブの終盤で両 Worker を `wrangler versions upload` し (本番のトラフィックは
-切り替えない)、結果を PR にコメントする。
+`verify` ジョブの終盤で次のことをし、結果を PR にコメントする (本番のトラフィックは切り替えない)。
+
+- preview (実行環境): `wrangler versions upload` で PR ごとの版を上げ、プレビュー URL を出す
+- web (本体): **版を上げない** (#347 / ADR 0088)。`wrangler deploy --dry-run` で、アダプタが
+  生成した設定を wrangler が読めて、アップロードする中身をまとめられるかだけを確かめる
 
 **URL が出るのは preview (実行環境) だけで、web (本体) には出ない。** `p5stage-web` は
 ライブ同期の Durable Object を持ち、Cloudflare は Durable Object を実装した Worker に
 プレビュー URL を発行しない (ADR 0017 の申し送り。`preview_urls: true` を書いても出ない)。
-web のアップロードはそれでも走らせ、本番デプロイが壊れる予兆をここで検出する。PR での
-確認は次のとおり。
+版を上げて得られるものが「まとめられるか」の確かめだけなので、web は版を作らない
+`--dry-run` で足りる。版を作らないので、Cloudflare の最新の版はいつも main の `deploy` が
+出した本番の版にそろい、secret をそのまま入れられる (下記「secret を入れる・替える」)。
+Durable Object の migration がある PR も同じように通る (`versions upload` では migration を
+適用できず code 10211 で落ちていたが、版を上げないので関係しない)。
+
+代わりに、Cloudflare の API でしか分からない失敗 (Worker の大きさの上限・バインディング先の
+実在など) は PR では見えず、main の `deploy` で初めて出る。`deploy` は preview → D1 の
+マイグレーション → web の順なので、web だけが拒まれると新しい preview と D1 に古い web が
+載った状態で残る。直して main に出し直す (ADR 0088 の影響)。PR での確認は次のとおり。
 
 - 見た目: `e2e` ジョブが撮って PR に貼る画面の証跡 (静止画。Gyazo)
 - 動き: 同じジョブが録画から作って貼るアニメーション WebP (#297)。手で触って確かめるのは
   手元の `npm run dev`
 - preview の URL: 上がったことの確認用。単独で開いても本体の iframe から読まれる前提の
   プレースホルダが出るだけ
-
-新しい Durable Object を足す PR では、web のアップロードが code 10211 で通らない
-(Durable Object のクラスの作成・削除・改名は `versions upload` で適用できない)。
-この失敗だけは CI を落とさず、PR のコメントで知らせる。main へのマージ後の
-`wrangler deploy` が適用する。
 
 必要な設定 (未設定の間はデプロイ / プレビューをスキップする。CI は落とさない)。
 
@@ -34,11 +40,10 @@ web のアップロードはそれでも走らせ、本番デプロイが壊れ�
 | secret | `CLOUDFLARE_ACCOUNT_ID` | 同上 |
 | variable | `CLOUDFLARE_WORKERS_SUBDOMAIN` | プレビュー URL の組み立て (`<alias>-<worker 名>.<subdomain>.workers.dev`)。公開 URL の一部なので secret ではなく variable |
 
-PR プレビューは `--preview-alias pr-<番号>` で PR ごとに固定の URL を使い、
-`--var` で両者のオリジンを互いのプレビュー URL に差し替える。本番オリジンのままだと
-実行 iframe が `frame-ancestors` に弾かれて動かないため (ADR 0007)。web の
-プレビュー URL は上のとおり実在しないので、preview に渡す `PUBLIC_WEB_ORIGIN` は
-組み立てただけの名前で、そこから本体を開くことはできない。
+preview の PR プレビューは `--preview-alias pr-<番号>` で PR ごとに固定の URL を使い、
+`--var` で本体のオリジン (`PUBLIC_WEB_ORIGIN`) を web のプレビュー URL の名前に差し替える
+(本番の本体を `frame-ancestors` に入れないため — ADR 0007)。web のプレビュー URL は
+上のとおり実在しない (版も上げない) ので、組み立てただけの名前で、そこから本体を開くことはできない。
 
 プレビュー URL は Cloudflare 側でオプトインが要る。独自ドメインを `routes` で宣言すると
 `workers_dev` が false と推論され、既定ではプレビュー URL も発行されないので、
@@ -77,18 +82,35 @@ DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。�
 
 ### secret を入れる・替える
 
-**`npx wrangler secret put` をそのまま打っても、ほぼいつも通らない** (#243)。
+本体の Worker に入れる (値は聞かれてから貼る。コマンドの引数に書かない)。
+
+```bash
+npx wrangler secret put <名前> --cwd apps/web
+```
+
+secret の変更は**最新の版を基に**新しい版を作ってデプロイする。PR の CI は web の版を
+上げない (`wrangler deploy --dry-run` だけ — #347) ので、最新の版はいつも main の `deploy` が
+出した本番の版で、そのまま通る。入れた後、最新のデプロイが secret の変更の版で 100% に
+なっていることを確かめる。
+
+```bash
+npx wrangler deployments list --cwd apps/web
+```
+
+#### 「latest version … isn't currently deployed」で拒まれたら
 
 ```
 ✘ [ERROR] Secret edit failed. You attempted to modify a secret, but the latest version of your Worker isn't currently deployed.
 ```
 
-PR の CI が PR ごとに `p5stage-web` の版を `wrangler versions upload` で上げる (デプロイは
-しない) ので、「最新の版」が未マージの PR のコードになり、本番に出ている版と食い違う。
-secret の変更は**最新の版を基に**新しい版を作ってデプロイするので、そのまま通すと未マージの
-コードが本番に出てしまう。wrangler (API) はそれを防ぐために拒んでいる。
+最新の版が本番の版と食い違っている (誰かが手で `wrangler versions upload` した、#347 より前に
+PR の CI が上げた版が残っている、`wrangler rollback` で前の版へ戻した、など)。そのまま通すと
+本番に出ていないコードが出てしまうので、wrangler (API) が拒んでいる。**最新の版を本番の版に
+そろえてから**入れ直す。
 
-そこで、**最新の版を本番の版にそろえてから** `wrangler secret put` する。
+**`wrangler rollback` の後は下の手順を使わない。** main の `deploy` を再実行すると、戻したばかりの
+コードがまた本番に出る。戻した原因を直したコードを main に出し (その `deploy` で最新の版 = 本番の版に
+なる)、それから `secret put` する。
 
 1. main の最新の push の CI を確かめる。**最新でない run を再実行すると古いコードへ戻る**ので、
    必ず最新の 1 本を使う (実行中なら終わるのを待つ。終われば 3 へ進んでよい)
@@ -106,26 +128,16 @@ secret の変更は**最新の版を基に**新しい版を作ってデプロイ
    gh run rerun <run の ID> --job <上で出た job の ID>
    ```
 
-3. 終わったらすぐ secret を入れる (値は聞かれてから貼る。コマンドの引数に書かない)
-
-   ```bash
-   npx wrangler secret put <名前> --cwd apps/web
-   ```
-
-4. また同じエラーで拒まれたら、2 と 3 の間に PR の版が上がった。2 からやり直す。
+3. 終わったらすぐ上の `wrangler secret put` を打ち直し、`wrangler deployments list` で確かめる
+4. また同じエラーで拒まれたら、2 と 3 の間に誰かが版を上げた。2 からやり直す。
    拒まれている間は何も変わっていない (失敗の仕方が安全側に倒れている)
-5. 最新のデプロイが secret の変更の版で 100% になっていることを確かめる
-
-   ```bash
-   npx wrangler deployments list --cwd apps/web
-   ```
 
 使わないもの:
 
-- **`wrangler versions secret put`** (エラーが勧める 1 つ目): 最新の版 = 未マージの PR の
-  コードを基に版を作る。それをデプロイすると PR のコードが本番に出る
+- **`wrangler versions secret put`** (エラーが勧める 1 つ目): 最新の版を基に版を作る。最新の版が
+  本番と食い違っているときは、その食い違った版を基に作ってしまう
 - **ダッシュボード** (Settings → Variables and Secrets): どの版を基に新しい版を作るかが
-  公式のドキュメントに書かれておらず、未マージのコードを出さないと確かめられない
+  公式のドキュメントに書かれておらず、確かめられない
 
 表のどの secret (`GITHUB_CLIENT_SECRET` を含む) も、足すときも替えるときもこの手順で入れる。
 

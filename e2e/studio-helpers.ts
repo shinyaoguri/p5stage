@@ -132,6 +132,12 @@ export async function addCollection(
     title: string;
     description?: string;
     deadline?: string;
+    /** 受付の開始 (#530。`datetime-local` の値)。 */
+    opens?: string;
+    /** 締切で受付を止める (#530)。 */
+    closeAtDeadline?: boolean;
+    /** 1 人が出せる作品の数 (#531)。 */
+    entryLimit?: number;
     draft?: boolean;
     hostsOnly?: boolean;
     /** 雛形の作品ページの URL か作品 ID (#276)。 */
@@ -144,7 +150,18 @@ export async function addCollection(
     await panel.getByLabel("説明 (任意)").fill(fields.description);
   }
   if (fields.deadline !== undefined) {
-    await panel.getByLabel(/締切/).fill(fields.deadline);
+    await panel.getByLabel(/^締切 \(/).fill(fields.deadline);
+  }
+  if (fields.opens !== undefined) {
+    await panel.getByLabel(/^受付の開始/).fill(fields.opens);
+  }
+  if (fields.closeAtDeadline === true) {
+    await panel.getByLabel(/^締切で受付を止める/).check();
+  }
+  if (fields.entryLimit !== undefined) {
+    await panel
+      .getByLabel(/^1 人が出せる作品の数/)
+      .fill(String(fields.entryLimit));
   }
   if (fields.draft === true) {
     await panel.getByLabel(/準備中/).check();

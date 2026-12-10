@@ -27,7 +27,7 @@
   content: "";
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: 0;
   /* 書けていることは平常。目の端に入るだけでよく、読ませる必要は無い。 */
   background: color-mix(in srgb, var(--fg) 35%, transparent);
 }

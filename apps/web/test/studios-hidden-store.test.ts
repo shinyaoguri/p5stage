@@ -241,6 +241,9 @@ describe("コレクションの主催だけの設定", () => {
         draft: false,
         hostsOnly: true,
         templateSketchId: null,
+        opensAt: null,
+        closeAtDeadline: false,
+        entryLimit: null,
       },
       NOW
     );
@@ -259,6 +262,9 @@ describe("コレクションの主催だけの設定", () => {
           draft: false,
           hostsOnly: false,
           templateSketchId: null,
+          opensAt: null,
+          closeAtDeadline: false,
+          entryLimit: null,
         },
         NOW
       )

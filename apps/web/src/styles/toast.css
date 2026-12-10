@@ -55,7 +55,7 @@
 .toast {
   padding: 10px 16px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 0;
   background: color-mix(in srgb, var(--bg) 60%, transparent);
   /* **エディタと同じ書体**に追従させる (canvastage と同じ)。知らせは押す場所では
      なく読む場所なので、操作系ではなく本文の側に揃う。 */
@@ -89,7 +89,7 @@
   pointer-events: auto;
   padding: 2px 10px;
   border: 1px solid currentcolor;
-  border-radius: 4px;
+  border-radius: 0;
   background: transparent;
   color: inherit;
   font: inherit;

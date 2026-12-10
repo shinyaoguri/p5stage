@@ -521,14 +521,18 @@ function entriesUrl(studioId: string, collectionId: string): string {
   return `${collectionUrl(studioId, collectionId)}/entries`;
 }
 
-/** 締切の欄を、ページが描いた値 (`data-deadline` のミリ秒) からこのブラウザの時刻帯で埋める。 */
+/**
+ * 締切と受付の開始 (#530) の欄を、ページが描いた値 (`data-deadline` のミリ秒) から
+ * このブラウザの時刻帯で埋める。
+ */
 function fillDeadline(form: HTMLFormElement): void {
-  const deadline = form.querySelector<HTMLInputElement>(
-    "input[name='deadline']"
-  );
-  const initial = deadline?.dataset.deadline;
-  if (deadline && initial !== undefined && initial !== "") {
-    deadline.value = deadlineToLocalValue(Number(initial));
+  for (const input of form.querySelectorAll<HTMLInputElement>(
+    "input[data-deadline]"
+  )) {
+    const initial = input.dataset.deadline;
+    if (initial !== undefined && initial !== "") {
+      input.value = deadlineToLocalValue(Number(initial));
+    }
   }
 }
 
@@ -567,10 +571,21 @@ export function startCollectionForm(
       setStatus(form, "締切の日時が読めません", "error");
       return;
     }
+    const opensAt = deadlineFromLocalValue(text("opens"));
+    if (opensAt === undefined) {
+      setStatus(form, "受付の開始の日時が読めません", "error");
+      return;
+    }
     const payload = {
       title: text("title"),
       description: text("description"),
       deadlineAt,
+      // 受付の開始と、締切で受付を止めるか (#530)。締切との整合はサーバが確かめる。
+      opensAt,
+      closeAtDeadline: data.get("closeAtDeadline") !== null,
+      // 1 人が出せる作品の数 (#531)。空なら無制限。範囲はサーバが確かめる。
+      entryLimit:
+        text("entryLimit").trim() === "" ? null : Number(text("entryLimit")),
       draft: data.get("draft") !== null,
       hostsOnly: data.get("hostsOnly") !== null,
       // 雛形 (#276)。空なら雛形なし。作品にできるかはサーバが確かめる。

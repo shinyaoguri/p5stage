@@ -75,14 +75,18 @@ describe("duplicateCollections", () => {
       draft: false,
       hostsOnly: false,
       templateSketchId: null,
+      opensAt: null,
+      closeAtDeadline: false,
+      entryLimit: null,
       createdAt: CREATED,
       updatedAt: CREATED,
       ...fields,
     };
   }
 
-  it("タイトル・説明・準備中・主催だけ・雛形・締切 (ずらして) をコピーし、ID と時刻は落とす", () => {
+  it("タイトル・説明・準備中・主催だけ・雛形・締切と受付の開始 (ずらして)・締切で止める選択・1 人の上限をコピーし、ID と時刻は落とす", () => {
     const deadline = CREATED + 2 * WEEK_MS;
+    const opens = CREATED + WEEK_MS;
     expect(
       duplicateCollections(
         [
@@ -91,6 +95,9 @@ describe("duplicateCollections", () => {
             title: "円を描く",
             description: "circle() を使う",
             deadlineAt: deadline,
+            opensAt: opens,
+            closeAtDeadline: true,
+            entryLimit: 1,
           }),
           collection({
             position: 1,
@@ -111,6 +118,9 @@ describe("duplicateCollections", () => {
         draft: false,
         hostsOnly: false,
         templateSketchId: null,
+        opensAt: opens + WEEK_MS,
+        closeAtDeadline: true,
+        entryLimit: 1,
       },
       {
         title: "準備中の回",
@@ -120,6 +130,9 @@ describe("duplicateCollections", () => {
         draft: true,
         hostsOnly: true,
         templateSketchId: "TemplateSketch01",
+        opensAt: null,
+        closeAtDeadline: false,
+        entryLimit: null,
       },
     ]);
   });

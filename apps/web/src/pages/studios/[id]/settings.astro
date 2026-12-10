@@ -620,14 +620,15 @@ const licenseGroups = licenseOptionGroups(LICENSES);
       <form id="studio-duplicate-form" class="studio-form">
         <p class="note">
           コレクション ({page.collections.length}{" "}
-          個。タイトル・説明・準備中・締切)
+          個。タイトル・説明・準備中・締切・受付の開始・締切で止めるか・1
+          人が出せる作品の数)
           と、見える範囲・参加の仕方・既定のライセンスを引き継いだ新しいスタジオを作ります。出された作品・メンバー・招待
           URL は引き継ぎません。新しいスタジオでは、あなたが作成者になります。
         </p>
         <p class="note" data-deadline-shift>
           {duplicateWeeks > 0
-            ? `締切は ${duplicateWeeks} 週あとにずらします (このスタジオを作ってからの経過を週で数えたもの。曜日と時刻はそのまま)。複製した後に回ごとに直せます。`
-            : "締切はそのまま引き継ぎます。複製した後に回ごとに直せます。"}
+            ? `締切と受付の開始は ${duplicateWeeks} 週あとにずらします (このスタジオを作ってからの経過を週で数えたもの。曜日と時刻はそのまま)。複製した後に回ごとに直せます。`
+            : "締切と受付の開始はそのまま引き継ぎます。複製した後に回ごとに直せます。"}
         </p>
         <label>
           <span>タイトル</span>

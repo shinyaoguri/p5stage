@@ -367,6 +367,11 @@ const SHOTS = [
       "スタジオページの名簿 (主催 — 名乗った名前を @login に添えて 1 人 1 行に並べる。名前は所属者にだけ見え、主催とメンバーは「あなたの名前」で名乗り直せる。立場を変えるボタンは名簿に出さない #538 / #578)",
   },
   {
+    file: "studio-live.png",
+    caption:
+      "スタジオページの「いま書いています」(所属者 — スタジオに出した作品・雛形から派生した作品をいまエディタで書いている人を、トップの「いま作っています」と同じ棚で並べる。誰も書いていなければ欄ごと出さない #534 / ADR 0090)",
+  },
+  {
     file: "studio-roster-class.png",
     caption:
       "40 人の授業の名簿 (主催 — 先頭の 10 人と「ほか 30 人」に畳む。長い名前は名前の側だけを省略して @login は切らない。名乗っていない人に印 #578)",
@@ -1109,7 +1114,7 @@ test.describe("画面の証跡 @shots", () => {
         await create.getByLabel("説明 (任意)").fill(fields.description);
       }
       if (fields.deadline !== undefined) {
-        await create.getByLabel(/締切/).fill(fields.deadline);
+        await create.getByLabel(/^締切 \(/).fill(fields.deadline);
       }
       if (fields.draft === true) await create.getByLabel(/準備中/).check();
       await create.getByRole("button", { name: "足す" }).click();
@@ -1420,6 +1425,54 @@ test.describe("画面の証跡 @shots", () => {
     await page
       .locator("[data-studio-roster]")
       .screenshot({ path: `${OUT}/studio-member-names.png` });
+  });
+
+  test("スタジオのいま書いています @shots", async ({ page, browser }) => {
+    // メンバーがスタジオに出した作品をエディタで開いている間、主催のスタジオページに
+    // 「いま書いています」が出る (#534 / ADR 0090)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const id = await createStudioAsHost(page, { title: "もくもく会 12 月" });
+    await addCollection(page, { title: "今日のお題 ノイズで描く" });
+    const invite = await inviteUrl(page);
+
+    const context = await memberContext(browser);
+    try {
+      const member = await context.newPage();
+      await joinAsMember(member, id, invite);
+      await openEditor(member);
+      await typeIntoEditor(
+        member,
+        "function setup(){ createCanvas(200,200); noStroke(); }\nfunction draw(){ background(20); for (let i = 0; i < 40; i++) { fill(80 + i * 4, 200, 220); circle(100 + 80 * noise(i, frameCount / 60), 100 + 80 * noise(i + 9, frameCount / 60), 12); } }"
+      );
+      const title = "ノイズの群れ";
+      const sketchId = await saveNewSketch(member, title, "public");
+      await member.goto(`/studios/${id}`);
+      await addOwn(member, "今日のお題 ノイズで描く", { id: sketchId, title });
+      const editor = await context.newPage();
+      await editor.goto(`/edit?sketch=${sketchId}`);
+      await expect(editor.locator("#editor-root")).toHaveAttribute(
+        "data-broadcast",
+        "connected"
+      );
+
+      await expect
+        .poll(async () => {
+          await page.reload();
+          return page.locator("[data-studio-live] .card-live").count();
+        })
+        .toBe(1);
+      await formsReady(page);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await settle(page);
+      const live = await page.locator("#studio-live").boundingBox();
+      if (live === null) throw new Error("「いま書いています」が見えない");
+      await page.screenshot({
+        path: `${OUT}/studio-live.png`,
+        clip: { x: 0, y: 0, width: 1280, height: live.y + live.height + 16 },
+      });
+    } finally {
+      await context.close();
+    }
   });
 
   test("授業の人数の名簿 @shots", async ({ page }) => {

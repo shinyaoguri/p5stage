@@ -10,6 +10,8 @@ import {
   submitAction,
   submitActionLabel,
   submitKind,
+  limitNote,
+  receivingNote,
   submitStateNote,
   submitTargetState,
   type SubmitTargetRow,
@@ -30,6 +32,10 @@ function row(overrides: Partial<SubmitTargetRow>): SubmitTargetRow {
     collectionTitle: "第 1 回",
     position: 0,
     deadlineAt: null,
+    opensAt: null,
+    closeAtDeadline: false,
+    entryLimit: null,
+    ownEntries: 0,
     draft: false,
     hostsOnly: false,
     existing: null,
@@ -174,6 +180,36 @@ describe("groupSubmitTargets", () => {
       addedAt: null,
     });
   });
+
+  it("受付の時期と開始を候補に載せる (#530)", () => {
+    const [group] = groupSubmitTargets(
+      [
+        row({ collectionId: "soon", opensAt: NOW + 1 }),
+        row({ collectionId: "now", position: 1, opensAt: NOW }),
+        row({
+          collectionId: "closed",
+          position: 2,
+          deadlineAt: NOW - 1,
+          closeAtDeadline: true,
+        }),
+        row({ collectionId: "soft", position: 3, deadlineAt: NOW - 1 }),
+      ],
+      null,
+      NOW
+    );
+    expect(
+      group?.collections.map(({ id, receiving, opensAt }) => ({
+        id,
+        receiving,
+        opensAt,
+      }))
+    ).toEqual([
+      { id: "soon", receiving: "before_open", opensAt: NOW + 1 },
+      { id: "now", receiving: "open", opensAt: NOW },
+      { id: "closed", receiving: "closed", opensAt: null },
+      { id: "soft", receiving: "open", opensAt: null },
+    ]);
+  });
 });
 
 describe("submitStateNote と submitActionLabel", () => {
@@ -198,5 +234,68 @@ describe("submitStateNote と submitActionLabel", () => {
     expect(submitActionLabel("pick", "submit")).toBe("置く");
     expect(submitActionLabel("pick", "resubmit")).toBe("置き直す");
     expect(submitActionLabel("pick", null)).toBe("置いています");
+  });
+});
+
+describe("receivingNote (#530)", () => {
+  it("メンバーには、受付前と締切で受付を終えたことを言う", () => {
+    expect(receivingNote("entry", "before_open", NOW, "Asia/Tokyo")).toBe(
+      "受付前 (2027/1/15 17:00 から)"
+    );
+    expect(receivingNote("entry", "closed", null, "Asia/Tokyo")).toBe(
+      "締切で受付を終えました"
+    );
+    expect(receivingNote("entry", "open", null, "Asia/Tokyo")).toBe("");
+  });
+
+  it("主催のピックは時期に縛られないので何も言わない", () => {
+    expect(receivingNote("pick", "before_open", NOW, "Asia/Tokyo")).toBe("");
+    expect(receivingNote("pick", "closed", null, "Asia/Tokyo")).toBe("");
+  });
+});
+
+describe("上限 (#531)", () => {
+  it("自分の数が上限に達しているかを候補に載せる (ちょうどで達した扱い)", () => {
+    const [group] = groupSubmitTargets(
+      [
+        row({ collectionId: "full", entryLimit: 2, ownEntries: 2 }),
+        row({
+          collectionId: "room",
+          position: 1,
+          entryLimit: 2,
+          ownEntries: 1,
+        }),
+        row({ collectionId: "free", position: 2, ownEntries: 9 }),
+      ],
+      null,
+      NOW
+    );
+    expect(
+      group?.collections.map(({ id, entryLimit, limitReached }) => ({
+        id,
+        entryLimit,
+        limitReached,
+      }))
+    ).toEqual([
+      { id: "full", entryLimit: 2, limitReached: true },
+      { id: "room", entryLimit: 2, limitReached: false },
+      { id: "free", entryLimit: null, limitReached: false },
+    ]);
+  });
+
+  it("上限に達したメンバーが新しく出すときだけ、取り下げてから出すよう言う", () => {
+    expect(limitNote("entry", "none", 1, true)).toBe(
+      "1 人 1 作品までの上限に達しています (出した作品を取り下げてから出せます)"
+    );
+    // 出し直しは数えない。
+    expect(limitNote("entry", "stale", 1, true)).toBe("");
+    expect(limitNote("entry", "submitted", 1, true)).toBe("");
+    // 達していなければ、上限だけを言う。
+    expect(limitNote("entry", "none", 3, false)).toBe("1 人 3 作品まで");
+    expect(limitNote("entry", "none", null, false)).toBe("");
+  });
+
+  it("主催のピックは数えないので何も言わない", () => {
+    expect(limitNote("pick", "none", 1, true)).toBe("");
   });
 });

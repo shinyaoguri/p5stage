@@ -36,6 +36,8 @@ import { studioPath } from "../../lib/studios/paths";
 import {
   submitAction,
   submitActionLabel,
+  limitNote,
+  receivingNote,
   submitStateNote,
   type SubmitTarget,
   type SubmitTargetStudio,
@@ -116,8 +118,28 @@ function stateNote(studio: SubmitTargetStudio, target: SubmitTarget): string {
   const state = submitStateNote(studio.kind, target.state);
   if (state !== "") notes.push(state);
   if (target.draft) notes.push("準備中");
+  // 受付前・締切で受付を終えたコレクションには、メンバーは出せない (#530)。
+  const receiving = receivingNote(
+    studio.kind,
+    target.receiving,
+    target.opensAt,
+    Intl.DateTimeFormat().resolvedOptions().timeZone
+  );
+  if (receiving !== "") notes.push(receiving);
+  // 1 人が出せる作品の数の上限 (#531)。達していれば取り下げてから出すよう言う。
+  const limit = limitNote(
+    studio.kind,
+    target.state,
+    target.entryLimit,
+    target.limitReached
+  );
+  if (limit !== "") notes.push(limit);
   // 締切後の印は出した作品にだけ付く (ピックには付かない — `loadStudioPage`)。
-  if (target.pastDeadline && studio.kind === "entry") {
+  if (
+    target.pastDeadline &&
+    studio.kind === "entry" &&
+    target.receiving === "open"
+  ) {
     notes.push("締切を過ぎています (出すと締切後の印が付きます)");
   }
   return notes.join("・");
@@ -359,7 +381,13 @@ export class StudioSubmitDialog {
     input.type = "radio";
     input.name = "collection";
     input.value = collection.id;
-    input.disabled = collection.state === "conflict";
+    // 種類が違う置き直しと、メンバーの受付の外 (#530)・上限に達した新しい出し方 (#531) は
+    // API が断るので選ばせない (上限でも出し直しは選べる)。
+    input.disabled =
+      collection.state === "conflict" ||
+      (studio.kind === "entry" &&
+        (collection.receiving !== "open" ||
+          (collection.state === "none" && collection.limitReached)));
     const title = document.createElement("span");
     title.className = "studio-submit-title";
     title.textContent = collection.title;

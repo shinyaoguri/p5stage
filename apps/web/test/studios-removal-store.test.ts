@@ -320,7 +320,7 @@ describe("deleteStudio", () => {
         (await listStudiosForUser(db, MEMBER)).map((row) => row.studio.id)
       ).toEqual([OTHER_STUDIO]);
       expect(await listSubmitTargets(db, MEMBER, SKETCH)).toEqual([]);
-      expect(await getEntryContext(db, COLLECTION, MEMBER)).toBeNull();
+      expect(await getEntryContext(db, COLLECTION, MEMBER, null)).toBeNull();
     });
 
     it("参加できない", async () => {
@@ -346,7 +346,7 @@ describe("deleteStudio", () => {
           200
         )
       ).toBe(false);
-      expect(await deleteEntry(db, COLLECTION, SKETCH, MEMBER)).toBe(false);
+      expect(await deleteEntry(db, COLLECTION, SKETCH, MEMBER, 0)).toBe(false);
     });
 
     it("主催の操作も、メンバーを外す・戻すも効かない", async () => {
