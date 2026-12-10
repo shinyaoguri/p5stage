@@ -8,7 +8,7 @@ import {
   PALETTES,
   THEME_NAMES,
   THEME_OPTIONS,
-  cardBaseFor,
+  shadowBaseFor,
   createThemeData,
   resolveThemeName,
 } from "../src/scripts/editor/themes";
@@ -64,7 +64,7 @@ describe("エディタのテーマ", () => {
     );
   });
 
-  it("明の既定テーマ (紙の札) は明るい土台で、白の半透明を使わない", () => {
+  it("明の既定テーマ (紙の影) は明るい土台で、白の半透明を使わない", () => {
     expect(LIGHT_THEME_DATA.base).toBe("vs");
     expect(DEFAULT_THEME_DATA.base).toBe("vs-dark");
     const translucentWhite = Object.values(LIGHT_THEME_DATA.colors).filter(
@@ -87,10 +87,10 @@ describe("エディタのテーマ", () => {
     expect(THEME_NAMES).not.toContain(LIGHT_THEME_NAME);
   });
 
-  it("札の地は既定テーマだけサイトの地に従い、ほかのテーマは墨のまま", () => {
-    expect(cardBaseFor(DEFAULT_THEME_NAME)).toBe("--bg");
+  it("影の色は既定テーマだけサイトの地に従い、ほかのテーマは墨のまま", () => {
+    expect(shadowBaseFor(DEFAULT_THEME_NAME)).toBe("--bg");
     for (const name of Object.keys(PALETTES)) {
-      expect(cardBaseFor(name)).toBe("--ink");
+      expect(shadowBaseFor(name)).toBe("--ink");
     }
   });
 });

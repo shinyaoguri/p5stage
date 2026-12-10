@@ -52,5 +52,18 @@ export default {
         "function-disallowed-list": ["drop-shadow"],
       },
     },
+    {
+      // エディタのコードの文字だけは影で作品に重ねる (ADR 0076)。値は設定から組む
+      // CSS 変数 1 つに限り、ほかの影は引き続き使わない
+      files: ["apps/web/src/styles/editor-overlay.css"],
+      rules: {
+        "declaration-property-value-allowed-list": {
+          "/^border(-(top|bottom|start|end)-(left|right|start|end))?-radius$/":
+            ["0"],
+          "box-shadow": ["none", "inherit", "/^inset\\b/"],
+          "text-shadow": ["none", "inherit", "var(--editor-text-shadow)"],
+        },
+      },
+    },
   ],
 };

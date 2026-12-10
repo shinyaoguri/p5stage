@@ -670,7 +670,7 @@ const presencePingMs = presenceTiming(
       files: start.files,
       activeFile: start.activeFile,
       settings,
-      // 既定テーマの札と構文色はサイトの明暗に従う (ADR 0070)。切り替えは下で拾う。
+      // 既定テーマの影と構文色はサイトの明暗に従う (ADR 0070)。切り替えは下で拾う。
       colorScheme: currentColorScheme(),
       onRun: run,
       onChange: onEdited,
@@ -680,7 +680,7 @@ const presencePingMs = presenceTiming(
       },
     });
 
-    // 明暗が変わったら Monaco のテーマを当て直す (CSS 変数を読めないため)。札の地は
+    // 明暗が変わったら Monaco のテーマを当て直す (CSS 変数を読めないため)。影の色は
     // `--bg` から引くので CSS だけで追従する。
     window.addEventListener(COLOR_SCHEME_CHANGE_EVENT, (event) => {
       editor.setColorScheme((event as CustomEvent<ResolvedColorScheme>).detail);

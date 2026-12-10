@@ -44,7 +44,7 @@ export interface CodeEditorOptions {
   readonly activeFile?: string;
   /** 見た目の設定 (検証済みのもの)。 */
   readonly settings: EditorSettings;
-  /** いま見えているサイトの明暗 (ADR 0070)。既定テーマの札と構文色が従う。 */
+  /** いま見えているサイトの明暗 (ADR 0070)。既定テーマの影と構文色が従う。 */
   readonly colorScheme?: ResolvedColorScheme;
   /** ⌘/Ctrl+Enter が押された。 */
   onRun(): void;
@@ -285,7 +285,7 @@ export class CodeEditor {
 
   /**
    * サイトの明暗が変わった (ADR 0070)。Monaco のテーマは CSS 変数を読めないので、
-   * 既定テーマを選んでいれば紙の札の版と墨の版を当て直す。
+   * 既定テーマを選んでいれば紙の影の版と墨の版を当て直す。
    */
   setColorScheme(scheme: ResolvedColorScheme): void {
     if (scheme === this.#colorScheme) return;

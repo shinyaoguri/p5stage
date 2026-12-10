@@ -10,7 +10,7 @@
  * みなして落とすことがあり、変数を分けると本番だけ色が消える (canvastage の知見)。
  */
 
-import { cardBaseFor } from "../editor/themes";
+import { shadowBaseFor } from "../editor/themes";
 import { SETTING_DEFS, type EditorSettings } from "./definitions";
 
 /** `#rrggbb` と不透明度から `rgb(r g b / a)` を作る。色は検証済みの前提。 */
@@ -27,26 +27,33 @@ function mixVar(token: string, alpha: number): string {
   return `color-mix(in srgb, var(${token}) ${Math.round(alpha * 100)}%, transparent)`;
 }
 
-/**
- * 札の上の文字のトークン。札の地 (`cardBaseFor`) の反対側。既定テーマはサイトの
- * 文字色 (明なら墨、暗なら白) に従い、ほかのテーマは墨の札の上なので紙にする。
- */
-function cardTextFor(theme: string): "--fg" | "--paper" {
-  return cardBaseFor(theme) === "--bg" ? "--fg" : "--paper";
+/** 文字の影。同じ影を 2 重に重ねる。ぼかし 0 なら影を付けない。 */
+function textShadowFor(token: string, blur: number): string {
+  if (blur <= 0) return "none";
+  const layer = `0 0 ${blur}px var(${token})`;
+  return `${layer}, ${layer}`;
 }
 
 /**
- * カーソルと現在行の色。**既定のまま (白) なら札の上の文字色に合わせる** (ADR 0070)。
- * 明のときに白のカーソルが紙の札の上で消えないようにする。手で選んだ色はそのまま使う。
+ * コードの文字のトークン。影の色 (`shadowBaseFor`) の反対側。既定テーマはサイトの
+ * 文字色 (明なら墨、暗なら白) に従い、ほかのテーマは墨の影に載る明るい文字なので紙にする。
  */
-function cardColor(
+function codeTextFor(theme: string): "--fg" | "--paper" {
+  return shadowBaseFor(theme) === "--bg" ? "--fg" : "--paper";
+}
+
+/**
+ * カーソルと現在行の色。**既定のまま (白) ならコードの文字色に合わせる** (ADR 0070)。
+ * 明のときに白のカーソルが明るい作品の上で消えないようにする。手で選んだ色はそのまま使う。
+ */
+function codeColor(
   hex: string,
   fallback: string,
   theme: string,
   alpha: number
 ): string {
   return hex.toLowerCase() === fallback.toLowerCase()
-    ? mixVar(cardTextFor(theme), alpha)
+    ? mixVar(codeTextFor(theme), alpha)
     : withAlpha(hex, alpha);
 }
 
@@ -69,18 +76,18 @@ export function cssVariablesFor(
     "--editor-font-family": settings.fontFamily,
 
     /*
-     * 文字の下に敷く札 (ADR 0068)。地の色はサイトの `--bg` から引き (明なら紙、暗なら墨 —
-     * ADR 0070)、濃さだけを設定で決める。既定テーマ以外は暗い札で読む配色なので、
-     * 明暗に関係なく墨 (`--ink`) にする (`cardBaseFor`)。`transparent` と混ぜると地の
-     * 不透明度だけが下がる。割合は丸めて渡す (0.8 * 100 は 80.00000000000001 になる)。
+     * 文字の影 (ADR 0076)。色はサイトの `--bg` から引き (明なら紙、暗なら墨 — ADR 0070)、
+     * ぼかしだけを設定で決める。既定テーマ以外は暗い影で読む配色なので、明暗に関係なく
+     * 墨 (`--ink`) にする (`shadowBaseFor`)。同じ影を 2 重に重ね、ぼかしを広げずに濃くする。
+     * ぼかし 0 は影なし (`none`)。
      */
-    "--editor-card-bg": mixVar(
-      cardBaseFor(settings.editorTheme),
-      settings.cardOpacity
+    "--editor-text-shadow": textShadowFor(
+      shadowBaseFor(settings.editorTheme),
+      settings.textShadowBlur
     ),
 
     // カーソルの幅は CSS に出さない (Monaco 側のオプションで持つ)。
-    "--editor-cursor-bg": cardColor(
+    "--editor-cursor-bg": codeColor(
       settings.cursorColor,
       SETTING_DEFS.cursorColor.default,
       settings.editorTheme,
@@ -88,11 +95,11 @@ export function cssVariablesFor(
     ),
 
     "--editor-selection-bg": mixVar(
-      cardTextFor(settings.editorTheme),
+      codeTextFor(settings.editorTheme),
       settings.selectionOpacity
     ),
 
-    "--editor-current-line-bg": cardColor(
+    "--editor-current-line-bg": codeColor(
       settings.currentLineColor,
       SETTING_DEFS.currentLineColor.default,
       settings.editorTheme,
