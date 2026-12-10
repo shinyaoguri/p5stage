@@ -261,9 +261,16 @@ export class SketchAboutDrawer {
     this.#setError(null);
     this.#setBusy(false);
     if (!this.isOpen) this.#drawer.showPopover();
-    if (!this.#saved) return;
-    if (focus === "license" && !this.#license.disabled) this.#license.focus();
-    else this.#description.focus();
+    // フォーカスは必ず中へ移す。外に残すと Esc が届かず (manual の popover は自分では
+    // 閉じない)、キーボードでは閉じられなくなる。未保存の作品は欄が止まっているので、
+    // 閉じるボタンへ置く。
+    if (!this.#saved) {
+      this.#drawer.querySelector<HTMLElement>(".sketch-drawer-close")?.focus();
+    } else if (focus === "license" && !this.#license.disabled) {
+      this.#license.focus();
+    } else {
+      this.#description.focus();
+    }
   }
 
   /** 閉じる。送っている間は閉じない (送った値と画面の値が食い違ったまま閉じるため)。 */

@@ -34,6 +34,13 @@ test.describe("作品の説明", () => {
     );
     await expect(page.locator("#description-input")).toBeDisabled();
     await expect(page.locator("#sketch-info-confirm")).toBeDisabled();
+
+    // 欄が止まっていても、フォーカスは中にあり Esc で閉じられる。
+    await expect(
+      page.locator("#sketch-info .sketch-drawer-close")
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#sketch-info")).toBeHidden();
   });
 
   test("書いた説明が改行ごと作品ページに出て、検索で引ける", async ({
