@@ -53,6 +53,8 @@ const SKETCH = "AAAAAAAAAAAAAAAA";
 const GIST = "gist0000000000000000000000000000";
 const REV1 = "1111111111111111111111111111111111111111";
 const REV2 = "2222222222222222222222222222222222222222";
+/** 雛形でも派生元のままでもない版の判定 (#450)。ここでは一覧の判定を見ない。 */
+const EDITED = { fingerprint: "edited", template: false } as const;
 
 let sqlite: DatabaseSync;
 let db: D1Database;
@@ -121,7 +123,7 @@ describe("setThumbnailRevision", () => {
     expect(isThumbnailRejection(plan)).toBe(false);
 
     // タブ B: 版 2 を保存し、版 2 のサムネイルを記し終える。
-    await setCurrentRevision(db, SKETCH, REV2, null, 1);
+    await setCurrentRevision(db, SKETCH, REV2, null, 1, EDITED);
     expect(await setThumbnailRevision(db, SKETCH, OWNER, REV2)).toBe(true);
 
     // タブ A の書き込みが遅れて着地する。版はもう 2 なので書かない。
@@ -131,7 +133,7 @@ describe("setThumbnailRevision", () => {
 
   it("サムネイルがまだ無い作品でも、進んだ後の古い版は記さない", async () => {
     // 撮れない版が続いて、版 2 のサムネイルが無いまま版が進んだ場合。
-    await setCurrentRevision(db, SKETCH, REV2, null, 1);
+    await setCurrentRevision(db, SKETCH, REV2, null, 1, EDITED);
     expect(await setThumbnailRevision(db, SKETCH, OWNER, REV1)).toBe(false);
     expect(thumbnailRevision()).toBeNull();
   });
@@ -153,7 +155,7 @@ describe("setThumbnailRevision", () => {
       canvas: { x: 0, y: 0, width: 400, height: 400 },
     };
     await setThumbnailRevision(db, SKETCH, OWNER, REV1, layout);
-    await setCurrentRevision(db, SKETCH, REV2, null, 1);
+    await setCurrentRevision(db, SKETCH, REV2, null, 1, EDITED);
     expect(await setThumbnailRevision(db, SKETCH, OWNER, REV2, null)).toBe(
       true
     );
@@ -189,7 +191,7 @@ describe("setMotionThumbnail (ADR 0042)", () => {
   });
 
   it("版が進んでいたら古い版を記さない (#215 と同じ条件)", async () => {
-    await setCurrentRevision(db, SKETCH, REV2, null, 1);
+    await setCurrentRevision(db, SKETCH, REV2, null, 1, EDITED);
     expect(await setMotionThumbnail(db, SKETCH, OWNER, motion(REV1))).toBe(
       false
     );

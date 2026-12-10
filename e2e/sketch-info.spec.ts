@@ -20,6 +20,7 @@ import {
   projectName,
   saveNewSketch,
   settingsDrawer,
+  typeIntoEditor,
 } from "./helpers";
 
 test.describe("作品の説明", () => {
@@ -48,6 +49,8 @@ test.describe("作品の説明", () => {
   }) => {
     await openEditor(page);
     await login(page);
+    // 雛形のままでは一覧・検索に載らない (ADR 0084)。1 行でも書いてから保存する。
+    await typeIntoEditor(page, "function setup() { createCanvas(100, 100); }");
     const id = await saveNewSketch(page, "E2E 説明を書く", "public");
 
     await openSketchInfo(page);

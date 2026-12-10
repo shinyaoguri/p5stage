@@ -77,6 +77,8 @@ const SKETCH = "AAAAAAAAAAAAAAAA";
 const GIST = "gist0000000000000000000000000000";
 const REV1 = "1111111111111111111111111111111111111111";
 const REV2 = "2222222222222222222222222222222222222222";
+/** 雛形でも派生元のままでもない版の判定 (#450)。ここでは一覧の判定を見ない。 */
+const EDITED = { fingerprint: "edited", template: false } as const;
 
 let sqlite: DatabaseSync;
 let db: D1Database;
@@ -138,7 +140,7 @@ describe("deleteSketch", () => {
 
   it("削除の後に着地した保存は、tombstone の版を進めない", async () => {
     await deleteSketch(db, SKETCH, OWNER, 100);
-    await setCurrentRevision(db, SKETCH, REV2, null, 150);
+    await setCurrentRevision(db, SKETCH, REV2, null, 150, EDITED);
     expect(row()).toMatchObject({ current_revision: null });
   });
 
