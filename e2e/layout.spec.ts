@@ -137,9 +137,28 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
 });
 
 test.describe("帯とドロワーの共通の部品 (#506)", () => {
-  /** 見出しの行と閉じるボタンの寸法、ドロワーの幅と地 (px)。 */
+  /**
+   * 見出しの行と閉じるボタンの寸法、ドロワーの幅と地 (px)。
+   *
+   * 開く動き (`translateX(100%)` → `none`) の途中で読むと、端数の座標から幅を出すので
+   * 320 にわずかに届かない値になる (#589)。有限の動きが終わってから 1 回で読む (#574 と同じ)。
+   */
   async function drawerShape(page: Page, drawer: string) {
-    return page.locator(drawer).evaluate((element) => {
+    const locator = page.locator(drawer);
+    await expect
+      .poll(() =>
+        locator.evaluate((element) =>
+          element
+            .getAnimations({ subtree: true })
+            .some(
+              (animation) =>
+                animation.playState === "running" &&
+                animation.effect?.getComputedTiming().endTime !== Infinity
+            )
+        )
+      )
+      .toBe(false);
+    return locator.evaluate((element) => {
       const head = element.querySelector(".drawer-head");
       const close = element.querySelector(".drawer-close");
       if (head === null || close === null) throw new Error("部品がありません");

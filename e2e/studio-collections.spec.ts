@@ -244,6 +244,11 @@ test.describe("作品を出すことと締切", () => {
       await expect(onTime).toContainText(FAKE_SECOND_VIEWER.login);
       // 出したばかりは今の版と同じなので「出した版」は出さない。
       await expect(onTime.locator("[data-added-revision]")).toHaveCount(0);
+      // カードの下の日時は出した日時の 1 つだけ (作品の更新日時と並べない — #579)。
+      await expect(onTime.locator("time")).toHaveCount(1);
+      await expect(onTime.locator("[data-entry-when]")).toContainText(
+        "出した日時"
+      );
 
       // 限定公開の作品が、主催のスタジオページにも並ぶ (スタジオの中でだけ見つかる)。
       await page.reload();
@@ -285,6 +290,16 @@ test.describe("作品を出すことと締切", () => {
         "[data-added-revision]"
       );
       await expect(revisionLink).toHaveAttribute("href", /\?rev=/);
+      // 新しい保存の後も日時は 1 つ。「出した版」は日時と同じ組に並ぶ (#579)。
+      const when = entry(member, "先のお題", "円のお題").locator(
+        "[data-entry-when]"
+      );
+      await expect(when.locator("[data-added-revision]")).toHaveText(
+        "出した版"
+      );
+      await expect(
+        entry(member, "先のお題", "円のお題").locator("time")
+      ).toHaveCount(1);
 
       // 出すダイアログは、新しい保存があることを言って「出し直す」を出す (#397)。
       const resubmit = await openEntryPanel(collection(member, "先のお題"));
@@ -374,6 +389,11 @@ test.describe("作品を出すことと締切", () => {
       const pick = entry(member, "見本とお題", "主催の見本");
       await expect(pick.locator("[data-pick-mark]")).toBeVisible();
       await expect(pick.locator("[data-withdraw]")).toHaveCount(0);
+      // ピックの日時は置いた日時の 1 つだけ (#579)。
+      await expect(pick.locator("time")).toHaveCount(1);
+      await expect(pick.locator("[data-entry-when]")).toContainText(
+        "置いた日時"
+      );
 
       // メンバー: ピックとして置かれた自分の作品を、出した作品として置き直すことは
       // できない (記録が化けない)。ダイアログは選ばせず、理由を添える。API も断る。

@@ -153,6 +153,11 @@ const SHOTS = [
   },
   { file: "not-found-narrow.png", caption: "404 ページ (390 — 縦に積む)" },
   {
+    file: "design-dark.png",
+    caption: "見本帳 /design (暗 — トークンと共通部品 #571)",
+  },
+  { file: "design-light.png", caption: "見本帳 /design (明)" },
+  {
     file: "likes.png",
     caption:
       "いいねした作品 (1280 — 本人にだけ見える一覧と、アカウントメニューの入口。Gist が消えた作品は印付きで並ぶ)",
@@ -339,7 +344,7 @@ const SHOTS = [
   {
     file: "studio-page.png",
     caption:
-      "スタジオページ (主催 — 招待 URL・主催とメンバー・コレクションと出された作品。締切後に出した作品に「締切後」、主催が置いた作品に「主催のピック」の印 #207 / #282)",
+      "スタジオページ (主催 — 招待 URL・主催とメンバー・コレクションと出された作品。締切後に出した作品に「締切後」、主催が置いた作品に「主催のピック」の印。作品の下の日時は出した日時 / 置いた日時の 1 つだけ #207 / #282 / #579)",
   },
   {
     file: "studio-collection-menu.png",
@@ -1000,6 +1005,25 @@ test.describe("画面の証跡 @shots", () => {
     await page.waitForTimeout(2000);
     await page.screenshot({
       path: `${OUT}/not-found-narrow.png`,
+      fullPage: true,
+    });
+  });
+
+  test("見本帳 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/design");
+    await expect(page.locator("#design-frame svg.frame")).toBeAttached();
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/design-dark.png`,
+      fullPage: true,
+    });
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/design-light.png`,
       fullPage: true,
     });
   });
@@ -1907,6 +1931,11 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await login(page);
+    // 雛形のままの作品は一覧に載らない (ADR 0084) ので、検索と棚に出すために書いてから保存する。
+    await typeIntoEditor(
+      page,
+      "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
+    );
     const id = await saveNewSketch(page, title, "public");
     await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
     // 説明はツールチップ (ブラウザが描くので写らない)。写るのは印の色と位置。
@@ -2214,6 +2243,8 @@ test.describe("画面の証跡 @shots", () => {
       "data-ready",
       "true"
     );
+    // 削除は「作品について」ドロワーの中にある (#544)。
+    await openSketchDrawer(page);
     await page.locator("#sketch-delete-button").click();
     await expect(confirmDialog(page)).toBeVisible();
     await settle(page);
