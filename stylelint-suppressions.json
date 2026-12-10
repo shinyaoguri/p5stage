@@ -74,21 +74,6 @@
       "count": 6
     }
   },
-  "apps/web/src/pages/studios/index.astro": {
-    "declaration-property-value-allowed-list": {
-      "count": 1
-    }
-  },
-  "apps/web/src/pages/studios/[id]/index.astro": {
-    "declaration-property-value-allowed-list": {
-      "count": 3
-    }
-  },
-  "apps/web/src/pages/studios/[id]/settings.astro": {
-    "declaration-property-value-allowed-list": {
-      "count": 1
-    }
-  },
   "apps/web/src/pages/studios/[id]/collections/[cid]/diff.astro": {
     "declaration-property-value-allowed-list": {
       "count": 1
