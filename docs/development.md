@@ -77,7 +77,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run dev:github` | デモモードの偽 GitHub (http://localhost:8789。下記「サンプル作品」の「デモモード」) |
 | `npm run shots` | 画面の証跡を `e2e/shots/` へ撮る (動きの証跡 = アニメーション WebP には `ffmpeg` と `img2webp` が要る。無ければ動きだけ省く) |
 | `npm run measure:bundle` | ビルド成果物の JS を gzip 後の大きさで並べる (`--json` で残し `--compare` で比べる) |
-| `npm run perf` | /edit を開いてから打てるまでと LCP を測る |
+| `npm run perf` | /edit を開いてから打てるまで・補完が効き始めるまで・LCP を、絞り無しと 4G 相当の回線 (CDP で絞る) で測る |
 
 エディタ (http://localhost:4321/edit) を触るときは両方を起動する
 (本体の iframe が実行環境を読み込む)。実行環境はブラウザ側のコード (`apps/preview/client/`)
