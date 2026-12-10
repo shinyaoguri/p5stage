@@ -79,6 +79,7 @@ interface CollectionRow {
   readonly opens_at: number | null;
   readonly close_at_deadline: number;
   readonly entry_limit: number | null;
+  readonly public_only: number;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -107,7 +108,7 @@ const STUDIO_COLUMNS =
   "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.default_license, st.name_hint, st.gist_clone, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
-  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, created_at, updated_at";
+  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, created_at, updated_at";
 
 /**
  * 「? の利用者が ? のスタジオの主催である」。bind は (studioId, userId) の順。
@@ -175,6 +176,7 @@ function toCollection(row: CollectionRow): StudioCollection {
     opensAt: row.opens_at,
     closeAtDeadline: row.close_at_deadline === 1,
     entryLimit: row.entry_limit,
+    publicOnly: row.public_only === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -317,9 +319,9 @@ export async function duplicateStudio(
         .prepare(
           `INSERT INTO studio_collections
              (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
-              template_sketch_id, opens_at, close_at_deadline, entry_limit, created_at,
-              updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only,
+              created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           generateStudioId(),
@@ -334,6 +336,7 @@ export async function duplicateStudio(
           copy.opensAt,
           copy.closeAtDeadline ? 1 : 0,
           copy.entryLimit,
+          copy.publicOnly ? 1 : 0,
           now,
           now
         )
@@ -765,7 +768,7 @@ export async function listSubmitTargets(
               m.role, m.joined_at,
               c.id AS collection_id, c.title AS collection_title, c.position,
               c.deadline_at, c.draft, c.hosts_only, c.opens_at, c.close_at_deadline,
-              c.entry_limit,
+              c.entry_limit, c.public_only,
               (SELECT COUNT(*) FROM studio_entries x
                 WHERE x.collection_id = c.id AND x.kind = 'entry' AND x.added_by = m.user_id)
                 AS own_entries,
@@ -798,6 +801,7 @@ export async function listSubmitTargets(
       close_at_deadline: number;
       entry_limit: number | null;
       own_entries: number;
+      public_only: number;
       entry_kind: string | null;
       added_revision: string | null;
       added_at: number | null;
@@ -819,6 +823,7 @@ export async function listSubmitTargets(
     closeAtDeadline: row.close_at_deadline === 1,
     entryLimit: row.entry_limit,
     ownEntries: row.own_entries,
+    publicOnly: row.public_only === 1,
     draft: row.draft === 1,
     hostsOnly: row.hosts_only === 1,
     existing:
@@ -1022,8 +1027,9 @@ export async function createCollection(
     .prepare(
       `INSERT INTO studio_collections
          (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
-          template_sketch_id, opens_at, close_at_deadline, entry_limit, created_at, updated_at)
-       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, created_at,
+          updated_at)
+       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          FROM (SELECT COALESCE(MAX(position) + 1, 0) AS next
                  FROM studio_collections WHERE studio_id = ?)
         WHERE ${IS_HOST}
@@ -1041,6 +1047,7 @@ export async function createCollection(
       input.opensAt,
       input.closeAtDeadline ? 1 : 0,
       input.entryLimit,
+      input.publicOnly ? 1 : 0,
       now,
       now,
       studioId,
@@ -1069,7 +1076,7 @@ export async function updateCollection(
       `UPDATE studio_collections
           SET title = ?, description = ?, deadline_at = ?, draft = ?, hosts_only = ?,
               template_sketch_id = ?, opens_at = ?, close_at_deadline = ?, entry_limit = ?,
-              updated_at = ?
+              public_only = ?, updated_at = ?
         WHERE id = ? AND studio_id = ? AND ${IS_HOST}`
     )
     .bind(
@@ -1082,6 +1089,7 @@ export async function updateCollection(
       input.opensAt,
       input.closeAtDeadline ? 1 : 0,
       input.entryLimit,
+      input.publicOnly ? 1 : 0,
       now,
       collectionId,
       studioId,
@@ -1197,6 +1205,8 @@ export interface EntryContext {
   readonly ownEntries: number;
   /** 渡した作品がこのコレクションに置かれているか (出し直しは上限に数えない)。 */
   readonly entered: boolean;
+  /** 公開作品だけを受け付けるか (#532)。 */
+  readonly publicOnly: boolean;
   /** 出し先のスタジオの見える範囲。出した作品が外から見えるかの案内に使う。 */
   readonly visibility: StudioVisibility;
   /** 主催が Gist をまとめて取得できるスタジオか (#446)。告知を見せずに出すのを断るのに使う。 */
@@ -1219,6 +1229,7 @@ export async function getEntryContext(
     .prepare(
       `SELECT c.studio_id, m.role, st.archived_at, st.visibility, st.gist_clone,
               c.draft, c.deadline_at, c.opens_at, c.close_at_deadline, c.entry_limit,
+              c.public_only,
               (SELECT COUNT(*) FROM studio_entries x
                 WHERE x.collection_id = c.id AND x.kind = 'entry' AND x.added_by = m.user_id)
                 AS own_entries,
@@ -1243,6 +1254,7 @@ export async function getEntryContext(
       entry_limit: number | null;
       own_entries: number;
       entered: number;
+      public_only: number;
     }>();
 
   if (row === null) return null;
@@ -1257,6 +1269,7 @@ export async function getEntryContext(
     entryLimit: row.entry_limit,
     ownEntries: row.own_entries,
     entered: row.entered === 1,
+    publicOnly: row.public_only === 1,
     visibility: row.visibility as StudioVisibility,
     gistClone: row.gist_clone === 1,
   };
@@ -1306,6 +1319,9 @@ export interface EntryInput {
  * 作品を出すとき、出した本人の entry の数が上限に達していれば書かない。置かれている作品の
  * 出し直しは数えない。D1 は文を 1 つずつ流すので、同じ人の 2 つの出す操作が並んでも越えない。
  *
+ * 公開作品だけのコレクション (#532 / ADR 0092) では、メンバーは公開の作品しか出せない (出し直しも)。
+ * 作品の公開範囲も同じ文の中で引く。
+ *
  * 出し直しは時刻と版の上書き (締切後の出し直しは締切後になる)。**種類が違う置き直しは
  * しない** — メンバーが出した作品を主催がピックとして置き直すと、出した記録 (時刻・
  * 締切後の目印) がピックに化けて消えるため。種類が食い違えば false を返し、呼び出し側が断る。
@@ -1334,6 +1350,9 @@ export async function upsertEntry(
                OR (SELECT COUNT(*) FROM studio_entries x
                     WHERE x.collection_id = c.id AND x.kind = 'entry'
                       AND x.added_by = m.user_id) < c.entry_limit)
+          AND (m.role = 'host' OR c.public_only = 0
+               OR EXISTS (SELECT 1 FROM sketches s
+                           WHERE s.id = ? AND s.visibility = 'public'))
        ON CONFLICT (collection_id, sketch_id) DO UPDATE
           SET added_by = excluded.added_by,
               added_at = excluded.added_at,
@@ -1356,6 +1375,7 @@ export async function upsertEntry(
       input.collectionId,
       now,
       now,
+      input.sketchId,
       input.sketchId
     )
     .run();

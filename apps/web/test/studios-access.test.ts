@@ -27,6 +27,7 @@ import {
   isEntryShown,
   isEntryVisible,
   isWidening,
+  publicOnlyBlocks,
   receivingState,
   visibleCollections,
 } from "../src/lib/studios/access";
@@ -41,8 +42,14 @@ const open = {
   receiving: "open",
   entryLimit: null,
   ownEntries: 0,
+  publicOnly: false,
 } as const;
-const ownWork = { ownerId: MEMBER, currentRevision: "abc", entered: false };
+const ownWork = {
+  ownerId: MEMBER,
+  currentRevision: "abc",
+  entered: false,
+  visibility: "unlisted",
+} as const;
 
 describe("canViewStudio", () => {
   it("主催とメンバーは、どちらの見える範囲でも見られる", () => {
@@ -171,6 +178,7 @@ describe("canAddEntry", () => {
         ownerId: HOST,
         currentRevision: "abc",
         entered: false,
+        visibility: "unlisted",
       })
     ).toEqual({ allowed: true, kind: "pick" });
   });
@@ -211,6 +219,7 @@ describe("canAddEntry", () => {
         ownerId: MEMBER,
         currentRevision: null,
         entered: false,
+        visibility: "unlisted",
       })
     ).toMatchObject({ allowed: false, reason: "not_saved" });
   });
@@ -255,6 +264,29 @@ describe("canAddEntry", () => {
       allowed: true,
       kind: "pick",
     });
+  });
+
+  it("公開作品だけのコレクションには、メンバーは限定公開の作品を出せない (出し直しも) (#532)", () => {
+    const publicOnly = { ...open, publicOnly: true };
+    expect(canAddEntry("member", MEMBER, publicOnly, ownWork)).toMatchObject({
+      allowed: false,
+      reason: "not_public",
+    });
+    expect(
+      canAddEntry("member", MEMBER, publicOnly, { ...ownWork, entered: true })
+    ).toMatchObject({ allowed: false, reason: "not_public" });
+    expect(
+      canAddEntry("member", MEMBER, publicOnly, {
+        ...ownWork,
+        visibility: "public",
+      })
+    ).toEqual({ allowed: true, kind: "entry" });
+  });
+
+  it("主催のピックは公開作品の条件に縛られない (#532)", () => {
+    expect(
+      canAddEntry("host", HOST, { ...open, publicOnly: true }, ownWork)
+    ).toEqual({ allowed: true, kind: "pick" });
   });
 
   it("主催のピックは受付の期間に縛られない (#530)", () => {
@@ -600,5 +632,14 @@ describe("entryLimitReached (#531)", () => {
 
   it("上限なし (null) はいくつ出していても達しない", () => {
     expect(entryLimitReached(null, 1000)).toBe(false);
+  });
+});
+
+describe("publicOnlyBlocks (#532)", () => {
+  it("条件付きのコレクションで、メンバーの限定公開の作品だけを止める", () => {
+    expect(publicOnlyBlocks("entry", true, "unlisted")).toBe(true);
+    expect(publicOnlyBlocks("entry", true, "public")).toBe(false);
+    expect(publicOnlyBlocks("entry", false, "unlisted")).toBe(false);
+    expect(publicOnlyBlocks("pick", true, "unlisted")).toBe(false);
   });
 });

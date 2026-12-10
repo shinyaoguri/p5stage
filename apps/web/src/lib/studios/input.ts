@@ -211,6 +211,7 @@ export const DEADLINE_MAX = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
  * - 締切で受付を止める `closeAtDeadline` は真偽値 (省略は false = 今の柔らかい締切)。
  *   締切が無ければ断る
  * - 1 人が出せる作品の数 `entryLimit` は 1〜99 の整数か null (無制限。#531)
+ * - 公開作品だけを受け付けるか `publicOnly` は真偽値 (省略は false。#532)
  */
 export function parseCollectionInput(
   body: unknown,
@@ -276,7 +277,18 @@ export function parseCollectionInput(
     opensAt,
     closeAtDeadline: rawClose === true,
     entryLimit: parseEntryLimit(record.entryLimit),
+    publicOnly: flag(
+      record.publicOnly,
+      "公開作品だけを受け付けるかは true か false で指定してください"
+    ),
   };
+}
+
+/** 真偽値の項目。省略は false。 */
+function flag(raw: unknown, message: string): boolean {
+  if (raw === undefined) return false;
+  if (typeof raw !== "boolean") throw new StudioInputError(message);
+  return raw;
 }
 
 /** 1 人が出せる作品の数の上限の範囲 (#531)。表の CHECK と同じ。 */

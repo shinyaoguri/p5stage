@@ -516,6 +516,9 @@ const memberGroups = [
                               collection.entryLimit ?? undefined
                             }
                             data-limit-reached={limitReached ? "" : undefined}
+                            data-public-only={
+                              collection.publicOnly ? "" : undefined
+                            }
                             data-entry-states={entryStates(entry.entries)}
                             data-hidden-code={hiddenCode(entry.entries)}
                             disabled
@@ -567,6 +570,11 @@ const memberGroups = [
                   {collection.hostsOnly && role === "member" && (
                     <p class="note" data-hosts-only-note>
                       出した作品は主催だけが見ます。見えているのはあなたが出した作品だけです。
+                    </p>
+                  )}
+                  {collection.publicOnly && (
+                    <p class="collection-deadline" data-public-only-line>
+                      公開作品だけを受け付けます
                     </p>
                   )}
                   {collection.entryLimit !== null && (
@@ -1008,6 +1016,7 @@ const memberGroups = [
                 ? null
                 : Number(opener.dataset.entryLimit),
             limitReached: opener.dataset.limitReached !== undefined,
+            publicOnly: opener.dataset.publicOnly !== undefined,
             states: readJson<Record<string, SubmitTargetState>>(
               opener.dataset.entryStates,
               {}

@@ -7,6 +7,8 @@
  * - 保存してから出す。保存前の作品は、ダイアログで選んだ公開範囲で作ってから出す
  * - 出した後に保存し直すと「出した版より新しい保存があります」と示し、「出し直す」で版を進める
  * - 候補の API は、自分の作品でなければ 404 (エディタから出せるのは自分の作品だけ)
+ * - 締切で受付を終えたコレクション (#530) は選ばせず理由を添え、公開作品だけのコレクション
+ *   (#532) は限定公開のままでは出させず、公開範囲を切り替えると出せる
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -177,6 +179,63 @@ test.describe("エディタからスタジオへ出す", () => {
       );
       expect(response.status()).toBe(200);
       expect(response.headers()["cache-control"]).toBe("private, no-store");
+    } finally {
+      await member.close();
+    }
+  });
+});
+
+test.describe("コレクションの受付の規則 (#530 / #532)", () => {
+  test("締切で受付を終えたコレクションは選べず、公開作品だけのコレクションは公開にすると出せる", async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const id = await createStudioAsHost(page, {
+      title: `E2E エディタと受付の規則 ${Date.now()}`,
+    });
+    await addCollection(page, {
+      title: "終えた回",
+      deadline: "2020-01-01T00:00",
+      closeAtDeadline: true,
+    });
+    await addCollection(page, { title: "公開作品の回", publicOnly: true });
+    const invite = await inviteUrl(page);
+
+    const member = await memberContext(browser, freshLogin());
+    try {
+      const editor = await member.newPage();
+      await joinAsMember(editor, id, invite);
+      await openEditor(editor);
+      await typeIntoEditor(editor, sketchCode("RULES_MARKER"));
+      await setProjectName(editor, "規則を確かめる作品");
+
+      await openSubmitDialog(editor);
+      const dialog = editor.locator("#studio-submit-dialog");
+      await expect(option(editor, id, "終えた回")).toContainText(
+        "締切で受付を終えました"
+      );
+      await expect(
+        option(editor, id, "終えた回").locator("input")
+      ).toBeDisabled();
+
+      // 保存前の作品は限定公開が既定。公開作品だけのコレクションには出させない。
+      await option(editor, id, "公開作品の回").locator("input").check();
+      await expect(dialog.locator("[data-public-only-note]")).toContainText(
+        "公開に切り替えると出せます"
+      );
+      await expect(dialog.locator("#studio-submit-confirm")).toBeDisabled();
+
+      // 公開にすると出せる。
+      await dialog.locator("#studio-submit-visibility").selectOption("public");
+      await expect(dialog.locator("[data-public-only-note]")).toHaveCount(0);
+      await expect(dialog.locator("#studio-submit-confirm")).toBeEnabled();
+      await dialog.locator("#studio-submit-confirm").click();
+      await expect(
+        toasts(editor, "success").filter({
+          hasText: "「公開作品の回」に出しました",
+        })
+      ).toBeVisible();
     } finally {
       await member.close();
     }

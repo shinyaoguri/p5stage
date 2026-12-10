@@ -17,6 +17,8 @@
  *   (`closed`) に出す・出し直す → 409 (#530 / ADR 0089)
  * - メンバーが 1 人が出せる作品の数の上限に達していて、新しい作品を出す → 409
  *   (`limit_reached`。出し直しは数えない — #531 / ADR 0091)
+ * - メンバーが公開作品だけのコレクションに限定公開の作品を出す・出し直す → 409
+ *   (`not_public` — #532 / ADR 0092)
  * - 主催が Gist をまとめて取得できるスタジオに、告知を見せていない画面から出す → 409
  *   (`gistCloneNotice` — #446 / ADR 0087)
  */
@@ -31,6 +33,7 @@ import {
   requireSession,
   requireTermsAccepted,
 } from "../../../../../../../lib/http/api";
+import type { Sketch } from "../../../../../../../lib/sketches/sketch";
 import { getSketch } from "../../../../../../../lib/sketches/store";
 import {
   canAddEntry,
@@ -63,7 +66,7 @@ function notFound(): Response {
 function decide(
   context: EntryContext,
   userId: number,
-  sketch: { readonly ownerId: number; readonly currentRevision: string | null },
+  sketch: Pick<Sketch, "ownerId" | "currentRevision" | "visibility">,
   now: number
 ): EntryDecision {
   return canAddEntry(
@@ -75,11 +78,13 @@ function decide(
       receiving: receivingState(context, now),
       entryLimit: context.entryLimit,
       ownEntries: context.ownEntries,
+      publicOnly: context.publicOnly,
     },
     {
       ownerId: sketch.ownerId,
       currentRevision: sketch.currentRevision,
       entered: context.entered,
+      visibility: sketch.visibility,
     }
   );
 }
@@ -115,6 +120,12 @@ function refusal(reason: Refusal, context: EntryContext): Response {
         409,
         "limit_reached",
         `このコレクションに出せるのは 1 人 ${String(context.entryLimit)} 作品までです。出した作品を取り下げてから出してください`
+      );
+    case "not_public":
+      return jsonError(
+        409,
+        "not_public",
+        "このコレクションは公開作品だけを受け付けます。作品を公開に切り替えてから出してください"
       );
     case "not_owner":
       return jsonError(403, "not_owner", "自分の作品だけを出せます");
