@@ -47,7 +47,7 @@ export const DELETE: APIRoute = async ({ request, url, params }) => {
   }
 
   // URL のスタジオと、コレクションの属するスタジオが食い違う呼び出しは受けない。
-  const context = await getEntryContext(env.DB, cid, userId);
+  const context = await getEntryContext(env.DB, cid, userId, sketchId);
   if (context === null || context.studioId !== id) return notFound();
 
   const now = Date.now();

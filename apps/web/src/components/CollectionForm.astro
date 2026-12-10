@@ -10,6 +10,7 @@
 import type { StudioCollection } from "../lib/studios/studio";
 import MarkdownHint from "./MarkdownHint.astro";
 import {
+  ENTRY_LIMIT_MAX,
   STUDIO_DESCRIPTION_MAX_LENGTH,
   STUDIO_TITLE_MAX_LENGTH,
 } from "../lib/studios/input";
@@ -80,6 +81,21 @@ const { collection, templateUrl, cancelable = false } = Astro.props;
       締切で受付を止める
       (締切の後はメンバーが出す・出し直す・取り下げるのを断ります)
     </span>
+  </label>
+  <label>
+    <span>
+      1 人が出せる作品の数 (任意 — 空なら無制限。主催のピックは数えません)
+    </span>
+    <input
+      class="field"
+      name="entryLimit"
+      type="number"
+      inputmode="numeric"
+      min="1"
+      max={ENTRY_LIMIT_MAX}
+      step="1"
+      value={collection?.entryLimit ?? ""}
+    />
   </label>
   <label>
     <span>

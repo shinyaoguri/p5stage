@@ -50,6 +50,8 @@ export interface DuplicatedCollection {
   readonly opensAt: number | null;
   /** 締切で受付を止めるか (#530)。設定の一部として写す。 */
   readonly closeAtDeadline: boolean;
+  /** 1 人が出せる作品の数の上限 (#531)。設定の一部として写す。 */
+  readonly entryLimit: number | null;
 }
 
 /**
@@ -73,5 +75,6 @@ export function duplicateCollections(
       // (崩れるのは締切が上限 = 9999 年末で止まるときだけで、扱わない)。
       opensAt: shiftDeadline(collection.opensAt, offset),
       closeAtDeadline: collection.closeAtDeadline,
+      entryLimit: collection.entryLimit,
     }));
 }

@@ -134,6 +134,11 @@ export interface StudioCollection {
    * 取り下げるのを断る。既定のオフは今の柔らかい締切 (過ぎても出せて、締切後の印が付く)。
    */
   readonly closeAtDeadline: boolean;
+  /**
+   * 1 人が出せる作品の数の上限 (#531 / ADR 0091)。null は無制限。数えるのはメンバーが出した
+   * 作品 (entry) だけで、主催のピックは数えない。出し直しは数えない。
+   */
+  readonly entryLimit: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -153,6 +158,8 @@ export interface CollectionInput {
   readonly opensAt: number | null;
   /** 締切で受付を止めるか (#530)。オンにできるのは締切があるときだけ。 */
   readonly closeAtDeadline: boolean;
+  /** 1 人が出せる作品の数の上限 (#531)。1〜99 か null (無制限)。 */
+  readonly entryLimit: number | null;
 }
 
 export interface StudioEntry {

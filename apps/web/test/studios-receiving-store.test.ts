@@ -232,6 +232,7 @@ describe("設定の読み書き", () => {
         templateSketchId: null,
         opensAt: OPENS,
         closeAtDeadline: true,
+        entryLimit: null,
       },
       0
     );
@@ -252,6 +253,7 @@ describe("設定の読み書き", () => {
           templateSketchId: null,
           opensAt: null,
           closeAtDeadline: false,
+          entryLimit: null,
         },
         0
       )
@@ -264,16 +266,18 @@ describe("設定の読み書き", () => {
   });
 
   it("出す判定と出し先の候補に、受付の窓が載る", async () => {
-    expect(await getEntryContext(db, COLLECTION, MEMBER)).toMatchObject({
+    expect(await getEntryContext(db, COLLECTION, MEMBER, null)).toMatchObject({
       opensAt: OPENS,
       deadlineAt: DEADLINE,
       closeAtDeadline: true,
+      entryLimit: null,
     });
     const [target] = await listSubmitTargets(db, MEMBER, WORK);
     expect(target).toMatchObject({
       opensAt: OPENS,
       deadlineAt: DEADLINE,
       closeAtDeadline: true,
+      entryLimit: null,
     });
   });
 

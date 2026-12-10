@@ -12,7 +12,12 @@
 import type { License } from "../sketches/license";
 import { formatDateTime } from "../time/date-time";
 
-import { isAfterDeadline, receivingState, type ReceivingState } from "./access";
+import {
+  entryLimitReached,
+  isAfterDeadline,
+  receivingState,
+  type ReceivingState,
+} from "./access";
 import type { EntryKind, StudioRole, StudioVisibility } from "./studio";
 
 /** その作品がコレクションに置かれている行。無ければ null。 */
@@ -41,6 +46,10 @@ export interface SubmitTargetRow {
   readonly opensAt: number | null;
   /** 締切で受付を止めるか (#530)。 */
   readonly closeAtDeadline: boolean;
+  /** 1 人が出せる作品の数の上限 (#531)。null は無制限。 */
+  readonly entryLimit: number | null;
+  /** このコレクションに自分が出している作品 (entry) の数。 */
+  readonly ownEntries: number;
   readonly draft: boolean;
   readonly hostsOnly: boolean;
   readonly existing: ExistingEntry | null;
@@ -120,6 +129,13 @@ export interface SubmitTarget {
    * 主催のピックは縛られない (`canAddEntry`)。
    */
   readonly receiving: ReceivingState;
+  /** 1 人が出せる作品の数の上限 (#531)。null は無制限。 */
+  readonly entryLimit: number | null;
+  /**
+   * 自分の数が上限に達しているか (`entryLimitReached`)。達していればメンバーは新しい作品を
+   * 出せない (出している作品の出し直しはできる)。主催のピックは数えない。
+   */
+  readonly limitReached: boolean;
   readonly draft: boolean;
   readonly hostsOnly: boolean;
   readonly state: SubmitTargetState;
@@ -193,6 +209,8 @@ export function groupSubmitTargets(
           pastDeadline: isAfterDeadline(now, row.deadlineAt),
           opensAt: row.opensAt,
           receiving: receivingState(row, now),
+          entryLimit: row.entryLimit,
+          limitReached: entryLimitReached(row.entryLimit, row.ownEntries),
           draft: row.draft,
           hostsOnly: row.hostsOnly,
           state: submitTargetState(row.role, row.existing, currentRevision),
@@ -265,4 +283,24 @@ export function receivingNote(
     case "closed":
       return "締切で受付を終えました";
   }
+}
+
+/**
+ * 1 人が出せる作品の数の上限の添え書き (#531 / ADR 0091)。上限が無ければ空。
+ *
+ * 上限に達したメンバーが新しく出す (`state` が `none`) ときは、取り下げてから出すよう言う
+ * (差し替えは「取り下げ → 出す」の 2 手 — 出すダイアログでは差し替え先を選ばせない)。
+ * 出している作品の出し直しは数えないので、上限だけを言う必要も無く空にする。主催のピックは
+ * 数えないので、いつも空。
+ */
+export function limitNote(
+  kind: EntryKind,
+  state: SubmitTargetState,
+  entryLimit: number | null,
+  limitReached: boolean
+): string {
+  if (kind === "pick" || entryLimit === null || state !== "none") return "";
+  return limitReached
+    ? `1 人 ${String(entryLimit)} 作品までの上限に達しています (出した作品を取り下げてから出せます)`
+    : `1 人 ${String(entryLimit)} 作品まで`;
 }

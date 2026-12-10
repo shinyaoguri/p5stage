@@ -15,6 +15,8 @@
  * - 受付を閉じたスタジオ・既に別の種類 (ピック / 出した作品) で置かれている → 409
  * - メンバーが受付の開始より前 (`not_open`)・締切で受付を止めたコレクションの締切後
  *   (`closed`) に出す・出し直す → 409 (#530 / ADR 0089)
+ * - メンバーが 1 人が出せる作品の数の上限に達していて、新しい作品を出す → 409
+ *   (`limit_reached`。出し直しは数えない — #531 / ADR 0091)
  * - 主催が Gist をまとめて取得できるスタジオに、告知を見せていない画面から出す → 409
  *   (`gistCloneNotice` — #446 / ADR 0087)
  */
@@ -33,6 +35,7 @@ import { getSketch } from "../../../../../../../lib/sketches/store";
 import {
   canAddEntry,
   canHideCode,
+  type EntryDecision,
   entryExposure,
   isAfterDeadline,
   receivingState,
@@ -47,12 +50,81 @@ import {
 import {
   getEntryContext,
   upsertEntry,
+  type EntryContext,
 } from "../../../../../../../lib/studios/store";
 
 export const prerender = false;
 
 function notFound(): Response {
   return jsonError(404, "not_found", "コレクションが見つかりません");
+}
+
+/** 出せるか (`canAddEntry`) を、引いた出し先と作品から決める。 */
+function decide(
+  context: EntryContext,
+  userId: number,
+  sketch: { readonly ownerId: number; readonly currentRevision: string | null },
+  now: number
+): EntryDecision {
+  return canAddEntry(
+    context.role,
+    userId,
+    {
+      studioArchivedAt: context.studioArchivedAt,
+      collectionDraft: context.collectionDraft,
+      receiving: receivingState(context, now),
+      entryLimit: context.entryLimit,
+      ownEntries: context.ownEntries,
+    },
+    {
+      ownerId: sketch.ownerId,
+      currentRevision: sketch.currentRevision,
+      entered: context.entered,
+    }
+  );
+}
+
+type Refusal = Extract<EntryDecision, { allowed: false }>["reason"];
+
+/** 出せない理由を応答にする。 */
+function refusal(reason: Refusal, context: EntryContext): Response {
+  switch (reason) {
+    case "not_member":
+    case "not_visible":
+      return notFound();
+    case "archived":
+      return jsonError(
+        409,
+        "archived",
+        "受付を閉じたスタジオには作品を出せません"
+      );
+    case "not_open":
+      return jsonError(
+        409,
+        "not_open",
+        "このコレクションはまだ受付を始めていません"
+      );
+    case "closed":
+      return jsonError(
+        409,
+        "closed",
+        "このコレクションは締切で受付を終えました"
+      );
+    case "limit_reached":
+      return jsonError(
+        409,
+        "limit_reached",
+        `このコレクションに出せるのは 1 人 ${String(context.entryLimit)} 作品までです。出した作品を取り下げてから出してください`
+      );
+    case "not_owner":
+      return jsonError(403, "not_owner", "自分の作品だけを出せます");
+    case "not_saved":
+      return jsonError(
+        400,
+        "not_saved",
+        "保存していない作品は出せません。エディタで保存してください"
+      );
+  }
 }
 
 export const POST: APIRoute = async ({ request, url, params }) => {
@@ -91,7 +163,7 @@ export const POST: APIRoute = async ({ request, url, params }) => {
     throw error;
   }
 
-  const context = await getEntryContext(env.DB, cid, userId);
+  const context = await getEntryContext(env.DB, cid, userId, sketchId);
   if (context === null || context.studioId !== id) return notFound();
 
   const sketch = await getSketch(env.DB, sketchId);
@@ -100,49 +172,8 @@ export const POST: APIRoute = async ({ request, url, params }) => {
   }
 
   const now = Date.now();
-  const decision = canAddEntry(
-    context.role,
-    userId,
-    {
-      studioArchivedAt: context.studioArchivedAt,
-      collectionDraft: context.collectionDraft,
-      receiving: receivingState(context, now),
-    },
-    { ownerId: sketch.ownerId, currentRevision: sketch.currentRevision }
-  );
-  if (!decision.allowed) {
-    switch (decision.reason) {
-      case "not_member":
-      case "not_visible":
-        return notFound();
-      case "archived":
-        return jsonError(
-          409,
-          "archived",
-          "受付を閉じたスタジオには作品を出せません"
-        );
-      case "not_open":
-        return jsonError(
-          409,
-          "not_open",
-          "このコレクションはまだ受付を始めていません"
-        );
-      case "closed":
-        return jsonError(
-          409,
-          "closed",
-          "このコレクションは締切で受付を終えました"
-        );
-      case "not_owner":
-        return jsonError(403, "not_owner", "自分の作品だけを出せます");
-      case "not_saved":
-        return jsonError(
-          400,
-          "not_saved",
-          "保存していない作品は出せません。エディタで保存してください"
-        );
-    }
-  }
+  const decision = decide(context, userId, sketch, now);
+  if (!decision.allowed) return refusal(decision.reason, context);
 
   // コードを隠せるのは、限定公開の作品の主催のピックだけ (#273 / ADR 0055 の決定 3)。
   if (hideCode && !canHideCode(decision.kind, sketch.visibility)) {
@@ -181,6 +212,12 @@ export const POST: APIRoute = async ({ request, url, params }) => {
     now
   );
   if (!written) {
+    // 判定から書くまでの間に、主催が設定を変えた・同じ人の別の出す操作が先に通った
+    // (上限 — #531) なら、書き込みの側 (SQL の条件) が断っている。引き直して理由を言う。
+    const fresh = await getEntryContext(env.DB, cid, userId, sketchId);
+    if (fresh === null || fresh.studioId !== id) return notFound();
+    const again = decide(fresh, userId, sketch, now);
+    if (!again.allowed) return refusal(again.reason, fresh);
     return jsonError(
       409,
       "kind_conflict",

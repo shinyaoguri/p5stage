@@ -20,6 +20,7 @@ import {
   canRestoreMember,
   canWithdraw,
   entryExposure,
+  entryLimitReached,
   hostActions,
   isAfterDeadline,
   isCodeHidden,
@@ -38,8 +39,10 @@ const open = {
   studioArchivedAt: null,
   collectionDraft: false,
   receiving: "open",
+  entryLimit: null,
+  ownEntries: 0,
 } as const;
-const ownWork = { ownerId: MEMBER, currentRevision: "abc" };
+const ownWork = { ownerId: MEMBER, currentRevision: "abc", entered: false };
 
 describe("canViewStudio", () => {
   it("主催とメンバーは、どちらの見える範囲でも見られる", () => {
@@ -167,6 +170,7 @@ describe("canAddEntry", () => {
       canAddEntry("host", HOST, open, {
         ownerId: HOST,
         currentRevision: "abc",
+        entered: false,
       })
     ).toEqual({ allowed: true, kind: "pick" });
   });
@@ -206,6 +210,7 @@ describe("canAddEntry", () => {
       canAddEntry("member", MEMBER, open, {
         ownerId: MEMBER,
         currentRevision: null,
+        entered: false,
       })
     ).toMatchObject({ allowed: false, reason: "not_saved" });
   });
@@ -222,6 +227,34 @@ describe("canAddEntry", () => {
     expect(
       canAddEntry("member", MEMBER, { ...open, receiving: "closed" }, ownWork)
     ).toMatchObject({ allowed: false, reason: "closed" });
+  });
+
+  it("1 人が出せる数の上限に達したメンバーは、新しい作品を出せない (#531)", () => {
+    const full = { ...open, entryLimit: 2, ownEntries: 2 };
+    expect(canAddEntry("member", MEMBER, full, ownWork)).toMatchObject({
+      allowed: false,
+      reason: "limit_reached",
+    });
+    // 上限の 1 つ手前なら出せる。
+    expect(
+      canAddEntry("member", MEMBER, { ...full, ownEntries: 1 }, ownWork)
+    ).toEqual({ allowed: true, kind: "entry" });
+  });
+
+  it("上限に達していても、出している作品の出し直しは数えない (#531)", () => {
+    // 上限を後から下げて超えている場合も、出し直しはできる。
+    const over = { ...open, entryLimit: 1, ownEntries: 3 };
+    expect(
+      canAddEntry("member", MEMBER, over, { ...ownWork, entered: true })
+    ).toEqual({ allowed: true, kind: "entry" });
+  });
+
+  it("主催のピックは上限に数えず、縛られない (#531)", () => {
+    const full = { ...open, entryLimit: 1, ownEntries: 5 };
+    expect(canAddEntry("host", HOST, full, ownWork)).toEqual({
+      allowed: true,
+      kind: "pick",
+    });
   });
 
   it("主催のピックは受付の期間に縛られない (#530)", () => {
@@ -555,5 +588,17 @@ describe("canDeleteStudio / canRemoveMember / canRestoreMember (#364)", () => {
     expect(canRestoreMember(member)).toBe(false);
     expect(canRestoreMember(outsider)).toBe(false);
     expect(canRestoreMember(null)).toBe(false);
+  });
+});
+
+describe("entryLimitReached (#531)", () => {
+  it("上限ちょうどで達した扱い、手前は達していない", () => {
+    expect(entryLimitReached(3, 2)).toBe(false);
+    expect(entryLimitReached(3, 3)).toBe(true);
+    expect(entryLimitReached(3, 4)).toBe(true);
+  });
+
+  it("上限なし (null) はいくつ出していても達しない", () => {
+    expect(entryLimitReached(null, 1000)).toBe(false);
   });
 });

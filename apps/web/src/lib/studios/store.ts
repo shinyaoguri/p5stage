@@ -77,6 +77,7 @@ interface CollectionRow {
   readonly template_sketch_id: string | null;
   readonly opens_at: number | null;
   readonly close_at_deadline: number;
+  readonly entry_limit: number | null;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -105,7 +106,7 @@ const STUDIO_COLUMNS =
   "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.default_license, st.name_hint, st.gist_clone, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
-  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, created_at, updated_at";
+  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, created_at, updated_at";
 
 /**
  * 「? の利用者が ? のスタジオの主催である」。bind は (studioId, userId) の順。
@@ -172,6 +173,7 @@ function toCollection(row: CollectionRow): StudioCollection {
     templateSketchId: row.template_sketch_id,
     opensAt: row.opens_at,
     closeAtDeadline: row.close_at_deadline === 1,
+    entryLimit: row.entry_limit,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -314,8 +316,9 @@ export async function duplicateStudio(
         .prepare(
           `INSERT INTO studio_collections
              (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
-              template_sketch_id, opens_at, close_at_deadline, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              template_sketch_id, opens_at, close_at_deadline, entry_limit, created_at,
+              updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           generateStudioId(),
@@ -329,6 +332,7 @@ export async function duplicateStudio(
           copy.templateSketchId,
           copy.opensAt,
           copy.closeAtDeadline ? 1 : 0,
+          copy.entryLimit,
           now,
           now
         )
@@ -760,6 +764,10 @@ export async function listSubmitTargets(
               m.role, m.joined_at,
               c.id AS collection_id, c.title AS collection_title, c.position,
               c.deadline_at, c.draft, c.hosts_only, c.opens_at, c.close_at_deadline,
+              c.entry_limit,
+              (SELECT COUNT(*) FROM studio_entries x
+                WHERE x.collection_id = c.id AND x.kind = 'entry' AND x.added_by = m.user_id)
+                AS own_entries,
               e.kind AS entry_kind, e.added_revision, e.added_at
          FROM studio_members m
          JOIN studios st ON st.id = m.studio_id
@@ -787,6 +795,8 @@ export async function listSubmitTargets(
       hosts_only: number;
       opens_at: number | null;
       close_at_deadline: number;
+      entry_limit: number | null;
+      own_entries: number;
       entry_kind: string | null;
       added_revision: string | null;
       added_at: number | null;
@@ -806,6 +816,8 @@ export async function listSubmitTargets(
     deadlineAt: row.deadline_at,
     opensAt: row.opens_at,
     closeAtDeadline: row.close_at_deadline === 1,
+    entryLimit: row.entry_limit,
+    ownEntries: row.own_entries,
     draft: row.draft === 1,
     hostsOnly: row.hosts_only === 1,
     existing:
@@ -1009,8 +1021,8 @@ export async function createCollection(
     .prepare(
       `INSERT INTO studio_collections
          (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
-          template_sketch_id, opens_at, close_at_deadline, created_at, updated_at)
-       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?
+          template_sketch_id, opens_at, close_at_deadline, entry_limit, created_at, updated_at)
+       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?, ?
          FROM (SELECT COALESCE(MAX(position) + 1, 0) AS next
                  FROM studio_collections WHERE studio_id = ?)
         WHERE ${IS_HOST}
@@ -1027,6 +1039,7 @@ export async function createCollection(
       input.templateSketchId,
       input.opensAt,
       input.closeAtDeadline ? 1 : 0,
+      input.entryLimit,
       now,
       now,
       studioId,
@@ -1054,7 +1067,8 @@ export async function updateCollection(
     .prepare(
       `UPDATE studio_collections
           SET title = ?, description = ?, deadline_at = ?, draft = ?, hosts_only = ?,
-              template_sketch_id = ?, opens_at = ?, close_at_deadline = ?, updated_at = ?
+              template_sketch_id = ?, opens_at = ?, close_at_deadline = ?, entry_limit = ?,
+              updated_at = ?
         WHERE id = ? AND studio_id = ? AND ${IS_HOST}`
     )
     .bind(
@@ -1066,6 +1080,7 @@ export async function updateCollection(
       input.templateSketchId,
       input.opensAt,
       input.closeAtDeadline ? 1 : 0,
+      input.entryLimit,
       now,
       collectionId,
       studioId,
@@ -1175,28 +1190,45 @@ export interface EntryContext {
   readonly opensAt: number | null;
   /** 締切で受付を止めるか (#530)。 */
   readonly closeAtDeadline: boolean;
+  /** 1 人が出せる作品の数の上限 (#531)。null は無制限。 */
+  readonly entryLimit: number | null;
+  /** 引いた人がこのコレクションに出している作品 (entry) の数。主催のピックは数えない。 */
+  readonly ownEntries: number;
+  /** 渡した作品がこのコレクションに置かれているか (出し直しは上限に数えない)。 */
+  readonly entered: boolean;
   /** 出し先のスタジオの見える範囲。出した作品が外から見えるかの案内に使う。 */
   readonly visibility: StudioVisibility;
   /** 主催が Gist をまとめて取得できるスタジオか (#446)。告知を見せずに出すのを断るのに使う。 */
   readonly gistClone: boolean;
 }
 
-/** 出し先を引く。所属していなければ (コレクションが無いのと同じく) null。 */
+/**
+ * 出し先を引く。所属していなければ (コレクションが無いのと同じく) null。
+ *
+ * `sketchId` は出そうとしている (外そうとしている) 作品。置かれているか (`entered`) を返す。
+ * 作品が決まっていなければ null で、`entered` は false。
+ */
 export async function getEntryContext(
   db: D1Database,
   collectionId: string,
-  userId: number
+  userId: number,
+  sketchId: string | null
 ): Promise<EntryContext | null> {
   const row = await db
     .prepare(
       `SELECT c.studio_id, m.role, st.archived_at, st.visibility, st.gist_clone,
-              c.draft, c.deadline_at, c.opens_at, c.close_at_deadline
+              c.draft, c.deadline_at, c.opens_at, c.close_at_deadline, c.entry_limit,
+              (SELECT COUNT(*) FROM studio_entries x
+                WHERE x.collection_id = c.id AND x.kind = 'entry' AND x.added_by = m.user_id)
+                AS own_entries,
+              EXISTS (SELECT 1 FROM studio_entries y
+                       WHERE y.collection_id = c.id AND y.sketch_id = ?) AS entered
          FROM studio_collections c
          JOIN studios st ON st.id = c.studio_id
          JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
         WHERE c.id = ? AND st.deleted_at IS NULL`
     )
-    .bind(userId, collectionId)
+    .bind(sketchId, userId, collectionId)
     .first<{
       studio_id: string;
       role: string;
@@ -1207,6 +1239,9 @@ export async function getEntryContext(
       deadline_at: number | null;
       opens_at: number | null;
       close_at_deadline: number;
+      entry_limit: number | null;
+      own_entries: number;
+      entered: number;
     }>();
 
   if (row === null) return null;
@@ -1218,6 +1253,9 @@ export async function getEntryContext(
     deadlineAt: row.deadline_at,
     opensAt: row.opens_at,
     closeAtDeadline: row.close_at_deadline === 1,
+    entryLimit: row.entry_limit,
+    ownEntries: row.own_entries,
+    entered: row.entered === 1,
     visibility: row.visibility as StudioVisibility,
     gistClone: row.gist_clone === 1,
   };
@@ -1263,6 +1301,10 @@ export interface EntryInput {
  * 止めたコレクションの締切後には出せない (出し直しも)。主催のピックは縛らない
  * (`access.ts` の `receivingState` / `canAddEntry` と同じ規則)。
  *
+ * 1 人が出せる作品の数の上限 (#531 / ADR 0091) も同じ文の中で数えて守る: メンバーが新しい
+ * 作品を出すとき、出した本人の entry の数が上限に達していれば書かない。置かれている作品の
+ * 出し直しは数えない。D1 は文を 1 つずつ流すので、同じ人の 2 つの出す操作が並んでも越えない。
+ *
  * 出し直しは時刻と版の上書き (締切後の出し直しは締切後になる)。**種類が違う置き直しは
  * しない** — メンバーが出した作品を主催がピックとして置き直すと、出した記録 (時刻・
  * 締切後の目印) がピックに化けて消えるため。種類が食い違えば false を返し、呼び出し側が断る。
@@ -1285,6 +1327,12 @@ export async function upsertEntry(
         WHERE c.id = ? AND st.archived_at IS NULL AND st.deleted_at IS NULL
           AND (c.draft = 0 OR m.role = 'host')
           AND (m.role = 'host' OR (${RECEIVING_STARTED} AND ${RECEIVING_NOT_CLOSED}))
+          AND (m.role = 'host' OR c.entry_limit IS NULL
+               OR EXISTS (SELECT 1 FROM studio_entries y
+                           WHERE y.collection_id = c.id AND y.sketch_id = ?)
+               OR (SELECT COUNT(*) FROM studio_entries x
+                    WHERE x.collection_id = c.id AND x.kind = 'entry'
+                      AND x.added_by = m.user_id) < c.entry_limit)
        ON CONFLICT (collection_id, sketch_id) DO UPDATE
           SET added_by = excluded.added_by,
               added_at = excluded.added_at,
@@ -1306,7 +1354,8 @@ export async function upsertEntry(
       input.addedBy,
       input.collectionId,
       now,
-      now
+      now,
+      input.sketchId
     )
     .run();
 

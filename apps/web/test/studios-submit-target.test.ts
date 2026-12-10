@@ -10,6 +10,7 @@ import {
   submitAction,
   submitActionLabel,
   submitKind,
+  limitNote,
   receivingNote,
   submitStateNote,
   submitTargetState,
@@ -33,6 +34,8 @@ function row(overrides: Partial<SubmitTargetRow>): SubmitTargetRow {
     deadlineAt: null,
     opensAt: null,
     closeAtDeadline: false,
+    entryLimit: null,
+    ownEntries: 0,
     draft: false,
     hostsOnly: false,
     existing: null,
@@ -248,5 +251,51 @@ describe("receivingNote (#530)", () => {
   it("主催のピックは時期に縛られないので何も言わない", () => {
     expect(receivingNote("pick", "before_open", NOW, "Asia/Tokyo")).toBe("");
     expect(receivingNote("pick", "closed", null, "Asia/Tokyo")).toBe("");
+  });
+});
+
+describe("上限 (#531)", () => {
+  it("自分の数が上限に達しているかを候補に載せる (ちょうどで達した扱い)", () => {
+    const [group] = groupSubmitTargets(
+      [
+        row({ collectionId: "full", entryLimit: 2, ownEntries: 2 }),
+        row({
+          collectionId: "room",
+          position: 1,
+          entryLimit: 2,
+          ownEntries: 1,
+        }),
+        row({ collectionId: "free", position: 2, ownEntries: 9 }),
+      ],
+      null,
+      NOW
+    );
+    expect(
+      group?.collections.map(({ id, entryLimit, limitReached }) => ({
+        id,
+        entryLimit,
+        limitReached,
+      }))
+    ).toEqual([
+      { id: "full", entryLimit: 2, limitReached: true },
+      { id: "room", entryLimit: 2, limitReached: false },
+      { id: "free", entryLimit: null, limitReached: false },
+    ]);
+  });
+
+  it("上限に達したメンバーが新しく出すときだけ、取り下げてから出すよう言う", () => {
+    expect(limitNote("entry", "none", 1, true)).toBe(
+      "1 人 1 作品までの上限に達しています (出した作品を取り下げてから出せます)"
+    );
+    // 出し直しは数えない。
+    expect(limitNote("entry", "stale", 1, true)).toBe("");
+    expect(limitNote("entry", "submitted", 1, true)).toBe("");
+    // 達していなければ、上限だけを言う。
+    expect(limitNote("entry", "none", 3, false)).toBe("1 人 3 作品まで");
+    expect(limitNote("entry", "none", null, false)).toBe("");
+  });
+
+  it("主催のピックは数えないので何も言わない", () => {
+    expect(limitNote("pick", "none", 1, true)).toBe("");
   });
 });
