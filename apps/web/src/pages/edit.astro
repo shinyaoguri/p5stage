@@ -185,6 +185,7 @@ const presencePingMs = presenceTiming(
   import { ConsolePanel } from "../scripts/editor/console-panel";
   import { FileTabs } from "../scripts/editor/file-tabs";
   import { InteractMode } from "../scripts/editor/interact-mode";
+  import { QuietBar } from "../scripts/editor/quiet-bar";
   import {
     viewModeShortcuts,
     type ViewMode,
@@ -678,6 +679,11 @@ const presencePingMs = presenceTiming(
         onEdited();
       },
     });
+
+    // 書いている間は上端の帯を沈める (ADR 0077 決定 2)。帯はマークアップにあるので、
+    // 見つからないのは壊れたときだけ (そのときは沈めないだけで、編集には響かない)。
+    const editorBar = document.querySelector<HTMLElement>(".editor-bar");
+    if (editorBar !== null) new QuietBar({ editorHost, bar: editorBar });
 
     // 明暗が変わったら Monaco のテーマを当て直す (CSS 変数を読めないため)。影の色は
     // `--bg` から引くので CSS だけで追従する。
@@ -1771,12 +1777,26 @@ const presencePingMs = presenceTiming(
     height: var(--editor-top);
     /* 左右の端はエディタと同じ縦線に揃える (styles/editor-chrome.css)。 */
     padding-inline: max(0.5rem, var(--editor-padding));
-    border-bottom: var(--stroke-rule) solid var(--rule);
+    /* 下端に線は引かない (ADR 0077 決定 1)。地の `--bg` だけで作品と分かれる。全幅の線は
+       作品に額縁を付けたように見え、帯の存在を常に主張していた。 */
     background: var(--bg);
     color: var(--fg);
     font-size: 0.8125rem;
     /* 操作系は設定の「書体」に追従させない (幅が動いて調整の邪魔になる)。 */
     font-family: var(--ui-font-family);
+    /* 表示モードの切り替え (styles/segmented-switch.css) を帯の中だけ沈める
+       (ADR 0077 決定 1)。外枠を消し、選ばれている側は操作列の押下中
+       (`.toolbar-btn.is-active`) と同じ地にする。ティールの塗りは帯の中で最も目を引いていた。
+       今どのモードかは、操作モードの帯 (ADR 0069 決定 6) と分割の見た目そのものも示す。 */
+    --segmented-frame: transparent;
+    --segmented-active-bg: var(--rule);
+    --segmented-active-fg: var(--fg);
+    /* 打っている間は帯ごと沈める (ADR 0077 決定 2 — scripts/editor/quiet-bar.ts)。 */
+    transition: opacity 0.2s;
+  }
+
+  :global(html[data-bar-quiet="true"]) .editor-bar {
+    opacity: 0.2;
   }
 
   /* 左の群: ホームとファイルタブ。タブは操作列のボタン同士と同じ隙間を空けて始まり
@@ -1820,12 +1840,24 @@ const presencePingMs = presenceTiming(
   }
 
   /* ホームへ戻るリンク (#306)。帯の左端、エディタの左端と同じ縦線に置く (#41 の 1-1)。
-     見た目は操作列と同じ .toolbar-btn。ロゴは自前の色を持つので、そのまま出す
-     (墨の帯の上なので薄めて沈める必要は無い)。 */
+     見た目は操作列と同じ .toolbar-btn。ロゴは自前の色を持つので、平常時は色を抜いて
+     操作列のアイコンと同じ沈み具合にし、乗せた・キーボードで移ったときだけ色を戻す
+     (ADR 0077 決定 1)。帯の端で唯一の色が、書いている間ずっと目の端に残っていた。 */
   #home-link img {
     display: block;
     width: var(--toolbar-icon-size);
     height: var(--toolbar-icon-size);
+    filter: grayscale(1);
+    opacity: 0.6;
+    transition:
+      filter 0.15s,
+      opacity 0.15s;
+  }
+
+  #home-link:hover img,
+  #home-link:focus-visible img {
+    filter: none;
+    opacity: 1;
   }
 
   /*
