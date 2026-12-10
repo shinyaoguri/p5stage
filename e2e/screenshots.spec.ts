@@ -455,12 +455,12 @@ const SHOTS = [
       "スタジオの設定 (主催 — メンバーの欄。メンバーの行に「外す」。外した人は招待 URL から戻れず、ここから戻す #364)",
   },
   {
-    file: "87-studio-gist-clone-settings.png",
+    file: "90-studio-gist-clone-settings.png",
     caption:
       "スタジオの設定 (主催 — 作品の Gist をまとめて取得。許している間に出された作品の件数と、スクリプトの取得 #446)",
   },
   {
-    file: "88-studio-gist-clone-notice.png",
+    file: "91-studio-gist-clone-notice.png",
     caption:
       "スタジオのページ (メンバー — 作品を出す欄。主催が Gist をまとめて取得できることの告知 #446)",
   },
@@ -1235,7 +1235,7 @@ test.describe("画面の証跡 @shots", () => {
       );
       await settle(member);
       await panel.screenshot({
-        path: `${OUT}/88-studio-gist-clone-notice.png`,
+        path: `${OUT}/91-studio-gist-clone-notice.png`,
       });
       await panel.getByRole("button", { name: "出す", exact: true }).click();
       await expect(
@@ -1258,7 +1258,7 @@ test.describe("画面の証跡 @shots", () => {
     );
     await settle(page);
     await section.screenshot({
-      path: `${OUT}/87-studio-gist-clone-settings.png`,
+      path: `${OUT}/90-studio-gist-clone-settings.png`,
     });
   });
 
