@@ -4,18 +4,17 @@
  * 表示モード・作品について・全画面・アカウント・その他。
  *
  * 中身の一部 (派生・アカウント・表示モード・全画面) は JS が組み立てるので、ページの
- * scoped style ではなくここに置く。名前と変数はエディタと共通にできる形で持つ (#506)。
+ * scoped style ではなくここに置く。
  *
- * 帯の高さは `--sketch-top` (下線込み)。#473 のサイトのヘッダー・エディタの帯と同じ
- * 2.75rem。狭い幅では 2 段に積み、ここが伸びる。実行面・札・ドロワーはこの値で帯を避ける。
+ * 帯の高さは `--sketch-top` (下線込み)。1 段の高さ (`--bar-height`)・アイコンのボタンの
+ * 大きさ (`--toolbar-btn-size` / `--toolbar-icon-size`) は、サイトのヘッダー・エディタの帯と
+ * 共通のトークン (tokens.css — #506)。狭い幅では 2 段に積み、ここが伸びる。実行面・札・
+ * ドロワーはこの値で帯を避ける。
  */
 
 .sketch-page {
-  --sketch-top: 2.75rem;
-  /* 帯に並ぶアイコンのボタンの大きさ。エディタは editor-chrome.css が持つ値で、作品
-     ページはそれを読まないのでここで持つ。 */
-  --toolbar-btn-size: 28px;
-  --toolbar-icon-size: 16px;
+  --sketch-top: var(--bar-height);
+  /* ボタン同士の隙間はエディタ (8px) より詰める。帯に題・作者も並ぶため。 */
   --toolbar-gap: 4px;
   --sketch-bar-gap: calc(var(--unit) * 1.5);
 }
@@ -290,7 +289,7 @@
  */
 @media (width < 48rem) {
   .sketch-page {
-    --sketch-top: 5.5rem;
+    --sketch-top: calc(var(--bar-height) * 2);
     --sketch-bar-gap: var(--unit);
   }
 

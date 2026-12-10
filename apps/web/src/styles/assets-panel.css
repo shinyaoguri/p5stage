@@ -6,82 +6,18 @@
  * ドロワーは操作列の一員ではなく画面に対して貼り付くパネルで、DOM も body 直下に
  * ある。
  *
- * 骨格 (幅・出入り・ヘッダ/フッタ固定) は設定ドロワーと**同じ数値に揃える**。
- * 2 つのパネルが別々の速さで滑り込むと、同じ場所に出る別物として目に付く。
- * 地と線も同じ (`--surface` の塗り・左端に `--rule` の線・角 0 — ADR 0069 決定 5)。
+ * 外枠 (地・線・幅・出入り) と見出しの行は、設定・「作品について」と共通の部品
+ * (styles/drawer.css — ADR 0069 決定 5 / #506)。別々の速さで滑り込むと、同じ場所に
+ * 出る別物として目に付くので、骨格の数値はそちらの 1 か所だけが持つ。
  */
 
 .assets-panel-body {
-  position: fixed;
-  z-index: 30;
-  top: 0;
-  right: 0;
-  display: flex;
-  flex-direction: column;
-  /* 操作列の外に置くので、書体と字の大きさはこのパネルが自分で決める。 */
+  /* 外枠・出入り・見出しの行は共通の部品 (styles/drawer.css — #506)。ここは中身の組み方。
+     操作列の外に置くので、書体と字の大きさはこのパネルが自分で決める。 */
   font-family: var(--ui-font-family);
   font-size: 0.75rem;
-  width: min(var(--drawer-width), 100%);
-  height: 100%;
-  /* ヘッダとフッタを固定し、一覧だけをスクロールさせる。 */
+  /* 見出しとフッタを固定し、一覧だけをスクロールさせる。 */
   overflow: hidden;
-  border-left: var(--stroke-rule) solid var(--rule);
-  background: var(--surface);
-  color: var(--fg);
-
-  /* 閉じている間は画面の外へ逃がす (設定ドロワーと同じ理由 — `visibility` を
-     一緒に動かすのは、見えないパネルがヒットテストに残らないため)。 */
-  visibility: hidden;
-  transform: translateX(100%);
-  transition:
-    transform 0.25s ease,
-    visibility 0.25s ease;
-}
-
-.assets-panel-body.is-open {
-  visibility: visible;
-  transform: none;
-}
-
-.assets-panel-header {
-  display: flex;
-  flex-shrink: 0;
-  gap: 0.5rem;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.75rem 1rem;
-  border-bottom: var(--stroke-rule) solid var(--rule);
-}
-
-.assets-panel-title {
-  margin: 0;
-  color: var(--fg);
-  font-size: 0.8125rem;
-  font-weight: 500;
-}
-
-.assets-panel-close {
-  display: flex;
-  width: 1.5rem;
-  height: 1.5rem;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 1.125rem;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
-}
-
-.assets-panel-close:hover {
-  background: var(--rule);
-  color: var(--fg);
 }
 
 /* ヘッダとフッタの間。ここだけがスクロールする。 */

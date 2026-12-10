@@ -4,7 +4,8 @@
  *
  * 作品ページとエディタが同じ部品で作品の情報を出す。行の並び・見出し・表記は
  * `lib/sketches/sketch-about.ts` だけが持ち、ここはそれを描く。見た目は
- * styles/sketch-drawer.css。
+ * styles/drawer.css (外枠・見出しの行 — エディタの設定・アセットと共通 #506) と
+ * styles/sketch-drawer.css (中身)。
  *
  * - ネイティブの `popover` で開く。作品ページは JS 無し・未ログインでも開き、Esc と外側の
  *   クリックで閉じる
@@ -23,6 +24,7 @@
  * (送っている間は閉じさせないため)。
  */
 import LocalTime from "./LocalTime.astro";
+import { DRAWER_CLOSE_ICON } from "../scripts/ui/drawer-head";
 import {
   SKETCH_ABOUT_HEADING,
   sketchByline,
@@ -69,34 +71,24 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
 ---
 
 <aside
-  class="sketch-drawer"
+  class="drawer sketch-drawer"
   id="sketch-info"
   popover={view === null ? "manual" : "auto"}
   data-mode={view === null ? "edit" : "view"}
   aria-labelledby="sketch-info-heading"
 >
-  <div class="sketch-drawer-head">
-    <h2 class="sketch-drawer-heading" id="sketch-info-heading">
+  <div class="drawer-head sketch-drawer-head">
+    <h2 class="drawer-title sketch-drawer-heading" id="sketch-info-heading">
       {SKETCH_ABOUT_HEADING}
     </h2>
     <button
       type="button"
-      class="sketch-drawer-close"
+      class="drawer-close sketch-drawer-close"
       popovertarget={view === null ? undefined : "sketch-info"}
       popovertargetaction={view === null ? undefined : "hide"}
       aria-label="閉じる"
-    >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="square"
-        aria-hidden="true"
-      >
-        <path d="M6 6l12 12M18 6L6 18"></path>
-      </svg>
-    </button>
+      set:html={DRAWER_CLOSE_ICON}
+    />
   </div>
 
   {view !== null ? (

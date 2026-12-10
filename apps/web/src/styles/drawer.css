@@ -1,0 +1,146 @@
+/*
+ * 右から被せるドロワーの共通の部品 (#506 / ADR 0069 決定 5・追記「部品の共通化」)。
+ *
+ * エディタの設定 (settings-panel.css)・アセット (assets-panel.css) と、作品ページ・エディタの
+ * 「作品について」(sketch-drawer.css — ADR 0083) が同じ外枠・見出し・閉じるボタンを使う。
+ * ここは形だけを持ち、中身の組み方 (どこをスクロールさせるか・字の大きさ) は各ドロワーが持つ。
+ *
+ * 形: `--surface` の塗りの面を右から被せ、左端に `--rule` の線、角 0、ぼかし無し。幅は
+ * `--drawer-width` (tokens.css)。見出しの行は上端の帯と同じ高さ (`--bar-height`) にそろえる。
+ *
+ * 開き方は 2 通りあり、どちらも同じ速さで右から滑る:
+ * - `.drawer:not([popover])` + `.is-open` … 設定・アセット。開いたまま作品やコードを触る
+ *   道具なので、外側を押しても閉じない。閉じている間は `inert` (JS が付ける) と
+ *   `visibility: hidden` で、見えないパネルがフォーカスとヒットテストに残らないようにする
+ * - `[popover]` … 作品について。作品ページは JS 無しでも開き、Esc と外側のクリックで閉じる
+ *   (エディタは `popover="manual"`)。最前面 (top layer) に出るので重なりの順は気にしない
+ */
+
+.drawer {
+  position: fixed;
+  z-index: 30;
+  inset: 0 0 0 auto;
+  width: min(var(--drawer-width), 100%);
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-left: var(--stroke-rule) solid var(--rule);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--fg);
+  transform: translateX(100%);
+  transition:
+    transform var(--dur-cross) var(--ease-out),
+    visibility var(--dur-cross) var(--ease-out);
+}
+
+/* ---- 開き方 1: クラスで開く (設定・アセット) ---- */
+
+.drawer:not([popover]) {
+  display: flex;
+  flex-direction: column;
+  /* `visibility` は「見えなくなるのは終わってから、見えるようになるのは始まってすぐ」と
+     補間されるので、出入りの間だけ姿が残る。 */
+  visibility: hidden;
+}
+
+.drawer.is-open {
+  visibility: visible;
+  transform: none;
+}
+
+/* ---- 開き方 2: popover (作品について) ---- */
+
+/* 閉じる動きは `display` と top layer を遅らせて見せる。 */
+.drawer[popover] {
+  transition:
+    transform var(--dur-cross) var(--ease-out),
+    overlay var(--dur-cross) allow-discrete,
+    display var(--dur-cross) allow-discrete;
+}
+
+/* `display` は開いている間だけ書く — 閉じている間の `display: none` (UA) を上書きしない。 */
+.drawer:popover-open {
+  display: flex;
+  flex-direction: column;
+  transform: none;
+}
+
+@starting-style {
+  .drawer:popover-open {
+    transform: translateX(100%);
+  }
+}
+
+/* 作品を暗くしない (作品の色を邪魔しない)。外側のクリックで閉じる受け皿としてだけ持つ。 */
+.drawer::backdrop {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer {
+    transition: none;
+  }
+}
+
+/* ---- 見出しの行: 題と閉じるボタン ---- */
+
+.drawer-head {
+  display: flex;
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  flex-shrink: 0;
+  gap: var(--unit);
+  justify-content: space-between;
+  align-items: center;
+  height: var(--bar-height);
+  padding: 0 var(--unit) 0 calc(var(--unit) * 2);
+  border-bottom: var(--stroke-rule) solid var(--rule);
+  background: var(--surface);
+}
+
+.drawer-title {
+  margin: 0;
+  color: var(--fg);
+  font-size: var(--text-meta);
+  font-weight: 700;
+}
+
+/* 閉じるボタン。帯の操作列のボタンと同じ大きさで、平常時 `--muted`・乗せたら `--fg`。 */
+.drawer-close {
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  width: var(--toolbar-btn-size);
+  height: var(--toolbar-btn-size);
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.drawer-close:hover,
+.drawer-close:focus-visible {
+  background: var(--rule);
+  color: var(--fg);
+}
+
+.drawer-close:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.drawer-close svg {
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+}
