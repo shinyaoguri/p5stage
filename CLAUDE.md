@@ -5,8 +5,9 @@ p5.js スケッチの開発・共有プラットフォーム (OpenProcessing.org
 将来的にチュートリアル機能を予定。授業・ワークショップ・勉強会などで作品を持ち寄る
 スタジオ機能 (ADR 0043) は最小形が入っている。
 
-要件の正本は `docs/requirements.md`、実装計画は `docs/roadmap.md`。
-進捗と課題は個別の Issue に積み、どれから進めるかは `docs/roadmap.md` が並べる。
+要件の正本は `docs/requirements.md`。進捗と課題は個別の Issue に積み、どれから進めるかは
+GitHub の Milestone が並べる (未完了の Issue は必ずどれかの Milestone に入れる)。
+Milestone の並びとその理由・原則は `docs/roadmap.md` (ADR 0074)。
 
 ## 検証コマンド
 
