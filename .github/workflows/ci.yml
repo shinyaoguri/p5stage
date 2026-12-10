@@ -305,8 +305,11 @@ jobs:
       # `playwright install --with-deps` が引き直したばかりなので、まずは update せずに入れ、
       # 通らなかったときだけ引き直す。入らなくても静止画は撮れる (spec は道具が無ければ
       # 動きだけを省く) ので CI は止めない。
+      #
+      # 道具の導入と撮影は **PR のときだけ**。撮った証跡を使うのは PR に貼る後段だけで、
+      # main の push で撮っても捨てるだけになり、deploy をその分 (4 分あまり) 遅らせる (#602)。
       - name: 動きの証跡の道具を入れる
-        if: always() && steps.scope.outputs.run == 'true'
+        if: always() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request'
         continue-on-error: true
         run: |
           set -eu
@@ -330,7 +333,7 @@ jobs:
       # トレースは「撮影が落ちたときだけレポートを残す」で持ち帰る。
       - name: 画面の証跡を撮る
         id: take-shots
-        if: always() && steps.scope.outputs.run == 'true'
+        if: always() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request'
         continue-on-error: true
         run: |
           npm run shots || {
