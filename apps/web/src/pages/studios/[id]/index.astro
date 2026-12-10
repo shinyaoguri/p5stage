@@ -289,9 +289,11 @@ const memberGroups = [
             受付を閉じたスタジオ (作品は出せません)
           </li>
         ) : (
-          <li class="chip chip-now" id="studio-open">
-            受付中
-          </li>
+          role !== null && (
+            <li class="chip chip-now" id="studio-open">
+              受付中
+            </li>
+          )
         )}
         {studio.defaultLicense !== null && (
           <li>
@@ -407,11 +409,12 @@ const memberGroups = [
                       )}
                       {overdue ? (
                         <span class="chip chip-scope" data-deadline-chip>
-                          締切後
+                          締切を過ぎました
                         </span>
                       ) : (
                         collection.deadlineAt !== null &&
-                        !archived && (
+                        !archived &&
+                        !collection.draft && (
                           <span class="chip chip-now" data-deadline-chip>
                             受付中
                           </span>
@@ -492,6 +495,7 @@ const memberGroups = [
                       締切 <LocalTime value={collection.deadlineAt} />
                       {overdue && (
                         <span class="overdue">
+                          —
                           過ぎています。これから出す作品には締切後の印が付きます
                         </span>
                       )}
@@ -1047,8 +1051,20 @@ const memberGroups = [
    */
   /* 「…」メニューを開いている回は、下の回 (の地) より前に出す。区画はそれぞれ重なりの
      文脈を閉じる (frame.css の `isolation`) ので、開いたパネルが次の回の下に潜る。 */
-  .collection:has(.menu-panel:not([hidden])) {
+  .collection:has(.menu-panel:not([hidden])),
+  .collection:focus-within {
     z-index: 2;
+  }
+
+  /* 枠を描く前 (スクリプトが走る前・走らないとき) も回の境目を見せる。 */
+  .collection:not(:global(.frame-host)) {
+    border: var(--stroke) solid var(--fg);
+  }
+
+  /* 札のチップは長い文言 (準備中・受付を閉じた) を狭い画面で折り返す (chip.css は折り返さない)。 */
+  .studio-chips .chip,
+  .collection-heading .chip {
+    white-space: normal;
   }
 
   .collection {
@@ -1095,8 +1111,8 @@ const memberGroups = [
     font-size: 0.875rem;
   }
 
-  .overdue::before {
-    content: " — ";
+  .overdue {
+    margin-left: 0.25rem;
   }
 
   .collection-description {
