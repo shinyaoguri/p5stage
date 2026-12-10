@@ -165,6 +165,16 @@ test.describe("コードを隠すピック", () => {
       "コードは伏せてあります"
     );
 
+    // 置き直すときは、前の置き方 (コードを隠す) が付いたまま開く。外れたまま送って
+    // 隠していたコードを見せてしまわない (#397)。
+    const again = await openEntryPanel(collection(page, "出題"));
+    await chooseSketch(again, puzzle);
+    await expect(again.getByLabel(/コードを隠す/)).toBeChecked();
+    const replaced = page.waitForEvent("load");
+    await again.getByRole("button", { name: "置き直す" }).click();
+    await replaced;
+    await expect(card.locator("[data-code-hidden-mark]")).toBeVisible();
+
     // 公開の作品には API でも付けられない。
     expect(
       await callApi(

@@ -149,6 +149,18 @@ const entryStates = (
   return JSON.stringify(states);
 };
 
+/** 自分の作品のうち、コードを隠して置いてあるもの (置き直すときに隠したままにする)。 */
+const hiddenCode = (
+  entries: (typeof page.collections)[number]["entries"]
+): string =>
+  JSON.stringify(
+    entries
+      .filter(
+        ({ entry: added }) => added.hideCode && ownRevisions.has(added.sketchId)
+      )
+      .map(({ entry: added }) => added.sketchId)
+  );
+
 const thumbnailOrigin = assetsOrigin();
 /**
  * コードを隠したピック (#273 / ADR 0055) は、作品ページへのリンクを外して動きだけを
@@ -395,6 +407,7 @@ const memberGroups = [
                                 : undefined
                             }
                             data-entry-states={entryStates(entry.entries)}
+                            data-hidden-code={hiddenCode(entry.entries)}
                             disabled
                           >
                             {manage ? "ピックを置く" : "作品を出す"}
@@ -718,6 +731,7 @@ const memberGroups = [
     type EntrySketch,
   } from "../../../scripts/studios/entry-dialog";
   import {
+    resetCollectionForm,
     startCollectionForm,
     startHostButtons,
     startInvitePanel,
@@ -768,6 +782,11 @@ const memberGroups = [
     )) {
       cancel.addEventListener("click", () => dialog.close());
     }
+    // やめたら打ちかけの値を捨てる。開き直して保存したときに、捨てたつもりの値まで送らない。
+    const form = dialog.querySelector<HTMLFormElement>(
+      "form[data-collection-form]"
+    );
+    if (form) dialog.addEventListener("close", () => resetCollectionForm(form));
     frameDialog(dialog);
   }
 
@@ -830,6 +849,7 @@ const memberGroups = [
               opener.dataset.entryStates,
               {}
             ),
+            hiddenCode: readJson<string[]>(opener.dataset.hiddenCode, []),
           })
         );
         opener.disabled = false;
@@ -1144,7 +1164,8 @@ const memberGroups = [
     max-width: min(36rem, calc(100vw - 2rem));
   }
 
-  .collection-dialog .studio-actions {
+  /* フォームは子の部品 (CollectionForm) が描くので、スコープの外の要素として選ぶ。 */
+  .collection-dialog :global(.studio-actions) {
     justify-content: flex-end;
   }
 

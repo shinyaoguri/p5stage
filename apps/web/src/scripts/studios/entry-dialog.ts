@@ -59,6 +59,11 @@ export interface EntryTarget {
   readonly pastDeadline: boolean;
   /** 自分の作品のうち、このコレクションに置かれているものの状態 (無ければ `none`)。 */
   readonly states: Readonly<Record<string, SubmitTargetState>>;
+  /**
+   * 自分の作品のうち、コードを隠して置いてあるもの (#273)。置き直すときに「コードを隠す」を
+   * 付けたままにする (外れたまま送ると、隠していたコードが見えるようになる)。
+   */
+  readonly hiddenCode: readonly string[];
 }
 
 export interface StudioEntryDialogOptions {
@@ -100,7 +105,10 @@ export class StudioEntryDialog {
   readonly #advice = document.createElement("div");
   readonly #error = document.createElement("p");
   readonly #proceed = document.createElement("button");
+  readonly #cancel = document.createElement("button");
   #current: EntryTarget | null = null;
+  /** 「コードを隠す」を前の置き方に合わせた作品 (選び直したときだけ合わせ直す)。 */
+  #hideCodeFor: string | null = null;
   #advised: { sketchId: string; advice: StudioLicenseAdvice } | null = null;
   #request = 0;
   #busy = false;
@@ -120,6 +128,7 @@ export class StudioEntryDialog {
     this.#setError(null);
     this.#reference.value = "";
     this.#hideCode.checked = false;
+    this.#hideCodeFor = null;
     this.#target.textContent = `「${target.title}」へ`;
     this.#renderNotes(target);
     this.#renderList(target);
@@ -138,6 +147,11 @@ export class StudioEntryDialog {
     dialog.className = "app-dialog studio-submit-dialog";
     dialog.id = "studio-entry-dialog";
     dialog.setAttribute("aria-labelledby", "studio-entry-heading");
+    // 送っている間は閉じさせない (Escape も)。閉じて別のコレクションで開き直すと、
+    // 送り終えたときの後始末が開き直した中身に掛かる。
+    dialog.addEventListener("cancel", (event) => {
+      if (this.#busy) event.preventDefault();
+    });
 
     this.#heading.id = "studio-entry-heading";
     this.#heading.textContent = pick ? "ピックを置く" : "作品を出す";
@@ -205,11 +219,13 @@ export class StudioEntryDialog {
 
     const actions = document.createElement("div");
     actions.className = "app-dialog-actions";
-    const cancel = document.createElement("button");
+    const cancel = this.#cancel;
     cancel.type = "button";
     cancel.className = "button";
     cancel.textContent = "やめる";
-    cancel.addEventListener("click", () => this.#dialog.close());
+    cancel.addEventListener("click", () => {
+      if (!this.#busy) this.#dialog.close();
+    });
     this.#proceed.type = "button";
     this.#proceed.id = "studio-entry-confirm";
     this.#proceed.className = "button button-primary app-dialog-proceed";
@@ -241,7 +257,8 @@ export class StudioEntryDialog {
 
   #renderNotes(target: EntryTarget): void {
     const notes: HTMLElement[] = [];
-    if (target.pastDeadline) {
+    // 締切後の印は出した作品にだけ付く (ピックには付かない — `loadStudioPage`)。
+    if (target.pastDeadline && this.#options.kind === "entry") {
       const note = this.#message(PAST_DEADLINE_NOTE);
       note.dataset.pastDeadlineNote = "";
       notes.push(note);
@@ -364,6 +381,13 @@ export class StudioEntryDialog {
       const hideable = pasted !== "" || chosen?.visibility === "unlisted";
       this.#hideCode.disabled = !hideable || this.#busy;
       if (!hideable) this.#hideCode.checked = false;
+      // 置いてある作品を選び直したら、前の置き方 (コードを隠したか) に合わせる。
+      const chosenId = chosen?.id ?? null;
+      if (hideable && chosenId !== this.#hideCodeFor) {
+        this.#hideCode.checked =
+          chosenId !== null && (target?.hiddenCode.includes(chosenId) ?? false);
+      }
+      this.#hideCodeFor = chosenId;
     }
 
     if (this.#busy) return;
@@ -471,6 +495,7 @@ export class StudioEntryDialog {
         control.disabled = control.dataset.wasDisabled === "1";
       }
     }
+    this.#cancel.disabled = busy;
     if (busy) {
       this.#proceed.disabled = true;
       this.#proceed.textContent = "送っています…";
@@ -507,6 +532,8 @@ export class StudioEntryDialog {
 
     this.#setBusy(true);
     this.#setError(null);
+    // 出せたら読み直す。読み直しの間にボタンを戻すと、二度押しで送り直せてしまう。
+    let done = false;
     try {
       // 出す前にライセンスを変える指定があれば、先に変える。断られたら出さない
       // (作者が「変えて出す」と決めたのに、変わらないまま出すことになるため)。
@@ -540,9 +567,10 @@ export class StudioEntryDialog {
         this.#setError(result.message);
         return;
       }
+      done = true;
       location.reload();
     } finally {
-      this.#setBusy(false);
+      if (!done) this.#setBusy(false);
     }
   }
 }

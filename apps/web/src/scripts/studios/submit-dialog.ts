@@ -114,7 +114,8 @@ function stateNote(studio: SubmitTargetStudio, target: SubmitTarget): string {
   const state = submitStateNote(studio.kind, target.state);
   if (state !== "") notes.push(state);
   if (target.draft) notes.push("準備中");
-  if (target.pastDeadline) {
+  // 締切後の印は出した作品にだけ付く (ピックには付かない — `loadStudioPage`)。
+  if (target.pastDeadline && studio.kind === "entry") {
     notes.push("締切を過ぎています (出すと締切後の印が付きます)");
   }
   return notes.join("・");

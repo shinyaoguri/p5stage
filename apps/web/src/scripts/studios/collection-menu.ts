@@ -62,7 +62,12 @@ export function startCollectionMenu(host: HTMLElement, studioId: string): void {
       makeMenuItem({
         label: "コレクションを編集",
         icon: "settings",
-        onClick: () => edit.showModal(),
+        // 閉じたときにフォーカスを開閉ボタンへ戻せるよう、先にボタンへ戻してから開く
+        // (項目は閉じたメニューの中に隠れるので、戻し先にならない)。
+        onClick: () => {
+          menu.closeAndFocus();
+          edit.showModal();
+        },
       })
     );
   }
@@ -71,7 +76,10 @@ export function startCollectionMenu(host: HTMLElement, studioId: string): void {
       makeMenuItem({
         label: "メンバーに見せる",
         icon: "visibility",
-        onClick: () => void revealCollection(studioId, collectionId, status),
+        onClick: () => {
+          menu.closeAndFocus();
+          void revealCollection(studioId, collectionId, status);
+        },
       })
     );
   }
@@ -88,7 +96,10 @@ export function startCollectionMenu(host: HTMLElement, studioId: string): void {
     makeMenuItem({
       label: "削除",
       icon: "trash",
-      onClick: () => void deleteCollection(studioId, collectionId, status),
+      onClick: () => {
+        menu.closeAndFocus();
+        void deleteCollection(studioId, collectionId, status);
+      },
     })
   );
   for (const item of items) menu.body.appendChild(item);

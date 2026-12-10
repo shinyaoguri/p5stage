@@ -439,6 +439,27 @@ function entriesUrl(studioId: string, collectionId: string): string {
   return `${collectionUrl(studioId, collectionId)}/entries`;
 }
 
+/** 締切の欄を、ページが描いた値 (`data-deadline` のミリ秒) からこのブラウザの時刻帯で埋める。 */
+function fillDeadline(form: HTMLFormElement): void {
+  const deadline = form.querySelector<HTMLInputElement>(
+    "input[name='deadline']"
+  );
+  const initial = deadline?.dataset.deadline;
+  if (deadline && initial !== undefined && initial !== "") {
+    deadline.value = deadlineToLocalValue(Number(initial));
+  }
+}
+
+/**
+ * コレクションのフォームを、ページが描いた値に戻す (ダイアログをやめたとき — #397)。
+ * 締切は `reset()` では空に戻るので埋め直し、前の失敗の文も消す。
+ */
+export function resetCollectionForm(form: HTMLFormElement): void {
+  form.reset();
+  fillDeadline(form);
+  setStatus(form, "", "info");
+}
+
 /**
  * コレクションの作成・編集のフォーム (`CollectionForm.astro`)。
  * `data-collection-id` があれば編集、無ければ作成。
@@ -450,13 +471,7 @@ export function startCollectionForm(
   form: HTMLFormElement,
   studioId: string
 ): void {
-  const deadline = form.querySelector<HTMLInputElement>(
-    "input[name='deadline']"
-  );
-  const initial = deadline?.dataset.deadline;
-  if (deadline && initial !== undefined && initial !== "") {
-    deadline.value = deadlineToLocalValue(Number(initial));
-  }
+  fillDeadline(form);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();

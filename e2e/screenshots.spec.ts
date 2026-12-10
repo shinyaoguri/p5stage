@@ -327,12 +327,12 @@ const SHOTS = [
       "スタジオページ (主催 — 招待 URL・主催とメンバー・コレクションと出された作品。締切後に出した作品に「締切後」、主催が置いた作品に「主催のピック」の印 #207 / #282)",
   },
   {
-    file: "87-studio-collection-menu.png",
+    file: "88-studio-collection-menu.png",
     caption:
       "スタジオページのコレクション (主催 — 見出しに「ピックを置く」と「…」メニュー。編集・進み具合・削除などはメニューの中 #397)",
   },
   {
-    file: "88-studio-order.png",
+    file: "89-studio-order.png",
     caption:
       "スタジオの設定の「コレクションの並び」(上へ / 下へで入れ替えてから「並びを保存」で 1 回で送る #397)",
   },
@@ -1101,18 +1101,22 @@ test.describe("画面の証跡 @shots", () => {
     ).toBeVisible();
     await settle(page);
     await firstRound.screenshot({
-      path: `${OUT}/87-studio-collection-menu.png`,
+      path: `${OUT}/88-studio-collection-menu.png`,
     });
     await page.keyboard.press("Escape");
 
     // 並べ替えは設定ページで、入れ替えてから 1 回で保存する (#397)。
     await page.goto(`${studioUrl}/settings`);
+    await formsReady(page);
     const order = page.locator("#studio-order");
     await order
       .getByRole("button", { name: "「第 1 回 円を描く」を下へ" })
       .click();
+    await expect(
+      order.getByRole("button", { name: "並びを保存" })
+    ).toBeEnabled();
     await settle(page);
-    await order.screenshot({ path: `${OUT}/88-studio-order.png` });
+    await order.screenshot({ path: `${OUT}/89-studio-order.png` });
     await page.goto(studioUrl);
 
     // 作成者が見る名簿。メンバーの行に「主催にする」が出る (#271)。
