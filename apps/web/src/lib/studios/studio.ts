@@ -144,6 +144,11 @@ export interface StudioCollection {
    * (出すときに確かめる。出した後に限定公開へ戻しても行は残す)。主催のピックは縛らない。
    */
   readonly publicOnly: boolean;
+  /**
+   * 結果を発表した時刻 (#533 / ADR 0093)。null は未発表で、出された作品の印は主催にしか
+   * 見えない。発表は受付の終わりや「メンバーに見せる」と別の操作。複製では写さない。
+   */
+  readonly resultsPublishedAt: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -167,6 +172,16 @@ export interface CollectionInput {
   readonly entryLimit: number | null;
   /** 公開作品だけを受け付けるか (#532)。 */
   readonly publicOnly: boolean;
+}
+
+/**
+ * 主催が出された作品に付ける受賞などの印 (#533 / ADR 0093)。`label` は 1〜20 文字の自由な
+ * 文字列 (「最優秀賞」「入選」など)、`rank` は並び順 (1〜99、小さいほど先)。同じ印を
+ * 複数の作品に付けてよい。
+ */
+export interface EntryAward {
+  readonly label: string;
+  readonly rank: number;
 }
 
 export interface StudioEntry {

@@ -26,10 +26,12 @@ import {
   canViewStudio,
   isAfterDeadline,
   isEntryShown,
+  awardsShown,
   visibleCollections,
   type HostChange,
   memberNamesVisible,
 } from "./access";
+import { orderByAward } from "./award";
 import { duplicateCollections, duplicateOffset } from "./duplicate";
 import { generateInviteToken, generateStudioId } from "./id";
 import { LINEAGE_LIMIT, LINEAGE_MAX_DEPTH, type LineageItem } from "./lineage";
@@ -38,6 +40,7 @@ import type { SubmitTargetRow } from "./submit-target";
 import { templateRejection, type TemplateRejection } from "./template";
 import type {
   CollectionInput,
+  EntryAward,
   EntryKind,
   Studio,
   StudioCollection,
@@ -80,6 +83,7 @@ interface CollectionRow {
   readonly close_at_deadline: number;
   readonly entry_limit: number | null;
   readonly public_only: number;
+  readonly results_published_at: number | null;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -101,6 +105,8 @@ interface EntryRow extends SketchWithOwnerRow {
   readonly entry_kind: string;
   readonly entry_exposed: number;
   readonly entry_hide_code: number;
+  readonly entry_award: string | null;
+  readonly entry_award_rank: number | null;
 }
 
 /** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
@@ -108,7 +114,7 @@ const STUDIO_COLUMNS =
   "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.default_license, st.name_hint, st.gist_clone, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
-  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, created_at, updated_at";
+  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, results_published_at, created_at, updated_at";
 
 /**
  * 「? の利用者が ? のスタジオの主催である」。bind は (studioId, userId) の順。
@@ -177,6 +183,7 @@ function toCollection(row: CollectionRow): StudioCollection {
     closeAtDeadline: row.close_at_deadline === 1,
     entryLimit: row.entry_limit,
     publicOnly: row.public_only === 1,
+    resultsPublishedAt: row.results_published_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -1125,6 +1132,93 @@ export async function revealCollection(
 }
 
 /**
+ * 結果を発表する (#533 / ADR 0093 の決定 3)。主催でない・コレクションが無い・発表済みなら
+ * 何も起きず false。**同じ UPDATE で `hosts_only` も外す** — 結果を出すのに作品が伏せたままでは
+ * 意味が無い。締切や受付の終わりでは自動で発表しない。
+ */
+export async function publishResults(
+  db: D1Database,
+  studioId: string,
+  collectionId: string,
+  hostId: number,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studio_collections
+          SET results_published_at = ?, hosts_only = 0, updated_at = ?
+        WHERE id = ? AND studio_id = ? AND results_published_at IS NULL
+          AND ${IS_HOST}`
+    )
+    .bind(now, now, collectionId, studioId, studioId, hostId)
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/**
+ * 結果を伏せる (押し間違いを戻す — #533)。主催でない・コレクションが無い・未発表なら false。
+ * 主催だけ (`hosts_only`) には戻さない (コレクションの編集で付け直せる)。
+ */
+export async function unpublishResults(
+  db: D1Database,
+  studioId: string,
+  collectionId: string,
+  hostId: number,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studio_collections
+          SET results_published_at = NULL, updated_at = ?
+        WHERE id = ? AND studio_id = ? AND results_published_at IS NOT NULL
+          AND ${IS_HOST}`
+    )
+    .bind(now, collectionId, studioId, studioId, hostId)
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/**
+ * 出された作品に印を付ける・外す (#533 / ADR 0093)。`award` が null なら外す。
+ *
+ * 付けられるのは主催が、メンバーの出した行 (`kind = 'entry'`) にだけ (`canAward`) — UPDATE の
+ * 条件に入れる (ピックは表の CHECK でも断る)。主催でない・行が無い・ピックは、どれも false。
+ * アーカイブの後も付けられる (審査がアーカイブの後になることがある)。
+ */
+export async function setEntryAward(
+  db: D1Database,
+  studioId: string,
+  collectionId: string,
+  sketchId: string,
+  hostId: number,
+  award: EntryAward | null
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studio_entries SET award = ?, award_rank = ?
+        WHERE collection_id = ? AND sketch_id = ? AND kind = 'entry'
+          AND EXISTS (
+            SELECT 1 FROM studio_collections c
+             WHERE c.id = studio_entries.collection_id AND c.studio_id = ?)
+          AND ${IS_HOST}`
+    )
+    .bind(
+      award?.label ?? null,
+      award?.rank ?? null,
+      collectionId,
+      sketchId,
+      studioId,
+      studioId,
+      hostId
+    )
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/**
  * 並べ替える。`orderedIds` の順に position を 0 から振り直す。主催でなければ false。
  *
  * そのスタジオのコレクションでない ID は何も動かさない (`studio_id` を条件に含める)。
@@ -1424,6 +1518,11 @@ export interface StudioPageEntry {
   readonly sketch: SketchWithOwner;
   /** 締切の後に出されたか (`isAfterDeadline`)。pick には付けない。 */
   readonly afterDeadline: boolean;
+  /**
+   * 主催が付けた印 (#533 / ADR 0093)。**見せない人には null** — 結果を発表するまでは
+   * 主催にだけ返す (`awardsShown`)。
+   */
+  readonly award: EntryAward | null;
 }
 
 /** スタジオのページに出す雛形 (#276 / ADR 0060)。 */
@@ -1567,7 +1666,9 @@ export async function loadStudioPage(
                 e.added_revision AS entry_added_revision,
                 e.kind AS entry_kind,
                 e.exposed AS entry_exposed,
-                e.hide_code AS entry_hide_code
+                e.hide_code AS entry_hide_code,
+                e.award AS entry_award,
+                e.award_rank AS entry_award_rank
            FROM studio_entries e
            JOIN studio_collections c ON c.id = e.collection_id
            JOIN sketches s ON s.id = e.sketch_id
@@ -1602,6 +1703,10 @@ export async function loadStudioPage(
   );
   const deadlines = new Map(visible.map((c) => [c.id, c.deadlineAt]));
   const hostsOnly = new Map(visible.map((c) => [c.id, c.hostsOnly]));
+  // 印を見せるコレクション (#533)。見せない人には印を null にして返し、並びも変えない。
+  const showAwards = new Map(
+    visible.map((c) => [c.id, awardsShown(role, c.resultsPublishedAt)])
+  );
 
   for (const row of (entries?.results ?? []) as EntryRow[]) {
     // 見えないコレクションに出された作品はここで落とす (Map にキーが無い)。
@@ -1645,7 +1750,17 @@ export async function loadStudioPage(
           row.entry_added_at,
           deadlines.get(row.entry_collection_id) ?? null
         ),
+      award:
+        showAwards.get(row.entry_collection_id) === true &&
+        row.entry_award !== null &&
+        row.entry_award_rank !== null
+          ? { label: row.entry_award, rank: row.entry_award_rank }
+          : null,
     });
+  }
+  // 印の順に先頭へ。印を見せない人のリストは印がどれも null なので、並びは変わらない。
+  for (const [collectionId, list] of byCollection) {
+    byCollection.set(collectionId, orderByAward(list));
   }
 
   const roster = ((members?.results ?? []) as MemberRow[]).map(toMember);

@@ -11,6 +11,8 @@
  * - `data-collection-title` 支援技術へ渡すメニューの名前に使う
  * - `data-progress-url` / `data-lineage-url` (雛形があるときだけ) 主催だけのページ
  * - `data-hosts-only` 主催だけのコレクションなら「メンバーに見せる」を出す
+ * - `data-results` 結果の発表 (#533 / ADR 0093)。`unpublished` (印があって未発表) なら
+ *   「結果を発表する」、`published` なら「結果を伏せる」を出す。印が無ければ付けない
  *
  * 編集はコレクションの中に描いた `<dialog data-collection-edit>` を開く。
  */
@@ -18,7 +20,11 @@
 import { DropdownMenu, makeMenuItem, makeMenuSeparator } from "../ui/menu";
 import type { IconName } from "../ui/toolbar-button";
 
-import { deleteCollection, revealCollection } from "./studio-forms";
+import {
+  deleteCollection,
+  revealCollection,
+  setResultsPublished,
+} from "./studio-forms";
 
 /** メニューの項目のうち、ページを移るもの。同じタブで開く (主催の作業の続き)。 */
 function menuLink(
@@ -79,6 +85,20 @@ export function startCollectionMenu(host: HTMLElement, studioId: string): void {
         onClick: () => {
           menu.closeAndFocus();
           void revealCollection(studioId, collectionId, status);
+        },
+      })
+    );
+  }
+  const results = host.dataset.results;
+  if (results === "unpublished" || results === "published") {
+    const publish = results === "unpublished";
+    items.push(
+      makeMenuItem({
+        label: publish ? "結果を発表する" : "結果を伏せる",
+        icon: publish ? "broadcast" : "visibility",
+        onClick: () => {
+          menu.closeAndFocus();
+          void setResultsPublished(studioId, collectionId, publish, status);
         },
       })
     );
