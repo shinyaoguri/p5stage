@@ -35,3 +35,9 @@ Pages + Workers と書いていた。Phase 0 で実際に構成するにあた�
   Phase 2 で移植する GitHub OAuth のコールバックは Astro の API ルートとして書き直す
 - Astro アダプタが用意するサーバエントリポイントを使うため、Durable Objects を
   エクスポートする段階で自前の `src/worker.ts` に差し替える必要がある
+
+## 追記 (2026-12-10): web の PR は版を上げない (ADR 0088)
+
+決定の「PR は `wrangler versions upload`」のうち、**web (`p5stage-web`) は ADR 0088 で覆した。**
+PR では `wrangler deploy --dry-run` でまとめられるかだけを確かめ、版を作らない (#347)。
+preview (`p5stage-preview`) の PR はこれまでどおり `versions upload`。
