@@ -69,7 +69,10 @@ const year = new Date().getFullYear();
           </li>
         )}
         <li>
-          <a href={STATUS_PAGE_URL}>稼働状況</a>
+          {/* 障害を確かめに行く別サイト。今のページ (書きかけの作品など) を捨てさせない (#502)。 */}
+          <a href={STATUS_PAGE_URL} target="_blank" rel="noopener noreferrer">
+            稼働状況
+          </a>
         </li>
         <li>
           <a href={SOURCE_CODE_URL}>ソースコード</a>
