@@ -1,7 +1,7 @@
 /**
  * ファイル名から MIME を決める。
  *
- * スケッチのファイルは blob URL として配るため、型が合っていないと
+ * スケッチのファイルは Service Worker か blob URL から配るため (ADR 0096)、型が合っていないと
  * `<link rel="stylesheet">` や `<script src>` がブラウザに拒否される。
  */
 

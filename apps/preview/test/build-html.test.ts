@@ -112,6 +112,29 @@ describe("buildSketchHtml", () => {
     );
   });
 
+  it("基準 URL を指定すると、<head> の先頭・ブリッジより前に <base> を置く (ADR 0096)", () => {
+    const html = buildSketchHtml(
+      {
+        "index.html":
+          '<html><head><script src="sketch.js"></script></head></html>',
+        "sketch.js": "",
+      },
+      { ...options, baseHref: "https://preview.example/runner/files/r/3/" }
+    );
+
+    const base = '<base href="https://preview.example/runner/files/r/3/" />';
+    expect(html).toContain(`<head>${base}`);
+    expect(html.indexOf(base)).toBeLessThan(html.indexOf("<!--bridge-->"));
+  });
+
+  it("基準 URL が無ければ <base> を置かない", () => {
+    const html = buildSketchHtml(
+      { "index.html": "<html><head></head></html>" },
+      { ...options, baseHref: null }
+    );
+    expect(html).not.toContain("<base");
+  });
+
   it("実行の起点が無ければ組み立てない", () => {
     expect(() => buildSketchHtml({ "sketch.js": "" }, options)).toThrow(
       MissingEntryFileError
