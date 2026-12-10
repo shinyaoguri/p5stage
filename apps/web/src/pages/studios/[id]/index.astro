@@ -38,6 +38,7 @@ import {
   canManageStudio,
   canWithdraw,
   isAfterDeadline,
+  receivingState,
   memberLabel,
   memberNamesVisible,
   isCodeHidden,
@@ -412,6 +413,9 @@ const memberGroups = [
               const collection = entry.collection;
               const overdue =
                 collection.deadlineAt !== null && now > collection.deadlineAt;
+              // 受付の時期 (#530)。メンバーは受付中にだけ出せる (主催のピックは縛らない)。
+              const receiving = receivingState(collection, now);
+              const memberShut = role === "member" && receiving !== "open";
               return (
                 <li
                   class="collection"
@@ -431,12 +435,21 @@ const memberGroups = [
                           主催だけが見ています
                         </span>
                       )}
-                      {overdue ? (
+                      {receiving === "closed" ? (
+                        <span class="chip chip-scope" data-deadline-chip>
+                          受付を終えました
+                        </span>
+                      ) : receiving === "before_open" && !archived ? (
+                        <span class="chip chip-scope" data-deadline-chip>
+                          受付前
+                        </span>
+                      ) : overdue ? (
                         <span class="chip chip-scope" data-deadline-chip>
                           締切を過ぎました
                         </span>
                       ) : (
-                        collection.deadlineAt !== null &&
+                        (collection.deadlineAt !== null ||
+                          collection.opensAt !== null) &&
                         !archived &&
                         !collection.draft && (
                           <span class="chip chip-now" data-deadline-chip>
@@ -445,9 +458,9 @@ const memberGroups = [
                         )
                       )}
                     </div>
-                    {(canSubmit || manage) && (
+                    {((canSubmit && !memberShut) || manage) && (
                       <div class="collection-actions">
-                        {canSubmit && (
+                        {canSubmit && !memberShut && (
                           <button
                             class="button button-primary button-dense"
                             type="button"
@@ -514,14 +527,27 @@ const memberGroups = [
                       出した作品は主催だけが見ます。見えているのはあなたが出した作品だけです。
                     </p>
                   )}
+                  {collection.opensAt !== null && (
+                    <p class="collection-deadline" data-opens-line>
+                      受付開始 <LocalTime value={collection.opensAt} />
+                    </p>
+                  )}
                   {collection.deadlineAt !== null && (
                     <p class="collection-deadline" data-deadline-line>
                       締切 <LocalTime value={collection.deadlineAt} />
-                      {overdue && (
+                      {collection.closeAtDeadline ? (
                         <span class="overdue">
-                          —
-                          過ぎています。これから出す作品には締切後の印が付きます
+                          {overdue
+                            ? "— 締切で受付を終えました"
+                            : "— 締切で受付を終えます"}
                         </span>
+                      ) : (
+                        overdue && (
+                          <span class="overdue">
+                            —
+                            過ぎています。これから出す作品には締切後の印が付きます
+                          </span>
+                        )
                       )}
                     </p>
                   )}
@@ -662,7 +688,8 @@ const memberGroups = [
                                   role,
                                   viewerId,
                                   studio.archivedAt,
-                                  added.addedBy
+                                  added.addedBy,
+                                  receiving
                                 ) && (
                                   <button
                                     class="button button-dense entry-withdraw"

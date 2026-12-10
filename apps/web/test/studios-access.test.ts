@@ -26,6 +26,7 @@ import {
   isEntryShown,
   isEntryVisible,
   isWidening,
+  receivingState,
   visibleCollections,
 } from "../src/lib/studios/access";
 
@@ -33,7 +34,11 @@ const HOST = 1;
 const MEMBER = 2;
 const OTHER_MEMBER = 3;
 
-const open = { studioArchivedAt: null, collectionDraft: false };
+const open = {
+  studioArchivedAt: null,
+  collectionDraft: false,
+  receiving: "open",
+} as const;
 const ownWork = { ownerId: MEMBER, currentRevision: "abc" };
 
 describe("canViewStudio", () => {
@@ -204,22 +209,92 @@ describe("canAddEntry", () => {
       })
     ).toMatchObject({ allowed: false, reason: "not_saved" });
   });
+
+  it("受付前・締切で受付を終えたコレクションにはメンバーは出せない (#530)", () => {
+    expect(
+      canAddEntry(
+        "member",
+        MEMBER,
+        { ...open, receiving: "before_open" },
+        ownWork
+      )
+    ).toMatchObject({ allowed: false, reason: "not_open" });
+    expect(
+      canAddEntry("member", MEMBER, { ...open, receiving: "closed" }, ownWork)
+    ).toMatchObject({ allowed: false, reason: "closed" });
+  });
+
+  it("主催のピックは受付の期間に縛られない (#530)", () => {
+    for (const receiving of ["before_open", "closed"] as const) {
+      expect(
+        canAddEntry("host", HOST, { ...open, receiving }, ownWork)
+      ).toEqual({ allowed: true, kind: "pick" });
+    }
+  });
 });
 
 describe("canWithdraw", () => {
   it("メンバーは自分が出したものだけ取り下げられる", () => {
-    expect(canWithdraw("member", MEMBER, null, MEMBER)).toBe(true);
-    expect(canWithdraw("member", MEMBER, null, OTHER_MEMBER)).toBe(false);
+    expect(canWithdraw("member", MEMBER, null, MEMBER, "open")).toBe(true);
+    expect(canWithdraw("member", MEMBER, null, OTHER_MEMBER, "open")).toBe(
+      false
+    );
   });
 
   it("主催は誰のものでも外せる", () => {
-    expect(canWithdraw("host", HOST, null, MEMBER)).toBe(true);
+    expect(canWithdraw("host", HOST, null, MEMBER, "open")).toBe(true);
   });
 
   it("非所属者と受付を閉じたスタジオでは外せない", () => {
-    expect(canWithdraw(null, MEMBER, null, MEMBER)).toBe(false);
-    expect(canWithdraw("host", HOST, 100, MEMBER)).toBe(false);
-    expect(canWithdraw("member", MEMBER, 100, MEMBER)).toBe(false);
+    expect(canWithdraw(null, MEMBER, null, MEMBER, "open")).toBe(false);
+    expect(canWithdraw("host", HOST, 100, MEMBER, "open")).toBe(false);
+    expect(canWithdraw("member", MEMBER, 100, MEMBER, "open")).toBe(false);
+  });
+
+  it("締切で受付を終えたコレクションでは、メンバーは取り下げられないが主催は外せる (#530)", () => {
+    expect(canWithdraw("member", MEMBER, null, MEMBER, "closed")).toBe(false);
+    expect(canWithdraw("host", HOST, null, MEMBER, "closed")).toBe(true);
+  });
+
+  it("受付前のコレクションでは取り下げられる (受付の開始を後から先へ動かした場合)", () => {
+    expect(canWithdraw("member", MEMBER, null, MEMBER, "before_open")).toBe(
+      true
+    );
+  });
+});
+
+describe("receivingState (#530)", () => {
+  const window = { opensAt: 1000, deadlineAt: 2000, closeAtDeadline: true };
+
+  it("開始の前は受付前、開始ちょうどからは受付中", () => {
+    expect(receivingState(window, 999)).toBe("before_open");
+    expect(receivingState(window, 1000)).toBe("open");
+  });
+
+  it("締切ちょうどは受付中 (間に合った扱い)、過ぎたら受付を終える", () => {
+    expect(receivingState(window, 2000)).toBe("open");
+    expect(receivingState(window, 2001)).toBe("closed");
+  });
+
+  it("締切で止めない (既定) なら、締切を過ぎても受付中", () => {
+    expect(receivingState({ ...window, closeAtDeadline: false }, 2001)).toBe(
+      "open"
+    );
+  });
+
+  it("開始も締切も無ければいつでも受付中", () => {
+    const always = { opensAt: null, deadlineAt: null, closeAtDeadline: false };
+    expect(receivingState(always, 0)).toBe("open");
+    expect(receivingState(always, Number.MAX_SAFE_INTEGER)).toBe("open");
+  });
+
+  it("締切が無ければ、止める指定があっても止まらない", () => {
+    expect(
+      receivingState(
+        { opensAt: null, deadlineAt: null, closeAtDeadline: true },
+        5
+      )
+    ).toBe("open");
   });
 });
 

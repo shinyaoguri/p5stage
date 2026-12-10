@@ -3,8 +3,8 @@
  * コレクションの作成・編集のフォーム (#207 / #282)。スタジオページの主催向けで、
  * 見出しの「…」メニューと「コレクションを足す」から開くダイアログの中に置く (#397)。
  *
- * 締切の入力欄 (`datetime-local`) は時刻帯を持たないので、値はブラウザが埋めて
- * ブラウザが読む (`lib/studios/deadline.ts`)。ここでは締切のミリ秒を
+ * 締切と受付の開始 (#530) の入力欄 (`datetime-local`) は時刻帯を持たないので、値は
+ * ブラウザが埋めてブラウザが読む (`lib/studios/deadline.ts`)。ここでは日時のミリ秒を
  * `data-deadline` に置くだけ。送るのは `scripts/studios/studio-forms.ts`。
  */
 import type { StudioCollection } from "../lib/studios/studio";
@@ -53,13 +53,33 @@ const { collection, templateUrl, cancelable = false } = Astro.props;
   </label>
   <MarkdownHint />
   <label>
-    <span>締切 (任意 — 過ぎても作品は出せ、締切後の印が付きます)</span>
+    <span>受付の開始 (任意 — それまではメンバーが作品を出せません)</span>
+    <input
+      class="field"
+      name="opens"
+      type="datetime-local"
+      data-deadline={collection?.opensAt ?? undefined}
+    />
+  </label>
+  <label>
+    <span>締切 (任意 — 既定では過ぎても作品は出せ、締切後の印が付きます)</span>
     <input
       class="field"
       name="deadline"
       type="datetime-local"
       data-deadline={collection?.deadlineAt ?? undefined}
     />
+  </label>
+  <label class="studio-checkbox">
+    <input
+      name="closeAtDeadline"
+      type="checkbox"
+      checked={collection?.closeAtDeadline ?? false}
+    />
+    <span>
+      締切で受付を止める
+      (締切の後はメンバーが出す・出し直す・取り下げるのを断ります)
+    </span>
   </label>
   <label>
     <span>

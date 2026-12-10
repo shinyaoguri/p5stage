@@ -13,6 +13,8 @@
  *   (存在を漏らさない — ADR 0035 の決定 3)
  * - 作品が無い・保存前・他人の作品をメンバーが出す → 400 / 403 で理由を言う
  * - 受付を閉じたスタジオ・既に別の種類 (ピック / 出した作品) で置かれている → 409
+ * - メンバーが受付の開始より前 (`not_open`)・締切で受付を止めたコレクションの締切後
+ *   (`closed`) に出す・出し直す → 409 (#530 / ADR 0089)
  * - 主催が Gist をまとめて取得できるスタジオに、告知を見せていない画面から出す → 409
  *   (`gistCloneNotice` — #446 / ADR 0087)
  */
@@ -33,6 +35,7 @@ import {
   canHideCode,
   entryExposure,
   isAfterDeadline,
+  receivingState,
 } from "../../../../../../../lib/studios/access";
 import { isStudioId } from "../../../../../../../lib/studios/id";
 import {
@@ -96,12 +99,14 @@ export const POST: APIRoute = async ({ request, url, params }) => {
     return jsonError(400, "sketch_not_found", "作品が見つかりません");
   }
 
+  const now = Date.now();
   const decision = canAddEntry(
     context.role,
     userId,
     {
       studioArchivedAt: context.studioArchivedAt,
       collectionDraft: context.collectionDraft,
+      receiving: receivingState(context, now),
     },
     { ownerId: sketch.ownerId, currentRevision: sketch.currentRevision }
   );
@@ -115,6 +120,18 @@ export const POST: APIRoute = async ({ request, url, params }) => {
           409,
           "archived",
           "受付を閉じたスタジオには作品を出せません"
+        );
+      case "not_open":
+        return jsonError(
+          409,
+          "not_open",
+          "このコレクションはまだ受付を始めていません"
+        );
+      case "closed":
+        return jsonError(
+          409,
+          "closed",
+          "このコレクションは締切で受付を終えました"
         );
       case "not_owner":
         return jsonError(403, "not_owner", "自分の作品だけを出せます");
@@ -148,7 +165,6 @@ export const POST: APIRoute = async ({ request, url, params }) => {
     );
   }
 
-  const now = Date.now();
   // canAddEntry が通した作品は保存済み (版がある)。
   const revision = sketch.currentRevision ?? "";
   const written = await upsertEntry(

@@ -346,7 +346,7 @@ describe("deleteStudio", () => {
           200
         )
       ).toBe(false);
-      expect(await deleteEntry(db, COLLECTION, SKETCH, MEMBER)).toBe(false);
+      expect(await deleteEntry(db, COLLECTION, SKETCH, MEMBER, 0)).toBe(false);
     });
 
     it("主催の操作も、メンバーを外す・戻すも効かない", async () => {

@@ -155,7 +155,7 @@ test.describe("次の回のための複製", () => {
     await openSettings(page, id);
     const panel = page.locator("#studio-duplicate");
     await expect(panel.locator("[data-deadline-shift]")).toContainText(
-      "締切はそのまま引き継ぎます"
+      "締切と受付の開始はそのまま引き継ぎます"
     );
     await expect(panel.getByLabel("タイトル")).toHaveValue(sourceTitle);
     await panel.getByLabel("タイトル").fill(`${sourceTitle} (後期)`);
