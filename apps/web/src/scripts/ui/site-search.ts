@@ -267,8 +267,8 @@ export class SiteSearch {
 }
 
 /**
- * 検索結果のページで引いた語も最近の検索に入れる。結果ページや `/explore` の
- * 本文の入力欄から送った語もここを通るので、送った入口を問わず残る。
+ * 検索結果のページで引いた語も最近の検索に入れる。結果ページの本文の入力欄から
+ * 送った語もここを通るので、送った入口を問わず残る。
  */
 export function rememberCurrentSearch(url: URL): void {
   if (url.pathname !== "/search") return;

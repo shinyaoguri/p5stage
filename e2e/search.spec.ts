@@ -104,9 +104,22 @@ test.describe("検索結果の選定", () => {
 });
 
 test.describe("検索への動線", () => {
-  test("フィードの入力欄から検索できる", async ({ page }) => {
-    // 入力欄は作品を探す画面の本文に置く (ヘッダーは虫眼鏡だけ — #389)。
+  test("フィードの本文には検索欄を置かず、入口はヘッダーの検索だけ", async ({
+    page,
+  }) => {
+    // ヘッダーの検索と同じ役が並ぶので、フィードの本文の検索欄は外した (#486)。
     await page.goto("/explore");
+
+    await expect(page.getByRole("main").getByRole("search")).toHaveCount(0);
+    await expect(page.getByRole("searchbox")).toHaveCount(0);
+    await expect(
+      page.getByRole("banner").getByRole("link", { name: "作品を検索" })
+    ).toBeVisible();
+  });
+
+  test("検索ページの入力欄から引き直せる", async ({ page }) => {
+    // 本文の入力欄は検索ページにだけ残す (打った語を見せて直す場所)。
+    await page.goto("/search?q=" + encodeURIComponent("存在しない語句"));
 
     await page.getByRole("searchbox").fill("公開スケッチ");
     await page.getByRole("button", { name: "検索" }).click();

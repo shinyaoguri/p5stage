@@ -18,15 +18,15 @@
  * 並びの下には、よく使われているタグのチップの行を置く (U-4)。押すとタグ別の一覧へ
  * 進む (`TagChips.astro`)。
  *
- * 見出しの横には検索欄を置く (#389)。ヘッダーの検索は押してから開く入口だけにしたので (#396)、
- * 作品を探しに来たこの画面で、言葉からも引けるようにしておく。
+ * 言葉で探す入口はサイト共通ヘッダーの検索 1 つにする (#486)。かつては見出しの横にも
+ * 検索欄を置いていたが (#389)、ヘッダーの検索がどの画面からでもその場で開けるようになって
+ * (#396) 同じ役が 2 つ並んだので外した。
  *
  * ログイン無しで作品を発見できることが Phase 5 の完了条件の入口。一覧は D1 だけで
  * 引き、中身 (R2) には触れない — カードに要るのはメタデータとサムネイルの URL だけ。
  */
 import { env } from "cloudflare:workers";
 
-import SearchForm from "../components/SearchForm.astro";
 import SketchGrid from "../components/SketchGrid.astro";
 import TagChips from "../components/TagChips.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
@@ -159,12 +159,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 >
   <main>
     <section class="latest" aria-labelledby="latest-heading">
-      <div class="heading-row">
-        <h1 id="latest-heading">{text.heading}</h1>
-        <div class="search-box">
-          <SearchForm />
-        </div>
-      </div>
+      <h1 id="latest-heading">{text.heading}</h1>
       <nav class="sorts" aria-label="並び">
         {sorts.map((entry) => (
           <a
@@ -207,24 +202,9 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     padding: 1.5rem var(--page-gutter) 4rem;
   }
 
-  /* 見出しと検索欄を 1 行に。狭い幅では検索欄が見出しの下へ回る。 */
-  .heading-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem 1.5rem;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 0.75rem;
-  }
-
   h1 {
-    margin: 0;
+    margin: 0 0 0.75rem;
     font-size: 1.25rem;
-  }
-
-  .search-box {
-    flex: 0 1 22rem;
-    min-width: min(100%, 16rem);
   }
 
   .sorts {
