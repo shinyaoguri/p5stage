@@ -371,7 +371,7 @@ test.describe("アカウントメニュー", () => {
     await expect(page.locator("#account-menu")).toBeVisible();
 
     // スケッチの領域 (メニューの外) を押す。実行面は帯の下にも敷かれているので
-    // (ADR 0096)、帯にもエディタにも掛からない左の縁を押す。
+    // (ADR 0097)、帯にもエディタにも掛からない左の縁を押す。
     await page.locator("#stage").click({ position: { x: 10, y: 400 } });
 
     await expect(page.locator("#account-menu")).toBeHidden();

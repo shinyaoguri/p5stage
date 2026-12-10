@@ -89,7 +89,7 @@ const SHOTS = [
   {
     file: "editor-bar-quiet.png",
     caption:
-      "書いている間の上端の帯 — エディタに打つと帯の地が透け、中身だけが薄く残る (#622 / ADR 0096)。帯に乗せる・押す・キーボードで帯に入ると戻る",
+      "書いている間の上端の帯 — エディタに打つと帯の地が透け、中身だけが薄く残る (#622 / ADR 0097)。帯に乗せる・押す・キーボードで帯に入ると戻る",
   },
   {
     file: "editor-bar-quiet-motion.webp",
@@ -750,7 +750,7 @@ test.describe("画面の証跡 @shots", () => {
       clip: { x: 0, y: 0, width: 1280, height: 48 },
     });
 
-    // 書いている間は帯の地が透ける (#622 / ADR 0096 決定 2)。打った直後の画面全体。
+    // 書いている間は帯の地が透ける (#622 / ADR 0097 決定 2)。打った直後の画面全体。
     await page.locator("#editor .view-lines").click();
     await page.keyboard.press("End");
     await page.keyboard.type(" // e2e");
@@ -2286,7 +2286,7 @@ test.describe("画面の証跡 @shots", () => {
       const from = elapsed();
 
       // 出ている帯 → 打つと地が透ける → しばらく打ち続ける → 作品の上でポインタを
-      // 動かしても透けたまま → 帯に乗せると戻る (#622 / ADR 0096)。
+      // 動かしても透けたまま → 帯に乗せると戻る (#622 / ADR 0097)。
       await page.waitForTimeout(800);
       await page.keyboard.type(" // quiet while typing", { delay: 60 });
       await expect(bar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

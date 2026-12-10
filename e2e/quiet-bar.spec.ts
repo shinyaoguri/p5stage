@@ -1,5 +1,5 @@
 /**
- * 書いている間は上端の帯を透かす (#504 / ADR 0077 決定 2、#622 / ADR 0096 決定 2-3) の
+ * 書いている間は上端の帯を透かす (#504 / ADR 0077 決定 2、#622 / ADR 0097 決定 2-3) の
  * 回帰テスト。
  *
  * 打鍵の判定そのもの (どの打鍵で沈むか) は単体テスト (apps/web/test/quiet-bar.test.ts) が
@@ -21,7 +21,7 @@ async function expectQuiet(page: Page, quiet: boolean): Promise<void> {
     "data-bar-quiet",
     String(quiet)
   );
-  // 地は消え、中身だけが薄く残る (帯ごと薄くすると墨の地も残る — ADR 0096 決定 2)。
+  // 地は消え、中身だけが薄く残る (帯ごと薄くすると墨の地も残る — ADR 0097 決定 2)。
   await expect(page.locator(".editor-bar")).toHaveCSS(
     "background-color",
     quiet ? TRANSPARENT : INK
@@ -59,7 +59,7 @@ test.describe("書いている間の帯", () => {
     await typeInEditor(page);
     await expectQuiet(page, true);
 
-    // 実行面はウィンドウ全体に敷かれているので、ここは作品の上 (ADR 0096 決定 1)。
+    // 実行面はウィンドウ全体に敷かれているので、ここは作品の上 (ADR 0097 決定 1)。
     const viewport = page.viewportSize();
     if (viewport === null)
       throw new Error("ビューポートの大きさが分かりません");

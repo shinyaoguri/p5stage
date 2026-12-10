@@ -118,7 +118,7 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
     const barBox = await box(page, ".editor-bar");
     expect(barBox.y).toBe(0);
     expect(barBox.width).toBe(1280);
-    // 実行面はウィンドウ全体で、帯はその上に重なる (ADR 0096 決定 1)。エディタは帯の
+    // 実行面はウィンドウ全体で、帯はその上に重なる (ADR 0097 決定 1)。エディタは帯の
     // 下から始まる (コードの先頭行がボタンの下に潜らない)。
     const stage = await box(page, "#stage");
     expect(stage).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
