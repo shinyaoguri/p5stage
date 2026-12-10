@@ -1,10 +1,10 @@
 /**
- * 作品ページの表示モード (#321 / ADR 0052)。
+ * 作品ページの表示モード (#321 / ADR 0052 → #466 / ADR 0079)。
  *
- * 重ね・読む / 重ね・操作 / 分ける の 3 択。切り替えの部品はエディタの表示モード
- * (#312) と同じ `SegmentedSwitch` で、見た目も同じにする。
+ * 作品 / 重ね / 分ける の 3 択。切り替えの部品はエディタの表示モード (#312) と同じ
+ * `SegmentedSwitch` で、上端の帯に置く。
  *
- * - 既定は**重ね・操作**。SSR は既定で描き (共有キャッシュに載る HTML を閲覧者ごとに
+ * - 既定は**作品** (コードを出さない)。SSR は既定で描き (共有キャッシュに載る HTML を閲覧者ごとに
  *   変えない)、保存値か `?view=` の指定があるときだけ、ここで `data-view` を差し替える。
  *   配置は CSS だけで変わり、実行 iframe は付け替えない
  * - 決め方: URL の `?view=` (共有できる) → この端末で覚えた値 (`localStorage`) → 既定。
@@ -67,16 +67,16 @@ export function mountSketchViewMode(root: HTMLElement): void {
     value: initial,
     options: [
       {
-        value: "read",
-        id: "view-read",
-        icon: "code",
-        label: "コードを重ねて読む",
+        value: "work",
+        id: "view-work",
+        icon: "pointer",
+        label: "作品だけを見る",
       },
       {
-        value: "interact",
-        id: "view-interact",
-        icon: "pointer",
-        label: "スケッチを操作する (コードは重ねたまま)",
+        value: "overlay",
+        id: "view-overlay",
+        icon: "code",
+        label: "コードを作品に重ねて読む",
       },
       {
         value: "split",

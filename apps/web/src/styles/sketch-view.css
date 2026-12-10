@@ -1,89 +1,90 @@
-/* 作品ページのファイルタブとコード塊。JS が組み立てる DOM に届かせるため、
-   ページの <style> ではなくここに置く (file-tabs.css と同じ理由)。
-   Astro の scoped style は SSR が出した要素にしかスコープの属性を付けないので、
-   **同期で差し替えたコードだけ素の <pre> に戻る** (Phase 4-2)。 */
+/*
+ * 作品ページの実行面・コード・札 (#466 / ADR 0079)。JS が組み立てる DOM (タブ・差し替えた
+ * コード・シークバー・リアクション) に届かせるため、ページの <style> ではなくここに置く。
+ * Astro の scoped style は SSR が出した要素にしかスコープの属性を付けない。
+ *
+ * 作品は帯 (styles/sketch-bar.css) の下から画面いっぱいに描く。版・反応・状態は作品の上に
+ * 札で載せる。札の地は `--bg` (明暗に従う)、枠は `--rule` の 1px、角 0、影なし。
+ */
 
-.sketch-file {
-  margin: 0;
-  padding: 1rem;
-  overflow-x: auto;
-  border-radius: 0.5rem;
-  background: color-mix(in srgb, var(--fg) 6%, transparent);
-  font-size: 0.8125rem;
-  line-height: 1.6;
-  tab-size: 2;
-}
-
-.sketch-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin-bottom: 0.5rem;
-}
-
-.sketch-tab {
-  padding: 0.25rem 0.625rem;
-  border: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
-  border-radius: 0.25rem;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.8125rem;
-  cursor: pointer;
-}
-
-.sketch-tab:hover {
-  color: var(--fg);
-}
-
-.sketch-tab[aria-selected="true"] {
-  border-color: var(--accent);
-  color: var(--fg);
-}
-
-/* リアクションの置き場 (#206 / ADR 0039)。右下に固定し、届いたものは送るボタンの
-   上に積む。置き場そのものは押せる要素を持たない (中身の送るボタンだけが押せる) ので、
-   ページの下の方にあるコードや履歴のリンクを覆っても操作を遮らない。中身の見た目は
-   styles/reactions.css。 */
-.sketch-reactions {
+.sketch-page {
   position: fixed;
-  z-index: 30;
-  right: 1rem;
-  bottom: 1rem;
+  inset: 0;
+  overflow: hidden;
+  /* 作品が描き切らない領域の地。 */
+  background: var(--bg);
+}
+
+/* ---- 札 ---- */
+
+.sketch-card {
+  margin: 0;
+  padding: calc(var(--unit) / 2) var(--unit);
+  border: var(--stroke-rule) solid var(--rule);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: var(--text-meta);
+  line-height: 1.6;
+}
+
+.sketch-card a {
+  color: var(--accent);
+}
+
+/* 左上の札: 過去の版・凍結・中身が出せない理由。1 行に収め、はみ出しは省略する
+   (高さを決まった値にして、重ねたコードがその分だけ下がれるように)。全文は title。 */
+.sketch-states {
   display: flex;
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--sketch-top) + var(--unit));
+  left: var(--unit);
   flex-direction: column;
-  gap: 0.5rem;
-  align-items: flex-end;
+  gap: calc(var(--unit) / 2);
+  align-items: flex-start;
+  max-width: calc(100% - var(--unit) * 2);
   pointer-events: none;
 }
 
+.sketch-states .sketch-card {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.sketch-states .sketch-card[hidden] {
+  display: none;
+}
+
+/* 過去の版を見ている (ADR 0016)。最新へ戻るリンクは主色 (操作)。 */
+.sketch-past a {
+  margin-left: var(--unit);
+}
+
+/* ---- 実行面とコードの器 ---- */
+
 /*
- * 実行面とコードの器 (#321 / ADR 0052)。表示モードは `.sketch-page[data-view]`。
+ * 表示モードは `.sketch-page[data-view]` (ADR 0079)。
  *
- * - 属性なし・`interact` … 重ね・操作 (既定。SSR はこれで描く)
- * - `read` … 重ね・読む
- * - `split` … 分ける
+ * - 属性なし・`work` … 作品だけ (既定。SSR はこれで描く)
+ * - `overlay` … コードを影付きの文字で作品に重ねる。コードがスクロール・選択を受ける
+ * - `split` … コードと作品を並べる
  *
- * 重ねている間は、器が実行面の大きさ (16:10・画面の高さに収まる最大 — U-5) を持ち、
- * 実行面とコード欄を同じ箱に重ねる。コードの読みやすさはエディタの重ね表示と同じ
- * レシピ (白文字・黒の text-shadow・背景透明 — styles/editor-overlay.css)。
- * 実行面が無い作品 (`has-stage` なし) は、ここの規則に乗らずコードを流れのまま出す。
+ * 実行 iframe は付け替えない (付け替えるとスケッチが最初からやり直しになる — ADR 0052
+ * 決定 4)。`.sketch-stage` と `.sketch-code` は同じ器の子のまま、CSS だけで並べ替える。
+ * 実行面が無い作品 (`has-stage` なし) は、コードを帯の下に流れのまま出す。
  */
 
-.sketch-view.has-stage {
-  /* 切り替えのボタンの大きさ。エディタは editor-chrome.css が持つ値で、作品ページは
-     それを読まないのでここで持つ。 */
-  --toolbar-btn-size: 28px;
-  --toolbar-icon-size: 16px;
+.sketch-view {
+  position: absolute;
+  inset: var(--sketch-top) 0 0;
+  overflow: auto;
+}
 
-  position: relative;
-  aspect-ratio: 16 / 10;
-  /* 差し引く 8rem は共通ヘッダーと上下の余白。 */
-  width: min(100%, calc((100svh - 8rem) * 1.6));
-  margin: 0 auto;
+.sketch-view.has-stage {
   overflow: hidden;
-  border-radius: 0.5rem;
-  background: var(--ink);
 }
 
 .sketch-view.has-stage .sketch-stage {
@@ -91,20 +92,15 @@
   inset: 0;
 }
 
-.sketch-view.has-stage .sketch-code {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0.5rem 1rem 0.75rem;
-  color: color-mix(in srgb, var(--paper) 90%, transparent);
-  text-shadow: 0 0 3px var(--ink);
+.sketch-stage .preview-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
 }
 
-/* 見出しは読み上げにだけ残す (重ねているときも分けているときも、タブが代わりを務める)。 */
-.sketch-view.has-stage .sketch-code-heading {
+/* 見出しは読み上げにだけ残す (タブが代わりを務める)。 */
+.sketch-code-heading {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -113,152 +109,156 @@
   white-space: nowrap;
 }
 
-/* タブは右上の切り替えに被らないところで止める。 */
-.sketch-view.has-stage .sketch-tabs {
+.sketch-code {
+  display: flex;
+  flex-direction: column;
+  gap: var(--unit);
+  margin: 0;
+  padding: var(--unit);
+}
+
+.sketch-tabs {
+  display: flex;
   flex: 0 0 auto;
-  padding-right: calc(var(--toolbar-btn-size) * 3 + 1rem);
+  flex-wrap: wrap;
+  gap: calc(var(--unit) / 2);
 }
 
-.sketch-view.has-stage .sketch-tab {
-  border-color: color-mix(in srgb, var(--paper) 20%, transparent);
-  background: color-mix(in srgb, var(--ink) 35%, transparent);
-  color: color-mix(in srgb, var(--paper) 60%, transparent);
-  text-shadow: none;
+.sketch-tab {
+  padding: 0 var(--unit);
+  border: var(--stroke-rule) solid var(--rule);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-meta);
+  line-height: 1.8;
+  cursor: pointer;
 }
 
-.sketch-view.has-stage .sketch-tab:hover,
-.sketch-view.has-stage .sketch-tab[aria-selected="true"] {
-  color: var(--paper);
+.sketch-tab:hover {
+  color: var(--fg);
 }
 
-.sketch-view.has-stage .sketch-tab[aria-selected="true"] {
+/* 選択中は主色の線 (主色 = 選択中 — ADR 0067 決定 2)。 */
+.sketch-tab[aria-selected="true"] {
   border-color: var(--accent);
+  color: var(--fg);
 }
 
-/* 長いコードは枠の中でスクロールする (重ね・読む のとき)。 */
-.sketch-view.has-stage .sketch-file {
+.sketch-tab:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.sketch-file {
+  margin: 0;
+  overflow: auto;
+  font-size: var(--text-meta);
+  line-height: 1.6;
+  tab-size: 2;
+  /* 読み終えて端に着いても、ページまでは動かさない。 */
+  overscroll-behavior: contain;
+}
+
+/* 作品 (既定)。コードは出さない。差し替えは裏で続く (SketchView)。 */
+.sketch-page:not([data-view="overlay"], [data-view="split"])
+  .sketch-view.has-stage
+  .sketch-code {
+  display: none;
+}
+
+/*
+ * 重ね。エディタと同じく、地も枠も敷かず文字の影だけで作品に重ねる (ADR 0076)。
+ * 影の色は地 (`--bg`。明なら紙、暗なら墨) で、同じ影を 2 重にしてぼかしを広げずに
+ * 濃さを足す。作品に対するコントラストは保証しない (ADR 0076 決定 3)。読みにくい作品は
+ * 「分ける」に切り替えられる。
+ */
+.sketch-page[data-view="overlay"] .sketch-view.has-stage .sketch-code {
+  --sketch-code-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg);
+
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  /* 左上の札 (過去の版・凍結) の下から始める。札の高さは 1 行で決まっている。 */
+  padding-top: calc(var(--unit) + var(--sketch-states-height, 0px));
+  /* 左下のシークバーの札に最後の行が隠れないよう、下に余白を空ける。 */
+  padding-bottom: calc(var(--unit) + var(--sketch-scrub-height, 0px));
+  color: var(--fg);
+}
+
+.sketch-page[data-view="overlay"] .sketch-view.has-stage .sketch-file {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 0;
-  overflow: auto;
-  border-radius: 0;
-  background: transparent;
-  /* 読み終えて端に着いても、ページまでは動かさない (実行面がずれてスケッチを見失う)。 */
-  overscroll-behavior: contain;
-  transition: opacity 0.2s;
+  text-shadow: var(--sketch-code-shadow);
+}
+
+/* 札 1 枚の高さ (1 行 + 上下の余白と枠) と、札どうしの隙間。 */
+.sketch-page:has(.sketch-states > .sketch-card:not([hidden])) {
+  --sketch-states-height: calc(var(--text-meta) * 1.6 + var(--unit) * 2);
+}
+
+.sketch-page:has(
+  .sketch-states > .sketch-card:not([hidden]) ~ .sketch-card:not([hidden])
+) {
+  --sketch-states-height: calc(var(--text-meta) * 3.2 + var(--unit) * 4.5);
+}
+
+.sketch-page:has(#sketch-scrub:not([hidden])) {
+  --sketch-scrub-height: 4.5rem;
 }
 
 /*
- * 重ね・操作 (既定)。コードは素通しにして、マウスとキーをスケッチへ届ける。
- * エディタの操作モード (ADR 0031) と同じく、コードは薄く残す。タブだけは押せる。
- */
-.sketch-page:not([data-view="read"]) .sketch-view.has-stage .sketch-code {
-  pointer-events: none;
-}
-
-.sketch-page:not([data-view="read"]) .sketch-view.has-stage .sketch-tabs {
-  pointer-events: auto;
-}
-
-.sketch-page:not([data-view="read"]) .sketch-view.has-stage .sketch-file {
-  opacity: 0.3;
-}
-
-/* 表示モードの切り替え。どのモードでも器の右上 = 実行面の右上に置く。 */
-.sketch-view-mode {
-  position: absolute;
-  z-index: 2;
-  top: 0.5rem;
-  right: 0.5rem;
-}
-
-/* スケッチの上でも埋もれないよう、地を敷いて少し濃くする (エディタより目立たせる —
-   ここは書く人ではなく初めて見る人の画面)。 */
-.sketch-view-mode .segmented-switch {
-  --segmented-bg: color-mix(in srgb, var(--ink) 45%, transparent);
-}
-
-.sketch-view-mode .toolbar-btn {
-  color: color-mix(in srgb, var(--fg) 60%, transparent);
-}
-
-/*
- * 分ける。広い画面ではコードを左・実行面を右に並べる (エディタの分割と同じ向き)。
- * 実行面は 16:10 を保ち、コード欄は実行面と同じ高さで中だけスクロールする
- * (`contain: size` で、コードの長さが行の高さに効かない)。
+ * 分ける。広い画面ではコードを左・作品を右に並べる (エディタの分割と同じ向き)。狭い画面は
+ * 作品を上・コードを下に。コードは自分の欄の中だけでスクロールする。
  */
 .sketch-page[data-view="split"] .sketch-view.has-stage {
   display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-  aspect-ratio: auto;
-  width: 100%;
-  overflow: visible;
-  border-radius: 0;
-  background: none;
 }
 
 .sketch-page[data-view="split"] .sketch-view.has-stage .sketch-stage {
   position: relative;
   inset: auto;
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-  border-radius: 0.5rem;
-  background: var(--ink);
+  grid-row: 1;
+  border-bottom: var(--stroke-rule) solid var(--rule);
 }
 
 .sketch-page[data-view="split"] .sketch-view.has-stage .sketch-code {
-  position: relative;
-  inset: auto;
-  padding: 0;
-  color: inherit;
-  text-shadow: none;
-}
-
-.sketch-page[data-view="split"] .sketch-view.has-stage .sketch-tabs {
-  padding-right: 0;
-}
-
-.sketch-page[data-view="split"] .sketch-view.has-stage .sketch-tab {
-  border-color: color-mix(in srgb, var(--fg) 15%, transparent);
-  background: transparent;
-  color: var(--muted);
-}
-
-.sketch-page[data-view="split"] .sketch-view.has-stage .sketch-tab:hover,
-.sketch-page[data-view="split"]
-  .sketch-view.has-stage
-  .sketch-tab[aria-selected="true"] {
-  color: var(--fg);
+  grid-row: 2;
+  min-height: 0;
+  padding-bottom: calc(var(--unit) + var(--sketch-scrub-height, 0px));
 }
 
 .sketch-page[data-view="split"] .sketch-view.has-stage .sketch-file {
-  padding: 1rem;
-  border-radius: 0.5rem;
-  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 @media (width >= 48rem) {
   .sketch-page[data-view="split"] .sketch-view.has-stage {
+    grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 
   .sketch-page[data-view="split"] .sketch-view.has-stage .sketch-stage {
     grid-row: 1;
     grid-column: 2;
+    border-bottom: none;
+    border-left: var(--stroke-rule) solid var(--rule);
   }
 
   .sketch-page[data-view="split"] .sketch-view.has-stage .sketch-code {
     grid-row: 1;
     grid-column: 1;
-    contain: size;
+    padding-top: calc(var(--unit) + var(--sketch-states-height, 0px));
   }
 }
 
 /*
  * 差し替えたコード (#399 — 版の行き来と、作者の保存への追従)。短いフェードで
- * 「入れ替わった」ことだけ見せる。終わりの値は書かない — 重ね・操作の薄さ (0.3) など、
- * モードごとの値へそのまま戻る。
+ * 「入れ替わった」ことだけ見せる。
  */
 .sketch-file.is-swapped {
   animation: sketch-file-in 0.18s ease-out;
@@ -277,31 +277,68 @@
 }
 
 /*
- * 版のシークバー (#399 / ADR 0062)。実行面のすぐ下に、実行面と同じ幅で置く。
+ * ---- 版のシークバーの札 (#399 / ADR 0062 → ADR 0079) ----
  *
- * 目盛り・吹き出し・つまみは同じ式で位置を決める (`--scrub-pos` は 0〜1)。
- * つまみの中心は端からつまみの半径ぶん内側を動くので、その分を差し引く。
+ * 作品の左下に載せる。目盛り・吹き出し・つまみは同じ式で位置を決める (`--scrub-pos` は
+ * 0〜1)。つまみの中心は端からつまみの半分ぶん内側を動くので、その分を差し引く。
+ * つまみと目盛りは四角と 1px の線 (ADR 0064 決定 4)。
  */
 .sketch-scrub {
-  --scrub-thumb: 14px;
+  --scrub-thumb: 12px;
   --scrub-x: calc(
     var(--scrub-thumb) / 2 + var(--scrub-pos, 1) * (100% - var(--scrub-thumb))
   );
 
-  width: min(100%, calc((100svh - 8rem) * 1.6));
-  margin: 0.75rem auto 0;
+  position: absolute;
+  z-index: 3;
+  bottom: var(--unit);
+  left: var(--unit);
+  width: min(28rem, calc(100% - var(--unit) * 2));
+  padding-bottom: var(--unit);
+}
+
+/* 分けている広い画面では、作品の欄 (右) の左下に載せる。 */
+@media (width >= 48rem) {
+  .sketch-page[data-view="split"] .sketch-scrub {
+    left: calc(50% + var(--unit));
+    width: min(28rem, calc(50% - var(--unit) * 2));
+  }
+}
+
+.sketch-scrub[hidden] {
+  display: none;
 }
 
 .sketch-scrub-caption {
-  margin: 0 0 0.25rem;
+  margin: 0;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--text-label);
 }
 
 .sketch-scrub-track {
   position: relative;
   /* 上は吹き出しの置き場。 */
-  padding-top: 1.75rem;
+  padding-top: 1.625rem;
+}
+
+/* ライブ中は右端 (最新) に琥珀の「いま」(ADR 0079)。最新を見ている間だけ — 過去の版を
+   見ている人はライブに追従していない (ADR 0062 決定 4)。 */
+.sketch-page[data-broadcasting="1"]:not([data-past])
+  .sketch-scrub-track::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+  color: var(--live);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: 1.6;
+  content: "いま";
+}
+
+/* 「いま」と重なる吹き出しは左へ逃がす代わりに、最新の印を「いま」が兼ねる。 */
+.sketch-page[data-broadcasting="1"]:not([data-past])
+  .sketch-scrub-bubble:has(.sketch-scrub-tag:not([hidden])) {
+  visibility: hidden;
 }
 
 .sketch-scrub-ticks {
@@ -319,10 +356,9 @@
   left: calc(
     var(--scrub-thumb) / 2 + var(--scrub-pos) * (100% - var(--scrub-thumb))
   );
-  width: 2px;
+  width: var(--stroke-rule);
   height: 8px;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--fg) 35%, transparent);
+  background: var(--muted);
   transform: translate(-50%, -50%);
 }
 
@@ -338,24 +374,22 @@
 }
 
 .sketch-scrub-range::-webkit-slider-runnable-track {
-  height: 2px;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--fg) 20%, transparent);
+  height: var(--stroke-rule);
+  background: var(--rule);
 }
 
 .sketch-scrub-range::-moz-range-track {
-  height: 2px;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--fg) 20%, transparent);
+  height: var(--stroke-rule);
+  background: var(--rule);
 }
 
 .sketch-scrub-range::-webkit-slider-thumb {
   width: var(--scrub-thumb);
   height: var(--scrub-thumb);
-  /* 2px の軌道の真ん中に載せる。 */
-  margin-top: calc((2px - var(--scrub-thumb)) / 2);
-  border: 2px solid var(--bg);
-  border-radius: 50%;
+  /* 1px の軌道の真ん中に載せる。 */
+  margin-top: calc((var(--stroke-rule) - var(--scrub-thumb)) / 2);
+  border: var(--stroke-rule) solid var(--bg);
+  border-radius: 0;
   background: var(--accent);
   appearance: none;
 }
@@ -364,22 +398,19 @@
   width: var(--scrub-thumb);
   height: var(--scrub-thumb);
   box-sizing: border-box;
-  border: 2px solid var(--bg);
-  border-radius: 50%;
+  border: var(--stroke-rule) solid var(--bg);
+  border-radius: 0;
   background: var(--accent);
 }
 
-/* フォーカスの印はバー全体ではなく、つまみに輪として出す。 */
+/* フォーカスの印は札全体に outline で出す (影の輪は使わない)。 */
 .sketch-scrub-range:focus-visible {
   outline: none;
 }
 
-.sketch-scrub-range:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
-}
-
-.sketch-scrub-range:focus-visible::-moz-range-thumb {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+.sketch-scrub:has(.sketch-scrub-range:focus-visible) {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(var(--focus-width) * -1);
 }
 
 /* 吹き出し。端では内側へ寄せる (左端なら左揃え・右端なら右揃え)。 */
@@ -388,12 +419,10 @@
   top: 0;
   left: var(--scrub-x);
   display: flex;
-  gap: 0.5rem;
+  gap: var(--unit);
   align-items: baseline;
-  padding: 0.125rem 0.5rem;
-  border-radius: 0.375rem;
-  background: color-mix(in srgb, var(--fg) 8%, var(--bg));
-  font-size: 0.75rem;
+  font-size: var(--text-label);
+  line-height: 1.6;
   white-space: nowrap;
   transform: translateX(calc(var(--scrub-pos, 1) * -100%));
   pointer-events: none;
@@ -413,19 +442,37 @@
 }
 
 /*
+ * ---- リアクションの札 (#206 / ADR 0039 → ADR 0079) ----
+ *
+ * 作品の右下に載せる。届いたものを積み、送るボタンをその下に並べる。置き場そのものは
+ * 押せる要素を持たない (中身の送るボタンだけが押せる)。中身の見た目は styles/reactions.css。
+ */
+.sketch-reactions {
+  position: absolute;
+  z-index: 3;
+  right: var(--unit);
+  bottom: var(--unit);
+  display: flex;
+  flex-direction: column;
+  gap: var(--unit);
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+/*
  * 過去の版を見ている間は、最新にしか意味の無いものを隠す (#399)。
  *
- * - 派生・複製・削除のボタン (派生は必ず最新から分かれ、削除は作品ごと消える)
- * - 「同期中」・ライブの印・リアクション (最新を見ている人だけが追従している)
+ * - 派生・複製・削除のボタン (派生は必ず最新から分かれ、削除は作品ごと消える)。
+ *   削除はドロワーの節ごと隠す (空の区切りを残さない)
+ * - ライブの印・リアクション (最新を見ている人だけが追従している)
  *
- * どれもページ側の規則 (Astro のスコープ付き) が `display` を持つので、ここで勝たせる。
+ * どれも別の規則が `display` を持つので、ここで勝たせる。
  */
 .sketch-page[data-past]
   :is(
     #sketch-fork-button,
     #sketch-copy-button,
-    #sketch-delete-button,
-    .sketch-live,
+    #sketch-danger,
     .sketch-broadcast,
     .sketch-reactions
   ) {

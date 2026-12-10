@@ -550,7 +550,8 @@ test.describe("作品のライセンス (画面から)", () => {
     // 未指定の作品 (この仕組みより前の種) は控えめに言うだけで、リンクは出さない。
     await page.goto(`/@${FAKE_AUTHOR.login}/E2EPublicSketch0`);
     const none = page.locator("#sketch-license");
-    await expect(none).toHaveText("ライセンス未指定");
+    // ドロワーの「ライセンス」の行に並ぶので、値は「未指定」だけ (#466)。
+    await expect(none).toHaveText("未指定");
     await expect(none).not.toHaveAttribute("href", /.*/);
     await expect(page.locator("main.sketch-page")).not.toHaveAttribute(
       "data-license",

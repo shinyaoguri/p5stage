@@ -125,8 +125,11 @@ test.describe("版のシークバー", () => {
       .toContain("SCRUB_V1");
     await expect(page).toHaveURL(/\?rev=[0-9a-f]+$/);
     await expect(page.locator("#sketch-past")).toBeVisible();
-    // 過去の版では「同期中」を出さない (追従していない)。
-    await expect(page.locator(".sketch-live")).toBeHidden();
+    // 過去の版では、最新にしか意味の無いもの (ライブの印など) を CSS が隠す。
+    await expect(page.locator(".sketch-page")).toHaveAttribute(
+      "data-past",
+      "1"
+    );
 
     // 戻るで最新へ。URL は正規 URL (クエリ無し) に戻る。
     await page.evaluate(() => window.history.back());
@@ -137,7 +140,7 @@ test.describe("版のシークバー", () => {
     expect(await sameDocument()).toBe(true);
   });
 
-  test("過去の版で開いても、帯の「最新の版へ」でその場で戻れる", async ({
+  test("過去の版で開いても、左上の札の「最新へ」でその場で戻れる", async ({
     page,
   }) => {
     const id = await sketchWithHistory(page, "最新へ戻る作品", [
@@ -279,6 +282,9 @@ test.describe("版のシークバー", () => {
     try {
       await noJs.goto(`/@${FAKE_VIEWER.login}/${id}`);
       await expect(noJs.locator("#sketch-scrub")).toBeHidden();
+      // 履歴はドロワー「作品について」の中。ドロワーはネイティブの popover なので、
+      // JS が無くても帯のボタンで開く (#466)。
+      await noJs.locator("#sketch-info-toggle").click();
       await expect(noJs.locator("#sketch-history")).toBeVisible();
 
       await noJs.locator(".sketch-history-item a:not([aria-current])").click();

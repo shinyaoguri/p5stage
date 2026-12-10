@@ -83,7 +83,8 @@ describe("アバターとチップは四角", () => {
     ["pages/studios/[id]/index.astro", ".member-list img"],
     ["components/ProfileFrame.astro", ".avatar"],
     ["components/ProfileFrame.astro", ".badge"],
-    ["pages/@[login]/[id].astro", ".sketch-avatar"],
+    ["styles/sketch-bar.css", ".sketch-avatar"],
+    ["styles/sketch-bar.css", ".sketch-bar .site-avatar"],
   ])("%s の %s に丸い角が無い", (file, selector) => {
     const body = ruleBody(styleOf(file), selector);
     expect(body, `${selector} の規則が見つからない`).not.toBeNull();

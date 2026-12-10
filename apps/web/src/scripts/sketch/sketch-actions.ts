@@ -30,6 +30,19 @@ import { showGistLink } from "./gist-link";
 import { LikeButton } from "./like-button";
 import { showViewCount } from "./view-count";
 
+/**
+ * 操作の置き場 (#466 / ADR 0079)。
+ *
+ * - `bar` … 帯の中。派生・エディタで開く。引き終えた目印 (`data-ready`) もここに立てる
+ * - `own` … ドロワーの「作者にだけ見えます」の節。作者だと分かったら出す
+ * - `danger` … ドロワーの終わりの、区切りの下の節。削除を置き、作者だと分かったら出す
+ */
+export interface SketchActionHosts {
+  readonly bar: HTMLElement;
+  readonly own: HTMLElement | null;
+  readonly danger: HTMLElement | null;
+}
+
 /** ログインしている人のうち、ここが要るのは数値 ID だけ。 */
 interface Viewer {
   readonly id: number;
@@ -52,6 +65,8 @@ async function currentViewer(): Promise<Viewer | null> {
 
 export class SketchActions {
   readonly #host: HTMLElement;
+  readonly #own: HTMLElement | null;
+  readonly #danger: HTMLElement | null;
   readonly #sketchId: string;
   /** 作者の GitHub 数値 ID。読めなければ null (誰にも作者向けの操作を出さない)。 */
   readonly #ownerId: number | null;
@@ -66,8 +81,10 @@ export class SketchActions {
   readonly #license: License | null;
   #forkDialog: ForkDialog | null = null;
 
-  constructor(root: HTMLElement, host: HTMLElement) {
-    this.#host = host;
+  constructor(root: HTMLElement, hosts: SketchActionHosts) {
+    this.#host = hosts.bar;
+    this.#own = hosts.own;
+    this.#danger = hosts.danger;
     this.#sketchId = root.dataset.sketchId ?? "";
     this.#isPublic = root.dataset.visibility === "public";
     this.#frozen = root.dataset.frozen === "1";
@@ -90,7 +107,10 @@ export class SketchActions {
     let own = false;
     if (viewer !== null && this.#sketchId !== "") {
       own = this.#ownerId !== null && viewer.id === this.#ownerId;
-      if (own) this.#host.appendChild(this.#editLink());
+      if (own) {
+        this.#host.appendChild(this.#editLink());
+        if (this.#own !== null) this.#own.hidden = false;
+      }
       // 閲覧数は作者にだけ見せる (ADR 0033 の決定 6)。HTML には数が無く、ここで
       // 作者だと分かってから引く。待たない — ほかの操作の出現を遅らせない。
       const views = document.getElementById("sketch-views");
@@ -119,9 +139,13 @@ export class SketchActions {
         this.#host.appendChild(this.#forkButton(own));
       }
       // 作者は凍結しているかに関わらず消せる (#165 / ADR 0026、#387 / ADR 0060)。
-      // 過去の版を見ているときは見せない (同じく CSS) — 消えるのは版ではなく作品
-      // ごとなので、版を見ている画面に置くと何が消えるのかを取り違える。
-      if (own) this.#host.appendChild(this.#deleteButton());
+      // ほかの操作から離し、ドロワーの区切りの下に置く (#466)。過去の版を見ている
+      // ときは見せない (同じく CSS) — 消えるのは版ではなく作品ごとなので、版を見て
+      // いる画面に置くと何が消えるのかを取り違える。
+      if (own && this.#danger !== null) {
+        this.#danger.appendChild(this.#deleteButton());
+        this.#danger.hidden = false;
+      }
     }
     /*
      * 引き終えたことを DOM に出す (`AccountPanel` と同じ目印)。
@@ -152,7 +176,8 @@ export class SketchActions {
   #forkButton(own: boolean): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "button button-dense";
+    // 派生は作品ページでいちばん前に出す操作 (主色の塗り — #466)。
+    button.className = "button button-primary button-dense";
     button.id = own ? "sketch-copy-button" : "sketch-fork-button";
     button.textContent = "派生させる";
     button.addEventListener("click", () => this.#openForkDialog(own));
@@ -174,7 +199,7 @@ export class SketchActions {
   #deleteButton(): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "button button-dense";
+    button.className = "button button-danger button-dense";
     button.id = "sketch-delete-button";
     button.textContent = "この作品を削除";
     // 消せなかった理由は確認のダイアログの中に出し、開いたままにする (#471)。
