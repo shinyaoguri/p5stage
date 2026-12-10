@@ -7,7 +7,9 @@
  * 戻せないので、限定公開にしても GitHub 上では誰でも見られる。それを変える前に言う。
  */
 
-import type { Visibility } from "../../lib/sketches/sketch";
+import type { ListingHold } from "../../lib/sketches/fingerprint";
+import { isListingHold, type Visibility } from "../../lib/sketches/sketch";
+import { listingHoldReason } from "../../lib/sketches/sketch-about";
 import type { ConfirmOptions } from "../ui/confirm-dialog";
 
 /** 作品の公開範囲と、正本の Gist が公開か。 */
@@ -34,6 +36,16 @@ export function readPublicity(sketch: unknown): Publicity | null {
   };
 }
 
+/**
+ * API の応答の `sketch` から、一覧に載せない理由を読む (#551)。無い・読めないなら null
+ * (載せてよい)。持ち主への応答にしか載らないので、他人の作品では常に null。
+ */
+export function readListingHold(sketch: unknown): ListingHold | null {
+  if (typeof sketch !== "object" || sketch === null) return null;
+  const value = (sketch as { listingHold?: unknown }).listingHold;
+  return isListingHold(value) ? value : null;
+}
+
 /** 反対側の公開範囲 (メニューは今と違う側へ切り替える 1 項目だけを出す)。 */
 export function otherVisibility(current: Visibility): Visibility {
   return current === "public" ? "unlisted" : "public";
@@ -47,13 +59,20 @@ export function visibilityMenuLabel(current: Visibility): string {
 /** 変える前の確認文。何が起きて、何が起きないかを書く。 */
 export function visibilityChangeConfirm(
   next: Visibility,
-  gistPublic: boolean | null
+  gistPublic: boolean | null,
+  listingHold: ListingHold | null = null
 ): ConfirmOptions {
   if (next === "public") {
+    // 中身が雛形・派生元のままなら、公開にしても一覧には載らない (#551 / ADR 0084)。
+    // 「載ります」と言って載らないと、なぜ出ないのかが分からない。
+    const listed =
+      listingHold === null
+        ? "ギャラリーと検索に載ります"
+        : `今の中身のままでは、ギャラリーと検索に載りません (${listingHoldReason(listingHold)})。書き換えて保存すると載ります`;
     return {
       title: "この作品を公開にしますか",
       body: [],
-      points: ["ギャラリーと検索に載ります", "いつでも限定公開に戻せます"],
+      points: [listed, "いつでも限定公開に戻せます"],
       confirmLabel: "公開にする",
     };
   }

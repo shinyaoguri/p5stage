@@ -16,6 +16,7 @@ import {
   type AiInvolvement,
 } from "./ai-involvement";
 import { sketchPath, userPath } from "./content";
+import type { ListingHold } from "./fingerprint";
 import {
   licenseName,
   licenseShortName,
@@ -31,6 +32,21 @@ export const SKETCH_ABOUT_HEADING = "作品について";
 /** 限定公開の意味。帯の札とドロワーの注意書きが同じ言葉を使う。 */
 export const UNLISTED_NOTE =
   "この URL を知っている人は誰でも見られます (非公開ではありません)";
+
+/** 一覧に載らない理由を、作者に向けて言う短い句 (#551 / ADR 0084)。 */
+export function listingHoldReason(hold: ListingHold): string {
+  return hold === "template"
+    ? "雛形から変えていません"
+    : "派生元から変えていません";
+}
+
+/**
+ * 公開なのに一覧に載らない作品の、公開範囲の行に添える注意 (#551)。限定公開の注意
+ * (`UNLISTED_NOTE`) と同じ形で出す。持ち主にしか出さない (判定は持ち主にだけ返る)。
+ */
+export function listingHoldNote(hold: ListingHold): string {
+  return `このままでは一覧に載りません (${listingHoldReason(hold)})。書き換えて保存すると載ります`;
+}
 
 /**
  * 派生元の見せ方 (Phase 4-3 / #44)。

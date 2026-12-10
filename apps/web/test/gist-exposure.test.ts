@@ -47,6 +47,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     license: null,
     forkedFromLicense: null,
     aiInvolvement: null,
+    listingHold: null,
     ...overrides,
   };
 }
@@ -70,6 +71,20 @@ describe("sketchForViewer", () => {
       id: "AbCdEfGhIjKlMnOp",
       title: "作品",
     });
+  });
+
+  it("一覧に載せない理由は作者にだけ返す (#551)", () => {
+    const held = sketch({ listingHold: "unchanged_fork" });
+
+    expect(sketchForViewer(held, OWNER).sketch).toMatchObject({
+      listingHold: "unchanged_fork",
+    });
+    for (const viewer of [OTHER, null]) {
+      const view = sketchForViewer(held, viewer);
+      // 鍵ごと落とす (null にすると「載せてよい作品」と読める)。
+      expect("listingHold" in view.sketch).toBe(false);
+      expect(JSON.stringify(view)).not.toContain("unchanged_fork");
+    }
   });
 
   it("未ログインにも Gist の ID を出さない", () => {

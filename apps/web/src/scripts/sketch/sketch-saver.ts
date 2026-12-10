@@ -15,9 +15,11 @@
 
 import type { SketchFiles } from "@p5stage/shared";
 
+import type { ListingHold } from "../../lib/sketches/fingerprint";
 import { isLicense, type License } from "../../lib/sketches/license";
 import { isVisibility, type Visibility } from "../../lib/sketches/sketch";
 import { readFailureResponse } from "../legal/terms-required";
+import { readListingHold } from "./visibility-change";
 
 /** 実行が続いている間、保存を待たせる時間。 */
 const AUTO_SAVE_DELAY_MS = 1500;
@@ -109,6 +111,11 @@ export interface SketchSaverOptions {
   /** 保存しようとして、作品が凍結されていると分かった (ADR 0026)。 */
   onFrozen?(): void;
   /**
+   * 保存が着地した後の、一覧に載せない理由 (#551 / ADR 0084)。判定は版が進むときに
+   * サーバが書き直すので、保存のたびに応答から受け取る。応答から読めなければ呼ばない。
+   */
+  onListingHold?(hold: ListingHold | null): void;
+  /**
    * 保存しようとして、利用規約への同意が要ると断られた (#290)。`version` は同意を
    * 求めている規約の版。
    *
@@ -127,6 +134,7 @@ export class SketchSaver {
   readonly #onState: SketchSaverOptions["onState"];
   readonly #onCreated: SketchSaverOptions["onCreated"];
   readonly #onFrozen: SketchSaverOptions["onFrozen"];
+  readonly #onListingHold: SketchSaverOptions["onListingHold"];
   readonly #onTermsRequired: SketchSaverOptions["onTermsRequired"];
 
   #sketchId: string | null;
@@ -160,6 +168,7 @@ export class SketchSaver {
     this.#onState = options.onState;
     this.#onCreated = options.onCreated;
     this.#onFrozen = options.onFrozen;
+    this.#onListingHold = options.onListingHold;
     this.#onTermsRequired = options.onTermsRequired;
     this.#sketchId = options.sketchId ?? null;
   }
@@ -376,8 +385,14 @@ export class SketchSaver {
         return;
       }
 
-      const body = (await response.json()) as { gist?: SavedGist };
+      const body = (await response.json()) as {
+        gist?: SavedGist;
+        sketch?: unknown;
+      };
       this.#gist = body.gist ?? this.#gist;
+      if (typeof body.sketch === "object" && body.sketch !== null) {
+        this.#onListingHold?.(readListingHold(body.sketch));
+      }
       this.#savedAt = Date.now();
       // 着地に渡すのは、送ると決めた時点で採った中身 (#334)。
       this.#savedFiles = files;

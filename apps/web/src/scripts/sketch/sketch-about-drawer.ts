@@ -29,6 +29,7 @@ import {
   type AiInvolvement,
 } from "../../lib/sketches/ai-involvement";
 import { sketchPermalink } from "../../lib/sketches/content";
+import type { ListingHold } from "../../lib/sketches/fingerprint";
 import {
   isLicense,
   licenseShortName,
@@ -43,6 +44,7 @@ import {
   SKETCH_ABOUT_HEADING,
   sketchByline,
   sketchFacts,
+  listingHoldNote,
   UNLISTED_NOTE,
   type SketchAbout,
   type SketchAboutParent,
@@ -132,6 +134,8 @@ export class SketchAboutDrawer {
     parent: null,
   };
   #visibility: Visibility | null = null;
+  /** 一覧に載せない理由 (#551)。持ち主への応答にしか来ない。 */
+  #listingHold: ListingHold | null = null;
   #saved = false;
   #frozen = false;
   #busy = false;
@@ -235,6 +239,15 @@ export class SketchAboutDrawer {
   /** 今の公開範囲。保存前の作品は null (設定の既定を見せる)。 */
   setVisibility(visibility: Visibility | null): void {
     this.#visibility = visibility;
+    this.#renderFacts();
+  }
+
+  /**
+   * 一覧に載せない理由 (#551 / ADR 0084)。作品を開いたとき・保存が着地したたびに渡される。
+   * 公開の作品にだけ、公開範囲の行で「このままでは一覧に載りません」と言う。
+   */
+  setListingHold(hold: ListingHold | null): void {
+    this.#listingHold = hold;
     this.#renderFacts();
   }
 
@@ -517,10 +530,17 @@ export class SketchAboutDrawer {
     }
     this.#visibilityButton.textContent = visibilityMenuLabel(this.#visibility);
     const nodes: Node[] = [label, this.#visibilityButton];
-    if (this.#visibility === "unlisted") {
+    const note =
+      this.#visibility === "unlisted"
+        ? UNLISTED_NOTE
+        : this.#listingHold === null
+          ? null
+          : listingHoldNote(this.#listingHold);
+    if (note !== null) {
       const hint = document.createElement("span");
       hint.className = "app-field-hint";
-      hint.textContent = UNLISTED_NOTE;
+      hint.id = "sketch-visibility-note";
+      hint.textContent = note;
       nodes.push(hint);
     }
     return nodes;

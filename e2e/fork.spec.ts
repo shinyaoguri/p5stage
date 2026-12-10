@@ -15,10 +15,13 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { FOREIGN_GIST_ID } from "./fake-github/viewer";
 import {
+  answerConfirm,
   expectGeneration,
   login,
   openEditor,
+  openSketchInfo,
   saveAgain,
+  saveButton,
   saveNewSketch,
   typeIntoEditor,
 } from "./helpers";
@@ -77,6 +80,48 @@ async function fork(page: Page, sketchId: string): Promise<string> {
 }
 
 test.describe("派生", () => {
+  test("何も変えていない公開の派生は、一覧に載らないことを持ち主に知らせ、書き換えて保存すると消える (#551)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+
+    // 公開の親からの派生は公開を継ぐ (#165)。中身は親のまま (ADR 0084 の unchanged_fork)。
+    const forkedId = await fork(page, FOREIGN_ID);
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+
+    await openSketchInfo(page);
+    const note = page.locator("#sketch-visibility-note");
+    await expect(note).toHaveText(
+      "このままでは一覧に載りません (派生元から変えていません)。書き換えて保存すると載ります"
+    );
+
+    // 公開にし直すときの確認も、載ると言わずに載らない理由を言う。
+    await page.locator("#sketch-visibility-change").click();
+    await answerConfirm(page, "限定公開にする");
+    await expect(page.locator("#sketch-visibility")).toHaveText("限定公開");
+    // 限定公開の間は限定公開の注意だけ (どのみち一覧に載らない)。
+    await expect(note).not.toContainText("派生元");
+    await page.locator("#sketch-visibility-change").click();
+    const asked = await answerConfirm(page, "公開にする");
+    expect(asked).toContain(
+      "ギャラリーと検索に載りません (派生元から変えていません)"
+    );
+    await expect(note).toContainText("派生元から変えていません");
+    await page.locator("#sketch-info .sketch-drawer-close").click();
+
+    // 書き換えて保存すると、判定が消えて注意も消える。
+    await typeIntoEditor(
+      page,
+      "function setup() { createCanvas(100, 100); background(200); }"
+    );
+    await saveAgain(page);
+    await openSketchInfo(page);
+    await expect(page.locator("#sketch-visibility")).toHaveText("公開");
+    await expect(note).toHaveCount(0);
+    expect(new URL(page.url()).searchParams.get("sketch")).toBe(forkedId);
+  });
+
   test("他人の作品から派生させると、自分の作品として中身ごと複製される", async ({
     page,
   }) => {

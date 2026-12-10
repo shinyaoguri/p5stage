@@ -8,10 +8,15 @@
 import type { SketchFiles } from "@p5stage/shared";
 
 import { readFailureResponse } from "../legal/terms-required";
+import type { ListingHold } from "../../lib/sketches/fingerprint";
 import type { License } from "../../lib/sketches/license";
 import { readLicense, readLicenseOptions } from "./license-change";
 import type { SavedGist } from "./sketch-saver";
-import { readPublicity, type Publicity } from "./visibility-change";
+import {
+  readListingHold,
+  readPublicity,
+  type Publicity,
+} from "./visibility-change";
 
 /** 取り込めた作品。 */
 export interface AdoptedSketch {
@@ -39,6 +44,8 @@ export interface AdoptedSketch {
   readonly licenseOptions: readonly License[];
   /** 未指定で、Gist に作者自身のライセンスのファイルがあるか。 */
   readonly authorLicenseFile: boolean;
+  /** 一覧に載せない理由 (#551 / ADR 0084)。載せてよい・読めなければ null。 */
+  readonly listingHold: ListingHold | null;
 }
 
 /** 取り込めなかった理由。利用者に見せる文言にする。 */
@@ -125,5 +132,6 @@ export async function adoptGist(ref: string): Promise<AdoptedSketch> {
     license: readLicense(body.sketch),
     licenseOptions: readLicenseOptions(body.sketch?.licenseOptions) ?? [],
     authorLicenseFile: body.sketch?.authorLicenseFile === true,
+    listingHold: readListingHold(body.sketch),
   };
 }

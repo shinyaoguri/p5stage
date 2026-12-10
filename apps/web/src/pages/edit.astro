@@ -225,6 +225,7 @@ const presencePingMs = presenceTiming(
     DeleteSketchError,
   } from "../scripts/sketch/delete-sketch";
   import { FrozenBanner } from "../scripts/sketch/frozen-banner";
+  import type { ListingHold } from "../lib/sketches/fingerprint";
   import {
     LICENSES,
     licenseAssetNames,
@@ -875,6 +876,19 @@ const presencePingMs = presenceTiming(
     };
     infoPanel.setLicense(licenseState);
 
+    /**
+     * 一覧に載せない理由 (#551 / ADR 0084)。中身が雛形・派生元のままなら公開でも一覧に
+     * 載らないので、作品についての公開範囲の行と、公開にするときの確認で言う。判定は
+     * 版が進むときにサーバが書き直すので、開いたとき・保存が着地したたびに応答から受け取る。
+     * 作品が替わるところ (新しいスケッチ・取り込み・持ち出し) でも置き直す。
+     */
+    let listingHold: ListingHold | null = opened?.listingHold ?? null;
+    const setListingHold = (next: ListingHold | null) => {
+      listingHold = next;
+      infoPanel.setListingHold(next);
+    };
+    infoPanel.setListingHold(listingHold);
+
     // 保存は右上の操作列。**押すボタンはそちらへ揃える** — 中央は作品そのもの
     // (実行・名前・作品メニュー) の場所で、そこに混ぜると名前の一部のように読める。
     // 何という作品を保存したかは、押す前から名前が見えていれば足りる。
@@ -959,6 +973,7 @@ const presencePingMs = presenceTiming(
       // 保存の途中で凍結と分かった。表示を凍結へ切り替える (開いた時点で分かる
       // 場合は下の `freezeEditor` を直接呼ぶ)。
       onFrozen: () => showFrozen(),
+      onListingHold: (hold) => setListingHold(hold),
       /*
        * 利用規約への同意が要ると断られた (#290)。保存の状態はもう「利用規約への同意が
        * 必要です」の error になっている。同意してもらえたら同じ保存をやり直す。
@@ -1004,6 +1019,8 @@ const presencePingMs = presenceTiming(
         // secret で作る (#165)。
         const visibility = created.visibility ?? settings.defaultVisibility;
         setPublicity({ visibility, gistPublic: false });
+        // 器ができただけで、版はまだ無い。保存が着地したら応答から受け取る (#551)。
+        setListingHold(null);
         // ライセンスも設定の既定で作った (#289)。新しい作品は派生ではないので、
         // 5 つのどれにでも変えられる。外へ出ていく許しなので、公開範囲と同じく
         // 何で作ったかを言う。言う値は**サーバが作った値** (POST の応答) — 送った後で
@@ -1140,6 +1157,8 @@ const presencePingMs = presenceTiming(
       // ライセンスも引き継がない。系譜が切れるので派生の縛りも外れ、設定の既定で
       // 作り直す (ADR 0044 の実装時の注記)。保存が着地したら `onCreated` が置き直す。
       setLicenseState(null);
+      // 一覧に載せない理由も新しい作品の保存が着地したら受け取り直す (系譜が切れる)。
+      setListingHold(null);
       projectBar.setName(title);
       infoPanel.setTitle(title);
       // 下書きの持ち主を新しい作品 (まだ ID が無い) に付け替える。付け替えないと、
@@ -1254,7 +1273,9 @@ const presencePingMs = presenceTiming(
       if (current === null) return;
       const next = otherVisibility(publicity.visibility);
       if (
-        !(await askConfirm(visibilityChangeConfirm(next, publicity.gistPublic)))
+        !(await askConfirm(
+          visibilityChangeConfirm(next, publicity.gistPublic, listingHold)
+        ))
       ) {
         return;
       }
@@ -1346,6 +1367,7 @@ const presencePingMs = presenceTiming(
           options: adopted.licenseOptions,
           authorLicenseFile: adopted.authorLicenseFile,
         });
+        setListingHold(adopted.listingHold);
         // 名前は Gist の description に入っていたもの。取り込んだ側で作り直すと、
         // 同じ作品が別の名前で並ぶ。読めなかったときだけ新しく振る。
         const adoptedName = adopted.title ?? generateProjectName();
@@ -1613,6 +1635,7 @@ const presencePingMs = presenceTiming(
       infoPanel.setSource(NO_SOURCE);
       // ライセンスも同じ。次に保存したときに設定の既定で作られる。
       setLicenseState(null);
+      setListingHold(null);
       clearSketchIdInUrl();
       showToast("下書きを破棄しました", "info");
       run();
