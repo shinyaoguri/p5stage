@@ -227,6 +227,7 @@ const presencePingMs = presenceTiming(
   import { FrozenBanner } from "../scripts/sketch/frozen-banner";
   import {
     LICENSES,
+    licenseAssetNames,
     licenseShortName,
     type License,
   } from "../lib/sketches/license";
@@ -813,6 +814,8 @@ const presencePingMs = presenceTiming(
       // 保存前の作品は、保存したときに設定の既定を受け取る。開いた時点の値を引く。
       getDefaultLicense: () => settings.defaultLicense,
       getDefaultVisibility: () => settings.defaultVisibility,
+      // ライセンス欄のアセットの断り (#395)。開くたびに今のファイルから数える。
+      getAssetCount: () => licenseAssetNames(editor.getFiles()).length,
       // 確認から送信までは作品メニューの項目と同じ (下の `changeVisibility`)。
       onChangeVisibility: () => void changeVisibility(),
       onDelete: () => void deleteCurrentSketch(),

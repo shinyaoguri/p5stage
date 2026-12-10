@@ -24,7 +24,10 @@ import { DEFAULT_THEME_NAME, THEME_OPTIONS } from "../editor/themes";
 import {
   DEFAULT_LICENSE,
   LICENSES,
+  licenseOptionGroups,
   licenseOptionLabel,
+  OTHER_LICENSES_LABEL,
+  type License,
 } from "../../lib/sketches/license";
 import type { Visibility } from "../../lib/sketches/sketch";
 
@@ -32,6 +35,11 @@ import type { Visibility } from "../../lib/sketches/sketch";
 export interface SettingOption {
   readonly value: string;
   readonly label: string;
+  /**
+   * 見出し (`<optgroup>` の label)。続けて並ぶ同じ見出しの選択肢を 1 つにまとめる。
+   * 無ければ見出しの外に並ぶ。
+   */
+  readonly group?: string;
 }
 
 /** 数値。UI ではスライダーになる。 */
@@ -115,12 +123,21 @@ const VISIBILITY_OPTIONS = [
  *
  * 公開範囲と同じく、保存のたびに尋ねずここで 1 度決める (保存のダイアログは #87 で
  * 廃止した)。決めるのは**新しく作る作品**についてだけで、既にある作品は作品の情報から
- * 変える。並びと名前は `LICENSES` から作る (選べる値を 2 か所に書かない)。
+ * 変える。並びと名前は `LICENSES` から作る (選べる値を 2 か所に書かない)。前に出す 3 つと
+ * 「その他」の並びはほかの欄と同じ `licenseOptionGroups` で決める (#395)。
  */
-const LICENSE_OPTIONS = LICENSES.map((license) => ({
-  value: license,
-  label: licenseOptionLabel(license),
-}));
+const LICENSE_GROUPS = licenseOptionGroups(LICENSES);
+const LICENSE_OPTIONS: readonly (SettingOption & { value: License })[] = [
+  ...LICENSE_GROUPS.primary.map((license) => ({
+    value: license,
+    label: licenseOptionLabel(license),
+  })),
+  ...LICENSE_GROUPS.other.map((license) => ({
+    value: license,
+    label: licenseOptionLabel(license),
+    group: OTHER_LICENSES_LABEL,
+  })),
+];
 
 export const SETTING_DEFS = {
   editorTheme: {

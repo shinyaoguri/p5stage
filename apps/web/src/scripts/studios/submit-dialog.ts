@@ -24,12 +24,7 @@ import "../../styles/studio-submit.css";
 import { askConfirm } from "../ui/confirm-dialog";
 import { frameDialog } from "../ui/dialog-frame";
 
-import {
-  LICENSES,
-  licenseOptionLabel,
-  isLicense,
-  type License,
-} from "../../lib/sketches/license";
+import { LICENSES, isLicense, type License } from "../../lib/sketches/license";
 import type { Visibility } from "../../lib/sketches/sketch";
 import {
   studioLicenseAdvice,
@@ -44,6 +39,7 @@ import {
 import { confirmTerms } from "../legal/terms-dialog";
 import { retryAfterTerms } from "../legal/terms-required";
 import type { LicenseState } from "../sketch/license-change";
+import { appendLicenseOptions } from "../sketch/license-select";
 
 import { chosenAdviceLicense, licenseAdviceNodes } from "./license-advice";
 import {
@@ -208,11 +204,7 @@ export class StudioSubmitDialog {
     );
     this.#license.name = "license";
     this.#license.id = "studio-submit-license";
-    for (const license of LICENSES) {
-      this.#license.appendChild(
-        new Option(licenseOptionLabel(license), license)
-      );
-    }
+    appendLicenseOptions(this.#license, LICENSES);
     // 保存のライセンスを選び直したら、スタジオの既定との知らせも組み直す。
     this.#license.addEventListener("change", () => this.#renderChosen());
     this.#firstSave.className = "studio-submit-first-save";

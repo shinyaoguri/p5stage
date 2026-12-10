@@ -19,8 +19,11 @@ import {
   allowedChildLicenses,
   DEFAULT_LICENSE,
   isLicense,
+  licenseAssetNames,
   licenseFileContent,
   licenseLabel,
+  licenseOptionGroups,
+  licenseOptionLabel,
   licenseOptions,
   LICENSES,
   licenseUrl,
@@ -59,6 +62,75 @@ describe("識別子", () => {
       expect(licenseUrl(license)).toMatch(/^https:\/\//);
     }
     expect(licenseLabel("CC-BY-SA-4.0")).toBe("表示 — 継承");
+  });
+});
+
+describe("選ぶ画面の名前と並び (#395)", () => {
+  it("名前は平易な文で外で何をしてよいかを言い、括弧に略称を添える", () => {
+    expect(licenseOptionLabel("CC-BY-SA-4.0")).toBe(
+      "クレジットを残せば自由に使える。改変したら同じ条件で (CC BY-SA 4.0)"
+    );
+    expect(licenseOptionLabel("CC-BY-4.0")).toBe(
+      "クレジットを残せば自由に使える (CC BY 4.0)"
+    );
+    expect(licenseOptionLabel("CC0-1.0")).toBe(
+      "条件なしで誰でも自由に使える (CC0 1.0)"
+    );
+    expect(licenseOptionLabel("CC-BY-NC-SA-4.0")).toContain("営利目的以外");
+    expect(licenseOptionLabel("MIT")).toMatch(/\(MIT\)$/);
+    // 同じ名前の選択肢が並ばない。
+    expect(new Set(LICENSES.map(licenseOptionLabel)).size).toBe(
+      LICENSES.length
+    );
+  });
+
+  it("BY-SA・BY・CC0 を前に出し、NC-SA と MIT をその他にまとめる", () => {
+    expect(licenseOptionGroups(LICENSES)).toEqual({
+      primary: ["CC-BY-SA-4.0", "CC-BY-4.0", "CC0-1.0"],
+      other: ["CC-BY-NC-SA-4.0", "MIT"],
+    });
+  });
+
+  it("縛りで狭まった範囲は、渡されたものだけを同じ並びで分ける", () => {
+    expect(licenseOptionGroups(["CC-BY-NC-SA-4.0"])).toEqual({
+      primary: [],
+      other: ["CC-BY-NC-SA-4.0"],
+    });
+    expect(licenseOptionGroups(["MIT", "CC0-1.0"])).toEqual({
+      primary: ["CC0-1.0"],
+      other: ["MIT"],
+    });
+    expect(licenseOptionGroups([])).toEqual({ primary: [], other: [] });
+  });
+});
+
+describe("licenseAssetNames (LICENSE と断りに使うアセットの名前)", () => {
+  const entry = {
+    sha256: "a".repeat(64),
+    size: 1,
+    mime: "image/png",
+  };
+
+  it("assets.json の名前を名前順に返す", () => {
+    expect(
+      licenseAssetNames({
+        "sketch.js": "",
+        "assets.json": JSON.stringify({
+          version: 1,
+          assets: { "zebra.png": entry, "cat.png": entry },
+        }),
+      })
+    ).toEqual(["cat.png", "zebra.png"]);
+  });
+
+  it("assets.json が無い・読めないなら空", () => {
+    expect(licenseAssetNames({ "sketch.js": "" })).toEqual([]);
+    expect(licenseAssetNames({ "assets.json": "{" })).toEqual([]);
+    expect(
+      licenseAssetNames({
+        "assets.json": JSON.stringify({ version: 1, assets: {} }),
+      })
+    ).toEqual([]);
   });
 });
 
@@ -217,6 +289,40 @@ describe("licenseFileContent (Gist に書く LICENSE)", () => {
     expect(licenseSketchUrl(ORIGIN, { id, visibility: "public" })).toBe(
       `${ORIGIN}/s/${id}`
     );
+  });
+
+  it("アセットがあれば名前を並べる。並びは渡した順によらない (#395)", () => {
+    const subject = {
+      license: "CC-BY-4.0" as const,
+      authorLogin: "alice",
+      url: null,
+    };
+    const text = licenseFileContent(
+      { ...subject, assets: ["zebra.png", "cat.png", "cat.png"] },
+      null
+    );
+    expect(text).toContain(
+      "Assets (files included in this sketch / 作品に含めたファイル):\n- cat.png\n- zebra.png\n"
+    );
+    // 中身が同じなら同じ文字列 (保存のたびに LICENSE だけの版が積み上がらない)。
+    expect(
+      licenseFileContent({ ...subject, assets: ["cat.png", "zebra.png"] }, null)
+    ).toBe(text);
+    // 断りの一般論は並べた後に置く (並べたファイルに当たりうることが読める)。
+    expect(text.indexOf("- zebra.png")).toBeLessThan(
+      text.indexOf("作者が権利を持つ部分")
+    );
+  });
+
+  it("アセットが無ければ節を書かない", () => {
+    const subject = {
+      license: "CC-BY-4.0" as const,
+      authorLogin: "alice",
+      url: null,
+    };
+    const text = licenseFileContent({ ...subject, assets: [] }, null);
+    expect(text).not.toContain("Assets");
+    expect(licenseFileContent(subject, null)).toBe(text);
   });
 
   it("時刻を入れない (同じ作品なら毎回同じ中身)", () => {

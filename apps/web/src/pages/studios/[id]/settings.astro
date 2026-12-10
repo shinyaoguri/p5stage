@@ -37,7 +37,12 @@ import {
   studioJoinPath,
   studioPath,
 } from "../../../lib/studios/paths";
-import { LICENSES, licenseOptionLabel } from "../../../lib/sketches/license";
+import {
+  LICENSES,
+  licenseOptionGroups,
+  licenseOptionLabel,
+  OTHER_LICENSES_LABEL,
+} from "../../../lib/sketches/license";
 import { listRemovedMembers, loadStudioPage } from "../../../lib/studios/store";
 import { userPath } from "../../../lib/sketches/content";
 import { currentSession } from "../../../lib/session/context";
@@ -99,6 +104,9 @@ const deletable = canDeleteStudio(viewer);
  * 経過を週に丸めたもの (`duplicateOffset`)。複製の欄で前もって示す。
  */
 const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
+
+/** 既定のライセンスの選択肢の並び (前に出す 3 つと「その他」— #395)。 */
+const licenseGroups = licenseOptionGroups(LICENSES);
 ---
 
 <SiteLayout
@@ -339,7 +347,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
             <option value="" selected={studio.defaultLicense === null}>
               勧めない
             </option>
-            {LICENSES.map((license) => (
+            {licenseGroups.primary.map((license) => (
               <option
                 value={license}
                 selected={studio.defaultLicense === license}
@@ -347,6 +355,17 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
                 {licenseOptionLabel(license)}
               </option>
             ))}
+            {/* 前に出さないものは「その他」にまとめる (#395 — ほかのライセンスの欄と同じ並び) */}
+            <optgroup label={OTHER_LICENSES_LABEL}>
+              {licenseGroups.other.map((license) => (
+                <option
+                  value={license}
+                  selected={studio.defaultLicense === license}
+                >
+                  {licenseOptionLabel(license)}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </label>
         <p class="note">

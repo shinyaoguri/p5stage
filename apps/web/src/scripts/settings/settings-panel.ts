@@ -346,11 +346,23 @@ export class SettingsPanel {
   #createControl(key: SettingKey, def: SettingDef): Control {
     if (def.kind === "enum") {
       const select = document.createElement("select");
+      // 同じ見出しが続く選択肢は 1 つの `<optgroup>` にまとめる (ライセンスの「その他」— #395)。
+      let group: HTMLOptGroupElement | null = null;
       for (const option of def.options) {
         const element = document.createElement("option");
         element.value = option.value;
         element.textContent = option.label;
-        select.appendChild(element);
+        if (option.group === undefined) {
+          group = null;
+          select.appendChild(element);
+          continue;
+        }
+        if (group === null || group.label !== option.group) {
+          group = document.createElement("optgroup");
+          group.label = option.group;
+          select.appendChild(group);
+        }
+        group.appendChild(element);
       }
       select.addEventListener("change", () => this.#update(key, select.value));
       return { input: select, output: null };

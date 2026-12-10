@@ -12,6 +12,10 @@
  * 親の Gist には p5stage が書いた体の `LICENSE` (`PARENT_LICENSE_MARKER`) が置いてある。
  */
 
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 import { expect, test, type Page } from "@playwright/test";
 
 import {
@@ -21,14 +25,18 @@ import {
   PARENT_LICENSE_MARKER,
 } from "./fake-github/viewer";
 import {
+  assetRow,
+  closeAssets,
   fileTab,
   fileTabNames,
   login,
   openAdopt,
+  openAssets,
   openEditor,
   openSketchInfo,
   readGistFiles,
   readStoredDraft,
+  saveAgain,
   saveButton,
   saveNewSketch,
   setDefaultLicense,
@@ -36,6 +44,11 @@ import {
   typeIntoEditor,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
+
+/** アセットに使う PNG (`asset-panel.spec.ts` と同じ種)。 */
+const DOT_PNG = readFileSync(
+  fileURLToPath(new URL("fixtures/dot.png", import.meta.url))
+);
 
 /** 種の公開の親 (CC BY-SA 4.0)。 */
 const FOREIGN_ID = "E2EForeignSkt001";
@@ -413,6 +426,69 @@ test.describe("作品のライセンス (画面から)", () => {
     await openSketchInfo(page);
     await expect(page.locator("#license-select")).toHaveValue("CC0-1.0");
     await expect(page.locator("#license-prompt-action")).toHaveCount(0);
+  });
+
+  test("選択肢は平易な名前で、BY-SA・BY・CC0 を前に出し NC-SA と MIT を「その他」にまとめる", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await saveNewSketch(page, "E2E ライセンスの並び", "unlisted");
+
+    await openSketchInfo(page);
+    const select = page.locator("#license-select");
+    await expect(select.locator(":scope > option")).toHaveText([
+      "クレジットを残せば自由に使える。改変したら同じ条件で (CC BY-SA 4.0)",
+      "クレジットを残せば自由に使える (CC BY 4.0)",
+      "条件なしで誰でも自由に使える (CC0 1.0)",
+    ]);
+    const other = select.locator("optgroup");
+    await expect(other).toHaveAttribute("label", "その他");
+    await expect(other.locator("option")).toHaveCount(2);
+    await expect(other.locator("option").first()).toHaveAttribute(
+      "value",
+      "CC-BY-NC-SA-4.0"
+    );
+    // アセットを使っていない作品には、アセットの断りを出さない。
+    await expect(page.locator("#license-assets-note")).toBeHidden();
+  });
+
+  test("アセットを使う作品は、ライセンス欄で数と出典の書き方を言い、LICENSE にファイル名を並べる", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(
+      page,
+      "E2E アセットを使う作品のライセンス",
+      "unlisted"
+    );
+
+    await openAssets(page);
+    // 毎回違う中身にする (ローカルの R2 / D1 は実行をまたいで残る — asset-panel.spec.ts)。
+    await page.locator("#assets-picker").setInputFiles({
+      name: "cat.png",
+      mimeType: "image/png",
+      buffer: Buffer.concat([DOT_PNG, randomBytes(16)]),
+    });
+    await expect(assetRow(page, "cat.png")).toBeVisible();
+    await closeAssets(page);
+    await saveAgain(page);
+    expect(await readGistLicense(page, id)).toContain("\n- cat.png\n");
+
+    await openSketchInfo(page);
+    await expect(page.locator("#license-assets-note")).toHaveText(
+      "この作品は画像などのファイルを 1 個使っています。他の人の素材は、説明に出典とライセンスを書いてください"
+    );
+
+    // ライセンスだけを変えても (Gist の LICENSE だけを書き換える経路)、並びは残る。
+    await page.locator("#license-select").selectOption("CC-BY-4.0");
+    await page.locator("#sketch-info-confirm").click();
+    await expect(page.locator("#sketch-info")).toBeHidden();
+    await expect
+      .poll(() => readGistLicense(page, id))
+      .toContain("SPDX-License-Identifier: CC-BY-4.0");
+    expect(await readGistLicense(page, id)).toContain("\n- cat.png\n");
   });
 
   test("他人の CC BY-SA の作品の派生ダイアログは CC BY-SA に固定され、派生も固定のまま", async ({
