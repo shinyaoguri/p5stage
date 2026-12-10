@@ -186,23 +186,48 @@ test.describe("エディタの「作品について」ドロワー (ADR 0083)", 
     });
     // 長いライセンスの名前でも、書く欄が自分の行の値の枠 (dd) からはみ出さない。値は右に
     // 寄せているので、はみ出すなら右端の外か、左の見出しの上かのどちらか。両側を見る。
+    //
+    // 欄と枠は**同じ瞬間に**測る (#564)。別々に測っていた頃は、CI で枠の右端が実行ごとに
+    // 違い (1264 / 1267)、その間にドロワーが組み直されたぶんだけ欄が枠を越えたように見えて
+    // 時々落ちていた。欄は枠の幅いっぱい (`width: 100%`) なので、同じ瞬間に測れば越えない。
+    // 開く動き (有限のもの) が終わってから、1 回の evaluate で両方を読む。端数の位置は
+    // 普通に出るので、0.5px 未満の差は越えたと数えない。
+    await expect
+      .poll(() =>
+        drawer.evaluate((element) =>
+          element
+            .getAnimations({ subtree: true })
+            .some(
+              (animation) =>
+                animation.playState === "running" &&
+                animation.effect?.getComputedTiming().endTime !== Infinity
+            )
+        )
+      )
+      .toBe(false);
     for (const selector of [
       "#license-select",
       "#ai-involvement-select",
       "#sketch-visibility-change",
     ]) {
-      const control = drawer.locator(selector);
-      const box = await control.boundingBox();
-      const cell = await control.locator("xpath=ancestor::dd[1]").boundingBox();
-      expect(box, selector).not.toBeNull();
-      expect(cell, selector).not.toBeNull();
-      if (box === null || cell === null) continue;
-      expect(Math.round(box.x), selector).toBeGreaterThanOrEqual(
-        Math.round(cell.x)
-      );
-      expect(Math.round(box.x + box.width), selector).toBeLessThanOrEqual(
-        Math.round(cell.x + cell.width)
-      );
+      // 見えていない欄は大きさ 0 で測れてしまい、比べても何も確かめない。
+      await expect(drawer.locator(selector), selector).toBeVisible();
+      const rects = await drawer.locator(selector).evaluate((control) => {
+        const cell = control.closest("dd");
+        if (cell === null) return null;
+        const box = control.getBoundingClientRect();
+        const frame = cell.getBoundingClientRect();
+        return {
+          left: box.left,
+          right: box.right,
+          cellLeft: frame.left,
+          cellRight: frame.right,
+        };
+      });
+      expect(rects, selector).not.toBeNull();
+      if (rects === null) continue;
+      expect(rects.left, selector).toBeGreaterThan(rects.cellLeft - 0.5);
+      expect(rects.right, selector).toBeLessThan(rects.cellRight + 0.5);
     }
   });
 
