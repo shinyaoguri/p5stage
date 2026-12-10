@@ -7,7 +7,7 @@
  *
  * - 出す: 本体の文書の上でポインタが画面上で動いた・押した・キーを押した・札に
  *   フォーカスが入った。作品の上の動きは本体に届かない (別オリジン — 要件 5.1) ので、
- *   ランナーが `activity` で知らせる (`wake` を外から呼ぶ)。タッチ端末では 1 回の
+ *   ランナーが `activity` で知らせる (`sketchActivity` を外から呼ぶ)。タッチ端末では 1 回の
  *   タップがそのまま `pointerdown` になる。タップは作品にもそのまま届く (区別しない)
  * - 消さない: 札の上にマウスが乗っている・札の中をキーボードで操作している
  *   (`:focus-visible`)・札を押している (つまみを掴んでいる) 間
@@ -121,12 +121,12 @@ export function wakesCards(key: string): boolean {
 }
 
 /**
- * 作品ページに札の出し入れを繋ぐ。返り値の `wake` を、ランナーの `activity` の知らせに繋ぐ。
+ * 作品ページに札の出し入れを繋ぐ。返り値の `sketchActivity` を、ランナーの `activity` の知らせに繋ぐ。
  */
 export function mountSketchCards(
   root: HTMLElement,
   idleMs: number = CARDS_IDLE_MS
-): { wake(): void; dispose(): void } {
+): { sketchActivity(): void; dispose(): void } {
   const abort = new AbortController();
   const signal = abort.signal;
   const cards = (): Element[] => [...root.querySelectorAll(CARD_SELECTOR)];
@@ -142,6 +142,15 @@ export function mountSketchCards(
    * 札が出たままになる。
    */
   let lastPointerType = "mouse";
+  /**
+   * ポインタがいま作品 (実行 iframe) の上にあるか。ランナーの `activity` で立て、本体の文書で
+   * ポインタが動いたら下ろす。
+   *
+   * preview は本体と別のプロセスで動くので (ADR 0007 の追記 — #527)、Chrome は札から作品の上へ
+   * 移ったポインタを本体の文書に知らせず、札の `:hover` が付いたまま残る。そのままだと「乗っている
+   * 間は消さない」が効き続けて札が消えない。作品の上にあると分かっている間は `:hover` を信じない。
+   */
+  let overSketch = false;
 
   const presence = new CardsPresence({
     idleMs,
@@ -152,7 +161,9 @@ export function mountSketchCards(
       pressing ||
       cards().some(
         (card) =>
-          (lastPointerType !== "touch" && card.matches(":hover")) ||
+          (lastPointerType !== "touch" &&
+            !overSketch &&
+            card.matches(":hover")) ||
           card.querySelector(":focus-visible") !== null
       ),
   });
@@ -162,6 +173,7 @@ export function mountSketchCards(
     (event) => {
       if (!event.isTrusted) return;
       lastPointerType = event.pointerType;
+      overSketch = false;
       // 離したのを取りこぼした (作品の上や窓の外で離した) なら、ここで離したことにする。
       if (pressing && event.buttons === 0) release();
       const point = { screenX: event.screenX, screenY: event.screenY };
@@ -175,6 +187,7 @@ export function mountSketchCards(
     "pointerdown",
     (event) => {
       lastPointerType = event.pointerType;
+      overSketch = false;
       if (inCard(event.target)) pressing = true;
       presence.wake();
     },
@@ -207,7 +220,10 @@ export function mountSketchCards(
   );
 
   return {
-    wake: () => presence.wake(),
+    sketchActivity: () => {
+      overSketch = true;
+      presence.wake();
+    },
     dispose: () => {
       abort.abort();
       presence.dispose();

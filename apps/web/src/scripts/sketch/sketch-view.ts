@@ -178,7 +178,7 @@ export class SketchView {
       previewOrigin,
       onRendered: () => this.#options.onRendered?.(),
       // 作品の上で手が動いた (#505)。古いランナーからは来ず、帯や札の上の動きだけで出る。
-      onActivity: () => this.#cards.wake(),
+      onActivity: () => this.#cards.sketchActivity(),
     });
     this.#execute(collectFiles(this.#blocks));
   }

@@ -34,6 +34,7 @@ import { recordSketch } from "./record";
 import { PointerRelay } from "./pointer-relay";
 import { SketchStage } from "./sketch-stage";
 import { buildRuntimeUrlMap } from "./virtual-files";
+import { trailingThrottle } from "./trailing-throttle";
 
 /**
  * 表示中の実行が、撮影を頼まれた世代ではなかったときの理由 (#223)。本体は
@@ -143,14 +144,13 @@ function main(): void {
    *
    * スケッチのブリッジも絞って送ってくるが、そこで動いているのは他者のコードが触れる
    * 文書なので、本体へ渡す前にここでも `ACTIVITY_INTERVAL_MS` に 1 回まで絞る。
+   * 間隔の内に来た最後の知らせは落とさず、間隔が明けたら送る (#527 — 本体は、作品の上に
+   * ポインタがあることをこの知らせでしか知れない)。
    */
-  let lastActivity = Number.NEGATIVE_INFINITY;
-  const reportActivity = (): void => {
-    const now = performance.now();
-    if (now - lastActivity < ACTIVITY_INTERVAL_MS) return;
-    lastActivity = now;
-    toHost({ type: "activity" });
-  };
+  const reportActivity = trailingThrottle(
+    () => toHost({ type: "activity" }),
+    ACTIVITY_INTERVAL_MS
+  );
 
   /**
    * 世代ごとの blob URL。

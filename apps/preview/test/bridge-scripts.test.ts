@@ -305,7 +305,21 @@ describe("activityBridgeScript (実行)", () => {
       },
     };
     const clock = { now: () => now };
-    new Function("window", "Date", body)(win, clock);
+    // 後端の予約。進めた時刻に来たものを時刻順に走らせる。
+    let nextTimer = 1;
+    const timers = new Map<number, { at: number; callback: () => void }>();
+    const setTimer = (callback: () => void, ms: number) => {
+      const id = nextTimer++;
+      timers.set(id, { at: now + ms, callback });
+      return id;
+    };
+    const clearTimer = (id: number) => timers.delete(id);
+    new Function("window", "Date", "setTimeout", "clearTimeout", body)(
+      win,
+      clock,
+      setTimer,
+      clearTimer
+    );
     const fire = (type: string, event: Record<string, unknown>) =>
       listeners.get(type)!.listener({ isTrusted: true, ...event });
     return {
@@ -313,7 +327,17 @@ describe("activityBridgeScript (実行)", () => {
       posted,
       fire,
       advance(ms: number) {
-        now += ms;
+        const until = now + ms;
+        for (;;) {
+          const due = [...timers.entries()]
+            .filter(([, t]) => t.at <= until)
+            .sort(([, a], [, b]) => a.at - b.at)[0];
+          if (due === undefined) break;
+          timers.delete(due[0]);
+          now = due[1].at;
+          due[1].callback();
+        }
+        now = until;
       },
     };
   }
@@ -328,6 +352,8 @@ describe("activityBridgeScript (実行)", () => {
     expect([...listeners.keys()].sort()).toEqual([
       "pointerdown",
       "pointermove",
+      "pointerout",
+      "pointerover",
     ]);
     for (const { options } of listeners.values()) {
       expect(options).toEqual({ capture: true, passive: true });
@@ -342,22 +368,71 @@ describe("activityBridgeScript (実行)", () => {
     expect(posted).toEqual([ACTIVITY, ACTIVITY]);
   });
 
-  it("間隔の内は 1 回にまとめる", () => {
+  it("間隔の内は 1 回にまとめ、最後の動きは間隔が明けてから送る", () => {
     const { posted, fire, advance } = runBridge();
     for (let i = 0; i < 10; i += 1) {
       fire("pointermove", { screenX: i, screenY: 0 });
       advance(40);
     }
+    // 400ms の間に 10 回動いても、すぐ送ったのは最初の 1 回だけ。
     expect(posted).toHaveLength(1);
-    advance(500);
-    fire("pointermove", { screenX: 100, screenY: 0 });
+    // 間隔が明けた時点で、まとめた分を 1 回送る。
+    advance(100);
     expect(posted).toHaveLength(2);
+    // 何も来なければそれ以上は送らない。
+    advance(2_000);
+    expect(posted).toHaveLength(2);
+    fire("pointermove", { screenX: 100, screenY: 0 });
+    expect(posted).toHaveLength(3);
+  });
+
+  it("間隔の内の 1 回きりの動きも落とさない (#527)", () => {
+    // 作品の上で動かした直後に札へ乗り、また作品の上へ移って止めた形。本体は作品の上に
+    // ポインタがあることをこの知らせでしか知れないので、落とすと札が消えなくなる。
+    const { posted, fire, advance } = runBridge();
+    fire("pointermove", { screenX: 1, screenY: 1 });
+    advance(200);
+    fire("pointermove", { screenX: 50, screenY: 50 });
+    expect(posted).toHaveLength(1);
+    advance(300);
+    expect(posted).toEqual([ACTIVITY, ACTIVITY]);
   });
 
   it("画面上の位置が変わらない動き (合成されたもの) では知らせない", () => {
     const { posted, fire, advance } = runBridge();
     fire("pointermove", { screenX: 5, screenY: 5 });
     advance(1000);
+    fire("pointermove", { screenX: 5, screenY: 5 });
+    expect(posted).toHaveLength(1);
+  });
+
+  it("作品の外へ出て同じ位置へ戻ってきた動きは数える (#527)", () => {
+    const { posted, fire, advance } = runBridge();
+    fire("pointermove", { screenX: 5, screenY: 5 });
+    advance(1000);
+    // 文書の外へ出た (行き先が無い)。
+    fire("pointerout", { relatedTarget: null });
+    advance(1000);
+    fire("pointermove", { screenX: 5, screenY: 5 });
+    expect(posted).toHaveLength(2);
+  });
+
+  it("外から入ってきた (pointerover の行き元が無い) ときも位置を忘れる (#527)", () => {
+    // preview が別のプロセスにあると、Chrome は出たときの pointerout を作品へ送らないことがある。
+    const { posted, fire, advance } = runBridge();
+    fire("pointermove", { screenX: 5, screenY: 5 });
+    advance(1000);
+    fire("pointerover", { relatedTarget: null });
+    fire("pointermove", { screenX: 5, screenY: 5 });
+    expect(posted).toHaveLength(2);
+  });
+
+  it("作品の中の要素どうしの出入りでは位置を忘れない", () => {
+    const { posted, fire, advance } = runBridge();
+    fire("pointermove", { screenX: 5, screenY: 5 });
+    advance(1000);
+    fire("pointerout", { relatedTarget: {} });
+    fire("pointerover", { relatedTarget: {} });
     fire("pointermove", { screenX: 5, screenY: 5 });
     expect(posted).toHaveLength(1);
   });
