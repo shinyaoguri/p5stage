@@ -31,9 +31,16 @@ const ITEM_START = 560;
 
 /**
  * ダイアログの倍率 (#471)。答えを早く求める問い (削除・同意) で待たせないよう、
- * ダイアログだけ表の全体を半分の長さで出す (中身が 1 項目で 440ms)。メニューは等倍のまま。
+ * ダイアログは表の全体を半分の長さで出す (中身が 1 項目で 440ms)。
  */
 export const DIALOG_RATE = 0.5;
+
+/**
+ * メニューが出揃うまでの長さ (ms、#499)。倍率ではなく**全体の長さを固定**する —
+ * 倍率だと項目が増えるほど延び、等倍では項目の多いメニュー (アカウント) で 1.5 秒ほど
+ * 待たされた。メニューはダイアログより頻繁に開くので、項目数によらず 200ms で出揃わせる。
+ */
+export const MENU_DURATION = 200;
 
 /** 十字の並び。左上から時計回りに打つ。 */
 export const CORNERS = [
@@ -66,6 +73,11 @@ export interface AppearStep {
 export interface AppearScheduleOptions {
   /** 表のすべての時刻に掛ける倍率 (既定 1)。ダイアログは `DIALOG_RATE`。 */
   readonly rate?: number;
+  /**
+   * 全体の長さ (ms)。渡すと `rate` の代わりに、表の全体がこの長さに収まる倍率を掛ける
+   * (項目数によらず同じ長さで出揃う)。メニューは `MENU_DURATION`。
+   */
+  readonly duration?: number;
 }
 
 /**
@@ -81,13 +93,12 @@ export interface AppearScheduleOptions {
  *
  * 全体は 880ms (中身が 1 項目のとき) で、1 項目増えるごとに 80ms 延びる。
  * 中身が 0 項目でも枠と地は同じ時刻で出る。`rate` を渡すと、すべての時刻に掛ける
- * (並びと緩急は変わらない)。
+ * (並びと緩急は変わらない)。`duration` を渡すと、全体がその長さになる倍率を掛ける。
  */
 export function appearSchedule(
   itemCount: number,
   options: AppearScheduleOptions = {}
 ): AppearStep[] {
-  const rate = options.rate ?? 1;
   const steps: AppearStep[] = [];
 
   CORNERS.forEach((corner, i) => {
@@ -125,6 +136,10 @@ export function appearSchedule(
     });
   }
 
+  const rate =
+    options.duration === undefined
+      ? (options.rate ?? 1)
+      : options.duration / appearDuration(steps);
   if (rate === 1) return steps;
   return steps.map((step) => ({
     ...step,

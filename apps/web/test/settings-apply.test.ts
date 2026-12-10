@@ -26,37 +26,38 @@ describe("cssVariablesFor", () => {
     expect(variables["--split-ratio"]).toBe("0.35");
   });
 
-  it("札の地はサイトの墨 (--bg) を濃さの割合で透かす (ADR 0068)", () => {
-    // 地の色を設定で持たず、サイトのトークンから引く。割合は丸めた整数
-    // (0.85 * 100 は 85.00000000000001 になる)。
+  it("文字の影はサイトの地 (--bg) の色で、同じ影を 2 重に重ねる (ADR 0076)", () => {
+    // 影の色を設定で持たず、サイトのトークンから引く。
     expect(
-      cssVariablesFor(sanitizeSettings({ cardOpacity: 0.85 }))[
-        "--editor-card-bg"
+      cssVariablesFor(sanitizeSettings({ textShadowBlur: 5 }))[
+        "--editor-text-shadow"
       ]
-    ).toBe("color-mix(in srgb, var(--bg) 85%, transparent)");
-    expect(cssVariablesFor(DEFAULT_SETTINGS)["--editor-card-bg"]).toBe(
-      "color-mix(in srgb, var(--bg) 80%, transparent)"
+    ).toBe("0 0 5px var(--bg), 0 0 5px var(--bg)");
+    expect(cssVariablesFor(DEFAULT_SETTINGS)["--editor-text-shadow"]).toBe(
+      "0 0 3px var(--bg), 0 0 3px var(--bg)"
     );
   });
 
-  it("札は下限より薄くできない (保存値が下限を割っていても丸める)", () => {
-    // 白文字と影の頃の「不透明度 0.5」のような値を持ち込まれても、読めない薄さに
-    // ならない。
-    expect(sanitizeSettings({ cardOpacity: 0.3 }).cardOpacity).toBe(0.8);
+  it("影のぼかし 0 は影を付けない", () => {
+    expect(
+      cssVariablesFor(sanitizeSettings({ textShadowBlur: 0 }))[
+        "--editor-text-shadow"
+      ]
+    ).toBe("none");
   });
 
-  it("影で読ませていた頃の設定は捨てる", () => {
+  it("札を敷いていた頃と、それより前の使わない設定は捨てる", () => {
     const settings = sanitizeSettings({
+      cardOpacity: 0.9,
       textOpacity: 0.5,
-      textShadowBlur: 6,
       suggestBlur: 0,
     }) as Record<string, unknown>;
+    expect(settings.cardOpacity).toBeUndefined();
     expect(settings.textOpacity).toBeUndefined();
-    expect(settings.textShadowBlur).toBeUndefined();
     expect(settings.suggestBlur).toBeUndefined();
   });
 
-  it("選択範囲は札の上の文字色を基準にする (明なら墨、暗なら白 — ADR 0070)", () => {
+  it("選択範囲はコードの文字色を基準にする (明なら墨、暗なら白 — ADR 0070)", () => {
     const variables = cssVariablesFor(
       sanitizeSettings({ selectionOpacity: 0.3 })
     );
@@ -65,12 +66,12 @@ describe("cssVariablesFor", () => {
     );
   });
 
-  it("既定テーマ以外は明暗に関係なく墨の札に紙の文字色で載せる", () => {
+  it("既定テーマ以外は明暗に関係なく墨の影に紙の文字色で載せる", () => {
     const variables = cssVariablesFor(
       sanitizeSettings({ editorTheme: "monokai", selectionOpacity: 0.3 })
     );
-    expect(variables["--editor-card-bg"]).toBe(
-      "color-mix(in srgb, var(--ink) 80%, transparent)"
+    expect(variables["--editor-text-shadow"]).toBe(
+      "0 0 3px var(--ink), 0 0 3px var(--ink)"
     );
     expect(variables["--editor-selection-bg"]).toBe(
       "color-mix(in srgb, var(--paper) 30%, transparent)"
@@ -80,7 +81,7 @@ describe("cssVariablesFor", () => {
     );
   });
 
-  it("カーソルと現在行は、既定の白のままなら札の上の文字色に合わせる", () => {
+  it("カーソルと現在行は、既定の白のままならコードの文字色に合わせる", () => {
     const variables = cssVariablesFor(DEFAULT_SETTINGS);
     expect(variables["--editor-cursor-bg"]).toBe(
       `color-mix(in srgb, var(--fg) ${Math.round(DEFAULT_SETTINGS.cursorOpacity * 100)}%, transparent)`
@@ -93,12 +94,12 @@ describe("cssVariablesFor", () => {
   it("CSS が読む変数をすべて埋める", () => {
     // 変数が欠けると、その項目だけ前の設定が残り続ける。
     expect(Object.keys(cssVariablesFor(DEFAULT_SETTINGS)).sort()).toEqual([
-      "--editor-card-bg",
       "--editor-current-line-bg",
       "--editor-cursor-bg",
       // 書体だけはエディタの外にも効く (タブ・作品の名前・コンソール・トースト)。
       "--editor-font-family",
       "--editor-selection-bg",
+      "--editor-text-shadow",
       // 分割表示の比率 (split-view.css が読む — #182)。
       "--split-ratio",
     ]);
@@ -106,7 +107,7 @@ describe("cssVariablesFor", () => {
 });
 
 describe("editorOptionsFor", () => {
-  it("既定テーマはサイトが明なら紙の札の版を当てる (ADR 0070)", () => {
+  it("既定テーマはサイトが明なら紙の影の版を当てる (ADR 0070)", () => {
     expect(editorOptionsFor(DEFAULT_SETTINGS, "light").theme).toBe(
       "transparent-light"
     );

@@ -13,11 +13,14 @@
  *
  * **枠と十字は SVG で描き、「十字 → 線 → 中身」で現れる** (ADR 0064 追記、#416)。
  * パネルは外側 (`.menu-panel`: 開閉・名前・枠) と内側 (`.menu-body`: 項目の並び) の
- * 2 枚で、持ち主が項目を入れるのは内側 (`body`)。閉じるのは即時で、開く途中なら逆に戻す。
+ * 2 枚で、持ち主が項目を入れるのは内側 (`body`)。
+ * 開く動きは項目数によらず 200ms (`MENU_DURATION`、#499) で、閉じるときも同じ動きを 200ms で
+ * 逆に再生する。
  */
 
 import "../../styles/menu.css";
 
+import { MENU_DURATION } from "../../lib/ui/appear-schedule";
 import { Appearance, visibleElements } from "./appear";
 import { drawFrame } from "./frame";
 import { ICONS, type IconName } from "./toolbar-button";
@@ -80,6 +83,10 @@ export class DropdownMenu {
         visibleElements(
           body.querySelectorAll(".menu-item, .menu-note, .menu-separator")
         ),
+      // 項目数によらず 200ms で出揃う (#499)。等倍では項目が多いと出揃うまで待たされる。
+      duration: MENU_DURATION,
+      // 閉じるときも同じ 200ms で逆に再生する (#499)。
+      animateClose: true,
     });
 
     toggle.setAttribute("aria-controls", this.#panel.id);
@@ -164,7 +171,7 @@ export class DropdownMenu {
    * 開閉の状態を DOM へ映す。
    *
    * 開閉の状態 (`aria-expanded`・押されたままの見た目) はすぐ切り替える。パネルを隠すのは
-   * `Appearance` が決める — 開き切っていれば即時、開く途中なら逆に戻し切ってから。
+   * `Appearance` が決める — 開く動きを 200ms で逆に再生し切ってから (開く途中ならそこから)。
    */
   #apply(): void {
     if (this.#open) {
@@ -242,18 +249,26 @@ export function setMenuItemLabel(item: HTMLElement, label: string): void {
 /**
  * 項目から開いたパネルを閉じた後、フォーカスを戻す。
  *
- * 戻し先は**その項目**…だが、メニューが閉じていれば項目は見えず `focus()` が
- * 効かない (フォーカスが body へ落ちて行き場を失う)。そのときは代わりに
- * **メニューの開閉ボタン**へ戻す。押せる場所のうち、いちばん項目に近い。
+ * 戻し先は**その項目**…だが、メニューが閉じていれば項目はやがて隠れ、フォーカスが
+ * body へ落ちて行き場を失う。そのときは代わりに**メニューの開閉ボタン**へ戻す。
+ * 押せる場所のうち、いちばん項目に近い。
+ *
+ * 閉じているかは**開閉ボタンの `aria-expanded`** で見る (即時に切り替わる)。項目が
+ * 見えているかでは判定できない — メニューは閉じるときに 200ms かけて逆に再生してから
+ * 隠れる (#499) ので、その間に項目へ返したフォーカスは、パネルが隠れた時点で外れる (#510)。
  */
 export function focusMenuOpener(item: HTMLElement): void {
-  if (item.offsetParent !== null) {
-    item.focus();
-    return;
-  }
   const toggle = item
     .closest(".menu-host")
     ?.querySelector<HTMLElement>(":scope > button");
+  const menuClosed =
+    toggle !== null &&
+    toggle !== undefined &&
+    toggle.getAttribute("aria-expanded") !== "true";
+  if (!menuClosed && item.offsetParent !== null) {
+    item.focus();
+    return;
+  }
   toggle?.focus();
 }
 

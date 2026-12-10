@@ -3,13 +3,15 @@
  *
  * 中のボタンは操作列と同じ .toolbar-btn。並べたボタンを**薄い枠 1 本で囲み**、
  * 別々の 3 つのボタンではなく「1 つの切り替えの今どれか」と読ませる。選ばれている
- * 側は .is-active をティールで塗って示す。
+ * 側は .is-active をティールで塗って示す (エディタの帯の中では枠も塗りも沈める — ADR 0077)。
  *
  * 枠は `outline` で描く。箱の寸法に入らないので、操作列の他のボタンと高さが揃った
  * まま並び、中のボタンの背景より上に描かれる (枠が背景に隠れない)。
  *
- * 色は tokens.css から引く。地だけは変数で持ち、別の地に置く箇所 (作品ページ — #321) は
- * 変数だけを上書きする。
+ * 色は tokens.css から引く。地・枠・選ばれている側の色は変数で持ち、置き場所の側が
+ * 変数だけを上書きする (作品ページの地 — #321 / エディタの帯は枠と塗りを沈める —
+ * ADR 0077 決定 1)。枠と選ばれている側は**祖先から上書きできるよう、ここでは既定値を
+ * `var()` の落とし先に書く** (この要素に変数を置くと、祖先の上書きが届かない)。
  */
 
 .segmented-switch {
@@ -20,7 +22,7 @@
   flex: 0 0 auto;
   border-radius: 0;
   background: var(--segmented-bg);
-  outline: var(--stroke-rule) solid var(--rule);
+  outline: var(--stroke-rule) solid var(--segmented-frame, var(--rule));
 }
 
 /* 中のボタンは隣どうし隙間なく並べる。角は 0 (ADR 0064 決定 4)。 */
@@ -28,9 +30,9 @@
   border-radius: 0;
 }
 
-/* 選ばれている側はティールの塗り (ADR 0064 決定 3 の 3「表示モード」、#415)。操作列の他の
+/* 選ばれている側はティールの塗り (ADR 0064 決定 3 の 3「表示モード」、#415。帯の中は除く)。操作列の他の
    `.toolbar-btn.is-active` (押している間の表示) はこの切り替えの外なので変えない。 */
 .segmented-switch > .toolbar-btn.is-active {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--segmented-active-bg, var(--accent));
+  color: var(--segmented-active-fg, var(--on-accent));
 }

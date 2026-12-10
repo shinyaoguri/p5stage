@@ -90,29 +90,28 @@ test.describe("エディタ設定", () => {
       .toBeNull();
   });
 
-  test("札の濃さは CSS 変数として当たり、行の札に敷かれる", async ({
+  test("影のぼかしは CSS 変数として当たり、コードの文字に影が付く", async ({
     page,
   }) => {
     await openEditor(page);
     await openSettings(page);
 
-    await (await settingControl(page, "cardOpacity")).fill("1");
+    await (await settingControl(page, "textShadowBlur")).fill("5");
 
-    // CSS でしか触れない層。Monaco のオプションと二重に指定しない (ADR 0068)。
+    // CSS でしか触れない層。Monaco のオプションと二重に指定しない (ADR 0076)。
     await expect
       .poll(() =>
         page.evaluate(() =>
-          document.documentElement.style.getPropertyValue("--editor-card-bg")
+          document.documentElement.style.getPropertyValue(
+            "--editor-text-shadow"
+          )
         )
       )
-      .toBe("color-mix(in srgb, var(--bg) 100%, transparent)");
-    // 札は行の中身 (`.view-line > span`) に敷かれる。濃さ 100% なら墨 (#0b0b0c) が
-    // 透けずに載る (`color-mix()` の結果は `color(srgb …)` の形で返る。不透明なので
-    // 4 つ目の値が付かない)。
-    await expect(page.locator("#editor .view-line > span").first()).toHaveCSS(
-      "background-color",
-      "color(srgb 0.0431373 0.0431373 0.0470588)"
-    );
+      .toBe("0 0 5px var(--bg), 0 0 5px var(--bg)");
+    // 影は行の層から文字へ継承される。地は敷かない (札をやめた — ADR 0076)。
+    const line = page.locator("#editor .view-line > span").first();
+    await expect(line).toHaveCSS("text-shadow", /5px/);
+    await expect(line).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   });
 
   test("括弧の色分けはモデル側で無効になっている", async ({ page }) => {
