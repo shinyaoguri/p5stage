@@ -272,9 +272,12 @@ export function shortcutBridgeScript(runnerOrigin: string): string {
  * - 拾うのは**見る人の手**だけ: `isTrusted` で、エディタがマウスの位置を渡すために
  *   組み立てたイベント (ADR 0028 の `PointerRelay`) や、スケッチが自分で投げたものを除く。
  *   ポインタは画面上で実際に動いたときだけ数える (スクロールなどで座標の変わらない
- *   `pointermove` が合成されることがある — エディタの帯の `pointerMoved` と同じ事情)
+ *   `pointermove` が合成されることがある — エディタの帯の `pointerMoved` と同じ事情)。
+ *   作品の外との出入りで位置を忘れ、同じ位置へ戻ってきた動きも数える
  * - キー入力は拾わない。キーで遊ぶ作品で、遊んでいる間ずっと札が出たままになる
- * - 送る頻度は `intervalMs` に 1 回まで絞る (動きのたびに送らない)
+ * - 送る頻度は `intervalMs` に 1 回まで絞る (動きのたびに送らない)。間隔の内に来た最後の
+ *   動きは落とさず、間隔が明けたら送る (`trailing-throttle.ts` と同じ形 — #527。本体は作品の
+ *   上にポインタがあることをこの知らせでしか知れない)
  * - 既定の動作も伝播も止めない (札を出すタップは、作品にもそのまま届く)
  */
 export function activityBridgeScript(
@@ -286,13 +289,13 @@ export function activityBridgeScript(
   var TARGET = ${serializeForScript(runnerOrigin)};
   var INTERVAL = ${serializeForScript(intervalMs)};
   var last = -Infinity;
+  var pending = null;
   var lastX = null;
   var lastY = null;
 
-  function send() {
-    var now = Date.now();
-    if (now - last < INTERVAL) return;
-    last = now;
+  function post() {
+    pending = null;
+    last = Date.now();
     try {
       window.parent.postMessage(
         { source: "p5stage-sketch", kind: "activity" },
@@ -301,6 +304,16 @@ export function activityBridgeScript(
     } catch (e) {
       /* 知らせが届かなくても、札は帯の上の動きで出せる */
     }
+  }
+
+  function send() {
+    var wait = INTERVAL - (Date.now() - last);
+    if (wait <= 0) {
+      if (pending !== null) clearTimeout(pending);
+      post();
+      return;
+    }
+    if (pending === null) pending = setTimeout(post, wait);
   }
 
   window.addEventListener(
@@ -321,6 +334,17 @@ export function activityBridgeScript(
     },
     { capture: true, passive: true }
   );
+  // 作品の外との出入りで位置を忘れる。戻ってきたのが出たときと同じ位置でも、戻った動きを
+  // 数える (位置の比べは、作品の中で止まったポインタに合成される動きを除くためのもの)。
+  // 外との出入りは relatedTarget が無い。preview が本体と別のプロセスにあると、Chrome は
+  // 出たときの pointerout を作品へ送らないことがあるので、入ったときの pointerover でも忘れる。
+  function forget(event) {
+    if (!event.isTrusted || event.relatedTarget !== null) return;
+    lastX = null;
+    lastY = null;
+  }
+  window.addEventListener("pointerout", forget, { capture: true, passive: true });
+  window.addEventListener("pointerover", forget, { capture: true, passive: true });
 })();
 </script>`;
 }

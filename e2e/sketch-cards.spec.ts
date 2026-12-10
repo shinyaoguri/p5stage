@@ -151,7 +151,10 @@ test.describe("作品ページの札の出し入れ (#505)", () => {
     await page.waitForTimeout(LONGER_THAN_IDLE_MS);
     await expect(sketchPage(page)).toHaveAttribute("data-cards", "shown");
     await page.mouse.up();
-    await page.mouse.move(center.x, center.y);
+    // 上と同じ点へ一度に戻すと、作品からは「止まったポインタに合成された動き」と見分けが
+    // 付かない (preview は別のプロセスなので、作品の文書には出入りが届かない — #527)。
+    // 人の手と同じく、途中を通って作品の上の別の点へ動かす。
+    await page.mouse.move(center.x + 30, center.y + 20, { steps: 4 });
     await waitHidden(page);
   });
 

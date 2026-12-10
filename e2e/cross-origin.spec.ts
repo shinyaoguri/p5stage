@@ -15,6 +15,7 @@ import {
   openEditor,
   previewFrame,
   runnerFrame,
+  typeIntoEditor,
 } from "./helpers";
 import { PREVIEW_ORIGIN, WEB_ORIGIN } from "./origins";
 
@@ -142,5 +143,89 @@ test.describe("別オリジン実行", () => {
     // 割り込みで状態が壊れていないこと (実行は引き続き通る)。
     await page.keyboard.press("ControlOrMeta+Enter");
     await expectGeneration(page, 2);
+  });
+});
+
+/**
+ * 作品の無限ループで本体の画面まで固まらないこと (#527)。
+ *
+ * 本体と preview は同じサイトなので、そのままでは Chrome が同じプロセス・同じイベントループに
+ * 載せる。preview に `Origin-Agent-Cluster: ?1` を付けると、preview だけが別のエージェント
+ * クラスタに分かれ、Chrome ではプロセスも分かれる (#520 の試作)。WebKit では効かないが、
+ * E2E は chromium だけで回している。
+ *
+ * `self.originAgentCluster` は見ない。Chrome はヘッダが無くても既定でオリジン単位の
+ * クラスタにする (本体の文書でも true になる) が、それだけではプロセスは分かれず、
+ * 本体も一緒に固まる。確かめるべきは「固まらない」ことそのもの。
+ */
+test.describe("作品の無限ループ", () => {
+  /** `promise` が `ms` 以内に決着しなければ "timeout" を返す。 */
+  const within = <T>(promise: Promise<T>, ms: number): Promise<T | "timeout"> =>
+    Promise.race([
+      promise,
+      new Promise<"timeout">((resolve) =>
+        setTimeout(() => resolve("timeout"), ms)
+      ),
+    ]);
+
+  test("preview の応答はどれも Origin-Agent-Cluster を付ける", async ({
+    request,
+  }) => {
+    // 同じオリジンの文書で値がばらつくと、最初に読み込んだ文書の値に固定されて食い違う。
+    // ランナーの文書だけでなく、スクリプトや見つからない応答にも付いていること。
+    for (const path of ["/runner/", "/no-such-file"]) {
+      const response = await request.get(`${PREVIEW_ORIGIN}${path}`);
+      expect(response.headers()["origin-agent-cluster"], path).toBe("?1");
+    }
+  });
+
+  test("作品が無限ループに入っても、本体の画面は応え続ける", async ({
+    page,
+  }) => {
+    await openEditor(page);
+
+    await typeIntoEditor(page, "while (true) {}");
+    await page.keyboard.press("ControlOrMeta+Enter");
+
+    // 作品が本当に固まったこと (ランナーは作品と同じイベントループなので応えなくなる)。
+    // ここが通らないと、下の「本体が応える」は何も確かめていないことになる。
+    await expect
+      .poll(
+        () =>
+          within(
+            runnerFrame(page, PREVIEW_ORIGIN).evaluate(() => true),
+            1_000
+          ),
+        { message: "作品が無限ループに入っていません", timeout: 10_000 }
+      )
+      .toBe("timeout");
+
+    // 本体のイベントループが回っていること。同じプロセスだと evaluate 自体が返らない。
+    const longestGap = await within(
+      page.evaluate(
+        () =>
+          new Promise<number>((resolve) => {
+            let last = performance.now();
+            let longest = 0;
+            const started = last;
+            const tick = (now: number): void => {
+              longest = Math.max(longest, now - last);
+              last = now;
+              if (now - started < 1_000) requestAnimationFrame(tick);
+              else resolve(longest);
+            };
+            requestAnimationFrame(tick);
+          })
+      ),
+      5_000
+    );
+    expect(longestGap, "本体の画面が固まっています").not.toBe("timeout");
+    expect(longestGap).toBeLessThan(500);
+
+    // エディタに打った文字が画面に出る (固まったままの作品を書き直せる)。
+    await page.keyboard.type(" // e2e-still-alive");
+    await expect(page.locator("#editor .view-lines")).toContainText(
+      "e2e-still-alive"
+    );
   });
 });
