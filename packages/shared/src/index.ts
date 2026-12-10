@@ -67,6 +67,7 @@ export type { ShortcutAction, ShortcutEvent } from "./shortcuts";
 
 export {
   CHANNEL,
+  ACTIVITY_INTERVAL_MS,
   MIN_RUNNER_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   envelope,

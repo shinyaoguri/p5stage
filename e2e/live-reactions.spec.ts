@@ -29,6 +29,7 @@ import {
   openEditor,
   saveNewSketch,
   typeIntoEditor,
+  wakeSketchCards,
 } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 
@@ -198,6 +199,8 @@ test.describe("ライブのリアクション", () => {
       await openSketchPage(own, id);
       await expect(picker(own)).toBeHidden();
 
+      // 送るボタンは手を動かした時だけ出る (#505)。
+      await wakeSketchCards(sending);
       await sending.locator('.reaction-send[data-kind="clap"]').click();
       // 送った直後は間隔のあいだ押せない (サーバも同じ間隔で絞る)。
       await expect(
@@ -231,6 +234,47 @@ test.describe("ライブのリアクション", () => {
       await expect(feed(page).locator(".reaction-bubble")).toHaveCount(0, {
         timeout: 10_000,
       });
+    } finally {
+      await sender.close();
+      await anonymous.close();
+    }
+  });
+
+  test("作品ページの札が消えている間も、届いたリアクションは出す (#505)", async ({
+    page,
+    browser,
+  }) => {
+    const id = await savePublicSketch(page, "e2e-札が消えていても届く");
+    await setAccepting(page, true);
+
+    const sender = await senderContext(browser);
+    const anonymous = await browser.newContext({ baseURL: WEB_ORIGIN });
+    try {
+      const watching = await anonymous.newPage();
+      await openSketchPage(watching, id);
+      // 手を動かさないので、版と反応の札は消える。
+      await expect(watching.locator(".sketch-page")).toHaveAttribute(
+        "data-cards",
+        "hidden",
+        { timeout: 8_000 }
+      );
+
+      // 画面を通さずに送る (送り手のページの札の出し入れに左右されないように)。
+      const sending = await sender.newPage();
+      await openSketchPage(sending, id);
+      await sendRaw(sending, id, 1);
+
+      await expect(feed(watching)).toHaveAttribute("data-received", "1", {
+        timeout: ARRIVAL_TIMEOUT_MS,
+      });
+      await expect(
+        feed(watching).locator(".reaction-bubble").first()
+      ).toBeVisible();
+      // 届いたことで札まで出すことはしない (見ている人の手は動いていない)。
+      await expect(watching.locator(".sketch-page")).toHaveAttribute(
+        "data-cards",
+        "hidden"
+      );
     } finally {
       await sender.close();
       await anonymous.close();

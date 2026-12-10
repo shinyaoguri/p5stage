@@ -6,6 +6,7 @@
  */
 
 import {
+  ACTIVITY_INTERVAL_MS,
   PROTOCOL_VERSION,
   envelope,
   getTransition,
@@ -23,6 +24,7 @@ import {
 import { buildSketchHtml, MissingEntryFileError } from "./build-html";
 import { captureSketch } from "./capture";
 import {
+  activityBridgeScript,
   consoleBridgeScript,
   fileLoaderBridgeScript,
   shortcutBridgeScript,
@@ -137,6 +139,20 @@ function main(): void {
   };
 
   /**
+   * 見る人が作品の上で手を動かした (#505)。
+   *
+   * スケッチのブリッジも絞って送ってくるが、そこで動いているのは他者のコードが触れる
+   * 文書なので、本体へ渡す前にここでも `ACTIVITY_INTERVAL_MS` に 1 回まで絞る。
+   */
+  let lastActivity = Number.NEGATIVE_INFINITY;
+  const reportActivity = (): void => {
+    const now = performance.now();
+    if (now - lastActivity < ACTIVITY_INTERVAL_MS) return;
+    lastActivity = now;
+    toHost({ type: "activity" });
+  };
+
+  /**
    * 世代ごとの blob URL。
    *
    * 演出の間は新旧 2 つのスケッチが同時に生きているため、「次の実行が始まったら
@@ -171,6 +187,7 @@ function main(): void {
         headScripts: [
           // ショートカットの中継はスケッチのコードより先に聞き始める (ADR 0031)。
           shortcutBridgeScript(window.location.origin),
+          activityBridgeScript(window.location.origin, ACTIVITY_INTERVAL_MS),
           consoleBridgeScript(window.location.origin),
           fileLoaderBridgeScript(
             buildRuntimeUrlMap(runtimeUrls, document.baseURI)
@@ -225,6 +242,11 @@ function main(): void {
         timestamp?: unknown;
       };
       if (data?.source !== "p5stage-sketch") return;
+      // 見る人の手の知らせ (#505)。中身は持たない。
+      if (data.kind === "activity") {
+        reportActivity();
+        return;
+      }
       // ショートカットの中継 (ADR 0031)。知っている動作だけを本体の言葉に直して送る。
       if (data.kind === "shortcut") {
         if (
@@ -336,6 +358,30 @@ function main(): void {
       }
     }
   });
+
+  // スケッチの外 (演出の途中・スケッチが無い) で動いた手も同じく知らせる (#505)。
+  // スケッチの上の動きはスケッチの文書に届き、ここには来ない。
+  let lastPointer: { x: number; y: number } | null = null;
+  window.addEventListener(
+    "pointermove",
+    (event) => {
+      if (!event.isTrusted) return;
+      const moved =
+        lastPointer === null ||
+        lastPointer.x !== event.screenX ||
+        lastPointer.y !== event.screenY;
+      lastPointer = { x: event.screenX, y: event.screenY };
+      if (moved) reportActivity();
+    },
+    { capture: true, passive: true }
+  );
+  window.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.isTrusted) reportActivity();
+    },
+    { capture: true, passive: true }
+  );
 
   // フォーカスがスケッチではなくランナーの文書にある間 (スケッチを渡す前・スケッチが
   // 無い) のショートカット。スケッチの中ではブリッジが中継するので、ここには来ない。

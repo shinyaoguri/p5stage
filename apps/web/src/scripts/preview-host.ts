@@ -57,6 +57,11 @@ export interface PreviewHostOptions {
    * ランナーが受け取って中継してくる。
    */
   onShortcut?(action: RunnerShortcut): void;
+  /**
+   * 見る人が作品の上で手を動かした (#505)。ランナーが `ACTIVITY_INTERVAL_MS` に 1 回まで
+   * 絞って知らせる。古いランナー (版 8 まで) からは来ない。
+   */
+  onActivity?(): void;
 }
 
 /** ランナーのパス。 */
@@ -442,6 +447,9 @@ export class PreviewHost {
       case "shortcut":
         // 送り主は上で確かめた (今のランナーの window)。動作の種類はパーサが絞った。
         this.#options.onShortcut?.(message.action);
+        return;
+      case "activity":
+        this.#options.onActivity?.();
         return;
     }
   };

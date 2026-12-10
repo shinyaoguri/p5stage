@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { SHORTCUT_CASES } from "../../../packages/shared/test/shortcut-cases";
 import {
+  activityBridgeScript,
   consoleBridgeScript,
   fileLoaderBridgeScript,
   serializeForScript,
@@ -275,4 +276,97 @@ describe("shortcutBridgeScript (実行)", () => {
       expect(stopped).toBe(true);
     });
   }
+});
+
+/**
+ * 見る人の手の知らせ (#505)。注入するスクリプトをそのまま走らせ、時計を差し替えて確かめる。
+ */
+describe("activityBridgeScript (実行)", () => {
+  type Listener = (event: unknown) => void;
+
+  function runBridge(intervalMs = 500) {
+    const body = activityBridgeScript("https://preview.example", intervalMs)
+      .replace(/^<script>/, "")
+      .replace(/<\/script>$/, "");
+    const listeners = new Map<
+      string,
+      { listener: Listener; options: unknown }
+    >();
+    const posted: { message: unknown; target: string }[] = [];
+    let now = 10_000;
+    const win = {
+      addEventListener(type: string, listener: Listener, options: unknown) {
+        listeners.set(type, { listener, options });
+      },
+      parent: {
+        postMessage(message: unknown, target: string) {
+          posted.push({ message, target });
+        },
+      },
+    };
+    const clock = { now: () => now };
+    new Function("window", "Date", body)(win, clock);
+    const fire = (type: string, event: Record<string, unknown>) =>
+      listeners.get(type)!.listener({ isTrusted: true, ...event });
+    return {
+      listeners,
+      posted,
+      fire,
+      advance(ms: number) {
+        now += ms;
+      },
+    };
+  }
+
+  const ACTIVITY = {
+    message: { source: "p5stage-sketch", kind: "activity" },
+    target: "https://preview.example",
+  };
+
+  it("捕捉段で受け身に聞く (スケッチの動作を止めない)。キーは聞かない", () => {
+    const { listeners } = runBridge();
+    expect([...listeners.keys()].sort()).toEqual([
+      "pointerdown",
+      "pointermove",
+    ]);
+    for (const { options } of listeners.values()) {
+      expect(options).toEqual({ capture: true, passive: true });
+    }
+  });
+
+  it("ポインタが動いた・押したら知らせる", () => {
+    const { posted, fire, advance } = runBridge();
+    fire("pointermove", { screenX: 1, screenY: 1 });
+    advance(500);
+    fire("pointerdown", { screenX: 1, screenY: 1 });
+    expect(posted).toEqual([ACTIVITY, ACTIVITY]);
+  });
+
+  it("間隔の内は 1 回にまとめる", () => {
+    const { posted, fire, advance } = runBridge();
+    for (let i = 0; i < 10; i += 1) {
+      fire("pointermove", { screenX: i, screenY: 0 });
+      advance(40);
+    }
+    expect(posted).toHaveLength(1);
+    advance(500);
+    fire("pointermove", { screenX: 100, screenY: 0 });
+    expect(posted).toHaveLength(2);
+  });
+
+  it("画面上の位置が変わらない動き (合成されたもの) では知らせない", () => {
+    const { posted, fire, advance } = runBridge();
+    fire("pointermove", { screenX: 5, screenY: 5 });
+    advance(1000);
+    fire("pointermove", { screenX: 5, screenY: 5 });
+    expect(posted).toHaveLength(1);
+  });
+
+  it("見る人の手ではない (組み立てた) イベントでは知らせない", () => {
+    // エディタがマウスの位置を渡すために作るイベント (ADR 0028) で札を出さない。
+    const { posted, fire } = runBridge();
+    fire("pointermove", { isTrusted: false, screenX: 1, screenY: 1 });
+    fire("pointerdown", { isTrusted: false });
+    expect(posted).toEqual([]);
+  });
 });
