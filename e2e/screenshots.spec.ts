@@ -364,7 +364,12 @@ const SHOTS = [
   {
     file: "studio-member-names.png",
     caption:
-      "スタジオページの名簿 (主催 — 名乗った名前を @login に添えて並べる。名前は所属者にだけ見え、主催とメンバーは「あなたの名前」で名乗り直せる #538)",
+      "スタジオページの名簿 (主催 — 名乗った名前を @login に添えて 1 人 1 行に並べる。名前は所属者にだけ見え、主催とメンバーは「あなたの名前」で名乗り直せる。立場を変えるボタンは名簿に出さない #538 / #578)",
+  },
+  {
+    file: "studio-roster-class.png",
+    caption:
+      "40 人の授業の名簿 (主催 — 先頭の 10 人と「ほか 30 人」に畳む。長い名前は名前の側だけを省略して @login は切らない。名乗っていない人に印 #578)",
   },
   {
     file: "studio-entry.png",
@@ -428,7 +433,7 @@ const SHOTS = [
   {
     file: "studio-hosts.png",
     caption:
-      "スタジオページの名簿 (作成者が見る — 自分の行に「作成者」の印、メンバーの行に「主催にする」#271)",
+      "スタジオの設定の「主催」と「メンバー」(作成者が見る — 自分の行に「作成者」の印、メンバーの行に「主催にする」と「外す」。立場の変更は名簿からここへ移した #271 / #578)",
   },
   {
     file: "studio-archive-duplicate.png",
@@ -1207,28 +1212,31 @@ test.describe("画面の証跡 @shots", () => {
     await order.screenshot({ path: `${OUT}/studio-order.png` });
     await page.goto(studioUrl);
 
-    // 作成者が見る名簿。メンバーの行に「主催にする」が出る (#271)。
-    const roster = page.locator("[data-studio-roster]");
+    // 作成者が見る設定の「主催」と「メンバー」。メンバーの行に「主催にする」が出る
+    // (#271。名簿から設定へ移した — #578)。
+    await page.goto(`${studioUrl}/settings`);
+    await formsReady(page);
     await expect(
-      roster.getByRole("button", { name: "主催にする" })
-    ).toBeVisible();
-    // 欄は本文の高さまで伸びるので、主催とメンバーの 2 つの節だけを切り出す。
-    // 上端にあるので、固定のヘッダーが重ならないよう先頭に戻してから撮る。
-    await page.evaluate(() => window.scrollTo(0, 0));
+      page.locator("#studio-member-removal [data-host-change]")
+    ).toHaveText("主催にする");
+    const hostRoles = page.locator("#studio-host-roles");
+    // 端へ寄せると固定のヘッダーが欄の上に写り込むので、画面の中ほどへ動かす。
+    await hostRoles.evaluate((element) =>
+      element.scrollIntoView({ block: "center" })
+    );
     await settle(page);
-    const hosts = await page.locator("#studio-hosts").boundingBox();
-    const members = await page.locator("#studio-members").boundingBox();
+    const hosts = await hostRoles.boundingBox();
+    const members = await page.locator("#studio-member-removal").boundingBox();
     if (hosts === null || members === null) {
-      throw new Error("名簿の節が見つかりません");
+      throw new Error("主催とメンバーの欄が見つかりません");
     }
-    const padding = 12;
     await page.screenshot({
       path: `${OUT}/studio-hosts.png`,
       clip: {
-        x: Math.min(hosts.x, members.x) - padding,
-        y: hosts.y - padding,
-        width: Math.max(hosts.width, members.width) + padding * 2,
-        height: members.y + members.height - hosts.y + padding * 2,
+        x: Math.min(hosts.x, members.x),
+        y: hosts.y,
+        width: Math.max(hosts.width, members.width),
+        height: members.y + members.height - hosts.y,
       },
     });
 
@@ -1412,6 +1420,23 @@ test.describe("画面の証跡 @shots", () => {
     await page
       .locator("[data-studio-roster]")
       .screenshot({ path: `${OUT}/studio-member-names.png` });
+  });
+
+  test("授業の人数の名簿 @shots", async ({ page }) => {
+    // 40 人の所属は種 (`e2e/seed.sql` の E2ERosterClass01) に置いてある (#578)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    await page.goto("/studios/E2ERosterClass01");
+    await formsReady(page);
+    await expect(
+      page.locator("#studio-members [data-roster-more] summary")
+    ).toHaveText("ほか 30 人");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page);
+    await page
+      .locator("[data-studio-roster]")
+      .screenshot({ path: `${OUT}/studio-roster-class.png` });
   });
 
   test("主催だけのコレクションとコードを隠すピック @shots", async ({

@@ -461,3 +461,44 @@ UPDATE sketches
    SET revision_checked_at = (unixepoch() + 365 * 86400) * 1000
  WHERE id LIKE 'E2E%'
    AND revision_checked_at <> 0;
+
+-- 授業の人数のスタジオ (#578)。名簿を 40 人で確かめる (`e2e/studio-roster.spec.ts`)。
+--
+-- ログインできる偽利用者は 2 人だけなので、40 人の所属は種でしか作れない。主催は
+-- ログインする人 (20250812 — 上で行を置いてある)。メンバーは 4400001〜4400040 の 40 人で、
+-- 4 の倍数の人は名乗っていない・2 番は長い名前 (40 文字以内)・奇数の人はアバターが無い。
+-- 参加した順 (`joined_at`) は番号の順。
+--
+-- 所属の行を先に消してから作り直す (`INSERT OR REPLACE` はスタジオの行を消して入れ直すので、
+-- 所属の行が残っていると外部キーに当たる — 手元で E2E を繰り返したとき)。
+DELETE FROM studio_members WHERE studio_id = 'E2ERosterClass01';
+
+INSERT OR REPLACE INTO users (id, login, avatar_url, created_at, updated_at)
+WITH RECURSIVE students(n) AS (
+  SELECT 1 UNION ALL SELECT n + 1 FROM students WHERE n < 40
+)
+SELECT 4400000 + n, 'e2e-student-' || printf('%02d', n),
+       CASE WHEN n % 2 = 1 THEN NULL
+            ELSE 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+       END,
+       0, 0
+FROM students;
+
+INSERT OR REPLACE INTO studios
+  (id, owner_id, title, description, invite_token, created_at, updated_at)
+VALUES
+  ('E2ERosterClass01', 20250812, 'E2E 40 人の授業', '', 'E2ERosterClassInvite0001', 0, 0);
+
+INSERT INTO studio_members (studio_id, user_id, role, joined_at, display_name)
+VALUES ('E2ERosterClass01', 20250812, 'host', 0, NULL);
+
+INSERT INTO studio_members (studio_id, user_id, role, joined_at, display_name)
+WITH RECURSIVE students(n) AS (
+  SELECT 1 UNION ALL SELECT n + 1 FROM students WHERE n < 40
+)
+SELECT 'E2ERosterClass01', 4400000 + n, 'member', 1000 + n,
+       CASE WHEN n % 4 = 0 THEN NULL
+            WHEN n = 2 THEN 'とても長い名前を名乗った学生 情報工学科 三年 二組 出席番号二番'
+            ELSE '2026' || printf('%03d', n) || ' 学生 ' || n
+       END
+FROM students;
