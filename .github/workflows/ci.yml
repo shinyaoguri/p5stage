@@ -354,10 +354,20 @@ jobs:
       # **E2E が落ちても撮る** (`always`)。見た目が壊れているから落ちている、という
       # ときにこそ要る。撮影自体が失敗しても E2E の判定は変えない (`continue-on-error`) —
       # 証跡が無いことは、テストが通ったかどうかとは別の話。
+      #
+      # ただし落ちたことは隠さない (#440)。ジョブの注記 (`::warning::`) に出し、
+      # 下の「証跡を PR にコメント」も `steps.take-shots.outcome` を見て一言添える。
+      # 撮れた分だけを並べると、欠けた場面に誰も気付かない (#432)。落ちたテストの
+      # トレースは「撮影が落ちたときだけレポートを残す」で持ち帰る。
       - name: 画面の証跡を撮る
+        id: take-shots
         if: always() && steps.scope.outputs.run == 'true'
         continue-on-error: true
-        run: npm run shots
+        run: |
+          npm run shots || {
+            echo "::warning::画面の証跡の撮影が失敗しました。欠けた場面があります (このステップのログを見てください)"
+            exit 1
+          }
 
       # **Gyazo へ上げる。** GitHub は外部 URL の画像しか本文に描かないので、
       # artifact (zip) では「落として開く」手間が要る。**PR を開いたその場で見える**
@@ -379,15 +389,24 @@ jobs:
             echo "::notice::GYAZO_ACCESS_TOKEN が未設定のため画面の証跡は共有しません"
             exit 0
           fi
+          # 1 枚も撮れなくても shots.tsv は置く (空のまま)。次のステップが撮影の失敗を
+          # PR へ知らせられるように (#440)。トークンが無い fork の PR には置かない —
+          # コメントを書く権限も無い。
+          : > shots.tsv
+          # manifest にあるのに貼れない場面 (撮れていない・上げられなかった) の説明。
+          # 撮影のステップが通っても欠けることがある (動きの道具が無い・Gyazo の失敗)。
+          : > shots-missing.txt
           if [ ! -f e2e/shots/manifest.json ]; then
             echo "::warning::画面の証跡が撮れていません"
             exit 0
           fi
 
           # 何を撮ったかは spec 側が manifest.json に書く (対応表を二重に持たない)。
-          : > shots.tsv
           while IFS=$'\t' read -r file caption; do
-            [ -f "e2e/shots/$file" ] || continue
+            if [ ! -f "e2e/shots/$file" ]; then
+              printf '%s\n' "$caption (撮れていない)" >> shots-missing.txt
+              continue
+            fi
             # 失敗の理由 (401 ならトークン、5xx なら Gyazo 側) を切り分けられるよう、
             # HTTP ステータスと応答の message をログに残す。応答にトークンは含まれない。
             # caption は文字列のまま送る (-F だと先頭の @ や < をファイル指定と解釈する)。
@@ -403,8 +422,10 @@ jobs:
               # 認証の失敗は残りの画像でも同じなので、何度も叩かない。
               if [ "$status" = "401" ] || [ "$status" = "403" ]; then
                 echo "::warning::GYAZO_ACCESS_TOKEN が受け付けられません。失効していないか、リポジトリシークレットの値を確かめてください"
+                printf '%s\n' "$caption 以降のすべて (GYAZO_ACCESS_TOKEN が受け付けられない)" >> shots-missing.txt
                 break
               fi
+              printf '%s\n' "$caption (Gyazo へ上げられなかった: HTTP $status)" >> shots-missing.txt
               continue
             fi
             printf '%s\t%s\n' "$caption" "$url" >> shots.tsv
@@ -417,9 +438,11 @@ jobs:
       - name: 証跡を PR にコメント
         if: always() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request' && hashFiles('shots.tsv') != ''
         uses: actions/github-script@v9
+        env:
+          SHOTS_OUTCOME: ${{ steps.take-shots.outcome }}
         with:
           script: |
-            const { readFileSync } = require("node:fs");
+            const { existsSync, readFileSync } = require("node:fs");
             const shots = readFileSync("shots.tsv", "utf8")
               .split("\n")
               .filter(Boolean)
@@ -427,12 +450,47 @@ jobs:
                 const [caption, url] = line.split("\t");
                 return { caption, url };
               });
-            if (shots.length === 0) return;
+            const missing = existsSync("shots-missing.txt")
+              ? readFileSync("shots-missing.txt", "utf8")
+                  .split("\n")
+                  .filter(Boolean)
+              : [];
+            // 撮影が落ちたこと・欠けた場面は、1 枚も貼れないときでも知らせる (#440)。
+            // 撮れた分だけを並べると、欠けに誰も気付かない (#432)。
+            const shotsFailed = process.env.SHOTS_OUTCOME === "failure";
+            if (shots.length === 0 && !shotsFailed && missing.length === 0) {
+              return;
+            }
 
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`;
+            const warnings = [
+              ...(shotsFailed
+                ? [
+                    shots.length === 0
+                      ? `撮影が失敗し、証跡を 1 枚も貼れませんでした ([ログ](${runUrl}) の e2e ジョブの「画面の証跡を撮る」)。`
+                      : `撮影の一部が失敗しました ([ログ](${runUrl}) の e2e ジョブの「画面の証跡を撮る」)。`,
+                  ]
+                : []),
+              ...(missing.length > 0
+                ? [
+                    ...(shotsFailed ? [""] : []),
+                    "下に無い場面:",
+                    "",
+                    ...missing.map((caption) => `- ${caption}`),
+                  ]
+                : []),
+            ];
             const marker = "## 📸 画面の証跡";
             const body = [
               marker,
               "",
+              ...(warnings.length > 0
+                ? [
+                    "> [!WARNING]",
+                    ...warnings.map((line) => (line === "" ? ">" : `> ${line}`)),
+                    "",
+                  ]
+                : []),
               ...shots.flatMap(({ caption, url }) => [
                 `**${caption}**`,
                 "",
@@ -465,6 +523,18 @@ jobs:
                 body,
               });
             }
+
+      # 撮影は continue-on-error なのでジョブは落ちず、下の failure() のレポートは残らない。
+      # 撮影が落ちたときの手掛かり (再試行のトレース) はここで持ち帰る (#440)。
+      - name: 撮影が落ちたときだけレポートを残す
+        if: always() && steps.take-shots.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: shots-failure
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
 
       - name: 失敗したときだけレポートを残す
         if: failure()
