@@ -203,9 +203,9 @@ test.describe("サイト共通のヘッダー", () => {
   });
 
   test("入力欄で / を打っても開かない", async ({ page }) => {
-    await page.goto("/explore");
+    await page.goto("/search");
 
-    // フィードの本文の入力欄 (打ち直し・言い換え用に残してある)。
+    // 検索ページの本文の入力欄 (打ち直し・言い換え用に残してある)。
     const box = page.getByRole("searchbox");
     await box.click();
     await page.keyboard.type("a/b");
