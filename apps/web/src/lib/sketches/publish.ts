@@ -12,6 +12,7 @@ import { referencedDigests, type SketchFiles } from "@p5stage/shared";
 import { recordRefs } from "../assets/store";
 import { notifyRevision } from "../live/notify";
 
+import { contentVerdict } from "./fingerprint";
 import { recordRevision } from "./revision-log";
 import { putRevision } from "./revision-store";
 import { clearDeliveryBlock, setCurrentRevision } from "./store";
@@ -73,7 +74,14 @@ export async function publishRevision(
   try {
     const now = Date.now();
     await storeRevision(gistId, revision, files, now);
-    await setCurrentRevision(env.DB, sketchId, revision, etag, now);
+    await setCurrentRevision(
+      env.DB,
+      sketchId,
+      revision,
+      etag,
+      now,
+      await contentVerdict(files)
+    );
     await clearDeliveryBlock(env.DB, sketchId);
     notifyRevision(sketchId, revision);
     return true;

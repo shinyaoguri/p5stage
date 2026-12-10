@@ -44,6 +44,7 @@ import {
   requireSession,
   requireTermsAccepted,
 } from "../../../../lib/http/api";
+import { contentFingerprint } from "../../../../lib/sketches/fingerprint";
 import { generateSketchId } from "../../../../lib/sketches/id";
 import { githubOrigins } from "../../../../lib/session/context";
 import {
@@ -343,6 +344,10 @@ export const POST: APIRoute = async ({ params, request, url }) => {
     revision: source.revision,
     // 派生した時点の親のライセンス。親が後から変えても子の縛りは動かない (決定 4)。
     license: parent.license,
+    // 子の最初の版の指紋。版がこれから動かない間は一覧に載せない (#450 / ADR 0084)。
+    // 比べる相手は親の今の版ではなく、配信する子の版そのもの (`respond` が同じ
+    // `content.files` を `publishRevision` へ渡す)。
+    digest: await contentFingerprint(content.files),
   };
   let sketch: Sketch;
   try {

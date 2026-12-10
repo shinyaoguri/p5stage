@@ -16,6 +16,7 @@ import {
 } from "@p5stage/shared";
 
 import type { DeletionSubject } from "./deletion";
+import type { ContentVerdict } from "./fingerprint";
 import { generateSketchId } from "./id";
 import type { AiInvolvement } from "./ai-involvement";
 import type { License, LicenseBoundary } from "./license";
@@ -243,14 +244,15 @@ export async function createSketchFromGist(
   const forkedFromSketchId = lineage?.sketchId ?? null;
   const forkedFromRevision = lineage?.revision ?? null;
   const forkedFromLicense = lineage?.license ?? null;
+  const forkedFromDigest = lineage?.digest ?? null;
 
   await db
     .prepare(
       `INSERT INTO sketches
          (id, owner_id, gist_id, title, description, visibility, created_at, updated_at,
           forked_from_sketch_id, forked_from_revision, gist_public,
-          license, forked_from_license)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          license, forked_from_license, forked_from_digest)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       id,
@@ -265,7 +267,8 @@ export async function createSketchFromGist(
       forkedFromRevision,
       gistPublic ? 1 : 0,
       input.license,
-      forkedFromLicense
+      forkedFromLicense,
+      forkedFromDigest
     )
     .run();
 
@@ -896,21 +899,39 @@ export async function attachGist(
  *
  * **tombstone (削除した作品) でも進めない** (ADR 0060)。保存は作品を確かめてから Gist に
  * 書くので、その間に削除が着地しうる。版が進むと tombstone が配れる版を持ってしまう。
+ *
+ * **一覧に載せない理由 (`listing_hold`) も同じ文で書き直す** (#450 / ADR 0084)。中身が
+ * 既定のテンプレートのままなら `template`、派生した時点の指紋 (`forked_from_digest`) と
+ * 同じなら `unchanged_fork`、どちらでもなければ NULL。版と判定を 1 文で動かすので、
+ * 「版は進んだが判定は古い版のまま」が残らない。
  */
 export async function setCurrentRevision(
   db: D1Database,
   id: string,
   revision: string,
   etag: string | null,
-  now: number
+  now: number,
+  content: ContentVerdict
 ): Promise<void> {
   await db
     .prepare(
       `UPDATE sketches
-          SET current_revision = ?, revision_etag = ?, revision_checked_at = ?
+          SET current_revision = ?, revision_etag = ?, revision_checked_at = ?,
+              listing_hold = CASE
+                WHEN ? THEN 'template'
+                WHEN forked_from_digest = ? THEN 'unchanged_fork'
+                ELSE NULL
+              END
         WHERE id = ? AND gist_deleted_at IS NULL AND deleted_at IS NULL`
     )
-    .bind(revision, etag, now, id)
+    .bind(
+      revision,
+      etag,
+      now,
+      content.template ? 1 : 0,
+      content.fingerprint,
+      id
+    )
     .run();
 }
 

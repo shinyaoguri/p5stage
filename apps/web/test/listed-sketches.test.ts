@@ -114,6 +114,9 @@ const SEEDS = [
   // 本物の tombstone は凍結した作品にしか立たないが、凍結の条件が兼ねることに頼らないよう
   // 削除のフラグだけを立てる (種はどれも、ちょうど 1 つの条件で外れる)。
   { id: "Tombstone0000000", deleted: true },
+  // 中身が雛形・派生元のまま (#450 / ADR 0084)。本人と URL からは見えるが一覧には出ない。
+  { id: "Template00000000", hold: "template" },
+  { id: "UnchangedFork000", hold: "unchanged_fork" },
 ] as const satisfies readonly Seed[];
 
 const SEED_IDS: readonly string[] = SEEDS.map((seed) => seed.id);
@@ -126,6 +129,7 @@ interface Seed {
   readonly frozen?: boolean;
   readonly deleted?: boolean;
   readonly forkedFrom?: string | null;
+  readonly hold?: "template" | "unchanged_fork";
 }
 
 let sqlite: DatabaseSync;
@@ -139,8 +143,8 @@ function insert(seed: Seed): void {
       `INSERT INTO sketches
          (id, owner_id, gist_id, title, visibility, created_at, updated_at,
           current_revision, gist_deleted_at, deleted_at, forked_from_sketch_id,
-          live_since)
-       VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 1)`
+          live_since, listing_hold)
+       VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 1, ?)`
     )
     .run(
       seed.id,
@@ -151,7 +155,8 @@ function insert(seed: Seed): void {
       revision,
       seed.frozen === true ? 1 : null,
       seed.deleted === true ? 2 : null,
-      seed.forkedFrom === undefined ? ORIGIN : seed.forkedFrom
+      seed.forkedFrom === undefined ? ORIGIN : seed.forkedFrom,
+      seed.hold ?? null
     );
   sqlite
     .prepare(
@@ -235,7 +240,7 @@ function seedIds(items: readonly { readonly id: string }[]): string[] {
 
 describe("一覧に並べる作品の条件", () => {
   it.each(LISTS)(
-    "%s: 出るのは公開・保存済み・凍結していない作品だけ",
+    "%s: 出るのは公開・保存済み・凍結していない・雛形のままでない作品だけ",
     async (_, list) => {
       expect(seedIds(await list(db))).toEqual([LISTED]);
     }
@@ -250,11 +255,19 @@ describe("一覧に並べる作品の条件", () => {
 
   // 本人にだけ見せる一覧なので、凍結した作品も印を付けて出す (#224)。いいねを付けた人が
   // 一覧から辿って外せるようにする (#213)。限定公開・未保存・tombstone は出さない。
-  it("いいねした作品: 凍結した作品も出る (ほかの条件は同じ)", async () => {
+  // 雛形・派生元のままの作品も出す (#450)。いいねを付けた本人が辿れなくなる方が困る。
+  it("いいねした作品: 凍結した作品と、雛形・派生元のままの作品も出る (ほかの条件は同じ)", async () => {
     const liked = async (d: D1Database) =>
       seedIds((await listLikedSketches(d, LIKER, 50)).items).sort();
 
-    expect(await liked(db)).toEqual([LISTED, "Frozen0000000000"].sort());
+    expect(await liked(db)).toEqual(
+      [
+        LISTED,
+        "Frozen0000000000",
+        "Template00000000",
+        "UnchangedFork000",
+      ].sort()
+    );
     expect(await liked(leaky)).toEqual([...SEED_IDS].sort());
   });
 

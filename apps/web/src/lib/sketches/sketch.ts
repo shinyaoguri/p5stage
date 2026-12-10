@@ -135,6 +135,11 @@ export interface SketchLineage {
   readonly revision: string;
   /** その時点で親が持っていたライセンス (`forked_from_license`)。 */
   readonly license: License | null;
+  /**
+   * 派生してできた子の最初の版の中身の指紋 (`forked_from_digest` — #450 / ADR 0084)。
+   * 子の版がこれと同じ間は「何も変えていない派生」として一覧に載せない。
+   */
+  readonly digest: string;
 }
 
 /** 作品と、その作者の見せる情報。作品ページが要るのはこの形。 */

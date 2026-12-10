@@ -15,6 +15,10 @@
  * 行 — migrations/0015)。`sketches_unpurged` は `deleted_at IS NOT NULL` の部分索引なので、
  * この条件で計画が寄ることはない。
  *
+ * 中身が雛形・派生元のままの作品 (`listing_hold` — #450 / ADR 0084) も外す。作品は
+ * 消さず、本人と URL からは見える (限定公開と同じ)。ライブの棚も同じ条件で外す
+ * (ライブで書いた中身を一度保存すれば載る)。
+ *
  * 単体テスト: `test/listed-sketches.test.ts` (一覧ごとに、出ない種が出ないことを固定する)。
  */
 
@@ -28,7 +32,8 @@ export function listedSketch(alias: string): string {
   return `${alias}.visibility = 'public'
           AND ${alias}.current_revision IS NOT NULL
           AND ${alias}.gist_deleted_at IS NULL
-          AND ${alias}.deleted_at IS NULL`;
+          AND ${alias}.deleted_at IS NULL
+          AND ${alias}.listing_hold IS NULL`;
 }
 
 /** 一覧に並べる作品 (`s` は sketches の別名)。 */
