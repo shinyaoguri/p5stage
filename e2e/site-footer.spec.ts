@@ -44,13 +44,16 @@ test.describe("サイト共通のフッター", () => {
 
       const footer = siteFooter(page);
       await expect(footer).toBeVisible();
-      await expect(
-        footer.getByRole("link", { name: "ソースコード" })
-      ).toHaveAttribute("href", SOURCE_URL);
+      const sourceLink = footer.getByRole("link", { name: "ソースコード" });
+      await expect(sourceLink).toHaveAttribute("href", SOURCE_URL);
       // 障害に気付いたときに確かめに行ける (#425)。
-      await expect(
-        footer.getByRole("link", { name: "稼働状況" })
-      ).toHaveAttribute("href", STATUS_URL);
+      const statusLink = footer.getByRole("link", { name: "稼働状況" });
+      await expect(statusLink).toHaveAttribute("href", STATUS_URL);
+      // 別サイトへのリンクは新しいタブで開き、今のページを離れさせない (#502)。
+      for (const external of [sourceLink, statusLink]) {
+        await expect(external).toHaveAttribute("target", "_blank");
+        await expect(external).toHaveAttribute("rel", "noopener noreferrer");
+      }
       // ライセンスの名前は載せない。入手経路はリポジトリで足りる (#317)。
       await expect(footer).not.toContainText("AGPL");
       // p5.js へのクレジットは載せない。並びの中で何のリンクか読み取れなかった。

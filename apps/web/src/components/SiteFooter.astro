@@ -68,11 +68,16 @@ const year = new Date().getFullYear();
             </a>
           </li>
         )}
+        {/* 別サイトは新しいタブで開き、今のページ (書きかけの作品など) を離れさせない (#502)。 */}
         <li>
-          <a href={STATUS_PAGE_URL}>稼働状況</a>
+          <a href={STATUS_PAGE_URL} target="_blank" rel="noopener noreferrer">
+            稼働状況
+          </a>
         </li>
         <li>
-          <a href={SOURCE_CODE_URL}>ソースコード</a>
+          <a href={SOURCE_CODE_URL} target="_blank" rel="noopener noreferrer">
+            ソースコード
+          </a>
         </li>
       </ul>
     </nav>
