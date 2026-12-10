@@ -67,8 +67,13 @@ import { publishRevision } from "../../../../lib/sketches/publish";
 import { getRevision } from "../../../../lib/sketches/revision-store";
 import type { Sketch } from "../../../../lib/sketches/sketch";
 import {
+  describeParent,
+  type SketchAboutParent,
+} from "../../../../lib/sketches/sketch-about";
+import {
   attachGist,
   getSketch,
+  getSketchWithOwner,
   listTagsForSketch,
   markGistDeleted,
   touchSketch,
@@ -405,6 +410,27 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
 };
 
 /**
+ * 「作品について」の行のうち、作品の行 (`sketch`) だけでは描けない値 (#541 / ADR 0083)。
+ *
+ * 作者の login は開いている本人 (所有者しかここへ来ない)。派生元は作品ページと同じ
+ * 出し分け (`describeParent`) を通してから渡す — 限定公開の親の URL は作者にも出さない
+ * (作品ページの姿とそろえる)。
+ */
+interface SketchAboutExtra {
+  readonly ownerLogin: string;
+  readonly parent: SketchAboutParent | null;
+}
+
+async function aboutExtra(
+  sketch: Sketch,
+  ownerLogin: string
+): Promise<SketchAboutExtra> {
+  if (sketch.forkedFromSketchId === null) return { ownerLogin, parent: null };
+  const parent = await getSketchWithOwner(env.DB, sketch.forkedFromSketchId);
+  return { ownerLogin, parent: describeParent(parent) };
+}
+
+/**
  * 凍結した作品の中身。R2 に残る最後の版を返す。
  *
  * `gist` は返さない (もう存在しない Gist へのリンクを出させない)。コピーが無ければ
@@ -412,13 +438,14 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
  */
 async function frozenContent(
   sketch: Sketch & OwnerLicenseView & { readonly authorLicenseFile?: boolean },
-  tags: readonly string[]
+  tags: readonly string[],
+  about: SketchAboutExtra
 ) {
   const files =
     sketch.gistId !== null && sketch.currentRevision !== null
       ? await getRevision(env.CONTENT, sketch.gistId, sketch.currentRevision)
       : null;
-  return noStore({ sketch, tags, gist: null, files, truncated: [] });
+  return noStore({ sketch, tags, about, gist: null, files, truncated: [] });
 }
 
 export const GET: APIRoute = async ({ request, params }) => {
@@ -435,13 +462,21 @@ export const GET: APIRoute = async ({ request, params }) => {
   // タグは別の表なので作品と一緒には出てこない (Phase 5)。エディタは開いた時点の
   // タグを入力欄の初期値にするので、中身と一緒に渡してリクエストを増やさない。
   const tags = await listTagsForSketch(env.DB, id);
+  const about = await aboutExtra(sketch, auth.session.user.login);
 
   // 器だけ作って一度も保存していない状態。エラーではない。
   if (sketch.gistId === null) {
-    return noStore({ sketch, tags, gist: null, files: null, truncated: [] });
+    return noStore({
+      sketch,
+      tags,
+      about,
+      gist: null,
+      files: null,
+      truncated: [],
+    });
   }
 
-  if (sketch.gistDeletedAt !== null) return frozenContent(sketch, tags);
+  if (sketch.gistDeletedAt !== null) return frozenContent(sketch, tags, about);
 
   const apiOrigin = githubOrigins().api;
   try {
@@ -460,6 +495,7 @@ export const GET: APIRoute = async ({ request, params }) => {
         authorLicenseFile: sketch.license === null && hasAuthorLicense(content),
       },
       tags,
+      about,
       gist: { id: content.id, url: content.url, revision: content.revision },
       files: content.files,
       // 大きすぎて取れなかったファイルは名前だけ返す。黙って欠けた状態で
@@ -475,7 +511,11 @@ export const GET: APIRoute = async ({ request, params }) => {
         sketch.gistId
       );
       if (!frozen) return gistUnreachable();
-      return frozenContent({ ...sketch, gistDeletedAt: Date.now() }, tags);
+      return frozenContent(
+        { ...sketch, gistDeletedAt: Date.now() },
+        tags,
+        about
+      );
     }
     if (error instanceof GistError) return fromGistError(error);
     throw error;

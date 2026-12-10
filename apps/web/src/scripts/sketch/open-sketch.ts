@@ -16,6 +16,10 @@ import {
   type AiInvolvement,
 } from "../../lib/sketches/ai-involvement";
 import type { License } from "../../lib/sketches/license";
+import {
+  readAboutParent,
+  type SketchAboutParent,
+} from "../../lib/sketches/sketch-about";
 import { readLicense, readLicenseOptions } from "./license-change";
 import { readPublicity, type Publicity } from "./visibility-change";
 
@@ -105,6 +109,15 @@ export interface OpenedSketch {
   readonly authorLicenseFile: boolean;
   /** AI の関与の申告 (#458 / ADR 0071)。未申告・読めなければ null。 */
   readonly aiInvolvement: AiInvolvement | null;
+  /**
+   * 「作品について」の行の元 (#541 / ADR 0083)。最後に中身へ手を入れた時刻
+   * (エポックミリ秒)。読めなければ null (行を出さない)。
+   */
+  readonly updatedAt: number | null;
+  /** 作者の login (開いている本人)。読めなければ null。 */
+  readonly ownerLogin: string | null;
+  /** 派生元。派生でない・読めなければ null。出し分けはサーバが済ませている。 */
+  readonly parent: SketchAboutParent | null;
 }
 
 /** 作品を開けなかった理由。利用者に見せる文言にする。 */
@@ -157,8 +170,10 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       licenseOptions?: unknown;
       authorLicenseFile?: unknown;
       aiInvolvement?: unknown;
+      updatedAt?: unknown;
     } | null;
     tags?: unknown;
+    about?: { ownerLogin?: unknown; parent?: unknown } | null;
   };
   const title = body.sketch?.title;
   const description = body.sketch?.description;
@@ -192,6 +207,11 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     aiInvolvement: isAiInvolvement(body.sketch?.aiInvolvement)
       ? body.sketch.aiInvolvement
       : null,
+    updatedAt:
+      typeof body.sketch?.updatedAt === "number" ? body.sketch.updatedAt : null,
+    ownerLogin:
+      typeof body.about?.ownerLogin === "string" ? body.about.ownerLogin : null,
+    parent: readAboutParent(body.about?.parent),
   };
 }
 

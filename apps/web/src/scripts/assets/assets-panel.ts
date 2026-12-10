@@ -37,6 +37,7 @@ import {
   removeAsset,
   type ManifestAsset,
 } from "./manifest-edit";
+import { exclusiveDrawer } from "../ui/drawer-exclusive";
 
 export interface AssetsPanelOptions {
   /** アセットの配信オリジン (ADR 0014)。無い構成では見本を出さない。 */
@@ -163,7 +164,13 @@ export class AssetsPanel {
     this.#renderChrome();
   }
 
+  /** ほかのドロワーが開いたら閉じる (#541 — 右端で重ならないように)。 */
+  readonly #announceOpen = exclusiveDrawer(() => {
+    if (this.#open) this.close();
+  });
+
   open(): void {
+    this.#announceOpen();
     this.#open = true;
     this.#renderChrome();
     // 開くたびに読み直す。手で書き換えた `assets.json` もこれで映る。

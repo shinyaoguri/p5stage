@@ -218,3 +218,28 @@ export function sketchFacts(about: SketchAbout): SketchFact[] {
   if (about.parent !== null) facts.push(parentFact(about.parent));
   return facts;
 }
+
+/**
+ * API の応答から派生元を読む (エディタ — `scripts/sketch/open-sketch.ts`)。形が違えば null
+ * (派生でない作品と同じく行を出さない)。応答の形を信じ切らない (他の項目と同じ扱い)。
+ */
+export function readAboutParent(value: unknown): SketchAboutParent | null {
+  if (typeof value !== "object" || value === null) return null;
+  const source = value as Record<string, unknown>;
+  if (source.kind === "unlisted") return { kind: "unlisted" };
+  if (source.kind === "deleted") return { kind: "deleted" };
+  if (
+    source.kind === "public" &&
+    typeof source.id === "string" &&
+    typeof source.title === "string" &&
+    typeof source.ownerLogin === "string"
+  ) {
+    return {
+      kind: "public",
+      id: source.id,
+      title: source.title,
+      ownerLogin: source.ownerLogin,
+    };
+  }
+  return null;
+}

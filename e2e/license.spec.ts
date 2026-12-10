@@ -395,7 +395,7 @@ test.describe("作品のライセンス (画面から)", () => {
       "素材・テンプレート"
     );
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-dialog")).toBeHidden();
+    await expect(page.locator("#sketch-info")).toBeHidden();
     // 保存の知らせがまだ残っていることがあるので、文言で絞る。
     await expect(
       toasts(page, "success").filter({
@@ -573,7 +573,7 @@ test.describe("作品のライセンス (画面から)", () => {
     await page.locator("#license-prompt-action").click();
 
     // 押すと作品の情報が開く。未指定は今の姿として出るだけで、選び直せる値ではない。
-    await expect(page.locator("#sketch-info-dialog")).toBeVisible();
+    await expect(page.locator("#sketch-info")).toBeVisible();
     // 押したボタンは知らせごと消えている。
     await expect(page.locator("#license-prompt-action")).toHaveCount(0);
     const select = page.locator("#license-select");
@@ -581,7 +581,7 @@ test.describe("作品のライセンス (画面から)", () => {
     await expect(select).toHaveValue("");
     await select.selectOption("MIT");
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-dialog")).toBeHidden();
+    await expect(page.locator("#sketch-info")).toBeHidden();
 
     // 閉じた後のフォーカスは、消えたボタンではなく作品メニューの開閉ボタンへ戻る。
     await expect(page.locator("#work-menu-toggle")).toBeFocused();
@@ -646,9 +646,7 @@ test.describe("作品のライセンス (画面から)", () => {
     await expect(page.locator("#license-hint")).toHaveText(
       AUTHOR_LICENSE_FILE_NOTE
     );
-    await page
-      .locator("#sketch-info-dialog button", { hasText: "やめる" })
-      .click();
+    await page.locator("#sketch-info .sketch-drawer-close").click();
 
     // 開き直しても促さない (作者自身の条件をもう持っている)。開く応答も同じことを言う。
     await page.goto(`/edit?sketch=${id}`);
@@ -684,7 +682,7 @@ test.describe("作品のライセンス (画面から)", () => {
     await openSketchInfo(page);
     await page.locator("#license-select").selectOption("MIT");
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-dialog")).toBeHidden();
+    await expect(page.locator("#sketch-info")).toBeHidden();
     await expect
       .poll(
         async () =>
