@@ -16,6 +16,7 @@ const {
   selectTargets,
   judgeJobs,
   formatComment,
+  handleBlamed,
   parseLines,
   MARKER_PREFIX,
   RECHECK_STEP,
@@ -135,17 +136,66 @@ describe("formatComment", () => {
   };
 
   it("head SHA のマーカーで始まり、main の SHA とジョブを示す", () => {
-    const body = formatComment({ ...base, autoMergeDisabled: true });
+    const body = formatComment({ ...base, autoMerge: "disabled" });
     expect(body.startsWith(`${MARKER_PREFIX}${SHA_A} -->`)).toBe(true);
     expect(body).toContain("`bbbbbbb`");
     expect(body).toContain("https://example.test/job");
     expect(body).toContain("auto-merge を外しました");
   });
 
-  it("auto-merge を外していなければそう書かない", () => {
-    expect(formatComment({ ...base, autoMergeDisabled: false })).not.toContain(
-      "auto-merge を外しました"
+  it("auto-merge が掛かっていなければ、外した・外せなかったとは書かない", () => {
+    const body = formatComment({ ...base, autoMerge: "none" });
+    expect(body).not.toContain("auto-merge を外しました");
+    expect(body).not.toContain("auto-merge を外せませんでした");
+  });
+
+  it("auto-merge を外せなかったら、手で外すよう求める (#615)", () => {
+    const body = formatComment({ ...base, autoMerge: "failed" });
+    expect(body).toContain("auto-merge を外せませんでした");
+    expect(body).not.toContain("auto-merge を外しました");
+  });
+});
+
+describe("handleBlamed", () => {
+  const j = { pr: 7, sha: SHA_A, url: "https://example.test/job" };
+
+  /** gh の呼び出しを記録し、auto-merge を外す呼び出しだけ指定どおりに落とす偽物。 */
+  const fakeGh = (opts: { disableFails?: boolean; comments?: string } = {}) => {
+    const calls: string[][] = [];
+    const run = (args: string[]) => {
+      calls.push(args);
+      if (args.includes("--disable-auto") && opts.disableFails) {
+        throw Object.assign(new Error("Command failed"), {
+          stderr: "GraphQL: Resource not accessible by integration",
+        });
+      }
+      return args[0] === "api" ? (opts.comments ?? "") : "";
+    };
+    const comment = () =>
+      calls.find((a) => a[0] === "pr" && a[1] === "comment");
+    return { run, calls, comment };
+  };
+
+  it("auto-merge を外してからコメントする", () => {
+    const gh = fakeGh();
+    handleBlamed("o/r", j, SHA_B, true, gh.run);
+    expect(gh.calls[0]).toContain("--disable-auto");
+    expect(gh.comment()?.at(-1)).toContain("auto-merge を外しました");
+  });
+
+  it("auto-merge を外せなくてもコメントは付け、手で外すよう求めてから失敗する (#615)", () => {
+    const gh = fakeGh({ disableFails: true });
+    expect(() => handleBlamed("o/r", j, SHA_B, true, gh.run)).toThrow(
+      /Resource not accessible by integration/
     );
+    expect(gh.comment()?.at(-1)).toContain("auto-merge を外せませんでした");
+  });
+
+  it("同じ head への指摘が既にあればコメントを重ねない", () => {
+    const gh = fakeGh({ comments: `${MARKER_PREFIX}${SHA_A} -->\n本文` });
+    handleBlamed("o/r", j, SHA_B, false, gh.run);
+    expect(gh.comment()).toBeUndefined();
+    expect(gh.calls.some((a) => a.includes("--disable-auto"))).toBe(false);
   });
 });
 
@@ -163,6 +213,28 @@ describe("ワークフローとスクリプトの整合", () => {
     expect(workflow).toContain(
       "name: recheck (#${{ matrix.pr }} @ ${{ matrix.sha }})"
     );
+  });
+
+  it("act ジョブは auto-merge を外せる権限 (contents: write) を持つ (#615)", () => {
+    // GITHUB_TOKEN で disablePullRequestAutoMerge を呼ぶには contents: write が要る。
+    // read のままだと外す段階で落ち、組み合わせで壊す PR がそのままマージされた
+    const act = /\n {2}act:\n([\s\S]*?)(?:\n {2}[\w-]+:\n|$)/.exec(
+      workflow
+    )?.[1];
+    const permissions = /\n {4}permissions:\n((?: {6}.*\n| *#.*\n)+)/.exec(
+      `\n${act ?? ""}\n`
+    )?.[1];
+    expect(permissions).toMatch(/^ {6}contents: write$/m);
+    expect(permissions).toMatch(/^ {6}pull-requests: write$/m);
+  });
+
+  it("PR のコードを動かす recheck ジョブは書き込みの権限を持たない", () => {
+    const recheck = /\n {2}recheck:\n([\s\S]*?)\n {2}[\w-]+:\n/.exec(
+      workflow
+    )?.[1];
+    expect(recheck).toBeDefined();
+    expect(recheck).not.toMatch(/: write$/m);
+    expect(recheck).toContain("persist-credentials: false");
   });
 
   it("verify の決定論的な検査が、すべて recheck-merged.sh の一覧にある", () => {

@@ -51,7 +51,10 @@ ruleset `main-protection` は strict (Require branches to be up to date) が fal
    `persist-credentials: false`。処置する `act` は PR のコードを checkout せず、`recheck` の出力
    (artifact など) も読まない。GitHub が記録したジョブとステップの結論と名前 (名前は main の
    ワークフロー定義が決める) だけを jobs API で読み、検査のステップ自体が落ちたときだけ PR のせいにする。
-   fork の PR は対象にしない
+   fork の PR は対象にしない。`act` の権限は `contents: write`・`pull-requests: write`・`actions: read`。
+   GITHUB_TOKEN で auto-merge を外すには `contents: write` が要る (read では外す段階で落ち、
+   numbering-guard はこれで #610 を止められなかった — #615 / #617)。auto-merge を外せなくても
+   コメントは付け、手で外すよう求めたうえでジョブを失敗させる
 6. **numbering-guard (ADR 0061) は廃止する。** `check:numbering` は再検査に含まれるので、番号の
    重複も同じ仕組みで止まる。仕組みを 1 つに保ち、同じ PR に 2 通のコメントが付くのを避ける。
    番号のときの直し方は新しいコメントに書く

@@ -98,16 +98,23 @@ export function judgeJobs(jobs) {
 }
 
 /**
- * PR に書くコメントの本文。
- * @param {{ headSha: string, mainSha: string, jobUrl: string, autoMergeDisabled: boolean }} p
+ * PR に書くコメントの本文。`autoMerge` は掛かっていなかった (none)・外した (disabled)・
+ * 外そうとして失敗した (failed) のどれか。
+ * @param {{ headSha: string, mainSha: string, jobUrl: string, autoMerge: "none" | "disabled" | "failed" }} p
  */
-export function formatComment({ headSha, mainSha, jobUrl, autoMergeDisabled }) {
+export function formatComment({ headSha, mainSha, jobUrl, autoMerge }) {
   return [
     `${MARKER_PREFIX}${headSha} -->`,
     "## 新しい main と合わせると検査が落ちます",
     "",
     `この PR を今の main (\`${mainSha.slice(0, 7)}\`) と合わせると落ち、main だけなら通る検査があります。この PR の CI は分岐した時点の main で走っているので、後から main に入った変更との組み合わせは見ていません。このままマージすると main が赤くなり、以後の PR も止まります。`,
-    ...(autoMergeDisabled ? ["", "**auto-merge を外しました。**"] : []),
+    ...(autoMerge === "disabled" ? ["", "**auto-merge を外しました。**"] : []),
+    ...(autoMerge === "failed"
+      ? [
+          "",
+          "**auto-merge を外せませんでした。このままでは CI が通り次第マージされるので、手で外してください。**",
+        ]
+      : []),
     "",
     `- 落ちた検査とログ: ${jobUrl} (ジョブの summary に検査の名前がある)`,
     "",
@@ -169,6 +176,7 @@ function act(repo, runId, mainSha, dryRun) {
     ])
   );
   let acted = 0;
+  let failed = 0;
   for (const j of judgeJobs(jobs)) {
     if (j.verdict !== "blame") {
       console.log(`${j.verdict}: #${j.pr}`);
@@ -197,42 +205,75 @@ function act(repo, runId, mainSha, dryRun) {
     acted++;
     if (dryRun) continue;
 
-    const autoMerge = now.autoMergeRequest != null;
-    if (autoMerge) {
-      gh(["pr", "merge", String(j.pr), "--repo", repo, "--disable-auto"]);
+    // 1 本の処置が落ちても、残りの PR は処置する。落ちたことはジョブの失敗で残す
+    try {
+      handleBlamed(repo, j, mainSha, now.autoMergeRequest != null);
+    } catch (e) {
+      failed++;
+      console.log(`::error::#${j.pr} の処置に失敗した: ${errorText(e)}`);
+    }
+  }
+  console.log(
+    `組み合わせで落ちた PR: ${acted} 本${dryRun ? " (dry-run)" : ""}`
+  );
+  if (failed > 0) process.exitCode = 1;
+}
+
+/**
+ * 組み合わせで落ちた PR 1 本を処置する。auto-merge を外せなくてもコメントは付ける
+ * (#615: 外す段階で落ちてコメントも付かず、そのままマージされた)。外せなかったら最後に投げる。
+ * @param {string} repo
+ * @param {{ pr: number, sha: string, url: string }} j
+ * @param {string} mainSha
+ * @param {boolean} autoMergeOn
+ * @param {(args: string[]) => string} [run] gh を呼ぶ関数 (テストで差し替える)
+ */
+export function handleBlamed(repo, j, mainSha, autoMergeOn, run = gh) {
+  /** @type {"none" | "disabled" | "failed"} */
+  let autoMerge = "none";
+  let disableError = null;
+  if (autoMergeOn) {
+    try {
+      run(["pr", "merge", String(j.pr), "--repo", repo, "--disable-auto"]);
+      autoMerge = "disabled";
       console.log(`  #${j.pr} の auto-merge を外した`);
+    } catch (e) {
+      autoMerge = "failed";
+      disableError = e;
     }
-    const marker = `${MARKER_PREFIX}${j.sha} -->`;
-    const bodies = gh([
-      "api",
-      "--paginate",
-      `repos/${repo}/issues/${j.pr}/comments`,
-      "--jq",
-      ".[].body",
-    ]);
-    if (bodies.includes(marker)) {
-      console.log(`  #${j.pr} には同じ head への指摘が既にある`);
-      continue;
-    }
-    gh([
+  }
+  const marker = `${MARKER_PREFIX}${j.sha} -->`;
+  const bodies = run([
+    "api",
+    "--paginate",
+    `repos/${repo}/issues/${j.pr}/comments`,
+    "--jq",
+    ".[].body",
+  ]);
+  if (bodies.includes(marker)) {
+    console.log(`  #${j.pr} には同じ head への指摘が既にある`);
+  } else {
+    run([
       "pr",
       "comment",
       String(j.pr),
       "--repo",
       repo,
       "--body",
-      formatComment({
-        headSha: j.sha,
-        mainSha,
-        jobUrl: j.url,
-        autoMergeDisabled: autoMerge,
-      }),
+      formatComment({ headSha: j.sha, mainSha, jobUrl: j.url, autoMerge }),
     ]);
     console.log(`  #${j.pr} にコメントした`);
   }
-  console.log(
-    `組み合わせで落ちた PR: ${acted} 本${dryRun ? " (dry-run)" : ""}`
-  );
+  if (disableError) {
+    throw new Error(`auto-merge を外せなかった: ${errorText(disableError)}`);
+  }
+}
+
+/** execFileSync の失敗から、gh が標準エラーに出した理由を取り出す。 */
+function errorText(e) {
+  const stderr = /** @type {{ stderr?: unknown }} */ (e)?.stderr;
+  if (typeof stderr === "string" && stderr.trim() !== "") return stderr.trim();
+  return e instanceof Error ? e.message : String(e);
 }
 
 function main() {
