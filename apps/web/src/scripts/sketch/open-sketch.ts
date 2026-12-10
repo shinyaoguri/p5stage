@@ -120,12 +120,35 @@ export interface OpenedSketch {
   readonly parent: SketchAboutParent | null;
 }
 
-/** 作品を開けなかった理由。利用者に見せる文言にする。 */
+/**
+ * 作品を開けなかった理由の種類 (#546)。
+ *
+ * - `unauthorized`: ログインしていない (401)
+ * - `not_found`: 無い作品か、他人の作品 (404 — 持ち主でなければ有無も明かさない)
+ * - `unavailable`: 届かなかった・サーバが失敗した。自分の作品が一時的に読めないだけかもしれない
+ */
+export type SketchLoadFailure = "unauthorized" | "not_found" | "unavailable";
+
+/** 作品を開けなかった理由。文言は利用者に見せる。 */
 export class SketchLoadError extends Error {
-  constructor(message: string) {
+  readonly reason: SketchLoadFailure;
+
+  constructor(message: string, reason: SketchLoadFailure = "unavailable") {
     super(message);
     this.name = "SketchLoadError";
+    this.reason = reason;
   }
+}
+
+/**
+ * 読めなかった作品の id を、それでも**自分の保存済みの作品**として採るか (#546)。
+ *
+ * 採るのは一時的に読めなかっただけのとき。手元の下書きにしか無い変更を、その作品の
+ * 続きとして保存できるようにする。ログインしていない・他人の作品・無い作品の id を
+ * 採ると、作者向けの操作 (公開範囲・削除) が出て、保存は他人の id へ送られて断られる。
+ */
+export function keepsUnreadSketchId(reason: SketchLoadFailure): boolean {
+  return reason === "unavailable";
 }
 
 /** 保存済みの中身を読む。読めなければ理由を持って投げる。 */
@@ -142,10 +165,13 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
   }
 
   if (response.status === 401) {
-    throw new SketchLoadError("この作品を開くにはログインが必要です");
+    throw new SketchLoadError(
+      "この作品を開くにはログインが必要です",
+      "unauthorized"
+    );
   }
   if (response.status === 404) {
-    throw new SketchLoadError("作品が見つかりません");
+    throw new SketchLoadError("作品が見つかりません", "not_found");
   }
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as {

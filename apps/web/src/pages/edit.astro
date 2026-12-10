@@ -210,6 +210,7 @@ const presencePingMs = presenceTiming(
   import {
     chooseStartingPoint,
     clearSketchIdInUrl,
+    keepsUnreadSketchId,
     loadSketch,
     preferredActiveFile,
     showSketchIdInUrl,
@@ -350,24 +351,39 @@ const presencePingMs = presenceTiming(
     // エディタを作る前に設定・下書き・(URL が作品を指していれば) 保存済みの中身を
     // 読む。後から当てると、初回の描画だけ既定の見た目・既定のテンプレートが
     // 見えてから切り替わる。互いに待つ理由が無いので同時に読む。
-    const sketchId = sketchIdFromUrl(window.location.search);
-    let loadFailure: string | null = null;
-    const [initialSettings, draft, opened] = await Promise.all([
+    const requestedId = sketchIdFromUrl(window.location.search);
+    let loadFailure: SketchLoadError | null = null;
+    const [initialSettings, requestedDraft, opened] = await Promise.all([
       loadSettings(),
       // 下書きは作品ごとに持つ (#168)。開く作品の分だけ読む。
-      loadDraft(sketchId),
-      sketchId === null
+      loadDraft(requestedId),
+      requestedId === null
         ? Promise.resolve(null)
-        : loadSketch(sketchId).catch((error: unknown) => {
+        : loadSketch(requestedId).catch((error: unknown) => {
             // 読めなくてもエディタは開く。開けないと、手元の下書きにしか
             // 残っていない変更まで触れなくなる。
             loadFailure =
               error instanceof SketchLoadError
-                ? error.message
-                : "作品を読み込めませんでした";
+                ? error
+                : new SketchLoadError("作品を読み込めませんでした");
             return null;
           }),
     ]);
+    /*
+     * 開いている作品の id (#546)。**読めなかった作品の id は、一時的に読めなかった
+     * ときだけ採る** (`keepsUnreadSketchId`)。ログインしていない・他人の作品・無い
+     * 作品なら新しいスケッチとして始める — 採ると作者向けの操作が出て、保存は他人の
+     * id へ送られて断られる。URL はそのまま残す (ログインした後に開き直せる)。
+     */
+    // 代入はコールバックの中なので、TypeScript は null のままだと見る。型を戻す。
+    const failure = loadFailure as SketchLoadError | null;
+    const sketchId =
+      failure !== null && !keepsUnreadSketchId(failure.reason)
+        ? null
+        : requestedId;
+    // 新しいスケッチとして始めるなら、下書きも新規の 1 枚のもの。
+    const draft =
+      sketchId === requestedId ? requestedDraft : await loadDraft(null);
     let settings = initialSettings;
     applyCssVariables(settings);
 
@@ -410,7 +426,14 @@ const presencePingMs = presenceTiming(
     // 中身を失うので、トーストには載せない (#41 の 5)。行き先は警告アイコンで、
     // 種類ごとに 1 本持てるようになったため**重なったら重なったまま**出す
     // (1 本の行に押し込んでいた頃は、重い方だけ出して残りを捨てていた)。
-    if (loadFailure !== null) warnings.set("load", loadFailure);
+    if (failure !== null) {
+      warnings.set(
+        "load",
+        sketchId === null
+          ? `${failure.message} (新しいスケッチとして開いています)`
+          : failure.message
+      );
+    }
     // 中身を取れていないファイルをそのまま保存すると、その中身が失われる。
     if (opened !== null && opened.truncated.length > 0) {
       warnings.set(
