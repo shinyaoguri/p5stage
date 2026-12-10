@@ -184,6 +184,7 @@ export class StudioSubmitDialog {
 
     this.#visibility.name = "visibility";
     this.#visibility.id = "studio-submit-visibility";
+    this.#visibility.className = "field";
     this.#visibility.appendChild(
       new Option("限定公開 (URL を知る人だけ)", "unlisted")
     );
@@ -192,6 +193,7 @@ export class StudioSubmitDialog {
     );
     this.#license.name = "license";
     this.#license.id = "studio-submit-license";
+    this.#license.className = "field";
     appendLicenseOptions(this.#license, LICENSES);
     // 保存のライセンスを選び直したら、スタジオの既定との知らせも組み直す。
     this.#license.addEventListener("change", () => this.#renderChosen());

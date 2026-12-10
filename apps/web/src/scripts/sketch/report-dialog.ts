@@ -158,6 +158,7 @@ export class ReportDialog {
     noteLabel.className = "app-field";
     noteLabel.textContent = "運営への言葉 (任意)";
     this.#note.id = "report-note";
+    this.#note.className = "field";
     this.#note.maxLength = REPORT_NOTE_MAX_LENGTH;
     this.#note.rows = 3;
     this.#note.placeholder = "どこが問題か、分かる範囲で";

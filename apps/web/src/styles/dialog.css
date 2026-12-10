@@ -74,28 +74,19 @@
   margin-bottom: 1rem;
 }
 
-.app-field input,
-.app-field select,
-.app-field textarea {
+/*
+ * 欄そのもの (枠・高さ・余白・フォーカスの輪) は共通の入力部品 `.field` (styles/field.css —
+ * #423) が持つ。ここはダイアログの中での置き方 (ラベルの下に幅いっぱい) だけ。
+ */
+.app-field > .field {
   display: block;
   width: 100%;
   margin-top: 0.25rem;
-  padding: 0.375rem 0.5rem;
-  border: var(--stroke-rule) solid var(--muted);
-  border-radius: 0;
-  background: var(--surface);
-  color: inherit;
-  font: inherit;
 }
 
 /* 但し書きの後に続く、別の話の欄 (作品の情報のライセンス — #289)。 */
 .app-field-separated {
   margin-top: 1rem;
-}
-
-/* 選べないときは、選べないと見て分かるように薄くする。 */
-.app-field select:disabled {
-  opacity: 0.6;
 }
 
 /* 欄のすぐ下の小さな説明 (選んでいるライセンスの向き・選べない理由)。 */
@@ -110,8 +101,8 @@
   display: none;
 }
 
-/* 複数行の入力 (作品の説明 — #85)。縦にだけ伸ばせる。 */
-.app-field textarea {
+/* 複数行の入力 (通報の言葉 — #451)。縦にだけ伸ばせる。 */
+.app-field > textarea.field {
   min-height: 6rem;
   resize: vertical;
 }
@@ -122,7 +113,7 @@
   color: var(--muted);
 }
 
-/* 通報の理由 (#451)。ラジオを縦に並べる。`.app-field input` の幅いっぱいを打ち消す。 */
+/* 通報の理由 (#451)。ラジオを縦に並べる。 */
 .report-reasons {
   display: grid;
   gap: 0.25rem;
@@ -143,8 +134,6 @@
 }
 
 .report-reasons input[type="radio"] {
-  display: inline-block;
-  width: auto;
   margin: 0;
 }
 

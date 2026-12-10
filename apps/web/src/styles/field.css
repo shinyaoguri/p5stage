@@ -2,9 +2,11 @@
  * サイトの入力欄 (#415、ADR 0064)。
  *
  * それまでスタジオのフォーム (studio-forms.css)・作品を出すダイアログ (studio-submit.css)・
- * 検索欄でそれぞれ角丸と直書きの枠を持っていたものを、ここに寄せた。JS が組み立てる入力
- * (submit-dialog.ts・license-advice.ts) にも届くよう、スコープ付きではなくグローバルに
- * 置き、BaseLayout が全ページで読む。値はすべて tokens.css から引く。
+ * 検索欄でそれぞれ角丸と直書きの枠を持っていたものを、ここに寄せた。ダイアログの欄
+ * (dialog.css の `.app-field` — #423) もここに任せ、あちらは置き方だけを持つ。JS が組み立てる
+ * 入力 (submit-dialog.ts・license-advice.ts・fork-dialog.ts・adopt-panel.ts・report-dialog.ts)
+ * にも届くよう、スコープ付きではなくグローバルに置き、BaseLayout が全ページで読む。値はすべて
+ * tokens.css から引く。
  *
  * - `.field` … input (文字の欄)・textarea・select。ボタンと同じ 1.5px の墨の枠と高さで、
  *   横に並べても揃う。角は 0 (決定 4)、フォーカスはボタンと同じティールの輪

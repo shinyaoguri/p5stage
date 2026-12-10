@@ -107,6 +107,7 @@ export class AdoptPanel {
     label.className = "app-field";
     label.textContent = "Gist の URL または ID";
     this.#input.type = "text";
+    this.#input.className = "field";
     this.#input.id = "adopt-ref";
     this.#input.placeholder = "https://gist.github.com/<user>/<id>";
     this.#input.autocomplete = "off";
