@@ -10,6 +10,7 @@ import {
   submitAction,
   submitActionLabel,
   submitKind,
+  receivingNote,
   submitStateNote,
   submitTargetState,
   type SubmitTargetRow,
@@ -30,6 +31,8 @@ function row(overrides: Partial<SubmitTargetRow>): SubmitTargetRow {
     collectionTitle: "第 1 回",
     position: 0,
     deadlineAt: null,
+    opensAt: null,
+    closeAtDeadline: false,
     draft: false,
     hostsOnly: false,
     existing: null,
@@ -174,6 +177,36 @@ describe("groupSubmitTargets", () => {
       addedAt: null,
     });
   });
+
+  it("受付の時期と開始を候補に載せる (#530)", () => {
+    const [group] = groupSubmitTargets(
+      [
+        row({ collectionId: "soon", opensAt: NOW + 1 }),
+        row({ collectionId: "now", position: 1, opensAt: NOW }),
+        row({
+          collectionId: "closed",
+          position: 2,
+          deadlineAt: NOW - 1,
+          closeAtDeadline: true,
+        }),
+        row({ collectionId: "soft", position: 3, deadlineAt: NOW - 1 }),
+      ],
+      null,
+      NOW
+    );
+    expect(
+      group?.collections.map(({ id, receiving, opensAt }) => ({
+        id,
+        receiving,
+        opensAt,
+      }))
+    ).toEqual([
+      { id: "soon", receiving: "before_open", opensAt: NOW + 1 },
+      { id: "now", receiving: "open", opensAt: NOW },
+      { id: "closed", receiving: "closed", opensAt: null },
+      { id: "soft", receiving: "open", opensAt: null },
+    ]);
+  });
 });
 
 describe("submitStateNote と submitActionLabel", () => {
@@ -198,5 +231,22 @@ describe("submitStateNote と submitActionLabel", () => {
     expect(submitActionLabel("pick", "submit")).toBe("置く");
     expect(submitActionLabel("pick", "resubmit")).toBe("置き直す");
     expect(submitActionLabel("pick", null)).toBe("置いています");
+  });
+});
+
+describe("receivingNote (#530)", () => {
+  it("メンバーには、受付前と締切で受付を終えたことを言う", () => {
+    expect(receivingNote("entry", "before_open", NOW, "Asia/Tokyo")).toBe(
+      "受付前 (2027/1/15 17:00 から)"
+    );
+    expect(receivingNote("entry", "closed", null, "Asia/Tokyo")).toBe(
+      "締切で受付を終えました"
+    );
+    expect(receivingNote("entry", "open", null, "Asia/Tokyo")).toBe("");
+  });
+
+  it("主催のピックは時期に縛られないので何も言わない", () => {
+    expect(receivingNote("pick", "before_open", NOW, "Asia/Tokyo")).toBe("");
+    expect(receivingNote("pick", "closed", null, "Asia/Tokyo")).toBe("");
   });
 });

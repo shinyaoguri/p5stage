@@ -75,6 +75,8 @@ interface CollectionRow {
   readonly draft: number;
   readonly hosts_only: number;
   readonly template_sketch_id: string | null;
+  readonly opens_at: number | null;
+  readonly close_at_deadline: number;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -103,7 +105,7 @@ const STUDIO_COLUMNS =
   "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.default_license, st.name_hint, st.gist_clone, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
-  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, created_at, updated_at";
+  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, created_at, updated_at";
 
 /**
  * 「? の利用者が ? のスタジオの主催である」。bind は (studioId, userId) の順。
@@ -116,6 +118,19 @@ const IS_HOST = `EXISTS (
   SELECT 1 FROM studio_members hm
     JOIN studios hs ON hs.id = hm.studio_id AND hs.deleted_at IS NULL
    WHERE hm.studio_id = ? AND hm.user_id = ? AND hm.role = 'host')`;
+
+/**
+ * コレクション `c` の受付が始まっている (#530)。bind は今の時刻 1 つ。開始ちょうどは受付中
+ * (`access.ts` の `receivingState` と同じ境界)。
+ */
+const RECEIVING_STARTED = "(c.opens_at IS NULL OR c.opens_at <= ?)";
+
+/**
+ * コレクション `c` が締切で受付を止めていない (#530)。bind は今の時刻 1 つ。締切ちょうどは
+ * 間に合った扱い (`isAfterDeadline` と同じ境界)。
+ */
+const RECEIVING_NOT_CLOSED =
+  "(c.close_at_deadline = 0 OR c.deadline_at IS NULL OR ? <= c.deadline_at)";
 
 /**
  * 「? の利用者を ? のスタジオから外した記録が無い」。bind は (userId, studioId) の順で、
@@ -155,6 +170,8 @@ function toCollection(row: CollectionRow): StudioCollection {
     draft: row.draft === 1,
     hostsOnly: row.hosts_only === 1,
     templateSketchId: row.template_sketch_id,
+    opensAt: row.opens_at,
+    closeAtDeadline: row.close_at_deadline === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -297,8 +314,8 @@ export async function duplicateStudio(
         .prepare(
           `INSERT INTO studio_collections
              (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
-              template_sketch_id, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              template_sketch_id, opens_at, close_at_deadline, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           generateStudioId(),
@@ -310,6 +327,8 @@ export async function duplicateStudio(
           copy.draft ? 1 : 0,
           copy.hostsOnly ? 1 : 0,
           copy.templateSketchId,
+          copy.opensAt,
+          copy.closeAtDeadline ? 1 : 0,
           now,
           now
         )
@@ -740,7 +759,7 @@ export async function listSubmitTargets(
               st.gist_clone AS studio_gist_clone,
               m.role, m.joined_at,
               c.id AS collection_id, c.title AS collection_title, c.position,
-              c.deadline_at, c.draft, c.hosts_only,
+              c.deadline_at, c.draft, c.hosts_only, c.opens_at, c.close_at_deadline,
               e.kind AS entry_kind, e.added_revision, e.added_at
          FROM studio_members m
          JOIN studios st ON st.id = m.studio_id
@@ -766,6 +785,8 @@ export async function listSubmitTargets(
       deadline_at: number | null;
       draft: number;
       hosts_only: number;
+      opens_at: number | null;
+      close_at_deadline: number;
       entry_kind: string | null;
       added_revision: string | null;
       added_at: number | null;
@@ -783,6 +804,8 @@ export async function listSubmitTargets(
     collectionTitle: row.collection_title,
     position: row.position,
     deadlineAt: row.deadline_at,
+    opensAt: row.opens_at,
+    closeAtDeadline: row.close_at_deadline === 1,
     draft: row.draft === 1,
     hostsOnly: row.hosts_only === 1,
     existing:
@@ -986,8 +1009,8 @@ export async function createCollection(
     .prepare(
       `INSERT INTO studio_collections
          (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
-          template_sketch_id, created_at, updated_at)
-       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?
+          template_sketch_id, opens_at, close_at_deadline, created_at, updated_at)
+       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?
          FROM (SELECT COALESCE(MAX(position) + 1, 0) AS next
                  FROM studio_collections WHERE studio_id = ?)
         WHERE ${IS_HOST}
@@ -1002,6 +1025,8 @@ export async function createCollection(
       input.draft ? 1 : 0,
       input.hostsOnly ? 1 : 0,
       input.templateSketchId,
+      input.opensAt,
+      input.closeAtDeadline ? 1 : 0,
       now,
       now,
       studioId,
@@ -1029,7 +1054,7 @@ export async function updateCollection(
     .prepare(
       `UPDATE studio_collections
           SET title = ?, description = ?, deadline_at = ?, draft = ?, hosts_only = ?,
-              template_sketch_id = ?, updated_at = ?
+              template_sketch_id = ?, opens_at = ?, close_at_deadline = ?, updated_at = ?
         WHERE id = ? AND studio_id = ? AND ${IS_HOST}`
     )
     .bind(
@@ -1039,6 +1064,8 @@ export async function updateCollection(
       input.draft ? 1 : 0,
       input.hostsOnly ? 1 : 0,
       input.templateSketchId,
+      input.opensAt,
+      input.closeAtDeadline ? 1 : 0,
       now,
       collectionId,
       studioId,
@@ -1144,6 +1171,10 @@ export interface EntryContext {
   readonly studioArchivedAt: number | null;
   readonly collectionDraft: boolean;
   readonly deadlineAt: number | null;
+  /** 受付の開始 (#530)。`receivingState` に渡す。 */
+  readonly opensAt: number | null;
+  /** 締切で受付を止めるか (#530)。 */
+  readonly closeAtDeadline: boolean;
   /** 出し先のスタジオの見える範囲。出した作品が外から見えるかの案内に使う。 */
   readonly visibility: StudioVisibility;
   /** 主催が Gist をまとめて取得できるスタジオか (#446)。告知を見せずに出すのを断るのに使う。 */
@@ -1159,7 +1190,7 @@ export async function getEntryContext(
   const row = await db
     .prepare(
       `SELECT c.studio_id, m.role, st.archived_at, st.visibility, st.gist_clone,
-              c.draft, c.deadline_at
+              c.draft, c.deadline_at, c.opens_at, c.close_at_deadline
          FROM studio_collections c
          JOIN studios st ON st.id = c.studio_id
          JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
@@ -1174,6 +1205,8 @@ export async function getEntryContext(
       gist_clone: number;
       draft: number;
       deadline_at: number | null;
+      opens_at: number | null;
+      close_at_deadline: number;
     }>();
 
   if (row === null) return null;
@@ -1183,6 +1216,8 @@ export async function getEntryContext(
     studioArchivedAt: row.archived_at,
     collectionDraft: row.draft === 1,
     deadlineAt: row.deadline_at,
+    opensAt: row.opens_at,
+    closeAtDeadline: row.close_at_deadline === 1,
     visibility: row.visibility as StudioVisibility,
     gistClone: row.gist_clone === 1,
   };
@@ -1224,6 +1259,10 @@ export interface EntryInput {
  * 見ていない)。画面を開いた後に主催が設定をオンにしても、告知を見ていない出し方は 1 に
  * ならない。出し直せば、そのときの設定と告知で記録し直す。
  *
+ * 受付の期間 (#530 / ADR 0089) も同じ文で守る: メンバーは受付の開始より前と、締切で受付を
+ * 止めたコレクションの締切後には出せない (出し直しも)。主催のピックは縛らない
+ * (`access.ts` の `receivingState` / `canAddEntry` と同じ規則)。
+ *
  * 出し直しは時刻と版の上書き (締切後の出し直しは締切後になる)。**種類が違う置き直しは
  * しない** — メンバーが出した作品を主催がピックとして置き直すと、出した記録 (時刻・
  * 締切後の目印) がピックに化けて消えるため。種類が食い違えば false を返し、呼び出し側が断る。
@@ -1245,6 +1284,7 @@ export async function upsertEntry(
          JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
         WHERE c.id = ? AND st.archived_at IS NULL AND st.deleted_at IS NULL
           AND (c.draft = 0 OR m.role = 'host')
+          AND (m.role = 'host' OR (${RECEIVING_STARTED} AND ${RECEIVING_NOT_CLOSED}))
        ON CONFLICT (collection_id, sketch_id) DO UPDATE
           SET added_by = excluded.added_by,
               added_at = excluded.added_at,
@@ -1264,7 +1304,9 @@ export async function upsertEntry(
       input.kind,
       input.gistCloneNotice ? 1 : 0,
       input.addedBy,
-      input.collectionId
+      input.collectionId,
+      now,
+      now
     )
     .run();
 
@@ -1275,13 +1317,15 @@ export async function upsertEntry(
  * 出した作品を外す。外せたら true。
  *
  * 規則は `access.ts` の `canWithdraw` と同じ: 所属していて受付を閉じていないこと、
- * メンバーは自分が出したものだけ、主催は誰のものでも。
+ * メンバーは自分が出したもので、締切で受付を止めたコレクションの締切後でないこと (#530)、
+ * 主催は誰のものでも。
  */
 export async function deleteEntry(
   db: D1Database,
   collectionId: string,
   sketchId: string,
-  actorId: number
+  actorId: number,
+  now: number
 ): Promise<boolean> {
   const result = await db
     .prepare(
@@ -1293,9 +1337,10 @@ export async function deleteEntry(
               JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
              WHERE c.id = studio_entries.collection_id
                AND st.archived_at IS NULL AND st.deleted_at IS NULL
-               AND (m.role = 'host' OR studio_entries.added_by = ?))`
+               AND (m.role = 'host'
+                    OR (studio_entries.added_by = ? AND ${RECEIVING_NOT_CLOSED})))`
     )
-    .bind(collectionId, sketchId, actorId, actorId)
+    .bind(collectionId, sketchId, actorId, actorId, now)
     .run();
 
   return result.meta.changes > 0;

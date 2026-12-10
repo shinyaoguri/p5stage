@@ -125,6 +125,8 @@ describe("parseCollectionInput", () => {
       draft: true,
       hostsOnly: true,
       templateSketchId: null,
+      opensAt: null,
+      closeAtDeadline: false,
     });
   });
 
@@ -136,6 +138,8 @@ describe("parseCollectionInput", () => {
       draft: false,
       hostsOnly: false,
       templateSketchId: null,
+      opensAt: null,
+      closeAtDeadline: false,
     });
     expect(
       parseCollectionInput({ title: "第 1 回", deadlineAt: null }, ORIGIN)
@@ -165,6 +169,56 @@ describe("parseCollectionInput", () => {
       parseCollectionInput({ title: "t", deadlineAt: DEADLINE_MAX }, ORIGIN)
         .deadlineAt
     ).toBe(DEADLINE_MAX);
+  });
+
+  it("受付の開始と、締切で受付を止めるかを読む (#530)", () => {
+    const parsed = parseCollectionInput(
+      { title: "t", opensAt: 1000, deadlineAt: 2000, closeAtDeadline: true },
+      ORIGIN
+    );
+    expect(parsed.opensAt).toBe(1000);
+    expect(parsed.closeAtDeadline).toBe(true);
+    expect(
+      parseCollectionInput({ title: "t", opensAt: null }, ORIGIN).opensAt
+    ).toBeNull();
+  });
+
+  it("受付の開始は締切と同じく整数のミリ秒だけを受ける (#530)", () => {
+    for (const opensAt of ["2027-04-10T23:59", 1.5, -1, DEADLINE_MAX + 1]) {
+      expect(() =>
+        parseCollectionInput({ title: "t", opensAt }, ORIGIN)
+      ).toThrow("受付の開始の日時が読めません");
+    }
+  });
+
+  it("受付の開始は締切より前でなければ断る (ちょうど同じも断る) (#530)", () => {
+    expect(() =>
+      parseCollectionInput(
+        { title: "t", opensAt: 2000, deadlineAt: 2000 },
+        ORIGIN
+      )
+    ).toThrow("受付の開始は締切より前にしてください");
+    expect(() =>
+      parseCollectionInput(
+        { title: "t", opensAt: 2001, deadlineAt: 2000 },
+        ORIGIN
+      )
+    ).toThrow("受付の開始は締切より前にしてください");
+    expect(
+      parseCollectionInput(
+        { title: "t", opensAt: 1999, deadlineAt: 2000 },
+        ORIGIN
+      ).opensAt
+    ).toBe(1999);
+  });
+
+  it("締切が無いのに締切で受付を止めるのは断る (#530)", () => {
+    expect(() =>
+      parseCollectionInput({ title: "t", closeAtDeadline: true }, ORIGIN)
+    ).toThrow("締切で受付を止めるには締切を入れてください");
+    expect(() =>
+      parseCollectionInput({ title: "t", closeAtDeadline: "true" }, ORIGIN)
+    ).toThrow(StudioInputError);
   });
 
   it("準備中・主催だけは真偽値だけを受ける", () => {

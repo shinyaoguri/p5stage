@@ -127,6 +127,13 @@ export interface StudioCollection {
    * そこからの派生を系譜で辿る。無ければ null。
    */
   readonly templateSketchId: string | null;
+  /** 受付の開始 (#530 / ADR 0089)。それまではメンバーが出せない。null は開始の指定なし。 */
+  readonly opensAt: number | null;
+  /**
+   * 締切で受付を止めるか (#530 / ADR 0089)。オンなら締切の後はメンバーが出す・出し直す・
+   * 取り下げるのを断る。既定のオフは今の柔らかい締切 (過ぎても出せて、締切後の印が付く)。
+   */
+  readonly closeAtDeadline: boolean;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -142,6 +149,10 @@ export interface CollectionInput {
    * 作品を引ける呼び出し側が見る。
    */
   readonly templateSketchId: string | null;
+  /** 受付の開始 (#530)。締切より前。 */
+  readonly opensAt: number | null;
+  /** 締切で受付を止めるか (#530)。オンにできるのは締切があるときだけ。 */
+  readonly closeAtDeadline: boolean;
 }
 
 export interface StudioEntry {

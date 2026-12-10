@@ -115,6 +115,8 @@ const input = (templateSketchId: string | null) => ({
   draft: false,
   hostsOnly: false,
   templateSketchId,
+  opensAt: null,
+  closeAtDeadline: false,
 });
 
 beforeEach(async () => {

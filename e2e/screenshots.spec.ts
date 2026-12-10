@@ -1080,7 +1080,7 @@ test.describe("画面の証跡 @shots", () => {
         await create.getByLabel("説明 (任意)").fill(fields.description);
       }
       if (fields.deadline !== undefined) {
-        await create.getByLabel(/締切/).fill(fields.deadline);
+        await create.getByLabel(/^締切 \(/).fill(fields.deadline);
       }
       if (fields.draft === true) await create.getByLabel(/準備中/).check();
       await create.getByRole("button", { name: "足す" }).click();
