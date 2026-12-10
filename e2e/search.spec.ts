@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
 
-import { login, openEditor, saveNewSketch } from "./helpers";
+import { login, openEditor, saveNewSketch, typeIntoEditor } from "./helpers";
 
 /** 種として置いてある作品 (e2e/seed.sql)。 */
 const PUBLIC_TITLE = "E2E 公開スケッチ";
@@ -142,6 +142,8 @@ test.describe("保存した作品の索引", () => {
 
     await openEditor(page);
     await login(page);
+    // 雛形のままでは一覧・検索に載らない (ADR 0084)。1 行でも書いてから保存する。
+    await typeIntoEditor(page, "function setup() { createCanvas(100, 100); }");
     await saveNewSketch(page, title, "public");
 
     await page.goto(`/search?q=${encodeURIComponent(word)}`);

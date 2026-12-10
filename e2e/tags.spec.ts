@@ -17,6 +17,7 @@ import {
   openSketchDrawer,
   openSketchInfo,
   saveNewSketch,
+  typeIntoEditor,
 } from "./helpers";
 
 const AUTHOR = "e2e-author";
@@ -104,6 +105,8 @@ test.describe("タグを付ける", () => {
   test("付けたタグが作品ページに出て、その一覧に並ぶ", async ({ page }) => {
     await openEditor(page);
     await login(page);
+    // 雛形のままでは一覧・検索に載らない (ADR 0084)。1 行でも書いてから保存する。
+    await typeIntoEditor(page, "function setup() { createCanvas(100, 100); }");
     const id = await saveNewSketch(page, "E2E タグを付ける", "public");
 
     await openSketchInfo(page);
