@@ -42,9 +42,8 @@ test.describe("AI の関与の申告", () => {
     // 選ぶ前は未申告。タイトルファイルにも行は無い。
     expect(await titleFile(page, id, "E2E 申告")).not.toContain("AI の関与");
     await page.goto(`/s/${id}`);
-    await expect(page.locator("#sketch-ai-involvement")).toHaveText(
-      "AI 未申告"
-    );
+    // 作品ページではドロワー「作品について」の中に並ぶ (#466)。
+    await expect(page.locator("#sketch-ai-involvement")).toHaveText("未申告");
 
     await page.goto(`/edit?sketch=${id}`);
     await openSketchInfo(page);
@@ -64,7 +63,7 @@ test.describe("AI の関与の申告", () => {
 
     await page.goto(`/s/${id}`);
     const badge = page.locator("#sketch-ai-involvement");
-    await expect(badge).toHaveText("AI: 共作");
+    await expect(badge).toHaveText("共作");
     await expect(badge).toHaveAttribute("title", /作者の申告/);
 
     // 開き直すと選んだ値が入っていて、未申告へ戻せる。

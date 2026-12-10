@@ -317,6 +317,22 @@ export async function newSketch(page: Page): Promise<void> {
   await page.locator("#new").click();
 }
 
+/**
+ * 作品ページのドロワー「作品について」(#466)。説明・タグ・ライセンス・作者にだけ見える
+ * 値・削除・履歴・関連作品はこの中にあり、開くまで見えない。ネイティブの popover。
+ */
+export function sketchDrawer(page: Page): Locator {
+  return page.locator("#sketch-info");
+}
+
+/** 作品ページのドロワーを帯のボタンから開き、開き切るまで待つ。 */
+export async function openSketchDrawer(page: Page): Promise<Locator> {
+  const drawer = sketchDrawer(page);
+  await page.locator("#sketch-info-toggle").click();
+  await expect(drawer).toBeVisible();
+  return drawer;
+}
+
 /** 開いている確認の問い (`scripts/ui/confirm-dialog.ts` — #471)。 */
 export function confirmDialog(page: Page): Locator {
   return page.locator("dialog.confirm-dialog[open]");

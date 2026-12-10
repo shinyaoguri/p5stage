@@ -24,7 +24,8 @@ async function settled(page: Page): Promise<void> {
 }
 
 function editLink(page: Page) {
-  return page.locator("#sketch-edit-link");
+  // 帯の中 (#466)。
+  return page.locator(".sketch-bar #sketch-edit-link");
 }
 
 test.describe("作品ページの作者向け操作", () => {

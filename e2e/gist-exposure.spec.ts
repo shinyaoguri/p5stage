@@ -13,7 +13,7 @@
 
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
-import { login, openEditor, saveNewSketch } from "./helpers";
+import { login, openEditor, openSketchDrawer, saveNewSketch } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 
 /** 種の Gist の ID に共通する頭 (`e2e/seed.sql`)。どの種の ID もこれで始まる。 */
@@ -93,7 +93,9 @@ test.describe("閲覧者に Gist の場所を渡さない", () => {
     const id = await saveNewSketch(page, "自分の Gist", "public");
 
     await page.goto(`/s/${id}`);
-    const link = page.locator("#sketch-gist");
+    // ドロワーの「作者にだけ見えます」の節にある (#466)。
+    const drawer = await openSketchDrawer(page);
+    const link = drawer.locator("#sketch-gist");
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute(
       "href",

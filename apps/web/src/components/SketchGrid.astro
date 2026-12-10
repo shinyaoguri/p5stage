@@ -413,8 +413,7 @@ const sizable = !loose && !shelf && !rail;
     gap: 1.5rem;
   }
 
-  /* 関連作品の欄 (U-5)。狭い画面では本文の下に回るので、一覧と同じ密度にする
-     (最小幅は小で固定)。 */
+  /* 関連作品の欄 (作品ページのドロワー)。サムネイルの読み込む大きさは小で固定する。 */
   .grid-rail {
     --tile: var(--tile-s);
   }
@@ -572,7 +571,7 @@ const sizable = !loose && !shelf && !rail;
 
   /* ライブの印 (#205)。サムネイルの左上の角に琥珀の札で重ね (ADR 0067 決定 2・5)、タイルを
      同じ色の枠で囲む。色だけに頼らず、点と文字の両方で読めるようにする (作品ページの
-     「同期中」と同じ作法)。終わったライブは live-marks.ts が印を外すので、枠も一緒に消える。 */
+     帯のライブの印と同じ作法 — ADR 0079 決定 5)。終わったライブは live-marks.ts が印を外すので、枠も一緒に消える。 */
   .card:has(.card-live) .thumb-box {
     outline: 2px solid var(--live);
     outline-offset: -2px;
@@ -627,59 +626,58 @@ const sizable = !loose && !shelf && !rail;
     margin-top: 2rem;
   }
 
-  /* 関連作品の欄 (U-5)。広い画面では右の細い欄に、サムネイルを左・題と作者を右に置いた横長の
-     カードを縦に積む。細い欄で作品を見分けるのは文字なので、題を常に出す — 上の重ねの
-     規則 (乗せたとき・タッチ端末を含む) をすべて打ち消すので、ここは末尾に置く。 */
-  @media (width >= 64rem) {
-    .grid-rail {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 0.75rem;
-    }
+  /* 関連作品の欄 (U-5 → 作品ページのドロワー — #466)。細い欄に、サムネイルを左・題と作者を
+     右に置いた横長のカードを縦に積む。ドロワーの幅はどの画面でも同じなので、幅で切り替えない。
+     細い欄で作品を見分けるのは文字なので、題を常に出す — 上の重ねの規則 (乗せたとき・
+     タッチ端末を含む) をすべて打ち消すので、ここは末尾に置く。 */
+  .grid-rail {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
 
-    .grid-rail .card {
-      display: grid;
-      grid-template-columns: 9rem minmax(0, 1fr);
-      column-gap: 0.75rem;
-      align-items: start;
-      overflow: visible;
-    }
+  .grid-rail .card {
+    display: grid;
+    grid-template-columns: 6rem minmax(0, 1fr);
+    column-gap: 0.75rem;
+    align-items: start;
+    overflow: visible;
+  }
 
-    .grid-rail .card .card-caption,
-    .grid-rail .card:is(:hover, :focus-visible) .card-caption {
-      position: static;
-      width: auto;
-      height: auto;
-      padding: 0;
-      overflow: visible;
-      clip-path: none;
-      background: none;
-      color: inherit;
-      opacity: 1;
-      transform: none;
-      transition: none;
-    }
+  .grid-rail .card .card-caption,
+  .grid-rail .card:is(:hover, :focus-visible) .card-caption {
+    position: static;
+    width: auto;
+    height: auto;
+    padding: 0;
+    overflow: visible;
+    clip-path: none;
+    background: none;
+    color: inherit;
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
 
-    .grid-rail .card .card-title,
-    .grid-rail .card .card-author {
-      overflow: visible;
-      white-space: normal;
-    }
+  .grid-rail .card .card-title,
+  .grid-rail .card .card-author {
+    overflow: visible;
+    white-space: normal;
+  }
 
-    .grid-rail .card .card-title {
-      font-size: 0.875rem;
-    }
+  .grid-rail .card .card-title {
+    font-size: 0.875rem;
+  }
 
-    .grid-rail .card .card-author {
-      color: var(--muted);
-    }
+  .grid-rail .card .card-author {
+    color: var(--muted);
+  }
 
-    .grid-rail a.card:hover .card-title {
-      color: var(--accent);
-    }
+  .grid-rail a.card:hover .card-title {
+    color: var(--accent);
+  }
 
-    .grid-rail .card-live,
-    .grid-rail .card-frozen {
-      font-size: 0.6875rem;
-    }
+  .grid-rail .card-live,
+  .grid-rail .card-frozen {
+    font-size: 0.6875rem;
   }
 </style>

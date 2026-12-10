@@ -1,8 +1,8 @@
 /**
  * サイト共通のヘッダー (UI 刷新 U-1 / #163)。
  *
- * ここで確かめるのは 3 つ。一覧と作品ページの**どこからでも同じ道具に届く**こと
- * (戻る・見に行く・探す・作る)、エディタには載らないこと、そしてログイン欄が**キャッシュに
+ * ここで確かめるのは 3 つ。一覧の**どこからでも同じ道具に届く**こと
+ * (戻る・見に行く・探す・作る)、エディタと作品ページには載らないこと、そしてログイン欄が**キャッシュに
  * 載る HTML の外で**閲覧者ごとに描かれること — 未ログインなら同意を挟む
  * ログインの入口、ログイン中なら自分のページとログアウト。
  */
@@ -14,6 +14,8 @@ import { completeLogin } from "./helpers";
 /** 種として置いてある作品と作者 (e2e/seed.sql)。 */
 const PUBLIC_TITLE = "E2E 公開スケッチ";
 const SKETCH_PATH = "/@e2e-author/E2EPublicSketch0";
+/** ヘッダーを持つページのうち、「作品」の現在地にならないもの。 */
+const USER_PATH = "/@e2e-author";
 
 /** ログインする利用者 (e2e/fake-github/viewer.ts)。 */
 const VIEWER = "e2e-user";
@@ -23,9 +25,8 @@ const PAGES_WITH_HEADER = [
   "/",
   "/explore",
   "/search?q=" + encodeURIComponent("公開スケッチ"),
-  "/@e2e-author",
+  USER_PATH,
   "/tags/e2e-tag",
-  SKETCH_PATH,
 ];
 
 function siteHeader(page: Page) {
@@ -65,7 +66,7 @@ test.describe("サイト共通のヘッダー", () => {
   test("「作品」でフィードへ行け、そこでは現在地の印が付く", async ({
     page,
   }) => {
-    await page.goto(SKETCH_PATH);
+    await page.goto(USER_PATH);
 
     const explore = siteHeader(page).getByRole("link", {
       name: "作品",
@@ -139,16 +140,26 @@ test.describe("サイト共通のヘッダー", () => {
     await expect(siteHeader(page)).toHaveCount(0);
   });
 
-  test("作品ページのヘッダーの虫眼鏡で、その場で検索を開いて引ける", async ({
+  test("作品ページにも載らない (エディタと同じ帯を持つ — #466)", async ({
     page,
   }) => {
     await page.goto(SKETCH_PATH);
+    await expect(page.locator(".sketch-bar")).toBeVisible();
+    await expect(siteHeader(page)).toHaveCount(0);
+    // トップへ戻る道は帯の左端のロゴ。
+    await expect(
+      page.getByRole("link", { name: "p5stage (トップへ)" })
+    ).toHaveAttribute("href", "/");
+  });
+
+  test("ヘッダーの虫眼鏡で、その場で検索を開いて引ける", async ({ page }) => {
+    await page.goto(USER_PATH);
 
     const trigger = siteHeader(page).getByRole("link", { name: "作品を検索" });
     await trigger.click();
 
     // ページは移らず、オーバーレイの入力欄へフォーカスが移る (#396)。
-    await expect(page).toHaveURL(SKETCH_PATH);
+    await expect(page).toHaveURL(USER_PATH);
     const dialog = page.getByRole("dialog", { name: "作品を検索" });
     await expect(dialog).toBeVisible();
     const box = dialog.getByRole("combobox", { name: "作品を検索" });
@@ -253,7 +264,7 @@ test.describe("サイト共通のヘッダー", () => {
     test.use({ javaScriptEnabled: false });
 
     test("虫眼鏡は検索ページへのリンクとして働く", async ({ page }) => {
-      await page.goto(SKETCH_PATH);
+      await page.goto(USER_PATH);
 
       await siteHeader(page).getByRole("link", { name: "作品を検索" }).click();
 

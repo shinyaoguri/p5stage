@@ -249,18 +249,26 @@ export function setMenuItemLabel(item: HTMLElement, label: string): void {
 /**
  * 項目から開いたパネルを閉じた後、フォーカスを戻す。
  *
- * 戻し先は**その項目**…だが、メニューが閉じていれば項目は見えず `focus()` が
- * 効かない (フォーカスが body へ落ちて行き場を失う)。そのときは代わりに
- * **メニューの開閉ボタン**へ戻す。押せる場所のうち、いちばん項目に近い。
+ * 戻し先は**その項目**…だが、メニューが閉じていれば項目はやがて隠れ、フォーカスが
+ * body へ落ちて行き場を失う。そのときは代わりに**メニューの開閉ボタン**へ戻す。
+ * 押せる場所のうち、いちばん項目に近い。
+ *
+ * 閉じているかは**開閉ボタンの `aria-expanded`** で見る (即時に切り替わる)。項目が
+ * 見えているかでは判定できない — メニューは閉じるときに 200ms かけて逆に再生してから
+ * 隠れる (#499) ので、その間に項目へ返したフォーカスは、パネルが隠れた時点で外れる (#510)。
  */
 export function focusMenuOpener(item: HTMLElement): void {
-  if (item.offsetParent !== null) {
-    item.focus();
-    return;
-  }
   const toggle = item
     .closest(".menu-host")
     ?.querySelector<HTMLElement>(":scope > button");
+  const menuClosed =
+    toggle !== null &&
+    toggle !== undefined &&
+    toggle.getAttribute("aria-expanded") !== "true";
+  if (!menuClosed && item.offsetParent !== null) {
+    item.focus();
+    return;
+  }
   toggle?.focus();
 }
 

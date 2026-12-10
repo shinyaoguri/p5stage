@@ -324,7 +324,8 @@ function cardLiveMark(page: Page, id: string) {
 
 /** 作品ページの「ライブ」の印。出ているかは `data-broadcasting` と CSS が決める。 */
 function pageLiveMark(page: Page) {
-  return page.locator(".sketch-broadcast");
+  // 帯の中の琥珀の印 (#466)。
+  return page.locator(".sketch-bar .sketch-broadcast");
 }
 
 /**
@@ -470,7 +471,10 @@ test.describe("ライブの印 (エディタ・一覧のカード・作品ペー
     try {
       const viewer = await anonymous.newPage();
       await viewer.goto(`/@${FAKE_VIEWER.login}/${id}`);
-      await expect(viewer.locator(".sketch-warning")).toBeVisible();
+      // 限定公開の札は帯の題の横 (#466)。
+      await expect(
+        viewer.locator(".sketch-bar .sketch-unlisted")
+      ).toBeVisible();
       // 印の器そのものを置かない (チャネルの知らせが来ても出しようが無い)。
       await expect(pageLiveMark(viewer)).toHaveCount(0);
       // 閲覧者数の器も印の中にあるので無い (限定公開の閲覧者数はどこにも出ない)。

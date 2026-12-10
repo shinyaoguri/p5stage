@@ -11,7 +11,13 @@
 
 import { expect, test } from "@playwright/test";
 
-import { login, openEditor, openSketchInfo, saveNewSketch } from "./helpers";
+import {
+  login,
+  openEditor,
+  openSketchDrawer,
+  openSketchInfo,
+  saveNewSketch,
+} from "./helpers";
 
 const AUTHOR = "e2e-author";
 const PUBLIC_ID = "E2EPublicSketch0";
@@ -26,6 +32,8 @@ test.describe("タグ別の一覧", () => {
   test("作品ページのタグから一覧へ行ける", async ({ page }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
 
+    // タグはドロワー「作品について」の中 (#466)。
+    await openSketchDrawer(page);
     await page.locator(".sketch-tags a", { hasText: SEEDED_TAG }).click();
 
     await expect(page).toHaveURL(`/tags/${SEEDED_TAG}`);
@@ -109,6 +117,7 @@ test.describe("タグを付ける", () => {
     const tags = page.locator(".sketch-tags a");
     await expect(tags).toHaveText(["e2e-fresh", "e2e-実験"]);
 
+    await openSketchDrawer(page);
     await tags.first().click();
     await expect(page).toHaveURL("/tags/e2e-fresh");
     await expect(

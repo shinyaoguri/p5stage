@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <!-- 形と寸法の決め方は ADR 0077。色は tokens.css の暗い面の主色・地・文字の値 -->
+  <!-- 形と寸法の決め方は ADR 0080。色は tokens.css の暗い面の主色・地・文字の値 -->
   <rect width="32" height="32" fill="#3df5d6" />
   <path d="M5 5h22v22H11V32H5z" fill="#0b0b0c" />
   <circle cx="16" cy="16" r="6" fill="#f2f2ee" />
