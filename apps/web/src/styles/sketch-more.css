@@ -1,0 +1,55 @@
+/*
+ * 作品ページの帯の「その他」のメニュー (#466 / ADR 0079)。ドロワー (sketch-drawer.css) から
+ * 分けた — こちらは帯の高さ (`--sketch-top`、sketch-bar.css) に頼るので作品ページ専用。
+ *
+ * ネイティブの `popover` (`popovertarget`) で開く。ソースの入手経路 (AGPL 13 条 — ADR 0022) が
+ * ここにあるので、JS が無くても、ログインしていなくても開く必要がある。
+ */
+
+.sketch-more {
+  position: fixed;
+  inset: calc(var(--sketch-top) + var(--unit) / 2) var(--unit) auto auto;
+  min-width: 12rem;
+  margin: 0;
+  padding: calc(var(--unit) / 2) 0;
+  border: var(--stroke-rule) solid var(--rule);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: var(--text-meta);
+}
+
+.sketch-more ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sketch-more a {
+  display: block;
+  padding: calc(var(--unit) / 2) calc(var(--unit) * 2);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.sketch-more a:hover,
+.sketch-more a:focus-visible {
+  background: var(--bg);
+  color: var(--accent);
+}
+
+.sketch-more a:focus-visible {
+  outline: none;
+}
+
+/* 明暗の 3 択 (ADR 0070)。JS が無ければ切り替えられないので、器は `hidden` で置く。 */
+.sketch-more-scheme {
+  display: flex;
+  justify-content: flex-end;
+  margin: calc(var(--unit) / 2) 0 0;
+  padding: calc(var(--unit) / 2) var(--unit) 0;
+  border-top: var(--stroke-rule) solid var(--rule);
+}
+
+.sketch-more-scheme[hidden] {
+  display: none;
+}

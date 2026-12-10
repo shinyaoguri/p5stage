@@ -1,9 +1,10 @@
 /*
- * 作品ページのドロワー「作品について」と、帯の「その他」のメニュー (#466 / ADR 0079)。
+ * 「作品について」ドロワー (#466 / ADR 0079 → ADR 0083)。マークアップは
+ * components/SketchAboutDrawer.astro で、作品ページとエディタが同じ部品を使う。
+ * **祖先 (`.sketch-page` など) の変数に頼らない** — どちらの画面からも読めるように。
  *
- * どちらもネイティブの `popover` (`popovertarget`) で開く。JS が無くても、ログイン
- * していなくても開き、Escape と外側のクリックで閉じる。ソースの入手経路 (AGPL 13 条 —
- * ADR 0022) が「その他」の中にあるので、ここが JS に依存しないことが要る。
+ * ネイティブの `popover` で開く。作品ページは JS が無くても、ログインしていなくても開き、
+ * Escape と外側のクリックで閉じる。
  *
  * ドロワーの形はエディタの設定パネル (ADR 0069 決定 5) と同じ: `--surface` の塗りの面を
  * 右から被せ、左端に `--rule` の線、角 0、ぼかし無し。名前と変数はエディタと共通に
@@ -269,54 +270,4 @@
 
 .sketch-drawer-section.sketch-danger {
   padding-top: calc(var(--unit) * 2);
-}
-
-/* ---- その他のメニュー ---- */
-
-.sketch-more {
-  position: fixed;
-  inset: calc(var(--sketch-top) + var(--unit) / 2) var(--unit) auto auto;
-  min-width: 12rem;
-  margin: 0;
-  padding: calc(var(--unit) / 2) 0;
-  border: var(--stroke-rule) solid var(--rule);
-  background: var(--surface);
-  color: var(--fg);
-  font-size: var(--text-meta);
-}
-
-.sketch-more ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.sketch-more a {
-  display: block;
-  padding: calc(var(--unit) / 2) calc(var(--unit) * 2);
-  color: var(--fg);
-  text-decoration: none;
-}
-
-.sketch-more a:hover,
-.sketch-more a:focus-visible {
-  background: var(--bg);
-  color: var(--accent);
-}
-
-.sketch-more a:focus-visible {
-  outline: none;
-}
-
-/* 明暗の 3 択 (ADR 0070)。JS が無ければ切り替えられないので、器は `hidden` で置く。 */
-.sketch-more-scheme {
-  display: flex;
-  justify-content: flex-end;
-  margin: calc(var(--unit) / 2) 0 0;
-  padding: calc(var(--unit) / 2) var(--unit) 0;
-  border-top: var(--stroke-rule) solid var(--rule);
-}
-
-.sketch-more-scheme[hidden] {
-  display: none;
 }
