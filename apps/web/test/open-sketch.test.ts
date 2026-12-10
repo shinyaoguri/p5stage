@@ -12,7 +12,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SketchDraft } from "../src/scripts/draft/draft";
 import {
   chooseStartingPoint,
+  keepsUnreadSketchId,
   loadSketch,
+  SketchLoadError,
   sketchIdFromUrl,
 } from "../src/scripts/sketch/open-sketch";
 
@@ -276,5 +278,63 @@ describe("loadSketch のライセンス", () => {
 
     expect(opened.license).toBe("MIT");
     expect(opened.licenseOptions).toEqual([]);
+  });
+});
+
+/**
+ * 読めなかった作品を、それでも自分の作品として採るか (#546)。
+ *
+ * 採ると、エディタはその id を**保存済みの自分の作品**として扱う (公開範囲・削除・
+ * 保存の送り先)。他人の作品・無い作品・ログインしていないときに採ると、中身は既定の
+ * テンプレートなのに作者向けの操作が出て、保存は他人の id へ送られて断られる。
+ */
+describe("読めなかった作品の id を採るか (#546)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function failWith(status: number): Promise<SketchLoadError> {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ message: "断りの文言" }, { status }))
+    );
+    const error = await loadSketch("SKETCH0000000000").catch(
+      (caught: unknown) => caught
+    );
+    if (!(error instanceof SketchLoadError)) throw new Error("投げていない");
+    return error;
+  }
+
+  it("ログインしていない (401) なら採らない", async () => {
+    const error = await failWith(401);
+    expect(error.reason).toBe("unauthorized");
+    expect(keepsUnreadSketchId(error.reason)).toBe(false);
+  });
+
+  it("他人の作品・無い作品 (404) なら採らない", async () => {
+    const error = await failWith(404);
+    expect(error.reason).toBe("not_found");
+    expect(keepsUnreadSketchId(error.reason)).toBe(false);
+  });
+
+  it("サーバの失敗 (5xx) は自分の作品が一時的に読めないだけかもしれないので採る", async () => {
+    const error = await failWith(503);
+    expect(error.reason).toBe("unavailable");
+    expect(error.message).toBe("断りの文言");
+    expect(keepsUnreadSketchId(error.reason)).toBe(true);
+  });
+
+  it("届かなかった (通信の失敗) ときも採る (手元の下書きを守る)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      })
+    );
+    const error = await loadSketch("SKETCH0000000000").catch(
+      (caught: unknown) => caught
+    );
+    expect(error).toBeInstanceOf(SketchLoadError);
+    expect(keepsUnreadSketchId((error as SketchLoadError).reason)).toBe(true);
   });
 });
