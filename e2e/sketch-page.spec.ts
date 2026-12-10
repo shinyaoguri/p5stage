@@ -425,6 +425,12 @@ test.describe("作品ページの帯とドロワー (#466)", () => {
     );
     await expect(drawer.locator(".sketch-tags a").first()).toBeVisible();
     await expect(drawer.locator("#sketch-license")).toBeVisible();
+    // 行の並びと表記は、エディタと同じ定義 (lib/sketches/sketch-about.ts) から引く (ADR 0083)。
+    // 派生の作品なら最後に派生元が続くので、頭の 5 行を見る。
+    expect(
+      (await drawer.locator(".sketch-facts dt").allTextContents()).slice(0, 5)
+    ).toEqual(["作者", "更新", "公開範囲", "ライセンス", "AI の関与"]);
+    await expect(drawer.locator('[data-fact="visibility"]')).toHaveText("公開");
     // 作者にだけ見える値・削除は、作者でなければ出ない。
     await expect(drawer.locator("#sketch-own")).toBeHidden();
     await expect(drawer.locator("#sketch-danger")).toBeHidden();
@@ -435,6 +441,13 @@ test.describe("作品ページの帯とドロワー (#466)", () => {
     await page.locator("#sketch-info-toggle").click();
     await expect(drawer).toBeVisible();
     await drawer.getByRole("button", { name: "閉じる" }).click();
+    await expect(drawer).toBeHidden();
+
+    // 外側のクリックでも閉じる (popover の auto)。エディタは書いている途中に閉じないよう
+    // manual にするので (ADR 0083 決定 3)、作品ページの振る舞いとしてここで押さえる。
+    await page.locator("#sketch-info-toggle").click();
+    await expect(drawer).toBeVisible();
+    await page.locator(".sketch-bar h1").click();
     await expect(drawer).toBeHidden();
   });
 

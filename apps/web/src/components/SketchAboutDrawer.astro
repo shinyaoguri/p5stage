@@ -1,0 +1,169 @@
+---
+/**
+ * 「作品について」ドロワー (ADR 0079 決定 2 → ADR 0083)。
+ *
+ * 作品ページとエディタが同じ部品で作品の情報を出す。行の並び・見出し・表記は
+ * `lib/sketches/sketch-about.ts` だけが持ち、ここはそれを描く。見た目は
+ * styles/sketch-drawer.css。
+ *
+ * - ネイティブの `popover` で開く。作品ページは JS 無し・未ログインでも開き、Esc と外側の
+ *   クリックで閉じる
+ * - **誰に対しても同じ HTML** (ADR 0011)。作者にだけ見える値 (`#sketch-own`) と削除
+ *   (`#sketch-danger`) は器だけを隠して置き、作者だと分かったときに JS が出す
+ *   (`scripts/sketch/sketch-actions.ts`)
+ * - 作品ページにしか無い節 (履歴・関連作品) は既定のスロットで受け取り、作者の節の後・
+ *   削除の前に並べる
+ *
+ * 説明文はページの HTML に残る (検索エンジン・共有カードのため)。閉じている間は見えないだけ。
+ */
+import LocalTime from "./LocalTime.astro";
+import {
+  SKETCH_ABOUT_HEADING,
+  sketchFacts,
+  UNLISTED_NOTE,
+  type SketchAbout,
+  type SketchFactKey,
+} from "../lib/sketches/sketch-about";
+import { tagPath } from "../lib/sketches/content";
+
+interface Props {
+  title: string;
+  description: string;
+  tags: readonly string[];
+  about: SketchAbout;
+}
+
+const { title, description, tags, about } = Astro.props;
+const facts = sketchFacts(about);
+
+/**
+ * 行の値の要素に付ける id とクラス。E2E と既存の CSS がこの名前で見ている
+ * (`#sketch-license` / `#sketch-ai-involvement` は値そのものの要素に付く)。
+ */
+const VALUE_ID: Partial<Record<SketchFactKey, string>> = {
+  license: "sketch-license",
+  "ai-involvement": "sketch-ai-involvement",
+};
+const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
+  updated: "sketch-updated",
+  parent: "sketch-lineage",
+};
+---
+
+<aside
+  class="sketch-drawer"
+  id="sketch-info"
+  popover
+  aria-labelledby="sketch-info-heading"
+>
+  <div class="sketch-drawer-head">
+    <h2 class="sketch-drawer-heading" id="sketch-info-heading">
+      {SKETCH_ABOUT_HEADING}
+    </h2>
+    <button
+      type="button"
+      class="sketch-drawer-close"
+      popovertarget="sketch-info"
+      popovertargetaction="hide"
+      aria-label="閉じる"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="square"
+        aria-hidden="true"
+      >
+        <path d="M6 6l12 12M18 6L6 18"></path>
+      </svg>
+    </button>
+  </div>
+
+  <section class="sketch-drawer-section">
+    <p class="sketch-drawer-title">{title}</p>
+    {description !== "" && <p class="sketch-description">{description}</p>}
+    {tags.length > 0 && (
+      <ul class="sketch-tags" aria-label="タグ">
+        {tags.map((tag) => (
+          <li>
+            <a class="chip" href={tagPath(tag)}>
+              {tag}
+            </a>
+          </li>
+        ))}
+      </ul>
+    )}
+  </section>
+
+  <section class="sketch-drawer-section">
+    <dl class="sketch-facts">
+      {facts.map((fact) => {
+        const id = VALUE_ID[fact.key];
+        const valueClass =
+          id === undefined
+            ? undefined
+            : [id, fact.muted === true ? `${id}-none` : null]
+                .filter((name) => name !== null)
+                .join(" ");
+        return (
+          <Fragment>
+            <dt>{fact.label}</dt>
+            <dd class={DD_CLASS[fact.key]} data-fact={fact.key}>
+              {fact.time !== undefined ? (
+                // 時刻は閲覧者のタイムゾーンで描き直す (#230 — このページも共有キャッシュに載る)
+                <LocalTime value={fact.time} />
+              ) : fact.href !== undefined ? (
+                <Fragment>
+                  <a
+                    class={valueClass}
+                    id={id}
+                    href={fact.href}
+                    title={fact.title}
+                    {...(fact.external === true
+                      ? { rel: "license noopener noreferrer", target: "_blank" }
+                      : {})}
+                  >
+                    {fact.text}
+                  </a>
+                  {fact.suffix}
+                </Fragment>
+              ) : (
+                <span class={valueClass} id={id} title={fact.title}>
+                  {fact.text}
+                </span>
+              )}
+            </dd>
+          </Fragment>
+        );
+      })}
+    </dl>
+    {about.visibility === "unlisted" && (
+      <p class="sketch-warning">限定公開 — {UNLISTED_NOTE}。</p>
+    )}
+  </section>
+
+  {/* 作者にだけ見える値 (ADR 0033 の決定 6 / #445)。**数も場所も HTML に載せない** —
+    この HTML は共有キャッシュ越しに全員へ配られる。作者だと分かったときだけ
+    SketchActions が節を出し、no-store の API から引いて埋める。版を行き来したら、
+    JS が Gist の `data-gist-base` に `/<sha>` を足し直す (#399) */}
+  <section class="sketch-drawer-section" id="sketch-own" hidden>
+    <h3 class="sketch-drawer-subheading">作者にだけ見えます</h3>
+    <p class="sketch-own-list">
+      <span class="sketch-views" id="sketch-views" hidden></span>
+      <a id="sketch-gist" target="_blank" rel="noopener noreferrer" hidden>
+        Gist
+      </a>
+    </p>
+  </section>
+
+  <slot />
+
+  {/* 取り返しのつかない操作 (削除)。区切りの下に、ほかの操作から離して置く。作者だと
+    分かったときだけ SketchActions が節を出し、ボタンを足す。 */}
+  <section
+    class="sketch-drawer-section sketch-danger"
+    id="sketch-danger"
+    hidden
+  ></section>
+</aside>

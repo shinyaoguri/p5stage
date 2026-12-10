@@ -1,0 +1,132 @@
+/**
+ * 「作品について」の行 (#541 / ADR 0083)。
+ *
+ * 作品ページとエディタが同じ定義から行を引くので、ここが崩れると両画面が一緒に崩れる。
+ * 並び・見出し・表記に加えて、**限定公開の親の URL を出さない** (#44) ことを押さえる —
+ * 公開の子のページは共有キャッシュ越しに全員へ配られる。
+ */
+
+import { describe, expect, it } from "vitest";
+
+import {
+  describeParent,
+  sketchFacts,
+  UNLISTED_NOTE,
+  visibilityLabel,
+  type SketchAbout,
+} from "../src/lib/sketches/sketch-about";
+
+const BASE: SketchAbout = {
+  ownerLogin: "alice",
+  updatedAt: Date.UTC(2026, 11, 10, 3, 4),
+  visibility: "public",
+  license: "CC-BY-SA-4.0",
+  aiInvolvement: "assisted",
+  parent: null,
+};
+
+const byKey = (about: SketchAbout) =>
+  new Map(sketchFacts(about).map((fact) => [fact.key, fact]));
+
+describe("sketchFacts", () => {
+  it("作者・更新・公開範囲・ライセンス・AI の関与の順に並べ、派生でなければ派生元を出さない", () => {
+    expect(sketchFacts(BASE).map((fact) => fact.label)).toEqual([
+      "作者",
+      "更新",
+      "公開範囲",
+      "ライセンス",
+      "AI の関与",
+    ]);
+  });
+
+  it("派生元は最後に足す", () => {
+    const facts = sketchFacts({ ...BASE, parent: { kind: "deleted" } });
+    expect(facts.at(-1)?.key).toBe("parent");
+    expect(facts).toHaveLength(6);
+  });
+
+  it("作者は作者のページへリンクする", () => {
+    expect(byKey(BASE).get("owner")).toMatchObject({
+      text: "alice",
+      href: "/@alice",
+    });
+  });
+
+  it("更新は時刻の行で、サーバでの姿は JST で書く", () => {
+    const updated = byKey(BASE).get("updated");
+    expect(updated?.time).toBe(BASE.updatedAt);
+    expect(updated?.text).toContain("12:04");
+  });
+
+  it("公開範囲は名前と意味を出す。限定公開は非公開ではないと断る", () => {
+    expect(byKey(BASE).get("visibility")).toMatchObject({ text: "公開" });
+    expect(
+      byKey({ ...BASE, visibility: "unlisted" }).get("visibility")
+    ).toMatchObject({ text: "限定公開", title: UNLISTED_NOTE });
+    expect(visibilityLabel("unlisted")).toBe("限定公開");
+  });
+
+  it("ライセンスは略称で外へリンクし、正式名を説明に置く", () => {
+    expect(byKey(BASE).get("license")).toMatchObject({
+      text: "CC BY-SA 4.0",
+      external: true,
+      href: expect.stringContaining("creativecommons.org"),
+      title: expect.stringContaining("Attribution-ShareAlike"),
+    });
+  });
+
+  it("未指定のライセンスはリンクを出さず控えめにする", () => {
+    const license = byKey({ ...BASE, license: null }).get("license");
+    expect(license).toMatchObject({ text: "未指定", muted: true });
+    expect(license?.href).toBeUndefined();
+  });
+
+  it("AI の関与は作者の申告だと説明で断る。未申告は控えめにする", () => {
+    expect(byKey(BASE).get("ai-involvement")).toMatchObject({
+      text: "補助",
+      title: expect.stringContaining("作者の申告"),
+    });
+    expect(
+      byKey({ ...BASE, aiInvolvement: null }).get("ai-involvement")
+    ).toMatchObject({ text: "未申告", muted: true });
+  });
+});
+
+describe("describeParent", () => {
+  it("公開の親は題と作者を出し、作品ページへリンクする", () => {
+    const parent = describeParent({
+      id: "PARENT0000000001",
+      title: "跳ねる玉",
+      ownerLogin: "bob",
+      visibility: "public",
+    });
+    expect(byKey({ ...BASE, parent }).get("parent")).toEqual({
+      key: "parent",
+      label: "派生元",
+      text: "跳ねる玉",
+      href: "/@bob/PARENT0000000001",
+      suffix: " (bob) から派生",
+    });
+  });
+
+  it("限定公開の親は URL も題も出さない", () => {
+    const parent = describeParent({
+      id: "PARENT0000000002",
+      title: "ひみつ",
+      ownerLogin: "bob",
+      visibility: "unlisted",
+    });
+    expect(parent).toEqual({ kind: "unlisted" });
+    const fact = byKey({ ...BASE, parent }).get("parent");
+    expect(fact?.href).toBeUndefined();
+    expect(JSON.stringify(fact)).not.toContain("PARENT0000000002");
+    expect(JSON.stringify(fact)).not.toContain("ひみつ");
+  });
+
+  it("削除された親は消えたことだけ言う", () => {
+    const parent = describeParent(null);
+    expect(byKey({ ...BASE, parent }).get("parent")).toMatchObject({
+      text: "派生元の作品は削除されました",
+    });
+  });
+});

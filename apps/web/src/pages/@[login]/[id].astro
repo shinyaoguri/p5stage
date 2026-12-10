@@ -17,6 +17,7 @@ import {
 import { env } from "cloudflare:workers";
 
 import LocalTime from "../../components/LocalTime.astro";
+import SketchAboutDrawer from "../../components/SketchAboutDrawer.astro";
 import SketchGrid from "../../components/SketchGrid.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { configuredAssetsOrigin } from "../../lib/assets/delivery-origin";
@@ -30,26 +31,20 @@ import {
   orderedFileNames,
   sketchPath,
   sketchRevisionPath,
-  tagPath,
   userPath,
 } from "../../lib/sketches/content";
 import {
   resolveRevisionContent,
   resolveSketchContent,
 } from "../../lib/sketches/delivery";
-import {
-  AI_INVOLVEMENT_UNDECLARED_LABEL,
-  aiInvolvementDescription,
-  aiInvolvementLabel,
-} from "../../lib/sketches/ai-involvement";
 import { isSketchId } from "../../lib/sketches/id";
-import {
-  licenseName,
-  licenseShortName,
-  licenseUrl,
-} from "../../lib/sketches/license";
 import { loadRelatedShelves } from "../../lib/sketches/related";
 import { listRevisions } from "../../lib/sketches/revision-log";
+import {
+  describeParent,
+  UNLISTED_NOTE,
+  type SketchAbout,
+} from "../../lib/sketches/sketch-about";
 import {
   listableGistId,
   planRevisionView,
@@ -166,6 +161,16 @@ const parent =
  * 隠す理由は無い。タグ別の一覧に出ないこと (`listPublicSketchesByTag`) とは別の話。
  */
 const tags = await listTagsForSketch(env.DB, sketch.id);
+
+/** 「作品について」の行の元 (ADR 0083)。並びと表記は sketch-about.ts が決める。 */
+const about: SketchAbout = {
+  ownerLogin: sketch.ownerLogin,
+  updatedAt: sketch.updatedAt,
+  visibility: sketch.visibility,
+  license: sketch.license,
+  aiInvolvement: sketch.aiInvolvement,
+  parent: sketch.forkedFromSketchId === null ? null : describeParent(parent),
+};
 
 // 実行環境のオリジン (要件 5.1 / ADR 0007) とアセットの配信オリジン (ADR 0014)。
 let previewOrigin: string | null = null;
@@ -363,10 +368,7 @@ const LOGO_SRC = "/favicon.svg";
           <span class="sketch-author-name">{sketch.ownerLogin}</span>
         </a>
         {sketch.visibility === "unlisted" && (
-          <span
-            class="sketch-unlisted"
-            title="この URL を知っている人は誰でも見られます (非公開ではありません)"
-          >
+          <span class="sketch-unlisted" title={UNLISTED_NOTE}>
             限定公開
           </span>
         )}
@@ -557,162 +559,15 @@ const LOGO_SRC = "/favicon.svg";
       <div class="sketch-card sketch-scrub" id="sketch-scrub" hidden />
     )}
 
-    {/* 作品について (ドロワー)。ネイティブの popover — JS 無し・未ログインでも開く。
-        説明文はページの HTML に残る (検索エンジン・共有カードのため)。見た目は
-        styles/sketch-drawer.css。 */}
-    <aside
-      class="sketch-drawer"
-      id="sketch-info"
-      popover
-      aria-labelledby="sketch-info-heading"
+    {/* 作品について (ドロワー — ADR 0079 決定 2 → ADR 0083)。エディタと同じ部品で、行の
+        並びと表記は lib/sketches/sketch-about.ts が持つ。作品ページにしか無い節 (履歴・
+        関連作品) はスロットで渡す。見た目は styles/sketch-drawer.css。 */}
+    <SketchAboutDrawer
+      title={sketch.title}
+      description={sketch.description}
+      tags={tags}
+      about={about}
     >
-      <div class="sketch-drawer-head">
-        <h2 class="sketch-drawer-heading" id="sketch-info-heading">
-          作品について
-        </h2>
-        <button
-          type="button"
-          class="sketch-drawer-close"
-          popovertarget="sketch-info"
-          popovertargetaction="hide"
-          aria-label="閉じる"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="square"
-            aria-hidden="true"
-          >
-            <path d="M6 6l12 12M18 6L6 18"></path>
-          </svg>
-        </button>
-      </div>
-
-      <section class="sketch-drawer-section">
-        <p class="sketch-drawer-title">{sketch.title}</p>
-        {sketch.description !== "" && (
-          <p class="sketch-description">{sketch.description}</p>
-        )}
-        {tags.length > 0 && (
-          <ul class="sketch-tags" aria-label="タグ">
-            {tags.map((tag) => (
-              <li>
-                <a class="chip" href={tagPath(tag)}>
-                  {tag}
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section class="sketch-drawer-section">
-        <dl class="sketch-facts">
-          <dt>作者</dt>
-          <dd>
-            <a href={userPath(sketch.ownerLogin)}>{sketch.ownerLogin}</a>
-          </dd>
-          {/* 時刻は閲覧者のタイムゾーンで描き直す (#230 — このページも共有キャッシュに載る) */}
-          <dt>更新</dt>
-          <dd class="sketch-updated">
-            <LocalTime value={sketch.updatedAt} />
-          </dd>
-          {/* 外向きのライセンス (#289 / ADR 0044)。誰に対しても同じ値なので、共有
-            キャッシュに載る HTML に書いてよい。`rel="license"` で機械にも読めるように
-            する。未指定 (この仕組みより前の作品など) は控えめに言うだけで、リンクは
-            出さない — 指す先が無い */}
-          <dt>ライセンス</dt>
-          <dd>
-            {sketch.license !== null ? (
-              <a
-                class="sketch-license"
-                id="sketch-license"
-                href={licenseUrl(sketch.license)}
-                rel="license noopener noreferrer"
-                target="_blank"
-                title={licenseName(sketch.license)}
-              >
-                {licenseShortName(sketch.license)}
-              </a>
-            ) : (
-              <span
-                class="sketch-license sketch-license-none"
-                id="sketch-license"
-                title="作者がまだライセンスを選んでいません (p5stage の外で再利用してよい条件が決まっていません)"
-              >
-                未指定
-              </span>
-            )}
-          </dd>
-          {/* AI の関与 (#458 / ADR 0071)。作者の自己申告で p5stage は確かめないので、
-            説明 (title) で必ずそう断る。未申告は咎めずに控えめに言うだけ */}
-          <dt>AI の関与</dt>
-          <dd>
-            {sketch.aiInvolvement !== null ? (
-              <span
-                class="sketch-ai-involvement"
-                id="sketch-ai-involvement"
-                title={`AI の関与 (作者の申告): ${aiInvolvementDescription(sketch.aiInvolvement)}`}
-              >
-                {aiInvolvementLabel(sketch.aiInvolvement)}
-              </span>
-            ) : (
-              <span
-                class="sketch-ai-involvement sketch-ai-involvement-none"
-                id="sketch-ai-involvement"
-                title="作者は AI の関与を申告していません"
-              >
-                {AI_INVOLVEMENT_UNDECLARED_LABEL}
-              </span>
-            )}
-          </dd>
-          {sketch.forkedFromSketchId !== null && (
-            <Fragment>
-              <dt>派生元</dt>
-              <dd class="sketch-lineage">
-                {parent === null ? (
-                  // 派生元が削除された (tombstone — ADR 0026)。系譜は黙って消さず、
-                  // 消えたことだけ言う。
-                  "派生元の作品は削除されました"
-                ) : parent.visibility === "public" ? (
-                  <Fragment>
-                    <a href={sketchPath(parent.ownerLogin, parent.id)}>
-                      {parent.title}
-                    </a>
-                    {` (${parent.ownerLogin}) から派生`}
-                  </Fragment>
-                ) : (
-                  // 親の存在までは隠さない (子から辿れる事実なので) が、URL は出さない。
-                  "限定公開の作品から派生"
-                )}
-              </dd>
-            </Fragment>
-          )}
-        </dl>
-        {sketch.visibility === "unlisted" && (
-          <p class="sketch-warning">
-            限定公開 — この URL を知っている人は誰でも見られます
-            (非公開ではありません)。
-          </p>
-        )}
-      </section>
-
-      {/* 作者にだけ見える値 (ADR 0033 の決定 6 / #445)。**数も場所も HTML に載せない** —
-        この HTML は共有キャッシュ越しに全員へ配られる。作者だと分かったときだけ
-        SketchActions が節を出し、no-store の API から引いて埋める。版を行き来したら、
-        JS が Gist の `data-gist-base` に `/<sha>` を足し直す (#399) */}
-      <section class="sketch-drawer-section" id="sketch-own" hidden>
-        <h3 class="sketch-drawer-subheading">作者にだけ見えます</h3>
-        <p class="sketch-own-list">
-          <span class="sketch-views" id="sketch-views" hidden></span>
-          <a id="sketch-gist" target="_blank" rel="noopener noreferrer" hidden>
-            Gist
-          </a>
-        </p>
-      </section>
-
       {/* 版が 1 つしか無い作品に「履歴」は要らない (保存した直後がその状態)。 */}
       {revisions.length > 1 && (
         <section
@@ -721,7 +576,7 @@ const LOGO_SRC = "/favicon.svg";
         >
           <h3 class="sketch-drawer-subheading">履歴</h3>
           {/* ただのリンクなので JS 無しでも辿れる。JS が動けばシークバー (#399) が
-              `data-revision` / `data-created-at` を読み、この節を隠す。 */}
+            `data-revision` / `data-created-at` を読み、この節を隠す。 */}
           <ol class="sketch-history-list">
             {revisions.map((entry) => {
               const isCurrent = entry.revision === sketch.currentRevision;
@@ -782,15 +637,7 @@ const LOGO_SRC = "/favicon.svg";
           ))}
         </section>
       )}
-
-      {/* 取り返しのつかない操作 (削除)。区切りの下に、ほかの操作から離して置く。作者だと
-        分かったときだけ SketchActions が節を出し、ボタンを足す。 */}
-      <section
-        class="sketch-drawer-section sketch-danger"
-        id="sketch-danger"
-        hidden
-      ></section>
-    </aside>
+    </SketchAboutDrawer>
 
     {/* その他のメニュー。行き先はサイトのフッター (SiteFooter.astro) と同じ。外へ出る
         リンクは新しいタブで開く (作品を見ているページを残す)。 */}
@@ -830,6 +677,7 @@ const LOGO_SRC = "/favicon.svg";
 <script>
   import "../../styles/sketch-bar.css";
   import "../../styles/sketch-drawer.css";
+  import "../../styles/sketch-more.css";
   import "../../styles/sketch-view.css";
 
   import { SketchActions } from "../../scripts/sketch/sketch-actions";
