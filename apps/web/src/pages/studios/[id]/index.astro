@@ -677,24 +677,28 @@ const memberGroups = [
                                   締切後
                                 </span>
                               )}
-                              <span class="added-at">
-                                {pick ? "置いた日時" : "出した日時"}{" "}
-                                <LocalTime value={added.addedAt} />
+                              {/* カードの日時はこの 1 つだけ (作品の更新日時は出さない — #579)。
+                                「出した版」は日時の補足なので、同じ組に入れて離さない */}
+                              <span class="entry-when" data-entry-when>
+                                <span class="added-at">
+                                  {pick ? "置いた日時" : "出した日時"}{" "}
+                                  <LocalTime value={added.addedAt} />
+                                </span>
+                                {!hidden &&
+                                  added.addedRevision !==
+                                    sketch.currentRevision && (
+                                    <a
+                                      href={sketchRevisionPath(
+                                        sketch.ownerLogin,
+                                        sketch.id,
+                                        added.addedRevision
+                                      )}
+                                      data-added-revision
+                                    >
+                                      {pick ? "置いた版" : "出した版"}
+                                    </a>
+                                  )}
                               </span>
-                              {!hidden &&
-                                added.addedRevision !==
-                                  sketch.currentRevision && (
-                                  <a
-                                    href={sketchRevisionPath(
-                                      sketch.ownerLogin,
-                                      sketch.id,
-                                      added.addedRevision
-                                    )}
-                                    data-added-revision
-                                  >
-                                    {pick ? "置いた版" : "出した版"}
-                                  </a>
-                                )}
                               {viewerId !== null &&
                                 canWithdraw(
                                   role,
@@ -1300,6 +1304,19 @@ const memberGroups = [
 
   .entry-meta a:hover {
     color: var(--accent);
+  }
+
+  /* 日時と「出した版」の組。印の行が詰まれば組ごと次の行へ送る。日時は途中で折らない
+     (細いカードでだけ「出した版」が日時の下に回る)。 */
+  .entry-when {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    align-items: baseline;
+  }
+
+  .added-at {
+    white-space: nowrap;
   }
 
   /* 外す / 取り下げるは行の右端に寄せ、印と日時の行で折り返させない。 */

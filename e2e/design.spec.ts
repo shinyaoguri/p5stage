@@ -1,0 +1,77 @@
+/**
+ * 見本帳 `/design` (#571)。トークンは tokens.css を読んで並べるので、色のトークンを足した・
+ * 消したときに見本帳だけが古くならないこと、部品が本物のクラスで描かれることを見る。
+ */
+
+import { readFileSync } from "node:fs";
+
+import { expect, test } from "@playwright/test";
+
+const tokensCss = readFileSync(
+  new URL("../apps/web/src/styles/tokens.css", import.meta.url),
+  "utf8"
+);
+
+/** `:root {` の塊にある `#rrggbb` の色のトークンの名前。 */
+function colorTokens(): string[] {
+  const root = tokensCss.slice(
+    tokensCss.indexOf(":root {"),
+    tokensCss.indexOf("}", tokensCss.indexOf(":root {"))
+  );
+  return [...root.matchAll(/--([a-z-]+):\s*#[0-9a-f]{6}\s*;/gi)].map(
+    ([, name]) => name!
+  );
+}
+
+test.describe("見本帳", () => {
+  test("tokens.css の色はすべて並び、見本は var() で塗られる", async ({
+    page,
+  }) => {
+    const response = await page.goto("/design");
+    expect(response?.status()).toBe(200);
+    // 作る人のためのページなので検索に載せない。
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      /noindex/
+    );
+
+    const names = colorTokens();
+    expect(names.length).toBeGreaterThanOrEqual(13);
+    const swatches = page.locator("#colors .design-swatch");
+    await expect(swatches).toHaveCount(names.length);
+    for (const name of names) {
+      await expect(
+        page.locator(`#colors [data-token="${name}"] .design-token-name`)
+      ).toHaveText(`--${name}`);
+    }
+
+    // 明暗を切り替えると見本の色も変わる (値を写していない)。
+    const accent = page.locator(
+      '#colors [data-token="accent"] .design-swatch-chip'
+    );
+    await page.emulateMedia({ colorScheme: "dark" });
+    const dark = await accent.evaluate(
+      (element) => getComputedStyle(element).backgroundColor
+    );
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect
+      .poll(() =>
+        accent.evaluate((element) => getComputedStyle(element).backgroundColor)
+      )
+      .not.toBe(dark);
+  });
+
+  test("部品は本物のクラスで描かれ、枠と十字は SVG で引かれる", async ({
+    page,
+  }) => {
+    await page.goto("/design");
+    await expect(page.locator("#components .button-primary")).toBeVisible();
+    await expect(page.locator("#components .field")).toHaveCount(3);
+    await expect(page.locator("#components .chip")).toHaveCount(3);
+    await expect(page.locator("#components .drawer-head")).toHaveCSS(
+      "height",
+      "44px"
+    );
+    await expect(page.locator("#design-frame svg.frame")).toBeAttached();
+  });
+});
