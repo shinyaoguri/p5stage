@@ -73,6 +73,7 @@ import {
 } from "../../../../lib/sketches/sketch-about";
 import {
   attachGist,
+  getListingHold,
   getSketch,
   getSketchWithOwner,
   listTagsForSketch,
@@ -374,7 +375,11 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
         null
       );
       return noStore({
-        sketch: { ...sketch, gistId: created.revision.id },
+        sketch: {
+          ...sketch,
+          gistId: created.revision.id,
+          listingHold: await getListingHold(env.DB, sketch.id),
+        },
         gist: created.revision,
         published,
       });
@@ -395,7 +400,15 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
       read.files,
       null
     );
-    return noStore({ sketch, gist: revision, published });
+    // 一覧に載せない理由は版と一緒に書き直されている (#551)。保存の前に読んだ行の値は古い。
+    return noStore({
+      sketch: {
+        ...sketch,
+        listingHold: await getListingHold(env.DB, sketch.id),
+      },
+      gist: revision,
+      published,
+    });
   } catch (error) {
     if (isGistNotFound(error) && sketch.gistId !== null) {
       const frozen = await freezeIfGone(

@@ -16,7 +16,7 @@ import {
 } from "@p5stage/shared";
 
 import type { DeletionSubject } from "./deletion";
-import type { ContentVerdict } from "./fingerprint";
+import type { ContentVerdict, ListingHold } from "./fingerprint";
 import { generateSketchId } from "./id";
 import type { AiInvolvement } from "./ai-involvement";
 import type { License, LicenseBoundary } from "./license";
@@ -27,13 +27,14 @@ import {
   OWN_UNLISTED_SKETCH,
 } from "./listed";
 import { type Page, type PageCursor, toPage } from "./page-cursor";
-import type {
-  Sketch,
-  SketchInput,
-  SketchLineage,
-  SketchPatch,
-  SketchWithOwner,
-  Visibility,
+import {
+  isListingHold,
+  type Sketch,
+  type SketchInput,
+  type SketchLineage,
+  type SketchPatch,
+  type SketchWithOwner,
+  type Visibility,
 } from "./sketch";
 
 interface SketchRow {
@@ -63,6 +64,7 @@ interface SketchRow {
   readonly license: string | null;
   readonly forked_from_license: string | null;
   readonly ai_involvement: string | null;
+  readonly listing_hold: string | null;
 }
 
 export interface SketchWithOwnerRow extends SketchRow {
@@ -97,6 +99,7 @@ const COLUMN_NAMES = [
   "license",
   "forked_from_license",
   "ai_involvement",
+  "listing_hold",
 ] as const;
 
 const COLUMNS = COLUMN_NAMES.join(", ");
@@ -139,6 +142,8 @@ function toSketch(row: SketchRow): Sketch {
     forkedFromLicense: row.forked_from_license as License | null,
     // CHECK 制約が値を縛っている (migrations/0035)。
     aiInvolvement: row.ai_involvement as AiInvolvement | null,
+    // CHECK 制約が値を縛っている (migrations/0037)。知らない値は「載せてよい」と読む。
+    listingHold: isListingHold(row.listing_hold) ? row.listing_hold : null,
   };
 }
 
@@ -210,6 +215,7 @@ export async function createSketch(
     license: input.license,
     forkedFromLicense: null,
     aiInvolvement: null,
+    listingHold: null,
   };
 }
 
@@ -300,6 +306,7 @@ export async function createSketchFromGist(
     forkedFromLicense,
     // 派生・取り込みでは引き継がない。書いた人が変われば関与も変わる (ADR 0071)。
     aiInvolvement: null,
+    listingHold: null,
   };
 }
 
@@ -933,6 +940,23 @@ export async function setCurrentRevision(
       id
     )
     .run();
+}
+
+/**
+ * 作品の今の「一覧に載せない理由」(#551)。作品が無ければ null。
+ *
+ * 保存の応答に添える。判定は版が進むとき (`setCurrentRevision`) に書かれるので、保存の
+ * 前に読んだ行の値は古い。保存で進めた後に、この列だけを読み直す。
+ */
+export async function getListingHold(
+  db: D1Database,
+  id: string
+): Promise<ListingHold | null> {
+  const row = await db
+    .prepare("SELECT listing_hold FROM sketches WHERE id = ?")
+    .bind(id)
+    .first<{ listing_hold: string | null }>();
+  return isListingHold(row?.listing_hold) ? row.listing_hold : null;
 }
 
 /**

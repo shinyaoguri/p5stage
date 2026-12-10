@@ -41,6 +41,7 @@ import { publishRevision } from "../../../lib/sketches/publish";
 import type { Sketch } from "../../../lib/sketches/sketch";
 import {
   createSketchFromGist,
+  getListingHold,
   getSketchByGistId,
   isGistOfDeletedSketch,
 } from "../../../lib/sketches/store";
@@ -208,6 +209,8 @@ async function respond(
       sketch: await withLicenseOptions(env.DB, {
         ...sketch,
         gistId: content.id,
+        // 一覧に載せない理由は版と一緒に書かれた (#551)。作った時点の行の値は古い。
+        listingHold: await getListingHold(env.DB, sketch.id),
         // 未指定で、Gist に作者自身のライセンスがある (`GET .../files` と同じ判定)。
         authorLicenseFile: sketch.license === null && hasAuthorLicense(content),
       }),

@@ -47,6 +47,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     license: null,
     forkedFromLicense: null,
     aiInvolvement: null,
+    listingHold: null,
     ...overrides,
   };
 }

@@ -231,6 +231,46 @@ describe("保存済みの作品", () => {
   });
 });
 
+describe("一覧に載せない理由 (#551)", () => {
+  function holdSaver(): { saver: SketchSaver; holds: unknown[] } {
+    const holds: unknown[] = [];
+    const saver = new SketchSaver({
+      getFiles: () => FILES,
+      onState: () => {},
+      onListingHold: (hold) => holds.push(hold),
+      sketchId: "SKETCH0000000000",
+    });
+    saver.adopt("SKETCH0000000000", GIST);
+    return { saver, holds };
+  }
+
+  it("保存が着地するたびに、応答の判定を知らせる", async () => {
+    let hold: string | null = "unchanged_fork";
+    stubApi({
+      put: () => Response.json({ gist: GIST, sketch: { listingHold: hold } }),
+    });
+    const { saver, holds } = holdSaver();
+
+    saver.markDirty();
+    await saver.saveNow();
+    hold = null;
+    saver.markDirty();
+    await saver.saveNow();
+
+    expect(holds).toEqual(["unchanged_fork", null]);
+  });
+
+  it("応答に作品が無ければ知らせない (判定が分からないのに消さない)", async () => {
+    stubApi({ put: () => Response.json({ gist: GIST }) });
+    const { saver, holds } = holdSaver();
+
+    saver.markDirty();
+    await saver.saveNow();
+
+    expect(holds).toEqual([]);
+  });
+});
+
 describe("着地で渡す、保存が送った中身 (#334)", () => {
   /**
    * 呼ぶたびに中身が変わる getFiles。保存のリクエスト中に書き換えた (打鍵した) ことにする。

@@ -11,8 +11,14 @@
 
 import type { Sketch } from "./sketch";
 
-/** 作者以外に返してよい作品の形。Gist の ID を持たない。 */
-export type SketchForViewer = Omit<Sketch, "gistId">;
+/**
+ * 作者以外に返してよい作品の形。Gist の ID と、一覧に載せない理由 (`listingHold` —
+ * #551) を持たない。後者は返すと「派生して何も変えていない」が外から分かる。
+ */
+export type SketchForViewer = Omit<Sketch, "gistId" | "listingHold">;
+
+/** 作者以外への応答から落とす鍵。 */
+const OWNER_ONLY_KEYS: ReadonlySet<string> = new Set(["gistId", "listingHold"]);
 
 /** 応答を組む相手。未ログインなら null。 */
 export interface GistViewer {
@@ -45,9 +51,9 @@ export function sketchForViewer(
         : gistPageUrl(viewer.login, sketch.gistId);
     return { sketch, gistUrl };
   }
-  // 鍵ごと落とす (値を null にすると「Gist が無い作品」と読み違えられる)。
+  // 鍵ごと落とす (値を null にすると「Gist が無い作品」「載せてよい作品」と読み違えられる)。
   const hidden = Object.fromEntries(
-    Object.entries(sketch).filter(([key]) => key !== "gistId")
+    Object.entries(sketch).filter(([key]) => !OWNER_ONLY_KEYS.has(key))
   ) as SketchForViewer;
   return { sketch: hidden, gistUrl: null };
 }

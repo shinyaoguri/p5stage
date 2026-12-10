@@ -8,6 +8,7 @@
 import type { MotionRef, ThumbnailLayout } from "@p5stage/shared";
 
 import { isAiInvolvement, type AiInvolvement } from "./ai-involvement";
+import type { ListingHold } from "./fingerprint";
 import { DEFAULT_LICENSE, isLicense, type License } from "./license";
 
 /**
@@ -127,6 +128,20 @@ export interface Sketch {
    * 派生・取り込みでは引き継がず null から始まる。Gist のタイトルファイルに 1 行で写す。
    */
   readonly aiInvolvement: AiInvolvement | null;
+  /**
+   * 一覧に載せない理由 (`listing_hold` — #450 / ADR 0084)。中身が既定のテンプレートのまま
+   * (`template`)・派生した時点から変えていない (`unchanged_fork`) なら値を持ち、公開でも
+   * 一覧・検索・ライブの棚に出ない。null は載せてよい。
+   *
+   * **持ち主にだけ返す** (#551)。他人に返すと「派生しただけ」が外から分かる
+   * (`sketchForViewer` が落とす)。
+   */
+  readonly listingHold: ListingHold | null;
+}
+
+/** 一覧に載せない理由として読める値か。 */
+export function isListingHold(value: unknown): value is ListingHold {
+  return value === "template" || value === "unchanged_fork";
 }
 
 /** 派生の出どころ。作品を作るときに一緒に刻む。 */

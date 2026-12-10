@@ -15,13 +15,18 @@ import {
   isAiInvolvement,
   type AiInvolvement,
 } from "../../lib/sketches/ai-involvement";
+import type { ListingHold } from "../../lib/sketches/fingerprint";
 import type { License } from "../../lib/sketches/license";
 import {
   readAboutParent,
   type SketchAboutParent,
 } from "../../lib/sketches/sketch-about";
 import { readLicense, readLicenseOptions } from "./license-change";
-import { readPublicity, type Publicity } from "./visibility-change";
+import {
+  readListingHold,
+  readPublicity,
+  type Publicity,
+} from "./visibility-change";
 
 /** 開き直すときに最初に見せるファイル。 */
 const PREFERRED_ACTIVE_FILE = "sketch.js";
@@ -118,6 +123,8 @@ export interface OpenedSketch {
   readonly ownerLogin: string | null;
   /** 派生元。派生でない・読めなければ null。出し分けはサーバが済ませている。 */
   readonly parent: SketchAboutParent | null;
+  /** 一覧に載せない理由 (#551 / ADR 0084)。載せてよい・読めなければ null。 */
+  readonly listingHold: ListingHold | null;
 }
 
 /**
@@ -238,6 +245,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     ownerLogin:
       typeof body.about?.ownerLogin === "string" ? body.about.ownerLogin : null,
     parent: readAboutParent(body.about?.parent),
+    listingHold: readListingHold(body.sketch),
   };
 }
 
