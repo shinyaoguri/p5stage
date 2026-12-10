@@ -750,15 +750,21 @@ test.describe("画面の証跡 @shots", () => {
       clip: { x: 0, y: 0, width: 1280, height: 48 },
     });
 
-    // 書いている間は帯ごと沈む (#504 / ADR 0077 決定 2)。打った直後の画面全体。
+    // 書いている間は帯の地が透ける (#622 / ADR 0096 決定 2)。打った直後の画面全体。
     await page.locator("#editor .view-lines").click();
     await page.keyboard.press("End");
     await page.keyboard.type(" // e2e");
-    await expect(page.locator(".editor-bar")).toHaveCSS("opacity", "0.2");
+    await expect(page.locator(".editor-bar")).toHaveCSS(
+      "background-color",
+      "rgba(0, 0, 0, 0)"
+    );
     await settle(page);
     await page.screenshot({ path: `${OUT}/editor-bar-quiet.png` });
     await page.mouse.move(640, 20);
-    await expect(page.locator(".editor-bar")).toHaveCSS("opacity", "1");
+    await expect(page.locator(".editor-bar")).toHaveCSS(
+      "background-color",
+      "rgb(11, 11, 12)"
+    );
 
     await openWorkMenu(page);
     await settle(page);
@@ -2279,14 +2285,16 @@ test.describe("画面の証跡 @shots", () => {
       const bar = page.locator(".editor-bar");
       const from = elapsed();
 
-      // 出ている帯 → 打つと沈む → しばらく打ち続ける → ポインタを動かすと戻る。
+      // 出ている帯 → 打つと地が透ける → しばらく打ち続ける → 作品の上でポインタを
+      // 動かしても透けたまま → 帯に乗せると戻る (#622 / ADR 0096)。
       await page.waitForTimeout(800);
       await page.keyboard.type(" // quiet while typing", { delay: 60 });
-      await expect(bar).toHaveCSS("opacity", "0.2");
+      await expect(bar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await page.waitForTimeout(800);
-      await page.mouse.move(640, 300);
+      await page.mouse.move(640, 300, { steps: 8 });
+      await page.waitForTimeout(600);
       await page.mouse.move(660, 20, { steps: 8 });
-      await expect(bar).toHaveCSS("opacity", "1");
+      await expect(bar).toHaveCSS("background-color", "rgb(11, 11, 12)");
       await page.waitForTimeout(1000);
 
       // 帯と、打っているコードの先頭の数行を切り出す。

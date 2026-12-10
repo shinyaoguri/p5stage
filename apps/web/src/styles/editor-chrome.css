@@ -52,8 +52,8 @@
    */
   /*
    * 上端の墨の帯 (ホーム・タブ │ 実行・作品名 │ 操作列 — ADR 0069 決定 4) の高さ。
-   * 実行面とエディタはこの下から始まる (split-view.css の `--split-header` もここから
-   * 引く)。広い画面は 1 段 (`--bar-height` — tokens.css。サイトのヘッダー・作品ページの帯と
+   * エディタはこの下から始まる (split-view.css の `--split-header` もここから引く)。
+   * 重ね表示の実行面はウィンドウ全体に敷き、帯はその上に重なる (ADR 0096 決定 1)。広い画面は 1 段 (`--bar-height` — tokens.css。サイトのヘッダー・作品ページの帯と
    * 同じ)。狭い画面では 3 段に積む (下の media query と #332)。
    *
    * ボタンの大きさ (`--toolbar-btn-size` / `--toolbar-icon-size`) も tokens.css が持つ
@@ -89,7 +89,7 @@
     --toolbar-btn-size: 24px;
     --toolbar-gap: 6px;
     /* 1 段目 (ホーム │ 操作列) 0〜40px、2 段目 (実行・作品名) 40〜68px、
-       3 段目 (ファイルタブ) 68〜104px。実行面とエディタはその下から (#332)。
+       3 段目 (ファイルタブ) 68〜104px。エディタはその下から (#332)。
        段の高さは edit.astro の帯の `grid-template-rows` と足して合わせる。 */
     --editor-top: 6.5rem;
   }

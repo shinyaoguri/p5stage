@@ -65,8 +65,8 @@ const presencePingMs = presenceTiming(
 
       {/* 上端の墨の帯 (ADR 0069 決定 4)。左: ホーム・ファイルタブ │ 中: 実行・作品名・
             作品メニュー │ 右: 操作列。3 群を 1 本の帯の格子に並べるので、群どうしが幅を
-            譲り合う仕掛け (#310 の実測) は要らない。実行面はこの帯の下から始まる
-            (帯が作品を隠さない — ADR 0067 決定 3)。 */}
+            譲り合う仕掛け (#310 の実測) は要らない。実行面はウィンドウ全体に敷き、帯は
+            その上に重なる。書いている間は地が透けて作品の上端まで見える (ADR 0096)。 */}
       <header class="editor-bar">
         <div class="editor-bar-start">
           {/* ホームへ戻る (#306)。エディタからサイトへ戻る唯一の導線で、AGPL 13 条の
@@ -1858,10 +1858,12 @@ const presencePingMs = presenceTiming(
     background: var(--bg);
   }
 
-  /* 実行面。上端の帯の下から始める (帯が作品を隠さない — ADR 0069 決定 4)。 */
+  /* 実行面。ウィンドウ全体に敷き、上端の帯はその上に重ねる (ADR 0096 決定 1)。
+     書いている間は帯の地が透けるので、作品は上端まで見える。分割表示だけは帯の下から
+     始める (styles/split-view.css が上書きする)。 */
   #stage {
     position: absolute;
-    inset: var(--editor-top) 0 0;
+    inset: 0;
   }
 
   #stage :global(.preview-frame) {
@@ -1916,12 +1918,36 @@ const presencePingMs = presenceTiming(
     --segmented-frame: transparent;
     --segmented-active-bg: var(--rule);
     --segmented-active-fg: var(--fg);
-    /* 打っている間は帯ごと沈める (ADR 0077 決定 2 — scripts/editor/quiet-bar.ts)。 */
+    /* 打っている間は地を透かす (ADR 0096 決定 2 — scripts/editor/quiet-bar.ts)。 */
+    transition: background-color 0.2s;
+  }
+
+  /* 薄くするのは帯の中身。左の群は狭い画面で箱を作らない (`display: contents` — 下の
+     media query) ので、群ではなく中身の 4 つに当てる。 */
+  #home-link,
+  #file-tabs,
+  #project-bar,
+  .chrome {
     transition: opacity 0.2s;
   }
 
-  :global(html[data-bar-quiet="true"]) .editor-bar {
-    opacity: 0.2;
+  /*
+   * 書いている間の帯 (ADR 0096 決定 2)。地を消して作品の上端まで見せ、ボタンと文字だけを
+   * 薄く浮かせる (canvastage のアイコンの白 30% に寄せた 0.3)。帯ごと `opacity` を下げると
+   * 墨の地も薄く残り、作品の上端に暗い帯が見えていた (ADR 0077 決定 2 の形)。
+   *
+   * 沈んでいても、帯に乗せている間とキーボードで帯の中にいる間は平常の見た目で出す —
+   * 帯の上にポインタを置いたまま打ったときに、手元のボタンが消えないように。
+   */
+  :global(html[data-bar-quiet="true"])
+    .editor-bar:not(:hover, :has(:focus-visible)) {
+    background-color: transparent;
+  }
+
+  :global(html[data-bar-quiet="true"])
+    .editor-bar:not(:hover, :has(:focus-visible))
+    :is(#home-link, #file-tabs, #project-bar, .chrome) {
+    opacity: 0.3;
   }
 
   /* 左の群: ホームとファイルタブ。タブは操作列のボタン同士と同じ隙間を空けて始まり
