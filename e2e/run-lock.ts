@@ -106,6 +106,24 @@ export function describeHolder(holder: LockInfo, now: number): string {
 
 /** 待つ上限。E2E 全体を 1 回回しきる長さに余裕を持たせる。 */
 export const LOCK_WAIT_MS = 30 * 60_000;
+
+/**
+ * worktree 間のロック (#278) とポートの検査 (#58) を掛けるか。
+ *
+ * 外すのは GitHub がホストする Actions の runner の上だけ。使い捨てで、ポートを取り合う
+ * 相手が居ない。`CI` では見分けない (#477): 手元でも気軽に付ける (サーバの使い回しを
+ * 止めたいとき・他の道具の非対話モードの合図) ので、それで外すと並行する worktree の
+ * E2E とぶつかる。`GITHUB_ACTIONS` だけでも足りない — 手元で workflow を動かす `act` や
+ * 使い回す self-hosted runner も立てる。`RUNNER_ENVIRONMENT` は GitHub のホストする
+ * runner でだけ `github-hosted` になる。
+ */
+export function shouldGuardE2eRun(
+  env: Readonly<Record<string, string | undefined>>
+): boolean {
+  const onHostedRunner =
+    env.GITHUB_ACTIONS === "true" && env.RUNNER_ENVIRONMENT === "github-hosted";
+  return !onHostedRunner;
+}
 /** 空いたかを見に行く間隔。 */
 const LOCK_POLL_MS = 2_000;
 /** ロックファイルの名前。git の共通ディレクトリ (全 worktree で 1 つ) に置く。 */

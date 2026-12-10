@@ -16,6 +16,7 @@ import {
   describeHolder,
   formatLock,
   parseLock,
+  shouldGuardE2eRun,
   type LockInfo,
 } from "../run-lock";
 
@@ -103,5 +104,37 @@ describe("describeHolder", () => {
     expect(text).toContain(TASK_B);
     expect(text).toContain("pid 99");
     expect(text).toContain("5 分前から");
+  });
+});
+
+describe("shouldGuardE2eRun (#477)", () => {
+  it("手元では掛ける", () => {
+    expect(shouldGuardE2eRun({})).toBe(true);
+  });
+
+  it("手元で CI=1 を付けても掛ける (付けると並行する worktree とぶつかっていた)", () => {
+    expect(shouldGuardE2eRun({ CI: "1" })).toBe(true);
+  });
+
+  it("GitHub のホストする runner では外す", () => {
+    expect(
+      shouldGuardE2eRun({
+        CI: "true",
+        GITHUB_ACTIONS: "true",
+        RUNNER_ENVIRONMENT: "github-hosted",
+      })
+    ).toBe(false);
+  });
+
+  it("GITHUB_ACTIONS だけでは外さない (手元の act・使い回す self-hosted runner)", () => {
+    expect(shouldGuardE2eRun({ CI: "true", GITHUB_ACTIONS: "true" })).toBe(
+      true
+    );
+    expect(
+      shouldGuardE2eRun({
+        GITHUB_ACTIONS: "true",
+        RUNNER_ENVIRONMENT: "self-hosted",
+      })
+    ).toBe(true);
   });
 });
