@@ -636,7 +636,7 @@ const LEGEND_STEPS = [0.15, 0.4, 0.65, 0.9];
     column-gap: 0.75rem;
     padding: 0.625rem 0.875rem;
     border: 1px solid var(--line);
-    border-radius: 0.5rem;
+    border-radius: 0;
     line-height: 1.4;
   }
 
@@ -703,7 +703,7 @@ const LEGEND_STEPS = [0.15, 0.4, 0.65, 0.9];
     min-width: 0;
     padding: 0.75rem 0.875rem;
     border: 1px solid var(--line);
-    border-radius: 0.5rem;
+    border-radius: 0;
   }
 
   .panel-head {
@@ -867,7 +867,7 @@ const LEGEND_STEPS = [0.15, 0.4, 0.65, 0.9];
   .heatmap td {
     height: 1.5rem;
     padding: 0;
-    border-radius: 2px;
+    border-radius: 0;
     background: color-mix(
       in srgb,
       var(--accent) calc(var(--level) * 100%),
@@ -895,7 +895,7 @@ const LEGEND_STEPS = [0.15, 0.4, 0.65, 0.9];
   .legend-swatch {
     width: 0.875rem;
     height: 0.875rem;
-    border-radius: 2px;
+    border-radius: 0;
     background: color-mix(
       in srgb,
       var(--accent) calc(var(--level) * 100%),
@@ -941,14 +941,14 @@ const LEGEND_STEPS = [0.15, 0.4, 0.65, 0.9];
     height: 0.375rem;
     margin-top: 0.25rem;
     overflow: hidden;
-    border-radius: 999px;
+    border-radius: 0;
     background: var(--track);
   }
 
   .meter-fill {
     display: block;
     height: 100%;
-    border-radius: 999px;
+    border-radius: 0;
     /* 平常は無彩色。色は「注意」「超過」の時だけ使い、目がそこへ行くようにする。 */
     background: color-mix(in srgb, var(--fg) 45%, transparent);
   }

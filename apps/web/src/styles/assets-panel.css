@@ -314,7 +314,7 @@
 .assets-quota-fill {
   display: block;
   height: 100%;
-  border-radius: inherit;
+  border-radius: 0;
   background: var(--fg);
   transition: width 0.25s ease;
 }
