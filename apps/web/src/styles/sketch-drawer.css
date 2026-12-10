@@ -1,0 +1,322 @@
+/*
+ * 作品ページのドロワー「作品について」と、帯の「その他」のメニュー (#466 / ADR 0079)。
+ *
+ * どちらもネイティブの `popover` (`popovertarget`) で開く。JS が無くても、ログイン
+ * していなくても開き、Escape と外側のクリックで閉じる。ソースの入手経路 (AGPL 13 条 —
+ * ADR 0022) が「その他」の中にあるので、ここが JS に依存しないことが要る。
+ *
+ * ドロワーの形はエディタの設定パネル (ADR 0069 決定 5) と同じ: `--surface` の塗りの面を
+ * 右から被せ、左端に `--rule` の線、角 0、ぼかし無し。名前と変数はエディタと共通に
+ * できる形で持つ (#506)。
+ */
+
+/* ---- ドロワー ---- */
+
+.sketch-drawer {
+  --drawer-width: 20rem;
+
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(var(--drawer-width), 100%);
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: none;
+  border-left: var(--stroke-rule) solid var(--rule);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: var(--text-meta);
+  line-height: 1.6;
+}
+
+/* 開閉は右から滑らせる。閉じる動きは `display` と top layer を遅らせて見せる。 */
+.sketch-drawer {
+  transform: translateX(100%);
+  transition:
+    transform var(--dur-cross) var(--ease-out),
+    overlay var(--dur-cross) allow-discrete,
+    display var(--dur-cross) allow-discrete;
+}
+
+.sketch-drawer:popover-open {
+  transform: none;
+}
+
+@starting-style {
+  .sketch-drawer:popover-open {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sketch-drawer {
+    transition: none;
+  }
+}
+
+/* 作品を暗くしない (作品の色を邪魔しない)。外側のクリックで閉じる受け皿としてだけ持つ。 */
+.sketch-drawer::backdrop {
+  background: transparent;
+}
+
+.sketch-drawer-head {
+  display: flex;
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  gap: var(--unit);
+  justify-content: space-between;
+  align-items: center;
+  height: 2.75rem;
+  padding: 0 var(--unit) 0 calc(var(--unit) * 2);
+  border-bottom: var(--stroke-rule) solid var(--rule);
+  background: var(--surface);
+}
+
+.sketch-drawer-heading {
+  margin: 0;
+  font-size: var(--text-meta);
+  font-weight: 700;
+}
+
+.sketch-drawer-close {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.sketch-drawer-close:hover,
+.sketch-drawer-close:focus-visible {
+  color: var(--fg);
+}
+
+.sketch-drawer-close:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.sketch-drawer-close svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 節。区切りは余白と見出しを主にし、罫線は危険な操作の前だけ (ADR 0067 決定 4)。 */
+.sketch-drawer-section {
+  padding: calc(var(--unit) * 2);
+}
+
+.sketch-drawer-section + .sketch-drawer-section {
+  padding-top: 0;
+}
+
+.sketch-drawer-section[hidden] {
+  display: none;
+}
+
+.sketch-drawer-subheading {
+  margin: 0 0 var(--unit);
+  color: var(--muted);
+  font-size: var(--text-label);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.sketch-drawer-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sketch-description {
+  margin: var(--unit) 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sketch-drawer a {
+  color: var(--accent);
+}
+
+/* タグ (Phase 5)。チップの見た目は共通の .chip (chip.css)。 */
+.sketch-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--unit) / 2);
+  margin: calc(var(--unit) * 1.5) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sketch-tags a {
+  color: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 作品のデータ。見出しと値の 2 列。値はデータで、操作 (リンク) だけ主色。 */
+.sketch-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: calc(var(--unit) / 2) calc(var(--unit) * 1.5);
+  margin: 0;
+}
+
+.sketch-facts dt {
+  color: var(--muted);
+}
+
+.sketch-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 未指定・未申告は控えめに言うだけ。 */
+.sketch-license-none,
+.sketch-ai-involvement-none {
+  color: var(--muted);
+}
+
+/* 限定公開が private ではないことの明示 (要件 3.4)。 */
+.sketch-warning {
+  margin: var(--unit) 0 0;
+  color: var(--muted);
+}
+
+/* 作者にだけ見える値 (閲覧数・Gist)。JS が作者だと確かめてから `hidden` を外す。 */
+.sketch-own-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--unit) * 1.5);
+  align-items: baseline;
+}
+
+/* 履歴 (JS 無し・シークバーが立たない作品の道)。 */
+.sketch-history-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sketch-history-item a {
+  display: flex;
+  gap: calc(var(--unit) * 1.5);
+  align-items: baseline;
+  padding: calc(var(--unit) / 2) var(--unit);
+  color: inherit;
+  text-decoration: none;
+}
+
+.sketch-history-item a:hover {
+  background: var(--bg);
+}
+
+/* 今見ている版。色だけに頼らず、左の線でも示す (主色 = 選択中)。 */
+.sketch-history-item a[aria-current] {
+  border-left: var(--stroke) solid var(--accent);
+}
+
+.sketch-history-item code {
+  color: var(--muted);
+}
+
+.sketch-history-tag {
+  color: var(--accent);
+  font-size: var(--text-label);
+}
+
+/* 関連作品 (UI 刷新 U-5 → ドロワーへ)。 */
+.related-shelf + .related-shelf {
+  margin-top: calc(var(--unit) * 2);
+}
+
+.related-shelf-head {
+  display: flex;
+  gap: var(--unit);
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0 0 var(--unit);
+}
+
+.related-shelf-heading {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.related-shelf-more {
+  flex: none;
+}
+
+/* 取り返しのつかない操作は区切りの下に、ほかの操作から離して置く。 */
+.sketch-danger {
+  border-top: var(--stroke-rule) solid var(--rule);
+}
+
+.sketch-drawer-section.sketch-danger {
+  padding-top: calc(var(--unit) * 2);
+}
+
+/* ---- その他のメニュー ---- */
+
+.sketch-more {
+  position: fixed;
+  inset: calc(var(--sketch-top) + var(--unit) / 2) var(--unit) auto auto;
+  min-width: 12rem;
+  margin: 0;
+  padding: calc(var(--unit) / 2) 0;
+  border: var(--stroke-rule) solid var(--rule);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: var(--text-meta);
+}
+
+.sketch-more ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sketch-more a {
+  display: block;
+  padding: calc(var(--unit) / 2) calc(var(--unit) * 2);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.sketch-more a:hover,
+.sketch-more a:focus-visible {
+  background: var(--bg);
+  color: var(--accent);
+}
+
+.sketch-more a:focus-visible {
+  outline: none;
+}
+
+/* 明暗の 3 択 (ADR 0070)。JS が無ければ切り替えられないので、器は `hidden` で置く。 */
+.sketch-more-scheme {
+  display: flex;
+  justify-content: flex-end;
+  margin: calc(var(--unit) / 2) 0 0;
+  padding: calc(var(--unit) / 2) var(--unit) 0;
+  border-top: var(--stroke-rule) solid var(--rule);
+}
+
+.sketch-more-scheme[hidden] {
+  display: none;
+}

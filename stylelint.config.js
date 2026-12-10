@@ -65,5 +65,18 @@ export default {
         },
       },
     },
+    {
+      // 作品ページの「重ね」のコードも、エディタと同じく影で作品に重ねる (ADR 0076 /
+      // ADR 0079)。値はファイルの中で組む CSS 変数 1 つに限る
+      files: ["apps/web/src/styles/sketch-view.css"],
+      rules: {
+        "declaration-property-value-allowed-list": {
+          "/^border(-(top|bottom|start|end)-(left|right|start|end))?-radius$/":
+            ["0"],
+          "box-shadow": ["none", "inherit", "/^inset\\b/"],
+          "text-shadow": ["none", "inherit", "var(--sketch-code-shadow)"],
+        },
+      },
+    },
   ],
 };

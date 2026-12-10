@@ -93,7 +93,6 @@ test.describe("同期閲覧", () => {
         "data-live-state",
         "live"
       );
-      await expect(viewerPage.locator(".sketch-live")).toBeVisible();
 
       // 作者が書き直して保存する。
       await typeIntoEditor(page, sketchCode("LIVE_AFTER"));
@@ -131,8 +130,6 @@ test.describe("同期閲覧", () => {
     await expect(page.locator(".sketch-past")).toBeVisible();
     await expect(sketchPage(page)).toHaveAttribute("data-past", "1");
     await expect(sketchPage(page)).toHaveAttribute("data-live-state", "live");
-    // 「同期中」は出ない (繋がっていても、追従はしていない)。
-    await expect(page.locator(".sketch-live")).toBeHidden();
   });
 
   test("ブラウザ以外からは購読できない", async ({ page }) => {

@@ -3,7 +3,8 @@
  *
  * 確かめるのは 4 つ。
  *
- * 1. 一覧・作品ページ・404 の**どこからでもソースへ辿れる** (13 条の義務の本体)
+ * 1. 一覧・作品ページ・404 の**どこからでもソースへ辿れる** (13 条の義務の本体)。
+ *    作品ページは全面表示でフッターを持たず、帯の「その他」のメニューから辿る (#466)
  * 2. 短いページでもフッターが**画面の下端**にある (本文の途中に浮かない)
  * 3. エディタにはフッターを載せず、**ログインしていなくても**左上のホームへ戻る
  *    リンクからトップのフッターへ辿れる (#306。アカウントメニューにはもう置かない)
@@ -27,12 +28,10 @@ const SOURCE_URL = "https://github.com/shinyaoguri/p5stage";
 const STATUS_URL = "https://status.p5stage.org";
 
 /** フッターを持つページ (種は e2e/seed.sql)。 */
-const PAGES_WITH_FOOTER = [
-  "/",
-  "/explore",
-  "/@e2e-author/E2EPublicSketch0",
-  "/no-such-page",
-];
+const PAGES_WITH_FOOTER = ["/", "/explore", "/no-such-page"];
+
+/** 全面表示でフッターを持たない作品ページ (#466)。 */
+const SKETCH_PATH = "/@e2e-author/E2EPublicSketch0";
 
 function siteFooter(page: Page) {
   return page.locator("footer.site-footer");
@@ -128,6 +127,52 @@ test.describe("サイト共通のフッター", () => {
       return { header: x(".site-logo"), footer: x(".site-footer-logo") };
     });
     expect(left.footer).toBe(left.header);
+  });
+});
+
+test.describe("作品ページのソースの入手経路 (#466)", () => {
+  /** 帯の「その他」を押して、開いたメニューを返す。 */
+  async function openMore(page: Page) {
+    await page.locator("#sketch-more-toggle").click();
+    const menu = page.locator("#sketch-more");
+    await expect(menu).toBeVisible();
+    return menu;
+  }
+
+  test("フッターは載せず、帯の「その他」からソースコードへ辿れる", async ({
+    page,
+  }) => {
+    await page.goto(SKETCH_PATH);
+    await expect(siteFooter(page)).toHaveCount(0);
+
+    const menu = await openMore(page);
+    // アイコンだけにせず、文字のリンクで出す (13 条の「目立つ形で」)。
+    const source = menu.getByRole("link", { name: "ソースコード" });
+    await expect(source).toBeVisible();
+    await expect(source).toHaveAttribute("href", SOURCE_URL);
+    // 作品を見ているページを残して、外へは新しいタブで出る。
+    await expect(source).toHaveAttribute("target", "_blank");
+    await expect(menu.getByRole("link", { name: "稼働状況" })).toHaveAttribute(
+      "href",
+      STATUS_URL
+    );
+    await expect(menu).not.toContainText("AGPL");
+
+    // Esc で閉じる (ネイティブの popover)。
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+  });
+
+  test.describe("スクリプトが動かなくても", () => {
+    test.use({ javaScriptEnabled: false });
+
+    test("「その他」は開き、ソースコードへ辿れる", async ({ page }) => {
+      await page.goto(SKETCH_PATH);
+      const menu = await openMore(page);
+      await expect(
+        menu.getByRole("link", { name: "ソースコード" })
+      ).toHaveAttribute("href", SOURCE_URL);
+    });
   });
 });
 

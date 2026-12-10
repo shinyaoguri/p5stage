@@ -59,11 +59,6 @@
       "count": 1
     }
   },
-  "apps/web/src/styles/sketch-view.css": {
-    "declaration-property-value-allowed-list": {
-      "count": 14
-    }
-  },
   "apps/web/src/styles/stale-draft-banner.css": {
     "declaration-property-value-allowed-list": {
       "count": 2
@@ -72,11 +67,6 @@
   "apps/web/src/styles/toast.css": {
     "declaration-property-value-allowed-list": {
       "count": 2
-    }
-  },
-  "apps/web/src/pages/@[login]/[id].astro": {
-    "declaration-property-value-allowed-list": {
-      "count": 5
     }
   },
   "apps/web/src/pages/admin/index.astro": {

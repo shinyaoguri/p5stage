@@ -36,6 +36,7 @@ import {
   openAccountMenu,
   openAdopt,
   openEditor,
+  openSketchDrawer,
   openWorkMenu,
   readStoredDraft,
   projectName,
@@ -479,7 +480,8 @@ test.describe("保存から閲覧まで", () => {
     const viewer = await browser.newContext({ baseURL: WEB_ORIGIN });
     const viewerPage = await viewer.newPage();
     try {
-      await viewerPage.goto(`/@${FAKE_VIEWER.login}/${id}`);
+      // 既定の「作品」はコードを出さないので、重ねて開く (#466)。
+      await viewerPage.goto(`/@${FAKE_VIEWER.login}/${id}?view=overlay`);
 
       await expect(
         viewerPage.locator('.sketch-tab[data-file="sketch.js"]')
@@ -661,7 +663,8 @@ test.describe("Gist が GitHub 側で消えた作品 (ADR 0026)", () => {
     );
     await expect(page.locator("#sketch-edit-link")).toBeVisible();
     await expect(page.locator("#sketch-copy-button")).toHaveCount(0);
-    // 凍結した作品は作者が消せる (#165)。
+    // 凍結した作品は作者が消せる (#165)。削除はドロワーの区切りの下 (#466)。
+    await openSketchDrawer(page);
     await expect(page.locator("#sketch-delete-button")).toBeVisible();
     // 消えた Gist へのリンクは作者にも出さない (辿っても 404 になるだけ)。
     await expect(page.locator("#sketch-gist")).toBeHidden();
@@ -744,6 +747,7 @@ test.describe("作品の削除 (#387 / ADR 0060)", () => {
       "data-ready",
       "true"
     );
+    await openSketchDrawer(page);
     await page.locator("#sketch-delete-button").click();
     const deleteMessage = await answerConfirm(page, "削除する");
     expect(deleteMessage).toContain("取り消せません");

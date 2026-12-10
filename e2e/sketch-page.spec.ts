@@ -13,7 +13,7 @@
 
 import { expect, type Page, test } from "@playwright/test";
 
-import { hasSketchCanvas } from "./helpers";
+import { hasSketchCanvas, openSketchDrawer } from "./helpers";
 
 /** 種として置いてある作品 (e2e/seed.sql)。 */
 const PUBLIC_ID = "E2EPublicSketch0";
@@ -50,7 +50,8 @@ test.describe("作品ページ", () => {
   test("最初は sketch.js が開いていて、タブで他のファイルへ移れる", async ({
     page,
   }) => {
-    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    // 既定の「作品」はコードを出さない。コードを重ねる形で開く (#466)。
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}?view=overlay`);
 
     await expect(
       page.locator('.sketch-file[data-file="sketch.js"]')
@@ -189,95 +190,84 @@ async function codeScrollTop(page: Page): Promise<number> {
     .evaluate((block) => block.scrollTop);
 }
 
-function viewButton(page: Page, mode: "read" | "interact" | "split") {
+function viewButton(page: Page, mode: "work" | "overlay" | "split") {
   return page.locator(`#view-${mode}`);
 }
 
-test.describe("作品ページの表示モード (#321)", () => {
+test.describe("作品ページの表示モード (#321 → #466)", () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
   });
 
-  test("既定は重ね・操作。コードは実行面に重なり、マウスはスケッチへ届く", async ({
+  test("既定は作品だけ。作品は帯の下から画面いっぱいに描かれ、マウスはスケッチへ届く", async ({
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
-    await expect(viewButton(page, "interact")).toHaveAttribute(
+    await expect(viewButton(page, "work")).toHaveAttribute(
       "aria-pressed",
       "true"
     );
 
-    // コードは実行面の箱の中にある。
+    // 帯のすぐ下から、画面の右端と下端まで (#466)。
+    const bar = await page.locator(".sketch-bar").boundingBox();
     const stage = await page.locator("#stage").boundingBox();
-    const code = await page
-      .locator('.sketch-file[data-file="sketch.js"]')
-      .boundingBox();
-    if (stage === null || code === null)
-      throw new Error("実行面かコードが描かれていません");
-    expect(code.y).toBeGreaterThanOrEqual(stage.y);
-    expect(code.y + code.height).toBeLessThanOrEqual(stage.y + stage.height);
+    if (bar === null || stage === null)
+      throw new Error("帯か実行面が描かれていません");
+    expect(Math.round(stage.y)).toBe(Math.round(bar.y + bar.height));
+    expect(stage.x).toBe(0);
+    expect(Math.round(stage.width)).toBe(1280);
+    expect(Math.round(stage.y + stage.height)).toBe(800);
 
-    await expect(page.locator(".sketch-code")).toHaveCSS(
-      "pointer-events",
-      "none"
-    );
+    // コードは出ない (中身は DOM にあり、重ねる・分けると出る)。
+    await expect(page.locator(".sketch-code")).toBeHidden();
+    await expect(
+      page.locator('.sketch-file[data-file="sketch.js"]')
+    ).toContainText("E2E_SKETCH_MARKER");
     expect(await topAtStageCenter(page)).toBe("sketch");
+  });
 
-    // 重ねている間も、タブは押せる。
+  test("重ねると、コードが影付きの文字で作品に重なり、ホイールを受けて枠の中でスクロールする", async ({
+    page,
+  }) => {
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await makeCodeLong(page);
+
+    await viewButton(page, "overlay").click();
+    await expect(page.locator(".sketch-page")).toHaveAttribute(
+      "data-view",
+      "overlay"
+    );
+    expect(await topAtStageCenter(page)).toBe("code");
+
+    // コードは実行面の箱の中にあり、地も枠も敷かず文字の影で読ませる (ADR 0076)。
+    const stage = await page.locator("#stage").boundingBox();
+    const code = page.locator('.sketch-file[data-file="sketch.js"]');
+    const box = await code.boundingBox();
+    if (stage === null || box === null)
+      throw new Error("実行面かコードが描かれていません");
+    expect(box.y).toBeGreaterThanOrEqual(stage.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(stage.y + stage.height);
+    await expect(code).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(code).not.toHaveCSS("text-shadow", "none");
+
+    await page.mouse.move(
+      stage.x + stage.width / 2,
+      stage.y + stage.height / 2
+    );
+    await page.mouse.wheel(0, 400);
+    await expect.poll(() => codeScrollTop(page)).toBeGreaterThan(0);
+    // ページ自体は動かない (全面表示で、コードの枠の中で受ける)。
+    const after = await page.locator("#stage").boundingBox();
+    expect(after?.y).toBe(stage.y);
+
+    // タブで他のファイルへ移れる。
     await page.locator('.sketch-tab[data-file="notes.txt"]').click();
     await expect(
       page.locator('.sketch-file[data-file="notes.txt"]')
     ).toBeVisible();
   });
 
-  test("重ね・読む では、コードがホイールを受けて枠の中でスクロールする", async ({
-    page,
-  }) => {
-    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
-    await makeCodeLong(page);
-    const stage = await page.locator("#stage").boundingBox();
-    if (stage === null) throw new Error("実行面が描かれていません");
-    const center = {
-      x: stage.x + stage.width / 2,
-      y: stage.y + stage.height / 2,
-    };
-
-    // 重ね・操作の間は、ホイールはコードに届かない。
-    await page.mouse.move(center.x, center.y);
-    await page.mouse.wheel(0, 400);
-    // スクロールは非同期に進む。届いていれば動き出す間を置いてから見る。
-    await page.waitForTimeout(500);
-    expect(await codeScrollTop(page)).toBe(0);
-
-    await viewButton(page, "read").click();
-    await expect(page.locator(".sketch-page")).toHaveAttribute(
-      "data-view",
-      "read"
-    );
-    expect(await topAtStageCenter(page)).toBe("code");
-    // 重ね・操作の間のホイールはスケッチの文書からページへ伝わることがある
-    // (滑らかなスクロールが続く)。止まってから位置を測り直す。
-    await expect
-      .poll(async () => {
-        const first = await page.evaluate(() => window.scrollY);
-        await page.waitForTimeout(150);
-        return first === (await page.evaluate(() => window.scrollY));
-      })
-      .toBe(true);
-    const before = await page.locator("#stage").boundingBox();
-    if (before === null) throw new Error("実行面が描かれていません");
-    await page.mouse.move(
-      before.x + before.width / 2,
-      before.y + before.height / 2
-    );
-    await page.mouse.wheel(0, 400);
-    await expect.poll(() => codeScrollTop(page)).toBeGreaterThan(0);
-    // ページ自体はスクロールしない (コードの枠の中で受ける)。
-    const after = await page.locator("#stage").boundingBox();
-    expect(after?.y).toBe(before.y);
-  });
-
-  test("分ける: 広い画面ではコードが左・実行面が右に並び、関連作品は下に回る", async ({
+  test("分ける: 広い画面ではコードが左・実行面が右に並び、どちらも帯の下の高さいっぱい", async ({
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
@@ -289,17 +279,13 @@ test.describe("作品ページの表示モード (#321)", () => {
 
     const stage = await page.locator("#stage").boundingBox();
     const code = await page.locator(".sketch-code").boundingBox();
-    const main = await page.locator(".sketch-main").boundingBox();
-    const aside = await page.locator(".sketch-related").boundingBox();
-    if (stage === null || code === null || main === null || aside === null)
-      throw new Error(
-        "実行面・コード・本文・関連作品のどれかが描かれていません"
-      );
+    if (stage === null || code === null)
+      throw new Error("実行面かコードが描かれていません");
 
     expect(code.x + code.width).toBeLessThanOrEqual(stage.x);
     // コード欄は実行面と同じ高さに収まる (長いコードでページが伸びない)。
     expect(Math.round(code.height)).toBe(Math.round(stage.height));
-    expect(aside.y).toBeGreaterThanOrEqual(main.y + main.height);
+    expect(Math.round(stage.y + stage.height)).toBe(800);
     expect(await topAtStageCenter(page)).toBe("sketch");
   });
 
@@ -318,14 +304,14 @@ test.describe("作品ページの表示モード (#321)", () => {
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
-    await viewButton(page, "read").click();
+    await viewButton(page, "overlay").click();
 
     await page.reload();
     await expect(page.locator(".sketch-page")).toHaveAttribute(
       "data-view",
-      "read"
+      "overlay"
     );
-    await expect(viewButton(page, "read")).toHaveAttribute(
+    await expect(viewButton(page, "overlay")).toHaveAttribute(
       "aria-pressed",
       "true"
     );
@@ -336,39 +322,216 @@ test.describe("作品ページの表示モード (#321)", () => {
       "data-view",
       "split"
     );
-    await viewButton(page, "interact").click();
-    await expect(page).toHaveURL(/[?&]view=interact\b/);
+    await viewButton(page, "work").click();
+    await expect(page).toHaveURL(/[?&]view=work\b/);
 
     // `?view=` が無い URL には足さない (正規 URL を汚さない)。
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
     await viewButton(page, "split").click();
     expect(new URL(page.url()).search).toBe("");
   });
-});
 
-test.describe("作品ページの表示モード (JS 無し)", () => {
-  test.use({ javaScriptEnabled: false });
-
-  test("重ねたコードを読め、スクロールできる", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
-
-    const code = page.locator('.sketch-file[data-file="sketch.js"]');
-    await expect(code).toContainText("E2E_SKETCH_MARKER");
-    await expect(page.locator(".sketch-code")).toHaveCSS(
-      "pointer-events",
-      "auto"
+  test("前の呼び名の ?view= (重ね・読む) のリンクも開ける", async ({
+    page,
+  }) => {
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}?view=read`);
+    await expect(page.locator(".sketch-page")).toHaveAttribute(
+      "data-view",
+      "overlay"
     );
-    await expect(code).toHaveCSS("opacity", "1");
   });
 });
 
+test.describe("作品ページ (JS 無し)", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("題・作者・コードを読め、ドロワーも開く", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+
+    await expect(page.locator(".sketch-bar h1")).toHaveText("E2E 公開スケッチ");
+    await expect(page.locator(".sketch-bar .sketch-author")).toBeVisible();
+
+    // スケッチは動かないので、コードを重ねる形で読ませる。
+    const code = page.locator('.sketch-file[data-file="sketch.js"]');
+    await expect(code).toBeVisible();
+    await expect(code).toContainText("E2E_SKETCH_MARKER");
+
+    // ドロワーはネイティブの popover なので、JS が無くても開く。
+    await page.locator("#sketch-info-toggle").click();
+    await expect(page.locator("#sketch-info")).toBeVisible();
+    await expect(page.locator(".sketch-description")).toBeVisible();
+  });
+});
+
+test.describe("作品ページの帯とドロワー (#466)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+  });
+
+  test("帯に題・作者・いいね、右に表示モード・作品について・全画面・アカウント・その他が並ぶ", async ({
+    page,
+  }) => {
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    const bar = page.locator(".sketch-bar");
+
+    // 高さはサイトのヘッダー・エディタの帯と同じ 2.75rem (下線込み)。
+    const box = await bar.boundingBox();
+    expect(box?.height).toBe(44);
+
+    await expect(
+      bar.getByRole("link", { name: "p5stage (トップへ)" })
+    ).toHaveAttribute("href", "/");
+    await expect(bar.locator("h1")).toHaveText("E2E 公開スケッチ");
+    await expect(bar.locator(".sketch-author")).toHaveAttribute(
+      "href",
+      `/@${AUTHOR}`
+    );
+    await expect(bar.locator("#sketch-like")).toContainText("いいね");
+    await expect(bar.locator("#sketch-view-mode")).toBeVisible();
+    await expect(
+      bar.getByRole("button", { name: "作品について" })
+    ).toBeVisible();
+    await expect(
+      bar.locator("#site-account[data-ready='true']")
+    ).toBeAttached();
+    await expect(bar.getByRole("button", { name: /その他/ })).toBeVisible();
+    // 公開作品に限定公開の札は無い。
+    await expect(bar.locator(".sketch-unlisted")).toHaveCount(0);
+
+    // サイトのヘッダー・フッターは出さない (全面表示)。
+    await expect(page.locator("header.site-header")).toHaveCount(0);
+    await expect(page.locator("footer.site-footer")).toHaveCount(0);
+  });
+
+  test("「作品について」でドロワーが右から開き、Esc と閉じるボタンで閉じる", async ({
+    page,
+  }) => {
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    const drawer = page.locator("#sketch-info");
+    await expect(drawer).toBeHidden();
+
+    await page.locator("#sketch-info-toggle").click();
+    await expect(drawer).toBeVisible();
+    // 右端に、画面の高さいっぱいで。
+    await expect
+      .poll(async () => {
+        const box = await drawer.boundingBox();
+        return box === null ? null : Math.round(box.x + box.width);
+      })
+      .toBe(1280);
+    await expect(drawer.locator(".sketch-description")).toHaveText(
+      "E2E のための作品です。"
+    );
+    await expect(drawer.locator(".sketch-tags a").first()).toBeVisible();
+    await expect(drawer.locator("#sketch-license")).toBeVisible();
+    // 作者にだけ見える値・削除は、作者でなければ出ない。
+    await expect(drawer.locator("#sketch-own")).toBeHidden();
+    await expect(drawer.locator("#sketch-danger")).toBeHidden();
+
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+
+    await page.locator("#sketch-info-toggle").click();
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole("button", { name: "閉じる" }).click();
+    await expect(drawer).toBeHidden();
+  });
+
+  test("限定公開は帯の題の横の札で示し、説明の 1 行はドロワーにある", async ({
+    page,
+  }) => {
+    await page.goto(`/@${AUTHOR}/${UNLISTED_ID}`);
+    await expect(page.locator(".sketch-bar .sketch-unlisted")).toHaveText(
+      "限定公開"
+    );
+    const drawer = await openSketchDrawer(page);
+    await expect(drawer.locator(".sketch-warning")).toContainText(
+      "URL を知っている人は誰でも"
+    );
+  });
+
+  test("過去の版は作品の左上の札で示し、「最新へ」で戻れる", async ({
+    page,
+  }) => {
+    await page.goto(
+      `/@${AUTHOR}/${PUBLIC_ID}?rev=e2e0000000000000000000000000000000000000`
+    );
+    const card = page.locator("#sketch-past");
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("過去の版を見ています");
+
+    const stage = await page.locator("#stage").boundingBox();
+    const box = await card.boundingBox();
+    if (stage === null || box === null)
+      throw new Error("実行面か札が描かれていません");
+    // 作品の左上に重ねる (実行面から離れた所に出さない)。
+    expect(box.x).toBeLessThan(stage.x + 16);
+    expect(box.y).toBeLessThan(stage.y + 16);
+    expect(box.y).toBeGreaterThanOrEqual(stage.y);
+
+    await expect(card.getByRole("link", { name: "最新へ" })).toHaveAttribute(
+      "href",
+      `/@${AUTHOR}/${PUBLIC_ID}`
+    );
+  });
+
+  test("凍結した作品は作品の左上の札で示す", async ({ page }) => {
+    await page.goto(`/s/E2EFrozenSketch0`);
+    const card = page.locator(".sketch-frozen");
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("GitHub 上で削除されました");
+    // 帯のすぐ下、左端 (種の凍結した作品は中身のコピーを持たず、実行面は無い)。
+    const bar = await page.locator(".sketch-bar").boundingBox();
+    const box = await card.boundingBox();
+    if (bar === null || box === null)
+      throw new Error("帯か札が描かれていません");
+    expect(box.x).toBeLessThan(16);
+    expect(box.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+    expect(box.y).toBeLessThan(bar.y + bar.height + 16);
+  });
+
+  test("狭い画面では帯を 2 段に積み、横にはみ出さない", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await expect(
+      page.locator("#site-account[data-ready='true']")
+    ).toBeAttached();
+
+    const bar = page.locator(".sketch-bar");
+    const box = await bar.boundingBox();
+    expect(box?.height).toBe(88);
+    // どの要素も帯の右端からはみ出さない。
+    const overflow = await bar.evaluate((element) =>
+      [...element.querySelectorAll<HTMLElement>("*")]
+        .filter((child) => child.getClientRects().length > 0)
+        .some((child) => child.getBoundingClientRect().right > 360 + 0.5)
+    );
+    expect(overflow).toBe(false);
+    // 1 段目に操作列、2 段目に題。
+    const more = await page.locator("#sketch-more-toggle").boundingBox();
+    const title = await bar.locator("h1").boundingBox();
+    if (more === null || title === null)
+      throw new Error("帯が描かれていません");
+    expect(title.y).toBeGreaterThan(more.y + more.height / 2);
+  });
+});
+
+/**
+ * 関連作品 (UI 刷新 U-5 → ドロワーの終わり — #466)。種は e2e/seed.sql の `E2EKin…`
+ * (別の作者 `e2e-kin`)。
+ *
+ * どの棚も公開作品だけを出すこと・同じ作品を 2 つの棚に出さないことの細部は
+ * 単体テスト (`related-sketches.test.ts`) が固定する。ここで見るのは、ドロワーに
+ * 3 つの棚が描かれ、限定公開が混ざらないこと。
+ */
 test.describe("作品ページの関連作品", () => {
   const shelf = (page: Page, kind: string) =>
     page.locator(`.related-shelf[data-related="${kind}"]`);
 
   test("この作品の派生が並び、限定公開の派生は出ない", async ({ page }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await openSketchDrawer(page);
 
     const derivatives = shelf(page, "derivatives");
     await expect(derivatives.locator(".related-shelf-heading")).toHaveText(
@@ -382,6 +545,7 @@ test.describe("作品ページの関連作品", () => {
 
   test("同じ作者の他の作品が並び、自分と限定公開は出ない", async ({ page }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await openSketchDrawer(page);
 
     const owner = shelf(page, "owner");
     await expect(owner.locator(".related-shelf-heading")).toHaveText(
@@ -400,6 +564,7 @@ test.describe("作品ページの関連作品", () => {
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await openSketchDrawer(page);
 
     const tag = shelf(page, "tag");
     await expect(
@@ -412,42 +577,12 @@ test.describe("作品ページの関連作品", () => {
 
   test("限定公開の作品のページでも、並ぶのは公開作品だけ", async ({ page }) => {
     await page.goto(`/@${AUTHOR}/${UNLISTED_ID}`);
+    await openSketchDrawer(page);
 
     // 同じ作者の公開の種は作者の棚に出る。限定公開の派生はどの棚にも出ない。
     await expect(
       shelf(page, "owner").getByRole("link", { name: /E2E 公開スケッチ/ })
     ).toBeVisible();
     await expect(page.getByText("E2E 関連の限定派生")).toHaveCount(0);
-  });
-
-  test("広い画面では本文の右に並び、実行面は画面の高さに収まる", async ({
-    page,
-  }) => {
-    // 横に広く縦に低い画面。幅いっぱいの 16:10 だと実行面の下端が画面の外に出る大きさで、
-    // 高さの上限が効いていることを見られる (1440x900 では上限に届かず見分けられない)。
-    await page.setViewportSize({ width: 1920, height: 700 });
-    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
-
-    const main = await page.locator(".sketch-main").boundingBox();
-    const aside = await page.locator(".sketch-related").boundingBox();
-    const stage = await page.locator("#stage").boundingBox();
-    if (main === null || aside === null || stage === null)
-      throw new Error("本文・関連作品・実行面のどれかが描かれていません");
-
-    expect(aside.x).toBeGreaterThanOrEqual(main.x + main.width);
-    expect(aside.y).toBeLessThan(main.y + main.height);
-    expect(stage.y + stage.height).toBeLessThanOrEqual(700);
-  });
-
-  test("狭い画面では本文の下に回る", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
-
-    const main = await page.locator(".sketch-main").boundingBox();
-    const aside = await page.locator(".sketch-related").boundingBox();
-    if (main === null || aside === null)
-      throw new Error("本文か関連作品が描かれていません");
-
-    expect(aside.y).toBeGreaterThanOrEqual(main.y + main.height);
   });
 });
