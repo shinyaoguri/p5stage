@@ -294,6 +294,11 @@ const SHOTS = [
       "ダイアログの出現 (動き) — ログインの同意。十字 → 線 → 地 → 中身が項目ごとにずれて出る。メニューの半分の長さ (#471)。閉じるのは即時 (#416)",
   },
   {
+    file: "page-transition-motion.webp",
+    caption:
+      "ページ遷移 (動き) — トップ → 作品の一覧 → トップ。ヘッダーは留まり、本文だけがクロスフェードで入れ替わる (#599 / ADR 0090)",
+  },
+  {
     file: "grid.png",
     caption:
       "作品の一覧 (1440 — 大きさは初期値の小。正方形のタイルを間 2px で並べ、作品と作品の間の交点ごとに十字。最後の行が欠けた所は作品がある交点だけ #417)",
@@ -2209,6 +2214,47 @@ test.describe("画面の証跡 @shots", () => {
         file: "card-hover-motion.webp",
         from,
         clip,
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("ページ遷移 (動き) @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await page.goto("/");
+      await settle(page);
+      const from = elapsed();
+
+      // トップ → ヘッダーの「作品」で一覧 → ロゴでトップへ戻る。帯が留まるのを見せる。
+      await page.waitForTimeout(800);
+      await page
+        .locator(".site-header .site-nav-link", { hasText: "作品" })
+        .click();
+      await page.waitForURL("**/explore");
+      await page.waitForTimeout(1200);
+      await page.locator(".site-header .site-logo").click();
+      await page.waitForURL((url) => url.pathname === "/");
+      await page.waitForTimeout(1200);
+
+      await saveMotion(page, testInfo, {
+        file: "page-transition-motion.webp",
+        from,
+        clip: {
+          x: 0,
+          y: 0,
+          width: MOTION_VIEWPORT.width,
+          height: MOTION_VIEWPORT.height,
+        },
       });
     } finally {
       await context.close();

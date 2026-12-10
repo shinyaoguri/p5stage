@@ -1,0 +1,31 @@
+/*
+ * ページ遷移 (ADR 0090 / #599)。
+ *
+ * 本体は MPA のまま、ブラウザ標準の文書間 View Transition で前後のページをつなぐ。
+ * 同一オリジンの遷移で、前後のページの両方がこの宣言を持つときだけ効く。対応しない
+ * ブラウザ (Firefox の一部など) では今までどおりの遷移になるだけで、壊れない。
+ *
+ * - **動きを減らす設定では宣言しない** (ADR 0064 追記「動き」: どの動きも省く)
+ * - 名前を付けない部分 (本文) は、ページ全体の写しの入れ替えとして等速でクロスフェードする
+ *   (不透明度だけの変化は等速 — ADR 0064)。長さは `--dur-fade`
+ * - ページをまたいで変わらない帯 (ヘッダー・フッター) は、各部品が `view-transition-name` を
+ *   持ち、ここでその組の動きを止める。位置と大きさを補間させないので、前後で位置が違っても
+ *   滑らず新しい位置にすぐ置かれ、中身が同じなら止まって見える
+ */
+
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--dur-fade);
+  animation-timing-function: linear;
+}
+
+::view-transition-group(site-header),
+::view-transition-group(site-footer) {
+  animation: none;
+}

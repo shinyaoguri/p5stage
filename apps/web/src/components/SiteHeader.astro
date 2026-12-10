@@ -153,6 +153,8 @@ import LogoMark from "./LogoMark.astro";
     height: var(--bar-height);
     border-bottom: var(--stroke-rule) solid var(--rule);
     background: var(--bg);
+    /* ページ遷移で本文と一緒に入れ替えず、その場に留める (ADR 0090・styles/page-transition.css) */
+    view-transition-name: site-header;
   }
 
   /* 高さ (下線込み) は帯の 1 段 (`--bar-height` — tokens.css)。エディタ・作品ページの帯と
