@@ -959,6 +959,128 @@ export async function getListingHold(
   return isListingHold(row?.listing_hold) ? row.listing_hold : null;
 }
 
+/** 一覧に載せない理由の埋め戻し (#552) で、1 件を判定し直すのに要る事実。 */
+export interface ListingHoldBackfillTarget {
+  readonly id: string;
+  readonly gistId: string;
+  readonly currentRevision: string;
+  /** 派生した時点の子の指紋。この列より前に作った派生は null。 */
+  readonly forkedFromDigest: string | null;
+  /** 派生元の Gist と、派生した時点の親の版 (派生でなければ null)。 */
+  readonly parentGistId: string | null;
+  readonly forkedFromRevision: string | null;
+}
+
+/**
+ * 埋め戻しの対象を、ID の順に `after` の次から `limit` 件引く (#552)。
+ *
+ * 配信している版があり、凍結も削除もしていない作品だけ (`setCurrentRevision` が書く
+ * 作品と同じ範囲)。派生なら親の Gist も引く — 親が削除済み (tombstone) でも行と
+ * `gist_id` は残るので引ける。
+ */
+export async function listListingHoldBackfillTargets(
+  db: D1Database,
+  after: string | null,
+  limit: number
+): Promise<ListingHoldBackfillTarget[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT s.id, s.gist_id, s.current_revision, s.forked_from_digest,
+              s.forked_from_revision, p.gist_id AS parent_gist_id
+         FROM sketches s
+         LEFT JOIN sketches p ON p.id = s.forked_from_sketch_id
+        WHERE s.id > ?
+          AND s.gist_id IS NOT NULL
+          AND s.current_revision IS NOT NULL
+          AND s.gist_deleted_at IS NULL
+          AND s.deleted_at IS NULL
+        ORDER BY s.id
+        LIMIT ?`
+    )
+    .bind(after ?? "", limit)
+    .all<{
+      id: string;
+      gist_id: string;
+      current_revision: string;
+      forked_from_digest: string | null;
+      forked_from_revision: string | null;
+      parent_gist_id: string | null;
+    }>();
+  return results.map((row) => ({
+    id: row.id,
+    gistId: row.gist_id,
+    currentRevision: row.current_revision,
+    forkedFromDigest: row.forked_from_digest,
+    parentGistId: row.parent_gist_id,
+    forkedFromRevision: row.forked_from_revision,
+  }));
+}
+
+/** 一覧に載る作品と、公開なのに一覧から外れている作品の数 (#552 の記録)。 */
+export interface ListingCounts {
+  readonly listed: number;
+  readonly publicHeld: number;
+}
+
+/**
+ * 一覧に載る作品の数と、公開なのに中身が雛形・派生元のままで外れている作品の数。
+ * 埋め戻しを見終えたときにログへ残し、流す前後で一覧がどれだけ減ったかを辿れるようにする。
+ */
+export async function countListing(db: D1Database): Promise<ListingCounts> {
+  const row = await db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM sketches s WHERE ${LISTED_SKETCH}) AS listed,
+         (SELECT COUNT(*) FROM sketches s
+           WHERE s.visibility = 'public' AND s.listing_hold IS NOT NULL
+             AND s.deleted_at IS NULL) AS public_held`
+    )
+    .first<{ listed: number; public_held: number }>();
+  return { listed: row?.listed ?? 0, publicHeld: row?.public_held ?? 0 };
+}
+
+/**
+ * 既存の作品の判定を書き直す (#552)。書けたら true。
+ *
+ * 判定の式は `setCurrentRevision` と同じ (雛形を優先し、派生した時点の指紋と同じなら
+ * `unchanged_fork`)。`forkDigest` は派生した時点の親の版から求めた指紋で、
+ * `forked_from_digest` が空のときだけ刻む (派生のときに刻んだ値を上書きしない)。
+ *
+ * **読んだ版がまだ配信中のときだけ書く** (`current_revision = ?`)。R2 を読んでいる間に
+ * 保存が着地していれば、そちらが新しい版で判定を書き終えている。
+ */
+export async function backfillListingHold(
+  db: D1Database,
+  id: string,
+  revision: string,
+  content: ContentVerdict,
+  forkDigest: string | null
+): Promise<boolean> {
+  // SET の右辺は更新前の行を読む。刻む指紋と比べる指紋は同じ COALESCE で揃える。
+  const result = await db
+    .prepare(
+      `UPDATE sketches
+          SET forked_from_digest = COALESCE(forked_from_digest, ?),
+              listing_hold = CASE
+                WHEN ? THEN 'template'
+                WHEN COALESCE(forked_from_digest, ?) = ? THEN 'unchanged_fork'
+                ELSE NULL
+              END
+        WHERE id = ? AND current_revision = ?
+          AND gist_deleted_at IS NULL AND deleted_at IS NULL`
+    )
+    .bind(
+      forkDigest,
+      content.template ? 1 : 0,
+      forkDigest,
+      content.fingerprint,
+      id,
+      revision
+    )
+    .run();
+  return result.meta.changes > 0;
+}
+
 /**
  * サムネイルが撮れている版を記す (Phase 4-4 / ADR 0019)。
  *
