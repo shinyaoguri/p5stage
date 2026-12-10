@@ -10,11 +10,13 @@
  */
 
 import type { License } from "../sketches/license";
+import type { Visibility } from "../sketches/sketch";
 import { formatDateTime } from "../time/date-time";
 
 import {
   entryLimitReached,
   isAfterDeadline,
+  publicOnlyBlocks,
   receivingState,
   type ReceivingState,
 } from "./access";
@@ -50,6 +52,8 @@ export interface SubmitTargetRow {
   readonly entryLimit: number | null;
   /** このコレクションに自分が出している作品 (entry) の数。 */
   readonly ownEntries: number;
+  /** 公開作品だけを受け付けるか (#532)。 */
+  readonly publicOnly: boolean;
   readonly draft: boolean;
   readonly hostsOnly: boolean;
   readonly existing: ExistingEntry | null;
@@ -136,6 +140,8 @@ export interface SubmitTarget {
    * 出せない (出している作品の出し直しはできる)。主催のピックは数えない。
    */
   readonly limitReached: boolean;
+  /** 公開作品だけを受け付けるか (#532)。メンバーは限定公開の作品を出せない。 */
+  readonly publicOnly: boolean;
   readonly draft: boolean;
   readonly hostsOnly: boolean;
   readonly state: SubmitTargetState;
@@ -211,6 +217,7 @@ export function groupSubmitTargets(
           receiving: receivingState(row, now),
           entryLimit: row.entryLimit,
           limitReached: entryLimitReached(row.entryLimit, row.ownEntries),
+          publicOnly: row.publicOnly,
           draft: row.draft,
           hostsOnly: row.hostsOnly,
           state: submitTargetState(row.role, row.existing, currentRevision),
@@ -303,4 +310,21 @@ export function limitNote(
   return limitReached
     ? `1 人 ${String(entryLimit)} 作品までの上限に達しています (出した作品を取り下げてから出せます)`
     : `1 人 ${String(entryLimit)} 作品まで`;
+}
+
+/**
+ * 公開作品だけのコレクションの添え書き (#532 / ADR 0092)。条件が無ければ空。
+ *
+ * 作品が限定公開でメンバーが出すなら、止まることと公開に切り替えれば出せることを言う
+ * (`publicOnlyBlocks`)。公開の作品なら条件だけを言う。主催のピックは縛らないので空。
+ */
+export function publicOnlyNote(
+  kind: EntryKind,
+  publicOnly: boolean,
+  visibility: Visibility
+): string {
+  if (kind === "pick" || !publicOnly) return "";
+  return publicOnlyBlocks(kind, publicOnly, visibility)
+    ? "公開作品だけを受け付けます (公開に切り替えると出せます)"
+    : "公開作品だけ";
 }

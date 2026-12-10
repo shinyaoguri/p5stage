@@ -26,6 +26,7 @@ import { askConfirm } from "../ui/confirm-dialog";
 import { frameDialog } from "../ui/dialog-frame";
 
 import { LICENSES, isLicense, type License } from "../../lib/sketches/license";
+import { publicOnlyBlocks } from "../../lib/studios/access";
 import type { Visibility } from "../../lib/sketches/sketch";
 import {
   studioLicenseAdvice,
@@ -37,6 +38,7 @@ import {
   submitAction,
   submitActionLabel,
   limitNote,
+  publicOnlyNote,
   receivingNote,
   submitStateNote,
   type SubmitTarget,
@@ -134,6 +136,10 @@ function stateNote(studio: SubmitTargetStudio, target: SubmitTarget): string {
     target.limitReached
   );
   if (limit !== "") notes.push(limit);
+  // 公開作品だけのコレクション (#532)。候補では条件だけを言い、止めるかは選んだときに
+  // 作品の公開範囲 (保存前なら欄で選んでいる範囲) で決める (`#renderChosen`)。
+  const publicOnly = publicOnlyNote(studio.kind, target.publicOnly, "public");
+  if (publicOnly !== "") notes.push(publicOnly);
   // 締切後の印は出した作品にだけ付く (ピックには付かない — `loadStudioPage`)。
   if (
     target.pastDeadline &&
@@ -219,6 +225,8 @@ export class StudioSubmitDialog {
     appendLicenseOptions(this.#license, LICENSES);
     // 保存のライセンスを選び直したら、スタジオの既定との知らせも組み直す。
     this.#license.addEventListener("change", () => this.#renderChosen());
+    // 公開範囲で、公開作品だけのコレクションへ出せるかが変わる (#532)。
+    this.#visibility.addEventListener("change", () => this.#renderChosen());
     this.#firstSave.className = "studio-submit-first-save";
     this.#firstSave.appendChild(this.#field("公開範囲", this.#visibility));
     this.#firstSave.appendChild(this.#field("ライセンス", this.#license));
@@ -465,12 +473,28 @@ export class StudioSubmitDialog {
       this.#advice.hidden = false;
     }
 
+    // 公開作品だけのコレクションに限定公開の作品は出せない (#532)。止めて、切り替えるよう言う。
+    const visibility =
+      sketch.sketchId === null ? this.#visibility.value : sketch.visibility;
+    const notPublic = publicOnlyBlocks(
+      studio.kind,
+      collection.publicOnly,
+      visibility === "public" ? "public" : "unlisted"
+    );
+    if (notPublic) {
+      this.#notes.appendChild(
+        this.#message(
+          publicOnlyNote(studio.kind, collection.publicOnly, "unlisted")
+        )
+      ).dataset.publicOnlyNote = "";
+    }
+
     const action = submitAction(
       collection.state,
       sketch.sketchId === null || sketch.hasUnsavedChanges
     );
     this.#proceed.textContent = submitActionLabel(studio.kind, action);
-    this.#proceed.disabled = action === null || this.#busy;
+    this.#proceed.disabled = action === null || notPublic || this.#busy;
   }
 
   #setError(message: string | null): void {

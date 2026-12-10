@@ -233,6 +233,7 @@ describe("設定の読み書き", () => {
         opensAt: OPENS,
         closeAtDeadline: true,
         entryLimit: null,
+        publicOnly: false,
       },
       0
     );
@@ -254,6 +255,7 @@ describe("設定の読み書き", () => {
           opensAt: null,
           closeAtDeadline: false,
           entryLimit: null,
+          publicOnly: false,
         },
         0
       )
@@ -271,6 +273,7 @@ describe("設定の読み書き", () => {
       deadlineAt: DEADLINE,
       closeAtDeadline: true,
       entryLimit: null,
+      publicOnly: false,
     });
     const [target] = await listSubmitTargets(db, MEMBER, WORK);
     expect(target).toMatchObject({
@@ -278,6 +281,7 @@ describe("設定の読み書き", () => {
       deadlineAt: DEADLINE,
       closeAtDeadline: true,
       entryLimit: null,
+      publicOnly: false,
     });
   });
 

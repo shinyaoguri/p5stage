@@ -139,6 +139,11 @@ export interface StudioCollection {
    * 作品 (entry) だけで、主催のピックは数えない。出し直しは数えない。
    */
   readonly entryLimit: number | null;
+  /**
+   * 公開作品だけを受け付けるか (#532 / ADR 0092)。オンならメンバーは限定公開の作品を出せない
+   * (出すときに確かめる。出した後に限定公開へ戻しても行は残す)。主催のピックは縛らない。
+   */
+  readonly publicOnly: boolean;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -160,6 +165,8 @@ export interface CollectionInput {
   readonly closeAtDeadline: boolean;
   /** 1 人が出せる作品の数の上限 (#531)。1〜99 か null (無制限)。 */
   readonly entryLimit: number | null;
+  /** 公開作品だけを受け付けるか (#532)。 */
+  readonly publicOnly: boolean;
 }
 
 export interface StudioEntry {

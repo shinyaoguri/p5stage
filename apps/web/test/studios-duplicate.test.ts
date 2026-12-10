@@ -78,6 +78,7 @@ describe("duplicateCollections", () => {
       opensAt: null,
       closeAtDeadline: false,
       entryLimit: null,
+      publicOnly: false,
       createdAt: CREATED,
       updatedAt: CREATED,
       ...fields,
@@ -98,6 +99,7 @@ describe("duplicateCollections", () => {
             opensAt: opens,
             closeAtDeadline: true,
             entryLimit: 1,
+            publicOnly: false,
           }),
           collection({
             position: 1,
@@ -121,6 +123,7 @@ describe("duplicateCollections", () => {
         opensAt: opens + WEEK_MS,
         closeAtDeadline: true,
         entryLimit: 1,
+        publicOnly: false,
       },
       {
         title: "準備中の回",
@@ -133,6 +136,7 @@ describe("duplicateCollections", () => {
         opensAt: null,
         closeAtDeadline: false,
         entryLimit: null,
+        publicOnly: false,
       },
     ]);
   });

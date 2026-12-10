@@ -11,6 +11,7 @@ import {
   submitActionLabel,
   submitKind,
   limitNote,
+  publicOnlyNote,
   receivingNote,
   submitStateNote,
   submitTargetState,
@@ -36,6 +37,7 @@ function row(overrides: Partial<SubmitTargetRow>): SubmitTargetRow {
     closeAtDeadline: false,
     entryLimit: null,
     ownEntries: 0,
+    publicOnly: false,
     draft: false,
     hostsOnly: false,
     existing: null,
@@ -297,5 +299,25 @@ describe("上限 (#531)", () => {
 
   it("主催のピックは数えないので何も言わない", () => {
     expect(limitNote("pick", "none", 1, true)).toBe("");
+  });
+});
+
+describe("公開作品だけ (#532)", () => {
+  it("条件を候補に載せる", () => {
+    const [group] = groupSubmitTargets(
+      [row({ collectionId: "contest", publicOnly: true })],
+      null,
+      NOW
+    );
+    expect(group?.collections[0]?.publicOnly).toBe(true);
+  });
+
+  it("メンバーには条件を、限定公開の作品なら切り替えるよう言う。ピックには言わない", () => {
+    expect(publicOnlyNote("entry", true, "public")).toBe("公開作品だけ");
+    expect(publicOnlyNote("entry", true, "unlisted")).toBe(
+      "公開作品だけを受け付けます (公開に切り替えると出せます)"
+    );
+    expect(publicOnlyNote("entry", false, "unlisted")).toBe("");
+    expect(publicOnlyNote("pick", true, "unlisted")).toBe("");
   });
 });

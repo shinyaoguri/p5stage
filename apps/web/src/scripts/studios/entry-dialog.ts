@@ -20,6 +20,7 @@ import { askConfirm } from "../ui/confirm-dialog";
 import { frameDialog } from "../ui/dialog-frame";
 
 import { isLicense, type License } from "../../lib/sketches/license";
+import { publicOnlyBlocks } from "../../lib/studios/access";
 import type { Visibility } from "../../lib/sketches/sketch";
 import {
   studioLicenseAdvice,
@@ -45,6 +46,10 @@ import {
 import { EXPOSURE_NOTE, PICK_NOTE } from "./submit-dialog";
 import { GIST_CLONE_SUBMIT_NOTICE } from "../../lib/studios/gist-clone";
 
+/** 公開作品だけのコレクションで、限定公開の作品を公開に切り替える場所の案内 (#532)。 */
+const PUBLIC_ONLY_NOTE =
+  "このコレクションは公開作品だけを受け付けます。限定公開の作品は、エディタか作品のページで公開に切り替えると出せます。";
+
 /** 候補にする自分の作品 (保存済み)。 */
 export interface EntrySketch {
   readonly id: string;
@@ -63,6 +68,8 @@ export interface EntryTarget {
   readonly entryLimit: number | null;
   /** 自分の数が上限に達しているか。達していれば、まだ出していない作品は選ばせない。 */
   readonly limitReached: boolean;
+  /** 公開作品だけを受け付けるか (#532)。メンバーには限定公開の作品を選ばせない。 */
+  readonly publicOnly: boolean;
   /** 自分の作品のうち、このコレクションに置かれているものの状態 (無ければ `none`)。 */
   readonly states: Readonly<Record<string, SubmitTargetState>>;
   /**
@@ -286,6 +293,12 @@ export class StudioEntryDialog {
       note.dataset.entryLimitNote = "";
       notes.push(note);
     }
+    // 公開作品だけのコレクション (#532)。限定公開の作品は選ばせないので、切り替える場所を言う。
+    if (target.publicOnly && this.#options.kind === "entry") {
+      const note = this.#message(PUBLIC_ONLY_NOTE);
+      note.dataset.publicOnlyNote = "";
+      notes.push(note);
+    }
     if (this.#options.unlisted) {
       const note = this.#message(EXPOSURE_NOTE);
       note.dataset.exposureNote = "";
@@ -345,7 +358,8 @@ export class StudioEntryDialog {
         this.#option(
           sketch,
           target.states[sketch.id] ?? "none",
-          target.limitReached
+          target.limitReached,
+          target.publicOnly
         )
       );
     }
@@ -367,7 +381,8 @@ export class StudioEntryDialog {
   #option(
     sketch: EntrySketch,
     state: SubmitTargetState,
-    limitReached: boolean
+    limitReached: boolean,
+    publicOnly: boolean
   ): HTMLLabelElement {
     const label = document.createElement("label");
     label.className = "studio-submit-option";
@@ -378,9 +393,11 @@ export class StudioEntryDialog {
     input.value = sketch.id;
     input.dataset.state = state;
     // 上限に達したメンバーには、まだ出していない作品を選ばせない (出し直しは選べる — #531)。
+    // 公開作品だけのコレクションでは、限定公開の作品を選ばせない (出し直しも — #532)。
     input.disabled =
       state === "conflict" ||
-      (this.#options.kind === "entry" && state === "none" && limitReached);
+      (this.#options.kind === "entry" && state === "none" && limitReached) ||
+      publicOnlyBlocks(this.#options.kind, publicOnly, sketch.visibility);
     const title = document.createElement("span");
     title.className = "studio-submit-title";
     title.textContent =
