@@ -16,6 +16,11 @@ describe("buildSecurityHeaders", () => {
     expect(headers.get("Referrer-Policy")).toBe("no-referrer");
   });
 
+  it("本体とエージェントクラスタを分けるよう求める (作品の無限ループで本体が固まらない — #527)", () => {
+    const headers = buildSecurityHeaders("https://p5stage.example");
+    expect(headers.get("Origin-Agent-Cluster")).toBe("?1");
+  });
+
   it("iframe 埋め込みを一律で禁じない (実行 iframe は埋め込まれる側)", () => {
     const headers = buildSecurityHeaders("https://p5stage.example");
     expect(headers.get("X-Frame-Options")).toBeNull();
