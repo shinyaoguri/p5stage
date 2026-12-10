@@ -17,7 +17,7 @@ import {
   DUR_LINE,
   DUR_STAGGER,
   DIALOG_RATE,
-  MENU_RATE,
+  MENU_DURATION,
   EASE_OUT,
   type AppearStep,
 } from "../src/lib/ui/appear-schedule";
@@ -115,12 +115,27 @@ describe("ダイアログの倍率 (#471)", () => {
   });
 });
 
-describe("メニューの倍率 (#499)", () => {
-  it("メニューもダイアログと同じ半分の長さ: 中身が 1 項目で 440ms、1 項目増えるごとに 40ms 延びる", () => {
-    expect(MENU_RATE).toBe(DIALOG_RATE);
-    expect(appearDuration(appearSchedule(1, { rate: MENU_RATE }))).toBe(440);
-    // アカウントメニュー (8 項目ほど) でも 0.75 秒を超えない。
-    expect(appearDuration(appearSchedule(8, { rate: MENU_RATE }))).toBe(720);
+describe("メニューの長さ (#499)", () => {
+  it("項目数にかかわらず全体は MENU_DURATION (200ms) で出揃う", () => {
+    expect(MENU_DURATION).toBe(200);
+    for (const count of [0, 1, 3, 8, 20]) {
+      const steps = appearSchedule(count, { duration: MENU_DURATION });
+      expect(appearDuration(steps)).toBeCloseTo(200, 6);
+    }
+  });
+
+  it("並びは変えず、表の全体を縮めて 200ms に収める", () => {
+    // 1 項目の等倍は 880ms なので、どの時刻も 200/880 倍になる。
+    const steps = appearSchedule(1, { duration: 200 });
+    const k = 200 / 880;
+    expect(span(steps, "item:0")[0]).toBeCloseTo(560 * k, 6);
+    expect(span(steps, "line:right")[1]).toBeCloseTo(640 * k, 6);
+  });
+
+  it("緩急は等倍と同じ", () => {
+    expect(
+      appearSchedule(3, { duration: 200 }).map((step) => step.easing)
+    ).toEqual(appearSchedule(3).map((step) => step.easing));
   });
 });
 

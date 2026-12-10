@@ -29,14 +29,17 @@ export interface AppearanceOptions {
   readonly frame: FrameParts;
   /** 項目ごとにずらして出す中身。開くたびに数え直す (出し入れされる項目があるため)。 */
   readonly items: () => readonly Element[];
-  /** 時刻表に掛ける倍率 (既定 1)。ダイアログ (`DIALOG_RATE`) とメニュー (`MENU_RATE`) は半分の長さにする。 */
+  /** 時刻表に掛ける倍率 (既定 1)。ダイアログは `DIALOG_RATE` で半分の長さにする。 */
   readonly rate?: number;
+  /** 全体の長さ (ms)。渡すと `rate` の代わりに、項目数によらずこの長さで出揃う。メニューは `MENU_DURATION`。 */
+  readonly duration?: number;
 }
 
 export class Appearance {
   readonly #frame: FrameParts;
   readonly #items: () => readonly Element[];
   readonly #rate: number;
+  readonly #duration: number | undefined;
   #animations: Animation[] = [];
   /** 逆に戻している途中なら、戻り切ったときに呼ぶ後始末。 */
   #onClosed: (() => void) | null = null;
@@ -47,6 +50,7 @@ export class Appearance {
     this.#frame = options.frame;
     this.#items = options.items;
     this.#rate = options.rate ?? 1;
+    this.#duration = options.duration;
   }
 
   /** 動いている途中か (閉じる途中を含む)。 */
@@ -137,7 +141,10 @@ export class Appearance {
 
   #build(): Animation[] {
     const items = this.#items();
-    const steps = appearSchedule(items.length, { rate: this.#rate });
+    const steps = appearSchedule(items.length, {
+      rate: this.#rate,
+      duration: this.#duration,
+    });
     const animations: Animation[] = [];
     // 動きの長さをそろえる (`endDelay`)。逆に戻すとき全部が同時に 0 へ着き、
     // 組の時刻を 1 つ目の動きから読める。
