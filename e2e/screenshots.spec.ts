@@ -502,23 +502,41 @@ const FOREIGN_SA_SKETCH = "E2EForeignSkt001";
  * スケッチは描き続けるので**完全に止まることは無い**。ここで待つのは
  * 「パネルが出入りするアニメーション」の方で、着いた後の描画の揺れは証跡として
  * 問題ない。
+ *
+ * `ignore` は待たない動きの持ち主 (CSS セレクタ)。動き終わると消える要素
+ * (届いたリアクションの吹き出し — `animationend` で外れる) を待つと、撮りたい姿が
+ * 消えてから撮ることになる (#514)。点滅と同じく待つ対象から外す。
  */
-async function settle(page: Page): Promise<void> {
+async function settle(
+  page: Page,
+  { ignore }: { readonly ignore?: string } = {}
+): Promise<void> {
   await page.waitForTimeout(600);
   // 出現の動き (#416) は 880ms から項目の数だけ延びる (ダイアログはその半分 — #471)。開いた直後に撮ると途中の姿が
   // 写るので、有限の動きが終わるまで待つ (点滅のような終わらない動きは待たない)。
   // 撮ることが本題なので、待ち切れなくても撮って進む。
   await page
     .waitForFunction(
-      () =>
-        document
-          .getAnimations()
-          .every(
-            (animation) =>
-              animation.playState !== "running" ||
-              animation.effect?.getComputedTiming().endTime === Infinity
-          ),
-      undefined,
+      (ignoreSelector) =>
+        document.getAnimations().every((animation) => {
+          if (animation.playState !== "running") return true;
+          if (animation.effect?.getComputedTiming().endTime === Infinity) {
+            return true;
+          }
+          const target =
+            animation.effect instanceof KeyframeEffect
+              ? animation.effect.target
+              : null;
+          if (ignoreSelector === null || target === null) return false;
+          // 書き損じたセレクタで投げると、下の catch に呑まれて待たずに撮ることになる。
+          // 投げずに「外さない」(待つ) 側へ倒す。
+          try {
+            return target.matches(ignoreSelector);
+          } catch {
+            return false;
+          }
+        }),
+      ignore ?? null,
       { timeout: 5000 }
     )
     .catch(() => undefined);
@@ -1960,18 +1978,21 @@ test.describe("画面の証跡 @shots", () => {
       // 送るボタンは手を動かした時だけ出る (#505)。
       await wakeSketchCards(sending);
       await sending.locator('.reaction-send[data-kind="clap"]').click();
-      await expect(
-        page.locator("#reaction-feed .reaction-bubble").first()
-      ).toBeVisible();
-      await settle(page);
-      await page.screenshot({ path: `${OUT}/28-live-reactions-editor.png` });
-
+      // 吹き出しは 4 秒の動きの終わりに消える。待つ処理の長さに左右されないよう、
+      // 待たずに撮れる送り手の作品ページを先に撮る。
       await expect(
         sending.locator("#reaction-feed .reaction-bubble").first()
       ).toBeVisible();
       await sending.screenshot({
         path: `${OUT}/29-live-reactions-sketch-page.png`,
       });
+
+      await expect(
+        page.locator("#reaction-feed .reaction-bubble").first()
+      ).toBeVisible();
+      // 吹き出しは待つ対象から外す (待つと消えてから撮ることになる — #514)。
+      await settle(page, { ignore: ".reaction-bubble" });
+      await page.screenshot({ path: `${OUT}/28-live-reactions-editor.png` });
     } finally {
       await sender.close();
     }
