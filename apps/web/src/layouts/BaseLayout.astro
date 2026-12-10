@@ -13,7 +13,7 @@ import "@fontsource-variable/m-plus-u/wght.css";
 import "@fontsource-variable/m-plus-1-code/wght.css";
 /* 色・線・寸法・動きのトークン (ADR 0064)。明暗の 2 系統も持つ (ADR 0070) */
 import "../styles/tokens.css";
-import { COLOR_SCHEMES, COLOR_SCHEME_STORAGE_KEY } from "../lib/color-scheme";
+import { COLOR_SCHEME_PRE_PAINT_SCRIPT } from "../lib/csp/pre-paint";
 /* ボタン (#414)。JS が組み立てるボタンにも届くよう、全ページでグローバルに読む */
 import "../styles/button.css";
 /* 入力欄とチップ (#415)。ボタンと同じ理由で全ページにグローバルに読む */
@@ -73,20 +73,9 @@ const {
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     {/* 選んだ明暗を描画の前に当てる (ADR 0070)。端末に従う (既定) なら属性を付けず、
         tokens.css のメディアクエリに任せる。HTML は共有キャッシュに載るので閲覧者ごとに
-        変えず、ここで端末の覚えた値から当てる。切り替えは scripts/ui/color-scheme.ts */}
-    <script
-      is:inline
-      define:vars={{ key: COLOR_SCHEME_STORAGE_KEY, schemes: COLOR_SCHEMES }}
-    >
-      try {
-        const scheme = localStorage.getItem(key);
-        if (scheme !== "system" && schemes.includes(scheme)) {
-          document.documentElement.dataset.scheme = scheme;
-        }
-      } catch {
-        // 覚えた値が読めなければ端末に従う。
-      }
-    </script>
+        変えず、ここで端末の覚えた値から当てる。切り替えは scripts/ui/color-scheme.ts。
+        本文は lib/csp/pre-paint.ts (CSP のハッシュと同じ定数から出す) */}
+    <script is:inline set:html={COLOR_SCHEME_PRE_PAINT_SCRIPT} />
   </head>
   <body>
     <slot />
