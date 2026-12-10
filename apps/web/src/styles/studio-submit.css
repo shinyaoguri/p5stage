@@ -1,5 +1,5 @@
 /*
- * エディタの「スタジオへ出す」(#277) のダイアログ。パネルそのものは dialog.css の
+ * エディタの「スタジオへ出す」(#277) と、スタジオのページの「作品を出す」(#397) のダイアログ。パネルそのものは dialog.css の
  * `.app-dialog` で、ここは候補の並びと知らせだけを持つ。
  *
  * JS が組み立てる DOM なので、Astro のスコープ付き CSS は届かない (dialog.css と同じ事情)。
@@ -88,6 +88,27 @@
 }
 
 .studio-submit-advice label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+/* 主催だけの欄 (作品の URL・コードを隠す — スタジオのページのダイアログ)。 */
+.studio-submit-host {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.studio-submit-host[hidden] {
+  display: none;
+}
+
+.studio-submit-host .app-field {
+  margin-bottom: 0;
+}
+
+.studio-submit-host .studio-checkbox {
   display: flex;
   gap: 0.5rem;
   align-items: center;

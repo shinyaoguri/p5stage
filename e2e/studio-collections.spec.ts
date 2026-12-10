@@ -342,7 +342,7 @@ test.describe("作品を出すことと締切", () => {
       await chooseSketch(panel, hostSketch);
       await panel.getByRole("button", { name: "置く" }).click();
       await expect(
-        entry(page, "見本とお題", "主催の見本").locator(".mark-pick")
+        entry(page, "見本とお題", "主催の見本").locator("[data-pick-mark]")
       ).toHaveText("主催のピック");
 
       // 主催: メンバーの作品をページの URL で置く。
@@ -356,7 +356,7 @@ test.describe("作品を出すことと締切", () => {
         );
       await panel.getByRole("button", { name: "置く" }).click();
       await expect(
-        entry(page, "見本とお題", "メンバーの傑作").locator(".mark-pick")
+        entry(page, "見本とお題", "メンバーの傑作").locator("[data-pick-mark]")
       ).toBeVisible();
       // 別のサイトの URL は断る。
       await page.reload();
@@ -372,7 +372,7 @@ test.describe("作品を出すことと締切", () => {
       // メンバー: ピックは見えるが、主催が置いたピックは外せない。
       await member.reload();
       const pick = entry(member, "見本とお題", "主催の見本");
-      await expect(pick.locator(".mark-pick")).toBeVisible();
+      await expect(pick.locator("[data-pick-mark]")).toBeVisible();
       await expect(pick.locator("[data-withdraw]")).toHaveCount(0);
 
       // メンバー: ピックとして置かれた自分の作品を、出した作品として置き直すことは

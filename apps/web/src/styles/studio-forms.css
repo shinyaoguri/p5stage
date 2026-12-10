@@ -83,16 +83,3 @@
 .studio-form .studio-choice:has(input:disabled) {
   opacity: 0.6;
 }
-
-/* 作品を出す欄の、スタジオの既定のライセンスの知らせ (#291)。 */
-.studio-form .license-advice {
-  display: grid;
-  gap: 0.5rem;
-  padding: 0.75rem 1rem;
-  border-left: 3px solid color-mix(in srgb, var(--muted) 40%, transparent);
-  font-size: 0.875rem;
-}
-
-.studio-form .license-advice p {
-  margin: 0;
-}

@@ -642,8 +642,8 @@ const licenseGroups = licenseOptionGroups(LICENSES);
   .studio-panel {
     margin-bottom: 1.5rem;
     padding: 1rem 1.25rem;
-    border: 1px solid color-mix(in srgb, var(--muted) 25%, transparent);
-    border-radius: 0.5rem;
+    /* 区切りは罫の線で、角は 0 (ADR 0064 決定 4、#397)。 */
+    border: var(--stroke-rule) solid var(--rule);
   }
 
   .studio-invite-url {
