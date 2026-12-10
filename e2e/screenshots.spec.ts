@@ -153,6 +153,11 @@ const SHOTS = [
   },
   { file: "not-found-narrow.png", caption: "404 ページ (390 — 縦に積む)" },
   {
+    file: "design-dark.png",
+    caption: "見本帳 /design (暗 — トークンと共通部品 #571)",
+  },
+  { file: "design-light.png", caption: "見本帳 /design (明)" },
+  {
     file: "likes.png",
     caption:
       "いいねした作品 (1280 — 本人にだけ見える一覧と、アカウントメニューの入口。Gist が消えた作品は印付きで並ぶ)",
@@ -1000,6 +1005,25 @@ test.describe("画面の証跡 @shots", () => {
     await page.waitForTimeout(2000);
     await page.screenshot({
       path: `${OUT}/not-found-narrow.png`,
+      fullPage: true,
+    });
+  });
+
+  test("見本帳 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/design");
+    await expect(page.locator("#design-frame svg.frame")).toBeAttached();
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/design-dark.png`,
+      fullPage: true,
+    });
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/design-light.png`,
       fullPage: true,
     });
   });
