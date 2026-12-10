@@ -4,7 +4,8 @@
  *
  * スタジオ全体の管理 — 招待 URL (コピーと作り直し)・見える範囲と参加の仕方
  * (#283 / ADR 0043 の決定 6・7)・スタジオの情報と既定のライセンス (#291)・受付 (#272)・
- * 次の回のための複製 (#272)・メンバーを外す / 戻す (#364)・スタジオの削除 (#364、作成者だけ) — を、作品を見るスタジオページから分けて置く。
+ * 次の回のための複製 (#272)・メンバーを外す / 戻す (#364)・スタジオの削除 (#364、作成者だけ)・
+ * メンバーの作品の Gist のまとめての取得 (#446 / ADR 0087) — を、作品を見るスタジオページから分けて置く。
  * スタジオページを誰が見てもほぼ同じ「作品を見る場所」にし、主催がメンバーからの
  * 見え方をそのまま確かめられるようにするため (タブにせず URL を分けた理由)。
  *
@@ -43,7 +44,12 @@ import {
   licenseOptionLabel,
   OTHER_LICENSES_LABEL,
 } from "../../../lib/sketches/license";
-import { listRemovedMembers, loadStudioPage } from "../../../lib/studios/store";
+import {
+  countGistCloneEntries,
+  listRemovedMembers,
+  loadStudioPage,
+} from "../../../lib/studios/store";
+import { gistCloneFileName } from "../../../lib/studios/gist-clone";
 import { userPath } from "../../../lib/sketches/content";
 import { currentSession } from "../../../lib/session/context";
 import "../../../styles/markdown.css";
@@ -97,6 +103,13 @@ const members = page.members
   }));
 const removed = await listRemovedMembers(env.DB, studio.id, session.user.id);
 const restorable = canRestoreMember(viewer);
+
+/**
+ * Gist のまとめての取得 (#446 / ADR 0087)。件数だけを出し、Gist の場所はこのページに
+ * 書かない (スクリプトは許している間だけ API から取る)。
+ */
+const gistCloneCounts = await countGistCloneEntries(env.DB, studio.id);
+const gistCloneScriptPath = `/api/studios/${encodeURIComponent(studio.id)}/gist-clone`;
 const deletable = canDeleteStudio(viewer);
 
 /**
@@ -317,6 +330,57 @@ const licenseGroups = licenseOptionGroups(LICENSES);
       </form>
     </section>
 
+    <section class="studio-panel" id="studio-gist-clone" data-gist-clone>
+      <h2>作品の Gist をまとめて取得</h2>
+      <p class="note">
+        許すと、主催 (共同主催を含む) が、メンバーがコレクションに出した作品の
+        Gist
+        を、保存した全部の版ごと手元にまとめて取得できます。取得するのは、Gist
+        を <code>git clone</code>{" "}
+        するコマンドを並べたシェルスクリプトです。採点や作品の保存などに使えます。
+      </p>
+      <p class="note">
+        許している間は、参加の画面と作品を出す欄で、メンバーにそのことを知らせます。対象になるのは、許している間に出された作品だけです。許す前や止めていた間に出された作品は、作者が出し直すまで対象になりません。主催のピックは含みません。
+      </p>
+      {studio.gistClone ? (
+        <p class="note" data-gist-clone-count>
+          {`今の対象は ${gistCloneCounts.included} 件です。`}
+          {gistCloneCounts.excluded > 0 &&
+            `許していない間に出された ${gistCloneCounts.excluded} 件は含みません。`}
+        </p>
+      ) : (
+        <p class="note" data-gist-clone-count>
+          今は許していません。主催にも Gist の場所は渡しません。
+        </p>
+      )}
+      {studio.gistClone && (
+        <p class="note">
+          取得したスクリプトは、空のフォルダに置いて <code>sh</code>{" "}
+          で実行します (git
+          が要ります)。「番号-コレクション名/GitHubのユーザー名」の形で並びます。
+        </p>
+      )}
+      <div class="studio-actions">
+        {studio.gistClone && (
+          <a
+            class="button button-primary"
+            href={gistCloneScriptPath}
+            download={gistCloneFileName(studio.id)}
+            data-gist-clone-download
+          >
+            スクリプトを取得
+          </a>
+        )}
+        <button
+          class="button"
+          type="button"
+          data-gist-clone-toggle={studio.gistClone ? "off" : "on"}
+        >
+          {studio.gistClone ? "取得を止める" : "取得を許す"}
+        </button>
+        <p class="studio-status" data-form-status role="status"></p>
+      </div>
+    </section>
     <section class="studio-panel" id="studio-edit">
       <h2>スタジオの情報を編集</h2>
       <form id="studio-edit-form" class="studio-form">
@@ -477,6 +541,7 @@ const licenseGroups = licenseOptionGroups(LICENSES);
     startDeleteStudio,
     startDuplicateForm,
     startEditStudioForm,
+    startGistCloneToggle,
     startInvitePanel,
     startMemberRemoval,
   } from "../../../scripts/studios/studio-forms";
@@ -495,6 +560,9 @@ const licenseGroups = licenseOptionGroups(LICENSES);
 
     const reception = document.querySelector<HTMLElement>("[data-reception]");
     if (reception) startArchiveToggle(reception, studioId);
+
+    const gistClone = document.querySelector<HTMLElement>("[data-gist-clone]");
+    if (gistClone) startGistCloneToggle(gistClone, studioId);
 
     const removal = document.querySelector<HTMLElement>(
       "[data-member-removal]"

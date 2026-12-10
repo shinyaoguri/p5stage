@@ -133,6 +133,20 @@ export function parseStudioArchived(body: unknown): boolean {
 }
 
 /**
+ * 主催がメンバーの作品の Gist をまとめて取得できるか (#446 / ADR 0087) の本文を読む。
+ * `gistClone` は true か false だけ。
+ */
+export function parseStudioGistClone(body: unknown): boolean {
+  const gistClone = asObject(body).gistClone;
+  if (typeof gistClone !== "boolean") {
+    throw new StudioInputError(
+      "Gist の取得の設定は true か false で指定してください"
+    );
+  }
+  return gistClone;
+}
+
+/**
  * 主催の立場の変更の本文を読む (#271)。`role` が `host` なら主催にする、
  * `member` なら主催から外す (降りるのも同じ — 誰がするかで決まる)。
  */

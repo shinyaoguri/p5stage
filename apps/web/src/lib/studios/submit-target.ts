@@ -27,6 +27,8 @@ export interface SubmitTargetRow {
   readonly studioTitle: string;
   readonly studioVisibility: StudioVisibility;
   readonly studioLicense: License | null;
+  /** 主催が Gist をまとめて取得できるスタジオか (#446)。出す欄で告知する。 */
+  readonly studioGistClone: boolean;
   readonly role: StudioRole;
   /** スタジオに参加した時刻。スタジオの並び (新しい順) に使う。 */
   readonly joinedAt: number;
@@ -119,6 +121,11 @@ export interface SubmitTargetStudio {
   readonly title: string;
   readonly visibility: StudioVisibility;
   readonly defaultLicense: License | null;
+  /**
+   * 主催がメンバーの作品の Gist をまとめて取得できるスタジオか (#446 / ADR 0087)。
+   * メンバーとして出すときに告知する。
+   */
+  readonly gistClone: boolean;
   readonly role: StudioRole;
   /** 出すと何として置かれるか。主催ならピック。 */
   readonly kind: EntryKind;
@@ -158,6 +165,7 @@ export function groupSubmitTargets(
       title: head.studioTitle,
       visibility: head.studioVisibility,
       defaultLicense: head.studioLicense,
+      gistClone: head.studioGistClone,
       role: head.role,
       kind: submitKind(head.role),
       collections: [...group]

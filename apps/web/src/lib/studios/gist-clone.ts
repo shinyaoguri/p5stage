@@ -1,0 +1,243 @@
+/**
+ * メンバーの作品の Gist をまとめてクローンするシェルスクリプト (#446 / ADR 0087)。
+ *
+ * D1 にも DOM にも触らない純関数。対象の行 (設定がオンの間にコレクションに出された作品) は
+ * ストアの `listGistCloneTargets` が引き、ここはディレクトリの並べ方とスクリプトの文面を
+ * 決める。
+ *
+ * **スクリプトに入れる値は、すべて人が付けた名前か外から来た値として扱う。** コレクション名・
+ * 作品の題は主催やメンバーが自由に付けられ、login と Gist ID も D1 の値をそのまま信じない。
+ *
+ * - シェルの引数は単一引用符で囲む (`shellQuote`)。`'` は `'\''` に開いて閉じ直す。
+ *   単一引用符の中では `$` もバッククォートも展開されない
+ * - ディレクトリ名の 1 段は `safePathSegment` で作る。区切り (`/` `\`)・制御文字・
+ *   Windows で使えない文字を `_` に替え、前後の `.` を落とすので、`..` や絶対パスにならない
+ * - Gist ID は 16 進の形 (`isGistId`) だけを通す。それ以外の行はスクリプトに入れない
+ * - コメントに出す題は改行・制御文字を落とす (コメントから抜けて行を足せないように)
+ * - `git clone -- <URL> <dir>` と `--` を置き、ディレクトリ名がオプションに読まれないようにする
+ */
+
+import { isGitHubLogin } from "../sketches/content";
+import { isGistId } from "../sketches/gist-ref";
+
+/**
+ * 作品を出す欄の告知 (設定がオンのスタジオに、メンバーとして出すとき)。エディタの
+ * 「スタジオへ出す」とスタジオページの「作品を出す」の両方に同じ文を出す。
+ */
+export const GIST_CLONE_SUBMIT_NOTICE =
+  "このスタジオでは、主催が出された作品の Gist (保存した全部の版) をまとめて手元に取得できます。出すと、この作品も取得の対象になります。";
+
+/** 参加の画面の告知 (設定がオンのスタジオ)。 */
+export const GIST_CLONE_JOIN_NOTICE =
+  "このスタジオでは、主催が、メンバーの出した作品の Gist (保存した全部の版) をまとめて手元に取得できます。";
+
+/** スクリプトに入れる作品 1 件。ストアが返す形。 */
+export interface GistCloneTarget {
+  readonly collectionId: string;
+  readonly collectionTitle: string;
+  /** コレクションの並び順 (スタジオページと同じ)。 */
+  readonly collectionPosition: number;
+  readonly userId: number;
+  readonly login: string;
+  readonly sketchId: string;
+  readonly sketchTitle: string;
+  readonly gistId: string;
+  /** 出した時刻。同じ人が同じコレクションに複数出したときの番号の順に使う。 */
+  readonly addedAt: number;
+}
+
+/** スクリプトの見出しに要るもの。 */
+export interface GistCloneScriptInput {
+  readonly studioId: string;
+  readonly studioTitle: string;
+  /** スタジオのコレクション全部 (並び順の番号を振るため。作品が無いものも含める)。 */
+  readonly collections: readonly {
+    readonly id: string;
+    readonly title: string;
+  }[];
+  readonly targets: readonly GistCloneTarget[];
+  /** 作品ページの URL の頭 (`https://p5stage.example`)。 */
+  readonly origin: string;
+  readonly now: number;
+}
+
+/** 並べた後の 1 件。 */
+export interface GistClonePlan {
+  readonly target: GistCloneTarget;
+  /** スクリプトを流したディレクトリからの相対パス。 */
+  readonly path: string;
+  readonly cloneUrl: string;
+}
+
+/** ディレクトリ名の 1 段の長さの上限 (文字数)。長い題でも扱いやすい長さに切る。 */
+export const PATH_SEGMENT_MAX_LENGTH = 50;
+
+/**
+ * ディレクトリ名に使えない文字。パスの区切り・Windows で使えない記号・制御文字
+ * (`\p{Cc}`)・書式文字 (`\p{Cf}` — 双方向の上書きなど、見た目と中身を食い違わせるもの)・
+ * 行と段落の区切り。空白も扱いにくいので替える。
+ */
+const UNSAFE_PATH_CHARS = /[/\\:*?"<>|\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]/gu;
+
+/**
+ * 文字列をシェルの引数 1 つにする。単一引用符で囲み、中の `'` は `'\''` にする。
+ * 単一引用符の中は何も展開されないので、`$`・バッククォート・`\`・改行もそのまま渡る。
+ */
+export function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+/**
+ * ディレクトリ名の 1 段を作る。空になれば `fallback`。
+ *
+ * 結果は `/` `\` を含まず、`.` で始まりも終わりもしないので、`.`・`..`・隠しファイル・
+ * 絶対パスにはならない。先頭の `-` も落とす (オプションと読み違えられないように)。
+ */
+export function safePathSegment(value: string, fallback: string): string {
+  const replaced = value
+    .normalize("NFC")
+    .replace(UNSAFE_PATH_CHARS, "_")
+    .replace(/_+/g, "_");
+  // 長さは文字 (コードポイント) で数える。サロゲートペアの途中で切らない。
+  const cut = Array.from(replaced).slice(0, PATH_SEGMENT_MAX_LENGTH).join("");
+  const trimmed = cut.replace(/^[._-]+|[._]+$/gu, "");
+  return trimmed === "" ? fallback : trimmed;
+}
+
+/** コメントに出す文。改行・制御文字・書式文字を空白に替える。 */
+function commentText(value: string): string {
+  return value
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/ +/g, " ")
+    .trim();
+}
+
+/**
+ * メンバーのディレクトリ名。GitHub の login は英数字とハイフンだけなので、`_` で番号を
+ * 付ければ別の人の login と重ならない。login の形でなければ (起きないはずだが) 利用者 ID で
+ * 名付ける — これも `_` を含むので実在の login と重ならない。
+ */
+function memberSegment(login: string, userId: number): string {
+  return isGitHubLogin(login) ? login : `user_${userId}`;
+}
+
+/** Gist を履歴ごとクローンする URL。secret Gist も URL で取れる。 */
+export function gistCloneUrl(gistId: string): string {
+  return `https://gist.github.com/${gistId}.git`;
+}
+
+/** スクリプトを流したディレクトリの下に作る、ひとまとめのディレクトリ。 */
+export function gistCloneRoot(studioId: string): string {
+  return `p5stage-studio-${safePathSegment(studioId, "studio")}`;
+}
+
+/**
+ * ディレクトリの並べ方を決める (ADR 0087 の決定 2)。
+ *
+ * `<root>/<NN>-<コレクション名>/<login>` 。コレクションは並び順の番号を頭に付ける
+ * (同じ名前のコレクションがあっても重ならず、ファイラーでも並び順に並ぶ)。同じ人が同じ
+ * コレクションに複数出したら、出した順に 2 つ目から `<login>_2`・`_3` とする。
+ * Gist ID の形でない行は入れない。
+ */
+export function planGistClones(
+  input: Pick<GistCloneScriptInput, "studioId" | "collections" | "targets">
+): GistClonePlan[] {
+  const root = gistCloneRoot(input.studioId);
+  const width = Math.max(2, String(input.collections.length).length);
+  const collectionDirs = new Map(
+    input.collections.map((collection, index) => [
+      collection.id,
+      `${String(index + 1).padStart(width, "0")}-${safePathSegment(collection.title, "collection")}`,
+    ])
+  );
+  const order = new Map(
+    input.collections.map((collection, index) => [collection.id, index])
+  );
+
+  const sorted = input.targets
+    .filter(
+      (target) =>
+        collectionDirs.has(target.collectionId) && isGistId(target.gistId)
+    )
+    .toSorted(
+      (a, b) =>
+        (order.get(a.collectionId) ?? 0) - (order.get(b.collectionId) ?? 0) ||
+        memberSegment(a.login, a.userId).localeCompare(
+          memberSegment(b.login, b.userId)
+        ) ||
+        a.addedAt - b.addedAt ||
+        a.sketchId.localeCompare(b.sketchId)
+    );
+
+  const seen = new Map<string, number>();
+  return sorted.map((target) => {
+    const member = memberSegment(target.login, target.userId);
+    const key = `${target.collectionId}\n${member}`;
+    const count = (seen.get(key) ?? 0) + 1;
+    seen.set(key, count);
+    const name = count === 1 ? member : `${member}_${count}`;
+    return {
+      target,
+      path: `${root}/${collectionDirs.get(target.collectionId) ?? "collection"}/${name}`,
+      cloneUrl: gistCloneUrl(target.gistId.toLowerCase()),
+    };
+  });
+}
+
+/** スクリプトのファイル名。スタジオ ID の形 (英数字・`-`・`_`) だけで組む。 */
+export function gistCloneFileName(studioId: string): string {
+  return `${gistCloneRoot(studioId)}-clone.sh`;
+}
+
+/**
+ * シェルスクリプトを組む。POSIX sh で動く (macOS・Linux・Git Bash)。
+ *
+ * 既にあるディレクトリは飛ばす (何度流しても上書きしない)。1 つ失敗しても残りは続け、
+ * 最後に失敗の数を出して 0 以外で終わる。
+ */
+export function buildGistCloneScript(input: GistCloneScriptInput): string {
+  const plans = planGistClones(input);
+  const root = gistCloneRoot(input.studioId);
+  const lines = [
+    "#!/bin/sh",
+    `# p5stage のスタジオ「${commentText(input.studioTitle)}」で、メンバーがコレクションに出した作品の Gist をまとめてクローンします。`,
+    `# 作った時刻: ${new Date(input.now).toISOString()}`,
+    `# 対象: スタジオの設定で取得を許している間に出された作品 ${plans.length} 件 (主催のピックは含みません)`,
+    "#",
+    `# 使い方: このファイルを置いたディレクトリで \`sh ${gistCloneFileName(input.studioId)}\` を実行すると、`,
+    `# ${root}/ の下に「<番号>-<コレクション>/<login>」の形で並びます (同じ人の 2 つ目以降は <login>_2 …)。`,
+    "# Gist は git のリポジトリなので、保存した全部の版 (履歴) が手元に入ります。",
+    "# 既にあるディレクトリは飛ばすので、何度実行しても上書きしません。",
+    "# 作品は作者のものです。取得した内容は、スタジオで伝えた目的の範囲で扱ってください。",
+    "",
+    "set -u",
+    "failed=0",
+    "clone() {",
+    '  if [ -e "$2" ]; then',
+    "    printf 'skip (already exists): %s\\n' \"$2\" >&2",
+    "    return 0",
+    "  fi",
+    '  if ! git clone --quiet -- "$1" "$2"; then',
+    "    failed=$((failed + 1))",
+    "    printf 'failed: %s\\n' \"$2\" >&2",
+    "  fi",
+    "}",
+    "",
+  ];
+  for (const plan of plans) {
+    const permalink = `${input.origin}/s/${encodeURIComponent(plan.target.sketchId)}`;
+    lines.push(
+      `# ${commentText(plan.target.sketchTitle)} — ${permalink}`,
+      `clone ${shellQuote(plan.cloneUrl)} ${shellQuote(plan.path)}`
+    );
+  }
+  lines.push(
+    "",
+    'if [ "$failed" -gt 0 ]; then',
+    "  printf '%s 件の取得に失敗しました\\n' \"$failed\" >&2",
+    "  exit 1",
+    "fi",
+    ""
+  );
+  return lines.join("\n");
+}

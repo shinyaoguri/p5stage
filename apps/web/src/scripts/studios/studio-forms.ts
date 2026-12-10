@@ -227,6 +227,48 @@ export function startArchiveToggle(root: HTMLElement, studioId: string): void {
   };
 }
 
+/** Gist のまとめての取得を許すときの確認 (#446 / ADR 0087)。 */
+export const GIST_CLONE_CONFIRM: ConfirmOptions = {
+  title: "作品の Gist をまとめて取得できるようにしますか",
+  body: [],
+  points: [
+    "主催 (共同主催を含む) が、メンバーがこれから出す作品の Gist を、保存した全部の版ごと取得できるようになります",
+    "参加の画面と作品を出す欄で、メンバーにそのことを知らせます",
+    "これまでに出された作品は、作者が出し直すまで対象になりません",
+    "いつでも止められます",
+  ],
+  confirmLabel: "取得を許す",
+};
+
+/**
+ * Gist のまとめての取得を許す / 止める (#446 / ADR 0087)。許すときだけ確かめる
+ * (止めるのは渡す範囲を狭める操作)。変わればページを描き直す (取得のボタンの出し入れも変わる)。
+ */
+export function startGistCloneToggle(
+  root: HTMLElement,
+  studioId: string
+): void {
+  const button = root.querySelector("button[data-gist-clone-toggle]");
+  if (!(button instanceof HTMLButtonElement)) return;
+  button.addEventListener("click", () => void toggle());
+  const toggle = async (): Promise<void> => {
+    const gistClone = button.dataset.gistCloneToggle === "on";
+    if (gistClone && !(await askConfirm(GIST_CLONE_CONFIRM))) return;
+    await whileBusy(button, async () => {
+      const result = await sendJson(
+        `/api/studios/${encodeURIComponent(studioId)}`,
+        "PATCH",
+        { gistClone }
+      );
+      if (!result.ok) {
+        setStatus(root, result.message, "error");
+        return;
+      }
+      location.reload();
+    });
+  };
+}
+
 /** 次の回のために複製し、できたスタジオのページへ移る (#272)。 */
 export function startDuplicateForm(
   form: HTMLFormElement,

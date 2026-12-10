@@ -9,11 +9,13 @@
  * - 受付を閉じたスタジオ → 新しくは参加できないと伝える
  *
  * 鍵を知っている人はどのみち参加できるので、参加の前に出すのはタイトル・
- * 作った人だけ。URL に鍵が入るので、応答は共有キャッシュに載せず、検索にも載せない。
+ * 作った人だけ。主催が Gist をまとめて取得できるスタジオなら、そのことも参加の前に
+ * 告知する (#446 / ADR 0087)。URL に鍵が入るので、応答は共有キャッシュに載せず、検索にも載せない。
  */
 import { env } from "cloudflare:workers";
 
 import SiteLayout from "../../../../layouts/SiteLayout.astro";
+import { GIST_CLONE_JOIN_NOTICE } from "../../../../lib/studios/gist-clone";
 import { isStudioId, isInviteToken } from "../../../../lib/studios/id";
 import { studioPath } from "../../../../lib/studios/paths";
 import {
@@ -110,6 +112,11 @@ const removed =
           <p class="studio-status" data-form-status role="status"></p>
         </div>
       </Fragment>
+    )}
+    {!removed && !archived && studio.gistClone && (
+      <p class="join-note" id="join-gist-clone" data-gist-clone-notice>
+        {GIST_CLONE_JOIN_NOTICE}
+      </p>
     )}
   </main>
 </SiteLayout>

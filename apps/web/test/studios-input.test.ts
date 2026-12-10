@@ -20,6 +20,7 @@ import {
   parseStudioAccessInput,
   parseStudioArchived,
   parseStudioDefaultLicense,
+  parseStudioGistClone,
   parseStudioInput,
 } from "../src/lib/studios/input";
 
@@ -369,5 +370,18 @@ describe("parseHideCode", () => {
   it("真偽値でない値は断る", () => {
     expect(() => parseHideCode({ hideCode: "true" })).toThrow(StudioInputError);
     expect(() => parseHideCode({ hideCode: 1 })).toThrow(StudioInputError);
+  });
+});
+
+describe("parseStudioGistClone", () => {
+  it("true は取得を許す、false は止める", () => {
+    expect(parseStudioGistClone({ gistClone: true })).toBe(true);
+    expect(parseStudioGistClone({ gistClone: false })).toBe(false);
+  });
+
+  it('真偽値でない値・項目の無い本文は断る (文字列の "false" で許してしまわないように)', () => {
+    for (const body of [{ gistClone: "false" }, { gistClone: 1 }, {}, null]) {
+      expect(() => parseStudioGistClone(body)).toThrow(StudioInputError);
+    }
   });
 });

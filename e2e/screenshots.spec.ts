@@ -455,6 +455,16 @@ const SHOTS = [
       "スタジオの設定 (主催 — メンバーの欄。メンバーの行に「外す」。外した人は招待 URL から戻れず、ここから戻す #364)",
   },
   {
+    file: "87-studio-gist-clone-settings.png",
+    caption:
+      "スタジオの設定 (主催 — 作品の Gist をまとめて取得。許している間に出された作品の件数と、スクリプトの取得 #446)",
+  },
+  {
+    file: "88-studio-gist-clone-notice.png",
+    caption:
+      "スタジオのページ (メンバー — 作品を出す欄。主催が Gist をまとめて取得できることの告知 #446)",
+  },
+  {
     file: "82-studio-delete.png",
     caption:
       "スタジオの設定 (作成者だけ — スタジオを削除する欄。見えなくなるものと、作品は作者のもとに残ることを書く #364)",
@@ -1192,6 +1202,64 @@ test.describe("画面の証跡 @shots", () => {
     );
     await settle(page);
     await deletion.screenshot({ path: `${OUT}/82-studio-delete.png` });
+  });
+
+  test("Gist のまとめての取得 @shots", async ({ page, browser }) => {
+    // 主催が設定で許し、メンバーが出す欄で告知を見て出す (#446)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const id = await createStudioAsHost(page, { title: "前期 演習" });
+    await addCollection(page, { title: "第 3 回 ノイズ" });
+    const invite = await inviteUrl(page);
+    await page.goto(`/studios/${id}/settings`);
+    await formsReady(page);
+    const reloaded = page.waitForEvent("load");
+    await page
+      .locator("#studio-gist-clone")
+      .getByRole("button", { name: "取得を許す" })
+      .click();
+    await answerConfirm(page, "取得を許す");
+    await reloaded;
+
+    const context = await memberContext(browser);
+    try {
+      const member = await context.newPage();
+      await member.setViewportSize({ width: 1280, height: 800 });
+      await joinAsMember(member, id, invite);
+      const title = "ノイズの習作";
+      const sketchId = await saveMemberSketch(member, id, title);
+      const panel = await openEntryPanel(collection(member, "第 3 回 ノイズ"));
+      await panel.getByLabel("出す作品").selectOption(sketchId);
+      await expect(panel.locator("[data-gist-clone-notice]")).toBeVisible();
+      await panel.evaluate((element) =>
+        element.scrollIntoView({ block: "center" })
+      );
+      await settle(member);
+      await panel.screenshot({
+        path: `${OUT}/88-studio-gist-clone-notice.png`,
+      });
+      await panel.getByRole("button", { name: "出す", exact: true }).click();
+      await expect(
+        collection(member, "第 3 回 ノイズ")
+          .locator("[data-entries] li")
+          .filter({ hasText: title })
+      ).toBeVisible();
+    } finally {
+      await context.close();
+    }
+
+    await page.reload();
+    await formsReady(page);
+    const section = page.locator("#studio-gist-clone");
+    await expect(section.locator("[data-gist-clone-count]")).toContainText(
+      "今の対象は 1 件です。"
+    );
+    await section.evaluate((element) =>
+      element.scrollIntoView({ block: "center" })
+    );
+    await settle(page);
+    await section.screenshot({
+      path: `${OUT}/87-studio-gist-clone-settings.png`,
+    });
   });
 
   test("主催だけのコレクションとコードを隠すピック @shots", async ({
