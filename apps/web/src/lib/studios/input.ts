@@ -284,6 +284,21 @@ export function parseHideCode(body: unknown): boolean {
 }
 
 /**
+ * 出す画面が「主催が Gist をまとめて取得できる」告知を見せたか (#446 / ADR 0087) を読む。
+ * 無ければ false (見せていない)。
+ */
+export function parseGistCloneNotice(body: unknown): boolean {
+  const value = asObject(body).gistCloneNotice;
+  if (value === undefined) return false;
+  if (typeof value !== "boolean") {
+    throw new StudioInputError(
+      "告知を見せたかは true か false で指定してください"
+    );
+  }
+  return value;
+}
+
+/**
  * 主催が「ピック」として置く作品の指定を読む。作品 ID を返す。
  *
  * 作品 ID そのものか、このサイトの作品の URL (作品ページ `/@login/<id>`・恒久リンク

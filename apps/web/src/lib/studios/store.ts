@@ -314,6 +314,8 @@ export async function duplicateStudio(
   return {
     studio: {
       ...copied,
+      // Gist のまとめての取得は引き継がない (#446 / ADR 0087 の決定 4)。表の既定 (0) と合わせる。
+      gistClone: false,
       id,
       ownerId: hostId,
       title: input.title,
@@ -1085,6 +1087,8 @@ export interface EntryContext {
   readonly deadlineAt: number | null;
   /** 出し先のスタジオの見える範囲。出した作品が外から見えるかの案内に使う。 */
   readonly visibility: StudioVisibility;
+  /** 主催が Gist をまとめて取得できるスタジオか (#446)。告知を見せずに出すのを断るのに使う。 */
+  readonly gistClone: boolean;
 }
 
 /** 出し先を引く。所属していなければ (コレクションが無いのと同じく) null。 */
@@ -1095,7 +1099,8 @@ export async function getEntryContext(
 ): Promise<EntryContext | null> {
   const row = await db
     .prepare(
-      `SELECT c.studio_id, m.role, st.archived_at, st.visibility, c.draft, c.deadline_at
+      `SELECT c.studio_id, m.role, st.archived_at, st.visibility, st.gist_clone,
+              c.draft, c.deadline_at
          FROM studio_collections c
          JOIN studios st ON st.id = c.studio_id
          JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
@@ -1107,6 +1112,7 @@ export async function getEntryContext(
       role: string;
       archived_at: number | null;
       visibility: string;
+      gist_clone: number;
       draft: number;
       deadline_at: number | null;
     }>();
@@ -1119,6 +1125,7 @@ export async function getEntryContext(
     collectionDraft: row.draft === 1,
     deadlineAt: row.deadline_at,
     visibility: row.visibility as StudioVisibility,
+    gistClone: row.gist_clone === 1,
   };
 }
 
@@ -1134,6 +1141,11 @@ export interface EntryInput {
    * 呼び出し側が `canHideCode` で見る。ピックだけという約束は表の CHECK でも守る。
    */
   readonly hideCode: boolean;
+  /**
+   * 出す画面が「主催が Gist をまとめて取得できる」告知を見せたか (#446 / ADR 0087)。
+   * 見せていなければ、スタジオの設定がオンでも取得の対象にしない。
+   */
+  readonly gistCloneNotice: boolean;
 }
 
 /**
@@ -1148,8 +1160,10 @@ export interface EntryInput {
  * 範囲を変えたときに食い違う。出し直しでも記録し直す (ADR 0043 の決定 6)。
  *
  * 出した時点でスタジオの Gist の取得の設定がオンだったか (`gist_clone` — #446 / ADR 0087) も
- * 同じ文の中で決める。メンバーが出した作品 (entry) だけで、主催のピックは常に 0 (作者が
- * 告知を見ていない)。出し直せば、そのときの設定で記録し直す。
+ * 同じ文の中で決める。メンバーが出した作品 (entry) で、**出す画面が告知を見せていて**
+ * (`gistCloneNotice`)、今の設定がオンのときだけ 1。主催のピックは常に 0 (作者が告知を
+ * 見ていない)。画面を開いた後に主催が設定をオンにしても、告知を見ていない出し方は 1 に
+ * ならない。出し直せば、そのときの設定と告知で記録し直す。
  *
  * 出し直しは時刻と版の上書き (締切後の出し直しは締切後になる)。**種類が違う置き直しは
  * しない** — メンバーが出した作品を主催がピックとして置き直すと、出した記録 (時刻・
@@ -1166,7 +1180,7 @@ export async function upsertEntry(
          (collection_id, sketch_id, added_by, added_at, added_revision, kind, exposed, hide_code,
           gist_clone)
        SELECT c.id, ?, ?, ?, ?, ?, st.visibility <> 'members', ?,
-              CASE WHEN ? = 'entry' THEN st.gist_clone ELSE 0 END
+              CASE WHEN ? = 'entry' AND ? = 1 THEN st.gist_clone ELSE 0 END
          FROM studio_collections c
          JOIN studios st ON st.id = c.studio_id
          JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
@@ -1189,6 +1203,7 @@ export async function upsertEntry(
       input.kind,
       input.hideCode ? 1 : 0,
       input.kind,
+      input.gistCloneNotice ? 1 : 0,
       input.addedBy,
       input.collectionId
     )
@@ -1790,9 +1805,11 @@ export async function loadCollectionLineage(
  * - 出した人が作品の作者 (メンバーは自分の作品だけを出せる — 守りの重ね)
  * - 削除した作品 (ADR 0026) と、Gist が消えて凍結した作品は入れない (辿っても 404)
  */
+const GIST_CLONE_SKETCH = `s.deleted_at IS NULL AND s.gist_deleted_at IS NULL AND s.gist_id IS NOT NULL`;
+
 const GIST_CLONE_ENTRY = `e.kind = 'entry' AND e.gist_clone = 1
   AND e.added_by = s.owner_id
-  AND s.deleted_at IS NULL AND s.gist_deleted_at IS NULL AND s.gist_id IS NOT NULL`;
+  AND ${GIST_CLONE_SKETCH}`;
 
 export type GistCloneListing =
   | { readonly kind: "not_found" }
@@ -1901,10 +1918,11 @@ export interface GistCloneCounts {
 }
 
 /**
- * 設定ページに出す件数を数える。件数だけで Gist の ID は返さないので、主催であることは
- * 呼び出し側 (設定ページ — `canManageStudio`) が確かめる。
+ * 設定ページに出す件数を数える (設定がオンの間だけ呼ぶ)。件数だけで Gist の ID は返さない
+ * ので、主催であることは呼び出し側 (設定ページ — `canManageStudio`) が確かめる。
  *
- * 設定がオフの間も数える (オンにしたとき、これまでに出された作品は対象にならないことを示すため)。
+ * `excluded` は、取得できる作品 (削除・凍結していない) のうち、設定がオフの間に出された
+ * もの (作者が出し直せば対象になる)。
  */
 export async function countGistCloneEntries(
   db: D1Database,
@@ -1914,7 +1932,7 @@ export async function countGistCloneEntries(
     .prepare(
       `SELECT
          COALESCE(SUM(CASE WHEN ${GIST_CLONE_ENTRY} THEN 1 ELSE 0 END), 0) AS included,
-         COALESCE(SUM(CASE WHEN e.gist_clone = 0 AND s.deleted_at IS NULL THEN 1 ELSE 0 END), 0)
+         COALESCE(SUM(CASE WHEN e.gist_clone = 0 AND ${GIST_CLONE_SKETCH} THEN 1 ELSE 0 END), 0)
            AS excluded
          FROM studio_entries e
          JOIN studio_collections c ON c.id = e.collection_id

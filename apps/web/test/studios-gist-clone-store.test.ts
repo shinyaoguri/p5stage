@@ -158,11 +158,13 @@ beforeEach(() => {
   }
 });
 
+/** 出す。既定は、出す画面が告知を見せた (設定がオンなら見せているはず) とする。 */
 async function add(
   sketchId: string,
   addedBy: number,
   kind: "entry" | "pick",
-  collectionId = COLLECTION
+  collectionId = COLLECTION,
+  gistCloneNotice = true
 ): Promise<boolean> {
   return upsertEntry(
     db,
@@ -173,6 +175,7 @@ async function add(
       revision: "rev",
       kind,
       hideCode: false,
+      gistCloneNotice,
     },
     NOW
   );
@@ -299,6 +302,27 @@ describe("一覧に入る作品", () => {
     await add(A_WORK, MEMBER_A, "entry");
     await setGistClone(OWNER, true);
     expect(await listed(OWNER)).toEqual([]);
+  });
+
+  it("告知を見せていない画面から出した作品は、設定がオンでも入らない", async () => {
+    await setGistClone(OWNER, true);
+    // 画面を開いた後に主催がオンにした (告知は出ていない) 場合。
+    await add(A_WORK, MEMBER_A, "entry", COLLECTION, false);
+    await add(B_WORK, MEMBER_B, "entry", COLLECTION, true);
+    expect(await listed(OWNER)).toEqual([B_WORK]);
+  });
+
+  it("凍結した作品は、オフの間に出された件数にも数えない", async () => {
+    await add(A_WORK, MEMBER_A, "entry");
+    await add(B_WORK, MEMBER_B, "entry");
+    sqlite.exec(
+      `UPDATE sketches SET gist_deleted_at = 1 WHERE id = '${B_WORK}'`
+    );
+    await setGistClone(OWNER, true);
+    expect(await countGistCloneEntries(db, STUDIO)).toEqual({
+      included: 0,
+      excluded: 1,
+    });
   });
 
   it("主催のピックは入らない (作者は告知を見ていない)", async () => {

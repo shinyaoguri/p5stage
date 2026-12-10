@@ -49,7 +49,6 @@ import {
   listRemovedMembers,
   loadStudioPage,
 } from "../../../lib/studios/store";
-import { gistCloneFileName } from "../../../lib/studios/gist-clone";
 import { userPath } from "../../../lib/sketches/content";
 import { currentSession } from "../../../lib/session/context";
 import "../../../styles/markdown.css";
@@ -108,7 +107,9 @@ const restorable = canRestoreMember(viewer);
  * Gist のまとめての取得 (#446 / ADR 0087)。件数だけを出し、Gist の場所はこのページに
  * 書かない (スクリプトは許している間だけ API から取る)。
  */
-const gistCloneCounts = await countGistCloneEntries(env.DB, studio.id);
+const gistCloneCounts = studio.gistClone
+  ? await countGistCloneEntries(env.DB, studio.id)
+  : { included: 0, excluded: 0 };
 const gistCloneScriptPath = `/api/studios/${encodeURIComponent(studio.id)}/gist-clone`;
 const deletable = canDeleteStudio(viewer);
 
@@ -365,7 +366,6 @@ const licenseGroups = licenseOptionGroups(LICENSES);
           <a
             class="button button-primary"
             href={gistCloneScriptPath}
-            download={gistCloneFileName(studio.id)}
             data-gist-clone-download
           >
             スクリプトを取得

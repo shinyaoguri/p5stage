@@ -151,6 +151,7 @@ async function add(
       revision: "rev",
       kind,
       hideCode,
+      gistCloneNotice: false,
     },
     NOW
   );

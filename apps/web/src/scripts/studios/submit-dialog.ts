@@ -562,7 +562,11 @@ export class StudioSubmitDialog {
           sendJson(
             `/api/studios/${encodeURIComponent(studio.id)}/collections/${encodeURIComponent(collection.id)}/entries`,
             "POST",
-            { sketch: saved.sketchId }
+            {
+              sketch: saved.sketchId,
+              // 主催が Gist をまとめて取得できることを、このダイアログで知らせたか (#446)。
+              gistCloneNotice: studio.gistClone && studio.kind === "entry",
+            }
           ),
         termsVersionOf,
         confirmTerms

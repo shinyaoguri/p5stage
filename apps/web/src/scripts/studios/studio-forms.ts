@@ -234,7 +234,7 @@ export const GIST_CLONE_CONFIRM: ConfirmOptions = {
   points: [
     "主催 (共同主催を含む) が、メンバーがこれから出す作品の Gist を、保存した全部の版ごと取得できるようになります",
     "参加の画面と作品を出す欄で、メンバーにそのことを知らせます",
-    "これまでに出された作品は、作者が出し直すまで対象になりません",
+    "許していない間に出された作品は、作者が出し直すまで対象になりません (前に許していた間に出された作品は、また対象になります)",
     "いつでも止められます",
   ],
   confirmLabel: "取得を許す",
@@ -747,6 +747,9 @@ export function startEntryForm(form: HTMLFormElement, studioId: string): void {
           sendJson(entriesUrl(studioId, collectionId), "POST", {
             sketch,
             hideCode,
+            // 主催が Gist をまとめて取得できることを、この欄で知らせたか (#446)。
+            gistCloneNotice:
+              form.querySelector("[data-gist-clone-notice]") !== null,
           }),
         termsVersionOf,
         confirmTerms

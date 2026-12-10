@@ -128,7 +128,7 @@ test.describe("Gist のまとめての取得", () => {
       const reloaded = page.waitForEvent("load");
       await section.getByRole("button", { name: "取得を許す" }).click();
       const question = await answerConfirm(page, "取得を許す");
-      expect(question).toContain("これまでに出された作品は");
+      expect(question).toContain("許していない間に出された作品は");
       await reloaded;
       await formsReady(page);
       await expect(section.locator("[data-gist-clone-count]")).toContainText(
@@ -136,6 +136,19 @@ test.describe("Gist のまとめての取得", () => {
       );
       // 設定ページの HTML には、オンでも Gist の場所を書かない (スクリプトは API からだけ)。
       expect(await page.content()).not.toContain(beforeGist);
+
+      // オフの間に開いた画面 (告知が出ていない) からは出せず、読み込み直すよう言われる。
+      const stalePanel = await openEntryPanel(collection(member, "課題"));
+      await expect(stalePanel.locator("[data-gist-clone-notice]")).toHaveCount(
+        0
+      );
+      await stalePanel.getByLabel("出す作品").selectOption(before.id);
+      await stalePanel
+        .getByRole("button", { name: "出す", exact: true })
+        .click();
+      await expect(stalePanel.locator("[data-form-status]")).toContainText(
+        "ページを読み込み直して"
+      );
 
       // --- オンの間: 参加の画面と出す欄で告知する ----------------------------------
       const outsider = await outsiderContext.newPage();

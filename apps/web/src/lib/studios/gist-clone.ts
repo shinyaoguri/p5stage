@@ -192,8 +192,11 @@ export function gistCloneFileName(studioId: string): string {
 /**
  * シェルスクリプトを組む。POSIX sh で動く (macOS・Linux・Git Bash)。
  *
- * 既にあるディレクトリは飛ばす (何度流しても上書きしない)。1 つ失敗しても残りは続け、
- * 最後に失敗の数を出して 0 以外で終わる。
+ * ディレクトリの名前は並び (出した順・コレクションの並び順) で決まるので、作品の取り下げや
+ * 並べ替えの後に流し直すと、同じ名前が別の作品を指しうる。そこで既にあるディレクトリは、
+ * `origin` が同じ Gist なら `pull --ff-only` で最新の版まで進め、違えば触らずに失敗として
+ * 知らせる (黙って飛ばすと、取り違えに気付けない)。1 つ失敗しても残りは続け、最後に失敗の
+ * 数を出して 0 以外で終わる。GitHub が認証を求めても入力を待たない (`GIT_TERMINAL_PROMPT=0`)。
  */
 export function buildGistCloneScript(input: GistCloneScriptInput): string {
   const plans = planGistClones(input);
@@ -207,14 +210,28 @@ export function buildGistCloneScript(input: GistCloneScriptInput): string {
     `# 使い方: このファイルを置いたディレクトリで \`sh ${gistCloneFileName(input.studioId)}\` を実行すると、`,
     `# ${root}/ の下に「<番号>-<コレクション>/<login>」の形で並びます (同じ人の 2 つ目以降は <login>_2 …)。`,
     "# Gist は git のリポジトリなので、保存した全部の版 (履歴) が手元に入ります。",
-    "# 既にあるディレクトリは飛ばすので、何度実行しても上書きしません。",
+    "# もう一度実行すると、取得済みのディレクトリは最新の版まで更新します (手元の変更は上書きしません)。",
+    "# 同じ名前のディレクトリに別の作品が入っているとき (作品の取り下げやコレクションの並べ替えで並びが",
+    "# 変わったとき) は触らずに知らせるので、空のディレクトリで実行し直してください。",
     "# 作品は作者のものです。取得した内容は、スタジオで伝えた目的の範囲で扱ってください。",
     "",
     "set -u",
+    // 消えた Gist などで GitHub が認証を求めても、入力を待って止まらずに失敗として数える。
+    "GIT_TERMINAL_PROMPT=0",
+    "GCM_INTERACTIVE=never",
+    "export GIT_TERMINAL_PROMPT GCM_INTERACTIVE",
     "failed=0",
     "clone() {",
     '  if [ -e "$2" ]; then',
-    "    printf 'skip (already exists): %s\\n' \"$2\" >&2",
+    '    if [ "$(git -C "$2" config --get remote.origin.url 2>/dev/null)" = "$1" ]; then',
+    '      if ! git -C "$2" pull --quiet --ff-only; then',
+    "        failed=$((failed + 1))",
+    "        printf 'failed to update: %s\\n' \"$2\" >&2",
+    "      fi",
+    "    else",
+    "      failed=$((failed + 1))",
+    "      printf 'conflict (another work is already here): %s\\n' \"$2\" >&2",
+    "    fi",
     "    return 0",
     "  fi",
     '  if ! git clone --quiet -- "$1" "$2"; then',

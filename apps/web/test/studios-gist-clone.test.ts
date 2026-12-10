@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -237,33 +237,49 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
    */
   function run(
     script: string,
-    options: { failOn?: string } = {}
-  ): { calls: string[][]; cwd: string; status: number; stderr: string } {
-    const base = mkdtempSync(join(tmpdir(), "gist-clone-"));
-    dirs.push(base);
+    options: { failOn?: string; base?: string } = {}
+  ): {
+    calls: string[][];
+    cwd: string;
+    base: string;
+    status: number;
+    stderr: string;
+  } {
+    const base = options.base ?? mkdtempSync(join(tmpdir(), "gist-clone-"));
     const bin = join(base, "bin");
     const cwd = join(base, "work");
-    mkdirSync(bin);
-    mkdirSync(cwd);
     const log = join(base, "calls.log");
-    writeFileSync(
-      join(bin, "git"),
-      [
-        "#!/bin/sh",
-        // 引数を NUL で区切って記録する (改行を含む値もそのまま比べられるように)。
-        `for arg in "$@"; do printf '%s\\0' "$arg" >> '${log}'; done`,
-        `printf '\\n' >> '${log}'`,
-        // 最後の引数 (クローン先) を作る。
-        'for last in "$@"; do :; done',
-        options.failOn === undefined
-          ? ""
-          : `case "$last" in *'${options.failOn}'*) exit 128;; esac`,
-        'mkdir -p -- "$last"',
-      ].join("\n")
-    );
-    chmodSync(join(bin, "git"), 0o755);
+    if (options.base === undefined) {
+      dirs.push(base);
+      mkdirSync(bin);
+      mkdirSync(cwd);
+      writeFileSync(
+        join(bin, "git"),
+        [
+          "#!/bin/sh",
+          // 引数を NUL で区切って記録する (改行を含む値もそのまま比べられるように)。
+          `for arg in "$@"; do printf '%s\\0' "$arg" >> '${log}'; done`,
+          `printf '\\n' >> '${log}'`,
+          // `git -C <dir> config --get remote.origin.url` はクローンの時に残した URL を返す。
+          'if [ "$1" = "-C" ]; then',
+          "  dir=$2; shift 2",
+          '  case "$1" in config) cat "$dir/.origin" 2>/dev/null || exit 1;; esac',
+          "  exit 0",
+          "fi",
+          // `git clone --quiet -- <url> <dir>`: クローン先を作り、URL を残す。
+          'for last in "$@"; do :; done',
+          options.failOn === undefined
+            ? ""
+            : `case "$last" in *'${options.failOn}'*) exit 128;; esac`,
+          'mkdir -p -- "$last"',
+          'printf \'%s\' "$4" > "$last/.origin"',
+        ].join("\n")
+      );
+      chmodSync(join(bin, "git"), 0o755);
+    }
     const file = join(cwd, "clone.sh");
     writeFileSync(file, script);
+    if (existsSync(log)) rmSync(log);
 
     let status = 0;
     let stderr = "";
@@ -285,7 +301,7 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
           .filter((line) => line !== "")
           .map((line) => line.split("\0").filter((arg) => arg !== ""))
       : [];
-    return { calls, cwd, status, stderr };
+    return { calls, cwd, base, status, stderr };
   }
 
   const nasty = "'$(touch PWNED)`touch PWNED2`\n; touch PWNED3 #/../..";
@@ -352,7 +368,7 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
     expect(script).toContain("https://p5stage.example/s/SketchAAAAAAAAAA");
   });
 
-  it("既にあるディレクトリは飛ばし、何度流しても上書きしない", () => {
+  it("流し直すと、同じ Gist のディレクトリは pull で最新の版まで進める", () => {
     const script = buildGistCloneScript({
       studioId: STUDIO_ID,
       studioTitle: "s",
@@ -363,19 +379,62 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
     });
     const first = run(script);
     expect(first.calls).toHaveLength(1);
-    // 同じ作業ディレクトリで、同じ偽の git のままもう一度流す。
-    const base = dirname(first.cwd);
-    const stdout = execFileSync("sh", [join(first.cwd, "clone.sh")], {
-      cwd: first.cwd,
-      env: shellEnv(join(base, "bin"), base),
-      stdio: ["ignore", "pipe", "pipe"],
-      encoding: "utf8",
+    const [plan] = planGistClones({
+      studioId: STUDIO_ID,
+      collections: [{ id: "c1", title: "x" }],
+      targets: [target({})],
     });
-    expect(stdout).toBe("");
-    const lines = readFileSync(join(base, "calls.log"), "utf8")
-      .split("\n")
-      .filter((line) => line !== "");
-    expect(lines).toHaveLength(1);
+    const path = plan?.path ?? "";
+
+    const second = run(script, { base: first.base });
+    expect(second.status).toBe(0);
+    expect(second.calls).toEqual([
+      ["-C", path, "config", "--get", "remote.origin.url"],
+      ["-C", path, "pull", "--quiet", "--ff-only"],
+    ]);
+  });
+
+  it("同じ名前に別の作品が入っていれば触らずに知らせ、0 以外で終わる", () => {
+    const collections = [{ id: "c1", title: "x" }];
+    const first = run(
+      buildGistCloneScript({
+        studioId: STUDIO_ID,
+        studioTitle: "s",
+        collections,
+        targets: [target({})],
+        origin: "https://p5stage.example",
+        now: 0,
+      })
+    );
+    expect(first.status).toBe(0);
+    // 最初の作品を取り下げた後、2 つ目の作品が同じ <login> の名前に繰り上がる。
+    const second = run(
+      buildGistCloneScript({
+        studioId: STUDIO_ID,
+        studioTitle: "s",
+        collections,
+        targets: [target({ gistId: GIST_B, sketchId: "SketchBBBBBBBBBB" })],
+        origin: "https://p5stage.example",
+        now: 0,
+      }),
+      { base: first.base }
+    );
+    expect(second.status).toBe(1);
+    expect(second.stderr).toContain("conflict (another work is already here)");
+    expect(second.calls.map((call) => call[2])).toEqual(["config"]);
+  });
+
+  it("GitHub が認証を求めても入力を待たない", () => {
+    const script = buildGistCloneScript({
+      studioId: STUDIO_ID,
+      studioTitle: "s",
+      collections: [],
+      targets: [],
+      origin: "https://p5stage.example",
+      now: 0,
+    });
+    expect(script).toContain("GIT_TERMINAL_PROMPT=0");
+    expect(script).toContain("export GIT_TERMINAL_PROMPT");
   });
 
   it("1 つ失敗しても残りを続け、最後に 0 以外で終わる", () => {
