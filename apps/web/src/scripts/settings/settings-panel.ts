@@ -39,6 +39,7 @@ import {
   type SettingSection,
 } from "./definitions";
 import { DEFAULT_SETTINGS, withSetting } from "./settings";
+import { createColorSchemeSelect } from "../ui/color-scheme";
 import { focusMenuOpener, makeMenuItem, setMenuItemLabel } from "../ui/menu";
 
 export interface SettingsPanelOptions {
@@ -252,6 +253,9 @@ export class SettingsPanel {
     body.className = "settings-group-body";
     // 見出しから指すための id。群には安定した識別子が無いので並びの番号で振る。
     body.id = `settings-group-${index}`;
+    if (group.colorScheme === true) {
+      body.appendChild(this.#createColorSchemeRow());
+    }
     for (const key of group.keys) {
       body.appendChild(this.#createRow(key, SETTING_DEFS[key]));
     }
@@ -307,6 +311,28 @@ export class SettingsPanel {
     row.appendChild(label);
     if (output !== null) row.appendChild(output);
     row.appendChild(input);
+    return row;
+  }
+
+  /**
+   * サイトの明暗の行 (#507 / ADR 0070)。
+   *
+   * 表の設定ではないので `#controls` には入れない — 値は端末の覚え (`localStorage`) が
+   * 正本で、アカウントの設定の保存 (`onChange`) にも「既定に戻す」にも乗らない。
+   * 戻すのは「端末に従う」を選べば済む。エディタの設定を既定へ戻したらサイト全体の
+   * 明暗まで変わる、ということが無いようにする。
+   */
+  #createColorSchemeRow(): HTMLElement {
+    const row = document.createElement("label");
+    row.className = "settings-row settings-row-enum";
+    row.dataset.settingKey = "colorScheme";
+    row.title = "この端末に覚えます。サイトのほかのページにも効きます";
+
+    const label = document.createElement("span");
+    label.className = "settings-row-label";
+    label.textContent = "明暗";
+
+    row.replaceChildren(label, createColorSchemeSelect());
     return row;
   }
 

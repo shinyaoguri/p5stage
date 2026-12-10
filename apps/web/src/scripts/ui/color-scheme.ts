@@ -3,7 +3,7 @@
  *
  * 決め方 (値・既定・保存のキー) は lib/color-scheme.ts、描画前に当てるのは BaseLayout の
  * インラインスクリプト、色そのものは styles/tokens.css。ここが持つのは、選んだ値を
- * 覚えて `<html data-scheme>` を差し替えることと、選ぶためのメニューを組むこと。
+ * 覚えて `<html data-scheme>` を差し替えることと、選ぶための部品を組むこと。
  *
  * 切り替えたら `COLOR_SCHEME_CHANGE_EVENT` を `window` へ流す。端末に従っている間に
  * 端末の明暗が変わったときも流す。CSS 変数を読めないもの (エディタの Monaco の
@@ -21,7 +21,6 @@ import {
   type ColorSchemeChoice,
   type ResolvedColorScheme,
 } from "../../lib/color-scheme";
-import { makeMenuItem } from "./menu";
 import { SegmentedSwitch } from "./segmented-switch";
 import { type IconName } from "./toolbar-button";
 
@@ -90,33 +89,25 @@ export function watchSystemColorScheme(): void {
 }
 
 /**
- * 3 択の項目をパネルへ入れる。今の選択は `aria-pressed` で示す (色だけに頼らず、
- * menu.css が印も付ける)。エディタのアカウントメニューで使う。
+ * 3 択の選択欄。エディタの設定パネルの「テーマ」群に置く (#507)。
+ *
+ * パネルのほかの択一 (エディタのテーマなど) と同じ `<select>` で並べる。以前は
+ * アカウントメニューに 3 行の項目として並べていたが、一度決めたら滅多に触らない
+ * 設定がメニューの大半を占めた。
  */
-export function appendColorSchemeItems(body: HTMLElement): void {
-  const items = COLOR_SCHEMES.map((choice) => {
-    const item = makeMenuItem({
-      label: COLOR_SCHEME_LABELS[choice],
-      icon: ICON_FOR[choice],
-      onClick: () => {
-        setColorScheme(choice);
-        sync();
-      },
-    });
-    item.dataset.scheme = choice;
-    return item;
+export function createColorSchemeSelect(): HTMLSelectElement {
+  const select = document.createElement("select");
+  for (const choice of COLOR_SCHEMES) {
+    const option = document.createElement("option");
+    option.value = choice;
+    option.textContent = COLOR_SCHEME_LABELS[choice];
+    select.appendChild(option);
+  }
+  select.value = storedColorScheme();
+  select.addEventListener("change", () => {
+    setColorScheme(resolveColorSchemeChoice(select.value));
   });
-  const sync = () => {
-    const current = storedColorScheme();
-    for (const item of items) {
-      item.setAttribute(
-        "aria-pressed",
-        String(item.dataset.scheme === current)
-      );
-    }
-  };
-  sync();
-  for (const item of items) body.appendChild(item);
+  return select;
 }
 
 /**

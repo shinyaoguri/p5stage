@@ -435,6 +435,14 @@ export interface SettingGroup {
    * 開いた人がほぼ必ず通る。
    */
   readonly defaultOpen?: boolean;
+  /**
+   * 群の先頭にサイトの明暗 (端末に従う / ライト / ダーク) の行を置く (#507)。
+   *
+   * 明暗は**この表の設定ではない** — 端末ごとの `localStorage` に覚え、アカウントには
+   * 保存しない (ADR 0070)。それでも「自分の見え方」としてはエディタのテーマと同じ問い
+   * なので、パネルの上では同じ群に並べる。値の読み書きは scripts/ui/color-scheme.ts。
+   */
+  readonly colorScheme?: boolean;
 }
 
 /**
@@ -457,7 +465,12 @@ export const SETTING_SECTIONS: readonly SettingSection[] = [
   {
     title: "自分の見え方",
     groups: [
-      { title: "テーマ", keys: ["editorTheme"], defaultOpen: true },
+      {
+        title: "テーマ",
+        keys: ["editorTheme"],
+        colorScheme: true,
+        defaultOpen: true,
+      },
       {
         title: "フォント",
         keys: ["fontFamily", "fontSize", "fontWeight", "lineHeight"],

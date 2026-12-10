@@ -12,7 +12,12 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { openAccountMenu, openEditor } from "./helpers";
+import {
+  openAccountMenu,
+  openEditor,
+  openSettings,
+  settingsDrawer,
+} from "./helpers";
 
 const DARK = { page: "rgb(11, 11, 12)", text: "rgb(242, 242, 238)" };
 const LIGHT = { page: "rgb(246, 246, 241)", text: "rgb(11, 11, 12)" };
@@ -102,7 +107,7 @@ test.describe("明暗", () => {
     expect(await colors(page)).toEqual(LIGHT);
   });
 
-  test("エディタのアカウントメニューから選ぶと、コードの札と構文色も明になる", async ({
+  test("エディタの設定パネルで選ぶと、コードの札と構文色も明になる", async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme: "dark" });
@@ -111,19 +116,25 @@ test.describe("明暗", () => {
     const monacoRoot = page.locator(".monaco-editor").first();
     await expect(monacoRoot).toHaveClass(/\bvs-dark\b/);
 
+    // 明暗はアカウントメニューには並べず、設定パネルの「テーマ」群に置く (#507)。
     await openAccountMenu(page);
-    await page
-      .locator("#account-menu")
-      .getByRole("button", { name: "ライト" })
-      .click();
+    await expect(
+      page.locator("#account-menu").getByRole("button", { name: "ライト" })
+    ).toHaveCount(0);
+    await page.locator("#settings-toggle").click();
+    const select = settingsDrawer(page).getByLabel("明暗");
+    await expect(select).toHaveValue("system");
+    await select.selectOption("light");
     await expect(page.locator("html")).toHaveAttribute("data-scheme", "light");
     // 既定テーマは紙の札の版 (transparent-light、土台は vs) に当て直す。
     await expect(monacoRoot).toHaveClass(/\bvs\b/);
     await expect(monacoRoot).not.toHaveClass(/\bvs-dark\b/);
 
-    // 開き直しても最初から明の版で描く。
+    // 開き直しても最初から明の版で描き、設定パネルの選択も覚えた値を指す。
     await openEditor(page);
     await expect(page.locator(".monaco-editor").first()).toHaveClass(/\bvs\b/);
+    await openSettings(page);
+    await expect(settingsDrawer(page).getByLabel("明暗")).toHaveValue("light");
 
     // サイトの側にも引き継がれる (同じ端末の同じ覚え)。
     await page.goto("/explore");
