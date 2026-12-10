@@ -1061,7 +1061,7 @@ test.describe("画面の証跡 @shots", () => {
       .getByLabel(/作品ページの URL/)
       .fill(`${WEB_ORIGIN}/@${SEED_AUTHOR}/${SEED_SKETCH}`);
     await pickDialog.getByRole("button", { name: "置く" }).click();
-    await expect(first.locator(".mark-pick")).toBeVisible();
+    await expect(first.locator("[data-pick-mark]")).toBeVisible();
 
     const visitor = await browser.newContext({
       baseURL: WEB_ORIGIN,

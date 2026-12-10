@@ -43,3 +43,34 @@ button.chip:hover {
   background: var(--accent);
   color: var(--on-accent);
 }
+
+/*
+ * 札として置くチップ (押せない印)。意味ごとに ADR 0064 決定 3 の塗り分けに従う (#397)。
+ *
+ * - `.chip-role` … 立場 (あなたは主催・主催のピック・作成者)。墨の反転
+ * - `.chip-scope` … 範囲 (主催とメンバーだけ・限定公開) と過ぎた状態 (締切後)。1.5px の墨の枠
+ * - `.chip-now` … いまの状態 (受付中)。ティールの塗り
+ * - `.chip-small` … カードの下の行のように詰める所
+ */
+.chip-role {
+  border-color: var(--fg);
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.chip-scope {
+  border: var(--stroke) solid var(--fg);
+}
+
+.chip-now {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.chip-small {
+  min-height: 0;
+  padding: 0 var(--unit);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
