@@ -171,7 +171,6 @@ const presencePingMs = presenceTiming(
     type ResolvedColorScheme,
   } from "../lib/color-scheme";
   import {
-    appendColorSchemeItems,
     currentColorScheme,
     watchSystemColorScheme,
   } from "../scripts/ui/color-scheme";
@@ -1653,14 +1652,8 @@ const presencePingMs = presenceTiming(
     // スケッチのメニューではなくアカウントメニューに残る (#307)。
     accountPanel?.addItem(settingsPanel.menuItem);
 
-    // 明暗 (#482 / ADR 0070)。サイトのヘッダーと同じ 3 択。エディタの帯には常に出すもの
-    // しか置かないので、ここも「自分の見え方」としてアカウントメニューに入れる。
-    const schemeGroup = document.createElement("div");
-    schemeGroup.className = "menu-group";
-    schemeGroup.setAttribute("role", "group");
-    schemeGroup.setAttribute("aria-label", "明暗");
-    appendColorSchemeItems(schemeGroup);
-    accountPanel?.addItem(schemeGroup);
+    // 明暗 (#482 / ADR 0070) の 3 択は設定パネルの「テーマ」群にある (#507)。ここでは
+    // 端末に従っている間の端末の明暗の変化を見張り、Monaco のテーマを当て直させるだけ。
     watchSystemColorScheme();
 
     // エディタの外 (ボタンやファイル選択) にフォーカスがあるときの ⌘/Ctrl+Enter。
