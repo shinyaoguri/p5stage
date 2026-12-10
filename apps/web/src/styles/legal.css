@@ -71,7 +71,7 @@
 
 .legal code {
   padding: 0.05em 0.3em;
-  border-radius: 4px;
+  border-radius: 0;
   background: color-mix(in srgb, var(--muted) 12%, var(--bg));
   font-family: var(--code-font-family);
   font-size: 0.875em;
@@ -81,7 +81,7 @@
 .legal-callout {
   padding: 1rem 1.25rem;
   border-left: 3px solid var(--accent);
-  border-radius: 0 8px 8px 0;
+  border-radius: 0;
   background: color-mix(in srgb, var(--muted) 8%, var(--bg));
 }
 
@@ -92,7 +92,7 @@
 /* 人が決めて埋める空欄。埋め忘れが目で見つけられるよう、本文と違う見た目にする。 */
 .legal-blank {
   padding: 0 0.25em;
-  border-radius: 4px;
+  border-radius: 0;
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   font-weight: 600;
 }
@@ -136,7 +136,7 @@
 .legal-actions button {
   padding: 0.6rem 1.5rem;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--accent);
   color: var(--on-accent);
   font: inherit;

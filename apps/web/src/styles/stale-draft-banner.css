@@ -14,7 +14,7 @@
   max-width: 40rem;
   padding: 0.5rem 0.75rem;
   border: 1px solid color-mix(in srgb, var(--info) 60%, transparent);
-  border-radius: 6px;
+  border-radius: 0;
   background: color-mix(in srgb, var(--bg) 85%, transparent);
   color: var(--info);
   font-family: var(--ui-font-family);
@@ -39,7 +39,7 @@
 .stale-draft-banner-action {
   padding: 0.25rem 0.75rem;
   border: 1px solid var(--info);
-  border-radius: 4px;
+  border-radius: 0;
   background: transparent;
   color: var(--info);
   font: inherit;

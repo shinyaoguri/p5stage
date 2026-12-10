@@ -2,8 +2,8 @@
  * stylelint は ADR 0064 の線 (色は変数だけ・角は 0・影は inset と暗い面の発光だけ) を縛るためだけに置く (#435)。
  * 書式は Prettier の担当なので、書式のルールは入れない。
  *
- * - 既存の違反は「移行待ちの一覧」(`stylelint-suppressions.json`) に入っている。直したら
- *   `npm run lint:css -- --suppress` で一覧から外す (外し忘れは `check:style-suppressions` が落とす)
+ * - 移行待ちの一覧 (`stylelint-suppressions.json`) は #577 で空になった。新しい違反は一覧に足さず直す
+ *   (一覧は減る一方で、`check:style-suppressions` がいまの違反と一致するかを見る)
  * - 意図した例外は `/* stylelint-disable-next-line <ルール> -- 理由 *\/` で残す。理由の無い無効化は落ちる
  */
 
