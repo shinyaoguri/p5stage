@@ -18,6 +18,7 @@ import { isStudioId, isInviteToken } from "../../../../lib/studios/id";
 import { studioPath } from "../../../../lib/studios/paths";
 import {
   getInviteTarget,
+  isRemovedFrom,
   getMembershipRole,
 } from "../../../../lib/studios/store";
 import { currentSession } from "../../../../lib/session/context";
@@ -60,6 +61,9 @@ if (role !== null) {
 
 const studio = target.studio;
 const archived = studio.archivedAt !== null;
+// 主催に外された人は招待 URL から戻れない (#364 の決定 4)。参加の API も断る。
+const removed =
+  session !== null && (await isRemovedFrom(env.DB, id, session.user.id));
 ---
 
 <SiteLayout title={`${studio.title} に参加 | p5stage`} noindex={true}>
@@ -70,7 +74,12 @@ const archived = studio.archivedAt !== null;
       <span>主催: {target.ownerLogin}</span>
     </p>
 
-    {archived ? (
+    {removed ? (
+      <p class="join-note" id="join-removed">
+        あなたはこのスタジオの主催に外されているため、招待 URL
+        からは参加できません。戻るには主催に連絡してください。
+      </p>
+    ) : archived ? (
       <p class="join-note" id="join-archived">
         このスタジオは受付を閉じているため、新しく参加できません。
       </p>

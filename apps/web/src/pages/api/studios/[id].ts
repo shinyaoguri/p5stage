@@ -10,6 +10,8 @@
  *
  * 主催でなければ「無い」と同じ 404 を返す。区別すると、非所属者がスタジオの存在を
  * ID から確かめられてしまう (ADR 0035 の決定 3)。
+ *
+ * `DELETE` はスタジオを削除する (#364 / ADR 0072)。作成者だけで、ほかは同じ 404。
  */
 
 import { env } from "cloudflare:workers";
@@ -24,6 +26,7 @@ import {
   parseStudioInput,
 } from "../../../lib/studios/input";
 import {
+  deleteStudio,
   regenerateInviteToken,
   setStudioArchived,
   updateStudio,
@@ -163,6 +166,31 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
   return Response.json(
     inviteToken === null ? { updated: true } : { updated: true, inviteToken },
     // 鍵は主催にだけ返す値。共有キャッシュに載せない。
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
+};
+
+export const DELETE: APIRoute = async ({ request, url, params }) => {
+  const foreign = rejectForeignOrigin(request, url);
+  if (foreign !== null) return foreign;
+
+  const auth = await requireSession(request, Date.now());
+  if ("response" in auth) return auth.response;
+
+  const id = params.id ?? "";
+  if (!isStudioId(id)) return notFound();
+
+  // 作成者かどうかは SQL の条件で確かめる (`deleteStudio` — `canDeleteStudio` と同じ規則)。
+  const deleted = await deleteStudio(
+    env.DB,
+    id,
+    auth.session.user.id,
+    Date.now()
+  );
+  if (!deleted) return notFound();
+
+  return Response.json(
+    { deleted: true },
     { headers: { "Cache-Control": "private, no-store" } }
   );
 };

@@ -925,3 +925,114 @@ export function startHostButtons(root: HTMLElement, studioId: string): void {
     });
   });
 }
+
+// --- 削除と、メンバーを外す (#364 / ADR 0072) ------------------------------------
+
+/** メンバーを外す前の確認。外した後に何が起き、何が残るかを言う。 */
+export function removeMemberConfirm(
+  login: string
+): Omit<ConfirmOptions, "run"> {
+  return {
+    title: `${login} さんをスタジオから外しますか`,
+    body: [],
+    points: [
+      "名簿から外れ、作品を出すこともできなくなります",
+      "招待 URL から参加し直すことはできません。戻すときは、この設定の「外した人」から戻します",
+      "これまでに出した作品はコレクションに残ります。下げるときは作品ごとに外してください",
+    ],
+    confirmLabel: "外す",
+    danger: true,
+  };
+}
+
+/**
+ * 設定の「メンバー」欄 (#364)。メンバーの行の「外す」(`[data-member-remove]`) と、外した人の
+ * 行の「戻す」(`[data-member-restore]`)。どちらも済んだらページを描き直す。戻すのは外した
+ * ことを元に戻す操作なので確かめない。
+ */
+export function startMemberRemoval(root: HTMLElement, studioId: string): void {
+  const base = `/api/studios/${encodeURIComponent(studioId)}`;
+  root.addEventListener("click", (event) => {
+    const target = event.target as Element | null;
+    const remove = target?.closest<HTMLButtonElement>(
+      "button[data-member-remove]"
+    );
+    if (remove) {
+      const { userId, login } = remove.dataset;
+      if (userId === undefined) return;
+      void askConfirm({
+        ...removeMemberConfirm(login ?? ""),
+        run: async () => {
+          const result = await sendJson(
+            `${base}/members/${encodeURIComponent(userId)}`,
+            "DELETE"
+          );
+          if (!result.ok) return result.message;
+          location.reload();
+          return null;
+        },
+      });
+      return;
+    }
+
+    const restore = target?.closest<HTMLButtonElement>(
+      "button[data-member-restore]"
+    );
+    if (!restore) return;
+    const { userId } = restore.dataset;
+    if (userId === undefined) return;
+    void whileBusy(restore, async () => {
+      const result = await sendJson(
+        `${base}/removals/${encodeURIComponent(userId)}`,
+        "DELETE"
+      );
+      if (!result.ok) {
+        setStatus(root, result.message, "error");
+        return;
+      }
+      location.reload();
+    });
+  });
+}
+
+/** スタジオを削除する前の確認。見えなくなるものと、残るものを両方言う。 */
+export function deleteStudioConfirm(
+  title: string
+): Omit<ConfirmOptions, "run"> {
+  return {
+    title: `「${title}」を削除しますか`,
+    body: [],
+    points: [
+      "スタジオのページ・コレクション・招待 URL は、主催にもメンバーにも見えなくなります",
+      "出された作品は作者のもので、作品ページや作者の一覧には今までどおり残ります",
+      "削除した後に、この画面から戻すことはできません",
+    ],
+    confirmLabel: "削除する",
+    danger: true,
+  };
+}
+
+/** 設定の「スタジオを削除」(#364)。作成者にだけ出る。消せたらスタジオの一覧へ移る。 */
+export function startDeleteStudio(
+  root: HTMLElement,
+  studioId: string,
+  title: string,
+  afterPath: string
+): void {
+  const button = root.querySelector("button[data-studio-delete]");
+  if (!(button instanceof HTMLButtonElement)) return;
+  button.addEventListener("click", () => {
+    void askConfirm({
+      ...deleteStudioConfirm(title),
+      run: async () => {
+        const result = await sendJson(
+          `/api/studios/${encodeURIComponent(studioId)}`,
+          "DELETE"
+        );
+        if (!result.ok) return result.message;
+        location.assign(afterPath);
+        return null;
+      },
+    });
+  });
+}

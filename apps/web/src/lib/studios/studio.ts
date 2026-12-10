@@ -83,6 +83,14 @@ export interface StudioMember {
   readonly joinedAt: number;
 }
 
+/** 主催が名簿から外した人 (#364)。外した主催の設定ページにだけ並べる。 */
+export interface RemovedMember {
+  readonly userId: number;
+  readonly login: string;
+  readonly avatarUrl: string | null;
+  readonly removedAt: number;
+}
+
 export interface StudioCollection {
   readonly id: string;
   readonly studioId: string;

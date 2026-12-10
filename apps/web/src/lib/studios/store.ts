@@ -45,6 +45,7 @@ import type {
   StudioRole,
   StudioVisibility,
   JoinPolicy,
+  RemovedMember,
 } from "./studio";
 
 interface StudioRow {
@@ -102,10 +103,22 @@ const COLLECTION_COLUMNS =
 /**
  * 「? の利用者が ? のスタジオの主催である」。bind は (studioId, userId) の順。
  * 主催だけの更新系はどれもこれを WHERE に入れる。
+ *
+ * 削除したスタジオ (#364) の主催は主催でない — ここで落とすので、主催だけの書き込みは
+ * 削除したスタジオに何も書けない。
  */
 const IS_HOST = `EXISTS (
   SELECT 1 FROM studio_members hm
+    JOIN studios hs ON hs.id = hm.studio_id AND hs.deleted_at IS NULL
    WHERE hm.studio_id = ? AND hm.user_id = ? AND hm.role = 'host')`;
+
+/**
+ * 「? の利用者を ? のスタジオから外した記録が無い」。bind は (userId, studioId) の順で、
+ * 外側の行の `studios` の id を相関に使う。参加の INSERT に置き、外した人を断る (#364)。
+ */
+const NOT_REMOVED = `NOT EXISTS (
+  SELECT 1 FROM studio_removed_members rm
+   WHERE rm.user_id = ? AND rm.studio_id = studios.id)`;
 
 function toStudio(row: StudioRow): Studio {
   return {
@@ -317,7 +330,9 @@ export async function getMembershipRole(
   if (userId === null) return null;
   const row = await db
     .prepare(
-      `SELECT role FROM studio_members WHERE studio_id = ? AND user_id = ?`
+      `SELECT m.role FROM studio_members m
+         JOIN studios st ON st.id = m.studio_id
+        WHERE m.studio_id = ? AND m.user_id = ? AND st.deleted_at IS NULL`
     )
     .bind(studioId, userId)
     .first<{ role: string }>();
@@ -348,7 +363,7 @@ export async function getInviteTarget(
       `SELECT ${STUDIO_COLUMNS}, u.login AS owner_login
          FROM studios st
          JOIN users u ON u.id = st.owner_id
-        WHERE st.id = ? AND st.invite_token = ?`
+        WHERE st.id = ? AND st.invite_token = ? AND st.deleted_at IS NULL`
     )
     .bind(studioId, inviteToken)
     .first<StudioRow & { owner_login: string }>();
@@ -378,14 +393,16 @@ export async function joinByInviteToken(
         `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
            SELECT id, ?, 'member', ? FROM studios
             WHERE id = ? AND invite_token = ? AND archived_at IS NULL
+              AND deleted_at IS NULL AND ${NOT_REMOVED}
          ON CONFLICT (studio_id, user_id) DO NOTHING`
       )
-      .bind(userId, now, studioId, inviteToken),
+      .bind(userId, now, studioId, inviteToken, userId),
     db
       .prepare(
         `SELECT m.role FROM studio_members m
            JOIN studios st ON st.id = m.studio_id
-          WHERE st.id = ? AND st.invite_token = ? AND m.user_id = ?`
+          WHERE st.id = ? AND st.invite_token = ? AND m.user_id = ?
+            AND st.deleted_at IS NULL`
       )
       .bind(studioId, inviteToken, userId),
   ]);
@@ -414,13 +431,15 @@ export async function joinOpenStudio(
         `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
            SELECT id, ?, 'member', ? FROM studios
             WHERE id = ? AND visibility = 'unlisted' AND join_policy = 'open'
-              AND archived_at IS NULL
+              AND archived_at IS NULL AND deleted_at IS NULL AND ${NOT_REMOVED}
          ON CONFLICT (studio_id, user_id) DO NOTHING`
       )
-      .bind(userId, now, studioId),
+      .bind(userId, now, studioId, userId),
     db
       .prepare(
-        `SELECT role FROM studio_members WHERE studio_id = ? AND user_id = ?`
+        `SELECT m.role FROM studio_members m
+           JOIN studios st ON st.id = m.studio_id
+          WHERE m.studio_id = ? AND m.user_id = ? AND st.deleted_at IS NULL`
       )
       .bind(studioId, userId),
   ]);
@@ -537,7 +556,8 @@ export async function changeHostRole(
   change: HostChange
 ): Promise<boolean> {
   const isOwner = `EXISTS (
-    SELECT 1 FROM studios o WHERE o.id = ? AND o.owner_id = ?)`;
+    SELECT 1 FROM studios o
+     WHERE o.id = ? AND o.owner_id = ? AND o.deleted_at IS NULL)`;
   const statement =
     change === "promote"
       ? db
@@ -551,6 +571,9 @@ export async function changeHostRole(
           .prepare(
             `UPDATE studio_members SET role = 'member'
               WHERE studio_id = ? AND user_id = ? AND role = 'host'
+                AND EXISTS (
+                  SELECT 1 FROM studios d WHERE d.id = studio_members.studio_id
+                     AND d.deleted_at IS NULL)
                 AND NOT EXISTS (
                   SELECT 1 FROM studios t WHERE t.id = ? AND t.owner_id = ?)
                 AND (? = ? OR ${isOwner})`
@@ -599,7 +622,7 @@ export async function listStudiosForUser(
       `SELECT ${STUDIO_COLUMNS}, m.role AS role
          FROM studio_members m
          JOIN studios st ON st.id = m.studio_id
-        WHERE m.user_id = ?
+        WHERE m.user_id = ? AND st.deleted_at IS NULL
         ORDER BY m.joined_at DESC, st.id DESC`
     )
     .bind(userId)
@@ -641,7 +664,7 @@ export async function listSubmitTargets(
          JOIN studios st ON st.id = m.studio_id
          JOIN studio_collections c ON c.studio_id = st.id
          LEFT JOIN studio_entries e ON e.collection_id = c.id AND e.sketch_id = ?
-        WHERE m.user_id = ? AND st.archived_at IS NULL
+        WHERE m.user_id = ? AND st.archived_at IS NULL AND st.deleted_at IS NULL
           AND (c.draft = 0 OR m.role = 'host')
         ORDER BY m.joined_at DESC, st.id DESC, c.position, c.id
         LIMIT ?`
@@ -689,6 +712,164 @@ export async function listSubmitTargets(
             addedAt: row.added_at,
           },
   }));
+}
+
+// --- 削除と、メンバーを外す (#364 / ADR 0072) ----------------------------------
+
+/**
+ * スタジオを削除する (論理削除)。作成者でなければ何も起きず false。
+ *
+ * 行は消さず `deleted_at` を入れる。以後、このモジュールの読み書きはどれも削除した
+ * スタジオを「無い」と同じに扱う (`IS_HOST` と各文の `deleted_at IS NULL`)。コレクションと
+ * 出された作品の記録は残し、スタジオと一緒に読めなくなる。規則は `access.ts` の
+ * `canDeleteStudio` と同じ。
+ */
+export async function deleteStudio(
+  db: D1Database,
+  studioId: string,
+  actorId: number,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studios SET deleted_at = ?, updated_at = ?
+        WHERE id = ? AND owner_id = ? AND deleted_at IS NULL AND ${IS_HOST}`
+    )
+    .bind(now, now, studioId, actorId, studioId, actorId)
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/**
+ * メンバーを名簿から外す。外せたら true、外せなければ (理由を問わず) false。
+ *
+ * 規則は `access.ts` の `canRemoveMember` と同じ: 外すのは主催、対象はメンバー (共同主催は
+ * 先に主催から外す)、作成者と自分自身は外せない。外した記録を残してから所属の行を消す。
+ * 2 文を 1 度の `batch()` (トランザクション) にまとめ、消す文は記録が入ったときだけ効く
+ * ようにする — 記録の無いまま所属だけが消えると、招待 URL からそのまま戻れてしまう。
+ *
+ * 出した作品 (`studio_entries`) には触らない (#364 の決定 3)。
+ */
+export async function removeMember(
+  db: D1Database,
+  studioId: string,
+  actorId: number,
+  targetUserId: number,
+  now: number
+): Promise<boolean> {
+  const [, removed] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO studio_removed_members (studio_id, user_id, removed_by, removed_at)
+           SELECT m.studio_id, m.user_id, ?, ? FROM studio_members m
+            WHERE m.studio_id = ? AND m.user_id = ? AND m.role = 'member'
+              AND m.user_id <> ?
+              AND NOT EXISTS (
+                SELECT 1 FROM studios o WHERE o.id = m.studio_id AND o.owner_id = m.user_id)
+              AND ${IS_HOST}
+         ON CONFLICT (studio_id, user_id) DO NOTHING`
+      )
+      .bind(actorId, now, studioId, targetUserId, actorId, studioId, actorId),
+    db
+      .prepare(
+        `DELETE FROM studio_members
+          WHERE studio_id = ? AND user_id = ? AND role = 'member'
+            AND EXISTS (
+              SELECT 1 FROM studio_removed_members rm
+               WHERE rm.studio_id = studio_members.studio_id
+                 AND rm.user_id = studio_members.user_id)`
+      )
+      .bind(studioId, targetUserId),
+  ]);
+
+  return (removed?.meta.changes ?? 0) > 0;
+}
+
+/**
+ * 外した人をメンバーに戻す。戻せたら true、主催でない・外した記録が無ければ false。
+ *
+ * 所属の行を足してから外した記録を消す (`removeMember` の逆順)。参加した時刻は戻した時刻に
+ * なる (外したときに所属の行ごと消しているため)。
+ */
+export async function restoreMember(
+  db: D1Database,
+  studioId: string,
+  actorId: number,
+  targetUserId: number,
+  now: number
+): Promise<boolean> {
+  const [, restored] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
+           SELECT rm.studio_id, rm.user_id, 'member', ? FROM studio_removed_members rm
+            WHERE rm.studio_id = ? AND rm.user_id = ? AND ${IS_HOST}
+         ON CONFLICT (studio_id, user_id) DO NOTHING`
+      )
+      .bind(now, studioId, targetUserId, studioId, actorId),
+    db
+      .prepare(
+        `DELETE FROM studio_removed_members
+          WHERE studio_id = ? AND user_id = ?
+            AND EXISTS (
+              SELECT 1 FROM studio_members m
+               WHERE m.studio_id = studio_removed_members.studio_id
+                 AND m.user_id = studio_removed_members.user_id)`
+      )
+      .bind(studioId, targetUserId),
+  ]);
+
+  return (restored?.meta.changes ?? 0) > 0;
+}
+
+/** 外した人を、外した新しい順に。主催でなければ空。 */
+export async function listRemovedMembers(
+  db: D1Database,
+  studioId: string,
+  actorId: number
+): Promise<RemovedMember[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT rm.user_id, u.login, u.avatar_url, rm.removed_at
+         FROM studio_removed_members rm
+         JOIN users u ON u.id = rm.user_id
+        WHERE rm.studio_id = ? AND ${IS_HOST}
+        ORDER BY rm.removed_at DESC, rm.user_id`
+    )
+    .bind(studioId, studioId, actorId)
+    .all<{
+      user_id: number;
+      login: string;
+      avatar_url: string | null;
+      removed_at: number;
+    }>();
+
+  return results.map((row) => ({
+    userId: row.user_id,
+    login: row.login,
+    avatarUrl: row.avatar_url,
+    removedAt: row.removed_at,
+  }));
+}
+
+/**
+ * ? の利用者が ? のスタジオから外されているか。招待ページが「参加する」の代わりに
+ * 主催へ連絡するよう伝えるために使う (参加そのものは INSERT の条件が断る)。
+ */
+export async function isRemovedFrom(
+  db: D1Database,
+  studioId: string,
+  userId: number
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS removed FROM studio_removed_members
+        WHERE studio_id = ? AND user_id = ?`
+    )
+    .bind(studioId, userId)
+    .first<{ removed: number }>();
+  return row !== null;
 }
 
 // --- コレクション -----------------------------------------------------------
@@ -840,6 +1021,7 @@ export async function deleteCollection(
 ): Promise<boolean> {
   const ownedCollection = `SELECT c.id FROM studio_collections c
       JOIN studio_members hm ON hm.studio_id = c.studio_id
+      JOIN studios hs ON hs.id = c.studio_id AND hs.deleted_at IS NULL
      WHERE c.id = ? AND c.studio_id = ? AND hm.user_id = ? AND hm.role = 'host'`;
 
   const results = await db.batch([
@@ -883,7 +1065,7 @@ export async function getEntryContext(
          FROM studio_collections c
          JOIN studios st ON st.id = c.studio_id
          JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
-        WHERE c.id = ?`
+        WHERE c.id = ? AND st.deleted_at IS NULL`
     )
     .bind(userId, collectionId)
     .first<{
@@ -948,7 +1130,7 @@ export async function upsertEntry(
          FROM studio_collections c
          JOIN studios st ON st.id = c.studio_id
          JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
-        WHERE c.id = ? AND st.archived_at IS NULL
+        WHERE c.id = ? AND st.archived_at IS NULL AND st.deleted_at IS NULL
           AND (c.draft = 0 OR m.role = 'host')
        ON CONFLICT (collection_id, sketch_id) DO UPDATE
           SET added_by = excluded.added_by,
@@ -994,7 +1176,7 @@ export async function deleteEntry(
               JOIN studios st ON st.id = c.studio_id
               JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
              WHERE c.id = studio_entries.collection_id
-               AND st.archived_at IS NULL
+               AND st.archived_at IS NULL AND st.deleted_at IS NULL
                AND (m.role = 'host' OR studio_entries.added_by = ?))`
     )
     .bind(collectionId, sketchId, actorId, actorId)
@@ -1038,6 +1220,11 @@ export interface StudioPage {
   readonly studio: Studio;
   /** 見ている人の立場。所属していない (未ログインも) なら null — unlisted のときだけ返る。 */
   readonly role: StudioRole | null;
+  /**
+   * 見ている人が主催に外された人か (#364)。外された人は参加し直せないので、「参加する」の
+   * 代わりに主催へ連絡するよう伝える。
+   */
+  readonly removed: boolean;
   /** 招待 URL の鍵。主催にだけ返し、それ以外には null。 */
   readonly inviteToken: string | null;
   /**
@@ -1068,13 +1255,18 @@ export async function loadStudioPage(
   // 未ログインは user_id に当たらない値で引く (所属の行が無い = 非所属者)。
   const head = await db
     .prepare(
-      `SELECT ${STUDIO_COLUMNS}, st.invite_token, m.role AS role
+      `SELECT ${STUDIO_COLUMNS}, st.invite_token, m.role AS role,
+              rm.user_id IS NOT NULL AS removed
          FROM studios st
          LEFT JOIN studio_members m ON m.studio_id = st.id AND m.user_id = ?
-        WHERE st.id = ?`
+         LEFT JOIN studio_removed_members rm
+           ON rm.studio_id = st.id AND rm.user_id = ?
+        WHERE st.id = ? AND st.deleted_at IS NULL`
     )
-    .bind(viewerId, studioId)
-    .first<StudioRow & { invite_token: string; role: string | null }>();
+    .bind(viewerId, viewerId, studioId)
+    .first<
+      StudioRow & { invite_token: string; role: string | null; removed: number }
+    >();
 
   if (head === null) return null;
   const role = head.role as StudioRole | null;
@@ -1209,6 +1401,7 @@ export async function loadStudioPage(
   return {
     studio,
     role,
+    removed: head.removed === 1,
     inviteToken: role === "host" ? head.invite_token : null,
     members:
       role === null

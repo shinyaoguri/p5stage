@@ -4,7 +4,7 @@
  *
  * スタジオ全体の管理 — 招待 URL (コピーと作り直し)・見える範囲と参加の仕方
  * (#283 / ADR 0043 の決定 6・7)・スタジオの情報と既定のライセンス (#291)・受付 (#272)・
- * 次の回のための複製 (#272) — を、作品を見るスタジオページから分けて置く。
+ * 次の回のための複製 (#272)・メンバーを外す / 戻す (#364)・スタジオの削除 (#364、作成者だけ) — を、作品を見るスタジオページから分けて置く。
  * スタジオページを誰が見てもほぼ同じ「作品を見る場所」にし、主催がメンバーからの
  * 見え方をそのまま確かめられるようにするため (タブにせず URL を分けた理由)。
  *
@@ -19,7 +19,13 @@ import { env } from "cloudflare:workers";
 
 import MarkdownHint from "../../../components/MarkdownHint.astro";
 import SiteLayout from "../../../layouts/SiteLayout.astro";
-import { canManageStudio } from "../../../lib/studios/access";
+import {
+  canDeleteStudio,
+  canManageStudio,
+  canRemoveMember,
+  canRestoreMember,
+  type StudioPerson,
+} from "../../../lib/studios/access";
 import { WEEK_MS, duplicateOffset } from "../../../lib/studios/duplicate";
 import { isStudioId } from "../../../lib/studios/id";
 import {
@@ -32,7 +38,8 @@ import {
   studioPath,
 } from "../../../lib/studios/paths";
 import { LICENSES, licenseOptionLabel } from "../../../lib/sketches/license";
-import { loadStudioPage } from "../../../lib/studios/store";
+import { listRemovedMembers, loadStudioPage } from "../../../lib/studios/store";
+import { userPath } from "../../../lib/sketches/content";
 import { currentSession } from "../../../lib/session/context";
 import "../../../styles/markdown.css";
 import "../../../styles/studio-forms.css";
@@ -65,6 +72,27 @@ const inviteUrl =
     ? null
     : new URL(studioJoinPath(studio.id, page.inviteToken), Astro.url.origin)
         .href;
+
+/** 見ている主催の、スタジオでの立場。外す・戻す・削除のボタンを出すかの判定に使う。 */
+const viewer: StudioPerson = {
+  userId: session.user.id,
+  role: page.role,
+  isOwner: session.user.id === studio.ownerId,
+};
+/** 「メンバー」欄に並べる人 (主催は除く)。外せるかは `canRemoveMember` が決める。 */
+const members = page.members
+  .filter((member) => member.role === "member")
+  .map((member) => ({
+    ...member,
+    removable: canRemoveMember(viewer, {
+      userId: member.userId,
+      role: member.role,
+      isOwner: member.userId === studio.ownerId,
+    }),
+  }));
+const removed = await listRemovedMembers(env.DB, studio.id, session.user.id);
+const restorable = canRestoreMember(viewer);
+const deletable = canDeleteStudio(viewer);
 
 /**
  * 次の回のための複製で、締切を何週あとへずらすか (#272)。このスタジオを作ってからの
@@ -115,6 +143,87 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
         <p class="studio-status" data-form-status role="status"></p>
       </section>
     )}
+
+    <section
+      class="studio-panel"
+      id="studio-member-removal"
+      data-member-removal
+    >
+      <h2>メンバー</h2>
+      <p class="note">
+        外した人は名簿から外れ、招待 URL
+        からは参加し直せません。出した作品はコレクションに残ります。共同主催を外すときは、先にスタジオのページの名簿で主催から外してください。
+      </p>
+      {members.length === 0 ? (
+        <p class="note" data-members-empty>
+          まだメンバーはいません。
+        </p>
+      ) : (
+        <ul class="person-list" data-members>
+          {members.map((member) => (
+            <li data-member={member.login}>
+              <a href={userPath(member.login)}>
+                {member.avatarUrl !== null && (
+                  <img
+                    src={member.avatarUrl}
+                    alt=""
+                    width="24"
+                    height="24"
+                    loading="lazy"
+                  />
+                )}
+                {member.login}
+              </a>
+              {member.removable && (
+                <button
+                  class="button button-danger"
+                  type="button"
+                  data-member-remove
+                  data-user-id={member.userId}
+                  data-login={member.login}
+                >
+                  外す
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {removed.length > 0 && (
+        <>
+          <h3>外した人</h3>
+          <ul class="person-list" data-removed-members>
+            {removed.map((person) => (
+              <li data-removed-member={person.login}>
+                <a href={userPath(person.login)}>
+                  {person.avatarUrl !== null && (
+                    <img
+                      src={person.avatarUrl}
+                      alt=""
+                      width="24"
+                      height="24"
+                      loading="lazy"
+                    />
+                  )}
+                  {person.login}
+                </a>
+                {restorable && (
+                  <button
+                    class="button"
+                    type="button"
+                    data-member-restore
+                    data-user-id={person.userId}
+                  >
+                    戻す
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p class="studio-status" data-form-status role="status"></p>
+    </section>
 
     <section class="studio-panel" id="studio-access">
       <h2>見える範囲と参加の仕方</h2>
@@ -319,6 +428,26 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
         </div>
       </form>
     </section>
+
+    {deletable && (
+      <section
+        class="studio-panel"
+        id="studio-delete"
+        data-studio-delete-panel
+        data-studio-title={studio.title}
+      >
+        <h2>スタジオを削除</h2>
+        <p class="note">
+          スタジオのページ・コレクション・招待 URL
+          が、主催にもメンバーにも見えなくなります。出された作品は作者のもので、作品ページや作者の一覧には残ります。削除できるのは作成者だけです。
+        </p>
+        <div class="studio-actions">
+          <button class="button button-danger" type="button" data-studio-delete>
+            このスタジオを削除
+          </button>
+        </div>
+      </section>
+    )}
   </main>
 </SiteLayout>
 
@@ -326,10 +455,13 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
   import {
     startAccessForm,
     startArchiveToggle,
+    startDeleteStudio,
     startDuplicateForm,
     startEditStudioForm,
     startInvitePanel,
+    startMemberRemoval,
   } from "../../../scripts/studios/studio-forms";
+  import { STUDIOS_PATH } from "../../../lib/studios/paths";
 
   const studioId =
     document.querySelector<HTMLElement>("main[data-studio-id]")?.dataset
@@ -344,6 +476,23 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
 
     const reception = document.querySelector<HTMLElement>("[data-reception]");
     if (reception) startArchiveToggle(reception, studioId);
+
+    const removal = document.querySelector<HTMLElement>(
+      "[data-member-removal]"
+    );
+    if (removal) startMemberRemoval(removal, studioId);
+
+    const deletion = document.querySelector<HTMLElement>(
+      "[data-studio-delete-panel]"
+    );
+    if (deletion) {
+      startDeleteStudio(
+        deletion,
+        studioId,
+        deletion.dataset.studioTitle ?? "",
+        STUDIOS_PATH
+      );
+    }
 
     const duplicate = document.querySelector<HTMLFormElement>(
       "#studio-duplicate-form"
@@ -421,6 +570,46 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
     min-width: 0;
     font-family: var(--code-font-family);
     font-size: 0.8125rem;
+  }
+
+  h3 {
+    margin: 1rem 0 0.5rem;
+    font-size: 0.875rem;
+  }
+
+  .person-list {
+    display: grid;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .person-list li {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .person-list a {
+    display: inline-flex;
+    gap: 0.5rem;
+    align-items: center;
+    min-width: 0;
+    color: inherit;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+  }
+
+  .person-list a:hover {
+    color: var(--accent);
+  }
+
+  /* アバターも四角 (ADR 0064 決定 4) */
+  .person-list img {
+    border-radius: 0;
+    background: var(--surface);
   }
 
   #studio-invite .studio-status {

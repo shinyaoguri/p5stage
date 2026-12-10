@@ -234,7 +234,11 @@ const memberGroups = [
 
     {role === null && (
       <section class="studio-panel" id="studio-join" data-join>
-        {joinable ? (
+        {page.removed ? (
+          <p class="note" id="studio-join-removed">
+            あなたはこのスタジオの主催に外されているため、参加し直せません。戻るには主催に連絡してください。
+          </p>
+        ) : joinable ? (
           session === null ? (
             <Fragment>
               <p class="note">
