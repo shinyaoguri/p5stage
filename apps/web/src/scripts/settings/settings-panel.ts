@@ -28,6 +28,7 @@
  * 開くボタンの作りは AssetsPanel と同じ (scripts/assets/assets-panel.ts の `menuItem`)。
  */
 
+import "../../styles/drawer.css";
 import "../../styles/settings-panel.css";
 import {
   SETTING_DEFS,
@@ -42,6 +43,7 @@ import { DEFAULT_SETTINGS, withSetting } from "./settings";
 import { createColorSchemeSelect } from "../ui/color-scheme";
 import { focusMenuOpener, makeMenuItem, setMenuItemLabel } from "../ui/menu";
 import { exclusiveDrawer } from "../ui/drawer-exclusive";
+import { createDrawerHead } from "../ui/drawer-head";
 
 export interface SettingsPanelOptions {
   /** 設定が変わった (即時反映と保存の受け口)。 */
@@ -86,7 +88,7 @@ export class SettingsPanel {
     });
 
     this.#body = document.createElement("div");
-    this.#body.className = "settings-panel-body";
+    this.#body.className = "drawer settings-panel-body";
     this.#body.id = "settings-panel-body";
     this.#body.setAttribute("role", "group");
     this.#body.setAttribute("aria-label", "エディタ設定");
@@ -202,25 +204,12 @@ export class SettingsPanel {
    * ボタンを置く**。
    */
   #createHeader(): HTMLElement {
-    const header = document.createElement("div");
-    header.className = "settings-panel-header";
-
-    const title = document.createElement("h2");
-    title.className = "settings-panel-title";
-    title.textContent = "設定";
-
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "settings-panel-close";
-    // 記号 (×) は読み上げから外し、名前は title と aria-label が持つ
-    // (アイコンボタンの作法は ui/toolbar-button.ts と同じ)。
-    close.innerHTML = `<span aria-hidden="true">×</span>`;
-    close.title = "設定を閉じる";
-    close.setAttribute("aria-label", "設定を閉じる");
-    close.addEventListener("click", () => this.close());
-
-    header.replaceChildren(title, close);
-    return header;
+    return createDrawerHead({
+      name: "settings-panel",
+      title: "設定",
+      closeLabel: "設定を閉じる",
+      onClose: () => this.close(),
+    });
   }
 
   /**

@@ -19,6 +19,7 @@
  */
 
 import "../../styles/dialog.css";
+import "../../styles/drawer.css";
 import "../../styles/sketch-drawer.css";
 
 import {

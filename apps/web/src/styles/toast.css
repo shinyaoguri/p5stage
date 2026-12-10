@@ -24,7 +24,7 @@
   gap: 0.5rem;
   /* 狭い画面では画面幅に収める。左右の余白ぶんを引く。 */
   max-width: calc(100% - 2 * max(0.5rem, var(--editor-padding)));
-  transition: right 0.25s ease;
+  transition: right var(--dur-cross) var(--ease-out);
   /*
    * 触れない要素にする。canvastage は URL 付きの知らせにリンクとコピーボタンを
    * 持たせるので `auto` に戻しているが、こちらは読ませるだけ。押せるものが無い要素が
@@ -42,17 +42,12 @@
  * 知らせは数秒で消えるが、避けた先が画面の外では読めないまま消える。
  */
 @media (min-width: 34rem) {
-  :root:has(:is(.settings-panel-body, .assets-panel-body).is-open)
-    #toast-container {
-    right: calc(var(--drawer-width) + max(0.5rem, var(--editor-padding)));
-  }
-
-  /* 「作品について」(ADR 0083) は popover で最前面に出るので、避けないと知らせが下に
-     隠れる。作品ページは `--drawer-width` を根に持たない (ドロワー自身が持つ) ので、
-     同じ値を落とし先に置く。 */
-  :root:has(.sketch-drawer:popover-open) #toast-container {
+  /* 開き方は 2 通り (styles/drawer.css): 設定・アセットは `.is-open`、「作品について」
+     (ADR 0083) は popover で最前面に出る。作品ページは `--editor-padding` を持たないので
+     落とし先を置く。 */
+  :root:has(.drawer:is(.is-open, :popover-open)) #toast-container {
     right: calc(
-      var(--drawer-width, 20rem) + max(0.5rem, var(--editor-padding, 0.5rem))
+      var(--drawer-width) + max(0.5rem, var(--editor-padding, 0.5rem))
     );
   }
 }

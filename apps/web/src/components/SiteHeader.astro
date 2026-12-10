@@ -150,12 +150,13 @@ import LogoMark from "./LogoMark.astro";
     position: sticky;
     z-index: 10;
     top: 0;
-    height: 2.75rem;
+    height: var(--bar-height);
     border-bottom: var(--stroke-rule) solid var(--rule);
     background: var(--bg);
   }
 
-  /* 高さ (下線込み) はエディタの帯 (`--editor-top`) と同じ 2.75rem。どの幅でも 1 段。 */
+  /* 高さ (下線込み) は帯の 1 段 (`--bar-height` — tokens.css)。エディタ・作品ページの帯と
+     同じ。どの幅でも 1 段。 */
   .site-header-inner {
     display: flex;
     gap: 1.5rem;

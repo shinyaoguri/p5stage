@@ -6,119 +6,25 @@
  * ネイティブの `popover` で開く。作品ページは JS が無くても、ログインしていなくても開き、
  * Escape と外側のクリックで閉じる。
  *
- * ドロワーの形はエディタの設定パネル (ADR 0069 決定 5) と同じ: `--surface` の塗りの面を
- * 右から被せ、左端に `--rule` の線、角 0、ぼかし無し。名前と変数はエディタと共通に
- * できる形で持つ (#506)。
+ * ドロワーの形はエディタの設定・アセットと共通の部品 (styles/drawer.css — ADR 0069
+ * 決定 5 / #506)。
  */
 
 /* ---- ドロワー ---- */
 
+/* 外枠・出入り (popover)・見出しの行・閉じるボタンは共通の部品 (styles/drawer.css — #506)。
+   ここは中身の組み方: ドロワー全体をスクロールさせ、見出しの行は上に貼り付く。 */
 .sketch-drawer {
-  --drawer-width: 20rem;
-
-  position: fixed;
-  inset: 0 0 0 auto;
-  width: min(var(--drawer-width), 100%);
-  height: 100%;
-  max-height: none;
-  margin: 0;
-  padding: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: none;
-  border-left: var(--stroke-rule) solid var(--rule);
-  background: var(--surface);
-  color: var(--fg);
   font-size: var(--text-meta);
   line-height: 1.6;
 }
 
-/* 開閉は右から滑らせる。閉じる動きは `display` と top layer を遅らせて見せる。 */
-.sketch-drawer {
-  transform: translateX(100%);
-  transition:
-    transform var(--dur-cross) var(--ease-out),
-    overlay var(--dur-cross) allow-discrete,
-    display var(--dur-cross) allow-discrete;
-}
-
-/* 開いている間は縦に積む。下端の保存 (エディタ) を、中身が短くても下端に置くため。
-   `display` は開いている間だけ書く — 閉じている間の `display: none` (UA) を上書きしない。 */
-.sketch-drawer:popover-open {
-  display: flex;
-  flex-direction: column;
-  transform: none;
-}
-
+/* 開いている間は縦に積む (drawer.css)。下端の保存 (エディタ) を、中身が短くても下端に
+   置くため。中身は縮めずにスクロールさせる。 */
 .sketch-drawer > * {
   flex-shrink: 0;
-}
-
-@starting-style {
-  .sketch-drawer:popover-open {
-    transform: translateX(100%);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sketch-drawer {
-    transition: none;
-  }
-}
-
-/* 作品を暗くしない (作品の色を邪魔しない)。外側のクリックで閉じる受け皿としてだけ持つ。 */
-.sketch-drawer::backdrop {
-  background: transparent;
-}
-
-.sketch-drawer-head {
-  display: flex;
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  gap: var(--unit);
-  justify-content: space-between;
-  align-items: center;
-  height: 2.75rem;
-  padding: 0 var(--unit) 0 calc(var(--unit) * 2);
-  border-bottom: var(--stroke-rule) solid var(--rule);
-  background: var(--surface);
-}
-
-.sketch-drawer-heading {
-  margin: 0;
-  font-size: var(--text-meta);
-  font-weight: 700;
-}
-
-.sketch-drawer-close {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  cursor: pointer;
-}
-
-.sketch-drawer-close:hover,
-.sketch-drawer-close:focus-visible {
-  color: var(--fg);
-}
-
-.sketch-drawer-close:focus-visible {
-  outline: var(--focus-width) solid var(--accent);
-  outline-offset: calc(var(--focus-width) * -1);
-}
-
-.sketch-drawer-close svg {
-  width: 16px;
-  height: 16px;
 }
 
 /* 節。区切りは余白と見出しを主にし、罫線は危険な操作の前だけ (ADR 0067 決定 4)。 */

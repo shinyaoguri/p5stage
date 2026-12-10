@@ -11,7 +11,15 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { openEditor, openSettings, settingControl } from "./helpers";
+import {
+  closeAssets,
+  openAssets,
+  openEditor,
+  openSettings,
+  openSketchDrawer,
+  openSketchInfo,
+  settingControl,
+} from "./helpers";
 
 /** `--editor-padding` の実効値 (px)。 */
 function editorPadding(page: Page): Promise<number> {
@@ -125,6 +133,64 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
     const account = await box(page, ".chrome .toolbar-btn:visible >> nth=-1");
     expect(run.width).toBe(account.width);
     expect(run.height).toBe(account.height);
+  });
+});
+
+test.describe("帯とドロワーの共通の部品 (#506)", () => {
+  /** 見出しの行と閉じるボタンの寸法、ドロワーの幅と地 (px)。 */
+  async function drawerShape(page: Page, drawer: string) {
+    return page.locator(drawer).evaluate((element) => {
+      const head = element.querySelector(".drawer-head");
+      const close = element.querySelector(".drawer-close");
+      if (head === null || close === null) throw new Error("部品がありません");
+      const style = getComputedStyle(element);
+      return {
+        width: element.getBoundingClientRect().width,
+        headHeight: head.getBoundingClientRect().height,
+        closeSize: close.getBoundingClientRect().width,
+        background: style.backgroundColor,
+        borderLeft: style.borderLeftWidth,
+      };
+    });
+  }
+
+  test("設定・アセット・作品について は同じ形で、見出しの行は上端の帯と同じ高さ", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    const bar = await page.locator(".editor-bar").boundingBox();
+    if (bar === null) throw new Error("帯が出ていません");
+
+    await openSettings(page);
+    const settings = await drawerShape(page, "#settings-panel-body");
+    await page.locator("#settings-panel-body .drawer-close").click();
+
+    await openAssets(page);
+    const assets = await drawerShape(page, "#assets-panel-body");
+    await closeAssets(page);
+
+    await openSketchInfo(page);
+    const about = await drawerShape(page, "#sketch-info");
+
+    expect(settings.headHeight).toBe(bar.height);
+    expect(assets).toEqual(settings);
+    expect(about).toEqual(settings);
+  });
+
+  test("作品ページの帯と「作品について」も同じ高さと形", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/@e2e-author/E2EForeignSkt001");
+    const bar = await page.locator(".sketch-bar").boundingBox();
+    if (bar === null) throw new Error("帯が出ていません");
+    // サイトのヘッダー・エディタの帯と同じ 1 段 (`--bar-height`)。
+    expect(bar.height).toBe(44);
+
+    await openSketchDrawer(page);
+    const about = await drawerShape(page, "#sketch-info");
+    expect(about.headHeight).toBe(bar.height);
+    expect(about.closeSize).toBe(28);
+    expect(about.width).toBe(320);
   });
 });
 

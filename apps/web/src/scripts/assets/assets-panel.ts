@@ -17,6 +17,7 @@
 import { ASSET_TYPES, assetUrl, type SketchFiles } from "@p5stage/shared";
 
 import { formatBytes } from "../../lib/assets/asset";
+import "../../styles/drawer.css";
 import "../../styles/assets-panel.css";
 import { askConfirm } from "../ui/confirm-dialog";
 import type { ToastType } from "../ui/toast";
@@ -38,6 +39,7 @@ import {
   type ManifestAsset,
 } from "./manifest-edit";
 import { exclusiveDrawer } from "../ui/drawer-exclusive";
+import { createDrawerHead } from "../ui/drawer-head";
 
 export interface AssetsPanelOptions {
   /** アセットの配信オリジン (ADR 0014)。無い構成では見本を出さない。 */
@@ -112,7 +114,7 @@ export class AssetsPanel {
     });
 
     this.#body = document.createElement("div");
-    this.#body.className = "assets-panel-body";
+    this.#body.className = "drawer assets-panel-body";
     this.#body.id = "assets-panel-body";
     this.#body.setAttribute("role", "group");
     this.#body.setAttribute("aria-label", "アセット");
@@ -224,24 +226,12 @@ export class AssetsPanel {
   }
 
   #createHeader(): HTMLElement {
-    const header = document.createElement("div");
-    header.className = "assets-panel-header";
-
-    const title = document.createElement("h2");
-    title.className = "assets-panel-title";
-    title.textContent = "アセット";
-
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "assets-panel-close";
-    // 記号 (×) は読み上げから外し、名前は title と aria-label が持つ。
-    close.innerHTML = `<span aria-hidden="true">×</span>`;
-    close.title = "アセットを閉じる";
-    close.setAttribute("aria-label", "アセットを閉じる");
-    close.addEventListener("click", () => this.close());
-
-    header.replaceChildren(title, close);
-    return header;
+    return createDrawerHead({
+      name: "assets-panel",
+      title: "アセット",
+      closeLabel: "アセットを閉じる",
+      onClose: () => this.close(),
+    });
   }
 
   /** 一覧とクォータを組み直す。 */
