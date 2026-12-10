@@ -13,6 +13,8 @@
  *   (存在を漏らさない — ADR 0035 の決定 3)
  * - 作品が無い・保存前・他人の作品をメンバーが出す → 400 / 403 で理由を言う
  * - 受付を閉じたスタジオ・既に別の種類 (ピック / 出した作品) で置かれている → 409
+ * - 主催が Gist をまとめて取得できるスタジオに、告知を見せていない画面から出す → 409
+ *   (`gistCloneNotice` — #446 / ADR 0087)
  */
 
 import { env } from "cloudflare:workers";
@@ -35,6 +37,7 @@ import {
 import { isStudioId } from "../../../../../../../lib/studios/id";
 import {
   StudioInputError,
+  parseGistCloneNotice,
   parseHideCode,
   parseSketchReference,
 } from "../../../../../../../lib/studios/input";
@@ -73,9 +76,11 @@ export const POST: APIRoute = async ({ request, url, params }) => {
 
   let sketchId: string;
   let hideCode: boolean;
+  let gistCloneNotice: boolean;
   try {
     sketchId = parseSketchReference(reference, url.origin);
     hideCode = parseHideCode(parsed.body);
+    gistCloneNotice = parseGistCloneNotice(parsed.body);
   } catch (error) {
     if (error instanceof StudioInputError) {
       return jsonError(400, "invalid_input", error.message);
@@ -133,6 +138,16 @@ export const POST: APIRoute = async ({ request, url, params }) => {
     );
   }
 
+  // 主催が Gist をまとめて取得できるスタジオに、告知を見せていない画面から出させない
+  // (#446 / ADR 0087)。画面を開いた後に主催が設定をオンにした場合で、読み込み直せば告知が出る。
+  if (decision.kind === "entry" && context.gistClone && !gistCloneNotice) {
+    return jsonError(
+      409,
+      "gist_clone_notice_required",
+      "このスタジオの設定が変わり、主催が出された作品の Gist (保存した全部の版) をまとめて取得できるようになりました。ページを読み込み直して、知らせを確かめてから出してください"
+    );
+  }
+
   const now = Date.now();
   // canAddEntry が通した作品は保存済み (版がある)。
   const revision = sketch.currentRevision ?? "";
@@ -145,6 +160,7 @@ export const POST: APIRoute = async ({ request, url, params }) => {
       revision,
       kind: decision.kind,
       hideCode,
+      gistCloneNotice,
     },
     now
   );

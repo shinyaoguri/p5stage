@@ -33,8 +33,9 @@ import { clampTransitionMs, isTransitionId } from "./transitions";
  * 6: ショートカットに分割表示の切り替えを足した (`shortcut` の `toggle-split` — ADR 0032)。
  * 7: サムネイルの答えに、撮ったときの見え方を足した (`thumbnail` の `layout` — ADR 0040)。
  * 8: 動くサムネイルの撮影を足した (`record` / `motion` — ADR 0042)。
+ * 9: 作品の上で見る人が手を動かしたことの知らせを足した (`activity` — #505 / ADR 0079)。
  */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -160,6 +161,16 @@ const RUNNER_SHORTCUTS: readonly string[] = [
   "run",
 ];
 
+/**
+ * ランナーが `activity` を送る最短の間隔 (ミリ秒)。
+ *
+ * 作品の上の動きは本体の文書に届かないので (別オリジン — 要件 5.1)、ランナーが代わりに
+ * 「手が動いた」とだけ知らせる (#505)。動きのたびには送らず、この間隔に 1 回まで絞る。
+ * 本体は札を出したあと、これより十分長い間 (`sketch-cards.ts`) 何も来なければ札を消すので、
+ * 動かし続けている間に札が消えることは無い。
+ */
+export const ACTIVITY_INTERVAL_MS = 500;
+
 /** ランナー → 本体。 */
 export type RunnerMessage =
   | { readonly type: "ready"; readonly protocolVersion: number }
@@ -202,7 +213,16 @@ export type RunnerMessage =
       readonly reason: string | null;
     }
   /** スケッチの中でショートカットが押された (ADR 0031)。 */
-  | { readonly type: "shortcut"; readonly action: RunnerShortcut };
+  | { readonly type: "shortcut"; readonly action: RunnerShortcut }
+  /**
+   * 作品の上で見る人がポインタを動かした・押した (#505)。作品ページが版と反応の札を
+   * 出すのに使う。中身は持たない (どこを・何でを本体へ渡す理由が無い)。
+   *
+   * 送り主の文書では他者のコードが動いているので、作品が自分で送ることもできる。
+   * できるのは「札を出したままにする」(#505 の前の既定) だけで、ランナーが
+   * `ACTIVITY_INTERVAL_MS` に 1 回まで絞るので本体を溢れさせることもない。
+   */
+  | { readonly type: "activity" };
 
 /** postMessage に載せる封筒。中身だけでは自分宛てか判別できない。 */
 export interface Envelope<T> {
@@ -414,6 +434,8 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
           video === null ? (reason ?? "動画を受け取れませんでした") : null,
       };
     }
+    case "activity":
+      return { type: "activity" };
     case "shortcut":
       return typeof record.action === "string" &&
         RUNNER_SHORTCUTS.includes(record.action)

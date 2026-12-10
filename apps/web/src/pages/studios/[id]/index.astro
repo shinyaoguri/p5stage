@@ -42,6 +42,7 @@ import {
   type HostAction,
   type StudioPerson,
 } from "../../../lib/studios/access";
+import { GIST_CLONE_JOIN_NOTICE } from "../../../lib/studios/gist-clone";
 import { isStudioId } from "../../../lib/studios/id";
 import {
   STUDIOS_PATH,
@@ -231,6 +232,7 @@ const memberGroups = [
     data-entry-sketches={canSubmit ? entrySketches : undefined}
     data-studio-license={studio.defaultLicense ?? undefined}
     data-unlisted={unlisted ? "" : undefined}
+    data-gist-clone={studio.gistClone ? "" : undefined}
   >
     <p class="breadcrumb">
       <a href={STUDIOS_PATH}>スタジオ</a>
@@ -364,6 +366,11 @@ const memberGroups = [
             {archived
               ? "このスタジオは受付を閉じているため、新しく参加できません。"
               : "このスタジオへの参加には、主催が配る招待 URL が要ります。"}
+          </p>
+        )}
+        {!page.removed && joinable && studio.gistClone && (
+          <p class="note" data-gist-clone-notice>
+            {GIST_CLONE_JOIN_NOTICE}
           </p>
         )}
       </section>
@@ -865,6 +872,7 @@ const memberGroups = [
         studioId,
         kind,
         unlisted: main.dataset.unlisted !== undefined,
+        gistClone: main.dataset.gistClone !== undefined,
         studioLicense: isLicense(license) ? license : null,
         sketches: readJson<EntrySketch[]>(main.dataset.entrySketches, []),
         origin: location.origin,

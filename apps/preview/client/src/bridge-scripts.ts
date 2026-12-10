@@ -261,3 +261,66 @@ export function shortcutBridgeScript(runnerOrigin: string): string {
 })();
 </script>`;
 }
+
+/**
+ * 作品の上で見る人が手を動かしたことを親 (ランナー) へ知らせる (#505)。
+ *
+ * 作品ページは版と反応の札を、手を動かした時だけ出す。作品は別オリジンの iframe の
+ * さらに内側で動くので、その上の動きは本体の文書に届かない。ここで拾ってランナーへ
+ * 渡し、ランナーが本体へ `activity` として中継する。
+ *
+ * - 拾うのは**見る人の手**だけ: `isTrusted` で、エディタがマウスの位置を渡すために
+ *   組み立てたイベント (ADR 0028 の `PointerRelay`) や、スケッチが自分で投げたものを除く。
+ *   ポインタは画面上で実際に動いたときだけ数える (スクロールなどで座標の変わらない
+ *   `pointermove` が合成されることがある — エディタの帯の `pointerMoved` と同じ事情)
+ * - キー入力は拾わない。キーで遊ぶ作品で、遊んでいる間ずっと札が出たままになる
+ * - 送る頻度は `intervalMs` に 1 回まで絞る (動きのたびに送らない)
+ * - 既定の動作も伝播も止めない (札を出すタップは、作品にもそのまま届く)
+ */
+export function activityBridgeScript(
+  runnerOrigin: string,
+  intervalMs: number
+): string {
+  return `<script>
+(function () {
+  var TARGET = ${serializeForScript(runnerOrigin)};
+  var INTERVAL = ${serializeForScript(intervalMs)};
+  var last = -Infinity;
+  var lastX = null;
+  var lastY = null;
+
+  function send() {
+    var now = Date.now();
+    if (now - last < INTERVAL) return;
+    last = now;
+    try {
+      window.parent.postMessage(
+        { source: "p5stage-sketch", kind: "activity" },
+        TARGET
+      );
+    } catch (e) {
+      /* 知らせが届かなくても、札は帯の上の動きで出せる */
+    }
+  }
+
+  window.addEventListener(
+    "pointermove",
+    function (event) {
+      if (!event.isTrusted) return;
+      var moved = event.screenX !== lastX || event.screenY !== lastY;
+      lastX = event.screenX;
+      lastY = event.screenY;
+      if (moved) send();
+    },
+    { capture: true, passive: true }
+  );
+  window.addEventListener(
+    "pointerdown",
+    function (event) {
+      if (event.isTrusted) send();
+    },
+    { capture: true, passive: true }
+  );
+})();
+</script>`;
+}

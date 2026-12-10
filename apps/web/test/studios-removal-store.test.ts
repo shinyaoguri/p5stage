@@ -341,6 +341,7 @@ describe("deleteStudio", () => {
             revision: "rev2",
             kind: "entry",
             hideCode: false,
+            gistCloneNotice: false,
           },
           200
         )

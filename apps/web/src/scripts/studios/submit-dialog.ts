@@ -13,7 +13,8 @@
  *   「出した版より新しい保存があります」と示し、「出し直す」で版を進める
  * - **自分の作品だけ** (決定 3)。主催が出すと、スタジオのページと同じくピックになる
  * - 案内はスタジオのページと同じものを出す: URL を知る人に見えるスタジオ (#283)、
- *   主催だけのコレクションに公開作品を出す確認 (#273)、スタジオの既定のライセンス (#291)
+ *   主催だけのコレクションに公開作品を出す確認 (#273)、スタジオの既定のライセンス (#291)、
+ *   主催が Gist をまとめて取得できること (#446)
  *
  * コードを隠すピック (#273) はスタジオのページからだけ置ける。エディタは書いている最中の
  * 自分の作品を扱う場なので、判定と画面を単純に保つ。
@@ -30,6 +31,7 @@ import {
   studioLicenseAdvice,
   type StudioLicenseAdvice,
 } from "../../lib/studios/license";
+import { GIST_CLONE_SUBMIT_NOTICE } from "../../lib/studios/gist-clone";
 import { studioPath } from "../../lib/studios/paths";
 import {
   submitAction,
@@ -402,6 +404,13 @@ export class StudioSubmitDialog {
     if (studio.kind === "pick") {
       this.#notes.appendChild(this.#message(PICK_NOTE)).dataset.pickNote = "";
     }
+    // 主催が Gist をまとめて取得できるスタジオ (#446 / ADR 0087)。対象はメンバーが出した
+    // 作品だけなので、ピックには出さない。
+    if (studio.gistClone && studio.kind === "entry") {
+      this.#notes.appendChild(
+        this.#message(GIST_CLONE_SUBMIT_NOTICE)
+      ).dataset.gistCloneNote = "";
+    }
 
     // スタジオの既定のライセンス (#291)。保存前の作品は、保存で選ぶライセンスと比べる
     // (新しい作品は派生ではないので、どれにでもできる)。
@@ -527,7 +536,11 @@ export class StudioSubmitDialog {
           sendJson(
             `/api/studios/${encodeURIComponent(studio.id)}/collections/${encodeURIComponent(collection.id)}/entries`,
             "POST",
-            { sketch: saved.sketchId }
+            {
+              sketch: saved.sketchId,
+              // 主催が Gist をまとめて取得できることを、このダイアログで知らせたか (#446)。
+              gistCloneNotice: studio.gistClone && studio.kind === "entry",
+            }
           ),
         termsVersionOf,
         confirmTerms
