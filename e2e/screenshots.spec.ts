@@ -1931,6 +1931,11 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await login(page);
+    // 雛形のままの作品は一覧に載らない (ADR 0084) ので、検索と棚に出すために書いてから保存する。
+    await typeIntoEditor(
+      page,
+      "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
+    );
     const id = await saveNewSketch(page, title, "public");
     await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
     // 説明はツールチップ (ブラウザが描くので写らない)。写るのは印の色と位置。
@@ -2238,6 +2243,8 @@ test.describe("画面の証跡 @shots", () => {
       "data-ready",
       "true"
     );
+    // 削除は「作品について」ドロワーの中にある (#544)。
+    await openSketchDrawer(page);
     await page.locator("#sketch-delete-button").click();
     await expect(confirmDialog(page)).toBeVisible();
     await settle(page);
