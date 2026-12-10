@@ -1,0 +1,519 @@
+---
+/**
+ * デザインシステムの見本帳 (#571 / #402。ADR 0064・0067・0070)。
+ *
+ * トークン (`styles/tokens.css`) と共通部品 (ボタン・入力・チップ・枠と十字・ドロワーの
+ * 見出しの行・帯のアイコンボタン) を 1 枚に並べる。作る人のためのページなので、検索に
+ * 載せず (`noindex`)、ナビゲーションからもつながない。
+ *
+ * - **値を写さない**: トークンは tokens.css の文字列をビルド時に読み、`lib/ui/design-tokens.ts`
+ *   で宣言を拾って並べる。見本の色や寸法は `var(--name)` で塗るので、明暗の切り替え
+ *   (フッター — ADR 0070) にそのまま追随する
+ * - 部品は本物のクラスで描く (見本のための写しの CSS を持たない)
+ * - 画面の証跡 (`e2e/screenshots.spec.ts`) が明暗の 2 枚を撮る
+ */
+import { DRAWER_CLOSE_ICON } from "../scripts/ui/drawer-head";
+import SiteLayout from "../layouts/SiteLayout.astro";
+import {
+  contrastRatio,
+  readDesignTokens,
+  type DesignToken,
+  type TokenGroup,
+} from "../lib/ui/design-tokens";
+import tokensCss from "../styles/tokens.css?raw";
+import "../styles/drawer.css";
+import "../styles/toolbar-button.css";
+
+export const prerender = false;
+
+Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
+
+const tokens = readDesignTokens(tokensCss);
+const byGroup = (group: TokenGroup): DesignToken[] =>
+  tokens.filter((token) => token.group === group);
+const value = (name: string): string | null =>
+  tokens.find((token) => token.name === name)?.value ?? null;
+
+/**
+ * 文字に使う色のコントラスト比 (暗 / 明)。`--on-X` は塗り (`--X`) に対して、ほかは地
+ * (`--bg`) と面 (`--surface`) に対して測る。地・面・罫と、明暗で変わらない墨と紙は測らない。
+ */
+const UNMEASURED = new Set(["bg", "surface", "rule", "ink", "paper"]);
+function ratios(token: DesignToken): string | null {
+  if (UNMEASURED.has(token.name)) return null;
+  const find = (name: string) => tokens.find((t) => t.name === name);
+  const format = (fg: string | null, ground: string | null | undefined) => {
+    const ratio =
+      fg === null || ground == null ? null : contrastRatio(fg, ground);
+    return ratio === null ? "—" : ratio.toFixed(1);
+  };
+  const lightFg = token.light ?? token.value;
+  if (token.name.startsWith("on-")) {
+    const fill = find(token.name.slice(3));
+    if (fill === undefined) return null;
+    return `塗りに対して 暗 ${format(token.value, fill.value)}  明 ${format(lightFg, fill.light)}`;
+  }
+  const bg = find("bg");
+  const surface = find("surface");
+  if (bg === undefined || surface === undefined) return null;
+  return [
+    `地 / 面 暗 ${format(token.value, bg.value)} / ${format(token.value, surface.value)}`,
+    `明 ${format(lightFg, bg.light)} / ${format(lightFg, surface.light)}`,
+  ].join("  ");
+}
+
+/** 線の見本を引くトークン (太さ)。十字の長さと輪の離れは太さではないので値だけ出す。 */
+const LINE_WIDTHS = new Set(["stroke", "stroke-rule", "focus-width"]);
+
+const SECTIONS = [
+  { id: "colors", label: "色" },
+  { id: "type", label: "文字" },
+  { id: "sizes", label: "寸法" },
+  { id: "lines", label: "線" },
+  { id: "motion", label: "動き" },
+  { id: "components", label: "部品" },
+] as const;
+---
+
+<SiteLayout
+  title="見本帳 — p5stage"
+  description="p5stage のデザイントークンと共通部品の見本。"
+  noindex
+>
+  <main class="design" id="design">
+    <p class="design-eyebrow">p5stage</p>
+    <h1>見本帳</h1>
+    <p class="design-lead">
+      デザインのトークンと共通部品。値は <code>styles/tokens.css</code>
+      から読み、正本は ADR 0064・0067・0070。明暗はフッターで切り替えられます。
+    </p>
+    <nav class="design-toc" aria-label="見本帳の節">
+      {SECTIONS.map((section) => (
+        <a class="chip" href={`#${section.id}`}>
+          {section.label}
+        </a>
+      ))}
+    </nav>
+
+    <section class="design-section" id="colors" aria-labelledby="colors-h">
+      <h2 id="colors-h">色</h2>
+      <p class="design-note">
+        主色 (<code>--accent</code>)
+        は操作・リンク・選択中だけに使う。比はコントラスト (文字に使う色は 4.5
+        以上)。
+      </p>
+      <ul class="design-swatches">
+        {byGroup("color").map((token) => (
+          <li class="design-swatch" data-token={token.name}>
+            <span
+              class="design-swatch-chip"
+              style={`background: var(--${token.name})`}
+            />
+            <span class="design-token-name">--{token.name}</span>
+            <span class="design-token-value">
+              {token.value}
+              {token.light !== null && ` · 明 ${token.light}`}
+            </span>
+            {token.note !== null && (
+              <span class="design-token-note">{token.note}</span>
+            )}
+            {ratios(token) !== null && (
+              <span class="design-token-ratio">{ratios(token)}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section class="design-section" id="type" aria-labelledby="type-h">
+      <h2 id="type-h">文字</h2>
+      <ul class="design-rows">
+        {byGroup("text").map((token) => (
+          <li class="design-row" data-token={token.name}>
+            <span class="design-token-name">--{token.name}</span>
+            <span class="design-token-value">{token.value}</span>
+            <span
+              class="design-type-sample"
+              style={`font-size: var(--${token.name})`}
+            >
+              {token.name === "text-number" ? "2026" : "作品を持ち寄る"}
+            </span>
+            {token.note !== null && (
+              <span class="design-token-note">{token.note}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section class="design-section" id="sizes" aria-labelledby="sizes-h">
+      <h2 id="sizes-h">寸法</h2>
+      <ul class="design-rows">
+        {[...byGroup("size"), ...byGroup("tile")].map((token) => (
+          <li class="design-row" data-token={token.name}>
+            <span class="design-token-name">--{token.name}</span>
+            <span class="design-token-value">{token.value}</span>
+            <span class="design-bar-track">
+              <span
+                class="design-bar"
+                style={`width: min(var(--${token.name}), 100%)`}
+              />
+            </span>
+            {token.note !== null && (
+              <span class="design-token-note">{token.note}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section class="design-section" id="lines" aria-labelledby="lines-h">
+      <h2 id="lines-h">線</h2>
+      <ul class="design-rows">
+        {byGroup("line").map((token) => (
+          <li class="design-row" data-token={token.name}>
+            <span class="design-token-name">--{token.name}</span>
+            <span class="design-token-value">{token.value}</span>
+            {LINE_WIDTHS.has(token.name) ? (
+              <span
+                class="design-line-sample"
+                style={`border-top-width: var(--${token.name})`}
+              />
+            ) : (
+              <span />
+            )}
+            {token.note !== null && (
+              <span class="design-token-note">{token.note}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div class="design-frame-sample" id="design-frame">
+        <p>
+          枠と十字 (<code>scripts/ui/frame.ts</code>)
+        </p>
+      </div>
+    </section>
+
+    <section class="design-section" id="motion" aria-labelledby="motion-h">
+      <h2 id="motion-h">動き</h2>
+      <p class="design-note">
+        現れる動きは「十字 → 線 →
+        中身」。動きを減らす設定では、使う側がどれも省く。
+      </p>
+      <ul class="design-rows">
+        {byGroup("motion").map((token) => (
+          <li class="design-row" data-token={token.name}>
+            <span class="design-token-name">--{token.name}</span>
+            <span class="design-token-value">{token.value}</span>
+            {token.note !== null && (
+              <span class="design-token-note">{token.note}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section
+      class="design-section"
+      id="components"
+      aria-labelledby="components-h"
+    >
+      <h2 id="components-h">部品</h2>
+
+      <h3>
+        ボタン (<code>styles/button.css</code>)
+      </h3>
+      <div class="design-specimen">
+        <button type="button" class="button button-primary">
+          保存
+        </button>
+        <button type="button" class="button">
+          キャンセル
+        </button>
+        <button type="button" class="button button-danger">
+          削除
+        </button>
+        <button type="button" class="button button-dense">
+          詰めた操作
+        </button>
+        <button type="button" class="button" disabled>
+          押せない
+        </button>
+      </div>
+
+      <h3>
+        入力 (<code>styles/field.css</code>)
+      </h3>
+      <div class="design-specimen design-specimen-fields">
+        <label class="design-field">
+          題
+          <input class="field" type="text" value="ultra-fire-nek" />
+        </label>
+        <label class="design-field">
+          ライセンス
+          <select class="field">
+            <option>CC BY-SA 4.0</option>
+            <option>CC BY 4.0</option>
+          </select>
+        </label>
+        <label class="design-field">
+          説明
+          <textarea
+            class="field"
+            rows="3"
+            placeholder="どんな作品か、操作の仕方など"
+          ></textarea>
+        </label>
+      </div>
+
+      <h3>
+        チップ (<code>styles/chip.css</code>)
+      </h3>
+      <div class="design-specimen">
+        <a class="chip" href="#components">
+          generative
+        </a>
+        <button type="button" class="chip" aria-pressed="true">
+          選択中
+        </button>
+        <span class="chip">タグ</span>
+      </div>
+
+      <h3>
+        帯のアイコンボタン (<code>styles/toolbar-button.css</code>) と
+        ドロワーの見出しの行 (<code>styles/drawer.css</code>)
+      </h3>
+      <div class="design-specimen">
+        <span class="design-bar-sample">
+          <button
+            type="button"
+            class="toolbar-btn"
+            aria-label="閉じる (見本)"
+            set:html={DRAWER_CLOSE_ICON}
+          />
+          <button
+            type="button"
+            class="toolbar-btn is-active"
+            aria-label="押下中 (見本)"
+            set:html={DRAWER_CLOSE_ICON}
+          />
+        </span>
+        <div class="design-drawer-sample">
+          <div class="drawer-head">
+            <h4 class="drawer-title">設定</h4>
+            <button
+              type="button"
+              class="drawer-close"
+              aria-label="閉じる (見本)"
+              set:html={DRAWER_CLOSE_ICON}
+            />
+          </div>
+        </div>
+      </div>
+      <p class="design-note">
+        帯の 1 段の高さ <code>--bar-height</code> は {value("bar-height")}、
+        ドロワーの幅 <code>--drawer-width</code> は {value("drawer-width")}。
+      </p>
+    </section>
+  </main>
+</SiteLayout>
+
+<script>
+  import { drawFrame } from "../scripts/ui/frame";
+
+  const host = document.querySelector<HTMLElement>("#design-frame");
+  if (host !== null) drawFrame(host, { bordered: true });
+</script>
+
+<style>
+  .design {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 64rem;
+    margin: 0 auto;
+    padding: calc(var(--unit) * 4) var(--page-gutter) calc(var(--unit) * 8);
+  }
+
+  .design-eyebrow {
+    margin: 0;
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    font-size: var(--text-meta);
+  }
+
+  h1 {
+    margin: var(--unit) 0 0;
+    font-size: 2rem;
+  }
+
+  .design-lead,
+  .design-note {
+    color: var(--muted);
+    font-size: var(--text-meta);
+    line-height: 1.7;
+  }
+
+  .design-toc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit);
+    margin-top: calc(var(--unit) * 2);
+  }
+
+  .design-section {
+    margin-top: calc(var(--unit) * 6);
+    padding-top: calc(var(--unit) * 2);
+    border-top: var(--stroke) solid var(--fg);
+  }
+
+  .design-section h2 {
+    margin: 0;
+    font-size: 1.25rem;
+  }
+
+  .design-section h3 {
+    margin: calc(var(--unit) * 4) 0 var(--unit);
+    font-size: var(--text-body);
+  }
+
+  code,
+  .design-token-name,
+  .design-token-value,
+  .design-token-ratio {
+    font-family: var(--code-font-family);
+  }
+
+  .design-swatches {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+    gap: calc(var(--unit) * 2);
+    margin: calc(var(--unit) * 2) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .design-swatch {
+    display: grid;
+    gap: calc(var(--unit) / 2);
+    font-size: var(--text-meta);
+  }
+
+  .design-swatch-chip {
+    height: calc(var(--unit) * 7);
+    border: var(--stroke-rule) solid var(--rule);
+  }
+
+  .design-token-value,
+  .design-token-note,
+  .design-token-ratio {
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .design-rows {
+    margin: calc(var(--unit) * 2) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .design-row {
+    display: grid;
+    grid-template-columns: 10rem 12rem minmax(0, 1fr);
+    gap: calc(var(--unit) * 2);
+    align-items: center;
+    padding: var(--unit) 0;
+    border-bottom: var(--stroke-rule) solid var(--rule);
+    font-size: var(--text-meta);
+  }
+
+  .design-row .design-token-note {
+    grid-column: 1 / -1;
+  }
+
+  .design-type-sample {
+    overflow: hidden;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+
+  .design-bar-track {
+    display: block;
+    min-width: 0;
+  }
+
+  .design-bar {
+    display: block;
+    height: var(--unit);
+    background: var(--accent);
+  }
+
+  .design-line-sample {
+    display: block;
+    border-top-style: solid;
+    border-top-color: var(--fg);
+  }
+
+  .design-frame-sample {
+    position: relative;
+    max-width: 24rem;
+    margin-top: calc(var(--unit) * 3);
+    padding: calc(var(--unit) * 3);
+    font-size: var(--text-meta);
+  }
+
+  .design-frame-sample p {
+    margin: 0;
+  }
+
+  .design-specimen {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) * 2);
+    align-items: center;
+  }
+
+  .design-specimen-fields {
+    align-items: start;
+  }
+
+  .design-field {
+    display: grid;
+    gap: calc(var(--unit) / 2);
+    width: 16rem;
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .design-field > .field {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .design-bar-sample {
+    display: inline-flex;
+    gap: var(--unit);
+    align-items: center;
+    height: var(--bar-height);
+    padding-inline: var(--unit);
+    background: var(--bg);
+    border: var(--stroke-rule) solid var(--rule);
+  }
+
+  .design-drawer-sample {
+    width: min(var(--drawer-width), 100%);
+    border-left: var(--stroke-rule) solid var(--rule);
+    background: var(--surface);
+  }
+
+  @media (width < 40rem) {
+    .design-row {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .design-row > :nth-child(3) {
+      grid-column: 1 / -1;
+    }
+  }
+</style>

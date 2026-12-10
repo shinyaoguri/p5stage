@@ -80,7 +80,7 @@ describe("アバターとチップは四角", () => {
       "components/SiteHeader.astro",
       ".site-account :global(.site-account-toggle)",
     ],
-    ["pages/studios/[id]/index.astro", ".member-list img"],
+    ["components/StudioRosterList.astro", ".avatar"],
     ["components/ProfileFrame.astro", ".avatar"],
     ["components/ProfileFrame.astro", ".badge"],
     ["styles/sketch-bar.css", ".sketch-avatar"],

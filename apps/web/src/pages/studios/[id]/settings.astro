@@ -26,6 +26,8 @@ import {
   canManageStudio,
   canRemoveMember,
   canRestoreMember,
+  HOST_ACTION_LABELS,
+  hostActions,
   memberLabel,
   type StudioPerson,
 } from "../../../lib/studios/access";
@@ -92,16 +94,33 @@ const viewer: StudioPerson = {
   role: page.role,
   isOwner: session.user.id === studio.ownerId,
 };
-/** 「メンバー」欄に並べる人 (主催は除く)。外せるかは `canRemoveMember` が決める。 */
+/** 名簿の人を、立場の判定に渡す形に。 */
+const personOf = (member: (typeof page.members)[number]): StudioPerson => ({
+  userId: member.userId,
+  role: member.role,
+  isOwner: member.userId === studio.ownerId,
+});
+/**
+ * 「主催」欄に並べる人と、立場を変えるボタン (#271 → #578 で名簿から移した — ADR 0063 の追記)。
+ * 作成者には共同主催の行に「主催から外す」、共同主催には自分の行に「主催を降りる」。
+ * どれを出すかは `hostActions` が決める。
+ */
+const hosts = page.members
+  .filter((member) => member.role === "host")
+  .map((member) => ({
+    ...member,
+    actions: hostActions(viewer, personOf(member)),
+  }));
+/**
+ * 「メンバー」欄に並べる人 (主催は除く)。外せるかは `canRemoveMember`、主催にできるか
+ * (作成者だけ) は `hostActions` が決める。
+ */
 const members = page.members
   .filter((member) => member.role === "member")
   .map((member) => ({
     ...member,
-    removable: canRemoveMember(viewer, {
-      userId: member.userId,
-      role: member.role,
-      isOwner: member.userId === studio.ownerId,
-    }),
+    removable: canRemoveMember(viewer, personOf(member)),
+    actions: hostActions(viewer, personOf(member)),
   }));
 const removed = await listRemovedMembers(env.DB, studio.id, session.user.id);
 const restorable = canRestoreMember(viewer);
@@ -169,6 +188,49 @@ const licenseGroups = licenseOptionGroups(LICENSES);
       </section>
     )}
 
+    <section class="studio-panel" id="studio-host-roles" data-host-roles>
+      <h2>主催</h2>
+      <p class="note">
+        主催はコレクションを足し、作品を置き、このページで設定を変えられます。メンバーを主催にしたり共同主催を主催から外したりできるのは、スタジオを作った人だけです。
+      </p>
+      <ul class="person-list" data-hosts>
+        {hosts.map((host) => (
+          <li data-host={host.login}>
+            <a href={userPath(host.login)}>
+              {host.avatarUrl !== null && (
+                <img
+                  src={host.avatarUrl}
+                  alt=""
+                  width="24"
+                  height="24"
+                  loading="lazy"
+                />
+              )}
+              {memberLabel(host.login, host.displayName)}
+            </a>
+            <span class="person-actions">
+              {host.userId === studio.ownerId && (
+                <span class="chip chip-role chip-small" data-owner-mark>
+                  作成者
+                </span>
+              )}
+              {host.actions.map((action) => (
+                <button
+                  class="button"
+                  type="button"
+                  data-host-change={action}
+                  data-user-id={host.userId}
+                  data-login={host.login}
+                >
+                  {HOST_ACTION_LABELS[action]}
+                </button>
+              ))}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+
     <section
       class="studio-panel"
       id="studio-member-removal"
@@ -177,7 +239,7 @@ const licenseGroups = licenseOptionGroups(LICENSES);
       <h2>メンバー</h2>
       <p class="note">
         外した人は名簿から外れ、招待 URL
-        からは参加し直せません。出した作品はコレクションに残ります。共同主催を外すときは、先にスタジオのページの名簿で主催から外してください。
+        からは参加し直せません。出した作品はコレクションに残ります。共同主催を外すときは、先に上の「主催」で主催から外してください。
       </p>
       {members.length === 0 ? (
         <p class="note" data-members-empty>
@@ -199,17 +261,30 @@ const licenseGroups = licenseOptionGroups(LICENSES);
                 )}
                 {memberLabel(member.login, member.displayName)}
               </a>
-              {member.removable && (
-                <button
-                  class="button button-danger"
-                  type="button"
-                  data-member-remove
-                  data-user-id={member.userId}
-                  data-login={member.login}
-                >
-                  外す
-                </button>
-              )}
+              <span class="person-actions">
+                {member.actions.map((action) => (
+                  <button
+                    class="button"
+                    type="button"
+                    data-host-change={action}
+                    data-user-id={member.userId}
+                    data-login={member.login}
+                  >
+                    {HOST_ACTION_LABELS[action]}
+                  </button>
+                ))}
+                {member.removable && (
+                  <button
+                    class="button button-danger"
+                    type="button"
+                    data-member-remove
+                    data-user-id={member.userId}
+                    data-login={member.login}
+                  >
+                    外す
+                  </button>
+                )}
+              </span>
             </li>
           ))}
         </ul>
@@ -616,6 +691,7 @@ const licenseGroups = licenseOptionGroups(LICENSES);
     startEditStudioForm,
     startGistCloneToggle,
     startInvitePanel,
+    startHostButtons,
     startMemberRemoval,
   } from "../../../scripts/studios/studio-forms";
   import { STUDIOS_PATH } from "../../../lib/studios/paths";
@@ -646,6 +722,14 @@ const licenseGroups = licenseOptionGroups(LICENSES);
       "[data-member-removal]"
     );
     if (removal) startMemberRemoval(removal, studioId);
+
+    // 主催の立場を変える (#271 → #578 で名簿からここへ移した)。「主催」の欄と、
+    // 「メンバー」の欄の「主催にする」。
+    for (const panel of document.querySelectorAll<HTMLElement>(
+      "[data-host-roles], [data-member-removal]"
+    )) {
+      startHostButtons(panel, studioId);
+    }
 
     const deletion = document.querySelector<HTMLElement>(
       "[data-studio-delete-panel]"
@@ -775,6 +859,16 @@ const licenseGroups = licenseOptionGroups(LICENSES);
   .person-list img {
     border-radius: 0;
     background: var(--surface);
+  }
+
+  /* 行の右に寄せる印とボタン (主催の立場の変更・外す)。 */
+  .person-actions {
+    display: inline-flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: flex-end;
   }
 
   /* コレクションの並び (#397)。題と「上へ / 下へ」を 1 行に並べる。 */
