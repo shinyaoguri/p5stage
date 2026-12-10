@@ -18,6 +18,7 @@ import { runDailyJobs } from "./lib/cron/daily";
 import { sweepLiveLeftovers } from "./lib/live/sweep";
 import { runOrphanGistGc } from "./lib/sketches/orphan-gists";
 import { sweepDeletedSketches } from "./lib/sketches/purge";
+import { runListingHoldBackfill } from "./lib/sketches/listing-hold-backfill";
 import { runRevisionBackfill } from "./lib/sketches/revision-backfill";
 import { runThumbnailGc } from "./lib/sketches/thumbnail-gc";
 import { runViewFold } from "./lib/sketches/view-fold";
@@ -51,6 +52,7 @@ export default {
    * 5. 生きている作品の、古い版のサムネイルの回収 (#189 / ADR 0036)
    * 6. 閲覧数の集計 (#201 / ADR 0033)
    * 7. 立ったまま残ったライブのフラグの後始末 (#205 / ADR 0037)
+   * 9. 一覧に載せない理由の埋め戻し (#552 / ADR 0084)
    *
    * **0 を先に置く。** D1 の集計数本で終わる軽いジョブで、R2 を走査する 1〜3 の
    * 持ち時間に押し出されないようにするため。数えるのは回収の前の状態になるが、日次の
@@ -85,6 +87,11 @@ export default {
    * 捕捉する。
    *
    * (8 の人気順のスコアの計算は、人気順ごと取り除いた — ADR 0051)
+   *
+   * **9 は最後に、ほかのジョブの進み具合を待たずに走らせる。** 見るのは今の版と派生した
+   * 時点の親の版のコピーだけで、バックフィルが埋めている台帳に依らない。急がない (載る
+   * べきでない作品が数日残るだけ) ので、持ち時間が足りなければ次の起動へ回ってよい。
+   * 一度見終えたら状態を 1 つ読むだけで返る。
    */
   async scheduled() {
     // ジョブごとに失敗を捕捉し、前のジョブの不調で後ろを止めない (#216、
@@ -101,6 +108,7 @@ export default {
       runRevisionBackfill: () => runRevisionBackfill(),
       runOrphanGistGc: () => runOrphanGistGc(Date.now()),
       runThumbnailGc: () => runThumbnailGc(Date.now()),
+      runListingHoldBackfill: () => runListingHoldBackfill(Date.now()),
     });
   },
 } satisfies ExportedHandler<Env>;

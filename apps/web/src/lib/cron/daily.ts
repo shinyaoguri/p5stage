@@ -23,6 +23,7 @@ export interface DailyJobs {
   readonly runRevisionBackfill: () => Promise<{ readonly done: boolean }>;
   readonly runOrphanGistGc: () => Promise<unknown>;
   readonly runThumbnailGc: () => Promise<unknown>;
+  readonly runListingHoldBackfill: () => Promise<unknown>;
 }
 
 /** 失敗を書き出す先。既定は `console.error` (Workers のログに残る)。 */
@@ -68,4 +69,5 @@ export async function runDailyJobs(
     }
   }
   await run("thumbnail-gc", jobs.runThumbnailGc);
+  await run("listing-hold-backfill", jobs.runListingHoldBackfill);
 }

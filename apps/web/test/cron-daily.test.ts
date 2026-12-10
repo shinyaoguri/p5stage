@@ -18,6 +18,7 @@ const ORDER: readonly JobName[] = [
   "runRevisionBackfill",
   "runOrphanGistGc",
   "runThumbnailGc",
+  "runListingHoldBackfill",
 ];
 
 /**
@@ -54,12 +55,14 @@ function fakeJobs(
     }),
     runOrphanGistGc: job("runOrphanGistGc", undefined),
     runThumbnailGc: job("runThumbnailGc", undefined),
+    runListingHoldBackfill: job("runListingHoldBackfill", undefined),
   };
   return { jobs, ran };
 }
 
 describe("runDailyJobs", () => {
   it("すべて済めば、書いた順に 9 つ走らせる", async () => {
+    // 9 つ目は一覧に載せない理由の埋め戻し (#552)。ほかの進み具合を待たない。
     const { jobs, ran } = fakeJobs();
     const failures: string[] = [];
     await runDailyJobs(jobs, (label) => failures.push(label));
@@ -80,13 +83,22 @@ describe("runDailyJobs", () => {
     expect(failures).toEqual(["live-leftovers", "deleted-sketches"]);
   });
 
+  it("一覧に載せない理由の埋め戻しは、バックフィルが済んでいなくても走る (#552)", async () => {
+    const { jobs, ran } = fakeJobs({
+      assetBackfillDone: false,
+      revisionBackfillDone: false,
+    });
+    await runDailyJobs(jobs, () => {});
+    expect(ran.at(-1)).toBe("runListingHoldBackfill");
+  });
+
   it("孤児 blob の回収が投げたら、後段のバックフィルは走らせず、サムネイルの回収は走らせる", async () => {
     const { jobs, ran } = fakeJobs({ failing: ["runAssetGc"] });
     const failures: string[] = [];
     await runDailyJobs(jobs, (label) => failures.push(label));
     expect(ran).not.toContain("runRevisionBackfill");
     expect(ran).not.toContain("runOrphanGistGc");
-    expect(ran.at(-1)).toBe("runThumbnailGc");
+    expect(ran.slice(-2)).toEqual(["runThumbnailGc", "runListingHoldBackfill"]);
     expect(failures).toEqual(["asset-gc"]);
   });
 
@@ -94,7 +106,7 @@ describe("runDailyJobs", () => {
     const { jobs, ran } = fakeJobs({ failing: ["runRevisionBackfill"] });
     await runDailyJobs(jobs, () => {});
     expect(ran).not.toContain("runOrphanGistGc");
-    expect(ran.at(-1)).toBe("runThumbnailGc");
+    expect(ran.slice(-2)).toEqual(["runThumbnailGc", "runListingHoldBackfill"]);
   });
 
   it("参照台帳のバックフィルが済んでいなければ、後段を走らせない", async () => {
