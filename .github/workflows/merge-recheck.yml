@@ -109,7 +109,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: read
+      # auto-merge を外す (disablePullRequestAutoMerge) には pull-requests: write に加えて
+      # contents: write が要る。read のままだと「Resource not accessible by integration」で
+      # 落ちる (#615)。このジョブは PR のコードを checkout も実行もしない
+      contents: write
       # recheck ジョブの結論を読む
       actions: read
       # auto-merge を外す・コメントする
