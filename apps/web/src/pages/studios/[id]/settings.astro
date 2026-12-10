@@ -26,11 +26,13 @@ import {
   canManageStudio,
   canRemoveMember,
   canRestoreMember,
+  memberLabel,
   type StudioPerson,
 } from "../../../lib/studios/access";
 import { WEEK_MS, duplicateOffset } from "../../../lib/studios/duplicate";
 import { isStudioId } from "../../../lib/studios/id";
 import {
+  MEMBER_NAME_MAX_LENGTH,
   STUDIO_DESCRIPTION_MAX_LENGTH,
   STUDIO_TITLE_MAX_LENGTH,
 } from "../../../lib/studios/input";
@@ -195,7 +197,7 @@ const licenseGroups = licenseOptionGroups(LICENSES);
                     loading="lazy"
                   />
                 )}
-                {member.login}
+                {memberLabel(member.login, member.displayName)}
               </a>
               {member.removable && (
                 <button
@@ -435,6 +437,20 @@ const licenseGroups = licenseOptionGroups(LICENSES);
         </label>
         <p class="note">
           参加者が作品を出すときに、このライセンスを勧めます。作品のライセンスを決めるのは作者で、出す前にその場で変えるかどうかを選べます。
+        </p>
+        <label>
+          <span>名前の入力例 (任意)</span>
+          <input
+            class="field"
+            name="nameHint"
+            maxlength={MEMBER_NAME_MAX_LENGTH}
+            placeholder="例: 学籍番号 氏名"
+            value={studio.nameHint ?? ""}
+          />
+        </label>
+        <p class="note">
+          メンバーはこのスタジオの中だけで使う名前を名乗れます
+          (任意)。名乗る欄の見本に出すだけで、形式は強制しません。名前は主催とメンバーにだけ見えます。
         </p>
         <div class="studio-actions">
           <button class="button button-primary" type="submit">

@@ -17,6 +17,7 @@ import { env } from "cloudflare:workers";
 import SiteLayout from "../../../../layouts/SiteLayout.astro";
 import { GIST_CLONE_JOIN_NOTICE } from "../../../../lib/studios/gist-clone";
 import { isStudioId, isInviteToken } from "../../../../lib/studios/id";
+import { MEMBER_NAME_MAX_LENGTH } from "../../../../lib/studios/input";
 import { studioPath } from "../../../../lib/studios/paths";
 import {
   getInviteTarget,
@@ -105,6 +106,21 @@ const removed =
           として、メンバーで参加します。参加すると、スタジオの主催とメンバーにあなたの
           GitHub のユーザー名が見えます。
         </p>
+        <label class="join-name">
+          <span>このスタジオの中だけで使う名前 (任意)</span>
+          <input
+            class="field"
+            name="memberName"
+            maxlength={MEMBER_NAME_MAX_LENGTH}
+            autocomplete="off"
+            placeholder={studio.nameHint ?? "例: 学籍番号 氏名"}
+          />
+        </label>
+        <p class="join-note">
+          名乗った名前は、このスタジオの主催とメンバーにだけ
+          {`「名前 @${session.user.login}」`}
+          の形で見えます。後からスタジオのページで変えたり消したりできます。
+        </p>
         <div class="studio-actions">
           <button class="button button-primary" type="button" id="join-button">
             参加する
@@ -176,5 +192,14 @@ const removed =
 
   .join-note {
     margin: 0 0 1rem;
+  }
+
+  .join-name {
+    display: grid;
+    gap: 0.25rem;
+    max-width: 24rem;
+    margin-bottom: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 600;
   }
 </style>

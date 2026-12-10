@@ -27,6 +27,7 @@ import {
   isEntryShown,
   visibleCollections,
   type HostChange,
+  memberNamesVisible,
 } from "./access";
 import { duplicateCollections, duplicateOffset } from "./duplicate";
 import { generateInviteToken, generateStudioId } from "./id";
@@ -58,6 +59,7 @@ interface StudioRow {
   readonly visibility: string;
   readonly join_policy: string;
   readonly default_license: string | null;
+  readonly name_hint: string | null;
   readonly gist_clone: number;
   readonly created_at: number;
   readonly updated_at: number;
@@ -83,6 +85,7 @@ interface MemberRow {
   readonly avatar_url: string | null;
   readonly role: string;
   readonly joined_at: number;
+  readonly display_name: string | null;
 }
 
 interface EntryRow extends SketchWithOwnerRow {
@@ -97,7 +100,7 @@ interface EntryRow extends SketchWithOwnerRow {
 
 /** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
 const STUDIO_COLUMNS =
-  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.default_license, st.gist_clone, st.created_at, st.updated_at";
+  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.default_license, st.name_hint, st.gist_clone, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
   "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, created_at, updated_at";
@@ -134,6 +137,7 @@ function toStudio(row: StudioRow): Studio {
     joinPolicy: row.join_policy as JoinPolicy,
     // CHECK が 5 つに縛っているが、型を合わせるついでに識別子でないものは null に倒す。
     defaultLicense: isLicense(row.default_license) ? row.default_license : null,
+    nameHint: row.name_hint,
     gistClone: row.gist_clone === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -164,6 +168,7 @@ function toMember(row: MemberRow): StudioMember {
     // CHECK 制約が値を縛っているので、ここでの絞り込みは型を合わせるためだけ。
     role: row.role as StudioRole,
     joinedAt: row.joined_at,
+    displayName: row.display_name,
   };
 }
 
@@ -211,6 +216,7 @@ export async function createStudio(
       visibility: "members",
       joinPolicy: "invite",
       defaultLicense: null,
+      nameHint: null,
       // Gist のまとめての取得は既定でオフ (#446)。主催が設定ページで許す。
       gistClone: false,
       createdAt: now,
@@ -264,8 +270,8 @@ export async function duplicateStudio(
       .prepare(
         `INSERT INTO studios
            (id, owner_id, title, description, invite_token, archived_at,
-            visibility, join_policy, default_license, created_at, updated_at)
-         SELECT ?, ?, ?, ?, ?, NULL, visibility, join_policy, default_license, ?, ?
+            visibility, join_policy, default_license, name_hint, created_at, updated_at)
+         SELECT ?, ?, ?, ?, ?, NULL, visibility, join_policy, default_license, name_hint, ?, ?
            FROM studios WHERE id = ? AND ${IS_HOST}`
       )
       .bind(
@@ -453,6 +459,48 @@ export async function joinOpenStudio(
 
   const row = result?.results[0];
   return row === undefined ? null : (row.role as StudioRole);
+}
+
+/**
+ * スタジオの中だけで使う名前を名乗る・変える・消す (#538 / ADR 0082 の決定 1)。
+ * 名乗れるのは本人だけなので、所属の行は自分のものだけを書く。所属していなければ
+ * (外された・削除したスタジオも) 何も起きず false。`name` が null なら未設定に戻す。
+ */
+export async function setMemberName(
+  db: D1Database,
+  studioId: string,
+  userId: number,
+  name: string | null
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studio_members SET display_name = ?
+        WHERE studio_id = ? AND user_id = ?
+          AND EXISTS (SELECT 1 FROM studios st
+                       WHERE st.id = studio_members.studio_id
+                         AND st.deleted_at IS NULL)`
+    )
+    .bind(name, studioId, userId)
+    .run();
+  return result.meta.changes > 0;
+}
+
+/** 名前の入力例を変える (主催だけ)。null は示さない。主催でなければ false。 */
+export async function updateStudioNameHint(
+  db: D1Database,
+  studioId: string,
+  hostId: number,
+  nameHint: string | null,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studios SET name_hint = ?, updated_at = ?
+        WHERE id = ? AND deleted_at IS NULL AND ${IS_HOST}`
+    )
+    .bind(nameHint, now, studioId, studioId, hostId)
+    .run();
+  return result.meta.changes > 0;
 }
 
 /**
@@ -766,15 +814,26 @@ export async function deleteStudio(
   actorId: number,
   now: number
 ): Promise<boolean> {
-  const result = await db
-    .prepare(
-      `UPDATE studios SET deleted_at = ?, updated_at = ?
-        WHERE id = ? AND owner_id = ? AND deleted_at IS NULL AND ${IS_HOST}`
-    )
-    .bind(now, now, studioId, actorId, studioId, actorId)
-    .run();
+  const [result] = await db.batch([
+    db
+      .prepare(
+        `UPDATE studios SET deleted_at = ?, updated_at = ?
+          WHERE id = ? AND owner_id = ? AND deleted_at IS NULL AND ${IS_HOST}`
+      )
+      .bind(now, now, studioId, actorId, studioId, actorId),
+    // 名乗った名前は消す (ADR 0082 の決定 4)。削除したスタジオは誰も読まないので、
+    // 個人情報だけを持ち続ける理由が無い。上の文で消せたときだけ効く (作成者の操作)。
+    db
+      .prepare(
+        `UPDATE studio_members SET display_name = NULL
+          WHERE studio_id = ? AND display_name IS NOT NULL
+            AND EXISTS (SELECT 1 FROM studios d
+                         WHERE d.id = ? AND d.owner_id = ? AND d.deleted_at = ?)`
+      )
+      .bind(studioId, studioId, actorId, now),
+  ]);
 
-  return result.meta.changes > 0;
+  return (result?.meta.changes ?? 0) > 0;
 }
 
 /**
@@ -1333,7 +1392,8 @@ export async function loadStudioPage(
   const [members, collections, entries, templates] = await db.batch<unknown>([
     db
       .prepare(
-        `SELECT m.user_id, u.login, u.avatar_url, m.role, m.joined_at
+        `SELECT m.user_id, u.login, u.avatar_url, m.role, m.joined_at,
+                m.display_name
            FROM studio_members m
            JOIN users u ON u.id = m.user_id
           WHERE m.studio_id = ?
@@ -1460,10 +1520,12 @@ export async function loadStudioPage(
     role,
     removed: head.removed === 1,
     inviteToken: role === "host" ? head.invite_token : null,
-    members:
-      role === null
-        ? roster.filter((member) => member.role === "host")
-        : roster,
+    // 名乗った名前は所属者にだけ返す (ADR 0082 の決定 2)。非所属者には主催の login だけ。
+    members: memberNamesVisible(role)
+      ? roster
+      : roster
+          .filter((member) => member.role === "host")
+          .map((member) => ({ ...member, displayName: null })),
     memberCount: roster.filter((member) => member.role === "member").length,
     collections: visible.map((collection) => ({
       collection,
@@ -1482,6 +1544,16 @@ export interface ProgressEntry {
   readonly sketch: SketchWithOwner;
   /** 出した人の login。 */
   readonly addedByLogin: string;
+  /**
+   * 出した人がこのスタジオで名乗った名前 (ADR 0082)。名乗っていない・もう所属して
+   * いなければ null。進み具合は主催だけのページなので、所属者に見せる範囲に収まる。
+   */
+  readonly addedByName: string | null;
+  /**
+   * 出した人が今このスタジオのメンバー (主催でない) か。名乗っていない人を主催に
+   * 見分けて出すのは今のメンバーだけ (外した人・主催には出さない — 名簿と同じ)。
+   */
+  readonly addedByMember: boolean;
   /** 新しい順。並べる数より 1 つ多く引く (いちばん古い行の直前の版のため)。 */
   readonly revisions: readonly RevisionEntry[];
 }
@@ -1545,22 +1617,33 @@ export async function loadCollectionProgress(
               e.kind AS entry_kind,
               e.exposed AS entry_exposed,
               e.hide_code AS entry_hide_code,
-              adder.login AS entry_added_by_login
+              adder.login AS entry_added_by_login,
+              am.display_name AS entry_added_by_name,
+              am.role = 'member' AS entry_added_by_member
          FROM studio_entries e
          JOIN sketches s ON s.id = e.sketch_id
          JOIN users u ON u.id = s.owner_id
          JOIN users adder ON adder.id = e.added_by
+         LEFT JOIN studio_members am
+           ON am.studio_id = ? AND am.user_id = e.added_by
         WHERE e.collection_id = ? AND e.kind = 'entry' AND s.deleted_at IS NULL
               ${sketchFilter}
         ORDER BY adder.login COLLATE NOCASE, e.added_at, e.sketch_id
         LIMIT ?`
     )
     .bind(
+      studioId,
       collectionId,
       ...(options.sketchId === undefined ? [] : [options.sketchId]),
       PROGRESS_ENTRY_LIMIT + 1
     )
-    .all<EntryRow & { entry_added_by_login: string }>();
+    .all<
+      EntryRow & {
+        entry_added_by_login: string;
+        entry_added_by_name: string | null;
+        entry_added_by_member: number | null;
+      }
+    >();
 
   const rows = results.slice(0, PROGRESS_ENTRY_LIMIT);
   // 作品ごとの版の一覧は 1 度の batch() で引く。Gist の無い作品は版も無い。
@@ -1607,6 +1690,8 @@ export async function loadCollectionProgress(
       },
       sketch: toSketchWithOwner(row),
       addedByLogin: row.entry_added_by_login,
+      addedByName: row.entry_added_by_name,
+      addedByMember: row.entry_added_by_member === 1,
       revisions:
         row.gist_id === null ? [] : (revisionsByGist.get(row.gist_id) ?? []),
     })),
@@ -1652,6 +1737,8 @@ export interface LineageEntry extends LineageItem {
   readonly depth: number;
   /** このコレクションに出した作品か (`kind = 'entry'`)。 */
   readonly submitted: boolean;
+  /** 作者がこのスタジオで名乗った名前 (ADR 0082)。名乗っていなければ null。 */
+  readonly ownerName: string | null;
 }
 
 /** コレクションの雛形からの系譜 (#276 / ADR 0060)。主催だけが読む。 */
@@ -1739,6 +1826,7 @@ export async function loadCollectionLineage(
          SELECT ${SKETCH_COLUMNS},
                 u.login AS owner_login, u.avatar_url AS owner_avatar_url,
                 t.depth AS lineage_depth,
+                om.display_name AS lineage_owner_name,
                 EXISTS (
                   SELECT 1 FROM studio_entries e
                    WHERE e.collection_id = ? AND e.sketch_id = s.id AND e.kind = 'entry'
@@ -1746,6 +1834,8 @@ export async function loadCollectionLineage(
            FROM tree t
            JOIN sketches s ON s.id = t.id
            JOIN users u ON u.id = s.owner_id
+           LEFT JOIN studio_members om
+             ON om.studio_id = ? AND om.user_id = s.owner_id
           ORDER BY t.depth, s.created_at, s.id
           LIMIT ?`
       )
@@ -1755,6 +1845,7 @@ export async function loadCollectionLineage(
         studioId,
         LINEAGE_MAX_DEPTH,
         collectionId,
+        studioId,
         LINEAGE_LIMIT + 1
       ),
   ]);
@@ -1776,6 +1867,7 @@ export async function loadCollectionLineage(
   const rows = (treeResult?.results ?? []) as (SketchWithOwnerRow & {
     lineage_depth: number;
     lineage_submitted: number;
+    lineage_owner_name: string | null;
   })[];
   return {
     studio,
@@ -1790,6 +1882,7 @@ export async function loadCollectionLineage(
         sketch,
         depth: row.lineage_depth,
         submitted: row.lineage_submitted === 1,
+        ownerName: row.lineage_owner_name,
       };
     }),
     truncated: rows.length > LINEAGE_LIMIT,

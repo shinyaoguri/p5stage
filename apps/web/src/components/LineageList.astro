@@ -1,7 +1,9 @@
 ---
 /**
  * 雛形からの派生の系譜を、入れ子のリストで描く (#276 / ADR 0060)。子を自分自身で描く。
+ * 作者はスタジオで名乗った名前を添えて「名前 @login」で出す (主催だけのページ — ADR 0082)。
  */
+import { memberLabel } from "../lib/studios/access";
 import type { LineageNode } from "../lib/studios/lineage";
 import type { LineageEntry } from "../lib/studios/store";
 import { sketchPath, userPath } from "../lib/sketches/content";
@@ -25,7 +27,7 @@ const { nodes } = Astro.props;
           {item.sketch.title}
         </a>
         <a class="lineage-owner" href={userPath(item.sketch.ownerLogin)}>
-          @{item.sketch.ownerLogin}
+          {memberLabel(item.sketch.ownerLogin, item.ownerName)}
         </a>
         <span class="lineage-time">
           <LocalTime value={item.sketch.createdAt} /> に派生

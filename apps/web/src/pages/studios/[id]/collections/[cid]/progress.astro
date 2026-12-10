@@ -22,7 +22,10 @@ import {
   sketchRevisionPath,
   userPath,
 } from "../../../../../lib/sketches/content";
-import { isAfterDeadline } from "../../../../../lib/studios/access";
+import {
+  isAfterDeadline,
+  memberLabel,
+} from "../../../../../lib/studios/access";
 import { isStudioId } from "../../../../../lib/studios/id";
 import {
   STUDIOS_PATH,
@@ -78,7 +81,12 @@ interface Row {
 }
 
 /** 出した人ごとにまとめる。ストアが出した人の順に並べて返す。 */
-const groups: { login: string; rows: Row[] }[] = [];
+const groups: {
+  login: string;
+  name: string | null;
+  member: boolean;
+  rows: Row[];
+}[] = [];
 for (const item of progress.entries) {
   const row: Row = {
     item,
@@ -88,7 +96,12 @@ for (const item of progress.entries) {
   if (last !== undefined && last.login === item.addedByLogin) {
     last.rows.push(row);
   } else {
-    groups.push({ login: item.addedByLogin, rows: [row] });
+    groups.push({
+      login: item.addedByLogin,
+      name: item.addedByName,
+      member: item.addedByMember,
+      rows: [row],
+    });
   }
 }
 
@@ -132,7 +145,14 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
       groups.map((group) => (
         <section class="member" data-progress-member={group.login}>
           <h2>
-            <a href={userPath(group.login)}>@{group.login}</a>
+            <a href={userPath(group.login)}>
+              {memberLabel(group.login, group.name)}
+            </a>
+            {group.member && group.name === null && (
+              <span class="unnamed" data-unnamed>
+                名乗っていません
+              </span>
+            )}
           </h2>
           {group.rows.map(({ item, timeline }) => {
             const { entry, sketch } = item;
@@ -391,5 +411,13 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
 
   .mark-late {
     color: var(--accent);
+  }
+
+  /* 名乗っていない人 (ADR 0082 の決定 1)。主催が声を掛けられるよう見分けて出す。 */
+  .unnamed {
+    margin-left: 0.5rem;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 400;
   }
 </style>
