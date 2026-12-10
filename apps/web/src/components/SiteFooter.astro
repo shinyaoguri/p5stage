@@ -101,6 +101,8 @@ const year = new Date().getFullYear();
     color: var(--muted);
     font-size: 0.75rem;
     line-height: 1.5;
+    /* ページ遷移で本文と一緒に入れ替えず、その場に留める (ADR 0093・styles/page-transition.css) */
+    view-transition-name: site-footer;
   }
 
   /* GitHub のフッターと同じく、左に名前と著作権表記、続けてリンクを 1 段に並べる。
