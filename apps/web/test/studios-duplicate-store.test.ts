@@ -142,6 +142,16 @@ function studioCount(): number {
 }
 
 describe("duplicateStudio", () => {
+  it("Gist のまとめての取得の設定は引き継がない (#446)", async () => {
+    sqlite.exec(`UPDATE studios SET gist_clone = 1 WHERE id = '${SOURCE}'`);
+    const created = await duplicateStudio(db, SOURCE, HOST, INPUT, NOW);
+    const id = created?.studio.id ?? "";
+    expect(created?.studio.gistClone).toBe(false);
+    expect(rows("SELECT gist_clone FROM studios WHERE id = ?", id)).toEqual([
+      { gist_clone: 0 },
+    ]);
+  });
+
   it("主催は、設定とコレクションをコピーした新しいスタジオを作れる", async () => {
     const created = await duplicateStudio(db, SOURCE, HOST, INPUT, NOW);
     expect(created).not.toBeNull();

@@ -36,6 +36,10 @@ import {
   type HostAction,
   type StudioPerson,
 } from "../../../lib/studios/access";
+import {
+  GIST_CLONE_JOIN_NOTICE,
+  GIST_CLONE_SUBMIT_NOTICE,
+} from "../../../lib/studios/gist-clone";
 import { isStudioId } from "../../../lib/studios/id";
 import {
   STUDIOS_PATH,
@@ -279,6 +283,11 @@ const memberGroups = [
             {archived
               ? "このスタジオは受付を閉じているため、新しく参加できません。"
               : "このスタジオへの参加には、主催が配る招待 URL が要ります。"}
+          </p>
+        )}
+        {!page.removed && joinable && studio.gistClone && (
+          <p class="note" data-gist-clone-notice>
+            {GIST_CLONE_JOIN_NOTICE}
           </p>
         )}
       </section>
@@ -555,6 +564,13 @@ const memberGroups = [
                               aria-live="polite"
                               hidden
                             />
+                          )}
+                        {!manage &&
+                          studio.gistClone &&
+                          ownSketches.length > 0 && (
+                            <p class="note" data-gist-clone-notice>
+                              {GIST_CLONE_SUBMIT_NOTICE}
+                            </p>
                           )}
                         {(manage || ownSketches.length > 0) && (
                           <div class="studio-actions">

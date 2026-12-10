@@ -31,6 +31,7 @@ import {
 import { duplicateCollections, duplicateOffset } from "./duplicate";
 import { generateInviteToken, generateStudioId } from "./id";
 import { LINEAGE_LIMIT, LINEAGE_MAX_DEPTH, type LineageItem } from "./lineage";
+import type { GistCloneTarget } from "./gist-clone";
 import type { SubmitTargetRow } from "./submit-target";
 import { templateRejection, type TemplateRejection } from "./template";
 import type {
@@ -57,6 +58,7 @@ interface StudioRow {
   readonly visibility: string;
   readonly join_policy: string;
   readonly default_license: string | null;
+  readonly gist_clone: number;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -95,7 +97,7 @@ interface EntryRow extends SketchWithOwnerRow {
 
 /** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
 const STUDIO_COLUMNS =
-  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.default_license, st.created_at, st.updated_at";
+  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.default_license, st.gist_clone, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
   "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, created_at, updated_at";
@@ -132,6 +134,7 @@ function toStudio(row: StudioRow): Studio {
     joinPolicy: row.join_policy as JoinPolicy,
     // CHECK が 5 つに縛っているが、型を合わせるついでに識別子でないものは null に倒す。
     defaultLicense: isLicense(row.default_license) ? row.default_license : null,
+    gistClone: row.gist_clone === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -208,6 +211,8 @@ export async function createStudio(
       visibility: "members",
       joinPolicy: "invite",
       defaultLicense: null,
+      // Gist のまとめての取得は既定でオフ (#446)。主催が設定ページで許す。
+      gistClone: false,
       createdAt: now,
       updatedAt: now,
     },
@@ -309,6 +314,8 @@ export async function duplicateStudio(
   return {
     studio: {
       ...copied,
+      // Gist のまとめての取得は引き継がない (#446 / ADR 0087 の決定 4)。表の既定 (0) と合わせる。
+      gistClone: false,
       id,
       ownerId: hostId,
       title: input.title,
@@ -538,6 +545,32 @@ export async function updateStudioDefaultLicense(
 }
 
 /**
+ * 主催がメンバーの作品の Gist をまとめて取得できるか (#446 / ADR 0087) を切り替える。
+ * 主催 (共同主催を含む) でなければ何も起きず false。
+ *
+ * 出された作品の記録 (`studio_entries.gist_clone`) には触らない。オフにしている間は
+ * スクリプトを誰にも渡さず (`listGistCloneTargets`)、オンに戻せば、オンの間に出された
+ * 作品がまた対象になる。オフの間に出された作品は、オンに戻しても対象にならない。
+ */
+export async function updateStudioGistClone(
+  db: D1Database,
+  studioId: string,
+  hostId: number,
+  enabled: boolean,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studios SET gist_clone = ?, updated_at = ?
+        WHERE id = ? AND ${IS_HOST}`
+    )
+    .bind(enabled ? 1 : 0, now, studioId, studioId, hostId)
+    .run();
+
+  return result.meta.changes > 0;
+}
+
+/**
  * 主催の立場を変える (#271)。`promote` はメンバーを主催に、`demote` は共同主催を
  * メンバーに戻す。変えられなければ何も起きず false — 呼び出し側は 404 に倒す。
  *
@@ -656,6 +689,7 @@ export async function listSubmitTargets(
     .prepare(
       `SELECT st.id AS studio_id, st.title AS studio_title,
               st.visibility AS studio_visibility, st.default_license AS studio_license,
+              st.gist_clone AS studio_gist_clone,
               m.role, m.joined_at,
               c.id AS collection_id, c.title AS collection_title, c.position,
               c.deadline_at, c.draft, c.hosts_only,
@@ -675,6 +709,7 @@ export async function listSubmitTargets(
       studio_title: string;
       studio_visibility: string;
       studio_license: string | null;
+      studio_gist_clone: number;
       role: string;
       joined_at: number;
       collection_id: string;
@@ -693,6 +728,7 @@ export async function listSubmitTargets(
     studioTitle: row.studio_title,
     studioVisibility: row.studio_visibility as StudioVisibility,
     studioLicense: isLicense(row.studio_license) ? row.studio_license : null,
+    studioGistClone: row.studio_gist_clone === 1,
     role: row.role as StudioRole,
     joinedAt: row.joined_at,
     collectionId: row.collection_id,
@@ -1051,6 +1087,8 @@ export interface EntryContext {
   readonly deadlineAt: number | null;
   /** 出し先のスタジオの見える範囲。出した作品が外から見えるかの案内に使う。 */
   readonly visibility: StudioVisibility;
+  /** 主催が Gist をまとめて取得できるスタジオか (#446)。告知を見せずに出すのを断るのに使う。 */
+  readonly gistClone: boolean;
 }
 
 /** 出し先を引く。所属していなければ (コレクションが無いのと同じく) null。 */
@@ -1061,7 +1099,8 @@ export async function getEntryContext(
 ): Promise<EntryContext | null> {
   const row = await db
     .prepare(
-      `SELECT c.studio_id, m.role, st.archived_at, st.visibility, c.draft, c.deadline_at
+      `SELECT c.studio_id, m.role, st.archived_at, st.visibility, st.gist_clone,
+              c.draft, c.deadline_at
          FROM studio_collections c
          JOIN studios st ON st.id = c.studio_id
          JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
@@ -1073,6 +1112,7 @@ export async function getEntryContext(
       role: string;
       archived_at: number | null;
       visibility: string;
+      gist_clone: number;
       draft: number;
       deadline_at: number | null;
     }>();
@@ -1085,6 +1125,7 @@ export async function getEntryContext(
     collectionDraft: row.draft === 1,
     deadlineAt: row.deadline_at,
     visibility: row.visibility as StudioVisibility,
+    gistClone: row.gist_clone === 1,
   };
 }
 
@@ -1100,6 +1141,11 @@ export interface EntryInput {
    * 呼び出し側が `canHideCode` で見る。ピックだけという約束は表の CHECK でも守る。
    */
   readonly hideCode: boolean;
+  /**
+   * 出す画面が「主催が Gist をまとめて取得できる」告知を見せたか (#446 / ADR 0087)。
+   * 見せていなければ、スタジオの設定がオンでも取得の対象にしない。
+   */
+  readonly gistCloneNotice: boolean;
 }
 
 /**
@@ -1113,6 +1159,12 @@ export interface EntryInput {
  * **同じ文の中で**スタジオの今の範囲から決める。引いてから書く 2 手にすると、その間に主催が
  * 範囲を変えたときに食い違う。出し直しでも記録し直す (ADR 0043 の決定 6)。
  *
+ * 出した時点でスタジオの Gist の取得の設定がオンだったか (`gist_clone` — #446 / ADR 0087) も
+ * 同じ文の中で決める。メンバーが出した作品 (entry) で、**出す画面が告知を見せていて**
+ * (`gistCloneNotice`)、今の設定がオンのときだけ 1。主催のピックは常に 0 (作者が告知を
+ * 見ていない)。画面を開いた後に主催が設定をオンにしても、告知を見ていない出し方は 1 に
+ * ならない。出し直せば、そのときの設定と告知で記録し直す。
+ *
  * 出し直しは時刻と版の上書き (締切後の出し直しは締切後になる)。**種類が違う置き直しは
  * しない** — メンバーが出した作品を主催がピックとして置き直すと、出した記録 (時刻・
  * 締切後の目印) がピックに化けて消えるため。種類が食い違えば false を返し、呼び出し側が断る。
@@ -1125,8 +1177,10 @@ export async function upsertEntry(
   const result = await db
     .prepare(
       `INSERT INTO studio_entries
-         (collection_id, sketch_id, added_by, added_at, added_revision, kind, exposed, hide_code)
-       SELECT c.id, ?, ?, ?, ?, ?, st.visibility <> 'members', ?
+         (collection_id, sketch_id, added_by, added_at, added_revision, kind, exposed, hide_code,
+          gist_clone)
+       SELECT c.id, ?, ?, ?, ?, ?, st.visibility <> 'members', ?,
+              CASE WHEN ? = 'entry' AND ? = 1 THEN st.gist_clone ELSE 0 END
          FROM studio_collections c
          JOIN studios st ON st.id = c.studio_id
          JOIN studio_members m ON m.studio_id = c.studio_id AND m.user_id = ?
@@ -1137,7 +1191,8 @@ export async function upsertEntry(
               added_at = excluded.added_at,
               added_revision = excluded.added_revision,
               exposed = excluded.exposed,
-              hide_code = excluded.hide_code
+              hide_code = excluded.hide_code,
+              gist_clone = excluded.gist_clone
         WHERE studio_entries.kind = excluded.kind`
     )
     .bind(
@@ -1147,6 +1202,8 @@ export async function upsertEntry(
       input.revision,
       input.kind,
       input.hideCode ? 1 : 0,
+      input.kind,
+      input.gistCloneNotice ? 1 : 0,
       input.addedBy,
       input.collectionId
     )
@@ -1737,4 +1794,152 @@ export async function loadCollectionLineage(
     }),
     truncated: rows.length > LINEAGE_LIMIT,
   };
+}
+
+// --- Gist のまとめての取得 (#446 / ADR 0087) ------------------------------------
+
+/**
+ * スクリプトに入れる作品の条件。`e` = studio_entries、`s` = sketches。
+ *
+ * - メンバーが出した作品 (entry) で、出した時点で設定がオンだったもの (`e.gist_clone`)
+ * - 出した人が作品の作者 (メンバーは自分の作品だけを出せる — 守りの重ね)
+ * - 削除した作品 (ADR 0026) と、Gist が消えて凍結した作品は入れない (辿っても 404)
+ */
+const GIST_CLONE_SKETCH = `s.deleted_at IS NULL AND s.gist_deleted_at IS NULL AND s.gist_id IS NOT NULL`;
+
+const GIST_CLONE_ENTRY = `e.kind = 'entry' AND e.gist_clone = 1
+  AND e.added_by = s.owner_id
+  AND ${GIST_CLONE_SKETCH}`;
+
+export type GistCloneListing =
+  | { readonly kind: "not_found" }
+  | { readonly kind: "disabled" }
+  | {
+      readonly kind: "ok";
+      readonly studioTitle: string;
+      /** スタジオのコレクション全部を並び順に (番号を振るため)。 */
+      readonly collections: readonly { id: string; title: string }[];
+      readonly targets: readonly GistCloneTarget[];
+    };
+
+/**
+ * まとめて取得する作品の一覧を引く。**Gist の ID を主催に渡す唯一の経路** (ADR 0065 の例外)。
+ *
+ * - 主催 (共同主催を含む) でなければ `not_found` (呼び出し側は 404 — 存在を漏らさない)
+ * - 設定がオフなら `disabled`。Gist の ID は読みもしない
+ *
+ * 一覧を読む文にも主催であること・設定がオンであることを WHERE に重ねる。判定と読み出しの
+ * 間に設定がオフにされても、ID を返さない。
+ */
+export async function listGistCloneTargets(
+  db: D1Database,
+  studioId: string,
+  hostId: number
+): Promise<GistCloneListing> {
+  const head = await db
+    .prepare(
+      `SELECT st.title, st.gist_clone FROM studios st
+        WHERE st.id = ? AND st.deleted_at IS NULL AND ${IS_HOST}`
+    )
+    .bind(studioId, studioId, hostId)
+    .first<{ title: string; gist_clone: number }>();
+  if (head === null) return { kind: "not_found" };
+  if (head.gist_clone !== 1) return { kind: "disabled" };
+
+  const [collections, targets] = await db.batch<unknown>([
+    db
+      .prepare(
+        `SELECT id, title FROM studio_collections
+          WHERE studio_id = ?
+          ORDER BY position, created_at, id`
+      )
+      .bind(studioId),
+    db
+      .prepare(
+        `SELECT c.id AS collection_id, c.title AS collection_title, c.position,
+                u.id AS user_id, u.login, s.id AS sketch_id, s.title AS sketch_title,
+                s.gist_id, e.added_at
+           FROM studio_entries e
+           JOIN studio_collections c ON c.id = e.collection_id
+           JOIN studios st ON st.id = c.studio_id
+           JOIN sketches s ON s.id = e.sketch_id
+           JOIN users u ON u.id = s.owner_id
+          WHERE c.studio_id = ? AND st.deleted_at IS NULL AND st.gist_clone = 1
+            AND ${IS_HOST}
+            AND ${GIST_CLONE_ENTRY}
+          ORDER BY c.position, u.login, e.added_at, s.id`
+      )
+      .bind(studioId, studioId, hostId),
+  ]);
+
+  const collectionRows = (collections?.results ?? []) as {
+    id: string;
+    title: string;
+  }[];
+  const targetRows = (targets?.results ?? []) as {
+    collection_id: string;
+    collection_title: string;
+    position: number;
+    user_id: number;
+    login: string;
+    sketch_id: string;
+    sketch_title: string;
+    gist_id: string;
+    added_at: number;
+  }[];
+
+  return {
+    kind: "ok",
+    studioTitle: head.title,
+    collections: collectionRows.map((row) => ({
+      id: row.id,
+      title: row.title,
+    })),
+    targets: targetRows.map((row) => ({
+      collectionId: row.collection_id,
+      collectionTitle: row.collection_title,
+      collectionPosition: row.position,
+      userId: row.user_id,
+      login: row.login,
+      sketchId: row.sketch_id,
+      sketchTitle: row.sketch_title,
+      gistId: row.gist_id,
+      addedAt: row.added_at,
+    })),
+  };
+}
+
+/** 設定ページに出す件数。Gist の ID は読まない。 */
+export interface GistCloneCounts {
+  /** 取得の対象になる作品 (設定がオンの間に出された作品)。 */
+  readonly included: number;
+  /** メンバーが出したが、設定がオフの間に出されたので対象にならない作品。 */
+  readonly excluded: number;
+}
+
+/**
+ * 設定ページに出す件数を数える (設定がオンの間だけ呼ぶ)。件数だけで Gist の ID は返さない
+ * ので、主催であることは呼び出し側 (設定ページ — `canManageStudio`) が確かめる。
+ *
+ * `excluded` は、取得できる作品 (削除・凍結していない) のうち、設定がオフの間に出された
+ * もの (作者が出し直せば対象になる)。
+ */
+export async function countGistCloneEntries(
+  db: D1Database,
+  studioId: string
+): Promise<GistCloneCounts> {
+  const row = await db
+    .prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN ${GIST_CLONE_ENTRY} THEN 1 ELSE 0 END), 0) AS included,
+         COALESCE(SUM(CASE WHEN e.gist_clone = 0 AND ${GIST_CLONE_SKETCH} THEN 1 ELSE 0 END), 0)
+           AS excluded
+         FROM studio_entries e
+         JOIN studio_collections c ON c.id = e.collection_id
+         JOIN sketches s ON s.id = e.sketch_id
+        WHERE c.studio_id = ? AND e.kind = 'entry'`
+    )
+    .bind(studioId)
+    .first<{ included: number; excluded: number }>();
+  return { included: row?.included ?? 0, excluded: row?.excluded ?? 0 };
 }

@@ -243,6 +243,7 @@ describe("系譜 (loadCollectionLineage)", () => {
         revision: "rev",
         kind: "entry",
         hideCode: false,
+        gistCloneNotice: false,
       },
       NOW
     );

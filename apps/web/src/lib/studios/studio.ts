@@ -4,7 +4,8 @@ import type { License } from "../sketches/license";
  * スタジオ (#207 / #282 / #283 / #291) のデータの形。
  *
  * D1 にも DOM にも触らない。表の定義は `migrations/0028_studios.sql` と
- * `0029_studio_visibility.sql`・`0030_studio_default_license.sql`。
+ * `0029_studio_visibility.sql`・`0030_studio_default_license.sql`・
+ * `0039_studio_gist_clone.sql` など。
  */
 
 /** スタジオの中での立場。作成者は host として所属する。 */
@@ -60,6 +61,11 @@ export interface Studio {
    * 作品のライセンスは作者が決める (`studioLicenseAdvice`)。
    */
   readonly defaultLicense: License | null;
+  /**
+   * 主催がメンバーの作品の Gist をまとめて取得できるか (#446 / ADR 0087)。オンの間は参加の
+   * 画面と作品を出す欄で告知し、オンの間に出された作品だけが対象になる。
+   */
+  readonly gistClone: boolean;
   readonly createdAt: number;
   readonly updatedAt: number;
 }

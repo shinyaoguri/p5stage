@@ -21,6 +21,7 @@ function row(overrides: Partial<SubmitTargetRow>): SubmitTargetRow {
     studioTitle: "A",
     studioVisibility: "members",
     studioLicense: null,
+    studioGistClone: false,
     role: "member",
     joinedAt: 1,
     collectionId: "col-1",
