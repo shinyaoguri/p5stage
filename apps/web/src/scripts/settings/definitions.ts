@@ -163,19 +163,17 @@ export const SETTING_DEFS = {
   },
 
   /*
-   * 行ごとに文字の下に敷く墨の札の濃さ (ADR 0068)。白文字と影で読ませていた頃の
-   * 「不透明度・影のぼかし・影の色・行番号の不透明度」の置き換え。
-   *
-   * 下限は、真っ白な作品の上でも既定テーマの文字色がどれも 4.5:1 を保つ濃さ
-   * (test/editor-card-contrast.test.ts が縛る)。それより薄くはさせない。
+   * 作品の上のコードの文字に付ける影のぼかし (px — ADR 0076)。影の色は文字の反対側で
+   * テーマとサイトの明暗から決まる (css-variables.ts) ので、設定はぼかしだけ。
+   * 0 にすると影が消え、文字だけが作品に載る。
    */
-  cardOpacity: {
+  textShadowBlur: {
     kind: "number",
-    label: "札の濃さ",
-    min: 0.8,
-    max: 1,
-    step: 0.05,
-    default: 0.8,
+    label: "影のぼかし",
+    min: 0,
+    max: 8,
+    step: 1,
+    default: 3,
   },
 
   cursorColor: { kind: "color", label: "色", default: "#ffffff" },
@@ -465,7 +463,7 @@ export const SETTING_SECTIONS: readonly SettingSection[] = [
         keys: ["fontFamily", "fontSize", "fontWeight", "lineHeight"],
         defaultOpen: true,
       },
-      { title: "コードの札", keys: ["cardOpacity"] },
+      { title: "コードの影", keys: ["textShadowBlur"] },
       {
         title: "カーソル",
         keys: [

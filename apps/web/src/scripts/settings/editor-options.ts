@@ -27,7 +27,7 @@ export function editorOptionsFor(
   scheme: ResolvedColorScheme = "dark"
 ): editor.IEditorOptions & editor.IGlobalEditorOptions {
   return {
-    // 既定テーマはサイトの明暗で紙の札の版に読み替える (ADR 0070)。
+    // 既定テーマはサイトの明暗で紙の影の版に読み替える (ADR 0070)。
     theme: resolveThemeName(settings.editorTheme, scheme),
     fontFamily: settings.fontFamily,
     fontSize: settings.fontSize,

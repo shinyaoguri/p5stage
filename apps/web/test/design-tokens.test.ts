@@ -125,7 +125,7 @@ describe("色のトークン", () => {
     expect(lightBlock).not.toMatch(/--(ink|paper):/);
   });
 
-  it("明の地は紙、暗の地は墨と同じ値 (エディタの札のコントラストはこの値で測る)", () => {
+  it("明の地は紙、暗の地は墨と同じ値 (エディタの文字の影のコントラストはこの値で測る)", () => {
     expect(SCHEMES.light.get("bg")).toBe(
       darkBlock.match(/--paper:\s*(#[0-9a-f]{6})/i)?.[1]
     );

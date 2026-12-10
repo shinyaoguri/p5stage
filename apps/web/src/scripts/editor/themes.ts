@@ -3,13 +3,13 @@
  *
  * 実行キャンバスの上にコードを重ねる (要件 3.1) ため、どのテーマでも
  * `editor.background` は完全な透明で固定し、変えるのは構文色だけにする。
- * 文字の下には行ごとに墨の札を敷く (styles/editor-overlay.css・ADR 0068)。
+ * 文字には反対側の色の影を付けて作品の上で読ませる (styles/editor-overlay.css・ADR 0076)。
  * 既定テーマはサイトの配色に合わせたもの、ほかのパレットは移植元 canvastage の配色を
  * そのまま引き継いだもの。
  *
- * サイトが明のとき (ADR 0070) は、既定テーマを選んでいる人には紙の札と
- * `PAPER_PALETTE` の構文色 (`LIGHT_THEME_NAME`) を当てる。ほかのテーマは暗い札で
- * 読む配色なので、明のときも札を墨 (`--ink`) のまま敷く (`cardBaseFor`)。
+ * サイトが明のとき (ADR 0070) は、既定テーマを選んでいる人には紙の影と
+ * `PAPER_PALETTE` の構文色 (`LIGHT_THEME_NAME`) を当てる。ほかのテーマは暗い影で
+ * 読む配色なので、明のときも影を墨 (`--ink`) のまま付ける (`shadowBaseFor`)。
  */
 
 import type { editor } from "monaco-editor";
@@ -35,16 +35,16 @@ export interface ThemePalette {
 /**
  * 既定テーマのコメントと行番号の色 (ADR 0068)。
  *
- * サイトの `--muted` (#9b9b95) より一段明るい。札の濃さの下限 (80%) で真っ白な作品の
- * 上に置いても 4.5:1 を保つため (`--muted` のままでは 3.95:1)。
- * test/editor-card-contrast.test.ts が縛る。
+ * サイトの `--muted` (#9b9b95) より一段明るい。札を敷いていた頃 (ADR 0069) に、80% の札を
+ * 真っ白な作品に重ねても 4.5:1 を保つ色として選んだ。影の色 (墨) の上でも 4.5:1 以上ある
+ * ことを test/editor-code-contrast.test.ts が縛る。
  */
 export const CODE_MUTED = "AAAAA4";
 
-/** 全テーマ共通の色 (暗い札)。背景の透明はここで担保する。 */
+/** 全テーマ共通の色 (墨の影)。背景の透明はここで担保する。 */
 const TRANSPARENT_COLORS: Readonly<Record<string, string>> = {
   "editor.background": "#00000000",
-  // 行番号は札の上に載るので、テーマを問わず札の上で読める色にそろえる。
+  // 行番号は本文と同じ墨の影で読ませるので、テーマを問わず影の上で読める色にそろえる。
   "editorLineNumber.foreground": `#${CODE_MUTED}`,
   "editorLineNumber.activeForeground": "#F2F2EE",
   "editor.lineHighlightBackground": "#ffffff08",
@@ -55,12 +55,12 @@ const TRANSPARENT_COLORS: Readonly<Record<string, string>> = {
 };
 
 /**
- * 紙の札のコメントと行番号の色 (ADR 0070)。札の濃さの下限 (80%) で真っ黒な作品の
- * 上に置いても 4.5:1 を保つ。test/editor-card-contrast.test.ts が縛る。
+ * 紙の影のコメントと行番号の色 (ADR 0070)。影の色 (紙) の上で 4.5:1 を保つ。
+ * test/editor-code-contrast.test.ts が縛る。
  */
 export const PAPER_CODE_MUTED = "4A4A45";
 
-/** 紙の札の共通の色。暗い札の白の半透明を、墨の半透明に置き換える。 */
+/** 紙の影の共通の色。墨の影の白の半透明を、墨の半透明に置き換える。 */
 const PAPER_COLORS: Readonly<Record<string, string>> = {
   ...TRANSPARENT_COLORS,
   "editorLineNumber.foreground": `#${PAPER_CODE_MUTED}`,
@@ -78,7 +78,7 @@ const PAPER_COLORS: Readonly<Record<string, string>> = {
  */
 export const DEFAULT_THEME_NAME = "transparent-dark";
 
-/** パレットから Monaco のテーマ定義を作る。`light` は紙の札に載せる配色。 */
+/** パレットから Monaco のテーマ定義を作る。`light` は紙の影で読ませる配色。 */
 export function createThemeData(
   palette: ThemePalette,
   scheme: ResolvedColorScheme = "dark"
@@ -110,8 +110,8 @@ export function createThemeData(
  * 既定テーマの配色 (ADR 0068)。
  *
  * 主色 (#3df5d6 — 操作・選択中)・ライブ (#ffc24b)・危険 (#ff6b5e) と取り違えない
- * 色相に寄せる。前景・関数・変数はサイトの文字色 `--fg` と同じ。どの色も、札の濃さの
- * 下限で真っ白な作品の上に置いて 4.5:1 を保つ (test/editor-card-contrast.test.ts)。
+ * 色相に寄せる。前景・関数・変数はサイトの文字色 `--fg` と同じ。どの色も、影の色 (墨) の
+ * 上で 4.5:1 を保つ (test/editor-code-contrast.test.ts)。
  */
 export const INK_PALETTE: ThemePalette = {
   comment: CODE_MUTED,
@@ -136,9 +136,8 @@ export const DEFAULT_THEME_DATA: editor.IStandaloneThemeData =
 export const LIGHT_THEME_NAME = "transparent-light";
 
 /**
- * 紙の札に載せる既定テーマの配色 (ADR 0070)。色相は `INK_PALETTE` にそろえて暗く寄せる。
- * どの色も、札の濃さの下限で真っ黒な作品の上に置いて 4.5:1 を保つ
- * (test/editor-card-contrast.test.ts)。
+ * 紙の影で読ませる既定テーマの配色 (ADR 0070)。色相は `INK_PALETTE` にそろえて暗く寄せる。
+ * どの色も、影の色 (紙) の上で 4.5:1 を保つ (test/editor-code-contrast.test.ts)。
  */
 export const PAPER_PALETTE: ThemePalette = {
   comment: PAPER_CODE_MUTED,
@@ -160,7 +159,7 @@ export const LIGHT_THEME_DATA: editor.IStandaloneThemeData = createThemeData(
 
 /**
  * 設定のテーマ名と、いま見えている明暗から、Monaco に当てるテーマ名を決める。
- * 明に読み替えるのは既定テーマだけ (ほかのテーマは暗い札で読む配色)。
+ * 明に読み替えるのは既定テーマだけ (ほかのテーマは墨の影で読む配色)。
  */
 export function resolveThemeName(
   name: string,
@@ -172,10 +171,10 @@ export function resolveThemeName(
 }
 
 /**
- * 札の地にするトークン。既定テーマはサイトの地 (`--bg` — 明なら紙、暗なら墨) に従い、
+ * 文字の影にするトークン。既定テーマはサイトの地 (`--bg` — 明なら紙、暗なら墨) に従い、
  * ほかのテーマは明暗に関係なく墨 (`--ink`) にする。
  */
-export function cardBaseFor(name: string): "--bg" | "--ink" {
+export function shadowBaseFor(name: string): "--bg" | "--ink" {
   return name === DEFAULT_THEME_NAME ? "--bg" : "--ink";
 }
 
