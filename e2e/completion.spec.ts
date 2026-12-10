@@ -30,7 +30,7 @@ import {
   openEditor,
   openFile,
   openSettings,
-  readStoredDraft,
+  readDraftFile,
   settingControl,
   typeIntoEditor,
 } from "./helpers";
@@ -472,19 +472,6 @@ const MOUSE_PRESSED_SNIPPET = "マウスのボタンを押したとき";
 const MOUSE_DRAGGED_SNIPPET = "ボタンを押したまま動かしたとき";
 
 /**
- * `sketch.js` の今の中身。下書きの保存 (IndexedDB) から読む。
- *
- * 画面の行 (`.view-lines`) からは**字下げと行の並びが読めない** (空白は詰められ、
- * 行の DOM は見た目の順に並ばない)。骨組みが入った後の形はここで見る。
- */
-async function sketchSource(page: Page): Promise<string | null> {
-  const draft = (await readStoredDraft(page)) as {
-    files?: Record<string, string>;
-  } | null;
-  return draft?.files?.["sketch.js"] ?? null;
-}
-
-/**
  * p5 のスニペット (Issue #194)。
  *
  * どこで出すか・何を出すかの境界は apps/web/test/snippet-completion.test.ts が見る。
@@ -512,7 +499,7 @@ test.describe("p5 のスニペット (Issue #194)", () => {
     await page.keyboard.press("Enter");
     await page.keyboard.type("noLoop();");
     await expect
-      .poll(() => sketchSource(page))
+      .poll(() => readDraftFile(page))
       .toBe("function mousePressed() {\n  noLoop();\n}");
   });
 

@@ -18,6 +18,7 @@ import {
   fileTab,
   openEditor,
   previewFrame,
+  readDraftFile,
   typeIntoEditor,
 } from "./helpers";
 
@@ -110,7 +111,9 @@ test.describe("操作モード", () => {
   }) => {
     await openEditor(page);
     await runSketch(page, INPUT_LOGGER);
-    const code = await page.locator("#editor .view-lines").innerText();
+    // エディタの中身はモデルの値 (下書きに保存される値) で見る。画面の行
+    // (`.view-lines`) は再描画の時点で空白が増えたり減ったりする (#369)。
+    await expect.poll(() => readDraftFile(page)).toBe(INPUT_LOGGER);
 
     await page.locator("#mode-interact").click();
 
@@ -132,8 +135,20 @@ test.describe("操作モード", () => {
 
     await clickSketchUntilPressed(page);
 
-    // コードには何も打たれていない。
-    expect(await page.locator("#editor .view-lines").innerText()).toBe(code);
+    // コードには何も打たれていない。「保存がまだ来ていないだけ」と区別するため、
+    // 編集に戻って印を書き足し、その印まで入った下書きが「元のコード + 印」ちょうどに
+    // なることを見る。操作モードの間のキーがエディタへ漏れていれば、その文字が
+    // 間に挟まってちょうどにはならない。
+    await page.keyboard.press("ControlOrMeta+Backslash");
+    await expectInteract(page, false);
+    // 印が漏れの判定を誤らないよう、エディタへ戻れていること (⌘/Ctrl + \ で戻る 1 件と同じ確かめ) と
+    // カーソルが行の末尾にあることをそろえてから打つ。
+    await expect(page.locator("#editor")).toHaveCSS("pointer-events", "auto");
+    await page.keyboard.press("End");
+    await page.keyboard.type(" // e2e-end");
+    await expect
+      .poll(() => readDraftFile(page))
+      .toBe(`${INPUT_LOGGER} // e2e-end`);
   });
 
   test("スケッチの中から ⌘/Ctrl + \\ で編集に戻り、そのまま書ける", async ({
