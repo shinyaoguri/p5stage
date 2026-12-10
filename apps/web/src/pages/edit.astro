@@ -2,6 +2,7 @@
 import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
+import LogoMark from "../components/LogoMark.astro";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { configuredAssetsOrigin } from "../lib/assets/delivery-origin";
 import { presenceTiming } from "../lib/live/presence";
@@ -15,10 +16,9 @@ import "../styles/toolbar-button.css";
 /*
  * ホームへ戻るリンク (#306)。名前は `title` (ホバー) と `aria-label` (支援技術) が
  * 持ち、アイコンは読み上げから外す (makeToolbarLink と同じ約束 — toolbar-button.ts)。
- * アイコンはこのアプリのロゴ。形の正本は favicon なので、描き写さずにそれを読む。
+ * アイコンはこのアプリのロゴの印 (`LogoMark`)。
  */
 const HOME_LABEL = "ホームへ戻る";
-const LOGO_SRC = "/favicon.svg";
 
 // 実行環境のオリジンは実行時に決まるので、このページは静的化しない。
 export const prerender = false;
@@ -83,7 +83,7 @@ const presencePingMs = presenceTiming(
             title={HOME_LABEL}
             aria-label={HOME_LABEL}
           >
-            <img src={LOGO_SRC} alt="" width="20" height="20" />
+            <LogoMark size={20} />
           </a>
 
           <div id="file-tabs" />
@@ -1845,7 +1845,7 @@ const presencePingMs = presenceTiming(
      (ADR 0077 決定 1)。帯の端で唯一の色が、書いている間ずっと目の端に残っていた。
      大きさは操作列のアイコン (16px) ではなくサイトのヘッダーの印と同じ 20px
      (ADR 0080 の 5)。ボタンの枠 (28px、狭い幅で 24px) に収まる。 */
-  #home-link img {
+  #home-link :global(.logo-mark) {
     display: block;
     width: 20px;
     height: 20px;
@@ -1856,8 +1856,8 @@ const presencePingMs = presenceTiming(
       opacity 0.15s;
   }
 
-  #home-link:hover img,
-  #home-link:focus-visible img {
+  #home-link:hover :global(.logo-mark),
+  #home-link:focus-visible :global(.logo-mark) {
     filter: none;
     opacity: 1;
   }

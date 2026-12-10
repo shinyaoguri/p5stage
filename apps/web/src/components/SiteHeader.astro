@@ -29,15 +29,14 @@ const onExplore = Astro.url.pathname === EXPLORE_PATH;
 const SEARCH_PATH = "/search";
 const onSearch = Astro.url.pathname === SEARCH_PATH;
 
-/** ロゴの画像。エディタの帯のホームへ戻るリンクと同じ正本 (favicon)。 */
-const LOGO_SRC = "/favicon.svg";
 import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
+import LogoMark from "./LogoMark.astro";
 ---
 
 <header class="site-header">
   <div class="site-header-inner">
     <a class="site-logo" href="/">
-      <img src={LOGO_SRC} alt="" width="20" height="20" />
+      <LogoMark size={20} />
       <span>
         <span class="site-logo-p5">p5</span>stage
       </span>

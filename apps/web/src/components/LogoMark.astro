@@ -1,0 +1,52 @@
+---
+/**
+ * ロゴの印 (ADR 0080、#545)。ティールの判子から墨の P を抜き、膨らみに白い灯りを置く。
+ *
+ * **形の正本はここ。** タブのアイコン (`public/favicon.svg`) はページの明暗を受け取れないので
+ * 暗い面の色で塗った写しを置き、形と色が揃っていることを test/logo-mark.test.ts が縛る。
+ *
+ * ページの中の印は `<img>` で favicon を読まず、ここで描いてトークンで塗る。明るい面では
+ * `--accent` が濃いティールになるので、印も隣の「p5」の文字と同じティールになる
+ * (前は印だけが暗い面の明るいティールのまま残っていた)。P の墨と灯りの白は
+ * 明暗で変わらない `--ink` / `--paper` で、判子は自分の地を持ったまま。
+ */
+
+interface Props {
+  /** 一辺の px。 */
+  size: number;
+}
+
+const { size } = Astro.props;
+---
+
+<svg
+  class="logo-mark"
+  viewBox="0 0 32 32"
+  width={size}
+  height={size}
+  aria-hidden="true"
+  focusable="false"
+>
+  <rect class="logo-mark-tile" width="32" height="32"></rect>
+  <path class="logo-mark-p" d="M5 5h22v22H11V32H5z"></path>
+  <circle class="logo-mark-light" cx="16" cy="16" r="6"></circle>
+</svg>
+
+<style>
+  .logo-mark {
+    display: block;
+    flex: none;
+  }
+
+  .logo-mark-tile {
+    fill: var(--accent);
+  }
+
+  .logo-mark-p {
+    fill: var(--ink);
+  }
+
+  .logo-mark-light {
+    fill: var(--paper);
+  }
+</style>

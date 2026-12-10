@@ -17,6 +17,7 @@ import {
 import { env } from "cloudflare:workers";
 
 import LocalTime from "../../components/LocalTime.astro";
+import LogoMark from "../../components/LogoMark.astro";
 import SketchAboutDrawer from "../../components/SketchAboutDrawer.astro";
 import SketchGrid from "../../components/SketchGrid.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
@@ -311,8 +312,6 @@ const notice = (() => {
  */
 const termsVersion = readTermsVersion();
 const privacyVersion = readPrivacyVersion();
-
-const LOGO_SRC = "/favicon.svg";
 ---
 
 <BaseLayout
@@ -346,7 +345,7 @@ const LOGO_SRC = "/favicon.svg";
     {/* 上端の墨の帯。見た目は styles/sketch-bar.css。 */}
     <header class="sketch-bar">
       <a class="sketch-bar-logo" href="/" aria-label="p5stage (トップへ)">
-        <img src={LOGO_SRC} alt="" width="16" height="16" />
+        <LogoMark size={16} />
         <span class="sketch-bar-logo-name">p5stage</span>
       </a>
 
