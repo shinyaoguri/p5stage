@@ -62,6 +62,11 @@ export interface Studio {
    */
   readonly defaultLicense: License | null;
   /**
+   * 名乗る名前の入力例 (ADR 0082 の決定 1)。主催が設定で示す。null は示さない。
+   * 見本に出すだけで、形式を強制しない。
+   */
+  readonly nameHint: string | null;
+  /**
    * 主催がメンバーの作品の Gist をまとめて取得できるか (#446 / ADR 0087)。オンの間は参加の
    * 画面と作品を出す欄で告知し、オンの間に出された作品だけが対象になる。
    */
@@ -87,6 +92,11 @@ export interface StudioMember {
   readonly avatarUrl: string | null;
   readonly role: StudioRole;
   readonly joinedAt: number;
+  /**
+   * スタジオの中だけで使う名前 (ADR 0082)。本人が名乗っていなければ null。**所属者にだけ**
+   * 入れて返し、所属していない閲覧者には null で返す (`memberNamesVisible`)。
+   */
+  readonly displayName: string | null;
 }
 
 /** 主催が名簿から外した人 (#364)。外した主催の設定ページにだけ並べる。 */

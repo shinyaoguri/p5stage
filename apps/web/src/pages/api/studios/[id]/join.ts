@@ -8,6 +8,9 @@
  *
  * どちらも何度叩いても行は増えず、既に主催なら主催のまま。
  *
+ * 本文に `name` があれば、参加したスタジオの中だけで使う名前として名乗る (#538 /
+ * ADR 0082)。名乗ることは必須にしない。値が使えなければ参加する前に 400 で断る。
+ *
  * 鍵が合わない・スタジオが無い・受付を閉じたスタジオに新しく入ろうとした・open でない、
  * はどれも同じ 404。区別すると、鍵を当てずっぽうで試す相手や members のスタジオの
  * 存在を確かめたい相手に手掛かりを与える。
@@ -17,10 +20,15 @@ import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
 import { isStudioId, isInviteToken } from "../../../../lib/studios/id";
+import {
+  parseMemberName,
+  StudioInputError,
+} from "../../../../lib/studios/input";
 import { studioPath } from "../../../../lib/studios/paths";
 import {
   joinByInviteToken,
   joinOpenStudio,
+  setMemberName,
 } from "../../../../lib/studios/store";
 import {
   jsonError,
@@ -51,10 +59,22 @@ export const POST: APIRoute = async ({ request, url, params }) => {
 
   const parsed = await readJsonBody(request);
   if ("response" in parsed) return parsed.response;
-  const token =
+  const record =
     typeof parsed.body === "object" && parsed.body !== null
-      ? (parsed.body as Record<string, unknown>).token
-      : undefined;
+      ? (parsed.body as Record<string, unknown>)
+      : {};
+  const token = record.token;
+
+  // 名前は参加する前に読み切る。参加してから断ると、名乗れないまま所属だけが残る。
+  let name: string | null;
+  try {
+    name = parseMemberName(record.name);
+  } catch (error) {
+    if (error instanceof StudioInputError) {
+      return jsonError(400, "invalid_input", error.message);
+    }
+    throw error;
+  }
 
   let role;
   if (token === undefined) {
@@ -74,6 +94,10 @@ export const POST: APIRoute = async ({ request, url, params }) => {
       Date.now()
     );
     if (role === null) return invalidInvite();
+  }
+
+  if (name !== null) {
+    await setMemberName(env.DB, id, auth.session.user.id, name);
   }
 
   return Response.json(

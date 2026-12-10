@@ -351,3 +351,22 @@ export function visibleCollections<T extends Pick<StudioCollection, "draft">>(
     (collection) => !collection.draft || role === "host"
   );
 }
+
+// --- スタジオの中だけの名前 (#538 / ADR 0082) ----------------------------------
+
+/**
+ * 名乗った名前を見せるか。**そのスタジオの所属者 (主催とメンバー) にだけ**見せる
+ * (ADR 0082 の決定 2)。`unlisted` のスタジオを URL で見た人・ログインしていない人は
+ * 所属していないので見せない。名前はスタジオの外 (作品ページ・一覧・API) には出さない。
+ */
+export function memberNamesVisible(viewerRole: StudioRole | null): boolean {
+  return viewerRole !== null;
+}
+
+/**
+ * 名簿・進み具合・系譜に出す人の呼び方。名前があれば「名前 @login」、無ければ「@login」。
+ * 名前だけを出す箇所を作らない (ADR 0082 の決定 3 — 他人の名を名乗っても login で見分ける)。
+ */
+export function memberLabel(login: string, displayName: string | null): string {
+  return displayName === null ? `@${login}` : `${displayName} @${login}`;
+}

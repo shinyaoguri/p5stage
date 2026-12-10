@@ -6,6 +6,7 @@
  * があれば見える範囲と参加の仕方を変える (2 つは組で送る — `parseStudioAccessInput`)。
  * `defaultLicense` があれば既定のライセンスを変える (null は勧めない)。
  * `archived` があれば受付を閉じる (true) / 開け直す (false) (#272)。
+ * `nameHint` があれば名乗る名前の入力例を変える (null は示さない — #538 / ADR 0082)。
  * `gistClone` があれば、主催がメンバーの作品の Gist をまとめて取得できるかを切り替える
  * (#446 / ADR 0087)。
  * どれを 1 度に送ってもよい。
@@ -25,6 +26,7 @@ import {
   parseStudioAccessInput,
   parseStudioArchived,
   parseStudioDefaultLicense,
+  parseNameHint,
   parseStudioGistClone,
   parseStudioInput,
 } from "../../../lib/studios/input";
@@ -35,6 +37,7 @@ import {
   updateStudio,
   updateStudioAccess,
   updateStudioDefaultLicense,
+  updateStudioNameHint,
   updateStudioGistClone,
 } from "../../../lib/studios/store";
 import type { License } from "../../../lib/sketches/license";
@@ -89,6 +92,7 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
   const accessEdits = ACCESS_FIELDS.some((field) => field in record);
   const licenseEdit = "defaultLicense" in record;
   const archiveEdit = "archived" in record;
+  const nameHintEdit = "nameHint" in record;
   const gistCloneEdit = "gistClone" in record;
   if (
     !regenerate &&
@@ -96,6 +100,7 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
     !accessEdits &&
     !licenseEdit &&
     !archiveEdit &&
+    !nameHintEdit &&
     !gistCloneEdit
   ) {
     return jsonError(400, "invalid_input", "変更する項目がありません");
@@ -106,8 +111,10 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
   let access: StudioAccessInput | null = null;
   let defaultLicense: License | null = null;
   let archived: boolean | null = null;
+  let nameHint: string | null = null;
   let gistClone: boolean | null = null;
   try {
+    if (nameHintEdit) nameHint = parseNameHint(record.nameHint);
     if (edits) input = parseStudioInput(record);
     if (accessEdits) access = parseStudioAccessInput(record);
     if (licenseEdit) defaultLicense = parseStudioDefaultLicense(record);
@@ -150,6 +157,17 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
       id,
       auth.session.user.id,
       defaultLicense,
+      now
+    );
+    if (!updated) return notFound();
+  }
+
+  if (nameHintEdit) {
+    const updated = await updateStudioNameHint(
+      env.DB,
+      id,
+      auth.session.user.id,
+      nameHint,
       now
     );
     if (!updated) return notFound();

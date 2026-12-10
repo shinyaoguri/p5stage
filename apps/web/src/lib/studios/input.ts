@@ -339,3 +339,60 @@ export function parseSketchReference(value: unknown, origin: string): string {
   if (candidate === null || !isSketchId(candidate)) throw unreadable;
   return candidate;
 }
+
+// --- スタジオの中だけの名前 (#538 / ADR 0082) ----------------------------------
+
+/** 名乗る名前と、名前の入力例の上限 (ADR 0082 の決定 1)。 */
+export const MEMBER_NAME_MAX_LENGTH = 40;
+
+/**
+ * 名前に使わせない文字。C0 / C1 の制御文字 (改行・タブを含む)・行と段落の区切り
+ * (U+2028 / U+2029)・表示を入れ替えられる書式の制御文字 (双方向の埋め込み・上書き・分離と
+ * LRM / RLM)・幅の無い文字 (ゼロ幅スペース・結合子・BOM など) と、見えない埋め草
+ * (ハングルの埋め草)。名前は見て読める 1 行のプレーンテキストに限る — 見えない文字だけの
+ * 名前を通すと、名乗っていないように見えて主催の「名乗っていません」にも出ない。
+ * 書式の文字は見た目を崩さないよう、エスケープで書く。
+ */
+const FORBIDDEN_CHARACTERS =
+  // eslint-disable-next-line no-control-regex -- 制御文字そのものを断るための範囲
+  /[\u0000-\u001f\u007f-\u009f\u115f\u1160\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\u3164\ufeff\uffa0]/u;
+
+/**
+ * 1 行のプレーンテキストの名前を読む。前後の空白を落として NFC に正規化し、制御文字を
+ * 断り、@ で始まる名前を断り、40 文字 (コードポイント) までにする。空になれば null
+ * (未設定に戻す)。
+ */
+function plainName(value: unknown, label: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") {
+    throw new StudioInputError(`${label}は文字列で指定してください`);
+  }
+  const name = value.normalize("NFC").trim();
+  if (name === "") return null;
+  if (FORBIDDEN_CHARACTERS.test(name)) {
+    throw new StudioInputError(
+      `${label}に改行や制御文字、見えない文字は使えません`
+    );
+  }
+  // 名前はいつも「名前 @login」で出す。名前が @ で始まると login と見分けにくい
+  // (他人の login を名乗れてしまう — ADR 0082 の決定 3)。
+  if (name.startsWith("@") || name.startsWith("＠")) {
+    throw new StudioInputError(`${label}は @ で始めないでください`);
+  }
+  if ([...name].length > MEMBER_NAME_MAX_LENGTH) {
+    throw new StudioInputError(
+      `${label}は ${MEMBER_NAME_MAX_LENGTH} 文字以内にしてください`
+    );
+  }
+  return name;
+}
+
+/** メンバーが名乗る名前 (`studio_members.display_name`)。空なら null。 */
+export function parseMemberName(value: unknown): string | null {
+  return plainName(value, "名前");
+}
+
+/** 主催が示す名前の入力例 (`studios.name_hint`)。空なら null。 */
+export function parseNameHint(value: unknown): string | null {
+  return plainName(value, "名前の入力例");
+}

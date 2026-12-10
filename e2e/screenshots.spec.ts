@@ -343,6 +343,16 @@ const SHOTS = [
       "スタジオの設定の「コレクションの並び」(上へ / 下へで入れ替えてから「並びを保存」で 1 回で送る #397)",
   },
   {
+    file: "92-studio-join-name.png",
+    caption:
+      "スタジオの招待ページ — このスタジオの中だけで使う名前を名乗れる (任意。主催が示した入力例が見本に出る #538 / ADR 0082)",
+  },
+  {
+    file: "93-studio-member-names.png",
+    caption:
+      "スタジオページの名簿 (主催 — 名乗った名前を @login に添えて並べる。名前は所属者にだけ見え、主催とメンバーは「あなたの名前」で名乗り直せる #538)",
+  },
+  {
     file: "35-studio-entry.png",
     caption:
       "スタジオページの「作品を出す」(メンバー — エディタと同じ部品のダイアログで、保存済みの自分の作品を選ぶ。出した作品には「出しています」を添える #207 / #397)",
@@ -1308,6 +1318,49 @@ test.describe("画面の証跡 @shots", () => {
     await section.screenshot({
       path: `${OUT}/90-studio-gist-clone-settings.png`,
     });
+  });
+
+  test("スタジオの中だけの名前 @shots", async ({ page, browser }) => {
+    // メンバーが参加するときに名乗り、名簿に「名前 @login」で並ぶ (#538 / ADR 0082)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const id = await createStudioAsHost(page, { title: "情報演習 A" });
+    const invite = await inviteUrl(page);
+    await page.goto(`/studios/${id}/settings`);
+    await formsReady(page);
+    const edit = page.locator("#studio-edit");
+    await edit.getByLabel("名前の入力例 (任意)").fill("学籍番号 氏名");
+    const saved = page.waitForEvent("load");
+    await edit.getByRole("button", { name: "保存" }).click();
+    await saved;
+
+    const context = await memberContext(browser);
+    try {
+      const member = await context.newPage();
+      await member.setViewportSize({ width: 1280, height: 800 });
+      await openEditor(member);
+      await login(member);
+      await member.goto(invite);
+      await member
+        .getByLabel("このスタジオの中だけで使う名前 (任意)")
+        .fill("1A23 山田 太郎");
+      await settle(member);
+      await member.locator("main").screenshot({
+        path: `${OUT}/92-studio-join-name.png`,
+      });
+      await member.getByRole("button", { name: "参加する" }).click();
+      await expect(member).toHaveURL(`/studios/${id}`);
+    } finally {
+      await context.close();
+    }
+
+    await page.goto(`/studios/${id}`);
+    await formsReady(page);
+    await expect(page.locator("#studio-members")).toContainText("山田 太郎");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page);
+    await page
+      .locator("[data-studio-roster]")
+      .screenshot({ path: `${OUT}/93-studio-member-names.png` });
   });
 
   test("主催だけのコレクションとコードを隠すピック @shots", async ({

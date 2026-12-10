@@ -165,13 +165,18 @@ export function startEditStudioForm(
     event.preventDefault();
     const select = form.querySelector("select[name='defaultLicense']");
     const license = select instanceof HTMLSelectElement ? select : null;
+    // 名前の入力例 (#538)。設定ページの編集の欄にだけある。
+    const hint = form.querySelector("input[name='nameHint']");
+    const nameHint = hint instanceof HTMLInputElement ? hint.value : null;
     void whileBusy(submitButton(form), async () => {
       const result = await sendJson(
         `/api/studios/${encodeURIComponent(studioId)}`,
         "PATCH",
-        license === null
-          ? readStudioFields(form)
-          : { ...readStudioFields(form), defaultLicense: license.value }
+        {
+          ...readStudioFields(form),
+          ...(license === null ? {} : { defaultLicense: license.value }),
+          ...(nameHint === null ? {} : { nameHint }),
+        }
       );
       if (!result.ok) {
         setStatus(form, result.message, "error");
@@ -450,12 +455,19 @@ export function startJoinButton(
   inviteToken: string | null
 ): void {
   const root = button.closest("[data-join]") ?? document.body;
+  // 参加するときに名乗る名前 (#538 / ADR 0082)。任意で、空なら名乗らずに参加する。
+  const nameInput = root.querySelector("input[name='memberName']");
   button.addEventListener("click", () => {
+    const name =
+      nameInput instanceof HTMLInputElement ? nameInput.value.trim() : "";
     void whileBusy(button, async () => {
       const result = await sendJson(
         `/api/studios/${encodeURIComponent(studioId)}/join`,
         "POST",
-        inviteToken === null ? {} : { token: inviteToken }
+        {
+          ...(inviteToken === null ? {} : { token: inviteToken }),
+          ...(name === "" ? {} : { name }),
+        }
       );
       if (!result.ok) {
         setStatus(root, result.message, "error");
@@ -463,6 +475,34 @@ export function startJoinButton(
       }
       const next = result.body.next;
       if (typeof next === "string") location.assign(next);
+    });
+  });
+}
+
+// --- スタジオの中だけの名前 (#538 / ADR 0082) ----------------------------------
+
+/**
+ * スタジオのページの「あなたの名前」。名乗る・変える・消す (空にして保存) を
+ * `PUT /api/studios/:id/name` で送り、読み直して名簿などに映す。
+ */
+export function startMemberNameForm(
+  form: HTMLFormElement,
+  studioId: string
+): void {
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const value = new FormData(form).get("memberName");
+    void whileBusy(submitButton(form), async () => {
+      const result = await sendJson(
+        `/api/studios/${encodeURIComponent(studioId)}/name`,
+        "PUT",
+        { name: typeof value === "string" ? value : "" }
+      );
+      if (!result.ok) {
+        setStatus(form, result.message, "error");
+        return;
+      }
+      location.reload();
     });
   });
 }

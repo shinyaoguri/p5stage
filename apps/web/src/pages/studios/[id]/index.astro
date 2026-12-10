@@ -38,6 +38,8 @@ import {
   canWithdraw,
   hostActions,
   isAfterDeadline,
+  memberLabel,
+  memberNamesVisible,
   isCodeHidden,
   type HostAction,
   type StudioPerson,
@@ -58,6 +60,7 @@ import {
 } from "../../../lib/studios/submit-target";
 import { canStartFromTemplate } from "../../../lib/studios/template";
 import { licenseShortName, licenseUrl } from "../../../lib/sketches/license";
+import { MEMBER_NAME_MAX_LENGTH } from "../../../lib/studios/input";
 import { renderDescription } from "../../../lib/studios/markdown";
 import { loadStudioPage } from "../../../lib/studios/store";
 import { currentSession } from "../../../lib/session/context";
@@ -214,6 +217,25 @@ const rosterActions = (member: (typeof page.members)[number]): HostAction[] =>
     isOwner: member.userId === studio.ownerId,
   });
 
+/** 見ている人の所属の行 (名乗る欄の初期値)。所属していなければ null。 */
+const ownMember =
+  viewerId === null
+    ? null
+    : (page.members.find((member) => member.userId === viewerId) ?? null);
+/**
+ * 作品の作者がこのスタジオで名乗った名前 (ADR 0082)。所属者にだけ引ける
+ * (`loadStudioPage` が非所属者には名前を返さない)。カードの @login に添えて出す。
+ */
+const namesByUser = new Map(
+  memberNamesVisible(role)
+    ? page.members.flatMap((member) =>
+        member.displayName === null
+          ? []
+          : [[member.userId, member.displayName] as const]
+      )
+    : []
+);
+
 const memberGroups = [
   { id: "studio-hosts", heading: "主催", members: hosts, count: hosts.length },
   {
@@ -346,8 +368,19 @@ const memberGroups = [
             <Fragment>
               <p class="note">
                 このスタジオには誰でも参加できます。参加すると作品を出せるようになり、主催とメンバーにあなたの
-                GitHub のユーザー名が見えます。
+                GitHub
+                のユーザー名が見えます。名前を名乗ると、それも主催とメンバーにだけ見えます。
               </p>
+              <label class="studio-join-name">
+                <span>このスタジオの中だけで使う名前 (任意)</span>
+                <input
+                  class="field"
+                  name="memberName"
+                  maxlength={MEMBER_NAME_MAX_LENGTH}
+                  autocomplete="off"
+                  placeholder={studio.nameHint ?? "例: 学籍番号 氏名"}
+                />
+              </label>
               <div class="studio-actions">
                 <button
                   class="button button-primary"
@@ -586,6 +619,14 @@ const memberGroups = [
                               data-entry
                               data-sketch-id={added.sketchId}
                             >
+                              {namesByUser.has(sketch.ownerId) && (
+                                <span class="entry-name" data-entry-name>
+                                  {memberLabel(
+                                    sketch.ownerLogin,
+                                    namesByUser.get(sketch.ownerId) ?? null
+                                  )}
+                                </span>
+                              )}
                               {pick && (
                                 <span
                                   class="chip chip-role chip-small"
@@ -733,8 +774,17 @@ const memberGroups = [
                           loading="lazy"
                         />
                       )}
-                      {member.login}
+                      <span data-member-label>
+                        {memberLabel(member.login, member.displayName)}
+                      </span>
                     </a>
+                    {manage &&
+                      member.role === "member" &&
+                      member.displayName === null && (
+                        <span class="roster-unnamed" data-unnamed>
+                          名乗っていません
+                        </span>
+                      )}
                     {member.userId === studio.ownerId && (
                       <span class="chip chip-role chip-small" data-owner-mark>
                         作成者
@@ -757,6 +807,35 @@ const memberGroups = [
             )}
           </section>
         ))}
+        {ownMember !== null && (
+          <section id="studio-my-name">
+            <h2>あなたの名前</h2>
+            <form class="studio-form" data-member-name-form>
+              <label>
+                <span>このスタジオの中だけで使う名前 (任意)</span>
+                <input
+                  class="field field-dense"
+                  name="memberName"
+                  maxlength={MEMBER_NAME_MAX_LENGTH}
+                  autocomplete="off"
+                  placeholder={studio.nameHint ?? "例: 学籍番号 氏名"}
+                  value={ownMember.displayName ?? ""}
+                />
+              </label>
+              <p class="note">
+                主催とメンバーにだけ
+                {`「名前 @${ownMember.login}」`}
+                の形で見えます。空にして保存すると消えます。
+              </p>
+              <div class="studio-actions">
+                <button class="button button-dense" type="submit">
+                  保存
+                </button>
+                <p class="studio-status" data-form-status role="status" />
+              </div>
+            </form>
+          </section>
+        )}
       </aside>
     </div>
   </main>
@@ -777,6 +856,7 @@ const memberGroups = [
     startHostButtons,
     startInvitePanel,
     startJoinButton,
+    startMemberNameForm,
     startWithdrawButtons,
   } from "../../../scripts/studios/studio-forms";
   import { startTemplateButtons } from "../../../scripts/studios/template-start";
@@ -903,6 +983,10 @@ const memberGroups = [
       "[data-studio-collections]"
     );
     if (list) startWithdrawButtons(list, studioId);
+    const nameForm = document.querySelector<HTMLFormElement>(
+      "form[data-member-name-form]"
+    );
+    if (nameForm) startMemberNameForm(nameForm, studioId);
     const roster = document.querySelector<HTMLElement>("[data-studio-roster]");
     if (roster) startHostButtons(roster, studioId);
   }
@@ -1211,6 +1295,10 @@ const memberGroups = [
     justify-content: flex-end;
   }
 
+  .studio-roster {
+    min-width: 0;
+  }
+
   .studio-roster section + section {
     margin-top: 1.5rem;
   }
@@ -1219,6 +1307,43 @@ const memberGroups = [
     margin-left: 0.5rem;
     color: var(--muted);
     font-weight: 400;
+  }
+
+  /* 名乗っていないメンバー (主催にだけ — ADR 0082 の決定 1)。 */
+  .roster-unnamed {
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  .entry-name {
+    flex-basis: 100%;
+    color: var(--fg);
+    overflow-wrap: anywhere;
+  }
+
+  /* 名簿の細い欄に収める (入力欄は欄の幅いっぱい、注記は折り返す)。 */
+  #studio-my-name {
+    margin-top: 1.5rem;
+    min-width: 0;
+  }
+
+  #studio-my-name .field {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+  }
+
+  #studio-my-name .note {
+    overflow-wrap: anywhere;
+  }
+
+  .studio-join-name {
+    display: grid;
+    gap: 0.25rem;
+    max-width: 24rem;
+    margin-bottom: 0.75rem;
+    font-size: 0.875rem;
+    font-weight: 600;
   }
 
   .member-list {
