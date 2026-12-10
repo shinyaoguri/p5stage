@@ -207,14 +207,33 @@ test.describe("エディタのソースの入手経路", () => {
     await openEditor(page);
     const home = page.getByRole("link", { name: "ホームへ戻る" });
 
-    // 画像はアプリのロゴ (favicon と同じ正本)。名前はリンクが持つので画像は読み上げない。
-    const logo = home.locator("img");
-    await expect(logo).toHaveAttribute("src", "/favicon.svg");
-    await expect(logo).toHaveAttribute("alt", "");
-    // 画像として読めること。SVG が XML として壊れていても (コメントの中の `--` など) 属性は
-    // 正しいまま空の枠が出るので、描けた大きさで見る (#511)。
+    // 印はアプリのロゴ (LogoMark。#545)。名前はリンクが持つので印は読み上げない。
+    const logo = home.locator("svg.logo-mark");
+    await expect(logo).toHaveAttribute("aria-hidden", "true");
+    await expect(logo).toBeVisible();
+    // 主色はその面の `--accent` で塗る (明るい面でも「p5」の文字と同じティールになる)。
+    const { fill, accent } = await logo
+      .locator(".logo-mark-tile")
+      .evaluate((tile) => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--accent)";
+        document.body.append(probe);
+        const accent = getComputedStyle(probe).color;
+        probe.remove();
+        return { fill: getComputedStyle(tile).fill, accent };
+      });
+    expect(fill).toBe(accent);
+    // タブのアイコンの写しが画像として読めること。SVG が XML として壊れていても
+    // (コメントの中の `--` など) 空の枠が出るだけなので、描けた大きさで見る (#511)。
     await expect
-      .poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .poll(() =>
+        page.evaluate(async () => {
+          const img = new Image();
+          img.src = "/favicon.svg";
+          await img.decode().catch(() => undefined);
+          return img.naturalWidth;
+        })
+      )
       .toBeGreaterThan(0);
 
     // 取り消せばエディタに留まる。
