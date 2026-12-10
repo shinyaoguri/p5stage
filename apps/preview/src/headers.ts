@@ -11,6 +11,13 @@ export function buildSecurityHeaders(webOrigin: string): Headers {
   headers.set("Referrer-Policy", "no-referrer");
   // 埋め込めるのは本体サイトだけ。他サイトからの hotlink 的な利用を防ぐ。
   headers.set("Content-Security-Policy", `frame-ancestors ${webOrigin}`);
+  // 本体と preview は同じサイトなので、そのままでは Chrome が同じプロセス・同じイベント
+  // ループに載せ、作品の `while (true) {}` で本体の画面まで固まる。明示して別のエージェント
+  // クラスタを求めると、Chrome はプロセスも分ける (#520・#527)。WebKit では効かない。
+  // ランナーと作品 (`srcdoc`) は同じオリジンのままなので、両者の同一オリジンの仕組み
+  // (ADR 0007) は崩れない。閲覧コンテキストグループの中で最初に読み込んだ文書の値に固定
+  // されるため、文書だけでなくすべての応答に同じ値を付ける。
+  headers.set("Origin-Agent-Cluster", "?1");
   return headers;
 }
 
