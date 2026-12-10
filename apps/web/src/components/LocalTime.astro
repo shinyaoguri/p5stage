@@ -5,8 +5,8 @@
  * このページの HTML は共有キャッシュに載りうるので、閲覧者ごとの出し分けは
  * サーバではしない (`lib/time/date-time.ts`)。JS が動かなければ JST のまま残る。
  *
- * 後から DOM に足した `<time>` (無限スクロール) は、足した側が `localizeTimes` を
- * 呼び直す (`SketchGrid.astro`)。
+ * 後から DOM に足した `<time>` は、足した側が `localizeTimes` を呼び直す
+ * (無限スクロールで足す一覧のカードは時刻を持たない — `SketchGrid.astro`)。
  */
 import { formatDateTime, SERVER_TIME_ZONE } from "../lib/time/date-time";
 
