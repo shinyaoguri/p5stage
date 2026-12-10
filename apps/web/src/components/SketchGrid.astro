@@ -21,7 +21,8 @@
  * - タイルの大きさは見る人が 4 段階から選ぶ (`lib/sketches/grid-size.ts`)。棚と関連作品の
  *   欄には切り替えを効かせない
  * - 付け足しのある一覧 (スタジオ) は、印とボタンがカードの下に付くので、題を下に置く
- *   ゆったりした並びのまま (#397 で作り直す)
+ *   ゆったりした並びのまま (#397 で作り直す)。カードは日時を出さない — スタジオで見たいのは
+ *   付け足し側が出す「出した日時」で、作品の更新日時を並べると日時が 2 つ続く (#579)
  */
 import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
@@ -34,7 +35,6 @@ import {
   SKETCH_GRID_SIZES,
   SKETCH_GRID_SIZE_LABELS,
 } from "../lib/sketches/grid-size";
-import LocalTime from "./LocalTime.astro";
 
 interface Props {
   cards: readonly SketchCard[];
@@ -211,11 +211,6 @@ const sizable = !loose && !shelf && !rail;
               <div class="card-caption">
                 <h3 class="card-title">{card.title}</h3>
                 {showAuthor && <p class="card-author">@{card.ownerLogin}</p>}
-                {loose && (
-                  <p class="card-meta">
-                    <LocalTime value={card.updatedAt} />
-                  </p>
-                )}
               </div>
               {/* ライブ中 (#205)。サムネイルの左上に重ねるが、DOM では名前の後に置く — リンクの
                 読み上げが「作品名 作者 ライブ中」の順になる。最大 60 秒遅れうる (card.ts)。
@@ -265,8 +260,8 @@ const sizable = !loose && !shelf && !rail;
   for (const root of document.querySelectorAll<HTMLElement>(
     INFINITE_LIST_SELECTOR
   )) {
-    // 足すカードに時刻は無い (一覧は題と作者だけを重ねる — #417)。時刻を出すのは
-    // 付け足しのある一覧 (スタジオ) だけで、そこはページ送りを持たない。
+    // 足すカードに時刻は無い (一覧は題と作者だけを重ねる — #417。カードはどの並びでも
+    // 時刻を出さない — #579)。
     startInfiniteList(root);
   }
 
@@ -562,8 +557,7 @@ const sizable = !loose && !shelf && !rail;
     color: var(--accent);
   }
 
-  .grid-loose .card-author,
-  .card-meta {
+  .grid-loose .card-author {
     margin: 0.25rem 0 0;
     color: var(--muted);
     font-size: 0.8125rem;
