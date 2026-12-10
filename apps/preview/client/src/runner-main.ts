@@ -29,7 +29,11 @@ import {
   fileLoaderBridgeScript,
   shortcutBridgeScript,
 } from "./bridge-scripts";
-import { mimeForFileName } from "./mime";
+import {
+  createFileServer,
+  type FileServer,
+  type PreparedFiles,
+} from "./file-server";
 import { recordSketch } from "./record";
 import { PointerRelay } from "./pointer-relay";
 import { SketchStage } from "./sketch-stage";
@@ -75,18 +79,8 @@ function toConsoleLevel(value: unknown): ConsoleLevel {
     : "log";
 }
 
-/** スケッチのファイルを blob URL として配れるようにする。 */
-function createFileUrls(files: SketchFiles): Map<string, string> {
-  const urls = new Map<string, string>();
-  for (const [name, content] of Object.entries(files)) {
-    const blob = new Blob([content], { type: mimeForFileName(name) });
-    urls.set(name, URL.createObjectURL(blob));
-  }
-  return urls;
-}
-
 /**
- * 実行時に名前を引く表。アセット (配信 URL) の上にコードのファイル (blob URL) を重ねる。
+ * 実行時に名前を引く表。アセット (配信 URL) の上にコードのファイルを重ねる。
  *
  * 同じ名前が両方にあるとどちらが返るか決まらないので、保存経路が名前の衝突を
  * 断っている (3-2)。それでも重ね順を決めておくのは、**手元で書いている途中**の
@@ -153,19 +147,31 @@ function main(): void {
   );
 
   /**
-   * 世代ごとの blob URL。
+   * スケッチのファイルの配り方 (ADR 0096)。Service Worker が使えなければ blob URL に倒す。
+   *
+   * 選び終わるのを待ってから `ready` を送ると、その間ずっと本体が実行を頼めない。
+   * 先に `ready` を返し、実行の側で選び終わるのを待つ。
+   */
+  const fileServer: Promise<FileServer> = createFileServer().then(
+    ({ server, fallbackReason }) => {
+      if (fallbackReason !== null) {
+        // 本体のコンソールには出さない — 作者が直せることではなく、劣るのは
+        // ファイルの中の相対参照だけ。読めなかった参照はブリッジが個別に知らせる。
+        console.warn(`ファイルを blob URL で配ります: ${fallbackReason}`);
+      }
+      return server;
+    }
+  );
+
+  /**
+   * 世代の配り先を片付ける。
    *
    * 演出の間は新旧 2 つのスケッチが同時に生きているため、「次の実行が始まったら
    * 前の分を捨てる」ではまだ表示中の文書から資源を取り上げてしまう。解放は
    * ステージが「そのフレームは降りた」と知らせてきた時点に合わせる。
    */
-  const fileUrlsByGeneration = new Map<number, Map<string, string>>();
-
   const releaseFileUrls = (generation: number): void => {
-    const urls = fileUrlsByGeneration.get(generation);
-    if (urls === undefined) return;
-    fileUrlsByGeneration.delete(generation);
-    for (const url of urls.values()) URL.revokeObjectURL(url);
+    void fileServer.then((server) => server.release(generation));
   };
 
   const stage = new SketchStage(document.body, { onRetired: releaseFileUrls });
@@ -177,26 +183,40 @@ function main(): void {
     assets: AssetUrls,
     transition: TransitionRequest | null
   ): Promise<void> => {
-    const fileUrls = createFileUrls(files);
-    // 解放するのは自分で作った blob URL だけ。アセットの URL は配信先を指しているので
+    const server = await fileServer;
+    let prepared: PreparedFiles;
+    try {
+      prepared = await server.prepare(generation, files, assets);
+    } catch (error) {
+      server.release(generation);
+      report(
+        "error",
+        `スケッチのファイルを用意できませんでした: ${String(error)}`
+      );
+      return;
+    }
+    // 解放するのは配り方が用意した分だけ。アセットの URL は配信先を指しているので
     // 実行の終わりに手放すものが無い。
-    const runtimeUrls = buildRuntimeUrls(fileUrls, assets);
+    const rewriteUrls = buildRuntimeUrls(prepared.rewriteUrls, assets);
+    const servedUrls = buildRuntimeUrls(prepared.servedUrls, assets);
+    // 文書の基準 URL。`<base>` を差し込むならそれが、差し込まなければ
+    // srcdoc が受け継ぐランナー文書の URL が、相対参照の基準になる。
+    const baseUrl = prepared.baseHref ?? document.baseURI;
     let html: string;
     try {
       html = buildSketchHtml(files, {
+        baseHref: prepared.baseHref,
         headScripts: [
           // ショートカットの中継はスケッチのコードより先に聞き始める (ADR 0031)。
           shortcutBridgeScript(window.location.origin),
           activityBridgeScript(window.location.origin, ACTIVITY_INTERVAL_MS),
           consoleBridgeScript(window.location.origin),
-          fileLoaderBridgeScript(
-            buildRuntimeUrlMap(runtimeUrls, document.baseURI)
-          ),
+          fileLoaderBridgeScript(buildRuntimeUrlMap(servedUrls, baseUrl)),
         ],
-        resolveFileUrl: (name) => runtimeUrls.get(name) ?? null,
+        resolveFileUrl: (name) => rewriteUrls.get(name) ?? null,
       });
     } catch (error) {
-      for (const url of fileUrls.values()) URL.revokeObjectURL(url);
+      server.release(generation);
       report(
         "error",
         error instanceof MissingEntryFileError
@@ -205,8 +225,6 @@ function main(): void {
       );
       return;
     }
-
-    fileUrlsByGeneration.set(generation, fileUrls);
 
     // 差し替えの失敗を無視して続けると、本体からは「実行したのに応答が無い」に見える。
     const swapped = await stage

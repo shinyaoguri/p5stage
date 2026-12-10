@@ -125,6 +125,23 @@ export async function typeIntoEditor(page: Page, code: string): Promise<void> {
 }
 
 /**
+ * いま開いているファイルの内容を、そのままの形で丸ごと置き換える。
+ *
+ * `typeIntoEditor` と違い、1 キーずつ打たずにまとめて入れるので、括弧・引用符・HTML タグの
+ * 自動補完と改行の自動インデントが働かない。複数行や HTML の文書を流し込みたいときに使う。
+ */
+export async function replaceEditorContent(
+  page: Page,
+  text: string
+): Promise<void> {
+  const modifier = await editorModifier(page);
+  await page.locator("#editor .view-lines").click();
+  await page.keyboard.press(`${modifier}+a`);
+  await page.keyboard.press("Delete");
+  await page.keyboard.insertText(text);
+}
+
+/**
  * ホバーの吹き出し。
  *
  * `.monaco-hover` は行番号側 (グリフ) にも常駐していて、隠れている間は
