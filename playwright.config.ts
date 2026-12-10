@@ -21,7 +21,7 @@ import {
 import { FAKE_VIEWER } from "./e2e/fake-github/viewer";
 import { E2E_PRIVACY_VERSION, E2E_TERMS_VERSION } from "./e2e/legal";
 import { assertE2ePortsAvailable } from "./e2e/port-occupancy";
-import { acquireE2eLock } from "./e2e/run-lock";
+import { acquireE2eLock, shouldGuardE2eRun } from "./e2e/run-lock";
 
 /**
  * E2E の対象は「本体 (web) と実行環境 (preview) を別オリジンで立てた構成」
@@ -50,7 +50,8 @@ const isCI = Boolean(process.env.CI);
  * `npm run test:e2e` の前段ではなくここに置くのは、`npx playwright test` や
  * `test:e2e:ui` を直に打っても必ず通る場所がこの config だけだから。
  *
- * - CI では見ない。runner は使い捨てで、ポートを取り合う相手が居ない
+ * - GitHub がホストする Actions の runner では見ない。使い捨てで、ポートを取り合う相手が
+ *   居ない。`CI` では見分けない (#477。判定は `shouldGuardE2eRun`)
  * - ワーカーでは見ない。ワーカーもこの config を読み直すが、その時点でポートを
  *   持っているのは自分たちのサーバで、確かめ直す意味が無い
  */
@@ -61,7 +62,10 @@ const isCI = Boolean(process.env.CI);
  * ロックはその窓を含めて終わるまで持つ。ポートの検査は、ロックの外で立てた
  * サーバ (手元の `npm run dev` など) を見分けるために残す。
  */
-if (!isCI && process.env.TEST_WORKER_INDEX === undefined) {
+if (
+  shouldGuardE2eRun(process.env) &&
+  process.env.TEST_WORKER_INDEX === undefined
+) {
   const ownRoot = realpathSync.native(
     fileURLToPath(new URL(".", import.meta.url))
   );

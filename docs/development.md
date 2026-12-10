@@ -171,6 +171,8 @@ E2E のポートは全 worktree で共通なので、**同時に回せるのは 
 回している間は git の共通ディレクトリに `p5stage-e2e.lock` を持ち、別の worktree が
 始めると終わるまで待つ (最長 30 分)。落ちた実行が残したロックは、持ち主のプロセスが
 居なければ次の実行が取得し直す。手で消すなら `rm "$(git rev-parse --git-common-dir)/p5stage-e2e.lock"`。
+手元で `CI=1` を付けてもロックとポートの検査は外れない (外れるのは GitHub のホストする Actions の
+runner だけ。#477)。`CI=1` が止めるのは、立っているサーバの使い回し (`reuseExistingServer`) の方。
 
 | コマンド | 内容 |
 |---|---|
