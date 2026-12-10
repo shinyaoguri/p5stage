@@ -61,6 +61,7 @@ import { isSketchId } from "../../../../lib/sketches/id";
 import {
   forkLicenseChoices,
   isLicense,
+  licenseAssetNames,
   licenseFileContent,
   licenseOptions,
   type ForkLicenseParent,
@@ -283,6 +284,8 @@ export const POST: APIRoute = async ({ params, request, url }) => {
               id: sketchId,
               visibility: parent.visibility,
             }),
+            // 子は親のファイルをそのまま写すので、アセットも親と同じ (#395)。
+            assets: licenseAssetNames(source.files),
           },
           // 元のライセンスは今の親の値 (= 子の `forked_from_license`)。
           // 親は削除されていない (`getSketchWithOwner` は tombstone を引かない)。

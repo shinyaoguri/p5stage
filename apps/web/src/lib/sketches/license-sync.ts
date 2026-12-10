@@ -79,16 +79,24 @@ export interface LicenseSubject {
  * 作品の `LICENSE` の中身。ライセンスが未指定なら null (書かず、消しもしない)。
  *
  * `authorLogin` は作品の作者 (書き込みのエンドポイントでは本人のセッションの login)。
+ * `assets` は作品に含めたアセットの名前 (`licenseAssetNames` — #395)。
  */
 export async function licenseTextFor(
   db: D1Database,
   origin: string,
   sketch: LicenseSubject,
-  authorLogin: string
+  authorLogin: string,
+  assets: readonly string[]
 ): Promise<string | null> {
   const license = sketch.license;
   if (license === null) return null;
-  return composeLicenseText(db, origin, { ...sketch, license }, authorLogin);
+  return composeLicenseText(
+    db,
+    origin,
+    { ...sketch, license },
+    authorLogin,
+    assets
+  );
 }
 
 /**
@@ -102,7 +110,8 @@ export async function composeLicenseText(
   db: D1Database,
   origin: string,
   sketch: LicenseSubject & { readonly license: License },
-  authorLogin: string
+  authorLogin: string,
+  assets: readonly string[]
 ): Promise<string> {
   const parent =
     sketch.forkedFromSketchId === null
@@ -114,6 +123,7 @@ export async function composeLicenseText(
       license: sketch.license,
       authorLogin,
       url: licenseSketchUrl(origin, sketch),
+      assets,
     },
     parent === null
       ? null

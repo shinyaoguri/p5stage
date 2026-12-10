@@ -22,11 +22,7 @@
 import "../../styles/dialog.css";
 import { frameDialog } from "../ui/dialog-frame";
 
-import {
-  isLicense,
-  licenseOptionLabel,
-  type License,
-} from "../../lib/sketches/license";
+import { isLicense, type License } from "../../lib/sketches/license";
 import {
   forkDialogChoices,
   forkLockReason,
@@ -37,6 +33,7 @@ import {
   type ForkLicenseRefusal,
   type LicenseState,
 } from "./license-change";
+import { appendLicenseOptions } from "./license-select";
 
 /** 派生できなかった理由 (`ForkError` がこの形を持つ)。 */
 export interface ForkFailure {
@@ -154,13 +151,13 @@ export class ForkDialog {
 
   #renderChoices({ choices, initial, lockReason }: ForkDialogChoices): void {
     this.#license.replaceChildren();
-    for (const choice of choices) {
-      const option = document.createElement("option");
-      option.value = choice ?? UNSPECIFIED_VALUE;
-      option.textContent =
-        choice === null ? UNSPECIFIED_CHOICE_LABEL : licenseOptionLabel(choice);
-      this.#license.appendChild(option);
+    // 「未指定のまま」は未指定の親から派生させるときだけ入る (`forkLicenseChoices`)。
+    if (choices.includes(null)) {
+      this.#license.appendChild(
+        new Option(UNSPECIFIED_CHOICE_LABEL, UNSPECIFIED_VALUE)
+      );
     }
+    appendLicenseOptions(this.#license, choices.filter(isLicense));
     this.#license.value = initial ?? UNSPECIFIED_VALUE;
     this.#locked = lockReason !== null;
     this.#license.disabled = this.#locked || this.#busy;

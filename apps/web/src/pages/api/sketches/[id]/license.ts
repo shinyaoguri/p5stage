@@ -35,11 +35,16 @@ import {
 } from "../../../../lib/http/api";
 import { githubOrigins } from "../../../../lib/session/context";
 import { isSketchId } from "../../../../lib/sketches/id";
-import { isLicense, licenseOptions } from "../../../../lib/sketches/license";
+import {
+  isLicense,
+  licenseAssetNames,
+  licenseOptions,
+} from "../../../../lib/sketches/license";
 import {
   composeLicenseText,
   writeGistLicense,
 } from "../../../../lib/sketches/license-sync";
+import { getRevision } from "../../../../lib/sketches/revision-store";
 import {
   getLicenseBoundary,
   getSketch,
@@ -156,11 +161,19 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
   let revision: string | null = null;
   if (sketch.gistId !== null) {
     // 派生なら直接の親を引いて元の作者・元作品・元のライセンスを書く (削除した親も引く)。
+    // アセットの名前は配信用のコピー (R2) の今の版から読む (#395)。Gist は読みに行かない
+    // — ここは `LICENSE` だけを書き換えるエンドポイントで、作者のコードを読む要が無い。
+    // コピーが無い (まだ配信していない・失われた) ときは並べずに書き、次の保存で揃う。
+    const files =
+      sketch.currentRevision === null
+        ? null
+        : await getRevision(env.CONTENT, sketch.gistId, sketch.currentRevision);
     const content = await composeLicenseText(
       env.DB,
       url.origin,
       next,
-      auth.session.user.login
+      auth.session.user.login,
+      files === null ? [] : licenseAssetNames(files)
     );
     try {
       const written = await writeGistLicense({

@@ -8,6 +8,8 @@
  * **p5stage の外へ向けた許し**だけ。派生ボタンを出すかどうかはここに左右されない。
  */
 
+import { readAssetManifest, type SketchFiles } from "@p5stage/shared";
+
 /**
  * 選べるライセンス (決定 2)。D1 には SPDX の識別子で持つ (`sketches.license` の CHECK と
  * 同じ並び — migrations/0027)。
@@ -39,6 +41,11 @@ export function isLicense(value: unknown): value is License {
 
 interface LicenseInfo {
   /**
+   * 選ぶ画面で読む名前 (#395)。**外で何をしてよいか**を平易な文で言う。略称や
+   * 「表示 — 継承」だけでは、CC を知らない人には何を選んでいるのか分からない。
+   */
+  readonly plain: string;
+  /**
    * 識別子を人が読む形にした略称 (`CC BY-SA 4.0` など)。バッジや選択肢の頭に出す。
    * CC の利用者に通じるのはこの形で、日本語の「表示」だけでは CC のどれか分からない。
    */
@@ -55,6 +62,7 @@ interface LicenseInfo {
 
 const LICENSE_INFO: Readonly<Record<License, LicenseInfo>> = {
   "CC-BY-SA-4.0": {
+    plain: "クレジットを残せば自由に使える。改変したら同じ条件で",
     shortName: "CC BY-SA 4.0",
     label: "表示 — 継承",
     suitedFor: "派生を開いたまま続けたい作品",
@@ -62,6 +70,7 @@ const LICENSE_INFO: Readonly<Record<License, LicenseInfo>> = {
     url: "https://creativecommons.org/licenses/by-sa/4.0/",
   },
   "CC-BY-4.0": {
+    plain: "クレジットを残せば自由に使える",
     shortName: "CC BY 4.0",
     label: "表示",
     suitedFor: "自由に使ってほしい作品",
@@ -69,6 +78,7 @@ const LICENSE_INFO: Readonly<Record<License, LicenseInfo>> = {
     url: "https://creativecommons.org/licenses/by/4.0/",
   },
   "CC-BY-NC-SA-4.0": {
+    plain: "クレジットを残せば営利目的以外で使える。改変したら同じ条件で",
     shortName: "CC BY-NC-SA 4.0",
     label: "表示 — 非営利 — 継承",
     suitedFor: "商用の再利用は断りたい作品",
@@ -76,6 +86,7 @@ const LICENSE_INFO: Readonly<Record<License, LicenseInfo>> = {
     url: "https://creativecommons.org/licenses/by-nc-sa/4.0/",
   },
   "CC0-1.0": {
+    plain: "条件なしで誰でも自由に使える",
     shortName: "CC0 1.0",
     label: "権利を放棄",
     suitedFor: "素材・テンプレート",
@@ -83,6 +94,7 @@ const LICENSE_INFO: Readonly<Record<License, LicenseInfo>> = {
     url: "https://creativecommons.org/publicdomain/zero/1.0/",
   },
   MIT: {
+    plain: "コードとして自由に使える。著作権表示は残す",
     shortName: "MIT",
     label: "MIT",
     suitedFor: "コードとして再利用してほしいもの (ライブラリ的な作品)",
@@ -96,6 +108,11 @@ export function licenseShortName(license: License): string {
   return LICENSE_INFO[license].shortName;
 }
 
+/** 外で何をしてよいかを平易な文で (#395)。 */
+export function licensePlain(license: License): string {
+  return LICENSE_INFO[license].plain;
+}
+
 /** どんな作品に向いているか。 */
 export function licenseSuitedFor(license: License): string {
   return LICENSE_INFO[license].suitedFor;
@@ -107,13 +124,52 @@ export function licenseLabel(license: License): string {
 }
 
 /**
- * 選択肢に出す名前 (`CC BY-SA 4.0 (表示 — 継承)`)。略称で CC のどれかを、日本語で中身を
- * 言う。設定・作品の情報・派生のダイアログで同じ名前を使う。
+ * 選択肢に出す名前 (`クレジットを残せば自由に使える (CC BY 4.0)`)。平易な文で外で何を
+ * してよいかを、括弧の略称で CC のどれかを言う (#395)。設定・作品について・派生の
+ * ダイアログ・スタジオの既定と出す欄で同じ名前を使う。
  */
 export function licenseOptionLabel(license: License): string {
-  const { shortName, label } = LICENSE_INFO[license];
-  // MIT は略称と「表示」が同じなので重ねない。
-  return shortName === label ? shortName : `${shortName} (${label})`;
+  const { plain, shortName } = LICENSE_INFO[license];
+  return `${plain} (${shortName})`;
+}
+
+/**
+ * 選ぶ画面で前に出すライセンス (#395)。迷ったらこの 3 つのどれかで足りる並び。
+ *
+ * 非営利 (NC) は「p5stage の作品を商用に使う」場面が想像しにくく、MIT はコードとして
+ * 配る作品のためのもの。どちらも選べるまま「その他」(`OTHER_LICENSES_LABEL`) に下げる。
+ * 選べる値そのもの (`LICENSES` — D1 の CHECK と同じ並び) は変えない。
+ */
+export const PRIMARY_LICENSES: readonly License[] = [
+  "CC-BY-SA-4.0",
+  "CC-BY-4.0",
+  "CC0-1.0",
+];
+
+/** 前に出さないライセンスをまとめる見出し (`<optgroup>` の label)。 */
+export const OTHER_LICENSES_LABEL = "その他";
+
+/** 選択肢の並び。前に出すものと、その他にまとめるもの。 */
+export interface LicenseOptionGroups {
+  readonly primary: readonly License[];
+  readonly other: readonly License[];
+}
+
+/**
+ * 選べるライセンスを、前に出すもの (`PRIMARY_LICENSES` の順) とその他 (`LICENSES` の順) に
+ * 分ける (#395)。渡されなかったものは入れない — 派生の縛りで範囲が狭まっていても、同じ
+ * 並びで出せる。
+ */
+export function licenseOptionGroups(
+  licenses: readonly License[]
+): LicenseOptionGroups {
+  return {
+    primary: PRIMARY_LICENSES.filter((license) => licenses.includes(license)),
+    other: LICENSES.filter(
+      (license) =>
+        licenses.includes(license) && !PRIMARY_LICENSES.includes(license)
+    ),
+  };
 }
 
 /** 正式な名前。 */
@@ -290,6 +346,11 @@ export interface LicenseFileSubject {
    * #165)、限定公開の作品の URL を書くと GitHub 上で誰でも辿れてしまう。
    */
   readonly url: string | null;
+  /**
+   * 作品に含めたアセットのファイル名 (`assets.json` の名前 — #395)。並べて、ライセンスの
+   * 対象の断りがどのファイルに当たりうるかを外の読み手にも見えるようにする。無ければ空。
+   */
+  readonly assets?: readonly string[];
 }
 
 /**
@@ -332,6 +393,15 @@ export function licenseFileContent(
     );
   }
 
+  const assets = sortedAssetNames(subject.assets ?? []);
+  if (assets.length > 0) {
+    lines.push(
+      "",
+      "Assets (files included in this sketch / 作品に含めたファイル):",
+      ...assets.map((name) => `- ${name}`)
+    );
+  }
+
   lines.push(
     "",
     "このライセンスの対象は、作者が権利を持つ部分に限ります。作品に含めた他人の素材やライブラリは、それぞれのライセンスに従います。",
@@ -339,4 +409,24 @@ export function licenseFileContent(
     ""
   );
   return lines.join("\n");
+}
+
+/**
+ * `LICENSE` に並べるアセットの名前。重なりを落として名前順にする — `assets.json` の
+ * 書き出し (`serializeAssetManifest`) と同じ順で、中身が同じなら毎回同じ文字列になる。
+ */
+function sortedAssetNames(names: readonly string[]): string[] {
+  return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * 作品のファイルから、ライセンスの断りに使うアセットの名前を読む (#395)。
+ *
+ * `assets.json` が無い・読めないときは空。読めないマニフェストは保存の前に止まる
+ * (`checkManifest`) ので、ここで理由を言い直さない。
+ */
+export function licenseAssetNames(files: SketchFiles): readonly string[] {
+  const manifest = readAssetManifest(files);
+  if (manifest === null || !manifest.ok) return [];
+  return sortedAssetNames(Object.keys(manifest.manifest.assets));
 }

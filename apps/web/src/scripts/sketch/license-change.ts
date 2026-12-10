@@ -14,6 +14,7 @@ import {
   forkLicenseChoices,
   isLicense,
   LICENSES,
+  licensePlain,
   licenseShortName,
   licenseSuitedFor,
   type License,
@@ -46,6 +47,18 @@ export const AUTHOR_LICENSE_FILE_NOTE =
 export const LICENSE_SCOPE_NOTE =
   "ライセンスの対象は、あなたが権利を持つ部分に限ります。作品に含めた他人の素材やライブラリは、それぞれのライセンスに従います。";
 
+/**
+ * アセットを使う作品のライセンス欄に添える断り (#395)。アセットが無ければ null。
+ *
+ * `LICENSE_SCOPE_NOTE` の一般論だけでは、自分の作品に当てはまるのか、何をすればよいのかが
+ * 分からない。p5stage は `assets.json` でアセットを把握しているので、使っている作品にだけ
+ * 数と、することを具体的に言う。
+ */
+export function licenseAssetNote(count: number): string | null {
+  if (!Number.isSafeInteger(count) || count <= 0) return null;
+  return `この作品は画像などのファイルを ${count} 個使っています。他の人の素材は、説明に出典とライセンスを書いてください`;
+}
+
 /** 未指定の作品を開いたときの促し (決定 5)。押すと作品の情報が開く。 */
 export const LICENSE_PROMPT =
   "この作品のライセンスはまだ選ばれていません。p5stage の外での再利用の条件を選べます";
@@ -56,9 +69,14 @@ export const LICENSE_PROMPT_ACTION = "ライセンスを選ぶ";
 /** 未指定の親から派生させるときの、選択肢の名前。 */
 export const UNSPECIFIED_CHOICE_LABEL = "未指定のまま (元の作者が選ぶまで)";
 
-/** 選んでいるライセンスの説明 (ADR 0044 の表の「向いている作品」)。 */
+/**
+ * 選んでいるライセンスの説明。略称・外で何をしてよいか・向いている作品 (ADR 0044 の表)。
+ *
+ * 平易な文 (`licensePlain`) を選択肢の名前と重ねて言うのは、狭い欄 (作品についての
+ * ドロワー) では閉じた select の文字が途中で切れ、どれを選んでいるのかが読めないため (#395)。
+ */
 export function licenseHint(license: License): string {
-  return `${licenseShortName(license)} — ${licenseSuitedFor(license)}に向いています`;
+  return `${licenseShortName(license)}: ${licensePlain(license)}。${licenseSuitedFor(license)}に向いています`;
 }
 
 /**

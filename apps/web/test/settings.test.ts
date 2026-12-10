@@ -199,8 +199,23 @@ describe("sanitizeSettings", () => {
 
   it("選べるライセンスは 5 つで、どれも表示名を持つ", () => {
     const options = SETTING_DEFS.defaultLicense.options;
-    expect(options.map((option) => option.value)).toEqual([...LICENSES]);
+    expect(options.map((option) => option.value).sort()).toEqual(
+      [...LICENSES].sort()
+    );
     for (const option of options) expect(option.label).not.toBe("");
+  });
+
+  it("ライセンスは BY-SA・BY・CC0 を前に出し、NC-SA と MIT を「その他」にまとめる (#395)", () => {
+    const options = SETTING_DEFS.defaultLicense.options;
+    expect(
+      options.map((option) => [option.value, option.group ?? null])
+    ).toEqual([
+      ["CC-BY-SA-4.0", null],
+      ["CC-BY-4.0", null],
+      ["CC0-1.0", null],
+      ["CC-BY-NC-SA-4.0", "その他"],
+      ["MIT", "その他"],
+    ]);
   });
 
   it("知らないキーは持ち込まない", () => {

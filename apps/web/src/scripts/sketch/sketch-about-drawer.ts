@@ -31,7 +31,6 @@ import {
 import { sketchPermalink } from "../../lib/sketches/content";
 import {
   isLicense,
-  licenseOptionLabel,
   licenseShortName,
   type License,
 } from "../../lib/sketches/license";
@@ -56,10 +55,12 @@ import { focusMenuOpener, makeMenuItem } from "../ui/menu";
 import {
   AUTHOR_LICENSE_FILE_NOTE,
   LICENSE_SCOPE_NOTE,
+  licenseAssetNote,
   licenseHint,
   licenseLockReason,
   type LicenseState,
 } from "./license-change";
+import { appendLicenseOptions, licenseOption } from "./license-select";
 import {
   AI_INVOLVEMENT_NOTE,
   EMPTY_SKETCH_INFO,
@@ -89,6 +90,8 @@ export interface SketchAboutSource {
 export interface SketchAboutDrawerOptions extends SketchInfoPanelOptions {
   /** 保存前の作品の公開範囲 (保存したときに受け取る設定の既定)。 */
   getDefaultVisibility(): Visibility;
+  /** 作品が使っているアセットの数 (ライセンス欄の断り — #395)。開くたびに引く。 */
+  getAssetCount(): number;
   /** 公開範囲を今と反対側へ変える (確認から送信までページ側が持つ)。 */
   onChangeVisibility(): void;
   /** 作品を消す (確認から送信までページ側が持つ)。 */
@@ -114,6 +117,7 @@ export class SketchAboutDrawer {
   readonly #danger: HTMLElement | null;
   readonly #license = document.createElement("select");
   readonly #licenseHint = document.createElement("span");
+  readonly #licenseAssets = document.createElement("span");
   readonly #aiInvolvement = document.createElement("select");
   readonly #aiInvolvementHint = document.createElement("span");
   readonly #visibilityButton = document.createElement("button");
@@ -342,6 +346,9 @@ export class SketchAboutDrawer {
     });
     this.#licenseHint.className = "app-field-hint";
     this.#licenseHint.id = "license-hint";
+    this.#licenseAssets.className = "app-field-hint";
+    this.#licenseAssets.id = "license-assets-note";
+    this.#licenseAssets.hidden = true;
 
     // AI の関与 (#458 / ADR 0071)。「未申告」はいつでも選び直せる値として先頭に置く。
     this.#aiInvolvement.id = "ai-involvement-select";
@@ -452,7 +459,7 @@ export class SketchAboutDrawer {
   #valueOf(fact: SketchFact): Node[] {
     switch (fact.key) {
       case "license":
-        return [this.#license, this.#licenseHint];
+        return [this.#license, this.#licenseHint, this.#licenseAssets];
       case "ai-involvement":
         return [this.#aiInvolvement, this.#aiInvolvementHint];
       case "visibility":
@@ -526,6 +533,7 @@ export class SketchAboutDrawer {
    * すぐ下に書く**。無効の select だけでは、なぜ変えられないのか分からない。
    */
   #renderLicense(): void {
+    this.#renderLicenseAssets();
     const select = this.#license;
     select.replaceChildren();
     const state = this.#licenseState;
@@ -556,15 +564,24 @@ export class SketchAboutDrawer {
       current.disabled = true;
       select.appendChild(current);
     }
-    for (const license of state.options) {
-      select.appendChild(this.#option(license));
-    }
+    appendLicenseOptions(select, state.options);
     select.value = state.license ?? UNSPECIFIED_VALUE;
 
     const lock = this.#frozen ? FROZEN_LICENSE_HINT : licenseLockReason(state);
     this.#licenseLocked = lock !== null;
     select.disabled = this.#licenseLocked;
     this.#licenseHint.textContent = lock ?? this.#hintFor(select.value);
+  }
+
+  /**
+   * アセットを使っている作品にだけ、数と「他の人の素材は説明に出典とライセンスを」を
+   * 添える (#395)。選べるかどうか (保存前・固定) に関わらず出す — 出典を書くのは説明の欄で、
+   * ライセンスを変えられなくても書ける。
+   */
+  #renderLicenseAssets(): void {
+    const note = licenseAssetNote(this.#options.getAssetCount());
+    this.#licenseAssets.hidden = note === null;
+    this.#licenseAssets.textContent = note ?? "";
   }
 
   /** 選んでいる値の説明。未指定なら選ぶよう促す (作者自身の LICENSE があれば促さない)。 */
@@ -576,10 +593,7 @@ export class SketchAboutDrawer {
   }
 
   #option(license: License): HTMLOptionElement {
-    const option = document.createElement("option");
-    option.value = license;
-    option.textContent = licenseOptionLabel(license);
-    return option;
+    return licenseOption(license);
   }
 
   /** 選び直したライセンス。変えていなければ null。 */

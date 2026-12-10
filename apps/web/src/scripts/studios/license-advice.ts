@@ -11,11 +11,11 @@
 
 import {
   isLicense,
-  licenseOptionLabel,
   licenseShortName,
   type License,
 } from "../../lib/sketches/license";
 import type { StudioLicenseAdvice } from "../../lib/studios/license";
+import { appendLicenseOptions } from "../sketch/license-select";
 
 function paragraph(text: string): HTMLParagraphElement {
   const element = document.createElement("p");
@@ -75,16 +75,7 @@ export function licenseAdviceNodes(advice: StudioLicenseAdvice): HTMLElement[] {
       chooser.name = "chooseLicense";
       // 共通の入力欄 (field.css、#415)。知らせの行の中で選び直すので詰める
       chooser.className = "field field-dense";
-      for (const license of advice.options) {
-        chooser.appendChild(
-          new Option(
-            licenseOptionLabel(license),
-            license,
-            false,
-            license === advice.initial
-          )
-        );
-      }
+      appendLicenseOptions(chooser, advice.options, advice.initial);
       chooser.appendChild(new Option("未指定のまま出す", ""));
       label.appendChild(caption);
       label.appendChild(chooser);

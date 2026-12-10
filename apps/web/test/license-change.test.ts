@@ -19,6 +19,7 @@ import {
 import {
   forkDialogChoices,
   forkLockReason,
+  licenseAssetNote,
   licenseHint,
   licenseLockReason,
   loadLicenseState,
@@ -248,9 +249,18 @@ describe("応答の読み方", () => {
     expect(readLicenseOptions([])).toEqual([]);
   });
 
+  it("licenseAssetNote はアセットを使う作品にだけ数と出典の書き方を言う (#395)", () => {
+    expect(licenseAssetNote(0)).toBeNull();
+    expect(licenseAssetNote(-1)).toBeNull();
+    expect(licenseAssetNote(Number.NaN)).toBeNull();
+    expect(licenseAssetNote(3)).toBe(
+      "この作品は画像などのファイルを 3 個使っています。他の人の素材は、説明に出典とライセンスを書いてください"
+    );
+  });
+
   it("licenseHint は向いている作品を言う", () => {
     expect(licenseHint("CC0-1.0")).toBe(
-      "CC0 1.0 — 素材・テンプレートに向いています"
+      "CC0 1.0: 条件なしで誰でも自由に使える。素材・テンプレートに向いています"
     );
   });
 });

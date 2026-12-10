@@ -58,6 +58,7 @@ import {
 import { githubOrigins } from "../../../../lib/session/context";
 import { isSketchId } from "../../../../lib/sketches/id";
 import { hasAuthorLicense } from "../../../../lib/sketches/gist-adopt";
+import { licenseAssetNames } from "../../../../lib/sketches/license";
 import {
   licenseTextFor,
   withLicenseOptions,
@@ -350,7 +351,8 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
     env.DB,
     url.origin,
     sketch,
-    auth.session.user.login
+    auth.session.user.login,
+    licenseAssetNames(read.files)
   );
 
   try {
