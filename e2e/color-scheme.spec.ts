@@ -25,12 +25,14 @@ async function colors(page: Page) {
   }));
 }
 
-/** ヘッダーの「明暗」から選ぶ。 */
-async function chooseFromHeader(page: Page, label: string): Promise<void> {
-  await page.getByRole("button", { name: "明暗を選ぶ" }).click();
-  const menu = page.locator("#site-scheme-menu");
-  await expect(menu).toBeVisible();
-  await menu.getByRole("button", { name: label }).click();
+/** フッターの明暗の 3 択 (#484)。 */
+function schemeSwitch(page: Page) {
+  return page.locator(".site-footer").getByRole("group", { name: "明暗" });
+}
+
+/** フッターの明暗の 3 択から選ぶ。 */
+async function chooseFromFooter(page: Page, label: string): Promise<void> {
+  await schemeSwitch(page).getByRole("button", { name: label }).click();
 }
 
 test.describe("明暗", () => {
@@ -51,7 +53,7 @@ test.describe("明暗", () => {
     await page.goto("/explore");
     expect(await colors(page)).toEqual(DARK);
 
-    await chooseFromHeader(page, "ライト");
+    await chooseFromFooter(page, "ライト");
     expect(await colors(page)).toEqual(LIGHT);
 
     // 開き直したときは、モジュールのスクリプトより前 (描画の前) に属性が当たっている。
@@ -60,11 +62,13 @@ test.describe("明暗", () => {
     await expect(page.locator("html")).toHaveAttribute("data-scheme", "light");
     expect(await colors(page)).toEqual(LIGHT);
 
-    // 今の選択はメニューの中で押されたままに見える。
-    await page.getByRole("button", { name: "明暗を選ぶ" }).click();
+    // 今の選択は 3 択の中で押されたままに見える。
     await expect(
-      page.locator("#site-scheme-menu").getByRole("button", { name: "ライト" })
+      schemeSwitch(page).getByRole("button", { name: "ライト" })
     ).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      schemeSwitch(page).getByRole("button", { name: "端末に従う" })
+    ).toHaveAttribute("aria-pressed", "false");
   });
 
   test("ダークを選ぶと端末が明るくても暗になる", async ({ page }) => {
@@ -72,7 +76,7 @@ test.describe("明暗", () => {
     await page.goto("/explore");
     expect(await colors(page)).toEqual(LIGHT);
 
-    await chooseFromHeader(page, "ダーク");
+    await chooseFromFooter(page, "ダーク");
     expect(await colors(page)).toEqual(DARK);
     await expect(page.locator("html")).toHaveAttribute("data-scheme", "dark");
   });
@@ -80,10 +84,10 @@ test.describe("明暗", () => {
   test("端末に従うに戻すと属性を外し、端末の明暗に戻る", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/explore");
-    await chooseFromHeader(page, "ダーク");
+    await chooseFromFooter(page, "ダーク");
     expect(await colors(page)).toEqual(DARK);
 
-    await chooseFromHeader(page, "端末に従う");
+    await chooseFromFooter(page, "端末に従う");
     await expect(page.locator("html")).not.toHaveAttribute("data-scheme");
     expect(await colors(page)).toEqual(LIGHT);
   });

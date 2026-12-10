@@ -21,8 +21,9 @@ import {
   type ColorSchemeChoice,
   type ResolvedColorScheme,
 } from "../../lib/color-scheme";
-import { DropdownMenu, makeMenuItem } from "./menu";
-import { ICONS, type IconName } from "./toolbar-button";
+import { makeMenuItem } from "./menu";
+import { SegmentedSwitch } from "./segmented-switch";
+import { type IconName } from "./toolbar-button";
 
 const LIGHT_QUERY = "(prefers-color-scheme: light)";
 
@@ -90,7 +91,7 @@ export function watchSystemColorScheme(): void {
 
 /**
  * 3 択の項目をパネルへ入れる。今の選択は `aria-pressed` で示す (色だけに頼らず、
- * menu.css が印も付ける)。サイトのヘッダーとエディタのアカウントメニューで使う。
+ * menu.css が印も付ける)。エディタのアカウントメニューで使う。
  */
 export function appendColorSchemeItems(body: HTMLElement): void {
   const items = COLOR_SCHEMES.map((choice) => {
@@ -119,36 +120,25 @@ export function appendColorSchemeItems(body: HTMLElement): void {
 }
 
 /**
- * サイトのヘッダーの「明暗」ボタンとメニュー。ログインしていない人も使うので、
- * アカウント欄の外に置く (SiteHeader.astro)。JS が無ければ切り替えられないので、
- * 器は `hidden` で置き、ここで外す。
+ * サイトのフッターの明暗の 3 択 (#484)。一度決めたら滅多に触らないので、ヘッダーの帯
+ * (#482 で置いた) ではなくフッターの隅に、表示モードと同じアイコンの切り替え
+ * (`SegmentedSwitch`) で小さく並べる。ログインしていない人も使うので、アカウントには
+ * 結び付けない。JS が無ければ切り替えられないので、器は `hidden` で置き、ここで外す。
  */
-export function mountColorSchemeMenu(host: HTMLElement): void {
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.className = "site-scheme-toggle";
-  // アイコンは今の選択。狭い幅では文字を畳んでアイコンだけにする (SiteHeader.astro)。
-  // 名前は `labelFor` が aria-label で持つ。
-  const icon = document.createElement("span");
-  icon.className = "site-scheme-icon";
-  icon.setAttribute("aria-hidden", "true");
-  const text = document.createElement("span");
-  text.className = "site-scheme-label";
-  text.setAttribute("aria-hidden", "true");
-  text.textContent = "明暗";
-  const showChoice = () => {
-    icon.innerHTML = ICONS[ICON_FOR[storedColorScheme()]];
-  };
-  showChoice();
-  window.addEventListener(COLOR_SCHEME_CHANGE_EVENT, showChoice);
-  for (const node of [icon, text]) toggle.appendChild(node);
-
-  const menu = new DropdownMenu(host, toggle, {
-    id: "site-scheme-menu",
+export function mountColorSchemeSwitch(host: HTMLElement): void {
+  const control = new SegmentedSwitch<ColorSchemeChoice>(host, {
     label: "明暗",
-    labelFor: (open) => (open ? "明暗のメニューを閉じる" : "明暗を選ぶ"),
+    options: COLOR_SCHEMES.map((choice) => ({
+      value: choice,
+      icon: ICON_FOR[choice],
+      label: COLOR_SCHEME_LABELS[choice],
+    })),
+    value: storedColorScheme(),
+    onSelect: (choice) => {
+      setColorScheme(choice);
+      control.value = choice;
+    },
   });
-  appendColorSchemeItems(menu.body);
   watchSystemColorScheme();
   host.hidden = false;
 }

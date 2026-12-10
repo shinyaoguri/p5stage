@@ -405,9 +405,9 @@ const SHOTS = [
     caption: "作品ページ (ライト #482)",
   },
   {
-    file: "79-scheme-menu.png",
+    file: "79-scheme-switch.png",
     caption:
-      "ヘッダーの「明暗」メニュー (端末に従う / ライト / ダーク。今の選択に印 #482)",
+      "フッターの明暗の 3 択 (端末に従う / ライト / ダーク。今の選択を塗る #484)",
   },
   {
     file: "80-editor-light.png",
@@ -686,15 +686,15 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     await page.screenshot({ path: `${OUT}/77-home-light.png`, fullPage: true });
 
-    // 明暗のメニュー。帯とメニューの入るところだけを切り出す。
-    await page.getByRole("button", { name: "明暗を選ぶ" }).click();
-    await expect(page.locator("#site-scheme-menu")).toBeVisible();
-    await settle(page);
-    await page.screenshot({
-      path: `${OUT}/79-scheme-menu.png`,
-      clip: { x: 1440 - 480, y: 0, width: 480, height: 260 },
+    // 明暗の 3 択 (#484)。フッターだけを切り出す。
+    await expect(
+      page.getByRole("group", { name: "明暗" }).getByRole("button", {
+        name: "端末に従う",
+      })
+    ).toHaveAttribute("aria-pressed", "true");
+    await page.locator(".site-footer").screenshot({
+      path: `${OUT}/79-scheme-switch.png`,
     });
-    await page.keyboard.press("Escape");
 
     await page.goto(`/@${SEED_AUTHOR}/${SEED_SKETCH}`);
     await expect(page.locator("#stage iframe")).toBeVisible();

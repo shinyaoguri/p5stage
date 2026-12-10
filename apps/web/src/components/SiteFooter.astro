@@ -29,6 +29,10 @@
  *   共有キャッシュに載っても閲覧者ごとの違いにはならない
  * - 稼働状況のページ (ADR 0050) へのリンクを置く (#425)。本体と別の障害ドメインで
  *   公開しているので、障害に気付いた利用者がここから確かめに行ける
+ * - 明暗の 3 択 (端末に従う / ライト / ダーク) を右端に小さなアイコンで置く (#484 /
+ *   ADR 0070)。一度決めたら滅多に触らないので、ヘッダーの帯には載せない。選んだ値は
+ *   端末の `localStorage` にあり、HTML には入らない (閲覧者ごとの違いにならない)。
+ *   JS が無ければ切り替えられないので、器は `hidden` で置き、color-scheme.ts が外す
  */
 import { readPrivacyVersion, readTermsVersion } from "../lib/legal/config";
 import { SOURCE_CODE_URL } from "../lib/site/source";
@@ -72,8 +76,17 @@ const year = new Date().getFullYear();
         </li>
       </ul>
     </nav>
+
+    <div id="site-footer-scheme" class="site-footer-scheme" hidden></div>
   </div>
 </footer>
+
+<script>
+  import { mountColorSchemeSwitch } from "../scripts/ui/color-scheme";
+
+  const schemeHost = document.querySelector<HTMLElement>("#site-footer-scheme");
+  if (schemeHost) mountColorSchemeSwitch(schemeHost);
+</script>
 
 <style>
   /* 境界線と縦線はヘッダーと同じ調子に揃える (上下で同じ枠に見せる)。
@@ -134,6 +147,20 @@ const year = new Date().getFullYear();
     font-size: 0.875rem;
     font-weight: 700;
     letter-spacing: 0.02em;
+  }
+
+  /* 明暗の 3 択 (#484)。右端へ寄せる (折り返しても右端)。
+     ボタンは操作列の `.toolbar-btn` を小さくして使う (中身は JS が組むので :global)。 */
+  .site-footer-scheme {
+    --toolbar-btn-size: 24px;
+    --toolbar-icon-size: 14px;
+
+    display: flex;
+    margin-left: auto;
+  }
+
+  .site-footer-scheme[hidden] {
+    display: none;
   }
 
   .site-footer .site-footer-logo:hover,
