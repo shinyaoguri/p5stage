@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Service Worker は DOM ではなく webworker の型で動く。ランナー (DOM) と
+    // グローバルが衝突するため、tsconfig を分ける (ADR 0096)。
+    "lib": ["ESNext", "WebWorker"],
+    "types": []
+  },
+  "files": ["client/sw.ts"]
+}

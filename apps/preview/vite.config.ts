@@ -4,6 +4,7 @@ import { defineConfig } from "vite";
 
 // ランナー (ブラウザ側) のビルド。出力を wrangler の静的アセットとして配信する。
 // Worker 本体 (src/) は wrangler がビルドするので、ここでは扱わない。
+// スケッチのファイルを配る Service Worker は vite.sw.config.ts が別に束ねる (ADR 0096)。
 export default defineConfig({
   root: resolve(import.meta.dirname, "client"),
   build: {

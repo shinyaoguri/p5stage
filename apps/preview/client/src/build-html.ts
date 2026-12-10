@@ -3,8 +3,8 @@
  *
  * 移植元 (canvastage) は `href="style.css"` / `src="sketch.js"` のリテラル一致で
  * 内容をインライン展開していたが、任意のファイル名を扱えず、内容に `</script>` が
- * 含まれると壊れる。p5stage は参照を blob URL へ**書き換える**方式にして、
- * エスケープ問題ごと無くす (ADR 0007)。
+ * 含まれると壊れる。p5stage はファイルを URL で配り、参照は名前のまま (`<base>` で解決 —
+ * ADR 0096) か blob URL へ**書き換える** (後退先 — ADR 0007) 方式にして、エスケープ問題ごと無くす。
  *
  * この層は DOM に触れない純粋な文字列処理にしてある (テストしやすさのため)。
  */
@@ -20,6 +20,14 @@ export class MissingEntryFileError extends Error {
 }
 
 export interface BuildSketchHtmlOptions {
+  /**
+   * 文書の基準 URL (`<base href>`)。ファイルを階層のある URL から配るとき (ADR 0096) に、
+   * そのフォルダを指す。null なら差し込まない (srcdoc はランナー文書の URL を受け継ぐ)。
+   *
+   * `<base>` は文書の中で最初に現れたものだけが効き、それより前の相対 URL には
+   * 効かないので、差し込むスクリプトより先、`<head>` の先頭に置く。
+   */
+  readonly baseHref?: string | null;
   /** `<head>` の直後へ差し込む完全な `<script>` タグ。ユーザーのコードより先に走る。 */
   readonly headScripts: readonly string[];
   /** ファイル名 → 実行時 URL。null を返した参照は書き換えない。 */
@@ -112,5 +120,11 @@ export function buildSketchHtml(
   if (entry === undefined) throw new MissingEntryFileError();
 
   const rewritten = rewriteFileReferences(entry, options.resolveFileUrl);
-  return injectIntoHead(rewritten, options.headScripts.join("\n"));
+  const baseHref = options.baseHref ?? null;
+  const base =
+    baseHref === null ? [] : [`<base href="${escapeAttribute(baseHref)}" />`];
+  return injectIntoHead(
+    rewritten,
+    [...base, ...options.headScripts].join("\n")
+  );
 }

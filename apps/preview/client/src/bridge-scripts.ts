@@ -82,6 +82,40 @@ export function consoleBridgeScript(runnerOrigin: string): string {
   window.addEventListener("unhandledrejection", function (event) {
     send("error", ["Unhandled promise rejection: " + stringify(event.reason)]);
   });
+
+  // 要素の読み込み失敗。この error は泡立たないので、上の聞き方には届かない (#619)。
+  // module は依存の取得に失敗したときも、その script 要素の error になる。
+  window.addEventListener(
+    "error",
+    function (event) {
+      var target = event.target;
+      if (!target || target === window || !target.tagName) return;
+      var tag = target.tagName.toLowerCase();
+      if (tag === "script") {
+        var isModule = target.type === "module";
+        var src = target.getAttribute("src");
+        if (src) {
+          send("error", [
+            "スクリプトを読み込めませんでした: " + src +
+              (isModule
+                ? " (このファイルか、ここから import しているファイルが見つかりません)"
+                : ""),
+          ]);
+        } else if (isModule) {
+          send("error", [
+            "module を読み込めませんでした (import しているファイルが見つかりません)",
+          ]);
+        }
+        return;
+      }
+      if (tag === "link" && /\bstylesheet\b/i.test(target.rel || "")) {
+        send("error", [
+          "スタイルシートを読み込めませんでした: " + target.getAttribute("href"),
+        ]);
+      }
+    },
+    true
+  );
 })();
 </script>`;
 }
@@ -89,7 +123,8 @@ export function consoleBridgeScript(runnerOrigin: string): string {
 /**
  * ファイル名で書かれた参照を実行時 URL へ振り替える。
  *
- * 振り替え先は 2 種類ある — スケッチ内のテキストファイル (blob URL) と、
+ * 振り替え先は 2 種類ある — スケッチ内のテキストファイル (Service Worker の URL か
+ * blob URL — ADR 0096) と、
  * アセット (配信オリジンの URL — ADR 0014)。どちらも「絶対 URL → 実行時 URL」の
  * 1 つの表にまとめてあるので、ここでは区別しない。
  *

@@ -176,12 +176,13 @@ test.describe("ヒーローの見本スケッチ", () => {
     const shown = await hero(page).locator("pre.hero-code").textContent();
     expect(shown).toContain("function draw()");
 
-    // スケッチ文書に差し込まれた sketch.js を取りに行って突き合わせる
-    // (blob URL はランナーと同じオリジンのスケッチ文書からなら読める)。
+    // スケッチ文書が読んだ sketch.js を、スケッチ文書の中から取りに行って突き合わせる。
+    // 参照は名前のまま `<base>` のフォルダ (Service Worker が答える — ADR 0096) で
+    // 解決される。Service Worker が使えなければ blob URL に書き換わっている (ADR 0007)。
     const frame = await sketchFrame(page);
     const running = await frame.evaluate(async () => {
       const script = document.querySelector<HTMLScriptElement>(
-        'script[src^="blob:"]'
+        'script[src="sketch.js"], script[src^="blob:"]'
       );
       if (script === null) return null;
       return await (await fetch(script.src)).text();

@@ -15,6 +15,20 @@
  * `img.src` へ元のパスを渡す / `loadModel` はパスの末尾 4 文字で形式を決める —
  * ADR 0014)。**その前提が崩れたことは、p5 を実際に通さないと分からない。**
  *
+ * 形式ごとに p5 の読み込み経路が違うので、**経路ごとに 1 本ずつ**置く (#621)。
+ * p5 2.4 の実装で確かめた経路は次のとおり。
+ *
+ * - PNG — `loadImage` が `fetch(Request)` して Blob から `Image` を作る
+ *   (WebP / JPEG も同じ経路なので、ここでは重ねない)
+ * - GIF — 同じく `fetch` するが、**`Image` を通さず p5 が自前でデコードする**
+ * - OBJ — `loadModel`。形式は**パスの末尾 4 文字**で決まる。glTF / GLB は p5 本体が
+ *   読まない (`.obj` / `.stl` 以外は `.obj` として扱う) ので、ここでは確かめられない
+ * - JSON / TXT / CSV — `loadJSON` / `loadStrings` / `loadTable`。どれも `fetch`
+ * - TTF — `loadFont` が HEAD の `fetch` で種類を見てから、`loadBytes` (`fetch`) で
+ *   読んだバイト列を `FontFace` に渡す
+ * - WAV — `createAudio` が `<source>` を作り、`setAttribute("src")` で指す
+ *   (`loadSound` は p5.sound の持ち物で、p5 本体には無い)
+ *
  * 確認は**画素**で行う。「読めた」ではなく「正しい中身が正しい向きで描かれた」まで
  * 見たいのと、canvas から画素を読めること自体が配信の CORS
  * (`Access-Control-Allow-Origin: *`) が効いていることの確認になるため
@@ -56,6 +70,28 @@ const CUBE_OBJ = readFileSync(
   "utf8"
 );
 
+/**
+ * 2x1 の GIF。左が赤・右が青 (`dot.png` と同じ絵)。
+ *
+ * 2 色のパレットと、LZW で 2 画素だけを書いた手組みのバイト列
+ * (clear・0・1・end を 3 ビットずつ)。
+ */
+const DOT_GIF = readFileSync(
+  fileURLToPath(new URL("fixtures/dot.gif", import.meta.url))
+);
+
+/**
+ * 検査用のフォント。`A` の 1 グリフだけを持ち、その字形は **em の全面を覆う四角**。
+ *
+ * 普通のフォントの `A` では、描けたかどうかを画素で言い切れない (どこが塗られるかが
+ * 書体で変わり、読めずに既定の書体へ落ちても一部は塗られる)。全面の四角なら、
+ * 字の枠の**隅**まで塗られていることで「このフォントで描かれた」と言える。
+ * fontTools の FontBuilder で作った (unitsPerEm 1000・ascent 800・descent -200)。
+ */
+const BOX_TTF = readFileSync(
+  fileURLToPath(new URL("fixtures/box.ttf", import.meta.url))
+);
+
 /** 画素 1 つ (RGBA)。 */
 type Pixel = [number, number, number, number];
 
@@ -90,6 +126,104 @@ function objUpload(): Upload {
     name: "cube.obj",
     mimeType: "model/obj",
     buffer: Buffer.from(`${CUBE_OBJ}# ${randomUUID()}\n`, "utf8"),
+  };
+}
+
+/**
+ * 毎回違う中身の GIF。
+ *
+ * PNG と違って末尾には足さず、**終端 (`0x3B`) の手前にコメント拡張**として乱数を
+ * 挟む。GIF の正規の置き場なので、デコーダの寛容さに頼らずに済む。
+ */
+function gifUpload(): Upload {
+  const nonce = randomBytes(16);
+  const comment = Buffer.concat([
+    Buffer.from([0x21, 0xfe, nonce.length]),
+    nonce,
+    Buffer.from([0x00]),
+  ]);
+  return {
+    name: "cat.gif",
+    mimeType: "image/gif",
+    buffer: Buffer.concat([
+      DOT_GIF.subarray(0, -1),
+      comment,
+      DOT_GIF.subarray(-1),
+    ]),
+  };
+}
+
+/**
+ * データの 3 形式。それぞれが**別の色**を持ち、スケッチはそれで 3 本の帯を塗る。
+ *
+ * 色を形式ごとに変えるのは、どれか 1 つが読めずに別の値で塗られたときに、
+ * どれが落ちたかを画素から言えるようにするため。乱数は値の邪魔をしない場所に置く。
+ */
+function dataUploads(): Upload[] {
+  const nonce = randomUUID();
+  return [
+    {
+      name: "color.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ rgb: [255, 0, 0], nonce }), "utf8"),
+    },
+    {
+      name: "color.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from(`0 255 0\n${nonce}\n`, "utf8"),
+    },
+    {
+      name: "color.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(`0,0,255,${nonce}\n`, "utf8"),
+    },
+  ];
+}
+
+/**
+ * 毎回違う中身の TTF。
+ *
+ * テーブルはヘッダの表が位置で指すので、**末尾に足したバイトはどのテーブルにも
+ * 属さない**。p5 の解析 (Typr) もブラウザの検査 (OTS) も読み飛ばす。
+ */
+function ttfUpload(): Upload {
+  return {
+    name: "box.ttf",
+    mimeType: "font/ttf",
+    buffer: Buffer.concat([BOX_TTF, randomBytes(16)]),
+  };
+}
+
+/** WAV の長さ (秒)。メタデータが取れたかを、この値と突き合わせて見る。 */
+const TONE_SECONDS = 0.5;
+
+/**
+ * 毎回違う中身の WAV (8kHz・モノラル・16 ビット)。
+ *
+ * **標本そのものを乱数にする** — 聞かせるものではないので雑音でよく、長さは
+ * ヘッダで決まるので中身が変わっても {@link TONE_SECONDS} のまま。
+ */
+function wavUpload(): Upload {
+  const sampleRate = 8000;
+  const samples = randomBytes(sampleRate * TONE_SECONDS * 2);
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0, "ascii");
+  header.writeUInt32LE(36 + samples.length, 4);
+  header.write("WAVE", 8, "ascii");
+  header.write("fmt ", 12, "ascii");
+  header.writeUInt32LE(16, 16); // fmt チャンクの長さ
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(1, 22); // チャンネル数
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28); // バイト / 秒
+  header.writeUInt16LE(2, 32); // ブロックの大きさ
+  header.writeUInt16LE(16, 34); // 標本のビット数
+  header.write("data", 36, "ascii");
+  header.writeUInt32LE(samples.length, 40);
+  return {
+    name: "tone.wav",
+    mimeType: "audio/wav",
+    buffer: Buffer.concat([header, samples]),
   };
 }
 
@@ -197,6 +331,123 @@ const MODEL_POINTS = [
   [0.05, 0.05],
 ] as const;
 
+/** GIF を読むスケッチ。描き方は {@link IMAGE_SKETCH} と同じで、読む名前だけが違う。 */
+const GIF_SKETCH =
+  "let sketchImage; async function setup(){ createCanvas(120,120); noSmooth(); noLoop();" +
+  ' sketchImage = await loadImage("cat.gif"); }' +
+  " function draw(){ background(0); image(sketchImage,0,0,width,height); }";
+
+/** データの 3 形式を読み、左から JSON・TXT・CSV の色で帯を塗るスケッチ。 */
+const DATA_SKETCH =
+  "let fromJson, fromText, fromTable; async function setup(){ createCanvas(120,120); noLoop();" +
+  ' fromJson = await loadJSON("color.json");' +
+  ' fromText = await loadStrings("color.txt");' +
+  ' fromTable = await loadTable("color.csv"); }' +
+  " function draw(){ background(0); noStroke();" +
+  " fill(fromJson.rgb[0],fromJson.rgb[1],fromJson.rgb[2]); rect(0,0,40,120);" +
+  ' let parts = fromText[0].split(" ").map(Number); fill(parts[0],parts[1],parts[2]); rect(40,0,40,120);' +
+  " fill(fromTable.getNum(0,0),fromTable.getNum(0,1),fromTable.getNum(0,2)); rect(80,0,40,120); }";
+
+/**
+ * フォントを読んで `A` を 1 字描くスケッチ。
+ *
+ * 字の大きさは 100 で、中央に置く。検査用フォントの `A` は em の全面の四角なので、
+ * canvas の中央付近は 100 四方にわたって赤くなる。
+ */
+const FONT_SKETCH =
+  "let sketchFont; async function setup(){ createCanvas(120,120); noSmooth(); noLoop();" +
+  ' sketchFont = await loadFont("box.ttf"); }' +
+  " function draw(){ background(0); noStroke(); fill(255,0,0); textFont(sketchFont); textSize(100);" +
+  ' textAlign(CENTER,CENTER); text("A",60,60); }';
+
+/** 音声を読むスケッチ。音は鳴らさず、要素を作るだけ (メタデータは自動で読まれる)。 */
+const AUDIO_SKETCH =
+  'function setup(){ createCanvas(120,120); createAudio("tone.wav"); }';
+
+/** データスケッチを見る位置 — 左・中・右の帯の中ほど。 */
+const DATA_POINTS = [
+  [0.15, 0.5],
+  [0.5, 0.5],
+  [0.85, 0.5],
+] as const;
+
+/**
+ * フォントスケッチを見る位置 — 字の枠の左上寄り・右下寄りと、canvas の隅。
+ *
+ * 普通の書体の `A` は左上と右下がどちらも空白なので、**この 2 点が両方塗られて
+ * いる**ことが検査用フォントで描かれた証拠になる (既定の書体へ落ちれば黒のまま)。
+ */
+const FONT_POINTS = [
+  [0.25, 0.3],
+  [0.75, 0.7],
+  [0.02, 0.02],
+] as const;
+
+/**
+ * スケッチが作った `<audio>` のメタデータから長さを読む。
+ *
+ * まだ要素が無いか、メタデータが届いていなければ null。**読み込みが失敗した
+ * ときは理由を文字列で返す** ({@link readPixels} と同じ理由 — 待ち時間切れの形で
+ * 気付くのを避ける)。`<source>` の失敗は要素の `error` に載らないので、
+ * `networkState` が NO_SOURCE (3) になったことで見る。
+ */
+async function readAudioDuration(page: Page): Promise<number | string | null> {
+  for (const frame of page.frames()) {
+    if (frame.url() !== "about:srcdoc") continue;
+    try {
+      const state = await frame.evaluate(() => {
+        const audio = document.querySelector("audio");
+        if (audio === null) return null;
+        if (audio.error !== null) return `error ${audio.error.code}`;
+        if (audio.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
+          const source = audio.querySelector("source");
+          return `no source (${source?.getAttribute("src") ?? "なし"})`;
+        }
+        if (audio.readyState < HTMLMediaElement.HAVE_METADATA) return null;
+        return audio.duration;
+      });
+      if (state !== null) return state;
+    } catch {
+      // 差し替えの途中でフレームが外れた。次の呼び出しで見直す。
+    }
+  }
+  return null;
+}
+
+/**
+ * 持ち込んで書いたスケッチを、エディタと作品ページの両方で読ませる。
+ *
+ * 形式ごとに違うのは「何を持ち込み、何を書き、何を見るか」だけで、道筋は同じ
+ * (持ち込み → 実行 → 確かめ → 保存 → 閲覧者として確かめ)。
+ */
+async function roundTrip(
+  browser: Browser,
+  page: Page,
+  options: {
+    readonly uploads: readonly Upload[];
+    readonly code: string;
+    readonly title: string;
+    readonly check: (page: Page, where: string) => Promise<void>;
+  }
+): Promise<void> {
+  await openEditor(page);
+  await login(page);
+  for (const upload of options.uploads) await bringIn(page, upload);
+
+  await runSketch(page, options.code);
+  await options.check(page, "エディタ");
+
+  const sketchId = await saveNewSketch(
+    page,
+    `${options.title} ${randomUUID()}`,
+    "public"
+  );
+
+  await viewAsGuest(browser, sketchId, (guest) =>
+    options.check(guest, "作品ページ")
+  );
+}
+
 /**
  * 書いたスケッチを実行する。
  *
@@ -297,6 +548,84 @@ test.describe("p5 がアセットを読む", () => {
           timeout: 20_000,
         })
         .toEqual([GREEN, BLACK]);
+    });
+  });
+
+  test("持ち込んだ GIF を loadImage が自前のデコードで読み、閲覧者の画面でも同じものが描かれる", async ({
+    browser,
+    page,
+  }) => {
+    await roundTrip(browser, page, {
+      uploads: [gifUpload()],
+      code: GIF_SKETCH,
+      title: "GIF",
+      check: async (target, where) => {
+        await expect
+          .poll(() => readPixels(target, IMAGE_POINTS), {
+            message: `${where}で GIF が描かれていません`,
+            timeout: 20_000,
+          })
+          .toEqual([RED, BLUE]);
+      },
+    });
+  });
+
+  test("持ち込んだ JSON・テキスト・CSV をそれぞれのローダーが読み、閲覧者の画面でも同じ値が使われる", async ({
+    browser,
+    page,
+  }) => {
+    await roundTrip(browser, page, {
+      uploads: dataUploads(),
+      code: DATA_SKETCH,
+      title: "データ",
+      check: async (target, where) => {
+        await expect
+          .poll(() => readPixels(target, DATA_POINTS), {
+            message: `${where}でデータの値が描かれていません (左から JSON・TXT・CSV)`,
+            timeout: 20_000,
+          })
+          .toEqual([RED, GREEN, BLUE]);
+      },
+    });
+  });
+
+  test("持ち込んだフォントを loadFont が読み、閲覧者の画面でもその字形で描かれる", async ({
+    browser,
+    page,
+  }) => {
+    await roundTrip(browser, page, {
+      uploads: [ttfUpload()],
+      code: FONT_SKETCH,
+      title: "フォント",
+      check: async (target, where) => {
+        await expect
+          .poll(() => readPixels(target, FONT_POINTS), {
+            message: `${where}で検査用フォントの字形が描かれていません`,
+            timeout: 20_000,
+          })
+          .toEqual([RED, RED, BLACK]);
+      },
+    });
+  });
+
+  test("持ち込んだ音声を createAudio が読み、閲覧者の画面でも長さが取れる", async ({
+    browser,
+    page,
+  }) => {
+    await roundTrip(browser, page, {
+      uploads: [wavUpload()],
+      code: AUDIO_SKETCH,
+      title: "音声",
+      check: async (target, where) => {
+        // 音は画素に出ないので、メタデータで見る。長さはヘッダから取られるので、
+        // 中身ではなく**配信された WAV そのもの**を読めたことの確かめになる。
+        await expect
+          .poll(() => readAudioDuration(target), {
+            message: `${where}で音声のメタデータが取れていません`,
+            timeout: 20_000,
+          })
+          .toBeCloseTo(TONE_SECONDS, 2);
+      },
     });
   });
 });
