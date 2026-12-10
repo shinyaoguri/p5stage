@@ -14,10 +14,12 @@
  * **枠と十字は SVG で描き、「十字 → 線 → 中身」で現れる** (ADR 0064 追記、#416)。
  * パネルは外側 (`.menu-panel`: 開閉・名前・枠) と内側 (`.menu-body`: 項目の並び) の
  * 2 枚で、持ち主が項目を入れるのは内側 (`body`)。閉じるのは即時で、開く途中なら逆に戻す。
+ * 開く動きは表の半分の長さ (`MENU_RATE`、#499)。
  */
 
 import "../../styles/menu.css";
 
+import { MENU_RATE } from "../../lib/ui/appear-schedule";
 import { Appearance, visibleElements } from "./appear";
 import { drawFrame } from "./frame";
 import { ICONS, type IconName } from "./toolbar-button";
@@ -80,6 +82,8 @@ export class DropdownMenu {
         visibleElements(
           body.querySelectorAll(".menu-item, .menu-note, .menu-separator")
         ),
+      // ダイアログと同じ半分の長さ (#499)。等倍では項目が多いと出揃うまで待たされる。
+      rate: MENU_RATE,
     });
 
     toggle.setAttribute("aria-controls", this.#panel.id);

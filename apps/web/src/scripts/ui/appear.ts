@@ -29,7 +29,7 @@ export interface AppearanceOptions {
   readonly frame: FrameParts;
   /** 項目ごとにずらして出す中身。開くたびに数え直す (出し入れされる項目があるため)。 */
   readonly items: () => readonly Element[];
-  /** 時刻表に掛ける倍率 (既定 1)。ダイアログは `DIALOG_RATE` で半分の長さにする。 */
+  /** 時刻表に掛ける倍率 (既定 1)。ダイアログ (`DIALOG_RATE`) とメニュー (`MENU_RATE`) は半分の長さにする。 */
   readonly rate?: number;
 }
 

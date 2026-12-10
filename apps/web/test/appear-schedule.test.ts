@@ -17,6 +17,7 @@ import {
   DUR_LINE,
   DUR_STAGGER,
   DIALOG_RATE,
+  MENU_RATE,
   EASE_OUT,
   type AppearStep,
 } from "../src/lib/ui/appear-schedule";
@@ -111,6 +112,15 @@ describe("ダイアログの倍率 (#471)", () => {
     expect(steps.map((step) => step.easing)).toEqual(
       appearSchedule(1).map((step) => step.easing)
     );
+  });
+});
+
+describe("メニューの倍率 (#499)", () => {
+  it("メニューもダイアログと同じ半分の長さ: 中身が 1 項目で 440ms、1 項目増えるごとに 40ms 延びる", () => {
+    expect(MENU_RATE).toBe(DIALOG_RATE);
+    expect(appearDuration(appearSchedule(1, { rate: MENU_RATE }))).toBe(440);
+    // アカウントメニュー (8 項目ほど) でも 0.75 秒を超えない。
+    expect(appearDuration(appearSchedule(8, { rate: MENU_RATE }))).toBe(720);
   });
 });
 

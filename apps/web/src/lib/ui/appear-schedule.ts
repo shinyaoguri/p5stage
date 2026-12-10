@@ -31,9 +31,15 @@ const ITEM_START = 560;
 
 /**
  * ダイアログの倍率 (#471)。答えを早く求める問い (削除・同意) で待たせないよう、
- * ダイアログだけ表の全体を半分の長さで出す (中身が 1 項目で 440ms)。メニューは等倍のまま。
+ * ダイアログは表の全体を半分の長さで出す (中身が 1 項目で 440ms)。
  */
 export const DIALOG_RATE = 0.5;
+
+/**
+ * メニューの倍率 (#499)。等倍だと項目の多いメニュー (アカウント) で出揃うまで 1.5 秒ほど
+ * かかり、ダイアログより頻繁に開くぶん待ちが目立った。ダイアログと同じ半分にそろえる。
+ */
+export const MENU_RATE = DIALOG_RATE;
 
 /** 十字の並び。左上から時計回りに打つ。 */
 export const CORNERS = [
@@ -64,7 +70,7 @@ export interface AppearStep {
 }
 
 export interface AppearScheduleOptions {
-  /** 表のすべての時刻に掛ける倍率 (既定 1)。ダイアログは `DIALOG_RATE`。 */
+  /** 表のすべての時刻に掛ける倍率 (既定 1)。ダイアログは `DIALOG_RATE`、メニューは `MENU_RATE`。 */
   readonly rate?: number;
 }
 
