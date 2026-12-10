@@ -1,0 +1,130 @@
+# main が進むたびに、開いている PR を新しい main と合わせて検査し直し、組み合わせで main を
+# 壊す PR の auto-merge を外してコメントする (#611 / ADR 0094。ADR 0061 の numbering-guard を
+# 一般化して置き換えた)。
+#
+# ruleset は strict=false なので、PR の ci-gate は「分岐した時点の main + PR」で通ればマージ
+# される。互いを知らない 2 本の PR がそれぞれ green でも、合わさった main は誰も検査していない
+# (#378 番号の重複、#442 stylelint の一覧)。merge queue は Organization のリポジトリでしか
+# 使えないので、それに代わる手当て (Organization へ移す条件は ADR 0094)。
+#
+# 回すのは verify と同じ決定論的な検査だけで、e2e は回さない (揺れで PR を止めないため。#601)。
+# required check にはしない (required は ci-gate 1 本。docs/development.md「マージ運用」)。
+# 組み合わせで落ちた PR の recheck ジョブは赤くなる (どの PR が落ちたかを jobs API で act へ
+# 渡すため)。このワークフローが赤いのは「止めた PR がある」印で、main が壊れた印ではない。
+#
+# 権限の分け方: PR のコードを動かす recheck は contents: read だけで、書き込みのトークンを
+# 持たない。処置する act は PR のコードを checkout せず、recheck の出力も読まない (GitHub が
+# 記録したジョブとステップの結論と名前だけを読む)。fork の PR は対象にしない。
+name: Merge recheck
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 新しい main が来たら古い実行は取り消す。新しい実行が開いている PR をすべて検査し直す。
+concurrency:
+  group: merge-recheck
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      count: ${{ steps.select.outputs.count }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: 検査する PR を選ぶ
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          matrix=$(node scripts/merge-recheck.mjs targets "$GITHUB_REPOSITORY")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "count=$(jq '.include | length' <<<"$matrix")" >> "$GITHUB_OUTPUT"
+
+  recheck:
+    needs: targets
+    if: needs.targets.outputs.count != '0'
+    # act はこの名前から PR 番号と head SHA を読む (scripts/merge-recheck.mjs の JOB_NAME)
+    name: recheck (#${{ matrix.pr }} @ ${{ matrix.sha }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # 同時実行の枠 (Free は 20) を PR の CI に残す
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          # PR の head を merge するので履歴が要る
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: PR の head を取る
+        env:
+          PR_SHA: ${{ matrix.sha }}
+        run: git fetch --no-tags origin "$PR_SHA"
+
+      # このステップの名前は scripts/merge-recheck.mjs の RECHECK_STEP と揃える。act は、
+      # このステップが落ちたときだけ PR のせいにする (手前で落ちたら判定できないとみなす)。
+      # スクリプトは merge で PR 側の版に書き換わらないよう、一時ディレクトリへ写して起動する。
+      - name: 新しい main と合わせて検査する
+        env:
+          MAIN_SHA: ${{ github.sha }}
+          PR_SHA: ${{ matrix.sha }}
+        run: |
+          cp scripts/recheck-merged.sh "$RUNNER_TEMP/recheck-merged.sh"
+          "$RUNNER_TEMP/recheck-merged.sh" "$MAIN_SHA" "$PR_SHA"
+
+  act:
+    needs: [targets, recheck]
+    # recheck が落ちても処置する。取り消されたとき (新しい main が来た) は何もしない
+    if: ${{ !cancelled() && needs.targets.result == 'success' && needs.targets.outputs.count != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # recheck ジョブの結論を読む
+      actions: read
+      # auto-merge を外す・コメントする
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: 組み合わせで落ちた PR の auto-merge を外してコメントする
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/merge-recheck.mjs act "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"

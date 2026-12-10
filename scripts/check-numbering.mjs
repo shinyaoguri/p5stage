@@ -18,9 +18,9 @@
 // 片方が先にマージされていれば、後の PR の CI がここで落ちる。main への push でも走る。
 // 両方の PR が同時に開いていて、互いの CI が相手をマージする前に green になる場合は、
 // 各 PR の検査時点では重なっていないのでここでは防げない。その場合は
-// `check-pr-numbering.mjs` (numbering-guard ワークフロー) が、main に番号付きの
-// ファイルが入った時点で開いている PR を突き合わせ、重なった PR の auto-merge を外す
-// (#378 / ADR 0061)。それもすり抜けたときは、main への push の CI がここで落ちる
+// merge-recheck ワークフロー (`recheck-merged.sh`) が、main が進んだ時点で開いている PR を
+// 新しい main と合わせてこの検査ごと回し直し、重なった PR の auto-merge を外す
+// (#378 / #611 / ADR 0094)。それもすり抜けたときは、main への push の CI がここで落ちる
 // (deploy も止まる) ので、後から番号を振り直す。
 //
 // 使い方: node scripts/check-numbering.mjs [リポジトリのルート]
@@ -82,7 +82,7 @@ function main() {
   }
 }
 
-// `check-pr-numbering.mjs` が findDuplicates を import するので、直接起動されたときだけ走る。
+// findDuplicates を import しても走らないよう、直接起動されたときだけ走る。
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   main();
 }

@@ -1,0 +1,260 @@
+#!/usr/bin/env node
+// merge-recheck ワークフローの前後の段 (#611 / ADR 0094)。
+//
+// main が進むたびに、開いている PR を新しい main と合わせて検査し直し
+// (`scripts/recheck-merged.sh`)、組み合わせで壊している PR の auto-merge を外してコメントする。
+// ADR 0061 の numbering-guard (番号の重なりだけを見ていた) を、verify の決定論的な検査すべてへ
+// 一般化したもの。
+//
+//   targets <owner/repo>
+//     検査する PR を選び、matrix に渡す JSON ({ include: [{ pr, sha }] }) を標準出力へ出す。
+//   act <owner/repo> <run_id> <main_sha> [--dry-run]
+//     同じ実行の recheck ジョブの結論を jobs API から読み、PR のせいで落ちたものに処置する。
+//
+// act は PR のコードを動かしたジョブの出力 (artifact など) を読まない。読むのは GitHub が
+// 記録したジョブとステップの結論と名前だけで、名前はワークフローの定義 (main の版) が決める。
+// PR のコードが書き込みのトークンに触れる経路と、処置の対象を偽る経路を両方なくすため。
+//
+// 処置した PR があっても終了コードは 0 (処置が役目で、main のワークフローを赤くする理由ではない)。
+// API の失敗は非 0 で落とす。
+
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+/** コメントのマーカー。head SHA ごとに 1 度だけ書く (main が進むたびに同じ指摘を重ねない)。 */
+export const MARKER_PREFIX = "<!-- merge-recheck:";
+
+/** recheck ジョブで recheck-merged.sh を回すステップの名前。ワークフローと揃える。 */
+export const RECHECK_STEP = "新しい main と合わせて検査する";
+
+/** recheck ジョブの名前の形。matrix の pr と sha から決まる (ワークフローの `name:`)。 */
+const JOB_NAME = /^recheck \(#(\d+) @ ([0-9a-f]{40})\)$/;
+
+/**
+ * @typedef {{
+ *   number: number,
+ *   headRefOid: string,
+ *   baseRefName: string,
+ *   isDraft: boolean,
+ *   isCrossRepository: boolean,
+ * }} Pr  `gh pr list --json` の 1 件
+ * @typedef {{
+ *   name: string,
+ *   conclusion: string | null,
+ *   html_url: string,
+ *   steps?: { name: string, conclusion: string | null }[],
+ * }} Job  jobs API の 1 件 (必要な欄だけ)
+ * @typedef {"blame" | "pass" | "cancelled" | "error"} Verdict
+ *   blame: PR と合わせると落ち、main だけなら通る / pass: 通った・衝突で対象外 /
+ *   cancelled: 新しい main が来て取り消された / error: 検査の手前で落ちた (判定できない)
+ * @typedef {{ pr: number, sha: string, verdict: Verdict, url: string }} Judgement
+ */
+
+/**
+ * 検査する PR を選ぶ。main 向けで、draft でなく、同じリポジトリから出たものだけ。
+ * draft は auto-merge が掛からない。fork の PR のコードはこのワークフローでは動かさない。
+ * @param {Pr[]} prs
+ * @returns {{ pr: number, sha: string }[]}
+ */
+export function selectTargets(prs) {
+  return prs
+    .filter(
+      (p) => p.baseRefName === "main" && !p.isDraft && !p.isCrossRepository
+    )
+    .map((p) => ({ pr: p.number, sha: p.headRefOid }))
+    .sort((a, b) => a.pr - b.pr);
+}
+
+/**
+ * recheck ジョブの結論を PR ごとの判定にする。recheck でないジョブは無視する。
+ * PR のせいにするのは、検査のステップそのものが落ちたときだけ。checkout や setup-node のように
+ * 手前のステップが落ちたときは、PR と関係なく判定できないので error にする。
+ * @param {Job[]} jobs
+ * @returns {Judgement[]}
+ */
+export function judgeJobs(jobs) {
+  /** @type {Judgement[]} */
+  const out = [];
+  for (const job of jobs) {
+    const m = JOB_NAME.exec(job.name);
+    if (!m) continue;
+    const pr = Number(m[1]);
+    const sha = m[2];
+    /** @type {Verdict} */
+    let verdict;
+    if (job.conclusion === "success" || job.conclusion === "skipped") {
+      verdict = "pass";
+    } else if (job.conclusion === "cancelled") {
+      verdict = "cancelled";
+    } else if (job.conclusion === "failure") {
+      const step = (job.steps ?? []).find((s) => s.name === RECHECK_STEP);
+      verdict = step?.conclusion === "failure" ? "blame" : "error";
+    } else {
+      verdict = "error";
+    }
+    out.push({ pr, sha, verdict, url: job.html_url });
+  }
+  return out.sort((a, b) => a.pr - b.pr);
+}
+
+/**
+ * PR に書くコメントの本文。
+ * @param {{ headSha: string, mainSha: string, jobUrl: string, autoMergeDisabled: boolean }} p
+ */
+export function formatComment({ headSha, mainSha, jobUrl, autoMergeDisabled }) {
+  return [
+    `${MARKER_PREFIX}${headSha} -->`,
+    "## 新しい main と合わせると検査が落ちます",
+    "",
+    `この PR を今の main (\`${mainSha.slice(0, 7)}\`) と合わせると落ち、main だけなら通る検査があります。この PR の CI は分岐した時点の main で走っているので、後から main に入った変更との組み合わせは見ていません。このままマージすると main が赤くなり、以後の PR も止まります。`,
+    ...(autoMergeDisabled ? ["", "**auto-merge を外しました。**"] : []),
+    "",
+    `- 落ちた検査とログ: ${jobUrl} (ジョブの summary に検査の名前がある)`,
+    "",
+    "直し方: main を取り込み、手元で落ちた検査を回して直して push します。CI が通ったら auto-merge を掛け直してください。",
+    "ADR・マイグレーションの番号が重なったとき (`check:numbering`) は、空いている番号へファイル名を変え、本文や他のファイルからの参照 (「ADR NNNN」など) も合わせて直します。",
+    "",
+    "(#611 / ADR 0094)",
+  ].join("\n");
+}
+
+/** gh を呼んで標準出力を返す。 */
+function gh(args) {
+  return execFileSync("gh", args, {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+/** 1 行 1 件の JSON (`gh api --paginate --jq '.x[]'` の出力) を配列にする。 */
+export function parseLines(out) {
+  return out
+    .split("\n")
+    .filter((l) => l.trim() !== "")
+    .map((l) => JSON.parse(l));
+}
+
+function targets(repo) {
+  /** @type {Pr[]} */
+  const prs = JSON.parse(
+    gh([
+      "pr",
+      "list",
+      "--repo",
+      repo,
+      "--state",
+      "open",
+      "--limit",
+      "200",
+      "--json",
+      "number,headRefOid,baseRefName,isDraft,isCrossRepository",
+    ])
+  );
+  const include = selectTargets(prs);
+  console.error(
+    `開いている PR: ${prs.length} 本 / 検査する PR: ${include.length} 本`
+  );
+  process.stdout.write(JSON.stringify({ include }));
+}
+
+function act(repo, runId, mainSha, dryRun) {
+  /** @type {Job[]} */
+  const jobs = parseLines(
+    gh([
+      "api",
+      "--paginate",
+      `repos/${repo}/actions/runs/${runId}/jobs?per_page=100`,
+      "--jq",
+      ".jobs[] | {name, conclusion, html_url, steps: [.steps[]? | {name, conclusion}]}",
+    ])
+  );
+  let acted = 0;
+  for (const j of judgeJobs(jobs)) {
+    if (j.verdict !== "blame") {
+      console.log(`${j.verdict}: #${j.pr}`);
+      continue;
+    }
+    console.log(`blame: #${j.pr} (${j.url})`);
+    /** @type {{ state: string, headRefOid: string, autoMergeRequest: unknown }} */
+    const now = JSON.parse(
+      gh([
+        "pr",
+        "view",
+        String(j.pr),
+        "--repo",
+        repo,
+        "--json",
+        "state,headRefOid,autoMergeRequest",
+      ])
+    );
+    if (now.state !== "OPEN" || now.headRefOid !== j.sha) {
+      // 閉じた・新しく push された。新しい head は自分の CI が今の main と合わせて走る
+      console.log(
+        `  #${j.pr} は検査の後に閉じたか head が進んだので何もしない`
+      );
+      continue;
+    }
+    acted++;
+    if (dryRun) continue;
+
+    const autoMerge = now.autoMergeRequest != null;
+    if (autoMerge) {
+      gh(["pr", "merge", String(j.pr), "--repo", repo, "--disable-auto"]);
+      console.log(`  #${j.pr} の auto-merge を外した`);
+    }
+    const marker = `${MARKER_PREFIX}${j.sha} -->`;
+    const bodies = gh([
+      "api",
+      "--paginate",
+      `repos/${repo}/issues/${j.pr}/comments`,
+      "--jq",
+      ".[].body",
+    ]);
+    if (bodies.includes(marker)) {
+      console.log(`  #${j.pr} には同じ head への指摘が既にある`);
+      continue;
+    }
+    gh([
+      "pr",
+      "comment",
+      String(j.pr),
+      "--repo",
+      repo,
+      "--body",
+      formatComment({
+        headSha: j.sha,
+        mainSha,
+        jobUrl: j.url,
+        autoMergeDisabled: autoMerge,
+      }),
+    ]);
+    console.log(`  #${j.pr} にコメントした`);
+  }
+  console.log(
+    `組み合わせで落ちた PR: ${acted} 本${dryRun ? " (dry-run)" : ""}`
+  );
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const dryRun = args.includes("--dry-run");
+  const [cmd, repo, runId, mainSha] = args.filter((a) => !a.startsWith("--"));
+  if (cmd === "targets" && repo) {
+    targets(repo);
+  } else if (cmd === "act" && repo && runId && mainSha) {
+    act(repo, runId, mainSha, dryRun);
+  } else {
+    console.error(
+      [
+        "使い方:",
+        "  node scripts/merge-recheck.mjs targets <owner/repo>",
+        "  node scripts/merge-recheck.mjs act <owner/repo> <run_id> <main_sha> [--dry-run]",
+      ].join("\n")
+    );
+    process.exit(2);
+  }
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  main();
+}
