@@ -13,8 +13,9 @@
  * 「見つからない」と「権限が無い」を区別しない (ADR 0035 の決定 3)。応答は
  * 共有キャッシュに載せない (`private, no-store`)。
  *
- * コレクションごとの操作 (並べ替え・編集・削除・進み具合) はまだスタジオページの
- * コレクションの下にある。置き場所は #397 の後の段階で決める。
+ * コレクションの並べ替えもここ (#397 / ADR 0086)。並びを画面の中で入れ替えてから 1 回で
+ * 保存する。コレクションごとのほかの操作 (編集・メンバーに見せる・進み具合・系譜・削除) は、
+ * スタジオページのコレクションの見出しの「…」メニューにある。
  */
 import { env } from "cloudflare:workers";
 
@@ -444,6 +445,61 @@ const licenseGroups = licenseOptionGroups(LICENSES);
       </form>
     </section>
 
+    <section class="studio-panel" id="studio-order" data-collection-order>
+      <h2>コレクションの並び</h2>
+      {page.collections.length < 2 ? (
+        <p class="note" data-order-empty>
+          コレクションが 2 つ以上になると、ここで並べ替えられます。
+        </p>
+      ) : (
+        <Fragment>
+          <p class="note">
+            スタジオのページに上から並ぶ順です。入れ替えてから「並びを保存」を押してください。
+          </p>
+          <ol class="order-list" data-order-list>
+            {page.collections.map(({ collection }) => (
+              <li
+                class="order-item"
+                data-order-item
+                data-collection-id={collection.id}
+              >
+                <span class="order-title">{collection.title}</span>
+                <span class="order-buttons">
+                  <button
+                    class="button button-dense"
+                    type="button"
+                    data-move="up"
+                    aria-label={`「${collection.title}」を上へ`}
+                  >
+                    上へ
+                  </button>
+                  <button
+                    class="button button-dense"
+                    type="button"
+                    data-move="down"
+                    aria-label={`「${collection.title}」を下へ`}
+                  >
+                    下へ
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ol>
+          <div class="studio-actions">
+            <button
+              class="button button-primary"
+              type="button"
+              data-order-save
+              disabled
+            >
+              並びを保存
+            </button>
+            <p class="studio-status" data-form-status role="status"></p>
+          </div>
+        </Fragment>
+      )}
+    </section>
+
     <section class="studio-panel" id="studio-reception" data-reception>
       <h2>受付</h2>
       {archived ? (
@@ -538,6 +594,7 @@ const licenseGroups = licenseOptionGroups(LICENSES);
   import {
     startAccessForm,
     startArchiveToggle,
+    startCollectionOrder,
     startDeleteStudio,
     startDuplicateForm,
     startEditStudioForm,
@@ -557,6 +614,11 @@ const licenseGroups = licenseOptionGroups(LICENSES);
 
     const edit = document.querySelector<HTMLFormElement>("#studio-edit-form");
     if (edit) startEditStudioForm(edit, studioId);
+
+    const order = document.querySelector<HTMLElement>(
+      "[data-collection-order]"
+    );
+    if (order) startCollectionOrder(order, studioId);
 
     const reception = document.querySelector<HTMLElement>("[data-reception]");
     if (reception) startArchiveToggle(reception, studioId);
@@ -697,6 +759,33 @@ const licenseGroups = licenseOptionGroups(LICENSES);
   .person-list img {
     border-radius: 0;
     background: var(--surface);
+  }
+
+  /* コレクションの並び (#397)。題と「上へ / 下へ」を 1 行に並べる。 */
+  .order-list {
+    display: grid;
+    gap: 0.375rem;
+    margin: 0 0 1rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .order-item {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .order-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .order-buttons {
+    display: flex;
+    flex-shrink: 0;
+    gap: 0.375rem;
   }
 
   #studio-invite .studio-status {

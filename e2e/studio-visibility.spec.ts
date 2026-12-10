@@ -36,6 +36,7 @@ import {
   inviteUrl,
   joinAsMember,
   memberContext,
+  chooseSketch,
   openEntryPanel,
   openSettings,
   saveMemberSketch,
@@ -111,11 +112,10 @@ test.describe("見える範囲を広げる", () => {
         title: "公開の作品",
       };
 
-      // members の間は、作品を出す欄に外から見える旨の案内は無い (欄は閉じたまま見る —
-      // 開くと次の `addOwn` が閉じてしまう)。
-      await expect(
-        collection(member, "展示").locator("[data-exposure-note]")
-      ).toHaveCount(0);
+      // members の間は、作品を出すダイアログに外から見える旨の案内は無い。
+      const first = await openEntryPanel(collection(member, "展示"));
+      await expect(first.locator("[data-exposure-note]")).toHaveCount(0);
+      await first.getByRole("button", { name: "やめる" }).click();
       await addOwn(member, "展示", hidden);
       await addOwn(member, "展示", shown);
 
@@ -150,7 +150,7 @@ test.describe("見える範囲を広げる", () => {
       await expect(entry(outsider, "展示", hidden.title)).toHaveCount(0);
 
       // 外の人には、作品を出す口も、主催向けの欄も、メンバーの名前も出さない。
-      await expect(outsider.locator("[data-entry-panel]")).toHaveCount(0);
+      await expect(outsider.locator("[data-open-entry]")).toHaveCount(0);
       await expect(outsider.locator("#studio-role")).toHaveCount(0);
       await expect(outsider.locator("#studio-invite")).toHaveCount(0);
       await expect(outsider.locator("#studio-access")).toHaveCount(0);
@@ -173,10 +173,13 @@ test.describe("見える範囲を広げる", () => {
       await expect(reopened.locator("[data-exposure-note]")).toContainText(
         "URL を知る人が見られます"
       );
-      await reopened.getByLabel("出す作品").selectOption(hidden.id);
+      await chooseSketch(reopened, hidden.id);
       // 出せると描き直す (`location.reload()`)。描き直しを待ってから外を見る。
       const reloaded = member.waitForEvent("load");
-      await reopened.getByRole("button", { name: "出す", exact: true }).click();
+      // 今の版を出しているので「出し直す」になる。
+      await reopened
+        .getByRole("button", { name: "出し直す", exact: true })
+        .click();
       await reloaded;
       await outsider.reload();
       await expect(entry(outsider, "展示", hidden.title)).toBeVisible();

@@ -20,6 +20,7 @@ import {
   inviteUrl,
   joinAsMember,
   memberContext,
+  chooseSketch,
   openEntryPanel,
   openSettings,
   saveMemberSketch,
@@ -45,7 +46,7 @@ async function addWithAdvice(
   adopt: boolean
 ): Promise<void> {
   const panel = await openEntryPanel(collection(page, collectionTitle));
-  await panel.getByLabel("出す作品").selectOption(sketch.id);
+  await chooseSketch(panel, sketch.id);
   const advice = panel.locator("[data-license-advice]");
   await expect(advice).toContainText("CC BY-SA 4.0");
   await expect(advice).toContainText("変えずに出してもかまいません");
@@ -84,11 +85,11 @@ test.describe("スタジオの既定のライセンス", () => {
         title: "そのままの作品",
       };
 
-      // 既定が無いうちは、出す欄にライセンスの知らせは無い。
-      await formsReady(member);
-      await expect(
-        collection(member, "お題").locator("[data-license-advice]")
-      ).toHaveCount(0);
+      // 既定が無いうちは、出すダイアログにライセンスの知らせは無い。
+      const before = await openEntryPanel(collection(member, "お題"));
+      await chooseSketch(before, kept.id);
+      await expect(before.locator("[data-license-advice]")).toBeHidden();
+      await before.getByRole("button", { name: "やめる" }).click();
       await expect(member.locator("#studio-license")).toHaveCount(0);
 
       // 主催が設定 (#397) で既定を CC BY 4.0 にする。
@@ -123,7 +124,7 @@ test.describe("スタジオの既定のライセンス", () => {
 
       // 既定に揃った作品を選び直すと、揃っていることだけを言う。
       const panel = await openEntryPanel(collection(member, "お題"));
-      await panel.getByLabel("出す作品").selectOption(adopted.id);
+      await chooseSketch(panel, adopted.id);
       await expect(panel.locator("[data-license-advice]")).toContainText(
         "既定のライセンス (CC BY 4.0) です"
       );

@@ -138,9 +138,7 @@ export async function addCollection(
     template?: string;
   }
 ): Promise<void> {
-  await formsReady(page);
-  const panel = page.locator("#collection-create");
-  await panel.locator("summary").click();
+  const panel = await openCollectionCreate(page);
   await panel.getByLabel("タイトル").fill(fields.title);
   if (fields.description !== undefined) {
     await panel.getByLabel("説明 (任意)").fill(fields.description);
@@ -161,12 +159,73 @@ export async function addCollection(
   await expect(collection(page, fields.title)).toBeVisible();
 }
 
-/** コレクションの「作品を出す」/「ピックを置く」の欄を開く。 */
+/** 主催の「コレクションを足す」のダイアログを開く (#397)。 */
+export async function openCollectionCreate(page: Page): Promise<Locator> {
+  await formsReady(page);
+  await page.locator("#collection-create-open").click();
+  const dialog = page.locator("dialog#collection-create");
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/**
+ * コレクションの「作品を出す」/「ピックを置く」のダイアログを開く (#397 / ADR 0086)。
+ * ダイアログはページに 1 つで、開いたコレクションへ出す。
+ */
 export async function openEntryPanel(target: Locator): Promise<Locator> {
+  const page = target.page();
+  await formsReady(page);
+  await target.locator("[data-open-entry]").click();
+  const dialog = page.locator("#studio-entry-dialog");
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** 出すダイアログで、自分の作品を選ぶ (候補は作品 ID を値に持つラジオ)。 */
+export async function chooseSketch(
+  panel: Locator,
+  sketchId: string
+): Promise<void> {
+  await panel.locator(`input[name='sketch'][value='${sketchId}']`).check();
+}
+
+/** 主催のコレクションの「…」メニューを開き、項目を押す (#397)。 */
+export async function collectionMenu(
+  target: Locator,
+  item: string
+): Promise<void> {
   await formsReady(target.page());
-  const panel = target.locator("[data-entry-panel]");
-  await panel.locator("summary").click();
-  return panel;
+  await target.locator("[data-collection-menu-toggle]").click();
+  await target
+    .locator("[data-collection-menu] .menu-panel")
+    .getByRole("button", { name: item, exact: true })
+    .or(
+      target
+        .locator("[data-collection-menu] .menu-panel")
+        .getByRole("link", { name: item, exact: true })
+    )
+    .click();
+}
+
+/** コレクションの編集のダイアログを「…」メニューから開く。 */
+export async function openCollectionEdit(target: Locator): Promise<Locator> {
+  await collectionMenu(target, "コレクションを編集");
+  const dialog = target.locator("dialog[data-collection-edit]");
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** 主催だけのページ (進み具合・系譜) へのリンクの行き先。「…」メニューの中にある。 */
+export async function collectionMenuHref(
+  target: Locator,
+  marker: "progress" | "lineage"
+): Promise<string> {
+  await formsReady(target.page());
+  return (
+    (await target
+      .locator(`[data-collection-menu] [data-${marker}-link]`)
+      .getAttribute("href")) ?? ""
+  );
 }
 
 /** メンバーが自分の作品を選んで出し、一覧に並ぶまで待つ。 */
@@ -178,9 +237,10 @@ export async function addOwn(
   const sketchTitle = sketch.title;
   const target = collection(page, collectionTitle);
   const panel = await openEntryPanel(target);
-  // 選択肢の文言には公開範囲が添えられるので、値 (作品 ID) で選ぶ。
-  await panel.getByLabel("出す作品").selectOption(sketch.id);
-  await panel.getByRole("button", { name: "出す", exact: true }).click();
+  // 候補の文言には公開範囲が添えられるので、値 (作品 ID) で選ぶ。
+  await chooseSketch(panel, sketch.id);
+  // 出していなければ「出す」、新しい保存があれば「出し直す」(#277 の決定 2 と同じ)。
+  await panel.locator("#studio-entry-confirm").click();
   await expect(entry(page, collectionTitle, sketchTitle)).toBeVisible();
 }
 

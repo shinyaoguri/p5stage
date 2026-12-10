@@ -35,6 +35,8 @@ import { GIST_CLONE_SUBMIT_NOTICE } from "../../lib/studios/gist-clone";
 import { studioPath } from "../../lib/studios/paths";
 import {
   submitAction,
+  submitActionLabel,
+  submitStateNote,
   type SubmitTarget,
   type SubmitTargetStudio,
 } from "../../lib/studios/submit-target";
@@ -111,27 +113,11 @@ interface Choice {
 /** 状態の添え書き。何も言わなければ空。 */
 function stateNote(studio: SubmitTargetStudio, target: SubmitTarget): string {
   const notes: string[] = [];
-  switch (target.state) {
-    case "submitted":
-      notes.push(studio.kind === "pick" ? "置いています" : "出しています");
-      break;
-    case "stale":
-      notes.push(
-        `${studio.kind === "pick" ? "置いています" : "出しています"} (出した版より新しい保存があります)`
-      );
-      break;
-    case "conflict":
-      notes.push(
-        studio.kind === "pick"
-          ? "メンバーとして出した作品なので、ここからは置き直せません"
-          : "主催のピックとして置かれているので、ここからは出せません"
-      );
-      break;
-    case "none":
-      break;
-  }
+  const state = submitStateNote(studio.kind, target.state);
+  if (state !== "") notes.push(state);
   if (target.draft) notes.push("準備中");
-  if (target.pastDeadline) {
+  // 締切後の印は出した作品にだけ付く (ピックには付かない — `loadStudioPage`)。
+  if (target.pastDeadline && studio.kind === "entry") {
     notes.push("締切を過ぎています (出すと締切後の印が付きます)");
   }
   return notes.join("・");
@@ -453,19 +439,7 @@ export class StudioSubmitDialog {
       collection.state,
       sketch.sketchId === null || sketch.hasUnsavedChanges
     );
-    const pick = studio.kind === "pick";
-    this.#proceed.textContent =
-      action === "resubmit"
-        ? pick
-          ? "置き直す"
-          : "出し直す"
-        : action === "submit"
-          ? pick
-            ? "置く"
-            : "出す"
-          : pick
-            ? "置いています"
-            : "出しています";
+    this.#proceed.textContent = submitActionLabel(studio.kind, action);
     this.#proceed.disabled = action === null || this.#busy;
   }
 

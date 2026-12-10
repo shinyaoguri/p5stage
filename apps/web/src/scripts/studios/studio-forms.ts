@@ -1,6 +1,7 @@
 /**
  * スタジオ (#207 / #282 / #283 / #291) の画面の操作。作成・編集・見える範囲と参加の仕方・
- * 招待 URL の作り直しとコピー・参加・作品を出すときの既定のライセンスの知らせ。
+ * 招待 URL の作り直しとコピー・参加・コレクションの作成と並び。作品を出すダイアログは
+ * `entry-dialog.ts`、コレクションの「…」メニューは `collection-menu.ts` (#397)。
  *
  * どれも同一オリジンの JSON API を叩くだけ (出どころの検査は API 側 — ADR 0008)。
  * 結果は画面の中の文で知らせる (`[data-form-status]`)。トーストにしないのは、
@@ -11,12 +12,7 @@ import {
   deadlineFromLocalValue,
   deadlineToLocalValue,
 } from "../../lib/studios/deadline";
-import { isLicense, type License } from "../../lib/sketches/license";
 import { isWidening } from "../../lib/studios/access";
-import {
-  studioLicenseAdvice,
-  type StudioLicenseAdvice,
-} from "../../lib/studios/license";
 import { studioJoinPath } from "../../lib/studios/paths";
 import {
   JOIN_POLICIES,
@@ -24,11 +20,8 @@ import {
   type JoinPolicy,
   type StudioVisibility,
 } from "../../lib/studios/studio";
-import { confirmTerms } from "../legal/terms-dialog";
 import { askConfirm, type ConfirmOptions } from "../ui/confirm-dialog";
-import { readApiFailure, retryAfterTerms } from "../legal/terms-required";
-
-import { chosenAdviceLicense, licenseAdviceNodes } from "./license-advice";
+import { readApiFailure } from "../legal/terms-required";
 
 /**
  * API の応答。失敗のときは利用者に見せる文言を `message` に入れて返す。
@@ -488,6 +481,27 @@ function entriesUrl(studioId: string, collectionId: string): string {
   return `${collectionUrl(studioId, collectionId)}/entries`;
 }
 
+/** 締切の欄を、ページが描いた値 (`data-deadline` のミリ秒) からこのブラウザの時刻帯で埋める。 */
+function fillDeadline(form: HTMLFormElement): void {
+  const deadline = form.querySelector<HTMLInputElement>(
+    "input[name='deadline']"
+  );
+  const initial = deadline?.dataset.deadline;
+  if (deadline && initial !== undefined && initial !== "") {
+    deadline.value = deadlineToLocalValue(Number(initial));
+  }
+}
+
+/**
+ * コレクションのフォームを、ページが描いた値に戻す (ダイアログをやめたとき — #397)。
+ * 締切は `reset()` では空に戻るので埋め直し、前の失敗の文も消す。
+ */
+export function resetCollectionForm(form: HTMLFormElement): void {
+  form.reset();
+  fillDeadline(form);
+  setStatus(form, "", "info");
+}
+
 /**
  * コレクションの作成・編集のフォーム (`CollectionForm.astro`)。
  * `data-collection-id` があれば編集、無ければ作成。
@@ -499,13 +513,7 @@ export function startCollectionForm(
   form: HTMLFormElement,
   studioId: string
 ): void {
-  const deadline = form.querySelector<HTMLInputElement>(
-    "input[name='deadline']"
-  );
-  const initial = deadline?.dataset.deadline;
-  if (deadline && initial !== undefined && initial !== "") {
-    deadline.value = deadlineToLocalValue(Number(initial));
-  }
+  fillDeadline(form);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -560,16 +568,6 @@ export const DELETE_COLLECTION_CONFIRM: ConfirmOptions = {
   danger: true,
 };
 
-/** 並びの中でのコレクションの ID。ページに描かれた順。 */
-function collectionOrder(): string[] {
-  return [
-    ...document.querySelectorAll<HTMLElement>("[data-collection]"),
-  ].flatMap((item) => {
-    const id = item.dataset.collectionId;
-    return id === undefined ? [] : [id];
-  });
-}
-
 /** 主催だけのコレクションを見せる前の確認 (#273)。一斉に見えることを言う。 */
 export const REVEAL_CONFIRM: ConfirmOptions = {
   title: "出された作品をメンバー全員に見せますか",
@@ -595,284 +593,121 @@ export const PUBLIC_IN_HOSTS_ONLY_CONFIRM: ConfirmOptions = {
 };
 
 /**
- * コレクションの「上へ / 下へ / メンバーに見せる / 削除」(主催向け)。`root` はコレクション 1 つの操作欄で、
- * 祖先の `[data-collection]` がどのコレクションかを持つ。
+ * コレクションの「メンバーに見せる」(主催だけのコレクション — #273)。押すと確かめてから
+ * 見せ、ページを読み直す。失敗は `status` の中の文で言う。
  */
-export function startCollectionControls(
-  root: HTMLElement,
-  studioId: string
-): void {
-  const collectionId =
-    root.closest<HTMLElement>("[data-collection]")?.dataset.collectionId;
-  if (collectionId === undefined) return;
-
-  for (const button of root.querySelectorAll<HTMLButtonElement>(
-    "[data-move]"
-  )) {
-    button.addEventListener("click", () => {
-      const order = collectionOrder();
-      const from = order.indexOf(collectionId);
-      const to = button.dataset.move === "up" ? from - 1 : from + 1;
-      if (from < 0 || to < 0 || to >= order.length) return;
-      [order[from], order[to]] = [order[to] ?? "", order[from] ?? ""];
-
-      void whileBusy(button, async () => {
-        const result = await sendJson(collectionsUrl(studioId), "PUT", {
-          order,
-        });
-        if (!result.ok) {
-          setStatus(root, result.message, "error");
-          return;
-        }
-        location.reload();
-      });
-    });
-  }
-
-  const reveal = root.querySelector<HTMLButtonElement>("[data-reveal]");
-  reveal?.addEventListener("click", () => {
-    void (async () => {
-      if (!(await askConfirm(REVEAL_CONFIRM))) return;
-      await whileBusy(reveal, async () => {
-        const result = await sendJson(
-          `${collectionUrl(studioId, collectionId)}/reveal`,
-          "POST"
-        );
-        if (!result.ok) {
-          setStatus(root, result.message, "error");
-          return;
-        }
-        location.reload();
-      });
-    })();
-  });
-
-  const remove = root.querySelector<HTMLButtonElement>(
-    "[data-delete-collection]"
+export async function revealCollection(
+  studioId: string,
+  collectionId: string,
+  status: Element
+): Promise<void> {
+  if (!(await askConfirm(REVEAL_CONFIRM))) return;
+  const result = await sendJson(
+    `${collectionUrl(studioId, collectionId)}/reveal`,
+    "POST"
   );
-  remove?.addEventListener("click", () => {
-    void (async () => {
-      if (!(await askConfirm(DELETE_COLLECTION_CONFIRM))) return;
-      await whileBusy(remove, async () => {
-        const result = await sendJson(
-          collectionUrl(studioId, collectionId),
-          "DELETE"
-        );
-        if (!result.ok) {
-          setStatus(root, result.message, "error");
-          return;
-        }
-        location.reload();
-      });
-    })();
-  });
+  if (!result.ok) {
+    setStatus(status, result.message, "error");
+    return;
+  }
+  location.reload();
+}
+
+/** コレクションを削除する。確かめてから消し、ページを読み直す。 */
+export async function deleteCollection(
+  studioId: string,
+  collectionId: string,
+  status: Element
+): Promise<void> {
+  if (!(await askConfirm(DELETE_COLLECTION_CONFIRM))) return;
+  const result = await sendJson(
+    collectionUrl(studioId, collectionId),
+    "DELETE"
+  );
+  if (!result.ok) {
+    setStatus(status, result.message, "error");
+    return;
+  }
+  location.reload();
 }
 
 /**
- * 作品を出すフォーム。メンバーは自分の作品を選ぶ。主催は自分の作品を選ぶか、
- * 誰かの作品の URL を貼る (貼った方を優先する)。
+ * 設定ページの「コレクションの並び」(#397 / ADR 0086)。
+ *
+ * 「上へ / 下へ」は画面の中で並びを入れ替えるだけで、送るのは「並びを保存」を押したとき
+ * 1 回 (`PUT /api/studios/:id/collections`)。押すたびに読み直していた頃の、回が多いと何度も
+ * 待たされる手間を無くす。`root` の中の `[data-order-item]` (`data-collection-id` を持つ) が
+ * 並びの行。
  */
-export function startEntryForm(form: HTMLFormElement, studioId: string): void {
-  const collectionId = form.dataset.collectionId;
-  if (collectionId === undefined) return;
-  const studioLicense = form.dataset.studioLicense;
-  const licenseChoice = isLicense(studioLicense)
-    ? startLicenseAdvice(form, studioLicense)
-    : null;
-  startHideCodeToggle(form);
+export function startCollectionOrder(
+  root: HTMLElement,
+  studioId: string
+): void {
+  const list = root.querySelector<HTMLElement>("[data-order-list]");
+  const save = root.querySelector<HTMLButtonElement>("[data-order-save]");
+  if (list === null || save === null) return;
 
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    void submit();
+  const items = (): HTMLElement[] => [
+    ...list.querySelectorAll<HTMLElement>("[data-order-item]"),
+  ];
+  const order = (): string[] =>
+    items().flatMap((item) => {
+      const id = item.dataset.collectionId;
+      return id === undefined ? [] : [id];
+    });
+  const initial = order().join(" ");
+
+  /** 端の行のボタンを止め、並びが変わったときだけ保存を押せるようにする。 */
+  const refresh = (): void => {
+    const rows = items();
+    rows.forEach((item, index) => {
+      const up = item.querySelector<HTMLButtonElement>("[data-move='up']");
+      const down = item.querySelector<HTMLButtonElement>("[data-move='down']");
+      if (up !== null) up.disabled = index === 0;
+      if (down !== null) down.disabled = index === rows.length - 1;
+    });
+    save.disabled = order().join(" ") === initial;
+  };
+
+  list.addEventListener("click", (event) => {
+    const button = (event.target as Element | null)?.closest<HTMLButtonElement>(
+      "button[data-move]"
+    );
+    const item = button?.closest<HTMLElement>("[data-order-item]");
+    if (!button || !item) return;
+    if (button.dataset.move === "up") {
+      const previous = item.previousElementSibling;
+      if (previous !== null) list.insertBefore(item, previous);
+    } else {
+      const next = item.nextElementSibling;
+      if (next !== null) list.insertBefore(next, item);
+    }
+    refresh();
+    // 押したボタンが端で止まったら、行の中のもう一方へフォーカスを移す (行き場を失わない)。
+    if (button.disabled) {
+      item
+        .querySelector<HTMLButtonElement>("button[data-move]:not(:disabled)")
+        ?.focus();
+    } else {
+      button.focus();
+    }
+    setStatus(root, "", "info");
   });
-  const submit = async (): Promise<void> => {
-    const data = new FormData(form);
-    const pasted = data.get("reference");
-    const chosen = data.get("sketch");
-    const sketch =
-      typeof pasted === "string" && pasted.trim() !== ""
-        ? pasted.trim()
-        : typeof chosen === "string"
-          ? chosen
-          : "";
-    if (sketch === "") {
-      setStatus(form, "出す作品を選ぶか、作品の URL を入れてください", "error");
-      return;
-    }
 
-    // 主催だけのコレクションでも、公開の作品はフィードから見える。知らせるだけで止めない。
-    if (
-      form.dataset.hostsOnly !== undefined &&
-      sketch === chosen &&
-      chosenVisibility(form) === "public" &&
-      !(await askConfirm(PUBLIC_IN_HOSTS_ONLY_CONFIRM))
-    ) {
-      return;
-    }
-    // 無効にしたチェックは FormData に載らない (= 隠さない)。
-    const hideCode = data.get("hideCode") !== null;
-
-    // 貼った URL (主催が置く他人の作品) にはライセンスの知らせを出さない。
-    const change =
-      sketch === chosen && licenseChoice !== null ? licenseChoice() : null;
-
-    await whileBusy(submitButton(form), async () => {
-      // 出す前にライセンスを変える指定があれば、先に変える。断られたら出さない
-      // (作者が「変えて出す」と決めたのに、変わらないまま出すことになるため)。
-      if (change !== null) {
-        const changed = await retryAfterTerms(
-          () =>
-            sendJson(
-              `/api/sketches/${encodeURIComponent(change.sketchId)}/license`,
-              "PUT",
-              { license: change.license }
-            ),
-          termsVersionOf,
-          confirmTerms
-        );
-        if (!changed.ok) {
-          setStatus(
-            form,
-            `ライセンスを変えられなかったので、出していません: ${changed.message}`,
-            "error"
-          );
-          return;
-        }
-      }
-
-      // 作品を外へ出す操作なので、利用規約への同意が要ると断られうる (#290)。
-      // 同意してもらえたら同じ操作を一度だけやり直す。
-      const result = await retryAfterTerms(
-        () =>
-          sendJson(entriesUrl(studioId, collectionId), "POST", {
-            sketch,
-            hideCode,
-            // 主催が Gist をまとめて取得できることを、この欄で知らせたか (#446)。
-            gistCloneNotice:
-              form.querySelector("[data-gist-clone-notice]") !== null,
-          }),
-        termsVersionOf,
-        confirmTerms
-      );
+  save.addEventListener("click", () => {
+    void whileBusy(save, async () => {
+      const result = await sendJson(collectionsUrl(studioId), "PUT", {
+        order: order(),
+      });
       if (!result.ok) {
-        setStatus(form, result.message, "error");
+        setStatus(root, result.message, "error");
         return;
       }
       location.reload();
     });
-  };
-}
+  });
 
-/** 出す欄で選んでいる自分の作品の公開範囲。選んでいなければ undefined。 */
-function chosenVisibility(form: HTMLFormElement): string | undefined {
-  const select = form.querySelector("select[name='sketch']");
-  if (!(select instanceof HTMLSelectElement)) return undefined;
-  return select.selectedOptions[0]?.dataset.visibility;
-}
-
-/**
- * ピックの「コードを隠す」を、付けられるときだけ有効にする (#273 / ADR 0055)。
- *
- * 付けられるのは限定公開の作品だけ (`canHideCode`)。自分の作品から選んだときは
- * 選んだ作品の公開範囲で決める。URL を貼ったときはページの側では公開範囲が
- * 分からないので有効にして、API の答え (400) に任せる。
- */
-function startHideCodeToggle(form: HTMLFormElement): void {
-  const box = form.querySelector("input[name='hideCode']");
-  if (!(box instanceof HTMLInputElement)) return;
-  const reference = form.querySelector("input[name='reference']");
-  const update = (): void => {
-    const pasted =
-      reference instanceof HTMLInputElement && reference.value.trim() !== "";
-    box.disabled = !pasted && chosenVisibility(form) !== "unlisted";
-  };
-  form.addEventListener("input", update);
-  form.addEventListener("change", update);
-  update();
-}
-
-/** 出す前に変えるライセンス。 */
-interface LicenseChange {
-  readonly sketchId: string;
-  readonly license: License;
-}
-
-/**
- * 作品を出す欄の、スタジオの既定のライセンスの知らせ (#291 / ADR 0044 の決定 6)。
- *
- * 選んだ作品の今のライセンスと変えられる範囲を `GET /api/sketches/:id/license` で引き
- * (派生の縛りは系譜をさかのぼらないと決まらない)、`studioLicenseAdvice` の答えで
- * `[data-license-advice]` に知らせを描く。引けなければ何も出さない (出すことは妨げない)。
- *
- * 既定に変えるかどうかは作者が選ぶ。「既定に変える」のチェックは外した状態で出す —
- * ライセンスの変更は Gist にも書く、作者の明示の操作にする。
- *
- * 返す関数は、出す前に変えるライセンスを答える (変えないなら null)。
- */
-function startLicenseAdvice(
-  form: HTMLFormElement,
-  studioLicense: License
-): () => LicenseChange | null {
-  // 型引数で絞らず `instanceof` で確かめる。Worker の型 (HTMLRewriter の `Element`) と
-  // 重なる型検査の中で、`HTMLSelectElement` を型引数に渡せないため。
-  const select = form.querySelector("select[name='sketch']");
-  const box = form.querySelector<HTMLElement>("[data-license-advice]");
-  if (!(select instanceof HTMLSelectElement) || box === null) return () => null;
-
-  let shown: { sketchId: string; advice: StudioLicenseAdvice } | null = null;
-  // 選び直したときに、前の作品への応答で描き直さないための番号。
-  let request = 0;
-
-  const render = async (): Promise<void> => {
-    const ticket = ++request;
-    const sketchId = select.value;
-    shown = null;
-    box.replaceChildren();
-    box.hidden = true;
-    if (sketchId === "") return;
-
-    let current: { license: License | null; options: License[] };
-    try {
-      const response = await fetch(
-        `/api/sketches/${encodeURIComponent(sketchId)}/license`
-      );
-      if (!response.ok) return;
-      const body = (await response.json()) as {
-        license?: unknown;
-        options?: unknown;
-      };
-      current = {
-        license: isLicense(body.license) ? body.license : null,
-        options: Array.isArray(body.options)
-          ? body.options.filter(isLicense)
-          : [],
-      };
-    } catch {
-      return;
-    }
-    if (ticket !== request) return;
-
-    const advice = studioLicenseAdvice(
-      studioLicense,
-      current.license,
-      current.options
-    );
-    shown = { sketchId, advice };
-    const nodes = licenseAdviceNodes(advice);
-    if (nodes.length === 0) return;
-    box.replaceChildren(...nodes);
-    box.hidden = false;
-  };
-
-  select.addEventListener("change", () => void render());
-  void render();
-
-  return () => {
-    if (shown === null || shown.sketchId !== select.value) return null;
-    const { advice, sketchId } = shown;
-    const license = chosenAdviceLicense(box, advice);
-    return license === null ? null : { sketchId, license };
-  };
+  refresh();
 }
 
 /** 出した作品を外すボタン (`[data-withdraw]`)。`root` の中の全てを受け持つ。 */

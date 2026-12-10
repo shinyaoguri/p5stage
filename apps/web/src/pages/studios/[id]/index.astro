@@ -16,9 +16,14 @@
  * 誰でも参加できるスタジオ (`open`) では、非所属者に「参加する」を出す。何を誰に見せるかは
  * `loadStudioPage` が `access.ts` の規則で絞って返すので、ここでは立場で出し分けるだけ。
  *
- * 主催が既定のライセンスを決めていれば見出しに出し、作品を出す欄で選んだ作品の
+ * 主催が既定のライセンスを決めていれば見出しに出し、作品を出すダイアログで選んだ作品の
  * ライセンスと比べて知らせる (知らせ方は `lib/studios/license.ts` の `studioLicenseAdvice`、
  * 作品の今の値と変えられる範囲はブラウザが `GET /api/sketches/:id/license` で引く)。
+ *
+ * 「作品を出す」/「ピックを置く」はコレクションの見出しのボタンから、エディタと同じ部品の
+ * ダイアログで開く (`scripts/studios/entry-dialog.ts`、#397 / ADR 0086)。主催のコレクション
+ * ごとの操作 (編集・メンバーに見せる・進み具合・系譜・削除) は見出しの「…」メニューに
+ * まとめ、並べ替えは設定ページに置く。
  */
 import { env } from "cloudflare:workers";
 
@@ -32,14 +37,12 @@ import {
   canManageStudio,
   canWithdraw,
   hostActions,
+  isAfterDeadline,
   isCodeHidden,
   type HostAction,
   type StudioPerson,
 } from "../../../lib/studios/access";
-import {
-  GIST_CLONE_JOIN_NOTICE,
-  GIST_CLONE_SUBMIT_NOTICE,
-} from "../../../lib/studios/gist-clone";
+import { GIST_CLONE_JOIN_NOTICE } from "../../../lib/studios/gist-clone";
 import { isStudioId } from "../../../lib/studios/id";
 import {
   STUDIOS_PATH,
@@ -48,6 +51,11 @@ import {
   studioProgressPath,
   studioSettingsPath,
 } from "../../../lib/studios/paths";
+import {
+  submitKind,
+  submitTargetState,
+  type SubmitTargetState,
+} from "../../../lib/studios/submit-target";
 import { canStartFromTemplate } from "../../../lib/studios/template";
 import { licenseShortName, licenseUrl } from "../../../lib/sketches/license";
 import { renderDescription } from "../../../lib/studios/markdown";
@@ -61,6 +69,7 @@ import {
 } from "../../../lib/sketches/content";
 import type { Sketch } from "../../../lib/sketches/sketch";
 import { listSketchesByOwner } from "../../../lib/sketches/store";
+import "../../../styles/dialog.css";
 import "../../../styles/markdown.css";
 import "../../../styles/studio-forms.css";
 
@@ -93,8 +102,8 @@ const unlisted = studio.visibility === "unlisted";
 const joinable = canJoinOpen(role, studio);
 
 /**
- * 作品を出す欄に並べる自分の作品。保存済み (版がある) だけ — 保存前は出せない
- * (`canAddEntry` の `not_saved`)。受付を閉じたスタジオでは欄ごと出さないので引かない。
+ * 作品を出すダイアログに並べる自分の作品。保存済み (版がある) だけ — 保存前は出せない
+ * (`canAddEntry` の `not_saved`)。受付を閉じたスタジオでは出す口ごと出さないので引かない。
  */
 const ENTRY_CHOICES_LIMIT = 100;
 const ownSketches: Sketch[] =
@@ -103,6 +112,55 @@ const ownSketches: Sketch[] =
     : (await listSketchesByOwner(env.DB, viewerId, ENTRY_CHOICES_LIMIT)).filter(
         (sketch) => sketch.currentRevision !== null
       );
+
+/** 出せる口 (コレクションの見出しの「作品を出す」/「ピックを置く」) を出すか。 */
+const canSubmit = !archived && role !== null;
+/** ダイアログの候補 (`entry-dialog.ts` の `EntrySketch`)。 */
+const entrySketches = JSON.stringify(
+  ownSketches.map((sketch) => ({
+    id: sketch.id,
+    title: sketch.title,
+    visibility: sketch.visibility,
+  }))
+);
+const ownRevisions = new Map(
+  ownSketches.map((sketch) => [sketch.id, sketch.currentRevision])
+);
+/**
+ * コレクションに置かれている自分の作品の状態 (出しています / 新しい保存があります /
+ * 種類が違う)。エディタの候補と同じ `submitTargetState` で決める。出していない作品は載せない。
+ */
+const entryStates = (
+  entries: (typeof page.collections)[number]["entries"]
+): string => {
+  if (role === null) return "{}";
+  const states: Record<string, SubmitTargetState> = {};
+  for (const { entry: added } of entries) {
+    if (!ownRevisions.has(added.sketchId)) continue;
+    states[added.sketchId] = submitTargetState(
+      role,
+      {
+        kind: added.kind,
+        addedRevision: added.addedRevision,
+        addedAt: added.addedAt,
+      },
+      ownRevisions.get(added.sketchId) ?? null
+    );
+  }
+  return JSON.stringify(states);
+};
+
+/** 自分の作品のうち、コードを隠して置いてあるもの (置き直すときに隠したままにする)。 */
+const hiddenCode = (
+  entries: (typeof page.collections)[number]["entries"]
+): string =>
+  JSON.stringify(
+    entries
+      .filter(
+        ({ entry: added }) => added.hideCode && ownRevisions.has(added.sketchId)
+      )
+      .map(({ entry: added }) => added.sketchId)
+  );
 
 const thumbnailOrigin = assetsOrigin();
 /**
@@ -168,7 +226,14 @@ const memberGroups = [
 ---
 
 <SiteLayout title={`${studio.title} | スタジオ | p5stage`} noindex={true}>
-  <main data-studio-id={studio.id}>
+  <main
+    data-studio-id={studio.id}
+    data-entry-kind={role === null ? undefined : submitKind(role)}
+    data-entry-sketches={canSubmit ? entrySketches : undefined}
+    data-studio-license={studio.defaultLicense ?? undefined}
+    data-unlisted={unlisted ? "" : undefined}
+    data-gist-clone={studio.gistClone ? "" : undefined}
+  >
     <p class="breadcrumb">
       <a href={STUDIOS_PATH}>スタジオ</a>
     </p>
@@ -308,7 +373,7 @@ const memberGroups = [
           </p>
         ) : (
           <ol class="collection-list">
-            {collections.map((entry, position) => {
+            {collections.map((entry) => {
               const collection = entry.collection;
               const overdue =
                 collection.deadlineAt !== null && now > collection.deadlineAt;
@@ -319,18 +384,83 @@ const memberGroups = [
                   data-collection-id={collection.id}
                 >
                   <header class="collection-header">
-                    <h3>{collection.title}</h3>
-                    {collection.draft && (
-                      <span class="mark mark-draft" data-draft-mark>
-                        準備中 (メンバーには見えません)
-                      </span>
-                    )}
-                    {collection.hostsOnly && (
-                      <span class="mark mark-hosts-only" data-hosts-only-mark>
-                        主催だけが見ています
-                      </span>
+                    <div class="collection-heading">
+                      <h3>{collection.title}</h3>
+                      {collection.draft && (
+                        <span class="mark mark-draft" data-draft-mark>
+                          準備中 (メンバーには見えません)
+                        </span>
+                      )}
+                      {collection.hostsOnly && (
+                        <span class="mark mark-hosts-only" data-hosts-only-mark>
+                          主催だけが見ています
+                        </span>
+                      )}
+                    </div>
+                    {(canSubmit || manage) && (
+                      <div class="collection-actions">
+                        {canSubmit && (
+                          <button
+                            class="button button-primary button-dense"
+                            type="button"
+                            data-open-entry
+                            data-collection-title={collection.title}
+                            data-hosts-only={
+                              collection.hostsOnly ? "" : undefined
+                            }
+                            data-past-deadline={
+                              isAfterDeadline(now, collection.deadlineAt)
+                                ? ""
+                                : undefined
+                            }
+                            data-entry-states={entryStates(entry.entries)}
+                            data-hidden-code={hiddenCode(entry.entries)}
+                            disabled
+                          >
+                            {manage ? "ピックを置く" : "作品を出す"}
+                          </button>
+                        )}
+                        {manage && (
+                          <div
+                            class="collection-menu"
+                            data-collection-menu
+                            data-collection-title={collection.title}
+                            data-hosts-only={
+                              collection.hostsOnly ? "" : undefined
+                            }
+                            data-progress-url={studioProgressPath(
+                              studio.id,
+                              collection.id
+                            )}
+                            data-lineage-url={
+                              collection.templateSketchId === null
+                                ? undefined
+                                : studioLineagePath(studio.id, collection.id)
+                            }
+                          >
+                            <button
+                              class="button button-dense collection-menu-toggle"
+                              type="button"
+                              data-collection-menu-toggle
+                              aria-label={`「${collection.title}」の操作`}
+                              title="コレクションの操作"
+                              disabled
+                            >
+                              …
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </header>
+                  {manage && (
+                    <p
+                      class="studio-status"
+                      data-collection-status
+                      data-form-status
+                      role="status"
+                    />
+                  )}
                   {collection.hostsOnly && role === "member" && (
                     <p class="note" data-hosts-only-note>
                       出した作品は主催だけが見ます。見えているのはあなたが出した作品だけです。
@@ -488,188 +618,29 @@ const memberGroups = [
                     </div>
                   )}
 
-                  {!archived && role !== null && (
-                    <details class="collection-panel" data-entry-panel>
-                      <summary>
-                        {manage ? "ピックを置く" : "作品を出す"}
-                      </summary>
-                      <form
-                        class="studio-form"
-                        data-entry-form
-                        data-collection-id={collection.id}
-                        data-hosts-only={
-                          collection.hostsOnly && !manage ? "" : undefined
-                        }
-                        data-studio-license={studio.defaultLicense ?? ""}
-                      >
-                        {ownSketches.length === 0 && !manage ? (
-                          <p class="note">
-                            保存した作品がありません。
-                            <a href="/edit">エディタ</a>
-                            で作って保存してから出してください。
-                          </p>
-                        ) : (
-                          ownSketches.length > 0 && (
-                            <label>
-                              <span>
-                                {manage ? "自分の作品から" : "出す作品"}
-                              </span>
-                              <select class="field" name="sketch">
-                                {manage && <option value="">選ばない</option>}
-                                {ownSketches.map((sketch) => (
-                                  <option
-                                    value={sketch.id}
-                                    data-license={sketch.license ?? ""}
-                                    data-visibility={sketch.visibility}
-                                  >
-                                    {sketch.title}
-                                    {sketch.visibility === "unlisted"
-                                      ? " (限定公開)"
-                                      : ""}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          )
-                        )}
-                        {manage && (
-                          <label>
-                            <span>または作品ページの URL (誰の作品でも)</span>
-                            <input
-                              class="field"
-                              name="reference"
-                              inputmode="url"
-                              autocomplete="off"
-                              placeholder={`${Astro.url.origin}/@login/…`}
-                            />
-                          </label>
-                        )}
-                        {manage && (
-                          <div class="hide-code" data-hide-code>
-                            <label class="studio-checkbox">
-                              <input name="hideCode" type="checkbox" disabled />
-                              <span>コードを隠す (動きだけを見せる)</span>
-                            </label>
-                            <p class="note">
-                              限定公開の作品だけに付けられます。作品や Gist の
-                              URL を知っている人にはコードが見えます。
-                            </p>
-                          </div>
-                        )}
-                        {ownSketches.length > 0 &&
-                          studio.defaultLicense !== null && (
-                            <div
-                              class="license-advice"
-                              data-license-advice
-                              aria-live="polite"
-                              hidden
-                            />
-                          )}
-                        {!manage &&
-                          studio.gistClone &&
-                          ownSketches.length > 0 && (
-                            <p class="note" data-gist-clone-notice>
-                              {GIST_CLONE_SUBMIT_NOTICE}
-                            </p>
-                          )}
-                        {(manage || ownSketches.length > 0) && (
-                          <div class="studio-actions">
-                            <button class="button button-primary" type="submit">
-                              {manage ? "置く" : "出す"}
-                            </button>
-                            <p
-                              class="studio-status"
-                              data-form-status
-                              role="status"
-                            />
-                          </div>
-                        )}
-                        {unlisted && (
-                          <p class="note" data-exposure-note>
-                            このスタジオは URL
-                            を知る人が見られます。限定公開の作品も、ここに出すと
-                            URL を知る人に見えます。
-                          </p>
-                        )}
-                      </form>
-                    </details>
-                  )}
-
                   {manage && (
-                    <div class="collection-manage">
-                      <div class="studio-actions" data-collection-controls>
-                        <button
-                          class="button button-dense"
-                          type="button"
-                          data-move="up"
-                          disabled={position === 0}
-                        >
-                          上へ
-                        </button>
-                        <button
-                          class="button button-dense"
-                          type="button"
-                          data-move="down"
-                          disabled={position === collections.length - 1}
-                        >
-                          下へ
-                        </button>
-                        {collection.hostsOnly && (
-                          <button
-                            class="button button-primary button-dense"
-                            type="button"
-                            data-reveal
-                          >
-                            メンバーに見せる
-                          </button>
-                        )}
-                        <a
-                          class="button button-dense"
-                          href={studioProgressPath(studio.id, collection.id)}
-                          data-progress-link
-                        >
-                          進み具合
-                        </a>
-                        {collection.templateSketchId !== null && (
-                          <a
-                            class="button button-dense"
-                            href={studioLineagePath(studio.id, collection.id)}
-                            data-lineage-link
-                          >
-                            系譜
-                          </a>
-                        )}
-                        <button
-                          class="button button-danger button-dense"
-                          type="button"
-                          data-delete-collection
-                        >
-                          削除
-                        </button>
-                        <p
-                          class="studio-status"
-                          data-form-status
-                          role="status"
-                        />
-                      </div>
-                      <details class="collection-panel">
-                        <summary>コレクションを編集</summary>
-                        <CollectionForm
-                          collection={collection}
-                          templateUrl={
-                            entry.template === null
-                              ? undefined
-                              : new URL(
-                                  sketchPath(
-                                    entry.template.sketch.ownerLogin,
-                                    entry.template.sketch.id
-                                  ),
-                                  Astro.url.origin
-                                ).href
-                          }
-                        />
-                      </details>
-                    </div>
+                    <dialog
+                      class="app-dialog collection-dialog"
+                      data-collection-edit
+                      aria-label={`「${collection.title}」を編集`}
+                    >
+                      <h2>コレクションを編集</h2>
+                      <CollectionForm
+                        collection={collection}
+                        cancelable={true}
+                        templateUrl={
+                          entry.template === null
+                            ? undefined
+                            : new URL(
+                                sketchPath(
+                                  entry.template.sketch.ownerLogin,
+                                  entry.template.sketch.id
+                                ),
+                                Astro.url.origin
+                              ).href
+                        }
+                      />
+                    </dialog>
                   )}
                 </li>
               );
@@ -678,13 +649,26 @@ const memberGroups = [
         )}
 
         {manage && (
-          <details
-            class="studio-panel collection-create"
-            id="collection-create"
-          >
-            <summary>コレクションを足す</summary>
-            <CollectionForm />
-          </details>
+          <Fragment>
+            <div class="collection-create">
+              <button
+                class="button"
+                type="button"
+                id="collection-create-open"
+                disabled
+              >
+                コレクションを足す
+              </button>
+            </div>
+            <dialog
+              class="app-dialog collection-dialog"
+              id="collection-create"
+              aria-labelledby="collection-create-heading"
+            >
+              <h2 id="collection-create-heading">コレクションを足す</h2>
+              <CollectionForm cancelable={true} />
+            </dialog>
+          </Fragment>
         )}
       </section>
 
@@ -745,11 +729,17 @@ const memberGroups = [
 </SiteLayout>
 
 <script>
+  import { isLicense } from "../../../lib/sketches/license";
+  import type { SubmitTargetState } from "../../../lib/studios/submit-target";
   import { buildConsentDialog } from "../../../scripts/auth/consent-dialog";
+  import { startCollectionMenu } from "../../../scripts/studios/collection-menu";
   import {
-    startCollectionControls,
+    StudioEntryDialog,
+    type EntrySketch,
+  } from "../../../scripts/studios/entry-dialog";
+  import {
+    resetCollectionForm,
     startCollectionForm,
-    startEntryForm,
     startHostButtons,
     startInvitePanel,
     startJoinButton,
@@ -757,10 +747,10 @@ const memberGroups = [
   } from "../../../scripts/studios/studio-forms";
   import { startTemplateButtons } from "../../../scripts/studios/template-start";
   import { startCardMotion } from "../../../scripts/ui/card-motion";
+  import { frameDialog } from "../../../scripts/ui/dialog-frame";
 
-  const studioId =
-    document.querySelector<HTMLElement>("main[data-studio-id]")?.dataset
-      .studioId ?? "";
+  const main = document.querySelector<HTMLElement>("main[data-studio-id]");
+  const studioId = main?.dataset.studioId ?? "";
 
   const invite = document.querySelector<HTMLElement>("[data-invite]");
   if (invite && studioId !== "") startInvitePanel(invite, studioId);
@@ -779,22 +769,101 @@ const memberGroups = [
     login.addEventListener("click", () => consent.showModal());
   }
 
-  if (studioId !== "") {
+  /** ページが描いた JSON を読む。読めなければ `fallback`。 */
+  function readJson<T>(value: string | undefined, fallback: T): T {
+    if (value === undefined) return fallback;
+    try {
+      return JSON.parse(value) as T;
+    } catch {
+      return fallback;
+    }
+  }
+
+  /**
+   * ページに描いたコレクションのダイアログ (作成・編集) に枠を付け、「やめる」で閉じる。
+   * ダイアログの中のフォームは `startCollectionForm` が受け持つ。
+   */
+  function startCollectionDialog(dialog: HTMLDialogElement): void {
+    for (const cancel of dialog.querySelectorAll<HTMLButtonElement>(
+      "[data-dialog-cancel]"
+    )) {
+      cancel.addEventListener("click", () => dialog.close());
+    }
+    // やめたら打ちかけの値を捨てる。開き直して保存したときに、捨てたつもりの値まで送らない。
+    const form = dialog.querySelector<HTMLFormElement>(
+      "form[data-collection-form]"
+    );
+    if (form) dialog.addEventListener("close", () => resetCollectionForm(form));
+    frameDialog(dialog);
+  }
+
+  if (studioId !== "" && main) {
+    for (const dialog of document.querySelectorAll<HTMLDialogElement>(
+      "dialog.collection-dialog"
+    )) {
+      startCollectionDialog(dialog);
+    }
     for (const form of document.querySelectorAll<HTMLFormElement>(
       "form[data-collection-form]"
     )) {
       startCollectionForm(form, studioId);
     }
-    for (const controls of document.querySelectorAll<HTMLElement>(
-      "[data-collection-controls]"
-    )) {
-      startCollectionControls(controls, studioId);
+
+    const create = document.querySelector<HTMLDialogElement>(
+      "dialog#collection-create"
+    );
+    const createOpen = document.querySelector<HTMLButtonElement>(
+      "#collection-create-open"
+    );
+    if (create && createOpen) {
+      createOpen.addEventListener("click", () => create.showModal());
+      createOpen.disabled = false;
     }
-    for (const form of document.querySelectorAll<HTMLFormElement>(
-      "form[data-entry-form]"
+
+    for (const host of document.querySelectorAll<HTMLElement>(
+      "[data-collection-menu]"
     )) {
-      startEntryForm(form, studioId);
+      startCollectionMenu(host, studioId);
     }
+
+    // 「作品を出す」/「ピックを置く」(#397 / ADR 0086)。ダイアログは 1 つを使い回す。
+    const kind = main.dataset.entryKind;
+    const openers = document.querySelectorAll<HTMLButtonElement>(
+      "button[data-open-entry]"
+    );
+    if ((kind === "entry" || kind === "pick") && openers.length > 0) {
+      const license = main.dataset.studioLicense;
+      const dialog = new StudioEntryDialog({
+        studioId,
+        kind,
+        unlisted: main.dataset.unlisted !== undefined,
+        gistClone: main.dataset.gistClone !== undefined,
+        studioLicense: isLicense(license) ? license : null,
+        sketches: readJson<EntrySketch[]>(main.dataset.entrySketches, []),
+        origin: location.origin,
+      });
+      for (const opener of openers) {
+        const collectionId =
+          opener.closest<HTMLElement>("[data-collection]")?.dataset
+            .collectionId;
+        if (collectionId === undefined) continue;
+        opener.addEventListener("click", () =>
+          dialog.open({
+            collectionId,
+            title: opener.dataset.collectionTitle ?? "",
+            hostsOnly: opener.dataset.hostsOnly !== undefined,
+            pastDeadline: opener.dataset.pastDeadline !== undefined,
+            states: readJson<Record<string, SubmitTargetState>>(
+              opener.dataset.entryStates,
+              {}
+            ),
+            hiddenCode: readJson<string[]>(opener.dataset.hiddenCode, []),
+          })
+        );
+        opener.disabled = false;
+      }
+    }
+
     const list = document.querySelector<HTMLElement>(
       "[data-studio-collections]"
     );
@@ -807,13 +876,11 @@ const memberGroups = [
   startTemplateButtons(document);
 
   /*
-   * フォームに送信の処理が付いた目印 (#285)。どのフォームも送ると `location.reload()` で
-   * 描き直すので、読み込み直後・このスクリプトが走る前に「足す」を押すと、処理の
-   * 付かないネイティブ送信になって入力が消える。E2E はこの目印を待ってから触る。
+   * 操作に手当てが付いた目印 (#285)。フォームを送ると `location.reload()` で描き直すので、
+   * 読み込み直後・このスクリプトが走る前に押すと、手当ての付かない操作になる。
+   * E2E はこの目印を待ってから触る。
    */
-  document
-    .querySelector<HTMLElement>("main[data-studio-id]")
-    ?.setAttribute("data-forms-ready", "");
+  main?.setAttribute("data-forms-ready", "");
 
   // 説明に貼った動画 (#274)。画面に出ている間だけ、動きを減らす設定でなければ再生する。
   startCardMotion(document, "video[data-md-video]");
@@ -919,15 +986,6 @@ const memberGroups = [
     border-radius: 0.5rem;
   }
 
-  .studio-panel summary {
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .studio-panel[open] summary {
-    margin-bottom: 1rem;
-  }
-
   .studio-invite-url {
     min-width: 0;
     font-family: var(--code-font-family);
@@ -960,11 +1018,31 @@ const memberGroups = [
     border-bottom: 1px solid color-mix(in srgb, var(--muted) 20%, transparent);
   }
 
+  /* 見出しの行。左に題と印、右に「作品を出す」と主催の「…」メニュー (#397)。 */
   .collection-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+
+  .collection-heading {
     display: flex;
     flex-wrap: wrap;
     gap: 0.25rem 0.75rem;
     align-items: baseline;
+    min-width: 0;
+  }
+
+  .collection-actions {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .collection > .studio-status {
+    margin-top: 0.5rem;
   }
 
   .collection h3 {
@@ -1084,27 +1162,19 @@ const memberGroups = [
     color: var(--accent);
   }
 
-  .collection-panel {
-    max-width: 48rem;
-    margin-top: 1rem;
-  }
-
-  .collection-panel summary {
-    font-size: 0.875rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .collection-panel[open] summary {
-    margin-bottom: 0.75rem;
-  }
-
-  .collection-manage {
-    margin-top: 1rem;
-  }
-
   .collection-create {
     margin-top: 2rem;
+  }
+
+  /* コレクションの作成・編集のダイアログ (#397)。フォームは studio-forms.css の並び。 */
+  .collection-dialog {
+    width: min(36rem, calc(100vw - 2rem));
+    max-width: min(36rem, calc(100vw - 2rem));
+  }
+
+  /* フォームは子の部品 (CollectionForm) が描くので、スコープの外の要素として選ぶ。 */
+  .collection-dialog :global(.studio-actions) {
+    justify-content: flex-end;
   }
 
   .studio-roster section + section {

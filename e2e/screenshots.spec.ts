@@ -59,6 +59,9 @@ import {
   inviteUrl,
   joinAsMember,
   memberContext,
+  chooseSketch,
+  collectionMenu,
+  openCollectionCreate,
   openEntryPanel,
   saveMemberSketch,
 } from "./studio-helpers";
@@ -330,9 +333,19 @@ const SHOTS = [
       "スタジオページ (主催 — 招待 URL・主催とメンバー・コレクションと出された作品。締切後に出した作品に「締切後」、主催が置いた作品に「主催のピック」の印 #207 / #282)",
   },
   {
+    file: "88-studio-collection-menu.png",
+    caption:
+      "スタジオページのコレクション (主催 — 見出しに「ピックを置く」と「…」メニュー。編集・進み具合・削除などはメニューの中 #397)",
+  },
+  {
+    file: "89-studio-order.png",
+    caption:
+      "スタジオの設定の「コレクションの並び」(上へ / 下へで入れ替えてから「並びを保存」で 1 回で送る #397)",
+  },
+  {
     file: "35-studio-entry.png",
     caption:
-      "スタジオページ (メンバー — 準備中のコレクションは見えない。「作品を出す」で自分の保存済み作品を選ぶ #207 / #282)",
+      "スタジオページの「作品を出す」(メンバー — エディタと同じ部品のダイアログで、保存済みの自分の作品を選ぶ。出した作品には「出しています」を添える #207 / #397)",
   },
   {
     file: "36-fork-dialog-license.png",
@@ -386,7 +399,7 @@ const SHOTS = [
   {
     file: "46-studio-license.png",
     caption:
-      "スタジオページ — 既定のライセンスと違う作品を出すときの知らせ (既定に変えるかは作者が選ぶ。変えずに出してもよい #291)",
+      "スタジオページの出すダイアログ — 既定のライセンスと違う作品を出すときの知らせ (既定に変えるかは作者が選ぶ。変えずに出してもよい #291 / #397)",
   },
   {
     file: "47-studio-hosts.png",
@@ -401,7 +414,7 @@ const SHOTS = [
   {
     file: "49-studio-hosts-only.png",
     caption:
-      "スタジオページ (主催 — 「主催だけが見ています」のコレクション。メンバーの作品は主催にだけ見え、「メンバーに見せる」で一斉に見せる #273)",
+      "スタジオページ (主催 — 「主催だけが見ています」のコレクション。メンバーの作品は主催にだけ見え、見出しの「…」メニューの「メンバーに見せる」で一斉に見せる #273 / #397)",
   },
   {
     file: "50-studio-hidden-code.png",
@@ -468,7 +481,7 @@ const SHOTS = [
   {
     file: "91-studio-gist-clone-notice.png",
     caption:
-      "スタジオのページ (メンバー — 作品を出す欄。主催が Gist をまとめて取得できることの告知 #446)",
+      "スタジオのページ (メンバー — 作品を出すダイアログ。主催が Gist をまとめて取得できることの告知 #446 / #397)",
   },
   {
     file: "82-studio-delete.png",
@@ -1024,8 +1037,7 @@ test.describe("画面の証跡 @shots", () => {
       },
       { title: "第 3 回 (準備中)", draft: true },
     ]) {
-      const create = page.locator("#collection-create");
-      await create.locator("summary").click();
+      const create = await openCollectionCreate(page);
       await create.getByLabel("タイトル").fill(fields.title);
       if (fields.description !== undefined) {
         await create.getByLabel("説明 (任意)").fill(fields.description);
@@ -1044,11 +1056,11 @@ test.describe("画面の証跡 @shots", () => {
     const first = page
       .locator("[data-collection]")
       .filter({ hasText: "第 1 回 円を描く" });
-    await first.locator("[data-entry-panel] summary").click();
-    await first
+    const pickDialog = await openEntryPanel(first);
+    await pickDialog
       .getByLabel(/作品ページの URL/)
       .fill(`${WEB_ORIGIN}/@${SEED_AUTHOR}/${SEED_SKETCH}`);
-    await first.getByRole("button", { name: "置く" }).click();
+    await pickDialog.getByRole("button", { name: "置く" }).click();
     await expect(first.locator(".mark-pick")).toBeVisible();
 
     const visitor = await browser.newContext({
@@ -1076,10 +1088,9 @@ test.describe("画面の証跡 @shots", () => {
         const target = joining
           .locator("[data-collection]")
           .filter({ hasText: title });
-        await target.locator("[data-entry-panel] summary").click();
-        // メンバーの欄の見出しは「出す作品」(主催は「自分の作品から」)。
-        await target.getByLabel("出す作品").selectOption(sketchId);
-        await target.getByRole("button", { name: "出す", exact: true }).click();
+        const dialog = await openEntryPanel(target);
+        await chooseSketch(dialog, sketchId);
+        await dialog.getByRole("button", { name: "出す", exact: true }).click();
         await expect(
           joining
             .locator("[data-collection]")
@@ -1087,18 +1098,15 @@ test.describe("画面の証跡 @shots", () => {
             .locator("[data-entry]")
         ).not.toHaveCount(0);
       }
-      await joining
-        .locator("[data-collection]")
-        .filter({ hasText: "第 2 回 色を混ぜる" })
-        .locator("[data-entry-panel] summary")
-        .click();
-      // 全体を撮る。開いた欄へ動いたままだと、固定のヘッダーが途中に写り込む。
+      // 出したコレクションで開き直すと、候補に「出しています」が添えられる (#397)。
       await joining.evaluate(() => window.scrollTo(0, 0));
+      await openEntryPanel(
+        joining
+          .locator("[data-collection]")
+          .filter({ hasText: "第 2 回 色を混ぜる" })
+      );
       await settle(joining);
-      await joining.screenshot({
-        path: `${OUT}/35-studio-entry.png`,
-        fullPage: true,
-      });
+      await joining.screenshot({ path: `${OUT}/35-studio-entry.png` });
     } finally {
       await visitor.close();
     }
@@ -1111,6 +1119,32 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/34-studio-page.png`,
       fullPage: true,
     });
+
+    // 主催のコレクションごとの操作は見出しの「…」メニューにまとめる (#397 / ADR 0086)。
+    const firstRound = collection(page, "第 1 回 円を描く");
+    await firstRound.locator("[data-collection-menu-toggle]").click();
+    await expect(
+      firstRound.getByRole("button", { name: "コレクションを編集" })
+    ).toBeVisible();
+    await settle(page);
+    await firstRound.screenshot({
+      path: `${OUT}/88-studio-collection-menu.png`,
+    });
+    await page.keyboard.press("Escape");
+
+    // 並べ替えは設定ページで、入れ替えてから 1 回で保存する (#397)。
+    await page.goto(`${studioUrl}/settings`);
+    await formsReady(page);
+    const order = page.locator("#studio-order");
+    await order
+      .getByRole("button", { name: "「第 1 回 円を描く」を下へ" })
+      .click();
+    await expect(
+      order.getByRole("button", { name: "並びを保存" })
+    ).toBeEnabled();
+    await settle(page);
+    await order.screenshot({ path: `${OUT}/89-studio-order.png` });
+    await page.goto(studioUrl);
 
     // 作成者が見る名簿。メンバーの行に「主催にする」が出る (#271)。
     const roster = page.locator("[data-studio-roster]");
@@ -1245,11 +1279,8 @@ test.describe("画面の証跡 @shots", () => {
       const title = "ノイズの習作";
       const sketchId = await saveMemberSketch(member, id, title);
       const panel = await openEntryPanel(collection(member, "第 3 回 ノイズ"));
-      await panel.getByLabel("出す作品").selectOption(sketchId);
+      await chooseSketch(panel, sketchId);
       await expect(panel.locator("[data-gist-clone-notice]")).toBeVisible();
-      await panel.evaluate((element) =>
-        element.scrollIntoView({ block: "center" })
-      );
       await settle(member);
       await panel.screenshot({
         path: `${OUT}/91-studio-gist-clone-notice.png`,
@@ -1294,7 +1325,7 @@ test.describe("画面の証跡 @shots", () => {
     const invite = await inviteUrl(page);
 
     const panel = await openEntryPanel(collection(page, "動きを当てる"));
-    await panel.getByLabel("自分の作品から").selectOption(puzzle);
+    await chooseSketch(panel, puzzle);
     await panel.getByLabel(/コードを隠す/).check();
     await panel.getByRole("button", { name: "置く" }).click();
     await expect(
@@ -1422,9 +1453,7 @@ test.describe("画面の証跡 @shots", () => {
 
     await page.goto(`/studios/${id}`);
     await formsReady(page);
-    await collection(page, "第 3 回 波を描く")
-      .locator("[data-progress-link]")
-      .click();
+    await collectionMenu(collection(page, "第 3 回 波を描く"), "進み具合");
     await expect(page.locator("li[data-revision]")).toHaveCount(3);
     await settle(page);
     await page.locator("main").screenshot({
@@ -1515,9 +1544,7 @@ test.describe("画面の証跡 @shots", () => {
 
     await page.goto(`/studios/${id}`);
     await formsReady(page);
-    await collection(page, "第 4 回 円を動かす")
-      .locator("[data-lineage-link]")
-      .click();
+    await collectionMenu(collection(page, "第 4 回 円を動かす"), "系譜");
     await expect(page.locator("[data-lineage-sketch]")).toHaveCount(3);
     await settle(page);
     await page.locator("main").screenshot({
@@ -1584,8 +1611,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.locator("#studio-back").click();
     await expect(page.locator("#studio-license")).toContainText("CC BY 4.0");
 
-    const create = page.locator("#collection-create");
-    await create.locator("summary").click();
+    const create = await openCollectionCreate(page);
     await create.getByLabel("タイトル").fill("成果発表");
     await create.getByRole("button", { name: "足す" }).click();
     const target = page
@@ -1593,17 +1619,13 @@ test.describe("画面の証跡 @shots", () => {
       .filter({ hasText: "成果発表" });
     await expect(target).toBeVisible();
 
-    await target.locator("[data-entry-panel] summary").click();
-    // 主催の欄の見出しは「自分の作品から」(メンバーは「出す作品」)。
-    await target.getByLabel("自分の作品から").selectOption(sketchId);
-    await expect(target.locator("[data-license-advice]")).toContainText(
+    const dialog = await openEntryPanel(target);
+    await chooseSketch(dialog, sketchId);
+    await expect(dialog.locator("[data-license-advice]")).toContainText(
       "変えずに出してもかまいません"
     );
-    await target.evaluate((element) =>
-      element.scrollIntoView({ block: "center" })
-    );
     await settle(page);
-    await target.screenshot({ path: `${OUT}/46-studio-license.png` });
+    await page.screenshot({ path: `${OUT}/46-studio-license.png` });
   });
 
   test("閲覧数 @shots", async ({ page }) => {

@@ -1,0 +1,108 @@
+/**
+ * スタジオのページの、コレクションごとの主催の操作 (#397 / ADR 0086)。
+ *
+ * 編集・メンバーに見せる・進み具合・系譜・削除を、コレクションの見出しの「…」メニューに
+ * まとめる。回ごとに同じ操作の列がむき出しで並び、作品より目立っていたため。並べ替えは
+ * 設定ページ (`startCollectionOrder`) に移した。
+ *
+ * メニューの器 (`[data-collection-menu]`) はページが描き、項目はここで組む
+ * (開閉の作法は共通の `DropdownMenu`)。器が持つもの:
+ *
+ * - `data-collection-title` 支援技術へ渡すメニューの名前に使う
+ * - `data-progress-url` / `data-lineage-url` (雛形があるときだけ) 主催だけのページ
+ * - `data-hosts-only` 主催だけのコレクションなら「メンバーに見せる」を出す
+ *
+ * 編集はコレクションの中に描いた `<dialog data-collection-edit>` を開く。
+ */
+
+import { DropdownMenu, makeMenuItem, makeMenuSeparator } from "../ui/menu";
+import type { IconName } from "../ui/toolbar-button";
+
+import { deleteCollection, revealCollection } from "./studio-forms";
+
+/** メニューの項目のうち、ページを移るもの。同じタブで開く (主催の作業の続き)。 */
+function menuLink(
+  label: string,
+  href: string,
+  icon: IconName,
+  marker: string
+): HTMLAnchorElement {
+  const item = makeMenuItem({ label, icon });
+  const link = document.createElement("a");
+  link.className = item.className;
+  link.href = href;
+  link.dataset[marker] = "";
+  while (item.firstChild !== null) link.appendChild(item.firstChild);
+  return link;
+}
+
+export function startCollectionMenu(host: HTMLElement, studioId: string): void {
+  const collection = host.closest<HTMLElement>("[data-collection]");
+  const collectionId = collection?.dataset.collectionId;
+  const toggle = host.querySelector<HTMLButtonElement>(
+    "[data-collection-menu-toggle]"
+  );
+  if (!collection || collectionId === undefined || toggle === null) return;
+  // 失敗の文は見出しの下の `[data-collection-status]` に出す (コレクションの中で最初の
+  // `[data-form-status]`。`setStatus` は器の中の最初の 1 つに書く)。
+  const status = collection;
+  const title = host.dataset.collectionTitle ?? "";
+
+  const menu = new DropdownMenu(host, toggle, {
+    id: `collection-menu-${collectionId}`,
+    label: `「${title}」の操作`,
+  });
+
+  const edit = collection.querySelector<HTMLDialogElement>(
+    "dialog[data-collection-edit]"
+  );
+  const items: HTMLElement[] = [];
+  if (edit !== null) {
+    items.push(
+      makeMenuItem({
+        label: "コレクションを編集",
+        icon: "settings",
+        // 閉じたときにフォーカスを開閉ボタンへ戻せるよう、先にボタンへ戻してから開く
+        // (項目は閉じたメニューの中に隠れるので、戻し先にならない)。
+        onClick: () => {
+          menu.closeAndFocus();
+          edit.showModal();
+        },
+      })
+    );
+  }
+  if (host.dataset.hostsOnly !== undefined) {
+    items.push(
+      makeMenuItem({
+        label: "メンバーに見せる",
+        icon: "visibility",
+        onClick: () => {
+          menu.closeAndFocus();
+          void revealCollection(studioId, collectionId, status);
+        },
+      })
+    );
+  }
+  const progress = host.dataset.progressUrl;
+  if (progress !== undefined) {
+    items.push(menuLink("進み具合", progress, "person", "progressLink"));
+  }
+  const lineage = host.dataset.lineageUrl;
+  if (lineage !== undefined) {
+    items.push(menuLink("系譜", lineage, "split", "lineageLink"));
+  }
+  items.push(makeMenuSeparator());
+  items.push(
+    makeMenuItem({
+      label: "削除",
+      icon: "trash",
+      onClick: () => {
+        menu.closeAndFocus();
+        void deleteCollection(studioId, collectionId, status);
+      },
+    })
+  );
+  for (const item of items) menu.body.appendChild(item);
+  // 項目が揃ったら開閉ボタンを押せるようにする (E2E の待ち合わせにも使う)。
+  toggle.disabled = false;
+}

@@ -1,6 +1,7 @@
 ---
 /**
- * コレクションの作成・編集のフォーム (#207 / #282)。スタジオページの主催向け。
+ * コレクションの作成・編集のフォーム (#207 / #282)。スタジオページの主催向けで、
+ * 見出しの「…」メニューと「コレクションを足す」から開くダイアログの中に置く (#397)。
  *
  * 締切の入力欄 (`datetime-local`) は時刻帯を持たないので、値はブラウザが埋めて
  * ブラウザが読む (`lib/studios/deadline.ts`)。ここでは締切のミリ秒を
@@ -18,9 +19,11 @@ interface Props {
   collection?: StudioCollection;
   /** 今の雛形の作品ページの URL (#276)。編集の欄の初期値にする。 */
   templateUrl?: string;
+  /** ダイアログの中に置くとき、「やめる」を添える (#397)。閉じるのは置いた側。 */
+  cancelable?: boolean;
 }
 
-const { collection, templateUrl } = Astro.props;
+const { collection, templateUrl, cancelable = false } = Astro.props;
 ---
 
 <form
@@ -84,6 +87,11 @@ const { collection, templateUrl } = Astro.props;
     <span>出した作品は主催だけが見る (メンバーは自分の作品だけ)</span>
   </label>
   <div class="studio-actions">
+    {cancelable && (
+      <button class="button" type="button" data-dialog-cancel>
+        やめる
+      </button>
+    )}
     <button class="button button-primary" type="submit">
       {collection === undefined ? "足す" : "保存"}
     </button>

@@ -186,3 +186,45 @@ export function groupSubmitTargets(
         })),
     }));
 }
+
+/**
+ * 作品とコレクションの関係を言う添え書き。出していなければ空。
+ *
+ * エディタの出すダイアログ (コレクションを選ぶ) とスタジオのページの出すダイアログ
+ * (作品を選ぶ) で同じ言葉にする (#397 / ADR 0086)。`kind` はいま出すと何として
+ * 置かれるか (`submitKind`)。
+ */
+export function submitStateNote(
+  kind: EntryKind,
+  state: SubmitTargetState
+): string {
+  const placed = kind === "pick" ? "置いています" : "出しています";
+  switch (state) {
+    case "none":
+      return "";
+    case "submitted":
+      return placed;
+    case "stale":
+      return `${placed} (出した版より新しい保存があります)`;
+    case "conflict":
+      return kind === "pick"
+        ? "メンバーとして出した作品なので、ここからは置き直せません"
+        : "主催のピックとして置かれているので、ここからは出せません";
+  }
+}
+
+/** 送るボタンの文言。押せないとき (`action` が null) は今の状態を言う。 */
+export function submitActionLabel(
+  kind: EntryKind,
+  action: "submit" | "resubmit" | null
+): string {
+  const pick = kind === "pick";
+  switch (action) {
+    case "resubmit":
+      return pick ? "置き直す" : "出し直す";
+    case "submit":
+      return pick ? "置く" : "出す";
+    case null:
+      return pick ? "置いています" : "出しています";
+  }
+}

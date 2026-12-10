@@ -16,6 +16,7 @@ import {
   addCollection,
   callApi,
   collection,
+  collectionMenu,
   createStudioAsHost,
   formsReady,
   inviteUrl,
@@ -113,7 +114,7 @@ test.describe("雛形と系譜", () => {
       // 主催の系譜。
       await page.goto(`/studios/${id}`);
       await formsReady(page);
-      await collection(page, "第 1 回").locator("[data-lineage-link]").click();
+      await collectionMenu(collection(page, "第 1 回"), "系譜");
       await expect(page).toHaveURL(lineageHref);
       await expect(
         page.locator(`[data-lineage-root="${templateId}"]`)

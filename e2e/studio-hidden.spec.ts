@@ -18,6 +18,7 @@ import {
   addOwn,
   callApi,
   collection,
+  collectionMenu,
   createStudioAsHost,
   entry,
   formsReady,
@@ -25,6 +26,7 @@ import {
   inviteUrl,
   joinAsMember,
   memberContext,
+  chooseSketch,
   openEntryPanel,
   saveMemberSketch,
 } from "./studio-helpers";
@@ -66,7 +68,7 @@ test.describe("主催だけのコレクション", () => {
         "public"
       );
       const panel = await openEntryPanel(collection(memberA, "試験"));
-      await panel.getByLabel("出す作品").selectOption(publicA);
+      await chooseSketch(panel, publicA);
       await panel.getByRole("button", { name: "出す", exact: true }).click();
       expect(await answerConfirm(memberA, "やめる")).toContain(
         "作品そのものは公開のままです"
@@ -108,9 +110,7 @@ test.describe("主催だけのコレクション", () => {
       for (const title of ["A の答案", "A の公開作品", "B の答案"]) {
         await expect(entry(page, "試験", title)).toBeVisible();
       }
-      await collection(page, "試験")
-        .getByRole("button", { name: "メンバーに見せる" })
-        .click();
+      await collectionMenu(collection(page, "試験"), "メンバーに見せる");
       const revealMessage = await answerConfirm(page, "見せる");
       await expect(
         collection(page, "試験").locator("[data-hosts-only-mark]")
@@ -153,9 +153,9 @@ test.describe("コードを隠すピック", () => {
     const panel = await openEntryPanel(collection(page, "出題"));
     const hideCode = panel.getByLabel(/コードを隠す/);
     await expect(hideCode).toBeDisabled();
-    await panel.getByLabel("自分の作品から").selectOption(sample);
+    await chooseSketch(panel, sample);
     await expect(hideCode).toBeDisabled();
-    await panel.getByLabel("自分の作品から").selectOption(puzzle);
+    await chooseSketch(panel, puzzle);
     await expect(hideCode).toBeEnabled();
     await hideCode.check();
     await panel.getByRole("button", { name: "置く" }).click();
@@ -164,6 +164,16 @@ test.describe("コードを隠すピック", () => {
     await expect(card.locator("[data-code-hidden-mark]")).toHaveText(
       "コードは伏せてあります"
     );
+
+    // 置き直すときは、前の置き方 (コードを隠す) が付いたまま開く。外れたまま送って
+    // 隠していたコードを見せてしまわない (#397)。
+    const again = await openEntryPanel(collection(page, "出題"));
+    await chooseSketch(again, puzzle);
+    await expect(again.getByLabel(/コードを隠す/)).toBeChecked();
+    const replaced = page.waitForEvent("load");
+    await again.getByRole("button", { name: "置き直す" }).click();
+    await replaced;
+    await expect(card.locator("[data-code-hidden-mark]")).toBeVisible();
 
     // 公開の作品には API でも付けられない。
     expect(

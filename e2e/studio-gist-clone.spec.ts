@@ -32,6 +32,7 @@ import {
   freshLogin,
   inviteUrl,
   memberContext,
+  chooseSketch,
   openEntryPanel,
   openSettings,
   saveMemberSketch,
@@ -142,13 +143,13 @@ test.describe("Gist のまとめての取得", () => {
       await expect(stalePanel.locator("[data-gist-clone-notice]")).toHaveCount(
         0
       );
-      await stalePanel.getByLabel("出す作品").selectOption(before.id);
-      await stalePanel
-        .getByRole("button", { name: "出す", exact: true })
-        .click();
-      await expect(stalePanel.locator("[data-form-status]")).toContainText(
+      await chooseSketch(stalePanel, before.id);
+      // 出している作品なので「出し直す」(#397)。
+      await stalePanel.locator("#studio-entry-confirm").click();
+      await expect(stalePanel.locator("#studio-entry-error")).toContainText(
         "ページを読み込み直して"
       );
+      await stalePanel.getByRole("button", { name: "やめる" }).click();
 
       // --- オンの間: 参加の画面と出す欄で告知する ----------------------------------
       const outsider = await outsiderContext.newPage();
