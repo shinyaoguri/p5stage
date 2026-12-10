@@ -670,6 +670,54 @@ export async function revealCollection(
   location.reload();
 }
 
+/** 結果を発表する前の確かめ (#533 / ADR 0093 の決定 3)。 */
+export const PUBLISH_RESULTS_CONFIRM: ConfirmOptions = {
+  title: "結果を発表しますか",
+  body: [],
+  points: [
+    "付けた印がメンバーに見え、印のある作品が印の順に先頭へ並びます",
+    "主催だけが見るコレクションなら、出された作品もメンバー全員に見えるようになります",
+    "発表した後も「結果を伏せる」で戻せます",
+  ],
+  confirmLabel: "発表する",
+};
+
+/** 結果を伏せる前の確かめ (#533)。 */
+export const UNPUBLISH_RESULTS_CONFIRM: ConfirmOptions = {
+  title: "結果を伏せますか",
+  body: [],
+  points: [
+    "印は主催だけに見えるように戻り、並びも出した順に戻ります",
+    "出された作品の見え方は変わりません (主催だけには戻しません)",
+  ],
+  confirmLabel: "伏せる",
+};
+
+/**
+ * コレクションの結果を発表する・伏せる (#533 / ADR 0093)。押すと確かめてから送り、ページを
+ * 読み直す。失敗は `status` の中の文で言う。
+ */
+export async function setResultsPublished(
+  studioId: string,
+  collectionId: string,
+  published: boolean,
+  status: Element
+): Promise<void> {
+  const confirm = published
+    ? PUBLISH_RESULTS_CONFIRM
+    : UNPUBLISH_RESULTS_CONFIRM;
+  if (!(await askConfirm(confirm))) return;
+  const result = await sendJson(
+    `${collectionUrl(studioId, collectionId)}/results`,
+    published ? "POST" : "DELETE"
+  );
+  if (!result.ok) {
+    setStatus(status, result.message, "error");
+    return;
+  }
+  location.reload();
+}
+
 /** コレクションを削除する。確かめてから消し、ページを読み直す。 */
 export async function deleteCollection(
   studioId: string,

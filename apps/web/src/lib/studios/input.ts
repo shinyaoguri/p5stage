@@ -10,10 +10,12 @@ import { SKETCH_PARAM } from "../sketches/content";
 import { isLicense, type License } from "../sketches/license";
 import { isSketchId } from "../sketches/id";
 import type { HostChange } from "./access";
+import { AWARD_MAX_LENGTH, AWARD_RANK_MAX } from "./award";
 import {
   JOIN_POLICIES,
   STUDIO_VISIBILITIES,
   type CollectionInput,
+  type EntryAward,
   type JoinPolicy,
   type StudioAccessInput,
   type StudioInput,
@@ -454,4 +456,42 @@ export function parseMemberName(value: unknown): string | null {
 /** 主催が示す名前の入力例 (`studios.name_hint`)。空なら null。 */
 export function parseNameHint(value: unknown): string | null {
   return plainName(value, "名前の入力例");
+}
+
+/**
+ * 主催が付ける印 (#533 / ADR 0093) の本文を読む。`{ award, rank }`。
+ *
+ * - `award` は前後の空白を落として NFC に正規化した 1〜20 文字 (コードポイント)。改行や
+ *   制御文字、見えない文字は断る (名前と同じ規則)。null か空なら「印を外す」で null を返す
+ * - `rank` は印の並び順で、1〜99 の整数。小さいほど先に並ぶ。印を付けるときは必須
+ */
+export function parseAward(body: unknown): EntryAward | null {
+  const record = asObject(body);
+  const raw = record.award;
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "string") {
+    throw new StudioInputError("印は文字列で指定してください");
+  }
+  const label = raw.normalize("NFC").trim();
+  if (label === "") return null;
+  if (FORBIDDEN_CHARACTERS.test(label)) {
+    throw new StudioInputError("印に改行や制御文字、見えない文字は使えません");
+  }
+  if ([...label].length > AWARD_MAX_LENGTH) {
+    throw new StudioInputError(
+      `印は ${AWARD_MAX_LENGTH} 文字以内にしてください`
+    );
+  }
+  const rank = record.rank;
+  if (
+    typeof rank !== "number" ||
+    !Number.isInteger(rank) ||
+    rank < 1 ||
+    rank > AWARD_RANK_MAX
+  ) {
+    throw new StudioInputError(
+      `並び順は 1 から ${AWARD_RANK_MAX} までの整数で指定してください`
+    );
+  }
+  return { label, rank };
 }

@@ -104,6 +104,26 @@ export function isCodeHidden(
   return hideCode && sketchVisibility !== "public";
 }
 
+/**
+ * 出された作品の印 (#533 / ADR 0093) を見せるか。主催には常に (審査の途中を確かめる)。
+ * ほかの人には、主催が結果を発表した後だけ — 発表の前は印も並び順も出さない
+ * (並びを変えるだけでも結果が漏れる)。
+ */
+export function awardsShown(
+  role: StudioRole | null,
+  resultsPublishedAt: number | null
+): boolean {
+  return role === "host" || resultsPublishedAt !== null;
+}
+
+/**
+ * その行に印を付けられるか (#533 / ADR 0093)。主催が、メンバーの出した行 (entry) にだけ。
+ * ピックは応募ではないので受賞の意味を持たせない (表の CHECK でも守る)。
+ */
+export function canAward(role: StudioRole | null, kind: EntryKind): boolean {
+  return role === "host" && kind === "entry";
+}
+
 /** 作品を出した時点の見える範囲から、外に出ることを承知で出したか (`exposed`) を決める。 */
 export function entryExposure(visibility: StudioVisibility): boolean {
   return visibility !== "members";

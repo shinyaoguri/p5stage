@@ -37,6 +37,7 @@ import {
   canJoinOpen,
   canManageStudio,
   canWithdraw,
+  canAward,
   entryLimitReached,
   isAfterDeadline,
   receivingState,
@@ -454,6 +455,9 @@ const memberGroups = [
                       added.kind === "entry" && added.addedBy === viewerId
                   ).length
                 );
+              // 結果の発表 (#533)。印は発表まで主催にだけ返ってくる (`loadStudioPage`)。
+              const published = collection.resultsPublishedAt !== null;
+              const awarded = entry.entries.some((item) => item.award !== null);
               return (
                 <li
                   class="collection"
@@ -534,6 +538,13 @@ const memberGroups = [
                             data-hosts-only={
                               collection.hostsOnly ? "" : undefined
                             }
+                            data-results={
+                              published
+                                ? "published"
+                                : awarded
+                                  ? "unpublished"
+                                  : undefined
+                            }
                             data-progress-url={studioProgressPath(
                               studio.id,
                               collection.id
@@ -571,6 +582,18 @@ const memberGroups = [
                     <p class="note" data-hosts-only-note>
                       出した作品は主催だけが見ます。見えているのはあなたが出した作品だけです。
                     </p>
+                  )}
+                  {published ? (
+                    <p class="collection-deadline" data-results-line>
+                      結果を発表しました
+                    </p>
+                  ) : (
+                    manage &&
+                    awarded && (
+                      <p class="note" data-results-pending>
+                        印は結果を発表するまで主催だけに見えます。発表はコレクションの「…」から。
+                      </p>
+                    )
                   )}
                   {collection.publicOnly && (
                     <p class="collection-deadline" data-public-only-line>
@@ -692,6 +715,14 @@ const memberGroups = [
                                   )}
                                 </span>
                               )}
+                              {item.award !== null && (
+                                <span
+                                  class="chip chip-now chip-small"
+                                  data-award-mark
+                                >
+                                  {item.award.label}
+                                </span>
+                              )}
                               {pick && (
                                 <span
                                   class="chip chip-role chip-small"
@@ -756,6 +787,22 @@ const memberGroups = [
                                     {manage ? "外す" : "取り下げる"}
                                   </button>
                                 )}
+                              {manage && canAward(role, added.kind) && (
+                                <button
+                                  class="button button-dense"
+                                  type="button"
+                                  data-award-edit
+                                  data-collection-id={collection.id}
+                                  data-sketch-id={added.sketchId}
+                                  data-sketch-title={sketch.title}
+                                  data-award={item.award?.label}
+                                  data-award-rank={item.award?.rank}
+                                >
+                                  {item.award === null
+                                    ? "印を付ける"
+                                    : "印を変える"}
+                                </button>
+                              )}
                             </div>
                           );
                         }}
@@ -889,6 +936,7 @@ const memberGroups = [
   import { isLicense } from "../../../lib/sketches/license";
   import type { SubmitTargetState } from "../../../lib/studios/submit-target";
   import { buildConsentDialog } from "../../../scripts/auth/consent-dialog";
+  import { startAwardButtons } from "../../../scripts/studios/award-dialog";
   import { startCollectionMenu } from "../../../scripts/studios/collection-menu";
   import {
     StudioEntryDialog,
@@ -1032,6 +1080,10 @@ const memberGroups = [
       "[data-studio-collections]"
     );
     if (list) startWithdrawButtons(list, studioId);
+    // 主催が出された作品に印を付ける (#533)。ボタンは主催にだけ描く。
+    if (list && list.querySelector("[data-award-edit]") !== null) {
+      startAwardButtons(list, studioId);
+    }
     const nameForm = document.querySelector<HTMLFormElement>(
       "form[data-member-name-form]"
     );

@@ -13,6 +13,8 @@
  *   出し直しと主催のピックは数えない (#531 / ADR 0091)
  * - **公開作品だけを受け付ける**コレクションには、メンバーは限定公開の作品を出せない
  *   (#532 / ADR 0092)
+ * - **受賞などの印**は主催が付け、結果を発表するまで主催にだけ見える。発表すると印の順に
+ *   先頭へ並ぶ (#533 / ADR 0093)
  * - 主催は誰の作品でも「主催のピック」として置ける。メンバーは他人の作品を出せず、
  *   コレクションも作れない・書き換えられない (画面に無い口を直に叩いても)
  *
@@ -722,6 +724,99 @@ test.describe("公開作品だけを受け付ける (#532)", () => {
       ).toBe(409);
 
       await addOwn(member, "公開作品の回", { id: shown, title: "公開の作品" });
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+test.describe("受賞などの印と結果の発表 (#533)", () => {
+  test("主催が付けた印は発表まで主催だけに見え、発表するとメンバーに見えて印の順に並ぶ", async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const id = await createStudioAsHost(page, {
+      title: `E2E 受賞の印 ${Date.now()}`,
+    });
+    await addCollection(page, { title: "コンテストの回" });
+    const invite = await inviteUrl(page);
+    const cid = await collection(page, "コンテストの回").getAttribute(
+      "data-collection-id"
+    );
+
+    const context = await memberContext(browser);
+    try {
+      const member = await context.newPage();
+      await joinAsMember(member, id, invite);
+      const first = await saveMemberSketch(member, id, "一つ目");
+      const second = await saveMemberSketch(member, id, "二つ目");
+      await addOwn(member, "コンテストの回", { id: first, title: "一つ目" });
+      await addOwn(member, "コンテストの回", { id: second, title: "二つ目" });
+
+      // 主催が後に出された作品へ印を付ける。主催には印が見え、印の作品が先頭に並ぶ。
+      await page.reload();
+      await entry(page, "コンテストの回", "二つ目")
+        .getByRole("button", { name: "印を付ける" })
+        .click();
+      const dialog = page.locator("dialog[data-award-dialog]");
+      await expect(dialog).toBeVisible();
+      await dialog.getByLabel(/^印/).fill("最優秀賞");
+      await dialog.getByLabel(/^並び順/).fill("1");
+      await dialog.locator("[data-award-save]").click();
+      const hostEntries = collection(page, "コンテストの回").locator(
+        "[data-entries] li"
+      );
+      await expect(
+        entry(page, "コンテストの回", "二つ目").locator("[data-award-mark]")
+      ).toHaveText("最優秀賞");
+      await expect(hostEntries.first()).toContainText("二つ目");
+      await expect(
+        collection(page, "コンテストの回").locator("[data-results-pending]")
+      ).toBeVisible();
+
+      // 発表の前は、メンバーには印も並びの変化も見えない。印を付ける口も無い。
+      await member.reload();
+      const memberEntries = collection(member, "コンテストの回").locator(
+        "[data-entries] li"
+      );
+      await expect(memberEntries.first()).toContainText("一つ目");
+      await expect(
+        collection(member, "コンテストの回").locator("[data-award-mark]")
+      ).toHaveCount(0);
+      await expect(
+        collection(member, "コンテストの回").locator("[data-award-edit]")
+      ).toHaveCount(0);
+      expect(
+        await callApi(
+          member,
+          "PUT",
+          `/api/studios/${id}/collections/${cid}/entries/${first}/award`,
+          { award: "自分で付けた賞", rank: 1 }
+        )
+      ).toBe(404);
+      expect(
+        await callApi(
+          member,
+          "POST",
+          `/api/studios/${id}/collections/${cid}/results`
+        )
+      ).toBe(404);
+
+      // 主催が結果を発表すると、メンバーにも印が見え、印の順に並ぶ。
+      await collectionMenu(
+        collection(page, "コンテストの回"),
+        "結果を発表する"
+      );
+      await answerConfirm(page, "発表する");
+      await expect(
+        collection(page, "コンテストの回").locator("[data-results-line]")
+      ).toHaveText("結果を発表しました");
+      await member.reload();
+      await expect(memberEntries.first()).toContainText("二つ目");
+      await expect(
+        entry(member, "コンテストの回", "二つ目").locator("[data-award-mark]")
+      ).toHaveText("最優秀賞");
     } finally {
       await context.close();
     }
