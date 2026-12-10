@@ -61,6 +61,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run format:check` | Prettier (`npm run format` で整形) |
 | `npm run check:numbering` | ADR・マイグレーションの番号の重なり (並行 PR のマージで起きる) |
 | `npm run check:adr` | 新しい ADR (0049 以降) に「関係する ADR」の節があるか (ADR 0000 の追記) |
+| `npm run check:rephrase` | #375 / #413 で直した、和語へ言い換えすぎた語 (一覧は `scripts/rephrase-terms.mjs`) が、`origin/main` との分岐点からの追加行に戻っていないか。いまは警告だけ (#412)。`-- --all` で作業ツリー全体、`-- --base <rev>` で起点を変える |
 | `npm run typecheck` | `wrangler types` で型を生成してから各ワークスペースを型検査 |
 | `npm test` | Vitest (DOM に依存しない純ロジック。`npm run test:watch` で監視) |
 | `npm run build` | 全ワークスペースのビルド |

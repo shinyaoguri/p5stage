@@ -57,6 +57,16 @@ jobs:
       - run: npm run check:numbering
       # 新しい ADR (0049 以降) に「関係する ADR」の節があるか (#246)
       - run: npm run check:adr
+      # #375 / #413 で直した、和語へ言い換えすぎた語 (一覧は scripts/rephrase-terms.mjs) が差分に戻っていないか (#412)。
+      # いまは警告だけで、当たりは PR の差分の行に注記で出る。checkout は浅いので base を取ってから
+      # 比べる (HEAD は PR を main に重ねたマージコミットなので、base との差がちょうど PR の変更)
+      - name: 言い換え表の語が追加行に戻っていないか確かめる (警告だけ)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          npm run check:rephrase -- --base "$BASE_SHA"
       # typecheck は wrangler types で worker-configuration.d.ts を生成してから走る
       - run: npm run typecheck
       - run: npm test
