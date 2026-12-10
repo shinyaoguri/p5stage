@@ -1,5 +1,5 @@
 /**
- * 作品の説明 (#85)。タグと同じ「作品の情報」ダイアログで書く。
+ * 作品の説明 (#85)。タグと同じ「作品について」ドロワーで書く (ADR 0083)。
  *
  * 確かめるのは 3 つ。**エディタで書いた説明が作品ページに出ること** (改行を残して)、
  * **開き直すと今の説明が入っていること**、**説明の語で検索に引っかかること**
@@ -10,7 +10,17 @@
 
 import { expect, test } from "@playwright/test";
 
-import { login, openEditor, openSketchInfo, saveNewSketch } from "./helpers";
+import {
+  closeAssets,
+  login,
+  openAssets,
+  openEditor,
+  openSettings,
+  openSketchInfo,
+  projectName,
+  saveNewSketch,
+  settingsDrawer,
+} from "./helpers";
 
 test.describe("作品の説明", () => {
   test("保存するまでは書けず、理由が読める", async ({ page }) => {
@@ -40,9 +50,9 @@ test.describe("作品の説明", () => {
     await description.pressSequentially("ゆらぐ格子の習作");
     await description.press("Enter");
     await description.pressSequentially("クリックで色が変わる");
-    await expect(page.locator("#sketch-info-dialog")).toBeVisible();
+    await expect(page.locator("#sketch-info")).toBeVisible();
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-dialog")).toBeHidden();
+    await expect(page.locator("#sketch-info")).toBeHidden();
 
     await page.goto(`/s/${id}`);
     const shown = page.locator(".sketch-description");
@@ -69,7 +79,7 @@ test.describe("作品の説明", () => {
     await page.locator("#description-input").fill("開き直しても残る説明");
     // ⌘/Ctrl+Enter で送れる (エディタの実行と同じ手つき)。
     await page.locator("#description-input").press("ControlOrMeta+Enter");
-    await expect(page.locator("#sketch-info-dialog")).toBeHidden();
+    await expect(page.locator("#sketch-info")).toBeHidden();
 
     // 作品を開き直す。説明は D1 から戻ってくる (`/files` の応答の `sketch`)。
     await page.goto(`/edit?sketch=${id}`);
@@ -81,7 +91,7 @@ test.describe("作品の説明", () => {
 
     await page.locator("#description-input").fill("   ");
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-dialog")).toBeHidden();
+    await expect(page.locator("#sketch-info")).toBeHidden();
 
     await page.goto(`/s/${id}`);
     await expect(page.locator("h1")).toHaveText("E2E 説明を開き直す");
@@ -98,18 +108,103 @@ test.describe("作品の説明", () => {
     await openSketchInfo(page);
     await page.locator("#tags-input").fill("e2e-info-keep");
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-dialog")).toBeHidden();
+    await expect(page.locator("#sketch-info")).toBeHidden();
 
     await openSketchInfo(page);
     await expect(page.locator("#tags-input")).toHaveValue("e2e-info-keep");
     await page.locator("#description-input").fill("タグを残したまま");
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-dialog")).toBeHidden();
+    await expect(page.locator("#sketch-info")).toBeHidden();
 
     await page.goto(`/s/${id}`);
     await expect(page.locator(".sketch-description")).toHaveText(
       "タグを残したまま"
     );
     await expect(page.locator(".sketch-tags a")).toHaveText(["e2e-info-keep"]);
+  });
+});
+
+test.describe("エディタの「作品について」ドロワー (ADR 0083)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+  });
+
+  test("作品ページと同じ並びで行が出て、公開範囲を今の状態として見せる", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await saveNewSketch(page, "E2E 作品について", "unlisted");
+
+    await openSketchInfo(page);
+    const drawer = page.locator("#sketch-info");
+    await expect(drawer.locator("#sketch-about-title")).toHaveText(
+      "E2E 作品について"
+    );
+    // 並びと見出しは作品ページと同じ定義 (sketch-page.spec.ts の同じ検査と対)。
+    expect(
+      (await drawer.locator(".sketch-facts dt").allTextContents()).slice(0, 5)
+    ).toEqual(["作者", "更新", "公開範囲", "ライセンス", "AI の関与"]);
+    await expect(drawer.locator("#sketch-visibility")).toHaveText("限定公開");
+    await expect(drawer.locator("#sketch-visibility-change")).toHaveText(
+      "公開にする"
+    );
+    // 作品の置き場と削除は、保存した作品にだけ出る。
+    await expect(drawer.locator("#sketch-page-link")).toBeVisible();
+    await expect(drawer.locator("#sketch-delete-button")).toBeVisible();
+  });
+
+  test("書いている途中に外側をクリックしても閉じず、Esc で閉じる", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await saveNewSketch(page, "E2E 閉じないドロワー", "unlisted");
+
+    await openSketchInfo(page);
+    const drawer = page.locator("#sketch-info");
+    await page.locator("#description-input").fill("書きかけ");
+    // ドロワーの外 (帯の名前の欄) を押す。manual の popover なので閉じない。
+    await projectName(page).click();
+    // 見えているかでは測れない (閉じる動きの間は見えたまま)。開いている状態そのものを見る。
+    // 外側のクリックで閉じるなら、クリックを終えた時点でもう閉じている。
+    expect(
+      await drawer.evaluate((element) => element.matches(":popover-open"))
+    ).toBe(true);
+    await expect(page.locator("#description-input")).toHaveValue("書きかけ");
+
+    await page.locator("#description-input").press("Escape");
+    await expect(drawer).toBeHidden();
+  });
+
+  test("開いている間は知らせがドロワーを避け、ほかのドロワーとは重ならない", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await saveNewSketch(page, "E2E 重ならないドロワー", "unlisted");
+
+    const toastRight = () =>
+      page
+        .locator("#toast-container")
+        .evaluate((element) => parseFloat(getComputedStyle(element).right));
+    const closedRight = await toastRight();
+
+    await openSketchInfo(page);
+    const drawer = page.locator("#sketch-info");
+    // 幅 20rem (320px) のドロワーの左へ寄る (位置は滑らかに動くので、動き終わりを待つ)。
+    await expect.poll(toastRight).toBeGreaterThan(closedRight + 300);
+
+    // アセットを開くと「作品について」は閉じる (右端の同じ場所に出るため)。開くボタンは
+    // 中央の作品メニューにあり、ドロワーに覆われない。
+    await openAssets(page);
+    await expect(drawer).toBeHidden();
+    await expect(page.locator("#toast-container")).toBeAttached();
+
+    // 逆向きも同じ。設定を開いた上から「作品について」を開くと、設定は閉じる。
+    await closeAssets(page);
+    await openSettings(page);
+    await openSketchInfo(page);
+    await expect(settingsDrawer(page)).toBeHidden();
   });
 });

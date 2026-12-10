@@ -11,7 +11,7 @@
  * 都合よい (`SketchInfoPanel.onSave` の契約)。
  */
 
-import type { SketchInfo } from "./sketch-info-panel";
+import type { SketchInfo } from "./sketch-info";
 
 /**
  * 説明とタグを送る。成功なら null、失敗なら理由。

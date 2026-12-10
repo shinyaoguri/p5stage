@@ -15,6 +15,12 @@
  *   削除の前に並べる
  *
  * 説明文はページの HTML に残る (検索エンジン・共有カードのため)。閉じている間は見えないだけ。
+ *
+ * **エディタ (`edit`)** は同じ骨組みを空のまま置き、開いた作品の値と書く欄は
+ * `scripts/sketch/sketch-about-drawer.ts` が埋める (作品はクライアントで読むので、ここでは
+ * 中身が分からない)。開き方は `popover="manual"` — 書いている途中にコードや作品を
+ * クリックしても閉じない (ADR 0083 決定 3)。閉じるのは × と Esc で、どちらも JS が受ける
+ * (送っている間は閉じさせないため)。
  */
 import LocalTime from "./LocalTime.astro";
 import {
@@ -25,16 +31,27 @@ import {
   type SketchFactKey,
 } from "../lib/sketches/sketch-about";
 import { tagPath } from "../lib/sketches/content";
+import { DESCRIPTION_MAX_LENGTH } from "../lib/sketches/sketch";
 
-interface Props {
-  title: string;
-  description: string;
-  tags: readonly string[];
-  about: SketchAbout;
+/** 作品ページ: SSR で中身を埋める。 */
+interface ViewProps {
+  readonly edit?: false;
+  readonly title: string;
+  readonly description: string;
+  readonly tags: readonly string[];
+  readonly about: SketchAbout;
 }
 
-const { title, description, tags, about } = Astro.props;
-const facts = sketchFacts(about);
+/** エディタ: 骨組みだけを置き、JS が埋める。 */
+interface EditProps {
+  readonly edit: true;
+}
+
+type Props = ViewProps | EditProps;
+
+const props = Astro.props;
+const view = props.edit === true ? null : props;
+const facts = view === null ? [] : sketchFacts(view.about);
 
 /**
  * 行の値の要素に付ける id とクラス。E2E と既存の CSS がこの名前で見ている
@@ -53,7 +70,8 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
 <aside
   class="sketch-drawer"
   id="sketch-info"
-  popover
+  popover={view === null ? "manual" : "auto"}
+  data-mode={view === null ? "edit" : "view"}
   aria-labelledby="sketch-info-heading"
 >
   <div class="sketch-drawer-head">
@@ -63,8 +81,8 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
     <button
       type="button"
       class="sketch-drawer-close"
-      popovertarget="sketch-info"
-      popovertargetaction="hide"
+      popovertarget={view === null ? undefined : "sketch-info"}
+      popovertargetaction={view === null ? undefined : "hide"}
       aria-label="閉じる"
     >
       <svg
@@ -80,68 +98,120 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
     </button>
   </div>
 
-  <section class="sketch-drawer-section">
-    <p class="sketch-drawer-title">{title}</p>
-    {description !== "" && <p class="sketch-description">{description}</p>}
-    {tags.length > 0 && (
-      <ul class="sketch-tags" aria-label="タグ">
-        {tags.map((tag) => (
-          <li>
-            <a class="chip" href={tagPath(tag)}>
-              {tag}
-            </a>
-          </li>
-        ))}
-      </ul>
-    )}
-  </section>
+  {view !== null ? (
+    <Fragment>
+      <section class="sketch-drawer-section">
+        <p class="sketch-drawer-title">{view.title}</p>
+        {view.description !== "" && (
+          <p class="sketch-description">{view.description}</p>
+        )}
+        {view.tags.length > 0 && (
+          <ul class="sketch-tags" aria-label="タグ">
+            {view.tags.map((tag) => (
+              <li>
+                <a class="chip" href={tagPath(tag)}>
+                  {tag}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
-  <section class="sketch-drawer-section">
-    <dl class="sketch-facts">
-      {facts.map((fact) => {
-        const id = VALUE_ID[fact.key];
-        const valueClass =
-          id === undefined
-            ? undefined
-            : [id, fact.muted === true ? `${id}-none` : null]
-                .filter((name) => name !== null)
-                .join(" ");
-        return (
-          <Fragment>
-            <dt>{fact.label}</dt>
-            <dd class={DD_CLASS[fact.key]} data-fact={fact.key}>
-              {fact.time !== undefined ? (
-                // 時刻は閲覧者のタイムゾーンで描き直す (#230 — このページも共有キャッシュに載る)
-                <LocalTime value={fact.time} />
-              ) : fact.href !== undefined ? (
-                <Fragment>
-                  <a
-                    class={valueClass}
-                    id={id}
-                    href={fact.href}
-                    title={fact.title}
-                    {...(fact.external === true
-                      ? { rel: "license noopener noreferrer", target: "_blank" }
-                      : {})}
-                  >
-                    {fact.text}
-                  </a>
-                  {fact.suffix}
-                </Fragment>
-              ) : (
-                <span class={valueClass} id={id} title={fact.title}>
-                  {fact.text}
-                </span>
-              )}
-            </dd>
-          </Fragment>
-        );
-      })}
-    </dl>
-    {about.visibility === "unlisted" && (
-      <p class="sketch-warning">限定公開 — {UNLISTED_NOTE}。</p>
-    )}
-  </section>
+      <section class="sketch-drawer-section">
+        <dl class="sketch-facts">
+          {facts.map((fact) => {
+            const id = VALUE_ID[fact.key];
+            const valueClass =
+              id === undefined
+                ? undefined
+                : [id, fact.muted === true ? `${id}-none` : null]
+                    .filter((name) => name !== null)
+                    .join(" ");
+            return (
+              <Fragment>
+                <dt>{fact.label}</dt>
+                <dd class={DD_CLASS[fact.key]} data-fact={fact.key}>
+                  {fact.time !== undefined ? (
+                    // 時刻は閲覧者のタイムゾーンで描き直す (#230 — このページも共有キャッシュに載る)
+                    <LocalTime value={fact.time} />
+                  ) : fact.href !== undefined ? (
+                    <Fragment>
+                      <a
+                        class={valueClass}
+                        id={id}
+                        href={fact.href}
+                        title={fact.title}
+                        {...(fact.external === true
+                          ? {
+                              rel: "license noopener noreferrer",
+                              target: "_blank",
+                            }
+                          : {})}
+                      >
+                        {fact.text}
+                      </a>
+                      {fact.suffix}
+                    </Fragment>
+                  ) : (
+                    <span class={valueClass} id={id} title={fact.title}>
+                      {fact.text}
+                    </span>
+                  )}
+                </dd>
+              </Fragment>
+            );
+          })}
+        </dl>
+        {view.about.visibility === "unlisted" && (
+          <p class="sketch-warning">限定公開 — {UNLISTED_NOTE}。</p>
+        )}
+      </section>
+    </Fragment>
+  ) : (
+    <Fragment>
+      <section class="sketch-drawer-section">
+        <p class="sketch-drawer-title" id="sketch-about-title"></p>
+        <label class="app-field">
+          説明
+          <textarea
+            id="description-input"
+            rows="5"
+            maxlength={DESCRIPTION_MAX_LENGTH}
+            placeholder="どんな作品か、操作の仕方など"
+          ></textarea>
+        </label>
+        <label class="app-field">
+          タグ (カンマ区切り)
+          <input
+            type="text"
+            id="tags-input"
+            placeholder="generative, 3d, 実験"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </label>
+        <p class="app-note" id="sketch-info-note"></p>
+      </section>
+
+      <section class="sketch-drawer-section">
+        {/* 行は JS が sketch-about.ts から組む。ライセンス・AI の関与・公開範囲は書く欄になる */}
+        <dl class="sketch-facts" id="sketch-about-facts"></dl>
+        <p class="app-note" id="license-scope-note"></p>
+        <p class="app-note" id="ai-involvement-note"></p>
+        <p class="app-dialog-error" id="sketch-info-error" role="alert"></p>
+        <div class="app-dialog-actions">
+          <button
+            type="button"
+            class="button button-primary app-dialog-proceed"
+            id="sketch-info-confirm"
+          >
+            保存
+          </button>
+        </div>
+      </section>
+    </Fragment>
+  )}
 
   {/* 作者にだけ見える値 (ADR 0033 の決定 6 / #445)。**数も場所も HTML に載せない** —
     この HTML は共有キャッシュ越しに全員へ配られる。作者だと分かったときだけ
@@ -154,6 +224,12 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
       <a id="sketch-gist" target="_blank" rel="noopener noreferrer" hidden>
         Gist
       </a>
+      {/* エディタでは、作品メニューの「作品ページを開く」と同じ恒久リンクもここに置く */}
+      {view === null && (
+        <a id="sketch-page-link" target="_blank" rel="noopener" hidden>
+          作品ページ
+        </a>
+      )}
     </p>
   </section>
 

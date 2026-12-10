@@ -62,6 +62,8 @@ A を採る。C は入口が 2 つになることの是非を別に判断する�
 - エディタは `popover="manual"`。書いている途中にコードや作品をクリックしても閉じない。閉じるのは
   × と Esc
 - 開いている間はトーストがドロワーを避ける (設定・アセットのドロワーと同じ)
+- エディタでは、右端に出るドロワー (作品について・設定・アセット) は 1 つずつ開く。どれかを開くと
+  ほかは閉じる (`scripts/ui/drawer-exclusive.ts`)。開き方が 2 通りあっても重ならない
 
 ## 関係する ADR
 
@@ -84,5 +86,10 @@ A を採る。C は入口が 2 つになることの是非を別に判断する�
 - `apps/web/src/lib/sketches/sketch-about.ts`: 新設。行の組み立てと派生元の出し分け
 - `apps/web/src/components/SketchAboutDrawer.astro`: 新設。`pages/@[login]/[id].astro` のドロワーを移した
 - `apps/web/src/styles/sketch-drawer.css`: 「その他」のメニューを `sketch-more.css` に分け、ドロワーだけに
-- エディタ (`pages/edit.astro`・`scripts/sketch/sketch-info-panel.ts`): モーダルを同じドロワーに置き換える。
-  #541 の 2 つ目の PR
+- エディタ (`pages/edit.astro`): モーダルを同じドロワーに置き換えた。制御は
+  `scripts/sketch/sketch-about-drawer.ts`。画面に依らない送り方と文言は `scripts/sketch/sketch-info.ts`
+  (旧 `sketch-info-panel.ts`) に残した
+- `GET /api/sketches/:id/files`: 応答に `about` (作者 login と派生元) を足した。作品ページと同じ
+  `describeParent` を通すので、限定公開の親の id と題はエディタにも渡らない
+- 作品メニューの項目は「作品の情報」から「作品について」へ。id は `sketch-info-open` (ドロワーの
+  `#sketch-info` とぶつかるため)

@@ -36,7 +36,7 @@
 /*
  * ドロワーが開いている間は、そのパネルを避けて左へ寄る。
  *
- * どちらも右上に出るので、開いたまま操作すると**落とす先や設定の項目を知らせが
+ * どれも右上に出るので、開いたまま操作すると**落とす先や設定の項目を知らせが
  * 覆う** (アセットは足すたびに知らせが出るので、ここが特に当たる)。
  * ドロワーで画面が埋まる幅では避ける先が無いので、そのときは重ねたままにする —
  * 知らせは数秒で消えるが、避けた先が画面の外では読めないまま消える。
@@ -45,6 +45,15 @@
   :root:has(:is(.settings-panel-body, .assets-panel-body).is-open)
     #toast-container {
     right: calc(var(--drawer-width) + max(0.5rem, var(--editor-padding)));
+  }
+
+  /* 「作品について」(ADR 0083) は popover で最前面に出るので、避けないと知らせが下に
+     隠れる。作品ページは `--drawer-width` を根に持たない (ドロワー自身が持つ) ので、
+     同じ値を落とし先に置く。 */
+  :root:has(.sketch-drawer:popover-open) #toast-container {
+    right: calc(
+      var(--drawer-width, 20rem) + max(0.5rem, var(--editor-padding, 0.5rem))
+    );
   }
 }
 
