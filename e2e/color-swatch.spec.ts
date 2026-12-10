@@ -14,7 +14,7 @@ import {
   addFile,
   openEditor,
   openFile,
-  readStoredDraft,
+  readDraftFile,
   typeIntoEditor,
 } from "./helpers";
 
@@ -24,17 +24,6 @@ const swatches = (page: Page) =>
 
 /** 色見本から開くピッカー。 */
 const picker = (page: Page) => page.locator(".colorpicker-widget");
-
-/**
- * `sketch.js` の今の中身。下書きの保存 (IndexedDB) から読む。画面の行
- * (`.view-lines`) は色見本の分の文字が混ざり、空白も詰められる。
- */
-async function sketchSource(page: Page): Promise<string | null> {
-  const draft = (await readStoredDraft(page)) as {
-    files?: Record<string, string>;
-  } | null;
-  return draft?.files?.["sketch.js"] ?? null;
-}
 
 test.describe("色見本 (Issue #193)", () => {
   test("fill(255, 0, 0) に赤の色見本が出る", async ({ page }) => {
@@ -92,7 +81,7 @@ test.describe("色見本 (Issue #193)", () => {
   }) => {
     await openEditor(page);
     await typeIntoEditor(page, "fill(20);");
-    await expect.poll(() => sketchSource(page)).toBe("fill(20);");
+    await expect.poll(() => readDraftFile(page)).toBe("fill(20);");
 
     // 見本が打ち終えた中身で数え直されてから開く (打っている途中の見本を押すと、
     // Monaco は古い場所の色でピッカーを開く)。数え直す前は既定のテンプレートの見本が
@@ -110,7 +99,7 @@ test.describe("色見本 (Issue #193)", () => {
     // 見出しを押すと今の色を書き戻すが、同じ色なので中身は変わらない。
     await picker(page).locator(".picked-color").click();
     await page.waitForTimeout(500);
-    expect(await sketchSource(page)).toBe("fill(20);");
+    expect(await readDraftFile(page)).toBe("fill(20);");
 
     // 彩度の箱で色を付けると、グレー 1 つの引数が RGB の 3 つに広がる。
     const box = await picker(page).locator(".saturation-wrap").boundingBox();
@@ -118,10 +107,10 @@ test.describe("色見本 (Issue #193)", () => {
     await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.3);
 
     await expect
-      .poll(() => sketchSource(page))
+      .poll(() => readDraftFile(page))
       .toMatch(/^fill\(\d{1,3}, \d{1,3}, \d{1,3}\);$/);
     const [red, green, blue] = (
-      ((await sketchSource(page)) ?? "").match(/\d+/g) ?? []
+      ((await readDraftFile(page)) ?? "").match(/\d+/g) ?? []
     ).map(Number);
     // 色相は赤のまま (グレーの色相は 0 = 赤)。
     expect(red).toBeGreaterThan(green ?? 255);

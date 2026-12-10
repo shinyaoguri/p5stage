@@ -621,6 +621,25 @@ export function readStoredDraft(
   );
 }
 
+/**
+ * 下書きに保存された 1 ファイルの中身 (既定は `sketch.js`)。エディタのモデルの値
+ * (`CodeEditor.getFiles()` = 各 Monaco モデルの `getValue()`) がそのまま保存される。
+ *
+ * 画面の行 (`.view-lines`) は**モデルの値ではない**: 空白は詰められ、行の DOM は
+ * 見た目の順に並ばず、色見本の分の文字が混ざり、再描画の時点で中身が変わる (#369)。
+ * エディタの中身を比べるときはこちらを使う。保存は打鍵から遅れる (`draft-store.ts`
+ * の `SAVE_DELAY_MS`) ので、`expect.poll` で待つ形で使う。
+ */
+export async function readDraftFile(
+  page: Page,
+  name = "sketch.js"
+): Promise<string | null> {
+  const draft = (await readStoredDraft(page)) as {
+    files?: Record<string, string>;
+  } | null;
+  return draft?.files?.[name] ?? null;
+}
+
 /** 保存済みのエディタ設定。 */
 export function readStoredSettings(page: Page): Promise<unknown> {
   return readStored(page, "settings", "editor");
