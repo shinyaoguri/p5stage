@@ -38,6 +38,7 @@ import { LiveClient, revisionUrl, type LiveState } from "./live-client";
 import { ReactionFeed } from "./reaction-feed";
 import { ReactionPicker } from "./reaction-picker";
 import { formatForViewer, RevisionScrubber } from "./revision-scrubber";
+import { mountSketchCards } from "./sketch-cards";
 
 /**
  * SSR が出したコード塊。
@@ -127,6 +128,8 @@ export class SketchView {
   #seq = 0;
   #scrubber: RevisionScrubber | null = null;
   #timeline: ScrubEntry[] = [];
+  /** 版と反応の札の出し入れ (#505)。作品の上の動きはランナーの知らせで受ける。 */
+  readonly #cards: ReturnType<typeof mountSketchCards>;
 
   constructor(root: HTMLElement, options: SketchViewOptions = {}) {
     this.#root = root;
@@ -149,6 +152,7 @@ export class SketchView {
       this.#cache.seed(this.#viewing, collectFiles(this.#blocks));
     }
 
+    this.#cards = mountSketchCards(root);
     this.#buildTabs();
     this.#run();
     this.#mountScrubber();
@@ -159,6 +163,7 @@ export class SketchView {
   dispose(): void {
     this.#live?.dispose();
     this.#live = null;
+    this.#cards.dispose();
   }
 
   /** 実行環境につないでスケッチを動かす。 */
@@ -172,6 +177,8 @@ export class SketchView {
     this.#host = new PreviewHost(stage, {
       previewOrigin,
       onRendered: () => this.#options.onRendered?.(),
+      // 作品の上で手が動いた (#505)。古いランナーからは来ず、帯や札の上の動きだけで出る。
+      onActivity: () => this.#cards.wake(),
     });
     this.#execute(collectFiles(this.#blocks));
   }

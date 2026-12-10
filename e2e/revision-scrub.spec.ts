@@ -19,6 +19,7 @@ import {
   saveAgain,
   saveNewSketch,
   typeIntoEditor,
+  wakeSketchCards,
 } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 
@@ -181,6 +182,8 @@ test.describe("版のシークバー", () => {
     await expect(page.locator("#sketch-scrub")).toBeVisible();
 
     const fetches = countRevisionFetches(page);
+    // 札は手を動かした時だけ出て、消えている間は掴めない (#505)。
+    await wakeSketchCards(page);
     const box = await scrubber(page).boundingBox();
     if (box === null) throw new Error("シークバーが見えていません");
     const y = box.y + box.height / 2;

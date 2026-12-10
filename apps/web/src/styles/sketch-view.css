@@ -460,6 +460,33 @@
 }
 
 /*
+ * ---- 札の出し入れ (#505 / ADR 0079 決定 4) ----
+ *
+ * 版のシークバーと送るボタンは、手を動かした時だけ出す (scripts/sketch/sketch-cards.ts が
+ * `data-cards` を切り替える)。消えた札は押せない — 見えない送るボタンをタップで押して
+ * しまわないように。届いたリアクションの流れと左上の札は出し入れしない。
+ *
+ * 不透明度だけの変化なので等速 (ADR 0064 追記「動き」)。消えても場所は空けたまま
+ * (重ねたコードの下の余白を変えない — 出すたびにコードが跳ねないように)。
+ */
+.sketch-scrub,
+.reaction-picker {
+  transition: opacity var(--dur-fade) linear;
+}
+
+.sketch-page[data-cards="hidden"] :is(.sketch-scrub, .reaction-picker) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sketch-scrub,
+  .reaction-picker {
+    transition: none;
+  }
+}
+
+/*
  * 過去の版を見ている間は、最新にしか意味の無いものを隠す (#399)。
  *
  * - 派生・複製・削除のボタン (派生は必ず最新から分かれ、削除は作品ごと消える)。
