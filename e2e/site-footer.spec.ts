@@ -211,6 +211,11 @@ test.describe("エディタのソースの入手経路", () => {
     const logo = home.locator("img");
     await expect(logo).toHaveAttribute("src", "/favicon.svg");
     await expect(logo).toHaveAttribute("alt", "");
+    // 画像として読めること。SVG が XML として壊れていても (コメントの中の `--` など) 属性は
+    // 正しいまま空の枠が出るので、描けた大きさで見る (#511)。
+    await expect
+      .poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
 
     // 取り消せばエディタに留まる。
     await home.click();

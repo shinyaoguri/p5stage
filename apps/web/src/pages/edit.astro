@@ -83,7 +83,7 @@ const presencePingMs = presenceTiming(
             title={HOME_LABEL}
             aria-label={HOME_LABEL}
           >
-            <img src={LOGO_SRC} alt="" width="16" height="16" />
+            <img src={LOGO_SRC} alt="" width="20" height="20" />
           </a>
 
           <div id="file-tabs" />
@@ -1842,11 +1842,13 @@ const presencePingMs = presenceTiming(
   /* ホームへ戻るリンク (#306)。帯の左端、エディタの左端と同じ縦線に置く (#41 の 1-1)。
      見た目は操作列と同じ .toolbar-btn。ロゴは自前の色を持つので、平常時は色を抜いて
      操作列のアイコンと同じ沈み具合にし、乗せた・キーボードで移ったときだけ色を戻す
-     (ADR 0077 決定 1)。帯の端で唯一の色が、書いている間ずっと目の端に残っていた。 */
+     (ADR 0077 決定 1)。帯の端で唯一の色が、書いている間ずっと目の端に残っていた。
+     大きさは操作列のアイコン (16px) ではなくサイトのヘッダーの印と同じ 20px
+     (ADR 0080 の 5)。ボタンの枠 (28px、狭い幅で 24px) に収まる。 */
   #home-link img {
     display: block;
-    width: var(--toolbar-icon-size);
-    height: var(--toolbar-icon-size);
+    width: 20px;
+    height: 20px;
     filter: grayscale(1);
     opacity: 0.6;
     transition:

@@ -37,8 +37,10 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
 <header class="site-header">
   <div class="site-header-inner">
     <a class="site-logo" href="/">
-      <img src={LOGO_SRC} alt="" width="16" height="16" />
-      p5stage
+      <img src={LOGO_SRC} alt="" width="20" height="20" />
+      <span>
+        <span class="site-logo-p5">p5</span>stage
+      </span>
     </a>
     <nav class="site-nav" aria-label="サイト">
       <a
@@ -171,10 +173,15 @@ import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
     gap: 0.5rem;
     align-items: center;
     color: var(--fg);
-    font-size: 0.9375rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
+    font-size: 1.0625rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
     text-decoration: none;
+  }
+
+  /* 名前のうち「p5」だけを主色にする。印のティールと文字をつなぐ (ADR 0080 の 5)。 */
+  .site-logo-p5 {
+    color: var(--accent);
   }
 
   .site-logo:focus-visible,
