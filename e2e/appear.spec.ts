@@ -2,8 +2,8 @@
  * 枠と十字の SVG と、出現の動き「十字 → 線 → 中身」(#416、ADR 0064 追記) の回帰テスト。
  *
  * 時刻表の値そのものは Vitest (`apps/web/test/appear-schedule.test.ts`) が見る。ここでは
- * 実物のブラウザで、メニューとダイアログが SVG を持つこと、閉じる側を待たせないこと
- * (開き切っていれば即時・開く途中なら逆に戻す)、連打で動きを積まないこと、動きを減らす
+ * 実物のブラウザで、メニューとダイアログが SVG を持つこと、閉じ方 (メニューは開く動きを
+ * 200ms で逆に再生する・ダイアログは即時)、連打で動きを積まないこと、動きを減らす
  * 設定では動かさないことを見る。
  *
  * 動きの数は Web Animations の `getAnimations({ subtree: true })` を面に対して数える
@@ -69,17 +69,41 @@ test.describe("出現の動き", () => {
     expect(aligned).toBe(true);
   });
 
-  test("開き切ったメニューは即座に閉じる", async ({ page }) => {
+  test("開き切ったメニューも、開く動きを等速で逆に再生してから隠す (#499)", async ({
+    page,
+  }) => {
     await openEditor(page);
     const toggle = accountMenuToggle(page);
     await toggle.click();
     await waitSettled(page, MENU);
 
-    const hiddenAtOnce = await page.evaluate((target) => {
+    const result = await page.evaluate(async (target) => {
+      const panel = document.querySelector<HTMLElement>(target);
+      if (panel === null) throw new Error("メニューが無い");
       document.querySelector<HTMLElement>("#account-menu-toggle")?.click();
-      return document.querySelector<HTMLElement>(target)?.hidden;
+      const animations = panel.getAnimations({ subtree: true });
+      await Promise.all(animations.map((animation) => animation.ready));
+      const reversing =
+        animations.length > 0 &&
+        animations.every((animation) => animation.playbackRate === -1);
+      const hiddenRightAway = panel.hidden;
+      const start = performance.now();
+      while (!panel.hidden && performance.now() - start < 2000) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      return {
+        reversing,
+        hiddenRightAway,
+        hiddenAfter: performance.now() - start,
+        left: panel.getAnimations({ subtree: true }).length,
+      };
     }, MENU);
-    expect(hiddenAtOnce).toBe(true);
+
+    expect(result.reversing).toBe(true);
+    expect(result.hiddenRightAway).toBe(false);
+    // 200ms の動きを逆に戻し切って隠れる (描画の間隔ぶんの余裕を見る)。
+    expect(result.hiddenAfter).toBeLessThan(500);
+    expect(result.left).toBe(0);
   });
 
   test("開く途中で閉じると逆に戻してから隠し、連打しても動きを積まない", async ({
@@ -103,8 +127,8 @@ test.describe("出現の動き", () => {
       for (let i = 0; i < 4; i++) toggle.click();
       const mashed = count();
 
-      await wait(600);
-      toggle.click(); // 開く途中で閉じる (600ms 分を 4 倍速で戻すので 150ms かかる)
+      await wait(80);
+      toggle.click(); // 開く途中で閉じる (開く動きは 200ms。80ms 分を等速で戻す)
       // 速さの変更 (`updatePlaybackRate`) は保留され、`ready` で効く。それを待って見る。
       const animations = panel.getAnimations({ subtree: true });
       await Promise.all(animations.map((animation) => animation.ready));
@@ -112,7 +136,7 @@ test.describe("出現の動き", () => {
         animations.length > 0 &&
         animations.every((animation) => animation.playbackRate < 0);
       const hiddenRightAway = panel.hidden;
-      await wait(800);
+      await wait(500);
       return {
         once,
         mashed,

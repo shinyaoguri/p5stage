@@ -13,11 +13,14 @@
  *
  * **枠と十字は SVG で描き、「十字 → 線 → 中身」で現れる** (ADR 0064 追記、#416)。
  * パネルは外側 (`.menu-panel`: 開閉・名前・枠) と内側 (`.menu-body`: 項目の並び) の
- * 2 枚で、持ち主が項目を入れるのは内側 (`body`)。閉じるのは即時で、開く途中なら逆に戻す。
+ * 2 枚で、持ち主が項目を入れるのは内側 (`body`)。
+ * 開く動きは項目数によらず 200ms (`MENU_DURATION`、#499) で、閉じるときも同じ動きを 200ms で
+ * 逆に再生する。
  */
 
 import "../../styles/menu.css";
 
+import { MENU_DURATION } from "../../lib/ui/appear-schedule";
 import { Appearance, visibleElements } from "./appear";
 import { drawFrame } from "./frame";
 import { ICONS, type IconName } from "./toolbar-button";
@@ -80,6 +83,10 @@ export class DropdownMenu {
         visibleElements(
           body.querySelectorAll(".menu-item, .menu-note, .menu-separator")
         ),
+      // 項目数によらず 200ms で出揃う (#499)。等倍では項目が多いと出揃うまで待たされる。
+      duration: MENU_DURATION,
+      // 閉じるときも同じ 200ms で逆に再生する (#499)。
+      animateClose: true,
     });
 
     toggle.setAttribute("aria-controls", this.#panel.id);
@@ -164,7 +171,7 @@ export class DropdownMenu {
    * 開閉の状態を DOM へ映す。
    *
    * 開閉の状態 (`aria-expanded`・押されたままの見た目) はすぐ切り替える。パネルを隠すのは
-   * `Appearance` が決める — 開き切っていれば即時、開く途中なら逆に戻し切ってから。
+   * `Appearance` が決める — 開く動きを 200ms で逆に再生し切ってから (開く途中ならそこから)。
    */
   #apply(): void {
     if (this.#open) {

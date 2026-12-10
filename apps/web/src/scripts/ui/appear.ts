@@ -6,6 +6,8 @@
  *
  * - **閉じる・取り消す側は待たせない**。開き切っていれば閉じるのは即時。開いている途中で
  *   閉じたら、同じ動きを 4 倍の速さで逆に戻してから隠す
+ * - ただし `animateClose` を渡した箱 (メニュー、#499) は、開き切っていても同じ動きを
+ *   等速で逆に再生してから隠す。開く動きが短い (200ms) ので、閉じる側も同じ長さでそろえる
  * - **連打で積まない**。動きは常に 1 組だけで、逆に戻している途中で開き直したら、
  *   その同じ組を前向きに戻す (作り直さない)
  * - 動きが終わったら止めて (`cancel`) CSS の状態へ返す。開いたままの箱に動きを残さない
@@ -31,12 +33,21 @@ export interface AppearanceOptions {
   readonly items: () => readonly Element[];
   /** 時刻表に掛ける倍率 (既定 1)。ダイアログは `DIALOG_RATE` で半分の長さにする。 */
   readonly rate?: number;
+  /** 全体の長さ (ms)。渡すと `rate` の代わりに、項目数によらずこの長さで出揃う。メニューは `MENU_DURATION`。 */
+  readonly duration?: number;
+  /**
+   * 開き切っていても、閉じるとき動きを等速で逆に再生する (既定 false = 即時に隠す)。
+   * 開く途中で閉じたときも 4 倍速ではなく等速で戻す。開く動きが短い箱 (メニュー) だけに使う。
+   */
+  readonly animateClose?: boolean;
 }
 
 export class Appearance {
   readonly #frame: FrameParts;
   readonly #items: () => readonly Element[];
   readonly #rate: number;
+  readonly #duration: number | undefined;
+  readonly #animateClose: boolean;
   #animations: Animation[] = [];
   /** 逆に戻している途中なら、戻り切ったときに呼ぶ後始末。 */
   #onClosed: (() => void) | null = null;
@@ -47,6 +58,8 @@ export class Appearance {
     this.#frame = options.frame;
     this.#items = options.items;
     this.#rate = options.rate ?? 1;
+    this.#duration = options.duration;
+    this.#animateClose = options.animateClose ?? false;
   }
 
   /** 動いている途中か (閉じる途中を含む)。 */
@@ -82,6 +95,7 @@ export class Appearance {
    * 隠れる。`hide` は箱を実際に隠す処理 (`hidden = true` など)。
    *
    * 開き切っていれば (動きが無ければ) すぐ呼ぶ。開く途中なら逆に戻し切ってから呼ぶ。
+   * `animateClose` の箱は、開き切っていても動きを終わりから逆に再生し切ってから呼ぶ。
    */
   close(hide: () => void): void {
     if (this.#onClosed !== null) {
@@ -89,15 +103,30 @@ export class Appearance {
       this.#onClosed = hide;
       return;
     }
+    if (prefersReducedMotion()) {
+      this.stop();
+      hide();
+      return;
+    }
+    if (this.#animations.length === 0 && this.#animateClose) {
+      // 開き切っている。動きを作り直し、終わりの状態から逆に再生する。
+      this.#animations = this.#build();
+      for (const animation of this.#animations) {
+        animation.pause();
+        animation.currentTime =
+          animation.effect?.getComputedTiming().endTime ?? 0;
+      }
+    }
     const elapsed = this.#elapsed();
-    if (prefersReducedMotion() || elapsed === null || elapsed <= 0) {
+    if (elapsed === null || elapsed <= 0) {
       this.stop();
       hide();
       return;
     }
     this.#onClosed = hide;
+    const rate = this.#animateClose ? -1 : -REVERSE_RATE;
     for (const animation of this.#animations) {
-      animation.updatePlaybackRate(-REVERSE_RATE);
+      animation.updatePlaybackRate(rate);
       animation.play();
     }
     this.#settle();
@@ -137,7 +166,10 @@ export class Appearance {
 
   #build(): Animation[] {
     const items = this.#items();
-    const steps = appearSchedule(items.length, { rate: this.#rate });
+    const steps = appearSchedule(items.length, {
+      rate: this.#rate,
+      duration: this.#duration,
+    });
     const animations: Animation[] = [];
     // 動きの長さをそろえる (`endDelay`)。逆に戻すとき全部が同時に 0 へ着き、
     // 組の時刻を 1 つ目の動きから読める。
