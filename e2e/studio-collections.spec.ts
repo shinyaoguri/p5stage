@@ -111,8 +111,14 @@ test.describe("コレクション", () => {
     await order.getByRole("button", { name: "「第 1 回」を上へ" }).click();
     await expect(save).toBeDisabled();
     await order.getByRole("button", { name: "「第 1 回」を下へ" }).click();
+    // 保存できると設定ページが自分で描き直す。その完了まで待ってから移る (#464)。
+    const reloaded = page.waitForEvent("load");
     await save.click();
-    await expect(save).toBeDisabled();
+    await reloaded;
+    await expect(order.locator("[data-order-item]")).toHaveText([
+      /第 2 回/,
+      /第 1 回/,
+    ]);
     await page.goto(`/studios/${id}`);
     await expect(titles).toHaveText(["第 2 回", "第 1 回"]);
 

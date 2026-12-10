@@ -18,6 +18,7 @@ import {
   addOwn,
   callApi,
   collection,
+  collectionMenu,
   createStudioAsHost,
   entry,
   formsReady,
@@ -109,9 +110,7 @@ test.describe("主催だけのコレクション", () => {
       for (const title of ["A の答案", "A の公開作品", "B の答案"]) {
         await expect(entry(page, "試験", title)).toBeVisible();
       }
-      await collection(page, "試験")
-        .getByRole("button", { name: "メンバーに見せる" })
-        .click();
+      await collectionMenu(collection(page, "試験"), "メンバーに見せる");
       const revealMessage = await answerConfirm(page, "見せる");
       await expect(
         collection(page, "試験").locator("[data-hosts-only-mark]")

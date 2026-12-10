@@ -377,10 +377,12 @@ export class StudioEntryDialog {
     }
     // 貼った URL の作品が置かれているかはページの側では分からない。出す (置く) と言い、
     // 置き直しかどうかは API に任せる (同じ種類なら版と時刻を上書きする)。
+    // 今の版を出している作品も出し直せる (エディタと違い、保存で版は進まない)。出し直すと
+    // 時刻と、そのときのスタジオの見える範囲で記録し直す (ADR 0043 の決定 6)。
     const action =
       chosen === null
         ? "submit"
-        : submitAction(target.states[chosen.id] ?? "none", false);
+        : submitAction(target.states[chosen.id] ?? "none", true);
     this.#proceed.textContent = submitActionLabel(this.#options.kind, action);
     this.#proceed.disabled = action === null;
   }

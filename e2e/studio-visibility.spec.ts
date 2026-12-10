@@ -176,7 +176,10 @@ test.describe("見える範囲を広げる", () => {
       await chooseSketch(reopened, hidden.id);
       // 出せると描き直す (`location.reload()`)。描き直しを待ってから外を見る。
       const reloaded = member.waitForEvent("load");
-      await reopened.getByRole("button", { name: "出す", exact: true }).click();
+      // 今の版を出しているので「出し直す」になる。
+      await reopened
+        .getByRole("button", { name: "出し直す", exact: true })
+        .click();
       await reloaded;
       await outsider.reload();
       await expect(entry(outsider, "展示", hidden.title)).toBeVisible();
