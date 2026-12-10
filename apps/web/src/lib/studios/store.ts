@@ -14,6 +14,7 @@
 
 import {
   getSketch,
+  LIVE_SKETCH_CONDITION,
   SKETCH_COLUMNS,
   type SketchWithOwnerRow,
   toSketchWithOwner,
@@ -1329,6 +1330,41 @@ export interface StudioPageCollection {
    * 限定公開の雛形を所属の外へ出さないため (`canStartFromTemplate` と同じ考え)。
    */
   readonly template: StudioPageTemplate | null;
+}
+
+/**
+ * スタジオの所属者 (主催・メンバー) のライブ中の公開作品を、ライブの新しい順に (#534 / ADR 0090)。
+ *
+ * スタジオのページの「いま書いています」の元。条件はトップの棚 (`listLiveSketches`) と
+ * 同じ断片 (`LIVE_SKETCH_CONDITION`) に、所属の行との結びを足すだけ。限定公開の作品は
+ * そもそもライブにならない (ADR 0037 決定 5)。
+ *
+ * **スタジオに関わる作品 (出した作品・雛形からの派生) に絞るのは呼ぶ側** (`studios/live.ts`)。
+ * 見ている人に見えるコレクション (準備中・主催だけ) で絞る判断はページが済ませているので、
+ * それを使い回す。ここで絞ると見える範囲の規則を SQL にもう一度書くことになる。
+ *
+ * 読むのは部分インデックス `sketches_live` (ライブ中の行だけ) から始めるので、作品が
+ * 何件あっても数件しか読まない。
+ */
+export async function listMemberLiveSketches(
+  db: D1Database,
+  studioId: string,
+  limit: number
+): Promise<SketchWithOwner[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${SKETCH_COLUMNS},
+              u.login AS owner_login, u.avatar_url AS owner_avatar_url
+         FROM sketches s
+         JOIN users u ON u.id = s.owner_id
+         JOIN studio_members m ON m.studio_id = ? AND m.user_id = s.owner_id
+        WHERE ${LIVE_SKETCH_CONDITION}
+        ORDER BY s.live_since DESC, s.id
+        LIMIT ?`
+    )
+    .bind(studioId, limit)
+    .all<SketchWithOwnerRow>();
+  return results.map(toSketchWithOwner);
 }
 
 /** スタジオページ (`/studios/[id]`) に要るものを一括で。 */

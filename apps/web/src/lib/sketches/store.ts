@@ -553,9 +553,9 @@ export async function listUnlistedSketchesByOwner(
 
 /**
  * ライブ中の公開作品の条件 (別名 `s` の `sketches` に対して)。`listLiveSketches` と
- * `listLiveSketchIds` が共有する。
+ * `listLiveSketchIds`、スタジオの所属者のライブ (`studios/store.ts` — #534) が共有する。
  */
-const LIVE_SKETCH_CONDITION = `s.live_since IS NOT NULL
+export const LIVE_SKETCH_CONDITION = `s.live_since IS NOT NULL
           AND ${LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX}`;
 
 /**

@@ -42,6 +42,7 @@ import {
   memberNamesVisible,
   isCodeHidden,
 } from "../../../lib/studios/access";
+import { loadStudioLive } from "../../../lib/studios/live";
 import { splitRoster } from "../../../lib/studios/roster";
 import { GIST_CLONE_JOIN_NOTICE } from "../../../lib/studios/gist-clone";
 import { isStudioId } from "../../../lib/studios/id";
@@ -180,6 +181,18 @@ const collections = page.collections.map((entry) => ({
       : card;
   }),
 }));
+/**
+ * 「いま書いています」(#534 / ADR 0090)。所属者がいまライブで書いている作品のうち、見える
+ * コレクションに出された作品と、その雛形から派生した作品。所属者にだけ出し、0 件なら
+ * 欄ごと出さない (null)。このページは `private, no-store` なので描くたびに新しい。
+ */
+const liveCards = await loadStudioLive(
+  env.DB,
+  studio.id,
+  role,
+  page.collections,
+  thumbnailOrigin
+);
 const hosts = page.members.filter((member) => member.role === "host");
 const members = page.members.filter((member) => member.role === "member");
 const inviteUrl =
@@ -390,6 +403,20 @@ const memberGroups = [
             {GIST_CLONE_JOIN_NOTICE}
           </p>
         )}
+      </section>
+    )}
+
+    {/* 所属者のうち、いまライブで書いている人の作品 (#534)。トップの「いま作っています」と
+        同じ見せ方 (見出しの琥珀の点・棚の並び)。終わったライブの印は live-marks.ts が外す */}
+    {liveCards !== null && (
+      <section
+        class="studio-live"
+        id="studio-live"
+        aria-labelledby="studio-live-heading"
+        data-studio-live
+      >
+        <h2 id="studio-live-heading">いま書いています</h2>
+        <SketchGrid cards={liveCards} shelf />
       </section>
     )}
 
@@ -1075,6 +1102,25 @@ const memberGroups = [
   }
 
   /* 広い画面では、コレクションを本文に、所属者を右の細い欄に置く。 */
+  /* 「いま書いています」(#534)。見出しの点はトップの「いま作っています」と同じ琥珀。 */
+  .studio-live {
+    margin-bottom: 2rem;
+  }
+
+  .studio-live h2 {
+    display: flex;
+    gap: 0.625rem;
+    align-items: center;
+  }
+
+  .studio-live h2::before {
+    flex: none;
+    width: 0.625rem;
+    height: 0.625rem;
+    background: var(--live);
+    content: "";
+  }
+
   .studio-body {
     display: grid;
     gap: 2rem;
