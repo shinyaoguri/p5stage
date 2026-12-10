@@ -132,7 +132,7 @@ const sides = [
               <LocalTime value={side.content.createdAt} />
             )}
             {side.revision === entry.addedRevision && (
-              <span class="mark">出した版</span>
+              <span class="chip chip-now chip-small">出した版</span>
             )}
           </dd>
         </div>
@@ -214,16 +214,6 @@ const sides = [
 
   .sides a:hover {
     color: var(--accent);
-  }
-
-  .mark {
-    display: inline-block;
-    padding: 0 0.375rem;
-    border: 1px solid currentcolor;
-    border-radius: 0;
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1.5;
   }
 
   .unavailable {

@@ -93,7 +93,9 @@ const submitted = lineage.entries.filter((entry) => entry.submitted).length;
               </a>
             </>
           )}
-          {template.frozen && <span class="mark">凍結</span>}
+          {template.frozen && (
+            <span class="chip chip-scope chip-small">凍結</span>
+          )}
         </p>
         {tree.length === 0 ? (
           <p class="empty">まだ誰も派生させていません。</p>
@@ -181,16 +183,5 @@ const submitted = lineage.entries.filter((entry) => entry.submitted).length;
   .root-title:hover,
   .root-owner:hover {
     color: var(--accent);
-  }
-
-  .mark {
-    display: inline-block;
-    padding: 0 0.375rem;
-    border: 1px solid currentcolor;
-    border-radius: 0;
-    color: var(--muted);
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1.5;
   }
 </style>

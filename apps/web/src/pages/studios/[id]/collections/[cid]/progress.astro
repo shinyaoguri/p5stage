@@ -175,7 +175,9 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
                   <span>
                     出した日時 <LocalTime value={entry.addedAt} />
                   </span>
-                  {late && <span class="mark mark-late">締切後</span>}
+                  {late && (
+                    <span class="chip chip-scope chip-small">締切後</span>
+                  )}
                   <span>
                     出した版{" "}
                     <a
@@ -237,13 +239,19 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
                             </a>
                             <LocalTime value={revision.createdAt} />
                             {revision.submitted && (
-                              <span class="mark mark-submitted">出した版</span>
+                              <span class="chip chip-now chip-small">
+                                出した版
+                              </span>
                             )}
                             {revision.afterSubmit && (
-                              <span class="mark">出した後の保存</span>
+                              <span class="chip chip-small">
+                                出した後の保存
+                              </span>
                             )}
                             {revision.afterDeadline && (
-                              <span class="mark mark-late">締切後</span>
+                              <span class="chip chip-scope chip-small">
+                                締切後
+                              </span>
                             )}
                             {revision.previous !== null && (
                               <a
@@ -391,26 +399,6 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
     flex: 1;
     border-top: 2px dashed currentcolor;
     content: "";
-  }
-
-  /* 印。色だけに頼らず文字で言う。 */
-  .mark {
-    display: inline-block;
-    padding: 0 0.375rem;
-    border: 1px solid currentcolor;
-    border-radius: 0;
-    color: var(--muted);
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1.5;
-  }
-
-  .mark-submitted {
-    color: inherit;
-  }
-
-  .mark-late {
-    color: var(--accent);
   }
 
   /* 名乗っていない人 (ADR 0082 の決定 1)。主催が声を掛けられるよう見分けて出す。 */
