@@ -151,7 +151,11 @@ test.describe("作品ページの札の出し入れ (#505)", () => {
     await page.waitForTimeout(LONGER_THAN_IDLE_MS);
     await expect(sketchPage(page)).toHaveAttribute("data-cards", "shown");
     await page.mouse.up();
-    await page.mouse.move(center.x, center.y);
+    // 作品の上へ戻るときは、前に止めた所と違う位置へ。作品は同じ画面上の位置への
+    // 動きを数えない (`activityBridgeScript`)。本体は実行 iframe へ移ったポインタの
+    // 境界のイベントを受け取れない (`Origin-Agent-Cluster` — #527) ので、作品の上へ
+    // 来たことは作品からの知らせ (`activity`) でしか分からない。
+    await page.mouse.move(center.x + 12, center.y + 12);
     await waitHidden(page);
   });
 
