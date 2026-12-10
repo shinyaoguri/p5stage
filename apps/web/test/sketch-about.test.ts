@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   describeParent,
+  readAboutParent,
   sketchFacts,
   UNLISTED_NOTE,
   visibilityLabel,
@@ -128,5 +129,29 @@ describe("describeParent", () => {
     expect(byKey({ ...BASE, parent }).get("parent")).toMatchObject({
       text: "派生元の作品は削除されました",
     });
+  });
+});
+
+describe("readAboutParent (エディタが API の応答を読む)", () => {
+  it("3 つの形を読み戻す", () => {
+    const parent = {
+      kind: "public",
+      id: "PARENT0000000001",
+      title: "跳ねる玉",
+      ownerLogin: "bob",
+    } as const;
+    expect(readAboutParent(parent)).toEqual(parent);
+    expect(readAboutParent({ kind: "unlisted" })).toEqual({ kind: "unlisted" });
+    expect(readAboutParent({ kind: "deleted" })).toEqual({ kind: "deleted" });
+  });
+
+  it("形が違えば派生元を出さない (null)", () => {
+    expect(readAboutParent(null)).toBeNull();
+    expect(readAboutParent(undefined)).toBeNull();
+    // 公開の親は id・題・作者が揃って初めてリンクにできる。1 つ欠けても出さない。
+    expect(
+      readAboutParent({ kind: "public", id: "X", title: "跳ねる玉" })
+    ).toBeNull();
+    expect(readAboutParent({ kind: "secret" })).toBeNull();
   });
 });

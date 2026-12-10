@@ -238,7 +238,7 @@ test.describe("スケッチのメニュー", () => {
     await expect(menu.locator("#new")).toBeVisible();
     await expect(menu.locator("#adopt")).toBeVisible();
     // この作品に何かを足す操作も、保存前から押せる。
-    await expect(menu.locator("#sketch-info")).toBeVisible();
+    await expect(menu.locator("#sketch-info-open")).toBeVisible();
     await expect(menu.locator("#assets-toggle")).toBeVisible();
     // 置き場 (作品ページ・Gist) はまだ無いので出ない。
     await expect(menu.locator("#page-link")).toBeHidden();
@@ -297,9 +297,9 @@ test.describe("スケッチのメニュー", () => {
     await openEditor(page);
     await openWorkMenu(page);
 
-    await page.locator("#sketch-info").click();
+    await page.locator("#sketch-info-open").click();
 
-    await expect(page.locator("#sketch-info-dialog")).toBeVisible();
+    await expect(page.locator("#sketch-info")).toBeVisible();
     await expect(page.locator("#work-menu")).toBeHidden();
   });
 

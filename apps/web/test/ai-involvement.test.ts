@@ -31,7 +31,7 @@ import {
 import { parseSketchPatch, SketchInputError } from "../src/lib/sketches/sketch";
 import { getSketch, updateSketch } from "../src/lib/sketches/store";
 import { saveSketchInfo } from "../src/scripts/sketch/save-sketch-info";
-import type { SketchInfo } from "../src/scripts/sketch/sketch-info-panel";
+import type { SketchInfo } from "../src/scripts/sketch/sketch-info";
 
 describe("isAiInvolvement", () => {
   it("4 段階だけを受け付ける", () => {

@@ -707,11 +707,11 @@ export async function openAssets(page: Page): Promise<void> {
   await expect(assetsDrawer(page)).toBeVisible();
 }
 
-/** 作品の情報 (説明とタグ) のダイアログを開く (開くボタンは作品メニューの中)。 */
+/** 作品について (説明・タグ・ライセンスなど) のドロワーを開く (開くボタンは作品メニューの中 — ADR 0083)。 */
 export async function openSketchInfo(page: Page): Promise<void> {
   await openWorkMenu(page);
-  await page.locator("#sketch-info").click();
-  await expect(page.locator("#sketch-info-dialog")).toBeVisible();
+  await page.locator("#sketch-info-open").click();
+  await expect(page.locator("#sketch-info")).toBeVisible();
 }
 
 /**

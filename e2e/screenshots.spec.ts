@@ -117,7 +117,7 @@ const SHOTS = [
   },
   {
     file: "09-sketch-info.png",
-    caption: "作品の情報 (説明・タグ・ライセンス #289)",
+    caption: "作品について (エディタ — 説明・タグ・ライセンス #289 / ADR 0083)",
   },
   {
     file: "10-interact.png",
@@ -336,7 +336,7 @@ const SHOTS = [
   {
     file: "37-sketch-info-license-locked.png",
     caption:
-      "作品の情報 — CC BY-SA の作品からの派生はライセンスが固定 (理由を添える #289)",
+      "作品について (エディタ) — CC BY-SA の作品からの派生はライセンスが固定 (理由を添える #289)",
   },
   {
     file: "38-sketch-license-badge.png",
@@ -355,12 +355,12 @@ const SHOTS = [
   {
     file: "41-license-prompt.png",
     caption:
-      "エディタ — 未指定の自分の作品を開いたときの促し (押すと作品の情報が開く #289)",
+      "エディタ — 未指定の自分の作品を開いたときの促し (押すと作品についてが開く #289)",
   },
   {
     file: "42-sketch-info-author-license.png",
     caption:
-      "作品の情報 — Gist に作者自身のライセンスのファイルがある未指定の作品 (促さず、選ぶと置き換わることを言う #289)",
+      "作品について (エディタ) — Gist に作者自身のライセンスのファイルがある未指定の作品 (促さず、選ぶと置き換わることを言う #289)",
   },
   {
     file: "43-sketch-menu.png",

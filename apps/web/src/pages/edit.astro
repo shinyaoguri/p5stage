@@ -3,6 +3,7 @@ import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
 import LogoMark from "../components/LogoMark.astro";
+import SketchAboutDrawer from "../components/SketchAboutDrawer.astro";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { configuredAssetsOrigin } from "../lib/assets/delivery-origin";
 import { presenceTiming } from "../lib/live/presence";
@@ -144,8 +145,9 @@ const presencePingMs = presenceTiming(
       {/* 入力を尋ねるパネル (ダイアログ・ドロワー) の置き場。開く導線はメニューの中に
             あるので、操作列には並ばない (#87 の段階 2-3)。 */}
       <div id="adopt-controls" />
-      {/* 作品の主題 (Phase 5)。保存した作品にだけ付けられる。 */}
-      <div id="sketch-info-controls" />
+      {/* 作品について (ADR 0083)。作品ページと同じ部品で、ここでは作者が直せる。中身は
+            scripts/sketch/sketch-about-drawer.ts が埋める。開くのは作品メニューから。 */}
+      <SketchAboutDrawer edit />
       {/* 作品が使うアセット (Phase 3-4)。パネルそのものは body の直下に置かれる。 */}
       <div id="assets" />
     </div>
@@ -245,10 +247,11 @@ const presencePingMs = presenceTiming(
   import { SavePanel } from "../scripts/sketch/save-panel";
   import { saveSketchInfo } from "../scripts/sketch/save-sketch-info";
   import { SketchSaver } from "../scripts/sketch/sketch-saver";
+  import { EMPTY_SKETCH_INFO } from "../scripts/sketch/sketch-info";
   import {
-    EMPTY_SKETCH_INFO,
-    SketchInfoPanel,
-  } from "../scripts/sketch/sketch-info-panel";
+    SketchAboutDrawer as SketchAboutPanel,
+    type SketchAboutSource,
+  } from "../scripts/sketch/sketch-about-drawer";
   import { WorkMenu } from "../scripts/sketch/work-menu";
   import { StudioSubmitDialog } from "../scripts/studios/submit-dialog";
   import { MotionUploader } from "../scripts/sketch/motion-uploader";
@@ -293,7 +296,7 @@ const presencePingMs = presenceTiming(
   const reactionFeedHost = document.getElementById("reaction-feed-host");
   const saveHost = document.getElementById("save-controls");
   const adoptHost = document.getElementById("adopt-controls");
-  const infoHost = document.getElementById("sketch-info-controls");
+  const infoHost = document.getElementById("sketch-info");
   const assetsHost = document.getElementById("assets");
   const projectBarHost = document.getElementById("project-bar");
   const frozenHost = document.getElementById("frozen-host");
@@ -604,6 +607,7 @@ const presencePingMs = presenceTiming(
       onRun: run,
       onStop: stop,
       onRename: (name) => {
+        infoPanel.setTitle(name);
         // 保存前の名前は下書きにしか置き場が無い。保存済みなら正本へも書き戻す。
         saveDraft();
         // 凍結した作品の名前は変えない (ADR 0026)。手元の名前は、持ち出すときの
@@ -760,13 +764,14 @@ const presencePingMs = presenceTiming(
     };
 
     /**
-     * 作品の情報 (説明とタグ — Phase 5 / #85)。説明は作品ページと検索に、付けた
-     * タグは `/tags/<tag>` に効く。名前は画面上部の入力欄が持つので、ここには無い。
+     * 作品について (#541 / ADR 0083)。作品ページと同じドロワーで、行の並び・表記も同じ。
+     * 説明・タグ・ライセンス・AI の関与・公開範囲をここで直す。名前は画面上部の入力欄が
+     * 持ち、ここはその値を見せるだけ。
      *
-     * 送り先は D1 だけで、Gist には持たせない (発見のための情報は p5stage のもの —
-     * ADR 0002)。書き先は器なので、**保存するまでは書けない**。
+     * 説明とタグの送り先は D1 だけで、Gist には持たせない (発見のための情報は p5stage の
+     * もの — ADR 0002)。書き先は器なので、**保存するまでは書けない**。
      */
-    const infoPanel = new SketchInfoPanel(infoHost, {
+    const infoPanel = new SketchAboutPanel(infoHost, {
       onSave: async (info, previous) => {
         const current = saver.state.sketchId;
         if (current === null) return "作品の情報は保存した作品に書けます";
@@ -784,7 +789,37 @@ const presencePingMs = presenceTiming(
       onSaveLicense: (license) => applyLicenseChange(license),
       // 保存前の作品は、保存したときに設定の既定を受け取る。開いた時点の値を引く。
       getDefaultLicense: () => settings.defaultLicense,
+      getDefaultVisibility: () => settings.defaultVisibility,
+      // 確認から送信までは作品メニューの項目と同じ (下の `changeVisibility`)。
+      onChangeVisibility: () => void changeVisibility(),
+      onDelete: () => void deleteCurrentSketch(),
     });
+    infoPanel.setTitle(initialName);
+    /** 保存前の作品 (作者・更新・派生元はまだ無い)。 */
+    const NO_SOURCE: SketchAboutSource = {
+      ownerLogin: null,
+      updatedAt: null,
+      parent: null,
+    };
+    infoPanel.setSource(
+      opened === null
+        ? NO_SOURCE
+        : {
+            ownerLogin: opened.ownerLogin,
+            updatedAt: opened.updatedAt,
+            parent: opened.parent,
+          }
+    );
+    /**
+     * いまログインしている人の login (アカウントメニューが引く)。保存で器ができたとき、
+     * 「作品について」の作者の行に出す (作れるのは本人だけ)。
+     */
+    let viewerLogin: string | null = null;
+    accountPanel?.onViewerChange((login) => {
+      viewerLogin = login;
+    });
+    /** 最後に保存が着地した版。進んだら「作品について」の更新の行を進める。 */
+    let touchedRevision: string | null = opened?.revision ?? null;
     infoPanel.setInfo(
       opened === null
         ? EMPTY_SKETCH_INFO
@@ -842,6 +877,11 @@ const presencePingMs = presenceTiming(
         // 説明とタグの書き先は器 (D1 の作品) で、Gist の有無とは別。器ができた
         // 時点で書ける。
         infoPanel.setSaved(state.sketchId !== null);
+        // 作品の置き場 (作品メニューの「作品ページを開く」「Gist を開く」と同じ値)。
+        infoPanel.setLinks({
+          sketchId: state.sketchId,
+          gistUrl: state.gist?.url ?? null,
+        });
         // 公開範囲も器のもの。器ができた時点で変えられる (#165)。
         visibilityItem.hidden = state.sketchId === null;
         // 消せるのも器ができてから (#387)。未保存の内容は「新しいスケッチ」で捨てる。
@@ -852,6 +892,11 @@ const presencePingMs = presenceTiming(
         if (state.sketchId !== null && state.status === "saved") {
           // 下書きはこれから書く変更の版を、保存できた版へ進める (#168)。
           if (state.gist !== null) draftBase = state.gist.revision;
+          // 中身を保存できた = 作品が更新された (作品ページの「更新」と同じ時刻の意味)。
+          if (state.gist !== null && state.gist.revision !== touchedRevision) {
+            touchedRevision = state.gist.revision;
+            infoPanel.touch(Date.now());
+          }
           // 下書きは**保存できていない変更**だけを表す (#168)。保存が通ったら消す。
           // リクエスト中に書き替えた分があれば、それはまだ送れていないので残す。
           if (!saver.hasUnsentChanges) void discardDraft(state.sketchId);
@@ -912,6 +957,12 @@ const presencePingMs = presenceTiming(
       },
       onCreated: (id, created) => {
         showSketchIdInUrl(id);
+        // 新しくできた作品。作者は本人で、派生ではない (派生は作品ページから作る)。
+        infoPanel.setSource({
+          ownerLogin: viewerLogin,
+          updatedAt: Date.now(),
+          parent: null,
+        });
         // 新規の 1 枚は、この作品の下書きへ移る (#168)。リクエスト中に書き替えた分が
         // あっても、移した先に残る (送れたら上の `saved` で消える)。
         void draftSaver.discard(null);
@@ -1059,10 +1110,12 @@ const presencePingMs = presenceTiming(
       clearSketchIdInUrl();
       // 説明とタグは前の作品のもの。新しい作品には引き継がない (「新しいスケッチ」と同じ)。
       infoPanel.setInfo(EMPTY_SKETCH_INFO);
+      infoPanel.setSource(NO_SOURCE);
       // ライセンスも引き継がない。系譜が切れるので派生の縛りも外れ、設定の既定で
       // 作り直す (ADR 0044 の実装時の注記)。保存が着地したら `onCreated` が置き直す。
       setLicenseState(null);
       projectBar.setName(title);
+      infoPanel.setTitle(title);
       // 下書きの持ち主を新しい作品 (まだ ID が無い) に付け替える。付け替えないと、
       // 開き直したときに凍結した作品の下書きとして扱われる。
       saveDraft();
@@ -1092,6 +1145,7 @@ const presencePingMs = presenceTiming(
       onClick: () => void changeVisibility(),
     });
     visibilityItem.hidden = true;
+    infoPanel.setVisibility(publicity.visibility);
     // 開いている作品を消すメニュー項目 (#387 / ADR 0060)。凍結しているかを問わない。
     const deleteItem = makeMenuItem({
       id: "delete-sketch",
@@ -1102,6 +1156,7 @@ const presencePingMs = presenceTiming(
     deleteItem.hidden = true;
     const setPublicity = (next: Publicity) => {
       publicity = next;
+      infoPanel.setVisibility(next.visibility);
       setMenuItemLabel(visibilityItem, visibilityMenuLabel(next.visibility));
       // 公開にしたらライブが始まり、限定公開にしたら終わる (ADR 0037)。
       syncPresence();
@@ -1252,6 +1307,12 @@ const presencePingMs = presenceTiming(
         // 取り込みでできるのは新しい作品なので、前の作品の説明とタグを引きずらせない。
         // (Gist の description は名前の方に入る。作品の説明は空で始まる。)
         infoPanel.setInfo(EMPTY_SKETCH_INFO);
+        // 取り込みでできた新しい作品。作者は本人で、派生ではない。
+        infoPanel.setSource({
+          ownerLogin: viewerLogin,
+          updatedAt: Date.now(),
+          parent: null,
+        });
         // 変えられる先は応答に従う (既に取り込んだ派生の作品が返ることがある)。作者自身の
         // ライセンスを持つ Gist は未指定で取り込まれる (#289)。
         setLicenseState({
@@ -1263,6 +1324,7 @@ const presencePingMs = presenceTiming(
         // 同じ作品が別の名前で並ぶ。読めなかったときだけ新しく振る。
         const adoptedName = adopted.title ?? generateProjectName();
         projectBar.setName(adoptedName);
+        infoPanel.setTitle(adoptedName);
         titleSaver.markSent(adopted.sketchId, adoptedName);
         showSketchIdInUrl(adopted.sketchId);
         showToast("Gist から取り込みました", "success");
@@ -1299,7 +1361,7 @@ const presencePingMs = presenceTiming(
         showToast(LICENSE_PROMPT, "info", {
           label: LICENSE_PROMPT_ACTION,
           id: "license-prompt-action",
-          onClick: () => infoPanel.open(),
+          onClick: () => infoPanel.open("license"),
         });
       }
     } else {
@@ -1507,7 +1569,9 @@ const presencePingMs = presenceTiming(
       draftBase = null;
       // 別の作品として始めるので名前も新しく振る (前の名前が残ると、
       // 中身だけ入れ替わった同名の作品になる)。
-      projectBar.setName(generateProjectName());
+      const freshName = generateProjectName();
+      projectBar.setName(freshName);
+      infoPanel.setTitle(freshName);
       // 開いていた作品から切り離す。ここを忘れると、新しく書き始めた内容が
       // 前の作品の Gist を上書きする。
       saver.detach();
@@ -1520,6 +1584,7 @@ const presencePingMs = presenceTiming(
       });
       // 説明とタグも前の作品のもの。次に保存してできる作品には引き継がない。
       infoPanel.setInfo(EMPTY_SKETCH_INFO);
+      infoPanel.setSource(NO_SOURCE);
       // ライセンスも同じ。次に保存したときに設定の既定で作られる。
       setLicenseState(null);
       clearSketchIdInUrl();

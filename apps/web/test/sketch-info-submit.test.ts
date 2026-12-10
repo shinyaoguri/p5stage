@@ -18,7 +18,7 @@ import { saveSketchInfo } from "../src/scripts/sketch/save-sketch-info";
 import {
   submitSketchInfo,
   type SketchInfo,
-} from "../src/scripts/sketch/sketch-info-panel";
+} from "../src/scripts/sketch/sketch-info";
 
 const SKETCH_ID = "SKETCH0000000000";
 const INFO: SketchInfo = {
