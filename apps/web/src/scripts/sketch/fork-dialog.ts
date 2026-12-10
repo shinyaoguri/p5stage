@@ -254,6 +254,7 @@ export class ForkDialog {
     licenseLabel.className = "app-field app-field-separated";
     licenseLabel.textContent = "派生のライセンス";
     this.#license.id = "fork-license-select";
+    this.#license.className = "field";
     this.#license.addEventListener("change", () => {
       this.#licenseHint.textContent = this.#hintFor(
         this.#chosenLicense() ?? null

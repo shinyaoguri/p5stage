@@ -23,6 +23,37 @@ test.describe("Gist の取り込み", () => {
     await expect(page.locator("#adopt-dialog")).toBeHidden();
   });
 
+  // ダイアログの入力欄は、ページ側の入力欄と同じ共通の部品 (`.field` — #423)。
+  // ダイアログだけに写した枠の定義が残っていると、枠の太さ・色・高さがずれる。
+  test("入力欄はページ側の入力欄 (.field) と同じ枠と高さ", async ({ page }) => {
+    await openEditor(page);
+    await openAdopt(page);
+
+    const input = page.locator("#adopt-ref");
+    await expect(input).toHaveClass(/(^|\s)field(\s|$)/);
+    const same = await input.evaluate((element) => {
+      // 同じページにダイアログの外の `.field` を置いて見比べる。
+      const probe = document.createElement("input");
+      probe.className = "field";
+      document.body.appendChild(probe);
+      const a = getComputedStyle(element);
+      const b = getComputedStyle(probe);
+      const keys = [
+        "border-top-width",
+        "border-top-color",
+        "border-top-left-radius",
+        "min-height",
+        "background-color",
+      ];
+      const diff = keys.filter(
+        (key) => a.getPropertyValue(key) !== b.getPropertyValue(key)
+      );
+      probe.remove();
+      return diff;
+    });
+    expect(same).toEqual([]);
+  });
+
   test("空のまま取り込もうとするとその場で断る", async ({ page }) => {
     await openEditor(page);
     await openAdopt(page);
