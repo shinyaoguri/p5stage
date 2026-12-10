@@ -312,6 +312,10 @@ test.describe("作品を出すことと締切", () => {
       await expect(
         resubmit.locator(`label:has(input[value='${sketchId}'])`)
       ).toContainText("出した版より新しい保存があります");
+      // 作品は値で選ぶ。メンバーは他の spec と共有のアカウントで、並行して走る spec が
+      // 保存した作品もこの一覧に並ぶ。最初から選ばれている作品 (まだ出していない最初の
+      // 作品) がこの作品とは限らない (#609)。
+      await chooseSketch(resubmit, sketchId);
       await expect(resubmit.locator("#studio-entry-confirm")).toHaveText(
         "出し直す"
       );
