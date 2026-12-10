@@ -21,6 +21,7 @@ import {
   addCollection,
   addOwn,
   collection,
+  collectionMenu,
   createStudioAsHost,
   formsReady,
   inviteUrl,
@@ -79,7 +80,7 @@ test.describe("進み具合と差分", () => {
       // 主催の進み具合。
       await page.goto(`/studios/${id}`);
       await formsReady(page);
-      await collection(page, "課題").locator("[data-progress-link]").click();
+      await collectionMenu(collection(page, "課題"), "進み具合");
       await expect(page).toHaveURL(progressPath);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(
         "課題 の進み具合"

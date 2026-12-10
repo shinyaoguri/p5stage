@@ -25,6 +25,7 @@ import {
   inviteUrl,
   joinAsMember,
   memberContext,
+  chooseSketch,
   openEntryPanel,
   saveMemberSketch,
 } from "./studio-helpers";
@@ -66,7 +67,7 @@ test.describe("主催だけのコレクション", () => {
         "public"
       );
       const panel = await openEntryPanel(collection(memberA, "試験"));
-      await panel.getByLabel("出す作品").selectOption(publicA);
+      await chooseSketch(panel, publicA);
       await panel.getByRole("button", { name: "出す", exact: true }).click();
       expect(await answerConfirm(memberA, "やめる")).toContain(
         "作品そのものは公開のままです"
@@ -153,9 +154,9 @@ test.describe("コードを隠すピック", () => {
     const panel = await openEntryPanel(collection(page, "出題"));
     const hideCode = panel.getByLabel(/コードを隠す/);
     await expect(hideCode).toBeDisabled();
-    await panel.getByLabel("自分の作品から").selectOption(sample);
+    await chooseSketch(panel, sample);
     await expect(hideCode).toBeDisabled();
-    await panel.getByLabel("自分の作品から").selectOption(puzzle);
+    await chooseSketch(panel, puzzle);
     await expect(hideCode).toBeEnabled();
     await hideCode.check();
     await panel.getByRole("button", { name: "置く" }).click();

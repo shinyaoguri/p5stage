@@ -74,7 +74,7 @@ test.describe("受付の終了", () => {
       await expect(member.locator(".studio-archived")).toBeVisible();
       await expect(entry(member, "お題", sketch.title)).toBeVisible();
       await expect(
-        collection(member, "お題").locator("[data-entry-panel]")
+        collection(member, "お題").locator("[data-open-entry]")
       ).toHaveCount(0);
       await expect(member.locator("[data-withdraw]")).toHaveCount(0);
       // メンバーは受付を開け直せない (存在も漏らさない 404)。
@@ -93,7 +93,7 @@ test.describe("受付の終了", () => {
       await member.reload();
       await expect(member.locator(".studio-archived")).toHaveCount(0);
       await expect(
-        collection(member, "お題").locator("[data-entry-panel]")
+        collection(member, "お題").locator("[data-open-entry]")
       ).toHaveCount(1);
       await expect(member.locator("[data-withdraw]")).toHaveCount(1);
 

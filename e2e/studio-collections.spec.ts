@@ -35,7 +35,12 @@ import {
   inviteUrl,
   joinAsMember,
   memberContext,
+  chooseSketch,
+  collectionMenu,
+  openCollectionCreate,
+  openCollectionEdit,
   openEntryPanel,
+  openSettings,
   saveMemberSketch,
 } from "./studio-helpers";
 
@@ -56,8 +61,7 @@ test.describe("コレクション", () => {
     );
 
     // タイトルが空なら作らない。
-    const panel = page.locator("#collection-create");
-    await panel.locator("summary").click();
+    const panel = await openCollectionCreate(page);
     await panel.getByLabel("タイトル").fill(" ");
     // 空白だけは required を通るので、サーバの断りが出る。
     await panel.getByRole("button", { name: "足す" }).click();
@@ -87,24 +91,39 @@ test.describe("コレクション", () => {
       collection(page, "第 2 回").locator("[data-deadline-line]")
     ).toHaveCount(0);
 
-    // 並びは足した順。「下へ」で入れ替わる。端のボタンは押せない。
+    // 並びは足した順。並べ替えは設定ページで、入れ替えてから 1 回で保存する (#397)。
+    // 端のボタンは押せない。
     const titles = page.locator("[data-collection] .collection-header h3");
     await expect(titles).toHaveText(["第 1 回", "第 2 回"]);
-    await expect(first.getByRole("button", { name: "上へ" })).toBeDisabled();
-    await first.getByRole("button", { name: "下へ" }).click();
+    await openSettings(page, id);
+    const order = page.locator("#studio-order");
+    const save = order.getByRole("button", { name: "並びを保存" });
+    await expect(save).toBeDisabled();
+    await expect(
+      order.getByRole("button", { name: "「第 1 回」を上へ" })
+    ).toBeDisabled();
+    await order.getByRole("button", { name: "「第 1 回」を下へ" }).click();
+    await expect(order.locator("[data-order-item]")).toHaveText([
+      /第 2 回/,
+      /第 1 回/,
+    ]);
+    // 元の並びに戻せば、保存するものは無い。
+    await order.getByRole("button", { name: "「第 1 回」を上へ" }).click();
+    await expect(save).toBeDisabled();
+    await order.getByRole("button", { name: "「第 1 回」を下へ" }).click();
+    await save.click();
+    await expect(save).toBeDisabled();
+    await page.goto(`/studios/${id}`);
     await expect(titles).toHaveText(["第 2 回", "第 1 回"]);
 
-    // 編集欄には締切がこのブラウザの時刻帯で埋まっている。
-    const edit = collection(page, "第 1 回").locator("details", {
-      hasText: "コレクションを編集",
-    });
-    await edit.locator("summary").click();
+    // 編集のダイアログ (「…」メニューから) には締切がこのブラウザの時刻帯で埋まっている。
+    const edit = await openCollectionEdit(collection(page, "第 1 回"));
     await expect(edit.getByLabel(/締切/)).toHaveValue(FUTURE_DEADLINE);
+    await edit.getByRole("button", { name: "やめる" }).click();
+    await expect(edit).toBeHidden();
 
     // 消すときは、出された作品の記録が消え作品は残ることを確かめさせる。
-    await collection(page, "第 2 回")
-      .getByRole("button", { name: "削除" })
-      .click();
+    await collectionMenu(collection(page, "第 2 回"), "削除");
     expect(await answerConfirm(page, "削除する")).toContain("作品そのものは");
     await expect(titles).toHaveText(["第 1 回"]);
 
@@ -162,10 +181,7 @@ test.describe("コレクション", () => {
       ).toBe(404);
 
       // 準備中を外すと見える。
-      const edit = collection(page, "来週のお題").locator("details", {
-        hasText: "コレクションを編集",
-      });
-      await edit.locator("summary").click();
+      const edit = await openCollectionEdit(collection(page, "来週のお題"));
       await edit.getByLabel(/準備中/).uncheck();
       await edit.getByRole("button", { name: "保存" }).click();
       await expect(
@@ -230,24 +246,16 @@ test.describe("作品を出すことと締切", () => {
       ).toBeVisible();
 
       // 主催が締切を過去へ動かすと、もう出ている作品にも締切後の印が付く (保存していない)。
-      const edit = collection(page, "先のお題").locator("details", {
-        hasText: "コレクションを編集",
-      });
-      await edit.locator("summary").click();
+      const edit = await openCollectionEdit(collection(page, "先のお題"));
       await edit.getByLabel(/締切/).fill(PAST_DEADLINE);
       await edit.getByRole("button", { name: "保存" }).click();
       await expect(
         entry(page, "先のお題", "円のお題").locator("[data-after-deadline]")
       ).toBeVisible();
       // 締切を外せば印も外れる。
-      await collection(page, "先のお題")
-        .locator("details", { hasText: "コレクションを編集" })
-        .locator("summary")
-        .click();
-      await collection(page, "先のお題").getByLabel(/締切/).fill("");
-      await collection(page, "先のお題")
-        .getByRole("button", { name: "保存" })
-        .click();
+      const again = await openCollectionEdit(collection(page, "先のお題"));
+      await again.getByLabel(/締切/).fill("");
+      await again.getByRole("button", { name: "保存" }).click();
       await expect(
         collection(page, "先のお題").locator("[data-deadline-line]")
       ).toHaveCount(0);
@@ -271,6 +279,16 @@ test.describe("作品を出すことと締切", () => {
         "[data-added-revision]"
       );
       await expect(revisionLink).toHaveAttribute("href", /\?rev=/);
+
+      // 出すダイアログは、新しい保存があることを言って「出し直す」を出す (#397)。
+      const resubmit = await openEntryPanel(collection(member, "先のお題"));
+      await expect(
+        resubmit.locator(`label:has(input[value='${sketchId}'])`)
+      ).toContainText("出した版より新しい保存があります");
+      await expect(resubmit.locator("#studio-entry-confirm")).toHaveText(
+        "出し直す"
+      );
+      await resubmit.getByRole("button", { name: "やめる" }).click();
 
       // 出し直すと、版が今のものに揃って「出した版」は消える。
       await addOwn(member, "先のお題", circle);
@@ -315,7 +333,7 @@ test.describe("作品を出すことと締切", () => {
 
       // 主催: 自分の作品を選んで置く。
       let panel = await openEntryPanel(collection(page, "見本とお題"));
-      await panel.getByLabel("自分の作品から").selectOption(hostSketch);
+      await chooseSketch(panel, hostSketch);
       await panel.getByRole("button", { name: "置く" }).click();
       await expect(
         entry(page, "見本とお題", "主催の見本").locator(".mark-pick")
@@ -341,7 +359,7 @@ test.describe("作品を出すことと締切", () => {
         .getByLabel(/作品ページの URL/)
         .fill(`https://example.com/@someone/${memberSketch}`);
       await panel.getByRole("button", { name: "置く" }).click();
-      await expect(panel.locator("[data-form-status]")).toHaveText(
+      await expect(panel.locator("#studio-entry-error")).toHaveText(
         "このサイトの作品の URL を入れてください"
       );
 
@@ -352,13 +370,26 @@ test.describe("作品を出すことと締切", () => {
       await expect(pick.locator("[data-withdraw]")).toHaveCount(0);
 
       // メンバー: ピックとして置かれた自分の作品を、出した作品として置き直すことは
-      // できない (記録が化けない)。
+      // できない (記録が化けない)。ダイアログは選ばせず、理由を添える。API も断る。
       panel = await openEntryPanel(collection(member, "見本とお題"));
-      await panel.getByLabel("出す作品").selectOption(memberSketch);
-      await panel.getByRole("button", { name: "出す", exact: true }).click();
-      await expect(panel.locator("[data-form-status]")).toContainText(
-        "主催のピックとして置かれています"
+      const conflicted = panel.locator(
+        `input[name='sketch'][value='${memberSketch}']`
       );
+      await expect(conflicted).toBeDisabled();
+      await expect(
+        panel.locator(`label:has(input[value='${memberSketch}'])`)
+      ).toContainText("主催のピックとして置かれているので");
+      await panel.getByRole("button", { name: "やめる" }).click();
+      expect(
+        await callApi(
+          member,
+          "POST",
+          `/api/studios/${id}/collections/${cid}/entries`,
+          {
+            sketch: memberSketch,
+          }
+        )
+      ).toBe(409);
 
       // メンバー: 画面に無い口を直に叩く。
       const base = `/api/studios/${id}/collections`;
