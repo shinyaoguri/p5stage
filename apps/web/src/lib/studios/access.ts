@@ -189,11 +189,18 @@ export function canChangeHost(
   );
 }
 
-/** 名簿の行に出す、主催の立場を変えるボタン。 */
+/** 主催の立場を変えるボタン (設定ページの「主催」「メンバー」の欄 — ADR 0063 の追記)。 */
 export type HostAction = "promote" | "remove" | "stepDown";
 
+/** 主催の立場を変えるボタンの文言。確かめのダイアログの押すボタンも同じ言葉にする。 */
+export const HOST_ACTION_LABELS: Record<HostAction, string> = {
+  promote: "主催にする",
+  remove: "主催から外す",
+  stepDown: "主催を降りる",
+};
+
 /**
- * 見ている人 (`viewer`) に、名簿の `member` の行で出すボタン。
+ * 見ている人 (`viewer`) に、`member` の行で出すボタン。
  * 外すのが本人なら「主催を降りる」、作成者なら「主催から外す」。
  */
 export function hostActions(

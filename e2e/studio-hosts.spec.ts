@@ -3,8 +3,10 @@
  *
  * 確かめる約束:
  *
- * - 作成者が名簿でメンバーを「主催にする」と、その人は主催の操作 (コレクションを足すなど)
- *   ができるようになる。主催用の招待 URL は無く、メンバーからの昇格でだけ迎える
+ * - 作成者が設定ページでメンバーを「主催にする」と、その人は主催の操作 (コレクションを
+ *   足すなど) ができるようになる。主催用の招待 URL は無く、メンバーからの昇格でだけ迎える
+ * - 立場を変えるボタンは設定ページの「主催」「メンバー」の欄にだけ出し、スタジオページの
+ *   名簿には出さない (#578 / ADR 0063 の追記)
  * - 共同主催には、ほかの人の立場を変えるボタンは出ない。API に直に送っても 404。
  *   作成者は誰からも外されない
  * - 共同主催は自分で「主催を降りる」と、メンバーに戻る。出した作品と所属はそのまま
@@ -20,10 +22,10 @@ import {
   callApi,
   createStudioAsHost,
   entry,
-  formsReady,
   inviteUrl,
   joinAsMember,
   memberContext,
+  openSettings,
   saveMemberSketch,
 } from "./studio-helpers";
 import { answerConfirm } from "./helpers";
@@ -37,22 +39,26 @@ async function sessionUserId(page: Page): Promise<number> {
   });
 }
 
-/** 名簿の、ある人の行。 */
-function rosterRow(page: Page, login: string) {
+/** 設定ページの「主催」「メンバー」の欄の、ある人の行。 */
+function personRow(page: Page, login: string) {
   return page
-    .locator("[data-studio-roster] .member-list li")
+    .locator("[data-hosts] li, [data-members] li")
     .filter({ hasText: login });
 }
 
-/** 名簿のボタンを押し、確かめのダイアログに答える。描き直されるのを待つ。 */
-async function pressRosterButton(
+/**
+ * 設定ページで、ある人の行の立場を変えるボタンを押し、確かめのダイアログに答える。
+ * 描き直されるのを待つ。
+ */
+async function pressHostButton(
   page: Page,
+  studioId: string,
   login: string,
   name: string
 ): Promise<string> {
-  await formsReady(page);
+  await openSettings(page, studioId);
   const reloaded = page.waitForEvent("load");
-  await rosterRow(page, login).getByRole("button", { name }).click();
+  await personRow(page, login).getByRole("button", { name }).click();
   const message = await answerConfirm(page, name);
   await reloaded;
   return message;
@@ -83,30 +89,39 @@ test.describe("共同主催", () => {
       };
       await addOwn(member, "お題", sketch);
 
-      // メンバーのうちは、名簿に立場を変えるボタンは出ない。
+      // スタジオページの名簿には、誰が見ても立場を変えるボタンは出ない (設定ページへ — #578)。
       await expect(
         member.locator("[data-studio-roster] button[data-host-change]")
       ).toHaveCount(0);
-
-      // 作成者の名簿: 自分の行には「作成者」の印だけ、メンバーの行に「主催にする」。
       await page.reload();
-      const ownerRow = rosterRow(page, FAKE_VIEWER.login);
+      await expect(
+        page.locator("[data-studio-roster] button[data-host-change]")
+      ).toHaveCount(0);
+
+      // 作成者の設定ページ: 自分の行には「作成者」の印だけ、メンバーの行に「主催にする」。
+      await openSettings(page, id);
+      const ownerRow = personRow(page, FAKE_VIEWER.login);
       await expect(ownerRow.locator("[data-owner-mark]")).toHaveText("作成者");
       await expect(ownerRow.getByRole("button")).toHaveCount(0);
-      const message = await pressRosterButton(
+      const message = await pressHostButton(
         page,
+        id,
         FAKE_SECOND_VIEWER.login,
         "主催にする"
       );
       expect(message).toContain("主催にします");
-      await expect(page.locator("#studio-hosts")).toContainText(
+      await expect(page.locator("[data-hosts]")).toContainText(
         FAKE_SECOND_VIEWER.login
       );
       await expect(
-        rosterRow(page, FAKE_SECOND_VIEWER.login).getByRole("button", {
+        personRow(page, FAKE_SECOND_VIEWER.login).getByRole("button", {
           name: "主催から外す",
         })
       ).toBeVisible();
+      await page.goto(`/studios/${id}`);
+      await expect(page.locator("#studio-hosts")).toContainText(
+        FAKE_SECOND_VIEWER.login
+      );
 
       // 共同主催は主催の操作ができる。
       await member.reload();
@@ -115,12 +130,11 @@ test.describe("共同主催", () => {
       );
       await addCollection(member, { title: "共同主催が足した回" });
 
-      // 共同主催の名簿: 自分の行の「主催を降りる」だけ。作成者の行には何も出ない。
+      // 共同主催の設定ページ: 自分の行の「主催を降りる」だけ。作成者の行には何も出ない。
+      await openSettings(member, id);
+      await expect(member.locator("button[data-host-change]")).toHaveCount(1);
       await expect(
-        member.locator("[data-studio-roster] button[data-host-change]")
-      ).toHaveCount(1);
-      await expect(
-        rosterRow(member, FAKE_VIEWER.login).getByRole("button")
+        personRow(member, FAKE_VIEWER.login).getByRole("button")
       ).toHaveCount(0);
 
       // 直に送っても、作成者は外せず、主催にする操作もできない。
@@ -142,12 +156,14 @@ test.describe("共同主催", () => {
       ).toBe(404);
 
       // 共同主催が降りる。メンバーに戻り、出した作品と所属はそのまま。
-      const stepDown = await pressRosterButton(
+      const stepDown = await pressHostButton(
         member,
+        id,
         FAKE_SECOND_VIEWER.login,
         "主催を降りる"
       );
       expect(stepDown).toContain("主催を降ります");
+      await member.goto(`/studios/${id}`);
       await expect(member.locator("#studio-role")).toHaveText(
         "あなたはメンバーです"
       );
@@ -163,14 +179,18 @@ test.describe("共同主催", () => {
       ).toBe(404);
 
       // 作成者がもう一度主催にしてから、外す。
-      await page.reload();
-      await pressRosterButton(page, FAKE_SECOND_VIEWER.login, "主催にする");
-      const removed = await pressRosterButton(
+      await pressHostButton(page, id, FAKE_SECOND_VIEWER.login, "主催にする");
+      const removed = await pressHostButton(
         page,
+        id,
         FAKE_SECOND_VIEWER.login,
         "主催から外す"
       );
       expect(removed).toContain("主催から外します");
+      await expect(page.locator("[data-members]")).toContainText(
+        FAKE_SECOND_VIEWER.login
+      );
+      await page.goto(`/studios/${id}`);
       await expect(page.locator("#studio-members")).toContainText(
         FAKE_SECOND_VIEWER.login
       );

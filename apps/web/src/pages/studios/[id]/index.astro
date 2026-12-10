@@ -30,20 +30,19 @@ import { env } from "cloudflare:workers";
 import CollectionForm from "../../../components/CollectionForm.astro";
 import LocalTime from "../../../components/LocalTime.astro";
 import SketchGrid from "../../../components/SketchGrid.astro";
+import StudioRosterList from "../../../components/StudioRosterList.astro";
 import SiteLayout from "../../../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../../../lib/assets/delivery-origin";
 import {
   canJoinOpen,
   canManageStudio,
   canWithdraw,
-  hostActions,
   isAfterDeadline,
   memberLabel,
   memberNamesVisible,
   isCodeHidden,
-  type HostAction,
-  type StudioPerson,
 } from "../../../lib/studios/access";
+import { splitRoster } from "../../../lib/studios/roster";
 import { GIST_CLONE_JOIN_NOTICE } from "../../../lib/studios/gist-clone";
 import { isStudioId } from "../../../lib/studios/id";
 import {
@@ -65,11 +64,7 @@ import { renderDescription } from "../../../lib/studios/markdown";
 import { loadStudioPage } from "../../../lib/studios/store";
 import { currentSession } from "../../../lib/session/context";
 import { hideCodeOfCard, toSketchCards } from "../../../lib/sketches/card";
-import {
-  sketchPath,
-  sketchRevisionPath,
-  userPath,
-} from "../../../lib/sketches/content";
+import { sketchPath, sketchRevisionPath } from "../../../lib/sketches/content";
 import type { Sketch } from "../../../lib/sketches/sketch";
 import { listSketchesByOwner } from "../../../lib/sketches/store";
 import "../../../styles/dialog.css";
@@ -193,30 +188,6 @@ const inviteUrl =
     : new URL(studioJoinPath(studio.id, page.inviteToken), Astro.url.origin)
         .href;
 
-/**
- * 非所属者には主催の名前とメンバーの人数だけを見せる (`loadStudioPage` が名簿を主催に
- * 絞って返す)。`members` の間に参加した人の名前を、範囲を広げたことで外に出さない。
- */
-/**
- * 名簿で主催の立場を変えるボタン (#271)。作成者にはメンバーを主催にする・共同主催を
- * 外すボタン、共同主催には自分の行の降りるボタン。どれを出すかは `hostActions` が決める。
- */
-const viewer: StudioPerson | null =
-  viewerId === null || role === null
-    ? null
-    : { userId: viewerId, role, isOwner: viewerId === studio.ownerId };
-const HOST_ACTION_LABELS: Record<HostAction, string> = {
-  promote: "主催にする",
-  remove: "主催から外す",
-  stepDown: "主催を降りる",
-};
-const rosterActions = (member: (typeof page.members)[number]): HostAction[] =>
-  hostActions(viewer, {
-    userId: member.userId,
-    role: member.role,
-    isOwner: member.userId === studio.ownerId,
-  });
-
 /** 見ている人の所属の行 (名乗る欄の初期値)。所属していなければ null。 */
 const ownMember =
   viewerId === null
@@ -236,12 +207,25 @@ const namesByUser = new Map(
     : []
 );
 
+/**
+ * 名簿の欄。授業の人数でも欄が伸びないよう、13 人以上なら先頭の 10 人だけを出し、残りを
+ * 「ほか N 人」に畳む (#578 — `splitRoster`)。並びは参加した順のまま。
+ *
+ * 非所属者には主催の名前とメンバーの人数だけを見せる (`loadStudioPage` が名簿を主催に
+ * 絞って返す — メンバーの `roster` は null)。`members` の間に参加した人の名前を、範囲を
+ * 広げたことで外に出さない。
+ */
 const memberGroups = [
-  { id: "studio-hosts", heading: "主催", members: hosts, count: hosts.length },
+  {
+    id: "studio-hosts",
+    heading: "主催",
+    roster: splitRoster(hosts),
+    count: hosts.length,
+  },
   {
     id: "studio-members",
     heading: "メンバー",
-    members: role === null ? null : members,
+    roster: role === null ? null : splitRoster(members),
     count: page.memberCount,
   },
 ];
@@ -758,56 +742,30 @@ const memberGroups = [
               {group.heading}
               <span class="count">{group.count}</span>
             </h2>
-            {group.members === null ? (
+            {group.roster === null ? (
               <p class="empty" data-members-hidden>
                 メンバーの名前は、主催とメンバーにだけ見えます。
               </p>
-            ) : group.members.length === 0 ? (
+            ) : group.roster.shown.length === 0 ? (
               <p class="empty">まだいません。</p>
             ) : (
-              <ul class="member-list">
-                {group.members.map((member) => (
-                  <li>
-                    <a href={userPath(member.login)}>
-                      {member.avatarUrl !== null && (
-                        <img
-                          src={member.avatarUrl}
-                          alt=""
-                          width="24"
-                          height="24"
-                          loading="lazy"
-                        />
-                      )}
-                      <span data-member-label>
-                        {memberLabel(member.login, member.displayName)}
-                      </span>
-                    </a>
-                    {manage &&
-                      member.role === "member" &&
-                      member.displayName === null && (
-                        <span class="roster-unnamed" data-unnamed>
-                          名乗っていません
-                        </span>
-                      )}
-                    {member.userId === studio.ownerId && (
-                      <span class="chip chip-role chip-small" data-owner-mark>
-                        作成者
-                      </span>
-                    )}
-                    {rosterActions(member).map((action) => (
-                      <button
-                        class="button button-dense"
-                        type="button"
-                        data-host-change={action}
-                        data-user-id={member.userId}
-                        data-login={member.login}
-                      >
-                        {HOST_ACTION_LABELS[action]}
-                      </button>
-                    ))}
-                  </li>
-                ))}
-              </ul>
+              <>
+                <StudioRosterList
+                  members={group.roster.shown}
+                  ownerId={studio.ownerId}
+                  manage={manage}
+                />
+                {group.roster.rest.length > 0 && (
+                  <details class="roster-more" data-roster-more>
+                    <summary>ほか {group.roster.rest.length} 人</summary>
+                    <StudioRosterList
+                      members={group.roster.rest}
+                      ownerId={studio.ownerId}
+                      manage={manage}
+                    />
+                  </details>
+                )}
+              </>
             )}
           </section>
         ))}
@@ -857,7 +815,6 @@ const memberGroups = [
   import {
     resetCollectionForm,
     startCollectionForm,
-    startHostButtons,
     startInvitePanel,
     startJoinButton,
     startMemberNameForm,
@@ -991,8 +948,6 @@ const memberGroups = [
       "form[data-member-name-form]"
     );
     if (nameForm) startMemberNameForm(nameForm, studioId);
-    const roster = document.querySelector<HTMLElement>("[data-studio-roster]");
-    if (roster) startHostButtons(roster, studioId);
   }
 
   // 回ごとの区画に枠の線と四隅の十字を描く (ADR 0064 決定 5、#397)。
@@ -1326,12 +1281,6 @@ const memberGroups = [
     font-weight: 400;
   }
 
-  /* 名乗っていないメンバー (主催にだけ — ADR 0082 の決定 1)。 */
-  .roster-unnamed {
-    color: var(--muted);
-    font-size: 0.75rem;
-  }
-
   .entry-name {
     flex-basis: 100%;
     color: var(--fg);
@@ -1363,36 +1312,22 @@ const memberGroups = [
     font-weight: 600;
   }
 
-  .member-list {
-    display: grid;
-    gap: 0.375rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
+  /* 畳んだ名簿 (#578)。開く手がかりは見出しと同じ大きさの文字で、名簿の続きの位置に置く。 */
+  .roster-more {
+    margin-top: 0.25rem;
   }
 
-  .member-list li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem 0.5rem;
-    align-items: center;
+  .roster-more summary {
+    color: var(--muted);
+    font-size: 0.875rem;
+    cursor: pointer;
   }
 
-  .member-list a {
-    display: inline-flex;
-    gap: 0.5rem;
-    align-items: center;
-    color: inherit;
-    text-decoration: none;
-  }
-
-  .member-list a:hover {
+  .roster-more summary:hover {
     color: var(--accent);
   }
 
-  /* アバターも四角 (ADR 0064 決定 4) */
-  .member-list img {
-    border-radius: 0;
-    background: var(--surface);
+  .roster-more[open] summary {
+    margin-bottom: 0.25rem;
   }
 </style>
