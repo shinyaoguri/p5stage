@@ -208,6 +208,44 @@ export function hostActions(
   return [];
 }
 
+/**
+ * `actor` がスタジオを削除できるか (#364)。作成者だけ (#271 で作成者にだけ残した権限)。
+ * 共同主催は消せない。ストアの `deleteStudio` は同じ規則を SQL の条件に持つ。
+ */
+export function canDeleteStudio(actor: StudioPerson | null): boolean {
+  return actor !== null && actor.isOwner && actor.role === "host";
+}
+
+/**
+ * `actor` が `target` を名簿から外せるか (#364 / ADR 0072)。
+ *
+ * - 外すのは主催 (作成者・共同主催とも)
+ * - 対象はメンバーだけ。共同主催を外すには、作成者が先に主催から外す (#271) — 主催どうしで
+ *   外し合えないようにする
+ * - 作成者と自分自身は外せない
+ *
+ * ストアの `removeMember` は同じ規則を SQL の条件に持つ。
+ */
+export function canRemoveMember(
+  actor: StudioPerson | null,
+  target: StudioPerson
+): boolean {
+  if (actor === null || actor.role !== "host") return false;
+  return (
+    target.role === "member" &&
+    !target.isOwner &&
+    target.userId !== actor.userId
+  );
+}
+
+/**
+ * 外した人をメンバーに戻せるか。主催なら誰でも (外すのと同じ立場)。外した人は招待 URL から
+ * 戻れないので、戻すのは主催の操作に限る (#364 の決定 4)。
+ */
+export function canRestoreMember(actor: StudioPerson | null): boolean {
+  return actor !== null && actor.role === "host";
+}
+
 /** 作品を出せるかの判定に要る、出し先の状態。 */
 export interface EntryTarget {
   readonly studioArchivedAt: number | null;

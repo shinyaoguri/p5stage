@@ -10,6 +10,10 @@
  * (`changeHostRole`) にも同じ規則がある。変えられなければ、理由を問わず同じ 404 を
  * 返す — 区別すると、非所属者がスタジオや所属の有無を確かめられてしまう
  * (ADR 0035 の決定 3)。
+ *
+ * `DELETE` はメンバーを名簿から外す (#364 / ADR 0072)。外すのは主催、対象はメンバーだけ
+ * (`canRemoveMember`)。外した人は招待 URL から戻れず、戻すのは `removals/[userId]` の
+ * `DELETE`。出した作品はコレクションに残る。
  */
 
 import { env } from "cloudflare:workers";
@@ -21,7 +25,7 @@ import {
   parseHostChange,
   parseMemberUserId,
 } from "../../../../../lib/studios/input";
-import { changeHostRole } from "../../../../../lib/studios/store";
+import { changeHostRole, removeMember } from "../../../../../lib/studios/store";
 import {
   jsonError,
   readJsonBody,
@@ -71,6 +75,32 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
 
   return Response.json(
     { role: change === "promote" ? "host" : "member" },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
+};
+
+export const DELETE: APIRoute = async ({ request, url, params }) => {
+  const foreign = rejectForeignOrigin(request, url);
+  if (foreign !== null) return foreign;
+
+  const auth = await requireSession(request, Date.now());
+  if ("response" in auth) return auth.response;
+
+  const id = params.id ?? "";
+  const userId = parseMemberUserId(params.userId);
+  if (!isStudioId(id) || userId === null) return notFound();
+
+  const removed = await removeMember(
+    env.DB,
+    id,
+    auth.session.user.id,
+    userId,
+    Date.now()
+  );
+  if (!removed) return notFound();
+
+  return Response.json(
+    { removed: true },
     { headers: { "Cache-Control": "private, no-store" } }
   );
 };

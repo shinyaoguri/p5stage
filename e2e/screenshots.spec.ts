@@ -413,6 +413,16 @@ const SHOTS = [
     file: "80-editor-light.png",
     caption: "エディタ (ライト — 既定テーマは紙の札と、紙の札の構文色 #482)",
   },
+  {
+    file: "81-studio-member-removal.png",
+    caption:
+      "スタジオの設定 (主催 — メンバーの欄。メンバーの行に「外す」。外した人は招待 URL から戻れず、ここから戻す #364)",
+  },
+  {
+    file: "82-studio-delete.png",
+    caption:
+      "スタジオの設定 (作成者だけ — スタジオを削除する欄。見えなくなるものと、作品は作者のもとに残ることを書く #364)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -1114,6 +1124,23 @@ test.describe("画面の証跡 @shots", () => {
         height: bottom.y + bottom.height - top.y + 24,
       },
     });
+
+    // メンバーを外す欄と、作成者だけのスタジオの削除の欄 (#364)。
+    const removal = page.locator("#studio-member-removal");
+    await expect(
+      removal.getByRole("button", { name: "外す", exact: true })
+    ).toBeVisible();
+    await removal.evaluate((element) =>
+      element.scrollIntoView({ block: "center" })
+    );
+    await settle(page);
+    await removal.screenshot({ path: `${OUT}/81-studio-member-removal.png` });
+    const deletion = page.locator("#studio-delete");
+    await deletion.evaluate((element) =>
+      element.scrollIntoView({ block: "center" })
+    );
+    await settle(page);
+    await deletion.screenshot({ path: `${OUT}/82-studio-delete.png` });
   });
 
   test("主催だけのコレクションとコードを隠すピック @shots", async ({

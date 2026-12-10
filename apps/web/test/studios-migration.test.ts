@@ -35,6 +35,7 @@ const VISIBILITY = (name: string) => name.startsWith("0029_");
 const DEFAULT_LICENSE = (name: string) => name.startsWith("0030_");
 const HIDDEN_ENTRIES = (name: string) => name.startsWith("0031_");
 const TEMPLATE = (name: string) => name.startsWith("0032_");
+const DELETION = (name: string) => name.startsWith("0036_");
 
 /** 表の行を素のオブジェクトで (`node:sqlite` の行は null プロトタイプ)。 */
 function rows(sql: string): unknown[] {
@@ -401,5 +402,40 @@ describe("0032_studio_collection_template", () => {
         "UPDATE studio_collections SET template_sketch_id = 'NoSuchSketch0001'"
       )
     ).toThrow(/FOREIGN KEY/);
+  });
+});
+
+describe("0036_studio_deletion_and_removal", () => {
+  function migrateAll(): void {
+    migrate(STUDIOS);
+    migrate(VISIBILITY);
+    migrate(DEFAULT_LICENSE);
+    migrate(HIDDEN_ENTRIES);
+    migrate(TEMPLATE);
+    migrate(DELETION);
+  }
+
+  it("移した後のスタジオは消されておらず、外した記録も無い (今と同じ)", () => {
+    migrateAll();
+
+    expect(rows("SELECT DISTINCT deleted_at FROM studios")).toEqual([
+      { deleted_at: null },
+    ]);
+    expect(tableNames()).toContain("studio_removed_members");
+    expect(rows("SELECT * FROM studio_removed_members")).toEqual([]);
+  });
+
+  it("外した記録は 1 人 1 スタジオ 1 行で、ある利用者とスタジオだけを指せる", () => {
+    migrateAll();
+
+    const insert = (studioId: string, userId: number) =>
+      sqlite.exec(
+        `INSERT INTO studio_removed_members (studio_id, user_id, removed_by, removed_at)
+         VALUES ('${studioId}', ${userId}, ${TEACHER}, 1)`
+      );
+    insert("ClassBothFields1", STUDENT);
+    expect(() => insert("ClassBothFields1", STUDENT)).toThrow(/UNIQUE/);
+    expect(() => insert("NoSuchStudio0001", STUDENT)).toThrow(/FOREIGN KEY/);
+    expect(() => insert("ClassBothFields1", 999)).toThrow(/FOREIGN KEY/);
   });
 });

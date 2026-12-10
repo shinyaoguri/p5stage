@@ -11,10 +11,13 @@ import { describe, expect, it } from "vitest";
 import {
   canAddEntry,
   canChangeHost,
+  canDeleteStudio,
   canHideCode,
   canManageStudio,
   canViewStudio,
   canJoinOpen,
+  canRemoveMember,
+  canRestoreMember,
   canWithdraw,
   entryExposure,
   hostActions,
@@ -424,5 +427,58 @@ describe("isCodeHidden", () => {
 
   it("置いた後に作品が公開になったら隠さない (フィードからコードが見える)", () => {
     expect(isCodeHidden(true, "public")).toBe(false);
+  });
+});
+
+describe("canDeleteStudio / canRemoveMember / canRestoreMember (#364)", () => {
+  // 作成者 (owner) は 10、共同主催は 11、メンバーは 20 と 21、非所属者は 30。
+  const owner = { userId: 10, role: "host", isOwner: true } as const;
+  const coHost = { userId: 11, role: "host", isOwner: false } as const;
+  const member = { userId: 20, role: "member", isOwner: false } as const;
+  const otherMember = { userId: 21, role: "member", isOwner: false } as const;
+  const outsider = { userId: 30, role: null, isOwner: false } as const;
+
+  it("スタジオを削除できるのは作成者だけ", () => {
+    expect(canDeleteStudio(owner)).toBe(true);
+    expect(canDeleteStudio(coHost)).toBe(false);
+    expect(canDeleteStudio(member)).toBe(false);
+    expect(canDeleteStudio(outsider)).toBe(false);
+    expect(canDeleteStudio(null)).toBe(false);
+  });
+
+  it("作成者も共同主催もメンバーを外せる", () => {
+    expect(canRemoveMember(owner, member)).toBe(true);
+    expect(canRemoveMember(coHost, member)).toBe(true);
+  });
+
+  it("メンバー・非所属者・未ログインは誰も外せない", () => {
+    expect(canRemoveMember(member, otherMember)).toBe(false);
+    expect(canRemoveMember(outsider, member)).toBe(false);
+    expect(canRemoveMember(null, member)).toBe(false);
+  });
+
+  it("主催は外す対象にならない (共同主催は先に主催から外す)", () => {
+    expect(canRemoveMember(owner, coHost)).toBe(false);
+    expect(canRemoveMember(coHost, owner)).toBe(false);
+  });
+
+  it("自分自身と作成者は外せない", () => {
+    expect(canRemoveMember(coHost, coHost)).toBe(false);
+    // 作成者は主催から外せないので member にはならないが、もし行がずれても外さない。
+    expect(
+      canRemoveMember(coHost, { userId: 10, role: "member", isOwner: true })
+    ).toBe(false);
+  });
+
+  it("所属していない人は外す対象にならない", () => {
+    expect(canRemoveMember(owner, outsider)).toBe(false);
+  });
+
+  it("外した人を戻せるのは主催", () => {
+    expect(canRestoreMember(owner)).toBe(true);
+    expect(canRestoreMember(coHost)).toBe(true);
+    expect(canRestoreMember(member)).toBe(false);
+    expect(canRestoreMember(outsider)).toBe(false);
+    expect(canRestoreMember(null)).toBe(false);
   });
 });
