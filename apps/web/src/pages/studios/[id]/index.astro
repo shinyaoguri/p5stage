@@ -37,6 +37,7 @@ import {
   canJoinOpen,
   canManageStudio,
   canWithdraw,
+  entryLimitReached,
   isAfterDeadline,
   receivingState,
   memberLabel,
@@ -443,6 +444,16 @@ const memberGroups = [
               // 受付の時期 (#530)。メンバーは受付中にだけ出せる (主催のピックは縛らない)。
               const receiving = receivingState(collection, now);
               const memberShut = role === "member" && receiving !== "open";
+              // 1 人が出せる作品の数の上限 (#531)。自分が出した作品 (ピックは除く) を数える。
+              const limitReached =
+                role === "member" &&
+                entryLimitReached(
+                  collection.entryLimit,
+                  entry.entries.filter(
+                    ({ entry: added }) =>
+                      added.kind === "entry" && added.addedBy === viewerId
+                  ).length
+                );
               return (
                 <li
                   class="collection"
@@ -501,6 +512,10 @@ const memberGroups = [
                                 ? ""
                                 : undefined
                             }
+                            data-entry-limit={
+                              collection.entryLimit ?? undefined
+                            }
+                            data-limit-reached={limitReached ? "" : undefined}
                             data-entry-states={entryStates(entry.entries)}
                             data-hidden-code={hiddenCode(entry.entries)}
                             disabled
@@ -552,6 +567,11 @@ const memberGroups = [
                   {collection.hostsOnly && role === "member" && (
                     <p class="note" data-hosts-only-note>
                       出した作品は主催だけが見ます。見えているのはあなたが出した作品だけです。
+                    </p>
+                  )}
+                  {collection.entryLimit !== null && (
+                    <p class="collection-deadline" data-entry-limit-line>
+                      1 人 {collection.entryLimit} 作品まで
                     </p>
                   )}
                   {collection.opensAt !== null && (
@@ -983,6 +1003,11 @@ const memberGroups = [
             title: opener.dataset.collectionTitle ?? "",
             hostsOnly: opener.dataset.hostsOnly !== undefined,
             pastDeadline: opener.dataset.pastDeadline !== undefined,
+            entryLimit:
+              opener.dataset.entryLimit === undefined
+                ? null
+                : Number(opener.dataset.entryLimit),
+            limitReached: opener.dataset.limitReached !== undefined,
             states: readJson<Record<string, SubmitTargetState>>(
               opener.dataset.entryStates,
               {}

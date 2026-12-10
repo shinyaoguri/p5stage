@@ -210,6 +210,7 @@ export const DEADLINE_MAX = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
  *   受け付ける時間が無い)
  * - 締切で受付を止める `closeAtDeadline` は真偽値 (省略は false = 今の柔らかい締切)。
  *   締切が無ければ断る
+ * - 1 人が出せる作品の数 `entryLimit` は 1〜99 の整数か null (無制限。#531)
  */
 export function parseCollectionInput(
   body: unknown,
@@ -274,7 +275,27 @@ export function parseCollectionInput(
     templateSketchId,
     opensAt,
     closeAtDeadline: rawClose === true,
+    entryLimit: parseEntryLimit(record.entryLimit),
   };
+}
+
+/** 1 人が出せる作品の数の上限の範囲 (#531)。表の CHECK と同じ。 */
+export const ENTRY_LIMIT_MAX = 99;
+
+/** 1 人が出せる作品の数 (#531)。1〜99 の整数か、無制限の null (省略も null)。 */
+function parseEntryLimit(raw: unknown): number | null {
+  if (raw === undefined || raw === null) return null;
+  if (
+    typeof raw !== "number" ||
+    !Number.isInteger(raw) ||
+    raw < 1 ||
+    raw > ENTRY_LIMIT_MAX
+  ) {
+    throw new StudioInputError(
+      `1 人が出せる作品の数は 1 から ${ENTRY_LIMIT_MAX} までの整数で指定してください`
+    );
+  }
+  return raw;
 }
 
 /**

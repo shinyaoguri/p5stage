@@ -28,6 +28,7 @@ import {
 import type { EntryKind } from "../../lib/studios/studio";
 import {
   submitAction,
+  limitNote,
   submitActionLabel,
   submitStateNote,
   type SubmitTargetState,
@@ -58,6 +59,10 @@ export interface EntryTarget {
   readonly hostsOnly: boolean;
   /** 今出すと締切後になるか。 */
   readonly pastDeadline: boolean;
+  /** 1 人が出せる作品の数の上限 (#531)。null は無制限。 */
+  readonly entryLimit: number | null;
+  /** 自分の数が上限に達しているか。達していれば、まだ出していない作品は選ばせない。 */
+  readonly limitReached: boolean;
   /** 自分の作品のうち、このコレクションに置かれているものの状態 (無ければ `none`)。 */
   readonly states: Readonly<Record<string, SubmitTargetState>>;
   /**
@@ -269,6 +274,18 @@ export class StudioEntryDialog {
     if (target.hostsOnly && this.#options.kind === "entry") {
       notes.push(this.#message(HOSTS_ONLY_NOTE));
     }
+    // 1 人が出せる作品の数の上限 (#531)。ピックは数えないので、メンバーにだけ言う。
+    const limit = limitNote(
+      this.#options.kind,
+      "none",
+      target.entryLimit,
+      target.limitReached
+    );
+    if (limit !== "") {
+      const note = this.#message(limit);
+      note.dataset.entryLimitNote = "";
+      notes.push(note);
+    }
     if (this.#options.unlisted) {
       const note = this.#message(EXPOSURE_NOTE);
       note.dataset.exposureNote = "";
@@ -325,7 +342,11 @@ export class StudioEntryDialog {
     group.appendChild(legend);
     for (const sketch of sketches) {
       group.appendChild(
-        this.#option(sketch, target.states[sketch.id] ?? "none")
+        this.#option(
+          sketch,
+          target.states[sketch.id] ?? "none",
+          target.limitReached
+        )
       );
     }
     this.#list.replaceChildren(group);
@@ -343,7 +364,11 @@ export class StudioEntryDialog {
     }
   }
 
-  #option(sketch: EntrySketch, state: SubmitTargetState): HTMLLabelElement {
+  #option(
+    sketch: EntrySketch,
+    state: SubmitTargetState,
+    limitReached: boolean
+  ): HTMLLabelElement {
     const label = document.createElement("label");
     label.className = "studio-submit-option";
     label.dataset.state = state;
@@ -352,7 +377,10 @@ export class StudioEntryDialog {
     input.name = "sketch";
     input.value = sketch.id;
     input.dataset.state = state;
-    input.disabled = state === "conflict";
+    // 上限に達したメンバーには、まだ出していない作品を選ばせない (出し直しは選べる — #531)。
+    input.disabled =
+      state === "conflict" ||
+      (this.#options.kind === "entry" && state === "none" && limitReached);
     const title = document.createElement("span");
     title.className = "studio-submit-title";
     title.textContent =

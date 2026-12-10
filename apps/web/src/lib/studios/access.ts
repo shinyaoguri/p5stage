@@ -296,6 +296,10 @@ export interface EntryTarget {
   readonly collectionDraft: boolean;
   /** 今が受付のどの時期か (`receivingState`)。メンバーにだけ効く。 */
   readonly receiving: ReceivingState;
+  /** 1 人が出せる作品の数の上限 (#531)。null は無制限。 */
+  readonly entryLimit: number | null;
+  /** 出す人がこのコレクションに出している作品 (entry) の数。主催のピックは数えない。 */
+  readonly ownEntries: number;
 }
 
 /** 作品を出せるかの判定に要る、作品の状態。 */
@@ -303,6 +307,8 @@ export interface EntrySketch {
   readonly ownerId: number;
   /** 出す版。保存前の作品は null。 */
   readonly currentRevision: string | null;
+  /** この作品をもうこのコレクションに出しているか (出し直しは上限に数えない — #531)。 */
+  readonly entered: boolean;
 }
 
 export type EntryDecision =
@@ -315,6 +321,7 @@ export type EntryDecision =
         | "not_visible"
         | "not_open"
         | "closed"
+        | "limit_reached"
         | "not_owner"
         | "not_saved";
     };
@@ -329,6 +336,8 @@ export type EntryDecision =
  * - メンバーは受付の開始より前 (`not_open`) と、締切で受付を止めたコレクションの締切後
  *   (`closed`) には出せない (#530)。主催のピックは時期に縛られない
  * - 保存前の作品は出せない (版が無いと「何を出したか」を残せない)
+ * - メンバーは 1 人が出せる数の上限 (#531) に達していたら新しい作品を出せない
+ *   (`limit_reached`)。出している作品の出し直しは数えない。主催のピックは数えも縛りもしない
  *
  * 締切で止めない (既定の) コレクションでは締切を見ない。締切後も受けて、締切後の目印で
  * 示す (`isAfterDeadline`)。
@@ -358,10 +367,29 @@ export function canAddEntry(
   if (sketch.currentRevision === null) {
     return { allowed: false, reason: "not_saved" };
   }
+  if (
+    role === "member" &&
+    !sketch.entered &&
+    entryLimitReached(target.entryLimit, target.ownEntries)
+  ) {
+    return { allowed: false, reason: "limit_reached" };
+  }
   return {
     allowed: true,
     kind: role === "host" ? "pick" : "entry",
   };
+}
+
+/**
+ * 1 人が出せる作品の数の上限に達しているか (#531 / ADR 0091)。**上限ちょうどで達した扱い**
+ * (もう 1 つは出せない)。上限なし (null) は達しない。上限を後から下げて超えている場合も
+ * 「達している」で、新しく出すのだけを断る (出したものは残す)。
+ */
+export function entryLimitReached(
+  limit: number | null,
+  ownEntries: number
+): boolean {
+  return limit !== null && ownEntries >= limit;
 }
 
 /**

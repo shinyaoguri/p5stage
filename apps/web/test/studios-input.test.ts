@@ -127,6 +127,7 @@ describe("parseCollectionInput", () => {
       templateSketchId: null,
       opensAt: null,
       closeAtDeadline: false,
+      entryLimit: null,
     });
   });
 
@@ -140,6 +141,7 @@ describe("parseCollectionInput", () => {
       templateSketchId: null,
       opensAt: null,
       closeAtDeadline: false,
+      entryLimit: null,
     });
     expect(
       parseCollectionInput({ title: "第 1 回", deadlineAt: null }, ORIGIN)
@@ -219,6 +221,22 @@ describe("parseCollectionInput", () => {
     expect(() =>
       parseCollectionInput({ title: "t", closeAtDeadline: "true" }, ORIGIN)
     ).toThrow(StudioInputError);
+  });
+
+  it("1 人が出せる作品の数は 1〜99 の整数で読み、空・省略は無制限 (#531)", () => {
+    const read = (entryLimit: unknown) =>
+      parseCollectionInput({ title: "t", entryLimit }, ORIGIN).entryLimit;
+    expect(read(1)).toBe(1);
+    expect(read(99)).toBe(99);
+    expect(read(null)).toBeNull();
+    expect(read(undefined)).toBeNull();
+    for (const entryLimit of [0, 100, 1.5, -1, "1", Number.NaN]) {
+      expect(() =>
+        parseCollectionInput({ title: "t", entryLimit }, ORIGIN)
+      ).toThrow(
+        "1 人が出せる作品の数は 1 から 99 までの整数で指定してください"
+      );
+    }
   });
 
   it("準備中・主催だけは真偽値だけを受ける", () => {
