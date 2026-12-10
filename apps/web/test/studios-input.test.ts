@@ -128,6 +128,7 @@ describe("parseCollectionInput", () => {
       opensAt: null,
       closeAtDeadline: false,
       entryLimit: null,
+      publicOnly: false,
     });
   });
 
@@ -142,6 +143,7 @@ describe("parseCollectionInput", () => {
       opensAt: null,
       closeAtDeadline: false,
       entryLimit: null,
+      publicOnly: false,
     });
     expect(
       parseCollectionInput({ title: "第 1 回", deadlineAt: null }, ORIGIN)
@@ -237,6 +239,16 @@ describe("parseCollectionInput", () => {
         "1 人が出せる作品の数は 1 から 99 までの整数で指定してください"
       );
     }
+  });
+
+  it("公開作品だけを受け付けるかを真偽値で読み、省略は受け付ける (#532)", () => {
+    expect(
+      parseCollectionInput({ title: "t", publicOnly: true }, ORIGIN).publicOnly
+    ).toBe(true);
+    expect(parseCollectionInput({ title: "t" }, ORIGIN).publicOnly).toBe(false);
+    expect(() =>
+      parseCollectionInput({ title: "t", publicOnly: "true" }, ORIGIN)
+    ).toThrow("公開作品だけを受け付けるかは true か false で指定してください");
   });
 
   it("準備中・主催だけは真偽値だけを受ける", () => {

@@ -138,6 +138,8 @@ export async function addCollection(
     closeAtDeadline?: boolean;
     /** 1 人が出せる作品の数 (#531)。 */
     entryLimit?: number;
+    /** 公開作品だけを受け付ける (#532)。 */
+    publicOnly?: boolean;
     draft?: boolean;
     hostsOnly?: boolean;
     /** 雛形の作品ページの URL か作品 ID (#276)。 */
@@ -157,6 +159,9 @@ export async function addCollection(
   }
   if (fields.closeAtDeadline === true) {
     await panel.getByLabel(/^締切で受付を止める/).check();
+  }
+  if (fields.publicOnly === true) {
+    await panel.getByLabel(/^公開作品だけを受け付ける/).check();
   }
   if (fields.entryLimit !== undefined) {
     await panel

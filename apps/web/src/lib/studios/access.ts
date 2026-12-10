@@ -300,6 +300,8 @@ export interface EntryTarget {
   readonly entryLimit: number | null;
   /** 出す人がこのコレクションに出している作品 (entry) の数。主催のピックは数えない。 */
   readonly ownEntries: number;
+  /** 公開作品だけを受け付けるか (#532)。メンバーの応募にだけ効く。 */
+  readonly publicOnly: boolean;
 }
 
 /** 作品を出せるかの判定に要る、作品の状態。 */
@@ -309,6 +311,8 @@ export interface EntrySketch {
   readonly currentRevision: string | null;
   /** この作品をもうこのコレクションに出しているか (出し直しは上限に数えない — #531)。 */
   readonly entered: boolean;
+  /** 作品の公開範囲。公開作品だけのコレクション (#532) で見る。 */
+  readonly visibility: Visibility;
 }
 
 export type EntryDecision =
@@ -322,6 +326,7 @@ export type EntryDecision =
         | "not_open"
         | "closed"
         | "limit_reached"
+        | "not_public"
         | "not_owner"
         | "not_saved";
     };
@@ -338,6 +343,8 @@ export type EntryDecision =
  * - 保存前の作品は出せない (版が無いと「何を出したか」を残せない)
  * - メンバーは 1 人が出せる数の上限 (#531) に達していたら新しい作品を出せない
  *   (`limit_reached`)。出している作品の出し直しは数えない。主催のピックは数えも縛りもしない
+ * - 公開作品だけのコレクション (#532) には、メンバーは限定公開の作品を出せない (`not_public`。
+ *   出し直しも)。主催のピックは縛らない
  *
  * 締切で止めない (既定の) コレクションでは締切を見ない。締切後も受けて、締切後の目印で
  * 示す (`isAfterDeadline`)。
@@ -367,6 +374,9 @@ export function canAddEntry(
   if (sketch.currentRevision === null) {
     return { allowed: false, reason: "not_saved" };
   }
+  if (publicOnlyBlocks(kind(role), target.publicOnly, sketch.visibility)) {
+    return { allowed: false, reason: "not_public" };
+  }
   if (
     role === "member" &&
     !sketch.entered &&
@@ -374,10 +384,26 @@ export function canAddEntry(
   ) {
     return { allowed: false, reason: "limit_reached" };
   }
-  return {
-    allowed: true,
-    kind: role === "host" ? "pick" : "entry",
-  };
+  return { allowed: true, kind: kind(role) };
+}
+
+/** その立場で出すと何として置かれるか。主催は自分の作品でもピック。 */
+function kind(role: StudioRole): EntryKind {
+  return role === "host" ? "pick" : "entry";
+}
+
+/**
+ * 公開作品だけのコレクションが、その作品を止めるか (#532 / ADR 0092)。止めるのはメンバーの
+ * 応募 (`entry`) で、作品が限定公開のときだけ。主催のピックは応募ではないので縛らない。
+ *
+ * 確かめるのは出す (出し直す) ときだけ。出した後に作者が限定公開へ戻しても、行は残す。
+ */
+export function publicOnlyBlocks(
+  kind: EntryKind,
+  publicOnly: boolean,
+  visibility: Visibility
+): boolean {
+  return kind === "entry" && publicOnly && visibility !== "public";
 }
 
 /**

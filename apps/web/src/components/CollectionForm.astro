@@ -111,6 +111,14 @@ const { collection, templateUrl, cancelable = false } = Astro.props;
     />
   </label>
   <label class="studio-checkbox">
+    <input
+      name="publicOnly"
+      type="checkbox"
+      checked={collection?.publicOnly ?? false}
+    />
+    <span>公開作品だけを受け付ける (限定公開の作品は出せません)</span>
+  </label>
+  <label class="studio-checkbox">
     <input name="draft" type="checkbox" checked={collection?.draft ?? false} />
     <span>準備中 (メンバーには見せない)</span>
   </label>

@@ -52,6 +52,8 @@ export interface DuplicatedCollection {
   readonly closeAtDeadline: boolean;
   /** 1 人が出せる作品の数の上限 (#531)。設定の一部として写す。 */
   readonly entryLimit: number | null;
+  /** 公開作品だけを受け付けるか (#532)。設定の一部として写す。 */
+  readonly publicOnly: boolean;
 }
 
 /**
@@ -76,5 +78,6 @@ export function duplicateCollections(
       opensAt: shiftDeadline(collection.opensAt, offset),
       closeAtDeadline: collection.closeAtDeadline,
       entryLimit: collection.entryLimit,
+      publicOnly: collection.publicOnly,
     }));
 }

@@ -583,6 +583,8 @@ export function startCollectionForm(
       // 受付の開始と、締切で受付を止めるか (#530)。締切との整合はサーバが確かめる。
       opensAt,
       closeAtDeadline: data.get("closeAtDeadline") !== null,
+      // 公開作品だけを受け付けるか (#532)。
+      publicOnly: data.get("publicOnly") !== null,
       // 1 人が出せる作品の数 (#531)。空なら無制限。範囲はサーバが確かめる。
       entryLimit:
         text("entryLimit").trim() === "" ? null : Number(text("entryLimit")),

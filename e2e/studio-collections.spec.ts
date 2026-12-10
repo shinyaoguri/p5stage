@@ -10,7 +10,9 @@
  * - **締切で受付を止めたコレクション**は締切の後にメンバーが出す・取り下げるのを断り、
  *   **受付の開始の前**は出させない。主催は外せる (#530 / ADR 0089)
  * - **1 人が出せる作品の数の上限**に達したメンバーは新しい作品を出せず、取り下げれば出せる。
- *   出し直しと主催のピックは数えない (#531 / ADR 0090)
+ *   出し直しと主催のピックは数えない (#531 / ADR 0091)
+ * - **公開作品だけを受け付ける**コレクションには、メンバーは限定公開の作品を出せない
+ *   (#532 / ADR 0092)
  * - 主催は誰の作品でも「主催のピック」として置ける。メンバーは他人の作品を出せず、
  *   コレクションも作れない・書き換えられない (画面に無い口を直に叩いても)
  *
@@ -669,6 +671,57 @@ test.describe("1 人が出せる作品の数 (#531)", () => {
       await expect(entry(page, "ピックの回", "一つ目")).toBeVisible();
       await member.reload();
       await addOwn(member, "ピックの回", { id: second, title: "二つ目" });
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+test.describe("公開作品だけを受け付ける (#532)", () => {
+  test("限定公開の作品は選べず案内が出て、公開の作品は出せる", async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const id = await createStudioAsHost(page, {
+      title: `E2E 公開作品だけ ${Date.now()}`,
+    });
+    await addCollection(page, { title: "公開作品の回", publicOnly: true });
+    const invite = await inviteUrl(page);
+    await expect(
+      collection(page, "公開作品の回").locator("[data-public-only-line]")
+    ).toBeVisible();
+    const edit = await openCollectionEdit(collection(page, "公開作品の回"));
+    await expect(edit.getByLabel(/^公開作品だけを受け付ける/)).toBeChecked();
+    await edit.getByRole("button", { name: "やめる" }).click();
+    const cid = await collection(page, "公開作品の回").getAttribute(
+      "data-collection-id"
+    );
+
+    const context = await memberContext(browser);
+    try {
+      const member = await context.newPage();
+      await joinAsMember(member, id, invite);
+      const hidden = await saveMemberSketch(member, id, "限定の作品");
+      const shown = await saveMemberSketch(member, id, "公開の作品", "public");
+
+      const panel = await openEntryPanel(collection(member, "公開作品の回"));
+      await expect(panel.locator("[data-public-only-note]")).toContainText(
+        "公開に切り替えると出せます"
+      );
+      await expect(panel.locator(`input[value='${hidden}']`)).toBeDisabled();
+      await panel.getByRole("button", { name: "やめる" }).click();
+
+      expect(
+        await callApi(
+          member,
+          "POST",
+          `/api/studios/${id}/collections/${cid}/entries`,
+          { sketch: hidden }
+        )
+      ).toBe(409);
+
+      await addOwn(member, "公開作品の回", { id: shown, title: "公開の作品" });
     } finally {
       await context.close();
     }
