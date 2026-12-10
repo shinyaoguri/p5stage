@@ -150,8 +150,15 @@ test.describe("エディタの「作品について」ドロワー (ADR 0083)", 
     );
     // 並びと見出しは作品ページと同じ定義 (sketch-page.spec.ts の同じ検査と対)。
     expect(
-      (await drawer.locator(".sketch-facts dt").allTextContents()).slice(0, 5)
-    ).toEqual(["作者", "更新", "公開範囲", "ライセンス", "AI の関与"]);
+      (await drawer.locator(".sketch-facts dt").allTextContents()).slice(0, 3)
+    ).toEqual(["公開範囲", "ライセンス", "AI の関与"]);
+    // 作者と更新は題の下の 1 行 (#549)。
+    await expect(drawer.locator("#sketch-about-byline a")).toHaveText(
+      "e2e-user"
+    );
+    await expect(
+      drawer.locator("#sketch-about-byline .sketch-updated time")
+    ).toBeVisible();
     await expect(drawer.locator("#sketch-visibility")).toHaveText("限定公開");
     await expect(drawer.locator("#sketch-visibility-change")).toHaveText(
       "公開にする"
@@ -159,6 +166,41 @@ test.describe("エディタの「作品について」ドロワー (ADR 0083)", 
     // 作品の置き場と削除は、保存した作品にだけ出る。
     await expect(drawer.locator("#sketch-page-link")).toBeVisible();
     await expect(drawer.locator("#sketch-delete-button")).toBeVisible();
+  });
+
+  test("保存のボタンは開いたときから見え、書く欄はドロワーの幅に収まる (#549)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await saveNewSketch(page, "E2E 下端の保存", "unlisted");
+
+    await openSketchInfo(page);
+    const drawer = page.locator("#sketch-info");
+    // 下端に固定しているので、スクロールせずに画面の中にある。
+    await expect(drawer.locator("#sketch-info-confirm")).toBeInViewport({
+      ratio: 1,
+    });
+    // 長いライセンスの名前でも、書く欄が自分の行の値の枠 (dd) からはみ出さない。値は右に
+    // 寄せているので、はみ出すなら右端の外か、左の見出しの上かのどちらか。両側を見る。
+    for (const selector of [
+      "#license-select",
+      "#ai-involvement-select",
+      "#sketch-visibility-change",
+    ]) {
+      const control = drawer.locator(selector);
+      const box = await control.boundingBox();
+      const cell = await control.locator("xpath=ancestor::dd[1]").boundingBox();
+      expect(box, selector).not.toBeNull();
+      expect(cell, selector).not.toBeNull();
+      if (box === null || cell === null) continue;
+      expect(Math.round(box.x), selector).toBeGreaterThanOrEqual(
+        Math.round(cell.x)
+      );
+      expect(Math.round(box.x + box.width), selector).toBeLessThanOrEqual(
+        Math.round(cell.x + cell.width)
+      );
+    }
   });
 
   test("書いている途中に外側をクリックしても閉じず、Esc で閉じる", async ({

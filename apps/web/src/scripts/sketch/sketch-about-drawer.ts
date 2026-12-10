@@ -42,6 +42,7 @@ import {
 } from "../../lib/sketches/sketch";
 import {
   SKETCH_ABOUT_HEADING,
+  sketchByline,
   sketchFacts,
   UNLISTED_NOTE,
   type SketchAbout,
@@ -99,6 +100,8 @@ export class SketchAboutDrawer {
   readonly #options: SketchAboutDrawerOptions;
   readonly #button: HTMLButtonElement;
   readonly #title: HTMLElement;
+  readonly #byline: HTMLElement;
+  readonly #notes: HTMLDetailsElement;
   readonly #facts: HTMLElement;
   readonly #description: HTMLTextAreaElement;
   readonly #tags: HTMLInputElement;
@@ -135,6 +138,8 @@ export class SketchAboutDrawer {
     this.#drawer = drawer;
     this.#options = options;
     this.#title = this.#find("#sketch-about-title");
+    this.#byline = this.#find("#sketch-about-byline");
+    this.#notes = this.#find<HTMLDetailsElement>("#sketch-about-notes");
     this.#facts = this.#find("#sketch-about-facts");
     this.#description = this.#find<HTMLTextAreaElement>("#description-input");
     this.#tags = this.#find<HTMLInputElement>("#tags-input");
@@ -256,6 +261,8 @@ export class SketchAboutDrawer {
     this.#tags.value = formatTagInput(this.#info.tags);
     this.#aiInvolvement.value = this.#info.aiInvolvement ?? UNSPECIFIED_VALUE;
     this.#note.textContent = this.#saved ? RULES_NOTE : UNSAVED_NOTE;
+    // 注意書きは畳んでおく。ただし保存が先に要ること (未保存) は隠さない。
+    this.#notes.open = !this.#saved;
     this.#renderLicense();
     this.#renderFacts();
     this.#setError(null);
@@ -329,6 +336,7 @@ export class SketchAboutDrawer {
 
     // ライセンス (#289 / ADR 0044)。選択肢と選べるかどうかは開くたびに決まる (`#renderLicense`)。
     this.#license.id = "license-select";
+    this.#license.className = "field field-dense";
     this.#license.addEventListener("change", () => {
       this.#licenseHint.textContent = this.#hintFor(this.#license.value);
     });
@@ -337,6 +345,7 @@ export class SketchAboutDrawer {
 
     // AI の関与 (#458 / ADR 0071)。「未申告」はいつでも選び直せる値として先頭に置く。
     this.#aiInvolvement.id = "ai-involvement-select";
+    this.#aiInvolvement.className = "field field-dense";
     const undeclared = document.createElement("option");
     undeclared.value = UNSPECIFIED_VALUE;
     undeclared.textContent = "未申告";
@@ -404,11 +413,9 @@ export class SketchAboutDrawer {
       aiInvolvement: this.#info.aiInvolvement,
       parent: this.#source.parent,
     };
+    this.#renderByline(about);
     const rows: Node[] = [];
     for (const fact of sketchFacts(about)) {
-      // 作者と更新は、保存した作品の応答が来てから (保存前の作品にはまだ無い)。
-      if (fact.key === "owner" && this.#source.ownerLogin === null) continue;
-      if (fact.key === "updated" && this.#source.updatedAt === null) continue;
       const dt = document.createElement("dt");
       dt.textContent = fact.label;
       const dd = document.createElement("dd");
@@ -417,6 +424,28 @@ export class SketchAboutDrawer {
       rows.push(dt, dd);
     }
     this.#facts.replaceChildren(...rows);
+  }
+
+  /**
+   * 題の下の「作者 · 更新」。作品ページと同じ `sketchByline` から引く。保存した作品の応答が
+   * 来るまで (保存前の作品) は作者も更新も無いので、両方そろうまで隠す。
+   */
+  #renderByline(about: SketchAbout): void {
+    const { ownerLogin, updatedAt } = this.#source;
+    this.#byline.hidden = ownerLogin === null || updatedAt === null;
+    if (this.#byline.hidden) {
+      this.#byline.replaceChildren();
+      return;
+    }
+    const { owner, updated } = sketchByline(about);
+    const separator = document.createElement("span");
+    separator.ariaHidden = "true";
+    separator.textContent = "·";
+    const when = document.createElement("span");
+    when.className = "sketch-updated";
+    for (const node of this.#valueOf(updated)) when.appendChild(node);
+    when.appendChild(document.createTextNode(` ${updated.label}`));
+    this.#byline.replaceChildren(...this.#plainValue(owner), separator, when);
   }
 
   /** 行の値。直せる行は書く欄、ほかは作品ページと同じ姿。 */
@@ -459,9 +488,12 @@ export class SketchAboutDrawer {
       element.target = "_blank";
       element.rel = fact.external === true ? "license noopener" : "noopener";
     }
-    return fact.suffix === undefined
-      ? [element]
-      : [element, document.createTextNode(fact.suffix)];
+    if (fact.suffix === undefined) return [element];
+    // リンクと続きの文字を 1 つにまとめる (値の枠は flex なので、分けると続きが次の行へ落ちる)。
+    const group = document.createElement("span");
+    group.appendChild(element);
+    group.appendChild(document.createTextNode(fact.suffix));
+    return [group];
   }
 
   /** 公開範囲。今の状態と、反対側へ変えるボタン (保存した作品だけ)。 */

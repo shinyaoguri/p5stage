@@ -185,27 +185,43 @@ function parentFact(parent: SketchAboutParent): SketchFact {
   }
 }
 
+/** ドロワーの頭で題の下に添える 1 行 (作者 · 更新)。 */
+export interface SketchByline {
+  readonly owner: SketchFact;
+  readonly updated: SketchFact;
+}
+
 /**
- * 「作品について」の行を、見せる順に組む。
- *
- * 並びは 作者・更新・公開範囲・ライセンス・AI の関与・派生元 (ADR 0079 決定 2 の並びに、
- * ADR 0083 で公開範囲を足した)。派生でない作品には派生元の行を出さない。
+ * 題の下に添える作者と更新 (#549)。行として並べず、題と一緒に「誰がいつ」を 1 行で言う
+ * (設定ドロワーと同じ行の形にそろえたとき、作品そのものの名乗りは頭に寄せた)。
  */
-export function sketchFacts(about: SketchAbout): SketchFact[] {
-  const facts: SketchFact[] = [
-    {
+export function sketchByline(about: SketchAbout): SketchByline {
+  return {
+    owner: {
       key: "owner",
       label: "作者",
       text: about.ownerLogin,
       href: userPath(about.ownerLogin),
     },
-    {
+    updated: {
       key: "updated",
       label: "更新",
       // サーバでの姿 (JST)。描く側が閲覧者のタイムゾーンで描き直す (#230)。
       text: formatDateTime(about.updatedAt, SERVER_TIME_ZONE),
       time: about.updatedAt,
     },
+  };
+}
+
+/**
+ * 「作品について」の行を、見せる順に組む。
+ *
+ * 並びは 公開範囲・ライセンス・AI の関与・派生元 (ADR 0079 決定 2 の並びに ADR 0083 で
+ * 公開範囲を足し、#549 で作者と更新を題の下の `sketchByline` へ移した)。派生でない作品には
+ * 派生元の行を出さない。
+ */
+export function sketchFacts(about: SketchAbout): SketchFact[] {
+  const facts: SketchFact[] = [
     {
       key: "visibility",
       label: "公開範囲",

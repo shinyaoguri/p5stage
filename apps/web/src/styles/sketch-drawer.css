@@ -42,8 +42,16 @@
     display var(--dur-cross) allow-discrete;
 }
 
+/* 開いている間は縦に積む。下端の保存 (エディタ) を、中身が短くても下端に置くため。
+   `display` は開いている間だけ書く — 閉じている間の `display: none` (UA) を上書きしない。 */
 .sketch-drawer:popover-open {
+  display: flex;
+  flex-direction: column;
   transform: none;
+}
+
+.sketch-drawer > * {
+  flex-shrink: 0;
 }
 
 @starting-style {
@@ -126,19 +134,56 @@
   display: none;
 }
 
+/* 節の見出し。設定ドロワーの節の見出し (`.settings-section-title`) と同じ強さ (#549)。 */
 .sketch-drawer-subheading {
   margin: 0 0 var(--unit);
-  color: var(--muted);
-  font-size: var(--text-label);
+  color: var(--fg);
+  font-size: 0.75rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
 }
 
+/* 題は大きく、その下の「作者 · 更新」は等幅の小さな 1 行。大小の対比で頭を作る
+   (ADR 0064 / #549)。 */
 .sketch-drawer-title {
   margin: 0;
-  font-size: 1rem;
+  font-size: 1.25rem;
   font-weight: 700;
+  line-height: 1.3;
   overflow-wrap: anywhere;
+}
+
+.sketch-byline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 calc(var(--unit) * 0.75);
+  margin: calc(var(--unit) / 2) 0 0;
+  color: var(--muted);
+  font-family: var(--code-font-family);
+  font-size: var(--text-meta);
+}
+
+.sketch-byline[hidden] {
+  display: none;
+}
+
+/* エディタの書く欄 (説明・タグ)。見出しは小さく薄く、欄は共通の `.field`。 */
+.sketch-drawer-field {
+  display: block;
+  margin-top: calc(var(--unit) * 2);
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+
+.sketch-drawer-field .field {
+  display: block;
+  width: 100%;
+  margin-top: calc(var(--unit) / 2);
+  font-size: var(--text-meta);
+}
+
+.sketch-drawer-field textarea {
+  min-height: 6rem;
+  resize: vertical;
 }
 
 .sketch-description {
@@ -167,21 +212,58 @@
   overflow-wrap: anywhere;
 }
 
-/* 作品のデータ。見出しと値の 2 列。値はデータで、操作 (リンク) だけ主色。 */
+/*
+ * 作品のデータ。見出しを左・値を右に寄せ、行を罫で区切る (#549 — 設定ドロワーの行と
+ * 同じ形)。エディタでは同じ位置の値が書く欄 (select・ボタン) に替わるだけで、行の形は
+ * 変えない。値はデータで、操作 (リンク) だけ主色。
+ */
 .sketch-facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: calc(var(--unit) / 2) calc(var(--unit) * 1.5);
   margin: 0;
+  border-bottom: var(--stroke-rule) solid var(--rule);
 }
 
+.sketch-facts dt,
+.sketch-facts dd {
+  padding: var(--unit) 0;
+  border-top: var(--stroke-rule) solid var(--rule);
+}
+
+/* 見出しと値の間は列の隙間ではなく見出しの余白で取る (隙間で罫が途切れないように)。 */
 .sketch-facts dt {
+  padding-inline-end: calc(var(--unit) * 1.5);
   color: var(--muted);
 }
 
 .sketch-facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--unit) / 2) var(--unit);
+  justify-content: flex-end;
+  align-items: center;
+  min-width: 0;
   margin: 0;
+  text-align: end;
   overflow-wrap: anywhere;
+}
+
+/* 書く欄は行の幅に収める (長いライセンスの名前で右端からはみ出さない)。 */
+.sketch-facts dd :is(select, button) {
+  max-width: 100%;
+}
+
+/* select は値の列いっぱいに広げ、行ごとに幅がばらつかないようにする。 */
+.sketch-facts dd select {
+  width: 100%;
+}
+
+/* 欄の下の説明 (選べない理由など) は欄の下へ回し、読む文なので左から組む。 */
+.sketch-facts dd .app-field-hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--text-label);
+  text-align: start;
 }
 
 /* 未指定・未申告は控えめに言うだけ。 */
@@ -196,12 +278,46 @@
   color: var(--muted);
 }
 
-/* 作者にだけ見える値 (閲覧数・Gist)。JS が作者だと確かめてから `hidden` を外す。 */
+/* 畳んだ注意書き (エディタ — #549)。欄の規則・ライセンスの対象・AI の関与の断り。 */
+.sketch-drawer-notes {
+  margin-top: var(--unit);
+  color: var(--muted);
+}
+
+.sketch-drawer-notes summary {
+  padding: calc(var(--unit) / 2) 0;
+  cursor: pointer;
+}
+
+.sketch-drawer-notes summary:hover {
+  color: var(--fg);
+}
+
+.sketch-drawer-notes .app-note {
+  margin-top: var(--unit);
+  font-size: var(--text-label);
+}
+
+.sketch-drawer-notes .app-note:empty {
+  display: none;
+}
+
+/* 作者にだけ見える値 (閲覧数・Gist・作品ページ)。JS が作者だと確かめてから `hidden` を
+   外す。データの行と同じく罫で区切って積む。 */
 .sketch-own-list {
   display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--unit) * 1.5);
-  align-items: baseline;
+  flex-direction: column;
+  margin: 0;
+  border-bottom: var(--stroke-rule) solid var(--rule);
+}
+
+.sketch-own-list > * {
+  padding: var(--unit) 0;
+  border-top: var(--stroke-rule) solid var(--rule);
+}
+
+.sketch-own-list > [hidden] {
+  display: none;
 }
 
 /* 履歴 (JS 無し・シークバーが立たない作品の道)。 */
@@ -270,4 +386,23 @@
 
 .sketch-drawer-section.sketch-danger {
   padding-top: calc(var(--unit) * 2);
+}
+
+/* 保存 (エディタ — #549)。下端に固定し、長い説明を書いてもスクロールせずに押せる。
+   形は設定ドロワーのフッタと同じ (上に罫・幅いっぱいのボタン)。 */
+.sketch-drawer-foot {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: calc(var(--unit) * 1.5) calc(var(--unit) * 2) calc(var(--unit) * 2);
+  border-top: var(--stroke-rule) solid var(--rule);
+  background: var(--surface);
+}
+
+.sketch-drawer-foot .button {
+  width: 100%;
+}
+
+.sketch-drawer-foot .app-dialog-error {
+  margin: 0 0 var(--unit);
 }

@@ -25,6 +25,7 @@
 import LocalTime from "./LocalTime.astro";
 import {
   SKETCH_ABOUT_HEADING,
+  sketchByline,
   sketchFacts,
   UNLISTED_NOTE,
   type SketchAbout,
@@ -52,6 +53,7 @@ type Props = ViewProps | EditProps;
 const props = Astro.props;
 const view = props.edit === true ? null : props;
 const facts = view === null ? [] : sketchFacts(view.about);
+const byline = view === null ? null : sketchByline(view.about);
 
 /**
  * 行の値の要素に付ける id とクラス。E2E と既存の CSS がこの名前で見ている
@@ -62,7 +64,6 @@ const VALUE_ID: Partial<Record<SketchFactKey, string>> = {
   "ai-involvement": "sketch-ai-involvement",
 };
 const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
-  updated: "sketch-updated",
   parent: "sketch-lineage",
 };
 ---
@@ -102,6 +103,19 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
     <Fragment>
       <section class="sketch-drawer-section">
         <p class="sketch-drawer-title">{view.title}</p>
+        {byline !== null && (
+          <p class="sketch-byline">
+            <a href={byline.owner.href}>{byline.owner.text}</a>
+            <span aria-hidden="true">·</span>
+            <span class="sketch-updated">
+              {/* 時刻は閲覧者のタイムゾーンで描き直す (#230 — このページも共有キャッシュに載る) */}
+              {byline.updated.time !== undefined && (
+                <LocalTime value={byline.updated.time} />
+              )}{" "}
+              {byline.updated.label}
+            </span>
+          </p>
+        )}
         {view.description !== "" && (
           <p class="sketch-description">{view.description}</p>
         )}
@@ -132,11 +146,10 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
               <Fragment>
                 <dt>{fact.label}</dt>
                 <dd class={DD_CLASS[fact.key]} data-fact={fact.key}>
-                  {fact.time !== undefined ? (
-                    // 時刻は閲覧者のタイムゾーンで描き直す (#230 — このページも共有キャッシュに載る)
-                    <LocalTime value={fact.time} />
-                  ) : fact.href !== undefined ? (
-                    <Fragment>
+                  {fact.href !== undefined ? (
+                    // リンクと続きの文字 (「(作者) から派生」) を 1 つにまとめる — 値の枠は
+                    // flex なので、分けると続きだけが次の行へ落ちる
+                    <span>
                       <a
                         class={valueClass}
                         id={id}
@@ -152,7 +165,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
                         {fact.text}
                       </a>
                       {fact.suffix}
-                    </Fragment>
+                    </span>
                   ) : (
                     <span class={valueClass} id={id} title={fact.title}>
                       {fact.text}
@@ -172,18 +185,22 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
     <Fragment>
       <section class="sketch-drawer-section">
         <p class="sketch-drawer-title" id="sketch-about-title"></p>
-        <label class="app-field">
+        {/* 作者 · 更新。保存した作品の応答が来るまでは JS が隠しておく */}
+        <p class="sketch-byline" id="sketch-about-byline" hidden></p>
+        <label class="sketch-drawer-field">
           説明
           <textarea
+            class="field"
             id="description-input"
             rows="5"
             maxlength={DESCRIPTION_MAX_LENGTH}
             placeholder="どんな作品か、操作の仕方など"
           ></textarea>
         </label>
-        <label class="app-field">
+        <label class="sketch-drawer-field">
           タグ (カンマ区切り)
           <input
+            class="field"
             type="text"
             id="tags-input"
             placeholder="generative, 3d, 実験"
@@ -191,24 +208,18 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
             spellcheck="false"
           />
         </label>
-        <p class="app-note" id="sketch-info-note"></p>
       </section>
 
       <section class="sketch-drawer-section">
         {/* 行は JS が sketch-about.ts から組む。ライセンス・AI の関与・公開範囲は書く欄になる */}
         <dl class="sketch-facts" id="sketch-about-facts"></dl>
-        <p class="app-note" id="license-scope-note"></p>
-        <p class="app-note" id="ai-involvement-note"></p>
-        <p class="app-dialog-error" id="sketch-info-error" role="alert"></p>
-        <div class="app-dialog-actions">
-          <button
-            type="button"
-            class="button button-primary app-dialog-proceed"
-            id="sketch-info-confirm"
-          >
-            保存
-          </button>
-        </div>
+        {/* 注意書きは 1 か所に畳む (#549)。保存が先に要るとき (未保存) だけ JS が開いて見せる */}
+        <details class="sketch-drawer-notes" id="sketch-about-notes">
+          <summary>書き方とライセンスについて</summary>
+          <p class="app-note" id="sketch-info-note"></p>
+          <p class="app-note" id="license-scope-note"></p>
+          <p class="app-note" id="ai-involvement-note"></p>
+        </details>
       </section>
     </Fragment>
   )}
@@ -242,4 +253,19 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
     id="sketch-danger"
     hidden
   ></section>
+
+  {/* 保存は下端に固定する (#549 — 設定ドロワーのフッタと同じ形)。長い説明を書いても、
+    スクロールせずに押せる */}
+  {view === null && (
+    <div class="sketch-drawer-foot">
+      <p class="app-dialog-error" id="sketch-info-error" role="alert"></p>
+      <button
+        type="button"
+        class="button button-primary"
+        id="sketch-info-confirm"
+      >
+        保存
+      </button>
+    </div>
+  )}
 </aside>

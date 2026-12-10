@@ -426,10 +426,17 @@ test.describe("作品ページの帯とドロワー (#466)", () => {
     await expect(drawer.locator(".sketch-tags a").first()).toBeVisible();
     await expect(drawer.locator("#sketch-license")).toBeVisible();
     // 行の並びと表記は、エディタと同じ定義 (lib/sketches/sketch-about.ts) から引く (ADR 0083)。
-    // 派生の作品なら最後に派生元が続くので、頭の 5 行を見る。
+    // 派生の作品なら最後に派生元が続くので、頭の 3 行を見る。作者と更新は題の下の 1 行 (#549)。
     expect(
-      (await drawer.locator(".sketch-facts dt").allTextContents()).slice(0, 5)
-    ).toEqual(["作者", "更新", "公開範囲", "ライセンス", "AI の関与"]);
+      (await drawer.locator(".sketch-facts dt").allTextContents()).slice(0, 3)
+    ).toEqual(["公開範囲", "ライセンス", "AI の関与"]);
+    await expect(drawer.locator(".sketch-byline a")).toHaveAttribute(
+      "href",
+      /^\/@/
+    );
+    await expect(
+      drawer.locator(".sketch-byline .sketch-updated time")
+    ).toBeVisible();
     await expect(drawer.locator('[data-fact="visibility"]')).toHaveText("公開");
     // 作者にだけ見える値・削除は、作者でなければ出ない。
     await expect(drawer.locator("#sketch-own")).toBeHidden();
