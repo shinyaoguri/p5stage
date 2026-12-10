@@ -53,11 +53,20 @@
   color: var(--fg);
 }
 
-/* 開いているファイル。ティールの塗り (ADR 0064 決定 3 の 3、#415)。下のスケッチの明暗に
-   よらず、どれを編集しているかが分かる。 */
+/* 開いているファイル。字を起こし、主色の細い下線を引く (ADR 0077 決定 1)。
+   帯は墨の地なので、下のスケッチの明暗によらずどれを編集しているかが分かる。
+
+   ティールで塗っていた頃 (#415) は、帯の中で一番目を引くのがこのタブだった。選択中を
+   主色で示すこと (ADR 0067 決定 2) は変えず、色の面積だけを線 1 本に減らす。線は
+   `text-decoration` で引く — 箱の寸法に入らないので、タブの高さも並びも動かない。
+   引くのは名前だけ (タブに引くと、子の削除ボタンの下まで伸びる)。 */
 .file-tab.is-active {
-  background: var(--accent);
-  color: var(--on-accent);
+  color: var(--fg);
+}
+
+.file-tab.is-active .file-tab-name {
+  text-decoration: underline var(--stroke) var(--accent);
+  text-underline-offset: 6px;
 }
 
 /* キーボードで移ってきたときだけ枠を出す (マウス操作では出さない)。 */

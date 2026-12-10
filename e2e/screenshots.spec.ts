@@ -78,6 +78,16 @@ const SHOTS = [
     caption: "上端の帯を拡大 (タブ・作品の名前・保存・操作列)",
   },
   {
+    file: "83-editor-bar-quiet.png",
+    caption:
+      "書いている間の上端の帯 — エディタに打つと帯ごと沈む (#504 / ADR 0077)。ポインタを動かす・押す・キーボードで帯に入ると戻る",
+  },
+  {
+    file: "84-editor-bar-quiet-motion.webp",
+    caption:
+      "書いている間の上端の帯 (動き) — 打つと沈み、ポインタを動かすと戻る (録画にマウスのカーソルは映らない)",
+  },
+  {
     file: "64-editor-top-narrow.png",
     caption:
       "エディタの上端 (375 — 1 段目: ホーム │ 操作列、2 段目: 実行・作品名、3 段目: ファイルタブを全幅に #332)",
@@ -618,6 +628,16 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/02-editor-top.png`,
       clip: { x: 0, y: 0, width: 1280, height: 48 },
     });
+
+    // 書いている間は帯ごと沈む (#504 / ADR 0077 決定 2)。打った直後の画面全体。
+    await page.locator("#editor .view-lines").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" // e2e");
+    await expect(page.locator(".editor-bar")).toHaveCSS("opacity", "0.2");
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/83-editor-bar-quiet.png` });
+    await page.mouse.move(640, 20);
+    await expect(page.locator(".editor-bar")).toHaveCSS("opacity", "1");
 
     await openWorkMenu(page);
     await settle(page);
@@ -1853,6 +1873,45 @@ test.describe("画面の証跡 @shots", () => {
         file: "44-card-hover-motion.webp",
         from,
         clip,
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("書いている間の帯 (動き) @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await openEditor(page);
+      await page.locator("#editor .view-lines").click();
+      await page.keyboard.press("End");
+      await settle(page);
+      const bar = page.locator(".editor-bar");
+      const from = elapsed();
+
+      // 出ている帯 → 打つと沈む → しばらく打ち続ける → ポインタを動かすと戻る。
+      await page.waitForTimeout(800);
+      await page.keyboard.type(" // quiet while typing", { delay: 60 });
+      await expect(bar).toHaveCSS("opacity", "0.2");
+      await page.waitForTimeout(800);
+      await page.mouse.move(640, 300);
+      await page.mouse.move(660, 20, { steps: 8 });
+      await expect(bar).toHaveCSS("opacity", "1");
+      await page.waitForTimeout(1000);
+
+      // 帯と、打っているコードの先頭の数行を切り出す。
+      await saveMotion(page, testInfo, {
+        file: "84-editor-bar-quiet-motion.webp",
+        from,
+        clip: { x: 0, y: 0, width: MOTION_VIEWPORT.width, height: 200 },
       });
     } finally {
       await context.close();
