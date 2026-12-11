@@ -27,6 +27,7 @@ import {
   login,
   loginAsSecondViewer,
   openEditor,
+  openShareMenu,
   saveNewSketch,
   startLive,
   typeIntoEditor,
@@ -75,23 +76,14 @@ async function savePublicSketch(page: Page, title: string): Promise<string> {
   return id;
 }
 
-/** エディタの受け付けのスイッチ (帯の「見せる」のメニューの末尾 — ADR 0099 決定 3)。 */
+/** エディタの受け付けのスイッチ (帯の「共有」のメニューの末尾 — ADR 0110 決定 2)。 */
 function toggle(page: Page) {
   return page.locator("#reactions-toggle");
 }
 
-/** 「見せる」のメニューを開く (開いていれば何もしない)。 */
-async function openShowMenu(page: Page): Promise<void> {
-  const opener = page.locator("#show-toggle");
-  if ((await opener.getAttribute("aria-expanded")) !== "true") {
-    await opener.click();
-  }
-  await expect(page.locator("#show-menu")).toBeVisible();
-}
-
 /** スイッチを押して、着地 (`aria-pressed`) を待つ。 */
 async function setAccepting(page: Page, accepting: boolean): Promise<void> {
-  await openShowMenu(page);
+  await openShareMenu(page);
   await expect(toggle(page)).toBeVisible();
   await expect(toggle(page)).toBeEnabled();
   if ((await toggle(page).getAttribute("aria-pressed")) !== String(accepting)) {

@@ -456,8 +456,8 @@ test.describe("作品ページの帯とドロワー (#466)", () => {
     ).toBeAttached();
     await expect(bar.locator("#account-menu-toggle")).toBeVisible();
     await expect(bar.getByRole("button", { name: /その他/ })).toHaveCount(0);
-    // 公開作品に限定公開の札は無い。
-    await expect(bar.locator(".sketch-unlisted")).toHaveCount(0);
+    // 公開作品に限定公開の札は出ない (器は JS が出し入れするので置いてある — #711)。
+    await expect(bar.locator(".sketch-unlisted")).toBeHidden();
 
     // サイトのヘッダー・フッターは出さない (全面表示)。
     await expect(page.locator("header.site-header")).toHaveCount(0);
@@ -728,9 +728,7 @@ test.describe("狭い画面の帯の 2 段目 (#670)", () => {
     }
   }
 
-  test("作者本人: 題が読め、エディタで開くと派生させるに届く", async ({
-    page,
-  }) => {
+  test("作者本人: 題が読め、エディタで開くに届く", async ({ page }) => {
     await openEditor(page);
     await login(page);
     await typeIntoEditor(
@@ -741,8 +739,7 @@ test.describe("狭い画面の帯の 2 段目 (#670)", () => {
 
     await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
     await expect(page.locator("#sketch-edit-link")).toBeVisible();
-    await expect(page.locator("#sketch-copy-button")).toBeVisible();
-    await expectFits(page, ["sketch-edit-link", "sketch-copy-button"]);
+    await expectFits(page, ["sketch-edit-link"]);
     // 詰めた「編集」は見た目だけ。名前は元の文言のまま。
     await expect(page.locator("#sketch-edit-link")).toHaveAccessibleName(
       "エディタで開く"

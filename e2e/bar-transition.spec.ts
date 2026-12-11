@@ -18,6 +18,7 @@ const SHARED = [
   "sketch-bar-name",
   "sketch-bar-view",
   "sketch-bar-info",
+  "sketch-bar-share",
   "sketch-bar-fullscreen",
   "sketch-bar-menu",
   "sketch-stage",
@@ -116,6 +117,7 @@ async function rightSlots(page: Page) {
   const slots: Record<string, { x: number; width: number } | null> = {};
   for (const selector of [
     "#sketch-info-toggle",
+    "#share-toggle",
     "#fullscreen",
     "#account-menu-toggle",
   ]) {

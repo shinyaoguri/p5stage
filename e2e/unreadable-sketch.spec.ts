@@ -15,6 +15,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   login,
   openEditor,
+  openShareMenu,
   openSketchInfo,
   saveButton,
   typeIntoEditor,
@@ -28,8 +29,7 @@ const FOREIGN_SKETCH = "E2EForeignSkt001";
 async function expectNewSketch(page: Page): Promise<void> {
   await openSketchInfo(page);
   const drawer = page.locator("#sketch-info");
-  // 公開範囲の変更と削除はドロワーの作者の節・末尾にあり、保存前は出ない (ADR 0099 決定 6)。
-  await expect(drawer.locator("#sketch-visibility-change")).toBeHidden();
+  // 削除はドロワーの末尾にあり、保存前は出ない (ADR 0099 決定 6)。
   await expect(drawer.locator("#sketch-delete-button")).toBeHidden();
   await expect(drawer.locator("#sketch-info-note")).toHaveText(
     /まだ保存されていません/
@@ -39,7 +39,11 @@ async function expectNewSketch(page: Page): Promise<void> {
     "CC BY 4.0"
   );
   await expect(drawer.locator("#sketch-delete-button")).toBeHidden();
-  await expect(drawer.locator("#sketch-visibility-change")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  // 公開範囲の切り替えは「共有」にあり、保存前は出ない (ADR 0110 決定 2)。
+  await openShareMenu(page);
+  await expect(page.locator("#share-unsaved")).toBeVisible();
+  await expect(page.locator("#share-visibility-public")).toBeHidden();
   await page.keyboard.press("Escape");
 }
 

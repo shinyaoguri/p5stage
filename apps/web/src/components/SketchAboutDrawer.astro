@@ -168,9 +168,10 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
             );
           })}
         </dl>
-        {view.about.visibility === "unlisted" && (
-          <p class="sketch-warning">限定公開 — {UNLISTED_NOTE}。</p>
-        )}
+        {/* 作品ページで公開範囲を変えたら JS が出し入れする (#711 — sketch-share.ts) */}
+        <p class="sketch-warning" hidden={view.about.visibility === "public"}>
+          限定公開 — {UNLISTED_NOTE}。
+        </p>
       </section>
     </Fragment>
   ) : (
@@ -227,7 +228,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
       <a id="sketch-gist" target="_blank" rel="noopener noreferrer" hidden>
         Gist
       </a>
-      {/* エディタでは、帯の「見せる」の「見ている人の画面を開く」と同じ恒久リンクもここに置く */}
+      {/* エディタでは、帯の「共有」の「別の窓で見る」と同じ恒久リンクもここに置く */}
       {view === null && (
         <a id="sketch-page-link" target="_blank" rel="noopener" hidden>
           作品ページ

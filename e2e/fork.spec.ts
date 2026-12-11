@@ -15,14 +15,14 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { FOREIGN_GIST_ID } from "./fake-github/viewer";
 import {
-  answerConfirm,
   expectGeneration,
   login,
   openEditor,
-  openSketchInfo,
+  openShareMenu,
   saveAgain,
   saveButton,
   saveNewSketch,
+  switchVisibility,
   typeIntoEditor,
 } from "./helpers";
 
@@ -90,25 +90,21 @@ test.describe("派生", () => {
     const forkedId = await fork(page, FOREIGN_ID);
     await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
 
-    await openSketchInfo(page);
-    const note = page.locator("#sketch-visibility-note");
+    await openShareMenu(page);
+    const note = page.locator("#share-visibility-note");
     await expect(note).toHaveText(
       "このままでは一覧に載りません (派生元から変えていません)。書き換えて保存すると載ります"
     );
 
     // 公開にし直すときの確認も、載ると言わずに載らない理由を言う。
-    await page.locator("#sketch-visibility-change").click();
-    await answerConfirm(page, "限定公開にする");
-    await expect(page.locator("#sketch-visibility")).toHaveText("限定公開");
+    await switchVisibility(page, "unlisted");
     // 限定公開の間は限定公開の注意だけ (どのみち一覧に載らない)。
     await expect(note).not.toContainText("派生元");
-    await page.locator("#sketch-visibility-change").click();
-    const asked = await answerConfirm(page, "公開にする");
+    const asked = await switchVisibility(page, "public");
     expect(asked).toContain(
       "ギャラリーと検索に載りません (派生元から変えていません)"
     );
     await expect(note).toContainText("派生元から変えていません");
-    await page.locator("#sketch-info .sketch-drawer-close").click();
 
     // 書き換えて保存すると、判定が消えて注意も消える。
     await typeIntoEditor(
@@ -116,9 +112,8 @@ test.describe("派生", () => {
       "function setup() { createCanvas(100, 100); background(200); }"
     );
     await saveAgain(page);
-    await openSketchInfo(page);
-    await expect(page.locator("#sketch-visibility")).toHaveText("公開");
-    await expect(note).toHaveCount(0);
+    await openShareMenu(page);
+    await expect(note).toHaveText("一覧・検索・タグのページに並びます");
     expect(new URL(page.url()).searchParams.get("sketch")).toBe(forkedId);
   });
 
@@ -196,7 +191,7 @@ test.describe("派生", () => {
     await saveAgain(page);
   });
 
-  test("自分の作品からも、同じ「派生させる」で新しい作品にできる", async ({
+  test("自分の作品からも、「共有」の「派生を作る」で新しい作品にできる (#711)", async ({
     page,
   }) => {
     await openEditor(page);
@@ -208,12 +203,13 @@ test.describe("派生", () => {
     const sourceGist = await gistHref(page);
 
     /*
-     * 名前は他人の作品と同じ「派生」(ADR 0041)。ボタンの id は、自分の作品か
-     * どうかで分けてある (#sketch-copy-button)。
+     * 言葉は他人の作品と同じ「派生」(ADR 0041)。作者の入口は帯ではなく「共有」の中
+     * (#sketch-copy-button — ADR 0110 決定 2)。
      */
     await expect(page.locator("#sketch-fork-button")).toHaveCount(0);
+    await openShareMenu(page);
     const copy = page.locator("#sketch-copy-button");
-    await expect(copy).toHaveText("派生させる");
+    await expect(copy).toHaveText("派生を作る");
     await copy.click();
     await expect(page.locator("#fork-dialog")).toBeVisible();
     await page.locator("#fork-confirm").click();

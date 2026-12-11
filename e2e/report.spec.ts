@@ -15,8 +15,8 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   login,
   openEditor,
+  openShareMenu,
   openSketchDrawer,
-  openSketchInfo,
   saveNewSketch,
   sketchDrawer,
 } from "./helpers";
@@ -111,7 +111,7 @@ test.describe("作品の通報", () => {
     );
     expect(response.status()).toBe(422);
 
-    // 運営が外すと、作者には作品の情報で知らせる (理由も数も出さない)。外すのは管理者の
+    // 運営が外すと、作者には「共有」の公開範囲の下で知らせる (理由も数も出さない)。外すのは管理者の
     // API で直に (ログインしている人が管理者でもある)。
     const decide = (action: string) =>
       page.request.post(`${WEB_ORIGIN}/api/admin/reports/${id}`, {
@@ -122,8 +122,8 @@ test.describe("作品の通報", () => {
     expect((await decide("hide")).status()).toBe(303);
     try {
       await page.goto(`/edit?sketch=${id}`);
-      await openSketchInfo(page);
-      await expect(page.locator("#sketch-visibility-note")).toHaveText(
+      await openShareMenu(page);
+      await expect(page.locator("#share-visibility-note")).toHaveText(
         "運営の確認のため、一覧から外しています。心当たりが無いときは、利用規約の窓口からお知らせください"
       );
     } finally {

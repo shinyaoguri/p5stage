@@ -15,7 +15,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   openEditor,
-  openWorkMenu,
+  openShareMenu,
   saveAgain,
   saveButton,
   setProjectName,
@@ -38,7 +38,7 @@ function sketchCode(marker: string): string {
 
 /** 「スタジオへ出す」を開き、候補が並ぶまで待つ。 */
 async function openSubmitDialog(page: Page): Promise<void> {
-  await openWorkMenu(page);
+  await openShareMenu(page);
   await page.locator("#studio-submit").click();
   const dialog = page.locator("#studio-submit-dialog");
   await expect(dialog).toBeVisible();

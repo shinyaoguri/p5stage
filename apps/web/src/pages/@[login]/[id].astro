@@ -389,11 +389,14 @@ const notice = (() => {
           )}
           <span class="sketch-author-name">{sketch.ownerLogin}</span>
         </a>
-        {sketch.visibility === "unlisted" && (
-          <span class="sketch-unlisted" title={UNLISTED_NOTE}>
-            限定公開
-          </span>
-        )}
+        {/* 作者がこのページで公開範囲を変えたら JS が出し入れする (#711 — sketch-share.ts) */}
+        <span
+          class="sketch-unlisted"
+          title={UNLISTED_NOTE}
+          hidden={sketch.visibility === "public"}
+        >
+          限定公開
+        </span>
         {/* 件数だけを載せる (誰に対しても同じ HTML — ADR 0033 の決定 2)。押せる
           ボタンへの差し替えは、ログインしていて作者でない人にだけ JS が行う */}
         <span class="sketch-like" id="sketch-like">
@@ -462,6 +465,10 @@ const notice = (() => {
             <path d="M12 11v6M12 7v1"></path>
           </svg>
         </button>
+        {/* 共有 (#711 / ADR 0110 決定 2)。エディタと同じ位置・同じ部品で、JS が組み立てる。
+              ここに出し分けは書かない — 公開範囲の切り替えと「派生を作る」は、作者だと
+              分かってから JS が足す (scripts/sketch/sketch-share.ts)。 */}
+        <div class="sketch-share" id="sketch-share"></div>
         {/* 画面を最大化する。使えない環境では中身ごと出ない (fullscreen-button.ts)。 */}
         <div class="sketch-fullscreen" id="sketch-fullscreen"></div>
         {/* 右端のメニュー (ADR 0099 決定 5)。アカウントと「その他」(ソースコード・規約・
@@ -658,6 +665,7 @@ const notice = (() => {
   import "../../styles/sketch-view.css";
 
   import { SketchActions } from "../../scripts/sketch/sketch-actions";
+  import { SketchShare } from "../../scripts/sketch/sketch-share";
   import { SketchView } from "../../scripts/sketch/sketch-view";
   import { mountSketchViewMode } from "../../scripts/sketch/sketch-view-mode";
   import { startViewBeacon } from "../../scripts/sketch/view-beacon";
@@ -674,11 +682,15 @@ const notice = (() => {
     // 表示モード。保存値・`?view=` を当てるのは実行と独立。
     mountSketchViewMode(root);
 
+    const shareHost = root.querySelector<HTMLElement>("#sketch-share");
+    const share = shareHost === null ? null : new SketchShare(root, shareHost);
+
     // 実行と独立に走らせる。セッションの問い合わせを待つ間、閲覧は止めない。
     const bar = root.querySelector<HTMLElement>("#sketch-actions");
     if (bar) {
       void new SketchActions(root, {
         bar,
+        share,
         own: root.querySelector<HTMLElement>("#sketch-own"),
         danger: root.querySelector<HTMLElement>("#sketch-danger"),
         report: root.querySelector<HTMLElement>("#sketch-report"),

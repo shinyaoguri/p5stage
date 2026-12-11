@@ -17,13 +17,14 @@
   z-index: 40;
   /* 操作列の下。28px のボタンと上下の余白 (0.5rem) の分だけ空ける。 */
   top: 3rem;
-  /* 右端は操作列・エディタと同じ縦線 (styles/editor-chrome.css)。 */
-  right: max(0.5rem, var(--editor-padding));
+  /* 右端は操作列・エディタと同じ縦線 (styles/editor-chrome.css)。作品ページは
+     `--editor-padding` を持たないので落とし先を置く (無いと指定ごと無効になり左へ寄る)。 */
+  right: max(0.5rem, var(--editor-padding, 0.5rem));
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   /* 狭い画面では画面幅に収める。左右の余白ぶんを引く。 */
-  max-width: calc(100% - 2 * max(0.5rem, var(--editor-padding)));
+  max-width: calc(100% - 2 * max(0.5rem, var(--editor-padding, 0.5rem)));
   transition: right var(--dur-cross) var(--ease-out);
   /*
    * 触れない要素にする。canvastage は URL 付きの知らせにリンクとコピーボタンを

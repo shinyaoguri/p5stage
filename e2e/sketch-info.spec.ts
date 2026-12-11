@@ -160,9 +160,8 @@ test.describe("エディタの「作品について」ドロワー (ADR 0083)", 
       drawer.locator("#sketch-about-byline .sketch-updated time")
     ).toBeVisible();
     await expect(drawer.locator("#sketch-visibility")).toHaveText("限定公開");
-    await expect(drawer.locator("#sketch-visibility-change")).toHaveText(
-      "公開にする"
-    );
+    // 変える入口は帯の「共有」だけ (ADR 0110 決定 2)。
+    await expect(drawer.locator("#sketch-visibility-change")).toHaveCount(0);
     // 作品の置き場と削除は、保存した作品にだけ出る。
     await expect(drawer.locator("#sketch-page-link")).toBeVisible();
     await expect(drawer.locator("#sketch-delete-button")).toBeVisible();
@@ -202,10 +201,7 @@ test.describe("エディタの「作品について」ドロワー (ADR 0083)", 
         )
       )
       .toBe(false);
-    for (const selector of [
-      "#ai-involvement-select",
-      "#sketch-visibility-change",
-    ]) {
+    for (const selector of ["#ai-involvement-select"]) {
       // 見えていない欄は大きさ 0 で測れてしまい、比べても何も確かめない。
       await expect(drawer.locator(selector), selector).toBeVisible();
       const rects = await drawer.locator(selector).evaluate((control) => {

@@ -67,6 +67,10 @@
   view-transition-name: sketch-bar-info;
 }
 
+#share-toggle {
+  view-transition-name: sketch-bar-share;
+}
+
 #fullscreen {
   view-transition-name: sketch-bar-fullscreen;
 }
@@ -96,6 +100,7 @@
 ::view-transition-group(sketch-bar-name),
 ::view-transition-group(sketch-bar-view),
 ::view-transition-group(sketch-bar-info),
+::view-transition-group(sketch-bar-share),
 ::view-transition-group(sketch-bar-fullscreen),
 ::view-transition-group(sketch-bar-menu),
 ::view-transition-group(sketch-stage),
@@ -121,6 +126,7 @@
 ::view-transition-old(sketch-bar-name),
 ::view-transition-old(sketch-bar-view),
 ::view-transition-old(sketch-bar-info),
+::view-transition-old(sketch-bar-share),
 ::view-transition-old(sketch-bar-fullscreen),
 ::view-transition-old(sketch-bar-menu) {
   display: none;
@@ -131,6 +137,7 @@
 ::view-transition-new(sketch-bar-name),
 ::view-transition-new(sketch-bar-view),
 ::view-transition-new(sketch-bar-info),
+::view-transition-new(sketch-bar-share),
 ::view-transition-new(sketch-bar-fullscreen),
 ::view-transition-new(sketch-bar-menu) {
   animation: none;

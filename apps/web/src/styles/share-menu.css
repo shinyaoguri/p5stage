@@ -1,0 +1,136 @@
+/*
+ * 帯の「共有」(#711 / ADR 0110 決定 2)。組み立ては scripts/sketch/share-menu.ts。
+ *
+ * 顔は共有のアイコン。ライブにかかわる間 (ライブ中・接続中・断られた) はライブの印
+ * (broadcast-indicator.css) に替わり、限定公開の間は右上に鍵を添える。
+ */
+
+/* 印が人数を添えるときは横に伸びる (アイコンボタンの固定幅をやめる)。鍵の基準にもなる。 */
+.toolbar-btn.share-toggle {
+  position: relative;
+  width: auto;
+  min-width: var(--toolbar-btn-size);
+}
+
+/* 保存前は薄く出す。押すと、先に保存するよう案内する。 */
+.share-menu[data-unsaved="true"] .share-toggle:not(.is-active) {
+  opacity: 0.6;
+}
+
+/* ライブにかかわる間は印だけを出し、共有のアイコンは引っ込める。 */
+.share-menu:not([data-presence="off"]) .share-toggle > svg {
+  display: none;
+}
+
+.share-menu[data-presence="off"] .share-toggle .broadcast-indicator {
+  display: none;
+}
+
+/* 押せるボタンの中に入るので、印は自分の幅を持たない (ボタンが持つ)。 */
+.share-toggle .broadcast-indicator {
+  min-width: 0;
+  padding-inline: 0.375rem;
+  cursor: inherit;
+}
+
+/* 限定公開の鍵。下の線と重なって潰れないよう、帯の地で縁を抜く。 */
+.share-lock {
+  display: none;
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.share-menu[data-visibility="unlisted"][data-presence="off"] .share-lock {
+  display: block;
+}
+
+.toolbar-btn .share-lock svg {
+  display: block;
+  width: 10px;
+  height: 10px;
+  stroke-width: 2.6;
+}
+
+/* ---- パネル ---- */
+
+.share-menu .menu-panel {
+  width: 18rem;
+  max-width: none;
+  /* 帯の行間は 2 画面で違う。同じパネルなので同じ高さにそろえる。 */
+  line-height: 1.6;
+}
+
+/* 横向きのスマホなど高さが足りないときは、パネルの中を流す。枠は外側が描くので残る。 */
+.share-menu .menu-body {
+  max-height: calc(100dvh - var(--bar-menu-top) - var(--unit) * 3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 高さが足りないときに流すのはパネルで、中の行は縮めない (縮むと文字が切れる)。 */
+.share-menu .menu-body > * {
+  flex: none;
+}
+
+/* 理由まで言う行なので折り返す (`.menu-note` は 1 行で切る。詳細度を上げて勝たせる —
+   束ねた CSS では読み込む順が決まらない)。 */
+.share-menu .share-note {
+  overflow: visible;
+  line-height: 1.6;
+  white-space: normal;
+}
+
+.share-menu .share-note[hidden],
+.share-visibility .segmented-switch[hidden] {
+  display: none;
+}
+
+/* 公開範囲。塗りは帯の中と同じく沈める (主色は「始める」などの操作に残す)。 */
+.share-visibility {
+  --segmented-active-bg: var(--rule);
+  --segmented-active-fg: var(--fg);
+  /* エディタの帯は枠を消している (ADR 0077)。パネルの中では選べることを枠で示す。 */
+  --segmented-frame: var(--rule);
+
+  padding: 0.125rem 0.375rem;
+}
+
+.share-visibility:has(> [hidden]) {
+  display: none;
+}
+
+/*
+ * 狭い幅では、ボタンの下ではなく帯の幅いっぱいに開く。ボタンは帯の中ほどにあり、右端に
+ * そろえると左が画面の外へ出る。基準を帯 (`position: absolute`) に移すだけで足りる。
+ */
+@media (width < 48rem) {
+  .share-menu.menu-host {
+    position: static;
+  }
+
+  .share-menu .menu-panel {
+    right: var(--unit);
+    left: var(--unit);
+    width: auto;
+  }
+}
+
+/* リアクションの受け付け。受け付けている間はライブの印と同じアクセントの色にし、
+   「オン」の札を添える (状態の正本は `aria-pressed`)。 */
+.reactions-toggle-state {
+  display: none;
+  margin-left: auto;
+  padding-left: var(--unit);
+  font-size: 0.75rem;
+}
+
+.reactions-toggle[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+.reactions-toggle[aria-pressed="true"] .reactions-toggle-state {
+  display: inline;
+}

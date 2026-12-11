@@ -33,13 +33,13 @@ import {
   answerConfirm,
   confirmDialog,
   fileTab,
-  typeIntoEditor,
   login,
   loginAsSecondViewer,
   openAccountMenu,
   openAdopt,
   openEditor,
   openSettings,
+  openShareMenu,
   openSketchDrawer,
   openSketchInfo,
   openWorkMenu,
@@ -47,6 +47,7 @@ import {
   saveNewSketch,
   setProjectName,
   startLive,
+  typeIntoEditor,
   wakeSketchCards,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
@@ -194,9 +195,19 @@ const SHOTS = [
     caption: "ライブ — エディタの操作列の印 (上端の帯を拡大)",
   },
   {
-    file: "show-menu.png",
+    file: "share-menu.png",
     caption:
-      "エディタの「見せる」(槽 5) のメニュー — 状態の 1 行・見ている人の画面を開く・URL をコピー・リアクションの受け付け (ADR 0099 決定 3)",
+      "エディタの「共有」— 公開範囲・URL・別の窓で見る・スタジオへ出す・ライブ・リアクションの受け付け (ADR 0110 決定 2)",
+  },
+  {
+    file: "share-menu-page.png",
+    caption:
+      "作品ページの「共有」(作者) — 公開範囲・URL をコピー・派生を作る (ADR 0110 決定 2)",
+  },
+  {
+    file: "share-menu-narrow.png",
+    caption:
+      "作品ページの「共有」(320・作者) — 帯の幅いっぱいに開く (ADR 0110 決定 2)",
   },
   { file: "live-card.png", caption: "ライブ — 一覧のカードの印 (検索)" },
   {
@@ -817,12 +828,27 @@ test.describe("画面の証跡 @shots", () => {
     );
     const id = await saveNewSketch(page, "水面のドローイング", "public");
     await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
-    await expect(page.locator("#sketch-copy-button")).toBeVisible();
+    await expect(page.locator("#sketch-edit-link")).toBeVisible();
+    await openShareMenu(page);
+    await expect(page.locator("#share-visibility-public")).toBeVisible();
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/share-menu-page.png`,
+      clip: { x: 1280 - 560, y: 0, width: 560, height: 300 },
+    });
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#share-menu")).toBeHidden();
     await page.setViewportSize({ width: 320, height: 568 });
     await settle(page);
     await page.screenshot({
       path: `${OUT}/sketch-page-own-narrow.png`,
       clip: { x: 0, y: 0, width: 320, height: 120 },
+    });
+    await openShareMenu(page);
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/share-menu-narrow.png`,
+      clip: { x: 0, y: 0, width: 320, height: 360 },
     });
   });
 
@@ -1798,7 +1824,7 @@ test.describe("画面の証跡 @shots", () => {
         "function setup(){ createCanvas(400,400); } function draw(){ background(240, 200, 120); }"
       );
       await setProjectName(member, "色の重なり");
-      await openWorkMenu(member);
+      await openShareMenu(member);
       await member.locator("#studio-submit").click();
       const dialog = member.locator("#studio-submit-dialog");
       await expect(
@@ -2128,8 +2154,8 @@ test.describe("画面の証跡 @shots", () => {
     const id = await saveNewSketch(page, "tidal-glow-reactions", "public");
     await startLive(page);
     await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
-    // 受け付けは帯の「見せる」のメニューの末尾 (ADR 0099 決定 3)。押してもメニューは閉じない。
-    await page.locator("#show-toggle").click();
+    // 受け付けは帯の「共有」のメニューの末尾 (ADR 0110 決定 2)。押してもメニューは閉じない。
+    await page.locator("#share-toggle").click();
     await page.locator("#reactions-toggle").click();
     await expect(page.locator("#reactions-toggle")).toHaveAttribute(
       "aria-pressed",
@@ -2137,8 +2163,8 @@ test.describe("画面の証跡 @shots", () => {
     );
     await settle(page);
     await page.screenshot({
-      path: `${OUT}/show-menu.png`,
-      clip: { x: 1280 - 560, y: 0, width: 560, height: 260 },
+      path: `${OUT}/share-menu.png`,
+      clip: { x: 1280 - 560, y: 0, width: 560, height: 420 },
     });
     await page.keyboard.press("Escape");
 
