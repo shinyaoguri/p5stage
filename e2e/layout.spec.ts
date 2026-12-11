@@ -11,15 +11,20 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   closeAssets,
+  login,
   openAssets,
   openEditor,
   openSettings,
   openSketchDrawer,
   openSketchInfo,
+  saveNewSketch,
   settingControl,
+  typeIntoEditor,
 } from "./helpers";
+import { WEB_ORIGIN } from "./origins";
 
 /** `--editor-padding` の実効値 (px)。 */
 function editorPadding(page: Page): Promise<number> {
@@ -254,5 +259,112 @@ test.describe("モーション低減", () => {
     // 止めた結果としてカーソルが消えていないこと。`animation-fill-mode` が
     // `none` なので最終キーフレーム (opacity 0) には留まらない。
     await expect(layer).toHaveCSS("opacity", "1");
+  });
+});
+
+/**
+ * 320px 幅の保存済みの作品 (#671)。1 段目に出口 (「‹ 作品ページへ」) と操作列が並ぶ。
+ * 保存済みの作品では操作列に「見せる」とライブの印が加わり、閲覧者が居れば人数も添わる。
+ * 操作列が段に入り切らないと、出口が自分の列からはみ出して操作列の上に重なり、
+ * 見えている位置を押しても意図した操作にならなかった。
+ */
+test.describe("狭い幅の帯の 1 段目 (#671)", () => {
+  /** 出口と操作列の境目・はみ出し・押した先を測る。 */
+  async function measureFirstRow(page: Page) {
+    return page.evaluate(() => {
+      const visible = (element: Element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      };
+      const exit = document.querySelector("#sketch-page-exit");
+      const save = document.querySelector("#save");
+      if (exit === null || save === null) throw new Error("部品がありません");
+      const controls = [
+        ...document.querySelectorAll(
+          ".chrome button, .chrome a, .chrome [role='status']"
+        ),
+      ].filter(visible);
+      const exitRect = exit.getBoundingClientRect();
+      const saveRect = save.getBoundingClientRect();
+      const hit = (rect: DOMRect) =>
+        document.elementFromPoint(
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2
+        );
+      return {
+        exitRight: exitRect.right,
+        controlsLeft: Math.min(
+          ...controls.map((element) => element.getBoundingClientRect().left)
+        ),
+        controlsRight: Math.max(
+          ...controls.map((element) => element.getBoundingClientRect().right)
+        ),
+        viewport: window.innerWidth,
+        exitHit: hit(exitRect)?.closest("#sketch-page-exit") !== null,
+        saveHit: hit(saveRect)?.closest("#save") !== null,
+      };
+    });
+  }
+
+  async function expectSeparated(page: Page) {
+    const row = await measureFirstRow(page);
+    // 出口の右端は操作列の左端より手前。操作列は画面の右端からはみ出さない。
+    expect(row.exitRight).toBeLessThanOrEqual(row.controlsLeft);
+    expect(row.controlsRight).toBeLessThanOrEqual(row.viewport);
+    // 見えている位置を押すと、それぞれの操作になる。
+    expect(row.exitHit).toBe(true);
+    expect(row.saveHit).toBe(true);
+  }
+
+  test("出口と保存は重ならず、閲覧者数が添わっても重ならない", async ({
+    page,
+    browser,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await typeIntoEditor(
+      page,
+      "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
+    );
+    const id = await saveNewSketch(page, "e2e-狭い幅の帯", "public");
+    await expect(page.locator("#sketch-page-exit")).toBeVisible();
+
+    await page.setViewportSize({ width: 320, height: 568 });
+    // 公開作品をエディタで開いている間はライブ (#205)。印が出てから測る。
+    const live = page.locator("#broadcast-status");
+    await expect(live).toBeVisible();
+    await expectSeparated(page);
+
+    // 閲覧者が作品ページを開くと、ライブの印に人数が添わって操作列が伸びる。
+    const viewer = await browser.newContext({ baseURL: WEB_ORIGIN });
+    try {
+      const sketchPage = await viewer.newPage();
+      await sketchPage.goto(`/@${FAKE_VIEWER.login}/${id}`);
+      await expect(live).toHaveAttribute("data-viewers", "1");
+      await expect(live.locator(".broadcast-viewers")).toBeVisible();
+      await expectSeparated(page);
+    } finally {
+      await viewer.close();
+    }
+  });
+
+  test("広い幅では出口の文字を省かない", async ({ page }) => {
+    await openEditor(page);
+    await login(page);
+    await typeIntoEditor(
+      page,
+      "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
+    );
+    await saveNewSketch(page, "e2e-広い幅の帯", "public");
+    const exit = page.locator("#sketch-page-exit");
+    for (const width of [390, 700, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(exit).toHaveAccessibleName(/作品ページへ/);
+      // 文字が見えている (読み上げ専用に畳まれていない)。
+      expect(
+        await exit.evaluate((element) => element.getBoundingClientRect().width),
+        `${width}px の出口の幅`
+      ).toBeGreaterThan(80);
+    }
   });
 });
