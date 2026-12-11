@@ -1556,7 +1556,7 @@ export async function getDeletionSubject(
  * ので配る版はもう無く、凍結していない作品はライブ中のことがある (ADR 0037)。
  *
  * 行は tombstone として残し (0015 のコメント)、名前・説明・タグと、履歴とアセット参照の
- * 台帳を消す。台帳から `blob_refs` が消えるので、ほかに参照の無いアセットは回収
+ * 台帳を消す。台帳から `blob_refs` と `gist_blobs` が消えるので、ほかに参照の無いアセットは回収
  * (`ORPHAN_CONDITION`) の対象になる。R2 のコピーは呼び出し側が `purgeSketchContent`
  * で消す。
  *
@@ -1625,6 +1625,9 @@ export async function deleteSketch(
       .bind(id, now),
     db
       .prepare(`DELETE FROM blob_refs WHERE gist_id IN (${tombstone})`)
+      .bind(id, now),
+    db
+      .prepare(`DELETE FROM gist_blobs WHERE gist_id IN (${tombstone})`)
       .bind(id, now),
     db.prepare(tombstone).bind(id, now),
   ]);

@@ -1870,7 +1870,10 @@ test.describe("画面の証跡 @shots", () => {
     await waitForSeal(page, id);
     await page.request.get("/__scheduled");
 
-    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    // URL で直接移らず、エディタの出口から移る。出口が編集の回を区切るので、保存した版が
+    // 作品の顔になる (ADR 0108)。区切る前に開くと実行面が出ない (#723)。
+    await page.locator("#sketch-page-exit").click();
+    await expect(page.locator(".sketch-page")).toBeVisible();
     await expect(page.locator("iframe")).toBeVisible();
     // 閲覧数は作者にだけ、「情報」に出る (ADR 0110 決定 3)。
     await openInfoPanel(page);

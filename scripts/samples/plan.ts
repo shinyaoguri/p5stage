@@ -9,6 +9,7 @@
  * サンプルの作者どうしのいいね・クラスの所属) は、サンプルの範囲だけ落としてから入れる。
  */
 
+import { SEAL_ASSIGNMENTS } from "../../apps/web/src/lib/sketches/seal-sql.ts";
 import {
   SAMPLE_STUDIO,
   SAMPLE_SKETCHES,
@@ -258,7 +259,7 @@ ON CONFLICT(id) DO UPDATE SET
   thumbnail_layout = excluded.thumbnail_layout, motion_thumbnail = NULL,
   forked_from_sketch_id = excluded.forked_from_sketch_id,
   forked_from_revision = excluded.forked_from_revision,
-  license = excluded.license,
+  license = excluded.license, listing_hold = NULL,
   deleted_at = NULL,
   content_purged_at = NULL, live_since = NULL,
   delivery_blocked_at = NULL, delivery_blocked_revision = NULL;`
@@ -272,6 +273,12 @@ ON CONFLICT(id) DO UPDATE SET
 VALUES (${text(gistId)}, ${text(sampleRevision(sketch, index + 1))}, ${daysAgo(now, version.daysAgo)});`
       );
     });
+
+    // 編集の回を区切り、作者以外にも見せる (#679 / ADR 0108)。区切りの時刻は台帳から
+    // 写すので、台帳を入れた後に流す。
+    lines.push(
+      `UPDATE sketches SET ${SEAL_ASSIGNMENTS} WHERE id = ${text(sketch.id)};`
+    );
 
     // タグ。
     lines.push(`DELETE FROM sketch_tags WHERE sketch_id = ${text(sketch.id)};`);
