@@ -242,7 +242,7 @@ const LIVE_PRESENCE_PING_SECONDS = 2;
 /**
  * CI の結果を JSON でも書く置き場 (#601)。
  *
- * `retries` が拾い直したテスト (flaky) は、ジョブが green でも揺れている。ci.yml の e2e ジョブが
+ * `retries` の再試行で通ったテスト (flaky) は、ジョブが green でも揺れている。ci.yml の e2e ジョブが
  * ここから揺れと失敗を抜き出し (`scripts/e2e-flaky-report.mjs`)、ジョブの summary と
  * artifact `e2e-flaky` に残す。`test-results/` と `playwright-report/` は実行のたびに消されるので
  * 別の置き場にする。同じジョブの後段 (画面の証跡) も上書きするので、読むのは E2E の直後。

@@ -287,7 +287,7 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: npm run test:e2e
 
-      # 揺れ (retries が拾い直したテスト) と失敗を数えて残す (#601)。ジョブが green でも揺れは
+      # 揺れ (retries の再試行で通ったテスト) と失敗を数えて残す (#601)。ジョブが green でも揺れは
       # 起きているので、PR でも main でも毎回出す。JSON は後段の撮影が上書きするので E2E の直後に読む。
       # 抜いた一覧は artifact に残し、揺れの多いテストを数える元にする (docs/development.md の E2E 節)。
       - name: 揺れと失敗をジョブの summary に出す

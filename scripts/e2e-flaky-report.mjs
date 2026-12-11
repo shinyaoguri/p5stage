@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Playwright の JSON reporter の結果から、揺れた (flaky) テストと落ちた (failed) テストを抜き出す (#601)。
 //
-// CI の `retries: 1` は 1 回目に落ちたテストを拾い直すので、ジョブが green でも揺れは起きている。
+// CI の `retries: 1` は 1 回目に落ちたテストを再試行するので、ジョブが green でも揺れは起きている。
 // 揺れの量を見えるようにして、どのテストから直すかを決められるようにする。
 //
 // - 標準出力: ジョブの summary に足す Markdown (揺れ・失敗の表)
