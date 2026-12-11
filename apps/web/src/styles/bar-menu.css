@@ -9,6 +9,12 @@
  * 置き場所は帯のすぐ下・右端。帯の高さはページが `--bar-menu-top` で渡す (作品ページは
  * `--sketch-top`、エディタは `--editor-top`)。右端は帯の内側の余白にそろえる
  * (`--bar-menu-right`)。
+ *
+ * 高さは帯の下から表示領域の下端まで (#672)。器は `position: fixed` なので、ページを
+ * スクロールしても動かない。スマホの横向きのように背の低い画面では、ログイン中の中身
+ * (設定・ログアウトまで) が表示領域を超えるので、器の内側を縦にスクロールさせる。
+ * 下端の余白は上 (帯との間) と同じ半単位。動的ビューポート (`dvh`) で測るので、
+ * アドレスバーが出入りしても最後の項目が隠れない。
  */
 
 .bar-menu-host {
@@ -22,7 +28,12 @@
     var(--bar-menu-right, var(--unit)) auto auto;
   min-width: 12rem;
   max-width: 16rem;
+  max-height: calc(
+    100dvh - var(--bar-menu-top, var(--bar-height)) - var(--unit)
+  );
   margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: calc(var(--stroke) + 0.25rem);
   border: var(--stroke) solid var(--fg);
   background: var(--bg);
