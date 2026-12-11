@@ -232,6 +232,11 @@ const SHOTS = [
       "タグ別の一覧 — フィードと同じタグのチップの行。今のタグが塗られ、「すべて」でフィードへ戻る (U-4)",
   },
   {
+    file: "sketch-page-own-narrow.png",
+    caption:
+      "作品ページの上端 (320・作者本人 — 2 段目の題が読め、「編集」と「派生させる」が画面の内側に並ぶ。作者は先に縮み、いいねは「♡ 件数」に詰める #670)",
+  },
+  {
     file: "sketch-page-narrow.png",
     caption:
       "作品ページ (390 — 帯が 2 段になる: 1 段目にロゴと操作、2 段目に題・作者・いいね・派生 #466)",
@@ -1892,6 +1897,24 @@ test.describe("画面の証跡 @shots", () => {
     await page.screenshot({
       path: `${OUT}/editor-top-narrow.png`,
       clip: { x: 0, y: 0, width: 375, height: 160 },
+    });
+  });
+
+  test("作品ページの上端 (320・作者本人) @shots", async ({ page }) => {
+    await openEditor(page);
+    await login(page);
+    await typeIntoEditor(
+      page,
+      "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
+    );
+    const id = await saveNewSketch(page, "水面のドローイング", "public");
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator("#sketch-copy-button")).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 568 });
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/sketch-page-own-narrow.png`,
+      clip: { x: 0, y: 0, width: 320, height: 120 },
     });
   });
 

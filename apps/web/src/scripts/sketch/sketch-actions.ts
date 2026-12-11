@@ -161,13 +161,26 @@ export class SketchActions {
     return { own };
   }
 
-  /** エディタで開くリンク。 */
+  /**
+   * エディタで開くリンク。
+   *
+   * 狭い画面では短い「編集」を見せ、元の文言は読み上げ用に残す (#670 —
+   * styles/sketch-bar.css)。短い方は読み上げない (名前は元の文言だけ)。
+   */
   #editLink(): HTMLAnchorElement {
     const link = document.createElement("a");
     link.className = "button button-dense";
     link.id = "sketch-edit-link";
     link.href = editorPath(this.#sketchId);
-    link.textContent = "エディタで開く";
+    const full = document.createElement("span");
+    full.className = "sketch-edit-label";
+    full.textContent = "エディタで開く";
+    const short = document.createElement("span");
+    short.className = "sketch-edit-short";
+    short.setAttribute("aria-hidden", "true");
+    short.textContent = "編集";
+    link.appendChild(full);
+    link.appendChild(short);
     return link;
   }
 

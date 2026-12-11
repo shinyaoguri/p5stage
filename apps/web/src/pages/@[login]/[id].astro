@@ -371,7 +371,7 @@ const notice = (() => {
         {/* 件数だけを載せる (誰に対しても同じ HTML — ADR 0033 の決定 2)。押せる
           ボタンへの差し替えは、ログインしていて作者でない人にだけ JS が行う */}
         <span class="sketch-like" id="sketch-like">
-          ♡ いいね {sketch.likeCount}
+          ♡ <span class="sketch-like-label">いいね</span> {sketch.likeCount}
         </span>
         {/* ログインしている人にだけ出る操作 (派生・エディタで開く — #43 / Phase 4-3)。
           **中身は JS が足す** — ここで出し分けると、その人向けの HTML がエッジ
