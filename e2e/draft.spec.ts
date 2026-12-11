@@ -244,19 +244,22 @@ test.describe("作品ごとの下書き (#168)", () => {
     // 別の端末で保存した (作品の版が進んだ) 状態を作る。保存の API を直に叩く。
     const draft = (await readStoredDraft(page, id)) as {
       files: Record<string, string>;
+      baseRevision: string;
     };
     const status = await page.evaluate(
-      async ({ id, files }) => {
+      async ({ id, files, baseRevision }) => {
         const response = await fetch(`/api/sketches/${id}/files`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ files }),
+          body: JSON.stringify({ files, baseRevision }),
         });
         return response.status;
       },
       {
         id,
         files: { ...draft.files, "sketch.js": sketchCode("OTHER_DEVICE") },
+        // 別の端末も同じ版の上で書いている (#664 — 版を添えない保存は断られる)。
+        baseRevision: draft.baseRevision,
       }
     );
     expect(status).toBe(200);
@@ -285,18 +288,21 @@ test.describe("作品ごとの下書き (#168)", () => {
     await waitForDraft(page, "DISCARDED_DRAFT", id);
     const draft = (await readStoredDraft(page, id)) as {
       files: Record<string, string>;
+      baseRevision: string;
     };
     await page.evaluate(
-      async ({ id, files }) => {
+      async ({ id, files, baseRevision }) => {
         await fetch(`/api/sketches/${id}/files`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ files }),
+          body: JSON.stringify({ files, baseRevision }),
         });
       },
       {
         id,
         files: { ...draft.files, "sketch.js": sketchCode("OTHER_DEVICE") },
+        // 別の端末も同じ版の上で書いている (#664 — 版を添えない保存は断られる)。
+        baseRevision: draft.baseRevision,
       }
     );
 

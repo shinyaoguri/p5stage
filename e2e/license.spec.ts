@@ -206,10 +206,15 @@ test.describe("作品のライセンス (CC BY 4.0 に一本化)", () => {
     // 取り込んだ中身にも LICENSE は出てこない (読み出しで外れる)。
     await expect(fileTab(page, "LICENSE")).toHaveCount(0);
 
+    // 保存には編集元の版が要る (#664)。取り込んだ今の版を読んでから送る。
+    const opened = (await (
+      await page.request.get(`/api/sketches/${id}/files`)
+    ).json()) as { gist: { revision: string } };
     const saved = await page.request.put(`/api/sketches/${id}/files`, {
       headers: { Origin: WEB_ORIGIN },
       data: {
         files: { "index.html": "<!doctype html>\n", "sketch.js": "// after\n" },
+        baseRevision: opened.gist.revision,
       },
     });
     expect(saved.status()).toBe(200);

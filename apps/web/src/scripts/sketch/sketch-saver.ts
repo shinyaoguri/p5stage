@@ -17,7 +17,7 @@ import type { SketchFiles } from "@p5stage/shared";
 
 import type { ListingHold } from "../../lib/sketches/fingerprint";
 import { isVisibility, type Visibility } from "../../lib/sketches/sketch";
-import { readFailureResponse } from "../legal/terms-required";
+import { readApiFailure } from "../legal/terms-required";
 import { readListingHold } from "./visibility-change";
 
 /** 実行が続いている間、保存を待たせる時間。 */
@@ -113,6 +113,15 @@ export interface SketchSaverOptions {
    * たびに断られに行かない)。
    */
   onTermsRequired?(version: string): void;
+  /**
+   * 保存しようとして、編集元の版が今の版と違うと断られた (#664)。`currentRevision` は
+   * 今の版。
+   *
+   * 別のタブや GitHub で先に保存されている。手元の変更は未送信のまま残し、状態は
+   * `error` にしてある。最新の版と合わせて `rebase` するまで自動保存は止める (同じ版を
+   * 何度送っても断られる)。
+   */
+  onConflict?(currentRevision: string): void;
 }
 
 /** 同意が要ると断られたが、応答に文言が無いときの理由。 */
@@ -125,6 +134,7 @@ export class SketchSaver {
   readonly #onFrozen: SketchSaverOptions["onFrozen"];
   readonly #onListingHold: SketchSaverOptions["onListingHold"];
   readonly #onTermsRequired: SketchSaverOptions["onTermsRequired"];
+  readonly #onConflict: SketchSaverOptions["onConflict"];
 
   #sketchId: string | null;
   #gist: SavedGist | null = null;
@@ -133,6 +143,16 @@ export class SketchSaver {
   #message: string | null = null;
   /** 最後に保存できたときに送った中身 (#334)。`SaveState.savedFiles`。 */
   #savedFiles: SketchFiles | null = null;
+  /**
+   * 編集元の版 (`#gist.revision`) の中身 (#664)。開いた中身か、最後に保存が送った中身。
+   * 競合したときに、最新の版と手元を突き合わせる基準になる。分からなければ null。
+   */
+  #baseFiles: SketchFiles | null = null;
+  /**
+   * 編集元の版が今の版と違うと断られ、まだ最新の版に合わせていない (#664)。
+   * 立っている間は自動保存を送らない。下ろすのは `rebase` だけ。
+   */
+  #conflicted = false;
   #dirty = false;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #inFlight: Promise<void> | null = null;
@@ -159,6 +179,7 @@ export class SketchSaver {
     this.#onFrozen = options.onFrozen;
     this.#onListingHold = options.onListingHold;
     this.#onTermsRequired = options.onTermsRequired;
+    this.#onConflict = options.onConflict;
     this.#sketchId = options.sketchId ?? null;
   }
 
@@ -173,11 +194,22 @@ export class SketchSaver {
     };
   }
 
-  /** 保存済みの作品を開いたことを伝える (再開時)。 */
-  adopt(sketchId: string, gist: SavedGist | null): void {
+  /**
+   * 保存済みの作品を開いたことを伝える (再開時)。
+   *
+   * `files` は開いた版 (`gist.revision`) の中身 (#664)。下書きから始めたときも、
+   * 下書きの中身ではなく作品の版の中身を渡す。分からなければ省く。
+   */
+  adopt(
+    sketchId: string,
+    gist: SavedGist | null,
+    files: SketchFiles | null = null
+  ): void {
     this.#generation += 1;
     this.#sketchId = sketchId;
     this.#gist = gist;
+    this.#baseFiles = gist === null ? null : files;
+    this.#conflicted = false;
     // 開いた中身は送っていない。前の作品で送った中身と比べさせない (#334)。
     this.#savedFiles = null;
     this.#dirty = false;
@@ -197,6 +229,8 @@ export class SketchSaver {
     this.#gist = null;
     this.#savedAt = null;
     this.#savedFiles = null;
+    this.#baseFiles = null;
+    this.#conflicted = false;
     this.#dirty = false;
     this.#again = false;
     this.#emit("unsaved");
@@ -214,12 +248,50 @@ export class SketchSaver {
     this.#generation += 1;
     this.#gist = null;
     this.#savedFiles = null;
+    this.#baseFiles = null;
+    this.#conflicted = false;
     this.#again = false;
     this.#emit("frozen");
   }
 
   get frozen(): boolean {
     return this.#status === "frozen";
+  }
+
+  /** 編集元の版の中身 (#664)。分からなければ null。 */
+  get baseFiles(): SketchFiles | null {
+    return this.#baseFiles;
+  }
+
+  /** 版の食い違いで断られ、まだ最新の版に合わせていないか (#664)。 */
+  get conflicted(): boolean {
+    return this.#conflicted;
+  }
+
+  /**
+   * このタブが中身の保存以外で Gist の版を進めた (#664)。名前の書き戻しなど。
+   *
+   * 利用者のファイルは変わっていないので、中身 (`baseFiles`) はそのまま。進めないと、
+   * 次の保存が自分の改名と競合して断られる。
+   */
+  advanceRevision(revision: string): void {
+    if (this.#gist === null) return;
+    this.#gist = { ...this.#gist, revision };
+  }
+
+  /**
+   * 最新の版に合わせた (#664)。呼び出し側が最新の版 (`revision` / `files`) と手元を
+   * 混ぜてエディタへ戻した後に呼ぶ。以後はその版を編集元として送る。
+   *
+   * 混ぜた中身はまだ送っていないので未送信のまま。自動保存も戻る。
+   */
+  rebase(revision: string, files: SketchFiles): void {
+    if (this.#gist === null || this.#status === "frozen") return;
+    this.#gist = { ...this.#gist, revision };
+    this.#baseFiles = files;
+    this.#conflicted = false;
+    this.#dirty = true;
+    this.#emit("dirty");
   }
 
   /**
@@ -260,7 +332,7 @@ export class SketchSaver {
    */
   scheduleSave(): void {
     if (this.#status === "frozen") return;
-    if (this.#termsBlocked) return;
+    if (this.#termsBlocked || this.#conflicted) return;
     if (this.#gist === null || !this.#dirty) return;
 
     if (this.#timer !== null) clearTimeout(this.#timer);
@@ -348,7 +420,12 @@ export class SketchSaver {
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ files }),
+          // 編集元の版 (#664)。初回 (Gist がまだ無い) は比べる版が無い。
+          body: JSON.stringify(
+            this.#gist === null
+              ? { files }
+              : { files, baseRevision: this.#gist.revision }
+          ),
         }
       );
 
@@ -369,6 +446,15 @@ export class SketchSaver {
           this.#requireTerms(failure.message, failure.termsVersion);
           return;
         }
+        if (
+          failure.code === "revision_conflict" &&
+          failure.currentRevision !== null
+        ) {
+          this.#conflicted = true;
+          this.#fail(failure.message);
+          this.#onConflict?.(failure.currentRevision);
+          return;
+        }
         this.#fail(failure.message);
         return;
       }
@@ -384,6 +470,8 @@ export class SketchSaver {
       this.#savedAt = Date.now();
       // 着地に渡すのは、送ると決めた時点で採った中身 (#334)。
       this.#savedFiles = files;
+      // 送った中身が新しい版の中身。次の競合はここを基準に突き合わせる (#664)。
+      this.#baseFiles = files;
       this.#message = null;
       this.#emit("saved");
     } catch {
@@ -463,22 +551,25 @@ async function describeFailure(response: Response): Promise<{
   readonly code: string | null;
   readonly message: string;
   readonly termsVersion: string | null;
+  /** 版の食い違い (`revision_conflict`) で断られたときの今の版 (#664)。 */
+  readonly currentRevision: string | null;
 }> {
-  const { code, message, termsVersion } = await readFailureResponse(response);
-  if (message !== null) return { code, message, termsVersion };
+  // 本文は 1 度しか読めない。規約の判定と今の版の両方をここから取る。
+  const body: unknown = await response.json().catch(() => null);
+  const { code, message, termsVersion } = readApiFailure(body);
+  const revision = (body as { currentRevision?: unknown } | null)
+    ?.currentRevision;
+  const currentRevision = typeof revision === "string" ? revision : null;
+  const base = { code, termsVersion, currentRevision };
+  if (message !== null) return { ...base, message };
   if (termsVersion !== null) {
-    return { code, message: TERMS_REQUIRED_MESSAGE, termsVersion };
+    return { ...base, message: TERMS_REQUIRED_MESSAGE };
   }
   if (response.status === 401) {
     return {
-      code,
+      ...base,
       message: "ログインが切れました。ログインし直してください",
-      termsVersion,
     };
   }
-  return {
-    code,
-    message: `保存できませんでした (${response.status})`,
-    termsVersion,
-  };
+  return { ...base, message: `保存できませんでした (${response.status})` };
 }

@@ -119,6 +119,46 @@ function gistUnreachable(): Response {
   );
 }
 
+/**
+ * 編集元の版が今の Gist と違う (#664)。書き込まずに断る。
+ *
+ * 古い版の上で書いた一式をそのまま送ると、その後に別のタブや GitHub で足された
+ * ファイルが「エディタで消したもの」に見えて Gist から消える。今の版を返し、手元の編集と
+ * 突き合わせてから送り直させる (エディタの `mergeSketchFiles`)。
+ */
+function revisionConflict(currentRevision: string): Response {
+  return Response.json(
+    {
+      error: "revision_conflict",
+      message:
+        "別のタブか GitHub で、この作品が先に保存されました。最新の版と合わせてから保存し直してください",
+      currentRevision,
+    },
+    { status: 409, headers: { "Cache-Control": "private, no-store" } }
+  );
+}
+
+/**
+ * 編集元の版を添えずに来た保存 (#664)。版の分からない一式で差分を作ると、知らない
+ * ファイルを消してしまうので受けない。添えないのは、この変更より前に読み込んだ
+ * エディタだけ (編集は下書きに残っている)。
+ */
+function revisionRequired(): Response {
+  return jsonError(
+    400,
+    "revision_required",
+    "エディタが古いままです。ページを読み込み直してください (編集は下書きに残っています)"
+  );
+}
+
+/** 本文の `baseRevision`。無い・文字列でなければ null。 */
+function readBaseRevision(body: unknown): string | null {
+  const value = (body ?? {}) as { baseRevision?: unknown };
+  return typeof value.baseRevision === "string" && value.baseRevision !== ""
+    ? value.baseRevision
+    : null;
+}
+
 function noStore(body: unknown, status = 200): Response {
   return Response.json(body, {
     status,
@@ -276,6 +316,12 @@ async function createAndAttach(
  *
  * `LICENSE` は保存のたびに書き直す (`license`)。作者が GitHub 側で消したり書き換えたり
  * しても、次の保存で CC BY 4.0 の表記に戻る。
+ *
+ * **編集元の版 (`baseRevision`) が今の版と違えば書かない** (#664)。差分は「今 Gist に
+ * あって送られてこなかった名前を消す」なので、古い版の上で書いた一式で作ると、その後に
+ * 足されたファイルまで消える。読み直してから PATCH するまでの間に別の保存が割り込んでも、
+ * 消すのは読み直した時点にあった名前だけで、その間に足された名前は PATCH が残す。
+ * 残るのは同じファイルを同時に書いたときの後勝ちだけ (Gist API に条件付きの PATCH は無い)。
  */
 async function updateAttached(
   apiOrigin: string,
@@ -283,13 +329,15 @@ async function updateAttached(
   gistId: string,
   token: string,
   files: SketchFiles,
-  license: string
-): Promise<GistRevision> {
+  license: string,
+  baseRevision: string
+): Promise<{ revision: GistRevision } | { conflict: string }> {
   // 今 Gist にあるファイル名を先に見る。PATCH は**送らなかったファイルを残す**ので、
   // これが無いとエディタで消したファイルが Gist に残り、次に開くと甦る。
   // ここは所有者の保存経路なので条件付き GET にしない。差分を作るには
   // 「今 Gist にある名前」が要り、304 では手に入らない。
   const current = await fetchGist(apiOrigin, token, gistId);
+  if (current.revision !== baseRevision) return { conflict: current.revision };
 
   const revision = await updateGist({
     apiOrigin,
@@ -306,7 +354,7 @@ async function updateAttached(
   });
 
   await touchSketch(env.DB, sketch.id, sketch.ownerId, Date.now());
-  return revision;
+  return { revision };
 }
 
 export const PUT: APIRoute = async ({ request, url, params }) => {
@@ -379,14 +427,21 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
       });
     }
 
-    const revision = await updateAttached(
+    // Gist が紐付いた作品の保存には、どの版の上で書いたかが要る (#664)。初回 (上の分岐) は
+    // 比べる版が無いので見ない — 二重の初回は `attachGist` が断る。
+    const baseRevision = readBaseRevision(parsed.body);
+    if (baseRevision === null) return revisionRequired();
+    const updated = await updateAttached(
       apiOrigin,
       sketch,
       sketch.gistId,
       auth.session.token,
       read.files,
-      license
+      license,
+      baseRevision
     );
+    if ("conflict" in updated) return revisionConflict(updated.conflict);
+    const { revision } = updated;
     const published = await publishRevision(
       sketch.id,
       sketch.gistId,
