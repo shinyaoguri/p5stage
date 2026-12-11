@@ -12,9 +12,14 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { accountMenuToggle, openEditor } from "./helpers";
+import { openAccountMenu, openEditor } from "./helpers";
 
-const MENU = "#account-menu";
+/**
+ * 枠と十字を描くドロップダウン (`DropdownMenu`)。帯の右端のメニューはネイティブの
+ * `popover` になったので (ADR 0099 決定 5)、作品メニューで見る。
+ */
+const MENU = "#work-menu";
+const MENU_TOGGLE = "#work-menu-toggle";
 
 /** 面とその中で動いている Web Animations の数。 */
 function animationCount(page: Page, selector: string): Promise<number> {
@@ -36,7 +41,7 @@ test.describe("出現の動き", () => {
     page,
   }) => {
     await openEditor(page);
-    await accountMenuToggle(page).click();
+    await page.locator(MENU_TOGGLE).click();
 
     const panel = page.locator(MENU);
     await expect(panel).toBeVisible();
@@ -73,14 +78,14 @@ test.describe("出現の動き", () => {
     page,
   }) => {
     await openEditor(page);
-    const toggle = accountMenuToggle(page);
+    const toggle = page.locator(MENU_TOGGLE);
     await toggle.click();
     await waitSettled(page, MENU);
 
     const result = await page.evaluate(async (target) => {
       const panel = document.querySelector<HTMLElement>(target);
       if (panel === null) throw new Error("メニューが無い");
-      document.querySelector<HTMLElement>("#account-menu-toggle")?.click();
+      document.querySelector<HTMLElement>("#work-menu-toggle")?.click();
       const animations = panel.getAnimations({ subtree: true });
       await Promise.all(animations.map((animation) => animation.ready));
       const reversing =
@@ -112,9 +117,7 @@ test.describe("出現の動き", () => {
     await openEditor(page);
 
     const result = await page.evaluate(async (target) => {
-      const toggle = document.querySelector<HTMLElement>(
-        "#account-menu-toggle"
-      );
+      const toggle = document.querySelector<HTMLElement>("#work-menu-toggle");
       const panel = document.querySelector<HTMLElement>(target);
       if (toggle === null || panel === null) throw new Error("メニューが無い");
       const count = (): number => panel.getAnimations({ subtree: true }).length;
@@ -159,11 +162,8 @@ test.describe("出現の動き", () => {
     page,
   }) => {
     await openEditor(page);
-    await accountMenuToggle(page).click();
-    await page
-      .locator(`${MENU} .menu-item`)
-      .filter({ hasText: "ログイン" })
-      .click();
+    await openAccountMenu(page);
+    await page.locator("#login").click();
 
     const dialog = page.locator("#login-consent");
     await expect(dialog).toBeVisible();
@@ -193,14 +193,13 @@ test.describe("動きを減らす設定", () => {
 
   test("メニューもダイアログも動かさずにすぐ出す", async ({ page }) => {
     await openEditor(page);
-    await accountMenuToggle(page).click();
+    await page.locator(MENU_TOGGLE).click();
     await expect(page.locator(MENU)).toBeVisible();
     expect(await animationCount(page, MENU)).toBe(0);
 
-    await page
-      .locator(`${MENU} .menu-item`)
-      .filter({ hasText: "ログイン" })
-      .click();
+    await page.keyboard.press("Escape");
+    await openAccountMenu(page);
+    await page.locator("#login").click();
     await expect(page.locator("#login-consent")).toBeVisible();
     expect(await animationCount(page, "#login-consent")).toBe(0);
   });

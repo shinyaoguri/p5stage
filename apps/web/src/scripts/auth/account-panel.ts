@@ -1,5 +1,11 @@
 /**
- * ログインの導線とアカウントメニュー (要件 3.6 / #56 / #87 の段階 2)。
+ * 帯の右端のメニューのアカウントの節 (要件 3.6 / #56 / #87 の段階 2 → #635 / ADR 0099 決定 5)。
+ *
+ * メニューの器と「その他」の群 (ソースコード・規約・稼働状況・明暗) は HTML に描いた
+ * `popover` (components/BarMenu.astro)。作品ページとエディタで同じ部品で、未ログインでも
+ * JS が無くても開く (ソースの入手経路 — ADR 0022)。**ここはその器の後ろにアカウントの節を
+ * 足すだけ**を受け持つ。HTML を閲覧者ごとに変えない (共有キャッシュ — ADR 0011 / 0033)
+ * ので、誰としてログインしているかは no-store の API から引いて JS で描く。
  *
  * `gist` scope は**ユーザーの全 Gist への書き込み権限**になる。認可画面へ送り出す前に
  * その意味と、本サービスが何を触るかを必ず見せる義務があるので、ボタンを押すと
@@ -7,25 +13,18 @@
  *
  * トークンはブラウザに来ない (ADR 0009)。ここが知るのは「誰としてログインしているか」だけ。
  *
- * **メニューはログイン前から開く** (#87)。以前は未ログインだとボタン 1 つ
- * (「GitHub でログイン」) しか無く、そこに何かを集約する余地が無かった。ログインの
- * 有無で操作列のアイコンが増減すると、押す場所も覚え直しになる。**器は常に同じ**に
- * して、中身だけが入れ替わる形にする。
- *
- * メニューには**アカウント以外の項目も入る** (エディタの設定 = 「自分の見え方」)。
- * 足すのは持ち主 (edit.astro) の役目で、ここは置き場と並び順だけを決める。
- *
- * 「新しいスケッチ」「Gist から開く」は以前ここにあったが、中央のスケッチのメニューへ
- * 移した (#307)。利用者はそれをファイルメニューの「新規・開く」として探し、アカウントの
- * 下は探さない。破棄を伴う「新しいスケッチ」がログアウトと同じメニューに並ぶのも
- * 避けたかった。
+ * 並び (ADR 0099 決定 5): 器に描いた群 → 区切り → `@login`・自分のページ・いいねした作品・
+ * スタジオ (未ログインは GitHub でログイン) → 持ち主が足す項目 (エディタの設定) → 区切り →
+ * ログアウト。上から下へ、見るだけのものから戻せない操作へ向かう。
  */
 
 import "../../styles/account-panel.css";
 
+import { LIKES_PATH, userPath } from "../../lib/sketches/content";
+import { STUDIOS_PATH } from "../../lib/studios/paths";
 import { buildConsentDialog } from "./consent-dialog";
-import { DropdownMenu, makeMenuItem, makeMenuSeparator } from "../ui/menu";
-import { makeToolbarButton, setToolbarButtonIcon } from "../ui/toolbar-button";
+import { makeMenuItem, makeMenuLink, makeMenuSeparator } from "../ui/menu";
+import { setToolbarButtonIcon } from "../ui/toolbar-button";
 
 /** 認可の結果を伝えるクエリ (`callback.ts` が付ける)。 */
 const AUTH_RESULT_PARAM = "auth";
@@ -42,17 +41,32 @@ interface Viewer {
   readonly avatarUrl: string | null;
 }
 
+/** 同じタブで移るリンク (`makeMenuLink` の既定は別タブ — 外へ出る Gist 向け)。 */
+function sameTabLink(
+  label: string,
+  icon: Parameters<typeof makeMenuLink>[0]["icon"],
+  href: string
+): HTMLAnchorElement {
+  const link = makeMenuLink({ label, icon });
+  link.href = href;
+  link.removeAttribute("target");
+  link.removeAttribute("rel");
+  return link;
+}
+
 export class AccountPanel {
   readonly #host: HTMLElement;
   readonly #toggle: HTMLButtonElement;
-  readonly #menu: DropdownMenu;
+  readonly #panel: HTMLElement;
   readonly #consent: HTMLDialogElement;
   /** 誰としてログインしているか。アイコンでは言えないので文字で持つ。 */
   readonly #who: HTMLParagraphElement;
-  readonly #whoSeparator: HTMLElement;
+  readonly #mine: HTMLAnchorElement;
+  readonly #likes: HTMLAnchorElement;
+  readonly #studios: HTMLAnchorElement;
   /** 持ち主が足す項目の置き場 (エディタの設定)。 */
   readonly #extras: HTMLElement;
-  readonly #extrasSeparator: HTMLElement;
+  readonly #logoutSeparator: HTMLElement;
   readonly #loginItem: HTMLButtonElement;
   readonly #logoutItem: HTMLButtonElement;
   #viewer: Viewer | null = null;
@@ -60,28 +74,38 @@ export class AccountPanel {
   #ready = false;
   readonly #viewerListeners: ((login: string | null) => void)[] = [];
 
+  /**
+   * @param host BarMenu.astro の器 (`.bar-menu-host`)。開閉のボタン・`popover`・
+   *   アカウントの節の置き場はそこに描いてある。
+   */
   constructor(host: HTMLElement) {
     this.#host = host;
-    this.#host.classList.add("account-panel");
-
-    // アバターが読めないとき・未ログインのときの姿。ログインすれば画像に替わる。
-    this.#toggle = makeToolbarButton({
-      id: "account-menu-toggle",
-      icon: "person",
-      label: "アカウントメニューを開く",
-    });
-    this.#toggle.classList.add("account-menu-toggle");
+    const toggle = host.querySelector<HTMLButtonElement>(
+      "#account-menu-toggle"
+    );
+    const panel = host.querySelector<HTMLElement>("#account-menu");
+    const section = host.querySelector<HTMLElement>("#bar-menu-account");
+    if (toggle === null || panel === null || section === null) {
+      throw new Error("帯の右端のメニュー (BarMenu.astro) がありません");
+    }
+    this.#toggle = toggle;
+    this.#panel = panel;
 
     this.#consent = buildConsentDialog();
 
     this.#who = document.createElement("p");
     this.#who.className = "menu-note";
     this.#who.id = "account-login-name";
-    this.#whoSeparator = makeMenuSeparator();
+
+    this.#mine = sameTabLink("自分のページ", "person", "/");
+    // いいねした作品は本人にだけ見せる (ADR 0033 の決定 6)。行き先は誰でも同じ URL で、
+    // 中身をセッションで引く — 入口もログイン中の人にしか出ないここに置く。
+    this.#likes = sameTabLink("いいねした作品", "heart", LIKES_PATH);
+    // 自分のスタジオ (#207 / #282)。中身はセッションの本人で引くので、これも誰でも同じ URL。
+    this.#studios = sameTabLink("スタジオ", "studio", STUDIOS_PATH);
 
     this.#extras = document.createElement("div");
     this.#extras.className = "menu-group";
-    this.#extrasSeparator = makeMenuSeparator();
 
     this.#loginItem = makeMenuItem({
       id: "login",
@@ -91,6 +115,7 @@ export class AccountPanel {
       onClick: () => this.#consent.showModal(),
     });
 
+    this.#logoutSeparator = makeMenuSeparator();
     this.#logoutItem = makeMenuItem({
       id: "logout",
       icon: "logout",
@@ -98,27 +123,37 @@ export class AccountPanel {
       onClick: () => void this.#logout(),
     });
 
-    this.#menu = new DropdownMenu(this.#host, this.#toggle, {
-      id: "account-menu",
-      label: "アカウント",
-      labelFor: (open) => this.#toggleLabel(open),
-    });
-
-    // 並びは「誰か → 自分の見え方 → セッション」。上から下へ、
-    // 見るだけのものから戻せない操作へ向かう。ソースの入手経路は、ここではなく
-    // 左上のホームへ戻るリンク → トップのフッターが受け持つ (ADR 0022 / #306)。
     for (const node of [
+      makeMenuSeparator(),
       this.#who,
-      this.#whoSeparator,
-      this.#extras,
-      this.#extrasSeparator,
+      this.#mine,
+      this.#likes,
+      this.#studios,
       this.#loginItem,
+      this.#extras,
+      this.#logoutSeparator,
       this.#logoutItem,
     ]) {
-      this.#menu.body.appendChild(node);
+      section.appendChild(node);
     }
+    section.hidden = false;
     // ダイアログはメニューの外へ置く。メニューを閉じても開いたままでいる必要がある。
     this.#host.appendChild(this.#consent);
+
+    // 項目を押したら閉じる。開いた先 (ダイアログ・ドロワー) にメニューが重なったまま
+    // 残らないようにする。委譲で受けるので、後から足された項目にも効く。
+    this.#panel.addEventListener("click", (event) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest(".menu-item") !== null) {
+        this.#panel.hidePopover();
+      }
+    });
+    this.#panel.addEventListener("toggle", () => this.#renderToggle());
+    // 外を押せば閉じる (popover の light dismiss)。ただし実行 iframe の上を押したときは
+    // この文書にイベントが来ないので、フォーカスがこの窓から外れたことで閉じる。
+    window.addEventListener("blur", () => {
+      if (this.#panel.matches(":popover-open")) this.#panel.hidePopover();
+    });
 
     this.#render();
   }
@@ -127,7 +162,7 @@ export class AccountPanel {
    * メニューへ項目を足す (アカウントに属さないもの)。
    *
    * 足された項目は**ログイン状態が変わっても消えない**。ログインの有無で入れ替わる
-   * のは「誰か」の行とログイン / ログアウトだけで、設定はどちらでも要る。
+   * のはアカウントの行とログイン / ログアウトだけで、設定はどちらでも要る。
    */
   addItem(item: HTMLElement): void {
     this.#extras.appendChild(item);
@@ -137,9 +172,8 @@ export class AccountPanel {
   /**
    * ログイン状態が分かるたびに、誰としてログインしているか (していなければ null) を渡す。
    *
-   * ログイン中にだけ出す導線 (スケッチのメニューの「自分のページ」— #307) が、この
-   * パネルの外にもある。既に引き終えていれば、その場で一度呼ぶ — 足す側と引く側は
-   * 互いを待たずに走るので (edit.astro の `init` / `initAccount`)、どちらが先でも取りこぼさない。
+   * ログイン中にだけ出す導線が、このパネルの外にもある。既に引き終えていれば、その場で
+   * 一度呼ぶ — 足す側と引く側は互いを待たずに走るので、どちらが先でも取りこぼさない。
    */
   onViewerChange(listener: (login: string | null) => void): void {
     this.#viewerListeners.push(listener);
@@ -156,7 +190,7 @@ export class AccountPanel {
       const body = (await response.json()) as { user: Viewer | null };
       this.#viewer = body.user;
     } catch {
-      // 通信できないだけでエディタを止めない。未ログイン扱いで描く。
+      // 通信できないだけで画面を止めない。未ログイン扱いで描く。
       this.#viewer = null;
     }
     this.#render();
@@ -164,13 +198,7 @@ export class AccountPanel {
     for (const listener of this.#viewerListeners) {
       listener(this.#viewer?.login ?? null);
     }
-    /*
-     * ログイン状態を引き終えたことを DOM に出す。
-     *
-     * 器と項目は使い回すようになったので、以前のように押した先が入れ替わって
-     * 空振りすることは無い (#51 の原因はそこだった)。それでも「ログインの導線が
-     * 出てよい状態か」は外から分からないので、この目印は残す。
-     */
+    // ログイン状態を引き終えたことを DOM に出す (ログインの導線が出てよい時点 — #51)。
     this.#host.dataset.ready = "true";
   }
 
@@ -194,11 +222,16 @@ export class AccountPanel {
   }
 
   /** 開閉ボタンの名前。誰のメニューかは分かるときだけ添える。 */
-  #toggleLabel(open: boolean): string {
+  #renderToggle(): void {
     const who = this.#viewer === null ? "" : ` (${this.#viewer.login})`;
-    return open
-      ? `アカウントメニューを閉じる${who}`
-      : `アカウントメニューを開く${who}`;
+    const open = this.#panel.matches(":popover-open");
+    const label = open ? `メニューを閉じる${who}` : `メニューを開く${who}`;
+    this.#toggle.title = label;
+    this.#toggle.setAttribute("aria-label", label);
+    // popovertarget のボタンは開閉を支援技術へ渡すが、属性には出さない。外から読める
+    // よう (E2E・スタイル) に明示する。
+    this.#toggle.setAttribute("aria-expanded", String(open));
+    this.#toggle.classList.toggle("is-active", open);
   }
 
   #render(): void {
@@ -221,23 +254,24 @@ export class AccountPanel {
     } else {
       setToolbarButtonIcon(this.#toggle, "person");
     }
+    this.#renderToggle();
 
-    const label = this.#toggleLabel(this.#menu.isOpen);
-    this.#toggle.title = label;
-    this.#toggle.setAttribute("aria-label", label);
-
+    const signedIn = viewer !== null;
     // アイコンだけでは分からない「誰としてログインしているか」を文字で出す。
-    this.#who.textContent = viewer === null ? "" : `@${viewer.login}`;
-    this.#who.hidden = viewer === null;
-    this.#whoSeparator.hidden = viewer === null;
+    this.#who.textContent = signedIn ? `@${viewer.login}` : "";
+    this.#who.hidden = !signedIn;
+    if (signedIn) this.#mine.href = userPath(viewer.login);
+    this.#mine.hidden = !signedIn;
+    this.#likes.hidden = !signedIn;
+    this.#studios.hidden = !signedIn;
 
-    this.#loginItem.hidden = viewer !== null;
-    this.#logoutItem.hidden = viewer === null;
+    this.#loginItem.hidden = signedIn;
+    this.#logoutItem.hidden = !signedIn;
+    // ログアウトの手前の区切りは、ログアウトがあるときだけ。
+    this.#logoutSeparator.hidden = !signedIn;
 
-    // 区切りは**間に何かがあるときだけ**。足された項目が 1 つも無ければ線だけが
-    // 残る (中にある区切りは項目ではないので数えない)。
+    // 足された項目が 1 つも無ければ器ごと隠す。
     this.#extras.hidden = this.#extras.querySelector(".menu-item") === null;
-    this.#extrasSeparator.hidden = this.#extras.hidden;
   }
 
   async #logout(): Promise<void> {

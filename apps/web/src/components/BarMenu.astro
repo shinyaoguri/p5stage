@@ -1,0 +1,91 @@
+---
+/**
+ * 帯の右端のメニュー (#635 / ADR 0099 決定 5)。作品ページとエディタで同じ部品。
+ *
+ * アカウントのメニューと「その他」(ソースコード・規約・明暗 — ADR 0079 決定 6) を 1 つに
+ * まとめた。
+ *
+ * - **器と「その他」の群は HTML に描く `popover`。** ソースの入手経路 (AGPL 13 条 —
+ *   ADR 0022) は、未ログインでも JS が無くても届く必要がある。帯から 1 手で開くメニューの
+ *   最初の群に、文字のリンクで置く (13 条の「目立つ形で」— ADR 0079 決定 6 から引き継ぐ)
+ * - HTML は誰に対しても同じ (共有キャッシュ — ADR 0011 / ADR 0033)。アカウントの節は
+ *   JS (scripts/auth/account-panel.ts) が no-store の API から足す。ログイン中は
+ *   ソースコードより下に入るので、最初の群を押し出さない
+ * - ボタンの顔は JS 無し・未ログインでは人のアイコン。ログインすればアバターに替わる
+ * - 明暗の 3 択の置き場は `hidden` で置き、JS が組み立てて外す (JS 無しでは切り替えられない)
+ *
+ * 置き場所 (帯の高さ) はページが `--bar-menu-top` で渡す。見た目は styles/bar-menu.css。
+ */
+import "../styles/toolbar-button.css";
+import "../styles/menu.css";
+import "../styles/bar-menu.css";
+
+import { readPrivacyVersion, readTermsVersion } from "../lib/legal/config";
+import { SOURCE_CODE_URL } from "../lib/site/source";
+import { STATUS_PAGE_URL } from "../lib/site/status";
+
+const termsVersion = readTermsVersion();
+const privacyVersion = readPrivacyVersion();
+---
+
+<div class="bar-menu-host account-panel" id="account">
+  <button
+    type="button"
+    class="toolbar-btn account-menu-toggle"
+    id="account-menu-toggle"
+    popovertarget="account-menu"
+    aria-label="メニュー (アカウント・ソースコードなど)"
+    title="メニュー"
+  >
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+      <circle cx="12" cy="7" r="4"></circle>
+    </svg>
+  </button>
+  <div class="bar-menu" id="account-menu" popover aria-label="メニュー">
+    <nav class="bar-menu-site" aria-label="サイト">
+      <a class="menu-item" href="/">
+        トップ
+      </a>
+      <a
+        class="menu-item"
+        id="bar-menu-source"
+        href={SOURCE_CODE_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        ソースコード
+      </a>
+      {termsVersion !== null && (
+        <a class="menu-item" href="/terms">
+          利用規約
+        </a>
+      )}
+      {privacyVersion !== null && (
+        <a class="menu-item" href="/privacy">
+          プライバシーポリシー
+        </a>
+      )}
+      <a
+        class="menu-item"
+        href={STATUS_PAGE_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        稼働状況
+      </a>
+    </nav>
+    <div class="bar-menu-scheme" id="bar-menu-scheme" hidden></div>
+    {/* アカウントの節。JS が描く (未ログインならログイン、ログイン中は自分の行き先と
+          ログアウト)。JS が無ければ空のまま隠れている。 */}
+    <div class="bar-menu-account" id="bar-menu-account" hidden></div>
+  </div>
+</div>

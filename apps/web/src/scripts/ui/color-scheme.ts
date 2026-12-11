@@ -107,6 +107,11 @@ export function createColorSchemeSelect(): HTMLSelectElement {
   select.addEventListener("change", () => {
     setColorScheme(resolveColorSchemeChoice(select.value));
   });
+  // エディタでは右端のメニューにも 3 択がある (ADR 0099 決定 5)。どちらで変えても
+  // もう片方が追いつくよう、切り替わるたびに覚えた値を読み直す。
+  window.addEventListener(COLOR_SCHEME_CHANGE_EVENT, () => {
+    select.value = storedColorScheme();
+  });
   return select;
 }
 
@@ -129,6 +134,10 @@ export function mountColorSchemeSwitch(host: HTMLElement): void {
       setColorScheme(choice);
       control.value = choice;
     },
+  });
+  // ほかの置き場 (エディタの設定パネル) で変わっても追いつく。
+  window.addEventListener(COLOR_SCHEME_CHANGE_EVENT, () => {
+    control.value = storedColorScheme();
   });
   watchSystemColorScheme();
   host.hidden = false;

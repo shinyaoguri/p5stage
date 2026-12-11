@@ -2,6 +2,7 @@
 import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
+import BarMenu from "../components/BarMenu.astro";
 import LogoMark from "../components/LogoMark.astro";
 import SketchAboutDrawer from "../components/SketchAboutDrawer.astro";
 import BaseLayout from "../layouts/BaseLayout.astro";
@@ -73,8 +74,8 @@ const presencePingMs = presenceTiming(
             その上に重なる。書いている間は地が透けて作品の上端まで見える (ADR 0097)。 */}
       <header class="editor-bar">
         <div class="editor-bar-start">
-          {/* ホームへ戻る (#306)。エディタからサイトへ戻る唯一の導線で、AGPL 13 条の
-                ソースの入手経路もここから辿る (トップのフッター — ADR 0022)。
+          {/* ホームへ戻る (#306)。トップへは右端のメニューの「トップ」からも戻れ、AGPL 13 条の
+                ソースの入手経路もそのメニューの最初の群にある (ADR 0022 / ADR 0099 決定 5)。
 
                 **スクリプトで組み立てず、素の `<a>` としてマークアップに書く** — エディタの
                 初期化が途中で抜けても、ログインしていなくても出ている必要がある。行き先は
@@ -131,7 +132,10 @@ const presencePingMs = presenceTiming(
           <div id="view-mode-controls" />
           {/* 画面を最大化する (#87 の段階 1)。使えない環境では中身ごと出ない。 */}
           <div id="fullscreen-controls" />
-          <div id="account" />
+          {/* 右端のメニュー (ADR 0099 決定 5)。アカウントと「その他」(ソースコード・規約・
+                明暗) を 1 つにまとめた、作品ページと同じ部品。器は HTML に描く popover で、
+                ソースの入手経路 (ADR 0022) は未ログインでも JS 無しでも届く。 */}
+          <BarMenu />
         </div>
       </header>
 
@@ -177,6 +181,7 @@ const presencePingMs = presenceTiming(
   } from "../lib/color-scheme";
   import {
     currentColorScheme,
+    mountColorSchemeSwitch,
     watchSystemColorScheme,
   } from "../scripts/ui/color-scheme";
   import { DraftIndicator } from "../scripts/draft/draft-indicator";
@@ -306,7 +311,7 @@ const presencePingMs = presenceTiming(
   const accountHost = document.getElementById("account");
 
   /*
-   * アカウントメニュー (#87 の段階 2)。
+   * 右端のメニューのアカウントの節 (#87 の段階 2 → ADR 0099 決定 5)。
    *
    * ここだけ `init()` の外で先に作る。**中身を足すのは init 側** (新しいスケッチ・
    * Gist から開く) で、ログイン状態を引く initAccount 側とは別に走るため、
@@ -1647,8 +1652,11 @@ const presencePingMs = presenceTiming(
     // スケッチのメニューではなくアカウントメニューに残る (#307)。
     accountPanel?.addItem(settingsPanel.menuItem);
 
-    // 明暗 (#482 / ADR 0070) の 3 択は設定パネルの「テーマ」群にある (#507)。ここでは
-    // 端末に従っている間の端末の明暗の変化を見張り、Monaco のテーマを当て直させるだけ。
+    // 明暗 (#482 / ADR 0070) の 3 択は設定パネルの「テーマ」群 (#507) と、右端のメニュー
+    // (作品ページと同じ部品 — ADR 0099 決定 5) にある。端末に従っている間の端末の明暗の
+    // 変化も見張り、Monaco のテーマを当て直させる。
+    const schemeHost = document.getElementById("bar-menu-scheme");
+    if (schemeHost !== null) mountColorSchemeSwitch(schemeHost);
     watchSystemColorScheme();
 
     // エディタの外 (ボタンやファイル選択) にフォーカスがあるときの ⌘/Ctrl+Enter。

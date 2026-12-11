@@ -18,6 +18,7 @@ import { env } from "cloudflare:workers";
 
 import LocalTime from "../../components/LocalTime.astro";
 import LogoMark from "../../components/LogoMark.astro";
+import BarMenu from "../../components/BarMenu.astro";
 import SketchAboutDrawer from "../../components/SketchAboutDrawer.astro";
 import SketchGrid from "../../components/SketchGrid.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
@@ -26,9 +27,6 @@ import {
   runOriginFor,
   sketchOriginTemplate,
 } from "../../lib/preview/run-origin";
-import { readPrivacyVersion, readTermsVersion } from "../../lib/legal/config";
-import { SOURCE_CODE_URL } from "../../lib/site/source";
-import { STATUS_PAGE_URL } from "../../lib/site/status";
 import { canBroadcast, showsLiveMark } from "../../lib/live/presence";
 import {
   initialFileName,
@@ -312,14 +310,6 @@ const notice = (() => {
       return `いま中身を表示できません (${content.reason})。`;
   }
 })();
-
-/**
- * 帯の「その他」に並べる付帯の導線 (#466 / ADR 0079)。作品ページは全面表示でサイトの
- * フッターを持たないので、**ソースの入手経路 (AGPL 13 条 / ADR 0022) はここに置く**。
- * 中身はフッター (SiteFooter.astro) と同じで、版の無い規約にはリンクしない。
- */
-const termsVersion = readTermsVersion();
-const privacyVersion = readPrivacyVersion();
 ---
 
 <BaseLayout
@@ -446,26 +436,10 @@ const privacyVersion = readPrivacyVersion();
         </button>
         {/* 画面を最大化する。使えない環境では中身ごと出ない (fullscreen-button.ts)。 */}
         <div class="sketch-fullscreen" id="sketch-fullscreen"></div>
-        {/* ログイン欄 (site-account.ts が描く。サイトのヘッダーと同じ部品)。 */}
-        <div id="site-account" class="site-account"></div>
-        {/* その他 (ソースコード・規約・稼働状況・明暗)。**素の HTML の popover で置く**
-          — ソースの入手経路 (AGPL 13 条 / ADR 0022) は、未ログインでも JS 無しでも
-          届く必要がある。アカウントのメニュー (JS が後から描き、未ログインでは出ない) とは
-          別にする。 */}
-        <button
-          type="button"
-          class="sketch-bar-button sketch-more-toggle"
-          id="sketch-more-toggle"
-          popovertarget="sketch-more"
-          aria-label="その他 (ソースコード・利用規約など)"
-          title="その他"
-        >
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <rect x="4" y="11" width="3" height="3"></rect>
-            <rect x="10.5" y="11" width="3" height="3"></rect>
-            <rect x="17" y="11" width="3" height="3"></rect>
-          </svg>
-        </button>
+        {/* 右端のメニュー (ADR 0099 決定 5)。アカウントと「その他」(ソースコード・規約・
+              明暗) を 1 つにまとめた、エディタと同じ部品。器は HTML に描く popover で、
+              ソースの入手経路 (AGPL 13 条 / ADR 0022) は未ログインでも JS 無しでも届く。 */}
+        <BarMenu />
       </div>
     </header>
 
@@ -646,39 +620,6 @@ const privacyVersion = readPrivacyVersion();
         </section>
       )}
     </SketchAboutDrawer>
-
-    {/* その他のメニュー。行き先はサイトのフッター (SiteFooter.astro) と同じ。外へ出る
-        リンクは新しいタブで開く (作品を見ているページを残す)。 */}
-    <nav class="sketch-more" id="sketch-more" popover aria-label="その他">
-      <ul>
-        <li>
-          <a
-            id="sketch-more-source"
-            href={SOURCE_CODE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            ソースコード
-          </a>
-        </li>
-        {termsVersion !== null && (
-          <li>
-            <a href="/terms">利用規約</a>
-          </li>
-        )}
-        {privacyVersion !== null && (
-          <li>
-            <a href="/privacy">プライバシーポリシー</a>
-          </li>
-        )}
-        <li>
-          <a href={STATUS_PAGE_URL} target="_blank" rel="noopener noreferrer">
-            稼働状況
-          </a>
-        </li>
-      </ul>
-      <div class="sketch-more-scheme" id="sketch-more-scheme" hidden></div>
-    </nav>
   </main>
 </BaseLayout>
 
@@ -686,7 +627,6 @@ const privacyVersion = readPrivacyVersion();
   import "../../styles/sketch-bar.css";
   import "../../styles/drawer.css";
   import "../../styles/sketch-drawer.css";
-  import "../../styles/sketch-more.css";
   import "../../styles/sketch-view.css";
 
   import { SketchActions } from "../../scripts/sketch/sketch-actions";
@@ -695,7 +635,7 @@ const privacyVersion = readPrivacyVersion();
   import { startViewBeacon } from "../../scripts/sketch/view-beacon";
   import { mountColorSchemeSwitch } from "../../scripts/ui/color-scheme";
   import { mountFullscreenButton } from "../../scripts/ui/fullscreen-button";
-  import { SiteAccount } from "../../scripts/ui/site-account";
+  import { AccountPanel } from "../../scripts/auth/account-panel";
 
   const root = document.querySelector<HTMLElement>(".sketch-page");
   if (root) {
@@ -724,10 +664,11 @@ const privacyVersion = readPrivacyVersion();
     const fullscreen = root.querySelector<HTMLElement>("#sketch-fullscreen");
     if (fullscreen) mountFullscreenButton(fullscreen);
 
-    const account = root.querySelector<HTMLElement>("#site-account");
-    if (account) void new SiteAccount(account).refresh();
+    // 右端のメニューのアカウントの節 (ADR 0099 決定 5)。エディタと同じ部品。
+    const account = root.querySelector<HTMLElement>("#account");
+    if (account) void new AccountPanel(account).refresh();
 
-    const scheme = root.querySelector<HTMLElement>("#sketch-more-scheme");
+    const scheme = root.querySelector<HTMLElement>("#bar-menu-scheme");
     if (scheme) mountColorSchemeSwitch(scheme);
   }
 </script>

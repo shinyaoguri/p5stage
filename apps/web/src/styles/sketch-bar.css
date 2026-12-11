@@ -14,6 +14,9 @@
 
 .sketch-page {
   --sketch-top: var(--bar-height);
+  /* 右端のメニュー (components/BarMenu.astro) は帯のすぐ下、帯の内側の余白にそろえて開く。 */
+  --bar-menu-top: var(--sketch-top);
+  --bar-menu-right: var(--unit);
   /* ボタン同士の隙間はエディタ (8px) より詰める。帯に題・作者も並ぶため。 */
   --toolbar-gap: 4px;
   --sketch-bar-gap: calc(var(--unit) * 1.5);
@@ -185,13 +188,6 @@
   height: var(--toolbar-icon-size);
 }
 
-/* 「その他」はアイコンだけ (名前は aria-label が持つ)。 */
-.sketch-more-toggle {
-  width: var(--toolbar-btn-size);
-  justify-content: center;
-  padding: 0;
-}
-
 /* ---- ライブの印 (#205 / ADR 0037)。琥珀の点 (点滅) と人数だけ ---- */
 
 /* 条件は `data-broadcasting` (SSR が入れ、JS が上書きする)。 */
@@ -249,37 +245,6 @@
 .sketch-broadcast-viewers svg {
   width: 0.8125rem;
   height: 0.8125rem;
-}
-
-/* ---- アカウント (site-account.ts が組む。サイトのヘッダーと同じ形) ---- */
-
-.sketch-bar .site-account {
-  display: flex;
-  min-width: var(--toolbar-btn-size);
-  justify-content: flex-end;
-}
-
-.sketch-bar .site-account-toggle {
-  display: flex;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.sketch-bar .site-account-toggle:focus-visible {
-  outline: var(--focus-width) solid var(--accent);
-  outline-offset: var(--focus-offset);
-}
-
-.sketch-bar .site-avatar {
-  width: var(--toolbar-btn-size);
-  height: var(--toolbar-btn-size);
-  border-radius: 0;
-  background: var(--surface);
 }
 
 /*

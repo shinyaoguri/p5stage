@@ -103,7 +103,11 @@ const SHOTS = [
     caption:
       "エディタの上端 (375 — 1 段目: ホーム │ 操作列、2 段目: 実行・作品名。ファイルのタブは帯の下・コードの欄の上端 #332 → ADR 0099)",
   },
-  { file: "account-menu.png", caption: "アカウントメニュー" },
+  {
+    file: "account-menu.png",
+    caption:
+      "エディタ — 右端のメニュー (サイトの道・明暗・アカウント。作品ページと同じ部品 — ADR 0099 決定 5)",
+  },
   { file: "settings.png", caption: "設定ドロワー" },
   {
     file: "settings-narrow.png",
@@ -273,7 +277,7 @@ const SHOTS = [
   {
     file: "sketch-page-more.png",
     caption:
-      "作品ページ — 帯の「その他」(ソースコード・利用規約・プライバシー・稼働状況・明暗。JS 無しでも開く #466 / ADR 0022)",
+      "作品ページ — 右端のメニュー (トップ・ソースコード・利用規約・プライバシー・稼働状況・明暗・ログイン。JS 無しでも開く — ADR 0099 決定 5)",
   },
   {
     file: "sketch-page-drawer-narrow.png",
@@ -794,9 +798,9 @@ test.describe("画面の証跡 @shots", () => {
     await page.screenshot({ path: `${OUT}/sketch-page-drawer.png` });
     await page.keyboard.press("Escape");
 
-    // 帯の「その他」(ソースコード・規約・明暗 — ADR 0022 追記)。
-    await page.locator("#sketch-more-toggle").click();
-    await expect(page.locator("#sketch-more")).toBeVisible();
+    // 右端のメニュー (サイトの道・明暗・アカウント — ADR 0099 決定 5)。
+    await page.locator("#account-menu-toggle").click();
+    await expect(page.locator("#account-menu")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-page-more.png` });
     await page.keyboard.press("Escape");

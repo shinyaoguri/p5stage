@@ -259,7 +259,9 @@ export function setMenuItemLabel(item: HTMLElement, label: string): void {
  */
 export function focusMenuOpener(item: HTMLElement): void {
   const toggle = item
-    .closest(".menu-host")
+    // 右端のメニュー (components/BarMenu.astro — ADR 0099 決定 5) は HTML に描く popover で、
+    // 器の形 (開閉ボタンが直下に居る) だけが同じ。
+    .closest(".menu-host, .bar-menu-host")
     ?.querySelector<HTMLElement>(":scope > button");
   const menuClosed =
     toggle !== null &&

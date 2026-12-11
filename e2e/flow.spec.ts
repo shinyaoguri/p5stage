@@ -205,17 +205,16 @@ test.describe("ログインの一連の流れ", () => {
   test("作品ページでログインすると、エディタではなく同じページへ戻る", async ({
     page,
   }) => {
-    // シードの公開作品。持ち主ではない人として開き、サイト共通ヘッダーからログインする。
+    // シードの公開作品。持ち主ではない人として開き、帯の右端のメニュー (エディタと同じ
+    // 部品 — ADR 0099 決定 5) からログインする。
     const sketchPath = "/@e2e-author/E2EPublicSketch0";
     await page.goto(sketchPath);
     await expect(
-      page.locator("#site-account[data-ready='true']")
+      page.locator(".account-panel[data-ready='true']")
     ).toBeAttached();
 
-    await page
-      .locator("#site-account")
-      .getByRole("button", { name: "ログイン" })
-      .click();
+    await openAccountMenu(page);
+    await page.locator("#login").click();
     // 利用規約に未同意なら同意の画面を挟む (#290)。戻り先はその先でも変わらない。
     await completeLogin(page, () =>
       page.locator("#login-consent .account-consent-proceed").click()
@@ -223,7 +222,9 @@ test.describe("ログインの一連の流れ", () => {
 
     // 戻り先は認可のリダイレクトを挟んでも、ログインを始めたページのまま (既定の /edit ではない)。
     await expect(page).toHaveURL(new RegExp(`${sketchPath}$`));
-    await expect(page.locator(".site-account-toggle")).toBeVisible();
+    await expect(
+      accountMenuToggle(page).locator("img.account-avatar")
+    ).toBeVisible();
   });
 });
 

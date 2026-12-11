@@ -410,7 +410,7 @@ test.describe("作品ページの帯とドロワー (#466)", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
   });
 
-  test("帯に題・作者・いいね、右に表示モード・作品について・全画面・アカウント・その他が並ぶ", async ({
+  test("帯に題・作者・いいね、右に表示モード・作品について・全画面・右端のメニューが並ぶ", async ({
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
@@ -433,10 +433,12 @@ test.describe("作品ページの帯とドロワー (#466)", () => {
     await expect(
       bar.getByRole("button", { name: "作品について" })
     ).toBeVisible();
+    // アカウントと「その他」は右端の 1 つのメニュー (ADR 0099 決定 5)。
     await expect(
-      bar.locator("#site-account[data-ready='true']")
+      bar.locator(".account-panel[data-ready='true']")
     ).toBeAttached();
-    await expect(bar.getByRole("button", { name: /その他/ })).toBeVisible();
+    await expect(bar.locator("#account-menu-toggle")).toBeVisible();
+    await expect(bar.getByRole("button", { name: /その他/ })).toHaveCount(0);
     // 公開作品に限定公開の札は無い。
     await expect(bar.locator(".sketch-unlisted")).toHaveCount(0);
 
@@ -556,7 +558,7 @@ test.describe("作品ページの帯とドロワー (#466)", () => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
     await expect(
-      page.locator("#site-account[data-ready='true']")
+      page.locator(".account-panel[data-ready='true']")
     ).toBeAttached();
 
     const bar = page.locator(".sketch-bar");
@@ -570,7 +572,7 @@ test.describe("作品ページの帯とドロワー (#466)", () => {
     );
     expect(overflow).toBe(false);
     // 1 段目に操作列、2 段目に題。
-    const more = await page.locator("#sketch-more-toggle").boundingBox();
+    const more = await page.locator("#account-menu-toggle").boundingBox();
     const title = await bar.locator("h1").boundingBox();
     if (more === null || title === null)
       throw new Error("帯が描かれていません");
