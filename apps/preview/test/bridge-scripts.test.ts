@@ -5,6 +5,7 @@ import {
   activityBridgeScript,
   consoleBridgeScript,
   fileLoaderBridgeScript,
+  permissionBridgeScript,
   serializeForScript,
   shortcutBridgeScript,
 } from "../client/src/bridge-scripts";
@@ -443,5 +444,143 @@ describe("activityBridgeScript (実行)", () => {
     fire("pointermove", { isTrusted: false, screenX: 1, screenY: 1 });
     fire("pointerdown", { isTrusted: false });
     expect(posted).toEqual([]);
+  });
+});
+
+describe("permissionBridgeScript (実行) — #627", () => {
+  function error(name: string): Error {
+    const value = new Error(name);
+    value.name = name;
+    return value;
+  }
+
+  /**
+   * 橋渡しを走らせる。`policy` は文書の Permissions Policy で許されている機能
+   * (null なら Policy を読めないブラウザ)。`outcome` は元の関数の結果。
+   */
+  function runBridge(options: {
+    policy: string[] | null;
+    outcome: () => Promise<unknown>;
+  }) {
+    const body = permissionBridgeScript("https://preview.example")
+      .replace(/^<script>/, "")
+      .replace(/<\/script>$/, "");
+    const posted: { message: unknown; target: string }[] = [];
+    const calls: { self: unknown; args: unknown[] }[] = [];
+    const original = function (this: unknown, ...args: unknown[]) {
+      calls.push({ self: this, args });
+      return options.outcome();
+    };
+    const mediaDevices = { getUserMedia: original };
+    const nav = { mediaDevices, requestMIDIAccess: original };
+    const allowed = options.policy;
+    const doc = {
+      permissionsPolicy:
+        allowed === null
+          ? undefined
+          : { allowsFeature: (feature: string) => allowed.includes(feature) },
+    };
+    const win = {
+      parent: {
+        postMessage(message: unknown, target: string) {
+          posted.push({ message, target });
+        },
+      },
+    };
+    new Function("window", "document", "navigator", body)(win, doc, nav);
+    return { posted, calls, mediaDevices, nav };
+  }
+
+  /** 失敗の後始末 (then の第 2 引数) が走るのを待つ。 */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("委譲されていないカメラ・マイクで断られたら、その機能を知らせる", async () => {
+    const bridge = runBridge({
+      policy: ["autoplay"],
+      outcome: () => Promise.reject(error("NotAllowedError")),
+    });
+    await expect(
+      bridge.mediaDevices.getUserMedia({ video: true, audio: true })
+    ).rejects.toThrow("NotAllowedError");
+    await settle();
+    expect(bridge.posted).toEqual([
+      {
+        message: {
+          source: "p5stage-sketch",
+          kind: "permission-blocked",
+          features: ["camera", "microphone"],
+        },
+        target: "https://preview.example",
+      },
+    ]);
+  });
+
+  it("元の関数を同じ this と引数で呼び、結果を変えない", async () => {
+    const stream = { id: "s" };
+    const bridge = runBridge({
+      policy: ["camera"],
+      outcome: () => Promise.resolve(stream),
+    });
+    const constraints = { video: true };
+    await expect(bridge.mediaDevices.getUserMedia(constraints)).resolves.toBe(
+      stream
+    );
+    expect(bridge.calls).toEqual([
+      { self: bridge.mediaDevices, args: [constraints] },
+    ]);
+    await settle();
+    expect(bridge.posted).toEqual([]);
+  });
+
+  it("委譲されたうえで閲覧者が断ったときは知らせない", async () => {
+    const bridge = runBridge({
+      policy: ["camera", "microphone"],
+      outcome: () => Promise.reject(error("NotAllowedError")),
+    });
+    await bridge.mediaDevices.getUserMedia({ video: true }).catch(() => {});
+    await settle();
+    expect(bridge.posted).toEqual([]);
+  });
+
+  it("許可と関係の無い失敗 (デバイスが無いなど) は知らせない", async () => {
+    const bridge = runBridge({
+      policy: [],
+      outcome: () => Promise.reject(error("NotFoundError")),
+    });
+    await bridge.mediaDevices.getUserMedia({ video: true }).catch(() => {});
+    await settle();
+    expect(bridge.posted).toEqual([]);
+  });
+
+  it("MIDI も知らせる (SecurityError で断るブラウザがある)", async () => {
+    const bridge = runBridge({
+      policy: [],
+      outcome: () => Promise.reject(error("SecurityError")),
+    });
+    await bridge.nav.requestMIDIAccess().catch(() => {});
+    await settle();
+    expect(bridge.posted.map((p) => p.message)).toEqual([
+      {
+        source: "p5stage-sketch",
+        kind: "permission-blocked",
+        features: ["midi"],
+      },
+    ]);
+  });
+
+  it("Policy を読めないブラウザでは、求めた機能をそのまま知らせる", async () => {
+    const bridge = runBridge({
+      policy: null,
+      outcome: () => Promise.reject(error("NotAllowedError")),
+    });
+    await bridge.mediaDevices.getUserMedia({ audio: true }).catch(() => {});
+    await settle();
+    expect(bridge.posted.map((p) => p.message)).toEqual([
+      {
+        source: "p5stage-sketch",
+        kind: "permission-blocked",
+        features: ["microphone"],
+      },
+    ]);
   });
 });

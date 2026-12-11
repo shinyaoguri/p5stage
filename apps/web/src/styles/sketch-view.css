@@ -99,6 +99,27 @@
   border: none;
 }
 
+/*
+ * 作品にカメラ・マイク・MIDI を使わせる操作 (#627)。作品が使おうとして断られたときだけ、
+ * 作品の真ん中に出す。重ねたコード (z-index 1) より上、版と反応の札 (3) より下。
+ * 器はクリックを素通しし、作品はボタンの外で今までどおり触れる。
+ */
+.sketch-permission {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--unit);
+  pointer-events: none;
+}
+
+.sketch-permission-grant {
+  max-width: 100%;
+  white-space: normal;
+  pointer-events: auto;
+}
+
 /* 見出しは読み上げにだけ残す (タブが代わりを務める)。 */
 .sketch-code-heading {
   position: absolute;

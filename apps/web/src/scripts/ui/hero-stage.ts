@@ -14,7 +14,7 @@
  * ブラウザが描画を止めるので、ここでは何もしない。
  */
 
-import type { SketchFiles } from "@p5stage/shared";
+import { SKETCH_VIEW_ALLOW, type SketchFiles } from "@p5stage/shared";
 
 import { PreviewHost } from "../preview-host";
 
@@ -54,6 +54,9 @@ export function startHeroStage(
     // ランナーとのハンドシェイクからやり直しになる。
     host ??= new PreviewHost(stage, {
       previewOrigin: options.previewOrigin,
+      // カメラ・マイク・MIDI は委譲しない (#627)。トップでは許す操作も出さない —
+      // 使う作品は作品ページで閲覧者が許してから動かす。
+      allow: SKETCH_VIEW_ALLOW,
       onRendered: () => {
         if (playing) setState("running");
       },

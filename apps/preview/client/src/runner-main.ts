@@ -10,10 +10,12 @@ import {
   PROTOCOL_VERSION,
   envelope,
   getTransition,
+  parseGatedFeatures,
   parseHostMessage,
   shortcutAction,
   type AssetUrls,
   type ConsoleLevel,
+  type GatedFeature,
   type RunnerMessage,
   type RunnerShortcut,
   type ShortcutAction,
@@ -27,6 +29,7 @@ import {
   activityBridgeScript,
   consoleBridgeScript,
   fileLoaderBridgeScript,
+  permissionBridgeScript,
   shortcutBridgeScript,
 } from "./bridge-scripts";
 import {
@@ -147,6 +150,18 @@ function main(): void {
   );
 
   /**
+   * 作品が使おうとして断られた機能 (#627)。本体へは機能ごとに 1 回だけ知らせる
+   * (作品が呼び続けても溢れさせない)。実行し直したら数え直す。
+   */
+  const blockedFeatures = new Set<GatedFeature>();
+  const reportBlocked = (features: readonly GatedFeature[]): void => {
+    const fresh = features.filter((feature) => !blockedFeatures.has(feature));
+    if (fresh.length === 0) return;
+    for (const feature of fresh) blockedFeatures.add(feature);
+    toHost({ type: "permission-blocked", features: fresh });
+  };
+
+  /**
    * スケッチのファイルの配り方 (ADR 0096)。Service Worker が使えなければ blob URL に倒す。
    *
    * 選び終わるのを待ってから `ready` を送ると、その間ずっと本体が実行を頼めない。
@@ -210,6 +225,8 @@ function main(): void {
           // ショートカットの中継はスケッチのコードより先に聞き始める (ADR 0031)。
           shortcutBridgeScript(window.location.origin),
           activityBridgeScript(window.location.origin, ACTIVITY_INTERVAL_MS),
+          // 作品のコードより先に包む (#627)。後から包むと、読み込み時に呼んだ分を逃す。
+          permissionBridgeScript(window.location.origin),
           consoleBridgeScript(window.location.origin),
           fileLoaderBridgeScript(buildRuntimeUrlMap(servedUrls, baseUrl)),
         ],
@@ -258,11 +275,18 @@ function main(): void {
         level?: unknown;
         message?: unknown;
         timestamp?: unknown;
+        features?: unknown;
       };
       if (data?.source !== "p5stage-sketch") return;
       // 見る人の手の知らせ (#505)。中身は持たない。
       if (data.kind === "activity") {
         reportActivity();
+        return;
+      }
+      // 委譲されていない機能で断られた (#627)。知っている機能だけを本体へ渡す。
+      if (data.kind === "permission-blocked") {
+        const features = parseGatedFeatures(data.features);
+        if (features !== null) reportBlocked(features);
         return;
       }
       // ショートカットの中継 (ADR 0031)。知っている動作だけを本体の言葉に直して送る。
@@ -297,6 +321,7 @@ function main(): void {
 
     switch (message.type) {
       case "run":
+        blockedFeatures.clear();
         void run(
           message.gen,
           message.files,
