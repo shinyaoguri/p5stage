@@ -6,8 +6,9 @@
  * 種の側の誤りを疑わずに済むようにする。
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { DEFAULT_SKETCH_FILES, validateSketchFiles } from "@p5stage/shared";
 import { describe, expect, it } from "vitest";
@@ -15,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import { isInviteToken, isStudioId } from "../../apps/web/src/lib/studios/id";
 import { isGistId } from "../../apps/web/src/lib/sketches/gist-ref";
 import { isSketchId } from "../../apps/web/src/lib/sketches/id";
+import { LISTED_SKETCH } from "../../apps/web/src/lib/sketches/listed";
 import { parseTags } from "../../apps/web/src/lib/sketches/tags";
 import {
   SAMPLE_STUDIO,
@@ -233,5 +235,37 @@ describe("sampleSql", () => {
     expect(sql).not.toMatch(
       /INSERT OR REPLACE INTO (sketches|users|studios)\b/
     );
+  });
+
+  it("公開で凍結していないサンプルは、流し直しても本体の一覧に載る (#717)", () => {
+    const migrations = join(import.meta.dirname, "../../apps/web/migrations");
+    const db = new DatabaseSync(":memory:");
+    for (const name of readdirSync(migrations)
+      .filter((file) => file.endsWith(".sql"))
+      .sort()) {
+      db.exec(readFileSync(join(migrations, name), "utf8"));
+    }
+    const listed = () =>
+      db
+        .prepare(`SELECT s.id FROM sketches s WHERE ${LISTED_SKETCH}`)
+        .all()
+        .map((row) => String(row.id))
+        .sort();
+    const expected = SAMPLE_SKETCHES.filter(
+      (s) => s.visibility === "public" && s.frozen !== true
+    )
+      .map((s) => s.id)
+      .sort();
+
+    db.exec(sampleSql(NOW, new Set()));
+    expect(listed()).toEqual(expected);
+
+    // 手元で編集の回の途中のまま残した・雛形に戻したサンプルも、流し直せば元に戻る。
+    db.exec(
+      `UPDATE sketches SET published_revision = NULL, listing_hold = 'template',
+                           published_listing_hold = 'template'`
+    );
+    db.exec(sampleSql(NOW, new Set()));
+    expect(listed()).toEqual(expected);
   });
 });
