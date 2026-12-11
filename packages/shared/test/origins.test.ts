@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { OriginConfigError, resolveOrigins } from "../src/origins";
+import {
+  OriginConfigError,
+  SKETCH_KEY_LENGTH,
+  resolveOrigins,
+  resolveSketchOriginTemplate,
+  sketchOrigin,
+  sketchOriginKey,
+} from "../src/origins";
 
 describe("resolveOrigins", () => {
   it("web と preview が別オリジンなら受け入れる", () => {
@@ -126,5 +133,94 @@ describe("resolveOrigins", () => {
         preview: "javascript:alert(1)",
       })
     ).toThrow(OriginConfigError);
+  });
+});
+
+describe("sketchOriginKey (#628)", () => {
+  it("26 文字の小文字の base32 で、同じ ID からは同じ鍵", async () => {
+    const key = await sketchOriginKey("AuxSmmzeAZjeHAZ6");
+    expect(key).toMatch(/^[a-z2-7]{26}$/);
+    expect(key).toHaveLength(SKETCH_KEY_LENGTH);
+    expect(await sketchOriginKey("AuxSmmzeAZjeHAZ6")).toBe(key);
+  });
+
+  it("大文字と小文字だけが違う ID は別の鍵になる", async () => {
+    expect(await sketchOriginKey("AuxSmmzeAZjeHAZ6")).not.toBe(
+      await sketchOriginKey("auxsmmzeazjehaz6")
+    );
+  });
+
+  it("SHA-256 の先頭 128 bit を base32 にした値 (ID は含まない)", async () => {
+    // SHA-256("abc") = ba7816bf 8f01cfea 4141 40de 5dae 2223 ...
+    // 先頭 16 バイトを RFC 4648 の base32 にして小文字にしたもの (Python の
+    // base64.b32encode で別に求めた値)。
+    expect(await sketchOriginKey("abc")).toBe("xj4bnp4pahh6uqkbidpf3lrcem");
+  });
+});
+
+describe("resolveSketchOriginTemplate (#628)", () => {
+  const origins = resolveOrigins({
+    web: "https://p5stage.example",
+    preview: "https://preview.p5stage.example",
+    assets: "https://assets.p5stage.example",
+  });
+
+  it("空なら null (作品ごとに分けない)", () => {
+    expect(resolveSketchOriginTemplate("", origins)).toBeNull();
+    expect(resolveSketchOriginTemplate("  ", origins)).toBeNull();
+    expect(resolveSketchOriginTemplate(undefined, origins)).toBeNull();
+  });
+
+  it("テンプレートと CSP に足す値を返す", () => {
+    expect(
+      resolveSketchOriginTemplate("https://s-{key}.p5stage.example/", origins)
+    ).toEqual({
+      template: "https://s-{key}.p5stage.example",
+      source: "https://*.p5stage.example",
+    });
+  });
+
+  it("ポートのある手元の値も扱う", () => {
+    expect(
+      resolveSketchOriginTemplate(
+        "http://s-{key}.localhost:8791",
+        resolveOrigins({
+          web: "http://localhost:8790",
+          preview: "http://localhost:8791",
+        })
+      )
+    ).toEqual({
+      template: "http://s-{key}.localhost:8791",
+      source: "http://*.localhost:8791",
+    });
+  });
+
+  it.each([
+    ["鍵の場所が無い", "https://s.p5stage.example"],
+    ["鍵の場所が 2 つ", "https://{key}-{key}.p5stage.example"],
+    ["先頭のラベルではない", "https://s.{key}.p5stage.example"],
+    ["ホスト名ではなくパスにある", "https://s.p5stage.example/{key}"],
+    ["ドメインの無い 1 段のホスト名", "https://{key}"],
+    ["http(s) ではない", "ftp://s-{key}.p5stage.example"],
+  ])("不正な値は投げる: %s", (_, template) => {
+    expect(() => resolveSketchOriginTemplate(template, origins)).toThrow(
+      OriginConfigError
+    );
+  });
+});
+
+describe("sketchOrigin (#628)", () => {
+  it("鍵を入れたオリジンを返す", async () => {
+    const template = resolveSketchOriginTemplate(
+      "https://s-{key}.p5stage.example",
+      resolveOrigins({
+        web: "https://p5stage.example",
+        preview: "https://preview.p5stage.example",
+      })
+    );
+    if (template === null) throw new Error("テンプレートが null");
+    expect(await sketchOrigin(template, "abc")).toBe(
+      "https://s-xj4bnp4pahh6uqkbidpf3lrcem.p5stage.example"
+    );
   });
 });

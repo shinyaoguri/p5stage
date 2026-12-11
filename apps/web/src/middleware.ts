@@ -27,9 +27,14 @@ import {
 import { defineMiddleware } from "astro:middleware";
 import { env } from "cloudflare:workers";
 
-import { assetsOrigin, isAssetsHost } from "./lib/assets/delivery-origin";
+import {
+  assetsOrigin,
+  configuredAssetsOrigin,
+  isAssetsHost,
+} from "./lib/assets/delivery-origin";
 import { CSP_HEADER, createCspNonce, finalizeCsp } from "./lib/csp/policy";
 import { drainRequestBody } from "./lib/http/body";
+import { sketchOriginTemplate } from "./lib/preview/run-origin";
 import { legacyClassRedirect } from "./lib/studios/paths";
 
 /**
@@ -86,6 +91,24 @@ function previewOrigin(url: URL): string | null {
 }
 
 /**
+ * 作品ごとの実行オリジン (#628) をまとめた CSP の値。分けていない・設定が壊れていれば
+ * null — CSP では作品ごとの iframe を許さず、設定エラーは作品ページが画面で知らせる。
+ */
+function sketchOriginSource(url: URL): string | null {
+  try {
+    const origins = resolveOrigins({
+      web: url.origin,
+      preview: env.PUBLIC_PREVIEW_ORIGIN,
+      assets: configuredAssetsOrigin() || null,
+    });
+    return sketchOriginTemplate(origins)?.source ?? null;
+  } catch (error) {
+    if (error instanceof OriginConfigError) return null;
+    throw error;
+  }
+}
+
+/**
  * 本体のページの応答 (Astro が CSP を付けたもの) だけを仕上げる (ADR 0075)。API の
  * JSON には Astro の CSP が付かないので触らない。配信ホストのアセットは自前の CSP
  * (`default-src 'none'; sandbox`) を持つので、ホストで先に外す。
@@ -100,6 +123,7 @@ function withRuntimeCsp(
   if (header === null) return response;
   const finalized = finalizeCsp(header, {
     previewOrigin: previewOrigin(url),
+    sketchOriginSource: sketchOriginSource(url),
     assetsOrigin: assetsOrigin(),
     nonce: createCspNonce(),
   });
