@@ -164,7 +164,7 @@ test.describe("エディタ設定", () => {
 
     // スケッチの上に重なる面なので、「消して手元を見たい」がすぐ叶うようにする。
     await expect(settingsDrawer(page)).toBeHidden();
-    // 開けた項目は閉じたアカウントメニューの中にあるので、フォーカスはその
+    // 開けた項目は閉じた右端のメニューの中にあるので、フォーカスはその
     // 開閉ボタンへ返る (#87 の段階 5 — 押せない項目へは返さない)。
     await expect(accountMenuToggle(page)).toBeFocused();
   });
