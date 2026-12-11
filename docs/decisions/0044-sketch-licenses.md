@@ -23,9 +23,9 @@
   ことが多い。作品に画像・フォント・音・他人のライブラリが含まれることもあり、その部分の
   権利は作者に無い
 
-近いサービスの扱いは分かれている。OpenProcessing は作品ごとに Creative Commons から
-選ばせる (既定は CC BY-NC-SA — 2026-12 の訂正。書いた当初は CC BY-SA としていたが、
-OpenProcessing のヘルプ「Choosing a License for your Sketches」は BY-NC-SA と書いている。#395)。Scratch は全作品を CC BY-SA に揃える。p5.js Web Editor は
+近いサービスの扱いは分かれている。作品ごとに Creative Commons から選ばせるサービスがある
+(その既定は CC BY-NC-SA — 2026-12 の訂正。書いた当初は CC BY-SA としていたが、
+そのサービスのヘルプは BY-NC-SA と書いている。#395)。Scratch は全作品を CC BY-SA に揃える。p5.js Web Editor は
 決めていない。
 
 ## 決定
@@ -56,8 +56,8 @@ OpenProcessing のヘルプ「Choosing a License for your Sketches」は BY-NC-S
 - 既定はエディタの設定 `defaultLicense` で作者が変えられる (`defaultVisibility` と同じ形 —
   ADR 0010)。保存のダイアログと作品メニューにも出す
 - CC BY-SA を既定にするのは、派生の連鎖を開いたまま保ちながら、作者のクレジットを必ず
-  残せるから。p5.js の共有と fork の文化 (ADR 0038) と、OpenProcessing の利用者の慣れの
-  両方に合う (OpenProcessing の既定は BY-NC-SA で同じではないが、CC から選ぶこと・クレジットと
+  残せるから。p5.js の共有と fork の文化 (ADR 0038) と、CC から選ばせる近いサービスの利用者の慣れの
+  両方に合う (そのサービスの既定は BY-NC-SA で同じではないが、CC から選ぶこと・クレジットと
   継承 (SA) を持つことは同じ。既定は変えない — 文脈の訂正を参照)
 - 「改変禁止 (ND)」の付くライセンスは選択肢に入れない。派生の機能と両立しない
 - 「All rights reserved (外向きには何も許さない)」も選択肢に入れない (オーナーの判断)。
