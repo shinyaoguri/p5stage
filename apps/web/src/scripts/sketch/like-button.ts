@@ -81,8 +81,12 @@ export class LikeButton {
   #render(): void {
     const { liked, count } = this.#state;
     const target = this.#button ?? this.#host;
-    // HTML 側 (`[id].astro`) と同じ形にする。
-    target.textContent = `${liked ? "♥" : "♡"} いいね ${count}`;
+    // HTML 側 (`[id].astro`) と同じ形にする。「いいね」の語は狭い画面で読み上げ用に
+    // 畳む (#670 — styles/sketch-bar.css) ので、器に分けておく。
+    const label = document.createElement("span");
+    label.className = "sketch-like-label";
+    label.textContent = "いいね";
+    target.replaceChildren(`${liked ? "♥" : "♡"} `, label, ` ${count}`);
     if (this.#button !== null) {
       this.#button.setAttribute("aria-pressed", String(liked));
       this.#button.title = liked ? "いいねを外す" : "いいねする";
