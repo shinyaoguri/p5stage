@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import {
   expect,
   request,
+  test,
   type APIRequestContext,
   type Frame,
   type Locator,
@@ -537,6 +538,9 @@ export async function saveNewSketch(
   return id;
 }
 
+/** 区切りを待つ上限。保存の無い時間 (8 秒) + 作者がいる間に見に起きる間隔 (4 秒) + 揺れ。 */
+const SEAL_WAIT_MS = 20_000;
+
 /**
  * 作者がエディタで保存した最新の版に、編集の回の区切りが付くのを待つ (#679 / ADR 0108)。
  *
@@ -547,8 +551,12 @@ export async function saveNewSketch(
  *
  * 観測は今の版の API。作者 (`page` のセッション) には最新を、cookie の無い要求には作品の顔を
  * 返すので、両者が揃うまで待つ。区切りそのものの振る舞いは `edit-session.spec.ts` が確かめる。
+ *
+ * **待つぶんだけテストの枠も延ばす。** 1 回で既定の 30 秒の大半を使うので、延ばさないと、2 回待つ
+ * テストが少し混んだだけで時間切れになる (`revision-scrub.spec.ts` が CI で落ちていた)。
  */
 export async function waitForSeal(page: Page, sketchId: string): Promise<void> {
+  test.setTimeout(test.info().timeout + SEAL_WAIT_MS);
   const head = async (context: APIRequestContext) => {
     const response = await context.get(
       `${WEB_ORIGIN}/api/sketches/${sketchId}/head`
@@ -560,8 +568,9 @@ export async function waitForSeal(page: Page, sketchId: string): Promise<void> {
   expect(latest).not.toBeNull();
   const anonymous = await request.newContext();
   try {
-    // 保存の無い時間 (8 秒) + 作者がいる間に見に起きる間隔 (4 秒) + 揺れ。
-    await expect.poll(() => head(anonymous), { timeout: 20_000 }).toBe(latest);
+    await expect
+      .poll(() => head(anonymous), { timeout: SEAL_WAIT_MS })
+      .toBe(latest);
   } finally {
     await anonymous.dispose();
   }
