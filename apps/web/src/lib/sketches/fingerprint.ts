@@ -23,6 +23,7 @@
 
 import {
   DEFAULT_SKETCH_FILES,
+  PAST_DEFAULT_SKETCH_FILES,
   sha256Hex,
   type SketchFiles,
 } from "@p5stage/shared";
@@ -70,13 +71,22 @@ export async function contentFingerprint(files: SketchFiles): Promise<string> {
   return await sha256Hex(new TextEncoder().encode(JSON.stringify(entries)));
 }
 
-let templateFingerprint: Promise<string> | null = null;
+let templateFingerprints: Promise<ReadonlySet<string>> | null = null;
+
+/** 今と過去の既定テンプレートの指紋。古いテンプレートのままの作品も雛形と数える。 */
+async function loadTemplateFingerprints(): Promise<ReadonlySet<string>> {
+  const all = [DEFAULT_SKETCH_FILES, ...PAST_DEFAULT_SKETCH_FILES];
+  return new Set(await Promise.all(all.map(contentFingerprint)));
+}
 
 /** 版の判定の材料を作る。 */
 export async function contentVerdict(
   files: SketchFiles
 ): Promise<ContentVerdict> {
-  templateFingerprint ??= contentFingerprint(DEFAULT_SKETCH_FILES);
+  templateFingerprints ??= loadTemplateFingerprints();
   const fingerprint = await contentFingerprint(files);
-  return { fingerprint, template: fingerprint === (await templateFingerprint) };
+  return {
+    fingerprint,
+    template: (await templateFingerprints).has(fingerprint),
+  };
 }

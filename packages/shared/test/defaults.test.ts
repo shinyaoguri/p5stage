@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_SKETCH_FILES, P5_CDN_URL, P5_VERSION } from "../src/defaults";
+import {
+  DEFAULT_SKETCH_FILES,
+  P5_CDN_URL,
+  P5_VERSION,
+  PAST_DEFAULT_SKETCH_FILES,
+} from "../src/defaults";
 import { ENTRY_FILE } from "../src/files";
 
 describe("既定テンプレートの p5.js", () => {
@@ -17,5 +22,29 @@ describe("既定テンプレートの p5.js", () => {
     expect(DEFAULT_SKETCH_FILES[ENTRY_FILE]).toContain(
       `<script src="${P5_CDN_URL}"></script>`
     );
+  });
+});
+
+describe("既定テンプレートの配置", () => {
+  const css = DEFAULT_SKETCH_FILES["style.css"] ?? "";
+
+  it("style.css がキャンバスを面の中央に置く (#642)", () => {
+    expect(css).toMatch(
+      /body\s*\{[^}]*display:\s*grid;[^}]*place-items:\s*center;/
+    );
+    expect(css).toMatch(/body\s*\{[^}]*height:\s*100vh;/);
+  });
+
+  it("canvas を block にして、面いっぱいのキャンバスの下に隙間を作らない", () => {
+    expect(css).toMatch(/canvas\s*\{[^}]*display:\s*block;/);
+  });
+
+  it("過去のテンプレートは style.css 以外を今と共有する", () => {
+    for (const past of PAST_DEFAULT_SKETCH_FILES) {
+      expect(Object.keys(past).sort()).toEqual(
+        Object.keys(DEFAULT_SKETCH_FILES).sort()
+      );
+      expect(past["style.css"]).not.toBe(css);
+    }
   });
 });
