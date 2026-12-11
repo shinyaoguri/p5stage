@@ -77,7 +77,7 @@ Client ID / Secret で Basic 認証すれば 5,000 回/時/app になり、bot �
 
 | | 形 | 作者が改名したとき |
 |---|---|---|
-| OpenProcessing | `/@<username>/<sketchId>` と `/sketch/<id>` の両方。ID は単独で一意 | — |
+| 近いコード作品の共有サービス | `/@<username>/<sketchId>` と `/sketch/<id>` の両方。ID は単独で一意 | — |
 | Gist | `/<username>/<gistId>` | **404 になる**。ID 単独形だけが正しく飛ぶ |
 
 `users.login` は改名で変わるので主キーにできない (0001 のスキーマ)。**引く鍵は
