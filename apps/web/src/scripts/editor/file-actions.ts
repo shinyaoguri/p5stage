@@ -17,6 +17,8 @@ import {
   isReservedFileName,
 } from "@p5stage/shared";
 
+import { type ImeKeyEvent, isImeComposing } from "./ime";
+
 /** 新規ファイル名の初期値。拡張子まで入れておくと言語が決まって編集を始めやすい。 */
 const NEW_FILE_BASE = "untitled";
 const NEW_FILE_EXTENSION = ".js";
@@ -139,4 +141,25 @@ export function suggestFileName(existing: readonly string[]): string {
     if (!existing.includes(candidate)) return candidate;
   }
   return first;
+}
+
+/** ファイル名の入力欄の keydown の部分集合 (KeyboardEvent はこれを満たす)。 */
+export interface FileNameKeyEvent extends ImeKeyEvent {
+  readonly key: string;
+}
+
+/**
+ * ファイル名の入力欄で、この keydown が名前の確定・取り消しに当たるか。
+ * null は入力欄 (と IME) に任せる。
+ *
+ * IME 変換中の Enter は候補の確定、Escape は変換の取り消しなので、名前の確定・取り消しに
+ * 使わない。拾うと「背景」を確定した時点で追加・改名まで決まり、「背景.js」と続けられない (#668)。
+ */
+export function fileNameKeyAction(
+  event: FileNameKeyEvent
+): "commit" | "cancel" | null {
+  if (isImeComposing(event)) return null;
+  if (event.key === "Enter") return "commit";
+  if (event.key === "Escape") return "cancel";
+  return null;
 }
