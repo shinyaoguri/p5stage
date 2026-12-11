@@ -55,14 +55,7 @@ import {
   titleFileName,
 } from "../../../../lib/sketches/gist-payload";
 import { isSketchId } from "../../../../lib/sketches/id";
-import {
-  licenseAssetNames,
-  licenseFileContent,
-} from "../../../../lib/sketches/license";
-import {
-  licenseFileParent,
-  licenseSketchUrl,
-} from "../../../../lib/sketches/license-sync";
+import { licenseTextFor } from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
 import { getRevision } from "../../../../lib/sketches/revision-store";
 import type { Sketch } from "../../../../lib/sketches/sketch";
@@ -226,19 +219,15 @@ export const POST: APIRoute = async ({ params, request, url }) => {
   // 作品の ID を先に決める。`LICENSE` に作品の URL (`/s/<id>`) を書くので、Gist に
   // 書く時点で要る。
   const sketchId = generateSketchId();
-  const licenseText = licenseFileContent(
-    {
-      authorLogin: auth.session.user.login,
-      // 子の公開範囲は親に揃える (下)。限定公開なら URL を書かない。
-      url: licenseSketchUrl(url.origin, {
-        id: sketchId,
-        visibility: parent.visibility,
-      }),
-      // 子は親のファイルをそのまま写すので、アセットも親と同じ (#395)。
-      assets: licenseAssetNames(source.files),
-    },
-    // 親は削除されていない (`getSketchWithOwner` は tombstone を引かない)。
-    licenseFileParent(url.origin, { ...parent, deletedAt: null })
+  // 子の公開範囲は親に揃える (下)。限定公開なら自身の URL を書かない。中身とアセットは
+  // 親のファイルをそのまま写す (#395)。派生の派生なら、親より上流の作者も書く (#709)。
+  const licenseText = await licenseTextFor(
+    env.DB,
+    url.origin,
+    { id: sketchId, visibility: parent.visibility },
+    auth.session.user.login,
+    source.files,
+    { newForkOf: parent.id }
   );
 
   // 作る Gist は常に secret (#165)。作品の公開範囲は親に揃える (下)。

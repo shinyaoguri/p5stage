@@ -24,6 +24,7 @@ import type { AiInvolvement } from "./ai-involvement";
 import { SKETCH_LICENSE } from "./license";
 import {
   LATEST_PER_AUTHOR_WINDOW,
+  heldFromListing,
   LISTED_SKETCH,
   LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX,
   OWN_UNLISTED_SKETCH,
@@ -712,54 +713,67 @@ export async function updateSketch(
   return getSketch(db, id);
 }
 
-/** 派生元として `LICENSE` に書く、親の事実。 */
-export interface LicenseParent {
+/** `LICENSE` に書く、系譜の 1 世代の事実。 */
+export interface LicenseLineageNode {
   readonly id: string;
-  readonly ownerId: number;
   readonly ownerLogin: string;
-  /** tombstone では空文字 (削除で名前を消す — `deleteSketch`)。 */
-  readonly title: string;
   readonly visibility: Visibility;
   /** 削除した作品 (tombstone — ADR 0026) なら非 null。 */
   readonly deletedAt: number | null;
+  /** 派生した時点の中身の指紋 (ADR 0084)。派生でない・分からなければ null。 */
+  readonly forkedFromDigest: string | null;
 }
 
 /**
- * 派生元を引く (#289 / ADR 0044)。**削除した作品 (tombstone) も引く。**
- *
- * 親が消えても、子が受け取った許しと元の作者のクレジットは消えない。`getSketch` は
- * tombstone を「無い」と答えるので、`LICENSE` に元の作者を書くには足りない。
+ * 系譜を辿る深さの上限。派生は新しい作品にしか派生元を書かないので循環は起きないが、
+ * 行が壊れていても問い合わせが終わるようにしておく。実際の系譜が届く深さではない。
  */
-export async function getLicenseParent(
+const LICENSE_LINEAGE_LIMIT = 1000;
+
+/**
+ * 作品と、その派生元を先祖まで引く (#289 / #709)。先頭が `id` の作品で、後ろほど上流。
+ * 作品が無ければ空。**削除した作品 (tombstone) も引く。**
+ *
+ * 上流が消えても、子が受け取った許しと元の作者のクレジットは消えない。`getSketch` は
+ * tombstone を「無い」と答えるので、`LICENSE` に元の作者を書くには足りない。tombstone は
+ * 派生元の列を持ち続ける (`deleteSketch`) ので、消えた作品の先まで辿れる。
+ */
+export async function getLicenseLineage(
   db: D1Database,
   id: string
-): Promise<LicenseParent | null> {
-  const row = await db
+): Promise<LicenseLineageNode[]> {
+  const { results } = await db
     .prepare(
-      `SELECT s.id, s.owner_id, u.login AS owner_login, s.title,
-              s.visibility, s.deleted_at
-         FROM sketches s
+      `WITH RECURSIVE lineage (id, depth) AS (
+         SELECT ?1, 0
+         UNION ALL
+         SELECT s.forked_from_sketch_id, l.depth + 1
+           FROM lineage l
+           JOIN sketches s ON s.id = l.id
+          WHERE s.forked_from_sketch_id IS NOT NULL AND l.depth < ?2
+       )
+       SELECT s.id, u.login AS owner_login, s.visibility, s.deleted_at,
+              s.forked_from_digest
+         FROM lineage l
+         JOIN sketches s ON s.id = l.id
          JOIN users u ON u.id = s.owner_id
-        WHERE s.id = ?`
+        ORDER BY l.depth`
     )
-    .bind(id)
-    .first<{
+    .bind(id, LICENSE_LINEAGE_LIMIT)
+    .all<{
       id: string;
-      owner_id: number;
       owner_login: string;
-      title: string;
       visibility: string;
       deleted_at: number | null;
+      forked_from_digest: string | null;
     }>();
-  if (row === null) return null;
-  return {
+  return results.map((row) => ({
     id: row.id,
-    ownerId: row.owner_id,
     ownerLogin: row.owner_login,
-    title: row.title,
     visibility: row.visibility as Visibility,
     deletedAt: row.deleted_at,
-  };
+    forkedFromDigest: row.forked_from_digest,
+  }));
 }
 
 /**
@@ -829,6 +843,10 @@ export async function attachGist(
  * 既定のテンプレートのままなら `template`、派生した時点の指紋 (`forked_from_digest`) と
  * 同じなら `unchanged_fork`、どちらでもなければ NULL。版と判定を 1 文で動かすので、
  * 「版は進んだが判定は古い版のまま」が残らない。
+ *
+ * ここで書くのは作者の最新の判定で、一覧が見る作品の顔の判定 (`published_listing_hold`) は
+ * 区切りが写す (#704)。**書く版が既に顔なら、顔の判定も一緒に書く** — 閲覧時の埋め合わせは
+ * 同じ版を書き直すので、区切りが空振りして顔に届かない。
  */
 export async function setCurrentRevision(
   db: D1Database,
@@ -838,16 +856,19 @@ export async function setCurrentRevision(
   now: number,
   content: ContentVerdict
 ): Promise<void> {
+  const verdict = `CASE
+                WHEN ?4 THEN 'template'
+                WHEN forked_from_digest = ?5 THEN 'unchanged_fork'
+                ELSE NULL
+              END`;
   await db
     .prepare(
       `UPDATE sketches
-          SET current_revision = ?, revision_etag = ?, revision_checked_at = ?,
-              listing_hold = CASE
-                WHEN ? THEN 'template'
-                WHEN forked_from_digest = ? THEN 'unchanged_fork'
-                ELSE NULL
-              END
-        WHERE id = ? AND gist_deleted_at IS NULL AND deleted_at IS NULL`
+          SET current_revision = ?1, revision_etag = ?2, revision_checked_at = ?3,
+              listing_hold = ${verdict},
+              published_listing_hold = CASE WHEN published_revision = ?1
+                THEN ${verdict} ELSE published_listing_hold END
+        WHERE id = ?6 AND gist_deleted_at IS NULL AND deleted_at IS NULL`
     )
     .bind(
       revision,
@@ -950,7 +971,8 @@ export async function countListing(db: D1Database): Promise<ListingCounts> {
       `SELECT
          (SELECT COUNT(*) FROM sketches s WHERE ${LISTED_SKETCH}) AS listed,
          (SELECT COUNT(*) FROM sketches s
-           WHERE s.visibility = 'public' AND s.listing_hold IS NOT NULL
+           WHERE s.visibility = 'public'
+             AND ${heldFromListing("s")} IS NOT NULL
              AND s.deleted_at IS NULL) AS public_held`
     )
     .first<{ listed: number; public_held: number }>();
@@ -965,7 +987,8 @@ export async function countListing(db: D1Database): Promise<ListingCounts> {
  * `forked_from_digest` が空のときだけ刻む (派生のときに刻んだ値を上書きしない)。
  *
  * **読んだ版がまだ配信中のときだけ書く** (`current_revision = ?`)。R2 を読んでいる間に
- * 保存が着地していれば、そちらが新しい版で判定を書き終えている。
+ * 保存が着地していれば、そちらが新しい版で判定を書き終えている。読んだ版が作品の顔でも
+ * あるなら、一覧が見る顔の判定も一緒に書く (`setCurrentRevision` と同じ — #704)。
  */
 export async function backfillListingHold(
   db: D1Database,
@@ -975,22 +998,24 @@ export async function backfillListingHold(
   forkDigest: string | null
 ): Promise<boolean> {
   // SET の右辺は更新前の行を読む。刻む指紋と比べる指紋は同じ COALESCE で揃える。
+  const verdict = `CASE
+                WHEN ?2 THEN 'template'
+                WHEN COALESCE(forked_from_digest, ?1) = ?3 THEN 'unchanged_fork'
+                ELSE NULL
+              END`;
   const result = await db
     .prepare(
       `UPDATE sketches
-          SET forked_from_digest = COALESCE(forked_from_digest, ?),
-              listing_hold = CASE
-                WHEN ? THEN 'template'
-                WHEN COALESCE(forked_from_digest, ?) = ? THEN 'unchanged_fork'
-                ELSE NULL
-              END
-        WHERE id = ? AND current_revision = ?
+          SET forked_from_digest = COALESCE(forked_from_digest, ?1),
+              listing_hold = ${verdict},
+              published_listing_hold = CASE WHEN published_revision = ?5
+                THEN ${verdict} ELSE published_listing_hold END
+        WHERE id = ?4 AND current_revision = ?5
           AND gist_deleted_at IS NULL AND deleted_at IS NULL`
     )
     .bind(
       forkDigest,
       content.template ? 1 : 0,
-      forkDigest,
       content.fingerprint,
       id,
       revision
@@ -1558,6 +1583,7 @@ export async function deleteSketch(
                 published_thumbnail_revision = NULL,
                 published_thumbnail_layout = NULL,
                 published_motion_thumbnail = NULL,
+                published_listing_hold = NULL,
                 updated_at = ?
           WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`
       )

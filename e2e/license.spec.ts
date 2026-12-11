@@ -169,6 +169,53 @@ test.describe("作品のライセンス (CC BY 4.0 に一本化)", () => {
     expect(license).not.toContain(PARENT_LICENSE_MARKER.trim());
   });
 
+  test("派生の派生でも、保存の後も、LICENSE に最初の作者が残る", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+
+    /** API で派生させ、できた作品の ID を返す (画面の流れは上のテストが見る)。 */
+    const fork = async (id: string): Promise<string> => {
+      const response = await page.request.post(`/api/sketches/${id}/fork`, {
+        headers: { Origin: WEB_ORIGIN },
+        data: {},
+      });
+      expect(response.status()).toBe(201);
+      const body = (await response.json()) as { sketch: { id: string } };
+      return body.sketch.id;
+    };
+    const child = await fork(FOREIGN_ID);
+    const grandchild = await fork(child);
+
+    const upstream = [
+      `- Author: ${FAKE_AUTHOR.login} (https://github.com/${FAKE_AUTHOR.login})`,
+      `  Sketch: ${WEB_ORIGIN}/s/${FOREIGN_ID}`,
+    ].join("\n");
+    const forked = await readGistLicense(page, grandchild);
+    expect(forked).toContain(`Derived from: ${WEB_ORIGIN}/s/${child}`);
+    expect(forked).toContain(upstream);
+    expect(forked).not.toContain("Changes:");
+
+    const opened = (await (
+      await page.request.get(`/api/sketches/${grandchild}/files`)
+    ).json()) as { gist: { revision: string } };
+    const saved = await page.request.put(`/api/sketches/${grandchild}/files`, {
+      headers: { Origin: WEB_ORIGIN },
+      data: {
+        files: {
+          "index.html": "<!doctype html>\n",
+          "sketch.js": "circle(1, 2, 3);\n",
+        },
+        baseRevision: opened.gist.revision,
+      },
+    });
+    expect(saved.status()).toBe(200);
+    const after = await readGistLicense(page, grandchild);
+    expect(after).toContain(upstream);
+    expect(after).toContain(`Changes: modified by ${FAKE_VIEWER.login}`);
+  });
+
   test("派生の本文にライセンスを送っても無視して CC BY 4.0 で作る", async ({
     page,
   }) => {

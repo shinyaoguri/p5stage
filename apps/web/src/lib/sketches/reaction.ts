@@ -7,11 +7,14 @@
  * 既に付けたものを外すのは断らない — 押した人が取り消せない状態を作らない。
  */
 
+import {
+  hasViewerRevision,
+  type ViewerRevisionSubject,
+} from "./edit-visibility";
+
 /** 判断に要る作品の状態。tombstone (削除済み) は `null` として渡す。 */
-export interface ReactionSubject {
+export interface ReactionSubject extends ViewerRevisionSubject {
   readonly ownerId: number;
-  readonly currentRevision: string | null;
-  readonly gistDeletedAt: number | null;
 }
 
 export type ReactionAction = "add" | "remove";
@@ -58,8 +61,9 @@ export function planReaction(
       message: "この作品の Gist は削除されたため、いいねできません",
     };
   }
-  // 中身がまだ無い作品は、作品ページにも出ない。
-  if (sketch.currentRevision === null) {
+  // 作者以外に見える版がまだ無い作品 (未保存・最初の編集の回の途中) は、押す人には
+  // 作品ページが「まだ保存されていない」に見える (#704)。
+  if (!hasViewerRevision(sketch)) {
     return {
       kind: "reject",
       status: 409,

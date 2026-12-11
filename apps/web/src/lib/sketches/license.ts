@@ -33,8 +33,8 @@ export const LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
 /** 外で何をしてよいかを平易な文で (#395)。 */
 export const LICENSE_PLAIN = "クレジットを残せば、外でも自由に使える";
 
-/** `LICENSE` に書く派生元の事実。 */
-export interface LicenseFileParent {
+/** `LICENSE` に書く派生元 (直接の親と、さらに上流の作品) の事実。 */
+export interface LicenseFileSource {
   /** 派生元の作者 (GitHub の login)。 */
   readonly authorLogin: string;
   /**
@@ -43,6 +43,11 @@ export interface LicenseFileParent {
    * 削除された親も URL を持たない。
    */
   readonly url: string | null;
+  /**
+   * この作品の中身を変えた、1 つ下の世代の作者 (GitHub の login)。変えていない・
+   * 分からなければ null。CC BY 4.0 の変更の表示 (#709)。
+   */
+  readonly modifiedBy: string | null;
 }
 
 /** `LICENSE` に書く作品の事実。 */
@@ -62,11 +67,24 @@ export interface LicenseFileSubject {
   readonly assets?: readonly string[];
 }
 
+/** URL を書かない派生元の、URL の代わりの断り。 */
+const HIDDEN_SOURCE_URL = "(非公開または削除された作品のため URL は載せません)";
+
+/** 派生元の中身を変えたことの表示。変えていなければ空。 */
+function changesLine(source: LicenseFileSource): string[] {
+  return source.modifiedBy === null
+    ? []
+    : [`Changes: modified by ${source.modifiedBy}`];
+}
+
 /**
  * Gist に書く `LICENSE` の中身。
  *
  * 全文ではなく、識別子・名前・作者・作品の URL・ライセンスの URL の数行にする。
  * 派生なら、元の作者と元作品の URL も書く (CC BY のクレジットを外の読み手へも残す)。
+ * `sources` は近い順の派生元で、先頭が直接の親。**派生の派生では、さらに上流の作品も
+ * 並べる** — 中身には上流のコードも含まれ、CC BY 4.0 は受け取った作者の表示と変更の表示を
+ * 維持するよう求める (第 3 条 (a)(1)。#709)。
  *
  * **時刻を入れない。** 中身が同じなら毎回同じ文字列になり、保存のたびに `LICENSE` だけが
  * 変わったリビジョンが積み上がらない (Gist は中身の変わらないファイルを差分に出さない)。
@@ -76,7 +94,7 @@ export interface LicenseFileSubject {
  */
 export function licenseFileContent(
   subject: LicenseFileSubject,
-  parent: LicenseFileParent | null
+  sources: readonly LicenseFileSource[]
 ): string {
   const lines = [
     `SPDX-License-Identifier: ${SKETCH_LICENSE}`,
@@ -88,11 +106,24 @@ export function licenseFileContent(
     `Sketch: ${subject.url ?? "(限定公開の作品のため URL は載せません)"}`,
   ];
 
-  if (parent !== null) {
+  const [parent, ...earlier] = sources;
+  if (parent !== undefined) {
     lines.push(
       "",
-      `Derived from: ${parent.url ?? "(非公開または削除された作品のため URL は載せません)"}`,
-      `Original author: ${parent.authorLogin} (https://github.com/${parent.authorLogin})`
+      `Derived from: ${parent.url ?? HIDDEN_SOURCE_URL}`,
+      `Original author: ${parent.authorLogin} (https://github.com/${parent.authorLogin})`,
+      ...changesLine(parent)
+    );
+  }
+  if (earlier.length > 0) {
+    lines.push(
+      "",
+      "Earlier sources (works the sketch above was derived from, nearest first / さらに上流の作品。近い順):",
+      ...earlier.flatMap((source) => [
+        `- Author: ${source.authorLogin} (https://github.com/${source.authorLogin})`,
+        `  Sketch: ${source.url ?? HIDDEN_SOURCE_URL}`,
+        ...changesLine(source).map((line) => `  ${line}`),
+      ])
     );
   }
 

@@ -23,6 +23,24 @@ export function seesLatest(
   );
 }
 
+/** {@link hasViewerRevision} の判断に要る作品の状態。 */
+export type ViewerRevisionSubject = Pick<
+  Sketch,
+  | "visibility"
+  | "currentRevision"
+  | "publishedRevision"
+  | "gistDeletedAt"
+  | "liveSince"
+>;
+
+/**
+ * 作者以外に見える版があるか (#704)。最初の編集の回の途中で顔がまだ無い作品は、ライブ中で
+ * なければ、作者以外には未保存と同じに見える。{@link viewerFaceOf} の版が非 null になる条件。
+ */
+export function hasViewerRevision(sketch: ViewerRevisionSubject): boolean {
+  return sketch.publishedRevision !== null || showsLiveMark(sketch);
+}
+
 /**
  * 作者以外の誰にでも見せる姿 (一覧のカード・作品ページ)。**ライブ中は作者の最新**、
  * それ以外は作品の顔 (最後に区切りが付いた版)。

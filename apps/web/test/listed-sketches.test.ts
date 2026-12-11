@@ -165,7 +165,9 @@ function insert(seed: Seed): void {
     );
   // 種は区切り済み (作品の顔がある — #679) として入れる。
   sqlite.exec(
-    "UPDATE sketches SET published_revision = current_revision WHERE published_revision IS NULL"
+    `UPDATE sketches SET published_revision = current_revision,
+                         published_listing_hold = listing_hold
+      WHERE published_revision IS NULL`
   );
   sqlite
     .prepare(

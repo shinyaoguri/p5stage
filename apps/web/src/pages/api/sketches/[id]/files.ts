@@ -57,7 +57,6 @@ import {
 } from "../../../../lib/sketches/gist-payload";
 import { githubOrigins } from "../../../../lib/session/context";
 import { isSketchId } from "../../../../lib/sketches/id";
-import { licenseAssetNames } from "../../../../lib/sketches/license";
 import { licenseTextFor } from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
 import { getRevision } from "../../../../lib/sketches/revision-store";
@@ -396,7 +395,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
     url.origin,
     sketch,
     auth.session.user.login,
-    licenseAssetNames(read.files)
+    read.files
   );
 
   try {
