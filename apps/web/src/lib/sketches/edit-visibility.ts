@@ -8,7 +8,7 @@
 
 import { showsLiveMark } from "../live/presence";
 
-import type { Sketch } from "./sketch";
+import { faceOf, latestAsFace, type Sketch } from "./sketch";
 
 /** 作者の最新 (伏せている版を含む) まで見せてよい相手か。`viewerId` は未ログインなら null。 */
 export function seesLatest(
@@ -21,4 +21,15 @@ export function seesLatest(
   return (
     (viewerId !== null && viewerId === sketch.ownerId) || showsLiveMark(sketch)
   );
+}
+
+/**
+ * 作者以外の誰にでも見せる姿 (一覧のカード・作品ページ)。**ライブ中は作者の最新**、
+ * それ以外は作品の顔 (最後に区切りが付いた版)。
+ *
+ * ライブ中は編集の回の途中の版も見せる (ADR 0108 決定 2)。最初の編集の回の途中で
+ * ライブを始めた作品は顔がまだ無いので、最新を出さないと中身の無いカードになる。
+ */
+export function viewerFaceOf<T extends Sketch>(sketch: T): T {
+  return faceOf(showsLiveMark(sketch) ? latestAsFace(sketch) : sketch);
 }

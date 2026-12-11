@@ -14,7 +14,8 @@ import {
 import { showsLiveMark } from "../live/presence";
 
 import { sketchPath } from "./content";
-import { faceOf, type SketchWithOwner } from "./sketch";
+import { viewerFaceOf } from "./edit-visibility";
+import type { SketchWithOwner } from "./sketch";
 
 /** カード 1 枚に要る値。ここから先は見た目の話 (SketchGrid.astro)。 */
 export interface SketchCard {
@@ -97,7 +98,7 @@ function playbackOf(sketch: SketchWithOwner): CardPlayback | null {
 function playbackIgnoringVisibility(
   sketch: SketchWithOwner
 ): CardPlayback | null {
-  return playbackOfFace(faceOf(sketch));
+  return playbackOfFace(viewerFaceOf(sketch));
 }
 
 function playbackOfFace(sketch: SketchWithOwner): CardPlayback | null {
@@ -129,7 +130,9 @@ export function toSketchCards(
 ): SketchCard[] {
   const absolute = (path: string): string | null =>
     thumbnailOrigin === null ? null : new URL(path, thumbnailOrigin).href;
-  return sketches.map((sketch) => cardOf(sketch, faceOf(sketch), absolute));
+  return sketches.map((sketch) =>
+    cardOf(sketch, viewerFaceOf(sketch), absolute)
+  );
 }
 
 /**

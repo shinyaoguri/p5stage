@@ -95,6 +95,29 @@ describe("toSketchCards", () => {
     expect(JSON.stringify(card)).not.toContain(REVISION);
   });
 
+  it("ライブ中は編集の回の途中でも作者の最新を出す (顔がまだ無い作品も — ADR 0108 決定 2)", () => {
+    const [card] = toSketchCards(
+      [
+        sketch({
+          liveSince: NOW,
+          currentRevision: REVISION,
+          thumbnailRevision: REVISION,
+          motionThumbnail: null,
+          publishedRevision: null,
+          publishedThumbnailRevision: null,
+          publishedMotionThumbnail: null,
+        }),
+      ],
+      ORIGIN
+    );
+
+    expect(card?.live).toBe(true);
+    expect(card?.thumbnailUrl).toBe(
+      `${ORIGIN}/t/AbCdEfGhIjKlMnOp/${REVISION}.png`
+    );
+    expect(card?.playback?.revision).toBe(REVISION);
+  });
+
   it("撮れていない作品はサムネイルを諦める", () => {
     const [card] = toSketchCards([sketch({ thumbnailRevision: null })], ORIGIN);
 

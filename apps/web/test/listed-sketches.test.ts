@@ -306,6 +306,33 @@ describe("一覧に並べる作品の条件", () => {
   });
 });
 
+describe("最初の編集の回の途中の作品 (#679 / ADR 0108)", () => {
+  /** 公開・保存済みだが、まだ一度も区切りが付いていない (顔の無い) 作品を置く。 */
+  function insertUnsealed(id: string, liveSince: number | null): void {
+    insert({ id });
+    sqlite
+      .prepare(
+        "UPDATE sketches SET published_revision = NULL, live_since = ? WHERE id = ?"
+      )
+      .run(liveSince, id);
+  }
+
+  it("ライブでなければ並べない (作者以外にはまだ中身が無い)", async () => {
+    insertUnsealed("UnsealedQuiet000", null);
+    const ids = (await listPublicSketches(db, 50)).items.map((item) => item.id);
+    expect(ids).not.toContain("UnsealedQuiet000");
+  });
+
+  it("ライブ中なら並べる (カードも作品ページも作者の最新を出す)", async () => {
+    insertUnsealed("UnsealedLive0000", 5);
+    const ids = (await listPublicSketches(db, 50)).items.map((item) => item.id);
+    expect(ids).toContain("UnsealedLive0000");
+    expect((await listLiveSketches(db, 50)).map((item) => item.id)).toContain(
+      "UnsealedLive0000"
+    );
+  });
+});
+
 describe("プロフィールの年表に渡す保存時刻", () => {
   it("範囲の前に作った作品も範囲内の保存で取得し、最初の保存と範囲内の保存を分けて返す", async () => {
     // LISTED は時刻 1 に最初の保存がある (種)。範囲 (400 以降) に 2 回保存する。

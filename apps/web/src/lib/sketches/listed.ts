@@ -17,7 +17,9 @@
  *
  * 「書き出し済み」は**作品の顔がある** (`published_revision IS NOT NULL` — #679 /
  * ADR 0108)。最初の編集の回の途中 (保存はしたが区切りがまだ) の作品は、作者以外には
- * まだ中身が無いので並べない。区切りが付けば載る。
+ * まだ中身が無いので並べない。区切りが付けば載る。**ただしライブ中は載せる** — ライブは
+ * 作業中を見せると作者が選んだ状態で、カードも作品ページも作者の最新を出す
+ * (`viewerFaceOf`)。`live_since` は公開・書き出し済み・凍結していない作品にしか立たない。
  *
  * 中身が雛形・派生元のままの作品 (`listing_hold` — #450 / ADR 0084) も外す。作品は
  * 消さず、本人と URL からは見える (限定公開と同じ)。ライブの棚も同じ条件で外す
@@ -37,7 +39,9 @@
  */
 export function listedSketch(alias: string): string {
   return `${alias}.visibility = 'public'
-          AND ${alias}.published_revision IS NOT NULL
+          AND (${alias}.published_revision IS NOT NULL
+               OR (${alias}.live_since IS NOT NULL
+                   AND ${alias}.current_revision IS NOT NULL))
           AND ${alias}.gist_deleted_at IS NULL
           AND ${alias}.deleted_at IS NULL
           AND ${alias}.listing_hold IS NULL
