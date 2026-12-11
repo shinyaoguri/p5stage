@@ -281,10 +281,14 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       # サーバ (両アプリの wrangler dev) の起動は playwright.config.ts が受け持つ。
-      # テストの揺れは Playwright の retries が受け持ち、ここではやり直さない。
+      # テストの揺れは Playwright の retries (CI は 1) が受け持つ。main の push だけは、それでも
+      # 落ちたテストを下の「落ちたテストだけ回し直す」でもう一度確かめる (#601 / ADR 0104)。
+      # そのため main の push では、ここで落ちてもジョブを止めない (成否は回し直しが決める)。
+      # PR は今のまま、ここで落ちたら落とす。
       - name: E2E
         id: e2e
         if: steps.scope.outputs.run == 'true'
+        continue-on-error: ${{ github.event_name == 'push' }}
         run: npm run test:e2e
 
       # 揺れ (retries の再試行で通ったテスト) と失敗を数えて残す (#601)。ジョブが green でも揺れは
@@ -305,8 +309,11 @@ jobs:
       # 落ちたテストの手掛かり (再試行のトレース・落ちた時点のページの error-context) を
       # **撮影より前に**持ち帰る。後の「画面の証跡を撮る」も同じ `playwright-report/` と
       # `test-results/` に書くので、末尾のレポートには撮影の結果しか残らない (#360)。
+      #
+      # main の push では E2E が continue-on-error なので failure() にならない。outcome で見る。
+      # 下の回し直しも同じ置き場を消すので、それより前に持ち帰る。
       - name: E2E が落ちたときだけトレースを残す
-        if: failure() && steps.e2e.outcome == 'failure'
+        if: always() && steps.e2e.outcome == 'failure'
         uses: actions/upload-artifact@v7
         with:
           name: e2e-failure
@@ -314,6 +321,42 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+      # **main の揺れで本番を止めない** (#601 / ADR 0104)。main の push で E2E が落ちたら、落ちた
+      # テストだけ (`--last-failed`) を `--retries=0` でもう一度回し、通れば deploy へ進む。
+      # 落ちたテストは retries で 2 回落ちているので、同じテストが 3 回目に 1 度で通ったときだけ
+      # 進むことになる。PR では回し直さない (retries の 1 回だけ)。
+      #
+      # 回し直さずに落とすのは、落ちたテストの一覧が「落ちたものすべて」と言い切れないとき。
+      # `--last-failed` は一覧が空なら 0 本で通ってしまい、E2E を確かめないまま deploy へ進む。
+      # - 一覧 (test-results/.last-run.json) が無い・空・status が failed でない
+      #   (サーバが起動しない、中断された など)
+      # - テストの外のエラーがある (spec の読み込みの失敗など。そのファイルのテストは一覧に載らない)
+      - name: main で落ちたテストだけ回し直す
+        id: e2e-rerun
+        if: ${{ !cancelled() && github.event_name == 'push' && steps.e2e.outcome == 'failure' }}
+        run: |
+          set -eu
+          last=test-results/.last-run.json
+          results=e2e-results/results.json
+          if [ ! -f "$last" ] || [ ! -f "$results" ]; then
+            echo "::error::E2E の結果 ($last / $results) が無い。テストが始まる前に止まったので回し直さない"
+            exit 1
+          fi
+          status=$(jq -r '.status' "$last")
+          count=$(jq '.failedTests | length' "$last")
+          errors=$(jq '.errors | length' "$results")
+          if [ "$status" != "failed" ] || [ "$count" = "0" ] || [ "$errors" != "0" ]; then
+            echo "::error::落ちたテストの一覧で E2E を確かめ直せない (status=$status, 落ちたテスト=$count, テストの外のエラー=$errors)。回し直さない"
+            exit 1
+          fi
+          echo "回し直すテスト: ${count} 本"
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          npx playwright test --last-failed --retries=0
+      # 回し直さずに止めた回は、結果の JSON が 1 回目のままなので出さない。
+      - name: 回し直しの結果を summary に出す
+        if: ${{ !cancelled() && steps.e2e-rerun.outputs.ran == 'true' }}
+        run: node scripts/e2e-flaky-report.mjs e2e-results/results.json --title "main で落ちたテストの回し直し" >> "$GITHUB_STEP_SUMMARY"
 
       # 動きの証跡 (アニメーション WebP — #297) は、録画 (webm) を ffmpeg で連番にして
       # img2webp で束ねる。どちらも runner に無いので入れる。索引は上の
@@ -545,6 +588,9 @@ jobs:
   deploy:
     name: deploy (cloudflare workers)
     # 実行が通らないものは出さない。E2E は「別オリジンで実行できる」の最後の砦。
+    # e2e ジョブが success になるのは、すべてのテストがどこかで通ったときだけ — 1 回目で通るか、
+    # 落ちたテストが main の回し直しで同じテストとして通るか (#601 / ADR 0104)。回し直しで落ちた・
+    # 回し直せなかった (起動の失敗など) ときは e2e が failure になり、ここへは進まない。
     needs: [verify, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

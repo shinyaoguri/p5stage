@@ -184,6 +184,10 @@ CI では `retries: 1` で 1 回だけ再試行する。再試行で通ったテ
 summary に表で出る (テスト名・場所・試行の回数・最後の失敗。`scripts/e2e-flaky-report.mjs`)。ジョブが green
 でも揺れは起きているので、表は毎回出る。抜いた一覧は artifact `e2e-flaky` (30 日) にも残す。
 
+main の push では、それでも落ちたテストだけを `--last-failed --retries=0` でもう一度回し、通れば deploy へ
+進む (ADR 0104)。回し直しで落ちたとき、落ちたテストの一覧で確かめ直せないとき (サーバが起動しない・spec の
+読み込みの失敗など) は今までどおり deploy が止まる。PR では回し直さないので、揺れで落ちた PR は CI を再実行する。
+
 ## マージ運用
 
 main への required check は集約ジョブ **`ci-gate`** 1 本。`verify` / `e2e` / `deploy` の
