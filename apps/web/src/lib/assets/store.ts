@@ -292,7 +292,10 @@ export async function claimBlobs(
  * 配られないので、回収から守る理由も無い。
  *
  * 二度目以降は何も起きない (保存の再試行や閲覧時の fill で同じ組が来る)。
- * 参照を**消す経路は無い**: 過去リビジョンは R2 に残り続け、いつでも配りうる。
+ *
+ * **版ごとの参照 (`blob_refs`) と、Gist ごとの参照 (`gist_blobs`) を同じ batch で書く**
+ * (#699 / ADR 0109 決定 4)。後者は版のコピーを片付けても残り、作者の Gist から取った古い版が
+ * 使う実体を回収から守る。片方だけが書けた状態を作らない。
  */
 export async function recordRefs(
   db: D1Database,
@@ -304,14 +307,19 @@ export async function recordRefs(
   for (let index = 0; index < digests.length; index += REF_CHUNK) {
     const chunk = digests.slice(index, index + REF_CHUNK);
     await db.batch(
-      chunk.map((sha256) =>
+      chunk.flatMap((sha256) => [
         db
           .prepare(
             `INSERT OR IGNORE INTO blob_refs (gist_id, revision, sha256, created_at)
              VALUES (?, ?, ?, ?)`
           )
-          .bind(gistId, revision, sha256, now)
-      )
+          .bind(gistId, revision, sha256, now),
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO gist_blobs (gist_id, sha256) VALUES (?, ?)`
+          )
+          .bind(gistId, sha256),
+      ])
     );
   }
 }
@@ -371,11 +379,16 @@ export async function sketchesUsingBlob(
  * 配りうるので、今配信していないという理由で消してはいけない (手放しの判断
  * `sketchesUsingBlob` が今の断面だけを見るのと対になる)。
  *
+ * 参照は 2 つの表を見る。版ごとの `blob_refs` と、その Gist が一度でも使ったことを表す
+ * `gist_blobs` (#699 / ADR 0109 決定 4)。古い版は作者の Gist から取って見せるので、コピーと
+ * `blob_refs` が片付いた版のアセットも守る。
+ *
  * 逆に、実体の無い sha256 を指す `blob_refs` の行 (利用者が手で書いたマニフェスト —
  * 3-5a) は放っておいてよい。`blobs` を起点に引く限り出てこない。
  */
 const ORPHAN_CONDITION = `NOT EXISTS (SELECT 1 FROM user_blobs ub WHERE ub.sha256 = blobs.sha256)
-   AND NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256 = blobs.sha256)`;
+   AND NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256 = blobs.sha256)
+   AND NOT EXISTS (SELECT 1 FROM gist_blobs g WHERE g.sha256 = blobs.sha256)`;
 
 /**
  * 孤児にマークを付ける。付けた数を返す (3-5b)。

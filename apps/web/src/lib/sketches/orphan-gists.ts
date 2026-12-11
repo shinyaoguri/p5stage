@@ -20,7 +20,7 @@
  * 2. マーク (`markOrphanGists`) を付けてから回収。猶予の間は数えるだけ
  * 3. 消すのは R2 → D1 の順。逆にすると台帳から消えて実体だけが残り、二度と見つけられない
  *
- * 台帳の行を消すと `blob_refs` も消えるので、ほかに参照の無いアセットは次の起動で
+ * 台帳の行を消すと `blob_refs` と `gist_blobs` も消えるので、ほかに参照の無いアセットは次の起動で
  * アセットの回収 (`ORPHAN_CONDITION`) の対象になる。
  */
 
@@ -134,11 +134,14 @@ export async function forgetOrphanGist(
       .prepare(`DELETE FROM blob_refs WHERE gist_id = ? AND ${unreferenced}`)
       .bind(gistId, gistId),
     db
+      .prepare(`DELETE FROM gist_blobs WHERE gist_id = ? AND ${unreferenced}`)
+      .bind(gistId, gistId),
+    db
       .prepare(`DELETE FROM orphan_gists WHERE gist_id = ? AND ${unreferenced}`)
       .bind(gistId, gistId),
   ]);
 
-  return (results[2]?.meta.changes ?? 0) > 0;
+  return (results.at(-1)?.meta.changes ?? 0) > 0;
 }
 
 export interface OrphanGistGcReport {
