@@ -106,9 +106,12 @@
   height: 100%;
 }
 
-/* 押せない項目 (書き先がまだ無いものなど)。 */
+/* 押せない項目 (書き先がまだ無いものなど)。フォーカスを手放せない項目は `aria-disabled`
+   で示す (通信の最中のリアクションの受け付け — reactions-toggle.ts)。 */
 .menu-item:disabled,
-.menu-item:disabled:hover {
+.menu-item:disabled:hover,
+.menu-item[aria-disabled="true"],
+.menu-item[aria-disabled="true"]:hover {
   background: none;
   color: var(--muted);
   cursor: default;

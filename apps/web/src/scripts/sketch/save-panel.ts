@@ -35,7 +35,6 @@
 
 import "../../styles/save-panel.css";
 
-import { sketchPermalink } from "../../lib/sketches/content";
 import { formatSavedAt } from "../ui/format-saved-at";
 import { makeMenuLink } from "../ui/menu";
 import { makeToolbarButton } from "../ui/toolbar-button";
@@ -84,7 +83,6 @@ export class SavePanel {
   readonly #button: HTMLButtonElement;
   readonly #status: HTMLElement;
   readonly #link: HTMLAnchorElement;
-  readonly #pageLink: HTMLAnchorElement;
   readonly #getVisibility: SavePanelOptions["getVisibility"];
   #state: SaveState | null = null;
 
@@ -125,17 +123,9 @@ export class SavePanel {
     });
     this.#link.hidden = true;
 
-    // 人に見せる URL。login を含まない恒久リンクを出す (作者が GitHub で改名しても
-    // 生きる。開くと正規 URL へ飛ぶ — ADR 0011)。
-    this.#pageLink = makeMenuLink({
-      id: "page-link",
-      icon: "externalLink",
-      label: "作品ページを開く",
-    });
-    this.#pageLink.hidden = true;
-
     // 器に残るのは保存そのものと、その状態を支援技術へ渡す文字だけ。
-    // 作品の置き場へ行く 2 つ (作品ページ・Gist) は作品メニューへ移した。
+    // Gist は作品メニューへ移した。作品ページへは帯の「見せる」(別の窓で開く・URL を
+    // コピー) と出口から行く (ADR 0099 決定 2・3)。
     for (const node of [this.#status, this.#button]) {
       this.#host.appendChild(node);
     }
@@ -148,7 +138,7 @@ export class SavePanel {
    * 出したままにしない、という線引きは場所が変わっても同じ。
    */
   get menuItems(): HTMLElement[] {
-    return [this.#pageLink, this.#link];
+    return [this.#link];
   }
 
   /** 状態を描き直す。 */
@@ -164,15 +154,6 @@ export class SavePanel {
     // 凍結した作品は押しても何も起きない。押せる形のまま置くと「保存できる」と読める。
     this.#button.disabled =
       state.status === "saving" || state.status === "frozen";
-
-    // 作品ページは Gist より先に成立する (器ができた時点で URL が決まる)。
-    // 中身がまだ無い状態でも「まだ保存されていません」と出るので、出したままでよい。
-    if (state.sketchId === null) {
-      this.#pageLink.hidden = true;
-    } else {
-      this.#pageLink.hidden = false;
-      this.#pageLink.href = sketchPermalink(state.sketchId);
-    }
 
     if (state.gist === null) {
       this.#link.hidden = true;

@@ -54,7 +54,7 @@ test.describe("操作列", () => {
     }
   });
 
-  test("並びは 保存状態 │ ライブ │ 表示モード │ 作品について・全画面・メニュー で、群の間は広く空く (#314 / ADR 0099)", async ({
+  test("並びは 保存状態 │ 見せる │ 表示モード │ 作品について・全画面・メニュー で、群の間は広く空く (#314 / ADR 0099)", async ({
     page,
   }) => {
     await openEditor(page);
@@ -67,7 +67,7 @@ test.describe("操作列", () => {
       "warning-controls",
       "draft-controls",
       "save-controls",
-      "broadcast-controls",
+      "show-controls",
       "view-mode-controls",
       "sketch-info-controls",
       "fullscreen-controls",
@@ -241,9 +241,10 @@ test.describe("スケッチのメニュー", () => {
     await expect(menu.locator("#adopt")).toBeVisible();
     // この作品の道具も、保存前から押せる。
     await expect(menu.locator("#assets-toggle")).toBeVisible();
-    // 置き場 (作品ページ・Gist) はまだ無いので出ない。
-    await expect(menu.locator("#page-link")).toBeHidden();
+    // 置き場 (Gist) はまだ無いので出ない。作品ページへは帯の「見せる」から行く
+    // (ADR 0099 決定 3) ので、作品メニューには無い。
     await expect(menu.locator("#gist-link")).toBeHidden();
+    await expect(menu.locator("#page-link")).toHaveCount(0);
     // 作品について・公開範囲・削除・自分のページは作品メニューに無い。前の 3 つは帯の
     // 「作品について」のドロワー、自分のページは右端のメニューにある (ADR 0099 決定 6)。
     for (const id of [

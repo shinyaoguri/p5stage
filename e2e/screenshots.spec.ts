@@ -182,6 +182,11 @@ const SHOTS = [
     file: "live-editor-top.png",
     caption: "ライブ — エディタの操作列の印 (上端の帯を拡大)",
   },
+  {
+    file: "show-menu.png",
+    caption:
+      "エディタの「見せる」(槽 5) のメニュー — 状態の 1 行・見ている人の画面を開く・URL をコピー・リアクションの受け付け (ADR 0099 決定 3)",
+  },
   { file: "live-card.png", caption: "ライブ — 一覧のカードの印 (検索)" },
   {
     file: "live-sketch-page.png",
@@ -2047,11 +2052,19 @@ test.describe("画面の証跡 @shots", () => {
     await login(page);
     const id = await saveNewSketch(page, "tidal-glow-reactions", "public");
     await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
+    // 受け付けは帯の「見せる」のメニューの末尾 (ADR 0099 決定 3)。押してもメニューは閉じない。
+    await page.locator("#show-toggle").click();
     await page.locator("#reactions-toggle").click();
     await expect(page.locator("#reactions-toggle")).toHaveAttribute(
       "aria-pressed",
       "true"
     );
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/show-menu.png`,
+      clip: { x: 1280 - 560, y: 0, width: 560, height: 260 },
+    });
+    await page.keyboard.press("Escape");
 
     const sender = await browser.newContext({
       baseURL: WEB_ORIGIN,
