@@ -121,6 +121,11 @@ test.describe("分割表示", () => {
     const editor = await page.locator("#editor").boundingBox();
     expect(editor).not.toBeNull();
     expect(editor!.x + editor!.width).toBeLessThanOrEqual(viewport.width / 2);
+    // ファイルのタブはコードの欄の上端 (エディタと同じ右端 — ADR 0099 決定 4)。
+    const tabs = await page.locator("#file-tabs").boundingBox();
+    expect(tabs).not.toBeNull();
+    expect(tabs!.x + tabs!.width).toBe(editor!.x + editor!.width);
+    expect(tabs!.y + tabs!.height).toBeLessThanOrEqual(editor!.y);
     await expect(page.locator("#split-divider")).toBeVisible();
 
     await page.reload();

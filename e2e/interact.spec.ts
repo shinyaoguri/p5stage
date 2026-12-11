@@ -203,15 +203,19 @@ test.describe("操作モード", () => {
     await expect(page.locator("#editor")).toContainText("e2e-shown");
   });
 
-  test("ファイルタブを押すと編集に戻り、そのまま書ける", async ({ page }) => {
+  test("コードを隠している間はファイルのタブも隠れる (タブはコードの一部)", async ({
+    page,
+  }) => {
     await openEditor(page);
+    await expect(fileTab(page, "sketch.js")).toBeVisible();
+
     await page.locator("#view-code").click();
     await expectInteract(page, true);
+    // 作品ページでコードを隠すとタブごと消えるのと同じ (ADR 0099 決定 4)。
+    await expect(fileTab(page, "sketch.js")).toBeHidden();
 
-    await fileTab(page, "sketch.js").click();
-
+    await page.locator("#view-code").click();
     await expectInteract(page, false);
-    await page.keyboard.type("// e2e-tab");
-    await expect(page.locator("#editor")).toContainText("e2e-tab");
+    await expect(fileTab(page, "sketch.js")).toBeVisible();
   });
 });

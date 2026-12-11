@@ -85,7 +85,8 @@ const SHOTS = [
   { file: "editor.png", caption: "エディタ (1280)" },
   {
     file: "editor-top.png",
-    caption: "上端の帯を拡大 (タブ・作品の名前・保存・操作列)",
+    caption:
+      "上端の帯とファイルのタブを拡大 (帯: 出口・作品の名前・保存・操作列、その下にコードの欄のタブ — ADR 0099)",
   },
   {
     file: "editor-bar-quiet.png",
@@ -100,7 +101,7 @@ const SHOTS = [
   {
     file: "editor-top-narrow.png",
     caption:
-      "エディタの上端 (375 — 1 段目: ホーム │ 操作列、2 段目: 実行・作品名、3 段目: ファイルタブを全幅に #332)",
+      "エディタの上端 (375 — 1 段目: ホーム │ 操作列、2 段目: 実行・作品名。ファイルのタブは帯の下・コードの欄の上端 #332 → ADR 0099)",
   },
   { file: "account-menu.png", caption: "アカウントメニュー" },
   { file: "settings.png", caption: "設定ドロワー" },
@@ -724,11 +725,11 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     await page.screenshot({ path: `${OUT}/editor.png` });
 
-    // 上端の帯 (タブ・作品の名前・保存・操作列)。**意匠の差はここに出る**が、
-    // 1280 幅のままでは 2px の違いが読めないので切り出す。
+    // 上端の帯 (作品の名前・保存・操作列) と、その下のファイルのタブ。**意匠の差は
+    // ここに出る**が、1280 幅のままでは 2px の違いが読めないので切り出す。
     await page.screenshot({
       path: `${OUT}/editor-top.png`,
-      clip: { x: 0, y: 0, width: 1280, height: 48 },
+      clip: { x: 0, y: 0, width: 1280, height: 76 },
     });
 
     // 書いている間は帯の地が透ける (#622 / ADR 0097 決定 2)。打った直後の画面全体。
@@ -1873,7 +1874,7 @@ test.describe("画面の証跡 @shots", () => {
     await fileTab(page, "sketch.js").click();
     await setProjectName(page, "tidal-glow-z2w");
     await settle(page);
-    // 3 段とエディタの書き出しまで (#332)。
+    // 2 段の帯とタブ、エディタの書き出しまで (#332 → ADR 0099)。
     await page.screenshot({
       path: `${OUT}/editor-top-narrow.png`,
       clip: { x: 0, y: 0, width: 375, height: 160 },

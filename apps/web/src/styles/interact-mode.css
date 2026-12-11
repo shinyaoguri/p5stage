@@ -11,7 +11,10 @@
  * 表示に使うことにもなっていた (主色は操作・リンク・選択中だけ — ADR 0067 決定 2)。
  */
 
-html[data-interact="true"] #editor {
+/* ファイルのタブもコードの一部なので一緒に隠す (ADR 0099 決定 4 — 作品ページの
+   「作品」でタブごとコードの欄が消えるのと同じ)。 */
+html[data-interact="true"] #editor,
+html[data-interact="true"] #file-tabs {
   visibility: hidden;
   pointer-events: none;
 }
