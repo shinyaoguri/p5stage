@@ -220,3 +220,39 @@ export async function sketchOrigin(
 ): Promise<string> {
   return expand(template.template, await sketchOriginKey(sketchId));
 }
+
+/**
+ * オリジンが作品の実行オリジンの形か (#662)。テンプレートの `{key}` の場所に、
+ * {@link sketchOriginKey} と同じ字母の 26 文字が入っているものだけを認める。
+ */
+export function isSketchOrigin(
+  template: SketchOriginTemplate,
+  origin: string
+): boolean {
+  const [head = "", tail = ""] = template.template.split(
+    SKETCH_KEY_PLACEHOLDER
+  );
+  if (!origin.startsWith(head) || !origin.endsWith(tail)) return false;
+  const key = origin.slice(head.length, origin.length - tail.length);
+  return (
+    key.length === SKETCH_KEY_LENGTH &&
+    [...key].every((char) => BASE32.includes(char))
+  );
+}
+
+/**
+ * オリジンが作品の実行オリジンと同じ親ドメインの下 (CSP の `source` のワイルドカードが
+ * 覆う範囲) にあるか (#662)。ワイルドカードの DNS とルートは、作品の実行オリジンの形で
+ * ないホスト名 (打ち間違いなど) もここへ届ける。
+ */
+export function underSketchOriginParent(
+  template: SketchOriginTemplate,
+  origin: string
+): boolean {
+  const [scheme = "", parent = ""] = template.source.split("//*.");
+  const prefix = `${scheme}//`;
+  if (!origin.startsWith(prefix) || !origin.endsWith(`.${parent}`)) {
+    return false;
+  }
+  return origin.length > prefix.length + parent.length + 1;
+}

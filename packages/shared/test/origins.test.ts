@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   OriginConfigError,
   SKETCH_KEY_LENGTH,
+  isSketchOrigin,
   resolveOrigins,
   resolveSketchOriginTemplate,
   sketchOrigin,
   sketchOriginKey,
+  underSketchOriginParent,
 } from "../src/origins";
 
 describe("resolveOrigins", () => {
@@ -221,6 +223,104 @@ describe("sketchOrigin (#628)", () => {
     if (template === null) throw new Error("テンプレートが null");
     expect(await sketchOrigin(template, "abc")).toBe(
       "https://s-xj4bnp4pahh6uqkbidpf3lrcem.p5stage.example"
+    );
+  });
+});
+
+describe("作品の実行オリジンの判定 (#662)", () => {
+  const origins = resolveOrigins({
+    web: "https://p5stage.example",
+    preview: "https://preview.p5stage.example",
+  });
+  const template = resolveSketchOriginTemplate(
+    "https://s-{key}.p5stage.example",
+    origins
+  );
+  const local = resolveSketchOriginTemplate("http://s-{key}.localhost:8788", {
+    web: "http://localhost:4321",
+    preview: "http://localhost:8788",
+    assets: null,
+  });
+  if (template === null || local === null) {
+    throw new Error("テンプレートが null");
+  }
+
+  it("鍵から作ったオリジンは作品の実行オリジンの形", async () => {
+    expect(isSketchOrigin(template, await sketchOrigin(template, "abc"))).toBe(
+      true
+    );
+    expect(isSketchOrigin(local, await sketchOrigin(local, "abc"))).toBe(true);
+  });
+
+  it("鍵の長さ・字母・前後が違うものは認めない", () => {
+    const key = "xj4bnp4pahh6uqkbidpf3lrcem";
+    expect(isSketchOrigin(template, `https://s-${key}.p5stage.example`)).toBe(
+      true
+    );
+    // 1 文字短い・長い
+    expect(
+      isSketchOrigin(template, `https://s-${key.slice(1)}.p5stage.example`)
+    ).toBe(false);
+    expect(isSketchOrigin(template, `https://s-${key}a.p5stage.example`)).toBe(
+      false
+    );
+    // base32 に無い字 (0・1・8・9 と大文字)
+    expect(
+      isSketchOrigin(template, `https://s-${key.slice(1)}0.p5stage.example`)
+    ).toBe(false);
+    expect(
+      isSketchOrigin(template, `https://s-${key.slice(1)}A.p5stage.example`)
+    ).toBe(false);
+    // 前後が違う (接頭辞・スキーム・親ドメイン・ポート)
+    expect(isSketchOrigin(template, `https://x-${key}.p5stage.example`)).toBe(
+      false
+    );
+    expect(isSketchOrigin(template, `http://s-${key}.p5stage.example`)).toBe(
+      false
+    );
+    expect(isSketchOrigin(template, `https://s-${key}.evil.example`)).toBe(
+      false
+    );
+    expect(isSketchOrigin(local, `http://s-${key}.localhost:8787`)).toBe(false);
+    // 別の親ドメインの下へ入れ子にしたもの
+    expect(
+      isSketchOrigin(template, `https://s-${key}.p5stage.example.evil.example`)
+    ).toBe(false);
+  });
+
+  it("親ドメインの下にあるかは、ワイルドカードが覆う範囲で決める", () => {
+    expect(
+      underSketchOriginParent(template, "https://www.p5stage.example")
+    ).toBe(true);
+    expect(
+      underSketchOriginParent(template, "https://a.b.p5stage.example")
+    ).toBe(true);
+    expect(
+      underSketchOriginParent(template, "https://preview.p5stage.example")
+    ).toBe(true);
+    // 親ドメインそのもの・別のドメイン・別のスキーム
+    expect(underSketchOriginParent(template, "https://p5stage.example")).toBe(
+      false
+    );
+    expect(underSketchOriginParent(template, "https://xp5stage.example")).toBe(
+      false
+    );
+    expect(
+      underSketchOriginParent(template, "http://www.p5stage.example")
+    ).toBe(false);
+    expect(
+      underSketchOriginParent(
+        template,
+        "https://pr-1-p5stage-preview.someone.workers.dev"
+      )
+    ).toBe(false);
+    // ポートまで含めて比べる
+    expect(underSketchOriginParent(local, "http://www.localhost:8788")).toBe(
+      true
+    );
+    expect(underSketchOriginParent(local, "http://localhost:8788")).toBe(false);
+    expect(underSketchOriginParent(local, "http://www.localhost:8787")).toBe(
+      false
     );
   });
 });

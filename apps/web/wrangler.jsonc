@@ -121,9 +121,10 @@
     // ここは本番値。ローカルは .dev.vars で上書きする (.dev.vars.example 参照)。
     "PUBLIC_PREVIEW_ORIGIN": "https://preview.p5stage.org",
     // 作品ごとの実行オリジンのテンプレート (#628 / ADR 0103)。例 `https://s-{key}.p5stage.org`。
-    // 空なら作品ごとに分けず、すべて上の PUBLIC_PREVIEW_ORIGIN で動かす。本番は `*.p5stage.org`
-    // のワイルドカード DNS と preview Worker のルートが入ってから値を入れる。
-    "PUBLIC_SKETCH_ORIGIN_TEMPLATE": "",
+    // 空なら作品ごとに分けず、すべて上の PUBLIC_PREVIEW_ORIGIN で動かす。DNS は `*.p5stage.org`
+    // のワイルドカード、受けるのは preview Worker のワイルドカードのルート (#662)。preview の
+    // wrangler.jsonc にも同じ値を置く。
+    "PUBLIC_SKETCH_ORIGIN_TEMPLATE": "https://s-{key}.p5stage.org",
     // アセットを配るオリジン (ADR 0014)。上の routes に足したホストと同じ値。
     // 本体・実行環境と別オリジンであることは resolveOrigins が実行時に確かめる。
     "PUBLIC_ASSETS_ORIGIN": "https://assets.p5stage.org",

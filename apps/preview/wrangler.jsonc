@@ -15,6 +15,14 @@
       "pattern": "preview.p5stage.org",
       "custom_domain": true,
     },
+    // 作品ごとの実行オリジン `s-<鍵>.p5stage.org` (#628 / #662 / ADR 0103)。DNS は `*` の
+    // ワイルドカード (AAAA `100::`・Proxied)。本体・アセット・上の custom domain はルートより
+    // 優先されるので、ここへ来るのはそれ以外のホスト名。`s-<鍵>` の形でないものは
+    // src/served-origin.ts が 404 にする。
+    {
+      "pattern": "*.p5stage.org/*",
+      "zone_name": "p5stage.org",
+    },
   ],
   // PR ごとの確認用 URL (<alias>-p5stage-preview.<subdomain>.workers.dev) を発行する。
   // routes を宣言すると workers_dev は false と推論され、既定ではプレビュー URL も
@@ -31,5 +39,11 @@
     // 埋め込みを許可する本体オリジン。
     // ここは本番値。ローカルは .dev.vars で上書きする (.dev.vars.example 参照)。
     "PUBLIC_WEB_ORIGIN": "https://p5stage.org",
+    // 共有の実行オリジン (上の custom domain) と、作品ごとの実行オリジンのテンプレート (#662)。
+    // 本体の wrangler.jsonc と同じ値にする。ワイルドカードのルートが拾ったホスト名のうち、
+    // どちらでもないものを断るのに使う。手元の `wrangler dev` は URL のホスト名を最初のルート
+    // (preview.p5stage.org) に書き換えて渡すので、この検査は本番でだけ効く (単体テストで押さえる)。
+    "PUBLIC_PREVIEW_ORIGIN": "https://preview.p5stage.org",
+    "PUBLIC_SKETCH_ORIGIN_TEMPLATE": "https://s-{key}.p5stage.org",
   },
 }
