@@ -188,6 +188,30 @@ main の push では、それでも落ちたテストだけを `--last-failed --
 進む (ADR 0104)。回し直しで落ちたとき、落ちたテストの一覧で確かめ直せないとき (サーバが起動しない・spec の
 読み込みの失敗など) は今までどおり deploy が止まる。PR では回し直さないので、揺れで落ちた PR は CI を再実行する。
 
+`e2e-flaky` は揺れも失敗も無い回には残らない。
+
+### 揺れの多いテストを隔離して直す
+
+**基準: 直近 7 日で 3 回揺れたテスト** (ADR 0104 の決定 4)。数えるのは、再試行で通った回 (main・PR を
+問わない) と main で落ちた回。PR で落ちた回はその PR の不具合のことがあるので数えない。週次の freshness が
+数えて、候補を `freshness` ラベルの Issue に報告する。手元で数えるときは次のとおり (`gh` の認証が要る)。
+
+```bash
+node scripts/e2e-flaky-tally.mjs shinyaoguri/p5stage --days 7 --threshold 3
+```
+
+候補が出たら、次の 1 本の PR で隔離する。
+
+1. 直す Issue を起こす (Milestone「開発基盤」。題にテスト名、本文に回数の表とエラー、e2e ジョブの summary や
+   artifact `e2e-failure` のトレースへのリンク)
+2. テストの名前 (`test(...)` か `test.describe(...)` の題) の末尾に ` @quarantine` を付ける。付けたテストは
+   普段の E2E から外れる (`playwright.config.ts` の `grepInvert`)。PR 本文に `Refs` で 1. の Issue を書く
+3. 直す側は、`QUARANTINE=1 npm run test:e2e -- --grep @quarantine --repeat-each 10` で隔離したテストだけを
+   繰り返し回して揺れが消えたことを確かめ、同じ PR で ` @quarantine` を外して Issue を閉じる
+
+隔離したテストは CI で回らないので、守っていた振る舞いはその間検査されない。外したまま放置しないよう、
+`@quarantine` が残っている限り freshness が毎週その場所を報告する。
+
 ## マージ運用
 
 main への required check は集約ジョブ **`ci-gate`** 1 本。`verify` / `e2e` / `deploy` の
