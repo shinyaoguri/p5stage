@@ -36,7 +36,7 @@ Durable Object の migration がある PR も同じように通る (`versions up
 
 | 種別 | 名前 | 用途 |
 |---|---|---|
-| secret | `CLOUDFLARE_API_TOKEN` | デプロイ・アップロード・D1 のマイグレーション適用 (**Account / D1 / Edit** の権限が要る。無いと migration だけ警告付きでスキップされ、認証が本番で動かない) |
+| secret | `CLOUDFLARE_API_TOKEN` | デプロイ・アップロード・D1 のマイグレーション適用 (**Account / D1 / Edit** の権限が要る。無いと migration が 7403 で落ち、本体 (web) をデプロイせずに deploy ジョブが失敗する — ADR 0105) |
 | secret | `CLOUDFLARE_ACCOUNT_ID` | 同上 |
 | variable | `CLOUDFLARE_WORKERS_SUBDOMAIN` | プレビュー URL の組み立て (`<alias>-<worker 名>.<subdomain>.workers.dev`)。公開 URL の一部なので secret ではなく variable |
 
