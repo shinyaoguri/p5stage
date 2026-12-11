@@ -16,7 +16,6 @@ import {
   login,
   openEditor,
   openSketchInfo,
-  openWorkMenu,
   saveButton,
   typeIntoEditor,
   warningIndicator,
@@ -27,13 +26,11 @@ const FOREIGN_SKETCH = "E2EForeignSkt001";
 
 /** 作者向けの操作が出ていないこと (新しいスケッチと同じ姿)。 */
 async function expectNewSketch(page: Page): Promise<void> {
-  await openWorkMenu(page);
-  await expect(page.locator("#sketch-info-open")).toBeVisible();
-  await expect(page.locator("#visibility")).toBeHidden();
-  await expect(page.locator("#delete-sketch")).toBeHidden();
-
   await openSketchInfo(page);
   const drawer = page.locator("#sketch-info");
+  // 公開範囲の変更と削除はドロワーの作者の節・末尾にあり、保存前は出ない (ADR 0099 決定 6)。
+  await expect(drawer.locator("#sketch-visibility-change")).toBeHidden();
+  await expect(drawer.locator("#sketch-delete-button")).toBeHidden();
   await expect(drawer.locator("#sketch-info-note")).toHaveText(
     /まだ保存されていません/
   );

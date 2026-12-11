@@ -1,7 +1,7 @@
 /*
  * 作品ページの上端の墨の帯 (#466 / ADR 0079)。エディタの帯 (`edit.astro` の `.editor-bar`
  * — ADR 0069 決定 4) と同じ骨格で、左: ロゴ │ 中: 題・作者・いいね・派生 │ 右: ライブの印・
- * 表示モード・作品について・全画面・アカウント・その他。
+ * 表示モード・作品について・全画面・メニュー (ADR 0099 決定 1 の槽 5〜9)。
  *
  * 中身の一部 (派生・アカウント・表示モード・全画面) は JS が組み立てるので、ページの
  * scoped style ではなくここに置く。
@@ -154,38 +154,17 @@
   margin-inline: var(--unit);
 }
 
-/* 作品について (ドロワーを開く)。文字付きのボタン。帯の文字と同じ大きさで、操作列の
-   アイコンと同じ平常時 `--muted`・乗せたら `--fg` (ADR 0069 決定 4)。 */
-.sketch-bar-button {
-  display: inline-flex;
-  gap: 0.375rem;
-  align-items: center;
-  height: var(--toolbar-btn-size);
-  padding: 0 var(--unit);
-  border: none;
-  border-radius: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.sketch-bar-button:hover,
-.sketch-bar-button:focus-visible {
-  color: var(--fg);
-}
-
-.sketch-bar-button:focus-visible,
 .sketch-bar-logo:focus-visible {
   outline: var(--focus-width) solid var(--accent);
   outline-offset: calc(var(--focus-width) * -1);
 }
 
-.sketch-bar-button svg {
-  flex: none;
-  width: var(--toolbar-icon-size);
-  height: var(--toolbar-icon-size);
+/* 作品について (槽 7) は操作列のアイコン (`.toolbar-btn`) に乗る。文字は持たない
+   (ADR 0099 決定 1)。開いている間はエディタ (`.toolbar-btn.is-active`) と同じく押された
+   見た目にする。JS 無しでも開くので、開閉は popover の状態から読む。 */
+:root:has(#sketch-info:popover-open) #sketch-info-toggle {
+  background: var(--rule);
+  color: var(--fg);
 }
 
 /* ---- ライブの印 (#205 / ADR 0037)。琥珀の点 (点滅) と人数だけ ---- */
@@ -267,8 +246,7 @@
     row-gap: 0;
   }
 
-  .sketch-bar-logo-name,
-  .sketch-bar-button-label {
+  .sketch-bar-logo-name {
     display: none;
   }
 

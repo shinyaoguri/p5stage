@@ -750,11 +750,19 @@ export async function openAssets(page: Page): Promise<void> {
   await expect(assetsDrawer(page)).toBeVisible();
 }
 
-/** 作品について (説明・タグ・ライセンスなど) のドロワーを開く (開くボタンは作品メニューの中 — ADR 0083)。 */
+/**
+ * 作品について (説明・タグ・ライセンス・公開範囲・削除) のドロワーを開く。開くボタンは
+ * 帯の槽 7 で、作品ページと同じ id (ADR 0083 / ADR 0099 決定 1)。
+ */
 export async function openSketchInfo(page: Page): Promise<void> {
-  await openWorkMenu(page);
-  await page.locator("#sketch-info-open").click();
+  await page.locator("#sketch-info-toggle").click();
   await expect(page.locator("#sketch-info")).toBeVisible();
+}
+
+/** 作品についてのドロワーを × で閉じる。 */
+export async function closeSketchInfo(page: Page): Promise<void> {
+  await page.locator("#sketch-info .sketch-drawer-close").click();
+  await expect(page.locator("#sketch-info")).toBeHidden();
 }
 
 /**

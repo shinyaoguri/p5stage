@@ -12,6 +12,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   accountMenuToggle,
+  assetsDrawer,
   expectGeneration,
   login,
   openAccountMenu,
@@ -35,10 +36,10 @@ test.describe("操作列", () => {
 
     const buttons = toolbarButtons(page);
     // 出るのは 保存 / 表示モード (「コード」と「分ける」の 2 つ — #312 → ADR 0099
-    // 決定 4) / 全画面 / アカウント の 5 つだけ。作品に属する操作は中央の作品メニューへ
-    // (#87 の段階 3)、設定はアカウントメニューの中へ移した (段階 5)。切り替え
-    // (ADR 0031 / 0032) は書いている最中に押す口なのでここに置く。
-    await expect(buttons).toHaveCount(5);
+    // 決定 4) / 作品について (槽 7 — ADR 0099 決定 1) / 全画面 / メニュー の 6 つだけ。
+    // 作品の道具は中央の作品メニューへ (#87 の段階 3)、設定は右端のメニューの中へ移した
+    // (段階 5)。切り替え (ADR 0031 / 0032) は書いている最中に押す口なのでここに置く。
+    await expect(buttons).toHaveCount(6);
 
     for (const button of await buttons.all()) {
       const label = await button.getAttribute("aria-label");
@@ -53,7 +54,7 @@ test.describe("操作列", () => {
     }
   });
 
-  test("並びは 保存状態 │ ライブ │ 表示モード │ 全画面・アカウント で、群の間は広く空く (#314)", async ({
+  test("並びは 保存状態 │ ライブ │ 表示モード │ 作品について・全画面・メニュー で、群の間は広く空く (#314 / ADR 0099)", async ({
     page,
   }) => {
     await openEditor(page);
@@ -68,12 +69,13 @@ test.describe("操作列", () => {
       "save-controls",
       "broadcast-controls",
       "view-mode-controls",
+      "sketch-info-controls",
       "fullscreen-controls",
       "account",
     ]);
 
-    // 群の中の隙間 (全画面 → アカウント) より、群の間 (保存 → 表示モード、
-    // 表示モード → 全画面) の方が広い。
+    // 群の中の隙間 (全画面 → メニュー) より、群の間 (保存 → 表示モード、
+    // 表示モード → 作品について) の方が広い。
     const box = async (selector: string) => {
       const found = await page.locator(selector).boundingBox();
       if (found === null) throw new Error(`${selector} が描かれていません`);
@@ -81,13 +83,13 @@ test.describe("操作列", () => {
     };
     const save = await box("#save");
     const viewMode = await box("#view-mode-controls");
+    const info = await box("#sketch-info-toggle");
     const fullscreen = await box("#fullscreen");
     const account = await box("#account");
     const within = account.x - (fullscreen.x + fullscreen.width);
+    expect(fullscreen.x - (info.x + info.width)).toBe(within);
     expect(viewMode.x - (save.x + save.width)).toBeGreaterThan(within);
-    expect(fullscreen.x - (viewMode.x + viewMode.width)).toBeGreaterThan(
-      within
-    );
+    expect(info.x - (viewMode.x + viewMode.width)).toBeGreaterThan(within);
   });
 
   test("直すまで続く条件は警告アイコンに残り、押すと読み直せる", async ({
@@ -237,14 +239,21 @@ test.describe("スケッチのメニュー", () => {
     // 新規・開くは先頭の群に入る (#307)。保存前から押せる。
     await expect(menu.locator("#new")).toBeVisible();
     await expect(menu.locator("#adopt")).toBeVisible();
-    // この作品に何かを足す操作も、保存前から押せる。
-    await expect(menu.locator("#sketch-info-open")).toBeVisible();
+    // この作品の道具も、保存前から押せる。
     await expect(menu.locator("#assets-toggle")).toBeVisible();
     // 置き場 (作品ページ・Gist) はまだ無いので出ない。
     await expect(menu.locator("#page-link")).toBeHidden();
     await expect(menu.locator("#gist-link")).toBeHidden();
-    // 公開範囲は器 (作品) のもの。まだ作っていない作品では変える相手がいない。
-    await expect(menu.locator("#visibility")).toBeHidden();
+    // 作品について・公開範囲・削除・自分のページは作品メニューに無い。前の 3 つは帯の
+    // 「作品について」のドロワー、自分のページは右端のメニューにある (ADR 0099 決定 6)。
+    for (const id of [
+      "sketch-info-open",
+      "visibility",
+      "delete-sketch",
+      "my-page",
+    ]) {
+      await expect(menu.locator(`#${id}`)).toHaveCount(0);
+    }
     // 出るものが後ろに無いので、その手前の区切りも出ない (線だけが残らない)。
     // 新規・開くと今の作品の操作の間の区切りは残る。
     await expect(menu.locator(".menu-separator:visible")).toHaveCount(1);
@@ -273,7 +282,7 @@ test.describe("スケッチのメニュー", () => {
     await expect(account.locator("#settings-toggle")).toBeVisible();
   });
 
-  test("自分のページへのリンクはログイン中だけ出て、別タブで /@<login> を開く (#307)", async ({
+  test("自分のページは右端のメニューのアカウントの節にあり、ログイン中だけ出る (ADR 0099 決定 6)", async ({
     page,
   }) => {
     await openEditor(page);
@@ -281,26 +290,49 @@ test.describe("スケッチのメニュー", () => {
     await expect(
       page.locator(".account-panel[data-ready='true']")
     ).toBeAttached();
-    await openWorkMenu(page);
-    const mine = page.locator("#work-menu #my-page");
+    const mine = page
+      .locator("#account-menu .menu-item")
+      .filter({ hasText: "自分のページ" });
+    await openAccountMenu(page);
     await expect(mine).toBeHidden();
 
     await login(page);
-    await openWorkMenu(page);
+    await openAccountMenu(page);
     await expect(mine).toBeVisible();
     await expect(mine).toHaveAttribute("href", `/@${FAKE_VIEWER.login}`);
-    // まだ保存していない編集から離れない。
-    await expect(mine).toHaveAttribute("target", "_blank");
   });
 
   test("項目を押すと閉じる (開いたパネルに重ならない)", async ({ page }) => {
     await openEditor(page);
     await openWorkMenu(page);
 
-    await page.locator("#sketch-info-open").click();
+    await page.locator("#assets-toggle").click();
 
-    await expect(page.locator("#sketch-info")).toBeVisible();
+    await expect(assetsDrawer(page)).toBeVisible();
     await expect(page.locator("#work-menu")).toBeHidden();
+  });
+
+  test("作品については帯のアイコンで、押すと開き、閉じたらフォーカスが戻る (ADR 0099 決定 1)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    // 作品ページと同じ id・名前で、文字は持たない (並びは上の「並び」のテスト)。
+    const toggle = page.locator(".editor-bar .chrome #sketch-info-toggle");
+    await expect(toggle).toHaveAttribute("aria-label", "作品について");
+    await expect(toggle).toHaveText("");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await toggle.click();
+    const drawer = page.locator("#sketch-info");
+    await expect(drawer).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(toggle).toHaveClass(/\bis-active\b/);
+
+    // 閉じるボタン (×) でも閉じ、フォーカスは開いたボタンへ戻る。
+    await drawer.locator(".sketch-drawer-close").click();
+    await expect(drawer).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(toggle).toBeFocused();
   });
 
   test("Escape で閉じ、フォーカスが開閉ボタンへ戻る", async ({ page }) => {

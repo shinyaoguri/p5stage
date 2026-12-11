@@ -413,12 +413,15 @@ const notice = (() => {
         {/* 表示モード (「コード」と「分ける」の 2 つのボタン — ADR 0099 決定 4)。部品とキーは
               エディタと同じ (scripts/ui/view-toggle.ts)。JS が組み立てる。 */}
         {hasStage && <div class="sketch-view-mode" id="sketch-view-mode" />}
-        {/* 作品について (ドロワーを開く)。ネイティブの popover なので JS 無しでも開く。 */}
+        {/* 作品について (ドロワーを開く — 槽 7)。ネイティブの popover なので JS 無しでも開く。
+              アイコンだけにし、エディタと同じ位置・同じ形に揃える (ADR 0099 決定 1。形は
+              scripts/ui/toolbar-button.ts の `info`)。 */}
         <button
           type="button"
-          class="sketch-bar-button"
+          class="toolbar-btn"
           id="sketch-info-toggle"
           popovertarget="sketch-info"
+          title="作品について"
           aria-label="作品について"
         >
           <svg
@@ -432,7 +435,6 @@ const notice = (() => {
             <rect x="3" y="3" width="18" height="18"></rect>
             <path d="M12 11v6M12 7v1"></path>
           </svg>
-          <span class="sketch-bar-button-label">作品について</span>
         </button>
         {/* 画面を最大化する。使えない環境では中身ごと出ない (fullscreen-button.ts)。 */}
         <div class="sketch-fullscreen" id="sketch-fullscreen"></div>

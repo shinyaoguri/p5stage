@@ -104,12 +104,12 @@ const presencePingMs = presenceTiming(
               残る文字は 2 種類だけで、どちらも常時は出ない — ホバーの文面と、
               支援技術にだけ渡す状態 (色とドットは読み上げられないため)。
 
-              **常時出るのは保存・表示モードの切り替え・全画面・アカウント**。設定はアカウント
-              メニューへまとめた (#87 の段階 5)。ここは投影されている画面の隅なので、
+              **常時出るのは保存・表示モードの切り替え・作品について・全画面・メニュー**。
+              設定は右端のメニューへまとめた (#87 の段階 5)。ここは投影されている画面の隅なので、
               残すのは「今すぐ押すボタン」に限る。
 
               並びは 4 つの群 (#314): **保存状態 (警告・下書き・保存) │ ライブ (印と
-              リアクションの受け付け) │ 表示モード │ 全画面・アカウント**。同じことを示す
+              リアクションの受け付け) │ 表示モード │ 作品について・全画面・メニュー**。同じことを示す
               ものを隣に置く — 下書きと保存の間にライブが挟まると、保存状態が 2 か所に
               割れて読める。群の間は線ではなく余白で分ける (線を足すとスケッチの上に要素が
               1 つ増える — #41 の 6)。余白の付け方は下の style の `--toolbar-group-gap`。 */}
@@ -130,6 +130,9 @@ const presencePingMs = presenceTiming(
                 操作モード #178 / ADR 0031) と「分ける」(#182 / ADR 0032) の 2 つのボタン。
                 作品ページと同じ部品 (scripts/ui/view-toggle.ts)。 */}
           <div id="view-mode-controls" />
+          {/* 作品について (ADR 0083 / ADR 0099 決定 1 の槽 7)。作品ページと同じ位置・同じ
+                アイコンで、同じドロワーを開く。ボタンは SketchAboutPanel が作る。 */}
+          <div id="sketch-info-controls" />
           {/* 画面を最大化する (#87 の段階 1)。使えない環境では中身ごと出ない。 */}
           <div id="fullscreen-controls" />
           {/* 右端のメニュー (ADR 0099 決定 5)。アカウントと「その他」(ソースコード・規約・
@@ -153,7 +156,7 @@ const presencePingMs = presenceTiming(
             あるので、操作列には並ばない (#87 の段階 2-3)。 */}
       <div id="adopt-controls" />
       {/* 作品について (ADR 0083)。作品ページと同じ部品で、ここでは作者が直せる。中身は
-            scripts/sketch/sketch-about-drawer.ts が埋める。開くのは作品メニューから。 */}
+            scripts/sketch/sketch-about-drawer.ts が埋める。開くのは帯の「作品について」から。 */}
       <SketchAboutDrawer edit />
       {/* 作品が使うアセット (Phase 3-4)。パネルそのものは body の直下に置かれる。 */}
       <div id="assets" />
@@ -173,7 +176,6 @@ const presencePingMs = presenceTiming(
   } from "@p5stage/shared";
 
   import { AssetsPanel } from "../scripts/assets/assets-panel";
-  import { userPath } from "../lib/sketches/content";
   import { AccountPanel } from "../scripts/auth/account-panel";
   import {
     COLOR_SCHEME_CHANGE_EVENT,
@@ -246,7 +248,6 @@ const presencePingMs = presenceTiming(
     otherVisibility,
     saveVisibility,
     visibilityChangeConfirm,
-    visibilityMenuLabel,
     type Publicity,
   } from "../scripts/sketch/visibility-change";
   import { generateProjectName } from "../scripts/sketch/project-name";
@@ -273,11 +274,7 @@ const presencePingMs = presenceTiming(
   import { showToast } from "../scripts/ui/toast";
   import { LiveFavicon } from "../scripts/ui/live-favicon";
   import { askConfirm } from "../scripts/ui/confirm-dialog";
-  import {
-    makeMenuItem,
-    makeMenuLink,
-    setMenuItemLabel,
-  } from "../scripts/ui/menu";
+  import { makeMenuItem } from "../scripts/ui/menu";
   import { WarningIndicator } from "../scripts/ui/warning-indicator";
   import {
     SettingsSaver,
@@ -308,6 +305,7 @@ const presencePingMs = presenceTiming(
   const projectBarHost = document.getElementById("project-bar");
   const frozenHost = document.getElementById("frozen-host");
   const viewModeHost = document.getElementById("view-mode-controls");
+  const infoToggleHost = document.getElementById("sketch-info-controls");
   const accountHost = document.getElementById("account");
 
   /*
@@ -760,11 +758,13 @@ const presencePingMs = presenceTiming(
       getDefaultVisibility: () => settings.defaultVisibility,
       // ライセンス欄のアセットの断り (#395)。開くたびに今のファイルから数える。
       getAssetCount: () => licenseAssetNames(editor.getFiles()).length,
-      // 確認から送信までは作品メニューの項目と同じ (下の `changeVisibility`)。
+      // 公開範囲の変更と削除の入口はこのドロワーだけ (ADR 0099 決定 6)。確認から送信までは
+      // 下の `changeVisibility` / `deleteCurrentSketch`。
       onChangeVisibility: () => void changeVisibility(),
       onDelete: () => void deleteCurrentSketch(),
     });
     infoPanel.setTitle(initialName);
+    infoToggleHost?.appendChild(infoPanel.toolbarButton);
     /** 保存前の作品 (作者・更新・派生元はまだ無い)。 */
     const NO_SOURCE: SketchAboutSource = {
       ownerLogin: null,
@@ -845,10 +845,6 @@ const presencePingMs = presenceTiming(
           sketchId: state.sketchId,
           gistUrl: state.gist?.url ?? null,
         });
-        // 公開範囲も器のもの。器ができた時点で変えられる (#165)。
-        visibilityItem.hidden = state.sketchId === null;
-        // 消せるのも器ができてから (#387)。未保存の内容は「新しいスケッチ」で捨てる。
-        deleteItem.hidden = state.sketchId === null;
         // 保存できた・別の作品に替わった・凍結した。ライブになる作品を決め直す (ADR 0037)。
         syncPresence();
         // 器ができた時点で、その名前は正本に載っている。開き直しのリクエストを省く。
@@ -1096,26 +1092,10 @@ const presencePingMs = presenceTiming(
       visibility: settings.defaultVisibility,
       gistPublic: null,
     };
-    const visibilityItem = makeMenuItem({
-      id: "visibility",
-      icon: "visibility",
-      label: visibilityMenuLabel(publicity.visibility),
-      onClick: () => void changeVisibility(),
-    });
-    visibilityItem.hidden = true;
     infoPanel.setVisibility(publicity.visibility);
-    // 開いている作品を消すメニュー項目 (#387 / ADR 0060)。凍結しているかを問わない。
-    const deleteItem = makeMenuItem({
-      id: "delete-sketch",
-      icon: "trash",
-      label: "作品を削除",
-      onClick: () => void deleteCurrentSketch(),
-    });
-    deleteItem.hidden = true;
     const setPublicity = (next: Publicity) => {
       publicity = next;
       infoPanel.setVisibility(next.visibility);
-      setMenuItemLabel(visibilityItem, visibilityMenuLabel(next.visibility));
       // 公開にしたらライブが始まり、限定公開にしたら終わる (ADR 0037)。
       syncPresence();
     };
@@ -1542,38 +1522,17 @@ const presencePingMs = presenceTiming(
     );
 
     /*
-     * 自分の作品の一覧 (`/@<login>`) へ行く導線 (#307)。ログインしている間だけ出る。
+     * この作品の道具 (#87 の段階 3 → ADR 0099 決定 6)。
      *
-     * 名前はサイトのヘッダーのアカウントメニューと同じ「自分のページ」。**別タブで開く**
-     * — エディタを離れると、まだ保存していない編集から目が離れる (下書きは残るが、
-     * 戻る道を探させることになる)。ログイン状態はアカウントメニューが引く。
-     */
-    const mineItem = makeMenuLink({
-      id: "my-page",
-      icon: "person",
-      label: "自分のページ",
-    });
-    mineItem.hidden = true;
-    workMenu.addItem(mineItem);
-    accountPanel?.onViewerChange((login) => {
-      mineItem.hidden = login === null;
-      if (login === null) mineItem.removeAttribute("href");
-      else mineItem.href = userPath(login);
-    });
-
-    /*
-     * 今の作品の操作 (#87 の段階 3)。
-     *
-     * 上の群は**今の作品そのもの**を変える操作 (タグ・アセット・公開範囲)、
-     * 下の群は**この作品の置き場**へ行く操作。区切りはその境目に入れる。
+     * 作品メニューは「書き始める │ この作品の道具 │ 置き場」の 3 群だけにする。作品について・
+     * 公開範囲・削除は帯の「作品について」のドロワー (ADR 0083)、自分のページは右端の
+     * メニューのアカウントの節にある。
      *
      * 押せる条件 (保存済みか・Gist が付いているか) はこれまでどおり各パネルが
      * 持つ — 場所が変わっても「押せない操作を出したままにしない」線引きは同じ。
      */
     workMenu.addSeparator();
-    workMenu.addItem(infoPanel.menuItem);
     workMenu.addItem(assetsPanel.menuItem);
-    workMenu.addItem(visibilityItem);
 
     /*
      * スタジオへ出す (#277 / ADR 0059)。書いている最中の作品を、所属するスタジオの
@@ -1643,10 +1602,6 @@ const presencePingMs = presenceTiming(
     });
     workMenu.addSeparator();
     for (const item of savePanel.menuItems) workMenu.addItem(item);
-    // 取り消せない操作は末尾に区切って置く (#387)。未保存で項目が隠れている間は、
-    // 区切りも CSS が隠す (menu.css の `.menu-separator`)。
-    workMenu.addSeparator();
-    workMenu.addItem(deleteItem);
 
     // エディタの設定 (#87 の段階 5)。「自分の見え方」はアカウントの持ち物なので、
     // スケッチのメニューではなくアカウントメニューに残る (#307)。
@@ -1938,6 +1893,7 @@ const presencePingMs = presenceTiming(
   #warning-controls,
   #draft-controls,
   #broadcast-controls,
+  #sketch-info-controls,
   #fullscreen-controls {
     display: contents;
   }
@@ -1947,8 +1903,7 @@ const presencePingMs = presenceTiming(
 
      - 保存状態 │ ライブ … ライブの印の左。ライブでない間は印ごと隠れ、余白も出ない
      - ライブ │ 表示 … 表示モードの左 (いつも箱がある)
-     - 表示 │ 全画面・アカウント … 表示モードの右 (全画面が無い環境でもアカウントの
-       前に効く) */
+     - 表示 │ 作品について・全画面・メニュー … 表示モードの右 */
   #broadcast-controls > :global(.broadcast-indicator:not([hidden])),
   #view-mode-controls {
     margin-left: var(--toolbar-group-gap);
