@@ -106,7 +106,7 @@ describe("ワークフローとスクリプトの整合", () => {
 
   it("deploy ジョブは本体を deploy-web.sh だけで出す", () => {
     expect(deployJob).toContain("scripts/deploy-web.sh");
-    // マイグレーションや本体のデプロイを、失敗を握りつぶせる形で別に書いていない。
+    // マイグレーションや本体のデプロイを、失敗を無視して続けられる形で別に書いていない。
     // ジョブに残る `wrangler deploy` は preview (apps/preview) の 1 つだけ。
     expect(deployJob).not.toContain("d1 migrations apply");
     expect(deployJob.match(/wrangler deploy/g) ?? []).toHaveLength(1);
