@@ -287,6 +287,21 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: npm run test:e2e
 
+      # 揺れ (retries が拾い直したテスト) と失敗を数えて残す (#601)。ジョブが green でも揺れは
+      # 起きているので、PR でも main でも毎回出す。JSON は後段の撮影が上書きするので E2E の直後に読む。
+      # 抜いた一覧は artifact に残し、揺れの多いテストを数える元にする (docs/development.md の E2E 節)。
+      - name: 揺れと失敗をジョブの summary に出す
+        if: always() && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure')
+        run: node scripts/e2e-flaky-report.mjs e2e-results/results.json --json e2e-results/flaky.json >> "$GITHUB_STEP_SUMMARY"
+      - name: 揺れと失敗の一覧を残す
+        if: always() && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure')
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-flaky
+          path: e2e-results/flaky.json
+          retention-days: 30
+          if-no-files-found: ignore
+
       # 落ちたテストの手掛かり (再試行のトレース・落ちた時点のページの error-context) を
       # **撮影より前に**持ち帰る。後の「画面の証跡を撮る」も同じ `playwright-report/` と
       # `test-results/` に書くので、末尾のレポートには撮影の結果しか残らない (#360)。
