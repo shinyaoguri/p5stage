@@ -20,6 +20,7 @@ import {
 } from "./thumbnails";
 import { baseMime, isMotionMime, MAX_MOTION_BYTES } from "./motion";
 import { clampTransitionMs, isTransitionId } from "./transitions";
+import { GATED_FEATURES, type GatedFeature } from "./embedding";
 
 /**
  * プロトコルのバージョン。
@@ -34,8 +35,9 @@ import { clampTransitionMs, isTransitionId } from "./transitions";
  * 7: サムネイルの答えに、撮ったときの見え方を足した (`thumbnail` の `layout` — ADR 0040)。
  * 8: 動くサムネイルの撮影を足した (`record` / `motion` — ADR 0042)。
  * 9: 作品の上で見る人が手を動かしたことの知らせを足した (`activity` — #505 / ADR 0079)。
+ * 10: 委譲されていない機能を作品が使おうとしたことの知らせを足した (`permission-blocked` — #627)。
  */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -222,7 +224,19 @@ export type RunnerMessage =
    * できるのは「札を出したままにする」(#505 の前の既定) だけで、ランナーが
    * `ACTIVITY_INTERVAL_MS` に 1 回まで絞るので本体を溢れさせることもない。
    */
-  | { readonly type: "activity" };
+  | { readonly type: "activity" }
+  /**
+   * 作品がカメラ・マイク・MIDI を使おうとして断られた (#627)。閲覧の場面では最初は
+   * 委譲しないので、本体はこれを受けて「この作品に使わせる」の操作を出す。
+   *
+   * 送り主の文書では他者のコードが動いているので、作品が自分で送ることもできる。
+   * できるのは「許すかを閲覧者に尋ねる操作を出す」だけで、許すのは閲覧者の手。
+   * 本体は既に委譲している間に来たものを無視する。
+   */
+  | {
+      readonly type: "permission-blocked";
+      readonly features: readonly GatedFeature[];
+    };
 
 /** postMessage に載せる封筒。中身だけでは自分宛てか判別できない。 */
 export interface Envelope<T> {
@@ -390,6 +404,18 @@ function parseMotionVideo(value: unknown): Blob | null {
   return value;
 }
 
+/**
+ * 断られた機能の並びを読む (#627)。知っている機能だけを、重なりを除いて
+ * {@link GATED_FEATURES} の順に並べ直す。1 つも残らなければ null。
+ */
+export function parseGatedFeatures(
+  value: unknown
+): readonly GatedFeature[] | null {
+  if (!Array.isArray(value)) return null;
+  const features = GATED_FEATURES.filter((feature) => value.includes(feature));
+  return features.length === 0 ? null : features;
+}
+
 /** 受信データをランナー → 本体のメッセージとして読み取る。妥当でなければ null。 */
 export function parseRunnerMessage(value: unknown): RunnerMessage | null {
   const message = unwrap(value);
@@ -436,6 +462,12 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
     }
     case "activity":
       return { type: "activity" };
+    case "permission-blocked": {
+      const features = parseGatedFeatures(record.features);
+      return features === null
+        ? null
+        : { type: "permission-blocked", features };
+    }
     case "shortcut":
       return typeof record.action === "string" &&
         RUNNER_SHORTCUTS.includes(record.action)

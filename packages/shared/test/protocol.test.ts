@@ -10,6 +10,7 @@ import {
   PROTOCOL_VERSION,
   envelope,
   isSupportedRunnerVersion,
+  parseGatedFeatures,
   parseHostMessage,
   parseRunnerMessage,
 } from "../src/protocol";
@@ -240,6 +241,28 @@ describe("parseRunnerMessage", () => {
     ).toBeNull();
   });
 
+  it("permission-blocked を読み取る (#627)。知っている機能だけを決まった順に残す", () => {
+    expect(
+      parseRunnerMessage(
+        envelope({
+          type: "permission-blocked",
+          features: ["microphone", "geolocation", "camera", "camera"],
+        })
+      )
+    ).toEqual({
+      type: "permission-blocked",
+      features: ["camera", "microphone"],
+    });
+  });
+
+  it("知っている機能が 1 つも無い permission-blocked は捨てる", () => {
+    for (const features of [[], ["geolocation"], "camera", null, undefined]) {
+      expect(
+        parseRunnerMessage(envelope({ type: "permission-blocked", features }))
+      ).toBeNull();
+    }
+  });
+
   it("rendered を読み取る", () => {
     expect(parseRunnerMessage(envelope({ type: "rendered", gen: 2 }))).toEqual({
       type: "rendered",
@@ -465,5 +488,16 @@ describe("isSupportedRunnerVersion", () => {
     expect(isSupportedRunnerVersion(2.5)).toBe(false);
     expect(isSupportedRunnerVersion(Number.NaN)).toBe(false);
     expect(isSupportedRunnerVersion(Number.POSITIVE_INFINITY)).toBe(false);
+  });
+});
+
+describe("parseGatedFeatures", () => {
+  it("配列でなければ null", () => {
+    expect(parseGatedFeatures("camera")).toBeNull();
+    expect(parseGatedFeatures({ 0: "camera", length: 1 })).toBeNull();
+  });
+
+  it("MIDI も読む", () => {
+    expect(parseGatedFeatures(["midi"])).toEqual(["midi"]);
   });
 });

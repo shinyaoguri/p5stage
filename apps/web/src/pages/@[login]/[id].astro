@@ -411,7 +411,8 @@ const privacyVersion = readPrivacyVersion();
             </span>
           </p>
         )}
-        {/* 表示モード (作品 / 重ね / 分ける)。部品はエディタと同じ (#312)。JS が組み立てる。 */}
+        {/* 表示モード (「コード」と「分ける」の 2 つのボタン — ADR 0099 決定 4)。部品とキーは
+              エディタと同じ (scripts/ui/view-toggle.ts)。JS が組み立てる。 */}
         {hasStage && <div class="sketch-view-mode" id="sketch-view-mode" />}
         {/* 作品について (ドロワーを開く)。ネイティブの popover なので JS 無しでも開く。 */}
         <button
@@ -459,7 +460,8 @@ const privacyVersion = readPrivacyVersion();
       </div>
     </header>
 
-    {/* 実行面とコードの器 (#321 → ADR 0079)。表示モード (作品 / 重ね / 分ける) は
+    {/* 実行面とコードの器 (#321 → ADR 0079)。表示モード (`data-view` の 作品 / 重ね / 分ける
+          — 「コード」と「分ける」のボタンの組み合わせ。ADR 0099 決定 4) は
           `data-view` と CSS だけで変える — 実行 iframe を付け替えるとスケッチが最初から
           やり直しになる。**SSR は属性を付けず既定 (作品) で描く** (共有キャッシュに載る
           HTML を閲覧者ごとに変えない)。差し替えは scripts/sketch/sketch-view-mode.ts。

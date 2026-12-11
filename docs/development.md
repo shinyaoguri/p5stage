@@ -180,6 +180,10 @@ runner だけ。#477)。`CI=1` が止めるのは、立っているサーバの�
 | `npm run test:e2e -- --grep 別オリジン` | 名前で絞る |
 | `npm run test:e2e:ui` | UI モード (対話的に選んで実行・トレース閲覧) |
 
+CI では `retries: 1` で 1 回だけ再試行する。再試行で通ったテスト (揺れ) と落ちたテストは、e2e ジョブの
+summary に表で出る (テスト名・場所・試行の回数・最後の失敗。`scripts/e2e-flaky-report.mjs`)。ジョブが green
+でも揺れは起きているので、表は毎回出る。抜いた一覧は artifact `e2e-flaky` (30 日) にも残す。
+
 ## マージ運用
 
 main への required check は集約ジョブ **`ci-gate`** 1 本。`verify` / `e2e` / `deploy` の
@@ -201,6 +205,13 @@ Issue は起票したらその場で Milestone を付ける (どれから進め�
 ```bash
 gh pr merge <番号> --auto --squash
 ```
+
+dependabot の PR は、minor / patch なら `dependabot-auto-merge` ワークフローが開いた時点で auto-merge を
+掛ける (ADR 0100)。入るかどうかは人の PR と同じく `ci-gate` が決める。major (グループに 1 件でも混ざれば
+その PR ごと) には掛けないので、手で見てから `gh pr merge <番号> --auto --squash` する。このマージは
+`GITHUB_TOKEN` によるので、main の push で走る CI / Deploy と `merge-recheck` を起こさない。dependabot の
+変更は、次に main へ入った PR の push でまとめて検査・デプロイされる。開いたままの dependabot の PR に
+後から掛け直したいときは、PR に `@dependabot rebase` とコメントする (push し直した回でワークフローが走る)。
 
 PR の CI は分岐した時点の main と合わせて走るので、並行する 2 本の PR がそれぞれ green でも、合わさった
 main は誰も検査していない (番号の重複 #378、stylelint の一覧 #442)。main が進むたびに `merge-recheck`

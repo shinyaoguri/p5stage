@@ -15,6 +15,7 @@ import {
   parseRunnerMessage,
   type AssetUrls,
   type ConsoleLevel,
+  type GatedFeature,
   type HostMessage,
   type RunnerShortcut,
   type SketchFiles,
@@ -39,7 +40,8 @@ export interface PreviewHostOptions {
    *
    * 一覧のホバー再生 (ADR 0040) は空にする — 音 (`autoplay`) もカメラ・マイクも
    * 委譲しない。マウスを乗せただけで音が鳴ったり、カメラの許可を求められたりしない
-   * ようにするため。
+   * ようにするため。作品ページとトップは `SKETCH_VIEW_ALLOW` (カメラ・マイク・MIDI は
+   * 閲覧者が許すまで委譲しない — #627)。後から広げるときは {@link PreviewHost.reload}。
    */
   readonly allow?: string;
   /** スケッチのコンソール出力。 */
@@ -62,6 +64,12 @@ export interface PreviewHostOptions {
    * 絞って知らせる。古いランナー (版 8 まで) からは来ない。
    */
   onActivity?(): void;
+  /**
+   * 作品が委譲されていない機能を使おうとして断られた (#627)。古いランナー (版 9 まで)
+   * からは来ない。送り主の文書では他者のコードが動いているので、受けた側にできるのは
+   * 閲覧者に尋ねることまでにする。
+   */
+  onPermissionBlocked?(features: readonly GatedFeature[]): void;
 }
 
 /** ランナーのパス。 */
@@ -107,6 +115,8 @@ export class PreviewHost {
    * 撮れるのはこの中身の描画なので、撮影を頼まれたら、付ける先の版の中身と比べる。
    */
   #runFiles: SketchFiles | null = null;
+  /** 最後に頼んだ実行のアセットの URL 表。読み込み直したときに流し直す (#627)。 */
+  #runAssets: AssetUrls = {};
   /** ランナーが最後に「画面に出した」と答えた実行の世代 (#223)。 */
   #renderedGeneration = 0;
   /** 画面に出るのを待っている撮影の要求。出たか、待つ意味が無くなったら呼ぶ。 */
@@ -158,6 +168,7 @@ export class PreviewHost {
     this.#generation += 1;
     this.#runGeneration = this.#generation;
     this.#runFiles = files;
+    this.#runAssets = assets;
     // 前の世代を待っている撮影は、追い越されたので待つ意味が無くなった。
     this.#notifyRenderWaiters();
     this.#send({
@@ -167,6 +178,26 @@ export class PreviewHost {
       assets,
       transition,
     });
+  }
+
+  /**
+   * `allow` を変えてランナーを読み込み直し、最後の実行を流し直す (#627)。
+   *
+   * 委譲 (Permissions Policy) が効くのは iframe の読み込みの時点なので、属性を書き換える
+   * だけでは届かない。読み込み直すとランナーとのハンドシェイクからやり直しになり、
+   * 実行は `#pending` に預けてつながった時点で流す。演出は付けない (開いた時点の姿に戻す)。
+   * 同じ値なら何もしない。
+   */
+  reload(allow: string): void {
+    if (this.#frame.getAttribute("allow") === allow) return;
+    this.#frame.setAttribute("allow", allow);
+    this.#ready = false;
+    this.#pending = null;
+    // 消えるランナーからは答えが来ない。待っている要求は閉じる。
+    this.#settleRequests();
+    this.#frame.src = new URL(RUNNER_PATH, this.#origin).href;
+    const files = this.#runFiles;
+    if (files !== null) this.run(files, this.#runAssets);
   }
 
   /** 実行中のスケッチを止める。 */
@@ -334,16 +365,22 @@ export class PreviewHost {
   dispose(): void {
     this.#abort.abort();
     this.#frame.remove();
-    // 待っている要求は閉じてから捨てる。放っておくと、消えたランナーの返事を
-    // 待つ Promise がタイムアウトまで残る。
-    for (const settle of this.#captures.values()) settle(null);
-    this.#captures.clear();
-    for (const settle of this.#recordings.values()) settle(null);
-    this.#recordings.clear();
+    this.#settleRequests();
     // 画面に出るのを待っている撮影も閉じる (世代を進めて、待つ意味が無いことにする)。
     this.#generation += 1;
     this.#runFiles = null;
     this.#notifyRenderWaiters();
+  }
+
+  /**
+   * 答えを待っている撮影を閉じる。放っておくと、消えたランナーの返事を待つ Promise が
+   * タイムアウトまで残る。
+   */
+  #settleRequests(): void {
+    for (const settle of this.#captures.values()) settle(null);
+    this.#captures.clear();
+    for (const settle of this.#recordings.values()) settle(null);
+    this.#recordings.clear();
   }
 
   /**
@@ -450,6 +487,9 @@ export class PreviewHost {
         return;
       case "activity":
         this.#options.onActivity?.();
+        return;
+      case "permission-blocked":
+        this.#options.onPermissionBlocked?.(message.features);
         return;
     }
   };

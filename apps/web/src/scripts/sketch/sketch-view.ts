@@ -21,11 +21,15 @@ import "../../styles/sketch-view.css";
 import {
   assetUrlsForFiles,
   parseSketchFiles,
+  SKETCH_ALLOW,
+  SKETCH_VIEW_ALLOW,
+  type GatedFeature,
   type SketchFiles,
 } from "@p5stage/shared";
 
 import { viewerCountView } from "../../lib/live/viewers";
 import { initialFileName, orderedFileNames } from "../../lib/sketches/content";
+import { permissionGateLabel } from "../../lib/sketches/permission-gate";
 import {
   appendHead,
   RevisionCache,
@@ -130,6 +134,15 @@ export class SketchView {
   #timeline: ScrubEntry[] = [];
   /** 版と反応の札の出し入れ (#505)。作品の上の動きはランナーの知らせで受ける。 */
   readonly #cards: ReturnType<typeof mountSketchCards>;
+  /**
+   * 閲覧者がカメラ・マイク・MIDI を許したか (#627)。許すまでは委譲しない。
+   * 覚えるのはこのページを開いている間だけ (作品をまたいで効かせないため、端末にも残さない)。
+   */
+  #granted = false;
+  /** 作品が使おうとして断られた機能。許す操作の文言に使う。 */
+  readonly #blocked = new Set<GatedFeature>();
+  /** 許す操作の置き場。断られるまでは作らない。 */
+  #gate: HTMLElement | null = null;
 
   constructor(root: HTMLElement, options: SketchViewOptions = {}) {
     this.#root = root;
@@ -176,11 +189,52 @@ export class SketchView {
     // ランナーとのハンドシェイクからやり直しになる (`run` は世代を進めて差し替えるだけ)。
     this.#host = new PreviewHost(stage, {
       previewOrigin,
+      // カメラ・マイク・MIDI は閲覧者が許すまで委譲しない (#627)。
+      allow: SKETCH_VIEW_ALLOW,
       onRendered: () => this.#options.onRendered?.(),
       // 作品の上で手が動いた (#505)。古いランナーからは来ず、帯や札の上の動きだけで出る。
       onActivity: () => this.#cards.sketchActivity(),
+      onPermissionBlocked: (features) => this.#offerPermission(stage, features),
     });
     this.#execute(collectFiles(this.#blocks));
+  }
+
+  /**
+   * 作品が委譲されていない機能を使おうとした (#627)。作品の上に許す操作を出す。
+   *
+   * 押すまでは何も委譲しない。押したら委譲を広げて読み込み直し、同じ版を動かし直す。
+   * そのあとの可否はブラウザ自身の許可のプロンプトに任せる。許した後に来た知らせ
+   * (閲覧者がプロンプトで断ったなど) では出し直さない。
+   */
+  #offerPermission(
+    stage: HTMLElement,
+    features: readonly GatedFeature[]
+  ): void {
+    if (this.#granted) return;
+    for (const feature of features) this.#blocked.add(feature);
+
+    if (this.#gate === null) {
+      const gate = document.createElement("div");
+      gate.className = "sketch-permission";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button button-primary sketch-permission-grant";
+      button.addEventListener("click", () => this.#grantPermission());
+      gate.appendChild(button);
+      stage.appendChild(gate);
+      this.#gate = gate;
+    }
+    const button = this.#gate.querySelector("button");
+    if (button !== null)
+      button.textContent = permissionGateLabel(this.#blocked);
+  }
+
+  #grantPermission(): void {
+    if (this.#granted) return;
+    this.#granted = true;
+    this.#gate?.remove();
+    this.#gate = null;
+    this.#host?.reload(SKETCH_ALLOW);
   }
 
   /** 実行に回す。アセットの解決はエディタと同じ道を通る (ADR 0014)。 */

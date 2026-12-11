@@ -65,7 +65,13 @@ export {
   PAST_DEFAULT_SKETCH_FILES,
 } from "./defaults";
 
-export { SKETCH_ALLOW, SKETCH_SANDBOX } from "./embedding";
+export {
+  GATED_FEATURES,
+  SKETCH_ALLOW,
+  SKETCH_SANDBOX,
+  SKETCH_VIEW_ALLOW,
+  type GatedFeature,
+} from "./embedding";
 
 export { shortcutAction } from "./shortcuts";
 export type { ShortcutAction, ShortcutEvent } from "./shortcuts";
@@ -77,6 +83,7 @@ export {
   PROTOCOL_VERSION,
   envelope,
   isSupportedRunnerVersion,
+  parseGatedFeatures,
   parseHostMessage,
   parseRunnerMessage,
 } from "./protocol";
