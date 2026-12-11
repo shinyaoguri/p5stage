@@ -28,6 +28,7 @@ import {
   loginAsSecondViewer,
   openEditor,
   saveNewSketch,
+  startLive,
   typeIntoEditor,
   wakeSketchCards,
 } from "./helpers";
@@ -56,7 +57,12 @@ const SILENCE_MS = 2_500;
 /** 種として置いてある、**ログインする人とは別人**の公開作品 (e2e/seed.sql)。 */
 const FOREIGN_PUBLIC_ID = "E2EPublicSketch0";
 
-/** ログインして、公開の作品を 1 つ保存したエディタ。作品 ID を返す。 */
+/**
+ * ログインして、公開の作品を 1 つ保存し、ライブを始めたエディタ。作品 ID を返す。
+ *
+ * リアクションはライブ中にだけ届き、受け付けのスイッチもライブ中にだけ出る。ライブは
+ * 保存しただけでは始まらない (#691 / ADR 0108)。
+ */
 async function savePublicSketch(page: Page, title: string): Promise<string> {
   await openEditor(page);
   await login(page);
@@ -65,10 +71,7 @@ async function savePublicSketch(page: Page, title: string): Promise<string> {
     "function setup(){ createCanvas(80,80); background(120); noLoop(); }"
   );
   const id = await saveNewSketch(page, title, "public");
-  await expect(page.locator("#editor-root")).toHaveAttribute(
-    "data-broadcast",
-    "connected"
-  );
+  await startLive(page);
   return id;
 }
 
@@ -388,17 +391,15 @@ test.describe("ライブのリアクション", () => {
     };
     expect((await sketch()).liveReactions).toBe(true);
 
-    // エディタを開き直してもオンのまま。
+    // エディタを開き直してもオンのまま。新しいタブはライブを選んでいないので始め直す
+    // (スイッチはライブ中にだけ出る)。
     await page.close();
     const reopened = await context.newPage();
     await reopened.goto(`/edit?sketch=${id}`);
-    await expect(reopened.locator("#editor-root")).toHaveAttribute(
-      "data-broadcast",
-      "connected"
-    );
+    await startLive(reopened);
     await expect(toggle(reopened)).toHaveAttribute("aria-pressed", "true");
 
-    // オフにして開き直すとオフのまま。
+    // オフにして開き直すとオフのまま。同じタブの再読み込みはライブの選択を覚えている。
     await setAccepting(reopened, false);
     await reopened.reload();
     await expect(reopened.locator("#editor-root")).toHaveAttribute(

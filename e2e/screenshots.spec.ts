@@ -46,6 +46,7 @@ import {
   saveAgain,
   saveNewSketch,
   setProjectName,
+  startLive,
   wakeSketchCards,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
@@ -1490,10 +1491,8 @@ test.describe("画面の証跡 @shots", () => {
       await addOwn(member, "今日のお題 ノイズで描く", { id: sketchId, title });
       const editor = await context.newPage();
       await editor.goto(`/edit?sketch=${sketchId}`);
-      await expect(editor.locator("#editor-root")).toHaveAttribute(
-        "data-broadcast",
-        "connected"
-      );
+      // 開いただけではライブにならない (#691 / ADR 0108)。
+      await startLive(editor);
 
       await expect
         .poll(async () => {
@@ -1922,6 +1921,8 @@ test.describe("画面の証跡 @shots", () => {
       "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
     );
     await saveNewSketch(page, "tidal-glow-z2w", "public");
+    // ライブの印まで並んだ姿を撮る (保存しただけでは始まらない — ADR 0108)。
+    await startLive(page);
     await page.setViewportSize({ width: 320, height: 568 });
     await expect(page.locator("#broadcast-status")).toBeVisible();
     await settle(page);
@@ -1997,7 +1998,7 @@ test.describe("画面の証跡 @shots", () => {
   });
 
   test("ライブ中 @shots", async ({ page, browser }) => {
-    // 作者がエディタで開いている間 (#205)。エディタを開いたまま、別の閲覧者が
+    // 作者がエディタで開いてライブを始めている間 (#205・#691)。エディタを開いたまま、別の閲覧者が
     // 一覧・作品ページ・トップの棚を見る。
     const title = "tidal-glow-live";
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -2009,6 +2010,7 @@ test.describe("画面の証跡 @shots", () => {
       "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
     );
     const id = await saveNewSketch(page, title, "public");
+    await startLive(page);
     await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
     // 説明はツールチップ (ブラウザが描くので写らない)。写るのは印の色と位置。
     await settle(page);
@@ -2064,6 +2066,7 @@ test.describe("画面の証跡 @shots", () => {
     await openEditor(page);
     await login(page);
     const id = await saveNewSketch(page, "tidal-glow-viewers", "public");
+    await startLive(page);
     await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
 
     const anonymous = await browser.newContext({
@@ -2119,6 +2122,7 @@ test.describe("画面の証跡 @shots", () => {
     await openEditor(page);
     await login(page);
     const id = await saveNewSketch(page, "tidal-glow-reactions", "public");
+    await startLive(page);
     await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
     // 受け付けは帯の「見せる」のメニューの末尾 (ADR 0099 決定 3)。押してもメニューは閉じない。
     await page.locator("#show-toggle").click();
