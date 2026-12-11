@@ -82,6 +82,17 @@ body {
   padding: 0;
   overflow: hidden;
 }
+
+/* キャンバスを画面の中央に置く。左上に置くならこの body の指定を消す */
+body {
+  display: grid;
+  place-items: center;
+  height: 100vh;
+}
+
+canvas {
+  display: block;
+}
 `,
   };
 }
