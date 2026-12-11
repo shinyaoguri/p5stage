@@ -435,9 +435,13 @@ export function saveButton(page: Page): Locator {
   return page.locator("#save");
 }
 
-/** 下書きの印 (書く前は出ていない)。時刻は `data-saved-at` から読む。 */
+/**
+ * 下書きを端末に退避した印。帯に別の印は無く、保存のボタンの説明とホバーに畳まれている
+ * (ADR 0099 決定 6)。時刻は保存のボタンの `data-draft-saved-at` から読む。退避していない
+ * 間はこの locator に当たる要素が無い (`toBeHidden` が通る)。
+ */
 export function draftIndicator(page: Page): Locator {
-  return page.locator("#draft-status");
+  return page.locator("#save[data-draft-saved-at]");
 }
 
 /**

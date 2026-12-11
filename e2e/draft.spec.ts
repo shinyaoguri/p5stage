@@ -34,11 +34,18 @@ test.describe("下書き", () => {
 
     await typeIntoEditor(page, 'console.log("e2e-draft");');
     // 下書きが今どうなっているかは**状態**なので、常時見える場所に残る (#41 の 5)。
-    // 出方は文字ではなくドットで、時刻はホバーと `data-saved-at` から読む (#41 の 6)。
+    // 帯に別の印は置かず、保存のボタンの説明とホバーが言う (ADR 0099 決定 6)。
     await expect(draftIndicator(page)).toBeVisible();
     await expect(draftIndicator(page)).toHaveAttribute(
-      "data-saved-at",
+      "data-draft-saved-at",
       /^\d+$/
+    );
+    await expect(saveButton(page)).toHaveAttribute(
+      "title",
+      /下書きを端末に退避しました/
+    );
+    await expect(page.locator("#save-draft")).toHaveText(
+      /^下書きを端末に退避しました \(/
     );
 
     await page.reload();

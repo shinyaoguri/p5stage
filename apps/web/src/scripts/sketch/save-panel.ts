@@ -31,6 +31,11 @@
  * - 明滅 … 送っている最中
  * - 赤 … 保存できなかった。**次の保存まで消えない** (段階 5 でトーストに載せ
  *   なかったのはこのため — 打鍵で消えると、保存できていないまま書き続ける)
+ *
+ * **下書きの退避もここが言う** (ADR 0099 決定 6)。下書きの印を帯に別に置いていた頃は、
+ * 保存の状態と同じことを 2 か所で言っていた。端末へ退避した時刻はボタンの説明
+ * (`aria-describedby`) とホバーの文面に入れ、色とドットは保存の状態のまま。下書きが
+ * 書けないことは今どおり警告アイコンが示す (scripts/ui/warning-indicator.ts)。
  */
 
 import "../../styles/save-panel.css";
@@ -41,7 +46,11 @@ import { makeToolbarButton } from "../ui/toolbar-button";
 
 import type { SaveState, SketchMeta } from "./sketch-saver";
 
-function describe(state: SaveState): string {
+/** ボタンの名前。押すと何が起きるかだけを言い、状態は説明が持つ (toolbar-button.ts)。 */
+const SAVE_LABEL = "保存";
+
+/** 保存の状態の文面 (読み上げの `status` に流す)。 */
+export function describeSaveState(state: SaveState): string {
   switch (state.status) {
     case "unsaved":
       return "未保存";
@@ -58,6 +67,32 @@ function describe(state: SaveState): string {
     case "frozen":
       return "Gist が削除されたため保存できません";
   }
+}
+
+/**
+ * 下書きの退避の文面。退避していなければ null。
+ *
+ * 下書きは保存できていない変更だけを表す (保存が通ると消える) ので、出るのは未保存の
+ * 変更がある間だけになる。
+ */
+export function describeDraft(draftSavedAt: number | null): string | null {
+  return draftSavedAt === null
+    ? null
+    : `下書きを端末に退避しました (${formatSavedAt(draftSavedAt)})`;
+}
+
+/**
+ * 保存のボタンのホバーの文面。名前 (「保存」) の後に、保存の状態と下書きの退避を続ける。
+ * 読み上げは名前と説明 (`aria-describedby`) を別に読むので、ここはマウスの人のためのもの。
+ */
+export function saveButtonTitle(
+  state: SaveState,
+  draftSavedAt: number | null
+): string {
+  const draft = describeDraft(draftSavedAt);
+  return [SAVE_LABEL, describeSaveState(state), draft]
+    .filter((part) => part !== null)
+    .join(" — ");
 }
 
 export interface SavePanelOptions {
@@ -82,9 +117,11 @@ export class SavePanel {
   readonly #onSave: SavePanelOptions["onSave"];
   readonly #button: HTMLButtonElement;
   readonly #status: HTMLElement;
+  readonly #draft: HTMLElement;
   readonly #link: HTMLAnchorElement;
   readonly #getVisibility: SavePanelOptions["getVisibility"];
   #state: SaveState | null = null;
+  #draftSavedAt: number | null = null;
 
   constructor(host: HTMLElement, options: SavePanelOptions) {
     this.#host = host;
@@ -95,7 +132,7 @@ export class SavePanel {
     this.#button = makeToolbarButton({
       id: "save",
       icon: "github",
-      label: "保存",
+      label: SAVE_LABEL,
       onClick: () => this.#handleClick(),
     });
     this.#button.classList.add("save-btn");
@@ -112,7 +149,15 @@ export class SavePanel {
     this.#status.className = "save-status-sr";
     this.#status.id = "save-status";
     this.#status.setAttribute("role", "status");
-    this.#button.setAttribute("aria-describedby", this.#status.id);
+    // 下書きの退避は説明の 2 つ目。**読み上げの `status` には載せない** — 打鍵のたびに
+    // 書き直されるので、載せると書いている間ずっと読み上げが割り込む。
+    this.#draft = document.createElement("span");
+    this.#draft.className = "save-status-sr";
+    this.#draft.id = "save-draft";
+    this.#button.setAttribute(
+      "aria-describedby",
+      `${this.#status.id} ${this.#draft.id}`
+    );
 
     // 保存先を確かめる道。正本が自分の GitHub にあることが目に見えるようにする。
     // 行き先は作品メニュー (#87 の段階 3) — 押す頻度は低く、今の作品に属する。
@@ -126,7 +171,7 @@ export class SavePanel {
     // 器に残るのは保存そのものと、その状態を支援技術へ渡す文字だけ。
     // Gist は作品メニューへ移した。作品ページへは帯の「見せる」(別の窓で開く・URL を
     // コピー) と出口から行く (ADR 0099 決定 2・3)。
-    for (const node of [this.#status, this.#button]) {
+    for (const node of [this.#status, this.#draft, this.#button]) {
       this.#host.appendChild(node);
     }
   }
@@ -150,7 +195,8 @@ export class SavePanel {
     // あっても前の版は載っているし、凍結した作品はもう載っていない (ADR 0026)。
     this.#button.dataset.gist = state.gist === null ? "none" : "present";
     // 名前は「保存」のまま動かさない。状態は `aria-describedby` の先が持つ。
-    this.#status.textContent = describe(state);
+    this.#status.textContent = describeSaveState(state);
+    this.#paintDraft();
     // 凍結した作品は押しても何も起きない。押せる形のまま置くと「保存できる」と読める。
     this.#button.disabled =
       state.status === "saving" || state.status === "frozen";
@@ -161,6 +207,26 @@ export class SavePanel {
     }
     this.#link.hidden = false;
     this.#link.href = state.gist.url;
+  }
+
+  /**
+   * 下書きを端末に退避した時刻 (ADR 0099 決定 6)。`null` で「退避していない」(保存が通って
+   * 下書きが消えた・まだ書いていない)。
+   */
+  setDraftSavedAt(savedAt: number | null): void {
+    this.#draftSavedAt = savedAt;
+    this.#paintDraft();
+  }
+
+  #paintDraft(): void {
+    const savedAt = this.#draftSavedAt;
+    this.#draft.textContent = describeDraft(savedAt) ?? "";
+    // 時刻そのものは文面を経由せずに読めるようにしておく (E2E はこちらを見る)。
+    if (savedAt === null) delete this.#button.dataset.draftSavedAt;
+    else this.#button.dataset.draftSavedAt = String(savedAt);
+    // ホバーの文面。状態がまだ無い (描く前) うちは名前だけ。
+    this.#button.title =
+      this.#state === null ? SAVE_LABEL : saveButtonTitle(this.#state, savedAt);
   }
 
   /**

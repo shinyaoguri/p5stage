@@ -4,7 +4,8 @@
  * 組み立ては scripts/sketch/broadcast-indicator.ts。
  *
  * 操作列の一員として、アイコンボタンと同じ大きさの中にアイコンを置く。押せる
- * ボタンではないので、触れても背景は出さない (draft-indicator.css と同じ扱い)。
+ * ボタンではないので、触れても背景は出さない。「見せる」の開閉ボタンの中に入ったとき
+ * (show-menu.css) は、ボタンの側が触れたときの背景を持つ。
  */
 
 .broadcast-indicator {
