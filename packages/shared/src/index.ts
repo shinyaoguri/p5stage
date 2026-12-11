@@ -3,9 +3,11 @@ export {
   SKETCH_KEY_LENGTH,
   SKETCH_KEY_PLACEHOLDER,
   resolveOrigins,
+  isSketchOrigin,
   resolveSketchOriginTemplate,
   sketchOrigin,
   sketchOriginKey,
+  underSketchOriginParent,
 } from "./origins";
 export type { Origins, SketchOriginTemplate } from "./origins";
 

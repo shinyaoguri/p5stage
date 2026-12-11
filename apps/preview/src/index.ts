@@ -2,14 +2,30 @@ import { resolveOrigins } from "@p5stage/shared";
 
 import { withSecurityHeaders } from "./headers";
 import { injectWebOrigin, isHtmlResponse } from "./inject-origin";
+import { servesOrigin } from "./served-origin";
 
 export default {
   async fetch(request, env): Promise<Response> {
     // 本体と別オリジンであることを実行時に確かめる。同一だと隔離が成立しない。
+    const origin = new URL(request.url).origin;
     const { web } = resolveOrigins({
       web: env.PUBLIC_WEB_ORIGIN,
-      preview: new URL(request.url).origin,
+      preview: origin,
     });
+
+    // ワイルドカードのルートが拾った、実行オリジンでないホスト名は断る (#662)。
+    if (
+      !servesOrigin(origin, {
+        web,
+        preview: env.PUBLIC_PREVIEW_ORIGIN,
+        sketchTemplate: env.PUBLIC_SKETCH_ORIGIN_TEMPLATE,
+      })
+    ) {
+      return withSecurityHeaders(
+        new Response("Not Found", { status: 404 }),
+        web
+      );
+    }
 
     const asset = await env.ASSETS.fetch(request);
     const response = withSecurityHeaders(asset, web);

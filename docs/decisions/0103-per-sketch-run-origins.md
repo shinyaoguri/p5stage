@@ -6,6 +6,11 @@
 「実行オリジンは 1 つ」を、閲覧の場面について覆す。本番で効くのは、ワイルドカードの DNS と preview
 Worker のルートを入れて `PUBLIC_SKETCH_ORIGIN_TEMPLATE` に値を入れてから。
 
+本番の DNS (`*`・AAAA `100::`・Proxied) を 2026-12-11 に入れ、#662 でルートと値を入れた。あわせて
+決定 4 の「コードは変えない」を改め、preview Worker は親ドメインの下では共有の実行オリジンと
+`s-<鍵>` の形のホスト名だけを受け、ほかには 404 を返す (`apps/preview/src/served-origin.ts`)。
+ワイルドカードの DNS とルートは打ち間違いのホスト名 (`www` など) もこの Worker に届けるため。
+
 ## 文脈
 
 すべての作品が 1 つの実行オリジン (`preview.p5stage.org`) を共有している。ADR 0008 決定 4 は、隔離の
