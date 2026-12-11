@@ -16,10 +16,10 @@ import { openAccountMenu, openEditor } from "./helpers";
 
 /**
  * 枠と十字を描くドロップダウン (`DropdownMenu`)。帯の右端のメニューはネイティブの
- * `popover` になったので (ADR 0099 決定 5)、作品メニューで見る。
+ * `popover` になったので (ADR 0099 決定 5)、「ファイル」のメニューで見る。
  */
-const MENU = "#work-menu";
-const MENU_TOGGLE = "#work-menu-toggle";
+const MENU = "#file-menu";
+const MENU_TOGGLE = "#file-menu-toggle";
 
 /** 面とその中で動いている Web Animations の数。 */
 function animationCount(page: Page, selector: string): Promise<number> {
@@ -85,7 +85,7 @@ test.describe("出現の動き", () => {
     const result = await page.evaluate(async (target) => {
       const panel = document.querySelector<HTMLElement>(target);
       if (panel === null) throw new Error("メニューが無い");
-      document.querySelector<HTMLElement>("#work-menu-toggle")?.click();
+      document.querySelector<HTMLElement>("#file-menu-toggle")?.click();
       const animations = panel.getAnimations({ subtree: true });
       await Promise.all(animations.map((animation) => animation.ready));
       const reversing =
@@ -117,7 +117,7 @@ test.describe("出現の動き", () => {
     await openEditor(page);
 
     const result = await page.evaluate(async (target) => {
-      const toggle = document.querySelector<HTMLElement>("#work-menu-toggle");
+      const toggle = document.querySelector<HTMLElement>("#file-menu-toggle");
       const panel = document.querySelector<HTMLElement>(target);
       if (toggle === null || panel === null) throw new Error("メニューが無い");
       const count = (): number => panel.getAnimations({ subtree: true }).length;

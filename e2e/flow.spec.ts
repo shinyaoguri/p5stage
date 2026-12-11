@@ -36,7 +36,7 @@ import {
   openEditor,
   openShareMenu,
   openInfoPanel,
-  openWorkMenu,
+  openFileMenu,
   projectName,
   readStoredDraft,
   saveAgain,
@@ -795,13 +795,13 @@ test.describe("作品の削除 (#387 / ADR 0060)", () => {
 
   test("エディタの「情報」から、開いている作品を消せる", async ({ page }) => {
     await signedInEditor(page);
-    // 保存していない内容には消す作品が無い。削除の節を出さない。作品メニューにも
+    // 保存していない内容には消す作品が無い。削除の節を出さない。「ファイル」にも
     // 削除は無い (帯の「情報」だけ — ADR 0110 決定 3)。
     await openInfoPanel(page);
     await expect(page.locator("#sketch-delete-button")).toBeHidden();
     await page.keyboard.press("Escape");
-    await openWorkMenu(page);
-    await expect(page.locator("#work-menu")).not.toContainText("削除");
+    await openFileMenu(page);
+    await expect(page.locator("#file-menu")).not.toContainText("削除");
     await page.keyboard.press("Escape");
 
     await typeIntoEditor(page, sketchCode(MARKER));

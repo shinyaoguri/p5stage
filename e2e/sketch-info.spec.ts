@@ -331,7 +331,7 @@ test.describe("エディタの「情報」と編集のドロワー (ADR 0110 決
     await expect.poll(toastRight).toBeGreaterThan(closedRight + 300);
 
     // アセットを開くと編集のドロワーは閉じる (右端の同じ場所に出るため)。開くボタンは
-    // 中央の作品メニューにあり、ドロワーに覆われない。
+    // ファイルのタブの横にあり、ドロワーに覆われない。
     await openAssets(page);
     await expect(drawer).toBeHidden();
     await expect(page.locator("#toast-container")).toBeAttached();

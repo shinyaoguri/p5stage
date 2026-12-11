@@ -6,7 +6,7 @@
  * 出るのは邪魔でしかない。
  *
  * 公開範囲は**設定で 1 度決める** (`settings/definitions.ts` の `defaultVisibility`)。
- * 作った後は作品メニューから変えられる (#165。Gist は常に secret で作り、公開範囲は
+ * 作った後は帯の「共有」から変えられる (#165。Gist は常に secret で作り、公開範囲は
  * p5stage 側だけで持つ)。作るたびに聞く理由は無い — 決め方は
  * 「作るたびに選ぶ」ではなく「自分の既定を持つ」で足りる。決めた通りに作られたことは
  * 初回の保存でトーストが言う (edit.astro)。
@@ -41,7 +41,6 @@
 import "../../styles/save-panel.css";
 
 import { formatSavedAt } from "../ui/format-saved-at";
-import { makeMenuLink } from "../ui/menu";
 import { makeToolbarButton } from "../ui/toolbar-button";
 
 import type { SaveState, SketchMeta } from "./sketch-saver";
@@ -118,7 +117,6 @@ export class SavePanel {
   readonly #button: HTMLButtonElement;
   readonly #status: HTMLElement;
   readonly #draft: HTMLElement;
-  readonly #link: HTMLAnchorElement;
   readonly #getVisibility: SavePanelOptions["getVisibility"];
   #state: SaveState | null = null;
   #draftSavedAt: number | null = null;
@@ -159,31 +157,12 @@ export class SavePanel {
       `${this.#status.id} ${this.#draft.id}`
     );
 
-    // 保存先を確かめる道。正本が自分の GitHub にあることが目に見えるようにする。
-    // 行き先は作品メニュー (#87 の段階 3) — 押す頻度は低く、今の作品に属する。
-    this.#link = makeMenuLink({
-      id: "gist-link",
-      icon: "github",
-      label: "Gist を開く",
-    });
-    this.#link.hidden = true;
-
     // 器に残るのは保存そのものと、その状態を支援技術へ渡す文字だけ。
-    // Gist は作品メニューへ移した。作品ページへは帯の「共有」(別の窓で見る・URL を
+    // Gist へは帯の「情報」(ADR 0110 決定 3) から、作品ページへは帯の「共有」(別の窓で見る・URL を
     // コピー) と出口から行く (ADR 0110 決定 2 / ADR 0099 決定 2)。
     for (const node of [this.#status, this.#draft, this.#button]) {
       this.#host.appendChild(node);
     }
-  }
-
-  /**
-   * 作品メニューへ差す項目。
-   *
-   * 出し入れ (`hidden`) は `render()` が今までどおり受け持つ — 押せない操作を
-   * 出したままにしない、という線引きは場所が変わっても同じ。
-   */
-  get menuItems(): HTMLElement[] {
-    return [this.#link];
   }
 
   /** 状態を描き直す。 */
@@ -200,13 +179,6 @@ export class SavePanel {
     // 凍結した作品は押しても何も起きない。押せる形のまま置くと「保存できる」と読める。
     this.#button.disabled =
       state.status === "saving" || state.status === "frozen";
-
-    if (state.gist === null) {
-      this.#link.hidden = true;
-      return;
-    }
-    this.#link.hidden = false;
-    this.#link.href = state.gist.url;
   }
 
   /**

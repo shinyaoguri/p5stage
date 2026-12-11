@@ -46,7 +46,7 @@
   background: var(--accent);
 }
 
-/* 作品メニューの置き場 (#87 の段階 3)。中身の意匠は menu.css が持ち、
+/* 「ファイル」のメニューの置き場 (#713)。中身の意匠は menu.css が持ち、
    ここは並びだけを受け持つ。保存は右上の操作列へ移した。 */
 .project-bar-menu {
   display: flex;

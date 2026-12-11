@@ -264,7 +264,7 @@ export class StudioSubmitDialog {
       const defaults = this.#options.getDefaults();
       this.#visibility.value = defaults.visibility;
       this.#saveNote.textContent =
-        "この作品はまだ保存していません。公開範囲を決めて保存してから出します。公開範囲は後からスケッチのメニューで変えられます。";
+        "この作品はまだ保存していません。公開範囲を決めて保存してから出します。公開範囲は後から「共有」で変えられます。";
       this.#firstSave.hidden = false;
       this.#saveSection.hidden = false;
       return;
