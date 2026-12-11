@@ -17,12 +17,10 @@ import {
 } from "../../lib/sketches/ai-involvement";
 import type { ModerationHold } from "../../lib/moderation/report";
 import type { ListingHold } from "../../lib/sketches/fingerprint";
-import type { License } from "../../lib/sketches/license";
 import {
   readAboutParent,
   type SketchAboutParent,
 } from "../../lib/sketches/sketch-about";
-import { readLicense, readLicenseOptions } from "./license-change";
 import {
   readListingHold,
   readModerationHold,
@@ -97,23 +95,6 @@ export interface OpenedSketch {
    * 開いた後は同期チャネルが今の値を送ってくる。
    */
   readonly liveReactions: boolean;
-  /**
-   * 外向きのライセンス (#289 / ADR 0044)。未指定・読めなければ null。
-   *
-   * 未指定はこの仕組みより前の作品と、未指定の親からの派生。開いたときに選ぶよう促す。
-   */
-  readonly license: License | null;
-  /**
-   * 後から変えられる先 (`licenseOptions`)。系譜をさかのぼって決まるのでサーバが求める。
-   * 空なら未指定に固定 (元の作者が選ぶまで)。応答から読めなければ空 (変えさせない —
-   * 範囲が分からないのに選ばせると、選んだ後でサーバに断られる)。
-   */
-  readonly licenseOptions: readonly License[];
-  /**
-   * 未指定の作品の Gist に、作者自身のライセンスらしいファイルがあるか (#289)。
-   * あれば開いたときに促さない (作者のライセンスを上書きしないために未指定にしてある)。
-   */
-  readonly authorLicenseFile: boolean;
   /** AI の関与の申告 (#458 / ADR 0071)。未申告・読めなければ null。 */
   readonly aiInvolvement: AiInvolvement | null;
   /**
@@ -203,9 +184,6 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       deliveryBlockedRevision?: string | null;
       gistDeletedAt?: number | null;
       liveReactions?: unknown;
-      license?: unknown;
-      licenseOptions?: unknown;
-      authorLicenseFile?: unknown;
       aiInvolvement?: unknown;
       updatedAt?: unknown;
     } | null;
@@ -238,9 +216,6 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     frozen: typeof body.sketch?.gistDeletedAt === "number",
     publicity: readPublicity(body.sketch),
     liveReactions: body.sketch?.liveReactions === true,
-    license: readLicense(body.sketch),
-    licenseOptions: readLicenseOptions(body.sketch?.licenseOptions) ?? [],
-    authorLicenseFile: body.sketch?.authorLicenseFile === true,
     aiInvolvement: isAiInvolvement(body.sketch?.aiInvolvement)
       ? body.sketch.aiInvolvement
       : null,

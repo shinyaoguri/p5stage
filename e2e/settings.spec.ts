@@ -256,9 +256,13 @@ test.describe("エディタ設定", () => {
         0
       );
     }
-    for (const key of ["defaultVisibility", "defaultLicense"]) {
+    // ライセンスは選ばせない (すべての作品が CC BY 4.0 — ADR 0098)。
+    await expect(
+      page.locator("[data-setting-key='defaultLicense']")
+    ).toHaveCount(0);
+    for (const key of ["defaultVisibility"]) {
       await expect(own.locator(`[data-setting-key='${key}']`)).toHaveCount(0);
-      // 2 項目だけの節は折りたたまない。見出しを押さずに項目が見える。
+      // 1 項目だけの節は折りたたまない。見出しを押さずに項目が見える。
       await expect(
         defaults.locator(`[data-setting-key='${key}']`)
       ).toBeVisible();
@@ -266,6 +270,9 @@ test.describe("エディタ設定", () => {
     await expect(defaults.locator(".settings-group-toggle")).toHaveCount(0);
     await expect(defaults.locator(".settings-section-note")).toContainText(
       "新しく作る作品にだけ効きます"
+    );
+    await expect(defaults.locator(".settings-section-note")).toContainText(
+      "CC BY 4.0"
     );
   });
 });

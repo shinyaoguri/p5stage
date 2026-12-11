@@ -1,10 +1,9 @@
 /**
- * スタジオの編集と、招待 URL の作り直し (#207 / #282 / #283 / #291 / #272、ADR 0035・0043・0044)。主催だけ。
+ * スタジオの編集と、招待 URL の作り直し (#207 / #282 / #283 / #291 / #272、ADR 0035・0043)。主催だけ。
  *
  * 本文に `regenerateInvite: true` があれば招待の鍵を作り直す (古い URL はその場で
  * 効かなくなる)。タイトルなどの項目があれば書き換える。`visibility` / `joinPolicy`
  * があれば見える範囲と参加の仕方を変える (2 つは組で送る — `parseStudioAccessInput`)。
- * `defaultLicense` があれば既定のライセンスを変える (null は勧めない)。
  * `archived` があれば受付を閉じる (true) / 開け直す (false) (#272)。
  * `nameHint` があれば名乗る名前の入力例を変える (null は示さない — #538 / ADR 0082)。
  * `gistClone` があれば、主催がメンバーの作品の Gist をまとめて取得できるかを切り替える
@@ -25,7 +24,6 @@ import {
   StudioInputError,
   parseStudioAccessInput,
   parseStudioArchived,
-  parseStudioDefaultLicense,
   parseNameHint,
   parseStudioGistClone,
   parseStudioInput,
@@ -36,11 +34,9 @@ import {
   setStudioArchived,
   updateStudio,
   updateStudioAccess,
-  updateStudioDefaultLicense,
   updateStudioNameHint,
   updateStudioGistClone,
 } from "../../../lib/studios/store";
-import type { License } from "../../../lib/sketches/license";
 import type {
   StudioAccessInput,
   StudioInput,
@@ -90,7 +86,6 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
   const regenerate = record.regenerateInvite === true;
   const edits = STUDIO_FIELDS.some((field) => field in record);
   const accessEdits = ACCESS_FIELDS.some((field) => field in record);
-  const licenseEdit = "defaultLicense" in record;
   const archiveEdit = "archived" in record;
   const nameHintEdit = "nameHint" in record;
   const gistCloneEdit = "gistClone" in record;
@@ -98,7 +93,6 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
     !regenerate &&
     !edits &&
     !accessEdits &&
-    !licenseEdit &&
     !archiveEdit &&
     !nameHintEdit &&
     !gistCloneEdit
@@ -109,7 +103,6 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
   // 書き始める前にすべて読み切る。一部だけ書いてから断ると、半端な状態が残る。
   let input: StudioInput | null = null;
   let access: StudioAccessInput | null = null;
-  let defaultLicense: License | null = null;
   let archived: boolean | null = null;
   let nameHint: string | null = null;
   let gistClone: boolean | null = null;
@@ -117,7 +110,6 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
     if (nameHintEdit) nameHint = parseNameHint(record.nameHint);
     if (edits) input = parseStudioInput(record);
     if (accessEdits) access = parseStudioAccessInput(record);
-    if (licenseEdit) defaultLicense = parseStudioDefaultLicense(record);
     if (archiveEdit) archived = parseStudioArchived(record);
     if (gistCloneEdit) gistClone = parseStudioGistClone(record);
   } catch (error) {
@@ -146,17 +138,6 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
       id,
       auth.session.user.id,
       access,
-      now
-    );
-    if (!updated) return notFound();
-  }
-
-  if (licenseEdit) {
-    const updated = await updateStudioDefaultLicense(
-      env.DB,
-      id,
-      auth.session.user.id,
-      defaultLicense,
       now
     );
     if (!updated) return notFound();

@@ -17,12 +17,6 @@ import {
 
 import { checkManifest } from "../assets/manifest-check";
 
-import {
-  forkLicenseChoices,
-  type ForkLicenseParent,
-  type License,
-} from "./license";
-
 /** 判断に要る、GitHub から読んだ**親の** Gist の姿。 */
 export interface ForkSource {
   readonly files: SketchFiles;
@@ -39,16 +33,9 @@ export interface ForkSource {
  * - `unknown_asset` 実体の無いアセットを参照している。**ここでは返さない** —
  *   台帳 (D1) にしか無い事実なので判定は呼び出し側。理由 → HTTP の対応表を
  *   1 か所に保つために種類だけ置いてある (`gist-adopt.ts` と同じ形)
- * - `license_not_allowed` 選んだライセンスが親のライセンスの縛りの外 (#289 / ADR 0044
- *   の決定 4)。これも**ここでは返さない** — 縛りを掛けるかは D1 の所有で決まる
- *   (`allowedChildLicenses` を呼ぶのは呼び出し側)
  */
 export type ForkRejectionReason =
-  | "incomplete"
-  | "invalid_files"
-  | "invalid_manifest"
-  | "unknown_asset"
-  | "license_not_allowed";
+  "incomplete" | "invalid_files" | "invalid_manifest" | "unknown_asset";
 
 export type ForkDecision =
   | {
@@ -121,25 +108,4 @@ export function planSketchFork(source: ForkSource): ForkDecision {
     kind: "accept",
     digests: manifest.kind === "ok" ? manifest.digests : [],
   };
-}
-
-export type { ForkLicenseParent };
-
-/**
- * 派生のライセンスを決める (#289 / ADR 0044 の決定 4)。選べる範囲の外なら null。
- *
- * 選べる範囲と、選んでいないときの値は `forkLicenseChoices` が決める (派生のダイアログが
- * 選択肢を出すのにも同じ関数を使う)。
- *
- * `requested` の `undefined` は「選んでいない」、null は「未指定のまま」の明示。
- * 「自分の作品か」は D1 の所有で決める (経路を分ける `planSketchFork` は Gist の持ち主で
- * 決める — あちらは GitHub の制約、こちらは権利の話)。
- */
-export function decideForkLicense(
-  parent: ForkLicenseParent,
-  requested: License | null | undefined
-): { readonly license: License | null } | null {
-  const { choices, initial } = forkLicenseChoices(parent);
-  const license = requested !== undefined ? requested : initial;
-  return choices.includes(license) ? { license } : null;
 }

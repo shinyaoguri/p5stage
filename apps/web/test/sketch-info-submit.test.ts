@@ -1,19 +1,12 @@
 /**
- * 作品の情報の「保存」1 回で、ライセンスと説明・タグを送る順序 (#289)。
+ * 作品の情報の「保存」(説明・タグ・AI の関与)。
  *
- * ライセンスは Gist にも書くエンドポイントなので断られやすい (規約への同意・縛り・
- * GitHub に届かない)。先に送り、断られたら説明とタグ (PATCH) は送らない。逆だと説明と
- * タグだけ書けてライセンスが断られた半端な状態を残す。通信は fetch の差し替えで実物の
- * 関数 (`saveLicenseAfterTerms` / `saveSketchInfo`) を通し、送った順を見る。
+ * ライセンスは送らない — すべての作品が CC BY 4.0 で、作品の情報から変えるものではない
+ * (ADR 0098)。通信は fetch の差し替えで実物の関数 (`saveSketchInfo`) を通し、送った先を見る。
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { LICENSES, type License } from "../src/lib/sketches/license";
-import {
-  saveLicenseAfterTerms,
-  type LicenseState,
-} from "../src/scripts/sketch/license-change";
 import { saveSketchInfo } from "../src/scripts/sketch/save-sketch-info";
 import {
   submitSketchInfo,
@@ -47,37 +40,12 @@ function stubFetch(responses: (() => Response)[]): Call[] {
   return calls;
 }
 
-/** エディタ (`edit.astro`) と同じ形で、2 つの関数を「保存」へつなぐ。 */
-function senders(confirm: (version: string) => Promise<boolean>) {
-  return {
-    onSave: (info: SketchInfo, previous: SketchInfo) =>
-      saveSketchInfo(SKETCH_ID, info, previous),
-    onSaveLicense: async (license: License): Promise<LicenseState | string> => {
-      const result = await saveLicenseAfterTerms(SKETCH_ID, license, confirm);
-      return result.ok
-        ? { license: result.license, options: result.options ?? LICENSES }
-        : result.message;
-    },
-  };
-}
-
-const termsRequired = () =>
-  Response.json(
-    {
-      error: "terms_required",
-      message: "利用規約への同意が必要です",
-      version: "2027-01-15",
-    },
-    { status: 403 }
-  );
-const licenseSaved = () =>
-  Response.json({ license: "MIT", options: LICENSES, revision: "rev-2" });
-const infoSaved = () => Response.json({ sketch: { id: SKETCH_ID } });
-
-const LICENSE_PUT: Call = {
-  method: "PUT",
-  url: `/api/sketches/${SKETCH_ID}/license`,
+/** エディタ (`edit.astro`) と同じ形で「保存」へつなぐ。 */
+const senders = {
+  onSave: (info: SketchInfo, previous: SketchInfo) =>
+    saveSketchInfo(SKETCH_ID, info, previous),
 };
+
 const INFO_PATCH: Call = { method: "PATCH", url: `/api/sketches/${SKETCH_ID}` };
 
 describe("submitSketchInfo (作品の情報の「保存」)", () => {
@@ -85,105 +53,30 @@ describe("submitSketchInfo (作品の情報の「保存」)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("ライセンスを先に送り、通ってから説明とタグを送る", async () => {
-    const calls = stubFetch([licenseSaved, infoSaved]);
-
-    const result = await submitSketchInfo(
-      { info: INFO, previous: INFO, license: "MIT" },
-      senders(async () => true)
-    );
-
-    expect(calls).toEqual([LICENSE_PUT, INFO_PATCH]);
-    expect(result).toEqual({
-      ok: true,
-      licenseState: { license: "MIT", options: LICENSES },
-    });
-  });
-
-  it("ライセンスが断られたら、説明とタグは送らない", async () => {
+  it("説明とタグをメタデータの PATCH 1 本で送り、ライセンスのエンドポイントには触れない", async () => {
     const calls = stubFetch([
-      () =>
-        Response.json(
-          {
-            error: "license_locked",
-            message:
-              "派生元の作品のライセンスにより、この作品はそのライセンスに変えられません",
-          },
-          { status: 409 }
-        ),
+      () => Response.json({ sketch: { id: SKETCH_ID } }),
     ]);
 
     const result = await submitSketchInfo(
-      { info: INFO, previous: INFO, license: "MIT" },
-      senders(async () => true)
+      { info: INFO, previous: INFO },
+      senders
     );
 
-    expect(calls).toEqual([LICENSE_PUT]);
-    expect(result).toEqual({
-      ok: false,
-      message:
-        "派生元の作品のライセンスにより、この作品はそのライセンスに変えられません",
-      licenseState: null,
-    });
+    expect(calls).toEqual([INFO_PATCH]);
+    expect(result).toEqual({ ok: true });
   });
 
-  it("規約への同意が要れば尋ね、同意の後にやり直してから説明とタグを送る", async () => {
-    const calls = stubFetch([termsRequired, licenseSaved, infoSaved]);
-    const confirm = vi.fn(async () => true);
-
-    const result = await submitSketchInfo(
-      { info: INFO, previous: INFO, license: "MIT" },
-      senders(confirm)
-    );
-
-    expect(confirm).toHaveBeenCalledWith("2027-01-15");
-    expect(calls).toEqual([LICENSE_PUT, LICENSE_PUT, INFO_PATCH]);
-    expect(result.ok).toBe(true);
-  });
-
-  it("規約に同意してもらえなければ、説明とタグも送らない", async () => {
-    const calls = stubFetch([termsRequired]);
-
-    const result = await submitSketchInfo(
-      { info: INFO, previous: INFO, license: "MIT" },
-      senders(async () => false)
-    );
-
-    expect(calls).toEqual([LICENSE_PUT]);
-    expect(result).toMatchObject({
-      ok: false,
-      message: "利用規約への同意が必要です",
-    });
-  });
-
-  it("説明とタグが断られても、通ったライセンスは新しい状態として返す", async () => {
-    // 返さないと画面は古い値のままで、もう一度「保存」を押すと二重に送る。
+  it("断られたら理由を返す", async () => {
     stubFetch([
-      licenseSaved,
       () => Response.json({ message: "タグは 5 個までです" }, { status: 400 }),
     ]);
 
     const result = await submitSketchInfo(
-      { info: INFO, previous: INFO, license: "MIT" },
-      senders(async () => true)
+      { info: INFO, previous: INFO },
+      senders
     );
 
-    expect(result).toEqual({
-      ok: false,
-      message: "タグは 5 個までです",
-      licenseState: { license: "MIT", options: LICENSES },
-    });
-  });
-
-  it("ライセンスを変えていなければ、説明とタグだけを送る", async () => {
-    const calls = stubFetch([infoSaved]);
-
-    const result = await submitSketchInfo(
-      { info: INFO, previous: INFO, license: null },
-      senders(async () => true)
-    );
-
-    expect(calls).toEqual([INFO_PATCH]);
-    expect(result).toEqual({ ok: true, licenseState: null });
+    expect(result).toEqual({ ok: false, message: "タグは 5 個までです" });
   });
 });

@@ -12,12 +12,9 @@
  * `current_revision` で代用すると、作者が GitHub 側で直接編集していたときに
  * 実際に複製した版とは違う SHA を刻む)。
  *
- * **派生のライセンスは親のライセンスで縛る** (#289 / ADR 0044 の決定 4)。本文の
- * `{ license }` で選べ (省略可。本文そのものが無くてもよい)、選べる範囲の外なら GitHub に
- * 何かを作る前に 422 で断る。自分の作品からの派生は親との間では縛らない (権利者が同じ)
- * が、親自身が今変えられる範囲 (系譜をさかのぼった先の他人の作品からの縛り) は引き継ぐ。
- * 「自分の作品か」は **D1 の所有**で決める — 権利の話は p5stage 上の作者で決まる。できた Gist には `LICENSE` を書き、
- * 元の作者・元作品・元のライセンスを残す。
+ * **派生も CC BY 4.0** (ADR 0098)。親も同じ CC BY なので、選ばせることも縛ることもない。
+ * 本文は読まない。できた Gist には `LICENSE` を書き、元の作者・元作品を残す
+ * (CC BY のクレジット)。
  */
 
 import { env } from "cloudflare:workers";
@@ -48,7 +45,6 @@ import { contentFingerprint } from "../../../../lib/sketches/fingerprint";
 import { generateSketchId } from "../../../../lib/sketches/id";
 import { githubOrigins } from "../../../../lib/session/context";
 import {
-  decideForkLicense,
   planSketchFork,
   type ForkRejectionReason,
 } from "../../../../lib/sketches/fork";
@@ -59,13 +55,8 @@ import {
 } from "../../../../lib/sketches/gist-payload";
 import { isSketchId } from "../../../../lib/sketches/id";
 import {
-  forkLicenseChoices,
-  isLicense,
   licenseAssetNames,
   licenseFileContent,
-  licenseOptions,
-  type ForkLicenseParent,
-  type License,
 } from "../../../../lib/sketches/license";
 import {
   licenseFileParent,
@@ -76,7 +67,6 @@ import type { Sketch } from "../../../../lib/sketches/sketch";
 import {
   copyTags,
   createSketchFromGist,
-  getLicenseBoundary,
   getSketchWithOwner,
 } from "../../../../lib/sketches/store";
 
@@ -100,40 +90,6 @@ function noStore(body: unknown, status = 200): Response {
   });
 }
 
-/**
- * 本文から選んだライセンスを読む。`undefined` は「選んでいない」(既定に任せる)。
- *
- * **本文が空でもよい。** 派生のボタンは本文なしで POST してきた (ライセンスを選ぶ画面は
- * 後から足す)。`readJsonBody` は空の本文を壊れた JSON として 400 にするので、ここだけ
- * 自前で読む。null は「未指定のまま」の明示で、未指定の親からの派生でだけ通る。
- */
-async function readLicenseChoice(
-  request: Request
-): Promise<{ license: License | null | undefined } | { response: Response }> {
-  const text = await request.text();
-  if (text.trim() === "") return { license: undefined };
-
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    return {
-      response: jsonError(400, "invalid_body", "本文を解釈できませんでした"),
-    };
-  }
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    return { response: jsonError(400, "invalid_body", "本文が不正です") };
-  }
-
-  const license = (body as { license?: unknown }).license;
-  if (license === undefined || license === null || isLicense(license)) {
-    return { license };
-  }
-  return {
-    response: jsonError(400, "invalid_input", "ライセンスの指定が不正です"),
-  };
-}
-
 export const POST: APIRoute = async ({ params, request, url }) => {
   const foreign = rejectForeignOrigin(request, url);
   if (foreign !== null) return foreign;
@@ -146,9 +102,6 @@ export const POST: APIRoute = async ({ params, request, url }) => {
 
   const id = params.id ?? "";
   if (!isSketchId(id)) return notFound();
-
-  const choice = await readLicenseChoice(request);
-  if ("response" in choice) return choice.response;
 
   // 作者込みで引く。子の `LICENSE` に元の作者を書く。
   const parent = await getSketchWithOwner(env.DB, id);
@@ -236,65 +189,23 @@ export const POST: APIRoute = async ({ params, request, url }) => {
     if (over !== null) return jsonError(409, "quota_exceeded", over);
   }
 
-  // ライセンスの縛り (決定 4) も GitHub に何かを作る前に見る。断るときに、利用者の
-  // アカウントへ行き場の無い Gist を残さない。
-  //
-  // 自分の作品からの派生でも、親自身が今変えられる範囲を引き継ぐ。親の系譜をさかのぼった
-  // 先に他人の作品からの派生があれば、その縛りが子にも掛かる (`LicenseBoundary`)。
-  const licenseParent: ForkLicenseParent =
-    parent.ownerId === auth.session.user.id
-      ? {
-          kind: "own",
-          license: parent.license,
-          options: licenseOptions(await getLicenseBoundary(env.DB, parent.id))
-            .options,
-        }
-      : { kind: "other", license: parent.license };
-  const decided = decideForkLicense(licenseParent, choice.license);
-  if (decided === null) {
-    // 今選べる範囲も返す。派生のダイアログは作品ページ (共有キャッシュに載る) の
-    // 古い値で選択肢を組んでいることがあり、断るだけでは選び直す先が分からない
-    // (行き止まりになる)。ダイアログはこれで選択肢を組み直す。
-    const { choices, initial } = forkLicenseChoices(licenseParent);
-    return noStore(
-      {
-        error: "license_not_allowed",
-        message:
-          "元の作品のライセンスにより、そのライセンスでは派生させられません",
-        parentLicense: parent.license,
-        choices,
-        initial,
-      },
-      422
-    );
-  }
-
   // 作品の ID を先に決める。`LICENSE` に作品の URL (`/s/<id>`) を書くので、Gist に
   // 書く時点で要る。
   const sketchId = generateSketchId();
-  const licenseText =
-    decided.license === null
-      ? null
-      : licenseFileContent(
-          {
-            license: decided.license,
-            authorLogin: auth.session.user.login,
-            // 子の公開範囲は親に揃える (下)。限定公開なら URL を書かない。
-            url: licenseSketchUrl(url.origin, {
-              id: sketchId,
-              visibility: parent.visibility,
-            }),
-            // 子は親のファイルをそのまま写すので、アセットも親と同じ (#395)。
-            assets: licenseAssetNames(source.files),
-          },
-          // 元のライセンスは今の親の値 (= 子の `forked_from_license`)。
-          // 親は削除されていない (`getSketchWithOwner` は tombstone を引かない)。
-          licenseFileParent(
-            url.origin,
-            { ...parent, deletedAt: null },
-            parent.license
-          )
-        );
+  const licenseText = licenseFileContent(
+    {
+      authorLogin: auth.session.user.login,
+      // 子の公開範囲は親に揃える (下)。限定公開なら URL を書かない。
+      url: licenseSketchUrl(url.origin, {
+        id: sketchId,
+        visibility: parent.visibility,
+      }),
+      // 子は親のファイルをそのまま写すので、アセットも親と同じ (#395)。
+      assets: licenseAssetNames(source.files),
+    },
+    // 親は削除されていない (`getSketchWithOwner` は tombstone を引かない)。
+    licenseFileParent(url.origin, { ...parent, deletedAt: null })
+  );
 
   // 作る Gist は常に secret (#165)。作品の公開範囲は親に揃える (下)。
   const isPublic = false;
@@ -345,8 +256,6 @@ export const POST: APIRoute = async ({ params, request, url }) => {
   const lineage = {
     sketchId: parent.id,
     revision: source.revision,
-    // 派生した時点の親のライセンス。親が後から変えても子の縛りは動かない (決定 4)。
-    license: parent.license,
     // 子の最初の版の指紋。版がこれから動かない間は一覧に載せない (#450 / ADR 0084)。
     // 比べる相手は親の今の版ではなく、配信する子の版そのもの (`respond` が同じ
     // `content.files` を `publishRevision` へ渡す)。
@@ -364,7 +273,6 @@ export const POST: APIRoute = async ({ params, request, url }) => {
         // 公開・secret に引きずられない。
         // 限定公開の親から公開の作品ができる (意図しない昇格) こともない。
         visibility: parent.visibility,
-        license: decided.license,
       },
       content.id,
       content.isPublic,

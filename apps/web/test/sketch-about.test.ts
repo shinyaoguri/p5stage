@@ -22,7 +22,6 @@ const BASE: SketchAbout = {
   ownerLogin: "alice",
   updatedAt: Date.UTC(2026, 11, 10, 3, 4),
   visibility: "public",
-  license: "CC-BY-SA-4.0",
   aiInvolvement: "assisted",
   parent: null,
 };
@@ -74,19 +73,17 @@ describe("sketchFacts", () => {
     expect(visibilityLabel("unlisted")).toBe("限定公開");
   });
 
-  it("ライセンスは略称で外へリンクし、正式名を説明に置く", () => {
-    expect(byKey(BASE).get("license")).toMatchObject({
-      text: "CC BY-SA 4.0",
-      external: true,
-      href: expect.stringContaining("creativecommons.org"),
-      title: expect.stringContaining("Attribution-ShareAlike"),
-    });
-  });
-
-  it("未指定のライセンスはリンクを出さず控えめにする", () => {
-    const license = byKey({ ...BASE, license: null }).get("license");
-    expect(license).toMatchObject({ text: "未指定", muted: true });
-    expect(license?.href).toBeUndefined();
+  it("ライセンスはどの作品でも CC BY 4.0 で、略称で外へリンクし正式名を説明に置く", () => {
+    for (const about of [BASE, { ...BASE, visibility: "unlisted" as const }]) {
+      const license = byKey(about).get("license");
+      expect(license).toMatchObject({
+        text: "CC BY 4.0",
+        external: true,
+        href: "https://creativecommons.org/licenses/by/4.0/",
+        title: expect.stringContaining("Creative Commons Attribution 4.0"),
+      });
+      expect(license?.muted).toBeUndefined();
+    }
   });
 
   it("AI の関与は作者の申告だと説明で断る。未申告は控えめにする", () => {

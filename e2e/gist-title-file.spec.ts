@@ -61,7 +61,7 @@ test.describe("Gist のタイトルファイル", () => {
     const id = await saveNewSketch(page, "E2E 見出し", "unlisted");
 
     const names = await gistFileNames(page, id);
-    // LICENSE (既定の CC BY-SA) より前に並ぶ。
+    // LICENSE (CC BY 4.0) より前に並ぶ。
     expect(names[0]).toBe("!E2E 見出し.md");
     expect(names).toContain("LICENSE");
 

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { LICENSES } from "../src/lib/sketches/license";
 import {
   HIDDEN_SETTING_KEYS,
   SETTING_DEFS,
@@ -180,42 +179,12 @@ describe("sanitizeSettings", () => {
     ).toBe("unlisted");
   });
 
-  /**
-   * ライセンスも**作品の作られ方**を決める (#289 / ADR 0044 の決定 2)。外へ出ていく
-   * Gist の `LICENSE` になるので、壊れた値は既定 (CC BY-SA 4.0) へ倒し、未指定には
-   * しない (新しい作品に未指定を選ばせない — 決定 5)。
-   */
-  it("ライセンスは保存された値を活かし、知らない値・未指定は既定へ倒す", () => {
-    expect(DEFAULT_SETTINGS.defaultLicense).toBe("CC-BY-SA-4.0");
-    expect(sanitizeSettings({ defaultLicense: "MIT" }).defaultLicense).toBe(
-      "MIT"
+  it("ライセンスは設定に無い (すべての作品が CC BY 4.0 — ADR 0098)", () => {
+    expect(SETTING_DEFS).not.toHaveProperty("defaultLicense");
+    // 前に保存した設定に残っていても読み捨てる。
+    expect(sanitizeSettings({ defaultLicense: "MIT" })).not.toHaveProperty(
+      "defaultLicense"
     );
-    for (const value of ["GPL-3.0", "cc-by-sa-4.0", null, ""]) {
-      expect(sanitizeSettings({ defaultLicense: value }).defaultLicense).toBe(
-        "CC-BY-SA-4.0"
-      );
-    }
-  });
-
-  it("選べるライセンスは 5 つで、どれも表示名を持つ", () => {
-    const options = SETTING_DEFS.defaultLicense.options;
-    expect(options.map((option) => option.value).sort()).toEqual(
-      [...LICENSES].sort()
-    );
-    for (const option of options) expect(option.label).not.toBe("");
-  });
-
-  it("ライセンスは BY-SA・BY・CC0 を前に出し、NC-SA と MIT を「その他」にまとめる (#395)", () => {
-    const options = SETTING_DEFS.defaultLicense.options;
-    expect(
-      options.map((option) => [option.value, option.group ?? null])
-    ).toEqual([
-      ["CC-BY-SA-4.0", null],
-      ["CC-BY-4.0", null],
-      ["CC0-1.0", null],
-      ["CC-BY-NC-SA-4.0", "その他"],
-      ["MIT", "その他"],
-    ]);
   });
 
   it("知らないキーは持ち込まない", () => {

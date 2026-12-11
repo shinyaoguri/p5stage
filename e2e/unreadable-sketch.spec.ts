@@ -37,8 +37,9 @@ async function expectNewSketch(page: Page): Promise<void> {
   await expect(drawer.locator("#sketch-info-note")).toHaveText(
     /まだ保存されていません/
   );
-  await expect(drawer.locator("#license-hint")).toHaveText(
-    /保存すると設定の既定/
+  // 保存前でも、作品のライセンス (どれも CC BY 4.0) を言う。
+  await expect(drawer.locator("dd[data-fact='license'] a")).toHaveText(
+    "CC BY 4.0"
   );
   await expect(drawer.locator("#sketch-delete-button")).toBeHidden();
   await expect(drawer.locator("#sketch-visibility-change")).toHaveCount(0);

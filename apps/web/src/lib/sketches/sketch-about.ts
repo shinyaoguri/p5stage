@@ -18,10 +18,10 @@ import {
 import { sketchPath, userPath } from "./content";
 import type { ListingHold } from "./fingerprint";
 import {
-  licenseName,
-  licenseShortName,
-  licenseUrl,
-  type License,
+  LICENSE_NAME,
+  LICENSE_PLAIN,
+  LICENSE_SHORT_NAME,
+  LICENSE_URL,
 } from "./license";
 import type { Visibility } from "./sketch";
 import { formatDateTime, SERVER_TIME_ZONE } from "../time/date-time";
@@ -93,8 +93,6 @@ export interface SketchAbout {
   /** エポックミリ秒。 */
   readonly updatedAt: number;
   readonly visibility: Visibility;
-  /** null は未指定 (この仕組みより前の作品など — ADR 0044)。 */
-  readonly license: License | null;
   /** null は未申告 (ADR 0071)。 */
   readonly aiInvolvement: AiInvolvement | null;
   /** 派生でない作品は null。 */
@@ -138,27 +136,18 @@ export function visibilityDescription(visibility: Visibility): string {
     : UNLISTED_NOTE;
 }
 
-/** ライセンスの行の文字と説明。 */
-function licenseFact(license: License | null): SketchFact {
-  if (license === null) {
-    return {
-      key: "license",
-      label: "ライセンス",
-      text: "未指定",
-      title:
-        "作者がまだライセンスを選んでいません (p5stage の外で再利用してよい条件が決まっていません)",
-      muted: true,
-    };
-  }
-  return {
-    key: "license",
-    label: "ライセンス",
-    text: licenseShortName(license),
-    href: licenseUrl(license),
-    external: true,
-    title: licenseName(license),
-  };
-}
+/**
+ * ライセンスの行。すべての作品が CC BY 4.0 なので、作品ごとの値を読まない (ADR 0098)。
+ * 行そのものは残す — 外でどう使ってよいかを、作品を見た人がその場で辿れるように。
+ */
+const LICENSE_FACT: SketchFact = {
+  key: "license",
+  label: "ライセンス",
+  text: LICENSE_SHORT_NAME,
+  href: LICENSE_URL,
+  external: true,
+  title: `${LICENSE_NAME} — ${LICENSE_PLAIN}`,
+};
 
 /** AI の関与の行。作者の自己申告で p5stage は確かめないので、説明で必ずそう断る。 */
 function aiInvolvementFact(value: AiInvolvement | null): SketchFact {
@@ -244,7 +233,7 @@ export function sketchFacts(about: SketchAbout): SketchFact[] {
       text: visibilityLabel(about.visibility),
       title: visibilityDescription(about.visibility),
     },
-    licenseFact(about.license),
+    LICENSE_FACT,
     aiInvolvementFact(about.aiInvolvement),
   ];
   if (about.parent !== null) facts.push(parentFact(about.parent));

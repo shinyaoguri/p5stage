@@ -17,7 +17,6 @@
 import "../../styles/sketch-actions.css";
 
 import { editorPath } from "../../lib/sketches/content";
-import { isLicense, type License } from "../../lib/sketches/license";
 import {
   deleteConfirm,
   deleteSketch,
@@ -79,11 +78,6 @@ export class SketchActions {
   readonly #isPublic: boolean;
   /** Gist が消えて凍結した作品 (ADR 0026)。続きは作れない。 */
   readonly #frozen: boolean;
-  /**
-   * 作品の今のライセンス (#289)。派生のダイアログの選択肢を決める。未指定・読めなければ
-   * null。HTML (`data-license`) は誰に対しても同じ値で、共有キャッシュに載ってよい。
-   */
-  readonly #license: License | null;
   #forkDialog: ForkDialog | null = null;
   #reportDialog: ReportDialog | null = null;
 
@@ -95,8 +89,6 @@ export class SketchActions {
     this.#sketchId = root.dataset.sketchId ?? "";
     this.#isPublic = root.dataset.visibility === "public";
     this.#frozen = root.dataset.frozen === "1";
-    const license = root.dataset.license;
-    this.#license = isLicense(license) ? license : null;
 
     const ownerId = Number(root.dataset.ownerId);
     this.#ownerId = Number.isSafeInteger(ownerId) ? ownerId : null;
@@ -203,7 +195,6 @@ export class SketchActions {
       sketchId: this.#sketchId,
       own,
       isPublic: this.#isPublic,
-      license: this.#license,
     });
     this.#forkDialog.open();
   }

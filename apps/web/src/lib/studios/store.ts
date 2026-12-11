@@ -19,7 +19,6 @@ import {
   type SketchWithOwnerRow,
   toSketchWithOwner,
 } from "../sketches/store";
-import { isLicense, type License } from "../sketches/license";
 import type { RevisionEntry } from "../sketches/revision-log";
 import type { SketchWithOwner } from "../sketches/sketch";
 import {
@@ -62,7 +61,6 @@ interface StudioRow {
   readonly archived_at: number | null;
   readonly visibility: string;
   readonly join_policy: string;
-  readonly default_license: string | null;
   readonly name_hint: string | null;
   readonly gist_clone: number;
   readonly created_at: number;
@@ -111,7 +109,7 @@ interface EntryRow extends SketchWithOwnerRow {
 
 /** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
 const STUDIO_COLUMNS =
-  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.default_license, st.name_hint, st.gist_clone, st.created_at, st.updated_at";
+  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.name_hint, st.gist_clone, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
   "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, results_published_at, created_at, updated_at";
@@ -160,7 +158,6 @@ function toStudio(row: StudioRow): Studio {
     visibility: row.visibility as StudioVisibility,
     joinPolicy: row.join_policy as JoinPolicy,
     // CHECK が 5 つに縛っているが、型を合わせるついでに識別子でないものは null に倒す。
-    defaultLicense: isLicense(row.default_license) ? row.default_license : null,
     nameHint: row.name_hint,
     gistClone: row.gist_clone === 1,
     createdAt: row.created_at,
@@ -244,7 +241,6 @@ export async function createStudio(
       // 作るときは既定 (所属者だけ・招待 URL だけ)。範囲はスタジオページで広げる。
       visibility: "members",
       joinPolicy: "invite",
-      defaultLicense: null,
       nameHint: null,
       // Gist のまとめての取得は既定でオフ (#446)。主催が設定ページで許す。
       gistClone: false,
@@ -299,8 +295,8 @@ export async function duplicateStudio(
       .prepare(
         `INSERT INTO studios
            (id, owner_id, title, description, invite_token, archived_at,
-            visibility, join_policy, default_license, name_hint, created_at, updated_at)
-         SELECT ?, ?, ?, ?, ?, NULL, visibility, join_policy, default_license, name_hint, ?, ?
+            visibility, join_policy, name_hint, created_at, updated_at)
+         SELECT ?, ?, ?, ?, ?, NULL, visibility, join_policy, name_hint, ?, ?
            FROM studios WHERE id = ? AND ${IS_HOST}`
       )
       .bind(
@@ -605,28 +601,6 @@ export async function updateStudioAccess(
 }
 
 /**
- * 既定のライセンスを変える (ADR 0044 の決定 6)。null は勧めない。主催でなければ何も
- * 起きず false。出された作品のライセンスには触らない (勧めるだけ)。
- */
-export async function updateStudioDefaultLicense(
-  db: D1Database,
-  studioId: string,
-  hostId: number,
-  license: License | null,
-  now: number
-): Promise<boolean> {
-  const result = await db
-    .prepare(
-      `UPDATE studios SET default_license = ?, updated_at = ?
-        WHERE id = ? AND ${IS_HOST}`
-    )
-    .bind(license, now, studioId, studioId, hostId)
-    .run();
-
-  return result.meta.changes > 0;
-}
-
-/**
  * 主催がメンバーの作品の Gist をまとめて取得できるか (#446 / ADR 0087) を切り替える。
  * 主催 (共同主催を含む) でなければ何も起きず false。
  *
@@ -770,7 +744,7 @@ export async function listSubmitTargets(
   const { results } = await db
     .prepare(
       `SELECT st.id AS studio_id, st.title AS studio_title,
-              st.visibility AS studio_visibility, st.default_license AS studio_license,
+              st.visibility AS studio_visibility,
               st.gist_clone AS studio_gist_clone,
               m.role, m.joined_at,
               c.id AS collection_id, c.title AS collection_title, c.position,
@@ -794,7 +768,6 @@ export async function listSubmitTargets(
       studio_id: string;
       studio_title: string;
       studio_visibility: string;
-      studio_license: string | null;
       studio_gist_clone: number;
       role: string;
       joined_at: number;
@@ -818,7 +791,6 @@ export async function listSubmitTargets(
     studioId: row.studio_id,
     studioTitle: row.studio_title,
     studioVisibility: row.studio_visibility as StudioVisibility,
-    studioLicense: isLicense(row.studio_license) ? row.studio_license : null,
     studioGistClone: row.studio_gist_clone === 1,
     role: row.role as StudioRole,
     joinedAt: row.joined_at,

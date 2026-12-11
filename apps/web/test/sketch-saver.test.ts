@@ -97,19 +97,16 @@ describe("初回の保存", () => {
     await saver.saveNow({
       title: "波紋",
       visibility: "public",
-      license: "MIT",
     });
 
     expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
       "POST /api/sketches",
       "PUT /api/sketches/SKETCH0000000000/files",
     ]);
-    // ライセンスも本文に乗る (#289)。サーバは省かれると既定の CC BY-SA 4.0 を
-    // 入れるので、設定で選んだ値が届いていることをここで押さえる。
+    // ライセンスは送らない (すべての作品が CC BY 4.0 — ADR 0098)。
     expect(calls[0]?.body).toEqual({
       title: "波紋",
       visibility: "public",
-      license: "MIT",
     });
     expect(calls[1]?.body).toEqual({ files: FILES });
     // URL に載せ直せるよう、できた ID を知らせる。
@@ -118,40 +115,12 @@ describe("初回の保存", () => {
     expect(saver.state.gist).toEqual(GIST);
   });
 
-  it("できた作品のライセンスは、送った値ではなくサーバの応答で知らせる (#289)", async () => {
-    // 設定の既定 (送った値) と、サーバが入れた値は食い違うことがある (既定を読む前に
-    // 保存した・サーバ側の決まりで変わった)。知らせ・作品の情報は応答の値を見せる。
-    const respond = (license: unknown) => () =>
-      Response.json(
-        { sketch: { id: "SKETCH0000000000", license } },
-        { status: 201 }
-      );
-    const seen: unknown[] = [];
-    for (const license of ["CC0-1.0", null, "GPL-3.0"]) {
-      stubApi({ create: respond(license) });
-      const saver = new SketchSaver({
-        getFiles: () => FILES,
-        onState: () => {},
-        onCreated: (_id, created) => seen.push(created.license),
-        sketchId: null,
-      });
-      await saver.saveNow({
-        title: "波紋",
-        visibility: "public",
-        license: "MIT",
-      });
-    }
-
-    // 知らない値は未指定として読む (選べる値として扱わない)。
-    expect(seen).toEqual(["CC0-1.0", null, null]);
-  });
-
   it("できた作品の公開範囲も、サーバの応答で知らせる (#302)", async () => {
     // 保存を押してから作成の応答が返るまでに設定の公開範囲を変えられても、知らせは
     // 作られた値を言う。応答から読めなければ送った値に倒す。
     const respond = (visibility: unknown) => () =>
       Response.json(
-        { sketch: { id: "SKETCH0000000000", license: "MIT", visibility } },
+        { sketch: { id: "SKETCH0000000000", visibility } },
         { status: 201 }
       );
     const seen: unknown[] = [];
@@ -166,7 +135,6 @@ describe("初回の保存", () => {
       await saver.saveNow({
         title: "波紋",
         visibility: "public",
-        license: "MIT",
       });
     }
 
@@ -544,7 +512,6 @@ describe("Gist が消えて凍結したとき (ADR 0026)", () => {
     await saver.saveNow({
       title: "波紋 (続き)",
       visibility: "public",
-      license: "CC-BY-SA-4.0",
     });
 
     // 凍結した作品には触れず、器から作り直す。
@@ -589,7 +556,6 @@ describe("利用規約への同意が要ると断られたとき (#290)", () => 
     await saver.saveNow({
       title: "波紋",
       visibility: "public",
-      license: "MIT",
     });
 
     expect(asked).toEqual(["2027-01-15"]);

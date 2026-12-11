@@ -64,7 +64,6 @@ const INPUT = {
   title: "t",
   description: "",
   visibility: "public",
-  license: "CC-BY-SA-4.0",
 } as const;
 
 beforeEach(async () => {
@@ -109,7 +108,6 @@ beforeEach(async () => {
     {
       sketchId: PARENT,
       revision: "rev-parent",
-      license: "CC-BY-SA-4.0",
       digest: FORK_POINT.fingerprint,
     },
     FORKED

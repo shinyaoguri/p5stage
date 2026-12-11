@@ -1,7 +1,7 @@
 /**
  * 手元の開発サーバに置くサンプル作品の定義 (`npm run seed:samples`)。
  *
- * 実装済みの機能 (派生と系譜・ライセンスの継承・タグ・履歴・いいね・閲覧数・
+ * 実装済みの機能 (派生と系譜・タグ・履歴・いいね・閲覧数・
  * 限定公開・凍結・クラス) を画面で確かめられるよう、**どの作品がどの機能の材料か**を
  * ここで決める。作品のコードは `sketches/` に置き、版ごとに 1 ファイルにする。
  *
@@ -10,10 +10,6 @@
  * docs/development.md の「サンプル作品」/ ADR 0053)。サンプルは架空の作者の持ち物なので、
  * サンプルそのものへの保存はどちらでもできない。
  */
-
-/** ライセンス (`apps/web/src/lib/sketches/license.ts` の `LICENSES` と同じ値)。 */
-export type SampleLicense =
-  "CC-BY-SA-4.0" | "CC-BY-4.0" | "CC-BY-NC-SA-4.0" | "CC0-1.0" | "MIT";
 
 export interface SampleUser {
   /** GitHub の数値 ID の代わり。E2E の種 (424242 など) と重ならない帯にする。 */
@@ -38,7 +34,6 @@ export interface SampleSketch {
   readonly title: string;
   readonly description: string;
   readonly visibility: "public" | "unlisted";
-  readonly license: SampleLicense | null;
   readonly tags: readonly string[];
   /** 古い順。最後が今の版。 */
   readonly versions: readonly SampleVersion[];
@@ -60,7 +55,7 @@ export const SAMPLE_USERS: readonly SampleUser[] = [
 ];
 
 export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
-  // ── 派生の系譜: 親 → 子 → 孫、限定公開の派生。親が CC BY-SA なので子孫は SA に縛られる
+  // ── 派生の系譜: 親 → 子 → 孫、限定公開の派生
   {
     id: "SampleBounce0001",
     number: 1,
@@ -69,7 +64,6 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     description:
       "壁で跳ね返る玉。1 版目は玉 1 つ、2 版目で 20 個、3 版目で色と残像を足した。履歴から昔の版を開ける。",
     visibility: "public",
-    license: "CC-BY-SA-4.0",
     tags: ["physics", "beginner", "animation"],
     versions: [
       { file: "bouncing-ball.v1.js", daysAgo: 75 },
@@ -88,10 +82,8 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     number: 2,
     owner: "p5stage-sample-ken",
     title: "跳ねる玉 (重力つき)",
-    description:
-      "「跳ねる玉」の 2 版目から派生。重力と床での減衰を足した。親が CC BY-SA なのでライセンスも継承。",
+    description: "「跳ねる玉」の 2 版目から派生。重力と床での減衰を足した。",
     visibility: "public",
-    license: "CC-BY-SA-4.0",
     tags: ["physics", "gravity"],
     versions: [{ file: "gravity-balls.js", daysAgo: 40 }],
     forkedFrom: { id: "SampleBounce0001", version: 2 },
@@ -106,7 +98,6 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     description:
       "Drag and throw. 重力つきの跳ねる玉をマウスでつかんで投げられるようにした (派生の派生)。",
     visibility: "public",
-    license: "CC-BY-SA-4.0",
     tags: ["physics", "interactive"],
     versions: [{ file: "throw-balls.js", daysAgo: 9 }],
     forkedFrom: { id: "SampleGravity001", version: 1 },
@@ -121,7 +112,6 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     description:
       "限定公開の派生。一覧・検索・親の派生の棚には出ず、URL を知っている人だけが開ける。",
     visibility: "unlisted",
-    license: "CC-BY-SA-4.0",
     tags: ["physics"],
     versions: [{ file: "bouncing-squares.js", daysAgo: 20 }],
     forkedFrom: { id: "SampleBounce0001", version: 3 },
@@ -129,7 +119,7 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     views: 12,
   },
 
-  // ── 縛りの無い親 (CC BY) からの派生は、子が別のライセンスを選べる
+  // ── 別の作者の作品からの派生
   {
     id: "SamplePolygons01",
     number: 5,
@@ -137,7 +127,6 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     title: "回る多角形",
     description: "角の数が違う多角形を同心で互い違いに回す。",
     visibility: "public",
-    license: "CC-BY-4.0",
     tags: ["geometry", "animation"],
     versions: [{ file: "rotating-polygons.js", daysAgo: 30 }],
     likedBy: ["p5stage-sample-ken", "p5stage-sample-sora"],
@@ -148,10 +137,8 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     number: 6,
     owner: "p5stage-sample-hana",
     title: "多角形の花",
-    description:
-      "「回る多角形」のアレンジ。親が CC BY なので、派生では MIT を選んだ。",
+    description: "「回る多角形」のアレンジ。",
     visibility: "public",
-    license: "MIT",
     tags: ["geometry", "generative"],
     versions: [{ file: "polygon-bloom.js", daysAgo: 3 }],
     forkedFrom: { id: "SamplePolygons01", version: 1 },
@@ -168,7 +155,6 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     description:
       "Perlin ノイズの向きに沿って点を流す。2 版目で時間変化と色を足した。",
     visibility: "public",
-    license: "CC0-1.0",
     tags: ["generative", "noise"],
     versions: [
       { file: "flow-field.v1.js", daysAgo: 50 },
@@ -188,7 +174,6 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     title: "ノイズの山並み",
     description: "ノイズで作った稜線を奥から手前へ重ねる。",
     visibility: "public",
-    license: "MIT",
     tags: ["noise", "landscape"],
     versions: [{ file: "noise-mountains.js", daysAgo: 25 }],
     likedBy: ["p5stage-sample-hana"],
@@ -202,7 +187,6 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     description:
       "中心からの距離で円の大きさを揺らす。2 版目で波の中心がマウスに付いて来る。",
     visibility: "public",
-    license: "CC-BY-NC-SA-4.0",
     tags: ["geometry", "generative", "interactive"],
     versions: [
       { file: "grid-wave.v1.js", daysAgo: 45 },
@@ -218,14 +202,13 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     title: "10 PRINT",
     description: "斜線を左右どちらかに傾けて敷き詰めるだけの迷路模様。",
     visibility: "public",
-    license: "CC0-1.0",
     tags: ["generative", "tiles", "beginner"],
     versions: [{ file: "ten-print.js", daysAgo: 100 }],
     likedBy: [],
     views: 70,
   },
 
-  // ── 操作できるもの・時計 (ライセンス未指定の作品も 1 つ置く)
+  // ── 操作できるもの・時計
   {
     id: "SampleMouseTrl01",
     number: 11,
@@ -233,7 +216,6 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     title: "マウスの軌跡",
     description: "動かした跡が少しずつ消えていく。",
     visibility: "public",
-    license: "CC-BY-NC-SA-4.0",
     tags: ["interactive"],
     versions: [{ file: "mouse-trail.js", daysAgo: 15 }],
     likedBy: ["p5stage-sample-mio"],
@@ -246,7 +228,6 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     title: "Fireworks",
     description: "クリックした場所で花火が弾ける。放っておいても勝手に上がる。",
     visibility: "public",
-    license: "CC-BY-4.0",
     tags: ["particles", "interactive"],
     versions: [{ file: "fireworks.js", daysAgo: 0 }],
     likedBy: ["p5stage-sample-hana", "p5stage-sample-ken"],
@@ -258,9 +239,8 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     owner: "p5stage-sample-sora",
     title: "アナログ時計",
     description:
-      "hour() / minute() / second() で針を回す。スタジオの主催のピックとして置いてある。ライセンスは未指定。",
+      "hour() / minute() / second() で針を回す。スタジオの主催のピックとして置いてある。",
     visibility: "public",
-    license: null,
     tags: ["clock", "beginner"],
     versions: [{ file: "analog-clock.js", daysAgo: 35 }],
     likedBy: ["p5stage-sample-hana", "p5stage-sample-mio"],
@@ -275,7 +255,6 @@ export const SAMPLE_SKETCHES: readonly SampleSketch[] = [
     title: "消えた Gist の作品",
     description: "元の Gist が GitHub 側で消された (凍結した) 作品の見本。",
     visibility: "public",
-    license: "MIT",
     tags: ["beginner"],
     versions: [{ file: "lost-gist.js", daysAgo: 80 }],
     likedBy: [],

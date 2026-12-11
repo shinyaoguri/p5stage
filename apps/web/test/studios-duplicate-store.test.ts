@@ -97,12 +97,12 @@ beforeEach(() => {
        (${MEMBER}, 'member', NULL, 0, 0),
        (${OUTSIDER}, 'outsider', NULL, 0, 0)`
   );
-  // 元のスタジオは外に開いていて、既定のライセンスがあり、受付を閉じてある。
+  // 元のスタジオは外に開いていて、受付を閉じてある。
   sqlite.exec(
     `INSERT INTO studios (id, owner_id, title, description, invite_token, archived_at,
-                          visibility, join_policy, default_license, created_at, updated_at)
+                          visibility, join_policy, created_at, updated_at)
      VALUES ('${SOURCE}', ${HOST}, '前期の入門', '2027 前期', 'old-token', ${CREATED + 20 * WEEK_MS},
-             'unlisted', 'open', 'CC-BY-4.0', ${CREATED}, ${CREATED})`
+             'unlisted', 'open', ${CREATED}, ${CREATED})`
   );
   sqlite.exec(
     `INSERT INTO studio_members (studio_id, user_id, role, joined_at) VALUES
@@ -161,7 +161,7 @@ describe("duplicateStudio", () => {
     expect(
       rows(
         `SELECT owner_id, title, description, archived_at, visibility, join_policy,
-                default_license, created_at
+                created_at
            FROM studios WHERE id = ?`,
         id
       )
@@ -173,14 +173,12 @@ describe("duplicateStudio", () => {
         archived_at: null,
         visibility: "unlisted",
         join_policy: "open",
-        default_license: "CC-BY-4.0",
         created_at: NOW,
       },
     ]);
     expect(created?.studio).toMatchObject({
       visibility: "unlisted",
       joinPolicy: "open",
-      defaultLicense: "CC-BY-4.0",
       archivedAt: null,
     });
 

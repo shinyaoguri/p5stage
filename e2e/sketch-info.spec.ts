@@ -206,7 +206,6 @@ test.describe("エディタの「作品について」ドロワー (ADR 0083)", 
       )
       .toBe(false);
     for (const selector of [
-      "#license-select",
       "#ai-involvement-select",
       "#sketch-visibility-change",
     ]) {

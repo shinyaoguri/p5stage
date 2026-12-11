@@ -10,8 +10,6 @@ import type { SketchFiles } from "@p5stage/shared";
 import { readFailureResponse } from "../legal/terms-required";
 import type { ModerationHold } from "../../lib/moderation/report";
 import type { ListingHold } from "../../lib/sketches/fingerprint";
-import type { License } from "../../lib/sketches/license";
-import { readLicense, readLicenseOptions } from "./license-change";
 import type { SavedGist } from "./sketch-saver";
 import {
   readListingHold,
@@ -35,16 +33,9 @@ export interface AdoptedSketch {
   /** 取り込んだ作品の公開範囲 (Gist の公開・secret に従う — ADR 0012 の 4)。 */
   readonly publicity: Publicity | null;
   /**
-   * 取り込んだ作品のライセンス (#289)。Gist に作者自身のライセンスがあれば未指定 (null)
-   * で取り込まれる (上書きしないため — ADR 0044 の実装時の注記)。
+   * Gist に作者自身のライセンスのファイルがあるか (ADR 0098)。作品は CC BY 4.0 で取り込まれ、
+   * 次の保存で `LICENSE` が書き直されるので、エディタはそのことを知らせる。
    */
-  readonly license: License | null;
-  /**
-   * 後から変えられる先。新しく取り込んだ作品は 5 つ全部だが、既に取り込んだ Gist を
-   * 渡すとその作品が返り、派生なら縛られている。応答から読めなければ空 (変えさせない)。
-   */
-  readonly licenseOptions: readonly License[];
-  /** 未指定で、Gist に作者自身のライセンスのファイルがあるか。 */
   readonly authorLicenseFile: boolean;
   /** 一覧に載せない理由 (#551 / ADR 0084)。載せてよい・読めなければ null。 */
   readonly listingHold: ListingHold | null;
@@ -82,10 +73,8 @@ interface AdoptResponse {
     readonly title?: string;
     readonly visibility?: unknown;
     readonly gistPublic?: unknown;
-    readonly license?: unknown;
-    readonly licenseOptions?: unknown;
-    readonly authorLicenseFile?: unknown;
   };
+  readonly authorLicenseFile?: unknown;
   readonly gist?: SavedGist;
   readonly files?: SketchFiles;
 }
@@ -133,9 +122,7 @@ export async function adoptGist(ref: string): Promise<AdoptedSketch> {
     files: body.files,
     title: typeof title === "string" && title !== "" ? title : null,
     publicity: readPublicity(body.sketch),
-    license: readLicense(body.sketch),
-    licenseOptions: readLicenseOptions(body.sketch?.licenseOptions) ?? [],
-    authorLicenseFile: body.sketch?.authorLicenseFile === true,
+    authorLicenseFile: body.authorLicenseFile === true,
     listingHold: readListingHold(body.sketch),
     moderationHold: readModerationHold(body.sketch),
   };

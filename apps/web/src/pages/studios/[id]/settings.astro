@@ -3,7 +3,7 @@
  * スタジオの設定 (#397)。**主催だけ**。
  *
  * スタジオ全体の管理 — 招待 URL (コピーと作り直し)・見える範囲と参加の仕方
- * (#283 / ADR 0043 の決定 6・7)・スタジオの情報と既定のライセンス (#291)・受付 (#272)・
+ * (#283 / ADR 0043 の決定 6・7)・スタジオの情報 (#291)・受付 (#272)・
  * 次の回のための複製 (#272)・メンバーを外す / 戻す (#364)・スタジオの削除 (#364、作成者だけ)・
  * メンバーの作品の Gist のまとめての取得 (#446 / ADR 0087) — を、作品を見るスタジオページから分けて置く。
  * スタジオページを誰が見てもほぼ同じ「作品を見る場所」にし、主催がメンバーからの
@@ -43,12 +43,6 @@ import {
   studioJoinPath,
   studioPath,
 } from "../../../lib/studios/paths";
-import {
-  LICENSES,
-  licenseOptionGroups,
-  licenseOptionLabel,
-  OTHER_LICENSES_LABEL,
-} from "../../../lib/sketches/license";
 import {
   countGistCloneEntries,
   listRemovedMembers,
@@ -140,9 +134,6 @@ const deletable = canDeleteStudio(viewer);
  * 経過を週に丸めたもの (`duplicateOffset`)。複製の欄で前もって示す。
  */
 const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
-
-/** 既定のライセンスの選択肢の並び (前に出す 3 つと「その他」— #395)。 */
-const licenseGroups = licenseOptionGroups(LICENSES);
 ---
 
 <SiteLayout
@@ -484,36 +475,6 @@ const licenseGroups = licenseOptionGroups(LICENSES);
         </label>
         <MarkdownHint />
         <label>
-          <span>既定のライセンス (任意)</span>
-          <select class="field" name="defaultLicense">
-            <option value="" selected={studio.defaultLicense === null}>
-              勧めない
-            </option>
-            {licenseGroups.primary.map((license) => (
-              <option
-                value={license}
-                selected={studio.defaultLicense === license}
-              >
-                {licenseOptionLabel(license)}
-              </option>
-            ))}
-            {/* 前に出さないものは「その他」にまとめる (#395 — ほかのライセンスの欄と同じ並び) */}
-            <optgroup label={OTHER_LICENSES_LABEL}>
-              {licenseGroups.other.map((license) => (
-                <option
-                  value={license}
-                  selected={studio.defaultLicense === license}
-                >
-                  {licenseOptionLabel(license)}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        </label>
-        <p class="note">
-          参加者が作品を出すときに、このライセンスを勧めます。作品のライセンスを決めるのは作者で、出す前にその場で変えるかどうかを選べます。
-        </p>
-        <label>
           <span>名前の入力例 (任意)</span>
           <input
             class="field"
@@ -622,7 +583,7 @@ const licenseGroups = licenseOptionGroups(LICENSES);
           コレクション ({page.collections.length}{" "}
           個。タイトル・説明・準備中・締切・受付の開始・締切で止めるか・1
           人が出せる作品の数・公開作品だけか)
-          と、見える範囲・参加の仕方・既定のライセンスを引き継いだ新しいスタジオを作ります。出された作品・メンバー・招待
+          と、見える範囲・参加の仕方を引き継いだ新しいスタジオを作ります。出された作品・メンバー・招待
           URL は引き継ぎません。新しいスタジオでは、あなたが作成者になります。
         </p>
         <p class="note" data-deadline-shift>

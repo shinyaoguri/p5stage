@@ -35,8 +35,6 @@ import {
   type AdoptionRejectionReason,
 } from "../../../lib/sketches/gist-adopt";
 import { parseGistRef } from "../../../lib/sketches/gist-ref";
-import { DEFAULT_LICENSE } from "../../../lib/sketches/license";
-import { withLicenseOptions } from "../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../lib/sketches/publish";
 import type { Sketch } from "../../../lib/sketches/sketch";
 import {
@@ -165,12 +163,6 @@ export const POST: APIRoute = async ({ request, url }) => {
         title: decision.title,
         description: "",
         visibility: decision.visibility,
-        // 元の Gist に作者自身のライセンスらしいファイルがあれば、ライセンスは未指定で
-        // 取り込む (#289 / ADR 0044)。既定の CC BY-SA を入れると、次の保存で p5stage が
-        // 書き出すコピーが作者の書いた `LICENSE` を上書きする (`LICENSE.md` などなら、
-        // 別のライセンスを書き足す)。未指定なら書かず消さないので、作者のファイルは
-        // そのまま残り、作者が p5stage で選び直したときに初めて `LICENSE` が置き換わる。
-        license: hasAuthorLicense(content) ? null : DEFAULT_LICENSE,
       },
       content.id,
       content.isPublic,
@@ -204,16 +196,16 @@ async function respond(
 
   return noStore(
     {
-      // 変えられる先も載せる (#289)。既に取り込んだ作品が返るときは派生のこともあり、
-      // 縛られた範囲をエディタが 5 つに広げて見せないようにする。
-      sketch: await withLicenseOptions(env.DB, {
+      sketch: {
         ...sketch,
         gistId: content.id,
         // 一覧に載せない理由は版と一緒に書かれた (#551)。作った時点の行の値は古い。
         listingHold: await getListingHold(env.DB, sketch.id),
-        // 未指定で、Gist に作者自身のライセンスがある (`GET .../files` と同じ判定)。
-        authorLicenseFile: sketch.license === null && hasAuthorLicense(content),
-      }),
+      },
+      // Gist に作者自身のライセンスらしいファイルがある (ADR 0098)。作品は CC BY 4.0 で
+      // 取り込み、次の保存で `LICENSE` を CC BY 4.0 の表記に書き直す (`LICENSE.md` などは
+      // 作品のファイルとして残る)。エディタはこれを見て、置き換わることを知らせる。
+      authorLicenseFile: hasAuthorLicense(content),
       gist: { id: content.id, url: content.url, revision: content.revision },
       // エディタはこの中身をそのまま開く。取り込み直後にもう一度読みに行くのは
       // GitHub の消費が二重になるだけ。

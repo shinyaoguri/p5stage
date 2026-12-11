@@ -15,10 +15,6 @@ import { describe, expect, it } from "vitest";
 import { isInviteToken, isStudioId } from "../../apps/web/src/lib/studios/id";
 import { isGistId } from "../../apps/web/src/lib/sketches/gist-ref";
 import { isSketchId } from "../../apps/web/src/lib/sketches/id";
-import {
-  allowedChildLicenses,
-  isLicense,
-} from "../../apps/web/src/lib/sketches/license";
 import { parseTags } from "../../apps/web/src/lib/sketches/tags";
 import {
   SAMPLE_STUDIO,
@@ -111,10 +107,9 @@ describe("サンプルの定義", () => {
     }
   });
 
-  it("派生は親より後に並び、親の版とライセンスの縛りを守る", () => {
+  it("派生は親より後に並び、親の版を指す", () => {
     const seen = new Map<string, (typeof SAMPLE_SKETCHES)[number]>();
     for (const sketch of SAMPLE_SKETCHES) {
-      if (sketch.license !== null) expect(isLicense(sketch.license)).toBe(true);
       if (sketch.forkedFrom !== undefined) {
         const parent = seen.get(sketch.forkedFrom.id);
         expect(parent, `${sketch.id} の親が先に無い`).toBeDefined();
@@ -122,9 +117,6 @@ describe("サンプルの定義", () => {
         expect(sketch.forkedFrom.version).toBeGreaterThanOrEqual(1);
         expect(sketch.forkedFrom.version).toBeLessThanOrEqual(
           parent.versions.length
-        );
-        expect(allowedChildLicenses(parent.license), sketch.id).toContain(
-          sketch.license
         );
       }
       seen.set(sketch.id, sketch);
@@ -141,7 +133,6 @@ describe("サンプルの定義", () => {
     expect(SAMPLE_SKETCHES.some((s) => s.visibility === "unlisted")).toBe(true);
     expect(SAMPLE_SKETCHES.some((s) => s.frozen === true)).toBe(true);
     expect(SAMPLE_SKETCHES.some((s) => s.versions.length >= 3)).toBe(true);
-    expect(SAMPLE_SKETCHES.some((s) => s.license === null)).toBe(true);
   });
 
   it("スタジオの ID・招待トークンが本物と同じ形で、出した作品は定義にある作品", () => {

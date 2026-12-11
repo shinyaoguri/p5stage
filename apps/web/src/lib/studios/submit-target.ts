@@ -9,7 +9,6 @@
  * `stale` として示し、「出し直す」で版を進める。
  */
 
-import type { License } from "../sketches/license";
 import type { Visibility } from "../sketches/sketch";
 import { formatDateTime } from "../time/date-time";
 
@@ -34,7 +33,6 @@ export interface SubmitTargetRow {
   readonly studioId: string;
   readonly studioTitle: string;
   readonly studioVisibility: StudioVisibility;
-  readonly studioLicense: License | null;
   /** 主催が Gist をまとめて取得できるスタジオか (#446)。出す欄で告知する。 */
   readonly studioGistClone: boolean;
   readonly role: StudioRole;
@@ -154,7 +152,6 @@ export interface SubmitTargetStudio {
   readonly id: string;
   readonly title: string;
   readonly visibility: StudioVisibility;
-  readonly defaultLicense: License | null;
   /**
    * 主催がメンバーの作品の Gist をまとめて取得できるスタジオか (#446 / ADR 0087)。
    * メンバーとして出すときに告知する。
@@ -198,7 +195,6 @@ export function groupSubmitTargets(
       id: head.studioId,
       title: head.studioTitle,
       visibility: head.studioVisibility,
-      defaultLicense: head.studioLicense,
       gistClone: head.studioGistClone,
       role: head.role,
       kind: submitKind(head.role),

@@ -37,6 +37,7 @@ import {
   login,
   loginAsSecondViewer,
   openAccountMenu,
+  openAdopt,
   openEditor,
   openSettings,
   openSketchDrawer,
@@ -389,36 +390,21 @@ const SHOTS = [
   {
     file: "fork-dialog-license.png",
     caption:
-      "派生のダイアログ — 他人の CC BY-SA の作品からは CC BY-SA に固定 (理由を添えて選ばせない #289)",
-  },
-  {
-    file: "sketch-info-license-locked.png",
-    caption:
-      "作品について (エディタ) — CC BY-SA の作品からの派生はライセンスが固定 (理由を添える #289)",
+      "派生のダイアログ — 派生も CC BY 4.0 になることを言うだけで、選ばせない (#630)",
   },
   {
     file: "sketch-license-badge.png",
     caption:
-      "作品ページのドロワー — ライセンス (ライト・本文へのリンク #289 / #466)",
+      "作品ページのドロワー — ライセンスは CC BY 4.0 (ライト・本文へのリンク #466 / #630)",
   },
   {
     file: "sketch-license-badge-dark.png",
     caption: "作品ページのドロワー — ライセンス (ダーク)",
   },
   {
-    file: "sketch-license-none.png",
+    file: "adopt-author-license.png",
     caption:
-      "作品ページのドロワー — ライセンス未指定 (この仕組みより前の作品。「未指定」とだけ書く)",
-  },
-  {
-    file: "license-prompt.png",
-    caption:
-      "エディタ — 未指定の自分の作品を開いたときの促し (押すと作品についてが開く #289)",
-  },
-  {
-    file: "sketch-info-author-license.png",
-    caption:
-      "作品について (エディタ) — Gist に作者自身のライセンスのファイルがある未指定の作品 (促さず、選ぶと置き換わることを言う #289)",
+      "エディタ — 作者自身の LICENSE を持つ Gist を取り込んだときの知らせ (次の保存で CC BY 4.0 の表記に置き換わる #630)",
   },
   {
     file: "sketch-menu.png",
@@ -434,11 +420,6 @@ const SHOTS = [
     file: "studio-outsider.png",
     caption:
       "スタジオページ (URL を知る人 — 未ログイン。限定公開のまま出された作品は出ず、メンバーは人数だけ。誰でも参加できるので「ログインして参加する」#283)",
-  },
-  {
-    file: "studio-license.png",
-    caption:
-      "スタジオページの出すダイアログ — 既定のライセンスと違う作品を出すときの知らせ (既定に変えるかは作者が選ぶ。変えずに出してもよい #291 / #397)",
   },
   {
     file: "studio-hosts.png",
@@ -532,8 +513,8 @@ const SHOTS = [
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
 const SEED_AUTHOR = "e2e-author";
 const SEED_SKETCH = "E2EPublicSketch0";
-/** 種の、他人の CC BY-SA 4.0 の公開作品 (#289)。 */
-const FOREIGN_SA_SKETCH = "E2EForeignSkt001";
+/** 種の、他人の公開作品 (#289)。 */
+const FOREIGN_SKETCH = "E2EForeignSkt001";
 
 /**
  * 動きが落ち着くのを待つ。
@@ -1779,48 +1760,6 @@ test.describe("画面の証跡 @shots", () => {
     }
   });
 
-  test("スタジオの既定のライセンス @shots", async ({ page }) => {
-    // 主催が既定を CC BY 4.0 にしたスタジオへ、CC BY-SA 4.0 の自分の作品を出そうとする (#291)。
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await openEditor(page);
-    await login(page);
-    const sketchId = await saveNewSketch(page, "波の習作", "public");
-    await page.goto("/studios");
-    const form = page.locator("#studio-create-form");
-    await form.getByLabel("タイトル").fill("週末ワークショップ");
-    await form.getByRole("button", { name: "作る" }).click();
-    await expect(page.locator("#studio-invite")).toBeVisible();
-
-    // 既定のライセンスは設定 (#397) で決める。
-    await page.locator("#studio-settings-link").click();
-    await expect(page).toHaveURL(/\/settings$/);
-    await expect(page.locator("main[data-forms-ready]")).toHaveCount(1);
-    const edit = page.locator("#studio-edit");
-    await edit.getByLabel("既定のライセンス (任意)").selectOption("CC-BY-4.0");
-    // 保存できると設定ページが自分で描き直す。その完了まで待ってから戻る (#464)。
-    const reloaded = page.waitForEvent("load");
-    await edit.getByRole("button", { name: "保存" }).click();
-    await reloaded;
-    await page.locator("#studio-back").click();
-    await expect(page.locator("#studio-license")).toContainText("CC BY 4.0");
-
-    const create = await openCollectionCreate(page);
-    await create.getByLabel("タイトル").fill("成果発表");
-    await create.getByRole("button", { name: "足す" }).click();
-    const target = page
-      .locator("[data-collection]")
-      .filter({ hasText: "成果発表" });
-    await expect(target).toBeVisible();
-
-    const dialog = await openEntryPanel(target);
-    await chooseSketch(dialog, sketchId);
-    await expect(dialog.locator("[data-license-advice]")).toContainText(
-      "変えずに出してもかまいません"
-    );
-    await settle(page);
-    await page.screenshot({ path: `${OUT}/studio-license.png` });
-  });
-
   test("閲覧数 @shots", async ({ page }) => {
     // 作者にだけ出る閲覧数 (#201)。0 では何も伝わらないので、偽の Analytics Engine に
     // 昨日の点を置いて日次の集計を起こしておく (集計するのは終わった日だけ)。
@@ -1858,8 +1797,6 @@ test.describe("画面の証跡 @shots", () => {
       .locator("#description-input")
       .fill("ゆらぐ格子の習作。\nクリックで色が変わります。");
     await page.locator("#tags-input").fill("generative, 格子");
-    // ライセンスも選び直した姿を撮る (選んだものの向きが欄の下に出る — #289)。
-    await page.locator("#license-select").selectOption("CC-BY-4.0");
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-info.png` });
   });
@@ -1869,25 +1806,15 @@ test.describe("画面の証跡 @shots", () => {
     await openEditor(page);
     await login(page);
 
-    // 他人の CC BY-SA の作品 (種) の派生のダイアログ。固定と理由を見る。
-    await page.goto(`/@${SEED_AUTHOR}/${FOREIGN_SA_SKETCH}`);
+    // 他人の作品 (種) の派生のダイアログ。CC BY 4.0 になることを言う。
+    await page.goto(`/@${SEED_AUTHOR}/${FOREIGN_SKETCH}`);
     await expect(
       page.locator(".sketch-actions[data-ready='true']")
     ).toBeAttached();
     await page.locator("#sketch-fork-button").click();
-    await expect(page.locator("#fork-license-select")).toBeDisabled();
+    await expect(page.locator("#fork-license-note")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/fork-dialog-license.png` });
-
-    // そのまま派生させ、できた作品の情報を開く。
-    await page.locator("#fork-confirm").click();
-    await page.waitForURL(/\/edit\?sketch=/);
-    await openSketchInfo(page);
-    await expect(page.locator("#license-select")).toBeDisabled();
-    await settle(page);
-    await page.screenshot({
-      path: `${OUT}/sketch-info-license-locked.png`,
-    });
   });
 
   test("作品ページのライセンス @shots", async ({ page }) => {
@@ -1896,7 +1823,7 @@ test.describe("画面の証跡 @shots", () => {
     const facts = page.locator("#sketch-info .sketch-facts");
 
     await page.emulateMedia({ colorScheme: "light" });
-    await page.goto(`/@${SEED_AUTHOR}/${FOREIGN_SA_SKETCH}`);
+    await page.goto(`/@${SEED_AUTHOR}/${FOREIGN_SKETCH}`);
     await openSketchDrawer(page);
     await expect(page.locator("#sketch-license")).toBeVisible();
     await settle(page);
@@ -1907,26 +1834,18 @@ test.describe("画面の証跡 @shots", () => {
     await facts.screenshot({
       path: `${OUT}/sketch-license-badge-dark.png`,
     });
-
-    await page.emulateMedia({ colorScheme: "light" });
-    await page.goto(`/@${SEED_AUTHOR}/${SEED_SKETCH}`);
-    await openSketchDrawer(page);
-    await expect(page.locator("#sketch-license")).toBeVisible();
-    await settle(page);
-    await facts.screenshot({ path: `${OUT}/sketch-license-none.png` });
   });
 
-  test("ライセンスの促し @shots", async ({ page }) => {
+  test("取り込みの LICENSE の知らせ @shots", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await login(page);
 
-    // 作者自身の LICENSE を持つ Gist を取り込むと、未指定の自分の作品になる。その
-    // LICENSE がある間は促さないので、GitHub 側で消した体にしてから開く。
+    // 作者自身の LICENSE を持つ自分の Gist。取り込むと、次の保存で置き換わると知らせる。
     const created = await page.request.post(`${FAKE_GITHUB_ORIGIN}/gists`, {
       headers: { Authorization: "Basic e2e" },
       data: {
-        description: "ライセンスを選ぶ前の作品",
+        description: "作者のライセンス付きの Gist",
         public: false,
         files: {
           "index.html": { content: "<!doctype html>\n" },
@@ -1936,29 +1855,15 @@ test.describe("画面の証跡 @shots", () => {
       },
     });
     const gistId = ((await created.json()) as { id: string }).id;
-    const adopted = await page.request.post("/api/sketches/adopt", {
-      headers: { Origin: WEB_ORIGIN },
-      data: { gist: gistId },
-    });
-    const { sketch } = (await adopted.json()) as { sketch: { id: string } };
-
-    // LICENSE がある間の作品の情報 (促さず、置き換わることだけを言う)。
-    await page.goto(`/edit?sketch=${sketch.id}`);
-    await openSketchInfo(page);
-    await expect(page.locator("#license-select")).toBeEnabled();
+    await openAdopt(page);
+    await page.locator("#adopt-ref").fill(gistId);
+    await page.locator("#adopt-confirm").click();
+    await page.waitForURL(/\/edit\?sketch=/);
+    await expect(
+      page.locator('#toast-container .toast[data-type="info"]')
+    ).toContainText("CC BY 4.0 の表記に置き換わります");
     await settle(page);
-    await page.screenshot({
-      path: `${OUT}/sketch-info-author-license.png`,
-    });
-
-    await page.request.patch(`${FAKE_GITHUB_ORIGIN}/gists/${gistId}`, {
-      headers: { Authorization: "Basic e2e" },
-      data: { files: { LICENSE: null } },
-    });
-    await page.goto(`/edit?sketch=${sketch.id}`);
-    await expect(page.locator("#license-prompt-action")).toBeVisible();
-    await settle(page);
-    await page.screenshot({ path: `${OUT}/license-prompt.png` });
+    await page.screenshot({ path: `${OUT}/adopt-author-license.png` });
   });
 
   test("エディタの上端 (狭い画面) @shots", async ({ page }) => {

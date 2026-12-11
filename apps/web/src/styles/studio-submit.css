@@ -70,27 +70,14 @@
   font-size: 0.8125rem;
 }
 
-.studio-submit-notes,
-.studio-submit-advice {
+.studio-submit-notes {
   display: grid;
   gap: 0.5rem;
   margin-top: 0.75rem;
 }
 
-.studio-submit-notes:empty,
-.studio-submit-advice[hidden] {
+.studio-submit-notes:empty {
   display: none;
-}
-
-.studio-submit-advice p {
-  margin: 0;
-  color: color-mix(in srgb, var(--fg) 75%, transparent);
-}
-
-.studio-submit-advice label {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
 }
 
 /* 主催だけの欄 (作品の URL・コードを隠す — スタジオのページのダイアログ)。 */
