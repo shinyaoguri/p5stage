@@ -286,6 +286,91 @@ describe("失敗の分け方", () => {
     });
   });
 
+  it("残数の残る 403 でも、retry-after があればレート制限 (二次制限 — #705)", async () => {
+    stubFetch(
+      new Response("", {
+        status: 403,
+        headers: { "x-ratelimit-remaining": "4821", "retry-after": "90" },
+      })
+    );
+
+    await expect(fetchGist(API, "t", "abc")).rejects.toMatchObject({
+      kind: "rate_limit",
+      retryAfterSeconds: 90,
+    });
+  });
+
+  it("ヘッダの手がかりが無い 403 は、本文の文言で二次制限と見分けて 1 分待つ", async () => {
+    stubFetch(
+      Response.json(
+        {
+          message:
+            "You have exceeded a secondary rate limit. Please wait a few minutes before you try again.",
+        },
+        { status: 403, headers: { "x-ratelimit-remaining": "4821" } }
+      )
+    );
+
+    const error: unknown = await fetchGist(API, "t", "abc").catch(
+      (reason: unknown) => reason
+    );
+    expect(error).toMatchObject({ kind: "rate_limit", retryAfterSeconds: 60 });
+    // GitHub の英語の文言をそのまま見せない。
+    expect((error as GistError).message).toContain("利用制限");
+  });
+
+  it("残数 0 なら、枠が戻る時刻 (x-ratelimit-reset) まで待つ", async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 0, 0, 0) });
+    try {
+      const reset = Date.UTC(2026, 11, 11, 0, 20, 0) / 1000;
+      stubFetch(
+        new Response("", {
+          status: 403,
+          headers: {
+            "x-ratelimit-remaining": "0",
+            "x-ratelimit-reset": String(reset),
+          },
+        })
+      );
+
+      await expect(fetchGist(API, "t", "abc")).rejects.toMatchObject({
+        kind: "rate_limit",
+        retryAfterSeconds: 20 * 60,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("枠が戻る時刻がもう過ぎていたら、0 秒や負の秒数にせず 1 分待つ", async () => {
+    stubFetch(
+      new Response("", {
+        status: 403,
+        headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1" },
+      })
+    );
+
+    await expect(fetchGist(API, "t", "abc")).rejects.toMatchObject({
+      kind: "rate_limit",
+      retryAfterSeconds: 60,
+    });
+  });
+
+  it("権限が無いだけの 403 はレート制限にしない", async () => {
+    stubFetch(
+      Response.json(
+        { message: "Resource not accessible by integration" },
+        { status: 403, headers: { "x-ratelimit-remaining": "4821" } }
+      )
+    );
+
+    await expect(fetchGist(API, "t", "abc")).rejects.toMatchObject({
+      kind: "api",
+      message: "Resource not accessible by integration",
+      retryAfterSeconds: null,
+    });
+  });
+
   it("422 は rejected (送った内容の問題)", async () => {
     stubFetch(Response.json({ message: "Validation Failed" }, { status: 422 }));
 

@@ -149,7 +149,8 @@ p5stage は**作品が書かれていく過程を、作品の一部として見�
 - 閲覧者トラフィックを GitHub (API / raw) に直接流さない。配信は自前キャッシュから。
   **閲覧経路では GitHub を 1 回も叩かない** (D1 のポインタ → R2 の不変オブジェクト)。
   GitHub の消費は閲覧数ではなく保存回数に比例する (ADR 0011)
-- 書き込みは各ユーザー自身のトークンで行い、レート制限を遵守 (mutative は 1 req/s 以上の間隔、content-generating 80 req/分)
+- 書き込みは各ユーザー自身のトークンで行い、レート制限を遵守 (mutative は 1 req/s 以上の間隔、content-generating 80 req/分)。
+  制限に当たったら、GitHub が示す時間が過ぎるまで保存を送らない (ADR 0010 の補足)
 - 未認証アクセス (60 req/h/IP・raw 直リンク) に依存しない。**公開情報の読み出しは
   OAuth App の client credentials (Basic 認証) で行う** — 匿名 60 req/h/IP に対し
   5,000 req/h/app で、Workers の共有出口 IP に左右されない

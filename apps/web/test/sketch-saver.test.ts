@@ -928,3 +928,258 @@ describe("断られた自動保存の送り直し (#664 / #665)", () => {
     expect(saver.hasUnsentChanges).toBe(true);
   });
 });
+
+describe("GitHub のレート制限で断られたとき (#705)", () => {
+  const ID = "SKETCH0000000000";
+  const RUN_A = { ...FILES, "sketch.js": "// A" };
+  const RUN_B = { ...FILES, "sketch.js": "// B" };
+  const TYPED = { ...FILES, "sketch.js": "// typed" };
+
+  const refusal = (retryAfter?: string) =>
+    Response.json(
+      { error: "github_rate_limit", message: "制限中" },
+      {
+        status: 429,
+        headers: retryAfter === undefined ? {} : { "Retry-After": retryAfter },
+      }
+    );
+
+  /** 中身を差し替えられる saver と、断るかどうかを切り替えられる API。 */
+  function setup(retryAfter?: string) {
+    const api = { refuse: true };
+    const calls = stubApi({
+      put: () =>
+        api.refuse ? refusal(retryAfter) : Response.json({ gist: GIST }),
+    });
+    let current: Record<string, string> = FILES;
+    const saver = new SketchSaver({
+      getFiles: () => current,
+      onState: () => {},
+      sketchId: ID,
+    });
+    const edit = (files: Record<string, string>) => {
+      current = files;
+      saver.markDirty();
+    };
+    const run = (files: Record<string, string>) => {
+      edit(files);
+      saver.scheduleSave(files);
+    };
+    return { api, calls, saver, edit, run };
+  }
+
+  it("明けるまでは実行しても送らず、明けたら最後の実行の中身を 1 回だけ送る", async () => {
+    const { api, calls, saver, edit, run } = setup("90");
+    saver.adopt(ID, GIST, FILES);
+    run(RUN_A);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(calls).toHaveLength(1);
+    expect(saver.state.status).toBe("error");
+    expect(saver.state.message).toContain("自動で保存します");
+
+    api.refuse = false;
+    for (const files of [RUN_A, RUN_B]) {
+      run(files);
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    // 最後の実行の後に打っただけの中身は送らない (#665)。
+    edit(TYPED);
+    await vi.advanceTimersByTimeAsync(69_000);
+    expect(calls).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.body).toMatchObject({ files: RUN_B });
+    expect(saver.state.status).toBe("saved");
+    expect(saver.hasUnsentChanges).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("待っている間に何もしなくても、断られた中身を明けたら送る", async () => {
+    const { api, calls, saver, run } = setup("90");
+    saver.adopt(ID, GIST, FILES);
+    run(RUN_A);
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    api.refuse = false;
+    // ページが隠れると予約は捨てられるが、待ちの明けの送信は残る。
+    saver.cancelScheduled();
+    await vi.advanceTimersByTimeAsync(90_000);
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.body).toMatchObject({ files: RUN_A });
+    expect(saver.state.status).toBe("saved");
+  });
+
+  it("明けるのと次の実行の待ちが重なっても、2 回送らない", async () => {
+    const { api, calls, saver, run } = setup("90");
+    saver.adopt(ID, GIST, FILES);
+    run(RUN_A);
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    api.refuse = false;
+    await vi.advanceTimersByTimeAsync(89_500);
+    run(RUN_B);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.body).toMatchObject({ files: RUN_B });
+  });
+
+  it("保存を押しても送らず、押した時点の中身を明けたら送る", async () => {
+    const { api, calls, saver, edit, run } = setup("90");
+    saver.adopt(ID, GIST, FILES);
+    run(RUN_A);
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    api.refuse = false;
+    edit(TYPED);
+    await saver.saveNow();
+    await saver.saveNow();
+    expect(calls).toHaveLength(1);
+    expect(saver.state.status).toBe("error");
+
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.body).toMatchObject({ files: TYPED });
+    expect(saver.hasUnsentChanges).toBe(false);
+  });
+
+  it("送っている間に押された保存も、断られたら明けてから送る", async () => {
+    const { api, calls, saver, edit, run } = setup("90");
+    saver.adopt(ID, GIST, FILES);
+    run(RUN_A);
+    vi.advanceTimersByTime(1_500);
+    edit(TYPED);
+    const pressed = saver.saveNow();
+    await pressed;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toHaveLength(1);
+
+    api.refuse = false;
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.body).toMatchObject({ files: TYPED });
+  });
+
+  it("Retry-After が無ければ 1 分待つ", async () => {
+    const { api, calls, saver, run } = setup();
+    saver.adopt(ID, GIST, FILES);
+    run(RUN_A);
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    api.refuse = false;
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("続けて断られたら待ちを倍に延ばし、通ったら元に戻す", async () => {
+    const { api, calls, saver, run } = setup("60");
+    saver.adopt(ID, GIST, FILES);
+    run(RUN_A);
+    await vi.advanceTimersByTimeAsync(1_500);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(2);
+    // 2 度目は 120 秒。
+    await vi.advanceTimersByTimeAsync(119_000);
+    expect(calls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toHaveLength(3);
+    // 3 度目は 240 秒。ここで通る。
+    api.refuse = false;
+    await vi.advanceTimersByTimeAsync(240_000);
+    expect(calls).toHaveLength(4);
+    expect(saver.state.status).toBe("saved");
+
+    api.refuse = true;
+    run(RUN_B);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(calls).toHaveLength(5);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(6);
+  });
+
+  it("延ばすのは 1 時間まで", async () => {
+    const { calls, saver, run } = setup("3000");
+    saver.adopt(ID, GIST, FILES);
+    run(RUN_A);
+    await vi.advanceTimersByTimeAsync(1_500);
+    await vi.advanceTimersByTimeAsync(3_000_000);
+    expect(calls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(3_599_000);
+    expect(calls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("GitHub が 1 時間より長く待てと言えば、それに従う", async () => {
+    const { calls, saver, run } = setup("7200");
+    saver.adopt(ID, GIST, FILES);
+    run(RUN_A);
+    await vi.advanceTimersByTimeAsync(1_500);
+    await vi.advanceTimersByTimeAsync(7_199_000);
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("別の作品へ切り替えたら前の中身は送らず、待ちは続ける", async () => {
+    const { api, calls, saver, edit, run } = setup("90");
+    saver.adopt(ID, GIST, FILES);
+    run(RUN_A);
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    api.refuse = false;
+    saver.detach();
+    expect(saver.state.status).toBe("unsaved");
+    // 制限は作品ではなく利用者に掛かる。新しい作品の保存も待たせる。
+    edit(TYPED);
+    await saver.saveNow({ title: "新作", visibility: "public" });
+    expect(calls).toHaveLength(1);
+    expect(saver.state.message).toContain("もう一度保存してください");
+
+    // 初回は本人の操作でしか作らない (ADR 0010 決定 5)。
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(calls).toHaveLength(1);
+    expect(saver.state.status).toBe("unsaved");
+
+    await saver.saveNow({ title: "新作", visibility: "public" });
+    expect(calls.map((call) => call.method)).toEqual(["PUT", "POST", "PUT"]);
+    expect(calls[2]?.body).toEqual({ files: TYPED });
+  });
+
+  it("断られる前に別の作品へ切り替えていても、待ちは覚える", async () => {
+    const { api, calls, saver, edit } = setup("90");
+    saver.adopt(ID, GIST, FILES);
+    edit(RUN_A);
+    const saving = saver.saveNow();
+    saver.detach();
+    await saving;
+    // 前の作品の失敗を、今の作品の状態にしない。
+    expect(saver.state.status).toBe("unsaved");
+
+    api.refuse = false;
+    edit(TYPED);
+    await saver.saveNow({ title: "新作", visibility: "public" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("待っている間に保存済みの中身へ戻したら、明けても送らない", async () => {
+    const { api, calls, saver, run } = setup("90");
+    saver.adopt(ID, GIST, FILES);
+    run(RUN_A);
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    api.refuse = false;
+    run(FILES);
+    await vi.advanceTimersByTimeAsync(90_000);
+
+    expect(calls).toHaveLength(1);
+    // 「自動で保存します」と言ったまま残さない。
+    expect(saver.state.status).toBe("dirty");
+  });
+});
