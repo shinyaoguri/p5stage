@@ -630,3 +630,148 @@ describe("利用規約への同意が要ると断られたとき (#290)", () => 
     expect(saver.state.status).toBe("error");
   });
 });
+
+describe("編集元の版 (#664)", () => {
+  const conflict =
+    (currentRevision = "beef5678") =>
+    () =>
+      Response.json(
+        {
+          error: "revision_conflict",
+          message: "別のタブか GitHub で、この作品が先に保存されました",
+          currentRevision,
+        },
+        { status: 409 }
+      );
+
+  function createConflictSaver(sketchId: string): {
+    saver: SketchSaver;
+    conflicts: string[];
+  } {
+    const conflicts: string[] = [];
+    const saver = new SketchSaver({
+      getFiles: () => FILES,
+      onState: () => {},
+      onConflict: (revision) => conflicts.push(revision),
+      sketchId,
+    });
+    return { saver, conflicts };
+  }
+
+  it("保存済みの作品への保存は、編集元の版を添えて送る", async () => {
+    const calls = stubApi();
+    const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
+    saver.adopt("SKETCH0000000000", GIST);
+    saver.markDirty();
+
+    await saver.saveNow();
+
+    expect(calls[0]?.body).toEqual({
+      files: FILES,
+      baseRevision: GIST.revision,
+    });
+  });
+
+  it("保存が着地したら、次はその版を編集元にする", async () => {
+    let revision = 0;
+    const calls = stubApi({
+      put: () => {
+        revision += 1;
+        return Response.json({ gist: { ...GIST, revision: `rev${revision}` } });
+      },
+    });
+    const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
+    saver.adopt("SKETCH0000000000", GIST);
+    saver.markDirty();
+    await saver.saveNow();
+    saver.markDirty();
+    await saver.saveNow();
+
+    expect(
+      calls.map((call) => (call.body as { baseRevision?: string }).baseRevision)
+    ).toEqual([GIST.revision, "rev1"]);
+  });
+
+  it("自分のタブで名前を書いて版が進んだら、その版を編集元にする", async () => {
+    // 名前の書き戻し (TitleSaver) も Gist の版を進める。進めないと自分の改名で競合する。
+    const calls = stubApi();
+    const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
+    saver.adopt("SKETCH0000000000", GIST);
+    saver.advanceRevision("title0001");
+    expect(saver.state.gist?.revision).toBe("title0001");
+    saver.markDirty();
+
+    await saver.saveNow();
+
+    expect(calls[0]?.body).toMatchObject({ baseRevision: "title0001" });
+  });
+
+  it("開いた中身と、保存で送った中身を編集元の中身として持つ", async () => {
+    stubApi();
+    const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
+    const opened = { "index.html": "<html>", "sketch.js": "// opened" };
+    saver.adopt("SKETCH0000000000", GIST, opened);
+    expect(saver.baseFiles).toEqual(opened);
+
+    saver.markDirty();
+    await saver.saveNow();
+    expect(saver.baseFiles).toEqual(FILES);
+
+    saver.detach();
+    expect(saver.baseFiles).toBeNull();
+  });
+
+  it("版が食い違うと断られたら、手元を未送信のまま残して知らせる", async () => {
+    stubApi({ put: conflict("beef5678") });
+    const { saver, conflicts } = createConflictSaver("SKETCH0000000000");
+    saver.adopt("SKETCH0000000000", GIST);
+    saver.markDirty();
+
+    await saver.saveNow();
+
+    expect(conflicts).toEqual(["beef5678"]);
+    expect(saver.state.status).toBe("error");
+    expect(saver.state.message).toContain("先に保存されました");
+    expect(saver.hasUnsentChanges).toBe(true);
+    expect(saver.conflicted).toBe(true);
+  });
+
+  it("断られた後は自動保存を送らない (同じ版を何度送っても断られる)", async () => {
+    const calls = stubApi({ put: conflict() });
+    const { saver } = createConflictSaver("SKETCH0000000000");
+    saver.adopt("SKETCH0000000000", GIST);
+    saver.markDirty();
+    await saver.saveNow();
+
+    saver.markDirty();
+    saver.scheduleSave();
+    await vi.runAllTimersAsync();
+
+    expect(calls).toHaveLength(1);
+  });
+
+  it("最新の版に合わせ直すと、その版を編集元にして送れるようになる", async () => {
+    let refuse = true;
+    const calls = stubApi({
+      put: () =>
+        refuse ? conflict("beef5678")() : Response.json({ gist: GIST }),
+    });
+    const { saver } = createConflictSaver("SKETCH0000000000");
+    saver.adopt("SKETCH0000000000", GIST);
+    saver.markDirty();
+    await saver.saveNow();
+
+    const latest = { ...FILES, "added.js": "// other tab" };
+    saver.rebase("beef5678", latest);
+    refuse = false;
+
+    expect(saver.conflicted).toBe(false);
+    expect(saver.baseFiles).toEqual(latest);
+    expect(saver.state.status).toBe("dirty");
+    // 合わせた中身はまだ送っていない。自動保存も戻る。
+    saver.scheduleSave();
+    await vi.runAllTimersAsync();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.body).toMatchObject({ baseRevision: "beef5678" });
+  });
+});

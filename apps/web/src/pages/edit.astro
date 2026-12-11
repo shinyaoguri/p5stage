@@ -263,6 +263,9 @@ const presencePingMs = presenceTiming(
   import { SavePanel } from "../scripts/sketch/save-panel";
   import { saveSketchInfo } from "../scripts/sketch/save-sketch-info";
   import { SketchSaver } from "../scripts/sketch/sketch-saver";
+  import { mergeSketchFiles } from "../scripts/sketch/merge-files";
+  import { sameSketchFiles } from "../scripts/sketch/same-files";
+  import { SaveConflictBanner } from "../scripts/sketch/save-conflict-banner";
   import { EMPTY_SKETCH_INFO } from "../scripts/sketch/sketch-info";
   import {
     SketchAboutDrawer as SketchAboutPanel,
@@ -751,6 +754,8 @@ const presencePingMs = presenceTiming(
       onRevision: (sketchId, revision) => {
         if (saver.state.sketchId !== sketchId) return;
         draftBase = revision;
+        // 自分のタブの改名で進んだ版。次の保存が自分と競合しないよう、編集元も進める (#664)。
+        saver.advanceRevision(revision);
         if (saver.hasUnsentChanges) saveDraft();
       },
     });
@@ -855,6 +860,11 @@ const presencePingMs = presenceTiming(
       // 変えた直後の保存にもその値が効く。
       getVisibility: () => settings.defaultVisibility,
     });
+    /**
+     * 版の食い違いを、帯を出さずに合わせ直した直後か (#664。`handleSaveConflict`)。
+     * 保存が通ったら下ろす。保存の状態を受ける側 (`onState`) も見るので、その前に置く。
+     */
+    let autoRebased = false;
     const saver = new SketchSaver({
       sketchId,
       getFiles: () => editor.getFiles(),
@@ -874,6 +884,8 @@ const presencePingMs = presenceTiming(
         syncPresence();
         // 器ができた時点で、その名前は正本に載っている。開き直しのリクエストを省く。
         if (state.sketchId !== null && state.status === "saved") {
+          // 送れた。次の競合はまた自動で合わせてよい (#664)。
+          autoRebased = false;
           // 下書きはこれから書く変更の版を、保存できた版へ進める (#168)。
           if (state.gist !== null) draftBase = state.gist.revision;
           // 中身を保存できた = 作品が更新された (作品ページの「更新」と同じ時刻の意味)。
@@ -917,6 +929,8 @@ const presencePingMs = presenceTiming(
       // 保存の途中で凍結と分かった。表示を凍結へ切り替える (開いた時点で分かる
       // 場合は下の `freezeEditor` を直接呼ぶ)。
       onFrozen: () => showFrozen(),
+      // 別のタブか GitHub で先に保存されていた (#664)。手元の編集は残っている。
+      onConflict: () => void handleSaveConflict(),
       onListingHold: (hold) => setListingHold(hold),
       /*
        * 利用規約への同意が要ると断られた (#290)。保存の状態はもう「利用規約への同意が
@@ -1016,6 +1030,103 @@ const presencePingMs = presenceTiming(
     if (staleDraft !== null) {
       staleDraftBanner.show(formatSavedAt(staleDraft.savedAt));
     }
+
+    /**
+     * 保存が版の食い違いで断られた (#664)。別のタブか GitHub で先に保存されていた。
+     *
+     * 古い版の上の一式をそのまま送ると、その後に足されたファイルが消える。手元の編集は
+     * 残したまま、最新の版と名前ごとに突き合わせて (`mergeSketchFiles`) エディタへ戻し、
+     * その版を編集元にしてから保存し直させる。
+     *
+     * 他のタブでの改名だけで版が進んだ (利用者のファイルは編集元と同じ) なら、合わせる
+     * ものは無い。帯を出さずに編集元を進めて送り直す。ただし続けて断られたら帯に回す
+     * (`autoRebased`) — 読んだ版と書く版が食い違い続けると、送り直しが輪になる。
+     */
+    const handleSaveConflict = async () => {
+      const id = saver.state.sketchId;
+      const base = saver.baseFiles;
+      if (id === null) return;
+      if (!autoRebased && base !== null) {
+        try {
+          const latest = await loadSketch(id);
+          if (saver.state.sketchId !== id || !saver.conflicted) return;
+          if (
+            latest.gist !== null &&
+            latest.files !== null &&
+            latest.truncated.length === 0 &&
+            sameSketchFiles(latest.files, base)
+          ) {
+            autoRebased = true;
+            saver.rebase(latest.gist.revision, latest.files);
+            draftBase = latest.gist.revision;
+            void saver.saveNow();
+            return;
+          }
+        } catch {
+          // 読めなければ帯で選ばせる (合わせるときにもう一度読む)。
+        }
+      }
+      saveConflictBanner.show();
+    };
+
+    const mergeWithLatest = async () => {
+      const id = saver.state.sketchId;
+      if (id === null) return;
+      let latest;
+      try {
+        latest = await loadSketch(id);
+      } catch {
+        showToast(
+          "最新の版を読み込めませんでした。少し時間をおいて試してください",
+          "error"
+        );
+        return;
+      }
+      if (saver.state.sketchId !== id) return;
+      if (latest.frozen) {
+        saveConflictBanner.hide();
+        freezeEditor();
+        return;
+      }
+      if (latest.gist === null || latest.files === null) {
+        showToast("最新の版を読み込めませんでした", "error");
+        return;
+      }
+      // 中身を取れていないファイルを混ぜると、次の保存でその中身が失われる。
+      if (latest.truncated.length > 0) {
+        showToast(
+          `最新の版に大きすぎて読み込めないファイルがあるため、合わせられません: ${latest.truncated.join(", ")}`,
+          "error"
+        );
+        return;
+      }
+      const merged = mergeSketchFiles({
+        base: saver.baseFiles,
+        local: editor.getFiles(),
+        remote: latest.files,
+      });
+      editor.setFiles(merged.files, editor.activeFile);
+      assetsPanel.refresh();
+      saver.rebase(latest.gist.revision, latest.files);
+      draftBase = latest.gist.revision;
+      saveConflictBanner.hide();
+      // 合わせた中身はまだ送っていない。実行するか保存を押すと、この版の上の変更として送る。
+      showToast(
+        merged.conflicts.length === 0
+          ? "最新の版と合わせました"
+          : `最新の版と合わせました。${merged.conflicts.join(", ")} は手元の内容を残したので、保存すると最新の版の変更を上書きします`,
+        merged.conflicts.length === 0 ? "success" : "info"
+      );
+    };
+
+    const saveConflictBanner = new SaveConflictBanner(frozenHost, {
+      onMerge: mergeWithLatest,
+      onOpenLatest: () => {
+        const id = saver.state.sketchId;
+        if (id === null) return;
+        window.open(sketchPermalink(id), "_blank", "noopener");
+      },
+    });
 
     /**
      * 開いている作品を消す (#165 / ADR 0026、#387 / ADR 0060)。取り消せないので確認を挟む。
@@ -1286,7 +1397,7 @@ const presencePingMs = presenceTiming(
         const left = saver.state.sketchId;
         if (left !== null) void discardDraft(left);
         void discardDraft(null);
-        saver.adopt(adopted.sketchId, adopted.gist);
+        saver.adopt(adopted.sketchId, adopted.gist, adopted.files);
         draftBase = adopted.gist.revision;
         // 取り込みでできるのは新しい作品。受け付けは既定 (オフ) から (#206)。
         reactionsToggle.setEnabled(false);
@@ -1327,7 +1438,8 @@ const presencePingMs = presenceTiming(
     });
 
     if (sketchId !== null) {
-      saver.adopt(sketchId, opened?.gist ?? null);
+      // 編集元の中身は作品の版の中身 (下書きから始めても、下書きは手元の変更の側)。
+      saver.adopt(sketchId, opened?.gist ?? null, opened?.files ?? null);
       // 下書きから始めた = 保存済みの中身より新しい変更が手元にある。
       if (start.source === "draft") saver.markDirty();
       // 凍結した作品 (ADR 0026)。中身は R2 の最後の版か、それより新しい下書き。

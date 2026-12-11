@@ -1,0 +1,65 @@
+/*
+ * 保存が別のタブ・GitHub の保存と食い違った知らせ (#664)。組み立ては
+ * scripts/sketch/save-conflict-banner.ts。
+ *
+ * 置き場所は凍結・古い下書きの帯と同じ (edit.astro の `#frozen-host`)。合わせるまで
+ * 保存が止まる (直すまで続く条件) ので、色は凍結と同じ警告 (黄) にする。押せば直る点は
+ * 古い下書きの帯と同じで、形はそちらにそろえる。
+ */
+
+.save-conflict-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  max-width: 40rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--warn) 60%, transparent);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  color: var(--warn);
+  font-family: var(--ui-font-family);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+/* 先に置かれる帯と並んだときに詰まらない。 */
+.frozen-banner:not([hidden]) ~ .save-conflict-banner,
+.stale-draft-banner:not([hidden]) ~ .save-conflict-banner {
+  margin-top: 0.5rem;
+}
+
+.save-conflict-banner[hidden] {
+  display: none;
+}
+
+.save-conflict-banner-message {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+
+.save-conflict-banner-action {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--warn);
+  border-radius: 0;
+  background: transparent;
+  color: var(--warn);
+  font: inherit;
+  cursor: pointer;
+}
+
+.save-conflict-banner-action:hover,
+.save-conflict-banner-action:focus-visible {
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+}
+
+.save-conflict-banner-action:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+/* 見比べるだけの方。合わせる方を先に読ませる。 */
+.save-conflict-banner-secondary {
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  color: color-mix(in srgb, var(--warn) 80%, transparent);
+}
