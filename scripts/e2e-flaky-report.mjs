@@ -5,8 +5,8 @@
 // 揺れの量を見えるようにして、どのテストから直すかを決められるようにする。
 //
 // - 標準出力: ジョブの summary に足す Markdown (揺れ・失敗の表)
-// - `--json <ファイル>`: 抜き出したテストの一覧。CI は artifact `e2e-flaky` に残し、
-//   回数を数える元にする (docs/development.md の E2E 節)
+// - `--json <ファイル>`: 抜き出したテストの一覧 (揺れも失敗も無い回は書かない)。CI は artifact
+//   `e2e-flaky` に残し、回数を数える元にする (scripts/e2e-flaky-tally.mjs)
 //
 // 使い方 (ci.yml の e2e ジョブから):
 //   node scripts/e2e-flaky-report.mjs <results.json> [--title <見出し>] [--json <出力>]
@@ -193,7 +193,9 @@ function main() {
   const report = JSON.parse(readFileSync(input, "utf8"));
   const unstable = collectUnstable(report);
   process.stdout.write(renderMarkdown(report, unstable, title));
-  if (jsonOut) {
+  // 揺れも失敗も無い回は書かない (artifact も残らない)。数える側が、何も起きなかった回の
+  // artifact まで落としてこなくて済むように (scripts/e2e-flaky-tally.mjs)。
+  if (jsonOut && unstable.length > 0) {
     writeFileSync(
       jsonOut,
       `${JSON.stringify({ stats: report.stats ?? {}, tests: unstable }, null, 2)}\n`

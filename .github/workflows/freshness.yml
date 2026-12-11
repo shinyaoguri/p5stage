@@ -1,5 +1,6 @@
 # 週次の陳腐化検知: ドキュメントが挙げる参照の実在チェック + 全 Markdown のリンク切れ +
-# Milestone に入っていない未完了の Issue (進める順番から漏れた Issue。ADR 0072)。
+# Milestone に入っていない未完了の Issue (進める順番から漏れた Issue。ADR 0072) +
+# E2E の揺れの多いテスト (隔離の候補) と隔離したままのテスト (#601 / ADR 0104)。
 # ドリフトを検知したら label:freshness の Issue へ自動起票 (open が既にあればコメント追記)。
 #
 # PR の CI とは別建てにする。ここが見るのは「時間が経つと壊れる」種類のずれ (外部リンクの
@@ -15,6 +16,8 @@ on:
 permissions:
   contents: read
   issues: write
+  # E2E の揺れの一覧 (artifact e2e-flaky) を読む
+  actions: read
 
 jobs:
   freshness:
@@ -43,6 +46,29 @@ jobs:
           node scripts/check-issue-milestones.mjs "${{ github.repository }}" 2>&1 | tee milestones-report.txt
           exit "${PIPESTATUS[0]}"
 
+      # 直近 7 日で 3 回揺れたテスト (ADR 0104 の決定 4)。候補があれば @quarantine を付けて直す。
+      - name: E2E の揺れの多いテスト (#601)
+        id: flaky
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/e2e-flaky-tally.mjs "${{ github.repository }}" 2>&1 | tee flaky-report.md
+          exit "${PIPESTATUS[0]}"
+
+      # 隔離は直すまでの間だけ。外したまま放置しないよう、残っている限り毎週知らせる。
+      - name: 隔離したままの E2E (@quarantine)
+        id: quarantine
+        continue-on-error: true
+        run: |
+          set -u
+          if grep -rn --include='*.spec.ts' '@quarantine' e2e > quarantine-report.txt; then
+            echo "隔離したままのテストが $(wc -l < quarantine-report.txt) か所ある (直して @quarantine を外す):"
+            cat quarantine-report.txt
+            exit 1
+          fi
+          echo "隔離したままのテストは無い" | tee quarantine-report.txt
+
       - name: リンク切れチェック (lychee)
         id: lychee
         uses: lycheeverse/lychee-action@v2
@@ -57,7 +83,7 @@ jobs:
           fail: false
 
       - name: ドリフトを Issue へ知らせる
-        if: steps.refs.outcome == 'failure' || steps.milestones.outcome == 'failure' || steps.lychee.outputs.exit_code != '0'
+        if: steps.refs.outcome == 'failure' || steps.milestones.outcome == 'failure' || steps.flaky.outcome == 'failure' || steps.quarantine.outcome == 'failure' || steps.lychee.outputs.exit_code != '0'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -72,6 +98,14 @@ jobs:
             echo "## Milestone の無い未完了の Issue (scripts/check-issue-milestones.mjs)"
             echo '```'
             cat milestones-report.txt 2>/dev/null || echo "(green)"
+            echo '```'
+            echo
+            echo "## E2E の揺れの多いテスト (scripts/e2e-flaky-tally.mjs)"
+            cat flaky-report.md 2>/dev/null || echo "(green)"
+            echo
+            echo "## 隔離したままの E2E (@quarantine)"
+            echo '```'
+            cat quarantine-report.txt 2>/dev/null || echo "(green)"
             echo '```'
             echo
             echo "## リンクチェック (lychee)"
@@ -94,5 +128,5 @@ jobs:
           fi
 
       - name: 検知があれば run を赤にする
-        if: steps.refs.outcome == 'failure' || steps.milestones.outcome == 'failure' || steps.lychee.outputs.exit_code != '0'
+        if: steps.refs.outcome == 'failure' || steps.milestones.outcome == 'failure' || steps.flaky.outcome == 'failure' || steps.quarantine.outcome == 'failure' || steps.lychee.outputs.exit_code != '0'
         run: exit 1

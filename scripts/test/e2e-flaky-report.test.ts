@@ -6,6 +6,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -238,6 +239,22 @@ describe("CLI", () => {
     const written = JSON.parse(await readFile(output, "utf8"));
     expect(written.stats.flaky).toBe(2);
     expect(written.tests).toHaveLength(3);
+  });
+
+  it("揺れも失敗も無い回は --json を書かない (artifact を残さない)", async () => {
+    const input = join(dir, "results.json");
+    const output = join(dir, "flaky.json");
+    await writeFile(
+      input,
+      JSON.stringify({ suites: [], stats: { expected: 3 }, errors: [] })
+    );
+
+    const run = spawnSync(process.execPath, [SCRIPT, input, "--json", output], {
+      encoding: "utf8",
+    });
+
+    expect(run.status).toBe(0);
+    expect(existsSync(output)).toBe(false);
   });
 
   it("結果のファイルが無くても落ちずに、その旨を書く", () => {

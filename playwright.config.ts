@@ -240,6 +240,17 @@ const GC_GRACE_HOURS = 0.002;
  */
 const LIVE_PRESENCE_PING_SECONDS = 2;
 
+/** 普段の E2E から外すタグ (下の `grepInvert`)。外す理由はそこに書く。 */
+function excludedTags(): RegExp | undefined {
+  const tags = [
+    ...(process.env.SHOTS === "1" || process.env.PERF === "1"
+      ? []
+      : ["@shots", "@perf"]),
+    ...(process.env.QUARANTINE === "1" ? [] : ["@quarantine"]),
+  ];
+  return tags.length > 0 ? new RegExp(tags.join("|")) : undefined;
+}
+
 /**
  * CI の結果を JSON でも書く置き場 (#601)。
  *
@@ -267,10 +278,10 @@ export default defineConfig({
   //
   // 体感の計測 (`@perf` — #18) も同じ理由で外す。数字を出すだけで何も検証せず、
   // 1 回が長い。走らせるのは手元の `npm run perf` だけ。
-  grepInvert:
-    process.env.SHOTS === "1" || process.env.PERF === "1"
-      ? undefined
-      : /@shots|@perf/,
+  //
+  // 揺れの多いテスト (`@quarantine` — #601 / ADR 0104) も外す。直す間だけ付ける印で、
+  // 直したかを確かめるときは `QUARANTINE=1` で戻す (docs/development.md の E2E 節)。
+  grepInvert: excludedTags(),
   fullyParallel: true,
   // .only の消し忘れで CI が一部しか回らないのを防ぐ。
   forbidOnly: isCI,
