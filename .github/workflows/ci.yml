@@ -631,6 +631,8 @@ jobs:
 
       # D1 のマイグレーションを当ててから本体を出す。マイグレーションに失敗したら本体は出さず、
       # このジョブごと落ちる (#666。理由は scripts/deploy-web.sh の冒頭)。
+      # ステップの名前は release.yml が「本番に出た SHA」を選ぶときに引く (#667)。ジョブの名前とあわせて
+      # scripts/release.mjs の DEPLOY_JOB / WEB_DEPLOY_STEP と揃える (テストが突き合わせる)。
       - name: web (本体) をデプロイ
         if: steps.guard.outputs.ready == 'true'
         run: ./scripts/deploy-web.sh

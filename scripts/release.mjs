@@ -8,7 +8,7 @@
 //
 // したがって:
 //   - 版は履歴から決める。起点は最新の `vX.Y.Z` タグ、終点は**本番に出た SHA**
-//     (workflow が「最後に deploy が成功した CI run」から取得して渡す)
+//     (`deployed-sha` が「本体を本番へ実際に出した最後の CI run」から選ぶ)
 //   - 上げ幅は squash したコミットの題 (Conventional Commits) から機械的に決める。
 //     0.x の間は `!` (破壊的変更) と `feat` で minor、`fix` と `perf` で patch。
 //     どれも無ければ出さない (中身の無い版を作らない)。1.0 は人が決めて出す
@@ -16,12 +16,14 @@
 //     `(#N)` は Release の本文で PR へのリンクになる
 //
 // サブコマンド:
+//   deployed-sha         本番に出た SHA を出す (gh で main の CI を読む)。無ければ終了コード 2
 //   next-version <sha>   次の版を出す。出すものが無ければ終了コード 2
 //   notes <sha>          Release の本文を出す。出すものが無ければ終了コード 2
 //
 // 引数:
 //   --root <dir>         リポジトリのルート (省略時はこのスクリプトの 1 つ上。テストが差し替える)
-//   --repo <owner/name>  compare のリンクに使う (省略時は環境変数 GITHUB_REPOSITORY。無ければリンクを省く)
+//   --repo <owner/name>  compare のリンクと、deployed-sha が CI を読む先 (省略時は環境変数
+//                        GITHUB_REPOSITORY。無ければリンクを省く。deployed-sha では必須)
 
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -42,8 +44,105 @@ const SECTIONS = [
   { key: "perf", heading: "性能" },
 ];
 
-const USAGE =
-  "使い方: node scripts/release.mjs <next-version|notes> <sha> [--root <dir>] [--repo <owner/name>]";
+const USAGE = [
+  "使い方: node scripts/release.mjs <next-version|notes> <sha> [--root <dir>] [--repo <owner/name>]",
+  "        node scripts/release.mjs deployed-sha [--repo <owner/name>]",
+].join("\n");
+
+/**
+ * CI / Deploy の deploy ジョブと、本体 (apps/web) を本番へ出すステップの名前。
+ * ci.yml の `name:` と揃える (テストが両方を突き合わせる)。
+ */
+export const DEPLOY_JOB = "deploy (cloudflare workers)";
+export const WEB_DEPLOY_STEP = "web (本体) をデプロイ";
+
+/** main の CI を新しい順にさかのぼる本数。 */
+const RUN_LIMIT = 30;
+
+/**
+ * @typedef {{ name: string, conclusion: string }} CiStep
+ * @typedef {{ name: string, conclusion: string, steps?: CiStep[] }} CiJob
+ * @typedef {{ headSha?: string, jobs?: CiJob[] }} CiRun
+ */
+
+/**
+ * その CI の run が本体を本番へ実際に出していれば、その SHA (#667)。
+ *
+ * **ジョブの成否だけでは決めない。** deploy ジョブは Cloudflare の資格情報が無いとき、
+ * 何も出さずに (以降のステップを skipped にして) success で終わる。ジョブの成功だけで選ぶと、
+ * 本番で 1 度も動いていない SHA に版を打ち、「タグ = 本番にあった状態」(ADR 0049) が崩れる。
+ * 本体を出すステップが success で終わったことまで見る。preview はその前のステップで出るので、
+ * 本体のステップが通っていれば両方の Worker が出ている。
+ *
+ * @param {CiRun} run `gh run view --json headSha,jobs` の結果
+ * @returns {string | null}
+ */
+export function deployedSha(run) {
+  const job = run.jobs?.find(
+    (j) => j.name === DEPLOY_JOB && j.conclusion === "success"
+  );
+  const step = job?.steps?.find((s) => s.name === WEB_DEPLOY_STEP);
+  return step?.conclusion === "success" && run.headSha ? run.headSha : null;
+}
+
+/**
+ * 新しい順に並んだ run から、本体を本番へ実際に出した最初の run の SHA。見つけたら、それより
+ * 古い run は読まない。どれも出していなければ null (版を出さない)。
+ *
+ * @param {string[]} runIds 新しい順
+ * @param {(id: string) => CiRun} view run を読む関数 (CLI は gh、テストは偽物)
+ * @returns {string | null}
+ */
+export function findDeployedSha(runIds, view) {
+  for (const id of runIds) {
+    const sha = deployedSha(view(id));
+    if (sha !== null) return sha;
+  }
+  return null;
+}
+
+/**
+ * @param {string[]} args
+ * @returns {string}
+ */
+function ghOk(args) {
+  const r = spawnSync("gh", args, { encoding: "utf8" });
+  if (r.status !== 0) {
+    throw new Error(`gh ${args.join(" ")} が失敗しました: ${r.stderr}`);
+  }
+  return r.stdout;
+}
+
+/**
+ * main への push の CI を gh で読み、本番に出た SHA を選ぶ。
+ * @param {string} repo
+ * @returns {string | null}
+ */
+function deployedShaFromGitHub(repo) {
+  const ids = ghOk([
+    "run",
+    "list",
+    "-R",
+    repo,
+    "--workflow",
+    "ci.yml",
+    "--branch",
+    "main",
+    "--event",
+    "push",
+    "--limit",
+    String(RUN_LIMIT),
+    "--json",
+    "databaseId",
+    "--jq",
+    ".[].databaseId",
+  ])
+    .split("\n")
+    .filter(Boolean);
+  return findDeployedSha(ids, (id) =>
+    JSON.parse(ghOk(["run", "view", "-R", repo, id, "--json", "headSha,jobs"]))
+  );
+}
 
 /**
  * @param {string} root
@@ -207,6 +306,21 @@ function main() {
     else rest.push(args[i]);
   }
   const [command, sha] = rest;
+  if (command === "deployed-sha") {
+    if (!repo) {
+      console.error(USAGE);
+      process.exit(1);
+    }
+    const deployed = deployedShaFromGitHub(repo);
+    if (deployed === null) {
+      console.error(
+        `main の直近 ${RUN_LIMIT} 本の CI に、本体を本番へ出した run が無い`
+      );
+      process.exit(EXIT_SKIP);
+    }
+    console.log(deployed);
+    return;
+  }
   if (
     (command !== "next-version" && command !== "notes") ||
     !sha ||
