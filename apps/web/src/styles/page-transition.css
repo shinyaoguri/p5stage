@@ -29,3 +29,76 @@
 ::view-transition-group(site-footer) {
   animation: none;
 }
+
+/*
+ * 作品ページとエディタの行き来 (ADR 0099 決定 7)。両画面の帯は同じ槽の並び (決定 1) なので、
+ * 槽と実行面に同じ名前を付けて、移るときに作品と帯が留まって見えるようにする。変わるのは
+ * 出口・名札の中身・動詞・保存の状態だけ。
+ *
+ * - 名前は 1 ページに 1 つ (ADR 0095 の影響の節)。出し入れする出口 (ホーム / 作品ページへ)
+ *   は出ている方にだけ付ける
+ * - 組の位置と大きさは補間しない (ヘッダー・フッターと同じ)。中身が同じなら止まって見え、
+ *   違えば (名札・出口) その場で入れ替わる
+ * - 実行 iframe は文書ごと作り直されるので、作品は最初から走り直す。見た目の上で留めるだけ
+ *   (ADR 0095 決定 2)
+ */
+.editor-bar,
+.sketch-bar {
+  view-transition-name: sketch-bar;
+}
+
+#home-link:not([hidden]),
+#sketch-page-exit:not([hidden]),
+.sketch-bar-logo {
+  view-transition-name: sketch-bar-exit;
+}
+
+#project-bar,
+.sketch-bar-work {
+  view-transition-name: sketch-bar-name;
+}
+
+.sketch-bar .view-toggle,
+.editor-bar .view-toggle {
+  view-transition-name: sketch-bar-view;
+}
+
+#sketch-info-toggle {
+  view-transition-name: sketch-bar-info;
+}
+
+#fullscreen {
+  view-transition-name: sketch-bar-fullscreen;
+}
+
+#account-menu-toggle {
+  view-transition-name: sketch-bar-menu;
+}
+
+#stage {
+  view-transition-name: sketch-stage;
+}
+
+/* コードは実行面の上に重なる。名前を付けないと写しの入れ替えの中 (実行面の下) に沈み、
+   移る間だけ消えて見える。両画面のコードの欄を同じ組にし、片方にしか無ければ等速で
+   出入りする (既定の動き)。ファイルのタブはエディタにしか無い。 */
+#editor,
+.sketch-view.has-stage .sketch-code {
+  view-transition-name: sketch-code;
+}
+
+#file-tabs {
+  view-transition-name: editor-file-tabs;
+}
+
+::view-transition-group(sketch-bar),
+::view-transition-group(sketch-bar-exit),
+::view-transition-group(sketch-bar-name),
+::view-transition-group(sketch-bar-view),
+::view-transition-group(sketch-bar-info),
+::view-transition-group(sketch-bar-fullscreen),
+::view-transition-group(sketch-bar-menu),
+::view-transition-group(sketch-stage),
+::view-transition-group(sketch-code) {
+  animation: none;
+}

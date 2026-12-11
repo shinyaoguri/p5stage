@@ -68,7 +68,7 @@ const presencePingMs = presenceTiming(
       <div id="file-tabs" />
       <div id="editor" />
 
-      {/* 上端の墨の帯 (ADR 0069 決定 4 → ADR 0099 決定 1)。左: 出口 (今はホーム) │ 中: 実行・
+      {/* 上端の墨の帯 (ADR 0069 決定 4 → ADR 0099 決定 1)。左: 出口 (作品ページかホーム) │ 中: 実行・
             作品名・作品メニュー │ 右: 操作列。3 群を 1 本の帯の格子に並べるので、群どうしが幅を
             譲り合う仕掛け (#310 の実測) は要らない。実行面はウィンドウ全体に敷き、帯は
             その上に重なる。書いている間は地が透けて作品の上端まで見える (ADR 0097)。 */}
@@ -90,6 +90,15 @@ const presencePingMs = presenceTiming(
             aria-label={HOME_LABEL}
           >
             <LogoMark size={20} />
+          </a>
+          {/* 作品ページへの出口 (ADR 0099 決定 2)。保存済みの作品 (器がある) を開いている間だけ、
+                ホームの代わりに出る。同じタブで移り、確認は挟まない。行き先は login を含まない
+                恒久リンク (`/s/<id>` — ADR 0011)。出し入れと行き先は下のスクリプト。 */}
+          <a id="sketch-page-exit" class="editor-exit" hidden>
+            <span class="editor-exit-mark" aria-hidden="true">
+              ‹
+            </span>
+            作品ページへ
           </a>
         </div>
 
@@ -175,6 +184,7 @@ const presencePingMs = presenceTiming(
   } from "@p5stage/shared";
 
   import { AssetsPanel } from "../scripts/assets/assets-panel";
+  import { sketchPermalink } from "../lib/sketches/content";
   import { AccountPanel } from "../scripts/auth/account-panel";
   import {
     COLOR_SCHEME_CHANGE_EVENT,
@@ -295,6 +305,23 @@ const presencePingMs = presenceTiming(
   const consoleHost = document.getElementById("console");
   const warningHost = document.getElementById("warning-controls");
   const showHost = document.getElementById("show-controls");
+  const homeLink = document.getElementById("home-link");
+  const exitElement = document.getElementById("sketch-page-exit");
+  const pageExit =
+    exitElement instanceof HTMLAnchorElement ? exitElement : null;
+
+  /**
+   * 帯の出口 (槽 1 — ADR 0099 決定 2)。保存済みの作品なら作品ページへ、保存前の新しい作品は
+   * ホーム (トップへ・確認付き) のまま。作品ページが無い間は、そこへ行く道を出さない。
+   */
+  const syncExit = (sketchId: string | null) => {
+    if (pageExit === null || homeLink === null) return;
+    const toPage = sketchId !== null;
+    pageExit.hidden = !toPage;
+    homeLink.hidden = toPage;
+    if (toPage) pageExit.href = sketchPermalink(sketchId);
+    else pageExit.removeAttribute("href");
+  };
   const reactionFeedHost = document.getElementById("reaction-feed-host");
   const saveHost = document.getElementById("save-controls");
   const adoptHost = document.getElementById("adopt-controls");
@@ -836,6 +863,8 @@ const presencePingMs = presenceTiming(
         // 説明とタグの書き先は器 (D1 の作品) で、Gist の有無とは別。器ができた
         // 時点で書ける。
         infoPanel.setSaved(state.sketchId !== null);
+        // 器ができた時点で作品ページがある。出口をそこへ向ける (ADR 0099 決定 2)。
+        syncExit(state.sketchId);
         // 作品の置き場 (「見せる」の作品ページ・作品メニューの「Gist を開く」と同じ値)。
         infoPanel.setLinks({
           sketchId: state.sketchId,
@@ -1370,22 +1399,13 @@ const presencePingMs = presenceTiming(
       confirmLabel: "離れる",
     };
     const LEAVE_FLUSH_TIMEOUT_MS = 1000;
-    document.getElementById("home-link")?.addEventListener("click", (event) => {
-      if (
-        event.defaultPrevented ||
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey
-      ) {
-        return;
-      }
-      const link = event.currentTarget;
-      if (!(link instanceof HTMLAnchorElement)) return;
-      event.preventDefault();
+    /** 書き終えてから (期限付きで) 移る。確認が要る出口だけ `confirm` を渡す。 */
+    const leaveAfterFlush = (
+      link: HTMLAnchorElement,
+      confirm: Parameters<typeof askConfirm>[0] | null
+    ) => {
       void (async () => {
-        if (!(await askConfirm(LEAVE_CONFIRM))) return;
+        if (confirm !== null && !(await askConfirm(confirm))) return;
         const written = Promise.all([
           settingsSaver.flush(),
           draftSaver.flush(),
@@ -1397,6 +1417,30 @@ const presencePingMs = presenceTiming(
         await Promise.race([written, deadline]).catch(() => undefined);
         window.location.assign(link.href);
       })();
+    };
+    /** 同じタブで移る普通のクリックか (修飾キー付き・中クリックは別のタブで開く)。 */
+    const isPlainClick = (event: MouseEvent) =>
+      !event.defaultPrevented &&
+      event.button === 0 &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.shiftKey &&
+      !event.altKey;
+    document.getElementById("home-link")?.addEventListener("click", (event) => {
+      const link = event.currentTarget;
+      if (!isPlainClick(event) || !(link instanceof HTMLAnchorElement)) return;
+      event.preventDefault();
+      leaveAfterFlush(link, LEAVE_CONFIRM);
+    });
+    /*
+     * 作品ページへの出口 (ADR 0099 決定 2)。**確認は挟まない** — 行き先は今の作品そのもので、
+     * 「エディタで開く」の 1 手で戻れる (ロゴの確認は、左上の角を誤って押してサイトの
+     * トップへ飛ばされるのを防ぐためだった)。書き終えてから移るのはホームと同じ。
+     */
+    pageExit?.addEventListener("click", (event) => {
+      if (!isPlainClick(event) || pageExit.hidden) return;
+      event.preventDefault();
+      leaveAfterFlush(pageExit, null);
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") flushAll();
@@ -1781,6 +1825,7 @@ const presencePingMs = presenceTiming(
   /* 薄くするのは帯の中身。左の群は狭い画面で箱を作らない (`display: contents` — 下の
      media query) ので、群ではなく中身の 3 つに当てる。 */
   #home-link,
+  #sketch-page-exit,
   #project-bar,
   .chrome {
     transition: opacity 0.2s;
@@ -1801,11 +1846,12 @@ const presencePingMs = presenceTiming(
 
   :global(html[data-bar-quiet="true"])
     .editor-bar:not(:hover, :has(:focus-visible))
-    :is(#home-link, #project-bar, .chrome) {
+    :is(#home-link, #sketch-page-exit, #project-bar, .chrome) {
     opacity: 0.3;
   }
 
-  /* 左の群: 出口 (今はホーム)。ファイルのタブはコードの欄へ移した (ADR 0099 決定 4)。 */
+  /* 左の群: 出口 (保存済みなら作品ページへ、保存前はホーム — ADR 0099 決定 2)。ファイルのタブは
+     コードの欄へ移した (ADR 0099 決定 4)。 */
   .editor-bar-start {
     display: flex;
     grid-area: start;
@@ -1861,6 +1907,39 @@ const presencePingMs = presenceTiming(
   #home-link:focus-visible :global(.logo-mark) {
     filter: none;
     opacity: 1;
+  }
+
+  /* 作品ページへの出口 (ADR 0099 決定 2)。帯の中で文字を持つのは名札と出口だけ。操作列の
+     アイコンと同じ平常時 `--muted`・乗せたら `--fg` (ADR 0069 決定 4)。 */
+  .editor-exit {
+    display: inline-flex;
+    gap: 0.25rem;
+    align-items: center;
+    height: var(--toolbar-btn-size);
+    padding: 0 var(--unit);
+    color: var(--muted);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .editor-exit[hidden] {
+    display: none;
+  }
+
+  .editor-exit:hover,
+  .editor-exit:focus-visible {
+    background: var(--surface);
+    color: var(--fg);
+  }
+
+  .editor-exit:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .editor-exit-mark {
+    font-size: 1.25em;
+    line-height: 1;
   }
 
   /*

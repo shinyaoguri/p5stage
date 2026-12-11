@@ -14,12 +14,27 @@
 
 .sketch-page {
   --sketch-top: var(--bar-height);
-  /* 右端のメニュー (components/BarMenu.astro) は帯のすぐ下、帯の内側の余白にそろえて開く。 */
+  /*
+   * 帯の右端の余白とボタン同士の隙間は、エディタ (styles/editor-chrome.css の
+   * `--editor-padding` / `--toolbar-gap`) と同じ値にする。両画面の帯の右の群 (作品について・
+   * 全画面・メニュー) を右端から同じ位置に並べ、行き来しても動かないように見せるため
+   * (ADR 0099 決定 1・7)。エディタの値はコードの欄の縦線から決まっているので、こちらが
+   * 合わせる。狭い画面の値は下の media query (エディタと同じ境と値)。
+   */
+  --sketch-bar-end-padding: 32px;
+  --toolbar-gap: 8px;
+  /* 右端のメニュー (components/BarMenu.astro) は帯のすぐ下、帯の右端の余白にそろえて開く。 */
   --bar-menu-top: var(--sketch-top);
-  --bar-menu-right: var(--unit);
-  /* ボタン同士の隙間はエディタ (8px) より詰める。帯に題・作者も並ぶため。 */
-  --toolbar-gap: 4px;
+  --bar-menu-right: var(--sketch-bar-end-padding);
   --sketch-bar-gap: calc(var(--unit) * 1.5);
+}
+
+@media (max-width: 600px) {
+  .sketch-page {
+    --sketch-bar-end-padding: 8px;
+    --toolbar-gap: 6px;
+    --toolbar-btn-size: 24px;
+  }
 }
 
 .sketch-bar {
@@ -34,7 +49,7 @@
   gap: var(--sketch-bar-gap);
   align-items: center;
   height: var(--sketch-top);
-  padding-inline: var(--unit);
+  padding-inline: var(--unit) var(--sketch-bar-end-padding);
   border-bottom: var(--stroke-rule) solid var(--rule);
   background: var(--bg);
   color: var(--fg);

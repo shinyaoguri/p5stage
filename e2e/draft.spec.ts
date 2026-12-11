@@ -8,9 +8,11 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   addFile,
   answerConfirm,
+  confirmDialog,
   draftIndicator,
   fileTab,
   fileTabNames,
@@ -69,6 +71,36 @@ test.describe("下書き", () => {
     await openEditor(page);
     await expect(toasts(page, "info")).toContainText("下書きを復元しました");
     await expect(page.locator("#editor")).toContainText("e2e-left-home");
+  });
+
+  test("保存済みの作品は「‹ 作品ページへ」で確認なしに移り、エディタで開くで戻ると続きから始まる (ADR 0099 決定 2)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    // 保存前の新しい作品には作品ページが無い。出口はホーム (確認付き) のまま。
+    const exit = page.locator("#sketch-page-exit");
+    await expect(exit).toBeHidden();
+    await expect(page.locator("#home-link")).toBeVisible();
+
+    const id = await saveNewSketch(page, "E2E 作品ページへ", "unlisted");
+    await expect(exit).toBeVisible();
+    await expect(exit).toHaveText(/作品ページへ/);
+    await expect(exit).toHaveAttribute("href", `/s/${id}`);
+    // ホームとは出し分ける (出口は 1 つ)。
+    await expect(page.locator("#home-link")).toBeHidden();
+
+    // 打った直後に離れる。確認は挟まず、同じタブで移る。
+    await typeIntoEditor(page, sketchCode("E2E_LEFT_TO_PAGE"));
+    await exit.click();
+    await expect(page).toHaveURL(new RegExp(`/@${FAKE_VIEWER.login}/${id}$`));
+    await expect(confirmDialog(page)).toHaveCount(0);
+
+    // エディタで開くも同じタブ。書きかけは下書きから戻る。
+    await page.locator("#sketch-edit-link").click();
+    await expect(page).toHaveURL(new RegExp(`/edit\\?sketch=${id}`));
+    await expect(toasts(page, "info")).toContainText("下書きを復元しました");
+    await expect(page.locator("#editor")).toContainText("E2E_LEFT_TO_PAGE");
   });
 
   test("ファイル構成と開いていたファイルごと戻る", async ({ page }) => {

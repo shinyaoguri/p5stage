@@ -295,6 +295,11 @@ const SHOTS = [
       "作品ページのドロワー (動き) — 帯の「作品について」で右から開き、Escape と「閉じる」で閉じる #466",
   },
   {
+    file: "bar-transition-motion.webp",
+    caption:
+      "エディタ ⇄ 作品ページ (動き) — 「‹ 作品ページへ」で移り、「エディタで開く」で戻る。帯の右の群と実行面は留まり、出口・名札・保存の状態だけが入れ替わる (ADR 0099 決定 2・7)",
+  },
+  {
     file: "menu-appear-motion.webp",
     caption:
       "メニューの出現 (動き) — 十字 → 線 → 中身で開き、開き切ってから閉じると即座に消える。2 回目は開く途中で閉じ、逆に戻してから消える (#416)",
@@ -2225,6 +2230,47 @@ test.describe("画面の証跡 @shots", () => {
         file: "editor-bar-quiet-motion.webp",
         from,
         clip: { x: 0, y: 0, width: MOTION_VIEWPORT.width, height: 200 },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("エディタと作品ページの行き来 (動き) @shots", async ({
+    browser,
+  }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await openEditor(page);
+      await login(page);
+      await saveNewSketch(page, "tidal-glow-transition", "public");
+      await expect(page.locator("#sketch-page-exit")).toBeVisible();
+      await settle(page);
+      const from = elapsed();
+
+      // 作品ページへ移り、作品が描かれてから「エディタで開く」で戻る。
+      await page.waitForTimeout(600);
+      await page.locator("#sketch-page-exit").click();
+      await expect(page.locator(".sketch-page")).toBeVisible();
+      await expect(page.locator("#stage iframe")).toBeVisible();
+      await page.waitForTimeout(1500);
+      await page.locator("#sketch-edit-link").click();
+      await expect(page.locator(".editor-bar")).toBeVisible();
+      await page.waitForTimeout(1500);
+
+      // 帯と作品の上の方。帯の右の群が動かないことと、実行面が留まることが見える高さ。
+      await saveMotion(page, testInfo, {
+        file: "bar-transition-motion.webp",
+        from,
+        clip: { x: 0, y: 0, width: MOTION_VIEWPORT.width, height: 360 },
       });
     } finally {
       await context.close();
