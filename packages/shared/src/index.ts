@@ -159,3 +159,11 @@ export type {
   PreviewTransition,
   TransitionPlan,
 } from "./transitions";
+
+export {
+  AI_TRAINING_CRAWLERS,
+  ROBOTS_PATH,
+  closedRobotsTxt,
+  robotsResponse,
+  siteRobotsTxt,
+} from "./robots";

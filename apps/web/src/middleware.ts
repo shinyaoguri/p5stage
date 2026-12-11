@@ -21,8 +21,12 @@
 import {
   ASSET_ROUTE_PREFIX,
   OriginConfigError,
+  ROBOTS_PATH,
   THUMBNAIL_ROUTE_PREFIX,
+  closedRobotsTxt,
   resolveOrigins,
+  robotsResponse,
+  siteRobotsTxt,
 } from "@p5stage/shared";
 import { defineMiddleware } from "astro:middleware";
 import { env } from "cloudflare:workers";
@@ -139,6 +143,12 @@ function withRuntimeCsp(
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const onAssetsHost = isAssetsHost(context.url);
+  // robots.txt はどちらのホストでも振り分けの前に答える (#680 / ADR 0107)。本体は AI の
+  // 学習用クローラだけを断り、配信ホストは検索にも載せる理由が無いのですべてのクローラを断る。
+  if (context.url.pathname === ROBOTS_PATH) {
+    await drainRequestBody(context.request);
+    return robotsResponse(onAssetsHost ? closedRobotsTxt() : siteRobotsTxt());
+  }
   const wantsAsset = DELIVERY_PREFIXES.some((prefix) =>
     context.url.pathname.startsWith(prefix)
   );
