@@ -3,10 +3,10 @@
  *
  * ここで見るのは、壊れても**黙ってライブ中にならない / 終わらない**判断。
  *
- * - 繋ぐのは保存済みの公開作品を、凍結していない状態で開いているときだけ
- *   (既定は限定公開で、エディタを開く人の多くはライブにならない — 全員が繋ぐと
- *   誰も見ない Durable Object が人数ぶん起きる)
- * - 断られたら (ライブにできない作品・混雑) 繋ぎ直さない。失効で切られたら繋ぎ直す
+ * - 繋ぐ (在席する) のは保存済みの作品を、凍結していない状態で開いているとき。公開範囲は
+ *   問わない (#691 / ADR 0108)
+ * - **繋いだだけではライブにしない。** 作者が選んだときだけ選択を送り、繋ぎ直したら送り直す
+ * - 断られたら (在席できない作品・混雑) 繋ぎ直さない。失効で切られたら繋ぎ直す
  * - 生存確認を送り続ける (途絶えるとサーバがライブを終える)
  */
 
@@ -19,6 +19,7 @@ import {
   LIVE_PONG,
   LIVE_STALE_CODE,
   broadcastNotice,
+  liveRequest,
   reactionNotice,
   reactionsNotice,
   revisionNotice,
@@ -27,8 +28,10 @@ import { PRESENCE_PING_SECONDS } from "../src/lib/live/presence";
 import {
   AuthorPresence,
   authorLiveUrl,
-  broadcastTarget,
+  canStartLive,
+  liveView,
   pingIntervalFrom,
+  presenceTarget,
   type AuthorPresenceState,
   type BroadcastState,
 } from "../src/scripts/sketch/author-presence";
@@ -128,23 +131,120 @@ describe("繋ぐ作品", () => {
   };
 
   it("保存済みの公開作品を開いているときは繋ぐ", () => {
-    expect(broadcastTarget(opened)).toBe(SKETCH_ID);
+    expect(presenceTarget(opened)).toBe(SKETCH_ID);
   });
 
-  it("限定公開は繋がない", () => {
-    expect(broadcastTarget({ ...opened, visibility: "unlisted" })).toBeNull();
+  it("限定公開でも繋ぐ (在席は公開範囲を問わない — #691)", () => {
+    expect(presenceTarget({ ...opened, visibility: "unlisted" })).toBe(
+      SKETCH_ID
+    );
   });
 
   it("まだ保存していない (器はあっても Gist が無い) 作品は繋がない", () => {
-    expect(broadcastTarget({ ...opened, saved: false })).toBeNull();
+    expect(presenceTarget({ ...opened, saved: false })).toBeNull();
   });
 
   it("凍結した作品は繋がない", () => {
-    expect(broadcastTarget({ ...opened, frozen: true })).toBeNull();
+    expect(presenceTarget({ ...opened, frozen: true })).toBeNull();
   });
 
   it("器の無い新しいスケッチは繋がない", () => {
-    expect(broadcastTarget({ ...opened, sketchId: null })).toBeNull();
+    expect(presenceTarget({ ...opened, sketchId: null })).toBeNull();
+  });
+
+  it("ライブを始められるのは保存済み・凍結していない公開作品だけ", () => {
+    expect(canStartLive(opened)).toBe(true);
+    expect(canStartLive({ ...opened, visibility: "unlisted" })).toBe(false);
+    expect(canStartLive({ ...opened, saved: false })).toBe(false);
+    expect(canStartLive({ ...opened, frozen: true })).toBe(false);
+    expect(canStartLive({ ...opened, sketchId: null })).toBe(false);
+  });
+});
+
+describe("ライブの状態の見え方 (#691)", () => {
+  it("ライブを選んでいなければ、繋がっていても off", () => {
+    expect(liveView("connected", false, false)).toBe("off");
+    expect(liveView("connected", false, true)).toBe("off");
+    expect(liveView("connecting", false, false)).toBe("off");
+  });
+
+  it("選んで繋がっていて、サーバがライブ中と答えたら connected", () => {
+    expect(liveView("connected", true, true)).toBe("connected");
+  });
+
+  it("選んで繋がっているが、まだ答えが無い間は connecting", () => {
+    expect(liveView("connected", true, false)).toBe("connecting");
+  });
+
+  it("選んでいて繋がっていなければ、接続の状態をそのまま出す", () => {
+    expect(liveView("connecting", true, false)).toBe("connecting");
+    expect(liveView("refused", true, false)).toBe("refused");
+    expect(liveView("off", true, false)).toBe("off");
+  });
+});
+
+describe("ライブの選択を送る (#691)", () => {
+  it("繋いだだけでは何も送らない (ライブにならない)", () => {
+    const { presence } = start();
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    expect(socket().sent).toEqual([]);
+  });
+
+  it("繋がっていればすぐ送り、同じ値はもう一度送らない", () => {
+    const { presence } = start();
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    presence.setLive(true);
+    presence.setLive(true);
+    presence.setLive(false);
+    expect(socket().sent).toEqual([liveRequest(true), liveRequest(false)]);
+  });
+
+  it("繋がる前に選んだら、繋がった時点で送る", () => {
+    const { presence } = start();
+    presence.setTarget(SKETCH_ID);
+    presence.setLive(true);
+    expect(socket().sent).toEqual([]);
+    socket().open();
+    expect(socket().sent).toEqual([liveRequest(true)]);
+  });
+
+  it("切れて繋ぎ直したら送り直す (サーバは接続ごとに覚える)", () => {
+    const { presence } = start();
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    presence.setLive(true);
+    const first = socket();
+    first.drop(LIVE_STALE_CODE);
+    vi.runOnlyPendingTimers();
+    expect(socket()).not.toBe(first);
+    socket().open();
+    expect(socket().sent).toEqual([liveRequest(true)]);
+  });
+
+  it("別の作品へ移ったら選択を持ち越さない", () => {
+    const { presence } = start();
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    presence.setLive(true);
+    presence.setTarget(OTHER_ID);
+    socket().open();
+    expect(socket().sent).toEqual([]);
+  });
+
+  it("ライブ中かの知らせを伝え、切れたら false にする", () => {
+    const live: boolean[] = [];
+    const presence = new AuthorPresence({
+      pingIntervalMs: PING_MS,
+      onLive: (value) => live.push(value),
+    });
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    socket().receive(broadcastNotice(true, 0));
+    socket().receive(broadcastNotice(false));
+    socket().drop();
+    expect(live).toEqual([false, true, false, false]);
   });
 });
 

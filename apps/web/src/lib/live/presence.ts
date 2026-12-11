@@ -1,8 +1,9 @@
 /**
  * ライブ中かどうかの判断 (#205 / ADR 0037)。
  *
- * 「ライブ」は**作者が公開作品をエディタで開いている間** — 作者として同期チャネルに
- * 繋いでいる間。ここには D1 にも Durable Object にも触らない純ロジックだけを置く
+ * 作者がエディタで作品を開いている間は、作者として同期チャネルに繋ぐ (**在席**)。
+ * 「ライブ」はその上で**作者が「ライブを始める」を選んでいる間** (#691 / ADR 0108 が
+ * ADR 0037 決定 1 の自動開始を覆した)。ここには D1 にも Durable Object にも触らない純ロジックだけを置く
  * (`assets/gc-plan.ts` と同じ切り方)。本体 (`channel.ts`) は実物の WebSocket と alarm で
  * しか動かず、境界を実地で試すには**回線を抜いて分単位で待つ**しかないので、
  * 「誰を作者として数え、いつ失効させ、D1 に何を書くか」をここへ出して単体テストで固定する。
@@ -141,6 +142,41 @@ export function presenceTiming(
 export interface AuthorAttachment {
   readonly connectedAt: number;
   readonly liveReactions?: boolean;
+  /**
+   * この接続 (エディタのタブ) の作者が「ライブを始める」を選んでいるか (#691 / ADR 0108)。
+   * 作者が送ってくる (`parseLiveRequest`)。繋いだ直後は持たない (= 選んでいない)。
+   */
+  readonly wantsLive?: boolean;
+  /**
+   * いまライブ中か。突き合わせ (`#reconcileOnce`) が D1 の結果で書く。閲覧者が繋いだとき・
+   * リアクションを受けるときに、D1 を引かずに「ライブ中か」を答えるため。
+   */
+  readonly onAir?: boolean;
+}
+
+/** 覚え書きを読む。形が違えば null (= 失効として扱われる)。 */
+export function readAuthorAttachment(
+  attachment: unknown
+): AuthorAttachment | null {
+  const connectedAt = readConnectedAt(attachment);
+  if (connectedAt === null) return null;
+  const value = attachment as Record<string, unknown>;
+  return {
+    connectedAt,
+    liveReactions: value.liveReactions === true,
+    wantsLive: value.wantsLive === true,
+    onAir: value.onAir === true,
+  };
+}
+
+/** 作者がライブを選んでいるか。読めなければ false (ライブにしない側に倒す)。 */
+export function readWantsLive(attachment: unknown): boolean {
+  return readAuthorAttachment(attachment)?.wantsLive === true;
+}
+
+/** 突き合わせの結果、いまライブ中と書かれているか。読めなければ false。 */
+export function readOnAir(attachment: unknown): boolean {
+  return readAuthorAttachment(attachment)?.onAir === true;
 }
 
 /** 覚え書きから繋いだ時刻を読む。読めなければ null (= 失効として扱われる)。 */
@@ -188,7 +224,7 @@ export function isAuthorStale(
  * 作者の接続を、生きているものと失効したものに分ける。
  *
  * **1 本でも生きていれば作者はいる。** 同じ作者が複数のタブで開いているとき、
- * 1 つのタブの回線が切れてもライブは終わらない — 終わるのは最後の 1 本が切れたとき。
+ * 1 つのタブの回線が切れても在席は終わらない — 終わるのは最後の 1 本が切れたとき。
  */
 export function splitAuthors<T extends { readonly seenAt: number }>(
   authors: readonly T[],
@@ -229,6 +265,19 @@ export function canBroadcast(subject: BroadcastSubject): boolean {
   );
 }
 
+/**
+ * 作者として在席できる作品か (#691 / ADR 0108)。**公開範囲を問わない。**
+ *
+ * 在席は「作者がエディタで開いている間」を知るためのもので、限定公開の作品でも要る
+ * (編集の回の区切り — #679)。ライブにできるか (`canBroadcast`) はその上の条件。
+ * 書き出していない作品・凍結した作品は進まないので在席も取らない。
+ */
+export function canAttend(
+  subject: Pick<Sketch, "currentRevision" | "gistDeletedAt">
+): boolean {
+  return subject.currentRevision !== null && subject.gistDeletedAt === null;
+}
+
 /** D1 に今ある姿。行が無い (消された・tombstone) なら null を渡す。 */
 export interface LiveSubject extends BroadcastSubject {
   readonly liveSince: number | null;
@@ -259,21 +308,22 @@ export interface LiveStep {
 }
 
 /**
- * 作者がいるか (`present`) と D1 の今の姿から、次の一手を決める。
+ * ライブを選んでいる作者がいるか (`wanted`) と D1 の今の姿から、次の一手を決める。
  *
- * 呼ばれるのは作者が繋いだとき・切れたとき・Durable Object が失効を見に起きたとき。
- * **どこから呼んでも同じ答えになる** (今の状態だけで決まる) ので、書き込みに失敗しても、
- * 途中で DO が入れ替わっても、次に呼ばれたときに正しい姿へ寄る。
+ * **作者がいるだけではライブにしない** (#691 / ADR 0108)。生きている作者の接続のどれかが
+ * 「ライブを始める」を選んでいるときだけ立てる。
  *
- * 作者がいても出せない作品 (`live: false`) は、呼び出し側が作者の接続を閉じる。
+ * 呼ばれるのは作者が繋いだとき・切れたとき・ライブを選び直したとき・Durable Object が
+ * 失効を見に起きたとき。**どこから呼んでも同じ答えになる** (今の状態だけで決まる) ので、
+ * 書き込みに失敗しても、途中で DO が入れ替わっても、次に呼ばれたときに正しい姿へ寄る。
  */
 export function planLiveSince(
   subject: LiveSubject | null,
-  present: boolean
+  wanted: boolean
 ): LiveStep {
   if (subject === null) return { write: null, live: false };
 
-  const live = present && canBroadcast(subject);
+  const live = wanted && canBroadcast(subject);
   if (live) {
     return { write: subject.liveSince === null ? "start" : null, live };
   }

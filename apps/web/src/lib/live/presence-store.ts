@@ -8,7 +8,12 @@
 
 import type { Visibility } from "../sketches/sketch";
 
-import { canBroadcast, planLiveSince, type LiveSubject } from "./presence";
+import {
+  canAttend,
+  canBroadcast,
+  planLiveSince,
+  type LiveSubject,
+} from "./presence";
 
 /**
  * ライブ中として出してよい作品の条件 (`presence.ts` の `canBroadcast` と同じ)。
@@ -35,6 +40,11 @@ export interface LiveState {
   /** この後、ライブ中か。 */
   readonly live: boolean;
   /**
+   * 作者として在席できる作品か (`canAttend` — 書き出し済み・凍結していない・消していない)。
+   * できなければ、呼び出し側が作者の接続を閉じる (#691 / ADR 0108)。
+   */
+  readonly attendable: boolean;
+  /**
    * 作者がこの作品でリアクションの受け付けをオンにしているか (#206 / ADR 0039)。
    * ライブ中かどうかとは別の値 (ライブをまたいで覚える設定)。行が無ければ false。
    */
@@ -42,8 +52,9 @@ export interface LiveState {
 }
 
 /**
- * 作者がいるかどうかに、ライブのフラグを合わせる。返すのは「この後、ライブ中か」と、
- * リアクションの受け付けの設定。
+ * ライブを選んでいる作者がいるかどうか (`wanted` — #691 / ADR 0108) に、ライブのフラグを
+ * 合わせる。返すのは「この後、ライブ中か」・作者として在席できる作品か・リアクションの
+ * 受け付けの設定。
  *
  * 受け付けの設定は**同じ 1 行の読み取りで一緒に引く** (#206)。Durable Object は
  * hibernate で覚えていた値を失うので、突き合わせのたび (作者が繋いだ・受け付けを
@@ -59,7 +70,7 @@ export interface LiveState {
 export async function syncLiveSince(
   db: D1Database,
   sketchId: string,
-  present: boolean,
+  wanted: boolean,
   now: number
 ): Promise<LiveState> {
   const row = await db
@@ -82,8 +93,9 @@ export async function syncLiveSince(
           gistDeletedAt: row.gist_deleted_at,
           liveSince: row.live_since,
         };
-  const step = planLiveSince(subject, present);
+  const step = planLiveSince(subject, wanted);
   const liveReactions = row?.live_reactions === 1;
+  const attendable = subject !== null && canAttend(subject);
 
   if (step.write === "start") {
     // `updated_at` は動かさない。一覧の並びは「最後に手を入れた順」で、エディタを
@@ -97,12 +109,12 @@ export async function syncLiveSince(
       .bind(now, sketchId)
       .run();
     // 読んでから書くまでの間に出せなくなっていた。立っていないのでライブ中ではない。
-    return { live: result.meta.changes > 0, liveReactions };
+    return { live: result.meta.changes > 0, attendable, liveReactions };
   }
   if (step.write === "end") {
     await clearLiveSince(db, sketchId);
   }
-  return { live: step.live, liveReactions };
+  return { live: step.live, attendable, liveReactions };
 }
 
 /**

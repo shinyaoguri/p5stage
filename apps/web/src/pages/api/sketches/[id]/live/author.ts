@@ -1,9 +1,10 @@
 /**
  * 作者として同期チャネルに繋ぐエンドポイント (#205 / ADR 0037)。
  *
- * エディタが自分の公開作品を開いている間、ここへ WebSocket を繋ぎっぱなしにする。
- * **繋いでいる間が「ライブ」**で、Durable Object がその始まりと終わりを D1
- * (`sketches.live_since`) へ書き戻す。
+ * エディタが自分の作品を開いている間 (公開範囲を問わない)、ここへ WebSocket を
+ * 繋ぎっぱなしにする (在席)。**ライブはその上で作者が「ライブを始める」を選んでいる間**
+ * (#691 / ADR 0108)。選択は繋いだ後にこの接続で送られ、Durable Object がライブの
+ * 始まりと終わりを D1 (`sketches.live_since`) へ書き戻す。
  *
  * 閲覧者のエンドポイント (`../live.ts`) と分けてある。あちらはログイン不要で、
  * セッションを引かない。同じエンドポイントでセッションから作者を見分ける形にすると、
@@ -29,7 +30,7 @@ import {
 import { LIVE_ENDED_CODE } from "../../../../../lib/live/message";
 import {
   AUTHOR_CHANNEL_URL,
-  canBroadcast,
+  canAttend,
 } from "../../../../../lib/live/presence";
 import { isSketchId } from "../../../../../lib/sketches/id";
 import { getSketch } from "../../../../../lib/sketches/store";
@@ -66,7 +67,7 @@ export const GET: APIRoute = async ({ request, url, params }) => {
     );
   }
 
-  // 状態を変える (ライブのフラグを立てる) ので、書き込み系のエンドポイントと同じ守りを
+  // 状態を変える (ライブのフラグを立てる・在席を知らせる) ので、書き込み系のエンドポイントと同じ守りを
   // 通す (ADR 0008)。実行オリジンで動く他者のコードから、作者をライブ中にさせない。
   const foreign = rejectForeignOrigin(request, url);
   if (foreign !== null) return foreign;
@@ -82,11 +83,12 @@ export const GET: APIRoute = async ({ request, url, params }) => {
     return notFound();
   }
 
-  // 限定公開・未保存・凍結した作品はライブにならない。エディタは繋ぎにこないはずだが
-  // (`broadcastTarget`)、別のタブで公開範囲を変えた後などには来うる。
-  // 立てる文も同じ条件を持つので (`syncLiveSince`)、ここは DO を起こさないための足切り。
-  if (!canBroadcast(sketch)) {
-    return refuse(LIVE_ENDED_CODE, "not broadcastable");
+  // 未保存・凍結した作品には在席しない。公開範囲は問わない — 在席は作者がエディタで
+  // 開いている間を知るためのもので、ライブ (公開作品だけ) はその上で作者が選ぶ
+  // (#691 / ADR 0108)。エディタは繋ぎにこないはずだが (`presenceTarget`)、別のタブで
+  // 凍結した後などには来うる。ここは DO を起こさないための足切り。
+  if (!canAttend(sketch)) {
+    return refuse(LIVE_ENDED_CODE, "not attendable");
   }
 
   // 宛先だけを書き換えて渡す。ヘッダ (Upgrade など) は元の要求のまま。

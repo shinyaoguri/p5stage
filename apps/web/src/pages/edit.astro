@@ -222,8 +222,13 @@ const presencePingMs = presenceTiming(
   import { adoptGist, GistAdoptError } from "../scripts/sketch/gist-adopt";
   import {
     AuthorPresence,
-    broadcastTarget,
+    canStartLive,
+    liveView,
     pingIntervalFrom,
+    presenceTarget,
+    readLiveWish,
+    writeLiveWish,
+    type AuthorPresenceState,
   } from "../scripts/sketch/author-presence";
   import { BroadcastIndicator } from "../scripts/sketch/broadcast-indicator";
   import { ReactionFeed } from "../scripts/sketch/reaction-feed";
@@ -1232,21 +1237,22 @@ const presencePingMs = presenceTiming(
     const setPublicity = (next: Publicity) => {
       publicity = next;
       infoPanel.setVisibility(next.visibility);
-      // 公開にしたらライブが始まり、限定公開にしたら終わる (ADR 0037)。
+      // 限定公開にしたらライブを終える (ライブは公開作品だけ — #691 / ADR 0108)。
       syncPresence();
     };
 
     /**
-     * 作者として同期チャネルに繋ぐ (#205 / ADR 0037)。
+     * 作者として同期チャネルに繋ぐ (#205 / ADR 0037) と、ライブの選択 (#691 / ADR 0108)。
      *
-     * **保存済みの公開作品を開いている間はライブ中。** 始める・終えるの操作は無く、
-     * 繋ぐ作品は今の状態 (どの作品か・保存済みか・公開か・凍結していないか) から
-     * 決まる。状態が変わるところ (保存の着地・公開範囲の変更) から呼び直す。
+     * **保存済みの作品を開いている間は在席する** (公開範囲を問わない)。繋ぐ作品は今の
+     * 状態 (どの作品か・保存済みか・凍結していないか) から決まり、状態が変わるところ
+     * (保存の着地・公開範囲の変更) から呼び直す。**ライブは作者が「見せる」のメニューで
+     * 始める** — 公開作品だけ。選択はタブに覚え (`sessionStorage`)、再読み込みしても続く。
      *
-     * 状態は `data-broadcast` (E2E が見る) と操作列の印に出す。ライブは勝手に始まるので、
-     * 作者が気付けるのはこの印だけ (#205 の決めたこと 1)。
+     * ライブの状態は `data-broadcast` (E2E が見る) と操作列の印に出す。
      */
     const showMenu = new ShowMenu(showHost, {
+      onLiveChange: (live) => setLiveWanted(live),
       onCopied: () => showToast("作品ページの URL をコピーしました", "success"),
       onCopyFailed: (url) =>
         showToast(`URL をコピーできませんでした: ${url}`, "error"),
@@ -1268,14 +1274,27 @@ const presencePingMs = presenceTiming(
     showMenu.addItem(reactionsToggle.item);
     reactionsToggle.setEnabled(opened?.liveReactions ?? false);
     const reactionFeed = new ReactionFeed(reactionFeedHost);
+    /** 在席の接続の状態・ライブを選んでいるか・サーバがライブ中と答えたか (#691)。 */
+    let presenceState: AuthorPresenceState = "off";
+    let liveWanted = false;
+    let onAir = false;
+    const paintLive = () => {
+      const state = liveView(presenceState, liveWanted, onAir);
+      root.dataset.broadcast = state;
+      broadcastIndicator.render(state);
+      liveFavicon.render(state);
+      reactionsToggle.setPresence(state);
+      showMenu.update({ presence: state, live: liveWanted });
+    };
     const presence = new AuthorPresence({
       pingIntervalMs: pingIntervalFrom(root.dataset.presencePingMs),
       onState: (state) => {
-        root.dataset.broadcast = state;
-        broadcastIndicator.render(state);
-        liveFavicon.render(state);
-        reactionsToggle.setPresence(state);
-        showMenu.update({ presence: state });
+        presenceState = state;
+        paintLive();
+      },
+      onLive: (live) => {
+        onAir = live;
+        paintLive();
       },
       // 今この作品を見ている数 (#205 第 4 段)。印の横に小さく添え、「見せる」の状態の
       // 1 行でも言う。
@@ -1296,23 +1315,40 @@ const presencePingMs = presenceTiming(
      * いなかった。揃った時点で 1 回決める (下の `presenceReady = true` の直後)。
      */
     let presenceReady = false;
+    const presenceSubject = () => ({
+      sketchId: saver.state.sketchId,
+      saved: saver.state.gist !== null,
+      visibility: publicity.visibility,
+      frozen: saver.frozen,
+    });
+    /** ライブを始める・終える (#691)。今の作品について選び、タブに覚える。 */
+    const setLiveWanted = (live: boolean) => {
+      const subject = presenceSubject();
+      const target = presenceTarget(subject);
+      liveWanted = live && target !== null && canStartLive(subject);
+      if (target !== null) writeLiveWish(target, liveWanted);
+      presence.setLive(liveWanted);
+      paintLive();
+    };
     const syncPresence = () => {
+      const subject = presenceSubject();
       // 「見せる」は保存済みなら出す (ライブになるかとは別 — ADR 0099 決定 3)。
       showMenu.update({
-        sketchId: saver.state.sketchId,
-        saved: saver.state.gist !== null,
-        visibility: publicity.visibility,
-        frozen: saver.frozen,
+        sketchId: subject.sketchId,
+        saved: subject.saved,
+        visibility: subject.visibility,
+        frozen: subject.frozen,
       });
       if (!presenceReady) return;
-      presence.setTarget(
-        broadcastTarget({
-          sketchId: saver.state.sketchId,
-          saved: saver.state.gist !== null,
-          visibility: publicity.visibility,
-          frozen: saver.frozen,
-        })
-      );
+      const target = presenceTarget(subject);
+      presence.setTarget(target);
+      // ライブの選択はタブに覚えた値から。始められない作品 (限定公開へ変えた・凍結した)
+      // になったら選択ごと取り消す — 公開へ戻しても勝手にライブへ戻らない。
+      const remembered = target !== null && readLiveWish(target);
+      if (remembered && !canStartLive(subject)) writeLiveWish(target, false);
+      liveWanted = remembered && canStartLive(subject);
+      presence.setLive(liveWanted);
+      paintLive();
     };
     // 離れるときは自分から閉じる。閉じた知らせがサーバへ届けば、失効を待たずに
     // ライブが終わる。戻る操作でページが生き返ったら (bfcache)、繋ぎ直す。

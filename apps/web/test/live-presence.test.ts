@@ -5,7 +5,8 @@
  * 実地で試すには回線を抜いて分単位で待つしかない。ここで固定するのは、壊れても
  * **黙って一覧がずれるだけ**の判断 — 誰も気付かない種類の失敗。
  *
- * - 作者が繋ぐと立ち、最後の 1 本が切れると倒れる (複数タブ)
+ * - ライブを選んだ作者が繋ぐと立ち、最後の 1 本が切れるか選択を取り消すと倒れる (複数タブ)。
+ *   **作者が繋いだだけでは立たない** (#691 / ADR 0108)
  * - 生存確認が途絶えた接続はしきい値を超えたら失効し、ちょうどは生きている
  * - 限定公開・未保存・凍結した作品には立たない (立っていたら倒す)
  * - D1 に書くのは変わり目だけ
@@ -16,13 +17,17 @@ import { describe, expect, it } from "vitest";
 import {
   AUTHOR_CHANNEL_URL,
   PRESENCE_PING_SECONDS,
+  canAttend,
   canBroadcast,
   isAuthorChannelRequest,
   isAuthorStale,
   lastSeenAt,
   planLiveSince,
   presenceTiming,
+  readAuthorAttachment,
   readConnectedAt,
+  readOnAir,
+  readWantsLive,
   showsLiveMark,
   splitAuthors,
   type LiveSubject,
@@ -180,6 +185,41 @@ describe("失効の判定", () => {
       STALE
     );
     expect(fresh).toHaveLength(1);
+  });
+});
+
+describe("在席できる作品 (#691)", () => {
+  it("書き出し済みで凍結していなければ、公開範囲を問わず在席する", () => {
+    expect(canAttend(subject())).toBe(true);
+    expect(canAttend(subject({ visibility: "unlisted" }))).toBe(true);
+  });
+
+  it("一度も保存していない作品・凍結した作品には在席しない", () => {
+    expect(canAttend(subject({ currentRevision: null }))).toBe(false);
+    expect(canAttend(subject({ gistDeletedAt: 1 }))).toBe(false);
+  });
+});
+
+describe("作者の接続の覚え書き (#691)", () => {
+  it("ライブの選択と、突き合わせが書いたライブ中かを読む", () => {
+    const attachment = { connectedAt: 1, wantsLive: true, onAir: true };
+    expect(readWantsLive(attachment)).toBe(true);
+    expect(readOnAir(attachment)).toBe(true);
+    expect(readAuthorAttachment(attachment)).toEqual({
+      connectedAt: 1,
+      liveReactions: false,
+      wantsLive: true,
+      onAir: true,
+    });
+  });
+
+  it("持っていない・形が違うなら選んでいない・ライブ中ではない側に倒す", () => {
+    expect(readWantsLive({ connectedAt: 1 })).toBe(false);
+    expect(readOnAir({ connectedAt: 1 })).toBe(false);
+    expect(readWantsLive({ connectedAt: 1, wantsLive: "yes" })).toBe(false);
+    // 繋いだ時刻が読めない覚え書きは、失効の側に倒れている (書き直しで化けさせない)。
+    expect(readAuthorAttachment({ wantsLive: true })).toBeNull();
+    expect(readWantsLive(null)).toBe(false);
   });
 });
 
@@ -398,6 +438,28 @@ describe("フラグの読み書き (syncLiveSince)", () => {
     const db = new FakeD1(null);
     expect(await liveAfter(db, true)).toBe(false);
     expect(db.writes).toHaveLength(0);
+  });
+
+  it("在席できる作品かを同じ 1 行の読み取りで返す (#691)", async () => {
+    const attend = async (overrides: Partial<ReturnType<typeof row>>) =>
+      (
+        await syncLiveSince(
+          new FakeD1(row(overrides)) as unknown as D1Database,
+          "S",
+          false,
+          NOW
+        )
+      ).attendable;
+    expect(await attend({})).toBe(true);
+    // 限定公開でも在席はする (ライブにはならない)。
+    expect(await attend({ visibility: "unlisted" })).toBe(true);
+    expect(await attend({ current_revision: null })).toBe(false);
+    expect(await attend({ gist_deleted_at: NOW - 10 })).toBe(false);
+    const gone = new FakeD1(null);
+    expect(
+      (await syncLiveSince(gone as unknown as D1Database, "S", false, NOW))
+        .attendable
+    ).toBe(false);
   });
 
   it("リアクションの受け付けの設定を同じ 1 行の読み取りで返す (#206)", async () => {
