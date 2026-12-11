@@ -712,54 +712,67 @@ export async function updateSketch(
   return getSketch(db, id);
 }
 
-/** 派生元として `LICENSE` に書く、親の事実。 */
-export interface LicenseParent {
+/** `LICENSE` に書く、系譜の 1 世代の事実。 */
+export interface LicenseLineageNode {
   readonly id: string;
-  readonly ownerId: number;
   readonly ownerLogin: string;
-  /** tombstone では空文字 (削除で名前を消す — `deleteSketch`)。 */
-  readonly title: string;
   readonly visibility: Visibility;
   /** 削除した作品 (tombstone — ADR 0026) なら非 null。 */
   readonly deletedAt: number | null;
+  /** 派生した時点の中身の指紋 (ADR 0084)。派生でない・分からなければ null。 */
+  readonly forkedFromDigest: string | null;
 }
 
 /**
- * 派生元を引く (#289 / ADR 0044)。**削除した作品 (tombstone) も引く。**
- *
- * 親が消えても、子が受け取った許しと元の作者のクレジットは消えない。`getSketch` は
- * tombstone を「無い」と答えるので、`LICENSE` に元の作者を書くには足りない。
+ * 系譜を辿る深さの上限。派生は新しい作品にしか派生元を書かないので循環は起きないが、
+ * 行が壊れていても問い合わせが終わるようにしておく。実際の系譜が届く深さではない。
  */
-export async function getLicenseParent(
+const LICENSE_LINEAGE_LIMIT = 1000;
+
+/**
+ * 作品と、その派生元を先祖まで引く (#289 / #709)。先頭が `id` の作品で、後ろほど上流。
+ * 作品が無ければ空。**削除した作品 (tombstone) も引く。**
+ *
+ * 上流が消えても、子が受け取った許しと元の作者のクレジットは消えない。`getSketch` は
+ * tombstone を「無い」と答えるので、`LICENSE` に元の作者を書くには足りない。tombstone は
+ * 派生元の列を持ち続ける (`deleteSketch`) ので、消えた作品の先まで辿れる。
+ */
+export async function getLicenseLineage(
   db: D1Database,
   id: string
-): Promise<LicenseParent | null> {
-  const row = await db
+): Promise<LicenseLineageNode[]> {
+  const { results } = await db
     .prepare(
-      `SELECT s.id, s.owner_id, u.login AS owner_login, s.title,
-              s.visibility, s.deleted_at
-         FROM sketches s
+      `WITH RECURSIVE lineage (id, depth) AS (
+         SELECT ?1, 0
+         UNION ALL
+         SELECT s.forked_from_sketch_id, l.depth + 1
+           FROM lineage l
+           JOIN sketches s ON s.id = l.id
+          WHERE s.forked_from_sketch_id IS NOT NULL AND l.depth < ?2
+       )
+       SELECT s.id, u.login AS owner_login, s.visibility, s.deleted_at,
+              s.forked_from_digest
+         FROM lineage l
+         JOIN sketches s ON s.id = l.id
          JOIN users u ON u.id = s.owner_id
-        WHERE s.id = ?`
+        ORDER BY l.depth`
     )
-    .bind(id)
-    .first<{
+    .bind(id, LICENSE_LINEAGE_LIMIT)
+    .all<{
       id: string;
-      owner_id: number;
       owner_login: string;
-      title: string;
       visibility: string;
       deleted_at: number | null;
+      forked_from_digest: string | null;
     }>();
-  if (row === null) return null;
-  return {
+  return results.map((row) => ({
     id: row.id,
-    ownerId: row.owner_id,
     ownerLogin: row.owner_login,
-    title: row.title,
     visibility: row.visibility as Visibility,
     deletedAt: row.deleted_at,
-  };
+    forkedFromDigest: row.forked_from_digest,
+  }));
 }
 
 /**
