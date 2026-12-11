@@ -120,7 +120,7 @@
     // 実行 iframe を配信する別オリジン (要件 5.1)。
     // ここは本番値。ローカルは .dev.vars で上書きする (.dev.vars.example 参照)。
     "PUBLIC_PREVIEW_ORIGIN": "https://preview.p5stage.org",
-    // 作品ごとの実行オリジンのテンプレート (#628 / ADR 0101)。例 `https://s-{key}.p5stage.org`。
+    // 作品ごとの実行オリジンのテンプレート (#628 / ADR 0102)。例 `https://s-{key}.p5stage.org`。
     // 空なら作品ごとに分けず、すべて上の PUBLIC_PREVIEW_ORIGIN で動かす。本番は `*.p5stage.org`
     // のワイルドカード DNS と preview Worker のルートが入ってから値を入れる。
     "PUBLIC_SKETCH_ORIGIN_TEMPLATE": "",
