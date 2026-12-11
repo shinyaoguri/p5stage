@@ -1,5 +1,6 @@
 /**
- * 分割表示 (#182 / ADR 0032) と、右上の表示モードの切り替え (#312) の回帰テスト。
+ * 分割表示 (#182 / ADR 0032) と、帯の表示モードの切り替え (#312 → #633 / ADR 0099 決定 4)
+ * の回帰テスト。
  *
  * 配置は CSS だけで切り替えるので、単体テストでは「本当に並んだか」「スケッチが
  * ペインの寸法で動くか」が分からない。もう 1 つの肝はショートカットで、⌘/Ctrl + Shift + `\`
@@ -41,31 +42,39 @@ async function layout(page: Page): Promise<string | undefined> {
   return page.evaluate(() => document.documentElement.dataset.layout);
 }
 
-const MODE_BUTTONS = {
-  edit: "#mode-edit",
-  interact: "#mode-interact",
-  split: "#mode-split",
-} as const;
+/**
+ * 見え方 (ADR 0099 決定 4)。`code` はコードを出すか、`split` は出したときに分けるか
+ * (隠している間も覚えている)。
+ */
+interface View {
+  readonly code: boolean;
+  readonly split: boolean;
+}
 
-type Mode = keyof typeof MODE_BUTTONS;
+const SHOWN: View = { code: true, split: false };
+const SPLIT: View = { code: true, split: true };
+const HIDDEN: View = { code: false, split: false };
 
 /**
- * 表示モードの切り替えが今どれを示しているか。3 つのうちちょうど 1 つが押下表示で、
- * それが正本 (`html[data-layout]` / `html[data-interact]`) と揃っていること。
+ * 表示モードの 2 つのボタンが今の見え方を示し、それが正本 (`html[data-layout]` /
+ * `html[data-interact]`) と揃っていること。「分ける」はコードを出している間だけ出る。
+ * コードを隠している間は、分けた並べ方を覚えていても全面に描く (`overlay`)。
  */
-async function expectMode(page: Page, mode: Mode): Promise<void> {
-  for (const [name, selector] of Object.entries(MODE_BUTTONS)) {
-    await expect(page.locator(selector)).toHaveAttribute(
-      "aria-pressed",
-      String(name === mode)
-    );
-  }
+async function expectView(page: Page, view: View): Promise<void> {
+  await expect(page.locator("#view-code")).toHaveAttribute(
+    "aria-pressed",
+    String(view.code)
+  );
+  const split = page.locator("#view-split");
+  await expect(split).toHaveAttribute("aria-pressed", String(view.split));
+  if (view.code) await expect(split).toBeVisible();
+  else await expect(split).toBeHidden();
   await expect
     .poll(() => layout(page))
-    .toBe(mode === "split" ? "split" : "overlay");
+    .toBe(view.code && view.split ? "split" : "overlay");
   await expect(page.locator("html")).toHaveAttribute(
     "data-interact",
-    String(mode === "interact")
+    String(!view.code)
   );
 }
 
@@ -95,16 +104,16 @@ async function clickSketchUntilPressed(page: Page): Promise<void> {
 }
 
 test.describe("分割表示", () => {
-  test("表示モードの「分割」で並べると、スケッチは右のペインに収まり、リロードしても残る", async ({
+  test("表示モードの「分ける」で並べると、スケッチは右のペインに収まり、リロードしても残る", async ({
     page,
   }) => {
     await openEditor(page);
     const viewport = page.viewportSize();
     if (viewport === null) throw new Error("viewport がありません");
 
-    await page.locator("#mode-split").click();
+    await page.locator("#view-split").click();
 
-    await expectMode(page, "split");
+    await expectView(page, SPLIT);
     // エディタ側が半分 (既定の比率)。スケッチは右半分から始まる。
     await expect
       .poll(async () => Math.round((await stageBox(page)).x))
@@ -116,40 +125,48 @@ test.describe("分割表示", () => {
 
     await page.reload();
     await expectGeneration(page, 1);
-    await expectMode(page, "split");
+    await expectView(page, SPLIT);
     expect(Math.round((await stageBox(page)).x)).toBe(viewport.width / 2);
   });
 
-  test("表示モードは 3 つを行き来でき、ショートカットで変えても切り替えの表示が追随する", async ({
+  test("コードの出し入れと並べ方を行き来でき、ショートカットで変えても切り替えの表示が追随する", async ({
     page,
   }) => {
     await openEditor(page);
-    await expectMode(page, "edit");
+    await expectView(page, SHOWN);
 
-    // 重ね・操作 → 分割 (操作モードを抜ける) → 重ね・操作 (分割から直接戻る)。
-    await page.locator("#mode-interact").click();
-    await expectMode(page, "interact");
-    await page.locator("#mode-split").click();
-    await expectMode(page, "split");
+    // 隠す → 出す (前の並べ方 = 重ね に戻る)。
+    await page.locator("#view-code").click();
+    await expectView(page, HIDDEN);
+    await page.locator("#view-code").click();
+    await expectView(page, SHOWN);
+
+    // 分ける → 隠す (並べ方は覚えたまま全面に描く) → 出すと分けた並べ方に戻る。
+    await page.locator("#view-split").click();
+    await expectView(page, SPLIT);
+    await page.locator("#view-code").click();
+    await expectView(page, { code: false, split: true });
+    await expect(page.locator("#split-divider")).toBeHidden();
+    await page.locator("#view-code").click();
+    await expectView(page, SPLIT);
     await expect(page.locator("#editor")).toHaveCSS("pointer-events", "auto");
-    await page.locator("#mode-interact").click();
-    await expectMode(page, "interact");
 
-    // 分割 → 重ね・編集 に戻ると、そのまま書ける。
-    await page.locator("#mode-split").click();
-    await expectMode(page, "split");
-    await page.locator("#mode-edit").click();
-    await expectMode(page, "edit");
+    // 分けるを戻すと重ね。そのまま書ける。
+    await page.locator("#view-split").click();
+    await expectView(page, SHOWN);
     await page.keyboard.type("// e2e-back");
     await expect(page.locator("#editor")).toContainText("e2e-back");
 
     // ショートカットで変えても、切り替えの表示が正本と揃う。
     await page.keyboard.press(SPLIT_SHORTCUT);
-    await expectMode(page, "split");
+    await expectView(page, SPLIT);
     await page.keyboard.press(SPLIT_SHORTCUT);
-    await expectMode(page, "edit");
+    await expectView(page, SHOWN);
     await page.keyboard.press("ControlOrMeta+Backslash");
-    await expectMode(page, "interact");
+    await expectView(page, HIDDEN);
+    // 隠している間の ⌘⇧\ は、出して分ける (隠したまま並べ方だけ変えても見えない)。
+    await page.keyboard.press(SPLIT_SHORTCUT);
+    await expectView(page, SPLIT);
   });
 
   test("配置は設定パネルに出さない (表示モードが持つ)", async ({ page }) => {
@@ -206,30 +223,27 @@ test.describe("分割表示", () => {
     await expect(page.locator("#split-divider")).toBeHidden();
   });
 
-  test("並べている間は ⌘\\ で操作モードに入らない。入ったまま並べると抜ける", async ({
+  test("並べている間も ⌘\\ でコードを隠せる。作品を全面に描き、出し直すと並べ方が戻る", async ({
     page,
   }) => {
     await openEditor(page);
-
-    await page.locator("#mode-interact").click();
-    await expect(page.locator("html")).toHaveAttribute("data-interact", "true");
+    const viewport = page.viewportSize();
+    if (viewport === null) throw new Error("viewport がありません");
 
     await page.keyboard.press(SPLIT_SHORTCUT);
-    await expect.poll(() => layout(page)).toBe("split");
-    await expect(page.locator("html")).toHaveAttribute(
-      "data-interact",
-      "false"
-    );
-    // エディタは薄いまま残らない (操作を受ける)。切り替えは分割の間も出ている。
-    await expect(page.locator("#editor")).toHaveCSS("pointer-events", "auto");
-    await expectMode(page, "split");
+    await expectView(page, SPLIT);
 
-    // ⌘\ は何もしない。
     await page.keyboard.press("ControlOrMeta+Backslash");
-    await expect(page.locator("html")).toHaveAttribute(
-      "data-interact",
-      "false"
-    );
+    await expectView(page, { code: false, split: true });
+    // 作品は画面の左端から (分けて描かない)。コードは隠れて操作を受けない。
+    await expect.poll(async () => Math.round((await stageBox(page)).x)).toBe(0);
+    await expect(page.locator("#editor")).toHaveCSS("visibility", "hidden");
+
+    await page.keyboard.press("ControlOrMeta+Backslash");
+    await expectView(page, SPLIT);
+    await expect
+      .poll(async () => Math.round((await stageBox(page)).x))
+      .toBe(viewport.width / 2);
     await expect(page.locator("#editor")).toHaveCSS("pointer-events", "auto");
   });
 

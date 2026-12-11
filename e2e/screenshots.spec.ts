@@ -242,7 +242,7 @@ const SHOTS = [
   {
     file: "sketch-page-view-mode-motion.webp",
     caption:
-      "作品ページの表示モード (動き) — 作品 → 重ね → 分ける → 作品 と帯の切り替えを押す。スケッチは動いたまま (実行 iframe を付け替えない) #321 / #466",
+      "作品ページの表示モード (動き) — 帯の「コード」で出す (重ね) → 「分ける」→ 「コード」で隠す と押す。スケッチは動いたまま (実行 iframe を付け替えない) #321 / #466",
   },
   {
     file: "sketch-page-scrub.png",
@@ -800,8 +800,8 @@ test.describe("画面の証跡 @shots", () => {
     await page.screenshot({ path: `${OUT}/sketch-page-more.png` });
     await page.keyboard.press("Escape");
 
-    // 表示モード (#321 → ADR 0079)。重ね と 分ける。
-    await page.locator("#view-overlay").click();
+    // 表示モード (#321 → ADR 0079 → ADR 0099 決定 4)。コードを出す (重ね) と 分ける。
+    await page.locator("#view-code").click();
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-page-overlay.png` });
     await page.locator("#view-split").click();
@@ -811,8 +811,8 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-page-split-narrow.png` });
 
-    // 狭い画面では帯が 2 段になる (既定の形)。
-    await page.locator("#view-work").click();
+    // 狭い画面では帯が 2 段になる (既定の形 — コードを隠す)。
+    await page.locator("#view-code").click();
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-page-narrow.png` });
     await openSketchDrawer(page);
@@ -1896,7 +1896,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await setProjectName(page, "tidal-glow-z2w");
-    await page.locator("#mode-interact").click();
+    await page.locator("#view-code").click();
     await expect(page.locator("html")).toHaveAttribute("data-interact", "true");
     await settle(page);
     await page.screenshot({ path: `${OUT}/interact.png` });
@@ -2424,10 +2424,14 @@ test.describe("画面の証跡 @shots", () => {
       await settle(page);
       const from = elapsed();
 
-      // 既定 (作品) → 重ね → 分ける → 作品 に戻す。
+      // 既定 (コードを隠す) → コードを出す (重ね) → 分ける → コードを隠す。
       await page.waitForTimeout(1000);
-      for (const mode of ["overlay", "split", "work"] as const) {
-        await page.locator(`#view-${mode}`).click();
+      for (const [button, mode] of [
+        ["code", "overlay"],
+        ["split", "split"],
+        ["code", "work"],
+      ] as const) {
+        await page.locator(`#view-${button}`).click();
         await expect(page.locator(".sketch-page")).toHaveAttribute(
           "data-view",
           mode
