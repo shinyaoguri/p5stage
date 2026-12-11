@@ -1,14 +1,14 @@
 /**
- * 書いている間は上端の帯を沈める (#504 / ADR 0077 決定 2)。
+ * 書いている間は上端の帯を透かす (#504 / ADR 0077 決定 2、#622 / ADR 0097 決定 2-3)。
  *
- * 見るのは 2 つの判定。打鍵のうち書く手の動きだけで沈み (ショートカットでは沈まない)、
- * ポインタが画面上で実際に動いたときだけ戻る (座標の変わらない合成の mousemove では
- * 戻らない)。DOM に繋ぐ部分は E2E (e2e/quiet-bar.spec.ts) が見る。
+ * 見るのは打鍵の判定。書く手の動きだけで沈み、ショートカットでは沈まない。戻すきっかけ
+ * (帯に乗せる・押す・フォーカスが入る) は DOM のイベントそのもので、E2E
+ * (e2e/quiet-bar.spec.ts) が見る。
  */
 
 import { describe, expect, it } from "vitest";
 
-import { pointerMoved, quietsBar } from "../src/scripts/editor/quiet-bar";
+import { quietsBar } from "../src/scripts/editor/quiet-bar";
 
 const key = (
   name: string,
@@ -50,22 +50,5 @@ describe("quietsBar", () => {
     for (const name of ["Meta", "Control", "Alt", "Shift", "CapsLock"]) {
       expect(quietsBar(key(name))).toBe(false);
     }
-  });
-});
-
-describe("pointerMoved", () => {
-  it("画面上の座標が変われば動いたと数える", () => {
-    const before = { screenX: 100, screenY: 200 };
-    expect(pointerMoved(before, { screenX: 101, screenY: 200 })).toBe(true);
-    expect(pointerMoved(before, { screenX: 100, screenY: 199 })).toBe(true);
-  });
-
-  it("座標が同じなら動いていない (スクロールで合成された mousemove)", () => {
-    const before = { screenX: 100, screenY: 200 };
-    expect(pointerMoved(before, { screenX: 100, screenY: 200 })).toBe(false);
-  });
-
-  it("初めて知った位置は動いたと数えない", () => {
-    expect(pointerMoved(null, { screenX: 0, screenY: 0 })).toBe(false);
   });
 });

@@ -97,7 +97,7 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
     return found;
   }
 
-  test("ホーム・タブ・実行と作品名・操作列が 1 本の帯に収まり、実行面は帯の下から始まる", async ({
+  test("ホーム・タブ・実行と作品名・操作列が 1 本の帯に収まり、実行面はウィンドウ全体に敷かれる", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -113,14 +113,18 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
     ]) {
       await expect(bar.locator(selector)).toHaveCount(1);
     }
-    // 地は墨 (`--bg`) で、作品は帯の下に隠れない。
+    // 書いていない間の地は墨 (`--bg`)。
     await expect(bar).toHaveCSS("background-color", "rgb(11, 11, 12)");
     const barBox = await box(page, ".editor-bar");
     expect(barBox.y).toBe(0);
     expect(barBox.width).toBe(1280);
+    // 実行面はウィンドウ全体で、帯はその上に重なる (ADR 0097 決定 1)。エディタは帯の
+    // 下から始まる (コードの先頭行がボタンの下に潜らない)。
     const stage = await box(page, "#stage");
-    expect(stage.y).toBe(barBox.y + barBox.height);
-    expect((await box(page, "#editor")).y).toBeGreaterThan(stage.y);
+    expect(stage).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
+    expect((await box(page, "#editor")).y).toBeGreaterThan(
+      barBox.y + barBox.height
+    );
 
     // 実行と作品名は帯の中央に来る。
     const center = await box(page, "#project-bar");
