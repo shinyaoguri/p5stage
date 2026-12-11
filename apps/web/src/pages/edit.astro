@@ -123,8 +123,9 @@ const presencePingMs = presenceTiming(
                 ライブの印には押す操作が無く、ライブ中であることに気付くためのもの。隣に
                 リアクションの受け付けのスイッチ (#206 / ADR 0039) が並ぶ。 */}
           <div id="broadcast-controls" />
-          {/* 表示モード (#312)。「重ね・編集 / 重ね・操作 (#178 / ADR 0031) / 分割
-                (#182 / ADR 0032)」の 3 択を 1 つの切り替えで示す。 */}
+          {/* 表示モード (#633 / ADR 0099 決定 4)。「コード」(出す / 隠す — 隠している間が
+                操作モード #178 / ADR 0031) と「分ける」(#182 / ADR 0032) の 2 つのボタン。
+                作品ページと同じ部品 (scripts/ui/view-toggle.ts)。 */}
           <div id="view-mode-controls" />
           {/* 画面を最大化する (#87 の段階 1)。使えない環境では中身ごと出ない。 */}
           <div id="fullscreen-controls" />
@@ -188,11 +189,14 @@ const presencePingMs = presenceTiming(
   import { FileTabs } from "../scripts/editor/file-tabs";
   import { InteractMode } from "../scripts/editor/interact-mode";
   import { QuietBar } from "../scripts/editor/quiet-bar";
+  import { SplitView } from "../scripts/editor/split-view";
   import {
-    viewModeShortcuts,
-    type ViewMode,
-  } from "../scripts/editor/view-mode";
-  import { SplitView, type Layout } from "../scripts/editor/split-view";
+    editorCodeView,
+    effectiveLayout,
+    toggleCode,
+    toggleSplit,
+    type CodeView,
+  } from "../lib/sketches/view-mode";
   import { isRunShortcut } from "../scripts/editor/run-shortcut";
   import { confirmTerms } from "../scripts/legal/terms-dialog";
   import { retryAfterTerms } from "../scripts/legal/terms-required";
@@ -257,7 +261,7 @@ const presencePingMs = presenceTiming(
   import { SettingsPanel } from "../scripts/settings/settings-panel";
   import { withSetting } from "../scripts/settings/settings";
   import { mountFullscreenButton } from "../scripts/ui/fullscreen-button";
-  import { SegmentedSwitch } from "../scripts/ui/segmented-switch";
+  import { ViewToggle } from "../scripts/ui/view-toggle";
   import { formatSavedAt } from "../scripts/ui/format-saved-at";
   import { showToast } from "../scripts/ui/toast";
   import { LiveFavicon } from "../scripts/ui/live-favicon";
@@ -474,86 +478,70 @@ const presencePingMs = presenceTiming(
       // 操作モードの間はフォーカスがスケッチにあり、ショートカットはランナーが中継してくる
       // (ADR 0031)。戻るのと実行の 2 つだけ。
       // 分割表示でスケッチをクリックした後も同じ (ADR 0032)。
+      // `exit-interact` は ⌘\ の中継で、名前は操作モードから戻るだけだった頃のもの
+      // (プロトコルの値は変えない)。今は「コード」の出し入れとして受ける — 分けて
+      // 並べた作品を押した後の ⌘\ はコードを隠す (ADR 0099 決定 4)。
       onShortcut: (action) => {
-        if (action === "exit-interact") interact.exit();
-        else if (action === "toggle-split") toggleLayout();
+        if (action === "exit-interact") selectView(toggleCode(currentView()));
+        else if (action === "toggle-split")
+          selectView(toggleSplit(currentView()));
         else run();
       },
     });
 
     /**
-     * 操作モード (#178 / ADR 0031)。透過エディタを一時的に退けて、スケッチを
-     * クリック・キーで操作する。出入りは下の表示モードの切り替えと ⌘\。
+     * 操作モード (#178 / ADR 0031)。コードを隠して、スケッチをクリック・キーで操作する。
+     * 出入りは下の表示モードの「コード」と ⌘\。
      */
     const interact = new InteractMode({
       ...(root === null ? {} : { bannerHost: root }),
       onEnter: () => {
-        syncViewMode();
+        syncView();
         host.focusSketch();
       },
       onExit: () => {
-        syncViewMode();
+        syncView();
         editor.focus();
       },
     });
 
     /**
-     * 表示モード (#312)。重ね・編集 / 重ね・操作 / 分割 の 3 つは、分割の間は
-     * 操作モードを抜けるので 1 つの切り替えになる。正本は 2 つ (設定の `layout` と
-     * 操作モード) のまま持ち、今どれかはそこから導く — ショートカット (⌘\ / ⌘⇧\) で
-     * 変わったときも、ここを通して部品の表示を揃える (`syncViewMode`)。
+     * 表示モード (#633 / ADR 0099 決定 4)。「コード」(出す / 隠す) と「分ける」の 2 つの
+     * ボタンで、作品ページと同じ部品・同じキー。正本は 2 つのまま持つ — 並べ方は設定の
+     * `layout`、出し入れは操作モード (隠している間が操作モード)。ショートカット
+     * (⌘\ / ⌘⇧\) で変わったときも、ここを通して部品の表示を揃える (`syncView`)。
+     *
+     * コードを隠している間は分けて描かない (作品を全面に描く) が、設定の `layout` は
+     * 変えない。出し直すと前の並べ方に戻る。
      */
-    const keys = viewModeShortcuts();
-    const viewModeSwitch = new SegmentedSwitch<ViewMode>(viewModeHost, {
-      label: "表示モード",
-      value: currentViewMode(),
-      options: [
-        {
-          value: "edit",
-          id: "mode-edit",
-          icon: "code",
-          label: `重ねてコードを編集する (${keys.interact})`,
-        },
-        {
-          value: "interact",
-          id: "mode-interact",
-          icon: "pointer",
-          label: `重ねてスケッチを操作する (${keys.interact})`,
-        },
-        {
-          value: "split",
-          id: "mode-split",
-          icon: "split",
-          label: `エディタとスケッチを分けて並べる (${keys.split})`,
-        },
-      ],
-      onSelect: (mode) => selectViewMode(mode),
+    function currentView(): CodeView {
+      return editorCodeView(settings.layout, interact.active);
+    }
+
+    const viewToggle = new ViewToggle(viewModeHost, {
+      value: currentView(),
+      onChange: (next) => selectView(next),
     });
 
-    function currentViewMode(): ViewMode {
-      if (splitView.split) return "split";
-      return interact.active ? "interact" : "edit";
+    /** 今の見え方を画面に写す (並べ方の CSS と、切り替えの押下表示)。 */
+    function syncView(): void {
+      const view = currentView();
+      splitView.apply({ ...settings, layout: effectiveLayout(view) });
+      viewToggle.value = view;
     }
 
-    function syncViewMode(): void {
-      viewModeSwitch.value = currentViewMode();
-    }
-
-    function selectViewMode(mode: ViewMode): void {
-      if (mode === "split") {
-        // 操作モードは applySettings が抜ける (分割の間は要らない)。
-        updateSettings(withSetting(settings, "layout", "split"));
-        return;
+    function selectView(next: CodeView): void {
+      const layout = next.split ? "split" : "overlay";
+      if (layout !== settings.layout) {
+        updateSettings(withSetting(settings, "layout", layout));
       }
-      if (splitView.split) {
-        updateSettings(withSetting(settings, "layout", "overlay"));
-      }
-      if (mode === "interact") interact.enter();
-      else {
+      if (next.code) {
         interact.exit();
-        // 分割から戻ったときは操作モードに入っていないので exit は何もしない。
-        // 書きに戻る操作なのでエディタへフォーカスを返す。
+        // 既に出していたとき (並べ方だけ変えた) も、書きに戻る操作なのでエディタへ
+        // フォーカスを返す。
         editor.focus();
+      } else {
+        interact.enter();
       }
     }
 
@@ -1332,13 +1320,10 @@ const presencePingMs = presenceTiming(
      * 切り替え・仕切りのドラッグ — ADR 0032) もここを通る。
      */
     function applySettings(next: EditorSettings): void {
-      // 分割表示ではスケッチを何も覆わないので、操作モードは要らない。入ったまま
-      // 並べると、エディタが薄く透けたまま操作を受けない状態で残る。
-      if (next.layout === "split") interact.exit();
       settings = next;
       applyCssVariables(next);
-      splitView.apply(next);
-      syncViewMode();
+      // 並べ方はコードを出している間だけ画面に当たる (syncView)。
+      syncView();
       editor.applySettings(next);
       settingsSaver.save(next);
     }
@@ -1347,11 +1332,6 @@ const presencePingMs = presenceTiming(
     function updateSettings(next: EditorSettings): void {
       applySettings(next);
       settingsPanel.setSettings(next);
-    }
-
-    function toggleLayout(): void {
-      const next: Layout = splitView.split ? "overlay" : "split";
-      updateSettings(withSetting(settings, "layout", next));
     }
 
     // 間引いた書き込みがページを離れるときに残らないようにする。モバイルでは
@@ -1670,11 +1650,11 @@ const presencePingMs = presenceTiming(
 
     // エディタの外 (ボタンやファイル選択) にフォーカスがあるときの ⌘/Ctrl+Enter。
     // エディタ内の keydown は CodeEditor 側が受け取って伝播を止めるので二重に走らない。
-    // 操作モードの入り・戻り (⌘/Ctrl + \、JIS は ¥ — ADR 0031)。エディタの中でも
-    // 外でも効くよう、捕捉段で Monaco より先に聞く。スケッチにフォーカスがある間は
-    // ここへは来ず、ランナーが中継してくる (`onShortcut`)。
-    // 分割表示の切り替え (⌘/Ctrl + Shift + \ — ADR 0032) も同じ場所で聞く。
-    // 分割表示の間の ⌘\ は何もしない (操作モードは要らない) が、既定の動作は止める。
+    // 表示モードの「コード」(⌘/Ctrl + \、JIS は ¥ — ADR 0031 / ADR 0099 決定 4)。
+    // エディタの中でも外でも効くよう、捕捉段で Monaco より先に聞く。スケッチに
+    // フォーカスがある間はここへは来ず、ランナーが中継してくる (`onShortcut`)。
+    // 「分ける」(⌘/Ctrl + Shift + \ — ADR 0032) も同じ場所で聞く。分けて並べている
+    // 間の ⌘\ もコードを隠す (作品ページと同じキーの意味)。
     window.addEventListener(
       "keydown",
       (event) => {
@@ -1682,8 +1662,10 @@ const presencePingMs = presenceTiming(
         if (action !== "toggle-interact" && action !== "toggle-split") return;
         event.preventDefault();
         event.stopPropagation();
-        if (action === "toggle-split") toggleLayout();
-        else if (!splitView.split) interact.toggle();
+        const now = currentView();
+        selectView(
+          action === "toggle-split" ? toggleSplit(now) : toggleCode(now)
+        );
       },
       { capture: true }
     );
