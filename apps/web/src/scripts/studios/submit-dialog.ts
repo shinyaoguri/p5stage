@@ -6,15 +6,15 @@
  * 何を許すかもそちらが決める。ここは段取りを 1 つの操作にまとめる。
  *
  * - **保存してから出す** (#277 の決定 1)。保存していない変更があれば保存し、その版を出す。
- *   一度も保存していない作品は、ここで公開範囲とライセンスを選んでから保存する (初期値は
- *   設定の既定。エディタの保存は尋ねない — #87 の段階 5 — ので、出す前に決める場所を
- *   ここに持つ)
+ *   一度も保存していない作品は、ここで公開範囲を選んでから保存する (初期値は設定の既定。
+ *   エディタの保存は尋ねない — #87 の段階 5 — ので、出す前に決める場所をここに持つ)。
+ *   ライセンスは選ばない — すべての作品が CC BY 4.0 (ADR 0098)
  * - **出した版は固定し、出し直しは明示する** (決定 2)。出した後に保存し直したら、候補に
  *   「出した版より新しい保存があります」と示し、「出し直す」で版を進める
  * - **自分の作品だけ** (決定 3)。主催が出すと、スタジオのページと同じくピックになる
  * - 案内はスタジオのページと同じものを出す: URL を知る人に見えるスタジオ (#283)、
- *   主催だけのコレクションに公開作品を出す確認 (#273)、スタジオの既定のライセンス (#291)、
- *   主催が Gist をまとめて取得できること (#446)
+ *   主催だけのコレクションに公開作品を出す確認 (#273)、主催が Gist をまとめて取得できること
+ *   (#446)
  *
  * コードを隠すピック (#273) はスタジオのページからだけ置ける。エディタは書いている最中の
  * 自分の作品を扱う場なので、判定と画面を単純に保つ。
@@ -25,13 +25,8 @@ import "../../styles/studio-submit.css";
 import { askConfirm } from "../ui/confirm-dialog";
 import { frameDialog } from "../ui/dialog-frame";
 
-import { LICENSES, isLicense, type License } from "../../lib/sketches/license";
 import { publicOnlyBlocks } from "../../lib/studios/access";
 import type { Visibility } from "../../lib/sketches/sketch";
-import {
-  studioLicenseAdvice,
-  type StudioLicenseAdvice,
-} from "../../lib/studios/license";
 import { GIST_CLONE_SUBMIT_NOTICE } from "../../lib/studios/gist-clone";
 import { studioPath } from "../../lib/studios/paths";
 import {
@@ -46,10 +41,7 @@ import {
 } from "../../lib/studios/submit-target";
 import { confirmTerms } from "../legal/terms-dialog";
 import { retryAfterTerms } from "../legal/terms-required";
-import type { LicenseState } from "../sketch/license-change";
-import { appendLicenseOptions } from "../sketch/license-select";
 
-import { chosenAdviceLicense, licenseAdviceNodes } from "./license-advice";
 import {
   PUBLIC_IN_HOSTS_ONLY_CONFIRM,
   sendJson,
@@ -66,14 +58,11 @@ export interface SubmitSketchState {
   readonly frozen: boolean;
   /** 今の公開範囲 (保存した作品のとき)。 */
   readonly visibility: Visibility;
-  /** 今のライセンスと変えられる先。保存前・引けていなければ null。 */
-  readonly license: LicenseState | null;
 }
 
 /** 初回の保存で決める値。 */
 export interface FirstSaveChoice {
   readonly visibility: "public" | "unlisted";
-  readonly license: License;
 }
 
 export type SubmitSaveResult =
@@ -89,8 +78,6 @@ export interface StudioSubmitDialogOptions {
    * 変更が残っていない) ときだけ ok を返す。
    */
   save(first: FirstSaveChoice): Promise<SubmitSaveResult>;
-  /** 保存した作品のライセンスを変える (Gist の LICENSE も)。失敗なら理由。 */
-  changeLicense(license: License): Promise<string | null>;
   /** 出せた。トーストなどで知らせる。 */
   onSubmitted(message: string, studioUrl: string): void;
 }
@@ -158,15 +145,12 @@ export class StudioSubmitDialog {
   readonly #saveNote = document.createElement("p");
   readonly #firstSave = document.createElement("div");
   readonly #visibility = document.createElement("select");
-  readonly #license = document.createElement("select");
   readonly #list = document.createElement("div");
   readonly #notes = document.createElement("div");
-  readonly #advice = document.createElement("div");
   readonly #error = document.createElement("p");
   readonly #proceed = document.createElement("button");
   #sketch: SubmitSketchState | null = null;
   #choices = new Map<string, Choice>();
-  #advised: StudioLicenseAdvice = { kind: "none" };
   #request = 0;
   #busy = false;
 
@@ -205,7 +189,7 @@ export class StudioSubmitDialog {
     const heading = document.createElement("h2");
     heading.textContent = "スタジオへ出す";
 
-    // 保存の段取り。保存前の作品だけ、公開範囲とライセンスを選ぶ。
+    // 保存の段取り。保存前の作品だけ、公開範囲を選ぶ。
     this.#saveSection.className = "studio-submit-save";
     this.#saveNote.className = "app-note";
     this.#saveNote.id = "studio-submit-save-note";
@@ -219,17 +203,10 @@ export class StudioSubmitDialog {
     this.#visibility.appendChild(
       new Option("公開 (ギャラリーに載る)", "public")
     );
-    this.#license.name = "license";
-    this.#license.id = "studio-submit-license";
-    this.#license.className = "field";
-    appendLicenseOptions(this.#license, LICENSES);
-    // 保存のライセンスを選び直したら、スタジオの既定との知らせも組み直す。
-    this.#license.addEventListener("change", () => this.#renderChosen());
     // 公開範囲で、公開作品だけのコレクションへ出せるかが変わる (#532)。
     this.#visibility.addEventListener("change", () => this.#renderChosen());
     this.#firstSave.className = "studio-submit-first-save";
     this.#firstSave.appendChild(this.#field("公開範囲", this.#visibility));
-    this.#firstSave.appendChild(this.#field("ライセンス", this.#license));
     this.#saveSection.appendChild(this.#saveNote);
     this.#saveSection.appendChild(this.#firstSave);
 
@@ -239,9 +216,6 @@ export class StudioSubmitDialog {
 
     this.#notes.className = "studio-submit-notes";
     this.#notes.id = "studio-submit-notes";
-    this.#advice.className = "studio-submit-advice";
-    this.#advice.id = "studio-submit-advice";
-    this.#advice.setAttribute("aria-live", "polite");
 
     this.#error.className = "app-dialog-error";
     this.#error.id = "studio-submit-error";
@@ -265,7 +239,6 @@ export class StudioSubmitDialog {
     dialog.appendChild(this.#saveSection);
     dialog.appendChild(this.#list);
     dialog.appendChild(this.#notes);
-    dialog.appendChild(this.#advice);
     dialog.appendChild(this.#error);
     dialog.appendChild(actions);
     frameDialog(dialog);
@@ -290,9 +263,8 @@ export class StudioSubmitDialog {
     if (sketch.sketchId === null) {
       const defaults = this.#options.getDefaults();
       this.#visibility.value = defaults.visibility;
-      this.#license.value = defaults.license;
       this.#saveNote.textContent =
-        "この作品はまだ保存していません。公開範囲とライセンスを決めて保存してから出します。どちらも後からスケッチのメニューで変えられます。";
+        "この作品はまだ保存していません。公開範囲を決めて保存してから出します。公開範囲は後からスケッチのメニューで変えられます。";
       this.#firstSave.hidden = false;
       this.#saveSection.hidden = false;
       return;
@@ -423,9 +395,6 @@ export class StudioSubmitDialog {
     const chosen = this.#chosen();
     const sketch = this.#sketch;
     this.#notes.replaceChildren();
-    this.#advice.replaceChildren();
-    this.#advice.hidden = true;
-    this.#advised = { kind: "none" };
 
     if (chosen === null || sketch === null) {
       this.#proceed.textContent = "出す";
@@ -448,29 +417,6 @@ export class StudioSubmitDialog {
       this.#notes.appendChild(
         this.#message(GIST_CLONE_SUBMIT_NOTICE)
       ).dataset.gistCloneNote = "";
-    }
-
-    // スタジオの既定のライセンス (#291)。保存前の作品は、保存で選ぶライセンスと比べる
-    // (新しい作品は派生ではないので、どれにでもできる)。
-    const advice =
-      sketch.sketchId === null
-        ? studioLicenseAdvice(
-            studio.defaultLicense,
-            isLicense(this.#license.value) ? this.#license.value : null,
-            LICENSES
-          )
-        : sketch.license === null
-          ? { kind: "none" as const }
-          : studioLicenseAdvice(
-              studio.defaultLicense,
-              sketch.license.license,
-              sketch.license.options
-            );
-    this.#advised = advice;
-    const nodes = licenseAdviceNodes(advice);
-    if (nodes.length > 0) {
-      this.#advice.replaceChildren(...nodes);
-      this.#advice.hidden = false;
     }
 
     // 公開作品だけのコレクションに限定公開の作品は出せない (#532)。止めて、切り替えるよう言う。
@@ -528,7 +474,7 @@ export class StudioSubmitDialog {
   }
 
   /**
-   * 保存して、ライセンスを変える指定があれば変えて、出す。
+   * 保存して、出す。
    *
    * 失敗してもダイアログは閉じない。閉じると何が起きたのか読む前に消える。
    */
@@ -551,16 +497,8 @@ export class StudioSubmitDialog {
       return;
     }
 
-    // 「既定に変える」を選んでいれば、保存前の作品はそのライセンスで作り、保存した作品は
-    // 出す前に変える。
-    const adopted = chosenAdviceLicense(this.#advice, this.#advised);
-    const firstLicense = isLicense(this.#license.value)
-      ? this.#license.value
-      : this.#options.getDefaults().license;
     const first: FirstSaveChoice = {
       visibility: this.#visibility.value === "public" ? "public" : "unlisted",
-      license:
-        sketch.sketchId === null ? (adopted ?? firstLicense) : firstLicense,
     };
 
     this.#setBusy(true);
@@ -572,16 +510,6 @@ export class StudioSubmitDialog {
           `保存できなかったので、出していません: ${saved.message}`
         );
         return;
-      }
-
-      if (sketch.sketchId !== null && adopted !== null) {
-        const failure = await this.#options.changeLicense(adopted);
-        if (failure !== null) {
-          this.#setError(
-            `ライセンスを変えられなかったので、出していません: ${failure}`
-          );
-          return;
-        }
       }
 
       // 作品を外へ出す操作なので、利用規約への同意が要ると断られうる (#290)。

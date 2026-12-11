@@ -7,7 +7,6 @@
  */
 
 import { SKETCH_PARAM } from "../sketches/content";
-import { isLicense, type License } from "../sketches/license";
 import { isSketchId } from "../sketches/id";
 import type { HostChange } from "./access";
 import { AWARD_MAX_LENGTH, AWARD_RANK_MAX } from "./award";
@@ -101,25 +100,6 @@ export function parseStudioAccessInput(body: unknown): StudioAccessInput {
     visibility: visibility as StudioVisibility,
     joinPolicy: joinPolicy as JoinPolicy,
   };
-}
-
-/**
- * スタジオの既定のライセンスの変更の本文を読む (ADR 0044 の決定 6)。
- *
- * 5 つの識別子のどれかか、null (勧めない)。フォームの「勧めない」は空文字で来るので
- * null と同じに読む。項目が無い本文は断る — 呼び出し側は項目があるときだけ呼ぶ。
- */
-export function parseStudioDefaultLicense(body: unknown): License | null {
-  const record = asObject(body);
-  if (!("defaultLicense" in record)) {
-    throw new StudioInputError("既定のライセンスを指定してください");
-  }
-  const value = record.defaultLicense;
-  if (value === null || value === "") return null;
-  if (!isLicense(value)) {
-    throw new StudioInputError("既定のライセンスの指定が不正です");
-  }
-  return value;
 }
 
 /**

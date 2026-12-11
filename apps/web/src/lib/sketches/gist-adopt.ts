@@ -147,10 +147,10 @@ export function planGistAdoption(
 const AUTHOR_LICENSE_NAME = /^(license|copying)(\..*)?$/;
 
 /**
- * 取り込む Gist に、作者自身のライセンスらしいファイルがあるか (#289 / ADR 0044)。
+ * 取り込む Gist に、作者自身のライセンスらしいファイルがあるか (#289 / ADR 0098)。
  *
- * あれば作品のライセンスを未指定で取り込む。既定の CC BY-SA を入れると、作者が別の
- * ライセンスで出していた Gist に p5stage が別の `LICENSE` を書き足すことになる。
+ * あっても作品は CC BY 4.0 で取り込む。次の保存で p5stage が `LICENSE` を書き直すので、
+ * エディタはそのことを作者に知らせる (取り込めるのは自分の Gist だけなので権利者は同じ)。
  * `LICENSE` そのものは読み出しでファイルから外れている (`license` に入る) ので、それも
  * 見る。名前は `license` / `license.*` / `copying` / `copying.*` を大文字小文字を問わずに
  * 探す — 作者の書き方は揃っていない。

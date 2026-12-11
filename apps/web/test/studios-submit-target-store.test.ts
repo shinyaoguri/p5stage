@@ -127,11 +127,11 @@ beforeEach(() => {
        (${OUTSIDER}, 'outsider', NULL, 0, 0)`
   );
   sqlite.exec(
-    `INSERT INTO studios (id, owner_id, title, description, invite_token, visibility, default_license, archived_at, created_at, updated_at) VALUES
-       ('${STUDIO}', ${HOST}, 'S', '', 'token1', 'unlisted', 'MIT', NULL, 0, 0),
-       ('${LATER}', ${HOST}, 'L', '', 'token2', 'members', NULL, NULL, 0, 0),
-       ('${ARCHIVED}', ${HOST}, 'A', '', 'token3', 'members', NULL, 99, 0, 0),
-       ('${FOREIGN}', ${OUTSIDER}, 'F', '', 'token4', 'unlisted', NULL, NULL, 0, 0)`
+    `INSERT INTO studios (id, owner_id, title, description, invite_token, visibility, archived_at, created_at, updated_at) VALUES
+       ('${STUDIO}', ${HOST}, 'S', '', 'token1', 'unlisted', NULL, 0, 0),
+       ('${LATER}', ${HOST}, 'L', '', 'token2', 'members', NULL, 0, 0),
+       ('${ARCHIVED}', ${HOST}, 'A', '', 'token3', 'members', 99, 0, 0),
+       ('${FOREIGN}', ${OUTSIDER}, 'F', '', 'token4', 'unlisted', NULL, 0, 0)`
   );
   sqlite.exec(
     `INSERT INTO studio_members (studio_id, user_id, role, joined_at) VALUES
@@ -170,7 +170,6 @@ describe("listSubmitTargets", () => {
       studioId: STUDIO,
       studioTitle: "S",
       studioVisibility: "unlisted",
-      studioLicense: "MIT",
       role: "member",
       joinedAt: 2,
       draft: false,

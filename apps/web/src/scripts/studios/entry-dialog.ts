@@ -4,8 +4,8 @@
  * エディタの出すダイアログ (`submit-dialog.ts`、#277 / ADR 0059) と同じ部品で組む。
  * あちらは「この作品をどのコレクションへ」、こちらは「このコレクションへどの作品を」を選ぶ。
  * 候補ごとの状態 (出しています / 新しい保存があります / 種類が違う)・案内 (URL を知る人に
- * 見えるスタジオ・主催のピック・締切後)・スタジオの既定のライセンスの知らせと送るボタンの
- * 文言は、どちらも同じ関数で決める (`lib/studios/submit-target.ts`・`license-advice.ts`)。
+ * 見えるスタジオ・主催のピック・締切後) と送るボタンの文言は、どちらも同じ関数で決める
+ * (`lib/studios/submit-target.ts`)。
  *
  * 候補は保存済みの自分の作品 (ページが描くときに引いて `data-entry-sketches` に置く)。
  * 主催はさらに誰かの作品の URL を貼って置け、限定公開の作品ならコードを隠せる
@@ -19,13 +19,8 @@ import "../../styles/studio-submit.css";
 import { askConfirm } from "../ui/confirm-dialog";
 import { frameDialog } from "../ui/dialog-frame";
 
-import { isLicense, type License } from "../../lib/sketches/license";
 import { publicOnlyBlocks } from "../../lib/studios/access";
 import type { Visibility } from "../../lib/sketches/sketch";
-import {
-  studioLicenseAdvice,
-  type StudioLicenseAdvice,
-} from "../../lib/studios/license";
 import type { EntryKind } from "../../lib/studios/studio";
 import {
   submitAction,
@@ -37,7 +32,6 @@ import {
 import { confirmTerms } from "../legal/terms-dialog";
 import { retryAfterTerms } from "../legal/terms-required";
 
-import { chosenAdviceLicense, licenseAdviceNodes } from "./license-advice";
 import {
   PUBLIC_IN_HOSTS_ONLY_CONFIRM,
   sendJson,
@@ -87,7 +81,6 @@ export interface StudioEntryDialogOptions {
   readonly unlisted: boolean;
   /** 主催が作品の Gist をまとめて取得できるスタジオか (#446 / ADR 0087)。 */
   readonly gistClone: boolean;
-  readonly studioLicense: License | null;
   readonly sketches: readonly EntrySketch[];
   /** URL を貼る欄の見本に使うオリジン。 */
   readonly origin: string;
@@ -100,12 +93,6 @@ const PAST_DEADLINE_NOTE = "締切を過ぎています。出すと締切後の�
 const HOSTS_ONLY_NOTE =
   "このコレクションに出した作品は主催だけが見ます。メンバーには見えません。";
 
-/** 出す前に変えるライセンス。 */
-interface LicenseChange {
-  readonly sketchId: string;
-  readonly license: License;
-}
-
 export class StudioEntryDialog {
   readonly #options: StudioEntryDialogOptions;
   readonly #byId: ReadonlyMap<string, EntrySketch>;
@@ -117,15 +104,12 @@ export class StudioEntryDialog {
   readonly #reference = document.createElement("input");
   readonly #hideCode = document.createElement("input");
   readonly #hostFields = document.createElement("div");
-  readonly #advice = document.createElement("div");
   readonly #error = document.createElement("p");
   readonly #proceed = document.createElement("button");
   readonly #cancel = document.createElement("button");
   #current: EntryTarget | null = null;
   /** 「コードを隠す」を前の置き方に合わせた作品 (選び直したときだけ合わせ直す)。 */
   #hideCodeFor: string | null = null;
-  #advised: { sketchId: string; advice: StudioLicenseAdvice } | null = null;
-  #request = 0;
   #busy = false;
 
   constructor(options: StudioEntryDialogOptions) {
@@ -138,8 +122,6 @@ export class StudioEntryDialog {
   /** そのコレクションへ出すダイアログを開く。 */
   open(target: EntryTarget): void {
     this.#current = target;
-    // 前に開いたときの「既定に変える」の選びを持ち越さない。
-    this.#advised = null;
     this.#setError(null);
     this.#reference.value = "";
     this.#hideCode.checked = false;
@@ -148,7 +130,6 @@ export class StudioEntryDialog {
     this.#renderNotes(target);
     this.#renderList(target);
     this.#renderChosen();
-    void this.#renderAdvice();
     if (!this.#dialog.open) this.#dialog.showModal();
   }
 
@@ -178,10 +159,7 @@ export class StudioEntryDialog {
 
     this.#list.className = "studio-submit-list";
     this.#list.id = "studio-entry-list";
-    this.#list.addEventListener("change", () => {
-      this.#renderChosen();
-      void this.#renderAdvice();
-    });
+    this.#list.addEventListener("change", () => this.#renderChosen());
 
     this.#hostFields.className = "studio-submit-host";
     if (pick) {
@@ -192,10 +170,7 @@ export class StudioEntryDialog {
       this.#reference.autocomplete = "off";
       this.#reference.placeholder = `${this.#options.origin}/@login/…`;
       // 貼った URL は選んだ作品より優先する。打つたびにボタンと「コードを隠す」を組み直す。
-      this.#reference.addEventListener("input", () => {
-        this.#renderChosen();
-        void this.#renderAdvice();
-      });
+      this.#reference.addEventListener("input", () => this.#renderChosen());
       const reference = document.createElement("label");
       reference.className = "app-field";
       reference.appendChild(
@@ -221,12 +196,6 @@ export class StudioEntryDialog {
     } else {
       this.#hostFields.hidden = true;
     }
-
-    this.#advice.className = "studio-submit-advice";
-    this.#advice.id = "studio-entry-advice";
-    this.#advice.dataset.licenseAdvice = "";
-    this.#advice.setAttribute("aria-live", "polite");
-    this.#advice.hidden = true;
 
     this.#error.className = "app-dialog-error";
     this.#error.id = "studio-entry-error";
@@ -254,7 +223,6 @@ export class StudioEntryDialog {
       this.#notes,
       this.#list,
       this.#hostFields,
-      this.#advice,
       this.#error,
       actions,
     ]) {
@@ -471,68 +439,6 @@ export class StudioEntryDialog {
     this.#proceed.disabled = action === null;
   }
 
-  /**
-   * スタジオの既定のライセンスの知らせ (#291 / ADR 0044 の決定 6)。
-   *
-   * 選んだ作品の今のライセンスと変えられる範囲を `GET /api/sketches/:id/license` で引き
-   * (派生の縛りは系譜をさかのぼらないと決まらない)、`studioLicenseAdvice` の答えを描く。
-   * 引けなければ何も出さない (出すことは妨げない)。貼った URL (主催が置く他人の作品) には
-   * 出さない。
-   */
-  async #renderAdvice(): Promise<void> {
-    const ticket = ++this.#request;
-    const studioLicense = this.#options.studioLicense;
-    const chosen = this.#chosenSketch();
-    if (this.#advised !== null && this.#advised.sketchId === chosen?.id) return;
-    this.#advised = null;
-    this.#advice.replaceChildren();
-    this.#advice.hidden = true;
-    if (studioLicense === null || chosen === null) return;
-
-    let current: { license: License | null; options: License[] };
-    try {
-      const response = await fetch(
-        `/api/sketches/${encodeURIComponent(chosen.id)}/license`
-      );
-      if (!response.ok) return;
-      const body = (await response.json()) as {
-        license?: unknown;
-        options?: unknown;
-      };
-      current = {
-        license: isLicense(body.license) ? body.license : null,
-        options: Array.isArray(body.options)
-          ? body.options.filter(isLicense)
-          : [],
-      };
-    } catch {
-      return;
-    }
-    // 選び直した後に届いた前の作品への応答では描かない。
-    if (ticket !== this.#request) return;
-
-    const advice = studioLicenseAdvice(
-      studioLicense,
-      current.license,
-      current.options
-    );
-    this.#advised = { sketchId: chosen.id, advice };
-    const nodes = licenseAdviceNodes(advice);
-    if (nodes.length === 0) return;
-    this.#advice.replaceChildren(...nodes);
-    this.#advice.hidden = false;
-  }
-
-  /** 出す前に変えるライセンス (変えないなら null)。 */
-  #licenseChange(chosen: EntrySketch | null): LicenseChange | null {
-    const advised = this.#advised;
-    if (chosen === null || advised === null || advised.sketchId !== chosen.id) {
-      return null;
-    }
-    const license = chosenAdviceLicense(this.#advice, advised.advice);
-    return license === null ? null : { sketchId: chosen.id, license };
-  }
-
   #setError(message: string | null): void {
     this.#error.textContent = message ?? "";
   }
@@ -587,7 +493,6 @@ export class StudioEntryDialog {
     }
     // 無効にしたチェックは送らない (= 隠さない)。
     const hideCode = !this.#hideCode.disabled && this.#hideCode.checked;
-    const change = this.#licenseChange(chosen);
     const url = `/api/studios/${encodeURIComponent(this.#options.studioId)}/collections/${encodeURIComponent(target.collectionId)}/entries`;
 
     this.#setBusy(true);
@@ -595,27 +500,6 @@ export class StudioEntryDialog {
     // 出せたら読み直す。読み直しの間にボタンを戻すと、二度押しで送り直せてしまう。
     let done = false;
     try {
-      // 出す前にライセンスを変える指定があれば、先に変える。断られたら出さない
-      // (作者が「変えて出す」と決めたのに、変わらないまま出すことになるため)。
-      if (change !== null) {
-        const changed = await retryAfterTerms(
-          () =>
-            sendJson(
-              `/api/sketches/${encodeURIComponent(change.sketchId)}/license`,
-              "PUT",
-              { license: change.license }
-            ),
-          termsVersionOf,
-          confirmTerms
-        );
-        if (!changed.ok) {
-          this.#setError(
-            `ライセンスを変えられなかったので、出していません: ${changed.message}`
-          );
-          return;
-        }
-      }
-
       // 作品を外へ出す操作なので、利用規約への同意が要ると断られうる (#290)。
       // 同意してもらえたら同じ操作を一度だけやり直す。
       const result = await retryAfterTerms(

@@ -1,5 +1,3 @@
-import type { License } from "../sketches/license";
-
 /**
  * スタジオ (#207 / #282 / #283 / #291) のデータの形。
  *
@@ -56,11 +54,6 @@ export interface Studio {
   readonly archivedAt: number | null;
   readonly visibility: StudioVisibility;
   readonly joinPolicy: JoinPolicy;
-  /**
-   * 参加者に勧めるライセンス (ADR 0044 の決定 6)。null は勧めない。勧めるだけで、
-   * 作品のライセンスは作者が決める (`studioLicenseAdvice`)。
-   */
-  readonly defaultLicense: License | null;
   /**
    * 名乗る名前の入力例 (ADR 0082 の決定 1)。主催が設定で示す。null は示さない。
    * 見本に出すだけで、形式を強制しない。

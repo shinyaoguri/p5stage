@@ -16,7 +16,6 @@
 import type { SketchFiles } from "@p5stage/shared";
 
 import type { ListingHold } from "../../lib/sketches/fingerprint";
-import { isLicense, type License } from "../../lib/sketches/license";
 import { isVisibility, type Visibility } from "../../lib/sketches/sketch";
 import { readFailureResponse } from "../legal/terms-required";
 import { readListingHold } from "./visibility-change";
@@ -68,25 +67,15 @@ export interface SaveState {
 
 /**
  * 初回保存で決める値。公開範囲は後から作品メニューでも変えられる (#165)。
- * ライセンスも後から作品の情報で変えられる (#289)。
+ * ライセンスは送らない — すべての作品が CC BY 4.0 (ADR 0098)。
  */
 export interface SketchMeta {
   readonly title: string;
   readonly visibility: "public" | "unlisted";
-  /**
-   * 外向きのライセンス (ADR 0044 の決定 2)。設定の既定 (`defaultLicense`) を渡す。
-   *
-   * 省けるようにはしない。サーバは送られなければ CC BY-SA 4.0 を入れるので、渡し忘れた
-   * 呼び出し箇所があっても保存は通り、**設定を MIT にした人の作品が黙って CC BY-SA に
-   * なる**。型で全部の呼び出し箇所に渡させる。
-   */
-  readonly license: License;
 }
 
 /** サーバが作った作品の値 (POST の応答)。 */
 export interface CreatedSketch {
-  /** 作られたライセンス。応答から読めなければ null。 */
-  readonly license: License | null;
   /**
    * 作られた公開範囲 (#302)。応答から読めなければ送った値、それも無ければ null。
    * 送った後で設定を変えられても、作られた値を言うために応答を先に見る。
@@ -350,7 +339,6 @@ export class SketchSaver {
         sketchId = created.id;
         this.#sketchId = sketchId;
         this.#onCreated?.(sketchId, {
-          license: created.license,
           visibility: created.visibility,
         });
       }
@@ -425,18 +413,16 @@ export class SketchSaver {
     }
 
     const body = (await response.json()) as {
-      sketch?: { id?: string; license?: unknown; visibility?: unknown };
+      sketch?: { id?: string; visibility?: unknown };
     };
     const id = body.sketch?.id;
     if (typeof id !== "string") {
       this.#fail("保存できませんでした (応答を解釈できません)");
       return null;
     }
-    const license = body.sketch?.license;
     const visibility = body.sketch?.visibility;
     return {
       id,
-      license: isLicense(license) ? license : null,
       visibility: isVisibility(visibility)
         ? visibility
         : (meta?.visibility ?? null),

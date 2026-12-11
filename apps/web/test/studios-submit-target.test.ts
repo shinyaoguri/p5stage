@@ -25,7 +25,6 @@ function row(overrides: Partial<SubmitTargetRow>): SubmitTargetRow {
     studioId: "studio-a",
     studioTitle: "A",
     studioVisibility: "members",
-    studioLicense: null,
     studioGistClone: false,
     role: "member",
     joinedAt: 1,
@@ -150,7 +149,6 @@ describe("groupSubmitTargets", () => {
         row({
           role: "host",
           studioVisibility: "unlisted",
-          studioLicense: "MIT",
           collectionId: "late",
           deadlineAt: NOW - 1,
           existing: { kind: "pick", addedRevision: "old", addedAt: 7 },
@@ -168,7 +166,6 @@ describe("groupSubmitTargets", () => {
     expect(group).toMatchObject({
       kind: "pick",
       visibility: "unlisted",
-      defaultLicense: "MIT",
     });
     expect(group?.collections[0]).toMatchObject({
       pastDeadline: true,

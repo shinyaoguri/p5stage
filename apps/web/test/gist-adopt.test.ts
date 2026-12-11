@@ -245,50 +245,42 @@ describe("hasAuthorLicense (#289)", () => {
   });
 });
 
-describe("adoptGist (取り込んだ作品のライセンス — #289)", () => {
+describe("adoptGist (作者自身のライセンスのファイル — ADR 0098)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  function respondWith(sketch: Record<string, unknown>): void {
+  function respondWith(extra: Record<string, unknown>): void {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
         Response.json({
-          sketch: { id: "SKETCH0000000000", title: "波紋", ...sketch },
+          sketch: { id: "SKETCH0000000000", title: "波紋" },
           gist: {
             id: "abc123",
             url: "https://gist.github.com/u/abc123",
             revision: "r1",
           },
           files: { "index.html": "" },
+          ...extra,
         })
       )
     );
   }
 
-  it("変えられる先と、作者自身のライセンスのファイルがあるかを読む", async () => {
-    // 取り込んだ直後に作品の情報を開いても選べるよう、応答が範囲を持ってくる。
-    respondWith({
-      license: null,
-      licenseOptions: ["MIT", "CC-BY-SA-4.0"],
-      authorLicenseFile: true,
-    });
+  it("作者自身のライセンスのファイルがあると応答が言えば、知らせるために立てる", async () => {
+    respondWith({ authorLicenseFile: true });
 
     const adopted = await adoptGist("abc123");
 
-    expect(adopted.license).toBeNull();
-    expect(adopted.licenseOptions).toEqual(["CC-BY-SA-4.0", "MIT"]);
     expect(adopted.authorLicenseFile).toBe(true);
   });
 
-  it("範囲が読めなければ空 (変えさせない)、ファイルの有無は true のときだけ立てる", async () => {
-    respondWith({ license: "CC-BY-SA-4.0" });
-
-    const adopted = await adoptGist("abc123");
-
-    expect(adopted.license).toBe("CC-BY-SA-4.0");
-    expect(adopted.licenseOptions).toEqual([]);
-    expect(adopted.authorLicenseFile).toBe(false);
+  it("true のときだけ立てる (無い・読めない値なら立てない)", async () => {
+    for (const value of [undefined, false, "true", 1]) {
+      respondWith(value === undefined ? {} : { authorLicenseFile: value });
+      const adopted = await adoptGist("abc123");
+      expect(adopted.authorLicenseFile).toBe(false);
+    }
   });
 });

@@ -57,13 +57,8 @@ import {
 } from "../../../../lib/sketches/gist-payload";
 import { githubOrigins } from "../../../../lib/session/context";
 import { isSketchId } from "../../../../lib/sketches/id";
-import { hasAuthorLicense } from "../../../../lib/sketches/gist-adopt";
 import { licenseAssetNames } from "../../../../lib/sketches/license";
-import {
-  licenseTextFor,
-  withLicenseOptions,
-  type OwnerLicenseView,
-} from "../../../../lib/sketches/license-sync";
+import { licenseTextFor } from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
 import { getRevision } from "../../../../lib/sketches/revision-store";
 import type { Sketch } from "../../../../lib/sketches/sketch";
@@ -227,14 +222,14 @@ async function checkManifestOwnership(
 /**
  * 初回。Gist を作って作品に紐付ける。
  *
- * `license` は `LICENSE` に書く中身 (`licenseTextFor`)。null (未指定) なら書かない。
+ * `license` は `LICENSE` に書く中身 (`licenseTextFor`)。
  */
 async function createAndAttach(
   apiOrigin: string,
   sketch: Sketch,
   token: string,
   files: SketchFiles,
-  license: string | null
+  license: string
 ): Promise<{ revision: GistRevision } | { response: Response }> {
   const revision = await createGist({
     apiOrigin,
@@ -280,8 +275,7 @@ async function createAndAttach(
  * 2 回目以降。今の Gist との差分を作って PATCH する。
  *
  * `LICENSE` は保存のたびに書き直す (`license`)。作者が GitHub 側で消したり書き換えたり
- * しても、次の保存で D1 の値に戻る。null (未指定) なら書かず、消しもしない —
- * 今の Gist の `LICENSE` は `replaceableNames` に載らない (`parseGistContent` が外す)。
+ * しても、次の保存で CC BY 4.0 の表記に戻る。
  */
 async function updateAttached(
   apiOrigin: string,
@@ -289,7 +283,7 @@ async function updateAttached(
   gistId: string,
   token: string,
   files: SketchFiles,
-  license: string | null
+  license: string
 ): Promise<GistRevision> {
   // 今 Gist にあるファイル名を先に見る。PATCH は**送らなかったファイルを残す**ので、
   // これが無いとエディタで消したファイルが Gist に残り、次に開くと甦る。
@@ -452,7 +446,7 @@ async function aboutExtra(
  * `files` も null になるが、凍結は `sketch.gistDeletedAt` が伝える。
  */
 async function frozenContent(
-  sketch: Sketch & OwnerLicenseView & { readonly authorLicenseFile?: boolean },
+  sketch: Sketch,
   tags: readonly string[],
   about: SketchAboutExtra
 ) {
@@ -470,9 +464,8 @@ export const GET: APIRoute = async ({ request, params }) => {
   const id = params.id ?? "";
   if (!isSketchId(id)) return notFound();
 
-  const owned = await ownedSketch(id, auth.session.user.id);
-  if (owned === null) return notFound();
-  const sketch = await withLicenseOptions(env.DB, owned);
+  const sketch = await ownedSketch(id, auth.session.user.id);
+  if (sketch === null) return notFound();
 
   // タグは別の表なので作品と一緒には出てこない (Phase 5)。エディタは開いた時点の
   // タグを入力欄の初期値にするので、中身と一緒に渡してリクエストを増やさない。
@@ -501,14 +494,7 @@ export const GET: APIRoute = async ({ request, params }) => {
       sketch.gistId
     );
     return noStore({
-      sketch: {
-        ...sketch,
-        // 未指定の作品の Gist に作者自身のライセンスらしいファイルがある (#289)。
-        // 未指定のまま取り込んだのは作者のライセンスを上書きしないためなので、
-        // エディタは開くたびに「選んでください」と促さない。選べば置き換わることは
-        // 作品の情報で言う。
-        authorLicenseFile: sketch.license === null && hasAuthorLicense(content),
-      },
+      sketch,
       tags,
       about,
       gist: { id: content.id, url: content.url, revision: content.revision },

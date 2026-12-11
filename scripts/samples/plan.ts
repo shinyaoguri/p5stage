@@ -222,7 +222,7 @@ ON CONFLICT(id) DO UPDATE SET login = excluded.login, avatar_url = NULL;`
   (id, owner_id, gist_id, title, description, visibility,
    created_at, updated_at, current_revision, revision_etag, revision_checked_at,
    gist_deleted_at, thumbnail_revision, thumbnail_layout, motion_thumbnail,
-   forked_from_sketch_id, forked_from_revision, license, forked_from_license,
+   forked_from_sketch_id, forked_from_revision, license,
    deleted_at, content_purged_at, live_since,
    delivery_blocked_at, delivery_blocked_revision)
 VALUES
@@ -233,7 +233,7 @@ VALUES
    ${text(thumb ? current : null)}, ${text(thumb ? CAPTURE_LAYOUT : null)}, NULL,
    ${text(parent?.id ?? null)},
    ${text(parent === null || sketch.forkedFrom === undefined ? null : sampleRevision(parent, sketch.forkedFrom.version))},
-   ${text(sketch.license)}, ${text(parent?.license ?? null)},
+   'CC-BY-4.0',
    NULL, NULL, NULL, NULL, NULL)
 ON CONFLICT(id) DO UPDATE SET
   owner_id = excluded.owner_id, gist_id = excluded.gist_id,
@@ -247,7 +247,7 @@ ON CONFLICT(id) DO UPDATE SET
   thumbnail_layout = excluded.thumbnail_layout, motion_thumbnail = NULL,
   forked_from_sketch_id = excluded.forked_from_sketch_id,
   forked_from_revision = excluded.forked_from_revision,
-  license = excluded.license, forked_from_license = excluded.forked_from_license,
+  license = excluded.license,
   deleted_at = NULL,
   content_purged_at = NULL, live_since = NULL,
   delivery_blocked_at = NULL, delivery_blocked_revision = NULL;`

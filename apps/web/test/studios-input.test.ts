@@ -19,7 +19,6 @@ import {
   parseSketchReference,
   parseStudioAccessInput,
   parseStudioArchived,
-  parseStudioDefaultLicense,
   parseStudioGistClone,
   parseStudioInput,
 } from "../src/lib/studios/input";
@@ -325,31 +324,6 @@ describe("parseStudioAccessInput", () => {
 
   it("本文がオブジェクトでなければ断る", () => {
     expect(() => parseStudioAccessInput(null)).toThrow(StudioInputError);
-  });
-});
-
-describe("parseStudioDefaultLicense", () => {
-  it("5 つの識別子のどれかか、null (勧めない) を受ける", () => {
-    expect(parseStudioDefaultLicense({ defaultLicense: "CC-BY-4.0" })).toBe(
-      "CC-BY-4.0"
-    );
-    expect(parseStudioDefaultLicense({ defaultLicense: "MIT" })).toBe("MIT");
-    expect(parseStudioDefaultLicense({ defaultLicense: null })).toBeNull();
-  });
-
-  it("空文字は勧めないとして読む (フォームの「勧めない」)", () => {
-    expect(parseStudioDefaultLicense({ defaultLicense: "" })).toBeNull();
-  });
-
-  it("知らない識別子・型の違う値・項目の無い本文は断る", () => {
-    expect(() =>
-      parseStudioDefaultLicense({ defaultLicense: "GPL-3.0" })
-    ).toThrow(StudioInputError);
-    expect(() => parseStudioDefaultLicense({ defaultLicense: 1 })).toThrow(
-      StudioInputError
-    );
-    expect(() => parseStudioDefaultLicense({})).toThrow(StudioInputError);
-    expect(() => parseStudioDefaultLicense(null)).toThrow(StudioInputError);
   });
 });
 

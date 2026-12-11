@@ -5,16 +5,7 @@
  * 持つのは**失敗をその人の次の一手に変えること** (`gist-adopt.ts` と同じ役)。
  */
 
-import type { License } from "../../lib/sketches/license";
 import { readApiFailure } from "../legal/terms-required";
-import {
-  readForkLicenseRefusal,
-  type ForkLicenseRefusal,
-} from "./license-change";
-
-/** 範囲の外のライセンスで断られたときの、選び直しを促す文言 (#289)。 */
-export const LICENSE_CHANGED_MESSAGE =
-  "元の作品のライセンスが変わりました。選び直してください";
 
 /** フォークできなかった理由。利用者に見せる文言にする。 */
 export class ForkError extends Error {
@@ -25,25 +16,18 @@ export class ForkError extends Error {
    * 同意してもらえれば、同じフォークをやり直せる。
    */
   readonly termsVersion: string | null;
-  /**
-   * 選んだライセンスが範囲の外として断られたときの、今選べる範囲 (#289)。
-   * ダイアログはこれで選択肢を組み直す。それ以外の失敗では null。
-   */
-  readonly licenseRefusal: ForkLicenseRefusal | null;
 
   constructor(
     message: string,
     detail: {
       readonly code?: string | null;
       readonly termsVersion?: string | null;
-      readonly licenseRefusal?: ForkLicenseRefusal | null;
     } = {}
   ) {
     super(message);
     this.name = "ForkError";
     this.code = detail.code ?? null;
     this.termsVersion = detail.termsVersion ?? null;
-    this.licenseRefusal = detail.licenseRefusal ?? null;
   }
 }
 
@@ -55,19 +39,6 @@ interface ForkResponse {
 async function describeFailure(response: Response): Promise<ForkError> {
   const body: unknown = await response.json().catch(() => null);
   const failure = readApiFailure(body);
-
-  // 作品ページは共有キャッシュに載るので、ダイアログが組んだ選択肢は古いことがある。
-  // その間に元の作品のライセンスが変わっていれば、選び直してもらう。
-  const licenseRefusal =
-    failure.code === "license_not_allowed"
-      ? readForkLicenseRefusal(body)
-      : null;
-  if (licenseRefusal !== null) {
-    return new ForkError(LICENSE_CHANGED_MESSAGE, {
-      ...failure,
-      licenseRefusal,
-    });
-  }
 
   const message =
     failure.message ??
@@ -83,24 +54,15 @@ async function describeFailure(response: Response): Promise<ForkError> {
  * **冪等ではない** (押すたびに Gist と作品が増える)。「1 つの作品から 2 つの派生」は
  * 正当な使い方なのでエンドポイントの側では止めず、二度押しは呼び出し側が塞ぐ。
  *
- * `license` は選んだライセンス (#289)。null は「未指定のまま」の明示 (未指定の親から
- * 派生させるときだけ選べる)。`undefined` なら本文に載せず、サーバの初期値 (親に揃える)
- * に任せる — 選択肢が 1 つしか無い (固定の) とき、ダイアログが古い値で固定していても
- * サーバの今の値で作れる。
+ * 本文は送らない。派生も CC BY 4.0 で、選ぶものが無い (ADR 0098)。
  */
-export async function forkSketch(
-  sketchId: string,
-  license: License | null | undefined
-): Promise<string> {
+export async function forkSketch(sketchId: string): Promise<string> {
   let response: Response;
   try {
     response = await fetch(
       `/api/sketches/${encodeURIComponent(sketchId)}/fork`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // 範囲の外ならサーバが 422 `license_not_allowed` で断り、今の範囲を添える。
-        body: JSON.stringify(license === undefined ? {} : { license }),
       }
     );
   } catch {

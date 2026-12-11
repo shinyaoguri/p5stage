@@ -16,10 +16,6 @@
  * 誰でも参加できるスタジオ (`open`) では、非所属者に「参加する」を出す。何を誰に見せるかは
  * `loadStudioPage` が `access.ts` の規則で絞って返すので、ここでは立場で出し分けるだけ。
  *
- * 主催が既定のライセンスを決めていれば見出しに出し、作品を出すダイアログで選んだ作品の
- * ライセンスと比べて知らせる (知らせ方は `lib/studios/license.ts` の `studioLicenseAdvice`、
- * 作品の今の値と変えられる範囲はブラウザが `GET /api/sketches/:id/license` で引く)。
- *
  * 「作品を出す」/「ピックを置く」はコレクションの見出しのボタンから、エディタと同じ部品の
  * ダイアログで開く (`scripts/studios/entry-dialog.ts`、#397 / ADR 0086)。主催のコレクション
  * ごとの操作 (編集・メンバーに見せる・進み具合・系譜・削除) は見出しの「…」メニューに
@@ -62,7 +58,6 @@ import {
   type SubmitTargetState,
 } from "../../../lib/studios/submit-target";
 import { canStartFromTemplate } from "../../../lib/studios/template";
-import { licenseShortName, licenseUrl } from "../../../lib/sketches/license";
 import { MEMBER_NAME_MAX_LENGTH } from "../../../lib/studios/input";
 import { renderDescription } from "../../../lib/studios/markdown";
 import { loadStudioPage } from "../../../lib/studios/store";
@@ -252,7 +247,6 @@ const memberGroups = [
     data-studio-id={studio.id}
     data-entry-kind={role === null ? undefined : submitKind(role)}
     data-entry-sketches={canSubmit ? entrySketches : undefined}
-    data-studio-license={studio.defaultLicense ?? undefined}
     data-unlisted={unlisted ? "" : undefined}
     data-gist-clone={studio.gistClone ? "" : undefined}
   >
@@ -318,18 +312,6 @@ const memberGroups = [
               受付中
             </li>
           )
-        )}
-        {studio.defaultLicense !== null && (
-          <li>
-            <a
-              class="chip"
-              id="studio-license"
-              data-license={studio.defaultLicense}
-              href={licenseUrl(studio.defaultLicense)}
-            >
-              既定のライセンス: {licenseShortName(studio.defaultLicense)}
-            </a>
-          </li>
         )}
       </ul>
       {studio.description !== "" && (
@@ -678,9 +660,6 @@ const memberGroups = [
                               : "0"
                           }
                           data-visibility={entry.template.sketch.visibility}
-                          data-license={
-                            entry.template.sketch.license ?? undefined
-                          }
                         >
                           この雛形から始める
                         </button>
@@ -933,7 +912,6 @@ const memberGroups = [
 </SiteLayout>
 
 <script>
-  import { isLicense } from "../../../lib/sketches/license";
   import type { SubmitTargetState } from "../../../lib/studios/submit-target";
   import { buildConsentDialog } from "../../../scripts/auth/consent-dialog";
   import { startAwardButtons } from "../../../scripts/studios/award-dialog";
@@ -1038,13 +1016,11 @@ const memberGroups = [
       "button[data-open-entry]"
     );
     if ((kind === "entry" || kind === "pick") && openers.length > 0) {
-      const license = main.dataset.studioLicense;
       const dialog = new StudioEntryDialog({
         studioId,
         kind,
         unlisted: main.dataset.unlisted !== undefined,
         gistClone: main.dataset.gistClone !== undefined,
-        studioLicense: isLicense(license) ? license : null,
         sketches: readJson<EntrySketch[]>(main.dataset.entrySketches, []),
         origin: location.origin,
       });

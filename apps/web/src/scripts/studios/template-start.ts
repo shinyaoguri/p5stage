@@ -7,7 +7,6 @@
  * 改めて確かめる。
  */
 
-import { isLicense } from "../../lib/sketches/license";
 import type { ForkDialog } from "../sketch/fork-dialog";
 import { createForkDialog } from "../sketch/fork-flow";
 
@@ -18,13 +17,11 @@ export function startTemplateButtons(root: ParentNode): void {
   )) {
     let dialog: ForkDialog | null = null;
     button.addEventListener("click", () => {
-      const license = button.dataset.license;
       // 作るのは最初に押されたときだけ。
       dialog ??= createForkDialog({
         sketchId: button.dataset.sketchId ?? "",
         own: button.dataset.own === "1",
         isPublic: button.dataset.visibility === "public",
-        license: isLicense(license) ? license : null,
       });
       dialog.open();
     });

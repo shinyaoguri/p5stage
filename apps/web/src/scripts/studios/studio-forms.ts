@@ -154,8 +154,6 @@ export function startCreateStudioForm(form: HTMLFormElement): void {
 
 /**
  * スタジオの情報を書き換え、描き直す (`/studios/[id]` の主催向け)。
- *
- * 既定のライセンスの欄があれば一緒に送る (空は勧めない — ADR 0044 の決定 6)。
  */
 export function startEditStudioForm(
   form: HTMLFormElement,
@@ -163,8 +161,6 @@ export function startEditStudioForm(
 ): void {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const select = form.querySelector("select[name='defaultLicense']");
-    const license = select instanceof HTMLSelectElement ? select : null;
     // 名前の入力例 (#538)。設定ページの編集の欄にだけある。
     const hint = form.querySelector("input[name='nameHint']");
     const nameHint = hint instanceof HTMLInputElement ? hint.value : null;
@@ -174,7 +170,6 @@ export function startEditStudioForm(
         "PATCH",
         {
           ...readStudioFields(form),
-          ...(license === null ? {} : { defaultLicense: license.value }),
           ...(nameHint === null ? {} : { nameHint }),
         }
       );

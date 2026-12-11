@@ -21,7 +21,7 @@ import type { DeletionSubject } from "./deletion";
 import type { ContentVerdict, ListingHold } from "./fingerprint";
 import { generateSketchId } from "./id";
 import type { AiInvolvement } from "./ai-involvement";
-import type { License, LicenseBoundary } from "./license";
+import { SKETCH_LICENSE } from "./license";
 import {
   LATEST_PER_AUTHOR_WINDOW,
   LISTED_SKETCH,
@@ -63,8 +63,6 @@ interface SketchRow {
   readonly like_count: number;
   readonly live_since: number | null;
   readonly live_reactions: number;
-  readonly license: string | null;
-  readonly forked_from_license: string | null;
   readonly ai_involvement: string | null;
   readonly listing_hold: string | null;
   readonly moderation_hold: string | null;
@@ -99,8 +97,6 @@ const COLUMN_NAMES = [
   "like_count",
   "live_since",
   "live_reactions",
-  "license",
-  "forked_from_license",
   "ai_involvement",
   "listing_hold",
   "moderation_hold",
@@ -141,9 +137,6 @@ function toSketch(row: SketchRow): Sketch {
     likeCount: row.like_count,
     liveSince: row.live_since,
     liveReactions: row.live_reactions === 1,
-    // CHECK 制約が値を縛っている (migrations/0027)。絞り込みは型を合わせるためだけ。
-    license: row.license as License | null,
-    forkedFromLicense: row.forked_from_license as License | null,
     // CHECK 制約が値を縛っている (migrations/0035)。
     aiInvolvement: row.ai_involvement as AiInvolvement | null,
     // CHECK 制約が値を縛っている (migrations/0037)。知らない値は「載せてよい」と読む。
@@ -192,7 +185,7 @@ export async function createSketch(
       input.visibility,
       now,
       now,
-      input.license
+      SKETCH_LICENSE
     )
     .run();
 
@@ -220,8 +213,6 @@ export async function createSketch(
     likeCount: 0,
     liveSince: null,
     liveReactions: false,
-    license: input.license,
-    forkedFromLicense: null,
     aiInvolvement: null,
     listingHold: null,
     moderationHold: null,
@@ -258,7 +249,6 @@ export async function createSketchFromGist(
 ): Promise<Sketch> {
   const forkedFromSketchId = lineage?.sketchId ?? null;
   const forkedFromRevision = lineage?.revision ?? null;
-  const forkedFromLicense = lineage?.license ?? null;
   const forkedFromDigest = lineage?.digest ?? null;
 
   await db
@@ -266,8 +256,8 @@ export async function createSketchFromGist(
       `INSERT INTO sketches
          (id, owner_id, gist_id, title, description, visibility, created_at, updated_at,
           forked_from_sketch_id, forked_from_revision, gist_public,
-          license, forked_from_license, forked_from_digest)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          license, forked_from_digest)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       id,
@@ -281,8 +271,7 @@ export async function createSketchFromGist(
       forkedFromSketchId,
       forkedFromRevision,
       gistPublic ? 1 : 0,
-      input.license,
-      forkedFromLicense,
+      SKETCH_LICENSE,
       forkedFromDigest
     )
     .run();
@@ -311,8 +300,6 @@ export async function createSketchFromGist(
     likeCount: 0,
     liveSince: null,
     liveReactions: false,
-    license: input.license,
-    forkedFromLicense,
     // 派生・取り込みでは引き継がない。書いた人が変われば関与も変わる (ADR 0071)。
     aiInvolvement: null,
     listingHold: null,
@@ -698,44 +685,13 @@ export async function updateSketch(
   return getSketch(db, id);
 }
 
-/**
- * ライセンスを書き換える (#289 / ADR 0044)。持ち主でなければ何も起きず false。
- *
- * `forked_from_license` も同じ文で書く。縛りの根拠を親の今の値へ移す (未指定の親の作者が
- * 後から選んだ — `licenseOptions`) ときだけ値が変わる。
- *
- * **`updated_at` は進めない** (`live_reactions` の先例 — migrations/0023)。一覧の並びは
- * 「最後に中身へ手を入れた順」で、ライセンスを選び直しただけで作品が上がってこないように。
- * 凍結した作品・削除した作品には書かない (どちらもエンドポイントの側で先に断るが、
- * 文でも縛る)。
- */
-export async function setSketchLicense(
-  db: D1Database,
-  id: string,
-  ownerId: number,
-  license: License,
-  forkedFromLicense: License | null
-): Promise<boolean> {
-  const result = await db
-    .prepare(
-      `UPDATE sketches SET license = ?, forked_from_license = ?
-        WHERE id = ? AND owner_id = ?
-          AND deleted_at IS NULL AND gist_deleted_at IS NULL`
-    )
-    .bind(license, forkedFromLicense, id, ownerId)
-    .run();
-
-  return result.meta.changes > 0;
-}
-
-/** 派生元として `LICENSE` と派生の縛りに要る、親の事実。 */
+/** 派生元として `LICENSE` に書く、親の事実。 */
 export interface LicenseParent {
   readonly id: string;
   readonly ownerId: number;
   readonly ownerLogin: string;
   /** tombstone では空文字 (削除で名前を消す — `deleteSketch`)。 */
   readonly title: string;
-  readonly license: License | null;
   readonly visibility: Visibility;
   /** 削除した作品 (tombstone — ADR 0026) なら非 null。 */
   readonly deletedAt: number | null;
@@ -745,8 +701,7 @@ export interface LicenseParent {
  * 派生元を引く (#289 / ADR 0044)。**削除した作品 (tombstone) も引く。**
  *
  * 親が消えても、子が受け取った許しと元の作者のクレジットは消えない。`getSketch` は
- * tombstone を「無い」と答えるので、`LICENSE` に元の作者を書くにも、親の所有で派生の縛りを
- * 外すかを決めるにも足りない。
+ * tombstone を「無い」と答えるので、`LICENSE` に元の作者を書くには足りない。
  */
 export async function getLicenseParent(
   db: D1Database,
@@ -754,7 +709,7 @@ export async function getLicenseParent(
 ): Promise<LicenseParent | null> {
   const row = await db
     .prepare(
-      `SELECT s.id, s.owner_id, u.login AS owner_login, s.title, s.license,
+      `SELECT s.id, s.owner_id, u.login AS owner_login, s.title,
               s.visibility, s.deleted_at
          FROM sketches s
          JOIN users u ON u.id = s.owner_id
@@ -766,7 +721,6 @@ export async function getLicenseParent(
       owner_id: number;
       owner_login: string;
       title: string;
-      license: string | null;
       visibility: string;
       deleted_at: number | null;
     }>();
@@ -776,82 +730,9 @@ export async function getLicenseParent(
     ownerId: row.owner_id,
     ownerLogin: row.owner_login,
     title: row.title,
-    license: row.license as License | null,
     visibility: row.visibility as Visibility,
     deletedAt: row.deleted_at,
   };
-}
-
-/**
- * 系譜をさかのぼる深さの上限。系譜は親より後にしか作れないので輪にはならないが、
- * 1 回の問い合わせで読む行数に天井を付けておく。超えた系譜は縛られているものとして
- * 扱う (`getLicenseBoundary`)。
- */
-export const LICENSE_LINEAGE_MAX_DEPTH = 64;
-
-/**
- * 縛りの境界を引く (#289 / ADR 0044 の決定 4 — `LicenseBoundary`)。境界が無ければ null。
- *
- * 作品から `forked_from_sketch_id` を、**持ち主が同じ親である限り**さかのぼる。最初に
- * 「持ち主が違う親からの派生」に当たった作品が境界で、その作品の `forked_from_license` と
- * 親の今の `license` が縛りを決める。親の行が無い (系譜だけが残った) 作品も境界にする
- * (縛りを外す根拠が無い)。**tombstone も辿る** — 間の作品を消しても、受け取った許しは
- * 変わらない。
- *
- * WITH RECURSIVE の 1 文で引く。さかのぼるのは同じ持ち主の間だけなので、境界の親より
- * 上は読まない。深さの上限 (`LICENSE_LINEAGE_MAX_DEPTH`) に達してもまだ同じ持ち主の
- * 親が続くときは、未指定に固定された境界として返す (分からないときに縛りを外す側へ
- * 倒さない)。
- */
-export async function getLicenseBoundary(
-  db: D1Database,
-  sketchId: string
-): Promise<LicenseBoundary | null> {
-  const { results } = await db
-    .prepare(
-      `WITH RECURSIVE chain(id, owner_id, parent_id, forked_from_license, depth) AS (
-         SELECT id, owner_id, forked_from_sketch_id, forked_from_license, 0
-           FROM sketches WHERE id = ?
-         UNION ALL
-         SELECT p.id, p.owner_id, p.forked_from_sketch_id, p.forked_from_license,
-                c.depth + 1
-           FROM chain c
-           JOIN sketches p ON p.id = c.parent_id
-          WHERE p.owner_id = c.owner_id AND c.depth < ?
-       )
-       SELECT c.id, c.owner_id, c.parent_id, c.forked_from_license, c.depth,
-              p.owner_id AS parent_owner_id, p.license AS parent_license
-         FROM chain c
-         LEFT JOIN sketches p ON p.id = c.parent_id
-        ORDER BY c.depth`
-    )
-    .bind(sketchId, LICENSE_LINEAGE_MAX_DEPTH)
-    .all<{
-      id: string;
-      owner_id: number;
-      parent_id: string | null;
-      forked_from_license: string | null;
-      depth: number;
-      parent_owner_id: number | null;
-      parent_license: string | null;
-    }>();
-
-  for (const row of results) {
-    if (row.parent_id === null) return null;
-    if (row.parent_owner_id === null || row.parent_owner_id !== row.owner_id) {
-      return {
-        sketchId: row.id,
-        forkedFromLicense: row.forked_from_license as License | null,
-        parentLicenseNow: row.parent_license as License | null,
-      };
-    }
-  }
-
-  // 作品が無い。
-  const last = results.at(-1);
-  if (last === undefined) return null;
-  // 上限まで同じ持ち主の親が続いた。縛りを外す側へは倒さない。
-  return { sketchId: last.id, forkedFromLicense: null, parentLicenseNow: null };
 }
 
 /**

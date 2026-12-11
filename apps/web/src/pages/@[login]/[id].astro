@@ -168,7 +168,6 @@ const about: SketchAbout = {
   ownerLogin: sketch.ownerLogin,
   updatedAt: sketch.updatedAt,
   visibility: sketch.visibility,
-  license: sketch.license,
   aiInvolvement: sketch.aiInvolvement,
   parent: sketch.forkedFromSketchId === null ? null : describeParent(parent),
 };
@@ -340,7 +339,6 @@ const privacyVersion = readPrivacyVersion();
     data-live={live ? "1" : undefined}
     data-frozen={frozen ? "1" : undefined}
     data-broadcasting={broadcastable ? (broadcasting ? "1" : "0") : undefined}
-    data-license={sketch.license ?? undefined}
   >
     {/* 上端の墨の帯。見た目は styles/sketch-bar.css。 */}
     <header class="sketch-bar">
