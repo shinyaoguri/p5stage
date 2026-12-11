@@ -6,12 +6,20 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  DEPLOY_JOB,
+  WEB_DEPLOY_STEP,
+  deployedSha,
+  findDeployedSha,
+} from "../release.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../release.mjs", import.meta.url));
 
@@ -187,5 +195,103 @@ describe("notes", () => {
   it("出すものが無ければ notes も見送る", () => {
     const sha = commit("docs: 書く (#1)");
     expect(run("notes", sha).status).toBe(2);
+  });
+});
+
+/**
+ * `gh run view --json headSha,jobs` の形を真似た CI の run。`web` は本体を出すステップの結論で、
+ * undefined ならステップごと無い (deploy ジョブが途中で落ちた・古い形の run)。
+ */
+function ciRun(
+  headSha: string,
+  { deploy = "success", web }: { deploy?: string; web?: string }
+) {
+  const steps = [
+    { name: "Cloudflare の資格情報を確認", conclusion: "success" },
+    ...(web === undefined ? [] : [{ name: WEB_DEPLOY_STEP, conclusion: web }]),
+  ];
+  return {
+    headSha,
+    jobs: [
+      { name: "verify", conclusion: "success", steps: [] },
+      { name: DEPLOY_JOB, conclusion: deploy, steps },
+    ],
+  };
+}
+
+describe("deployedSha (#667)", () => {
+  it("本体を出すステップが成功した run は、その SHA を返す", () => {
+    expect(deployedSha(ciRun("aaa", { web: "success" }))).toBe("aaa");
+  });
+
+  it("資格情報が無くてデプロイを飛ばした run は、ジョブが成功でも選ばない", () => {
+    // guard が ready=false を出すと、以降のステップは skipped のままジョブは success で終わる
+    expect(deployedSha(ciRun("aaa", { web: "skipped" }))).toBeNull();
+  });
+
+  it("deploy ジョブが落ちた・本体のステップまで進まなかった run は選ばない", () => {
+    expect(
+      deployedSha(ciRun("aaa", { deploy: "failure", web: "failure" }))
+    ).toBeNull();
+    expect(
+      deployedSha(ciRun("aaa", { deploy: "failure", web: "skipped" }))
+    ).toBeNull();
+    expect(deployedSha(ciRun("aaa", { deploy: "failure" }))).toBeNull();
+  });
+
+  it("deploy ジョブが無い run は選ばない", () => {
+    expect(deployedSha({ headSha: "aaa", jobs: [] })).toBeNull();
+  });
+});
+
+describe("findDeployedSha (#667)", () => {
+  const viewer = (runs: Record<string, ReturnType<typeof ciRun>>) => {
+    const viewed: string[] = [];
+    const view = (id: string) => {
+      viewed.push(id);
+      const r = runs[id];
+      if (r === undefined) throw new Error(`run ${id} は無い`);
+      return r;
+    };
+    return { view, viewed };
+  };
+
+  it("最新の run がデプロイを飛ばしていたら、その前に本体を実際に出した SHA を選ぶ", () => {
+    const { view, viewed } = viewer({
+      "3": ciRun("ccc", { web: "skipped" }),
+      "2": ciRun("bbb", { web: "success" }),
+      "1": ciRun("aaa", { web: "success" }),
+    });
+    expect(findDeployedSha(["3", "2", "1"], view)).toBe("bbb");
+    // 見つけたら、それより古い run は見に行かない
+    expect(viewed).toEqual(["3", "2"]);
+  });
+
+  it("どの run も本体を本番へ出していなければ null (タグを作らない)", () => {
+    const { view } = viewer({
+      "2": ciRun("bbb", { web: "skipped" }),
+      "1": ciRun("aaa", { deploy: "failure", web: "failure" }),
+    });
+    expect(findDeployedSha(["2", "1"], view)).toBeNull();
+    expect(findDeployedSha([], view)).toBeNull();
+  });
+});
+
+describe("ワークフローとスクリプトの整合 (#667)", () => {
+  const read = (path: string) =>
+    readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
+
+  it("ci.yml の deploy ジョブとステップの名前が release.mjs と揃っている", () => {
+    const ci = read("../../.github/workflows/ci.yml");
+    const deployJob =
+      /\n {2}deploy:\n([\s\S]*?)\n {2}[\w-]+:\n/.exec(ci)?.[1] ?? "";
+    expect(deployJob).toContain(`name: ${DEPLOY_JOB}`);
+    expect(deployJob).toContain(`- name: ${WEB_DEPLOY_STEP}`);
+  });
+
+  it("release.yml は本番に出た SHA を release.mjs で選ぶ (ジョブの成否だけで選ばない)", () => {
+    const release = read("../../.github/workflows/release.yml");
+    expect(release).toContain("node scripts/release.mjs deployed-sha");
+    expect(release).not.toContain('.conclusion == "success"');
   });
 });

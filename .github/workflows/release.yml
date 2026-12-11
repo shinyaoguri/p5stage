@@ -1,8 +1,9 @@
 # 版のタグと GitHub Release (#281 / ADR 0049)。
 #
-# **版は「本番に出た SHA」にだけ打つ。** main の先端ではなく、CI / Deploy の `deploy` ジョブが
-# 最後に成功した run の SHA を取得する。「タグ = 本番にあった状態」を保ち、障害の調査や巻き戻しの
-# 起点にする (Worker の各 version には `wrangler deploy --message` で同じ SHA が残る)。
+# **版は「本番に出た SHA」にだけ打つ。** main の先端ではなく、CI / Deploy の `deploy` ジョブで
+# 本体を本番へ実際に出した最後の run の SHA を取得する (ジョブの成功だけでは選ばない — 資格情報が
+# 無い run は何も出さずに success で終わるため。#667)。「タグ = 本番にあった状態」を保ち、障害の
+# 調査や巻き戻しの起点にする (Worker の各 version には `wrangler deploy --message` で同じ SHA が残る)。
 #
 # **リリースはリポジトリのファイルを 1 つも変えない** (version の書き換えも CHANGELOG.md も
 # 無い)。理由と版の決め方は scripts/release.mjs の冒頭。出すものが無い日は何も出ない。
@@ -61,30 +62,35 @@ jobs:
             *) echo "go=false" >> "$GITHUB_OUTPUT" ;;
           esac
 
-      # main への push の CI を新しい順に見て、`deploy` が成功した最初の run の SHA を取る。
-      # 新しい run の deploy が走っている途中・失敗した回は飛ばす (本番はまだ前の SHA)。
-      # ジョブの名前は ci.yml の deploy の `name:` と揃える。
+      # main への push の CI を新しい順に見て、本体を本番へ実際に出した最初の run の SHA を取る。
+      # deploy ジョブの成功に加えて、本体を出すステップ (`web (本体) をデプロイ`) の成功まで見る
+      # (#667)。資格情報が無くてデプロイを飛ばした run・走っている途中・失敗した回は飛ばす
+      # (本番はまだ前の SHA)。選び方とジョブ・ステップの名前は scripts/release.mjs が持つ。
+      - uses: actions/checkout@v7
+        if: github.event_name != 'workflow_run' || steps.trigger.outputs.go == 'true'
+        with:
+          sparse-checkout: scripts/release.mjs
+          sparse-checkout-cone-mode: false
       - name: 本番に出た SHA を取得する
         id: target
         if: github.event_name != 'workflow_run' || steps.trigger.outputs.go == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          DEPLOY_JOB: deploy (cloudflare workers)
         run: |
-          set -eu
-          runs=$(gh run list -R "$REPO" --workflow ci.yml --branch main --event push \
-            --limit 30 --json databaseId --jq '.[].databaseId')
-          for id in $runs; do
-            sha=$(gh run view -R "$REPO" "$id" --json headSha,jobs --jq \
-              'select(any(.jobs[]; .name == env.DEPLOY_JOB and .conclusion == "success")) | .headSha')
-            if [ -n "$sha" ]; then
-              echo "本番に出た SHA: $sha (run $id)"
-              echo "sha=$sha" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done
-          echo "::warning::main の直近 30 本の CI に deploy が成功した run が無いので、版を出さない"
+          set +e
+          sha=$(node scripts/release.mjs deployed-sha --repo "$REPO")
+          status=$?
+          set -e
+          if [ "$status" -eq 2 ]; then
+            echo "::warning::本体を本番へ出した run が見つからないので、版を出さない"
+            exit 0
+          fi
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+          echo "本番に出た SHA: $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
   # 版を決めてタグを打ち、Release を作る。**contents: write を持つのはこのジョブだけ。**
   #
