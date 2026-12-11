@@ -616,8 +616,9 @@ const presencePingMs = presenceTiming(
       projectBar.setRunning(true);
       projectBar.setStale(false);
       // 保存済みの作品は、実行のたびに間引いて Gist へ書く (要件 3.2)。
-      // リビジョンが「動かした形」の履歴になる。
-      saver.scheduleSave();
+      // リビジョンが「動かした形」の履歴になる。送るのは今動かした中身で、待ちの間に
+      // 打った分ではない (#665)。
+      saver.scheduleSave(files);
     };
 
     const stop = () => {
@@ -1057,9 +1058,10 @@ const presencePingMs = presenceTiming(
             sameSketchFiles(latest.files, base)
           ) {
             autoRebased = true;
-            saver.rebase(latest.gist.revision, latest.files);
+            // 中身は編集元と同じなので、断られた保存の中身をそのまま送り直す。
+            saver.rebase(latest.gist.revision, latest.files, true);
             draftBase = latest.gist.revision;
-            void saver.saveNow();
+            void saver.resend();
             return;
           }
         } catch {
@@ -1722,8 +1724,9 @@ const presencePingMs = presenceTiming(
         visibility: settings.defaultVisibility,
       }),
       save: async (first) => {
-        // 保存のリクエスト中に書き換えた分は、着地の後にもう一度送られる (`#again`)。
-        // 送り終えるまで何度か待ち、出すのは保存し終えた版にする。
+        // 保存のリクエスト中に書き換えた分は、その保存には載らない (#665 — 勝手には
+        // 送り直さない)。明示の保存を送り終えるまで何度か繰り返し、出すのは保存し終えた
+        // 版にする。
         for (let attempt = 0; attempt < 3; attempt += 1) {
           await saver.saveNow(
             saver.state.sketchId === null
