@@ -21,15 +21,29 @@
  * 作業中を見せると作者が選んだ状態で、カードも作品ページも作者の最新を出す
  * (`viewerFaceOf`)。`live_since` は公開・書き出し済み・凍結していない作品にしか立たない。
  *
- * 中身が雛形・派生元のままの作品 (`listing_hold` — #450 / ADR 0084) も外す。作品は
- * 消さず、本人と URL からは見える (限定公開と同じ)。ライブの棚も同じ条件で外す
- * (ライブで書いた中身を一度保存すれば載る)。
+ * 中身が雛形・派生元のままの作品 (#450 / ADR 0084) も外す。作品は消さず、本人と URL からは
+ * 見える (限定公開と同じ)。**判定は、カードに出す版のもの** (`heldFromListing` — #704)。
+ * ライブの棚も同じ条件で外す (ライブで書いた中身を一度保存すれば載る)。
  *
  * 運営の処分 (`moderation_hold` — #451 / ADR 0085) の付いた作品も外す。通報がたまって
  * 仮に外している作品と、運営が外すと決めた作品。これも作品は消さない。
  *
  * 単体テスト: `test/listed-sketches.test.ts` (一覧ごとに、出ない種が出ないことを固定する)。
  */
+
+/**
+ * 作者以外に見せている版が、一覧に載らない理由 (無ければ NULL)。sketches の別名は `alias`。
+ *
+ * カードに出す版の選び方 (`viewerFaceOf`) と揃える。ライブ中は作者の最新の判定
+ * (`listing_hold`)、それ以外は作品の顔の判定 (`published_listing_hold` — #704)。最新の判定を
+ * いつも見ると、編集の回の途中の保存で、雛形のままの顔が一覧に載る (逆に、載っている顔が
+ * 消える)。
+ */
+export function heldFromListing(alias: string): string {
+  return `CASE WHEN ${alias}.live_since IS NOT NULL
+                    THEN ${alias}.listing_hold
+                    ELSE ${alias}.published_listing_hold END`;
+}
 
 /**
  * 一覧に並べる作品の条件を、sketches の別名 `alias` で作る。
@@ -44,7 +58,7 @@ export function listedSketch(alias: string): string {
                    AND ${alias}.current_revision IS NOT NULL))
           AND ${alias}.gist_deleted_at IS NULL
           AND ${alias}.deleted_at IS NULL
-          AND ${alias}.listing_hold IS NULL
+          AND ${heldFromListing(alias)} IS NULL
           AND ${alias}.moderation_hold IS NULL`;
 }
 

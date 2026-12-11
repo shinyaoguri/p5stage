@@ -11,7 +11,14 @@ import { planReaction } from "../src/lib/sketches/reaction";
 
 const OWNER = 1;
 const VIEWER = 2;
-const sketch = { ownerId: OWNER, currentRevision: "abc", gistDeletedAt: null };
+const sketch = {
+  ownerId: OWNER,
+  visibility: "public",
+  currentRevision: "abc",
+  publishedRevision: "abc",
+  liveSince: null,
+  gistDeletedAt: null,
+} as const;
 
 describe("planReaction", () => {
   it("他人の保存済みの作品には付けられる・外せる", () => {
@@ -44,10 +51,28 @@ describe("planReaction", () => {
   });
 
   it("まだ保存されていない作品には付けられない", () => {
-    const unsaved = { ...sketch, currentRevision: null };
+    const unsaved = {
+      ...sketch,
+      currentRevision: null,
+      publishedRevision: null,
+    };
     expect(planReaction(unsaved, VIEWER, "add")).toMatchObject({
       status: 409,
       code: "not_saved",
     });
+  });
+
+  it("最初の編集の回の途中 (顔がまだ無い) の作品には付けられないが、外すことはできる (#704)", () => {
+    const unsealed = { ...sketch, publishedRevision: null };
+    expect(planReaction(unsealed, VIEWER, "add")).toMatchObject({
+      status: 409,
+      code: "not_saved",
+    });
+    expect(planReaction(unsealed, VIEWER, "remove")).toEqual({ kind: "apply" });
+  });
+
+  it("顔が無くても、ライブ中なら付けられる (作者の最新を見せている)", () => {
+    const live = { ...sketch, publishedRevision: null, liveSince: 5 };
+    expect(planReaction(live, VIEWER, "add")).toEqual({ kind: "apply" });
   });
 });

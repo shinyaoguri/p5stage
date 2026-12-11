@@ -31,6 +31,9 @@ const UNSEALED_SQL = `current_revision IS NOT NULL
  *
  * サムネイルは作者の最新の 1 枚を顔に写す。最新の版のサムネイルがまだ届いていなければ、
  * 前の版の 1 枚が顔に残り、届いたときに `setThumbnailRevision` が顔も進める。
+ *
+ * 一覧に載せない理由も、作者の最新の判定を顔に写す (#704)。一覧はこちらを見るので、
+ * 編集の回の途中の版の中身で、顔が一覧に載ったり消えたりしない。
  */
 const SEAL_ASSIGNMENTS = `published_revision = current_revision,
               sealed_through = COALESCE(
@@ -40,7 +43,8 @@ const SEAL_ASSIGNMENTS = `published_revision = current_revision,
                 sealed_through),
               published_thumbnail_revision = thumbnail_revision,
               published_thumbnail_layout = thumbnail_layout,
-              published_motion_thumbnail = motion_thumbnail`;
+              published_motion_thumbnail = motion_thumbnail,
+              published_listing_hold = listing_hold`;
 
 /** 区切った作品と、新しい顔の版。 */
 export interface SealedSketch {

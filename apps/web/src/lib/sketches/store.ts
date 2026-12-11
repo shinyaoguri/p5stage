@@ -24,6 +24,7 @@ import type { AiInvolvement } from "./ai-involvement";
 import { SKETCH_LICENSE } from "./license";
 import {
   LATEST_PER_AUTHOR_WINDOW,
+  heldFromListing,
   LISTED_SKETCH,
   LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX,
   OWN_UNLISTED_SKETCH,
@@ -842,6 +843,10 @@ export async function attachGist(
  * 既定のテンプレートのままなら `template`、派生した時点の指紋 (`forked_from_digest`) と
  * 同じなら `unchanged_fork`、どちらでもなければ NULL。版と判定を 1 文で動かすので、
  * 「版は進んだが判定は古い版のまま」が残らない。
+ *
+ * ここで書くのは作者の最新の判定で、一覧が見る作品の顔の判定 (`published_listing_hold`) は
+ * 区切りが写す (#704)。**書く版が既に顔なら、顔の判定も一緒に書く** — 閲覧時の埋め合わせは
+ * 同じ版を書き直すので、区切りが空振りして顔に届かない。
  */
 export async function setCurrentRevision(
   db: D1Database,
@@ -851,16 +856,19 @@ export async function setCurrentRevision(
   now: number,
   content: ContentVerdict
 ): Promise<void> {
+  const verdict = `CASE
+                WHEN ?4 THEN 'template'
+                WHEN forked_from_digest = ?5 THEN 'unchanged_fork'
+                ELSE NULL
+              END`;
   await db
     .prepare(
       `UPDATE sketches
-          SET current_revision = ?, revision_etag = ?, revision_checked_at = ?,
-              listing_hold = CASE
-                WHEN ? THEN 'template'
-                WHEN forked_from_digest = ? THEN 'unchanged_fork'
-                ELSE NULL
-              END
-        WHERE id = ? AND gist_deleted_at IS NULL AND deleted_at IS NULL`
+          SET current_revision = ?1, revision_etag = ?2, revision_checked_at = ?3,
+              listing_hold = ${verdict},
+              published_listing_hold = CASE WHEN published_revision = ?1
+                THEN ${verdict} ELSE published_listing_hold END
+        WHERE id = ?6 AND gist_deleted_at IS NULL AND deleted_at IS NULL`
     )
     .bind(
       revision,
@@ -963,7 +971,8 @@ export async function countListing(db: D1Database): Promise<ListingCounts> {
       `SELECT
          (SELECT COUNT(*) FROM sketches s WHERE ${LISTED_SKETCH}) AS listed,
          (SELECT COUNT(*) FROM sketches s
-           WHERE s.visibility = 'public' AND s.listing_hold IS NOT NULL
+           WHERE s.visibility = 'public'
+             AND ${heldFromListing("s")} IS NOT NULL
              AND s.deleted_at IS NULL) AS public_held`
     )
     .first<{ listed: number; public_held: number }>();
@@ -978,7 +987,8 @@ export async function countListing(db: D1Database): Promise<ListingCounts> {
  * `forked_from_digest` が空のときだけ刻む (派生のときに刻んだ値を上書きしない)。
  *
  * **読んだ版がまだ配信中のときだけ書く** (`current_revision = ?`)。R2 を読んでいる間に
- * 保存が着地していれば、そちらが新しい版で判定を書き終えている。
+ * 保存が着地していれば、そちらが新しい版で判定を書き終えている。読んだ版が作品の顔でも
+ * あるなら、一覧が見る顔の判定も一緒に書く (`setCurrentRevision` と同じ — #704)。
  */
 export async function backfillListingHold(
   db: D1Database,
@@ -988,22 +998,24 @@ export async function backfillListingHold(
   forkDigest: string | null
 ): Promise<boolean> {
   // SET の右辺は更新前の行を読む。刻む指紋と比べる指紋は同じ COALESCE で揃える。
+  const verdict = `CASE
+                WHEN ?2 THEN 'template'
+                WHEN COALESCE(forked_from_digest, ?1) = ?3 THEN 'unchanged_fork'
+                ELSE NULL
+              END`;
   const result = await db
     .prepare(
       `UPDATE sketches
-          SET forked_from_digest = COALESCE(forked_from_digest, ?),
-              listing_hold = CASE
-                WHEN ? THEN 'template'
-                WHEN COALESCE(forked_from_digest, ?) = ? THEN 'unchanged_fork'
-                ELSE NULL
-              END
-        WHERE id = ? AND current_revision = ?
+          SET forked_from_digest = COALESCE(forked_from_digest, ?1),
+              listing_hold = ${verdict},
+              published_listing_hold = CASE WHEN published_revision = ?5
+                THEN ${verdict} ELSE published_listing_hold END
+        WHERE id = ?4 AND current_revision = ?5
           AND gist_deleted_at IS NULL AND deleted_at IS NULL`
     )
     .bind(
       forkDigest,
       content.template ? 1 : 0,
-      forkDigest,
       content.fingerprint,
       id,
       revision
@@ -1571,6 +1583,7 @@ export async function deleteSketch(
                 published_thumbnail_revision = NULL,
                 published_thumbnail_layout = NULL,
                 published_motion_thumbnail = NULL,
+                published_listing_hold = NULL,
                 updated_at = ?
           WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`
       )

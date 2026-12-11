@@ -35,6 +35,8 @@ interface SeedRow {
   readonly gist_id: string | null;
   readonly current_revision: string | null;
   readonly published_revision: string | null;
+  readonly listing_hold: string | null;
+  readonly published_listing_hold: string | null;
   readonly revision_checked_at: number | null;
   readonly gist_deleted_at: number | null;
 }
@@ -50,6 +52,7 @@ function seededSketches(): SeedRow[] {
   return db
     .prepare(
       `SELECT id, gist_id, current_revision, published_revision,
+              listing_hold, published_listing_hold,
               revision_checked_at, gist_deleted_at
          FROM sketches ORDER BY id`
     )
@@ -85,6 +88,14 @@ describe("E2E の種", () => {
         row.published_revision !== row.current_revision
     );
     expect(unsealed.map((row) => row.id)).toEqual([]);
+  });
+
+  it("種の顔の「一覧に載せない理由」は、作者の最新のものと同じ (#704)", () => {
+    expect(
+      rows
+        .filter((row) => row.published_listing_hold !== row.listing_hold)
+        .map((row) => row.id)
+    ).toEqual([]);
   });
 
   it("配信の道に乗る種がある (空の集合で通っていない)", () => {

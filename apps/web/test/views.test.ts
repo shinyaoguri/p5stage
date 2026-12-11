@@ -21,7 +21,14 @@ const OWNER = 1;
 const VIEWER = 2;
 const BROWSER =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
-const sketch = { ownerId: OWNER, currentRevision: "abc" };
+const sketch = {
+  ownerId: OWNER,
+  visibility: "public",
+  currentRevision: "abc",
+  publishedRevision: "abc",
+  liveSince: null,
+  gistDeletedAt: null,
+} as const;
 
 describe("planView", () => {
   it("未ログインの人・作者でない人の閲覧は数える", () => {
@@ -43,8 +50,34 @@ describe("planView", () => {
 
   it("まだ保存されていない作品は数えない", () => {
     expect(
-      planView({ ...sketch, currentRevision: null }, VIEWER, BROWSER)
+      planView(
+        { ...sketch, currentRevision: null, publishedRevision: null },
+        VIEWER,
+        BROWSER
+      )
     ).toEqual({ kind: "ignore", reason: "unsaved" });
+  });
+
+  it("最初の編集の回の途中 (顔がまだ無い) の作品は、ライブ中だけ数える (#704)", () => {
+    const unsealed = { ...sketch, publishedRevision: null };
+    for (const viewer of [null, VIEWER]) {
+      expect(planView(unsealed, viewer, BROWSER)).toEqual({
+        kind: "ignore",
+        reason: "unsaved",
+      });
+      expect(planView({ ...unsealed, liveSince: 5 }, viewer, BROWSER)).toEqual({
+        kind: "count",
+      });
+    }
+  });
+
+  it("限定公開・凍結した作品も、顔があれば数える", () => {
+    expect(
+      planView({ ...sketch, visibility: "unlisted" }, null, BROWSER)
+    ).toEqual({ kind: "count" });
+    expect(planView({ ...sketch, gistDeletedAt: 10 }, null, BROWSER)).toEqual({
+      kind: "count",
+    });
   });
 
   it("名乗っているクローラと、User-Agent の無い要求は数えない", () => {
