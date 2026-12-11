@@ -122,10 +122,11 @@ const presencePingMs = presenceTiming(
                 (実行・名前・作品メニュー) の場所で、保存はそこに置くと名前の一部の
                 ように読める。 */}
           <div id="save-controls" />
-          {/* ライブ中 (#205 / ADR 0037)。保存済みの公開作品を開いている間だけ出る。
-                ライブの印には押す操作が無く、ライブ中であることに気付くためのもの。隣に
-                リアクションの受け付けのスイッチ (#206 / ADR 0039) が並ぶ。 */}
-          <div id="broadcast-controls" />
+          {/* 見せる (ADR 0099 決定 3 の槽 5)。保存済みの作品なら公開範囲を問わず出る。顔は
+                ライブ中ならライブの印と人数 (#205 / ADR 0037)、それ以外は控えめなアイコン。
+                メニューに 今の状態 / 見ている人の画面を開く / URL をコピー / リアクションの
+                受け付け (#206 / ADR 0039) が並ぶ (scripts/sketch/show-menu.ts)。 */}
+          <div id="show-controls" />
           {/* 表示モード (#633 / ADR 0099 決定 4)。「コード」(出す / 隠す — 隠している間が
                 操作モード #178 / ADR 0031) と「分ける」(#182 / ADR 0032) の 2 つのボタン。
                 作品ページと同じ部品 (scripts/ui/view-toggle.ts)。 */}
@@ -220,6 +221,7 @@ const presencePingMs = presenceTiming(
   import { BroadcastIndicator } from "../scripts/sketch/broadcast-indicator";
   import { ReactionFeed } from "../scripts/sketch/reaction-feed";
   import { ReactionsToggle } from "../scripts/sketch/reactions-toggle";
+  import { ShowMenu } from "../scripts/sketch/show-menu";
   import {
     chooseStartingPoint,
     clearSketchIdInUrl,
@@ -296,7 +298,7 @@ const presencePingMs = presenceTiming(
   const consoleHost = document.getElementById("console");
   const warningHost = document.getElementById("warning-controls");
   const draftHost = document.getElementById("draft-controls");
-  const broadcastHost = document.getElementById("broadcast-controls");
+  const showHost = document.getElementById("show-controls");
   const reactionFeedHost = document.getElementById("reaction-feed-host");
   const saveHost = document.getElementById("save-controls");
   const adoptHost = document.getElementById("adopt-controls");
@@ -329,7 +331,7 @@ const presencePingMs = presenceTiming(
       !consoleHost ||
       !warningHost ||
       !draftHost ||
-      !broadcastHost ||
+      !showHost ||
       !reactionFeedHost ||
       !saveHost ||
       !adoptHost ||
@@ -840,7 +842,7 @@ const presencePingMs = presenceTiming(
         // 説明とタグの書き先は器 (D1 の作品) で、Gist の有無とは別。器ができた
         // 時点で書ける。
         infoPanel.setSaved(state.sketchId !== null);
-        // 作品の置き場 (作品メニューの「作品ページを開く」「Gist を開く」と同じ値)。
+        // 作品の置き場 (「見せる」の作品ページ・作品メニューの「Gist を開く」と同じ値)。
         infoPanel.setLinks({
           sketchId: state.sketchId,
           gistUrl: state.gist?.url ?? null,
@@ -1110,19 +1112,26 @@ const presencePingMs = presenceTiming(
      * 状態は `data-broadcast` (E2E が見る) と操作列の印に出す。ライブは勝手に始まるので、
      * 作者が気付けるのはこの印だけ (#205 の決めたこと 1)。
      */
-    const broadcastIndicator = new BroadcastIndicator(broadcastHost);
+    const showMenu = new ShowMenu(showHost, {
+      onCopied: () => showToast("作品ページの URL をコピーしました", "success"),
+      onCopyFailed: (url) =>
+        showToast(`URL をコピーできませんでした: ${url}`, "error"),
+    });
+    const broadcastIndicator = new BroadcastIndicator(showMenu.face);
     // タブのアイコンもライブ中だけライブの色の判子にする (#556)。タブを何枚も
     // 開いていても、ライブで開発中のエディタを見分けられる。
     const liveFavicon = new LiveFavicon();
     /**
      * リアクションの受け付け (#206 / ADR 0039)。作品ごとの設定で既定はオフ。最初の値は
      * 開いた作品の応答から、その後はチャネルが D1 から読み直した値で揃える (別の
-     * タブで切り替えた場合も追う)。スイッチはライブの印の隣で、ライブになる作品でだけ出る。
+     * タブで切り替えた場合も追う)。スイッチは「見せる」のメニューの末尾で、ライブになる
+     * 作品でだけ出る。
      */
-    const reactionsToggle = new ReactionsToggle(broadcastHost, {
+    const reactionsToggle = new ReactionsToggle({
       getSketchId: () => saver.state.sketchId,
       onError: (message) => showToast(message, "error"),
     });
+    showMenu.addItem(reactionsToggle.item);
     reactionsToggle.setEnabled(opened?.liveReactions ?? false);
     const reactionFeed = new ReactionFeed(reactionFeedHost);
     const presence = new AuthorPresence({
@@ -1132,9 +1141,14 @@ const presencePingMs = presenceTiming(
         broadcastIndicator.render(state);
         liveFavicon.render(state);
         reactionsToggle.setPresence(state);
+        showMenu.update({ presence: state });
       },
-      // 今この作品を見ている数 (#205 第 4 段)。印の横に小さく添える。
-      onViewers: (viewers) => broadcastIndicator.setViewers(viewers),
+      // 今この作品を見ている数 (#205 第 4 段)。印の横に小さく添え、「見せる」の状態の
+      // 1 行でも言う。
+      onViewers: (viewers) => {
+        broadcastIndicator.setViewers(viewers);
+        showMenu.update({ viewers });
+      },
       onReactionsSetting: (enabled) => reactionsToggle.setEnabled(enabled),
       onReaction: (reaction) => reactionFeed.show(reaction),
     });
@@ -1149,6 +1163,13 @@ const presencePingMs = presenceTiming(
      */
     let presenceReady = false;
     const syncPresence = () => {
+      // 「見せる」は保存済みなら出す (ライブになるかとは別 — ADR 0099 決定 3)。
+      showMenu.update({
+        sketchId: saver.state.sketchId,
+        saved: saver.state.gist !== null,
+        visibility: publicity.visibility,
+        frozen: saver.frozen,
+      });
       if (!presenceReady) return;
       presence.setTarget(
         broadcastTarget({
@@ -1888,11 +1909,11 @@ const presencePingMs = presenceTiming(
      1 つ入っている)。
 
      - 警告と下書きの印 … 条件が無い間は出ない (#41 の 6)
-     - ライブの印 … ライブにならない作品では出ない (#205)
-     - 全画面 … 対応していない環境ではボタンを作らない (#87) */
+     - 全画面 … 対応していない環境ではボタンを作らない (#87)
+
+     「見せる」(#show-controls) は保存前は器ごと `hidden` で消える (show-menu.css)。 */
   #warning-controls,
   #draft-controls,
-  #broadcast-controls,
   #sketch-info-controls,
   #fullscreen-controls {
     display: contents;
@@ -1901,10 +1922,10 @@ const presencePingMs = presenceTiming(
   /* 群の間の余白 (#314)。上の器は箱を作らないので、余白は**群の先頭に必ず箱が
      ある所**に付ける。
 
-     - 保存状態 │ ライブ … ライブの印の左。ライブでない間は印ごと隠れ、余白も出ない
-     - ライブ │ 表示 … 表示モードの左 (いつも箱がある)
+     - 保存状態 │ 見せる … 「見せる」の左。保存前は器ごと隠れ、余白も出ない
+     - 見せる │ 表示 … 表示モードの左 (いつも箱がある)
      - 表示 │ 作品について・全画面・メニュー … 表示モードの右 */
-  #broadcast-controls > :global(.broadcast-indicator:not([hidden])),
+  #show-controls:not([hidden]),
   #view-mode-controls {
     margin-left: var(--toolbar-group-gap);
   }

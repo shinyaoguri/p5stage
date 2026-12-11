@@ -1,7 +1,7 @@
 /**
  * エディタの「リアクションを受け付ける」スイッチ (#206 / ADR 0039)。
  *
- * ライブのインジケータ (`broadcast-indicator.ts`) のすぐ隣に置く。受け付けは
+ * 帯の槽 5「見せる」のメニューの末尾に置く (ADR 0099 決定 3 — `show-menu.ts`)。受け付けは
  * **作品ごと・既定はオフ**で、作者がオンにした作品は次に開いたときもオンのまま
  * (D1 に持つ)。押すと Worker が D1 を書き、同期チャネルに知らせて、開いている作品
  * ページの送るボタンが出入りする。
@@ -10,13 +10,14 @@
  * ライブのインジケータと同じ条件 (`AuthorPresence` の状態が `off` でない)。ライブに
  * ならない作品では受け付ける相手がいない。
  *
- * 操作列は文字を置かない (#41 の 6) ので、笑顔のアイコン 1 つで、今の状態は
- * `aria-pressed` と色、説明はホバーと読み上げに渡す。
+ * メニューの項目なので名前は文字で「リアクションを受け付ける」のまま動かさず、今の状態は
+ * `aria-pressed` と色・「オン」の札、押すと何が起きるかの説明はホバー (`title`) に渡す。
+ * 押してもメニューは閉じない (切り替わった状態をその場で見せる)。
  */
 
 import "../../styles/reactions.css";
 
-import { makeToolbarButton, setToolbarButtonLabel } from "../ui/toolbar-button";
+import { makeMenuItem } from "../ui/menu";
 
 import type { AuthorPresenceState } from "./author-presence";
 
@@ -28,14 +29,14 @@ export interface ReactionsToggleView {
   readonly pressed: boolean;
   /** 押せないか (切り替えの通信の最中)。 */
   readonly disabled: boolean;
-  /** ホバーと読み上げの文面。押すと何が起きるかを言う。 */
+  /** ホバーの文面。押すと何が起きるかを言う。 */
   readonly label: string;
 }
 
 /**
  * 設定とライブの状態から、スイッチの見せ方を決める。
  *
- * 文面は**押すと何が起きるか** (`toolbar-button.ts` の決まり)。受け付けているときは
+ * 文面は**押すと何が起きるか**。受け付けているときは
  * 「止める」、いないときは「受け付ける」と、誰の名前が出るかを言う。
  */
 export function reactionsToggleView(
@@ -87,24 +88,41 @@ export interface ReactionsToggleOptions {
   onError(message: string): void;
 }
 
+/** 項目の名前。状態は `aria-pressed` が持つので、名前は動かさない。 */
+export const REACTIONS_TOGGLE_NAME = "リアクションを受け付ける";
+
 export class ReactionsToggle {
-  readonly #button: HTMLButtonElement;
+  readonly #item: HTMLButtonElement;
   readonly #options: ReactionsToggleOptions;
   #enabled = false;
   #presence: AuthorPresenceState = "off";
   #busy = false;
 
-  constructor(host: HTMLElement, options: ReactionsToggleOptions) {
+  constructor(options: ReactionsToggleOptions) {
     this.#options = options;
-    this.#button = makeToolbarButton({
+    this.#item = makeMenuItem({
       id: "reactions-toggle",
       icon: "reaction",
-      label: reactionsToggleView(false, "off", false).label,
-      onClick: () => void this.#toggle(),
+      label: REACTIONS_TOGGLE_NAME,
     });
-    this.#button.classList.add("reactions-toggle");
-    host.appendChild(this.#button);
+    this.#item.classList.add("reactions-toggle");
+    const state = document.createElement("span");
+    state.className = "reactions-toggle-state";
+    state.setAttribute("aria-hidden", "true");
+    state.textContent = "オン";
+    this.#item.appendChild(state);
+    // メニューは項目を押すと閉じる (menu.ts)。切り替えは状態をその場で見せたいので、
+    // ここで止めてメニューに届かせない。
+    this.#item.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void this.#toggle();
+    });
     this.#paint();
+  }
+
+  /** 「見せる」のメニューへ差す項目。 */
+  get item(): HTMLButtonElement {
+    return this.#item;
   }
 
   /** 開いた作品の設定 (作品を開く応答から) か、チャネルから届いた今の設定。 */
@@ -136,9 +154,12 @@ export class ReactionsToggle {
 
   #paint(): void {
     const view = reactionsToggleView(this.#enabled, this.#presence, this.#busy);
-    this.#button.hidden = view.hidden;
-    this.#button.disabled = view.disabled;
-    this.#button.setAttribute("aria-pressed", String(view.pressed));
-    setToolbarButtonLabel(this.#button, view.label);
+    this.#item.hidden = view.hidden;
+    // `disabled` にはしない。押した項目はフォーカスを持っていて、無効にするとフォーカスが
+    // 外れ、メニューがフォーカス外れで閉じる (menu.ts)。押せないことは `aria-disabled` で
+    // 伝え、最中の押し直しは `#toggle` が断る。
+    this.#item.setAttribute("aria-disabled", String(view.disabled));
+    this.#item.setAttribute("aria-pressed", String(view.pressed));
+    this.#item.title = view.label;
   }
 }

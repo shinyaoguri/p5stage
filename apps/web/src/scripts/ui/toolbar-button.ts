@@ -147,6 +147,17 @@ export const ICONS = {
     <rect x="3" y="3" width="18" height="18"/>
     <path d="M12 11v6M12 7v1"/>
   </svg>`,
+  /** 見せる (ADR 0099 決定 3)。画面。ライブでない間の「見せる」の顔。 */
+  show: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="3" width="20" height="14" rx="1"/>
+    <line x1="8" y1="21" x2="16" y2="21"/>
+    <line x1="12" y1="17" x2="12" y2="21"/>
+  </svg>`,
+  /** URL (リンク)。鎖の 2 つの輪。 */
+  link: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+  </svg>`,
   /** ライブ中 (#205)。電波 = 「いま開いている作品が外から見えている」。 */
   broadcast: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="2"/>

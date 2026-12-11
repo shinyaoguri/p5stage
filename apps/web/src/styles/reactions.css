@@ -89,13 +89,6 @@
   }
 }
 
-/* エディタの受け付けのスイッチ (scripts/sketch/reactions-toggle.ts)。受け付けている
-   間はライブの印と同じアクセントの色にする (外から反応が来る状態だと分かるように)。 */
-.toolbar-btn.reactions-toggle[aria-pressed="true"],
-.toolbar-btn.reactions-toggle[aria-pressed="true"]:hover {
-  color: var(--accent);
-}
-
 /* 送るボタンの列 (作品ページ)。控えめに — 小さなボタンを横に並べるだけ。角は 0、影は付けない (ADR 0064)。 */
 .reaction-picker {
   display: inline-flex;
