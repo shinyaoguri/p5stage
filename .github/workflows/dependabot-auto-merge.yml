@@ -3,9 +3,11 @@
 # 入るかどうかは今までどおり required check の `ci-gate` が決める。ここは「green になったら
 # 人の手を待たずに入れる」印を付けるだけで、検査を省かない。major は何もせず、人が見る。
 #
-# **PR のコードは checkout しない。** `pull_request_target` は base (main) の定義と書き込みの
-# トークンで走るので、PR の中身を動かすと、PR の書き手が書き込みの権限を得る。読むのは
-# GitHub が持つ PR のメタデータ (dependabot のコミットメッセージ) だけ。
+# **起こすのは `pull_request` で、`pull_request_target` は使わない。** 公開リポジトリでは GitHub の
+# 既定の Actions のポリシーが `pull_request_target` を止めていて、どの PR でも起動に失敗する
+# (ADR 0100 の追記)。dependabot の回の GITHUB_TOKEN は既定で読み取り専用だが、下の `permissions` で
+# 上げられる。PR のコードは checkout しない。読むのは GitHub が持つ PR のメタデータ
+# (dependabot のコミットメッセージ) だけ。
 #
 # **このマージは push のワークフローを起こさない。** `GITHUB_TOKEN` で掛けた auto-merge の
 # マージは、そのトークンが起こしたイベントとして扱われ、CI / Deploy・merge-recheck が main で
@@ -14,7 +16,7 @@
 name: Dependabot auto-merge
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
     branches: [main]
 
