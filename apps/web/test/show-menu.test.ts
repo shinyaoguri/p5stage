@@ -1,13 +1,15 @@
 /**
- * 帯の槽 5「見せる」の状態の 1 行 (ADR 0099 決定 3)。
+ * 帯の槽 5「見せる」の状態の 1 行 (ADR 0099 決定 3) と、ライブを始める・終える項目
+ * (#691 / ADR 0108)。
  *
- * ライブは勝手に始まるので、ならない理由は作者が探しにくい。メニューの先頭で、ライブ中なら
- * 何人が見ているか、ならないならなぜかを言う。
+ * メニューの先頭で、ライブ中なら何人が見ているか、ライブでなければ始めると何が起きるか、
+ * 始められないならなぜかを言う。
  */
 
 import { describe, expect, it } from "vitest";
 
 import {
+  liveItemView,
   showStatusLine,
   type ShowState,
 } from "../src/scripts/sketch/show-menu";
@@ -15,6 +17,7 @@ import {
 const SAVED_PUBLIC: ShowState = {
   sketchId: "AbCdEfGhIjKlMnOp",
   presence: "off",
+  live: false,
   viewers: null,
   visibility: "public",
   frozen: false,
@@ -40,7 +43,13 @@ describe("showStatusLine", () => {
     );
   });
 
-  it("ライブにならない理由を、凍結 → 限定公開 → Gist 未保存の順に言う", () => {
+  it("始められる作品でライブしていなければ、始めると何が起きるかを言う", () => {
+    expect(showStatusLine(SAVED_PUBLIC)).toMatch(
+      /^ライブしていません — 始めると/
+    );
+  });
+
+  it("ライブにできない理由を、凍結 → 限定公開 → Gist 未保存の順に言う", () => {
     expect(
       showStatusLine({ ...SAVED_PUBLIC, frozen: true, visibility: "unlisted" })
     ).toContain("凍結した作品");
@@ -61,5 +70,25 @@ describe("showStatusLine", () => {
         visibility: "unlisted",
       })
     ).toMatch(/^ライブ中/);
+  });
+});
+
+describe("liveItemView (#691)", () => {
+  it("選んでいなければ「始める」。始められる作品でだけ押せる", () => {
+    expect(liveItemView(SAVED_PUBLIC)).toEqual({
+      label: "ライブを始める",
+      disabled: false,
+    });
+    expect(
+      liveItemView({ ...SAVED_PUBLIC, visibility: "unlisted" }).disabled
+    ).toBe(true);
+    expect(liveItemView({ ...SAVED_PUBLIC, frozen: true }).disabled).toBe(true);
+    expect(liveItemView({ ...SAVED_PUBLIC, saved: false }).disabled).toBe(true);
+  });
+
+  it("選んでいる間は「終える」を必ず押せる (限定公開へ変えた直後でも取り消せる)", () => {
+    expect(
+      liveItemView({ ...SAVED_PUBLIC, live: true, visibility: "unlisted" })
+    ).toEqual({ label: "ライブを終える", disabled: false });
   });
 });

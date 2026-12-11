@@ -1,7 +1,10 @@
 /**
- * ライブ中 — 作者がエディタで開いている間 (#205 / ADR 0037)。
+ * ライブ中 — 作者がエディタで開いてライブを始めている間 (#205 / ADR 0037・#691 / ADR 0108)。
  *
- * 「ライブ」は作者が同期チャネルに繋いでいる間で、Durable Object がその始まりと
+ * 作者は保存済みの自分の作品をエディタで開いている間、公開範囲を問わず同期チャネルに
+ * 繋ぐ (在席)。**繋いだだけではライブにならない** — 「ライブ」は在席の上で作者が「見せる」の
+ * 「ライブを始める」を選んでいる間 (#691 / ADR 0108 が ADR 0037 決定 1 の自動開始を
+ * 覆した)。選択はタブの `sessionStorage` に残り、Durable Object がライブの始まりと
  * 終わりを D1 (`sketches.live_since`) に書く。判断そのものは単体テストが固定している
  * (`live-presence.test.ts`)。ここでしか確かめられないのは、**エディタ → Worker
  * (所有者の確認) → Durable Object → D1** という経路が実際につながることと、
@@ -38,6 +41,8 @@ import {
   openSketchInfo,
   closeSketchInfo,
   saveNewSketch,
+  startLive,
+  endLive,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 
@@ -85,6 +90,14 @@ async function liveSince(page: Page, id: string): Promise<number | null> {
   return body.sketch?.liveSince ?? null;
 }
 
+/** タブに覚えたライブの選択 (`author-presence.ts` の `liveWishKey`)。選んでいなければ null。 */
+function liveWish(page: Page, id: string): Promise<string | null> {
+  return page.evaluate(
+    (key) => window.sessionStorage.getItem(key),
+    `p5stage:live:${id}`
+  );
+}
+
 /** エディタの作者接続の状態 (`author-presence.ts` の `AuthorPresenceState`)。 */
 function broadcastState(page: Page) {
   return page.locator("#editor-root");
@@ -93,12 +106,19 @@ function broadcastState(page: Page) {
 /**
  * エディタを通さずに、作者用のエンドポイントへ素の WebSocket を張る。**生存確認を送らない。**
  *
+ * `live` なら、開いた直後にライブの選択 (`liveRequest(true)` と同じ形 — `message.ts`) を
+ * 送る。送らなければ在席だけでライブにはならない (#691 / ADR 0108)。
+ *
  * 張った後の様子 (開いたか・閉じた code) はページに残し、`rawSocketState` で読む。
  * 呼ぶページは本体のオリジンに居ること (作者用のエンドポイントは出どころを確かめる)。
  */
-async function openRawAuthorSocket(page: Page, id: string): Promise<void> {
+async function openRawAuthorSocket(
+  page: Page,
+  id: string,
+  options: { live?: boolean } = {}
+): Promise<void> {
   await page.evaluate(
-    (url) => {
+    ({ url, live }) => {
       const state: { opened: boolean; code: number | null } = {
         opened: false,
         code: null,
@@ -107,12 +127,16 @@ async function openRawAuthorSocket(page: Page, id: string): Promise<void> {
       const socket = new WebSocket(url);
       socket.addEventListener("open", () => {
         state.opened = true;
+        if (live) socket.send(JSON.stringify({ type: "live", on: true }));
       });
       socket.addEventListener("close", (event) => {
         state.code = event.code;
       });
     },
-    `${WEB_ORIGIN.replace(/^http/, "ws")}/api/sketches/${id}/live/author`
+    {
+      url: `${WEB_ORIGIN.replace(/^http/, "ws")}/api/sketches/${id}/live/author`,
+      live: options.live ?? false,
+    }
   );
 }
 
@@ -153,7 +177,55 @@ async function savePublicSketch(page: Page, title: string): Promise<string> {
 }
 
 test.describe("ライブ中 (作者の接続)", () => {
-  test("作者が公開作品をエディタで開くとライブ中になり、閉じると戻る", async ({
+  test("公開作品を保存しただけではライブにならず、「ライブを始める」で始まり「ライブを終える」で終わる", async ({
+    page,
+  }) => {
+    // 在席はしている (作者用の接続は張る) が、ライブは選ぶまで始まらない
+    // (#691 / ADR 0108)。突き合わせの周期 (生存確認 2 回ぶん) を待ち切っても立たない。
+    const id = await savePublicSketch(page, "e2e-選ぶまでライブにならない");
+    await page.waitForTimeout(PING_SECONDS * 1000 * 2 + 1_000);
+    await expect(broadcastState(page)).toHaveAttribute("data-broadcast", "off");
+    expect(await liveSince(page, id)).toBeNull();
+    await expect(editorBroadcastMark(page)).toBeHidden();
+    await expect(tabIcon(page)).toHaveAttribute("href", "/favicon.svg");
+
+    await startLive(page);
+    await expect.poll(() => liveSince(page, id)).not.toBeNull();
+    await expect(editorBroadcastMark(page)).toHaveClass(/is-live/);
+    await expect(tabIcon(page)).toHaveAttribute("href", "/favicon-live.svg");
+    // 選択はタブに覚える (再読み込みで選び直させない)。
+    expect(await liveWish(page, id)).toBe("1");
+
+    // 終えると、エディタを開いたまま (在席のまま) ライブだけが終わる。
+    await endLive(page);
+    await expect.poll(() => liveSince(page, id)).toBeNull();
+    await expect(editorBroadcastMark(page)).toBeHidden();
+    await expect(tabIcon(page)).toHaveAttribute("href", "/favicon.svg");
+    expect(await liveWish(page, id)).toBeNull();
+    await expect(page.locator("#show-live")).toContainText("ライブを始める");
+  });
+
+  test("ライブを始めたタブは、再読み込みしてもライブが続く", async ({
+    page,
+  }) => {
+    const id = await savePublicSketch(page, "e2e-再読み込みでも続く");
+    await startLive(page);
+    await expect.poll(() => liveSince(page, id)).not.toBeNull();
+
+    // 選び直さずに、読み直したエディタがもう一度ライブを選んで繋ぐ (sessionStorage)。
+    await page.reload();
+    await expect(broadcastState(page)).toHaveAttribute(
+      "data-broadcast",
+      "connected"
+    );
+    await expect(page.locator("#show-live")).toContainText("ライブを終える");
+    await expect.poll(() => liveSince(page, id)).not.toBeNull();
+    // 読み直しの間に倒れて終わったままにならない (立ち直った後も続いている)。
+    await page.waitForTimeout(PING_SECONDS * 1000 * 2 + 1_000);
+    expect(await liveSince(page, id)).not.toBeNull();
+  });
+
+  test("ライブを始めた作者がエディタを閉じると戻る", async ({
     page,
     context,
   }, testInfo) => {
@@ -161,10 +233,7 @@ test.describe("ライブ中 (作者の接続)", () => {
     test.setTimeout(testInfo.timeout + END_TIMEOUT_MS);
 
     const id = await savePublicSketch(page, "e2e-ライブ中になる");
-    await expect(broadcastState(page)).toHaveAttribute(
-      "data-broadcast",
-      "connected"
-    );
+    await startLive(page);
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
 
     // 閉じた後に API を引くページ。cookie は要らないが、同じ文脈で足りる。
@@ -183,15 +252,23 @@ test.describe("ライブ中 (作者の接続)", () => {
     test.setTimeout(testInfo.timeout + END_TIMEOUT_MS * 2);
 
     const id = await savePublicSketch(page, "e2e-2 つのタブでライブ");
+    await startLive(page);
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
     const since = await liveSince(page, id);
 
+    // 別のタブは sessionStorage が別なので、ライブを選んでいない (在席だけ)。そのタブの
+    // 印は出ないが、1 本目が選んでいるのでライブは続く (#691 / ADR 0108)。
     const second = await context.newPage();
     await second.goto(`/edit?sketch=${id}`);
+    await expect(second.locator("#show-live")).toContainText("ライブを始める");
     await expect(broadcastState(second)).toHaveAttribute(
       "data-broadcast",
-      "connected"
+      "off"
     );
+    expect(await liveSince(second, id)).toBe(since);
+    // 2 本目でも始める。時刻は動かない (既に始まっているライブに加わるだけ)。
+    await startLive(second);
+    expect(await liveSince(second, id)).toBe(since);
 
     await page.close();
     // 残ったタブは生存確認を送り続けているので、失効の待ちを過ぎても終わらない。
@@ -223,8 +300,9 @@ test.describe("ライブ中 (作者の接続)", () => {
       .poll(() => liveSince(probe, id), { timeout: END_TIMEOUT_MS })
       .toBeNull();
 
-    // 作者として繋ぐが、生存確認を送らない = こちらからは繋がったままに見える接続。
-    await openRawAuthorSocket(probe, id);
+    // 作者として繋いでライブを選ぶが、生存確認を送らない = こちらからは繋がったままに
+    // 見える接続。
+    await openRawAuthorSocket(probe, id, { live: true });
     await expect.poll(() => liveSince(probe, id)).not.toBeNull();
     expect((await rawSocketState(probe)).opened).toBe(true);
 
@@ -269,7 +347,7 @@ test.describe("ライブ中 (作者の接続)", () => {
     expect(await liveSince(page, FOREIGN_PUBLIC_ID)).toBeNull();
   });
 
-  test("限定公開の作品はライブ中にならず、公開へ変えると始まり、戻すと終わる", async ({
+  test("限定公開の作品はライブを始められず、在席の接続は開いたままでもライブにならない", async ({
     page,
     context,
   }) => {
@@ -285,37 +363,73 @@ test.describe("ライブ中 (作者の接続)", () => {
       "unlisted"
     );
 
-    // エディタは限定公開の作品には繋ぎにいかない。
     await expect(broadcastState(page)).toHaveAttribute("data-broadcast", "off");
     expect(await liveSince(page, id)).toBeNull();
     // タブのアイコンも通常のまま (#556)。
     await expect(tabIcon(page)).toHaveAttribute("href", "/favicon.svg");
 
-    // 自分の作品でも、限定公開なら作者用のエンドポイントは繋いだ直後に理由を付けて
-    // 閉じる (`LIVE_ENDED_CODE`)。一覧に出さないものには印も立てない (ADR 0011)。
+    // 「ライブを始める」は押せない印が付き、押しても何も起きない。
+    await page.locator("#show-toggle").click();
+    const item = page.locator("#show-live");
+    await expect(item).toContainText("ライブを始める");
+    await expect(item).toHaveAttribute("aria-disabled", "true");
+    // Playwright は `aria-disabled` の要素を押せないものとして待つので、押し切らせる
+    // (画面の上では押せてしまう — 断るのは `show-menu.ts` の `onClick`)。
+    await item.click({ force: true });
+    await page.waitForTimeout(PING_SECONDS * 1000 * 2 + 1_000);
+    await expect(broadcastState(page)).toHaveAttribute("data-broadcast", "off");
+    expect(await liveSince(page, id)).toBeNull();
+    expect(await liveWish(page, id)).toBeNull();
+
+    // 作者用のエンドポイントは限定公開でも在席として受け付ける (#691 / ADR 0108 からは
+    // `LIVE_ENDED_CODE` で閉じない)。ライブの選択を送っても、一覧に出さないものには
+    // フラグを立てない (ADR 0011)。
     const probe = await context.newPage();
     await probe.goto("/");
-    await openRawAuthorSocket(probe, id);
+    await openRawAuthorSocket(probe, id, { live: true });
     await expect
-      .poll(async () => (await rawSocketState(probe)).code)
-      .toBe(4002);
+      .poll(async () => (await rawSocketState(probe)).opened)
+      .toBe(true);
+    await probe.waitForTimeout(PING_SECONDS * 1000 * 2 + 1_000);
+    expect((await rawSocketState(probe)).code).toBeNull();
     expect(await liveSince(probe, id)).toBeNull();
+    await probe.close();
+  });
 
-    // 公開にすると、そのままライブが始まる。
-    await toggleVisibility(page, "公開にしました");
-    await expect(broadcastState(page)).toHaveAttribute(
-      "data-broadcast",
-      "connected"
-    );
+  test("ライブ中に限定公開へ変えると終わり、公開へ戻しても勝手には始まらない", async ({
+    page,
+  }) => {
+    const id = await savePublicSketch(page, "e2e-限定公開でライブが終わる");
+    await startLive(page);
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
     // ライブ中はタブのアイコンがライブの色の判子になる (#556)。
     await expect(tabIcon(page)).toHaveAttribute("href", "/favicon-live.svg");
 
-    // 限定公開へ戻すと、変える同じ書き込みで印が消える (Durable Object の起床を待たない)。
+    // 限定公開へ変えると、変える同じ書き込みで印が消える (Durable Object の起床を待たない)。
     await toggleVisibility(page, "限定公開にしました");
     expect(await liveSince(page, id)).toBeNull();
     await expect(broadcastState(page)).toHaveAttribute("data-broadcast", "off");
     await expect(tabIcon(page)).toHaveAttribute("href", "/favicon.svg");
+    await expect(page.locator("#show-live")).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+
+    // 公開へ戻しても、選択ごと取り消してあるので始まらない。突き合わせの周期を待ち切る。
+    await toggleVisibility(page, "公開にしました");
+    await expect(page.locator("#show-live")).toContainText("ライブを始める");
+    await expect(page.locator("#show-live")).toHaveAttribute(
+      "aria-disabled",
+      "false"
+    );
+    await page.waitForTimeout(PING_SECONDS * 1000 * 2 + 1_000);
+    await expect(broadcastState(page)).toHaveAttribute("data-broadcast", "off");
+    expect(await liveSince(page, id)).toBeNull();
+    expect(await liveWish(page, id)).toBeNull();
+
+    // 改めて始めれば始まる。
+    await startLive(page);
+    await expect.poll(() => liveSince(page, id)).not.toBeNull();
   });
 });
 
@@ -386,7 +500,7 @@ async function deleteGistOnGitHub(
 }
 
 test.describe("ライブの印 (エディタ・一覧のカード・作品ページ)", () => {
-  test("作者が公開作品を開いている間だけ、エディタ・カード・作品ページに出る", async ({
+  test("作者がライブを始めている間だけ、エディタ・カード・作品ページに出る", async ({
     page,
     context,
     browser,
@@ -397,6 +511,7 @@ test.describe("ライブの印 (エディタ・一覧のカード・作品ペー
 
     const title = "e2e-ライブの印を見る";
     const id = await savePublicSketch(page, title);
+    await startLive(page);
 
     // エディタ: 繋がっている間はライブ中として出る。
     await expect(editorBroadcastMark(page)).toBeVisible();
@@ -447,9 +562,12 @@ test.describe("ライブの印 (エディタ・一覧のカード・作品ペー
         )
         .toBe(0);
 
-      // 作者がもう一度開く → 開いたままの作品ページに印が戻る。
+      // 作者がもう一度開いて始める → 開いたままの作品ページに印が戻る。新しいタブは
+      // ライブを選んでいない (sessionStorage はタブごと) ので、開いただけでは戻らない。
       const editor = await context.newPage();
       await editor.goto(`/edit?sketch=${id}`);
+      await expect(editorBroadcastMark(editor)).toBeHidden();
+      await startLive(editor);
       await expect(editorBroadcastMark(editor)).toHaveClass(/is-live/);
       await expect(pageLiveMark(viewer)).toBeVisible();
 
@@ -498,8 +616,10 @@ test.describe("ライブの印 (エディタ・一覧のカード・作品ペー
       await anonymous.close();
     }
 
-    // 公開にすると印が出る (操作列の印は作品の状態を追う)。
+    // 公開にしただけでは印は出ず、始めると出る (#691 / ADR 0108)。
     await toggleVisibility(page, "公開にしました");
+    await expect(editorBroadcastMark(page)).toBeHidden();
+    await startLive(page);
     await expect(editorBroadcastMark(page)).toHaveClass(/is-live/);
     // 限定公開へ戻すと消える。
     await toggleVisibility(page, "限定公開にしました");
@@ -552,6 +672,11 @@ test.describe("ライブの印 (エディタ・一覧のカード・作品ペー
       "off"
     );
     await expect(editorBroadcastMark(editor)).toBeHidden();
+    // ライブも始められない。
+    await expect(editor.locator("#show-live")).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
     expect(
       await editor.evaluate(
         () =>
@@ -574,6 +699,7 @@ test.describe("ライブの閲覧者数", () => {
   }) => {
     const title = "e2e-閲覧者数を見る";
     const id = await savePublicSketch(page, title);
+    await startLive(page);
     await expect(editorBroadcastMark(page)).toHaveClass(/is-live/);
     // まだ誰も見ていない。エディタは 0 を出さない (印だけ)。
     await expect(editorViewerCount(page)).toBeHidden();
@@ -663,6 +789,7 @@ test.describe("ライブの閲覧者数", () => {
     test.setTimeout(testInfo.timeout + END_TIMEOUT_MS);
 
     const id = await savePublicSketch(page, "e2e-ライブが終わると数も消える");
+    await startLive(page);
     const anonymous = await anonymousContext(browser);
     try {
       const viewer = await anonymous.newPage();
@@ -687,13 +814,14 @@ test.describe("ライブの閲覧者数", () => {
 
 /** トップの「いま作っています」の棚 (第 3 段)。 */
 test.describe("トップの「いま作っています」の棚", () => {
-  test("作者が公開作品を開いている間だけ出て、閉じると読み直したトップから消える", async ({
+  test("作者がライブを始めている間だけ出て、閉じると読み直したトップから消える", async ({
     page,
     browser,
   }, testInfo) => {
     test.setTimeout(testInfo.timeout + END_TIMEOUT_MS);
 
     const id = await savePublicSketch(page, "e2e-トップの棚に出る");
+    await startLive(page);
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
 
     const anonymous = await anonymousContext(browser);
@@ -756,6 +884,7 @@ test.describe("トップの「いま作っています」の棚", () => {
     test.setTimeout(testInfo.timeout + END_TIMEOUT_MS);
 
     const id = await savePublicSketch(page, "e2e-開いたまま印が外れる");
+    await startLive(page);
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
     // 閉じた後もライブの状態を引けるように、作者のコンテキストに別のページを残す。
     const probe = await page.context().newPage();
@@ -809,13 +938,14 @@ test.describe("トップの「いま作っています」の棚", () => {
 });
 
 test.describe("フィードのライブの並び (/explore?sort=live — UI 刷新 U-4)", () => {
-  test("作者が公開作品を開いている間だけ並び、並ぶのはライブ中の作品だけ", async ({
+  test("作者がライブを始めている間だけ並び、並ぶのはライブ中の作品だけ", async ({
     page,
     browser,
   }, testInfo) => {
     test.setTimeout(testInfo.timeout + END_TIMEOUT_MS);
 
     const id = await savePublicSketch(page, "e2e-ライブの並びに出る");
+    await startLive(page);
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
 
     const anonymous = await anonymousContext(browser);

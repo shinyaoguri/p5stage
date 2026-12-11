@@ -2,9 +2,10 @@
  * エディタの帯の槽 5「見せる」(ADR 0099 決定 3)。
  *
  * 保存済みの作品なら公開範囲を問わず出る。顔はライブ中ならライブの印、それ以外は控えめな
- * アイコン。メニューに 今の状態の 1 行 / 見ている人の画面を開く / URL をコピー /
- * リアクションの受け付け (ライブにできる作品だけ) が並ぶ。作品メニューの「作品ページを
- * 開く」はここへ移った。
+ * アイコン。メニューに 今の状態の 1 行 / ライブを始める・終える (#691 / ADR 0108 —
+ * ライブは保存しただけでは始まらない。限定公開・凍結では押せない) / 見ている人の画面を
+ * 開く / URL をコピー / リアクションの受け付け (ライブ中だけ) が並ぶ。作品メニューの
+ * 「作品ページを開く」はここへ移った。
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -17,6 +18,7 @@ import {
   openSketchInfo,
   openWorkMenu,
   saveNewSketch,
+  startLive,
   toasts,
 } from "./helpers";
 
@@ -53,7 +55,11 @@ test.describe("見せる", () => {
 
     await openShowMenu(page);
     const status = page.locator("#show-status");
-    await expect(status).toHaveText(/^限定公開なのでライブになりません/);
+    await expect(status).toHaveText(/^限定公開なのでライブにできません/);
+    // ライブを始める項目は押せない印が付く (押しても始まらないことは live-presence.spec.ts)。
+    const live = showMenu(page).locator("#show-live");
+    await expect(live).toContainText("ライブを始める");
+    await expect(live).toHaveAttribute("aria-disabled", "true");
     // 状態の 1 行は開閉ボタンの説明にもなる (色だけに頼らない)。
     await expect(showToggle(page)).toHaveAttribute(
       "aria-describedby",
@@ -91,18 +97,33 @@ test.describe("見せる", () => {
     expect(new URL(copied).pathname).toBe(`/s/${id}`);
   });
 
-  test("公開で保存するとライブの印が顔になり、開いた作品ページもライブで追従する", async ({
+  test("公開で保存しただけではライブにならず、始めるとライブの印が顔になり、開いた作品ページもライブで追従する", async ({
     page,
   }) => {
     await openEditor(page);
     await login(page);
     await saveNewSketch(page, "e2e-見せる-ライブ", "public");
+    // 保存しただけでは始まらない (#691 / ADR 0108)。顔は控えめなアイコンのまま。
+    await expect(page.locator("#broadcast-status")).toBeHidden();
+    await openShowMenu(page);
+    await expect(page.locator("#show-status")).toHaveText(
+      /^ライブしていません/
+    );
+    const live = showMenu(page).locator("#show-live");
+    await expect(live).toContainText("ライブを始める");
+    await expect(live).toHaveAttribute("aria-disabled", "false");
+    // ライブでない間は、リアクションの受け付けは出さない。
+    await expect(showMenu(page).locator("#reactions-toggle")).toBeHidden();
+    await page.keyboard.press("Escape");
+
+    await startLive(page);
     await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
     await expect(page.locator("#broadcast-status")).toBeVisible();
 
     await openShowMenu(page);
+    await expect(live).toContainText("ライブを終える");
     await expect(page.locator("#show-status")).toHaveText(/^ライブ中 — /);
-    // ライブにできる作品では、受け付けの切り替えが末尾に出る。押してもメニューは閉じない。
+    // ライブ中は、受け付けの切り替えが末尾に出る。押してもメニューは閉じない。
     const reactions = showMenu(page).locator("#reactions-toggle");
     await expect(reactions).toBeVisible();
     await expect(reactions).toHaveAttribute("aria-pressed", "false");
@@ -147,6 +168,7 @@ test.describe("見せる", () => {
     await openEditor(page);
     await login(page);
     await saveNewSketch(page, "e2e-見せる-切り替え", "public");
+    await startLive(page);
     await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
 
     await openSketchInfo(page);
@@ -158,5 +180,13 @@ test.describe("見せる", () => {
     await openShowMenu(page);
     await expect(page.locator("#show-status")).toHaveText(/^限定公開なので/);
     await expect(showMenu(page).locator("#reactions-toggle")).toBeHidden();
+    // 選択ごと取り消されるので、項目は「始める」に戻って押せなくなる。
+    await expect(showMenu(page).locator("#show-live")).toContainText(
+      "ライブを始める"
+    );
+    await expect(showMenu(page).locator("#show-live")).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
   });
 });

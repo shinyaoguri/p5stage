@@ -22,6 +22,7 @@ import {
   openSketchInfo,
   saveNewSketch,
   settingControl,
+  startLive,
   typeIntoEditor,
 } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
@@ -328,9 +329,12 @@ test.describe("狭い幅の帯の 1 段目 (#671)", () => {
     );
     const id = await saveNewSketch(page, "e2e-狭い幅の帯", "public");
     await expect(page.locator("#sketch-page-exit")).toBeVisible();
+    // ライブの印が出ると操作列が伸びる。始めてから狭める (#691 / ADR 0108 — 保存しただけ
+    // では始まらない)。
+    await startLive(page);
 
     await page.setViewportSize({ width: 320, height: 568 });
-    // 公開作品をエディタで開いている間はライブ (#205)。印が出てから測る。
+    // 印が出てから測る。
     const live = page.locator("#broadcast-status");
     await expect(live).toBeVisible();
     await expectSeparated(page);

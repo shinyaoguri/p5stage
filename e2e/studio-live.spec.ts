@@ -3,7 +3,8 @@
  *
  * 確かめる約束:
  *
- * - 所属者がスタジオに出した公開の作品をエディタで開いている間 (ライブ中 — ADR 0037)、
+ * - 所属者がスタジオに出した公開の作品をエディタで開いてライブを始めている間 (ライブ中 —
+ *   ADR 0037・#691 / ADR 0108)、
  *   スタジオのページに「いま書いています」の欄が出て、その作品のカードにライブの印が付く
  * - 誰も書いていなければ欄ごと出さない。エディタを閉じれば、次に開いたときに欄が消える
  *
@@ -14,7 +15,12 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { openEditor, saveNewSketch, typeIntoEditor } from "./helpers";
+import {
+  openEditor,
+  saveNewSketch,
+  startLive,
+  typeIntoEditor,
+} from "./helpers";
 import {
   addCollection,
   addOwn,
@@ -62,13 +68,10 @@ test("所属者がスタジオに出した作品を書いている間、スタ�
     await member.goto(`/studios/${id}`);
     await addOwn(member, "お題", { id: sketchId, title });
 
-    // メンバーがエディタで開くとライブ中になる。
+    // メンバーがエディタで開いてライブを始めるとライブ中になる (開いただけでは始まらない)。
     const editor = await context.newPage();
     await editor.goto(`/edit?sketch=${sketchId}`);
-    await expect(editor.locator("#editor-root")).toHaveAttribute(
-      "data-broadcast",
-      "connected"
-    );
+    await startLive(editor);
 
     // 主催のスタジオのページに欄が出て、カードにライブの印が付く。
     await expect

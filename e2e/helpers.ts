@@ -539,6 +539,52 @@ export async function saveAgain(page: Page): Promise<void> {
   await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
 }
 
+/** 帯の「見せる」のメニューを開く (開いていれば何もしない — 押し直すと閉じる)。 */
+async function openShowMenuOnce(page: Page): Promise<void> {
+  const toggle = page.locator("#show-toggle");
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+    await toggle.click();
+  }
+  await expect(page.locator("#show-menu")).toBeVisible();
+}
+
+/**
+ * ライブを始める (#691 / ADR 0108)。
+ *
+ * 作者が保存済みの作品をエディタで開いても在席するだけで、ライブにはならない
+ * (ADR 0037 決定 1 の自動開始は覆った)。「見せる」のメニューの項目を押し、サーバが
+ * ライブ中と答えるまで (`data-broadcast="connected"`) 待つ。選択はタブの
+ * `sessionStorage` に残るので、同じタブの再読み込みでは続くが、**別のタブ (新しい
+ * ページ) では始め直す**。
+ */
+export async function startLive(page: Page): Promise<void> {
+  await openShowMenuOnce(page);
+  const item = page.locator("#show-live");
+  await expect(item).toContainText("ライブを始める");
+  await expect(item).toHaveAttribute("aria-disabled", "false");
+  await item.click();
+  // 押すとメニューは閉じる (menu.ts)。パネルは閉じる動き (200ms) を終えてから隠れるので、
+  // 隠れるまで待つ — 出たままのパネルを帯の寸法に数えない。
+  await expect(page.locator("#show-menu")).toBeHidden();
+  await expect(page.locator("#editor-root")).toHaveAttribute(
+    "data-broadcast",
+    "connected"
+  );
+}
+
+/** ライブを終える (#691 / ADR 0108)。在席は続くが、ライブの状態は off に戻る。 */
+export async function endLive(page: Page): Promise<void> {
+  await openShowMenuOnce(page);
+  const item = page.locator("#show-live");
+  await expect(item).toContainText("ライブを終える");
+  await item.click();
+  await expect(page.locator("#show-menu")).toBeHidden();
+  await expect(page.locator("#editor-root")).toHaveAttribute(
+    "data-broadcast",
+    "off"
+  );
+}
+
 /**
  * 出ているトースト (#41 の 5)。
  *

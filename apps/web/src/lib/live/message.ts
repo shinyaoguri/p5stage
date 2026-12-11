@@ -10,7 +10,8 @@
  * 配る道が既にあり (ADR 0011)、DO に他者のコードを溜める理由が無い。
  *
  * 閲覧者から受け取るのはリアクションだけ (#206 / ADR 0039)。その形 (閲覧者 → DO) は
- * `reactions.ts` が持ち、ここは DO から配る側の形を持つ。
+ * `reactions.ts` が持ち、ここは DO から配る側の形と、作者のエディタが送るライブの選択
+ * (`liveRequest` — #691 / ADR 0108) を持つ。
  */
 
 import { isRevisionSha } from "../sketches/revision-view";
@@ -40,10 +41,11 @@ export const LIVE_PONG = "pong";
 export const LIVE_BUSY_CODE = 4001;
 
 /**
- * 「この作品はいまライブにできない」を伝える close code (作者の接続だけ — ADR 0037)。
+ * 「この作品には作者として繋げない」を伝える close code (作者の接続だけ — ADR 0037)。
  *
- * 限定公開・未保存・凍結した作品に作者として繋いだとき。**繋ぎ直しても同じ**なので、
- * エディタは作品の状態が変わるまで繋ぎにいかない (公開へ変えた・初めて保存した)。
+ * 未保存・凍結した作品に作者として繋いだとき (#691 / ADR 0108 からは公開範囲を問わず
+ * 在席するので、限定公開では使わない)。**繋ぎ直しても同じ**なので、エディタは作品の
+ * 状態が変わるまで繋ぎにいかない (初めて保存した)。
  */
 export const LIVE_ENDED_CODE = 4002;
 
@@ -66,6 +68,38 @@ export const LIVE_STALE_CODE = 4003;
  * 繋ぎ直しは 1 回ぶんの要求として数えられるので、送り続ける側の手間になる。
  */
 export const LIVE_REACTION_ABUSE_CODE = 4004;
+
+/**
+ * 作者のエディタが送る「ライブを始める / 終える」(#691 / ADR 0108)。
+ *
+ * 接続 (タブ) ごとの選択で、Durable Object は作者の接続の覚え書きに持つ。どれか 1 本でも
+ * 選んでいればライブにする (公開作品のとき)。**作者の接続から来たものだけ**を読む —
+ * 閲覧者が送っても作者のタグが無いので無視される (`channel.ts`)。
+ */
+export interface LiveRequest {
+  readonly type: "live";
+  readonly on: boolean;
+}
+
+/** ライブの選択を送る文字列にする。 */
+export function liveRequest(on: boolean): string {
+  const request: LiveRequest = { type: "live", on };
+  return JSON.stringify(request);
+}
+
+/** 受けた値をライブの選択として読む。読めなければ null。正しい要求は 30 文字に満たない。 */
+export function parseLiveRequest(data: unknown): boolean | null {
+  if (typeof data !== "string" || data.length > 64) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (typeof value !== "object" || value === null) return null;
+  const { type, on } = value as { type?: unknown; on?: unknown };
+  return type === "live" && typeof on === "boolean" ? on : null;
+}
 
 /** 版が進んだ。閲覧側はこれを受けて中身を取り直す。 */
 export interface RevisionNotice {

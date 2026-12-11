@@ -11,16 +11,17 @@ import { describe, expect, it } from "vitest";
 import { broadcastIndicatorView } from "../src/scripts/sketch/broadcast-indicator";
 
 describe("broadcastIndicatorView", () => {
-  it("繋がっている間はライブ中として目立たせ、限定公開にすれば載らないことを言う", () => {
+  it("ライブ中は目立たせ、一覧に載っていることと終える場所を言う (#691)", () => {
     const view = broadcastIndicatorView("connected");
 
     expect(view.hidden).toBe(false);
     expect(view.active).toBe(true);
     expect(view.label).toMatch(/^ライブ/);
-    expect(view.label).toContain("限定公開");
+    expect(view.label).toContain("一覧");
+    expect(view.label).toContain("「見せる」のメニュー");
   });
 
-  it("ライブにならない作品では出さない", () => {
+  it("ライブを選んでいない・ライブにできない作品では出さない", () => {
     expect(broadcastIndicatorView("off")).toEqual({
       hidden: true,
       active: false,
