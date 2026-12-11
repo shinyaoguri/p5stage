@@ -192,11 +192,13 @@
 /*
  * 重ね。エディタと同じく、地も枠も敷かず文字の影だけで作品に重ねる (ADR 0076)。
  * 影の色は地 (`--bg`。明なら紙、暗なら墨) で、同じ影を 2 重にしてぼかしを広げずに
- * 濃さを足す。作品に対するコントラストは保証しない (ADR 0076 決定 3)。読みにくい作品は
+ * 濃さを足す。明のときだけ手前に縁 (`--code-shadow-edge`) を敷いて文字の縁を締める (#598)。
+ * 作品に対するコントラストは保証しない (ADR 0076 決定 3)。読みにくい作品は
  * 「分ける」に切り替えられる。
  */
 .sketch-page[data-view="overlay"] .sketch-view.has-stage .sketch-code {
-  --sketch-code-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg);
+  --sketch-code-shadow:
+    var(--code-shadow-edge), 0 0 3px var(--bg), 0 0 3px var(--bg);
 
   position: absolute;
   z-index: 1;

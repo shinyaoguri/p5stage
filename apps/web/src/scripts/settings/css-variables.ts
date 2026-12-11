@@ -27,11 +27,18 @@ function mixVar(token: string, alpha: number): string {
   return `color-mix(in srgb, var(${token}) ${Math.round(alpha * 100)}%, transparent)`;
 }
 
-/** 文字の影。同じ影を 2 重に重ねる。ぼかし 0 なら影を付けない。 */
+/**
+ * 文字の影。同じ影を 2 重に重ねる。ぼかし 0 なら影を付けない。
+ *
+ * 地の色 (`--bg`) の影には、ぼかしの手前に縁 (`--code-shadow-edge` — #598) を敷く。明 (紙) の
+ * ときだけ 1px の影が入って文字の縁を締め、暗 (墨) では色の無い影で何も変わらない
+ * (値は styles/tokens.css が明暗ごとに持つ)。墨 (`--ink`) の影は明暗で変わらないので敷かない。
+ */
 function textShadowFor(token: string, blur: number): string {
   if (blur <= 0) return "none";
   const layer = `0 0 ${blur}px var(${token})`;
-  return `${layer}, ${layer}`;
+  const blurred = `${layer}, ${layer}`;
+  return token === "--bg" ? `var(--code-shadow-edge), ${blurred}` : blurred;
 }
 
 /**

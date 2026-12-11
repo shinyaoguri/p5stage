@@ -252,6 +252,14 @@ test.describe("作品ページの表示モード (#321 → #466)", () => {
     expect(box.y + box.height).toBeLessThanOrEqual(stage.y + stage.height);
     await expect(code).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(code).not.toHaveCSS("text-shadow", "none");
+    // 明のときだけ影の手前に 1px の縁が入る。暗は色の無い影で見え方を変えない (#598)。
+    await expect(code).not.toHaveCSS("text-shadow", /0px 0px 1px/);
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(code).toHaveCSS(
+      "text-shadow",
+      /^rgb\(246, 246, 241\) 0px 0px 1px, (rgb\(246, 246, 241\) 0px 0px 1px, ){2}rgb\(246, 246, 241\) 0px 0px 3px/
+    );
+    await page.emulateMedia({ colorScheme: "dark" });
 
     await page.mouse.move(
       stage.x + stage.width / 2,
