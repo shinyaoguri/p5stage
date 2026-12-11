@@ -1,4 +1,9 @@
-import { resolveOrigins } from "@p5stage/shared";
+import {
+  ROBOTS_PATH,
+  closedRobotsTxt,
+  resolveOrigins,
+  robotsResponse,
+} from "@p5stage/shared";
 
 import { withSecurityHeaders } from "./headers";
 import { injectWebOrigin, isHtmlResponse } from "./inject-origin";
@@ -7,11 +12,18 @@ import { servesOrigin } from "./served-origin";
 export default {
   async fetch(request, env): Promise<Response> {
     // 本体と別オリジンであることを実行時に確かめる。同一だと隔離が成立しない。
-    const origin = new URL(request.url).origin;
+    const url = new URL(request.url);
+    const origin = url.origin;
     const { web } = resolveOrigins({
       web: env.PUBLIC_WEB_ORIGIN,
       preview: origin,
     });
+
+    // 実行オリジンは検索にも載せる理由が無いので、すべてのクローラを断る (#680 / ADR 0107)。
+    // ワイルドカードのルートが拾ったほかのホスト名も、同じ答えでよいので先に返す。
+    if (url.pathname === ROBOTS_PATH) {
+      return withSecurityHeaders(robotsResponse(closedRobotsTxt()), web);
+    }
 
     // ワイルドカードのルートが拾った、実行オリジンでないホスト名は断る (#662)。
     if (
