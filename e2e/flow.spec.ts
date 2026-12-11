@@ -38,6 +38,8 @@ import {
   openEditor,
   openSketchDrawer,
   openWorkMenu,
+  openSketchInfo,
+  closeSketchInfo,
   readStoredDraft,
   projectName,
   saveAgain,
@@ -315,7 +317,7 @@ test.describe("保存から閲覧まで", () => {
     );
   });
 
-  test("保存した作品の公開範囲を作品メニューから変えられ、Gist は secret のまま", async ({
+  test("保存した作品の公開範囲を「作品について」から変えられ、Gist は secret のまま", async ({
     page,
     request,
   }) => {
@@ -323,8 +325,8 @@ test.describe("保存から閲覧まで", () => {
     const id = await saveNewSketch(page, "e2e-公開範囲を変える", "public");
     const gistId = await savedGistId(page);
 
-    await openWorkMenu(page);
-    await page.locator("#visibility").click();
+    await openSketchInfo(page);
+    await page.locator("#sketch-visibility-change").click();
     const message = await answerConfirm(page, "限定公開にする");
     expect(message).toContain("限定公開にします");
     // secret の Gist なので、GitHub 上は公開のまま、の断りは出ない。
@@ -338,8 +340,9 @@ test.describe("保存から閲覧まで", () => {
     expect(await readGistIsPublic(request, gistId)).toBe(false);
 
     // 次は反対側 (公開) への切り替えになる。
-    await openWorkMenu(page);
-    await expect(page.locator("#visibility")).toContainText("公開にする");
+    await expect(page.locator("#sketch-visibility-change")).toHaveText(
+      "公開にする"
+    );
   });
 
   test("公開の Gist を取り込んだ作品を限定公開にするときは、GitHub 上は公開のままだと言う", async ({
@@ -358,8 +361,8 @@ test.describe("保存から閲覧まで", () => {
     await page.locator("#adopt-confirm").click();
     await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
 
-    await openWorkMenu(page);
-    await page.locator("#visibility").click();
+    await openSketchInfo(page);
+    await page.locator("#sketch-visibility-change").click();
     expect(await answerConfirm(page, "限定公開にする")).toContain(
       "GitHub 上の Gist は公開のまま"
     );
@@ -778,20 +781,24 @@ test.describe("作品の削除 (#387 / ADR 0060)", () => {
     expect((await page.request.get(`/api/sketches/${id}`)).status()).toBe(404);
   });
 
-  test("エディタのスケッチのメニューから、開いている作品を消せる", async ({
+  test("エディタの「作品について」の末尾から、開いている作品を消せる", async ({
     page,
   }) => {
     await signedInEditor(page);
-    // 保存していない内容には消す作品が無い。メニューに項目を出さない。
+    // 保存していない内容には消す作品が無い。削除の節を出さない。作品メニューにも
+    // 削除は無い (ドロワーの末尾だけ — ADR 0099 決定 6)。
+    await openSketchInfo(page);
+    await expect(page.locator("#sketch-delete-button")).toBeHidden();
+    await closeSketchInfo(page);
     await openWorkMenu(page);
-    await expect(page.locator("#delete-sketch")).toBeHidden();
+    await expect(page.locator("#work-menu")).not.toContainText("削除");
     await page.keyboard.press("Escape");
 
     await typeIntoEditor(page, sketchCode(MARKER));
-    const id = await saveNewSketch(page, "メニューから消す作品", "public");
+    const id = await saveNewSketch(page, "ドロワーから消す作品", "public");
 
-    await openWorkMenu(page);
-    await page.locator("#delete-sketch").click();
+    await openSketchInfo(page);
+    await page.locator("#sketch-delete-button").click();
     const editorDeleteMessage = await answerConfirm(page, "削除する");
     expect(editorDeleteMessage).toContain("取り消せません");
     expect(editorDeleteMessage).toContain("GitHub の Gist は残ります");

@@ -11,15 +11,12 @@
 import { expect, test } from "@playwright/test";
 
 import {
-  closeAssets,
   login,
   openAssets,
   openEditor,
-  openSettings,
   openSketchInfo,
   projectName,
   saveNewSketch,
-  settingsDrawer,
   typeIntoEditor,
 } from "./helpers";
 
@@ -277,10 +274,12 @@ test.describe("エディタの「作品について」ドロワー (ADR 0083)", 
     await expect(drawer).toBeHidden();
     await expect(page.locator("#toast-container")).toBeAttached();
 
-    // 逆向きも同じ。設定を開いた上から「作品について」を開くと、設定は閉じる。
-    await closeAssets(page);
-    await openSettings(page);
-    await openSketchInfo(page);
-    await expect(settingsDrawer(page)).toBeHidden();
+    // 逆向きも同じ。アセットを開いた上から「作品について」を開くと、アセットは閉じる。
+    // 「作品について」の開閉ボタンは帯の右 (槽 7 — ADR 0099 決定 1) にあって全高のドロワーに
+    // 覆われる。キーボードで辿る人と同じく、フォーカスを移して Enter で押す。
+    await page.locator("#sketch-info-toggle").focus();
+    await page.keyboard.press("Enter");
+    await expect(drawer).toBeVisible();
+    await expect(page.locator("#assets-panel-body")).toBeHidden();
   });
 });

@@ -139,6 +139,14 @@ export const ICONS = {
     <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
     <line x1="7" y1="7" x2="7.01" y2="7"/>
   </svg>`,
+  /**
+   * 作品について (ADR 0083 / ADR 0099 決定 1)。四角に i。作品ページの帯
+   * (`pages/@[login]/[id].astro` の `#sketch-info-toggle`) も同じ形を HTML に描く。
+   */
+  info: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+    <rect x="3" y="3" width="18" height="18"/>
+    <path d="M12 11v6M12 7v1"/>
+  </svg>`,
   /** ライブ中 (#205)。電波 = 「いま開いている作品が外から見えている」。 */
   broadcast: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="2"/>

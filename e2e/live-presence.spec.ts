@@ -35,7 +35,8 @@ import {
   login,
   toasts,
   openEditor,
-  openWorkMenu,
+  openSketchInfo,
+  closeSketchInfo,
   saveNewSketch,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
@@ -129,14 +130,15 @@ function rawSocketState(
   });
 }
 
-/** 作品メニューから公開範囲を切り替える (確認には同意する)。 */
+/** 「作品について」の公開範囲の行から切り替える (確認には同意する — ADR 0099 決定 6)。 */
 async function toggleVisibility(page: Page, toastText: string): Promise<void> {
-  await openWorkMenu(page);
-  await page.locator("#visibility").click();
+  await openSketchInfo(page);
+  await page.locator("#sketch-visibility-change").click();
   await answerConfirm(page, /^(公開|限定公開)にする$/);
   await expect(
     toasts(page, "success").filter({ hasText: toastText })
   ).toBeVisible();
+  await closeSketchInfo(page);
 }
 
 /** ログインして、公開の作品を 1 つ保存したエディタ。作品 ID を返す。 */

@@ -430,9 +430,10 @@ test.describe("作品ページの帯とドロワー (#466)", () => {
     );
     await expect(bar.locator("#sketch-like")).toContainText("いいね");
     await expect(bar.locator("#sketch-view-mode")).toBeVisible();
-    await expect(
-      bar.getByRole("button", { name: "作品について" })
-    ).toBeVisible();
+    // 作品については文字を持たないアイコンの槽 (ADR 0099 決定 1)。
+    const info = bar.getByRole("button", { name: "作品について" });
+    await expect(info).toBeVisible();
+    await expect(info).toHaveText("");
     // アカウントと「その他」は右端の 1 つのメニュー (ADR 0099 決定 5)。
     await expect(
       bar.locator(".account-panel[data-ready='true']")

@@ -57,7 +57,7 @@ import {
 import { formatDateTime } from "../../lib/time/date-time";
 import { formatTagInput, parseTagInput } from "../../lib/sketches/tags";
 import { exclusiveDrawer } from "../ui/drawer-exclusive";
-import { focusMenuOpener, makeMenuItem } from "../ui/menu";
+import { makeToolbarButton } from "../ui/toolbar-button";
 import {
   AI_INVOLVEMENT_NOTE,
   EMPTY_SKETCH_INFO,
@@ -146,20 +146,31 @@ export class SketchAboutDrawer {
     this.#pageLink = drawer.querySelector("#sketch-page-link");
     this.#danger = drawer.querySelector("#sketch-danger");
 
-    this.#button = makeMenuItem({
-      id: "sketch-info-open",
-      icon: "tag",
+    // 帯の槽 7 (ADR 0099 決定 1)。作品ページと同じ id・名前・アイコンで、押すたびに開閉する。
+    this.#button = makeToolbarButton({
+      id: "sketch-info-toggle",
+      icon: "info",
       label: SKETCH_ABOUT_HEADING,
-      onClick: () => this.open(),
+      onClick: () => (this.isOpen ? this.close() : this.open()),
     });
+    this.#button.setAttribute("aria-expanded", "false");
+    this.#button.setAttribute("aria-controls", drawer.id);
+    // 閉じ方 (× ・Esc・ほかのドロワーが開いた) を問わず、開閉ボタンの見た目を追いつかせる。
+    drawer.addEventListener("toggle", () => this.#renderButton());
 
     this.#announceOpen = exclusiveDrawer(() => this.close());
     this.#buildControls();
   }
 
-  /** 作品メニューへ差す項目 (開くボタン)。 */
-  get menuItem(): HTMLButtonElement {
+  /** 帯の操作列へ差す開閉ボタン (ADR 0099 決定 1 の槽 7)。 */
+  get toolbarButton(): HTMLButtonElement {
     return this.#button;
+  }
+
+  #renderButton(): void {
+    const open = this.isOpen;
+    this.#button.setAttribute("aria-expanded", String(open));
+    this.#button.classList.toggle("is-active", open);
   }
 
   /** 開いているか。 */
@@ -250,7 +261,7 @@ export class SketchAboutDrawer {
     }
   }
 
-  /** 開く (作品メニューの項目から)。 */
+  /** 開く (帯の「作品について」のボタンから)。 */
   open(): void {
     this.#announceOpen();
     this.#description.value = this.#info.description;
@@ -277,8 +288,8 @@ export class SketchAboutDrawer {
   /** 閉じる。送っている間は閉じない (送った値と画面の値が食い違ったまま閉じるため)。 */
   close(): void {
     if (this.#busy || !this.isOpen) return;
-    // 中にフォーカスが残ったまま隠すと、行き場を失って body へ落ちる。開いた項目へ返す
-    // (項目は作品メニューの中なので、閉じていればメニューの開閉ボタンへ — 設定と同じ)。
+    // 中にフォーカスが残ったまま隠すと、行き場を失って body へ落ちる。開いたボタン (帯の
+    // 「作品について」) へ返す。
     // 保存を押した後は、押したボタンが送信中に無効になってフォーカスが body へ落ちている。
     // そのときも行き場が無いので同じく返す。
     const active = document.activeElement;
@@ -287,7 +298,7 @@ export class SketchAboutDrawer {
       active === document.body ||
       this.#drawer.contains(active);
     this.#drawer.hidePopover();
-    if (focusInside) focusMenuOpener(this.#button);
+    if (focusInside) this.#button.focus();
   }
 
   #find<T extends HTMLElement = HTMLElement>(selector: string): T {
