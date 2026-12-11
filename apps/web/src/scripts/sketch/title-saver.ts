@@ -13,6 +13,9 @@
  *
  * 失敗しても投げない。名前が書き戻せないことは編集を止める理由にならないので、
  * 伝えるだけにして次の変更でまた試みる。中身の保存 (SketchSaver) と同じ方針。
+ *
+ * 送るのは一度に 1 件で、前の送信 (名前と見出し) が終わってから次を送る (#669)。
+ * 並べて送ると後から打った名前が先に着き、途中の名前で上書きされうるため。
  */
 
 /** 手が止まってから送るまで。 */
@@ -40,6 +43,9 @@ export class TitleSaver {
   #pending: { sketchId: string; title: string } | null = null;
   /** 最後に送れた名前。同じ値を送り直さないために持つ。 */
   #sent = new Map<string, string>();
+  /** いま送っている名前と、その送信 (見出しの書き換えまで) が終わる時。 */
+  #inFlight: { sketchId: string; title: string; done: Promise<void> } | null =
+    null;
 
   constructor(options: TitleSaverOptions = {}) {
     this.#onError = options.onError;
@@ -51,11 +57,18 @@ export class TitleSaver {
    *
    * 空白だけの名前は送らない。サーバ側は空を既定名へ倒すので (`normalizeTitle`)、
    * 打っている途中に一瞬空になっただけで名前が置き換わってしまう。
+   *
+   * 正本に載る (載りつつある) 名前へ戻したら、送信待ちの改名を取り消す (#669)。
+   * 取り消さないと、画面は元の名前なのに途中の名前が後から送られる。比べる相手は、
+   * 送っている最中ならその名前、そうでなければ最後に送れた名前。
    */
   schedule(sketchId: string, title: string): void {
     const trimmed = title.trim();
     if (trimmed === "") return;
-    if (this.#sent.get(sketchId) === trimmed) return;
+    if (this.#settledTitle(sketchId) === trimmed) {
+      if (this.#pending?.sketchId === sketchId) this.cancelScheduled();
+      return;
+    }
 
     this.#pending = { sketchId, title: trimmed };
     if (this.#timer !== null) clearTimeout(this.#timer);
@@ -74,13 +87,38 @@ export class TitleSaver {
     this.#sent.set(sketchId, title.trim());
   }
 
-  /** 予約を待たずに送る。 */
+  /**
+   * 予約を待たずに送る。
+   *
+   * 送っている最中なら、その送信が終わってから最新の予約を送る。待っている間に
+   * 予約が取り消されたり、送れた名前と同じになったりしたら何も送らない。
+   */
   async flush(): Promise<void> {
     this.#clearTimer();
+    while (this.#inFlight !== null) await this.#inFlight.done;
     const pending = this.#pending;
     if (pending === null) return;
     this.#pending = null;
+    if (this.#sent.get(pending.sketchId) === pending.title) return;
 
+    const flight = { ...pending, done: Promise.resolve() };
+    this.#inFlight = flight;
+    flight.done = (async () => {
+      try {
+        await this.#send(pending);
+      } finally {
+        if (this.#inFlight === flight) this.#inFlight = null;
+      }
+    })();
+    await flight.done;
+  }
+
+  #settledTitle(sketchId: string): string | undefined {
+    if (this.#inFlight?.sketchId === sketchId) return this.#inFlight.title;
+    return this.#sent.get(sketchId);
+  }
+
+  async #send(pending: { sketchId: string; title: string }): Promise<void> {
     try {
       const response = await fetch(
         `/api/sketches/${encodeURIComponent(pending.sketchId)}`,
