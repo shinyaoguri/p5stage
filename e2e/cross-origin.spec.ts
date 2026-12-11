@@ -9,15 +9,22 @@
 
 import { expect, test } from "@playwright/test";
 
+import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
+  answerConfirm,
   consolePanel,
   expectGeneration,
+  login,
+  newSketch,
   openEditor,
   previewFrame,
+  replaceEditorContent,
   runnerFrame,
+  saveNewSketch,
   typeIntoEditor,
 } from "./helpers";
 import { PREVIEW_ORIGIN, WEB_ORIGIN } from "./origins";
+import { sketchRunOrigin } from "./sketch-origins";
 
 test.describe("別オリジン実行", () => {
   test("実行 iframe は本体と別オリジンのランナーを指す", async ({ page }) => {
@@ -227,5 +234,69 @@ test.describe("作品の無限ループ", () => {
     await expect(page.locator("#editor .view-lines")).toContainText(
       "e2e-still-alive"
     );
+  });
+});
+
+/** 中身のあるスケッチの文書の題。差し替えの途中で外れたフレームは飛ばす。 */
+async function sketchTitles(page: import("@playwright/test").Page) {
+  const titles: string[] = [];
+  for (const frame of page.frames()) {
+    if (frame.url() !== "about:srcdoc") continue;
+    try {
+      titles.push(await frame.evaluate(() => document.title));
+    } catch {
+      // 次の呼び出しで見直す。
+    }
+  }
+  return titles;
+}
+
+test.describe("作品ごとの実行オリジン (#628)", () => {
+  test("作品ページは作品ごとのオリジンで動き、別の作品の保存したデータを読めない", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+
+    // 1 つめの作品は、前に置いた値を題に出してから、閲覧者の端末に値を置く。
+    await typeIntoEditor(
+      page,
+      'document.title = "a:" + localStorage.getItem("p5stage-e2e-probe"); localStorage.setItem("p5stage-e2e-probe", "planted");'
+    );
+    const first = await saveNewSketch(page, "値を置く作品", "public");
+
+    // 2 つめの作品は同じ鍵を読む。保存済みでも、端末の下書きを捨てるかを尋ねられる。
+    await newSketch(page);
+    await answerConfirm(page, "破棄して始める");
+    await replaceEditorContent(
+      page,
+      'document.title = "b:" + localStorage.getItem("p5stage-e2e-probe");'
+    );
+    const second = await saveNewSketch(page, "値を読む作品", "public");
+
+    await page.goto(`/@${FAKE_VIEWER.login}/${first}`);
+    await expect(previewFrame(page)).toHaveAttribute(
+      "src",
+      `${await sketchRunOrigin(first)}/runner/`
+    );
+    await expect
+      .poll(() => sketchTitles(page), { timeout: 15_000 })
+      .toContain("a:null");
+
+    // 同じ閲覧者・同じ埋め込み元でも、別の作品からは見えない。
+    await page.goto(`/@${FAKE_VIEWER.login}/${second}`);
+    await expect(previewFrame(page)).toHaveAttribute(
+      "src",
+      `${await sketchRunOrigin(second)}/runner/`
+    );
+    await expect
+      .poll(() => sketchTitles(page), { timeout: 15_000 })
+      .toContain("b:null");
+
+    // 同じ作品をもう一度開けば、置いた値は残っている (作品ごとに固定のオリジン)。
+    await page.goto(`/@${FAKE_VIEWER.login}/${first}`);
+    await expect
+      .poll(() => sketchTitles(page), { timeout: 15_000 })
+      .toContain("a:planted");
   });
 });

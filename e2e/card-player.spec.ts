@@ -17,7 +17,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { hasSketchCanvas } from "./helpers";
-import { PREVIEW_ORIGIN } from "./origins";
+import { sketchRunOrigin } from "./sketch-origins";
 
 /** 種の作者 (e2e/seed.sql)。中身を持つ公開作品が 2 つある。 */
 const AUTHOR_PAGE = "/@e2e-author";
@@ -62,10 +62,10 @@ test.describe("カードのホバー再生", () => {
     await expect(target).toHaveAttribute("data-play", "playing");
     const frame = target.locator(".card-stage iframe");
     await expect(frame).toHaveCount(1);
-    // 本体と別オリジンの実行環境で動かす (要件 5.1)。
+    // 本体と別オリジンの、その作品だけの実行環境で動かす (要件 5.1 / #628)。
     await expect(frame).toHaveAttribute(
       "src",
-      new RegExp(`^${PREVIEW_ORIGIN}/runner/`)
+      `${await sketchRunOrigin("E2EPublicSketch0")}/runner/`
     );
     // 音もカメラも委譲しない — 乗せただけで鳴らない・許可を求めない。
     await expect(frame).toHaveAttribute("allow", "");

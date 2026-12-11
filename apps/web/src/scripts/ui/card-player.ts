@@ -97,7 +97,9 @@ class CardPlayer {
     if (prefersReducedMotion()) return;
     const root = card.closest<HTMLElement>(CARD_PLAYER_SELECTOR);
     const box = card.querySelector<HTMLElement>(BOX_SELECTOR);
-    const previewOrigin = root?.dataset.previewOrigin;
+    // 作品ごとの実行オリジン (#628) があればそちら。無ければ一覧の共有の実行オリジン。
+    const previewOrigin =
+      card.dataset.playOrigin ?? root?.dataset.previewOrigin;
     const { playSketch: sketchId, playRevision: revision } = card.dataset;
     if (!previewOrigin || box === null || !sketchId || !revision) return;
 

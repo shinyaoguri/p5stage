@@ -1,5 +1,13 @@
-export { OriginConfigError, resolveOrigins } from "./origins";
-export type { Origins } from "./origins";
+export {
+  OriginConfigError,
+  SKETCH_KEY_LENGTH,
+  SKETCH_KEY_PLACEHOLDER,
+  resolveOrigins,
+  resolveSketchOriginTemplate,
+  sketchOrigin,
+  sketchOriginKey,
+} from "./origins";
+export type { Origins, SketchOriginTemplate } from "./origins";
 
 export {
   ASSET_TYPES,

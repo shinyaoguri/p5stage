@@ -48,6 +48,23 @@ describe("finalizeCsp", () => {
     })
   );
 
+  it("作品ごとの実行オリジン (#628) があれば、共有の実行オリジンの次に足す", () => {
+    const withSketches = directives(
+      finalizeCsp(ASTRO_HEADER, {
+        previewOrigin: PREVIEW_ORIGIN,
+        sketchOriginSource: "https://*.p5stage.org",
+        assetsOrigin: ASSETS_ORIGIN,
+        nonce: NONCE,
+      })
+    );
+    expect(withSketches.get("frame-src")).toEqual([
+      "'self'",
+      PREVIEW_ORIGIN,
+      "https://*.p5stage.org",
+      ...EMBED_FRAME_SOURCES,
+    ]);
+  });
+
   it("frame-src に実行 iframe のオリジンと動画の埋め込みを許す", () => {
     // 土台に frame-src が無いので、default-src ('self') を継いだ上に足す。
     expect(finalized.get("frame-src")).toEqual([
