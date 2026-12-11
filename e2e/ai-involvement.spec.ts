@@ -11,7 +11,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   login,
   openEditor,
-  openSketchInfo,
+  openEditDrawer,
   readGistFiles,
   saveNewSketch,
 } from "./helpers";
@@ -42,11 +42,11 @@ test.describe("AI の関与の申告", () => {
     // 選ぶ前は未申告。タイトルファイルにも行は無い。
     expect(await titleFile(page, id, "E2E 申告")).not.toContain("AI の関与");
     await page.goto(`/s/${id}`);
-    // 作品ページではドロワー「作品について」の中に並ぶ (#466)。
+    // 作品ページでは帯の「情報」の中に並ぶ (#712)。
     await expect(page.locator("#sketch-ai-involvement")).toHaveText("未申告");
 
     await page.goto(`/edit?sketch=${id}`);
-    await openSketchInfo(page);
+    await openEditDrawer(page);
     const select = page.locator("#ai-involvement-select");
     await expect(select).toHaveValue("");
     await select.selectOption("collaborative");
@@ -54,7 +54,7 @@ test.describe("AI の関与の申告", () => {
       "AI がコードの相当部分を書き"
     );
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info")).toBeHidden();
+    await expect(page.locator("#sketch-edit")).toBeHidden();
 
     // 保存を待たずに見出しが書き直される。
     await expect
@@ -68,11 +68,11 @@ test.describe("AI の関与の申告", () => {
 
     // 開き直すと選んだ値が入っていて、未申告へ戻せる。
     await page.goto(`/edit?sketch=${id}`);
-    await openSketchInfo(page);
+    await openEditDrawer(page);
     await expect(select).toHaveValue("collaborative");
     await select.selectOption("");
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info")).toBeHidden();
+    await expect(page.locator("#sketch-edit")).toBeHidden();
     await expect
       .poll(() => titleFile(page, id, "E2E 申告"))
       .not.toContain("AI の関与");

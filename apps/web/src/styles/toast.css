@@ -43,8 +43,8 @@
  * 知らせは数秒で消えるが、避けた先が画面の外では読めないまま消える。
  */
 @media (min-width: 34rem) {
-  /* 開き方は 2 通り (styles/drawer.css): 設定・アセットは `.is-open`、「作品について」
-     (ADR 0083) は popover で最前面に出る。作品ページは `--editor-padding` を持たないので
+  /* 開き方は 2 通り (styles/drawer.css): 設定・アセットは `.is-open`、編集・履歴・
+     関連作品 (ADR 0110 決定 3) は popover で最前面に出る。作品ページは `--editor-padding` を持たないので
      落とし先を置く。 */
   :root:has(.drawer:is(.is-open, :popover-open)) #toast-container {
     right: calc(

@@ -25,7 +25,6 @@ import {
   accountMenuToggle,
   addFile,
   answerConfirm,
-  closeSketchInfo,
   completeLogin,
   fileTab,
   gistLink,
@@ -36,8 +35,7 @@ import {
   openAdopt,
   openEditor,
   openShareMenu,
-  openSketchDrawer,
-  openSketchInfo,
+  openInfoPanel,
   openWorkMenu,
   projectName,
   readStoredDraft,
@@ -341,15 +339,17 @@ test.describe("保存から閲覧まで", () => {
     expect(await readVisibility(page, id)).toBe("unlisted");
     expect(await readGistIsPublic(request, gistId)).toBe(false);
 
-    // 選ばれている側も変わり、ドロワーの行も同じことを言う。
+    // 選ばれている側も変わり、「情報」の行も同じことを言う。
     await openShareMenu(page);
     await expect(page.locator("#share-visibility-unlisted")).toHaveAttribute(
       "aria-pressed",
       "true"
     );
     await page.keyboard.press("Escape");
-    await openSketchInfo(page);
-    await expect(page.locator("#sketch-visibility")).toHaveText("限定公開");
+    const info = await openInfoPanel(page);
+    await expect(info.locator("[data-fact='visibility']")).toHaveText(
+      "限定公開"
+    );
   });
 
   test("公開の Gist を取り込んだ作品を限定公開にするときは、GitHub 上は公開のままだと言う", async ({
@@ -678,8 +678,8 @@ test.describe("Gist が GitHub 側で消えた作品 (ADR 0026)", () => {
     );
     await expect(page.locator("#sketch-edit-link")).toBeVisible();
     await expect(page.locator("#sketch-copy-button")).toHaveCount(0);
-    // 凍結した作品は作者が消せる (#165)。削除はドロワーの区切りの下 (#466)。
-    await openSketchDrawer(page);
+    // 凍結した作品は作者が消せる (#165)。削除は「情報」の区切りの下 (#712)。
+    await openInfoPanel(page);
     await expect(page.locator("#sketch-delete-button")).toBeVisible();
     // 消えた Gist へのリンクは作者にも出さない (辿っても 404 になるだけ)。
     await expect(page.locator("#sketch-gist")).toBeHidden();
@@ -763,7 +763,7 @@ test.describe("作品の削除 (#387 / ADR 0060)", () => {
       "data-ready",
       "true"
     );
-    await openSketchDrawer(page);
+    await openInfoPanel(page);
     await page.locator("#sketch-delete-button").click();
     const deleteMessage = await answerConfirm(page, "削除する");
     expect(deleteMessage).toContain("取り消せません");
@@ -793,23 +793,21 @@ test.describe("作品の削除 (#387 / ADR 0060)", () => {
     expect((await page.request.get(`/api/sketches/${id}`)).status()).toBe(404);
   });
 
-  test("エディタの「作品について」の末尾から、開いている作品を消せる", async ({
-    page,
-  }) => {
+  test("エディタの「情報」から、開いている作品を消せる", async ({ page }) => {
     await signedInEditor(page);
     // 保存していない内容には消す作品が無い。削除の節を出さない。作品メニューにも
-    // 削除は無い (ドロワーの末尾だけ — ADR 0099 決定 6)。
-    await openSketchInfo(page);
+    // 削除は無い (帯の「情報」だけ — ADR 0110 決定 3)。
+    await openInfoPanel(page);
     await expect(page.locator("#sketch-delete-button")).toBeHidden();
-    await closeSketchInfo(page);
+    await page.keyboard.press("Escape");
     await openWorkMenu(page);
     await expect(page.locator("#work-menu")).not.toContainText("削除");
     await page.keyboard.press("Escape");
 
     await typeIntoEditor(page, sketchCode(MARKER));
-    const id = await saveNewSketch(page, "ドロワーから消す作品", "public");
+    const id = await saveNewSketch(page, "「情報」から消す作品", "public");
 
-    await openSketchInfo(page);
+    await openInfoPanel(page);
     await page.locator("#sketch-delete-button").click();
     const editorDeleteMessage = await answerConfirm(page, "削除する");
     expect(editorDeleteMessage).toContain("取り消せません");

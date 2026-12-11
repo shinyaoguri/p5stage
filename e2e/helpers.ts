@@ -340,18 +340,31 @@ export async function newSketch(page: Page): Promise<void> {
 }
 
 /**
- * 作品ページのドロワー「作品について」(#466)。説明・タグ・ライセンス・作者にだけ見える
- * 値・削除・履歴・関連作品はこの中にあり、開くまで見えない。ネイティブの popover。
+ * 帯の「情報」のパネル (#712 / ADR 0110 決定 3)。作品ページとエディタで同じ id。説明・作者・
+ * データと、履歴・関連作品・Gist・削除 / 通報がこの中にあり、開くまで見えない。
  */
-export function sketchDrawer(page: Page): Locator {
+export function infoPanel(page: Page): Locator {
   return page.locator("#sketch-info");
 }
 
-/** 作品ページのドロワーを帯のボタンから開き、開き切るまで待つ。 */
-export async function openSketchDrawer(page: Page): Promise<Locator> {
-  const drawer = sketchDrawer(page);
+/** 「情報」のパネルを帯のボタンから開く。 */
+export async function openInfoPanel(page: Page): Promise<Locator> {
+  const panel = infoPanel(page);
   await page.locator("#sketch-info-toggle").click();
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** 作品ページの「履歴」「関連作品」のドロワーを、「情報」から開く。 */
+export async function openSideDrawer(
+  page: Page,
+  kind: "history" | "related"
+): Promise<Locator> {
+  const panel = await openInfoPanel(page);
+  await panel.locator(`#sketch-${kind}-open`).click();
+  const drawer = page.locator(`#sketch-${kind}`);
   await expect(drawer).toBeVisible();
+  await expect(panel).toBeHidden();
   return drawer;
 }
 
@@ -850,18 +863,20 @@ export async function openAssets(page: Page): Promise<void> {
 }
 
 /**
- * 作品について (説明・タグ・ライセンス・公開範囲・削除) のドロワーを開く。開くボタンは
- * 帯の槽 7 で、作品ページと同じ id (ADR 0083 / ADR 0099 決定 1)。
+ * エディタの「作品情報を編集」のドロワー (説明・タグ・AI の関与) を開く。開くのは帯の
+ * 「情報」の「編集」から (ADR 0110 決定 3)。
  */
-export async function openSketchInfo(page: Page): Promise<void> {
-  await page.locator("#sketch-info-toggle").click();
-  await expect(page.locator("#sketch-info")).toBeVisible();
+export async function openEditDrawer(page: Page): Promise<void> {
+  const panel = await openInfoPanel(page);
+  await panel.locator("#sketch-info-edit").click();
+  await expect(page.locator("#sketch-edit")).toBeVisible();
+  await expect(panel).toBeHidden();
 }
 
-/** 作品についてのドロワーを × で閉じる。 */
-export async function closeSketchInfo(page: Page): Promise<void> {
-  await page.locator("#sketch-info .sketch-drawer-close").click();
-  await expect(page.locator("#sketch-info")).toBeHidden();
+/** 編集のドロワーを × で閉じる。 */
+export async function closeEditDrawer(page: Page): Promise<void> {
+  await page.locator("#sketch-edit .drawer-close").click();
+  await expect(page.locator("#sketch-edit")).toBeHidden();
 }
 
 /**

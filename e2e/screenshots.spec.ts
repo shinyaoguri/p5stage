@@ -40,8 +40,9 @@ import {
   openEditor,
   openSettings,
   openShareMenu,
-  openSketchDrawer,
-  openSketchInfo,
+  openInfoPanel,
+  openSideDrawer,
+  openEditDrawer,
   openWorkMenu,
   saveAgain,
   saveNewSketch,
@@ -129,7 +130,7 @@ const SHOTS = [
   {
     file: "sketch-page.png",
     caption:
-      "作品ページ (1440 — 作品を全面に描き、上端の帯に題・作者・いいね・派生と表示モード・作品について・全画面。左下に版の札、右下に反応 #466)",
+      "作品ページ (1440 — 作品を全面に描き、上端の帯に題・作者・いいね・派生と表示モード・情報・全画面。左下に版の札、右下に反応 #466)",
   },
   {
     file: "home.png",
@@ -143,7 +144,11 @@ const SHOTS = [
   },
   {
     file: "sketch-info.png",
-    caption: "作品について (エディタ — 説明・タグ・ライセンス #289 / ADR 0083)",
+    caption: "エディタの「作品情報を編集」(説明・タグ・AI の関与 #712)",
+  },
+  {
+    file: "sketch-info-panel.png",
+    caption: "エディタの「情報」(説明・作者・データ・履歴・Gist・削除 #712)",
   },
   {
     file: "interact.png",
@@ -302,9 +307,13 @@ const SHOTS = [
       "作品ページの版のシークバー (動き) — つまみを左へ引くとコードと実行が過去の版に入れ替わり、右へ戻すと最新に戻る。ページは遷移しない (#399)",
   },
   {
-    file: "sketch-page-drawer.png",
+    file: "sketch-page-info.png",
     caption:
-      "作品ページ — 右のドロワー「作品について」(説明・タグ・事実の表・履歴・関連作品 #466)",
+      "作品ページの「情報」(説明・タグ・データと、履歴・関連作品への入口 #712)",
+  },
+  {
+    file: "sketch-page-drawer.png",
+    caption: "作品ページ — 「情報」から開く右のドロワー「関連作品」#712",
   },
   {
     file: "sketch-page-more.png",
@@ -312,14 +321,13 @@ const SHOTS = [
       "作品ページ — 右端のメニュー (トップ・ソースコード・利用規約・プライバシー・稼働状況・明暗・ログイン。JS 無しでも開く — ADR 0099 決定 5)",
   },
   {
-    file: "sketch-page-drawer-narrow.png",
-    caption:
-      "作品ページのドロワー (390 — 幅 20rem のまま右から重なり、左に作品が少し残る #466)",
+    file: "sketch-page-info-narrow.png",
+    caption: "作品ページの「情報」(390 — 帯の幅いっぱいに開く #712)",
   },
   {
     file: "sketch-page-drawer-motion.webp",
     caption:
-      "作品ページのドロワー (動き) — 帯の「作品について」で右から開き、Escape と「閉じる」で閉じる #466",
+      "作品ページの「情報」と「関連作品」(動き) — 情報を開いて Escape で閉じ、もう一度開いて関連作品のドロワーへ進み「閉じる」で閉じる #712",
   },
   {
     file: "bar-transition-motion.webp",
@@ -437,11 +445,11 @@ const SHOTS = [
   {
     file: "sketch-license-badge.png",
     caption:
-      "作品ページのドロワー — ライセンスは CC BY 4.0 (ライト・本文へのリンク #466 / #630)",
+      "作品ページの「情報」 — ライセンスは CC BY 4.0 (ライト・本文へのリンク #466 / #630)",
   },
   {
     file: "sketch-license-badge-dark.png",
-    caption: "作品ページのドロワー — ライセンス (ダーク)",
+    caption: "作品ページの「情報」 — ライセンス (ダーク)",
   },
   {
     file: "adopt-author-license.png",
@@ -862,8 +870,12 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-page.png` });
 
-    // 右のドロワー (説明・タグ・ライセンス・履歴・関連作品)。
-    await openSketchDrawer(page);
+    // 帯の「情報」と、そこから開く右のドロワー (関連作品)。
+    await openInfoPanel(page);
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/sketch-page-info.png` });
+    await page.keyboard.press("Escape");
+    await openSideDrawer(page, "related");
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-page-drawer.png` });
     await page.keyboard.press("Escape");
@@ -890,9 +902,9 @@ test.describe("画面の証跡 @shots", () => {
     await page.locator("#view-code").click();
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-page-narrow.png` });
-    await openSketchDrawer(page);
+    await openInfoPanel(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page-drawer-narrow.png` });
+    await page.screenshot({ path: `${OUT}/sketch-page-info-narrow.png` });
   });
 
   test("ライト @shots", async ({ page }) => {
@@ -1857,8 +1869,8 @@ test.describe("画面の証跡 @shots", () => {
 
     await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
     await expect(page.locator("iframe")).toBeVisible();
-    // 閲覧数は作者にだけ、ドロワーの「作者にだけ見えます」の節に出る (ADR 0079)。
-    await openSketchDrawer(page);
+    // 閲覧数は作者にだけ、「情報」に出る (ADR 0110 決定 3)。
+    await openInfoPanel(page);
     await expect(page.locator("#sketch-views")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-views.png` });
@@ -1869,13 +1881,18 @@ test.describe("画面の証跡 @shots", () => {
     await openEditor(page);
     await login(page);
     await saveNewSketch(page, "tidal-glow-z2w", "public");
-    await openSketchInfo(page);
+    await openEditDrawer(page);
     await page
       .locator("#description-input")
       .fill("ゆらぐ格子の習作。\nクリックで色が変わります。");
     await page.locator("#tags-input").fill("generative, 格子");
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-info.png` });
+    await page.locator("#sketch-info-confirm").click();
+    await expect(page.locator("#sketch-edit")).toBeHidden();
+    await openInfoPanel(page);
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/sketch-info-panel.png` });
   });
 
   test("ライセンス @shots", async ({ page }) => {
@@ -1901,7 +1918,7 @@ test.describe("画面の証跡 @shots", () => {
 
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto(`/@${SEED_AUTHOR}/${FOREIGN_SKETCH}`);
-    await openSketchDrawer(page);
+    await openInfoPanel(page);
     await expect(page.locator("#sketch-license")).toBeVisible();
     await settle(page);
     await facts.screenshot({ path: `${OUT}/sketch-license-badge.png` });
@@ -2441,8 +2458,8 @@ test.describe("画面の証跡 @shots", () => {
       "data-ready",
       "true"
     );
-    // 削除は「作品について」ドロワーの中にある (#544)。
-    await openSketchDrawer(page);
+    // 削除は「情報」の中にある (#712)。
+    await openInfoPanel(page);
     await page.locator("#sketch-delete-button").click();
     await expect(confirmDialog(page)).toBeVisible();
     await settle(page);
@@ -2546,12 +2563,12 @@ test.describe("画面の証跡 @shots", () => {
 
       // 帯のボタンで開く → Escape で閉じる → もう一度開いて閉じるボタンで閉じる。
       await page.waitForTimeout(800);
-      await openSketchDrawer(page);
+      await openInfoPanel(page);
       await page.waitForTimeout(1200);
       await page.keyboard.press("Escape");
       await expect(page.locator("#sketch-info")).toBeHidden();
       await page.waitForTimeout(1000);
-      const drawer = await openSketchDrawer(page);
+      const drawer = await openSideDrawer(page, "related");
       await page.waitForTimeout(1200);
       await drawer.getByRole("button", { name: "閉じる" }).click();
       await expect(drawer).toBeHidden();

@@ -478,7 +478,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
 };
 
 /**
- * 「作品について」の行のうち、作品の行 (`sketch`) だけでは描けない値 (#541 / ADR 0083)。
+ * 「情報」の行のうち、作品の行 (`sketch`) だけでは描けない値 (#541 / ADR 0083)。
  *
  * 作者の login は開いている本人 (所有者しかここへ来ない)。派生元は作品ページと同じ
  * 出し分け (`describeParent`) を通してから渡す — 限定公開の親の URL は作者にも出さない

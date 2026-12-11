@@ -16,9 +16,9 @@ import {
   login,
   openEditor,
   openShareMenu,
-  openSketchDrawer,
+  openInfoPanel,
   saveNewSketch,
-  sketchDrawer,
+  infoPanel,
 } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 
@@ -41,8 +41,8 @@ test.describe("作品の通報", () => {
     await page.goto(FOREIGN_PATH);
     await settled(page);
 
-    const drawer = await openSketchDrawer(page);
-    await drawer.locator("#sketch-report-button").click();
+    const panel = await openInfoPanel(page);
+    await panel.locator("#sketch-report-button").click();
 
     const dialog = page.locator("#report-dialog");
     await expect(dialog).toBeVisible();
@@ -96,11 +96,11 @@ test.describe("作品の通報", () => {
 
     await page.goto(`/s/${id}`);
     await settled(page);
-    await openSketchDrawer(page);
+    await openInfoPanel(page);
     await expect(
-      sketchDrawer(page).locator("#sketch-delete-button")
+      infoPanel(page).locator("#sketch-delete-button")
     ).toBeVisible();
-    await expect(sketchDrawer(page).locator("#sketch-report")).toBeHidden();
+    await expect(infoPanel(page).locator("#sketch-report")).toBeHidden();
 
     const response = await page.request.post(
       `${WEB_ORIGIN}/api/sketches/${id}/report`,
@@ -136,8 +136,8 @@ test.describe("作品の通報", () => {
   }) => {
     await page.goto(FOREIGN_PATH);
     await settled(page);
-    await openSketchDrawer(page);
-    await expect(sketchDrawer(page).locator("#sketch-report")).toBeHidden();
+    await openInfoPanel(page);
+    await expect(infoPanel(page).locator("#sketch-report")).toBeHidden();
 
     const response = await page.request.get(`${WEB_ORIGIN}/admin/reports`);
     expect(response.status()).toBe(404);

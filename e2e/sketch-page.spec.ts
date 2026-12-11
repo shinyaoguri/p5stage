@@ -18,7 +18,8 @@ import {
   hasSketchCanvas,
   login,
   openEditor,
-  openSketchDrawer,
+  openInfoPanel,
+  openSideDrawer,
   saveNewSketch,
   typeIntoEditor,
 } from "./helpers";
@@ -402,7 +403,9 @@ test.describe("作品ページの表示モード (#321 → #466)", () => {
 test.describe("作品ページ (JS 無し)", () => {
   test.use({ javaScriptEnabled: false });
 
-  test("題・作者・コードを読め、ドロワーも開く", async ({ page }) => {
+  test("題・作者・コードを読め、「情報」と履歴・関連作品も開く", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
 
@@ -414,19 +417,24 @@ test.describe("作品ページ (JS 無し)", () => {
     await expect(code).toBeVisible();
     await expect(code).toContainText("E2E_SKETCH_MARKER");
 
-    // ドロワーはネイティブの popover なので、JS が無くても開く。
+    // 「情報」もドロワーもネイティブの popover なので、JS が無くても開く。
     await page.locator("#sketch-info-toggle").click();
-    await expect(page.locator("#sketch-info")).toBeVisible();
+    const panel = page.locator("#sketch-info");
+    await expect(panel).toBeVisible();
     await expect(page.locator(".sketch-description")).toBeVisible();
+    await page.locator("#sketch-related-open").click();
+    await expect(page.locator("#sketch-related")).toBeVisible();
+    // 下のパネルは隠れ、ドロワーに重ならない。
+    await expect(panel).toBeHidden();
   });
 });
 
-test.describe("作品ページの帯とドロワー (#466)", () => {
+test.describe("作品ページの帯と「情報」 (#466 / #712)", () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
   });
 
-  test("帯に題・作者・いいね、右に表示モード・作品について・全画面・右端のメニューが並ぶ", async ({
+  test("帯に題・作者・いいね、右に表示モード・情報・全画面・右端のメニューが並ぶ", async ({
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
@@ -446,8 +454,8 @@ test.describe("作品ページの帯とドロワー (#466)", () => {
     );
     await expect(bar.locator("#sketch-like")).toContainText("いいね");
     await expect(bar.locator("#sketch-view-mode")).toBeVisible();
-    // 作品については文字を持たないアイコンの槽 (ADR 0099 決定 1)。
-    const info = bar.getByRole("button", { name: "作品について" });
+    // 情報は文字を持たないアイコン (ADR 0110)。
+    const info = bar.getByRole("button", { name: "作品情報" });
     await expect(info).toBeVisible();
     await expect(info).toHaveText("");
     // アカウントと「その他」は右端の 1 つのメニュー (ADR 0099 決定 5)。
@@ -464,69 +472,135 @@ test.describe("作品ページの帯とドロワー (#466)", () => {
     await expect(page.locator("footer.site-footer")).toHaveCount(0);
   });
 
-  test("「作品について」でドロワーが右から開き、Esc と閉じるボタンで閉じる", async ({
+  test("「情報」はボタンの下に小さく開き、Esc・外側のクリックで閉じる", async ({
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
-    const drawer = page.locator("#sketch-info");
-    await expect(drawer).toBeHidden();
+    const toggle = page.locator("#sketch-info-toggle");
+    const panel = await openInfoPanel(page);
 
-    await page.locator("#sketch-info-toggle").click();
-    await expect(drawer).toBeVisible();
-    // 右端に、画面の高さいっぱいで。
-    await expect
-      .poll(async () => {
-        const box = await drawer.boundingBox();
-        return box === null ? null : Math.round(box.x + box.width);
-      })
-      .toBe(1280);
-    await expect(drawer.locator(".sketch-description")).toHaveText(
+    // 帯のすぐ下に、右端をボタンにそろえて開く。
+    const button = await toggle.boundingBox();
+    const box = await panel.boundingBox();
+    if (button === null || box === null) throw new Error("描かれていません");
+    expect(
+      Math.abs(box.x + box.width - (button.x + button.width))
+    ).toBeLessThan(1);
+    expect(box.y).toBeGreaterThanOrEqual(44);
+    expect(box.y).toBeLessThan(56);
+
+    await expect(panel.locator(".sketch-description")).toHaveText(
       "E2E のための作品です。"
     );
-    await expect(drawer.locator(".sketch-tags a").first()).toBeVisible();
-    await expect(drawer.locator("#sketch-license")).toBeVisible();
+    await expect(panel.locator(".sketch-tags a").first()).toBeVisible();
+    await expect(panel.locator("#sketch-license")).toBeVisible();
     // 行の並びと表記は、エディタと同じ定義 (lib/sketches/sketch-about.ts) から引く (ADR 0083)。
     // 派生の作品なら最後に派生元が続くので、頭の 3 行を見る。作者と更新は題の下の 1 行 (#549)。
     expect(
-      (await drawer.locator(".sketch-facts dt").allTextContents()).slice(0, 3)
+      (await panel.locator(".sketch-facts dt").allTextContents()).slice(0, 3)
     ).toEqual(["公開範囲", "ライセンス", "AI の関与"]);
-    await expect(drawer.locator(".sketch-byline a")).toHaveAttribute(
+    await expect(panel.locator(".sketch-byline a")).toHaveAttribute(
       "href",
       /^\/@/
     );
     await expect(
-      drawer.locator(".sketch-byline .sketch-updated time")
+      panel.locator(".sketch-byline .sketch-updated time")
     ).toBeVisible();
-    await expect(drawer.locator('[data-fact="visibility"]')).toHaveText("公開");
-    // 作者にだけ見える値・削除は、作者でなければ出ない。
-    await expect(drawer.locator("#sketch-own")).toBeHidden();
-    await expect(drawer.locator("#sketch-danger")).toBeHidden();
+    await expect(panel.locator('[data-fact="visibility"]')).toHaveText("公開");
+    // 作者にだけ見えるもの (閲覧数・Gist・編集・削除) と通報は、ログインしていなければ出ない。
+    for (const selector of [
+      ".sketch-own",
+      "#sketch-gist",
+      "#sketch-info-edit",
+      "#sketch-danger",
+      "#sketch-report",
+    ]) {
+      await expect(panel.locator(selector), selector).toBeHidden();
+    }
 
     await page.keyboard.press("Escape");
-    await expect(drawer).toBeHidden();
+    await expect(panel).toBeHidden();
+    await expect(toggle).toBeFocused();
 
-    await page.locator("#sketch-info-toggle").click();
-    await expect(drawer).toBeVisible();
-    await drawer.getByRole("button", { name: "閉じる" }).click();
-    await expect(drawer).toBeHidden();
-
-    // 外側のクリックでも閉じる (popover の auto)。エディタは書いている途中に閉じないよう
-    // manual にするので (ADR 0083 決定 3)、作品ページの振る舞いとしてここで押さえる。
-    await page.locator("#sketch-info-toggle").click();
-    await expect(drawer).toBeVisible();
+    await openInfoPanel(page);
     await page.locator(".sketch-bar h1").click();
-    await expect(drawer).toBeHidden();
+    await expect(panel).toBeHidden();
   });
 
-  test("限定公開は帯の題の横の札で示し、説明の 1 行はドロワーにある", async ({
+  test("「情報」から履歴・関連作品のドロワーを開くとパネルは閉じ、閉じたらボタンへ戻る", async ({
+    page,
+  }) => {
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    for (const kind of ["history", "related"] as const) {
+      const drawer = await openSideDrawer(page, kind);
+      // 右端に、画面の高さいっぱいで。
+      await expect
+        .poll(async () => {
+          const box = await drawer.boundingBox();
+          return box === null ? null : Math.round(box.x + box.width);
+        })
+        .toBe(1280);
+      await drawer.getByRole("button", { name: "閉じる" }).click();
+      await expect(drawer).toBeHidden();
+      await expect(page.locator("#sketch-info")).toBeHidden();
+      await expect(page.locator("#sketch-info-toggle")).toBeFocused();
+    }
+  });
+
+  test("#history・#related で来ると該当のドロワーが開き、無ければ「情報」が開く", async ({
+    page,
+  }) => {
+    // エディタの「履歴」「関連作品」が開く URL (`/s/<id>` からの転送をまたぐ)。
+    await page.goto(`/s/${PUBLIC_ID}#history`);
+    await expect(page.locator("#sketch-history")).toBeVisible();
+    // 読み直しても開かないよう、`#` は外れる。
+    expect(new URL(page.url()).hash).toBe("");
+
+    await page.goto(`/s/${PUBLIC_ID}#related`);
+    await expect(page.locator("#sketch-related")).toBeVisible();
+    await expect(page.locator("#sketch-history")).toBeHidden();
+
+    // 種の凍結した作品は中身のコピーが無く、履歴も無い。
+    await page.goto("/s/E2EFrozenSketch0#history");
+    await expect(page.locator("#sketch-info")).toBeVisible();
+  });
+
+  test("説明が長く画面が低くても、操作はスクロールせずに届く", async ({
+    page,
+  }) => {
+    for (const viewport of [
+      { width: 844, height: 390 },
+      { width: 320, height: 568 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+      await page.locator(".sketch-description").evaluate((element) => {
+        element.textContent = "長い説明。".repeat(200);
+      });
+      const panel = await openInfoPanel(page);
+      const box = await panel.boundingBox();
+      if (box === null) throw new Error("描かれていません");
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+      await expect(page.locator("#sketch-related-open")).toBeInViewport({
+        ratio: 1,
+      });
+      expect(
+        await panel.evaluate((e) => e.scrollHeight - e.clientHeight)
+      ).toBeLessThanOrEqual(0);
+    }
+  });
+
+  test("限定公開は帯の題の横の札で示し、説明の 1 行は「情報」にある", async ({
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${UNLISTED_ID}`);
     await expect(page.locator(".sketch-bar .sketch-unlisted")).toHaveText(
       "限定公開"
     );
-    const drawer = await openSketchDrawer(page);
-    await expect(drawer.locator(".sketch-warning")).toContainText(
+    const panel = await openInfoPanel(page);
+    await expect(panel.locator(".sketch-warning")).toContainText(
       "URL を知っている人は誰でも"
     );
   });
@@ -598,7 +672,7 @@ test.describe("作品ページの帯とドロワー (#466)", () => {
 });
 
 /**
- * 関連作品 (UI 刷新 U-5 → ドロワーの終わり — #466)。種は e2e/seed.sql の `E2EKin…`
+ * 関連作品 (UI 刷新 U-5 → 「情報」から開くドロワー — #712)。種は e2e/seed.sql の `E2EKin…`
  * (別の作者 `e2e-kin`)。
  *
  * どの棚も公開作品だけを出すこと・同じ作品を 2 つの棚に出さないことの細部は
@@ -611,7 +685,7 @@ test.describe("作品ページの関連作品", () => {
 
   test("この作品の派生が並び、限定公開の派生は出ない", async ({ page }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
-    await openSketchDrawer(page);
+    await openSideDrawer(page, "related");
 
     const derivatives = shelf(page, "derivatives");
     await expect(derivatives.locator(".related-shelf-heading")).toHaveText(
@@ -625,7 +699,7 @@ test.describe("作品ページの関連作品", () => {
 
   test("同じ作者の他の作品が並び、自分と限定公開は出ない", async ({ page }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
-    await openSketchDrawer(page);
+    await openSideDrawer(page, "related");
 
     const owner = shelf(page, "owner");
     await expect(owner.locator(".related-shelf-heading")).toHaveText(
@@ -644,7 +718,7 @@ test.describe("作品ページの関連作品", () => {
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
-    await openSketchDrawer(page);
+    await openSideDrawer(page, "related");
 
     const tag = shelf(page, "tag");
     await expect(
@@ -657,7 +731,7 @@ test.describe("作品ページの関連作品", () => {
 
   test("限定公開の作品のページでも、並ぶのは公開作品だけ", async ({ page }) => {
     await page.goto(`/@${AUTHOR}/${UNLISTED_ID}`);
-    await openSketchDrawer(page);
+    await openSideDrawer(page, "related");
 
     // 同じ作者の公開の種は作者の棚に出る。限定公開の派生はどの棚にも出ない。
     await expect(

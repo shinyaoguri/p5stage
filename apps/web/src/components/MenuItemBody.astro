@@ -1,0 +1,27 @@
+---
+/**
+ * メニューの項目の中身 (アイコン + 文字) を HTML に描く。JS が作る項目
+ * (scripts/ui/menu.ts の `fillMenuItem`) と同じ形で、見た目は styles/menu.css。
+ * 名前は文字が持つので、アイコンは読み上げから外す。
+ */
+import { ICONS, type IconName } from "../scripts/ui/toolbar-button";
+
+interface Props {
+  readonly icon: IconName;
+  readonly label: string;
+  /** 別の窓で開く項目。右端に印を添える。 */
+  readonly external?: boolean;
+}
+
+const { icon, label, external = false } = Astro.props;
+---
+
+<span class="menu-item-icon" aria-hidden="true" set:html={ICONS[icon]} />
+<span class="menu-item-label">{label}</span>
+{external && (
+  <span
+    class="menu-item-icon menu-item-external"
+    aria-hidden="true"
+    set:html={ICONS.externalLink}
+  />
+)}

@@ -144,7 +144,12 @@ export class RevisionScrubber {
 
   /** 最新の版へ戻す (帯の「最新の版へ」)。 */
   goToHead(): void {
-    this.#setIndex(this.#timeline.length - 1);
+    this.goTo(this.head);
+  }
+
+  /** その版へ動かす (履歴の一覧から選んだ — #712)。並んでいなければ最新へ。 */
+  goTo(revision: string): void {
+    this.#setIndex(this.#indexOf(revision));
     this.#commit(true);
   }
 

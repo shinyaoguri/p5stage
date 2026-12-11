@@ -4,7 +4,8 @@ import { env } from "cloudflare:workers";
 
 import BarMenu from "../components/BarMenu.astro";
 import LogoMark from "../components/LogoMark.astro";
-import SketchAboutDrawer from "../components/SketchAboutDrawer.astro";
+import SketchEditDrawer from "../components/SketchEditDrawer.astro";
+import SketchInfoPanel from "../components/SketchInfoPanel.astro";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { configuredAssetsOrigin } from "../lib/assets/delivery-origin";
 import { presenceTiming } from "../lib/live/presence";
@@ -113,12 +114,12 @@ const presencePingMs = presenceTiming(
               残る文字は 2 種類だけで、どちらも常時は出ない — ホバーの文面と、
               支援技術にだけ渡す状態 (色とドットは読み上げられないため)。
 
-              **常時出るのは保存・表示モードの切り替え・作品について・共有・全画面・メニュー**。
+              **常時出るのは保存・表示モードの切り替え・情報・共有・全画面・メニュー**。
               設定は右端のメニューへまとめた (#87 の段階 5)。ここは投影されている画面の隅なので、
               残すのは「今すぐ押すボタン」に限る。
 
               並びは 3 つの群 (#314 → ADR 0110): **保存状態 (警告・保存) │ 表示モード │
-              作品について・共有・全画面・メニュー**。同じことを示すものを隣に置く。
+              情報・共有・全画面・メニュー**。同じことを示すものを隣に置く。
               下書きの退避は保存のボタンの説明に畳んだ (ADR 0099 決定 6 — 同じことを 2 か所で
               言っていた)。群の間は線ではなく余白で分ける (線を足すとスケッチの上に要素が
               1 つ増える — #41 の 6)。余白の付け方は下の style の `--toolbar-group-gap`。 */}
@@ -133,9 +134,13 @@ const presencePingMs = presenceTiming(
                 操作モード #178 / ADR 0031) と「分ける」(#182 / ADR 0032) の 2 つのボタン。
                 作品ページと同じ部品 (scripts/ui/view-toggle.ts)。 */}
           <div id="view-mode-controls" />
-          {/* 作品について (ADR 0083 / ADR 0099 決定 1 の槽 7)。作品ページと同じ位置・同じ
-                アイコンで、同じドロワーを開く。ボタンは SketchAboutPanel が作る。 */}
-          <div id="sketch-info-controls" />
+          {/* 情報 (#712 / ADR 0110 決定 3)。作品ページと同じ位置・同じ部品。中身は
+                scripts/sketch/sketch-info-panel.ts が埋める。説明・作者・データ・履歴・Gist・
+                削除をまとめ、直すのは「編集」のドロワー。保存前は薄く出し、開くと保存を
+                案内する。 */}
+          <div id="sketch-info-controls">
+            <SketchInfoPanel edit />
+          </div>
           {/* 共有 (#711 / ADR 0110 決定 2)。作品ページと同じ位置・同じ部品。公開範囲・別の窓で
                 見る・URL・スタジオへ出す・ライブ (#205 / ADR 0037) とリアクションの受け付け
                 (#206 / ADR 0039) をまとめる (scripts/sketch/share-menu.ts)。保存前は薄く出し、
@@ -163,9 +168,9 @@ const presencePingMs = presenceTiming(
       {/* 入力を尋ねるパネル (ダイアログ・ドロワー) の置き場。開く導線はメニューの中に
             あるので、操作列には並ばない (#87 の段階 2-3)。 */}
       <div id="adopt-controls" />
-      {/* 作品について (ADR 0083)。作品ページと同じ部品で、ここでは作者が直せる。中身は
-            scripts/sketch/sketch-about-drawer.ts が埋める。開くのは帯の「作品について」から。 */}
-      <SketchAboutDrawer edit />
+      {/* 作品情報を編集するドロワー (#712 / ADR 0110 決定 3)。開くのは帯の「情報」の
+            「編集」と、作品ページの「編集」(`#info` を付けてここへ来る)。 */}
+      <SketchEditDrawer />
       {/* 作品が使うアセット (Phase 3-4)。パネルそのものは body の直下に置かれる。 */}
       <div id="assets" />
     </div>
@@ -271,10 +276,11 @@ const presencePingMs = presenceTiming(
   import { sameSketchFiles } from "../scripts/sketch/same-files";
   import { SaveConflictBanner } from "../scripts/sketch/save-conflict-banner";
   import { EMPTY_SKETCH_INFO } from "../scripts/sketch/sketch-info";
+  import { EDIT_INFO_HASH } from "../scripts/sketch/info-popover";
   import {
-    SketchAboutDrawer as SketchAboutPanel,
+    EditorInfoPanel,
     type SketchAboutSource,
-  } from "../scripts/sketch/sketch-about-drawer";
+  } from "../scripts/sketch/sketch-info-panel";
   import { WorkMenu } from "../scripts/sketch/work-menu";
   import { StudioSubmitDialog } from "../scripts/studios/submit-dialog";
   import { MotionUploader } from "../scripts/sketch/motion-uploader";
@@ -334,12 +340,13 @@ const presencePingMs = presenceTiming(
   const reactionFeedHost = document.getElementById("reaction-feed-host");
   const saveHost = document.getElementById("save-controls");
   const adoptHost = document.getElementById("adopt-controls");
-  const infoHost = document.getElementById("sketch-info");
+  const infoPanelHost = document.getElementById("sketch-info");
+  const infoToggle = document.getElementById("sketch-info-toggle");
+  const editDrawerHost = document.getElementById("sketch-edit");
   const assetsHost = document.getElementById("assets");
   const projectBarHost = document.getElementById("project-bar");
   const frozenHost = document.getElementById("frozen-host");
   const viewModeHost = document.getElementById("view-mode-controls");
-  const infoToggleHost = document.getElementById("sketch-info-controls");
   const accountHost = document.getElementById("account");
 
   /*
@@ -366,7 +373,9 @@ const presencePingMs = presenceTiming(
       !reactionFeedHost ||
       !saveHost ||
       !adoptHost ||
-      !infoHost ||
+      !infoPanelHost ||
+      !infoToggle ||
+      !editDrawerHost ||
       !assetsHost ||
       !projectBarHost ||
       !frozenHost ||
@@ -768,7 +777,7 @@ const presencePingMs = presenceTiming(
     });
 
     /**
-     * 作品について (#541 / ADR 0083)。作品ページと同じドロワーで、行の並び・表記も同じ。
+     * 情報 (#712 / ADR 0110 決定 3)。作品ページと同じパネルで、行の並び・表記も同じ。
      * 説明・タグ・AI の関与をここで直す (公開範囲は「共有」で変え、ライセンスは CC BY 4.0 の固定で、
      * どちらも見せるだけ)。名前は画面上部の入力欄が
      * 持ち、ここはその値を見せるだけ。
@@ -776,30 +785,33 @@ const presencePingMs = presenceTiming(
      * 説明とタグの送り先は D1 だけで、Gist には持たせない (発見のための情報は p5stage の
      * もの — ADR 0002)。書き先は器なので、**保存するまでは書けない**。
      */
-    const infoPanel = new SketchAboutPanel(infoHost, {
-      onSave: async (info, previous) => {
-        const current = saver.state.sketchId;
-        if (current === null) return "作品の情報は保存した作品に書けます";
-        if (saver.frozen) return FROZEN_MESSAGE;
-        const failure = await saveSketchInfo(current, info, previous);
-        if (failure !== null) return failure;
-        // AI の関与の申告は Gist のタイトルファイルにも 1 行で出る (#458 / ADR 0071)。
-        // 作品名と同じく D1 を書いた後で見出しを揃える。失敗はトーストで伝え、次の保存が
-        // 見出しを書き直す。
-        if (info.aiInvolvement !== previous.aiInvolvement) {
-          await titleSaver.writeGistTitle(current);
-        }
-        return null;
-      },
-      getDefaultVisibility: () => settings.defaultVisibility,
-      // ライセンス欄のアセットの断り (#395)。開くたびに今のファイルから数える。
-      getAssetCount: () => licenseAssetNames(editor.getFiles()).length,
-      // 削除の入口はこのドロワーだけ (ADR 0099 決定 6)。確認から送信までは下の
-      // `deleteCurrentSketch`。
-      onDelete: () => void deleteCurrentSketch(),
-    });
+    const infoPanel = new EditorInfoPanel(
+      { toggle: infoToggle, panel: infoPanelHost, drawer: editDrawerHost },
+      {
+        onSave: async (info, previous) => {
+          const current = saver.state.sketchId;
+          if (current === null) return "作品の情報は保存した作品に書けます";
+          if (saver.frozen) return FROZEN_MESSAGE;
+          const failure = await saveSketchInfo(current, info, previous);
+          if (failure !== null) return failure;
+          // AI の関与の申告は Gist のタイトルファイルにも 1 行で出る (#458 / ADR 0071)。
+          // 作品名と同じく D1 を書いた後で見出しを揃える。失敗はトーストで伝え、次の保存が
+          // 見出しを書き直す。
+          if (info.aiInvolvement !== previous.aiInvolvement) {
+            await titleSaver.writeGistTitle(current);
+          }
+          return null;
+        },
+        getDefaultVisibility: () => settings.defaultVisibility,
+        // ライセンス欄のアセットの断り (#395)。開くたびに今のファイルから数える。
+        getAssetCount: () => licenseAssetNames(editor.getFiles()).length,
+        onSaveSketch: () => savePanel.save(),
+        // 削除の入口はこのパネルだけ (ADR 0110 決定 3)。確認から送信までは下の
+        // `deleteCurrentSketch`。
+        onDelete: () => void deleteCurrentSketch(),
+      }
+    );
     infoPanel.setTitle(initialName);
-    infoToggleHost?.appendChild(infoPanel.toolbarButton);
     /** 保存前の作品 (作者・更新・派生元はまだ無い)。 */
     const NO_SOURCE: SketchAboutSource = {
       ownerLogin: null,
@@ -817,13 +829,13 @@ const presencePingMs = presenceTiming(
     );
     /**
      * いまログインしている人の login (アカウントメニューが引く)。保存で器ができたとき、
-     * 「作品について」の作者の行に出す (作れるのは本人だけ)。
+     * 「情報」の作者の行に出す (作れるのは本人だけ)。
      */
     let viewerLogin: string | null = null;
     accountPanel?.onViewerChange((login) => {
       viewerLogin = login;
     });
-    /** 最後に保存が着地した版。進んだら「作品について」の更新の行を進める。 */
+    /** 最後に保存が着地した版。進んだら「情報」の更新の行を進める。 */
     let touchedRevision: string | null = opened?.revision ?? null;
     infoPanel.setInfo(
       opened === null
@@ -1747,8 +1759,8 @@ const presencePingMs = presenceTiming(
     /*
      * この作品の道具 (#87 の段階 3 → ADR 0099 決定 6)。
      *
-     * 作品メニューは「書き始める │ この作品の道具 │ 置き場」の 3 群だけにする。作品について・
-     * 公開範囲・削除は帯の「作品について」のドロワー (ADR 0083)、自分のページは右端の
+     * 作品メニューは「書き始める │ この作品の道具 │ 置き場」の 3 群だけにする。説明・
+     * 削除は帯の「情報」、公開範囲は「共有」(ADR 0110)、自分のページは右端の
      * メニューのアカウントの節にある。
      *
      * 押せる条件 (保存済みか・Gist が付いているか) はこれまでどおり各パネルが
@@ -1869,6 +1881,15 @@ const presencePingMs = presenceTiming(
 
     run();
     editor.focus();
+
+    // 作品ページの「編集」から来た (#712)。`#` は外す — 残すと読み直すたびに開く。
+    // 上でエディタへ移したフォーカスを、開いたドロワーが引き取るように最後に開く。
+    if (window.location.hash === EDIT_INFO_HASH) {
+      const url = new URL(window.location.href);
+      url.hash = "";
+      window.history.replaceState(window.history.state, "", url.href);
+      infoPanel.openEditor();
+    }
   };
 
   /**
@@ -2189,7 +2210,7 @@ const presencePingMs = presenceTiming(
      ある所**に付ける。
 
      - 保存状態 │ 表示 … 表示モードの左
-     - 表示 │ 作品について・共有・全画面・メニュー … 表示モードの右 */
+     - 表示 │ 情報・共有・全画面・メニュー … 表示モードの右 */
   #view-mode-controls {
     margin-inline: var(--toolbar-group-gap);
   }

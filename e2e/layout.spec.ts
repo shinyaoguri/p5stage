@@ -18,8 +18,8 @@ import {
   openAssets,
   openEditor,
   openSettings,
-  openSketchDrawer,
-  openSketchInfo,
+  openSideDrawer,
+  openEditDrawer,
   saveNewSketch,
   settingControl,
   startLive,
@@ -189,11 +189,14 @@ test.describe("帯とドロワーの共通の部品 (#506)", () => {
     });
   }
 
-  test("設定・アセット・作品について は同じ形で、見出しの行は上端の帯と同じ高さ", async ({
+  test("設定・アセット・作品情報の編集 は同じ形で、見出しの行は上端の帯と同じ高さ", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
+    // 編集のドロワーは保存した作品でだけ開く。
+    await login(page);
+    await saveNewSketch(page, "E2E ドロワーの形", "unlisted");
     const bar = await page.locator(".editor-bar").boundingBox();
     if (bar === null) throw new Error("帯が出ていません");
 
@@ -205,15 +208,17 @@ test.describe("帯とドロワーの共通の部品 (#506)", () => {
     const assets = await drawerShape(page, "#assets-panel-body");
     await closeAssets(page);
 
-    await openSketchInfo(page);
-    const about = await drawerShape(page, "#sketch-info");
+    await openEditDrawer(page);
+    const edit = await drawerShape(page, "#sketch-edit");
 
     expect(settings.headHeight).toBe(bar.height);
     expect(assets).toEqual(settings);
-    expect(about).toEqual(settings);
+    expect(edit).toEqual(settings);
   });
 
-  test("作品ページの帯と「作品について」も同じ高さと形", async ({ page }) => {
+  test("作品ページの帯と「履歴」「関連作品」のドロワーも同じ高さと形", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/@e2e-author/E2EForeignSkt001");
     const bar = await page.locator(".sketch-bar").boundingBox();
@@ -221,11 +226,12 @@ test.describe("帯とドロワーの共通の部品 (#506)", () => {
     // サイトのヘッダー・エディタの帯と同じ 1 段 (`--bar-height`)。
     expect(bar.height).toBe(44);
 
-    await openSketchDrawer(page);
-    const about = await drawerShape(page, "#sketch-info");
-    expect(about.headHeight).toBe(bar.height);
-    expect(about.closeSize).toBe(28);
-    expect(about.width).toBe(320);
+    const drawer = await openSideDrawer(page, "related");
+    const shape = await drawerShape(page, "#sketch-related");
+    expect(shape.headHeight).toBe(bar.height);
+    expect(shape.closeSize).toBe(28);
+    expect(shape.width).toBe(320);
+    await expect(drawer).toBeVisible();
   });
 });
 

@@ -1,0 +1,81 @@
+---
+/**
+ * エディタの「作品情報を編集」(#712 / ADR 0110 決定 3)。説明・タグ・AI の関与を書くドロワー。
+ *
+ * 帯の「情報」の「編集」から開く。作品ページの「編集」もここへ来る (書く処理を 2 画面に
+ * 持たない)。`popover="manual"` で、書いている途中にコードや作品を押しても閉じない
+ * (ADR 0083 決定 3)。動きは scripts/sketch/sketch-edit-drawer.ts。
+ */
+import { DESCRIPTION_MAX_LENGTH } from "../lib/sketches/sketch";
+import { DRAWER_CLOSE_ICON } from "../scripts/ui/drawer-head";
+---
+
+<aside
+  class="drawer sketch-drawer"
+  id="sketch-edit"
+  popover="manual"
+  aria-labelledby="sketch-edit-heading"
+>
+  <div class="drawer-head">
+    <h2 class="drawer-title" id="sketch-edit-heading">
+      作品情報を編集
+    </h2>
+    <button
+      type="button"
+      class="drawer-close"
+      aria-label="閉じる"
+      set:html={DRAWER_CLOSE_ICON}
+    />
+  </div>
+
+  <div class="sketch-drawer-section">
+    <label class="sketch-drawer-field">
+      説明
+      <textarea
+        class="field"
+        id="description-input"
+        rows="5"
+        maxlength={DESCRIPTION_MAX_LENGTH}
+        placeholder="どんな作品か、操作の仕方など"
+      ></textarea>
+    </label>
+    {/* アセットを使っている作品にだけ出る断り (#395)。出典を書くのは上の説明の欄 */}
+    <p class="app-field-hint" id="license-assets-note" hidden></p>
+    <label class="sketch-drawer-field">
+      タグ (カンマ区切り)
+      <input
+        class="field"
+        type="text"
+        id="tags-input"
+        placeholder="generative, 3d, 実験"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </label>
+    <label class="sketch-drawer-field">
+      AI の関与
+      <select class="field" id="ai-involvement-select"></select>
+    </label>
+    <p class="app-field-hint" id="ai-involvement-hint"></p>
+    {/* 注意書きは 1 か所に畳む (#549) */}
+    <details class="sketch-drawer-notes">
+      <summary>書き方とライセンスについて</summary>
+      <p class="app-note" id="sketch-info-note"></p>
+      <p class="app-note" id="license-scope-note"></p>
+      <p class="app-note" id="ai-involvement-note"></p>
+    </details>
+  </div>
+
+  {/* 保存は下端に固定する (#549 — 設定ドロワーのフッタと同じ形)。長い説明を書いても、
+      スクロールせずに押せる */}
+  <div class="sketch-drawer-foot">
+    <p class="app-dialog-error" id="sketch-info-error" role="alert"></p>
+    <button
+      type="button"
+      class="button button-primary"
+      id="sketch-info-confirm"
+    >
+      保存
+    </button>
+  </div>
+</aside>

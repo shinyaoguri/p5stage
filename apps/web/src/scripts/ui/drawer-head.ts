@@ -2,7 +2,7 @@
  * 右から被せるドロワーの見出しの行 (#506)。題と閉じるボタンを並べる。
  *
  * 見た目は styles/drawer.css の `.drawer-head` / `.drawer-title` / `.drawer-close`。
- * 「作品について」(components/SketchAboutDrawer.astro) は同じ形をマークアップで書くので、
+ * 作品のドロワー (components/SketchDrawer.astro・SketchEditDrawer.astro) は同じ形をマークアップで書くので、
  * 閉じるボタンの × の形 (`DRAWER_CLOSE_ICON`) はここから両方が引く。
  */
 

@@ -1,0 +1,284 @@
+---
+/**
+ * 帯の「情報」(#712 / ADR 0110 決定 3)。作品ページとエディタで同じ部品。
+ *
+ * どんな作品か (説明・作者・更新・公開範囲・ライセンス・AI の関与・派生元・タグ) と、そこから
+ * 行ける所 (編集・履歴・関連作品・Gist)、取り返しのつかない操作 (削除 / 通報) を 1 枚に置く。
+ *
+ * - **ボタンも器も HTML に描く `popover`** (components/BarMenu.astro と同じ)。作品ページでは JS が
+ *   無くても、ログインしていなくても開く
+ * - HTML は誰に対しても同じ (共有キャッシュ — ADR 0011 / ADR 0033)。作者・ログインしている人に
+ *   だけ出すものは空の置き場だけを書き、`sketch-actions.ts` が足す。**Gist の場所も閲覧数も
+ *   ここには書かない** (#445 / ADR 0033 決定 6)
+ * - 行の並び・見出し・表記は lib/sketches/sketch-about.ts が持つ。エディタは同じ器を空で描き、
+ *   scripts/sketch/sketch-info-panel.ts が埋める
+ *
+ * 見た目は styles/sketch-info-panel.css。
+ */
+import "../styles/toolbar-button.css";
+import "../styles/button.css";
+import "../styles/menu.css";
+import "../styles/sketch-info-panel.css";
+
+import LocalTime from "./LocalTime.astro";
+import MenuItemBody from "./MenuItemBody.astro";
+import { tagPath } from "../lib/sketches/content";
+import {
+  SKETCH_INFO_HEADING,
+  sketchByline,
+  sketchFacts,
+  UNLISTED_NOTE,
+  type SketchAbout,
+  type SketchFactKey,
+} from "../lib/sketches/sketch-about";
+import { ICONS } from "../scripts/ui/toolbar-button";
+
+interface ViewProps {
+  readonly edit?: false;
+  readonly title: string;
+  readonly description: string;
+  readonly tags: readonly string[];
+  readonly about: SketchAbout;
+  /** 履歴に並ぶ版の数。1 つ以下なら履歴の項目を出さない。 */
+  readonly revisionCount: number;
+  /** 関連作品があるか。 */
+  readonly hasRelated: boolean;
+}
+
+/** エディタ: 中身は JS が埋める。 */
+interface EditProps {
+  readonly edit: true;
+}
+
+type Props = ViewProps | EditProps;
+
+const props = Astro.props;
+const view = props.edit === true ? null : props;
+const facts = view === null ? [] : sketchFacts(view.about);
+const byline = view === null ? null : sketchByline(view.about);
+
+/**
+ * 行の値の要素に付ける id とクラス。E2E と CSS がこの名前で見ている
+ * (`#sketch-license` / `#sketch-ai-involvement` は値そのものの要素に付く)。
+ */
+const VALUE_ID: Partial<Record<SketchFactKey, string>> = {
+  license: "sketch-license",
+  "ai-involvement": "sketch-ai-involvement",
+};
+const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
+  parent: "sketch-lineage",
+};
+---
+
+<button
+  type="button"
+  class="toolbar-btn"
+  id="sketch-info-toggle"
+  popovertarget="sketch-info"
+  title={SKETCH_INFO_HEADING}
+  aria-label={SKETCH_INFO_HEADING}
+  set:html={ICONS.info.replace("<svg", '<svg aria-hidden="true"')}
+/>
+<div
+  class="sketch-info"
+  id="sketch-info"
+  popover
+  role="group"
+  aria-labelledby="sketch-info-heading"
+>
+  <div class="sketch-info-head">
+    <h2 class="sketch-info-heading" id="sketch-info-heading">
+      {SKETCH_INFO_HEADING}
+    </h2>
+    {/* 編集の入口。エディタではドロワーを開くボタン、作品ページではエディタへのリンクで、
+        作者だと分かってから足す (sketch-actions.ts) */}
+    <div class="sketch-info-edit" id="sketch-info-edit-host"></div>
+  </div>
+
+  {/* 概要。高さが足りないときに流れるのはここだけで、下の操作はいつも見えている */}
+  <div class="sketch-info-summary" tabindex="-1">
+    <p class="sketch-info-title" id="sketch-info-title">
+      {view?.title}
+    </p>
+    <p class="sketch-byline" id="sketch-info-byline" hidden={view === null}>
+      {byline !== null && (
+        <Fragment>
+          <a href={byline.owner.href}>{byline.owner.text}</a>
+          <span aria-hidden="true">·</span>
+          <span class="sketch-updated">
+            {/* 時刻は閲覧者のタイムゾーンで描き直す (#230 — このページも共有キャッシュに載る) */}
+            {byline.updated.time !== undefined && (
+              <LocalTime value={byline.updated.time} />
+            )}{" "}
+            {byline.updated.label}
+          </span>
+        </Fragment>
+      )}
+    </p>
+    {(view === null || view.description !== "") && (
+      <p
+        class="sketch-description"
+        id="sketch-info-description"
+        hidden={view === null}
+        set:text={view?.description ?? ""}
+      />
+    )}
+    {(view === null || view.tags.length > 0) && (
+      <ul
+        class="sketch-tags"
+        id="sketch-info-tags"
+        aria-label="タグ"
+        hidden={view === null}
+      >
+        {view?.tags.map((tag) => (
+          <li>
+            <a class="chip" href={tagPath(tag)}>
+              {tag}
+            </a>
+          </li>
+        ))}
+      </ul>
+    )}
+    {view === null && (
+      <div class="sketch-info-unsaved" id="sketch-info-unsaved" hidden>
+        <p>
+          まだ保存していません。保存すると、説明やタグを付けたり、履歴や Gist
+          を開いたりできます。
+        </p>
+        <button
+          type="button"
+          class="button button-primary button-dense"
+          id="sketch-info-save"
+        >
+          保存する
+        </button>
+      </div>
+    )}
+    <dl class="sketch-facts" id="sketch-info-facts">
+      {facts.map((fact) => {
+        const id = VALUE_ID[fact.key];
+        const valueClass =
+          id === undefined
+            ? undefined
+            : [id, fact.muted === true ? `${id}-none` : null]
+                .filter((name) => name !== null)
+                .join(" ");
+        return (
+          <Fragment>
+            <dt>{fact.label}</dt>
+            <dd class={DD_CLASS[fact.key]} data-fact={fact.key}>
+              {fact.href !== undefined ? (
+                // リンクと続きの文字 (「(作者) から派生」) を 1 つにまとめる
+                <span>
+                  <a
+                    class={valueClass}
+                    id={id}
+                    href={fact.href}
+                    title={fact.title}
+                    {...(fact.external === true
+                      ? {
+                          rel: "license noopener noreferrer",
+                          target: "_blank",
+                        }
+                      : {})}
+                  >
+                    {fact.text}
+                  </a>
+                  {fact.suffix}
+                </span>
+              ) : (
+                <span class={valueClass} id={id} title={fact.title}>
+                  {fact.text}
+                </span>
+              )}
+            </dd>
+          </Fragment>
+        );
+      })}
+    </dl>
+    {/* 作品ページで公開範囲を変えたら JS が出し入れする (#711 — sketch-share.ts) */}
+    {view !== null && (
+      <p class="sketch-warning" hidden={view.about.visibility === "public"}>
+        限定公開 — {UNLISTED_NOTE}。
+      </p>
+    )}
+    {/* 閲覧数 (#201)。作者だと分かってから JS が引いて埋める */}
+    {view !== null && (
+      <p class="sketch-own">
+        <span class="sketch-views" id="sketch-views" hidden></span>
+        <span class="sketch-own-note">作者にだけ見えます</span>
+      </p>
+    )}
+  </div>
+
+  <div class="sketch-info-group" id="sketch-info-links">
+    {view !== null ? (
+      <Fragment>
+        {/* 版が 1 つしか無い作品に「履歴」は要らない (保存した直後がその状態)。
+            押すとこのパネルは閉じ、ドロワーだけが残る (scripts/sketch/info-popover.ts) */}
+        {view.revisionCount > 1 && (
+          <button
+            type="button"
+            class="menu-item"
+            id="sketch-history-open"
+            popovertarget="sketch-history"
+          >
+            <MenuItemBody icon="history" label="履歴" />
+          </button>
+        )}
+        {view.hasRelated && (
+          <button
+            type="button"
+            class="menu-item"
+            id="sketch-related-open"
+            popovertarget="sketch-related"
+          >
+            <MenuItemBody icon="studio" label="関連作品" />
+          </button>
+        )}
+      </Fragment>
+    ) : (
+      <Fragment>
+        {/* 履歴と関連作品は作品ページにある。書きかけから離れないよう別の窓で開く */}
+        <a
+          class="menu-item"
+          id="sketch-history-link"
+          target="_blank"
+          rel="noopener"
+        >
+          <MenuItemBody icon="history" label="履歴" external />
+        </a>
+        <a
+          class="menu-item"
+          id="sketch-related-link"
+          target="_blank"
+          rel="noopener"
+        >
+          <MenuItemBody icon="studio" label="関連作品" external />
+        </a>
+      </Fragment>
+    )}
+    {/* Gist の場所は HTML に書かない (#445)。作者だと分かったときだけ、no-store の API から
+        引いて埋める。版を行き来したら JS が `data-gist-base` に `/<sha>` を足し直す (#399) */}
+    <a
+      class="menu-item"
+      id="sketch-gist"
+      target="_blank"
+      rel="noopener noreferrer"
+      hidden
+    >
+      <MenuItemBody icon="github" label="この作品の Gist" external />
+    </a>
+  </div>
+
+  {/* 取り返しのつかない操作 (削除)。区切りの下に、ほかの操作から離して置く。作者だと
+      分かったときだけ節を出し、項目を足す。 */}
+  <div class="sketch-info-group sketch-danger" id="sketch-danger" hidden></div>
+
+  {/* 通報 (#451 / ADR 0085)。削除と同じく区切りの下に置き、ログインしていて作者でない人に
+      だけ出す (作者には削除、ほかの人には通報 — 同時には出ない)。過去の版を見ていても出す
+      (通報は版ではなく作品に向ける)。 */}
+  {view !== null && (
+    <div class="sketch-info-group" id="sketch-report" hidden></div>
+  )}
+</div>
