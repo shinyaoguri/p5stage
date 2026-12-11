@@ -190,8 +190,9 @@ async function codeScrollTop(page: Page): Promise<number> {
     .evaluate((block) => block.scrollTop);
 }
 
-function viewButton(page: Page, mode: "work" | "overlay" | "split") {
-  return page.locator(`#view-${mode}`);
+/** 表示モードの 2 つのボタン (ADR 0099 決定 4)。エディタと同じ id。 */
+function viewButton(page: Page, button: "code" | "split") {
+  return page.locator(`#view-${button}`);
 }
 
 test.describe("作品ページの表示モード (#321 → #466)", () => {
@@ -203,10 +204,12 @@ test.describe("作品ページの表示モード (#321 → #466)", () => {
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
-    await expect(viewButton(page, "work")).toHaveAttribute(
+    // 「コード」は押されておらず、「分ける」はコードを出すまで出ない。
+    await expect(viewButton(page, "code")).toHaveAttribute(
       "aria-pressed",
-      "true"
+      "false"
     );
+    await expect(viewButton(page, "split")).toBeHidden();
 
     // 帯のすぐ下から、画面の右端と下端まで (#466)。
     const bar = await page.locator(".sketch-bar").boundingBox();
@@ -232,7 +235,7 @@ test.describe("作品ページの表示モード (#321 → #466)", () => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
     await makeCodeLong(page);
 
-    await viewButton(page, "overlay").click();
+    await viewButton(page, "code").click();
     await expect(page.locator(".sketch-page")).toHaveAttribute(
       "data-view",
       "overlay"
@@ -271,6 +274,7 @@ test.describe("作品ページの表示モード (#321 → #466)", () => {
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await viewButton(page, "code").click();
     await viewButton(page, "split").click();
     await expect(page.locator(".sketch-page")).toHaveAttribute(
       "data-view",
@@ -304,16 +308,20 @@ test.describe("作品ページの表示モード (#321 → #466)", () => {
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
-    await viewButton(page, "overlay").click();
+    await viewButton(page, "code").click();
 
     await page.reload();
     await expect(page.locator(".sketch-page")).toHaveAttribute(
       "data-view",
       "overlay"
     );
-    await expect(viewButton(page, "overlay")).toHaveAttribute(
+    await expect(viewButton(page, "code")).toHaveAttribute(
       "aria-pressed",
       "true"
+    );
+    await expect(viewButton(page, "split")).toHaveAttribute(
+      "aria-pressed",
+      "false"
     );
 
     // URL の指定は覚えた値より強い。切り替えると URL の値も変わる (そのまま共有できる)。
@@ -322,13 +330,46 @@ test.describe("作品ページの表示モード (#321 → #466)", () => {
       "data-view",
       "split"
     );
-    await viewButton(page, "work").click();
+    await viewButton(page, "code").click();
     await expect(page).toHaveURL(/[?&]view=work\b/);
 
     // `?view=` が無い URL には足さない (正規 URL を汚さない)。
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
-    await viewButton(page, "split").click();
+    await viewButton(page, "code").click();
     expect(new URL(page.url()).search).toBe("");
+  });
+
+  test("コードを隠して出し直すと前の並べ方に戻る。キーはエディタと同じ", async ({
+    page,
+  }) => {
+    const view = page.locator(".sketch-page");
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}?view=split`);
+    await expect(viewButton(page, "split")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    // ⌘/Ctrl + \ で隠す → 出すと分けた並べ方に戻る。
+    await page.keyboard.press("ControlOrMeta+Backslash");
+    await expect(view).toHaveAttribute("data-view", "work");
+    await expect(viewButton(page, "split")).toBeHidden();
+    await page.keyboard.press("ControlOrMeta+Backslash");
+    await expect(view).toHaveAttribute("data-view", "split");
+
+    // ⌘/Ctrl + Shift + \ で並べ方だけ変わる。隠していれば出して分ける。
+    await page.keyboard.press("ControlOrMeta+Shift+Backslash");
+    await expect(view).toHaveAttribute("data-view", "overlay");
+    await viewButton(page, "code").click();
+    await expect(view).toHaveAttribute("data-view", "work");
+    await page.keyboard.press("ControlOrMeta+Shift+Backslash");
+    await expect(view).toHaveAttribute("data-view", "split");
+
+    // 隠したまま読み込み直しても、出せば覚えた並べ方 (分ける) に戻る。
+    await viewButton(page, "code").click();
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await expect(view).toHaveAttribute("data-view", "work");
+    await viewButton(page, "code").click();
+    await expect(view).toHaveAttribute("data-view", "split");
   });
 
   test("前の呼び名の ?view= (重ね・読む) のリンクも開ける", async ({

@@ -38,18 +38,15 @@ async function runSketch(page: Page, code: string): Promise<void> {
 
 /**
  * 今どちらのモードか。状態の正本 (`html[data-interact]`) と、それを映す
- * 切り替えの 2 つのボタンと、上端の帯の下の文字の帯 (ADR 0069 決定 6) が揃っていること。
+ * 表示モードの「コード」の押下表示 (操作モード = コードを隠している — ADR 0099 決定 4) と、
+ * 上端の帯の下の文字の帯 (ADR 0069 決定 6) が揃っていること。
  */
 async function expectInteract(page: Page, active: boolean): Promise<void> {
   await expect(page.locator("html")).toHaveAttribute(
     "data-interact",
     String(active)
   );
-  await expect(page.locator("#mode-interact")).toHaveAttribute(
-    "aria-pressed",
-    String(active)
-  );
-  await expect(page.locator("#mode-edit")).toHaveAttribute(
+  await expect(page.locator("#view-code")).toHaveAttribute(
     "aria-pressed",
     String(!active)
   );
@@ -115,10 +112,11 @@ test.describe("操作モード", () => {
     // (`.view-lines`) は再描画の時点で空白が増えたり減ったりする (#369)。
     await expect.poll(() => readDraftFile(page)).toBe(INPUT_LOGGER);
 
-    await page.locator("#mode-interact").click();
+    await page.locator("#view-code").click();
 
     await expectInteract(page, true);
-    // エディタは薄く残り、クリックは下へ通す。
+    // コードは隠れ (薄く残さない — ADR 0099 決定 4)、クリックは下へ通す。
+    await expect(page.locator("#editor")).toHaveCSS("visibility", "hidden");
     await expect(page.locator("#editor")).toHaveCSS("pointer-events", "none");
 
     // フォーカスはスケッチへ渡っている (ランナーへの `focus` 指示)。指示は
@@ -179,7 +177,7 @@ test.describe("操作モード", () => {
     await openEditor(page);
     await runSketch(page, INPUT_LOGGER);
 
-    await page.locator("#mode-interact").click();
+    await page.locator("#view-code").click();
     await clickSketchUntilPressed(page);
 
     await page.keyboard.press("ControlOrMeta+Enter");
@@ -188,29 +186,26 @@ test.describe("操作モード", () => {
     await expectInteract(page, true);
   });
 
-  test("切り替えの「編集」で戻る。今いる側を押しても何も起きない", async ({
+  test("「コード」を押すたびに出し入れが入れ替わり、出すとそのまま書ける", async ({
     page,
   }) => {
     await openEditor(page);
     await expectInteract(page, false);
 
-    // 編集中に「編集」を押しても編集のまま (押すたびに反転しない)。
-    await page.locator("#mode-edit").click();
-    await expectInteract(page, false);
-
-    await page.locator("#mode-interact").click();
-    await expectInteract(page, true);
-    await page.locator("#mode-interact").click();
+    await page.locator("#view-code").click();
     await expectInteract(page, true);
 
-    await page.locator("#mode-edit").click();
+    await page.locator("#view-code").click();
     await expectInteract(page, false);
+    await expect(page.locator("#editor")).toHaveCSS("visibility", "visible");
     await expect(page.locator("#editor")).toHaveCSS("pointer-events", "auto");
+    await page.keyboard.type("// e2e-shown");
+    await expect(page.locator("#editor")).toContainText("e2e-shown");
   });
 
   test("ファイルタブを押すと編集に戻り、そのまま書ける", async ({ page }) => {
     await openEditor(page);
-    await page.locator("#mode-interact").click();
+    await page.locator("#view-code").click();
     await expectInteract(page, true);
 
     await fileTab(page, "sketch.js").click();
