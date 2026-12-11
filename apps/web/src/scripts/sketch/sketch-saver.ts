@@ -13,6 +13,9 @@
  *   打鍵ごとではなく実行ごとにするのは、リビジョンが「動かした形」の履歴になるため。
  *   送るのは**実行した中身** (#665)。間引きの待ちの間に打った分は、まだ動かしていない
  *   ので送らない (ライブの観覧者が、作者の画面で動いていないコードを受け取らないため)
+ *
+ * GitHub のレート制限で断られたら、明けるまで**どちらも送らない** (#705)。制限中に
+ * 送り続けると、その人だけでなく連携 (OAuth App) ごと締め出されうる。
  */
 
 import type { SketchFiles } from "@p5stage/shared";
@@ -22,10 +25,19 @@ import { sameSketchFiles } from "./same-files";
 import type { ListingHold } from "../../lib/sketches/fingerprint";
 import { isVisibility, type Visibility } from "../../lib/sketches/sketch";
 import { readApiFailure } from "../legal/terms-required";
+import { formatSavedAt } from "../ui/format-saved-at";
 import { readListingHold } from "./visibility-change";
 
 /** 実行が続いている間、保存を待たせる時間。 */
 const AUTO_SAVE_DELAY_MS = 1500;
+
+/** レート制限で断られ、待つ秒数を読めなかったときに待つ秒数 (#705)。 */
+const RATE_LIMIT_DEFAULT_SECONDS = 60;
+
+/** 続けて断られて待ちを延ばすときの上限の秒数 (#705)。 */
+const RATE_LIMIT_MAX_BACKOFF_SECONDS = 60 * 60;
+
+const MINUTE_MS = 60_000;
 
 export type SaveStatus =
   /** 一度も保存していない (Gist がまだ無い)。 */
@@ -180,6 +192,16 @@ export class SketchSaver {
    * 実行のたびに同意のダイアログが出直すことになる。下ろすのは `saveNow` だけ。
    */
   #termsBlocked = false;
+  /**
+   * GitHub のレート制限が明ける時刻 (#705)。制限されていなければ null。
+   *
+   * 制限は作品ではなく利用者のトークンに掛かるので、別の作品へ切り替えても下ろさない。
+   */
+  #limitedUntil: number | null = null;
+  /** 明けたら送り直すためのタイマー。間引きの予約 (`#timer`) とは別に持つ。 */
+  #limitTimer: ReturnType<typeof setTimeout> | null = null;
+  /** レート制限で続けて断られた回数。保存が通ったら 0 に戻す。 */
+  #limitStreak = 0;
 
   constructor(options: SketchSaverOptions) {
     this.#getFiles = options.getFiles;
@@ -405,7 +427,12 @@ export class SketchSaver {
     return this.#save("explicit", meta);
   }
 
-  /** 予約中の自動保存を捨てる。ページを離れるときなど。 */
+  /**
+   * 予約中の自動保存を捨てる。ページを離れるときなど。
+   *
+   * レート制限が明けるのを待つ送信 (#705) は捨てない。待ちは分の単位なので、その間に
+   * ページを一度隠しただけで、「自動で保存します」と言った保存が無くなってしまう。
+   */
   cancelScheduled(): void {
     this.#clearTimer();
   }
@@ -424,6 +451,13 @@ export class SketchSaver {
     source: "run" | "explicit",
     meta: SketchMeta | null
   ): Promise<void> {
+    if (this.#rateLimited()) {
+      // 押した時点の中身を、明けたときに送る分にする。自動保存の分はもう持っている。
+      if (source === "explicit") this.#holdForRateLimit(this.#getFiles());
+      else this.#holdForRateLimit(this.#pendingRun);
+      return;
+    }
+
     // 走っている保存があれば、その着地を待ってからもう一度送る。同時に 2 本
     // 走らせると、遅い方の古い内容が新しいリビジョンとして残りうる。実行の中身は
     // `#pendingRun` に残っているので、明示の保存だけ印を付ける。
@@ -497,12 +531,23 @@ export class SketchSaver {
         }
       );
 
-      // 通信の間に別の作品へ切り替わっていたら、この結果は今の状態ではない。
-      if (generation !== this.#generation) return;
+      // 通信の間に別の作品へ切り替わっていたら、この結果は今の状態ではない。ただし
+      // レート制限だけは利用者に掛かるので、切り替わっていても覚える (#705)。
+      if (generation !== this.#generation && response.status !== 429) return;
 
       if (!response.ok) {
         const failure = await describeFailure(response);
+        const limited = failure.code === "github_rate_limit";
+        if (limited) this.#startRateLimit(response.headers.get("Retry-After"));
         if (generation !== this.#generation) return;
+        if (limited) {
+          // 送れなかった中身を、明けたときに送る分として残す。通信の間に保存を押した・
+          // 実行したなら、新しいそちらを送る。
+          this.#holdForRateLimit(
+            this.#again ? this.#getFiles() : (this.#pendingRun ?? files)
+          );
+          return;
+        }
         if (failure.code === "gist_deleted") {
           // 送れなかった中身は手元 (と下書き) にしか無い。フラグを戻してから凍る。
           this.#dirty = true;
@@ -538,6 +583,7 @@ export class SketchSaver {
       if (typeof body.sketch === "object" && body.sketch !== null) {
         this.#onListingHold?.(readListingHold(body.sketch));
       }
+      this.#limitStreak = 0;
       this.#savedAt = Date.now();
       // 着地に渡すのは、送ると決めた時点で採った中身 (#334)。
       this.#savedFiles = files;
@@ -596,6 +642,79 @@ export class SketchSaver {
     this.#termsBlocked = true;
     this.#fail(message);
     this.#onTermsRequired?.(version);
+  }
+
+  /** GitHub のレート制限が明けるのを待っているか (#705)。 */
+  #rateLimited(): boolean {
+    if (this.#limitedUntil === null) return false;
+    if (Date.now() < this.#limitedUntil) return true;
+    // 端末が眠っている間に明けると、タイマーより先にここへ来ることがある。
+    this.#clearRateLimit();
+    return false;
+  }
+
+  /**
+   * レート制限で断られた。明けるまで送るのを止める (#705)。
+   *
+   * 待つのは GitHub の示す秒数 (`Retry-After`)。待ったのにまた断られたら、倍々に延ばす
+   * (1 時間まで。GitHub がそれより長く言えば、そちらに従う)。
+   */
+  #startRateLimit(retryAfter: string | null): void {
+    const parsed = Number(retryAfter);
+    const base =
+      Number.isFinite(parsed) && parsed > 0
+        ? parsed
+        : RATE_LIMIT_DEFAULT_SECONDS;
+    const backoff = Math.min(
+      base * 2 ** this.#limitStreak,
+      RATE_LIMIT_MAX_BACKOFF_SECONDS
+    );
+    this.#limitStreak += 1;
+
+    this.#clearRateLimit();
+    const waitMs = Math.max(base, backoff) * 1000;
+    this.#limitedUntil = Date.now() + waitMs;
+    this.#limitTimer = setTimeout(() => this.#resumeAfterRateLimit(), waitMs);
+  }
+
+  #clearRateLimit(): void {
+    this.#limitedUntil = null;
+    if (this.#limitTimer === null) return;
+    clearTimeout(this.#limitTimer);
+    this.#limitTimer = null;
+  }
+
+  /**
+   * 制限が明けるまで送らずに持っておき、いつ保存するかを理由として出す (#705)。
+   *
+   * 持つのは Gist ができている作品の中身だけ。最初の 1 回は必ず本人の操作で作る
+   * (ADR 0010 決定 5) ので、明けてからもう一度押してもらう。
+   */
+  #holdForRateLimit(files: SketchFiles | null): void {
+    const saved = this.#gist !== null;
+    this.#pendingRun = saved ? files : null;
+    // 出すのは分まで。秒を切り捨てると、言った時刻に押しても断られる。
+    const until =
+      Math.ceil((this.#limitedUntil ?? Date.now()) / MINUTE_MS) * MINUTE_MS;
+    this.#fail(
+      `GitHub の利用制限に達しました。${formatSavedAt(until)} を過ぎたら` +
+        (saved ? "自動で保存します" : "、もう一度保存してください")
+    );
+  }
+
+  /** 制限が明けた。待つ間に持っていた中身があれば 1 回だけ送る (#705)。 */
+  #resumeAfterRateLimit(): void {
+    this.#clearRateLimit();
+    if (this.#pendingRun !== null) {
+      // 間引きの待ちの途中でも、送る中身は同じ。残すと続けて 2 回送る。
+      this.#clearTimer();
+      void this.#save("run", null);
+      return;
+    }
+    // 送るものが無い (保存済みの中身へ戻した・まだ Gist が無い)。待ちの理由だけ下ろす。
+    if (this.#status === "error") {
+      this.#emit(this.#gist === null ? "unsaved" : "dirty");
+    }
   }
 
   #fail(message: string): void {

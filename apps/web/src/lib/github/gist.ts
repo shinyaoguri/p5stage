@@ -31,11 +31,23 @@ export type GistErrorKind =
 
 export class GistError extends Error {
   readonly kind: GistErrorKind;
+  /**
+   * 次に送ってよくなるまでの秒数 (`rate_limit` のときだけ。ほかは null)。
+   *
+   * 制限中に送り続けると連携 (OAuth App) ごと締め出されうるので、呼び出し側は
+   * この間 GitHub へ送らない (#705)。
+   */
+  readonly retryAfterSeconds: number | null;
 
-  constructor(kind: GistErrorKind, message: string) {
+  constructor(
+    kind: GistErrorKind,
+    message: string,
+    retryAfterSeconds: number | null = null
+  ) {
     super(message);
     this.name = "GistError";
     this.kind = kind;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -148,21 +160,71 @@ function headers(auth: GistAuth): HeadersInit {
   };
 }
 
+/** 待つ時間の手がかりが応答に無いときの秒数。GitHub は「1 分以上」と書いている。 */
+const DEFAULT_RETRY_AFTER_SECONDS = 60;
+
 /**
- * GitHub からの返事を種類に分ける。
+ * 二次レート制限の応答の文言。「You have exceeded a secondary rate limit」で始まる。
  *
- * レート制限は 403 でも来る (二次レート制限)。ステータスだけでは認可の失敗と
- * 区別が付かないので、残数のヘッダを見て分ける。
+ * 文言で見分けるのは最後の手がかり。ヘッダに何も出ないことがあり、ステータスは
+ * 権限が無いときと同じ 403 なので、ほかに分ける材料が無い。
  */
+const RATE_LIMIT_MESSAGE = /rate limit/i;
+
+/**
+ * 制限が明けるまでの秒数を、GitHub が示す順に読む (#705)。`retry-after` →
+ * 残数 0 なら枠が戻る時刻 (`x-ratelimit-reset`) → どちらも無ければ 1 分。
+ *
+ * https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api
+ */
+function retryAfterSeconds(headers: Headers, now: number): number {
+  const retryAfter = Number(headers.get("retry-after"));
+  if (Number.isFinite(retryAfter) && retryAfter > 0) {
+    return Math.ceil(retryAfter);
+  }
+  if (headers.get("x-ratelimit-remaining") === "0") {
+    const seconds = Math.ceil(
+      Number(headers.get("x-ratelimit-reset")) - now / 1000
+    );
+    if (Number.isFinite(seconds) && seconds > 0) return seconds;
+  }
+  return DEFAULT_RETRY_AFTER_SECONDS;
+}
+
+/**
+ * レート制限の応答か。
+ *
+ * 制限は 403 でも来る。通常の上限なら残数が 0 だが、**二次レート制限では残数が
+ * 残っていることが多い**ので、`retry-after` と本文の文言も見る (#705)。
+ */
+function isRateLimited(
+  response: Response,
+  message: string | undefined
+): boolean {
+  if (response.status === 429) return true;
+  if (response.status !== 403) return false;
+  return (
+    response.headers.get("x-ratelimit-remaining") === "0" ||
+    response.headers.has("retry-after") ||
+    (message !== undefined && RATE_LIMIT_MESSAGE.test(message))
+  );
+}
+
+/** GitHub からの返事を種類に分ける。 */
 async function toGistError(response: Response): Promise<GistError> {
-  const remaining = response.headers.get("x-ratelimit-remaining");
-  if (
-    response.status === 429 ||
-    (response.status === 403 && remaining === "0")
-  ) {
+  const message = await response
+    .json()
+    .then((body) => {
+      const value = (body as { message?: unknown } | null)?.message;
+      return typeof value === "string" ? value : undefined;
+    })
+    .catch(() => undefined);
+
+  if (isRateLimited(response, message)) {
     return new GistError(
       "rate_limit",
-      "GitHub の利用制限に達しました。時間をおいてお試しください"
+      "GitHub の利用制限に達しました。時間をおいてお試しください",
+      retryAfterSeconds(response.headers, Date.now())
     );
   }
   if (response.status === 401) {
@@ -174,12 +236,6 @@ async function toGistError(response: Response): Promise<GistError> {
   if (response.status === 404) {
     return new GistError("not_found", "Gist が見つかりません");
   }
-
-  const message = await response
-    .json()
-    .then((body) => (body as { message?: string }).message)
-    .catch(() => undefined);
-
   if (response.status === 422) {
     return new GistError(
       "rejected",

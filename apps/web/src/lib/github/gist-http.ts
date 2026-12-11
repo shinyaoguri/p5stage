@@ -29,8 +29,14 @@ export function fromGistError(
   switch (error.kind) {
     case "auth":
       return jsonError(401, "github_auth", error.message);
-    case "rate_limit":
-      return jsonError(429, "github_rate_limit", error.message);
+    case "rate_limit": {
+      // クライアントはこの秒数が過ぎるまで送らない (#705、`sketch-saver.ts`)。
+      const response = jsonError(429, "github_rate_limit", error.message);
+      if (error.retryAfterSeconds !== null) {
+        response.headers.set("Retry-After", String(error.retryAfterSeconds));
+      }
+      return response;
+    }
     case "rejected":
       return jsonError(422, "github_rejected", error.message);
     case "not_found":
