@@ -28,6 +28,11 @@ export const CSP_HEADER = "content-security-policy";
 export interface CspRuntimeSources {
   /** 実行 iframe のオリジン。設定が壊れていれば null (iframe を許さない)。 */
   previewOrigin: string | null;
+  /**
+   * 作品ごとの実行オリジンをまとめた CSP の値 (例 `https://*.p5stage.org` — #628)。
+   * 作品ごとに分けていない・設定が壊れていれば null。
+   */
+  sketchOriginSource?: string | null;
   /** アセット配信のオリジン。未設定なら null。 */
   assetsOrigin: string | null;
   /** 応答ごとの nonce (base64)。 */
@@ -70,11 +75,17 @@ function append(directives: Directives, name: string, sources: string[]) {
 /** Astro が出した CSP に、実行時の部分を足したものを返す。 */
 export function finalizeCsp(
   header: string,
-  { previewOrigin, assetsOrigin, nonce }: CspRuntimeSources
+  {
+    previewOrigin,
+    sketchOriginSource = null,
+    assetsOrigin,
+    nonce,
+  }: CspRuntimeSources
 ): string {
   const directives = parse(header);
 
   const frames: string[] = [...EMBED_FRAME_SOURCES];
+  if (sketchOriginSource !== null) frames.unshift(sketchOriginSource);
   if (previewOrigin !== null) frames.unshift(previewOrigin);
   append(directives, "frame-src", frames);
 

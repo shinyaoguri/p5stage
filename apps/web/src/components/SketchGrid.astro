@@ -28,6 +28,7 @@ import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
 import { configuredAssetsOrigin } from "../lib/assets/delivery-origin";
+import { runOriginFor, sketchOriginTemplate } from "../lib/preview/run-origin";
 import { SKETCH_GRID_SIZE_PRE_PAINT_SCRIPT } from "../lib/csp/pre-paint";
 import type { SketchCard } from "../lib/sketches/card";
 import {
@@ -98,12 +99,31 @@ const extras = Astro.slots.has("default")
  */
 let previewOrigin: string | null = null;
 let assetsOrigin: string | null = null;
+/**
+ * カードごとの実行オリジン (作品 ID → オリジン — #628 / ADR 0103)。作品ごとに固定の
+ * オリジンで動かし、乗せたカードの作品が他の作品のデータに触れないようにする。
+ * テンプレートが空なら空のままで、カードは一覧の `previewOrigin` で動く。
+ */
+const playOrigins = new Map<string, string>();
 try {
   const origins = resolveOrigins({
     web: Astro.url.origin,
     preview: env.PUBLIC_PREVIEW_ORIGIN,
     assets: configuredAssetsOrigin() || null,
   });
+  const template = sketchOriginTemplate(origins);
+  if (template !== null) {
+    const ids = [
+      ...new Set(cards.flatMap((card) => card.playback?.sketchId ?? [])),
+    ];
+    const resolved = await Promise.all(
+      ids.map(async (id): Promise<[string, string]> => [
+        id,
+        await runOriginFor(origins, template, id),
+      ])
+    );
+    for (const [id, origin] of resolved) playOrigins.set(id, origin);
+  }
   previewOrigin = origins.preview;
   assetsOrigin = origins.assets;
 } catch (error) {
@@ -174,6 +194,11 @@ const sizable = !loose && !shelf && !rail;
               class="card"
               href={card.href ?? undefined}
               data-play-sketch={card.playback?.sketchId}
+              data-play-origin={
+                card.playback === null
+                  ? undefined
+                  : playOrigins.get(card.playback.sketchId)
+              }
               data-play-revision={card.playback?.revision}
               data-play-layout={card.playback?.layout ?? undefined}
             >

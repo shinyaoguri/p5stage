@@ -22,6 +22,10 @@ import SketchAboutDrawer from "../../components/SketchAboutDrawer.astro";
 import SketchGrid from "../../components/SketchGrid.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { configuredAssetsOrigin } from "../../lib/assets/delivery-origin";
+import {
+  runOriginFor,
+  sketchOriginTemplate,
+} from "../../lib/preview/run-origin";
 import { readPrivacyVersion, readTermsVersion } from "../../lib/legal/config";
 import { SOURCE_CODE_URL } from "../../lib/site/source";
 import { STATUS_PAGE_URL } from "../../lib/site/status";
@@ -173,6 +177,7 @@ const about: SketchAbout = {
 };
 
 // 実行環境のオリジン (要件 5.1 / ADR 0007) とアセットの配信オリジン (ADR 0014)。
+// 実行環境は作品ごとに固定のオリジン (#628 / ADR 0103。テンプレートが空なら共有)。
 let previewOrigin: string | null = null;
 let assetsOrigin: string | null = null;
 let originError: string | null = null;
@@ -182,7 +187,11 @@ try {
     preview: env.PUBLIC_PREVIEW_ORIGIN,
     assets: configuredAssetsOrigin(),
   });
-  previewOrigin = origins.preview;
+  previewOrigin = await runOriginFor(
+    origins,
+    sketchOriginTemplate(origins),
+    sketch.id
+  );
   assetsOrigin = origins.assets;
 } catch (error) {
   if (!(error instanceof OriginConfigError)) throw error;
