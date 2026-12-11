@@ -8,7 +8,12 @@
  * - **1 トークンでも書けば、違う中身と数える。** ファイルを足す・消す・改名するのも変更
  */
 
-import { DEFAULT_SKETCH_FILES, ENTRY_FILE, P5_VERSION } from "@p5stage/shared";
+import {
+  DEFAULT_SKETCH_FILES,
+  ENTRY_FILE,
+  P5_VERSION,
+  PAST_DEFAULT_SKETCH_FILES,
+} from "@p5stage/shared";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -69,6 +74,26 @@ describe("雛形のまま", () => {
     expect((await contentVerdict(withFile("sketch.js", js))).template).toBe(
       false
     );
+  });
+
+  it.each(PAST_DEFAULT_SKETCH_FILES.map((files, i) => [i, files] as const))(
+    "過去の既定テンプレート (%i) のままの作品も雛形",
+    async (_, files) => {
+      expect(await contentFingerprint(files)).not.toBe(
+        await contentFingerprint(DEFAULT_SKETCH_FILES)
+      );
+      expect((await contentVerdict(files)).template).toBe(true);
+    }
+  );
+
+  it("今と過去のテンプレートを混ぜた作品は雛形ではない", async () => {
+    const past = PAST_DEFAULT_SKETCH_FILES[0];
+    expect(past).toBeDefined();
+    const mixed = {
+      ...past,
+      "sketch.js": DEFAULT_JS.replace("background(20)", "background(21)"),
+    };
+    expect((await contentVerdict(mixed)).template).toBe(false);
   });
 
   it("ファイルを足した作品は雛形ではない", async () => {

@@ -40,7 +40,34 @@ const DEFAULT_HTML = `<!doctype html>
 </html>
 `;
 
+/**
+ * 既定の `style.css`。キャンバスを実行面の中央に置く (#642)。
+ *
+ * 配置は作品の持ち物にしておく (runner から注入しない)。Gist やローカルで開いても
+ * 同じ見た目になり、作者が消せば左上に戻せる。`createCanvas(windowWidth, windowHeight)`
+ * では面いっぱいのキャンバスがそのまま収まる (`display: block` で行の下の隙間を消す)。
+ */
 const DEFAULT_CSS = `html,
+body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* キャンバスを画面の中央に置く。左上に置くならこの body の指定を消す */
+body {
+  display: grid;
+  place-items: center;
+  height: 100vh;
+}
+
+canvas {
+  display: block;
+}
+`;
+
+/** #642 より前の既定の `style.css`。余白を消すだけで、キャンバスは左上に出た。 */
+const LEFT_TOP_CSS = `html,
 body {
   margin: 0;
   padding: 0;
@@ -70,3 +97,12 @@ export const DEFAULT_SKETCH_FILES: SketchFiles = {
   "style.css": DEFAULT_CSS,
   "sketch.js": DEFAULT_JS,
 };
+
+/**
+ * これまでの既定ファイル (古い順)。テンプレートを変えても、古いテンプレートのまま
+ * 保存した作品を「雛形のまま」と見分けるために残す (ADR 0084)。
+ * p5.js の版の違いは指紋の側で畳むので、版を上げただけの改訂はここに足さない。
+ */
+export const PAST_DEFAULT_SKETCH_FILES: readonly SketchFiles[] = [
+  { ...DEFAULT_SKETCH_FILES, "style.css": LEFT_TOP_CSS },
+];
