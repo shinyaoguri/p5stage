@@ -17,8 +17,10 @@ import { describe, expect, it } from "vitest";
 import {
   AUTHOR_CHANNEL_URL,
   PRESENCE_PING_SECONDS,
+  EDIT_SEAL_IDLE_MINUTES,
   canAttend,
   canBroadcast,
+  editSealIdleMs,
   isAuthorChannelRequest,
   isAuthorStale,
   lastSeenAt,
@@ -74,6 +76,21 @@ describe("作者の宛先", () => {
   it("読めない URL は作者にしない", () => {
     expect(isAuthorChannelRequest("not a url")).toBe(false);
   });
+});
+
+describe("編集の回を区切る時間 (#679 / ADR 0108)", () => {
+  it("既定は 30 分。E2E の上書き (秒) を通す", () => {
+    expect(EDIT_SEAL_IDLE_MINUTES).toBe(30);
+    expect(editSealIdleMs(undefined)).toBe(30 * 60 * 1000);
+    expect(editSealIdleMs("5")).toBe(5_000);
+  });
+
+  it.each([["0"], ["-1"], [""], ["abc"], ["Infinity"]])(
+    "書き損じ (%j) は既定へ倒す (0 を通すと保存のたびに区切る)",
+    (value) => {
+      expect(editSealIdleMs(value)).toBe(30 * 60 * 1000);
+    }
+  );
 });
 
 describe("在席まわりの時間", () => {

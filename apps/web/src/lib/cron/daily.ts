@@ -18,6 +18,7 @@ export interface DailyJobs {
   readonly recordDailyStats: () => Promise<unknown>;
   readonly foldViews: () => Promise<unknown>;
   readonly sweepLiveLeftovers: () => Promise<unknown>;
+  readonly sealIdleEdits: () => Promise<unknown>;
   readonly sweepDeletedSketches: () => Promise<unknown>;
   readonly runAssetGc: () => Promise<{ readonly backfillDone: boolean }>;
   readonly runRevisionBackfill: () => Promise<{ readonly done: boolean }>;
@@ -60,6 +61,10 @@ export async function runDailyJobs(
   await run("daily-stats", jobs.recordDailyStats);
   await run("view-fold", jobs.foldViews);
   await run("live-leftovers", jobs.sweepLiveLeftovers);
+  // 区切り損ねた編集の回 (#679)。ライブの後始末 (DO の突き合わせ — 作者がいなければ
+  // そこで区切る) の後に、DO が区切れなかった分だけを区切る。サムネイルの回収より前に
+  // 置く — 区切りが顔のサムネイルを進めた後で、残す版を数える。
+  await run("edit-seal", jobs.sealIdleEdits);
   await run("deleted-sketches", jobs.sweepDeletedSketches);
   const assets = await run("asset-gc", jobs.runAssetGc);
   if (assets?.backfillDone === true) {

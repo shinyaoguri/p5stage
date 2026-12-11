@@ -73,7 +73,6 @@ import {
   getSketchWithOwner,
   listTagsForSketch,
   markGistDeleted,
-  touchSketch,
 } from "../../../../lib/sketches/store";
 
 export const prerender = false;
@@ -353,7 +352,9 @@ async function updateAttached(
     description: gistDescription(sketch.title),
   });
 
-  await touchSketch(env.DB, sketch.id, sketch.ownerId, Date.now());
+  // 一覧の並び (`updated_at`) は動かさない。編集の回の途中の保存は作者以外に見せないので、
+  // 並びだけが動くと中身の変わっていない顔が上がってくる。並びは区切りで進める (#679 —
+  // `sealEdit`)。
   return { revision };
 }
 
@@ -414,7 +415,9 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
         created.revision.revision,
         read.files,
         // ETag は保存の応答には無い形で来る。次の再検証で埋まる。
-        null
+        null,
+        // エディタの保存は編集の回の途中。区切りが付くまで作者以外に見せない (#679)。
+        false
       );
       return noStore({
         sketch: {
@@ -447,7 +450,8 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
       sketch.gistId,
       revision.revision,
       read.files,
-      null
+      null,
+      false
     );
     // 一覧に載せない理由は版と一緒に書き直されている (#551)。保存の前に読んだ行の値は古い。
     return noStore({

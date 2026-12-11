@@ -26,13 +26,13 @@ const REVISION = "c".repeat(40);
 const SKETCH_ID = "Sk3tch_Id-012345";
 
 function sketch(overrides: Partial<Sketch> = {}): Sketch {
-  return {
+  const base = {
     id: SKETCH_ID,
     ownerId: OWNER_ID,
     gistId: GIST_ID,
     title: "作品",
     description: "",
-    visibility: "public",
+    visibility: "public" as const,
     createdAt: 0,
     updatedAt: 0,
     currentRevision: REVISION,
@@ -54,6 +54,15 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     listingHold: null,
     moderationHold: null,
     ...overrides,
+  };
+  // 作品の顔 (#679) は既定で作者の最新と同じ (区切り済み)。テストが顔の列を渡せばそれが勝つ。
+  return {
+    publishedRevision: base.currentRevision,
+    sealedThrough: null,
+    publishedThumbnailRevision: base.thumbnailRevision,
+    publishedThumbnailLayout: base.thumbnailLayout,
+    publishedMotionThumbnail: base.motionThumbnail,
+    ...base,
   };
 }
 

@@ -34,6 +34,7 @@ interface SeedRow {
   readonly id: string;
   readonly gist_id: string | null;
   readonly current_revision: string | null;
+  readonly published_revision: string | null;
   readonly revision_checked_at: number | null;
   readonly gist_deleted_at: number | null;
 }
@@ -48,7 +49,8 @@ function seededSketches(): SeedRow[] {
   db.exec(readFileSync(SEED, "utf8"));
   return db
     .prepare(
-      `SELECT id, gist_id, current_revision, revision_checked_at, gist_deleted_at
+      `SELECT id, gist_id, current_revision, published_revision,
+              revision_checked_at, gist_deleted_at
          FROM sketches ORDER BY id`
     )
     .all() as unknown as SeedRow[];
@@ -60,6 +62,7 @@ function toSketch(row: SeedRow): Sketch {
     id: row.id,
     gistId: row.gist_id,
     currentRevision: row.current_revision,
+    publishedRevision: row.published_revision,
     revisionCheckedAt: row.revision_checked_at,
     gistDeletedAt: row.gist_deleted_at,
   } as Sketch;
@@ -73,6 +76,16 @@ describe("E2E の種", () => {
   const served = rows.filter(
     (row) => planDelivery(toSketch(row), Date.now()).kind === "serve"
   );
+
+  it("保存済みの種はすべて区切り済み (作品の顔が作者の最新と同じ — #679)", () => {
+    // 区切っていない種があると、作者以外には未保存に見えて一覧からも外れる。
+    const unsealed = rows.filter(
+      (row) =>
+        row.current_revision !== null &&
+        row.published_revision !== row.current_revision
+    );
+    expect(unsealed.map((row) => row.id)).toEqual([]);
+  });
 
   it("配信の道に乗る種がある (空の集合で通っていない)", () => {
     expect(served.map((row) => row.id)).toContain("E2EPublicSketch0");

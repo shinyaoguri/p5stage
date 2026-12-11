@@ -57,6 +57,7 @@ import {
   openEditor,
   saveNewSketch,
   typeIntoEditor,
+  waitForSeal,
 } from "./helpers";
 
 /** 2x1 の PNG。左が赤 (255,0,0)・右が青 (0,0,255)。 */
@@ -443,7 +444,7 @@ async function roundTrip(
     "public"
   );
 
-  await viewAsGuest(browser, sketchId, (guest) =>
+  await viewAsGuest(browser, page, sketchId, (guest) =>
     options.check(guest, "作品ページ")
   );
 }
@@ -459,12 +460,15 @@ async function runSketch(page: Page, code: string): Promise<void> {
   await page.keyboard.press("ControlOrMeta+Enter");
 }
 
-/** 別のブラウザコンテキスト (cookie を持たない = 通りすがりの閲覧者)。 */
+/** 別のブラウザコンテキスト (cookie を持たない = 通りすがりの閲覧者)。`author` は保存したエディタ。 */
 async function viewAsGuest(
   browser: Browser,
+  author: Page,
   sketchId: string,
   read: (page: Page) => Promise<void>
 ): Promise<void> {
+  // 作者以外に見えるのは、エディタの保存に編集の回の区切りが付いた後 (#679)。
+  await waitForSeal(author, sketchId);
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
@@ -505,7 +509,7 @@ test.describe("p5 がアセットを読む", () => {
       "public"
     );
 
-    await viewAsGuest(browser, sketchId, async (guest) => {
+    await viewAsGuest(browser, page, sketchId, async (guest) => {
       await expect
         .poll(() => readPixels(guest, IMAGE_POINTS), {
           message: "作品ページで画像が描かれていません",
@@ -541,7 +545,7 @@ test.describe("p5 がアセットを読む", () => {
       "public"
     );
 
-    await viewAsGuest(browser, sketchId, async (guest) => {
+    await viewAsGuest(browser, page, sketchId, async (guest) => {
       await expect
         .poll(() => readPixels(guest, MODEL_POINTS), {
           message: "作品ページで 3D モデルが描かれていません",

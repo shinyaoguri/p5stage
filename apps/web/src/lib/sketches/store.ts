@@ -59,6 +59,11 @@ interface SketchRow {
   readonly thumbnail_revision: string | null;
   readonly thumbnail_layout: string | null;
   readonly motion_thumbnail: string | null;
+  readonly published_revision: string | null;
+  readonly sealed_through: number | null;
+  readonly published_thumbnail_revision: string | null;
+  readonly published_thumbnail_layout: string | null;
+  readonly published_motion_thumbnail: string | null;
   readonly gist_public: number | null;
   readonly like_count: number;
   readonly live_since: number | null;
@@ -93,6 +98,11 @@ const COLUMN_NAMES = [
   "thumbnail_revision",
   "thumbnail_layout",
   "motion_thumbnail",
+  "published_revision",
+  "sealed_through",
+  "published_thumbnail_revision",
+  "published_thumbnail_layout",
+  "published_motion_thumbnail",
   "gist_public",
   "like_count",
   "live_since",
@@ -133,6 +143,13 @@ function toSketch(row: SketchRow): Sketch {
     thumbnailLayout: parseThumbnailLayout(row.thumbnail_layout),
     // 読めない値は「撮れていない」と同じに扱う (カードは静止画を出す)。
     motionThumbnail: parseMotionRef(row.motion_thumbnail),
+    publishedRevision: row.published_revision,
+    sealedThrough: row.sealed_through,
+    publishedThumbnailRevision: row.published_thumbnail_revision,
+    publishedThumbnailLayout: parseThumbnailLayout(
+      row.published_thumbnail_layout
+    ),
+    publishedMotionThumbnail: parseMotionRef(row.published_motion_thumbnail),
     gistPublic: row.gist_public === null ? null : row.gist_public === 1,
     likeCount: row.like_count,
     liveSince: row.live_since,
@@ -209,6 +226,11 @@ export async function createSketch(
     thumbnailRevision: null,
     thumbnailLayout: null,
     motionThumbnail: null,
+    publishedRevision: null,
+    sealedThrough: null,
+    publishedThumbnailRevision: null,
+    publishedThumbnailLayout: null,
+    publishedMotionThumbnail: null,
     gistPublic: null,
     likeCount: 0,
     liveSince: null,
@@ -296,6 +318,11 @@ export async function createSketchFromGist(
     thumbnailRevision: null,
     thumbnailLayout: null,
     motionThumbnail: null,
+    publishedRevision: null,
+    sealedThrough: null,
+    publishedThumbnailRevision: null,
+    publishedThumbnailLayout: null,
+    publishedMotionThumbnail: null,
     gistPublic,
     likeCount: 0,
     liveSince: null,
@@ -993,6 +1020,11 @@ export async function backfillListingHold(
  *
  * `updated_at` は動かさない。一覧の並びは「最後に手を入れた順」であってほしく、
  * 保存に付いてくる撮影で順番が動くと、中身が変わっていない作品が上がってくる。
+ *
+ * その版が既に作品の顔 (`published_revision` — #679 / ADR 0108) なら、顔の 1 枚も
+ * 同じ文で進める。区切りの後にサムネイルが着地した (撮影が区切りに追いつかなかった)
+ * 場合で、進めないと顔の 1 枚が前の版のまま残る。顔でなければ顔の 1 枚は動かさない —
+ * 編集の回の途中の版のサムネイルを作者以外に見せない (区切りが写す)。
  */
 export async function setThumbnailRevision(
   db: D1Database,
@@ -1005,16 +1037,19 @@ export async function setThumbnailRevision(
   // いなければ NULL で上書きする — 前の版の見え方を新しいサムネイルに当てない。
   const result = await db
     .prepare(
-      `UPDATE sketches SET thumbnail_revision = ?, thumbnail_layout = ?
-        WHERE id = ? AND owner_id = ? AND current_revision = ?
+      `UPDATE sketches SET thumbnail_revision = ?1, thumbnail_layout = ?2,
+              published_thumbnail_revision = CASE WHEN published_revision = ?1
+                THEN ?1 ELSE published_thumbnail_revision END,
+              published_thumbnail_layout = CASE WHEN published_revision = ?1
+                THEN ?2 ELSE published_thumbnail_layout END
+        WHERE id = ?3 AND owner_id = ?4 AND current_revision = ?1
           AND gist_deleted_at IS NULL`
     )
     .bind(
       revision,
       layout === null ? null : formatThumbnailLayout(layout),
       id,
-      ownerId,
-      revision
+      ownerId
     )
     .run();
 
@@ -1029,7 +1064,8 @@ export async function setThumbnailRevision(
  * 受け取りのエンドポイントが確かめた後に限定公開へ変えられていたら、一覧に出ない
  * 作品のために動画を指さない。
  *
- * 書けなければ false。`updated_at` は動かさない (静止画と同じ理由)。
+ * 書けなければ false。`updated_at` は動かさない (静止画と同じ理由)。顔の 1 枚 (#679) も
+ * 静止画と同じく、その版が既に顔のときだけ一緒に進める。
  */
 export async function setMotionThumbnail(
   db: D1Database,
@@ -1039,8 +1075,10 @@ export async function setMotionThumbnail(
 ): Promise<boolean> {
   const result = await db
     .prepare(
-      `UPDATE sketches SET motion_thumbnail = ?
-        WHERE id = ? AND owner_id = ? AND current_revision = ?
+      `UPDATE sketches SET motion_thumbnail = ?1,
+              published_motion_thumbnail = CASE WHEN published_revision = ?4
+                THEN ?1 ELSE published_motion_thumbnail END
+        WHERE id = ?2 AND owner_id = ?3 AND current_revision = ?4
           AND gist_deleted_at IS NULL AND visibility = 'public'`
     )
     .bind(formatMotionRef(ref), id, ownerId, ref.revision)
@@ -1516,6 +1554,10 @@ export async function deleteSketch(
                 thumbnail_revision = NULL, thumbnail_layout = NULL,
                 motion_thumbnail = NULL,
                 current_revision = NULL, live_since = NULL,
+                published_revision = NULL, sealed_through = NULL,
+                published_thumbnail_revision = NULL,
+                published_thumbnail_layout = NULL,
+                published_motion_thumbnail = NULL,
                 updated_at = ?
           WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`
       )

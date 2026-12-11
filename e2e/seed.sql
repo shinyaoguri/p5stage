@@ -500,3 +500,21 @@ SELECT 'E2ERosterClass01', 4400000 + n, 'member', 1000 + n,
             ELSE '2026' || printf('%03d', n) || ' 学生 ' || n
        END
 FROM students;
+
+-- 種の作品はすべて区切り済み (作品の顔がある — #679 / ADR 0108)。migration 0046 が既存の
+-- 作品に当てる埋め戻しと同じ式。種はマイグレーションの後に入るので、ここで当て直す。
+-- 種の後に E2E がエディタで保存した版は、台帳の時刻がこの境より新しいので区切りまで伏せる。
+--
+-- 台帳を持たない種 (リビジョン台帳の埋め直しを試す作品など) だけは境を遠い先に置く。
+-- 埋め直しは R2 のコピーが上がった時刻で台帳へ載せ、種のコピーはこの SQL の後に上がる —
+-- 今の時刻を境にすると、埋め直した昔の版が「区切りの後の版」として伏せられてしまう。
+UPDATE sketches
+   SET published_revision = current_revision,
+       sealed_through = COALESCE(
+         (SELECT MAX(r.created_at) FROM gist_revisions r
+           WHERE r.gist_id = sketches.gist_id),
+         253402300799000),
+       published_thumbnail_revision = thumbnail_revision,
+       published_thumbnail_layout = thumbnail_layout,
+       published_motion_thumbnail = motion_thumbnail
+ WHERE current_revision IS NOT NULL AND published_revision IS NULL;

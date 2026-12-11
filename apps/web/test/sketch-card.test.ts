@@ -15,13 +15,13 @@ const REVISION = "c0ffee1234567890abcdef1234567890abcdef12";
 const ORIGIN = "https://assets.example";
 
 function sketch(overrides: Partial<SketchWithOwner> = {}): SketchWithOwner {
-  return {
+  const base = {
     id: "AbCdEfGhIjKlMnOp",
     ownerId: 1,
     gistId: "abc123abc123abc123abc123abc123ab",
     title: "波紋",
     description: "",
-    visibility: "public",
+    visibility: "public" as const,
     createdAt: NOW,
     updatedAt: NOW,
     currentRevision: REVISION,
@@ -46,6 +46,15 @@ function sketch(overrides: Partial<SketchWithOwner> = {}): SketchWithOwner {
     ownerAvatarUrl: null,
     ...overrides,
   };
+  // 作品の顔 (#679) は既定で作者の最新と同じ (区切り済み)。テストが顔の列を渡せばそれが勝つ。
+  return {
+    publishedRevision: base.currentRevision,
+    sealedThrough: null,
+    publishedThumbnailRevision: base.thumbnailRevision,
+    publishedThumbnailLayout: base.thumbnailLayout,
+    publishedMotionThumbnail: base.motionThumbnail,
+    ...base,
+  };
 }
 
 describe("toSketchCards", () => {
@@ -63,6 +72,27 @@ describe("toSketchCards", () => {
     expect(card?.thumbnailUrl).toBe(
       `${ORIGIN}/t/AbCdEfGhIjKlMnOp/${REVISION}.png`
     );
+  });
+
+  it("編集の回の途中なら、作者の最新ではなく作品の顔のサムネイルと版を出す (#679)", () => {
+    const FACE = "f".repeat(40);
+    const [card] = toSketchCards(
+      [
+        sketch({
+          currentRevision: REVISION,
+          thumbnailRevision: REVISION,
+          motionThumbnail: null,
+          publishedRevision: FACE,
+          publishedThumbnailRevision: FACE,
+          publishedMotionThumbnail: null,
+        }),
+      ],
+      ORIGIN
+    );
+
+    expect(card?.thumbnailUrl).toBe(`${ORIGIN}/t/AbCdEfGhIjKlMnOp/${FACE}.png`);
+    expect(card?.playback?.revision).toBe(FACE);
+    expect(JSON.stringify(card)).not.toContain(REVISION);
   });
 
   it("撮れていない作品はサムネイルを諦める", () => {

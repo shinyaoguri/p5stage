@@ -220,10 +220,25 @@ describe("planSketchThumbnailGc (動くサムネイル — ADR 0042)", () => {
     key: `thumbs/${sketchId}/${revision}.${ext}`,
     uploadedAt: NOW - daysAgo * DAY_MS,
   });
+  /** 今の 1 枚。顔の 1 枚 (#679) は既定で今と同じ (区切り済み)。 */
+  const current = (
+    thumbnailRevision: string | null,
+    motionRevision: string | null,
+    published: {
+      thumbnail?: string | null;
+      motion?: string | null;
+    } = {}
+  ) => ({
+    sketchId,
+    thumbnailRevision,
+    motionRevision,
+    publishedThumbnailRevision: published.thumbnail ?? thumbnailRevision,
+    publishedMotionRevision: published.motion ?? motionRevision,
+  });
 
   it("静止画と動画をそれぞれの今の 1 枚で判定する", () => {
     const plan = planSketchThumbnailGc(
-      { sketchId, thumbnailRevision: C, motionRevision: B },
+      current(C, B),
       [
         still(A, 90),
         still(B, 80),
@@ -246,7 +261,7 @@ describe("planSketchThumbnailGc (動くサムネイル — ADR 0042)", () => {
   it("動画が上がっても、今の静止画より新しい静止画は消さない (種別を混ぜない)", () => {
     // 静止画の今の 1 枚は B。B の後に上がった静止画は無いが、動画は後から上がっている。
     const plan = planSketchThumbnailGc(
-      { sketchId, thumbnailRevision: B, motionRevision: C },
+      current(B, C),
       [still(A, 90), still(B, 80), still(C, 70), motion(C, 60)],
       CUTOFF
     );
@@ -256,16 +271,35 @@ describe("planSketchThumbnailGc (動くサムネイル — ADR 0042)", () => {
 
   it("今の動画が無ければ動画は消さない", () => {
     const plan = planSketchThumbnailGc(
-      { sketchId, thumbnailRevision: B, motionRevision: null },
+      current(B, null),
       [motion(A, 90), motion(B, 80)],
       CUTOFF
     );
     expect(plan.keys).toEqual([]);
   });
 
+  it("編集の回の途中なら、作品の顔の 1 枚 (今より古い) を猶予を過ぎても残す (#679)", () => {
+    // 今の 1 枚は C だが、作者以外に見せているのは区切った時点の A。B は顔でも今でもない。
+    const plan = planSketchThumbnailGc(
+      current(C, C, { thumbnail: A, motion: A }),
+      [
+        still(A, 90),
+        still(B, 80),
+        still(C, 70),
+        motion(A, 90),
+        motion(B, 80),
+        motion(C, 70),
+      ],
+      CUTOFF
+    );
+    expect([...plan.keys].sort()).toEqual(
+      [thumbnailKey(sketchId, B), `thumbs/${sketchId}/${B}.webm`].sort()
+    );
+  });
+
   it("読めないキー・別の Gist のキーは数えない", () => {
     const plan = planSketchThumbnailGc(
-      { sketchId, thumbnailRevision: B, motionRevision: B },
+      current(B, B),
       [
         { key: `thumbs/${sketchId}/${A}.mov`, uploadedAt: NOW - 90 * DAY_MS },
         motion(A, 90),

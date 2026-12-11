@@ -43,10 +43,14 @@ describe("showStatusLine", () => {
     );
   });
 
-  it("始められる作品でライブしていなければ、始めると何が起きるかを言う", () => {
-    expect(showStatusLine(SAVED_PUBLIC)).toMatch(
-      /^ライブしていません — 始めると/
+  it("始められる作品でライブしていなければ、保存がいつ見えるかと、始めると何が起きるかを言う", () => {
+    // ライブでない間の保存は編集の回の区切りまで作者以外に見えない (#679)。
+    const line = showStatusLine(SAVED_PUBLIC);
+    expect(line).toMatch(/^ライブしていません — /);
+    expect(line).toContain(
+      "エディタを閉じるか 30 分保存しないと作品ページに出ます"
     );
+    expect(line).toContain("始めると保存のたびに見ている人へ届き");
   });
 
   it("ライブにできない理由を、凍結 → 限定公開 → Gist 未保存の順に言う", () => {

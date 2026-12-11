@@ -35,6 +35,7 @@ import {
   type GistContent,
 } from "../../../../lib/github/gist";
 import { fromGistError } from "../../../../lib/github/gist-http";
+import { showsLiveMark } from "../../../../lib/live/presence";
 import {
   jsonError,
   rejectForeignOrigin,
@@ -63,6 +64,7 @@ import {
   licenseSketchUrl,
 } from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
+import { getRevision } from "../../../../lib/sketches/revision-store";
 import type { Sketch } from "../../../../lib/sketches/sketch";
 import {
   copyTags,
@@ -149,6 +151,38 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       );
     }
     throw error;
+  }
+
+  // 作者以外が編集の回の途中の作品を派生させるなら、複製するのは作品の顔 (#679 /
+  // ADR 0108)。Gist の今は作者の最新 (まだ伏せている版) なので、R2 の顔の版に差し替える。
+  // ライブ中なら最新のまま (作業中を見せている)。
+  if (
+    parent.ownerId !== auth.session.user.id &&
+    source.revision === parent.currentRevision &&
+    parent.publishedRevision !== parent.currentRevision &&
+    !showsLiveMark(parent)
+  ) {
+    const face =
+      parent.publishedRevision === null
+        ? null
+        : await getRevision(
+            env.CONTENT,
+            parent.gistId,
+            parent.publishedRevision
+          );
+    if (parent.publishedRevision === null || face === null) {
+      return jsonError(
+        409,
+        "not_saved",
+        "この作品はまだ公開された版が無いので、派生させられません"
+      );
+    }
+    source = {
+      ...source,
+      revision: parent.publishedRevision,
+      files: face,
+      truncated: [],
+    };
   }
 
   const decision = planSketchFork(source);
@@ -318,7 +352,9 @@ async function respond(
     content.revision,
     content.files,
     // ETag はこの応答には無い形で来る。次の再検証で埋まる。
-    null
+    null,
+    // 派生はエディタの回の外で作る最初の版。その場で区切る (#679)。
+    true
   );
 
   return noStore(

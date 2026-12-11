@@ -234,6 +234,7 @@ const presencePingMs = presenceTiming(
   import { ReactionFeed } from "../scripts/sketch/reaction-feed";
   import { ReactionsToggle } from "../scripts/sketch/reactions-toggle";
   import { ShowMenu } from "../scripts/sketch/show-menu";
+  import { sealEditSession } from "../scripts/sketch/seal-edit";
   import {
     chooseStartingPoint,
     clearSketchIdInUrl,
@@ -322,7 +323,9 @@ const presencePingMs = presenceTiming(
    * 帯の出口 (槽 1 — ADR 0099 決定 2)。保存済みの作品なら作品ページへ、保存前の新しい作品は
    * ホーム (トップへ・確認付き) のまま。作品ページが無い間は、そこへ行く道を出さない。
    */
+  let exitSketchId: string | null = null;
   const syncExit = (sketchId: string | null) => {
+    exitSketchId = sketchId;
     if (pageExit === null || homeLink === null) return;
     const toPage = sketchId !== null;
     pageExit.hidden = !toPage;
@@ -1552,13 +1555,15 @@ const presencePingMs = presenceTiming(
     /** 書き終えてから (期限付きで) 移る。確認が要る出口だけ `confirm` を渡す。 */
     const leaveAfterFlush = (
       link: HTMLAnchorElement,
-      confirm: Parameters<typeof askConfirm>[0] | null
+      confirm: Parameters<typeof askConfirm>[0] | null,
+      also: () => Promise<unknown> = () => Promise.resolve()
     ) => {
       void (async () => {
         if (confirm !== null && !(await askConfirm(confirm))) return;
         const written = Promise.all([
           settingsSaver.flush(),
           draftSaver.flush(),
+          also(),
         ]);
         const deadline = new Promise((resolve) =>
           setTimeout(resolve, LEAVE_FLUSH_TIMEOUT_MS)
@@ -1590,7 +1595,12 @@ const presencePingMs = presenceTiming(
     pageExit?.addEventListener("click", (event) => {
       if (!isPlainClick(event) || pageExit.hidden) return;
       event.preventDefault();
-      leaveAfterFlush(pageExit, null);
+      // 移る前に編集の回を区切る (#679 / ADR 0108)。区切りが付くまで作品ページには前の顔が
+      // 出るので、待たずに移ると作者自身が自分の保存を見られない。書き込みと同じ期限で待つ。
+      const sketchId = exitSketchId;
+      leaveAfterFlush(pageExit, null, () =>
+        sketchId === null ? Promise.resolve() : sealEditSession(sketchId)
+      );
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") flushAll();

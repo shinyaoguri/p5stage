@@ -74,6 +74,21 @@ export function tokenKey(config: OAuthConfig): Promise<CryptoKey> {
  *
  * 返り値にはトークンが入る。**API の応答へそのまま流さないこと** (ADR 0009)。
  */
+/**
+ * 要求を出した人の利用者 ID。未ログイン・確かめられなければ null (作者ではない側に倒す)。
+ *
+ * 作者にだけ見せるもの (編集の回の途中の版 — #679) を出し分けるときに使う。セッションの
+ * 確かめに失敗しても応答は止めず、見せない側で答える。
+ */
+export async function viewerIdOf(request: Request): Promise<number | null> {
+  try {
+    return (await currentSession(request, Date.now()))?.user.id ?? null;
+  } catch (error) {
+    console.error("session: セッションを確かめられませんでした", error);
+    return null;
+  }
+}
+
 export async function currentSession(
   request: Request,
   now: number

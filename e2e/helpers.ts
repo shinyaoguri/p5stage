@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   expect,
+  request,
   type APIRequestContext,
   type Frame,
   type Locator,
@@ -521,6 +522,36 @@ export async function saveNewSketch(
   const id = new URL(page.url()).searchParams.get("sketch");
   if (id === null) throw new Error("保存後の URL に作品 ID がありません");
   return id;
+}
+
+/**
+ * 作者がエディタで保存した最新の版に、編集の回の区切りが付くのを待つ (#679 / ADR 0108)。
+ *
+ * エディタで保存した版は、区切りが付くまで作者以外に見えない。保存の直後に**作者以外として**
+ * 中身を確かめるテストは、先にこれを呼ぶ。エディタを開いたままなら、保存の無い時間
+ * (`EDIT_SEAL_IDLE_SECONDS` — playwright.config.ts) が過ぎたところで区切りが付く。
+ * 閉じていればその場で付く。
+ *
+ * 観測は今の版の API。作者 (`page` のセッション) には最新を、cookie の無い要求には作品の顔を
+ * 返すので、両者が揃うまで待つ。区切りそのものの振る舞いは `edit-session.spec.ts` が確かめる。
+ */
+export async function waitForSeal(page: Page, sketchId: string): Promise<void> {
+  const head = async (context: APIRequestContext) => {
+    const response = await context.get(
+      `${WEB_ORIGIN}/api/sketches/${sketchId}/head`
+    );
+    expect(response.ok()).toBe(true);
+    return ((await response.json()) as { revision: string | null }).revision;
+  };
+  const latest = await head(page.request);
+  expect(latest).not.toBeNull();
+  const anonymous = await request.newContext();
+  try {
+    // 保存の無い時間 (8 秒) + 作者がいる間に見に起きる間隔 (4 秒) + 揺れ。
+    await expect.poll(() => head(anonymous), { timeout: 20_000 }).toBe(latest);
+  } finally {
+    await anonymous.dispose();
+  }
 }
 
 /**

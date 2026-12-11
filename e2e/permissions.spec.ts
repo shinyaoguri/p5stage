@@ -35,6 +35,7 @@ import {
   previewFrame,
   saveNewSketch,
   typeIntoEditor,
+  waitForSeal,
 } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 
@@ -176,6 +177,8 @@ test.describe("閲覧の場面の委譲 (#627)", () => {
     await login(page);
     await typeIntoEditor(page, VIEW_PROBE);
     const id = await saveNewSketch(page, "カメラを使う作品", "public");
+    // 閲覧者に見えるのは編集の回の区切りの後 (#679)。
+    await waitForSeal(page, id);
 
     // ブラウザ自身の許可は与えておく。止めているのが p5stage の委譲であることを見るため。
     const viewer = await browser.newContext({

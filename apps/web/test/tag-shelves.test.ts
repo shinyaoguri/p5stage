@@ -82,6 +82,10 @@ function insertTagged(
         serial,
         REVISION
       );
+    // 種は区切り済み (作品の顔がある — #679) として入れる。
+    sqlite.exec(
+      "UPDATE sketches SET published_revision = current_revision WHERE published_revision IS NULL"
+    );
     sqlite
       .prepare(
         "INSERT INTO sketch_tags (sketch_id, tag, position) VALUES (?, ?, 0)"

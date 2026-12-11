@@ -20,13 +20,13 @@ const CURRENT = "c0ffee1234567890abcdef1234567890abcdef12";
 const PAST = "0123456789abcdef0123456789abcdef01234567";
 
 function sketch(overrides: Partial<Sketch> = {}): Sketch {
-  return {
+  const base = {
     id: "AbCdEfGhIjKlMnOp",
     ownerId: 1,
     gistId: "abc123",
     title: "波紋",
     description: "",
-    visibility: "public",
+    visibility: "public" as const,
     createdAt: NOW,
     updatedAt: NOW,
     currentRevision: CURRENT,
@@ -48,6 +48,15 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     listingHold: null,
     moderationHold: null,
     ...overrides,
+  };
+  // 作品の顔 (#679) は既定で作者の最新と同じ (区切り済み)。テストが顔の列を渡せばそれが勝つ。
+  return {
+    publishedRevision: base.currentRevision,
+    sealedThrough: null,
+    publishedThumbnailRevision: base.thumbnailRevision,
+    publishedThumbnailLayout: base.thumbnailLayout,
+    publishedMotionThumbnail: base.motionThumbnail,
+    ...base,
   };
 }
 

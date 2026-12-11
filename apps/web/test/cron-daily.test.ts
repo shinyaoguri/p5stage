@@ -13,6 +13,7 @@ const ORDER: readonly JobName[] = [
   "recordDailyStats",
   "foldViews",
   "sweepLiveLeftovers",
+  "sealIdleEdits",
   "sweepDeletedSketches",
   "runAssetGc",
   "runRevisionBackfill",
@@ -46,6 +47,7 @@ function fakeJobs(
     recordDailyStats: job("recordDailyStats", undefined),
     foldViews: job("foldViews", undefined),
     sweepLiveLeftovers: job("sweepLiveLeftovers", undefined),
+    sealIdleEdits: job("sealIdleEdits", undefined),
     sweepDeletedSketches: job("sweepDeletedSketches", undefined),
     runAssetGc: job("runAssetGc", {
       backfillDone: options.assetBackfillDone ?? true,
@@ -61,8 +63,8 @@ function fakeJobs(
 }
 
 describe("runDailyJobs", () => {
-  it("すべて済めば、書いた順に 9 つ走らせる", async () => {
-    // 9 つ目は一覧に載せない理由の埋め戻し (#552)。ほかの進み具合を待たない。
+  it("すべて済めば、書いた順に 10 個走らせる", async () => {
+    // 最後は一覧に載せない理由の埋め戻し (#552)。ほかの進み具合を待たない。
     const { jobs, ran } = fakeJobs();
     const failures: string[] = [];
     await runDailyJobs(jobs, (label) => failures.push(label));

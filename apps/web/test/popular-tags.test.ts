@@ -78,6 +78,10 @@ function insert(
         : overrides.currentRevision,
       overrides.gistDeletedAt ?? null
     );
+  // 種は区切り済み (作品の顔がある — #679) として入れる。
+  sqlite.exec(
+    "UPDATE sketches SET published_revision = current_revision WHERE published_revision IS NULL"
+  );
   tags.forEach((tag, position) => {
     sqlite
       .prepare(
