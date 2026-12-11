@@ -60,7 +60,7 @@ export const PREVIEW_ORIGIN = `http://localhost:${PREVIEW_PORT}`;
 export const ASSETS_ORIGIN = `http://127.0.0.1:${WEB_PORT}`;
 
 /**
- * 作品ごとの実行オリジンのテンプレート (#628 / ADR 0102)。`*.localhost` はブラウザが
+ * 作品ごとの実行オリジンのテンプレート (#628 / ADR 0103)。`*.localhost` はブラウザが
  * loopback に解決し、安全なコンテキストとして扱う (Service Worker も動く)。preview の
  * Worker はホスト名で分けないので、どの `s-<鍵>.localhost` にも同じ Worker が答える。
  */

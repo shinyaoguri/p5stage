@@ -2,7 +2,7 @@
 # wrangler.jsonc の vars は本番値なので、ローカルではここで上書きする。
 PUBLIC_PREVIEW_ORIGIN="http://localhost:8788"
 
-# 作品ごとの実行オリジン (#628 / ADR 0102)。`*.localhost` はブラウザが手元に解決するので、
+# 作品ごとの実行オリジン (#628 / ADR 0103)。`*.localhost` はブラウザが手元に解決するので、
 # 同じ preview の開発サーバが作品ごとのオリジンで答える。空にすると共有の 1 つで動かす。
 PUBLIC_SKETCH_ORIGIN_TEMPLATE="http://s-{key}.localhost:8788"
 
