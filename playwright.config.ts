@@ -240,6 +240,16 @@ const GC_GRACE_HOURS = 0.002;
  */
 const LIVE_PRESENCE_PING_SECONDS = 2;
 
+/**
+ * CI の結果を JSON でも書く置き場 (#601)。
+ *
+ * `retries` の再試行で通ったテスト (flaky) は、ジョブが green でも揺れている。ci.yml の e2e ジョブが
+ * ここから揺れと失敗を抜き出し (`scripts/e2e-flaky-report.mjs`)、ジョブの summary と
+ * artifact `e2e-flaky` に残す。`test-results/` と `playwright-report/` は実行のたびに消されるので
+ * 別の置き場にする。同じジョブの後段 (画面の証跡) も上書きするので、読むのは E2E の直後。
+ */
+const E2E_RESULTS_JSON = "e2e-results/results.json";
+
 export default defineConfig({
   testDir: "./e2e",
   // ブラウザを立てるのは `*.spec.ts` だけ。既定の testMatch は `*.test.ts` も拾うので、
@@ -267,7 +277,11 @@ export default defineConfig({
   // 実行環境の起動待ちなど、環境由来の揺れだけを 1 回だけ拾い直す。
   retries: isCI ? 1 : 0,
   reporter: isCI
-    ? [["github"], ["html", { open: "never" }]]
+    ? [
+        ["github"],
+        ["html", { open: "never" }],
+        ["json", { outputFile: E2E_RESULTS_JSON }],
+      ]
     : [["list"], ["html", { open: "never" }]],
   use: {
     baseURL: WEB_ORIGIN,

@@ -23,6 +23,8 @@ worker-configuration.d.ts
 playwright-report/
 test-results/
 blob-report/
+# CI の結果の JSON と、そこから抜いた揺れ・失敗 (playwright.config.ts の E2E_RESULTS_JSON)
+e2e-results/
 # 画面の証跡 (npm run shots)。**リポジトリに画像はコミットしない** — PR へは
 # CI が Gyazo へ上げて貼る (.github/workflows/ci.yml)。
 e2e/shots/

@@ -37,7 +37,7 @@ p5.js で動く**。リビジョン履歴を差別化に掲げている (要件 
 
 - **作品が p5stage の外で動かなくなる。** 同梱すると既定の `index.html` は
   `https://preview.p5stage.org/lib/...` を指し、Gist を手元に落として開いても、
-  p5.js Web Editor や OpenProcessing へ持ち込んでも、その URL に頼ることになる。
+  p5.js Web Editor や他の共有サービスへ持ち込んでも、その URL に頼ることになる。
   Gist を正本に選んだ理由 (作品データは利用者の所有物のままで、ロックインが無い —
   ADR 0002) と噛み合わない
 - **preview オリジンが外部向けの CDN になる。** URL は作品ごと公開されるので、他の
