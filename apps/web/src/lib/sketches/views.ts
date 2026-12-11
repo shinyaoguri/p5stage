@@ -12,6 +12,11 @@
 
 import { jstDayKey } from "../admin/time";
 
+import {
+  hasViewerRevision,
+  type ViewerRevisionSubject,
+} from "./edit-visibility";
+
 /**
  * 「動いた」と見なすまでの長さ。作品が画面に出てから、**見えている状態で続けて**
  * これだけ経ったら 1 回数える。
@@ -68,9 +73,8 @@ export function isLikelyBot(userAgent: string | null): boolean {
 }
 
 /** 判断に要る作品の状態。tombstone (削除済み) と無い作品は `null` として渡す。 */
-export interface ViewSubject {
+export interface ViewSubject extends ViewerRevisionSubject {
   readonly ownerId: number;
-  readonly currentRevision: string | null;
 }
 
 export type ViewPlan =
@@ -86,7 +90,7 @@ export type ViewPlan =
  *
  * - **作者本人の閲覧は数えない** (決定 3)。クライアントも送らないが、ログインの
  *   確認が失敗したまま送ってきた場合に備えてここでも落とす
- * - 中身がまだ無い作品 (未保存) は動くものが無い
+ * - 作者以外に見える版がまだ無い作品 (未保存・最初の編集の回の途中 — #704) は動くものが無い
  * - **限定公開・凍結した作品は数える。** どちらも URL を知る人が開けば作品が動く。
  *   数は作者にしか見せない (決定 6) ので、数えても URL は漏れない。凍結した作品に
  *   新しいいいねを断るのは「消えるかもしれない作品に反応を積ませない」ためだが、
@@ -104,7 +108,7 @@ export function planView(
   if (viewerId !== null && sketch.ownerId === viewerId) {
     return { kind: "ignore", reason: "own" };
   }
-  if (sketch.currentRevision === null) {
+  if (!hasViewerRevision(sketch)) {
     return { kind: "ignore", reason: "unsaved" };
   }
   return { kind: "count" };

@@ -15,8 +15,10 @@ import {
   backfillListingHold,
   countListing,
   createSketchFromGist,
+  deleteSketch,
   getListingHold,
   listListingHoldBackfillTargets,
+  listPublicSketches,
   setCurrentRevision,
 } from "../src/lib/sketches/store";
 import { sealEdit } from "../src/lib/sketches/seal";
@@ -40,6 +42,11 @@ function asD1(sqlite: DatabaseSync): D1Database {
   });
   return {
     prepare: (sql: string) => statement(sql, []),
+    batch: async (statements: readonly { run: () => Promise<unknown> }[]) => {
+      const results: unknown[] = [];
+      for (const each of statements) results.push(await each.run());
+      return results;
+    },
   } as unknown as D1Database;
 }
 
@@ -59,6 +66,13 @@ function hold(id: string): unknown {
   return sqlite
     .prepare(`SELECT listing_hold FROM sketches WHERE id = ?`)
     .get(id)?.listing_hold;
+}
+
+/** 作品の顔の判定 (一覧が見る列 — #704)。 */
+function faceHold(id: string): unknown {
+  return sqlite
+    .prepare(`SELECT published_listing_hold FROM sketches WHERE id = ?`)
+    .get(id)?.published_listing_hold;
 }
 
 const INPUT = {
@@ -157,6 +171,100 @@ describe("一覧に載せない理由", () => {
       template: true,
     });
     expect(hold(FORKED)).toBe("template");
+  });
+});
+
+/**
+ * 作品の顔の判定 (`published_listing_hold` — #704)。一覧が見るのは、作者以外に見せている版の
+ * 判定。作者の最新の判定 (`listing_hold`) は、保存のたびに作者へ知らせるために残る。
+ */
+describe("作品の顔の、一覧に載せない理由", () => {
+  async function listed(): Promise<readonly string[]> {
+    return (await listPublicSketches(db, 50)).items.map((item) => item.id);
+  }
+
+  it("雛形の顔は、雛形でない版を保存しても区切りまで一覧に載らない", async () => {
+    await setCurrentRevision(db, PLAIN, "rev1", null, 1, TEMPLATE);
+    await sealEdit(db, PLAIN, 1);
+    await setCurrentRevision(db, PLAIN, "rev2", null, 2, EDITED);
+
+    // 作者への知らせは最新で決まる。
+    expect(await getListingHold(db, PLAIN)).toBeNull();
+    expect(faceHold(PLAIN)).toBe("template");
+    expect(await listed()).not.toContain(PLAIN);
+
+    await sealEdit(db, PLAIN, 3);
+    expect(faceHold(PLAIN)).toBeNull();
+    expect(await listed()).toContain(PLAIN);
+  });
+
+  it("雛形でない顔は、編集中に雛形へ戻しても区切りまで一覧に残る", async () => {
+    await setCurrentRevision(db, PLAIN, "rev1", null, 1, EDITED);
+    await sealEdit(db, PLAIN, 1);
+    await setCurrentRevision(db, PLAIN, "rev2", null, 2, TEMPLATE);
+
+    expect(await getListingHold(db, PLAIN)).toBe("template");
+    expect(await listed()).toContain(PLAIN);
+    expect(await countListing(db)).toEqual({ listed: 1, publicHeld: 0 });
+
+    await sealEdit(db, PLAIN, 3);
+    expect(await listed()).not.toContain(PLAIN);
+    expect(await countListing(db)).toEqual({ listed: 0, publicHeld: 1 });
+  });
+
+  it("ライブ中は、カードに出す作者の最新で決める", async () => {
+    await setCurrentRevision(db, PLAIN, "rev1", null, 1, TEMPLATE);
+    await sealEdit(db, PLAIN, 1);
+    sqlite.exec(`UPDATE sketches SET live_since = 1 WHERE id = '${PLAIN}'`);
+    expect(await listed()).not.toContain(PLAIN);
+
+    await setCurrentRevision(db, PLAIN, "rev2", null, 2, EDITED);
+    expect(await listed()).toContain(PLAIN);
+  });
+
+  it("顔と同じ版を書き直したら (閲覧時の埋め合わせ)、顔の判定も書き直す", async () => {
+    await setCurrentRevision(db, PLAIN, "rev1", null, 1, EDITED);
+    await sealEdit(db, PLAIN, 1);
+    // 区切りは版が同じなら空振りするので、版を書く文が顔の判定も書く。
+    await setCurrentRevision(db, PLAIN, "rev1", null, 2, TEMPLATE);
+    expect(faceHold(PLAIN)).toBe("template");
+  });
+
+  it("削除したら判定も外す", async () => {
+    await setCurrentRevision(db, PLAIN, "rev1", null, 1, TEMPLATE);
+    await sealEdit(db, PLAIN, 1);
+    expect(faceHold(PLAIN)).toBe("template");
+    await deleteSketch(db, PLAIN, OWNER, 5);
+    expect(faceHold(PLAIN)).toBeNull();
+  });
+});
+
+describe("migration 0047 (既存の作品の顔の判定)", () => {
+  it("今の判定を顔の判定に写す", () => {
+    sqlite = new DatabaseSync(":memory:");
+    const names = readdirSync(MIGRATIONS)
+      .filter((entry) => entry.endsWith(".sql"))
+      .sort();
+    const at = names.findIndex((name) => name.startsWith("0047_"));
+    expect(at).toBeGreaterThan(0);
+    const migrate = (targets: readonly string[]) => {
+      for (const name of targets) {
+        sqlite.exec(readFileSync(new URL(name, MIGRATIONS), "utf8"));
+      }
+    };
+    migrate(names.slice(0, at));
+    sqlite.exec(
+      `INSERT INTO users (id, login, avatar_url, created_at, updated_at)
+       VALUES (1, 'u', NULL, 0, 0);
+       INSERT INTO sketches (id, owner_id, gist_id, title, visibility,
+                             created_at, updated_at, current_revision,
+                             published_revision, listing_hold)
+       VALUES ('held', 1, 'g1', 't', 'public', 0, 0, 'r1', 'r1', 'unchanged_fork'),
+              ('free', 1, 'g2', 't', 'public', 0, 0, 'r1', 'r1', NULL);`
+    );
+    migrate(names.slice(at));
+    expect(faceHold("held")).toBe("unchanged_fork");
+    expect(faceHold("free")).toBeNull();
   });
 });
 
@@ -261,6 +369,18 @@ describe("埋め戻し", () => {
       await sealEdit(db, id, 1, { touch: false });
     }
     expect(await countListing(db)).toEqual({ listed: 1, publicHeld: 2 });
+  });
+
+  it("読んだ版が作品の顔なら、顔の判定も書き直す。顔でなければ触らない (#704)", async () => {
+    await setCurrentRevision(db, PLAIN, "rev1", null, 1, EDITED);
+    await sealEdit(db, PLAIN, 1);
+    await backfillListingHold(db, PLAIN, "rev1", TEMPLATE, null);
+    expect(faceHold(PLAIN)).toBe("template");
+
+    await setCurrentRevision(db, PLAIN, "rev2", null, 2, TEMPLATE);
+    await backfillListingHold(db, PLAIN, "rev2", EDITED, null);
+    expect(hold(PLAIN)).toBeNull();
+    expect(faceHold(PLAIN)).toBe("template");
   });
 
   it("雛形のままの既存の作品は載せない", async () => {
