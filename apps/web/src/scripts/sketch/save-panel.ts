@@ -133,7 +133,7 @@ export class SavePanel {
       id: "save",
       icon: "github",
       label: SAVE_LABEL,
-      onClick: () => this.#handleClick(),
+      onClick: () => this.save(),
     });
     this.#button.classList.add("save-btn");
 
@@ -169,8 +169,8 @@ export class SavePanel {
     this.#link.hidden = true;
 
     // 器に残るのは保存そのものと、その状態を支援技術へ渡す文字だけ。
-    // Gist は作品メニューへ移した。作品ページへは帯の「見せる」(別の窓で開く・URL を
-    // コピー) と出口から行く (ADR 0099 決定 2・3)。
+    // Gist は作品メニューへ移した。作品ページへは帯の「共有」(別の窓で見る・URL を
+    // コピー) と出口から行く (ADR 0110 決定 2 / ADR 0099 決定 2)。
     for (const node of [this.#status, this.#draft, this.#button]) {
       this.#host.appendChild(node);
     }
@@ -236,8 +236,9 @@ export class SavePanel {
    * 公開範囲は設定が、それぞれ押す前から持っているので、ここで聞き直すものは何も
    * 残らない。
    */
-  #handleClick(): void {
-    // 2 回目からは公開範囲も要らない (変えるのは作品メニューの役 — #165)。
+  /** 保存する。ボタンを押したときと、保存前の「共有」の案内から (#711)。 */
+  save(): void {
+    // 2 回目からは公開範囲も要らない (変えるのは「共有」の役 — #711)。
     if (this.#state !== null && this.#state.sketchId !== null) {
       this.#onSave(null);
       return;

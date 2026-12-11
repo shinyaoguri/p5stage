@@ -17,7 +17,7 @@ import {
   answerConfirm,
   login,
   openEditor,
-  openWorkMenu,
+  openShareMenu,
   setProjectName,
   toasts,
   typeIntoEditor,
@@ -173,7 +173,7 @@ test.describe("Gist のまとめての取得", () => {
         "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
       );
       await setProjectName(member, "オンの後の作品");
-      await openWorkMenu(member);
+      await openShareMenu(member);
       await member.locator("#studio-submit").click();
       const dialog = member.locator("#studio-submit-dialog");
       await expect(dialog).toBeVisible();

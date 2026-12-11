@@ -147,11 +147,24 @@ export const ICONS = {
     <rect x="3" y="3" width="18" height="18"/>
     <path d="M12 11v6M12 7v1"/>
   </svg>`,
-  /** 見せる (ADR 0099 決定 3)。画面。ライブでない間の「見せる」の顔。 */
-  show: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="2" y="3" width="20" height="14" rx="1"/>
-    <line x1="8" y1="21" x2="16" y2="21"/>
-    <line x1="12" y1="17" x2="12" y2="21"/>
+  /** 共有 (#711 / ADR 0110)。3 点を結ぶ線。 */
+  share: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="18" cy="5" r="3"/>
+    <circle cx="6" cy="12" r="3"/>
+    <circle cx="18" cy="19" r="3"/>
+    <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>
+  </svg>`,
+  /** 限定公開 (#711)。「共有」のアイコンに小さく添える鍵。 */
+  lock: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="4" y="11" width="16" height="10"/>
+    <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+  </svg>`,
+  /** 派生 (#711)。2 つに分かれる枝。 */
+  fork: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="6" cy="5" r="2.5"/>
+    <circle cx="18" cy="5" r="2.5"/>
+    <circle cx="12" cy="19" r="2.5"/>
+    <path d="M6 7.5V9a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7.5M12 12v4.5"/>
   </svg>`,
   /** URL (リンク)。鎖の 2 つの輪。 */
   link: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

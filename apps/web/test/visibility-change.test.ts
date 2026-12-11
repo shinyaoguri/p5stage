@@ -9,11 +9,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  otherVisibility,
   readListingHold,
   readPublicity,
   visibilityChangeConfirm,
-  visibilityMenuLabel,
 } from "../src/scripts/sketch/visibility-change";
 import { listingHoldNote } from "../src/lib/sketches/sketch-about";
 import type { ConfirmOptions } from "../src/scripts/ui/confirm-dialog";
@@ -24,13 +22,6 @@ function pointsOf(options: ConfirmOptions): string {
 }
 
 describe("公開範囲の切り替え", () => {
-  it("メニューは今と反対側への切り替えを言う", () => {
-    expect(otherVisibility("public")).toBe("unlisted");
-    expect(visibilityMenuLabel("public")).toBe("限定公開にする");
-    expect(otherVisibility("unlisted")).toBe("public");
-    expect(visibilityMenuLabel("unlisted")).toBe("公開にする");
-  });
-
   it("公開の Gist の作品を限定公開にするときは、GitHub 上は公開のままだと言う", () => {
     expect(pointsOf(visibilityChangeConfirm("unlisted", true))).toContain(
       "GitHub 上の Gist は公開のまま"
@@ -92,7 +83,7 @@ describe("一覧に載らない理由を持ち主に知らせる (#551)", () => 
     ).not.toContain("雛形");
   });
 
-  it("作品についての注意は理由と載せ方を言う", () => {
+  it("公開範囲の下の注意は理由と載せ方を言う", () => {
     expect(listingHoldNote("template")).toBe(
       "このままでは一覧に載りません (雛形から変えていません)。書き換えて保存すると載ります"
     );

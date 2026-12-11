@@ -36,10 +36,11 @@ test.describe("操作列", () => {
 
     const buttons = toolbarButtons(page);
     // 出るのは 保存 / 表示モード (「コード」と「分ける」の 2 つ — #312 → ADR 0099
-    // 決定 4) / 作品について (槽 7 — ADR 0099 決定 1) / 全画面 / メニュー の 6 つだけ。
+    // 決定 4) / 作品について (槽 7 — ADR 0099 決定 1) / 共有 (保存前も薄く出す — ADR 0110
+    // 決定 2) / 全画面 / メニュー の 7 つだけ。
     // 作品の道具は中央の作品メニューへ (#87 の段階 3)、設定は右端のメニューの中へ移した
     // (段階 5)。切り替え (ADR 0031 / 0032) は書いている最中に押す口なのでここに置く。
-    await expect(buttons).toHaveCount(6);
+    await expect(buttons).toHaveCount(7);
 
     for (const button of await buttons.all()) {
       const label = await button.getAttribute("aria-label");
@@ -53,14 +54,14 @@ test.describe("操作列", () => {
         expect(title).toBe(label);
       }
       // 絵そのものは読み上げから外す (名前は aria-label が持つ)。
-      await expect(button.locator("svg")).toHaveAttribute(
+      await expect(button.locator(":scope > svg")).toHaveAttribute(
         "aria-hidden",
         "true"
       );
     }
   });
 
-  test("並びは 保存状態 │ 見せる │ 表示モード │ 作品について・全画面・メニュー で、群の間は広く空く (#314 / ADR 0099)", async ({
+  test("並びは 保存状態 │ 表示モード │ 作品について・共有・全画面・メニュー で、群の間は広く空く (#314 / ADR 0110)", async ({
     page,
   }) => {
     await openEditor(page);
@@ -72,9 +73,9 @@ test.describe("操作列", () => {
     expect(order).toEqual([
       "warning-controls",
       "save-controls",
-      "show-controls",
       "view-mode-controls",
       "sketch-info-controls",
+      "share-controls",
       "fullscreen-controls",
       "account",
     ]);
@@ -89,10 +90,12 @@ test.describe("操作列", () => {
     const save = await box("#save");
     const viewMode = await box("#view-mode-controls");
     const info = await box("#sketch-info-toggle");
+    const share = await box("#share-toggle");
     const fullscreen = await box("#fullscreen");
     const account = await box("#account");
     const within = account.x - (fullscreen.x + fullscreen.width);
-    expect(fullscreen.x - (info.x + info.width)).toBe(within);
+    expect(share.x - (info.x + info.width)).toBe(within);
+    expect(fullscreen.x - (share.x + share.width)).toBe(within);
     expect(viewMode.x - (save.x + save.width)).toBeGreaterThan(within);
     expect(info.x - (viewMode.x + viewMode.width)).toBeGreaterThan(within);
   });
@@ -246,12 +249,12 @@ test.describe("スケッチのメニュー", () => {
     await expect(menu.locator("#adopt")).toBeVisible();
     // この作品の道具も、保存前から押せる。
     await expect(menu.locator("#assets-toggle")).toBeVisible();
-    // 置き場 (Gist) はまだ無いので出ない。作品ページへは帯の「見せる」から行く
-    // (ADR 0099 決定 3) ので、作品メニューには無い。
+    // 置き場 (Gist) はまだ無いので出ない。作品ページへは帯の「共有」から行く
+    // (ADR 0110 決定 2) ので、作品メニューには無い。
     await expect(menu.locator("#gist-link")).toBeHidden();
     await expect(menu.locator("#page-link")).toHaveCount(0);
-    // 作品について・公開範囲・削除・自分のページは作品メニューに無い。前の 3 つは帯の
-    // 「作品について」のドロワー、自分のページは右端のメニューにある (ADR 0099 決定 6)。
+    // 作品について・公開範囲・削除・自分のページは作品メニューに無い。公開範囲は帯の「共有」、
+    // 作品について・削除は「作品について」のドロワー、自分のページは右端のメニューにある (ADR 0099 決定 6)。
     for (const id of [
       "sketch-info-open",
       "visibility",

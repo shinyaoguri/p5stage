@@ -28,12 +28,14 @@ import { createForkDialog } from "./fork-flow";
 import { showGistLink } from "./gist-link";
 import { LikeButton } from "./like-button";
 import { ReportDialog, reportSender } from "./report-dialog";
+import type { SketchShare } from "./sketch-share";
 import { showViewCount } from "./view-count";
 
 /**
  * 操作の置き場 (#466 / ADR 0079)。
  *
- * - `bar` … 帯の中。派生・エディタで開く。引き終えた目印 (`data-ready`) もここに立てる
+ * - `bar` … 帯の中。派生 (作者以外)・エディタで開く (作者)。引き終えた目印 (`data-ready`) もここに立てる
+ * - `share` … 帯の「共有」(#711)。作者だと分かったら、公開範囲と「派生を作る」を足す
  * - `own` … ドロワーの「作者にだけ見えます」の節。作者だと分かったら出す
  * - `danger` … ドロワーの終わりの、区切りの下の節。削除を置き、作者だと分かったら出す
  * - `report` … 同じく区切りの下の節。通報を置き、ログインしていて作者でないと分かったら
@@ -41,6 +43,7 @@ import { showViewCount } from "./view-count";
  */
 export interface SketchActionHosts {
   readonly bar: HTMLElement;
+  readonly share?: SketchShare | null;
   readonly own: HTMLElement | null;
   readonly danger: HTMLElement | null;
   readonly report?: HTMLElement | null;
@@ -67,27 +70,30 @@ async function currentViewer(): Promise<Viewer | null> {
 }
 
 export class SketchActions {
+  readonly #root: HTMLElement;
   readonly #host: HTMLElement;
+  readonly #share: SketchShare | null;
   readonly #own: HTMLElement | null;
   readonly #danger: HTMLElement | null;
   readonly #report: HTMLElement | null;
   readonly #sketchId: string;
   /** 作者の GitHub 数値 ID。読めなければ null (誰にも作者向けの操作を出さない)。 */
   readonly #ownerId: number | null;
-  /** 公開作品か。フォークの断り書きに使う。 */
-  readonly #isPublic: boolean;
   /** Gist が消えて凍結した作品 (ADR 0026)。続きは作れない。 */
   readonly #frozen: boolean;
   #forkDialog: ForkDialog | null = null;
+  /** 上のダイアログを作ったときの公開範囲。作者はこのページで変えられる (#711)。 */
+  #forkDialogPublic: boolean | null = null;
   #reportDialog: ReportDialog | null = null;
 
   constructor(root: HTMLElement, hosts: SketchActionHosts) {
+    this.#root = root;
     this.#host = hosts.bar;
+    this.#share = hosts.share ?? null;
     this.#own = hosts.own;
     this.#danger = hosts.danger;
     this.#report = hosts.report ?? null;
     this.#sketchId = root.dataset.sketchId ?? "";
-    this.#isPublic = root.dataset.visibility === "public";
     this.#frozen = root.dataset.frozen === "1";
 
     const ownerId = Number(root.dataset.ownerId);
@@ -114,11 +120,9 @@ export class SketchActions {
       // 作者だと分かってから引く。待たない — ほかの操作の出現を遅らせない。
       const views = document.getElementById("sketch-views");
       if (own && views !== null) void showViewCount(views, this.#sketchId);
-      // Gist へのリンクも作者にだけ (#445)。HTML には場所が無く、ここで引く。待たない。
-      const gist = document.getElementById("sketch-gist");
-      if (own && gist instanceof HTMLAnchorElement) {
-        void showGistLink(gist, this.#sketchId);
-      }
+      // Gist へのリンク (#445) と公開範囲の切り替え (#711) も作者にだけ。HTML には Gist の
+      // 場所が無く、公開範囲は古いことがあるので、ここで引く。待たない。
+      if (own) void this.#showOwnerView();
       // いいねは作者以外にだけ押せる (ADR 0033 の決定 1)。セッションを引き直さないよう
       // ここで引いた viewer を使い回す。待たない — ほかの操作の出現を遅らせない。
       const like = document.getElementById("sketch-like");
@@ -135,7 +139,9 @@ export class SketchActions {
        * `data-past` を見て行う (styles/sketch-view.css)。
        */
       if (!this.#frozen) {
-        this.#host.appendChild(this.#forkButton(own));
+        // 作者の派生は「共有」の中 (自分の作品で次にすることは編集)。ほかの人には帯に出す。
+        if (!own) this.#host.appendChild(this.#forkButton());
+        else this.#share?.addFork(() => this.#openForkDialog(true));
       }
       // 作者は凍結しているかに関わらず消せる (#165 / ADR 0026、#387 / ADR 0060)。
       // ほかの操作から離し、ドロワーの区切りの下に置く (#466)。過去の版を見ている
@@ -159,6 +165,25 @@ export class SketchActions {
      */
     this.#host.dataset.ready = "true";
     return { own };
+  }
+
+  /** 作者への応答を引いて、Gist のリンクと公開範囲の切り替えを出す。 */
+  async #showOwnerView(): Promise<void> {
+    let body: unknown;
+    try {
+      const response = await fetch(
+        `/api/sketches/${encodeURIComponent(this.#sketchId)}`,
+        { headers: { Accept: "application/json" } }
+      );
+      if (!response.ok) return;
+      body = await response.json();
+    } catch {
+      // 通信できないだけで閲覧を壊さない。リンクと切り替えが出ないだけ。
+      return;
+    }
+    const gist = document.getElementById("sketch-gist");
+    if (gist instanceof HTMLAnchorElement) showGistLink(gist, body);
+    this.#share?.manage((body as { sketch?: unknown } | null)?.sketch);
   }
 
   /**
@@ -185,30 +210,36 @@ export class SketchActions {
   }
 
   /**
-   * 派生を作るボタン。押すと確認が出る (押した瞬間には何も作らない)。
+   * 派生を作るボタン (作者以外)。押すと確認が出る (押した瞬間には何も作らない)。
    *
    * 言葉は相手によらず「派生」(ADR 0041)。GitHub 上のフォークになるかは経路で
    * 変わる (自分の Gist は自分で fork できない — #44) ので、ボタンでは名乗らず、
-   * ダイアログの本文で説明する。id だけは経路ごとに分けたまま (E2E が見分ける)。
+   * ダイアログの本文で説明する。
    */
-  #forkButton(own: boolean): HTMLButtonElement {
+  #forkButton(): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
     // 派生は作品ページでいちばん前に出す操作 (主色の塗り — #466)。
     button.className = "button button-primary button-dense";
-    button.id = own ? "sketch-copy-button" : "sketch-fork-button";
+    button.id = "sketch-fork-button";
     button.textContent = "派生させる";
-    button.addEventListener("click", () => this.#openForkDialog(own));
+    button.addEventListener("click", () => this.#openForkDialog(false));
     return button;
   }
 
   #openForkDialog(own: boolean): void {
-    // 作るのは最初に押されたときだけ。閲覧するだけの人に DOM を積まない。
-    this.#forkDialog ??= createForkDialog({
-      sketchId: this.#sketchId,
-      own,
-      isPublic: this.#isPublic,
-    });
+    // 作るのは押されたときだけ。閲覧するだけの人に DOM を積まない。ダイアログは引き継ぐ
+    // 公開範囲を言うので、作った後に変わっていたら作り直す。
+    const isPublic = this.#root.dataset.visibility === "public";
+    if (this.#forkDialog === null || this.#forkDialogPublic !== isPublic) {
+      this.#forkDialog?.remove();
+      this.#forkDialog = createForkDialog({
+        sketchId: this.#sketchId,
+        own,
+        isPublic,
+      });
+      this.#forkDialogPublic = isPublic;
+    }
     this.#forkDialog.open();
   }
 

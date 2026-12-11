@@ -31,11 +31,6 @@ import {
 } from "../../lib/sketches/ai-involvement";
 import { sketchPermalink } from "../../lib/sketches/content";
 import {
-  moderationHoldNote,
-  type ModerationHold,
-} from "../../lib/moderation/report";
-import type { ListingHold } from "../../lib/sketches/fingerprint";
-import {
   LICENSE_SCOPE_NOTE,
   licenseAssetNote,
 } from "../../lib/sketches/license";
@@ -48,8 +43,6 @@ import {
   SKETCH_ABOUT_HEADING,
   sketchByline,
   sketchFacts,
-  listingHoldNote,
-  UNLISTED_NOTE,
   type SketchAbout,
   type SketchAboutParent,
   type SketchFact,
@@ -68,7 +61,6 @@ import {
   type SketchInfoPanelOptions,
   type SketchInfoSubmitResult,
 } from "./sketch-info";
-import { visibilityMenuLabel } from "./visibility-change";
 
 /** 選択肢の「未指定」の値 (select は文字列しか持てない)。 */
 const UNSPECIFIED_VALUE = "";
@@ -85,8 +77,6 @@ export interface SketchAboutDrawerOptions extends SketchInfoPanelOptions {
   getDefaultVisibility(): Visibility;
   /** 作品が使っているアセットの数 (ライセンス欄の断り — #395)。開くたびに引く。 */
   getAssetCount(): number;
-  /** 公開範囲を今と反対側へ変える (確認から送信までページ側が持つ)。 */
-  onChangeVisibility(): void;
   /** 作品を消す (確認から送信までページ側が持つ)。 */
   onDelete(): void;
 }
@@ -111,7 +101,6 @@ export class SketchAboutDrawer {
   readonly #licenseAssets = document.createElement("span");
   readonly #aiInvolvement = document.createElement("select");
   readonly #aiInvolvementHint = document.createElement("span");
-  readonly #visibilityButton = document.createElement("button");
   readonly #announceOpen: () => void;
 
   #info: SketchInfo = EMPTY_SKETCH_INFO;
@@ -121,10 +110,6 @@ export class SketchAboutDrawer {
     parent: null,
   };
   #visibility: Visibility | null = null;
-  /** 一覧に載せない理由 (#551)。持ち主への応答にしか来ない。 */
-  #listingHold: ListingHold | null = null;
-  /** 運営の処分 (#451)。持ち主への応答にしか来ない。保存では動かない。 */
-  #moderationHold: ModerationHold | null = null;
   #saved = false;
   #frozen = false;
   #busy = false;
@@ -223,24 +208,6 @@ export class SketchAboutDrawer {
   /** 今の公開範囲。保存前の作品は null (設定の既定を見せる)。 */
   setVisibility(visibility: Visibility | null): void {
     this.#visibility = visibility;
-    this.#renderFacts();
-  }
-
-  /**
-   * 一覧に載せない理由 (#551 / ADR 0084)。作品を開いたとき・保存が着地したたびに渡される。
-   * 公開の作品にだけ、公開範囲の行で「このままでは一覧に載りません」と言う。
-   */
-  setListingHold(hold: ListingHold | null): void {
-    this.#listingHold = hold;
-    this.#renderFacts();
-  }
-
-  /**
-   * 運営の処分 (#451 / ADR 0085)。作品を開いたときに渡される。公開範囲によらず、公開範囲の
-   * 行で「運営の確認のため、一覧から外しています」と言う (一覧に載せない理由より先に)。
-   */
-  setModerationHold(hold: ModerationHold | null): void {
-    this.#moderationHold = hold;
     this.#renderFacts();
   }
 
@@ -365,13 +332,6 @@ export class SketchAboutDrawer {
     this.#aiInvolvementHint.className = "app-field-hint";
     this.#aiInvolvementHint.id = "ai-involvement-hint";
 
-    this.#visibilityButton.type = "button";
-    this.#visibilityButton.className = "button button-dense";
-    this.#visibilityButton.id = "sketch-visibility-change";
-    this.#visibilityButton.addEventListener("click", () =>
-      this.#options.onChangeVisibility()
-    );
-
     const scope = this.#drawer.querySelector("#license-scope-note");
     if (scope !== null) {
       scope.textContent = `p5stage の作品はすべて CC BY 4.0 (クレジットを残せば、外でも自由に使える) です。${LICENSE_SCOPE_NOTE}Gist の LICENSE ファイルにも CC BY 4.0 と書かれます (同じ名前のファイルは置き換わります)。`;
@@ -494,36 +454,19 @@ export class SketchAboutDrawer {
     return [group];
   }
 
-  /** 公開範囲。今の状態と、反対側へ変えるボタン (保存した作品だけ)。 */
+  /** 公開範囲。ここでは見せるだけで、変えるのは帯の「共有」(ADR 0110 決定 2)。 */
   #visibilityValue(fact: SketchFact): Node[] {
     const label = document.createElement("span");
     label.id = "sketch-visibility";
     label.textContent = fact.text;
     if (fact.title !== undefined) label.title = fact.title;
-    if (!this.#saved || this.#visibility === null) {
-      const hint = document.createElement("span");
-      hint.className = "app-field-hint";
-      hint.textContent = "保存すると設定の既定の公開範囲になります";
-      return [label, hint];
-    }
-    this.#visibilityButton.textContent = visibilityMenuLabel(this.#visibility);
-    const nodes: Node[] = [label, this.#visibilityButton];
-    const note =
-      this.#moderationHold !== null
-        ? moderationHoldNote()
-        : this.#visibility === "unlisted"
-          ? UNLISTED_NOTE
-          : this.#listingHold === null
-            ? null
-            : listingHoldNote(this.#listingHold);
-    if (note !== null) {
-      const hint = document.createElement("span");
-      hint.className = "app-field-hint";
-      hint.id = "sketch-visibility-note";
-      hint.textContent = note;
-      nodes.push(hint);
-    }
-    return nodes;
+    const hint = document.createElement("span");
+    hint.className = "app-field-hint";
+    hint.textContent =
+      this.#saved && this.#visibility !== null
+        ? "帯の「共有」から変えられます"
+        : "保存すると設定の既定の公開範囲になります";
+    return [label, hint];
   }
 
   /**

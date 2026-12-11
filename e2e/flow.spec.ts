@@ -25,28 +25,30 @@ import {
   accountMenuToggle,
   addFile,
   answerConfirm,
+  closeSketchInfo,
   completeLogin,
   fileTab,
   gistLink,
   hasSketchCanvas,
-  typeIntoEditor,
   login,
   logout,
-  toasts,
   openAccountMenu,
   openAdopt,
   openEditor,
+  openShareMenu,
   openSketchDrawer,
-  openWorkMenu,
   openSketchInfo,
-  closeSketchInfo,
-  readStoredDraft,
+  openWorkMenu,
   projectName,
+  readStoredDraft,
   saveAgain,
   saveButton,
   saveNewSketch,
   saveStatus,
   setProjectName,
+  switchVisibility,
+  toasts,
+  typeIntoEditor,
   waitForSeal,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
@@ -319,7 +321,7 @@ test.describe("保存から閲覧まで", () => {
     );
   });
 
-  test("保存した作品の公開範囲を「作品について」から変えられ、Gist は secret のまま", async ({
+  test("保存した作品の公開範囲を「共有」から変えられ、Gist は secret のまま", async ({
     page,
     request,
   }) => {
@@ -327,9 +329,7 @@ test.describe("保存から閲覧まで", () => {
     const id = await saveNewSketch(page, "e2e-公開範囲を変える", "public");
     const gistId = await savedGistId(page);
 
-    await openSketchInfo(page);
-    await page.locator("#sketch-visibility-change").click();
-    const message = await answerConfirm(page, "限定公開にする");
+    const message = await switchVisibility(page, "unlisted");
     expect(message).toContain("限定公開にします");
     // secret の Gist なので、GitHub 上は公開のまま、の断りは出ない。
     expect(message).not.toContain("GitHub 上の Gist は公開のまま");
@@ -341,10 +341,15 @@ test.describe("保存から閲覧まで", () => {
     expect(await readVisibility(page, id)).toBe("unlisted");
     expect(await readGistIsPublic(request, gistId)).toBe(false);
 
-    // 次は反対側 (公開) への切り替えになる。
-    await expect(page.locator("#sketch-visibility-change")).toHaveText(
-      "公開にする"
+    // 選ばれている側も変わり、ドロワーの行も同じことを言う。
+    await openShareMenu(page);
+    await expect(page.locator("#share-visibility-unlisted")).toHaveAttribute(
+      "aria-pressed",
+      "true"
     );
+    await page.keyboard.press("Escape");
+    await openSketchInfo(page);
+    await expect(page.locator("#sketch-visibility")).toHaveText("限定公開");
   });
 
   test("公開の Gist を取り込んだ作品を限定公開にするときは、GitHub 上は公開のままだと言う", async ({
@@ -363,9 +368,7 @@ test.describe("保存から閲覧まで", () => {
     await page.locator("#adopt-confirm").click();
     await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
 
-    await openSketchInfo(page);
-    await page.locator("#sketch-visibility-change").click();
-    expect(await answerConfirm(page, "限定公開にする")).toContain(
+    expect(await switchVisibility(page, "unlisted")).toContain(
       "GitHub 上の Gist は公開のまま"
     );
 
@@ -703,6 +706,7 @@ test.describe("Gist が GitHub 側で消えた作品 (ADR 0026)", () => {
       "data-ready",
       "true"
     );
+    await openShareMenu(page);
     await page.locator("#sketch-copy-button").click();
     await page.locator("#fork-confirm").click();
     await page.waitForURL(/\/edit\?sketch=/);

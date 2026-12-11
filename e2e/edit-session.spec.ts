@@ -188,10 +188,10 @@ test.describe("時間差の公開 (編集の回の区切り)", () => {
     const anonymous = await playwright.request.newContext();
 
     const id = await savePublicSketch(page, "e2e-ライブなら届く");
-    // 「見せる」のメニューからライブを始める (#691)。
-    await page.locator("#show-toggle").click();
-    await page.locator("#show-live").click();
-    await expect(page.locator("#show-toggle")).toBeVisible();
+    // 「共有」のメニューからライブを始める (#691)。
+    await page.locator("#share-toggle").click();
+    await page.locator("#share-live").click();
+    await expect(page.locator("#share-toggle")).toBeVisible();
     await expect
       .poll(async () => {
         const response = await anonymous.get(

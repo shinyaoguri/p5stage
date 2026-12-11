@@ -18,7 +18,7 @@ describe("broadcastIndicatorView", () => {
     expect(view.active).toBe(true);
     expect(view.label).toMatch(/^ライブ/);
     expect(view.label).toContain("一覧");
-    expect(view.label).toContain("「見せる」のメニュー");
+    expect(view.label).toContain("「共有」のメニュー");
   });
 
   it("ライブを選んでいない・ライブにできない作品では出さない", () => {

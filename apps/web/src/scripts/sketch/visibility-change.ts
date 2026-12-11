@@ -14,7 +14,8 @@ import {
 import type { ListingHold } from "../../lib/sketches/fingerprint";
 import { isListingHold, type Visibility } from "../../lib/sketches/sketch";
 import { listingHoldReason } from "../../lib/sketches/sketch-about";
-import type { ConfirmOptions } from "../ui/confirm-dialog";
+import { askConfirm, type ConfirmOptions } from "../ui/confirm-dialog";
+import { showToast } from "../ui/toast";
 
 /** 作品の公開範囲と、正本の Gist が公開か。 */
 export interface Publicity {
@@ -58,16 +59,6 @@ export function readModerationHold(sketch: unknown): ModerationHold | null {
   if (typeof sketch !== "object" || sketch === null) return null;
   const value = (sketch as { moderationHold?: unknown }).moderationHold;
   return isModerationHold(value) ? value : null;
-}
-
-/** 反対側の公開範囲 (メニューは今と違う側へ切り替える 1 項目だけを出す)。 */
-export function otherVisibility(current: Visibility): Visibility {
-  return current === "public" ? "unlisted" : "public";
-}
-
-/** メニューの項目名。押すと何になるかを言う。 */
-export function visibilityMenuLabel(current: Visibility): string {
-  return current === "public" ? "限定公開にする" : "公開にする";
 }
 
 /** 変える前の確認文。何が起きて、何が起きないかを書く。 */
@@ -131,4 +122,30 @@ export async function saveVisibility(
     );
   }
   return null;
+}
+
+/**
+ * 確かめてから公開範囲を変え、結果を知らせる (エディタと作品ページの「共有」— #711)。
+ * 変わったら true。やめた・失敗したなら false。
+ */
+export async function changeVisibility(
+  sketchId: string,
+  next: Visibility,
+  gistPublic: boolean | null,
+  listingHold: ListingHold | null
+): Promise<boolean> {
+  const agreed = await askConfirm(
+    visibilityChangeConfirm(next, gistPublic, listingHold)
+  );
+  if (!agreed) return false;
+  const failure = await saveVisibility(sketchId, next);
+  if (failure !== null) {
+    showToast(failure, "error");
+    return false;
+  }
+  showToast(
+    next === "public" ? "公開にしました" : "限定公開にしました",
+    "success"
+  );
+  return true;
 }

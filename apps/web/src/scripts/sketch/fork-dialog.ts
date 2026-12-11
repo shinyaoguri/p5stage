@@ -58,6 +58,11 @@ export class ForkDialog {
     this.#dialog.showModal();
   }
 
+  /** 片付ける (公開範囲が変わって作り直すとき)。 */
+  remove(): void {
+    this.#dialog.remove();
+  }
+
   #setError(message: string | null): void {
     this.#error.textContent = message ?? "";
   }

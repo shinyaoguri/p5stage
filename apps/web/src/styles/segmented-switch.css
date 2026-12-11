@@ -30,6 +30,13 @@
   border-radius: 0;
 }
 
+/* 文字のボタンは幅を分け合う。 */
+.segmented-switch > .segmented-switch-text {
+  flex: 1 1 0;
+  width: auto;
+  font: inherit;
+}
+
 /* 選ばれている側はティールの塗り (ADR 0064 決定 3 の 3「表示モード」、#415。帯の中は除く)。操作列の他の
    `.toolbar-btn.is-active` (押している間の表示) はこの切り替えの外なので変えない。 */
 .segmented-switch > .toolbar-btn.is-active {

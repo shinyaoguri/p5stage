@@ -81,7 +81,9 @@ export class DropdownMenu {
       // 群 (`menu-group`) は箱を作らないので、項目を直に数える。
       items: () =>
         visibleElements(
-          body.querySelectorAll(".menu-item, .menu-note, .menu-separator")
+          body.querySelectorAll(
+            ".menu-item, .menu-heading, .menu-note, .menu-separator, .segmented-switch"
+          )
         ),
       // 項目数によらず 200ms で出揃う (#499)。等倍では項目が多いと出揃うまで待たされる。
       duration: MENU_DURATION,
@@ -185,11 +187,15 @@ export class DropdownMenu {
     this.#toggle.setAttribute("aria-expanded", String(this.#open));
     // 開いている間は押されたままに見せる (アイコンなので文字で示せない)。
     this.#toggle.classList.toggle("is-active", this.#open);
-    if (this.#labelFor !== null) {
-      const label = this.#labelFor(this.#open);
-      this.#toggle.title = label;
-      this.#toggle.setAttribute("aria-label", label);
-    }
+    this.renderLabel();
+  }
+
+  /** 開閉ボタンの名前を今の開閉から付け直す。名前に状態を含む持ち主が、状態の変化で呼ぶ。 */
+  renderLabel(): void {
+    if (this.#labelFor === null) return;
+    const label = this.#labelFor(this.#open);
+    this.#toggle.title = label;
+    this.#toggle.setAttribute("aria-label", label);
   }
 }
 
@@ -272,6 +278,19 @@ export function focusMenuOpener(item: HTMLElement): void {
     return;
   }
   toggle?.focus();
+}
+
+/**
+ * パネルの見出し。開閉ボタンがアイコンだけなので、何を開いたかを文字で言う。
+ *
+ * 読み上げにはパネルの名前 (`aria-label`) が同じことを伝えるので、二重に読ませない。
+ */
+export function makeMenuHeading(text: string): HTMLElement {
+  const heading = document.createElement("p");
+  heading.className = "menu-heading";
+  heading.setAttribute("aria-hidden", "true");
+  heading.textContent = text;
+  return heading;
 }
 
 /** 項目の区切り。意味の違う群の間にだけ入れる。 */
