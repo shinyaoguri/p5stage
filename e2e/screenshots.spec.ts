@@ -104,6 +104,11 @@ const SHOTS = [
       "エディタの上端 (375 — 1 段目: ホーム │ 操作列、2 段目: 実行・作品名。ファイルのタブは帯の下・コードの欄の上端 #332 → ADR 0099)",
   },
   {
+    file: "editor-top-narrow-saved.png",
+    caption:
+      "エディタの上端 (320・保存済みの公開作品 — 操作列が段の大半を取るので、出口は「‹」だけに畳む。文字は読み上げ用に残す #671)",
+  },
+  {
     file: "account-menu.png",
     caption:
       "エディタ — 右端のメニュー (サイトの道・明暗・アカウント。作品ページと同じ部品 — ADR 0099 決定 5)",
@@ -1884,6 +1889,23 @@ test.describe("画面の証跡 @shots", () => {
     ).toContainText("CC BY 4.0 の表記に置き換わります");
     await settle(page);
     await page.screenshot({ path: `${OUT}/adopt-author-license.png` });
+  });
+
+  test("エディタの上端 (320・保存済み) @shots", async ({ page }) => {
+    await openEditor(page);
+    await login(page);
+    await typeIntoEditor(
+      page,
+      "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
+    );
+    await saveNewSketch(page, "tidal-glow-z2w", "public");
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect(page.locator("#broadcast-status")).toBeVisible();
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/editor-top-narrow-saved.png`,
+      clip: { x: 0, y: 0, width: 320, height: 120 },
+    });
   });
 
   test("エディタの上端 (狭い画面) @shots", async ({ page }) => {

@@ -98,7 +98,7 @@ const presencePingMs = presenceTiming(
             <span class="editor-exit-mark" aria-hidden="true">
               ‹
             </span>
-            作品ページへ
+            <span class="editor-exit-label">作品ページへ</span>
           </a>
         </div>
 
@@ -1943,10 +1943,39 @@ const presencePingMs = presenceTiming(
   }
 
   /*
+   * 出口の文字が左の列に入り切らないときは「‹」だけを見せる (#671)。文字は読み上げ用に
+   * 残すので、名前 (「作品ページへ」) は変わらない。320px 幅の保存済みの作品では、操作列
+   * (保存・見せる・ライブの印と人数・表示モード・メニュー) が段の大半を取る。列の幅で
+   * 決める (画面の幅ではない) ので、ライブの人数や警告で操作列が伸びたときだけ畳む。
+   * 7rem は「‹ 作品ページへ」が余白込みで収まる幅。
+   */
+  .editor-bar-start {
+    container: editor-bar-start / inline-size;
+  }
+
+  @container editor-bar-start (width < 7rem) {
+    .editor-exit {
+      position: relative;
+      padding-inline: calc(var(--unit) / 2);
+    }
+
+    .editor-exit-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
+  /*
    * 狭い画面 (48rem 未満 — 作品ページの帯と同じ境) では帯を 2 段に積む (#332 →
    * ADR 0099 決定 1)。1 段に出口・中央の欄・右の操作列が並ぶ余地が無い。
    *
-   * - 1 段目: 出口 │ 操作列。ライブの印や警告で操作列が伸びても、ぶつかる相手が無い
+   * - 1 段目: 出口 │ 操作列。操作列は中身の幅を取り、出口は残りに入る。入り切らなければ
+   *   出口が「‹」だけに畳まれる (#671 — 上の container query)。出口が列からはみ出して
+   *   操作列の上に重なることはない
    * - 2 段目: 実行・作品名・メニュー (中央のまま — #41 の 3)
    *
    * ファイルのタブはコードの欄へ移したので (ADR 0099 決定 4)、3 段目は無くなった。
@@ -1958,7 +1987,7 @@ const presencePingMs = presenceTiming(
         "start end"
         "center center";
       grid-template-rows: 2.5rem 1.75rem;
-      grid-template-columns: auto minmax(min-content, 1fr);
+      grid-template-columns: minmax(0, 1fr) auto;
       row-gap: 0;
     }
 
