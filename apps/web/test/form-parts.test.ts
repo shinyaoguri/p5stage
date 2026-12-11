@@ -84,7 +84,6 @@ describe("アバターとチップは四角", () => {
     ["components/ProfileFrame.astro", ".avatar"],
     ["components/ProfileFrame.astro", ".badge"],
     ["styles/sketch-bar.css", ".sketch-avatar"],
-    ["styles/sketch-bar.css", ".sketch-bar .site-avatar"],
   ])("%s の %s に丸い角が無い", (file, selector) => {
     const body = ruleBody(styleOf(file), selector);
     expect(body, `${selector} の規則が見つからない`).not.toBeNull();

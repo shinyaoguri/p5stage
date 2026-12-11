@@ -201,7 +201,7 @@ test.describe("操作列", () => {
     await expect(toggle.locator("img.account-avatar")).toBeVisible();
     await expect(toggle).toHaveAttribute(
       "aria-label",
-      /^アカウントメニューを開く \(.+\)$/
+      /^メニューを開く \(.+\)$/
     );
     await expect(toggle).toHaveText("");
   });

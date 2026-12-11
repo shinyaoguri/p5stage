@@ -1,0 +1,56 @@
+/*
+ * 帯の右端のメニュー (#635 / ADR 0099 決定 5)。器は components/BarMenu.astro、
+ * アカウントの節は scripts/auth/account-panel.ts が足す。
+ *
+ * ネイティブの `popover` (`popovertarget`) で開く。ソースの入手経路 (ADR 0022) が
+ * ここにあるので、JS が無くても、ログインしていなくても開く必要がある。項目の形は
+ * ほかのメニューと同じ `.menu-item` (menu.css) に乗せる。
+ *
+ * 置き場所は帯のすぐ下・右端。帯の高さはページが `--bar-menu-top` で渡す (作品ページは
+ * `--sketch-top`、エディタは `--editor-top`)。右端は帯の内側の余白にそろえる
+ * (`--bar-menu-right`)。
+ */
+
+.bar-menu-host {
+  display: flex;
+  align-items: center;
+}
+
+.bar-menu {
+  position: fixed;
+  inset: calc(var(--bar-menu-top, var(--bar-height)) + var(--unit) / 2)
+    var(--bar-menu-right, var(--unit)) auto auto;
+  min-width: 12rem;
+  max-width: 16rem;
+  margin: 0;
+  padding: calc(var(--stroke) + 0.25rem);
+  border: var(--stroke) solid var(--fg);
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--ui-font-family, inherit);
+  font-size: 0.75rem;
+}
+
+.bar-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+/* 群は箱を作らず、項目がパネルの直接の子として並ぶ (menu.css の `.menu-group` と同じ)。 */
+.bar-menu-site,
+.bar-menu-account {
+  display: contents;
+}
+
+.bar-menu-account[hidden],
+.bar-menu-scheme[hidden] {
+  display: none;
+}
+
+/* 明暗の 3 択 (ADR 0070)。最初の群の下に右寄せで小さく。 */
+.bar-menu-scheme {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.25rem 0.375rem;
+}

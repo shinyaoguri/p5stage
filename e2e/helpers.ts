@@ -313,15 +313,19 @@ export function accountMenuToggle(page: Page): Locator {
 }
 
 /**
- * アカウントメニューを開く。
+ * 帯の右端のメニュー (アカウントと「その他」— ADR 0099 決定 5) を開く。作品ページと
+ * エディタで同じ部品。
  *
- * 開いているときに押し直すと閉じてしまうので、**閉じているときだけ押す**。
+ * 開いているときに押し直すと閉じてしまうので、**閉じているときだけ押す**。器はネイティブの
+ * `popover` で、開いているかは `:popover-open` で見る (`aria-expanded` は DOM の属性に出ない)。
  */
 export async function openAccountMenu(page: Page): Promise<void> {
-  const toggle = accountMenuToggle(page);
-  if ((await toggle.getAttribute("aria-expanded")) === "true") return;
-  await toggle.click();
-  await expect(page.locator("#account-menu")).toBeVisible();
+  const menu = page.locator("#account-menu");
+  if (await menu.evaluate((element) => element.matches(":popover-open"))) {
+    return;
+  }
+  await accountMenuToggle(page).click();
+  await expect(menu).toBeVisible();
 }
 
 /**

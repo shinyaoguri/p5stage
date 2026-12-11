@@ -13,13 +13,8 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import {
-  answerConfirm,
-  confirmDialog,
-  login,
-  openAccountMenu,
-  openEditor,
-} from "./helpers";
+import { FAKE_VIEWER } from "./fake-github/viewer";
+import { answerConfirm, confirmDialog, login, openEditor } from "./helpers";
 
 /** ソースの置き場 (apps/web/src/lib/site/source.ts)。 */
 const SOURCE_URL = "https://github.com/shinyaoguri/p5stage";
@@ -133,51 +128,104 @@ test.describe("サイト共通のフッター", () => {
   });
 });
 
-test.describe("作品ページのソースの入手経路 (#466)", () => {
-  /** 帯の「その他」を押して、開いたメニューを返す。 */
-  async function openMore(page: Page) {
-    await page.locator("#sketch-more-toggle").click();
-    const menu = page.locator("#sketch-more");
-    await expect(menu).toBeVisible();
-    return menu;
-  }
+/**
+ * 作品ページとエディタは全面表示でフッターを持たない。ソースの入手経路 (AGPL 13 条 —
+ * ADR 0022) は、帯の右端のメニュー (両画面で同じ部品 — ADR 0099 決定 5) の最初の群に
+ * 文字のリンクで置く。器は HTML に描く popover で、未ログインでも JS 無しでも開く。
+ */
+for (const screen of [
+  { name: "作品ページ", path: SKETCH_PATH },
+  { name: "エディタ", path: "/edit" },
+] as const) {
+  test.describe(`${screen.name}のソースの入手経路 (#466 → ADR 0099)`, () => {
+    /** 右端のメニューを押して、開いた器を返す。 */
+    async function openBarMenu(page: Page) {
+      await page.locator("#account-menu-toggle").click();
+      const menu = page.locator("#account-menu");
+      await expect(menu).toBeVisible();
+      return menu;
+    }
 
-  test("フッターは載せず、帯の「その他」からソースコードへ辿れる", async ({
-    page,
-  }) => {
-    await page.goto(SKETCH_PATH);
-    await expect(siteFooter(page)).toHaveCount(0);
+    test("フッターは載せず、右端のメニューの最初の群からソースコードへ辿れる", async ({
+      page,
+    }) => {
+      await page.goto(screen.path);
+      await expect(siteFooter(page)).toHaveCount(0);
 
-    const menu = await openMore(page);
-    // アイコンだけにせず、文字のリンクで出す (13 条の「目立つ形で」)。
-    const source = menu.getByRole("link", { name: "ソースコード" });
-    await expect(source).toBeVisible();
-    await expect(source).toHaveAttribute("href", SOURCE_URL);
-    // 作品を見ているページを残して、外へは新しいタブで出る。
-    await expect(source).toHaveAttribute("target", "_blank");
-    await expect(menu.getByRole("link", { name: "稼働状況" })).toHaveAttribute(
-      "href",
-      STATUS_URL
-    );
-    await expect(menu).not.toContainText("AGPL");
-
-    // Esc で閉じる (ネイティブの popover)。
-    await page.keyboard.press("Escape");
-    await expect(menu).toBeHidden();
-  });
-
-  test.describe("スクリプトが動かなくても", () => {
-    test.use({ javaScriptEnabled: false });
-
-    test("「その他」は開き、ソースコードへ辿れる", async ({ page }) => {
-      await page.goto(SKETCH_PATH);
-      const menu = await openMore(page);
+      const menu = await openBarMenu(page);
+      // アイコンだけにせず、文字のリンクで出す (13 条の「目立つ形で」)。
+      const source = menu.getByRole("link", { name: "ソースコード" });
+      await expect(source).toBeVisible();
+      await expect(source).toHaveAttribute("href", SOURCE_URL);
+      // 見ている (書いている) ページを残して、外へは新しいタブで出る。
+      await expect(source).toHaveAttribute("target", "_blank");
       await expect(
-        menu.getByRole("link", { name: "ソースコード" })
-      ).toHaveAttribute("href", SOURCE_URL);
+        menu.getByRole("link", { name: "稼働状況" })
+      ).toHaveAttribute("href", STATUS_URL);
+      await expect(menu.getByRole("link", { name: "トップ" })).toHaveAttribute(
+        "href",
+        "/"
+      );
+      await expect(menu).not.toContainText("AGPL");
+
+      // アカウントの節より前にある (ログインの導線に押し出されない)。
+      await expect(
+        page.locator(".account-panel[data-ready='true']")
+      ).toBeAttached();
+      const order = await menu.evaluate((element) => {
+        const source = element.querySelector("#bar-menu-source");
+        const login = element.querySelector("#login");
+        if (source === null || login === null) return null;
+        return Boolean(
+          source.compareDocumentPosition(login) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+        );
+      });
+      expect(order).toBe(true);
+
+      // Esc で閉じる (ネイティブの popover)。
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+    });
+
+    test("ログイン中もソースコードは最初の群にあり、アカウントの節はその後に足される", async ({
+      page,
+    }) => {
+      await openEditor(page);
+      await login(page);
+      await page.goto(screen.path);
+      await expect(
+        page.locator(".account-panel[data-ready='true']")
+      ).toBeAttached();
+
+      const menu = await openBarMenu(page);
+      const items = await menu
+        .locator(".menu-item:visible, .menu-note:visible")
+        .allTextContents();
+      const trimmed = items.map((text) => text.trim());
+      expect(trimmed.indexOf("ソースコード")).toBeLessThan(
+        trimmed.indexOf(`@${FAKE_VIEWER.login}`)
+      );
+      await expect(
+        menu.getByRole("link", { name: "自分のページ" })
+      ).toHaveAttribute("href", `/@${FAKE_VIEWER.login}`);
+      await expect(menu.locator("#logout")).toBeVisible();
+      await expect(menu.locator("#login")).toBeHidden();
+    });
+
+    test.describe("スクリプトが動かなくても", () => {
+      test.use({ javaScriptEnabled: false });
+
+      test("右端のメニューは開き、ソースコードへ辿れる", async ({ page }) => {
+        await page.goto(screen.path);
+        const menu = await openBarMenu(page);
+        await expect(
+          menu.getByRole("link", { name: "ソースコード" })
+        ).toHaveAttribute("href", SOURCE_URL);
+      });
     });
   });
-});
+}
 
 test.describe("エディタのソースの入手経路", () => {
   test("フッターは載せず、ホームへ戻るリンクからトップのフッターへ辿れる", async ({
@@ -259,22 +307,4 @@ test.describe("エディタのソースの入手経路", () => {
       ).toHaveAttribute("href", "/");
     });
   });
-
-  for (const loggedIn of [false, true]) {
-    test(`アカウントメニューにソースコードの項目は無い (${loggedIn ? "ログイン中" : "未ログイン"})`, async ({
-      page,
-    }) => {
-      await openEditor(page);
-      if (loggedIn) await login(page);
-
-      await openAccountMenu(page);
-      const menu = page.locator("#account-menu");
-      // 項目が揃うまで待ってから、無いことを確かめる (空のうちに見て通らないように)。
-      await expect(menu.locator(loggedIn ? "#logout" : "#login")).toBeVisible();
-      await expect(
-        menu.getByRole("link", { name: /ソースコード/ })
-      ).toHaveCount(0);
-      await expect(menu.locator(`a[href="${SOURCE_URL}"]`)).toHaveCount(0);
-    });
-  }
 });

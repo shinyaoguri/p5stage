@@ -116,11 +116,9 @@ test.describe("明暗", () => {
     const monacoRoot = page.locator(".monaco-editor").first();
     await expect(monacoRoot).toHaveClass(/\bvs-dark\b/);
 
-    // 明暗はアカウントメニューには並べず、設定パネルの「テーマ」群に置く (#507)。
+    // 明暗は設定パネルの「テーマ」群 (#507) と、右端のメニュー (作品ページと同じ部品 —
+    // ADR 0099 決定 5) の両方にある。まず設定パネルで選ぶ。
     await openAccountMenu(page);
-    await expect(
-      page.locator("#account-menu").getByRole("button", { name: "ライト" })
-    ).toHaveCount(0);
     await page.locator("#settings-toggle").click();
     const select = settingsDrawer(page).getByLabel("明暗");
     await expect(select).toHaveValue("system");
@@ -129,6 +127,23 @@ test.describe("明暗", () => {
     // 既定テーマは紙の札の版 (transparent-light、土台は vs) に当て直す。
     await expect(monacoRoot).toHaveClass(/\bvs\b/);
     await expect(monacoRoot).not.toHaveClass(/\bvs-dark\b/);
+
+    // 右端のメニューの 3 択も追いつく。メニューで選び直すと設定パネルの選択も追いつく。
+    // 全高のドロワーは帯の右端 (メニューを開くボタン) に重なるので、先に閉じる。
+    await settingsDrawer(page).locator(".settings-panel-close").click();
+    await openAccountMenu(page);
+    const menuScheme = page
+      .locator("#account-menu")
+      .getByRole("group", { name: "明暗" });
+    await expect(
+      menuScheme.getByRole("button", { name: "ライト" })
+    ).toHaveAttribute("aria-pressed", "true");
+    await menuScheme.getByRole("button", { name: "ダーク" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-scheme", "dark");
+    await expect(select).toHaveValue("dark");
+    await expect(monacoRoot).toHaveClass(/\bvs-dark\b/);
+    await menuScheme.getByRole("button", { name: "ライト" }).click();
+    await expect(select).toHaveValue("light");
 
     // 開き直しても最初から明の版で描き、設定パネルの選択も覚えた値を指す。
     await openEditor(page);
