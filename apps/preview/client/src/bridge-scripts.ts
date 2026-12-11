@@ -383,3 +383,78 @@ export function activityBridgeScript(
 })();
 </script>`;
 }
+
+/**
+ * 委譲されていない機能を作品が使おうとして断られたことを親 (ランナー) へ知らせる (#627)。
+ *
+ * 閲覧の場面ではカメラ・マイク・MIDI を最初は委譲しない。作品の `getUserMedia` /
+ * `requestMIDIAccess` を包み、断られたときに**文書の Permissions Policy で止められていた
+ * 機能だけ**を知らせる。委譲されたうえで閲覧者がブラウザのプロンプトで断ったときは
+ * 知らせない (もう一度尋ねても同じ答えになる)。Policy を読めないブラウザでは、求めた
+ * 機能をそのまま知らせる — 本体は委譲済みなら無視する。
+ *
+ * - 作品から見た結果は変えない (同じ値で解決・同じエラーで失敗する)
+ * - 知らせが届かなくても作品は動く (使えないのは断られた機能だけ)
+ */
+export function permissionBridgeScript(runnerOrigin: string): string {
+  return `<script>
+(function () {
+  var TARGET = ${serializeForScript(runnerOrigin)};
+  var policy = document.permissionsPolicy || document.featurePolicy || null;
+
+  function blocked(features) {
+    if (policy === null || typeof policy.allowsFeature !== "function") {
+      return features;
+    }
+    return features.filter(function (feature) {
+      try {
+        return !policy.allowsFeature(feature);
+      } catch (e) {
+        return true;
+      }
+    });
+  }
+
+  function report(features, error) {
+    var name = error && error.name;
+    if (name !== "NotAllowedError" && name !== "SecurityError") return;
+    var list = blocked(features);
+    if (list.length === 0) return;
+    try {
+      window.parent.postMessage(
+        { source: "p5stage-sketch", kind: "permission-blocked", features: list },
+        TARGET
+      );
+    } catch (e) {
+      /* 知らせが届かなくても、作品は断られた機能なしで動く */
+    }
+  }
+
+  function wrap(owner, name, featuresFor) {
+    if (!owner || typeof owner[name] !== "function") return;
+    var original = owner[name];
+    owner[name] = function () {
+      var features = featuresFor(arguments[0]);
+      var result = original.apply(this, arguments);
+      if (result && typeof result.then === "function") {
+        result.then(null, function (error) {
+          report(features, error);
+        });
+      }
+      return result;
+    };
+  }
+
+  var media = navigator.mediaDevices;
+  wrap(media, "getUserMedia", function (constraints) {
+    var features = [];
+    if (constraints && constraints.video) features.push("camera");
+    if (constraints && constraints.audio) features.push("microphone");
+    return features;
+  });
+  wrap(navigator, "requestMIDIAccess", function () {
+    return ["midi"];
+  });
+})();
+</script>`;
+}

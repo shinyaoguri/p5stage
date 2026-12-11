@@ -19,16 +19,24 @@
  * - **Playwright の Chromium は既定で autoplay を無条件に許す**。実機と同じ
  *   `document-user-activation-required` (デスクトップ Chrome の既定) を明示しないと、
  *   委譲が切れていても `running` になる
+ *
+ * 閲覧の場面 (作品ページ) ではカメラ・マイク・MIDI を最初は委譲せず、閲覧者が作品の上の
+ * ボタンで許してから委譲する (#627)。末尾の describe がそれを押さえる。
  */
 
 import { expect, test } from "@playwright/test";
 
+import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   consolePanel,
   expectGeneration,
+  login,
   openEditor,
+  previewFrame,
+  saveNewSketch,
   typeIntoEditor,
 } from "./helpers";
+import { WEB_ORIGIN } from "./origins";
 
 test.use({
   launchOptions: {
@@ -134,5 +142,74 @@ test.describe("スケッチへの権限委譲", () => {
     );
     await expect(consolePanel(page)).toContainText("audio:suspended");
     await expect(consolePanel(page)).toContainText("camera:NotAllowedError");
+  });
+});
+
+/**
+ * 作品ページで見る値。作品ページにはコンソールの欄が無いので、作品自身が文書の題に
+ * 書き、テストはスケッチの文書 (`about:srcdoc`) から読む。読むだけなので、evaluate が
+ * user gesture 付きで走ることはここでは効かない。
+ */
+const VIEW_PROBE =
+  'navigator.mediaDevices.getUserMedia({ video: true }).then((s) => { document.title = "camera:tracks=" + s.getVideoTracks().length; s.getTracks().forEach((t) => t.stop()); }, (e) => { document.title = "camera:" + e.name; });';
+
+/** 中身のあるスケッチの文書の題。差し替えの途中で外れたフレームは飛ばす。 */
+async function sketchTitles(page: import("@playwright/test").Page) {
+  const titles: string[] = [];
+  for (const frame of page.frames()) {
+    if (frame.url() !== "about:srcdoc") continue;
+    try {
+      titles.push(await frame.evaluate(() => document.title));
+    } catch {
+      // 次の呼び出しで見直す。
+    }
+  }
+  return titles;
+}
+
+test.describe("閲覧の場面の委譲 (#627)", () => {
+  test("作品ページでは閲覧者が許すまでカメラを渡さず、許したら渡す", async ({
+    page,
+    browser,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await typeIntoEditor(page, VIEW_PROBE);
+    const id = await saveNewSketch(page, "カメラを使う作品", "public");
+
+    // ブラウザ自身の許可は与えておく。止めているのが p5stage の委譲であることを見るため。
+    const viewer = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      permissions: ["camera", "microphone"],
+    });
+    const viewerPage = await viewer.newPage();
+    try {
+      await viewerPage.goto(`/@${FAKE_VIEWER.login}/${id}`);
+
+      // 最初は委譲していない。作品のカメラは断られる。
+      await expect(previewFrame(viewerPage)).not.toHaveAttribute(
+        "allow",
+        /camera/
+      );
+      await expect
+        .poll(() => sketchTitles(viewerPage), { timeout: 15_000 })
+        .toContain("camera:NotAllowedError");
+
+      // 断られたことを受けて、作品の上に許す操作が出る。
+      const grant = viewerPage.getByRole("button", {
+        name: "この作品にカメラを使わせる",
+      });
+      await expect(grant).toBeVisible();
+      await grant.click();
+
+      // 委譲を広げて読み込み直し、同じ作品を動かし直す。今度はカメラが取れる。
+      await expect(grant).toHaveCount(0);
+      await expect(previewFrame(viewerPage)).toHaveAttribute("allow", /camera/);
+      await expect
+        .poll(() => sketchTitles(viewerPage), { timeout: 15_000 })
+        .toContain("camera:tracks=1");
+    } finally {
+      await viewer.close();
+    }
   });
 });
