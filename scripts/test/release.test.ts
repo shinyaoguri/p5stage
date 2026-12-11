@@ -14,12 +14,19 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  DEPLOY_JOB,
-  WEB_DEPLOY_STEP,
-  deployedSha,
-  findDeployedSha,
-} from "../release.mjs";
+// @ts-expect-error -- JS のスクリプト (型定義を持たない)。
+import * as release from "../release.mjs";
+
+const { DEPLOY_JOB, WEB_DEPLOY_STEP, deployedSha, findDeployedSha } =
+  release as {
+    DEPLOY_JOB: string;
+    WEB_DEPLOY_STEP: string;
+    deployedSha: (run: unknown) => string | null;
+    findDeployedSha: (
+      ids: string[],
+      view: (id: string) => unknown
+    ) => string | null;
+  };
 
 const SCRIPT = fileURLToPath(new URL("../release.mjs", import.meta.url));
 
