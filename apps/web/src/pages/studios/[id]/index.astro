@@ -37,7 +37,6 @@ import {
   entryLimitReached,
   isAfterDeadline,
   receivingState,
-  memberLabel,
   memberNamesVisible,
   isCodeHidden,
 } from "../../../lib/studios/access";
@@ -206,7 +205,8 @@ const ownMember =
     : (page.members.find((member) => member.userId === viewerId) ?? null);
 /**
  * 作品の作者がこのスタジオで名乗った名前 (ADR 0082)。所属者にだけ引ける
- * (`loadStudioPage` が非所属者には名前を返さない)。カードの @login に添えて出す。
+ * (`loadStudioPage` が非所属者には名前を返さない)。コレクションのカードの作者欄を
+ * 「名前 @login」にする (#591 — `SketchGrid` の `authorName`)。
  */
 const namesByUser = new Map(
   memberNamesVisible(role)
@@ -673,7 +673,15 @@ const memberGroups = [
                     </p>
                   ) : (
                     <div class="entries" data-entries>
-                      <SketchGrid cards={entry.cards}>
+                      <SketchGrid
+                        cards={entry.cards}
+                        authorName={(_card, index) => {
+                          const owner = entry.entries[index]?.sketch.ownerId;
+                          return owner === undefined
+                            ? null
+                            : (namesByUser.get(owner) ?? null);
+                        }}
+                      >
                         {(_card: unknown, index: number) => {
                           const item = entry.entries[index];
                           if (item === undefined) return null;
@@ -686,14 +694,6 @@ const memberGroups = [
                               data-entry
                               data-sketch-id={added.sketchId}
                             >
-                              {namesByUser.has(sketch.ownerId) && (
-                                <span class="entry-name" data-entry-name>
-                                  {memberLabel(
-                                    sketch.ownerLogin,
-                                    namesByUser.get(sketch.ownerId) ?? null
-                                  )}
-                                </span>
-                              )}
                               {item.award !== null && (
                                 <span
                                   class="chip chip-now chip-small"
@@ -1414,12 +1414,6 @@ const memberGroups = [
     margin-left: 0.5rem;
     color: var(--muted);
     font-weight: 400;
-  }
-
-  .entry-name {
-    flex-basis: 100%;
-    color: var(--fg);
-    overflow-wrap: anywhere;
   }
 
   /* 名簿の細い欄に収める (入力欄は欄の幅いっぱい、注記は折り返す)。 */

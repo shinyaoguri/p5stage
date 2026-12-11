@@ -23,6 +23,8 @@
  * - 付け足しのある一覧 (スタジオ) は、印とボタンがカードの下に付くので、題を下に置く
  *   ゆったりした並びのまま (#397 で作り直す)。カードは日時を出さない — スタジオで見たいのは
  *   付け足し側が出す「出した日時」で、作品の更新日時を並べると日時が 2 つ続く (#579)
+ * - 作者の名前 (`authorName`) を渡された一覧 (スタジオ) は、作者欄を「名前 @login」にする
+ *   (#591 / ADR 0082)。欄に入り切らなければ名前の側だけを省略し、`@login` は切らない
  */
 import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
@@ -31,6 +33,7 @@ import { configuredAssetsOrigin } from "../lib/assets/delivery-origin";
 import { runOriginFor, sketchOriginTemplate } from "../lib/preview/run-origin";
 import { SKETCH_GRID_SIZE_PRE_PAINT_SCRIPT } from "../lib/csp/pre-paint";
 import type { SketchCard } from "../lib/sketches/card";
+import { memberLabel } from "../lib/studios/access";
 import {
   DEFAULT_SKETCH_GRID_SIZE,
   SKETCH_GRID_SIZES,
@@ -46,6 +49,15 @@ interface Props {
    * 見出しが言っている。
    */
   showAuthor?: boolean;
+  /**
+   * カードの作者がそのスタジオで名乗った名前を引く (#591 / ADR 0082)。名前があれば作者欄を
+   * 「名前 @login」にし、無ければ (null) 今のまま `@login` だけを出す。
+   *
+   * 渡すのは**スタジオのページだけ**で、名前を見せてよい閲覧者 (所属者) のときに限る。
+   * 名前は `SketchCard` に持たせない — 持たせるとスタジオの外の一覧に漏れうる
+   * (ADR 0082 決定 2「スタジオの外には出さない」)。
+   */
+  authorName?: (card: SketchCard, index: number) => string | null;
   /**
    * 続きのページの URL (UI 刷新 U-1)。無ければ null。
    *
@@ -74,6 +86,7 @@ interface Props {
 const {
   cards,
   showAuthor = true,
+  authorName,
   nextHref = null,
   shelf = false,
   rail = false,
@@ -188,6 +201,7 @@ const sizable = !loose && !shelf && !rail;
       {cards.map((card, index) => {
         // リンクの無いカード (コードを隠したスタジオのピック — ADR 0055) は <div> で描く。
         const Card = card.href === null ? "div" : "a";
+        const name = authorName?.(card, index) ?? null;
         return (
           <li>
             <Card
@@ -235,7 +249,21 @@ const sizable = !loose && !shelf && !rail;
                 サムネイルの枠の外に置く — 枠の寸法はホバー再生が縮め方を出すのに使う */}
               <div class="card-caption">
                 <h3 class="card-title">{card.title}</h3>
-                {showAuthor && <p class="card-author">@{card.ownerLogin}</p>}
+                {showAuthor &&
+                  (name === null ? (
+                    <p class="card-author">@{card.ownerLogin}</p>
+                  ) : (
+                    /* 名前だけを出さない (ADR 0082 決定 3)。読み上げとコピーでは「名前 @login」の
+                     1 続き。省略しない全文は title に持つ */
+                    <p
+                      class="card-author card-author-named"
+                      title={memberLabel(card.ownerLogin, name)}
+                      data-card-author-named
+                    >
+                      <span class="card-author-name">{name}</span>{" "}
+                      <span class="card-author-login">@{card.ownerLogin}</span>
+                    </p>
+                  ))}
               </div>
               {/* ライブ中 (#205)。サムネイルの左上に重ねるが、DOM では名前の後に置く — リンクの
                 読み上げが「作品名 作者 ライブ中」の順になる。最大 60 秒遅れうる (card.ts)。
@@ -516,6 +544,29 @@ const sizable = !loose && !shelf && !rail;
     font-size: var(--text-label);
     line-height: 1.5;
     overflow-wrap: anywhere;
+  }
+
+  /* 名前のある作者欄 (#591)。1 行に詰め、入り切らなければ名前の側だけを省略する。
+     `@login` は切らない (ADR 0082 の追記 — 同じ名を名乗った人を login で見分けるため)。 */
+  .card-author-named {
+    display: flex;
+    gap: 0.375em;
+    align-items: baseline;
+    min-width: 0;
+    /* 名前は本文の書体、`@login` だけ等幅 (名簿と同じ — #578)。 */
+    font-family: inherit;
+    white-space: nowrap;
+  }
+
+  .card-author-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .card-author-login {
+    flex: none;
+    font-family: var(--code-font-family);
   }
 
   /* 題と作者の札 (ADR 0067 決定 5)。作品の左下に墨の地で常に出す。作品を隠しすぎないよう
