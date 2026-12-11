@@ -797,6 +797,24 @@ test.describe("画面の証跡 @shots", () => {
     });
   });
 
+  test("作品ページの上端 (320・作者本人) @shots", async ({ page }) => {
+    await openEditor(page);
+    await login(page);
+    await typeIntoEditor(
+      page,
+      "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
+    );
+    const id = await saveNewSketch(page, "水面のドローイング", "public");
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator("#sketch-copy-button")).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 568 });
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/sketch-page-own-narrow.png`,
+      clip: { x: 0, y: 0, width: 320, height: 120 },
+    });
+  });
+
   test("作品ページ @shots", async ({ page }) => {
     // 作品を全面に描き、上端の帯・左下の版の札・右下の反応を載せる (#466 / ADR 0079)。
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -1897,24 +1915,6 @@ test.describe("画面の証跡 @shots", () => {
     await page.screenshot({
       path: `${OUT}/editor-top-narrow.png`,
       clip: { x: 0, y: 0, width: 375, height: 160 },
-    });
-  });
-
-  test("作品ページの上端 (320・作者本人) @shots", async ({ page }) => {
-    await openEditor(page);
-    await login(page);
-    await typeIntoEditor(
-      page,
-      "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
-    );
-    const id = await saveNewSketch(page, "水面のドローイング", "public");
-    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
-    await expect(page.locator("#sketch-copy-button")).toBeVisible();
-    await page.setViewportSize({ width: 320, height: 568 });
-    await settle(page);
-    await page.screenshot({
-      path: `${OUT}/sketch-page-own-narrow.png`,
-      clip: { x: 0, y: 0, width: 320, height: 120 },
     });
   });
 
