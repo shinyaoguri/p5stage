@@ -38,7 +38,7 @@
  * - 名前は 1 ページに 1 つ (ADR 0095 の影響の節)。出し入れする出口 (ホーム / 作品ページへ)
  *   は出ている方にだけ付ける
  * - 組の位置と大きさは補間しない (ヘッダー・フッターと同じ)。中身が同じなら止まって見え、
- *   違えば (名札・出口) その場で入れ替わる
+ *   違えば (名札・出口) その場で入れ替わる。帯の槽は元の写しを描かない (下の #688 の節)
  * - 実行 iframe は文書ごと作り直されるので、作品は最初から走り直す。見た目の上で留めるだけ
  *   (ADR 0095 決定 2)
  */
@@ -100,5 +100,38 @@
 ::view-transition-group(sketch-bar-menu),
 ::view-transition-group(sketch-stage),
 ::view-transition-group(sketch-code) {
+  animation: none;
+}
+
+/*
+ * 帯の槽は、元の写しを出さず新しい写しだけを置く (#688)。
+ *
+ * 組の `animation: none` は長さも 0 に戻すので、それを受け継ぐ写しのフェードは一瞬で終わり、
+ * 新旧とも不透明なまま本文のクロスフェードが終わるまで重なって残る。しかも写しは組 (= 新しい
+ * 槽の箱) の幅に合わせて縦横比を保ったまま伸びるので、中身の違う槽では元の写しが拡大されて
+ * 帯の外へはみ出す (エディタの 180×28 の名札が、作品ページの名札の幅で 968×151 になる)。
+ *
+ * 新しい写しは移った瞬間からそのまま出し、元の写しは描かない。中身が同じ槽 (右の群・帯の地) は
+ * 同じ絵が同じ所に置き換わるので止まって見え、違う槽 (出口・名札・表示モード) は帯の中で
+ * その場で入れ替わる (ADR 0099 決定 7)。新しい写しをフェードで出すと、同じ絵のアイコンまで
+ * 一度消えて点滅して見えるので、動きは付けない。
+ */
+::view-transition-old(sketch-bar),
+::view-transition-old(sketch-bar-exit),
+::view-transition-old(sketch-bar-name),
+::view-transition-old(sketch-bar-view),
+::view-transition-old(sketch-bar-info),
+::view-transition-old(sketch-bar-fullscreen),
+::view-transition-old(sketch-bar-menu) {
+  display: none;
+}
+
+::view-transition-new(sketch-bar),
+::view-transition-new(sketch-bar-exit),
+::view-transition-new(sketch-bar-name),
+::view-transition-new(sketch-bar-view),
+::view-transition-new(sketch-bar-info),
+::view-transition-new(sketch-bar-fullscreen),
+::view-transition-new(sketch-bar-menu) {
   animation: none;
 }

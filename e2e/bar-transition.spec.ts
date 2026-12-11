@@ -24,6 +24,78 @@ const SHARED = [
   "sketch-code",
 ] as const;
 
+/** 帯の槽の組の名前 (実行面・コードを除く)。 */
+const BAR_SLOTS = SHARED.filter((name) => name.startsWith("sketch-bar"));
+
+/** 遷移が組まれた時点の、帯の槽の元の写しと新しい写しの見え方。 */
+interface SlotSnapshot {
+  readonly name: string;
+  readonly group: { readonly width: number; readonly height: number };
+  /** 元の写し。描かれないなら null。 */
+  readonly old: { readonly width: number; readonly height: number } | null;
+  readonly newOpacity: string;
+}
+
+declare global {
+  interface Window {
+    __barTransition?: { transition: boolean; slots: SlotSnapshot[] };
+  }
+}
+
+/**
+ * 遷移先の `pagereveal` で、帯の槽ごとに組・元の写し・新しい写しの寸法と不透明度を記録する。
+ * 写しの寸法は擬似要素の計算値でしか読めない (箱の位置は DOM に出ない)。
+ */
+async function recordBarTransition(page: Page): Promise<void> {
+  await page.addInitScript((slots: readonly string[]) => {
+    window.addEventListener("pagereveal", (event) => {
+      const transition = (
+        event as Event & { viewTransition?: ViewTransition | null }
+      ).viewTransition;
+      if (transition == null) {
+        window.__barTransition = { transition: false, slots: [] };
+        return;
+      }
+      void transition.ready.then(() => {
+        const style = (pseudo: string) =>
+          getComputedStyle(document.documentElement, pseudo);
+        window.__barTransition = {
+          transition: true,
+          slots: slots.map((name) => {
+            const group = style(`::view-transition-group(${name})`);
+            const old = style(`::view-transition-old(${name})`);
+            return {
+              name,
+              group: {
+                width: parseFloat(group.width),
+                height: parseFloat(group.height),
+              },
+              old:
+                old.display === "none" || old.opacity === "0"
+                  ? null
+                  : {
+                      width: parseFloat(old.width),
+                      height: parseFloat(old.height),
+                    },
+              newOpacity: style(`::view-transition-new(${name})`).opacity,
+            };
+          }),
+        };
+      });
+    });
+  }, BAR_SLOTS);
+}
+
+async function barTransition(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => window.__barTransition))
+    .not.toBeUndefined();
+  const recorded = await page.evaluate(() => window.__barTransition);
+  if (recorded === undefined)
+    throw new Error("pagereveal が記録されていません");
+  return recorded;
+}
+
 /** 描かれている要素の `view-transition-name` を数える (none は除く)。 */
 async function transitionNames(page: Page): Promise<Record<string, number>> {
   return page.evaluate(() => {
@@ -96,5 +168,83 @@ test.describe("作品ページとエディタの行き来", () => {
     await page.locator("#sketch-edit-link").click();
     await expect(page.locator(".editor-bar .view-toggle")).toBeVisible();
     expect(await rightSlots(page)).toEqual(pageNarrow);
+  });
+
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    test(`${viewport.width}×${viewport.height}: 移る間、帯の槽の元の写しは伸びて帯の外へ重ならず、新しい写しはすぐ出る (#688)`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await recordBarTransition(page);
+      await openEditor(page);
+      await login(page);
+      await saveNewSketch(page, "E2E 名札の入れ替わり", "public");
+      await expect(page.locator(".editor-bar .view-toggle")).toBeVisible();
+
+      // エディタ → 作品ページ。名札の中身 (実行・名前・作品メニュー ↔ 題・作者) と幅が違う。
+      await page.locator("#sketch-page-exit").click();
+      await expect(page.locator(".sketch-page")).toBeVisible();
+      const toPage = await barTransition(page);
+      expect(toPage.transition).toBe(true);
+      for (const slot of toPage.slots) {
+        // 元の写しを描くなら、組 (= 新しい槽の箱) を越えて伸びてはならない。
+        if (slot.old !== null) {
+          expect(
+            slot.old.width,
+            `${slot.name} の元の写しの幅`
+          ).toBeLessThanOrEqual(slot.group.width + 0.5);
+          expect(
+            slot.old.height,
+            `${slot.name} の元の写しの高さ`
+          ).toBeLessThanOrEqual(slot.group.height + 0.5);
+        }
+        // 留める槽は移った瞬間から出ている (フェードで出すと同じ絵のアイコンが点滅する)。
+        expect(slot.newOpacity, `${slot.name} の新しい写し`).toBe("1");
+      }
+
+      // 作品ページ → エディタも同じ。
+      await page.evaluate(() => {
+        delete window.__barTransition;
+      });
+      await page.locator("#sketch-edit-link").click();
+      await expect(page.locator(".editor-bar .view-toggle")).toBeVisible();
+      const toEditor = await barTransition(page);
+      expect(toEditor.transition).toBe(true);
+      for (const slot of toEditor.slots) {
+        if (slot.old !== null) {
+          expect(
+            slot.old.width,
+            `${slot.name} の元の写しの幅`
+          ).toBeLessThanOrEqual(slot.group.width + 0.5);
+          expect(
+            slot.old.height,
+            `${slot.name} の元の写しの高さ`
+          ).toBeLessThanOrEqual(slot.group.height + 0.5);
+        }
+        expect(slot.newOpacity, `${slot.name} の新しい写し`).toBe("1");
+      }
+    });
+  }
+
+  test.describe("動きを減らす設定", () => {
+    test.use({ reducedMotion: "reduce" });
+
+    test("エディタから作品ページへは遷移の動きを付けずに移る", async ({
+      page,
+    }) => {
+      await recordBarTransition(page);
+      await openEditor(page);
+      await login(page);
+      await saveNewSketch(page, "E2E 動きを減らす", "public");
+      await page.locator("#sketch-page-exit").click();
+      await expect(page.locator(".sketch-page")).toBeVisible();
+      expect(await barTransition(page)).toEqual({
+        transition: false,
+        slots: [],
+      });
+    });
   });
 });
