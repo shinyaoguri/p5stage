@@ -383,7 +383,7 @@ test.describe("ライブ中 (作者の接続)", () => {
 
     // 作者用のエンドポイントは限定公開でも在席として受け付ける (#691 / ADR 0108 からは
     // `LIVE_ENDED_CODE` で閉じない)。ライブの選択を送っても、一覧に出さないものには
-    // 印を立てない (ADR 0011)。
+    // フラグを立てない (ADR 0011)。
     const probe = await context.newPage();
     await probe.goto("/");
     await openRawAuthorSocket(probe, id, { live: true });
