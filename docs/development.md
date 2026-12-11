@@ -202,6 +202,13 @@ Issue は起票したらその場で Milestone を付ける (どれから進め�
 gh pr merge <番号> --auto --squash
 ```
 
+dependabot の PR は、minor / patch なら `dependabot-auto-merge` ワークフローが開いた時点で auto-merge を
+掛ける (ADR 0100)。入るかどうかは人の PR と同じく `ci-gate` が決める。major (グループに 1 件でも混ざれば
+その PR ごと) には掛けないので、手で見てから `gh pr merge <番号> --auto --squash` する。このマージは
+`GITHUB_TOKEN` によるので、main の push で走る CI / Deploy と `merge-recheck` を起こさない。dependabot の
+変更は、次に main へ入った PR の push でまとめて検査・デプロイされる。開いたままの dependabot の PR に
+後から掛け直したいときは、PR に `@dependabot rebase` とコメントする (push し直した回でワークフローが走る)。
+
 PR の CI は分岐した時点の main と合わせて走るので、並行する 2 本の PR がそれぞれ green でも、合わさった
 main は誰も検査していない (番号の重複 #378、stylelint の一覧 #442)。main が進むたびに `merge-recheck`
 ワークフロー (`scripts/recheck-merged.sh`・`scripts/merge-recheck.mjs`・ADR 0094) が、開いている PR を
