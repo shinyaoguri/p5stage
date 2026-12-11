@@ -146,7 +146,7 @@ describe("初回の保存", () => {
     const { saver } = createSaver();
 
     saver.markDirty();
-    saver.scheduleSave();
+    saver.scheduleSave(FILES);
     vi.runAllTimers();
 
     // 利用者の GitHub に物を作る操作なので、最初の 1 回は明示の保存だけ。
@@ -162,9 +162,9 @@ describe("保存済みの作品", () => {
     saver.adopt("SKETCH0000000000", GIST);
 
     saver.markDirty();
-    saver.scheduleSave();
-    saver.scheduleSave();
-    saver.scheduleSave();
+    saver.scheduleSave(FILES);
+    saver.scheduleSave(FILES);
+    saver.scheduleSave(FILES);
     await vi.runAllTimersAsync();
 
     expect(calls).toHaveLength(1);
@@ -176,7 +176,7 @@ describe("保存済みの作品", () => {
     const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
     saver.adopt("SKETCH0000000000", GIST);
 
-    saver.scheduleSave();
+    saver.scheduleSave(FILES);
     await vi.runAllTimersAsync();
     await saver.saveNow();
 
@@ -184,7 +184,7 @@ describe("保存済みの作品", () => {
     expect(calls).toEqual([]);
   });
 
-  it("保存中に来た変更は捨てずにもう一度送る", async () => {
+  it("保存中の打鍵だけでは送り直さない (実行も保存もしていない中身は送らない — #665)", async () => {
     const calls = stubApi();
     const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
     saver.adopt("SKETCH0000000000", GIST);
@@ -193,9 +193,116 @@ describe("保存済みの作品", () => {
     const saving = saver.saveNow();
     saver.markDirty();
     await saving;
+    await vi.runAllTimersAsync();
 
-    expect(calls).toHaveLength(2);
-    expect(saver.state.status).toBe("saved");
+    expect(calls).toHaveLength(1);
+    // 送っていない打鍵は手元 (と下書き) に残る。
+    expect(saver.hasUnsentChanges).toBe(true);
+  });
+});
+
+describe("自動保存は実行した中身を送る (#665)", () => {
+  const RUN_A = { "index.html": "<!doctype html>", "sketch.js": "// A" };
+  const RUN_B = { "index.html": "<!doctype html>", "sketch.js": "// B" };
+  const TYPED = { "index.html": "<!doctype html>", "sketch.js": "// typed" };
+
+  /** エディタの今の中身を差し替えられる saver。 */
+  function createEditingSaver(): {
+    saver: SketchSaver;
+    edit: (files: Record<string, string>) => void;
+  } {
+    let current: Record<string, string> = FILES;
+    const saver = new SketchSaver({
+      getFiles: () => current,
+      onState: () => {},
+      sketchId: "SKETCH0000000000",
+    });
+    saver.adopt("SKETCH0000000000", GIST, FILES);
+    return {
+      saver,
+      edit: (files) => {
+        current = files;
+        saver.markDirty();
+      },
+    };
+  }
+
+  it("実行した後の打鍵は送らず、実行した中身を送る", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+
+    edit(RUN_A);
+    saver.scheduleSave(RUN_A);
+    // 間引きの待ちの間に打つ。まだ実行していない。
+    edit(TYPED);
+    await vi.runAllTimersAsync();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toMatchObject({ files: RUN_A });
+    expect(saver.state.savedFiles).toEqual(RUN_A);
+    // 打った分は送っていない。下書きに残す。
+    expect(saver.hasUnsentChanges).toBe(true);
+  });
+
+  it("続けて実行したら、最後に実行した中身だけを送る", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+
+    edit(RUN_A);
+    saver.scheduleSave(RUN_A);
+    edit(RUN_B);
+    saver.scheduleSave(RUN_B);
+    await vi.runAllTimersAsync();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toMatchObject({ files: RUN_B });
+    expect(saver.hasUnsentChanges).toBe(false);
+  });
+
+  it("明示の保存は、その時点の編集内容を送る", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+
+    edit(RUN_A);
+    saver.scheduleSave(RUN_A);
+    edit(TYPED);
+    await saver.saveNow();
+    await vi.runAllTimersAsync();
+
+    // 予約していた自動保存は明示の保存に吸われる。
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toMatchObject({ files: TYPED });
+    expect(saver.hasUnsentChanges).toBe(false);
+  });
+
+  it("保存中に実行したら、着地の後にその実行の中身を送る", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+
+    edit(RUN_A);
+    const saving = saver.saveNow();
+    edit(RUN_B);
+    saver.scheduleSave(RUN_B);
+    await saving;
+    await vi.runAllTimersAsync();
+
+    expect(
+      calls.map((call) => (call.body as { files: unknown }).files)
+    ).toEqual([RUN_A, RUN_B]);
+  });
+
+  it("保存済みの中身と同じ中身を実行しても送らない", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+
+    edit(RUN_A);
+    saver.scheduleSave(RUN_A);
+    // 打って戻して実行した (保存済みの版と同じ)。
+    edit(FILES);
+    saver.scheduleSave(FILES);
+    await vi.runAllTimersAsync();
+
+    expect(calls).toEqual([]);
   });
 });
 
@@ -287,7 +394,10 @@ describe("着地で渡す、保存が送った中身 (#334)", () => {
 
     const saving = saver.saveNow();
     edit("// second");
+    // 書き換えた分を送るのは、それを実行したとき (#665)。
+    saver.scheduleSave({ ...FILES, "sketch.js": "// second" });
     await saving;
+    await vi.runAllTimersAsync();
 
     expect(calls).toHaveLength(2);
     const landed = states
@@ -383,7 +493,7 @@ describe("別の作品へ切り替えたとき", () => {
     const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
     saver.adopt("SKETCH0000000000", GIST);
     saver.markDirty();
-    saver.scheduleSave();
+    saver.scheduleSave(FILES);
 
     saver.detach();
     await vi.runAllTimersAsync();
@@ -464,7 +574,7 @@ describe("Gist が消えて凍結したとき (ADR 0026)", () => {
     saver.freeze();
 
     saver.markDirty();
-    saver.scheduleSave();
+    saver.scheduleSave(FILES);
     await vi.runAllTimersAsync();
     await saver.saveNow();
 
@@ -478,7 +588,7 @@ describe("Gist が消えて凍結したとき (ADR 0026)", () => {
     const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
     saver.adopt("SKETCH0000000000", GIST);
     saver.markDirty();
-    saver.scheduleSave();
+    saver.scheduleSave(FILES);
 
     saver.freeze();
     await vi.runAllTimersAsync();
@@ -593,7 +703,7 @@ describe("利用規約への同意が要ると断られたとき (#290)", () => 
 
     // 実行のたびに断られに行って、ダイアログを出し直させない。
     saver.markDirty();
-    saver.scheduleSave();
+    saver.scheduleSave(FILES);
     await vi.runAllTimersAsync();
     expect(calls).toHaveLength(1);
     expect(asked).toHaveLength(1);
@@ -606,7 +716,7 @@ describe("利用規約への同意が要ると断られたとき (#290)", () => 
 
     // やり直しが通ったら、自動保存も戻る。
     saver.markDirty();
-    saver.scheduleSave();
+    saver.scheduleSave({ ...FILES, "sketch.js": "// changed" });
     await vi.runAllTimersAsync();
     expect(calls).toHaveLength(3);
   });
@@ -744,7 +854,7 @@ describe("編集元の版 (#664)", () => {
     await saver.saveNow();
 
     saver.markDirty();
-    saver.scheduleSave();
+    saver.scheduleSave(FILES);
     await vi.runAllTimersAsync();
 
     expect(calls).toHaveLength(1);
@@ -769,9 +879,52 @@ describe("編集元の版 (#664)", () => {
     expect(saver.baseFiles).toEqual(latest);
     expect(saver.state.status).toBe("dirty");
     // 合わせた中身はまだ送っていない。自動保存も戻る。
-    saver.scheduleSave();
+    saver.scheduleSave(FILES);
     await vi.runAllTimersAsync();
     expect(calls).toHaveLength(2);
     expect(calls[1]?.body).toMatchObject({ baseRevision: "beef5678" });
+  });
+});
+
+describe("断られた自動保存の送り直し (#664 / #665)", () => {
+  it("合わせるものが無ければ、断られた実行の中身をそのまま送り直す", async () => {
+    let refuse = true;
+    const calls = stubApi({
+      put: () =>
+        refuse
+          ? Response.json(
+              {
+                error: "revision_conflict",
+                message: "先に保存されました",
+                currentRevision: "beef5678",
+              },
+              { status: 409 }
+            )
+          : Response.json({ gist: GIST }),
+    });
+    const run = { ...FILES, "sketch.js": "// ran" };
+    let current: Record<string, string> = FILES;
+    const saver = new SketchSaver({
+      getFiles: () => current,
+      onState: () => {},
+      sketchId: "SKETCH0000000000",
+    });
+    saver.adopt("SKETCH0000000000", GIST, FILES);
+    current = run;
+    saver.markDirty();
+    saver.scheduleSave(run);
+    // 実行の後に打った (まだ動かしていない)。
+    current = { ...FILES, "sketch.js": "// typed" };
+    saver.markDirty();
+    await vi.runAllTimersAsync();
+    expect(saver.conflicted).toBe(true);
+
+    refuse = false;
+    saver.rebase("beef5678", FILES, true);
+    await saver.resend();
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.body).toEqual({ files: run, baseRevision: "beef5678" });
+    expect(saver.hasUnsentChanges).toBe(true);
   });
 });

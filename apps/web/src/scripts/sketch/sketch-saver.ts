@@ -10,10 +10,14 @@
  *   自動保存で勝手に作らない。利用者の GitHub に物を作る操作なので、最初の 1 回は
  *   必ず本人の意思で行う
  * - **自動保存** (`scheduleSave`) … 実行のたびに間引いて PATCH する (要件 3.2)。
- *   打鍵ごとではなく実行ごとにするのは、リビジョンが「動かした形」の履歴になるため
+ *   打鍵ごとではなく実行ごとにするのは、リビジョンが「動かした形」の履歴になるため。
+ *   送るのは**実行した中身** (#665)。間引きの待ちの間に打った分は、まだ動かしていない
+ *   ので送らない (ライブの観覧者が、作者の画面で動いていないコードを受け取らないため)
  */
 
 import type { SketchFiles } from "@p5stage/shared";
+
+import { sameSketchFiles } from "./same-files";
 
 import type { ListingHold } from "../../lib/sketches/fingerprint";
 import { isVisibility, type Visibility } from "../../lib/sketches/sketch";
@@ -156,7 +160,12 @@ export class SketchSaver {
   #dirty = false;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #inFlight: Promise<void> | null = null;
-  /** 保存中に変更が来た。着地したらもう一度送る。 */
+  /**
+   * まだ送っていない、最後に実行した中身 (#665)。自動保存はこれを送る。
+   * 明示の保存 (その時点の編集内容を送る) に吸われたら捨てる。
+   */
+  #pendingRun: SketchFiles | null = null;
+  /** 保存中に明示の保存が押された。着地したらその時点の中身をもう一度送る。 */
   #again = false;
   /**
    * 「今どの作品を編集しているか」の世代。開き直し・別の作品への切り替え・凍結で進む。
@@ -210,6 +219,7 @@ export class SketchSaver {
     this.#gist = gist;
     this.#baseFiles = gist === null ? null : files;
     this.#conflicted = false;
+    this.#pendingRun = null;
     // 開いた中身は送っていない。前の作品で送った中身と比べさせない (#334)。
     this.#savedFiles = null;
     this.#dirty = false;
@@ -231,6 +241,7 @@ export class SketchSaver {
     this.#savedFiles = null;
     this.#baseFiles = null;
     this.#conflicted = false;
+    this.#pendingRun = null;
     this.#dirty = false;
     this.#again = false;
     this.#emit("unsaved");
@@ -250,6 +261,7 @@ export class SketchSaver {
     this.#savedFiles = null;
     this.#baseFiles = null;
     this.#conflicted = false;
+    this.#pendingRun = null;
     this.#again = false;
     this.#emit("frozen");
   }
@@ -283,23 +295,39 @@ export class SketchSaver {
    * 最新の版に合わせた (#664)。呼び出し側が最新の版 (`revision` / `files`) と手元を
    * 混ぜてエディタへ戻した後に呼ぶ。以後はその版を編集元として送る。
    *
-   * 混ぜた中身はまだ送っていないので未送信のまま。自動保存も戻る。
+   * 混ぜた中身はまだ送っていないので未送信のまま。自動保存も戻る。合わせるものが
+   * 無かった (最新の版の中身が編集元と同じ) なら、`keepPendingRun` で断られた実行の
+   * 中身を残し、`resend` でそれを送る。
    */
-  rebase(revision: string, files: SketchFiles): void {
+  rebase(revision: string, files: SketchFiles, keepPendingRun = false): void {
     if (this.#gist === null || this.#status === "frozen") return;
     this.#gist = { ...this.#gist, revision };
     this.#baseFiles = files;
     this.#conflicted = false;
+    // 断られた実行の中身は、合わせる前の中身。合わせた後の中身は次の実行で送る。
+    if (!keepPendingRun) this.#pendingRun = null;
     this.#dirty = true;
     this.#emit("dirty");
   }
 
   /**
+   * 断られた保存を送り直す (#664 で、合わせるものが無かったとき)。断られたのが
+   * 自動保存なら、そのとき実行した中身を送る (#665 — 後から打った分を混ぜない)。
+   * 明示の保存だったなら、今の編集内容を送る。
+   */
+  resend(): Promise<void> {
+    if (this.#status === "frozen" || this.#conflicted) return Promise.resolve();
+    if (this.#pendingRun === null) return this.saveNow();
+    this.#clearTimer();
+    return this.#save("run", null);
+  }
+
+  /**
    * 送っていない変更があるか。
    *
-   * 状態が `saved` でも真のことがある — 保存の通信の間に書き替えた分は、着地の
-   * 後にもう一度送られる (`#again`)。下書きを消してよいのは、これが偽のとき
-   * だけ (#168)。
+   * 状態が `saved` でも真のことがある — 自動保存が送るのは実行した中身で、実行の
+   * 後や保存の通信の間に書き替えた分は送っていない (#665)。下書きを消してよいのは、
+   * これが偽のときだけ (#168)。
    */
   get hasUnsentChanges(): boolean {
     return this.#dirty;
@@ -312,10 +340,9 @@ export class SketchSaver {
     // 言い直す意味が無い)。
     if (this.#status === "frozen") return;
 
-    if (this.#status === "saving") {
-      this.#again = true;
-      return;
-    }
+    // 保存の通信の間に打った分は、着地の後に勝手には送らない。送るのは次の実行か
+    // 明示の保存 (#665 — まだ動かしていない中身を履歴とライブに載せない)。
+    if (this.#status === "saving") return;
     // 失敗の理由は次の保存まで出したままにする。打鍵で消えると、何が起きて
     // 保存できていないのか分からないまま書き続けることになる。
     if (this.#status === "error") return;
@@ -325,21 +352,40 @@ export class SketchSaver {
   }
 
   /**
-   * 実行のたびに呼ぶ。Gist ができている作品だけ、間引いて自動保存する。
+   * 実行のたびに、**実行した中身** (`files`) を渡して呼ぶ (#665)。Gist ができている
+   * 作品だけ、間引いて自動保存する。続けて実行したら最後の実行の中身を送る。
    *
    * 変更が無ければ何もしない。同じ内容でリビジョンを増やしても履歴が読みにくく
    * なるだけで、GitHub のレート制限を削る意味しか無い。
    */
-  scheduleSave(): void {
+  scheduleSave(files: SketchFiles): void {
     if (this.#status === "frozen") return;
     if (this.#termsBlocked || this.#conflicted) return;
-    if (this.#gist === null || !this.#dirty) return;
+    if (this.#gist === null) return;
+    if (this.#inFlight === null && this.#unchanged(files)) {
+      // 保存済みの版と同じ中身を動かした (打って戻した)。予約していた前の実行も、
+      // もう最後の実行ではないので送らない。
+      this.#pendingRun = null;
+      this.#clearTimer();
+      return;
+    }
 
+    this.#pendingRun = files;
     if (this.#timer !== null) clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
       this.#timer = null;
-      void this.#save(null);
+      void this.#save("run", null);
     }, AUTO_SAVE_DELAY_MS);
+  }
+
+  /**
+   * 実行した中身が保存済みの版と同じか。版の中身が分からなければ、開いてから・最後に
+   * 送ってから変更が無いか (`#dirty`) で見る (実行した中身はその時点の編集内容)。
+   */
+  #unchanged(files: SketchFiles): boolean {
+    return this.#baseFiles === null
+      ? !this.#dirty
+      : sameSketchFiles(files, this.#baseFiles);
   }
 
   /**
@@ -350,11 +396,13 @@ export class SketchSaver {
   saveNow(meta: SketchMeta | null = null): Promise<void> {
     this.#clearTimer();
     if (this.#status === "frozen") return Promise.resolve();
+    // 明示の保存はその時点の編集内容を送る。予約していた実行の中身はそれより古い。
+    this.#pendingRun = null;
     // 明示の保存は、同意が要ると断られた後でも送る (同意した後のやり直しもここを通る)。
     this.#termsBlocked = false;
     // 変わっていないなら送らない。同じ内容のリビジョンは履歴を読みにくくする。
     if (!this.#dirty && this.#gist !== null) return Promise.resolve();
-    return this.#save(meta);
+    return this.#save("explicit", meta);
   }
 
   /** 予約中の自動保存を捨てる。ページを離れるときなど。 */
@@ -368,39 +416,59 @@ export class SketchSaver {
     this.#timer = null;
   }
 
-  async #save(meta: SketchMeta | null): Promise<void> {
+  /**
+   * 送る。`source` は何を送るか — 自動保存 (`run`) は最後に実行した中身、明示の保存
+   * (`explicit`) はその時点の編集内容 (#665)。
+   */
+  async #save(
+    source: "run" | "explicit",
+    meta: SketchMeta | null
+  ): Promise<void> {
     // 走っている保存があれば、その着地を待ってからもう一度送る。同時に 2 本
-    // 走らせると、遅い方の古い内容が新しいリビジョンとして残りうる。
+    // 走らせると、遅い方の古い内容が新しいリビジョンとして残りうる。実行の中身は
+    // `#pendingRun` に残っているので、明示の保存だけ印を付ける。
     if (this.#inFlight !== null) {
-      this.#again = true;
+      if (source === "explicit") this.#again = true;
       return this.#inFlight;
     }
 
-    const run = this.#perform(meta).finally(() => {
+    const run = this.#perform(source, meta).finally(() => {
       this.#inFlight = null;
     });
     this.#inFlight = run;
     await run;
 
-    if (
-      this.#again &&
-      this.#dirty &&
-      this.#status !== "error" &&
-      this.#status !== "frozen"
-    ) {
+    if (this.#status === "error" || this.#status === "frozen") {
       this.#again = false;
-      await this.#save(null);
       return;
     }
-    this.#again = false;
+    if (this.#again) {
+      this.#again = false;
+      if (this.#dirty) await this.#save("explicit", null);
+      return;
+    }
+    // 通信の間に実行した。間引きの待ちが終わっていれば、ここで送る (待ちの途中なら
+    // 待ちの終わりに送られる)。
+    if (this.#pendingRun !== null && this.#timer === null) {
+      await this.#save("run", null);
+    }
   }
 
-  async #perform(meta: SketchMeta | null): Promise<void> {
+  async #perform(
+    source: "run" | "explicit",
+    meta: SketchMeta | null
+  ): Promise<void> {
     const generation = this.#generation;
     this.#emit("saving");
-    // 送ると決めた時点の中身を採る。通信の間に変わった分は #again で送り直す。
-    const files = this.#getFiles();
-    this.#dirty = false;
+    // 送ると決めた時点の中身を採る。自動保存は実行した中身で、その後に打った分は
+    // 送らずに未送信として残す (#665)。
+    const current = this.#getFiles();
+    const files =
+      source === "run" && this.#pendingRun !== null
+        ? this.#pendingRun
+        : current;
+    this.#pendingRun = null;
+    this.#dirty = !sameSketchFiles(files, current);
 
     try {
       let sketchId = this.#sketchId;
@@ -451,6 +519,9 @@ export class SketchSaver {
           failure.currentRevision !== null
         ) {
           this.#conflicted = true;
+          // 自動保存だったなら、送れなかった実行の中身を残す。合わせるものが無くて
+          // 送り直すとき (`resend`) に、後から打った分を混ぜずに送るため (#665)。
+          if (source === "run") this.#pendingRun = files;
           this.#fail(failure.message);
           this.#onConflict?.(failure.currentRevision);
           return;
