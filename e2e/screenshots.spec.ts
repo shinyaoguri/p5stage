@@ -1886,20 +1886,6 @@ test.describe("画面の証跡 @shots", () => {
     await page.screenshot({ path: `${OUT}/adopt-author-license.png` });
   });
 
-  test("エディタの上端 (狭い画面) @shots", async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 800 });
-    await openEditor(page);
-    await addFile(page, "helper.js");
-    await fileTab(page, "sketch.js").click();
-    await setProjectName(page, "tidal-glow-z2w");
-    await settle(page);
-    // 2 段の帯とタブ、エディタの書き出しまで (#332 → ADR 0099)。
-    await page.screenshot({
-      path: `${OUT}/editor-top-narrow.png`,
-      clip: { x: 0, y: 0, width: 375, height: 160 },
-    });
-  });
-
   test("エディタの上端 (320・保存済み) @shots", async ({ page }) => {
     await openEditor(page);
     await login(page);
@@ -1914,6 +1900,20 @@ test.describe("画面の証跡 @shots", () => {
     await page.screenshot({
       path: `${OUT}/editor-top-narrow-saved.png`,
       clip: { x: 0, y: 0, width: 320, height: 120 },
+    });
+  });
+
+  test("エディタの上端 (狭い画面) @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await openEditor(page);
+    await addFile(page, "helper.js");
+    await fileTab(page, "sketch.js").click();
+    await setProjectName(page, "tidal-glow-z2w");
+    await settle(page);
+    // 2 段の帯とタブ、エディタの書き出しまで (#332 → ADR 0099)。
+    await page.screenshot({
+      path: `${OUT}/editor-top-narrow.png`,
+      clip: { x: 0, y: 0, width: 375, height: 160 },
     });
   });
 
