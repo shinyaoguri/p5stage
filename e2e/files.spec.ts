@@ -6,7 +6,7 @@
  * ファイルごとに undo 履歴が分かれていること (Monaco のモデル分割) の 2 つ。
  */
 
-import { expect, test } from "@playwright/test";
+import { type CDPSession, type Page, expect, test } from "@playwright/test";
 
 import {
   addFile,
@@ -184,6 +184,73 @@ test.describe("ファイルタブ", () => {
     );
   });
 
+  // 日本語の変換を確定する Enter / 取り消す Escape は IME のもので、ファイル名の確定や
+  // 取り消しに使わない (#668)。実際の IME の代わりに CDP で未確定の文字を置き、その間に
+  // キーを送る (Chromium は未確定の文字がある間の keydown に isComposing を立てる)。
+  for (const { label, open } of [
+    {
+      label: "追加",
+      open: (page: Page) => page.locator("#file-tabs .file-tab-add").click(),
+    },
+    {
+      label: "改名",
+      open: (page: Page) => fileTab(page, "sketch.js").press("F2"),
+    },
+  ]) {
+    test(`${label}: 変換を確定する Enter ではファイル名を確定せず、続けて打てる (#668)`, async ({
+      page,
+    }) => {
+      await openEditor(page);
+      await open(page);
+      const input = page.locator("#file-tabs .file-tab-input");
+      await expect(input).toBeFocused();
+      const cdp = await page.context().newCDPSession(page);
+
+      await compose(cdp, "背景");
+      await pressDuringComposition(cdp, "Enter");
+      await cdp.send("Input.insertText", { text: "背景" });
+
+      await expect(input).toBeVisible();
+      await expect(input).toHaveValue("背景");
+      await page.keyboard.type(".js");
+      await input.press("Enter");
+
+      await expect(fileTab(page, "背景.js")).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+      await expect(fileTabNames(page)).toHaveText(
+        label === "追加"
+          ? ["index.html", "style.css", "sketch.js", "背景.js"]
+          : ["index.html", "style.css", "背景.js"]
+      );
+    });
+
+    test(`${label}: 変換中の Escape では編集を続ける (#668)`, async ({
+      page,
+    }) => {
+      await openEditor(page);
+      await open(page);
+      const input = page.locator("#file-tabs .file-tab-input");
+      await expect(input).toBeFocused();
+      const cdp = await page.context().newCDPSession(page);
+
+      await compose(cdp, "はいけい");
+      await pressDuringComposition(cdp, "Escape");
+      // IME は Escape で未確定の文字を捨てる。
+      await compose(cdp, "");
+
+      await expect(input).toBeVisible();
+      await expect(input).toBeFocused();
+      await page.keyboard.type("ok.js");
+      await input.press("Enter");
+      await expect(fileTab(page, "ok.js")).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+    });
+  }
+
   test("index.html は実行の起点なので消せない", async ({ page }) => {
     await openEditor(page);
 
@@ -241,3 +308,27 @@ test.describe("ファイルタブ", () => {
     await expect(page.locator("#editor")).toContainText("e2e-memo");
   });
 });
+
+/** IME の未確定の文字を置く (空文字で変換の取り消し)。 */
+async function compose(cdp: CDPSession, text: string): Promise<void> {
+  await cdp.send("Input.imeSetComposition", {
+    text,
+    selectionStart: text.length,
+    selectionEnd: text.length,
+  });
+}
+
+/** 変換中のキーを送る。IME を通ったキーと同じく旧 keyCode は 229 になる。 */
+async function pressDuringComposition(
+  cdp: CDPSession,
+  key: "Enter" | "Escape"
+): Promise<void> {
+  for (const type of ["rawKeyDown", "keyUp"] as const) {
+    await cdp.send("Input.dispatchKeyEvent", {
+      type,
+      key,
+      code: key,
+      windowsVirtualKeyCode: 229,
+    });
+  }
+}

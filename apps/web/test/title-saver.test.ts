@@ -103,3 +103,100 @@ describe("TitleSaver", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * 名前を PATCH で書き換える偽のサーバ。再読込で見える名前 (`title`) と、届いた名前の順を持つ。
+ * `holdNextPatch` を呼ぶと、次の PATCH は `release` されるまで応答を返さない (送信中を作る)。
+ */
+function fakeServer(initialTitle: string) {
+  const server = {
+    title: initialTitle,
+    patched: [] as string[],
+    release: () => {},
+    holdNextPatch() {
+      hold = new Promise<void>((resolve) => {
+        server.release = resolve;
+      });
+    },
+  };
+  let hold: Promise<void> | null = null;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/gist-title")) return json(200, { revision: null });
+      const { title } = JSON.parse(String(init?.body)) as { title: string };
+      server.patched.push(title);
+      const gate = hold;
+      hold = null;
+      if (gate !== null) await gate;
+      server.title = title;
+      return json(200, {});
+    })
+  );
+  return server;
+}
+
+describe("TitleSaver — 元の名前へ戻す (#669)", () => {
+  it("A → B の改名は B が残る", async () => {
+    const server = fakeServer("A");
+    const saver = new TitleSaver();
+    saver.markSent("abc", "A");
+
+    saver.schedule("abc", "B");
+    await saver.flush();
+
+    expect(server.title).toBe("B");
+  });
+
+  it("B の送信を待っている間に A へ戻すと、B を送らず A が残る", async () => {
+    const server = fakeServer("A");
+    const saver = new TitleSaver();
+    saver.markSent("abc", "A");
+
+    saver.schedule("abc", "B");
+    saver.schedule("abc", "A");
+    await saver.flush();
+
+    expect(server.patched).not.toContain("B");
+    expect(server.title).toBe("A");
+  });
+
+  it("B を送っている最中に A へ戻すと、B の完了後に A を送って A が残る", async () => {
+    const server = fakeServer("A");
+    const saver = new TitleSaver();
+    saver.markSent("abc", "A");
+
+    server.holdNextPatch();
+    saver.schedule("abc", "B");
+    const sendingB = saver.flush();
+    await vi.waitFor(() => expect(server.patched).toEqual(["B"]));
+
+    saver.schedule("abc", "A");
+    const sendingA = saver.flush();
+    server.release();
+    await Promise.all([sendingB, sendingA]);
+
+    expect(server.patched.at(-1)).toBe("A");
+    expect(server.title).toBe("A");
+  });
+
+  it("B を送っている最中に A へ戻してから B へ戻すと、B だけが残る", async () => {
+    const server = fakeServer("A");
+    const saver = new TitleSaver();
+    saver.markSent("abc", "A");
+
+    server.holdNextPatch();
+    saver.schedule("abc", "B");
+    const sendingB = saver.flush();
+    await vi.waitFor(() => expect(server.patched).toEqual(["B"]));
+
+    saver.schedule("abc", "A");
+    saver.schedule("abc", "B");
+    const flushing = saver.flush();
+    server.release();
+    await Promise.all([sendingB, flushing]);
+
+    expect(server.patched).toEqual(["B"]);
+    expect(server.title).toBe("B");
+  });
+});

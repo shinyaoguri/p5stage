@@ -629,25 +629,13 @@ jobs:
         run: npx wrangler deploy --message "$GITHUB_SHA"
         working-directory: apps/preview
 
-      # スキーマはコードより先に上げる。逆にすると、新しいコードが
-      # まだ無いテーブルを引く時間帯ができる。適用済みの分は読み飛ばされる。
-      #
-      # API トークンに D1 の権限が無いと 7403 で落ちる。他の設定不足と同じく
-      # デプロイ全体は止めず、警告にして「何が効いていないか」を残す
-      # (D1 を使うのは認証まわりだけで、他の機能は影響を受けない)。
-      - name: D1 のマイグレーションを適用
-        if: steps.guard.outputs.ready == 'true'
-        run: |
-          if npx wrangler d1 migrations apply p5stage --remote; then
-            exit 0
-          fi
-          echo "::warning::D1 のマイグレーションを適用できませんでした。CLOUDFLARE_API_TOKEN に Account / D1 / Edit の権限が要ります。付与するまで認証 (ログイン) は本番で動きません"
-        working-directory: apps/web
-
+      # D1 のマイグレーションを当ててから本体を出す。マイグレーションに失敗したら本体は出さず、
+      # このジョブごと落ちる (#666。理由は scripts/deploy-web.sh の冒頭)。
+      # ステップの名前は release.yml が「本番に出た SHA」を選ぶときに引く (#667)。ジョブの名前とあわせて
+      # scripts/release.mjs の DEPLOY_JOB / WEB_DEPLOY_STEP と揃える (テストが突き合わせる)。
       - name: web (本体) をデプロイ
         if: steps.guard.outputs.ready == 'true'
-        run: npx wrangler deploy --message "$GITHUB_SHA"
-        working-directory: apps/web
+        run: ./scripts/deploy-web.sh
 
   # ruleset の required check はこの 1 本に集約する。deploy は条件付きで skip されるので、
   # 個別に required にすると「実行されない PR」で永久 pending になり auto-merge が詰まる。

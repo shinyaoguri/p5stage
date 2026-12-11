@@ -36,7 +36,7 @@ Durable Object の migration がある PR も同じように通る (`versions up
 
 | 種別 | 名前 | 用途 |
 |---|---|---|
-| secret | `CLOUDFLARE_API_TOKEN` | デプロイ・アップロード・D1 のマイグレーション適用 (**Account / D1 / Edit** の権限が要る。無いと migration だけ警告付きでスキップされ、認証が本番で動かない) |
+| secret | `CLOUDFLARE_API_TOKEN` | デプロイ・アップロード・D1 のマイグレーション適用 (**Account / D1 / Edit** の権限が要る。無いと migration が 7403 で落ち、本体 (web) をデプロイせずに deploy ジョブが失敗する — ADR 0105) |
 | secret | `CLOUDFLARE_ACCOUNT_ID` | 同上 |
 | variable | `CLOUDFLARE_WORKERS_SUBDOMAIN` | プレビュー URL の組み立て (`<alias>-<worker 名>.<subdomain>.workers.dev`)。公開 URL の一部なので secret ではなく variable |
 
@@ -59,8 +59,9 @@ DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。�
 版はタグ (`v0.x.y`) と GitHub Release だけで表し、リポジトリのファイルは変えない (ADR 0049)。
 出すのは `.github/workflows/release.yml` で、人がタグを打つことはない。
 
-- **日次で出る。** main への push の CI のうち、`deploy` が最後に成功した run の SHA (=
-  本番に出ている SHA) に打つ。main の先端ではない
+- **日次で出る。** main への push の CI のうち、`deploy` で本体 (`web (本体) をデプロイ`) を
+  最後に実際に出した run の SHA (= 本番に出ている SHA) に打つ。main の先端ではない。資格情報が
+  無くてデプロイを飛ばした run は、ジョブが成功でも数えない (#667)
 - **上げ幅は squash の題で決まる。** 前の版から 0.x の間は `feat` と `!` で minor、`fix` と
   `perf` で patch。どれも無い日は出ない。ノートも同じ題から組む (`scripts/release.mjs`)
 - **急ぐときは PR に `release:now` ラベルを付けて merge する。** その merge の CI が deploy まで

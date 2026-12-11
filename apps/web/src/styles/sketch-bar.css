@@ -149,6 +149,11 @@
   display: none;
 }
 
+/* 狭い画面でだけ見せる短い名前 (下の media query — #670)。 */
+.sketch-edit-short {
+  display: none;
+}
+
 /* ---- 右: 操作列 ---- */
 
 .sketch-bar-end {
@@ -267,5 +272,43 @@
 
   .sketch-view-mode {
     margin-inline: calc(var(--unit) / 2);
+  }
+
+  /*
+   * 2 段目の配分 (#670)。題を見分けられる幅を残し、操作は画面の内側に収める。
+   * 題だけが縮む側だと、スマホの幅では題が幅 0 になり、最後の操作が画面の外へ出ていた。
+   *
+   * - 題は残りの幅を取る。縮むのは最後
+   * - 作者は先に縮む (名前を省略し、最後はアバターだけ)。名前はドロワーにも出る
+   * - いいねは「♡ 件数」、エディタで開くは「編集」に詰める。元の語は読み上げ用に残す
+   *   (ボタンの名前は変わらない)。派生は主操作なので詰めない
+   */
+  .sketch-title {
+    flex: 1 1 auto;
+  }
+
+  .sketch-author {
+    flex: 0 1000 auto;
+    min-width: 20px;
+    overflow: hidden;
+  }
+
+  .sketch-like,
+  .sketch-actions .button {
+    position: relative;
+  }
+
+  .sketch-like-label,
+  .sketch-edit-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .sketch-edit-short {
+    display: inline;
   }
 }

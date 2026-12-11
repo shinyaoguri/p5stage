@@ -13,7 +13,15 @@
 
 import { expect, type Page, test } from "@playwright/test";
 
-import { hasSketchCanvas, openSketchDrawer } from "./helpers";
+import { FAKE_VIEWER } from "./fake-github/viewer";
+import {
+  hasSketchCanvas,
+  login,
+  openEditor,
+  openSketchDrawer,
+  saveNewSketch,
+  typeIntoEditor,
+} from "./helpers";
 
 /** 種として置いてある作品 (e2e/seed.sql)。 */
 const PUBLIC_ID = "E2EPublicSketch0";
@@ -656,5 +664,125 @@ test.describe("作品ページの関連作品", () => {
       shelf(page, "owner").getByRole("link", { name: /E2E 公開スケッチ/ })
     ).toBeVisible();
     await expect(page.getByText("E2E 関連の限定派生")).toHaveCount(0);
+  });
+});
+
+/**
+ * 狭い画面の帯の 2 段目 (題・作者・いいね・操作 — #670)。作者本人には「エディタで開く」と
+ * 「派生させる」の 2 つが並ぶ。題の欄は縮む側 (`min-width: 0`) で、ほかが縮まないので、
+ * スマホの幅では題が幅 0 になり、最後の操作が画面の外へ押し出されていた。
+ */
+test.describe("狭い画面の帯の 2 段目 (#670)", () => {
+  const WIDTHS = [320, 375, 390] as const;
+  /** 題を見分けられる幅 (px)。題の字 (0.9375rem) でおよそ 4 文字。 */
+  const READABLE_TITLE = 60;
+
+  /** 2 段目の各部品の箱と、操作の中心を押した先。 */
+  async function measureWork(page: Page, actions: readonly string[]) {
+    return page.evaluate((ids) => {
+      const work = document.querySelector(".sketch-bar-work");
+      const title = document.querySelector(".sketch-title");
+      if (work === null || title === null) throw new Error("帯がありません");
+      const parts = [...work.querySelectorAll("*")].filter(
+        (element) => element.getClientRects().length > 0
+      );
+      const hits = ids.map((id) => {
+        const element = document.getElementById(id);
+        if (element === null) return { id, hit: false };
+        const rect = element.getBoundingClientRect();
+        const found = document.elementFromPoint(
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2
+        );
+        return { id, hit: found?.closest(`#${id}`) !== null };
+      });
+      return {
+        titleWidth: title.getBoundingClientRect().width,
+        titleFull: title.scrollWidth,
+        left: Math.min(...parts.map((p) => p.getBoundingClientRect().left)),
+        right: Math.max(...parts.map((p) => p.getBoundingClientRect().right)),
+        viewport: window.innerWidth,
+        hits,
+      };
+    }, actions);
+  }
+
+  async function expectFits(page: Page, actions: readonly string[]) {
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 700 });
+      const work = await measureWork(page, actions);
+      // 題を見分けられる (短い題なら全体が出る)。
+      expect(
+        work.titleWidth,
+        `${width}px の題の幅 (全体 ${work.titleFull}px)`
+      ).toBeGreaterThanOrEqual(Math.min(work.titleFull, READABLE_TITLE));
+      // どの部品も画面の内側にある。
+      expect(work.left, `${width}px の左端`).toBeGreaterThanOrEqual(0);
+      expect(work.right, `${width}px の右端`).toBeLessThanOrEqual(
+        work.viewport + 0.5
+      );
+      // 見えている操作の中心を押すと、その操作になる。
+      expect(work.hits, `${width}px の操作`).toEqual(
+        actions.map((id) => ({ id, hit: true }))
+      );
+    }
+  }
+
+  test("作者本人: 題が読め、エディタで開くと派生させるに届く", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await typeIntoEditor(
+      page,
+      "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
+    );
+    const id = await saveNewSketch(page, "水面のドローイング", "public");
+
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator("#sketch-edit-link")).toBeVisible();
+    await expect(page.locator("#sketch-copy-button")).toBeVisible();
+    await expectFits(page, ["sketch-edit-link", "sketch-copy-button"]);
+    // 詰めた「編集」は見た目だけ。名前は元の文言のまま。
+    await expect(page.locator("#sketch-edit-link")).toHaveAccessibleName(
+      "エディタで開く"
+    );
+    await expect(page.locator("#sketch-edit-link")).toHaveText(/編集/);
+  });
+
+  test("他人の作品: 題が読め、いいねと派生させるに届く", async ({ page }) => {
+    await openEditor(page);
+    await login(page);
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await expect(page.locator("#sketch-fork-button")).toBeVisible();
+    await expect(page.locator("#sketch-like-button")).toBeVisible();
+    await expectFits(page, ["sketch-like-button", "sketch-fork-button"]);
+    // 「いいね」の語は読み上げ用に残る。
+    await expect(page.locator("#sketch-like-button")).toHaveAccessibleName(
+      /いいね/
+    );
+  });
+
+  test("ログインしていない: 題が読め、はみ出さない", async ({ page }) => {
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await expect(
+      page.locator(".sketch-actions[data-ready='true']")
+    ).toBeAttached();
+    await expectFits(page, []);
+  });
+
+  test("PC の幅では題と操作が 1 段に全部出る", async ({ page }) => {
+    await openEditor(page);
+    await login(page);
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await expect(page.locator("#sketch-fork-button")).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const work = await measureWork(page, [
+      "sketch-like-button",
+      "sketch-fork-button",
+    ]);
+    // 省略されていない (scrollWidth は整数に丸まるので切り上げて比べる)。
+    expect(Math.ceil(work.titleWidth)).toBeGreaterThanOrEqual(work.titleFull);
+    expect(work.hits.every((entry) => entry.hit)).toBe(true);
   });
 });
