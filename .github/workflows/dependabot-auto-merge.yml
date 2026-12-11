@@ -1,0 +1,75 @@
+# dependabot の minor / patch の PR に auto-merge を掛ける (#604 / ADR 0100)。
+#
+# 入るかどうかは今までどおり required check の `ci-gate` が決める。ここは「green になったら
+# 人の手を待たずに入れる」印を付けるだけで、検査を省かない。major は何もせず、人が見る。
+#
+# **PR のコードは checkout しない。** `pull_request_target` は base (main) の定義と書き込みの
+# トークンで走るので、PR の中身を動かすと、PR の書き手が書き込みの権限を得る。読むのは
+# GitHub が持つ PR のメタデータ (dependabot のコミットメッセージ) だけ。
+#
+# **このマージは push のワークフローを起こさない。** `GITHUB_TOKEN` で掛けた auto-merge の
+# マージは、そのトークンが起こしたイベントとして扱われ、CI / Deploy・merge-recheck が main で
+# 走らない。dependabot の変更は、次に main へ入った PR の push でまとめて検査・デプロイされる
+# (ADR 0100 の「影響」)。
+name: Dependabot auto-merge
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+
+# 同じ PR への push が続いたら、古い判定は要らない (新しい head の種類で決め直す)。
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    # PR の作者とこの回を起こした者が、どちらも dependabot のときだけ。人が dependabot の
+    # ブランチへ push した回 (actor が人) は、中身が dependabot の出したものではないので対象外。
+    # 同じリポジトリのブランチに限る (dependabot は fork から PR を出さない)。
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # auto-merge を掛ける・外すのに要る 2 つだけ。GITHUB_TOKEN で auto-merge を操作するには
+    # pull-requests に加えて contents の write が要る (ADR 0094 の決定 5 と同じ)。
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # グループの PR (minor-and-patch・p5) では、含まれる更新のうちいちばん大きい種類が返る。
+      # 1 件でも major が混ざれば major として扱われる。
+      - name: 更新の種類を読む
+        id: metadata
+        uses: dependabot/fetch-metadata@v3
+
+      - name: minor / patch なら auto-merge を掛け、それ以外なら外す
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          DEPENDENCIES: ${{ steps.metadata.outputs.dependency-names }}
+        run: |
+          set -eu
+          echo "更新: ${DEPENDENCIES}"
+          echo "種類: ${UPDATE_TYPE:-(不明)}"
+          case "$UPDATE_TYPE" in
+            version-update:semver-minor | version-update:semver-patch)
+              gh pr merge "$PR_URL" --auto --squash
+              echo "### auto-merge を掛けた (${UPDATE_TYPE})" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              # 掛かったまま major (や種類の分からない更新) に入れ替わった PR を、黙って
+              # 入れないようにする。外せなければ (権限など) ジョブを落として気付かせる。
+              if [ "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
+                gh pr merge "$PR_URL" --disable-auto
+              fi
+              echo "::notice::${UPDATE_TYPE:-種類の分からない更新} なので auto-merge は掛けない (人が見る)"
+              echo "### auto-merge を掛けない (${UPDATE_TYPE:-種類が分からない}) — 人が見る" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac
