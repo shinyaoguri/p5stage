@@ -11,6 +11,8 @@ import {
   checkAddFile,
   checkRemoveFile,
   checkRenameFile,
+  fileNameKeyAction,
+  type FileNameKeyEvent,
   isManagedFile,
   isProtectedFile,
   nextActiveFile,
@@ -182,5 +184,38 @@ describe("suggestFileName", () => {
     expect(suggestFileName([...DEFAULT, "untitled.js", "untitled-2.js"])).toBe(
       "untitled-3.js"
     );
+  });
+});
+
+describe("fileNameKeyAction (#668)", () => {
+  function keydown(
+    overrides: Partial<FileNameKeyEvent> = {}
+  ): FileNameKeyEvent {
+    return { key: "Enter", isComposing: false, keyCode: 13, ...overrides };
+  }
+
+  it("通常の Enter で確定し、Escape で取り消す", () => {
+    expect(fileNameKeyAction(keydown())).toBe("commit");
+    expect(fileNameKeyAction(keydown({ key: "Escape", keyCode: 27 }))).toBe(
+      "cancel"
+    );
+  });
+
+  it("IME 変換中の Enter は候補の確定なので、ファイル名は確定しない", () => {
+    expect(fileNameKeyAction(keydown({ isComposing: true }))).toBeNull();
+    expect(fileNameKeyAction(keydown({ keyCode: 229 }))).toBeNull();
+  });
+
+  it("IME 変換中の Escape は変換の取り消しなので、編集を続ける", () => {
+    expect(
+      fileNameKeyAction(keydown({ key: "Escape", isComposing: true }))
+    ).toBeNull();
+    expect(
+      fileNameKeyAction(keydown({ key: "Escape", keyCode: 229 }))
+    ).toBeNull();
+  });
+
+  it("Enter・Escape 以外のキーは入力に任せる", () => {
+    expect(fileNameKeyAction(keydown({ key: "a", keyCode: 65 }))).toBeNull();
   });
 });

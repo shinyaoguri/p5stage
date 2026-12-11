@@ -14,6 +14,7 @@ import {
   checkAddFile,
   checkRemoveFile,
   checkRenameFile,
+  fileNameKeyAction,
   isProtectedFile,
   suggestFileName,
 } from "./file-actions";
@@ -188,10 +189,11 @@ export class FileTabs {
     // Escape で取り消した後の blur が二重に確定させないようにする。
     let settled = false;
     input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
+      const action = fileNameKeyAction(event);
+      if (action === "commit") {
         event.preventDefault();
         settled = this.#commit(input.value, { viaBlur: false });
-      } else if (event.key === "Escape") {
+      } else if (action === "cancel") {
         event.preventDefault();
         settled = true;
         this.#cancelEditing();
