@@ -180,6 +180,10 @@ runner だけ。#477)。`CI=1` が止めるのは、立っているサーバの�
 | `npm run test:e2e -- --grep 別オリジン` | 名前で絞る |
 | `npm run test:e2e:ui` | UI モード (対話的に選んで実行・トレース閲覧) |
 
+CI では `retries: 1` で 1 回だけ再試行する。再試行で通ったテスト (揺れ) と落ちたテストは、e2e ジョブの
+summary に表で出る (テスト名・場所・試行の回数・最後の失敗。`scripts/e2e-flaky-report.mjs`)。ジョブが green
+でも揺れは起きているので、表は毎回出る。抜いた一覧は artifact `e2e-flaky` (30 日) にも残す。
+
 ## マージ運用
 
 main への required check は集約ジョブ **`ci-gate`** 1 本。`verify` / `e2e` / `deploy` の
