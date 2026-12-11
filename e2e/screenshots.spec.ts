@@ -380,7 +380,7 @@ const SHOTS = [
   {
     file: "studio-page.png",
     caption:
-      "スタジオページ (主催 — 招待 URL・主催とメンバー・コレクションと出された作品。締切後に出した作品に「締切後」、主催が置いた作品に「主催のピック」の印。作品の下の日時は出した日時 / 置いた日時の 1 つだけ #207 / #282 / #579)",
+      "スタジオページ (主催 — 招待 URL・主催とメンバー・コレクションと出された作品。締切後に出した作品に「締切後」、主催が置いた作品に「主催のピック」の印。作品の下の日時は出した日時 / 置いた日時の 1 つだけ。名乗ったメンバーの作品は作者欄が「名前 @login」の 1 回だけ #207 / #282 / #579 / #591)",
   },
   {
     file: "studio-collection-menu.png",
@@ -1188,6 +1188,10 @@ test.describe("画面の証跡 @shots", () => {
       await openEditor(joining);
       await loginAsSecondViewer(joining);
       await joining.goto(invite);
+      // 名乗って参加する。主催が見るカードの作者欄が「名前 @login」になる (#591 / ADR 0082)。
+      await joining
+        .getByLabel("このスタジオの中だけで使う名前 (任意)")
+        .fill("1A23 山田 太郎");
       await joining.getByRole("button", { name: "参加する" }).click();
       await expect(joining.locator("#studio-role")).toBeVisible();
 
