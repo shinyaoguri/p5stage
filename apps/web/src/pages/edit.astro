@@ -61,10 +61,14 @@ const presencePingMs = presenceTiming(
     >
       {/* 実行キャンバス。エディタはこの上に透過で重なる (要件 3.1)。 */}
       <div id="stage" />
+      {/* ファイルのタブ (ADR 0099 決定 4)。コードの一部なので、帯ではなくコードの欄の
+            上に置く — 重ねのときはコードの先頭行の上、分けるときはコードの欄の上端。
+            置き場は CSS だけで決め、DOM は組み替えない (分割と同じ流儀)。 */}
+      <div id="file-tabs" />
       <div id="editor" />
 
-      {/* 上端の墨の帯 (ADR 0069 決定 4)。左: ホーム・ファイルタブ │ 中: 実行・作品名・
-            作品メニュー │ 右: 操作列。3 群を 1 本の帯の格子に並べるので、群どうしが幅を
+      {/* 上端の墨の帯 (ADR 0069 決定 4 → ADR 0099 決定 1)。左: 出口 (今はホーム) │ 中: 実行・
+            作品名・作品メニュー │ 右: 操作列。3 群を 1 本の帯の格子に並べるので、群どうしが幅を
             譲り合う仕掛け (#310 の実測) は要らない。実行面はウィンドウ全体に敷き、帯は
             その上に重なる。書いている間は地が透けて作品の上端まで見える (ADR 0097)。 */}
       <header class="editor-bar">
@@ -86,8 +90,6 @@ const presencePingMs = presenceTiming(
           >
             <LogoMark size={20} />
           </a>
-
-          <div id="file-tabs" />
         </div>
 
         {/* 実行ボタンと作品の名前。編集中に最も多く押す操作なので、右の操作列に
@@ -1410,8 +1412,9 @@ const presencePingMs = presenceTiming(
     const tabs = new FileTabs(tabsHost, {
       onSelect: (name, { moveFocusToEditor }) => {
         editor.open(name);
-        // タブを選ぶのは書きに戻る操作。操作モードなら抜ける (抜けるとエディタへ
-        // フォーカスが戻る — ADR 0031)。
+        // タブを選ぶのは書きに戻る操作。コードを隠している間はタブも隠れるので
+        // (ADR 0099 決定 4) 普段は来ないが、念のため操作モードなら抜ける (抜けると
+        // エディタへフォーカスが戻る — ADR 0031)。
         if (moveFocusToEditor) {
           interact.exit();
           editor.focus();
@@ -1736,13 +1739,25 @@ const presencePingMs = presenceTiming(
   }
 
   /* 透過エディタ。作品の上に重ね、端は作品が見えるよう余白を空ける。
-     左右と下は共通の余白 (styles/editor-chrome.css)。上は帯の下から、同じ下限の余白を
-     空けて始める (帯にコードの先頭行が貼り付かないように)。 */
+     左右と下は共通の余白 (styles/editor-chrome.css)。上はファイルのタブの下から始める
+     (`--code-top`。帯にもタブにもコードの先頭行が貼り付かないように)。 */
   #editor {
     position: absolute;
     z-index: 10;
-    inset: calc(var(--editor-top) + 0.5rem) max(0.5rem, var(--editor-padding))
+    inset: var(--code-top) max(0.5rem, var(--editor-padding))
       max(0.5rem, var(--editor-padding));
+  }
+
+  /* ファイルのタブ (ADR 0099 決定 4)。帯の直下、コードの先頭行の上に、エディタと同じ
+     左右の縦線で並べる。分けるときはコードの欄の上端 (styles/split-view.css が右端を
+     エディタにそろえる)。あふれた分は横に流れる (styles/file-tabs.css)。 */
+  #file-tabs {
+    position: absolute;
+    z-index: 11;
+    top: var(--editor-top);
+    right: max(0.5rem, var(--editor-padding));
+    left: max(0.5rem, var(--editor-padding));
+    height: var(--file-tabs-height);
   }
 
   /*
@@ -1786,9 +1801,8 @@ const presencePingMs = presenceTiming(
   }
 
   /* 薄くするのは帯の中身。左の群は狭い画面で箱を作らない (`display: contents` — 下の
-     media query) ので、群ではなく中身の 4 つに当てる。 */
+     media query) ので、群ではなく中身の 3 つに当てる。 */
   #home-link,
-  #file-tabs,
   #project-bar,
   .chrome {
     transition: opacity 0.2s;
@@ -1809,12 +1823,11 @@ const presencePingMs = presenceTiming(
 
   :global(html[data-bar-quiet="true"])
     .editor-bar:not(:hover, :has(:focus-visible))
-    :is(#home-link, #file-tabs, #project-bar, .chrome) {
+    :is(#home-link, #project-bar, .chrome) {
     opacity: 0.3;
   }
 
-  /* 左の群: ホームとファイルタブ。タブは操作列のボタン同士と同じ隙間を空けて始まり
-     (#306)、あふれた分は横に流れる (styles/file-tabs.css)。 */
+  /* 左の群: 出口 (今はホーム)。ファイルのタブはコードの欄へ移した (ADR 0099 決定 4)。 */
   .editor-bar-start {
     display: flex;
     grid-area: start;
@@ -1823,19 +1836,15 @@ const presencePingMs = presenceTiming(
     min-width: 0;
   }
 
-  #file-tabs {
-    min-width: 0;
-  }
-
   #project-bar {
     grid-area: center;
   }
 
-  /* 凍結した作品の帯 (ADR 0026)。上端の帯のすぐ下、画面幅の中央。 */
+  /* 凍結した作品の帯 (ADR 0026)。ファイルのタブのすぐ下、画面幅の中央。 */
   #frozen-host {
     position: absolute;
     z-index: 22;
-    top: calc(var(--editor-top) + 0.25rem);
+    top: calc(var(--code-top) + 0.25rem);
     left: 50%;
     width: min(40rem, calc(100% - 1rem));
     transform: translateX(-50%);
@@ -1877,38 +1886,23 @@ const presencePingMs = presenceTiming(
   }
 
   /*
-   * 狭い画面では帯を 3 段に積む (#332)。1 段に左のタブ・中央の欄・右の操作列が
-   * 並ぶ余地が無い (375px ではタブに 15px ほどしか残らず、中央の欄と操作列も重なる)。
+   * 狭い画面 (48rem 未満 — 作品ページの帯と同じ境) では帯を 2 段に積む (#332 →
+   * ADR 0099 決定 1)。1 段に出口・中央の欄・右の操作列が並ぶ余地が無い。
    *
-   * - 1 段目: ホーム │ 操作列。ライブの印や警告で操作列が伸びても、ぶつかる相手が無い
+   * - 1 段目: 出口 │ 操作列。ライブの印や警告で操作列が伸びても、ぶつかる相手が無い
    * - 2 段目: 実行・作品名・メニュー (中央のまま — #41 の 3)
-   * - 3 段目: ファイルタブ。ホームと同じ縦線から全幅に並べる (作品のファイルは数本なので
-   *   並び切り、1 タップで切り替えられる)
    *
-   * 帯の高さは `--editor-top` (editor-chrome.css) が 3 段分に伸ばす。左の群は箱を
-   * 作らず、ホームとタブを別々の段へ置く。
+   * ファイルのタブはコードの欄へ移したので (ADR 0099 決定 4)、3 段目は無くなった。
+   * 帯の高さは `--editor-top` (editor-chrome.css) が 2 段分に伸ばす。
    */
-  @media (max-width: 600px) {
+  @media (width < 48rem) {
     .editor-bar {
       grid-template-areas:
-        "home end"
-        "center center"
-        "tabs tabs";
-      grid-template-rows: 2.5rem 1.75rem 2.25rem;
+        "start end"
+        "center center";
+      grid-template-rows: 2.5rem 1.75rem;
       grid-template-columns: auto minmax(min-content, 1fr);
       row-gap: 0;
-    }
-
-    .editor-bar-start {
-      display: contents;
-    }
-
-    #home-link {
-      grid-area: home;
-    }
-
-    #file-tabs {
-      grid-area: tabs;
     }
 
     #project-bar {

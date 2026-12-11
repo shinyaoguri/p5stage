@@ -2,8 +2,8 @@
  * エディタ画面の骨格 (#41 の段階 1) の回帰テスト。
  *
  * 見るのは「余白を 1 か所が決めている」こと。値そのものより、**エディタと
- * 左上のホームへ戻るリンクが同じ縦線に載り、トークンを動かすと一緒に動く**という
- * 関係が要る。ファイルタブはその右に、操作列と同じ隙間を空けて続く (#306)。
+ * 左上のホームへ戻るリンクとファイルのタブが同じ縦線に載り、トークンを動かすと一緒に
+ * 動く**という関係が要る。タブはコードの欄の上端、エディタの真上に並ぶ (ADR 0099 決定 4)。
  * 各所が自前の値を持っていた頃 (エディタ 32px / タブ 12px) の姿に戻ったら赤くなる。
  *
  * CSS は実ブラウザでしか確かめられない (vitest は DOM を持たない) のでここに置く。
@@ -32,23 +32,6 @@ function editorPadding(page: Page): Promise<number> {
   );
 }
 
-/** 操作列のボタンの大きさと隙間 (px)。 */
-function toolbarMetrics(page: Page): Promise<{ size: number; gap: number }> {
-  return page.evaluate(() => {
-    const style = getComputedStyle(document.documentElement);
-    return {
-      size: Number.parseFloat(style.getPropertyValue("--toolbar-btn-size")),
-      gap: Number.parseFloat(style.getPropertyValue("--toolbar-gap")),
-    };
-  });
-}
-
-/** ファイルタブの左端があるべき位置 (ホームへ戻るリンクの右、隙間を空けて)。 */
-async function expectedTabsLeft(page: Page, padding: number): Promise<number> {
-  const { size, gap } = await toolbarMetrics(page);
-  return padding + size + gap;
-}
-
 /** 要素の左端 (ビューポート基準の px)。 */
 async function leftEdge(page: Page, selector: string): Promise<number> {
   const box = await page.locator(selector).boundingBox();
@@ -68,9 +51,7 @@ test.describe("エディタ画面の余白", () => {
 
     expect(await leftEdge(page, "#editor")).toBe(padding);
     expect(await leftEdge(page, "#home-link")).toBe(padding);
-    expect(await leftEdge(page, "#file-tabs")).toBe(
-      await expectedTabsLeft(page, padding)
-    );
+    expect(await leftEdge(page, "#file-tabs")).toBe(padding);
   });
 
   test("狭い画面では余白が詰まり、どれも一緒に動く", async ({ page }) => {
@@ -80,8 +61,7 @@ test.describe("エディタ画面の余白", () => {
     await page.setViewportSize({ width: 600, height: 800 });
     await expect.poll(() => editorPadding(page)).toBeLessThan(wide);
 
-    // 狭い画面ではタブを 3 段目へ回し (#332)、ホームの右ではなくホームと同じ縦線から
-    // 始める。エディタ・ホーム・タブの左端が同じ余白で揃う。
+    // 狭い画面でも、エディタ・ホーム・タブの左端が同じ余白で揃う。
     const narrow = await editorPadding(page);
     expect(await leftEdge(page, "#editor")).toBe(narrow);
     expect(await leftEdge(page, "#home-link")).toBe(narrow);
@@ -97,7 +77,7 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
     return found;
   }
 
-  test("ホーム・タブ・実行と作品名・操作列が 1 本の帯に収まり、実行面はウィンドウ全体に敷かれる", async ({
+  test("ホーム・実行と作品名・操作列が 1 本の帯に収まり、タブは帯の下・コードの先頭行の上に並ぶ", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -105,14 +85,11 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
 
     const bar = page.locator(".editor-bar");
     // 3 群がどれもこの帯の中にある (別々に浮かせていた頃に戻ると外れる)。
-    for (const selector of [
-      "#home-link",
-      "#file-tabs",
-      "#project-bar",
-      ".chrome",
-    ]) {
+    for (const selector of ["#home-link", "#project-bar", ".chrome"]) {
       await expect(bar.locator(selector)).toHaveCount(1);
     }
+    // ファイルのタブはコードの一部なので帯の外 (ADR 0099 決定 4)。
+    await expect(bar.locator("#file-tabs")).toHaveCount(0);
     // 書いていない間の地は墨 (`--bg`)。
     await expect(bar).toHaveCSS("background-color", "rgb(11, 11, 12)");
     const barBox = await box(page, ".editor-bar");
@@ -122,13 +99,42 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
     // 下から始まる (コードの先頭行がボタンの下に潜らない)。
     const stage = await box(page, "#stage");
     expect(stage).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
-    expect((await box(page, "#editor")).y).toBeGreaterThan(
-      barBox.y + barBox.height
+    // タブは帯のすぐ下、エディタ (コードの先頭行) はタブの下。
+    const tabs = await box(page, "#file-tabs");
+    expect(Math.round(tabs.y)).toBe(Math.round(barBox.y + barBox.height));
+    expect((await box(page, "#editor")).y).toBeGreaterThanOrEqual(
+      tabs.y + tabs.height
     );
 
     // 実行と作品名は帯の中央に来る。
     const center = await box(page, "#project-bar");
     expect(Math.abs(center.x + center.width / 2 - 640)).toBeLessThanOrEqual(1);
+  });
+
+  test("狭い幅 (48rem 未満) では帯を 2 段に積み、コードの先頭行は帯に潜らない", async ({
+    page,
+  }) => {
+    // 作品ページの帯と同じ境 (ADR 0099 決定 1)。600px より広くても 2 段になる。
+    await page.setViewportSize({ width: 700, height: 800 });
+    await openEditor(page);
+
+    const firstButton = await box(
+      page,
+      ".chrome .toolbar-btn:visible >> nth=0"
+    );
+    const home = await box(page, "#home-link");
+    const center = await box(page, "#project-bar");
+    const barBox = await box(page, ".editor-bar");
+    // 1 段目: 出口と操作列。2 段目: 実行・作品名。3 段目は無い。
+    expect(Math.round(firstButton.y)).toBe(Math.round(home.y));
+    expect(center.y).toBeGreaterThanOrEqual(firstButton.y + firstButton.height);
+    expect(Math.round(barBox.y + barBox.height)).toBe(68);
+
+    const tabs = await box(page, "#file-tabs");
+    expect(Math.round(tabs.y)).toBe(68);
+    expect((await box(page, "#editor")).y).toBeGreaterThanOrEqual(
+      tabs.y + tabs.height
+    );
   });
 
   test("実行ボタンは操作列のボタンと同じ大きさ", async ({ page }) => {

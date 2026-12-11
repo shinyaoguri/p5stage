@@ -54,8 +54,12 @@ export default {
     },
     {
       // エディタのコードの文字だけは影で作品に重ねる (ADR 0076)。値は設定から組む
-      // CSS 変数 1 つに限り、ほかの影は引き続き使わない
-      files: ["apps/web/src/styles/editor-overlay.css"],
+      // CSS 変数 1 つに限り、ほかの影は引き続き使わない。ファイルのタブもコードの欄の
+      // 上端で作品に重なるので同じ影を引く (ADR 0099 決定 4)
+      files: [
+        "apps/web/src/styles/editor-overlay.css",
+        "apps/web/src/styles/file-tabs.css",
+      ],
       rules: {
         "declaration-property-value-allowed-list": {
           "/^border(-(top|bottom|start|end)-(left|right|start|end))?-radius$/":

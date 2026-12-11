@@ -15,7 +15,7 @@
 
 :root {
   --split-ratio: 0.5;
-  /* 上端の帯の高さ。狭い画面で 3 段に積むと一緒に伸びる (editor-chrome.css)。 */
+  /* 上端の帯の高さ。狭い画面で 2 段に積むと一緒に伸びる (editor-chrome.css)。 */
   --split-header: var(--editor-top);
 }
 
@@ -24,7 +24,8 @@ html[data-layout="split"] #stage {
   left: calc(var(--split-ratio) * 100%);
 }
 
-html[data-layout="split"] #editor {
+html[data-layout="split"] #editor,
+html[data-layout="split"] #file-tabs {
   right: calc(
     (1 - var(--split-ratio)) * 100% + max(0.5rem, var(--editor-padding))
   );
@@ -100,8 +101,17 @@ html.split-dragging #split-divider::before {
     border-bottom: var(--stroke-rule) solid var(--rule);
   }
 
-  html[data-layout="split"] #editor {
+  /* ファイルのタブはコードの欄の上端、エディタはその下から (ADR 0099 決定 4)。 */
+  html[data-layout="split"] #file-tabs {
     top: calc(var(--split-header) + (100% - var(--split-header)) * 0.45);
+    right: max(0.5rem, var(--editor-padding));
+  }
+
+  html[data-layout="split"] #editor {
+    top: calc(
+      var(--split-header) + (100% - var(--split-header)) * 0.45 +
+        var(--file-tabs-height)
+    );
     right: max(0.5rem, var(--editor-padding));
   }
 

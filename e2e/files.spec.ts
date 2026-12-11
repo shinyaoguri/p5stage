@@ -52,7 +52,7 @@ test.describe("ファイルタブ", () => {
     );
   });
 
-  test("ファイルを足していっても、タブは中央の作品名の欄の下に潜らない (#310)", async ({
+  test("ファイルを足していっても、タブは帯にもエディタにも潜らず、あふれた分は横に流れる (#310 → ADR 0099)", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -62,15 +62,21 @@ test.describe("ファイルタブ", () => {
       await addFile(page, `extra-${i}.js`);
     }
 
-    // タブの列は欄の左端の手前で止まり、あふれた分は横に流れる。
+    // タブの列はコードの欄の上端 (帯の下・エディタの上) の 1 段に収まり、あふれた分は
+    // 横に流れる (ADR 0099 決定 4)。
     const tabsBox = await page.locator("#file-tabs").boundingBox();
-    const barBox = await page.locator("#project-bar").boundingBox();
-    if (tabsBox === null || barBox === null) {
-      throw new Error("タブか作品名の欄が画面に出ていません");
+    const barBox = await page.locator(".editor-bar").boundingBox();
+    const editorBox = await page.locator("#editor").boundingBox();
+    if (tabsBox === null || barBox === null || editorBox === null) {
+      throw new Error("タブか帯かエディタが画面に出ていません");
     }
-    expect(tabsBox.x + tabsBox.width).toBeLessThanOrEqual(barBox.x);
+    expect(tabsBox.y).toBeGreaterThanOrEqual(barBox.y + barBox.height);
+    expect(tabsBox.y + tabsBox.height).toBeLessThanOrEqual(editorBox.y);
+    expect(tabsBox.x + tabsBox.width).toBeLessThanOrEqual(
+      editorBox.x + editorBox.width
+    );
 
-    // 「+」と各タブは、見えるところまで送ればタブの側が押せる (欄に覆われない)。
+    // 「+」と各タブは、見えるところまで送ればタブの側が押せる (帯にも欄にも覆われない)。
     const targets = [
       page.locator("#file-tabs .file-tab-add"),
       ...(await page.locator("#file-tabs .file-tab").all()),
@@ -89,7 +95,7 @@ test.describe("ファイルタブ", () => {
     }
   });
 
-  test("狭い画面では上端を 3 段に積み、タブは全幅に並んで何とも重ならない (#332)", async ({
+  test("狭い画面では上端を 2 段に積み、タブはその下に全幅で並んで何とも重ならない (#332 → ADR 0099)", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 375, height: 800 });
@@ -115,7 +121,7 @@ test.describe("ファイルタブ", () => {
     const tabs = await box("#file-tabs");
     const editor = await box("#editor");
 
-    // 1 段目: ホームと操作列。2 段目: 作品名の欄。3 段目: タブ。
+    // 1 段目: ホームと操作列。2 段目: 作品名の欄。タブは帯の下 (コードの欄の上端)。
     expect(bar.y).toBeGreaterThanOrEqual(firstButton.y + firstButton.height);
     expect(tabs.y).toBeGreaterThanOrEqual(bar.y + bar.height);
     expect(editor.y).toBeGreaterThanOrEqual(tabs.y + tabs.height);
