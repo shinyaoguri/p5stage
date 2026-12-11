@@ -108,6 +108,11 @@ const SHOTS = [
     caption:
       "エディタ — 右端のメニュー (サイトの道・明暗・アカウント。作品ページと同じ部品 — ADR 0099 決定 5)",
   },
+  {
+    file: "account-menu-landscape.png",
+    caption:
+      "エディタ — 右端のメニュー (844×390 の横向き・ログイン中。器は表示領域の下端までで、内側を下までスクロールした所 — 設定・ログアウトに届く #672)",
+  },
   { file: "settings.png", caption: "設定ドロワー" },
   {
     file: "settings-narrow.png",
@@ -1893,6 +1898,19 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/editor-top-narrow.png`,
       clip: { x: 0, y: 0, width: 375, height: 160 },
     });
+  });
+
+  test("右端のメニュー (横向き) @shots", async ({ page }) => {
+    await openEditor(page);
+    await login(page);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await openAccountMenu(page);
+    // 器の内側を下端までスクロールし、設定とログアウトが見える所を撮る (#672)。
+    await page
+      .locator("#account-menu")
+      .evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/account-menu-landscape.png` });
   });
 
   test("設定ドロワー (狭い画面) @shots", async ({ page }) => {
