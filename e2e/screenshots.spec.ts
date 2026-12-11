@@ -49,6 +49,7 @@ import {
   setProjectName,
   startLive,
   typeIntoEditor,
+  waitForSeal,
   wakeSketchCards,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
@@ -1865,6 +1866,8 @@ test.describe("画面の証跡 @shots", () => {
         })),
       },
     });
+    // 保存の直後のページには、まだ中身が出ない (#718)。
+    await waitForSeal(page, id);
     await page.request.get("/__scheduled");
 
     await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
