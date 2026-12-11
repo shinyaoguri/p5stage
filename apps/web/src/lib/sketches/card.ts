@@ -14,6 +14,7 @@ import {
 import { showsLiveMark } from "../live/presence";
 
 import { sketchPath } from "./content";
+import { viewerFaceOf } from "./edit-visibility";
 import type { SketchWithOwner } from "./sketch";
 
 /** カード 1 枚に要る値。ここから先は見た目の話 (SketchGrid.astro)。 */
@@ -88,10 +89,19 @@ function playbackOf(sketch: SketchWithOwner): CardPlayback | null {
   return playbackIgnoringVisibility(sketch);
 }
 
-/** 公開範囲を問わずに、動かす中身の在りかを決める。 */
+/**
+ * 公開範囲を問わずに、動かす中身の在りかを決める。
+ *
+ * 動かすのは作品の顔 (最後に編集の回の区切りが付いた版 — #679 / ADR 0108)。カードは
+ * 作者以外にも並ぶので、編集の回の途中の版を出さない。
+ */
 function playbackIgnoringVisibility(
   sketch: SketchWithOwner
 ): CardPlayback | null {
+  return playbackOfFace(viewerFaceOf(sketch));
+}
+
+function playbackOfFace(sketch: SketchWithOwner): CardPlayback | null {
   // 動くサムネイルがあるなら、それが動きを見せている。他人のコードを実行する
   // iframe の費用 (ADR 0040 の「費用」) を払う理由が無い (ADR 0042)。
   if (sketch.motionThumbnail !== null) return null;
@@ -120,7 +130,21 @@ export function toSketchCards(
 ): SketchCard[] {
   const absolute = (path: string): string | null =>
     thumbnailOrigin === null ? null : new URL(path, thumbnailOrigin).href;
-  return sketches.map((sketch) => ({
+  return sketches.map((sketch) =>
+    cardOf(sketch, viewerFaceOf(sketch), absolute)
+  );
+}
+
+/**
+ * カード 1 枚。サムネイルと動かす版は作品の顔 (`face` — #679 / ADR 0108) から取り、
+ * ライブの印・凍結は作品の今の状態 (`sketch`) から取る。
+ */
+function cardOf(
+  sketch: SketchWithOwner,
+  face: SketchWithOwner,
+  absolute: (path: string) => string | null
+): SketchCard {
+  return {
     id: sketch.id,
     href: sketchPath(sketch.ownerLogin, sketch.id),
     title: sketch.title,
@@ -129,22 +153,19 @@ export function toSketchCards(
     updatedAt: sketch.updatedAt,
     // 鍵は作品の ID。Gist の ID は閲覧者に渡さない (#445)。
     thumbnailUrl:
-      sketch.thumbnailRevision !== null && thumbnailOrigin !== null
-        ? new URL(
-            thumbnailPath(sketch.id, sketch.thumbnailRevision),
-            thumbnailOrigin
-          ).href
-        : null,
+      face.thumbnailRevision === null
+        ? null
+        : absolute(thumbnailPath(face.id, face.thumbnailRevision)),
     // 静止画と同じく配信オリジンの絶対 URL。静止画が無ければ出さない — poster の無い
     // 動画は読み込むまで空の枠になる。
     motionUrl:
-      sketch.thumbnailRevision !== null && sketch.motionThumbnail !== null
-        ? absolute(motionPath(sketch.id, sketch.motionThumbnail))
+      face.thumbnailRevision !== null && face.motionThumbnail !== null
+        ? absolute(motionPath(face.id, face.motionThumbnail))
         : null,
     live: showsLiveMark(sketch),
     frozen: sketch.gistDeletedAt !== null,
     playback: playbackOf(sketch),
-  }));
+  };
 }
 
 /**

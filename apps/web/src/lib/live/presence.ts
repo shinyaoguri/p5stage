@@ -90,6 +90,34 @@ export const PRESENCE_STALE_PINGS = 3;
  */
 export const PRESENCE_SWEEP_PINGS = 2;
 
+/**
+ * 編集の回を区切る、保存の無い時間の既定 (分 — #679 / ADR 0108 決定 1)。**仮の値で、
+ * 時間を持つのはここ 1 か所。** 作者がエディタを開いたままでも、これだけ保存が無ければ
+ * その回の版を作者以外にも見せる (作品の顔を進める)。
+ *
+ * 短くすると考え中の手の止まりで途中の版が出てしまい、長くすると開きっぱなしの
+ * エディタの裏で顔がいつまでも古い。作者の接続が切れたときの区切り (90〜150 秒) とは
+ * 別の、開いたまま離れた場合の上限。
+ */
+export const EDIT_SEAL_IDLE_MINUTES = 30;
+
+/**
+ * 設定値 (秒) から、編集の回を区切る時間を導く。読めなければ既定 (30 分)。
+ *
+ * 設定 (`EDIT_SEAL_IDLE_SECONDS`) は **E2E が区切りの待ちを縮めるためだけ**にあり、
+ * 本番の `wrangler.jsonc` には置かない (`LIVE_PRESENCE_PING_SECONDS` と同じ扱い)。
+ * 0 以下・数でない値は書き損じなので既定へ戻す (0 を通すと保存のたびに区切る)。
+ */
+export function editSealIdleMs(seconds: string | undefined): number {
+  const parsed =
+    seconds === undefined || seconds.trim() === ""
+      ? Number.NaN
+      : Number(seconds);
+  return Number.isFinite(parsed) && parsed > 0
+    ? Math.round(parsed * 1000)
+    : EDIT_SEAL_IDLE_MINUTES * 60 * 1000;
+}
+
 export interface PresenceTiming {
   /** 作者 (エディタ) が生存確認を送る間隔。 */
   readonly pingMs: number;

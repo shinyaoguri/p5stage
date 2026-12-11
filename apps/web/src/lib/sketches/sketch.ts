@@ -34,10 +34,24 @@ export interface Sketch {
   readonly createdAt: number;
   readonly updatedAt: number;
   /**
-   * 配信するリビジョン (Gist の SHA)。R2 のキーになる (ADR 0011)。
+   * 作者の最新のリビジョン (Gist の SHA)。R2 のキーになる (ADR 0011)。保存のたびに進む。
    * まだ書き出していない間は null。
+   *
+   * **作者以外に見せる版ではない** (#679 / ADR 0108)。編集の回に区切りが付くまで、
+   * その回の版は作者以外に見せない。作者以外に見せる版は `publishedRevision` で、
+   * 作者以外の経路は {@link faceOf} を通して読む。
    */
   readonly currentRevision: string | null;
+  /**
+   * 作者以外に見せる版 (作品の顔 — 最後に編集の回の区切りが付いた版。#679 / ADR 0108)。
+   * まだ一度も区切りが付いていなければ null (作者以外にはまだ中身が無い)。
+   */
+  readonly publishedRevision: string | null;
+  /**
+   * この時刻 (ミリ秒) までに台帳 (`gist_revisions.created_at`) へ載った版は、作者以外にも
+   * 見せる (#679)。区切った版の `created_at` を写したもの。null なら作者以外に見せる版は無い。
+   */
+  readonly sealedThrough: number | null;
   /** 最後に GitHub と突き合わせたときの ETag。条件付き GET に使う。 */
   readonly revisionEtag: string | null;
   /** 最後に突き合わせた時刻。 */
@@ -85,6 +99,14 @@ export interface Sketch {
    * `thumbs/<gistId>/<revision>.<mp4|webm>`。
    */
   readonly motionThumbnail: MotionRef | null;
+  /**
+   * 作品の顔のサムネイル (#679 / ADR 0108)。`thumbnailRevision` などは作者の最新の版の
+   * もので編集中の保存で進むので、作者以外に見せるカードはこちらを読む ({@link faceOf})。
+   * 区切りでコピーし、区切りの後に届いた顔の版のサムネイルは書くときに一緒に進める。
+   */
+  readonly publishedThumbnailRevision: string | null;
+  readonly publishedThumbnailLayout: ThumbnailLayout | null;
+  readonly publishedMotionThumbnail: MotionRef | null;
   /**
    * 正本の Gist が公開 (public) か。Gist がまだ無ければ null (#165)。
    *
@@ -135,6 +157,50 @@ export interface Sketch {
    * (`sketchForViewer` が落とす)。
    */
   readonly moderationHold: ModerationHold | null;
+}
+
+/**
+ * 作者以外に見せる姿 (作品の顔 — #679 / ADR 0108)。
+ *
+ * 作者の最新 (`currentRevision`・サムネイル) を、最後に区切りが付いた時点のものに
+ * 差し替える。作品ページ・一覧のカード・作者以外への API の応答など、**作者以外に
+ * 見せる経路はこれを通す**。作者向けの経路 (エディタ・保存・サムネイルの照合) は通さない。
+ */
+export function faceOf<T extends Sketch>(sketch: T): T {
+  return {
+    ...sketch,
+    currentRevision: sketch.publishedRevision,
+    thumbnailRevision: sketch.publishedThumbnailRevision,
+    thumbnailLayout: sketch.publishedThumbnailLayout,
+    motionThumbnail: sketch.publishedMotionThumbnail,
+  };
+}
+
+/**
+ * 作者の最新を作品の顔として扱う形 (ライブ中の作品ページ — #679 / ADR 0108)。
+ *
+ * ライブは作者が作業中を見せると選んだ状態なので、編集の回の途中の版も見せる。顔を
+ * 読む経路 ({@link faceOf}・`planDelivery`) にそのまま渡せるよう、顔の列を最新で埋める。
+ */
+export function latestAsFace<T extends Sketch>(sketch: T): T {
+  return {
+    ...sketch,
+    publishedRevision: sketch.currentRevision,
+    publishedThumbnailRevision: sketch.thumbnailRevision,
+    publishedThumbnailLayout: sketch.thumbnailLayout,
+    publishedMotionThumbnail: sketch.motionThumbnail,
+  };
+}
+
+/**
+ * 作者以外に見せてよい版か (台帳の時刻で決める — #679)。区切りの時刻までに台帳へ
+ * 載った版だけ。区切りが一度も付いていなければ見せない。
+ */
+export function isSealedAt(
+  sketch: Pick<Sketch, "sealedThrough">,
+  createdAt: number
+): boolean {
+  return sketch.sealedThrough !== null && createdAt <= sketch.sealedThrough;
 }
 
 /** 一覧に載せない理由として読める値か。 */

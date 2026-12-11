@@ -19,6 +19,7 @@ import {
   saveAgain,
   saveNewSketch,
   typeIntoEditor,
+  waitForSeal,
   wakeSketchCards,
 } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
@@ -45,7 +46,12 @@ async function sketchMarkers(page: Page): Promise<string[]> {
   return found;
 }
 
-/** 保存のたびに版が 1 つ増える作品を作る。`markers` の順に保存する。 */
+/**
+ * 保存のたびに版が 1 つ増える作品を作る。`markers` の順に保存する。
+ *
+ * 編集の回の区切りが付くまで待って返す (#679)。作品ページの履歴に並ぶのは区切りの付いた
+ * 版だけ。エディタは開いたまま。
+ */
 async function sketchWithHistory(
   page: Page,
   title: string,
@@ -60,6 +66,7 @@ async function sketchWithHistory(
     await typeIntoEditor(page, sketchCode(marker));
     await saveAgain(page);
   }
+  await waitForSeal(page, id);
   return id;
 }
 
@@ -250,7 +257,9 @@ test.describe("版のシークバー", () => {
       await typeIntoEditor(page, sketchCode("FOLLOW_V3"));
       await saveAgain(page);
 
-      // 知らせは届く (右端に足される) が、見ている版は動かない (ADR 0017)。
+      // ライブでなければ、知らせは編集の回の区切りが付いたときに届く (#679)。
+      // 届く (右端に足される) が、見ている版は動かない (ADR 0017)。
+      await waitForSeal(page, id);
       await expect(scrubber(viewerPage)).toHaveAttribute("max", "2");
       await expect(codeOf(viewerPage)).toContainText("FOLLOW_V1");
 

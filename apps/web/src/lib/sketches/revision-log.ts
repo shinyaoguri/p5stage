@@ -96,17 +96,22 @@ export async function recordRevisions(
 export async function listRevisions(
   db: D1Database,
   gistId: string,
-  limit: number
+  limit: number,
+  visibleThrough?: number | null
 ): Promise<RevisionEntry[]> {
+  // 作者以外に並べるのは、編集の回の区切りまでに載った版だけ (#679 / ADR 0108)。
+  // `undefined` は絞らない (作者・スタジオの差分)。null は区切りが一度も付いていない。
+  if (visibleThrough === null) return [];
+  const sealed = visibleThrough !== undefined;
   const { results } = await db
     .prepare(
       `SELECT revision, created_at
          FROM gist_revisions
-        WHERE gist_id = ?
+        WHERE gist_id = ?${sealed ? " AND created_at <= ?" : ""}
         ORDER BY created_at DESC
         LIMIT ?`
     )
-    .bind(gistId, limit)
+    .bind(...(sealed ? [gistId, visibleThrough, limit] : [gistId, limit]))
     .all<RevisionRow>();
 
   return results.map(toEntry);

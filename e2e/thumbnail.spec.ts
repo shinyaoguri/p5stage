@@ -19,6 +19,7 @@ import {
   saveAgain,
   saveNewSketch,
   typeIntoEditor,
+  waitForSeal,
 } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 
@@ -265,13 +266,20 @@ test.describe("サムネイル", () => {
     await signedInEditor(page);
     await runSketch(page, solidSketch("255,0,0"));
 
+    // 動くサムネイルがあるカードは動画で動きを見せ、見え方を持たない (ADR 0042)。区切りを
+    // 待つ間 (#679) に動画が着地するので、ここでは上げさせない。
+    await page.route(/\/api\/sketches\/[^/]+\/motion/, (route) =>
+      route.abort()
+    );
     const upload = page.waitForRequest(
       (request) =>
         request.method() === "POST" &&
         /\/api\/sketches\/[^/]+\/thumbnail\?/.test(request.url())
     );
     const title = `見え方の作品 ${Date.now()}`;
-    await saveNewSketch(page, title, "public");
+    const sketchId = await saveNewSketch(page, title, "public");
+    // 一覧のカードに出るのは編集の回の区切りの後 (#679)。
+    await waitForSeal(page, sketchId);
 
     // 寸法は画素ではなく CSS ピクセル (pixelDensity に左右されない)。文書の大きさは
     // エディタの実行面の大きさなので、正の整数であることだけを見る。
@@ -326,6 +334,8 @@ test.describe("サムネイル", () => {
 
     await runSketch(page, solidSketch("0,0,255"));
     await saveAgain(page);
+    // 前の版が過去の版になるのは、新しい版に区切りが付いた後 (#679)。
+    await waitForSeal(page, sketchId);
     await waitForThumbnail(viewer);
 
     // 過去の版は `noindex` で近似重複を並べない方針 (ADR 0016)。カードも作らない。

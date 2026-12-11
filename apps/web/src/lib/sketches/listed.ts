@@ -3,7 +3,7 @@
  *
  * **公開・書き出し済み・凍結していない・tombstone でない** の 4 つ。限定公開の作品は
  * URL の推測困難性だけが防御なので (ADR 0011)、一覧・検索・件数のどこからも存在を
- * 漏らさない。未保存 (`current_revision IS NULL`) は開いても中身が出ず、凍結
+ * 漏らさない。未保存は開いても中身が出ず、凍結
  * (`gist_deleted_at` — ADR 0026) した作品は探す対象にしない。
  *
  * 一覧の問い合わせはどれもここの断片を `WHERE` に差し込む。条件を手で書き並べると、
@@ -14,6 +14,12 @@
  * ADR 0060) ので、凍結の条件では tombstone を外せない (tombstone は誰にも見えない
  * 行 — migrations/0015)。`sketches_unpurged` は `deleted_at IS NOT NULL` の部分索引なので、
  * この条件で計画が寄ることはない。
+ *
+ * 「書き出し済み」は**作品の顔がある** (`published_revision IS NOT NULL` — #679 /
+ * ADR 0108)。最初の編集の回の途中 (保存はしたが区切りがまだ) の作品は、作者以外には
+ * まだ中身が無いので並べない。区切りが付けば載る。**ただしライブ中は載せる** — ライブは
+ * 作業中を見せると作者が選んだ状態で、カードも作品ページも作者の最新を出す
+ * (`viewerFaceOf`)。`live_since` は公開・書き出し済み・凍結していない作品にしか立たない。
  *
  * 中身が雛形・派生元のままの作品 (`listing_hold` — #450 / ADR 0084) も外す。作品は
  * 消さず、本人と URL からは見える (限定公開と同じ)。ライブの棚も同じ条件で外す
@@ -33,7 +39,9 @@
  */
 export function listedSketch(alias: string): string {
   return `${alias}.visibility = 'public'
-          AND ${alias}.current_revision IS NOT NULL
+          AND (${alias}.published_revision IS NOT NULL
+               OR (${alias}.live_since IS NOT NULL
+                   AND ${alias}.current_revision IS NOT NULL))
           AND ${alias}.gist_deleted_at IS NULL
           AND ${alias}.deleted_at IS NULL
           AND ${alias}.listing_hold IS NULL
@@ -99,7 +107,7 @@ export const LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX = `+${LISTED_SKETCH}`;
  * 限定公開・未保存・tombstone は、ほかの一覧と同じく外す。
  */
 export const LISTED_SKETCH_INCLUDING_FROZEN = `s.visibility = 'public'
-          AND s.current_revision IS NOT NULL
+          AND s.published_revision IS NOT NULL
           AND s.deleted_at IS NULL`;
 
 /**

@@ -15,6 +15,7 @@ import { notifyRevision } from "../live/notify";
 import { contentVerdict } from "./fingerprint";
 import { recordRevision } from "./revision-log";
 import { putRevision } from "./revision-store";
+import { sealEdit } from "./seal";
 import { clearDeliveryBlock, setCurrentRevision } from "./store";
 
 /**
@@ -43,6 +44,8 @@ export async function storeRevision(
 /**
  * R2 へ書いて、配信するリビジョンを進め、開いている閲覧者へ知らせる。書けたら true。
  *
+ * `seal` はその版で編集の回を区切るか (#679 / ADR 0108)。エディタの保存だけが false。
+ *
  * **配信の進行点はここ 1 つ。** 4-1 の時点では保存・取り込みがここを通る一方、
  * 閲覧時の埋め合わせと再検証 (`delivery.ts` の `fill` / `revalidate`) は
  * `storeRevision` + `setCurrentRevision` を自分で並べていて、進行点が 3 か所あった。
@@ -69,7 +72,8 @@ export async function publishRevision(
   gistId: string,
   revision: string,
   files: SketchFiles,
-  etag: string | null
+  etag: string | null,
+  seal: boolean
 ): Promise<boolean> {
   try {
     const now = Date.now();
@@ -83,7 +87,11 @@ export async function publishRevision(
       await contentVerdict(files)
     );
     await clearDeliveryBlock(env.DB, sketchId);
-    notifyRevision(sketchId, revision);
+    // 編集の回の区切り (#679 / ADR 0108)。エディタの保存 (`seal: false`) は区切らず、
+    // 作者以外には区切りが付くまで見せない。取り込み・派生・閲覧時の埋め合わせ・再検証は
+    // エディタの回の外で版が進んだので、その場で区切る (並びは動かさない — 今までどおり)。
+    if (seal) await sealEdit(env.DB, sketchId, now, { touch: false });
+    notifyRevision(sketchId, revision, seal);
     return true;
   } catch {
     return false;

@@ -18,6 +18,7 @@ import { runDailyJobs } from "./lib/cron/daily";
 import { sweepLiveLeftovers } from "./lib/live/sweep";
 import { runOrphanGistGc } from "./lib/sketches/orphan-gists";
 import { sweepDeletedSketches } from "./lib/sketches/purge";
+import { sweepIdleEdits } from "./lib/sketches/seal-sweep";
 import { runListingHoldBackfill } from "./lib/sketches/listing-hold-backfill";
 import { runRevisionBackfill } from "./lib/sketches/revision-backfill";
 import { runThumbnailGc } from "./lib/sketches/thumbnail-gc";
@@ -35,7 +36,7 @@ export default {
   fetch: astroEntry.fetch,
 
   /**
-   * 定期実行。今のところ 9 つ。
+   * 定期実行。今のところ 10 個。
    *
    * **どのジョブも、投げても後ろを止めない** (#216)。ジョブごとに失敗を捕捉してログに
    * 残し、次へ進む (`lib/cron/daily.ts`)。下の順序の縛り (3 は 2 の、4 は 3 の後) は
@@ -53,6 +54,7 @@ export default {
    * 6. 閲覧数の集計 (#201 / ADR 0033)
    * 7. 立ったまま残ったライブのフラグの後始末 (#205 / ADR 0037)
    * 9. 一覧に載せない理由の埋め戻し (#552 / ADR 0084)
+   * 10. 区切り損ねた編集の回の区切り (#679 / ADR 0108)
    *
    * **0 を先に置く。** D1 の集計数本で終わる軽いジョブで、R2 を走査する 1〜3 の
    * 持ち時間に押し出されないようにするため。数えるのは回収の前の状態になるが、日次の
@@ -86,6 +88,11 @@ export default {
    * だけの軽いジョブで、R2 を走査する 1〜5 に押し出されないようにするため。失敗は中で
    * 捕捉する。
    *
+   * **10 は 7 のすぐ後、5 より先に通す。** 7 が起こした DO は作者がいなければそこで
+   * 編集の回を区切るので、その後に残った分だけを区切る。5 より先なのは、区切りが顔の
+   * サムネイル (`published_thumbnail_revision`) を進めた後で残す版を数えるため。
+   * D1 の UPDATE 数本と、区切った作品の DO への知らせだけの軽いジョブ。
+   *
    * (8 の人気順のスコアの計算は、人気順ごと取り除いた — ADR 0051)
    *
    * **9 は最後に、ほかのジョブの進み具合を待たずに走らせる。** 見るのは今の版と派生した
@@ -103,6 +110,7 @@ export default {
       recordDailyStats: () => recordDailyStats(env.DB, Date.now()),
       foldViews: () => runViewFold(Date.now()),
       sweepLiveLeftovers: () => sweepLiveLeftovers(),
+      sealIdleEdits: () => sweepIdleEdits(Date.now()),
       sweepDeletedSketches: () => sweepDeletedSketches(),
       runAssetGc: () => runAssetGc(Date.now()),
       runRevisionBackfill: () => runRevisionBackfill(),

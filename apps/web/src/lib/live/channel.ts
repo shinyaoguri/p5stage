@@ -77,10 +77,13 @@ import {
   reactionsNotice,
   revisionNotice,
 } from "./message";
+import { sealEdit, sealEditIfIdle } from "../sketches/seal";
+
 import {
   AUTHOR_TAG,
   MAX_AUTHOR_CONNECTIONS,
   MAX_SUBSCRIBERS,
+  editSealIdleMs,
   isAuthorChannelRequest,
   lastSeenAt,
   presenceTiming,
@@ -115,6 +118,15 @@ import {
 function presenceTimingFrom(env: Env): PresenceTiming {
   const values = env as unknown as Record<string, string | undefined>;
   return presenceTiming(values.LIVE_PRESENCE_PING_SECONDS);
+}
+
+/**
+ * 編集の回を区切る、保存の無い時間 (#679 / ADR 0108)。型を通さずに読む理由は
+ * `presenceTimingFrom` と同じ (`EDIT_SEAL_IDLE_SECONDS` は E2E のためだけの上書き)。
+ */
+function editSealIdleMsFrom(env: Env): number {
+  const values = env as unknown as Record<string, string | undefined>;
+  return editSealIdleMs(values.EDIT_SEAL_IDLE_SECONDS);
 }
 
 /**
@@ -263,10 +275,17 @@ export class SketchChannel extends DurableObject<Env> {
    * `webSocketClose` / `webSocketError` の後に一覧から消える。
    *
    * 作者の接続にも同じものが流れる (受け取る側が捨てる)。分けて送る理由が無い。
+   *
+   * `sealed` はその版を作者以外にも見せてよいか (#679 / ADR 0108)。編集の回の途中の版
+   * (エディタの保存) は、**ライブ中だけ**閲覧者へ流す — ライブは作者が作業中を見せると
+   * 選んだ状態。ライブでなければ作者の接続にだけ流し、閲覧者には区切りが付いたときに
+   * 顔の版を流す (`#sealAndAnnounce`)。
    */
-  publish(revision: string): void {
+  publish(revision: string, sealed = true): void {
     const notice = revisionNotice(revision);
-    for (const socket of this.ctx.getWebSockets()) {
+    const sockets =
+      sealed || this.#onAir() ? this.ctx.getWebSockets() : this.#openAuthors();
+    for (const socket of sockets) {
       try {
         socket.send(notice);
       } catch {
@@ -628,6 +647,19 @@ export class SketchChannel extends DurableObject<Env> {
       return;
     }
 
+    // 編集の回の区切り (#679 / ADR 0108)。作者の接続が切れた (最後の 1 本が閉じた・失効した)
+    // なら区切る。作者がいる間は 30 分保存が無いときだけ区切る (alarm が 60 秒ごとに見る)。
+    // 書けなければ起き直してやり直す (下で alarm を消さない) — それでも区切り損ねた版は、
+    // 日次の Cron が回収する。
+    let sealPending = false;
+    try {
+      await this.#sealAndAnnounce(sketchId, present, now);
+    } catch (error) {
+      console.error("編集の回を区切れませんでした", sketchId, error);
+      sealPending = true;
+      await this.#armAlarm(now + timing.sweepMs);
+    }
+
     // 今の姿を知らせる (#205)。変わり目かどうかは見ない — 今の状態だけで決まる値を
     // 毎回配るので、取りこぼしても次の突き合わせで揃う。作者がいる間の起床 (60 秒
     // ごと) でも 1 通ずつ流れるが、送信は課金されない (ADR 0017)。ライブ中なら閲覧者の
@@ -659,10 +691,33 @@ export class SketchChannel extends DurableObject<Env> {
       // 作者がいる間は、ライブでなくても失効を見に起きる (在席が終わったことを知るため)。
       return;
     }
-    // 作者のいない作品は起きなくてよい。
+    // 作者のいない作品は起きなくてよい。区切りを書き損ねていれば、やり直しに起きる。
+    if (sealPending) return;
     if ((await this.ctx.storage.getAlarm()) !== null) {
       await this.ctx.storage.deleteAlarm();
     }
+  }
+
+  /**
+   * 編集の回を区切り、区切れたら新しい顔の版を全員へ流す (#679)。区切る版が無ければ
+   * 何も書かない (1 文の UPDATE が空振りする)。
+   *
+   * 作者がいなければ必ず区切る。作者がいれば、最後の保存から区切りの時間が過ぎたときだけ。
+   */
+  async #sealAndAnnounce(
+    sketchId: string,
+    present: boolean,
+    now: number
+  ): Promise<void> {
+    const revision = present
+      ? await sealEditIfIdle(
+          this.env.DB,
+          sketchId,
+          now - editSealIdleMsFrom(this.env),
+          now
+        )
+      : await sealEdit(this.env.DB, sketchId, now);
+    if (revision !== null) this.#notifyAll(revisionNotice(revision));
   }
 
   /** 閲覧者だけに送る。 */

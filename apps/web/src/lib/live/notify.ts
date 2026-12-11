@@ -19,14 +19,26 @@ import { env, waitUntil } from "cloudflare:workers";
  * (`/api/sketches/:id/head`)。**知らせは取りこぼしても回復する経路がある**ことが、
  * ここを「落ちてもよい処理」にしている。
  */
-export function notifyRevision(sketchId: string, revision: string): void {
-  waitUntil(deliver(sketchId, revision));
+export function notifyRevision(
+  sketchId: string,
+  revision: string,
+  sealed: boolean
+): void {
+  waitUntil(deliver(sketchId, revision, sealed));
 }
 
-async function deliver(sketchId: string, revision: string): Promise<void> {
+/**
+ * `sealed` は、その版が作者以外にも見せてよい版 (作品の顔 — #679 / ADR 0108) か。
+ * 編集中の版 (`false`) は、Durable Object がライブ中のときだけ閲覧者へ流す。
+ */
+async function deliver(
+  sketchId: string,
+  revision: string,
+  sealed: boolean
+): Promise<void> {
   try {
     const channel = env.SKETCH_CHANNEL;
-    await channel.get(channel.idFromName(sketchId)).publish(revision);
+    await channel.get(channel.idFromName(sketchId)).publish(revision, sealed);
   } catch {
     // 上記のとおり、届かないことは保存の失敗ではない。
   }

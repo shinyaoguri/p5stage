@@ -9,7 +9,7 @@
  * 無い。ここで守れるのは「p5stage が配らない」ことまで (限定公開の注意書きと同じ水準)。
  */
 
-import type { Sketch } from "./sketch";
+import { faceOf, type Sketch } from "./sketch";
 
 /**
  * 作者以外に返してよい作品の形。Gist の ID・一覧に載せない理由 (`listingHold` — #551)・
@@ -59,9 +59,11 @@ export function sketchForViewer(
         : gistPageUrl(viewer.login, sketch.gistId);
     return { sketch, gistUrl };
   }
+  // 作者以外には作品の顔 (最後に編集の回の区切りが付いた版 — #679 / ADR 0108) を返す。
+  // 作者の最新の SHA・サムネイルを返すと、伏せている版の在りかが分かる。
   // 鍵ごと落とす (値を null にすると「Gist が無い作品」「載せてよい作品」と読み違えられる)。
   const hidden = Object.fromEntries(
-    Object.entries(sketch).filter(([key]) => !OWNER_ONLY_KEYS.has(key))
+    Object.entries(faceOf(sketch)).filter(([key]) => !OWNER_ONLY_KEYS.has(key))
   ) as SketchForViewer;
   return { sketch: hidden, gistUrl: null };
 }

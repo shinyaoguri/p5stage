@@ -15,7 +15,13 @@ import { randomUUID } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
 
-import { login, openEditor, saveNewSketch, typeIntoEditor } from "./helpers";
+import {
+  login,
+  openEditor,
+  saveNewSketch,
+  typeIntoEditor,
+  waitForSeal,
+} from "./helpers";
 
 /** 種として置いてある作品 (e2e/seed.sql)。 */
 const PUBLIC_TITLE = "E2E 公開スケッチ";
@@ -132,7 +138,7 @@ test.describe("検索への動線", () => {
 });
 
 test.describe("保存した作品の索引", () => {
-  test("保存した作品がその場で検索に出る", async ({ page }) => {
+  test("保存した作品が、編集の回の区切りの後に検索に出る", async ({ page }) => {
     // 索引の同期はトリガーが持つ (migrations/0012)。保存の API から呼ぶ形にして
     // いないので、**ここが緑であることが同期の唯一の証拠**になる。
     // 語は実行ごとに変える — 前の実行が残した作品と取り違えると、同期が
@@ -144,7 +150,9 @@ test.describe("保存した作品の索引", () => {
     await login(page);
     // 雛形のままでは一覧・検索に載らない (ADR 0084)。1 行でも書いてから保存する。
     await typeIntoEditor(page, "function setup() { createCanvas(100, 100); }");
-    await saveNewSketch(page, title, "public");
+    const id = await saveNewSketch(page, title, "public");
+    // 一覧・検索に載るのは編集の回の区切りが付いた後 (#679)。
+    await waitForSeal(page, id);
 
     await page.goto(`/search?q=${encodeURIComponent(word)}`);
 

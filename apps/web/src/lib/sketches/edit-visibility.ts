@@ -1,0 +1,35 @@
+/**
+ * 編集の回の途中の版 (区切りが付いていない版 — #679 / ADR 0108) を、誰に見せてよいか。
+ *
+ * 見せてよいのは**作者本人**と、**ライブ中の作品を見ている人** (ライブは「作業中を見せる」と
+ * 作者が選ぶ行為 — ADR 0108 決定 2)。それ以外には最後に区切りが付いた版 (作品の顔) までを
+ * 見せる。D1 にも要求にも触らない純ロジック (要求から利用者を引くのは `viewerIdOf`)。
+ */
+
+import { showsLiveMark } from "../live/presence";
+
+import { faceOf, latestAsFace, type Sketch } from "./sketch";
+
+/** 作者の最新 (伏せている版を含む) まで見せてよい相手か。`viewerId` は未ログインなら null。 */
+export function seesLatest(
+  sketch: Pick<
+    Sketch,
+    "ownerId" | "visibility" | "currentRevision" | "gistDeletedAt" | "liveSince"
+  >,
+  viewerId: number | null
+): boolean {
+  return (
+    (viewerId !== null && viewerId === sketch.ownerId) || showsLiveMark(sketch)
+  );
+}
+
+/**
+ * 作者以外の誰にでも見せる姿 (一覧のカード・作品ページ)。**ライブ中は作者の最新**、
+ * それ以外は作品の顔 (最後に区切りが付いた版)。
+ *
+ * ライブ中は編集の回の途中の版も見せる (ADR 0108 決定 2)。最初の編集の回の途中で
+ * ライブを始めた作品は顔がまだ無いので、最新を出さないと中身の無いカードになる。
+ */
+export function viewerFaceOf<T extends Sketch>(sketch: T): T {
+  return faceOf(showsLiveMark(sketch) ? latestAsFace(sketch) : sketch);
+}

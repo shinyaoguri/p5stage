@@ -47,6 +47,7 @@ import {
   saveNewSketch,
   saveStatus,
   setProjectName,
+  waitForSeal,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 
@@ -395,7 +396,9 @@ test.describe("保存から閲覧まで", () => {
     expect(gistFiles["sketch.js"]).toContain(MARKER);
     expect(Object.keys(gistFiles)).toContain("index.html");
 
-    // ここから先は cookie を持たない人として見る。
+    // ここから先は cookie を持たない人として見る。エディタの保存は編集の回の区切りまで
+    // 作者以外に見えない (#679)。
+    await waitForSeal(page, id);
     const viewer = await browser.newContext({ baseURL: WEB_ORIGIN });
     const viewerPage = await viewer.newPage();
     try {
@@ -442,6 +445,8 @@ test.describe("保存から閲覧まで", () => {
       "AFTER_MARKER"
     );
 
+    // 閲覧者に見えるのは編集の回の区切りの後 (#679)。
+    await waitForSeal(page, id);
     const viewer = await browser.newContext({ baseURL: WEB_ORIGIN });
     const viewerPage = await viewer.newPage();
     try {
@@ -482,6 +487,8 @@ test.describe("保存から閲覧まで", () => {
     expect(names).not.toContain("memo.txt");
     expect(names).toContain("sketch.js");
 
+    // 閲覧者に見えるのは編集の回の区切りの後 (#679)。
+    await waitForSeal(page, id);
     const viewer = await browser.newContext({ baseURL: WEB_ORIGIN });
     const viewerPage = await viewer.newPage();
     try {

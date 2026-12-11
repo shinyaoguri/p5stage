@@ -163,6 +163,10 @@ function insert(seed: Seed): void {
       seed.hold ?? null,
       seed.moderation ?? null
     );
+  // 種は区切り済み (作品の顔がある — #679) として入れる。
+  sqlite.exec(
+    "UPDATE sketches SET published_revision = current_revision WHERE published_revision IS NULL"
+  );
   sqlite
     .prepare(
       `INSERT INTO sketch_tags (sketch_id, tag, position) VALUES (?, 'kaleido', 0)`
@@ -299,6 +303,33 @@ describe("一覧に並べる作品の条件", () => {
     expect(await listPopularTags(leaky, 10)).toEqual([
       { tag: "kaleido", count: SEEDS.length + 2 },
     ]);
+  });
+});
+
+describe("最初の編集の回の途中の作品 (#679 / ADR 0108)", () => {
+  /** 公開・保存済みだが、まだ一度も区切りが付いていない (顔の無い) 作品を置く。 */
+  function insertUnsealed(id: string, liveSince: number | null): void {
+    insert({ id });
+    sqlite
+      .prepare(
+        "UPDATE sketches SET published_revision = NULL, live_since = ? WHERE id = ?"
+      )
+      .run(liveSince, id);
+  }
+
+  it("ライブでなければ並べない (作者以外にはまだ中身が無い)", async () => {
+    insertUnsealed("UnsealedQuiet000", null);
+    const ids = (await listPublicSketches(db, 50)).items.map((item) => item.id);
+    expect(ids).not.toContain("UnsealedQuiet000");
+  });
+
+  it("ライブ中なら並べる (カードも作品ページも作者の最新を出す)", async () => {
+    insertUnsealed("UnsealedLive0000", 5);
+    const ids = (await listPublicSketches(db, 50)).items.map((item) => item.id);
+    expect(ids).toContain("UnsealedLive0000");
+    expect((await listLiveSketches(db, 50)).map((item) => item.id)).toContain(
+      "UnsealedLive0000"
+    );
   });
 });
 

@@ -57,6 +57,9 @@ export interface ThumbnailGcCandidate {
   readonly thumbnailRevision: string | null;
   /** 今の動画の版 (ADR 0042)。これは必ず残す。無ければ動画は消さない。 */
   readonly motionRevision: string | null;
+  /** 作品の顔の静止画・動画の版 (#679)。これも必ず残す。 */
+  readonly publishedThumbnailRevision: string | null;
+  readonly publishedMotionRevision: string | null;
 }
 
 /**
@@ -80,7 +83,8 @@ export async function listThumbnailGcCandidates(
 ): Promise<ThumbnailGcCandidate[]> {
   const { results } = await db
     .prepare(
-      `SELECT s.id, s.thumbnail_revision, s.motion_thumbnail
+      `SELECT s.id, s.thumbnail_revision, s.motion_thumbnail,
+              s.published_thumbnail_revision, s.published_motion_thumbnail
          FROM sketches s
         WHERE s.id > ?
           AND s.gist_id IS NOT NULL
@@ -97,6 +101,8 @@ export async function listThumbnailGcCandidates(
       readonly id: string;
       readonly thumbnail_revision: string | null;
       readonly motion_thumbnail: string | null;
+      readonly published_thumbnail_revision: string | null;
+      readonly published_motion_thumbnail: string | null;
     }>();
 
   return results.map((row) => ({
@@ -104,6 +110,9 @@ export async function listThumbnailGcCandidates(
     thumbnailRevision: row.thumbnail_revision,
     // 読めない値は「無い」に倒す — 動画は消さない側へ倒れる。
     motionRevision: parseMotionRef(row.motion_thumbnail)?.revision ?? null,
+    publishedThumbnailRevision: row.published_thumbnail_revision,
+    publishedMotionRevision:
+      parseMotionRef(row.published_motion_thumbnail)?.revision ?? null,
   }));
 }
 

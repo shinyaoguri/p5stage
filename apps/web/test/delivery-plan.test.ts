@@ -17,13 +17,13 @@ import type { Sketch } from "../src/lib/sketches/sketch";
 const NOW = 1_800_000_000_000;
 
 function sketch(overrides: Partial<Sketch> = {}): Sketch {
-  return {
+  const base = {
     id: "AbCdEfGhIjKlMnOp",
     ownerId: 1,
     gistId: "abc123",
     title: "波紋",
     description: "",
-    visibility: "unlisted",
+    visibility: "unlisted" as const,
     createdAt: NOW,
     updatedAt: NOW,
     currentRevision: "cafe1234",
@@ -45,6 +45,15 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     listingHold: null,
     moderationHold: null,
     ...overrides,
+  };
+  // 作品の顔 (#679) は既定で作者の最新と同じ (区切り済み)。テストが顔の列を渡せばそれが勝つ。
+  return {
+    publishedRevision: base.currentRevision,
+    sealedThrough: null,
+    publishedThumbnailRevision: base.thumbnailRevision,
+    publishedThumbnailLayout: base.thumbnailLayout,
+    publishedMotionThumbnail: base.motionThumbnail,
+    ...base,
   };
 }
 
@@ -93,6 +102,7 @@ describe("planDelivery", () => {
       kind: "serve",
       revision: "cafe1234",
       revalidate: false,
+      sealed: true,
     });
   });
 
@@ -102,7 +112,12 @@ describe("planDelivery", () => {
         sketch({ revisionCheckedAt: NOW - REVALIDATE_AFTER_MS }),
         NOW
       )
-    ).toEqual({ kind: "serve", revision: "cafe1234", revalidate: true });
+    ).toEqual({
+      kind: "serve",
+      revision: "cafe1234",
+      revalidate: true,
+      sealed: true,
+    });
   });
 
   it("一度も確かめていなければ確かめ直す", () => {
@@ -112,6 +127,48 @@ describe("planDelivery", () => {
       kind: "serve",
       revision: "cafe1234",
       revalidate: true,
+      sealed: true,
     });
+  });
+});
+
+describe("planDelivery (編集の回の区切り — #679 / ADR 0108)", () => {
+  const LATEST = "beef5678";
+
+  it("編集の回の途中なら、作者の最新ではなく作品の顔を配り、埋め直しを禁じる", () => {
+    expect(
+      planDelivery(
+        sketch({ currentRevision: LATEST, publishedRevision: "cafe1234" }),
+        NOW
+      )
+    ).toEqual({
+      kind: "serve",
+      revision: "cafe1234",
+      revalidate: false,
+      sealed: false,
+    });
+  });
+
+  it("最初の編集の回の途中 (顔がまだ無い) は未保存と同じ。GitHub から埋めない", () => {
+    // 埋めると Gist の今 = 作者の最新 (伏せている版) が出てしまう。
+    expect(
+      planDelivery(
+        sketch({ currentRevision: LATEST, publishedRevision: null }),
+        NOW
+      )
+    ).toEqual({ kind: "unsaved" });
+  });
+
+  it("凍結した作品は顔の版を配り続ける (区切っていない版は出さない)", () => {
+    expect(
+      planDelivery(
+        sketch({
+          gistDeletedAt: NOW - 1,
+          currentRevision: LATEST,
+          publishedRevision: "cafe1234",
+        }),
+        NOW
+      )
+    ).toEqual({ kind: "deleted", revision: "cafe1234" });
   });
 });

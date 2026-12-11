@@ -24,7 +24,13 @@ import {
 
 import { FAKE_POINTS_PATH } from "./fake-cloudflare/analytics";
 import { FAKE_VIEWER } from "./fake-github/viewer";
-import { hasSketchCanvas, login, openEditor, saveNewSketch } from "./helpers";
+import {
+  hasSketchCanvas,
+  login,
+  openEditor,
+  saveNewSketch,
+  waitForSeal,
+} from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 
 /** 種として置いてある他人の作品 (e2e/seed.sql)。ログインする偽利用者とは別人。 */
@@ -222,6 +228,8 @@ test.describe("閲覧の知らせ (beacon)", () => {
     await openEditor(page);
     await login(page);
     const id = await saveNewSketch(page, "E2E 閲覧数 作者の閲覧", "public");
+    // 作品ページに中身が出るのは編集の回の区切りの後 (#679)。
+    await waitForSeal(page, id);
 
     const beacons = countBeacons(page, id);
     await page.goto(`/s/${id}`);

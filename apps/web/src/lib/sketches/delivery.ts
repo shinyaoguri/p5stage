@@ -130,7 +130,9 @@ async function fill(sketch: Sketch, gistId: string): Promise<SketchContent> {
     gistId,
     content.revision,
     content.files,
-    result.etag
+    result.etag,
+    // コピーが無い作品を閲覧で埋めた。エディタの回の外で版が進んだので区切る (#679)。
+    true
   );
 
   return { kind: "ready", files: content.files, revision: content.revision };
@@ -177,7 +179,11 @@ async function revalidate(sketch: Sketch, now: number): Promise<void> {
       sketch.gistId,
       content.revision,
       content.files,
-      result.etag
+      result.etag,
+      // 区切るのは作者が GitHub 側で直接編集した分だけ (#679)。エディタの保存は ETag を
+      // 持たない (`null`) ので、保存の直後の再検証は条件付きにならず、作者の最新の版を
+      // そのまま取ってくる。それは編集の回の途中の版で、ここで区切ると伏せた版が出てしまう。
+      content.revision !== sketch.currentRevision
     );
   } catch (error) {
     if (isGistNotFound(error)) {
@@ -250,7 +256,14 @@ export async function resolveSketchContent(
         if (plan.revalidate) waitUntil(revalidate(sketch, now));
         return { kind: "ready", files, revision: plan.revision };
       }
-      // ポインタはあるのにコピーが無い。埋め直して自分で治る。
+      // ポインタはあるのにコピーが無い。埋め直して自分で治る。ただし編集の回の途中なら
+      // 埋め直さない — 取ってくる今の Gist は、まだ伏せている作者の最新 (#679)。
+      if (!plan.sealed) {
+        return {
+          kind: "unavailable",
+          reason: "作品の中身を読み出せませんでした",
+        };
+      }
     }
 
     return await fill(sketch, gistId);
@@ -298,11 +311,21 @@ export type RevisionContent =
  */
 export async function resolveRevisionContent(
   gistId: string,
-  revision: string
+  revision: string,
+  visibleThrough?: number | null
 ): Promise<RevisionContent> {
   // URL から来た値なので、R2 を引く前に台帳を通す。
   const entry = await findRevision(env.DB, gistId, revision);
   if (entry === null) return { kind: "unknown" };
+  // 作者以外には、編集の回の区切りまでに載った版だけを見せる (#679 / ADR 0108)。
+  // 伏せている版は台帳に無い版と同じ 404 に揃える (版の存在を漏らさない)。
+  // `undefined` は絞らない (作者・ライブ中・スタジオに出した版の差分)。
+  if (
+    visibleThrough !== undefined &&
+    (visibleThrough === null || entry.createdAt > visibleThrough)
+  ) {
+    return { kind: "unknown" };
+  }
 
   const files = await getRevision(env.CONTENT, gistId, revision);
   // コピーが失われていても埋め直さない。埋め直せるのは今の版だけで、過去の版の

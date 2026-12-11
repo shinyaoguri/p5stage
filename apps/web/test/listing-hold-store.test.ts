@@ -19,6 +19,7 @@ import {
   listListingHoldBackfillTargets,
   setCurrentRevision,
 } from "../src/lib/sketches/store";
+import { sealEdit } from "../src/lib/sketches/seal";
 
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
 
@@ -255,6 +256,10 @@ describe("埋め戻し", () => {
     await setCurrentRevision(db, PARENT, "rev-parent", null, 1, EDITED);
     await setCurrentRevision(db, FORKED, "rev1", null, 1, FORK_POINT);
     await setCurrentRevision(db, PLAIN, "rev1", null, 1, TEMPLATE);
+    // 一覧に載るのは作品の顔がある作品だけ (#679)。区切りを付けて顔を作る。
+    for (const id of [PARENT, FORKED, PLAIN]) {
+      await sealEdit(db, id, 1, { touch: false });
+    }
     expect(await countListing(db)).toEqual({ listed: 1, publicHeld: 2 });
   });
 

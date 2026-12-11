@@ -191,7 +191,9 @@ async function respond(
     content.revision,
     content.files,
     // ETag は取り込みの応答には無い形で来る。次の再検証で埋まる。
-    null
+    null,
+    // 取り込みはエディタの回の外で作る最初の版。その場で区切る (#679)。
+    true
   );
 
   return noStore(

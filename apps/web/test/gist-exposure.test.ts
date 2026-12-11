@@ -20,13 +20,13 @@ const GIST_ID = "0123456789abcdef0123456789abcdef";
 const REVISION = "c".repeat(40);
 
 function sketch(overrides: Partial<Sketch> = {}): Sketch {
-  return {
+  const base = {
     id: "AbCdEfGhIjKlMnOp",
     ownerId: OWNER.id,
     gistId: GIST_ID,
     title: "作品",
     description: "",
-    visibility: "public",
+    visibility: "public" as const,
     createdAt: 0,
     updatedAt: 0,
     currentRevision: REVISION,
@@ -48,6 +48,15 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     listingHold: null,
     moderationHold: null,
     ...overrides,
+  };
+  // 作品の顔 (#679) は既定で作者の最新と同じ (区切り済み)。テストが顔の列を渡せばそれが勝つ。
+  return {
+    publishedRevision: base.currentRevision,
+    sealedThrough: null,
+    publishedThumbnailRevision: base.thumbnailRevision,
+    publishedThumbnailLayout: base.thumbnailLayout,
+    publishedMotionThumbnail: base.motionThumbnail,
+    ...base,
   };
 }
 
@@ -98,6 +107,27 @@ describe("sketchForViewer", () => {
       expect("moderationHold" in view.sketch).toBe(false);
       expect(JSON.stringify(view)).not.toContain("pending");
     }
+  });
+
+  it("作者以外には作者の最新ではなく作品の顔を返す (#679)", () => {
+    const FACE = "f".repeat(40);
+    const edited = sketch({
+      currentRevision: REVISION,
+      thumbnailRevision: REVISION,
+      publishedRevision: FACE,
+      publishedThumbnailRevision: FACE,
+    });
+    expect(sketchForViewer(edited, OTHER).sketch).toMatchObject({
+      currentRevision: FACE,
+      thumbnailRevision: FACE,
+    });
+    expect(JSON.stringify(sketchForViewer(edited, null))).not.toContain(
+      REVISION
+    );
+    // 作者本人には最新のまま。
+    expect(sketchForViewer(edited, OWNER).sketch.currentRevision).toBe(
+      REVISION
+    );
   });
 
   it("未ログインにも Gist の ID を出さない", () => {

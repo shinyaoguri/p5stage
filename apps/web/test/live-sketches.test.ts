@@ -99,6 +99,10 @@ function insert(
       overrides.gistDeletedAt ?? null,
       overrides.liveSince === undefined ? 1_000 : overrides.liveSince
     );
+  // 種は区切り済み (作品の顔がある — #679) として入れる。
+  sqlite.exec(
+    "UPDATE sketches SET published_revision = current_revision WHERE published_revision IS NULL"
+  );
 }
 
 describe("listLiveSketches", () => {

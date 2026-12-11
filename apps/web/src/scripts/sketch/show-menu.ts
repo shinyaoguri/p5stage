@@ -18,6 +18,7 @@
 
 import "../../styles/show-menu.css";
 
+import { EDIT_SEAL_IDLE_MINUTES } from "../../lib/live/presence";
 import { viewerCountView } from "../../lib/live/viewers";
 import { sketchPermalink } from "../../lib/sketches/content";
 import type { Visibility } from "../../lib/sketches/sketch";
@@ -81,7 +82,9 @@ export function showStatusLine(state: ShowState): string {
   if (!state.saved) {
     return "まだ Gist に保存していないので、ライブにできません";
   }
-  return "ライブしていません — 始めると、一覧に「ライブ」として載り、見ている人の数とリアクションが届きます";
+  // ライブでない間の保存は、編集の回の区切りまで作者以外に見えない (#679 / ADR 0108)。
+  // 保存した途端に見えると思わせないよう、いつ見えるかと、ライブとの違いを言う。
+  return `ライブしていません — 保存した版は、エディタを閉じるか ${EDIT_SEAL_IDLE_MINUTES} 分保存しないと作品ページに出ます。始めると保存のたびに見ている人へ届き、一覧に「ライブ」として載ります`;
 }
 
 /** ライブを始める・終える項目の見え方 (#691)。 */

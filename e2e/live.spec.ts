@@ -8,6 +8,9 @@
  *
  * 閲覧側を `browser.newContext()` で開くのは、**cookie を持たない人**として見るため
  * (`flow.spec.ts` と同じ理由)。同期は閲覧の機能なので、ログインは要らない。
+ *
+ * 保存が閲覧者へ流れるのは**作者がライブを始めている間だけ** (#679 / ADR 0108)。ライブで
+ * ない間の保存は編集の回の区切りまで伏せられる (`edit-session.spec.ts`)。
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -18,6 +21,7 @@ import {
   openEditor,
   saveAgain,
   saveNewSketch,
+  startLive,
   typeIntoEditor,
 } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
@@ -74,6 +78,8 @@ test.describe("同期閲覧", () => {
     await login(page);
     await typeIntoEditor(page, sketchCode("LIVE_BEFORE"));
     const id = await saveNewSketch(page, "同期する作品", "public");
+    // ライブ中だけ、編集の回の途中の保存が閲覧者に届く (ADR 0108 決定 2)。
+    await startLive(page);
 
     const viewer = await browser.newContext({ baseURL: WEB_ORIGIN });
     const viewerPage = await viewer.newPage();

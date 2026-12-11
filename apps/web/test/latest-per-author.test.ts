@@ -80,6 +80,10 @@ function insert(seed: Seed): void {
       seed.frozen === true ? 1 : null,
       seed.deleted === true ? 2 : null
     );
+  // 種は区切り済み (作品の顔がある — #679) として入れる。
+  sqlite.exec(
+    "UPDATE sketches SET published_revision = current_revision WHERE published_revision IS NULL"
+  );
 }
 
 async function latestIds(limit = 50): Promise<string[]> {

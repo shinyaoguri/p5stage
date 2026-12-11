@@ -82,15 +82,21 @@ export interface ThumbnailGcPlan {
  *    それは保存と競合している最中の 1 枚 (R2 へ書いた後、D1 が進む前) でありうる
  * 3. 置き換わってから猶予を過ぎていない版
  *
+ * 4. **作品の顔の 1 枚** (`keep` — `sketches.published_thumbnail_revision`。#679 /
+ *    ADR 0108)。編集の回の途中は、作者以外に見せる 1 枚が今の 1 枚より古い。時刻を
+ *    見ずに残す
+ *
  * `currentRevision` が null (今の 1 枚が無い) なら何も消さない。残すべき 1 枚が
  * 分からない作品には手を出さない。
  *
  * @param cutoff これ以前に置き換わった版が対象 (`orphanCutoff`)。境界は含む
+ * @param keep 今の 1 枚のほかに必ず残す版
  */
 export function planThumbnailGc(
   currentRevision: string | null,
   stored: readonly StoredThumbnail[],
-  cutoff: number
+  cutoff: number,
+  keep: readonly (string | null)[] = []
 ): ThumbnailGcPlan {
   if (currentRevision === null) return { due: [], waiting: 0 };
 
@@ -104,6 +110,7 @@ export function planThumbnailGc(
   let waiting = 0;
   ordered.forEach((thumbnail, index) => {
     if (thumbnail.revision === currentRevision) return;
+    if (keep.includes(thumbnail.revision)) return;
 
     const successor = ordered[index + 1];
     if (successor === undefined) return;
@@ -130,6 +137,12 @@ export interface CurrentThumbnails {
   readonly thumbnailRevision: string | null;
   /** 今の動画の版 (`sketches.motion_thumbnail` — ADR 0042)。 */
   readonly motionRevision: string | null;
+  /**
+   * 作品の顔の静止画・動画の版 (`published_*` — #679 / ADR 0108)。今の 1 枚と同じく
+   * 必ず残す。編集の回の途中は今の 1 枚より古い。
+   */
+  readonly publishedThumbnailRevision: string | null;
+  readonly publishedMotionRevision: string | null;
 }
 
 /**
@@ -167,8 +180,12 @@ export function planSketchThumbnailGc(
     motionKeys.set(revision, [...(motionKeys.get(revision) ?? []), key]);
   }
 
-  const stillPlan = planThumbnailGc(current.thumbnailRevision, stills, cutoff);
-  const motionPlan = planThumbnailGc(current.motionRevision, motions, cutoff);
+  const stillPlan = planThumbnailGc(current.thumbnailRevision, stills, cutoff, [
+    current.publishedThumbnailRevision,
+  ]);
+  const motionPlan = planThumbnailGc(current.motionRevision, motions, cutoff, [
+    current.publishedMotionRevision,
+  ]);
   return {
     keys: [
       ...stillPlan.due.map((revision) =>

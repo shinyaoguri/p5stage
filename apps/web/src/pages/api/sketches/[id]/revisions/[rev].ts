@@ -19,11 +19,14 @@ import {
   resolveRevisionContent,
   type RevisionContent,
 } from "../../../../../lib/sketches/delivery";
+import { seesLatest } from "../../../../../lib/sketches/edit-visibility";
+import { viewerIdOf } from "../../../../../lib/session/context";
 import { isSketchId } from "../../../../../lib/sketches/id";
 import {
   isRevisionSha,
   listableGistId,
 } from "../../../../../lib/sketches/revision-view";
+import { isSealedAt } from "../../../../../lib/sketches/sketch";
 import { getSketch } from "../../../../../lib/sketches/store";
 
 export const prerender = false;
@@ -38,7 +41,7 @@ function notFound(): Response {
   return jsonError(404, "not_found", "その版が見つかりません");
 }
 
-export const GET: APIRoute = async ({ params }) => {
+export const GET: APIRoute = async ({ params, request }) => {
   const id = params.id ?? "";
   const revision = params.rev ?? "";
   if (!isSketchId(id) || !isRevisionSha(revision)) return notFound();
@@ -60,6 +63,15 @@ export const GET: APIRoute = async ({ params }) => {
   // 「無い」ときと同じ — その版は出せないので、今の表示のままにする。
   if (content.kind !== "ready") return notFound();
 
+  // 編集の回の途中の版 (#679 / ADR 0108) は、作者本人とライブ中の閲覧者にだけ返す。
+  // 他の人には台帳に無い版と同じ 404 (版の存在を漏らさない)。返すときも共有キャッシュに
+  // 載せない — 載せると区切りの前に作者以外へ届く。セッションを引くのは伏せた版のときだけ
+  // (区切り済みの版の要求は今までどおり D1 の作品 1 行で済む)。
+  const sealed = isSealedAt(sketch, content.createdAt);
+  if (!sealed && !seesLatest(sketch, await viewerIdOf(request))) {
+    return notFound();
+  }
+
   return Response.json(
     { revision: content.revision, files: content.files },
     {
@@ -68,7 +80,7 @@ export const GET: APIRoute = async ({ params }) => {
         // HTML と違ってタイトルも作者名も入らない — ADR 0016 で分けた話の続き)。
         // 限定公開だけは共有キャッシュに載せない (ADR 0011)。
         "Cache-Control":
-          sketch.visibility === "public"
+          sketch.visibility === "public" && sealed
             ? "public, max-age=31536000, immutable"
             : "private, no-store",
       },

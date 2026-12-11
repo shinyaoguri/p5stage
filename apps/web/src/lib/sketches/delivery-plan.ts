@@ -28,27 +28,50 @@ export type DeliveryPlan =
    * 配り続ける** (作品の履歴は残す約束)。一度もコピーを持てなかった作品だけ `null` になる。
    */
   | { readonly kind: "deleted"; readonly revision: string | null }
-  /** コピーがある。`revalidate` が立っていれば裏で確かめ直す。 */
+  /**
+   * コピーがある。`revalidate` が立っていれば裏で確かめ直す。
+   *
+   * `sealed` は配る版より新しい版を作者が持っていない (編集の回の途中でない — #679) か。
+   * 途中ならコピーが失われていても GitHub から埋め直さない。埋め直しが取ってくるのは
+   * **今の Gist** (= 作者の最新の、まだ伏せている版) なので。
+   */
   | {
       readonly kind: "serve";
       readonly revision: string;
       readonly revalidate: boolean;
+      readonly sealed: boolean;
     }
   /** コピーがまだ無い。GitHub から取って埋める。 */
   | { readonly kind: "fill" };
 
-/** 作品の今の状態から、通る道を決める。 */
+/**
+ * 作品の今の状態から、通る道を決める。
+ *
+ * 配るのは**作品の顔** (`publishedRevision` — 最後に編集の回の区切りが付いた版。#679 /
+ * ADR 0108)。作品ページは作者にも同じ HTML を返す (共有キャッシュ)。作者には開いた後の
+ * 追い付き (`/api/sketches/:id/head`) で最新を見せる。
+ */
 export function planDelivery(sketch: Sketch, now: number): DeliveryPlan {
   if (sketch.gistId === null) return { kind: "unsaved" };
   if (sketch.gistDeletedAt !== null) {
-    return { kind: "deleted", revision: sketch.currentRevision };
+    return { kind: "deleted", revision: sketch.publishedRevision };
   }
-  if (sketch.currentRevision === null) return { kind: "fill" };
+  if (sketch.publishedRevision === null) {
+    // 保存はあるが、まだ一度も区切りが付いていない (最初の編集の回の途中)。作者以外には
+    // 中身がまだ無い。GitHub から埋めると作者の最新が出てしまうので、未保存と同じに扱う。
+    if (sketch.currentRevision !== null) return { kind: "unsaved" };
+    return { kind: "fill" };
+  }
 
   // 一度も確かめていないものは古いものと同じ扱いにする。確かめないまま配り続けると、
   // GitHub 側の削除にも編集にも永久に気付かない。
   const checkedAt = sketch.revisionCheckedAt;
   const stale = checkedAt === null || now - checkedAt >= REVALIDATE_AFTER_MS;
 
-  return { kind: "serve", revision: sketch.currentRevision, revalidate: stale };
+  return {
+    kind: "serve",
+    revision: sketch.publishedRevision,
+    revalidate: stale,
+    sealed: sketch.publishedRevision === sketch.currentRevision,
+  };
 }

@@ -43,6 +43,7 @@ import {
 import { isSketchId } from "../../lib/sketches/id";
 import { loadRelatedShelves } from "../../lib/sketches/related";
 import { listRevisions } from "../../lib/sketches/revision-log";
+import { faceOf, latestAsFace } from "../../lib/sketches/sketch";
 import {
   describeParent,
   UNLISTED_NOTE,
@@ -76,8 +77,23 @@ if (sketch === null) {
   });
 }
 
+/**
+ * 作者以外に見せる姿 (作品の顔 — #679 / ADR 0108)。編集の回の途中の版は区切りが付くまで
+ * 出さない。**作者にも同じ HTML を返す** (公開作品は共有キャッシュに載るので、見る人で
+ * 出し分けない)。作者には開いた後の追い付き (`/api/sketches/:id/head`) で最新を見せる。
+ *
+ * ライブ中は作者の最新を出す (ライブは作業中を見せると作者が選んだ状態)。この HTML は
+ * 共有キャッシュに最大 60 秒残るので、ライブを終えた直後もその間は最新が見えうる
+ * (ライブで既に見せていた版なので、伏せる意味が無い)。
+ */
+const onAir = showsLiveMark(sketch);
+const served = onAir ? latestAsFace(sketch) : sketch;
+const face = faceOf(served);
+/** 作者以外に見せる版の境 (台帳の時刻)。ライブ中は絞らない (`undefined`)。 */
+const visibleThrough = onAir ? undefined : sketch.sealedThrough;
+
 // どの版を出すかは純ロジックが決める (Phase 4-1 / ADR 0016)。
-const view = planRevisionView(sketch, Astro.url.searchParams.get("rev"));
+const view = planRevisionView(face, Astro.url.searchParams.get("rev"));
 if (view.kind === "unknown") {
   return new Response(null, {
     status: 404,
@@ -113,7 +129,12 @@ if (view.kind === "canonical") {
 
 const past =
   view.kind === "past"
-    ? await resolveRevisionContent(view.gistId, view.revision)
+    ? await resolveRevisionContent(
+        view.gistId,
+        view.revision,
+        // 区切りの付いていない版は、台帳に無い版と同じ 404 (#679)。
+        visibleThrough
+      )
     : null;
 
 // 台帳に無い版は、存在しない作品と同じ扱いにする。
@@ -126,7 +147,7 @@ if (past !== null && past.kind === "unknown") {
 
 // 今の版だけが再検証 (GitHub への確かめ直し) を伴う。過去の版は台帳と R2 で閉じる。
 const content =
-  past === null ? await resolveSketchContent(sketch, Date.now()) : null;
+  past === null ? await resolveSketchContent(served, Date.now()) : null;
 
 const files =
   past !== null
@@ -144,7 +165,13 @@ const historyGistId = listableGistId(sketch);
 const revisions =
   historyGistId === null
     ? []
-    : await listRevisions(env.DB, historyGistId, REVISION_LIST_LIMIT);
+    : await listRevisions(
+        env.DB,
+        historyGistId,
+        REVISION_LIST_LIMIT,
+        // 並べるのは区切りまでに載った版だけ (#679)。
+        visibleThrough
+      );
 
 /**
  * 派生元 (Phase 4-3 / #44)。系譜の正本は D1 にある。
@@ -255,7 +282,7 @@ const scrubbable = files !== null && revisions.length > 1;
  * 使う。ポインタを埋め直す道では、このリクエストの中で版が進んで `sketch` の値より
  * 新しくなることがある。
  */
-const headRevision = past === null ? shownRevision : sketch.currentRevision;
+const headRevision = past === null ? shownRevision : face.currentRevision;
 
 /** 過去の版の札の時刻。過去の版でないときは札を隠して置くだけなので何でもよい。 */
 const pastCreatedAt =
@@ -284,9 +311,8 @@ const broadcasting = broadcastable && showsLiveMark(sketch);
  * 閲覧者に渡さない (#445)。
  */
 const thumbnailUrl =
-  past === null && sketch.thumbnailRevision !== null && assetsOrigin !== null
-    ? new URL(thumbnailPath(sketch.id, sketch.thumbnailRevision), assetsOrigin)
-        .href
+  past === null && face.thumbnailRevision !== null && assetsOrigin !== null
+    ? new URL(thumbnailPath(face.id, face.thumbnailRevision), assetsOrigin).href
     : undefined;
 
 /** 中身が出せないときに、閲覧者へ見せる説明。 */
@@ -563,7 +589,7 @@ const notice = (() => {
             `data-revision` / `data-created-at` を読み、この節を隠す。 */}
           <ol class="sketch-history-list">
             {revisions.map((entry) => {
-              const isCurrent = entry.revision === sketch.currentRevision;
+              const isCurrent = entry.revision === face.currentRevision;
               const viewing =
                 past === null ? isCurrent : entry.revision === past.revision;
               return (
