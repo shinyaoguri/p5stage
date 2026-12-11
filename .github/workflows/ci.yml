@@ -367,7 +367,7 @@ jobs:
       # 道具の導入と撮影は **PR のときだけ**。撮った証跡を使うのは PR に貼る後段だけで、
       # main の push で撮っても捨てるだけになり、deploy をその分 (4 分あまり) 遅らせる (#602)。
       - name: 動きの証跡の道具を入れる
-        if: always() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request'
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request' }}
         continue-on-error: true
         run: |
           set -eu
@@ -381,9 +381,14 @@ jobs:
       # プレビュー URL を発行しない。触って確かめる手段が無いので、代わりに同じ画面を
       # ここで撮って PR へ添える。
       #
-      # **E2E が落ちても撮る** (`always`)。見た目が壊れているから落ちている、という
+      # **E2E が落ちても撮る** (`!cancelled()`)。見た目が壊れているから落ちている、という
       # ときにこそ要る。撮影自体が失敗しても E2E の判定は変えない (`continue-on-error`) —
       # 証跡が無いことは、テストが通ったかどうかとは別の話。
+      #
+      # ただし**打ち切られた実行では撮らない** (`always()` にしない — #685)。続けて push すると
+      # concurrency の cancel-in-progress が古い実行を打ち切る。そこで撮ると、依存が入っていない
+      # (`playwright: not found`) か E2E の `wrangler dev` がポートを握ったまま (`is already used`)
+      # で必ず落ち、「撮影が失敗」の誤報が PR に付く。撮影・アップロード・コメントは新しい実行が行う。
       #
       # ただし落ちたことは隠さない (#440)。ジョブの注記 (`::warning::`) に出し、
       # 下の「証跡を PR にコメント」も `steps.take-shots.outcome` を見て一言添える。
@@ -391,7 +396,7 @@ jobs:
       # トレースは「撮影が落ちたときだけレポートを残す」で持ち帰る。
       - name: 画面の証跡を撮る
         id: take-shots
-        if: always() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request'
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request' }}
         continue-on-error: true
         run: |
           npm run shots || {
@@ -407,7 +412,7 @@ jobs:
       # 証跡は在れば助かるもので、無いことが CI を止める理由にはならない。
       - name: 画面の証跡を Gyazo へ上げる
         id: shots
-        if: always() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request'
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request' }}
         continue-on-error: true
         env:
           GYAZO_ACCESS_TOKEN: ${{ secrets.GYAZO_ACCESS_TOKEN }}
@@ -466,7 +471,7 @@ jobs:
           fi
 
       - name: 証跡を PR にコメント
-        if: always() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request' && hashFiles('shots.tsv') != ''
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request' && hashFiles('shots.tsv') != '' }}
         uses: actions/github-script@v9
         env:
           SHOTS_OUTCOME: ${{ steps.take-shots.outcome }}
