@@ -134,6 +134,17 @@ describe("色のトークン", () => {
     );
   });
 
+  it("コードの影の縁は明のときだけ地の色で入り、暗では何も描かない (#598)", () => {
+    const edge = (css: string) =>
+      css.match(/--code-shadow-edge:\s*([^;]+);/)?.[1]?.replace(/\s+/g, " ");
+    expect(edge(darkBlock)).toBe("0 0 0 transparent");
+    expect(edge(lightBlock)).toBe(
+      "0 0 1px var(--bg), 0 0 1px var(--bg), 0 0 1px var(--bg)"
+    );
+    // 端末の明暗で明になるときも同じ値 (片方だけ直す取りこぼしを止める)。
+    expect(edge(mediaBlock)).toBe(edge(lightBlock));
+  });
+
   it("相対輝度の計算が WCAG の基準値に合う (白と黒で 21:1)", () => {
     expect(contrast("#ffffff", "#000000")).toBeCloseTo(21, 5);
     expect(contrast("#777777", "#ffffff")).toBeCloseTo(4.48, 2);

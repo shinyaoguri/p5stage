@@ -107,11 +107,31 @@ test.describe("エディタ設定", () => {
           )
         )
       )
-      .toBe("0 0 5px var(--bg), 0 0 5px var(--bg)");
+      .toBe("var(--code-shadow-edge), 0 0 5px var(--bg), 0 0 5px var(--bg)");
     // 影は行の層から文字へ継承される。地は敷かない (札をやめた — ADR 0076)。
     const line = page.locator("#editor .view-line > span").first();
     await expect(line).toHaveCSS("text-shadow", /5px/);
     await expect(line).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  });
+
+  test("明のときだけ、コードの影の手前に 1px の縁が入る (#598)", async ({
+    page,
+  }) => {
+    // 紙の影は 2 重のぼかしだけでは淡いにじみになるので、明のときだけ縁を締める。
+    // 暗の見え方は変えない (縁は色の無い影)。
+    const line = page.locator("#editor .view-line > span").first();
+    await page.emulateMedia({ colorScheme: "light" });
+    await openEditor(page);
+    await expect(line).toHaveCSS(
+      "text-shadow",
+      /^rgb\(246, 246, 241\) 0px 0px 1px, (rgb\(246, 246, 241\) 0px 0px 1px, ){2}/
+    );
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(line).toHaveCSS(
+      "text-shadow",
+      /^rgba\(0, 0, 0, 0\) 0px 0px 0px, /
+    );
+    await expect(line).not.toHaveCSS("text-shadow", /0px 0px 1px/);
   });
 
   test("括弧の色分けはモデル側で無効になっている", async ({ page }) => {

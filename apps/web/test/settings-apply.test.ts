@@ -26,15 +26,15 @@ describe("cssVariablesFor", () => {
     expect(variables["--split-ratio"]).toBe("0.35");
   });
 
-  it("文字の影はサイトの地 (--bg) の色で、同じ影を 2 重に重ねる (ADR 0076)", () => {
-    // 影の色を設定で持たず、サイトのトークンから引く。
+  it("文字の影はサイトの地 (--bg) の色で、同じ影を 2 重に重ね、手前に明暗ごとの縁を敷く (ADR 0076 / #598)", () => {
+    // 影の色を設定で持たず、サイトのトークンから引く。縁は明のときだけ値が入る (tokens.css)。
     expect(
       cssVariablesFor(sanitizeSettings({ textShadowBlur: 5 }))[
         "--editor-text-shadow"
       ]
-    ).toBe("0 0 5px var(--bg), 0 0 5px var(--bg)");
+    ).toBe("var(--code-shadow-edge), 0 0 5px var(--bg), 0 0 5px var(--bg)");
     expect(cssVariablesFor(DEFAULT_SETTINGS)["--editor-text-shadow"]).toBe(
-      "0 0 3px var(--bg), 0 0 3px var(--bg)"
+      "var(--code-shadow-edge), 0 0 3px var(--bg), 0 0 3px var(--bg)"
     );
   });
 

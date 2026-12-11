@@ -18,8 +18,9 @@
  */
 
 :root {
-  /* 文字の影。ぼかしは設定の「影のぼかし」(既定 3px) */
-  --editor-text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg);
+  /* 文字の影。ぼかしは設定の「影のぼかし」(既定 3px)。手前の縁は明のときだけ入る (#598) */
+  --editor-text-shadow:
+    var(--code-shadow-edge), 0 0 3px var(--bg), 0 0 3px var(--bg);
 
   --editor-cursor-bg: color-mix(in srgb, var(--fg) 80%, transparent);
 
