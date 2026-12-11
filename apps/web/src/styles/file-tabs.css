@@ -19,6 +19,9 @@
 
 .file-tabs {
   display: flex;
+  /* 中身の幅まで。足りなければ縮んで横に流れ、隣のアセットのボタンを押し出さない。 */
+  flex: 0 1 auto;
+  min-width: 0;
   /* 折り返すと段が増えてエディタに被るので、増えたら横に流す。 */
   flex-wrap: nowrap;
   gap: 2px;
@@ -142,4 +145,45 @@
 .file-tab-add:hover {
   background: var(--surface);
   color: var(--fg);
+}
+
+/*
+ * 開くボタン。ファイルのタブの横に留まる (#713 / ADR 0110 決定 4)。タブと同じ大きさ・
+ * 同じ文字の影で作品の上に浮かせ、書体だけは操作系のものにする (ファイル名ではないので)。
+ */
+#assets {
+  display: flex;
+  flex: none;
+}
+
+.assets-toggle {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+  padding: 0 0.625rem;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-family: var(--ui-font-family);
+  text-shadow: var(--editor-text-shadow);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+
+.assets-toggle:hover,
+.assets-toggle[aria-expanded="true"] {
+  color: var(--fg);
+}
+
+.assets-toggle:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.assets-toggle svg {
+  width: 14px;
+  height: 14px;
 }

@@ -12,13 +12,14 @@ import { expect, test, type Page } from "@playwright/test";
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   accountMenuToggle,
-  assetsDrawer,
   expectGeneration,
   login,
   openAccountMenu,
+  openAdopt,
   openEditor,
   openSettings,
-  openWorkMenu,
+  openFileMenu,
+  saveNewSketch,
   settingsDrawer,
   toasts,
   typeIntoEditor,
@@ -38,7 +39,7 @@ test.describe("操作列", () => {
     // 出るのは 保存 / 表示モード (「コード」と「分ける」の 2 つ — #312 → ADR 0099
     // 決定 4) / 情報 (ADR 0110 決定 3) / 共有 (保存前も薄く出す — ADR 0110
     // 決定 2) / 全画面 / メニュー の 7 つだけ。
-    // 作品の道具は中央の作品メニューへ (#87 の段階 3)、設定は右端のメニューの中へ移した
+    // 書き始め方は中央の「ファイル」へ (#713)、設定は右端のメニューの中へ移した
     // (段階 5)。切り替え (ADR 0031 / 0032) は書いている最中に押す口なのでここに置く。
     await expect(buttons).toHaveCount(7);
 
@@ -218,69 +219,48 @@ test.describe("操作列", () => {
 });
 
 /**
- * 作品メニュー (#87 の段階 3)。
- *
- * 中央のバー (実行ボタンと名前の右) から下りるメニュー。**押せない操作を出したまま
- * にしない**という線引きは、操作列にあった頃と同じでなければならない —
- * 場所を移したときに条件付きの出し入れごと落とすのがいちばん起きやすい壊れ方。
+ * 「ファイル」のメニュー (#713 / ADR 0110 決定 4)。中央のバー (実行ボタンと名前の右) から
+ * 下りる。入るのは書き始め方の 2 つだけ。
  */
-test.describe("スケッチのメニュー", () => {
-  test("開くと作品の操作が並ぶ (まだ保存していない作品では置き場への道が出ない)", async ({
+test.describe("「ファイル」のメニュー", () => {
+  test("開くと、新しいスケッチと Gist から開く だけが並ぶ。保存しても増えない", async ({
     page,
   }) => {
     await openEditor(page);
 
-    const toggle = page.locator("#work-menu-toggle");
-    const menu = page.locator("#work-menu");
+    const toggle = page.locator("#file-menu-toggle");
+    const menu = page.locator("#file-menu");
+    await expect(toggle).toHaveAttribute("aria-label", "ファイル");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(menu).toBeHidden();
 
     await toggle.click();
-
     await expect(menu).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(toggle).toHaveAttribute(
-      "aria-label",
-      "スケッチのメニューを閉じる"
-    );
+    const items = ["新しいスケッチ", "Gist から開く"];
+    await expect(menu.locator(".menu-item:visible")).toHaveText(items);
+    await page.keyboard.press("Escape");
 
-    // 新規・開くは先頭の群に入る (#307)。保存前から押せる。
-    await expect(menu.locator("#new")).toBeVisible();
-    await expect(menu.locator("#adopt")).toBeVisible();
-    // この作品の道具も、保存前から押せる。
-    await expect(menu.locator("#assets-toggle")).toBeVisible();
-    // 置き場 (Gist) はまだ無いので出ない。作品ページへは帯の「共有」から行く
-    // (ADR 0110 決定 2) ので、作品メニューには無い。
-    await expect(menu.locator("#gist-link")).toBeHidden();
-    await expect(menu.locator("#page-link")).toHaveCount(0);
-    // 説明・公開範囲・削除・自分のページは作品メニューに無い。公開範囲は帯の「共有」、
-    // 説明・削除は「情報」、自分のページは右端のメニューにある (ADR 0110)。
-    for (const id of [
-      "sketch-info-open",
-      "visibility",
-      "delete-sketch",
-      "my-page",
-    ]) {
-      await expect(menu.locator(`#${id}`)).toHaveCount(0);
-    }
-    // 出るものが後ろに無いので、その手前の区切りも出ない (線だけが残らない)。
-    // 新規・開くと今の作品の操作の間の区切りは残る。
-    await expect(menu.locator(".menu-separator:visible")).toHaveCount(1);
+    // 今の作品の操作は「情報」「共有」とファイルのタブの横にあり、ここには入らない。
+    await login(page);
+    await saveNewSketch(page, "E2E ファイルのメニュー", "unlisted");
+    await toggle.click();
+    await expect(menu.locator(".menu-item:visible")).toHaveText(items);
   });
 
-  test("新規・開くはスケッチのメニューにあり、アカウントメニューには無い (#307)", async ({
+  test("新規・開くは「ファイル」にあり、アカウントメニューには無い (#307)", async ({
     page,
   }) => {
     await openEditor(page);
-    const work = page.locator("#work-menu");
+    const file = page.locator("#file-menu");
     const account = page.locator("#account-menu");
 
     // 未ログイン。
     await openAccountMenu(page);
     await expect(account.locator("#new")).toHaveCount(0);
     await expect(account.locator("#adopt")).toHaveCount(0);
-    await expect(work.locator("#new")).toHaveCount(1);
-    await expect(work.locator("#adopt")).toHaveCount(1);
+    await expect(file.locator("#new")).toHaveCount(1);
+    await expect(file.locator("#adopt")).toHaveCount(1);
 
     // ログイン中も同じ。
     await login(page);
@@ -313,12 +293,8 @@ test.describe("スケッチのメニュー", () => {
 
   test("項目を押すと閉じる (開いたパネルに重ならない)", async ({ page }) => {
     await openEditor(page);
-    await openWorkMenu(page);
-
-    await page.locator("#assets-toggle").click();
-
-    await expect(assetsDrawer(page)).toBeVisible();
-    await expect(page.locator("#work-menu")).toBeHidden();
+    await openAdopt(page);
+    await expect(page.locator("#file-menu")).toBeHidden();
   });
 
   test("情報は帯のアイコンで、押すと開き、閉じたらフォーカスが戻る (ADR 0110 決定 3)", async ({
@@ -345,13 +321,13 @@ test.describe("スケッチのメニュー", () => {
 
   test("Escape で閉じ、フォーカスが開閉ボタンへ戻る", async ({ page }) => {
     await openEditor(page);
-    await openWorkMenu(page);
+    await openFileMenu(page);
 
     await page.keyboard.press("Escape");
 
-    await expect(page.locator("#work-menu")).toBeHidden();
+    await expect(page.locator("#file-menu")).toBeHidden();
     // 閉じた先で行き場を失わない (キーボードだけで使う人はここが頼り)。
-    await expect(page.locator("#work-menu-toggle")).toBeFocused();
+    await expect(page.locator("#file-menu-toggle")).toBeFocused();
   });
 });
 

@@ -65,12 +65,18 @@ const presencePingMs = presenceTiming(
       <div id="stage" />
       {/* ファイルのタブ (ADR 0099 決定 4)。コードの一部なので、帯ではなくコードの欄の
             上に置く — 重ねのときはコードの先頭行の上、分けるときはコードの欄の上端。
-            置き場は CSS だけで決め、DOM は組み替えない (分割と同じ流儀)。 */}
-      <div id="file-tabs" />
+            置き場は CSS だけで決め、DOM は組み替えない (分割と同じ流儀)。
+
+            横に流れるのはタブだけで、アセットを開くボタン (Phase 3-4 → ADR 0110 決定 4) は
+            右に留まる。タブがいくつあっても隠れない。 */}
+      <div id="file-row">
+        <div id="file-tabs" />
+        <div id="assets" />
+      </div>
       <div id="editor" />
 
       {/* 上端の墨の帯 (ADR 0069 決定 4 → ADR 0099 決定 1)。左: 出口 (作品ページかホーム) │ 中: 実行・
-            作品名・作品メニュー │ 右: 操作列。3 群を 1 本の帯の格子に並べるので、群どうしが幅を
+            作品名・「ファイル」 │ 右: 操作列。3 群を 1 本の帯の格子に並べるので、群どうしが幅を
             譲り合う仕掛け (#310 の実測) は要らない。実行面はウィンドウ全体に敷き、帯は
             その上に重なる。書いている間は地が透けて作品の上端まで見える (ADR 0097)。 */}
       <header class="editor-bar">
@@ -127,7 +133,7 @@ const presencePingMs = presenceTiming(
           {/* 直すまで続く条件。無い間は何も出ない (#41 の 6)。 */}
           <div id="warning-controls" />
           {/* 保存 (GitHub マーク)。**押すボタンは右上に揃える** — 中央は作品そのもの
-                (実行・名前・作品メニュー) の場所で、保存はそこに置くと名前の一部の
+                (実行・名前・「ファイル」) の場所で、保存はそこに置くと名前の一部の
                 ように読める。 */}
           <div id="save-controls" />
           {/* 表示モード (#633 / ADR 0099 決定 4)。「コード」(出す / 隠す — 隠している間が
@@ -171,8 +177,6 @@ const presencePingMs = presenceTiming(
       {/* 作品情報を編集するドロワー (#712 / ADR 0110 決定 3)。開くのは帯の「情報」の
             「編集」と、作品ページの「編集」(`#info` を付けてここへ来る)。 */}
       <SketchEditDrawer />
-      {/* 作品が使うアセット (Phase 3-4)。パネルそのものは body の直下に置かれる。 */}
-      <div id="assets" />
     </div>
   )}
 </BaseLayout>
@@ -281,7 +285,7 @@ const presencePingMs = presenceTiming(
     EditorInfoPanel,
     type SketchAboutSource,
   } from "../scripts/sketch/sketch-info-panel";
-  import { WorkMenu } from "../scripts/sketch/work-menu";
+  import { FileMenu } from "../scripts/sketch/file-menu";
   import { StudioSubmitDialog } from "../scripts/studios/submit-dialog";
   import { MotionUploader } from "../scripts/sketch/motion-uploader";
   import { ThumbnailUploader } from "../scripts/sketch/thumbnail-uploader";
@@ -672,12 +676,10 @@ const presencePingMs = presenceTiming(
     projectBar.setName(initialName);
 
     /**
-     * スケッチのメニュー (#87 の段階 3 / #307)。
-     *
-     * 中身は各パネルが持つ項目と、新規・開く。全部が揃ってから並べるので、追加は
-     * 「新しいスケッチ」の箇所から下でまとめて行う。
+     * 「ファイル」のメニュー (#713 / ADR 0110 決定 4)。新しいスケッチ・Gist から開く。
+     * 項目は下の「これから何を書き始めるか」の箇所で足す。
      */
-    const workMenu = new WorkMenu(projectBar.menuHost);
+    const fileMenu = new FileMenu(projectBar.menuHost);
 
     const draftSaver = new DraftSaver({
       onSaved: (saved) => {
@@ -886,7 +888,7 @@ const presencePingMs = presenceTiming(
     };
 
     // 保存は右上の操作列。**押すボタンはそちらへ揃える** — 中央は作品そのもの
-    // (実行・名前・作品メニュー) の場所で、そこに混ぜると名前の一部のように読める。
+    // (実行・名前・「ファイル」) の場所で、そこに混ぜると名前の一部のように読める。
     // 何という作品を保存したかは、押す前から名前が見えていれば足りる。
     const savePanel = new SavePanel(saveHost, {
       // 名前は画面上部の入力欄が持つ。初回の保存はそれと公開範囲を束ねて送る。
@@ -918,7 +920,7 @@ const presencePingMs = presenceTiming(
         infoPanel.setSaved(state.sketchId !== null);
         // 器ができた時点で作品ページがある。出口をそこへ向ける (ADR 0099 決定 2)。
         syncExit(state.sketchId);
-        // 作品の置き場 (「共有」の別の窓で見る・作品メニューの「Gist を開く」と同じ値)。
+        // 作品の置き場 (「共有」の別の窓で見ると同じ値)。
         infoPanel.setLinks({
           sketchId: state.sketchId,
           gistUrl: state.gist?.url ?? null,
@@ -1174,7 +1176,7 @@ const presencePingMs = presenceTiming(
 
     /**
      * 開いている作品を消す (#165 / ADR 0026、#387 / ADR 0060)。取り消せないので確認を挟む。
-     * 押すボタンは凍結の帯とスケッチのメニューにある。確認文は凍結しているかで変わる
+     * 押すボタンは凍結の帯と「情報」にある。確認文は凍結しているかで変わる
      * (Gist の行)。
      *
      * 消した後のエディタには開いている作品が無い。下書きもこの作品のものなので捨て、
@@ -1680,7 +1682,7 @@ const presencePingMs = presenceTiming(
     /*
      * これから何を書き始めるか、の操作 (#87 の段階 2)。
      *
-     * 行き先は**スケッチのメニューの先頭の群** (#307)。以前は「今開いている作品には
+     * 行き先は**「ファイル」のメニュー** (#307 → ADR 0110 決定 4)。以前は「今開いている作品には
      * 属さない」としてアカウントメニューに置いたが、利用者はファイルメニューの
      * 「新規・開く」として探す。
      *
@@ -1688,7 +1690,7 @@ const presencePingMs = presenceTiming(
      * 「新しいスケッチ」はその導線でもある。今の内容を捨てる操作なので、押した後に
      * 確認を挟む (ログアウトと同じメニューに並んでいた頃より押し間違えの相手は減った)。
      */
-    workMenu.addItem(
+    fileMenu.addItem(
       makeMenuItem({
         id: "new",
         icon: "newSketch",
@@ -1747,7 +1749,7 @@ const presencePingMs = presenceTiming(
 
     // 既にある自分の Gist から始める導線 (Phase 2-6)。入力を尋ねるパネルは AdoptPanel が
     // 持ち、開くメニュー項目だけがここに出る。
-    workMenu.addItem(
+    fileMenu.addItem(
       makeMenuItem({
         id: "adopt",
         icon: "import",
@@ -1755,19 +1757,6 @@ const presencePingMs = presenceTiming(
         onClick: () => adoptPanel.open(),
       })
     );
-
-    /*
-     * この作品の道具 (#87 の段階 3 → ADR 0099 決定 6)。
-     *
-     * 作品メニューは「書き始める │ この作品の道具 │ 置き場」の 3 群だけにする。説明・
-     * 削除は帯の「情報」、公開範囲は「共有」(ADR 0110)、自分のページは右端の
-     * メニューのアカウントの節にある。
-     *
-     * 押せる条件 (保存済みか・Gist が付いているか) はこれまでどおり各パネルが
-     * 持つ — 場所が変わっても「押せない操作を出したままにしない」線引きは同じ。
-     */
-    workMenu.addSeparator();
-    workMenu.addItem(assetsPanel.menuItem);
 
     /*
      * スタジオへ出す (#277 / ADR 0059)。書いている最中の作品を、所属するスタジオの
@@ -1836,11 +1825,9 @@ const presencePingMs = presenceTiming(
     accountPanel?.onViewerChange((login) => {
       submitItem.hidden = login === null;
     });
-    workMenu.addSeparator();
-    for (const item of savePanel.menuItems) workMenu.addItem(item);
 
     // エディタの設定 (#87 の段階 5)。「自分の見え方」はアカウントの持ち物なので、
-    // スケッチのメニューではなくアカウントメニューに残る (#307)。
+    // 「ファイル」ではなくアカウントメニューに残る (#307)。
     accountPanel?.addItem(settingsPanel.menuItem);
 
     // 明暗 (#482 / ADR 0070) の 3 択は設定パネルの「テーマ」群 (#507) と、右端のメニュー
@@ -1958,8 +1945,10 @@ const presencePingMs = presenceTiming(
 
   /* ファイルのタブ (ADR 0099 決定 4)。帯の直下、コードの先頭行の上に、エディタと同じ
      左右の縦線で並べる。分けるときはコードの欄の上端 (styles/split-view.css が右端を
-     エディタにそろえる)。あふれた分は横に流れる (styles/file-tabs.css)。 */
-  #file-tabs {
+     エディタにそろえる)。タブのあふれた分は横に流れ (styles/file-tabs.css)、アセットの
+     ボタンは右に留まる。 */
+  #file-row {
+    display: flex;
     position: absolute;
     z-index: 11;
     top: var(--editor-top);

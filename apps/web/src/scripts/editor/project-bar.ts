@@ -99,7 +99,7 @@ export class ProjectBar {
       this.#options.onRename(this.#name);
     });
 
-    // 作品メニューの置き場 (#87 の段階 3)。中身を入れるのは WorkMenu で、
+    // 「ファイル」のメニューの置き場 (#713)。中身を入れるのは FileMenu で、
     // ここは名前の右という**位置**だけを決める。
     this.#menuHost = document.createElement("div");
     this.#menuHost.className = "project-bar-menu";
@@ -108,7 +108,7 @@ export class ProjectBar {
     this.#renderButton();
   }
 
-  /** 作品メニューの置き場 (名前の右)。 */
+  /** 「ファイル」のメニューの置き場 (名前の右)。 */
   get menuHost(): HTMLElement {
     return this.#menuHost;
   }

@@ -21,7 +21,7 @@ import "../../styles/drawer.css";
 import "../../styles/assets-panel.css";
 import { askConfirm } from "../ui/confirm-dialog";
 import type { ToastType } from "../ui/toast";
-import { focusMenuOpener, makeMenuItem, setMenuItemLabel } from "../ui/menu";
+import { ICONS } from "../ui/toolbar-button";
 import {
   fetchAssetLibrary,
   libraryRows,
@@ -104,14 +104,19 @@ export class AssetsPanel {
     this.#container = container;
     this.#options = options;
 
-    // 開くボタンは作品メニューの中 (#87 の段階 3)。器 (`container`) に残るものは
-    // 無い — ドロワーは画面の直下に置くので、このパネルはどこからも浮いている。
-    this.#toggle = makeMenuItem({
-      id: "assets-toggle",
-      icon: "image",
-      label: "アセットを開く",
-      onClick: () => this.toggle(),
-    });
+    // 開くボタンはファイルのタブの横 (#713 / ADR 0110 決定 4)。アセットも作品のファイルの
+    // 一部で、`assets.json` と同じ並びにある方が探せる。器 (`container`) に入るのはこの
+    // ボタンだけで、ドロワーは画面の直下に置く。
+    this.#toggle = document.createElement("button");
+    this.#toggle.type = "button";
+    this.#toggle.id = "assets-toggle";
+    this.#toggle.className = "assets-toggle";
+    this.#toggle.title = "作品で使う画像・音声・フォントなど";
+    this.#toggle.innerHTML = ICONS.image;
+    this.#toggle.querySelector("svg")?.setAttribute("aria-hidden", "true");
+    this.#toggle.appendChild(document.createTextNode("アセット"));
+    this.#toggle.addEventListener("click", () => this.toggle());
+    this.#container.appendChild(this.#toggle);
 
     this.#body = document.createElement("div");
     this.#body.className = "drawer assets-panel-body";
@@ -182,11 +187,7 @@ export class AssetsPanel {
 
   close(): void {
     // 閉じたパネルは `inert` になるので、中にフォーカスが残ると行き場を失う。
-    // 開くボタンは作品メニューの中にあり、メニューが閉じていれば押せない
-    // (そのときは開閉ボタンへ戻る — #87 の段階 3)。
-    if (this.#body.contains(document.activeElement)) {
-      focusMenuOpener(this.#toggle);
-    }
+    if (this.#body.contains(document.activeElement)) this.#toggle.focus();
     this.#open = false;
     this.#renderChrome();
   }
@@ -194,11 +195,6 @@ export class AssetsPanel {
   toggle(): void {
     if (this.#open) this.close();
     else this.open();
-  }
-
-  /** 作品メニューへ差す項目 (開くボタン)。 */
-  get menuItem(): HTMLButtonElement {
-    return this.#toggle;
   }
 
   /** 外から中身が変わったとき (作品の読み込み・取り込みの直後)。 */
@@ -218,11 +214,6 @@ export class AssetsPanel {
     // 読み上げが届かないようにするのは `inert` の役目。
     this.#body.toggleAttribute("inert", !this.#open);
     this.#toggle.setAttribute("aria-expanded", String(this.#open));
-    this.#toggle.classList.toggle("is-active", this.#open);
-    setMenuItemLabel(
-      this.#toggle,
-      this.#open ? "アセットを閉じる" : "アセットを開く"
-    );
   }
 
   #createHeader(): HTMLElement {

@@ -330,12 +330,12 @@ export async function openAccountMenu(page: Page): Promise<void> {
 }
 
 /**
- * 「新しいスケッチ」を押す (スケッチのメニューの中にある — #307)。
+ * 「新しいスケッチ」を押す (「ファイル」のメニューの中にある — #713)。
  *
  * 押した先の確認の問いは呼ぶ側が `answerConfirm` で答える (答え方がテストごとに違う)。
  */
 export async function newSketch(page: Page): Promise<void> {
-  await openWorkMenu(page);
+  await openFileMenu(page);
   await page.locator("#new").click();
 }
 
@@ -411,7 +411,7 @@ export async function answerConfirm(
 
 /** 「Gist から開く」を押して、尋ねるダイアログが出るまで待つ。 */
 export async function openAdopt(page: Page): Promise<void> {
-  await openWorkMenu(page);
+  await openFileMenu(page);
   await page.locator("#adopt").click();
   await expect(page.locator("#adopt-dialog")).toBeVisible();
 }
@@ -461,12 +461,12 @@ export function draftIndicator(page: Page): Locator {
 /**
  * 保存先の Gist を開くリンク (Gist が付いている間だけ出る)。
  *
- * 行き先は作品メニューの中 (#87 の段階 3)。**閉じていても DOM には居る**ので、
+ * 行き先は帯の「情報」の中 (ADR 0110 決定 3)。**閉じていても DOM には居る**ので、
  * href を読むだけならメニューを開かなくてよい。掴むのは名前ではなく id
  * (意匠と言い回しから切り離す)。
  */
 export function gistLink(page: Page): Locator {
-  return page.locator("#gist-link");
+  return page.locator("#sketch-gist");
 }
 
 /** 直すまで続く条件を示す警告アイコン (出ている条件が無ければ隠れている)。 */
@@ -843,21 +843,20 @@ export const assetsDrawer = (page: Page): Locator =>
   page.locator("#assets-panel-body");
 
 /**
- * 作品メニューを開く (#87 の段階 3)。
+ * 「ファイル」のメニューを開く (#713 / ADR 0110 決定 4)。
  *
  * 中央のバー (実行ボタンと名前の右) から下りるメニュー。開いているときに押し直すと
  * 閉じてしまうので、**閉じているときだけ押す**。
  */
-export async function openWorkMenu(page: Page): Promise<void> {
-  const toggle = page.locator("#work-menu-toggle");
+export async function openFileMenu(page: Page): Promise<void> {
+  const toggle = page.locator("#file-menu-toggle");
   if ((await toggle.getAttribute("aria-expanded")) === "true") return;
   await toggle.click();
-  await expect(page.locator("#work-menu")).toBeVisible();
+  await expect(page.locator("#file-menu")).toBeVisible();
 }
 
-/** アセットパネルを開く (開くボタンは作品メニューの中)。 */
+/** アセットパネルを開く (開くボタンはファイルのタブの横)。 */
 export async function openAssets(page: Page): Promise<void> {
-  await openWorkMenu(page);
   await page.locator("#assets-toggle").click();
   await expect(assetsDrawer(page)).toBeVisible();
 }

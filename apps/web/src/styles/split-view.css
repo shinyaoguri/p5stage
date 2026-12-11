@@ -25,7 +25,7 @@ html[data-layout="split"] #stage {
 }
 
 html[data-layout="split"] #editor,
-html[data-layout="split"] #file-tabs {
+html[data-layout="split"] #file-row {
   right: calc(
     (1 - var(--split-ratio)) * 100% + max(0.5rem, var(--editor-padding))
   );
@@ -102,7 +102,7 @@ html.split-dragging #split-divider::before {
   }
 
   /* ファイルのタブはコードの欄の上端、エディタはその下から (ADR 0099 決定 4)。 */
-  html[data-layout="split"] #file-tabs {
+  html[data-layout="split"] #file-row {
     top: calc(var(--split-header) + (100% - var(--split-header)) * 0.45);
     right: max(0.5rem, var(--editor-padding));
   }

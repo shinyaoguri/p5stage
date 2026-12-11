@@ -186,7 +186,7 @@ test.describe("作品ページとエディタの行き来", () => {
       await saveNewSketch(page, "E2E 名札の入れ替わり", "public");
       await expect(page.locator(".editor-bar .view-toggle")).toBeVisible();
 
-      // エディタ → 作品ページ。名札の中身 (実行・名前・作品メニュー ↔ 題・作者) と幅が違う。
+      // エディタ → 作品ページ。名札の中身 (実行・名前・「ファイル」 ↔ 題・作者) と幅が違う。
       await page.locator("#sketch-page-exit").click();
       await expect(page.locator(".sketch-page")).toBeVisible();
       const toPage = await barTransition(page);

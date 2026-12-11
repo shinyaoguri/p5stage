@@ -43,7 +43,7 @@ import {
   openInfoPanel,
   openSideDrawer,
   openEditDrawer,
-  openWorkMenu,
+  openFileMenu,
   saveAgain,
   saveNewSketch,
   setProjectName,
@@ -458,9 +458,9 @@ const SHOTS = [
       "エディタ — 作者自身の LICENSE を持つ Gist を取り込んだときの知らせ (次の保存で CC BY 4.0 の表記に置き換わる #630)",
   },
   {
-    file: "sketch-menu.png",
+    file: "file-menu.png",
     caption:
-      "エディタ — スケッチのメニュー (新規・開くはアカウントメニューからこちらへ #307)",
+      "エディタ — 「ファイル」のメニュー (新しいスケッチ・Gist から開く #713)",
   },
   {
     file: "studio-access.png",
@@ -798,9 +798,9 @@ test.describe("画面の証跡 @shots", () => {
       "rgb(11, 11, 12)"
     );
 
-    await openWorkMenu(page);
+    await openFileMenu(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-menu.png` });
+    await page.screenshot({ path: `${OUT}/file-menu.png` });
     await page.keyboard.press("Escape");
 
     await openAccountMenu(page);

@@ -82,7 +82,7 @@ export interface SaveState {
 }
 
 /**
- * 初回保存で決める値。公開範囲は後から作品メニューでも変えられる (#165)。
+ * 初回保存で決める値。公開範囲は後から「共有」でも変えられる (#165)。
  * ライセンスは送らない — すべての作品が CC BY 4.0 (ADR 0098)。
  */
 export interface SketchMeta {
