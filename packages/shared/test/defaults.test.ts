@@ -29,7 +29,9 @@ describe("既定テンプレートの配置", () => {
   const css = DEFAULT_SKETCH_FILES["style.css"] ?? "";
 
   it("style.css がキャンバスを面の中央に置く (#642)", () => {
-    expect(css).toMatch(/body\s*\{[^}]*display:\s*grid;[^}]*place-items:\s*center;/);
+    expect(css).toMatch(
+      /body\s*\{[^}]*display:\s*grid;[^}]*place-items:\s*center;/
+    );
     expect(css).toMatch(/body\s*\{[^}]*height:\s*100vh;/);
   });
 
