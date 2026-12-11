@@ -44,8 +44,14 @@ test.describe("操作列", () => {
     for (const button of await buttons.all()) {
       const label = await button.getAttribute("aria-label");
       expect(label ?? "").not.toBe("");
-      // ホバーで読める説明も要る (マウスだけの人はここしか手掛かりが無い)。
-      expect(await button.getAttribute("title")).toBe(label);
+      // ホバーで読める説明も要る (マウスだけの人はここしか手掛かりが無い)。保存だけは
+      // 名前の後に状態と下書きの退避を続ける (ADR 0099 決定 6)。
+      const title = (await button.getAttribute("title")) ?? "";
+      if ((await button.getAttribute("id")) === "save") {
+        expect(title.startsWith(`${label} — `)).toBe(true);
+      } else {
+        expect(title).toBe(label);
+      }
       // 絵そのものは読み上げから外す (名前は aria-label が持つ)。
       await expect(button.locator("svg")).toHaveAttribute(
         "aria-hidden",
@@ -65,7 +71,6 @@ test.describe("操作列", () => {
       .evaluateAll((hosts) => hosts.map((host) => host.id));
     expect(order).toEqual([
       "warning-controls",
-      "draft-controls",
       "save-controls",
       "show-controls",
       "view-mode-controls",

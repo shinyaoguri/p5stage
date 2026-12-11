@@ -259,9 +259,10 @@ test.describe("保存から閲覧まで", () => {
     // ただし**名前は「保存」のまま**動かさない。名前は押すと何が起きるかで、
     // 今どうなっているかは説明として別に渡す (ホバーで状態まで読まされない)。
     await expect(saveButton(page)).toHaveAttribute("aria-label", "保存");
+    // 説明は保存の状態と、下書きの退避 (ADR 0099 決定 6) の 2 つ。
     await expect(saveButton(page)).toHaveAttribute(
       "aria-describedby",
-      "save-status"
+      "save-status save-draft"
     );
   });
 

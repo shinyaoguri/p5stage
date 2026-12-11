@@ -108,16 +108,14 @@ const presencePingMs = presenceTiming(
               設定は右端のメニューへまとめた (#87 の段階 5)。ここは投影されている画面の隅なので、
               残すのは「今すぐ押すボタン」に限る。
 
-              並びは 4 つの群 (#314): **保存状態 (警告・下書き・保存) │ ライブ (印と
-              リアクションの受け付け) │ 表示モード │ 作品について・全画面・メニュー**。同じことを示す
-              ものを隣に置く — 下書きと保存の間にライブが挟まると、保存状態が 2 か所に
-              割れて読める。群の間は線ではなく余白で分ける (線を足すとスケッチの上に要素が
+              並びは 4 つの群 (#314 → ADR 0099): **保存状態 (警告・保存) │ 見せる │
+              表示モード │ 作品について・全画面・メニュー**。同じことを示すものを隣に置く。
+              下書きの退避は保存のボタンの説明に畳んだ (ADR 0099 決定 6 — 同じことを 2 か所で
+              言っていた)。群の間は線ではなく余白で分ける (線を足すとスケッチの上に要素が
               1 つ増える — #41 の 6)。余白の付け方は下の style の `--toolbar-group-gap`。 */}
         <div class="chrome">
           {/* 直すまで続く条件。無い間は何も出ない (#41 の 6)。 */}
           <div id="warning-controls" />
-          {/* 下書きが今どうなっているか。書く前は何も出ない。 */}
-          <div id="draft-controls" />
           {/* 保存 (GitHub マーク)。**押すボタンは右上に揃える** — 中央は作品そのもの
                 (実行・名前・作品メニュー) の場所で、保存はそこに置くと名前の一部の
                 ように読める。 */}
@@ -187,7 +185,6 @@ const presencePingMs = presenceTiming(
     mountColorSchemeSwitch,
     watchSystemColorScheme,
   } from "../scripts/ui/color-scheme";
-  import { DraftIndicator } from "../scripts/draft/draft-indicator";
   import {
     cleanupDrafts,
     DraftSaver,
@@ -297,7 +294,6 @@ const presencePingMs = presenceTiming(
   const stage = document.getElementById("stage");
   const consoleHost = document.getElementById("console");
   const warningHost = document.getElementById("warning-controls");
-  const draftHost = document.getElementById("draft-controls");
   const showHost = document.getElementById("show-controls");
   const reactionFeedHost = document.getElementById("reaction-feed-host");
   const saveHost = document.getElementById("save-controls");
@@ -330,7 +326,6 @@ const presencePingMs = presenceTiming(
       !stage ||
       !consoleHost ||
       !warningHost ||
-      !draftHost ||
       !showHost ||
       !reactionFeedHost ||
       !saveHost ||
@@ -351,8 +346,6 @@ const presencePingMs = presenceTiming(
      * 出来事の報告はトーストへ渡す (#41 の 5 の線引きはそのまま)。
      */
     const warnings = new WarningIndicator(warningHost);
-    /** 下書きが今どうなっているか (#41 の 6)。書く前は何も出ない。 */
-    const draftIndicator = new DraftIndicator(draftHost);
 
     // エディタを作る前に設定・下書き・(URL が作品を指していれば) 保存済みの中身を
     // 読む。後から当てると、初回の描画だけ既定の見た目・既定のテンプレートが
@@ -642,7 +635,8 @@ const presencePingMs = presenceTiming(
 
     const draftSaver = new DraftSaver({
       onSaved: (saved) => {
-        draftIndicator.setSavedAt(saved.savedAt);
+        // 退避の時刻は保存のボタンの説明が言う (ADR 0099 決定 6)。
+        savePanel.setDraftSavedAt(saved.savedAt);
         // 書けた = さっきの失敗はもう続いていない (容量が空けば通るようになる)。
         warnings.set("draft", null);
       },
@@ -668,7 +662,7 @@ const presencePingMs = presenceTiming(
      * 出し直してしまう。
      */
     const discardDraft = (id: string | null) =>
-      draftSaver.discard(id).then(() => draftIndicator.setSavedAt(null));
+      draftSaver.discard(id).then(() => savePanel.setDraftSavedAt(null));
 
     // 開いただけでは下書きを書かない (「復元しました」が出る条件になってしまう)。
     // 自動生成した名前が残るのは、リネームか編集で下書きを書いた後 — どちらも
@@ -1908,12 +1902,11 @@ const presencePingMs = presenceTiming(
      空のまま `gap` だけが残らないようにする (他の器はいつでも中身のあるボタンが
      1 つ入っている)。
 
-     - 警告と下書きの印 … 条件が無い間は出ない (#41 の 6)
+     - 警告 … 条件が無い間は出ない (#41 の 6)
      - 全画面 … 対応していない環境ではボタンを作らない (#87)
 
      「見せる」(#show-controls) は保存前は器ごと `hidden` で消える (show-menu.css)。 */
   #warning-controls,
-  #draft-controls,
   #sketch-info-controls,
   #fullscreen-controls {
     display: contents;
