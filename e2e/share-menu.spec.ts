@@ -386,7 +386,7 @@ test.describe("作品ページの「共有」", () => {
   test("ページの HTML が古くても、今の公開範囲に直す", async ({ page }) => {
     await openEditor(page);
     await login(page);
-    const id = await saveNewSketch(page, "e2e-共有-古い写し", "unlisted");
+    const id = await saveNewSketch(page, "e2e-共有-古いコピー", "unlisted");
     // 変える前に配られた HTML (共有キャッシュに最大 60 秒残る) を、変えた後に開く。
     const stale = await page.request.get(`/@e2e-user/${id}`);
     const html = await stale.text();

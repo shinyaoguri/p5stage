@@ -36,7 +36,7 @@ test.describe("操作列", () => {
 
     const buttons = toolbarButtons(page);
     // 出るのは 保存 / 表示モード (「コード」と「分ける」の 2 つ — #312 → ADR 0099
-    // 決定 4) / 作品について (槽 7 — ADR 0099 決定 1) / 共有 (保存前も薄く出す — ADR 0110
+    // 決定 4) / 情報 (ADR 0110 決定 3) / 共有 (保存前も薄く出す — ADR 0110
     // 決定 2) / 全画面 / メニュー の 7 つだけ。
     // 作品の道具は中央の作品メニューへ (#87 の段階 3)、設定は右端のメニューの中へ移した
     // (段階 5)。切り替え (ADR 0031 / 0032) は書いている最中に押す口なのでここに置く。
@@ -61,7 +61,7 @@ test.describe("操作列", () => {
     }
   });
 
-  test("並びは 保存状態 │ 表示モード │ 作品について・共有・全画面・メニュー で、群の間は広く空く (#314 / ADR 0110)", async ({
+  test("並びは 保存状態 │ 表示モード │ 情報・共有・全画面・メニュー で、群の間は広く空く (#314 / ADR 0110)", async ({
     page,
   }) => {
     await openEditor(page);
@@ -81,7 +81,7 @@ test.describe("操作列", () => {
     ]);
 
     // 群の中の隙間 (全画面 → メニュー) より、群の間 (保存 → 表示モード、
-    // 表示モード → 作品について) の方が広い。
+    // 表示モード → 情報) の方が広い。
     const box = async (selector: string) => {
       const found = await page.locator(selector).boundingBox();
       if (found === null) throw new Error(`${selector} が描かれていません`);
@@ -253,8 +253,8 @@ test.describe("スケッチのメニュー", () => {
     // (ADR 0110 決定 2) ので、作品メニューには無い。
     await expect(menu.locator("#gist-link")).toBeHidden();
     await expect(menu.locator("#page-link")).toHaveCount(0);
-    // 作品について・公開範囲・削除・自分のページは作品メニューに無い。公開範囲は帯の「共有」、
-    // 作品について・削除は「作品について」のドロワー、自分のページは右端のメニューにある (ADR 0099 決定 6)。
+    // 説明・公開範囲・削除・自分のページは作品メニューに無い。公開範囲は帯の「共有」、
+    // 説明・削除は「情報」、自分のページは右端のメニューにある (ADR 0110)。
     for (const id of [
       "sketch-info-open",
       "visibility",
@@ -321,25 +321,24 @@ test.describe("スケッチのメニュー", () => {
     await expect(page.locator("#work-menu")).toBeHidden();
   });
 
-  test("作品については帯のアイコンで、押すと開き、閉じたらフォーカスが戻る (ADR 0099 決定 1)", async ({
+  test("情報は帯のアイコンで、押すと開き、閉じたらフォーカスが戻る (ADR 0110 決定 3)", async ({
     page,
   }) => {
     await openEditor(page);
     // 作品ページと同じ id・名前で、文字は持たない (並びは上の「並び」のテスト)。
     const toggle = page.locator(".editor-bar .chrome #sketch-info-toggle");
-    await expect(toggle).toHaveAttribute("aria-label", "作品について");
+    await expect(toggle).toHaveAttribute("aria-label", "作品情報");
     await expect(toggle).toHaveText("");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
 
     await toggle.click();
-    const drawer = page.locator("#sketch-info");
-    await expect(drawer).toBeVisible();
+    const panel = page.locator("#sketch-info");
+    await expect(panel).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(toggle).toHaveClass(/\bis-active\b/);
 
-    // 閉じるボタン (×) でも閉じ、フォーカスは開いたボタンへ戻る。
-    await drawer.locator(".sketch-drawer-close").click();
-    await expect(drawer).toBeHidden();
+    // Esc で閉じ、フォーカスは開いたボタンへ戻る。
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(toggle).toBeFocused();
   });

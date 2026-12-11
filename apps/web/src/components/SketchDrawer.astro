@@ -1,0 +1,40 @@
+---
+/**
+ * 作品ページの右のドロワー (履歴・関連作品 — #712 / ADR 0110 決定 3)。中身はスロットで渡す。
+ *
+ * ネイティブの `popover` で、帯の「情報」から開く。JS が無くても、ログインしていなくても開き、
+ * Esc と外側のクリックで閉じる。外枠・見出し・閉じるボタンは共通の部品 (styles/drawer.css)。
+ */
+import { DRAWER_CLOSE_ICON } from "../scripts/ui/drawer-head";
+
+interface Props {
+  readonly id: string;
+  readonly heading: string;
+}
+
+const { id, heading } = Astro.props;
+---
+
+<aside
+  class="drawer sketch-drawer"
+  id={id}
+  popover
+  aria-labelledby={`${id}-heading`}
+>
+  <div class="drawer-head">
+    <h2 class="drawer-title" id={`${id}-heading`}>
+      {heading}
+    </h2>
+    <button
+      type="button"
+      class="drawer-close"
+      popovertarget={id}
+      popovertargetaction="hide"
+      aria-label="閉じる"
+      set:html={DRAWER_CLOSE_ICON}
+    />
+  </div>
+  <div class="sketch-drawer-section">
+    <slot />
+  </div>
+</aside>

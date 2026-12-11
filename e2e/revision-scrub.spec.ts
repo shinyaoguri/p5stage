@@ -16,6 +16,8 @@ import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   login,
   openEditor,
+  openInfoPanel,
+  openSideDrawer,
   saveAgain,
   saveNewSketch,
   typeIntoEditor,
@@ -115,9 +117,7 @@ test.describe("版のシークバー", () => {
     const path = `/@${FAKE_VIEWER.login}/${id}`;
     await page.goto(path);
 
-    // JS が動けば、履歴のリンクはシークバーに置き換わる。
     await expect(page.locator("#sketch-scrub")).toBeVisible();
-    await expect(page.locator("#sketch-history")).toBeHidden();
     await expect(scrubber(page)).toHaveAttribute("aria-valuetext", /最新/);
     await expect
       .poll(() => sketchMarkers(page), { timeout: 15_000 })
@@ -277,6 +277,43 @@ test.describe("版のシークバー", () => {
     }
   });
 
+  test("履歴の一覧から選ぶと、その場で版が入れ替わり、印と「最新」が追従する (#712)", async ({
+    page,
+  }) => {
+    const id = await sketchWithHistory(page, "履歴から選ぶ作品", [
+      "LIST_V1",
+      "LIST_V2",
+    ]);
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator("#sketch-scrub")).toBeVisible();
+    const sameDocument = await markDocument(page);
+
+    const drawer = await openSideDrawer(page, "history");
+    const links = drawer.locator(".sketch-history-item a");
+    const count = await links.count();
+    expect(count).toBeGreaterThanOrEqual(2);
+    await expect(links.first()).toHaveAttribute("aria-current", "true");
+    await expect(links.first()).toContainText("最新");
+
+    await links.nth(1).click();
+    await expect(codeOf(page)).toContainText("LIST_V1");
+    await expect(page).toHaveURL(/\?rev=/);
+    expect(await sameDocument()).toBe(true);
+    // ドロワーは開いたままで、見ている版の印だけが動く。
+    await expect(drawer).toBeVisible();
+    await expect(links.nth(1)).toHaveAttribute("aria-current", "true");
+    await expect(links.first()).not.toHaveAttribute("aria-current", "true");
+    await expect(links.first()).toContainText("最新");
+    await expect(links).toHaveCount(count);
+
+    // 過去の版を見ている間は削除を出さない (消えるのは版ではなく作品ごと)。
+    await drawer.locator(".drawer-close").click();
+    await expect(drawer).toBeHidden();
+    const panel = await openInfoPanel(page);
+    await expect(panel.locator("#sketch-gist")).toBeVisible();
+    await expect(panel.locator("#sketch-delete-button")).toBeHidden();
+  });
+
   test("JS が動かなければ、今までどおり履歴のリンクで辿る", async ({
     page,
     browser,
@@ -294,10 +331,12 @@ test.describe("版のシークバー", () => {
     try {
       await noJs.goto(`/@${FAKE_VIEWER.login}/${id}`);
       await expect(noJs.locator("#sketch-scrub")).toBeHidden();
-      // 履歴はドロワー「作品について」の中。ドロワーはネイティブの popover なので、
-      // JS が無くても帯のボタンで開く (#466)。
+      // 履歴のドロワーはネイティブの popover なので、JS が無くても帯の「情報」から開く
+      // (#712)。下のパネルは隠れ、ドロワーに重ならない。
       await noJs.locator("#sketch-info-toggle").click();
+      await noJs.locator("#sketch-history-open").click();
       await expect(noJs.locator("#sketch-history")).toBeVisible();
+      await expect(noJs.locator("#sketch-info")).toBeHidden();
 
       await noJs.locator(".sketch-history-item a:not([aria-current])").click();
       await expect(noJs).toHaveURL(/\?rev=/);

@@ -139,13 +139,15 @@ export const ICONS = {
     <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
     <line x1="7" y1="7" x2="7.01" y2="7"/>
   </svg>`,
-  /**
-   * 作品について (ADR 0083 / ADR 0099 決定 1)。四角に i。作品ページの帯
-   * (`pages/@[login]/[id].astro` の `#sketch-info-toggle`) も同じ形を HTML に描く。
-   */
-  info: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
-    <rect x="3" y="3" width="18" height="18"/>
-    <path d="M12 11v6M12 7v1"/>
+  /** 情報 (#712 / ADR 0110 決定 3)。丸に i。 */
+  info: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="9"/>
+    <path d="M12 11v5M12 8v.01"/>
+  </svg>`,
+  /** 履歴 (#712)。左回りの矢印と時計の針。 */
+  history: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+    <path d="M3 3v5h5M12 7v5l3.5 2"/>
   </svg>`,
   /** 共有 (#711 / ADR 0110)。3 点を結ぶ線。 */
   share: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import {
   expect,
   request,
+  test,
   type APIRequestContext,
   type Frame,
   type Locator,
@@ -340,18 +341,31 @@ export async function newSketch(page: Page): Promise<void> {
 }
 
 /**
- * 作品ページのドロワー「作品について」(#466)。説明・タグ・ライセンス・作者にだけ見える
- * 値・削除・履歴・関連作品はこの中にあり、開くまで見えない。ネイティブの popover。
+ * 帯の「情報」のパネル (#712 / ADR 0110 決定 3)。作品ページとエディタで同じ id。説明・作者・
+ * データと、履歴・関連作品・Gist・削除 / 通報がこの中にあり、開くまで見えない。
  */
-export function sketchDrawer(page: Page): Locator {
+export function infoPanel(page: Page): Locator {
   return page.locator("#sketch-info");
 }
 
-/** 作品ページのドロワーを帯のボタンから開き、開き切るまで待つ。 */
-export async function openSketchDrawer(page: Page): Promise<Locator> {
-  const drawer = sketchDrawer(page);
+/** 「情報」のパネルを帯のボタンから開く。 */
+export async function openInfoPanel(page: Page): Promise<Locator> {
+  const panel = infoPanel(page);
   await page.locator("#sketch-info-toggle").click();
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** 作品ページの「履歴」「関連作品」のドロワーを、「情報」から開く。 */
+export async function openSideDrawer(
+  page: Page,
+  kind: "history" | "related"
+): Promise<Locator> {
+  const panel = await openInfoPanel(page);
+  await panel.locator(`#sketch-${kind}-open`).click();
+  const drawer = page.locator(`#sketch-${kind}`);
   await expect(drawer).toBeVisible();
+  await expect(panel).toBeHidden();
   return drawer;
 }
 
@@ -524,6 +538,9 @@ export async function saveNewSketch(
   return id;
 }
 
+/** 区切りを待つ上限。保存の無い時間 (8 秒) + 作者がいる間に見に起きる間隔 (4 秒) + 揺れ。 */
+const SEAL_WAIT_MS = 20_000;
+
 /**
  * 作者がエディタで保存した最新の版に、編集の回の区切りが付くのを待つ (#679 / ADR 0108)。
  *
@@ -534,8 +551,12 @@ export async function saveNewSketch(
  *
  * 観測は今の版の API。作者 (`page` のセッション) には最新を、cookie の無い要求には作品の顔を
  * 返すので、両者が揃うまで待つ。区切りそのものの振る舞いは `edit-session.spec.ts` が確かめる。
+ *
+ * **待つぶんだけテストの枠も延ばす。** 1 回で既定の 30 秒の大半を使うので、延ばさないと、2 回待つ
+ * テストが少し混んだだけで時間切れになる (`revision-scrub.spec.ts` が CI で落ちていた)。
  */
 export async function waitForSeal(page: Page, sketchId: string): Promise<void> {
+  test.setTimeout(test.info().timeout + SEAL_WAIT_MS);
   const head = async (context: APIRequestContext) => {
     const response = await context.get(
       `${WEB_ORIGIN}/api/sketches/${sketchId}/head`
@@ -547,8 +568,9 @@ export async function waitForSeal(page: Page, sketchId: string): Promise<void> {
   expect(latest).not.toBeNull();
   const anonymous = await request.newContext();
   try {
-    // 保存の無い時間 (8 秒) + 作者がいる間に見に起きる間隔 (4 秒) + 揺れ。
-    await expect.poll(() => head(anonymous), { timeout: 20_000 }).toBe(latest);
+    await expect
+      .poll(() => head(anonymous), { timeout: SEAL_WAIT_MS })
+      .toBe(latest);
   } finally {
     await anonymous.dispose();
   }
@@ -850,18 +872,20 @@ export async function openAssets(page: Page): Promise<void> {
 }
 
 /**
- * 作品について (説明・タグ・ライセンス・公開範囲・削除) のドロワーを開く。開くボタンは
- * 帯の槽 7 で、作品ページと同じ id (ADR 0083 / ADR 0099 決定 1)。
+ * エディタの「作品情報を編集」のドロワー (説明・タグ・AI の関与) を開く。開くのは帯の
+ * 「情報」の「編集」から (ADR 0110 決定 3)。
  */
-export async function openSketchInfo(page: Page): Promise<void> {
-  await page.locator("#sketch-info-toggle").click();
-  await expect(page.locator("#sketch-info")).toBeVisible();
+export async function openEditDrawer(page: Page): Promise<void> {
+  const panel = await openInfoPanel(page);
+  await panel.locator("#sketch-info-edit").click();
+  await expect(page.locator("#sketch-edit")).toBeVisible();
+  await expect(panel).toBeHidden();
 }
 
-/** 作品についてのドロワーを × で閉じる。 */
-export async function closeSketchInfo(page: Page): Promise<void> {
-  await page.locator("#sketch-info .sketch-drawer-close").click();
-  await expect(page.locator("#sketch-info")).toBeHidden();
+/** 編集のドロワーを × で閉じる。 */
+export async function closeEditDrawer(page: Page): Promise<void> {
+  await page.locator("#sketch-edit .drawer-close").click();
+  await expect(page.locator("#sketch-edit")).toBeHidden();
 }
 
 /**

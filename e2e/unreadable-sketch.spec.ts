@@ -16,7 +16,7 @@ import {
   login,
   openEditor,
   openShareMenu,
-  openSketchInfo,
+  openInfoPanel,
   saveButton,
   typeIntoEditor,
   warningIndicator,
@@ -27,18 +27,17 @@ const FOREIGN_SKETCH = "E2EForeignSkt001";
 
 /** 作者向けの操作が出ていないこと (新しいスケッチと同じ姿)。 */
 async function expectNewSketch(page: Page): Promise<void> {
-  await openSketchInfo(page);
-  const drawer = page.locator("#sketch-info");
-  // 削除はドロワーの末尾にあり、保存前は出ない (ADR 0099 決定 6)。
-  await expect(drawer.locator("#sketch-delete-button")).toBeHidden();
-  await expect(drawer.locator("#sketch-info-note")).toHaveText(
-    /まだ保存されていません/
+  const panel = await openInfoPanel(page);
+  // 削除は「情報」にあり、保存前は出ない (ADR 0110 決定 3)。
+  await expect(panel.locator("#sketch-delete-button")).toBeHidden();
+  await expect(panel.locator("#sketch-info-unsaved")).toContainText(
+    "まだ保存していません"
   );
   // 保存前でも、作品のライセンス (どれも CC BY 4.0) を言う。
-  await expect(drawer.locator("dd[data-fact='license'] a")).toHaveText(
+  await expect(panel.locator("dd[data-fact='license'] a")).toHaveText(
     "CC BY 4.0"
   );
-  await expect(drawer.locator("#sketch-delete-button")).toBeHidden();
+  await expect(panel.locator("#sketch-delete-button")).toBeHidden();
   await page.keyboard.press("Escape");
   // 公開範囲の切り替えは「共有」にあり、保存前は出ない (ADR 0110 決定 2)。
   await openShareMenu(page);

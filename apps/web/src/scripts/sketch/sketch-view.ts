@@ -38,6 +38,7 @@ import {
 } from "../../lib/sketches/revision-scrub";
 import { PreviewHost } from "../preview-host";
 
+import { HistoryList } from "./history-list";
 import { LiveClient, revisionUrl, type LiveState } from "./live-client";
 import { ReactionFeed } from "./reaction-feed";
 import { ReactionPicker } from "./reaction-picker";
@@ -131,6 +132,7 @@ export class SketchView {
   /** 差し替えの要求の通し番号。遅れて着いた古い要求を画面に出さない。 */
   #seq = 0;
   #scrubber: RevisionScrubber | null = null;
+  #history: HistoryList | null = null;
   #timeline: ScrubEntry[] = [];
   /** 版と反応の札の出し入れ (#505)。作品の上の動きはランナーの知らせで受ける。 */
   readonly #cards: ReturnType<typeof mountSketchCards>;
@@ -358,7 +360,7 @@ export class SketchView {
   }
 
   /**
-   * シークバー (#399)。履歴のリンクを置き換える。
+   * シークバー (#399)。履歴の一覧もこれに合わせて動かす。
    *
    * 出すのは、差し替える先 (コード領域) があり、最新の版が右端に来るときだけ
    * (`scrubTimeline`)。出せないときは今までどおり履歴のリンクで遷移する。
@@ -379,8 +381,13 @@ export class SketchView {
       show: (revision, run) => this.#showRevision(revision, run),
     });
 
-    const history = this.#root.querySelector<HTMLElement>("#sketch-history");
-    if (history !== null) history.hidden = true;
+    // 履歴のドロワー (#712)。押したらその場で差し替え、印を追従させる。
+    const list = this.#root.querySelector<HTMLElement>(".sketch-history-list");
+    if (list !== null) {
+      this.#history = new HistoryList(list, (revision) =>
+        this.#scrubber?.goTo(revision)
+      );
+    }
 
     // 帯の「最新の版へ」もその場で戻す (リンクは JS 無しの道として残る)。
     this.#root
@@ -407,6 +414,9 @@ export class SketchView {
   #syncChrome(): void {
     if (this.#scrubber === null || this.#viewing === null) return;
     const past = this.#viewing !== this.#head;
+    if (this.#head !== null) {
+      this.#history?.render(this.#timeline, this.#viewing, this.#head);
+    }
 
     if (past) this.#root.dataset.past = "1";
     else delete this.#root.dataset.past;

@@ -98,7 +98,7 @@ export interface OpenedSketch {
   /** AI の関与の申告 (#458 / ADR 0071)。未申告・読めなければ null。 */
   readonly aiInvolvement: AiInvolvement | null;
   /**
-   * 「作品について」の行の元 (#541 / ADR 0083)。最後に中身へ手を入れた時刻
+   * 「情報」の行の元 (#541 / ADR 0083)。最後に中身へ手を入れた時刻
    * (エポックミリ秒)。読めなければ null (行を出さない)。
    */
   readonly updatedAt: number | null;

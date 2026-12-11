@@ -1,7 +1,7 @@
 /*
  * 作品ページの上端の墨の帯 (#466 / ADR 0079)。エディタの帯 (`edit.astro` の `.editor-bar`
  * — ADR 0069 決定 4) と同じ骨格で、左: ロゴ │ 中: 題・作者・いいね・派生 │ 右: ライブの印・
- * 表示モード・作品について・全画面・メニュー (ADR 0099 決定 1 の槽 5〜9)。
+ * 表示モード・情報・共有・全画面・メニュー (ADR 0099 決定 1 の槽 5〜9)。
  *
  * 中身の一部 (派生・アカウント・表示モード・全画面) は JS が組み立てるので、ページの
  * scoped style ではなくここに置く。
@@ -16,7 +16,7 @@
   --sketch-top: var(--bar-height);
   /*
    * 帯の右端の余白とボタン同士の隙間は、エディタ (styles/editor-chrome.css の
-   * `--editor-padding` / `--toolbar-gap`) と同じ値にする。両画面の帯の右の群 (作品について・
+   * `--editor-padding` / `--toolbar-gap`) と同じ値にする。両画面の帯の右の群 (情報・
    * 全画面・メニュー) を右端から同じ位置に並べ、行き来しても動かないように見せるため
    * (ADR 0099 決定 1・7)。エディタの値はコードの欄の縦線から決まっているので、こちらが
    * 合わせる。狭い画面の値は下の media query (エディタと同じ境と値)。
@@ -177,14 +177,6 @@
 .sketch-bar-logo:focus-visible {
   outline: var(--focus-width) solid var(--accent);
   outline-offset: calc(var(--focus-width) * -1);
-}
-
-/* 作品について (槽 7) は操作列のアイコン (`.toolbar-btn`) に乗る。文字は持たない
-   (ADR 0099 決定 1)。開いている間はエディタ (`.toolbar-btn.is-active`) と同じく押された
-   見た目にする。JS 無しでも開くので、開閉は popover の状態から読む。 */
-:root:has(#sketch-info:popover-open) #sketch-info-toggle {
-  background: var(--rule);
-  color: var(--fg);
 }
 
 /* ---- ライブの印 (#205 / ADR 0037)。琥珀の点 (点滅) と人数だけ ---- */

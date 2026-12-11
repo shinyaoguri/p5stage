@@ -31,7 +31,7 @@ import {
   openAdopt,
   openAssets,
   openEditor,
-  openSketchInfo,
+  openEditDrawer,
   readGistFiles,
   saveAgain,
   saveNewSketch,
@@ -295,7 +295,7 @@ test.describe("作品のライセンス (CC BY 4.0 に一本化)", () => {
     await saveAgain(page);
     expect(await readGistLicense(page, id)).toContain("\n- cat.png\n");
 
-    await openSketchInfo(page);
+    await openEditDrawer(page);
     await expect(page.locator("#license-assets-note")).toHaveText(
       "この作品は画像などのファイルを 1 個使っています。他の人の素材は、説明に出典とライセンスを書いてください"
     );

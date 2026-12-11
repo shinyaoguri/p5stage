@@ -1,0 +1,238 @@
+/*
+ * 帯の「情報」のパネル (#712 / ADR 0110 決定 3)。マークアップは
+ * components/SketchInfoPanel.astro で、作品ページとエディタが同じ部品を使う。
+ *
+ * ネイティブの `popover` で開く。器の形 (墨の地に枠・帯のすぐ下) は右端のメニュー
+ * (bar-menu.css) と、項目の形は `.menu-item` (menu.css) と同じ。
+ *
+ * **操作はいつも見えている。** 説明が長い・画面が低いときに縮んで流れるのは概要だけで、
+ * 下の項目 (履歴・削除など) はスクロールせずに届く。
+ */
+
+#sketch-info-toggle {
+  anchor-name: --sketch-info-toggle;
+}
+
+/* 開いている間は押された見た目。JS 無しでも開くので、popover の状態から読む。 */
+:root:has(#sketch-info:popover-open) #sketch-info-toggle {
+  background: var(--rule);
+  color: var(--fg);
+}
+
+/* 保存前のエディタでは薄く出す (「共有」と同じ)。 */
+#sketch-info-toggle[data-unsaved] {
+  opacity: 0.6;
+}
+
+:root:has(#sketch-info:popover-open) #sketch-info-toggle[data-unsaved] {
+  opacity: 1;
+}
+
+.sketch-info {
+  position: fixed;
+  inset: calc(var(--bar-menu-top, var(--bar-height)) + var(--unit) / 2)
+    var(--bar-menu-right, var(--unit)) auto auto;
+  box-sizing: border-box;
+  width: 18rem;
+  max-height: calc(
+    100dvh - var(--bar-menu-top, var(--bar-height)) - var(--unit)
+  );
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.25rem;
+  border: var(--stroke) solid var(--fg);
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--ui-font-family, inherit);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+/* ボタンの真下に、右端をそろえて開く (隣の「共有」と同じ位置関係)。測れないブラウザでは
+   帯の右端にそろう。 */
+@supports (right: anchor(--sketch-info-toggle right)) {
+  .sketch-info {
+    right: anchor(--sketch-info-toggle right);
+  }
+}
+
+@media (width < 48rem) {
+  .sketch-info {
+    right: var(--unit);
+    left: var(--unit);
+    width: auto;
+  }
+}
+
+.sketch-info:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+.sketch-info > * {
+  flex: none;
+}
+
+/* JS が無いとき、パネルから開いたドロワーは入れ子の popover になり、パネルは開いたまま
+   残る。重ねて見せない (JS があれば先に閉じる — scripts/sketch/info-popover.ts)。 */
+:root:has(.sketch-drawer:popover-open) .sketch-info:popover-open {
+  visibility: hidden;
+}
+
+/* ---- 見出し ---- */
+
+.sketch-info-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: calc(var(--control-dense) + 0.25rem);
+  padding-inline: 0.375rem 0;
+}
+
+.sketch-info-heading {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 700;
+}
+
+/* ---- 概要 ---- */
+
+.sketch-info .sketch-info-summary {
+  flex: 0 1 auto;
+  min-height: 4.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.125rem 0.375rem 0.5rem;
+}
+
+.sketch-info-summary > :is(p, ul, dl, div) {
+  margin: 0;
+}
+
+.sketch-info-summary > * + *:not([hidden]) {
+  margin-top: 0.375rem;
+}
+
+.sketch-info-summary [hidden] {
+  display: none;
+}
+
+.sketch-info-summary a:not(.chip) {
+  color: var(--accent);
+}
+
+.sketch-info-title {
+  font-size: var(--text-body, 0.875rem);
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* 題の下の「作者 · 更新」。等幅の小さな 1 行 (ADR 0064 / #549)。 */
+.sketch-byline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 calc(var(--unit) * 0.75);
+  color: var(--muted);
+  font-family: var(--code-font-family);
+}
+
+.sketch-description {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* タグ (Phase 5)。チップの見た目は共通の .chip (chip.css)。 */
+.sketch-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--unit) / 2);
+  padding: 0;
+  list-style: none;
+}
+
+.sketch-tags a {
+  color: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 作品のデータ。見出しを薄く左に、値を右の列に詰めて並べる。値はデータで、操作
+   (リンク) だけ主色。 */
+.sketch-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.125rem calc(var(--unit) * 1.5);
+}
+
+.sketch-facts dt {
+  color: var(--muted);
+}
+
+.sketch-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 未申告は控えめに言うだけ。 */
+.sketch-ai-involvement-none {
+  color: var(--muted);
+}
+
+/* 限定公開が private ではないことの明示 (要件 3.4)。 */
+.sketch-warning,
+.sketch-own-note {
+  color: var(--muted);
+}
+
+/* 閲覧数。JS が作者だと確かめ、数を引けてから出る。 */
+.sketch-info-summary .sketch-own {
+  display: flex;
+  gap: var(--unit);
+}
+
+.sketch-info-summary .sketch-own:has(> .sketch-views[hidden]) {
+  display: none;
+}
+
+.sketch-info-unsaved p {
+  margin: 0 0 var(--unit);
+  color: var(--muted);
+}
+
+/* ---- 行ける所と、取り返しのつかない操作 ---- */
+
+.sketch-info-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding-top: 0.25rem;
+  border-top: var(--stroke-rule) solid var(--rule);
+}
+
+.sketch-info-group + .sketch-info-group {
+  margin-top: 0.25rem;
+}
+
+/* 出すものが無い群は、区切りの線ごと消す。 */
+.sketch-info-group[hidden],
+.sketch-info-group:not(:has(> .menu-item:not([hidden]))) {
+  display: none;
+}
+
+.sketch-info .menu-item-external {
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-left: auto;
+}
+
+.sketch-danger .menu-item,
+.sketch-danger .menu-item:is(:hover, :focus-visible) {
+  color: var(--danger);
+}
+
+.sketch-danger .menu-item-icon {
+  color: inherit;
+}

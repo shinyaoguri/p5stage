@@ -23,9 +23,11 @@ import {
   DeleteSketchError,
 } from "./delete-sketch";
 import { askConfirm } from "../ui/confirm-dialog";
+import { makeMenuItem } from "../ui/menu";
 import type { ForkDialog } from "./fork-dialog";
 import { createForkDialog } from "./fork-flow";
 import { showGistLink } from "./gist-link";
+import { EDIT_INFO_HASH } from "./info-popover";
 import { LikeButton } from "./like-button";
 import { ReportDialog, reportSender } from "./report-dialog";
 import type { SketchShare } from "./sketch-share";
@@ -36,15 +38,15 @@ import { showViewCount } from "./view-count";
  *
  * - `bar` … 帯の中。派生 (作者以外)・エディタで開く (作者)。引き終えた目印 (`data-ready`) もここに立てる
  * - `share` … 帯の「共有」(#711)。作者だと分かったら、公開範囲と「派生を作る」を足す
- * - `own` … ドロワーの「作者にだけ見えます」の節。作者だと分かったら出す
- * - `danger` … ドロワーの終わりの、区切りの下の節。削除を置き、作者だと分かったら出す
+ * - `edit` … 「情報」の見出しの横。作者だと分かったら「編集」(エディタへのリンク) を足す
+ * - `danger` … 「情報」の終わりの、区切りの下の節。削除を置き、作者だと分かったら出す
  * - `report` … 同じく区切りの下の節。通報を置き、ログインしていて作者でないと分かったら
  *   出す (#451 / ADR 0085)
  */
 export interface SketchActionHosts {
   readonly bar: HTMLElement;
   readonly share?: SketchShare | null;
-  readonly own: HTMLElement | null;
+  readonly edit?: HTMLElement | null;
   readonly danger: HTMLElement | null;
   readonly report?: HTMLElement | null;
 }
@@ -73,7 +75,7 @@ export class SketchActions {
   readonly #root: HTMLElement;
   readonly #host: HTMLElement;
   readonly #share: SketchShare | null;
-  readonly #own: HTMLElement | null;
+  readonly #edit: HTMLElement | null;
   readonly #danger: HTMLElement | null;
   readonly #report: HTMLElement | null;
   readonly #sketchId: string;
@@ -90,7 +92,7 @@ export class SketchActions {
     this.#root = root;
     this.#host = hosts.bar;
     this.#share = hosts.share ?? null;
-    this.#own = hosts.own;
+    this.#edit = hosts.edit ?? null;
     this.#danger = hosts.danger;
     this.#report = hosts.report ?? null;
     this.#sketchId = root.dataset.sketchId ?? "";
@@ -114,7 +116,7 @@ export class SketchActions {
       own = this.#ownerId !== null && viewer.id === this.#ownerId;
       if (own) {
         this.#host.appendChild(this.#editLink());
-        if (this.#own !== null) this.#own.hidden = false;
+        this.#edit?.appendChild(this.#infoEditLink());
       }
       // 閲覧数は作者にだけ見せる (ADR 0033 の決定 6)。HTML には数が無く、ここで
       // 作者だと分かってから引く。待たない — ほかの操作の出現を遅らせない。
@@ -144,7 +146,7 @@ export class SketchActions {
         else this.#share?.addFork(() => this.#openForkDialog(true));
       }
       // 作者は凍結しているかに関わらず消せる (#165 / ADR 0026、#387 / ADR 0060)。
-      // ほかの操作から離し、ドロワーの区切りの下に置く (#466)。過去の版を見ている
+      // ほかの操作から離し、「情報」の区切りの下に置く (#712)。過去の版を見ている
       // ときは見せない (同じく CSS) — 消えるのは版ではなく作品ごとなので、版を見て
       // いる画面に置くと何が消えるのかを取り違える。
       if (own && this.#danger !== null) {
@@ -209,6 +211,16 @@ export class SketchActions {
     return link;
   }
 
+  /** 「情報」の編集。書く所はエディタにしか無いので、そこで編集のドロワーを開く (#712)。 */
+  #infoEditLink(): HTMLAnchorElement {
+    const link = document.createElement("a");
+    link.className = "button button-dense";
+    link.id = "sketch-info-edit";
+    link.href = `${editorPath(this.#sketchId)}${EDIT_INFO_HASH}`;
+    link.textContent = "編集";
+    return link;
+  }
+
   /**
    * 派生を作るボタン (作者以外)。押すと確認が出る (押した瞬間には何も作らない)。
    *
@@ -245,11 +257,11 @@ export class SketchActions {
 
   /** 通報のボタン。押すと理由を選ぶダイアログが開く (押した瞬間には何も送らない)。 */
   #reportButton(): HTMLButtonElement {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "button button-dense";
-    button.id = "sketch-report-button";
-    button.textContent = "この作品を通報";
+    const button = makeMenuItem({
+      id: "sketch-report-button",
+      icon: "alert",
+      label: "この作品を通報",
+    });
     button.addEventListener("click", () => {
       // 作るのは最初に押されたときだけ。閲覧するだけの人に DOM を積まない。
       this.#reportDialog ??= new ReportDialog(reportSender(this.#sketchId));
@@ -260,11 +272,11 @@ export class SketchActions {
 
   /** 作品を消すボタン。確認を挟み、消えたら作者のページへ移る。 */
   #deleteButton(): HTMLButtonElement {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "button button-danger button-dense";
-    button.id = "sketch-delete-button";
-    button.textContent = "この作品を削除";
+    const button = makeMenuItem({
+      id: "sketch-delete-button",
+      icon: "trash",
+      label: "この作品を削除",
+    });
     // 消せなかった理由は確認のダイアログの中に出し、開いたままにする (#471)。
     button.addEventListener("click", () => {
       void askConfirm({

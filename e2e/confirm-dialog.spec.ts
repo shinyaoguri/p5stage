@@ -16,7 +16,7 @@ import {
   confirmDialog,
   fileTab,
   login,
-  openSketchDrawer,
+  openInfoPanel,
   openEditor,
   saveNewSketch,
   typeIntoEditor,
@@ -150,8 +150,8 @@ test.describe("確かめた後の失敗", () => {
           })
         : route.fallback()
     );
-    // 削除はドロワーの区切りの下にある (#466)。
-    await openSketchDrawer(page);
+    // 削除は「情報」の区切りの下にある (#712)。
+    await openInfoPanel(page);
     await page.locator("#sketch-delete-button").click();
     await answerConfirm(page, "削除する");
 

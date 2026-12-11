@@ -1,7 +1,7 @@
 /**
- * 「作品について」の行 (#541 / ADR 0083)。
+ * 帯の「情報」の行 (#541 / ADR 0083)。
  *
- * 作品ページ (SSR — `components/SketchAboutDrawer.astro`) とエディタ (クライアント) が
+ * 作品ページ (SSR — `components/SketchInfoPanel.astro`) とエディタ (クライアント) が
  * **同じ並び・同じ見出し・同じ表記**で作品の情報を出すための、唯一の定義。項目を足す・
  * 並べ替える・言い換えるときはここだけを直す。
  *
@@ -26,10 +26,10 @@ import {
 import type { Visibility } from "./sketch";
 import { formatDateTime, SERVER_TIME_ZONE } from "../time/date-time";
 
-/** ドロワーの見出し。開くボタンの名前にも使う。 */
-export const SKETCH_ABOUT_HEADING = "作品について";
+/** 帯の「情報」(#712 / ADR 0110 決定 3) の見出し。開くボタンの名前にも使う。 */
+export const SKETCH_INFO_HEADING = "作品情報";
 
-/** 限定公開の意味。帯の札とドロワーの注意書きが同じ言葉を使う。 */
+/** 限定公開の意味。帯の札と「情報」の注意書きが同じ言葉を使う。 */
 export const UNLISTED_NOTE =
   "この URL を知っている人は誰でも見られます (非公開ではありません)";
 
@@ -87,7 +87,7 @@ export function describeParent(parent: ParentSketch | null): SketchAboutParent {
   };
 }
 
-/** 「作品について」に並べる作品のデータ。題・説明・タグはドロワーの頭に別に出す。 */
+/** 帯の「情報」に並べる作品のデータ。題・説明・タグはパネルの頭に別に出す。 */
 export interface SketchAbout {
   readonly ownerLogin: string;
   /** エポックミリ秒。 */
@@ -103,7 +103,7 @@ export interface SketchAbout {
 export type SketchFactKey =
   "owner" | "updated" | "visibility" | "license" | "ai-involvement" | "parent";
 
-/** 「作品について」の 1 行。 */
+/** 帯の「情報」の 1 行。 */
 export interface SketchFact {
   readonly key: SketchFactKey;
   /** 見出し (`<dt>`)。 */
@@ -190,7 +190,7 @@ function parentFact(parent: SketchAboutParent): SketchFact {
   }
 }
 
-/** ドロワーの頭で題の下に添える 1 行 (作者 · 更新)。 */
+/** パネルの頭で題の下に添える 1 行 (作者 · 更新)。 */
 export interface SketchByline {
   readonly owner: SketchFact;
   readonly updated: SketchFact;
@@ -219,7 +219,7 @@ export function sketchByline(about: SketchAbout): SketchByline {
 }
 
 /**
- * 「作品について」の行を、見せる順に組む。
+ * 帯の「情報」の行を、見せる順に組む。
  *
  * 並びは 公開範囲・ライセンス・AI の関与・派生元 (ADR 0079 決定 2 の並びに ADR 0083 で
  * 公開範囲を足し、#549 で作者と更新を題の下の `sketchByline` へ移した)。派生でない作品には
