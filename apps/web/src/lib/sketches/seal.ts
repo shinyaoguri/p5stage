@@ -14,6 +14,8 @@
  * 同じ作品を 2 か所 (DO と Cron) から同時に区切っても、後の方は空振りする。
  */
 
+import { SEAL_ASSIGNMENTS } from "./seal-sql";
+
 /**
  * 区切りを付ける条件 (編集中の版がある)。部分索引 `sketches_unsealed` と同じ式。
  *
@@ -22,29 +24,6 @@
  */
 const UNSEALED_SQL = `current_revision IS NOT NULL
           AND published_revision IS NOT current_revision`;
-
-/**
- * 区切りで書く列。`sealed_through` は**区切った版が台帳に載った時刻**を写す — 時計で
- * 書くと、保存の Worker と区切りの Durable Object の時計のずれで、区切った後に載った版を
- * 見せたり、区切った版を伏せたりしうる。台帳の行が無いことは無い (版は台帳へ載ってから
- * 配信の版になる — `publishRevision`) が、無ければ前の値を残す。
- *
- * サムネイルは作者の最新の 1 枚を顔に写す。最新の版のサムネイルがまだ届いていなければ、
- * 前の版の 1 枚が顔に残り、届いたときに `setThumbnailRevision` が顔も進める。
- *
- * 一覧に載せない理由も、作者の最新の判定を顔に写す (#704)。一覧はこちらを見るので、
- * 編集の回の途中の版の中身で、顔が一覧に載ったり消えたりしない。
- */
-const SEAL_ASSIGNMENTS = `published_revision = current_revision,
-              sealed_through = COALESCE(
-                (SELECT r.created_at FROM gist_revisions r
-                  WHERE r.gist_id = sketches.gist_id
-                    AND r.revision = sketches.current_revision),
-                sealed_through),
-              published_thumbnail_revision = thumbnail_revision,
-              published_thumbnail_layout = thumbnail_layout,
-              published_motion_thumbnail = motion_thumbnail,
-              published_listing_hold = listing_hold`;
 
 /** 区切った作品と、新しい顔の版。 */
 export interface SealedSketch {
