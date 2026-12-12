@@ -2,10 +2,13 @@
 /**
  * 全ページの帯の左端のロゴ (ADR 0117)。印と「p5stage」の文字で、トップへのリンク。
  *
- * サイトのヘッダー・作品ページの帯・エディタの帯が同じ部品を使い、ページを移っても左上に同じ形・
- * 同じ位置で留める (View Transition の名前は styles/page-transition.css)。名前のうち「p5」だけを
- * 主色にする (ADR 0080 の 5)。狭い幅 (48rem 未満) では文字を隠して印だけにする
- * (名前は `aria-label` が持つ)。
+ * サイトのヘッダー・作品ページの帯・エディタの帯が同じ部品を使い、ページを移っても左上に同じ印を
+ * 同じ位置・同じ大きさで留める (View Transition の名前は styles/page-transition.css)。名前のうち
+ * 「p5」だけを主色にする (ADR 0080 の 5)。
+ *
+ * 文字はサイトの面 (サイトのヘッダー) だけに出す。作品ページとエディタは作品とコードに集中する
+ * 画面なので、幅にかかわらず印だけにする (`markOnly` — ADR 0117 決定 2、#767)。サイトの面も
+ * 狭い幅 (48rem 未満) では文字を隠して印だけにする。どの形でも名前は `aria-label` が持つ。
  *
  * **スクリプトで組み立てず、素の `<a>` としてマークアップに書く** — エディタの初期化が途中で
  * 抜けても、ログインしていなくても出ている必要がある。押したときの振る舞い (エディタでは離脱の
@@ -20,15 +23,19 @@ interface Props {
   id?: string;
   /** 読み上げとホバーの名前。 */
   label: string;
+  /** 印だけにして「p5stage」の文字を出さない (作品ページ・エディタ)。 */
+  markOnly?: boolean;
 }
 
-const { id, label } = Astro.props;
+const { id, label, markOnly = false } = Astro.props;
 ---
 
 <a id={id} class="bar-logo" href="/" title={label} aria-label={label}>
   <LogoMark size={20} />
-  {/* 「p5」と「stage」の間に空白を入れない (1 語に読ませる)。 */}
-  <span class="bar-logo-name" aria-hidden="true">
-    <span class="bar-logo-p5">p5</span>stage
-  </span>
+  {!markOnly && (
+    /* 「p5」と「stage」の間に空白を入れない (1 語に読ませる)。 */
+    <span class="bar-logo-name" aria-hidden="true">
+      <span class="bar-logo-p5">p5</span>stage
+    </span>
+  )}
 </a>
