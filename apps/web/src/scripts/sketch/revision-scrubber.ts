@@ -14,9 +14,14 @@
  *
  * 差し替えそのもの (取得・コード領域・実行) は `SketchView` が持ち、ここは
  * **どの版をいつ見せるか**と URL (`pushState` / `popstate`) を持つ。
+ *
+ * 最初に並ぶのは SSR の最新 20 件 (ADR 0062)。**つまみが左端に来たら、さらに古い版の一覧を
+ * 取りに行って左へ伸ばす** (#702 / ADR 0109 決定 6)。取るのは一覧 (SHA と時刻) だけで、
+ * 中身は今までどおり止まった位置の版だけ取る。
  */
 
 import {
+  prependOlder,
   revisionFromSearch,
   scrubPosition,
   scrubUrl,
@@ -28,6 +33,34 @@ import { formatDateTime } from "../../lib/time/date-time";
 const CODE_DELAY_MS = 120;
 /** 止まってから実行し直すまで (離せばすぐ)。 */
 const RUN_DELAY_MS = 350;
+/** 古い版の一覧が取れなかったあと、左端に来ても取り直さない間。GitHub の障害や制限を叩き続けない。 */
+const OLDER_RETRY_MS = 30_000;
+
+/** 見出し。左端の先の読み込みの様子と、開けなかった版をここで知らせる (読み上げもする)。 */
+const CAPTION = {
+  idle: "履歴",
+  loading: "さらに古い版を読み込んでいます",
+  failed: "今はこれより古い版を開けません",
+  end: "これより古い版はありません",
+  unavailable: "今はこの版を開けません",
+} as const;
+
+/** その版を見せた結果。 */
+export type ShowResult =
+  /** 画面に出した。 */
+  | "shown"
+  /** 後から来た別の要求に追い越されて出さなかった。 */
+  | "superseded"
+  /** 今は開けない (GitHub から取れない — ADR 0109)。前の版のまま留まる。 */
+  | "unavailable";
+
+/** 左端の先から取れた古い版。 */
+export interface OlderPage {
+  /** 新しい順 (一覧 API の並び)。 */
+  readonly entries: readonly ScrubEntry[];
+  /** さらに古い版がありうるか。 */
+  readonly more: boolean;
+}
 
 export interface RevisionScrubberOptions {
   /** 古い → 新しい。右端が最新 (`scrubTimeline` が保証する)。 */
@@ -37,10 +70,18 @@ export interface RevisionScrubberOptions {
   /**
    * その版を見せる。`run` なら実行もし直す。
    *
-   * 画面に出したら true、後から来た別の要求に追い越されて出さなかったら false。
-   * **取れなかったら投げる** (呼び出し側が普通の遷移に落とす)。
+   * **取れなかったら投げる** (呼び出し側が普通の遷移に落とす)。今は開けないだけなら
+   * `unavailable` で、つまみを見せている版へ戻す。
    */
-  show(revision: string, run: boolean): Promise<boolean>;
+  show(revision: string, run: boolean): Promise<ShowResult>;
+  /**
+   * `before` より古い版の一覧を取る (#702)。取れなければ投げる。無ければ左へは伸ばさない。
+   */
+  loadOlder?(before: string): Promise<OlderPage>;
+  /** 左の先にまだ版がありうるか (最初の値)。実際の有無は最初の取得が答える。 */
+  readonly moreOlder?: boolean;
+  /** 左へ伸ばした (並びが変わった)。履歴の一覧などを合わせる。 */
+  onExtend?(timeline: readonly ScrubEntry[]): void;
 }
 
 /** 閲覧者のタイムゾーン (ブラウザの設定) で時刻を描く (#230 と同じ書式)。 */
@@ -54,6 +95,8 @@ export function formatForViewer(epochMs: number): string {
 export class RevisionScrubber {
   readonly #host: HTMLElement;
   readonly #options: RevisionScrubberOptions;
+  readonly #caption: HTMLElement;
+  readonly #track: HTMLElement;
   readonly #range: HTMLInputElement;
   readonly #ticks: HTMLElement;
   readonly #bubble: HTMLElement;
@@ -64,18 +107,33 @@ export class RevisionScrubber {
   #timeline: ScrubEntry[];
   #codeTimer: ReturnType<typeof setTimeout> | null = null;
   #runTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 画面に出ている版。開けない版で止まったら、つまみをここへ戻す。 */
+  #shown: string;
+  /** 左の先にまだ版がありうるか。 */
+  #more: boolean;
+  /** 左の先を取っている最中。 */
+  #loadingOlder = false;
+  /** 左の先が最後に取れなかった時刻。 */
+  #olderFailedAt: number | null = null;
+  /** 開けなかった版で止まった (次に動かすまで見出しで知らせる)。 */
+  #refused = false;
 
   constructor(host: HTMLElement, options: RevisionScrubberOptions) {
     this.#host = host;
     this.#options = options;
     this.#timeline = [...options.timeline];
+    this.#shown = options.viewing;
+    this.#more = options.loadOlder !== undefined && options.moreOlder !== false;
 
     const caption = document.createElement("p");
     caption.className = "sketch-scrub-caption";
-    caption.textContent = "履歴";
+    caption.setAttribute("aria-live", "polite");
+    caption.textContent = CAPTION.idle;
+    this.#caption = caption;
 
     const track = document.createElement("div");
     track.className = "sketch-scrub-track";
+    this.#track = track;
 
     this.#ticks = document.createElement("div");
     this.#ticks.className = "sketch-scrub-ticks";
@@ -119,12 +177,9 @@ export class RevisionScrubber {
     return this.#timeline[this.#timeline.length - 1]?.revision ?? "";
   }
 
-  /** その版のコピーを取った時刻。並んでいなければ null。 */
-  createdAtOf(revision: string): number | null {
-    return (
-      this.#timeline.find((entry) => entry.revision === revision)?.createdAt ??
-      null
-    );
+  /** 並んでいるその版 (時刻と出どころ)。並んでいなければ null。 */
+  entryOf(revision: string): ScrubEntry | null {
+    return this.#timeline.find((entry) => entry.revision === revision) ?? null;
   }
 
   /**
@@ -140,6 +195,7 @@ export class RevisionScrubber {
     this.#setIndex(
       follow ? this.#timeline.length - 1 : this.#indexOf(viewing ?? "")
     );
+    this.#updateCaption();
   }
 
   /** 最新の版へ戻す (帯の「最新の版へ」)。 */
@@ -150,6 +206,9 @@ export class RevisionScrubber {
   /** その版へ動かす (履歴の一覧から選んだ — #712)。並んでいなければ最新へ。 */
   goTo(revision: string): void {
     this.#setIndex(this.#indexOf(revision));
+    this.#refused = false;
+    this.#maybeLoadOlder();
+    this.#updateCaption();
     this.#commit(true);
   }
 
@@ -186,6 +245,65 @@ export class RevisionScrubber {
     this.#describe();
   }
 
+  /** 見出しを今の様子に合わせる。左端の先の知らせは、つまみが左端にあるときだけ出す。 */
+  #updateCaption(): void {
+    const atLeft = Number(this.#range.value) === 0;
+    let text: string = CAPTION.idle;
+    if (this.#loadingOlder) text = CAPTION.loading;
+    else if (this.#refused) text = CAPTION.unavailable;
+    else if (atLeft && this.#olderFailedAt !== null) text = CAPTION.failed;
+    else if (atLeft && !this.#more && this.#options.loadOlder !== undefined) {
+      text = CAPTION.end;
+    }
+    if (this.#caption.textContent !== text) this.#caption.textContent = text;
+    if (this.#loadingOlder) this.#track.dataset.loading = "1";
+    else delete this.#track.dataset.loading;
+  }
+
+  /**
+   * つまみが左端に来た。まだ先がありうるなら、左端の版より古い版の一覧を取って左へ足す。
+   *
+   * 取っている間も動かせる。取れたら並べ直し、つまみは**同じ版の上**に残す (位置は右へずれる)。
+   */
+  #maybeLoadOlder(): void {
+    const loadOlder = this.#options.loadOlder;
+    if (loadOlder === undefined || !this.#more || this.#loadingOlder) return;
+    if (Number(this.#range.value) !== 0) return;
+    if (
+      this.#olderFailedAt !== null &&
+      Date.now() - this.#olderFailedAt < OLDER_RETRY_MS
+    ) {
+      return;
+    }
+    const oldest = this.#timeline[0]?.revision;
+    if (oldest === undefined) return;
+
+    this.#loadingOlder = true;
+    this.#updateCaption();
+    loadOlder(oldest).then(
+      (page) => {
+        this.#loadingOlder = false;
+        this.#olderFailedAt = null;
+        const next = prependOlder(this.#timeline, page.entries);
+        // 何も足せなかったのに「まだある」と言われても、同じ左端で取り続けない。
+        this.#more = page.more && next.length > this.#timeline.length;
+        if (next.length > this.#timeline.length) {
+          const viewing = this.#current();
+          this.#timeline = next;
+          this.#layout();
+          this.#setIndex(this.#indexOf(viewing ?? ""));
+          this.#options.onExtend?.(this.#timeline);
+        }
+        this.#updateCaption();
+      },
+      () => {
+        this.#loadingOlder = false;
+        this.#olderFailedAt = Date.now();
+        this.#updateCaption();
+      }
+    );
+  }
+
   /** 吹き出しと読み上げの値を今のつまみの位置に合わせる。 */
   #describe(): void {
     const index = Number(this.#range.value);
@@ -218,6 +336,9 @@ export class RevisionScrubber {
   /** つまみが動いている。吹き出しはすぐ、中身は止まってから。 */
   #onInput(): void {
     this.#describe();
+    this.#refused = false;
+    this.#maybeLoadOlder();
+    this.#updateCaption();
     this.#clearTimers();
     this.#codeTimer = setTimeout(() => {
       this.#codeTimer = null;
@@ -232,6 +353,9 @@ export class RevisionScrubber {
   /** 離した (キーボードなら 1 段動かした)。待たずに実行まで済ませる。 */
   #onChange(): void {
     this.#clearTimers();
+    this.#refused = false;
+    this.#maybeLoadOlder();
+    this.#updateCaption();
     this.#commit(true);
   }
 
@@ -247,8 +371,14 @@ export class RevisionScrubber {
     const head = this.head;
 
     this.#options.show(revision, run).then(
-      (shown) => {
-        if (!shown || !push) return;
+      (result) => {
+        if (result === "unavailable") {
+          this.#refuse(revision);
+          return;
+        }
+        if (result !== "shown") return;
+        this.#shown = revision;
+        if (!push) return;
         const href = scrubUrl(window.location.href, revision, head);
         if (href !== window.location.href) {
           window.history.pushState(window.history.state, "", href);
@@ -260,6 +390,18 @@ export class RevisionScrubber {
         window.location.assign(scrubUrl(window.location.href, revision, head));
       }
     );
+  }
+
+  /**
+   * 今は開けない版で止まった。前の版のまま留まり、つまみもそこへ戻して見出しで知らせる
+   * (遷移しても同じ理由で開けない)。
+   */
+  #refuse(revision: string): void {
+    this.#clearTimers();
+    if (this.#current() === revision)
+      this.#setIndex(this.#indexOf(this.#shown));
+    this.#refused = true;
+    this.#updateCaption();
   }
 
   /** 「戻る」「進む」。URL が指す版へつまみを戻す (URL は書き換えない)。 */

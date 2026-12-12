@@ -51,6 +51,7 @@ import {
   BLOCKED_GIST_ID,
   FAKE_AUTHOR,
   FAKE_LOGIN_COOKIE,
+  FAKE_OLDER_REVISIONS_PATH,
   FAKE_SECOND_VIEWER,
   FAKE_VIEWER,
   FOREIGN_ASSET_GIST_ID,
@@ -130,6 +131,79 @@ interface FakeGist {
 }
 
 const gists = new Map<string, FakeGist>();
+
+/** 1 つの版 (Gist のコミット)。 */
+interface FakeRevision {
+  readonly version: string;
+  readonly files: Readonly<Record<string, string>>;
+  readonly committedAt: string;
+}
+
+/**
+ * このサーバの上で作った・保存した Gist の版の並び (新しい順 — #702)。`/gists/:id/commits` と
+ * `/gists/:id/:sha` が答える。種や `--state` から置いた Gist には無く、そちらは最新の版だけを返す。
+ * 状態のファイルには残さない (デモモードは古い版をたどらない)。
+ */
+const histories = new Map<string, FakeRevision[]>();
+
+/** 版を 1 つ積む (作った・保存した)。 */
+function recordRevision(gist: FakeGist): void {
+  const history = histories.get(gist.id) ?? [];
+  history.unshift({
+    version: gist.version,
+    files: Object.fromEntries(gist.files),
+    committedAt: new Date().toISOString(),
+  });
+  histories.set(gist.id, history);
+}
+
+/**
+ * 台帳に無い古い版を積む (`FAKE_OLDER_REVISIONS_PATH`)。`sketches` は古い順。
+ * 時刻は今の最古より 1 時間ずつ前にする。
+ */
+function handleOlderRevisions(
+  req: IncomingMessage,
+  res: ServerResponse,
+  path: string,
+  body: Record<string, unknown>
+): boolean {
+  if (!path.startsWith(`${FAKE_OLDER_REVISIONS_PATH}/`)) return false;
+  const gist = gists.get(
+    decodeURIComponent(path.slice(FAKE_OLDER_REVISIONS_PATH.length + 1))
+  );
+  const sketches = body.sketches;
+  if (
+    req.method !== "POST" ||
+    gist === undefined ||
+    !Array.isArray(sketches) ||
+    !sketches.every((sketch) => typeof sketch === "string")
+  ) {
+    json(res, 400, { message: "fake-github: 古い版を積めません" });
+    return true;
+  }
+  const history = histories.get(gist.id) ?? [];
+  let oldest = Date.parse(history.at(-1)?.committedAt ?? "") || Date.now();
+  for (const sketch of [...(sketches as string[])].reverse()) {
+    oldest -= 60 * 60 * 1000;
+    history.push({
+      version: nextVersion(),
+      files: { ...Object.fromEntries(gist.files), "sketch.js": sketch },
+      committedAt: new Date(oldest).toISOString(),
+    });
+  }
+  histories.set(gist.id, history);
+  json(res, 201, { versions: history.map((revision) => revision.version) });
+  return true;
+}
+
+/** 版を指して読んだときの Gist (中身だけその版にする)。 */
+function gistAt(gist: FakeGist, revision: FakeRevision): FakeGist {
+  return {
+    ...gist,
+    files: new Map(Object.entries(revision.files)),
+    version: revision.version,
+  };
+}
 /** 要求の cookie から 1 つ読む。無ければ `null`。 */
 function readCookie(req: IncomingMessage, name: string): string | null {
   for (const part of (req.headers.cookie ?? "").split(";")) {
@@ -366,12 +440,14 @@ function handleGists(
     };
     applyFiles(gist, body.files);
     gists.set(gist.id, gist);
+    recordRevision(gist);
     json(res, 201, gistBody(gist), { ETag: etagOf(gist) });
     return true;
   }
 
-  // 版の履歴 (#701 / ADR 0109 決定 3)。このサーバは版ごとの中身を持たないので、一覧は
-  // 最新の版 1 つだけを返し、版を指す読み出しは最新の版にだけ答える。無い Gist は 404。
+  // 版の履歴 (#701 / ADR 0109 決定 3)。このサーバの上で作った・保存した Gist は版ごとの
+  // 中身を持ち (#702)、それ以外 (種・`--state`) は最新の版 1 つだけを返して、版を指す
+  // 読み出しも最新の版にだけ答える。無い Gist・知らない版は 404。
   const history = /^\/gists\/([^/]+)\/([^/]+)$/.exec(path);
   if (history !== null && req.method === "GET") {
     const gist = gists.get(decodeURIComponent(history[1] ?? ""));
@@ -380,19 +456,29 @@ function handleGists(
       json(res, 404, { message: "Not Found" });
       return true;
     }
+    const revisions = histories.get(gist.id) ?? [
+      {
+        version: gist.version,
+        files: Object.fromEntries(gist.files),
+        committedAt: new Date().toISOString(),
+      },
+    ];
     if (tail === "commits") {
-      json(res, 200, [
-        {
-          version: gist.version,
-          committed_at: new Date().toISOString(),
+      json(
+        res,
+        200,
+        revisions.map((revision) => ({
+          version: revision.version,
+          committed_at: revision.committedAt,
           change_status: {},
           url: "",
-        },
-      ]);
+        }))
+      );
       return true;
     }
-    if (tail === gist.version) {
-      json(res, 200, gistBody(gist));
+    const revision = revisions.find((known) => known.version === tail);
+    if (revision !== undefined) {
+      json(res, 200, gistBody(gistAt(gist, revision)));
       return true;
     }
     json(res, 404, { message: "Not Found" });
@@ -426,12 +512,14 @@ function handleGists(
       gist.description = body.description;
     // 保存のたびにリビジョンが進む = 履歴が増える (要件 3.2)。
     gist.version = nextVersion();
+    recordRevision(gist);
     json(res, 200, gistBody(gist), { ETag: etagOf(gist) });
     return true;
   }
 
   if (req.method === "DELETE") {
     gists.delete(id);
+    histories.delete(id);
     res.writeHead(204);
     res.end();
     return true;
@@ -597,6 +685,8 @@ const server = createServer((req, res) => {
     if (handleAnalytics(req, res, path, text)) return;
 
     const body = parseJson(text);
+
+    if (handleOlderRevisions(req, res, path, body)) return;
 
     // 認可画面の代わり。本物はここで人が「許可」を押す。
     if (path === "/login/oauth/authorize" && req.method === "GET") {

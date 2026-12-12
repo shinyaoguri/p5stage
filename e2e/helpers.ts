@@ -20,6 +20,7 @@ import {
 
 import {
   FAKE_LOGIN_COOKIE,
+  FAKE_OLDER_REVISIONS_PATH,
   FAKE_SECOND_VIEWER,
   FRESH_LOGIN_PREFIX,
 } from "./fake-github/viewer";
@@ -949,4 +950,29 @@ export async function readGistFiles(
   return Object.fromEntries(
     Object.entries(body.files).map(([name, file]) => [name, file.content])
   );
+}
+
+/** エディタで開いている作品の正本 (Gist) の ID。帯の Gist へのリンクから読む。 */
+export async function openSketchGistId(page: Page): Promise<string> {
+  const href = await gistLink(page).getAttribute("href");
+  const id = (href ?? "").split("/").pop() ?? "";
+  expect(id).not.toBe("");
+  return id;
+}
+
+/**
+ * その Gist に、p5stage の台帳に載っていない古い版を積む (#702)。`sketches` は古い順の
+ * `sketch.js`。版の並びの最古よりさらに古い版になる (台帳ができる前の版・GitHub で直接
+ * 書いた版にあたる)。シークバーが左端の先を Gist から取る道を踏める。
+ */
+export async function addOlderGistRevisions(
+  request: APIRequestContext,
+  gistId: string,
+  sketches: readonly string[]
+): Promise<void> {
+  const response = await request.post(
+    `${FAKE_GITHUB_ORIGIN}${FAKE_OLDER_REVISIONS_PATH}/${gistId}`,
+    { data: { sketches } }
+  );
+  expect(response.status()).toBe(201);
 }

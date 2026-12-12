@@ -30,6 +30,7 @@ import { FAKE_POINTS_PATH } from "./fake-cloudflare/analytics";
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   addFile,
+  addOlderGistRevisions,
   answerConfirm,
   confirmDialog,
   draftIndicator,
@@ -42,6 +43,7 @@ import {
   openShareMenu,
   openInfoPanel,
   openSideDrawer,
+  openSketchGistId,
   openEditDrawer,
   saveAgain,
   saveNewSketch,
@@ -300,6 +302,16 @@ const SHOTS = [
     file: "sketch-page-scrub-past.png",
     caption:
       "作品ページの版のシークバー — 過去の版へ動かした後。左上に過去の版の札と「最新へ」が出る。ページは遷移していない (#399 / #466)",
+  },
+  {
+    file: "sketch-page-scrub-older.png",
+    caption:
+      "作品ページの版のシークバー — 左端まで動かすと、台帳に無い古い版を作者の Gist から左へ並べ足す。つまみは同じ版の上に残り、位置だけ右へずれる (#702 / ADR 0109 決定 6)",
+  },
+  {
+    file: "sketch-page-scrub-gist.png",
+    caption:
+      "作品ページの版のシークバー — 伸ばした先の最古 (Gist だけにある版)。札は時刻をコミット時刻として「の版」と言い、見出しは「これより古い版はありません」(#702)",
   },
   {
     file: "sketch-page-cards-motion.webp",
@@ -997,6 +1009,48 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#sketch-past")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-page-scrub-past.png` });
+  });
+
+  test("作品ページの版のシークバー (左端の先) @shots", async ({
+    page,
+    request,
+  }) => {
+    const code = (marker: string, shade: number) =>
+      `function setup(){ createCanvas(400,400); background(${shade}); fill(255); textSize(48); text('${marker}', 40, 200); noLoop(); }`;
+    // p5stage で 2 版保存した作品の Gist に、台帳に無いもっと古い版を 2 つ積む。
+    await openEditor(page);
+    await login(page);
+    await typeIntoEditor(page, code("v3", 90));
+    const id = await saveNewSketch(page, "古い版をたどる作品", "public");
+    await typeIntoEditor(page, code("v4", 120));
+    await saveAgain(page);
+    await waitForSeal(page, id);
+    await addOlderGistRevisions(request, await openSketchGistId(page), [
+      code("v1", 30),
+      code("v2", 60),
+    ]);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator("#sketch-scrub")).toBeVisible();
+    const range = page.locator(".sketch-scrub-range");
+    const before = Number(await range.getAttribute("max"));
+    await range.focus();
+    await page.keyboard.press("Home");
+    await expect(range).toHaveAttribute("max", String(before + 2));
+    await holdSketchCards(page);
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/sketch-page-scrub-older.png` });
+
+    await range.focus();
+    await page.keyboard.press("Home");
+    await expect(page.locator(".sketch-past-source")).toHaveText("の版");
+    await expect(page.locator(".sketch-scrub-caption")).toHaveText(
+      "これより古い版はありません"
+    );
+    await holdSketchCards(page);
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/sketch-page-scrub-gist.png` });
   });
 
   test("トップ @shots", async ({ page }) => {

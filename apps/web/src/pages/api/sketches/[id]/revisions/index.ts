@@ -2,7 +2,8 @@
  * 古い版の一覧 (#701 / ADR 0109 決定 3・6)。
  *
  * `GET /api/sketches/:id/revisions?before=<sha>&limit=<n>` →
- * `{ revisions: [{ revision, createdAt }], more }` (新しい順、`before` より古いもの)。
+ * `{ revisions: [{ revision, createdAt, source }], more }` (新しい順、`before` より古いもの。
+ * `source` は `copy` (p5stage のコピー) か `gist` (作者の Gist — 時刻はコミット時刻))。
  *
  * 作品ページのシークバーが左端の先を取りに来る (#702)。台帳の窓 (最新 N 版) の中は台帳から、
  * その先は作者の Gist の一覧から並べる (`lib/sketches/older-revisions.ts`)。
@@ -72,6 +73,7 @@ export const GET: APIRoute = async ({ params, url }) => {
       revisions: list.entries.map((entry) => ({
         revision: entry.revision,
         createdAt: entry.createdAt,
+        source: entry.source,
       })),
       more: list.more,
     },

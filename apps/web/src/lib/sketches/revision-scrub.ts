@@ -13,8 +13,16 @@ import { REVISION_LIST_LIMIT } from "./revision-view";
 /** シークバーの目盛り 1 つ = p5stage がコピーを持っている版 1 つ。 */
 export interface ScrubEntry {
   readonly revision: string;
-  /** p5stage がコピーを持った時刻 (エポックミリ秒 — ADR 0016)。 */
+  /**
+   * p5stage がコピーを持った時刻 (エポックミリ秒 — ADR 0016)。Gist から並べた版
+   * (`source: "gist"`) はコミット時刻。
+   */
   readonly createdAt: number;
+  /**
+   * 中身の出どころ。無ければ p5stage のコピー。台帳の窓より古い版は作者の Gist から並べる
+   * (#702 / ADR 0109 決定 6)。過去の版の帯の言い方 (「のコピー」「の版」) を分ける。
+   */
+  readonly source?: "copy" | "gist";
 }
 
 /**
@@ -48,19 +56,42 @@ export function scrubTimeline(
  * 作者が保存して版が進んだ (Phase 4-2 の知らせ)。右端に足す。
  *
  * 並べる件数は SSR と同じ上限に揃え、溢れた古い方から落とす (開いたままのページで
- * 際限なく伸びない)。**既に並んでいる版は足さない** — 開いた直後に自分が出している版が
- * 流れてくる。
+ * 際限なく伸びない)。ただし**閲覧者が左へ伸ばした後 (#702 — 上限より多く並んでいる) は
+ * 落とさない** — たどっている途中の版が保存の知らせで押し出されると、つまみの下から消える。
+ * **既に並んでいる版は足さない** — 開いた直後に自分が出している版が流れてくる。
  */
 export function appendHead(
   timeline: readonly ScrubEntry[],
   entry: ScrubEntry,
-  limit: number = REVISION_LIST_LIMIT
+  limit: number = timeline.length > REVISION_LIST_LIMIT
+    ? timeline.length + 1
+    : REVISION_LIST_LIMIT
 ): ScrubEntry[] {
   if (timeline.some((known) => known.revision === entry.revision)) {
     return [...timeline];
   }
   const next = [...timeline, entry];
   return next.slice(Math.max(0, next.length - limit));
+}
+
+/**
+ * 左端の先から取れた古い版 (新しい順 — 一覧 API の並び) を左に足す (#702 / ADR 0109 決定 6)。
+ *
+ * 並び (古い → 新しい) と右端 (最新) は変えない。**既に並んでいる版は足さない** — 一覧は
+ * 台帳の窓と Gist をつないで返すので、取り直しや保存の知らせと重なることがある。
+ */
+export function prependOlder(
+  timeline: readonly ScrubEntry[],
+  olderNewestFirst: readonly ScrubEntry[]
+): ScrubEntry[] {
+  const seen = new Set(timeline.map((entry) => entry.revision));
+  const older: ScrubEntry[] = [];
+  for (const entry of [...olderNewestFirst].reverse()) {
+    if (seen.has(entry.revision)) continue;
+    seen.add(entry.revision);
+    older.push(entry);
+  }
+  return [...older, ...timeline];
 }
 
 /** URL で版を指すクエリのキー (`sketchRevisionPath` と同じ)。 */

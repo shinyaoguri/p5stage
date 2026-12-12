@@ -14,10 +14,12 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
+  addOlderGistRevisions,
   login,
   openEditor,
   openInfoPanel,
   openSideDrawer,
+  openSketchGistId,
   saveAgain,
   saveNewSketch,
   typeIntoEditor,
@@ -221,7 +223,7 @@ test.describe("版のシークバー", () => {
     await expect(page.locator("#sketch-scrub")).toBeVisible();
 
     await page.route(/\/api\/sketches\/[^/]+\/revisions\//, (route) =>
-      route.fulfill({ status: 503 })
+      route.fulfill({ status: 500 })
     );
     await scrubber(page).focus();
     await page.keyboard.press("ArrowLeft");
@@ -230,6 +232,93 @@ test.describe("版のシークバー", () => {
     await page.waitForURL(/\?rev=/);
     await expect(codeOf(page)).toContainText("FAIL_V1");
     await expect(page.locator("#sketch-past")).toBeVisible();
+  });
+
+  test("今は開けない版 (503) では遷移せず、前の版のまま留まって知らせる (#702)", async ({
+    page,
+  }) => {
+    const id = await sketchWithHistory(page, "今は開けない作品", [
+      "BUSY_V1",
+      "BUSY_V2",
+    ]);
+    const path = `/@${FAKE_VIEWER.login}/${id}`;
+    await page.goto(path);
+    await expect(page.locator("#sketch-scrub")).toBeVisible();
+    const sameDocument = await markDocument(page);
+
+    // GitHub から取れない (ADR 0109)。遷移してもサーバは同じ理由で開けない。
+    await page.route(/\/api\/sketches\/[^/]+\/revisions\//, (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "revision_unavailable" }),
+      })
+    );
+    await scrubber(page).focus();
+    await page.keyboard.press("ArrowLeft");
+
+    await expect(page.locator(".sketch-scrub-caption")).toHaveText(
+      "今はこの版を開けません"
+    );
+    // つまみは見せている版 (最新) へ戻り、ページも URL も動かない。
+    await expect(scrubber(page)).toHaveAttribute("aria-valuetext", /最新/);
+    await expect(codeOf(page)).toContainText("BUSY_V2");
+    await expect(page).toHaveURL(`${WEB_ORIGIN}${path}`);
+    expect(await sameDocument()).toBe(true);
+  });
+
+  test("左端まで動かすと、台帳に無い古い版を Gist から並べ足し、その版に入れ替わる (#702)", async ({
+    page,
+    request,
+  }) => {
+    // p5stage で 2 版保存した作品の Gist に、台帳に無いもっと古い版を 2 つ積む
+    // (台帳ができる前の版・GitHub で直接書いた版にあたる)。
+    const id = await sketchWithHistory(page, "Gist の古い版をたどる作品", [
+      "LEDGER_V1",
+      "LEDGER_V2",
+    ]);
+    await addOlderGistRevisions(request, await openSketchGistId(page), [
+      sketchCode("GIST_V1"),
+      sketchCode("GIST_V2"),
+    ]);
+
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator("#sketch-scrub")).toBeVisible();
+    const before = Number(await scrubber(page).getAttribute("max"));
+    const sameDocument = await markDocument(page);
+
+    // 左端 (台帳の最古) へ。そこで左の先の一覧を取りに行く。
+    await scrubber(page).focus();
+    await page.keyboard.press("Home");
+    await expect(codeOf(page)).toContainText("LEDGER_V1");
+    await expect(scrubber(page)).toHaveAttribute("max", String(before + 2));
+    // つまみは同じ版 (LEDGER_V1) の上に残る。左に 2 版伸びたので位置は右へずれる。
+    await expect(scrubber(page)).toHaveValue("2");
+    await expect(page.locator(".sketch-past-source")).toHaveText("のコピー");
+
+    // 伸ばした先の最古 (Gist だけにある版) へ。中身は Gist から取る。
+    await page.keyboard.press("Home");
+    await expect(codeOf(page)).toContainText("GIST_V1");
+    await expect
+      .poll(() => sketchMarkers(page), { timeout: 15_000 })
+      .toContain("GIST_V1");
+    await expect(page).toHaveURL(/\?rev=[0-9a-f]+$/);
+    // 時刻はコミット時刻なので、札は「の版」と言う (#701 の SSR と同じ)。
+    await expect(page.locator(".sketch-past-source")).toHaveText("の版");
+    // Gist の一覧が尽きた。もう取りに行かない。
+    await expect(page.locator(".sketch-scrub-caption")).toHaveText(
+      "これより古い版はありません"
+    );
+
+    // 履歴の一覧にも伸ばした版が並ぶ。
+    const drawer = await openSideDrawer(page, "history");
+    await expect(drawer.locator(".sketch-history-item a")).toHaveCount(
+      before + 3
+    );
+    await expect(
+      drawer.locator(".sketch-history-item a").last()
+    ).toHaveAttribute("aria-current", "true");
+    expect(await sameDocument()).toBe(true);
   });
 
   test("過去の版を見ている間に作者が保存しても動かず、最新へ動かすと新しい版が出る", async ({
