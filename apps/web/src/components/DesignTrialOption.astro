@@ -1,0 +1,66 @@
+---
+/**
+ * 見本帳 `/design` の「試行」の節で、1 つの面に並べる案の 1 つ (#603 / ADR 0113)。
+ * `DesignTrial` の中に 2〜3 個並べる。中身は本物のクラス・トークンで描く。
+ *
+ * - `label` は Issue のコメントで呼ぶ名前 (「A」「B」…)
+ * - `title` は案の要点を 1 行で。`note` は比べるときの観点 (任意)
+ */
+interface Props {
+  /** 案の呼び名 (A / B / C)。 */
+  label: string;
+  /** 案の要点 (1 行)。 */
+  title: string;
+  /** 比べるときの観点や、この案で変わること (任意)。 */
+  note?: string;
+}
+
+const { label, title, note } = Astro.props;
+---
+
+<section class="design-trial-option" data-option={label}>
+  <p class="design-trial-option-head">
+    <span class="design-trial-option-label">案 {label}</span>
+    {title}
+  </p>
+  <div class="design-trial-option-body">
+    <slot />
+  </div>
+  {note !== undefined && <p class="design-trial-option-note">{note}</p>}
+</section>
+
+<style>
+  .design-trial-option {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    min-width: 0;
+    border: var(--stroke-rule) solid var(--rule);
+  }
+
+  .design-trial-option-head {
+    margin: 0;
+    padding: var(--unit) calc(var(--unit) * 1.5);
+    border-bottom: var(--stroke-rule) solid var(--rule);
+    font-size: var(--text-meta);
+  }
+
+  .design-trial-option-label {
+    margin-right: var(--unit);
+    color: var(--accent);
+    font-family: var(--code-font-family);
+  }
+
+  .design-trial-option-body {
+    min-width: 0;
+    padding: calc(var(--unit) * 2) calc(var(--unit) * 1.5);
+  }
+
+  .design-trial-option-note {
+    margin: 0;
+    padding: var(--unit) calc(var(--unit) * 1.5);
+    border-top: var(--stroke-rule) solid var(--rule);
+    color: var(--muted);
+    font-size: var(--text-label);
+    line-height: 1.6;
+  }
+</style>

@@ -1,0 +1,74 @@
+---
+/**
+ * 見本帳 `/design` の「試行」の節に置く、1 つの面の比べ方 (#603 / ADR 0113)。
+ *
+ * 見た目の判断は、実装の前に 2〜3 案をここへ本物の CSS で並べ、面の Issue のコメントで
+ * 選ぶ。案は `DesignTrialOption` で包んで中へ並べる。置き方と消し方は
+ * `components/design-trials/README.md`。
+ *
+ * - `id` は面ごとに一意。`/design#trial-<id>` で Issue のコメントから直接開ける
+ * - `issue` は案を積む面の Issue の番号。見出しの横にリンクを出す
+ */
+import { SOURCE_CODE_URL } from "../lib/site/source";
+
+interface Props {
+  /** 面の識別子 (英小文字とハイフン)。アンカーは `trial-<id>`。 */
+  id: string;
+  /** 比べる面 (例: 「検索の入口」)。 */
+  surface: string;
+  /** 案を積む面の Issue の番号。 */
+  issue: number;
+}
+
+const { id, surface, issue } = Astro.props;
+const headingId = `trial-${id}-h`;
+---
+
+<article
+  class="design-trial"
+  id={`trial-${id}`}
+  aria-labelledby={headingId}
+  data-issue={issue}
+>
+  <header class="design-trial-head">
+    <h3 id={headingId}>{surface}</h3>
+    <a class="design-trial-issue" href={`${SOURCE_CODE_URL}/issues/${issue}`}>
+      #{issue} で選ぶ
+    </a>
+  </header>
+  <div class="design-trial-options">
+    <slot />
+  </div>
+</article>
+
+<style>
+  .design-trial {
+    margin-top: calc(var(--unit) * 3);
+  }
+
+  .design-trial-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit) calc(var(--unit) * 2);
+    align-items: baseline;
+  }
+
+  .design-trial-head h3 {
+    margin: 0;
+    font-size: var(--text-body);
+  }
+
+  .design-trial-issue {
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    font-size: var(--text-meta);
+  }
+
+  /* 案は横に並べて比べる。幅が足りなければ縦に積む (スマホでも 1 案ずつ触れる)。 */
+  .design-trial-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+    gap: calc(var(--unit) * 2);
+    margin-top: var(--unit);
+  }
+</style>

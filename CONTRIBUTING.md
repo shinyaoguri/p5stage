@@ -11,6 +11,9 @@
 設計判断は `docs/decisions/` の ADR に記録してあるので、関係しそうなものに目を通していただけると
 話が早いです。関係しそうな ADR は `npm run adr:related -- <語>...` で語から探せます。
 ADR を足すときは「関係する ADR」の節が要ります (書き方は ADR 0000 の追記)。
+見た目 (色・部品・画面の組み方) の変更は、実装の前に見本帳 `/design` の「試行」の節で案を並べて
+比べます (進め方は [ADR 0113](docs/decisions/0113-design-trials-before-implementation.md) と
+`docs/development.md` の「見た目の判断の進め方」)。
 
 ## ライセンスと著作権
 

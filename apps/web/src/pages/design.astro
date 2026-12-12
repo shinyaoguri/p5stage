@@ -11,6 +11,9 @@
  *   (フッター — ADR 0070) にそのまま追随する
  * - 部品は本物のクラスで描く (見本のための写しの CSS を持たない)
  * - 画面の証跡 (`e2e/screenshots.spec.ts`) が明暗の 2 枚を撮る
+ * - 「試行」の節は、見た目の判断を実装の前に比べる場所 (#603 / ADR 0113)。案は
+ *   `components/design-trials/*.astro` に 1 面 1 ファイルで置き、ここで拾って並べる。
+ *   選んだらファイルごと消す (確定した部品とトークンだけが見本帳に残る)
  */
 import { DRAWER_CLOSE_ICON } from "../scripts/ui/drawer-head";
 import SiteLayout from "../layouts/SiteLayout.astro";
@@ -29,6 +32,20 @@ export const prerender = false;
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 
 const tokens = readDesignTokens(tokensCss);
+
+/**
+ * 試行の節に並べる面 (1 面 1 ファイル。ファイル名の順)。props を取らないコンポーネントとして描く。
+ * 型は `.astro` の default (Astro の内部型) を名指さず、描ける形だけを言う。
+ */
+type TrialComponent = (props: Record<string, never>) => unknown;
+const trials = Object.entries(
+  import.meta.glob<{ default: TrialComponent }>(
+    "../components/design-trials/*.astro",
+    { eager: true }
+  )
+)
+  .sort(([a], [b]) => a.localeCompare(b))
+  .map(([, module]) => module.default);
 const byGroup = (group: TokenGroup): DesignToken[] =>
   tokens.filter((token) => token.group === group);
 const value = (name: string): string | null =>
@@ -72,6 +89,7 @@ const SECTIONS = [
   { id: "lines", label: "線" },
   { id: "motion", label: "動き" },
   { id: "components", label: "部品" },
+  { id: "trials", label: "試行" },
 ] as const;
 ---
 
@@ -316,6 +334,20 @@ const SECTIONS = [
         ドロワーの幅 <code>--drawer-width</code> は {value("drawer-width")}。
       </p>
     </section>
+
+    <section class="design-section" id="trials" aria-labelledby="trials-h">
+      <h2 id="trials-h">試行</h2>
+      <p class="design-note">
+        見た目の判断を、実装の前に 2〜3 案並べて比べる場所 (ADR
+        0113)。案は本物のクラスとトークンで描いてあり、面ごとの Issue
+        のコメントで選びます。選んだ案は実装され、ここからは消えます。
+      </p>
+      {trials.length === 0 ? (
+        <p class="design-trials-empty">いま比べている案はありません。</p>
+      ) : (
+        trials.map((Trial) => <Trial />)
+      )}
+    </section>
   </main>
 </SiteLayout>
 
@@ -505,6 +537,14 @@ const SECTIONS = [
     width: min(var(--drawer-width), 100%);
     border-left: var(--stroke-rule) solid var(--rule);
     background: var(--surface);
+  }
+
+  .design-trials-empty {
+    margin-top: calc(var(--unit) * 2);
+    padding: calc(var(--unit) * 2);
+    border: var(--stroke-rule) dashed var(--rule);
+    color: var(--muted);
+    font-size: var(--text-meta);
   }
 
   @media (width < 40rem) {
