@@ -564,6 +564,21 @@ const SHOTS = [
     caption:
       "スタジオの設定 (作成者だけ — スタジオを削除する欄。見えなくなるものと、作品は作者のもとに残ることを書く #364)",
   },
+  {
+    file: "studio-report-dialog.png",
+    caption:
+      "スタジオのページ (メンバー — 「このスタジオを通報」から開くダイアログ。どの回のどこかは言葉に書いてもらう #529)",
+  },
+  {
+    file: "studio-report-admin.png",
+    caption:
+      "通報の管理画面 (種類「スタジオ」の行。「制限する」/「問題なしとして戻す」#529)",
+  },
+  {
+    file: "studio-restricted.png",
+    caption:
+      "スタジオのページ (メンバー — 運営により制限中の帯。説明文は描かず、理由・件数・通報者は出さない。外に開いたスタジオには「p5stage が主催するものではありません」#529)",
+  },
 ] as const;
 
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
@@ -1482,6 +1497,77 @@ test.describe("画面の証跡 @shots", () => {
     await section.screenshot({
       path: `${OUT}/studio-gist-clone-settings.png`,
     });
+  });
+
+  test("スタジオの通報と制限 @shots", async ({ page, browser }) => {
+    // メンバーが通報し、運営 (主催の e2e-user は管理者でもある) が制限する (#529)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const id = await createStudioAsHost(page, {
+      title: "夏のジェネラティブ・コンテスト",
+      description: "入賞者には賞品があります。応募は下のフォームから。",
+    });
+    await callApi(page, "PATCH", `/api/studios/${id}`, {
+      visibility: "unlisted",
+      joinPolicy: "open",
+    });
+    await page.goto(`/studios/${id}`);
+    const invite = await inviteUrl(page);
+
+    const context = await memberContext(browser);
+    try {
+      const member = await context.newPage();
+      await member.setViewportSize({ width: 1280, height: 800 });
+      await joinAsMember(member, id, invite);
+      await member.locator("#studio-report-button").click();
+      const dialog = member.locator("#report-dialog");
+      await dialog.getByLabel("フィッシング・詐欺").check();
+      await dialog
+        .locator("#report-note")
+        .fill("説明文から外部のフォームへ誘導して、個人情報を集めています");
+      await settle(member);
+      await dialog.screenshot({ path: `${OUT}/studio-report-dialog.png` });
+      await dialog.locator("#report-confirm").click();
+      await expect(dialog.locator("#report-done")).toBeVisible();
+
+      await page.goto("/admin/reports");
+      const item = page.locator(
+        `#open-heading ~ ul .report-item[data-studio-id='${id}']`
+      );
+      await expect(item).toBeVisible();
+      await settle(page);
+      await item.screenshot({ path: `${OUT}/studio-report-admin.png` });
+      await item.getByRole("button", { name: "制限する" }).click();
+      const hidden = page.locator(
+        `#hidden-heading ~ ul .report-item[data-studio-id='${id}']`
+      );
+      await expect(hidden).toBeVisible();
+
+      try {
+        await member.goto(`/studios/${id}`);
+        await expect(member.locator("#studio-restricted")).toBeVisible();
+        await settle(member);
+        const banner = await member.locator("#studio-restricted").boundingBox();
+        const header = await member.locator(".studio-header").boundingBox();
+        if (banner === null || header === null) {
+          throw new Error("帯と見出しが見つかりません");
+        }
+        await member.screenshot({
+          path: `${OUT}/studio-restricted.png`,
+          clip: {
+            x: Math.min(banner.x, header.x) - 12,
+            y: banner.y - 12,
+            width: Math.max(banner.width, header.width) + 24,
+            height: header.y + header.height - banner.y + 24,
+          },
+        });
+      } finally {
+        await page.goto("/admin/reports");
+        await hidden.getByRole("button", { name: "制限を解く" }).click();
+        await expect(hidden).toHaveCount(0);
+      }
+    } finally {
+      await context.close();
+    }
   });
 
   test("スタジオの中だけの名前 @shots", async ({ page, browser }) => {

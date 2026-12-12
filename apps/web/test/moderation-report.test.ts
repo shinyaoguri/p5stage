@@ -1,5 +1,5 @@
 /**
- * 通報の純ロジック (#451 / ADR 0085): 本文の読み取り・受けるかの判断・処分の値。
+ * 通報の純ロジック (#451 / #529 / ADR 0085): 本文の読み取り・受けるかの判断・処分の値。
  */
 
 import { describe, expect, it } from "vitest";
@@ -7,13 +7,19 @@ import { describe, expect, it } from "vitest";
 import {
   isModerationAction,
   isModerationHold,
+  isReportTarget,
+  moderationActionLabels,
   moderationHoldFor,
+  moderationHoldLabel,
   moderationHoldNote,
   parseReportInput,
   planReport,
+  planStudioReport,
   REPORT_NOTE_MAX_LENGTH,
   REPORT_REASONS,
   reportReasonLabel,
+  reportTargetLabel,
+  studioRestrictedNote,
 } from "../src/lib/moderation/report";
 
 describe("parseReportInput", () => {
@@ -107,5 +113,65 @@ describe("処分", () => {
       expect(note).not.toContain(reason.label);
     }
     expect(note).not.toMatch(/\d/);
+  });
+});
+
+describe("planStudioReport (#529)", () => {
+  it("ページを見られる主催でない人の通報は受ける", () => {
+    expect(planStudioReport({ viewable: true, host: false })).toEqual({
+      kind: "accept",
+    });
+  });
+
+  it("無い・削除した・見られないスタジオは同じ 404 (存在を確かめさせない)", () => {
+    for (const subject of [null, { viewable: false, host: false }]) {
+      expect(planStudioReport(subject)).toMatchObject({
+        kind: "reject",
+        status: 404,
+        code: "not_found",
+      });
+    }
+  });
+
+  it("主催 (共同主催を含む) は自分のスタジオを通報できない", () => {
+    expect(planStudioReport({ viewable: true, host: true })).toMatchObject({
+      kind: "reject",
+      status: 422,
+      code: "own_studio",
+    });
+  });
+});
+
+describe("スタジオの処分の表示 (#529)", () => {
+  it("所属者への帯に理由・数を出さない", () => {
+    const note = studioRestrictedNote();
+    expect(note).toContain("運営により制限中");
+    for (const reason of REPORT_REASONS) {
+      expect(note).not.toContain(reason.label);
+    }
+    expect(note).not.toMatch(/\d/);
+  });
+
+  it("管理画面の言葉は種類で変わり、作品の言葉は今のまま", () => {
+    expect(moderationHoldLabel("hidden")).toBe("一覧から外している");
+    expect(moderationHoldLabel(null)).toBe("外していない");
+    expect(moderationHoldLabel("hidden", "studio")).toBe("制限している");
+    expect(moderationHoldLabel(null, "studio")).toBe("制限していない");
+    expect(moderationHoldLabel("pending", "studio")).toBe(
+      "仮に外している (判断待ち)"
+    );
+    expect(moderationActionLabels("sketch").hide).toBe("一覧から外す");
+    expect(moderationActionLabels("studio")).toEqual({
+      hide: "制限する",
+      dismiss: "問題なしとして戻す",
+      restore: "制限を解く",
+    });
+    expect(reportTargetLabel("studio")).toBe("スタジオ");
+  });
+
+  it("種類として読める値は sketch と studio だけ", () => {
+    expect(isReportTarget("sketch")).toBe(true);
+    expect(isReportTarget("studio")).toBe(true);
+    expect(isReportTarget("comment")).toBe(false);
   });
 });

@@ -1,9 +1,21 @@
 /**
- * 作品の通報と運営の処分 (#451 / ADR 0085) の純ロジック。
+ * 作品とスタジオの通報と運営の処分 (#451 / #529 / ADR 0085) の純ロジック。
  *
- * D1 に触らない (`store.ts` が書く)。作品ページのダイアログ・通報の API・管理画面が
- * 同じ理由の並びと検証を使う。
+ * D1 に触らない (`store.ts` が書く)。作品ページ・スタジオのページのダイアログ・通報の
+ * API・管理画面が同じ理由の並びと検証を使う。
  */
+
+/** 通報の対象の種類 (`reports.target_type`)。 */
+export type ReportTarget = "sketch" | "studio";
+
+export function isReportTarget(value: unknown): value is ReportTarget {
+  return value === "sketch" || value === "studio";
+}
+
+/** 管理画面に出す種類の表示名。 */
+export function reportTargetLabel(target: ReportTarget): string {
+  return target === "sketch" ? "作品" : "スタジオ";
+}
 
 /** 通報の理由。利用規約の禁止事項 (第 6 条) に沿う。並びは画面に出す順。 */
 export const REPORT_REASONS = [
@@ -129,6 +141,53 @@ export function planReport(
   return { kind: "accept" };
 }
 
+/** 通報を受けるかの判断に要るスタジオの状態。削除したスタジオは `null` として渡す。 */
+export interface StudioReportSubject {
+  /** 通報する人がそのスタジオのページを見られるか (`canViewStudio`)。 */
+  readonly viewable: boolean;
+  /** 通報する人がそのスタジオの主催 (作成者・共同主催) か。 */
+  readonly host: boolean;
+}
+
+/**
+ * スタジオの通報を受けるか (#529)。対象はスタジオ全体 (説明文やコレクションの単位に
+ * 分けない — どこが問題かは添える言葉に書く)。
+ *
+ * - 削除したスタジオ・ページを見られないスタジオ (`members` の非所属者) は「無い」と同じ
+ *   404 にする。区別すると、members のスタジオの存在を ID から確かめられる
+ * - 主催 (共同主催を含む) は自分のスタジオを通報できない (作品で作者を弾くのと同じ)
+ * - 主催でない所属者と、ページを見られる人 (`unlisted`) は通報できる
+ */
+export function planStudioReport(
+  subject: StudioReportSubject | null
+): ReportPlan {
+  if (subject === null || !subject.viewable) {
+    return {
+      kind: "reject",
+      status: 404,
+      code: "not_found",
+      message: "スタジオが見つかりません",
+    };
+  }
+  if (subject.host) {
+    return {
+      kind: "reject",
+      status: 422,
+      code: "own_studio",
+      message: "自分が主催するスタジオは通報できません",
+    };
+  }
+  return { kind: "accept" };
+}
+
+/**
+ * スタジオの所属者と主催に見せる帯 (#529)。運営が制限した (`hidden`) 間だけ出す。
+ * 理由・通報の数・通報者は出さない (決定 5 と同じく通報者を守るため)。
+ */
+export function studioRestrictedNote(): string {
+  return "このスタジオは運営により制限中です。説明文を表示せず、新しい参加を受け付けていません。作品と所属はそのままです。心当たりが無いときは、利用規約の窓口からお知らせください";
+}
+
 /**
  * 作者に見せる知らせ (決定 5)。理由・通報の数・通報者は出さない。仮に外しているのか
  * 外すと決めたのかも分けない (分けると、通報がたまったことが作者に分かる)。
@@ -151,9 +210,44 @@ export function moderationHoldFor(
   return action === "hide" ? "hidden" : null;
 }
 
-/** 管理画面に出す処分の表示名。 */
-export function moderationHoldLabel(hold: ModerationHold | null): string {
+/**
+ * 管理画面に出す処分の表示名。スタジオの `hidden` は一覧から外すのに加えて説明文と
+ * 参加を止めるので「制限している」と呼ぶ (#529)。
+ */
+export function moderationHoldLabel(
+  hold: ModerationHold | null,
+  target: ReportTarget = "sketch"
+): string {
   if (hold === "pending") return "仮に外している (判断待ち)";
+  if (target === "studio") {
+    return hold === "hidden" ? "制限している" : "制限していない";
+  }
   if (hold === "hidden") return "一覧から外している";
   return "外していない";
+}
+
+/** 管理画面のボタンの文言。 */
+export interface ModerationActionLabels {
+  /** 未処理の通報に対して処分する。 */
+  readonly hide: string;
+  /** 未処理の通報に対して、問題なしとして片付ける。 */
+  readonly dismiss: string;
+  /** 処分しているものを後から戻す。 */
+  readonly restore: string;
+}
+
+export function moderationActionLabels(
+  target: ReportTarget
+): ModerationActionLabels {
+  return target === "studio"
+    ? {
+        hide: "制限する",
+        dismiss: "問題なしとして戻す",
+        restore: "制限を解く",
+      }
+    : {
+        hide: "一覧から外す",
+        dismiss: "問題なしとして戻す",
+        restore: "一覧に戻す",
+      };
 }

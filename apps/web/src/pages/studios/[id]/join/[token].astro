@@ -7,6 +7,10 @@
  * - 未ログイン → 同意ダイアログ (要件 3.6) を挟んでログインし、ここへ戻る (`next` — #210)
  * - ログイン済み → 「参加する」を押すとメンバーとして所属する
  * - 受付を閉じたスタジオ → 新しくは参加できないと伝える
+ * - 運営が制限したスタジオ (#529) → 新しい参加を受け付けていないと伝える (参加の API も断る)
+ *
+ * 招待 URL は外から踏まれる入口なので、見える範囲によらず「利用者が開いたもので p5stage が
+ * 主催するものではない」を示す (#529)。
  *
  * 鍵を知っている人はどのみち参加できるので、参加の前に出すのはタイトル・
  * 作った人だけ。主催が Gist をまとめて取得できるスタジオなら、そのことも参加の前に
@@ -15,6 +19,7 @@
 import { env } from "cloudflare:workers";
 
 import SiteLayout from "../../../../layouts/SiteLayout.astro";
+import { joinStopped } from "../../../../lib/studios/access";
 import { GIST_CLONE_JOIN_NOTICE } from "../../../../lib/studios/gist-clone";
 import { isStudioId, isInviteToken } from "../../../../lib/studios/id";
 import { MEMBER_NAME_MAX_LENGTH } from "../../../../lib/studios/input";
@@ -64,6 +69,7 @@ if (role !== null) {
 
 const studio = target.studio;
 const archived = studio.archivedAt !== null;
+const stopped = joinStopped(studio.moderationHold);
 // 主催に外された人は招待 URL から戻れない (#364 の決定 4)。参加の API も断る。
 const removed =
   session !== null && (await isRemovedFrom(env.DB, id, session.user.id));
@@ -76,11 +82,18 @@ const removed =
     <p class="join-meta">
       <span>主催: {target.ownerLogin}</span>
     </p>
+    <p class="join-note" id="join-not-official">
+      このスタジオは利用者が開いたもので、p5stage が主催するものではありません。
+    </p>
 
     {removed ? (
       <p class="join-note" id="join-removed">
         あなたはこのスタジオの主催に外されているため、招待 URL
         からは参加できません。戻るには主催に連絡してください。
+      </p>
+    ) : stopped ? (
+      <p class="join-note" id="join-stopped">
+        このスタジオは現在、新しい参加を受け付けていません。
       </p>
     ) : archived ? (
       <p class="join-note" id="join-archived">
@@ -129,7 +142,7 @@ const removed =
         </div>
       </Fragment>
     )}
-    {!removed && !archived && studio.gistClone && (
+    {!removed && !stopped && !archived && studio.gistClone && (
       <p class="join-note" id="join-gist-clone" data-gist-clone-notice>
         {GIST_CLONE_JOIN_NOTICE}
       </p>

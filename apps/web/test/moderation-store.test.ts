@@ -1,13 +1,14 @@
 /**
- * 通報と運営の処分の D1 (#451 / ADR 0085)。
+ * 通報と運営の処分の D1 (#451 / #529 / ADR 0085)。
  *
- * 約束は 4 つ。
+ * 約束は 5 つ。
  *
  * - **同じ人の通報は 1 件に数える。** 何度送っても仮の外しに届かない
  * - **別々の 3 人の未処理の通報で仮に外す。** 外すのは処分が無いときだけで、運営の決定を
  *   上書きしない
  * - **運営の判断はその作品の未処理の通報を片付ける。** 片付いた後の通報は数え直す
- * - **管理画面は未処理の通報を作品ごとに束ね、多い順に並べる**
+ * - **管理画面は未処理の通報を作品・スタジオごとに束ね、種類を付けて多い順に並べる**
+ * - **作品とスタジオの通報は数え合わない** (ID が同じ文字列でも種類で分かれる)
  *
  * SQL の中にある性質なので、Node 同梱の SQLite (`node:sqlite`) に実際のマイグレーションを
  * すべて当てて確かめる。
@@ -21,9 +22,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { REPORT_HOLD_THRESHOLD } from "../src/lib/moderation/report";
 import {
   decideSketchModeration,
-  listHiddenSketches,
-  listReportedSketches,
+  decideStudioModeration,
+  listHiddenTargets,
+  listReportedTargets,
   submitSketchReport,
+  submitStudioReport,
 } from "../src/lib/moderation/store";
 
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
@@ -75,24 +78,40 @@ const REPORTERS = [2, 3, 4, 5] as const;
 const LAST_REPORTER = REPORTERS[REPORT_HOLD_THRESHOLD - 1] ?? 0;
 const SKETCH = "Sketch0000000000";
 const OTHER_SKETCH = "Other00000000000";
+const STUDIO = "Studio0000000000";
 
 let sqlite: DatabaseSync;
 let db: D1Database;
 
-function hold(id: string): unknown {
+function hold(id: string, table = "sketches"): unknown {
   return sqlite
-    .prepare(`SELECT moderation_hold FROM sketches WHERE id = ?`)
+    .prepare(`SELECT moderation_hold FROM ${table} WHERE id = ?`)
     .get(id)?.moderation_hold;
 }
 
-function openReports(id: string): number {
+function studioHold(id = STUDIO): unknown {
+  return hold(id, "studios");
+}
+
+function openReports(id: string, target = "sketch"): number {
   return Number(
     sqlite
       .prepare(
         `SELECT COUNT(*) AS n FROM reports
-          WHERE target_id = ? AND resolved_at IS NULL`
+          WHERE target_type = ? AND target_id = ? AND resolved_at IS NULL`
       )
-      .get(id)?.n
+      .get(target, id)?.n
+  );
+}
+
+function reportStudio(reporter: number, id = STUDIO, now = 1) {
+  return submitStudioReport(
+    db,
+    id,
+    reporter,
+    { reason: "phishing", note: null },
+    REPORT_HOLD_THRESHOLD,
+    now
   );
 }
 
@@ -132,6 +151,20 @@ beforeEach(() => {
          VALUES (?, ?, ?, ?, 'public', 0, ?, 'rev1')`
       )
       .run(id, OWNER, `gist-${id}`, `title ${id}`, updated);
+  }
+  // スタジオは 2 つ。2 つ目は作品と同じ ID の文字列 (種類で分かれることを見る)。
+  for (const [id, token] of [
+    [STUDIO, "token-a"],
+    [SKETCH, "token-b"],
+  ] as const) {
+    sqlite
+      .prepare(
+        `INSERT INTO studios
+           (id, owner_id, title, description, invite_token, created_at, updated_at,
+            visibility)
+         VALUES (?, ?, ?, '', ?, 0, 0, 'unlisted')`
+      )
+      .run(id, OWNER, `studio ${id}`, token);
   }
 });
 
@@ -204,7 +237,7 @@ describe("decideSketchModeration", () => {
   });
 });
 
-describe("listReportedSketches", () => {
+describe("listReportedTargets", () => {
   it("未処理の通報を作品ごとに束ね、通報の多い順に並べる", async () => {
     await report(REPORTERS[0], OTHER_SKETCH, 10);
     await report(REPORTERS[1], SKETCH, 1);
@@ -217,12 +250,13 @@ describe("listReportedSketches", () => {
       5
     );
 
-    const listed = await listReportedSketches(db);
-    expect(listed.map((entry) => entry.sketchId)).toEqual([
+    const listed = await listReportedTargets(db);
+    expect(listed.map((entry) => entry.targetId)).toEqual([
       SKETCH,
       OTHER_SKETCH,
     ]);
     expect(listed[0]).toMatchObject({
+      targetType: "sketch",
       title: `title ${SKETCH}`,
       ownerLogin: "owner",
       visibility: "public",
@@ -244,21 +278,139 @@ describe("listReportedSketches", () => {
   it("片付いた通報は出さない", async () => {
     await report(REPORTERS[0]);
     await decideSketchModeration(db, SKETCH, null, 2);
-    expect(await listReportedSketches(db)).toEqual([]);
+    expect(await listReportedTargets(db)).toEqual([]);
   });
 });
 
-describe("listHiddenSketches", () => {
+describe("listHiddenTargets", () => {
   it("運営が外した作品だけを出す (仮の外しと削除した作品は出さない)", async () => {
     await decideSketchModeration(db, SKETCH, "hidden", 1);
     sqlite.exec(
       `UPDATE sketches SET moderation_hold = 'pending' WHERE id = '${OTHER_SKETCH}'`
     );
-    expect(await listHiddenSketches(db)).toEqual([
-      { sketchId: SKETCH, title: `title ${SKETCH}`, ownerLogin: "owner" },
+    expect(await listHiddenTargets(db)).toEqual([
+      {
+        targetType: "sketch",
+        targetId: SKETCH,
+        title: `title ${SKETCH}`,
+        ownerLogin: "owner",
+      },
     ]);
 
     sqlite.exec(`UPDATE sketches SET deleted_at = 1 WHERE id = '${SKETCH}'`);
-    expect(await listHiddenSketches(db)).toEqual([]);
+    expect(await listHiddenTargets(db)).toEqual([]);
+  });
+
+  it("制限したスタジオを作品の後に並べる (仮の外しと削除したスタジオは出さない)", async () => {
+    await decideSketchModeration(db, OTHER_SKETCH, "hidden", 1);
+    await decideStudioModeration(db, STUDIO, "hidden", 1);
+    sqlite.exec(
+      `UPDATE studios SET moderation_hold = 'pending' WHERE id = '${SKETCH}'`
+    );
+    expect(await listHiddenTargets(db)).toEqual([
+      {
+        targetType: "sketch",
+        targetId: OTHER_SKETCH,
+        title: `title ${OTHER_SKETCH}`,
+        ownerLogin: "owner",
+      },
+      {
+        targetType: "studio",
+        targetId: STUDIO,
+        title: `studio ${STUDIO}`,
+        ownerLogin: "owner",
+      },
+    ]);
+
+    sqlite.exec(`UPDATE studios SET deleted_at = 1 WHERE id = '${STUDIO}'`);
+    expect(
+      (await listHiddenTargets(db)).map((entry) => entry.targetType)
+    ).toEqual(["sketch"]);
+  });
+});
+
+describe("submitStudioReport (#529)", () => {
+  it("同じ人の通報は 1 件で、別々の人の未処理の通報が閾値に達したら仮に外す", async () => {
+    await reportStudio(REPORTERS[0]);
+    await reportStudio(REPORTERS[0], STUDIO, 2);
+    expect(openReports(STUDIO, "studio")).toBe(1);
+
+    for (const reporter of REPORTERS.slice(1, REPORT_HOLD_THRESHOLD - 1)) {
+      await reportStudio(reporter);
+    }
+    expect(studioHold()).toBeNull();
+    await reportStudio(LAST_REPORTER);
+    expect(studioHold()).toBe("pending");
+  });
+
+  it("運営の制限を仮の外しで上書きしない", async () => {
+    await decideStudioModeration(db, STUDIO, "hidden", 1);
+    for (const reporter of REPORTERS) await reportStudio(reporter);
+    expect(studioHold()).toBe("hidden");
+  });
+
+  it("作品とスタジオの通報は、ID が同じ文字列でも数え合わない", async () => {
+    // 作品 SKETCH に閾値の 1 つ手前まで、同じ ID のスタジオに 1 件。
+    for (const reporter of REPORTERS.slice(0, REPORT_HOLD_THRESHOLD - 1)) {
+      await report(reporter);
+    }
+    await reportStudio(LAST_REPORTER, SKETCH);
+    expect(hold(SKETCH)).toBeNull();
+    expect(studioHold(SKETCH)).toBeNull();
+    expect(openReports(SKETCH, "sketch")).toBe(REPORT_HOLD_THRESHOLD - 1);
+    expect(openReports(SKETCH, "studio")).toBe(1);
+  });
+});
+
+describe("decideStudioModeration (#529)", () => {
+  it("処分を書き、そのスタジオの未処理の通報だけを片付ける", async () => {
+    await reportStudio(REPORTERS[0]);
+    await reportStudio(REPORTERS[0], SKETCH);
+    await report(REPORTERS[0], SKETCH);
+
+    expect(await decideStudioModeration(db, STUDIO, "hidden", 9)).toBe(true);
+    expect(studioHold()).toBe("hidden");
+    expect(openReports(STUDIO, "studio")).toBe(0);
+    // 同じ ID の作品の通報と、ほかのスタジオの通報は残る。
+    expect(openReports(SKETCH, "studio")).toBe(1);
+    expect(openReports(SKETCH, "sketch")).toBe(1);
+    expect(hold(SKETCH)).toBeNull();
+
+    expect(await decideStudioModeration(db, STUDIO, null, 10)).toBe(true);
+    expect(studioHold()).toBeNull();
+  });
+
+  it("無いスタジオなら false", async () => {
+    expect(
+      await decideStudioModeration(db, "Missing000000000", "hidden", 1)
+    ).toBe(false);
+  });
+});
+
+describe("listReportedTargets (#529)", () => {
+  it("作品とスタジオを種類を付けて混ぜ、通報の多い順に並べる", async () => {
+    await report(REPORTERS[0], OTHER_SKETCH, 10);
+    await reportStudio(REPORTERS[0], STUDIO, 1);
+    await reportStudio(REPORTERS[1], STUDIO, 2);
+    // 作品と同じ ID のスタジオは別の行に束ねる。
+    await reportStudio(REPORTERS[2], SKETCH, 3);
+
+    const listed = await listReportedTargets(db);
+    expect(listed.map((entry) => [entry.targetType, entry.targetId])).toEqual([
+      ["studio", STUDIO],
+      ["sketch", OTHER_SKETCH],
+      ["studio", SKETCH],
+    ]);
+    expect(listed[0]).toMatchObject({
+      title: `studio ${STUDIO}`,
+      ownerLogin: "owner",
+      visibility: "unlisted",
+      deleted: false,
+      hold: null,
+    });
+    expect(listed[0]?.reports.map((entry) => entry.reporterLogin)).toEqual([
+      "r3",
+      "r2",
+    ]);
   });
 });

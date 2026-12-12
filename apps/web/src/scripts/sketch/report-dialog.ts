@@ -1,9 +1,10 @@
 /**
- * 作品の通報 (#451 / ADR 0085 の決定 1)。
+ * 作品とスタジオの通報 (#451 / #529 / ADR 0085 の決定 1)。
  *
- * 帯の「情報」の終わりにある「この作品を通報」から開く。ログインしていて
- * 作者でない人にだけ出す (`SketchActions`)。理由を 6 つから選び、言葉は任意で添える。
- * 送ったら礼を出して閉じられるようにし、外れたかどうかは知らせない。
+ * 作品は帯の「情報」の終わりにある「この作品を通報」から開く。ログインしていて
+ * 作者でない人にだけ出す (`SketchActions`)。スタジオはページの終わりの「このスタジオを
+ * 通報」から開く (ログインしていて主催でない人にだけ)。理由を 6 つから選び、言葉は任意で
+ * 添える。送ったら礼を出して閉じられるようにし、外れたかどうかは知らせない。
  */
 
 import "../../styles/dialog.css";
@@ -23,17 +24,23 @@ export type ReportSender = (
 
 /** `/api/sketches/:id/report` に送る。 */
 export function reportSender(sketchId: string): ReportSender {
+  return sendTo(`/api/sketches/${encodeURIComponent(sketchId)}/report`);
+}
+
+/** `/api/studios/:id/report` に送る (#529)。 */
+export function studioReportSender(studioId: string): ReportSender {
+  return sendTo(`/api/studios/${encodeURIComponent(studioId)}/report`);
+}
+
+function sendTo(path: string): ReportSender {
   return async (reason, note) => {
     let response: Response;
     try {
-      response = await fetch(
-        `/api/sketches/${encodeURIComponent(sketchId)}/report`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ reason, note }),
-        }
-      );
+      response = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason, note }),
+      });
     } catch {
       return "通報を送れませんでした。通信を確かめて、もう一度お試しください";
     }
@@ -48,6 +55,24 @@ export function reportSender(sketchId: string): ReportSender {
   };
 }
 
+/** ダイアログの見出しと前置き。何を通報するかで言葉を変える。 */
+export interface ReportWording {
+  readonly heading: string;
+  readonly lead: string;
+}
+
+/** 作品の通報の言葉 (既定)。 */
+export const SKETCH_REPORT_WORDING: ReportWording = {
+  heading: "この作品を通報する",
+  lead: "利用規約に反すると思う作品を運営に知らせます。作者には、誰が通報したかは伝わりません。",
+};
+
+/** スタジオの通報の言葉 (#529)。対象はスタジオ全体で、どこが問題かは言葉に書いてもらう。 */
+export const STUDIO_REPORT_WORDING: ReportWording = {
+  heading: "このスタジオを通報する",
+  lead: "利用規約に反すると思うスタジオ (説明文・コレクション・募集の仕方など) を運営に知らせます。どの回のどこが問題かは、下の言葉に書いてください。主催には、誰が通報したかは伝わりません。",
+};
+
 export class ReportDialog {
   readonly #dialog: HTMLDialogElement;
   readonly #form = document.createElement("div");
@@ -57,10 +82,15 @@ export class ReportDialog {
   readonly #send = document.createElement("button");
   readonly #cancel = document.createElement("button");
   readonly #sender: ReportSender;
+  readonly #wording: ReportWording;
   #busy = false;
 
-  constructor(send: ReportSender) {
+  constructor(
+    send: ReportSender,
+    wording: ReportWording = SKETCH_REPORT_WORDING
+  ) {
     this.#sender = send;
+    this.#wording = wording;
     this.#dialog = this.#build();
     document.body.appendChild(this.#dialog);
   }
@@ -127,12 +157,11 @@ export class ReportDialog {
     dialog.id = "report-dialog";
 
     const heading = document.createElement("h2");
-    heading.textContent = "この作品を通報する";
+    heading.textContent = this.#wording.heading;
 
     const lead = document.createElement("p");
     lead.className = "app-note";
-    lead.textContent =
-      "利用規約に反すると思う作品を運営に知らせます。作者には、誰が通報したかは伝わりません。";
+    lead.textContent = this.#wording.lead;
 
     const reasons = document.createElement("fieldset");
     reasons.className = "app-field report-reasons";

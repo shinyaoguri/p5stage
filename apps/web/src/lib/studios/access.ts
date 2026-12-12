@@ -11,6 +11,7 @@
  * 作品は見せない (ADR 0043 の決定 6 — 作者の知らないうちに外へ出さない)。
  */
 
+import type { ModerationHold } from "../moderation/report";
 import type { Visibility } from "../sketches/sketch";
 import type {
   EntryKind,
@@ -134,13 +135,14 @@ export interface OpenJoinTarget {
   readonly visibility: StudioVisibility;
   readonly joinPolicy: JoinPolicy;
   readonly archivedAt: number | null;
+  readonly moderationHold: ModerationHold | null;
 }
 
 /**
  * 招待 URL なしで、ページの「参加する」から参加できるか (ADR 0043 の決定 7)。
  *
- * 未所属で、スタジオが unlisted かつ open で、受付中のとき。ログインしているかは
- * 呼び出し側が見る (未ログインならログインを挟む)。
+ * 未所属で、スタジオが unlisted かつ open で、受付中で、運営が参加を止めていない
+ * (`joinStopped`) とき。ログインしているかは呼び出し側が見る (未ログインならログインを挟む)。
  */
 export function canJoinOpen(
   role: StudioRole | null,
@@ -150,8 +152,31 @@ export function canJoinOpen(
     role === null &&
     studio.visibility === "unlisted" &&
     studio.joinPolicy === "open" &&
-    studio.archivedAt === null
+    studio.archivedAt === null &&
+    !joinStopped(studio.moderationHold)
   );
+}
+
+/**
+ * 運営の処分で新しい参加 (招待 URL と「参加する」の両方) を止めているか (#529)。止めるのは
+ * 運営が制限した (`hidden`) ときだけ。通報がたまって仮に外している (`pending`) 間は一覧から
+ * 外すだけで、参加は止めない — 授業のスタジオで少数の所属者が通報を重ねても、授業を
+ * 止めないため。今いる所属者はそのまま。
+ *
+ * ストアの `joinByInviteToken` / `joinOpenStudio` は同じ規則を INSERT の条件に持つ。
+ */
+export function joinStopped(hold: ModerationHold | null): boolean {
+  return hold === "hidden";
+}
+
+/**
+ * スタジオとコレクションの説明文 (Markdown・画像・動画・外部の埋め込み — ADR 0056) を
+ * ページに描くか (#529)。運営が制限した (`hidden`) スタジオでは**誰に対しても**描かない
+ * (主催も)。説明文で外へ誘導する悪用を止めるため。主催は編集の欄で原文を見られる。
+ * `pending` では伏せない (`joinStopped` と同じ理由)。
+ */
+export function studioDescriptionsShown(hold: ModerationHold | null): boolean {
+  return hold !== "hidden";
 }
 
 /**
