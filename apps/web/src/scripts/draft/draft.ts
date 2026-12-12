@@ -7,7 +7,8 @@
  * **正本ではない** (正本は Gist)。だから復元できない値に出会っても投げず、扱える形へ
  * 倒すか捨てる。
  *
- * 作品ごとに 1 つずつ持つ (`draftKey`)。まだ保存していない新規の作品は 1 枚だけ。
+ * 作品ごとに 1 つずつ持つ (`draftKey`)。まだ保存していない新規の作品も、新規ごとに
+ * 手元だけの ID を振って 1 つずつ持つ (ADR 0113 決定 1)。
  *
  * 検証を設定 (settings.ts) と同じく「壊れているところだけ倒す」方針に揃えてある。
  * ただしファイルの中身だけは倒しようがないので、構造が壊れていれば
@@ -98,28 +99,52 @@ export function parseDraft(value: unknown): SketchDraft | null {
   return { files, activeFile, savedAt, sketchId, title, baseRevision };
 }
 
-/** まだ保存していない新規の作品の下書きのキー。1 枚だけ持つ。 */
-export const NEW_DRAFT_KEY = "new";
+/**
+ * 下書きの置き場。保存済みの作品は作品 ID で、保存前の新規は新規ごとに振った手元だけの
+ * ID で分ける (ADR 0113 決定 1)。
+ */
+export type DraftSlot =
+  { readonly sketchId: string } | { readonly newId: string };
+
+/** 置き場の作品 ID。保存前の新規なら null (下書きの中身の `sketchId` と揃う)。 */
+export function slotSketchId(slot: DraftSlot): string | null {
+  return "sketchId" in slot ? slot.sketchId : null;
+}
+
+/**
+ * ADR 0113 より前の、保存前の新規の 1 枚のキー。読み込み時に新規ごとのキーへ移す
+ * (`draft-store.ts`)。
+ */
+export const LEGACY_NEW_DRAFT_KEY = "new";
+
+/** 保存前の新規の下書きのキーの接頭辞。 */
+const NEW_DRAFT_PREFIX = "new:";
 
 /** 作品の下書きのキーの接頭辞。 */
 const SKETCH_DRAFT_PREFIX = "sketch:";
 
-/**
- * 下書きの置き場のキー。作品ごとに 1 つ、まだ保存していない新規の作品は 1 つ。
- *
- * 新規を 1 枚に絞るのは、「新しいスケッチ」に既に破棄の確認があるため。
- * 複数を持つと、どれを開くかを選ばせる導線が要る (canvastage のタブごとの下書きと
- * 生存確認は持ち込まない — #168)。
- */
-export function draftKey(sketchId: string | null): string {
-  return sketchId === null
-    ? NEW_DRAFT_KEY
-    : `${SKETCH_DRAFT_PREFIX}${sketchId}`;
+/** 保存前の新規に振る手元だけの ID。URL (`?draft=`) にも載る。 */
+export function createNewDraftId(): string {
+  return crypto.randomUUID();
 }
 
-/** 下書きの置き場のキーか (Phase 2 までの `current` は含めない — 移す側が扱う)。 */
+/** 下書きの置き場のキー。 */
+export function draftKey(slot: DraftSlot): string {
+  return "sketchId" in slot
+    ? `${SKETCH_DRAFT_PREFIX}${slot.sketchId}`
+    : `${NEW_DRAFT_PREFIX}${slot.newId}`;
+}
+
+/** 保存前の新規の下書きのキーなら、その ID。違えば null。 */
+export function newDraftIdFromKey(key: string): string | null {
+  if (!key.startsWith(NEW_DRAFT_PREFIX)) return null;
+  const id = key.slice(NEW_DRAFT_PREFIX.length);
+  return id === "" ? null : id;
+}
+
+/** 下書きの置き場のキーか (古い形の `current` / `new` は含めない — 移す側が扱う)。 */
 export function isDraftKey(key: string): boolean {
-  return key === NEW_DRAFT_KEY || key.startsWith(SKETCH_DRAFT_PREFIX);
+  return newDraftIdFromKey(key) !== null || key.startsWith(SKETCH_DRAFT_PREFIX);
 }
 
 /** 下書きを持ち続ける期間。凍結した作品の変更は下書きにしか残らないので長めに取る。 */
@@ -138,8 +163,9 @@ export interface DraftEntry {
  * 掃除で消すキーを決める。
  *
  * 消すのは (1) 読めないもの、(2) `maxAgeMs` より古いもの、(3) 残りのうち新しい方から
- * 数えて `maxCount` 件を超えた分。今開いている作品の下書き (`keep`) は数には入れるが
- * 消さない — 開いている間に消えると、そこでの変更の置き場が無くなる。
+ * 数えて `maxCount` 件を超えた分。どこかのタブが開いている下書き (`keep`) は数には
+ * 入れるが消さない — 開いている間に消えると、そこでの変更の置き場が無くなる。自分の
+ * タブの分だけでなく、他のタブが握っている分も渡す (ADR 0113 決定 2)。
  */
 export function planDraftCleanup(
   entries: readonly DraftEntry[],
@@ -147,17 +173,17 @@ export function planDraftCleanup(
   options: {
     readonly maxAgeMs?: number;
     readonly maxCount?: number;
-    readonly keep?: string | null;
+    readonly keep?: ReadonlySet<string>;
   } = {}
 ): string[] {
   const maxAgeMs = options.maxAgeMs ?? DRAFT_MAX_AGE_MS;
   const maxCount = options.maxCount ?? DRAFT_MAX_COUNT;
-  const keep = options.keep ?? null;
+  const keep = options.keep ?? new Set<string>();
 
   const doomed = new Set<string>();
   const alive: { key: string; savedAt: number }[] = [];
   for (const entry of entries) {
-    if (entry.key === keep) {
+    if (keep.has(entry.key)) {
       alive.push({ key: entry.key, savedAt: entry.savedAt ?? now });
       continue;
     }
@@ -171,7 +197,7 @@ export function planDraftCleanup(
   // 新しい順に並べ、上限を超えた分を消す。同じ時刻ならキーで決める (順序を安定させる)。
   alive.sort((a, b) => b.savedAt - a.savedAt || a.key.localeCompare(b.key));
   for (const entry of alive.slice(maxCount)) {
-    if (entry.key !== keep) doomed.add(entry.key);
+    if (!keep.has(entry.key)) doomed.add(entry.key);
   }
   return [...doomed];
 }

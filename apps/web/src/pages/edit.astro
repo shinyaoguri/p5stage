@@ -182,10 +182,21 @@ const presencePingMs = presenceTiming(
     watchSystemColorScheme,
   } from "../scripts/ui/color-scheme";
   import {
+    createNewDraftId,
+    draftKey,
+    type DraftSlot,
+    type SketchDraft,
+  } from "../scripts/draft/draft";
+  import { DraftLock, heldDraftKeys } from "../scripts/draft/draft-lock";
+  import {
     cleanupDrafts,
+    copyDraft,
     DraftSaver,
+    findLatestNewDraft,
     loadDraft,
   } from "../scripts/draft/draft-store";
+  import { LeaveGuard } from "../scripts/draft/leave-guard";
+  import { openNewDraft } from "../scripts/draft/open-draft";
   import { StaleDraftBanner } from "../scripts/draft/stale-draft-banner";
   import { CodeEditor } from "../scripts/editor/code-editor";
   import { ConsolePanel } from "../scripts/editor/console-panel";
@@ -220,16 +231,15 @@ const presencePingMs = presenceTiming(
   import { sealEditSession } from "../scripts/sketch/seal-edit";
   import {
     chooseStartingPoint,
-    clearNewSketchParam,
-    clearSketchIdInUrl,
+    draftRequestFromUrl,
     isDefaultSketch,
     keepsUnreadSketchId,
     loadSketch,
     NEW_SKETCH_PATH,
+    showDraftIdInUrl,
     showSketchIdInUrl,
     SketchLoadError,
     sketchIdFromUrl,
-    startsFresh,
   } from "../scripts/sketch/open-sketch";
   import { ProjectBar } from "../scripts/editor/project-bar";
   import { continuationTitle } from "../scripts/sketch/continue-title";
@@ -371,14 +381,13 @@ const presencePingMs = presenceTiming(
     // 読む。後から当てると、初回の描画だけ既定の見た目・既定のテンプレートが
     // 見えてから切り替わる。互いに待つ理由が無いので同時に読む。
     const requestedId = sketchIdFromUrl(window.location.search);
-    // 下書きを捨てて移ってきた (ADR 0115 決定 4)。印はすぐ外す — 読み直しでは書きかけを戻す。
-    const fresh = startsFresh(window.location.search);
-    if (fresh) clearNewSketchParam();
     let loadFailure: SketchLoadError | null = null;
     const [initialSettings, requestedDraft, opened] = await Promise.all([
       loadSettings(),
       // 下書きは作品ごとに持つ (#168)。開く作品の分だけ読む。
-      fresh ? Promise.resolve(null) : loadDraft(requestedId),
+      requestedId === null
+        ? Promise.resolve(null)
+        : loadDraft({ sketchId: requestedId }),
       requestedId === null
         ? Promise.resolve(null)
         : loadSketch(requestedId).catch((error: unknown) => {
@@ -403,9 +412,42 @@ const presencePingMs = presenceTiming(
       failure !== null && !keepsUnreadSketchId(failure.reason)
         ? null
         : requestedId;
-    // 新しいスケッチとして始めるなら、下書きも新規の 1 枚のもの。
-    const draft =
-      sketchId === requestedId ? requestedDraft : await loadDraft(null);
+    /*
+     * 開いている下書きの置き場をこのタブが握る (ADR 0113 決定 2)。保存前の新規は排他、
+     * 保存済みの作品は共有 (2 つ目のタブでも断らない)。掃除は握られた置き場を消さない。
+     */
+    const draftLock = new DraftLock();
+    /**
+     * 保存前の新規の置き場の ID (ADR 0113 決定 1)。保存済みの作品を開いている間は使わないが、
+     * 「新しい作品として続ける」で新規へ戻るときに振り直す。
+     */
+    let newDraftId = createNewDraftId();
+    let draft: SketchDraft | null;
+    if (sketchId !== null) {
+      draft = requestedDraft;
+      await draftLock.hold(draftKey({ sketchId }), "shared");
+    } else {
+      // 作品を指していない URL は、それが求める置き場で開く。作品を開けずに新規として
+      // 始めるときは、閉じたタブの書きかけを戻す (何も付けない `/edit` と同じ — 決定 5)。
+      const openedNew = await openNewDraft(
+        requestedId === null
+          ? draftRequestFromUrl(window.location.search)
+          : { kind: "latest" },
+        {
+          hold: (key) => draftLock.hold(key, "exclusive"),
+          held: () => heldDraftKeys(),
+          load: (slot) => loadDraft(slot),
+          findLatest: (held) => findLatestNewDraft(held),
+          copy: (from, to) => copyDraft(from, to),
+          createId: createNewDraftId,
+        }
+      );
+      newDraftId = openedNew.newId;
+      draft = openedNew.draft;
+      // 読み直すとこのタブの中身が戻るよう、置き場を URL に載せる。作品を開けなかった
+      // ときは作品の URL を残す (ログインした後に開き直せる)。
+      if (requestedId === null) showDraftIdInUrl(newDraftId);
+    }
     let settings = initialSettings;
     applyCssVariables(settings);
 
@@ -426,8 +468,13 @@ const presencePingMs = presenceTiming(
       remoteRevision: opened?.revision ?? null,
     });
     // 期限 (30 日) と件数 (20 件) を超えた下書きを消す (#168)。待たない — 開くのに
-    // 要るのは今の作品の下書きだけで、それは消さない。
-    void cleanupDrafts({ keep: sketchId });
+    // 要るのは今の置き場の下書きだけで、それは消さない。他のタブが開いている置き場も
+    // 消さない (ADR 0113 決定 2)。
+    const openedKey = draftLock.key;
+    void heldDraftKeys().then((held) => {
+      if (openedKey !== null) held.add(openedKey);
+      return cleanupDrafts({ keep: held });
+    });
 
     /**
      * 下書きが**どの版の上に書かれているか** (#168)。下書きに一緒に書き、次に開いた
@@ -673,12 +720,31 @@ const presencePingMs = presenceTiming(
     // 下書きは内容の変更 (onChange) だけでなく、ファイルの増減・改名・
     // 開いているファイルの移動 (onFilesChanged) でも書く。名前も一緒に持たせる —
     // 保存前の作品の名前はここにしか置き場が無い (#41 の 3)。
-    const saveDraft = () =>
+    /** 今の下書きの置き場。保存済みなら作品、保存前なら新規の ID (ADR 0113 決定 1)。 */
+    const currentSlot = (): DraftSlot => {
+      const current = saver.state.sketchId;
+      return current === null ? { newId: newDraftId } : { sketchId: current };
+    };
+
+    /*
+     * 保存前の新規でテンプレートから変えている間だけ、閉じる・読み直すときにブラウザの
+     * 確認を出す (ADR 0113 決定 4)。下書きを書くたびに見直す — 中身・保存の状態が
+     * 変わるのはどれも下書きを書く経路を通る。
+     */
+    const leaveGuard = new LeaveGuard();
+    const syncLeaveGuard = () =>
+      leaveGuard.set(
+        saver.state.sketchId === null && !isDefaultSketch(editor.getFiles())
+      );
+
+    const saveDraft = () => {
       draftSaver.save(editor.getFiles(), editor.activeFile, {
-        sketchId: saver.state.sketchId,
+        slot: currentSlot(),
         title: projectBar.name,
         baseRevision: draftBase,
       });
+      syncLeaveGuard();
+    };
 
     /**
      * その作品の下書きを消し、消えた後で時刻の表示も消す (#41 の 6)。
@@ -686,8 +752,8 @@ const presencePingMs = presenceTiming(
      * 表示を先に消すと、鎖の手前で飛んでいた書き込みの着地 (`onSaved`) が時刻を
      * 出し直してしまう。
      */
-    const discardDraft = (id: string | null) =>
-      draftSaver.discard(id).then(() => savePanel.setDraftSavedAt(null));
+    const discardDraft = (slot: DraftSlot) =>
+      draftSaver.discard(slot).then(() => savePanel.setDraftSavedAt(null));
 
     // 開いただけでは下書きを書かない (「復元しました」が出る条件になってしまう)。
     // 自動生成した名前が残るのは、リネームか編集で下書きを書いた後 — どちらも
@@ -918,7 +984,9 @@ const presencePingMs = presenceTiming(
           }
           // 下書きは**保存できていない変更**だけを表す (#168)。保存が通ったら消す。
           // リクエスト中に書き替えた分があれば、それはまだ送れていないので残す。
-          if (!saver.hasUnsentChanges) void discardDraft(state.sketchId);
+          if (!saver.hasUnsentChanges) {
+            void discardDraft({ sketchId: state.sketchId });
+          }
           titleSaver.markSent(state.sketchId, projectBar.name);
           // 保存できた版のサムネイルを撮ってアップロードする (Phase 4-4)。実行 →
           // 間引き保存 → 着地の順だが、実行の表示の差し替え (p5 やアセットの読み込みを
@@ -984,10 +1052,12 @@ const presencePingMs = presenceTiming(
           updatedAt: Date.now(),
           parent: null,
         });
-        // 新規の 1 枚は、この作品の下書きへ移る (#168)。リクエスト中に書き替えた分が
-        // あっても、移した先に残る (送れたら上の `saved` で消える)。
-        void draftSaver.discard(null);
+        // 新規の置き場は、この作品の置き場へ移る (#168 / ADR 0113 決定 1)。リクエスト中に
+        // 書き替えた分があっても、移した先に残る (送れたら上の `saved` で消える)。握る
+        // 置き場も作品のものへ替える。
+        void draftSaver.discard({ newId: newDraftId });
         saveDraft();
+        void draftLock.hold(draftKey({ sketchId: id }), "shared");
         /*
          * 尋ねずに作った以上、**何として作られたか**は必ず言う (#87 の段階 5)。
          *
@@ -1046,7 +1116,9 @@ const presencePingMs = presenceTiming(
       onDiscard: () => {
         staleDraftBanner.hide();
         // 開いてから書いた分があれば、置き場はもうその編集の下書き。消さない。
-        if (!saver.hasUnsentChanges) void discardDraft(sketchId);
+        if (!saver.hasUnsentChanges && sketchId !== null) {
+          void discardDraft({ sketchId });
+        }
         showToast("下書きを捨てました", "info");
       },
     });
@@ -1175,7 +1247,7 @@ const presencePingMs = presenceTiming(
               ? error.message
               : "削除できませんでした";
           }
-          await draftSaver.discard(current);
+          await draftSaver.discard({ sketchId: current });
           window.location.href = next;
           return null;
         },
@@ -1222,7 +1294,10 @@ const presencePingMs = presenceTiming(
       // 新しい作品にはまだ版が無い。下書きの版も凍結した作品のものを引きずらない。
       draftBase = null;
       hideFrozen();
-      clearSketchIdInUrl();
+      // 下書きは新しい ID の置き場へ移る (ADR 0113 決定 1)。凍結した作品の下書きは残す。
+      newDraftId = createNewDraftId();
+      await draftLock.hold(draftKey({ newId: newDraftId }), "exclusive");
+      showDraftIdInUrl(newDraftId);
       // 説明とタグは前の作品のもの。新しい作品には引き継がない (「新しいスケッチ」と同じ)。
       infoPanel.setInfo(EMPTY_SKETCH_INFO);
       infoPanel.setSource(NO_SOURCE);
@@ -1410,10 +1485,28 @@ const presencePingMs = presenceTiming(
       if (opened?.frozen === true) freezeEditor();
     } else {
       savePanel.render(saver.state);
+      // 書きかけの新規を戻した。閉じる・読み直すときの確認はここから効く。
+      syncLeaveGuard();
     }
     // 開いた作品の状態 (凍結を含む) が揃った。ここで初めてライブになる作品を決める。
     presenceReady = true;
     syncPresence();
+
+    /*
+     * bfcache の留守の間に、別のタブがこの新規の置き場を開いた (何も付けない `/edit` が
+     * 取り残しとして戻した)。1 つの置き場を書くのは 1 つのタブだけなので、手元の中身を
+     * 新しい置き場へ移して書き続ける (ADR 0113 決定 2)。作品の置き場は共有なので取られない。
+     */
+    draftLock.followPageLifecycle(window, () => {
+      if (saver.state.sketchId !== null) return;
+      newDraftId = createNewDraftId();
+      void draftLock
+        .hold(draftKey({ newId: newDraftId }), "exclusive")
+        .then(() => {
+          showDraftIdInUrl(newDraftId);
+          saveDraft();
+        });
+    });
 
     const settingsSaver = new SettingsSaver({
       // 書くのはここから変えた項目だけ。別のタブで変えた項目を戻さない (#738)。
@@ -1498,6 +1591,8 @@ const presencePingMs = presenceTiming(
         );
         // 書き込みが失敗しても離れる (閉じ込めない)。
         await Promise.race([written, deadline]).catch(() => undefined);
+        // 確かめ終えた移動。ブラウザの確認は重ねない (ADR 0113 決定 4)。
+        leaveGuard.allowLeave();
         window.location.assign(link.href);
       })();
     };
@@ -1524,11 +1619,15 @@ const presencePingMs = presenceTiming(
       }
       // 予約中の書き込みごと消す (`discard` は同じ置き場の予約を捨てる)。書き終えるのを
       // 期限付きで待ってから移る — 着地前に移ると、次の `/edit` で戻ってくる。
-      const written = Promise.all([settingsSaver.flush(), discardDraft(null)]);
+      const written = Promise.all([
+        settingsSaver.flush(),
+        discardDraft({ newId: newDraftId }),
+      ]);
       const deadline = new Promise((resolve) =>
         setTimeout(resolve, LEAVE_FLUSH_TIMEOUT_MS)
       );
       await Promise.race([written, deadline]).catch(() => undefined);
+      leaveGuard.allowLeave();
       window.location.assign(NEW_SKETCH_PATH);
     }
 

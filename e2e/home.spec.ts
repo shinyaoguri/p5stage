@@ -83,7 +83,7 @@ test.describe("トップページ (紹介)", () => {
       .getByRole("link", { name: "スケッチを書き始める" })
       .click();
 
-    await expect(page).toHaveURL("/edit");
+    await expect(page).toHaveURL((url) => url.pathname === "/edit");
     await expect(page.locator("#editor")).toBeVisible();
   });
 

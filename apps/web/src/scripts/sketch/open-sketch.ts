@@ -10,6 +10,7 @@ import { DEFAULT_SKETCH_FILES, type SketchFiles } from "@p5stage/shared";
 
 import { SKETCH_PARAM } from "../../lib/sketches/content";
 import type { SketchDraft } from "../draft/draft";
+import type { DraftRequest } from "../draft/open-draft";
 import type { SavedGist } from "./sketch-saver";
 import {
   isAiInvolvement,
@@ -45,18 +46,35 @@ export function sketchIdFromUrl(search: string): string | null {
 export function showSketchIdInUrl(id: string): void {
   const url = new URL(window.location.href);
   url.searchParams.set(SKETCH_PARAM, id);
+  // 保存前の新規の印は外す。作品の置き場へ移ったので、もう指す先が無い (ADR 0113 決定 1)。
+  url.searchParams.delete(DRAFT_PARAM);
+  url.searchParams.delete(NEW_PARAM);
   window.history.replaceState(null, "", url.href);
 }
 
-/** URL から作品 ID を外す (新規に始めるとき)。 */
-export function clearSketchIdInUrl(): void {
+/**
+ * URL を保存前の新規の置き場 (`?draft=<ID>`) にする (ADR 0113 決定 1)。読み直すと、
+ * そのタブの中身が戻る。
+ *
+ * 作品 ID と新規の印は外す。新規の印を残すと、書き始めた後の読み直しでも下書きを
+ * 戻さずにテンプレートから始まる。履歴は積まない。
+ */
+export function showDraftIdInUrl(newId: string): void {
   const url = new URL(window.location.href);
+  url.searchParams.set(DRAFT_PARAM, newId);
   url.searchParams.delete(SKETCH_PARAM);
+  url.searchParams.delete(NEW_PARAM);
   window.history.replaceState(null, "", url.href);
 }
 
 /** 保存前の下書きを戻さず、テンプレートから書き始める URL の印 (ADR 0115 決定 4)。 */
 const NEW_PARAM = "new";
+
+/** 保存前の新規の置き場の ID を載せる URL の欄 (ADR 0113 決定 1)。 */
+const DRAFT_PARAM = "draft";
+
+/** 置き場の ID として受け付ける形 (`crypto.randomUUID()` が振る形を含む)。 */
+const DRAFT_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
 /**
  * 下書きを戻さずにテンプレートから書き始める入口。
@@ -66,22 +84,21 @@ const NEW_PARAM = "new";
  */
 export const NEW_SKETCH_PATH = `/edit?${NEW_PARAM}`;
 
-/** URL が新規の入口か。作品を指していれば、作品を開く方を採る。 */
-export function startsFresh(search: string): boolean {
-  const params = new URLSearchParams(search);
-  return params.has(NEW_PARAM) && !params.has(SKETCH_PARAM);
-}
-
 /**
- * URL から新規の印を外す。
+ * URL が保存前の新規について何を求めているか (ADR 0113)。作品を指していれば (`?sketch=`)
+ * そちらを開くので、ここは作品を開けなかったときと作品を指していないときに使う。
  *
- * 残すと、書き始めた後の読み直しでも下書きを戻さずにテンプレートから始まり、書いた分が
- * 見えなくなる (次の打鍵で上書きもする)。履歴は積まない。
+ * 新規の印 (`?new`) は置き場の ID より強い。下書きを捨てて移ってきた印だから。
+ * 形の崩れた ID は付いていないものとして扱う (置き場のキーに素性の知れない値を混ぜない)。
  */
-export function clearNewSketchParam(): void {
-  const url = new URL(window.location.href);
-  url.searchParams.delete(NEW_PARAM);
-  window.history.replaceState(null, "", url.href);
+export function draftRequestFromUrl(search: string): DraftRequest {
+  const params = new URLSearchParams(search);
+  if (params.has(NEW_PARAM)) return { kind: "fresh" };
+  const newId = params.get(DRAFT_PARAM);
+  if (newId !== null && DRAFT_ID_PATTERN.test(newId)) {
+    return { kind: "draft", newId };
+  }
+  return { kind: "latest" };
 }
 
 /**

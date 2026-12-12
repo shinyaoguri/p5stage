@@ -93,7 +93,11 @@ test.describe("利用規約への同意", () => {
     await loginAsFreshViewer(page);
 
     // コールバックは同意の画面へ送り、ログインを始めたエディタを戻り先に持たせる。
-    await expect(acceptPage(page)).toHaveAttribute("data-next", "/edit");
+    // 保存前の新規は置き場の ID を URL に載せているので、戻り先もそのタブの置き場 (ADR 0113)。
+    await expect(acceptPage(page)).toHaveAttribute(
+      "data-next",
+      /^\/edit(\?draft=[\w-]+)?$/
+    );
     await expect(acceptPage(page)).toHaveAttribute(
       "data-terms-version",
       E2E_TERMS_VERSION

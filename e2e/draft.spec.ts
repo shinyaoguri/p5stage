@@ -13,6 +13,7 @@ import {
   addFile,
   answerConfirm,
   confirmDialog,
+  currentDraftId,
   draftIndicator,
   expectGeneration,
   fileTab,
@@ -148,13 +149,14 @@ test.describe("下書き", () => {
     await answerConfirm(page, "やめる");
     await expect(page.locator("#editor")).toContainText("e2e-draft");
 
+    const discarded = await currentDraftId(page);
     panel = await openInfoPanel(page);
     await panel.locator("#sketch-info-discard").click();
     await answerConfirm(page, "破棄して始める");
 
-    // 同じタブで移り、テンプレートから始まる。移り先の印は残さない (読み直しで
-    // 書きかけを戻さなくなる)。
-    await expect(page).toHaveURL(/\/edit$/);
+    // 同じタブで移り、テンプレートから始まる。移り先の印は残さず、新しい置き場の
+    // ID に替わる (読み直しで書きかけを戻さなくなる — ADR 0113 決定 1)。
+    await expectMovedToNewDraft(page, discarded);
     await expectGeneration(page, 1);
     await expect(page.locator("#editor")).toContainText("function setup()");
     await expect(page.locator("#editor")).not.toContainText("e2e-draft");
@@ -162,7 +164,9 @@ test.describe("下書き", () => {
     await expect(draftIndicator(page)).toBeHidden();
 
     // 消した先から書き戻されないこと (予約中の保存ごと捨てている)。
-    await expect.poll(() => readStoredDraft(page)).toBeNull();
+    await expect
+      .poll(() => readStoredDraft(page, { newId: discarded }))
+      .toBeNull();
     await page.reload();
     await expect(toasts(page)).toHaveCount(0);
     await expect(page.locator("#editor")).not.toContainText("e2e-draft");
@@ -175,23 +179,27 @@ test.describe("下書き", () => {
     await page.reload();
 
     await expect(page.locator("#editor")).toContainText("e2e-restored");
+    const discarded = await currentDraftId(page);
     await page.locator("#draft-restored-discard").click();
     await answerConfirm(page, "破棄して始める");
 
-    await expect(page).toHaveURL(/\/edit$/);
+    await expectMovedToNewDraft(page, discarded);
     await expectGeneration(page, 1);
     await expect(page.locator("#editor")).not.toContainText("e2e-restored");
-    await expect.poll(() => readStoredDraft(page)).toBeNull();
+    await expect
+      .poll(() => readStoredDraft(page, { newId: discarded }))
+      .toBeNull();
   });
 
   test("テンプレートのままなら確かめずに移る", async ({ page }) => {
     await openEditor(page);
+    const discarded = await currentDraftId(page);
 
     const panel = await openInfoPanel(page);
     await panel.locator("#sketch-info-discard").click();
 
     await expect(confirmDialog(page)).toBeHidden();
-    await expect(page).toHaveURL(/\/edit$/);
+    await expectMovedToNewDraft(page, discarded);
     await expectGeneration(page, 1);
   });
 
@@ -207,6 +215,25 @@ test.describe("下書き", () => {
   });
 });
 
+/**
+ * 下書きを捨てて、新しい置き場で開き直したのを待つ (ADR 0113 決定 1)。移動が着地する前は
+ * 元の `?draft=` のままなので、ID が替わるまで待つ。
+ */
+async function expectMovedToNewDraft(
+  page: Page,
+  discarded: string
+): Promise<void> {
+  await expect(page).toHaveURL((url) => {
+    const id = url.searchParams.get("draft");
+    return (
+      url.pathname === "/edit" &&
+      !url.searchParams.has("new") &&
+      id !== null &&
+      id !== discarded
+    );
+  });
+}
+
 /** 1 行で書けるスケッチ (`typeIntoEditor` は改行を挟むブロックを崩す)。 */
 function sketchCode(marker: string): string {
   return `function setup(){ createCanvas(120,120); background(20); noLoop(); } // ${marker}`;
@@ -216,10 +243,10 @@ function sketchCode(marker: string): string {
 async function waitForDraft(
   page: Page,
   marker: string,
-  sketchId?: string | null
+  slot?: string | { readonly newId: string }
 ): Promise<void> {
   await expect
-    .poll(async () => JSON.stringify(await readStoredDraft(page, sketchId)))
+    .poll(async () => JSON.stringify(await readStoredDraft(page, slot)))
     .toContain(marker);
 }
 
@@ -259,9 +286,12 @@ test.describe("作品ごとの下書き (#168)", () => {
   test("保存が通ると、その作品の下書きは消える", async ({ page }) => {
     await openEditor(page);
     await login(page);
+    const newId = await currentDraftId(page);
     const id = await saveNewSketch(page, "E2E 下書きを消す", "unlisted");
-    // 初めての保存で、新規の 1 枚はこの作品へ移って消えている。
-    await expect.poll(() => readStoredDraft(page, null)).toBeNull();
+    // 初めての保存で、新規の置き場はこの作品へ移って消え、URL も作品を指す
+    // (ADR 0113 決定 1)。
+    await expect(page).toHaveURL(new RegExp(`/edit\\?sketch=${id}$`));
+    await expect.poll(() => readStoredDraft(page, { newId })).toBeNull();
 
     await typeIntoEditor(page, sketchCode("SENT_LATER"));
     await waitForDraft(page, "SENT_LATER", id);
@@ -364,5 +394,108 @@ test.describe("作品ごとの下書き (#168)", () => {
     await expect(page.locator("#stale-draft-banner")).toBeHidden();
     await expect(page.locator("#editor")).toContainText("OTHER_DEVICE");
     await expect(page.locator("#editor")).not.toContainText("DISCARDED_DRAFT");
+  });
+});
+
+/**
+ * 保存前の新規をタブごとに分ける (ADR 0113)。同じブラウザの複数のタブは IndexedDB と
+ * Web Locks を共有するので、同じコンテキストの別のページで再現する。
+ */
+test.describe("保存前の新規の下書きはタブごと (ADR 0113)", () => {
+  test("2 つのタブで書いても、それぞれ読み直すと自分の中身が戻る", async ({
+    context,
+  }) => {
+    const first = await context.newPage();
+    await openEditor(first);
+    await typeIntoEditor(first, sketchCode("TAB_ONE"));
+    await waitForDraft(first, "TAB_ONE");
+
+    // 1 つ目のタブが開いている書きかけは、2 つ目の何も付けない `/edit` には戻らない。
+    const second = await context.newPage();
+    await openEditor(second);
+    await expect(second.locator("#editor")).not.toContainText("TAB_ONE");
+    expect(await currentDraftId(second)).not.toBe(await currentDraftId(first));
+    await typeIntoEditor(second, sketchCode("TAB_TWO"));
+    await waitForDraft(second, "TAB_TWO");
+
+    await first.reload();
+    await expect(first.locator("#editor")).toContainText("TAB_ONE");
+    await expect(first.locator("#editor")).not.toContainText("TAB_TWO");
+    await second.reload();
+    await expect(second.locator("#editor")).toContainText("TAB_TWO");
+    await expect(second.locator("#editor")).not.toContainText("TAB_ONE");
+  });
+
+  test("何も付けない `/edit` は、閉じたタブの書きかけを戻す", async ({
+    context,
+  }) => {
+    const closed = await context.newPage();
+    await openEditor(closed);
+    await typeIntoEditor(closed, sketchCode("CLOSED_TAB"));
+    await waitForDraft(closed, "CLOSED_TAB");
+    const closedId = await currentDraftId(closed);
+    await closed.close();
+
+    const page = await context.newPage();
+    await openEditor(page);
+    await expect(toasts(page, "info")).toContainText("下書きを復元しました");
+    await expect(page.locator("#editor")).toContainText("CLOSED_TAB");
+    // 同じ置き場を引き継ぐ (取り残しを増やさない)。
+    expect(await currentDraftId(page)).toBe(closedId);
+  });
+
+  test("開いているタブの置き場の URL を別のタブで開くと、中身を写した別の置き場で開く", async ({
+    context,
+  }) => {
+    const original = await context.newPage();
+    await openEditor(original);
+    await typeIntoEditor(original, sketchCode("DUPLICATED"));
+    await waitForDraft(original, "DUPLICATED");
+    const originalId = await currentDraftId(original);
+
+    // タブの複製と同じ (同じ `?draft=` を開く)。
+    const copy = await context.newPage();
+    await copy.goto(original.url());
+    await expectGeneration(copy, 1);
+    await expect(copy.locator("#editor")).toContainText("DUPLICATED");
+    const copyId = await currentDraftId(copy);
+    expect(copyId).not.toBe(originalId);
+
+    // 写した先で書いても、元のタブの置き場は上書きしない。
+    await typeIntoEditor(copy, sketchCode("ONLY_IN_COPY"));
+    await waitForDraft(copy, "ONLY_IN_COPY");
+    expect(
+      JSON.stringify(await readStoredDraft(copy, { newId: originalId }))
+    ).not.toContain("ONLY_IN_COPY");
+  });
+
+  test("テンプレートから変えている間だけ、閉じるときにブラウザの確認が出る", async ({
+    context,
+  }) => {
+    const untouched = await context.newPage();
+    await openEditor(untouched);
+    let asked = false;
+    untouched.on("dialog", (dialog) => {
+      asked = true;
+      void dialog.accept();
+    });
+    await untouched.close({ runBeforeUnload: true });
+    await expect.poll(() => untouched.isClosed()).toBe(true);
+    expect(asked).toBe(false);
+
+    const edited = await context.newPage();
+    await openEditor(edited);
+    await typeIntoEditor(edited, sketchCode("ASK_BEFORE_CLOSE"));
+    await waitForDraft(edited, "ASK_BEFORE_CLOSE");
+    const dialog = new Promise<string>((resolve) => {
+      edited.once("dialog", (opened) => {
+        resolve(opened.type());
+        // 留まる。下書きは消えずに残る。
+        void opened.dismiss();
+      });
+    });
+    await edited.close({ runBeforeUnload: true });
+    expect(await dialog).toBe("beforeunload");
+    await expect(edited.locator("#editor")).toContainText("ASK_BEFORE_CLOSE");
   });
 });

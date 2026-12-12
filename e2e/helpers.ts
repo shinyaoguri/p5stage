@@ -775,20 +775,34 @@ function readStored(
 }
 
 /**
+ * 今のタブが開いている保存前の新規の置き場の ID (URL の `?draft=` — ADR 0113 決定 1)。
+ *
+ * エディタは開いた後に URL を書き換えるので、載るまで待つ。
+ */
+export async function currentDraftId(page: Page): Promise<string> {
+  await expect(page).toHaveURL(/[?&]draft=[\w-]+/);
+  return new URL(page.url()).searchParams.get("draft") ?? "";
+}
+
+/**
  * 保存済みの下書き。
  *
- * 下書きは作品ごとに持つ (#168)。**今エディタが開いている作品** (URL の
- * `?sketch=`) の分を読む。無ければまだ保存していない新規の 1 枚。キーの形の正本は
+ * 下書きは作品ごと (#168)、保存前の新規は新規ごと (ADR 0113 決定 1) に持つ。既定では
+ * **今エディタが開いている置き場** (URL の `?sketch=` か `?draft=`) の分を読む。
+ * 文字列を渡せばその作品の、`{ newId }` を渡せばその新規の分を読む。キーの形の正本は
  * `scripts/draft/draft.ts` の `draftKey`。
  */
 export function readStoredDraft(
   page: Page,
-  sketchId: string | null = new URL(page.url()).searchParams.get("sketch")
+  slot?: string | { readonly newId: string } | null
 ): Promise<unknown> {
+  const params = new URL(page.url()).searchParams;
+  const target = slot ??
+    params.get("sketch") ?? { newId: params.get("draft") ?? "" };
   return readStored(
     page,
     "drafts",
-    sketchId === null || sketchId === "" ? "new" : `sketch:${sketchId}`
+    typeof target === "string" ? `sketch:${target}` : `new:${target.newId}`
   );
 }
 
@@ -819,8 +833,8 @@ export function readStoredSettings(page: Page): Promise<unknown> {
 /**
  * 下書きを全部消す。**保存済みの作品から離れて新しい作品を始めた状態**を作る。
  *
- * 下書きは作品ごとに持つ (#168) ので、`/edit` を開き直せば新規の 1 枚しか
- * 読まれない。それでも消しておくのは、作品を切り替えたときに画面から何が
+ * 下書きは作品ごと (#168)・新規ごと (ADR 0113) に持つので、`/edit` を開き直せば
+ * 作品の下書きは読まれない。それでも消しておくのは、作品を切り替えたときに画面から何が
  * 見えなくなるかを確かめたい場面 (3-5a の参照台帳) で、手元に何も残っていない
  * ことを前提にできるようにするため。
  */
