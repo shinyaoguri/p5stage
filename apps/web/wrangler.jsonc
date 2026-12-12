@@ -18,6 +18,12 @@
       "pattern": "assets.p5stage.org",
       "custom_domain": true,
     },
+    // cast の顔 (#673 / ADR 0081 決定 1)。同じ Worker の 3 つ目の顔で、このホストでは
+    // src/pages/cast/ のページだけを出す (src/middleware.ts)。
+    {
+      "pattern": "cast.p5stage.org",
+      "custom_domain": true,
+    },
   ],
   // PR ごとの確認用 URL (<alias>-p5stage-web.<subdomain>.workers.dev) を発行する。
   // routes を宣言すると workers_dev は false と推論され、既定ではプレビュー URL も
@@ -128,6 +134,17 @@
     // アセットを配るオリジン (ADR 0014)。上の routes に足したホストと同じ値。
     // 本体・実行環境と別オリジンであることは resolveOrigins が実行時に確かめる。
     "PUBLIC_ASSETS_ORIGIN": "https://assets.p5stage.org",
+    // cast の顔のオリジン (#673 / ADR 0081 決定 1・2)。上の routes に足したホストと同じ値。
+    // 本体はこのオリジンにだけ API の CORS と出どころの検査の例外を開き、ログインの戻り先にも
+    // 許す。空なら cast の顔を出さない。preview の wrangler.jsonc にも同じ値を置く。
+    "PUBLIC_CAST_ORIGIN": "https://cast.p5stage.org",
+    // cast の使い捨ての実行オリジンのテンプレート (#673 / ADR 0081 決定 5)。作品を読み込む
+    // たびに `{key}` に 128 bit の乱数を入れる。受けるのは preview Worker のワイルドカードの
+    // ルートで、preview の wrangler.jsonc にも同じ値を置く。
+    "PUBLIC_CAST_RUN_ORIGIN_TEMPLATE": "https://c-{key}.p5stage.org",
+    // 本体のオリジン。本体のホストでは要求の URL から引くので使わず、cast の顔が本体の API と
+    // ログインの宛先を知るためだけに使う (#673)。
+    "PUBLIC_WEB_ORIGIN": "https://p5stage.org",
     // 孤児 blob を回収するまでの猶予 (時間 — Phase 3-5b)。マークが付いてからこの長さを
     // 過ぎたものだけ消す。手放した実体をもう一度持ち込む経路は開いているので、週を
     // またいで気付ける長さにしてある。E2E は `--var` で 0 にして回収を確かめる。

@@ -131,10 +131,23 @@ export async function sketchOriginKey(sketchId: string): Promise<string> {
   const digest = new Uint8Array(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sketchId))
   );
+  return encodeKey(digest.subarray(0, 16));
+}
+
+/**
+ * cast の使い捨ての実行オリジンの鍵を作る (#673 / ADR 0081 決定 5)。128 bit の乱数を
+ * 作品の鍵と同じ字母・同じ長さ (26 文字) にしたもの。作品を読み込むたびに作り直す。
+ */
+export function castRunKey(): string {
+  return encodeKey(crypto.getRandomValues(new Uint8Array(16)));
+}
+
+/** 16 バイトを小文字の base32 の 26 文字にする (パディングは付けない)。 */
+function encodeKey(bytes: Uint8Array): string {
   let key = "";
   let buffer = 0;
   let bits = 0;
-  for (const byte of digest.subarray(0, 16)) {
+  for (const byte of bytes) {
     buffer = (buffer << 8) | byte;
     bits += 8;
     while (bits >= 5) {
@@ -165,22 +178,93 @@ export function resolveSketchOriginTemplate(
   template: string | null | undefined,
   origins: Origins
 ): SketchOriginTemplate | null {
+  return resolveKeyedTemplate(template, "作品の実行オリジン", [
+    origins.web,
+    origins.preview,
+    origins.assets,
+  ]);
+}
+
+/**
+ * cast の画面のオリジン (#673 / ADR 0081 決定 1) を検証して返す。本体・実行環境・
+ * アセットのどれとも別のオリジンであることを確かめる。cast の画面は本体の API を
+ * credentials 付きで呼べる (CSRF の許可を受ける) ので、実行環境と重なってはならない。
+ *
+ * @throws {OriginConfigError} 値が不正なとき、またはほかのオリジンと重なるとき
+ */
+export function resolveCastOrigin(value: string, origins: Origins): string {
+  const cast = normalizeOrigin(value, "cast");
+  for (const other of [origins.web, origins.preview, origins.assets]) {
+    if (other !== null && other === cast) {
+      throw new OriginConfigError(
+        `cast は本体・実行環境・アセットと別オリジンである必要があります (${cast})`
+      );
+    }
+  }
+  return cast;
+}
+
+/**
+ * cast の使い捨ての実行オリジンのテンプレートを検証して返す (#673 / ADR 0081 決定 5)。
+ * 例: `https://c-{key}.p5stage.org`。空なら null (cast で作品を動かせない)。
+ *
+ * 作品の実行オリジンと同じ形 (鍵を先頭のラベルに置く) で、作品の実行オリジンの
+ * テンプレートと**同じホスト名を受けない**ことも確かめる。重なると、作品が閲覧者の端末に
+ * 置いたデータを cast の上演が読めてしまう。
+ *
+ * @throws {OriginConfigError} 値が不正なとき
+ */
+export function resolveCastRunOriginTemplate(
+  template: string | null | undefined,
+  origins: Origins & { readonly cast: string },
+  sketchTemplate: SketchOriginTemplate | null
+): SketchOriginTemplate | null {
+  const resolved = resolveKeyedTemplate(template, "cast の実行オリジン", [
+    origins.web,
+    origins.preview,
+    origins.assets,
+    origins.cast,
+  ]);
+  if (resolved === null || sketchTemplate === null) return resolved;
+
+  const sample = "a".repeat(SKETCH_KEY_LENGTH);
+  if (
+    resolved.template === sketchTemplate.template ||
+    isSketchOrigin(sketchTemplate, expand(resolved.template, sample)) ||
+    isSketchOrigin(resolved, expand(sketchTemplate.template, sample))
+  ) {
+    throw new OriginConfigError(
+      `cast の実行オリジンは作品の実行オリジンと重ならない形にします: ${resolved.template}`
+    );
+  }
+  return resolved;
+}
+
+/**
+ * 鍵を先頭のラベルに 1 つ置くテンプレートを検証する。空なら null。`others` のどれとも
+ * 同じオリジンにならないことも確かめる。
+ */
+function resolveKeyedTemplate(
+  template: string | null | undefined,
+  label: string,
+  others: readonly (string | null)[]
+): SketchOriginTemplate | null {
   const value = template?.trim() ?? "";
   if (value === "") return null;
 
   const parts = value.split(SKETCH_KEY_PLACEHOLDER);
   if (parts.length !== 2) {
     throw new OriginConfigError(
-      `作品の実行オリジンのテンプレートには ${SKETCH_KEY_PLACEHOLDER} を 1 つだけ置きます: ${value}`
+      `${label}のテンプレートには ${SKETCH_KEY_PLACEHOLDER} を 1 つだけ置きます: ${value}`
     );
   }
 
   const sample = "a".repeat(SKETCH_KEY_LENGTH);
-  const expanded = normalizeOrigin(expand(value, sample), "作品の実行");
+  const expanded = normalizeOrigin(expand(value, sample), label);
   // パスやクエリが付いていた・ホスト名以外の場所に鍵があったなら、正規化で値が変わる。
   if (expanded !== expand(value, sample).replace(/\/$/, "")) {
     throw new OriginConfigError(
-      `作品の実行オリジンのテンプレートはオリジンの形で書きます: ${value}`
+      `${label}のテンプレートはオリジンの形で書きます: ${value}`
     );
   }
 
@@ -193,14 +277,14 @@ export function resolveSketchOriginTemplate(
   }
   if (first.length > 63) {
     throw new OriginConfigError(
-      `作品の実行オリジンのホスト名のラベルが長すぎます: ${value}`
+      `${label}のホスト名のラベルが長すぎます: ${value}`
     );
   }
 
-  for (const other of [origins.web, origins.preview, origins.assets]) {
+  for (const other of others) {
     if (other !== null && other === expanded) {
       throw new OriginConfigError(
-        `作品の実行オリジンは本体・アセット・共有の実行オリジンと別である必要があります (${other})`
+        `${label}は本体・アセット・共有の実行オリジンと別である必要があります (${other})`
       );
     }
   }
@@ -211,6 +295,14 @@ export function resolveSketchOriginTemplate(
     template: expanded.replace(sample, SKETCH_KEY_PLACEHOLDER),
     source: `${url.protocol}//*.${rest.join(".")}${port}`,
   };
+}
+
+/**
+ * cast の使い捨ての実行オリジンを 1 つ振る (#673)。読み込みのたびに呼び、毎回違う
+ * オリジンにする (ADR 0081 決定 5)。
+ */
+export function castRunOrigin(template: SketchOriginTemplate): string {
+  return expand(template.template, castRunKey());
 }
 
 /** 作品の実行オリジン (#628)。 */
@@ -238,6 +330,17 @@ export function isSketchOrigin(
     key.length === SKETCH_KEY_LENGTH &&
     [...key].every((char) => BASE32.includes(char))
   );
+}
+
+/**
+ * オリジンが cast の使い捨ての実行オリジンの形か (#673)。判定は {@link isSketchOrigin} と
+ * 同じ (テンプレートの `{key}` の場所に同じ字母の 26 文字)。
+ */
+export function isCastRunOrigin(
+  template: SketchOriginTemplate,
+  origin: string
+): boolean {
+  return isSketchOrigin(template, origin);
 }
 
 /**

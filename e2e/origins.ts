@@ -67,6 +67,18 @@ export const ASSETS_ORIGIN = `http://127.0.0.1:${WEB_PORT}`;
 export const SKETCH_ORIGIN_TEMPLATE = `http://s-{key}.localhost:${PREVIEW_PORT}`;
 
 /**
+ * cast の顔 (#673 / ADR 0081 決定 1)。アセットと同じく、本体と同じサーバに別のホスト名で
+ * 当てる (`*.localhost` はブラウザが loopback に解決する)。
+ */
+export const CAST_ORIGIN = `http://cast.localhost:${WEB_PORT}`;
+
+/**
+ * cast の使い捨ての実行オリジンのテンプレート (#673 / ADR 0081 決定 5)。作品の実行
+ * オリジンと同じく preview の Worker が答える。
+ */
+export const CAST_RUN_ORIGIN_TEMPLATE = `http://c-{key}.localhost:${PREVIEW_PORT}`;
+
+/**
  * GitHub の代わりに答えるオリジン。
  *
  * 本体はループバック宛てしか受け付けないので (`lib/github/origins.ts`)、

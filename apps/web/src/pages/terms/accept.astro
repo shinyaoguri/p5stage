@@ -20,6 +20,7 @@
 import { env } from "cloudflare:workers";
 
 import SiteLayout from "../../layouts/SiteLayout.astro";
+import { trustedOrigins } from "../../lib/cast/cast-origin";
 import { TERMS_ACCEPT_PATH } from "../../lib/legal/after-login";
 import { readPrivacyVersion, readTermsVersion } from "../../lib/legal/config";
 import { hasAcceptedTerms } from "../../lib/legal/store";
@@ -50,7 +51,10 @@ const redirect = (location: string): Response =>
 const session = await currentSession(Astro.request, Date.now());
 if (session === null) return redirect("/terms");
 
-const sanitized = sanitizeReturnTo(Astro.url.searchParams.get(NEXT_PARAM));
+const sanitized = sanitizeReturnTo(
+  Astro.url.searchParams.get(NEXT_PARAM),
+  trustedOrigins(Astro.url)
+);
 // この画面そのものへ戻すと、同意の後にもう一度ここへ来るループになる。
 const next =
   sanitized === null ||

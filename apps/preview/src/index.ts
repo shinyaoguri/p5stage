@@ -7,7 +7,7 @@ import {
 
 import { withSecurityHeaders } from "./headers";
 import { injectWebOrigin, isHtmlResponse } from "./inject-origin";
-import { servesOrigin } from "./served-origin";
+import { embedderFor } from "./served-origin";
 
 export default {
   async fetch(request, env): Promise<Response> {
@@ -25,14 +25,16 @@ export default {
       return withSecurityHeaders(robotsResponse(closedRobotsTxt()), web);
     }
 
-    // ワイルドカードのルートが拾った、実行オリジンでないホスト名は断る (#662)。
-    if (
-      !servesOrigin(origin, {
-        web,
-        preview: env.PUBLIC_PREVIEW_ORIGIN,
-        sketchTemplate: env.PUBLIC_SKETCH_ORIGIN_TEMPLATE,
-      })
-    ) {
+    // ワイルドカードのルートが拾った、実行オリジンでないホスト名は断る (#662)。受けるなら、
+    // その文書を埋め込める親 (本体か、cast の使い捨ての実行オリジンなら cast の画面 — #673)。
+    const parent = embedderFor(origin, {
+      web,
+      preview: env.PUBLIC_PREVIEW_ORIGIN,
+      sketchTemplate: env.PUBLIC_SKETCH_ORIGIN_TEMPLATE,
+      cast: env.PUBLIC_CAST_ORIGIN,
+      castRunTemplate: env.PUBLIC_CAST_RUN_ORIGIN_TEMPLATE,
+    });
+    if (parent === null) {
       return withSecurityHeaders(
         new Response("Not Found", { status: 404 }),
         web
@@ -40,11 +42,11 @@ export default {
     }
 
     const asset = await env.ASSETS.fetch(request);
-    const response = withSecurityHeaders(asset, web);
+    const response = withSecurityHeaders(asset, parent);
     if (!isHtmlResponse(response)) return response;
 
-    // ランナーが postMessage の相手を判別できるよう、本体オリジンを埋め込む。
-    const html = injectWebOrigin(await response.text(), web);
+    // ランナーが postMessage の相手を判別できるよう、埋め込む親のオリジンを埋め込む。
+    const html = injectWebOrigin(await response.text(), parent);
     const headers = new Headers(response.headers);
     // 本文を差し替えたので、元の長さは意味を失う。
     headers.delete("Content-Length");

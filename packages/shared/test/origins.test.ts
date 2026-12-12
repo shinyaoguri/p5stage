@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   OriginConfigError,
   SKETCH_KEY_LENGTH,
+  castRunKey,
+  castRunOrigin,
+  isCastRunOrigin,
   isSketchOrigin,
+  resolveCastOrigin,
+  resolveCastRunOriginTemplate,
   resolveOrigins,
   resolveSketchOriginTemplate,
   sketchOrigin,
@@ -322,5 +327,93 @@ describe("作品の実行オリジンの判定 (#662)", () => {
     expect(underSketchOriginParent(local, "http://www.localhost:8787")).toBe(
       false
     );
+  });
+});
+
+describe("cast のオリジン (#673)", () => {
+  const origins = resolveOrigins({
+    web: "https://p5stage.example",
+    preview: "https://preview.p5stage.example",
+    assets: "https://assets.p5stage.example",
+  });
+  const sketch = resolveSketchOriginTemplate(
+    "https://s-{key}.p5stage.example",
+    origins
+  );
+  const cast = resolveCastOrigin("https://cast.p5stage.example/", origins);
+  const withCast = { ...origins, cast };
+
+  it("cast のオリジンを正規化して返す", () => {
+    expect(cast).toBe("https://cast.p5stage.example");
+  });
+
+  it.each([
+    ["本体", "https://p5stage.example"],
+    ["共有の実行オリジン", "https://preview.p5stage.example"],
+    ["アセット", "https://assets.p5stage.example"],
+  ])("cast が%sと同じなら投げる", (_, value) => {
+    expect(() => resolveCastOrigin(value, origins)).toThrow(OriginConfigError);
+  });
+
+  it("使い捨ての実行オリジンのテンプレートを返す", () => {
+    expect(
+      resolveCastRunOriginTemplate(
+        "https://c-{key}.p5stage.example",
+        withCast,
+        sketch
+      )
+    ).toEqual({
+      template: "https://c-{key}.p5stage.example",
+      source: "https://*.p5stage.example",
+    });
+    expect(resolveCastRunOriginTemplate("", withCast, sketch)).toBeNull();
+  });
+
+  it("作品の実行オリジンのテンプレートと重なる形は投げる", () => {
+    for (const template of [
+      "https://s-{key}.p5stage.example",
+      // 同じ形を別に書いたもの (末尾のスラッシュ)
+      "https://s-{key}.p5stage.example/",
+    ]) {
+      expect(
+        () => resolveCastRunOriginTemplate(template, withCast, sketch),
+        template
+      ).toThrow(OriginConfigError);
+    }
+  });
+
+  it("cast のオリジンそのものになる形は投げる", () => {
+    expect(() =>
+      resolveCastRunOriginTemplate(
+        "https://{key}.p5stage.example",
+        {
+          ...withCast,
+          cast: `https://${"a".repeat(SKETCH_KEY_LENGTH)}.p5stage.example`,
+        },
+        sketch
+      )
+    ).toThrow(OriginConfigError);
+  });
+
+  it("鍵は読み込みのたびに違い、作品の鍵と同じ形 (26 文字の小文字の base32)", () => {
+    const keys = new Set(Array.from({ length: 50 }, () => castRunKey()));
+    expect(keys.size).toBe(50);
+    for (const key of keys) {
+      expect(key).toMatch(new RegExp(`^[a-z2-7]{${SKETCH_KEY_LENGTH}}$`));
+    }
+  });
+
+  it("振ったオリジンは cast の実行オリジンの形で、作品の実行オリジンの形ではない", () => {
+    const template = resolveCastRunOriginTemplate(
+      "https://c-{key}.p5stage.example",
+      withCast,
+      sketch
+    );
+    if (template === null || sketch === null) throw new Error("null");
+    const a = castRunOrigin(template);
+    const b = castRunOrigin(template);
+    expect(a).not.toBe(b);
+    expect(isCastRunOrigin(template, a)).toBe(true);
+    expect(isSketchOrigin(sketch, a)).toBe(false);
   });
 });

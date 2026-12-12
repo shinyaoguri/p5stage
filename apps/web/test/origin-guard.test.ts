@@ -106,3 +106,59 @@ describe("forbiddenResponse", () => {
     expect(response?.headers.get("Cache-Control")).toBe("no-store");
   });
 });
+
+describe("verifyRequestOrigin で名指しで信頼したオリジン (cast — #673)", () => {
+  const CAST_ORIGIN = "https://cast.p5stage.org";
+  const trusted = [CAST_ORIGIN];
+
+  it("cast の画面からの same-site の要求は通す", () => {
+    const verdict = verifyRequestOrigin(
+      request({ Origin: CAST_ORIGIN, "Sec-Fetch-Site": "same-site" }),
+      WEB_ORIGIN,
+      trusted
+    );
+    expect(verdict.ok).toBe(true);
+  });
+
+  it("信頼していても cross-site で来たら拒む (名乗りと食い違う)", () => {
+    const verdict = verifyRequestOrigin(
+      request({ Origin: CAST_ORIGIN, "Sec-Fetch-Site": "cross-site" }),
+      WEB_ORIGIN,
+      trusted
+    );
+    expect(verdict.ok).toBe(false);
+  });
+
+  it("実行オリジン (preview・s-・c-) からの same-site の要求は、cast を信頼していても拒む", () => {
+    for (const origin of [
+      PREVIEW_ORIGIN,
+      "https://s-xj4bnp4pahh6uqkbidpf3lrcem.p5stage.org",
+      "https://c-xj4bnp4pahh6uqkbidpf3lrcem.p5stage.org",
+      "https://cast.p5stage.org.evil.example",
+    ]) {
+      const verdict = verifyRequestOrigin(
+        request({ Origin: origin, "Sec-Fetch-Site": "same-site" }),
+        WEB_ORIGIN,
+        trusted
+      );
+      expect(verdict.ok, origin).toBe(false);
+    }
+  });
+
+  it("Origin の無い same-site の要求は拒む (cast の名乗りが無い)", () => {
+    const verdict = verifyRequestOrigin(
+      request({ "Sec-Fetch-Site": "same-site" }),
+      WEB_ORIGIN,
+      trusted
+    );
+    expect(verdict.ok).toBe(false);
+  });
+
+  it("信頼していなければ cast からの same-site も今までどおり拒む", () => {
+    const verdict = verifyRequestOrigin(
+      request({ Origin: CAST_ORIGIN, "Sec-Fetch-Site": "same-site" }),
+      WEB_ORIGIN
+    );
+    expect(verdict.ok).toBe(false);
+  });
+});

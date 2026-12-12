@@ -138,6 +138,36 @@ describe("finalizeCsp", () => {
   });
 });
 
+describe("finalizeCsp の connect-src (cast の顔 — #673)", () => {
+  it("足すオリジンがあれば connect-src に名指しで足す", () => {
+    const finalized = directives(
+      finalizeCsp(`${ASTRO_HEADER}; connect-src 'self'`, {
+        previewOrigin: null,
+        sketchOriginSource: "https://*.p5stage.org",
+        assetsOrigin: null,
+        connectSources: ["https://p5stage.org"],
+        nonce: NONCE,
+      })
+    );
+    expect(finalized.get("connect-src")).toEqual([
+      "'self'",
+      "https://p5stage.org",
+    ]);
+    expect(finalized.get("frame-src")).toContain("https://*.p5stage.org");
+  });
+
+  it("無ければ connect-src を変えない (本体のページ)", () => {
+    const finalized = directives(
+      finalizeCsp(`${ASTRO_HEADER}; connect-src 'self'`, {
+        previewOrigin: PREVIEW_ORIGIN,
+        assetsOrigin: null,
+        nonce: NONCE,
+      })
+    );
+    expect(finalized.get("connect-src")).toEqual(["'self'"]);
+  });
+});
+
 describe("createCspNonce", () => {
   it("応答ごとに違う 128 bit の値を base64 で返す", () => {
     const a = createCspNonce();

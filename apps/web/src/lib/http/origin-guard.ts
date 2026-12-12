@@ -14,6 +14,12 @@
  * どちらも無い要求 (古いブラウザ・curl・拡張) は通さない。ブラウザから普通に呼ばれる限り
  * 少なくとも一方は必ず付くので、無いことは「ブラウザの通常の経路ではない」を意味する。
  *
+ * **例外は名指しで信頼したオリジン (`trusted`) だけ** — 今は cast の顔 (#673 / ADR 0081
+ * 決定 2)。cast は本体と同じサイトの別ホストなので、要求は `same-site` で来る。`Origin` が
+ * 信頼したオリジンと**完全に一致する**ときに限り `same-site` を通す。`Origin` はページの
+ * スクリプトから書き換えられないので、実行環境 (preview・`s-`・`c-`) からの要求は `Origin`
+ * で見分けられ、今までどおり断る。cast の画面は他人のコードを動かさない。
+ *
  * Astro にも組み込みの CSRF 保護 (`security.checkOrigin`) があるが、**あれは代わりにならない**。
  * 弾くのは「フォーム系の `Content-Type` か、`Content-Type` が無い要求」だけで、
  * `application/json` は素通りする (`astro/dist/core/app/origin-check.js`)。
@@ -26,7 +32,8 @@ export type OriginVerdict =
 
 export function verifyRequestOrigin(
   request: Request,
-  webOrigin: string
+  webOrigin: string,
+  trusted: readonly string[] = []
 ): OriginVerdict {
   const site = request.headers.get("Sec-Fetch-Site");
   const origin = request.headers.get("Origin");
@@ -36,6 +43,14 @@ export function verifyRequestOrigin(
       ok: false,
       reason: "Origin も Sec-Fetch-Site も無い要求は受け付けません",
     };
+  }
+
+  if (origin !== null && origin !== webOrigin && trusted.includes(origin)) {
+    // 信頼したオリジンは同じサイトの別ホスト。cross-site で来たなら名乗りと食い違う。
+    if (site !== null && site !== "same-site") {
+      return { ok: false, reason: `Sec-Fetch-Site が ${site} です` };
+    }
+    return { ok: true };
   }
 
   // same-site はサブドメインを含む = 実行オリジンからの要求が紛れる。

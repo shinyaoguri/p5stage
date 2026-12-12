@@ -8,6 +8,7 @@
 
 import { env } from "cloudflare:workers";
 
+import { trustedOrigins } from "../cast/cast-origin";
 import { readTermsVersion } from "../legal/config";
 import { pendingTermsVersion, termsRequiredBody } from "../legal/gate";
 import { hasAcceptedTerms } from "../legal/store";
@@ -80,13 +81,16 @@ export async function requireTermsAccepted(
  * 状態を変える要求の出どころを確かめる (ADR 0008)。
  *
  * Astro 組み込みの CSRF 保護は `application/json` を素通しするので、JSON で叩く
- * API はここを通らないと守られない。
+ * API はここを通らないと守られない。本体のほかに通すのは cast の顔だけ (#673 / ADR 0081
+ * 決定 2)。
  */
 export function rejectForeignOrigin(
   request: Request,
   url: URL
 ): Response | null {
-  return forbiddenResponse(verifyRequestOrigin(request, url.origin));
+  return forbiddenResponse(
+    verifyRequestOrigin(request, url.origin, trustedOrigins(url))
+  );
 }
 
 /** 本文を JSON として読む。壊れていれば 400 を返す。 */

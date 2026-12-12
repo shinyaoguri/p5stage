@@ -61,3 +61,44 @@ describe("buildLoginHref", () => {
     expect(buildLoginHref("//evil.example")).toBe("/api/auth/login");
   });
 });
+
+describe("sanitizeReturnTo で名指しで許したオリジン (cast — #673)", () => {
+  const CAST = "https://cast.p5stage.org";
+
+  it("許したオリジンの絶対 URL は正規化して通す", () => {
+    expect(sanitizeReturnTo(`${CAST}/`, [CAST])).toBe(`${CAST}/`);
+    expect(sanitizeReturnTo(`${CAST}`, [CAST])).toBe(`${CAST}/`);
+    expect(sanitizeReturnTo(`${CAST}/x?y=1#z`, [CAST])).toBe(`${CAST}/x?y=1#z`);
+  });
+
+  it("許していなければ cast の絶対 URL も弾く (今までどおり)", () => {
+    expect(sanitizeReturnTo(`${CAST}/`)).toBeNull();
+  });
+
+  it.each([
+    ["別のホスト", "https://evil.example/"],
+    ["親ドメインを足した偽物", "https://cast.p5stage.org.evil.example/"],
+    [
+      "利用者情報で見た目を偽ったもの",
+      "https://cast.p5stage.org@evil.example/",
+    ],
+    ["利用者情報付きの本物", "https://user:pass@cast.p5stage.org/"],
+    ["スキームが違う", "http://cast.p5stage.org/"],
+    ["ポートが違う", "https://cast.p5stage.org:8443/"],
+    ["バックスラッシュ", "https://cast.p5stage.org\\@evil.example/"],
+    ["制御文字", "https://cast.p5stage.org/\n"],
+    ["javascript:", "javascript:alert(1)"],
+    ["実行オリジン", "https://c-xj4bnp4pahh6uqkbidpf3lrcem.p5stage.org/"],
+  ])("ほかは弾く: %s", (_, raw) => {
+    expect(sanitizeReturnTo(raw, [CAST])).toBeNull();
+  });
+
+  it("長さの上限は絶対 URL にも効く", () => {
+    const long = `${CAST}/${"a".repeat(MAX_RETURN_TO_LENGTH)}`;
+    expect(sanitizeReturnTo(long, [CAST])).toBeNull();
+  });
+
+  it("パスは今までどおり通す", () => {
+    expect(sanitizeReturnTo("/edit", [CAST])).toBe("/edit");
+  });
+});
