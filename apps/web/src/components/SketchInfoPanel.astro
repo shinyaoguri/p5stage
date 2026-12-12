@@ -207,13 +207,6 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
         限定公開 — {UNLISTED_NOTE}。
       </p>
     )}
-    {/* 閲覧数 (#201)。作者だと分かってから JS が引いて埋める */}
-    {view !== null && (
-      <p class="sketch-own">
-        <span class="sketch-views" id="sketch-views" hidden></span>
-        <span class="sketch-own-note">作者にだけ見えます</span>
-      </p>
-    )}
   </div>
 
   <div class="sketch-info-group" id="sketch-info-links">
@@ -285,5 +278,14 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
       (通報は版ではなく作品に向ける)。 */}
   {view !== null && (
     <div class="sketch-info-group" id="sketch-report" hidden></div>
+  )}
+
+  {/* 閲覧数 (#201)。作者だと分かってから JS が引いて埋める。数は別の要求で後から届くので、
+      現れても押すもの (履歴・Gist・削除など) を動かさないよう、パネルの一番下に置く (#727) */}
+  {view !== null && (
+    <p class="sketch-own">
+      <span class="sketch-views" id="sketch-views" hidden></span>
+      <span class="sketch-own-note">作者にだけ見えます</span>
+    </p>
   )}
 </div>
