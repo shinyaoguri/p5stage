@@ -19,9 +19,13 @@ import {
 } from "./report";
 
 /** 処分の列を持つ表。種類から引く (SQL に値を埋めず、決まった 2 つから選ぶ)。 */
-const TARGET_TABLES: Record<ReportTarget, "sketches" | "studios"> = {
+const TARGET_TABLES: Record<
+  ReportTarget,
+  "sketches" | "studios" | "studio_feedback"
+> = {
   sketch: "sketches",
   studio: "studios",
+  feedback: "studio_feedback",
 };
 
 /**
@@ -102,6 +106,29 @@ export async function submitStudioReport(
 }
 
 /**
+ * 感想の通報を書く (#535 / ADR 0120 決定 6)。中身は `submitReport`。感想の仮の処分
+ * (`pending`) は、書いた本人以外に本文を見せない (スタジオの仮の処分と違って隠す)。
+ */
+export async function submitFeedbackReport(
+  db: D1Database,
+  feedbackId: string,
+  reporterId: number,
+  input: ReportInput,
+  threshold: number,
+  now: number
+): Promise<void> {
+  await submitReport(
+    db,
+    "feedback",
+    feedbackId,
+    reporterId,
+    input,
+    threshold,
+    now
+  );
+}
+
+/**
  * 運営の判断を書く (決定 4)。処分を `hold` にし、その対象の未処理の通報を片付ける。
  *
  * 削除した対象 (tombstone) にも書く — 消えた対象の通報を片付けられるように。対象が
@@ -143,6 +170,16 @@ export function decideSketchModeration(
   return decideModeration(db, "sketch", sketchId, hold, now);
 }
 
+/** 感想の処分を書く (#535)。 */
+export function decideFeedbackModeration(
+  db: D1Database,
+  feedbackId: string,
+  hold: ModerationHold | null,
+  now: number
+): Promise<boolean> {
+  return decideModeration(db, "feedback", feedbackId, hold, now);
+}
+
 /** スタジオの処分を書く (#529)。 */
 export function decideStudioModeration(
   db: D1Database,
@@ -161,15 +198,23 @@ export interface OpenReport {
   readonly createdAt: number;
 }
 
-/** 管理画面に出す、未処理の通報のある作品・スタジオ 1 件。 */
+/** 管理画面に出す、未処理の通報のある作品・スタジオ・感想 1 件。 */
 export interface ReportedTarget {
   readonly targetType: ReportTarget;
   readonly targetId: string;
+  /** 作品とスタジオは題。感想は付いたスタジオの題。 */
   readonly title: string;
-  /** 作品の作者・スタジオの作成者。 */
+  /** 作品の作者・スタジオの作成者・感想を書いた人。 */
   readonly ownerLogin: string;
-  /** 作品は `public` / `unlisted`、スタジオは `members` / `unlisted`。 */
+  /** 作品は `public` / `unlisted`、スタジオと感想はスタジオの `members` / `unlisted` / `public`。 */
   readonly visibility: string;
+  /**
+   * 感想の本文 (感想のときだけ。ほかは null)。運営はスタジオの所属者ではなくページで
+   * 読めないので、判断に要る全文を管理画面に出す (ADR 0120 決定 6)。
+   */
+  readonly body: string | null;
+  /** 感想が付いたスタジオ (感想のときだけ。ほかは null)。 */
+  readonly studioId: string | null;
   readonly deleted: boolean;
   readonly hold: ModerationHold | null;
   /** 新しい順。 */
@@ -188,13 +233,15 @@ interface OpenReportRow {
   readonly visibility: string;
   readonly deleted_at: number | null;
   readonly moderation_hold: string | null;
+  readonly body: string | null;
+  readonly studio_id: string | null;
 }
 
 /** 管理画面が一度に読む未処理の通報の上限 (行)。作品とスタジオを合わせて数える。 */
 export const OPEN_REPORTS_LIMIT = 500;
 
 /**
- * 未処理の通報のある作品とスタジオを、通報の多い順 (同じなら最後の通報が新しい順) に
+ * 未処理の通報のある作品・スタジオ・感想を、通報の多い順 (同じなら最後の通報が新しい順) に
  * 混ぜて並べる (#529 — 種類の列を足して混ぜる)。行を対象ごとに束ねるのは `groupOpenReports`。
  */
 export async function listReportedTargets(
@@ -206,7 +253,7 @@ export async function listReportedTargets(
          SELECT r.target_type, r.target_id, r.reason, r.note, r.created_at,
                 reporter.login AS reporter_login,
                 s.title, owner.login AS owner_login, s.visibility, s.deleted_at,
-                s.moderation_hold
+                s.moderation_hold, NULL AS body, NULL AS studio_id
            FROM reports r
            JOIN sketches s ON s.id = r.target_id
            JOIN users owner ON owner.id = s.owner_id
@@ -217,12 +264,24 @@ export async function listReportedTargets(
          SELECT r.target_type, r.target_id, r.reason, r.note, r.created_at,
                 reporter.login AS reporter_login,
                 st.title, owner.login AS owner_login, st.visibility,
-                st.deleted_at, st.moderation_hold
+                st.deleted_at, st.moderation_hold, NULL AS body, NULL AS studio_id
            FROM reports r
            JOIN studios st ON st.id = r.target_id
            JOIN users owner ON owner.id = st.owner_id
            JOIN users reporter ON reporter.id = r.reporter_id
           WHERE r.target_type = 'studio'
+            AND r.resolved_at IS NULL
+         UNION ALL
+         SELECT r.target_type, r.target_id, r.reason, r.note, r.created_at,
+                reporter.login AS reporter_login,
+                st.title, author.login AS owner_login, st.visibility,
+                st.deleted_at, f.moderation_hold, f.body, f.studio_id
+           FROM reports r
+           JOIN studio_feedback f ON f.id = r.target_id
+           JOIN studios st ON st.id = f.studio_id
+           JOIN users author ON author.id = f.author_id
+           JOIN users reporter ON reporter.id = r.reporter_id
+          WHERE r.target_type = 'feedback'
             AND r.resolved_at IS NULL
        )
         ORDER BY created_at DESC
@@ -261,6 +320,8 @@ export function groupOpenReports(
           hold: isModerationHold(row.moderation_hold)
             ? row.moderation_hold
             : null,
+          body: row.body,
+          studioId: row.studio_id,
         },
         reports: [],
       };
@@ -279,27 +340,30 @@ export function groupOpenReports(
     .sort((a, b) => b.reports.length - a.reports.length);
 }
 
-/** 管理画面に出す、運営が処分している作品・スタジオ 1 件。 */
+/** 管理画面に出す、運営が処分している作品・スタジオ・感想 1 件。 */
 export interface HiddenTarget {
   readonly targetType: ReportTarget;
   readonly targetId: string;
+  /** 作品とスタジオは題。感想は付いたスタジオの題。 */
   readonly title: string;
   readonly ownerLogin: string;
+  /** 感想の本文 (感想のときだけ。ほかは null)。 */
+  readonly body: string | null;
 }
 
 /** 管理画面が一度に出す処分中の対象の上限 (種類ごと)。 */
 export const HIDDEN_TARGETS_LIMIT = 100;
 
 /**
- * 運営が一覧から外している作品と、制限しているスタジオ (どちらも `hidden`)。後から戻せる
- * ように管理画面に並べる。作品が先、それぞれ更新の新しい順。削除したものは出さない
- * (戻しても誰にも見えない)。
+ * 運営が一覧から外している作品、制限しているスタジオ、非表示にしている感想 (どれも `hidden`)。
+ * 後から戻せるように管理画面に並べる。作品・スタジオ・感想の順、それぞれ新しい順。削除した
+ * ものは出さない (戻しても誰にも見えない)。消した感想は行ごと無い。
  */
 export async function listHiddenTargets(
   db: D1Database
 ): Promise<readonly HiddenTarget[]> {
-  type Row = { id: string; title: string; login: string };
-  const [sketches, studios] = await Promise.all([
+  type Row = { id: string; title: string; login: string; body?: string };
+  const [sketches, studios, feedback] = await Promise.all([
     db
       .prepare(
         `SELECT s.id, s.title, u.login
@@ -324,6 +388,19 @@ export async function listHiddenTargets(
       )
       .bind(HIDDEN_TARGETS_LIMIT)
       .all<Row>(),
+    db
+      .prepare(
+        `SELECT f.id, st.title, u.login, f.body
+           FROM studio_feedback f
+           JOIN studios st ON st.id = f.studio_id
+           JOIN users u ON u.id = f.author_id
+          WHERE f.moderation_hold = 'hidden'
+            AND st.deleted_at IS NULL
+          ORDER BY f.created_at DESC
+          LIMIT ?`
+      )
+      .bind(HIDDEN_TARGETS_LIMIT)
+      .all<Row>(),
   ]);
   const rows = (target: ReportTarget, found: readonly Row[]): HiddenTarget[] =>
     found.map((row) => ({
@@ -331,9 +408,11 @@ export async function listHiddenTargets(
       targetId: row.id,
       title: row.title,
       ownerLogin: row.login,
+      body: row.body ?? null,
     }));
   return [
     ...rows("sketch", sketches.results),
     ...rows("studio", studios.results),
+    ...rows("feedback", feedback.results),
   ];
 }

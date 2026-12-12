@@ -37,6 +37,7 @@ import {
 } from "./access";
 import { orderByAward } from "./award";
 import { duplicateCollections, duplicateOffset } from "./duplicate";
+import { countFeedbackByEntry, feedbackCountKey } from "./feedback-store";
 import { generateInviteToken, generateStudioId } from "./id";
 import { containsPattern, type ListedStudio } from "./listing";
 import { LINEAGE_LIMIT, LINEAGE_MAX_DEPTH, type LineageItem } from "./lineage";
@@ -1544,6 +1545,11 @@ export interface StudioPageEntry {
    * 主催にだけ返す (`awardsShown`)。
    */
   readonly award: EntryAward | null;
+  /**
+   * 感想の数 (#535 / ADR 0120 — 処分中は数えない)。**所属者にだけ数を入れ、非所属者には
+   * null** — 外に開いたスタジオでも、所属者の間のやり取りは件数も外に出さない。
+   */
+  readonly feedbackCount: number | null;
 }
 
 /** スタジオのページに出す雛形 (#276 / ADR 0060)。 */
@@ -1729,6 +1735,10 @@ export async function loadStudioPage(
   const byCollection = new Map<string, StudioPageEntry[]>(
     visible.map((collection) => [collection.id, []])
   );
+  // 感想の数 (#535)。所属者にだけ引く。並ぶ行は下で見える行に絞られるので、数えた行の
+  // うち読めない行の数が漏れることは無い (`feedbackAccess` の読める = 行が見える所属者)。
+  const feedbackCounts =
+    role === null ? null : await countFeedbackByEntry(db, studioId);
   const deadlines = new Map(visible.map((c) => [c.id, c.deadlineAt]));
   const hostsOnly = new Map(visible.map((c) => [c.id, c.hostsOnly]));
   // 印を見せるコレクション (#533)。見せない人には印を null にして返し、並びも変えない。
@@ -1784,6 +1794,12 @@ export async function loadStudioPage(
         row.entry_award_rank !== null
           ? { label: row.entry_award, rank: row.entry_award_rank }
           : null,
+      feedbackCount:
+        feedbackCounts === null
+          ? null
+          : (feedbackCounts.get(
+              feedbackCountKey(row.entry_collection_id, row.id)
+            ) ?? 0),
     });
   }
   // 印の順に先頭へ。印を見せない人のリストは印がどれも null なので、並びは変わらない。

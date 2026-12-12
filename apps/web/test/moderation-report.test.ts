@@ -1,5 +1,5 @@
 /**
- * 通報の純ロジック (#451 / #529 / ADR 0085): 本文の読み取り・受けるかの判断・処分の値。
+ * 通報の純ロジック (#451 / #529 / #535 / ADR 0085・0120): 本文の読み取り・受けるかの判断・処分の値。
  */
 
 import { describe, expect, it } from "vitest";
@@ -13,6 +13,7 @@ import {
   moderationHoldLabel,
   moderationHoldNote,
   parseReportInput,
+  planFeedbackReport,
   planReport,
   planStudioReport,
   REPORT_NOTE_MAX_LENGTH,
@@ -169,9 +170,46 @@ describe("スタジオの処分の表示 (#529)", () => {
     expect(reportTargetLabel("studio")).toBe("スタジオ");
   });
 
-  it("種類として読める値は sketch と studio だけ", () => {
+  it("種類として読める値は sketch と studio と feedback だけ", () => {
     expect(isReportTarget("sketch")).toBe(true);
     expect(isReportTarget("studio")).toBe(true);
+    expect(isReportTarget("feedback")).toBe(true);
     expect(isReportTarget("comment")).toBe(false);
+  });
+});
+
+describe("planFeedbackReport (#535 / ADR 0120)", () => {
+  it("読める感想で書いた本人でなければ受ける", () => {
+    expect(planFeedbackReport({ own: false })).toEqual({ kind: "accept" });
+  });
+
+  it("読めない・無い感想は 404 (存在を確かめさせない)", () => {
+    expect(planFeedbackReport(null)).toMatchObject({
+      kind: "reject",
+      status: 404,
+      code: "not_found",
+    });
+  });
+
+  it("自分の感想は通報できない", () => {
+    expect(planFeedbackReport({ own: true })).toMatchObject({
+      kind: "reject",
+      status: 422,
+      code: "own_feedback",
+    });
+  });
+
+  it("管理画面の言葉は「非表示」で揃える", () => {
+    expect(reportTargetLabel("feedback")).toBe("感想");
+    expect(moderationHoldLabel("pending", "feedback")).toBe(
+      "仮に非表示 (判断待ち)"
+    );
+    expect(moderationHoldLabel("hidden", "feedback")).toBe("非表示にしている");
+    expect(moderationHoldLabel(null, "feedback")).toBe("表示している");
+    expect(moderationActionLabels("feedback")).toEqual({
+      hide: "非表示にする",
+      dismiss: "問題なしとして戻す",
+      restore: "表示に戻す",
+    });
   });
 });

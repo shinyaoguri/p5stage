@@ -294,6 +294,7 @@ describe("listHiddenTargets", () => {
         targetId: SKETCH,
         title: `title ${SKETCH}`,
         ownerLogin: "owner",
+        body: null,
       },
     ]);
 
@@ -313,12 +314,14 @@ describe("listHiddenTargets", () => {
         targetId: OTHER_SKETCH,
         title: `title ${OTHER_SKETCH}`,
         ownerLogin: "owner",
+        body: null,
       },
       {
         targetType: "studio",
         targetId: STUDIO,
         title: `studio ${STUDIO}`,
         ownerLogin: "owner",
+        body: null,
       },
     ]);
 
@@ -412,5 +415,23 @@ describe("listReportedTargets (#529)", () => {
       "r3",
       "r2",
     ]);
+  });
+});
+
+describe("reports の作り直し (#535 / migrations/0051)", () => {
+  it("感想の通報を受け付け、作り直しの後も一意制約と既存の種類が効く", async () => {
+    await report(REPORTERS[0]);
+    await reportStudio(REPORTERS[0]);
+    // 同じ人の同じ対象は 1 行 (一意制約が作り直しで落ちていない)。
+    await report(REPORTERS[0]);
+    expect(openReports(SKETCH)).toBe(1);
+    expect(openReports(STUDIO, "studio")).toBe(1);
+    // 知らない種類は今も CHECK が断る。
+    expect(() =>
+      sqlite.exec(
+        `INSERT INTO reports (target_type, target_id, reporter_id, reason, created_at)
+         VALUES ('user', 'x', 2, 'spam', 0)`
+      )
+    ).toThrow();
   });
 });
