@@ -150,13 +150,24 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
           まだ保存していません。保存すると、説明やタグを付けたり、履歴や Gist
           を開いたりできます。
         </p>
-        <button
-          type="button"
-          class="button button-primary button-dense"
-          id="sketch-info-save"
-        >
-          保存する
-        </button>
+        <div class="sketch-info-unsaved-actions">
+          <button
+            type="button"
+            class="button button-primary button-dense"
+            id="sketch-info-save"
+          >
+            保存する
+          </button>
+          {/* 要らない書きかけから抜ける道 (ADR 0115 決定 4)。エディタの「新しいスケッチ」の
+                代わり。確認と移動はページ側が持つ。 */}
+          <button
+            type="button"
+            class="button button-dense"
+            id="sketch-info-discard"
+          >
+            この下書きを捨てる
+          </button>
+        </div>
       </div>
     )}
     <dl class="sketch-facts" id="sketch-info-facts">

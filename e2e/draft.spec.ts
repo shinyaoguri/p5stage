@@ -14,18 +14,20 @@ import {
   answerConfirm,
   confirmDialog,
   draftIndicator,
+  expectGeneration,
   fileTab,
   fileTabNames,
   typeIntoEditor,
   login,
-  newSketch,
   toasts,
   openEditor,
   openFile,
+  openInfoPanel,
   readStoredDraft,
   saveAgain,
   saveButton,
   saveNewSketch,
+  startFreshSketch,
 } from "./helpers";
 
 test.describe("下書き", () => {
@@ -127,33 +129,75 @@ test.describe("下書き", () => {
     await expect(page.locator("#editor")).toContainText("e2e-memo");
   });
 
-  test("「新規」で破棄すると既定のテンプレートに戻る", async ({ page }) => {
+  test("保存前の下書きは「情報」から捨てて、テンプレートから書き始められる", async ({
+    page,
+  }) => {
     await openEditor(page);
     await typeIntoEditor(page, 'console.log("e2e-draft");');
     await expect(draftIndicator(page)).toBeVisible();
 
-    // 復元は黙ってやるが、破棄は取り消せないので確認を挟む。
-    await newSketch(page);
+    // 復元は黙ってやるが、破棄は取り消せないので確認を挟む (ADR 0115 決定 4)。
+    let panel = await openInfoPanel(page);
+    await panel.locator("#sketch-info-discard").click();
     await answerConfirm(page, "やめる");
     await expect(page.locator("#editor")).toContainText("e2e-draft");
 
-    await newSketch(page);
+    panel = await openInfoPanel(page);
+    await panel.locator("#sketch-info-discard").click();
     await answerConfirm(page, "破棄して始める");
 
-    await expect(toasts(page, "info")).toHaveText(["下書きを破棄しました"]);
+    // 同じタブで移り、テンプレートから始まる。移り先の印は残さない (読み直しで
+    // 書きかけを戻さなくなる)。
+    await expect(page).toHaveURL(/\/edit$/);
+    await expectGeneration(page, 1);
     await expect(page.locator("#editor")).toContainText("function setup()");
-    // 消した下書きの時刻が出たままにならないこと (#41 の 6)。開き直さなくても、
-    // もう復元できるものは無い。
+    await expect(page.locator("#editor")).not.toContainText("e2e-draft");
+    await expect(toasts(page)).toHaveCount(0);
     await expect(draftIndicator(page)).toBeHidden();
 
     // 消した先から書き戻されないこと (予約中の保存ごと捨てている)。
     await expect.poll(() => readStoredDraft(page)).toBeNull();
     await page.reload();
-    // 復元するものが無いので、開き直しても何も知らせは出ない。
     await expect(toasts(page)).toHaveCount(0);
-    // 復元できるものが無いので印そのものが出ない。
-    await expect(draftIndicator(page)).toBeHidden();
     await expect(page.locator("#editor")).not.toContainText("e2e-draft");
+  });
+
+  test("復元の知らせから捨てて新しく始められる", async ({ page }) => {
+    await openEditor(page);
+    await typeIntoEditor(page, 'console.log("e2e-restored");');
+    await expect(draftIndicator(page)).toBeVisible();
+    await page.reload();
+
+    await expect(page.locator("#editor")).toContainText("e2e-restored");
+    await page.locator("#draft-restored-discard").click();
+    await answerConfirm(page, "破棄して始める");
+
+    await expect(page).toHaveURL(/\/edit$/);
+    await expectGeneration(page, 1);
+    await expect(page.locator("#editor")).not.toContainText("e2e-restored");
+    await expect.poll(() => readStoredDraft(page)).toBeNull();
+  });
+
+  test("テンプレートのままなら確かめずに移る", async ({ page }) => {
+    await openEditor(page);
+
+    const panel = await openInfoPanel(page);
+    await panel.locator("#sketch-info-discard").click();
+
+    await expect(confirmDialog(page)).toBeHidden();
+    await expect(page).toHaveURL(/\/edit$/);
+    await expectGeneration(page, 1);
+  });
+
+  test("保存した作品を開いた後の「情報」には捨てる操作が無い", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await saveNewSketch(page, "E2E 捨てる操作なし", "unlisted");
+
+    const panel = await openInfoPanel(page);
+    await expect(panel.locator("#sketch-info-discard")).toBeHidden();
   });
 });
 
@@ -181,8 +225,7 @@ test.describe("作品ごとの下書き (#168)", () => {
     await login(page);
     const first = await saveNewSketch(page, "E2E 下書き その 1", "unlisted");
 
-    await newSketch(page);
-    await answerConfirm(page, "破棄して始める");
+    await startFreshSketch(page);
     const second = await saveNewSketch(page, "E2E 下書き その 2", "unlisted");
 
     // 2 つ目に保存していない変更を残して、1 つ目へ移る。

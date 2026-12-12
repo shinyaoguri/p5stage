@@ -293,19 +293,11 @@ describe("D1 の列 (sketches.license)", () => {
     expect(storedLicense(sketch.id)).toBe("CC-BY-4.0");
   });
 
-  it("取り込み・派生 (Gist から作る作品) も CC BY 4.0 で記録する", async () => {
+  it("派生 (Gist から作る作品) も CC BY 4.0 で記録する", async () => {
     const parent = await createSketch(
       db,
       OWNER,
       { title: "p", description: "", visibility: "public" },
-      0
-    );
-    const adopted = await createSketchFromGist(
-      db,
-      OWNER,
-      { title: "a", description: "", visibility: "unlisted" },
-      "gist-adopted",
-      false,
       0
     );
     const forked = await createSketchFromGist(
@@ -317,7 +309,6 @@ describe("D1 の列 (sketches.license)", () => {
       0,
       { sketchId: parent.id, revision: "rev", digest: "d" }
     );
-    expect(storedLicense(adopted.id)).toBe("CC-BY-4.0");
     expect(storedLicense(forked.id)).toBe("CC-BY-4.0");
   });
 

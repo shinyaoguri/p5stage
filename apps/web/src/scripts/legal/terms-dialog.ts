@@ -1,12 +1,12 @@
 /**
  * 利用規約への同意のダイアログ (#290 / ADR 0045)。
  *
- * 作品を生む書き込み (保存・派生・Gist の取り込み・スタジオに出す) が `terms_required` で断られた
+ * 作品を生む書き込み (保存・派生・スタジオに出す) が `terms_required` で断られた
  * ときに出す。同意できたら呼び出し側が同じ操作をやり直す (`retryAfterTerms`)。
  * ログイン直後に挟む同意の画面 (`/terms/accept`) を通っていない人 — 規約を出す前から
  * ログインしている人や、版が上がった後の人 — をここで受け止める。
  *
- * 見た目は `.app-dialog` (`fork-dialog.ts` / `adopt-panel.ts` と同じ)。ログイン前の
+ * 見た目は `.app-dialog` (`fork-dialog.ts` と同じ)。ログイン前の
  * gist 権限の説明 (`#login-consent` — `auth/consent-dialog.ts`) とは別物なので、id と
  * クラス名を分けてある。
  *

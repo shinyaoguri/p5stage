@@ -32,11 +32,9 @@ import {
   login,
   logout,
   openAccountMenu,
-  openAdopt,
   openEditor,
   openShareMenu,
   openInfoPanel,
-  openFileMenu,
   projectName,
   readStoredDraft,
   saveAgain,
@@ -117,26 +115,6 @@ async function readGistIsPublic(
 
   const body = (await response.json()) as { public: boolean };
   return body.public;
-}
-
-/** p5stage の外で作られた自分の Gist を、偽 GitHub に直接置く。ID を返す。 */
-async function createGistOnGitHub(
-  request: APIRequestContext,
-  files: Record<string, string>
-): Promise<string> {
-  const response = await request.post(`${FAKE_GITHUB_ORIGIN}/gists`, {
-    headers: { Authorization: "Basic e2e" },
-    data: {
-      description: "外で作った Gist",
-      public: true,
-      files: Object.fromEntries(
-        Object.entries(files).map(([name, content]) => [name, { content }])
-      ),
-    },
-  });
-  expect(response.status()).toBe(201);
-  const body = (await response.json()) as { id: string };
-  return body.id;
 }
 
 /** 作者が GitHub 側で Gist を消した状況を作る (ADR 0026)。 */
@@ -352,34 +330,6 @@ test.describe("保存から閲覧まで", () => {
     );
   });
 
-  test("公開の Gist を取り込んだ作品を限定公開にするときは、GitHub 上は公開のままだと言う", async ({
-    page,
-    request,
-  }) => {
-    await signedInEditor(page);
-    const gistId = await createGistOnGitHub(request, {
-      "index.html": '<!doctype html><script src="sketch.js"></script>',
-      "sketch.js": sketchCode("PUBLIC_GIST_MARKER"),
-    });
-    await openAdopt(page);
-    await page
-      .locator("#adopt-ref")
-      .fill(`https://gist.github.com/${FAKE_VIEWER.login}/${gistId}`);
-    await page.locator("#adopt-confirm").click();
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
-
-    expect(await switchVisibility(page, "unlisted")).toContain(
-      "GitHub 上の Gist は公開のまま"
-    );
-
-    // 直前の保存・取り込みのトーストがまだ残っているので、文言で絞る。
-    await expect(
-      toasts(page, "success").filter({ hasText: "限定公開にしました" })
-    ).toBeVisible();
-    const id = new URL(page.url()).searchParams.get("sketch") ?? "";
-    expect(await readVisibility(page, id)).toBe("unlisted");
-  });
-
   test("保存した作品を、未ログインの別ブラウザが開いて実行できる", async ({
     page,
     browser,
@@ -507,37 +457,6 @@ test.describe("保存から閲覧まで", () => {
     } finally {
       await viewer.close();
     }
-  });
-});
-
-test.describe("正本の取り込み (Phase 2-6)", () => {
-  test("自分の Gist を取り込むと、その Gist を正本にした作品ができる", async ({
-    page,
-    request,
-  }) => {
-    await signedInEditor(page);
-
-    // p5stage の外で作られた自分の Gist (偽 GitHub に直接置く)。
-    const gistId = await createGistOnGitHub(request, {
-      "index.html": '<!doctype html><script src="sketch.js"></script>',
-      "sketch.js": sketchCode("ADOPTED_MARKER"),
-    });
-    const gistUrl = `https://gist.github.com/${FAKE_VIEWER.login}/${gistId}`;
-
-    await openAdopt(page);
-    await page.locator("#adopt-ref").fill(gistUrl);
-    await page.locator("#adopt-confirm").click();
-
-    // 取り込みは「開き直した」のと同じ扱いなので、時刻の付かない「保存済み」になる。
-    // 時刻が付くかどうかはアイコンの色に出ないので、支援技術へ渡している文字の方で
-    // 見る (#41 の 6)。
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
-    await expect(saveStatus(page)).toHaveText("保存済み");
-    expect(new URL(page.url()).searchParams.get("sketch")).not.toBeNull();
-
-    expect(await savedGistId(page)).toBe(gistId);
-    // 取り込んだ中身がそのままエディタに載る (もう一度 GitHub を読みに行かない)。
-    await expect(page.locator("#editor")).toContainText("ADOPTED_MARKER");
   });
 });
 
@@ -781,27 +700,14 @@ test.describe("作品の削除 (#387 / ADR 0060)", () => {
       headers: { Authorization: "Basic e2e" },
     });
     expect(gist.status()).toBe(200);
-
-    // 残った Gist から作品を作り直させない (tombstone が Gist を持ち続ける)。理由の分かる
-    // 409 で断り、消した作品へ版を書き戻さない。
-    const adopted = await page.request.post("/api/sketches/adopt", {
-      headers: { Origin: WEB_ORIGIN, "Content-Type": "application/json" },
-      data: { gist: gistId },
-    });
-    expect(adopted.status()).toBe(409);
-    expect(await adopted.json()).toMatchObject({ error: "deleted_sketch" });
-    expect((await page.request.get(`/api/sketches/${id}`)).status()).toBe(404);
   });
 
   test("エディタの「情報」から、開いている作品を消せる", async ({ page }) => {
     await signedInEditor(page);
-    // 保存していない内容には消す作品が無い。削除の節を出さない。「ファイル」にも
-    // 削除は無い (帯の「情報」だけ — ADR 0110 決定 3)。
+    // 保存していない内容には消す作品が無い。削除の節を出さない (帯の「情報」だけ —
+    // ADR 0110 決定 3)。
     await openInfoPanel(page);
     await expect(page.locator("#sketch-delete-button")).toBeHidden();
-    await page.keyboard.press("Escape");
-    await openFileMenu(page);
-    await expect(page.locator("#file-menu")).not.toContainText("削除");
     await page.keyboard.press("Escape");
 
     await typeIntoEditor(page, sketchCode(MARKER));

@@ -44,6 +44,8 @@ export interface EditorInfoPanelOptions extends SketchInfoPanelOptions {
   getAssetCount(): number;
   /** 保存前の案内から作品を保存する。 */
   onSaveSketch(): void;
+  /** 保存前の下書きを捨てて新しく書き始める (確認から移動までページ側が持つ)。 */
+  onDiscardDraft(): void;
   /** 作品を消す (確認から送信までページ側が持つ)。 */
   onDelete(): void;
 }
@@ -94,6 +96,10 @@ export class EditorInfoPanel {
     this.#find("#sketch-info-save").addEventListener("click", () => {
       this.#popover.close();
       options.onSaveSketch();
+    });
+    this.#find("#sketch-info-discard").addEventListener("click", () => {
+      this.#popover.close();
+      options.onDiscardDraft();
     });
 
     const remove = makeMenuItem({

@@ -12,10 +12,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SketchDraft } from "../src/scripts/draft/draft";
 import {
   chooseStartingPoint,
+  isDefaultSketch,
   keepsUnreadSketchId,
   loadSketch,
   SketchLoadError,
   sketchIdFromUrl,
+  startsFresh,
 } from "../src/scripts/sketch/open-sketch";
 
 const DRAFT_FILES = {
@@ -243,5 +245,44 @@ describe("読めなかった作品の id を採るか (#546)", () => {
     );
     expect(error).toBeInstanceOf(SketchLoadError);
     expect(keepsUnreadSketchId((error as SketchLoadError).reason)).toBe(true);
+  });
+});
+
+/**
+ * 保存前の新規の下書きを捨てた後の入口 (ADR 0115 決定 4)。間違えて作品の URL でも
+ * 下書きを戻さなくなると、作品の未送信の変更が見えなくなる。
+ */
+describe("startsFresh", () => {
+  it("`?new` なら下書きを戻さずに始める", () => {
+    expect(startsFresh("?new")).toBe(true);
+    expect(startsFresh("?new=")).toBe(true);
+  });
+
+  it("印が無ければ、または作品を指していれば下書きを戻す", () => {
+    expect(startsFresh("")).toBe(false);
+    expect(startsFresh("?draft=x")).toBe(false);
+    expect(startsFresh("?new&sketch=SKETCH0000000000")).toBe(false);
+  });
+});
+
+/** 下書きを捨てる前に確かめるか (テンプレートから変わっていれば確かめる)。 */
+describe("isDefaultSketch", () => {
+  it("既定のテンプレートのままなら true", () => {
+    expect(isDefaultSketch({ ...DEFAULT_SKETCH_FILES })).toBe(true);
+  });
+
+  it("中身を変えた・ファイルを足した・消したなら false", () => {
+    expect(
+      isDefaultSketch({ ...DEFAULT_SKETCH_FILES, "sketch.js": "// 書いた" })
+    ).toBe(false);
+    expect(isDefaultSketch({ ...DEFAULT_SKETCH_FILES, "util.js": "" })).toBe(
+      false
+    );
+    const withoutCss = Object.fromEntries(
+      Object.entries(DEFAULT_SKETCH_FILES).filter(
+        ([name]) => name !== "style.css"
+      )
+    );
+    expect(isDefaultSketch(withoutCss)).toBe(false);
   });
 });

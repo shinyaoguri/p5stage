@@ -28,7 +28,6 @@ import {
   fileTab,
   fileTabNames,
   login,
-  openAdopt,
   openAssets,
   openEditor,
   openEditDrawer,
@@ -37,7 +36,7 @@ import {
   saveNewSketch,
   toasts,
 } from "./helpers";
-import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
+import { WEB_ORIGIN } from "./origins";
 
 /** アセットに使う PNG (`asset-panel.spec.ts` と同じ種)。 */
 const DOT_PNG = readFileSync(
@@ -73,24 +72,6 @@ async function openSketchPage(
   await expect(
     page.locator(".sketch-actions[data-ready='true']")
   ).toBeAttached();
-}
-
-/** 作者自身の `LICENSE` を持つ自分の Gist を偽 GitHub に作り、ID を返す。 */
-async function createGistWithAuthorLicense(page: Page): Promise<string> {
-  const created = await page.request.post(`${FAKE_GITHUB_ORIGIN}/gists`, {
-    headers: { Authorization: "Basic e2e" },
-    data: {
-      description: "E2E 作者のライセンス付き",
-      public: false,
-      files: {
-        "index.html": { content: "<!doctype html>\n" },
-        "sketch.js": { content: "// before\n" },
-        LICENSE: { content: "E2E_AUTHOR_OWN_LICENSE\n" },
-      },
-    },
-  });
-  expect(created.status()).toBe(201);
-  return ((await created.json()) as { id: string }).id;
 }
 
 test.describe("作品のライセンス (CC BY 4.0 に一本化)", () => {
@@ -231,45 +212,6 @@ test.describe("作品のライセンス (CC BY 4.0 に一本化)", () => {
     expect(await readGistLicense(page, sketch.id)).toContain(
       "SPDX-License-Identifier: CC-BY-4.0"
     );
-  });
-
-  test("作者自身の LICENSE を持つ Gist を取り込むと置き換わると知らせ、保存すると CC BY 4.0 になる", async ({
-    page,
-  }) => {
-    await openEditor(page);
-    await login(page);
-    const gistId = await createGistWithAuthorLicense(page);
-
-    await openAdopt(page);
-    await page.locator("#adopt-ref").fill(gistId);
-    await page.locator("#adopt-confirm").click();
-    await expect(page.locator("#adopt-dialog")).toBeHidden();
-    await page.waitForURL(/\/edit\?sketch=/);
-    const id = new URL(page.url()).searchParams.get("sketch") ?? "";
-
-    await expect(toasts(page, "info")).toContainText(
-      "LICENSE は CC BY 4.0 の表記に置き換わります"
-    );
-    // 取り込んだ中身にも LICENSE は出てこない (読み出しで外れる)。
-    await expect(fileTab(page, "LICENSE")).toHaveCount(0);
-
-    // 保存には編集元の版が要る (#664)。取り込んだ今の版を読んでから送る。
-    const opened = (await (
-      await page.request.get(`/api/sketches/${id}/files`)
-    ).json()) as { gist: { revision: string } };
-    const saved = await page.request.put(`/api/sketches/${id}/files`, {
-      headers: { Origin: WEB_ORIGIN },
-      data: {
-        files: { "index.html": "<!doctype html>\n", "sketch.js": "// after\n" },
-        baseRevision: opened.gist.revision,
-      },
-    });
-    expect(saved.status()).toBe(200);
-
-    const files = await readGistFiles(page.request, gistId);
-    expect(files["sketch.js"]).toBe("// after\n");
-    expect(files.LICENSE).toContain("SPDX-License-Identifier: CC-BY-4.0");
-    expect(files.LICENSE).not.toContain("E2E_AUTHOR_OWN_LICENSE");
   });
 
   test("アセットを使う作品は、ライセンス欄で数と出典の書き方を言い、LICENSE にファイル名を並べる", async ({
