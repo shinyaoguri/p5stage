@@ -2,3 +2,5 @@
 # wrangler.jsonc の vars は本番値なので、ローカルではここで上書きする。
 # astro dev (4321) から埋め込む場合と wrangler dev (8787) から埋め込む場合で本体オリジンが変わる。
 PUBLIC_WEB_ORIGIN="http://localhost:4321"
+# cast の顔のオリジン (#673)。cast の使い捨ての実行オリジン (`c-<鍵>`) を埋め込める親。
+PUBLIC_CAST_ORIGIN="http://cast.localhost:4321"

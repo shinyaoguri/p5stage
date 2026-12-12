@@ -15,10 +15,11 @@
       "pattern": "preview.p5stage.org",
       "custom_domain": true,
     },
-    // 作品ごとの実行オリジン `s-<鍵>.p5stage.org` (#628 / #662 / ADR 0103)。DNS は `*` の
-    // ワイルドカード (AAAA `100::`・Proxied)。本体・アセット・上の custom domain はルートより
-    // 優先されるので、ここへ来るのはそれ以外のホスト名。`s-<鍵>` の形でないものは
-    // src/served-origin.ts が 404 にする。
+    // 作品ごとの実行オリジン `s-<鍵>.p5stage.org` (#628 / #662 / ADR 0103) と、cast の使い捨ての
+    // 実行オリジン `c-<鍵>.p5stage.org` (#673 / ADR 0081 決定 5)。DNS は `*` のワイルドカード
+    // (AAAA `100::`・Proxied)。本体・アセット・cast・上の custom domain はルートより優先される
+    // ので、ここへ来るのはそれ以外のホスト名。どちらの形でもないものは src/served-origin.ts が
+    // 404 にする。
     {
       "pattern": "*.p5stage.org/*",
       "zone_name": "p5stage.org",
@@ -45,5 +46,10 @@
     // (preview.p5stage.org) に書き換えて渡すので、この検査は本番でだけ効く (単体テストで押さえる)。
     "PUBLIC_PREVIEW_ORIGIN": "https://preview.p5stage.org",
     "PUBLIC_SKETCH_ORIGIN_TEMPLATE": "https://s-{key}.p5stage.org",
+    // cast の画面のオリジンと、cast の使い捨ての実行オリジンのテンプレート (#673)。本体の
+    // wrangler.jsonc と同じ値にする。`c-<鍵>` の文書を埋め込めるのは cast の画面だけにする
+    // (src/served-origin.ts)。
+    "PUBLIC_CAST_ORIGIN": "https://cast.p5stage.org",
+    "PUBLIC_CAST_RUN_ORIGIN_TEMPLATE": "https://c-{key}.p5stage.org",
   },
 }
