@@ -95,7 +95,7 @@ describe("check-adr-format", () => {
   });
 });
 
-describe("check-adr-format の状態の語彙 (#603 / ADR 0113)", () => {
+describe("check-adr-format の状態の語彙 (#603 / ADR 0114)", () => {
   it("試行・採用・廃止・置換で始まる状態は通す (日付や補足が続いてよい)", async () => {
     await place(
       "0049-trial.md",
@@ -150,7 +150,7 @@ describe("check-adr-format の状態の語彙 (#603 / ADR 0113)", () => {
   });
 });
 
-describe("check-adr-format --stale-trials (#603 / ADR 0113)", () => {
+describe("check-adr-format --stale-trials (#603 / ADR 0114)", () => {
   it("始めた日から指定の日数を過ぎた試行を挙げて失敗する", async () => {
     await place("0049-old-trial.md", withState("試行 (2026-12-01)"));
     await place("0050-new-trial.md", withState("試行 (2026-12-10)"));

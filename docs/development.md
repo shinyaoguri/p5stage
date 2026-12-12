@@ -215,7 +215,7 @@ node scripts/e2e-flaky-tally.mjs shinyaoguri/p5stage --days 7 --threshold 3
 ## 見た目の判断の進め方
 
 web には PR プレビュー URL が出ないので、見た目は実装してマージする前に比べる
-([ADR 0113](decisions/0113-design-trials-before-implementation.md))。
+([ADR 0114](decisions/0114-design-trials-before-implementation.md))。
 
 1. 面ごとに「面の Issue」を 1 つ持ち、案・議論・選んだ理由はそのコメントに積む
 2. 2〜3 案を `apps/web/src/components/design-trials/<id>.astro` に本物のクラスとトークンで描き、

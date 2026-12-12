@@ -84,7 +84,7 @@ test.describe("見本帳", () => {
     );
     await expect(page.locator("#trials h2")).toHaveText("試行");
 
-    // 案は components/design-trials/ に 1 面 1 ファイルで置き、選んだら消す (ADR 0113)。
+    // 案は components/design-trials/ に 1 面 1 ファイルで置き、選んだら消す (ADR 0114)。
     // 並べていない時期もあるので、無ければ空の表示、あれば面ごとの形を見る。
     const trials = page.locator("#trials .design-trial");
     const count = await trials.count();

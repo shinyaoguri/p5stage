@@ -69,9 +69,9 @@ jobs:
           fi
           echo "隔離したままのテストは無い" | tee quarantine-report.txt
 
-      # 見た目の ADR は「試行」で起こし、数日使ってから「採用」にする (ADR 0113)。
+      # 見た目の ADR は「試行」で起こし、数日使ってから「採用」にする (ADR 0114)。
       # 試行のまま放置しないよう、始めた日から 7 日を過ぎたものを毎週知らせる。
-      - name: 試行のままの ADR (#603 / ADR 0113)
+      - name: 試行のままの ADR (#603 / ADR 0114)
         id: trials
         continue-on-error: true
         run: |
