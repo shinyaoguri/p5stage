@@ -1,9 +1,10 @@
 /**
- * 作品とスタジオの通報 (#451 / #529 / ADR 0085 の決定 1)。
+ * 作品・スタジオ・感想の通報 (#451 / #529 / #535 / ADR 0085 の決定 1)。
  *
  * 作品は帯の「情報」の終わりにある「この作品を通報」から開く。ログインしていて
  * 作者でない人にだけ出す (`SketchActions`)。スタジオはページの終わりの「このスタジオを
- * 通報」から開く (ログインしていて主催でない人にだけ)。理由を 6 つから選び、言葉は任意で
+ * 通報」から開く (ログインしていて主催でない人にだけ)。感想 (#535) はスタジオの感想の
+ * ダイアログの各感想の「通報」から開く (読める所属者のうち書いた本人以外)。理由を 6 つから選び、言葉は任意で
  * 添える。送ったら礼を出して閉じられるようにし、外れたかどうかは知らせない。
  */
 
@@ -30,6 +31,16 @@ export function reportSender(sketchId: string): ReportSender {
 /** `/api/studios/:id/report` に送る (#529)。 */
 export function studioReportSender(studioId: string): ReportSender {
   return sendTo(`/api/studios/${encodeURIComponent(studioId)}/report`);
+}
+
+/** `/api/studios/:id/feedback/:feedbackId/report` に送る (#535 / ADR 0120)。 */
+export function feedbackReportSender(
+  studioId: string,
+  feedbackId: string
+): ReportSender {
+  return sendTo(
+    `/api/studios/${encodeURIComponent(studioId)}/feedback/${encodeURIComponent(feedbackId)}/report`
+  );
 }
 
 function sendTo(path: string): ReportSender {
@@ -71,6 +82,12 @@ export const SKETCH_REPORT_WORDING: ReportWording = {
 export const STUDIO_REPORT_WORDING: ReportWording = {
   heading: "このスタジオを通報する",
   lead: "利用規約に反すると思うスタジオ (説明文・コレクション・募集の仕方など) を運営に知らせます。どの回のどこが問題かは、下の言葉に書いてください。主催には、誰が通報したかは伝わりません。",
+};
+
+/** 感想の通報の言葉 (#535)。主催は消せるが、繰り返す相手を運営に知らせるために通報もできる。 */
+export const FEEDBACK_REPORT_WORDING: ReportWording = {
+  heading: "この感想を通報する",
+  lead: "利用規約に反すると思う感想を運営に知らせます。書いた人には、誰が通報したかは伝わりません。",
 };
 
 export class ReportDialog {

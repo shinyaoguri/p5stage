@@ -66,6 +66,7 @@ import { canStartFromTemplate } from "../../../lib/studios/template";
 import { MEMBER_NAME_MAX_LENGTH } from "../../../lib/studios/input";
 import { renderDescription } from "../../../lib/studios/markdown";
 import { loadStudioPage } from "../../../lib/studios/store";
+import { feedbackButtonLabel } from "../../../lib/studios/feedback";
 import { currentSession } from "../../../lib/session/context";
 import { hideCodeOfCard, toSketchCards } from "../../../lib/sketches/card";
 import { sketchPath, sketchRevisionPath } from "../../../lib/sketches/content";
@@ -836,6 +837,22 @@ const memberGroups = [
                                     : "印を変える"}
                                 </button>
                               )}
+                              {/* 感想 (#535 / ADR 0120)。件数は所属者にだけ返る (非所属者は null)。
+                                並ぶ行は見える行だけなので、件数がある = 読める所属者 */}
+                              {item.feedbackCount !== null && (
+                                <button
+                                  class="button button-dense"
+                                  type="button"
+                                  data-feedback-open
+                                  data-collection-id={collection.id}
+                                  data-sketch-id={added.sketchId}
+                                  data-sketch-title={sketch.title}
+                                  data-feedback-count={item.feedbackCount}
+                                  disabled
+                                >
+                                  {feedbackButtonLabel(item.feedbackCount)}
+                                </button>
+                              )}
                             </div>
                           );
                         }}
@@ -982,6 +999,7 @@ const memberGroups = [
   import type { SubmitTargetState } from "../../../lib/studios/submit-target";
   import { buildConsentDialog } from "../../../scripts/auth/consent-dialog";
   import { startAwardButtons } from "../../../scripts/studios/award-dialog";
+  import { startFeedbackButtons } from "../../../scripts/studios/feedback-dialog";
   import { startCollectionMenu } from "../../../scripts/studios/collection-menu";
   import {
     StudioEntryDialog,
@@ -1147,6 +1165,10 @@ const memberGroups = [
     // 主催が出された作品に印を付ける (#533)。ボタンは主催にだけ描く。
     if (list && list.querySelector("[data-award-edit]") !== null) {
       startAwardButtons(list, studioId);
+    }
+    // 出した行への感想 (#535)。ボタンは読める所属者にだけ描く。
+    if (list && list.querySelector("[data-feedback-open]") !== null) {
+      startFeedbackButtons(list, studioId);
     }
     const nameForm = document.querySelector<HTMLFormElement>(
       "form[data-member-name-form]"

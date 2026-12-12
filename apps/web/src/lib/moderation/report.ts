@@ -5,16 +5,22 @@
  * API・管理画面が同じ理由の並びと検証を使う。
  */
 
-/** 通報の対象の種類 (`reports.target_type`)。 */
-export type ReportTarget = "sketch" | "studio";
+/** 通報の対象の種類 (`reports.target_type`)。感想は #535 / ADR 0120 で足した。 */
+export type ReportTarget = "sketch" | "studio" | "feedback";
 
 export function isReportTarget(value: unknown): value is ReportTarget {
-  return value === "sketch" || value === "studio";
+  return value === "sketch" || value === "studio" || value === "feedback";
 }
+
+const TARGET_LABELS: Record<ReportTarget, string> = {
+  sketch: "作品",
+  studio: "スタジオ",
+  feedback: "感想",
+};
 
 /** 管理画面に出す種類の表示名。 */
 export function reportTargetLabel(target: ReportTarget): string {
-  return target === "sketch" ? "作品" : "スタジオ";
+  return TARGET_LABELS[target];
 }
 
 /** 通報の理由。利用規約の禁止事項 (第 6 条) に沿う。並びは画面に出す順。 */
@@ -180,6 +186,39 @@ export function planStudioReport(
   return { kind: "accept" };
 }
 
+/** 感想を通報できるかの判断に要る状態 (#535 / ADR 0120)。無い・読めない感想は `null`。 */
+export interface FeedbackReportSubject {
+  /** 通報する人がその感想を書いた本人か。 */
+  readonly own: boolean;
+}
+
+/**
+ * 感想の通報を受けるか (ADR 0120 決定 6)。読めない感想 (非所属者・見えない行・消した・
+ * 取り下げ中) は「無い」と同じ 404。書いた本人は断る。主催は通報できる (消せるが、繰り返す
+ * 相手を運営に知らせる手段として残す)。
+ */
+export function planFeedbackReport(
+  subject: FeedbackReportSubject | null
+): ReportPlan {
+  if (subject === null) {
+    return {
+      kind: "reject",
+      status: 404,
+      code: "not_found",
+      message: "感想が見つかりません",
+    };
+  }
+  if (subject.own) {
+    return {
+      kind: "reject",
+      status: 422,
+      code: "own_feedback",
+      message: "自分の感想は通報できません",
+    };
+  }
+  return { kind: "accept" };
+}
+
 /**
  * スタジオの所属者と主催に見せる帯 (#529)。運営が制限した (`hidden`) 間だけ出す。
  * 理由・通報の数・通報者は出さない (決定 5 と同じく通報者を守るため)。
@@ -226,6 +265,10 @@ export function moderationHoldLabel(
   hold: ModerationHold | null,
   target: ReportTarget = "sketch"
 ): string {
+  if (target === "feedback") {
+    if (hold === "pending") return "仮に非表示 (判断待ち)";
+    return hold === "hidden" ? "非表示にしている" : "表示している";
+  }
   if (hold === "pending") return "仮に外している (判断待ち)";
   if (target === "studio") {
     return hold === "hidden" ? "制限している" : "制限していない";
@@ -247,15 +290,24 @@ export interface ModerationActionLabels {
 export function moderationActionLabels(
   target: ReportTarget
 ): ModerationActionLabels {
-  return target === "studio"
-    ? {
+  switch (target) {
+    case "studio":
+      return {
         hide: "制限する",
         dismiss: "問題なしとして戻す",
         restore: "制限を解く",
-      }
-    : {
+      };
+    case "feedback":
+      return {
+        hide: "非表示にする",
+        dismiss: "問題なしとして戻す",
+        restore: "表示に戻す",
+      };
+    case "sketch":
+      return {
         hide: "一覧から外す",
         dismiss: "問題なしとして戻す",
         restore: "一覧に戻す",
       };
+  }
 }

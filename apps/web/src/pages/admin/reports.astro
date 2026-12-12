@@ -2,13 +2,17 @@
 /**
  * 通報の確認 (#451 / #529 / ADR 0085 の決定 4 と追記)。
  *
- * 未処理の通報のある作品とスタジオを、種類の列を付けて混ぜ、通報の多い順に並べる。運営が
+ * 未処理の通報のある作品・スタジオ・感想を、種類の列を付けて混ぜ、通報の多い順に並べる。運営が
  * 処分する (作品は「一覧から外す」、スタジオは「制限する」— 一覧から外し、説明文を伏せ、
- * 新しい参加を止める) か「問題なしとして戻す」かを決める。どちらもその対象の未処理の
+ * 新しい参加を止める。感想は「非表示にする」— 書いた本人以外に見せない) か「問題なしとして
+ * 戻す」かを決める。どちらもその対象の未処理の
  * 通報を片付ける。処分しているものは下に並べ、後から戻せるようにする。
  *
+ * 感想 (#535 / ADR 0120) は、運営がスタジオの所属者ではなくページで読めないので、本文の
+ * 全文をここに出す。
+ *
  * 操作はフォームの POST (作品は `/api/admin/reports/:sketchId`、スタジオは
- * `/api/admin/reports/studios/:studioId`) で、クライアントの JS は使わない (ADR 0034)。
+ * `/api/admin/reports/studios/:studioId`、感想は `/api/admin/reports/feedback/:feedbackId`) で、クライアントの JS は使わない (ADR 0034)。
  * 認可は `/admin` と同じで、管理者でなければ本文の無い 404。
  */
 import { env } from "cloudflare:workers";
@@ -56,18 +60,32 @@ function reasonCounts(reports: readonly { readonly reason: string }[]) {
   })).filter((entry) => entry.count > 0);
 }
 
-const actionPath = (target: ReportTarget, id: string) =>
-  target === "sketch"
-    ? `/api/admin/reports/${encodeURIComponent(id)}`
-    : `/api/admin/reports/studios/${encodeURIComponent(id)}`;
+const ACTION_PREFIXES: Record<ReportTarget, string> = {
+  sketch: "/api/admin/reports/",
+  studio: "/api/admin/reports/studios/",
+  feedback: "/api/admin/reports/feedback/",
+};
 
-const targetPath = (target: ReportTarget, ownerLogin: string, id: string) =>
-  target === "sketch" ? sketchPath(ownerLogin, id) : studioPath(id);
+const actionPath = (target: ReportTarget, id: string) =>
+  `${ACTION_PREFIXES[target]}${encodeURIComponent(id)}`;
+
+/** 題のリンク先。感想は付いたスタジオ (運営は所属者でないので、members なら開けない)。 */
+const targetPath = (
+  target: ReportTarget,
+  ownerLogin: string,
+  id: string,
+  studioId: string | null
+): string | null => {
+  if (target === "sketch") return sketchPath(ownerLogin, id);
+  if (target === "studio") return studioPath(id);
+  return studioId === null ? null : studioPath(studioId);
+};
 
 /** 公開範囲の表示名。作品は公開 / 限定公開、スタジオは見える範囲。 */
 function visibilityLabel(target: ReportTarget, visibility: string): string {
   if (target === "sketch") return visibility === "public" ? "公開" : "限定公開";
-  return visibility === "members" ? "所属者だけ" : "URL を知る人";
+  const scope = visibility === "members" ? "所属者だけ" : "URL を知る人";
+  return target === "feedback" ? `スタジオは${scope}` : scope;
 }
 ---
 
@@ -98,6 +116,9 @@ function visibilityLabel(target: ReportTarget, visibility: string): string {
                 data-studio-id={
                   entry.targetType === "studio" ? entry.targetId : undefined
                 }
+                data-feedback-id={
+                  entry.targetType === "feedback" ? entry.targetId : undefined
+                }
               >
                 <div class="report-head">
                   <span class="chip chip-scope target-type">
@@ -108,11 +129,14 @@ function visibilityLabel(target: ReportTarget, visibility: string): string {
                   ) : (
                     <a
                       class="title"
-                      href={targetPath(
-                        entry.targetType,
-                        entry.ownerLogin,
-                        entry.targetId
-                      )}
+                      href={
+                        targetPath(
+                          entry.targetType,
+                          entry.ownerLogin,
+                          entry.targetId,
+                          entry.studioId
+                        ) ?? undefined
+                      }
                     >
                       {entry.title}
                     </a>
@@ -125,6 +149,11 @@ function visibilityLabel(target: ReportTarget, visibility: string): string {
                     </span>
                   </span>
                 </div>
+                {entry.body !== null && (
+                  <p class="report-body" data-feedback-body>
+                    {entry.body}
+                  </p>
+                )}
                 <p class="counts">
                   {entry.reports.length} 件:{" "}
                   {reasonCounts(entry.reports)
@@ -181,7 +210,7 @@ function visibilityLabel(target: ReportTarget, visibility: string): string {
     </section>
 
     <section aria-labelledby="hidden-heading">
-      <h2 id="hidden-heading">処分している作品とスタジオ</h2>
+      <h2 id="hidden-heading">処分している作品・スタジオ・感想</h2>
       {hidden.length === 0 ? (
         <p class="note">処分しているものはありません</p>
       ) : (
@@ -196,20 +225,33 @@ function visibilityLabel(target: ReportTarget, visibility: string): string {
               data-studio-id={
                 entry.targetType === "studio" ? entry.targetId : undefined
               }
+              data-feedback-id={
+                entry.targetType === "feedback" ? entry.targetId : undefined
+              }
             >
               <span class="chip chip-scope target-type">
                 {reportTargetLabel(entry.targetType)}
               </span>
-              <a
-                href={targetPath(
-                  entry.targetType,
-                  entry.ownerLogin,
-                  entry.targetId
-                )}
-              >
-                {entry.title}
-              </a>
+              {entry.targetType === "feedback" ? (
+                <span>{entry.title}</span>
+              ) : (
+                <a
+                  href={
+                    targetPath(
+                      entry.targetType,
+                      entry.ownerLogin,
+                      entry.targetId,
+                      null
+                    ) ?? undefined
+                  }
+                >
+                  {entry.title}
+                </a>
+              )}
               <span class="note">@{entry.ownerLogin}</span>
+              {entry.body !== null && (
+                <p class="report-body hidden-body">{entry.body}</p>
+              )}
               <form
                 method="post"
                 action={actionPath(entry.targetType, entry.targetId)}
@@ -309,6 +351,19 @@ function visibilityLabel(target: ReportTarget, visibility: string): string {
     margin: 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  /* 感想の本文 (#535)。運営が判断するための全文で、通報者の言葉と区別して枠に入れる。 */
+  .report-body {
+    margin: 0;
+    padding: var(--unit);
+    border: var(--stroke-rule) solid var(--rule);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .hidden-body {
+    flex-basis: 100%;
   }
 
   .report-actions {

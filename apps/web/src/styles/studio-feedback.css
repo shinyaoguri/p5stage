@@ -1,0 +1,62 @@
+/*
+ * スタジオに出した行への感想のダイアログ (#535 / ADR 0120)。パネルそのものは dialog.css の
+ * `.app-dialog` で、ここは感想の並びと書く欄だけを持つ。
+ *
+ * JS が組み立てる DOM なので、Astro のスコープ付き CSS は届かない (dialog.css と同じ事情)。
+ */
+
+.studio-feedback-dialog {
+  width: min(36rem, calc(100vw - 2rem));
+}
+
+.studio-feedback-list {
+  display: grid;
+  gap: var(--unit);
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-feedback-item {
+  display: grid;
+  gap: calc(var(--unit) / 2);
+  padding: var(--unit) 0;
+  border-top: var(--stroke-rule) solid var(--rule);
+}
+
+.studio-feedback-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--unit);
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.studio-feedback-author {
+  color: var(--fg);
+}
+
+/* 本文はテキストで、改行を保つ (リンクにも Markdown にもしない)。 */
+.studio-feedback-body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.studio-feedback-held {
+  margin: 0;
+  color: var(--warn);
+  font-size: var(--text-meta);
+}
+
+.studio-feedback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--unit);
+}
+
+.studio-feedback-empty {
+  margin: 0 0 1rem;
+  color: var(--muted);
+}

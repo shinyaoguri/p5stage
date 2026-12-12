@@ -101,6 +101,14 @@
       "namespace_id": "451001",
       "simple": { "limit": 10, "period": 60 },
     },
+    // スタジオに出した行へ感想を書く頻度の上限 (#535 / ADR 0120 決定 2)。鍵は利用者 ID で、
+    // 1 人あたり 60 秒に 10 件まで (`lib/studios/feedback-rate-limit.ts`)。期間は
+    // `FEEDBACK_RATE_LIMIT_PERIOD_SECONDS` と揃える (`test/feedback-rate-limit.test.ts` が見る)。
+    {
+      "name": "FEEDBACK_RATE_LIMITER",
+      "namespace_id": "535001",
+      "simple": { "limit": 10, "period": 60 },
+    },
   ],
   // 準リアルタイム同期の配信 (Phase 4-2 / ADR 0017)。作品 1 件 = DO 1 つで、
   // 流すのはリビジョン SHA だけ (中身は上の CONTENT から配る)。
