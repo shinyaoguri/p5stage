@@ -69,6 +69,15 @@ jobs:
           fi
           echo "隔離したままのテストは無い" | tee quarantine-report.txt
 
+      # 見た目の ADR は「試行」で起こし、数日使ってから「採用」にする (ADR 0114)。
+      # 試行のまま放置しないよう、始めた日から 7 日を過ぎたものを毎週知らせる。
+      - name: 試行のままの ADR (#603 / ADR 0114)
+        id: trials
+        continue-on-error: true
+        run: |
+          node scripts/check-adr-format.mjs --stale-trials=7 2>&1 | tee trials-report.txt
+          exit "${PIPESTATUS[0]}"
+
       - name: リンク切れチェック (lychee)
         id: lychee
         uses: lycheeverse/lychee-action@v2
@@ -83,7 +92,7 @@ jobs:
           fail: false
 
       - name: ドリフトを Issue へ知らせる
-        if: steps.refs.outcome == 'failure' || steps.milestones.outcome == 'failure' || steps.flaky.outcome == 'failure' || steps.quarantine.outcome == 'failure' || steps.lychee.outputs.exit_code != '0'
+        if: steps.refs.outcome == 'failure' || steps.milestones.outcome == 'failure' || steps.flaky.outcome == 'failure' || steps.quarantine.outcome == 'failure' || steps.trials.outcome == 'failure' || steps.lychee.outputs.exit_code != '0'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -108,6 +117,11 @@ jobs:
             cat quarantine-report.txt 2>/dev/null || echo "(green)"
             echo '```'
             echo
+            echo "## 試行のままの ADR (scripts/check-adr-format.mjs --stale-trials=7)"
+            echo '```'
+            cat trials-report.txt 2>/dev/null || echo "(green)"
+            echo '```'
+            echo
             echo "## リンクチェック (lychee)"
             cat lychee-report.md 2>/dev/null || echo "(green)"
             echo
@@ -128,5 +142,5 @@ jobs:
           fi
 
       - name: 検知があれば run を赤にする
-        if: steps.refs.outcome == 'failure' || steps.milestones.outcome == 'failure' || steps.flaky.outcome == 'failure' || steps.quarantine.outcome == 'failure' || steps.lychee.outputs.exit_code != '0'
+        if: steps.refs.outcome == 'failure' || steps.milestones.outcome == 'failure' || steps.flaky.outcome == 'failure' || steps.quarantine.outcome == 'failure' || steps.trials.outcome == 'failure' || steps.lychee.outputs.exit_code != '0'
         run: exit 1
