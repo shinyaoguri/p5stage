@@ -73,8 +73,8 @@ export function parseStudioInput(body: unknown): StudioInput {
  * 見える範囲と参加の仕方の変更の本文を読む (ADR 0043 の決定 6・7)。
  *
  * 2 つは組で受ける。片方だけを変えられる形にすると、「open のまま members へ狭める」
- * のように組として成り立たない状態を作れてしまう。open は unlisted のときだけ
- * (members のページは所属者にしか見えず、誰も「参加する」を押せない)。
+ * のように組として成り立たない状態を作れてしまう。open は members 以外のときだけ
+ * (members のページは所属者にしか見えず、誰も「参加する」を押せない — ADR 0115)。
  */
 export function parseStudioAccessInput(body: unknown): StudioAccessInput {
   const record = asObject(body);
@@ -82,7 +82,7 @@ export function parseStudioAccessInput(body: unknown): StudioAccessInput {
   const visibility = record.visibility;
   if (!STUDIO_VISIBILITIES.includes(visibility as StudioVisibility)) {
     throw new StudioInputError(
-      "見える範囲は members か unlisted で指定してください"
+      "見える範囲は members・unlisted・public のどれかで指定してください"
     );
   }
   const joinPolicy = record.joinPolicy;
@@ -91,9 +91,9 @@ export function parseStudioAccessInput(body: unknown): StudioAccessInput {
       "参加の仕方は invite か open で指定してください"
     );
   }
-  if (joinPolicy === "open" && visibility !== "unlisted") {
+  if (joinPolicy === "open" && visibility === "members") {
     throw new StudioInputError(
-      "誰でも参加できるようにするには、見える範囲を「URL を知る人」にしてください"
+      "誰でも参加できるようにするには、見える範囲を「URL を知る人」か「公開」にしてください"
     );
   }
   return {

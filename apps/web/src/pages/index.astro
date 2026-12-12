@@ -10,7 +10,7 @@
  * 見せ、共有キャッシュ (`s-maxage=60`) から配る。閲覧者ごとの違いはヘッダーの
  * ログイン欄だけで、そこは JS が後から描く (`SiteHeader.astro`)。
  *
- * 並びは上から、ヒーロー → ライブ中 → 新着 → タグから → できること。
+ * 並びは上から、ヒーロー → ライブ中 → 新着 → スタジオ → タグから → できること。
  *
  * - **ヒーロー**は 2 カラム。左に見出しとボタン、右に枠で囲んだ見本 (実行中のコードと
  *   動いている面) を置く。作品の上に文字を重ねない (ADR 0067 決定 6)
@@ -24,16 +24,19 @@ import { env } from "cloudflare:workers";
 
 import LocalTime from "../components/LocalTime.astro";
 import SketchGrid from "../components/SketchGrid.astro";
+import StudioCards from "../components/StudioCards.astro";
 import TagChips from "../components/TagChips.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../lib/assets/delivery-origin";
 import { HERO_SKETCH_CODE, HERO_SKETCH_FILE } from "../lib/home/hero-sketch";
 import { loadLiveShelf } from "../lib/home/live-shelf";
+import { loadStudioShelf } from "../lib/home/studio-shelf";
 import { loadTagShelves } from "../lib/home/tag-shelves";
 import { toSketchCards } from "../lib/sketches/card";
 import { tagPath } from "../lib/sketches/content";
 import { exploreHref } from "../lib/sketches/explore-query";
 import { listPublicSketches } from "../lib/sketches/store";
+import { STUDIO_LIST_PATH } from "../lib/studios/listing";
 
 export const prerender = false;
 
@@ -74,11 +77,14 @@ try {
  *   棚ごと (見出しも) 出さない。**HTML に焼くだけで、開いたまま追わない** — このページは
  *   共有キャッシュに載るので、出入りは最大 60 秒遅れる (ADR 0037 の追記「トップの棚」)
  * - タグから (#453): 人気タグの上位を棚に、残りをチップに。作品の少ないタグは棚にしない
+ * - スタジオ (#455 / ADR 0115): 公開のスタジオの一覧と同じ並びの先頭。作品の少ない
+ *   スタジオは出さず、出すものが無ければ null で棚ごと出さない
  */
-const [latest, liveCards, tagShelves] = await Promise.all([
+const [latest, liveCards, tagShelves, studioShelf] = await Promise.all([
   listPublicSketches(env.DB, LATEST_LIMIT),
   loadLiveShelf(env.DB, LIVE_LIMIT, assetsOrigin()),
   loadTagShelves(env.DB, assetsOrigin()),
+  loadStudioShelf(env.DB, Date.now()),
 ]);
 const cards = toSketchCards(latest.items, assetsOrigin());
 const latestUpdatedAt = cards[0]?.updatedAt ?? null;
@@ -197,6 +203,19 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
           <SketchGrid cards={cards} shelf />
         )}
       </section>
+
+      {/* スタジオの棚 (#455)。受付中の回の締切が近いものから。続きは公開のスタジオの一覧へ */}
+      {studioShelf !== null && (
+        <section class="shelf studio-shelf" aria-labelledby="studio-heading">
+          <div class="shelf-head">
+            <h2 id="studio-heading">スタジオ</h2>
+            <a class="shelf-more" href={STUDIO_LIST_PATH}>
+              すべてのスタジオを見る<span aria-hidden="true"> →</span>
+            </a>
+          </div>
+          <StudioCards studios={studioShelf} id="studio-shelf" />
+        </section>
+      )}
 
       {showTags && (
         <section class="tags" aria-labelledby="tags-heading">

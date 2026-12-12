@@ -28,10 +28,13 @@ import {
   isCodeHidden,
   isEntryShown,
   isEntryVisible,
+  isListedVisibility,
+  isOutward,
   isWidening,
   publicOnlyBlocks,
   receivingState,
   visibleCollections,
+  widening,
 } from "../src/lib/studios/access";
 
 const HOST = 1;
@@ -55,7 +58,7 @@ const ownWork = {
 
 describe("canViewStudio", () => {
   it("主催とメンバーは、どちらの見える範囲でも見られる", () => {
-    for (const visibility of ["members", "unlisted"] as const) {
+    for (const visibility of ["members", "unlisted", "public"] as const) {
       expect(canViewStudio("host", visibility)).toBe(true);
       expect(canViewStudio("member", visibility)).toBe(true);
     }
@@ -67,6 +70,24 @@ describe("canViewStudio", () => {
 
   it("非所属者も unlisted のスタジオは見られる", () => {
     expect(canViewStudio(null, "unlisted")).toBe(true);
+  });
+
+  it("public は誰が見られるかが unlisted と同じ (#455)", () => {
+    expect(canViewStudio(null, "public")).toBe(true);
+  });
+});
+
+describe("isOutward / isListedVisibility (#455)", () => {
+  it("外に開いているのは members 以外", () => {
+    expect(isOutward("members")).toBe(false);
+    expect(isOutward("unlisted")).toBe(true);
+    expect(isOutward("public")).toBe(true);
+  });
+
+  it("一覧に載るのは public だけ", () => {
+    expect(isListedVisibility("members")).toBe(false);
+    expect(isListedVisibility("unlisted")).toBe(false);
+    expect(isListedVisibility("public")).toBe(true);
   });
 });
 
@@ -99,6 +120,7 @@ describe("entryExposure", () => {
   it("members 以外のスタジオに出した作品は、外に出ることを承知で出したと記録する", () => {
     expect(entryExposure("members")).toBe(false);
     expect(entryExposure("unlisted")).toBe(true);
+    expect(entryExposure("public")).toBe(true);
   });
 });
 
@@ -112,6 +134,12 @@ describe("canJoinOpen", () => {
 
   it("unlisted かつ open で受付中なら、非所属者は参加できる", () => {
     expect(canJoinOpen(null, openStudio)).toBe(true);
+  });
+
+  it("public かつ open でも、非所属者は参加できる (#455)", () => {
+    expect(canJoinOpen(null, { ...openStudio, visibility: "public" })).toBe(
+      true
+    );
   });
 
   it("既に所属していれば参加の導線は出さない", () => {
@@ -162,15 +190,34 @@ describe("joinStopped / studioDescriptionsShown (#529)", () => {
   });
 });
 
-describe("isWidening", () => {
-  it("members から unlisted は広げる操作", () => {
+describe("isWidening / widening", () => {
+  it("members から unlisted は広げる操作 (外に開く)", () => {
     expect(isWidening("members", "unlisted")).toBe(true);
+    expect(widening("members", "unlisted")).toBe("outward");
+  });
+
+  it("members から public は外に開く操作として確かめる (一覧に載ることも含む)", () => {
+    expect(isWidening("members", "public")).toBe(true);
+    expect(widening("members", "public")).toBe("outward");
+  });
+
+  it("unlisted から public は一覧に載せる広げる操作 (#455)", () => {
+    expect(isWidening("unlisted", "public")).toBe(true);
+    expect(widening("unlisted", "public")).toBe("listed");
   });
 
   it("同じ範囲のまま・狭める操作は広げる操作ではない", () => {
-    expect(isWidening("members", "members")).toBe(false);
-    expect(isWidening("unlisted", "unlisted")).toBe(false);
-    expect(isWidening("unlisted", "members")).toBe(false);
+    for (const [from, to] of [
+      ["members", "members"],
+      ["unlisted", "unlisted"],
+      ["public", "public"],
+      ["unlisted", "members"],
+      ["public", "unlisted"],
+      ["public", "members"],
+    ] as const) {
+      expect(isWidening(from, to)).toBe(false);
+      expect(widening(from, to)).toBeNull();
+    }
   });
 });
 

@@ -470,7 +470,7 @@ const SHOTS = [
   {
     file: "studio-access.png",
     caption:
-      "スタジオの設定 (主催 — 見える範囲と参加の仕方。広げても、これまでの限定公開の作品は外から見えないままと示す #283)",
+      "スタジオの設定 (主催 — 見える範囲 (所属者だけ・URL を知る人・公開 #455) と参加の仕方。広げても、これまでの限定公開の作品は外から見えないままと示す #283)",
   },
   {
     file: "studio-outsider.png",
@@ -578,6 +578,16 @@ const SHOTS = [
     file: "studio-restricted.png",
     caption:
       "スタジオのページ (メンバー — 運営により制限中の帯。説明文は描かず、理由・件数・通報者は出さない。外に開いたスタジオには「p5stage が主催するものではありません」#529)",
+  },
+  {
+    file: "studio-listing-confirm.png",
+    caption:
+      "スタジオの設定 (主催 — 「URL を知る人」から「公開」へ広げる前の確かめ。一覧・トップの棚・検索に載ることを言う #455)",
+  },
+  {
+    file: "studio-list.png",
+    caption:
+      "公開のスタジオの一覧 (/explore/studios — 受付中の回があるスタジオを締切が近い順に。カードは題・主催・受付中の回と締切・作品数 #455)",
   },
 ] as const;
 
@@ -1568,6 +1578,86 @@ test.describe("画面の証跡 @shots", () => {
     } finally {
       await context.close();
     }
+  });
+
+  test("公開のスタジオの一覧 @shots", async ({ page }) => {
+    // 「URL を知る人」から「公開」へ広げて一覧に載せる (#455 / ADR 0115)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const soon = await createStudioAsHost(page, {
+      title: "冬のジェネラティブ・コンテスト",
+    });
+    await addCollection(page, {
+      title: "第 1 回 お題「雪」",
+      deadline: "2099-01-15T23:59",
+    });
+    await callApi(page, "PATCH", `/api/studios/${soon}`, {
+      visibility: "unlisted",
+      joinPolicy: "open",
+    });
+    await page.goto(`/studios/${soon}/settings`);
+    await formsReady(page);
+    const access = page.locator("#studio-access");
+    await access.locator("input[name='visibility'][value='public']").check();
+    await access.getByRole("button", { name: "保存" }).click();
+    await expect(confirmDialog(page)).toBeVisible();
+    await settle(page);
+    await confirmDialog(page).screenshot({
+      path: `${OUT}/studio-listing-confirm.png`,
+    });
+    await answerConfirm(page, "広げる");
+    await expect(page.locator("#studio-access-form")).toHaveAttribute(
+      "data-current-visibility",
+      "public"
+    );
+
+    // 締切の遠い回のスタジオと、受付中の回の無いスタジオも並べる。ログインは済んでいるので
+    // 作る欄から直に作る (`createStudioAsHost` はログインから始める)。
+    const create = async (title: string): Promise<string> => {
+      await page.goto("/studios");
+      const form = page.locator("#studio-create-form");
+      await form.getByLabel("タイトル").fill(title);
+      await form.getByRole("button", { name: "作る" }).click();
+      await expect(page.locator("#studio-title")).toHaveText(title);
+      return new URL(page.url()).pathname.split("/")[2] ?? "";
+    };
+    const later = await create("p5.js 読書会");
+    await addCollection(page, {
+      title: "3 章の課題",
+      deadline: "2099-03-01T18:00",
+    });
+    const plain = await create("タイポグラフィ勉強会 2026");
+    for (const id of [later, plain]) {
+      await callApi(page, "PATCH", `/api/studios/${id}`, {
+        visibility: "public",
+        joinPolicy: "invite",
+      });
+    }
+
+    await page.goto("/explore/studios");
+    const cards = [soon, later, plain].map((id) =>
+      page.locator(`#studio-list [data-studio-id='${id}']`)
+    );
+    for (const card of cards) await expect(card).toBeVisible();
+    await settle(page);
+    // 一覧は共有の D1 にあるほかのテストのスタジオも並ぶので、撮ったものの範囲だけを切り出す。
+    const boxes = await Promise.all(cards.map((card) => card.boundingBox()));
+    const heading = await page.locator("main h1").boundingBox();
+    if (heading === null || boxes.some((box) => box === null)) {
+      throw new Error("カードが見つかりません");
+    }
+    const placed = boxes.filter((box) => box !== null);
+    const left = Math.min(heading.x, ...placed.map((box) => box.x));
+    const right = Math.max(...placed.map((box) => box.x + box.width));
+    const bottom = Math.max(...placed.map((box) => box.y + box.height));
+    await page.screenshot({
+      path: `${OUT}/studio-list.png`,
+      clip: {
+        x: left - 12,
+        y: heading.y - 12,
+        width: right - left + 24,
+        height: bottom - heading.y + 24,
+      },
+    });
   });
 
   test("スタジオの中だけの名前 @shots", async ({ page, browser }) => {

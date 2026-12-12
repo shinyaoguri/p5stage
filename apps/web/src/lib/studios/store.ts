@@ -38,6 +38,7 @@ import {
 import { orderByAward } from "./award";
 import { duplicateCollections, duplicateOffset } from "./duplicate";
 import { generateInviteToken, generateStudioId } from "./id";
+import { containsPattern, type ListedStudio } from "./listing";
 import { LINEAGE_LIMIT, LINEAGE_MAX_DEPTH, type LineageItem } from "./lineage";
 import type { GistCloneTarget } from "./gist-clone";
 import type { SubmitTargetRow } from "./submit-target";
@@ -504,7 +505,7 @@ export async function joinByInviteToken(
  * ページの「参加する」からメンバーとして参加する (ADR 0043 の決定 7)。参加後の立場を返し、
  * 参加させられなければ null。
  *
- * 許す条件 (`access.ts` の `canJoinOpen` — unlisted かつ open で受付中、運営が参加を
+ * 許す条件 (`access.ts` の `canJoinOpen` — members 以外かつ open で受付中、運営が参加を
  * 止めていない) を INSERT の
  * 条件に置く。主催が参加の仕方を invite に戻した直後に古い画面から押されても入れない。
  * 既に所属していれば (主催も) 立場をそのまま返す — 招待 URL の参加と同じ。
@@ -520,7 +521,7 @@ export async function joinOpenStudio(
       .prepare(
         `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
            SELECT id, ?, 'member', ? FROM studios
-            WHERE id = ? AND visibility = 'unlisted' AND join_policy = 'open'
+            WHERE id = ? AND visibility <> 'members' AND join_policy = 'open'
               AND archived_at IS NULL AND deleted_at IS NULL
               AND ${JOIN_NOT_STOPPED} AND ${NOT_REMOVED}
          ON CONFLICT (studio_id, user_id) DO NOTHING`
@@ -2329,4 +2330,121 @@ export async function countGistCloneEntries(
     .bind(studioId)
     .first<{ included: number; excluded: number }>();
   return { included: row?.included ?? 0, excluded: row?.excluded ?? 0 };
+}
+
+// --- スタジオの一覧・棚・検索 (#455 / ADR 0115) ------------------------------
+
+interface ListedStudioRow {
+  readonly id: string;
+  readonly title: string;
+  readonly created_at: number;
+  readonly owner_login: string;
+  readonly round_title: string | null;
+  readonly round_deadline_at: number | null;
+  readonly works: number;
+}
+
+/**
+ * 一覧・棚・検索に共通の問い合わせ。`extra` は載るスタジオ (`st`) に足す条件、`args` は
+ * その bind。規則は `listing.ts` の冒頭に書いたとおり。
+ *
+ * 受付中の回は窓関数でスタジオごとに締切の最も近い 1 つを選ぶ (同じ締切なら並び順)。
+ * 作品数は非所属者に見える行 (`isEntryShown(null, …)` と同じ規則) を作品ごとに数える。
+ */
+async function queryListedStudios(
+  db: D1Database,
+  now: number,
+  limit: number,
+  extra: string,
+  args: readonly (string | number)[]
+): Promise<readonly ListedStudio[]> {
+  const { results } = await db
+    .prepare(
+      `WITH listed AS (
+         SELECT st.id, st.title, st.created_at, st.archived_at,
+                u.login AS owner_login
+           FROM studios st
+           JOIN users u ON u.id = st.owner_id
+          WHERE st.visibility = 'public'
+            AND st.deleted_at IS NULL
+            AND st.moderation_hold IS NULL
+            ${extra}
+       ),
+       rounds AS (
+         SELECT c.studio_id, c.title, c.deadline_at,
+                ROW_NUMBER() OVER (
+                  PARTITION BY c.studio_id
+                  ORDER BY c.deadline_at, c.position, c.id
+                ) AS nearest
+           FROM studio_collections c
+           JOIN listed l ON l.id = c.studio_id
+          WHERE l.archived_at IS NULL
+            AND c.draft = 0
+            AND (c.opens_at IS NULL OR c.opens_at <= ?)
+            AND c.deadline_at IS NOT NULL
+            AND ? <= c.deadline_at
+       )
+       SELECT l.id, l.title, l.created_at, l.owner_login,
+              r.title AS round_title, r.deadline_at AS round_deadline_at,
+              (SELECT COUNT(DISTINCT e.sketch_id)
+                 FROM studio_entries e
+                 JOIN studio_collections ec ON ec.id = e.collection_id
+                 JOIN sketches s ON s.id = e.sketch_id
+                WHERE ec.studio_id = l.id
+                  AND ec.draft = 0
+                  AND s.deleted_at IS NULL
+                  AND NOT (ec.hosts_only = 1 AND e.kind = 'entry')
+                  AND (s.visibility = 'public' OR e.exposed = 1)) AS works
+         FROM listed l
+         LEFT JOIN rounds r ON r.studio_id = l.id AND r.nearest = 1
+        ORDER BY r.deadline_at IS NULL, r.deadline_at, l.created_at DESC, l.id
+        LIMIT ?`
+    )
+    .bind(...args, now, now, limit)
+    .all<ListedStudioRow>();
+
+  return results.map((row) => ({
+    id: row.id,
+    title: row.title,
+    ownerLogin: row.owner_login,
+    createdAt: row.created_at,
+    openRound:
+      row.round_title === null || row.round_deadline_at === null
+        ? null
+        : { title: row.round_title, deadlineAt: row.round_deadline_at },
+    works: Number(row.works),
+  }));
+}
+
+/** スタジオの一覧 (`/explore/studios`) とトップの棚の並び。 */
+export function listPublicStudios(
+  db: D1Database,
+  now: number,
+  limit: number
+): Promise<readonly ListedStudio[]> {
+  return queryListedStudios(db, now, limit, "", []);
+}
+
+/**
+ * 検索語をすべて題か説明に含む公開のスタジオ (ADR 0115 の決定 4)。並びは一覧と同じ。
+ * 語が無ければ何も引かない。
+ */
+export function searchPublicStudios(
+  db: D1Database,
+  terms: readonly string[],
+  now: number,
+  limit: number
+): Promise<readonly ListedStudio[]> {
+  if (terms.length === 0) return Promise.resolve([]);
+  const extra = terms
+    .map(
+      () =>
+        "AND (st.title LIKE ? ESCAPE '\\' OR st.description LIKE ? ESCAPE '\\')"
+    )
+    .join("\n            ");
+  const args = terms.flatMap((term) => {
+    const pattern = containsPattern(term);
+    return [pattern, pattern];
+  });
+  return queryListedStudios(db, now, limit, extra, args);
 }

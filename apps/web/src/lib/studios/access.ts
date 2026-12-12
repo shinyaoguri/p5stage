@@ -7,8 +7,9 @@
  *
  * 立場 (`role`) の null は「所属していない」(未ログインを含む)。見える範囲が
  * members のスタジオは、非所属者に存在ごと見せない (呼び出し側は 404 に倒す)。
- * unlisted のスタジオは非所属者にも見せるが、members の間に出された限定公開の
- * 作品は見せない (ADR 0043 の決定 6 — 作者の知らないうちに外へ出さない)。
+ * unlisted と public のスタジオは非所属者にも見せるが、members の間に出された限定公開の
+ * 作品は見せない (ADR 0043 の決定 6 — 作者の知らないうちに外へ出さない)。public は
+ * 誰が見られるかが unlisted と同じで、一覧に載るかだけが違う (ADR 0115)。
  */
 
 import type { ModerationHold } from "../moderation/report";
@@ -23,13 +24,26 @@ import type {
 
 /**
  * スタジオページを見られるか。所属者は常に (受付を閉じたスタジオも読める)。
- * 非所属者は見える範囲が unlisted のときだけ。
+ * 非所属者は見える範囲が members 以外 (unlisted・public) のとき。
  */
 export function canViewStudio(
   role: StudioRole | null,
   visibility: StudioVisibility
 ): boolean {
-  return role !== null || visibility === "unlisted";
+  return role !== null || isOutward(visibility);
+}
+
+/**
+ * 外に開いた範囲か (unlisted・public)。URL を知る人なら所属していなくても見られる。
+ * 一覧に載るのは public だけ (`isListedVisibility`)。
+ */
+export function isOutward(visibility: StudioVisibility): boolean {
+  return visibility !== "members";
+}
+
+/** スタジオの一覧・トップの棚・検索に載る範囲か (ADR 0115)。 */
+export function isListedVisibility(visibility: StudioVisibility): boolean {
+  return visibility === "public";
 }
 
 /**
@@ -127,7 +141,7 @@ export function canAward(role: StudioRole | null, kind: EntryKind): boolean {
 
 /** 作品を出した時点の見える範囲から、外に出ることを承知で出したか (`exposed`) を決める。 */
 export function entryExposure(visibility: StudioVisibility): boolean {
-  return visibility !== "members";
+  return isOutward(visibility);
 }
 
 /** ページの「参加する」で参加できるかの判定に要る、スタジオの状態。 */
@@ -141,7 +155,7 @@ export interface OpenJoinTarget {
 /**
  * 招待 URL なしで、ページの「参加する」から参加できるか (ADR 0043 の決定 7)。
  *
- * 未所属で、スタジオが unlisted かつ open で、受付中で、運営が参加を止めていない
+ * 未所属で、スタジオが members 以外 (unlisted・public) かつ open で、受付中で、運営が参加を止めていない
  * (`joinStopped`) とき。ログインしているかは呼び出し側が見る (未ログインならログインを挟む)。
  */
 export function canJoinOpen(
@@ -150,7 +164,7 @@ export function canJoinOpen(
 ): boolean {
   return (
     role === null &&
-    studio.visibility === "unlisted" &&
+    isOutward(studio.visibility) &&
     studio.joinPolicy === "open" &&
     studio.archivedAt === null &&
     !joinStopped(studio.moderationHold)
@@ -180,14 +194,34 @@ export function studioDescriptionsShown(hold: ModerationHold | null): boolean {
 }
 
 /**
- * 見える範囲を広げる操作か。広げるときは、これから出される作品が外から見えるように
- * なることと、これまでの限定公開の作品は外から見えないままであることを主催に示す。
+ * 範囲を広げるときに主催へ示すこと (ADR 0115 の決定 1)。
+ *
+ * - `outward` — members から外に開く。これから出される作品が外から見えるようになること、
+ *   これまでの限定公開の作品は外から見えないままであることを示す (public へ一度に広げる
+ *   ときは、一覧に載ることも添える)
+ * - `listed` — unlisted から public へ。一覧・トップの棚・検索に載り、誰でも見つけられる
+ *   ようになることを示す (外から見える作品は変わらない)
+ * - `null` — 広げない (同じか狭める)
+ */
+export type Widening = "outward" | "listed";
+
+export function widening(
+  from: StudioVisibility,
+  to: StudioVisibility
+): Widening | null {
+  if (!isOutward(from) && isOutward(to)) return "outward";
+  if (!isListedVisibility(from) && isListedVisibility(to)) return "listed";
+  return null;
+}
+
+/**
+ * 見える範囲を広げる操作か (`widening` が null でない)。広げるときは送る前に主催に確かめる。
  */
 export function isWidening(
   from: StudioVisibility,
   to: StudioVisibility
 ): boolean {
-  return from === "members" && to !== "members";
+  return widening(from, to) !== null;
 }
 
 /** スタジオの編集・コレクションの作成・招待 URL の再発行ができるか。主催だけ。 */
@@ -504,7 +538,7 @@ function isCollectionVisible(role: StudioRole, draft: boolean): boolean {
 /**
  * その立場に見えるコレクションだけを残す。並びは保つ。
  *
- * 準備中 (draft) は主催にだけ。非所属者には、見られるスタジオ (unlisted) なら
+ * 準備中 (draft) は主催にだけ。非所属者には、見られるスタジオ (unlisted・public) なら
  * メンバーと同じく準備中以外を、見られないスタジオなら何も見せない。
  */
 export function visibleCollections<T extends Pick<StudioCollection, "draft">>(
