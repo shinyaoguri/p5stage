@@ -13,6 +13,7 @@
 
 import type { APIRoute } from "astro";
 
+import { trustedOrigins } from "../../../lib/cast/cast-origin";
 import { buildAuthorizeUrl } from "../../../lib/github/oauth";
 import {
   buildClearedReturnToCookie,
@@ -53,7 +54,11 @@ export const GET: APIRoute = ({ url }) => {
 
   // 戻り先が無い・通らないときは、前の認可フローの残りを確実に消す (別のフローの
   // 戻り先を取り違えない)。
-  const next = sanitizeReturnTo(url.searchParams.get(NEXT_PARAM));
+  // 戻り先は本体のパスか、cast の顔の URL (#673 / ADR 0081 決定 2)。
+  const next = sanitizeReturnTo(
+    url.searchParams.get(NEXT_PARAM),
+    trustedOrigins(url)
+  );
 
   const headers = new Headers({
     Location: authorizeUrl,

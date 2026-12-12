@@ -1,0 +1,107 @@
+---
+/**
+ * cast の顔のトップ (#673 / ADR 0081 決定 1・2)。`cast.p5stage.org/` で開く
+ * (middleware がこの置き場へ書き換える。本体のホストの `/cast/` は 404)。
+ *
+ * 今は cast の画面の土台として、本体のセッションで誰としてログインしているかを出すだけ。
+ * 主の窓・出力窓・四隅とマスク (#673 の 3〜8) は次の段で載せる。
+ *
+ * - ログインの状態は、本体の API を `credentials: 'include'` で引いて知る。cast は本体と
+ *   同じサイトなので、本体のセッション cookie が載る (ADR 0081 決定 2)
+ * - ログインは本体のログインへ送り、戻り先をこのページにする
+ * - **このページでは他人のコードを一切動かさない**。作品は使い捨ての実行オリジン
+ *   (`c-<鍵>`) の iframe の中でだけ動かす
+ */
+import { OriginConfigError } from "@p5stage/shared";
+
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { castFaceOrigins } from "../../lib/cast/cast-origin";
+import type { CastFaceOrigins } from "../../lib/cast/cast-origin";
+import { LOGIN_PATH, NEXT_PARAM } from "../../lib/session/return-to";
+
+export const prerender = false;
+
+let origins: CastFaceOrigins | null = null;
+let configError: string | null = null;
+try {
+  origins = castFaceOrigins();
+} catch (error) {
+  if (!(error instanceof OriginConfigError)) throw error;
+  configError = error.message;
+}
+
+const sessionUrl =
+  origins === null ? "" : new URL("/api/auth/session", origins.web).href;
+let loginHref = "";
+if (origins !== null) {
+  const login = new URL(LOGIN_PATH, origins.web);
+  login.searchParams.set(NEXT_PARAM, new URL("/", origins.cast).href);
+  loginHref = login.href;
+}
+---
+
+<BaseLayout title="cast — p5stage" noindex={true}>
+  <main
+    class="cast-home"
+    id="cast-home"
+    data-session-url={sessionUrl}
+    data-login-href={loginHref}
+  >
+    <h1 class="cast-home-title">cast</h1>
+    <p class="cast-home-lead">
+      p5stage の作品を、実際の会場に映すための画面です。
+    </p>
+    {configError === null ? (
+      <p class="cast-home-status" id="cast-session" aria-live="polite">
+        ログインの状態を確かめています…
+      </p>
+    ) : (
+      <p class="cast-home-status" role="alert">
+        設定に誤りがあり、cast を開けません: {configError}
+      </p>
+    )}
+  </main>
+</BaseLayout>
+
+<style>
+  .cast-home {
+    max-width: 40rem;
+    margin: 0 auto;
+    padding: 3rem var(--page-gutter) 4rem;
+  }
+</style>
+
+<script>
+  const root = document.querySelector<HTMLElement>("#cast-home");
+  const status = document.querySelector<HTMLElement>("#cast-session");
+  const sessionUrl = root?.dataset.sessionUrl ?? "";
+  const loginHref = root?.dataset.loginHref ?? "";
+
+  function showLogin(target: HTMLElement, message: string) {
+    const link = document.createElement("a");
+    link.href = loginHref;
+    link.textContent = "ログイン";
+    target.replaceChildren(`${message} `, link);
+  }
+
+  if (status && sessionUrl !== "") {
+    fetch(sessionUrl, { credentials: "include" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        const body = (await response.json()) as {
+          user: { login: string } | null;
+        };
+        if (body.user === null) {
+          showLogin(
+            status,
+            "cast を使うには、p5stage にログインしてください。"
+          );
+          return;
+        }
+        status.textContent = `${body.user.login} としてログインしています。`;
+      })
+      .catch(() => {
+        showLogin(status, "ログインの状態を確かめられませんでした。");
+      });
+  }
+</script>

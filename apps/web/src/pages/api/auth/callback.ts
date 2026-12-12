@@ -13,6 +13,7 @@
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
+import { trustedOrigins } from "../../../lib/cast/cast-origin";
 import {
   exchangeCodeForToken,
   fetchViewer,
@@ -122,7 +123,8 @@ export const GET: APIRoute = async ({ request, url }) => {
       sanitizeReturnTo(
         decodeReturnToCookie(
           readCookie(request.headers.get("Cookie"), RETURN_TO_COOKIE)
-        )
+        ),
+        trustedOrigins(url)
       ) ?? RETURN_PATH;
 
     // 初めてのログイン (や規約の改訂後) は、同意の画面を挟んでから戻り先へ送る。

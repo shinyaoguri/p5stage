@@ -13,6 +13,11 @@
  * つまりこの振り分けが漏れても認証情報は渡らないが、**漏れないことを
  * コードで示せる**ようにこの層を置く。
  *
+ * 3 つ目の顔は cast (cast.p5stage.org — #673 / ADR 0081 決定 1)。cast のホストでは
+ * `src/pages/cast/` のページだけを出す (パス `/x` を `/cast/x` に書き換えて渡す)。本体の
+ * ホストからは `/cast/` を出さない。cast の画面は本体の API を credentials 付きで呼ぶので、
+ * 本体のホストの `/api/` は cast のオリジンにだけ CORS を開く (`withCastCors`)。
+ *
  * 本体のホストでは、ページへ渡す前にクラスの頃の URL をスタジオの URL へ転送する
  * (`legacyRedirect` — #282)。ページの応答には、Astro が付けた CSP を実行時の値で
  * 仕上げて返す (`withRuntimeCsp` — ADR 0075)。
@@ -28,6 +33,7 @@ import {
   robotsResponse,
   siteRobotsTxt,
 } from "@p5stage/shared";
+import type { MiddlewareNext } from "astro";
 import { defineMiddleware } from "astro:middleware";
 import { env } from "cloudflare:workers";
 
@@ -36,6 +42,11 @@ import {
   configuredAssetsOrigin,
   isAssetsHost,
 } from "./lib/assets/delivery-origin";
+import {
+  castFaceOrigins,
+  isCastHost,
+  trustedCastOrigin,
+} from "./lib/cast/cast-origin";
 import { CSP_HEADER, createCspNonce, finalizeCsp } from "./lib/csp/policy";
 import { drainRequestBody } from "./lib/http/body";
 import { sketchOriginTemplate } from "./lib/preview/run-origin";
@@ -63,12 +74,7 @@ const DELIVERY_PREFIXES = [ASSET_ROUTE_PREFIX, THUMBNAIL_ROUTE_PREFIX];
  * 404) で答えるので、ここで先に断っても隠せるものは増えない。URL に招待の鍵が入るので、
  * 転送の応答も共有キャッシュに載せない。
  */
-function legacyRedirect(
-  request: Request,
-  url: URL,
-  onAssetsHost: boolean
-): Response | null {
-  if (onAssetsHost) return null;
+function legacyRedirect(request: Request, url: URL): Response | null {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
   const target = legacyClassRedirect(url.pathname);
   if (target === null) return null;
@@ -112,25 +118,47 @@ function sketchOriginSource(url: URL): string | null {
   }
 }
 
+/** どの顔で来た要求か。 */
+type Face = "web" | "assets" | "cast";
+
+function faceOf(url: URL): Face {
+  if (isAssetsHost(url)) return "assets";
+  if (isCastHost(url)) return "cast";
+  return "web";
+}
+
+/** cast の顔のページ。cast のホストの `/x` は、ページの置き場の `/cast/x` で答える。 */
+const CAST_PAGES_PREFIX = "/cast";
+
+function isCastPagePath(pathname: string): boolean {
+  return (
+    pathname === CAST_PAGES_PREFIX ||
+    pathname.startsWith(`${CAST_PAGES_PREFIX}/`)
+  );
+}
+
 /**
  * 本体のページの応答 (Astro が CSP を付けたもの) だけを仕上げる (ADR 0075)。API の
  * JSON には Astro の CSP が付かないので触らない。配信ホストのアセットは自前の CSP
  * (`default-src 'none'; sandbox`) を持つので、ホストで先に外す。
+ *
+ * cast の顔のページは、作品の実行 iframe の代わりに使い捨ての実行オリジン (`c-<鍵>`) を
+ * 埋め込み、本体の API を呼ぶ (#673)。設定が壊れていれば iframe も本体への接続も許さず、
+ * 画面が設定エラーを知らせる。
  */
-function withRuntimeCsp(
-  response: Response,
-  url: URL,
-  onAssetsHost: boolean
-): Response {
-  if (onAssetsHost) return response;
+function withRuntimeCsp(response: Response, url: URL, face: Face): Response {
+  if (face === "assets") return response;
   const header = response.headers.get(CSP_HEADER);
   if (header === null) return response;
-  const finalized = finalizeCsp(header, {
-    previewOrigin: previewOrigin(url),
-    sketchOriginSource: sketchOriginSource(url),
-    assetsOrigin: assetsOrigin(),
-    nonce: createCspNonce(),
-  });
+  const finalized =
+    face === "cast"
+      ? finalizeCsp(header, castCspSources())
+      : finalizeCsp(header, {
+          previewOrigin: previewOrigin(url),
+          sketchOriginSource: sketchOriginSource(url),
+          assetsOrigin: assetsOrigin(),
+          nonce: createCspNonce(),
+        });
   // ページの応答のヘッダーは書き換えられない (immutable) ことがあるので、作り直す。
   const headers = new Headers(response.headers);
   headers.set(CSP_HEADER, finalized);
@@ -141,30 +169,125 @@ function withRuntimeCsp(
   });
 }
 
+/** cast の顔のページの CSP に足すもの。 */
+function castCspSources() {
+  const nonce = createCspNonce();
+  try {
+    const origins = castFaceOrigins();
+    return {
+      previewOrigin: null,
+      sketchOriginSource: origins.runSource,
+      assetsOrigin: assetsOrigin(),
+      connectSources: [origins.web],
+      nonce,
+    };
+  } catch (error) {
+    if (!(error instanceof OriginConfigError)) throw error;
+    return { previewOrigin: null, assetsOrigin: null, nonce };
+  }
+}
+
+/**
+ * 本体のホストの API に、cast の顔からの要求に限って CORS を開く (#673 / ADR 0081 決定 2)。
+ * `Origin` が信頼した cast のオリジンと一致しなければ null (今までどおり答える)。
+ *
+ * preflight (`OPTIONS`) にはここで答える。状態を変える要求の出どころは、各 API が
+ * `rejectForeignOrigin` で別に確かめる (CORS は読めるかどうかだけを決める)。
+ */
+function castCorsOrigin(request: Request, url: URL): string | null {
+  if (!url.pathname.startsWith("/api/")) return null;
+  const origin = request.headers.get("Origin");
+  if (origin === null) return null;
+  const cast = trustedCastOrigin(url.origin);
+  return cast !== null && origin === cast ? cast : null;
+}
+
+const CORS_ALLOWED_METHODS = "GET, HEAD, POST, PUT, PATCH, DELETE";
+const CORS_ALLOWED_HEADERS = "Content-Type";
+const CORS_MAX_AGE_SECONDS = "600";
+
+function castPreflight(cast: string): Response {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      "Access-Control-Allow-Origin": cast,
+      "Access-Control-Allow-Credentials": "true",
+      "Access-Control-Allow-Methods": CORS_ALLOWED_METHODS,
+      "Access-Control-Allow-Headers": CORS_ALLOWED_HEADERS,
+      "Access-Control-Max-Age": CORS_MAX_AGE_SECONDS,
+      Vary: "Origin",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+function withCastCors(response: Response, cast: string): Response {
+  const headers = new Headers(response.headers);
+  headers.set("Access-Control-Allow-Origin", cast);
+  headers.set("Access-Control-Allow-Credentials", "true");
+  headers.append("Vary", "Origin");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+/** 本体のホストの要求に答える。 */
+async function serveWeb(
+  request: Request,
+  url: URL,
+  next: MiddlewareNext
+): Promise<Response> {
+  const cast = castCorsOrigin(request, url);
+  if (cast !== null && request.method === "OPTIONS") return castPreflight(cast);
+
+  const response =
+    legacyRedirect(request, url) ?? withRuntimeCsp(await next(), url, "web");
+  return cast === null ? response : withCastCors(response, cast);
+}
+
 export const onRequest = defineMiddleware(async (context, next) => {
-  const onAssetsHost = isAssetsHost(context.url);
-  // robots.txt はどちらのホストでも振り分けの前に答える (#680 / ADR 0107)。本体は AI の
-  // 学習用クローラだけを断り、配信ホストは検索にも載せる理由が無いのですべてのクローラを断る。
-  if (context.url.pathname === ROBOTS_PATH) {
-    await drainRequestBody(context.request);
-    return robotsResponse(onAssetsHost ? closedRobotsTxt() : siteRobotsTxt());
+  const { request, url } = context;
+  const face = faceOf(url);
+  // robots.txt はどのホストでも振り分けの前に答える (#680 / ADR 0107)。本体は AI の
+  // 学習用クローラだけを断り、配信ホストと cast は検索にも載せる理由が無いのですべての
+  // クローラを断る。
+  if (url.pathname === ROBOTS_PATH) {
+    await drainRequestBody(request);
+    return robotsResponse(face === "web" ? siteRobotsTxt() : closedRobotsTxt());
   }
   const wantsAsset = DELIVERY_PREFIXES.some((prefix) =>
-    context.url.pathname.startsWith(prefix)
+    url.pathname.startsWith(prefix)
   );
 
-  // 配信ホストでは配信するものだけ、本体ではそれ以外だけ。
-  // 「無い」とだけ答える (どちらのホストに何があるかを説明しない)。
-  const response =
-    onAssetsHost === wantsAsset
-      ? (legacyRedirect(context.request, context.url, onAssetsHost) ??
-        withRuntimeCsp(await next(), context.url, onAssetsHost))
+  // 配信ホストでは配信するものだけ、cast では cast のページだけ、本体ではそれ以外だけ。
+  // 「無い」とだけ答える (どのホストに何があるかを説明しない)。
+  let response: Response;
+  if (face === "assets") {
+    response = wantsAsset
+      ? withRuntimeCsp(await next(), url, face)
       : new Response(null, { status: 404 });
+  } else if (face === "cast") {
+    response =
+      wantsAsset || url.pathname.startsWith("/api/")
+        ? new Response(null, { status: 404 })
+        : withRuntimeCsp(
+            await next(`${CAST_PAGES_PREFIX}${url.pathname}${url.search}`),
+            url,
+            face
+          );
+  } else {
+    response =
+      wantsAsset || isCastPagePath(url.pathname)
+        ? new Response(null, { status: 404 })
+        : await serveWeb(request, url, next);
+  }
 
   // 応答を作った後に、誰も読まなかった本文を読み捨てる (#38)。
   // 弾くエンドポイントは本文を見る前に断るので、この形はここを通る要求のあちこちで
   // 起きる。
-  await drainRequestBody(context.request);
+  await drainRequestBody(request);
 
   return response;
 });

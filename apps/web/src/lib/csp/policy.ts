@@ -9,6 +9,8 @@
  * - `img-src` / `media-src`: アセット配信のオリジン (ADR 0014)。サムネイル・動くサムネイル・
  *   アセットの一覧はここから来る。本番は `https:` に含まれるが、http の開発環境と
  *   E2E では含まれないので、名指しで足す
+ * - `connect-src`: cast の顔が呼ぶ本体の API (#673 / ADR 0081 決定 2)。本体のページは
+ *   自分のオリジンしか呼ばないので足さない
  * - `frame-ancestors 'none'`: 本体を他所に埋め込ませない。`<meta>` では効かず、
  *   ヘッダーでだけ効くので、ヘッダーを仕上げるここに置く
  * - `script-src` の nonce: Cloudflare の JavaScript Detections が差し込むインライン
@@ -35,6 +37,8 @@ export interface CspRuntimeSources {
   sketchOriginSource?: string | null;
   /** アセット配信のオリジン。未設定なら null。 */
   assetsOrigin: string | null;
+  /** `connect-src` に足すオリジン (cast の顔から呼ぶ本体 — #673)。 */
+  connectSources?: readonly string[];
   /** 応答ごとの nonce (base64)。 */
   nonce: string;
 }
@@ -79,6 +83,7 @@ export function finalizeCsp(
     previewOrigin,
     sketchOriginSource = null,
     assetsOrigin,
+    connectSources = [],
     nonce,
   }: CspRuntimeSources
 ): string {
@@ -92,6 +97,10 @@ export function finalizeCsp(
   if (assetsOrigin !== null) {
     append(directives, "img-src", [assetsOrigin]);
     append(directives, "media-src", [assetsOrigin]);
+  }
+
+  if (connectSources.length > 0) {
+    append(directives, "connect-src", [...connectSources]);
   }
 
   directives.set("frame-ancestors", ["'none'"]);

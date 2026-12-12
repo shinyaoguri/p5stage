@@ -9,6 +9,7 @@
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
+import { trustedOrigins } from "../../../lib/cast/cast-origin";
 import {
   forbiddenResponse,
   verifyRequestOrigin,
@@ -23,7 +24,9 @@ import { deleteSession } from "../../../lib/session/store";
 export const prerender = false;
 
 export const POST: APIRoute = async ({ request, url }) => {
-  const forbidden = forbiddenResponse(verifyRequestOrigin(request, url.origin));
+  const forbidden = forbiddenResponse(
+    verifyRequestOrigin(request, url.origin, trustedOrigins(url))
+  );
   if (forbidden !== null) return forbidden;
 
   const rawId = readCookie(request.headers.get("Cookie"), SESSION_COOKIE);
