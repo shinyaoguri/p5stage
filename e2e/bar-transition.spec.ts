@@ -27,7 +27,7 @@ const SHARED = [
 
 /**
  * エディタにだけある組の名前。作品ページへの出口 (保存済みのみ) はロゴの右に並び、作品ページ側に
- * 相手が無い (ADR 0116)。
+ * 相手が無い (ADR 0117)。
  */
 const EDITOR_ONLY = ["sketch-bar-exit"] as const;
 

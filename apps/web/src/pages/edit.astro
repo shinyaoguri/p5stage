@@ -18,7 +18,7 @@ import "../styles/toolbar-button.css";
 
 /*
  * ホームへ戻るリンク (#306)。名前は `title` (ホバー) と `aria-label` (支援技術) が
- * 持ち、印と文字は読み上げから外す (components/BarLogo.astro — ADR 0116)。
+ * 持ち、印と文字は読み上げから外す (components/BarLogo.astro — ADR 0117)。
  */
 const HOME_LABEL = "ホームへ戻る";
 
@@ -76,8 +76,8 @@ const presencePingMs = presenceTiming(
 
       {/* 上端の墨の帯 (ADR 0069 決定 4 → ADR 0110 決定 1・5)。幅によらず 1 段。
 
-            - 左: この画面のもの — ロゴ (トップへ)・出口 (保存済みなら作品ページへ)・「ファイル」・
-              作品の名前・実行・保存・警告。幅が足りないときに縮むのはこちら
+            - 左: この画面のもの — ロゴ (トップへ)・出口 (保存済みなら作品ページへ)・作品の名前・
+              実行・保存・警告。幅が足りないときに縮むのはこちら
             - 右: 両画面に共通の操作 — 情報・共有・コード・分ける・全画面・メニュー。作品ページの
               帯と同じ並び・同じ大きさで、右端から同じ位置に並ぶ。幅が足りなくても縮めない
 
@@ -87,7 +87,7 @@ const presencePingMs = presenceTiming(
       <header class="editor-bar">
         <div class="editor-bar-start">
           {/* ホームへ戻る (#306)。作品ページの帯と同じロゴ (印 + 「p5stage」) を、保存済みかどうかに
-                かかわらず左端に置く (ADR 0116)。トップへは右端のメニューの「トップ」からも戻れ、
+                かかわらず左端に置く (ADR 0117)。トップへは右端のメニューの「トップ」からも戻れ、
                 AGPL 13 条のソースの入手経路もそのメニューの最初の群にある (ADR 0022 / ADR 0099 決定 5)。
 
                 行き先は誰にとっても `/` (閲覧者ごとに描き分けない)。同じタブで移る: 書きかけは
@@ -95,7 +95,7 @@ const presencePingMs = presenceTiming(
                 (下のスクリプト。左上の角は誤って押しやすい)。 */}
           <BarLogo id="home-link" label={HOME_LABEL} />
           {/* 作品ページへの出口 (ADR 0099 決定 2)。保存済みの作品 (器がある) を開いている間だけ、
-                ロゴの右に出る (ADR 0116)。同じタブで移り、確認は挟まない。行き先は login を含まない
+                ロゴの右に出る (ADR 0117)。同じタブで移り、確認は挟まない。行き先は login を含まない
                 恒久リンク (`/s/<id>` — ADR 0011)。出し入れと行き先は下のスクリプト。 */}
           <a id="sketch-page-exit" class="editor-exit" hidden>
             <span class="editor-exit-mark" aria-hidden="true">
@@ -303,7 +303,7 @@ const presencePingMs = presenceTiming(
 
   /**
    * 帯の出口 (ADR 0099 決定 2)。保存済みの作品なら、ロゴ (トップへ・確認付き) の右に作品ページへの
-   * 出口を出す (ADR 0116)。作品ページが無い間は、そこへ行く道を出さない。ロゴは常に出たまま。
+   * 出口を出す (ADR 0117)。作品ページが無い間は、そこへ行く道を出さない。ロゴは常に出たまま。
    */
   let exitSketchId: string | null = null;
   const syncExit = (sketchId: string | null) => {
@@ -1919,7 +1919,7 @@ const presencePingMs = presenceTiming(
   }
 
   /* ホームへ戻るリンク (#306) の見た目は作品ページの帯と同じロゴの部品が持つ
-     (components/BarLogo.astro・styles/bar-logo.css — ADR 0116)。帯の左端、エディタの左端と
+     (components/BarLogo.astro・styles/bar-logo.css — ADR 0117)。帯の左端、エディタの左端と
      同じ縦線に置く (#41 の 1-1)。 */
 
   /* 作品ページへの出口 (ADR 0099 決定 2)。帯の中で文字を持つのはロゴ・名札・出口だけ。操作列の
