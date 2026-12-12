@@ -439,3 +439,95 @@ describe("0036_studio_deletion_and_removal", () => {
     expect(() => insert("ClassBothFields1", 999)).toThrow(/FOREIGN KEY/);
   });
 });
+
+describe("0050_studio_public (#455)", () => {
+  // 上の beforeEach が 0028 より前を当て、クラスの行を作ってある。0028 から 0049 を当てる。
+  const BEFORE_PUBLIC = (name: string) => name >= "0028" && name < "0050";
+  const PUBLIC = (name: string) => name.startsWith("0050_");
+
+  /** D1 はマイグレーションを 1 つのトランザクションで流す。`defer_foreign_keys` もその中で効く。 */
+  function migrateInTransaction(filter: (name: string) => boolean): void {
+    sqlite.exec("BEGIN");
+    migrate(filter);
+    sqlite.exec("COMMIT");
+  }
+
+  beforeEach(() => {
+    migrate(BEFORE_PUBLIC);
+    sqlite.exec(
+      `INSERT INTO studios
+         (id, owner_id, title, description, invite_token, archived_at, created_at,
+          updated_at, visibility, join_policy, deleted_at, gist_clone, name_hint,
+          moderation_hold)
+       VALUES
+         ('s-open', ${TEACHER}, '公開に近い', '説明', 'tok-1', NULL, 5, 6,
+          'unlisted', 'open', NULL, 1, 'student_id', 'hidden'),
+         ('s-closed', ${TEACHER}, '所属者だけ', '', 'tok-2', 7, 8, 9,
+          'members', 'invite', 10, 0, NULL, NULL)`
+    );
+    sqlite.exec(
+      `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
+       VALUES ('s-open', ${TEACHER}, 'host', 1), ('s-open', ${STUDENT}, 'member', 2)`
+    );
+    sqlite.exec(
+      `INSERT INTO studio_collections (id, studio_id, title, position, created_at, updated_at)
+       VALUES ('c-1', 's-open', '第 1 回', 0, 0, 0)`
+    );
+  });
+
+  it("子の表の行を持ったまま、外部キーを確かめて作り直し、どの列の値も保つ", () => {
+    const before = rows("SELECT * FROM studios ORDER BY id");
+    migrateInTransaction(PUBLIC);
+
+    expect(rows("SELECT * FROM studios ORDER BY id")).toEqual(before);
+    expect(rows("PRAGMA foreign_key_check")).toEqual([]);
+    expect(tableNames()).not.toContain("studios_copy");
+    // 子の表は作り直した表を指したまま (存在しないスタジオへの所属は断る)。
+    expect(() =>
+      sqlite.exec(
+        `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
+         VALUES ('missing', ${STUDENT}, 'member', 3)`
+      )
+    ).toThrow(/FOREIGN KEY/);
+    const indexes = rows(
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'studios' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+    );
+    expect(indexes).toEqual([
+      { name: "studios_listed" },
+      { name: "studios_moderated" },
+      { name: "studios_owner" },
+    ]);
+  });
+
+  it("public を受け、open は members 以外なら選べる", () => {
+    migrateInTransaction(PUBLIC);
+    sqlite.exec(
+      "UPDATE studios SET visibility = 'public', join_policy = 'open' WHERE id = 's-open'"
+    );
+    sqlite.exec(
+      "UPDATE studios SET visibility = 'public', join_policy = 'invite' WHERE id = 's-closed'"
+    );
+    expect(
+      rows(
+        "SELECT id, visibility, join_policy FROM studios WHERE id LIKE 's-%' ORDER BY id"
+      )
+    ).toEqual([
+      { id: "s-closed", visibility: "public", join_policy: "invite" },
+      { id: "s-open", visibility: "public", join_policy: "open" },
+    ]);
+  });
+
+  it("知らない範囲と、members の open は断る", () => {
+    migrateInTransaction(PUBLIC);
+    expect(() =>
+      sqlite.exec(
+        "UPDATE studios SET visibility = 'everyone' WHERE id = 's-open'"
+      )
+    ).toThrow(/CHECK/);
+    expect(() =>
+      sqlite.exec(
+        "UPDATE studios SET visibility = 'members' WHERE id = 's-open'"
+      )
+    ).toThrow(/CHECK/);
+  });
+});

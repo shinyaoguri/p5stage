@@ -42,7 +42,10 @@ import {
   joinStopped,
   studioDescriptionsShown,
 } from "../../../lib/studios/access";
-import { studioRestrictedNote } from "../../../lib/moderation/report";
+import {
+  studioListingHoldNote,
+  studioRestrictedNote,
+} from "../../../lib/moderation/report";
 import { loadStudioLive } from "../../../lib/studios/live";
 import { splitRoster } from "../../../lib/studios/roster";
 import { GIST_CLONE_JOIN_NOTICE } from "../../../lib/studios/gist-clone";
@@ -96,7 +99,14 @@ const studio = page.studio;
 const role = page.role;
 const manage = canManageStudio(role);
 const archived = studio.archivedAt !== null;
-const unlisted = studio.visibility === "unlisted";
+/** 外に開いているか (unlisted・public)。作品を出す欄で、外から見えることを知らせる。 */
+const outward = studio.visibility !== "members";
+/** 範囲のチップの文言 (ADR 0116)。 */
+const VISIBILITY_CHIP = {
+  members: "主催とメンバーだけが見られます",
+  unlisted: "URL を知る人が見られます",
+  public: "公開 (スタジオの一覧に載ります)",
+} as const;
 /** 誰でも参加できるスタジオの「参加する」を出すか。未ログインならログインを挟む。 */
 const joinable = canJoinOpen(role, studio);
 /**
@@ -106,6 +116,14 @@ const joinable = canJoinOpen(role, studio);
  */
 const restricted = studio.moderationHold === "hidden";
 const descriptionsShown = studioDescriptionsShown(studio.moderationHold);
+/**
+ * 通報がたまって公開のスタジオを一覧から仮に外している (ADR 0116 の決定 5)。主催にだけ
+ * 知らせる (作品の作者への知らせと同じ — 理由・件数・通報者は出さない)。
+ */
+const listingHeld =
+  role === "host" &&
+  studio.visibility === "public" &&
+  studio.moderationHold === "pending";
 /**
  * 通報の導線 (#529)。ログインしていて主催でない人に、ページの終わりに出す。主催 (共同主催を
  * 含む) は自分のスタジオを通報できない。帯や見出しには置かない (作品と同じく、いちばん前に
@@ -263,7 +281,7 @@ const memberGroups = [
     data-studio-id={studio.id}
     data-entry-kind={role === null ? undefined : submitKind(role)}
     data-entry-sketches={canSubmit ? entrySketches : undefined}
-    data-unlisted={unlisted ? "" : undefined}
+    data-unlisted={outward ? "" : undefined}
     data-gist-clone={studio.gistClone ? "" : undefined}
   >
     <p class="breadcrumb">
@@ -272,6 +290,11 @@ const memberGroups = [
     {restricted && role !== null && (
       <p class="studio-restricted" id="studio-restricted" role="status">
         {studioRestrictedNote()}
+      </p>
+    )}
+    {listingHeld && (
+      <p class="studio-restricted" id="studio-listing-hold" role="status">
+        {studioListingHoldNote()}
       </p>
     )}
     <header class="studio-header">
@@ -319,9 +342,7 @@ const memberGroups = [
           id="studio-visibility"
           data-visibility={studio.visibility}
         >
-          {unlisted
-            ? "URL を知る人が見られます"
-            : "主催とメンバーだけが見られます"}
+          {VISIBILITY_CHIP[studio.visibility]}
         </li>
         {archived ? (
           <li class="chip chip-scope studio-archived">

@@ -1,0 +1,137 @@
+---
+/**
+ * 公開のスタジオのカードの並び (#455 / ADR 0116)。一覧 (`/explore/studios`)・トップの棚・
+ * 検索の結果で同じ部品を使う。
+ *
+ * カード 1 枚に出すのは、題・主催・受付中の回とその締切・作品数 (ADR 0116 の決定 2)。
+ * 受付中の回が無ければ、その行は出さない。説明文は出さない — 一覧は見つける入口で、
+ * 中身はスタジオのページで読む。
+ *
+ * 並びは呼ぶ側が決める (`listPublicStudios` が締切の近い順に返す)。
+ */
+import type { ListedStudio } from "../lib/studios/listing";
+import { studioPath } from "../lib/studios/paths";
+
+import LocalTime from "./LocalTime.astro";
+
+interface Props {
+  studios: readonly ListedStudio[];
+  /** 並び全体の id (E2E と見出しからの参照用)。 */
+  id?: string;
+}
+
+const { studios, id } = Astro.props;
+---
+
+<ul class="studio-cards" id={id}>
+  {studios.map((studio) => (
+    <li>
+      <a
+        class="studio-card"
+        href={studioPath(studio.id)}
+        data-studio-id={studio.id}
+      >
+        <span class="studio-card-title">{studio.title}</span>
+        <span class="studio-card-host">主催 @{studio.ownerLogin}</span>
+        {studio.openRound !== null && (
+          <span class="studio-card-round" data-open-round>
+            <span class="studio-card-chip">受付中</span>
+            <span class="studio-card-round-title">
+              {studio.openRound.title}
+            </span>
+            <span class="studio-card-deadline">
+              締切 <LocalTime value={studio.openRound.deadlineAt} />
+            </span>
+          </span>
+        )}
+        <span class="studio-card-works">
+          <span class="studio-card-works-label">作品</span>
+          {studio.works}
+        </span>
+      </a>
+    </li>
+  ))}
+</ul>
+
+<style>
+  .studio-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    gap: calc(var(--unit) * 1.5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* 区切りは罫の線で、角は 0 (ADR 0064 決定 4)。主色は操作の印だけに使う
+     (ADR 0067 決定 2) ので、枠を塗るのはホバーのときだけ。 */
+  .studio-card {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--unit) * 0.75);
+    height: 100%;
+    box-sizing: border-box;
+    padding: calc(var(--unit) * 1.5) calc(var(--unit) * 2);
+    border: var(--stroke-rule) solid var(--rule);
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .studio-card:hover {
+    border-color: var(--accent);
+  }
+
+  .studio-card:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .studio-card-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .studio-card-host {
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .studio-card-round {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) * 0.5) calc(var(--unit) * 1);
+    align-items: baseline;
+    font-size: 0.8125rem;
+  }
+
+  .studio-card-chip {
+    padding: 0 calc(var(--unit) * 0.75);
+    border: var(--stroke-rule) solid var(--rule);
+    font-size: var(--text-label);
+    font-weight: 600;
+  }
+
+  .studio-card-round-title {
+    overflow-wrap: anywhere;
+  }
+
+  /* 締切は題の長さによらず次の行に置き、カードどうしで位置を揃える。 */
+  .studio-card-deadline {
+    flex-basis: 100%;
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+  }
+
+  /* 件数は強調しない — 小さな等幅の値 (トップの棚の見出しの横と同じ扱い)。 */
+  .studio-card-works {
+    margin-top: auto;
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+  }
+
+  .studio-card-works-label {
+    margin-right: calc(var(--unit) * 0.5);
+  }
+</style>

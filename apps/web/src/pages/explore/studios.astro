@@ -1,0 +1,72 @@
+---
+/**
+ * 公開のスタジオの一覧 (#455 / ADR 0116)。
+ *
+ * 見える範囲が `public` のスタジオを、誰でも見つけられるように並べる。並びは
+ * **受付中の回があるスタジオを締切が近い順に前へ**、その後ろに受付中の回の無いスタジオを
+ * 作った順の新しい順に (`lib/studios/listing.ts`)。運営の処分 (`pending` も `hidden` も) の
+ * スタジオは載せない。
+ *
+ * パスは `/studios` (ログインした人の自分のスタジオ) と分け、作品の発見の入口 `/explore` の
+ * 隣に置く (ADR 0116 の決定 2)。誰に対しても同じ中身なので共有キャッシュに載せる
+ * (フィードやトップと同じ `s-maxage=60`)。締切の境目は最大 60 秒遅れて動く。
+ *
+ * 件数は `STUDIO_LIST_LIMIT` まで。ページ送りは数が増えてから足す。
+ */
+import { env } from "cloudflare:workers";
+
+import StudioCards from "../../components/StudioCards.astro";
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import { STUDIO_LIST_LIMIT, STUDIO_LIST_PATH } from "../../lib/studios/listing";
+import { listPublicStudios } from "../../lib/studios/store";
+
+export const prerender = false;
+
+const studios = await listPublicStudios(env.DB, Date.now(), STUDIO_LIST_LIMIT);
+const canonicalUrl = new URL(STUDIO_LIST_PATH, Astro.url.origin).href;
+
+Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
+---
+
+<SiteLayout
+  title="スタジオ | p5stage"
+  description="p5stage で開かれている公開のスタジオ。受付中の回があるスタジオを締切が近い順に並べています。"
+  canonical={canonicalUrl}
+>
+  <main>
+    <h1>スタジオ</h1>
+    <p class="lead">
+      利用者が開いている、誰でも見られるスタジオです。受付中の回があるものを締切が近い順に並べています。
+    </p>
+    {studios.length === 0 ? (
+      <p class="empty" id="studio-list-empty">
+        公開のスタジオはまだありません。
+      </p>
+    ) : (
+      <StudioCards studios={studios} id="studio-list" />
+    )}
+  </main>
+</SiteLayout>
+
+<style>
+  main {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  h1 {
+    margin: 0 0 0.5rem;
+    font-size: 1.25rem;
+  }
+
+  .lead {
+    margin: 0 0 1.25rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .empty {
+    color: var(--muted);
+  }
+</style>

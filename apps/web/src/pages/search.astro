@@ -8,11 +8,15 @@
  * 検索語は URL のクエリに載る。打った字はそのまま残し、タグのように正規の綴りへ
  * 寄せ (302) たりはしない — 検索語に正規の形は無く、寄せると自分が何を打ったのか
  * 画面から消える。
+ *
+ * 作品の結果の上に、検索語をすべて題か説明に含む公開のスタジオを数件出す (#455 /
+ * ADR 0116 の決定 4)。1 ページ目だけで、続きのページには出さない。
  */
 import { env } from "cloudflare:workers";
 
 import SearchForm from "../components/SearchForm.astro";
 import SketchGrid from "../components/SketchGrid.astro";
+import StudioCards from "../components/StudioCards.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../lib/assets/delivery-origin";
 import { toSketchCards } from "../lib/sketches/card";
@@ -26,6 +30,8 @@ import {
   SEARCH_TERM_MIN_LENGTH,
 } from "../lib/sketches/search";
 import { searchPublicSketches } from "../lib/sketches/store";
+import { STUDIO_SEARCH_LIMIT } from "../lib/studios/listing";
+import { searchPublicStudios } from "../lib/studios/store";
 
 export const prerender = false;
 
@@ -44,16 +50,26 @@ if (cursor.kind === "invalid") {
 const raw = Astro.url.searchParams.get("q") ?? "";
 const query = parseSearchQuery(raw);
 
-// 引けない形 (空・短すぎ) のときは D1 へ行かない。
-const page =
+// 引けない形 (空・短すぎ) のときは D1 へ行かない。スタジオは 1 ページ目だけ引く。
+const [page, studios] =
   query.kind === "ok"
-    ? await searchPublicSketches(
-        env.DB,
-        query.match,
-        SEARCH_LIMIT,
-        cursor.kind === "after" ? cursor.cursor : null
-      )
-    : { items: [], next: null };
+    ? await Promise.all([
+        searchPublicSketches(
+          env.DB,
+          query.match,
+          SEARCH_LIMIT,
+          cursor.kind === "after" ? cursor.cursor : null
+        ),
+        cursor.kind === "after"
+          ? []
+          : searchPublicStudios(
+              env.DB,
+              query.terms,
+              Date.now(),
+              STUDIO_SEARCH_LIMIT
+            ),
+      ])
+    : [{ items: [], next: null }, []];
 const cards = toSketchCards(page.items, assetsOrigin());
 const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 
@@ -78,6 +94,13 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
         <SearchForm query={raw} autofocus={true} />
       </div>
     </header>
+
+    {studios.length > 0 && (
+      <section class="studio-results" aria-labelledby="studio-results-heading">
+        <h2 id="studio-results-heading">スタジオ</h2>
+        <StudioCards studios={studios} id="search-studios" />
+      </section>
+    )}
 
     <section aria-labelledby="results-heading">
       <h2 id="results-heading" class="sr-only">
@@ -141,6 +164,15 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     margin: 0;
     font-size: 1.25rem;
     overflow-wrap: anywhere;
+  }
+
+  .studio-results {
+    margin-bottom: 2rem;
+  }
+
+  .studio-results h2 {
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
   }
 
   .note {

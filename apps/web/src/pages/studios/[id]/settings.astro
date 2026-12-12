@@ -76,7 +76,8 @@ if (page === null || !canManageStudio(page.role)) return notFound();
 
 const studio = page.studio;
 const archived = studio.archivedAt !== null;
-const unlisted = studio.visibility === "unlisted";
+/** 外に開いているか (unlisted・public)。「誰でも参加できる」はこのときだけ選べる。 */
+const outward = studio.visibility !== "members";
 const inviteUrl =
   page.inviteToken === null
     ? null
@@ -353,10 +354,25 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
               </small>
             </span>
           </label>
+          <label class="studio-choice">
+            <input
+              type="radio"
+              name="visibility"
+              value="public"
+              checked={studio.visibility === "public"}
+            />
+            <span>
+              公開
+              <small>
+                「URL
+                を知る人」と同じく誰でも見られ、加えてスタジオの一覧・トップの棚・サイトの検索に載ります。コンテストや誰でも来られる勉強会に。
+              </small>
+            </span>
+          </label>
         </fieldset>
         {studio.visibility === "members" && (
           <p class="note" data-widening-note>
-            「URL を知る人」に広げると、これから出される作品は URL
+            「URL を知る人」か「公開」に広げると、これから出される作品は URL
             を知る人から見えるようになります。これまでに出された限定公開の作品は、外からは見えないままです
             (作者が出し直すと見えるようになります)。メンバーの名前は外には出ません。
           </p>
@@ -381,13 +397,13 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
               name="joinPolicy"
               value="open"
               checked={studio.joinPolicy === "open"}
-              disabled={!unlisted}
+              disabled={!outward}
             />
             <span>
               誰でも
               <small>
                 ページを見た人がログインして「参加する」から参加できます。見える範囲が「URL
-                を知る人」のときだけ選べます。招待 URL も使えます。
+                を知る人」か「公開」のときだけ選べます。招待 URL も使えます。
               </small>
             </span>
           </label>
@@ -663,6 +679,18 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
     startMemberRemoval,
   } from "../../../scripts/studios/studio-forms";
   import { STUDIOS_PATH } from "../../../lib/studios/paths";
+  import {
+    STUDIO_VISIBILITIES,
+    type StudioVisibility,
+  } from "../../../lib/studios/studio";
+
+  /** 描いた範囲を読む。知らない値は所属者だけと読む (広げる確かめを出す側に倒す)。 */
+  function readVisibility(value: string | undefined): StudioVisibility {
+    return (
+      STUDIO_VISIBILITIES.find((visibility) => visibility === value) ??
+      "members"
+    );
+  }
 
   const studioId =
     document.querySelector<HTMLElement>("main[data-studio-id]")?.dataset
@@ -723,7 +751,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
       startAccessForm(
         access,
         studioId,
-        access.dataset.currentVisibility === "unlisted" ? "unlisted" : "members"
+        readVisibility(access.dataset.currentVisibility)
       );
     }
   }
