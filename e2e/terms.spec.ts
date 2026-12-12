@@ -63,7 +63,6 @@ const GATED_WRITES = [
   { method: "POST", path: "/api/sketches" },
   { method: "PUT", path: "/api/sketches/AAAAAAAAAAAAAAAA/files" },
   { method: "POST", path: "/api/sketches/AAAAAAAAAAAAAAAA/fork" },
-  { method: "POST", path: "/api/sketches/adopt" },
   {
     method: "POST",
     path: "/api/studios/AAAAAAAAAAAAAAAA/collections/AAAAAAAAAAAAAAAA/entries",

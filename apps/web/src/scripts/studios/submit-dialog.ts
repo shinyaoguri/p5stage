@@ -403,7 +403,8 @@ export class StudioSubmitDialog {
     }
 
     const { studio, collection } = chosen;
-    if (studio.visibility === "unlisted") {
+    // 外に開いたスタジオ (unlisted・public) では、出した作品が外から見えると知らせる。
+    if (studio.visibility !== "members") {
       this.#notes.appendChild(
         this.#message(EXPOSURE_NOTE)
       ).dataset.exposureNote = "";

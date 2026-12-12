@@ -301,13 +301,22 @@ describe("parseStudioAccessInput", () => {
     ).toEqual({ visibility: "unlisted", joinPolicy: "open" });
   });
 
-  it("open は unlisted のときだけ (所属者にしか見えないページは誰も参加できない)", () => {
+  it("public は invite とも open とも組める (#455)", () => {
+    expect(
+      parseStudioAccessInput({ visibility: "public", joinPolicy: "invite" })
+    ).toEqual({ visibility: "public", joinPolicy: "invite" });
+    expect(
+      parseStudioAccessInput({ visibility: "public", joinPolicy: "open" })
+    ).toEqual({ visibility: "public", joinPolicy: "open" });
+  });
+
+  it("open は members 以外のときだけ (所属者にしか見えないページは誰も参加できない)", () => {
     expect(() =>
       parseStudioAccessInput({ visibility: "members", joinPolicy: "open" })
     ).toThrow(/URL を知る人/);
   });
 
-  it("片方だけ・知らない値 (public など) は断る", () => {
+  it("片方だけ・知らない値は断る", () => {
     expect(() => parseStudioAccessInput({ visibility: "unlisted" })).toThrow(
       StudioInputError
     );
@@ -315,7 +324,10 @@ describe("parseStudioAccessInput", () => {
       StudioInputError
     );
     expect(() =>
-      parseStudioAccessInput({ visibility: "public", joinPolicy: "invite" })
+      parseStudioAccessInput({ visibility: "listed", joinPolicy: "invite" })
+    ).toThrow(StudioInputError);
+    expect(() =>
+      parseStudioAccessInput({ visibility: "PUBLIC", joinPolicy: "invite" })
     ).toThrow(StudioInputError);
     expect(() =>
       parseStudioAccessInput({ visibility: "unlisted", joinPolicy: "anyone" })

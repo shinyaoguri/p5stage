@@ -19,12 +19,14 @@ export const ENTRY_KINDS = ["pick", "entry"] as const;
 export type EntryKind = (typeof ENTRY_KINDS)[number];
 
 /**
- * スタジオページの見える範囲 (ADR 0043 の決定 6)。
+ * スタジオページの見える範囲 (ADR 0043 の決定 6・ADR 0116)。
  *
  * - members: 所属者だけ。他の人には 404
  * - unlisted: URL を知る人なら誰でも (ログインしていなくても)
+ * - public: unlisted に加えて、スタジオの一覧・トップの棚・検索に載る。誰が見られるかは
+ *   unlisted と同じ
  */
-export const STUDIO_VISIBILITIES = ["members", "unlisted"] as const;
+export const STUDIO_VISIBILITIES = ["members", "unlisted", "public"] as const;
 
 export type StudioVisibility = (typeof STUDIO_VISIBILITIES)[number];
 
@@ -33,7 +35,7 @@ export type StudioVisibility = (typeof STUDIO_VISIBILITIES)[number];
  *
  * - invite: 招待 URL を知る人が参加できる
  * - open: ページを見られるログイン済みの人なら、ページの「参加する」から。
- *   unlisted のときだけ選べる (members のページは所属者にしか見えない)
+ *   members 以外のときだけ選べる (members のページは所属者にしか見えない — ADR 0116)
  *
  * 招待 URL はどちらでも使える。
  */
@@ -81,7 +83,7 @@ export interface StudioInput {
   readonly description: string;
 }
 
-/** 見える範囲と参加の仕方。2 つは組で決まる (open は unlisted のときだけ)。 */
+/** 見える範囲と参加の仕方。2 つは組で決まる (open は members 以外のときだけ)。 */
 export interface StudioAccessInput {
   readonly visibility: StudioVisibility;
   readonly joinPolicy: JoinPolicy;

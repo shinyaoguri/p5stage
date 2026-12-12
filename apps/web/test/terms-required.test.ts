@@ -15,7 +15,6 @@ import {
   TERMS_ACCEPTANCES_URL,
 } from "../src/scripts/legal/terms-required";
 import { ForkError, forkSketch } from "../src/scripts/sketch/fork-sketch";
-import { adoptGist, GistAdoptError } from "../src/scripts/sketch/gist-adopt";
 
 const TERMS_REQUIRED = {
   error: "terms_required",
@@ -212,17 +211,6 @@ describe("入口ごとの失敗が同意の版を運ぶ", () => {
       code: "terms_required",
       termsVersion: "2027-01-15",
       message: "利用規約への同意が必要です",
-    });
-  });
-
-  it("Gist の取り込み (adoptGist) の GistAdoptError", async () => {
-    refuse();
-
-    const error = await adoptGist("abc123").catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(GistAdoptError);
-    expect(error).toMatchObject({
-      code: "terms_required",
-      termsVersion: "2027-01-15",
     });
   });
 

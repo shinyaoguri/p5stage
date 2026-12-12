@@ -243,17 +243,15 @@ export async function createSketch(
 }
 
 /**
- * 既にある Gist を正本として作品を作る (取り込み — Phase 2-6)。
+ * 既にある Gist を正本として作品を作る (派生 — Phase 4-3)。
  *
  * `createSketch` + `attachGist` の 2 手ではなく 1 文にする。間に挟まる隙が無くなるので、
- * **Gist の付いていない作品が取り込みの失敗跡として残らない**。
+ * **Gist の付いていない作品が失敗跡として残らない**。同じ Gist が別の作品に付いていれば
+ * `gist_id` の UNIQUE 制約で落ちる。
  *
- * 同じ Gist が別の作品に付いていれば `gist_id` の UNIQUE 制約で落ちる。呼び出し側は
- * それを先に引いて (`getSketchByGistId`) 案内に変える。
- *
- * フォーク (Phase 4-3) も同じ形で収まる。あちらは GitHub 側に新しい Gist ができて
- * いる点だけが違い、「既にある Gist を正本として作品を作る」ことに変わりはない。
- * 系譜を持つのはそのときだけなので `lineage` は省略できる。
+ * もとは外部の Gist の取り込み (Phase 2-6) のために作った。取り込みはやめた (ADR 0115) が、
+ * 派生は GitHub 側に新しい Gist を作った後でここを通る。`lineage` を省けるのは取り込みの
+ * 名残で、単体テストが系譜の無い作品を作るのに使う。
  *
  * `gistPublic` はその Gist が公開かという GitHub 側の事実 (`visibility` とは別 — #165)。
  *
@@ -333,50 +331,6 @@ export async function createSketchFromGist(
     listingHold: null,
     moderationHold: null,
   };
-}
-
-/**
- * Gist から作品を引く。同じ Gist を二度取り込もうとしたときの案内に使う。
- *
- * 所有者で絞らない。**他人が既に取り込んでいる Gist**も見えないと、UNIQUE 制約の
- * 違反として落ちるだけで理由を返せない。
- *
- * tombstone は返さない (`getSketch` と同じ)。tombstone を案内先にすると、取り込みの
- * エンドポイントが消した作品へ版を書き戻す。tombstone かどうかは
- * `isGistOfDeletedSketch` で別に引く。
- */
-export async function getSketchByGistId(
-  db: D1Database,
-  gistId: string
-): Promise<Sketch | null> {
-  const row = await db
-    .prepare(
-      `SELECT ${COLUMNS} FROM sketches WHERE gist_id = ? AND deleted_at IS NULL`
-    )
-    .bind(gistId)
-    .first<SketchRow>();
-
-  return row === null ? null : toSketch(row);
-}
-
-/**
- * その Gist を正本にしていた作品が削除済み (tombstone) か (#387 / ADR 0060)。
- *
- * 凍結していない作品を消しても Gist は GitHub に残るので、同じ Gist を「Gist から開く」に
- * 渡されうる。tombstone は `gist_id` を持ち続ける (UNIQUE) ので作品は作れない。
- * 取り込みのエンドポイントはこれを見て、理由の分かる言葉で断る。
- */
-export async function isGistOfDeletedSketch(
-  db: D1Database,
-  gistId: string
-): Promise<boolean> {
-  const row = await db
-    .prepare(
-      `SELECT 1 AS hit FROM sketches WHERE gist_id = ? AND deleted_at IS NOT NULL`
-    )
-    .bind(gistId)
-    .first<{ hit: number }>();
-  return row !== null;
 }
 
 /**
@@ -1548,9 +1502,8 @@ export async function getDeletionSubject(
  * Gist ID を返す。
  *
  * 凍結しているかは問わない。凍結していない作品の Gist は GitHub に残し、触らない
- * (ADR 0060)。tombstone は `gist_id` を持ち続けるので、同じ Gist を別の作品として
- * 取り込み直すことはできない (`gist_id` の UNIQUE。取り込みのエンドポイントが
- * tombstone を見て断る)。
+ * (ADR 0060)。tombstone は `gist_id` を持ち続けるので、同じ Gist は別の作品に
+ * 付けられない (`gist_id` の UNIQUE)。
  *
  * 配る版 (`current_revision`) とライブのフラグ (`live_since`) も外す。R2 のコピーは消える
  * ので配る版はもう無く、凍結していない作品はライブ中のことがある (ADR 0037)。

@@ -1,6 +1,6 @@
 /**
  * スタジオ (#207 / #282 / #283) の e2e で共有する手順。`studios.spec.ts`・
- * `studio-collections.spec.ts`・`studio-visibility.spec.ts`。
+ * `studio-collections.spec.ts`・`studio-visibility.spec.ts`・`studio-list.spec.ts`。
  *
  * 主催は `FAKE_VIEWER` (e2e-user)、メンバーは `FAKE_SECOND_VIEWER` (e2e-second)。
  * メンバーは別のブラウザ文脈で動かす (cookie が混ざらないように)。スタジオはテストごとに
@@ -22,7 +22,13 @@ import {
   FAKE_SECOND_VIEWER,
   FRESH_LOGIN_PREFIX,
 } from "./fake-github/viewer";
-import { login, openEditor, saveNewSketch } from "./helpers";
+import {
+  answerConfirm,
+  confirmDialog,
+  login,
+  openEditor,
+  saveNewSketch,
+} from "./helpers";
 import { FAKE_GITHUB_ORIGIN } from "./origins";
 
 export const STUDIOS_PATH = "/studios";
@@ -316,4 +322,48 @@ export async function saveMemberSketch(
   const sketchId = await saveNewSketch(member, title, visibility);
   await member.goto(`/studios/${studioId}`);
   return sketchId;
+}
+
+/**
+ * 主催が設定 (#397) で見える範囲と参加の仕方を変える。広げる操作なら確認に答え、
+ * その文言を返す。保存した後はスタジオページへ戻る。
+ */
+export async function setAccess(
+  page: Page,
+  visibility: "members" | "unlisted" | "public",
+  joinPolicy: "invite" | "open"
+): Promise<string | null> {
+  const studioUrl = /^\/studios\/[^/]+/.exec(new URL(page.url()).pathname)?.[0];
+  if (studioUrl === undefined) throw new Error("スタジオのページにいません");
+  await page.goto(`${studioUrl}/settings`);
+  await formsReady(page);
+  const panel = page.locator("#studio-access");
+  await panel
+    .locator(`input[name='visibility'][value='${visibility}']`)
+    .check();
+  await panel
+    .locator(`input[name='joinPolicy'][value='${joinPolicy}']`)
+    .check();
+
+  await panel.getByRole("button", { name: "保存" }).click();
+  // 広げるときだけ確かめの問いが出る。出たら答える。
+  const settled = page.locator(
+    `#studio-access-form[data-current-visibility='${visibility}']`
+  );
+  await expect(confirmDialog(page).or(settled).first()).toBeVisible();
+  let confirmed: string | null = null;
+  if (await confirmDialog(page).isVisible()) {
+    confirmed = await answerConfirm(page, "広げる");
+  }
+  // 保存すると設定のページが描き直される。
+  await expect(page.locator("#studio-access-form")).toHaveAttribute(
+    "data-current-visibility",
+    visibility
+  );
+  await page.goto(studioUrl);
+  await expect(page.locator("#studio-visibility")).toHaveAttribute(
+    "data-visibility",
+    visibility
+  );
+  return confirmed;
 }

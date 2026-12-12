@@ -112,13 +112,17 @@ describe("planRevisionView", () => {
     ).toEqual({ kind: "unknown" });
   });
 
-  it("作者が Gist を消して凍結した作品でも過去の版を開ける", () => {
-    // 凍結しても履歴は残す (ADR 0026)。
+  it("作者が Gist を消して凍結した作品では過去の版を開かない", () => {
+    // 凍結した作品は最後の版だけを見せる (ADR 0109 決定 5 — ADR 0026 決定 4 を一部覆した)。
     expect(planRevisionView(sketch({ gistDeletedAt: NOW - 1 }), PAST)).toEqual({
-      kind: "past",
-      revision: PAST,
-      gistId: "abc123",
+      kind: "unknown",
     });
+  });
+
+  it("凍結した作品でも、今の版を指す ?rev= は正規 URL へ寄せる", () => {
+    expect(
+      planRevisionView(sketch({ gistDeletedAt: NOW - 1 }), CURRENT)
+    ).toEqual({ kind: "canonical" });
   });
 });
 
@@ -132,7 +136,7 @@ describe("listableGistId", () => {
     expect(listableGistId(sketch({ gistId: null }))).toBeNull();
   });
 
-  it("凍結した作品も履歴を引ける", () => {
-    expect(listableGistId(sketch({ gistDeletedAt: NOW - 1 }))).toBe("abc123");
+  it("凍結した作品では履歴を引かない (ADR 0109 決定 5)", () => {
+    expect(listableGistId(sketch({ gistDeletedAt: NOW - 1 }))).toBeNull();
   });
 });

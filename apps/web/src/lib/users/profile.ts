@@ -84,7 +84,9 @@ export async function listTopTagsByOwner(
  * `MIN(r.created_at)` に掛けると、範囲の前に作った作品の手直しを落としてしまう。
  *
  * 「保存」は `gist_revisions` の行、つまり **p5stage が版のコピーを持った時刻**
- * (ADR 0016)。作品から版へは `sketches.gist_id` を経由する。`savedAt` は範囲内の保存だけを返す
+ * (ADR 0016)。台帳は作品ごとに最新 N 版と止めた版だけを持つ (ADR 0109 — #700) ので、
+ * 最初の保存は作品を作った時刻 (`sketches.created_at`) と台帳の最古の早い方で見る
+ * (古い版を片付けた作品を「新作」に数え直さない)。作品から版へは `sketches.gist_id` を経由する。`savedAt` は範囲内の保存だけを返す
  * (東京の暦への換算は SQL に書かず、`activity.ts` の 1 か所に置く)。
  */
 export async function listTimelineSketchesByOwner(
@@ -96,7 +98,7 @@ export async function listTimelineSketchesByOwner(
     .prepare(
       `SELECT ${SKETCH_COLUMNS},
               u.login AS owner_login, u.avatar_url AS owner_avatar_url,
-              MIN(r.created_at) AS first_saved_at,
+              MIN(s.created_at, MIN(r.created_at)) AS first_saved_at,
               GROUP_CONCAT(
                 CASE WHEN r.created_at >= ?1 THEN r.created_at END
               ) AS saved_in_range

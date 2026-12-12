@@ -95,13 +95,7 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
     const bar = page.locator(".editor-bar");
     // 2 群がどれもこの帯の中にある (別々に浮かせていた頃に戻ると外れる — ADR 0110 決定 1)。
     const start = bar.locator(".editor-bar-start");
-    for (const selector of [
-      "#home-link",
-      "#file-menu-toggle",
-      "#project-name",
-      "#run",
-      "#save",
-    ]) {
+    for (const selector of ["#home-link", "#project-name", "#run", "#save"]) {
       await expect(start.locator(selector)).toHaveCount(1);
     }
     await expect(bar.locator(".chrome")).toHaveCount(1);
@@ -123,9 +117,9 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
       tabs.y + tabs.height
     );
 
-    // 左は「ファイル・名前・実行・保存」の順 (ADR 0110 決定 5)。
+    // 左は「出口・名前・実行・保存」の順 (ADR 0110 決定 5。「ファイル」は ADR 0115 で消した)。
     const order = await Promise.all(
-      ["#file-menu-toggle", "#project-name", "#run", "#save"].map(
+      ["#home-link", "#project-name", "#run", "#save"].map(
         async (selector) => (await box(page, selector)).x
       )
     );

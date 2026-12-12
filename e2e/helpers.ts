@@ -331,13 +331,14 @@ export async function openAccountMenu(page: Page): Promise<void> {
 }
 
 /**
- * 「新しいスケッチ」を押す (「ファイル」のメニューの中にある — #713)。
+ * 下書きを戻さずに、テンプレートから新しいスケッチを書き始める (ADR 0115 決定 4)。
  *
- * 押した先の確認の問いは呼ぶ側が `answerConfirm` で答える (答え方がテストごとに違う)。
+ * エディタに「新しいスケッチ」は無い。保存済みの作品から次の作品へ移るテストは、
+ * 下書きを捨てた後の移り先 (`/edit?new`) を直接開く。
  */
-export async function newSketch(page: Page): Promise<void> {
-  await openFileMenu(page);
-  await page.locator("#new").click();
+export async function startFreshSketch(page: Page): Promise<void> {
+  await page.goto("/edit?new");
+  await expectGeneration(page, 1);
 }
 
 /**
@@ -408,13 +409,6 @@ export async function answerConfirm(
     .getByRole("button", { name: answer, exact: typeof answer === "string" })
     .click();
   return text;
-}
-
-/** 「Gist から開く」を押して、尋ねるダイアログが出るまで待つ。 */
-export async function openAdopt(page: Page): Promise<void> {
-  await openFileMenu(page);
-  await page.locator("#adopt").click();
-  await expect(page.locator("#adopt-dialog")).toBeVisible();
 }
 
 /**
@@ -850,19 +844,6 @@ export async function openSettings(page: Page): Promise<void> {
 /** アセットドロワー (Phase 3-4)。設定と同じく body 直下にある。 */
 export const assetsDrawer = (page: Page): Locator =>
   page.locator("#assets-panel-body");
-
-/**
- * 「ファイル」のメニューを開く (#713 / ADR 0110 決定 4)。
- *
- * 中央のバー (実行ボタンと名前の右) から下りるメニュー。開いているときに押し直すと
- * 閉じてしまうので、**閉じているときだけ押す**。
- */
-export async function openFileMenu(page: Page): Promise<void> {
-  const toggle = page.locator("#file-menu-toggle");
-  if ((await toggle.getAttribute("aria-expanded")) === "true") return;
-  await toggle.click();
-  await expect(page.locator("#file-menu")).toBeVisible();
-}
 
 /** アセットパネルを開く (開くボタンはファイルのタブの横)。 */
 export async function openAssets(page: Page): Promise<void> {

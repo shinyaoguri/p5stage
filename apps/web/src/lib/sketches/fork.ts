@@ -5,7 +5,7 @@
  * fork API で写していたが、そうすると派生させた人の Gist に GitHub が元の Gist への
  * リンク (`Forked from`) を付け、閲覧者に他人の Gist の場所が渡る。
  *
- * D1 にも GitHub にも触らない純ロジック (`gist-adopt.ts` と同じ切り方)。取得と
+ * D1 にも GitHub にも触らない純ロジック。取得と
  * 書き込みは API ルートの担当。
  */
 
@@ -32,7 +32,7 @@ export interface ForkSource {
  * - `invalid_manifest` assets.json が読めない・アセットとコードの名前がぶつかる
  * - `unknown_asset` 実体の無いアセットを参照している。**ここでは返さない** —
  *   台帳 (D1) にしか無い事実なので判定は呼び出し側。理由 → HTTP の対応表を
- *   1 か所に保つために種類だけ置いてある (`gist-adopt.ts` と同じ形)
+ *   1 か所に保つために種類だけ置いてある
  */
 export type ForkRejectionReason =
   "incomplete" | "invalid_files" | "invalid_manifest" | "unknown_asset";

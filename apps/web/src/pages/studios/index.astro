@@ -18,6 +18,7 @@ import {
   STUDIO_DESCRIPTION_MAX_LENGTH,
   STUDIO_TITLE_MAX_LENGTH,
 } from "../../lib/studios/input";
+import { STUDIO_LIST_PATH } from "../../lib/studios/listing";
 import { studioPath } from "../../lib/studios/paths";
 import { listStudiosForUser } from "../../lib/studios/store";
 import { currentSession } from "../../lib/session/context";
@@ -54,6 +55,9 @@ const sections: {
   <main>
     <header class="studios-header">
       <h1>スタジオ</h1>
+      <a class="studios-explore" id="studios-explore" href={STUDIO_LIST_PATH}>
+        公開のスタジオを探す<span aria-hidden="true"> →</span>
+      </a>
     </header>
 
     {session === null ? (
@@ -146,7 +150,22 @@ const sections: {
   }
 
   .studios-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: baseline;
     margin-bottom: 2rem;
+  }
+
+  .studios-explore {
+    margin-left: auto;
+    color: var(--accent);
+    font-size: 0.875rem;
+    text-decoration: none;
+  }
+
+  .studios-explore:hover {
+    text-decoration: underline;
   }
 
   .studio-section {

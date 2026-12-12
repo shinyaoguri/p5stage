@@ -55,6 +55,50 @@ export function clearSketchIdInUrl(): void {
   window.history.replaceState(null, "", url.href);
 }
 
+/** 保存前の下書きを戻さず、テンプレートから書き始める URL の印 (ADR 0115 決定 4)。 */
+const NEW_PARAM = "new";
+
+/**
+ * 下書きを戻さずにテンプレートから書き始める入口。
+ *
+ * 人に見せる入口は置かない。保存前の新規の下書きを捨てた後に移る先で、何も付けない
+ * `/edit` は書きかけを黙って戻す (閉じたタブの書きかけの受け皿 — ADR 0113 決定 5)。
+ */
+export const NEW_SKETCH_PATH = `/edit?${NEW_PARAM}`;
+
+/** URL が新規の入口か。作品を指していれば、作品を開く方を採る。 */
+export function startsFresh(search: string): boolean {
+  const params = new URLSearchParams(search);
+  return params.has(NEW_PARAM) && !params.has(SKETCH_PARAM);
+}
+
+/**
+ * URL から新規の印を外す。
+ *
+ * 残すと、書き始めた後の読み直しでも下書きを戻さずにテンプレートから始まり、書いた分が
+ * 見えなくなる (次の打鍵で上書きもする)。履歴は積まない。
+ */
+export function clearNewSketchParam(): void {
+  const url = new URL(window.location.href);
+  url.searchParams.delete(NEW_PARAM);
+  window.history.replaceState(null, "", url.href);
+}
+
+/**
+ * 中身が既定のテンプレートのままか。
+ *
+ * 保存前の新規の下書きを捨てる前に確認が要るかの判断 (ADR 0113 決定 4 と同じ基準)。
+ * 名前は自動で振られるので比べない。
+ */
+export function isDefaultSketch(files: SketchFiles): boolean {
+  const names = Object.keys(files);
+  const defaults = Object.keys(DEFAULT_SKETCH_FILES);
+  return (
+    names.length === defaults.length &&
+    defaults.every((name) => files[name] === DEFAULT_SKETCH_FILES[name])
+  );
+}
+
 export interface OpenedSketch {
   readonly gist: SavedGist | null;
   /** Gist から読んだ中身。まだ一度も保存していなければ null。 */

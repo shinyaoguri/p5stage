@@ -58,12 +58,14 @@ export type RevisionView =
 /**
  * `?rev=` の値から、どの版を出すかを決める。
  *
- * **履歴を持てない状態では過去の版も出さない。** それは Gist が一度も付いていない
- * (未保存) ときだけ。過去に切り離された作品も、今は Gist が付いていないのでここに入る。
+ * **履歴を持てない状態では過去の版も出さない。** Gist が一度も付いていない (未保存)
+ * とき — 過去に切り離された作品も、今は Gist が付いていないのでここに入る — と、
+ * 作者が GitHub 側で Gist を消して凍結した (tombstone) ときの 2 つ。
  *
- * 作者が GitHub 側で消した作品 (tombstone) は**過去の版も開ける**。凍結しても作品の
- * 履歴は残すと決めた (ADR 0026)。台帳とコピーは `gist_id` を鍵にしているが、切り離しを
- * 廃止したので作品と Gist は生涯 1 対 1 で、Gist の履歴がそのまま作品の履歴になる。
+ * 凍結した作品は最後の版だけを見せる (ADR 0109 決定 5 — ADR 0026 決定 4 を一部覆した)。
+ * Gist が無いので N より古い版は取れず、p5stage が持つ版だけを並べると「途中から始まる
+ * 履歴」になって紛らわしい。持っている版のコピーも、止めた版を残して Cron が片付ける (#700)。
+ * スタジオの差分は止めた版を台帳から読むので、ここを通らない。
  */
 export function planRevisionView(
   sketch: Sketch,
@@ -71,13 +73,15 @@ export function planRevisionView(
 ): RevisionView {
   if (revParam === null) return { kind: "current" };
 
-  const gistId = sketch.gistId;
-  if (gistId === null) return { kind: "unknown" };
+  if (sketch.gistId === null) return { kind: "unknown" };
   if (!isRevisionSha(revParam)) return { kind: "unknown" };
 
   // 同じ中身に 2 つの URL を持たせない (キャッシュも検索結果も割れる)。
+  // 凍結した作品でも今の版を指す `?rev=` は正規 URL へ寄せる (貼られたリンクを切らない)。
   if (revParam === sketch.currentRevision) return { kind: "canonical" };
 
+  const gistId = listableGistId(sketch);
+  if (gistId === null) return { kind: "unknown" };
   return { kind: "past", revision: revParam, gistId };
 }
 
@@ -88,5 +92,6 @@ export function planRevisionView(
  * 並べない**ことが履歴の約束 (ADR 0016) なので、判断を 1 か所に寄せておく。
  */
 export function listableGistId(sketch: Sketch): string | null {
+  if (sketch.gistDeletedAt !== null) return null;
   return sketch.gistId;
 }

@@ -11,20 +11,14 @@
  *   外に開いたスタジオでは、作品を出す欄で外から見えることを知らせる
  * - 外の人には主催の名前とメンバーの人数だけを見せ、メンバーの名前は出さない
  * - 誰でも参加できる (open) スタジオでは、未ログインの人がログインを挟んで
- *   ページの「参加する」から参加できる。open は unlisted のときだけ選べる
+ *   ページの「参加する」から参加できる。open は members 以外のときだけ選べる
  * - members のスタジオには、鍵なしでは参加できない (ページも 404 のまま)
  */
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { FAKE_SECOND_VIEWER, FAKE_VIEWER } from "./fake-github/viewer";
-import {
-  answerConfirm,
-  completeLogin,
-  confirmDialog,
-  login,
-  openEditor,
-} from "./helpers";
+import { completeLogin, login, openEditor } from "./helpers";
 import {
   addCollection,
   addOwn,
@@ -32,7 +26,6 @@ import {
   collection,
   createStudioAsHost,
   entry,
-  formsReady,
   inviteUrl,
   joinAsMember,
   memberContext,
@@ -40,51 +33,8 @@ import {
   openEntryPanel,
   openSettings,
   saveMemberSketch,
+  setAccess,
 } from "./studio-helpers";
-
-/**
- * 主催が設定 (#397) で見える範囲と参加の仕方を変える。広げる操作なら確認に答え、
- * その文言を返す。保存した後はスタジオページへ戻る。
- */
-async function setAccess(
-  page: Page,
-  visibility: "members" | "unlisted",
-  joinPolicy: "invite" | "open"
-): Promise<string | null> {
-  const studioUrl = /^\/studios\/[^/]+/.exec(new URL(page.url()).pathname)?.[0];
-  if (studioUrl === undefined) throw new Error("スタジオのページにいません");
-  await page.goto(`${studioUrl}/settings`);
-  await formsReady(page);
-  const panel = page.locator("#studio-access");
-  await panel
-    .locator(`input[name='visibility'][value='${visibility}']`)
-    .check();
-  await panel
-    .locator(`input[name='joinPolicy'][value='${joinPolicy}']`)
-    .check();
-
-  await panel.getByRole("button", { name: "保存" }).click();
-  // 広げるときだけ確かめの問いが出る。出たら答える。
-  const settled = page.locator(
-    `#studio-access-form[data-current-visibility='${visibility}']`
-  );
-  await expect(confirmDialog(page).or(settled).first()).toBeVisible();
-  let confirmed: string | null = null;
-  if (await confirmDialog(page).isVisible()) {
-    confirmed = await answerConfirm(page, "広げる");
-  }
-  // 保存すると設定のページが描き直される。
-  await expect(page.locator("#studio-access-form")).toHaveAttribute(
-    "data-current-visibility",
-    visibility
-  );
-  await page.goto(studioUrl);
-  await expect(page.locator("#studio-visibility")).toHaveAttribute(
-    "data-visibility",
-    visibility
-  );
-  return confirmed;
-}
 
 test.describe("見える範囲を広げる", () => {
   test("members の間に出された限定公開の作品は外に出ず、出し直すと見える", async ({

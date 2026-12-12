@@ -12,7 +12,7 @@ import {
   deadlineFromLocalValue,
   deadlineToLocalValue,
 } from "../../lib/studios/deadline";
-import { isWidening } from "../../lib/studios/access";
+import { widening } from "../../lib/studios/access";
 import { studioJoinPath } from "../../lib/studios/paths";
 import {
   JOIN_POLICIES,
@@ -286,19 +286,59 @@ export function startDuplicateForm(
 }
 
 /**
- * 見える範囲を広げる前の確認 (ADR 0043 の決定 6)。これから起きることと、起きないこと
- * (これまでの限定公開の作品は外に出ない) を両方言う。
+ * 見える範囲を広げる前の確認 (ADR 0043 の決定 6・ADR 0116 の決定 1)。これから起きることと、
+ * 起きないこと (これまでの限定公開の作品は外に出ない) を両方言う。押すボタンはどれも「広げる」。
  */
+const OUTWARD_POINTS = [
+  "これから出される作品は、URL を知る人なら誰でも (ログインしていなくても) 見られます",
+  "これまでに出された限定公開の作品は、外からは見えないままです (作者が出し直すと見えるようになります)",
+  "公開の作品と、主催・メンバーの人数は外から見えます",
+] as const;
+
 export const WIDENING_CONFIRM: ConfirmOptions = {
   title: "見える範囲を「URL を知る人」に広げますか",
   body: [],
+  points: [...OUTWARD_POINTS],
+  confirmLabel: "広げる",
+};
+
+/** 一覧に載ることを伝える 1 行。`public` へ広げるどの確かめにも添える。 */
+const LISTED_POINT =
+  "スタジオの一覧・トップの棚・サイトの検索に載り、誰でも見つけられるようになります (題・主催・受付中の回・作品数が並びます)";
+
+/** 所属者だけから一度に「公開」へ広げる前の確認。外に開くことと一覧に載ることの両方を言う。 */
+export const WIDENING_TO_PUBLIC_CONFIRM: ConfirmOptions = {
+  ...WIDENING_CONFIRM,
+  title: "見える範囲を「公開」に広げますか",
+  points: [LISTED_POINT, ...OUTWARD_POINTS],
+};
+
+/**
+ * 「URL を知る人」から「公開」へ広げる前の確認 (ADR 0116)。外から見える作品は変わらず、
+ * 見つけられるようになることだけが変わる。
+ */
+export const LISTING_CONFIRM: ConfirmOptions = {
+  title: "スタジオを「公開」にして一覧に載せますか",
+  body: [],
   points: [
-    "これから出される作品は、URL を知る人なら誰でも (ログインしていなくても) 見られます",
-    "これまでに出された限定公開の作品は、外からは見えないままです (作者が出し直すと見えるようになります)",
-    "公開の作品と、主催・メンバーの人数は外から見えます",
+    LISTED_POINT,
+    "外から見える作品は変わりません (これまでに出された限定公開の作品は、外からは見えないままです)",
   ],
   confirmLabel: "広げる",
 };
+
+/** 範囲の変え方に合う確認。広げないなら null。 */
+export function wideningConfirm(
+  from: StudioVisibility,
+  to: StudioVisibility
+): ConfirmOptions | null {
+  const kind = widening(from, to);
+  if (kind === "listed") return LISTING_CONFIRM;
+  if (kind === "outward") {
+    return to === "public" ? WIDENING_TO_PUBLIC_CONFIRM : WIDENING_CONFIRM;
+  }
+  return null;
+}
 
 function readChoice<T extends string>(
   form: HTMLFormElement,
@@ -312,9 +352,9 @@ function readChoice<T extends string>(
 /**
  * 見える範囲と参加の仕方 (`/studios/[id]` の主催向け — ADR 0043 の決定 6・7)。
  *
- * 「誰でも参加できる」は「URL を知る人」のときだけ選べる (所属者だけのページは誰も
+ * 「誰でも参加できる」は「URL を知る人」か「公開」のときだけ選べる (所属者だけのページは誰も
  * 「参加する」を押せない)。範囲を「所属者だけ」に戻したら、参加の仕方も招待 URL に戻す。
- * 広げる操作では、送る前に確かめる (`WIDENING_CONFIRM`)。
+ * 広げる操作では、送る前に確かめる (`wideningConfirm`)。
  */
 export function startAccessForm(
   form: HTMLFormElement,
@@ -329,7 +369,7 @@ export function startAccessForm(
   );
   const sync = (): void => {
     const visibility = readChoice(form, "visibility", STUDIO_VISIBILITIES);
-    const canOpen = visibility === "unlisted";
+    const canOpen = visibility !== null && visibility !== "members";
     if (openChoice !== null) {
       openChoice.disabled = !canOpen;
       if (!canOpen && openChoice.checked && inviteChoice !== null) {
@@ -349,12 +389,8 @@ export function startAccessForm(
     const joinPolicy: JoinPolicy =
       readChoice(form, "joinPolicy", JOIN_POLICIES) ?? "invite";
     if (visibility === null) return;
-    if (
-      isWidening(current, visibility) &&
-      !(await askConfirm(WIDENING_CONFIRM))
-    ) {
-      return;
-    }
+    const confirm = wideningConfirm(current, visibility);
+    if (confirm !== null && !(await askConfirm(confirm))) return;
     await whileBusy(submitButton(form), async () => {
       const result = await sendJson(
         `/api/studios/${encodeURIComponent(studioId)}`,
