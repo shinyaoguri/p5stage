@@ -46,7 +46,7 @@ export function mountFullscreenButton(
     id: "fullscreen",
     icon: "fullscreen",
     label: "全画面表示",
-    onClick: () => void toggle(),
+    onClick: () => void toggleFullscreen(),
   });
 
   const render = (): void => {
@@ -70,7 +70,7 @@ export function mountFullscreenButton(
  * 断られたことは**もう終わった出来事**なのでトーストで言う (#41 の 5)。もう一度
  * 押せば済むもので、直すまで続く条件ではない。
  */
-async function toggle(): Promise<void> {
+export async function toggleFullscreen(): Promise<void> {
   try {
     if (document.fullscreenElement === null) {
       await document.documentElement.requestFullscreen();

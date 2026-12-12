@@ -60,18 +60,21 @@ test.describe("エディタ画面の余白", () => {
     expect(await leftEdge(page, "#file-tabs")).toBe(padding);
   });
 
-  test("狭い画面では余白が詰まり、どれも一緒に動く", async ({ page }) => {
+  test("狭い画面では余白が詰まり、エディタとタブが一緒に動く。帯は端から並ぶ", async ({
+    page,
+  }) => {
     await openEditor(page);
     const wide = await editorPadding(page);
 
     await page.setViewportSize({ width: 600, height: 800 });
     await expect.poll(() => editorPadding(page)).toBeLessThan(wide);
 
-    // 狭い画面でも、エディタ・ホーム・タブの左端が同じ余白で揃う。
+    // 狭い画面でも、エディタとタブの左端が同じ余白で揃う。帯は左右の余白を無くし、
+    // 40px 角のボタンを画面の端から並べる (作品ページの帯と同じ — ADR 0110 決定 5)。
     const narrow = await editorPadding(page);
     expect(await leftEdge(page, "#editor")).toBe(narrow);
-    expect(await leftEdge(page, "#home-link")).toBe(narrow);
     expect(await leftEdge(page, "#file-tabs")).toBe(narrow);
+    expect(await leftEdge(page, "#home-link")).toBe(0);
   });
 });
 
@@ -83,17 +86,25 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
     return found;
   }
 
-  test("ホーム・実行と作品名・操作列が 1 本の帯に収まり、タブは帯の下・コードの先頭行の上に並ぶ", async ({
+  test("左に出口・ファイル・名前・実行・保存、右に共通の操作が 1 本の帯に収まり、タブは帯の下・コードの先頭行の上に並ぶ", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
 
     const bar = page.locator(".editor-bar");
-    // 3 群がどれもこの帯の中にある (別々に浮かせていた頃に戻ると外れる)。
-    for (const selector of ["#home-link", "#project-bar", ".chrome"]) {
-      await expect(bar.locator(selector)).toHaveCount(1);
+    // 2 群がどれもこの帯の中にある (別々に浮かせていた頃に戻ると外れる — ADR 0110 決定 1)。
+    const start = bar.locator(".editor-bar-start");
+    for (const selector of [
+      "#home-link",
+      "#file-menu-toggle",
+      "#project-name",
+      "#run",
+      "#save",
+    ]) {
+      await expect(start.locator(selector)).toHaveCount(1);
     }
+    await expect(bar.locator(".chrome")).toHaveCount(1);
     // ファイルのタブはコードの一部なので帯の外 (ADR 0099 決定 4)。
     await expect(bar.locator("#file-tabs")).toHaveCount(0);
     // 書いていない間の地は墨 (`--bg`)。
@@ -112,32 +123,36 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
       tabs.y + tabs.height
     );
 
-    // 実行と作品名は帯の中央に来る。
-    const center = await box(page, "#project-bar");
-    expect(Math.abs(center.x + center.width / 2 - 640)).toBeLessThanOrEqual(1);
+    // 左は「ファイル・名前・実行・保存」の順 (ADR 0110 決定 5)。
+    const order = await Promise.all(
+      ["#file-menu-toggle", "#project-name", "#run", "#save"].map(
+        async (selector) => (await box(page, selector)).x
+      )
+    );
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  test("狭い幅 (48rem 未満) では帯を 2 段に積み、コードの先頭行は帯に潜らない", async ({
+  test("狭い幅 (48rem 未満) でも帯は 1 段で、名前は左下の札に下り、コードの先頭行は帯に潜らない", async ({
     page,
   }) => {
-    // 作品ページの帯と同じ境 (ADR 0099 決定 1)。600px より広くても 2 段になる。
+    // 作品ページの帯と同じ境 (ADR 0110 決定 5)。600px より広くても狭い幅の並びになる。
     await page.setViewportSize({ width: 700, height: 800 });
     await openEditor(page);
 
-    const firstButton = await box(
-      page,
-      ".chrome .toolbar-btn:visible >> nth=0"
-    );
-    const home = await box(page, "#home-link");
-    const center = await box(page, "#project-bar");
     const barBox = await box(page, ".editor-bar");
-    // 1 段目: 出口と操作列。2 段目: 実行・作品名。3 段目は無い。
-    expect(Math.round(firstButton.y)).toBe(Math.round(home.y));
-    expect(center.y).toBeGreaterThanOrEqual(firstButton.y + firstButton.height);
-    expect(Math.round(barBox.y + barBox.height)).toBe(68);
+    expect(barBox.height).toBe(44);
+    // 帯のボタンはどれも 1 段目にある。
+    const buttons = page.locator(".editor-bar .toolbar-btn:visible");
+    for (const button of await buttons.all()) {
+      const found = await button.boundingBox();
+      expect(found?.y ?? 0).toBeLessThan(44);
+    }
+    // 名前は帯ではなく作品の左下。
+    const name = await box(page, "#project-name");
+    expect(name.y).toBeGreaterThan(800 / 2);
 
     const tabs = await box(page, "#file-tabs");
-    expect(Math.round(tabs.y)).toBe(68);
+    expect(Math.round(tabs.y)).toBe(44);
     expect((await box(page, "#editor")).y).toBeGreaterThanOrEqual(
       tabs.y + tabs.height
     );
@@ -275,7 +290,7 @@ test.describe("モーション低減", () => {
  * 操作列が段に入り切らないと、出口が自分の列からはみ出して操作列の上に重なり、
  * 見えている位置を押しても意図した操作にならなかった。
  */
-test.describe("狭い幅の帯の 1 段目 (#671)", () => {
+test.describe("狭い幅の帯 (#671 → ADR 0110 決定 5)", () => {
   /** 出口と操作列の境目・はみ出し・押した先を測る。 */
   async function measureFirstRow(page: Page) {
     return page.evaluate(() => {
@@ -358,7 +373,9 @@ test.describe("狭い幅の帯の 1 段目 (#671)", () => {
     }
   });
 
-  test("広い幅では出口の文字を省かない", async ({ page }) => {
+  test("出口の文字は広い幅でだけ見せ、狭い幅では「‹」だけになる。名前は変わらない", async ({
+    page,
+  }) => {
     await openEditor(page);
     await login(page);
     await typeIntoEditor(
@@ -367,14 +384,19 @@ test.describe("狭い幅の帯の 1 段目 (#671)", () => {
     );
     await saveNewSketch(page, "e2e-広い幅の帯", "public");
     const exit = page.locator("#sketch-page-exit");
-    for (const width of [390, 700, 1280]) {
+    for (const width of [390, 700, 768, 1280]) {
       await page.setViewportSize({ width, height: 800 });
       await expect(exit).toHaveAccessibleName(/作品ページへ/);
-      // 文字が見えている (読み上げ専用に畳まれていない)。
-      expect(
-        await exit.evaluate((element) => element.getBoundingClientRect().width),
-        `${width}px の出口の幅`
-      ).toBeGreaterThan(80);
+      const exitWidth = await exit.evaluate(
+        (element) => element.getBoundingClientRect().width
+      );
+      if (width < 768) {
+        // 狭い幅は左の群のボタンと同じ 32px 幅 (ADR 0110 決定 5)。
+        expect(exitWidth, `${width}px の出口の幅`).toBe(32);
+      } else {
+        // 文字が見えている (読み上げ専用に畳まれていない)。
+        expect(exitWidth, `${width}px の出口の幅`).toBeGreaterThan(80);
+      }
     }
   });
 });

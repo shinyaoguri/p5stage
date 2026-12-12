@@ -475,7 +475,7 @@ export function warningIndicator(page: Page): Locator {
   return page.locator("#warnings");
 }
 
-/** 作品の名前 (画面上部中央の入力欄)。 */
+/** 作品の名前 (帯の左の入力欄。狭い幅では作品の左下の札 — ADR 0110 決定 5)。 */
 export function projectName(page: Page): Locator {
   return page.locator("#project-name");
 }

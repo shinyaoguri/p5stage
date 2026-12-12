@@ -75,9 +75,15 @@ const presencePingMs = presenceTiming(
       </div>
       <div id="editor" />
 
-      {/* 上端の墨の帯 (ADR 0069 決定 4 → ADR 0099 決定 1)。左: 出口 (作品ページかホーム) │ 中: 実行・
-            作品名・「ファイル」 │ 右: 操作列。3 群を 1 本の帯の格子に並べるので、群どうしが幅を
-            譲り合う仕掛け (#310 の実測) は要らない。実行面はウィンドウ全体に敷き、帯は
+      {/* 上端の墨の帯 (ADR 0069 決定 4 → ADR 0110 決定 1・5)。幅によらず 1 段。
+
+            - 左: この画面のもの — 出口 (作品ページかホーム)・「ファイル」・作品の名前・実行・
+              保存・警告。幅が足りないときに縮むのはこちら
+            - 右: 両画面に共通の操作 — 情報・共有・コード・分ける・全画面・メニュー。作品ページの
+              帯と同じ並び・同じ大きさで、右端から同じ位置に並ぶ。幅が足りなくても縮めない
+
+            狭い幅 (48rem 未満) では、名前を帯から下ろして作品の左下の札にし、コード・分ける・
+            全画面を「表示」のメニュー 1 つにまとめる。実行面はウィンドウ全体に敷き、帯は
             その上に重なる。書いている間は地が透けて作品の上端まで見える (ADR 0097)。 */}
       <header class="editor-bar">
         <div class="editor-bar-start">
@@ -107,51 +113,38 @@ const presencePingMs = presenceTiming(
             </span>
             <span class="editor-exit-label">作品ページへ</span>
           </a>
-        </div>
-
-        {/* 実行ボタンと作品の名前。編集中に最も多く押す操作なので、右の操作列に
-              混ぜず帯の中央に単独で置く (#41 の 3)。 */}
-        <div id="project-bar" />
-
-        {/* 操作列。**文字はもう無い** (#41 の 6)。今そうである状態はそれぞれの
-              アイコン自身が持ち (保存の色とドット・実行ボタンの ▶/■)、もう終わった
-              出来事はトースト (scripts/ui/toast.ts) が受け持つ。
-
-              残る文字は 2 種類だけで、どちらも常時は出ない — ホバーの文面と、
-              支援技術にだけ渡す状態 (色とドットは読み上げられないため)。
-
-              **常時出るのは保存・表示モードの切り替え・情報・共有・全画面・メニュー**。
-              設定は右端のメニューへまとめた (#87 の段階 5)。ここは投影されている画面の隅なので、
-              残すのは「今すぐ押すボタン」に限る。
-
-              並びは 3 つの群 (#314 → ADR 0110): **保存状態 (警告・保存) │ 表示モード │
-              情報・共有・全画面・メニュー**。同じことを示すものを隣に置く。
-              下書きの退避は保存のボタンの説明に畳んだ (ADR 0099 決定 6 — 同じことを 2 か所で
-              言っていた)。群の間は線ではなく余白で分ける (線を足すとスケッチの上に要素が
-              1 つ増える — #41 の 6)。余白の付け方は下の style の `--toolbar-group-gap`。 */}
-        <div class="chrome">
+          {/* 「ファイル」(#713 / ADR 0110 決定 4)。新しいスケッチ・Gist から開く。出口の直後。 */}
+          <div id="file-controls" />
+          {/* 作品の名前と実行 (#41 の 3)。名前は狭い幅では作品の左下の札になる (入力欄は
+                1 つのまま、置き場だけを CSS が変える — 下の style)。 */}
+          <div id="project-bar" />
+          {/* 保存 (GitHub マーク)。今そうである状態はアイコン自身が持つ (色とドット — #41 の 6)。 */}
+          <div id="save-controls" />
           {/* 直すまで続く条件。無い間は何も出ない (#41 の 6)。 */}
           <div id="warning-controls" />
-          {/* 保存 (GitHub マーク)。**押すボタンは右上に揃える** — 中央は作品そのもの
-                (実行・名前・「ファイル」) の場所で、保存はそこに置くと名前の一部の
-                ように読める。 */}
-          <div id="save-controls" />
-          {/* 表示モード (#633 / ADR 0099 決定 4)。「コード」(出す / 隠す — 隠している間が
-                操作モード #178 / ADR 0031) と「分ける」(#182 / ADR 0032) の 2 つのボタン。
-                作品ページと同じ部品 (scripts/ui/view-toggle.ts)。 */}
-          <div id="view-mode-controls" />
-          {/* 情報 (#712 / ADR 0110 決定 3)。作品ページと同じ位置・同じ部品。中身は
-                scripts/sketch/sketch-info-panel.ts が埋める。説明・作者・データ・履歴・Gist・
-                削除をまとめ、直すのは「編集」のドロワー。保存前は薄く出し、開くと保存を
-                案内する。 */}
+        </div>
+
+        {/* 共通の操作 (ADR 0110 決定 1)。作品ページの帯と同じ並び・同じ部品。
+
+              常に出す文字は無い (#41 の 6)。広い幅 (1000px 以上) でだけ、情報・共有・コードに
+              短い文字を添える (決定 5)。群の間は線ではなく余白で分ける (線を足すとスケッチの上に
+              要素が 1 つ増える)。余白の付け方は下の style の `--toolbar-group-gap`。 */}
+        <div class="chrome">
+          {/* 情報 (#712 / ADR 0110 決定 3)。中身は scripts/sketch/sketch-info-panel.ts が埋める。
+                説明・作者・データ・履歴・Gist・削除をまとめ、直すのは「編集」のドロワー。
+                保存前は薄く出し、開くと保存を案内する。 */}
           <div id="sketch-info-controls">
             <SketchInfoPanel edit />
           </div>
-          {/* 共有 (#711 / ADR 0110 決定 2)。作品ページと同じ位置・同じ部品。公開範囲・別の窓で
-                見る・URL・スタジオへ出す・ライブ (#205 / ADR 0037) とリアクションの受け付け
-                (#206 / ADR 0039) をまとめる (scripts/sketch/share-menu.ts)。保存前は薄く出し、
-                開くと保存を案内する。ライブ中は顔がライブの印と人数になる。 */}
+          {/* 共有 (#711 / ADR 0110 決定 2)。公開範囲・別の窓で見る・URL・スタジオへ出す・
+                ライブ (#205 / ADR 0037) とリアクションの受け付け (#206 / ADR 0039) をまとめる
+                (scripts/sketch/share-menu.ts)。保存前は薄く出し、開くと保存を案内する。
+                ライブ中は顔がライブの印と人数になる。 */}
           <div id="share-controls" />
+          {/* 表示モード (#633 / ADR 0099 決定 4)。「コード」(出す / 隠す — 隠している間が
+                操作モード #178 / ADR 0031) と「分ける」(#182 / ADR 0032)。狭い幅では全画面と
+                合わせて「表示」のメニューになる (scripts/ui/view-toggle.ts)。 */}
+          <div id="view-mode-controls" />
           {/* 画面を最大化する (#87 の段階 1)。使えない環境では中身ごと出ない。 */}
           <div id="fullscreen-controls" />
           {/* 右端のメニュー (ADR 0099 決定 5)。アカウントと「その他」(ソースコード・規約・
@@ -349,6 +342,7 @@ const presencePingMs = presenceTiming(
   const editDrawerHost = document.getElementById("sketch-edit");
   const assetsHost = document.getElementById("assets");
   const projectBarHost = document.getElementById("project-bar");
+  const fileMenuHost = document.getElementById("file-controls");
   const frozenHost = document.getElementById("frozen-host");
   const viewModeHost = document.getElementById("view-mode-controls");
   const accountHost = document.getElementById("account");
@@ -382,6 +376,7 @@ const presencePingMs = presenceTiming(
       !editDrawerHost ||
       !assetsHost ||
       !projectBarHost ||
+      !fileMenuHost ||
       !frozenHost ||
       !viewModeHost
     ) {
@@ -679,7 +674,7 @@ const presencePingMs = presenceTiming(
      * 「ファイル」のメニュー (#713 / ADR 0110 決定 4)。新しいスケッチ・Gist から開く。
      * 項目は下の「これから何を書き始めるか」の箇所で足す。
      */
-    const fileMenu = new FileMenu(projectBar.menuHost);
+    const fileMenu = new FileMenu(fileMenuHost);
 
     const draftSaver = new DraftSaver({
       onSaved: (saved) => {
@@ -1934,13 +1929,14 @@ const presencePingMs = presenceTiming(
   }
 
   /* 透過エディタ。作品の上に重ね、端は作品が見えるよう余白を空ける。
-     左右と下は共通の余白 (styles/editor-chrome.css)。上はファイルのタブの下から始める
-     (`--code-top`。帯にもタブにもコードの先頭行が貼り付かないように)。 */
+     左右は共通の余白 (styles/editor-chrome.css)。上はファイルのタブの下から始める
+     (`--code-top`。帯にもタブにもコードの先頭行が貼り付かないように)。下は狭い幅で
+     作品の名前の札の分を空ける (`--editor-bottom`)。 */
   #editor {
     position: absolute;
     z-index: 10;
     inset: var(--code-top) max(0.5rem, var(--editor-padding))
-      max(0.5rem, var(--editor-padding));
+      var(--editor-bottom);
   }
 
   /* ファイルのタブ (ADR 0099 決定 4)。帯の直下、コードの先頭行の上に、エディタと同じ
@@ -1958,23 +1954,22 @@ const presencePingMs = presenceTiming(
   }
 
   /*
-   * 上端の墨の帯 (ADR 0069 決定 4)。
+   * 上端の墨の帯 (ADR 0069 決定 4 → ADR 0110 決定 1)。
    *
-   * 3 群を格子の 3 列に並べる。左右の列は同じ割合で伸び、中央の実行・作品名は帯の
-   * 中央に来る。右の列 (操作列) は中身より狭くならない — ライブの印や警告で伸びた分は
-   * 左の列 (タブ) が譲り、タブは列の中で横に流れる。群どうしが重ならないので、
+   * 左 (この画面の操作) と右 (共通の操作) の 2 群を 1 段に並べる。右は中身の幅を取って
+   * 縮まず、左が残りに入る。右の群の並び・大きさ・右端の余白は作品ページの帯
+   * (styles/sketch-bar.css) と同じで、行き来しても同じ位置に留まる。群どうしが重ならないので、
    * 押せる要素の取り合い (z-index) も無い。
    */
   .editor-bar {
-    display: grid;
+    display: flex;
     position: absolute;
     z-index: 20;
     top: 0;
     right: 0;
     left: 0;
-    grid-template-areas: "start center end";
-    grid-template-columns: minmax(0, 1fr) auto minmax(min-content, 1fr);
     gap: var(--toolbar-gap);
+    justify-content: space-between;
     align-items: center;
     height: var(--editor-top);
     /* 左右の端はエディタと同じ縦線に揃える (styles/editor-chrome.css)。 */
@@ -1997,11 +1992,9 @@ const presencePingMs = presenceTiming(
     transition: background-color 0.2s;
   }
 
-  /* 薄くするのは帯の中身。左の群は狭い画面で箱を作らない (`display: contents` — 下の
-     media query) ので、群ではなく中身の 3 つに当てる。 */
-  #home-link,
-  #sketch-page-exit,
-  #project-bar,
+  /* 薄くするのは帯の中身。狭い幅で左下へ下ろした作品の名前の札も、左の群の子なので
+     一緒に薄くなる (ADR 0110 決定 5)。 */
+  .editor-bar-start,
   .chrome {
     transition: opacity 0.2s;
   }
@@ -2021,22 +2014,24 @@ const presencePingMs = presenceTiming(
 
   :global(html[data-bar-quiet="true"])
     .editor-bar:not(:hover, :has(:focus-visible))
-    :is(#home-link, #sketch-page-exit, #project-bar, .chrome) {
+    :is(.editor-bar-start, .chrome) {
     opacity: 0.3;
   }
 
-  /* 左の群: 出口 (保存済みなら作品ページへ、保存前はホーム — ADR 0099 決定 2)。ファイルのタブは
-     コードの欄へ移した (ADR 0099 決定 4)。 */
+  /* 左の群: 出口 (保存済みなら作品ページへ、保存前はホーム — ADR 0099 決定 2)・「ファイル」・
+     名前と実行・保存・警告。幅が足りなければこちらが縮む。 */
   .editor-bar-start {
     display: flex;
-    grid-area: start;
+    flex: 1 1 auto;
     gap: var(--toolbar-gap);
     align-items: center;
     min-width: 0;
   }
 
-  #project-bar {
-    grid-area: center;
+  /* 器は箱を作らず、中のボタンを左の群に直に並べる (`gap` が器の間にも同じに効く)。 */
+  #project-bar,
+  #save-controls {
+    display: contents;
   }
 
   /* 凍結した作品の帯 (ADR 0026)。ファイルのタブのすぐ下、画面幅の中央。 */
@@ -2053,10 +2048,17 @@ const presencePingMs = presenceTiming(
     display: none;
   }
 
+  /* 「ファイル」は帯の左端寄りにあるので、メニューはボタンの左端にそろえて右へ開く
+     (既定はボタンの右端にそろえて左へ開く — 右の群のメニュー向け。styles/menu.css)。 */
+  #file-controls :global(.menu-panel) {
+    right: auto;
+    left: 0;
+  }
+
+  /* 右の群: 共通の操作 (ADR 0110 決定 1)。中身の幅を取り、縮まない。 */
   .chrome {
     display: flex;
-    grid-area: end;
-    justify-content: flex-end;
+    flex: none;
     gap: var(--toolbar-gap);
     align-items: center;
   }
@@ -2118,20 +2120,34 @@ const presencePingMs = presenceTiming(
   }
 
   /*
-   * 出口の文字が左の列に入り切らないときは「‹」だけを見せる (#671)。文字は読み上げ用に
-   * 残すので、名前 (「作品ページへ」) は変わらない。320px 幅の保存済みの作品では、操作列
-   * (保存・共有・ライブの印と人数・表示モード・メニュー) が段の大半を取る。列の幅で
-   * 決める (画面の幅ではない) ので、ライブの人数や警告で操作列が伸びたときだけ畳む。
-   * 7rem は「‹ 作品ページへ」が余白込みで収まる幅。
+   * 狭い幅 (48rem 未満 — 作品ページの帯と同じ境) でも帯は 1 段 (ADR 0110 決定 5)。
+   *
+   * - ボタンは 40px 角にして指で押せる大きさにし、隙間は無くす。右の群 (共通の操作) は
+   *   その大きさのまま、左の群のボタンだけ 32px 幅に詰める (幅が足りないときに縮むのは左)
+   * - 出口は「‹」だけにする (文字は読み上げ用に残すので、名前は変わらない)
+   * - 作品の名前は左下の札へ下ろす (styles/project-bar.css)。コード・分ける・全画面は
+   *   「表示」のメニュー 1 つになる (styles/view-toggle.css)
+   * - 帯の左右の余白は無くし、右端のメニューのボタンを画面の右端に付ける。作品ページの帯と
+   *   同じ (styles/sketch-bar.css)
    */
-  .editor-bar-start {
-    container: editor-bar-start / inline-size;
-  }
+  @media (width < 48rem) {
+    .editor-bar {
+      --toolbar-btn-size: 40px;
+      --toolbar-gap: 0px;
+      --toolbar-group-gap: 0px;
 
-  @container editor-bar-start (width < 7rem) {
+      padding-inline: 0;
+    }
+
+    .editor-bar-start :global(.toolbar-btn),
+    .editor-exit {
+      width: 32px;
+      padding-inline: 0;
+    }
+
     .editor-exit {
       position: relative;
-      padding-inline: calc(var(--unit) / 2);
+      justify-content: center;
     }
 
     .editor-exit-label {
@@ -2141,33 +2157,6 @@ const presencePingMs = presenceTiming(
       overflow: hidden;
       clip-path: inset(50%);
       white-space: nowrap;
-    }
-  }
-
-  /*
-   * 狭い画面 (48rem 未満 — 作品ページの帯と同じ境) では帯を 2 段に積む (#332 →
-   * ADR 0099 決定 1)。1 段に出口・中央の欄・右の操作列が並ぶ余地が無い。
-   *
-   * - 1 段目: 出口 │ 操作列。操作列は中身の幅を取り、出口は残りに入る。入り切らなければ
-   *   出口が「‹」だけに畳まれる (#671 — 上の container query)。出口が列からはみ出して
-   *   操作列の上に重なることはない
-   * - 2 段目: 実行・作品名・メニュー (中央のまま — #41 の 3)
-   *
-   * ファイルのタブはコードの欄へ移したので (ADR 0099 決定 4)、3 段目は無くなった。
-   * 帯の高さは `--editor-top` (editor-chrome.css) が 2 段分に伸ばす。
-   */
-  @media (width < 48rem) {
-    .editor-bar {
-      grid-template-areas:
-        "start end"
-        "center center";
-      grid-template-rows: 2.5rem 1.75rem;
-      grid-template-columns: minmax(0, 1fr) auto;
-      row-gap: 0;
-    }
-
-    #project-bar {
-      justify-self: center;
     }
   }
 
@@ -2196,11 +2185,10 @@ const presencePingMs = presenceTiming(
   }
 
   /* 群の間の余白 (#314)。上の器は箱を作らないので、余白は**群の先頭に必ず箱が
-     ある所**に付ける。
-
-     - 保存状態 │ 表示 … 表示モードの左
-     - 表示 │ 情報・共有・全画面・メニュー … 表示モードの右 */
+     ある所**に付ける。右の群は「情報・共有 │ 表示 │ 全画面・メニュー」で、表示モードの
+     左右に付ける (作品ページの帯と同じ — styles/sketch-bar.css)。 */
   #view-mode-controls {
+    display: flex;
     margin-inline: var(--toolbar-group-gap);
   }
 

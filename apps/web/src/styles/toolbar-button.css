@@ -71,3 +71,39 @@
   background: var(--rule);
   color: var(--fg);
 }
+
+/* 押せない (`aria-disabled`)。`disabled` と違い、位置もフォーカスも保つ (「分ける」が
+   コードを隠している間に使う — scripts/ui/view-toggle.ts)。 */
+.toolbar-btn[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.toolbar-btn[aria-disabled="true"]:hover {
+  background: transparent;
+  color: var(--muted);
+}
+
+/*
+ * 広い幅でだけ添える文字 (ADR 0110 決定 5)。操作列に文字を置かない決まり (#41 の 6) を、
+ * 場所が余っている幅でだけ緩める。狭い幅ではアイコンだけ。文字を添えたボタンは中身の幅に
+ * 伸びる。
+ */
+.toolbar-btn-text {
+  display: none;
+}
+
+@media (width >= 1000px) {
+  .toolbar-btn:has(> .toolbar-btn-text) {
+    gap: 0.375rem;
+    width: auto;
+    padding-inline: 0.5rem;
+  }
+
+  .toolbar-btn-text {
+    display: inline;
+    font-size: 0.8125rem;
+    line-height: 1;
+    white-space: nowrap;
+  }
+}

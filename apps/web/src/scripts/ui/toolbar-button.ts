@@ -199,6 +199,12 @@ export const ICONS = {
     <rect x="14" y="14" width="7" height="7"/>
     <rect x="3" y="14" width="7" height="7"/>
   </svg>`,
+  /** 表示 (狭い幅で、コード・分ける・全画面をまとめたメニュー — ADR 0110 決定 5)。窓と欄。 */
+  view: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="4" width="18" height="16" rx="2"/>
+    <line x1="3" y1="9" x2="21" y2="9"/>
+    <line x1="10" y1="9" x2="10" y2="20"/>
+  </svg>`,
   /** 明暗 (#482 / ADR 0070) の「端末に従う」。半分だけ塗った円 = 明暗のどちらにもなる。 */
   schemeSystem: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="9"/>
@@ -230,6 +236,12 @@ export interface ToolbarButtonOptions {
   readonly icon: IconName;
   readonly id?: string;
   readonly onClick?: () => void;
+  /**
+   * 広い幅 (1000px 以上) でアイコンに添える短い文字 (ADR 0110 決定 5)。狭い幅では出ない。
+   * 名前 (`label`) の頭と同じ語にする — 見えている文字が名前に含まれていないと、声で
+   * 操作する人が見えている語で呼べない。
+   */
+  readonly text?: string;
 }
 
 /** 操作列のアイコンボタンを作る。 */
@@ -242,10 +254,27 @@ export function makeToolbarButton(
   if (options.id !== undefined) button.id = options.id;
   setToolbarButtonIcon(button, options.icon);
   setToolbarButtonLabel(button, options.label);
+  if (options.text !== undefined) addToolbarButtonText(button, options.text);
   if (options.onClick !== undefined) {
     button.addEventListener("click", options.onClick);
   }
   return button;
+}
+
+/**
+ * 広い幅でだけ見せる文字をボタンに添える (ADR 0110 決定 5)。出し入れは
+ * styles/toolbar-button.css の `.toolbar-btn-text`。名前は `aria-label` が持つので、
+ * 文字は読み上げから外す。
+ */
+export function addToolbarButtonText(
+  button: ToolbarElement,
+  text: string
+): void {
+  const span = document.createElement("span");
+  span.className = "toolbar-btn-text";
+  span.setAttribute("aria-hidden", "true");
+  span.textContent = text;
+  button.appendChild(span);
 }
 
 export interface ToolbarLinkOptions {
@@ -298,11 +327,20 @@ export function setToolbarButtonLabel(
 /**
  * ボタンのアイコンを差し替える。名前は `aria-label` が持つので SVG は読み上げから
  * 外す。
+ *
+ * 差し替えるのはアイコンの槽 (SVG か、アカウントのアバターの画像) だけで、ボタンが持つ
+ * ほかの子 (広い幅の文字・鍵の印) は残す。
  */
 export function setToolbarButtonIcon(
   button: ToolbarElement,
   icon: IconName
 ): void {
-  button.innerHTML = ICONS[icon];
-  button.querySelector("svg")?.setAttribute("aria-hidden", "true");
+  const template = document.createElement("template");
+  template.innerHTML = ICONS[icon].trim();
+  const svg = template.content.firstElementChild;
+  if (svg === null) return;
+  svg.setAttribute("aria-hidden", "true");
+  const current = button.querySelector(":scope > :is(svg, img)");
+  if (current === null) button.insertBefore(svg, button.firstChild);
+  else button.replaceChild(svg, current);
 }

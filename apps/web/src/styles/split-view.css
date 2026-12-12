@@ -15,7 +15,7 @@
 
 :root {
   --split-ratio: 0.5;
-  /* 上端の帯の高さ。狭い画面で 2 段に積むと一緒に伸びる (editor-chrome.css)。 */
+  /* 上端の帯の高さ (editor-chrome.css)。 */
   --split-header: var(--editor-top);
 }
 

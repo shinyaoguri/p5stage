@@ -26,9 +26,9 @@ import {
   warningIndicator,
 } from "./helpers";
 
-/** 操作列に出ているアイコンボタン。 */
+/** 帯の右 (共通の操作) に出ているアイコンボタンと、左の保存。 */
 function toolbarButtons(page: Page) {
-  return page.locator(".chrome .toolbar-btn:visible");
+  return page.locator(".chrome .toolbar-btn:visible, .editor-bar #save");
 }
 
 test.describe("操作列", () => {
@@ -36,10 +36,10 @@ test.describe("操作列", () => {
     await openEditor(page);
 
     const buttons = toolbarButtons(page);
-    // 出るのは 保存 / 表示モード (「コード」と「分ける」の 2 つ — #312 → ADR 0099
-    // 決定 4) / 情報 (ADR 0110 決定 3) / 共有 (保存前も薄く出す — ADR 0110
-    // 決定 2) / 全画面 / メニュー の 7 つだけ。
-    // 書き始め方は中央の「ファイル」へ (#713)、設定は右端のメニューの中へ移した
+    // 出るのは 保存 (左の群 — ADR 0110 決定 1) / 情報 (ADR 0110 決定 3) / 共有 (保存前も
+    // 薄く出す — ADR 0110 決定 2) / 表示モード (「コード」と「分ける」の 2 つ — #312 →
+    // ADR 0099 決定 4) / 全画面 / メニュー の 7 つだけ。
+    // 書き始め方は左の「ファイル」へ (#713)、設定は右端のメニューの中へ移した
     // (段階 5)。切り替え (ADR 0031 / 0032) は書いている最中に押す口なのでここに置く。
     await expect(buttons).toHaveCount(7);
 
@@ -62,7 +62,7 @@ test.describe("操作列", () => {
     }
   });
 
-  test("並びは 保存状態 │ 表示モード │ 情報・共有・全画面・メニュー で、群の間は広く空く (#314 / ADR 0110)", async ({
+  test("右の並びは 情報・共有 │ 表示モード │ 全画面・メニュー で、群の間は広く空く。保存と警告は左 (#314 / ADR 0110)", async ({
     page,
   }) => {
     await openEditor(page);
@@ -72,33 +72,35 @@ test.describe("操作列", () => {
       .locator(".chrome > *")
       .evaluateAll((hosts) => hosts.map((host) => host.id));
     expect(order).toEqual([
-      "warning-controls",
-      "save-controls",
-      "view-mode-controls",
       "sketch-info-controls",
       "share-controls",
+      "view-mode-controls",
       "fullscreen-controls",
       "account",
     ]);
+    // 保存と警告はこの画面の操作なので左の群 (ADR 0110 決定 1)。
+    const start = page.locator(".editor-bar-start");
+    await expect(start.locator("#save-controls")).toHaveCount(1);
+    await expect(start.locator("#warning-controls")).toHaveCount(1);
 
-    // 群の中の隙間 (全画面 → メニュー) より、群の間 (保存 → 表示モード、
-    // 表示モード → 情報) の方が広い。
+    // 群の中の隙間 (情報 → 共有、全画面 → メニュー) より、群の間 (共有 → 表示モード、
+    // 表示モード → 全画面) の方が広い。
     const box = async (selector: string) => {
       const found = await page.locator(selector).boundingBox();
       if (found === null) throw new Error(`${selector} が描かれていません`);
       return found;
     };
-    const save = await box("#save");
-    const viewMode = await box("#view-mode-controls");
+    const viewMode = await box("#view-mode-controls .view-toggle");
     const info = await box("#sketch-info-toggle");
     const share = await box("#share-toggle");
     const fullscreen = await box("#fullscreen");
     const account = await box("#account");
     const within = account.x - (fullscreen.x + fullscreen.width);
     expect(share.x - (info.x + info.width)).toBe(within);
-    expect(fullscreen.x - (share.x + share.width)).toBe(within);
-    expect(viewMode.x - (save.x + save.width)).toBeGreaterThan(within);
-    expect(info.x - (viewMode.x + viewMode.width)).toBeGreaterThan(within);
+    expect(viewMode.x - (share.x + share.width)).toBeGreaterThan(within);
+    expect(fullscreen.x - (viewMode.x + viewMode.width)).toBeGreaterThan(
+      within
+    );
   });
 
   test("直すまで続く条件は警告アイコンに残り、押すと読み直せる", async ({
@@ -301,10 +303,11 @@ test.describe("「ファイル」のメニュー", () => {
     page,
   }) => {
     await openEditor(page);
-    // 作品ページと同じ id・名前で、文字は持たない (並びは上の「並び」のテスト)。
+    // 作品ページと同じ id・名前。文字は広い幅でだけ添える「情報」だけ (並びは上の「並び」の
+    // テスト、出し入れは one-row-bar.spec.ts)。
     const toggle = page.locator(".editor-bar .chrome #sketch-info-toggle");
     await expect(toggle).toHaveAttribute("aria-label", "作品情報");
-    await expect(toggle).toHaveText("");
+    await expect(toggle).toHaveText("情報");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
 
     await toggle.click();

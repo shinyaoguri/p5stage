@@ -213,12 +213,16 @@ test.describe("作品ページの表示モード (#321 → #466)", () => {
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
-    // 「コード」は押されておらず、「分ける」はコードを出すまで出ない。
+    // 「コード」は押されておらず、「分ける」はコードを出すまで押せない (隠さずに置く —
+    // ADR 0110 決定 5)。
     await expect(viewButton(page, "code")).toHaveAttribute(
       "aria-pressed",
       "false"
     );
-    await expect(viewButton(page, "split")).toBeHidden();
+    await expect(viewButton(page, "split")).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
 
     // 帯のすぐ下から、画面の右端と下端まで (#466)。
     const bar = await page.locator(".sketch-bar").boundingBox();
@@ -369,7 +373,10 @@ test.describe("作品ページの表示モード (#321 → #466)", () => {
     // ⌘/Ctrl + \ で隠す → 出すと分けた並べ方に戻る。
     await page.keyboard.press("ControlOrMeta+Backslash");
     await expect(view).toHaveAttribute("data-view", "work");
-    await expect(viewButton(page, "split")).toBeHidden();
+    await expect(viewButton(page, "split")).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
     await page.keyboard.press("ControlOrMeta+Backslash");
     await expect(view).toHaveAttribute("data-view", "split");
 
@@ -434,7 +441,7 @@ test.describe("作品ページの帯と「情報」 (#466 / #712)", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
   });
 
-  test("帯に題・作者・いいね、右に表示モード・情報・全画面・右端のメニューが並ぶ", async ({
+  test("帯の左に題・作者・いいね、右に情報・共有・表示モード・全画面・右端のメニューが並ぶ", async ({
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
@@ -454,10 +461,11 @@ test.describe("作品ページの帯と「情報」 (#466 / #712)", () => {
     );
     await expect(bar.locator("#sketch-like")).toContainText("いいね");
     await expect(bar.locator("#sketch-view-mode")).toBeVisible();
-    // 情報は文字を持たないアイコン (ADR 0110)。
+    // 情報はアイコンで、広い幅 (1000px 以上) でだけ「情報」の文字を添える (ADR 0110 決定 5)。
     const info = bar.getByRole("button", { name: "作品情報" });
     await expect(info).toBeVisible();
-    await expect(info).toHaveText("");
+    await expect(info.locator(".toolbar-btn-text")).toHaveText("情報");
+    await expect(info.locator(".toolbar-btn-text")).toBeVisible();
     // アカウントと「その他」は右端の 1 つのメニュー (ADR 0099 決定 5)。
     await expect(
       bar.locator(".account-panel[data-ready='true']")
@@ -645,7 +653,9 @@ test.describe("作品ページの帯と「情報」 (#466 / #712)", () => {
     expect(box.y).toBeLessThan(bar.y + bar.height + 16);
   });
 
-  test("狭い画面では帯を 2 段に積み、横にはみ出さない", async ({ page }) => {
+  test("狭い画面でも帯は 1 段で横にはみ出さず、題は作品の左下の札に下りる", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
     await expect(
@@ -654,20 +664,21 @@ test.describe("作品ページの帯と「情報」 (#466 / #712)", () => {
 
     const bar = page.locator(".sketch-bar");
     const box = await bar.boundingBox();
-    expect(box?.height).toBe(88);
-    // どの要素も帯の右端からはみ出さない。
+    expect(box?.height).toBe(44);
+    // どの要素も画面の右端からはみ出さない。
     const overflow = await bar.evaluate((element) =>
       [...element.querySelectorAll<HTMLElement>("*")]
         .filter((child) => child.getClientRects().length > 0)
         .some((child) => child.getBoundingClientRect().right > 360 + 0.5)
     );
     expect(overflow).toBe(false);
-    // 1 段目に操作列、2 段目に題。
+    // 操作は 1 段目、題は作品の左下 (ADR 0110 決定 5)。
     const more = await page.locator("#account-menu-toggle").boundingBox();
     const title = await bar.locator("h1").boundingBox();
     if (more === null || title === null)
       throw new Error("帯が描かれていません");
-    expect(title.y).toBeGreaterThan(more.y + more.height / 2);
+    expect(more.y + more.height).toBeLessThanOrEqual(44);
+    expect(title.y).toBeGreaterThan(800 / 2);
   });
 });
 
@@ -746,19 +757,21 @@ test.describe("作品ページの関連作品", () => {
  * 「派生させる」の 2 つが並ぶ。題の欄は縮む側 (`min-width: 0`) で、ほかが縮まないので、
  * スマホの幅では題が幅 0 になり、最後の操作が画面の外へ押し出されていた。
  */
-test.describe("狭い画面の帯の 2 段目 (#670)", () => {
+test.describe("狭い画面の帯と名札 (#670 → ADR 0110 決定 5)", () => {
   const WIDTHS = [320, 375, 390] as const;
-  /** 題を見分けられる幅 (px)。題の字 (0.9375rem) でおよそ 4 文字。 */
+  /** 題を見分けられる幅 (px)。題の字 (0.875rem) でおよそ 4 文字。 */
   const READABLE_TITLE = 60;
 
-  /** 2 段目の各部品の箱と、操作の中心を押した先。 */
+  /** 帯と左下の名札の部品の箱と、操作の中心を押した先。 */
   async function measureWork(page: Page, actions: readonly string[]) {
     return page.evaluate((ids) => {
-      const work = document.querySelector(".sketch-bar-work");
+      const bar = document.querySelector(".sketch-bar");
       const title = document.querySelector(".sketch-title");
-      if (work === null || title === null) throw new Error("帯がありません");
-      const parts = [...work.querySelectorAll("*")].filter(
-        (element) => element.getClientRects().length > 0
+      if (bar === null || title === null) throw new Error("帯がありません");
+      const parts = [...bar.querySelectorAll("*")].filter(
+        (element) =>
+          element.getClientRects().length > 0 &&
+          element.closest("[popover], .menu-panel") === null
       );
       const hits = ids.map((id) => {
         const element = document.getElementById(id);

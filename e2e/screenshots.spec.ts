@@ -105,12 +105,12 @@ const SHOTS = [
   {
     file: "editor-top-narrow.png",
     caption:
-      "エディタの上端 (375 — 1 段目: ホーム │ 操作列、2 段目: 実行・作品名。ファイルのタブは帯の下・コードの欄の上端 #332 → ADR 0099)",
+      "エディタ (375 — 帯は 1 段: 左に出口・ファイル・実行・保存、右に情報・共有・表示・メニュー。作品の名前は左下の札、ファイルのタブは帯の下・コードの欄の上端 #714 / ADR 0110 決定 5)",
   },
   {
     file: "editor-top-narrow-saved.png",
     caption:
-      "エディタの上端 (320・保存済みの公開作品 — 操作列が段の大半を取るので、出口は「‹」だけに畳む。文字は読み上げ用に残す #671)",
+      "エディタ (320・保存済みの公開作品でライブ中 — 1 段のまま。出口は「‹」だけにし、文字は読み上げ用に残す #671 → #714)",
   },
   {
     file: "account-menu.png",
@@ -262,12 +262,17 @@ const SHOTS = [
   {
     file: "sketch-page-own-narrow.png",
     caption:
-      "作品ページの上端 (320・作者本人 — 2 段目の題が読め、「編集」と「派生させる」が画面の内側に並ぶ。作者は先に縮み、いいねは「♡ 件数」に詰める #670)",
+      "作品ページ (320・作者本人 — 帯は 1 段で、題・作者は左下の札。いいねは「♡ 件数」、エディタで開くは「編集」に詰める #670 → #714)",
+  },
+  {
+    file: "view-menu-narrow.png",
+    caption:
+      "狭い幅の「表示」(390 — コード・分ける・全画面を 1 つのメニューに。オンの項目に「オン」を添え、コードを隠している間の「分ける」は押せない #714 / ADR 0110 決定 5)",
   },
   {
     file: "sketch-page-narrow.png",
     caption:
-      "作品ページ (390 — 帯が 2 段になる: 1 段目にロゴと操作、2 段目に題・作者・いいね・派生 #466)",
+      "作品ページ (390 — 帯は 1 段: 左にロゴ・いいね・動詞、右に情報・共有・表示・メニュー。題・作者・版のシークバーは左下の札 #714 / ADR 0110 決定 5)",
   },
   {
     file: "sketch-page-overlay.png",
@@ -849,10 +854,8 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#share-menu")).toBeHidden();
     await page.setViewportSize({ width: 320, height: 568 });
     await settle(page);
-    await page.screenshot({
-      path: `${OUT}/sketch-page-own-narrow.png`,
-      clip: { x: 0, y: 0, width: 320, height: 120 },
-    });
+    // 帯 (上端) と左下の名札の両方が入るよう、画面全体を撮る (#714)。
+    await page.screenshot({ path: `${OUT}/sketch-page-own-narrow.png` });
     await openShareMenu(page);
     await settle(page);
     await page.screenshot({
@@ -899,8 +902,21 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-page-split-narrow.png` });
 
-    // 狭い画面では帯が 2 段になる (既定の形 — コードを隠す)。
-    await page.locator("#view-code").click();
+    // 狭い画面では表示モードが「表示」のメニューになる (#714 / ADR 0110 決定 5)。コードを
+    // 隠して既定の形に戻し、帯は 1 段・題は左下の札。
+    await page.locator("#view-menu-toggle").click();
+    await expect(page.locator("#view-menu")).toBeVisible();
+    await page.locator("#view-menu-code").click();
+    await expect(page.locator("#view-menu")).toBeHidden();
+    await page.locator("#view-menu-toggle").click();
+    await expect(page.locator("#view-menu-split")).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/view-menu-narrow.png` });
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#view-menu")).toBeHidden();
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-page-narrow.png` });
     await openInfoPanel(page);
@@ -1979,10 +1995,8 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 320, height: 568 });
     await expect(page.locator("#broadcast-status")).toBeVisible();
     await settle(page);
-    await page.screenshot({
-      path: `${OUT}/editor-top-narrow-saved.png`,
-      clip: { x: 0, y: 0, width: 320, height: 120 },
-    });
+    // 帯 (上端) と左下の名前の札の両方が入るよう、画面全体を撮る (#714)。
+    await page.screenshot({ path: `${OUT}/editor-top-narrow-saved.png` });
   });
 
   test("エディタの上端 (狭い画面) @shots", async ({ page }) => {
@@ -1992,11 +2006,8 @@ test.describe("画面の証跡 @shots", () => {
     await fileTab(page, "sketch.js").click();
     await setProjectName(page, "tidal-glow-z2w");
     await settle(page);
-    // 2 段の帯とタブ、エディタの書き出しまで (#332 → ADR 0099)。
-    await page.screenshot({
-      path: `${OUT}/editor-top-narrow.png`,
-      clip: { x: 0, y: 0, width: 375, height: 160 },
-    });
+    // 1 段の帯とタブ、左下の名前の札まで画面全体を撮る (#714 / ADR 0110 決定 5)。
+    await page.screenshot({ path: `${OUT}/editor-top-narrow.png` });
   });
 
   test("右端のメニュー (横向き) @shots", async ({ page }) => {

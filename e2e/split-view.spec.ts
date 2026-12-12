@@ -57,7 +57,7 @@ const HIDDEN: View = { code: false, split: false };
 
 /**
  * 表示モードの 2 つのボタンが今の見え方を示し、それが正本 (`html[data-layout]` /
- * `html[data-interact]`) と揃っていること。「分ける」はコードを出している間だけ出る。
+ * `html[data-interact]`) と揃っていること。「分ける」はコードを出している間だけ押せる。
  * コードを隠している間は、分けた並べ方を覚えていても全面に描く (`overlay`)。
  */
 async function expectView(page: Page, view: View): Promise<void> {
@@ -67,8 +67,9 @@ async function expectView(page: Page, view: View): Promise<void> {
   );
   const split = page.locator("#view-split");
   await expect(split).toHaveAttribute("aria-pressed", String(view.split));
-  if (view.code) await expect(split).toBeVisible();
-  else await expect(split).toBeHidden();
+  // 隠している間も位置を保ったまま残り、押せない形になる (ADR 0110 決定 5)。
+  await expect(split).toBeVisible();
+  await expect(split).toHaveAttribute("aria-disabled", String(!view.code));
   await expect
     .poll(() => layout(page))
     .toBe(view.code && view.split ? "split" : "overlay");

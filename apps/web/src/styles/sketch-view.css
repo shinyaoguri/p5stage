@@ -205,8 +205,12 @@
   inset: 0;
   /* 左上の札 (過去の版・凍結) の下から始める。札の高さは 1 行で決まっている。 */
   padding-top: calc(var(--unit) + var(--sketch-states-height, 0px));
-  /* 左下のシークバーの札に最後の行が隠れないよう、下に余白を空ける。 */
-  padding-bottom: calc(var(--unit) + var(--sketch-scrub-height, 0px));
+  /* 左下のシークバーの札と、狭い幅の名札 (styles/sketch-bar.css) に最後の行が隠れないよう、
+     下に余白を空ける。 */
+  padding-bottom: calc(
+    var(--unit) + var(--sketch-scrub-height, 0px) +
+      var(--sketch-name-card-height, 0px)
+  );
   color: var(--fg);
 }
 
@@ -251,7 +255,10 @@
 .sketch-page[data-view="split"] .sketch-view.has-stage .sketch-code {
   grid-row: 2;
   min-height: 0;
-  padding-bottom: calc(var(--unit) + var(--sketch-scrub-height, 0px));
+  padding-bottom: calc(
+    var(--unit) + var(--sketch-scrub-height, 0px) +
+      var(--sketch-name-card-height, 0px)
+  );
 }
 
 .sketch-page[data-view="split"] .sketch-view.has-stage .sketch-file {
@@ -314,10 +321,18 @@
 
   position: absolute;
   z-index: 3;
-  bottom: var(--unit);
+  /* 狭い幅では左下の名札 (styles/sketch-bar.css) のすぐ上に重ね、2 枚で 1 枚の札に見せる。
+     境の線は名札の上端の 1 本だけにする。 */
+  bottom: calc(var(--unit) + var(--sketch-name-card-height));
   left: var(--unit);
   width: min(28rem, calc(100% - var(--unit) * 2));
   padding-bottom: var(--unit);
+}
+
+@media (width < 48rem) {
+  .sketch-scrub {
+    border-bottom: none;
+  }
 }
 
 /* 分けている広い画面では、作品の欄 (右) の左下に載せる。 */
@@ -474,7 +489,9 @@
   position: absolute;
   z-index: 3;
   right: var(--unit);
-  bottom: var(--unit);
+  /* 狭い幅では左下の名札 (帯の子なので手前に描かれる) に送るボタンが隠れないよう、
+     札の上から積む。 */
+  bottom: calc(var(--unit) + var(--sketch-name-card-height));
   display: flex;
   flex-direction: column;
   gap: var(--unit);

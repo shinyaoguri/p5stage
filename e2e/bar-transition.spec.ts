@@ -62,25 +62,28 @@ async function recordBarTransition(page: Page): Promise<void> {
           getComputedStyle(document.documentElement, pseudo);
         window.__barTransition = {
           transition: true,
-          slots: slots.map((name) => {
-            const group = style(`::view-transition-group(${name})`);
-            const old = style(`::view-transition-old(${name})`);
-            return {
-              name,
-              group: {
-                width: parseFloat(group.width),
-                height: parseFloat(group.height),
-              },
-              old:
-                old.display === "none" || old.opacity === "0"
-                  ? null
-                  : {
-                      width: parseFloat(old.width),
-                      height: parseFloat(old.height),
-                    },
-              newOpacity: style(`::view-transition-new(${name})`).opacity,
-            };
-          }),
+          slots: slots
+            .map((name) => {
+              const group = style(`::view-transition-group(${name})`);
+              const old = style(`::view-transition-old(${name})`);
+              return {
+                name,
+                group: {
+                  width: parseFloat(group.width),
+                  height: parseFloat(group.height),
+                },
+                old:
+                  old.display === "none" || old.opacity === "0"
+                    ? null
+                    : {
+                        width: parseFloat(old.width),
+                        height: parseFloat(old.height),
+                      },
+                newOpacity: style(`::view-transition-new(${name})`).opacity,
+              };
+            })
+            // 幅で隠れる槽 (狭い幅の全画面は「表示」の中 — ADR 0110 決定 5) は組を作らない。
+            .filter((slot) => Number.isFinite(slot.group.width)),
         };
       });
     });
@@ -135,8 +138,9 @@ test.describe("作品ページとエディタの行き来", () => {
     await openEditor(page);
     await login(page);
     await saveNewSketch(page, "E2E 行き来", "public");
-    // 表示モードの部品は JS が組み立てる。揃うまで待つ。
-    await expect(page.locator(".editor-bar .view-toggle")).toBeVisible();
+    // 表示モードの部品 (広い幅は 2 つのボタン、狭い幅は「表示」— ADR 0110 決定 5) は JS が
+    // 組み立てる。揃うまで待つ。
+    await expect(page.locator(".editor-bar #view-menu-toggle")).toBeAttached();
 
     const editorNames = await transitionNames(page);
     for (const name of SHARED) expect(editorNames[name]).toBe(1);
@@ -147,7 +151,7 @@ test.describe("作品ページとエディタの行き来", () => {
 
     await page.locator("#sketch-page-exit").click();
     await expect(page.locator(".sketch-page")).toBeVisible();
-    await expect(page.locator(".sketch-bar .view-toggle")).toBeVisible();
+    await expect(page.locator(".sketch-bar #view-menu-toggle")).toBeAttached();
     await expect(
       page.locator(".account-panel[data-ready='true']")
     ).toBeAttached();
@@ -161,14 +165,15 @@ test.describe("作品ページとエディタの行き来", () => {
       expect(count, `${name} が 1 ページに複数ある`).toBe(1);
     }
 
-    // 右の群 (情報・全画面・メニュー) は右端から同じ位置に並ぶ (ADR 0099 決定 1)。
+    // 右の群 (情報・共有・全画面・メニュー) は右端から同じ位置に並ぶ (ADR 0110 決定 1)。
     expect(await rightSlots(page)).toEqual(editorSlots);
 
-    // 狭い画面 (2 段。余白とボタンを詰める境の下) でも同じ。
+    // 狭い画面 (ボタンを 40px 角にし、表示モードを「表示」にまとめる境の下) でも同じ。
     await page.setViewportSize({ width: 375, height: 812 });
     const pageNarrow = await rightSlots(page);
     await page.locator("#sketch-edit-link").click();
-    await expect(page.locator(".editor-bar .view-toggle")).toBeVisible();
+    // 表示モードの部品 (広い幅は 2 つのボタン、狭い幅は「表示」— ADR 0110 決定 5) が揃うまで待つ。
+    await expect(page.locator(".editor-bar #view-menu-toggle")).toBeAttached();
     expect(await rightSlots(page)).toEqual(pageNarrow);
   });
 
@@ -184,7 +189,10 @@ test.describe("作品ページとエディタの行き来", () => {
       await openEditor(page);
       await login(page);
       await saveNewSketch(page, "E2E 名札の入れ替わり", "public");
-      await expect(page.locator(".editor-bar .view-toggle")).toBeVisible();
+      // 表示モードの部品 (広い幅は 2 つのボタン、狭い幅は「表示」— ADR 0110 決定 5) が揃うまで待つ。
+      await expect(
+        page.locator(".editor-bar #view-menu-toggle")
+      ).toBeAttached();
 
       // エディタ → 作品ページ。名札の中身 (実行・名前・「ファイル」 ↔ 題・作者) と幅が違う。
       await page.locator("#sketch-page-exit").click();
@@ -212,7 +220,10 @@ test.describe("作品ページとエディタの行き来", () => {
         delete window.__barTransition;
       });
       await page.locator("#sketch-edit-link").click();
-      await expect(page.locator(".editor-bar .view-toggle")).toBeVisible();
+      // 表示モードの部品 (広い幅は 2 つのボタン、狭い幅は「表示」— ADR 0110 決定 5) が揃うまで待つ。
+      await expect(
+        page.locator(".editor-bar #view-menu-toggle")
+      ).toBeAttached();
       const toEditor = await barTransition(page);
       expect(toEditor.transition).toBe(true);
       for (const slot of toEditor.slots) {
