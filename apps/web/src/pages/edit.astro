@@ -1415,7 +1415,12 @@ const presencePingMs = presenceTiming(
     presenceReady = true;
     syncPresence();
 
-    const settingsSaver = new SettingsSaver();
+    const settingsSaver = new SettingsSaver({
+      // 書くのはここから変えた項目だけ。別のタブで変えた項目を戻さない (#738)。
+      initial: settings,
+      // 別のタブで変えた設定を写す。写した値は保存済みなので、書き直しはしない。
+      onExternalChange: (next) => updateSettings(next),
+    });
     // 開く項目はアカウントメニューの中 (#87 の段階 5)。パネルそのものは body の直下に
     // 置かれるので、ここに器は要らない。
     const settingsPanel = new SettingsPanel(settings, {
