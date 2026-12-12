@@ -39,6 +39,8 @@ const termsPublished = readTermsVersion() !== null;
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 
 const blank = "【運営者が記入】";
+
+Astro.locals.publicMarkdown = true;
 ---
 
 <SiteLayout

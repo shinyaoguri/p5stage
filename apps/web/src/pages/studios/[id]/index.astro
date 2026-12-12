@@ -275,6 +275,9 @@ const memberGroups = [
     count: page.memberCount,
   },
 ];
+
+Astro.locals.publicMarkdown =
+  studio.visibility === "public" && session === null;
 ---
 
 <SiteLayout title={`${studio.title} | スタジオ | p5stage`} noindex={true}>

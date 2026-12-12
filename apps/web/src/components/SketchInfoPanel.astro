@@ -294,7 +294,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
   {/* 閲覧数 (#201)。作者だと分かってから JS が引いて埋める。数は別の要求で後から届くので、
       現れても押すもの (履歴・Gist・削除など) を動かさないよう、パネルの一番下に置く (#727) */}
   {view !== null && (
-    <p class="sketch-own">
+    <p class="sketch-own" data-markdown-ignore>
       <span class="sketch-views" id="sketch-views" hidden></span>
       <span class="sketch-own-note">作者にだけ見えます</span>
     </p>

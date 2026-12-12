@@ -49,6 +49,7 @@ import {
 } from "./lib/cast/cast-origin";
 import { CSP_HEADER, createCspNonce, finalizeCsp } from "./lib/csp/policy";
 import { drainRequestBody } from "./lib/http/body";
+import { negotiatePage } from "./lib/http/markdown-response";
 import { sketchOriginTemplate } from "./lib/preview/run-origin";
 import { legacyClassRedirect } from "./lib/studios/paths";
 
@@ -282,6 +283,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
       wantsAsset || isCastPagePath(url.pathname)
         ? new Response(null, { status: 404 })
         : await serveWeb(request, url, next);
+    if (context.locals.publicMarkdown) {
+      response = await negotiatePage(request, response);
+    }
   }
 
   // 応答を作った後に、誰も読まなかった本文を読み捨てる (#38)。

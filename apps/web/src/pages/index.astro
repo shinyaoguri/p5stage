@@ -109,6 +109,8 @@ const canonicalUrl = new URL("/", Astro.url.origin).href;
 
 // 誰に対しても同じ中身なのでエッジに載せる (フィードや公開の作品ページと同じ)。
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
+
+Astro.locals.publicMarkdown = true;
 ---
 
 <SiteLayout

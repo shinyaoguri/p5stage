@@ -121,6 +121,8 @@ const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 
 // 公開作品しか出さないのでエッジに載せる (トップページ・公開の作品ページと同じ)。
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
+
+Astro.locals.publicMarkdown = true;
 ---
 
 {/* 続きのページは検索エンジンに並べない (中身が保存のたびにずれる)。 */}
