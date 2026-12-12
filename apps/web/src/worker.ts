@@ -17,6 +17,7 @@ import { runAssetGc } from "./lib/assets/gc";
 import { runDailyJobs } from "./lib/cron/daily";
 import { sweepLiveLeftovers } from "./lib/live/sweep";
 import { runOrphanGistGc } from "./lib/sketches/orphan-gists";
+import { runRevisionRetention } from "./lib/sketches/revision-retention";
 import { sweepDeletedSketches } from "./lib/sketches/purge";
 import { sweepIdleEdits } from "./lib/sketches/seal-sweep";
 import { runListingHoldBackfill } from "./lib/sketches/listing-hold-backfill";
@@ -55,6 +56,7 @@ export default {
    * 7. 立ったまま残ったライブのフラグの後始末 (#205 / ADR 0037)
    * 9. 一覧に載せない理由の埋め戻し (#552 / ADR 0084)
    * 10. 区切り損ねた編集の回の区切り (#679 / ADR 0108)
+   * 11. 最新 N 版と止めた版の外にある古い版のコピーの片付け (#700 / ADR 0109)
    *
    * **0 を先に置く。** D1 の集計数本で終わる軽いジョブで、R2 を走査する 1〜3 の
    * 持ち時間に押し出されないようにするため。数えるのは回収の前の状態になるが、日次の
@@ -73,6 +75,10 @@ export default {
    * 走査するので、同じ起動で二重に走らせると持ち時間を分け合って両方の進みが遅くなる。
    * 回収の方が急ぐ (実体が消えずに溜まる) ので先に通す。済んだ後の起動では 2 は
    * 状態を 1 つ読むだけで返る。
+   *
+   * **11 は 3 が済むまで走らせず、4 の次に通す。** 参照台帳 (2) とリビジョン台帳 (3) の
+   * バックフィルが埋める前のコピーを消すと、そのアセットの参照を `gist_blobs` へ写せない。
+   * 片付けで消えた版のアセット参照は `gist_blobs` が守り続ける (ADR 0109 決定 4)。
    *
    * **4 は 3 が済むまで走らせない。** 孤児は台帳 (`gist_revisions`) から見つけるので、
    * 埋め終える前は R2 にあって台帳に無いコピーが見えない。4 で消えたアセット参照は、
@@ -115,6 +121,7 @@ export default {
       runAssetGc: () => runAssetGc(Date.now()),
       runRevisionBackfill: () => runRevisionBackfill(),
       runOrphanGistGc: () => runOrphanGistGc(Date.now()),
+      runRevisionRetention: () => runRevisionRetention(Date.now()),
       runThumbnailGc: () => runThumbnailGc(Date.now()),
       runListingHoldBackfill: () => runListingHoldBackfill(Date.now()),
     });

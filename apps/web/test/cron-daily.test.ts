@@ -18,6 +18,7 @@ const ORDER: readonly JobName[] = [
   "runAssetGc",
   "runRevisionBackfill",
   "runOrphanGistGc",
+  "runRevisionRetention",
   "runThumbnailGc",
   "runListingHoldBackfill",
 ];
@@ -56,6 +57,7 @@ function fakeJobs(
       done: options.revisionBackfillDone ?? true,
     }),
     runOrphanGistGc: job("runOrphanGistGc", undefined),
+    runRevisionRetention: job("runRevisionRetention", undefined),
     runThumbnailGc: job("runThumbnailGc", undefined),
     runListingHoldBackfill: job("runListingHoldBackfill", undefined),
   };
@@ -63,13 +65,19 @@ function fakeJobs(
 }
 
 describe("runDailyJobs", () => {
-  it("すべて済めば、書いた順に 10 個走らせる", async () => {
+  it("すべて済めば、書いた順に 11 個走らせる", async () => {
     // 最後は一覧に載せない理由の埋め戻し (#552)。ほかの進み具合を待たない。
     const { jobs, ran } = fakeJobs();
     const failures: string[] = [];
     await runDailyJobs(jobs, (label) => failures.push(label));
     expect(ran).toEqual(ORDER);
     expect(failures).toEqual([]);
+  });
+
+  it("孤児の Gist の回収が投げても、古い版の片付けは走る", async () => {
+    const { jobs, ran } = fakeJobs({ failing: ["runOrphanGistGc"] });
+    await runDailyJobs(jobs, () => {});
+    expect(ran).toContain("runRevisionRetention");
   });
 
   it("途中のジョブが例外を投げても、後ろのジョブは走る", async () => {
@@ -100,14 +108,16 @@ describe("runDailyJobs", () => {
     await runDailyJobs(jobs, (label) => failures.push(label));
     expect(ran).not.toContain("runRevisionBackfill");
     expect(ran).not.toContain("runOrphanGistGc");
+    expect(ran).not.toContain("runRevisionRetention");
     expect(ran.slice(-2)).toEqual(["runThumbnailGc", "runListingHoldBackfill"]);
     expect(failures).toEqual(["asset-gc"]);
   });
 
-  it("リビジョン台帳のバックフィルが投げたら、孤児の Gist の回収は走らせない", async () => {
+  it("リビジョン台帳のバックフィルが投げたら、孤児の Gist の回収と古い版の片付けは走らせない", async () => {
     const { jobs, ran } = fakeJobs({ failing: ["runRevisionBackfill"] });
     await runDailyJobs(jobs, () => {});
     expect(ran).not.toContain("runOrphanGistGc");
+    expect(ran).not.toContain("runRevisionRetention");
     expect(ran.slice(-2)).toEqual(["runThumbnailGc", "runListingHoldBackfill"]);
   });
 
@@ -116,6 +126,8 @@ describe("runDailyJobs", () => {
     await runDailyJobs(jobs, () => {});
     expect(ran).not.toContain("runRevisionBackfill");
     expect(ran).not.toContain("runOrphanGistGc");
+    // 台帳に載る前の参照を `gist_blobs` へ写せないので、古い版のコピーを消さない (#700)。
+    expect(ran).not.toContain("runRevisionRetention");
   });
 
   it("リビジョン台帳のバックフィルが済んでいなければ、孤児の Gist の回収を走らせない", async () => {
@@ -123,5 +135,6 @@ describe("runDailyJobs", () => {
     await runDailyJobs(jobs, () => {});
     expect(ran).toContain("runRevisionBackfill");
     expect(ran).not.toContain("runOrphanGistGc");
+    expect(ran).not.toContain("runRevisionRetention");
   });
 });

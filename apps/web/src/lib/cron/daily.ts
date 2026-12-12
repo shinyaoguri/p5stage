@@ -8,7 +8,8 @@
  *   次の起動が続きから再開するので、1 回の失敗は 1 日の遅れで済む。捕捉しないと、
  *   たとえば R2 の一時的な失敗で孤児 blob の回収が投げた日は、後ろの回収が全部走らない
  * - 縛りは残す: 参照台帳のバックフィル (孤児 blob の回収の中) が済むまでリビジョン台帳の
- *   バックフィルを走らせず、それが済むまで孤児の Gist の回収を走らせない。**前段が
+ *   バックフィルを走らせず、それが済むまで孤児の Gist の回収と、古い版のコピーの片付け
+ *   (#700) を走らせない。**前段が
  *   投げたら「済んでいない」と読む** — 済んだか分からないまま後段を走らせると、台帳に
  *   無いコピーを孤児と見誤りうる
  */
@@ -23,6 +24,7 @@ export interface DailyJobs {
   readonly runAssetGc: () => Promise<{ readonly backfillDone: boolean }>;
   readonly runRevisionBackfill: () => Promise<{ readonly done: boolean }>;
   readonly runOrphanGistGc: () => Promise<unknown>;
+  readonly runRevisionRetention: () => Promise<unknown>;
   readonly runThumbnailGc: () => Promise<unknown>;
   readonly runListingHoldBackfill: () => Promise<unknown>;
 }
@@ -71,6 +73,9 @@ export async function runDailyJobs(
     const revisions = await run("revision-backfill", jobs.runRevisionBackfill);
     if (revisions?.done === true) {
       await run("orphan-gist-gc", jobs.runOrphanGistGc);
+      // 最新 N 版と止めた版の外のコピーを片付ける (#700 / ADR 0109)。台帳に載る前の
+      // コピーや参照を消さないよう、両方のバックフィルが済んだ起動でだけ走らせる。
+      await run("revision-retention", jobs.runRevisionRetention);
     }
   }
   await run("thumbnail-gc", jobs.runThumbnailGc);

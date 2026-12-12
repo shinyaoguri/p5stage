@@ -264,8 +264,9 @@ Astro.response.headers.set(
 );
 
 /**
- * GitHub 側で Gist が消えて凍結した作品 (ADR 0026)。最後の版と過去の版はそのまま
- * 見せ、もう更新されないことだけを帯で言う。
+ * GitHub 側で Gist が消えて凍結した作品 (ADR 0026)。最後の版をそのまま見せ、もう
+ * 更新されないことだけを帯で言う。過去の版と履歴は出さない (ADR 0109 決定 5 —
+ * `listableGistId` / `planRevisionView` が凍結した作品を外す)。
  */
 const frozen = sketch.gistDeletedAt !== null;
 

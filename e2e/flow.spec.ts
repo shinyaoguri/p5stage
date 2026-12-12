@@ -551,7 +551,7 @@ test.describe("Gist が GitHub 側で消えた作品 (ADR 0026)", () => {
     await signedInEditor(page);
     await typeIntoEditor(page, sketchCode(MARKER));
     const id = await saveNewSketch(page, title, "public");
-    // 履歴を 2 版にする (凍結しても過去の版が開けることを見るため)。
+    // 履歴を 2 版にする (凍結した作品が過去の版を出さないことを見るため — ADR 0109 決定 5)。
     await typeIntoEditor(page, sketchCode("SECOND_MARKER"));
     await saveAgain(page);
     const gistId = await savedGistId(page);
@@ -660,11 +660,10 @@ test.describe("Gist が GitHub 側で消えた作品 (ADR 0026)", () => {
       // 出さない (辿っても 404 になるだけ — 下で作者として開いて見る)。
       await expect(viewerPage.locator("#sketch-gist")).toBeHidden();
 
-      // 過去の版も開ける (履歴は残す約束)。版はシークバーで行き来する (#399)。
-      await viewerPage.locator(".sketch-scrub-range").focus();
-      await viewerPage.keyboard.press("Home");
-      await expect(viewerPage.locator(".sketch-past")).toBeVisible();
-      await expect(viewerPage.locator(".sketch-code")).toContainText(MARKER);
+      // 過去の版と履歴は出さない (ADR 0109 決定 5 — Gist が無いので古い版は取れず、
+      // 持っている版だけを並べると途中から始まる履歴になる)。シークバーも履歴も置かない。
+      await expect(viewerPage.locator(".sketch-scrub-range")).toHaveCount(0);
+      await expect(viewerPage.locator("#sketch-history")).toHaveCount(0);
     } finally {
       await viewer.close();
     }
