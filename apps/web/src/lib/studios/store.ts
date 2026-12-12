@@ -2332,7 +2332,7 @@ export async function countGistCloneEntries(
   return { included: row?.included ?? 0, excluded: row?.excluded ?? 0 };
 }
 
-// --- スタジオの一覧・棚・検索 (#455 / ADR 0115) ------------------------------
+// --- スタジオの一覧・棚・検索 (#455 / ADR 0116) ------------------------------
 
 interface ListedStudioRow {
   readonly id: string;
@@ -2426,7 +2426,7 @@ export function listPublicStudios(
 }
 
 /**
- * 検索語をすべて題か説明に含む公開のスタジオ (ADR 0115 の決定 4)。並びは一覧と同じ。
+ * 検索語をすべて題か説明に含む公開のスタジオ (ADR 0116 の決定 4)。並びは一覧と同じ。
  * 語が無ければ何も引かない。
  */
 export function searchPublicStudios(

@@ -1,5 +1,5 @@
 /**
- * スタジオの一覧・トップの棚・検索 (#455 / ADR 0115) の形と純ロジック。
+ * スタジオの一覧・トップの棚・検索 (#455 / ADR 0116) の形と純ロジック。
  *
  * D1 に触らない (`store.ts` の `listPublicStudios` / `searchPublicStudios` が引く)。
  *
@@ -34,13 +34,13 @@ export interface ListedStudio {
   readonly works: number;
 }
 
-/** 一覧のページに並べる上限。ページ送りは数が増えてから足す (ADR 0115 の決定 2)。 */
+/** 一覧のページに並べる上限。ページ送りは数が増えてから足す (ADR 0116 の決定 2)。 */
 export const STUDIO_LIST_LIMIT = 60;
 
-/** 検索の結果に並べる上限 (ADR 0115 の決定 4)。 */
+/** 検索の結果に並べる上限 (ADR 0116 の決定 4)。 */
 export const STUDIO_SEARCH_LIMIT = 6;
 
-/** 一覧のパス (ADR 0115 の決定 2)。ログインした人の自分の一覧 (`/studios`) とは別。 */
+/** 一覧のパス (ADR 0116 の決定 2)。ログインした人の自分の一覧 (`/studios`) とは別。 */
 export const STUDIO_LIST_PATH = "/explore/studios";
 
 /** LIKE の特別な字 (`%` `_` と、ESCAPE に使う `\`) を字として扱う。 */

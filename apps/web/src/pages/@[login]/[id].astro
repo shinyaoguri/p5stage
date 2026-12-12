@@ -161,6 +161,16 @@ const files =
 const fileNames = files === null ? [] : orderedFileNames(files);
 const activeFile = files === null ? null : initialFileName(files);
 
+/**
+ * 作品の顔がまだ無い (最初の編集の回の途中 — #718 / ADR 0108)。
+ *
+ * HTML は誰にでも「まだ保存されていません」を返す (見る人で出し分けない — ADR 0011)。ただし
+ * 実行面とコードの器は置き、追従を始める。作者 (とライブを見ている人) には、開いた後の追い付き
+ * (`/api/sketches/:id/head`) で最新が届き、`sketch-view.ts` が器を埋める。作者以外には
+ * 何も届かず、器は空のまま札だけが見える。
+ */
+const awaiting = content !== null && content.kind === "unsaved";
+
 // 履歴は「p5stage がコピーを持っている版」の一覧 (ADR 0016)。開けない版は並べない。
 const historyGistId = listableGistId(sketch);
 const revisions =
@@ -224,8 +234,13 @@ try {
   originError = error.message;
 }
 
+/**
+ * 実行面とコードの器を置くか。中身があるか、これから届きうるとき。届いても動かせない
+ * (オリジン設定の誤り) なら、顔の無いページに空の器は置かない。
+ */
+const viewable = files !== null || (awaiting && originError === null);
 /** 実行面を出せるか。出せないときはコードだけを流れのまま読ませる (#321)。 */
-const hasStage = files !== null && originError === null;
+const hasStage = viewable && originError === null;
 
 /**
  * 関連作品 (UI 刷新 U-5 → ADR 0079)。見終えた人の次の行き先で、「情報」から開くドロワーに
@@ -262,15 +277,15 @@ const shownRevision =
 /**
  * 作者の保存の知らせを購読するか (Phase 4-2 / ADR 0017)。
  *
- * 購読するのは**中身が出ている**とき。中身が出ていない作品 (未保存・削除済み・
- * 取得不能) には差し替える先の DOM が無い。保存された後の姿は、開き直せば出る。
+ * 購読するのは**中身が出ている**ときと、顔がまだ無いとき (`awaiting` — #718)。削除済み・
+ * 取得不能の作品には差し替える先の DOM が無い。
  *
  * 過去の版を開いた閲覧者も購読する (#399 / ADR 0062)。シークバーで最新へ戻れるので、
  * 最新が進んだことは知っておく。**画面を勝手に最新へ動かさない**約束はそのままで、
  * 動かすのは最新を見ているときだけ (`sketch-view.ts`)。過去の版を見ている間は
  * ライブの印・リアクションを CSS が隠す (`data-past`)。
  */
-const live = files !== null;
+const live = viewable;
 
 /**
  * 版のシークバー (#399 / ADR 0062) の器を置くか。中身は JS が履歴のリンクから組む。
@@ -363,6 +378,7 @@ const notice = (() => {
     data-head-revision={headRevision ?? undefined}
     data-past={past !== null ? "1" : undefined}
     data-live={live ? "1" : undefined}
+    data-awaiting={awaiting ? "1" : undefined}
     data-frozen={frozen ? "1" : undefined}
     data-broadcasting={broadcastable ? (broadcasting ? "1" : "0") : undefined}
   >
@@ -468,7 +484,14 @@ const notice = (() => {
         <div class="sketch-share" id="sketch-share"></div>
         {/* 表示モード (「コード」と「分ける」の 2 つのボタン — ADR 0099 決定 4)。部品とキーは
                 エディタと同じ (scripts/ui/view-toggle.ts)。JS が組み立てる。 */}
-        {hasStage && <div class="sketch-view-mode" id="sketch-view-mode" />}
+        {/* 顔がまだ無いページでは、中身が届くまで隠しておく (#718 — sketch-view.ts が出す)。 */}
+        {hasStage && (
+          <div
+            class="sketch-view-mode"
+            id="sketch-view-mode"
+            hidden={files === null}
+          />
+        )}
         {/* 画面を最大化する。使えない環境では中身ごと出ない (fullscreen-button.ts)。 */}
         <div class="sketch-fullscreen" id="sketch-fullscreen"></div>
         {/* 右端のメニュー (ADR 0099 決定 5)。アカウントと「その他」(ソースコード・規約・
@@ -485,7 +508,7 @@ const notice = (() => {
           HTML を閲覧者ごとに変えない)。差し替えは scripts/sketch/sketch-view-mode.ts。
           実行面が無いとき (オリジン設定の誤り) は `has-stage` を付けず、コードは流れの
           まま読ませる。見た目は styles/sketch-view.css。 */}
-    {files !== null && (
+    {viewable && (
       <div class:list={["sketch-view", { "has-stage": hasStage }]}>
         {hasStage && <div class="sketch-stage" id="stage" />}
         <section class="sketch-code">
@@ -495,12 +518,13 @@ const notice = (() => {
           {/* 中身は set:text で 1 要素に閉じる。子要素を挟むと整形が要素の間に
               改行を入れ、その空白がコードの一部として実行にも回ってしまう。
               set:text は値をエスケープするので、他者のコードを埋めても安全。 */}
-          {fileNames.map((name) => <pre
-            class="sketch-file"
-            data-file={name}
-            hidden={name !== activeFile}
-            set:text={files[name]}
-          ></pre>)}
+          {files !== null &&
+            fileNames.map((name) => <pre
+              class="sketch-file"
+              data-file={name}
+              hidden={name !== activeFile}
+              set:text={files[name]}
+            ></pre>)}
         </section>
         {/* JS が動かない環境ではスケッチも動かず、切り替えも出ない。コードを読めるよう
             「重ね」の形で出す (今の「JS 無しでもコードが読める」を保つ)。選択子は
@@ -663,9 +687,14 @@ const notice = (() => {
     // 閲覧の知らせ (ADR 0033 の決定 3)。「作品が動いた」と「作者本人ではない」の
     // 両方が分かってから送るので、下の 2 つがそれぞれ知らせる。
     const beacon = startViewBeacon(root.dataset.sketchId ?? "");
-    new SketchView(root, { onRendered: () => beacon?.rendered() });
-    // 表示モード。保存値・`?view=` を当てるのは実行と独立。
-    mountSketchViewMode(root);
+    // 表示モード。保存値・`?view=` を当てるのは実行と独立。作品の顔がまだ無いページ (#718) では、
+    // 中身が届いてから当てる (届かない閲覧者に空のコード欄を出さない)。
+    const awaiting = root.dataset.awaiting !== undefined;
+    new SketchView(root, {
+      onRendered: () => beacon?.rendered(),
+      onReveal: () => mountSketchViewMode(root),
+    });
+    if (!awaiting) mountSketchViewMode(root);
 
     const infoPanel = root.querySelector<HTMLElement>("#sketch-info");
     const infoToggle = root.querySelector<HTMLElement>("#sketch-info-toggle");

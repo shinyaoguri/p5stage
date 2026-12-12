@@ -19,7 +19,7 @@ export const ENTRY_KINDS = ["pick", "entry"] as const;
 export type EntryKind = (typeof ENTRY_KINDS)[number];
 
 /**
- * スタジオページの見える範囲 (ADR 0043 の決定 6・ADR 0115)。
+ * スタジオページの見える範囲 (ADR 0043 の決定 6・ADR 0116)。
  *
  * - members: 所属者だけ。他の人には 404
  * - unlisted: URL を知る人なら誰でも (ログインしていなくても)
@@ -35,7 +35,7 @@ export type StudioVisibility = (typeof STUDIO_VISIBILITIES)[number];
  *
  * - invite: 招待 URL を知る人が参加できる
  * - open: ページを見られるログイン済みの人なら、ページの「参加する」から。
- *   members 以外のときだけ選べる (members のページは所属者にしか見えない — ADR 0115)
+ *   members 以外のときだけ選べる (members のページは所属者にしか見えない — ADR 0116)
  *
  * 招待 URL はどちらでも使える。
  */

@@ -1,4 +1,4 @@
--- スタジオの見える範囲に `public` を足す (#455 / ADR 0115)。
+-- スタジオの見える範囲に `public` を足す (#455 / ADR 0116)。
 --
 -- `public` は `unlisted` に「一覧・トップの棚・検索に載る」を足したもの。誰が見られるかは
 -- `unlisted` と同じ (URL を知っていれば誰でも)。参加の仕方 (`join_policy`) は独立に選べ、
@@ -40,7 +40,7 @@ CREATE TABLE studios (
   archived_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  -- 見える範囲 (ADR 0043 の決定 6・ADR 0115)。
+  -- 見える範囲 (ADR 0043 の決定 6・ADR 0116)。
   -- - members (既定): 所属者だけ。他の人には 404
   -- - unlisted: URL を知る人なら誰でも (ログインしていなくても)
   -- - public: unlisted に加えて、スタジオの一覧・トップの棚・検索に載る
@@ -80,7 +80,7 @@ CREATE INDEX studios_owner ON studios (owner_id, created_at DESC);
 CREATE INDEX studios_moderated ON studios (moderation_hold, updated_at DESC)
   WHERE moderation_hold IS NOT NULL;
 
--- スタジオの一覧・トップの棚・検索 (ADR 0115)。載るのは public で、削除も処分もしていない
+-- スタジオの一覧・トップの棚・検索 (ADR 0116)。載るのは public で、削除も処分もしていない
 -- スタジオだけ。ごく一部なので部分索引にする。並びの後ろ半分 (受付中の回の無いスタジオ) は
 -- 作った順の新しい順に並べる。
 CREATE INDEX studios_listed ON studios (created_at DESC)

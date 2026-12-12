@@ -1581,7 +1581,7 @@ test.describe("画面の証跡 @shots", () => {
   });
 
   test("公開のスタジオの一覧 @shots", async ({ page }) => {
-    // 「URL を知る人」から「公開」へ広げて一覧に載せる (#455 / ADR 0115)。
+    // 「URL を知る人」から「公開」へ広げて一覧に載せる (#455 / ADR 0116)。
     await page.setViewportSize({ width: 1280, height: 800 });
     const soon = await createStudioAsHost(page, {
       title: "冬のジェネラティブ・コンテスト",

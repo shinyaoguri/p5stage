@@ -286,7 +286,7 @@ export function startDuplicateForm(
 }
 
 /**
- * 見える範囲を広げる前の確認 (ADR 0043 の決定 6・ADR 0115 の決定 1)。これから起きることと、
+ * 見える範囲を広げる前の確認 (ADR 0043 の決定 6・ADR 0116 の決定 1)。これから起きることと、
  * 起きないこと (これまでの限定公開の作品は外に出ない) を両方言う。押すボタンはどれも「広げる」。
  */
 const OUTWARD_POINTS = [
@@ -314,7 +314,7 @@ export const WIDENING_TO_PUBLIC_CONFIRM: ConfirmOptions = {
 };
 
 /**
- * 「URL を知る人」から「公開」へ広げる前の確認 (ADR 0115)。外から見える作品は変わらず、
+ * 「URL を知る人」から「公開」へ広げる前の確認 (ADR 0116)。外から見える作品は変わらず、
  * 見つけられるようになることだけが変わる。
  */
 export const LISTING_CONFIRM: ConfirmOptions = {

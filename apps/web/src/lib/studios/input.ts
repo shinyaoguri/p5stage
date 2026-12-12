@@ -74,7 +74,7 @@ export function parseStudioInput(body: unknown): StudioInput {
  *
  * 2 つは組で受ける。片方だけを変えられる形にすると、「open のまま members へ狭める」
  * のように組として成り立たない状態を作れてしまう。open は members 以外のときだけ
- * (members のページは所属者にしか見えず、誰も「参加する」を押せない — ADR 0115)。
+ * (members のページは所属者にしか見えず、誰も「参加する」を押せない — ADR 0116)。
  */
 export function parseStudioAccessInput(body: unknown): StudioAccessInput {
   const record = asObject(body);

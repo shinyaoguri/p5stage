@@ -101,7 +101,7 @@ const manage = canManageStudio(role);
 const archived = studio.archivedAt !== null;
 /** 外に開いているか (unlisted・public)。作品を出す欄で、外から見えることを知らせる。 */
 const outward = studio.visibility !== "members";
-/** 範囲のチップの文言 (ADR 0115)。 */
+/** 範囲のチップの文言 (ADR 0116)。 */
 const VISIBILITY_CHIP = {
   members: "主催とメンバーだけが見られます",
   unlisted: "URL を知る人が見られます",
@@ -117,7 +117,7 @@ const joinable = canJoinOpen(role, studio);
 const restricted = studio.moderationHold === "hidden";
 const descriptionsShown = studioDescriptionsShown(studio.moderationHold);
 /**
- * 通報がたまって公開のスタジオを一覧から仮に外している (ADR 0115 の決定 5)。主催にだけ
+ * 通報がたまって公開のスタジオを一覧から仮に外している (ADR 0116 の決定 5)。主催にだけ
  * 知らせる (作品の作者への知らせと同じ — 理由・件数・通報者は出さない)。
  */
 const listingHeld =

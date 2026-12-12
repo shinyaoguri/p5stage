@@ -9,7 +9,7 @@
  * members のスタジオは、非所属者に存在ごと見せない (呼び出し側は 404 に倒す)。
  * unlisted と public のスタジオは非所属者にも見せるが、members の間に出された限定公開の
  * 作品は見せない (ADR 0043 の決定 6 — 作者の知らないうちに外へ出さない)。public は
- * 誰が見られるかが unlisted と同じで、一覧に載るかだけが違う (ADR 0115)。
+ * 誰が見られるかが unlisted と同じで、一覧に載るかだけが違う (ADR 0116)。
  */
 
 import type { ModerationHold } from "../moderation/report";
@@ -41,7 +41,7 @@ export function isOutward(visibility: StudioVisibility): boolean {
   return visibility !== "members";
 }
 
-/** スタジオの一覧・トップの棚・検索に載る範囲か (ADR 0115)。 */
+/** スタジオの一覧・トップの棚・検索に載る範囲か (ADR 0116)。 */
 export function isListedVisibility(visibility: StudioVisibility): boolean {
   return visibility === "public";
 }
@@ -194,7 +194,7 @@ export function studioDescriptionsShown(hold: ModerationHold | null): boolean {
 }
 
 /**
- * 範囲を広げるときに主催へ示すこと (ADR 0115 の決定 1)。
+ * 範囲を広げるときに主催へ示すこと (ADR 0116 の決定 1)。
  *
  * - `outward` — members から外に開く。これから出される作品が外から見えるようになること、
  *   これまでの限定公開の作品は外から見えないままであることを示す (public へ一度に広げる

@@ -189,7 +189,7 @@ export function studioRestrictedNote(): string {
 }
 
 /**
- * 通報がたまって仮に外している (`pending`) 公開のスタジオの主催に見せる知らせ (ADR 0115 の
+ * 通報がたまって仮に外している (`pending`) 公開のスタジオの主催に見せる知らせ (ADR 0116 の
  * 決定 5)。作品の作者への知らせ (`moderationHoldNote`) と同じく、理由・数・通報者は出さない。
  */
 export function studioListingHoldNote(): string {
