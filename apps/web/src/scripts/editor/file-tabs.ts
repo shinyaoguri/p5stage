@@ -115,6 +115,32 @@ export class FileTabs {
         .querySelector<HTMLElement>(".file-tab.is-active")
         ?.focus();
     }
+    this.#revealCurrentTab();
+  }
+
+  /**
+   * 入力中のタブか、開いているタブを列の見えている範囲へ送る (#725)。
+   *
+   * 列は横にあふれると流れるので、描き直したままだと開いているファイルが
+   * 画面から分からなくなる。既に丸ごと見えていれば動かさない。
+   * `scrollIntoView` はページや祖先まで送ることがあるので、列の `scrollLeft` だけを決める。
+   */
+  #revealCurrentTab(): void {
+    const target = this.#container.querySelector<HTMLElement>(
+      ".file-tab.is-editing, .file-tab.is-active"
+    );
+    if (target === null) return;
+    const view = this.#container.getBoundingClientRect();
+    const tab = target.getBoundingClientRect();
+    if (tab.left < view.left) {
+      this.#container.scrollLeft -= view.left - tab.left;
+    } else if (tab.right > view.right) {
+      // 列より広いタブは、右端に合わせて左端が切れないよう頭を見せる。
+      this.#container.scrollLeft += Math.min(
+        tab.right - view.right,
+        tab.left - view.left
+      );
+    }
   }
 
   #createTab(fileName: string): HTMLElement {
