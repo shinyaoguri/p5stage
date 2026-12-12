@@ -1,0 +1,67 @@
+# CodeQL によるコードスキャン (#733 / ADR 0112)。
+#
+# 見るのは本体 (apps/web) などの TypeScript / JavaScript と、このディレクトリのワークフロー自身。
+# 他者のスケッチは別オリジンの iframe で動く (要件 5.1) ので、ここで探すのは本体側の欠陥
+# (XSS・オープンリダイレクトなど) と Actions の設定の欠陥 (スクリプト注入・権限の広げすぎ)。
+#
+# **`ci-gate` には入れず、required にもしない。** 結果は Security タブのアラートと PR の
+# Code scanning の注釈で見る。誤検知で PR が止まらないようにし、ci-gate の待ちにも足さない。
+# 対応が要るアラートは Issue に積む (docs/development.md「マージ運用」)。
+#
+# 起動は main 向けの PR・main への push・週次。週次はコードが変わらなくても、CodeQL の
+# クエリの更新で新しく見つかるものを拾うため。
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # 月曜 03:17 (UTC)。freshness など他の週次と重ならない時刻にずらしてある
+    - cron: "17 3 * * 1"
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      # 結果を code scanning へ上げる
+      security-events: write
+      contents: read
+      # 公開リポジトリでは不要だが、CodeQL がワークフローの実行情報を読めるようにする
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # どちらもビルドせずにソースから解析できる (build-mode: none)
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          # クエリは既定 (default) のまま。security-extended は誤検知が増えるので、
+          # 運用を見てから判断する (ADR 0112)
+          config: |
+            paths-ignore:
+              # 生成物 (wrangler types / ビルド出力)。どちらも gitignore 済みだが、念のため
+              - "**/worker-configuration.d.ts"
+              - "**/dist/**"
+              # 手元の開発サーバに置くサンプル作品 (npm run seed:samples) と、cast の
+              # 使い捨ての試作。どちらも本番にはデプロイされず、手元でしか動かない
+              - scripts/samples
+              - scripts/spikes
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
