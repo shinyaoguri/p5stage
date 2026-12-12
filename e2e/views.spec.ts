@@ -28,7 +28,10 @@ import {
   hasSketchCanvas,
   login,
   openEditor,
+  openInfoPanel,
+  saveAgain,
   saveNewSketch,
+  typeIntoEditor,
   waitForSeal,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
@@ -320,6 +323,55 @@ test.describe("閲覧数の集計と表示", () => {
       await visitor.context().close();
     });
   }
+
+  test("「情報」を開いたまま数が届いても、押すものは動かない (#727)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "E2E 閲覧数 位置", "public");
+    // 版を 2 つにして「履歴」を出す。
+    await typeIntoEditor(page, "function draw() { background(20); }");
+    await saveAgain(page);
+    // 区切りが付くまで、作品ページの履歴に 2 つ目の版は並ばない (#679)。
+    await waitForSeal(page, id);
+
+    // 閲覧数の応答を、こちらが離すまで止めておく。
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(`**/api/sketches/${id}/view`, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      await held;
+      await route.fallback();
+    });
+
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await settled(page);
+    const panel = await openInfoPanel(page);
+    const targets = [
+      "#sketch-history-open",
+      "#sketch-gist",
+      "#sketch-danger .menu-item",
+    ];
+    for (const selector of targets) {
+      await expect(panel.locator(selector).first(), selector).toBeVisible();
+    }
+    const tops = () =>
+      Promise.all(
+        targets.map(async (selector) => {
+          const box = await panel.locator(selector).first().boundingBox();
+          if (box === null) throw new Error(`${selector} が描かれていません`);
+          return box.y;
+        })
+      );
+    const before = await tops();
+
+    release();
+    await expect(viewCount(page)).toHaveText("閲覧 0");
+    expect(await tops()).toEqual(before);
+  });
 
   test("作者でない人には、ログインしていても出ない", async ({ page }) => {
     await openEditor(page);
