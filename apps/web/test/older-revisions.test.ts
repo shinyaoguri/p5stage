@@ -345,7 +345,7 @@ describe("openGistRevision", () => {
     });
   });
 
-  it("中身の取得に失敗したら unavailable で、壊れた写しをキャッシュに置かない", async () => {
+  it("中身の取得に失敗したら unavailable で、壊れたコピーをキャッシュに置かない", async () => {
     github.failFetch = new GistError("api", "障害");
     const opened = await openGistRevision(deps(), subjectOf(), "rev3");
     expect(opened.kind).toBe("unavailable");

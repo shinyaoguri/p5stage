@@ -409,7 +409,7 @@ export async function openGistRevision(
 
     const path = `/files/${encodeURIComponent(subject.gistId)}/${encodeURIComponent(revision)}`;
     const cached = await cacheGet(deps.cache, path);
-    // 壊れた写し (読めない形) は取り直す。
+    // 壊れたコピー (読めない形) は取り直す。
     const cachedFiles = cached === undefined ? null : readFiles(cached);
     if (cachedFiles !== null) {
       return { kind: "ready", files: cachedFiles, entry: located.entry };
