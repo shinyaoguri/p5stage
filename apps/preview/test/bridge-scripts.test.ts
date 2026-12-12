@@ -10,6 +10,18 @@ import {
   shortcutBridgeScript,
 } from "../client/src/bridge-scripts";
 
+/**
+ * `<script>…</script>` で包んだブリッジから中身を取り出す。正規表現で剥がさず、包みが
+ * 想定どおりかを確かめてから切り出す (包みの形が変われば、ここで落ちて気付ける)。
+ */
+function scriptBody(html: string): string {
+  const open = "<script>";
+  const close = "</script>";
+  expect(html.startsWith(open)).toBe(true);
+  expect(html.endsWith(close)).toBe(true);
+  return html.slice(open.length, -close.length);
+}
+
 describe("serializeForScript", () => {
   it("script タグを閉じる文字列を無害化する", () => {
     const serialized = serializeForScript({
@@ -109,9 +121,7 @@ describe("fileLoaderBridgeScript (実行)", () => {
 
   /** ブリッジを走らせた後の差し替え先を返す。 */
   function runBridge(urls: Record<string, string>): Sandbox {
-    const body = fileLoaderBridgeScript(urls)
-      .replace(/^<script>/, "")
-      .replace(/<\/script>$/, "");
+    const body = scriptBody(fileLoaderBridgeScript(urls));
 
     const fetched: string[] = [];
     const opened: string[] = [];
@@ -215,9 +225,7 @@ describe("shortcutBridgeScript (実行)", () => {
   type Listener = (event: unknown) => void;
 
   function runBridge() {
-    const body = shortcutBridgeScript("https://preview.example")
-      .replace(/^<script>/, "")
-      .replace(/<\/script>$/, "");
+    const body = scriptBody(shortcutBridgeScript("https://preview.example"));
     const listeners: { type: string; listener: Listener; capture: boolean }[] =
       [];
     const posted: { message: unknown; target: string }[] = [];
@@ -286,9 +294,9 @@ describe("activityBridgeScript (実行)", () => {
   type Listener = (event: unknown) => void;
 
   function runBridge(intervalMs = 500) {
-    const body = activityBridgeScript("https://preview.example", intervalMs)
-      .replace(/^<script>/, "")
-      .replace(/<\/script>$/, "");
+    const body = scriptBody(
+      activityBridgeScript("https://preview.example", intervalMs)
+    );
     const listeners = new Map<
       string,
       { listener: Listener; options: unknown }
@@ -462,9 +470,7 @@ describe("permissionBridgeScript (実行) — #627", () => {
     policy: string[] | null;
     outcome: () => Promise<unknown>;
   }) {
-    const body = permissionBridgeScript("https://preview.example")
-      .replace(/^<script>/, "")
-      .replace(/<\/script>$/, "");
+    const body = scriptBody(permissionBridgeScript("https://preview.example"));
     const posted: { message: unknown; target: string }[] = [];
     const calls: { self: unknown; args: unknown[] }[] = [];
     const original = function (this: unknown, ...args: unknown[]) {

@@ -184,6 +184,16 @@ describe("renderMarkdown", () => {
     );
   });
 
+  it("バックスラッシュを先に逃がし、セルの区切りを作らせない (CodeQL #5)", () => {
+    const r = report();
+    const unstable = collectUnstable(r);
+    unstable[0]!.title = "a\\| b \\ c";
+    const md = renderMarkdown(r, unstable, "E2E");
+    expect(md).toContain(
+      "| ❌ 失敗 | a\\\\\\| b \\\\ c | `e2e/editor.spec.ts:6` |"
+    );
+  });
+
   it("揺れも失敗も無ければ表を出さない", () => {
     const md = renderMarkdown(
       { stats: { expected: 3, flaky: 0, unexpected: 0, skipped: 0 } },
