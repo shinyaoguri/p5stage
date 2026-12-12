@@ -1,0 +1,44 @@
+/*
+ * 表示モードの切り替え (scripts/ui/view-toggle.ts)。広い幅は「コード」「分ける」の 2 つの
+ * ボタン、狭い幅 (48rem 未満) は「表示」のメニュー 1 つ (ADR 0110 決定 5)。どちらを見せるかは
+ * 幅だけで決める。帯の全画面ボタンも狭い幅ではメニューの中へ移る。
+ *
+ * 束ねた CSS は読み込み順が決まらないので、`display` を持つ他の規則 (`.segmented-switch` /
+ * `.menu-host`) には詳細度で勝つ。
+ */
+
+.menu-host.view-menu {
+  display: none;
+}
+
+@media (width < 48rem) {
+  .segmented-switch.view-toggle {
+    display: none;
+  }
+
+  .menu-host.view-menu {
+    display: flex;
+  }
+
+  /* 全画面は「表示」の中にある。メニューが無い (実行面の無い作品) ときは帯に残す。 */
+  :is(.editor-bar, .sketch-bar):has(.view-menu) #fullscreen {
+    display: none;
+  }
+}
+
+/* 「表示」の項目。オンの間は「オン」の札を添える (状態の正本は `aria-pressed`)。
+   共有のリアクションの受け付け (styles/share-menu.css) と同じ形。 */
+.view-menu-state {
+  display: none;
+  margin-left: auto;
+  padding-left: var(--unit);
+  font-size: 0.75rem;
+}
+
+.view-menu-item[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+.view-menu-item[aria-pressed="true"] .view-menu-state {
+  display: inline;
+}

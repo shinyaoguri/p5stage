@@ -96,7 +96,7 @@ test.describe("ファイルタブ", () => {
     }
   });
 
-  test("狭い画面では上端を 2 段に積み、タブはその下に全幅で並んで何とも重ならない (#332 → ADR 0099)", async ({
+  test("狭い画面でも上端の帯は 1 段で、タブはその下に全幅で並んで何とも重ならない (#332 → ADR 0110 決定 5)", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 375, height: 800 });
@@ -116,24 +116,23 @@ test.describe("ファイルタブ", () => {
       a.y < b.y + b.height &&
       b.y < a.y + a.height;
 
-    const home = await box("#home-link");
-    const firstButton = await box(".chrome .toolbar-btn:visible >> nth=0");
-    const bar = await box("#project-bar");
+    const bar = await box(".editor-bar");
     const tabs = await box("#file-tabs");
     const editor = await box("#editor");
+    const name = await box("#project-name");
 
-    // 1 段目: ホームと操作列。2 段目: 作品名の欄。タブは帯の下 (コードの欄の上端)。
-    expect(bar.y).toBeGreaterThanOrEqual(firstButton.y + firstButton.height);
+    // 帯は 1 段。タブは帯の下 (コードの欄の上端)、エディタはその下。名前は左下の札。
     expect(tabs.y).toBeGreaterThanOrEqual(bar.y + bar.height);
     expect(editor.y).toBeGreaterThanOrEqual(tabs.y + tabs.height);
-    // タブはホームと同じ縦線から始まり、ほぼ全幅を使える。
-    expect(Math.round(tabs.x)).toBe(Math.round(home.x));
-    const chrome = page.locator(".chrome .toolbar-btn:visible");
-    for (const button of await chrome.all()) {
+    expect(name.y).toBeGreaterThan(editor.y);
+    // タブはエディタと同じ縦線から始まり、ほぼ全幅を使える。
+    expect(Math.round(tabs.x)).toBe(Math.round(editor.x));
+    const buttons = page.locator(".editor-bar .toolbar-btn:visible");
+    for (const button of await buttons.all()) {
       const b = await button.boundingBox();
       if (b === null) continue;
-      expect(overlaps(b, bar)).toBe(false);
       expect(overlaps(b, tabs)).toBe(false);
+      expect(overlaps(b, name)).toBe(false);
     }
 
     // 狭い幅でもタブで切り替えられ、増やせる。

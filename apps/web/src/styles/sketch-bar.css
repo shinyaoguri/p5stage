@@ -1,25 +1,27 @@
 /*
- * 作品ページの上端の墨の帯 (#466 / ADR 0079)。エディタの帯 (`edit.astro` の `.editor-bar`
- * — ADR 0069 決定 4) と同じ骨格で、左: ロゴ │ 中: 題・作者・いいね・派生 │ 右: ライブの印・
- * 表示モード・情報・共有・全画面・メニュー (ADR 0099 決定 1 の槽 5〜9)。
+ * 作品ページの上端の墨の帯 (#466 / ADR 0079 → ADR 0110 決定 1・5)。エディタの帯
+ * (`edit.astro` の `.editor-bar`) と同じ骨格で、幅によらず 1 段。
+ *
+ * - 左 (`.sketch-bar-start`): この画面のもの — ロゴ・名札 (題・作者・印)・いいね・動詞。縮むのはこちら
+ * - 右 (`.sketch-bar-end`): 共通の操作 — 情報・共有・コード・分ける・全画面・メニュー。エディタと
+ *   同じ並び・同じ大きさ・同じ右端の余白で、行き来しても同じ位置に留まる (ADR 0099 決定 7)
  *
  * 中身の一部 (派生・アカウント・表示モード・全画面) は JS が組み立てるので、ページの
  * scoped style ではなくここに置く。
  *
  * 帯の高さは `--sketch-top` (下線込み)。1 段の高さ (`--bar-height`)・アイコンのボタンの
  * 大きさ (`--toolbar-btn-size` / `--toolbar-icon-size`) は、サイトのヘッダー・エディタの帯と
- * 共通のトークン (tokens.css — #506)。狭い幅では 2 段に積み、ここが伸びる。実行面・札・
- * ドロワーはこの値で帯を避ける。
+ * 共通のトークン (tokens.css — #506)。実行面・札・ドロワーはこの値で帯を避ける。
  */
 
 .sketch-page {
   --sketch-top: var(--bar-height);
   /*
    * 帯の右端の余白とボタン同士の隙間は、エディタ (styles/editor-chrome.css の
-   * `--editor-padding` / `--toolbar-gap`) と同じ値にする。両画面の帯の右の群 (情報・
-   * 全画面・メニュー) を右端から同じ位置に並べ、行き来しても動かないように見せるため
-   * (ADR 0099 決定 1・7)。エディタの値はコードの欄の縦線から決まっているので、こちらが
-   * 合わせる。狭い画面の値は下の media query (エディタと同じ境と値)。
+   * `--editor-padding` / `--toolbar-gap`) と同じ値にする。両画面の帯の右の群を右端から
+   * 同じ位置に並べ、行き来しても動かないように見せるため (ADR 0110 決定 1)。エディタの値は
+   * コードの欄の縦線から決まっているので、こちらが合わせる。狭い幅の値は下の media query
+   * (エディタと同じ境と値)。
    */
   --sketch-bar-end-padding: 32px;
   --toolbar-gap: 8px;
@@ -27,26 +29,19 @@
   --bar-menu-top: var(--sketch-top);
   --bar-menu-right: var(--sketch-bar-end-padding);
   --sketch-bar-gap: calc(var(--unit) * 1.5);
-}
-
-@media (max-width: 600px) {
-  .sketch-page {
-    --sketch-bar-end-padding: 8px;
-    --toolbar-gap: 6px;
-    --toolbar-btn-size: 24px;
-  }
+  /* 狭い幅で左下へ下ろす名札の高さ (下の media query)。広い幅では帯の中なので 0。 */
+  --sketch-name-card-height: 0px;
 }
 
 .sketch-bar {
-  display: grid;
+  display: flex;
   position: absolute;
   z-index: 20;
   top: 0;
   right: 0;
   left: 0;
-  grid-template-areas: "logo work end";
-  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: var(--sketch-bar-gap);
+  justify-content: space-between;
   align-items: center;
   height: var(--sketch-top);
   padding-inline: var(--unit) var(--sketch-bar-end-padding);
@@ -57,11 +52,20 @@
   line-height: 1.4;
 }
 
+/* 左の群。残りの幅に入り、足りなければ名札 (題・作者) から縮む。 */
+.sketch-bar-start {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--sketch-bar-gap);
+  align-items: center;
+  min-width: 0;
+}
+
 /* ---- 左: ロゴ (サイトのヘッダーの `.site-logo` と同じ形) ---- */
 
 .sketch-bar-logo {
   display: flex;
-  grid-area: logo;
+  flex: none;
   gap: 0.5rem;
   align-items: center;
   color: var(--fg);
@@ -75,7 +79,7 @@
 
 .sketch-bar-work {
   display: flex;
-  grid-area: work;
+  flex: 0 1 auto;
   gap: var(--sketch-bar-gap);
   align-items: center;
   min-width: 0;
@@ -154,13 +158,12 @@
   display: none;
 }
 
-/* ---- 右: 操作列 ---- */
+/* ---- 右: 共通の操作。中身の幅を取り、縮まない ---- */
 
 .sketch-bar-end {
   display: flex;
-  grid-area: end;
+  flex: none;
   gap: var(--toolbar-gap);
-  justify-content: flex-end;
   align-items: center;
 }
 
@@ -169,9 +172,11 @@
   display: contents;
 }
 
-/* 群の間は余白で分ける (エディタの操作列と同じ — #314)。 */
+/* 群の間は余白で分ける (エディタの操作列と同じ — #314)。「情報・共有 │ 表示 │
+   全画面・メニュー」。 */
 .sketch-view-mode {
-  margin-inline: var(--unit);
+  display: flex;
+  margin-inline: var(--toolbar-gap);
 }
 
 .sketch-bar-logo:focus-visible {
@@ -184,9 +189,10 @@
 /* 条件は `data-broadcasting` (SSR が入れ、JS が上書きする)。 */
 .sketch-broadcast {
   display: none;
+  flex: none;
   gap: 0.375rem;
   align-items: center;
-  margin: 0 var(--unit) 0 0;
+  margin: 0;
   color: var(--live);
   font-weight: 600;
   white-space: nowrap;
@@ -239,50 +245,59 @@
 }
 
 /*
- * 狭い幅では 2 段に積む。1 段目: ロゴ │ 操作列、2 段目: 題・作者・いいね・派生。
- * 1 段に収めると、題の欄が数文字しか残らない (操作列だけで 300px 近い)。
- * 文字を削る所は名前を aria-label / title が持つので、読み上げは変わらない。
+ * 狭い幅 (48rem 未満 — エディタの帯と同じ境) でも帯は 1 段 (ADR 0110 決定 5)。
+ *
+ * - ボタンは 40px 角にして指で押せる大きさにし、隙間と右端の余白は無くす (エディタと同じ値)
+ * - 名札 (題・作者・限定公開・ライブの印) は帯から下ろし、作品の左下の札にする。版の
+ *   シークバーの札はそのすぐ上に重ねて 1 枚に見せる (styles/sketch-view.css)
+ * - 帯の左に残るのはロゴ・いいね・動詞。いいねは「♡ 件数」、エディタで開くは「編集」に
+ *   詰める。元の語は読み上げ用に残す (ボタンの名前は変わらない)。派生は主操作なので詰めない
+ * - コード・分ける・全画面は「表示」のメニュー 1 つになる (styles/view-toggle.css)
  */
 @media (width < 48rem) {
   .sketch-page {
-    --sketch-top: calc(var(--bar-height) * 2);
+    --sketch-bar-end-padding: 0px;
     --sketch-bar-gap: var(--unit);
-  }
-
-  .sketch-bar {
-    grid-template-areas:
-      "logo end"
-      "work work";
-    grid-template-rows: 1fr 1fr;
-    grid-template-columns: auto minmax(0, 1fr);
-    row-gap: 0;
+    --sketch-name-card-height: 3.25rem;
+    --toolbar-btn-size: 40px;
+    --toolbar-gap: 0px;
   }
 
   .sketch-bar-logo-name {
     display: none;
   }
 
-  .sketch-view-mode {
-    margin-inline: calc(var(--unit) / 2);
+  .sketch-bar-work {
+    position: fixed;
+    bottom: var(--unit);
+    left: var(--unit);
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 0;
+    box-sizing: border-box;
+    max-width: calc(100% - var(--unit) * 2);
+    height: var(--sketch-name-card-height);
+    padding: calc(var(--unit) / 2) var(--unit);
+    border: var(--stroke-rule) solid var(--rule);
+    background: var(--bg);
   }
 
-  /*
-   * 2 段目の配分 (#670)。題を見分けられる幅を残し、操作は画面の内側に収める。
-   * 題だけが縮む側だと、スマホの幅では題が幅 0 になり、最後の操作が画面の外へ出ていた。
-   *
-   * - 題は残りの幅を取る。縮むのは最後
-   * - 作者は先に縮む (名前を省略し、最後はアバターだけ)。名前はドロワーにも出る
-   * - いいねは「♡ 件数」、エディタで開くは「編集」に詰める。元の語は読み上げ用に残す
-   *   (ボタンの名前は変わらない)。派生は主操作なので詰めない
-   */
+  /* 題は札の 1 行目を 1 人で取る。作者と印は 2 行目。 */
   .sketch-title {
-    flex: 1 1 auto;
+    flex: 1 0 100%;
+    font-size: 0.875rem;
   }
 
+  /* 作者は先に縮む (名前を省略し、最後はアバターだけ)。名前は「情報」にも出る。 */
   .sketch-author {
     flex: 0 1000 auto;
     min-width: 20px;
     overflow: hidden;
+  }
+
+  /* 版のシークバーがある作品では、札の幅をシークバーの札にそろえて 1 枚に見せる。 */
+  .sketch-page:has(#sketch-scrub:not([hidden])) .sketch-bar-work {
+    width: min(28rem, calc(100% - var(--unit) * 2));
   }
 
   .sketch-like,

@@ -77,8 +77,13 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
   popovertarget="sketch-info"
   title={SKETCH_INFO_HEADING}
   aria-label={SKETCH_INFO_HEADING}
-  set:html={ICONS.info.replace("<svg", '<svg aria-hidden="true"')}
-/>
+>
+  <Fragment set:html={ICONS.info.replace("<svg", '<svg aria-hidden="true"')} />
+  {/* 広い幅でだけ見せる (ADR 0110 決定 5 — styles/toolbar-button.css) */}
+  <span class="toolbar-btn-text" aria-hidden="true">
+    情報
+  </span>
+</button>
 <div
   class="sketch-info"
   id="sketch-info"

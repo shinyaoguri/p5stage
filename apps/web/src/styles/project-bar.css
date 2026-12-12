@@ -1,5 +1,5 @@
 /*
- * 画面上部中央の実行ボタンとプロジェクト名の見た目 (#41 の 3)。
+ * 帯の左の、作品の名前と実行ボタンの見た目 (#41 の 3 → ADR 0110 決定 1)。
  *
  * 組み立ては scripts/editor/project-bar.ts、置き場所はページ側 (edit.astro)。
  * ここは中身の意匠だけを持つ (file-tabs.css と同じ分担)。
@@ -44,13 +44,6 @@
   width: 6px;
   height: 6px;
   background: var(--accent);
-}
-
-/* 「ファイル」のメニューの置き場 (#713)。中身の意匠は menu.css が持ち、
-   ここは並びだけを受け持つ。保存は右上の操作列へ移した。 */
-.project-bar-menu {
-  display: flex;
-  align-items: center;
 }
 
 /*
@@ -101,5 +94,39 @@
 @media (max-width: 600px) {
   .project-name {
     width: 100px;
+  }
+}
+
+/*
+ * 狭い幅 (48rem 未満) では、名前を帯から下ろして作品の左下の札にする (ADR 0110 決定 5)。
+ * 帯は 1 段のまま、左の群が実行・保存のアイコンだけになる。
+ *
+ * 入力欄は 1 つのまま、置き場だけを変える — 2 つ持つと、打っている途中で幅をまたいだときに
+ * どちらが正本か分からなくなる。札は帯の子のままなので、書いている間は帯と一緒に薄くなり
+ * (edit.astro の style — ADR 0097)、乗せれば帯と一緒に起きる。
+ *
+ * 高さは `--name-card-height` (styles/editor-chrome.css)。コードの欄はその分だけ下を空けて
+ * 最後の行まで読めるようにする。右下のコンソールの見出しには掛からない幅に留める。
+ */
+@media (width < 48rem) {
+  .project-name {
+    position: fixed;
+    bottom: 0.5rem;
+    left: 0.5rem;
+    box-sizing: border-box;
+    width: min(20rem, calc(100% - 5rem));
+    height: var(--name-card-height);
+    padding: 0 var(--unit);
+    border: var(--stroke-rule) solid var(--rule);
+    background: var(--bg);
+    color: var(--fg);
+    font-size: 0.8125rem;
+    text-align: left;
+    text-overflow: ellipsis;
+  }
+
+  /* 打っている間は下線ではなく枠で示す (札の下端の線と重なって見えないため)。 */
+  .project-name:focus {
+    border-color: var(--accent);
   }
 }

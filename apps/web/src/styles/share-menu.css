@@ -22,6 +22,11 @@
   display: none;
 }
 
+/* 広い幅の文字も、ライブの印が出ている間は引っ込める (印が「ライブ」と言う)。 */
+.share-menu:not([data-presence="off"]) .share-toggle > .toolbar-btn-text {
+  display: none;
+}
+
 .share-menu[data-presence="off"] .share-toggle .broadcast-indicator {
   display: none;
 }
@@ -45,6 +50,14 @@
 
 .share-menu[data-visibility="unlisted"][data-presence="off"] .share-lock {
   display: block;
+}
+
+/* 文字を添える幅では、鍵は角ではなく文字の後に並べる (角に置くと文字に掛かる)。 */
+@media (width >= 1000px) {
+  .share-lock {
+    position: static;
+    background: none;
+  }
 }
 
 .toolbar-btn .share-lock svg {

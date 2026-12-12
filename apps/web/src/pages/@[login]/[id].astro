@@ -366,86 +366,94 @@ const notice = (() => {
     data-frozen={frozen ? "1" : undefined}
     data-broadcasting={broadcastable ? (broadcasting ? "1" : "0") : undefined}
   >
-    {/* 上端の墨の帯。見た目は styles/sketch-bar.css。 */}
-    <header class="sketch-bar">
-      <a class="sketch-bar-logo" href="/" aria-label="p5stage (トップへ)">
-        <LogoMark size={16} />
-        <span class="sketch-bar-logo-name">p5stage</span>
-      </a>
+    {/* 上端の墨の帯 (ADR 0079 → ADR 0110 決定 1・5)。幅によらず 1 段。見た目は
+          styles/sketch-bar.css。
 
-      <div class="sketch-bar-work">
-        <h1 class="sketch-title" title={sketch.title}>
-          {sketch.title}
-        </h1>
-        <a class="sketch-author" href={userPath(sketch.ownerLogin)}>
-          {sketch.ownerAvatarUrl !== null && (
-            <img
-              class="sketch-avatar"
-              src={sketch.ownerAvatarUrl}
-              alt=""
-              width="20"
-              height="20"
-              loading="lazy"
-            />
-          )}
-          <span class="sketch-author-name">{sketch.ownerLogin}</span>
+          - 左: この画面のもの — ロゴ・題と作者と印 (名札)・いいね・動詞 (派生・エディタで開く)。
+            幅が足りないときに縮むのはこちら
+          - 右: 両画面に共通の操作 — 情報・共有・コード・分ける・全画面・メニュー。エディタの帯と
+            同じ並び・同じ大きさで、右端から同じ位置に並ぶ
+
+          狭い幅 (48rem 未満) では名札を帯から下ろして作品の左下の札にし (版のシークバーの札と
+          1 枚に重ねる)、コード・分ける・全画面を「表示」のメニュー 1 つにまとめる。 */}
+    <header class="sketch-bar">
+      <div class="sketch-bar-start">
+        <a class="sketch-bar-logo" href="/" aria-label="p5stage (トップへ)">
+          <LogoMark size={16} />
+          <span class="sketch-bar-logo-name">p5stage</span>
         </a>
-        {/* 作者がこのページで公開範囲を変えたら JS が出し入れする (#711 — sketch-share.ts) */}
-        <span
-          class="sketch-unlisted"
-          title={UNLISTED_NOTE}
-          hidden={sketch.visibility === "public"}
-        >
-          限定公開
-        </span>
+
+        <div class="sketch-bar-work">
+          <h1 class="sketch-title" title={sketch.title}>
+            {sketch.title}
+          </h1>
+          <a class="sketch-author" href={userPath(sketch.ownerLogin)}>
+            {sketch.ownerAvatarUrl !== null && (
+              <img
+                class="sketch-avatar"
+                src={sketch.ownerAvatarUrl}
+                alt=""
+                width="20"
+                height="20"
+                loading="lazy"
+              />
+            )}
+            <span class="sketch-author-name">{sketch.ownerLogin}</span>
+          </a>
+          {/* 作者がこのページで公開範囲を変えたら JS が出し入れする (#711 — sketch-share.ts) */}
+          <span
+            class="sketch-unlisted"
+            title={UNLISTED_NOTE}
+            hidden={sketch.visibility === "public"}
+          >
+            限定公開
+          </span>
+          {/* ライブの印 (#205 / ADR 0037)。琥珀の点 (点滅) と人数だけで示し、画面の縁は
+            塗らない (作品の色を邪魔しない)。器を置くのは追従していて、ライブにできる
+            作品 (公開・凍結していない) だけ。印を描くのは CSS で、条件は
+            `data-broadcasting` (SSR が `live_since` から入れ、チャネルの知らせで JS が
+            上書きする — このページは共有キャッシュで最大 60 秒古い)。 */}
+          {broadcastable && (
+            <p
+              class="sketch-broadcast"
+              title="作者がいまエディタで書いています。保存のたびにこのページも進みます"
+            >
+              ライブ
+              {/* 今見ている数 (#205 第 4 段)。HTML には数を載せない — 共有キャッシュで
+                古くなる値で、チャネルの知らせ (`sketch-view.ts`) が埋める */}
+              <span class="sketch-broadcast-viewers" role="img" hidden>
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+                <span class="sketch-broadcast-viewers-count"></span>
+              </span>
+            </p>
+          )}
+        </div>
         {/* 件数だけを載せる (誰に対しても同じ HTML — ADR 0033 の決定 2)。押せる
-          ボタンへの差し替えは、ログインしていて作者でない人にだけ JS が行う */}
+            ボタンへの差し替えは、ログインしていて作者でない人にだけ JS が行う */}
         <span class="sketch-like" id="sketch-like">
           ♡ <span class="sketch-like-label">いいね</span> {sketch.likeCount}
         </span>
         {/* ログインしている人にだけ出る操作 (派生・エディタで開く — #43 / Phase 4-3)。
-          **中身は JS が足す** — ここで出し分けると、その人向けの HTML がエッジ
-          キャッシュ越しに他人へ配られる */}
+            **中身は JS が足す** — ここで出し分けると、その人向けの HTML がエッジ
+            キャッシュ越しに他人へ配られる */}
         <div class="sketch-actions" id="sketch-actions"></div>
       </div>
 
       <div class="sketch-bar-end">
-        {/* ライブの印 (#205 / ADR 0037)。琥珀の点 (点滅) と人数だけで示し、画面の縁は
-          塗らない (作品の色を邪魔しない)。器を置くのは追従していて、ライブにできる
-          作品 (公開・凍結していない) だけ。印を描くのは CSS で、条件は
-          `data-broadcasting` (SSR が `live_since` から入れ、チャネルの知らせで JS が
-          上書きする — このページは共有キャッシュで最大 60 秒古い)。 */}
-        {broadcastable && (
-          <p
-            class="sketch-broadcast"
-            title="作者がいまエディタで書いています。保存のたびにこのページも進みます"
-          >
-            ライブ
-            {/* 今見ている数 (#205 第 4 段)。HTML には数を載せない — 共有キャッシュで
-              古くなる値で、チャネルの知らせ (`sketch-view.ts`) が埋める */}
-            <span class="sketch-broadcast-viewers" role="img" hidden>
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                <circle cx="12" cy="12" r="3"></circle>
-              </svg>
-              <span class="sketch-broadcast-viewers-count"></span>
-            </span>
-          </p>
-        )}
-        {/* 表示モード (「コード」と「分ける」の 2 つのボタン — ADR 0099 決定 4)。部品とキーは
-              エディタと同じ (scripts/ui/view-toggle.ts)。JS が組み立てる。 */}
-        {hasStage && <div class="sketch-view-mode" id="sketch-view-mode" />}
         {/* 情報 (#712 / ADR 0110 決定 3)。説明・作者・データと、履歴・関連作品・Gist・削除 /
-              通報への入口。ネイティブの popover なので JS 無しでも開く。作者・ログインしている
-              人にだけ出すものは JS が足す。エディタと同じ位置・同じ部品。 */}
+                通報への入口。ネイティブの popover なので JS 無しでも開く。作者・ログインしている
+                人にだけ出すものは JS が足す。エディタと同じ位置・同じ部品。 */}
         <SketchInfoPanel
           title={sketch.title}
           description={sketch.description}
@@ -455,14 +463,17 @@ const notice = (() => {
           hasRelated={related.length > 0}
         />
         {/* 共有 (#711 / ADR 0110 決定 2)。エディタと同じ位置・同じ部品で、JS が組み立てる。
-              ここに出し分けは書かない — 公開範囲の切り替えと「派生を作る」は、作者だと
-              分かってから JS が足す (scripts/sketch/sketch-share.ts)。 */}
+                ここに出し分けは書かない — 公開範囲の切り替えと「派生を作る」は、作者だと
+                分かってから JS が足す (scripts/sketch/sketch-share.ts)。 */}
         <div class="sketch-share" id="sketch-share"></div>
+        {/* 表示モード (「コード」と「分ける」の 2 つのボタン — ADR 0099 決定 4)。部品とキーは
+                エディタと同じ (scripts/ui/view-toggle.ts)。JS が組み立てる。 */}
+        {hasStage && <div class="sketch-view-mode" id="sketch-view-mode" />}
         {/* 画面を最大化する。使えない環境では中身ごと出ない (fullscreen-button.ts)。 */}
         <div class="sketch-fullscreen" id="sketch-fullscreen"></div>
         {/* 右端のメニュー (ADR 0099 決定 5)。アカウントと「その他」(ソースコード・規約・
-              明暗) を 1 つにまとめた、エディタと同じ部品。器は HTML に描く popover で、
-              ソースの入手経路 (AGPL 13 条 / ADR 0022) は未ログインでも JS 無しでも届く。 */}
+                明暗) を 1 つにまとめた、エディタと同じ部品。器は HTML に描く popover で、
+                ソースの入手経路 (AGPL 13 条 / ADR 0022) は未ログインでも JS 無しでも届く。 */}
         <BarMenu />
       </div>
     </header>

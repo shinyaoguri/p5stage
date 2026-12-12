@@ -216,6 +216,7 @@ export class ShareMenu {
       id: "share-toggle",
       icon: "share",
       label: shareLabel(this.#state, false),
+      text: "共有",
     });
     this.#toggle.classList.add("share-toggle");
     const lock = document.createElement("span");

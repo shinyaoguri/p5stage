@@ -1,8 +1,8 @@
 /**
- * 画面上部中央の実行ボタンとプロジェクト名 (#41 の 3)。
+ * 帯の左の、作品の名前と実行ボタン (#41 の 3 → ADR 0110 決定 1)。
  *
  * 移植元は canvastage の `#project-bar`。実行は**編集中に最も多く押す操作**なので、
- * 右上の操作列に混ぜず、中央に単独で置いて狙いやすくする。
+ * 右の共通の操作に混ぜず、この画面の操作 (左) の中で名前の隣に置く。
  *
  * 状態は文字ではなくアイコンで示す (#41 の 6)。`実行 #3` / `停止しました` の
  * ような文字はアイコンに置き換えた。
@@ -53,7 +53,6 @@ export interface ProjectBarOptions {
 export class ProjectBar {
   readonly #button: HTMLButtonElement;
   readonly #input: HTMLInputElement;
-  readonly #menuHost: HTMLElement;
   readonly #options: ProjectBarOptions;
   #running = false;
   #stale = false;
@@ -99,18 +98,10 @@ export class ProjectBar {
       this.#options.onRename(this.#name);
     });
 
-    // 「ファイル」のメニューの置き場 (#713)。中身を入れるのは FileMenu で、
-    // ここは名前の右という**位置**だけを決める。
-    this.#menuHost = document.createElement("div");
-    this.#menuHost.className = "project-bar-menu";
-
-    host.replaceChildren(this.#button, this.#input, this.#menuHost);
+    // 名前が先、実行が後 (ADR 0110 決定 1 — 「ファイル」・名前・実行・保存の順)。狭い幅では
+    // 名前が作品の左下の札へ移り (edit.astro の style)、帯には実行だけが残る。
+    host.replaceChildren(this.#input, this.#button);
     this.#renderButton();
-  }
-
-  /** 「ファイル」のメニューの置き場 (名前の右)。 */
-  get menuHost(): HTMLElement {
-    return this.#menuHost;
   }
 
   /**
