@@ -82,9 +82,13 @@ export function tally(entries) {
   );
 }
 
-/** Markdown の表のセルに入れられる形にする。 */
+/**
+ * Markdown の表のセルに入れられる形にする。`\` を先に逃がさないと、元からある `\|` が
+ * `\\|` (逃がした `\` と裸の `|`) になって列が割れる。
+ */
 function cell(text) {
   return String(text)
+    .replace(/\\/g, "\\\\")
     .replace(/\|/g, "\\|")
     .replace(/\s*\n\s*/g, " ");
 }

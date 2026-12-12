@@ -105,6 +105,13 @@ describe("render", () => {
     expect(md).toContain("3 回未満: 1 件");
   });
 
+  it("バックスラッシュを先に逃がし、セルの区切りを作らせない (CodeQL #6)", () => {
+    const t = { title: "a\\| b \\ c", file: "e2e/a.spec.ts" };
+    const rows = tally([entry(1, false, [{ ...t, status: "flaky" }])]);
+    const md = render(rows, { days: 7, threshold: 1, runs: 1 });
+    expect(md).toContain("| 1 | a\\\\\\| b \\\\ c | `e2e/a.spec.ts:0` |");
+  });
+
   it("候補が無ければそう書く", () => {
     const md = render([], { days: 7, threshold: 3, runs: 0 });
     expect(md).toContain("隔離の候補 (3 回以上) は無い。");
