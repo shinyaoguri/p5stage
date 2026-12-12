@@ -28,12 +28,14 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   acceptOnTermsPage,
   accountMenuToggle,
+  completeLogin,
   logout,
   loginAsFreshViewer,
   openAccountMenu,
   openEditor,
   saveButton,
   setProjectName,
+  useFreshViewer,
 } from "./helpers";
 import {
   E2E_PRIVACY_VERSION,
@@ -163,6 +165,56 @@ test.describe("利用規約への同意", () => {
     // 同意済みの人が同意の画面を開き直しても、尋ねずに next へ送る。
     await page.goto(`${TERMS_ACCEPT_PATH}?next=%2Fexplore`);
     await expect(page).toHaveURL((url) => url.pathname === "/explore");
+  });
+
+  test("同じ人の同意を別の経路が先に済ませても、ログインは同意の画面を待たずに戻り先へ進む", async ({
+    page,
+  }) => {
+    // 並列の E2E で同じ人の初回ログインが重なったときの競争 (#747) を、決まった順で起こす。
+    // コールバックが同意の画面を指した後、同意の画面の要求を止めておき、その間に同じ人の
+    // 同意を済ませる (先に同意した別の worker の代わり)。リダイレクトの途中の要求は
+    // `page.route` では止まらないので、CDP の Fetch で止める。
+    await openEditor(page);
+    await useFreshViewer(page);
+    const cdp = await page.context().newCDPSession(page);
+    const acceptedMeanwhile = new Promise<number>((resolve, reject) => {
+      cdp.once("Fetch.requestPaused", (event) => {
+        void (async () => {
+          const accepted = await page.request.post("/api/terms/acceptances", {
+            headers: { Origin: WEB_ORIGIN },
+            data: { version: E2E_TERMS_VERSION },
+          });
+          await cdp.send("Fetch.continueRequest", {
+            requestId: event.requestId,
+          });
+          await cdp.send("Fetch.disable");
+          resolve(accepted.status());
+        })().catch(reject);
+      });
+    });
+    await cdp.send("Fetch.enable", {
+      patterns: [
+        { urlPattern: `*${TERMS_ACCEPT_PATH}*`, requestStage: "Request" },
+      ],
+    });
+    const termsPage = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === TERMS_ACCEPT_PATH
+    );
+
+    await expect(
+      page.locator(".account-panel[data-ready='true']")
+    ).toBeAttached();
+    await openAccountMenu(page);
+    await page.locator("#login").click();
+    await completeLogin(page, () =>
+      page.locator("#login-consent .account-consent-proceed").click()
+    );
+
+    expect(await acceptedMeanwhile).toBe(204);
+    // 同意の画面は描かれず、戻り先へ送り返された。
+    expect((await termsPage).status()).toBe(303);
+    await expect(page).toHaveURL((url) => url.pathname === "/edit");
+    await expect(accountMenuToggle(page)).toBeVisible();
   });
 
   test("止める書き込みは同意の前だけ terms_required で断り、古い版への同意は受けない", async ({

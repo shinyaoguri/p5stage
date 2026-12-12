@@ -207,8 +207,13 @@ const CALLBACK_PATH = "/api/auth/callback";
  * なくコールバックの応答 (302 の `Location`) で決める — 画面で待つと、遷移が着地する
  * 前の元のページを「挟まなかった」と読み違える。
  *
- * 並列に走る spec が同じ人で同時に初回の同意をしても、同意の記録は冪等
- * (`ON CONFLICT DO NOTHING`) なのでぶつからない。
+ * 並列に走る spec が同じ人で同時に初回のログインをすると、コールバックが `/terms/accept`
+ * を指した後、その画面が答えるまでの間に**別の worker が同じ人の同意を済ませる**ことがある。
+ * 同意の記録は冪等 (`ON CONFLICT DO NOTHING`) なので書き込みはぶつからないが、同意済みの人に
+ * 同意の画面は描かれず、`next` へ 303 で送り返される (#747)。なので同意の画面の**文書の応答**で
+ * 分ける — 200 なら同意して進み、送り返されたら押さずにその先へ着くのを待つ。画面の様子
+ * (`/terms/accept` 以外の URL か) では分けない。送り返されるときブラウザは `/terms/accept` を
+ * 一度も確定させないので、遷移が着地する前の元のページでも「離れた」と読めてしまう。
  *
  * ログインを踏む spec は `login()` を通らなくても、ここを通して同意の画面を越える
  * (サイトのヘッダー・招待ページ・認可のエンドポイントを直に開く経路など)。
@@ -220,16 +225,33 @@ export async function completeLogin(
   const callback = page.waitForResponse(
     (response) => new URL(response.url()).pathname === CALLBACK_PATH
   );
+  // 同意の画面はコールバックの 302 を追ってすぐ要求されるので、`start` の前から待ち受ける。
+  // 同意の画面を挟まない経路では来ないまま終わるので、待ちの失敗は拾わずに捨てる。
+  const termsPage = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === TERMS_ACCEPT_PATH &&
+      response.request().isNavigationRequest()
+  );
+  termsPage.catch(() => undefined);
   await start();
   const location = (await callback).headers()["location"] ?? "";
   if (new URL(location, WEB_ORIGIN).pathname !== TERMS_ACCEPT_PATH) return;
 
-  await acceptOnTermsPage(page);
-  await page.waitForURL((url) => url.pathname !== TERMS_ACCEPT_PATH);
+  const terms = await termsPage;
+  if (terms.status() === 200) {
+    await acceptOnTermsPage(page);
+    await page.waitForURL((url) => url.pathname !== TERMS_ACCEPT_PATH);
+    return;
+  }
+  // 別の worker が先に同意を済ませた。同意の画面が送り返した先へ着くのを待つ。
+  const next = new URL(terms.headers()["location"] ?? "/", WEB_ORIGIN);
+  await page.waitForURL(next.href);
 }
 
 /**
- * 同意の画面で「同意して進む」を押す (#290)。
+ * 同意の画面で「同意して進む」を押す (#290)。同意の画面が描かれている (同意の画面の
+ * 文書が 200 で返った) ときに呼ぶ。同意済みの人は送り返されて画面が出ないので、ログインの
+ * 途中で呼ぶ場合は `completeLogin` に任せる (#747)。
  *
  * ボタンの働きはページの `<script>` (module) が付ける。**ボタンが見えた時点では
  * まだ付いていないことがある** — 並列に走る E2E で読み込みが遅れると、押しても何も
@@ -261,6 +283,20 @@ export async function acceptTermsWithoutScript(page: Page): Promise<void> {
 }
 
 /**
+ * 次のログインで偽 GitHub が通す人を、使い捨ての利用者 (`e2e-fresh-<乱数>`) にする。
+ * 返り値はその人の login。ログインはしない (ログインの踏み方を呼ぶ側が決めるとき用)。
+ */
+export async function useFreshViewer(page: Page): Promise<string> {
+  const login = `${FRESH_LOGIN_PREFIX}${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+  await page
+    .context()
+    .addCookies([
+      { name: FAKE_LOGIN_COOKIE, value: login, url: FAKE_GITHUB_ORIGIN },
+    ]);
+  return login;
+}
+
+/**
  * 使い捨ての利用者でログインする (#290)。返り値はその人の login。
  *
  * 呼ぶたびに**新しい人**になる (`e2e-fresh-<乱数>` — `fake-github/viewer.ts`)。D1 を
@@ -270,12 +306,7 @@ export async function acceptTermsWithoutScript(page: Page): Promise<void> {
  * 戻り先の画面 (同意の画面) に着くまで待って返す。
  */
 export async function loginAsFreshViewer(page: Page): Promise<string> {
-  const login = `${FRESH_LOGIN_PREFIX}${randomUUID().replaceAll("-", "").slice(0, 16)}`;
-  await page
-    .context()
-    .addCookies([
-      { name: FAKE_LOGIN_COOKIE, value: login, url: FAKE_GITHUB_ORIGIN },
-    ]);
+  const login = await useFreshViewer(page);
   await expect(
     page.locator(".account-panel[data-ready='true']")
   ).toBeAttached();
