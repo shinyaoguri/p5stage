@@ -146,7 +146,8 @@ const tiles = [
     value: overview.revisions,
     format: (value: number) => value.toLocaleString("ja-JP"),
     pick: ((row) => row.revisions) satisfies Pick,
-    note: "gist_revisions の行数",
+    // 作品ごとに最新 N 版と止めた版だけを持つ (ADR 0109)。片付けの Cron で減る。
+    note: "gist_revisions の行数 (作品ごとに最新 N 版と止めた版)",
   },
   {
     key: "blobs",

@@ -343,6 +343,9 @@ describe("プロフィールの年表に渡す保存時刻", () => {
     );
     insertRevision.run(`gist-${LISTED}`, "rev2", 500);
     insertRevision.run(`gist-${LISTED}`, "rev3", 900);
+    sqlite
+      .prepare("UPDATE sketches SET created_at = 1 WHERE id = ?")
+      .run(LISTED);
 
     const entries = await listTimelineSketchesByOwner(db, AUTHOR, 400);
 
@@ -351,6 +354,24 @@ describe("プロフィールの年表に渡す保存時刻", () => {
     expect([...(entries[0]?.savedAt ?? [])].sort((a, b) => a - b)).toEqual([
       500, 900,
     ]);
+  });
+
+  it("古い版を片付けた作品も、最初の保存は作品を作った時刻で見る (#700)", async () => {
+    // 台帳には最新 N 版しか残らない (ADR 0109)。最古の行は最初の保存ではない。
+    sqlite
+      .prepare("DELETE FROM gist_revisions WHERE gist_id = ?")
+      .run(`gist-${LISTED}`);
+    sqlite
+      .prepare(
+        `INSERT INTO gist_revisions (gist_id, revision, created_at) VALUES (?, 'rev9', 500)`
+      )
+      .run(`gist-${LISTED}`);
+    sqlite
+      .prepare("UPDATE sketches SET created_at = 3 WHERE id = ?")
+      .run(LISTED);
+
+    const entries = await listTimelineSketchesByOwner(db, AUTHOR, 400);
+    expect(entries[0]?.firstSavedAt).toBe(3);
   });
 
   it("範囲内に保存の無い作品は取得しない", async () => {
