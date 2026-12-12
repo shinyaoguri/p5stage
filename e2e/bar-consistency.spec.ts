@@ -2,9 +2,12 @@
  * 全ページの上端の帯の骨格をそろえる (#759 / ADR 0117 決定 4) の回帰テスト。
  *
  * サイトのヘッダー (トップ・一覧)・作品ページの帯・エディタの帯は、載せる機能は違っても、
- * 高さ・左端のロゴの位置と形・右端の余白は同じにする。ページを移っても帯が同じ所に留まって
- * 見えるようにするため。ロゴの位置は印 (`.logo-mark`) の左端で測る (押せる箱の幅は画面ごとに
- * 違ってよい)。
+ * 高さ・左端のロゴの印の位置と大きさ・右端の余白は同じにする。ページを移っても帯が同じ所に
+ * 留まって見えるようにするため。ロゴの位置は印 (`.logo-mark`) の左端で測る (押せる箱の幅は
+ * 画面ごとに違ってよい)。
+ *
+ * ロゴの「p5stage」の文字はサイトの面 (トップ・一覧) の広い幅だけに出し、作品ページと
+ * エディタは幅にかかわらず印だけにする (#767 / ADR 0117 決定 2)。
  *
  * 帯が 1 段に収まること・部品が重ならないことは e2e/one-row-bar.spec.ts、行き来の
  * View Transition の組は e2e/bar-transition.spec.ts が見る。
@@ -17,12 +20,19 @@ import { openEditor } from "./helpers";
 /** 種の公開作品 (e2e/seed.sql)。 */
 const SKETCH_PATH = "/@e2e-author/E2EPublicSketch0";
 
-/** 帯を持つページ。エディタだけは実行環境との握手を待ってから測る。 */
+/**
+ * 帯を持つページ。エディタだけは実行環境との握手を待ってから測る。`site` はサイトの面
+ * (ロゴに文字を添える) か。
+ */
 const PAGES = [
-  { name: "トップ", open: (page: Page) => page.goto("/") },
-  { name: "一覧", open: (page: Page) => page.goto("/explore") },
-  { name: "作品ページ", open: (page: Page) => page.goto(SKETCH_PATH) },
-  { name: "エディタ", open: openEditor },
+  { name: "トップ", site: true, open: (page: Page) => page.goto("/") },
+  { name: "一覧", site: true, open: (page: Page) => page.goto("/explore") },
+  {
+    name: "作品ページ",
+    site: false,
+    open: (page: Page) => page.goto(SKETCH_PATH),
+  },
+  { name: "エディタ", site: false, open: openEditor },
 ] as const;
 
 /**
@@ -44,7 +54,7 @@ interface BarMetrics {
   /** ロゴの印の左端 (画面の左端から)。 */
   readonly markLeft: number;
   readonly markSize: number;
-  /** ロゴの文字の組み方。狭い幅で隠れていれば null。 */
+  /** ロゴの文字の組み方。文字が無いか隠れていれば null。 */
   readonly name: {
     readonly fontFamily: string;
     readonly fontSize: string;
@@ -107,11 +117,13 @@ for (const viewport of VIEWPORTS) {
       viewport: { width: viewport.width, height: viewport.height },
     });
 
-    test("どのページでも帯の高さ・ロゴの位置と形・右端の余白がそろう", async ({
+    test("どのページでも帯の高さ・ロゴの印・右端の余白がそろい、文字はサイトの面だけに出る", async ({
       page,
     }) => {
       const metrics: Record<string, BarMetrics> = {};
+      const site = new Set<string>();
       for (const target of PAGES) {
+        if (target.site) site.add(target.name);
         await target.open(page);
         // ログイン欄は JS が後から描く。描き終えてから右端を測る。
         if (target.name === "トップ" || target.name === "一覧") {
@@ -130,7 +142,6 @@ for (const viewport of VIEWPORTS) {
         expect(measured.barHeight, label).toBe(base.barHeight);
         expect(measured.markLeft, label).toBeCloseTo(base.markLeft, 0);
         expect(measured.markSize, label).toBe(base.markSize);
-        expect(measured.name, label).toEqual(base.name);
         // 狭い幅は、作品ページとエディタは 40px 角のボタンを端に付け、サイトのヘッダーは最後が
         // ログインの文字のボタンなので余白を残す (ADR 0110 決定 5)。右端は広い幅でだけそろえる。
         if (viewport.wide) {
@@ -138,12 +149,16 @@ for (const viewport of VIEWPORTS) {
         }
       }
 
-      if (viewport.wide) {
-        // 広い幅では印と「p5stage」を並べ、「p5」だけ主色にする (ADR 0080 の 5)。
-        expect(base.name?.accentedP5).toBe(true);
-      } else {
-        // 狭い幅では印だけ。
-        expect(base.name).toBeNull();
+      for (const [name, measured] of Object.entries(metrics)) {
+        if (site.has(name) && viewport.wide) {
+          // サイトの面の広い幅では印と「p5stage」を並べ、「p5」だけ主色にする (ADR 0080 の 5)。
+          // 組み方はサイトの面どうしで同じ。
+          expect(measured.name?.accentedP5, name).toBe(true);
+          expect(measured.name, `${name} と ${firstName}`).toEqual(base.name);
+        } else {
+          // 作品ページ・エディタは幅にかかわらず、サイトの面も狭い幅では印だけ。
+          expect(measured.name, name).toBeNull();
+        }
       }
     });
   });
