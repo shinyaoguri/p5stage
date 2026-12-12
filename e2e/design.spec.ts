@@ -74,4 +74,34 @@ test.describe("見本帳", () => {
     );
     await expect(page.locator("#design-frame svg.frame")).toBeAttached();
   });
+
+  test("試行の節は目次から辿れ、案は面ごとに 2 つ以上と面の Issue へのリンクを持つ (#603)", async ({
+    page,
+  }) => {
+    await page.goto("/design");
+    await expect(page.locator('.design-toc a[href="#trials"]')).toHaveText(
+      "試行"
+    );
+    await expect(page.locator("#trials h2")).toHaveText("試行");
+
+    // 案は components/design-trials/ に 1 面 1 ファイルで置き、選んだら消す (ADR 0114)。
+    // 並べていない時期もあるので、無ければ空の表示、あれば面ごとの形を見る。
+    const trials = page.locator("#trials .design-trial");
+    const count = await trials.count();
+    if (count === 0) {
+      await expect(page.locator("#trials .design-trials-empty")).toBeVisible();
+      return;
+    }
+    await expect(page.locator("#trials .design-trials-empty")).toHaveCount(0);
+    for (const trial of await trials.all()) {
+      await expect(trial).toHaveAttribute("id", /^trial-[a-z0-9-]+$/);
+      expect(
+        await trial.locator(".design-trial-option").count()
+      ).toBeGreaterThanOrEqual(2);
+      await expect(trial.locator(".design-trial-issue")).toHaveAttribute(
+        "href",
+        /\/issues\/\d+$/
+      );
+    }
+  });
 });

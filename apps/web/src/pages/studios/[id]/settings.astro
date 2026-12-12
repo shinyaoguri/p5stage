@@ -24,6 +24,7 @@ import SiteLayout from "../../../layouts/SiteLayout.astro";
 import {
   canDeleteStudio,
   canManageStudio,
+  studioDescriptionsShown,
   canRemoveMember,
   canRestoreMember,
   HOST_ACTION_LABELS,
@@ -474,6 +475,11 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
           />
         </label>
         <MarkdownHint />
+        {!studioDescriptionsShown(studio.moderationHold) && (
+          <p class="note" id="studio-description-restricted">
+            運営により制限中のため、スタジオとコレクションの説明文はページに表示されていません。ここでは原文を見て直せます。
+          </p>
+        )}
         <label>
           <span>名前の入力例 (任意)</span>
           <input

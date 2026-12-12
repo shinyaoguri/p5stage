@@ -60,7 +60,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run check:style-suppressions` | 移行待ちの一覧がいまの違反と一致するか (一覧は減る一方で、いまは空) |
 | `npm run format:check` | Prettier (`npm run format` で整形) |
 | `npm run check:numbering` | ADR・マイグレーションの番号の重なり (並行 PR のマージで起きる) |
-| `npm run check:adr` | 新しい ADR (0049 以降) に「関係する ADR」の節があるか (ADR 0000 の追記) |
+| `npm run check:adr` | ADR の書式 (ADR 0000 の追記)。全 ADR の状態が語彙 (試行 / 採用 / 廃止 / 置換) で始まり試行に日付があるか、新しい ADR (0049 以降) に「関係する ADR」の節があるか。`-- --stale-trials=7` で 7 日を過ぎた試行も挙げる (週次の freshness が回す) |
 | `npm run check:rephrase` | #375 / #413 で直した、和語へ言い換えすぎた語 (一覧は `scripts/rephrase-terms.mjs`) が、`origin/main` との分岐点からの追加行に戻っていないか。いまは警告だけ (#412)。`-- --all` で作業ツリー全体、`-- --base <rev>` で起点を変える |
 | `npm run typecheck` | `wrangler types` で型を生成してから各ワークスペースを型検査 |
 | `npm test` | Vitest (DOM に依存しない純ロジック。`npm run test:watch` で監視) |
@@ -211,6 +211,21 @@ node scripts/e2e-flaky-tally.mjs shinyaoguri/p5stage --days 7 --threshold 3
 
 隔離したテストは CI で回らないので、守っていた振る舞いはその間検査されない。外したまま放置しないよう、
 `@quarantine` が残っている限り freshness が毎週その場所を報告する。
+
+## 見た目の判断の進め方
+
+web には PR プレビュー URL が出ないので、見た目は実装してマージする前に比べる
+([ADR 0114](decisions/0114-design-trials-before-implementation.md))。
+
+1. 面ごとに「面の Issue」を 1 つ持ち、案・議論・選んだ理由はそのコメントに積む
+2. 2〜3 案を `apps/web/src/components/design-trials/<id>.astro` に本物のクラスとトークンで描き、
+   本番の `/design#trial-<id>` (見本帳の「試行」の節) に並べる。置き方は同じディレクトリの README.md
+3. 面の Issue のコメントで選び、選んだ案を実装する。同じ PR で試行のファイルを消し、見た目の ADR を
+   `試行 (YYYY-MM-DD)` で起こす
+4. 本番で 3 日以上使い、面の Issue に未決の案が無ければ ADR を「採用」にして面の Issue を閉じる。
+   試行中に覆すときは新しい ADR を起こさず、その ADR を改訂する。7 日を過ぎた試行は週次の freshness が知らせる
+
+途中の PR (案を並べる・実装する・改訂する) は、面の Issue の**サブ Issue** を `Closes #N` で閉じる (ADR 0054)。
 
 ## マージ運用
 

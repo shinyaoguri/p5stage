@@ -6,6 +6,8 @@
  * `0039_studio_gist_clone.sql` など。
  */
 
+import type { ModerationHold } from "../moderation/report";
+
 /** スタジオの中での立場。作成者は host として所属する。 */
 export const STUDIO_ROLES = ["host", "member"] as const;
 
@@ -64,6 +66,12 @@ export interface Studio {
    * 画面と作品を出す欄で告知し、オンの間に出された作品だけが対象になる。
    */
   readonly gistClone: boolean;
+  /**
+   * 運営の処分 (#529 / ADR 0085 の追記)。null は処分していない。`pending` (通報がたまって
+   * 仮に外している) は一覧から外すだけ。`hidden` (運営が制限した) は説明文を伏せ、新しい
+   * 参加も止める (`studioDescriptionsShown` / `canJoinOpen`)。
+   */
+  readonly moderationHold: ModerationHold | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }

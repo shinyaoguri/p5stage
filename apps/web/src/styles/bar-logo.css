@@ -1,5 +1,5 @@
 /*
- * 作品ページとエディタの帯の左端のロゴ (components/BarLogo.astro — ADR 0114)。
+ * 作品ページとエディタの帯の左端のロゴ (components/BarLogo.astro — ADR 0116)。
  * サイトのヘッダーの `.site-logo` と同じ形 (印 + 「p5stage」)。
  *
  * 高さは帯のボタンと同じ `--toolbar-btn-size` にして、押せる範囲を帯の他のボタンと揃える。

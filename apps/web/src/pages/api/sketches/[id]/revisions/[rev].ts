@@ -5,10 +5,11 @@
  * 次の段階で作る」と予告した分。同期で新しい版を受けた閲覧側が、**ページ全体を読み直さずに**
  * 実行とコード表示を差し替えるのに要る。
  *
- * 解決は作品ページの `?rev=` と同じ `resolveRevisionContent` を通す。つまり
+ * 解決は作品ページの `?rev=` と同じ `resolveRevisionContent` を通す。台帳にある版は
  * **台帳と R2 だけで閉じ、GitHub へは行かない** (ADR 0011 / 0016)。ここを配信の
  * 埋め合わせ経路に繋ぐと、存在しない版を並べた要求のたびに Gist API を叩く
- * エンドポイントになる。
+ * エンドポイントになる。台帳に無い (N より古い) 版は、Gist の一覧に載っている SHA だけを
+ * 作者の Gist から取る (#701 / ADR 0109 決定 3)。
  */
 
 import { env } from "cloudflare:workers";
@@ -26,6 +27,7 @@ import {
   isRevisionSha,
   listableGistId,
 } from "../../../../../lib/sketches/revision-view";
+import { historySubject } from "../../../../../lib/sketches/older-revisions";
 import { isSealedAt } from "../../../../../lib/sketches/sketch";
 import { getSketch } from "../../../../../lib/sketches/store";
 
@@ -57,8 +59,16 @@ export const GET: APIRoute = async ({ params, request }) => {
 
   const content: RevisionContent = await resolveRevisionContent(
     gistId,
-    revision
+    revision,
+    undefined,
+    // 台帳に無い (N より古い) 版は作者の Gist から取る (#701 / ADR 0109 決定 3)。
+    historySubject(sketch)
   );
+  // Gist から取る版が今は取れない。404 ではなく 503 で返し、閲覧側が「今は開けない」と
+  // 言えるようにする。最新の中身を代わりに返さない (ADR 0016)。
+  if (content.kind === "unavailable") {
+    return jsonError(503, "revision_unavailable", "今はこの版を開けません");
+  }
   // 台帳にあるのにコピーが読めない (`gone`) も 404 に倒す。呼び出し側の次の一手は
   // 「無い」ときと同じ — その版は出せないので、今の表示のままにする。
   if (content.kind !== "ready") return notFound();
@@ -67,7 +77,9 @@ export const GET: APIRoute = async ({ params, request }) => {
   // 他の人には台帳に無い版と同じ 404 (版の存在を漏らさない)。返すときも共有キャッシュに
   // 載せない — 載せると区切りの前に作者以外へ届く。セッションを引くのは伏せた版のときだけ
   // (区切り済みの版の要求は今までどおり D1 の作品 1 行で済む)。
-  const sealed = isSealedAt(sketch, content.createdAt);
+  // Gist から取った版は作品の顔より古い位置にあるものだけなので、区切り済み。
+  const sealed =
+    content.source === "gist" || isSealedAt(sketch, content.createdAt);
   if (!sealed && !seesLatest(sketch, await viewerIdOf(request))) {
     return notFound();
   }

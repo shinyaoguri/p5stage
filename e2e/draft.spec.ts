@@ -73,7 +73,7 @@ test.describe("下書き", () => {
     await expect(page.locator("#editor")).toContainText("e2e-left-home");
   });
 
-  test("保存済みの作品は「‹ 作品ページへ」で確認なしに移り、エディタで開くで戻ると続きから始まる (ADR 0099 決定 2 / ADR 0114)", async ({
+  test("保存済みの作品は「‹ 作品ページへ」で確認なしに移り、エディタで開くで戻ると続きから始まる (ADR 0099 決定 2 / ADR 0116)", async ({
     page,
   }) => {
     await openEditor(page);
@@ -88,7 +88,7 @@ test.describe("下書き", () => {
     await expect(exit).toBeVisible();
     await expect(exit).toHaveText(/作品ページへ/);
     await expect(exit).toHaveAttribute("href", `/s/${id}`);
-    // ロゴは保存済みでも左端に残り、出口はその右に並ぶ (ADR 0114)。
+    // ロゴは保存済みでも左端に残り、出口はその右に並ぶ (ADR 0116)。
     await expect(home).toBeVisible();
     const homeBox = await home.boundingBox();
     const exitBox = await exit.boundingBox();

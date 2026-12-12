@@ -62,7 +62,7 @@
 }
 
 /* ---- 左: ロゴ。エディタの帯と同じ部品 (components/BarLogo.astro・styles/bar-logo.css —
-   ADR 0114)。狭い幅で文字を隠すのも部品の側 ---- */
+   ADR 0116)。狭い幅で文字を隠すのも部品の側 ---- */
 
 /* ---- 中: 作品そのもの ---- */
 
@@ -166,6 +166,11 @@
 .sketch-view-mode {
   display: flex;
   margin-inline: var(--toolbar-gap);
+}
+
+/* 中身が届くまで出さない (作品の顔がまだ無いページ — #718)。 */
+.sketch-view-mode[hidden] {
+  display: none;
 }
 
 /* ---- ライブの印 (#205 / ADR 0037)。琥珀の点 (点滅) と人数だけ ---- */

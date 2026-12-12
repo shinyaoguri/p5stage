@@ -27,7 +27,7 @@ const SHARED = [
 
 /**
  * エディタにだけある組の名前。作品ページへの出口 (保存済みのみ) はロゴの右に並び、作品ページ側に
- * 相手が無い (ADR 0114)。
+ * 相手が無い (ADR 0116)。
  */
 const EDITOR_ONLY = ["sketch-bar-exit"] as const;
 
@@ -43,9 +43,17 @@ interface SlotSnapshot {
   readonly newOpacity: string;
 }
 
+/** 遷移が組まれた時点で動いている擬似要素の、長さ・緩急・fill。 */
+interface PseudoTiming {
+  readonly duration: number;
+  readonly easing: string;
+  readonly fill: string;
+}
+
 declare global {
   interface Window {
     __barTransition?: { transition: boolean; slots: SlotSnapshot[] };
+    __pseudoTimings?: Record<string, PseudoTiming>;
   }
 }
 
@@ -94,6 +102,57 @@ async function recordBarTransition(page: Page): Promise<void> {
       });
     });
   }, BAR_SLOTS);
+}
+
+/**
+ * 遷移先の `pagereveal` で、動いている `::view-transition-*` を擬似要素の名前ごとに記録する
+ * (#693)。長さは `getComputedTiming()` の値 (組から受け継いだ後の実際の長さ)。
+ */
+async function recordPseudoTimings(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    window.addEventListener("pagereveal", (event) => {
+      const transition = (
+        event as Event & { viewTransition?: ViewTransition | null }
+      ).viewTransition;
+      if (transition == null) {
+        window.__pseudoTimings = {};
+        return;
+      }
+      void transition.ready.then(() => {
+        const timings: Record<string, PseudoTiming> = {};
+        for (const animation of document.getAnimations()) {
+          const effect = animation.effect as KeyframeEffect | null;
+          const pseudo = effect?.pseudoElement ?? "";
+          if (effect === null || !pseudo.startsWith("::view-transition")) {
+            continue;
+          }
+          const timing = effect.getComputedTiming();
+          timings[pseudo] = {
+            duration: Number(timing.duration),
+            // CSS の animation-timing-function は効果ではなくキーフレームに付くので
+            // (getComputedTiming().easing はいつも linear)、擬似要素の計算値で見る。
+            easing: getComputedStyle(document.documentElement, pseudo)
+              .animationTimingFunction,
+            fill: String(timing.fill),
+          };
+        }
+        window.__pseudoTimings = timings;
+      });
+    });
+  });
+}
+
+async function pseudoTimings(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => window.__pseudoTimings))
+    .not.toBeUndefined();
+  const recorded = await page.evaluate(() => window.__pseudoTimings);
+  if (recorded === undefined)
+    throw new Error("pagereveal が記録されていません");
+  await page.evaluate(() => {
+    delete window.__pseudoTimings;
+  });
+  return recorded;
 }
 
 async function barTransition(page: Page) {
@@ -250,6 +309,57 @@ test.describe("作品ページとエディタの行き来", () => {
       }
     });
   }
+
+  test("コードの欄は本文と同じ長さの等速で出入りし、組と実行面は動かない (#693)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await recordPseudoTimings(page);
+    await openEditor(page);
+    await login(page);
+    await saveNewSketch(page, "E2E コードの欄の出入り", "public");
+    await expect(page.locator(".editor-bar #view-menu-toggle")).toBeAttached();
+
+    const expectSteadyFade = (
+      timings: Record<string, PseudoTiming>,
+      pseudo: string
+    ) => {
+      const root = timings["::view-transition-old(root)"];
+      const code = timings[pseudo];
+      expect(root, "本文のクロスフェード").toBeDefined();
+      expect(code, pseudo).toBeDefined();
+      expect(root?.duration).toBeGreaterThan(0);
+      // 本文と同じ長さ (`--dur-fade`) で、等速で、終わるまで透けた状態を保つ。
+      expect(code).toEqual({
+        duration: root?.duration,
+        easing: "linear",
+        fill: "both",
+      });
+      // 組の位置と大きさは補間しない。実行面は写しも組も動かさない (作品が留まって見える)。
+      for (const still of [
+        "::view-transition-group(sketch-code)",
+        "::view-transition-group(sketch-stage)",
+        "::view-transition-old(sketch-stage)",
+        "::view-transition-new(sketch-stage)",
+      ]) {
+        expect(timings[still], still).toBeUndefined();
+      }
+    };
+
+    // エディタ → 作品ページ (コードを隠す既定)。コードの欄は元の写しだけで、等速で消える。
+    await page.locator("#sketch-page-exit").click();
+    await expect(page.locator(".sketch-page")).toBeVisible();
+    const toPage = await pseudoTimings(page);
+    expectSteadyFade(toPage, "::view-transition-old(sketch-code)");
+    expect(toPage["::view-transition-new(sketch-code)"]).toBeUndefined();
+
+    // 作品ページ → エディタ。コードの欄は新しい写しだけで、等速で出る。
+    await page.locator("#sketch-edit-link").click();
+    await expect(page.locator(".editor-bar #view-menu-toggle")).toBeAttached();
+    const toEditor = await pseudoTimings(page);
+    expectSteadyFade(toEditor, "::view-transition-new(sketch-code)");
+    expect(toEditor["::view-transition-old(sketch-code)"]).toBeUndefined();
+  });
 
   test.describe("動きを減らす設定", () => {
     test.use({ reducedMotion: "reduce" });

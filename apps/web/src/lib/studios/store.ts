@@ -19,11 +19,16 @@ import {
   type SketchWithOwnerRow,
   toSketchWithOwner,
 } from "../sketches/store";
+import {
+  isModerationHold,
+  type StudioReportSubject,
+} from "../moderation/report";
 import type { RevisionEntry } from "../sketches/revision-log";
 import type { SketchWithOwner } from "../sketches/sketch";
 import {
   canViewStudio,
   isAfterDeadline,
+  studioDescriptionsShown,
   isEntryShown,
   awardsShown,
   visibleCollections,
@@ -63,6 +68,7 @@ interface StudioRow {
   readonly join_policy: string;
   readonly name_hint: string | null;
   readonly gist_clone: number;
+  readonly moderation_hold: string | null;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -109,7 +115,7 @@ interface EntryRow extends SketchWithOwnerRow {
 
 /** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
 const STUDIO_COLUMNS =
-  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.name_hint, st.gist_clone, st.created_at, st.updated_at";
+  "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.name_hint, st.gist_clone, st.moderation_hold, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
   "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, results_published_at, created_at, updated_at";
@@ -147,6 +153,12 @@ const NOT_REMOVED = `NOT EXISTS (
   SELECT 1 FROM studio_removed_members rm
    WHERE rm.user_id = ? AND rm.studio_id = studios.id)`;
 
+/**
+ * 運営が新しい参加を止めていない (#529 — `access.ts` の `joinStopped` と同じ規則)。参加の
+ * INSERT に置く。`pending` は止めない。
+ */
+const JOIN_NOT_STOPPED = "moderation_hold IS NOT 'hidden'";
+
 function toStudio(row: StudioRow): Studio {
   return {
     id: row.id,
@@ -160,6 +172,9 @@ function toStudio(row: StudioRow): Studio {
     // CHECK が 5 つに縛っているが、型を合わせるついでに識別子でないものは null に倒す。
     nameHint: row.name_hint,
     gistClone: row.gist_clone === 1,
+    moderationHold: isModerationHold(row.moderation_hold)
+      ? row.moderation_hold
+      : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -244,6 +259,7 @@ export async function createStudio(
       nameHint: null,
       // Gist のまとめての取得は既定でオフ (#446)。主催が設定ページで許す。
       gistClone: false,
+      moderationHold: null,
       createdAt: now,
       updatedAt: now,
     },
@@ -352,6 +368,9 @@ export async function duplicateStudio(
       ...copied,
       // Gist のまとめての取得は引き継がない (#446 / ADR 0087 の決定 4)。表の既定 (0) と合わせる。
       gistClone: false,
+      // 運営の処分は引き継がない。複製は新しいスタジオで、処分は通報を受けたスタジオに付く
+      // (複製したスタジオも通報できる)。表の既定 (NULL) と合わせる。
+      moderationHold: null,
       id,
       ownerId: hostId,
       title: input.title,
@@ -381,6 +400,32 @@ export async function getMembershipRole(
     .first<{ role: string }>();
 
   return row === null ? null : (row.role as StudioRole);
+}
+
+/**
+ * スタジオを通報できるかの判断に要る状態 (#529 — `planStudioReport`)。削除した・無い
+ * スタジオは null。見られるか (`canViewStudio`) と、通報する人が主催か。
+ */
+export async function getStudioReportSubject(
+  db: D1Database,
+  studioId: string,
+  userId: number
+): Promise<StudioReportSubject | null> {
+  const row = await db
+    .prepare(
+      `SELECT st.visibility, m.role
+         FROM studios st
+         LEFT JOIN studio_members m ON m.studio_id = st.id AND m.user_id = ?
+        WHERE st.id = ? AND st.deleted_at IS NULL`
+    )
+    .bind(userId, studioId)
+    .first<{ visibility: string; role: string | null }>();
+  if (row === null) return null;
+  const role = row.role as StudioRole | null;
+  return {
+    viewable: canViewStudio(role, row.visibility as StudioVisibility),
+    host: role === "host",
+  };
 }
 
 /** 招待ページ (`/studios/[id]/join/[token]`) に出す、参加先のスタジオ。 */
@@ -421,7 +466,8 @@ export async function getInviteTarget(
  *
  * 何度踏んでも行は増えない (`ON CONFLICT DO NOTHING`)。既に主催なら主催のまま —
  * 自分のスタジオの招待 URL を試しに開いた主催をメンバーに格下げしない。
- * 受付を閉じたスタジオには新しく参加させない (既に所属していれば立場をそのまま返す)。
+ * 受付を閉じたスタジオと、運営が制限したスタジオ (#529) には新しく参加させない
+ * (既に所属していれば立場をそのまま返す)。
  */
 export async function joinByInviteToken(
   db: D1Database,
@@ -436,7 +482,7 @@ export async function joinByInviteToken(
         `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
            SELECT id, ?, 'member', ? FROM studios
             WHERE id = ? AND invite_token = ? AND archived_at IS NULL
-              AND deleted_at IS NULL AND ${NOT_REMOVED}
+              AND deleted_at IS NULL AND ${JOIN_NOT_STOPPED} AND ${NOT_REMOVED}
          ON CONFLICT (studio_id, user_id) DO NOTHING`
       )
       .bind(userId, now, studioId, inviteToken, userId),
@@ -458,7 +504,8 @@ export async function joinByInviteToken(
  * ページの「参加する」からメンバーとして参加する (ADR 0043 の決定 7)。参加後の立場を返し、
  * 参加させられなければ null。
  *
- * 許す条件 (`access.ts` の `canJoinOpen` — unlisted かつ open で受付中) を INSERT の
+ * 許す条件 (`access.ts` の `canJoinOpen` — unlisted かつ open で受付中、運営が参加を
+ * 止めていない) を INSERT の
  * 条件に置く。主催が参加の仕方を invite に戻した直後に古い画面から押されても入れない。
  * 既に所属していれば (主催も) 立場をそのまま返す — 招待 URL の参加と同じ。
  */
@@ -474,7 +521,8 @@ export async function joinOpenStudio(
         `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
            SELECT id, ?, 'member', ? FROM studios
             WHERE id = ? AND visibility = 'unlisted' AND join_policy = 'open'
-              AND archived_at IS NULL AND deleted_at IS NULL AND ${NOT_REMOVED}
+              AND archived_at IS NULL AND deleted_at IS NULL
+              AND ${JOIN_NOT_STOPPED} AND ${NOT_REMOVED}
          ON CONFLICT (studio_id, user_id) DO NOTHING`
       )
       .bind(userId, now, studioId, userId),
@@ -1609,6 +1657,13 @@ export async function loadStudioPage(
   const role = head.role as StudioRole | null;
   const studio = toStudio(head);
   if (!canViewStudio(role, studio.visibility)) return null;
+  /**
+   * 運営が制限したスタジオ (#529) の説明文は、主催以外には返さない。ページは誰に対しても
+   * 描かない (`studioDescriptionsShown`) が、主催にはコレクションの編集ダイアログの原文として
+   * 要る。主催以外には HTML に出る前の段で落とし、描き忘れても漏れないようにする。
+   */
+  const concealDescriptions =
+    !studioDescriptionsShown(studio.moderationHold) && role !== "host";
 
   const [members, collections, entries, templates] = await db.batch<unknown>([
     db
@@ -1753,7 +1808,7 @@ export async function loadStudioPage(
   }
 
   return {
-    studio,
+    studio: concealDescriptions ? { ...studio, description: "" } : studio,
     role,
     removed: head.removed === 1,
     inviteToken: role === "host" ? head.invite_token : null,
@@ -1765,7 +1820,9 @@ export async function loadStudioPage(
           .map((member) => ({ ...member, displayName: null })),
     memberCount: roster.filter((member) => member.role === "member").length,
     collections: visible.map((collection) => ({
-      collection,
+      collection: concealDescriptions
+        ? { ...collection, description: "" }
+        : collection,
       entries: byCollection.get(collection.id) ?? [],
       template: templateOf.get(collection.id) ?? null,
     })),
