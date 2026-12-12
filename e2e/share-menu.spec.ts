@@ -17,7 +17,6 @@ import {
   login,
   openEditor,
   openShareMenu,
-  openFileMenu,
   saveNewSketch,
   saveButton,
   startLive,
@@ -117,13 +116,6 @@ test.describe("エディタの「共有」", () => {
     await expect(open).toHaveAttribute("target", "_blank");
     // ライブにならない作品では、リアクションの受け付けは出さない。
     await expect(shareMenu(page).locator("#reactions-toggle")).toBeHidden();
-
-    // 「ファイル」には、ここへ移したものがもう無い。
-    await page.keyboard.press("Escape");
-    await openFileMenu(page);
-    await expect(
-      page.locator("#file-menu :is(#page-link, #studio-submit)")
-    ).toHaveCount(0);
   });
 
   test("公開範囲は確かめてから変わる。やめれば変わらない", async ({ page }) => {

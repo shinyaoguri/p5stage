@@ -192,6 +192,12 @@
   color: var(--muted);
 }
 
+.sketch-info-unsaved-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--unit);
+}
+
 /* ---- 行ける所と、取り返しのつかない操作 ---- */
 
 .sketch-info-group {

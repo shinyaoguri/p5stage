@@ -11,8 +11,7 @@
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { newSketch, openEditor, toasts } from "./helpers";
-import { answerConfirm } from "./helpers";
+import { draftIndicator, openEditor, toasts, typeIntoEditor } from "./helpers";
 
 /** 追加の入力を開く。以後は fill + Enter を繰り返せる。 */
 async function openAddFileInput(page: Page): Promise<Locator> {
@@ -76,13 +75,15 @@ test.describe("トースト", () => {
   test("知らせは黙って消える", async ({ page }) => {
     await openEditor(page);
 
-    // 破棄の知らせ (info) を出す。4 秒で引き上げる側なので、待ち時間が短い。
-    await newSketch(page);
-    await answerConfirm(page, "破棄して始める");
-    await expect(toasts(page, "info")).toHaveText(["下書きを破棄しました"]);
+    // 下書きの復元の知らせ (info) を出す。保存前の新規なので「捨てて新しく始める」の
+    // 操作が添わる (ADR 0115 決定 4) — 操作付きは長く残るが、それでも押さなければ消える。
+    await typeIntoEditor(page, 'console.log("e2e-toast");');
+    await expect(draftIndicator(page)).toBeVisible();
+    await page.reload();
+    await expect(toasts(page, "info")).toContainText(["下書きを復元しました"]);
 
-    // 押さなくても消える。消える動き (0.3s) の分まで待つ。
-    await expect(toasts(page)).toHaveCount(0, { timeout: 10_000 });
+    // 押さなくても消える。操作付きの長さ (12s) と消える動き (0.3s) の分まで待つ。
+    await expect(toasts(page)).toHaveCount(0, { timeout: 20_000 });
     // 出し入れのたびに積み上がる要素ではない (閉じた後は DOM からも外れる)。
     await expect(page.locator("#toast-container .toast")).toHaveCount(0);
   });

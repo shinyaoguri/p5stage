@@ -113,8 +113,6 @@ const presencePingMs = presenceTiming(
             </span>
             <span class="editor-exit-label">作品ページへ</span>
           </a>
-          {/* 「ファイル」(#713 / ADR 0110 決定 4)。新しいスケッチ・Gist から開く。出口の直後。 */}
-          <div id="file-controls" />
           {/* 作品の名前と実行 (#41 の 3)。名前は狭い幅では作品の左下の札になる (入力欄は
                 1 つのまま、置き場だけを CSS が変える — 下の style)。 */}
           <div id="project-bar" />
@@ -164,9 +162,6 @@ const presencePingMs = presenceTiming(
             中には入れない (別オリジン — 要件 5.1)。 */}
       <div id="reaction-feed-host" />
 
-      {/* 入力を尋ねるパネル (ダイアログ・ドロワー) の置き場。開く導線はメニューの中に
-            あるので、操作列には並ばない (#87 の段階 2-3)。 */}
-      <div id="adopt-controls" />
       {/* 作品情報を編集するドロワー (#712 / ADR 0110 決定 3)。開くのは帯の「情報」の
             「編集」と、作品ページの「編集」(`#info` を付けてここへ来る)。 */}
       <SketchEditDrawer />
@@ -177,7 +172,6 @@ const presencePingMs = presenceTiming(
 <script>
   import {
     ASSET_MANIFEST_FILE,
-    DEFAULT_SKETCH_FILES,
     assetUrlsForFiles,
     isTransitionId,
     readAssetManifest,
@@ -218,10 +212,7 @@ const presencePingMs = presenceTiming(
   } from "../lib/sketches/view-mode";
   import { isRunShortcut } from "../scripts/editor/run-shortcut";
   import { confirmTerms } from "../scripts/legal/terms-dialog";
-  import { retryAfterTerms } from "../scripts/legal/terms-required";
   import { PreviewHost } from "../scripts/preview-host";
-  import { AdoptPanel } from "../scripts/sketch/adopt-panel";
-  import { adoptGist, GistAdoptError } from "../scripts/sketch/gist-adopt";
   import {
     AuthorPresence,
     canStartLive,
@@ -239,13 +230,16 @@ const presencePingMs = presenceTiming(
   import { sealEditSession } from "../scripts/sketch/seal-edit";
   import {
     chooseStartingPoint,
+    clearNewSketchParam,
     clearSketchIdInUrl,
+    isDefaultSketch,
     keepsUnreadSketchId,
     loadSketch,
-    preferredActiveFile,
+    NEW_SKETCH_PATH,
     showSketchIdInUrl,
     SketchLoadError,
     sketchIdFromUrl,
+    startsFresh,
   } from "../scripts/sketch/open-sketch";
   import { ProjectBar } from "../scripts/editor/project-bar";
   import { continuationTitle } from "../scripts/sketch/continue-title";
@@ -257,7 +251,6 @@ const presencePingMs = presenceTiming(
   import { FrozenBanner } from "../scripts/sketch/frozen-banner";
   import type { ListingHold } from "../lib/sketches/fingerprint";
   import {
-    AUTHOR_LICENSE_FILE_NOTE,
     LICENSE_SHORT_NAME,
     licenseAssetNames,
   } from "../lib/sketches/license";
@@ -278,7 +271,6 @@ const presencePingMs = presenceTiming(
     EditorInfoPanel,
     type SketchAboutSource,
   } from "../scripts/sketch/sketch-info-panel";
-  import { FileMenu } from "../scripts/sketch/file-menu";
   import { StudioSubmitDialog } from "../scripts/studios/submit-dialog";
   import { MotionUploader } from "../scripts/sketch/motion-uploader";
   import { ThumbnailUploader } from "../scripts/sketch/thumbnail-uploader";
@@ -336,13 +328,11 @@ const presencePingMs = presenceTiming(
   };
   const reactionFeedHost = document.getElementById("reaction-feed-host");
   const saveHost = document.getElementById("save-controls");
-  const adoptHost = document.getElementById("adopt-controls");
   const infoPanelHost = document.getElementById("sketch-info");
   const infoToggle = document.getElementById("sketch-info-toggle");
   const editDrawerHost = document.getElementById("sketch-edit");
   const assetsHost = document.getElementById("assets");
   const projectBarHost = document.getElementById("project-bar");
-  const fileMenuHost = document.getElementById("file-controls");
   const frozenHost = document.getElementById("frozen-host");
   const viewModeHost = document.getElementById("view-mode-controls");
   const accountHost = document.getElementById("account");
@@ -370,13 +360,11 @@ const presencePingMs = presenceTiming(
       !shareHost ||
       !reactionFeedHost ||
       !saveHost ||
-      !adoptHost ||
       !infoPanelHost ||
       !infoToggle ||
       !editDrawerHost ||
       !assetsHost ||
       !projectBarHost ||
-      !fileMenuHost ||
       !frozenHost ||
       !viewModeHost
     ) {
@@ -395,11 +383,14 @@ const presencePingMs = presenceTiming(
     // 読む。後から当てると、初回の描画だけ既定の見た目・既定のテンプレートが
     // 見えてから切り替わる。互いに待つ理由が無いので同時に読む。
     const requestedId = sketchIdFromUrl(window.location.search);
+    // 下書きを捨てて移ってきた (ADR 0115 決定 4)。印はすぐ外す — 読み直しでは書きかけを戻す。
+    const fresh = startsFresh(window.location.search);
+    if (fresh) clearNewSketchParam();
     let loadFailure: SketchLoadError | null = null;
     const [initialSettings, requestedDraft, opened] = await Promise.all([
       loadSettings(),
       // 下書きは作品ごとに持つ (#168)。開く作品の分だけ読む。
-      loadDraft(requestedId),
+      fresh ? Promise.resolve(null) : loadDraft(requestedId),
       requestedId === null
         ? Promise.resolve(null)
         : loadSketch(requestedId).catch((error: unknown) => {
@@ -503,7 +494,16 @@ const presencePingMs = presenceTiming(
     if (start.source === "draft" && draft !== null) {
       showToast(
         `下書きを復元しました (${formatSavedAt(draft.savedAt)})`,
-        "info"
+        "info",
+        // 保存前の新規は、要らない書きかけから抜ける道をここに添える (ADR 0115 決定 4)。
+        // 抜けたくなるのは戻った直後がほとんど。知らせは消えるので「情報」にも置く。
+        sketchId === null
+          ? {
+              id: "draft-restored-discard",
+              label: "捨てて新しく始める",
+              onClick: () => void discardNewDraft(),
+            }
+          : undefined
       );
     }
 
@@ -670,12 +670,6 @@ const presencePingMs = presenceTiming(
     });
     projectBar.setName(initialName);
 
-    /**
-     * 「ファイル」のメニュー (#713 / ADR 0110 決定 4)。新しいスケッチ・Gist から開く。
-     * 項目は下の「これから何を書き始めるか」の箇所で足す。
-     */
-    const fileMenu = new FileMenu(fileMenuHost);
-
     const draftSaver = new DraftSaver({
       onSaved: (saved) => {
         // 退避の時刻は保存のボタンの説明が言う (ADR 0099 決定 6)。
@@ -803,6 +797,7 @@ const presencePingMs = presenceTiming(
         // ライセンス欄のアセットの断り (#395)。開くたびに今のファイルから数える。
         getAssetCount: () => licenseAssetNames(editor.getFiles()).length,
         onSaveSketch: () => savePanel.save(),
+        onDiscardDraft: () => void discardNewDraft(),
         // 削除の入口はこのパネルだけ (ADR 0110 決定 3)。確認から送信までは下の
         // `deleteCurrentSketch`。
         onDelete: () => void deleteCurrentSketch(),
@@ -1418,79 +1413,6 @@ const presencePingMs = presenceTiming(
       onNotice: showToast,
     });
 
-    /**
-     * 既にある自分の Gist を取り込んで、その続きから始める (Phase 2-6)。
-     *
-     * 取り込めた中身は応答に入っているので、開き直さずそのままエディタへ流し込む。
-     * 中身の差し替えで自動保存が予約されるので、下書きを捨てるのは**入れ替えた後**
-     * (「新規」と同じ順序)。
-     */
-    const adoptPanel = new AdoptPanel(adoptHost, {
-      onAdopt: async (ref) => {
-        // 利用規約への同意が要ると断られたら、同意を尋ねてから一度だけやり直す (#290)。
-        const adopted = await retryAfterTerms(
-          () =>
-            adoptGist(ref).catch((error: unknown) =>
-              error instanceof GistAdoptError
-                ? error
-                : new GistAdoptError("取り込めませんでした")
-            ),
-          (result) =>
-            result instanceof GistAdoptError ? result.termsVersion : null,
-          confirmTerms
-        );
-        if (adopted instanceof GistAdoptError) return adopted.message;
-
-        editor.setFiles(adopted.files, preferredActiveFile(adopted.files));
-        // 取り込んだ作品のアセットに入れ替える (開いたままなら見えている一覧が
-        // 前の作品のものになる)。
-        assetsPanel.refresh();
-        // 取り込んだ中身は保存済みの作品で、前の中身の下書きはもう要らない。
-        // 開いていた作品 (あれば) と新規の 1 枚の両方を消す。消した下書きの時刻も
-        // 出したままにしない (#41 の 6)。
-        const left = saver.state.sketchId;
-        if (left !== null) void discardDraft(left);
-        void discardDraft(null);
-        saver.adopt(adopted.sketchId, adopted.gist, adopted.files);
-        draftBase = adopted.gist.revision;
-        // 取り込みでできるのは新しい作品。受け付けは既定 (オフ) から (#206)。
-        reactionsToggle.setEnabled(false);
-        hideFrozen();
-        if (adopted.publicity !== null) setPublicity(adopted.publicity);
-        // 取り込みでできるのは新しい作品なので、前の作品の説明とタグを引きずらせない。
-        // (Gist の description は名前の方に入る。作品の説明は空で始まる。)
-        infoPanel.setInfo(EMPTY_SKETCH_INFO);
-        // 取り込みでできた新しい作品。作者は本人で、派生ではない。
-        infoPanel.setSource({
-          ownerLogin: viewerLogin,
-          updatedAt: Date.now(),
-          parent: null,
-        });
-        setListingHold(adopted.listingHold);
-        shareMenu.update({ moderationHold: adopted.moderationHold });
-        // 名前は Gist の description に入っていたもの。取り込んだ側で作り直すと、
-        // 同じ作品が別の名前で並ぶ。読めなかったときだけ新しく振る。
-        const adoptedName = adopted.title ?? generateProjectName();
-        projectBar.setName(adoptedName);
-        infoPanel.setTitle(adoptedName);
-        titleSaver.markSent(adopted.sketchId, adoptedName);
-        showSketchIdInUrl(adopted.sketchId);
-        // 作者自身のライセンスのファイルがある Gist も CC BY 4.0 で取り込む (ADR 0098)。
-        // 次の保存で LICENSE が置き換わることを、黙ってせずに言う (知らせは 1 つにまとめる)。
-        if (adopted.authorLicenseFile) {
-          showToast(
-            `Gist から取り込みました。${AUTHOR_LICENSE_FILE_NOTE}`,
-            "info"
-          );
-        } else {
-          showToast("Gist から取り込みました", "success");
-        }
-        run();
-        editor.focus();
-        return null;
-      },
-    });
-
     if (sketchId !== null) {
       // 編集元の中身は作品の版の中身 (下書きから始めても、下書きは手元の変更の側)。
       saver.adopt(sketchId, opened?.gist ?? null, opened?.files ?? null);
@@ -1586,6 +1508,37 @@ const presencePingMs = presenceTiming(
         window.location.assign(link.href);
       })();
     };
+    /**
+     * 保存前の新規の下書きを捨てて、テンプレートから書き始める (ADR 0115 決定 4)。
+     *
+     * 入口は下書きの復元の知らせと、保存前の「情報」。エディタの「新しいスケッチ」をやめた
+     * 代わりで、ページの移動にする — 中身と状態を 1 つずつ戻すと、戻し忘れが前の作品の
+     * Gist の上書きにつながる (ADR 0113)。テンプレートから変えていれば確かめる。
+     * 下書きを消すのは確かめた後だけ。
+     */
+    async function discardNewDraft(): Promise<void> {
+      if (saver.state.sketchId !== null) return;
+      if (
+        !isDefaultSketch(editor.getFiles()) &&
+        !(await askConfirm({
+          title: "この下書きを捨てますか",
+          body: "保存していない内容を破棄して、新しく書き始めます。",
+          confirmLabel: "破棄して始める",
+          danger: true,
+        }))
+      ) {
+        return;
+      }
+      // 予約中の書き込みごと消す (`discard` は同じ置き場の予約を捨てる)。書き終えるのを
+      // 期限付きで待ってから移る — 着地前に移ると、次の `/edit` で戻ってくる。
+      const written = Promise.all([settingsSaver.flush(), discardDraft(null)]);
+      const deadline = new Promise((resolve) =>
+        setTimeout(resolve, LEAVE_FLUSH_TIMEOUT_MS)
+      );
+      await Promise.race([written, deadline]).catch(() => undefined);
+      window.location.assign(NEW_SKETCH_PATH);
+    }
+
     /** 同じタブで移る普通のクリックか (修飾キー付き・中クリックは別のタブで開く)。 */
     const isPlainClick = (event: MouseEvent) =>
       !event.defaultPrevented &&
@@ -1673,85 +1626,6 @@ const presencePingMs = presenceTiming(
       onError: (message) => showToast(message, "error"),
     });
     tabs.render(editor.fileNames, editor.activeFile);
-
-    /*
-     * これから何を書き始めるか、の操作 (#87 の段階 2)。
-     *
-     * 行き先は**「ファイル」のメニュー** (#307 → ADR 0110 決定 4)。以前は「今開いている作品には
-     * 属さない」としてアカウントメニューに置いたが、利用者はファイルメニューの
-     * 「新規・開く」として探す。
-     *
-     * 下書きは黙って復元されるので、戻る道が無いと前回の続きから抜けられない。
-     * 「新しいスケッチ」はその導線でもある。今の内容を捨てる操作なので、押した後に
-     * 確認を挟む (ログアウトと同じメニューに並んでいた頃より押し間違えの相手は減った)。
-     */
-    fileMenu.addItem(
-      makeMenuItem({
-        id: "new",
-        icon: "newSketch",
-        label: "新しいスケッチ",
-        onClick: () => {
-          void askConfirm({
-            title: "新しいスケッチを始めますか",
-            body: "編集中の内容を破棄します。",
-            confirmLabel: "破棄して始める",
-            danger: true,
-          }).then((ok) => {
-            if (ok) startNewSketch();
-          });
-        },
-      })
-    );
-
-    /** 今の内容を捨てて、既定のファイルから書き始める (確かめた後に呼ぶ)。 */
-    function startNewSketch(): void {
-      // 差し替えで onFilesChanged が走り保存が予約される。その予約ごと
-      // 捨てるため、破棄はファイルを入れ替えた**後**に行う。
-      editor.setFiles(DEFAULT_SKETCH_FILES, "sketch.js");
-      // 既定のファイルにアセットは無い。開いたままの一覧も空へ戻す。
-      assetsPanel.refresh();
-      // 破棄するのは開いていた作品の下書きと、新規の 1 枚 (これから書く先)。
-      // 他の作品の下書きは残る (#168)。
-      const left = saver.state.sketchId;
-      if (left !== null) void discardDraft(left);
-      void discardDraft(null);
-      draftBase = null;
-      // 別の作品として始めるので名前も新しく振る (前の名前が残ると、
-      // 中身だけ入れ替わった同名の作品になる)。
-      const freshName = generateProjectName();
-      projectBar.setName(freshName);
-      infoPanel.setTitle(freshName);
-      // 開いていた作品から切り離す。ここを忘れると、新しく書き始めた内容が
-      // 前の作品の Gist を上書きする。
-      saver.detach();
-      hideFrozen();
-      // 次に保存してできる作品の受け付けは既定 (オフ) から (#206)。
-      reactionsToggle.setEnabled(false);
-      setPublicity({
-        visibility: settings.defaultVisibility,
-        gistPublic: null,
-      });
-      // 説明とタグも前の作品のもの。次に保存してできる作品には引き継がない。
-      infoPanel.setInfo(EMPTY_SKETCH_INFO);
-      infoPanel.setSource(NO_SOURCE);
-      setListingHold(null);
-      shareMenu.update({ moderationHold: null });
-      clearSketchIdInUrl();
-      showToast("下書きを破棄しました", "info");
-      run();
-      editor.focus();
-    }
-
-    // 既にある自分の Gist から始める導線 (Phase 2-6)。入力を尋ねるパネルは AdoptPanel が
-    // 持ち、開くメニュー項目だけがここに出る。
-    fileMenu.addItem(
-      makeMenuItem({
-        id: "adopt",
-        icon: "import",
-        label: "Gist から開く",
-        onClick: () => adoptPanel.open(),
-      })
-    );
 
     /*
      * スタジオへ出す (#277 / ADR 0059)。書いている最中の作品を、所属するスタジオの
@@ -2046,13 +1920,6 @@ const presencePingMs = presenceTiming(
 
   #frozen-host:empty {
     display: none;
-  }
-
-  /* 「ファイル」は帯の左端寄りにあるので、メニューはボタンの左端にそろえて右へ開く
-     (既定はボタンの右端にそろえて左へ開く — 右の群のメニュー向け。styles/menu.css)。 */
-  #file-controls :global(.menu-panel) {
-    right: auto;
-    left: 0;
   }
 
   /* 右の群: 共通の操作 (ADR 0110 決定 1)。中身の幅を取り、縮まない。 */

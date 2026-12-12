@@ -2,7 +2,7 @@
  * 作品をフォークする操作のクライアント側 (Phase 4-3)。
  *
  * GitHub を叩くのはサーバ (ADR 0010)。ここが相手にするのは自分のオリジンの API だけで、
- * 持つのは**失敗をその人の次の一手に変えること** (`gist-adopt.ts` と同じ役)。
+ * 持つのは**失敗をその人の次の一手に変えること**。
  */
 
 import { readApiFailure } from "../legal/terms-required";

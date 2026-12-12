@@ -23,8 +23,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   deleteSketch,
   getSketch,
-  getSketchByGistId,
-  isGistOfDeletedSketch,
   setCurrentRevision,
 } from "../src/lib/sketches/store";
 
@@ -142,15 +140,5 @@ describe("deleteSketch", () => {
     await deleteSketch(db, SKETCH, OWNER, 100);
     await setCurrentRevision(db, SKETCH, REV2, null, 150, EDITED);
     expect(row()).toMatchObject({ current_revision: null });
-  });
-
-  it("tombstone は Gist から引けず、tombstone であることは別に分かる", async () => {
-    expect(await getSketchByGistId(db, GIST)).not.toBeNull();
-    expect(await isGistOfDeletedSketch(db, GIST)).toBe(false);
-
-    await deleteSketch(db, SKETCH, OWNER, 100);
-
-    expect(await getSketchByGistId(db, GIST)).toBeNull();
-    expect(await isGistOfDeletedSketch(db, GIST)).toBe(true);
   });
 });

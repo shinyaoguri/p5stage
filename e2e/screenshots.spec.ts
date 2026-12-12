@@ -32,18 +32,17 @@ import {
   addFile,
   answerConfirm,
   confirmDialog,
+  draftIndicator,
   fileTab,
   login,
   loginAsSecondViewer,
   openAccountMenu,
-  openAdopt,
   openEditor,
   openSettings,
   openShareMenu,
   openInfoPanel,
   openSideDrawer,
   openEditDrawer,
-  openFileMenu,
   saveAgain,
   saveNewSketch,
   setProjectName,
@@ -458,14 +457,14 @@ const SHOTS = [
     caption: "作品ページの「情報」 — ライセンス (ダーク)",
   },
   {
-    file: "adopt-author-license.png",
+    file: "draft-restored-discard.png",
     caption:
-      "エディタ — 作者自身の LICENSE を持つ Gist を取り込んだときの知らせ (次の保存で CC BY 4.0 の表記に置き換わる #630)",
+      "エディタ — 保存前の下書きを戻した知らせに「捨てて新しく始める」を添える (ADR 0115 #751)",
   },
   {
-    file: "file-menu.png",
+    file: "unsaved-info-discard.png",
     caption:
-      "エディタ — 「ファイル」のメニュー (新しいスケッチ・Gist から開く #713)",
+      "エディタ — 保存前の「情報」の「この下書きを捨てる」(ADR 0115 #751)",
   },
   {
     file: "studio-access.png",
@@ -803,9 +802,10 @@ test.describe("画面の証跡 @shots", () => {
       "rgb(11, 11, 12)"
     );
 
-    await openFileMenu(page);
+    // 保存前の「情報」には、保存の案内と一緒に下書きを捨てる操作が並ぶ (ADR 0115 決定 4)。
+    await openInfoPanel(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/file-menu.png` });
+    await page.screenshot({ path: `${OUT}/unsaved-info-discard.png` });
     await page.keyboard.press("Escape");
 
     await openAccountMenu(page);
@@ -1952,34 +1952,17 @@ test.describe("画面の証跡 @shots", () => {
     });
   });
 
-  test("取り込みの LICENSE の知らせ @shots", async ({ page }) => {
+  test("下書きの復元の知らせ @shots", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
-    await login(page);
+    await typeIntoEditor(page, "// 書きかけ");
+    await expect(draftIndicator(page)).toBeVisible();
 
-    // 作者自身の LICENSE を持つ自分の Gist。取り込むと、次の保存で置き換わると知らせる。
-    const created = await page.request.post(`${FAKE_GITHUB_ORIGIN}/gists`, {
-      headers: { Authorization: "Basic e2e" },
-      data: {
-        description: "作者のライセンス付きの Gist",
-        public: false,
-        files: {
-          "index.html": { content: "<!doctype html>\n" },
-          "sketch.js": { content: "function draw() {}\n" },
-          LICENSE: { content: "E2E_AUTHOR_OWN_LICENSE\n" },
-        },
-      },
-    });
-    const gistId = ((await created.json()) as { id: string }).id;
-    await openAdopt(page);
-    await page.locator("#adopt-ref").fill(gistId);
-    await page.locator("#adopt-confirm").click();
-    await page.waitForURL(/\/edit\?sketch=/);
-    await expect(
-      page.locator('#toast-container .toast[data-type="info"]')
-    ).toContainText("CC BY 4.0 の表記に置き換わります");
+    // 保存前の新規の書きかけを戻すと、捨てて新しく始める道を添える (ADR 0115 決定 4)。
+    await page.reload();
+    await expect(page.locator("#draft-restored-discard")).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/adopt-author-license.png` });
+    await page.screenshot({ path: `${OUT}/draft-restored-discard.png` });
   });
 
   test("エディタの上端 (320・保存済み) @shots", async ({ page }) => {

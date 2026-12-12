@@ -30,8 +30,7 @@ export function deleteConfirm(frozen: boolean): ConfirmOptions {
     );
   } else {
     points.push(
-      "GitHub の Gist は残ります。要らなければ GitHub で削除してください",
-      "残った Gist を「Gist から開く」で取り込み直すことはできません"
+      "GitHub の Gist は残ります。要らなければ GitHub で削除してください"
     );
   }
   return {

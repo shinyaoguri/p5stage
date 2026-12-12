@@ -11,16 +11,15 @@ import { expect, test } from "@playwright/test";
 
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
-  answerConfirm,
   consolePanel,
   expectGeneration,
   login,
-  newSketch,
   openEditor,
   previewFrame,
   replaceEditorContent,
   runnerFrame,
   saveNewSketch,
+  startFreshSketch,
   typeIntoEditor,
 } from "./helpers";
 import { PREVIEW_ORIGIN, WEB_ORIGIN } from "./origins";
@@ -265,9 +264,8 @@ test.describe("作品ごとの実行オリジン (#628)", () => {
     );
     const first = await saveNewSketch(page, "値を置く作品", "public");
 
-    // 2 つめの作品は同じ鍵を読む。保存済みでも、端末の下書きを捨てるかを尋ねられる。
-    await newSketch(page);
-    await answerConfirm(page, "破棄して始める");
+    // 2 つめの作品は同じ鍵を読む。
+    await startFreshSketch(page);
     await replaceEditorContent(
       page,
       'document.title = "b:" + localStorage.getItem("p5stage-e2e-probe");'

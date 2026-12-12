@@ -185,13 +185,3 @@ export function licenseAssetNote(count: number): string | null {
   if (!Number.isSafeInteger(count) || count <= 0) return null;
   return `この作品は画像などのファイルを ${count} 個使っています。他の人の素材は、説明に出典とライセンスを書いてください`;
 }
-
-/**
- * 作者自身のライセンスのファイルを持つ Gist を取り込んだときの知らせ (ADR 0098)。
- *
- * 作品は CC BY 4.0 で取り込み、次の保存で Gist の `LICENSE` を書き直す。`LICENSE.md`
- * などの別名のファイルは作品のファイルとして残り、2 つのライセンスが並んで読めてしまう
- * ので、消すよう添える。
- */
-export const AUTHOR_LICENSE_FILE_NOTE =
-  "この Gist には作者自身のライセンスのファイルがあります。p5stage の作品は CC BY 4.0 なので、次に保存すると LICENSE は CC BY 4.0 の表記に置き換わります。LICENSE.md など別のライセンスのファイルがあれば消してください";
