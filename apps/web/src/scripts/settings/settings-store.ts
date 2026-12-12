@@ -317,7 +317,15 @@ export class SettingsSaver {
     });
     if (changedKeys(this.#current, next).length === 0) return;
     this.#current = next;
-    this.#onExternalChange?.(next);
+    try {
+      this.#onExternalChange?.(next);
+    } catch (error) {
+      // 順番待ちを reject させると、以降の書き込みがすべて飛ばされる。
+      // 失敗は握りつぶさず、順番待ちの外で投げ直して見えるようにする。
+      setTimeout(() => {
+        throw error;
+      });
+    }
   }
 
   /** まだ着地していない項目の、画面に出ている値。 */

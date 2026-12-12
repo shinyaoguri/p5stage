@@ -427,4 +427,31 @@ describe("複数のタブ (#738)", () => {
     expect(loaded.fontSize).toBe(20);
     expect(loaded.pointerToSketch).toBe(false);
   });
+
+  it("写す先が投げても、その後の書き込みは止まらない", async () => {
+    const fake = createFakeStore();
+    const bus = createFakeBus();
+    const a = new SettingsSaver({ store: fake.store, channel: bus.open() });
+    const b = new SettingsSaver({
+      store: fake.store,
+      channel: bus.open(),
+      onExternalChange: () => {
+        throw new Error("写せない");
+      },
+    });
+
+    a.save(withFontSize(20));
+    await a.flush();
+    await b.flush();
+    // 写すのに失敗した後も、b は書ける。
+    b.save(withSetting(withFontSize(20), "pointerToSketch", false));
+    await b.flush();
+
+    expect(fake.values.get("editor")).toMatchObject({
+      fontSize: 20,
+      pointerToSketch: false,
+    });
+    // 投げ直した失敗は順番待ちの外 (タイマー) に出る。ここで拾って確かめる。
+    expect(() => vi.runAllTimers()).toThrow("写せない");
+  });
 });
