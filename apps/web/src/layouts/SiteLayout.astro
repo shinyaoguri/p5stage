@@ -44,10 +44,18 @@ const { footer = true, ...base } = Astro.props;
 
 <style is:global>
   :root {
-    /* 一覧の幅の上限と左右の余白。ヘッダーと一覧が同じ縦線に揃うよう、
-       両方がここを見る。 */
+    /* 一覧の幅の上限と左右の余白。ヘッダーは上限に寄せず窓の幅いっぱいに敷き、左右の余白は
+       全ページの帯と同じ `--bar-inset` (ADR 0117 決定 4)。広い幅の余白はその値 (32px) と同じに
+       して、一覧が上限に届くまで (窓が 100rem + 余白の幅まで) は帯のロゴと一覧の左端が同じ
+       縦線に乗る。それより広いと一覧だけが中央に寄る。 */
     --page-max-width: 100rem;
-    --page-gutter: clamp(1rem, 3vw, 2rem);
+    --page-gutter: 1rem;
+  }
+
+  @media (width >= 48rem) {
+    :root {
+      --page-gutter: var(--bar-inset);
+    }
   }
 
   /* ここを通るページだけに当てる (エディタの body は自分で組む)。 */

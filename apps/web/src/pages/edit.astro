@@ -1834,8 +1834,9 @@ const presencePingMs = presenceTiming(
     justify-content: space-between;
     align-items: center;
     height: var(--editor-top);
-    /* 左右の端はエディタと同じ縦線に揃える (styles/editor-chrome.css)。 */
-    padding-inline: max(0.5rem, var(--editor-padding));
+    /* 左右の端は全ページの帯と同じ `--bar-inset` (tokens.css — ADR 0117 決定 4)。広い幅では
+       コードの欄の縦線 (`--editor-padding` — styles/editor-chrome.css) とも同じ 32px。 */
+    padding-inline: var(--bar-inset);
     /* 下端に線は引かない (ADR 0077 決定 1)。地の `--bg` だけで作品と分かれる。全幅の線は
        作品に額縁を付けたように見え、帯の存在を常に主張していた。 */
     background: var(--bg);
@@ -1981,9 +1982,11 @@ const presencePingMs = presenceTiming(
       padding-inline: 0;
     }
 
-    /* 狭い幅では帯の左右の余白が無いので、ロゴ (印だけになる) も左の群のボタンと同じ 32px 幅に
-       置いて画面の端から離す。作品ページの帯は左に `--unit` の余白を持つので要らない。 */
-    #home-link {
+    /* 狭い幅では帯の左右の余白が無いので、ロゴ (16px の印だけになる) も左の群のボタンと同じ 32px
+       幅に置いて画面の端から離す。印の左端は端から 8px で、作品ページ・サイトのヘッダーの
+       `--bar-inset` (狭い幅で `--unit`) と同じ縦線に乗る (ADR 0117 決定 4)。ロゴの `<a>` は部品
+       (BarLogo) の中で描かれるので、このページのスコープを外して当てる。 */
+    :global(#home-link) {
       justify-content: center;
       width: 32px;
     }

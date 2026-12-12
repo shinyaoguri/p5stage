@@ -2520,7 +2520,7 @@ test.describe("画面の証跡 @shots", () => {
         .click();
       await page.waitForURL("**/explore");
       await page.waitForTimeout(1200);
-      await page.locator(".site-header .site-logo").click();
+      await page.locator(".site-header .bar-logo").click();
       await page.waitForURL((url) => url.pathname === "/");
       await page.waitForTimeout(1200);
 
