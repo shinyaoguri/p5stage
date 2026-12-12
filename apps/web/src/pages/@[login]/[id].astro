@@ -42,6 +42,7 @@ import {
   resolveSketchContent,
 } from "../../lib/sketches/delivery";
 import { isSketchId } from "../../lib/sketches/id";
+import { historySubject } from "../../lib/sketches/older-revisions";
 import { loadRelatedShelves } from "../../lib/sketches/related";
 import { listRevisions } from "../../lib/sketches/revision-log";
 import { faceOf, latestAsFace } from "../../lib/sketches/sketch";
@@ -134,11 +135,13 @@ const past =
         view.gistId,
         view.revision,
         // 区切りの付いていない版は、台帳に無い版と同じ 404 (#679)。
-        visibleThrough
+        visibleThrough,
+        // 台帳に無い (N より古い) 版は作者の Gist から取る (#701 / ADR 0109 決定 3)。
+        historySubject(sketch)
       )
     : null;
 
-// 台帳に無い版は、存在しない作品と同じ扱いにする。
+// 台帳にも Gist の一覧にも無い版は、存在しない作品と同じ扱いにする。
 if (past !== null && past.kind === "unknown") {
   return new Response(null, {
     status: 404,
@@ -236,9 +239,11 @@ const related = await loadRelatedShelves(env.DB, sketch, assetsOrigin);
 
 // 限定公開の URL が共有キャッシュに載ると、ID を知らない相手にも届きうる。
 // 公開作品はエッジに載せる — 閲覧が伸びても Worker まで来る回数が増えない。
+//
+// Gist から取る版が今は取れなかったページも載せない — 直れば次の閲覧で開ける。
 Astro.response.headers.set(
   "Cache-Control",
-  sketch.visibility === "public"
+  sketch.visibility === "public" && past?.kind !== "unavailable"
     ? "public, max-age=0, s-maxage=60"
     : "private, no-store"
 );
@@ -290,6 +295,13 @@ const pastCreatedAt =
   past !== null && past.kind === "ready" ? past.createdAt : sketch.updatedAt;
 
 /**
+ * 過去の版の出どころ (#701)。台帳の版の時刻は p5stage がコピーを持った時刻、Gist から
+ * 取った版の時刻は GitHub のコミット時刻なので、札の言い方を分ける。
+ */
+const pastSource =
+  past !== null && past.kind === "ready" ? past.source : "copy";
+
+/**
  * ライブの印 (#205 / ADR 0037)。作者がいまエディタで開いている作品。
  *
  * 器を置くのは**追従していて、ライブにできる作品** (公開・凍結していない) だけ。最初の
@@ -320,7 +332,12 @@ const thumbnailUrl =
 const notice = (() => {
   if (past !== null) {
     // 台帳にあるのにコピーが読めない。埋め直せるのは今の版だけ (ADR 0016)。
-    return past.kind === "gone" ? "この版の中身は残っていません。" : null;
+    if (past.kind === "gone") return "この版の中身は残っていません。";
+    // Gist から取る版が今は取れない (#701)。最新の中身をその版として出さない。
+    if (past.kind === "unavailable") {
+      return `今はこの版を開けません (${past.reason})。`;
+    }
+    return null;
   }
   // `past` と `content` は排他 (どちらか一方だけを解決する)。
   if (content === null) return null;
@@ -556,7 +573,7 @@ const notice = (() => {
           {past === null || past.kind === "ready" ? (
             <span>
               過去の版を見ています (<LocalTime value={pastCreatedAt} />{" "}
-              のコピー)。
+              {pastSource === "gist" ? "の版" : "のコピー"})。
             </span>
           ) : (
             "過去の版を見ています。"

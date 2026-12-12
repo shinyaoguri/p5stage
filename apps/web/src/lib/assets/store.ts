@@ -216,6 +216,37 @@ export async function unclaimedDigests(
 }
 
 /**
+ * そのうち、この Gist が一度でも参照したもの (`gist_blobs` — #699 / ADR 0109 決定 4)。
+ *
+ * Gist から取った古い版 (#701) の検査に使う。古い版が参照するアセットは、作者が今は
+ * 所有を手放していても、当時 p5stage を通して参照したものなら `gist_blobs` に残っている。
+ * ここに無いもの (GitHub 側で直接書かれた他人の sha256 など) は配らない (#70 と同じ理由)。
+ */
+export async function gistBlobDigests(
+  db: D1Database,
+  gistId: string,
+  digests: readonly string[]
+): Promise<Set<string>> {
+  const known = new Set<string>();
+
+  for (let index = 0; index < digests.length; index += DIGEST_CHUNK) {
+    const chunk = digests.slice(index, index + DIGEST_CHUNK);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const { results } = await db
+      .prepare(
+        `SELECT sha256 FROM gist_blobs
+          WHERE gist_id = ? AND sha256 IN (${placeholders})`
+      )
+      .bind(gistId, ...chunk)
+      .all<{ readonly sha256: string }>();
+
+    for (const row of results) known.add(row.sha256);
+  }
+
+  return known;
+}
+
+/**
  * 台帳にある blob のサイズを引く (Phase 4-3 のフォーク)。
  *
  * フォークは**他人の blob を自分に計上する**唯一の経路で、計上の前に 2 つを

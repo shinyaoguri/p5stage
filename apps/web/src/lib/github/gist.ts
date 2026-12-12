@@ -150,7 +150,7 @@ export function authorizationValue(auth: GistAuth): string {
 }
 
 /** User-Agent は GitHub API の要件 (無いと 403)。 */
-function headers(auth: GistAuth): HeadersInit {
+export function headers(auth: GistAuth): HeadersInit {
   return {
     Authorization: authorizationValue(auth),
     Accept: "application/vnd.github+json",
@@ -211,7 +211,7 @@ function isRateLimited(
 }
 
 /** GitHub からの返事を種類に分ける。 */
-async function toGistError(response: Response): Promise<GistError> {
+export async function toGistError(response: Response): Promise<GistError> {
   const message = await response
     .json()
     .then((body) => {

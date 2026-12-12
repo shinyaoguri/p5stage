@@ -30,6 +30,11 @@ import {
 import { gateManifest, type DeliveryGate } from "./delivery-gate";
 import { planDelivery } from "./delivery-plan";
 import { publishRevision } from "./publish";
+import {
+  defaultOlderRevisionsDeps,
+  openGistRevision,
+  type HistorySubject,
+} from "./older-revisions";
 import { findRevision } from "./revision-log";
 import { getRevision } from "./revision-store";
 import type { Sketch } from "./sketch";
@@ -284,16 +289,30 @@ export async function resolveSketchContent(
 
 /** 過去の版を開いたときの中身 (Phase 4-1)。 */
 export type RevisionContent =
-  /** 台帳にない版。作品ページと同じ 404 に揃える。 */
+  /** 台帳にも Gist の一覧にもない版。作品ページと同じ 404 に揃える。 */
   | { readonly kind: "unknown" }
   /** 台帳にはあるが、R2 のコピーが読めない。作品は存在する。 */
   | { readonly kind: "gone"; readonly revision: string }
+  /**
+   * Gist から取る版だが、今は取れない (障害・レート制限・Gist の消失 — #701)。
+   * 最新の中身をその版として出さない (ADR 0016)。
+   */
+  | {
+      readonly kind: "unavailable";
+      readonly revision: string;
+      readonly reason: string;
+    }
   | {
       readonly kind: "ready";
       readonly files: SketchFiles;
       readonly revision: string;
-      /** p5stage がコピーを持った時刻 (GitHub のコミット時刻ではない — ADR 0016)。 */
+      /**
+       * 版の時刻。台帳の版は p5stage がコピーを持った時刻 (ADR 0016)、Gist から取った版は
+       * GitHub のコミット時刻。
+       */
       readonly createdAt: number;
+      /** どこから出したか。`copy` は p5stage のコピー、`gist` は作者の Gist (#701)。 */
+      readonly source: "copy" | "gist";
     };
 
 /**
@@ -305,18 +324,46 @@ export type RevisionContent =
  * 並べた要求のたびに GitHub を叩く形にもなり、閲覧経路から GitHub を外した
  * ADR 0011 がクエリ 1 つで無効化される。
  *
- * したがってここは **D1 の台帳と R2 だけで閉じる**。GitHub へは行かず、配信の
- * ポインタも書き換えず、再検証も仕掛けない (過去を見ている閲覧者に最新を確かめ
- * させる理由が無い)。
+ * したがって台帳にある版は **D1 の台帳と R2 だけで閉じる**。配信のポインタも
+ * 書き換えず、再検証も仕掛けない (過去を見ている閲覧者に最新を確かめさせる理由が無い)。
+ *
+ * 台帳に無い版は、`history` を渡されたときだけ作者の Gist から**その SHA の版**を取る
+ * (#701 / ADR 0109 決定 3 — `older-revisions.ts`)。今の Gist を取る埋め合わせとは別の道で、
+ * 一覧に載っていない SHA では GitHub の中身の API を呼ばない。`history` を渡さない
+ * 呼び出し (スタジオの差分) は今までどおり台帳と R2 だけで閉じる。
  */
 export async function resolveRevisionContent(
   gistId: string,
   revision: string,
-  visibleThrough?: number | null
+  visibleThrough?: number | null,
+  history?: HistorySubject | null
 ): Promise<RevisionContent> {
   // URL から来た値なので、R2 を引く前に台帳を通す。
   const entry = await findRevision(env.DB, gistId, revision);
-  if (entry === null) return { kind: "unknown" };
+  if (entry === null) {
+    // 台帳に無い (N より古い) 版は作者の Gist から取る (#701 / ADR 0109 決定 3)。
+    // 取りに行くのは Gist の一覧で作品の顔より古い位置に見つかった SHA だけ。
+    if (history === undefined || history === null) return { kind: "unknown" };
+    const opened = await openGistRevision(
+      defaultOlderRevisionsDeps(),
+      history,
+      revision
+    );
+    switch (opened.kind) {
+      case "absent":
+        return { kind: "unknown" };
+      case "unavailable":
+        return { kind: "unavailable", revision, reason: opened.reason };
+      case "ready":
+        return {
+          kind: "ready",
+          files: opened.files,
+          revision,
+          createdAt: opened.entry.createdAt,
+          source: "gist",
+        };
+    }
+  }
   // 作者以外には、編集の回の区切りまでに載った版だけを見せる (#679 / ADR 0108)。
   // 伏せている版は台帳に無い版と同じ 404 に揃える (版の存在を漏らさない)。
   // `undefined` は絞らない (作者・ライブ中・スタジオに出した版の差分)。
@@ -332,5 +379,11 @@ export async function resolveRevisionContent(
   // 中身は GitHub の Gist API からしか取れない (= 閲覧経路が GitHub に戻る)。
   if (files === null) return { kind: "gone", revision };
 
-  return { kind: "ready", files, revision, createdAt: entry.createdAt };
+  return {
+    kind: "ready",
+    files,
+    revision,
+    createdAt: entry.createdAt,
+    source: "copy",
+  };
 }

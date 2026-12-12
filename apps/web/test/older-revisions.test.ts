@@ -1,0 +1,540 @@
+/**
+ * N より古い版を作者の Gist から取る経路 (#701 / ADR 0109 決定 3)。
+ *
+ * GitHub と Worker のキャッシュは偽物にし、D1 は Node 同梱の SQLite に実際のマイグレーションを
+ * すべて当てて本物の文を流す (`gist-blobs.test.ts` と同じ形)。約束は次のとおり。
+ *
+ * - 一覧に無い SHA・作品の顔より新しい SHA では GitHub の中身の API を呼ばない
+ * - 一度取った版と一覧のページは、2 回目から GitHub へ行かない
+ * - 取れないとき (Gist の消失・障害・レート制限) は `unavailable` で、最新を代わりに出さない
+ * - レート制限の間はこの経路から GitHub へ送らない
+ * - 凍結した作品・顔の無い作品は GitHub へ行かない
+ * - 作者も所有せず `gist_blobs` にも無いアセットを参照する版は開かない
+ * - 台帳の窓 (最新 N 版) から Gist の一覧へ、境目で重複なく続く
+ */
+
+import { readdirSync, readFileSync } from "node:fs";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+
+import type { SketchFiles } from "@p5stage/shared";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { GistError, type GistContent } from "../src/lib/github/gist";
+import type {
+  GistCommit,
+  GistCommitPage,
+} from "../src/lib/github/gist-history";
+import {
+  historySubject,
+  listOlderRevisions,
+  MAX_FETCH_PAGES,
+  openGistRevision,
+  type HistorySubject,
+  type OlderRevisionsDeps,
+} from "../src/lib/sketches/older-revisions";
+import { REVISION_RETENTION } from "../src/lib/sketches/revision-view";
+import type { Sketch } from "../src/lib/sketches/sketch";
+
+vi.mock("cloudflare:workers", () => ({ env: {} }));
+
+const MIGRATIONS = new URL("../migrations/", import.meta.url);
+
+interface Statement {
+  readonly sql: string;
+  readonly args: SQLInputValue[];
+}
+
+/** `node:sqlite` を、ここで使う範囲の D1 の形に合わせる。 */
+function asD1(sqlite: DatabaseSync): D1Database {
+  const statement = (sql: string, args: SQLInputValue[]): unknown => ({
+    sql,
+    args,
+    bind: (...next: SQLInputValue[]) => statement(sql, next),
+    all: () => Promise.resolve({ results: sqlite.prepare(sql).all(...args) }),
+    first: () => Promise.resolve(sqlite.prepare(sql).get(...args) ?? null),
+    run: () => {
+      const info = sqlite.prepare(sql).run(...args);
+      return Promise.resolve({
+        success: true,
+        meta: { changes: Number(info.changes) },
+      });
+    },
+  });
+  return {
+    prepare: (sql: string) => statement(sql, []),
+    batch: (statements: Statement[]) =>
+      Promise.resolve(
+        statements.map(({ sql, args }) => sqlite.prepare(sql).run(...args))
+      ),
+  } as unknown as D1Database;
+}
+
+/** Worker のキャッシュの偽物 (期限は見ない)。 */
+function fakeCache(): Cache & { readonly storedKeys: () => string[] } {
+  const store = new Map<string, string>();
+  return {
+    match: (request: RequestInfo | URL) => {
+      const body = store.get(new Request(request).url);
+      return Promise.resolve(
+        body === undefined ? undefined : new Response(body)
+      );
+    },
+    put: async (request: RequestInfo | URL, response: Response) => {
+      store.set(new Request(request).url, await response.text());
+    },
+    delete: (request: RequestInfo | URL) =>
+      Promise.resolve(store.delete(new Request(request).url)),
+    storedKeys: () => [...store.keys()],
+  } as unknown as Cache & { readonly storedKeys: () => string[] };
+}
+
+const OWNER = 7;
+const GIST = "gist-own";
+const NOW = 1_800_000_000_000;
+const CAT = "a".repeat(64);
+
+let sqlite: DatabaseSync;
+let db: D1Database;
+let cache: ReturnType<typeof fakeCache>;
+let clock: number;
+
+/** 偽の GitHub。Gist の履歴 (新しい順) と、版ごとの中身を持つ。 */
+interface FakeGitHub {
+  history: GistCommit[];
+  files: Map<string, SketchFiles>;
+  listCalls: number[];
+  fetchCalls: string[];
+  failList: GistError | null;
+  failFetch: GistError | null;
+}
+
+let github: FakeGitHub;
+
+function deps(): OlderRevisionsDeps {
+  return {
+    db,
+    cache,
+    listCommits: (_gistId, page): Promise<GistCommitPage> => {
+      github.listCalls.push(page);
+      if (github.failList !== null) return Promise.reject(github.failList);
+      const commits = github.history.slice((page - 1) * 100, page * 100);
+      return Promise.resolve({ commits, hasNext: commits.length >= 100 });
+    },
+    fetchRevision: (_gistId, revision): Promise<GistContent> => {
+      github.fetchCalls.push(revision);
+      if (github.failFetch !== null) return Promise.reject(github.failFetch);
+      const files = github.files.get(revision);
+      if (files === undefined) {
+        return Promise.reject(new GistError("not_found", "無い"));
+      }
+      return Promise.resolve({
+        id: GIST,
+        url: "",
+        revision,
+        files,
+        truncated: [],
+        description: "",
+        ownerId: OWNER,
+        isPublic: false,
+        license: null,
+        titleFiles: [],
+      });
+    },
+    now: () => clock,
+  };
+}
+
+/** `rev<n>` を新しい順に count 個 (rev0 が最新)。 */
+function revisions(count: number): GistCommit[] {
+  return Array.from({ length: count }, (_, index) => ({
+    revision: `rev${index}`,
+    committedAt: NOW - index * 1000,
+  }));
+}
+
+function sketch(overrides: Partial<Sketch> = {}): Sketch {
+  return {
+    id: "AbCdEfGhIjKlMnOp",
+    ownerId: OWNER,
+    gistId: GIST,
+    title: "波紋",
+    description: "",
+    visibility: "public",
+    createdAt: NOW,
+    updatedAt: NOW,
+    currentRevision: "rev0",
+    publishedRevision: "rev0",
+    sealedThrough: NOW,
+    revisionEtag: null,
+    revisionCheckedAt: NOW,
+    gistDeletedAt: null,
+    deliveryBlockedAt: null,
+    deliveryBlockedRevision: null,
+    forkedFromSketchId: null,
+    forkedFromRevision: null,
+    thumbnailRevision: null,
+    thumbnailLayout: null,
+    motionThumbnail: null,
+    publishedThumbnailRevision: null,
+    publishedThumbnailLayout: null,
+    publishedMotionThumbnail: null,
+    gistPublic: false,
+    likeCount: 0,
+    liveSince: null,
+    liveReactions: false,
+    aiInvolvement: null,
+    listingHold: null,
+    moderationHold: null,
+    ...overrides,
+  };
+}
+
+function subjectOf(overrides: Partial<Sketch> = {}): HistorySubject {
+  const subject = historySubject(sketch(overrides));
+  if (subject === null) throw new Error("subject が作れない");
+  return subject;
+}
+
+/** 台帳に版を載せる (新しい順の配列を、古い方から時刻を振って)。 */
+function recordLedger(list: readonly GistCommit[]): void {
+  for (const commit of list) {
+    sqlite
+      .prepare(
+        "INSERT INTO gist_revisions (gist_id, revision, created_at) VALUES (?, ?, ?)"
+      )
+      .run(GIST, commit.revision, commit.committedAt);
+  }
+}
+
+function manifestFiles(sha256: string): SketchFiles {
+  return {
+    "sketch.js": "// cat",
+    "assets.json": JSON.stringify({
+      version: 1,
+      assets: { "cat.png": { sha256, size: 1, mime: "image/png" } },
+    }),
+  };
+}
+
+beforeEach(() => {
+  sqlite = new DatabaseSync(":memory:");
+  db = asD1(sqlite);
+  for (const name of readdirSync(MIGRATIONS)
+    .filter((file) => file.endsWith(".sql"))
+    .sort()) {
+    sqlite.exec(readFileSync(new URL(name, MIGRATIONS), "utf8"));
+  }
+  cache = fakeCache();
+  clock = NOW;
+  github = {
+    history: revisions(5),
+    files: new Map([["rev3", { "sketch.js": "// rev3" }]]),
+    listCalls: [],
+    fetchCalls: [],
+    failList: null,
+    failFetch: null,
+  };
+});
+
+describe("historySubject", () => {
+  it("凍結した作品は GitHub へ行かない (Gist がもう無い)", () => {
+    expect(historySubject(sketch({ gistDeletedAt: NOW }))).toBeNull();
+  });
+
+  it("作品の顔が無い (一度も区切りが付いていない) 作品は並べない", () => {
+    expect(historySubject(sketch({ publishedRevision: null }))).toBeNull();
+  });
+
+  it("Gist の付いていない作品は履歴を持たない", () => {
+    expect(historySubject(sketch({ gistId: null }))).toBeNull();
+  });
+
+  it("錨は作品の顔、一覧の世代は作者の最新", () => {
+    expect(
+      historySubject(
+        sketch({ currentRevision: "rev0", publishedRevision: "rev2" })
+      )
+    ).toEqual({
+      gistId: GIST,
+      ownerId: OWNER,
+      generation: "rev0",
+      anchor: "rev2",
+    });
+  });
+});
+
+describe("openGistRevision", () => {
+  it("一覧に載っている古い版を Gist から開く", async () => {
+    const opened = await openGistRevision(deps(), subjectOf(), "rev3");
+    expect(opened).toEqual({
+      kind: "ready",
+      files: { "sketch.js": "// rev3" },
+      entry: { revision: "rev3", createdAt: NOW - 3000 },
+    });
+  });
+
+  it("一覧に無い SHA では GitHub の中身の API を呼ばない", async () => {
+    const opened = await openGistRevision(deps(), subjectOf(), "deadbeef");
+    expect(opened).toEqual({ kind: "absent" });
+    expect(github.fetchCalls).toEqual([]);
+  });
+
+  it("作品の顔より新しい SHA (伏せている版) は開かない", async () => {
+    const opened = await openGistRevision(
+      deps(),
+      subjectOf({ publishedRevision: "rev2" }),
+      "rev1"
+    );
+    expect(opened).toEqual({ kind: "absent" });
+    expect(github.fetchCalls).toEqual([]);
+  });
+
+  it("2 回目は一覧も中身もキャッシュから引き、GitHub へ行かない", async () => {
+    await openGistRevision(deps(), subjectOf(), "rev3");
+    const before = {
+      list: github.listCalls.length,
+      fetch: github.fetchCalls.length,
+    };
+
+    const again = await openGistRevision(deps(), subjectOf(), "rev3");
+    expect(again.kind).toBe("ready");
+    expect(github.listCalls.length).toBe(before.list);
+    expect(github.fetchCalls.length).toBe(before.fetch);
+  });
+
+  it("作者が保存して世代が変わったら、一覧を取り直す", async () => {
+    await openGistRevision(deps(), subjectOf(), "rev3");
+    github.history = [
+      { revision: "new", committedAt: NOW + 1000 },
+      ...github.history,
+    ];
+    const calls = github.listCalls.length;
+
+    const opened = await openGistRevision(
+      deps(),
+      subjectOf({ currentRevision: "new" }),
+      "rev3"
+    );
+    expect(opened.kind).toBe("ready");
+    expect(github.listCalls.length).toBe(calls + 1);
+  });
+
+  it("GitHub の障害なら unavailable (最新を代わりに出さない)", async () => {
+    github.failList = new GistError("api", "障害");
+    const opened = await openGistRevision(deps(), subjectOf(), "rev3");
+    expect(opened).toEqual({
+      kind: "unavailable",
+      reason: "GitHub から中身を取得できませんでした",
+    });
+    expect(github.fetchCalls).toEqual([]);
+  });
+
+  it("Gist が無い (一覧が 404) なら、台帳に無い版は無い版と同じ", async () => {
+    github.failList = new GistError("not_found", "Gist が見つかりません");
+    expect(await openGistRevision(deps(), subjectOf(), "rev3")).toEqual({
+      kind: "absent",
+    });
+    expect(github.fetchCalls).toEqual([]);
+  });
+
+  it("一覧に載っていた版の中身が 404 なら unavailable (無い版とは言わない)", async () => {
+    github.files.delete("rev3");
+    expect(await openGistRevision(deps(), subjectOf(), "rev3")).toEqual({
+      kind: "unavailable",
+      reason: "GitHub から中身を取得できませんでした",
+    });
+  });
+
+  it("中身の取得に失敗したら unavailable で、壊れた写しをキャッシュに置かない", async () => {
+    github.failFetch = new GistError("api", "障害");
+    const opened = await openGistRevision(deps(), subjectOf(), "rev3");
+    expect(opened.kind).toBe("unavailable");
+    expect(cache.storedKeys().some((key) => key.includes("/files/"))).toBe(
+      false
+    );
+  });
+
+  it("レート制限に当たったら、明けるまでこの経路から GitHub へ送らない", async () => {
+    github.failList = new GistError("rate_limit", "制限中", 120);
+    expect((await openGistRevision(deps(), subjectOf(), "rev3")).kind).toBe(
+      "unavailable"
+    );
+    expect(github.listCalls).toEqual([1]);
+
+    github.failList = null;
+    clock = NOW + 60_000;
+    const during = await openGistRevision(deps(), subjectOf(), "rev3");
+    expect(during).toEqual({
+      kind: "unavailable",
+      reason: "混み合っています。少し時間をおいて開き直してください",
+    });
+    expect(github.listCalls).toEqual([1]);
+
+    clock = NOW + 121_000;
+    expect((await openGistRevision(deps(), subjectOf(), "rev3")).kind).toBe(
+      "ready"
+    );
+  });
+
+  it("作者も所有せず gist_blobs にも無いアセットを参照する版は開かない", async () => {
+    github.files.set("rev3", manifestFiles(CAT));
+    const opened = await openGistRevision(deps(), subjectOf(), "rev3");
+    expect(opened).toEqual({
+      kind: "unavailable",
+      reason: "所有していないアセットを参照しています",
+    });
+    expect(cache.storedKeys().some((key) => key.includes("/files/"))).toBe(
+      false
+    );
+  });
+
+  it("所有を手放したアセットでも、この Gist が参照したことがあれば開く", async () => {
+    github.files.set("rev3", manifestFiles(CAT));
+    sqlite
+      .prepare("INSERT INTO gist_blobs (gist_id, sha256) VALUES (?, ?)")
+      .run(GIST, CAT);
+    expect((await openGistRevision(deps(), subjectOf(), "rev3")).kind).toBe(
+      "ready"
+    );
+  });
+
+  it("作者が今も所有しているアセットなら開く", async () => {
+    github.files.set("rev3", manifestFiles(CAT));
+    // 所有の行は利用者と実体を指す (外部キー)。
+    sqlite.exec("PRAGMA foreign_keys = OFF");
+    sqlite
+      .prepare(
+        "INSERT INTO user_blobs (user_id, sha256, created_at) VALUES (?, ?, 0)"
+      )
+      .run(OWNER, CAT);
+    expect((await openGistRevision(deps(), subjectOf(), "rev3")).kind).toBe(
+      "ready"
+    );
+  });
+
+  it("1 回に取りに行くページは上限まで。続きは次の要求がキャッシュの先から辿る", async () => {
+    const pages = MAX_FETCH_PAGES + 5;
+    github.history = revisions(pages * 100);
+    const deep = `rev${pages * 100 - 1}`;
+    github.files.set(deep, { "sketch.js": "// deep" });
+
+    const first = await openGistRevision(deps(), subjectOf(), deep);
+    expect(first.kind).toBe("unavailable");
+    expect(github.listCalls.length).toBe(MAX_FETCH_PAGES);
+
+    const second = await openGistRevision(deps(), subjectOf(), deep);
+    expect(second.kind).toBe("ready");
+    expect(github.listCalls.length).toBe(pages);
+  });
+});
+
+describe("listOlderRevisions", () => {
+  it("台帳の窓 (N 版ちょうど) を使い切ったら、窓の最古の下から Gist の一覧へ続ける", async () => {
+    github.history = revisions(REVISION_RETENTION + 3);
+    // 台帳には新しい方から N 版だけ (片付けた後の形)。
+    recordLedger(github.history.slice(0, REVISION_RETENTION));
+
+    const before = `rev${REVISION_RETENTION - 2}`;
+    const list = await listOlderRevisions(deps(), sketch(), GIST, before, 10);
+    expect(list.kind === "ok" && list.entries.map((e) => e.revision)).toEqual([
+      `rev${REVISION_RETENTION - 1}`,
+      `rev${REVISION_RETENTION}`,
+      `rev${REVISION_RETENTION + 1}`,
+      `rev${REVISION_RETENTION + 2}`,
+    ]);
+    expect(list.kind === "ok" && list.more).toBe(false);
+  });
+
+  it("窓の外に残っている止めた版があっても、窓の境目から Gist へ続ける (飛ばさない)", async () => {
+    github.history = revisions(REVISION_RETENTION + 3);
+    recordLedger(github.history.slice(0, REVISION_RETENTION));
+    // 窓より古いが止めているので台帳に残っている版。
+    recordLedger([github.history[REVISION_RETENTION + 2] as GistCommit]);
+
+    const last = `rev${REVISION_RETENTION - 1}`;
+    const list = await listOlderRevisions(deps(), sketch(), GIST, last, 10);
+    expect(list.kind === "ok" && list.entries.map((e) => e.revision)).toEqual([
+      `rev${REVISION_RETENTION}`,
+      `rev${REVISION_RETENTION + 1}`,
+      `rev${REVISION_RETENTION + 2}`,
+    ]);
+  });
+
+  it("窓の中で埋まれば GitHub へ行かない", async () => {
+    recordLedger(revisions(5));
+    const list = await listOlderRevisions(deps(), sketch(), GIST, "rev0", 2);
+    expect(list).toEqual({
+      kind: "ok",
+      entries: [
+        { revision: "rev1", createdAt: NOW - 1000 },
+        { revision: "rev2", createdAt: NOW - 2000 },
+      ],
+      more: true,
+    });
+    expect(github.listCalls).toEqual([]);
+  });
+
+  it("区切りより後の版は窓からも Gist からも並べない", async () => {
+    github.history = revisions(5);
+    recordLedger(github.history);
+    // rev0, rev1 は編集の回の途中 (顔は rev2)。
+    const list = await listOlderRevisions(
+      deps(),
+      sketch({ publishedRevision: "rev2", sealedThrough: NOW - 2000 }),
+      GIST,
+      null,
+      10
+    );
+    expect(list.kind === "ok" && list.entries.map((e) => e.revision)).toEqual([
+      "rev2",
+      "rev3",
+      "rev4",
+    ]);
+  });
+
+  it("凍結した作品は窓の分だけで、GitHub へ行かない", async () => {
+    recordLedger(revisions(3));
+    const list = await listOlderRevisions(
+      deps(),
+      sketch({ gistDeletedAt: NOW }),
+      GIST,
+      "rev1",
+      10
+    );
+    expect(list).toEqual({
+      kind: "ok",
+      entries: [{ revision: "rev2", createdAt: NOW - 2000 }],
+      more: false,
+    });
+    expect(github.listCalls).toEqual([]);
+  });
+
+  it("Gist から取れなくても窓の分は返し、続きがあることにしておく", async () => {
+    recordLedger(revisions(3));
+    github.failList = new GistError("api", "障害");
+    const list = await listOlderRevisions(deps(), sketch(), GIST, "rev1", 10);
+    expect(list).toEqual({
+      kind: "ok",
+      entries: [{ revision: "rev2", createdAt: NOW - 2000 }],
+      more: true,
+    });
+  });
+
+  it("Gist が無ければ、窓の分で一覧を終える", async () => {
+    recordLedger(revisions(3));
+    github.failList = new GistError("not_found", "Gist が見つかりません");
+    const list = await listOlderRevisions(deps(), sketch(), GIST, "rev1", 10);
+    expect(list).toEqual({
+      kind: "ok",
+      entries: [{ revision: "rev2", createdAt: NOW - 2000 }],
+      more: false,
+    });
+  });
+
+  it("窓の分も無く Gist から取れなければ unavailable", async () => {
+    recordLedger(revisions(3));
+    github.failList = new GistError("api", "障害");
+    const list = await listOlderRevisions(deps(), sketch(), GIST, "rev2", 10);
+    expect(list.kind).toBe("unavailable");
+  });
+});
