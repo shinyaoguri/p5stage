@@ -1,9 +1,10 @@
 ---
 /**
- * 作品ページとエディタの帯の左端のロゴ (ADR 0117)。印と「p5stage」の文字で、トップへのリンク。
+ * 全ページの帯の左端のロゴ (ADR 0117)。印と「p5stage」の文字で、トップへのリンク。
  *
- * 両画面で同じ部品にして、行き来しても左上に同じ形で留める (ADR 0099 決定 7 の View Transition の
- * 名前は styles/page-transition.css)。狭い幅 (48rem 未満) では文字を隠して印だけにする
+ * サイトのヘッダー・作品ページの帯・エディタの帯が同じ部品を使い、ページを移っても左上に同じ形・
+ * 同じ位置で留める (View Transition の名前は styles/page-transition.css)。名前のうち「p5」だけを
+ * 主色にする (ADR 0080 の 5)。狭い幅 (48rem 未満) では文字を隠して印だけにする
  * (名前は `aria-label` が持つ)。
  *
  * **スクリプトで組み立てず、素の `<a>` としてマークアップに書く** — エディタの初期化が途中で
@@ -25,8 +26,9 @@ const { id, label } = Astro.props;
 ---
 
 <a id={id} class="bar-logo" href="/" title={label} aria-label={label}>
-  <LogoMark size={16} />
+  <LogoMark size={20} />
+  {/* 「p5」と「stage」の間に空白を入れない (1 語に読ませる)。 */}
   <span class="bar-logo-name" aria-hidden="true">
-    p5stage
+    <span class="bar-logo-p5">p5</span>stage
   </span>
 </a>

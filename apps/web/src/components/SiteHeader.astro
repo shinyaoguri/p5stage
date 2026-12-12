@@ -6,9 +6,10 @@
  * どのページからも「戻る・見に行く・探す・作る・ログイン」が同じ場所でできるようにする。
  *
  * 組み方は墨の帯 1 本 (#473 / ADR 0067)。ロゴ │ ナビ「作品」「検索」│ 作る・ログイン を
- * どの幅でも 1 段に並べる。高さと左端のロゴはエディタの帯 (`edit.astro` の `.editor-bar`)
- * と揃える。地は塗りで、半透明やぼかしは使わない。今いるページは文字色だけでなく
- * 下端の主色の線でも示す (色だけに頼らない)。
+ * どの幅でも 1 段に並べる。高さ・左右の余白・左端のロゴは作品ページとエディタの帯と同じ
+ * (ADR 0117 決定 4)。ロゴは同じ部品 (`BarLogo`) で、帯は一覧の幅の上限に寄せず窓の幅いっぱいに
+ * 敷く。ページを移ってもロゴと右端の操作が同じ縦線に留まる。地は塗りで、半透明やぼかしは
+ * 使わない。今いるページは文字色だけでなく下端の主色の線でも示す (色だけに頼らない)。
  *
  * 「作品」はフィード (`/explore`) への道 (#204)。トップが紹介ページになったので、
  * 一覧へはここから 1 クリックで行けるようにしてある。
@@ -30,17 +31,12 @@ const SEARCH_PATH = "/search";
 const onSearch = Astro.url.pathname === SEARCH_PATH;
 
 import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
-import LogoMark from "./LogoMark.astro";
+import BarLogo from "./BarLogo.astro";
 ---
 
 <header class="site-header">
   <div class="site-header-inner">
-    <a class="site-logo" href="/">
-      <LogoMark size={20} />
-      <span>
-        <span class="site-logo-p5">p5</span>stage
-      </span>
-    </a>
+    <BarLogo label="p5stage (トップへ)" />
     <nav class="site-nav" aria-label="サイト">
       <a
         class="site-nav-link"
@@ -153,40 +149,20 @@ import LogoMark from "./LogoMark.astro";
     height: var(--bar-height);
     border-bottom: var(--stroke-rule) solid var(--rule);
     background: var(--bg);
-    /* ページ遷移で本文と一緒に入れ替えず、その場に留める (ADR 0095・styles/page-transition.css) */
-    view-transition-name: site-header;
+    /* ページ遷移の名前 (帯を本文と一緒に入れ替えず、その場に留める — ADR 0095) は、作品ページと
+       エディタの帯と同じ組にするので styles/page-transition.css が付ける (ADR 0117 決定 4)。 */
   }
 
-  /* 高さ (下線込み) は帯の 1 段 (`--bar-height` — tokens.css)。エディタ・作品ページの帯と
-     同じ。どの幅でも 1 段。 */
+  /* 高さ (下線込み) は帯の 1 段 (`--bar-height` — tokens.css)、左右の余白は帯の余白
+     (`--bar-inset`)。どちらもエディタ・作品ページの帯と同じ。どの幅でも 1 段。 */
   .site-header-inner {
     display: flex;
     gap: 1.5rem;
     align-items: center;
-    max-width: var(--page-max-width);
     height: 100%;
-    margin: 0 auto;
-    padding: 0 var(--page-gutter);
+    padding: 0 var(--bar-inset);
   }
 
-  .site-logo {
-    display: flex;
-    flex: none;
-    gap: 0.5rem;
-    align-items: center;
-    color: var(--fg);
-    font-size: 1.0625rem;
-    font-weight: 800;
-    letter-spacing: -0.01em;
-    text-decoration: none;
-  }
-
-  /* 名前のうち「p5」だけを主色にする。印のティールと文字をつなぐ (ADR 0080 の 5)。 */
-  .site-logo-p5 {
-    color: var(--accent);
-  }
-
-  .site-logo:focus-visible,
   .site-nav-link:focus-visible {
     outline: var(--focus-width) solid var(--accent);
     outline-offset: calc(var(--focus-width) * -1);
@@ -370,16 +346,13 @@ import LogoMark from "./LogoMark.astro";
   }
 
   /* 狭い幅でも 1 段のまま (#473。前は 2 段に折り返して、sticky の帯が上端を約 100px
-     取っていた)。間を詰め、検索は虫眼鏡だけ、作るは「＋作る」に縮める。
+     取っていた)。間を詰め、検索は虫眼鏡だけ、作るは「＋作る」に縮める (ロゴは 48rem 未満で
+     印だけになる — 作品ページ・エディタの帯と同じ部品の側の規則)。
      名前は aria-label が持つので、見える文字を削っても読み上げは変わらない。
      360px でログインのボタンが描かれた後に収まることを e2e (site-header.spec.ts) が見る。 */
   @media (width < 36rem) {
     .site-header-inner {
       gap: 0.75rem;
-    }
-
-    .site-logo {
-      gap: 0.375rem;
     }
 
     .site-nav {

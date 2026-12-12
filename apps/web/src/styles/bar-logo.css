@@ -1,8 +1,12 @@
 /*
- * 作品ページとエディタの帯の左端のロゴ (components/BarLogo.astro — ADR 0117)。
- * サイトのヘッダーの `.site-logo` と同じ形 (印 + 「p5stage」)。
+ * 全ページの帯の左端のロゴ (components/BarLogo.astro — ADR 0117)。
+ *
+ * 組み方はサイトのヘッダーで決めた形 (ADR 0080 の 5): 印 20px、「p5stage」を太さ 800・17px・
+ * 字間 -0.01em、「p5」だけ主色。印の面が強いので、細い字では印だけが浮く。
  *
  * 高さは帯のボタンと同じ `--toolbar-btn-size` にして、押せる範囲を帯の他のボタンと揃える。
+ * 書体は本文のものを明示する — エディタの帯は操作系を等幅 (`--ui-font-family`) にしているので、
+ * 継がせるとエディタでだけ字形が変わる。
  * 書いている間の沈み (エディタ — ADR 0097 決定 2) は帯の左の群ごと掛かるので、ここでは持たない。
  */
 
@@ -13,9 +17,11 @@
   align-items: center;
   height: var(--toolbar-btn-size);
   color: var(--fg);
-  font-size: 0.9375rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font-family: var(--body-font-family);
+  font-size: 1.0625rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1;
   text-decoration: none;
 }
 
@@ -24,16 +30,26 @@
   flex: none;
 }
 
+/* 名前のうち「p5」だけを主色にする。印のティールと文字をつなぐ (ADR 0080 の 5)。 */
+.bar-logo-p5 {
+  color: var(--accent);
+}
+
 .bar-logo:focus-visible {
   outline: var(--focus-width) solid var(--accent);
   outline-offset: calc(var(--focus-width) * -1);
 }
 
 /*
- * 狭い幅 (48rem 未満 — 両画面の帯と同じ境) では文字を隠して印だけにする。幅は印の 16px のまま
- * (広げると 320px 幅の作品ページで右の群に重なる — e2e/one-row-bar.spec.ts)。
+ * 狭い幅 (48rem 未満 — 帯と同じ境) では文字を隠し、印も 16px に詰める。320px 幅の作品ページで
+ * 右の群に重ならないため (e2e/one-row-bar.spec.ts)。押せる幅を広げる形も同じ理由で採らない。
  */
 @media (width < 48rem) {
+  .bar-logo .logo-mark {
+    width: 16px;
+    height: 16px;
+  }
+
   .bar-logo-name {
     display: none;
   }

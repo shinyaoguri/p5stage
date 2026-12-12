@@ -8,9 +8,12 @@
  * - **動きを減らす設定では宣言しない** (ADR 0064 追記「動き」: どの動きも省く)
  * - 名前を付けない部分 (本文) は、ページ全体の写しの入れ替えとして等速でクロスフェードする
  *   (不透明度だけの変化は等速 — ADR 0064)。長さは `--dur-fade`
- * - ページをまたいで変わらない帯 (ヘッダー・フッター) は、各部品が `view-transition-name` を
- *   持ち、ここでその組の動きを止める。位置と大きさを補間させないので、前後で位置が違っても
- *   滑らず新しい位置にすぐ置かれ、中身が同じなら止まって見える
+ * - ページをまたいで変わらない帯 (上端の帯・フッター) は `view-transition-name` を持ち、ここで
+ *   その組の動きを止める。位置と大きさを補間させないので、前後で位置が違っても滑らず新しい
+ *   位置にすぐ置かれ、中身が同じなら止まって見える
+ * - 上端の帯は、サイトのヘッダー・作品ページの帯・エディタの帯を 1 つの組 (`bar`) にし、左端の
+ *   ロゴも全ページで 1 つの組 (`bar-logo`) にする (ADR 0117 決定 4)。どのページへ移っても帯の地と
+ *   ロゴは同じ所に留まり、載せる機能の違う所だけがその場で入れ替わる
  */
 
 @media (prefers-reduced-motion: no-preference) {
@@ -25,7 +28,6 @@
   animation-timing-function: linear;
 }
 
-::view-transition-group(site-header),
 ::view-transition-group(site-footer) {
   animation: none;
 }
@@ -43,15 +45,16 @@
  * - 実行 iframe は文書ごと作り直されるので、作品は最初から走り直す。見た目の上で留めるだけ
  *   (ADR 0095 決定 2)
  */
+.site-header,
 .editor-bar,
 .sketch-bar {
-  view-transition-name: sketch-bar;
+  view-transition-name: bar;
 }
 
-/* ロゴは両画面の左端に常にある同じ部品 (components/BarLogo.astro — ADR 0117)。出口
+/* ロゴは全ページの帯の左端に常にある同じ部品 (components/BarLogo.astro — ADR 0117)。出口
    (‹ 作品ページへ) はエディタにだけあり、作品ページ側に相手が無いので、その場で出入りする。 */
 .bar-logo {
-  view-transition-name: sketch-bar-logo;
+  view-transition-name: bar-logo;
 }
 
 #sketch-page-exit:not([hidden]) {
@@ -106,8 +109,8 @@
   view-transition-name: editor-file-tabs;
 }
 
-::view-transition-group(sketch-bar),
-::view-transition-group(sketch-bar-logo),
+::view-transition-group(bar),
+::view-transition-group(bar-logo),
 ::view-transition-group(sketch-bar-exit),
 ::view-transition-group(sketch-bar-name),
 ::view-transition-group(sketch-bar-view),
@@ -158,8 +161,8 @@
  * その場で入れ替わる (ADR 0099 決定 7)。新しい写しをフェードで出すと、同じ絵のアイコンまで
  * 一度消えて点滅して見えるので、動きは付けない。
  */
-::view-transition-old(sketch-bar),
-::view-transition-old(sketch-bar-logo),
+::view-transition-old(bar),
+::view-transition-old(bar-logo),
 ::view-transition-old(sketch-bar-exit),
 ::view-transition-old(sketch-bar-name),
 ::view-transition-old(sketch-bar-view),
@@ -170,8 +173,8 @@
   display: none;
 }
 
-::view-transition-new(sketch-bar),
-::view-transition-new(sketch-bar-logo),
+::view-transition-new(bar),
+::view-transition-new(bar-logo),
 ::view-transition-new(sketch-bar-exit),
 ::view-transition-new(sketch-bar-name),
 ::view-transition-new(sketch-bar-view),

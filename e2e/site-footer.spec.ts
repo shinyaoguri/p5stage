@@ -115,16 +115,24 @@ test.describe("サイト共通のフッター", () => {
         () => document.documentElement.scrollWidth - window.innerWidth
       )
     ).toBeLessThanOrEqual(0);
-    // 中央には寄せず、ヘッダーのロゴと同じ縦の線に名前が並ぶ (#473)。
+    // 中央には寄せず、本文と同じ左右の余白 (`--page-gutter`) の縦の線に名前が並ぶ (#473)。
+    // 帯のロゴは狭い幅では全ページの帯と同じ `--bar-inset` に乗る (ADR 0117 決定 4) ので、
+    // ここで見るのは本文の側。
     const left = await page.evaluate(() => {
-      const x = (selector: string): number => {
-        const element = document.querySelector(selector);
-        if (element === null) throw new Error(`${selector} が見つかりません`);
-        return Math.round(element.getBoundingClientRect().left);
+      const footer = document.querySelector(".site-footer-logo");
+      if (footer === null)
+        throw new Error(".site-footer-logo が見つかりません");
+      const probe = document.createElement("div");
+      probe.style.width = "var(--page-gutter)";
+      document.body.append(probe);
+      const gutter = probe.getBoundingClientRect().width;
+      probe.remove();
+      return {
+        gutter: Math.round(gutter),
+        footer: Math.round(footer.getBoundingClientRect().left),
       };
-      return { header: x(".site-logo"), footer: x(".site-footer-logo") };
     });
-    expect(left.footer).toBe(left.header);
+    expect(left.footer).toBe(left.gutter);
   });
 });
 

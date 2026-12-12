@@ -73,6 +73,10 @@
      帯を何段に積むかは画面ごとに違うので、積んだ高さ (`--editor-top` / `--sketch-top`)
      は各画面がこの 1 段から組み立てる */
   --bar-height: 2.75rem;
+  /* 帯の左右の端から、左端のロゴの印・右端の最後の操作までの余白 (#759 / ADR 0117 決定 4)。
+     サイトのヘッダー・作品ページの帯・エディタの帯が引き、ページを移ってもロゴと右端の操作が
+     同じ縦線に留まる。狭い幅の値は下の media query */
+  --bar-inset: 32px;
   --toolbar-btn-size: 28px;
   --toolbar-icon-size: 16px;
   --drawer-width: 20rem;
@@ -114,6 +118,14 @@
   --info: #1d5fa6;
   --warn: #9a4a00;
   --code-shadow-edge: 0 0 1px var(--bg), 0 0 1px var(--bg), 0 0 1px var(--bg);
+}
+
+/* 狭い幅 (48rem 未満 — 帯が 40px 角のボタンを端に付ける幅。ADR 0110 決定 5) では、印を端から
+   `--unit` だけ離す。右端は各帯が 0 にする (最後のボタンの押せる箱が余白を兼ねる) */
+@media (width < 48rem) {
+  :root {
+    --bar-inset: var(--unit);
+  }
 }
 
 /* 明 (ADR 0070)。端末が明るい配色で、暗を選んでいないとき。値は上と同じ */

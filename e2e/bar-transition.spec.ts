@@ -13,8 +13,9 @@ import { login, openEditor, saveNewSketch } from "./helpers";
 
 /** 両画面に必ずある組の名前。 */
 const SHARED = [
-  "sketch-bar",
-  "sketch-bar-logo",
+  // 帯とロゴの組は、サイトのヘッダーとも同じ名前 (ADR 0117 決定 4)。
+  "bar",
+  "bar-logo",
   "sketch-bar-name",
   "sketch-bar-view",
   "sketch-bar-info",
@@ -32,7 +33,10 @@ const SHARED = [
 const EDITOR_ONLY = ["sketch-bar-exit"] as const;
 
 /** 帯の槽の組の名前 (実行面・コードを除く)。 */
-const BAR_SLOTS = SHARED.filter((name) => name.startsWith("sketch-bar"));
+const BAR_SLOTS = SHARED.filter(
+  (name) =>
+    name === "bar" || name.startsWith("bar-") || name.startsWith("sketch-bar")
+);
 
 /** 遷移が組まれた時点の、帯の槽の元の写しと新しい写しの見え方。 */
 interface SlotSnapshot {

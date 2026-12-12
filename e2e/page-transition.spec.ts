@@ -75,27 +75,28 @@ test.describe("ページ遷移", () => {
     expect(reveal.transition).toBe(true);
     expect(reveal.animated).toContain("::view-transition-old(root)");
     expect(reveal.animated).toContain("::view-transition-new(root)");
-    expect(reveal.animated).not.toContain(
-      "::view-transition-group(site-header)"
-    );
+    expect(reveal.animated).not.toContain("::view-transition-group(bar)");
     expect(reveal.animated).not.toContain(
       "::view-transition-group(site-footer)"
     );
   });
 
-  test("ヘッダーとフッターは名前を持ち、本文と一緒には入れ替わらない", async ({
+  test("ヘッダー・ロゴ・フッターは名前を持ち、本文と一緒には入れ替わらない", async ({
     page,
   }) => {
     await page.goto("/explore");
     const names = await page.evaluate(() =>
-      [".site-header", ".site-footer"].map((selector) => {
-        const element = document.querySelector(selector);
-        return element === null
-          ? null
-          : getComputedStyle(element).viewTransitionName;
-      })
+      [".site-header", ".site-header .bar-logo", ".site-footer"].map(
+        (selector) => {
+          const element = document.querySelector(selector);
+          return element === null
+            ? null
+            : getComputedStyle(element).viewTransitionName;
+        }
+      )
     );
-    expect(names).toEqual(["site-header", "site-footer"]);
+    // 帯とロゴは作品ページ・エディタの帯と同じ組の名前 (ADR 0117 決定 4)。
+    expect(names).toEqual(["bar", "bar-logo", "site-footer"]);
   });
 
   test.describe("動きを減らす設定", () => {

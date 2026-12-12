@@ -1,0 +1,150 @@
+/**
+ * 全ページの上端の帯の骨格をそろえる (#759 / ADR 0117 決定 4) の回帰テスト。
+ *
+ * サイトのヘッダー (トップ・一覧)・作品ページの帯・エディタの帯は、載せる機能は違っても、
+ * 高さ・左端のロゴの位置と形・右端の余白は同じにする。ページを移っても帯が同じ所に留まって
+ * 見えるようにするため。ロゴの位置は印 (`.logo-mark`) の左端で測る (押せる箱の幅は画面ごとに
+ * 違ってよい)。
+ *
+ * 帯が 1 段に収まること・部品が重ならないことは e2e/one-row-bar.spec.ts、行き来の
+ * View Transition の組は e2e/bar-transition.spec.ts が見る。
+ */
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { openEditor } from "./helpers";
+
+/** 種の公開作品 (e2e/seed.sql)。 */
+const SKETCH_PATH = "/@e2e-author/E2EPublicSketch0";
+
+/** 帯を持つページ。エディタだけは実行環境との握手を待ってから測る。 */
+const PAGES = [
+  { name: "トップ", open: (page: Page) => page.goto("/") },
+  { name: "一覧", open: (page: Page) => page.goto("/explore") },
+  { name: "作品ページ", open: (page: Page) => page.goto(SKETCH_PATH) },
+  { name: "エディタ", open: openEditor },
+] as const;
+
+/**
+ * 測る幅。1920 は一覧の上限 (`--page-max-width`) より広い幅、800 は 48rem のすぐ上、
+ * 375 は狭い幅 (48rem 未満)。
+ */
+const VIEWPORTS = [
+  { width: 1920, height: 1000, wide: true },
+  { width: 1280, height: 800, wide: true },
+  { width: 800, height: 900, wide: true },
+  { width: 375, height: 812, wide: false },
+] as const;
+
+/** 帯。 */
+const BAR = ":is(header.site-header, header.sketch-bar, header.editor-bar)";
+
+interface BarMetrics {
+  readonly barHeight: number;
+  /** ロゴの印の左端 (画面の左端から)。 */
+  readonly markLeft: number;
+  readonly markSize: number;
+  /** ロゴの文字の組み方。狭い幅で隠れていれば null。 */
+  readonly name: {
+    readonly fontFamily: string;
+    readonly fontSize: string;
+    readonly fontWeight: string;
+    readonly letterSpacing: string;
+    /** 「p5」の色が地の文字色と違う (主色) か。 */
+    readonly accentedP5: boolean;
+  } | null;
+  /** 帯の中で一番右に見えている押せるものの右端と、画面の右端との隙間。 */
+  readonly endGap: number;
+}
+
+async function measureBar(page: Page): Promise<BarMetrics> {
+  const bar = page.locator(BAR);
+  await expect(bar).toHaveCount(1);
+  return bar.evaluate((header) => {
+    const logo = header.querySelector<HTMLAnchorElement>('a[href="/"]');
+    const mark = logo?.querySelector("svg");
+    if (!logo || !mark) throw new Error("帯にロゴがありません");
+    const markBox = mark.getBoundingClientRect();
+    const nameElement = mark.nextElementSibling as HTMLElement | null;
+    const visible = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.height > 0;
+    };
+    let name: BarMetrics["name"] = null;
+    if (nameElement && visible(nameElement)) {
+      const style = getComputedStyle(nameElement);
+      const p5 = nameElement.firstElementChild;
+      name = {
+        fontFamily: style.fontFamily,
+        fontSize: style.fontSize,
+        fontWeight: style.fontWeight,
+        letterSpacing: style.letterSpacing,
+        accentedP5:
+          p5 !== null &&
+          p5.textContent?.trim() === "p5" &&
+          getComputedStyle(p5).color !== style.color,
+      };
+    }
+    const controls = [
+      ...header.querySelectorAll<HTMLElement>("a, button"),
+    ].filter(visible);
+    const end = Math.max(
+      ...controls.map((element) => element.getBoundingClientRect().right)
+    );
+    return {
+      barHeight: header.getBoundingClientRect().height,
+      markLeft: markBox.left,
+      markSize: markBox.width,
+      name,
+      endGap: document.documentElement.clientWidth - end,
+    };
+  });
+}
+
+for (const viewport of VIEWPORTS) {
+  test.describe(`${viewport.width}px`, () => {
+    test.use({
+      viewport: { width: viewport.width, height: viewport.height },
+    });
+
+    test("どのページでも帯の高さ・ロゴの位置と形・右端の余白がそろう", async ({
+      page,
+    }) => {
+      const metrics: Record<string, BarMetrics> = {};
+      for (const target of PAGES) {
+        await target.open(page);
+        // ログイン欄は JS が後から描く。描き終えてから右端を測る。
+        if (target.name === "トップ" || target.name === "一覧") {
+          await expect(
+            page.locator("#site-account[data-ready='true']")
+          ).toBeAttached();
+        }
+        metrics[target.name] = await measureBar(page);
+      }
+
+      const [first, ...rest] = Object.entries(metrics);
+      if (first === undefined) throw new Error("測ったページがありません");
+      const [firstName, base] = first;
+      for (const [name, measured] of rest) {
+        const label = `${name} と ${firstName}`;
+        expect(measured.barHeight, label).toBe(base.barHeight);
+        expect(measured.markLeft, label).toBeCloseTo(base.markLeft, 0);
+        expect(measured.markSize, label).toBe(base.markSize);
+        expect(measured.name, label).toEqual(base.name);
+        // 狭い幅は、作品ページとエディタは 40px 角のボタンを端に付け、サイトのヘッダーは最後が
+        // ログインの文字のボタンなので余白を残す (ADR 0110 決定 5)。右端は広い幅でだけそろえる。
+        if (viewport.wide) {
+          expect(measured.endGap, label).toBeCloseTo(base.endGap, 0);
+        }
+      }
+
+      if (viewport.wide) {
+        // 広い幅では印と「p5stage」を並べ、「p5」だけ主色にする (ADR 0080 の 5)。
+        expect(base.name?.accentedP5).toBe(true);
+      } else {
+        // 狭い幅では印だけ。
+        expect(base.name).toBeNull();
+      }
+    });
+  });
+}
