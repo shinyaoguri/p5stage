@@ -358,13 +358,24 @@ export async function openInfoPanel(page: Page): Promise<Locator> {
   return panel;
 }
 
-/** 作品ページの「履歴」「関連作品」のドロワーを、「情報」から開く。 */
+/**
+ * 作品ページの「履歴」「関連作品」のドロワーを、「情報」から開く。
+ *
+ * **項目はマウスで押さず、フォーカスして Enter で押す (#758)。** 「情報」のパネルは実行
+ * iframe (別オリジン = 別プロセス) の上に開く。開いた直後にマウスで押すと、ブラウザが
+ * 入力の行き先を決める当たり判定がまだパネルを描く前のフレームのままで、押下が下の
+ * iframe へ届くことがある (負荷の高い並列実行でまれに起きる)。そのとき本体の文書には
+ * イベントが来ないので Playwright は押せたものとみなし、iframe にフォーカスが移ったことで
+ * パネルが閉じ (`window` の `blur` — scripts/sketch/info-popover.ts)、ドロワーは開かない。
+ * キーはフォーカスのある文書へ届くので、この競合が無い。ボタンの起動として `click` が
+ * 出るので、ページ側はマウスで押したときと同じ処理を通る。
+ */
 export async function openSideDrawer(
   page: Page,
   kind: "history" | "related"
 ): Promise<Locator> {
   const panel = await openInfoPanel(page);
-  await panel.locator(`#sketch-${kind}-open`).click();
+  await panel.locator(`#sketch-${kind}-open`).press("Enter");
   const drawer = page.locator(`#sketch-${kind}`);
   await expect(drawer).toBeVisible();
   await expect(panel).toBeHidden();
