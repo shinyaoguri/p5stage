@@ -39,7 +39,10 @@ import {
   receivingState,
   memberNamesVisible,
   isCodeHidden,
+  joinStopped,
+  studioDescriptionsShown,
 } from "../../../lib/studios/access";
+import { studioRestrictedNote } from "../../../lib/moderation/report";
 import { loadStudioLive } from "../../../lib/studios/live";
 import { splitRoster } from "../../../lib/studios/roster";
 import { GIST_CLONE_JOIN_NOTICE } from "../../../lib/studios/gist-clone";
@@ -96,6 +99,19 @@ const archived = studio.archivedAt !== null;
 const unlisted = studio.visibility === "unlisted";
 /** 誰でも参加できるスタジオの「参加する」を出すか。未ログインならログインを挟む。 */
 const joinable = canJoinOpen(role, studio);
+/**
+ * 運営が制限したスタジオ (#529)。所属者と主催に帯を出し (理由・件数・通報者は出さない —
+ * ADR 0085 の決定 5)、説明文は誰にも描かない (`loadStudioPage` が主催以外には空で返す。
+ * 主催にはコレクションの編集ダイアログの原文として返る)。新しい参加も止める。
+ */
+const restricted = studio.moderationHold === "hidden";
+const descriptionsShown = studioDescriptionsShown(studio.moderationHold);
+/**
+ * 通報の導線 (#529)。ログインしていて主催でない人に、ページの終わりに出す。主催 (共同主催を
+ * 含む) は自分のスタジオを通報できない。帯や見出しには置かない (作品と同じく、いちばん前に
+ * 出る操作に見せない — ADR 0085 の決定 1)。
+ */
+const reportable = session !== null && role !== "host";
 
 /**
  * 作品を出すダイアログに並べる自分の作品。保存済み (版がある) だけ — 保存前は出せない
@@ -253,6 +269,11 @@ const memberGroups = [
     <p class="breadcrumb">
       <a href={STUDIOS_PATH}>スタジオ</a>
     </p>
+    {restricted && role !== null && (
+      <p class="studio-restricted" id="studio-restricted" role="status">
+        {studioRestrictedNote()}
+      </p>
+    )}
     <header class="studio-header">
       <div class="studio-heading">
         <h1 id="studio-title">{studio.title}</h1>
@@ -314,7 +335,17 @@ const memberGroups = [
           )
         )}
       </ul>
-      {studio.description !== "" && (
+      {/*
+        外に開いたスタジオは、知らない人が開いた集まりかもしれない (#529)。公式の催しに
+        見せる悪用 (主催名・説明文・画像) に備えて、運営の主催ではないことを示す。
+      */}
+      {studio.visibility !== "members" && (
+        <p class="note studio-not-official" id="studio-not-official">
+          このスタジオは利用者が開いたもので、p5stage
+          が主催するものではありません。
+        </p>
+      )}
+      {descriptionsShown && studio.description !== "" && (
         <div
           class="studio-description markdown"
           id="studio-description"
@@ -378,9 +409,11 @@ const memberGroups = [
           )
         ) : (
           <p class="note" id="studio-join-closed">
-            {archived
-              ? "このスタジオは受付を閉じているため、新しく参加できません。"
-              : "このスタジオへの参加には、主催が配る招待 URL が要ります。"}
+            {joinStopped(studio.moderationHold)
+              ? "このスタジオは現在、新しい参加を受け付けていません。"
+              : archived
+                ? "このスタジオは受付を閉じているため、新しく参加できません。"
+                : "このスタジオへの参加には、主催が配る招待 URL が要ります。"}
           </p>
         )}
         {!page.removed && joinable && studio.gistClone && (
@@ -611,7 +644,7 @@ const memberGroups = [
                       )}
                     </p>
                   )}
-                  {collection.description !== "" && (
+                  {descriptionsShown && collection.description !== "" && (
                     <div
                       class="collection-description markdown"
                       set:html={renderDescription(collection.description, {
@@ -908,6 +941,19 @@ const memberGroups = [
         )}
       </aside>
     </div>
+
+    {reportable && (
+      <footer class="studio-report" id="studio-report">
+        <button
+          class="button button-dense"
+          type="button"
+          id="studio-report-button"
+          disabled
+        >
+          このスタジオを通報
+        </button>
+      </footer>
+    )}
   </main>
 </SiteLayout>
 
@@ -928,6 +974,11 @@ const memberGroups = [
     startMemberNameForm,
     startWithdrawButtons,
   } from "../../../scripts/studios/studio-forms";
+  import {
+    ReportDialog,
+    STUDIO_REPORT_WORDING,
+    studioReportSender,
+  } from "../../../scripts/sketch/report-dialog";
   import { startTemplateButtons } from "../../../scripts/studios/template-start";
   import { startCardMotion } from "../../../scripts/ui/card-motion";
   import { frameDialog } from "../../../scripts/ui/dialog-frame";
@@ -938,6 +989,22 @@ const memberGroups = [
 
   const invite = document.querySelector<HTMLElement>("[data-invite]");
   if (invite && studioId !== "") startInvitePanel(invite, studioId);
+
+  // スタジオの通報 (#529)。ダイアログは押されたときに作る (通報する人はごく一部)。
+  const report = document.querySelector<HTMLButtonElement>(
+    "#studio-report-button"
+  );
+  if (report && studioId !== "") {
+    let dialog: ReportDialog | null = null;
+    report.addEventListener("click", () => {
+      dialog ??= new ReportDialog(
+        studioReportSender(studioId),
+        STUDIO_REPORT_WORDING
+      );
+      dialog.open();
+    });
+    report.disabled = false;
+  }
 
   // 誰でも参加できるスタジオ (ADR 0043 の決定 7)。招待の鍵は添えない。
   const join = document.querySelector<HTMLButtonElement>("#join-button");
@@ -1122,6 +1189,34 @@ const memberGroups = [
     margin: calc(var(--unit) * 1.5) 0 0;
     padding: 0;
     list-style: none;
+  }
+
+  /*
+   * 運営により制限中の帯 (#529)。所属者と主催にだけ出す。色は凍結の帯 (frozen-banner.css)
+   * と同じ「気をつけること」の語彙。
+   */
+  .studio-restricted {
+    max-width: 48rem;
+    margin: 0 0 1rem;
+    padding: 0.5rem 0.75rem;
+    border: var(--stroke) solid var(--warn);
+    color: var(--warn);
+    font-size: 0.875rem;
+    line-height: 1.6;
+  }
+
+  /* 運営の主催ではないことの表示 (#529)。見出しの下に小さく。 */
+  .note.studio-not-official {
+    margin: 0.75rem 0 0;
+  }
+
+  /* 通報の導線 (#529)。ページの終わりに控えめに置く。 */
+  .studio-report {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 3rem;
+    padding-top: 1rem;
+    border-top: var(--stroke-rule) solid var(--rule);
   }
 
   /* Markdown で書いた説明 (#274 / ADR 0056)。中の型は styles/markdown.css。 */

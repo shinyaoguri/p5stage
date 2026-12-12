@@ -16,6 +16,8 @@ import {
   canManageStudio,
   canViewStudio,
   canJoinOpen,
+  joinStopped,
+  studioDescriptionsShown,
   canRemoveMember,
   canRestoreMember,
   canWithdraw,
@@ -105,6 +107,7 @@ describe("canJoinOpen", () => {
     visibility: "unlisted",
     joinPolicy: "open",
     archivedAt: null,
+    moderationHold: null,
   } as const;
 
   it("unlisted かつ open で受付中なら、非所属者は参加できる", () => {
@@ -130,6 +133,32 @@ describe("canJoinOpen", () => {
 
   it("受付を閉じたスタジオには新しく参加できない", () => {
     expect(canJoinOpen(null, { ...openStudio, archivedAt: 100 })).toBe(false);
+  });
+
+  it("運営が制限したスタジオには新しく参加できない (#529)", () => {
+    expect(canJoinOpen(null, { ...openStudio, moderationHold: "hidden" })).toBe(
+      false
+    );
+  });
+
+  it("通報がたまって仮に外している間は参加を止めない (#529)", () => {
+    expect(
+      canJoinOpen(null, { ...openStudio, moderationHold: "pending" })
+    ).toBe(true);
+  });
+});
+
+describe("joinStopped / studioDescriptionsShown (#529)", () => {
+  it("運営が制限した (hidden) ときだけ参加を止め、説明文を伏せる", () => {
+    expect(joinStopped("hidden")).toBe(true);
+    expect(studioDescriptionsShown("hidden")).toBe(false);
+  });
+
+  it("仮に外している (pending) 間と処分の無いときは止めも伏せもしない", () => {
+    for (const hold of ["pending", null] as const) {
+      expect(joinStopped(hold)).toBe(false);
+      expect(studioDescriptionsShown(hold)).toBe(true);
+    }
   });
 });
 

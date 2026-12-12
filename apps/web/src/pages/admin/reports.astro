@@ -1,28 +1,34 @@
 ---
 /**
- * 通報の確認 (#451 / ADR 0085 の決定 4)。
+ * 通報の確認 (#451 / #529 / ADR 0085 の決定 4 と追記)。
  *
- * 未処理の通報のある作品を通報の多い順に並べ、運営が「一覧から外す」「問題なしとして
- * 戻す」を決める。どちらもその作品の未処理の通報を片付ける。外した作品は下に並べ、
- * 後から戻せるようにする。
+ * 未処理の通報のある作品とスタジオを、種類の列を付けて混ぜ、通報の多い順に並べる。運営が
+ * 処分する (作品は「一覧から外す」、スタジオは「制限する」— 一覧から外し、説明文を伏せ、
+ * 新しい参加を止める) か「問題なしとして戻す」かを決める。どちらもその対象の未処理の
+ * 通報を片付ける。処分しているものは下に並べ、後から戻せるようにする。
  *
- * 操作はフォームの POST (`/api/admin/reports/:sketchId`) で、クライアントの JS は使わない
- * (ADR 0034)。認可は `/admin` と同じで、管理者でなければ本文の無い 404。
+ * 操作はフォームの POST (作品は `/api/admin/reports/:sketchId`、スタジオは
+ * `/api/admin/reports/studios/:studioId`) で、クライアントの JS は使わない (ADR 0034)。
+ * 認可は `/admin` と同じで、管理者でなければ本文の無い 404。
  */
 import { env } from "cloudflare:workers";
 
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import { currentAdmin } from "../../lib/admin/access";
 import {
+  moderationActionLabels,
   moderationHoldLabel,
   REPORT_REASONS,
   reportReasonLabel,
+  reportTargetLabel,
+  type ReportTarget,
 } from "../../lib/moderation/report";
 import {
-  listHiddenSketches,
-  listReportedSketches,
+  listHiddenTargets,
+  listReportedTargets,
 } from "../../lib/moderation/store";
 import { sketchPath } from "../../lib/sketches/content";
+import { studioPath } from "../../lib/studios/paths";
 import { formatDateTime, SERVER_TIME_ZONE } from "../../lib/time/date-time";
 
 export const prerender = false;
@@ -38,8 +44,8 @@ if (admin === null) {
 }
 
 const [reported, hidden] = await Promise.all([
-  listReportedSketches(env.DB),
-  listHiddenSketches(env.DB),
+  listReportedTargets(env.DB),
+  listHiddenTargets(env.DB),
 ]);
 
 /** 理由ごとの数 (並びは REPORT_REASONS の順、0 件の理由は出さない)。 */
@@ -50,8 +56,19 @@ function reasonCounts(reports: readonly { readonly reason: string }[]) {
   })).filter((entry) => entry.count > 0);
 }
 
-const actionPath = (sketchId: string) =>
-  `/api/admin/reports/${encodeURIComponent(sketchId)}`;
+const actionPath = (target: ReportTarget, id: string) =>
+  target === "sketch"
+    ? `/api/admin/reports/${encodeURIComponent(id)}`
+    : `/api/admin/reports/studios/${encodeURIComponent(id)}`;
+
+const targetPath = (target: ReportTarget, ownerLogin: string, id: string) =>
+  target === "sketch" ? sketchPath(ownerLogin, id) : studioPath(id);
+
+/** 公開範囲の表示名。作品は公開 / 限定公開、スタジオは見える範囲。 */
+function visibilityLabel(target: ReportTarget, visibility: string): string {
+  if (target === "sketch") return visibility === "public" ? "公開" : "限定公開";
+  return visibility === "members" ? "所属者だけ" : "URL を知る人";
+}
 ---
 
 <SiteLayout title="通報 | 管理 | p5stage" noindex={true} footer={false}>
@@ -64,98 +81,146 @@ const actionPath = (sketchId: string) =>
     </header>
 
     <section aria-labelledby="open-heading">
-      <h2 id="open-heading">未処理の通報 ({reported.length} 件の作品)</h2>
+      <h2 id="open-heading">未処理の通報 ({reported.length} 件)</h2>
       {reported.length === 0 ? (
         <p class="note">未処理の通報はありません</p>
       ) : (
         <ul class="report-list">
-          {reported.map((entry) => (
-            <li class="report-item" data-sketch-id={entry.sketchId}>
-              <div class="report-head">
-                {entry.deleted ? (
-                  <span class="title">{entry.title} (削除済み)</span>
-                ) : (
-                  <a
-                    class="title"
-                    href={sketchPath(entry.ownerLogin, entry.sketchId)}
-                  >
-                    {entry.title}
-                  </a>
-                )}
-                <span class="note">
-                  @{entry.ownerLogin} ・{" "}
-                  {entry.visibility === "public" ? "公開" : "限定公開"} ・{" "}
-                  <span class="hold">{moderationHoldLabel(entry.hold)}</span>
-                </span>
-              </div>
-              <p class="counts">
-                {entry.reports.length} 件:{" "}
-                {reasonCounts(entry.reports)
-                  .map((reason) => `${reason.label} ${reason.count}`)
-                  .join(" / ")}
-              </p>
-              <ul class="report-notes">
-                {entry.reports.map((report) => (
-                  <li>
-                    <span class="note">
-                      {formatDateTime(report.createdAt, SERVER_TIME_ZONE)} @
-                      {report.reporterLogin} ・
-                      {reportReasonLabel(report.reason)}
+          {reported.map((entry) => {
+            const labels = moderationActionLabels(entry.targetType);
+            return (
+              <li
+                class="report-item"
+                data-target-type={entry.targetType}
+                data-sketch-id={
+                  entry.targetType === "sketch" ? entry.targetId : undefined
+                }
+                data-studio-id={
+                  entry.targetType === "studio" ? entry.targetId : undefined
+                }
+              >
+                <div class="report-head">
+                  <span class="chip chip-scope target-type">
+                    {reportTargetLabel(entry.targetType)}
+                  </span>
+                  {entry.deleted ? (
+                    <span class="title">{entry.title} (削除済み)</span>
+                  ) : (
+                    <a
+                      class="title"
+                      href={targetPath(
+                        entry.targetType,
+                        entry.ownerLogin,
+                        entry.targetId
+                      )}
+                    >
+                      {entry.title}
+                    </a>
+                  )}
+                  <span class="note">
+                    @{entry.ownerLogin} ・{" "}
+                    {visibilityLabel(entry.targetType, entry.visibility)} ・{" "}
+                    <span class="hold">
+                      {moderationHoldLabel(entry.hold, entry.targetType)}
                     </span>
-                    {report.note !== null && (
-                      <p class="report-note">{report.note}</p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              <div class="report-actions">
-                <form method="post" action={actionPath(entry.sketchId)}>
-                  <button
-                    class="button button-danger button-dense"
-                    type="submit"
-                    name="action"
-                    value="hide"
+                  </span>
+                </div>
+                <p class="counts">
+                  {entry.reports.length} 件:{" "}
+                  {reasonCounts(entry.reports)
+                    .map((reason) => `${reason.label} ${reason.count}`)
+                    .join(" / ")}
+                </p>
+                <ul class="report-notes">
+                  {entry.reports.map((report) => (
+                    <li>
+                      <span class="note">
+                        {formatDateTime(report.createdAt, SERVER_TIME_ZONE)} @
+                        {report.reporterLogin} ・
+                        {reportReasonLabel(report.reason)}
+                      </span>
+                      {report.note !== null && (
+                        <p class="report-note">{report.note}</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <div class="report-actions">
+                  <form
+                    method="post"
+                    action={actionPath(entry.targetType, entry.targetId)}
                   >
-                    一覧から外す
-                  </button>
-                </form>
-                <form method="post" action={actionPath(entry.sketchId)}>
-                  <button
-                    class="button button-dense"
-                    type="submit"
-                    name="action"
-                    value="restore"
+                    <button
+                      class="button button-danger button-dense"
+                      type="submit"
+                      name="action"
+                      value="hide"
+                    >
+                      {labels.hide}
+                    </button>
+                  </form>
+                  <form
+                    method="post"
+                    action={actionPath(entry.targetType, entry.targetId)}
                   >
-                    問題なしとして戻す
-                  </button>
-                </form>
-              </div>
-            </li>
-          ))}
+                    <button
+                      class="button button-dense"
+                      type="submit"
+                      name="action"
+                      value="restore"
+                    >
+                      {labels.dismiss}
+                    </button>
+                  </form>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
 
     <section aria-labelledby="hidden-heading">
-      <h2 id="hidden-heading">一覧から外している作品</h2>
+      <h2 id="hidden-heading">処分している作品とスタジオ</h2>
       {hidden.length === 0 ? (
-        <p class="note">外している作品はありません</p>
+        <p class="note">処分しているものはありません</p>
       ) : (
         <ul class="report-list">
           {hidden.map((entry) => (
-            <li class="report-item hidden-item" data-sketch-id={entry.sketchId}>
-              <a href={sketchPath(entry.ownerLogin, entry.sketchId)}>
+            <li
+              class="report-item hidden-item"
+              data-target-type={entry.targetType}
+              data-sketch-id={
+                entry.targetType === "sketch" ? entry.targetId : undefined
+              }
+              data-studio-id={
+                entry.targetType === "studio" ? entry.targetId : undefined
+              }
+            >
+              <span class="chip chip-scope target-type">
+                {reportTargetLabel(entry.targetType)}
+              </span>
+              <a
+                href={targetPath(
+                  entry.targetType,
+                  entry.ownerLogin,
+                  entry.targetId
+                )}
+              >
                 {entry.title}
               </a>
               <span class="note">@{entry.ownerLogin}</span>
-              <form method="post" action={actionPath(entry.sketchId)}>
+              <form
+                method="post"
+                action={actionPath(entry.targetType, entry.targetId)}
+              >
                 <button
                   class="button button-dense"
                   type="submit"
                   name="action"
                   value="restore"
                 >
-                  一覧に戻す
+                  {moderationActionLabels(entry.targetType).restore}
                 </button>
               </form>
             </li>
@@ -213,7 +278,7 @@ const actionPath = (sketchId: string) =>
   }
 
   .hidden-item {
-    grid-template-columns: 1fr auto auto;
+    grid-template-columns: auto 1fr auto auto;
     align-items: center;
   }
 
