@@ -179,6 +179,11 @@
   margin-inline: var(--toolbar-gap);
 }
 
+/* 中身が届くまで出さない (作品の顔がまだ無いページ — #718)。 */
+.sketch-view-mode[hidden] {
+  display: none;
+}
+
 .sketch-bar-logo:focus-visible {
   outline: var(--focus-width) solid var(--accent);
   outline-offset: calc(var(--focus-width) * -1);

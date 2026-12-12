@@ -142,6 +142,49 @@ test.describe("時間差の公開 (編集の回の区切り)", () => {
     await anonymous.dispose();
   });
 
+  // 最初の編集の回の途中は作品の顔がまだ無い (HTML は「まだ保存されていません」)。作者には
+  // 開いた後の追い付きで最新を出す (#718)。エディタは開いたままにして、区切りを付けない。
+  for (const visibility of ["public", "unlisted"] as const) {
+    test(`区切りの前に作品ページを開いても、作者には自分の保存が出る (${visibility})`, async ({
+      page,
+      context,
+      browser,
+    }) => {
+      await openEditor(page);
+      await login(page);
+      await typeIntoEditor(page, SKETCH_V1);
+      const id = await saveNewSketch(
+        page,
+        `e2e-顔の前 ${visibility}`,
+        visibility
+      );
+      const saved = await latestOf(page, id);
+      expect(saved).not.toBeNull();
+
+      const own = await context.newPage();
+      await own.goto(`/s/${id}`);
+      const sketchPage = own.locator(".sketch-page");
+      await expect(sketchPage).toHaveAttribute("data-revision", saved ?? "");
+      await expect(
+        own.locator('.sketch-file[data-file="sketch.js"]')
+      ).toContainText("background(30)");
+      await expect(own.locator("#stage iframe")).toHaveCount(1);
+      await expect(own.locator(".sketch-notice")).toHaveCount(0);
+
+      // 作者以外には、区切りが付くまで中身を出さない (今までどおり)。
+      const stranger = await browser.newContext();
+      const other = await stranger.newPage();
+      await other.goto(`/s/${id}`);
+      await expect(other.locator(".sketch-notice")).toContainText(
+        "まだ保存されていません"
+      );
+      await expect(other.locator(".sketch-file")).toHaveCount(0);
+      await expect(other.locator("#stage iframe")).toHaveCount(0);
+      await stranger.close();
+      await own.close();
+    });
+  }
+
   test("エディタを開いたままでも、保存が止まってしばらく経てば出る", async ({
     page,
     context,

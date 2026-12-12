@@ -106,6 +106,11 @@ export interface SketchViewOptions {
    * 閲覧の知らせ (`view-beacon.ts`) が「動いた」の起点に使う。
    */
   onRendered?(): void;
+  /**
+   * 作品の顔がまだ無いページ (#718) に、初めて中身が届いた。表示モードを当てるのはここから
+   * (届くまでは既定の「作品」のまま、空のコード欄を重ねも並べもしない)。
+   */
+  onReveal?(): void;
 }
 
 export class SketchView {
@@ -181,11 +186,33 @@ export class SketchView {
     this.#cards.dispose();
   }
 
-  /** 実行環境につないでスケッチを動かす。 */
+  /**
+   * 実行面を出せるページか (実行面の器と実行環境のオリジンがある)。
+   *
+   * 作品の顔がまだ無いページ (`data-awaiting` — #718) も器はあるので true。
+   */
+  #canRun(): boolean {
+    return (
+      this.#root.querySelector("#stage") !== null &&
+      Boolean(this.#root.dataset.previewOrigin)
+    );
+  }
+
+  /** 開いた時点の中身があれば、実行環境につないで動かす。 */
   #run(): void {
+    if (this.#blocks.length === 0) return;
+    this.#execute(collectFiles(this.#blocks));
+  }
+
+  /**
+   * 実行環境 (iframe) を用意する。**最初に動かすときに作る** — 顔がまだ無いページでは、
+   * 中身が届かない閲覧者に空の iframe を置かない (#718)。
+   */
+  #ensureHost(): PreviewHost | null {
+    if (this.#host !== null) return this.#host;
     const stage = this.#root.querySelector<HTMLElement>("#stage");
     const previewOrigin = this.#root.dataset.previewOrigin;
-    if (stage === null || !previewOrigin || this.#blocks.length === 0) return;
+    if (stage === null || !previewOrigin) return null;
 
     // **ホストは持ち続ける。** 追従のたびに iframe を作り直すと、そのつど
     // ランナーとのハンドシェイクからやり直しになる (`run` は世代を進めて差し替えるだけ)。
@@ -198,7 +225,7 @@ export class SketchView {
       onActivity: () => this.#cards.sketchActivity(),
       onPermissionBlocked: (features) => this.#offerPermission(stage, features),
     });
-    this.#execute(collectFiles(this.#blocks));
+    return this.#host;
   }
 
   /**
@@ -242,14 +269,17 @@ export class SketchView {
   /** 実行に回す。アセットの解決はエディタと同じ道を通る (ADR 0014)。 */
   #execute(files: SketchFiles): void {
     // 作品ページに演出は要らない。開いた時点の姿が出ればよい。
-    this.#host?.run(files, assetUrlsForFiles(files, this.#assetsOrigin));
+    this.#ensureHost()?.run(
+      files,
+      assetUrlsForFiles(files, this.#assetsOrigin)
+    );
   }
 
   /**
    * 作者の保存に追従する (Phase 4-2)。
    *
-   * 購読するのは**中身が出ている**とき (`data-live` はサーバがその条件で出す)。
-   * 中身が出ていない作品には差し替える先の DOM が無い。
+   * 購読するのは**中身が出ている**ときと、作品の顔がまだ無いとき (`data-live` はサーバが
+   * その条件で出す — #718)。顔が無いページでも、作者には繋いだ直後の追い付きで最新が届く。
    *
    * 過去の版を開いている閲覧者も繋ぐ (#399 / ADR 0062)。シークバーで最新へ戻れるので、
    * 最新が進んだことは知っておく必要がある。**画面は勝手に動かさない** — 動かすのは
@@ -258,7 +288,7 @@ export class SketchView {
   #subscribe(): void {
     const sketchId = this.#root.dataset.sketchId;
     if (this.#root.dataset.live !== "1" || !sketchId) return;
-    if (this.#codeHost === null || this.#host === null) return;
+    if (this.#codeHost === null || !this.#canRun()) return;
 
     const reactions = this.#mountReactions();
     this.#live = new LiveClient({
@@ -347,6 +377,7 @@ export class SketchView {
 
   /** 取れた版を画面に出す。同じ版を組み直したり、走らせ直したりはしない。 */
   #present(revision: string, files: SketchFiles, run: boolean): void {
+    this.#reveal();
     if (revision !== this.#viewing) {
       this.#render(files);
       this.#viewing = revision;
@@ -357,6 +388,19 @@ export class SketchView {
       this.#running = revision;
     }
     this.#syncChrome();
+  }
+
+  /**
+   * 作品の顔がまだ無いページ (#718) に、初めて中身が届いた。「まだ保存されていません」の
+   * 札を下ろし、隠していた表示モードの切り替えを出す。
+   */
+  #reveal(): void {
+    if (this.#root.dataset.awaiting === undefined) return;
+    delete this.#root.dataset.awaiting;
+    this.#root.querySelector(".sketch-notice")?.remove();
+    const viewMode = this.#root.querySelector<HTMLElement>("#sketch-view-mode");
+    if (viewMode !== null) viewMode.hidden = false;
+    this.#options.onReveal?.();
   }
 
   /**
