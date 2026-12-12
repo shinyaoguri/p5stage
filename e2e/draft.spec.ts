@@ -75,22 +75,28 @@ test.describe("下書き", () => {
     await expect(page.locator("#editor")).toContainText("e2e-left-home");
   });
 
-  test("保存済みの作品は「‹ 作品ページへ」で確認なしに移り、エディタで開くで戻ると続きから始まる (ADR 0099 決定 2)", async ({
+  test("保存済みの作品は「‹ 作品ページへ」で確認なしに移り、エディタで開くで戻ると続きから始まる (ADR 0099 決定 2 / ADR 0117)", async ({
     page,
   }) => {
     await openEditor(page);
     await login(page);
-    // 保存前の新しい作品には作品ページが無い。出口はホーム (確認付き) のまま。
+    // 保存前の新しい作品には作品ページが無い。出口は出さず、左端はロゴ (トップへ・確認付き) だけ。
     const exit = page.locator("#sketch-page-exit");
+    const home = page.locator("#home-link");
     await expect(exit).toBeHidden();
-    await expect(page.locator("#home-link")).toBeVisible();
+    await expect(home).toBeVisible();
 
     const id = await saveNewSketch(page, "E2E 作品ページへ", "unlisted");
     await expect(exit).toBeVisible();
     await expect(exit).toHaveText(/作品ページへ/);
     await expect(exit).toHaveAttribute("href", `/s/${id}`);
-    // ホームとは出し分ける (出口は 1 つ)。
-    await expect(page.locator("#home-link")).toBeHidden();
+    // ロゴは保存済みでも左端に残り、出口はその右に並ぶ (ADR 0117)。
+    await expect(home).toBeVisible();
+    const homeBox = await home.boundingBox();
+    const exitBox = await exit.boundingBox();
+    expect(homeBox).not.toBeNull();
+    expect(exitBox).not.toBeNull();
+    expect(exitBox!.x).toBeGreaterThanOrEqual(homeBox!.x + homeBox!.width);
 
     // 打った直後に離れる。確認は挟まず、同じタブで移る。
     await typeIntoEditor(page, sketchCode("E2E_LEFT_TO_PAGE"));

@@ -1,7 +1,7 @@
 /**
  * 作品ページとエディタの行き来 (ADR 0099 決定 7)。
  *
- * 両画面の帯の槽 (出口・名札・表示モード・情報・全画面・右端のメニュー) と実行面・
+ * 両画面の帯の槽 (ロゴ・名札・表示モード・情報・全画面・右端のメニュー) と実行面・
  * コードに同じ `view-transition-name` を付け、移るときに作品と帯が留まって見えるように
  * する。名前は 1 ページに 1 つ (ADR 0095)。動きそのものは e2e ジョブの録画 (アニメーション
  * WebP) で確かめる。
@@ -14,7 +14,7 @@ import { login, openEditor, saveNewSketch } from "./helpers";
 /** 両画面に必ずある組の名前。 */
 const SHARED = [
   "sketch-bar",
-  "sketch-bar-exit",
+  "sketch-bar-logo",
   "sketch-bar-name",
   "sketch-bar-view",
   "sketch-bar-info",
@@ -24,6 +24,12 @@ const SHARED = [
   "sketch-stage",
   "sketch-code",
 ] as const;
+
+/**
+ * エディタにだけある組の名前。作品ページへの出口 (保存済みのみ) はロゴの右に並び、作品ページ側に
+ * 相手が無い (ADR 0117)。
+ */
+const EDITOR_ONLY = ["sketch-bar-exit"] as const;
 
 /** 帯の槽の組の名前 (実行面・コードを除く)。 */
 const BAR_SLOTS = SHARED.filter((name) => name.startsWith("sketch-bar"));
@@ -202,7 +208,9 @@ test.describe("作品ページとエディタの行き来", () => {
     await expect(page.locator(".editor-bar #view-menu-toggle")).toBeAttached();
 
     const editorNames = await transitionNames(page);
-    for (const name of SHARED) expect(editorNames[name]).toBe(1);
+    for (const name of [...SHARED, ...EDITOR_ONLY]) {
+      expect(editorNames[name]).toBe(1);
+    }
     for (const [name, count] of Object.entries(editorNames)) {
       expect(count, `${name} が 1 ページに複数ある`).toBe(1);
     }
@@ -220,6 +228,7 @@ test.describe("作品ページとエディタの行き来", () => {
     for (const name of SHARED.filter((name) => name !== "sketch-code")) {
       expect(pageNames[name]).toBe(1);
     }
+    for (const name of EDITOR_ONLY) expect(pageNames[name]).toBeUndefined();
     for (const [name, count] of Object.entries(pageNames)) {
       expect(count, `${name} が 1 ページに複数ある`).toBe(1);
     }

@@ -17,7 +17,7 @@ import {
 import { env } from "cloudflare:workers";
 
 import LocalTime from "../../components/LocalTime.astro";
-import LogoMark from "../../components/LogoMark.astro";
+import BarLogo from "../../components/BarLogo.astro";
 import BarMenu from "../../components/BarMenu.astro";
 import SketchDrawer from "../../components/SketchDrawer.astro";
 import SketchInfoPanel from "../../components/SketchInfoPanel.astro";
@@ -405,8 +405,8 @@ const notice = (() => {
     {/* 上端の墨の帯 (ADR 0079 → ADR 0110 決定 1・5)。幅によらず 1 段。見た目は
           styles/sketch-bar.css。
 
-          - 左: この画面のもの — ロゴ・題と作者と印 (名札)・いいね・動詞 (派生・エディタで開く)。
-            幅が足りないときに縮むのはこちら
+          - 左: この画面のもの — ロゴ (エディタと同じ部品 — components/BarLogo.astro)・題と作者と印
+            (名札)・いいね・動詞 (派生・エディタで開く)。幅が足りないときに縮むのはこちら
           - 右: 両画面に共通の操作 — 情報・共有・コード・分ける・全画面・メニュー。エディタの帯と
             同じ並び・同じ大きさで、右端から同じ位置に並ぶ
 
@@ -414,10 +414,7 @@ const notice = (() => {
           1 枚に重ねる)、コード・分ける・全画面を「表示」のメニュー 1 つにまとめる。 */}
     <header class="sketch-bar">
       <div class="sketch-bar-start">
-        <a class="sketch-bar-logo" href="/" aria-label="p5stage (トップへ)">
-          <LogoMark size={16} />
-          <span class="sketch-bar-logo-name">p5stage</span>
-        </a>
+        <BarLogo label="p5stage (トップへ)" />
 
         <div class="sketch-bar-work">
           <h1 class="sketch-title" title={sketch.title}>

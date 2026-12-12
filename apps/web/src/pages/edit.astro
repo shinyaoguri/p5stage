@@ -3,7 +3,7 @@ import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
 import BarMenu from "../components/BarMenu.astro";
-import LogoMark from "../components/LogoMark.astro";
+import BarLogo from "../components/BarLogo.astro";
 import SketchEditDrawer from "../components/SketchEditDrawer.astro";
 import SketchInfoPanel from "../components/SketchInfoPanel.astro";
 import BaseLayout from "../layouts/BaseLayout.astro";
@@ -12,14 +12,13 @@ import { presenceTiming } from "../lib/live/presence";
 // クロームのトークン。下の scoped style が引くので、スクリプトの読み込みを
 // 待たずに当たるようページ側で読む (パネル群の CSS は各スクリプトが持つ)。
 import "../styles/editor-chrome.css";
-// ホームへ戻るリンクの見た目 (.toolbar-btn)。リンクはスクリプトを待たずに
-// マークアップで出すので、見た目もページ側で読む (下の `#home-link`)。
+// 帯のボタンの見た目 (.toolbar-btn)。帯はスクリプトを待たずにマークアップで出すので、
+// 見た目もページ側で読む。
 import "../styles/toolbar-button.css";
 
 /*
  * ホームへ戻るリンク (#306)。名前は `title` (ホバー) と `aria-label` (支援技術) が
- * 持ち、アイコンは読み上げから外す (makeToolbarLink と同じ約束 — toolbar-button.ts)。
- * アイコンはこのアプリのロゴの印 (`LogoMark`)。
+ * 持ち、印と文字は読み上げから外す (components/BarLogo.astro — ADR 0117)。
  */
 const HOME_LABEL = "ホームへ戻る";
 
@@ -77,8 +76,8 @@ const presencePingMs = presenceTiming(
 
       {/* 上端の墨の帯 (ADR 0069 決定 4 → ADR 0110 決定 1・5)。幅によらず 1 段。
 
-            - 左: この画面のもの — 出口 (作品ページかホーム)・「ファイル」・作品の名前・実行・
-              保存・警告。幅が足りないときに縮むのはこちら
+            - 左: この画面のもの — ロゴ (トップへ)・出口 (保存済みなら作品ページへ)・作品の名前・
+              実行・保存・警告。幅が足りないときに縮むのはこちら
             - 右: 両画面に共通の操作 — 情報・共有・コード・分ける・全画面・メニュー。作品ページの
               帯と同じ並び・同じ大きさで、右端から同じ位置に並ぶ。幅が足りなくても縮めない
 
@@ -87,25 +86,16 @@ const presencePingMs = presenceTiming(
             その上に重なる。書いている間は地が透けて作品の上端まで見える (ADR 0097)。 */}
       <header class="editor-bar">
         <div class="editor-bar-start">
-          {/* ホームへ戻る (#306)。トップへは右端のメニューの「トップ」からも戻れ、AGPL 13 条の
-                ソースの入手経路もそのメニューの最初の群にある (ADR 0022 / ADR 0099 決定 5)。
+          {/* ホームへ戻る (#306)。作品ページの帯と同じロゴ (印 + 「p5stage」) を、保存済みかどうかに
+                かかわらず左端に置く (ADR 0117)。トップへは右端のメニューの「トップ」からも戻れ、
+                AGPL 13 条のソースの入手経路もそのメニューの最初の群にある (ADR 0022 / ADR 0099 決定 5)。
 
-                **スクリプトで組み立てず、素の `<a>` としてマークアップに書く** — エディタの
-                初期化が途中で抜けても、ログインしていなくても出ている必要がある。行き先は
-                誰にとっても `/` (閲覧者ごとに描き分けない)。同じタブで移る: 書きかけは
+                行き先は誰にとっても `/` (閲覧者ごとに描き分けない)。同じタブで移る: 書きかけは
                 pagehide で下書きへ書き出され、戻れば復元される。押すとまず確認を挟む
                 (下のスクリプト。左上の角は誤って押しやすい)。 */}
-          <a
-            id="home-link"
-            class="toolbar-btn"
-            href="/"
-            title={HOME_LABEL}
-            aria-label={HOME_LABEL}
-          >
-            <LogoMark size={20} />
-          </a>
+          <BarLogo id="home-link" label={HOME_LABEL} />
           {/* 作品ページへの出口 (ADR 0099 決定 2)。保存済みの作品 (器がある) を開いている間だけ、
-                ホームの代わりに出る。同じタブで移り、確認は挟まない。行き先は login を含まない
+                ロゴの右に出る (ADR 0117)。同じタブで移り、確認は挟まない。行き先は login を含まない
                 恒久リンク (`/s/<id>` — ADR 0011)。出し入れと行き先は下のスクリプト。 */}
           <a id="sketch-page-exit" class="editor-exit" hidden>
             <span class="editor-exit-mark" aria-hidden="true">
@@ -307,22 +297,20 @@ const presencePingMs = presenceTiming(
   const consoleHost = document.getElementById("console");
   const warningHost = document.getElementById("warning-controls");
   const shareHost = document.getElementById("share-controls");
-  const homeLink = document.getElementById("home-link");
   const exitElement = document.getElementById("sketch-page-exit");
   const pageExit =
     exitElement instanceof HTMLAnchorElement ? exitElement : null;
 
   /**
-   * 帯の出口 (槽 1 — ADR 0099 決定 2)。保存済みの作品なら作品ページへ、保存前の新しい作品は
-   * ホーム (トップへ・確認付き) のまま。作品ページが無い間は、そこへ行く道を出さない。
+   * 帯の出口 (ADR 0099 決定 2)。保存済みの作品なら、ロゴ (トップへ・確認付き) の右に作品ページへの
+   * 出口を出す (ADR 0117)。作品ページが無い間は、そこへ行く道を出さない。ロゴは常に出たまま。
    */
   let exitSketchId: string | null = null;
   const syncExit = (sketchId: string | null) => {
     exitSketchId = sketchId;
-    if (pageExit === null || homeLink === null) return;
+    if (pageExit === null) return;
     const toPage = sketchId !== null;
     pageExit.hidden = !toPage;
-    homeLink.hidden = toPage;
     if (toPage) pageExit.href = sketchPermalink(sketchId);
     else pageExit.removeAttribute("href");
   };
@@ -1930,30 +1918,11 @@ const presencePingMs = presenceTiming(
     align-items: center;
   }
 
-  /* ホームへ戻るリンク (#306)。帯の左端、エディタの左端と同じ縦線に置く (#41 の 1-1)。
-     見た目は操作列と同じ .toolbar-btn。ロゴは自前の色を持つので、平常時は色を抜いて
-     操作列のアイコンと同じ沈み具合にし、乗せた・キーボードで移ったときだけ色を戻す
-     (ADR 0077 決定 1)。帯の端で唯一の色が、書いている間ずっと目の端に残っていた。
-     大きさは操作列のアイコン (16px) ではなくサイトのヘッダーの印と同じ 20px
-     (ADR 0080 の 5)。ボタンの枠 (28px、狭い幅で 24px) に収まる。 */
-  #home-link :global(.logo-mark) {
-    display: block;
-    width: 20px;
-    height: 20px;
-    filter: grayscale(1);
-    opacity: 0.6;
-    transition:
-      filter 0.15s,
-      opacity 0.15s;
-  }
+  /* ホームへ戻るリンク (#306) の見た目は作品ページの帯と同じロゴの部品が持つ
+     (components/BarLogo.astro・styles/bar-logo.css — ADR 0117)。帯の左端、エディタの左端と
+     同じ縦線に置く (#41 の 1-1)。 */
 
-  #home-link:hover :global(.logo-mark),
-  #home-link:focus-visible :global(.logo-mark) {
-    filter: none;
-    opacity: 1;
-  }
-
-  /* 作品ページへの出口 (ADR 0099 決定 2)。帯の中で文字を持つのは名札と出口だけ。操作列の
+  /* 作品ページへの出口 (ADR 0099 決定 2)。帯の中で文字を持つのはロゴ・名札・出口だけ。操作列の
      アイコンと同じ平常時 `--muted`・乗せたら `--fg` (ADR 0069 決定 4)。 */
   .editor-exit {
     display: inline-flex;
@@ -2010,6 +1979,13 @@ const presencePingMs = presenceTiming(
     .editor-exit {
       width: 32px;
       padding-inline: 0;
+    }
+
+    /* 狭い幅では帯の左右の余白が無いので、ロゴ (印だけになる) も左の群のボタンと同じ 32px 幅に
+       置いて画面の端から離す。作品ページの帯は左に `--unit` の余白を持つので要らない。 */
+    #home-link {
+      justify-content: center;
+      width: 32px;
     }
 
     .editor-exit {

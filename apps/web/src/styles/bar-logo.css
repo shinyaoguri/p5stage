@@ -1,0 +1,40 @@
+/*
+ * 作品ページとエディタの帯の左端のロゴ (components/BarLogo.astro — ADR 0117)。
+ * サイトのヘッダーの `.site-logo` と同じ形 (印 + 「p5stage」)。
+ *
+ * 高さは帯のボタンと同じ `--toolbar-btn-size` にして、押せる範囲を帯の他のボタンと揃える。
+ * 書いている間の沈み (エディタ — ADR 0097 決定 2) は帯の左の群ごと掛かるので、ここでは持たない。
+ */
+
+.bar-logo {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  align-items: center;
+  height: var(--toolbar-btn-size);
+  color: var(--fg);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+}
+
+.bar-logo .logo-mark {
+  display: block;
+  flex: none;
+}
+
+.bar-logo:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+/*
+ * 狭い幅 (48rem 未満 — 両画面の帯と同じ境) では文字を隠して印だけにする。幅は印の 16px のまま
+ * (広げると 320px 幅の作品ページで右の群に重なる — e2e/one-row-bar.spec.ts)。
+ */
+@media (width < 48rem) {
+  .bar-logo-name {
+    display: none;
+  }
+}
