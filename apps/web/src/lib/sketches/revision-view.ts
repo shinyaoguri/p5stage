@@ -11,6 +11,17 @@ import type { Sketch } from "./sketch";
 export const REVISION_LIST_LIMIT = 20;
 
 /**
+ * p5stage が版のコピーを持つ範囲 (作品ごとに新しい方から N 版 — ADR 0109 決定 2)。
+ *
+ * 古い版の一覧 (#701) は、この窓までを台帳から、その先を作者の Gist から並べる。
+ * 窓の外のコピーを片付ける Cron (#700) も同じ値を使う。
+ */
+export const REVISION_RETENTION = 100;
+
+/** 古い版の一覧 (`/api/sketches/:id/revisions`) が 1 回に返す件数の上限。 */
+export const OLDER_REVISIONS_PAGE_LIMIT = 100;
+
+/**
  * リビジョン SHA の形。
  *
  * GitHub の Gist が返すのは 16 進 40 桁だが、ここは**存在の確認ではなく足切り**で、
@@ -30,7 +41,8 @@ export type RevisionView =
   /** 今の版を指す `?rev=` が付いていた。クエリの無い正規 URL へ寄せる。 */
   | { readonly kind: "canonical" }
   /**
-   * 過去の版。台帳と R2 だけで解決する (GitHub へは行かない)。
+   * 過去の版。台帳にあれば台帳と R2 だけで解決し、台帳に無い (N より古い) 版は
+   * Gist の一覧に載っているものだけを作者の Gist から取る (#701 / ADR 0109 決定 3)。
    *
    * `gistId` を持たせるのは、この道に来た時点で作品に Gist が付いていることが
    * 決まっているため (呼び出し側で null を外す作業が要らなくなる)。

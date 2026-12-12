@@ -370,6 +370,35 @@ function handleGists(
     return true;
   }
 
+  // 版の履歴 (#701 / ADR 0109 決定 3)。このサーバは版ごとの中身を持たないので、一覧は
+  // 最新の版 1 つだけを返し、版を指す読み出しは最新の版にだけ答える。無い Gist は 404。
+  const history = /^\/gists\/([^/]+)\/([^/]+)$/.exec(path);
+  if (history !== null && req.method === "GET") {
+    const gist = gists.get(decodeURIComponent(history[1] ?? ""));
+    const tail = decodeURIComponent(history[2] ?? "");
+    if (gist === undefined) {
+      json(res, 404, { message: "Not Found" });
+      return true;
+    }
+    if (tail === "commits") {
+      json(res, 200, [
+        {
+          version: gist.version,
+          committed_at: new Date().toISOString(),
+          change_status: {},
+          url: "",
+        },
+      ]);
+      return true;
+    }
+    if (tail === gist.version) {
+      json(res, 200, gistBody(gist));
+      return true;
+    }
+    json(res, 404, { message: "Not Found" });
+    return true;
+  }
+
   const match = /^\/gists\/([^/]+)$/.exec(path);
   if (match === null) return false;
 
