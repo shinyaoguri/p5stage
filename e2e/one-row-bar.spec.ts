@@ -115,23 +115,22 @@ function measureBar(page: Page, selector: string): Promise<BarLayout> {
         )
         .map(name);
       const overlaps: string[] = [];
-      for (let a = 0; a < parts.length; a += 1) {
-        for (let b = a + 1; b < parts.length; b += 1) {
+      parts.forEach((one, a) => {
+        for (const other of parts.slice(a + 1)) {
           // 入れ子 (いいねの器と、JS が差し込むいいねのボタン) は重なりに数えない。
-          if (parts[a].contains(parts[b]) || parts[b].contains(parts[a]))
-            continue;
-          const first = parts[a].getBoundingClientRect();
-          const second = parts[b].getBoundingClientRect();
+          if (one.contains(other) || other.contains(one)) continue;
+          const first = one.getBoundingClientRect();
+          const second = other.getBoundingClientRect();
           if (
             first.left < second.right - 0.5 &&
             second.left < first.right - 0.5 &&
             first.top < second.bottom - 0.5 &&
             second.top < first.bottom - 0.5
           ) {
-            overlaps.push(`${name(parts[a])} × ${name(parts[b])}`);
+            overlaps.push(`${name(one)} × ${name(other)}`);
           }
         }
-      }
+      });
       const commonRight: Record<string, number> = {};
       for (const [key, query] of common) {
         const element = [...bar.querySelectorAll(query)].find(visible);

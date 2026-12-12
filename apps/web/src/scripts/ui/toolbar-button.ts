@@ -328,7 +328,8 @@ export function setToolbarButtonLabel(
  * ボタンのアイコンを差し替える。名前は `aria-label` が持つので SVG は読み上げから
  * 外す。
  *
- * 差し替えるのはアイコンだけで、ボタンが持つほかの子 (広い幅の文字・鍵の印) は残す。
+ * 差し替えるのはアイコンの槽 (SVG か、アカウントのアバターの画像) だけで、ボタンが持つ
+ * ほかの子 (広い幅の文字・鍵の印) は残す。
  */
 export function setToolbarButtonIcon(
   button: ToolbarElement,
@@ -339,7 +340,7 @@ export function setToolbarButtonIcon(
   const svg = template.content.firstElementChild;
   if (svg === null) return;
   svg.setAttribute("aria-hidden", "true");
-  const current = button.querySelector(":scope > svg");
+  const current = button.querySelector(":scope > :is(svg, img)");
   if (current === null) button.insertBefore(svg, button.firstChild);
   else button.replaceChild(svg, current);
 }
