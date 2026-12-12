@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   draftKey,
+  isDraftKey,
+  newDraftIdFromKey,
   parseDraft,
   planDraftCleanup,
 } from "../src/scripts/draft/draft";
@@ -88,10 +90,23 @@ describe("ドラフトの読み取り", () => {
   });
 });
 
-describe("下書きのキー (#168)", () => {
-  it("作品ごとに 1 つ、新規は 1 つ", () => {
-    expect(draftKey("AAAAAAAAAAAAAAAA")).toBe("sketch:AAAAAAAAAAAAAAAA");
-    expect(draftKey(null)).toBe("new");
+describe("下書きのキー (#168 / ADR 0113 決定 1)", () => {
+  it("作品ごとに 1 つ、保存前の新規も新規ごとに 1 つ", () => {
+    expect(draftKey({ sketchId: "AAAAAAAAAAAAAAAA" })).toBe(
+      "sketch:AAAAAAAAAAAAAAAA"
+    );
+    expect(draftKey({ newId: "N1" })).toBe("new:N1");
+    expect(newDraftIdFromKey("new:N1")).toBe("N1");
+  });
+
+  it("古い形 (`new` の 1 枚・`current`) と空の ID は今の形のキーに数えない", () => {
+    expect(isDraftKey("new")).toBe(false);
+    expect(isDraftKey("current")).toBe(false);
+    expect(isDraftKey("new:")).toBe(false);
+    expect(newDraftIdFromKey("new:")).toBeNull();
+    expect(newDraftIdFromKey("sketch:AAAAAAAAAAAAAAAA")).toBeNull();
+    expect(isDraftKey("new:N1")).toBe(true);
+    expect(isDraftKey("sketch:AAAAAAAAAAAAAAAA")).toBe(true);
   });
 });
 
@@ -122,7 +137,9 @@ describe("下書きの掃除の計画 (#168)", () => {
       ...Array.from({ length: 20 }, (_, i) => entry(`k${i}`, i)),
       entry("open", 40),
     ];
-    expect(planDraftCleanup(entries, NOW, { keep: "open" })).toEqual([]);
+    expect(planDraftCleanup(entries, NOW, { keep: new Set(["open"]) })).toEqual(
+      []
+    );
   });
 
   it("同じ時刻ならキーで決まる (毎回同じものを残す)", () => {

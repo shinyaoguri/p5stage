@@ -55,9 +55,10 @@ test.describe("ログインの導線", () => {
 
     // ここを押すまで GitHub へは行かない (押した瞬間に飛ばさない)。
     // 戻り先として今のページ (/edit) を next に載せる。
+    // 保存前の新規は開いた後に置き場の ID を URL に載せる (ADR 0113 決定 1)。
     await expect(consent.locator("a.account-consent-proceed")).toHaveAttribute(
       "href",
-      "/api/auth/login?next=%2Fedit"
+      /^\/api\/auth\/login\?next=%2Fedit(%3Fdraft%3D[\w-]+)?$/
     );
   });
 
@@ -70,7 +71,7 @@ test.describe("ログインの導線", () => {
     await consent.getByRole("button", { name: "やめる" }).click();
 
     await expect(consent).not.toBeVisible();
-    await expect(page).toHaveURL(/\/edit$/);
+    await expect(page).toHaveURL((url) => url.pathname === "/edit");
   });
 
   /*

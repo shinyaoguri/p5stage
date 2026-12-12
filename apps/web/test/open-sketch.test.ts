@@ -12,12 +12,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SketchDraft } from "../src/scripts/draft/draft";
 import {
   chooseStartingPoint,
+  draftRequestFromUrl,
   isDefaultSketch,
   keepsUnreadSketchId,
   loadSketch,
   SketchLoadError,
   sketchIdFromUrl,
-  startsFresh,
 } from "../src/scripts/sketch/open-sketch";
 
 const DRAFT_FILES = {
@@ -249,19 +249,32 @@ describe("読めなかった作品の id を採るか (#546)", () => {
 });
 
 /**
- * 保存前の新規の下書きを捨てた後の入口 (ADR 0115 決定 4)。間違えて作品の URL でも
- * 下書きを戻さなくなると、作品の未送信の変更が見えなくなる。
+ * URL が保存前の新規について求めていること (ADR 0113 / ADR 0115 決定 4)。作品の URL
+ * (`?sketch=`) はエディタが先に作品を開くので、ここは作品を指していないときに使う。
  */
-describe("startsFresh", () => {
-  it("`?new` なら下書きを戻さずに始める", () => {
-    expect(startsFresh("?new")).toBe(true);
-    expect(startsFresh("?new=")).toBe(true);
+describe("draftRequestFromUrl", () => {
+  it("`?draft=<ID>` ならその新規の続き", () => {
+    expect(
+      draftRequestFromUrl("?draft=0b6f6a6e-2c1d-4b8e-9f00-0123456789ab")
+    ).toEqual({
+      kind: "draft",
+      newId: "0b6f6a6e-2c1d-4b8e-9f00-0123456789ab",
+    });
   });
 
-  it("印が無ければ、または作品を指していれば下書きを戻す", () => {
-    expect(startsFresh("")).toBe(false);
-    expect(startsFresh("?draft=x")).toBe(false);
-    expect(startsFresh("?new&sketch=SKETCH0000000000")).toBe(false);
+  it("`?new` なら下書きを戻さずに始める (置き場の ID より強い)", () => {
+    expect(draftRequestFromUrl("?new")).toEqual({ kind: "fresh" });
+    expect(draftRequestFromUrl("?new=")).toEqual({ kind: "fresh" });
+    expect(draftRequestFromUrl("?draft=abc&new")).toEqual({ kind: "fresh" });
+  });
+
+  it("何も無い・形の崩れた ID なら、取り残しの最新を戻す", () => {
+    expect(draftRequestFromUrl("")).toEqual({ kind: "latest" });
+    expect(draftRequestFromUrl("?draft=")).toEqual({ kind: "latest" });
+    expect(draftRequestFromUrl("?draft=../x")).toEqual({ kind: "latest" });
+    expect(draftRequestFromUrl(`?draft=${"a".repeat(65)}`)).toEqual({
+      kind: "latest",
+    });
   });
 });
 
