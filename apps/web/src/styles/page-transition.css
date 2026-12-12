@@ -89,8 +89,9 @@
 }
 
 /* コードは実行面の上に重なる。名前を付けないと写しの入れ替えの中 (実行面の下) に沈み、
-   移る間だけ消えて見える。両画面のコードの欄を同じ組にし、片方にしか無ければ等速で
-   出入りする (既定の動き)。ファイルのタブはエディタにしか無い。 */
+   移る間だけ消えて見える。両画面のコードの欄を同じ組にし、片方にしか無ければ本文と同じ
+   `--dur-fade` の等速で出入りする (作品ページはコードを隠して開くので、エディタから移ると
+   消え、戻ると出る — 下の #693 の節)。ファイルのタブはエディタにしか無い。 */
 #editor,
 .sketch-view.has-stage .sketch-code {
   view-transition-name: sketch-code;
@@ -107,9 +108,34 @@
 ::view-transition-group(sketch-bar-info),
 ::view-transition-group(sketch-bar-share),
 ::view-transition-group(sketch-bar-fullscreen),
-::view-transition-group(sketch-bar-menu),
+::view-transition-group(sketch-bar-menu) {
+  animation: none;
+}
+
+/*
+ * 実行面とコードの欄の組 (#693)。
+ *
+ * 組の位置と大きさは補間しないが、`animation: none` の略記は長さと fill も初期値 (0s / none)
+ * に戻す。写し (`::view-transition-old/new`) は組の長さと fill を受け継ぐので、コードの欄の
+ * フェードが 0s で終わり、元の写しが不透明のまま本文のクロスフェードの終わりまで残っていた。
+ * 止めるのは動きの名前だけにし、写しが受け継ぐ長さ・等速・fill は本文と同じものを明示する。
+ *
+ * **実行面は写しを動かさない。** 実行 iframe は文書ごと作り直され、新しい実行面はしばらく
+ * 何も描けていない (ADR 0095 決定 2)。クロスフェードにすると、その間作品が薄れて地が透ける。
+ * 元の絵を不透明のまま下に残し、新しい写しを上に重ねれば、描け始めた所から新しい絵に
+ * 置き換わり、作品は留まって見える (ADR 0099 決定 7)。元の写しは本文のクロスフェードが
+ * 終わるところで消える。
+ */
 ::view-transition-group(sketch-stage),
 ::view-transition-group(sketch-code) {
+  animation-name: none;
+  animation-duration: var(--dur-fade);
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+::view-transition-old(sketch-stage),
+::view-transition-new(sketch-stage) {
   animation: none;
 }
 
