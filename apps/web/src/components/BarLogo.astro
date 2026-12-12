@@ -1,0 +1,32 @@
+---
+/**
+ * 作品ページとエディタの帯の左端のロゴ (ADR 0114)。印と「p5stage」の文字で、トップへのリンク。
+ *
+ * 両画面で同じ部品にして、行き来しても左上に同じ形で留める (ADR 0099 決定 7 の View Transition の
+ * 名前は styles/page-transition.css)。狭い幅 (48rem 未満) では文字を隠して印だけにする
+ * (名前は `aria-label` が持つ)。
+ *
+ * **スクリプトで組み立てず、素の `<a>` としてマークアップに書く** — エディタの初期化が途中で
+ * 抜けても、ログインしていなくても出ている必要がある。押したときの振る舞い (エディタでは離脱の
+ * 確認を挟む) は各ページのスクリプトが `id` で引いて足す。
+ */
+import "../styles/bar-logo.css";
+
+import LogoMark from "./LogoMark.astro";
+
+interface Props {
+  /** スクリプトが引くための id (エディタの `home-link`)。 */
+  id?: string;
+  /** 読み上げとホバーの名前。 */
+  label: string;
+}
+
+const { id, label } = Astro.props;
+---
+
+<a id={id} class="bar-logo" href="/" title={label} aria-label={label}>
+  <LogoMark size={16} />
+  <span class="bar-logo-name" aria-hidden="true">
+    p5stage
+  </span>
+</a>
