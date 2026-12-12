@@ -182,6 +182,57 @@ test.describe("ファイルタブ", () => {
     await expect(toggle).toBeFocused();
   });
 
+  test("タブがあふれても、開いているファイルのタブは列の中に見え、見えていれば列は動かない (#725)", async ({
+    page,
+  }) => {
+    // 重ねの表示でもタブがあふれる狭い幅にする。
+    await page.setViewportSize({ width: 480, height: 720 });
+    await openEditor(page);
+    const row = page.locator("#file-tabs");
+
+    // 開いているタブが列の見えている範囲に丸ごと入っているか。
+    const activeIsInRow = () =>
+      row.evaluate((element) => {
+        const active = element.querySelector(".file-tab.is-active");
+        if (active === null) return false;
+        const view = element.getBoundingClientRect();
+        const tab = active.getBoundingClientRect();
+        return tab.left >= view.left - 0.5 && tab.right <= view.right + 0.5;
+      });
+
+    // 足したファイルのタブが見える。
+    for (let i = 1; i <= 4; i += 1) {
+      await addFile(page, `shader-${i}.frag`);
+      expect(await activeIsInRow()).toBe(true);
+    }
+    expect(
+      await row.evaluate((element) => element.scrollWidth > element.clientWidth)
+    ).toBe(true);
+
+    // 切り替えたファイルのタブが見える。Playwright の click は押す前に要素を
+    // 見える所まで送ってしまうので、送らずにクリックを届ける。
+    await row.evaluate((element) => {
+      element.scrollLeft = element.scrollWidth;
+    });
+    await fileTab(page, "index.html").dispatchEvent("click");
+    await expect(fileTab(page, "index.html")).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    expect(await activeIsInRow()).toBe(true);
+
+    // 既に見えているタブへ切り替えても、列の位置は動かない。
+    await row.evaluate((element) => {
+      element.scrollLeft = 1;
+    });
+    await fileTab(page, "style.css").dispatchEvent("click");
+    await expect(fileTab(page, "style.css")).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    expect(await row.evaluate((element) => element.scrollLeft)).toBe(1);
+  });
+
   test("使えない名前は理由が出て、入力はそのまま直せる", async ({ page }) => {
     await openEditor(page);
 
