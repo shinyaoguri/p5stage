@@ -430,11 +430,19 @@ export async function openGistRevision(
   });
 }
 
+/**
+ * 一覧の 1 行。`source` は中身の出どころ — `copy` は p5stage のコピー (時刻はコピーを持った時刻)、
+ * `gist` は作者の Gist (時刻はコミット時刻)。作品ページの帯の言い方を分ける (#702)。
+ */
+export interface OlderRevisionEntry extends HistoryEntry {
+  readonly source: "copy" | "gist";
+}
+
 /** 古い版の一覧。 */
 export type OlderRevisionList =
   | {
       readonly kind: "ok";
-      readonly entries: readonly HistoryEntry[];
+      readonly entries: readonly OlderRevisionEntry[];
       /** さらに古い版がありうるか (シークバーがもう一度左を取りに来てよいか)。 */
       readonly more: boolean;
     }
@@ -466,10 +474,10 @@ export async function listOlderRevisions(
   const window = await listRevisions(deps.db, gistId, REVISION_RETENTION);
   const pick = pickFromWindow(window, before, limit, visibleThrough);
 
-  let entries: readonly HistoryEntry[] = [];
+  let entries: readonly OlderRevisionEntry[] = [];
   let below = before;
   if (pick.kind === "window") {
-    entries = pick.entries;
+    entries = pick.entries.map((entry) => ({ ...entry, source: "copy" }));
     if (pick.continueBelow === undefined) {
       return { kind: "ok", entries, more: true };
     }
@@ -494,7 +502,9 @@ export async function listOlderRevisions(
     kind: "ok",
     entries: [
       ...entries,
-      ...older.entries.filter((entry) => !seen.has(entry.revision)),
+      ...older.entries
+        .filter((entry) => !seen.has(entry.revision))
+        .map((entry) => ({ ...entry, source: "gist" as const })),
     ],
     more: older.more,
   };

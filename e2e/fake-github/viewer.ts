@@ -166,3 +166,11 @@ export const FOREIGN_ASSET_GIST_ID = "e2e10000000000000000000000000008";
  * のがこの Issue の状況で、他人の Gist の話ではない。
  */
 export const BLOCKED_GIST_ID = "e2e10000000000000000000000000009";
+
+/**
+ * 偽 GitHub の、テストだけが叩く口 (#702)。`POST <これ>/<gistId>` に
+ * `{ sketches: string[] }` (古い順の `sketch.js`) を送ると、その Gist の版の並びの**最古より
+ * さらに古い**版として積む。p5stage の台帳に載っていない古い版 (台帳ができる前の版・
+ * GitHub で直接書いた版) を持つ Gist を作るのに使う。
+ */
+export const FAKE_OLDER_REVISIONS_PATH = "/__e2e/older-revisions";

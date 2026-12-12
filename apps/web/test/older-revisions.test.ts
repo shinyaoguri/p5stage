@@ -442,6 +442,13 @@ describe("listOlderRevisions", () => {
       `rev${REVISION_RETENTION + 1}`,
       `rev${REVISION_RETENTION + 2}`,
     ]);
+    // 窓の分は p5stage のコピー、その先は Gist (作品ページの帯の言い方が分かれる — #702)。
+    expect(list.kind === "ok" && list.entries.map((e) => e.source)).toEqual([
+      "copy",
+      "gist",
+      "gist",
+      "gist",
+    ]);
     expect(list.kind === "ok" && list.more).toBe(false);
   });
 
@@ -466,8 +473,8 @@ describe("listOlderRevisions", () => {
     expect(list).toEqual({
       kind: "ok",
       entries: [
-        { revision: "rev1", createdAt: NOW - 1000 },
-        { revision: "rev2", createdAt: NOW - 2000 },
+        { revision: "rev1", createdAt: NOW - 1000, source: "copy" },
+        { revision: "rev2", createdAt: NOW - 2000, source: "copy" },
       ],
       more: true,
     });
@@ -503,7 +510,7 @@ describe("listOlderRevisions", () => {
     );
     expect(list).toEqual({
       kind: "ok",
-      entries: [{ revision: "rev2", createdAt: NOW - 2000 }],
+      entries: [{ revision: "rev2", createdAt: NOW - 2000, source: "copy" }],
       more: false,
     });
     expect(github.listCalls).toEqual([]);
@@ -515,7 +522,7 @@ describe("listOlderRevisions", () => {
     const list = await listOlderRevisions(deps(), sketch(), GIST, "rev1", 10);
     expect(list).toEqual({
       kind: "ok",
-      entries: [{ revision: "rev2", createdAt: NOW - 2000 }],
+      entries: [{ revision: "rev2", createdAt: NOW - 2000, source: "copy" }],
       more: true,
     });
   });
@@ -526,7 +533,7 @@ describe("listOlderRevisions", () => {
     const list = await listOlderRevisions(deps(), sketch(), GIST, "rev1", 10);
     expect(list).toEqual({
       kind: "ok",
-      entries: [{ revision: "rev2", createdAt: NOW - 2000 }],
+      entries: [{ revision: "rev2", createdAt: NOW - 2000, source: "copy" }],
       more: false,
     });
   });

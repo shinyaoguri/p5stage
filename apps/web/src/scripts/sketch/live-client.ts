@@ -68,6 +68,16 @@ export function headUrl(sketchId: string): string {
   return `/api/sketches/${encodeURIComponent(sketchId)}/head`;
 }
 
+/** `before` より古い版の一覧を取る URL (#702)。 */
+export function olderRevisionsUrl(
+  sketchId: string,
+  before: string,
+  limit: number
+): string {
+  const query = new URLSearchParams({ before, limit: String(limit) });
+  return `/api/sketches/${encodeURIComponent(sketchId)}/revisions?${query.toString()}`;
+}
+
 /** 1 つの版の中身を取る URL。 */
 export function revisionUrl(sketchId: string, revision: string): string {
   return `/api/sketches/${encodeURIComponent(sketchId)}/revisions/${encodeURIComponent(revision)}`;

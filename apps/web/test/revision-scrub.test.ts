@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   appendHead,
+  prependOlder,
   RevisionCache,
   revisionFromSearch,
   scrubPosition,
@@ -16,10 +17,17 @@ import {
   scrubUrl,
   type ScrubEntry,
 } from "../src/lib/sketches/revision-scrub";
+import { REVISION_LIST_LIMIT } from "../src/lib/sketches/revision-view";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
 const C = "c".repeat(40);
+const D = "d".repeat(40);
+
+/** i 番目の SHA (40 桁)。 */
+function sha(i: number): string {
+  return i.toString(16).padStart(40, "0");
+}
 
 function entry(revision: string, createdAt: number): ScrubEntry {
   return { revision, createdAt };
@@ -68,6 +76,48 @@ describe("appendHead", () => {
   it("上限を超えたら古い方から落とす", () => {
     const next = appendHead([entry(A, 1), entry(B, 2)], entry(C, 3), 2);
     expect(next.map((item) => item.revision)).toEqual([B, C]);
+  });
+
+  it("SSR の件数ちょうどなら、最古を 1 つ落として件数を保つ", () => {
+    const timeline = Array.from({ length: REVISION_LIST_LIMIT }, (_, i) =>
+      entry(sha(i), i)
+    );
+    const next = appendHead(timeline, entry(sha(999), 999));
+    expect(next.length).toBe(REVISION_LIST_LIMIT);
+    expect(next[0]?.revision).toBe(sha(1));
+    expect(next.at(-1)?.revision).toBe(sha(999));
+  });
+
+  it("左へ伸ばした分は、保存の知らせで押し出さない (#702)", () => {
+    const timeline = Array.from({ length: REVISION_LIST_LIMIT + 5 }, (_, i) =>
+      entry(sha(i), i)
+    );
+    const next = appendHead(timeline, entry(sha(999), 999));
+    expect(next.length).toBe(REVISION_LIST_LIMIT + 6);
+    expect(next[0]?.revision).toBe(sha(0));
+  });
+});
+
+describe("prependOlder", () => {
+  it("取れた古い版 (新しい順) を左に古い順で足し、右端は変えない", () => {
+    const next = prependOlder(
+      [entry(C, 3), entry(D, 4)],
+      [entry(B, 2), entry(A, 1)]
+    );
+    expect(next.map((item) => item.revision)).toEqual([A, B, C, D]);
+  });
+
+  it("既に並んでいる版と、取れた中で重なった版は 1 つにまとめる", () => {
+    const next = prependOlder(
+      [entry(B, 2), entry(C, 3)],
+      [entry(C, 3), entry(A, 1), entry(A, 1)]
+    );
+    expect(next.map((item) => item.revision)).toEqual([A, B, C]);
+  });
+
+  it("何も取れなければ並びはそのまま", () => {
+    const timeline = [entry(A, 1), entry(B, 2)];
+    expect(prependOlder(timeline, [])).toEqual(timeline);
   });
 });
 

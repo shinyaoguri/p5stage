@@ -36,13 +36,24 @@ import {
   scrubTimeline,
   type ScrubEntry,
 } from "../../lib/sketches/revision-scrub";
+import { REVISION_LIST_LIMIT } from "../../lib/sketches/revision-view";
 import { PreviewHost } from "../preview-host";
 
 import { HistoryList } from "./history-list";
-import { LiveClient, revisionUrl, type LiveState } from "./live-client";
+import {
+  LiveClient,
+  olderRevisionsUrl,
+  revisionUrl,
+  type LiveState,
+} from "./live-client";
 import { ReactionFeed } from "./reaction-feed";
 import { ReactionPicker } from "./reaction-picker";
-import { formatForViewer, RevisionScrubber } from "./revision-scrubber";
+import {
+  formatForViewer,
+  RevisionScrubber,
+  type OlderPage,
+  type ShowResult,
+} from "./revision-scrubber";
 import { mountSketchCards } from "./sketch-cards";
 
 /**
@@ -74,12 +85,21 @@ function historyEntries(root: HTMLElement): ScrubEntry[] {
   return entries;
 }
 
+/**
+ * 今は開けない版 (版の API の 503 — GitHub から取れない・混み合っている — ADR 0109)。
+ * 遷移しても同じ理由で開けないので、ページを移らず前の版のまま留まる。
+ */
+class RevisionUnavailable extends Error {}
+
 /** 版の中身を取る。取れなければ投げる。 */
 async function fetchRevision(
   sketchId: string,
   revision: string
 ): Promise<SketchFiles> {
   const response = await fetch(revisionUrl(sketchId, revision));
+  if (response.status === 503) {
+    throw new RevisionUnavailable("今はこの版を開けません");
+  }
   if (!response.ok) throw new Error(`版を取得できません (${response.status})`);
 
   const body = (await response.json()) as { files?: unknown };
@@ -87,6 +107,41 @@ async function fetchRevision(
   const files = parseSketchFiles(body.files);
   if (files === null) throw new Error("版の中身を解釈できません");
   return files;
+}
+
+/**
+ * 左端の先の古い版の一覧を取る (#702)。1 回に並べ足すのは SSR と同じ 20 件。
+ * 取れなければ投げる (シークバーが「今はこれより古い版を開けません」を出し、しばらく後に取り直す)。
+ */
+async function fetchOlder(
+  sketchId: string,
+  before: string
+): Promise<OlderPage> {
+  const response = await fetch(
+    olderRevisionsUrl(sketchId, before, REVISION_LIST_LIMIT)
+  );
+  if (!response.ok) {
+    throw new Error(`古い版の一覧を取得できません (${response.status})`);
+  }
+  const body = (await response.json()) as {
+    revisions?: unknown;
+    more?: unknown;
+  };
+  if (!Array.isArray(body.revisions)) {
+    throw new Error("古い版の一覧を解釈できません");
+  }
+  const entries: ScrubEntry[] = [];
+  for (const item of body.revisions as unknown[]) {
+    if (typeof item !== "object" || item === null) continue;
+    const { revision, createdAt, source } = item as Record<string, unknown>;
+    if (typeof revision !== "string" || typeof createdAt !== "number") continue;
+    entries.push({
+      revision,
+      createdAt,
+      source: source === "gist" ? "gist" : "copy",
+    });
+  }
+  return { entries, more: body.more === true };
 }
 
 function collectFiles(blocks: HTMLElement[]): SketchFiles {
@@ -367,12 +422,19 @@ export class SketchView {
    *
    * 出したら true。後から来た要求に追い越されたら出さずに false。取れなければ投げる。
    */
-  async #showRevision(revision: string, run: boolean): Promise<boolean> {
+  async #showRevision(revision: string, run: boolean): Promise<ShowResult> {
     const seq = ++this.#seq;
-    const files = await this.#cache.get(revision);
-    if (seq !== this.#seq) return false;
+    let files: SketchFiles;
+    try {
+      files = await this.#cache.get(revision);
+    } catch (error) {
+      if (seq !== this.#seq) return "superseded";
+      if (error instanceof RevisionUnavailable) return "unavailable";
+      throw error;
+    }
+    if (seq !== this.#seq) return "superseded";
     this.#present(revision, files, run);
-    return true;
+    return "shown";
   }
 
   /** 取れた版を画面に出す。同じ版を組み直したり、走らせ直したりはしない。 */
@@ -408,6 +470,9 @@ export class SketchView {
    *
    * 出すのは、差し替える先 (コード領域) があり、最新の版が右端に来るときだけ
    * (`scrubTimeline`)。出せないときは今までどおり履歴のリンクで遷移する。
+   *
+   * 左端まで動かしたら、さらに古い版の一覧を取って左へ伸ばす (#702 / ADR 0109 決定 6)。
+   * 伸ばした版は履歴の一覧にも足す。凍結した作品は最後の版しか開けないので取りに行かない。
    */
   #mountScrubber(): void {
     const host = this.#root.querySelector<HTMLElement>("#sketch-scrub");
@@ -419,10 +484,17 @@ export class SketchView {
     if (!timeline.some((entry) => entry.revision === this.#viewing)) return;
 
     this.#timeline = timeline;
+    const sketchId = this.#root.dataset.sketchId ?? "";
     this.#scrubber = new RevisionScrubber(host, {
       timeline,
       viewing: this.#viewing,
       show: (revision, run) => this.#showRevision(revision, run),
+      loadOlder: (before) => fetchOlder(sketchId, before),
+      moreOlder: this.#root.dataset.frozen === undefined,
+      onExtend: (extended) => {
+        this.#timeline = [...extended];
+        this.#syncChrome();
+      },
     });
 
     // 履歴のドロワー (#712)。押したらその場で差し替え、印を追従させる。
@@ -468,11 +540,16 @@ export class SketchView {
     const banner = this.#root.querySelector<HTMLElement>("#sketch-past");
     if (banner !== null) {
       banner.hidden = !past;
-      const createdAt = this.#scrubber.createdAtOf(this.#viewing);
+      const entry = this.#scrubber.entryOf(this.#viewing);
       const time = banner.querySelector<HTMLTimeElement>("time");
-      if (past && time !== null && createdAt !== null) {
-        time.dateTime = new Date(createdAt).toISOString();
-        time.textContent = formatForViewer(createdAt);
+      if (past && time !== null && entry !== null) {
+        time.dateTime = new Date(entry.createdAt).toISOString();
+        time.textContent = formatForViewer(entry.createdAt);
+      }
+      // Gist から並べた版の時刻はコミット時刻 (#701 の SSR と同じ言い方)。
+      const source = banner.querySelector<HTMLElement>(".sketch-past-source");
+      if (past && source !== null && entry !== null) {
+        source.textContent = entry.source === "gist" ? "の版" : "のコピー";
       }
     }
 

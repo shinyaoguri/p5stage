@@ -388,6 +388,12 @@
   pointer-events: none;
 }
 
+/* 左端の先の古い版を読み込んでいる間 (#702)。見出しが文字で知らせ、目盛りは薄くして
+   並びがまだ伸びることを見せる。つまみは動かせるままにする。 */
+.sketch-scrub-track[data-loading] .sketch-scrub-ticks {
+  opacity: 0.4;
+}
+
 .sketch-scrub-tick {
   position: absolute;
   top: 50%;

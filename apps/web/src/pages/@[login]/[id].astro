@@ -316,6 +316,8 @@ const pastCreatedAt =
  */
 const pastSource =
   past !== null && past.kind === "ready" ? past.source : "copy";
+/** 札の言い方。シークバーで版を動かすと `sketch-view.ts` が同じ言い方で書き換える (#702)。 */
+const pastSourceLabel = pastSource === "gist" ? "の版" : "のコピー";
 
 /**
  * ライブの印 (#205 / ADR 0037)。作者がいまエディタで開いている作品。
@@ -598,7 +600,7 @@ const notice = (() => {
           {past === null || past.kind === "ready" ? (
             <span>
               過去の版を見ています (<LocalTime value={pastCreatedAt} />{" "}
-              {pastSource === "gist" ? "の版" : "のコピー"})。
+              <span class="sketch-past-source">{pastSourceLabel}</span>)。
             </span>
           ) : (
             "過去の版を見ています。"
