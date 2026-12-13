@@ -169,6 +169,8 @@ npx playwright install chromium
 サーバの起動は [playwright.config.ts](../playwright.config.ts) が受け持つ。両アプリを
 ビルドしてから `wrangler dev` で立て、オリジンは `--var` で渡すので `.dev.vars` は要らない。
 ポートは開発サーバ (4321 / 8788) と分けてあり (8790 / 8791)、開発サーバを止めずに回せる。
+研究用の統計の受け口 (`apps/stats`) も 8794 で立て、作品ページが送る本文を本物の受け口に受けさせる
+(`e2e/research-stats.spec.ts`。受け口の `STATS_ACCEPTING` は E2E だけ `"true"`)。
 
 E2E のポートは全 worktree で共通なので、**同時に回せるのは 1 つの worktree だけ** (#278)。
 回している間は git の共通ディレクトリに `p5stage-e2e.lock` を持ち、別の worktree が

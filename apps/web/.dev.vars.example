@@ -20,6 +20,11 @@ PUBLIC_CAST_ORIGIN="http://cast.localhost:4321"
 PUBLIC_CAST_RUN_ORIGIN_TEMPLATE="http://c-{key}.localhost:8788"
 PUBLIC_WEB_ORIGIN="http://localhost:4321"
 
+# 研究用の統計の受け口 (#825 / ADR 0126)。**ローカルでは空にして送らない** (本番の受け口へ
+# 送らないように)。受け口を手元で試すときは `npm run dev -w @p5stage/stats` を立てて
+# `http://localhost:8793` を入れる (受け口の PUBLIC_WEB_ORIGIN も手元の本体に合わせる)。
+PUBLIC_STATS_ORIGIN=""
+
 # GitHub OAuth App。OAuth App は callback URL を 1 つしか持てないので、
 # 本番 (https://p5stage.org/api/auth/callback) とは別に、ローカル用のアプリを
 # https://github.com/settings/developers で作る。
