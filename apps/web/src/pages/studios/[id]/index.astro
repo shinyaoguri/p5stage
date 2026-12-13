@@ -49,6 +49,10 @@ import {
 import { loadStudioLive } from "../../../lib/studios/live";
 import { splitRoster } from "../../../lib/studios/roster";
 import { GIST_CLONE_JOIN_NOTICE } from "../../../lib/studios/gist-clone";
+import {
+  SHARE_WORK_COLLECTION_LINE,
+  SHARE_WORK_JOIN_NOTICE,
+} from "../../../lib/studios/share-work";
 import { isStudioId } from "../../../lib/studios/id";
 import {
   STUDIOS_PATH,
@@ -224,6 +228,13 @@ const liveCards = await loadStudioLive(
   role,
   page.collections,
   thumbnailOrigin
+);
+/**
+ * 作業中を見せ合うコレクション (#859 / ADR 0131) が、準備中でないものに 1 つでもあるか。
+ * 参加する前に知らせる (参加の画面と同じ告知)。
+ */
+const sharesWork = page.collections.some(
+  ({ collection }) => !collection.draft && collection.shareWork
 );
 const hosts = page.members.filter((member) => member.role === "host");
 const members = page.members.filter((member) => member.role === "member");
@@ -443,6 +454,11 @@ const memberGroups = [
             {GIST_CLONE_JOIN_NOTICE}
           </p>
         )}
+        {!page.removed && joinable && sharesWork && (
+          <p class="note" data-share-work-notice>
+            {SHARE_WORK_JOIN_NOTICE}
+          </p>
+        )}
       </section>
     )}
 
@@ -560,6 +576,9 @@ const memberGroups = [
                             data-public-only={
                               collection.publicOnly ? "" : undefined
                             }
+                            data-share-work={
+                              collection.shareWork ? "" : undefined
+                            }
                             data-entry-states={entryStates(entry.entries)}
                             data-hidden-code={hiddenCode(entry.entries)}
                             disabled
@@ -635,6 +654,11 @@ const memberGroups = [
                   {collection.publicOnly && (
                     <p class="collection-deadline" data-public-only-line>
                       公開作品だけを受け付けます
+                    </p>
+                  )}
+                  {collection.shareWork && (
+                    <p class="collection-deadline" data-share-work-line>
+                      {SHARE_WORK_COLLECTION_LINE}
                     </p>
                   )}
                   {collection.entryLimit !== null && (
@@ -1147,6 +1171,7 @@ const memberGroups = [
                 : Number(opener.dataset.entryLimit),
             limitReached: opener.dataset.limitReached !== undefined,
             publicOnly: opener.dataset.publicOnly !== undefined,
+            shareWork: opener.dataset.shareWork !== undefined,
             states: readJson<Record<string, SubmitTargetState>>(
               opener.dataset.entryStates,
               {}

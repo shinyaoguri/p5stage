@@ -59,12 +59,14 @@ describe("parseLiveMessage", () => {
       live: true,
       viewers: null,
       studio: false,
+      auto: false,
     });
     expect(parseLiveMessage(broadcastNotice(false))).toEqual({
       type: "broadcast",
       live: false,
       viewers: null,
       studio: false,
+      auto: false,
     });
   });
 
@@ -74,6 +76,7 @@ describe("parseLiveMessage", () => {
       live: true,
       viewers: 3,
       studio: false,
+      auto: false,
     });
     // 作者のエディタは閲覧者が誰もいない 0 を受け取る。null と取り違えない。
     expect(parseLiveMessage(broadcastNotice(true, 0))).toEqual({
@@ -81,6 +84,7 @@ describe("parseLiveMessage", () => {
       live: true,
       viewers: 0,
       studio: false,
+      auto: false,
     });
   });
 
@@ -100,6 +104,7 @@ describe("parseLiveMessage", () => {
       live: false,
       viewers: null,
       studio: false,
+      auto: false,
     });
   });
 
@@ -114,6 +119,7 @@ describe("parseLiveMessage", () => {
         live: true,
         viewers: null,
         studio: false,
+        auto: false,
       });
     }
   });
@@ -124,6 +130,7 @@ describe("parseLiveMessage", () => {
       live: true,
       viewers: 2,
       studio: true,
+      auto: false,
     });
     // ライブ中でなければ印は付けない・読まない。
     expect(JSON.parse(broadcastNotice(false, null, true))).toEqual({
@@ -134,13 +141,25 @@ describe("parseLiveMessage", () => {
       parseLiveMessage(
         JSON.stringify({ type: "broadcast", live: false, studio: true })
       )
-    ).toEqual({ type: "broadcast", live: false, viewers: null, studio: false });
+    ).toEqual({
+      type: "broadcast",
+      live: false,
+      viewers: null,
+      studio: false,
+      auto: false,
+    });
     // 真偽値の true でなければスタジオのライブと読まない。
     expect(
       parseLiveMessage(
         JSON.stringify({ type: "broadcast", live: true, studio: "true" })
       )
-    ).toEqual({ type: "broadcast", live: true, viewers: null, studio: false });
+    ).toEqual({
+      type: "broadcast",
+      live: true,
+      viewers: null,
+      studio: false,
+      auto: false,
+    });
   });
 
   it("ライブ中かどうかが真偽値でなければ捨てる", () => {

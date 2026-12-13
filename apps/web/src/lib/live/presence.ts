@@ -11,6 +11,7 @@
 
 import type { LiveScope } from "./message";
 import type { Sketch } from "../sketches/sketch";
+import type { StudioTie } from "../studios/live-tie";
 
 /**
  * 作者の接続に付けるタグ (`acceptWebSocket(ws, [AUTHOR_TAG])`)。
@@ -30,6 +31,26 @@ export const AUTHOR_TAG = "author";
  * 所有者の確認は、この宛先へ書き換える側 (`live/author.ts`) が済ませている。
  */
 export const AUTHOR_CHANNEL_URL = "https://sketch-channel.internal/author";
+
+/**
+ * 作者の接続を DO へ渡す宛先 (#859)。作者がこのタブで「この回はスタジオに見せない」を選んで
+ * いれば、繋いだ時点でそれを載せる — 繋いでから要求を送るまでの間に、自動の回が一瞬立って
+ * 所属者に知らせが流れることを避ける。載せるのは所有者を確かめた後の Worker (`live/author.ts`)。
+ */
+export function authorChannelUrl(studioShareOff: boolean): string {
+  const url = new URL(AUTHOR_CHANNEL_URL);
+  if (studioShareOff) url.searchParams.set("studioShare", "off");
+  return url.href;
+}
+
+/** 作者の接続の宛先・作者のエディタが繋ぐ URL から「この回はスタジオに見せない」を読む。 */
+export function readStudioShareOffFrom(url: string): boolean {
+  try {
+    return new URL(url).searchParams.get("studioShare") === "off";
+  } catch {
+    return false;
+  }
+}
 
 /** その要求は作者の接続か (Worker が上の宛先へ書き換えたものか)。 */
 export function isAuthorChannelRequest(url: string): boolean {
@@ -191,6 +212,16 @@ export interface AuthorAttachment {
    * DO が D1 から読み直して書く (`onAir` と同じ)。
    */
   readonly studioOnAir?: boolean;
+  /**
+   * いまのスタジオのライブが、コレクションの「作業中を見せ合う」で自動で立った回か (#859)。
+   * `studioOnAir` が真のときだけ意味を持つ。DO が D1 から読み直して書く。
+   */
+  readonly studioAuto?: boolean;
+  /**
+   * このタブの作者が「この回はスタジオに見せない」を選んでいるか (#859)。作者が送ってくる
+   * (`parseStudioShareRequest`)。繋いだ直後は持たない (= 止めていない)。
+   */
+  readonly studioShareOff?: boolean;
 }
 
 /** 覚え書きを読む。形が違えば null (= 失効として扱われる)。 */
@@ -207,6 +238,8 @@ export function readAuthorAttachment(
     onAir: value.onAir === true,
     liveScope: value.liveScope === "studio" ? "studio" : "public",
     studioOnAir: value.studioOnAir === true,
+    studioAuto: value.studioAuto === true,
+    studioShareOff: value.studioShareOff === true,
   };
 }
 
@@ -225,6 +258,21 @@ export function readWantsLiveFor(
 /** 突き合わせの結果、いまスタジオの所属者にだけ見せるライブ中と書かれているか。 */
 export function readStudioOnAir(attachment: unknown): boolean {
   return readAuthorAttachment(attachment)?.studioOnAir === true;
+}
+
+/** 突き合わせの結果、いまのスタジオのライブが自動で立った回と書かれているか (#859)。 */
+export function readStudioAuto(attachment: unknown): boolean {
+  const author = readAuthorAttachment(attachment);
+  return author?.studioOnAir === true && author.studioAuto === true;
+}
+
+/**
+ * そのタブの作者が「この回はスタジオに見せない」を選んでいるか (#859)。**読めなければ true**
+ * (見せない側に倒す) — 覚え書きの形が崩れた接続を、止めていない作者として数えない。
+ */
+export function readStudioShareOff(attachment: unknown): boolean {
+  const author = readAuthorAttachment(attachment);
+  return author === null || author.studioShareOff === true;
 }
 
 /** 作者がライブを選んでいるか。読めなければ false (ライブにしない側に倒す)。 */
@@ -354,39 +402,101 @@ export function canStudioBroadcast(subject: BroadcastSubject): boolean {
   );
 }
 
+/**
+ * コレクションの「作業中を見せ合う」で、スタジオの所属者に自動で見せられる作品か (#859 /
+ * ADR 0131 決定 9)。**公開範囲を問わない** — 書き出し済み・凍結していないこと (`canAttend` と
+ * 同じ)。公開作品でも立てるのはスタジオ向けの旗だけで、外へのライブ (`live_since`) にはしない。
+ *
+ * SQL 側の同じ条件は `presence-store.ts` の `STUDIO_SHAREABLE_SQL`。
+ */
+export function canStudioShare(subject: BroadcastSubject): boolean {
+  return canAttend(subject);
+}
+
 /** スタジオのライブの判断に要る、D1 に今ある姿。 */
 export interface StudioLiveSubject extends BroadcastSubject {
   readonly studioLiveSince: number | null;
+  /** 旗がコレクションの設定で自動で立った回か (#859)。旗が立っていなければ意味を持たない。 */
+  readonly studioLiveAuto: boolean;
+  /** 公開のライブの旗。自動の回は公開のライブが立っていれば出さない (公開のライブが包む)。 */
+  readonly liveSince: number | null;
 }
 
 /**
- * いまスタジオの所属者にだけ見せるライブ中か。旗が立っていて、作品がまだスタジオのライブに
- * できる (`canStudioBroadcast`) とき。**誰に見せるか (結び付いた所属者か) は呼ぶ側が別に
- * 確かめる** — ここが真でも、結び付いていない人には見せない。
+ * いまスタジオの所属者にだけ見せるライブ中か。旗が立っていて、作品がまだその回の条件を満たす
+ * とき — 作者が選んだ回なら `canStudioBroadcast`、自動の回なら `canStudioShare` で公開のライブが
+ * 立っていないこと。**誰に見せるかは呼ぶ側が別に確かめる** (`live-tie.ts` の `seesStudioLive`) —
+ * ここが真でも、結び付いていない人には見せない。
  */
 export function isStudioLive(subject: StudioLiveSubject): boolean {
-  return subject.studioLiveSince !== null && canStudioBroadcast(subject);
+  if (subject.studioLiveSince === null) return false;
+  return subject.studioLiveAuto
+    ? canStudioShare(subject) && subject.liveSince === null
+    : canStudioBroadcast(subject);
+}
+
+/** スタジオのライブの判断の材料 (#858 / #859)。 */
+export interface StudioLiveWish {
+  /** 作者がスタジオ向けのライブを選んでいるか (段階 1)。 */
+  readonly explicit: boolean;
+  /** 作者が在席していて、どのタブも「この回はスタジオに見せない」を選んでいないか (段階 2)。 */
+  readonly auto: boolean;
+  /** 作者本人から見た結び付き (`live-tie.ts` の `studioTieFor`)。 */
+  readonly tie: StudioTie;
+  /** この突き合わせで公開のライブが立っているか。立っていれば自動の回は出さない。 */
+  readonly publicLive: boolean;
+}
+
+/** スタジオのライブの次の一手。 */
+export interface StudioLiveStep {
+  /**
+   * D1 に書くこと。`mode` は旗を立てたまま、自動の回かどうか (`studio_live_auto`) だけを
+   * 書き換える (作者が選んだ回と自動の回が入れ替わった)。書かなくてよければ null。
+   */
+  readonly write: "start" | "end" | "mode" | null;
+  /** この後、スタジオのライブ中か。 */
+  readonly live: boolean;
+  /** この後のスタジオのライブが自動の回か。`live` が偽なら false。 */
+  readonly auto: boolean;
 }
 
 /**
- * スタジオのライブの次の一手 (#858 / ADR 0131)。`planLiveSince` と同じく今の状態だけで決まる。
+ * スタジオのライブの次の一手 (#858 / #859 / ADR 0131)。`planLiveSince` と同じく今の状態だけで決まる。
  *
- * 立てるのは、作者がライブを選んでいて (`wanted`)、作品がスタジオのライブにでき、
- * スタジオに結び付いている (`tied`) とき。公開作品は外へのライブ (`planLiveSince`) の側で、
- * こちらは立たない。
+ * - **作者が選んだ回が先。** 選んでいて、作品がスタジオのライブにでき (`canStudioBroadcast` —
+ *   限定公開)、作者に見える結び付きがあれば立てる。見せる相手は結び付いた所属者
+ * - 選んだ回が無ければ、**自動の回**。作者が在席していて止めておらず、作者に見える「見せ合う」
+ *   コレクションで結び付いていて、作品が `canStudioShare` を満たし、公開のライブが立っていなければ
+ *   立てる。見せる相手は見せ合うコレクションで結び付いた所属者だけ
  */
 export function planStudioLiveSince(
   subject: StudioLiveSubject | null,
-  wanted: boolean,
-  tied: boolean
-): LiveStep {
-  if (subject === null) return { write: null, live: false };
+  wish: StudioLiveWish
+): StudioLiveStep {
+  if (subject === null) return { write: null, live: false, auto: false };
 
-  const live = wanted && tied && canStudioBroadcast(subject);
-  if (live) {
-    return { write: subject.studioLiveSince === null ? "start" : null, live };
+  const explicit =
+    wish.explicit && wish.tie.tied && canStudioBroadcast(subject);
+  const auto =
+    !explicit &&
+    wish.auto &&
+    wish.tie.shared &&
+    !wish.publicLive &&
+    canStudioShare(subject);
+  if (explicit || auto) {
+    const write =
+      subject.studioLiveSince === null
+        ? "start"
+        : subject.studioLiveAuto !== auto
+          ? "mode"
+          : null;
+    return { write, live: true, auto };
   }
-  return { write: subject.studioLiveSince === null ? null : "end", live };
+  return {
+    write: subject.studioLiveSince === null ? null : "end",
+    live: false,
+    auto: false,
+  };
 }
 
 /** D1 に今ある姿。行が無い (消された・tombstone) なら null を渡す。 */

@@ -19,6 +19,7 @@ import {
   LIVE_PING,
   liveRequest,
   parseLiveMessage,
+  studioShareRequest,
   type LiveScope,
   type ReactionNotice,
 } from "../../lib/live/message";
@@ -41,6 +42,11 @@ export interface BroadcastState {
    * 結び付いていればスタジオの所属者にだけ見せるライブを始められる。
    */
   readonly studioTied: boolean;
+  /**
+   * 「作業中を見せ合う」コレクションで結び付いた作品か (#859 / ADR 0131 決定 7)。真なら、
+   * エディタで開いている間は選ばなくても所属者に見える (作者はその回だけ止められる)。
+   */
+  readonly studioShared: boolean;
 }
 
 /**
@@ -96,9 +102,13 @@ export function liveScopeOf(
 export function liveView(
   presence: AuthorPresenceState,
   wanted: boolean,
-  onAir: boolean
+  onAir: boolean,
+  auto = false
 ): AuthorPresenceState {
-  if (!wanted) return "off";
+  // ライブを選んでいなくても、コレクションの「作業中を見せ合う」で所属者に見えている間 (#859) は
+  // ライブ中として見せる — 作者に知られないまま見えている状態を作らない (ADR 0131 決定 11)。
+  if (!wanted)
+    return auto && onAir && presence === "connected" ? "connected" : "off";
   if (presence === "connected") return onAir ? "connected" : "connecting";
   return presence;
 }
@@ -144,13 +154,48 @@ export function writeLiveWish(sketchId: string, scope: LiveScope | null): void {
   }
 }
 
-/** 作者として繋ぐ URL。ページと同じオリジンの ws / wss にする。 */
-export function authorLiveUrl(origin: string, sketchId: string): string {
+/**
+ * 自動で見せる回を止めたことをタブに覚える鍵 (#859)。`sessionStorage` なのでタブを閉じれば
+ * 忘れる — 止めるのは「この回」だけ (ライブの選択 `liveWishKey` と同じ作法)。
+ */
+export function studioShareOffKey(sketchId: string): string {
+  return `p5stage:studio-share-off:${sketchId}`;
+}
+
+/** タブに覚えた「この回はスタジオに見せない」を読む。使えない環境では false。 */
+export function readStudioShareOff(sketchId: string): boolean {
+  try {
+    return window.sessionStorage.getItem(studioShareOffKey(sketchId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** 「この回はスタジオに見せない」をタブに覚える (false なら消す)。書けなくても黙る。 */
+export function writeStudioShareOff(sketchId: string, off: boolean): void {
+  try {
+    if (off) window.sessionStorage.setItem(studioShareOffKey(sketchId), "1");
+    else window.sessionStorage.removeItem(studioShareOffKey(sketchId));
+  } catch {
+    // 覚えられないだけで、今の接続では止めている。
+  }
+}
+
+/**
+ * 作者として繋ぐ URL。ページと同じオリジンの ws / wss にする。「この回はスタジオに見せない」を
+ * 選んでいれば載せる (#859) — 繋いだ直後の突き合わせから止まっているように。
+ */
+export function authorLiveUrl(
+  origin: string,
+  sketchId: string,
+  studioShareOff = false
+): string {
   const url = new URL(
     `/api/sketches/${encodeURIComponent(sketchId)}/live/author`,
     origin
   );
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  if (studioShareOff) url.searchParams.set("studioShare", "off");
   return url.href;
 }
 
@@ -176,7 +221,7 @@ export interface AuthorPresenceOptions {
    * サーバがいまライブ中と答えたか (#691)。繋がっている間、突き合わせのたびに届く。
    * **繋がっていない間は false。**
    */
-  onLive?(live: boolean, studio: boolean): void;
+  onLive?(live: boolean, studio: boolean, auto: boolean): void;
   /**
    * 今この作品を見ている閲覧者の接続の数 (#205 第 4 段)。作者自身 (エディタ) は
    * 数えない。繋がっている間、閲覧者の出入りのたびに届く。**繋がっていない間は
@@ -220,6 +265,8 @@ export class AuthorPresence {
   #live = false;
   /** 選んだライブの向き (#858)。 */
   #scope: LiveScope = "public";
+  /** このタブで「この回はスタジオに見せない」を選んでいるか (#859)。 */
+  #studioShareOff = false;
 
   constructor(options: AuthorPresenceOptions) {
     this.#options = options;
@@ -269,6 +316,19 @@ export class AuthorPresence {
     }
   }
 
+  /**
+   * 「この回はスタジオに見せない」を選ぶ / 戻す (#859)。繋がっていればすぐ送り、繋ぎ直すときは
+   * 宛先に載せる (`authorLiveUrl`)。
+   */
+  setStudioShareOff(off: boolean): void {
+    if (off === this.#studioShareOff) return;
+    this.#studioShareOff = off;
+    const socket = this.#socket;
+    if (socket !== null && socket.readyState === WebSocket.OPEN) {
+      socket.send(studioShareRequest(off));
+    }
+  }
+
   /** ページを離れる。 */
   dispose(): void {
     this.setTarget(null);
@@ -277,8 +337,9 @@ export class AuthorPresence {
   #connect(sketchId: string): void {
     this.#emit("connecting");
 
+    const offAtConnect = this.#studioShareOff;
     const socket = new WebSocket(
-      authorLiveUrl(window.location.origin, sketchId)
+      authorLiveUrl(window.location.origin, sketchId, offAtConnect)
     );
     this.#socket = socket;
 
@@ -289,6 +350,10 @@ export class AuthorPresence {
       // 選んでいれば送る。選んでいない接続はライブにならない (サーバの既定) ので、
       // 送らなくてよい。
       if (this.#live) socket.send(liveRequest(true, this.#scope));
+      // 繋いでいる間に「この回はスタジオに見せない」を選び直していたら送る (#859)。
+      if (this.#studioShareOff !== offAtConnect) {
+        socket.send(studioShareRequest(this.#studioShareOff));
+      }
       this.#emit("connected");
       this.#startPing(socket);
     });
@@ -298,7 +363,7 @@ export class AuthorPresence {
       const message = parseLiveMessage(event.data);
       // 生存確認の応答・版の知らせ・壊れた値は捨てる。
       if (message?.type === "broadcast") {
-        this.#options.onLive?.(message.live, message.studio);
+        this.#options.onLive?.(message.live, message.studio, message.auto);
         this.#options.onViewers?.(message.live ? message.viewers : null);
       } else if (message?.type === "reactions") {
         this.#options.onReactionsSetting?.(message.accepting);
@@ -366,7 +431,7 @@ export class AuthorPresence {
   #emit(state: AuthorPresenceState): void {
     // 繋がっていない間の数は古い。繋がれば DO が今の数を送ってくる。
     if (state !== "connected") {
-      this.#options.onLive?.(false, false);
+      this.#options.onLive?.(false, false, false);
       this.#options.onViewers?.(null);
     }
     this.#options.onState?.(state);

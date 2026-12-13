@@ -8,12 +8,13 @@
 
 import type { Visibility } from "../sketches/sketch";
 
-import { isStudioTiedFor } from "../studios/live-tie";
+import { NO_STUDIO_TIE, studioTieFor } from "../studios/live-tie";
 
 import {
   canAttend,
   canBroadcast,
   canStudioBroadcast,
+  canStudioShare,
   planLiveSince,
   planStudioLiveSince,
   type LiveSubject,
@@ -41,6 +42,16 @@ const STUDIO_BROADCASTABLE_SQL = `visibility = 'unlisted'
           AND gist_deleted_at IS NULL
           AND deleted_at IS NULL`;
 
+/**
+ * コレクションの「作業中を見せ合う」で自動で立てる回 (#859) の条件。`presence.ts` の
+ * `canStudioShare` と同じで、公開範囲を問わない。公開のライブが立っている作品には立てない
+ * (公開のライブが包む — 公開とスタジオの旗を同時に立てない)。
+ */
+const STUDIO_SHAREABLE_SQL = `current_revision IS NOT NULL
+          AND gist_deleted_at IS NULL
+          AND deleted_at IS NULL
+          AND live_since IS NULL`;
+
 interface LiveSubjectRow {
   readonly visibility: string;
   readonly current_revision: string | null;
@@ -48,6 +59,7 @@ interface LiveSubjectRow {
   readonly live_since: number | null;
   readonly live_reactions: number | null;
   readonly studio_live_since?: number | null;
+  readonly studio_live_auto?: number | null;
   readonly owner_id?: number;
   readonly forked_from_sketch_id?: string | null;
 }
@@ -58,9 +70,15 @@ export interface LiveState {
   readonly live: boolean;
   /**
    * この後、スタジオの所属者にだけ見せるライブ中か (#858 / ADR 0131 — `studio_live_since`)。
-   * `live` と同時に真にはならない (公開範囲で分かれる)。
+   * `live` と同時に真にはならない (作者が選んだ回は公開範囲で分かれ、自動の回は公開のライブが
+   * 立っていれば立てない)。
    */
   readonly studioLive: boolean;
+  /**
+   * そのスタジオのライブが、コレクションの「作業中を見せ合う」で自動で立った回か (#859 —
+   * `studio_live_auto`)。`studioLive` が偽なら false。
+   */
+  readonly studioAuto: boolean;
   /**
    * 作者として在席できる作品か (`canAttend` — 書き出し済み・凍結していない・消していない)。
    * できなければ、呼び出し側が作者の接続を閉じる (#691 / ADR 0108)。
@@ -94,12 +112,14 @@ export async function syncLiveSince(
   sketchId: string,
   wanted: boolean,
   now: number,
-  studioWanted = false
+  studioWanted = false,
+  studioAuto = false
 ): Promise<LiveState> {
   const row = await db
     .prepare(
       `SELECT visibility, current_revision, gist_deleted_at, live_since,
-              live_reactions, studio_live_since, owner_id, forked_from_sketch_id
+              live_reactions, studio_live_since, studio_live_auto, owner_id,
+              forked_from_sketch_id
          FROM sketches
         WHERE id = ?`
     )
@@ -116,6 +136,7 @@ export async function syncLiveSince(
           gistDeletedAt: row.gist_deleted_at,
           liveSince: row.live_since,
           studioLiveSince: row.studio_live_since ?? null,
+          studioLiveAuto: row.studio_live_auto === 1,
         };
   const step = planLiveSince(subject, wanted);
   const liveReactions = row?.live_reactions === 1;
@@ -139,66 +160,97 @@ export async function syncLiveSince(
     await clearLiveSince(db, sketchId);
   }
 
-  const studioLive = await syncStudioLiveSince(
-    db,
-    sketchId,
-    row,
-    subject,
-    studioWanted,
-    now
-  );
-  return { live, studioLive, attendable, liveReactions };
+  const studio = await syncStudioLiveSince(db, sketchId, row, subject, {
+    explicit: studioWanted,
+    auto: studioAuto,
+    publicLive: live,
+    now,
+  });
+  return {
+    live,
+    studioLive: studio.live,
+    studioAuto: studio.auto,
+    attendable,
+    liveReactions,
+  };
 }
 
 /**
- * スタジオのライブの旗を突き合わせる (#858 / ADR 0131)。
+ * スタジオのライブの旗を突き合わせる (#858 / #859 / ADR 0131)。
  *
- * **結び付き (ADR 0090 決定 2) を読むのは、ライブを選んでいて限定公開のときだけ。** 公開作品・
- * 選んでいない作者のたびにスタジオの表を引かない。結び付きは作者本人を見る人として確かめる
- * (作者に見える結び付きが 1 つも無ければ、所属者の誰にも見えない)。誰に見せるかは閲覧者の
- * 入口が見る人ごとに確かめる。ライブ中も周期的な起床ごとに読み直すので、作者が除名された・
- * 作品をコレクションから外した、で次の起床に下りる。
+ * **結び付き (ADR 0090 決定 2) を読むのは、立ちうるときだけ** — 作者がスタジオ向けのライブを
+ * 選んでいて限定公開のとき (段階 1) か、作者が在席していて「この回はスタジオに見せない」を
+ * 選んでおらず、公開のライブが立っていないとき (段階 2 の自動の回)。結び付きは作者本人を
+ * 見る人として確かめる (作者に見える結び付きが無ければ、所属者の誰にも見えない)。誰に見せるかは
+ * 閲覧者の入口が見る人ごとに確かめる。周期的な起床ごとに読み直すので、作者が除名された・
+ * 作品をコレクションから外した・主催が設定を切った、で次の起床に下りる。
  */
 async function syncStudioLiveSince(
   db: D1Database,
   sketchId: string,
   row: LiveSubjectRow | null,
   subject: StudioLiveSubject | null,
-  wanted: boolean,
-  now: number
-): Promise<boolean> {
-  const tied =
-    row !== null &&
+  wish: {
+    readonly explicit: boolean;
+    readonly auto: boolean;
+    readonly publicLive: boolean;
+    readonly now: number;
+  }
+): Promise<{ readonly live: boolean; readonly auto: boolean }> {
+  const mayStand =
     subject !== null &&
-    wanted &&
-    canStudioBroadcast(subject) &&
-    row.owner_id !== undefined &&
-    (await isStudioTiedFor(
-      db,
-      {
-        id: sketchId,
-        ownerId: row.owner_id,
-        visibility: subject.visibility,
-        forkedFromSketchId: row.forked_from_sketch_id ?? null,
-      },
-      row.owner_id
-    ));
-  const step = planStudioLiveSince(subject, wanted, tied);
+    ((wish.explicit && canStudioBroadcast(subject)) ||
+      (wish.auto && !wish.publicLive && canStudioShare(subject)));
+  const tie =
+    mayStand && row !== null && row.owner_id !== undefined && subject !== null
+      ? await studioTieFor(
+          db,
+          {
+            id: sketchId,
+            ownerId: row.owner_id,
+            visibility: subject.visibility,
+            forkedFromSketchId: row.forked_from_sketch_id ?? null,
+          },
+          row.owner_id
+        )
+      : NO_STUDIO_TIE;
+  const step = planStudioLiveSince(subject, {
+    explicit: wish.explicit,
+    auto: wish.auto,
+    tie,
+    publicLive: wish.publicLive,
+  });
+  // 読んでから書くまでの間に作品が変わりうるので、立てる文そのものにその回の条件を持たせる。
+  const condition = step.auto ? STUDIO_SHAREABLE_SQL : STUDIO_BROADCASTABLE_SQL;
   if (step.write === "start") {
     const result = await db
       .prepare(
-        `UPDATE sketches SET studio_live_since = ?
+        `UPDATE sketches SET studio_live_since = ?, studio_live_auto = ?
           WHERE id = ? AND studio_live_since IS NULL
-            AND ${STUDIO_BROADCASTABLE_SQL}`
+            AND ${condition}`
       )
-      .bind(now, sketchId)
+      .bind(wish.now, step.auto ? 1 : 0, sketchId)
       .run();
-    return result.meta.changes > 0;
+    const live = result.meta.changes > 0;
+    return { live, auto: live && step.auto };
+  }
+  if (step.write === "mode") {
+    const result = await db
+      .prepare(
+        `UPDATE sketches SET studio_live_auto = ?
+          WHERE id = ? AND studio_live_since IS NOT NULL
+            AND ${condition}`
+      )
+      .bind(step.auto ? 1 : 0, sketchId)
+      .run();
+    // 条件から外れていた。次の突き合わせで下ろす (ここでは見せない側に倒す)。
+    const live = result.meta.changes > 0;
+    return { live, auto: live && step.auto };
   }
   if (step.write === "end") {
     await clearStudioLiveSince(db, sketchId);
   }
-  return step.live;
+  return { live: step.live, auto: step.auto };
 }
 
 /**
@@ -255,7 +307,7 @@ export async function clearStudioLiveSince(
 ): Promise<void> {
   await db
     .prepare(
-      `UPDATE sketches SET studio_live_since = NULL
+      `UPDATE sketches SET studio_live_since = NULL, studio_live_auto = 0
         WHERE id = ? AND studio_live_since IS NOT NULL`
     )
     .bind(sketchId)

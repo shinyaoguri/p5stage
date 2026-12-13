@@ -119,6 +119,17 @@ const { collection, templateUrl, cancelable = false } = Astro.props;
     <span>公開作品だけを受け付ける (限定公開の作品は出せません)</span>
   </label>
   <label class="studio-checkbox">
+    <input
+      name="shareWork"
+      type="checkbox"
+      checked={collection?.shareWork ?? false}
+    />
+    <span>
+      作業中を見せ合う
+      (出した作品と雛形から始めた作品を、作者がエディタで開いている間、所属者に見せます。作者はその回だけ止められます)
+    </span>
+  </label>
+  <label class="studio-checkbox">
     <input name="draft" type="checkbox" checked={collection?.draft ?? false} />
     <span>準備中 (メンバーには見せない)</span>
   </label>

@@ -39,6 +39,7 @@ import {
 } from "./studio-forms";
 import { EXPOSURE_NOTE, PICK_NOTE } from "./submit-dialog";
 import { GIST_CLONE_SUBMIT_NOTICE } from "../../lib/studios/gist-clone";
+import { SHARE_WORK_SUBMIT_NOTICE } from "../../lib/studios/share-work";
 
 /** 公開作品だけのコレクションで、限定公開の作品を公開に切り替える場所の案内 (#532)。 */
 const PUBLIC_ONLY_NOTE =
@@ -64,6 +65,8 @@ export interface EntryTarget {
   readonly limitReached: boolean;
   /** 公開作品だけを受け付けるか (#532)。メンバーには限定公開の作品を選ばせない。 */
   readonly publicOnly: boolean;
+  /** 作業中を見せ合うか (#859)。メンバーとして出すときに告知する。 */
+  readonly shareWork: boolean;
   /** 自分の作品のうち、このコレクションに置かれているものの状態 (無ければ `none`)。 */
   readonly states: Readonly<Record<string, SubmitTargetState>>;
   /**
@@ -282,6 +285,13 @@ export class StudioEntryDialog {
     if (this.#gistCloneNoticed()) {
       const note = this.#message(GIST_CLONE_SUBMIT_NOTICE);
       note.dataset.gistCloneNotice = "";
+      notes.push(note);
+    }
+    // 作業中を見せ合うコレクション (#859 / ADR 0131)。出すと、エディタで開いている間
+    // 所属者に見えるようになる。主催のピックは結び付きを作らないので出さない。
+    if (target.shareWork && this.#options.kind === "entry") {
+      const note = this.#message(SHARE_WORK_SUBMIT_NOTICE);
+      note.dataset.shareWorkNotice = "";
       notes.push(note);
     }
     this.#notes.replaceChildren(...notes);

@@ -14,7 +14,7 @@
  * - **自分の作品だけ** (決定 3)。主催が出すと、スタジオのページと同じくピックになる
  * - 案内はスタジオのページと同じものを出す: URL を知る人に見えるスタジオ (#283)、
  *   主催だけのコレクションに公開作品を出す確認 (#273)、主催が Gist をまとめて取得できること
- *   (#446)
+ *   (#446)、作業中を見せ合うコレクションであること (#859)
  *
  * コードを隠すピック (#273) はスタジオのページからだけ置ける。エディタは書いている最中の
  * 自分の作品を扱う場なので、判定と画面を単純に保つ。
@@ -28,6 +28,7 @@ import { frameDialog } from "../ui/dialog-frame";
 import { publicOnlyBlocks } from "../../lib/studios/access";
 import type { Visibility } from "../../lib/sketches/sketch";
 import { GIST_CLONE_SUBMIT_NOTICE } from "../../lib/studios/gist-clone";
+import { SHARE_WORK_SUBMIT_NOTICE } from "../../lib/studios/share-work";
 import { studioPath } from "../../lib/studios/paths";
 import {
   submitAction,
@@ -418,6 +419,13 @@ export class StudioSubmitDialog {
       this.#notes.appendChild(
         this.#message(GIST_CLONE_SUBMIT_NOTICE)
       ).dataset.gistCloneNote = "";
+    }
+    // 作業中を見せ合うコレクション (#859 / ADR 0131)。出すと、エディタで開いている間
+    // 所属者に見えるようになる。主催のピックは結び付きを作らないので出さない。
+    if (collection.shareWork && studio.kind === "entry") {
+      this.#notes.appendChild(
+        this.#message(SHARE_WORK_SUBMIT_NOTICE)
+      ).dataset.shareWorkNotice = "";
     }
 
     // 公開作品だけのコレクションに限定公開の作品は出せない (#532)。止めて、切り替えるよう言う。

@@ -194,6 +194,7 @@ export const DEADLINE_MAX = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
  *   締切が無ければ断る
  * - 1 人が出せる作品の数 `entryLimit` は 1〜99 の整数か null (無制限。#531)
  * - 公開作品だけを受け付けるか `publicOnly` は真偽値 (省略は false。#532)
+ * - 作業中を見せ合うか `shareWork` は真偽値 (省略は false。#859)
  */
 export function parseCollectionInput(
   body: unknown,
@@ -262,6 +263,10 @@ export function parseCollectionInput(
     publicOnly: flag(
       record.publicOnly,
       "公開作品だけを受け付けるかは true か false で指定してください"
+    ),
+    shareWork: flag(
+      record.shareWork,
+      "作業中を見せ合うかは true か false で指定してください"
     ),
   };
 }

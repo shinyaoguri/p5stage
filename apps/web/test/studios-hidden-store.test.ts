@@ -245,6 +245,7 @@ describe("コレクションの主催だけの設定", () => {
         closeAtDeadline: false,
         entryLimit: null,
         publicOnly: false,
+        shareWork: false,
       },
       NOW
     );
@@ -267,6 +268,7 @@ describe("コレクションの主催だけの設定", () => {
           closeAtDeadline: false,
           entryLimit: null,
           publicOnly: false,
+          shareWork: false,
         },
         NOW
       )

@@ -230,6 +230,8 @@ describe("作者の接続の覚え書き (#691)", () => {
       // 向きの無い覚え書き (#858 の前) は外へのライブとして読む。
       liveScope: "public",
       studioOnAir: false,
+      studioAuto: false,
+      studioShareOff: false,
     });
   });
 

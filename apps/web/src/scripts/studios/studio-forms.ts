@@ -616,6 +616,8 @@ export function startCollectionForm(
       closeAtDeadline: data.get("closeAtDeadline") !== null,
       // 公開作品だけを受け付けるか (#532)。
       publicOnly: data.get("publicOnly") !== null,
+      // 作業中を見せ合うか (#859)。
+      shareWork: data.get("shareWork") !== null,
       // 1 人が出せる作品の数 (#531)。空なら無制限。範囲はサーバが確かめる。
       entryLimit:
         text("entryLimit").trim() === "" ? null : Number(text("entryLimit")),

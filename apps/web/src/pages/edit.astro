@@ -216,7 +216,9 @@ const presencePingMs = presenceTiming(
     pingIntervalFrom,
     presenceTarget,
     readLiveWish,
+    readStudioShareOff,
     writeLiveWish,
+    writeStudioShareOff,
     type AuthorPresenceState,
   } from "../scripts/sketch/author-presence";
   import { BroadcastIndicator } from "../scripts/sketch/broadcast-indicator";
@@ -953,6 +955,7 @@ const presencePingMs = presenceTiming(
           inspector,
           onSave: () => savePanel.save(),
           onLiveChange: (live) => setLiveWanted(live),
+          onStudioShareChange: (off) => setStudioShareOff(off),
         },
       },
       {
@@ -1416,18 +1419,39 @@ const presencePingMs = presenceTiming(
     let onAir = false;
     /** サーバがスタジオの所属者にだけ見せるライブ中と答えたか (#858)。 */
     let onAirStudio = false;
+    /** そのうち、コレクションの「作業中を見せ合う」で自動で見せている回か (#859)。 */
+    let onAirAuto = false;
+    /** このタブで「この回はスタジオに見せない」を選んでいるか (#859)。 */
+    let studioShareOff = false;
     /**
      * スタジオに結び付いた作品か (#858 / ADR 0131)。開いた作品の応答から。限定公開でも
      * 結び付いていれば、所属者にだけ見せるライブを始められる。
      */
     const studioTied = opened?.studioTied ?? false;
+    /**
+     * 「作業中を見せ合う」コレクションで結び付いた作品か (#859 / ADR 0131 決定 7)。真なら
+     * 開いている間は選ばなくても所属者に見え、「共有」に「この回はスタジオに見せない」が出る。
+     */
+    let studioShared = opened?.studioShared ?? false;
     const paintLive = () => {
-      const state = liveView(presenceState, liveWanted, onAir);
+      const auto = onAirStudio && onAirAuto;
+      // 開いたまま見せ合うコレクションに出した作品は、サーバが自動の回を立てた知らせで知る。
+      // 一度知ったら、止めた後も「この回もスタジオに見せる」で戻せるよう出し続ける。
+      if (auto && !studioShared) {
+        studioShared = true;
+        shareMenu.update({ studioShared });
+      }
+      const state = liveView(presenceState, liveWanted, onAir, auto);
       root.dataset.broadcast = state;
-      broadcastIndicator.render(state, onAirStudio);
+      broadcastIndicator.render(state, onAirStudio, auto);
       liveFavicon.render(state);
       reactionsToggle.setPresence(state);
-      shareMenu.update({ presence: state, live: liveWanted });
+      shareMenu.update({
+        presence: state,
+        live: liveWanted,
+        studioAuto: auto,
+        studioShareOff,
+      });
     };
     const presence = new AuthorPresence({
       pingIntervalMs: pingIntervalFrom(root.dataset.presencePingMs),
@@ -1435,9 +1459,10 @@ const presencePingMs = presenceTiming(
         presenceState = state;
         paintLive();
       },
-      onLive: (live, studio) => {
+      onLive: (live, studio, auto) => {
         onAir = live;
         onAirStudio = studio;
+        onAirAuto = auto;
         paintLive();
       },
       // 今この作品を見ている数 (#205 第 4 段)。印の横に小さく添え、「共有」の状態の
@@ -1465,6 +1490,7 @@ const presencePingMs = presenceTiming(
       visibility: publicity.visibility,
       frozen: saver.frozen,
       studioTied,
+      studioShared,
     });
     /**
      * ライブを始める・終える (#691)。今の作品について選び、向き (#858 — 公開なら外へ、限定公開
@@ -1479,6 +1505,17 @@ const presencePingMs = presenceTiming(
       presence.setLive(liveWanted, scope);
       paintLive();
     };
+    /**
+     * 「この回はスタジオに見せない」を選ぶ / 戻す (#859 / ADR 0131 決定 10)。タブに覚えるので、
+     * 再読み込みでは戻らず、タブを閉じれば忘れる (次に開けばまた見える)。
+     */
+    const setStudioShareOff = (off: boolean) => {
+      const target = presenceTarget(presenceSubject());
+      studioShareOff = off && target !== null;
+      if (target !== null) writeStudioShareOff(target, studioShareOff);
+      presence.setStudioShareOff(studioShareOff);
+      paintLive();
+    };
     const syncPresence = () => {
       const subject = presenceSubject();
       shareMenu.update({
@@ -1487,9 +1524,14 @@ const presencePingMs = presenceTiming(
         visibility: subject.visibility,
         frozen: subject.frozen,
         studioTied: subject.studioTied,
+        studioShared: subject.studioShared,
       });
       if (!presenceReady) return;
       const target = presenceTarget(subject);
+      // 繋ぐ前に、タブに覚えた「この回はスタジオに見せない」を渡す (#859) — 繋いだ直後の
+      // 突き合わせから止まっているように (宛先に載る)。
+      studioShareOff = target !== null && readStudioShareOff(target);
+      presence.setStudioShareOff(studioShareOff);
       presence.setTarget(target);
       // ライブの選択はタブに覚えた値から。始められない作品 (限定公開へ変えた・凍結した)
       // になったら選択ごと取り消す — 公開へ戻しても勝手にライブへ戻らない。**選んだときと

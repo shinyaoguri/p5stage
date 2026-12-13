@@ -138,6 +138,12 @@ export interface Sketch {
    */
   readonly studioLiveSince: number | null;
   /**
+   * スタジオのライブが、コレクションの「作業中を見せ合う」で自動で立った回か (#859)。
+   * 旗 (`studioLiveSince`) が立っていなければ意味を持たない。自動の回は公開作品にも立ち、
+   * 見せる相手は見せ合うコレクションで結び付いた所属者だけ (`live-tie.ts` の `seesStudioLive`)。
+   */
+  readonly studioLiveAuto: boolean;
+  /**
    * ライブ中に閲覧者からのリアクションを受け付けるか (#206 / ADR 0039)。作品ごとの設定で、
    * 既定は false。ライブでない間も値は残る (ライブをまたいで覚える)。
    */

@@ -11,9 +11,13 @@
  * スタジオと関わりの無い作品のライブは並べない — 授業のスタジオに個人の作品が並ぶのは
  * 所属者が意図していない見せ方なので、作者の行為 (出す・雛形から始める) で線を引く。
  *
+ * コレクションの「作業中を見せ合う」で自動で立った回 (#859 / ADR 0131 決定 8) は、**見せ合う
+ * コレクションに関わる作品だけ**を並べる。作品を見せ合わないコレクションにも出していても、
+ * そちらの線では作業中を見せない (`live-tie.ts` の `seesStudioLive` と同じ線)。
+ *
  * **所属者にだけ出す。** 外に開いたスタジオで非所属者にメンバーの名前を出さないのと同じで
- * (ADR 0043)、ライブの欄は誰が所属者かを明かす。限定公開の作品はそもそもライブにならない
- * (ADR 0037 決定 5)。
+ * (ADR 0043)、ライブの欄は誰が所属者かを明かす。限定公開の作品は、スタジオの所属者にだけ
+ * 見せるライブ (ADR 0131) のときだけ並ぶ。
  *
  * **0 件なら欄ごと出さない** (null)。「誰も書いていない」を見せない (トップの棚と同じ)。
  */
@@ -34,37 +38,57 @@ const CANDIDATE_LIMIT = 50;
 
 /** 絞るのに要る、見えるコレクションの形 (`StudioPageCollection` の一部)。 */
 export interface LiveScopeCollection {
-  readonly collection: { readonly templateSketchId: string | null };
+  readonly collection: {
+    readonly templateSketchId: string | null;
+    /** 「作業中を見せ合う」コレクションか (#859)。 */
+    readonly shareWork: boolean;
+  };
   readonly entries: readonly { readonly sketch: { readonly id: string } }[];
+}
+
+/** 絞るのに要る作品の形。 */
+export interface LiveScopeSketch {
+  readonly id: string;
+  readonly forkedFromSketchId: string | null;
+  readonly liveSince: number | null;
+  readonly studioLiveSince: number | null;
+  readonly studioLiveAuto: boolean;
+}
+
+/** コレクションのどれかに関わる作品か (出された・雛形から直に派生した)。 */
+function relatesTo(
+  sketch: LiveScopeSketch,
+  collections: readonly LiveScopeCollection[]
+): boolean {
+  return collections.some(
+    (c) =>
+      c.entries.some((entry) => entry.sketch.id === sketch.id) ||
+      (sketch.forkedFromSketchId !== null &&
+        c.collection.templateSketchId === sketch.forkedFromSketchId)
+  );
 }
 
 /**
  * ライブ中の作品 (ライブの新しい順) から、見えるコレクションに関わる作品だけを残す。
+ * 自動で立ったスタジオのライブ (公開のライブではない回) は、見せ合うコレクションに関わる作品だけ。
  * 並びは変えず、`limit` で切る。
  */
-export function pickStudioLive<
-  T extends { readonly id: string; readonly forkedFromSketchId: string | null },
->(
+export function pickStudioLive<T extends LiveScopeSketch>(
   sketches: readonly T[],
   collections: readonly LiveScopeCollection[],
   limit: number
 ): T[] {
-  const entryIds = new Set(
-    collections.flatMap((c) => c.entries.map((entry) => entry.sketch.id))
-  );
-  const templateIds = new Set(
-    collections.flatMap((c) =>
-      c.collection.templateSketchId === null
-        ? []
-        : [c.collection.templateSketchId]
-    )
-  );
+  const sharing = collections.filter((c) => c.collection.shareWork);
   return sketches
-    .filter(
-      (sketch) =>
-        entryIds.has(sketch.id) ||
-        (sketch.forkedFromSketchId !== null &&
-          templateIds.has(sketch.forkedFromSketchId))
+    .filter((sketch) =>
+      relatesTo(
+        sketch,
+        sketch.liveSince === null &&
+          sketch.studioLiveSince !== null &&
+          sketch.studioLiveAuto
+          ? sharing
+          : collections
+      )
     )
     .slice(0, limit);
 }

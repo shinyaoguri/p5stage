@@ -54,6 +54,8 @@ export interface DuplicatedCollection {
   readonly entryLimit: number | null;
   /** 公開作品だけを受け付けるか (#532)。設定の一部として写す。 */
   readonly publicOnly: boolean;
+  /** 作業中を見せ合うか (#859)。設定の一部として写す。 */
+  readonly shareWork: boolean;
 }
 
 /**
@@ -79,5 +81,6 @@ export function duplicateCollections(
       closeAtDeadline: collection.closeAtDeadline,
       entryLimit: collection.entryLimit,
       publicOnly: collection.publicOnly,
+      shareWork: collection.shareWork,
     }));
 }

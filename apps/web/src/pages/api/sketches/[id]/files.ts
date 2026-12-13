@@ -56,7 +56,7 @@ import {
   unsavableFileNames,
 } from "../../../../lib/sketches/gist-payload";
 import { githubOrigins } from "../../../../lib/session/context";
-import { isStudioTiedFor } from "../../../../lib/studios/live-tie";
+import { studioTieFor } from "../../../../lib/studios/live-tie";
 import { isSketchId } from "../../../../lib/sketches/id";
 import { licenseTextFor } from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
@@ -496,6 +496,11 @@ interface SketchAboutExtra {
    * 変えても使えるよう、公開範囲を問わずに返す。
    */
   readonly studioTied: boolean;
+  /**
+   * 「作業中を見せ合う」コレクションで結び付いた作品か (#859 / ADR 0131 決定 7)。真なら
+   * エディタで開いている間は所属者に見え、エディタは「この回はスタジオに見せない」を出す。
+   */
+  readonly studioShared: boolean;
 }
 
 async function aboutExtra(
@@ -503,13 +508,18 @@ async function aboutExtra(
   ownerLogin: string
 ): Promise<SketchAboutExtra> {
   const forkedFrom = sketch.forkedFromSketchId;
-  const [parent, studioTied] = await Promise.all([
+  const [parent, tie] = await Promise.all([
     forkedFrom === null
       ? null
       : getSketchWithOwner(env.DB, forkedFrom).then(describeParent),
-    isStudioTiedFor(env.DB, sketch, sketch.ownerId),
+    studioTieFor(env.DB, sketch, sketch.ownerId),
   ]);
-  return { ownerLogin, parent, studioTied };
+  return {
+    ownerLogin,
+    parent,
+    studioTied: tie.tied,
+    studioShared: tie.shared,
+  };
 }
 
 /**

@@ -128,6 +128,7 @@ describe("parseCollectionInput", () => {
       closeAtDeadline: false,
       entryLimit: null,
       publicOnly: false,
+      shareWork: false,
     });
   });
 
@@ -143,6 +144,7 @@ describe("parseCollectionInput", () => {
       closeAtDeadline: false,
       entryLimit: null,
       publicOnly: false,
+      shareWork: false,
     });
     expect(
       parseCollectionInput({ title: "第 1 回", deadlineAt: null }, ORIGIN)
@@ -248,6 +250,21 @@ describe("parseCollectionInput", () => {
     expect(() =>
       parseCollectionInput({ title: "t", publicOnly: "true" }, ORIGIN)
     ).toThrow("公開作品だけを受け付けるかは true か false で指定してください");
+  });
+
+  it("作業中を見せ合うかを真偽値で読み、省略は見せ合わない (#859)", () => {
+    expect(
+      parseCollectionInput({ title: "t", shareWork: true }, ORIGIN).shareWork
+    ).toBe(true);
+    expect(
+      parseCollectionInput({ title: "t", shareWork: false }, ORIGIN).shareWork
+    ).toBe(false);
+    expect(parseCollectionInput({ title: "t" }, ORIGIN).shareWork).toBe(false);
+    for (const shareWork of ["true", 1, null]) {
+      expect(() =>
+        parseCollectionInput({ title: "t", shareWork }, ORIGIN)
+      ).toThrow("作業中を見せ合うかは true か false で指定してください");
+    }
   });
 
   it("準備中・主催だけは真偽値だけを受ける", () => {

@@ -170,6 +170,11 @@ export interface OpenedSketch {
    * ライブを始められるかに使う。読めなければ false (始められない側に倒す)。
    */
   readonly studioTied: boolean;
+  /**
+   * 「作業中を見せ合う」コレクションで結び付いた作品か (#859)。読めなければ false
+   * (「この回はスタジオに見せない」を出さない — サーバは結び付きを確かめて立てる)。
+   */
+  readonly studioShared: boolean;
   /** 派生元。派生でない・読めなければ null。出し分けはサーバが済ませている。 */
   readonly parent: SketchAboutParent | null;
   /** 一覧に載せない理由 (#551 / ADR 0084)。載せてよい・読めなければ null。 */
@@ -258,6 +263,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       ownerLogin?: unknown;
       parent?: unknown;
       studioTied?: unknown;
+      studioShared?: unknown;
     } | null;
   };
   const title = body.sketch?.title;
@@ -295,6 +301,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       typeof body.about?.ownerLogin === "string" ? body.about.ownerLogin : null,
     parent: readAboutParent(body.about?.parent),
     studioTied: body.about?.studioTied === true,
+    studioShared: body.about?.studioShared === true,
     listingHold: readListingHold(body.sketch),
     moderationHold: readModerationHold(body.sketch),
   };

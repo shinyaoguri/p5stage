@@ -39,6 +39,7 @@ function sketch(overrides: Partial<SketchWithOwner> = {}): SketchWithOwner {
     likeCount: 0,
     liveSince: null,
     studioLiveSince: null,
+    studioLiveAuto: false,
     liveReactions: false,
     aiInvolvement: null,
     listingHold: null,
@@ -102,6 +103,7 @@ describe("toSketchCards", () => {
         sketch({
           liveSince: NOW,
           studioLiveSince: null,
+          studioLiveAuto: false,
           currentRevision: REVISION,
           thumbnailRevision: REVISION,
           motionThumbnail: null,

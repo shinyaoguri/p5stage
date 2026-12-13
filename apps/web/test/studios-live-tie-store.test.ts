@@ -14,7 +14,12 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { syncLiveSince } from "../src/lib/live/presence-store";
-import { isStudioTiedFor } from "../src/lib/studios/live-tie";
+import { viewerSeesLatest } from "../src/lib/sketches/edit-visibility";
+import {
+  isStudioTiedFor,
+  seesStudioLive,
+  studioTieFor,
+} from "../src/lib/studios/live-tie";
 
 /** `node:sqlite` を、ここで使う範囲の D1 の形に合わせる。 */
 function asD1(sqlite: DatabaseSync): D1Database {
@@ -256,5 +261,228 @@ describe("syncLiveSince のスタジオの旗 (#858)", () => {
     const state = await syncLiveSince(db, "s", false, NOW, true);
     expect(state.studioLive).toBe(true);
     expect(flag().studio_live_since).toBe(NOW - 1);
+  });
+});
+
+/** コレクションを「作業中を見せ合う」にする (#859)。 */
+function shareWork(collectionId = COLLECTION, on = true): void {
+  sqlite.exec(
+    `UPDATE studio_collections SET share_work = ${on ? 1 : 0} WHERE id = '${collectionId}'`
+  );
+}
+
+describe("studioTieFor の見せ合いの線 (#859)", () => {
+  it("見せ合うコレクションに出した作品は、所属者に shared で結び付く", async () => {
+    sketch("s");
+    enter("s");
+    shareWork();
+    expect(await studioTieFor(db, subject("s"), MEMBER)).toEqual({
+      tied: true,
+      shared: true,
+    });
+  });
+
+  it("普通のコレクションに出しただけなら、結び付くが shared ではない", async () => {
+    sketch("s");
+    enter("s");
+    expect(await studioTieFor(db, subject("s"), MEMBER)).toEqual({
+      tied: true,
+      shared: false,
+    });
+  });
+
+  it("見せ合うコレクションの雛形から直に派生した作品も shared で結び付く", async () => {
+    sketch("template", { owner: HOST });
+    sketch("s", { forkedFrom: "template" });
+    sqlite.exec(
+      `UPDATE studio_collections SET template_sketch_id = 'template' WHERE id = '${COLLECTION}'`
+    );
+    shareWork();
+    expect(await studioTieFor(db, subject("s", "template"), MEMBER)).toEqual({
+      tied: true,
+      shared: true,
+    });
+  });
+
+  it("準備中の見せ合うコレクションは、主催にしか shared にならない", async () => {
+    sketch("s");
+    enter("s");
+    shareWork();
+    sqlite.exec(
+      `UPDATE studio_collections SET draft = 1 WHERE id = '${COLLECTION}'`
+    );
+    expect((await studioTieFor(db, subject("s"), MEMBER)).shared).toBe(false);
+    expect((await studioTieFor(db, subject("s"), HOST)).shared).toBe(true);
+  });
+
+  it("所属していない人は shared にならない", async () => {
+    sketch("s");
+    enter("s");
+    shareWork();
+    expect(await studioTieFor(db, subject("s"), OUTSIDER)).toEqual({
+      tied: false,
+      shared: false,
+    });
+  });
+});
+
+describe("syncLiveSince の自動の回 (#859)", () => {
+  const flag = () =>
+    sqlite
+      .prepare(
+        "SELECT live_since, studio_live_since, studio_live_auto FROM sketches WHERE id = 's'"
+      )
+      .get() as {
+      live_since: number | null;
+      studio_live_since: number | null;
+      studio_live_auto: number;
+    };
+
+  it("見せ合うコレクションに結び付いた作品は、作者が在席しているだけで立つ (自動の回として)", async () => {
+    sketch("s");
+    enter("s");
+    shareWork();
+    const state = await syncLiveSince(db, "s", false, NOW, false, true);
+    expect(state).toMatchObject({
+      live: false,
+      studioLive: true,
+      studioAuto: true,
+    });
+    expect(flag()).toEqual({
+      live_since: null,
+      studio_live_since: NOW,
+      studio_live_auto: 1,
+    });
+  });
+
+  it("設定がオフのコレクションでは、在席だけでは立たない (段階 1 のまま)", async () => {
+    sketch("s");
+    enter("s");
+    const state = await syncLiveSince(db, "s", false, NOW, false, true);
+    expect(state.studioLive).toBe(false);
+    expect(flag().studio_live_since).toBeNull();
+  });
+
+  it("「この回はスタジオに見せない」(自動の回を求めない) なら下ろす", async () => {
+    sketch("s", { studioLiveSince: NOW - 1 });
+    sqlite.exec("UPDATE sketches SET studio_live_auto = 1 WHERE id = 's'");
+    enter("s");
+    shareWork();
+    const state = await syncLiveSince(db, "s", false, NOW, false, false);
+    expect(state).toMatchObject({ studioLive: false, studioAuto: false });
+    expect(flag()).toMatchObject({
+      studio_live_since: null,
+      studio_live_auto: 0,
+    });
+  });
+
+  it("公開作品にもスタジオの旗だけを立て、公開のライブにはしない", async () => {
+    sketch("s", { visibility: "public" });
+    enter("s");
+    shareWork();
+    const state = await syncLiveSince(db, "s", false, NOW, false, true);
+    expect(state).toMatchObject({ live: false, studioLive: true });
+    expect(flag()).toEqual({
+      live_since: null,
+      studio_live_since: NOW,
+      studio_live_auto: 1,
+    });
+  });
+
+  it("公開のライブを選んでいる間は、自動の回を立てない (公開のライブが包む)", async () => {
+    sketch("s", { visibility: "public" });
+    enter("s");
+    shareWork();
+    const state = await syncLiveSince(db, "s", true, NOW, false, true);
+    expect(state).toMatchObject({ live: true, studioLive: false });
+    expect(flag()).toMatchObject({ live_since: NOW, studio_live_since: null });
+  });
+
+  it("自動の回の最中にスタジオ向けのライブを選ぶと、旗を立てたまま作者が選んだ回へ移る", async () => {
+    sketch("s", { studioLiveSince: NOW - 1 });
+    sqlite.exec("UPDATE sketches SET studio_live_auto = 1 WHERE id = 's'");
+    enter("s");
+    shareWork();
+    const state = await syncLiveSince(db, "s", false, NOW, true, true);
+    expect(state).toMatchObject({ studioLive: true, studioAuto: false });
+    expect(flag()).toEqual({
+      live_since: null,
+      studio_live_since: NOW - 1,
+      studio_live_auto: 0,
+    });
+  });
+
+  it("主催が設定を切ったら、次の突き合わせで下ろす", async () => {
+    sketch("s", { studioLiveSince: NOW - 1 });
+    sqlite.exec("UPDATE sketches SET studio_live_auto = 1 WHERE id = 's'");
+    enter("s");
+    const state = await syncLiveSince(db, "s", false, NOW, false, true);
+    expect(state.studioLive).toBe(false);
+    expect(flag().studio_live_since).toBeNull();
+  });
+});
+
+describe("自動の回を見せる相手 (#859 / ADR 0131 決定 8)", () => {
+  const OTHER_STUDIO = "studio-tie-0002";
+  const OTHER_COLLECTION = "collection-2";
+  const OTHER_MEMBER = 5;
+
+  beforeEach(() => {
+    sqlite.exec(
+      `INSERT INTO users (id, login, avatar_url, created_at, updated_at)
+       VALUES (${OTHER_MEMBER}, 'other', NULL, 0, 0)`
+    );
+    sqlite.exec(
+      `INSERT INTO studios (id, owner_id, title, description, invite_token, created_at, updated_at)
+       VALUES ('${OTHER_STUDIO}', ${HOST}, 't2', '', 'token2', 0, 0)`
+    );
+    sqlite.exec(
+      `INSERT INTO studio_members (studio_id, user_id, role, joined_at) VALUES
+         ('${OTHER_STUDIO}', ${HOST}, 'host', 1),
+         ('${OTHER_STUDIO}', ${AUTHOR}, 'member', 2),
+         ('${OTHER_STUDIO}', ${OTHER_MEMBER}, 'member', 3)`
+    );
+    sqlite.exec(
+      `INSERT INTO studio_collections (id, studio_id, title, position, created_at, updated_at)
+       VALUES ('${OTHER_COLLECTION}', '${OTHER_STUDIO}', 'c2', 0, 0, 0)`
+    );
+    // 作品を、見せ合うコレクション (STUDIO) と普通のコレクション (OTHER_STUDIO) の両方に出す。
+    sketch("s", { studioLiveSince: NOW - 1 });
+    enter("s");
+    sqlite.exec(
+      `INSERT INTO studio_entries (collection_id, sketch_id, added_by, added_at, added_revision, kind)
+       VALUES ('${OTHER_COLLECTION}', 's', ${AUTHOR}, 0, 'rev', 'entry')`
+    );
+    shareWork();
+  });
+
+  it("自動の回は、見せ合うコレクションで結び付いた所属者にだけ見せる", async () => {
+    const member = await studioTieFor(db, subject("s"), MEMBER);
+    const other = await studioTieFor(db, subject("s"), OTHER_MEMBER);
+    expect(seesStudioLive(member, true)).toBe(true);
+    // 普通のコレクションでだけ結び付いた別のスタジオの所属者には、作業中を流さない。
+    expect(other).toEqual({ tied: true, shared: false });
+    expect(seesStudioLive(other, true)).toBe(false);
+    // 作者が選んだ回なら、段階 1 のとおり結び付いた所属者に見せる。
+    expect(seesStudioLive(other, false)).toBe(true);
+  });
+
+  it("編集中の版も、自動の回なら見せ合うコレクションの所属者にだけ返す", async () => {
+    const live = {
+      id: "s",
+      ownerId: AUTHOR,
+      visibility: "unlisted" as const,
+      currentRevision: "rev",
+      gistDeletedAt: null,
+      liveSince: null,
+      studioLiveSince: NOW - 1,
+      forkedFromSketchId: null,
+    };
+    const auto = { ...live, studioLiveAuto: true };
+    expect(await viewerSeesLatest(db, auto, MEMBER)).toBe(true);
+    expect(await viewerSeesLatest(db, auto, OTHER_MEMBER)).toBe(false);
+    expect(await viewerSeesLatest(db, auto, OUTSIDER)).toBe(false);
+    const chosen = { ...live, studioLiveAuto: false };
+    expect(await viewerSeesLatest(db, chosen, OTHER_MEMBER)).toBe(true);
   });
 });

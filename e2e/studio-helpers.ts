@@ -146,6 +146,8 @@ export async function addCollection(
     entryLimit?: number;
     /** 公開作品だけを受け付ける (#532)。 */
     publicOnly?: boolean;
+    /** 作業中を見せ合う (#859)。 */
+    shareWork?: boolean;
     draft?: boolean;
     hostsOnly?: boolean;
     /** 雛形の作品ページの URL か作品 ID (#276)。 */
@@ -169,6 +171,9 @@ export async function addCollection(
   if (fields.publicOnly === true) {
     await panel.getByLabel(/^公開作品だけを受け付ける/).check();
   }
+  if (fields.shareWork === true) {
+    await panel.getByLabel(/^作業中を見せ合う/).check();
+  }
   if (fields.entryLimit !== undefined) {
     await panel
       .getByLabel(/^1 人が出せる作品の数/)
@@ -181,7 +186,7 @@ export async function addCollection(
     await panel.getByLabel(/主催だけが見る/).check();
   }
   if (fields.template !== undefined) {
-    await panel.getByLabel(/雛形/).fill(fields.template);
+    await panel.getByLabel(/^雛形/).fill(fields.template);
   }
   await panel.getByRole("button", { name: "足す" }).click();
   await expect(collection(page, fields.title)).toBeVisible();

@@ -132,6 +132,7 @@ describe("繋ぐ作品", () => {
     visibility: "public",
     frozen: false,
     studioTied: false,
+    studioShared: false,
   };
 
   it("保存済みの公開作品を開いているときは繋ぐ", () => {
