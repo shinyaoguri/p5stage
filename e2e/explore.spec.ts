@@ -82,7 +82,7 @@ test.describe("フィード (/explore)", () => {
     ).toHaveAttribute("href", "/edit");
   });
 
-  test("HTML の再検証を求め、正典 URL を申告する", async ({ page }) => {
+  test("HTML の再検証を求め、正規 URL を申告する", async ({ page }) => {
     const response = await page.goto("/explore");
 
     expect(response?.headers()["cache-control"]).toBe(
