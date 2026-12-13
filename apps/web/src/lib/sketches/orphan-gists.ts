@@ -136,6 +136,11 @@ export async function forgetOrphanGist(
       .prepare(`DELETE FROM gist_blobs WHERE gist_id = ? AND ${unreferenced}`)
       .bind(gistId, gistId),
     db
+      .prepare(
+        `DELETE FROM gist_save_months WHERE gist_id = ? AND ${unreferenced}`
+      )
+      .bind(gistId, gistId),
+    db
       .prepare(`DELETE FROM orphan_gists WHERE gist_id = ? AND ${unreferenced}`)
       .bind(gistId, gistId),
   ]);

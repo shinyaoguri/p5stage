@@ -18,6 +18,8 @@
  * - 消す版の `blob_refs` は、消す前に `gist_blobs` へ写す。マイグレーション 0048 からデプロイ
  *   までの間に古い Worker が書いた参照は `blob_refs` にしか無く、写さずに消すとその版の
  *   アセットが回収される (ADR 0109 実装時の注記)
+ * - 消す版を保存した月は、消す前に `gist_save_months` へ写す (#748)。プロフィールの年表の
+ *   「手を入れた月」は版の保存時刻から作るので、写さずに消すとその月が年表から欠ける
  *
  * 走るのは日次の Cron からだけ。**保存の経路では消さない** — 保存の失敗と片付けの失敗を
  * 混ぜない (決定 2)。1 起動のクエリ数は ADR 0047 の予算に収める (D1 は約 1 + 1 +
@@ -27,6 +29,7 @@
 import { env } from "cloudflare:workers";
 
 import { readGcState, writeGcState } from "../assets/store";
+import { tokyoDate } from "../users/activity";
 
 import { revisionKey } from "./revision-store";
 import { REVISION_RETENTION } from "./revision-view";
@@ -39,6 +42,9 @@ export const REVISION_LIMIT = 900;
 
 /** `IN (...)` に並べる版の数。D1 の 1 文の束縛値 (100 個) に、Gist の ID の 1 個を足して収める。 */
 const IN_CHUNK = 90;
+
+/** 印の upsert 1 文に並べる月の数。1 行 3 個の束縛値で、D1 の 1 文の上限 (100 個) に収める。 */
+const MONTH_CHUNK = 30;
 
 /** 続きの位置 (`gc_state`)。最後まで片付け終えた作品の ID。 */
 const CURSOR_KEY = "revision_retention_cursor";
@@ -119,6 +125,13 @@ export async function listRetentionCandidates(
   }));
 }
 
+/** 消す版。保存した時刻は年表の印 (`gist_save_months`) へ写すのに使う。 */
+export interface ExpiredRevision {
+  readonly revision: string;
+  /** 台帳の `created_at` (p5stage がコピーを持った時刻)。 */
+  readonly createdAt: number;
+}
+
 /**
  * 消す版を選ぶ。台帳の新しい方から `keep` 行 (凍結なら 0) の外で、止めた版でないもの。
  * 並びは台帳の時刻 (`listRevisions` と同じ) で、同じ時刻は SHA で決める。
@@ -127,11 +140,11 @@ export async function listExpiredRevisions(
   db: D1Database,
   candidate: RetentionCandidate,
   limit: number
-): Promise<string[]> {
+): Promise<ExpiredRevision[]> {
   const keep = candidate.frozen ? 0 : REVISION_RETENTION;
   const { results } = await db
     .prepare(
-      `SELECT r.revision
+      `SELECT r.revision, r.created_at
          FROM gist_revisions r
          JOIN sketches s ON s.id = ?1
         WHERE r.gist_id = ?2
@@ -145,9 +158,27 @@ export async function listExpiredRevisions(
         LIMIT ?4`
     )
     .bind(candidate.id, candidate.gistId, keep, limit)
-    .all<{ readonly revision: string }>();
+    .all<{ readonly revision: string; readonly created_at: number }>();
 
-  return results.map((row) => row.revision);
+  return results.map((row) => ({
+    revision: row.revision,
+    createdAt: row.created_at,
+  }));
+}
+
+/**
+ * 消す版を、保存した月 (東京の暦) ごとの最後の保存にまとめる。年表の月の切り方
+ * (`activity.ts`) と同じ暦で切る。
+ */
+export function lastSaveByMonth(
+  expired: readonly ExpiredRevision[]
+): { readonly month: string; readonly lastSavedAt: number }[] {
+  const byMonth = new Map<string, number>();
+  for (const { createdAt } of expired) {
+    const month = tokyoDate(createdAt).slice(0, 7);
+    byMonth.set(month, Math.max(byMonth.get(month) ?? createdAt, createdAt));
+  }
+  return [...byMonth].map(([month, lastSavedAt]) => ({ month, lastSavedAt }));
 }
 
 /**
@@ -155,13 +186,38 @@ export async function listExpiredRevisions(
  *
  * 版ごとの参照 (`blob_refs`) は消す前に `gist_blobs` へ写す。凍結した作品は写さずに
  * `gist_blobs` を落とす (Gist から古い版を取ることはもう無い)。
+ *
+ * 消す版を保存した月は、凍結の有無によらず `gist_save_months` へ写す (#748)。同じ batch
+ * なので、台帳から消えたのに印が無い、は起きない。印はその月の最後の保存を持つ
+ * (古い版から順に消すので、後の起動ほど遅い時刻が来るが、順に頼らず大きい方を残す)。
  */
 export async function forgetRevisions(
   db: D1Database,
   candidate: RetentionCandidate,
-  revisions: readonly string[]
+  expired: readonly ExpiredRevision[]
 ): Promise<void> {
   const statements: D1PreparedStatement[] = [];
+  const months = lastSaveByMonth(expired);
+  for (let index = 0; index < months.length; index += MONTH_CHUNK) {
+    const chunk = months.slice(index, index + MONTH_CHUNK);
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO gist_save_months (gist_id, month, last_saved_at)
+           VALUES ${chunk.map(() => "(?, ?, ?)").join(", ")}
+           ON CONFLICT (gist_id, month) DO UPDATE
+             SET last_saved_at = MAX(last_saved_at, excluded.last_saved_at)`
+        )
+        .bind(
+          ...chunk.flatMap((mark) => [
+            candidate.gistId,
+            mark.month,
+            mark.lastSavedAt,
+          ])
+        )
+    );
+  }
+  const revisions = expired.map((entry) => entry.revision);
   for (let index = 0; index < revisions.length; index += IN_CHUNK) {
     const chunk = revisions.slice(index, index + IN_CHUNK);
     const placeholders = chunk.map(() => "?").join(", ");
@@ -211,7 +267,7 @@ async function retainSketch(
   if (expired.length > 0) {
     // R2 → D1 の順。R2 で投げたら台帳は触らない (次の周回がやり直す)。
     await bucket.delete(
-      expired.map((revision) => revisionKey(candidate.gistId, revision))
+      expired.map(({ revision }) => revisionKey(candidate.gistId, revision))
     );
   }
   // 凍結した作品は、消す版が無くても `gist_blobs` を落とす。

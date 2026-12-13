@@ -1649,6 +1649,10 @@ export async function deleteSketch(
     db
       .prepare(`DELETE FROM gist_blobs WHERE gist_id IN (${tombstone})`)
       .bind(id, now),
+    // 片付けた版の月の印 (#748)。版の台帳から写したものなので、台帳と一緒に落とす。
+    db
+      .prepare(`DELETE FROM gist_save_months WHERE gist_id IN (${tombstone})`)
+      .bind(id, now),
     db.prepare(tombstone).bind(id, now),
   ]);
 

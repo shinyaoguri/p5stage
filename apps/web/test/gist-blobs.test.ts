@@ -206,6 +206,45 @@ describe("台帳を落とす経路", () => {
   });
 });
 
+/**
+ * 片付けた版を保存した月の印 (`gist_save_months` — #748) も、Gist の台帳と同じ経路で落とす。
+ * 印は版の台帳から写したものなので、台帳が消える経路で残すと、どの作品からも引けない行が残る。
+ */
+describe("片付けた版の月の印を落とす経路 (#748)", () => {
+  beforeEach(() => {
+    sqlite.exec(
+      `INSERT INTO gist_save_months (gist_id, month, last_saved_at)
+       VALUES ('${GIST}', '2026-11', 1), ('${GIST}', '2026-12', 2),
+              ('${OTHER_GIST}', '2026-11', 1)`
+    );
+  });
+
+  function marks(): string[] {
+    return sqlite
+      .prepare(
+        "SELECT gist_id, month FROM gist_save_months ORDER BY gist_id, month"
+      )
+      .all()
+      .map((row) => `${String(row.gist_id)} ${String(row.month)}`);
+  }
+
+  it("作品を消したら、その Gist の印だけを落とす", async () => {
+    await deleteSketch(db, SKETCH, OWNER + 1, 5);
+    expect(marks()).toHaveLength(3);
+
+    await deleteSketch(db, SKETCH, OWNER, 5);
+    expect(marks()).toEqual(["gist-other 2026-11"]);
+  });
+
+  it("孤児の Gist を回収したら、その Gist の印だけを落とす", async () => {
+    await forgetOrphanGist(db, GIST);
+    expect(marks()).toHaveLength(3);
+
+    await forgetOrphanGist(db, OTHER_GIST);
+    expect(marks()).toEqual(["gist-own 2026-11", "gist-own 2026-12"]);
+  });
+});
+
 describe("migration 0048 (既存の参照の埋め戻し)", () => {
   it("版ごとの参照から、Gist とアセットの組を重複なく埋める", () => {
     sqlite = new DatabaseSync(":memory:");
