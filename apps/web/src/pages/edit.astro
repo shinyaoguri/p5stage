@@ -815,11 +815,11 @@ const presencePingMs = presenceTiming(
       // Gist の見出し (タイトルファイル) を書いた分だけ Gist の版が進む (#303)。
       // ライセンスの変更と同じく、下書きの版を進めて「古い版の上の下書き」と
       // 見なされないようにする (#168)。
-      onRevision: (sketchId, revision) => {
+      onRevision: (sketchId, revision, committedAt) => {
         if (saver.state.sketchId !== sketchId) return;
         draftBase = revision;
         // 自分のタブの改名で進んだ版。次の保存が自分と競合しないよう、編集元も進める (#664)。
-        saver.advanceRevision(revision);
+        saver.advanceRevision(revision, committedAt);
         savePanel.render(saver.state);
         if (saver.hasUnsentChanges) saveDraft();
       },

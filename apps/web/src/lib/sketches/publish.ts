@@ -15,8 +15,11 @@ import { notifyRevision } from "../live/notify";
 import { contentVerdict } from "./fingerprint";
 import { recordRevision } from "./revision-log";
 import { putRevision } from "./revision-store";
-import { sealEdit } from "./seal";
-import { clearDeliveryBlock, setCurrentRevision } from "./store";
+import {
+  clearDeliveryBlock,
+  setCurrentRevision,
+  type RevisionOrder,
+} from "./store";
 
 /**
  * リビジョンのコピーを R2 へ置き、それが使うアセットを参照台帳へ記し (3-5a)、
@@ -66,6 +69,16 @@ export async function storeRevision(
  * 「配っているのに守られていない」リビジョンが残る。この順なら、失敗しても
  * 配信が進まないだけで済む。知らせを最後に置くのも同じ理由で、**配れる状態に
  * なってから**呼ぶ (受け取った閲覧者はすぐ中身を取りに来る)。
+ *
+ * **完了順が入れ替わっても配信の版を戻さない** (#778)。R2 の書き込みは版ごとに遅れ方が
+ * 違い、古い版の処理が新しい版の処理より後に終わりうる。`order` で、保存は世代 (Gist で
+ * 版ができた時刻)、再検証・埋め合わせは読み始めた時点の版を条件に添える
+ * (`setCurrentRevision` の `RevisionOrder`)。条件で空振りしたら、断りのフラグも消さず
+ * 知らせも出さない (新しい版の知らせは、その版を載せた処理が出している)。
+ * 空振りでも true を返す — コピーと台帳は書けていて、配信はもっと新しい版を出している。
+ *
+ * 区切り (`seal`) も版を進める同じ文で書く。別の文に分けていた頃は、間に割り込んだ保存の
+ * 版 (編集の回の途中で、作者以外にはまだ見せない版) を顔にしえた。
  */
 export async function publishRevision(
   sketchId: string,
@@ -73,24 +86,26 @@ export async function publishRevision(
   revision: string,
   files: SketchFiles,
   etag: string | null,
-  seal: boolean
+  seal: boolean,
+  order: Omit<RevisionOrder, "seal">
 ): Promise<boolean> {
   try {
     const now = Date.now();
     await storeRevision(gistId, revision, files, now);
-    await setCurrentRevision(
+    // 編集の回の区切り (#679 / ADR 0108)。エディタの保存 (`seal: false`) は区切らず、
+    // 作者以外には区切りが付くまで見せない。取り込み・派生・閲覧時の埋め合わせ・再検証は
+    // エディタの回の外で版が進んだので、その場で区切る (並びは動かさない — 今までどおり)。
+    const advanced = await setCurrentRevision(
       env.DB,
       sketchId,
       revision,
       etag,
       now,
-      await contentVerdict(files)
+      await contentVerdict(files),
+      { ...order, seal }
     );
+    if (!advanced) return true;
     await clearDeliveryBlock(env.DB, sketchId);
-    // 編集の回の区切り (#679 / ADR 0108)。エディタの保存 (`seal: false`) は区切らず、
-    // 作者以外には区切りが付くまで見せない。取り込み・派生・閲覧時の埋め合わせ・再検証は
-    // エディタの回の外で版が進んだので、その場で区切る (並びは動かさない — 今までどおり)。
-    if (seal) await sealEdit(env.DB, sketchId, now, { touch: false });
     notifyRevision(sketchId, revision, seal);
     return true;
   } catch {

@@ -76,6 +76,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run dev:preview` | 実行環境の開発サーバ (http://localhost:8788) |
 | `npm run adr:related -- <語>...` | 語を含む既存の ADR を、題・状態・当たった行で並べる (「関係する ADR」の節の下調べ。矛盾の判定はしない) |
 | `npm run seed:samples` | 開発サーバの D1 / R2 にサンプル作品を置く (下記「サンプル作品」) |
+| `npm run stats:export -- --month <YYYY-MM>` | 研究用の統計の確定した 1 か月分を、少数の区分を統合した CSV で標準出力へ書く (本番の D1 を読む。`--local` で手元の `wrangler dev` の D1。手順と権限は [operations.md](operations.md) の「確定・読み出し・保持・削除」) |
 | `npm run dev:github` | デモモードの偽 GitHub (http://localhost:8789。下記「サンプル作品」の「デモモード」) |
 | `npm run shots` | 画面の証跡を `e2e/shots/` へ撮る (動きの証跡 = アニメーション WebP には `ffmpeg` と `img2webp` が要る。無ければ動きだけ省く) |
 | `npm run measure:bundle` | ビルド成果物の JS を gzip 後の大きさで並べる (`--json` で残し `--compare` で比べる) |
@@ -168,6 +169,8 @@ npx playwright install chromium
 サーバの起動は [playwright.config.ts](../playwright.config.ts) が受け持つ。両アプリを
 ビルドしてから `wrangler dev` で立て、オリジンは `--var` で渡すので `.dev.vars` は要らない。
 ポートは開発サーバ (4321 / 8788) と分けてあり (8790 / 8791)、開発サーバを止めずに回せる。
+研究用の統計の受け口 (`apps/stats`) も 8794 で立て、作品ページが送る本文を本物の受け口に受けさせる
+(`e2e/research-stats.spec.ts`。受け口の `STATS_ACCEPTING` は E2E だけ `"true"`)。
 
 E2E のポートは全 worktree で共通なので、**同時に回せるのは 1 つの worktree だけ** (#278)。
 回している間は git の共通ディレクトリに `p5stage-e2e.lock` を持ち、別の worktree が

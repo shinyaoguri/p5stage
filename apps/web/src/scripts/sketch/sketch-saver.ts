@@ -59,6 +59,31 @@ export interface SavedGist {
   readonly id: string;
   readonly url: string;
   readonly revision: string;
+  /**
+   * その版が Gist でできた時刻 (ミリ秒)。分からなければ無い・null。
+   *
+   * 保存の応答と名前の書き戻し (`advanceRevision`) は別々に着くので、どちらが新しい版かを
+   * これで比べる (#778)。
+   */
+  readonly committedAt?: number | null;
+}
+
+/**
+ * 着いた版 (`next`) を編集元にするか。今の版 (`current`) より古い世代と分かるときだけ退ける。
+ *
+ * 保存の応答は、その間に同じタブの名前の書き戻しが進めた版より古いことがある (#778)。
+ * 着いた順に上書きすると編集元が古い版に戻り、次の保存が自分の改名と競合して断られる。
+ * 世代が分からないときは今までどおり着いた方を採る。
+ */
+export function newerGist(
+  current: SavedGist | null,
+  next: SavedGist
+): SavedGist {
+  if (current === null || current.id !== next.id) return next;
+  const before = current.committedAt ?? null;
+  const after = next.committedAt ?? null;
+  if (before !== null && after !== null && after < before) return current;
+  return next;
 }
 
 export interface SaveState {
@@ -308,9 +333,13 @@ export class SketchSaver {
    * 利用者のファイルは変わっていないので、中身 (`baseFiles`) はそのまま。進めないと、
    * 次の保存が自分の改名と競合して断られる。
    */
-  advanceRevision(revision: string): void {
+  advanceRevision(revision: string, committedAt: number | null = null): void {
     if (this.#gist === null) return;
-    this.#gist = { ...this.#gist, revision };
+    this.#gist = newerGist(this.#gist, {
+      ...this.#gist,
+      revision,
+      committedAt,
+    });
   }
 
   /**
@@ -579,7 +608,9 @@ export class SketchSaver {
         gist?: SavedGist;
         sketch?: unknown;
       };
-      this.#gist = body.gist ?? this.#gist;
+      // 保存の間に同じタブの名前の書き戻しが版を進めていれば、新しい世代の方を残す (#778)。
+      if (body.gist !== undefined)
+        this.#gist = newerGist(this.#gist, body.gist);
       if (typeof body.sketch === "object" && body.sketch !== null) {
         this.#onListingHold?.(readListingHold(body.sketch));
       }

@@ -70,10 +70,43 @@ DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。�
 - 加算は月ごとの Durable Object `StatsTally` の SQLite で行い、最後の加算から 10 分以内に累計を
   D1 の `stats_counts` へ上書きする (小さい累計では上書きしない)。D1 のマイグレーションは
   `apps/stats/migrations/` で、deploy のときに `npm run deploy` (apps/stats) が当てる
-- D1 は `npx wrangler d1 create p5stage-stats` で作った (2026-12-13)。ID は `wrangler.jsonc` にある。
-  集計の読み出し・保持・削除の手順は #829 で整える (DO に残る月ごとの累計の消し方も含む)
+- D1 は `npx wrangler d1 create p5stage-stats` で作った (2026-12-13)。ID は `wrangler.jsonc` にある
 - 連打は rate limiting binding `STATS_RATE_LIMITER` (`namespace_id` 824001、接続元ごとに 60 秒 60 回)
   で 429 にする。鍵の接続元は保存しない
+- 送る側は一般公開の作品ページだけ (#825)。本体の `PUBLIC_STATS_ORIGIN` (`apps/web/wrangler.jsonc`) が
+  受け口のオリジンで、送り先を持つ作品ページの CSP の `connect-src` にだけ足す。端末内の停止の印
+  (localStorage の `p5stage:stats-opt-out`)・Global Privacy Control / DNT・保存できない環境では送らない。
+  本体の側で止めるときは `PUBLIC_STATS_ORIGIN` を空にする PR を出す (CSP からも外れる)
+
+### 確定・読み出し・保持・削除 (#829 / ADR 0126 決定 7)
+
+決まりの本体は `apps/stats/src/report.ts`。計測の定義の版と、停止・欠測の期間は
+[stats-records.md](stats-records.md) に件数とは別に記録する。
+
+- **確定**: 月 (JST) が明けて 2 日たった月を確定とする。受け口は受けた時刻で月を決めるので、
+  月が明けた後に前の月が増えるのは、届きかけの送信と書き出しの再実行だけ
+- **読み出し (CSV)**: 確定した月だけを `npm run stats:export -- --month 2027-01 > stats-2027-01.csv`
+  で出す。確定前の月は断る。少数の区分は統合し、総数との差から逆算できる区分も残さない
+  (10 件未満の区分を `merged` にまとめ、まとめても 10 件に届かない軸は出さない。`--min` で閾値を
+  上げられるが下げられない)。出すのは件数で人数ではない
+- **読み出しの権限**: 研究用の D1 に触れる binding は受け口の Worker だけが持ち、本体の Worker は
+  持たない。手元からの読み出しには Cloudflare の資格情報が要る。書き出しには、`wrangler login` ではなく、
+  権限を D1 だけに絞った API トークンを `CLOUDFLARE_API_TOKEN` に入れて使う (D1 の権限はアカウント
+  単位で、本体の D1 も読めてしまうので、トークンは研究の担当者だけが持ち、用が済んだら失効させる)。`wrangler d1 execute` で表を直に読むのは障害の調査に限り、確定前の値や
+  統合前の値を研究・公表に使わない
+- **集計元の片付け**: 月ごとの Durable Object (`StatsTally`) は、月が明けて 1 日たったところで最後の
+  書き出しをしてから自分の累計を消す (アラームで自動。確定より前に済む)。書き出しが失敗したときは
+  消さずにアラームが再実行される
+- **保持**: D1 の行は確定から 24 か月 (仮案) で消す。受け口の Worker の Cron (毎日 03:17 JST、
+  `wrangler.jsonc` の `triggers`) が `DELETE FROM stats_counts WHERE month_jst < <境の月>` を流す。
+  1 回失敗しても翌日に消える。止まっていないかは、ダッシュボードの Worker `p5stage-stats` の
+  Cron の実行履歴で見る (呼び出しのログは残していないので、成否だけが分かる)
+- **消えるまで**: 消した行は D1 の Time Travel で 30 日は復元できるので、完全に消えるのは削除から
+  30 日後。D1 の手作業のバックアップ (`wrangler d1 export`) は取らない
+- **複製 (書き出した CSV)**: 置き場所は研究の担当者が決めて記録し、元の月と同じ期限 (確定から
+  24 か月) で消す。公表した集計 (論文・発表に載せた表) は複製に数えない
+- **保持の期間を変える**: `apps/stats/src/report.ts` の `RETENTION_MONTHS` と、この節と
+  プライバシーポリシーの記載をそろえて変える
 
 ## リリース (版のタグ)
 

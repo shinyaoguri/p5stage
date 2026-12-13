@@ -816,6 +816,46 @@ describe("編集元の版 (#664)", () => {
     expect(calls[0]?.body).toMatchObject({ baseRevision: "title0001" });
   });
 
+  describe("保存の応答と名前の書き戻しが行き違ったら、新しい世代の版を編集元に残す (#778)", () => {
+    /** 保存の応答を止めておき、その間に名前の書き戻しで版を進める。 */
+    async function crossed(
+      saved: number,
+      titled: number
+    ): Promise<string | undefined> {
+      let answer: (response: Response) => void = () => {};
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          () =>
+            new Promise<Response>((resolve) => {
+              answer = resolve;
+            })
+        )
+      );
+      const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
+      saver.adopt("SKETCH0000000000", GIST);
+      saver.markDirty();
+      const saving = saver.saveNow();
+      await Promise.resolve();
+      saver.advanceRevision("title0001", titled);
+      answer(
+        Response.json({
+          gist: { ...GIST, revision: "save0001", committedAt: saved },
+        })
+      );
+      await saving;
+      return saver.state.gist?.revision;
+    }
+
+    it("名前の方が後にできた版なら、後から着いた保存の応答で戻さない", async () => {
+      expect(await crossed(1_000, 2_000)).toBe("title0001");
+    });
+
+    it("保存の方が後にできた版なら、保存の版を編集元にする", async () => {
+      expect(await crossed(2_000, 1_000)).toBe("save0001");
+    });
+  });
+
   it("開いた中身と、保存で送った中身を編集元の中身として持つ", async () => {
     stubApi();
     const { saver } = createSaver({ sketchId: "SKETCH0000000000" });

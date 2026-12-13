@@ -57,13 +57,28 @@ describe("parseGistRevision", () => {
       parseGistRevision({
         id: "abc123",
         html_url: "https://gist.github.com/u/abc123",
-        history: [{ version: "cafe1234" }, { version: "older" }],
+        history: [
+          { version: "cafe1234", committed_at: "2026-01-02T03:04:05Z" },
+          { version: "older", committed_at: "2026-01-01T00:00:00Z" },
+        ],
       })
     ).toEqual({
       id: "abc123",
       url: "https://gist.github.com/u/abc123",
       revision: "cafe1234",
+      // 配信の版の世代 (#778)。
+      committedAt: Date.parse("2026-01-02T03:04:05Z"),
     });
+  });
+
+  it("版ができた時刻が読めなければ null にする (版そのものは読む)", () => {
+    expect(
+      parseGistRevision({
+        id: "abc123",
+        html_url: "https://gist.github.com/u/abc123",
+        history: [{ version: "cafe1234", committed_at: "not a date" }],
+      }).committedAt
+    ).toBeNull();
   });
 
   it("リビジョンが読めなければ失敗にする", () => {
