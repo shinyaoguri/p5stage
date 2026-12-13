@@ -35,6 +35,13 @@ npm run dev
 
 構成と開発環境の詳細は [開発ガイド](docs/development.md) を参照してください。
 
+## コーディングエージェントで作業する場合
+
+Claude Code・Codex などのコーディングエージェントに共通する指示 (Issue への紐づけ・実行環境の
+別オリジン分離・検証手順の参照先など) は [AGENTS.md](AGENTS.md) にあります。`AGENTS.md` を
+自動で読まないツールを使う場合は、作業の前に読ませてください。Claude Code 固有の指示は
+`CLAUDE.md` にあり、`AGENTS.md` を取り込んでいます。
+
 ## 検証
 
 Pull Request を出す前に、[開発ガイドの「コマンド」](docs/development.md#コマンド)にある

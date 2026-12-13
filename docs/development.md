@@ -48,7 +48,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 
 ## コマンド
 
-コマンドの一覧の正本はここ。CLAUDE.md・CONTRIBUTING.md は一覧をコピーせずにここを指す
+コマンドの一覧の正本はここ。AGENTS.md (エージェント共通の指示)・CONTRIBUTING.md は一覧をコピーせずにここを指す
 (package.json の script がすべて載っているかは `scripts/check-doc-refs.sh` が週次で見る)。
 
 **検証** — PR を出す前に通す。CI (`.github/workflows/ci.yml`) は上から順に `verify` ジョブで、
