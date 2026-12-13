@@ -21,7 +21,7 @@ const NEXT = "b".repeat(40);
 /** 問い合わせ (fetch → json → then) の完了を待つ。 */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-function harness(serve: () => Response | Error) {
+function harness(serve: () => Response | Promise<Response> | Error) {
   let now = 0;
   let visible = true;
   const timers = new Map<number, { at: number; run: () => void }>();
@@ -109,6 +109,25 @@ describe("watchRevision", () => {
     // 直後のフォーカスでは時刻が来ていないので引かない。
     await h.wake();
     expect(h.requests).toHaveLength(1);
+  });
+
+  it("次の時刻は問い合わせを始めた時刻から数え、応答を待つ間に時刻が進んでもずれない", async () => {
+    // 応答が届く前に時刻が確かめの間隔を越えて進んでも (#868 の E2E で時計を早送りしたとき)、
+    // 確かめの問い合わせは応答が届いた時点で引く。届いた時刻から数え直すと、さらに 2 分待つ。
+    let answer: (response: Response) => void = () => {};
+    const h = harness(() => new Promise((resolve) => (answer = resolve)));
+    const updates: string[] = [];
+    watchRevision(BUILT, (sha) => updates.push(sha), { deps: h.deps });
+    await h.advance(CHECK_INTERVAL_MS);
+    expect(h.requests).toHaveLength(1);
+    await h.advance(CONFIRM_DELAY_MS);
+    answer(Response.json({ sha: NEXT }));
+    await settle();
+    await h.advance(0);
+    expect(h.requests).toHaveLength(2);
+    answer(Response.json({ sha: NEXT }));
+    await settle();
+    expect(updates).toEqual([NEXT]);
   });
 
   it("問い合わせの失敗・壊れた応答では知らせない", async () => {

@@ -194,6 +194,26 @@ const SHOTS = [
   },
   { file: "design-light.png", caption: "見本帳 /design (明)" },
   {
+    file: "design-collection-page-dark.png",
+    caption:
+      "見本帳の試行 #762 — コレクションのページ 3 案 (作業中と出された作品のタイル。暗)",
+  },
+  {
+    file: "design-collection-page-big-light.png",
+    caption:
+      "見本帳の試行 #762 — コレクションのページ 3 案で 1 本を大きく見た状態 (明)",
+  },
+  {
+    file: "design-collection-folders-dark.png",
+    caption:
+      "見本帳の試行 #762 — スタジオのページのコレクションの一覧 3 案 (フォルダ。暗)",
+  },
+  {
+    file: "design-collection-folders-light.png",
+    caption:
+      "見本帳の試行 #762 — スタジオのページのコレクションの一覧 3 案 (明)",
+  },
+  {
     file: "update-notice-editor.png",
     caption:
       "p5stage の更新の札 #854 — エディタの帯 (メニューの手前。押したときだけ読み直す)",
@@ -1273,6 +1293,41 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/design-light.png`,
       fullPage: true,
     });
+
+    // コレクションのページとフォルダの一覧の試行 (#762)。節だけを切り出す。
+    // 要素ごとに撮ると、上に貼り付いたヘッダーが節の頭に重なる。ページ全体から切り出す。
+    // タイルを押すと選んだラジオへ画面が動くので、撮る前に上端へ戻す (貼り付いたヘッダーを
+    // 節の外に置く)。
+    const shootTrial = async (id: string, file: string) => {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await settle(page);
+      const box = await page.locator(`#trial-${id}`).boundingBox();
+      if (!box) throw new Error(`試行 ${id} が見つかりません`);
+      const scrollY = await page.evaluate(() => window.scrollY);
+      await page.screenshot({
+        path: `${OUT}/${file}`,
+        fullPage: true,
+        clip: { ...box, y: box.y + scrollY },
+      });
+    };
+    await page.emulateMedia({ colorScheme: "dark" });
+    await shootTrial("collection-page", "design-collection-page-dark.png");
+    await shootTrial(
+      "collection-folders",
+      "design-collection-folders-dark.png"
+    );
+    await page.emulateMedia({ colorScheme: "light" });
+    await shootTrial(
+      "collection-folders",
+      "design-collection-folders-light.png"
+    );
+    // 3 案それぞれで作業中の 1 本を大きく見た状態。
+    for (const option of await page
+      .locator("#trial-collection-page .design-trial-option")
+      .all()) {
+      await option.locator('[data-tile="working"]').first().click();
+    }
+    await shootTrial("collection-page", "design-collection-page-big-light.png");
   });
 
   test("p5stage の更新の札 @shots", async ({ page }) => {
