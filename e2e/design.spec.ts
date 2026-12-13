@@ -107,65 +107,49 @@ test.describe("見本帳", () => {
 });
 
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`更新の知らせ方の 3 案が 3 つの場面で並び、作品に重ならない (${colorScheme})`, async ({
+  test(`p5stage の更新の札は知らせの青で、作品の新しい保存版の主色と分かれる (#854 / ${colorScheme})`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width: 360, height: 800 });
-    await page.goto("/design#trial-update-notice");
-    const trial = page.locator("#trial-update-notice");
-    await expect(trial.locator(".design-trial-issue")).toHaveAttribute(
-      "href",
-      /\/issues\/834$/
+    await page.goto("/design#update-notice-h");
+    const specimen = page.locator("#update-notice-specimen");
+    const tag = specimen.locator(".update-tag");
+    await expect(tag).toBeVisible();
+    await expect(tag).toHaveText("更新");
+    await expect(tag).toHaveAccessibleName(/p5stage が更新されました/);
+    // 見本は照合に結ばない (ID を持たない — 本物の札だけが `#update-tag`)。
+    await expect(page.locator("#update-tag")).toHaveCount(0);
+    // 試行のファイルは消した (ADR 0114)。
+    await expect(page.locator("#trial-update-notice")).toHaveCount(0);
+    expect(
+      await specimen.evaluate((el) => el.scrollWidth - el.clientWidth)
+    ).toBeLessThanOrEqual(0);
+
+    const color = (selector: string, pseudo?: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate(
+          (el, p) => getComputedStyle(el, p ?? null).backgroundColor,
+          pseudo
+        );
+    const info = await page.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.background = "var(--info)";
+      document.body.append(probe);
+      const value = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return value;
+    });
+    const accent = await color(
+      '#colors [data-token="accent"] .design-swatch-chip'
     );
-    const options = trial.locator(".design-trial-option");
-    await expect(options).toHaveCount(3);
-    // 知らせは入力のフォーカスを奪わない (#834)。
-    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe(
-      "BODY"
-    );
-    for (const option of await options.all()) {
-      const scenes = option.locator(".scene");
-      await expect(scenes).toHaveCount(3);
-      await expect(scenes.locator(".scene-name")).toHaveText([
-        "エディタ",
-        "作品ページ",
-        "全画面の鑑賞中",
-      ]);
-      expect(
-        await option.evaluate((el) => el.scrollWidth - el.clientWidth)
-      ).toBeLessThanOrEqual(0);
-      // 全画面の映像の上には札も帯も出さない。
-      const fullscreen = option.locator('.scene[data-scene="fullscreen"]');
-      await expect(
-        fullscreen.locator(".update-tag, .update-strip, .scene-menu")
-      ).toHaveCount(0);
-      // 札と帯は作品の図形に重ならない (メニューは開いた間だけ重なる見本なので除く)。
-      for (const scene of await scenes.all()) {
-        const art = await scene.locator(".scene-art").boundingBox();
-        for (const notice of await scene
-          .locator(".update-tag, .update-strip")
-          .all()) {
-          const box = await notice.boundingBox();
-          expect(art && box).toBeTruthy();
-          const overlaps =
-            box!.x < art!.x + art!.width &&
-            art!.x < box!.x + box!.width &&
-            box!.y < art!.y + art!.height &&
-            art!.y < box!.y + box!.height;
-          expect(overlaps).toBe(false);
-        }
-      }
-    }
-    // サービスの更新 (知らせの青) と作品の新しい保存版 (主色) を色で分ける。
-    const work = await trial
-      .locator(".work-update")
-      .first()
-      .evaluate((el) => getComputedStyle(el, "::after").backgroundColor);
-    const service = await trial
-      .locator(".update-tag-mark")
-      .first()
-      .evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(service).not.toBe(work);
+    expect(await color("#update-notice-specimen .update-tag-mark")).toBe(info);
+    // 全画面の鑑賞中は「全画面を出る」に印だけ。色は札と同じ知らせの青。
+    expect(
+      await color("#update-notice-specimen .update-mark-specimen", "::after")
+    ).toBe(info);
+    expect(info).not.toBe(accent);
   });
 }

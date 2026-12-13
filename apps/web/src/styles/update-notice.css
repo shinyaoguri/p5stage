@@ -1,0 +1,62 @@
+/*
+ * p5stage の更新の札 (#834 の案 A / #854、ADR 0129)。部品は components/UpdateNotice.astro、
+ * 出し入れは scripts/ui/update-notice.ts。
+ *
+ * 押せるものの形は操作列のボタン (`.toolbar-btn` — ホバーとフォーカスも共通) にそろえ、
+ * 文字を添えて札にする。色だけ知らせの青 (`--info`) で、作品の新しい保存版 (主色) と分ける。
+ */
+
+.update-notice {
+  display: contents;
+}
+
+.toolbar-btn.update-tag {
+  gap: calc(var(--unit) / 2);
+  width: auto;
+  padding: 0 var(--unit);
+  border: var(--stroke-rule) solid
+    color-mix(in srgb, var(--info) 60%, transparent);
+  color: var(--info);
+  font-family: var(--ui-font-family);
+  font-size: var(--text-label);
+  white-space: nowrap;
+}
+
+.toolbar-btn.update-tag[hidden] {
+  display: none;
+}
+
+/* 保存の着地を待つ・問いに答えるまでの間。もう一度押しても何もしない。 */
+.toolbar-btn.update-tag[aria-busy="true"] {
+  cursor: progress;
+}
+
+.update-tag-mark {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  background: var(--info);
+}
+
+/*
+ * 全画面の鑑賞中は札を出さず、「全画面を出る」ボタンに印だけを付ける (映像の上に何も足さない)。
+ * 全画面表示 (文書ごと — scripts/ui/fullscreen-button.ts) では帯の全画面ボタン、狭い幅では
+ * 全画面を中に持つ「表示」のメニュー。エディタの投影表示では出るボタン (`#exit-screen`)。
+ */
+:root:fullscreen .toolbar-btn.update-tag,
+#editor-root[data-projecting] .toolbar-btn.update-tag {
+  display: none;
+}
+
+:root[data-service-update]:fullscreen
+  :is(#fullscreen, #view-menu-toggle)::after,
+:root[data-service-update] #editor-root[data-projecting] #exit-screen::after,
+.update-mark-specimen::after {
+  content: "";
+  position: absolute;
+  inset: 3px 3px auto auto;
+  width: 6px;
+  height: 6px;
+  background: var(--info);
+  pointer-events: none;
+}

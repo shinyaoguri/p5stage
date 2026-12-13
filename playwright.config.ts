@@ -53,6 +53,16 @@ const appDir = (name: string): string =>
   fileURLToPath(new URL(`apps/${name}/`, import.meta.url));
 
 const isCI = Boolean(process.env.CI);
+
+/**
+ * テスト対象のビルドに固定する版 (ADR 0125)。CI は `GITHUB_SHA` を持つが、手元には無い。
+ * 版が無いと更新の札の照合 (ADR 0128 / #854) が始まらず、どこでも同じテストを通せないので、
+ * 手元では固定の SHA を渡す。ビルド (webServer は `process.env` を引き継ぐ) とテストの
+ * 両方がこの値を読む (`e2e/site-footer.spec.ts`・`e2e/update-notice.spec.ts`)。
+ */
+if (!/^[0-9a-f]{40}$/.test(process.env.GITHUB_SHA ?? "")) {
+  process.env.GITHUB_SHA = "e2e".repeat(13) + "0";
+}
 // 計測用のヘッダーは専用の Worker だけが返す。通常の E2E に相乗りしない。
 const classroom = process.env.CLASSROOM === "1";
 
