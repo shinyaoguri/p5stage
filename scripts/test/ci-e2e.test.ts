@@ -12,11 +12,11 @@ const { jobs } = parse(
   )
 );
 
-it("8 台すべてが走り切り、通常の E2E を分担する", () => {
+it("16 台すべてが走り切り、通常の E2E を分担する", () => {
   const { strategy, steps } = jobs.e2e;
   expect(strategy).toMatchObject({
     "fail-fast": false,
-    matrix: { shard: [1, 2, 3, 4, 5, 6, 7, 8] },
+    matrix: { shard: Array.from({ length: 16 }, (_, i) => i + 1) },
   });
   expect(steps).toContainEqual(
     expect.objectContaining({
