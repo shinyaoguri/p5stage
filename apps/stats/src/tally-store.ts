@@ -11,6 +11,7 @@
  */
 
 import type { StatsBucket } from "./classify";
+import { retentionCutoff } from "./report";
 
 /** DO の SQLite に置く表。月は DO ごとに分かれるので列に持たない。 */
 export const TALLY_SCHEMA = `CREATE TABLE IF NOT EXISTS tally (
@@ -75,3 +76,14 @@ export async function flushTally(
 
 /** 加算の後、書き出しまで待つ時間。最後の加算から遅くともこの間に D1 へ載る。 */
 export const FLUSH_DELAY_MS = 10 * 60 * 1000;
+
+/** 保持の期限 (確定から 24 か月) を過ぎた月の行を消す文 (#829 / ADR 0126 決定 7)。 */
+export const PURGE_SQL = `DELETE FROM stats_counts WHERE month_jst < ?1`;
+
+/**
+ * 保持の期限を過ぎた月の行を D1 から消す。受け口の Worker の Cron が毎日呼ぶので、1 回
+ * 失敗しても翌日に消える。消した行は D1 の Time Travel の期間 (30 日) だけ復元できる。
+ */
+export async function purgeExpired(db: D1Database, now: Date): Promise<void> {
+  await db.prepare(PURGE_SQL).bind(retentionCutoff(now)).run();
+}

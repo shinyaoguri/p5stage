@@ -57,6 +57,17 @@ describe("p5stage-stats の wrangler.jsonc", () => {
     expect(webIds).not.toContain(d1.database_id);
   });
 
+  it("保持の期限を過ぎた行を消す Cron を毎日動かす (#829)", () => {
+    expect(stats.triggers.crons).toHaveLength(1);
+    const [minute, hour, day, month, weekday] =
+      stats.triggers.crons[0].split(" ");
+    expect([minute, hour]).toEqual([
+      expect.stringMatching(/^\d+$/),
+      expect.stringMatching(/^\d+$/),
+    ]);
+    expect([day, month, weekday]).toEqual(["*", "*", "*"]);
+  });
+
   it("rate limit の namespace_id は本体と重ならない", () => {
     const ids = (entries: { namespace_id: string }[]) =>
       entries.map((entry) => entry.namespace_id);
