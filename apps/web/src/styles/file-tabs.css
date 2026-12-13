@@ -69,13 +69,8 @@
 }
 
 /* キーボードで移ってきたときだけ枠を出す (マウス操作では出さない)。 */
-.file-tab:focus {
+.file-tab:focus:not(:focus-visible) {
   outline: none;
-}
-
-.file-tab:focus-visible {
-  outline: var(--focus-width) solid var(--accent);
-  outline-offset: 1px;
 }
 
 /* 削除ボタン。常時見えると賑やかなので、そのタブに触れている間だけ濃くする。 */
@@ -159,11 +154,6 @@
 
 .assets-toggle[aria-expanded="true"] {
   color: var(--fg);
-}
-
-.assets-toggle:focus-visible {
-  outline: var(--focus-width) solid var(--accent);
-  outline-offset: calc(-1 * var(--focus-width));
 }
 
 .assets-toggle svg {

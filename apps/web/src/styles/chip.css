@@ -27,11 +27,6 @@
   white-space: nowrap;
 }
 
-.chip:focus-visible {
-  outline: var(--focus-width) solid var(--accent);
-  outline-offset: var(--focus-offset);
-}
-
 .chip[aria-current],
 .chip[aria-pressed="true"] {
   border-color: var(--accent);

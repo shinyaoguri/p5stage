@@ -13,6 +13,19 @@
   position: relative;
 }
 
+/* タブ列のスクロール領域で輪が欠けないよう、密接する操作は内側に引く。 */
+:is(
+  .toolbar-btn,
+  .file-tab,
+  .file-tab-add,
+  .menu-item,
+  .assets-toggle,
+  .chip
+):focus-visible {
+  outline: var(--focus-width) solid currentColor;
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
 @media (hover: hover) {
   :is(
       .button:not(.button-danger),

@@ -70,17 +70,10 @@
   display: none;
 }
 
-/* 触れている行は面 (`--surface`) を敷く。 */
+/* フォーカスのある行は面 (`--surface`) を敷く。 */
 .menu-item:focus-visible {
   background: var(--surface);
   color: var(--fg);
-}
-
-/* フォーカスの輪はティール (ADR 0064 決定 3)。行が隙間なく並ぶので、外へ 3px 空けると
-   隣の行に掛かる。ここだけは輪を行の内側に引く。 */
-.menu-item:focus-visible {
-  outline: var(--focus-width) solid var(--accent);
-  outline-offset: calc(-1 * var(--focus-width));
 }
 
 /* アイコンは文字より控えめに。ここでの主役は文字の方 (縦に並ぶとアイコンだけでは

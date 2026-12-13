@@ -27,11 +27,27 @@ for (const colorScheme of ["dark", "light"] as const) {
     const paper = await primary.evaluate(
       (e) => getComputedStyle(e.ownerDocument.body).backgroundColor
     );
+    // CI で検査前に 120ms が過ぎても開始フレームを取れるよう、再生だけを止める。
+    await page.evaluate(() => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(
+        ".actions .button-primary:hover::before { animation-play-state: paused !important; }"
+      );
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    });
     await primary.hover();
     await expect(primary).toHaveCSS("background-color", ink, { timeout: 3000 });
     await expect(primary).toHaveCSS("border-color", accent);
     await expect(primary).toHaveCSS("color", paper);
     expect(await marks(primary)).toEqual({ lines: 8, duration: "0.12s" });
+    const sizes = await primary.evaluate((e) => {
+      const size = () =>
+        getComputedStyle(e, "::before").backgroundSize.split(",")[0];
+      const start = size();
+      for (const motion of e.getAnimations({ subtree: true })) motion.finish();
+      return [start, size()];
+    });
+    expect(sizes).toEqual(["2px 2px", "10px 2px"]);
     await normal.hover();
     await expect(normal).toHaveCSS("background-color", ink);
     expect((await marks(normal)).lines).toBe(8);
@@ -50,6 +66,9 @@ for (const colorScheme of ["dark", "light"] as const) {
     const disabled = page.locator("#components .button:disabled");
     await disabled.hover();
     expect((await marks(disabled)).lines).toBe(0);
+    const danger = page.locator("#components .button-danger");
+    await danger.hover();
+    expect((await marks(danger)).lines).toBe(0);
     const label = page.locator("#components span.chip");
     await label.hover();
     expect((await marks(label)).lines).toBe(0);
@@ -104,6 +123,14 @@ test("エディタのファイル・操作列・メニューで標線を切り�
     expect((await marks(tool)).lines).toBe(8);
   }
   expect((await marks(tab)).lines).toBe(0);
+  const save = page.locator("#save");
+  await save.evaluate((e) => e.setAttribute("disabled", ""));
+  const inactive = await save.evaluate(
+    (e) => getComputedStyle(e).backgroundColor
+  );
+  await save.hover();
+  await expect(save).toHaveCSS("background-color", inactive);
+  expect((await marks(save)).lines).toBe(0);
   await openAccountMenu(page);
   const item = page
     .locator(

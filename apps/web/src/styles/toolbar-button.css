@@ -37,13 +37,8 @@
   color: var(--fg);
 }
 
-.toolbar-btn:focus {
+.toolbar-btn:focus:not(:focus-visible) {
   outline: none;
-}
-
-.toolbar-btn:focus-visible {
-  outline: var(--focus-width) solid var(--accent);
-  outline-offset: 1px;
 }
 
 .toolbar-btn:disabled {
