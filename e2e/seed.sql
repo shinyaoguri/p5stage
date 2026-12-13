@@ -53,7 +53,8 @@ UPDATE sketches
        published_revision = NULL, sealed_through = NULL,
        published_thumbnail_revision = NULL, published_thumbnail_layout = NULL,
        published_motion_thumbnail = NULL, published_listing_hold = NULL,
-       live_since = NULL, studio_live_since = NULL, live_reactions = 0,
+       live_since = NULL, studio_live_since = NULL, studio_live_auto = 0,
+       live_reactions = 0,
        like_count = 0, view_count = 0
  WHERE id IN ('E2EPublicSketch0', 'E2EAssetSketch01', 'E2EBlockedAst001',
               'E2EUnlistedSkt01', 'E2EUnsavedSkt001', 'E2EFrozenSketch0',

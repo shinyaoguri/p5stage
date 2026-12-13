@@ -37,6 +37,7 @@ function row(overrides: Partial<SubmitTargetRow>): SubmitTargetRow {
     entryLimit: null,
     ownEntries: 0,
     publicOnly: false,
+    shareWork: false,
     draft: false,
     hostsOnly: false,
     existing: null,
@@ -316,5 +317,22 @@ describe("公開作品だけ (#532)", () => {
     );
     expect(publicOnlyNote("entry", false, "unlisted")).toBe("");
     expect(publicOnlyNote("pick", true, "unlisted")).toBe("");
+  });
+});
+
+describe("作業中を見せ合う (#859)", () => {
+  it("設定を候補に載せる (告知に使う)", () => {
+    const [group] = groupSubmitTargets(
+      [
+        row({ collectionId: "shared", position: 0, shareWork: true }),
+        row({ collectionId: "plain", position: 1 }),
+      ],
+      null,
+      NOW
+    );
+    expect(group?.collections.map((c) => [c.id, c.shareWork])).toEqual([
+      ["shared", true],
+      ["plain", false],
+    ]);
   });
 });

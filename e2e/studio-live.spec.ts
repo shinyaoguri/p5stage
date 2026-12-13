@@ -11,6 +11,9 @@
  * - 限定公開の作品でも、スタジオに出していればライブを始められ、所属者にだけ見える (#858 /
  *   ADR 0131)。所属者には編集中の版も届き、URL を知るだけの人には届かない。公開の一覧には出ない。
  *   公開へ変えると選択ごと取り消し、外へのライブには化けない
+ * - 「作業中を見せ合う」コレクション (#859 / ADR 0131 決定 7〜11) に出した作品は、ライブを始めなくても
+ *   作者がエディタで開いている間は所属者に見える (公開作品でも公開のライブにはならない)。作者は
+ *   「この回はスタジオに見せない」で止められる。参加の画面とコレクションの見出しで知らせる
  *
  * スタジオと関わりの無い作品を並べないこと・所属していない閲覧者に出さないことは、
  * 単体テスト (`studios-live.test.ts`) が固定している。雛形のまま (listing_hold) の作品を
@@ -26,6 +29,7 @@ import {
 
 import {
   openEditor,
+  openShareMenu,
   replaceEditorContent,
   saveAgain,
   saveNewSketch,
@@ -222,6 +226,108 @@ test("限定公開の作品をスタジオに出していれば、所属者に�
       })
       .toBe(0);
     expect(await publicLiveSince(anonymous, sketchId)).toBeNull();
+  } finally {
+    await context.close();
+    await anonymous.dispose();
+  }
+});
+
+test("作業中を見せ合うコレクションに出した作品は、開いている間は所属者に見え、その回だけ止められる (#859)", async ({
+  page,
+  browser,
+  playwright,
+}) => {
+  test.slow();
+  const anonymous = await playwright.request.newContext();
+  const id = await createStudioAsHost(page, {
+    title: `E2E 作業中を見せ合う ${Date.now()}`,
+  });
+  await addCollection(page, { title: "見せ合うお題", shareWork: true });
+  // コレクションの見出しで知らせる。
+  await expect(page.locator("[data-share-work-line]")).toBeVisible();
+  const invite = await inviteUrl(page);
+
+  const context = await memberContext(browser);
+  try {
+    const member = await context.newPage();
+    // 参加の画面で知らせる (参加する前に読める)。
+    await member.goto(invite);
+    await expect(member.locator("[data-share-work-notice]")).toBeVisible();
+    await joinAsMember(member, id, invite);
+
+    const title = "見せ合いで書くお題";
+    await openEditor(member);
+    await typeIntoEditor(
+      member,
+      "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
+    );
+    // 公開作品でも、見せ合いで立つのはスタジオ向けの旗だけ。
+    const sketchId = await saveNewSketch(member, title, "public");
+    await member.goto(`/studios/${id}`);
+    await addOwn(member, "見せ合うお題", { id: sketchId, title });
+
+    // ライブを始めなくても、エディタで開いているだけで所属者に見える。帯の印が知らせる。
+    const editor = await context.newPage();
+    await editor.goto(`/edit?sketch=${sketchId}`);
+    await expect(editor.locator("#editor-root")).toHaveAttribute(
+      "data-broadcast",
+      "connected"
+    );
+    await expect(
+      editor.locator("#broadcast-status[data-studio-share]")
+    ).toHaveAttribute("aria-label", /このスタジオの所属者に見えています/);
+
+    await expect
+      .poll(async () => {
+        await page.reload();
+        return liveCard(page, sketchId).count();
+      })
+      .toBe(1);
+    await expect(liveCard(page, sketchId).locator(".card-live")).toBeVisible();
+    // 公開のライブの旗は立たない (一覧に「ライブ」として載らない)。
+    expect(await publicLiveSince(anonymous, sketchId)).toBeNull();
+
+    // 保存した版は、区切りを待たずに所属者 (主催) には届き、ほかの人には届かない。
+    const face = await headOf(anonymous, sketchId);
+    await replaceEditorContent(
+      editor,
+      "function setup(){ createCanvas(80,80); background(200); noLoop(); }"
+    );
+    await saveAgain(editor);
+    const latest = await headOf(editor.request, sketchId);
+    expect(latest).not.toBe(face);
+    expect(await headOf(page.request, sketchId)).toBe(latest);
+    expect(await headOf(anonymous, sketchId)).toBe(face);
+
+    // 「この回はスタジオに見せない」で止まる。主催にも編集中の版は届かなくなる。
+    await openShareMenu(editor);
+    const stop = editor.locator("#share-studio-share");
+    await expect(stop).toContainText("この回はスタジオに見せない");
+    await stop.click();
+    await expect(editor.locator("#editor-root")).toHaveAttribute(
+      "data-broadcast",
+      "off"
+    );
+    await expect
+      .poll(async () => {
+        await page.reload();
+        return page.locator("[data-studio-live]").count();
+      })
+      .toBe(0);
+    expect(await headOf(page.request, sketchId)).toBe(face);
+
+    // 止めたことはタブに覚え、再読み込みしても見せない側のまま始まる。
+    await editor.reload();
+    await openShareMenu(editor);
+    await expect(editor.locator("#share-studio-share")).toContainText(
+      "この回もスタジオに見せる"
+    );
+    await expect(editor.locator("#editor-root")).toHaveAttribute(
+      "data-broadcast",
+      "off"
+    );
+    await page.reload();
+    await expect(page.locator("[data-studio-live]")).toHaveCount(0);
   } finally {
     await context.close();
     await anonymous.dispose();

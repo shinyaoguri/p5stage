@@ -70,6 +70,7 @@ interface SketchRow {
   readonly like_count: number;
   readonly live_since: number | null;
   readonly studio_live_since: number | null;
+  readonly studio_live_auto: number;
   readonly live_reactions: number;
   readonly ai_involvement: string | null;
   readonly listing_hold: string | null;
@@ -110,6 +111,7 @@ const COLUMN_NAMES = [
   "like_count",
   "live_since",
   "studio_live_since",
+  "studio_live_auto",
   "live_reactions",
   "ai_involvement",
   "listing_hold",
@@ -158,6 +160,7 @@ function toSketch(row: SketchRow): Sketch {
     likeCount: row.like_count,
     liveSince: row.live_since,
     studioLiveSince: row.studio_live_since,
+    studioLiveAuto: row.studio_live_auto === 1,
     liveReactions: row.live_reactions === 1,
     // CHECK 制約が値を縛っている (migrations/0035)。
     aiInvolvement: row.ai_involvement as AiInvolvement | null,
@@ -240,6 +243,7 @@ export async function createSketch(
     likeCount: 0,
     liveSince: null,
     studioLiveSince: null,
+    studioLiveAuto: false,
     liveReactions: false,
     aiInvolvement: null,
     listingHold: null,
@@ -331,6 +335,7 @@ export async function createSketchFromGist(
     likeCount: 0,
     liveSince: null,
     studioLiveSince: null,
+    studioLiveAuto: false,
     liveReactions: false,
     // 派生・取り込みでは引き継がない。書いた人が変われば関与も変わる (ADR 0071)。
     aiInvolvement: null,
@@ -558,12 +563,16 @@ export const LIVE_SKETCH_CONDITION = `s.live_since IS NOT NULL
 /**
  * スタジオの所属者にだけ見せるライブ中の作品の条件 (#858 / ADR 0131。別名 `s`)。
  *
- * 限定公開・書き出し済み・凍結していない・消していない・雛形のまま (ADR 0084) でない・
- * 運営が止めていない。公開の一覧には出ない作品なので、公開の条件 (`LISTED_SKETCH`) は使わない。
+ * 作者が選んだ回なら限定公開、コレクションの「作業中を見せ合う」で自動で立った回 (#859) なら
+ * 公開範囲を問わない (`presence.ts` の `isStudioLive` と同じ)。公開のライブが立っている作品は
+ * 外さない側の UNION (`LIVE_SKETCH_CONDITION`) が拾うので、ここでは除く (棚に 2 度並ばない)。
+ * ほかは書き出し済み・凍結していない・消していない・雛形のまま (ADR 0084) でない・
+ * 運営が止めていない。公開の一覧には出ない作品を含むので、公開の条件 (`LISTED_SKETCH`) は使わない。
  * スタジオに結び付いているかは呼ぶ側が見る (`studios/live.ts` の `pickStudioLive`)。
  */
 export const STUDIO_LIVE_SKETCH_CONDITION = `s.studio_live_since IS NOT NULL
-          AND +s.visibility = 'unlisted'
+          AND (+s.visibility = 'unlisted' OR s.studio_live_auto = 1)
+          AND s.live_since IS NULL
           AND s.current_revision IS NOT NULL
           AND s.gist_deleted_at IS NULL
           AND s.deleted_at IS NULL
@@ -684,7 +693,7 @@ export async function updateSketch(
     // スタジオに見せるライブ (ADR 0131) は、**公開範囲をどちらへ変えても下ろす**。限定公開で
     // 所属者にだけ見せていた回が、公開へ変えた途端に外へのライブへ変わらないように。
     // 作者の選択は Durable Object が公開範囲の変化を見て取り消す (`channel.ts`)。
-    assignments.push("studio_live_since = NULL");
+    assignments.push("studio_live_since = NULL", "studio_live_auto = 0");
   }
   // 中身への手入れかどうか。AI の関与の申告だけなら `updated_at` を進めない —
   // 一覧の並びは「最後に中身へ手を入れた順」で、申告を選び直しただけで順番を動かさない
@@ -1235,7 +1244,7 @@ export async function markGistDeleted(
     .prepare(
       `UPDATE sketches
           SET gist_deleted_at = ?, revision_checked_at = ?, live_since = NULL,
-              studio_live_since = NULL
+              studio_live_since = NULL, studio_live_auto = 0
         WHERE id = ? AND gist_deleted_at IS NULL`
     )
     .bind(now, now, id)
@@ -1624,7 +1633,7 @@ export async function deleteSketch(
                 thumbnail_revision = NULL, thumbnail_layout = NULL,
                 motion_thumbnail = NULL,
                 current_revision = NULL, live_since = NULL,
-                studio_live_since = NULL,
+                studio_live_since = NULL, studio_live_auto = 0,
                 published_revision = NULL, sealed_through = NULL,
                 published_thumbnail_revision = NULL,
                 published_thumbnail_layout = NULL,

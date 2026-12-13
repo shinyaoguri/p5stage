@@ -14,13 +14,15 @@
  *
  * 鍵を知っている人はどのみち参加できるので、参加の前に出すのはタイトル・
  * 作った人だけ。主催が Gist をまとめて取得できるスタジオなら、そのことも参加の前に
- * 告知する (#446 / ADR 0087)。URL に鍵が入るので、応答は共有キャッシュに載せず、検索にも載せない。
+ * 告知する (#446 / ADR 0087)。作業中を見せ合うコレクションがあるスタジオなら、それも同じく
+ * 参加の前に告知する (#859 / ADR 0131)。URL に鍵が入るので、応答は共有キャッシュに載せず、検索にも載せない。
  */
 import { env } from "cloudflare:workers";
 
 import SiteLayout from "../../../../layouts/SiteLayout.astro";
 import { joinStopped } from "../../../../lib/studios/access";
 import { GIST_CLONE_JOIN_NOTICE } from "../../../../lib/studios/gist-clone";
+import { SHARE_WORK_JOIN_NOTICE } from "../../../../lib/studios/share-work";
 import { isStudioId, isInviteToken } from "../../../../lib/studios/id";
 import { MEMBER_NAME_MAX_LENGTH } from "../../../../lib/studios/input";
 import { studioPath } from "../../../../lib/studios/paths";
@@ -28,6 +30,7 @@ import {
   getInviteTarget,
   isRemovedFrom,
   getMembershipRole,
+  studioSharesWork,
 } from "../../../../lib/studios/store";
 import { currentSession } from "../../../../lib/session/context";
 import "../../../../styles/studio-forms.css";
@@ -73,6 +76,7 @@ const stopped = joinStopped(studio.moderationHold);
 // 主催に外された人は招待 URL から戻れない (#364 の決定 4)。参加の API も断る。
 const removed =
   session !== null && (await isRemovedFrom(env.DB, id, session.user.id));
+const sharesWork = await studioSharesWork(env.DB, id);
 ---
 
 <SiteLayout title={`${studio.title} に参加 | p5stage`} noindex={true}>
@@ -145,6 +149,11 @@ const removed =
     {!removed && !stopped && !archived && studio.gistClone && (
       <p class="join-note" id="join-gist-clone" data-gist-clone-notice>
         {GIST_CLONE_JOIN_NOTICE}
+      </p>
+    )}
+    {!removed && !stopped && !archived && sharesWork && (
+      <p class="join-note" id="join-share-work" data-share-work-notice>
+        {SHARE_WORK_JOIN_NOTICE}
       </p>
     )}
   </main>

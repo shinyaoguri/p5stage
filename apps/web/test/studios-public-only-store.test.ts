@@ -207,6 +207,7 @@ describe("設定の読み出し", () => {
         closeAtDeadline: false,
         entryLimit: null,
         publicOnly: false,
+        shareWork: false,
       },
       NOW
     );

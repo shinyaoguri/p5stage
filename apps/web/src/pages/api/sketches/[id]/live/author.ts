@@ -29,7 +29,8 @@ import {
 } from "../../../../../lib/http/api";
 import { LIVE_ENDED_CODE } from "../../../../../lib/live/message";
 import {
-  AUTHOR_CHANNEL_URL,
+  authorChannelUrl,
+  readStudioShareOffFrom,
   canAttend,
 } from "../../../../../lib/live/presence";
 import { isSketchId } from "../../../../../lib/sketches/id";
@@ -91,9 +92,15 @@ export const GET: APIRoute = async ({ request, url, params }) => {
     return refuse(LIVE_ENDED_CODE, "not attendable");
   }
 
-  // 宛先だけを書き換えて渡す。ヘッダ (Upgrade など) は元の要求のまま。
+  // 宛先だけを書き換えて渡す。ヘッダ (Upgrade など) は元の要求のまま。作者がこのタブで
+  // 「この回はスタジオに見せない」を選んでいれば、それだけを宛先に載せ直す (#859)。
   const channel = env.SKETCH_CHANNEL;
   return channel
     .get(channel.idFromName(id))
-    .fetch(new Request(AUTHOR_CHANNEL_URL, request));
+    .fetch(
+      new Request(
+        authorChannelUrl(readStudioShareOffFrom(request.url)),
+        request
+      )
+    );
 };

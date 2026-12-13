@@ -7,7 +7,7 @@
  */
 
 import { isStudioLive, showsLiveMark } from "../live/presence";
-import { isStudioTiedFor } from "../studios/live-tie";
+import { seesStudioLive, studioTieFor } from "../studios/live-tie";
 
 import { faceOf, latestAsFace, type Sketch } from "./sketch";
 
@@ -56,9 +56,11 @@ export function viewerFaceOf<T extends Sketch>(sketch: T): T {
 /**
  * `seesLatest` に、スタジオの所属者を足したもの (#858 / ADR 0131)。
  *
- * スタジオの所属者にだけ見せるライブ中 (`isStudioLive`) なら、作品に結び付いた所属者
- * (`isStudioTiedFor`) にも編集中の版を見せる。結び付きを引くのは旗が立っていて、作者でも
- * 公開のライブでもないときだけ — ほとんどの要求は D1 をこれ以上引かない。
+ * スタジオの所属者にだけ見せるライブ中 (`isStudioLive`) なら、作品に結び付いた所属者にも
+ * 編集中の版を見せる。作者が選んだ回なら結び付いた所属者、コレクションの「作業中を見せ合う」で
+ * 自動で立った回 (#859) なら見せ合うコレクションで結び付いた所属者だけ (`seesStudioLive`)。
+ * 結び付きを引くのは旗が立っていて、作者でも公開のライブでもないときだけ — ほとんどの要求は
+ * D1 をこれ以上引かない。
  *
  * 呼ぶのは作者向けの最新を返す経路 (`/head`・版の API) だけ。作品ページの HTML は共有
  * キャッシュに載るので出し分けない (所属者もページを開いた後の追い付きで最新を見る)。
@@ -74,11 +76,15 @@ export async function viewerSeesLatest(
     | "gistDeletedAt"
     | "liveSince"
     | "studioLiveSince"
+    | "studioLiveAuto"
     | "forkedFromSketchId"
   >,
   viewerId: number | null
 ): Promise<boolean> {
   if (seesLatest(sketch, viewerId)) return true;
   if (viewerId === null || !isStudioLive(sketch)) return false;
-  return isStudioTiedFor(db, sketch, viewerId);
+  return seesStudioLive(
+    await studioTieFor(db, sketch, viewerId),
+    sketch.studioLiveAuto
+  );
 }

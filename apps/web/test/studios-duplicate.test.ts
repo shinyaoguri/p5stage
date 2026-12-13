@@ -79,6 +79,7 @@ describe("duplicateCollections", () => {
       closeAtDeadline: false,
       entryLimit: null,
       publicOnly: false,
+      shareWork: false,
       resultsPublishedAt: null,
       createdAt: CREATED,
       updatedAt: CREATED,
@@ -86,7 +87,7 @@ describe("duplicateCollections", () => {
     };
   }
 
-  it("タイトル・説明・準備中・主催だけ・雛形・締切と受付の開始 (ずらして)・締切で止める選択・1 人の上限をコピーし、ID と時刻は落とす", () => {
+  it("タイトル・説明・準備中・主催だけ・雛形・締切と受付の開始 (ずらして)・締切で止める選択・1 人の上限・作業中を見せ合うか (#859) をコピーし、ID と時刻は落とす", () => {
     const deadline = CREATED + 2 * WEEK_MS;
     const opens = CREATED + WEEK_MS;
     expect(
@@ -101,6 +102,7 @@ describe("duplicateCollections", () => {
             closeAtDeadline: true,
             entryLimit: 1,
             publicOnly: false,
+            shareWork: true,
           }),
           collection({
             position: 1,
@@ -125,6 +127,7 @@ describe("duplicateCollections", () => {
         closeAtDeadline: true,
         entryLimit: 1,
         publicOnly: false,
+        shareWork: true,
       },
       {
         title: "準備中の回",
@@ -138,6 +141,7 @@ describe("duplicateCollections", () => {
         closeAtDeadline: false,
         entryLimit: null,
         publicOnly: false,
+        shareWork: false,
       },
     ]);
   });

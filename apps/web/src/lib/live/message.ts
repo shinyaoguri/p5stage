@@ -121,6 +121,39 @@ export function parseLiveRequest(data: unknown): LiveWish | null {
   return null;
 }
 
+/**
+ * 作者のエディタが送る「この回はスタジオに見せない / 見せる」(#859 / ADR 0131 決定 10)。
+ *
+ * コレクションの「作業中を見せ合う」で、作者がエディタで開いている間は所属者に自動で見える。
+ * `off` が真ならこのタブはその回を止める。DO は**生きている作者のタブのどれかが止めていれば**
+ * 自動の回を立てない (見せない側に倒す)。作者が選んだライブ (`LiveRequest`) は止めない。
+ */
+export interface StudioShareRequest {
+  readonly type: "studioShare";
+  readonly off: boolean;
+}
+
+/** 「この回はスタジオに見せない」を送る文字列にする。 */
+export function studioShareRequest(off: boolean): string {
+  const request: StudioShareRequest = { type: "studioShare", off };
+  return JSON.stringify(request);
+}
+
+/** 受けた値を「この回はスタジオに見せない」として読む。読めなければ null。 */
+export function parseStudioShareRequest(data: unknown): boolean | null {
+  if (typeof data !== "string" || data.length > 64) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (typeof value !== "object" || value === null) return null;
+  const { type, off } = value as { type?: unknown; off?: unknown };
+  if (type !== "studioShare" || typeof off !== "boolean") return null;
+  return off;
+}
+
 /** 版が進んだ。閲覧側はこれを受けて中身を取り直す。 */
 export interface RevisionNotice {
   readonly type: "revision";
@@ -154,6 +187,12 @@ export interface BroadcastNotice {
    * 所属を確かめた閲覧者の接続にだけ送る。数 (`viewers`) もその所属者の接続だけを数える。
    */
   readonly studio: boolean;
+  /**
+   * そのスタジオのライブが、コレクションの「作業中を見せ合う」で自動で立った回か (#859)。
+   * 作者のエディタはこれで「ライブを選んでいないのに所属者に見えている」を知り、帯で知らせる。
+   * `studio` が偽なら false。
+   */
+  readonly auto: boolean;
 }
 
 /**
@@ -166,18 +205,21 @@ export interface BroadcastNotice {
 export function broadcastNotice(
   live: boolean,
   viewers: number | null = null,
-  studio = false
+  studio = false,
+  auto = false
 ): string {
   const notice: {
     type: "broadcast";
     live: boolean;
     viewers?: number;
     studio?: true;
+    auto?: true;
   } =
     live && viewers !== null
       ? { type: "broadcast", live, viewers }
       : { type: "broadcast", live };
   if (live && studio) notice.studio = true;
+  if (live && studio && auto) notice.auto = true;
   return JSON.stringify(notice);
 }
 
@@ -282,6 +324,7 @@ export function parseLiveMessage(data: unknown): LiveMessage | null {
     live,
     viewers,
     studio,
+    auto,
     accepting,
     canSend,
     kind,
@@ -292,6 +335,7 @@ export function parseLiveMessage(data: unknown): LiveMessage | null {
     live?: unknown;
     viewers?: unknown;
     studio?: unknown;
+    auto?: unknown;
     accepting?: unknown;
     canSend?: unknown;
     kind?: unknown;
@@ -319,6 +363,7 @@ export function parseLiveMessage(data: unknown): LiveMessage | null {
       live,
       viewers: live ? readViewers(viewers) : null,
       studio: live && studio === true,
+      auto: live && studio === true && auto === true,
     };
   }
   if (type !== "revision") return null;

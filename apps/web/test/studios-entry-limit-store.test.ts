@@ -239,6 +239,7 @@ describe("設定と数の読み出し", () => {
         closeAtDeadline: false,
         entryLimit: 1,
         publicOnly: false,
+        shareWork: false,
       },
       NOW
     );

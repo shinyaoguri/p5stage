@@ -183,6 +183,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     likeCount: 0,
     liveSince: null,
     studioLiveSince: null,
+    studioLiveAuto: false,
     liveReactions: false,
     aiInvolvement: null,
     listingHold: null,

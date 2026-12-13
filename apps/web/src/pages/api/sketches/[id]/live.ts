@@ -15,9 +15,10 @@
  * ここで作り直し、外から来た URL (クエリを含む) は DO へ渡さない。
  *
  * **スタジオの所属者には、所属者にだけ見せるライブを見せる** (#858 / ADR 0131)。限定公開で
- * スタジオに結び付いた作品なら、ここでセッションと結び付き (`isStudioTiedFor`) を確かめ、
- * 宛先に印を書く。URL を知るだけの人も繋げるが、DO はその人に編集中の版もライブ中であることも
- * 流さない。
+ * スタジオに結び付いた作品なら、ここでセッションと結び付き (`studioTieFor`) を確かめ、
+ * 宛先に印を書く。コレクションの「作業中を見せ合う」(#859) で自動の回が立っている公開作品も
+ * 同じ。見せ合うコレクションで結び付いているかも印にする (自動の回はその人にだけ配る)。
+ * URL を知るだけの人も繋げるが、DO はその人に編集中の版もライブ中であることも流さない。
  *
  * 資格情報は preview オリジンへ渡らない (ADR 0007 / 0008)。購読するのは**本体側**で、
  * ランナーはこのエンドポイントを知らない。
@@ -30,6 +31,7 @@ import { jsonError, rejectForeignOrigin } from "../../../../lib/http/api";
 import {
   canBroadcast,
   canStudioBroadcast,
+  canStudioShare,
 } from "../../../../lib/live/presence";
 import {
   reactionSenderFor,
@@ -37,10 +39,15 @@ import {
   type ReactionSender,
 } from "../../../../lib/live/reactions";
 import { currentSession } from "../../../../lib/session/context";
+import type { ActiveSession } from "../../../../lib/session/store";
 import { isSketchId } from "../../../../lib/sketches/id";
 import type { Sketch } from "../../../../lib/sketches/sketch";
 import { getSketch } from "../../../../lib/sketches/store";
-import { isStudioTiedFor } from "../../../../lib/studios/live-tie";
+import {
+  NO_STUDIO_TIE,
+  studioTieFor,
+  type StudioTie,
+} from "../../../../lib/studios/live-tie";
 
 export const prerender = false;
 
@@ -50,44 +57,56 @@ function notFound(): Response {
 }
 
 /**
- * この接続の送り主 (#206)。送れない接続なら null。
+ * この閲覧者の結び付きを確かめるか (#858 / #859 / ADR 0131)。
  *
- * セッションを引くのは**ライブにできる作品のときだけ** (限定公開の作品はライブにならないので
- * リアクションも無い)。引けなかったとき (設定の不備・D1 の失敗) は送り主なしで繋ぐ —
- * 見ることまで止める理由は無い。
+ * - **限定公開の作品** (スタジオのライブにできる — `canStudioBroadcast`) は、今ライブ中かを問わず
+ *   確かめる。繋いだ後にライブが始まっても、DO がこの印を見て配る (段階 1 のまま)
+ * - **公開作品**は、コレクションの「作業中を見せ合う」で自動の回が立ちうる (`canStudioShare`) が、
+ *   **旗が立っているときだけ**確かめる。公開作品の閲覧者は多いので、ログインした閲覧者の全員に
+ *   スタジオの表を引かせない。旗が立つ前から開いていた所属者には、開き直すまで届かない
  */
-async function senderFor(
-  request: Request,
-  sketch: Sketch
-): Promise<ReactionSender | null> {
-  if (!canBroadcast(sketch)) return null;
-  try {
-    const session = await currentSession(request, Date.now());
-    return reactionSenderFor(sketch, session?.user ?? null);
-  } catch (error) {
-    console.error("live: セッションを確かめられませんでした", error);
-    return null;
-  }
+function needsTie(sketch: Sketch): boolean {
+  return (
+    canStudioBroadcast(sketch) ||
+    (canStudioShare(sketch) && sketch.studioLiveSince !== null)
+  );
 }
 
 /**
- * この閲覧者に、スタジオの所属者にだけ見せるライブ (#858 / ADR 0131) を見せてよいか。
+ * この接続の送り主 (#206) と、スタジオのライブの結び付き (#858 / #859)。
  *
- * 確かめるのは**スタジオのライブにできる作品 (限定公開・書き出し済み・凍結していない) のとき
- * だけ**。今ライブ中かは問わない — 繋いだ後にライブが始まっても、DO がこの印を見て配る。
- * 作者本人は作者用の接続で受けるので、ここでは印を付けない。セッションや D1 を引けなかった
- * ときは所属者として扱わない (見せない側に倒す)。
+ * セッションを引くのは、送り主か結び付きが要る作品のときだけで、1 回にまとめる。送り主は
+ * **ライブにできる作品 (公開) のときだけ** (限定公開の作品の外へのライブは無いのでリアクションも
+ * 無い)。結び付きは `needsTie` のときだけ。作者本人は作者用の接続で受けるので結び付きの印を
+ * 付けない。引けなかったとき (設定の不備・D1 の失敗) は送り主も結び付きも無しで繋ぐ —
+ * 見ることまで止める理由は無く、見せない側に倒れる。
  */
-async function memberFor(request: Request, sketch: Sketch): Promise<boolean> {
-  if (!canStudioBroadcast(sketch)) return false;
+async function viewerOf(
+  request: Request,
+  sketch: Sketch
+): Promise<{
+  readonly sender: ReactionSender | null;
+  readonly tie: StudioTie;
+}> {
+  const wantsSender = canBroadcast(sketch);
+  const wantsTie = needsTie(sketch);
+  if (!wantsSender && !wantsTie) return { sender: null, tie: NO_STUDIO_TIE };
+  let user: ActiveSession["user"] | null;
   try {
-    const session = await currentSession(request, Date.now());
-    const viewerId = session?.user.id ?? null;
-    if (viewerId === null || viewerId === sketch.ownerId) return false;
-    return await isStudioTiedFor(env.DB, sketch, viewerId);
+    user = (await currentSession(request, Date.now()))?.user ?? null;
+  } catch (error) {
+    console.error("live: セッションを確かめられませんでした", error);
+    return { sender: null, tie: NO_STUDIO_TIE };
+  }
+  const sender = wantsSender ? reactionSenderFor(sketch, user) : null;
+  if (!wantsTie || user === null || user.id === sketch.ownerId) {
+    return { sender, tie: NO_STUDIO_TIE };
+  }
+  try {
+    return { sender, tie: await studioTieFor(env.DB, sketch, user.id) };
   } catch (error) {
     console.error("live: スタジオの所属を確かめられませんでした", error);
-    return false;
+    return { sender, tie: NO_STUDIO_TIE };
   }
 }
 
@@ -117,12 +136,9 @@ export const GET: APIRoute = async ({ request, url, params }) => {
   if (sketch === null) return notFound();
 
   // 宛先だけを作り直して渡す。ヘッダ (Upgrade など) は元の要求のまま。
-  const [sender, member] = await Promise.all([
-    senderFor(request, sketch),
-    memberFor(request, sketch),
-  ]);
+  const { sender, tie } = await viewerOf(request, sketch);
   const channel = env.SKETCH_CHANNEL;
   return channel
     .get(channel.idFromName(id))
-    .fetch(new Request(viewerChannelUrl(sender, member), request));
+    .fetch(new Request(viewerChannelUrl(sender, tie), request));
 };

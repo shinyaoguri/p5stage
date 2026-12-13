@@ -18,6 +18,7 @@
 
 import type { BroadcastSubject } from "./presence";
 import { canBroadcast } from "./presence";
+import { NO_STUDIO_TIE, type StudioTie } from "../studios/live-tie";
 
 /**
  * 送れるリアクションの一覧。**種類を持つのはここ 1 か所。**
@@ -85,11 +86,13 @@ export const VIEWER_CHANNEL_URL = "https://sketch-channel.internal/viewer";
  */
 export function viewerChannelUrl(
   sender: ReactionSender | null,
-  member = false
+  tie: StudioTie = NO_STUDIO_TIE
 ): string {
   const url = new URL(VIEWER_CHANNEL_URL);
   // スタジオの所属者として確かめた閲覧者 (#858 / ADR 0131)。Worker が確かめたときだけ書く。
-  if (member) url.searchParams.set("member", "1");
+  // `shared` は「作業中を見せ合う」コレクションで結び付いていること (#859)。
+  if (tie.tied) url.searchParams.set("member", "1");
+  if (tie.tied && tie.shared) url.searchParams.set("shared", "1");
   if (sender !== null) {
     url.searchParams.set("user", String(sender.userId));
     url.searchParams.set("login", sender.login);
@@ -132,30 +135,45 @@ export interface ViewerAttachment {
   readonly sender: ReactionSender | null;
   /**
    * スタジオのライブ (#858 / ADR 0131) を見せてよい閲覧者か。Worker が所属と結び付きを
-   * 確かめて宛先に書いてきた値だけを信じる (`readViewerMember`)。
+   * 確かめて宛先に書いてきた値だけを信じる (`readViewerTie`)。
    */
   readonly member?: boolean;
+  /**
+   * そのうち「作業中を見せ合う」コレクションで結び付いた閲覧者か (#859)。自動で立った回は、
+   * この印のある閲覧者にだけ配る (`live-tie.ts` の `seesStudioLive`)。
+   */
+  readonly shared?: boolean;
 }
 
 /**
- * Worker が宛先に書いてきた「スタジオの所属者として確かめた」印を読む (#858)。
+ * Worker が宛先に書いてきた結び付きの印を読む (#858 / #859)。
  * 宛先は Worker が作り直したものなので、外から来た値ではない (`readViewerSender` と同じ)。
  */
-export function readViewerMember(url: string): boolean {
+export function readViewerTie(url: string): StudioTie {
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
-    return false;
+    return NO_STUDIO_TIE;
   }
-  if (parsed.pathname !== new URL(VIEWER_CHANNEL_URL).pathname) return false;
-  return parsed.searchParams.get("member") === "1";
+  if (parsed.pathname !== new URL(VIEWER_CHANNEL_URL).pathname) {
+    return NO_STUDIO_TIE;
+  }
+  const tied = parsed.searchParams.get("member") === "1";
+  return { tied, shared: tied && parsed.searchParams.get("shared") === "1" };
 }
 
-/** 閲覧者の接続の覚え書きから、スタジオのライブを見せてよいかを読む。読めなければ false。 */
-export function readMemberAttachment(attachment: unknown): boolean {
-  if (typeof attachment !== "object" || attachment === null) return false;
-  return (attachment as { member?: unknown }).member === true;
+/** 閲覧者の接続の覚え書きから、結び付きの印を読む。読めなければ結び付き無し。 */
+export function readTieAttachment(attachment: unknown): StudioTie {
+  if (typeof attachment !== "object" || attachment === null) {
+    return NO_STUDIO_TIE;
+  }
+  const { member, shared } = attachment as {
+    member?: unknown;
+    shared?: unknown;
+  };
+  const tied = member === true;
+  return { tied, shared: tied && shared === true };
 }
 
 /** 覚え書きから送り主を読む。読めなければ null (= 送れない)。 */

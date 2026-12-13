@@ -90,6 +90,7 @@ interface CollectionRow {
   readonly close_at_deadline: number;
   readonly entry_limit: number | null;
   readonly public_only: number;
+  readonly share_work: number;
   readonly results_published_at: number | null;
   readonly created_at: number;
   readonly updated_at: number;
@@ -121,7 +122,7 @@ const STUDIO_COLUMNS =
   "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.name_hint, st.gist_clone, st.moderation_hold, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
-  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, results_published_at, created_at, updated_at";
+  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, share_work, results_published_at, created_at, updated_at";
 
 /**
  * 「? の利用者が ? のスタジオの主催である」。bind は (studioId, userId) の順。
@@ -198,6 +199,7 @@ function toCollection(row: CollectionRow): StudioCollection {
     closeAtDeadline: row.close_at_deadline === 1,
     entryLimit: row.entry_limit,
     publicOnly: row.public_only === 1,
+    shareWork: row.share_work === 1,
     resultsPublishedAt: row.results_published_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -342,8 +344,8 @@ export async function duplicateStudio(
           `INSERT INTO studio_collections
              (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
               template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only,
-              created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              share_work, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           generateStudioId(),
@@ -359,6 +361,7 @@ export async function duplicateStudio(
           copy.closeAtDeadline ? 1 : 0,
           copy.entryLimit,
           copy.publicOnly ? 1 : 0,
+          copy.shareWork ? 1 : 0,
           now,
           now
         )
@@ -462,6 +465,24 @@ export async function getInviteTarget(
   return row === null
     ? null
     : { studio: toStudio(row), ownerLogin: row.owner_login };
+}
+
+/**
+ * 作業中を見せ合うコレクション (#859 / ADR 0131) が、準備中でないものに 1 つでもあるか。
+ * 参加の画面で、参加する前に告知するのに使う (Gist の一括取得の告知と同じ作法)。
+ */
+export async function studioSharesWork(
+  db: D1Database,
+  studioId: string
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT EXISTS (SELECT 1 FROM studio_collections
+                       WHERE studio_id = ? AND draft = 0 AND share_work = 1) AS shares`
+    )
+    .bind(studioId)
+    .first<{ shares: number }>();
+  return row?.shares === 1;
 }
 
 /**
@@ -800,7 +821,7 @@ export async function listSubmitTargets(
               m.role, m.joined_at,
               c.id AS collection_id, c.title AS collection_title, c.position,
               c.deadline_at, c.draft, c.hosts_only, c.opens_at, c.close_at_deadline,
-              c.entry_limit, c.public_only,
+              c.entry_limit, c.public_only, c.share_work,
               (SELECT COUNT(*) FROM studio_entries x
                 WHERE x.collection_id = c.id AND x.kind = 'entry' AND x.added_by = m.user_id)
                 AS own_entries,
@@ -833,6 +854,7 @@ export async function listSubmitTargets(
       entry_limit: number | null;
       own_entries: number;
       public_only: number;
+      share_work: number;
       entry_kind: string | null;
       added_revision: string | null;
       added_at: number | null;
@@ -854,6 +876,7 @@ export async function listSubmitTargets(
     entryLimit: row.entry_limit,
     ownEntries: row.own_entries,
     publicOnly: row.public_only === 1,
+    shareWork: row.share_work === 1,
     draft: row.draft === 1,
     hostsOnly: row.hosts_only === 1,
     existing:
@@ -1057,9 +1080,9 @@ export async function createCollection(
     .prepare(
       `INSERT INTO studio_collections
          (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
-          template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, created_at,
-          updated_at)
-       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, share_work,
+          created_at, updated_at)
+       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          FROM (SELECT COALESCE(MAX(position) + 1, 0) AS next
                  FROM studio_collections WHERE studio_id = ?)
         WHERE ${IS_HOST}
@@ -1078,6 +1101,7 @@ export async function createCollection(
       input.closeAtDeadline ? 1 : 0,
       input.entryLimit,
       input.publicOnly ? 1 : 0,
+      input.shareWork ? 1 : 0,
       now,
       now,
       studioId,
@@ -1106,7 +1130,7 @@ export async function updateCollection(
       `UPDATE studio_collections
           SET title = ?, description = ?, deadline_at = ?, draft = ?, hosts_only = ?,
               template_sketch_id = ?, opens_at = ?, close_at_deadline = ?, entry_limit = ?,
-              public_only = ?, updated_at = ?
+              public_only = ?, share_work = ?, updated_at = ?
         WHERE id = ? AND studio_id = ? AND ${IS_HOST}`
     )
     .bind(
@@ -1120,6 +1144,7 @@ export async function updateCollection(
       input.closeAtDeadline ? 1 : 0,
       input.entryLimit,
       input.publicOnly ? 1 : 0,
+      input.shareWork ? 1 : 0,
       now,
       collectionId,
       studioId,

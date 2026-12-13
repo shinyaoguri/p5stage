@@ -30,6 +30,10 @@ import {
   type ModerationHold,
 } from "../../lib/moderation/report";
 import { sketchPermalink } from "../../lib/sketches/content";
+import {
+  SHARE_WORK_RESUME_LABEL,
+  SHARE_WORK_STOP_LABEL,
+} from "../../lib/studios/share-work";
 import type { ListingHold } from "../../lib/sketches/fingerprint";
 import type { Visibility } from "../../lib/sketches/sketch";
 import {
@@ -84,6 +88,15 @@ export interface ShareState {
    * スタジオの所属者にだけ見せるライブを始められる。作品ページでは使わない (false のまま)。
    */
   readonly studioTied: boolean;
+  /**
+   * 「作業中を見せ合う」コレクションで結び付いた作品か (#859 / ADR 0131 決定 7)。真なら
+   * エディタで開いている間は選ばなくても所属者に見え、「この回はスタジオに見せない」を出す。
+   */
+  readonly studioShared: boolean;
+  /** このタブで「この回はスタジオに見せない」を選んでいるか (#859)。 */
+  readonly studioShareOff: boolean;
+  /** サーバが「コレクションの設定で所属者に見せている」と答えたか (#859)。 */
+  readonly studioAuto: boolean;
 }
 
 const INITIAL_STATE: ShareState = {
@@ -98,6 +111,9 @@ const INITIAL_STATE: ShareState = {
   frozen: false,
   saved: false,
   studioTied: false,
+  studioShared: false,
+  studioShareOff: false,
+  studioAuto: false,
 };
 
 /**
@@ -110,6 +126,12 @@ export function liveStatusLine(state: ShareState): string {
   switch (state.presence) {
     case "connected": {
       const count = viewerCountView(state.viewers, "author");
+      // 選んでいないが、コレクションの「作業中を見せ合う」で所属者に見えている回 (#859)。
+      if (!state.live && state.studioAuto) {
+        return count === null
+          ? "作業中を見せ合うコレクションの設定で、保存した版がスタジオの所属者に見えています。まだ誰も見ていません"
+          : `作業中を見せ合うコレクションの設定で、保存した版がスタジオの所属者に見えています。${count.label}`;
+      }
       // 限定公開のライブはスタジオの所属者にだけ見える (#858 / ADR 0131)。一覧には載らない。
       if (state.visibility === "unlisted") {
         return count === null
@@ -142,6 +164,39 @@ export function liveStatusLine(state: ShareState): string {
     return `ライブしていません — 保存した版は、エディタを閉じるか ${EDIT_SEAL_IDLE_MINUTES} 分保存しないと作品ページに出ます。始めると、この作品を出したスタジオの所属者にだけ保存のたびに届きます (一覧には載りません)`;
   }
   return `ライブしていません — 保存した版は、エディタを閉じるか ${EDIT_SEAL_IDLE_MINUTES} 分保存しないと作品ページに出ます。始めると保存のたびに見ている人へ届き、一覧に「ライブ」として載ります`;
+}
+
+/** 「この回はスタジオに見せない」の項目の見え方 (#859)。 */
+export interface StudioShareItemView {
+  /** 出さないか (見せ合うコレクションに結び付いていない・未保存・凍結)。 */
+  readonly hidden: boolean;
+  readonly label: string;
+  /** 項目の下に添える 1 行。 */
+  readonly note: string;
+}
+
+/**
+ * 「この回はスタジオに見せない」の項目の見え方 (#859 / ADR 0131 決定 10)。
+ *
+ * 出すのは「作業中を見せ合う」コレクションに結び付いた、保存済みで凍結していない作品だけ。
+ * 止めるのはタブを閉じるまで (次に開けばまた見える) なので、それを言う。
+ */
+export function studioShareItemView(state: ShareState): StudioShareItemView {
+  if (!state.studioShared || !state.saved || state.frozen) {
+    return { hidden: true, label: SHARE_WORK_STOP_LABEL, note: "" };
+  }
+  if (state.studioShareOff) {
+    return {
+      hidden: false,
+      label: SHARE_WORK_RESUME_LABEL,
+      note: "この回はスタジオの所属者に見せていません。タブを閉じると戻り、次に開いたときはまた見えます",
+    };
+  }
+  return {
+    hidden: false,
+    label: SHARE_WORK_STOP_LABEL,
+    note: "作業中を見せ合うコレクションに結び付いた作品です。エディタで開いている間、保存した版がスタジオの所属者に見えます",
+  };
 }
 
 /** ライブを始める・終える項目の見え方 (#691)。 */
@@ -203,6 +258,8 @@ export interface ShareMenuOptions {
     onSave(): void;
     /** 作者がライブを始める (true)・終える (false) を選んだ (#691)。 */
     onLiveChange(live: boolean): void;
+    /** 作者が「この回はスタジオに見せない」(true)・戻す (false) を選んだ (#859)。 */
+    onStudioShareChange?(off: boolean): void;
   };
 }
 
@@ -222,6 +279,8 @@ export class ShareMenu {
   readonly #pageLink: HTMLAnchorElement | null = null;
   readonly #liveItem: HTMLButtonElement | null = null;
   readonly #liveStatus: HTMLElement | null = null;
+  readonly #studioShareItem: HTMLButtonElement | null = null;
+  readonly #studioShareNote: HTMLElement | null = null;
   #state: ShareState;
 
   constructor(
@@ -346,11 +405,24 @@ export class ShareMenu {
       });
       this.#liveStatus = note("share-live-status");
       this.#toggle.setAttribute("aria-describedby", this.#liveStatus.id);
+      // この回はスタジオに見せない (#859)。見せ合うコレクションに結び付いた作品でだけ出す。
+      this.#studioShareItem = makeMenuItem({
+        id: "share-studio-share",
+        icon: "studio",
+        label: SHARE_WORK_STOP_LABEL,
+        onClick: () => {
+          if (studioShareItemView(this.#state).hidden) return;
+          editor.onStudioShareChange?.(!this.#state.studioShareOff);
+        },
+      });
+      this.#studioShareNote = note("share-studio-share-note");
       const rows = [
         this.#pageLink,
         separator,
         this.#liveItem,
         this.#liveStatus,
+        this.#studioShareItem,
+        this.#studioShareNote,
       ];
       afterSave.push(...rows);
       add(rows);
@@ -420,6 +492,14 @@ export class ShareMenu {
       // `disabled` にはしない (`reactions-toggle.ts` と同じ — フォーカスが外れてメニューが
       // 閉じる)。押せないことは `aria-disabled` で伝え、押されたら `onClick` が断る。
       this.#liveItem.setAttribute("aria-disabled", String(live.disabled));
+    }
+
+    if (this.#studioShareItem !== null && this.#studioShareNote !== null) {
+      const share = studioShareItemView(state);
+      setMenuItemLabel(this.#studioShareItem, share.label);
+      this.#studioShareItem.hidden = unsaved || share.hidden;
+      this.#studioShareNote.hidden = unsaved || share.hidden;
+      this.#studioShareNote.textContent = share.note;
     }
 
     // 顔は CSS がこの属性から決める (ライブの印・鍵・保存前の薄さ)。

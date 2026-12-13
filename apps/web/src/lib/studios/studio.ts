@@ -148,6 +148,12 @@ export interface StudioCollection {
    */
   readonly publicOnly: boolean;
   /**
+   * 作業中を見せ合うか (#859 / ADR 0131 の段階 2)。オンなら、結び付いた作品 (出した作品・
+   * 雛形から直に派生した作品) を、作者がエディタで開いている間、作者が「ライブを始める」を
+   * 選ばなくてもスタジオの所属者に見せる。作者はその回だけ止められる。
+   */
+  readonly shareWork: boolean;
+  /**
    * 結果を発表した時刻 (#533 / ADR 0093)。null は未発表で、出された作品の印は主催にしか
    * 見えない。発表は受付の終わりや「メンバーに見せる」と別の操作。複製では写さない。
    */
@@ -175,6 +181,8 @@ export interface CollectionInput {
   readonly entryLimit: number | null;
   /** 公開作品だけを受け付けるか (#532)。 */
   readonly publicOnly: boolean;
+  /** 作業中を見せ合うか (#859)。 */
+  readonly shareWork: boolean;
 }
 
 /**

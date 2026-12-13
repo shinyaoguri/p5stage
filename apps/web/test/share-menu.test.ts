@@ -27,6 +27,9 @@ const SAVED_PUBLIC: ShareState = {
   visibility: "public",
   frozen: false,
   studioTied: false,
+  studioShared: false,
+  studioShareOff: false,
+  studioAuto: false,
   saved: true,
 };
 

@@ -82,6 +82,7 @@ function sketch(
   options: {
     liveSince?: number | null;
     studioLiveSince?: number | null;
+    studioLiveAuto?: boolean;
     visibility?: "public" | "unlisted";
     revision?: string | null;
     frozen?: boolean;
@@ -93,6 +94,7 @@ function sketch(
   const {
     liveSince = 1000,
     studioLiveSince = null,
+    studioLiveAuto = false,
     visibility = "public",
     revision = "rev",
     frozen = false,
@@ -115,6 +117,9 @@ function sketch(
   sqlite.exec(
     "UPDATE sketches SET published_revision = current_revision WHERE published_revision IS NULL"
   );
+  if (studioLiveAuto) {
+    sqlite.exec(`UPDATE sketches SET studio_live_auto = 1 WHERE id = '${id}'`);
+  }
 }
 
 const ids = async (limit = 10) =>
@@ -206,5 +211,32 @@ describe("listMemberLiveSketches", () => {
     });
     sketch("outsider", OUTSIDER, { ...studio, visibility: "unlisted" });
     expect(await ids()).toEqual([]);
+  });
+
+  it("自動の回 (#859) は公開作品でもスタジオの旗で返す。公開のライブも立っていれば 1 度だけ", async () => {
+    sketch("auto-public", MEMBER, {
+      liveSince: null,
+      studioLiveSince: 2000,
+      studioLiveAuto: true,
+    });
+    sketch("auto-unlisted", HOST, {
+      visibility: "unlisted",
+      liveSince: null,
+      studioLiveSince: 1500,
+      studioLiveAuto: true,
+    });
+    // 両方の旗が立った行 (本来は立たない) は、公開のライブとして 1 度だけ並ぶ。
+    sketch("both", HOST, {
+      liveSince: 1000,
+      studioLiveSince: 3000,
+      studioLiveAuto: true,
+    });
+    const found = await listMemberLiveSketches(db, STUDIO, 10);
+    expect(found.map((s) => s.id)).toEqual([
+      "auto-public",
+      "auto-unlisted",
+      "both",
+    ]);
+    expect(found[0]?.studioLiveAuto).toBe(true);
   });
 });

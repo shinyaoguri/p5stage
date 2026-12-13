@@ -234,6 +234,7 @@ describe("設定の読み書き", () => {
         closeAtDeadline: true,
         entryLimit: null,
         publicOnly: false,
+        shareWork: false,
       },
       0
     );
@@ -256,6 +257,7 @@ describe("設定の読み書き", () => {
           closeAtDeadline: false,
           entryLimit: null,
           publicOnly: false,
+          shareWork: false,
         },
         0
       )

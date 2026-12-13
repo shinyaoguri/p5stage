@@ -18,14 +18,18 @@ import {
 const live = (id: string, forkedFromSketchId: string | null = null) => ({
   id,
   forkedFromSketchId,
+  liveSince: 1000 as number | null,
+  studioLiveSince: null as number | null,
+  studioLiveAuto: false,
 });
 
 /** 選ぶのに要る形だけのコレクション (ページが見る人に合わせて絞った後のもの)。 */
 const collection = (
   entryIds: readonly string[],
-  templateSketchId: string | null = null
+  templateSketchId: string | null = null,
+  shareWork = false
 ) => ({
-  collection: { templateSketchId },
+  collection: { templateSketchId, shareWork },
   entries: entryIds.map((id) => ({ sketch: { id } })),
 });
 

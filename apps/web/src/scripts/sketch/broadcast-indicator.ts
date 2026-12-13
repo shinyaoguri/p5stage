@@ -40,6 +40,13 @@ const STUDIO_LIVE_LABEL =
   "ライブ — スタジオの所属者にだけ見えています (終えるときは「共有」のメニューから)";
 
 /**
+ * コレクションの「作業中を見せ合う」で、選ばなくても所属者に見えている回 (#859 / ADR 0131
+ * 決定 11)。作者に知られないまま見せないよう、選んだライブと同じ印で出し、止め方を言う。
+ */
+const STUDIO_SHARE_LABEL =
+  "このスタジオの所属者に見えています — 作業中を見せ合うコレクションの設定です (この回だけ止めるときは「共有」のメニューから)";
+
+/**
  * 作者の接続の状態から、インジケータの見せ方を決める。
  *
  * - `connected` … ライブ中。一覧に載っていることと、終える場所 (「共有」のメニュー —
@@ -57,12 +64,18 @@ const STUDIO_LIVE_LABEL =
 export function broadcastIndicatorView(
   state: AuthorPresenceState,
   viewers: number | null = null,
-  studio = false
+  studio = false,
+  auto = false
 ): BroadcastIndicatorView {
   switch (state) {
     case "connected": {
       const count = viewerCountView(viewers, "author");
-      const label = studio ? STUDIO_LIVE_LABEL : LIVE_LABEL;
+      const label =
+        studio && auto
+          ? STUDIO_SHARE_LABEL
+          : studio
+            ? STUDIO_LIVE_LABEL
+            : LIVE_LABEL;
       return {
         hidden: false,
         active: true,
@@ -99,6 +112,8 @@ export class BroadcastIndicator {
   #viewerCount: number | null = null;
   /** スタジオの所属者にだけ見せるライブか (#858)。 */
   #studio = false;
+  /** そのうち、コレクションの設定で自動で見せている回か (#859)。 */
+  #auto = false;
 
   constructor(host: HTMLElement) {
     this.#element = document.createElement("span");
@@ -122,10 +137,14 @@ export class BroadcastIndicator {
     host.appendChild(this.#element);
   }
 
-  /** `studio` はスタジオの所属者にだけ見せるライブか (#858)。 */
-  render(state: AuthorPresenceState, studio = false): void {
+  /**
+   * `studio` はスタジオの所属者にだけ見せるライブか (#858)、`auto` はそのうちコレクションの
+   * 「作業中を見せ合う」で自動で見せている回か (#859)。
+   */
+  render(state: AuthorPresenceState, studio = false, auto = false): void {
     this.#state = state;
     this.#studio = studio;
+    this.#auto = studio && auto;
     this.#paint();
   }
 
@@ -139,9 +158,13 @@ export class BroadcastIndicator {
     const view = broadcastIndicatorView(
       this.#state,
       this.#viewerCount,
-      this.#studio
+      this.#studio,
+      this.#auto
     );
     this.#element.hidden = view.hidden;
+    // 自動で見せている回か (#859)。E2E と CSS が見分けるための印。
+    if (!view.hidden && this.#auto) this.#element.dataset.studioShare = "";
+    else delete this.#element.dataset.studioShare;
     this.#element.classList.toggle("is-live", view.active);
     this.#viewers.hidden = view.viewers === null;
     this.#viewersCount.textContent = view.viewers ?? "";

@@ -52,6 +52,8 @@ export interface SubmitTargetRow {
   readonly ownEntries: number;
   /** 公開作品だけを受け付けるか (#532)。 */
   readonly publicOnly: boolean;
+  /** 作業中を見せ合うか (#859)。 */
+  readonly shareWork: boolean;
   readonly draft: boolean;
   readonly hostsOnly: boolean;
   readonly existing: ExistingEntry | null;
@@ -140,6 +142,11 @@ export interface SubmitTarget {
   readonly limitReached: boolean;
   /** 公開作品だけを受け付けるか (#532)。メンバーは限定公開の作品を出せない。 */
   readonly publicOnly: boolean;
+  /**
+   * 作業中を見せ合うか (#859 / ADR 0131)。メンバーとして出すとき、出すと所属者に
+   * 見えるようになることを告知する (`SHARE_WORK_SUBMIT_NOTICE`)。
+   */
+  readonly shareWork: boolean;
   readonly draft: boolean;
   readonly hostsOnly: boolean;
   readonly state: SubmitTargetState;
@@ -214,6 +221,7 @@ export function groupSubmitTargets(
           entryLimit: row.entryLimit,
           limitReached: entryLimitReached(row.entryLimit, row.ownEntries),
           publicOnly: row.publicOnly,
+          shareWork: row.shareWork,
           draft: row.draft,
           hostsOnly: row.hostsOnly,
           state: submitTargetState(row.role, row.existing, currentRevision),
