@@ -416,7 +416,8 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
         // ETag は保存の応答には無い形で来る。次の再検証で埋まる。
         null,
         // エディタの保存は編集の回の途中。区切りが付くまで作者以外に見せない (#679)。
-        false
+        false,
+        { committedAt: created.revision.committedAt }
       );
       return noStore({
         sketch: {
@@ -450,7 +451,9 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
       revision.revision,
       read.files,
       null,
-      false
+      false,
+      // 保存同士は世代で比べる (#778)。後から終わった古い保存が新しい版を戻さない。
+      { committedAt: revision.committedAt }
     );
     // 一覧に載せない理由は版と一緒に書き直されている (#551)。保存の前に読んだ行の値は古い。
     return noStore({

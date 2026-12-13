@@ -58,6 +58,13 @@ export interface GistRevision {
   readonly url: string;
   /** リビジョンの SHA。履歴の 1 点を指す。 */
   readonly revision: string;
+  /**
+   * その版が Gist でできた時刻 (ミリ秒、`history[0].committed_at`)。読めなければ null。
+   *
+   * 配信の版の世代として比べる (#778)。同じ Gist への書き込みを GitHub が並べた順なので、
+   * 配信処理の完了順が入れ替わっても、どちらが新しい版かはこれで決まる。
+   */
+  readonly committedAt: number | null;
 }
 
 /** 読み出した Gist の中身。 */
@@ -300,7 +307,13 @@ function parseOwnerId(value: unknown): number | null {
 export function parseGistRevision(value: unknown): GistRevision {
   const gist = (value ?? {}) as RawGist;
   const history = Array.isArray(gist.history) ? gist.history : [];
-  const version = (history[0] as { version?: unknown } | undefined)?.version;
+  const latest = history[0] as
+    { version?: unknown; committed_at?: unknown } | undefined;
+  const version = latest?.version;
+  const committedAt =
+    typeof latest?.committed_at === "string"
+      ? Date.parse(latest.committed_at)
+      : NaN;
 
   if (
     typeof gist.id !== "string" ||
@@ -310,7 +323,12 @@ export function parseGistRevision(value: unknown): GistRevision {
     throw new GistError("api", "GitHub の応答が想定と違う形でした");
   }
 
-  return { id: gist.id, url: gist.html_url, revision: version };
+  return {
+    id: gist.id,
+    url: gist.html_url,
+    revision: version,
+    committedAt: Number.isFinite(committedAt) ? committedAt : null,
+  };
 }
 
 /** 読み出しの応答を、スケッチのファイル構成へ移す。 */

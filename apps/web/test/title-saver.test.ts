@@ -40,7 +40,10 @@ afterEach(() => {
 
 describe("TitleSaver", () => {
   it("名前を書き戻した後に Gist の見出しを揃え、進んだ版を知らせる", async () => {
-    const calls = stubFetch(json(200, {}), json(200, { revision: "rev2" }));
+    const calls = stubFetch(
+      json(200, {}),
+      json(200, { revision: "rev2", committedAt: 5_000 })
+    );
     const onRevision = vi.fn();
     const onError = vi.fn();
     const saver = new TitleSaver({ onRevision, onError });
@@ -52,7 +55,8 @@ describe("TitleSaver", () => {
       { url: "/api/sketches/abc", method: "PATCH" },
       { url: "/api/sketches/abc/gist-title", method: "POST" },
     ]);
-    expect(onRevision).toHaveBeenCalledWith("abc", "rev2");
+    // 版ができた時刻も渡す (保存の応答と行き違ったときに比べる — #778)。
+    expect(onRevision).toHaveBeenCalledWith("abc", "rev2", 5_000);
     expect(onError).not.toHaveBeenCalled();
   });
 
