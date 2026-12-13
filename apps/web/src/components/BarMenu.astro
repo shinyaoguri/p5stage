@@ -20,12 +20,11 @@ import "../styles/toolbar-button.css";
 import "../styles/menu.css";
 import "../styles/bar-menu.css";
 
-import { readPrivacyVersion, readTermsVersion } from "../lib/legal/config";
+import { readTermsVersion } from "../lib/legal/config";
 import { SOURCE_CODE_URL } from "../lib/site/source";
 import { STATUS_PAGE_URL } from "../lib/site/status";
 
 const termsVersion = readTermsVersion();
-const privacyVersion = readPrivacyVersion();
 ---
 
 <div class="bar-menu-host account-panel" id="account">
@@ -69,11 +68,10 @@ const privacyVersion = readPrivacyVersion();
           利用規約
         </a>
       )}
-      {privacyVersion !== null && (
-        <a class="menu-item" href="/privacy">
-          プライバシーポリシー
-        </a>
-      )}
+      {/* ポリシーは版が無い間も研究用の統計の節を出すので、いつも載せる (#853) */}
+      <a class="menu-item" href="/privacy">
+        プライバシーポリシー
+      </a>
       <a
         class="menu-item"
         href={STATUS_PAGE_URL}

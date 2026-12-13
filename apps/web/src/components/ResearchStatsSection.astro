@@ -1,0 +1,189 @@
+---
+/**
+ * プライバシーポリシーの「研究用の統計」の節と、停止 / 再開の操作 (#827 / #853 —
+ * ADR 0126 決定 3・4・8)。#827 で選んだ案 B (説明と操作を 1 か所にまとめる)。
+ *
+ * - 未ログインで使える。止めても機能・表示に差をつけない (協力者への特典は無い)
+ * - 状態は 4 つ (送っている・止めた・GPC / DNT・保存できない)。GPC / DNT と保存できない
+ *   環境では止める操作を出さずに理由を出す。出し分けは scripts/stats/opt-out-control.ts
+ * - ポリシーの本文が未確定 (版が `null`) でもこの節は出す (`started` が false)。そのときは
+ *   まだ送り始めていないことを書く。送信を始める条件は変えない (作品ページは版が `null` の
+ *   間は送り先を持たない — lib/stats/research.ts)
+ * - 作品情報のパネル (SketchInfoPanel.astro) とフッターから `#research-stats` で辿る
+ *
+ * 書いてあることは計測の定義 (`packages/shared/src/stats.ts`)・送る側
+ * (`scripts/sketch/stats-beacon.ts`)・受け口 (`apps/stats`) の事実に合わせる。計測を足すときは
+ * ここも直す (ADR 0126 決定 3)。
+ */
+import "../styles/button.css";
+
+interface Props {
+  /** 見出しの前に付ける条の番号 (例 `"4. "`)。本文が無いときは空。 */
+  readonly number: string;
+  /** 送り始めているか (ポリシーの版があるか)。 */
+  readonly started: boolean;
+}
+
+const { number, started } = Astro.props;
+---
+
+<section
+  class="research-stats"
+  id="research-stats"
+  aria-labelledby="research-stats-heading"
+>
+  <h2 id="research-stats-heading">{number}研究用の統計</h2>
+  <p>
+    鑑賞と創作についての研究
+    (どのような環境で作品が見られているか、鑑賞の途中でコード・過去の版・エディタを開くか)
+    のために、一般公開の作品ページから件数を集め、集計した結果を学会発表や論文で公表します。
+    <strong>このブラウザから送るのを、いつでも止められます</strong>
+    (この節の下の操作)。ログインは要りません。
+  </p>
+  {!started && (
+    <p class="legal-callout" id="research-stats-not-started">
+      研究用の統計は、まだ送り始めていません。このポリシーを公開し、所属機関の倫理審査でこの方式が認められてから始めます。止める設定は先に保存できます。
+    </p>
+  )}
+
+  <h3>送るもの</h3>
+  <ul>
+    <li>作品が前面で連続 5 秒動いた表示につき 1 回。</li>
+    <li>
+      その表示で、コードを開く・過去の版を選ぶ・エディタを開くことができたこと、それぞれを最初にしたこと
+      (どれも 1 回ずつ)。
+    </li>
+    <li>
+      送るのはどの計測かだけで、作品・端末・人を見分ける値 (アカウント・作品の
+      ID・URL・時刻など) は含みません。cookie も付けません。
+    </li>
+    <li>
+      作者本人が自分の作品を見た表示も、ほかの人の表示と同じく数えます
+      (作者かどうかを見分けません)。
+    </li>
+    <li>
+      限定公開の作品・スタジオの中・エディタ・cast の画面からは送りません。
+    </li>
+  </ul>
+
+  <h3>残すもの</h3>
+  <ul>
+    <li>
+      月ごとの件数だけを残します。推定の国 (日本は地方の単位)・OS
+      の系統・端末の種類は、それぞれ別に数え、組み合わせては残しません。
+    </li>
+    <li>
+      受け取るときに接続元の IP
+      アドレスなどを処理しますが、研究用には保存しません。IP
+      アドレスやそのハッシュ・User-Agent の文字列そのものは残しません。
+    </li>
+    <li>
+      数は表示や操作の回数で、人数としては扱いません。件数の少ない区分は、まとめるか公表しません。
+    </li>
+    <li>
+      作品の閲覧数 (作者に見せる数) とは別の仕組みで、互いに結びつけません。
+    </li>
+  </ul>
+
+  <h3>止め方</h3>
+  <ul>
+    <li>
+      同意は求めず、はじめは送る設定です。止めると、止めたことを示す印を 1
+      つだけこのブラウザの中 (localStorage)
+      に残します。端末ごとの識別子は作りません。
+    </li>
+    <li>
+      設定はブラウザごとです。ブラウザのサイトデータを消すと印も消え、送る設定に戻ります。
+    </li>
+    <li>
+      Global Privacy Control や Do Not Track
+      を有効にしているブラウザと、設定を保存できないブラウザからは送りません。
+    </li>
+    <li>
+      止めた後は新たに送りません。すでに集計した件数から取り除くことはできません。
+    </li>
+  </ul>
+
+  <div class="research-stats-control" id="research-stats-control">
+    <div class="research-stats-status" aria-live="polite">
+      <p data-show="nojs" id="research-stats-nojs">
+        この設定を変えるには JavaScript が要ります。JavaScript
+        が無効なブラウザからは送りません。
+      </p>
+      <p data-show="sending" hidden>
+        {started
+          ? "このブラウザから、研究用の件数を送っています。"
+          : "このブラウザからは送る設定です (まだ送り始めていません)。"}
+      </p>
+      <p data-show="opted-out" hidden>
+        止めました。このブラウザからは新たに送りません。すでに集計した件数からは取り除けません。
+      </p>
+      <p data-show="signal" hidden>
+        ブラウザの設定 (Global Privacy Control / Do Not Track)
+        により、送っていません。
+      </p>
+      <p data-show="storage" hidden>
+        このブラウザは設定を保存できないため、送っていません。
+      </p>
+    </div>
+    <p class="research-stats-actions">
+      <button
+        type="button"
+        class="button"
+        id="research-stats-stop"
+        data-stats-action="stop"
+        data-show="sending"
+        hidden
+      >
+        このブラウザから送るのを止める
+      </button>
+      <button
+        type="button"
+        class="button"
+        id="research-stats-resume"
+        data-stats-action="resume"
+        data-show="opted-out"
+        hidden
+      >
+        再開する
+      </button>
+    </p>
+  </div>
+  <p class="research-stats-same">
+    止めても、作品の見え方や使える機能は変わりません。協力した人だけに見せるものもありません。
+  </p>
+</section>
+
+<script>
+  import { mountResearchStatsControl } from "../scripts/stats/opt-out-control";
+
+  const control = document.querySelector<HTMLElement>(
+    "#research-stats-control"
+  );
+  if (control) mountResearchStatsControl(control);
+</script>
+
+<style>
+  .research-stats-control {
+    display: grid;
+    gap: var(--unit);
+    margin: 0 0 1rem;
+    padding: calc(var(--unit) * 1.5);
+    border: var(--stroke-rule) solid var(--rule);
+    background: var(--surface);
+  }
+
+  .research-stats-control p {
+    margin: 0;
+  }
+
+  /* 操作が 1 つも見えない状態 (GPC / DNT・保存できない・JS 無し) では行ごと詰める。 */
+  .research-stats-actions:not(:has(button:not([hidden]))) {
+    display: none;
+  }
+
+  .research-stats-same {
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+</style>

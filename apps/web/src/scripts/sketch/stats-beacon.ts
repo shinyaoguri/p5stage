@@ -38,22 +38,13 @@ import {
 import {
   STATS_VIEW_DWELL_MS,
   foregroundOf,
-  readStatsStorage,
   researchStatsAllowed,
 } from "../../lib/stats/research";
+import { readBrowserStatsSignals } from "../stats/signals";
 
 /** いまのブラウザの信号で、送ってよいか。 */
 function allowedNow(): boolean {
-  const nav = navigator as Navigator & {
-    readonly globalPrivacyControl?: unknown;
-    readonly msDoNotTrack?: unknown;
-  };
-  const win = window as Window & { readonly doNotTrack?: unknown };
-  return researchStatsAllowed({
-    globalPrivacyControl: nav.globalPrivacyControl,
-    doNotTrack: [nav.doNotTrack, win.doNotTrack, nav.msDoNotTrack],
-    storage: readStatsStorage(() => window.localStorage),
-  });
+  return researchStatsAllowed(readBrowserStatsSignals());
 }
 
 function send(endpoint: string, event: StatsEvent): void {

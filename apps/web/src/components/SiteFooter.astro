@@ -23,10 +23,12 @@
  *   著作権表記の年はリクエスト時の年で、閲覧者に依らない
  * - スタジオへの導線は載せない。招待制で、未ログインの訪問者には入口が要らない
  *   (所属者はアカウントメニューから入る)。外から見られるスタジオ (#283) が入ったら見直す
- * - 利用規約・プライバシーポリシーは、**版があるときだけ**載せる (#290 / ADR 0045)。
- *   版が無い (`null` = 未公開) 間はページ自体が 404 なので、**存在しないページへは
- *   リンクしない**。版は閲覧者に依らず、デプロイ (と E2E の env) だけで決まる値なので、
- *   共有キャッシュに載っても閲覧者ごとの違いにはならない
+ * - 利用規約は、**版があるときだけ**載せる (#290 / ADR 0045)。版が無い (`null` = 未公開)
+ *   間はページ自体が 404 なので、**存在しないページへはリンクしない**。版は閲覧者に依らず、
+ *   デプロイ (と E2E の env) だけで決まる値なので、共有キャッシュに載っても閲覧者ごとの
+ *   違いにはならない
+ * - プライバシーポリシーはいつも載せる。版が無い間も、研究用の統計の節と停止の設定だけは
+ *   出している (#853 / ADR 0126 決定 3 — 停止の設定へフッターから辿れるように)
  * - 稼働状況のページ (ADR 0050) へのリンクを置く (#425)。本体と別の障害ドメインで
  *   公開しているので、障害に気付いた利用者がここから確かめに行ける
  * - 明暗の 3 択 (端末に従う / ライト / ダーク) を右端に小さなアイコンで置く (#484 /
@@ -34,12 +36,11 @@
  *   端末の `localStorage` にあり、HTML には入らない (閲覧者ごとの違いにならない)。
  *   JS が無ければ切り替えられないので、器は `hidden` で置き、color-scheme.ts が外す
  */
-import { readPrivacyVersion, readTermsVersion } from "../lib/legal/config";
+import { readTermsVersion } from "../lib/legal/config";
 import { SOURCE_CODE_URL } from "../lib/site/source";
 import { STATUS_PAGE_URL } from "../lib/site/status";
 
 const termsVersion = readTermsVersion();
-const privacyVersion = readPrivacyVersion();
 const year = new Date().getFullYear();
 const sha: string | null = import.meta.env.P5STAGE_SHA;
 const shortSha = sha?.slice(0, 8);
@@ -63,13 +64,11 @@ const shortSha = sha?.slice(0, 8);
             </a>
           </li>
         )}
-        {privacyVersion !== null && (
-          <li>
-            <a id="site-footer-privacy" href="/privacy">
-              プライバシーポリシー
-            </a>
-          </li>
-        )}
+        <li>
+          <a id="site-footer-privacy" href="/privacy">
+            プライバシーポリシー
+          </a>
+        </li>
         {/* 別サイトは新しいタブで開き、今のページ (書きかけの作品など) を離れさせない (#502)。 */}
         <li>
           <a href={STATUS_PAGE_URL} target="_blank" rel="noopener noreferrer">

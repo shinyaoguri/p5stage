@@ -180,6 +180,15 @@ const SHOTS = [
   },
   { file: "not-found-narrow.png", caption: "404 ページ (390 — 縦に積む)" },
   {
+    file: "privacy-research-stats.png",
+    caption:
+      "プライバシーポリシーの「研究用の統計」の節と停止の操作 (390・送っている — #853 / 作品情報のパネルの「研究用の統計について」から辿る)",
+  },
+  {
+    file: "privacy-research-stats-off.png",
+    caption: "同じ節で止めた後 (390・暗 — 再開の操作と、取り除けない旨)",
+  },
+  {
     file: "design-dark.png",
     caption: "見本帳 /design (暗 — トークンと共通部品 #571)",
   },
@@ -192,11 +201,6 @@ const SHOTS = [
   {
     file: "design-update-notice-light.png",
     caption: "見本帳の試行 #834 — 更新の知らせ方 3 案 (明)",
-  },
-  {
-    file: "design-trial-stats-opt-out.png",
-    caption:
-      "見本帳の試行 — 研究用統計の停止の設定の 3 案 (390・止めた後 — #827)",
   },
   {
     file: "hover-motion.webp",
@@ -1216,6 +1220,41 @@ test.describe("画面の証跡 @shots", () => {
     });
   });
 
+  test("研究用の統計の節 @shots", async ({ page }) => {
+    // 案 B (#827) の本実装 (#853)。節だけを切り出し、止める前と後を撮る。
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/privacy#research-stats");
+    const section = page.locator("#research-stats");
+    const stop = page.locator("#research-stats-stop");
+    await expect(stop).toBeVisible();
+    // 要素の撮影では貼り付くヘッダーが途中に写るので、頭に戻してページ全体から切り出す。
+    const shoot = async (file: string) => {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await settle(page);
+      const box = await section.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          x: rect.left + window.scrollX,
+          y: rect.top + window.scrollY,
+          width: rect.width,
+          height: rect.height,
+        };
+      });
+      await page.screenshot({
+        path: `${OUT}/${file}`,
+        fullPage: true,
+        clip: box,
+      });
+    };
+    await shoot("privacy-research-stats.png");
+
+    await stop.click();
+    await expect(page.locator("#research-stats-resume")).toBeVisible();
+    await page.emulateMedia({ colorScheme: "dark" });
+    await shoot("privacy-research-stats-off.png");
+  });
+
   test("見本帳 @shots", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.emulateMedia({ colorScheme: "dark" });
@@ -1248,37 +1287,6 @@ test.describe("画面の証跡 @shots", () => {
         path: `${OUT}/design-update-notice-${colorScheme}.png`,
         fullPage: true,
         clip: { ...box, y: box.y + scrollY },
-      });
-    }
-
-    // 停止の設定の試行 (#827)。全体の画像では既定の状態しか見えないので、狭い幅で
-    // 止めた後の文言を撮る。案を選んで試行のファイルを消したら、ここも消す。
-    const statsTrial = page.locator("#trial-stats-opt-out");
-    if ((await statsTrial.count()) > 0) {
-      await page.setViewportSize({ width: 390, height: 844 });
-      for (const option of await statsTrial
-        .locator(".design-trial-option")
-        .all()) {
-        await option.locator('.stats-states input[value="off"]').check();
-      }
-      await settle(page);
-      // 要素の撮影では貼り付くヘッダーが途中に写るので、ページ全体から切り出す。
-      const box = await statsTrial.evaluate((el) => {
-        const rect = el.getBoundingClientRect();
-        return {
-          x: rect.left + window.scrollX,
-          y: rect.top + window.scrollY,
-          width: rect.width,
-          height: rect.height,
-        };
-      });
-      // 貼り付くヘッダーは今のスクロール位置に描かれるので、頭に戻してから撮る。
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await settle(page);
-      await page.screenshot({
-        path: `${OUT}/design-trial-stats-opt-out.png`,
-        fullPage: true,
-        clip: box,
       });
     }
   });
