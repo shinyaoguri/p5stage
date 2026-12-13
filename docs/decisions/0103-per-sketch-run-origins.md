@@ -65,7 +65,12 @@ Worker のルートを入れて `PUBLIC_SKETCH_ORIGIN_TEMPLATE` に値を入れ�
 自分のリクエストのオリジンを実行オリジンとして採り (`resolveOrigins` の `preview`)、ヘッダ
 (`frame-ancestors`・`Origin-Agent-Cluster`) は本体のオリジンだけを見る。どの `s-<鍵>` にも同じ
 Worker が答えるので、コードは変えない。本番のルートは `*.p5stage.org/*` (`zone_name` 付き) を足す。
-本体と `assets` は custom domain のほうが優先される。
+本体のホスト名はこのワイルドカードに一致しない。
+
+2026-12-13 追記 (#788)。[Cloudflare の Route](https://developers.cloudflare.com/workers/configuration/routing/routes/)
+は Custom Domain より先に適用される。実際に画像と cast のトップが preview に届き、404 になった。
+`assets.p5stage.org/*` と `cast.p5stage.org/*` には、より具体的な Route を web Worker に置く。
+両方の Custom Domain は DNS と証明書のために維持する。
 
 ## 影響
 
