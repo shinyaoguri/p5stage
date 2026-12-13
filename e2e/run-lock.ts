@@ -204,18 +204,25 @@ function releaseE2eLock(path: string, pid: number): void {
  * E2E を止めない — ポートの検査と同じ作法)。
  *
  * `ownRoot` は実体のパスで渡す (ロックに書き、相手の根と比べる)。
+ *
+ * 返すのは、**この実行がロックの持ち主か** (#864)。同じ worktree の別の実行が持っていて
+ * 取らずに通したときだけ false。置き場が決まらずロックしないときは、確かめようが無いので
+ * true (持ち主として振る舞う)。E2E の状態をまっさらにしてよいかの判定に使う
+ * (`playwright.config.ts` の `RESET_PERSIST`)。
  */
-export function acquireE2eLock(ownRoot: string): void {
+export function acquireE2eLock(ownRoot: string): boolean {
   const path = lockPath(ownRoot);
-  if (path === null) return;
+  if (path === null) return true;
 
   const deadline = Date.now() + LOCK_WAIT_MS;
   let announced = false;
   for (;;) {
-    const decision = decideLock(readLock(path), ownRoot, isProcessAlive);
+    const existing = readLock(path);
+    const decision = decideLock(existing, ownRoot, isProcessAlive);
     switch (decision.kind) {
       case "own":
-        return;
+        // 設定を同じプロセスで読み直したとき (UI モードなど) は、自分が持っている。
+        return existing?.pid === process.pid;
       case "stale":
         try {
           unlinkSync(path);
@@ -231,7 +238,7 @@ export function acquireE2eLock(ownRoot: string): void {
         };
         if (!tryCreate(path, info)) continue;
         process.once("exit", () => releaseE2eLock(path, info.pid));
-        return;
+        return true;
       }
       case "wait": {
         const message = describeHolder(decision.holder, Date.now());

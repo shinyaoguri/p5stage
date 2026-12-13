@@ -172,6 +172,14 @@ npx playwright install chromium
 研究用の統計の受け口 (`apps/stats`) も 8794 で立て、作品ページが送る本文を本物の受け口に受けさせる
 (`e2e/research-stats.spec.ts`。受け口の `STATS_ACCEPTING` は E2E だけ `"true"`)。
 
+E2E の D1・R2・Durable Object は開発サーバとは別の置き場 (`apps/web/.wrangler/e2e`・
+`apps/stats/.wrangler/e2e`) に持ち、**サーバを立てるたびに消して空から作る** (#864。
+`e2e/reset-persist.ts`)。持ち越すと、別のブランチで別の番号で当てたマイグレーションが残り、
+名前違いの同じマイグレーションが `duplicate column name` で落ちてサーバが起動しない。
+CI と同じく毎回すべてのマイグレーションと種を当てるので、手元の起動は持ち越していた頃より
+8 秒ほど長い (1 件だけ回して 23 秒 → 31 秒。ほぼマイグレーションを空から当て直す分)。立っているサーバを使い回すとき (`test:e2e:ui` を開いたまま回すなど) と、
+同じ worktree の別の実行が回している最中は消さない。
+
 E2E のブラウザは**外部の名前をどれも引けない** (#787。`localhost`・`*.localhost`・`127.0.0.1` だけに届く)。
 CDN に届かない環境でも同じ結果になるよう、既定のスケッチが読む p5.js の CDN (`cdn.jsdelivr.net`) の名前だけを
 偽 CDN (`e2e/fake-cdn/server.ts`。8795 の HTTPS) へ振り向け、npm の p5 (shared の `devDependencies.p5`) で答える。
