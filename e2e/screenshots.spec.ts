@@ -185,6 +185,11 @@ const SHOTS = [
   },
   { file: "design-light.png", caption: "見本帳 /design (明)" },
   {
+    file: "design-trial-stats-opt-out.png",
+    caption:
+      "見本帳の試行 — 研究用統計の停止の設定の 3 案 (390・止めた後 — #827)",
+  },
+  {
     file: "hover-motion.webp",
     caption:
       "共通のホバー #795 — 主ボタン、通常ボタン、タグ、作品の札の反転と四隅の標線",
@@ -1220,6 +1225,37 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/design-light.png`,
       fullPage: true,
     });
+
+    // 停止の設定の試行 (#827)。全体の画像では既定の状態しか見えないので、狭い幅で
+    // 止めた後の文言を撮る。案を選んで試行のファイルを消したら、ここも消す。
+    const statsTrial = page.locator("#trial-stats-opt-out");
+    if ((await statsTrial.count()) > 0) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const option of await statsTrial
+        .locator(".design-trial-option")
+        .all()) {
+        await option.locator('.stats-states input[value="off"]').check();
+      }
+      await settle(page);
+      // 要素の撮影では貼り付くヘッダーが途中に写るので、ページ全体から切り出す。
+      const box = await statsTrial.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          x: rect.left + window.scrollX,
+          y: rect.top + window.scrollY,
+          width: rect.width,
+          height: rect.height,
+        };
+      });
+      // 貼り付くヘッダーは今のスクロール位置に描かれるので、頭に戻してから撮る。
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await settle(page);
+      await page.screenshot({
+        path: `${OUT}/design-trial-stats-opt-out.png`,
+        fullPage: true,
+        clip: box,
+      });
+    }
   });
 
   test("共通のホバー (動き) @shots", async ({ browser }, testInfo) => {
