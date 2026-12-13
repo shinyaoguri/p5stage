@@ -29,7 +29,11 @@ export interface TitleSaverOptions {
    * 書いたか」をこれへ進める (#168 — ライセンスの変更と同じ)。書いている間に別の作品へ
    * 移っていることがあるので、どの作品の版かも渡す。
    */
-  onRevision?(sketchId: string, revision: string): void;
+  onRevision?(
+    sketchId: string,
+    revision: string,
+    committedAt: number | null
+  ): void;
 }
 
 /** Gist の見出しを書き換えられなかったときの文言。名前そのものは変わっている。 */
@@ -173,9 +177,13 @@ export class TitleSaver {
     }
     const body = (await response.json().catch(() => null)) as {
       revision?: unknown;
+      committedAt?: unknown;
     } | null;
     if (typeof body?.revision === "string" && body.revision !== "") {
-      this.#onRevision?.(sketchId, body.revision);
+      // 版ができた時刻 (#778)。保存の応答と行き違ったとき、どちらが新しいかを比べる。
+      const committedAt =
+        typeof body.committedAt === "number" ? body.committedAt : null;
+      this.#onRevision?.(sketchId, body.revision, committedAt);
     }
   }
 

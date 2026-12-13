@@ -13,14 +13,26 @@
  * サンプル作品の種 (`scripts/samples/plan.ts`) も同じ式で区切る (#717)。列を足すときはここだけを
  * 直す。`seal.ts` と分けてあるのは、あちらが Workers の型 (D1) に頼り、Node でそのまま動く種の
  * スクリプトから読み込めないため。**このファイルには import を足さない。**
+ *
+ * 版を進める文で同時に区切る (`setCurrentRevision` の `seal` — #778) ときは、進める版と
+ * その判定を式で渡す。SQLite の UPDATE の右辺は**書き換える前の**列を読むので、
+ * `current_revision` のままだと進める前の版で区切ってしまう。
  */
-export const SEAL_ASSIGNMENTS = `published_revision = current_revision,
+export function sealAssignments(revision: string, listingHold: string): string {
+  return `published_revision = ${revision},
               sealed_through = COALESCE(
                 (SELECT r.created_at FROM gist_revisions r
                   WHERE r.gist_id = sketches.gist_id
-                    AND r.revision = sketches.current_revision),
+                    AND r.revision = ${revision}),
                 sealed_through),
               published_thumbnail_revision = thumbnail_revision,
               published_thumbnail_layout = thumbnail_layout,
               published_motion_thumbnail = motion_thumbnail,
-              published_listing_hold = listing_hold`;
+              published_listing_hold = ${listingHold}`;
+}
+
+/** 今の作者の最新 (`current_revision`) で区切る。 */
+export const SEAL_ASSIGNMENTS = sealAssignments(
+  "current_revision",
+  "listing_hold"
+);

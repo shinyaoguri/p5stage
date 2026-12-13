@@ -131,6 +131,7 @@ function deps(): OlderRevisionsDeps {
         id: GIST,
         url: "",
         revision,
+        committedAt: null,
         files,
         truncated: [],
         description: "",

@@ -139,7 +139,10 @@ async function fill(sketch: Sketch, gistId: string): Promise<SketchContent> {
     content.files,
     result.etag,
     // コピーが無い作品を閲覧で埋めた。エディタの回の外で版が進んだので区切る (#679)。
-    true
+    true,
+    // 読み始めた時点の版が今も配信の版なら進める (#778)。取りに行っている間に保存が
+    // 新しい版を載せていれば空振りし、古い今の Gist で戻さない。
+    { committedAt: content.committedAt, expected: sketch.currentRevision }
   );
 
   return { kind: "ready", files: content.files, revision: content.revision };
@@ -190,7 +193,10 @@ async function revalidate(sketch: Sketch, now: number): Promise<void> {
       // 区切るのは作者が GitHub 側で直接編集した分だけ (#679)。エディタの保存は ETag を
       // 持たない (`null`) ので、保存の直後の再検証は条件付きにならず、作者の最新の版を
       // そのまま取ってくる。それは編集の回の途中の版で、ここで区切ると伏せた版が出てしまう。
-      content.revision !== sketch.currentRevision
+      content.revision !== sketch.currentRevision,
+      // 確かめ始めた時点の版が今も配信の版なら進める (#778)。確かめている間に保存が
+      // 新しい版を載せていれば空振りし、知らせも出さない。
+      { committedAt: content.committedAt, expected: sketch.currentRevision }
     );
   } catch (error) {
     if (isGistNotFound(error)) {
