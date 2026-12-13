@@ -191,7 +191,7 @@ test("授業中の一斉更新を 500 購読すべてで取得できる", async 
       });
       subscriptions.push(
         await viewer.evaluateHandle(
-          async ({ id, initial }) => {
+          async ({ id, initial, origin }) => {
             const updates: Promise<{ at: number; gets: number }>[] = [];
             await Promise.all(
               Array.from(
@@ -220,9 +220,22 @@ test("授業中の一斉更新を 500 購読すべてで取得できる", async 
                             msg.revision === initial
                           )
                             return;
-                          fetch(
-                            "/api/sketches/" + id + "/revisions/" + msg.revision
+                          // 偽 GitHub の版 ID だけを受け取り、試験用本体のパスに限定する。
+                          if (
+                            typeof msg.revision !== "string" ||
+                            !/^[a-f0-9]{40}$/.test(msg.revision)
                           )
+                            return fail(new Error("invalid revision ID"));
+                          const target = new URL(origin);
+                          target.pathname =
+                            "/api/sketches/" +
+                            id +
+                            "/revisions/" +
+                            msg.revision;
+                          fetch(target, {
+                            mode: "same-origin",
+                            redirect: "error",
+                          })
                             .then(async (response) => {
                               const data = (await response.json()) as {
                                 revision: string;
@@ -256,7 +269,7 @@ test("授業中の一斉更新を 500 購読すべてで取得できる", async 
             );
             return { updates };
           },
-          { id: sketch, initial }
+          { id: sketch, initial, origin: WEB_ORIGIN }
         )
       );
     }
