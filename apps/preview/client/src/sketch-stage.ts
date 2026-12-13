@@ -109,7 +109,10 @@ export class SketchStage {
   /** 各フレームが表示している実行の世代。 */
   readonly #frameGenerations: [number, number] = [NO_GENERATION, NO_GENERATION];
   #activeIndex: FrameIndex = 0;
-  /** 最後に受け付けた実行の世代。追い越された実行を捨てるのに使う。 */
+  /**
+   * 最後に受け付けた実行・停止の世代。追い越された実行を捨てるのに使う。
+   * 番号は本体が実行と停止に通しで振る (#779)。
+   */
   #generation = NO_GENERATION;
   /** 進行中の演出。次の実行が来たら打ち切る。 */
   #animations: Animation[] | null = null;
@@ -171,6 +174,16 @@ export class SketchStage {
   }
 
   /**
+   * その世代の実行をまだ受け付けるか。より新しい実行か停止を受けていれば false。
+   *
+   * ランナーはファイルの準備 (非同期) を終えた時点でこれを見て、追い越された実行を
+   * 組み立てずに捨てる (#779)。
+   */
+  accepts(generation: number): boolean {
+    return generation >= this.#generation;
+  }
+
+  /**
    * HTML を読み込んで表示を差し替える。
    * より新しい実行に追い越された場合は差し替えずに false を返す。
    *
@@ -182,7 +195,7 @@ export class SketchStage {
     generation: number,
     options: RunOptions
   ): Promise<boolean> {
-    if (generation < this.#generation) return false;
+    if (!this.accepts(generation)) return false;
     this.#generation = generation;
 
     this.#cancelAnimations();
@@ -243,9 +256,13 @@ export class SketchStage {
   /**
    * 実行中のスケッチを止める。
    * 表示は空の文書に変わるだけで、可視・不可視の役割は入れ替えない。
+   *
+   * `generation` は本体が停止に振った世代。ここまでの番号の実行は、まだファイルの準備中で
+   * ステージに届いていなくても、後から届いた時点で捨てる (#779)。1 を足すだけだと、
+   * 準備中の実行がステージの知る番号を追い越していたときに通ってしまう。
    */
-  stop(): void {
-    this.#generation += 1;
+  stop(generation: number): void {
+    this.#generation = Math.max(this.#generation, generation);
     this.#cancelAnimations();
     for (const index of FRAME_INDICES) {
       const frame = this.#frames[index];
