@@ -14,7 +14,7 @@ import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
 import { jsonError } from "../../../../lib/http/api";
-import { seesLatest } from "../../../../lib/sketches/edit-visibility";
+import { viewerSeesLatest } from "../../../../lib/sketches/edit-visibility";
 import { viewerIdOf } from "../../../../lib/session/context";
 import { isSketchId } from "../../../../lib/sketches/id";
 import { getSketch } from "../../../../lib/sketches/store";
@@ -43,7 +43,7 @@ export const GET: APIRoute = async ({ params, request }) => {
   // (再接続のたびに引かれるので、区切り済みの作品では D1 の作品 1 行で済ませる)。
   const latest =
     sketch.publishedRevision === sketch.currentRevision ||
-    seesLatest(sketch, await viewerIdOf(request));
+    (await viewerSeesLatest(env.DB, sketch, await viewerIdOf(request)));
   return Response.json(
     { revision: latest ? sketch.currentRevision : sketch.publishedRevision },
     { headers: { "Cache-Control": "private, no-store" } }

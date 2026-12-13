@@ -79,6 +79,11 @@ export interface ShareState {
   readonly frozen: boolean;
   /** 中身が Gist に載っているか。載るまではライブにならない。 */
   readonly saved: boolean;
+  /**
+   * スタジオに結び付いた作品か (#858 / ADR 0131)。限定公開でも、結び付いていれば
+   * スタジオの所属者にだけ見せるライブを始められる。作品ページでは使わない (false のまま)。
+   */
+  readonly studioTied: boolean;
 }
 
 const INITIAL_STATE: ShareState = {
@@ -92,6 +97,7 @@ const INITIAL_STATE: ShareState = {
   viewers: null,
   frozen: false,
   saved: false,
+  studioTied: false,
 };
 
 /**
@@ -104,6 +110,12 @@ export function liveStatusLine(state: ShareState): string {
   switch (state.presence) {
     case "connected": {
       const count = viewerCountView(state.viewers, "author");
+      // 限定公開のライブはスタジオの所属者にだけ見える (#858 / ADR 0131)。一覧には載らない。
+      if (state.visibility === "unlisted") {
+        return count === null
+          ? "ライブ中 — スタジオの所属者にだけ見えています (一覧には載りません)。まだ誰も見ていません"
+          : `ライブ中 — スタジオの所属者にだけ見えています。${count.label}`;
+      }
       return count === null
         ? "ライブ中 — 一覧に「ライブ」として載っています。まだ誰も見ていません"
         : `ライブ中 — ${count.label}`;
@@ -118,14 +130,17 @@ export function liveStatusLine(state: ShareState): string {
   if (state.frozen) {
     return "Gist が消えて凍結した作品なので、ライブにできません";
   }
-  if (state.visibility === "unlisted") {
-    return "限定公開なのでライブにできません。公開にすると始められます";
+  if (state.visibility === "unlisted" && !state.studioTied) {
+    return "限定公開なのでライブにできません。公開にするか、スタジオに出すと始められます";
   }
   if (!state.saved) {
     return "まだ Gist に保存していないので、ライブにできません";
   }
   // ライブでない間の保存は、編集の回の区切りまで作者以外に見えない (#679 / ADR 0108)。
   // 保存した途端に見えると思わせないよう、いつ見えるかと、ライブとの違いを言う。
+  if (state.visibility === "unlisted") {
+    return `ライブしていません — 保存した版は、エディタを閉じるか ${EDIT_SEAL_IDLE_MINUTES} 分保存しないと作品ページに出ます。始めると、この作品を出したスタジオの所属者にだけ保存のたびに届きます (一覧には載りません)`;
+  }
   return `ライブしていません — 保存した版は、エディタを閉じるか ${EDIT_SEAL_IDLE_MINUTES} 分保存しないと作品ページに出ます。始めると保存のたびに見ている人へ届き、一覧に「ライブ」として載ります`;
 }
 

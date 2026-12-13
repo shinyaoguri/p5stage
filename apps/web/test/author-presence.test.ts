@@ -29,7 +29,10 @@ import {
   AuthorPresence,
   authorLiveUrl,
   canStartLive,
+  liveScopeOf,
   liveView,
+  readLiveWish,
+  writeLiveWish,
   pingIntervalFrom,
   presenceTarget,
   type AuthorPresenceState,
@@ -128,6 +131,7 @@ describe("繋ぐ作品", () => {
     saved: true,
     visibility: "public",
     frozen: false,
+    studioTied: false,
   };
 
   it("保存済みの公開作品を開いているときは繋ぐ", () => {
@@ -158,6 +162,49 @@ describe("繋ぐ作品", () => {
     expect(canStartLive({ ...opened, saved: false })).toBe(false);
     expect(canStartLive({ ...opened, frozen: true })).toBe(false);
     expect(canStartLive({ ...opened, sketchId: null })).toBe(false);
+  });
+
+  it("スタジオに結び付いた限定公開の作品も始められる (#858)", () => {
+    const tied = {
+      ...opened,
+      visibility: "unlisted",
+      studioTied: true,
+    } as const;
+    expect(canStartLive(tied)).toBe(true);
+    expect(canStartLive({ ...tied, frozen: true })).toBe(false);
+    expect(canStartLive({ ...tied, saved: false })).toBe(false);
+    // 向きは公開範囲で決まる。
+    expect(liveScopeOf(tied)).toBe("studio");
+    expect(liveScopeOf(opened)).toBe("public");
+  });
+});
+
+describe("ライブの選択をタブに覚える (#858)", () => {
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", {
+      location: { origin: ORIGIN },
+      sessionStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key),
+      },
+    });
+  });
+
+  it("向きと一緒に覚え、消せる", () => {
+    expect(readLiveWish(SKETCH_ID)).toBeNull();
+    writeLiveWish(SKETCH_ID, "studio");
+    expect(readLiveWish(SKETCH_ID)).toBe("studio");
+    writeLiveWish(SKETCH_ID, "public");
+    expect(readLiveWish(SKETCH_ID)).toBe("public");
+    writeLiveWish(SKETCH_ID, null);
+    expect(readLiveWish(SKETCH_ID)).toBeNull();
+  });
+
+  it('向きの欄ができる前の値 ("1") は外へのライブとして読む', () => {
+    window.sessionStorage.setItem(`p5stage:live:${SKETCH_ID}`, "1");
+    expect(readLiveWish(SKETCH_ID)).toBe("public");
   });
 });
 
@@ -221,6 +268,27 @@ describe("ライブの選択を送る (#691)", () => {
     expect(socket()).not.toBe(first);
     socket().open();
     expect(socket().sent).toEqual([liveRequest(true)]);
+  });
+
+  it("向きを一緒に送り、向きが変われば送り直す (#858)", () => {
+    const { presence } = start();
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    presence.setLive(true, "studio");
+    presence.setLive(true, "studio");
+    presence.setLive(true, "public");
+    expect(socket().sent).toEqual([
+      liveRequest(true, "studio"),
+      liveRequest(true, "public"),
+    ]);
+  });
+
+  it("繋ぎ直したらスタジオ向きのまま送り直す (#858)", () => {
+    const { presence } = start();
+    presence.setTarget(SKETCH_ID);
+    presence.setLive(true, "studio");
+    socket().open();
+    expect(socket().sent).toEqual([liveRequest(true, "studio")]);
   });
 
   it("別の作品へ移ったら選択を持ち越さない", () => {

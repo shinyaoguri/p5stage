@@ -11,11 +11,11 @@ import {
   thumbnailPath,
 } from "@p5stage/shared";
 
-import { showsLiveMark } from "../live/presence";
+import { isStudioLive, showsLiveMark } from "../live/presence";
 
 import { sketchPath } from "./content";
 import { viewerFaceOf } from "./edit-visibility";
-import type { SketchWithOwner } from "./sketch";
+import { faceOf, latestAsFace, type SketchWithOwner } from "./sketch";
 
 /** カード 1 枚に要る値。ここから先は見た目の話 (SketchGrid.astro)。 */
 export interface SketchCard {
@@ -132,6 +132,30 @@ export function toSketchCards(
     thumbnailOrigin === null ? null : new URL(path, thumbnailOrigin).href;
   return sketches.map((sketch) =>
     cardOf(sketch, viewerFaceOf(sketch), absolute)
+  );
+}
+
+/**
+ * スタジオのページの「いま書いています」のカード (#858 / ADR 0131)。
+ *
+ * 公開のライブはほかの一覧と同じ (`toSketchCards`)。スタジオの所属者にだけ見せるライブ中の
+ * 作品は、**編集中の最新の版をサムネイルに使い、ライブの印を付ける**。並べるのは所属者に
+ * だけ返すページ (`private, no-store`) で、結び付きは呼ぶ側が絞ってある (`pickStudioLive`)。
+ * 限定公開なのでカードでは動かさない (`playbackOf`)。
+ */
+export function toStudioLiveCards(
+  sketches: readonly SketchWithOwner[],
+  thumbnailOrigin: string | null
+): SketchCard[] {
+  const absolute = (path: string): string | null =>
+    thumbnailOrigin === null ? null : new URL(path, thumbnailOrigin).href;
+  return sketches.map((sketch) =>
+    isStudioLive(sketch)
+      ? {
+          ...cardOf(sketch, faceOf(latestAsFace(sketch)), absolute),
+          live: true,
+        }
+      : cardOf(sketch, viewerFaceOf(sketch), absolute)
   );
 }
 

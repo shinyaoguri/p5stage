@@ -83,8 +83,13 @@ export const VIEWER_CHANNEL_URL = "https://sketch-channel.internal/viewer";
  * 閲覧者の接続の宛先を組み立てる。送り主が無ければ (未ログイン・作者本人・ライブにできない
  * 作品) クエリを付けない。
  */
-export function viewerChannelUrl(sender: ReactionSender | null): string {
+export function viewerChannelUrl(
+  sender: ReactionSender | null,
+  member = false
+): string {
   const url = new URL(VIEWER_CHANNEL_URL);
+  // スタジオの所属者として確かめた閲覧者 (#858 / ADR 0131)。Worker が確かめたときだけ書く。
+  if (member) url.searchParams.set("member", "1");
   if (sender !== null) {
     url.searchParams.set("user", String(sender.userId));
     url.searchParams.set("login", sender.login);
@@ -125,6 +130,32 @@ export function readViewerSender(url: string): ReactionSender | null {
 /** 閲覧者の接続の覚え書き (`serializeAttachment`)。hibernate をまたいで残る。 */
 export interface ViewerAttachment {
   readonly sender: ReactionSender | null;
+  /**
+   * スタジオのライブ (#858 / ADR 0131) を見せてよい閲覧者か。Worker が所属と結び付きを
+   * 確かめて宛先に書いてきた値だけを信じる (`readViewerMember`)。
+   */
+  readonly member?: boolean;
+}
+
+/**
+ * Worker が宛先に書いてきた「スタジオの所属者として確かめた」印を読む (#858)。
+ * 宛先は Worker が作り直したものなので、外から来た値ではない (`readViewerSender` と同じ)。
+ */
+export function readViewerMember(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.pathname !== new URL(VIEWER_CHANNEL_URL).pathname) return false;
+  return parsed.searchParams.get("member") === "1";
+}
+
+/** 閲覧者の接続の覚え書きから、スタジオのライブを見せてよいかを読む。読めなければ false。 */
+export function readMemberAttachment(attachment: unknown): boolean {
+  if (typeof attachment !== "object" || attachment === null) return false;
+  return (attachment as { member?: unknown }).member === true;
 }
 
 /** 覚え書きから送り主を読む。読めなければ null (= 送れない)。 */

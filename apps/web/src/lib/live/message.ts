@@ -72,23 +72,36 @@ export const LIVE_REACTION_ABUSE_CODE = 4004;
 /**
  * 作者のエディタが送る「ライブを始める / 終える」(#691 / ADR 0108)。
  *
- * 接続 (タブ) ごとの選択で、Durable Object は作者の接続の覚え書きに持つ。どれか 1 本でも
- * 選んでいればライブにする (公開作品のとき)。**作者の接続から来たものだけ**を読む —
- * 閲覧者が送っても作者のタグが無いので無視される (`channel.ts`)。
+ * `scope` はどちら向きのライブか (#858 / ADR 0131)。公開作品は外へのライブ (`public`)、
+ * 限定公開でスタジオに結び付いた作品は所属者にだけ見せるライブ (`studio`)。**選んだときの
+ * 向きを一緒に送る**ので、選んだ後に公開範囲を変えても、別の向きのライブには化けない
+ * (限定公開で所属者に見せていた回が、公開へ変えた途端に外へのライブになる、を DO の側でも
+ * 止める)。`scope` の無い要求は `public` として読む (この欄ができる前のエディタ)。
  */
 export interface LiveRequest {
   readonly type: "live";
   readonly on: boolean;
+  readonly scope?: LiveScope;
 }
 
+/** ライブの向き。 */
+export type LiveScope = "public" | "studio";
+
 /** ライブの選択を送る文字列にする。 */
-export function liveRequest(on: boolean): string {
-  const request: LiveRequest = { type: "live", on };
+export function liveRequest(on: boolean, scope: LiveScope = "public"): string {
+  const request: LiveRequest =
+    scope === "public" ? { type: "live", on } : { type: "live", on, scope };
   return JSON.stringify(request);
 }
 
-/** 受けた値をライブの選択として読む。読めなければ null。正しい要求は 30 文字に満たない。 */
-export function parseLiveRequest(data: unknown): boolean | null {
+/** 読んだライブの選択。 */
+export interface LiveWish {
+  readonly on: boolean;
+  readonly scope: LiveScope;
+}
+
+/** 受けた値をライブの選択として読む。読めなければ null。正しい要求は 50 文字に満たない。 */
+export function parseLiveRequest(data: unknown): LiveWish | null {
   if (typeof data !== "string" || data.length > 64) return null;
   let value: unknown;
   try {
@@ -97,8 +110,15 @@ export function parseLiveRequest(data: unknown): boolean | null {
     return null;
   }
   if (typeof value !== "object" || value === null) return null;
-  const { type, on } = value as { type?: unknown; on?: unknown };
-  return type === "live" && typeof on === "boolean" ? on : null;
+  const { type, on, scope } = value as {
+    type?: unknown;
+    on?: unknown;
+    scope?: unknown;
+  };
+  if (type !== "live" || typeof on !== "boolean") return null;
+  if (scope === undefined || scope === "public") return { on, scope: "public" };
+  if (scope === "studio") return { on, scope: "studio" };
+  return null;
 }
 
 /** 版が進んだ。閲覧側はこれを受けて中身を取り直す。 */
@@ -129,6 +149,11 @@ export interface BroadcastNotice {
   readonly live: boolean;
   /** 閲覧者の接続の数。ライブ中でないとき・読めないときは null。 */
   readonly viewers: number | null;
+  /**
+   * スタジオの所属者にだけ見せるライブか (#858 / ADR 0131)。DO はこの知らせを作者と、
+   * 所属を確かめた閲覧者の接続にだけ送る。数 (`viewers`) もその所属者の接続だけを数える。
+   */
+  readonly studio: boolean;
 }
 
 /**
@@ -140,12 +165,19 @@ export interface BroadcastNotice {
  */
 export function broadcastNotice(
   live: boolean,
-  viewers: number | null = null
+  viewers: number | null = null,
+  studio = false
 ): string {
-  const notice: Omit<BroadcastNotice, "viewers"> & { viewers?: number } =
+  const notice: {
+    type: "broadcast";
+    live: boolean;
+    viewers?: number;
+    studio?: true;
+  } =
     live && viewers !== null
       ? { type: "broadcast", live, viewers }
       : { type: "broadcast", live };
+  if (live && studio) notice.studio = true;
   return JSON.stringify(notice);
 }
 
@@ -244,17 +276,27 @@ export function parseLiveMessage(data: unknown): LiveMessage | null {
   }
 
   if (typeof value !== "object" || value === null) return null;
-  const { type, revision, live, viewers, accepting, canSend, kind, from } =
-    value as {
-      type?: unknown;
-      revision?: unknown;
-      live?: unknown;
-      viewers?: unknown;
-      accepting?: unknown;
-      canSend?: unknown;
-      kind?: unknown;
-      from?: unknown;
-    };
+  const {
+    type,
+    revision,
+    live,
+    viewers,
+    studio,
+    accepting,
+    canSend,
+    kind,
+    from,
+  } = value as {
+    type?: unknown;
+    revision?: unknown;
+    live?: unknown;
+    viewers?: unknown;
+    studio?: unknown;
+    accepting?: unknown;
+    canSend?: unknown;
+    kind?: unknown;
+    from?: unknown;
+  };
   if (type === "reactions") {
     if (typeof accepting !== "boolean" || typeof canSend !== "boolean") {
       return null;
@@ -276,6 +318,7 @@ export function parseLiveMessage(data: unknown): LiveMessage | null {
       type: "broadcast",
       live,
       viewers: live ? readViewers(viewers) : null,
+      studio: live && studio === true,
     };
   }
   if (type !== "revision") return null;

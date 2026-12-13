@@ -48,6 +48,7 @@ const rows = (count: number): LikedSketch[] =>
     gistPublic: null,
     likeCount: 1,
     liveSince: null,
+    studioLiveSince: null,
     liveReactions: false,
     license: null,
     forkedFromLicense: null,

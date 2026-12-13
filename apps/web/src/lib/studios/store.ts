@@ -15,6 +15,7 @@
 import {
   getSketch,
   LIVE_SKETCH_CONDITION,
+  STUDIO_LIVE_SKETCH_CONDITION,
   SKETCH_COLUMNS,
   type SketchWithOwnerRow,
   toSketchWithOwner,
@@ -1591,18 +1592,32 @@ export async function listMemberLiveSketches(
   studioId: string,
   limit: number
 ): Promise<SketchWithOwner[]> {
+  // 公開のライブとスタジオの所属者にだけ見せるライブ (#858 / ADR 0131) を、それぞれの
+  // 部分インデックス (`sketches_live`・`sketches_studio_live`) から引いて合わせる。1 つの WHERE に
+  // OR で並べると、どちらの索引にも乗らないことがある。
   const { results } = await db
     .prepare(
-      `SELECT ${SKETCH_COLUMNS},
-              u.login AS owner_login, u.avatar_url AS owner_avatar_url
-         FROM sketches s
-         JOIN users u ON u.id = s.owner_id
-         JOIN studio_members m ON m.studio_id = ? AND m.user_id = s.owner_id
-        WHERE ${LIVE_SKETCH_CONDITION}
-        ORDER BY s.live_since DESC, s.id
+      `SELECT * FROM (
+         SELECT ${SKETCH_COLUMNS},
+                u.login AS owner_login, u.avatar_url AS owner_avatar_url,
+                s.live_since AS live_order
+           FROM sketches s
+           JOIN users u ON u.id = s.owner_id
+           JOIN studio_members m ON m.studio_id = ? AND m.user_id = s.owner_id
+          WHERE ${LIVE_SKETCH_CONDITION}
+         UNION ALL
+         SELECT ${SKETCH_COLUMNS},
+                u.login AS owner_login, u.avatar_url AS owner_avatar_url,
+                s.studio_live_since AS live_order
+           FROM sketches s
+           JOIN users u ON u.id = s.owner_id
+           JOIN studio_members m ON m.studio_id = ? AND m.user_id = s.owner_id
+          WHERE ${STUDIO_LIVE_SKETCH_CONDITION}
+       )
+        ORDER BY live_order DESC, id
         LIMIT ?`
     )
-    .bind(studioId, limit)
+    .bind(studioId, studioId, limit)
     .all<SketchWithOwnerRow>();
   return results.map(toSketchWithOwner);
 }

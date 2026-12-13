@@ -40,6 +40,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     gistPublic: false,
     likeCount: 0,
     liveSince: null,
+    studioLiveSince: null,
     liveReactions: false,
     aiInvolvement: null,
     listingHold: null,

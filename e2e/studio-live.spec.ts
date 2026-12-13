@@ -8,19 +8,32 @@
  *   スタジオのページに「いま書いています」の欄が出て、その作品のカードにライブの印が付く
  * - 誰も書いていなければ欄ごと出さない。エディタを閉じれば、次に開いたときに欄が消える
  *
+ * - 限定公開の作品でも、スタジオに出していればライブを始められ、所属者にだけ見える (#858 /
+ *   ADR 0131)。所属者には編集中の版も届き、URL を知るだけの人には届かない。公開の一覧には出ない。
+ *   公開へ変えると選択ごと取り消し、外へのライブには化けない
+ *
  * スタジオと関わりの無い作品を並べないこと・所属していない閲覧者に出さないことは、
  * 単体テスト (`studios-live.test.ts`) が固定している。雛形のまま (listing_hold) の作品を
  * 並べないのは、トップの棚と同じ条件 (`LIVE_SKETCH_CONDITION`) を使うことで揃えている。
  */
 
-import { expect, test, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test";
 
 import {
   openEditor,
+  replaceEditorContent,
+  saveAgain,
   saveNewSketch,
   startLive,
+  switchVisibility,
   typeIntoEditor,
 } from "./helpers";
+import { WEB_ORIGIN } from "./origins";
 import {
   addCollection,
   addOwn,
@@ -101,5 +114,116 @@ test("所属者がスタジオに出した作品を書いている間、スタ�
       .toBe(0);
   } finally {
     await context.close();
+  }
+});
+
+/** 今の版の API が返す版 (見る人のセッションで引く)。 */
+async function headOf(
+  request: APIRequestContext,
+  id: string
+): Promise<string | null> {
+  const response = await request.get(`${WEB_ORIGIN}/api/sketches/${id}/head`);
+  expect(response.ok()).toBe(true);
+  return ((await response.json()) as { revision: string | null }).revision;
+}
+
+/** 公開のライブの旗 (`liveSince`)。限定公開の作品にスタジオのライブで立ってはいけない。 */
+async function publicLiveSince(
+  request: APIRequestContext,
+  id: string
+): Promise<number | null> {
+  const response = await request.get(`${WEB_ORIGIN}/api/sketches/${id}`);
+  const body = (await response.json()) as {
+    sketch?: { liveSince?: number | null };
+  };
+  return body.sketch?.liveSince ?? null;
+}
+
+test("限定公開の作品をスタジオに出していれば、所属者にだけライブで見せられる (#858)", async ({
+  page,
+  browser,
+  playwright,
+}) => {
+  test.slow();
+  const anonymous = await playwright.request.newContext();
+  const id = await createStudioAsHost(page, {
+    title: `E2E スタジオのライブ ${Date.now()}`,
+  });
+  await addCollection(page, { title: "お題" });
+  const invite = await inviteUrl(page);
+
+  const context = await memberContext(browser);
+  try {
+    const member = await context.newPage();
+    await joinAsMember(member, id, invite);
+    const title = "限定公開で書くお題";
+    await openEditor(member);
+    await typeIntoEditor(
+      member,
+      "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
+    );
+    const sketchId = await saveNewSketch(member, title, "unlisted");
+    // 作品ページへ移ると最初の編集の回が区切られ、作品の顔が付く。
+    await member.goto(`/studios/${id}`);
+    await addOwn(member, "お題", { id: sketchId, title });
+
+    // スタジオに出した限定公開の作品は、ライブを始められる。
+    const editor = await context.newPage();
+    await editor.goto(`/edit?sketch=${sketchId}`);
+    await startLive(editor);
+    await expect(editor.locator("#share-live-status")).toContainText(
+      "スタジオの所属者にだけ見えています"
+    );
+
+    // 主催のスタジオのページに、ライブの印付きで並ぶ。
+    await expect
+      .poll(async () => {
+        await page.reload();
+        return liveCard(page, sketchId).count();
+      })
+      .toBe(1);
+    await expect(liveCard(page, sketchId).locator(".card-live")).toBeVisible();
+    // 公開のライブの旗は立たない (公開の一覧・棚には出ない)。
+    expect(await publicLiveSince(anonymous, sketchId)).toBeNull();
+
+    // ライブ中に保存した版は、区切りを待たずに所属者 (主催) には届く。
+    const face = await headOf(anonymous, sketchId);
+    await replaceEditorContent(
+      editor,
+      "function setup(){ createCanvas(80,80); background(200); noLoop(); }"
+    );
+    await saveAgain(editor);
+    const latest = await headOf(editor.request, sketchId);
+    expect(latest).not.toBe(face);
+    expect(await headOf(page.request, sketchId)).toBe(latest);
+    const shown = await page.request.get(
+      `${WEB_ORIGIN}/api/sketches/${sketchId}/revisions/${latest ?? ""}`
+    );
+    expect(shown.status()).toBe(200);
+    expect(shown.headers()["cache-control"]).toBe("private, no-store");
+
+    // URL を知るだけの人には、編集中の版は届かない。
+    expect(await headOf(anonymous, sketchId)).toBe(face);
+    const hidden = await anonymous.get(
+      `${WEB_ORIGIN}/api/sketches/${sketchId}/revisions/${latest ?? ""}`
+    );
+    expect(hidden.status()).toBe(404);
+
+    // 公開へ変えると選択ごと取り消し、外へのライブには化けない。
+    await switchVisibility(editor, "public");
+    await expect(editor.locator("#editor-root")).toHaveAttribute(
+      "data-broadcast",
+      "off"
+    );
+    await expect
+      .poll(async () => {
+        await page.reload();
+        return page.locator("[data-studio-live]").count();
+      })
+      .toBe(0);
+    expect(await publicLiveSince(anonymous, sketchId)).toBeNull();
+  } finally {
+    await context.close();
+    await anonymous.dispose();
   }
 });

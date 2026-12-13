@@ -211,6 +211,7 @@ const presencePingMs = presenceTiming(
   import {
     AuthorPresence,
     canStartLive,
+    liveScopeOf,
     liveView,
     pingIntervalFrom,
     presenceTarget,
@@ -1413,10 +1414,17 @@ const presencePingMs = presenceTiming(
     let presenceState: AuthorPresenceState = "off";
     let liveWanted = false;
     let onAir = false;
+    /** サーバがスタジオの所属者にだけ見せるライブ中と答えたか (#858)。 */
+    let onAirStudio = false;
+    /**
+     * スタジオに結び付いた作品か (#858 / ADR 0131)。開いた作品の応答から。限定公開でも
+     * 結び付いていれば、所属者にだけ見せるライブを始められる。
+     */
+    const studioTied = opened?.studioTied ?? false;
     const paintLive = () => {
       const state = liveView(presenceState, liveWanted, onAir);
       root.dataset.broadcast = state;
-      broadcastIndicator.render(state);
+      broadcastIndicator.render(state, onAirStudio);
       liveFavicon.render(state);
       reactionsToggle.setPresence(state);
       shareMenu.update({ presence: state, live: liveWanted });
@@ -1427,8 +1435,9 @@ const presencePingMs = presenceTiming(
         presenceState = state;
         paintLive();
       },
-      onLive: (live) => {
+      onLive: (live, studio) => {
         onAir = live;
+        onAirStudio = studio;
         paintLive();
       },
       // 今この作品を見ている数 (#205 第 4 段)。印の横に小さく添え、「共有」の状態の
@@ -1455,14 +1464,19 @@ const presencePingMs = presenceTiming(
       saved: saver.state.gist !== null,
       visibility: publicity.visibility,
       frozen: saver.frozen,
+      studioTied,
     });
-    /** ライブを始める・終える (#691)。今の作品について選び、タブに覚える。 */
+    /**
+     * ライブを始める・終える (#691)。今の作品について選び、向き (#858 — 公開なら外へ、限定公開
+     * ならスタジオの所属者へ) と一緒にタブに覚える。
+     */
     const setLiveWanted = (live: boolean) => {
       const subject = presenceSubject();
       const target = presenceTarget(subject);
+      const scope = liveScopeOf(subject);
       liveWanted = live && target !== null && canStartLive(subject);
-      if (target !== null) writeLiveWish(target, liveWanted);
-      presence.setLive(liveWanted);
+      if (target !== null) writeLiveWish(target, liveWanted ? scope : null);
+      presence.setLive(liveWanted, scope);
       paintLive();
     };
     const syncPresence = () => {
@@ -1472,16 +1486,23 @@ const presencePingMs = presenceTiming(
         saved: subject.saved,
         visibility: subject.visibility,
         frozen: subject.frozen,
+        studioTied: subject.studioTied,
       });
       if (!presenceReady) return;
       const target = presenceTarget(subject);
       presence.setTarget(target);
       // ライブの選択はタブに覚えた値から。始められない作品 (限定公開へ変えた・凍結した)
-      // になったら選択ごと取り消す — 公開へ戻しても勝手にライブへ戻らない。
-      const remembered = target !== null && readLiveWish(target);
-      if (remembered && !canStartLive(subject)) writeLiveWish(target, false);
-      liveWanted = remembered && canStartLive(subject);
-      presence.setLive(liveWanted);
+      // になったら選択ごと取り消す — 公開へ戻しても勝手にライブへ戻らない。**選んだときと
+      // 公開範囲が変わったら (向きが違えば) 取り消す** (#858 / ADR 0131) — 限定公開で
+      // スタジオに見せていた回を、公開へ変えた途端に外へのライブにしない。
+      const scope = liveScopeOf(subject);
+      const remembered = target === null ? null : readLiveWish(target);
+      const keeps = remembered === scope && canStartLive(subject);
+      if (target !== null && remembered !== null && !keeps) {
+        writeLiveWish(target, null);
+      }
+      liveWanted = keeps;
+      presence.setLive(liveWanted, scope);
       paintLive();
     };
     // 離れるときは自分から閉じる。閉じた知らせがサーバへ届けば、失効を待たずに
