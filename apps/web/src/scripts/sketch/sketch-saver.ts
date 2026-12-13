@@ -375,6 +375,19 @@ export class SketchSaver {
     return this.#dirty;
   }
 
+  /**
+   * 走っている保存が (続けて送る分も含めて) 着地するまで待つ (#854 — 更新の札で読み直す前)。
+   * 失敗しても投げない。予約中の自動保存 (間引きの待ち) とレート制限の待ちは待たない —
+   * どちらも送っていない変更として残り、`hasUnsentChanges` が言う。
+   */
+  async settled(): Promise<void> {
+    while (this.#inFlight !== null) {
+      await this.#inFlight.catch(() => undefined);
+      // 着地の直後に続きの保存 (保存中に押された明示の保存など) が始まっていれば、それも待つ。
+      await Promise.resolve();
+    }
+  }
+
   /** 内容が変わった。ここでは送らない (送るのは実行か明示の保存)。 */
   markDirty(): void {
     this.#dirty = true;

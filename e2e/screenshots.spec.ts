@@ -185,13 +185,13 @@ const SHOTS = [
   },
   { file: "design-light.png", caption: "見本帳 /design (明)" },
   {
-    file: "design-update-notice-dark.png",
+    file: "update-notice-editor.png",
     caption:
-      "見本帳の試行 #834 — 更新の知らせ方 3 案 (エディタ・作品ページ・全画面の鑑賞中。暗)",
+      "p5stage の更新の札 #854 — エディタの帯 (メニューの手前。押したときだけ読み直す)",
   },
   {
-    file: "design-update-notice-light.png",
-    caption: "見本帳の試行 #834 — 更新の知らせ方 3 案 (明)",
+    file: "update-notice-sketch.png",
+    caption: "p5stage の更新の札 #854 — 作品ページの帯 (明)",
   },
   {
     file: "design-trial-stats-opt-out.png",
@@ -1235,22 +1235,6 @@ test.describe("画面の証跡 @shots", () => {
       fullPage: true,
     });
 
-    // 更新の知らせ方の試行 (#834)。案ごとに 3 つの場面を並べた節だけを切り出す。
-    const notice = page.locator("#trial-update-notice");
-    for (const colorScheme of ["dark", "light"] as const) {
-      await page.emulateMedia({ colorScheme });
-      await settle(page);
-      // 要素ごとに撮ると、上に貼り付いたヘッダーが節の頭に重なる。ページ全体から切り出す。
-      const box = await notice.boundingBox();
-      if (!box) throw new Error("更新の知らせ方の試行が見つかりません");
-      const scrollY = await page.evaluate(() => window.scrollY);
-      await page.screenshot({
-        path: `${OUT}/design-update-notice-${colorScheme}.png`,
-        fullPage: true,
-        clip: { ...box, y: box.y + scrollY },
-      });
-    }
-
     // 停止の設定の試行 (#827)。全体の画像では既定の状態しか見えないので、狭い幅で
     // 止めた後の文言を撮る。案を選んで試行のファイルを消したら、ここも消す。
     const statsTrial = page.locator("#trial-stats-opt-out");
@@ -1281,6 +1265,42 @@ test.describe("画面の証跡 @shots", () => {
         clip: box,
       });
     }
+  });
+
+  test("p5stage の更新の札 @shots", async ({ page }) => {
+    // 本番の版が変わった場面を、`/api/revision` の差し替えと時計の早送りで作る
+    // (e2e/update-notice.spec.ts と同じ)。
+    await page.clock.install();
+    await page.route("**/api/revision", (route) =>
+      route.fulfill({ json: { sha: "f".repeat(40) } })
+    );
+    const showTag = async () => {
+      for (const time of ["05:00", "02:00"]) {
+        await Promise.all([
+          page.waitForResponse("**/api/revision"),
+          page.clock.fastForward(time),
+        ]);
+      }
+      await expect(page.locator("#update-tag")).toBeVisible();
+    };
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await openEditor(page);
+    await showTag();
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/update-notice-editor.png`,
+      clip: { x: 0, y: 0, width: 1280, height: 120 },
+    });
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/@e2e-author/E2EPublicSketch0");
+    await showTag();
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/update-notice-sketch.png`,
+      clip: { x: 0, y: 0, width: 1280, height: 120 },
+    });
   });
 
   test("共通のホバー (動き) @shots", async ({ browser }, testInfo) => {

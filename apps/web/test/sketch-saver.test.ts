@@ -1192,3 +1192,51 @@ describe("GitHub のレート制限で断られたとき (#705)", () => {
     expect(saver.state.status).toBe("dirty");
   });
 });
+
+describe("着地を待つ (#854 — 更新の札で読み直す前)", () => {
+  it("走っている保存と、保存中に押された明示の保存の着地まで待つ", async () => {
+    vi.useRealTimers();
+    const releases: (() => void)[] = [];
+    let puts = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            puts += 1;
+            releases.push(() => resolve(Response.json({ gist: GIST })));
+          })
+      )
+    );
+    const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
+    saver.adopt("SKETCH0000000000", GIST);
+    saver.markDirty();
+    void saver.saveNow();
+    saver.markDirty();
+    void saver.saveNow();
+
+    let settled = false;
+    void saver.settled().then(() => {
+      settled = true;
+    });
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    await tick();
+    expect(puts).toBe(1);
+    releases.shift()?.();
+    await tick();
+    // 1 本目が着地しても、続けて送る 2 本目の着地まで待つ。
+    expect(puts).toBe(2);
+    expect(settled).toBe(false);
+    releases.shift()?.();
+    await tick();
+    expect(settled).toBe(true);
+    expect(saver.hasUnsentChanges).toBe(false);
+  });
+
+  it("走っている保存が無ければすぐに返る", async () => {
+    stubApi();
+    const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
+    saver.adopt("SKETCH0000000000", GIST);
+    await expect(saver.settled()).resolves.toBeUndefined();
+  });
+});
