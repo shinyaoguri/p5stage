@@ -17,8 +17,8 @@
     },
     // 作品ごとの実行オリジン `s-<鍵>.p5stage.org` (#628 / #662 / ADR 0103) と、cast の使い捨ての
     // 実行オリジン `c-<鍵>.p5stage.org` (#673 / ADR 0081 決定 5)。DNS は `*` のワイルドカード
-    // (AAAA `100::`・Proxied)。本体・アセット・cast・上の custom domain はルートより優先される
-    // ので、ここへ来るのはそれ以外のホスト名。どちらの形でもないものは src/served-origin.ts が
+    // (AAAA `100::`・Proxied)。本体はサブドメインではない。アセットと cast は web 側の
+    // 個別の Route が優先される (#788)。共有の preview もこの Worker が受ける。どちらの形でもないものは src/served-origin.ts が
     // 404 にする。
     {
       "pattern": "*.p5stage.org/*",
