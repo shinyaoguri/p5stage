@@ -49,7 +49,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 ## コマンド
 
 コマンドの一覧の正本はここ。AGENTS.md (エージェント共通の指示)・CONTRIBUTING.md は一覧をコピーせずにここを指す
-(package.json の script がすべて載っているかは `scripts/check-doc-refs.sh` が週次で見る)。
+(package.json の script がすべて載っているかは `npm run check:doc-refs` が PR ごとと週次で見る)。
 
 **検証** — PR を出す前に通す。CI (`.github/workflows/ci.yml`) は上から順に `verify` ジョブで、
 `test:e2e` は並行する `e2e` ジョブで走らせる。
@@ -62,6 +62,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run format:check` | Prettier (`npm run format` で整形) |
 | `npm run check:numbering` | ADR・マイグレーションの番号の重なり (並行 PR のマージで起きる) |
 | `npm run check:adr` | ADR の書式 (ADR 0000 の追記)。全 ADR の状態が語彙 (試行 / 採用 / 廃止 / 置換) で始まり試行に日付があるか、新しい ADR (0049 以降) に「関係する ADR」の節があるか。`-- --stale-trials=7` で 7 日を過ぎた試行も挙げる (週次の freshness が回す) |
+| `npm run check:doc-refs` | 文書の参照の実在 (`scripts/check-doc-refs.sh`)。`AGENTS.md` があり `CLAUDE.md` がコードブロックの外の `@AGENTS.md` の行で取り込んでいるか、追跡中の Markdown が挙げる「ADR NNNN」が実在するか、`AGENTS.md`・`CLAUDE.md`・`README.md`・`CONTRIBUTING.md`・`docs/development.md` が挙げる `npm run <名前>` が package.json にあるか、package.json の script がすべてこの表に載っているか。PR の CI に加えて週次の freshness も回す |
 | `npm run check:rephrase` | #375 / #413 で直した、和語へ言い換えすぎた語 (一覧は `scripts/rephrase-terms.mjs`) が、`origin/main` との分岐点からの追加行に戻っていないか。いまは警告だけ (#412)。`-- --all` で作業ツリー全体、`-- --base <rev>` で起点を変える |
 | `npm run typecheck` | `wrangler types` で型を生成してから各ワークスペースを型検査 |
 | `npm test` | Vitest (DOM に依存しない純ロジック。`npm run test:watch` で監視) |
