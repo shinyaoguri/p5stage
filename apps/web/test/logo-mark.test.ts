@@ -9,10 +9,13 @@
  *
  * ライブ中のエディタのタブのアイコン `public/favicon-live.svg` (#556) も同じ形の写しで、
  * タイルだけを暗い面の `--live` で塗る。
+ *
+ * どの写しもブラウザが画像として読めること (#863)。XML はコメントの中に `--` を許さず、
+ * 破れた SVG はタブのアイコンに採られない (Chromium も WebKit も黙って通常の印のまま)。
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -135,6 +138,37 @@ describe("ロゴの印", () => {
       }
     };
     walk(srcDir);
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe("public の SVG", () => {
+  const publicDir = fileURLToPath(new URL("../public", import.meta.url));
+  const svgFiles = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) return svgFiles(path);
+      return name.endsWith(".svg") ? [path] : [];
+    });
+
+  it("コメントが XML の規則を守る (中に -- を書かず、- で終えない)", () => {
+    const files = svgFiles(publicDir);
+    expect(files.length).toBeGreaterThan(0);
+    const offenders: string[] = [];
+    for (const path of files) {
+      const text = readFileSync(path, "utf8");
+      const name = relative(publicDir, path);
+      const opened = text.split("<!--").length - 1;
+      const comments = [...text.matchAll(/<!--([\s\S]*?)-->/g)].map(
+        ([, body = ""]) => body
+      );
+      if (comments.length !== opened) offenders.push(`${name}: 閉じていない`);
+      for (const body of comments) {
+        if (body.includes("--") || body.endsWith("-")) {
+          offenders.push(`${name}: ${body.trim().slice(0, 40)}`);
+        }
+      }
+    }
     expect(offenders).toEqual([]);
   });
 });

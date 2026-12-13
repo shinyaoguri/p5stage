@@ -192,6 +192,8 @@ test.describe("ライブ中 (作者の接続)", () => {
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
     await expect(editorBroadcastMark(page)).toHaveClass(/is-live/);
     await expect(tabIcon(page)).toHaveAttribute("href", "/favicon-live.svg");
+    // 差し替えた先をブラウザが画像として読めること (破れた SVG はタブに採られない — #863)。
+    expect(await tabIconDecodes(page)).toBe(true);
     // 選択はタブに覚える (再読み込みで選び直させない)。
     expect(await liveWish(page, id)).toBe("1");
 
@@ -435,6 +437,23 @@ test.describe("ライブ中 (作者の接続)", () => {
 /** タブのアイコン (`BaseLayout.astro` の `<link rel="icon">`、ライブ中の差し替えは `live-favicon.ts`)。 */
 function tabIcon(page: Page) {
   return page.locator('link[rel="icon"]');
+}
+
+/** タブのアイコンの `href` を、ブラウザが画像としてデコードできるか。 */
+function tabIconDecodes(page: Page): Promise<boolean> {
+  return page.evaluate(async () => {
+    const href =
+      document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href;
+    if (!href) return false;
+    const image = new Image();
+    image.src = href;
+    try {
+      await image.decode();
+      return true;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** エディタの操作列の「ライブ」の印 (`broadcast-indicator.ts`)。 */
