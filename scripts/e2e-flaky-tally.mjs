@@ -48,7 +48,7 @@ export function isFlakyArtifact(name) {
 export function tally(entries) {
   /** @type {Map<string, Tally>} */
   const byTest = new Map();
-  // 同じ run の両方の台に結果があっても、同じテストは 1 回まで。
+  // 同じ run の複数の台に結果があっても、同じテストは 1 回まで。
   const seen = new Set();
   for (const entry of entries) {
     for (const test of entry.tests ?? []) {
