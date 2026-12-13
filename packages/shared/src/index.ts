@@ -183,3 +183,47 @@ export {
   statsEventBody,
 } from "./stats";
 export type { StatsEvent, StatsMetric, StatsStage } from "./stats";
+
+export {
+  CAST_FIT_MODES,
+  DEFAULT_CAST_FIT_MODE,
+  MAX_PERSPECTIVE_RATIO,
+  QUAD_CORNERS,
+  constrainQuadCorner,
+  fitRect,
+  invertHomography,
+  isConvexQuad,
+  quadHomography,
+  transformPoint,
+} from "./cast-geometry";
+export type {
+  CastFitMode,
+  Homography,
+  Point,
+  Quad,
+  QuadCorner,
+  Rect,
+  Size,
+} from "./cast-geometry";
+
+export {
+  CAST_ITEM_ID_PATTERN,
+  CAST_MAPPING_VERSION,
+  CAST_OUTPUT_OVERSHOOT,
+  MAX_CAST_CANVAS_EDGE,
+  MAX_CAST_MASKS,
+  MAX_CAST_MASK_POINTS,
+  MAX_CAST_SURFACES,
+  castMappingContract,
+  defaultCastMappingConfig,
+  parseCastMappingConfig,
+  sameCastMappingContract,
+} from "./cast-mapping";
+export type {
+  CastMappingConfig,
+  CastMappingContract,
+  CastMappingResult,
+  CastMask,
+  CastStageOutputs,
+  CastSurface,
+} from "./cast-mapping";
