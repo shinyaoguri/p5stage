@@ -1,0 +1,551 @@
+---
+/**
+ * cast の上演の操作画面・出力窓・ブラックアウトの骨格 (#873 / #870 の C1〜C3)。
+ *
+ * どの案も同じ部品を描き、置き方だけが違う。
+ *
+ * - 主の窓 (作品が動くモニタ。本物は preview の使い捨てのオリジンの iframe — ADR 0081 決定 4)
+ * - いま映している作品のクレジット (ADR 0119 決定 6) とマッピング
+ * - ブラックアウト (キーは B を候補にする。覆いは cast のオリジン)
+ * - 出力の一覧と環境チェック (ADR 0081 決定 7・ADR 0119 決定 4)
+ * - 準備と通信の状態 (#835)。**出力窓には重ねず、操作側にだけ出す**
+ *
+ * 上の「見本の状態」(JS なし、`:has()` で出し分け) で、幅 (全画面 / エディタと並べた半分)・
+ * ブラックアウト・通信の状態を切り替えられる。骨格は案ごとのコンテナクエリで畳む
+ * (半分の幅にすると枠が狭くなり、狭い骨格に切り替わる)。
+ *
+ * 画面の骨格は横に 3 つ並べると小さすぎて比べられないので、この面だけ案を縦に積む。
+ * 選んだ案を実装する PR で消す。
+ */
+import DesignTrial from "../DesignTrial.astro";
+import DesignTrialOption from "../DesignTrialOption.astro";
+
+const WORK = { title: "tidal-glow", author: "mika", size: "800×800" };
+const STAGE = "教室の壁 3 面";
+const MAPPING = "主催のマッピング";
+
+const OPTIONS = [
+  {
+    label: "A",
+    title: "モニタを大きく、卓を下に並べる",
+    note: "作品の見え方をいちばん大きく確かめられる。卓は下の 1 段に横に並ぶので、ブラックアウトと出力を同時に見渡せる。狭い幅ではモニタを上に残し、卓を縦に積む。状態は最下段の帯。",
+  },
+  {
+    label: "B",
+    title: "モニタの右に卓の列を置く (エディタのパネルと同じ形)",
+    note: "エディタの右から出るパネルと同じ構えで、上から状態・ブラックアウト・作品・出力の順。狭い幅ではブラックアウトと状態を上端に留め、モニタはその下に小さく出す。",
+  },
+  {
+    label: "C",
+    title: "卓を主役にし、モニタは隅に小さく",
+    note: "会場では壁そのものが確認の場になる、という前提に立つ。暗い中で押し間違えないよう、ブラックアウトと出力を大きな的にする。モニタは作品が動いているかを確かめる程度。",
+  },
+] as const;
+
+const id = (label: string, name: string) => `cast-console-${label}-${name}`;
+---
+
+<DesignTrial
+  id="cast-console"
+  surface="cast の上演の操作画面・出力窓・ブラックアウト"
+  issue={873}
+>
+  {OPTIONS.map(({ label, title, note }) => (
+    <DesignTrialOption label={label} title={title} note={note}>
+      <div class={`cc-sample cc-${label.toLowerCase()}`}>
+        <fieldset class="cc-states">
+          <legend>見本の状態</legend>
+          <span class="cc-state-group">
+            <label>
+              <input
+                type="radio"
+                name={id(label, "width")}
+                value="full"
+                checked
+              />
+              全画面
+            </label>
+            <label>
+              <input type="radio" name={id(label, "width")} value="half" />
+              エディタと並べた半分
+            </label>
+          </span>
+          <span class="cc-state-group">
+            <label>
+              <input
+                type="radio"
+                name={id(label, "net")}
+                value="online"
+                checked
+              />
+              つながっている
+            </label>
+            <label>
+              <input type="radio" name={id(label, "net")} value="offline" />
+              通信が切れた
+            </label>
+          </span>
+          <span class="cc-state-group">
+            <label>
+              <input
+                type="checkbox"
+                id={id(label, "black")}
+                class="cc-black-toggle"
+              />
+              ブラックアウト中
+            </label>
+          </span>
+        </fieldset>
+
+        <div class="cc-screen">
+          <div
+            class="cc-frame"
+            aria-label={`上演の操作画面 案 ${label} (見本)`}
+          >
+            <div class="cc-monitor" data-part="monitor">
+              <div class="cc-art" aria-hidden="true" />
+              <p class="cc-black-cover" data-part="black-cover">
+                ブラックアウト中 — 壁は黒
+              </p>
+              <p class="cc-monitor-label">主の窓</p>
+            </div>
+
+            <div class="cc-now" data-part="now">
+              <p class="cc-cap">いま映している</p>
+              <p class="cc-title">{WORK.title}</p>
+              <p class="cc-meta">{WORK.author}</p>
+              <p class="cc-meta">
+                {STAGE} · {MAPPING}
+              </p>
+              <p class="cc-next">次の演目: セットリストを選ぶと並ぶ</p>
+            </div>
+
+            <div class="cc-black" data-part="black">
+              <label
+                class="button cc-black-btn"
+                for={id(label, "black")}
+                data-control="blackout"
+              >
+                <span class="cc-black-off">ブラックアウト</span>
+                <span class="cc-black-on">黒を解く</span>
+                <kbd>B</kbd>
+              </label>
+            </div>
+
+            <div class="cc-outputs" data-part="outputs">
+              <p class="cc-cap">出力</p>
+              <ul class="cc-output-list">
+                <li class="cc-output">
+                  <span class="cc-output-name">出力 1</span>
+                  <span class="cc-meta">1920×1080 · 60 fps</span>
+                  <span class="chip chip-small chip-now">映している</span>
+                </li>
+                <li class="cc-output">
+                  <span class="cc-output-name">出力 2</span>
+                  <span class="cc-meta">1280×800</span>
+                  <button type="button" class="button button-dense">
+                    開く
+                  </button>
+                </li>
+              </ul>
+              <p class="cc-check">
+                環境チェック: 作品 {WORK.size} を収めて映しています
+              </p>
+            </div>
+
+            <div class="cc-status" data-part="status">
+              <p class="cc-ok">準備済み: 作品・p5.js・マッピング</p>
+              <p class="cc-online">つながっています</p>
+              <p class="cc-offline" data-part="offline">
+                通信が切れています。準備済みの作品は映し続けます
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </DesignTrialOption>
+  ))}
+</DesignTrial>
+
+<style>
+  /* この面だけ案を縦に積む (画面の骨格は横に 3 つ並べると小さすぎる)。 */
+  :global(#trial-cast-console .design-trial-options) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cc-sample {
+    display: grid;
+    gap: calc(var(--unit) * 2);
+    font-size: var(--text-meta);
+    line-height: 1.5;
+  }
+
+  .cc-sample p {
+    margin: 0;
+  }
+
+  /* ---- 見本の状態 (比べるための切り替え。実装には入らない) ---- */
+
+  .cc-states {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2) calc(var(--unit) * 2);
+    margin: 0;
+    padding: var(--unit);
+    border: var(--stroke-rule) dashed var(--rule);
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .cc-states legend {
+    padding-inline: calc(var(--unit) / 2);
+  }
+
+  .cc-state-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2) var(--unit);
+  }
+
+  .cc-states label {
+    display: inline-flex;
+    gap: calc(var(--unit) / 2);
+    align-items: center;
+    cursor: pointer;
+  }
+
+  .cc-states input {
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  /* ---- 画面の枠。半分の幅にすると枠が狭くなり、コンテナクエリで狭い骨格に切り替わる ---- */
+
+  .cc-screen {
+    container: cast-console / inline-size;
+  }
+
+  .cc-sample:has(input[value="half"]:checked) .cc-screen {
+    width: clamp(min(100%, 22rem), 50%, 100%);
+  }
+
+  .cc-frame {
+    display: grid;
+    box-sizing: border-box;
+    min-height: 0;
+    gap: var(--unit);
+    padding: var(--unit);
+    border: var(--stroke) solid var(--fg);
+    background: var(--bg);
+  }
+
+  /* ---- 部品 (どの案も同じ) ---- */
+
+  .cc-cap {
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .cc-title {
+    font-weight: 600;
+  }
+
+  .cc-meta {
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+  }
+
+  .cc-next {
+    padding: calc(var(--unit) / 2) var(--unit);
+    border: var(--stroke-rule) dashed var(--rule);
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .cc-now,
+  .cc-outputs,
+  .cc-status {
+    display: grid;
+    min-width: 0;
+    align-content: start;
+    gap: calc(var(--unit) / 2);
+  }
+
+  .cc-monitor {
+    position: relative;
+    min-width: 0;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border: var(--stroke-rule) solid var(--rule);
+    background: var(--ink);
+  }
+
+  /* 作品の代わりの絵。本物は preview の iframe */
+  .cc-art {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(circle at 30% 40%, var(--accent) 0 12%, transparent 13%),
+      radial-gradient(circle at 65% 60%, var(--info) 0 18%, transparent 19%),
+      radial-gradient(circle at 80% 25%, var(--paper) 0 5%, transparent 6%),
+      var(--ink);
+  }
+
+  .cc-monitor-label {
+    position: absolute;
+    top: calc(var(--unit) / 2);
+    left: calc(var(--unit) / 2);
+    padding: 0 calc(var(--unit) / 2);
+    background: var(--ink);
+    color: var(--paper);
+    font-size: var(--text-label);
+  }
+
+  .cc-black-cover {
+    position: absolute;
+    inset: 0;
+    display: none;
+    place-items: center;
+    background: var(--ink);
+    color: var(--paper);
+    font-size: var(--text-label);
+    text-align: center;
+  }
+
+  .cc-black-btn {
+    display: inline-flex;
+    box-sizing: border-box;
+    width: 100%;
+    gap: var(--unit);
+    justify-content: center;
+    align-items: center;
+    cursor: pointer;
+  }
+
+  .cc-black-btn kbd {
+    padding: 0 calc(var(--unit) / 2);
+    border: var(--stroke-rule) solid currentcolor;
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+  }
+
+  .cc-black-on {
+    display: none;
+  }
+
+  /* ブラックアウト中: モニタを黒く覆い、ボタンを墨の反転にして「いま黒」を示す */
+  .cc-sample:has(.cc-black-toggle:checked) .cc-black-cover {
+    display: grid;
+  }
+
+  .cc-sample:has(.cc-black-toggle:checked) .cc-black-btn {
+    border-color: var(--fg);
+    background: var(--fg);
+    color: var(--bg);
+  }
+
+  .cc-sample:has(.cc-black-toggle:checked) .cc-black-off {
+    display: none;
+  }
+
+  .cc-sample:has(.cc-black-toggle:checked) .cc-black-on {
+    display: inline;
+  }
+
+  .cc-output-list {
+    display: grid;
+    gap: calc(var(--unit) / 2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .cc-output {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2) var(--unit);
+    align-items: center;
+    padding: calc(var(--unit) / 2) 0;
+    border-top: var(--stroke-rule) solid var(--rule);
+  }
+
+  .cc-output-name {
+    font-weight: 600;
+  }
+
+  .cc-check {
+    color: var(--info);
+    font-size: var(--text-label);
+  }
+
+  .cc-ok {
+    color: var(--ok);
+    font-size: var(--text-label);
+  }
+
+  .cc-online {
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .cc-offline {
+    display: none;
+    color: var(--warn);
+    font-size: var(--text-label);
+  }
+
+  .cc-sample:has(input[value="offline"]:checked) .cc-offline {
+    display: block;
+  }
+
+  .cc-sample:has(input[value="offline"]:checked) .cc-online {
+    display: none;
+  }
+
+  /* ---- 案 A: モニタを大きく、卓を下に。状態は最下段の帯 ---- */
+
+  .cc-a .cc-frame {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "monitor"
+      "black"
+      "now"
+      "outputs"
+      "status";
+  }
+
+  @container cast-console (width >= 36rem) {
+    .cc-a .cc-frame {
+      grid-template-columns: 12rem minmax(0, 1fr) minmax(0, 1.2fr);
+      grid-template-areas:
+        "monitor monitor monitor"
+        "black now outputs"
+        "status status status";
+    }
+
+    .cc-a .cc-status {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--unit) calc(var(--unit) * 2);
+      padding-top: var(--unit);
+      border-top: var(--stroke-rule) solid var(--rule);
+    }
+
+    .cc-a .cc-black-btn {
+      height: 100%;
+      min-height: calc(var(--control) * 2);
+    }
+  }
+
+  /* ---- 案 B: モニタの右に卓の列。狭い幅ではブラックアウトと状態を上端に留める ---- */
+
+  .cc-b .cc-frame {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "black"
+      "status"
+      "monitor"
+      "now"
+      "outputs";
+  }
+
+  .cc-b .cc-monitor {
+    max-height: 9rem;
+  }
+
+  @container cast-console (width >= 36rem) {
+    .cc-b .cc-frame {
+      grid-template-columns: minmax(0, 1fr) var(--drawer-width);
+      grid-template-rows: auto auto auto 1fr;
+      grid-template-areas:
+        "monitor status"
+        "monitor black"
+        "monitor now"
+        "monitor outputs";
+    }
+
+    .cc-b .cc-monitor {
+      max-height: none;
+      align-self: start;
+    }
+
+    .cc-b .cc-now,
+    .cc-b .cc-outputs {
+      padding-top: var(--unit);
+      border-top: var(--stroke-rule) solid var(--rule);
+    }
+  }
+
+  /* ---- 案 C: 卓が主役。ブラックアウトと出力を大きな的に、モニタは隅に小さく ---- */
+
+  .cc-c .cc-frame {
+    grid-template-columns: 7rem minmax(0, 1fr);
+    grid-template-areas:
+      "status status"
+      "black black"
+      "outputs outputs"
+      "monitor now";
+  }
+
+  .cc-c .cc-status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit) calc(var(--unit) * 2);
+    padding-bottom: var(--unit);
+    border-bottom: var(--stroke-rule) solid var(--rule);
+  }
+
+  .cc-c .cc-black-btn {
+    min-height: calc(var(--control) * 2);
+    font-size: var(--text-body);
+  }
+
+  .cc-c .cc-output-list {
+    grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+    gap: var(--unit);
+  }
+
+  .cc-c .cc-output {
+    flex-direction: column;
+    align-items: start;
+    min-height: calc(var(--control) * 2);
+    padding: var(--unit);
+    border: var(--stroke) solid var(--fg);
+  }
+
+  @container cast-console (width >= 36rem) {
+    .cc-c .cc-frame {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 14rem;
+      grid-template-areas:
+        "status status status"
+        "black outputs monitor"
+        "black outputs now";
+    }
+
+    .cc-c .cc-black-btn {
+      height: 100%;
+      min-height: calc(var(--control) * 4);
+    }
+  }
+
+  .cc-monitor {
+    grid-area: monitor;
+  }
+
+  .cc-now {
+    grid-area: now;
+  }
+
+  .cc-black {
+    grid-area: black;
+  }
+
+  .cc-outputs {
+    grid-area: outputs;
+  }
+
+  .cc-status {
+    grid-area: status;
+  }
+</style>
