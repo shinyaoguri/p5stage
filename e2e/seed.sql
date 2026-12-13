@@ -27,6 +27,41 @@
 INSERT OR REPLACE INTO users (id, login, avatar_url, created_at, updated_at)
 VALUES (424242, 'e2e-author', NULL, 0, 0);
 
+-- 作品の種は**同じ行を書き換えて**入れ直す (`INSERT … ON CONFLICT(id) DO UPDATE` — #782)。
+--
+-- 検索の索引 (`sketch_search` — migrations/0012) は作品の rowid で作品と結ぶ。
+-- `INSERT OR REPLACE` は行を新しい rowid で作り直し、しかも削除のトリガーを発火させない
+-- (`recursive_triggers` は既定で OFF) ので、索引に古い行が残って同じ作品が 2 件引ける。
+-- それを作成のトリガーの側で掃除していたのが、本番の作品の作成を全走査にしていた。
+-- 作品の種は REPLACE で入れない (`e2e/test/seed-search.test.ts` が見る)。
+--
+-- UPSERT は REPLACE と違って、**書いていない列を既定に戻さない**。前回の実行で E2E が
+-- 書き換えた状態 (区切り・処分・ライブ・削除など) が残らないよう、upsert の前に、既にある
+-- 種の作品の列を既定へ戻す。題・公開範囲・時刻など既定の無い列は各 upsert が必ず書く。
+-- `sketches` に列を足したら、ここにも足す (戻し忘れは `e2e/test/seed-search.test.ts` が
+-- 「当て直すと当てた直後の状態へ戻る」で捕まえる)。種の作品を足したときも、ID をここへ足す。
+UPDATE sketches
+   SET description = '', gist_id = NULL,
+       current_revision = NULL, revision_etag = NULL, revision_checked_at = NULL,
+       revision_committed_at = NULL, gist_deleted_at = NULL, gist_public = NULL,
+       forked_from_sketch_id = NULL, forked_from_revision = NULL,
+       forked_from_digest = NULL, license = NULL, ai_involvement = NULL,
+       thumbnail_revision = NULL, thumbnail_layout = NULL, motion_thumbnail = NULL,
+       delivery_blocked_at = NULL, delivery_blocked_revision = NULL,
+       deleted_at = NULL, content_purged_at = NULL,
+       listing_hold = NULL, moderation_hold = NULL,
+       published_revision = NULL, sealed_through = NULL,
+       published_thumbnail_revision = NULL, published_thumbnail_layout = NULL,
+       published_motion_thumbnail = NULL, published_listing_hold = NULL,
+       live_since = NULL, studio_live_since = NULL, live_reactions = 0,
+       like_count = 0, view_count = 0
+ WHERE id IN ('E2EPublicSketch0', 'E2EAssetSketch01', 'E2EBlockedAst001',
+              'E2EUnlistedSkt01', 'E2EUnsavedSkt001', 'E2EFrozenSketch0',
+              'E2EBackfillSkt01', 'E2EForeignSkt001', 'E2EForeignUnl001',
+              'E2EForeignAst001', 'E2EKinDerived001', 'E2EKinDerived002',
+              'E2EKinSameTag001')
+    OR id GLOB 'E2ECrowd[0-9]*';
+
 -- 公開。作品ページの本体を見るのはこちら。フィード (`/explore`) の新着一覧 (Phase 5) にも
 -- この種が出る。時刻を今にしてあるのはそのため — 一覧は `updated_at DESC` で
 -- 24 件に切るので、1970 年のままだと並列の spec が保存する作品に押し出されうる。
@@ -37,7 +72,7 @@ VALUES (424242, 'e2e-author', NULL, 0, 0);
 -- (e2e/seed-content.json) は 200x200 の canvas を余白 0 の文書の左上に置くので、
 -- 800x600 の文書で撮ったことにする。カードのホバー再生 (card-player.spec.ts) が、
 -- この大きさで iframe を作って canvas を枠に収めることを見る。
-INSERT OR REPLACE INTO sketches
+INSERT INTO sketches
   (id, owner_id, gist_id, title, description, visibility,
    created_at, updated_at, current_revision, revision_etag,
    revision_checked_at, gist_deleted_at, thumbnail_revision, thumbnail_layout)
@@ -47,11 +82,20 @@ VALUES
    unixepoch() * 1000, unixepoch() * 1000,
    'e2e1111111111111111111111111111111111111', '"e2e"',
    unixepoch() * 1000, NULL,
-   'e2e1111111111111111111111111111111111111', '800,600,0,0,200,200');
+   'e2e1111111111111111111111111111111111111', '800,600,0,0,200,200')
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, gist_id = excluded.gist_id, title = excluded.title,
+  description = excluded.description, visibility = excluded.visibility,
+  created_at = excluded.created_at, updated_at = excluded.updated_at,
+  current_revision = excluded.current_revision, revision_etag = excluded.revision_etag,
+  revision_checked_at = excluded.revision_checked_at,
+  gist_deleted_at = excluded.gist_deleted_at,
+  thumbnail_revision = excluded.thumbnail_revision,
+  thumbnail_layout = excluded.thumbnail_layout;
 
 -- アセットを使う作品 (Phase 3-3)。中身は e2e/seed-content-assets.json、
 -- 実体 (e2e/fixtures/dot.png) は R2 の p5stage-assets へ同じ sha256 で置く。
-INSERT OR REPLACE INTO sketches
+INSERT INTO sketches
   (id, owner_id, gist_id, title, description, visibility,
    created_at, updated_at, current_revision, revision_etag,
    revision_checked_at, gist_deleted_at)
@@ -59,7 +103,14 @@ VALUES
   ('E2EAssetSketch01', 424242, 'e2e10000000000000000000000000003', 'E2E アセットスケッチ',
    '', 'public',
    0, 0, 'e2e1111111111111111111111111111111111111', '"e2e"',
-   unixepoch() * 1000, NULL);
+   unixepoch() * 1000, NULL)
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, gist_id = excluded.gist_id, title = excluded.title,
+  description = excluded.description, visibility = excluded.visibility,
+  created_at = excluded.created_at, updated_at = excluded.updated_at,
+  current_revision = excluded.current_revision, revision_etag = excluded.revision_etag,
+  revision_checked_at = excluded.revision_checked_at,
+  gist_deleted_at = excluded.gist_deleted_at;
 
 -- 台帳。配信は R2 だけで完結する (ADR 0014) ので配信テストには要らないが、
 -- 回収 (3-5b) はこの表を起点に引くので、実体があるなら行も要る。
@@ -110,7 +161,7 @@ VALUES
 INSERT OR REPLACE INTO users (id, login, avatar_url, created_at, updated_at)
 VALUES (20250812, 'e2e-user', NULL, 0, 0);
 
-INSERT OR REPLACE INTO sketches
+INSERT INTO sketches
   (id, owner_id, gist_id, title, description, visibility,
    created_at, updated_at, current_revision, revision_etag,
    revision_checked_at, gist_deleted_at,
@@ -119,7 +170,16 @@ VALUES
   ('E2EBlockedAst001', 20250812, 'e2e10000000000000000000000000009', 'E2E 壊れたマニフェストの作品',
    '', 'public',
    0, 0, 'e2e1111111111111111111111111111111111111', '"e2e"',
-   0, NULL, NULL, NULL);
+   0, NULL, NULL, NULL)
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, gist_id = excluded.gist_id, title = excluded.title,
+  description = excluded.description, visibility = excluded.visibility,
+  created_at = excluded.created_at, updated_at = excluded.updated_at,
+  current_revision = excluded.current_revision, revision_etag = excluded.revision_etag,
+  revision_checked_at = excluded.revision_checked_at,
+  gist_deleted_at = excluded.gist_deleted_at,
+  delivery_blocked_at = excluded.delivery_blocked_at,
+  delivery_blocked_revision = excluded.delivery_blocked_revision;
 
 -- 配信中の版は**アセットを使わない**中身 (playwright.config.ts が
 -- seed-content.json を置く)。断られた版が載ってしまえば、ここが
@@ -131,7 +191,7 @@ VALUES
 -- 限定公開。共有キャッシュに載らないこと・注意書き・noindex を見る。
 -- 新着一覧には**出ない**ことも見る。時刻を今にするのは公開の種と同じ理由で、
 -- こちらは「LIMIT の外に落ちたから出なかった」という偽陰性を防ぐため。
-INSERT OR REPLACE INTO sketches
+INSERT INTO sketches
   (id, owner_id, gist_id, title, description, visibility,
    created_at, updated_at, current_revision, revision_etag,
    revision_checked_at, gist_deleted_at)
@@ -140,7 +200,14 @@ VALUES
    '', 'unlisted',
    unixepoch() * 1000, unixepoch() * 1000,
    'e2e1111111111111111111111111111111111111', '"e2e"',
-   unixepoch() * 1000, NULL);
+   unixepoch() * 1000, NULL)
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, gist_id = excluded.gist_id, title = excluded.title,
+  description = excluded.description, visibility = excluded.visibility,
+  created_at = excluded.created_at, updated_at = excluded.updated_at,
+  current_revision = excluded.current_revision, revision_etag = excluded.revision_etag,
+  revision_checked_at = excluded.revision_checked_at,
+  gist_deleted_at = excluded.gist_deleted_at;
 
 -- タグ (Phase 5)。公開の種に 2 つ、限定公開の種にも同じタグを 1 つ付ける。
 --
@@ -167,15 +234,15 @@ VALUES
 -- 公開範囲ではないことを確かめる。
 --
 -- 凍結の種は以前 `E2ETombstoneSk01` という名前だった (#217 で改名)。手元の
--- `.wrangler/e2e` に前の行が残っていると、同じ gist_id の行を REPLACE が消そうとして
--- 外部キーで落ちるので、前の名前の行を先に片付ける。
+-- `.wrangler/e2e` に前の行が残っていると、新しい名前の行が同じ gist_id を名乗って
+-- `gist_id` の UNIQUE 制約で落ちるので、前の名前の行を先に片付ける。
 DELETE FROM sketch_reactions WHERE sketch_id = 'E2ETombstoneSk01';
 DELETE FROM sketch_daily_views WHERE sketch_id = 'E2ETombstoneSk01';
 DELETE FROM sketch_tags WHERE sketch_id = 'E2ETombstoneSk01';
 DELETE FROM studio_entries WHERE sketch_id = 'E2ETombstoneSk01';
 DELETE FROM sketches WHERE id = 'E2ETombstoneSk01';
 
-INSERT OR REPLACE INTO sketches
+INSERT INTO sketches
   (id, owner_id, gist_id, title, description, visibility,
    created_at, updated_at, current_revision, revision_etag,
    revision_checked_at, gist_deleted_at)
@@ -186,7 +253,14 @@ VALUES
    '', 'public',
    unixepoch() * 1000, unixepoch() * 1000,
    'e2e1111111111111111111111111111111111111', '"e2e"',
-   unixepoch() * 1000, unixepoch() * 1000);
+   unixepoch() * 1000, unixepoch() * 1000)
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, gist_id = excluded.gist_id, title = excluded.title,
+  description = excluded.description, visibility = excluded.visibility,
+  created_at = excluded.created_at, updated_at = excluded.updated_at,
+  current_revision = excluded.current_revision, revision_etag = excluded.revision_etag,
+  revision_checked_at = excluded.revision_checked_at,
+  gist_deleted_at = excluded.gist_deleted_at;
 
 -- リビジョンの台帳 (Phase 4-1)。**中身 (R2) を置いた版だけ**を載せる — 履歴に並ぶ
 -- 版は開けることが前提 (ADR 0016)。公開作品とアセット作品には旧版があり、
@@ -219,7 +293,7 @@ DELETE FROM gist_revisions WHERE revision = 'e2erev01';
 -- ことを確かめられるよう、種は「コピーはあるが台帳に無い」形をここで作る。
 -- 他の作品と分けてあるのは、埋まる前は `?rev=` が 404 になり、**並行して走る
 -- 他のテストを巻き込む**ため。
-INSERT OR REPLACE INTO sketches
+INSERT INTO sketches
   (id, owner_id, gist_id, title, description, visibility,
    created_at, updated_at, current_revision, revision_etag,
    revision_checked_at, gist_deleted_at)
@@ -227,7 +301,14 @@ VALUES
   ('E2EBackfillSkt01', 424242, 'e2e10000000000000000000000000004', 'E2E 埋め直しスケッチ',
    '', 'public',
    0, 0, 'e2e1111111111111111111111111111111111111', '"e2e"',
-   unixepoch() * 1000, NULL);
+   unixepoch() * 1000, NULL)
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, gist_id = excluded.gist_id, title = excluded.title,
+  description = excluded.description, visibility = excluded.visibility,
+  created_at = excluded.created_at, updated_at = excluded.updated_at,
+  current_revision = excluded.current_revision, revision_etag = excluded.revision_etag,
+  revision_checked_at = excluded.revision_checked_at,
+  gist_deleted_at = excluded.gist_deleted_at;
 
 -- 台帳とカーソルを落として、実行のたびに同じ状態から始める
 -- (ローカルの D1 は実行をまたいで残る)。
@@ -244,7 +325,7 @@ DELETE FROM gc_state WHERE key = 'revisions_backfill_cursor';
 -- 「自分の Gist は自分で fork できない」(#44) を踏まない条件になる。
 --
 -- 作品のライセンスはすべて CC BY 4.0 (ADR 0098)。サーバが作る作品と同じ値を入れておく。
-INSERT OR REPLACE INTO sketches
+INSERT INTO sketches
   (id, owner_id, gist_id, title, description, visibility,
    created_at, updated_at, current_revision, revision_etag,
    revision_checked_at, gist_deleted_at,
@@ -264,7 +345,16 @@ VALUES
   ('E2EForeignAst001', 424242, 'e2e10000000000000000000000000008',
    'E2E 他人のアセット作品', '', 'public',
    0, 0, 'e2e1111111111111111111111111111111111111', '"e2e"',
-   unixepoch() * 1000, NULL, NULL, NULL, 'CC-BY-4.0');
+   unixepoch() * 1000, NULL, NULL, NULL, 'CC-BY-4.0')
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, gist_id = excluded.gist_id, title = excluded.title,
+  description = excluded.description, visibility = excluded.visibility,
+  created_at = excluded.created_at, updated_at = excluded.updated_at,
+  current_revision = excluded.current_revision, revision_etag = excluded.revision_etag,
+  revision_checked_at = excluded.revision_checked_at,
+  gist_deleted_at = excluded.gist_deleted_at,
+  forked_from_sketch_id = excluded.forked_from_sketch_id,
+  forked_from_revision = excluded.forked_from_revision, license = excluded.license;
 
 INSERT OR REPLACE INTO gist_revisions (gist_id, revision, created_at)
 VALUES
@@ -277,7 +367,7 @@ VALUES
 
 -- 前回の実行の通報 (#451 / e2e/report.spec.ts) を落とす。管理画面の通報の一覧は
 -- 未処理の通報を全部並べるので、残っていると前回の分が混ざる。処分 (`moderation_hold`) は
--- 上の INSERT OR REPLACE が既定 (NULL) に戻している。
+-- 作品の upsert の前の UPDATE が既定 (NULL) に戻している。
 DELETE FROM reports;
 
 -- 前回の実行で作られたフォーク (と、その作者の計上) を落として、毎回同じ状態から
@@ -319,7 +409,7 @@ DELETE FROM sketches WHERE title LIKE 'E2E 検索%';
 INSERT OR REPLACE INTO users (id, login, avatar_url, created_at, updated_at)
 VALUES (434343, 'e2e-crowd', NULL, 0, 0);
 
-INSERT OR REPLACE INTO sketches
+INSERT INTO sketches
   (id, owner_id, gist_id, title, description, visibility,
    created_at, updated_at, current_revision, revision_etag,
    revision_checked_at, gist_deleted_at, thumbnail_revision)
@@ -333,7 +423,15 @@ SELECT
   (unixepoch() - 86400 - n * 3600) * 1000, (unixepoch() - 86400 - n * 3600) * 1000,
   'e2e1111111111111111111111111111111111111', '"e2e"',
   unixepoch() * 1000, NULL, NULL
-FROM crowd;
+FROM crowd WHERE true
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, gist_id = excluded.gist_id, title = excluded.title,
+  description = excluded.description, visibility = excluded.visibility,
+  created_at = excluded.created_at, updated_at = excluded.updated_at,
+  current_revision = excluded.current_revision, revision_etag = excluded.revision_etag,
+  revision_checked_at = excluded.revision_checked_at,
+  gist_deleted_at = excluded.gist_deleted_at,
+  thumbnail_revision = excluded.thumbnail_revision;
 
 -- 群れの全員に同じタグを 1 つ付ける (UI 刷新 U-4)。30 件ぶん付いたタグは、並列の
 -- spec がタグを付けても、タグのチップの行の先頭に必ず来る (`explore.spec.ts`)。
@@ -352,7 +450,7 @@ SELECT id, 'e2e-群れのタグ', 0 FROM sketches WHERE id LIKE 'E2ECrowd%';
 INSERT OR REPLACE INTO users (id, login, avatar_url, created_at, updated_at)
 VALUES (454545, 'e2e-kin', NULL, 0, 0);
 
-INSERT OR REPLACE INTO sketches
+INSERT INTO sketches
   (id, owner_id, gist_id, title, description, visibility,
    created_at, updated_at, current_revision, revision_etag,
    revision_checked_at, gist_deleted_at,
@@ -374,7 +472,16 @@ VALUES
    'E2E 関連の同じタグ', '', 'public',
    (unixepoch() - 2 * 86400 - 1) * 1000, (unixepoch() - 2 * 86400 - 1) * 1000,
    'e2e1111111111111111111111111111111111111', '"e2e"',
-   unixepoch() * 1000, NULL, NULL, NULL);
+   unixepoch() * 1000, NULL, NULL, NULL)
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, gist_id = excluded.gist_id, title = excluded.title,
+  description = excluded.description, visibility = excluded.visibility,
+  created_at = excluded.created_at, updated_at = excluded.updated_at,
+  current_revision = excluded.current_revision, revision_etag = excluded.revision_etag,
+  revision_checked_at = excluded.revision_checked_at,
+  gist_deleted_at = excluded.gist_deleted_at,
+  forked_from_sketch_id = excluded.forked_from_sketch_id,
+  forked_from_revision = excluded.forked_from_revision;
 
 DELETE FROM sketch_tags WHERE sketch_id LIKE 'E2EKin%';
 INSERT INTO sketch_tags (sketch_id, tag, position)
@@ -420,9 +527,9 @@ VALUES
   ('E2EFrozenSketch0', 20250812, 'like', 2000000),
   ('E2EBackfillSkt01', 434343, 'like', 2000000);
 
--- 件数を行から数え直す (`reactions-store.ts` の RECOUNT と同じ式)。上の
--- `INSERT OR REPLACE INTO sketches` は行を作り直すので `like_count` が 0 に戻る。
--- 前回の実行が残したいいねの行とずれたままにしない。
+-- 件数を行から数え直す (`reactions-store.ts` の RECOUNT と同じ式)。種の作品は
+-- upsert の前に `like_count` を 0 へ戻してあり、前回の実行が残したいいねの行とも
+-- ずれうるので、行に合わせる。
 UPDATE sketches
    SET like_count = (SELECT COUNT(*) FROM sketch_reactions r
                       WHERE r.sketch_id = sketches.id AND r.kind = 'like');
@@ -437,7 +544,7 @@ INSERT OR REPLACE INTO sketch_daily_views (sketch_id, day, views)
 VALUES ('E2EPublicSketch0', '2026-01-01', 987654);
 
 -- 合計を行から数え直す (`views-store.ts` の RECOUNT と同じ式)。理由は上の `like_count` と
--- 同じ — 作品の行を作り直すと `view_count` が 0 に戻る。
+-- 同じ — upsert の前に `view_count` を 0 へ戻してある。
 UPDATE sketches
    SET view_count = (SELECT COALESCE(SUM(v.views), 0) FROM sketch_daily_views v
                       WHERE v.sketch_id = sketches.id);
