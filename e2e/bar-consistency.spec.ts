@@ -2,14 +2,14 @@
  * 全ページの上端の帯の骨格をそろえる (#759 / ADR 0117 決定 4) の回帰テスト。
  *
  * サイトのヘッダー (トップ・一覧)・作品ページの帯・エディタの帯は、載せる機能は違っても、
- * 高さ・左端のロゴの印の位置と大きさ・右端の余白は同じにする。ページを移っても帯が同じ所に
+ * 1 段目の高さ・左端のロゴの印の位置と大きさ・右端の余白は同じにする。ページを移っても帯が同じ所に
  * 留まって見えるようにするため。ロゴの位置は印 (`.logo-mark`) の左端で測る (押せる箱の幅は
  * 画面ごとに違ってよい)。
  *
  * ロゴの「p5stage」の文字はサイトの面 (トップ・一覧) の広い幅だけに出し、作品ページと
  * エディタは幅にかかわらず印だけにする (#767 / ADR 0117 決定 2)。
  *
- * 帯が 1 段に収まること・部品が重ならないことは e2e/one-row-bar.spec.ts、行き来の
+ * 部品が重ならないことは e2e/one-row-bar.spec.ts、行き来の
  * View Transition の組は e2e/bar-transition.spec.ts が見る。
  */
 
@@ -42,6 +42,7 @@ const PAGES = [
 const VIEWPORTS = [
   { width: 1920, height: 1000, wide: true },
   { width: 1280, height: 800, wide: true },
+  { width: 880, height: 800, wide: true },
   { width: 800, height: 900, wide: true },
   { width: 375, height: 812, wide: false },
 ] as const;
@@ -51,6 +52,7 @@ const BAR = ":is(header.site-header, header.sketch-bar, header.editor-bar)";
 
 interface BarMetrics {
   readonly barHeight: number;
+  readonly markTop: number;
   /** ロゴの印の左端 (画面の左端から)。 */
   readonly markLeft: number;
   readonly markSize: number;
@@ -103,6 +105,7 @@ async function measureBar(page: Page): Promise<BarMetrics> {
     );
     return {
       barHeight: header.getBoundingClientRect().height,
+      markTop: markBox.top,
       markLeft: markBox.left,
       markSize: markBox.width,
       name,
@@ -117,7 +120,7 @@ for (const viewport of VIEWPORTS) {
       viewport: { width: viewport.width, height: viewport.height },
     });
 
-    test("どのページでも帯の高さ・ロゴの印・右端の余白がそろい、文字はサイトの面だけに出る", async ({
+    test("どのページでも帯の先頭行・ロゴの印・右端の余白がそろい、文字はサイトの面だけに出る", async ({
       page,
     }) => {
       const metrics: Record<string, BarMetrics> = {};
@@ -139,12 +142,18 @@ for (const viewport of VIEWPORTS) {
       const [firstName, base] = first;
       for (const [name, measured] of rest) {
         const label = `${name} と ${firstName}`;
-        expect(measured.barHeight, label).toBe(base.barHeight);
+        // ADR 0123。エディタだけ 55rem 未満で保存とクレジットにもう 1 段使う。
+        const extra = name === "エディタ" && viewport.width < 880 ? 36 : 0;
+        expect(measured.barHeight, label).toBe(base.barHeight + extra);
+        // 下線 1px の有無により、上下中央にそろえた印の上端は 0.5px だけずれる。
+        expect(
+          Math.abs(measured.markTop - base.markTop),
+          label
+        ).toBeLessThanOrEqual(0.5);
         expect(measured.markLeft, label).toBeCloseTo(base.markLeft, 0);
         expect(measured.markSize, label).toBe(base.markSize);
-        // 狭い幅は、作品ページとエディタは 40px 角のボタンを端に付け、サイトのヘッダーは最後が
-        // ログインの文字のボタンなので余白を残す (ADR 0110 決定 5)。右端は広い幅でだけそろえる。
-        if (viewport.wide) {
+        // 狭い幅の作品ページだけは 40px 角のボタンを端に付ける (ADR 0110 決定 5)。
+        if (viewport.wide || name === "エディタ") {
           expect(measured.endGap, label).toBeCloseTo(base.endGap, 0);
         }
       }

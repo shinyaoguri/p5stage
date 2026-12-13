@@ -1996,26 +1996,29 @@ const presencePingMs = presenceTiming(
   #fullscreen-controls {
     display: contents;
   }
-  @media (width < 55rem) {
+  @media (width < 48rem) {
     .editor-bar {
       padding-inline: 0;
-      --toolbar-btn-size: 32px;
-      --toolbar-gap: 0px;
     }
     :global(#home-link) {
       width: 32px;
       justify-content: center;
     }
+  }
+  @media (width < 55rem) {
+    .editor-bar {
+      --toolbar-btn-size: 32px;
+      --toolbar-gap: 0px;
+    }
     .chrome {
       top: var(--bar-height);
       height: 2.25rem;
-      right: 0.5rem;
-      max-width: calc(100% - 9rem);
+      max-width: calc(100% - 8rem - 2 * var(--bar-inset));
       gap: 0.45rem;
     }
     #share-controls {
       position: fixed;
-      right: 0.5rem;
+      right: var(--bar-inset);
       top: 0;
       height: var(--bar-height);
       display: flex;
@@ -2023,7 +2026,7 @@ const presencePingMs = presenceTiming(
     }
     #save-controls {
       position: absolute;
-      left: 0.5rem;
+      left: var(--bar-inset);
       top: var(--bar-height);
       height: 2.25rem;
     }

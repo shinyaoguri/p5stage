@@ -1,7 +1,7 @@
 /**
  * 作品ページとエディタの行き来 (ADR 0099 決定 7)。
  *
- * 両画面の帯の槽 (ロゴ・名札・表示モード・情報・全画面・右端のメニュー) と実行面・
+ * 両画面にある操作 (ロゴ・名札・共有・全画面・右端のメニュー) と実行面・
  * コードに同じ `view-transition-name` を付け、移るときに作品と帯が留まって見えるように
  * する。名前は 1 ページに 1 つ (ADR 0095)。動きそのものは e2e ジョブの録画 (アニメーション
  * WebP) で確かめる。
@@ -17,7 +17,6 @@ const SHARED = [
   "bar",
   "bar-logo",
   "sketch-bar-name",
-
   "sketch-bar-share",
   "sketch-bar-fullscreen",
   "sketch-bar-menu",
@@ -183,18 +182,15 @@ async function transitionNames(page: Page): Promise<Record<string, number>> {
   });
 }
 
-/** 帯の右の群のボタンの位置 (左端と幅)。 */
-async function rightSlots(page: Page) {
-  const slots: Record<string, { x: number; width: number } | null> = {};
-  for (const selector of ["#account-menu-toggle"]) {
-    const box = await page.locator(selector).boundingBox();
-    slots[selector] = box === null ? null : { x: box.x, width: box.width };
-  }
-  return slots;
+/** 右端のアカウントボタンはページを移っても同じ所に残る。 */
+async function accountSlot(page: Page) {
+  const button = page.locator("#account-menu-toggle");
+  await expect(button).toBeVisible();
+  return button.boundingBox();
 }
 
 test.describe("作品ページとエディタの行き来", () => {
-  test("両画面の帯の槽と実行面・コードは同じ名前を 1 つずつ持ち、右の群は同じ位置にある", async ({
+  test("両画面の共通操作と実行面・コードは同じ名前を 1 つずつ持ち、アカウントは同じ位置にある", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -212,7 +208,7 @@ test.describe("作品ページとエディタの行き来", () => {
     for (const [name, count] of Object.entries(editorNames)) {
       expect(count, `${name} が 1 ページに複数ある`).toBe(1);
     }
-    const editorSlots = await rightSlots(page);
+    const editorAccount = await accountSlot(page);
 
     await page.locator("#sketch-page-exit").click();
     await expect(page.locator(".sketch-page")).toBeVisible();
@@ -231,7 +227,9 @@ test.describe("作品ページとエディタの行き来", () => {
       expect(count, `${name} が 1 ページに複数ある`).toBe(1);
     }
 
-    expect(await rightSlots(page)).toEqual(editorSlots);
+    const account = await accountSlot(page);
+    expect(account?.x).toBe(editorAccount?.x);
+    expect(account?.width).toBe(editorAccount?.width);
     for (const name of ["sketch-bar-info", "sketch-bar-view"]) {
       expect(editorNames[name]).toBeUndefined();
       expect(pageNames[name]).toBe(1);
