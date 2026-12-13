@@ -267,5 +267,18 @@ describe("sampleSql", () => {
     );
     db.exec(sampleSql(NOW, new Set()));
     expect(listed()).toEqual(expected);
+
+    // 流し直しても検索の索引は作品と 1 対 1 のまま (作品の行を作り直さない — #782)。
+    expect(
+      db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM sketch_search f
+             JOIN sketches s ON s.rowid = f.rowid AND s.id = f.sketch_id`
+        )
+        .get()
+    ).toEqual({ n: SAMPLE_SKETCHES.length });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM sketch_search").get()).toEqual(
+      { n: SAMPLE_SKETCHES.length }
+    );
   });
 });
