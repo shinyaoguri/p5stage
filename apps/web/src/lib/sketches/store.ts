@@ -1104,13 +1104,21 @@ export async function backfillListingHold(
  * 同じ文で進める。区切りの後にサムネイルが着地した (撮影が区切りに追いつかなかった)
  * 場合で、進めないと顔の 1 枚が前の版のまま残る。顔でなければ顔の 1 枚は動かさない —
  * 編集の回の途中の版のサムネイルを作者以外に見せない (区切りが写す)。
+ *
+ * 置き換えの印 (`thumbnail_superseded_at` — #800 / ADR 0134) も同じ文で付ける。R2 に
+ * 1 枚置いたので、前の 1 枚がこの時刻に置き換わった。既に印があれば (もっと早い置き換えが
+ * 回収を待っている) そのまま残す。書けなかったときも R2 には置いてあるので、印だけを
+ * 付ける ({@link markThumbnailSuperseded})。
+ *
+ * @param now R2 に置いた後の時刻。置き換えの時刻 (R2 の `uploaded`) より前にならない
  */
 export async function setThumbnailRevision(
   db: D1Database,
   id: string,
   ownerId: number,
   revision: string,
-  layout: ThumbnailLayout | null = null
+  layout: ThumbnailLayout | null = null,
+  now: number = Date.now()
 ): Promise<boolean> {
   // 見え方 (ADR 0040) はその版のサムネイルのものなので、版と同じ文で書く。測れて
   // いなければ NULL で上書きする — 前の版の見え方を新しいサムネイルに当てない。
@@ -1120,7 +1128,8 @@ export async function setThumbnailRevision(
               published_thumbnail_revision = CASE WHEN published_revision = ?1
                 THEN ?1 ELSE published_thumbnail_revision END,
               published_thumbnail_layout = CASE WHEN published_revision = ?1
-                THEN ?2 ELSE published_thumbnail_layout END
+                THEN ?2 ELSE published_thumbnail_layout END,
+              thumbnail_superseded_at = COALESCE(thumbnail_superseded_at, ?5)
         WHERE id = ?3 AND owner_id = ?4 AND current_revision = ?1
           AND gist_deleted_at IS NULL`
     )
@@ -1128,11 +1137,38 @@ export async function setThumbnailRevision(
       revision,
       layout === null ? null : formatThumbnailLayout(layout),
       id,
-      ownerId
+      ownerId,
+      now
     )
     .run();
 
-  return result.meta.changes > 0;
+  if (result.meta.changes > 0) return true;
+  await markThumbnailSuperseded(db, id, now);
+  return false;
+}
+
+/**
+ * 置き換えの印だけを付ける (#800 / ADR 0134)。サムネイルを R2 に置いたが、記す文が
+ * 書けなかった (版が進んでいた・凍結・公開範囲が変わった) とき。
+ *
+ * 置いた 1 枚はどこからも指されないが、R2 では「最後に上がった 1 枚」になり、それより
+ * 前に最後だった 1 枚を置き換える。前の 1 枚が今の 1 枚か顔の 1 枚なら回収は残すが、
+ * 同じく書けなかった 1 枚なら、印が無いと次に置き換えがあるまで見に行かない。
+ * 起きるのは競合の中だけなので、保存のふつうの経路にはクエリが増えない。
+ */
+async function markThumbnailSuperseded(
+  db: D1Database,
+  id: string,
+  now: number
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE sketches
+          SET thumbnail_superseded_at = COALESCE(thumbnail_superseded_at, ?)
+        WHERE id = ? AND deleted_at IS NULL`
+    )
+    .bind(now, id)
+    .run();
 }
 
 /**
@@ -1144,26 +1180,31 @@ export async function setThumbnailRevision(
  * 作品のために動画を指さない。
  *
  * 書けなければ false。`updated_at` は動かさない (静止画と同じ理由)。顔の 1 枚 (#679) も
- * 静止画と同じく、その版が既に顔のときだけ一緒に進める。
+ * 静止画と同じく、その版が既に顔のときだけ一緒に進める。置き換えの印 (ADR 0134) も
+ * 静止画と同じく付ける。
  */
 export async function setMotionThumbnail(
   db: D1Database,
   id: string,
   ownerId: number,
-  ref: MotionRef
+  ref: MotionRef,
+  now: number = Date.now()
 ): Promise<boolean> {
   const result = await db
     .prepare(
       `UPDATE sketches SET motion_thumbnail = ?1,
               published_motion_thumbnail = CASE WHEN published_revision = ?4
-                THEN ?1 ELSE published_motion_thumbnail END
+                THEN ?1 ELSE published_motion_thumbnail END,
+              thumbnail_superseded_at = COALESCE(thumbnail_superseded_at, ?5)
         WHERE id = ?2 AND owner_id = ?3 AND current_revision = ?4
           AND gist_deleted_at IS NULL AND visibility = 'public'`
     )
-    .bind(formatMotionRef(ref), id, ownerId, ref.revision)
+    .bind(formatMotionRef(ref), id, ownerId, ref.revision, now)
     .run();
 
-  return result.meta.changes > 0;
+  if (result.meta.changes > 0) return true;
+  await markThumbnailSuperseded(db, id, now);
+  return false;
 }
 
 /** 突き合わせたが変わっていなかった。次に確かめるまでの時計を進めるだけ。 */
@@ -1639,6 +1680,7 @@ export async function deleteSketch(
                 published_thumbnail_layout = NULL,
                 published_motion_thumbnail = NULL,
                 published_listing_hold = NULL,
+                thumbnail_superseded_at = NULL,
                 updated_at = ?
           WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`
       )

@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 import { orphanCutoff } from "../src/lib/assets/gc-plan";
 import { parseThumbnailKey, thumbnailKey } from "../src/lib/sketches/thumbnail";
 import {
+  nextThumbnailMark,
   planSketchThumbnailGc,
   planThumbnailGc,
   type StoredThumbnail,
@@ -88,14 +89,18 @@ describe("planThumbnailGc", () => {
   it("今の版に置き換わってから猶予を過ぎた古い版を消す", () => {
     const plan = planThumbnailGc(B, [uploaded(A, 40), uploaded(B, 31)], CUTOFF);
 
-    expect(plan).toEqual({ due: [A], waiting: 0 });
+    expect(plan).toEqual({ due: [A], waiting: 0, nextSupersededAt: null });
   });
 
   it("置き換わってから猶予の内なら消さずに数える", () => {
     // 古い版そのものは 40 日前のサムネイルでも、置き換わったのは 29 日前。
     const plan = planThumbnailGc(B, [uploaded(A, 40), uploaded(B, 29)], CUTOFF);
 
-    expect(plan).toEqual({ due: [], waiting: 1 });
+    expect(plan).toEqual({
+      due: [],
+      waiting: 1,
+      nextSupersededAt: NOW - 29 * DAY_MS,
+    });
   });
 
   it("ちょうど猶予が経った版は消す (境界は含む)", () => {
@@ -113,13 +118,17 @@ describe("planThumbnailGc", () => {
       { revision: B, uploadedAt: NOW - GRACE_MS + 1 },
     ];
 
-    expect(planThumbnailGc(B, stored, CUTOFF)).toEqual({ due: [], waiting: 1 });
+    expect(planThumbnailGc(B, stored, CUTOFF)).toEqual({
+      due: [],
+      waiting: 1,
+      nextSupersededAt: NOW - GRACE_MS + 1,
+    });
   });
 
   it("今の 1 枚は、どれだけ古くても残す", () => {
     const plan = planThumbnailGc(A, [uploaded(A, 400)], CUTOFF);
 
-    expect(plan).toEqual({ due: [], waiting: 0 });
+    expect(plan).toEqual({ due: [], waiting: 0, nextSupersededAt: null });
   });
 
   it("今の 1 枚は、後から上がった古いサムネイルがあっても残す", () => {
@@ -132,14 +141,14 @@ describe("planThumbnailGc", () => {
     );
 
     expect(plan.due).not.toContain(A);
-    expect(plan).toEqual({ due: [B], waiting: 0 });
+    expect(plan).toEqual({ due: [B], waiting: 0, nextSupersededAt: null });
   });
 
   it("置き換えたサムネイルがまだ無い版は、今の 1 枚でなくても残す", () => {
     // R2 へ書いた後、D1 が進む前に回収が走った形。次の瞬間に今の 1 枚になる。
     const plan = planThumbnailGc(A, [uploaded(A, 90), uploaded(B, 80)], CUTOFF);
 
-    expect(plan).toEqual({ due: [], waiting: 0 });
+    expect(plan).toEqual({ due: [], waiting: 0, nextSupersededAt: null });
   });
 
   it("今の 1 枚が無い作品 (thumbnail_revision が NULL) からは何も消さない", () => {
@@ -149,7 +158,7 @@ describe("planThumbnailGc", () => {
       CUTOFF
     );
 
-    expect(plan).toEqual({ due: [], waiting: 0 });
+    expect(plan).toEqual({ due: [], waiting: 0, nextSupersededAt: null });
   });
 
   it("古い版が複数あれば、版ごとに「次のサムネイルが上がった時刻」から数える", () => {
@@ -160,7 +169,11 @@ describe("planThumbnailGc", () => {
       CUTOFF
     );
 
-    expect(plan).toEqual({ due: [A, B], waiting: 1 });
+    expect(plan).toEqual({
+      due: [A, B],
+      waiting: 1,
+      nextSupersededAt: NOW - 10 * DAY_MS,
+    });
   });
 
   it("R2 の一覧の順 (キーの順) に依らない", () => {
@@ -170,7 +183,11 @@ describe("planThumbnailGc", () => {
       CUTOFF
     );
 
-    expect(plan).toEqual({ due: [A, B], waiting: 1 });
+    expect(plan).toEqual({
+      due: [A, B],
+      waiting: 1,
+      nextSupersededAt: NOW - 10 * DAY_MS,
+    });
   });
 
   it("撮れなかったスケッチ: 今の版より古い 1 枚を指したままでも、その 1 枚は残す", () => {
@@ -181,7 +198,7 @@ describe("planThumbnailGc", () => {
       CUTOFF
     );
 
-    expect(plan).toEqual({ due: [A], waiting: 0 });
+    expect(plan).toEqual({ due: [A], waiting: 0, nextSupersededAt: null });
   });
 
   it("一覧が途中で切れて今の 1 枚が見えなくても、消すのは置き換えたサムネイルが古い版だけ", () => {
@@ -192,7 +209,11 @@ describe("planThumbnailGc", () => {
     );
 
     // A は B に、B は C に置き換わった。C を置き換えたサムネイルは一覧に無いので残す。
-    expect(plan).toEqual({ due: [A], waiting: 1 });
+    expect(plan).toEqual({
+      due: [A],
+      waiting: 1,
+      nextSupersededAt: NOW - 20 * DAY_MS,
+    });
   });
 
   it("猶予 0 でも、今の 1 枚と最後に上がったサムネイルは残る", () => {
@@ -202,11 +223,15 @@ describe("planThumbnailGc", () => {
       orphanCutoff(NOW, 0)
     );
 
-    expect(plan).toEqual({ due: [A], waiting: 0 });
+    expect(plan).toEqual({ due: [A], waiting: 0, nextSupersededAt: null });
   });
 
   it("サムネイルが 1 枚も無ければ何もしない", () => {
-    expect(planThumbnailGc(A, [], CUTOFF)).toEqual({ due: [], waiting: 0 });
+    expect(planThumbnailGc(A, [], CUTOFF)).toEqual({
+      due: [],
+      waiting: 0,
+      nextSupersededAt: null,
+    });
   });
 });
 
@@ -309,5 +334,97 @@ describe("planSketchThumbnailGc (動くサムネイル — ADR 0042)", () => {
       CUTOFF
     );
     expect(plan.keys).toEqual([`thumbs/${sketchId}/${A}.webm`]);
+  });
+
+  it("次に見に来る時刻は、静止画と動画のうち早く置き換わった方 (ADR 0134)", () => {
+    // 静止画の A は 20 日前に B に、動画の A は 25 日前に B に置き換わった。どちらも猶予の内。
+    const plan = planSketchThumbnailGc(
+      current(B, B),
+      [still(A, 90), still(B, 20), motion(A, 90), motion(B, 25)],
+      CUTOFF
+    );
+    expect(plan.keys).toEqual([]);
+    expect(plan.waiting).toBe(2);
+    expect(plan.nextSupersededAt).toBe(NOW - 25 * DAY_MS);
+  });
+
+  it("消せるものを消した後に待つものが無ければ、次に見に来る時刻は無い", () => {
+    const plan = planSketchThumbnailGc(
+      current(B, B),
+      [still(A, 90), still(B, 80), motion(A, 90), motion(B, 80)],
+      CUTOFF
+    );
+    expect(plan.keys).toHaveLength(2);
+    expect(plan.nextSupersededAt).toBeNull();
+  });
+
+  it("守っている顔の 1 枚は待ちに数えない (区切りが印を付け直す)", () => {
+    // 顔は A、今は C。A は猶予を過ぎていても残すので、次に見に来る理由にならない。
+    const plan = planSketchThumbnailGc(
+      current(C, null, { thumbnail: A }),
+      [still(A, 90), still(B, 10), still(C, 5)],
+      CUTOFF
+    );
+    expect(plan.keys).toEqual([]);
+    // B は 5 日前に C に置き換わった。
+    expect(plan.nextSupersededAt).toBe(NOW - 5 * DAY_MS);
+  });
+});
+
+describe("nextThumbnailMark (ADR 0134)", () => {
+  const previous = CUTOFF - DAY_MS;
+
+  it("めくり切ったら、猶予の内のいちばん早い置き換えの時刻にする", () => {
+    expect(
+      nextThumbnailMark(
+        {
+          previous,
+          complete: true,
+          deleted: 3,
+          nextSupersededAt: NOW - 5 * DAY_MS,
+        },
+        NOW
+      )
+    ).toBe(NOW - 5 * DAY_MS);
+  });
+
+  it("めくり切って待つものが無ければ、印を消す", () => {
+    expect(
+      nextThumbnailMark(
+        { previous, complete: true, deleted: 0, nextSupersededAt: null },
+        NOW
+      )
+    ).toBeNull();
+  });
+
+  it("打ち切って消せたなら、印を残して次の起動がもう一度見る", () => {
+    const next = nextThumbnailMark(
+      { previous, complete: false, deleted: 1, nextSupersededAt: null },
+      NOW
+    );
+    expect(next).toBe(previous);
+    expect(next).not.toBeNull();
+    expect(next! <= CUTOFF).toBe(true);
+  });
+
+  it("打ち切って何も消せなかったなら、待ちの時刻か今まで先送りする (毎日予算を使い切らない)", () => {
+    expect(
+      nextThumbnailMark(
+        {
+          previous,
+          complete: false,
+          deleted: 0,
+          nextSupersededAt: NOW - 2 * DAY_MS,
+        },
+        NOW
+      )
+    ).toBe(NOW - 2 * DAY_MS);
+    // 打ち切った作品の印は消さない — 見えなかった分が置き去りになる。
+    expect(
+      nextThumbnailMark(
+        { previous, complete: false, deleted: 0, nextSupersededAt: null },
+        NOW
+      )
+    ).toBe(NOW);
   });
 });
