@@ -24,13 +24,11 @@
   color: var(--muted);
 }
 
-#save:hover,
 #save:focus-visible {
   background: color-mix(in srgb, var(--fg) 10%, transparent);
   color: color-mix(in srgb, var(--fg) 70%, transparent);
 }
 
-#save[data-gist="present"]:hover,
 #save[data-gist="present"]:focus-visible {
   background: color-mix(in srgb, var(--ok) 10%, transparent);
   color: color-mix(in srgb, var(--ok) 80%, transparent);

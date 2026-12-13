@@ -8,7 +8,7 @@
  * コードの欄の上端に並ぶ (ADR 0099 決定 4。以前は墨の帯の中 — ADR 0069 決定 4)。
  * 重ねのときは作品の上に乗るので、地は張らずコードと同じ文字の影 (`--editor-text-shadow`
  * — editor-overlay.css。ADR 0076) で読ませる。開いているファイルは主色の下線で示す。
- * 平常時は操作列と同じ `--muted`、乗せると `--fg`。角は 0、色は tokens.css から引く
+ * 平常時は操作列と同じ `--muted`、乗せると白黒反転 (hover.css)。角は 0、色は tokens.css から引く
  * (ADR 0064、#415)。
  *
  * **値は canvastage の `#file-tabs` に揃えてある** — 11px・隙間 2px・枠なし。
@@ -49,14 +49,7 @@
   background: transparent;
   color: inherit;
   cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
   user-select: none;
-}
-
-.file-tab:hover {
-  color: var(--fg);
 }
 
 /* 開いているファイル。字を起こし、主色の細い下線を引く (ADR 0077 決定 1)。
@@ -76,13 +69,8 @@
 }
 
 /* キーボードで移ってきたときだけ枠を出す (マウス操作では出さない)。 */
-.file-tab:focus {
+.file-tab:focus:not(:focus-visible) {
   outline: none;
-}
-
-.file-tab:focus-visible {
-  outline: var(--focus-width) solid var(--accent);
-  outline-offset: 1px;
 }
 
 /* 削除ボタン。常時見えると賑やかなので、そのタブに触れている間だけ濃くする。 */
@@ -137,14 +125,6 @@
   font: inherit;
   line-height: 1;
   cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
-}
-
-.file-tab-add:hover {
-  background: var(--surface);
-  color: var(--fg);
 }
 
 /*
@@ -170,17 +150,10 @@
   text-shadow: var(--editor-text-shadow);
   white-space: nowrap;
   cursor: pointer;
-  transition: color 0.15s;
 }
 
-.assets-toggle:hover,
 .assets-toggle[aria-expanded="true"] {
   color: var(--fg);
-}
-
-.assets-toggle:focus-visible {
-  outline: var(--focus-width) solid var(--accent);
-  outline-offset: calc(-1 * var(--focus-width));
 }
 
 .assets-toggle svg {
