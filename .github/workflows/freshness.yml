@@ -4,7 +4,8 @@
 # ドリフトを検知したら label:freshness の Issue へ自動起票 (open が既にあればコメント追記)。
 #
 # PR の CI とは別建てにする。ここが見るのは「時間が経つと壊れる」種類のずれ (外部リンクの
-# 死活・番号を振り直した ADR 参照) で、PR 単体の diff には現れない。required check は
+# 死活・番号を振り直した ADR 参照) で、PR 単体の diff には現れない。ドキュメント参照の
+# チェックは PR の CI (verify の `npm run check:doc-refs`) でも回す (#793)。required check は
 # ci-gate 1 本に保つ方針 (docs/development.md「マージ運用」) なので、この workflow は required にしない。
 name: Freshness
 
