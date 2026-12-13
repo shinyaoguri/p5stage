@@ -82,13 +82,11 @@ test.describe("フィード (/explore)", () => {
     ).toHaveAttribute("href", "/edit");
   });
 
-  test("公開作品しか出さないので共有キャッシュに載せ、正典 URL を申告する", async ({
-    page,
-  }) => {
+  test("HTML の再検証を求め、正典 URL を申告する", async ({ page }) => {
     const response = await page.goto("/explore");
 
     expect(response?.headers()["cache-control"]).toBe(
-      "public, max-age=0, s-maxage=60"
+      "public, max-age=0, must-revalidate"
     );
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       "href",
@@ -147,13 +145,11 @@ test.describe("フィードの並びとタグのチップ (UI 刷新 U-4)", () =
     ).toBeVisible();
   });
 
-  test("ライブの並びは公開作品の一覧として共有キャッシュに載り、続きのページは 404", async ({
-    page,
-  }) => {
+  test("ライブの一覧は再検証を求め、続きのページは 404", async ({ page }) => {
     const response = await page.goto("/explore?sort=live");
     expect(response?.status()).toBe(200);
     expect(response?.headers()["cache-control"]).toBe(
-      "public, max-age=0, s-maxage=60"
+      "public, max-age=0, must-revalidate"
     );
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       "href",

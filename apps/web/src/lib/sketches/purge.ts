@@ -10,6 +10,7 @@
  * (`/t/<sketchId>/...`) は D1 を引かないので、残っている間は誰にでも出る。
  */
 
+import { invalidateFiles } from "../http/read-cache";
 import { env } from "cloudflare:workers";
 
 import { REVISION_KEY_PREFIX } from "./revision-store";
@@ -51,6 +52,7 @@ export async function purgeSketchContent(
 ): Promise<void> {
   if (gistId !== null) await deleteGistContent(gistId);
   await deletePrefix(env.CONTENT, thumbnailPrefix(sketchId));
+  await invalidateFiles();
   await markContentPurged(env.DB, sketchId, Date.now());
 }
 

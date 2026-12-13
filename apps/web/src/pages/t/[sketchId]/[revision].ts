@@ -15,11 +15,12 @@
  */
 
 import { parseMotionRef, THUMBNAIL_MIME } from "@p5stage/shared";
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
 import { IMMUTABLE_CACHE_CONTROL } from "../../../lib/assets/blob-store";
 import { bodyResponse } from "../../../lib/http/range";
+import { cachedFile } from "../../../lib/http/read-cache";
 import { isSketchId } from "../../../lib/sketches/id";
 import { isRevisionSha } from "../../../lib/sketches/revision-view";
 import { motionKey, thumbnailKey } from "../../../lib/sketches/thumbnail";
@@ -80,15 +81,23 @@ export const GET: APIRoute = async ({ request, params }) => {
   const target = resolveFile(sketchId, params.revision ?? "");
   if (target === null) return notFound();
 
-  const object = await env.CONTENT.get(target.key, {
-    // 範囲と条件付き GET は R2 に解釈させる (規則を 2 通り持たない)。
-    range: request.headers,
-    onlyIf: request.headers,
-  });
-  if (object === null) return notFound();
+  return cachedFile(
+    request,
+    target.key,
+    async () => {
+      const object = await env.CONTENT.get(target.key, {
+        // 範囲と条件付き GET は R2 に解釈させる (規則を 2 通り持たない)。
+        range: request.headers,
+        onlyIf: request.headers,
+      });
+      if (object === null) return notFound();
 
-  const headers = deliveryHeaders(target.contentType, object.httpEtag);
-  if (!("body" in object)) return new Response(null, { status: 304, headers });
+      const headers = deliveryHeaders(target.contentType, object.httpEtag);
+      if (!("body" in object))
+        return new Response(null, { status: 304, headers });
 
-  return bodyResponse(request, object, headers);
+      return bodyResponse(request, object, headers);
+    },
+    waitUntil
+  );
 };

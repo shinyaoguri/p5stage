@@ -104,10 +104,14 @@ test.describe("作品ページ", () => {
     );
   });
 
-  test("公開作品はエッジに載せる", async ({ page }) => {
+  test("公開作品の HTML でデータのキャッシュ期限を延ばさない", async ({
+    page,
+  }) => {
     const response = await page.request.get(`/@${AUTHOR}/${PUBLIC_ID}`);
 
-    expect(response.headers()["cache-control"]).toContain("s-maxage");
+    expect(response.headers()["cache-control"]).toBe(
+      "public, max-age=0, must-revalidate"
+    );
   });
 
   test("限定公開は共有キャッシュに載せず、検索エンジンにも載せない", async ({

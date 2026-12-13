@@ -25,6 +25,7 @@
 
 import {
   ASSET_ROUTE_PREFIX,
+  AI_TRAINING_CRAWLERS,
   OriginConfigError,
   ROBOTS_PATH,
   THUMBNAIL_ROUTE_PREFIX,
@@ -260,6 +261,11 @@ async function serveWeb(
   );
 }
 
+// 製品名の一致だけを見る。Googlebot や検索・利用者の依頼による取得は通す。
+const trainingAgents = new Set(
+  AI_TRAINING_CRAWLERS.map((name) => name.toLowerCase())
+);
+
 export const onRequest = defineMiddleware(async (context, next) => {
   const { request, url } = context;
   const face = faceOf(url);
@@ -269,6 +275,19 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (url.pathname === ROBOTS_PATH) {
     await drainRequestBody(request);
     return robotsResponse(face === "web" ? siteRobotsTxt() : closedRobotsTxt());
+  }
+  if (
+    (request.method === "GET" || request.method === "HEAD") &&
+    request.headers
+      .get("User-Agent")
+      ?.toLowerCase()
+      .split(/[\s();]+/)
+      .some((product) => trainingAgents.has(product.split("/", 1)[0] ?? ""))
+  ) {
+    return new Response(null, {
+      status: 403,
+      headers: { "Cache-Control": "no-store" },
+    });
   }
   const wantsAsset = DELIVERY_PREFIXES.some((prefix) =>
     url.pathname.startsWith(prefix)

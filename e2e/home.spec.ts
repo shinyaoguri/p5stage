@@ -9,7 +9,7 @@
  *    本体のオリジンでは実行しない
  * 3. 見本が迷惑にならないこと — 画面の外では止まり、動きを減らす設定では
  *    最初の 1 枚で止まる
- * 4. **誰に対しても同じページ**を共有キャッシュから配ること (#204 の決定 2)
+ * 4. 公開データだけを共有し、HTML の再利用には再検証を求めること
  *
  * 作品のフィードは `/explore` へ移った。そちらは `explore.spec.ts` と
  * `paging.spec.ts` が見る。
@@ -256,11 +256,11 @@ test.describe("ヒーローの見本スケッチ", () => {
 });
 
 test.describe("トップページの配り方", () => {
-  test("共有キャッシュに載せ、正規 URL を申告する", async ({ page }) => {
+  test("HTML は再検証し、正規 URL を申告する", async ({ page }) => {
     const response = await page.goto("/");
 
     expect(response?.headers()["cache-control"]).toBe(
-      "public, max-age=0, s-maxage=60"
+      "public, max-age=0, must-revalidate"
     );
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       "href",

@@ -26,6 +26,7 @@
  */
 
 import { parseMotionRef } from "@p5stage/shared";
+import { invalidateFiles } from "../http/read-cache";
 import { env } from "cloudflare:workers";
 
 import { orphanCutoff } from "../assets/gc-plan";
@@ -217,6 +218,7 @@ export async function runThumbnailGc(now: number): Promise<ThumbnailGcReport> {
     }
   }
 
+  if (deleted > 0) await invalidateFiles();
   // 上限まで引けたなら続きがある。引けなかったなら最後まで見たので、先頭へ戻す。
   const last = candidates[candidates.length - 1];
   const next =

@@ -62,7 +62,8 @@ export const GET: APIRoute = async ({ params, request }) => {
     revision,
     undefined,
     // 台帳に無い (N より古い) 版は作者の Gist から取る (#701 / ADR 0109 決定 3)。
-    historySubject(sketch)
+    historySubject(sketch),
+    sketch
   );
   // Gist から取る版が今は取れない。404 ではなく 503 で返し、閲覧側が「今は開けない」と
   // 言えるようにする。最新の中身を代わりに返さない (ADR 0016)。
