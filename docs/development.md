@@ -172,6 +172,13 @@ npx playwright install chromium
 研究用の統計の受け口 (`apps/stats`) も 8794 で立て、作品ページが送る本文を本物の受け口に受けさせる
 (`e2e/research-stats.spec.ts`。受け口の `STATS_ACCEPTING` は E2E だけ `"true"`)。
 
+E2E のブラウザは**外部の名前をどれも引けない** (#787。`localhost`・`*.localhost`・`127.0.0.1` だけに届く)。
+CDN に届かない環境でも同じ結果になるよう、既定のスケッチが読む p5.js の CDN (`cdn.jsdelivr.net`) の名前だけを
+偽 CDN (`e2e/fake-cdn/server.ts`。8795 の HTTPS) へ振り向け、npm の p5 (shared の `devDependencies.p5`) で答える。
+証明書は起動のたびに `openssl` で作る自己署名で、ブラウザに受け入れさせる。CDN の URL と配信そのものは
+project `p5-cdn` の `e2e/p5-cdn.spec.ts` だけが外へ出て確かめるので、CDN が壊れたときや手元がオフラインのときに
+落ちるのはこの 2 件だけになる。
+
 E2E のポートは全 worktree で共通なので、**同時に回せるのは 1 つの worktree だけ** (#278)。
 回している間は git の共通ディレクトリに `p5stage-e2e.lock` を持ち、別の worktree が
 始めると終わるまで待つ (最長 30 分)。落ちた実行が残したロックは、持ち主のプロセスが

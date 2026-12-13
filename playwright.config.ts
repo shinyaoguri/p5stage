@@ -7,6 +7,7 @@ import {
   ASSETS_ORIGIN,
   CAST_ORIGIN,
   CAST_RUN_ORIGIN_TEMPLATE,
+  FAKE_CDN_PORT,
   FAKE_GITHUB_ORIGIN,
   FAKE_GITHUB_PORT,
   PREVIEW_INSPECTOR_PORT,
@@ -26,10 +27,8 @@ import {
 } from "./e2e/fake-cloudflare/analytics";
 import { FAKE_VIEWER } from "./e2e/fake-github/viewer";
 import { E2E_PRIVACY_VERSION, E2E_TERMS_VERSION } from "./e2e/legal";
-import {
-  E2E_WEB_ANALYTICS_TOKEN,
-  WEB_ANALYTICS_HOSTS,
-} from "./e2e/web-analytics";
+import { P5_CDN_URL } from "./e2e/p5";
+import { E2E_WEB_ANALYTICS_TOKEN } from "./e2e/web-analytics";
 import { assertE2ePortsAvailable } from "./e2e/port-occupancy";
 import { acquireE2eLock, shouldGuardE2eRun } from "./e2e/run-lock";
 
@@ -294,6 +293,9 @@ function excludedTags(): RegExp | undefined {
  */
 const E2E_RESULTS_JSON = "e2e-results/results.json";
 
+/** p5.js の CDN を振り向けずに確かめる spec (#787)。専用の project `p5-cdn` だけが回す。 */
+const P5_CDN_SPEC = "**/p5-cdn.spec.ts";
+
 export default defineConfig({
   testDir: "./e2e",
   // ブラウザを立てるのは `*.spec.ts` だけ。既定の testMatch は `*.test.ts` も拾うので、
@@ -343,18 +345,39 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testIgnore: P5_CDN_SPEC,
       use: {
         ...devices["Desktop Chrome"],
-        // 運営用の Web Analytics (#828) は E2E でもトークンを入れて `/` と `/explore` に載るので、
-        // ビーコンの配信元と送信先の名前を引けなくして、**どのテストからも Cloudflare へ
-        // 出さない**。中身を確かめる `web-analytics.spec.ts` は、`page.route` でテストの中で
-        // 差し替える (名前を引く前に答えるので、こちらの規則に関わらず届く)。
+        // **外部の名前はどれも引けなくする** (#787)。E2E のオリジンは `localhost`・`*.localhost`・
+        // `127.0.0.1` だけで、外へ出る理由が無い。CDN に届かない環境と同じ条件を CI でも常に作り、
+        // 外部に頼るテストが入ればどこでも同じように落ちるようにする。
+        //
+        // - 既定のスケッチが読む p5.js の CDN だけは、名前を偽 CDN (`e2e/fake-cdn/server.ts`) へ
+        //   振り向け、npm の p5 で答える。偽 CDN の自己署名の証明書を受け入れさせる
+        // - 運営用の Web Analytics (#828) は E2E でもトークンを入れて `/` と `/explore` に載るが、
+        //   これでビーコンの配信元と送信先にも届かず、どのテストからも Cloudflare へ出ない。中身を
+        //   確かめる `web-analytics.spec.ts` は `page.route` でテストの中で差し替える (route は
+        //   名前を引く前に答えるので、この規則に関わらず届く)
         launchOptions: {
           args: [
-            `--host-resolver-rules=${WEB_ANALYTICS_HOSTS.map((host) => `MAP ${host} ~NOTFOUND`).join(", ")}`,
+            `--host-resolver-rules=${[
+              `MAP ${new URL(P5_CDN_URL).hostname} 127.0.0.1:${FAKE_CDN_PORT}`,
+              "MAP * ~NOTFOUND",
+              "EXCLUDE localhost",
+              "EXCLUDE *.localhost",
+              "EXCLUDE 127.0.0.1",
+            ].join(", ")}`,
+            "--ignore-certificate-errors",
           ],
         },
       },
+    },
+    {
+      // p5.js の CDN の URL と配信が生きているか (#787)。上の project とは逆に、偽 CDN への
+      // 振り向けも名前解決の遮断もしない。CDN に届かないときに落ちるのはこの spec だけになる。
+      name: "p5-cdn",
+      testMatch: P5_CDN_SPEC,
+      use: { ...devices["Desktop Chrome"] },
     },
   ],
   webServer: [
@@ -413,6 +436,17 @@ export default defineConfig({
       reuseExistingServer: !isCI && !classroom,
       timeout: SERVER_TIMEOUT_MS,
       env: { WRANGLER_SEND_METRICS: "false" },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+    {
+      // 既定のスケッチが読む p5.js の CDN の代わりに答えるサーバ (#787)。素の node で立てる。
+      // 起動の確認は TCP で足りる (HTTPS で、知らないパスには 404 を返す)。
+      command: `node e2e/fake-cdn/server.ts ${FAKE_CDN_PORT}`,
+      port: FAKE_CDN_PORT,
+      reuseExistingServer: !isCI && !classroom,
+      timeout: SERVER_TIMEOUT_MS,
+      // 知らないパスを叩かれたことに気付けるよう、出力を捨てない。
       stdout: "pipe",
       stderr: "pipe",
     },

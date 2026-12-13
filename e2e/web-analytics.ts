@@ -15,9 +15,3 @@ export const WEB_ANALYTICS_SCRIPT_URL =
 
 /** ビーコンの送信先 (`WEB_ANALYTICS_SEND_ORIGIN` と組)。 */
 export const WEB_ANALYTICS_SEND_ORIGIN = "https://cloudflareinsights.com";
-
-/** E2E のブラウザでは名前を引けなくするホスト (どのテストからも外へ出さない)。 */
-export const WEB_ANALYTICS_HOSTS = [
-  new URL(WEB_ANALYTICS_SCRIPT_URL).hostname,
-  new URL(WEB_ANALYTICS_SEND_ORIGIN).hostname,
-];
