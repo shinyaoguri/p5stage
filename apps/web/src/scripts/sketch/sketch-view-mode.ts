@@ -13,6 +13,9 @@
  * - 並べ方は出し入れと別に覚える。コードを隠して出し直すと前の並べ方に戻る
  * - 切り替えたら覚える。URL に `?view=` があるときだけ、その値も書き換える (再読み込みで
  *   見ている形が保たれ、そのまま共有できる)。無いときは足さない — 正規 URL を汚さない
+ * - 研究用の統計 (#826) へは、切り替えを組み立てたこと (コードを開ける表示) と、閲覧者が
+ *   ボタン・メニュー・キーでコードを隠した状態から出したことだけを知らせる。保存値や `?view=`
+ *   の当て直し (表示設定の復元) は操作ではないので知らせない
  */
 
 import { shortcutAction } from "@p5stage/shared";
@@ -55,11 +58,22 @@ function syncUrl(mode: SketchViewMode): void {
   window.history.replaceState(window.history.state, "", url);
 }
 
+/** 研究用の統計 (#826) への知らせ。 */
+export interface SketchViewModeHooks {
+  /** 切り替えを組み立てた (コードを開ける表示になった)。 */
+  onCodeAvailable?(): void;
+  /** 閲覧者が明示的に、隠していたコードを出した。 */
+  onCodeOpened?(): void;
+}
+
 /**
  * 表示モードを当て、切り替えを組み立てる。置き場 (`#sketch-view-mode`) が無い
  * ページ (実行領域を出せない作品) では何もしない。
  */
-export function mountSketchViewMode(root: HTMLElement): void {
+export function mountSketchViewMode(
+  root: HTMLElement,
+  hooks: SketchViewModeHooks = {}
+): void {
   const host = root.querySelector<HTMLElement>("#sketch-view-mode");
   if (host === null) return;
 
@@ -70,7 +84,9 @@ export function mountSketchViewMode(root: HTMLElement): void {
   );
   root.dataset.view = sketchViewModeOf(initial);
 
+  // 呼ぶのはボタン・メニュー・キーの明示操作だけ (最初の当て方はここを通らない)。
   const select = (view: CodeView) => {
+    if (view.code && !control.value.code) hooks.onCodeOpened?.();
     const mode = sketchViewModeOf(view);
     control.value = view;
     root.dataset.view = mode;
@@ -83,6 +99,7 @@ export function mountSketchViewMode(root: HTMLElement): void {
   };
 
   const control = new ViewToggle(host, { value: initial, onChange: select });
+  hooks.onCodeAvailable?.();
 
   // キーはエディタと同じ (ADR 0099 決定 4)。作品の iframe にフォーカスがある間は
   // ここへ届かない (作品ページのランナーは中継しない) — 帯のボタンで戻せる。

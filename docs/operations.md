@@ -73,7 +73,7 @@ DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。�
 - D1 は `npx wrangler d1 create p5stage-stats` で作った (2026-12-13)。ID は `wrangler.jsonc` にある
 - 連打は rate limiting binding `STATS_RATE_LIMITER` (`namespace_id` 824001、接続元ごとに 60 秒 60 回)
   で 429 にする。鍵の接続元は保存しない
-- 送る側は一般公開の作品ページだけ (#825)。本体の `PUBLIC_STATS_ORIGIN` (`apps/web/wrangler.jsonc`) が
+- 送る側は一般公開の作品ページだけ (環境計測は #825、制作過程の計測は #826)。本体の `PUBLIC_STATS_ORIGIN` (`apps/web/wrangler.jsonc`) が
   受け口のオリジンで、送り先を持つ作品ページの CSP の `connect-src` にだけ足す。端末内の停止の印
   (localStorage の `p5stage:stats-opt-out`)・Global Privacy Control / DNT・保存できない環境では送らない。
   本体の側で止めるときは `PUBLIC_STATS_ORIGIN` を空にする PR を出す (CSP からも外れる)
