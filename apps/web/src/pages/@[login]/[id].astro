@@ -730,7 +730,10 @@ const notice = (() => {
   import { SketchShare } from "../../scripts/sketch/sketch-share";
   import { SketchView } from "../../scripts/sketch/sketch-view";
   import { mountSketchViewMode } from "../../scripts/sketch/sketch-view-mode";
-  import { startStatsViewBeacon } from "../../scripts/sketch/stats-beacon";
+  import {
+    startStatsProcess,
+    startStatsViewBeacon,
+  } from "../../scripts/sketch/stats-beacon";
   import { startViewBeacon } from "../../scripts/sketch/view-beacon";
   import { mountColorSchemeSwitch } from "../../scripts/ui/color-scheme";
   import { mountFullscreenButton } from "../../scripts/ui/fullscreen-button";
@@ -743,6 +746,13 @@ const notice = (() => {
     const beacon = startViewBeacon(root.dataset.sketchId ?? "");
     // 研究用の統計の環境計測 (#825 / ADR 0126)。送らない作品・環境では null。
     const stats = startStatsViewBeacon(root);
+    // 研究用の統計の制作過程の計測 (#826)。コード・過去の版・エディタの「できた表示」と
+    // 「最初の明示操作」。知らせるのは各部品で、復元・自動更新は知らせない。
+    const process = startStatsProcess(root);
+    const viewModeHooks = {
+      onCodeAvailable: () => process?.available("code"),
+      onCodeOpened: () => process?.used("code"),
+    };
     // 表示モード。保存値・`?view=` を当てるのは実行と独立。作品の顔がまだ無いページ (#718) では、
     // 中身が届いてから当てる (届かない閲覧者に空のコード欄を出さない)。
     const awaiting = root.dataset.awaiting !== undefined;
@@ -751,9 +761,11 @@ const notice = (() => {
         beacon?.rendered();
         stats?.rendered();
       },
-      onReveal: () => mountSketchViewMode(root),
+      onReveal: () => mountSketchViewMode(root, viewModeHooks),
+      onRevisionsAvailable: () => process?.available("revision"),
+      onPastRevisionPicked: () => process?.used("revision"),
     });
-    if (!awaiting) mountSketchViewMode(root);
+    if (!awaiting) mountSketchViewMode(root, viewModeHooks);
 
     const infoPanel = root.querySelector<HTMLElement>("#sketch-info");
     const infoToggle = root.querySelector<HTMLElement>("#sketch-info-toggle");
@@ -778,7 +790,25 @@ const notice = (() => {
         .refresh()
         .then((viewer) => {
           if (!viewer.own) beacon?.allow();
+          // エディタで開けるのは作者だけ (帯の「エディタで開く」と「情報」の「編集」)。
+          if (viewer.own) process?.available("editor");
         });
+    }
+
+    // エディタを開く操作 (#826)。数えるのはリンクを押したところまでで、派生 (制作を始める)
+    // は数えない。中ボタンで別のタブに開く押し方も開く操作として数える。
+    if (process !== null) {
+      const openedEditor = (event: MouseEvent) => {
+        if (event.type === "auxclick" && event.button !== 1) return;
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        if (target.closest("#sketch-edit-link, #sketch-info-edit") === null) {
+          return;
+        }
+        process.used("editor");
+      };
+      root.addEventListener("click", openedEditor);
+      root.addEventListener("auxclick", openedEditor);
     }
 
     // エディタの「履歴」「関連作品」から別の窓で来た (`#history` / `#related`)。

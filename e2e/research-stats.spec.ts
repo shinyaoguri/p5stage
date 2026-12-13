@@ -33,8 +33,18 @@ const RENDER_WAIT_MS = 15_000;
 const QUIET_MARGIN_MS = 2_000;
 const BASE_TIMEOUT_MS = 30_000;
 
+const VIEW_BODY = '{"v":1,"m":"view"}';
+
 function isStatsRequest(request: Request): boolean {
   return request.url().startsWith(`${STATS_ORIGIN}/`);
+}
+
+/**
+ * 環境計測 (`view`) の要求か。作品ページは制作過程の計測 (#826 —
+ * `research-stats-process.spec.ts`) も同じ受け口へ送るので、本文で分ける。
+ */
+function isViewRequest(request: Request): boolean {
+  return isStatsRequest(request) && request.postData() === VIEW_BODY;
 }
 
 /** そのページが受け口へ送った要求を集め続ける。 */
@@ -70,7 +80,7 @@ test.describe("研究用の統計の環境計測", () => {
   }) => {
     test.setTimeout(BASE_TIMEOUT_MS + RENDER_WAIT_MS + DWELL_MS * 2);
     const sent = collectStats(page);
-    const first = page.waitForRequest(isStatsRequest, {
+    const first = page.waitForRequest(isViewRequest, {
       timeout: RENDER_WAIT_MS + DWELL_MS + QUIET_MARGIN_MS,
     });
 
@@ -91,7 +101,7 @@ test.describe("研究用の統計の環境計測", () => {
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(DWELL_MS - 1_000);
     expect(request.method()).toBe("POST");
     expect(request.url()).toBe(`${STATS_ORIGIN}/v1/events`);
-    expect(request.postData()).toBe('{"v":1,"m":"view"}');
+    expect(request.postData()).toBe(VIEW_BODY);
     const headers = await request.allHeaders();
     expect(headers["content-type"]).toMatch(/^text\/plain/);
     expect(headers["origin"]).toBe(WEB_ORIGIN);
@@ -102,7 +112,7 @@ test.describe("研究用の統計の環境計測", () => {
 
     // 表示につき 1 回。動き続けていても送り直さない。
     await page.waitForTimeout(DWELL_MS + QUIET_MARGIN_MS);
-    expect(sent).toHaveLength(1);
+    expect(sent.filter(isViewRequest)).toHaveLength(1);
   });
 
   test("作品ページ以外の CSP には受け口を足さない", async ({ page }) => {

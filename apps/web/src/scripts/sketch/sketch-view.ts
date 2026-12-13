@@ -166,6 +166,13 @@ export interface SketchViewOptions {
    * (届くまでは既定の「作品」のまま、空のコード欄を重ねも並べもしない)。
    */
   onReveal?(): void;
+  /** 版のシークバーを立てた (過去の版を選べる表示になった — 研究用の統計 #826)。 */
+  onRevisionsAvailable?(): void;
+  /**
+   * 閲覧者が明示的に過去の版を選んだ (つまみ・履歴の一覧)。最新へ戻す操作・「戻る」・
+   * 作者の保存への追従では呼ばない。
+   */
+  onPastRevisionPicked?(): void;
 }
 
 export class SketchView {
@@ -495,7 +502,13 @@ export class SketchView {
         this.#timeline = [...extended];
         this.#syncChrome();
       },
+      onPick: (revision) => {
+        if (revision !== this.#scrubber?.head) {
+          this.#options.onPastRevisionPicked?.();
+        }
+      },
     });
+    this.#options.onRevisionsAvailable?.();
 
     // 履歴のドロワー (#712)。押したらその場で差し替え、印を追従させる。
     const list = this.#root.querySelector<HTMLElement>(".sketch-history-list");

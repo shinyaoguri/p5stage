@@ -1,5 +1,5 @@
 /**
- * 研究用の統計の環境計測 (#825 / ADR 0126 決定 5)。作品ページだけが使う。
+ * 研究用の統計の環境計測 (#825) と制作過程の計測 (#826) (ADR 0126 決定 5)。作品ページだけが使う。
  *
  * 「作品が前面で連続 5 秒動いた表示につき 1 回」、受け口 (`apps/stats`) へ `{ v, m: "view" }`
  * だけを送る。識別子・URL・作品の ID・時刻は送らない。国・地方・OS・端末は受け口が要求から
@@ -17,11 +17,24 @@
  * 何も変わらず、送り直さない。
  *
  * いつ送るかの見張りは閲覧数と同じ `ViewDwell` (前面で連続してその長さ動いたら 1 回)。
+ *
+ * 制作過程の計測 (`startStatsProcess`) は、コードを開く・過去の版を選ぶ・エディタを開くの
+ * それぞれで「その操作ができた表示」と「その表示での最初の明示操作」を 1 回ずつ送る。何を
+ * いつ送るかは `ProcessStatsLedger` が決め、ここは送ってよいかの確かめ (上と同じ) と送信を持つ。
+ * どれが明示操作かは知らせる側 (表示モード・シークバー・エディタへのリンク) が決める。
  */
 
-import { STATS_SPEC_VERSION, statsEventBody } from "@p5stage/shared";
+import {
+  STATS_SPEC_VERSION,
+  statsEventBody,
+  type StatsEvent,
+} from "@p5stage/shared";
 
 import { ViewDwell } from "../../lib/sketches/views";
+import {
+  ProcessStatsLedger,
+  type ProcessMetric,
+} from "../../lib/stats/process";
 import {
   STATS_VIEW_DWELL_MS,
   foregroundOf,
@@ -43,11 +56,11 @@ function allowedNow(): boolean {
   });
 }
 
-function send(endpoint: string): void {
+function send(endpoint: string, event: StatsEvent): void {
   try {
     void fetch(endpoint, {
       method: "POST",
-      body: statsEventBody({ v: STATS_SPEC_VERSION, m: "view" }),
+      body: statsEventBody(event),
       keepalive: true,
       mode: "no-cors",
       credentials: "omit",
@@ -57,6 +70,16 @@ function send(endpoint: string): void {
   } catch {
     // 送れないだけ。閲覧は何も変わらない。
   }
+}
+
+/**
+ * 送る直前の確かめ。見張りの間に変わりうるもの (別のタブで停止した・作者が限定公開にした・
+ * 前面でなくなった) を見直す。
+ */
+function sendableNow(root: HTMLElement): boolean {
+  if (root.dataset.visibility !== "public") return false;
+  if (foregroundOf(document.visibilityState) !== true) return false;
+  return allowedNow();
 }
 
 /**
@@ -78,12 +101,8 @@ export function startStatsViewBeacon(root: HTMLElement): ViewDwell | null {
       return () => window.clearTimeout(timer);
     },
     send: () => {
-      // 見張りの間に変わりうるものは、送る直前に確かめ直す (別のタブで停止した・
-      // 作者が限定公開にした・前面でなくなった)。
-      if (root.dataset.visibility !== "public") return;
-      if (foregroundOf(document.visibilityState) !== true) return;
-      if (!allowedNow()) return;
-      send(endpoint);
+      if (!sendableNow(root)) return;
+      send(endpoint, { v: STATS_SPEC_VERSION, m: "view" });
     },
   });
   // 作者かどうかでは分けない (表示の回数を数える)。数えてよい相手かの判定は上で済んでいる。
@@ -95,4 +114,39 @@ export function startStatsViewBeacon(root: HTMLElement): ViewDwell | null {
     dwell.setVisible(state === true);
   });
   return dwell;
+}
+
+/** 制作過程の計測を知らせる口。知らせるのは明示操作だけ (復元・自動更新は知らせない)。 */
+export interface StatsProcess {
+  /** その操作ができるようになった。 */
+  available(metric: ProcessMetric): void;
+  /** その操作を明示的に行った。 */
+  used(metric: ProcessMetric): void;
+}
+
+/**
+ * 制作過程の計測を始める (#826)。送らない作品・環境なら `null` (誰も何も知らせなくてよい)。
+ */
+export function startStatsProcess(root: HTMLElement): StatsProcess | null {
+  const endpoint = root.dataset.statsEndpoint;
+  if (!endpoint) return null;
+  const foreground = foregroundOf(document.visibilityState);
+  if (foreground === null) return null;
+  if (!allowedNow()) return null;
+
+  const ledger = new ProcessStatsLedger(foreground);
+  const flush = (events: readonly StatsEvent[]): void => {
+    if (events.length === 0 || !sendableNow(root)) return;
+    for (const event of events) send(endpoint, event);
+  };
+  document.addEventListener("visibilitychange", () => {
+    // 分からなくなったら前面ではないものとして扱う (送らない)。
+    flush(
+      ledger.setForeground(foregroundOf(document.visibilityState) === true)
+    );
+  });
+  return {
+    available: (metric) => flush(ledger.available(metric)),
+    used: (metric) => flush(ledger.used(metric)),
+  };
 }

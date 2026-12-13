@@ -82,6 +82,11 @@ export interface RevisionScrubberOptions {
   readonly moreOlder?: boolean;
   /** 左へ伸ばした (並びが変わった)。履歴の一覧などを合わせる。 */
   onExtend?(timeline: readonly ScrubEntry[]): void;
+  /**
+   * 閲覧者が版を選んだ (つまみを動かした・履歴の一覧から選んだ — 研究用の統計 #826)。
+   * 「戻る」「進む」と作者の保存への追従は選んだことにしない。
+   */
+  onPick?(revision: string): void;
 }
 
 /** 閲覧者のタイムゾーン (ブラウザの設定) で時刻を描く (#230 と同じ書式)。 */
@@ -206,10 +211,17 @@ export class RevisionScrubber {
   /** その版へ動かす (履歴の一覧から選んだ — #712)。並んでいなければ最新へ。 */
   goTo(revision: string): void {
     this.#setIndex(this.#indexOf(revision));
+    this.#picked();
     this.#refused = false;
     this.#maybeLoadOlder();
     this.#updateCaption();
     this.#commit(true);
+  }
+
+  /** 閲覧者がつまみの位置の版を選んだ。 */
+  #picked(): void {
+    const revision = this.#current();
+    if (revision !== null) this.#options.onPick?.(revision);
   }
 
   #indexOf(revision: string): number {
@@ -336,6 +348,7 @@ export class RevisionScrubber {
   /** つまみが動いている。吹き出しはすぐ、中身は止まってから。 */
   #onInput(): void {
     this.#describe();
+    this.#picked();
     this.#refused = false;
     this.#maybeLoadOlder();
     this.#updateCaption();
@@ -352,6 +365,7 @@ export class RevisionScrubber {
 
   /** 離した (キーボードなら 1 段動かした)。待たずに実行まで済ませる。 */
   #onChange(): void {
+    this.#picked();
     this.#clearTimers();
     this.#refused = false;
     this.#maybeLoadOlder();
