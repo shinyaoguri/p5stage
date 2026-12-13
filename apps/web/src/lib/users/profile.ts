@@ -85,8 +85,14 @@ export async function listTopTagsByOwner(
  *
  * 「保存」は `gist_revisions` の行、つまり **p5stage が版のコピーを持った時刻**
  * (ADR 0016)。台帳は作品ごとに最新 N 版と止めた版だけを持つ (ADR 0109 — #700) ので、
- * 最初の保存は作品を作った時刻 (`sketches.created_at`) と台帳の最古の早い方で見る
- * (古い版を片付けた作品を「新作」に数え直さない)。作品から版へは `sketches.gist_id` を経由する。`savedAt` は範囲内の保存だけを返す
+ *
+ * - 最初の保存は作品を作った時刻 (`sketches.created_at`) と保存の最古の早い方で見る
+ *   (古い版を片付けた作品を「新作」に数え直さない)
+ * - 片付けた版の月は印 (`gist_save_months` — #748) にその月の最後の保存として残る。台帳の
+ *   行と印の行をどちらも「保存」として読むので、古い版を片付けた作品も手を入れた月が欠けない
+ *   (`activity.ts` は 1 か月に 1 回までしか数えないので、印が月の 1 行でも足りる)
+ *
+ * 作品から版へは `sketches.gist_id` を経由する。`savedAt` は範囲内の保存だけを返す
  * (東京の暦への換算は SQL に書かず、`activity.ts` の 1 か所に置く)。
  */
 export async function listTimelineSketchesByOwner(
@@ -104,7 +110,10 @@ export async function listTimelineSketchesByOwner(
               ) AS saved_in_range
          FROM sketches s
          JOIN users u ON u.id = s.owner_id
-         JOIN gist_revisions r ON r.gist_id = s.gist_id
+         JOIN (SELECT gist_id, created_at FROM gist_revisions
+               UNION ALL
+               SELECT gist_id, last_saved_at FROM gist_save_months) r
+           ON r.gist_id = s.gist_id
         WHERE s.owner_id = ?2 AND ${LISTED_SKETCH}
         GROUP BY s.id
        HAVING MAX(r.created_at) >= ?1

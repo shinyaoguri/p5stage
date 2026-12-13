@@ -25,6 +25,13 @@ import {
 } from "../src/lib/sketches/revision-retention";
 import { revisionKey } from "../src/lib/sketches/revision-store";
 import { REVISION_RETENTION } from "../src/lib/sketches/revision-view";
+import {
+  buildActivityTimeline,
+  timelineStartDate,
+  tokyoDate,
+  tokyoDayStartMs,
+} from "../src/lib/users/activity";
+import { listTimelineSketchesByOwner } from "../src/lib/users/profile";
 
 vi.mock("cloudflare:workers", () => ({ env: {} }));
 
@@ -368,5 +375,120 @@ describe("順序と上限", () => {
     await run();
     expect(queries).toBeLessThanOrEqual(3 + 2 * SKETCH_LIMIT);
     expect(r2.deletes).toBe(SKETCH_LIMIT);
+  });
+});
+
+/**
+ * 片付けた版の月をプロフィールの年表に残す (#748)。
+ *
+ * 年表の「手を入れた月」は版の保存時刻から作る。片付けで台帳の行が消えても、その版を
+ * 保存した月は「作品 × 月」の印 (`gist_save_months`) に写って残る。
+ */
+describe("片付けた版の月を年表に残す (#748)", () => {
+  /** 東京の暦日の時刻 (UTC のミリ秒)。 */
+  const tokyo = (iso: string) => Date.parse(`${iso}+09:00`);
+  /** 年表の「今日」。NOW (2027-01-15) と同じ日。 */
+  const TODAY = tokyoDate(NOW);
+
+  function setSavedAt(gist: string, n: number, at: number): void {
+    sqlite
+      .prepare(
+        "UPDATE gist_revisions SET created_at = ? WHERE gist_id = ? AND revision = ?"
+      )
+      .run(at, gist, rev(n));
+  }
+
+  function marks(gist: string): { month: string; at: number }[] {
+    return sqlite
+      .prepare(
+        "SELECT month, last_saved_at FROM gist_save_months WHERE gist_id = ? ORDER BY month"
+      )
+      .all(gist)
+      .map((row) => ({
+        month: String(row.month),
+        at: Number(row.last_saved_at),
+      }));
+  }
+
+  beforeEach(() => {
+    sqlite
+      .prepare(
+        "INSERT INTO users (id, login, avatar_url, created_at, updated_at) VALUES (?, 'author', NULL, 0, 0)"
+      )
+      .run(OWNER);
+  });
+
+  it("100 版を超えて古い版が片付いた作品でも、その版を保存した月は手を入れた月に残る", async () => {
+    addSketch({ id: "A", gist: "g-a", count: REVISION_RETENTION + 2 });
+    setSavedAt("g-a", 0, tokyo("2026-11-10T12:00:00"));
+    setSavedAt("g-a", 1, tokyo("2026-12-05T12:00:00"));
+
+    await run();
+    expect(revisions("g-a")).not.toContain(rev(1));
+
+    const entries = await listTimelineSketchesByOwner(
+      db,
+      OWNER,
+      tokyoDayStartMs(timelineStartDate(TODAY))
+    );
+    const timeline = buildActivityTimeline(entries, TODAY);
+    const revisedIn = (key: string) =>
+      timeline.months.find(
+        (month) =>
+          `${month.year}-${String(month.month).padStart(2, "0")}` === key
+      )?.revisedCount;
+    expect(revisedIn("2026-11")).toBe(1);
+    expect(revisedIn("2026-12")).toBe(1);
+    expect(revisedIn("2027-01")).toBe(1);
+  });
+
+  it("N 版ちょうどなら片付けないので、印も書かない", async () => {
+    addSketch({ id: "A", gist: "g-a", count: REVISION_RETENTION });
+    await run();
+    expect(marks("g-a")).toEqual([]);
+  });
+
+  it("月は東京の暦で切る (UTC 15:00 の前と後は別の月)", async () => {
+    addSketch({ id: "A", gist: "g-a", count: REVISION_RETENTION + 2 });
+    const lastOfNovember = Date.parse("2026-11-30T14:59:59.999Z");
+    const firstOfDecember = Date.parse("2026-11-30T15:00:00.000Z");
+    setSavedAt("g-a", 0, lastOfNovember);
+    setSavedAt("g-a", 1, firstOfDecember);
+
+    await run();
+    expect(marks("g-a")).toEqual([
+      { month: "2026-11", at: lastOfNovember },
+      { month: "2026-12", at: firstOfDecember },
+    ]);
+  });
+
+  it("同じ月の版を別の起動で片付けても、印はその月の最後の保存を持つ", async () => {
+    addSketch({ id: "A", gist: "g-a", count: REVISION_RETENTION + 1 });
+    setSavedAt("g-a", 0, tokyo("2026-11-03T12:00:00"));
+    setSavedAt("g-a", 1, tokyo("2026-11-20T12:00:00"));
+    await run();
+    expect(marks("g-a")).toEqual([
+      { month: "2026-11", at: tokyo("2026-11-03T12:00:00") },
+    ]);
+
+    // 版が 1 つ増えて、rev1 も N の外へ出る。
+    sqlite
+      .prepare(
+        "INSERT INTO gist_revisions (gist_id, revision, created_at) VALUES ('g-a', 'rev9999', ?)"
+      )
+      .run(NOW + 10_000);
+    await run();
+    expect(revisions("g-a")).not.toContain(rev(1));
+    expect(marks("g-a")).toEqual([
+      { month: "2026-11", at: tokyo("2026-11-20T12:00:00") },
+    ]);
+  });
+
+  it("凍結した作品の片付けた版も月を写す", async () => {
+    addSketch({ id: "A", gist: "g-a", count: 3, frozen: true });
+    setSavedAt("g-a", 0, tokyo("2026-10-01T12:00:00"));
+    await run();
+    expect(revisions("g-a")).toEqual([rev(2)]);
+    expect(marks("g-a").map((mark) => mark.month)).toContain("2026-10");
   });
 });
