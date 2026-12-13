@@ -5,5 +5,7 @@
   },
   // バインディングと変数の型 (グローバルの `Env`) と Workers ランタイム型は
   // wrangler.jsonc から `wrangler types` が生成する。
-  "include": ["src", "test", "worker-configuration.d.ts"]
+  "include": ["src", "test", "worker-configuration.d.ts"],
+  // ランナー (ブラウザ) の型で見るテストは tsconfig.client.json が受け持つ。
+  "exclude": ["test/client"]
 }
