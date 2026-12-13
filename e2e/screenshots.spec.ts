@@ -185,6 +185,15 @@ const SHOTS = [
   },
   { file: "design-light.png", caption: "見本帳 /design (明)" },
   {
+    file: "design-update-notice-dark.png",
+    caption:
+      "見本帳の試行 #834 — 更新の知らせ方 3 案 (エディタ・作品ページ・全画面の鑑賞中。暗)",
+  },
+  {
+    file: "design-update-notice-light.png",
+    caption: "見本帳の試行 #834 — 更新の知らせ方 3 案 (明)",
+  },
+  {
     file: "hover-motion.webp",
     caption:
       "共通のホバー #795 — 主ボタン、通常ボタン、タグ、作品の札の反転と四隅の標線",
@@ -1220,6 +1229,22 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/design-light.png`,
       fullPage: true,
     });
+
+    // 更新の知らせ方の試行 (#834)。案ごとに 3 つの場面を並べた節だけを切り出す。
+    const notice = page.locator("#trial-update-notice");
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await settle(page);
+      // 要素ごとに撮ると、上に貼り付いたヘッダーが節の頭に重なる。ページ全体から切り出す。
+      const box = await notice.boundingBox();
+      if (!box) throw new Error("更新の知らせ方の試行が見つかりません");
+      const scrollY = await page.evaluate(() => window.scrollY);
+      await page.screenshot({
+        path: `${OUT}/design-update-notice-${colorScheme}.png`,
+        fullPage: true,
+        clip: { ...box, y: box.y + scrollY },
+      });
+    }
   });
 
   test("共通のホバー (動き) @shots", async ({ browser }, testInfo) => {
