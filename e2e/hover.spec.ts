@@ -1,0 +1,116 @@
+import { expect, test, type Locator } from "@playwright/test";
+import { openAccountMenu, openEditor } from "./helpers";
+
+function marks(target: Locator) {
+  return target.evaluate((e) => {
+    const style = getComputedStyle(e, "::before");
+    return {
+      lines: style.backgroundImage.match(/linear-gradient/g)?.length ?? 0,
+      duration: style.animationDuration,
+    };
+  });
+}
+
+for (const colorScheme of ["dark", "light"] as const) {
+  test(`ホバーで反転し、離れると戻る。フォーカスと無効を保つ (${colorScheme})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "no-preference" });
+    await page.goto("/");
+    const primary = page.locator(".actions .button-primary");
+    const normal = page.locator(".actions .button:not(.button-primary)");
+    const accent = await primary.evaluate(
+      (e) => getComputedStyle(e).backgroundColor
+    );
+    const ink = await normal.evaluate((e) => getComputedStyle(e).color);
+    expect(accent).not.toBe(ink);
+    const paper = await primary.evaluate(
+      (e) => getComputedStyle(e.ownerDocument.body).backgroundColor
+    );
+    await primary.hover();
+    await expect(primary).toHaveCSS("background-color", ink, { timeout: 3000 });
+    await expect(primary).toHaveCSS("border-color", accent);
+    await expect(primary).toHaveCSS("color", paper);
+    expect(await marks(primary)).toEqual({ lines: 8, duration: "0.12s" });
+    await normal.hover();
+    await expect(normal).toHaveCSS("background-color", ink);
+    expect((await marks(normal)).lines).toBe(8);
+    await expect(primary).toHaveCSS("background-color", accent);
+    expect((await marks(primary)).lines).toBe(0);
+    await primary.focus();
+    await page.keyboard.press("Tab");
+    await expect(normal).toBeFocused();
+    await expect(normal).toHaveCSS("outline-style", "solid");
+    expect((await marks(normal)).lines).toBe(0);
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await primary.hover();
+    expect(await marks(primary)).toEqual({ lines: 8, duration: "0s" });
+
+    await page.goto("/design");
+    const disabled = page.locator("#components .button:disabled");
+    await disabled.hover();
+    expect((await marks(disabled)).lines).toBe(0);
+    const label = page.locator("#components span.chip");
+    await label.hover();
+    expect((await marks(label)).lines).toBe(0);
+  });
+}
+
+test("狭い一覧の選択中タグと作品に内側の標線を出し、絵を反転しない", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto("/tags/e2e-tag");
+  const chip = page.locator(".tag-chips a[aria-current]");
+  const accent = await chip.evaluate(
+    (e) => getComputedStyle(e).backgroundColor
+  );
+  await chip.hover();
+  await expect(chip).not.toHaveCSS("background-color", accent);
+  await expect(chip).toHaveCSS("border-color", accent);
+  expect((await marks(chip)).lines).toBe(8);
+  const card = page.locator(".grid-dense a.card").first();
+  const caption = card.locator(".card-caption");
+  const ink = await caption.evaluate((e) => getComputedStyle(e).color);
+  await card.hover();
+  await expect(caption).toHaveCSS("background-color", ink);
+  await expect(card).toHaveCSS("filter", "none");
+  expect((await marks(card)).lines).toBe(8);
+  expect(
+    await card.evaluate((e) => parseFloat(getComputedStyle(e, "::before").left))
+  ).toBeGreaterThan(0);
+});
+
+test("エディタのファイル・操作列・メニューで標線を切り替える", async ({
+  page,
+}) => {
+  await openEditor(page);
+  const tab = page.locator(".file-tab.is-active");
+  const ink = await tab.evaluate((e) => getComputedStyle(e).color);
+  await tab.hover();
+  await expect(tab).toHaveCSS("background-color", ink);
+  await expect(tab.locator(".file-tab-name")).toHaveCSS(
+    "text-decoration-line",
+    "underline"
+  );
+  expect((await marks(tab)).lines).toBe(8);
+  const paper = await tab.evaluate((e) => getComputedStyle(e).color);
+  expect(paper).not.toBe(ink);
+  for (const selector of ["#run", "#save", "#fullscreen"]) {
+    const tool = page.locator(selector);
+    await tool.hover();
+    await expect(tool).toHaveCSS("background-color", ink);
+    await expect(tool).toHaveCSS("color", paper);
+    expect((await marks(tool)).lines).toBe(8);
+  }
+  expect((await marks(tab)).lines).toBe(0);
+  await openAccountMenu(page);
+  const item = page
+    .locator(
+      '#account-menu .menu-item:visible:not(:disabled,[aria-disabled="true"])'
+    )
+    .first();
+  await item.hover();
+  await expect(item).toHaveCSS("background-color", ink);
+  expect((await marks(item)).lines).toBe(8);
+});

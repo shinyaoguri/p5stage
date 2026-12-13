@@ -35,11 +35,6 @@
   cursor: pointer;
 }
 
-.button:hover {
-  background: var(--fg);
-  color: var(--bg);
-}
-
 .button:focus-visible {
   outline: var(--focus-width) solid var(--accent);
   outline-offset: var(--focus-offset);
@@ -51,12 +46,6 @@
   cursor: default;
 }
 
-.button:disabled:hover,
-.button[aria-disabled="true"]:hover {
-  background: transparent;
-  color: var(--fg);
-}
-
 /* `display` を指定した時点で、ブラウザ既定の `[hidden] { display: none }` に勝って
    しまう。出し入れを `hidden` で行うボタンが出たままにならないよう打ち消す。 */
 .button[hidden] {
@@ -65,18 +54,6 @@
 
 .button-primary {
   border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.button-primary:hover {
-  border-color: color-mix(in srgb, var(--accent) 85%, var(--fg));
-  background: color-mix(in srgb, var(--accent) 85%, var(--fg));
-  color: var(--on-accent);
-}
-
-.button-primary:disabled:hover,
-.button-primary[aria-disabled="true"]:hover {
   background: var(--accent);
   color: var(--on-accent);
 }

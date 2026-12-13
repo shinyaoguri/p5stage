@@ -185,9 +185,9 @@ const SHOTS = [
   },
   { file: "design-light.png", caption: "見本帳 /design (明)" },
   {
-    file: "design-hover-motion.webp",
+    file: "hover-motion.webp",
     caption:
-      "見本帳の試行 #795 — 反転の範囲を比較。保存、タグ、表示モード、メニュー、作品の順にホバー",
+      "共通のホバー #795 — 主ボタン、通常ボタン、タグ、作品の札の反転と四隅の標線",
   },
   {
     file: "likes.png",
@@ -1207,6 +1207,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto("/design");
     await expect(page.locator("#design-frame svg.frame")).toBeAttached();
+    await page.locator("#components .button-primary").hover();
     await settle(page);
     await page.screenshot({
       path: `${OUT}/design-dark.png`,
@@ -1221,7 +1222,7 @@ test.describe("画面の証跡 @shots", () => {
     });
   });
 
-  test("見本帳のホバー (動き) @shots", async ({ browser }, testInfo) => {
+  test("共通のホバー (動き) @shots", async ({ browser }, testInfo) => {
     const context = await browser.newContext({
       baseURL: WEB_ORIGIN,
       viewport: MOTION_VIEWPORT,
@@ -1231,33 +1232,32 @@ test.describe("画面の証跡 @shots", () => {
     try {
       const page = await context.newPage();
       const start = Date.now();
-      await page.goto("/design#trial-hover");
-      const trial = page.locator("#trial-hover");
+      await page.goto("/");
       await settle(page);
-      await trial.evaluate((e) =>
-        e.scrollIntoView({ block: "center", behavior: "instant" })
-      );
-      const clip = await trial.boundingBox();
-      if (!clip) throw new Error("ホバーの試行が見つかりません");
       const from = (Date.now() - start) / 1000;
-      for (const option of await trial.locator(".design-trial-option").all()) {
-        for (const selector of [
-          ".button-primary",
-          ".chip",
-          ".toolbar-btn.is-active",
-          ".menu-item",
-          ".card",
-        ]) {
-          await option.locator(selector).first().hover();
-          await page.waitForTimeout(500);
-        }
+      for (const selector of [
+        ".actions .button-primary",
+        ".actions .button:not(.button-primary)",
+      ]) {
+        await page.locator(selector).hover();
+        await page.waitForTimeout(600);
+      }
+      await page.mouse.move(0, 0);
+      await page.goto("/tags/e2e-tag");
+      await settle(page);
+      for (const selector of [
+        ".tag-chips a[aria-current]",
+        ".grid-dense a.card",
+      ]) {
+        await page.locator(selector).first().hover();
+        await page.waitForTimeout(600);
       }
       await page.mouse.move(0, 0);
       await page.waitForTimeout(400);
       await saveMotion(page, testInfo, {
-        file: "design-hover-motion.webp",
+        file: "hover-motion.webp",
         from,
-        clip,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
       });
     } finally {
       await context.close();

@@ -27,11 +27,6 @@
   white-space: nowrap;
 }
 
-a.chip:hover,
-button.chip:hover {
-  border-color: var(--fg);
-}
-
 .chip:focus-visible {
   outline: var(--focus-width) solid var(--accent);
   outline-offset: var(--focus-offset);

@@ -71,7 +71,6 @@
 }
 
 /* 触れている行は面 (`--surface`) を敷く。 */
-.menu-item:hover,
 .menu-item:focus-visible {
   background: var(--surface);
   color: var(--fg);
@@ -109,9 +108,7 @@
 /* 押せない項目 (書き先がまだ無いものなど)。フォーカスを手放せない項目は `aria-disabled`
    で示す (通信の最中のリアクションの受け付け — reactions-toggle.ts)。 */
 .menu-item:disabled,
-.menu-item:disabled:hover,
-.menu-item[aria-disabled="true"],
-.menu-item[aria-disabled="true"]:hover {
+.menu-item[aria-disabled="true"] {
   background: none;
   color: var(--muted);
   cursor: default;

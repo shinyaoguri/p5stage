@@ -7,7 +7,7 @@
  * 移植元は canvastage の `.toolbar-btn`。平常時は**枠も背景も持たず文字色だけ**で、
  * 触れたときだけ背景が出る。ボタンは墨の帯 (ADR 0069 決定 4) の上に載るので、平常時の
  * 色は `--muted` (canvastage は作品の上に浮かせていたので `--fg` の 30% だった。墨の
- * 地では読めない)。乗せると `--fg` に起きる。
+ * 地では読めない)。ホバーの反転と標線は hover.css。
  */
 
 .toolbar-btn {
@@ -23,9 +23,6 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
 }
 
 /* `display` を指定した時点で、ブラウザ既定の `[hidden] { display: none }` に勝って
@@ -35,7 +32,6 @@
   display: none;
 }
 
-.toolbar-btn:hover,
 .toolbar-btn:focus-visible {
   background: var(--surface);
   color: var(--fg);
@@ -55,11 +51,6 @@
   opacity: 0.4;
 }
 
-.toolbar-btn:disabled:hover {
-  background: transparent;
-  color: var(--muted);
-}
-
 /* アイコンはボタンより一回り小さく。余白がクリックできる範囲になる。 */
 .toolbar-btn svg {
   width: var(--toolbar-icon-size);
@@ -77,11 +68,6 @@
 .toolbar-btn[aria-disabled="true"] {
   cursor: default;
   opacity: 0.4;
-}
-
-.toolbar-btn[aria-disabled="true"]:hover {
-  background: transparent;
-  color: var(--muted);
 }
 
 /*
