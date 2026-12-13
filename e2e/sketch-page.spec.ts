@@ -862,9 +862,13 @@ test.describe("狭い画面の帯と名札 (#670 → ADR 0110 決定 5)", () => 
   test("PC の幅では題と操作が 1 段に全部出る", async ({ page }) => {
     await openEditor(page);
     await login(page);
+    // 画面の大きさは開く前に決める (開いた後に変えると、組み直しの途中を測りうる)。
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
     await expect(page.locator("#sketch-fork-button")).toBeVisible();
-    await page.setViewportSize({ width: 1280, height: 800 });
+    // いいねは派生とは別に状態を引いてから、件数の表示をボタンに差し替える (like-button.ts)。
+    // 派生が出た時点ではまだ件数のままのことがあるので、ボタンになるまで待つ (#784)。
+    await expect(page.locator("#sketch-like-button")).toBeVisible();
     const work = await measureWork(page, [
       "sketch-like-button",
       "sketch-fork-button",
