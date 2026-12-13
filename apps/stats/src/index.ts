@@ -3,9 +3,11 @@
  *
  * 本体 (`apps/web`) と分けるのは、呼び出しのログを持たない設定と、研究用の D1 への権限を
  * この Worker にだけ与えるため。処理は src/receiver.ts、累計は src/tally.ts。
+ * Cron (wrangler.jsonc の triggers) は毎日、保持の期限を過ぎた月の行を D1 から消す (#829)。
  */
 
 import { handleStatsRequest, readAccepting } from "./receiver";
+import { purgeExpired } from "./tally-store";
 
 export { StatsTally } from "./tally";
 
@@ -26,5 +28,8 @@ export default {
       },
       request.cf ?? {}
     );
+  },
+  async scheduled(controller, env): Promise<void> {
+    await purgeExpired(env.STATS_DB, new Date(controller.scheduledTime));
   },
 } satisfies ExportedHandler<Env>;

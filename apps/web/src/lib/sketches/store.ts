@@ -30,6 +30,7 @@ import {
   OWN_UNLISTED_SKETCH,
 } from "./listed";
 import { type Page, type PageCursor, toPage } from "./page-cursor";
+import { sealAssignments } from "./seal-sql";
 import {
   isListingHold,
   type Sketch,
@@ -823,6 +824,9 @@ export async function attachGist(
  * ここで書くのは作者の最新の判定で、一覧が見る作品の顔の判定 (`published_listing_hold`) は
  * 区切りが写す (#704)。**書く版が既に顔なら、顔の判定も一緒に書く** — 閲覧時の埋め合わせは
  * 同じ版を書き直すので、区切りが空振りして顔に届かない。
+ *
+ * **進めたら true、条件 (`order` — #778) で空振りしたら false。** 空振りは、もっと新しい版が
+ * 先に配信へ載っていたということ。呼び出し側は知らせを出さない。
  */
 export async function setCurrentRevision(
   db: D1Database,
@@ -830,21 +834,30 @@ export async function setCurrentRevision(
   revision: string,
   etag: string | null,
   now: number,
-  content: ContentVerdict
-): Promise<void> {
+  content: ContentVerdict,
+  order: RevisionOrder = {}
+): Promise<boolean> {
   const verdict = `CASE
                 WHEN ?4 THEN 'template'
                 WHEN forked_from_digest = ?5 THEN 'unchanged_fork'
                 ELSE NULL
               END`;
-  await db
+  const face = order.seal
+    ? sealAssignments("?1", verdict)
+    : `published_listing_hold = CASE WHEN published_revision = ?1
+                THEN ${verdict} ELSE published_listing_hold END`;
+  const committedAt = order.committedAt ?? null;
+  const result = await db
     .prepare(
       `UPDATE sketches
           SET current_revision = ?1, revision_etag = ?2, revision_checked_at = ?3,
+              revision_committed_at = COALESCE(?7, revision_committed_at),
               listing_hold = ${verdict},
-              published_listing_hold = CASE WHEN published_revision = ?1
-                THEN ${verdict} ELSE published_listing_hold END
-        WHERE id = ?6 AND gist_deleted_at IS NULL AND deleted_at IS NULL`
+              ${face}
+        WHERE id = ?6 AND gist_deleted_at IS NULL AND deleted_at IS NULL
+          AND (?7 IS NULL OR revision_committed_at IS NULL
+               OR revision_committed_at <= ?7)
+          AND (?8 = 0 OR current_revision IS ?9)`
     )
     .bind(
       revision,
@@ -852,9 +865,41 @@ export async function setCurrentRevision(
       now,
       content.template ? 1 : 0,
       content.fingerprint,
-      id
+      id,
+      committedAt,
+      order.expected === undefined ? 0 : 1,
+      order.expected ?? null
     )
     .run();
+  return result.meta.changes > 0;
+}
+
+/**
+ * 配信の版を進める条件と、進めるときに一緒に書くもの (#778)。
+ *
+ * 配信処理は R2 へ書いてから版を進めるので、**完了順は始めた順と限らない**。古い版の処理が
+ * 後から終わっても配信の版を新→旧へ戻さないよう、どの経路も次のどちらかで守る。
+ * 「一律に最初の更新だけを採る」形にしないのは、古い処理の方が先に終わることもあるため。
+ */
+export interface RevisionOrder {
+  /**
+   * その版が Gist でできた時刻 (ミリ秒)。今の配信の版より古い世代なら進めない。
+   * 同じ時刻 (GitHub の時刻は秒まで) は進める — 万一古い方が残っても、保存は ETag を
+   * 持たないので、次の再検証が条件付きにならずに今の Gist を取り直して直す。
+   * null は分からない (比べない)。
+   */
+  readonly committedAt?: number | null;
+  /**
+   * 読み始めた時点の配信の版 (再検証・閲覧時の埋め合わせ)。今の版がこれと違えば
+   * (その間に別の処理が進めた) 進めない。`undefined` は比べない (保存)。
+   */
+  readonly expected?: string | null;
+  /**
+   * 同じ文で編集の回を区切り、進めた版を作品の顔にする (#679)。進める版の確認と顔の
+   * 書き換えを 1 文にまとめるので、間に割り込んだ別の版 (編集の回の途中の保存) を
+   * 顔にしない。
+   */
+  readonly seal?: boolean;
 }
 
 /**

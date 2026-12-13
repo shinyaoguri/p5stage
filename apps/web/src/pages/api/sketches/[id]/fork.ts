@@ -343,7 +343,8 @@ async function respond(
     // ETag はこの応答には無い形で来る。次の再検証で埋まる。
     null,
     // 派生はエディタの回の外で作る最初の版。その場で区切る (#679)。
-    true
+    true,
+    { committedAt: content.committedAt }
   );
 
   return noStore(

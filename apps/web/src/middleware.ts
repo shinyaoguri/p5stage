@@ -149,7 +149,12 @@ function isCastPagePath(pathname: string): boolean {
  * 埋め込み、本体の API を呼ぶ (#673)。設定が壊れていれば iframe も本体への接続も許さず、
  * 画面が設定エラーを知らせる。
  */
-function withRuntimeCsp(response: Response, url: URL, face: Face): Response {
+function withRuntimeCsp(
+  response: Response,
+  url: URL,
+  face: Face,
+  locals?: App.Locals
+): Response {
   if (face === "assets") return response;
   const header = response.headers.get(CSP_HEADER);
   if (header === null) return response;
@@ -160,6 +165,11 @@ function withRuntimeCsp(response: Response, url: URL, face: Face): Response {
           previewOrigin: previewOrigin(url),
           sketchOriginSource: sketchOriginSource(url),
           assetsOrigin: assetsOrigin(),
+          // 研究用の統計の受け口 (#825 / ADR 0126)。送り先を持つ作品ページだけが入れる。
+          connectSources:
+            locals?.researchStatsOrigin === undefined
+              ? []
+              : [locals.researchStatsOrigin],
           nonce: createCspNonce(),
         });
   // ページの応答のヘッダーは書き換えられない (immutable) ことがあるので、作り直す。
@@ -240,12 +250,13 @@ function withCastCors(response: Response, cast: string): Response {
 async function serveWeb(
   request: Request,
   url: URL,
-  next: MiddlewareNext
+  next: MiddlewareNext,
+  locals: App.Locals
 ): Promise<Response> {
   const cast = castCorsOrigin(request, url);
   if (cast !== null && request.method === "OPTIONS") return castPreflight(cast);
 
-  const render = async () => withRuntimeCsp(await next(), url, "web");
+  const render = async () => withRuntimeCsp(await next(), url, "web", locals);
   if (url.pathname.startsWith("/api/")) {
     const response = await render();
     return cast === null ? response : withCastCors(response, cast);
@@ -313,7 +324,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     response =
       wantsAsset || isCastPagePath(url.pathname)
         ? new Response(null, { status: 404 })
-        : await serveWeb(request, url, next);
+        : await serveWeb(request, url, next, context.locals);
   }
 
   // 応答を作った後に、誰も読まなかった本文を読み捨てる (#38)。

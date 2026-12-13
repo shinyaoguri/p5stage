@@ -2,8 +2,9 @@
  * Gist の見出し (タイトルファイル) を、D1 の今の作品名と AI の関与の申告に揃える
  * (#303 / ADR 0046 / ADR 0071)。
  *
- * - `POST` (本文なし) — `{ revision }` を返す (`revision` は書いた後の Gist の版。Gist が
- *   まだ無ければ null)
+ * - `POST` (本文なし) — `{ revision, committedAt }` を返す (`revision` は書いた後の Gist の版。
+ *   Gist がまだ無ければ null。`committedAt` はその版ができた時刻で、エディタが保存の応答と
+ *   どちらが新しい版かを比べる — #778)
  *
  * エディタは作品名を書き戻した (`PATCH /api/sketches/:id`) 後にここを呼ぶ。メタデータの
  * PATCH に混ぜないのは、こちらが **Gist に書く** エンドポイントだから (`license.ts` と
@@ -86,7 +87,7 @@ export const POST: APIRoute = async ({ request, url, params }) => {
       aiInvolvement: sketch.aiInvolvement,
     });
     return Response.json(
-      { revision: written.revision },
+      { revision: written.revision, committedAt: written.committedAt },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {

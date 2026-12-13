@@ -210,6 +210,11 @@ function main(): void {
       );
       return;
     }
+    // 準備の間に、より新しい実行か停止が届いていた (#779)。画面に出さずに捨てる。
+    if (!stage.accepts(generation)) {
+      server.release(generation);
+      return;
+    }
     // 解放するのは配り方が用意した分だけ。アセットの URL は配信先を指しているので
     // 実行の終わりに手放すものが無い。
     const rewriteUrls = buildRuntimeUrls(prepared.rewriteUrls, assets);
@@ -330,7 +335,7 @@ function main(): void {
         );
         return;
       case "stop":
-        stage.stop();
+        stage.stop(message.gen);
         return;
       case "pointer":
         pointer.move(stage.activeFrame(), message.x, message.y);
