@@ -519,15 +519,15 @@ test.describe("ライブの印 (エディタ・一覧のカード・作品ペー
       "aria-label",
       /^ライブ/
     );
-    // 並びは 左の群の保存 │ 右の群の 情報・共有 → 表示モード (#314 → ADR 0110 決定 5)。
+    // 保存の右に共有とアカウントを置く。
     // 印は「共有」の顔。
     const save = await page.locator("#save").boundingBox();
     const mark = await editorBroadcastMark(page).boundingBox();
-    const viewMode = await page.locator("#view-mode-controls").boundingBox();
-    if (save === null || mark === null || viewMode === null)
-      throw new Error("保存・ライブの印・表示モードのどれかが描かれていません");
+    const accountBox = await page.locator("#account-menu-toggle").boundingBox();
+    if (save === null || mark === null || accountBox === null)
+      throw new Error("保存・ライブの印・アカウントのどれかが描かれていません");
     expect(mark.x).toBeGreaterThan(save.x + save.width);
-    expect(viewMode.x).toBeGreaterThan(mark.x + mark.width);
+    expect(accountBox.x).toBeGreaterThan(mark.x + mark.width);
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
 
     const anonymous = await anonymousContext(browser);

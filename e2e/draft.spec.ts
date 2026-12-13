@@ -89,7 +89,7 @@ test.describe("下書き", () => {
 
     const id = await saveNewSketch(page, "E2E 作品ページへ", "unlisted");
     await expect(exit).toBeVisible();
-    await expect(exit).toHaveText(/作品ページへ/);
+    await expect(exit).toHaveAccessibleName(/作品ページへ/);
     await expect(exit).toHaveAttribute("href", `/s/${id}`);
     // ロゴは保存済みでも左端に残り、出口はその右に並ぶ (ADR 0117)。
     await expect(home).toBeVisible();

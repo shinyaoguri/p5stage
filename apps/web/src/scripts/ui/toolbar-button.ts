@@ -21,6 +21,10 @@ import "../../styles/toolbar-button.css";
  * GitHub のマークだけは公式の塗り潰しなので 16×16 / `fill`。
  */
 export const ICONS = {
+  cloudCheck: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="M6 18H5a4 4 0 0 1-.6-8 7 7 0 0 1 13.4-1A4.5 4.5 0 0 1 19 18h-1"/><path d="m9 16 2 2 4-5"/></svg>`,
+  cloudUpload: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="M6 18H5a4 4 0 0 1-.6-8 7 7 0 0 1 13.4-1A4.5 4.5 0 0 1 19 18h-1"/><path d="M12 20v-8m-3 3 3-3 3 3"/></svg>`,
+  panelOpen: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="4" width="18" height="16"/><path d="M15 4v16"/><path d="m10 9-3 3 3 3"/></svg>`,
+  panelClose: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="4" width="18" height="16"/><path d="M15 4v16"/><path d="m8 9 3 3-3 3"/></svg>`,
   /** 保存。 */
   save: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>

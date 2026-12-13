@@ -42,7 +42,8 @@ test.describe("出現の動き", () => {
   test("メニューは枠の線と十字を 1 枚の SVG に描き、十字 → 線 → 中身で現れる", async ({
     page,
   }) => {
-    await openEditor(page);
+    await page.goto("/@e2e-author/E2EPublicSketch0");
+    await expect(page.locator(MENU_TOGGLE)).toBeVisible();
     await page.locator(MENU_TOGGLE).click();
 
     const panel = page.locator(MENU);
@@ -79,7 +80,8 @@ test.describe("出現の動き", () => {
   test("開き切ったメニューも、開く動きを等速で逆に再生してから隠す (#499)", async ({
     page,
   }) => {
-    await openEditor(page);
+    await page.goto("/@e2e-author/E2EPublicSketch0");
+    await expect(page.locator(MENU_TOGGLE)).toBeVisible();
     const toggle = page.locator(MENU_TOGGLE);
     await toggle.click();
     await waitSettled(page, MENU);
@@ -116,7 +118,8 @@ test.describe("出現の動き", () => {
   test("開く途中で閉じると逆に戻してから隠し、連打しても動きを積まない", async ({
     page,
   }) => {
-    await openEditor(page);
+    await page.goto("/@e2e-author/E2EPublicSketch0");
+    await expect(page.locator(MENU_TOGGLE)).toBeVisible();
 
     const result = await page.evaluate(async (target) => {
       const toggle = document.querySelector<HTMLElement>("#share-toggle");
@@ -194,12 +197,14 @@ test.describe("動きを減らす設定", () => {
   test.use({ reducedMotion: "reduce" });
 
   test("メニューもダイアログも動かさずにすぐ出す", async ({ page }) => {
-    await openEditor(page);
+    await page.goto("/@e2e-author/E2EPublicSketch0");
+    await expect(page.locator(MENU_TOGGLE)).toBeVisible();
     await page.locator(MENU_TOGGLE).click();
     await expect(page.locator(MENU)).toBeVisible();
     expect(await animationCount(page, MENU)).toBe(0);
 
     await page.keyboard.press("Escape");
+    await openEditor(page);
     await openAccountMenu(page);
     await page.locator("#login").click();
     await expect(page.locator("#login-consent")).toBeVisible();

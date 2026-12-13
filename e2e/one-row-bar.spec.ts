@@ -1,16 +1,4 @@
-/**
- * 帯を幅によらず 1 段にする (#714 / ADR 0110 決定 1・5) の回帰テスト。
- *
- * - 左 (この画面の操作) と右 (共通の操作) の 2 群。共通の操作は両画面で右端から同じ位置にあり、
- *   幅が足りなくても縮まない
- * - 狭い幅 (48rem 未満) では作品の名前・題を作品の左下の札に下ろし、コード・分ける・全画面を
- *   「表示」のメニュー 1 つにまとめる
- * - 広い幅 (1000px 以上) では、情報・共有・コードに文字を添える
- *
- * 帯の各部品の寸法 (大きさ・余白) は個別の spec (layout / toolbar / sketch-page) が見る。
- * ここで見るのは、どの幅・どの状態でも帯が 1 段に収まり、押せるものが重ならないこと。
- */
-
+/** 帯の要素は画面内に収まり、押す先が重ならない。狭い幅ではエディタだけ 2 段 (ADR 0123)。 */
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { FAKE_VIEWER } from "./fake-github/viewer";
@@ -83,7 +71,7 @@ function measureBar(page: Page, selector: string): Promise<BarLayout> {
       // 押せるもの・読むもの。開いたパネルの中と、部品の中の子は数えない。
       const parts = [
         ...bar.querySelectorAll(
-          "a, button, input, h1, .sketch-like, .sketch-broadcast, .sketch-unlisted"
+          "a, button, input, h1, .editor-credits, .sketch-like, .sketch-broadcast, .sketch-unlisted"
         ),
       ].filter(
         (element) =>
@@ -93,7 +81,6 @@ function measureBar(page: Page, selector: string): Promise<BarLayout> {
       );
       // 左下へ下ろした札 (名前の入力欄・名札) は帯の段の外にあってよい。
       const inCard = (element: Element) =>
-        element.matches("#project-name") ||
         element.closest(".sketch-bar-work") !== null;
       const row = parts.filter((element) => !inCard(element));
 
@@ -151,7 +138,7 @@ function measureBar(page: Page, selector: string): Promise<BarLayout> {
   );
 }
 
-/** どの幅でも 1 段に収まり、はみ出しも重なりも無いこと。幅ごとの共通の操作の位置を返す。 */
+/** 各幅の帯に収まり、はみ出しも重なりも無いこと。幅ごとの共通の操作の位置を返す。 */
 async function expectOneRow(
   page: Page,
   selector: string,
@@ -159,7 +146,8 @@ async function expectOneRow(
 ): Promise<Map<number, BarLayout["common"]>> {
   const positions = new Map<number, BarLayout["common"]>();
   // 表示モードと共有は JS が組み立てる。揃ってから測る。
-  await expect(page.locator(`${selector} #view-menu-toggle`)).toBeAttached();
+  if (selector === ".sketch-bar")
+    await expect(page.locator(`${selector} #view-menu-toggle`)).toBeAttached();
   await expect(page.locator(`${selector} #share-toggle`)).toBeAttached();
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize(viewport);
@@ -169,7 +157,9 @@ async function expectOneRow(
       () => new Promise((resolve) => requestAnimationFrame(resolve))
     );
     const layout = await measureBar(page, selector);
-    expect(layout.barHeight, `${label} の帯の高さ`).toBe(44);
+    expect(layout.barHeight, `${label} の帯の高さ`).toBe(
+      selector === ".editor-bar" && viewport.width < 880 ? 80 : 44
+    );
     expect(layout.outside, `${label} ではみ出す部品`).toEqual([]);
     expect(layout.overlaps, `${label} で重なる部品`).toEqual([]);
     expect(layout.wrapped, `${label} で 2 段目に落ちた部品`).toEqual([]);
@@ -201,7 +191,7 @@ async function openAsViewer(browser: Browser, id: string) {
   return context;
 }
 
-test.describe("帯は幅によらず 1 段 (#714)", () => {
+test.describe("幅ごとに帯の内側に収まる (#714)", () => {
   test("エディタ: 保存前・保存済み・書き換え中・長い題・警告のどれでも、はみ出さず重ならない", async ({
     page,
   }) => {
@@ -275,75 +265,34 @@ test.describe("帯は幅によらず 1 段 (#714)", () => {
     await expectOneRow(page, ".sketch-bar", "作者");
   });
 
-  test("共通の操作は、両画面で右端から同じ位置に並ぶ", async ({ page }) => {
-    const id = await saveSketch(page, "e2e-共通の位置");
+  test("共有・アカウントは両方の帯に残し、表示と情報はエディタではインスペクタに置く", async ({
+    page,
+  }) => {
+    const id = await saveSketch(page, "E2E 両画面の帯");
     const editor = await expectOneRow(page, ".editor-bar", "エディタ");
-
     await waitForSeal(page, id);
     await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
-    await expect(page.locator("#sketch-edit-link")).toBeVisible();
-    const sketchPage = await expectOneRow(page, ".sketch-bar", "作品ページ");
-
+    const sketch = await expectOneRow(page, ".sketch-bar", "作品ページ");
     for (const { width } of VIEWPORTS) {
-      const positions = editor.get(width);
-      expect(Object.keys(positions ?? {}), `${width}px の共通の操作`).toEqual(
+      expect(Object.keys(editor.get(width) ?? {})).toEqual(["share", "menu"]);
+      expect(Object.keys(sketch.get(width) ?? {})).toEqual(
         COMMON.map(([key]) => key)
-      );
-      expect(sketchPage.get(width), `${width}px の右端からの位置`).toEqual(
-        positions
       );
     }
   });
 });
 
-test.describe("狭い幅の札と「表示」(#714)", () => {
+test.describe("狭い幅の帯", () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
   });
 
-  test("エディタの名前は左下の札になり、コードの欄は札の上で終わる。書いている間は帯と一緒に薄くなる", async ({
-    page,
-  }) => {
+  test("タイトルは中央に残り、書いている間は薄くなる", async ({ page }) => {
     await openEditor(page);
-    const name = page.locator("#project-name");
-    const card = await name.boundingBox();
-    const editor = await page.locator("#editor").boundingBox();
-    if (card === null || editor === null)
-      throw new Error("名前かエディタが描かれていません");
-    // 左下。帯 (44px) の中には無い。
-    expect(card.x).toBeLessThan(16);
-    expect(card.y + card.height).toBeGreaterThan(844 - 16);
-    expect(card.y + card.height).toBeLessThanOrEqual(844);
-    // コードの欄は札の上で終わる (最後の行まで札に隠れずに読める)。
-    expect(editor.y + editor.height).toBeLessThanOrEqual(card.y);
-
-    // 入力欄は 1 つだけで、札のまま名前を直せる。
-    await expect(page.locator("input#project-name")).toHaveCount(1);
-    await name.fill("e2e-札で付けた名前");
-    await expect(name).toHaveValue("e2e-札で付けた名前");
-
-    // 書き始めると帯と一緒に薄くなる (ADR 0097)。
-    await typeIntoEditor(page, "// 書いている");
-    await expect(page.locator("html")).toHaveAttribute(
-      "data-bar-quiet",
-      "true"
-    );
-    // 薄くなる動き (0.2 秒) を待つ。
-    await expect
-      .poll(() =>
-        name.evaluate((element) => {
-          let value = 1;
-          for (
-            let node: Element | null = element;
-            node;
-            node = node.parentElement
-          ) {
-            value *= Number(getComputedStyle(node).opacity);
-          }
-          return value;
-        })
-      )
-      .toBeLessThan(0.5);
+    const title = await page.locator("#project-details").boundingBox();
+    expect(title!.x + title!.width / 2).toBeCloseTo(195, 0);
+    await typeIntoEditor(page, "// coding");
+    await expect(page.locator("#project-bar")).toHaveCSS("opacity", "0.19");
   });
 
   test("作品ページの題・作者・印は左下の札にまとまる", async ({ page }) => {
@@ -357,100 +306,32 @@ test.describe("狭い幅の札と「表示」(#714)", () => {
     await expect(card.locator(".sketch-author")).toBeVisible();
   });
 
-  test("コード・分ける・全画面は「表示」にまとまり、キーボードだけで開いて切り替えられる", async ({
+  test("表示をキーボードだけで変更し、インスペクタを閉じて戻れる", async ({
     page,
   }) => {
     await openEditor(page);
-    await expect(page.locator("#view-code")).toBeHidden();
-    await expect(page.locator("#view-split")).toBeHidden();
-    await expect(page.locator(".editor-bar #fullscreen")).toBeHidden();
-    const toggle = page.locator("#view-menu-toggle");
-    await expect(toggle).toHaveAccessibleName("表示");
-
-    await toggle.focus();
-    await page.keyboard.press("Enter");
-    const menu = page.locator("#view-menu");
-    await expect(menu).toBeVisible();
-    const code = page.locator("#view-menu-code");
-    await expect(code).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator("#view-menu-split")).toHaveAttribute(
-      "aria-disabled",
-      "false"
-    );
-
-    // Tab で項目へ入り、コードを隠す。メニューは閉じ、操作モードになる。
+    await page.locator("#inspect-view summary").focus();
     await page.keyboard.press("Tab");
-    await expect(code).toBeFocused();
+    await expect(page.locator("#view-overlay")).toBeFocused();
+    await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
-    await expect(menu).toBeHidden();
-    await expect(page.locator("html")).toHaveAttribute("data-interact", "true");
-
-    // 隠している間は「分ける」を押せない。押しても閉じず、何も変わらない。
-    await toggle.click();
-    await expect(code).toHaveAttribute("aria-pressed", "false");
-    const split = page.locator("#view-menu-split");
-    await expect(split).toHaveAttribute("aria-disabled", "true");
-    // Playwright は `aria-disabled` の要素を押せないものとして待つので、押す動作だけを送る。
-    await split.click({ force: true });
-    await expect(menu).toBeVisible();
-    await expect(page.locator("html")).not.toHaveAttribute(
-      "data-layout",
-      "split"
+    await expect(page.locator("html")).toHaveAttribute("data-layout", "split");
+    await page.locator("#inspect-close").press("Enter");
+    await expect(page.locator("#inspect-open")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#inspect-close")).toBeFocused();
+    await expect(page.locator("#view-split")).toHaveAttribute(
+      "aria-pressed",
+      "true"
     );
-
-    // Escape で閉じ、フォーカスは「表示」へ戻る。
-    await page.keyboard.press("Escape");
-    await expect(menu).toBeHidden();
-    await expect(toggle).toBeFocused();
   });
 });
-
-test.describe("広い幅の帯 (#714)", () => {
-  test("コードを隠している間も「分ける」は同じ位置に残り、押せない", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1120, height: 800 });
-    await openEditor(page);
-    const split = page.locator("#view-split");
-    const before = await split.boundingBox();
-    await expect(split).toHaveAttribute("aria-disabled", "false");
-
-    await page.locator("#view-code").click();
-    await expect(page.locator("#view-code")).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    );
-    await expect(split).toBeVisible();
-    await expect(split).toHaveAttribute("aria-disabled", "true");
-    expect(await split.boundingBox()).toEqual(before);
-
-    await split.click({ force: true });
-    await expect(page.locator("html")).not.toHaveAttribute(
-      "data-layout",
-      "split"
-    );
-    await expect(page.locator("#view-code")).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    );
-  });
-
-  test("1000px 以上でだけ、情報・共有・コードに文字が添わる", async ({
-    page,
-  }) => {
-    await openEditor(page);
-    const texts = page.locator(".chrome .toolbar-btn-text");
-    await page.setViewportSize({ width: 1120, height: 800 });
-    await expect(texts).toHaveText(["情報", "共有", "コード"]);
-    for (const text of await texts.all()) await expect(text).toBeVisible();
-    // 名前は見えている語を含む (声で操作する人が見えている語で呼べる)。
-    await expect(page.locator("#sketch-info-toggle")).toHaveAccessibleName(
-      /情報/
-    );
-    await expect(page.locator("#share-toggle")).toHaveAccessibleName(/共有/);
-    await expect(page.locator("#view-code")).toHaveAccessibleName(/コード/);
-
-    await page.setViewportSize({ width: 999, height: 800 });
-    for (const text of await texts.all()) await expect(text).toBeHidden();
-  });
+test("広い幅でも共有はアイコンのみで操作名を読み上げる", async ({ page }) => {
+  await openEditor(page);
+  const share = page.locator("#share-toggle");
+  await expect(share).toHaveAccessibleName(/共有/);
+  await expect(share.locator(".toolbar-btn-text")).toHaveCount(0);
+  await page.locator("#view-art").click();
+  await page.locator("#view-split").click();
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "split");
 });

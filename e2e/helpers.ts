@@ -384,6 +384,8 @@ export function infoPanel(page: Page): Locator {
 /** 「情報」のパネルを帯のボタンから開く。 */
 export async function openInfoPanel(page: Page): Promise<Locator> {
   const panel = infoPanel(page);
+  if (await page.locator("#editor-root").count())
+    await page.locator("#project-details").click();
   await page.locator("#sketch-info-toggle").click();
   await expect(panel).toBeVisible();
   return panel;
@@ -512,7 +514,7 @@ export function warningIndicator(page: Page): Locator {
   return page.locator("#warnings");
 }
 
-/** 作品の名前 (帯の左の入力欄。狭い幅では作品の左下の札 — ADR 0110 決定 5)。 */
+/** 作品の名前 (インスペクタ内の入力欄)。 */
 export function projectName(page: Page): Locator {
   return page.locator("#project-name");
 }
@@ -524,6 +526,7 @@ export function projectName(page: Page): Locator {
  * リネーム**を踏むため (`fill` は 1 回しか起こさない)。
  */
 export async function setProjectName(page: Page, name: string): Promise<void> {
+  await page.locator("#project-details").click();
   const input = projectName(page);
   await input.click();
   await input.press("ControlOrMeta+a");
@@ -652,7 +655,9 @@ export async function switchVisibility(
     page,
     next === "public" ? "公開にする" : "限定公開にする"
   );
-  await expect(page.locator("#share-menu")).toBeHidden();
+  if (await page.locator("#inspector").count())
+    await expect(page.locator("#share-menu")).toBeVisible();
+  else await expect(page.locator("#share-menu")).toBeHidden();
   return message;
 }
 
@@ -671,9 +676,7 @@ export async function startLive(page: Page): Promise<void> {
   await expect(item).toContainText("ライブを始める");
   await expect(item).toHaveAttribute("aria-disabled", "false");
   await item.click();
-  // 押すとメニューは閉じる (menu.ts)。パネルは閉じる動き (200ms) を終えてから隠れるので、
-  // 隠れるまで待つ — 出たままのパネルを帯の寸法に数えない。
-  await expect(page.locator("#share-menu")).toBeHidden();
+  await expect(page.locator("#share-menu")).toBeVisible();
   await expect(page.locator("#editor-root")).toHaveAttribute(
     "data-broadcast",
     "connected"
@@ -686,7 +689,7 @@ export async function endLive(page: Page): Promise<void> {
   const item = page.locator("#share-live");
   await expect(item).toContainText("ライブを終える");
   await item.click();
-  await expect(page.locator("#share-menu")).toBeHidden();
+  await expect(page.locator("#share-menu")).toBeVisible();
   await expect(page.locator("#editor-root")).toHaveAttribute(
     "data-broadcast",
     "off"
@@ -898,7 +901,7 @@ export async function openSettings(page: Page): Promise<void> {
   await expect(settingsDrawer(page)).toBeVisible();
 }
 
-/** アセットドロワー (Phase 3-4)。設定と同じく body 直下にある。 */
+/** インスペクタのアセット欄。 */
 export const assetsDrawer = (page: Page): Locator =>
   page.locator("#assets-panel-body");
 
@@ -913,27 +916,18 @@ export async function openAssets(page: Page): Promise<void> {
  * 「情報」の「編集」から (ADR 0110 決定 3)。
  */
 export async function openEditDrawer(page: Page): Promise<void> {
-  const panel = await openInfoPanel(page);
-  await panel.locator("#sketch-info-edit").click();
+  await page.locator("#project-details").click();
   await expect(page.locator("#sketch-edit")).toBeVisible();
-  await expect(panel).toBeHidden();
 }
 
-/** 編集のドロワーを × で閉じる。 */
 export async function closeEditDrawer(page: Page): Promise<void> {
-  await page.locator("#sketch-edit .drawer-close").click();
+  await page.locator("#inspect-work > summary").click();
   await expect(page.locator("#sketch-edit")).toBeHidden();
 }
 
-/**
- * アセットパネルを閉じる。
- *
- * パネルは右端から出るので、**開いている間は右上の操作列が隠れる**。開くボタン
- * (`#assets-toggle`) もパネルの下になるので、閉じるのはパネルが持つ × から。
- */
 export async function closeAssets(page: Page): Promise<void> {
-  await assetsDrawer(page).locator(".assets-panel-close").click();
-  await expect(assetsDrawer(page)).not.toHaveClass(/is-open/);
+  await page.locator("#inspect-assets > summary").click();
+  await expect(assetsDrawer(page)).toBeHidden();
 }
 
 /** 一覧に並ぶアセット 1 件 (name はコードから引く名前)。 */

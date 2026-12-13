@@ -87,7 +87,11 @@ const OUT = "e2e/shots";
  * 取り合ってぶつかる。足すときは見せたい位置に挟めばよい。
  */
 const SHOTS = [
-  { file: "editor.png", caption: "エディタ (1280)" },
+  { file: "editor.png", caption: "エディタとインスペクタ (1280)" },
+  {
+    file: "inspector-motion.webp",
+    caption: "文字サイズの調整、一括開閉、投影表示と復帰 (#804)",
+  },
   {
     file: "editor-top.png",
     caption:
@@ -105,13 +109,11 @@ const SHOTS = [
   },
   {
     file: "editor-top-narrow.png",
-    caption:
-      "エディタ (375 — 帯は 1 段: 左にロゴ (印だけ)・出口・実行・保存、右に情報・共有・表示・メニュー。作品の名前は左下の札、ファイルのタブは帯の下・コードの欄の上端 #714 / ADR 0110 決定 5)",
+    caption: "エディタ (375) ではインスペクタを下に置く",
   },
   {
     file: "editor-top-narrow-saved.png",
-    caption:
-      "エディタ (320・保存済みの公開作品でライブ中 — 1 段のまま。ロゴは印だけ、出口は「‹」だけにし、文字は読み上げ用に残す #671 → #714 / ADR 0117)",
+    caption: "エディタ (320) でライブ中の印と版を表示",
   },
   {
     file: "account-menu.png",
@@ -818,6 +820,7 @@ test.describe("画面の証跡 @shots", () => {
     await addFile(page, "helper.js");
     await fileTab(page, "sketch.js").click();
     await setProjectName(page, "tidal-glow-z2w");
+    await page.locator("#inspect-work > summary").click();
     await settle(page);
     await page.screenshot({ path: `${OUT}/editor.png` });
 
@@ -2189,7 +2192,9 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-info.png` });
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-edit")).toBeHidden();
+    await expect(page.locator("#sketch-info-confirm")).toHaveText(
+      "保存しました"
+    );
     await openInfoPanel(page);
     await settle(page);
     await page.screenshot({ path: `${OUT}/sketch-info-panel.png` });
@@ -2256,7 +2261,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 320, height: 568 });
     await expect(page.locator("#broadcast-status")).toBeVisible();
     await settle(page);
-    // 帯 (上端) と左下の名前の札の両方が入るよう、画面全体を撮る (#714)。
+    // 保存の版とライブの印を一緒に撮る。
     await page.screenshot({ path: `${OUT}/editor-top-narrow-saved.png` });
   });
 
@@ -2266,8 +2271,9 @@ test.describe("画面の証跡 @shots", () => {
     await addFile(page, "helper.js");
     await fileTab(page, "sketch.js").click();
     await setProjectName(page, "tidal-glow-z2w");
+    await page.locator("#inspect-work > summary").click();
     await settle(page);
-    // 1 段の帯とタブ、左下の名前の札まで画面全体を撮る (#714 / ADR 0110 決定 5)。
+    // 下部のインスペクタまで画面全体を撮る。
     await page.screenshot({ path: `${OUT}/editor-top-narrow.png` });
   });
 
@@ -2300,7 +2306,8 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await setProjectName(page, "tidal-glow-z2w");
-    await page.locator("#view-code").click();
+    await page.locator("#inspect-work > summary").click();
+    await page.locator("#view-art").click();
     await expect(page.locator("html")).toHaveAttribute("data-interact", "true");
     await settle(page);
     await page.screenshot({ path: `${OUT}/interact.png` });
@@ -2310,6 +2317,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await setProjectName(page, "tidal-glow-z2w");
+    await page.locator("#inspect-work > summary").click();
     await page.keyboard.press("ControlOrMeta+Shift+Backslash");
     await expect(page.locator("#split-divider")).toBeVisible();
     await settle(page);
@@ -2581,6 +2589,40 @@ test.describe("画面の証跡 @shots", () => {
           width: MOTION_VIEWPORT.width,
           height: MOTION_VIEWPORT.height,
         },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("インスペクタと投影表示 (動き) @shots", async ({
+    browser,
+  }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      await openEditor(page);
+      await settle(page);
+      const from = (Date.now() - startedAt) / 1000;
+      await page.waitForTimeout(700);
+      await page.locator('[data-param="fontSize"]').press("ArrowRight");
+      for (const id of ["inspect-close", "inspect-open", "project-screen"]) {
+        await page.waitForTimeout(750);
+        await page.locator("#" + id).click();
+      }
+      await page.waitForTimeout(1100);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#inspector")).toBeVisible();
+      await page.waitForTimeout(750);
+      await saveMotion(page, testInfo, {
+        file: "inspector-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
       });
     } finally {
       await context.close();

@@ -123,10 +123,13 @@ export class PreviewHost {
   readonly #renderWaiters = new Set<() => void>();
   /** ランナーが ready を返す前に来た実行。つながった時点で流す。 */
   #pending: HostMessage | null = null;
-  /** 答えを待っているサムネイルの要求 (世代 → 結果を受け取る関数)。 */
+  /** 同じ世代の保存とインスペクタが 1 回の撮影を共有する。 */
   readonly #captures = new Map<
     number,
-    (captured: CapturedThumbnail | null) => void
+    {
+      result: Promise<CapturedThumbnail | null>;
+      settle: (captured: CapturedThumbnail | null) => void;
+    }
   >();
   /** 答えを待っている動画の要求 (世代 → 結果を受け取る関数)。 */
   readonly #recordings = new Map<number, (video: Blob | null) => void>();
@@ -239,30 +242,36 @@ export class PreviewHost {
     );
   }
 
+  /** インスペクタは現在の描画だけを使う。保存の撮影が進んでいればそちらを優先する。 */
+  async capturePreview(gen: number): Promise<Blob | null> {
+    const target = this.#frame.contentWindow;
+    if (!target || this.#generation !== gen || this.#renderedGeneration !== gen)
+      return null;
+    const result = await this.#requestCapture(target, gen, CAPTURE_TIMEOUT_MS);
+    return gen === this.#generation ? (result?.image ?? null) : null;
+  }
+
   #requestCapture(
     target: Window,
     gen: number,
     timeoutMs: number
   ): Promise<CapturedThumbnail | null> {
-    return new Promise<CapturedThumbnail | null>((resolve) => {
-      const timer = setTimeout(() => {
-        this.#captures.delete(gen);
-        resolve(null);
-      }, timeoutMs);
-
-      // 同じ世代で二度頼んだら、後の呼び出しに答えを渡す (前の待ちは null で閉じる)。
-      this.#captures.get(gen)?.(null);
-      this.#captures.set(gen, (captured) => {
-        clearTimeout(timer);
-        this.#captures.delete(gen);
-        resolve(captured);
-      });
-
-      target.postMessage(
-        envelope({ type: "capture", gen } satisfies HostMessage),
-        this.#origin
-      );
-    });
+    const pending = this.#captures.get(gen);
+    if (pending) return pending.result;
+    const { promise, resolve } =
+      Promise.withResolvers<CapturedThumbnail | null>();
+    const settle = (captured: CapturedThumbnail | null) => {
+      clearTimeout(timer);
+      this.#captures.delete(gen);
+      resolve(captured);
+    };
+    const timer = setTimeout(() => settle(null), timeoutMs);
+    this.#captures.set(gen, { result: promise, settle });
+    target.postMessage(
+      envelope({ type: "capture", gen } satisfies HostMessage),
+      this.#origin
+    );
+    return promise;
   }
 
   /**
@@ -377,7 +386,7 @@ export class PreviewHost {
    * タイムアウトまで残る。
    */
   #settleRequests(): void {
-    for (const settle of this.#captures.values()) settle(null);
+    for (const request of this.#captures.values()) request.settle(null);
     this.#captures.clear();
     for (const settle of this.#recordings.values()) settle(null);
     this.#recordings.clear();
@@ -471,11 +480,13 @@ export class PreviewHost {
         return;
       case "thumbnail":
         // 待っていない世代の答えは捨てる (追い越された実行の画像)。
-        this.#captures.get(message.gen)?.(
-          message.image === null
-            ? null
-            : { image: message.image, layout: message.layout }
-        );
+        this.#captures
+          .get(message.gen)
+          ?.settle(
+            message.image === null
+              ? null
+              : { image: message.image, layout: message.layout }
+          );
         return;
       case "motion":
         // 待っていない世代の答えは捨てる (追い越された実行の動画)。

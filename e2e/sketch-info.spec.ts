@@ -74,7 +74,9 @@ test.describe("作品の説明", () => {
     await description.pressSequentially("クリックで色が変わる");
     await expect(page.locator("#sketch-edit")).toBeVisible();
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-edit")).toBeHidden();
+    await expect(page.locator("#sketch-info-confirm")).toHaveText(
+      "保存しました"
+    );
 
     await page.goto(`/s/${id}`);
     const shown = page.locator(".sketch-description");
@@ -101,7 +103,9 @@ test.describe("作品の説明", () => {
     await page.locator("#description-input").fill("開き直しても残る説明");
     // ⌘/Ctrl+Enter で送れる (エディタの実行と同じ手つき)。
     await page.locator("#description-input").press("ControlOrMeta+Enter");
-    await expect(page.locator("#sketch-edit")).toBeHidden();
+    await expect(page.locator("#sketch-info-confirm")).toHaveText(
+      "保存しました"
+    );
 
     // 作品を開き直す。説明は D1 から戻ってくる (`/files` の応答の `sketch`)。
     await page.goto(`/edit?sketch=${id}`);
@@ -113,7 +117,9 @@ test.describe("作品の説明", () => {
 
     await page.locator("#description-input").fill("   ");
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-edit")).toBeHidden();
+    await expect(page.locator("#sketch-info-confirm")).toHaveText(
+      "保存しました"
+    );
 
     await page.goto(`/s/${id}`);
     await expect(page.locator("h1")).toHaveText("E2E 説明を開き直す");
@@ -130,13 +136,17 @@ test.describe("作品の説明", () => {
     await openEditDrawer(page);
     await page.locator("#tags-input").fill("e2e-info-keep");
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-edit")).toBeHidden();
+    await expect(page.locator("#sketch-info-confirm")).toHaveText(
+      "保存しました"
+    );
 
     await openEditDrawer(page);
     await expect(page.locator("#tags-input")).toHaveValue("e2e-info-keep");
     await page.locator("#description-input").fill("タグを残したまま");
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-edit")).toBeHidden();
+    await expect(page.locator("#sketch-info-confirm")).toHaveText(
+      "保存しました"
+    );
 
     await page.goto(`/s/${id}`);
     await expect(page.locator(".sketch-description")).toHaveText(
@@ -205,7 +215,9 @@ test.describe("エディタの「情報」と編集のドロワー (ADR 0110 決
     await page.locator("#description-input").fill("ゆれる線の習作");
     await page.locator("#tags-input").fill("e2e-panel");
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-edit")).toBeHidden();
+    await expect(page.locator("#sketch-info-confirm")).toHaveText(
+      "保存しました"
+    );
 
     await openInfoPanel(page);
     await expect(panel.locator(".sketch-description")).toHaveText(
@@ -299,13 +311,8 @@ test.describe("エディタの「情報」と編集のドロワー (ADR 0110 決
     await openEditDrawer(page);
     const drawer = page.locator("#sketch-edit");
     await page.locator("#description-input").fill("書きかけ");
-    // ドロワーの外 (帯の名前の欄) を押す。manual の popover なので閉じない。
     await projectName(page).click();
-    // 見えているかでは測れない (閉じる動きの間は見えたまま)。開いている状態そのものを見る。
-    // 外側のクリックで閉じるなら、クリックを終えた時点でもう閉じている。
-    expect(
-      await drawer.evaluate((element) => element.matches(":popover-open"))
-    ).toBe(true);
+    await expect(drawer).toBeVisible();
     await expect(page.locator("#description-input")).toHaveValue("書きかけ");
 
     await page.locator("#description-input").press("Escape");
@@ -319,30 +326,21 @@ test.describe("エディタの「情報」と編集のドロワー (ADR 0110 決
     await login(page);
     await saveNewSketch(page, "E2E 重ならないドロワー", "unlisted");
 
-    const toastRight = () =>
-      page
-        .locator("#toast-container")
-        .evaluate((element) => parseFloat(getComputedStyle(element).right));
-    const closedRight = await toastRight();
-
     await openEditDrawer(page);
-    const drawer = page.locator("#sketch-edit");
-    // 幅 20rem (320px) のドロワーの左へ寄る (位置は滑らかに動くので、動き終わりを待つ)。
-    await expect.poll(toastRight).toBeGreaterThan(closedRight + 300);
-
-    // アセットを開くと編集のドロワーは閉じる (右端の同じ場所に出るため)。開くボタンは
-    // ファイルのタブの横にあり、ドロワーに覆われない。
+    await page.locator("#description-input").fill("書きかけ");
     await openAssets(page);
-    await expect(drawer).toBeHidden();
-    await expect(page.locator("#toast-container")).toBeAttached();
-
-    // 逆向きも同じ。アセットを開いた上から編集を開くと、アセットは閉じる。「情報」の
-    // ボタンは帯の右にあって全高のドロワーに覆われるので、キーボードで辿る人と同じく、
-    // フォーカスを移して Enter で押す。
-    await page.locator("#sketch-info-toggle").focus();
-    await page.keyboard.press("Enter");
-    await page.locator("#sketch-info-edit").click();
-    await expect(drawer).toBeVisible();
-    await expect(page.locator("#assets-panel-body")).toBeHidden();
+    await expect(page.locator("#sketch-edit")).toBeVisible();
+    await expect(page.locator("#assets-panel-body")).toBeVisible();
+    await expect(page.locator("#description-input")).toHaveValue("書きかけ");
+    const width = await page
+      .locator("#inspector")
+      .evaluate((el) => el.clientWidth);
+    await expect
+      .poll(() =>
+        page
+          .locator("#toast-container")
+          .evaluate((el) => parseFloat(getComputedStyle(el).right))
+      )
+      .toBeGreaterThanOrEqual(width);
   });
 });

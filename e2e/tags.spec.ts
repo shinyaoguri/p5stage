@@ -113,7 +113,9 @@ test.describe("タグを付ける", () => {
     // 出ないことも一緒に見る。
     await page.locator("#tags-input").fill("E2E Fresh, E2E-実験");
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-edit")).toBeHidden();
+    await expect(page.locator("#sketch-info-confirm")).toHaveText(
+      "保存しました"
+    );
 
     await page.goto(`/s/${id}`);
     const tags = page.locator(".sketch-tags a");
@@ -135,7 +137,9 @@ test.describe("タグを付ける", () => {
     await openEditDrawer(page);
     await page.locator("#tags-input").fill("e2e-keep");
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-edit")).toBeHidden();
+    await expect(page.locator("#sketch-info-confirm")).toHaveText(
+      "保存しました"
+    );
 
     // 作品を開き直す。付けたタグは D1 から戻ってくる (`/files` の応答)。
     await page.goto(`/edit?sketch=${id}`);
@@ -147,7 +151,9 @@ test.describe("タグを付ける", () => {
     // 空にすれば外れる (全置換なので「消す」操作は要らない)。
     await page.locator("#tags-input").fill("");
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-edit")).toBeHidden();
+    await expect(page.locator("#sketch-info-confirm")).toHaveText(
+      "保存しました"
+    );
 
     await page.goto(`/s/${id}`);
     await expect(page.locator(".sketch-tags")).toHaveCount(0);

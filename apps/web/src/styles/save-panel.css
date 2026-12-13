@@ -4,9 +4,7 @@
  * パネルは save-panel.ts が組み立てるので、Astro のスコープ付き CSS は届かない
  * (account-panel.css と同じ事情)。置き場所はページ側が決め、ここは中身だけを持つ。
  *
- * 置き場は**右上の操作列**。押すボタンはそちらへ揃える — 中央は作品そのもの
- * (実行・名前・「ファイル」) の場所で、そこに混ぜると名前の一部のように読める。
- * アイコンが GitHub のマークなので、どこに保存されるかは置き場所に依らず分かる。
+ * 中央のタイトルと並べ、クラウドの状態と Gist の版を一緒に表示する。
  *
  * ここにあるのはボタン 1 つとその状態だけ。**入力を尋ねるパネルは無い** (#87 の
  * 段階 5) — 公開範囲は設定ドロワーで決まり、保存は押した通りに走る。
@@ -17,47 +15,19 @@
   align-items: center;
 }
 
-/*
- * 保存の状態 (#41 の 6 / #87 の段階 4)。
- *
- * アイコンは GitHub のマーク = 保存先そのもの。読み方は 2 軸で、
- * **色が「Gist に載っているか」、ドットが「手元に送っていない変更があるか」**。
- *
- * 色の語彙は console-panel.css / toast.css と揃える
- * (緑 = うまくいった / 橙 = 気に留めるもの / 赤 = 失敗)。
- */
-
-/* 大きさも形も操作列の他のボタンと同じ (`.toolbar-btn` がそのまま効く)。
-   ドットを角に置くために `relative` だけを足す。 */
+/* 未保存の変更は橙の印で示す。基準は雲の位置。 */
 .save-btn {
   position: relative;
 }
 
-/*
- * まだ Gist に載っていない (既定)。
- *
- * 押せることは分かるが、載っている状態とは明らかに違う濃さにする。**灰のままで
- * 目立たせない** — 保存していないことを咎める表示ではなく、これから押す場所。
- */
 #save {
-  color: color-mix(in srgb, var(--fg) 30%, transparent);
+  color: var(--muted);
 }
 
 #save:hover,
 #save:focus-visible {
   background: color-mix(in srgb, var(--fg) 10%, transparent);
   color: color-mix(in srgb, var(--fg) 70%, transparent);
-}
-
-/*
- * Gist に載っている。
- *
- * 濃さは canvastage の `#share-btn.saved` と同じ 0.5 (触れると 0.8)。**周りが
- * すべて 0.3 の薄さなので、0.5 でも緑は十分に見分けられる** — 濃くすると、
- * 静かな帯の中でここだけが光る。
- */
-#save[data-gist="present"] {
-  color: color-mix(in srgb, var(--ok) 50%, transparent);
 }
 
 #save[data-gist="present"]:hover,
@@ -100,24 +70,14 @@
   }
 }
 
-/*
- * 未保存の変更があることを示すドット。
- *
- * 文字で「未保存の変更があります」と出すと、書いている間ずっと出たままになって
- * 読み流される。押せば消えるものなので、押す先のボタンに小さく付ける
- * (実行ボタンの青いドットと同じ考え方 — #41 の 3)。
- *
- * **色は変えない。** 色は「Gist に載っているか」を言う軸で、ドットは「手元に
- * 送っていない変更があるか」を言う軸。載っている作品を書き換えた状態は
- * 緑 + 橙のドットになる。
- */
+/* 前の版から変更があるときは「未保存」の文言に加えて雲に印を付ける。 */
 #save[data-save-status="dirty"]::after {
   content: "";
   position: absolute;
   /* 実行ボタンのドットと同じく、角の内側に置く (canvastage の `#share-btn.dirty`
      は 28px のボタンに対して 4px。こちらも同じ大きさなので合わせる)。 */
   top: 4px;
-  right: 4px;
+  left: 15px;
   width: 6px;
   height: 6px;
   border-radius: 0;
@@ -140,4 +100,16 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+#save {
+  width: auto;
+  gap: 0.45rem;
+  padding-inline: 0.25rem;
+  font: var(--text-label) var(--ui-font-family);
+  white-space: nowrap;
+}
+#save[data-save-status="frozen"] {
+  color: var(--danger);
+  opacity: 1;
 }

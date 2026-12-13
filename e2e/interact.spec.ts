@@ -46,9 +46,9 @@ async function expectInteract(page: Page, active: boolean): Promise<void> {
     "data-interact",
     String(active)
   );
-  await expect(page.locator("#view-code")).toHaveAttribute(
+  await expect(page.locator("#view-art")).toHaveAttribute(
     "aria-pressed",
-    String(!active)
+    String(active)
   );
   const banner = page.locator("#interact-banner");
   if (active) {
@@ -112,7 +112,7 @@ test.describe("操作モード", () => {
     // (`.view-lines`) は再描画の時点で空白が増えたり減ったりする (#369)。
     await expect.poll(() => readDraftFile(page)).toBe(INPUT_LOGGER);
 
-    await page.locator("#view-code").click();
+    await page.locator("#view-art").click();
 
     await expectInteract(page, true);
     // コードは隠れ (薄く残さない — ADR 0099 決定 4)、クリックは下へ通す。
@@ -177,7 +177,7 @@ test.describe("操作モード", () => {
     await openEditor(page);
     await runSketch(page, INPUT_LOGGER);
 
-    await page.locator("#view-code").click();
+    await page.locator("#view-art").click();
     await clickSketchUntilPressed(page);
 
     await page.keyboard.press("ControlOrMeta+Enter");
@@ -192,10 +192,10 @@ test.describe("操作モード", () => {
     await openEditor(page);
     await expectInteract(page, false);
 
-    await page.locator("#view-code").click();
+    await page.locator("#view-art").click();
     await expectInteract(page, true);
 
-    await page.locator("#view-code").click();
+    await page.locator("#view-overlay").click();
     await expectInteract(page, false);
     await expect(page.locator("#editor")).toHaveCSS("visibility", "visible");
     await expect(page.locator("#editor")).toHaveCSS("pointer-events", "auto");
@@ -209,12 +209,12 @@ test.describe("操作モード", () => {
     await openEditor(page);
     await expect(fileTab(page, "sketch.js")).toBeVisible();
 
-    await page.locator("#view-code").click();
+    await page.locator("#view-art").click();
     await expectInteract(page, true);
     // 作品ページでコードを隠すとタブごと消えるのと同じ (ADR 0099 決定 4)。
     await expect(fileTab(page, "sketch.js")).toBeHidden();
 
-    await page.locator("#view-code").click();
+    await page.locator("#view-overlay").click();
     await expectInteract(page, false);
     await expect(fileTab(page, "sketch.js")).toBeVisible();
   });

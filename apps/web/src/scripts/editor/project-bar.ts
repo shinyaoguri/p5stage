@@ -1,8 +1,5 @@
 /**
- * 帯の左の、作品の名前と実行ボタン (#41 の 3 → ADR 0110 決定 1)。
- *
- * 移植元は canvastage の `#project-bar`。実行は**編集中に最も多く押す操作**なので、
- * 右の共通の操作に混ぜず、この画面の操作 (左) の中で名前の隣に置く。
+ * 帯の中央の作品名と実行ボタン。名前を押すと作品情報を開く。
  *
  * 状態は文字ではなくアイコンで示す (#41 の 6)。`実行 #3` / `停止しました` の
  * ような文字はアイコンに置き換えた。
@@ -19,8 +16,6 @@
  * 実行の**世代**は `data-generation` に載せる。文字を消しても、ランナーとの
  * ハンドシェイクが通ったことを機械が読めるようにしておく必要がある (ADR 0007)。
  *
- * 名前は常時編集できる `<input>`。下線だけの控えめな見た目にして、スケッチの
- * 上に置いても邪魔にならないようにする。
  */
 
 import "../../styles/project-bar.css";
@@ -53,6 +48,7 @@ export interface ProjectBarOptions {
 export class ProjectBar {
   readonly #button: HTMLButtonElement;
   readonly #input: HTMLInputElement;
+  readonly #title: HTMLElement;
   readonly #options: ProjectBarOptions;
   #running = false;
   #stale = false;
@@ -76,17 +72,13 @@ export class ProjectBar {
     });
     this.#button.classList.add("run-btn");
 
-    this.#input = document.createElement("input");
-    this.#input.type = "text";
-    this.#input.id = "project-name";
-    this.#input.className = "project-name";
-    this.#input.spellcheck = false;
-    this.#input.autocomplete = "off";
-    this.#input.setAttribute("aria-label", "作品の名前");
+    this.#input = document.querySelector<HTMLInputElement>("#project-name")!;
+    this.#title = document.querySelector<HTMLElement>("#project-details span")!;
     this.#input.addEventListener("input", () => {
       // 覚えるのは**空でない最後の名前**。打ち直すために一度全部消すのは普通の
       // 操作なので、その瞬間の空文字で上書きすると戻す先が無くなる。
       if (this.#input.value.trim() !== "") this.#name = this.#input.value;
+      this.#showTitle();
       this.#options.onRename(this.name);
     });
     // 空のまま離れると名前の無い作品になる。サーバ側も空を既定名へ倒すので
@@ -98,9 +90,7 @@ export class ProjectBar {
       this.#options.onRename(this.#name);
     });
 
-    // 名前が先、実行が後 (ADR 0110 決定 1 — 「ファイル」・名前・実行・保存の順)。狭い幅では
-    // 名前が作品の左下の札へ移り (edit.astro の style)、帯には実行だけが残る。
-    host.replaceChildren(this.#input, this.#button);
+    host.insertBefore(this.#button, host.firstChild);
     this.#renderButton();
   }
 
@@ -120,6 +110,14 @@ export class ProjectBar {
   setName(name: string): void {
     this.#name = name;
     this.#input.value = name;
+    this.#showTitle();
+  }
+
+  #showTitle(): void {
+    this.#title.textContent = this.name;
+    this.#title.title = this.name + " · 作品情報";
+    document.querySelector("#inspect-work small")!.textContent = this.name;
+    document.querySelector("#projection-title")!.textContent = this.name;
   }
 
   /** 動いているかどうか。▶ と ■ が入れ替わる。 */

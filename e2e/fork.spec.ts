@@ -124,6 +124,17 @@ test.describe("派生", () => {
     await login(page);
 
     const forkedId = await fork(page, FOREIGN_ID);
+    await expectGeneration(page, 1);
+    await page.locator("#project-details").click();
+    await page.locator("#credit-author").fill("青木 凪");
+    await page.locator("#credit-original").fill("水野 遥");
+    const credit = page.locator(".editor-bar .editor-credits");
+    await expect(credit).toContainText("青木 凪 @");
+    await expect(credit).toContainText("Original by 水野 遥 @" + AUTHOR);
+    await page.locator("#project-screen").click();
+    await expect(page.locator("#projection-credit")).toContainText(
+      "Original by 水野 遥 @" + AUTHOR
+    );
 
     await page.goto(`/s/${forkedId}`);
     // 中身は元の作品と同じ (R2 のコピーまで届いている)。
@@ -156,6 +167,12 @@ test.describe("派生", () => {
     await login(page);
 
     const forkedId = await fork(page, FOREIGN_UNLISTED_ID);
+    await expectGeneration(page, 1);
+    await page.locator("#project-details").click();
+    await expect(page.locator("#credit-original")).toBeHidden();
+    await expect(page.locator(".editor-bar .editor-credits")).not.toContainText(
+      AUTHOR
+    );
 
     await page.goto(`/s/${forkedId}`);
     /*
