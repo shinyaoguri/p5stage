@@ -59,6 +59,31 @@ export interface SavedGist {
   readonly id: string;
   readonly url: string;
   readonly revision: string;
+  /**
+   * その版が Gist でできた時刻 (ミリ秒)。分からなければ無い・null。
+   *
+   * 着いた版が今の編集元より古い世代かを、これで比べる (#778。`newerGist`)。
+   */
+  readonly committedAt?: number | null;
+}
+
+/**
+ * 着いた版 (`next`) を編集元にするか。今の版 (`current`) より古い世代と分かるときだけ退ける。
+ *
+ * #778 では、保存の応答が同じタブの名前の書き戻しで進めた版より古いことに備えた。
+ * 名前の書き戻しは編集元を進めなくなったので (#777)、今その行き違いは起きない。
+ * 編集元が保存の通信中に別の経路で進んだときに古い応答で戻さないための守りとして残す。
+ * 世代が分からないときは今までどおり着いた方を採る。
+ */
+export function newerGist(
+  current: SavedGist | null,
+  next: SavedGist
+): SavedGist {
+  if (current === null || current.id !== next.id) return next;
+  const before = current.committedAt ?? null;
+  const after = next.committedAt ?? null;
+  if (before !== null && after !== null && after < before) return current;
+  return next;
 }
 
 export interface SaveState {
@@ -97,6 +122,12 @@ export interface CreatedSketch {
    * 送った後で設定を変えられても、作られた値を言うために応答を先に見る。
    */
   readonly visibility: Visibility | null;
+  /**
+   * 作られた名前 (#780)。応答から読めなければ送った値、それも無ければ null。
+   * エディタはこれを「正本に載っている名前」として覚え、作っている間に付け替えた
+   * 名前だけを改めて送る。
+   */
+  readonly title: string | null;
 }
 
 export interface SketchSaverOptions {
@@ -303,17 +334,6 @@ export class SketchSaver {
   }
 
   /**
-   * このタブが中身の保存以外で Gist の版を進めた (#664)。名前の書き戻しなど。
-   *
-   * 利用者のファイルは変わっていないので、中身 (`baseFiles`) はそのまま。進めないと、
-   * 次の保存が自分の改名と競合して断られる。
-   */
-  advanceRevision(revision: string): void {
-    if (this.#gist === null) return;
-    this.#gist = { ...this.#gist, revision };
-  }
-
-  /**
    * 最新の版に合わせた (#664)。呼び出し側が最新の版 (`revision` / `files`) と手元を
    * 混ぜてエディタへ戻した後に呼ぶ。以後はその版を編集元として送る。
    *
@@ -514,6 +534,7 @@ export class SketchSaver {
         this.#sketchId = sketchId;
         this.#onCreated?.(sketchId, {
           visibility: created.visibility,
+          title: created.title,
         });
       }
 
@@ -579,7 +600,9 @@ export class SketchSaver {
         gist?: SavedGist;
         sketch?: unknown;
       };
-      this.#gist = body.gist ?? this.#gist;
+      // 保存の間に同じタブの名前の書き戻しが版を進めていれば、新しい世代の方を残す (#778)。
+      if (body.gist !== undefined)
+        this.#gist = newerGist(this.#gist, body.gist);
       if (typeof body.sketch === "object" && body.sketch !== null) {
         this.#onListingHold?.(readListingHold(body.sketch));
       }
@@ -618,7 +641,7 @@ export class SketchSaver {
     }
 
     const body = (await response.json()) as {
-      sketch?: { id?: string; visibility?: unknown };
+      sketch?: { id?: string; visibility?: unknown; title?: unknown };
     };
     const id = body.sketch?.id;
     if (typeof id !== "string") {
@@ -626,11 +649,16 @@ export class SketchSaver {
       return null;
     }
     const visibility = body.sketch?.visibility;
+    const title = body.sketch?.title;
     return {
       id,
       visibility: isVisibility(visibility)
         ? visibility
         : (meta?.visibility ?? null),
+      title:
+        typeof title === "string" && title !== ""
+          ? title
+          : (meta?.title.trim() ?? null),
     };
   }
 

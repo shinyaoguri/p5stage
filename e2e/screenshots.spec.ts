@@ -185,6 +185,15 @@ const SHOTS = [
   },
   { file: "design-light.png", caption: "見本帳 /design (明)" },
   {
+    file: "design-update-notice-dark.png",
+    caption:
+      "見本帳の試行 #834 — 更新の知らせ方 3 案 (エディタ・作品ページ・全画面の鑑賞中。暗)",
+  },
+  {
+    file: "design-update-notice-light.png",
+    caption: "見本帳の試行 #834 — 更新の知らせ方 3 案 (明)",
+  },
+  {
     file: "design-trial-stats-opt-out.png",
     caption:
       "見本帳の試行 — 研究用統計の停止の設定の 3 案 (390・止めた後 — #827)",
@@ -1225,6 +1234,22 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/design-light.png`,
       fullPage: true,
     });
+
+    // 更新の知らせ方の試行 (#834)。案ごとに 3 つの場面を並べた節だけを切り出す。
+    const notice = page.locator("#trial-update-notice");
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await settle(page);
+      // 要素ごとに撮ると、上に貼り付いたヘッダーが節の頭に重なる。ページ全体から切り出す。
+      const box = await notice.boundingBox();
+      if (!box) throw new Error("更新の知らせ方の試行が見つかりません");
+      const scrollY = await page.evaluate(() => window.scrollY);
+      await page.screenshot({
+        path: `${OUT}/design-update-notice-${colorScheme}.png`,
+        fullPage: true,
+        clip: { ...box, y: box.y + scrollY },
+      });
+    }
 
     // 停止の設定の試行 (#827)。全体の画像では既定の状態しか見えないので、狭い幅で
     // 止めた後の文言を撮る。案を選んで試行のファイルを消したら、ここも消す。

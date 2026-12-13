@@ -21,6 +21,13 @@ export const PREVIEW_PORT = 8791;
 export const FAKE_GITHUB_PORT = 8792;
 
 /**
+ * 研究用の統計の受け口 (`apps/stats` — #825 / ADR 0126)。作品ページが送る本文を、本物の
+ * 受け口に受けさせて確かめる。本体とは別のオリジンなので、作品ページの CSP の
+ * `connect-src` に足したものが効いているかもここで分かる。開発用の 8793 とは分ける。
+ */
+export const STATS_PORT = 8794;
+
+/**
  * `wrangler dev` が開くデバッガの受け口。
  *
  * 既定は両方とも 9229 で、2 つ同時に立てると**後から起動した方が取り合いに負ける**。
@@ -28,6 +35,7 @@ export const FAKE_GITHUB_PORT = 8792;
  */
 export const WEB_INSPECTOR_PORT = 9230;
 export const PREVIEW_INSPECTOR_PORT = 9231;
+export const STATS_INSPECTOR_PORT = 9232;
 
 /**
  * E2E が塞ぐポートの一覧。回す前の占有の確認 (`port-occupancy.ts` — #58) がここを読む。
@@ -39,12 +47,17 @@ export const E2E_PORTS = [
   { port: WEB_PORT, role: "web" },
   { port: PREVIEW_PORT, role: "preview" },
   { port: FAKE_GITHUB_PORT, role: "偽 GitHub" },
+  { port: STATS_PORT, role: "研究用の統計の受け口" },
   { port: WEB_INSPECTOR_PORT, role: "web の inspector" },
   { port: PREVIEW_INSPECTOR_PORT, role: "preview の inspector" },
+  { port: STATS_INSPECTOR_PORT, role: "受け口の inspector" },
 ] as const;
 
 /** 本体 (エディタ・ギャラリー・API)。 */
 export const WEB_ORIGIN = `http://localhost:${WEB_PORT}`;
+
+/** 研究用の統計の受け口。 */
+export const STATS_ORIGIN = `http://localhost:${STATS_PORT}`;
 
 /** 実行 iframe を配信するオリジン。 */
 export const PREVIEW_ORIGIN = `http://localhost:${PREVIEW_PORT}`;

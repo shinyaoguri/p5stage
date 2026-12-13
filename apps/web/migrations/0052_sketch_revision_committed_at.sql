@@ -1,0 +1,13 @@
+-- 配信の版の世代 (#778)。
+--
+-- `publishRevision` は R2 へ書いてから配信の版 (`current_revision`) を進める。R2 の書き込みは
+-- 版ごとに遅れ方が違い、古い版の処理が新しい版の処理より後に終わると、配信の版が新→旧へ戻る。
+-- 保存同士はこの列で比べ、古い世代の処理が後から終わっても上書きしない
+-- (`setCurrentRevision`)。
+--
+-- revision_committed_at: 配信の版が Gist でできた時刻 (GitHub の `history[].committed_at`、
+--   ミリ秒)。GitHub が同じ Gist への書き込みを並べた順なので、Worker の時計のずれに左右されない。
+--   NULL は分からない (この列ができる前の作品・応答に時刻が無かった) で、次の版を止めない。
+--
+-- 既存の行は NULL のまま。次に版が進んだときに埋まる。
+ALTER TABLE sketches ADD COLUMN revision_committed_at INTEGER;

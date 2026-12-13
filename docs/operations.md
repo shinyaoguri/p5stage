@@ -70,10 +70,70 @@ DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。�
 - 加算は月ごとの Durable Object `StatsTally` の SQLite で行い、最後の加算から 10 分以内に累計を
   D1 の `stats_counts` へ上書きする (小さい累計では上書きしない)。D1 のマイグレーションは
   `apps/stats/migrations/` で、deploy のときに `npm run deploy` (apps/stats) が当てる
-- D1 は `npx wrangler d1 create p5stage-stats` で作った (2026-12-13)。ID は `wrangler.jsonc` にある。
-  集計の読み出し・保持・削除の手順は #829 で整える (DO に残る月ごとの累計の消し方も含む)
+- D1 は `npx wrangler d1 create p5stage-stats` で作った (2026-12-13)。ID は `wrangler.jsonc` にある
 - 連打は rate limiting binding `STATS_RATE_LIMITER` (`namespace_id` 824001、接続元ごとに 60 秒 60 回)
   で 429 にする。鍵の接続元は保存しない
+- 送る側は一般公開の作品ページだけ (#825)。本体の `PUBLIC_STATS_ORIGIN` (`apps/web/wrangler.jsonc`) が
+  受け口のオリジンで、送り先を持つ作品ページの CSP の `connect-src` にだけ足す。端末内の停止の印
+  (localStorage の `p5stage:stats-opt-out`)・Global Privacy Control / DNT・保存できない環境では送らない。
+  本体の側で止めるときは `PUBLIC_STATS_ORIGIN` を空にする PR を出す (CSP からも外れる)
+
+### 確定・読み出し・保持・削除 (#829 / ADR 0126 決定 7)
+
+決まりの本体は `apps/stats/src/report.ts`。計測の定義の版と、停止・欠測の期間は
+[stats-records.md](stats-records.md) に件数とは別に記録する。
+
+- **確定**: 月 (JST) が明けて 2 日たった月を確定とする。受け口は受けた時刻で月を決めるので、
+  月が明けた後に前の月が増えるのは、届きかけの送信と書き出しの再実行だけ
+- **読み出し (CSV)**: 確定した月だけを `npm run stats:export -- --month 2027-01 > stats-2027-01.csv`
+  で出す。確定前の月は断る。少数の区分は統合し、総数との差から逆算できる区分も残さない
+  (10 件未満の区分を `merged` にまとめ、まとめても 10 件に届かない軸は出さない。`--min` で閾値を
+  上げられるが下げられない)。出すのは件数で人数ではない
+- **読み出しの権限**: 研究用の D1 に触れる binding は受け口の Worker だけが持ち、本体の Worker は
+  持たない。手元からの読み出しには Cloudflare の資格情報が要る。書き出しには、`wrangler login` ではなく、
+  権限を D1 だけに絞った API トークンを `CLOUDFLARE_API_TOKEN` に入れて使う (D1 の権限はアカウント
+  単位で、本体の D1 も読めてしまうので、トークンは研究の担当者だけが持ち、用が済んだら失効させる)。`wrangler d1 execute` で表を直に読むのは障害の調査に限り、確定前の値や
+  統合前の値を研究・公表に使わない
+- **集計元の片付け**: 月ごとの Durable Object (`StatsTally`) は、月が明けて 1 日たったところで最後の
+  書き出しをしてから自分の累計を消す (アラームで自動。確定より前に済む)。書き出しが失敗したときは
+  消さずにアラームが再実行される
+- **保持**: D1 の行は確定から 24 か月 (仮案) で消す。受け口の Worker の Cron (毎日 03:17 JST、
+  `wrangler.jsonc` の `triggers`) が `DELETE FROM stats_counts WHERE month_jst < <境の月>` を流す。
+  1 回失敗しても翌日に消える。止まっていないかは、ダッシュボードの Worker `p5stage-stats` の
+  Cron の実行履歴で見る (呼び出しのログは残していないので、成否だけが分かる)
+- **消えるまで**: 消した行は D1 の Time Travel で 30 日は復元できるので、完全に消えるのは削除から
+  30 日後。D1 の手作業のバックアップ (`wrangler d1 export`) は取らない
+- **複製 (書き出した CSV)**: 置き場所は研究の担当者が決めて記録し、元の月と同じ期限 (確定から
+  24 か月) で消す。公表した集計 (論文・発表に載せた表) は複製に数えない
+- **保持の期間を変える**: `apps/stats/src/report.ts` の `RETENTION_MONTHS` と、この節と
+  プライバシーポリシーの記載をそろえて変える
+
+## 運営用の Web Analytics (#828 / ADR 0126 決定 1・2・8)
+
+Cloudflare Web Analytics のビーコンを、本番の `/` と `/explore` の通常表示にだけ手で読み込む
+(`apps/web/src/lib/analytics/web-analytics.ts`)。研究用の統計とは別系統で、突合しない。停止の
+仕組みは持たず、プライバシーポリシーで公表する。
+
+- **読み込む条件**: サイトのトークン `PUBLIC_CF_WEB_ANALYTICS_TOKEN` (`apps/web/wrangler.jsonc` の
+  vars) が入っていて、プライバシーポリシーの版 (`apps/web/src/lib/legal/versions.ts` の
+  `PRIVACY_VERSION`) が `null` でないとき。そのうえで、クエリ・フラグメントが付いた表示と、参照元に
+  許可外のパスや値がある表示 (招待・限定公開・作品の個別 URL・検索から移った直後、本体の下の
+  ホストからの移動、パスまで送ってくる外のサイト) では読み込まない。ビーコンの配信元
+  (`https://static.cloudflareinsights.com`) と送信先 (`https://cloudflareinsights.com`) は、読み込む
+  ページの CSP にだけ足す
+- **トークンを入れる (運営者)**: Cloudflare のダッシュボードの Web Analytics で、サイト `p5stage.org`
+  を **JS スニペットで手で入れる形** で追加し、表示された `token` の値を控える。
+  **自動挿入 (automatic setup / Cloudflare のプロキシが全ページに差し込む設定) は有効にしない** —
+  全ページに載り、CSP の nonce を付けて差し込まれるので、ここで絞った条件が効かなくなる。
+  ゾーンの設定で RUM (Web Analytics の自動挿入) がオフになっていることも確かめる。
+  控えたトークンは公開値なので、`PUBLIC_CF_WEB_ANALYTICS_TOKEN` に入れる PR を人が出す。
+  プライバシーポリシーの版が `null` の間は、入れても何も読み込まない
+- **止める**: `PUBLIC_CF_WEB_ANALYTICS_TOKEN` を空に戻す PR を出す (CSP からも外れる)
+- **数の読み方**: 数えるのは表示の回数で人数ではない。地域の除外・広告ブロッカー・クエリ付きや
+  許可外の参照元で読み込まなかった表示・Cloudflare 側のサンプリングで欠ける。研究に使わない
+- 手元 (`.dev.vars`) では空にして読み込まない。E2E はダミーのトークンを入れ、ビーコンの配信元と
+  送信先をテストの中で差し替える (`e2e/web-analytics.spec.ts`)。ほかのテストからも外へ出ない
+  よう、E2E のブラウザはこの 2 つのホストの名前を引けない (`playwright.config.ts`)
 
 ## リリース (版のタグ)
 

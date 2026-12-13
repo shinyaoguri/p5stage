@@ -29,8 +29,11 @@ import { env } from "cloudflare:workers";
 
 import SketchGrid from "../components/SketchGrid.astro";
 import TagChips from "../components/TagChips.astro";
+import WebAnalytics from "../components/WebAnalytics.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
+import { webAnalyticsPageToken } from "../lib/analytics/web-analytics";
 import { assetsOrigin } from "../lib/assets/delivery-origin";
+import { readPrivacyVersion } from "../lib/legal/config";
 import { toSketchCards } from "../lib/sketches/card";
 import {
   exploreHref,
@@ -134,6 +137,18 @@ Astro.response.headers.set(
   "Cache-Control",
   "public, max-age=0, must-revalidate"
 );
+
+/*
+ * 運営用の Cloudflare Web Analytics (#828 / ADR 0126 決定 1・2・8)。クエリの無い表示で、
+ * サイトのトークンとプライバシーポリシーの版があるときだけ準備し、このページの CSP に限って
+ * ビーコンの配信元と送信先を足す (ミドルウェアが `Astro.locals` から読む)。
+ */
+const webAnalyticsToken = webAnalyticsPageToken({
+  url: Astro.url,
+  token: env.PUBLIC_CF_WEB_ANALYTICS_TOKEN,
+  privacyVersion: readPrivacyVersion(),
+});
+if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
 ---
 
 {/* 続きのページは検索エンジンに並べない。中身が保存のたびにずれる URL なので。 */}
@@ -179,6 +194,7 @@ Astro.response.headers.set(
       )}
     </section>
   </main>
+  <WebAnalytics token={webAnalyticsToken} />
 </SiteLayout>
 
 <style>

@@ -45,6 +45,7 @@ import { isSketchId } from "../../lib/sketches/id";
 import { historySubject } from "../../lib/sketches/older-revisions";
 import { loadRelatedShelves } from "../../lib/sketches/related";
 import { cachedData } from "../../lib/http/read-cache";
+import { readPrivacyVersion } from "../../lib/legal/config";
 import { listRevisions } from "../../lib/sketches/revision-log";
 import { faceOf, latestAsFace } from "../../lib/sketches/sketch";
 import {
@@ -61,6 +62,10 @@ import {
   getSketchWithOwner,
   listTagsForSketch,
 } from "../../lib/sketches/store";
+import {
+  researchStatsEndpoint,
+  researchStatsOrigin,
+} from "../../lib/stats/research";
 
 export const prerender = false;
 
@@ -355,6 +360,27 @@ const thumbnailUrl =
     ? new URL(thumbnailPath(face.id, face.thumbnailRevision), assetsOrigin).href
     : undefined;
 
+/**
+ * 研究用の統計の送り先 (#825 / ADR 0126 決定 5・8)。一般公開の作品で、プライバシーポリシーの
+ * 版があり、受け口が設定されているときだけ。誰に対しても同じ値なので、共有キャッシュに載る
+ * HTML に入れてよい。送るかどうかの残り (停止の印・GPC / DNT・保存不可) はブラウザが決める。
+ *
+ * 送り先を持つページに限って、CSP の `connect-src` に受け口を足す (ミドルウェアが
+ * `Astro.locals` から読む)。本体の他のページの CSP は変えない (ADR 0075)。
+ */
+const statsOrigin = researchStatsOrigin(
+  env.PUBLIC_STATS_ORIGIN,
+  Astro.url.origin
+);
+const statsEndpoint = researchStatsEndpoint({
+  visibility: sketch.visibility,
+  privacyVersion: readPrivacyVersion(),
+  statsOrigin,
+});
+if (statsEndpoint !== null && statsOrigin !== null) {
+  Astro.locals.researchStatsOrigin = statsOrigin;
+}
+
 /** 中身が出せないときに、閲覧者へ見せる説明。 */
 const notice = (() => {
   if (past !== null) {
@@ -403,6 +429,7 @@ const notice = (() => {
     data-sketch-id={sketch.id}
     data-owner-id={String(sketch.ownerId)}
     data-visibility={sketch.visibility}
+    data-stats-endpoint={statsEndpoint ?? undefined}
     data-revision={shownRevision}
     data-head-revision={headRevision ?? undefined}
     data-past={past !== null ? "1" : undefined}
@@ -703,6 +730,7 @@ const notice = (() => {
   import { SketchShare } from "../../scripts/sketch/sketch-share";
   import { SketchView } from "../../scripts/sketch/sketch-view";
   import { mountSketchViewMode } from "../../scripts/sketch/sketch-view-mode";
+  import { startStatsViewBeacon } from "../../scripts/sketch/stats-beacon";
   import { startViewBeacon } from "../../scripts/sketch/view-beacon";
   import { mountColorSchemeSwitch } from "../../scripts/ui/color-scheme";
   import { mountFullscreenButton } from "../../scripts/ui/fullscreen-button";
@@ -713,11 +741,16 @@ const notice = (() => {
     // 閲覧の知らせ (ADR 0033 の決定 3)。「作品が動いた」と「作者本人ではない」の
     // 両方が分かってから送るので、下の 2 つがそれぞれ知らせる。
     const beacon = startViewBeacon(root.dataset.sketchId ?? "");
+    // 研究用の統計の環境計測 (#825 / ADR 0126)。送らない作品・環境では null。
+    const stats = startStatsViewBeacon(root);
     // 表示モード。保存値・`?view=` を当てるのは実行と独立。作品の顔がまだ無いページ (#718) では、
     // 中身が届いてから当てる (届かない閲覧者に空のコード欄を出さない)。
     const awaiting = root.dataset.awaiting !== undefined;
     new SketchView(root, {
-      onRendered: () => beacon?.rendered(),
+      onRendered: () => {
+        beacon?.rendered();
+        stats?.rendered();
+      },
       onReveal: () => mountSketchViewMode(root),
     });
     if (!awaiting) mountSketchViewMode(root);

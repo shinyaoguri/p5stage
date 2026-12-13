@@ -109,4 +109,77 @@ test.describe("2 つのタブからの保存 (#664)", () => {
     expect(saved["sketch.js"]).toContain("AFTER_RENAME_ELSEWHERE");
     await other.close();
   });
+
+  /*
+   * このタブの改名 (と AI の関与の申告) は Gist の見出しを書き、版を進める (#777)。
+   * 進んだ版を編集元に採ると、その間に別のタブが足したファイルを知らないまま照合を
+   * 通り、保存の差分がそのファイルを消す。見出しの更新では編集元を進めず、次の保存は
+   * 競合として扱う (中身が編集元と同じときだけ帯を出さずに送り直す)。下の 2 本は対。
+   */
+  test("別のタブでファイルを足した後にこのタブで改名して保存しても、足したファイルは消えない (#777)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "E2E 改名後の競合", "unlisted");
+    const gistId = await gistIdOf(page, id);
+
+    const other = await openInAnotherTab(page, id);
+    await addFile(other, "added.js");
+    await typeIntoEditor(other, "// ADDED_BEFORE_RENAME");
+    await saveAgain(other);
+
+    // 古いタブ (追加を知らない) で改名し、見出しの書き換えまで待つ。
+    const renamed = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/api/sketches/${id}/gist-title`) &&
+        response.ok()
+    );
+    await setProjectName(page, "E2E 改名後の競合 (改)");
+    await renamed;
+
+    await openFile(page, "sketch.js");
+    await typeIntoEditor(page, "// EDITED_AFTER_RENAME");
+    await page.locator("#save").click();
+
+    await expect(page.locator("#save-conflict-banner")).toBeVisible();
+    const kept = await readGistFiles(page.request, gistId);
+    expect(kept["added.js"]).toContain("ADDED_BEFORE_RENAME");
+    expect(kept["sketch.js"]).not.toContain("EDITED_AFTER_RENAME");
+
+    await page.locator("#save-conflict-merge").click();
+    await expect(fileTab(page, "added.js")).toBeVisible();
+    await saveAgain(page);
+    const saved = await readGistFiles(page.request, gistId);
+    expect(saved["added.js"]).toContain("ADDED_BEFORE_RENAME");
+    expect(saved["sketch.js"]).toContain("EDITED_AFTER_RENAME");
+    await other.close();
+  });
+
+  test("このタブで改名しただけなら、帯を出さずにそのまま保存できる (#777)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "E2E 改名だけ", "unlisted");
+    const gistId = await gistIdOf(page, id);
+
+    const renamed = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/api/sketches/${id}/gist-title`) &&
+        response.ok()
+    );
+    await setProjectName(page, "E2E 改名だけ (改)");
+    await renamed;
+
+    await openFile(page, "sketch.js");
+    await typeIntoEditor(page, "// EDITED_AFTER_OWN_RENAME");
+    await page.locator("#save").click();
+
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(page.locator("#save-conflict-banner")).toBeHidden();
+    const saved = await readGistFiles(page.request, gistId);
+    expect(saved["sketch.js"]).toContain("EDITED_AFTER_OWN_RENAME");
+    expect(Object.keys(saved)).toContain("!E2E 改名だけ (改).md");
+  });
 });

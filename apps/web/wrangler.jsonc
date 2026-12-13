@@ -164,6 +164,15 @@
     // 本体のオリジン。本体のホストでは要求の URL から引くので使わず、cast の顔が本体の API と
     // ログインの宛先を知るためだけに使う (#673)。
     "PUBLIC_WEB_ORIGIN": "https://p5stage.org",
+    // 研究用の統計の受け口 (#825 / ADR 0126。Worker は apps/stats)。一般公開の作品ページだけが
+    // ここへ送り、そのページの CSP の connect-src にだけ足す。空・読めない値なら送らない。
+    // プライバシーポリシーの版 (lib/legal/versions.ts) が null の間も送らない。
+    "PUBLIC_STATS_ORIGIN": "https://stats.p5stage.org",
+    // 運営用の Cloudflare Web Analytics のサイトのトークン (#828 / ADR 0126 決定 1・2)。公開値だが、
+    // 運営者が Cloudflare で発行して入れるまでは空のまま (空なら読み込まない)。入れても `/` と
+    // `/explore` の通常表示にしか載せず、プライバシーポリシーの版 (lib/legal/versions.ts) が
+    // null の間は読み込まない。手順は docs/operations.md の「Web Analytics」。
+    "PUBLIC_CF_WEB_ANALYTICS_TOKEN": "",
     // 孤児 blob を回収するまでの猶予 (時間 — Phase 3-5b)。マークが付いてからこの長さを
     // 過ぎたものだけ消す。手放した実体をもう一度持ち込む経路は開いているので、週を
     // またいで気付ける長さにしてある。E2E は `--var` で 0 にして回収を確かめる。

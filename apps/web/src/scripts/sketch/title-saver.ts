@@ -9,7 +9,9 @@
  *
  * 書き戻せたら、Gist の見出し (タイトルファイル) も新しい名前にする (#303 / ADR 0046)。
  * 中身の保存はコードを変えたときしか走らないので、名前だけを変えると古い見出しが
- * 残り続けるため。Gist の版が進むので、書いた後の版を `onRevision` で知らせる。
+ * 残り続けるため。Gist の版は進むが、その版はエディタに知らせない (#777)。見出しの
+ * 書き換えは書いた時点の Gist の上に載り、別のタブが足したファイルも含みうるので、
+ * 保存の編集元にしてはいけない。次の保存の版の照合 (#664) が食い違いとして扱う。
  *
  * 失敗しても投げない。名前が書き戻せないことは編集を止める理由にならないので、
  * 伝えるだけにして次の変更でまた試みる。中身の保存 (SketchSaver) と同じ方針。
@@ -24,12 +26,6 @@ const SAVE_DELAY_MS = 800;
 export interface TitleSaverOptions {
   /** 送れなかった。文言は利用者に見せる形にしてある。 */
   onError?(message: string): void;
-  /**
-   * Gist の見出しを書き換えて、Gist の版が進んだ。エディタは下書きの「どの版の上に
-   * 書いたか」をこれへ進める (#168 — ライセンスの変更と同じ)。書いている間に別の作品へ
-   * 移っていることがあるので、どの作品の版かも渡す。
-   */
-  onRevision?(sketchId: string, revision: string): void;
 }
 
 /** Gist の見出しを書き換えられなかったときの文言。名前そのものは変わっている。 */
@@ -38,7 +34,6 @@ export const GIST_TITLE_ERROR =
 
 export class TitleSaver {
   readonly #onError: TitleSaverOptions["onError"];
-  readonly #onRevision: TitleSaverOptions["onRevision"];
   #timer: ReturnType<typeof setTimeout> | null = null;
   #pending: { sketchId: string; title: string } | null = null;
   /** 最後に送れた名前。同じ値を送り直さないために持つ。 */
@@ -49,7 +44,6 @@ export class TitleSaver {
 
   constructor(options: TitleSaverOptions = {}) {
     this.#onError = options.onError;
-    this.#onRevision = options.onRevision;
   }
 
   /**
@@ -80,8 +74,10 @@ export class TitleSaver {
   /**
    * 「この名前は正本に載っている」ことを覚える。
    *
-   * 開いた直後と初回保存の直後に呼ぶ。読んだ名前をそのまま送り返すリクエストを
-   * 省くため。
+   * 渡すのは正本に載ったと分かっている名前だけ — 読み込んだ名前と、作品を作ったときに
+   * 送った名前 (改名が送れた名前はここが自分で覚える)。読んだ名前をそのまま送り返す
+   * リクエストを省くため。コードの保存が着地した時点の画面の名前は渡さない (#780)。
+   * 送信待ちの改名を送れたことにしてしまい、PATCH が省かれる。
    */
   markSent(sketchId: string, title: string): void {
     this.#sent.set(sketchId, title.trim());
@@ -169,13 +165,6 @@ export class TitleSaver {
         error?: string;
       };
       if (body.error !== "terms_required") this.#onError?.(GIST_TITLE_ERROR);
-      return;
-    }
-    const body = (await response.json().catch(() => null)) as {
-      revision?: unknown;
-    } | null;
-    if (typeof body?.revision === "string" && body.revision !== "") {
-      this.#onRevision?.(sketchId, body.revision);
     }
   }
 

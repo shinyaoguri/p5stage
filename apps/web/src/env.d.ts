@@ -13,7 +13,18 @@ declare module "virtual:p5-types" {
 type Runtime = import("@astrojs/cloudflare").Runtime;
 
 declare namespace App {
-  // Astro の App.Locals に宣言マージで Cloudflare の実行コンテキストを足すための空 interface。
-  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-  interface Locals extends Runtime {}
+  // Astro の App.Locals に宣言マージで Cloudflare の実行コンテキストを足す。
+  interface Locals extends Runtime {
+    /**
+     * 研究用の統計の受け口のオリジン (#825 / ADR 0126)。送り先を持つ作品ページだけが入れ、
+     * ミドルウェアがそのページの CSP の `connect-src` に足す。
+     */
+    researchStatsOrigin?: string;
+    /**
+     * 運営用の Cloudflare Web Analytics を読み込む準備をしたページか (#828 / ADR 0126)。
+     * `/` と `/explore` だけが立て、ミドルウェアがそのページの CSP の `script-src` に
+     * ビーコンの配信元を、`connect-src` に送信先を足す。
+     */
+    webAnalytics?: boolean;
+  }
 }

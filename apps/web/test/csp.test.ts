@@ -168,6 +168,38 @@ describe("finalizeCsp の connect-src (cast の顔 — #673)", () => {
   });
 });
 
+describe("finalizeCsp の script-src のオリジン (Web Analytics — #828)", () => {
+  it("足すオリジンを script-src と script-src-elem に nonce と並べて足す", () => {
+    const finalized = directives(
+      finalizeCsp(`${ASTRO_HEADER}; script-src-elem 'self' 'sha256-abc='`, {
+        previewOrigin: null,
+        assetsOrigin: null,
+        scriptSources: ["https://static.cloudflareinsights.com"],
+        nonce: NONCE,
+      })
+    );
+    for (const name of ["script-src", "script-src-elem"]) {
+      expect(finalized.get(name)).toContain(
+        "https://static.cloudflareinsights.com"
+      );
+      expect(finalized.get(name)).toContain(`'nonce-${NONCE}'`);
+    }
+  });
+
+  it("無ければ script-src にオリジンを足さない (ほかのページ)", () => {
+    const finalized = directives(
+      finalizeCsp(ASTRO_HEADER, {
+        previewOrigin: null,
+        assetsOrigin: null,
+        nonce: NONCE,
+      })
+    );
+    expect(
+      finalized.get("script-src")?.filter((value) => value.startsWith("https:"))
+    ).toEqual([]);
+  });
+});
+
 describe("createCspNonce", () => {
   it("応答ごとに違う 128 bit の値を base64 で返す", () => {
     const a = createCspNonce();

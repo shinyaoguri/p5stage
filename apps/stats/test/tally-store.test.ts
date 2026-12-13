@@ -18,6 +18,7 @@ import {
   TALLY_SELECT,
   flushTally,
   incrementArgs,
+  purgeExpired,
   type TallyRow,
 } from "../src/tally-store";
 
@@ -154,5 +155,29 @@ describe("flushTally", () => {
   it("累計が空なら何も書かない", async () => {
     await flushTally(db, "2027-01", [], NOW);
     expect(counts()).toEqual([]);
+  });
+});
+
+describe("purgeExpired (#829)", () => {
+  it("確定から 24 か月を過ぎた月の行だけを消す", async () => {
+    for (const month of ["2026-12", "2027-01", "2027-02"]) {
+      await flushTally(db, month, [row(3)], NOW);
+    }
+    // 2029-02 (JST) の時点: 2027-01 は 2027-02-01 に明けてから 24 か月を過ぎた。2027-02 はまだ。
+    await purgeExpired(db, new Date("2029-02-01T00:00:00+09:00"));
+    expect(counts().map((r) => r.month_jst)).toEqual(["2027-02"]);
+  });
+
+  it("月の境は JST で数える", async () => {
+    await flushTally(db, "2027-01", [row(3)], NOW);
+    // UTC ではまだ 1 月 31 日だが、JST では 2029-02-01 になっている。
+    await purgeExpired(db, new Date("2029-01-31T15:00:00Z"));
+    expect(counts()).toEqual([]);
+  });
+
+  it("期限の前の月は残す", async () => {
+    await flushTally(db, "2027-01", [row(3)], NOW);
+    await purgeExpired(db, new Date("2029-01-31T14:59:59Z"));
+    expect(counts().map((r) => r.month_jst)).toEqual(["2027-01"]);
   });
 });

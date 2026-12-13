@@ -10,7 +10,10 @@
  *   アセットの一覧はここから来る。本番は `https:` に含まれるが、http の開発環境と
  *   E2E では含まれないので、名指しで足す
  * - `connect-src`: cast の顔が呼ぶ本体の API (#673 / ADR 0081 決定 2)。本体のページは
- *   自分のオリジンしか呼ばないので足さない
+ *   自分のオリジンしか呼ばないので足さない。例外は、研究用の統計の受け口を足す作品ページ
+ *   (#825) と、運営用の Web Analytics の送信先を足す `/` と `/explore` (#828 / ADR 0126)
+ * - `script-src` のオリジン: 運営用の Web Analytics のビーコンの配信元 (#828)。読み込む
+ *   ページだけで足す
  * - `frame-ancestors 'none'`: 本体を他所に埋め込ませない。`<meta>` では効かず、
  *   ヘッダーでだけ効くので、ヘッダーを仕上げるここに置く
  * - `script-src` の nonce: Cloudflare の JavaScript Detections が差し込むインライン
@@ -39,6 +42,8 @@ export interface CspRuntimeSources {
   assetsOrigin: string | null;
   /** `connect-src` に足すオリジン (cast の顔から呼ぶ本体 — #673)。 */
   connectSources?: readonly string[];
+  /** `script-src` に足すオリジン (Web Analytics のビーコンの配信元 — #828)。 */
+  scriptSources?: readonly string[];
   /** 応答ごとの nonce (base64)。 */
   nonce: string;
 }
@@ -84,6 +89,7 @@ export function finalizeCsp(
     sketchOriginSource = null,
     assetsOrigin,
     connectSources = [],
+    scriptSources = [],
     nonce,
   }: CspRuntimeSources
 ): string {
@@ -107,10 +113,10 @@ export function finalizeCsp(
 
   // 要素のスクリプトは `script-src-elem` があればそちらだけで判定される (ブラウザは
   // `script-src` へ戻らない) ので、ある方すべてに足す。
-  const nonceSource = `'nonce-${nonce}'`;
-  append(directives, "script-src", [nonceSource]);
+  const scripts = [...scriptSources, `'nonce-${nonce}'`];
+  append(directives, "script-src", scripts);
   if (directives.has("script-src-elem")) {
-    append(directives, "script-src-elem", [nonceSource]);
+    append(directives, "script-src-elem", scripts);
   }
 
   return serialize(directives);

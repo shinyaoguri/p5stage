@@ -106,6 +106,70 @@ test.describe("見本帳", () => {
   });
 });
 
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`更新の知らせ方の 3 案が 3 つの場面で並び、作品に重ならない (${colorScheme})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/design#trial-update-notice");
+    const trial = page.locator("#trial-update-notice");
+    await expect(trial.locator(".design-trial-issue")).toHaveAttribute(
+      "href",
+      /\/issues\/834$/
+    );
+    const options = trial.locator(".design-trial-option");
+    await expect(options).toHaveCount(3);
+    // 知らせは入力のフォーカスを奪わない (#834)。
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe(
+      "BODY"
+    );
+    for (const option of await options.all()) {
+      const scenes = option.locator(".scene");
+      await expect(scenes).toHaveCount(3);
+      await expect(scenes.locator(".scene-name")).toHaveText([
+        "エディタ",
+        "作品ページ",
+        "全画面の鑑賞中",
+      ]);
+      expect(
+        await option.evaluate((el) => el.scrollWidth - el.clientWidth)
+      ).toBeLessThanOrEqual(0);
+      // 全画面の映像の上には札も帯も出さない。
+      const fullscreen = option.locator('.scene[data-scene="fullscreen"]');
+      await expect(
+        fullscreen.locator(".update-tag, .update-strip, .scene-menu")
+      ).toHaveCount(0);
+      // 札と帯は作品の図形に重ならない (メニューは開いた間だけ重なる見本なので除く)。
+      for (const scene of await scenes.all()) {
+        const art = await scene.locator(".scene-art").boundingBox();
+        for (const notice of await scene
+          .locator(".update-tag, .update-strip")
+          .all()) {
+          const box = await notice.boundingBox();
+          expect(art && box).toBeTruthy();
+          const overlaps =
+            box!.x < art!.x + art!.width &&
+            art!.x < box!.x + box!.width &&
+            box!.y < art!.y + art!.height &&
+            art!.y < box!.y + box!.height;
+          expect(overlaps).toBe(false);
+        }
+      }
+    }
+    // サービスの更新 (知らせの青) と作品の新しい保存版 (主色) を色で分ける。
+    const work = await trial
+      .locator(".work-update")
+      .first()
+      .evaluate((el) => getComputedStyle(el, "::after").backgroundColor);
+    const service = await trial
+      .locator(".update-tag-mark")
+      .first()
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(service).not.toBe(work);
+  });
+}
+
 test.describe("研究用統計の停止の設定の案 (#827)", () => {
   for (const colorScheme of ["light", "dark"] as const) {
     test(`3 案とも 4 つの状態を描き分け、狭い画面に収まる (${colorScheme})`, async ({
