@@ -197,7 +197,7 @@ jobs:
         run: npx wrangler deploy --dry-run
         working-directory: apps/web
 
-  # E2E 2 台と撮影が同じ判定を使う。PR の全ファイルが文書と確認できたときだけ省く。
+  # E2E の全台と撮影が同じ判定を使う。PR の全ファイルが文書と確認できたときだけ省く。
   # paths-ignore でワークフローを止めると required の ci-gate が報告されない。
   scope:
     runs-on: ubuntu-latest
@@ -231,10 +231,10 @@ jobs:
     if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     strategy:
-      # 片方が落ちても他方の失敗と揺れを記録する。各台の D1・R2・偽 GitHub は独立。
+      # 1 台が落ちても残りの台の失敗と揺れを記録する。各台の D1・R2・偽 GitHub は独立。
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-playwright
