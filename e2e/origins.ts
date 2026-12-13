@@ -28,6 +28,12 @@ export const FAKE_GITHUB_PORT = 8792;
 export const STATS_PORT = 8794;
 
 /**
+ * 偽 CDN (`fake-cdn/server.ts` — #787)。通常の E2E のブラウザは外部の名前を引けないので、既定の
+ * スケッチが読む p5.js の CDN の名前だけをここへ振り向け、npm の p5 で答える (playwright.config.ts)。
+ */
+export const FAKE_CDN_PORT = 8795;
+
+/**
  * `wrangler dev` が開くデバッガの受け口。
  *
  * 既定は両方とも 9229 で、2 つ同時に立てると**後から起動した方が取り合いに負ける**。
@@ -48,6 +54,7 @@ export const E2E_PORTS = [
   { port: PREVIEW_PORT, role: "preview" },
   { port: FAKE_GITHUB_PORT, role: "偽 GitHub" },
   { port: STATS_PORT, role: "研究用の統計の受け口" },
+  { port: FAKE_CDN_PORT, role: "偽 CDN" },
   { port: WEB_INSPECTOR_PORT, role: "web の inspector" },
   { port: PREVIEW_INSPECTOR_PORT, role: "preview の inspector" },
   { port: STATS_INSPECTOR_PORT, role: "受け口の inspector" },
