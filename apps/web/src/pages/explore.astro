@@ -148,8 +148,6 @@ const text = PAGE_TEXT[sort];
 
 // 公開作品しか出さないのでエッジに載せる (作品ページの公開時と同じ)。
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
-
-Astro.locals.publicMarkdown = true;
 ---
 
 {/* 続きのページは検索エンジンに並べない。中身が保存のたびにずれる URL なので。 */}

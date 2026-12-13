@@ -13,8 +13,7 @@ declare module "virtual:p5-types" {
 type Runtime = import("@astrojs/cloudflare").Runtime;
 
 declare namespace App {
-  interface Locals extends Runtime {
-    /** ログイン不要で公開している本文に限り、Markdown でも配る (#786)。 */
-    publicMarkdown?: boolean;
-  }
+  // Astro の App.Locals に宣言マージで Cloudflare の実行コンテキストを足すための空 interface。
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
+  interface Locals extends Runtime {}
 }

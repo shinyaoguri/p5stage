@@ -1,4 +1,7 @@
-import { pageMarkdown } from "./page-markdown";
+import { isGitHubLogin, sketchPath } from "../sketches/content";
+import { isSketchId } from "../sketches/id";
+import { LICENSE_SHORT_NAME, LICENSE_URL } from "../sketches/license";
+import type { PublicSketchSummary } from "../sketches/store";
 
 /**
  * HTML と Markdown の優先度を比べ、同率なら明示された Markdown を選ぶ。
@@ -25,42 +28,164 @@ function prefersMarkdown(accept: string): boolean {
   return markdown > 0 && markdown >= (html ?? text ?? any ?? 0);
 }
 
-/** 公開ページが描画を終えてから配り分ける。通常の HTML はストリームのまま渡す。 */
+export const SITE_GUIDE = `# p5stage
+
+p5stage は、ブラウザで p5.js のスケッチを書き、動かし、共有できるサービスです。
+作品ページでは実行結果とコードを見比べ、過去の版やライブ制作の様子を見られます。
+スタジオでは授業やワークショップの参加者が作品を持ち寄れます。
+
+## 使い方
+
+- [エディタ](https://p5stage.org/edit)でログインせずに制作を始められます。
+- GitHub でログインすると、作品を自分の Gist に保存できます。
+- 公開作品の閲覧にログインは要りません。
+
+## エージェントによる参照
+
+利用者が指定した作品の URL に Accept: text/markdown を付けてください。
+公開一覧に載る作品の題、作者、説明、ライセンスを返します。
+一覧の巡回、コードや過去の版の一括取得は控えてください。
+`;
+
+const CACHE_SECONDS = 60;
+export const MARKDOWN_RATE_PERIOD = 60;
+
+interface SummarySources {
+  readonly cache: Pick<Cache, "match" | "put">;
+  readonly limiter: {
+    limit(options: { key: string }): Promise<{ success: boolean }>;
+  };
+  readonly load: (id: string) => Promise<PublicSketchSummary | null>;
+}
+
+/** 投稿の見出しやリンク記法が案内の一部にならないよう、1 行のテキストにする。 */
+function plain(text: string): string {
+  return text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[\\*_`[\]<>#]/g, "\\$&");
+}
+
+function renderSummary(summary: PublicSketchSummary): string {
+  return (
+    [
+      "# " + plain(summary.title),
+      "作者 @" + summary.login,
+      plain(summary.description),
+      "ライセンス [" + LICENSE_SHORT_NAME + "](" + LICENSE_URL + ")",
+    ]
+      .filter(Boolean)
+      .join("\n\n") + "\n"
+  );
+}
+
+function unavailable(status: number): Response {
+  const headers = new Headers({ "Cache-Control": "no-store", Vary: "Accept" });
+  if (status === 429 || status === 503)
+    headers.set("Retry-After", String(MARKDOWN_RATE_PERIOD));
+  // null の 404 は Astro がエラーページに回し、同じ作品をもう一度照会する。
+  return new Response(status === 404 ? "Not Found\n" : null, {
+    status,
+    headers,
+  });
+}
+
+function markdown(
+  request: Request,
+  body: string,
+  cacheControl: string
+): Response {
+  return new Response(request.method === "HEAD" ? null : body, {
+    headers: {
+      "Content-Type": "text/markdown; charset=utf-8",
+      "Cache-Control": cacheControl,
+      Vary: "Accept",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+    },
+  });
+}
+
+/** ID だけを鍵にし、古い作者名・恒久リンク・追跡用のクエリも 1 件にまとめる。 */
+async function readSummary(
+  url: URL,
+  id: string,
+  sources: SummarySources
+): Promise<PublicSketchSummary | Response> {
+  const key = new Request(new URL("/__markdown/v1/" + id, url.origin));
+  try {
+    const hit = await sources.cache.match(key);
+    if (hit) return await hit.json<PublicSketchSummary>();
+  } catch {
+    // キャッシュが不調でも D1 の上限は必ず通す。
+  }
+
+  try {
+    const { success } = await sources.limiter.limit({ key: "public-sketch" });
+    if (!success) return unavailable(429);
+  } catch {
+    return unavailable(503);
+  }
+
+  const summary = await sources.load(id);
+  if (!summary) return unavailable(404);
+  try {
+    await sources.cache.put(
+      key,
+      Response.json(summary, {
+        headers: { "Cache-Control": "max-age=" + CACHE_SECONDS },
+      })
+    );
+  } catch {
+    // 保存できなければ今回の結果だけを返す。
+  }
+  return summary;
+}
+
+/** Markdown は HTML 描画の前に完結させ、対象外でも重い処理へ戻さない (#786)。 */
 export async function negotiatePage(
   request: Request,
-  response: Response
+  url: URL,
+  next: () => Promise<Response>,
+  sources: SummarySources
 ): Promise<Response> {
-  if (
-    (request.method !== "GET" && request.method !== "HEAD") ||
-    response.status !== 200 ||
-    !/^text\/html(?:\s*;|$)/i.test(response.headers.get("Content-Type") ?? "")
-  )
-    return response;
-
-  const headers = new Headers(response.headers);
-  const vary = headers
-    .get("Vary")
-    ?.toLowerCase()
-    .split(/\s*,\s*/);
-  if (!vary?.includes("accept") && !vary?.includes("*"))
-    headers.append("Vary", "Accept");
-
+  if (request.method !== "GET" && request.method !== "HEAD") return next();
   if (!prefersMarkdown(request.headers.get("Accept") ?? "")) {
-    return new Response(response.body, { headers });
+    const response = await next();
+    const headers = new Headers(response.headers);
+    const vary = headers
+      .get("Vary")
+      ?.toLowerCase()
+      .split(/\s*,\s*/);
+    if (!vary?.includes("accept") && !vary?.includes("*"))
+      headers.append("Vary", "Accept");
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
   }
 
-  headers.set("Content-Type", "text/markdown; charset=utf-8");
-  for (const key of [
-    "Content-Length",
-    "Content-Encoding",
-    "Content-Range",
-    "Transfer-Encoding",
-    "ETag",
-    "Last-Modified",
-  ]) {
-    headers.delete(key);
+  if (url.pathname === "/")
+    return markdown(request, SITE_GUIDE, "public, max-age=3600");
+  if (url.searchParams.has("rev")) return unavailable(406);
+
+  const match = /^\/(?:@([^/]+)|s)\/([^/]+)\/?$/.exec(url.pathname);
+  if (!match) return unavailable(406);
+  const [, login, id] = match;
+  if (!id || !isSketchId(id) || (login !== undefined && !isGitHubLogin(login)))
+    return unavailable(404);
+  const summary = await readSummary(url, id, sources);
+  if (summary instanceof Response) return summary;
+  if (login !== summary.login) {
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: sketchPath(summary.login, id),
+        "Cache-Control": "no-store",
+        Vary: "Accept",
+      },
+    });
   }
-  const body =
-    request.method === "HEAD" ? null : pageMarkdown(await response.text());
-  return new Response(body, { headers });
+  return markdown(request, renderSummary(summary), "no-store");
 }

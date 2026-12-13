@@ -26,8 +26,6 @@ const studios = await listPublicStudios(env.DB, Date.now(), STUDIO_LIST_LIMIT);
 const canonicalUrl = new URL(STUDIO_LIST_PATH, Astro.url.origin).href;
 
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
-
-Astro.locals.publicMarkdown = true;
 ---
 
 <SiteLayout

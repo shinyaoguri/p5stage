@@ -333,6 +333,28 @@ export async function createSketchFromGist(
   };
 }
 
+export interface PublicSketchSummary {
+  readonly login: string;
+  readonly title: string;
+  readonly description: string;
+}
+
+/** Markdown 用。作品 ID の索引で 1 件を引き、一覧に載る作品の概要だけを返す (#786)。 */
+export function getPublicSketchSummary(
+  db: D1Database,
+  id: string
+): Promise<PublicSketchSummary | null> {
+  return db
+    .prepare(
+      `SELECT u.login, s.title, s.description
+       FROM sketches s
+       JOIN users u ON u.id = s.owner_id
+      WHERE s.id = ? AND ${LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX}`
+    )
+    .bind(id)
+    .first<PublicSketchSummary>();
+}
+
 /**
  * 作品を作者ごと引く。作品ページが要るのはこの形 (ログイン不要 — 要件 3.4)。
  *

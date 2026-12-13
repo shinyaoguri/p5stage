@@ -77,15 +77,6 @@ test.describe("スタジオの一覧", () => {
       await expect(outsider).toHaveURL(`/studios/${id}`);
       await expect(outsider.locator("#studio-title")).toHaveText(title);
 
-      // Markdown は公開中でも未ログインの表示だけ。主催向けの情報は配らない。
-      const markdown = { headers: { Accept: "text/markdown" } };
-      const guest = await outsider.request.get(`/studios/${id}`, markdown);
-      expect(guest.headers()["content-type"]).toContain("text/markdown");
-      expect(guest.headers()["cache-control"]).toContain("private");
-      expect(await guest.text()).toContain(`# ${title}`);
-      const host = await page.request.get(`/studios/${id}`, markdown);
-      expect(host.headers()["content-type"]).toContain("text/html");
-
       // 検索の語から見つかる。
       await outsider.goto(`/search?q=${stamp}`);
       await expect(
@@ -109,9 +100,7 @@ test.describe("スタジオの一覧", () => {
       await outsider.goto(`/search?q=${stamp}`);
       await expect(outsider.locator(`[data-studio-id='${id}']`)).toHaveCount(0);
       // ページそのものは URL を知る人に見えたまま。
-      const unlisted = await outsider.request.get(`/studios/${id}`, markdown);
-      expect(unlisted.status()).toBe(200);
-      expect(unlisted.headers()["content-type"]).toContain("text/html");
+      expect((await outsider.request.get(`/studios/${id}`)).status()).toBe(200);
     } finally {
       await outsiderCtx.close();
       await memberCtx.close();

@@ -78,8 +78,6 @@ const ignored = query.kind === "empty" ? [] : query.ignored;
 
 // 公開作品しか出さないのでエッジに載せる (フィード・タグ別一覧と同じ)。
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
-
-Astro.locals.publicMarkdown = true;
 ---
 
 <SiteLayout

@@ -51,6 +51,7 @@ import { CSP_HEADER, createCspNonce, finalizeCsp } from "./lib/csp/policy";
 import { drainRequestBody } from "./lib/http/body";
 import { negotiatePage } from "./lib/http/markdown-response";
 import { sketchOriginTemplate } from "./lib/preview/run-origin";
+import { getPublicSketchSummary } from "./lib/sketches/store";
 import { legacyClassRedirect } from "./lib/studios/paths";
 
 /**
@@ -243,9 +244,20 @@ async function serveWeb(
   const cast = castCorsOrigin(request, url);
   if (cast !== null && request.method === "OPTIONS") return castPreflight(cast);
 
-  const response =
-    legacyRedirect(request, url) ?? withRuntimeCsp(await next(), url, "web");
-  return cast === null ? response : withCastCors(response, cast);
+  const render = async () => withRuntimeCsp(await next(), url, "web");
+  if (url.pathname.startsWith("/api/")) {
+    const response = await render();
+    return cast === null ? response : withCastCors(response, cast);
+  }
+  if (url.pathname === "/llms.txt") return render();
+  return (
+    legacyRedirect(request, url) ??
+    negotiatePage(request, url, render, {
+      cache: (caches as unknown as { readonly default: Cache }).default,
+      limiter: env.MARKDOWN_RATE_LIMITER,
+      load: (id) => getPublicSketchSummary(env.DB, id),
+    })
+  );
 }
 
 export const onRequest = defineMiddleware(async (context, next) => {
@@ -283,9 +295,6 @@ export const onRequest = defineMiddleware(async (context, next) => {
       wantsAsset || isCastPagePath(url.pathname)
         ? new Response(null, { status: 404 })
         : await serveWeb(request, url, next);
-    if (context.locals.publicMarkdown) {
-      response = await negotiatePage(request, response);
-    }
   }
 
   // 応答を作った後に、誰も読まなかった本文を読み捨てる (#38)。

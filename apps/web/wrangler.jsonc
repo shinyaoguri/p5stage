@@ -91,6 +91,13 @@
   // (`LIKE_RATE_LIMIT_PERIOD_SECONDS`) と揃える — ずれていないことは
   // `test/like-rate-limit.test.ts` が見る。ローカル (`wrangler dev`) でも数える。
   "ratelimits": [
+    // 拠点ごとに、公開作品の Markdown で D1 を引く回数を全員合わせて数える (#786)。
+    // キャッシュにある概要と静的な案内は数えない。
+    {
+      "name": "MARKDOWN_RATE_LIMITER",
+      "namespace_id": "786001",
+      "simple": { "limit": 30, "period": 60 },
+    },
     {
       "name": "LIKE_RATE_LIMITER",
       "namespace_id": "201001",

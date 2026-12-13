@@ -83,8 +83,6 @@ const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 // **誰も付けていないタグでも 404 にしない** — タグは自由語彙で、「まだ無い」は
 // 壊れた URL ではなく普通の状態。空の一覧を返す。
 Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
-
-Astro.locals.publicMarkdown = true;
 ---
 
 {/* 続きのページは検索エンジンに並べない (中身が保存のたびにずれる)。 */}

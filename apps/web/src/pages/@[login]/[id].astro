@@ -256,12 +256,11 @@ const related = await loadRelatedShelves(env.DB, sketch, assetsOrigin);
 // 公開作品はエッジに載せる — 閲覧が伸びても Worker まで来る回数が増えない。
 //
 // Gist から取る版が今は取れなかったページも載せない — 直れば次の閲覧で開ける。
-const publicPage =
-  sketch.visibility === "public" && past?.kind !== "unavailable";
-Astro.locals.publicMarkdown = publicPage;
 Astro.response.headers.set(
   "Cache-Control",
-  publicPage ? "public, max-age=0, s-maxage=60" : "private, no-store"
+  sketch.visibility === "public" && past?.kind !== "unavailable"
+    ? "public, max-age=0, s-maxage=60"
+    : "private, no-store"
 );
 
 /**
@@ -450,9 +449,6 @@ const notice = (() => {
           {broadcastable && (
             <p
               class="sketch-broadcast"
-              data-markdown-ignore={
-                !broadcasting || past !== null ? "" : undefined
-              }
               title="作者がいまエディタで書いています。保存のたびにこのページも進みます"
             >
               ライブ
