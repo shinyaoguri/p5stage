@@ -39,14 +39,10 @@ afterEach(() => {
 });
 
 describe("TitleSaver", () => {
-  it("名前を書き戻した後に Gist の見出しを揃え、進んだ版を知らせる", async () => {
-    const calls = stubFetch(
-      json(200, {}),
-      json(200, { revision: "rev2", committedAt: 5_000 })
-    );
-    const onRevision = vi.fn();
+  it("名前を書き戻した後に Gist の見出しを揃える", async () => {
+    const calls = stubFetch(json(200, {}), json(200, { revision: "rev2" }));
     const onError = vi.fn();
-    const saver = new TitleSaver({ onRevision, onError });
+    const saver = new TitleSaver({ onError });
 
     saver.schedule("abc", "新しい名前");
     await saver.flush();
@@ -55,8 +51,6 @@ describe("TitleSaver", () => {
       { url: "/api/sketches/abc", method: "PATCH" },
       { url: "/api/sketches/abc/gist-title", method: "POST" },
     ]);
-    // 版ができた時刻も渡す (保存の応答と行き違ったときに比べる — #778)。
-    expect(onRevision).toHaveBeenCalledWith("abc", "rev2", 5_000);
     expect(onError).not.toHaveBeenCalled();
   });
 
@@ -72,28 +66,15 @@ describe("TitleSaver", () => {
     expect(onError).toHaveBeenCalledWith("凍結");
   });
 
-  it("Gist がまだ無ければ (revision が null) 版を知らせない", async () => {
-    stubFetch(json(200, {}), json(200, { revision: null }));
-    const onRevision = vi.fn();
-    const saver = new TitleSaver({ onRevision });
-
-    saver.schedule("abc", "新しい名前");
-    await saver.flush();
-
-    expect(onRevision).not.toHaveBeenCalled();
-  });
-
   it("Gist に書けなければ、名前は変わったまま次の保存で揃うと伝える", async () => {
     stubFetch(json(200, {}), json(502, { error: "github" }));
     const onError = vi.fn();
-    const onRevision = vi.fn();
-    const saver = new TitleSaver({ onError, onRevision });
+    const saver = new TitleSaver({ onError });
 
     saver.schedule("abc", "新しい名前");
     await saver.flush();
 
     expect(onError).toHaveBeenCalledWith(GIST_TITLE_ERROR);
-    expect(onRevision).not.toHaveBeenCalled();
   });
 
   it("利用規約への同意が要ると断られたら黙る (次の保存が尋ねる)", async () => {
