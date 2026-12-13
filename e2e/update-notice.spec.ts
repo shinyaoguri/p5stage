@@ -35,13 +35,37 @@ async function serveRevision(
   return { count: () => requests };
 }
 
-/** 時計を進めて問い合わせを 1 回起こし、応答を受けるまで待つ。 */
+/**
+ * ページがすでに積んだタイマーと次の描画を、早送りせずに (偽の時計を実時間で流したまま) 済ませる。
+ *
+ * Monaco は打鍵ごとに入力遅延を計測し、次の描画とその後の `setTimeout` で締める。偽の時計の
+ * `performance.getEntriesByName` は常に空を返すので、締めるたびに計測は例外を投げる。その
+ * タイマーが早送りの中で走ると `fastForward` そのものが失敗する (#868)。偽の時計はタイマーを
+ * 期限・登録順に走らせるので、次の描画の中で登録した `setTimeout` が走った時点で、それより前に
+ * 積まれた計測のタイマーは走り終えている。
+ */
+async function settleTimers(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => setTimeout(resolve));
+      })
+  );
+}
+
+/**
+ * 時計を進めて問い合わせを 1 回起こし、それが届くまで待つ。
+ *
+ * ページが応答を当てる前に次の早送りへ進むことがあるが、次の時刻は引き始めた時刻から数える
+ * (`revision-watch.ts`) ので、応答が早送りの後に届いても次の問い合わせは取りこぼさない。
+ */
 async function checkAfter(
   page: Page,
   revision: { count: () => number },
   time: string
 ): Promise<void> {
   const before = revision.count();
+  await settleTimers(page);
   await page.clock.fastForward(time);
   await expect.poll(revision.count).toBe(before + 1);
 }
@@ -255,6 +279,8 @@ test("エディタの投影表示の鑑賞中は札を出さず、出るボタ�
   await markPage(page);
 
   await confirmNewRevision(page, revision);
+  // 印は知らせを当てた後に付くので、当てたのを待ってから一度きりの判定をする。
+  await expect(page.locator("html")).toHaveAttribute("data-service-update", "");
   await expect(page.locator("#exit-screen")).toBeVisible();
   expect(await markOf(page, "#exit-screen")).not.toBe("none");
   await expect(updateTag(page)).toBeHidden();
