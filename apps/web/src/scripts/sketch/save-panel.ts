@@ -11,22 +11,12 @@
  * 「作るたびに選ぶ」ではなく「自分の既定を持つ」で足りる。決めた通りに作られたことは
  * 初回の保存でトーストが言う (edit.astro)。
  *
- * 保存の状態は文字ではなく**保存アイコンそのもの**が持つ (#41 の 6)。移植元は
- * canvastage の `#share-btn.saved` / `.dirty`。
- *
- * **アイコンは GitHub のマーク** (#87 の段階 4)。フロッピーだった頃は「保存した」ことは
- * 分かっても**どこに保存されたのか**がアイコンから読めず、Gist に載っているかどうかは
- * 「GitHub リンクのアイコンが増えたこと」で示していた (増減は気付きにくい)。
- * 保存先そのものをアイコンにすれば、色を見るだけで載っているかどうかが分かる。
- *
- * 置き場は**右上の操作列**。段階 4 では中央 (作品の名前の右) へ移したが、そこは
- * 作品そのものの場所で、保存を混ぜると名前の一部のように読めた。**押すボタンは右上へ
- * 揃える** — どこに保存されるかはアイコンが示すので、置き場所に頼らなくてよい。
+ * 中央のタイトルの隣に、保存先の Gist の短い版とクラウドの状態をまとめる。
  *
  * 読み方は 2 軸。**色 = Gist に載っているか / ドット = 手元に送っていない変更があるか**。
  *
  * - 灰 … まだ Gist に載っていない
- * - 緑 … 載っている
+ * - チェック付きの雲 … 保存済み
  * - 橙のドット … 未保存の変更がある (色は載っているかどうかのまま)
  * - 明滅 … 送っている最中
  * - 赤 … 保存できなかった。**次の保存まで消えない** (段階 5 でトーストに載せ
@@ -41,7 +31,7 @@
 import "../../styles/save-panel.css";
 
 import { formatSavedAt } from "../ui/format-saved-at";
-import { makeToolbarButton } from "../ui/toolbar-button";
+import { makeToolbarButton, setToolbarButtonIcon } from "../ui/toolbar-button";
 
 import type { SaveState, SketchMeta } from "./sketch-saver";
 
@@ -98,7 +88,7 @@ export interface SavePanelOptions {
   /**
    * 保存が押された。初回だけ公開範囲が付く (2 回目以降は null)。
    *
-   * タイトルはここで尋ねない。名前は画面上部の入力欄が常時持っている (#41 の 3) ので、
+   * タイトルはここで尋ねない。名前は作品情報の名前欄が常時持っている (#41 の 3) ので、
    * 保存のたびに聞き直すと同じことを 2 か所で決めることになる。
    */
   onSave(visibility: SketchMeta["visibility"] | null): void;
@@ -116,6 +106,7 @@ export class SavePanel {
   readonly #onSave: SavePanelOptions["onSave"];
   readonly #button: HTMLButtonElement;
   readonly #status: HTMLElement;
+  readonly #revision = document.createElement("span");
   readonly #draft: HTMLElement;
   readonly #getVisibility: SavePanelOptions["getVisibility"];
   #state: SaveState | null = null;
@@ -129,11 +120,13 @@ export class SavePanel {
 
     this.#button = makeToolbarButton({
       id: "save",
-      icon: "github",
+      icon: "cloudUpload",
       label: SAVE_LABEL,
       onClick: () => this.save(),
     });
     this.#button.classList.add("save-btn");
+    this.#revision.id = "save-revision";
+    this.#button.appendChild(this.#revision);
 
     // 状態は保存アイコンの色とドットが持つが、**色もドットも読み上げられない**。
     // 支援技術へは文字で伝える (画面から消すのは見た目の話で、これごと消すと
@@ -154,7 +147,7 @@ export class SavePanel {
     this.#draft.id = "save-draft";
     this.#button.setAttribute(
       "aria-describedby",
-      `${this.#status.id} ${this.#draft.id}`
+      `${this.#status.id} ${this.#draft.id} ${this.#revision.id}`
     );
 
     // 器に残るのは保存そのものと、その状態を支援技術へ渡す文字だけ。
@@ -167,7 +160,25 @@ export class SavePanel {
 
   /** 状態を描き直す。 */
   render(state: SaveState): void {
+    if (this.#state?.status !== state.status) {
+      setToolbarButtonIcon(
+        this.#button,
+        state.status === "saved" ? "cloudCheck" : "cloudUpload"
+      );
+    }
     this.#state = state;
+    const revision = state.gist?.revision.slice(0, 7);
+    const label = {
+      saved: revision ?? "保存済み",
+      dirty: revision ? revision + " + 未保存" : "未保存",
+      unsaved: "未保存",
+      saving: revision ? revision + " 保存中" : "保存中",
+      error: revision ? revision + " 保存失敗" : "保存失敗",
+      frozen: "凍結",
+    }[state.status];
+    this.#revision.textContent = label;
+    const projection = document.getElementById("projection-revision");
+    if (projection) projection.textContent = label;
     // 見た目 (色とドット) は CSS が属性から決める。E2E も意匠ではなくこちらを見る。
     this.#button.dataset.saveStatus = state.status;
     // **Gist に載っているかどうかは status とは別の軸** (#87 の段階 4)。未保存の変更が
@@ -204,7 +215,7 @@ export class SavePanel {
   /**
    * 押されたら保存する。**尋ねない** (#87 の段階 5)。
    *
-   * 初回だけは器を作る値 (名前と公開範囲) が要る。名前は画面上部の入力欄が、
+   * 初回だけは器を作る値 (名前と公開範囲) が要る。名前は作品情報の名前欄が、
    * 公開範囲は設定が、それぞれ押す前から持っているので、ここで聞き直すものは何も
    * 残らない。
    */

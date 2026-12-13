@@ -1,40 +1,16 @@
 ---
-/**
- * エディタの「作品情報を編集」(#712 / ADR 0110 決定 3)。説明・タグ・AI の関与を書くドロワー。
- *
- * 帯の「情報」の「編集」から開く。作品ページの「編集」もここへ来る (書く処理を 2 画面に
- * 持たない)。`popover="manual"` で、書いている途中にコードや作品を押しても閉じない
- * (ADR 0083 決定 3)。動きは scripts/sketch/sketch-edit-drawer.ts。
- */
+/** 作品情報の編集欄。タイトルから直接開き、ほかの節と一緒に使える。 */
 import { DESCRIPTION_MAX_LENGTH } from "../lib/sketches/sketch";
-import { DRAWER_CLOSE_ICON } from "../scripts/ui/drawer-head";
 ---
 
-<aside
-  class="drawer sketch-drawer"
-  id="sketch-edit"
-  popover="manual"
-  aria-labelledby="sketch-edit-heading"
->
-  <div class="drawer-head">
-    <h2 class="drawer-title" id="sketch-edit-heading">
-      作品情報を編集
-    </h2>
-    <button
-      type="button"
-      class="drawer-close"
-      aria-label="閉じる"
-      set:html={DRAWER_CLOSE_ICON}
-    />
-  </div>
-
+<div id="sketch-edit" hidden>
   <div class="sketch-drawer-section">
     <label class="sketch-drawer-field">
       説明
       <textarea
         class="field"
         id="description-input"
-        rows="5"
+        rows="3"
         maxlength={DESCRIPTION_MAX_LENGTH}
         placeholder="どんな作品か、操作の仕方など"
       ></textarea>
@@ -66,8 +42,6 @@ import { DRAWER_CLOSE_ICON } from "../scripts/ui/drawer-head";
     </details>
   </div>
 
-  {/* 保存は下端に固定する (#549 — 設定ドロワーのフッタと同じ形)。長い説明を書いても、
-      スクロールせずに押せる */}
   <div class="sketch-drawer-foot">
     <p class="app-dialog-error" id="sketch-info-error" role="alert"></p>
     <button
@@ -78,4 +52,4 @@ import { DRAWER_CLOSE_ICON } from "../scripts/ui/drawer-head";
       保存
     </button>
   </div>
-</aside>
+</div>

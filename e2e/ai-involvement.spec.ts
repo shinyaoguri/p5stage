@@ -54,7 +54,9 @@ test.describe("AI の関与の申告", () => {
       "AI がコードの相当部分を書き"
     );
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-edit")).toBeHidden();
+    await expect(page.locator("#sketch-info-confirm")).toHaveText(
+      "保存しました"
+    );
 
     // 保存を待たずに見出しが書き直される。
     await expect
@@ -72,7 +74,9 @@ test.describe("AI の関与の申告", () => {
     await expect(select).toHaveValue("collaborative");
     await select.selectOption("");
     await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-edit")).toBeHidden();
+    await expect(page.locator("#sketch-info-confirm")).toHaveText(
+      "保存しました"
+    );
     await expect
       .poll(() => titleFile(page, id, "E2E 申告"))
       .not.toContain("AI の関与");

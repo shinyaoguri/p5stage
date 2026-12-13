@@ -38,10 +38,9 @@ import {
   removeAsset,
   type ManifestAsset,
 } from "./manifest-edit";
-import { exclusiveDrawer } from "../ui/drawer-exclusive";
-import { createDrawerHead } from "../ui/drawer-head";
-
+import type { Inspector } from "../editor/inspector";
 export interface AssetsPanelOptions {
+  readonly inspector: Inspector;
   /** アセットの配信オリジン (ADR 0014)。無い構成では見本を出さない。 */
   readonly assetsOrigin: string | null;
   /** いまのファイル構成。開くたび・書き換えるたびに読み直す。 */
@@ -88,7 +87,7 @@ export class AssetsPanel {
   readonly #queue: File[] = [];
   /** 持っているアセットとクォータ。ログインしていなければ null。 */
   #library: AssetLibrary | null = null;
-  #open = false;
+
   #busy = false;
   /**
    * 「持っているアセット」を開いているか。
@@ -106,7 +105,7 @@ export class AssetsPanel {
 
     // 開くボタンはファイルのタブの横 (#713 / ADR 0110 決定 4)。アセットも作品のファイルの
     // 一部で、`assets.json` と同じ並びにある方が探せる。器 (`container`) に入るのはこの
-    // ボタンだけで、ドロワーは画面の直下に置く。
+    // ボタンだけで、内容はインスペクタに置く。
     this.#toggle = document.createElement("button");
     this.#toggle.type = "button";
     this.#toggle.id = "assets-toggle";
@@ -115,11 +114,11 @@ export class AssetsPanel {
     this.#toggle.innerHTML = ICONS.image;
     this.#toggle.querySelector("svg")?.setAttribute("aria-hidden", "true");
     this.#toggle.appendChild(document.createTextNode("アセット"));
-    this.#toggle.addEventListener("click", () => this.toggle());
+
     this.#container.appendChild(this.#toggle);
 
     this.#body = document.createElement("div");
-    this.#body.className = "drawer assets-panel-body";
+    this.#body.className = "assets-panel-body";
     this.#body.id = "assets-panel-body";
     this.#body.setAttribute("role", "group");
     this.#body.setAttribute("aria-label", "アセット");
@@ -148,53 +147,20 @@ export class AssetsPanel {
     this.#footer = document.createElement("div");
     this.#footer.className = "assets-panel-footer";
 
-    this.#body.replaceChildren(
-      this.#createHeader(),
-      this.#content,
-      this.#footer
-    );
-
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !this.#open) return;
-      event.stopPropagation();
-      this.close();
-    };
-    this.#container.addEventListener("keydown", closeOnEscape);
-    this.#body.addEventListener("keydown", closeOnEscape);
-
-    // ドロワーは画面に対して置くパネルなので、DOM も画面の直下に置く (設定パネルと
-    // 同じ理由 — 操作列の中に残すと、その z-index の層に潜る)。
-    document.body.appendChild(this.#body);
-
+    this.#body.replaceChildren(this.#content, this.#footer);
+    const section = options.inspector.section("assets");
+    section.appendChild(this.#body);
+    options.inspector.bind("assets", this.#toggle, () => {
+      if (!section.open) return;
+      this.#render();
+      void this.#refreshLibrary();
+    });
     this.#listenForDrops();
     this.#render();
-    this.#renderChrome();
   }
-
-  /** ほかのドロワーが開いたら閉じる (#541 — 右端で重ならないように)。 */
-  readonly #announceOpen = exclusiveDrawer(() => {
-    if (this.#open) this.close();
-  });
 
   open(): void {
-    this.#announceOpen();
-    this.#open = true;
-    this.#renderChrome();
-    // 開くたびに読み直す。手で書き換えた `assets.json` もこれで映る。
-    this.#render();
-    void this.#refreshLibrary();
-  }
-
-  close(): void {
-    // 閉じたパネルは `inert` になるので、中にフォーカスが残ると行き場を失う。
-    if (this.#body.contains(document.activeElement)) this.#toggle.focus();
-    this.#open = false;
-    this.#renderChrome();
-  }
-
-  toggle(): void {
-    if (this.#open) this.close();
-    else this.open();
+    this.#options.inspector.reveal("assets");
   }
 
   /** 外から中身が変わったとき (作品の読み込み・取り込みの直後)。 */
@@ -208,27 +174,14 @@ export class AssetsPanel {
     this.#body.remove();
   }
 
-  #renderChrome(): void {
-    this.#body.classList.toggle("is-open", this.#open);
-    // `hidden` では消さない (出入りを見せるパネル)。見えていない間にフォーカスと
-    // 読み上げが届かないようにするのは `inert` の役目。
-    this.#body.toggleAttribute("inert", !this.#open);
-    this.#toggle.setAttribute("aria-expanded", String(this.#open));
-  }
-
-  #createHeader(): HTMLElement {
-    return createDrawerHead({
-      name: "assets-panel",
-      title: "アセット",
-      closeLabel: "アセットを閉じる",
-      onClose: () => this.close(),
-    });
-  }
-
   /** 一覧とクォータを組み直す。 */
   #render(): void {
     const state = readManifestState(this.#options.getFiles());
 
+    this.#options.inspector
+      .section("assets")
+      .querySelector("small")!.textContent =
+      state.kind === "invalid" ? "要確認" : `${state.assets.length} 件`;
     this.#dropButton.disabled = this.#busy || state.kind === "invalid";
     this.#dropButton.textContent = this.#busy
       ? "アップロード中…"

@@ -3,7 +3,7 @@
  * (`components/SketchInfoPanel.astro`) を空で描いておき、開いた作品の値をここから埋める。
  *
  * 行の並び・見出し・表記は作品ページと同じ `lib/sketches/sketch-about.ts` から引く。ここは
- * 見せるだけで、直すのは「編集」のドロワー (`sketch-edit-drawer.ts`)、公開範囲は帯の「共有」。
+ * 見せるだけで、直すのはインスペクタの作品情報 (`sketch-edit-drawer.ts`)、公開範囲は帯の「共有」。
  *
  * 保存前の作品では、ボタンを薄く出し、開くと先に保存するよう案内する (「共有」と同じ)。
  * ライセンスと公開範囲の行はそのときも出す — 保存すると何になるかを、保存する前に読める。
@@ -42,6 +42,7 @@ export interface EditorInfoPanelOptions extends SketchInfoPanelOptions {
   getDefaultVisibility(): Visibility;
   /** 作品が使っているアセットの数 (編集のドロワーの断り — #395)。 */
   getAssetCount(): number;
+  revealWork(): void;
   /** 保存前の案内から作品を保存する。 */
   onSaveSketch(): void;
   /** 保存前の下書きを捨てて新しく書き始める (確認から移動までページ側が持つ)。 */
@@ -82,7 +83,6 @@ export class EditorInfoPanel {
       onSave: (info, previous) => options.onSave(info, previous),
       getAssetCount: () => options.getAssetCount(),
       onSaved: (info) => this.setInfo(info),
-      opener: elements.toggle,
     });
 
     this.#edit = document.createElement("button");
@@ -124,7 +124,7 @@ export class EditorInfoPanel {
   setSaved(saved: boolean): void {
     if (this.#saved === saved) return;
     this.#saved = saved;
-    if (!saved) this.#drawer.close();
+    this.#drawer.setSaved(saved);
     this.#render();
   }
 
@@ -135,12 +135,16 @@ export class EditorInfoPanel {
     this.#render();
   }
 
+  refreshAssets(): void {
+    this.#drawer.refreshAssets();
+  }
+
   /** 凍結した作品か (ADR 0026)。 */
   setFrozen(frozen: boolean): void {
     this.#drawer.setFrozen(frozen);
   }
 
-  /** 作品の名前 (帯の入力欄の値)。 */
+  /** 作品の名前 (インスペクタの入力欄の値)。 */
   setTitle(title: string): void {
     this.#find("#sketch-info-title").textContent = title;
   }
@@ -182,10 +186,11 @@ export class EditorInfoPanel {
     }
   }
 
-  /** 「編集」のドロワーを開く。作品ページの「編集」から来たとき (`#info`) もここを通る。 */
+  /** インスペクタの説明欄を開く。作品ページの「編集」から来たとき (`#info`) もここを通る。 */
   openEditor(): void {
     if (!this.#saved) return;
     this.#popover.close();
+    this.#options.revealWork();
     this.#drawer.open();
   }
 

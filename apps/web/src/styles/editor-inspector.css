@@ -1,0 +1,424 @@
+html {
+  --inspector-width: clamp(255px, 28vw, 298px);
+}
+@media (width>680px) {
+  html:has(#editor-root:not([data-projecting]) #inspector:not([hidden])):not(
+      :has(.drawer.is-open)
+    )
+    #toast-container {
+    right: calc(var(--inspector-width) + var(--editor-padding));
+    max-width: calc(100% - var(--inspector-width) - 2 * var(--editor-padding));
+  }
+}
+/* 幅を使う操作面は作業領域の外に置く。閉じても iframe と Monaco は同じ要素。 */
+#editor-root {
+  --side: 0px;
+  --floor: 0px;
+  --tools-width: 2.5rem;
+  --edge: max(0.5rem, var(--editor-padding));
+}
+#editor-root:has(#inspector:not([hidden])):not([data-projecting]) {
+  --side: var(--inspector-width);
+}
+#editor-root:has(#inspector[hidden]) {
+  --tools-width: 5rem;
+}
+#editor-workspace {
+  position: absolute;
+  inset: 0 var(--side) var(--floor) 0;
+}
+#inspector {
+  position: absolute;
+  top: var(--editor-top);
+  right: 0;
+  bottom: 0;
+  width: var(--side);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--bg);
+  color: var(--muted);
+  font: 0.75rem/1.55 var(--ui-font-family);
+  transition: opacity 0.2s;
+}
+#inspector[hidden],
+#inspector label[hidden] {
+  display: none;
+}
+.inspector-head,
+.inspector-head span,
+#project-screen,
+.inspector-sections > details > summary {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+}
+.inspector-head,
+#project-screen {
+  padding-inline: 1.125rem;
+  min-height: 2.5rem;
+}
+.inspector-head {
+  justify-content: space-between;
+  letter-spacing: 0.04em;
+}
+.inspector-head span svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+#inspector svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+.inspector-sections {
+  padding: 0 1.125rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+.inspector-sections > details {
+  border-top: var(--stroke-rule) solid
+    color-mix(in srgb, var(--rule) 70%, transparent);
+}
+.inspector-sections > details > summary {
+  height: 2.8rem;
+  list-style: none;
+  cursor: pointer;
+  color: var(--fg);
+  white-space: nowrap;
+}
+.inspector-sections > details > summary::-webkit-details-marker {
+  display: none;
+}
+.inspector-sections > details > summary > span {
+  color: var(--muted);
+}
+.inspector-sections > details > summary::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border: solid var(--muted);
+  border-width: 0 1px 1px 0;
+  transform: rotate(-45deg);
+  margin: 0 0.35rem;
+}
+.inspector-sections > details[open] > summary::after {
+  transform: rotate(45deg);
+}
+.inspector-sections > details > summary small {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--text-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#inspector :is(button, summary):focus-visible,
+#inspector input:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: -1px;
+}
+#project-screen,
+#view-mode-controls button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+#project-screen:hover,
+#view-mode-controls button:hover,
+.inspector-sections > details > summary:hover > span {
+  color: var(--fg);
+}
+#view-mode-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  padding-bottom: 0.9rem;
+}
+#view-mode-controls button {
+  border-bottom: 1px solid transparent;
+  padding: 0 0 0.4rem;
+  font-size: var(--text-label);
+}
+#view-mode-controls button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.view-mini {
+  display: block;
+  position: relative;
+  background: var(--surface);
+  height: 3rem;
+  overflow: hidden;
+  margin-bottom: 0.4rem;
+}
+#view-mode-controls .view-mini svg,
+.view-mini img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.view-mini svg {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 0.6;
+  opacity: 0.6;
+}
+.view-mini i {
+  position: absolute;
+  inset: 22% 48% 20% 10%;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--fg) 0 1px,
+    transparent 1px 6px
+  );
+  clip-path: polygon(
+    0 0,
+    90% 0,
+    90% 20%,
+    55% 20%,
+    55% 40%,
+    100% 40%,
+    100% 60%,
+    70% 60%,
+    70% 80%,
+    48% 80%,
+    48% 100%,
+    0 100%
+  );
+}
+#view-mode-controls #view-split .view-mini :is(svg, img) {
+  width: 50%;
+  border-left: 1px solid var(--rule);
+}
+#view-split i {
+  right: 58%;
+}
+.inspect-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  padding: 0 0 1.1rem;
+}
+.inspect-fields label:not(.sketch-drawer-field) {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: var(--text-label);
+}
+.inspect-fields input[type="text"]:not(.field) {
+  grid-column: 2/-1;
+  width: 100%;
+  min-width: 0;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  padding: 0.3rem 0;
+  color: var(--fg);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.inspect-fields input[type="range"] {
+  appearance: none;
+  width: 100%;
+  margin: 0;
+  height: 1.45rem;
+  cursor: pointer;
+  accent-color: var(--accent);
+  background:
+    linear-gradient(var(--muted), var(--muted)) center/100% 1px no-repeat,
+    repeating-linear-gradient(to right, var(--rule) 0 1px, transparent 1px 10%)
+      center/100% 0.46rem no-repeat;
+}
+.inspect-fields input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 3px;
+  height: 13px;
+  background: var(--accent);
+}
+.inspect-fields input[type="range"]::-moz-range-thumb {
+  border: 0;
+  border-radius: 0;
+  width: 3px;
+  height: 13px;
+  background: var(--accent);
+}
+.inspect-fields label > span {
+  min-width: 3.5em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.inspect-fields output {
+  color: var(--fg);
+  margin-right: 0.25em;
+}
+#inspector
+  :is(
+    .sketch-drawer-section,
+    .assets-panel-content,
+    .assets-panel-footer,
+    .sketch-drawer-foot
+  ) {
+  padding-inline: 0;
+}
+#inspector .sketch-drawer-section {
+  padding-block: 0;
+}
+#inspector .sketch-drawer-foot {
+  position: static;
+  border: 0;
+  padding-bottom: 0;
+}
+#inspector .assets-panel-body {
+  overflow: visible;
+}
+#inspector #share-menu .menu-body {
+  max-height: none;
+  overflow: visible;
+  padding: 0 0 1rem;
+}
+#inspector #share-menu .menu-item {
+  white-space: normal;
+}
+#inspector #sketch-info-toggle {
+  width: auto;
+  gap: 0.5rem;
+  font: inherit;
+}
+#inspector #sketch-info-toggle .toolbar-btn-text {
+  display: inline;
+}
+#credit-fields p {
+  margin: 0 0 0.25rem;
+  font-size: var(--text-label);
+}
+#credit-fields label + label {
+  margin-top: 0.5rem;
+}
+#editor-tools {
+  display: flex;
+  position: absolute;
+  z-index: 20;
+  top: var(--editor-top);
+  right: var(--edge);
+  align-items: center;
+  transition: opacity 0.2s;
+  gap: 0.25rem;
+}
+#editor-tools .toolbar-btn {
+  color: var(--muted);
+}
+#editor-tools .toolbar-btn:hover {
+  color: var(--fg);
+}
+#editor-workspace .interact-banner {
+  padding-right: calc(var(--edge) + var(--tools-width));
+}
+#exit-screen,
+#projection-credit {
+  display: none;
+}
+#editor-root[data-projecting]
+  :is(
+    .editor-bar,
+    #inspector,
+    #file-row,
+    #editor-tools,
+    #console,
+    #interact-banner
+  ) {
+  display: none;
+}
+#editor-root[data-projecting] #exit-screen {
+  display: flex;
+  position: absolute;
+  top: 0.5rem;
+  right: var(--edge);
+  z-index: 25;
+  opacity: 0.4;
+}
+#editor-root[data-projecting] #exit-screen:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+#editor-root[data-projecting] #projection-credit {
+  display: block;
+  position: absolute;
+  z-index: 18;
+  bottom: 0.8rem;
+  left: var(--edge);
+  max-width: calc(100% - var(--edge) * 2);
+  font: 0.8rem/1.5 var(--ui-font-family);
+  color: var(--fg);
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+#projection-credit > div:first-child {
+  display: flex;
+  gap: 0.7rem;
+  align-items: baseline;
+}
+#projection-title,
+.editor-credits > span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.editor-credits {
+  min-width: 0;
+  font: var(--text-label)/1.45 var(--ui-font-family);
+  color: var(--fg);
+}
+.editor-credits:empty {
+  display: none;
+}
+.editor-credits > span + span,
+.editor-credits > span > span,
+#projection-revision {
+  color: var(--muted);
+}
+#projection-revision {
+  white-space: nowrap;
+  font-size: var(--text-label);
+}
+html[data-bar-quiet="true"]
+  :is(#editor-tools, #projection-credit):not(:hover, :focus-within) {
+  opacity: 0.19;
+}
+html[data-bar-quiet="true"] #inspector:not(:hover, :focus-within) {
+  opacity: 0.38;
+}
+#editor-root[data-projecting] {
+  --editor-top: 0px;
+  --split-header: 0px;
+  --file-tabs-height: 0px;
+  --code-top: var(--edge);
+  --editor-bottom: 4.6rem;
+}
+@media (width<=680px) {
+  #editor-root:has(#inspector:not([hidden])):not([data-projecting]) {
+    --side: 0px;
+    --floor: min(270px, 40dvh);
+  }
+  #inspector {
+    top: auto;
+    width: 100%;
+    height: var(--floor);
+  }
+  .inspector-head,
+  #project-screen {
+    min-height: 2rem;
+  }
+}
+
+.view-mini:has(img) svg {
+  visibility: hidden;
+}

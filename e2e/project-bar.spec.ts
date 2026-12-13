@@ -106,6 +106,7 @@ test.describe("作品の名前", () => {
     const before = await projectName(page).inputValue();
 
     const input = projectName(page);
+    await page.locator("#project-details").click();
     await input.click();
     await input.press("ControlOrMeta+a");
     await input.press("Delete");

@@ -221,7 +221,8 @@ test.describe("保存から閲覧まで", () => {
     await expect(saveButton(page)).toHaveAttribute("data-gist", "none");
 
     await saveNewSketch(page, "状態の見え方", "unlisted");
-    // 保存できた = 緑 (#41 の 6)。載った先は自分の Gist (#87 の段階 4)。
+    const revision = await page.locator("#save-revision").innerText();
+    expect(revision).toMatch(/^[a-f0-9]{7}$/i);
     await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
     await expect(saveButton(page)).toHaveAttribute("data-gist", "present");
 
@@ -230,18 +231,19 @@ test.describe("保存から閲覧まで", () => {
     // 書き換えたら未保存の変更 = 橙のドット。文字で出していた頃と違い、書いて
     // いる間ずっと同じ場所に出続けるものではない。
     await expect(saveButton(page)).toHaveAttribute("data-save-status", "dirty");
-    // **色とドットは別の軸**。手元に送っていない変更があっても、前の版は
-    // Gist に載ったまま (緑 + 橙のドット)。
+    await expect(page.locator("#save-revision")).toHaveText(
+      revision + " + 未保存"
+    );
     await expect(saveButton(page)).toHaveAttribute("data-gist", "present");
     // **色もドットも読み上げられない**ので、文字は支援技術向けに残してある。
     await expect(saveStatus(page)).toHaveText("未保存の変更があります");
     // ただし**名前は「保存」のまま**動かさない。名前は押すと何が起きるかで、
     // 今どうなっているかは説明として別に渡す (ホバーで状態まで読まされない)。
     await expect(saveButton(page)).toHaveAttribute("aria-label", "保存");
-    // 説明は保存の状態と、下書きの退避 (ADR 0099 決定 6) の 2 つ。
+    // 状態と下書きの退避、保存した版を説明に含める。
     await expect(saveButton(page)).toHaveAttribute(
       "aria-describedby",
-      "save-status save-draft"
+      "save-status save-draft save-revision"
     );
   });
 

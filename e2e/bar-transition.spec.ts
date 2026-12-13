@@ -17,8 +17,7 @@ const SHARED = [
   "bar",
   "bar-logo",
   "sketch-bar-name",
-  "sketch-bar-view",
-  "sketch-bar-info",
+
   "sketch-bar-share",
   "sketch-bar-fullscreen",
   "sketch-bar-menu",
@@ -187,12 +186,7 @@ async function transitionNames(page: Page): Promise<Record<string, number>> {
 /** 帯の右の群のボタンの位置 (左端と幅)。 */
 async function rightSlots(page: Page) {
   const slots: Record<string, { x: number; width: number } | null> = {};
-  for (const selector of [
-    "#sketch-info-toggle",
-    "#share-toggle",
-    "#fullscreen",
-    "#account-menu-toggle",
-  ]) {
+  for (const selector of ["#account-menu-toggle"]) {
     const box = await page.locator(selector).boundingBox();
     slots[selector] = box === null ? null : { x: box.x, width: box.width };
   }
@@ -209,7 +203,7 @@ test.describe("作品ページとエディタの行き来", () => {
     await saveNewSketch(page, "E2E 行き来", "public");
     // 表示モードの部品 (広い幅は 2 つのボタン、狭い幅は「表示」— ADR 0110 決定 5) は JS が
     // 組み立てる。揃うまで待つ。
-    await expect(page.locator(".editor-bar #view-menu-toggle")).toBeAttached();
+    await expect(page.locator("#view-overlay")).toBeAttached();
 
     const editorNames = await transitionNames(page);
     for (const name of [...SHARED, ...EDITOR_ONLY]) {
@@ -237,16 +231,11 @@ test.describe("作品ページとエディタの行き来", () => {
       expect(count, `${name} が 1 ページに複数ある`).toBe(1);
     }
 
-    // 右の群 (情報・共有・全画面・メニュー) は右端から同じ位置に並ぶ (ADR 0110 決定 1)。
     expect(await rightSlots(page)).toEqual(editorSlots);
-
-    // 狭い画面 (ボタンを 40px 角にし、表示モードを「表示」にまとめる境の下) でも同じ。
-    await page.setViewportSize({ width: 375, height: 812 });
-    const pageNarrow = await rightSlots(page);
-    await page.locator("#sketch-edit-link").click();
-    // 表示モードの部品 (広い幅は 2 つのボタン、狭い幅は「表示」— ADR 0110 決定 5) が揃うまで待つ。
-    await expect(page.locator(".editor-bar #view-menu-toggle")).toBeAttached();
-    expect(await rightSlots(page)).toEqual(pageNarrow);
+    for (const name of ["sketch-bar-info", "sketch-bar-view"]) {
+      expect(editorNames[name]).toBeUndefined();
+      expect(pageNames[name]).toBe(1);
+    }
   });
 
   for (const viewport of [
@@ -262,9 +251,7 @@ test.describe("作品ページとエディタの行き来", () => {
       await login(page);
       await saveNewSketch(page, "E2E 名札の入れ替わり", "public");
       // 表示モードの部品 (広い幅は 2 つのボタン、狭い幅は「表示」— ADR 0110 決定 5) が揃うまで待つ。
-      await expect(
-        page.locator(".editor-bar #view-menu-toggle")
-      ).toBeAttached();
+      await expect(page.locator("#view-overlay")).toBeAttached();
 
       // エディタ → 作品ページ。名札の中身 (実行・名前・「ファイル」 ↔ 題・作者) と幅が違う。
       await page.locator("#sketch-page-exit").click();
@@ -293,9 +280,7 @@ test.describe("作品ページとエディタの行き来", () => {
       });
       await page.locator("#sketch-edit-link").click();
       // 表示モードの部品 (広い幅は 2 つのボタン、狭い幅は「表示」— ADR 0110 決定 5) が揃うまで待つ。
-      await expect(
-        page.locator(".editor-bar #view-menu-toggle")
-      ).toBeAttached();
+      await expect(page.locator("#view-overlay")).toBeAttached();
       const toEditor = await barTransition(page);
       expect(toEditor.transition).toBe(true);
       for (const slot of toEditor.slots) {
@@ -322,7 +307,7 @@ test.describe("作品ページとエディタの行き来", () => {
     await openEditor(page);
     await login(page);
     await saveNewSketch(page, "E2E コードの欄の出入り", "public");
-    await expect(page.locator(".editor-bar #view-menu-toggle")).toBeAttached();
+    await expect(page.locator("#view-overlay")).toBeAttached();
 
     const expectSteadyFade = (
       timings: Record<string, PseudoTiming>,
@@ -359,7 +344,7 @@ test.describe("作品ページとエディタの行き来", () => {
 
     // 作品ページ → エディタ。コードの欄は新しい写しだけで、等速で出る。
     await page.locator("#sketch-edit-link").click();
-    await expect(page.locator(".editor-bar #view-menu-toggle")).toBeAttached();
+    await expect(page.locator("#view-overlay")).toBeAttached();
     const toEditor = await pseudoTimings(page);
     expectSteadyFade(toEditor, "::view-transition-new(sketch-code)");
     expect(toEditor["::view-transition-old(sketch-code)"]).toBeUndefined();

@@ -193,6 +193,8 @@ export class CodeEditor {
       minimap: { enabled: false },
       scrollBeyondLastLine: false,
       automaticLayout: true,
+      // 作品へポインタを動かすだけで色見本のパネルが開き、隣の実行面を覆うのを防ぐ。
+      colorDecoratorsActivatedOn: "click",
       padding: { top: 12, bottom: 12 },
       renderLineHighlight: "all",
       renderLineHighlightOnlyWhenFocus: false,

@@ -1,17 +1,4 @@
-/**
- * エディタの「作品情報を編集」のドロワー (#541 / ADR 0083 → #712 / ADR 0110 決定 3)。
- * 器は `components/SketchEditDrawer.astro`。帯の「情報」の「編集」から開く。
- *
- * - 説明・タグ・AI の関与は D1 だけに置く (Gist には持たせない — ADR 0002)。作品ページは
- *   閲覧者ごとに変わらない HTML なので (ADR 0011)、書く場所はここ
- * - ライセンスは書く欄を持たない。すべての作品が CC BY 4.0 (ADR 0098)
- * - 題は帯の入力欄が書く場所のまま
- * - **保存した作品でだけ開く** (書き先の器がまだ無い)。保存前の案内は「情報」のパネルが出す
- *
- * 開き方は `popover="manual"` (ADR 0083 決定 3)。書いている途中にコードや作品をクリックしても
- * 閉じない。閉じるのは × と Esc で、送っている間はどちらも効かない。
- */
-
+/** インスペクタ内で作品の説明・タグ・AI の関与を編集する。 */
 import "../../styles/button.css";
 import "../../styles/dialog.css";
 import "../../styles/drawer.css";
@@ -33,7 +20,7 @@ import {
   SketchInputError,
 } from "../../lib/sketches/sketch";
 import { formatTagInput, parseTagInput } from "../../lib/sketches/tags";
-import { exclusiveDrawer } from "../ui/drawer-exclusive";
+
 import {
   AI_INVOLVEMENT_NOTE,
   EMPTY_SKETCH_INFO,
@@ -52,8 +39,6 @@ export interface SketchEditDrawerOptions extends SketchInfoPanelOptions {
   getAssetCount(): number;
   /** 送れた。呼ぶ側 (「情報」のパネル) が見せる値を進める。 */
   onSaved(info: SketchInfo): void;
-  /** 閉じた後にフォーカスを返す所 (帯の「情報」のボタン)。 */
-  readonly opener: HTMLElement;
 }
 
 export class SketchEditDrawer {
@@ -66,7 +51,6 @@ export class SketchEditDrawer {
   readonly #licenseAssets: HTMLElement;
   readonly #error: HTMLElement;
   readonly #proceed: HTMLButtonElement;
-  readonly #announceOpen: () => void;
 
   #info: SketchInfo = EMPTY_SKETCH_INFO;
   #frozen = false;
@@ -84,18 +68,19 @@ export class SketchEditDrawer {
     this.#licenseAssets = this.#find("#license-assets-note");
     this.#error = this.#find("#sketch-info-error");
     this.#proceed = this.#find<HTMLButtonElement>("#sketch-info-confirm");
-    this.#announceOpen = exclusiveDrawer(() => this.close());
+
     this.#buildControls();
   }
 
-  get isOpen(): boolean {
-    return this.#drawer.matches(":popover-open");
+  setSaved(saved: boolean): void {
+    this.#drawer.hidden = !saved;
   }
 
   /** 説明・タグ・AI の関与。作品を開いたとき・別の作品に切り替えたときに渡される。 */
   setInfo(info: SketchInfo): void {
     this.#info = info;
-    if (this.isOpen) this.#fill();
+    this.#fill();
+    this.#setError(null);
   }
 
   /** 凍結した作品か (ADR 0026)。凍結した作品はもう Gist に書けない。 */
@@ -105,29 +90,13 @@ export class SketchEditDrawer {
   }
 
   open(): void {
-    this.#announceOpen();
-    this.#fill();
-    this.#setError(null);
-    this.#setBusy(false);
-    if (!this.isOpen) this.#drawer.showPopover();
-    // フォーカスは必ず中へ移す。外に残すと Esc が届かず (manual の popover は自分では
-    // 閉じない)、キーボードでは閉じられなくなる。
     this.#description.focus();
   }
 
-  /** 閉じる。送っている間は閉じない (送った値と画面の値が食い違ったまま閉じるため)。 */
-  close(): void {
-    if (this.#busy || !this.isOpen) return;
-    // 中にフォーカスが残ったまま隠すと、行き場を失って body へ落ちる。開いたボタンへ返す。
-    // 保存を押した後は、押したボタンが送信中に無効になってフォーカスが body へ落ちている。
-    // そのときも行き場が無いので同じく返す。
-    const active = document.activeElement;
-    const focusInside =
-      active === null ||
-      active === document.body ||
-      this.#drawer.contains(active);
-    this.#drawer.hidePopover();
-    if (focusInside) this.#options.opener.focus();
+  refreshAssets(): void {
+    const note = licenseAssetNote(this.#options.getAssetCount());
+    this.#licenseAssets.hidden = note === null;
+    this.#licenseAssets.textContent = note ?? "";
   }
 
   // `HTMLSelectElement` は Workers の `Element` の型と `remove` がぶつかるので、縛らない。
@@ -140,16 +109,9 @@ export class SketchEditDrawer {
   }
 
   #buildControls(): void {
-    this.#find(".drawer-close").addEventListener("click", () => this.close());
-    // manual の popover は Esc で閉じない。中で押された Esc だけを拾う (外で押された Esc は
-    // エディタや他のパネルのもの)。
-    this.#drawer.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || event.isComposing) return;
-      event.preventDefault();
-      event.stopPropagation();
-      this.close();
+    this.#drawer.addEventListener("input", () => {
+      if (!this.#busy) this.#proceed.textContent = "保存";
     });
-
     this.#description.addEventListener("keydown", (event) => {
       // 説明は改行を持てるので、Enter は改行のまま。⌘/Ctrl+Enter で送る (エディタの実行と
       // 同じ手つき)。ページの実行のショートカットまで届かせない。
@@ -197,11 +159,7 @@ export class SketchEditDrawer {
     this.#tags.value = formatTagInput(this.#info.tags);
     this.#aiInvolvement.value = this.#info.aiInvolvement ?? UNSPECIFIED_VALUE;
     this.#renderAiInvolvementHint();
-    // アセットを使っている作品にだけ、数と「他の人の素材は説明に出典とライセンスを」を添える
-    // (#395)。出典を書くのは説明の欄。
-    const note = licenseAssetNote(this.#options.getAssetCount());
-    this.#licenseAssets.hidden = note === null;
-    this.#licenseAssets.textContent = note ?? "";
+    this.refreshAssets();
   }
 
   /** 選んでいる段階の説明。未申告なら、選ばなくてよいことを言う。 */
@@ -273,6 +231,6 @@ export class SketchEditDrawer {
       return;
     }
     this.#options.onSaved(info);
-    this.close();
+    this.#proceed.textContent = "保存しました";
   }
 }

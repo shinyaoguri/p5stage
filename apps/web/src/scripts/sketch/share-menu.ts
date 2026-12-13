@@ -46,7 +46,12 @@ import {
   setMenuItemLabel,
 } from "../ui/menu";
 import { SegmentedSwitch } from "../ui/segmented-switch";
-import { ICONS, makeToolbarButton } from "../ui/toolbar-button";
+import type { Inspector } from "../editor/inspector";
+import {
+  ICONS,
+  makeToolbarButton,
+  setToolbarButtonLabel,
+} from "../ui/toolbar-button";
 
 import { canStartLive, type AuthorPresenceState } from "./author-presence";
 
@@ -178,6 +183,7 @@ export interface ShareMenuOptions {
   onCopyFailed(url: string): void;
   /** エディタだけの操作。作品ページでは渡さない。 */
   readonly editor?: {
+    readonly inspector: Inspector;
     /** 保存前の案内から「保存する」が押された。 */
     onSave(): void;
     /** 作者がライブを始める (true)・終える (false) を選んだ (#691)。 */
@@ -188,7 +194,8 @@ export interface ShareMenuOptions {
 export class ShareMenu {
   readonly #host: HTMLElement;
   readonly #toggle: HTMLButtonElement;
-  readonly #menu: DropdownMenu;
+  readonly #menu: DropdownMenu | null;
+  readonly #body: HTMLElement;
   readonly #options: ShareMenuOptions;
   readonly #visibility: SegmentedSwitch<Visibility>;
   readonly #visibilityNote: HTMLElement;
@@ -216,7 +223,7 @@ export class ShareMenu {
       id: "share-toggle",
       icon: "share",
       label: shareLabel(this.#state, false),
-      text: "共有",
+      ...(options.editor ? {} : { text: "共有" }),
     });
     this.#toggle.classList.add("share-toggle");
     const lock = document.createElement("span");
@@ -225,17 +232,28 @@ export class ShareMenu {
     lock.innerHTML = ICONS.lock;
     this.#toggle.appendChild(lock);
 
-    this.#menu = new DropdownMenu(this.#host, this.#toggle, {
-      id: "share-menu",
-      label: "共有",
-      labelFor: (open) => shareLabel(this.#state, open),
-    });
+    if (options.editor) {
+      this.#menu = null;
+      this.#host.appendChild(this.#toggle);
+      const inspector = options.editor.inspector;
+      inspector.bind("share", this.#toggle);
+      this.#body = inspector
+        .section("share")
+        .querySelector<HTMLElement>(".menu-body")!;
+    } else {
+      this.#menu = new DropdownMenu(this.#host, this.#toggle, {
+        id: "share-menu",
+        label: "共有",
+        labelFor: (open) => shareLabel(this.#state, open),
+      });
+      this.#body = this.#menu.body;
+    }
     // `append(...)` は Workers の型 (HTMLRewriter) とぶつかるので 1 つずつ足す。
-    const body = this.#menu.body;
+    const body = this.#body;
     const add = (rows: readonly HTMLElement[]): void => {
       for (const row of rows) body.appendChild(row);
     };
-    body.appendChild(makeMenuHeading("共有"));
+    if (this.#menu) body.appendChild(makeMenuHeading("共有"));
 
     const note = (id: string): HTMLElement => {
       const line = document.createElement("p");
@@ -253,7 +271,7 @@ export class ShareMenu {
         "まだ保存していません。保存すると、公開範囲・URL・ライブが使えます";
       const save = makeMenuItem({
         id: "share-save",
-        icon: "github",
+        icon: "cloudUpload",
         label: "保存する",
         onClick: () => editor.onSave(),
       });
@@ -275,7 +293,7 @@ export class ShareMenu {
       onSelect: (next) => {
         // 確認のダイアログに重ならないよう、先に閉じる。フォーカスは開閉ボタンへ返す —
         // ダイアログは閉じたときに、開く前の要素へフォーカスを戻す。
-        this.#menu.closeAndFocus();
+        this.#menu?.closeAndFocus();
         this.#options.onVisibilityChange(next);
       },
     });
@@ -336,12 +354,12 @@ export class ShareMenu {
   /** 渡し方の項目を足す (スタジオへ出す・派生を作る)。ライブの群の前に並ぶ。 */
   addItem(item: HTMLElement): void {
     const before = this.#pageLink ?? this.#copyItem;
-    this.#menu.body.insertBefore(item, before.nextSibling);
+    this.#body.insertBefore(item, before.nextSibling);
   }
 
   /** ライブの群の末尾に項目を足す (リアクションの受け付け)。 */
   addLiveItem(item: HTMLElement): void {
-    this.#menu.body.appendChild(item);
+    this.#body.appendChild(item);
   }
 
   /** 状態の一部を差し替えて描き直す。 */
@@ -394,6 +412,16 @@ export class ShareMenu {
     this.#host.dataset.unsaved = String(unsaved);
     if (managed) this.#host.dataset.visibility = state.visibility;
     else delete this.#host.dataset.visibility;
-    this.#menu.renderLabel();
+    if (this.#menu) this.#menu.renderLabel();
+    else {
+      setToolbarButtonLabel(this.#toggle, shareLabel(state, false));
+      const summary = this.#options.editor?.inspector
+        .section("share")
+        .querySelector("small");
+      if (summary)
+        summary.textContent = unsaved
+          ? "未保存"
+          : visibilityLabel(state.visibility);
+    }
   }
 }

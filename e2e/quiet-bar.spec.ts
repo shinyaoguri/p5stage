@@ -29,7 +29,7 @@ async function expectQuiet(page: Page, quiet: boolean): Promise<void> {
   await expect(page.locator(".editor-bar")).toHaveCSS("opacity", "1");
   await expect(page.locator(".editor-bar .chrome")).toHaveCSS(
     "opacity",
-    quiet ? "0.3" : "1"
+    quiet ? "0.19" : "1"
   );
 }
 

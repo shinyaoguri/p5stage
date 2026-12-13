@@ -125,8 +125,8 @@ test.describe("エディタの「共有」", () => {
 
     await openShareMenu(page);
     await page.locator("#share-visibility-public").click();
-    // 確認の後ろにパネルを残さない。
-    await expect(shareMenu(page)).toBeHidden();
+    // 操作の確認中にも節は開いたまま。
+    await expect(shareMenu(page)).toBeVisible();
     await expect(confirmDialog(page)).toContainText("公開にしますか");
     await answerConfirm(page, "やめる");
     await openShareMenu(page);
@@ -271,7 +271,11 @@ test.describe("エディタの「共有」", () => {
     if (view === null) throw new Error("画面の大きさが読めません");
     await expect
       .poll(async () => {
-        const box = await shareMenu(page).boundingBox();
+        const box = await (
+          (await page.locator("#inspector").count())
+            ? page.locator("#inspector")
+            : shareMenu(page)
+        ).boundingBox();
         if (box === null) return "描かれていません";
         return box.x >= 0 &&
           box.x + box.width <= view.width &&

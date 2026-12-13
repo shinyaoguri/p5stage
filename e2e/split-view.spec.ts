@@ -61,15 +61,16 @@ const HIDDEN: View = { code: false, split: false };
  * コードを隠している間は、分けた並べ方を覚えていても全面に描く (`overlay`)。
  */
 async function expectView(page: Page, view: View): Promise<void> {
-  await expect(page.locator("#view-code")).toHaveAttribute(
-    "aria-pressed",
-    String(view.code)
-  );
-  const split = page.locator("#view-split");
-  await expect(split).toHaveAttribute("aria-pressed", String(view.split));
-  // 隠している間も位置を保ったまま残り、押せない形になる (ADR 0110 決定 5)。
-  await expect(split).toBeVisible();
-  await expect(split).toHaveAttribute("aria-disabled", String(!view.code));
+  for (const [id, selected] of Object.entries({
+    art: !view.code,
+    split: view.code && view.split,
+    overlay: view.code && !view.split,
+  })) {
+    await expect(page.locator("#view-" + id)).toHaveAttribute(
+      "aria-pressed",
+      String(selected)
+    );
+  }
   await expect
     .poll(() => layout(page))
     .toBe(view.code && view.split ? "split" : "overlay");
@@ -109,7 +110,7 @@ test.describe("分割表示", () => {
     page,
   }) => {
     await openEditor(page);
-    const viewport = page.viewportSize();
+    const viewport = await page.locator("#editor-workspace").boundingBox();
     if (viewport === null) throw new Error("viewport がありません");
 
     await page.locator("#view-split").click();
@@ -142,23 +143,23 @@ test.describe("分割表示", () => {
     await expectView(page, SHOWN);
 
     // 隠す → 出す (前の並べ方 = 重ね に戻る)。
-    await page.locator("#view-code").click();
+    await page.locator("#view-art").click();
     await expectView(page, HIDDEN);
-    await page.locator("#view-code").click();
+    await page.locator("#view-overlay").click();
     await expectView(page, SHOWN);
 
     // 分ける → 隠す (並べ方は覚えたまま全面に描く) → 出すと分けた並べ方に戻る。
     await page.locator("#view-split").click();
     await expectView(page, SPLIT);
-    await page.locator("#view-code").click();
+    await page.locator("#view-art").click();
     await expectView(page, { code: false, split: true });
     await expect(page.locator("#split-divider")).toBeHidden();
-    await page.locator("#view-code").click();
+    await page.locator("#view-split").click();
     await expectView(page, SPLIT);
     await expect(page.locator("#editor")).toHaveCSS("pointer-events", "auto");
 
     // 分けるを戻すと重ね。そのまま書ける。
-    await page.locator("#view-split").click();
+    await page.locator("#view-overlay").click();
     await expectView(page, SHOWN);
     await page.keyboard.type("// e2e-back");
     await expect(page.locator("#editor")).toContainText("e2e-back");
@@ -233,7 +234,7 @@ test.describe("分割表示", () => {
     page,
   }) => {
     await openEditor(page);
-    const viewport = page.viewportSize();
+    const viewport = await page.locator("#editor-workspace").boundingBox();
     if (viewport === null) throw new Error("viewport がありません");
 
     await page.keyboard.press(SPLIT_SHORTCUT);
@@ -257,7 +258,7 @@ test.describe("分割表示", () => {
     page,
   }) => {
     await openEditor(page);
-    const viewport = page.viewportSize();
+    const viewport = await page.locator("#editor-workspace").boundingBox();
     if (viewport === null) throw new Error("viewport がありません");
     await page.keyboard.press(SPLIT_SHORTCUT);
     await expect(page.locator("#split-divider")).toBeVisible();

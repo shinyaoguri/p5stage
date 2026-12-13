@@ -63,6 +63,7 @@ test.describe("2 つのタブからの保存 (#664)", () => {
     const banner = page.locator("#save-conflict-banner");
     await expect(banner).toBeVisible();
     await expect(saveButton(page)).toHaveAttribute("data-save-status", "error");
+    await expect(page.locator("#save-revision")).toContainText("保存失敗");
     const kept = await readGistFiles(page.request, gistId);
     expect(kept["added.js"]).toContain("ADDED_IN_OTHER_TAB");
     expect(kept["sketch.js"]).not.toContain("EDITED_IN_STALE_TAB");
