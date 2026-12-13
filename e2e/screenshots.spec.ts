@@ -183,6 +183,11 @@ const SHOTS = [
   },
   { file: "design-light.png", caption: "見本帳 /design (明)" },
   {
+    file: "design-hover-motion.webp",
+    caption:
+      "見本帳の試行 #795 — 反転の範囲を比較。保存、タグ、表示モード、メニュー、作品の順にホバー",
+  },
+  {
     file: "likes.png",
     caption:
       "いいねした作品 (1280 — 本人にだけ見える一覧と、アカウントメニューの入口。Gist が消えた作品は印付きで並ぶ)",
@@ -1211,6 +1216,49 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/design-light.png`,
       fullPage: true,
     });
+  });
+
+  test("見本帳のホバー (動き) @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      colorScheme: "dark",
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const start = Date.now();
+      await page.goto("/design#trial-hover");
+      const trial = page.locator("#trial-hover");
+      await settle(page);
+      await trial.evaluate((e) =>
+        e.scrollIntoView({ block: "center", behavior: "instant" })
+      );
+      const clip = await trial.boundingBox();
+      if (!clip) throw new Error("ホバーの試行が見つかりません");
+      const from = (Date.now() - start) / 1000;
+      for (const option of await trial.locator(".design-trial-option").all()) {
+        for (const selector of [
+          ".button-primary",
+          ".chip",
+          ".toolbar-btn.is-active",
+          ".menu-item",
+          ".card",
+        ]) {
+          await option.locator(selector).first().hover();
+          await page.waitForTimeout(500);
+        }
+      }
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await saveMotion(page, testInfo, {
+        file: "design-hover-motion.webp",
+        from,
+        clip,
+      });
+    } finally {
+      await context.close();
+    }
   });
 
   test("本人の限定公開の作品 @shots", async ({ page }) => {
