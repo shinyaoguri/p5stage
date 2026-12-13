@@ -20,5 +20,11 @@ declare namespace App {
      * ミドルウェアがそのページの CSP の `connect-src` に足す。
      */
     researchStatsOrigin?: string;
+    /**
+     * 運営用の Cloudflare Web Analytics を読み込む準備をしたページか (#828 / ADR 0126)。
+     * `/` と `/explore` だけが立て、ミドルウェアがそのページの CSP の `script-src` に
+     * ビーコンの配信元を、`connect-src` に送信先を足す。
+     */
+    webAnalytics?: boolean;
   }
 }

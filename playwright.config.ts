@@ -26,6 +26,10 @@ import {
 } from "./e2e/fake-cloudflare/analytics";
 import { FAKE_VIEWER } from "./e2e/fake-github/viewer";
 import { E2E_PRIVACY_VERSION, E2E_TERMS_VERSION } from "./e2e/legal";
+import {
+  E2E_WEB_ANALYTICS_TOKEN,
+  WEB_ANALYTICS_HOSTS,
+} from "./e2e/web-analytics";
 import { assertE2ePortsAvailable } from "./e2e/port-occupancy";
 import { acquireE2eLock, shouldGuardE2eRun } from "./e2e/run-lock";
 
@@ -326,7 +330,23 @@ export default defineConfig({
     colorScheme: "dark",
   },
   expect: { timeout: 15_000 },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        // 運営用の Web Analytics (#828) は E2E でもトークンを入れて `/` と `/explore` に載るので、
+        // ビーコンの配信元と送信先の名前を引けなくして、**どのテストからも Cloudflare へ
+        // 出さない**。中身を確かめる `web-analytics.spec.ts` は、`page.route` でテストの中で
+        // 差し替える (名前を引く前に答えるので、こちらの規則に関わらず届く)。
+        launchOptions: {
+          args: [
+            `--host-resolver-rules=${WEB_ANALYTICS_HOSTS.map((host) => `MAP ${host} ~NOTFOUND`).join(", ")}`,
+          ],
+        },
+      },
+    },
+  ],
   webServer: [
     {
       // セッションは D1 に置くので、起動前にローカルの D1 へスキーマを当てる
@@ -351,7 +371,7 @@ export default defineConfig({
       // ビルドの後に `routes` を外す (下の STRIP_ROUTES)。付いたままだと
       // `wrangler dev` がその custom_domain をリクエスト URL のホストとして使い、
       // OAuth の `redirect_uri` が本番のドメインになって認可から戻れない。
-      command: `npm run build && ${PREPARE_WORKER} && npx wrangler d1 migrations apply p5stage --local --persist-to ${PERSIST_DIR} && ${SEED_COMMANDS} && npx wrangler dev --port ${WEB_PORT} --persist-to ${PERSIST_DIR} --test-scheduled --var PUBLIC_PREVIEW_ORIGIN:${PREVIEW_ORIGIN} --var 'PUBLIC_SKETCH_ORIGIN_TEMPLATE:${SKETCH_ORIGIN_TEMPLATE}' --var PUBLIC_ASSETS_ORIGIN:${ASSETS_ORIGIN} --var PUBLIC_CAST_ORIGIN:${CAST_ORIGIN} --var 'PUBLIC_CAST_RUN_ORIGIN_TEMPLATE:${CAST_RUN_ORIGIN_TEMPLATE}' --var PUBLIC_WEB_ORIGIN:${WEB_ORIGIN} --var PUBLIC_STATS_ORIGIN:${STATS_ORIGIN} --var ASSET_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var THUMBNAIL_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var LIVE_PRESENCE_PING_SECONDS:${LIVE_PRESENCE_PING_SECONDS} --var EDIT_SEAL_IDLE_SECONDS:${EDIT_SEAL_IDLE_SECONDS} --var GITHUB_CLIENT_ID:e2e-client-id --var GITHUB_CLIENT_SECRET:e2e-client-secret --var GITHUB_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var ADMIN_GITHUB_IDS:${FAKE_VIEWER.id} --var ANALYTICS_ACCOUNT_ID:${FAKE_ACCOUNT_ID} --var ANALYTICS_API_TOKEN:${FAKE_ANALYTICS_TOKEN} --var ANALYTICS_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var TERMS_VERSION:${E2E_TERMS_VERSION} --var PRIVACY_VERSION:${E2E_PRIVACY_VERSION} --inspector-port ${WEB_INSPECTOR_PORT}`,
+      command: `npm run build && ${PREPARE_WORKER} && npx wrangler d1 migrations apply p5stage --local --persist-to ${PERSIST_DIR} && ${SEED_COMMANDS} && npx wrangler dev --port ${WEB_PORT} --persist-to ${PERSIST_DIR} --test-scheduled --var PUBLIC_PREVIEW_ORIGIN:${PREVIEW_ORIGIN} --var 'PUBLIC_SKETCH_ORIGIN_TEMPLATE:${SKETCH_ORIGIN_TEMPLATE}' --var PUBLIC_ASSETS_ORIGIN:${ASSETS_ORIGIN} --var PUBLIC_CAST_ORIGIN:${CAST_ORIGIN} --var 'PUBLIC_CAST_RUN_ORIGIN_TEMPLATE:${CAST_RUN_ORIGIN_TEMPLATE}' --var PUBLIC_WEB_ORIGIN:${WEB_ORIGIN} --var PUBLIC_STATS_ORIGIN:${STATS_ORIGIN} --var PUBLIC_CF_WEB_ANALYTICS_TOKEN:${E2E_WEB_ANALYTICS_TOKEN} --var ASSET_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var THUMBNAIL_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var LIVE_PRESENCE_PING_SECONDS:${LIVE_PRESENCE_PING_SECONDS} --var EDIT_SEAL_IDLE_SECONDS:${EDIT_SEAL_IDLE_SECONDS} --var GITHUB_CLIENT_ID:e2e-client-id --var GITHUB_CLIENT_SECRET:e2e-client-secret --var GITHUB_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var ADMIN_GITHUB_IDS:${FAKE_VIEWER.id} --var ANALYTICS_ACCOUNT_ID:${FAKE_ACCOUNT_ID} --var ANALYTICS_API_TOKEN:${FAKE_ANALYTICS_TOKEN} --var ANALYTICS_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var TERMS_VERSION:${E2E_TERMS_VERSION} --var PRIVACY_VERSION:${E2E_PRIVACY_VERSION} --inspector-port ${WEB_INSPECTOR_PORT}`,
       cwd: appDir("web"),
       url: `${WEB_ORIGIN}/edit`,
       reuseExistingServer: !isCI && !classroom,
