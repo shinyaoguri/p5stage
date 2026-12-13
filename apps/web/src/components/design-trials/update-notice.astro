@@ -1,0 +1,382 @@
+---
+/**
+ * p5stage の更新の知らせ方 (#834 / #844、ADR 0114)。
+ *
+ * 開いたままの画面で本番の版が変わったときの知らせ方を 3 案並べる。照合の仕組み (いつ・何を見て
+ * 知らせるか) は ADR 0128 で、ここは見せ方だけ。どの案も、入力のフォーカスを奪わない (押すまで
+ * 何も動かない)・作品や投影映像に重ならない (操作列か作品の外にだけ出す)・後回しにできる
+ * (出したまま使い続けられる) ことを満たし、作品の新しい保存版 (主色・履歴の印) と
+ * サービスの更新 (知らせの青・「p5stage」の語) を分ける。
+ *
+ * 各案を、エディタ・作品ページ・全画面の鑑賞中の 3 つの場面で見せる。場面の中の操作は
+ * 見本で、押しても何も起きない。
+ */
+import DesignTrial from "../DesignTrial.astro";
+import DesignTrialOption from "../DesignTrialOption.astro";
+import { ICONS } from "../../scripts/ui/toolbar-button";
+import "../../styles/menu.css";
+
+type Option = "A" | "B" | "C";
+
+const options: { label: Option; title: string; note: string }[] = [
+  {
+    label: "A",
+    title: "操作列に小さな「更新」の札を出す",
+    note: "いつも見える所に短く出し、押せば再読み込み。押さなければ札が残るだけ。全画面では「全画面を出る」に印だけを添える。",
+  },
+  {
+    label: "B",
+    title: "作品の外の余白に 1 行の帯を出す",
+    note: "何が起きたかと「再読み込み」「あとで」を文で示す。気付きやすいが面積は一番大きい。「あとで」で畳むと次の版まで出さない。全画面では出さない。",
+  },
+  {
+    label: "C",
+    title: "メニューの印と、メニューの中の項目だけ",
+    note: "画面に出るのはメニューのボタンの小さな印だけ。開いたときに項目として読める。一番静かだが、気付かないまま使い続けることもある。全画面では出さない。",
+  },
+];
+
+const scenes = [
+  { key: "editor", name: "エディタ" },
+  { key: "sketch", name: "作品ページ" },
+  { key: "fullscreen", name: "全画面の鑑賞中" },
+] as const;
+
+const SERVICE_TEXT = "p5stage が更新されました";
+---
+
+<DesignTrial id="update-notice" surface="p5stage の更新の知らせ方" issue={834}>
+  {options.map(({ label, title, note }) => (
+    <DesignTrialOption label={label} title={title} note={note}>
+      <div class="scenes" data-notice={label}>
+        {scenes.map(({ key, name }) => (
+          <figure class="scene" data-scene={key}>
+            <figcaption class="scene-name">{name}</figcaption>
+            <div class:list={["scene-screen", `is-${key}`]}>
+              {key !== "fullscreen" && (
+                <div class="scene-bar">
+                  <span class="scene-title">
+                    {key === "editor" ? "sketch.js" : "波紋"}
+                  </span>
+                  <span class="scene-tools">
+                    {label === "A" && (
+                      <button
+                        type="button"
+                        class="update-tag"
+                        title={`${SERVICE_TEXT}。押すと再読み込み`}
+                      >
+                        <span class="update-tag-mark" aria-hidden="true" />
+                        更新
+                      </button>
+                    )}
+                    {/* 作品の新しい保存版は主色の印を履歴に付ける (サービスの更新とは別)。 */}
+                    <button
+                      type="button"
+                      class="toolbar-btn work-update"
+                      title="作品の新しい版があります"
+                      aria-label="履歴 (作品の新しい版があります)"
+                      set:html={ICONS.history}
+                    />
+                    <button
+                      type="button"
+                      class="toolbar-btn"
+                      aria-label="全画面"
+                      set:html={ICONS.fullscreen}
+                    />
+                    <button
+                      type="button"
+                      class:list={[
+                        "toolbar-btn",
+                        { "has-update-mark": label === "C" },
+                      ]}
+                      aria-label={
+                        label === "C"
+                          ? `メニュー (${SERVICE_TEXT})`
+                          : "メニュー"
+                      }
+                      set:html={ICONS.settings}
+                    />
+                  </span>
+                </div>
+              )}
+              <div class="scene-body">
+                {key ===
+                  "editor" && <pre class="scene-code">{`function draw() {\n  square(x, y, 80);\n}`}</pre>}
+                <div class="scene-art" aria-hidden="true">
+                  <span />
+                  <span />
+                </div>
+                {key === "fullscreen" && (
+                  <button
+                    type="button"
+                    class:list={[
+                      "toolbar-btn",
+                      "scene-exit",
+                      { "has-update-mark": label === "A" },
+                    ]}
+                    aria-label={
+                      label === "A"
+                        ? `全画面を出る (${SERVICE_TEXT})`
+                        : "全画面を出る"
+                    }
+                    set:html={ICONS.exitFullscreen}
+                  />
+                )}
+              </div>
+              {label === "B" && key !== "fullscreen" && (
+                <div class="update-strip" role="status">
+                  <p class="update-strip-message">
+                    {SERVICE_TEXT}。作業はそのまま続けられます。
+                  </p>
+                  <button type="button" class="update-strip-action">
+                    再読み込み
+                  </button>
+                  <button
+                    type="button"
+                    class="update-strip-action update-strip-later"
+                  >
+                    あとで
+                  </button>
+                </div>
+              )}
+              {label === "C" && key === "sketch" && (
+                <div class="menu-body scene-menu">
+                  <button type="button" class="menu-item">
+                    設定
+                  </button>
+                  <button type="button" class="menu-item update-menu-item">
+                    <span class="update-tag-mark" aria-hidden="true" />
+                    {SERVICE_TEXT} — 再読み込み
+                  </button>
+                </div>
+              )}
+            </div>
+            {key === "fullscreen" && (
+              <p class="scene-aside">
+                {label === "A"
+                  ? "映像の上には何も出さない。操作を出したときだけ、出るボタンに印が付く。"
+                  : "映像の上には何も出さない。全画面を出てから上の形で出る。"}
+              </p>
+            )}
+            {label === "C" && key === "sketch" && (
+              <p class="scene-aside">メニューを開いたところ。</p>
+            )}
+          </figure>
+        ))}
+      </div>
+    </DesignTrialOption>
+  ))}
+</DesignTrial>
+
+<style>
+  .scenes {
+    display: grid;
+    gap: calc(var(--unit) * 2);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  }
+
+  .scene {
+    display: grid;
+    gap: var(--unit);
+    align-content: start;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .scene-name,
+  .scene-aside {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-label);
+    line-height: 1.6;
+  }
+
+  .scene-screen {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    position: relative;
+    min-height: 11rem;
+    border: var(--stroke-rule) solid var(--rule);
+    background: var(--bg);
+    overflow: hidden;
+  }
+
+  .scene-screen.is-fullscreen {
+    grid-template-rows: 1fr;
+    background: var(--ink);
+  }
+
+  .scene-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--unit);
+    min-width: 0;
+    padding: calc(var(--unit) / 2) var(--unit);
+    border-bottom: var(--stroke-rule) solid var(--rule);
+  }
+
+  .scene-title {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--fg);
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .scene-tools {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--unit) / 2);
+  }
+
+  .scene-body {
+    display: grid;
+    position: relative;
+    min-height: 0;
+  }
+
+  .scene-code {
+    position: absolute;
+    inset: var(--unit) auto auto var(--unit);
+    z-index: 1;
+    margin: 0;
+    color: var(--fg);
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+    line-height: 1.5;
+  }
+
+  /* 作品の代わりの図形。色は主色の線だけ。 */
+  .scene-art {
+    position: relative;
+    min-height: 6rem;
+  }
+
+  .scene-art span {
+    position: absolute;
+    inset: 50% auto auto 55%;
+    width: 3.5rem;
+    aspect-ratio: 1;
+    border: var(--stroke) solid var(--accent);
+    transform: translate(-50%, -50%) rotate(45deg);
+  }
+
+  .scene-art span + span {
+    width: 2rem;
+    border-color: var(--muted);
+  }
+
+  .is-fullscreen .scene-art span {
+    border-color: var(--paper);
+  }
+
+  .scene-exit {
+    position: absolute;
+    inset: auto var(--unit) var(--unit) auto;
+  }
+
+  /* 作品の新しい保存版: 主色の印 (サービスの更新の青とは別)。 */
+  /* 全画面の「出る」ボタン (`.scene-exit`) は絶対配置のままにする。 */
+  .work-update,
+  .scene-tools .has-update-mark {
+    position: relative;
+  }
+
+  .work-update::after,
+  .has-update-mark::after {
+    content: "";
+    position: absolute;
+    inset: 3px 3px auto auto;
+    width: 6px;
+    height: 6px;
+    background: var(--accent);
+  }
+
+  .has-update-mark::after {
+    background: var(--info);
+  }
+
+  /* 案 A: 操作列の札。押せるものの形は操作列のボタンにそろえ、色だけ知らせの青。 */
+  .update-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--unit) / 2);
+    height: var(--toolbar-btn-size);
+    padding: 0 var(--unit);
+    border: var(--stroke-rule) solid
+      color-mix(in srgb, var(--info) 60%, transparent);
+    border-radius: 0;
+    background: transparent;
+    color: var(--info);
+    font-family: var(--ui-font-family);
+    font-size: var(--text-label);
+    cursor: pointer;
+  }
+
+  .update-tag-mark {
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    background: var(--info);
+  }
+
+  /* 案 B: 作品の外の 1 行。古い下書きの帯 (stale-draft-banner.css) と同じ語彙。 */
+  .update-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--unit) / 2) var(--unit);
+    padding: calc(var(--unit) / 2) var(--unit);
+    border-top: var(--stroke-rule) solid
+      color-mix(in srgb, var(--info) 60%, transparent);
+    color: var(--info);
+    font-family: var(--ui-font-family);
+    font-size: var(--text-label);
+    line-height: 1.5;
+  }
+
+  .update-strip-message {
+    flex: 1 1 10rem;
+    margin: 0;
+  }
+
+  .update-strip-action {
+    padding: 2px var(--unit);
+    border: var(--stroke-rule) solid var(--info);
+    border-radius: 0;
+    background: transparent;
+    color: var(--info);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .update-strip-later {
+    border-color: color-mix(in srgb, var(--info) 40%, transparent);
+  }
+
+  /* 案 C: 開いたメニュー。操作列の下に重ねる (開いた間だけ)。 */
+  .scene-menu {
+    position: absolute;
+    inset: calc(var(--toolbar-btn-size) + var(--unit)) var(--unit) auto auto;
+    z-index: 2;
+    max-width: calc(100% - var(--unit) * 2);
+    border: var(--stroke) solid var(--fg);
+    background: var(--bg);
+    font-size: var(--text-label);
+  }
+
+  .scene-menu .menu-item {
+    display: flex;
+    align-items: center;
+    gap: var(--unit);
+    padding-inline: var(--unit);
+    text-align: start;
+  }
+
+  .update-menu-item {
+    color: var(--info);
+  }
+</style>
