@@ -30,6 +30,7 @@ import {
 import { listLikedSketches } from "../src/lib/sketches/reactions-store";
 import { parseSearchQuery } from "../src/lib/sketches/search";
 import {
+  getPublicSketchSummary,
   listLiveSketches,
   listOtherPublicSketchesByOwner,
   listPopularTags,
@@ -206,6 +207,22 @@ beforeEach(() => {
   insert({ id: ORIGIN, owner: OTHER, forkedFrom: null });
   insert({ id: ANCHOR, owner: OTHER, forkedFrom: null });
   for (const seed of SEEDS) insert(seed);
+});
+
+it("Markdown の概要も一覧と同じ条件で絞る。本文や Gist の ID は取得しない", async () => {
+  for (const id of SEED_IDS) {
+    const result = await getPublicSketchSummary(db, id);
+    if (id === LISTED) {
+      expect(result).toEqual({
+        login: "author",
+        title: "kaleidoscope " + LISTED,
+        description: "",
+      });
+    } else {
+      expect(result).toBeNull();
+      expect(await getPublicSketchSummary(leaky, id)).not.toBeNull();
+    }
+  }
 });
 
 const search = parseSearchQuery("kaleidoscope");
