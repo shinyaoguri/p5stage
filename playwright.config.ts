@@ -82,7 +82,11 @@ const classroom = process.env.CLASSROOM === "1";
  * サーバがポートを listen するまでの十数秒 (ビルド・種まき) に始めた相手を見逃す。
  * ロックはその窓を含めて終わるまで持つ。ポートの検査は、ロックの外で立てた
  * サーバ (手元の `npm run dev` など) を見分けるために残す。
+ *
+ * 同じ worktree の別の実行がロックを持っていたら、こちらは E2E の状態を消さない
+ * (下の `RESET_PERSIST`)。
  */
+let ownsE2eRun = true;
 if (
   shouldGuardE2eRun(process.env) &&
   process.env.TEST_WORKER_INDEX === undefined
@@ -90,7 +94,7 @@ if (
   const ownRoot = realpathSync.native(
     fileURLToPath(new URL(".", import.meta.url))
   );
-  acquireE2eLock(ownRoot);
+  ownsE2eRun = acquireE2eLock(ownRoot);
   assertE2ePortsAvailable(ownRoot);
 }
 
@@ -105,6 +109,22 @@ const SERVER_TIMEOUT_MS = 180_000;
  * 置き場を持ち、開発サーバを止めずに回せるようにする。
  */
 const PERSIST_DIR = classroom ? ".wrangler/classroom" : ".wrangler/e2e";
+
+/**
+ * 状態を持つサーバ (web と stats) は、立てる前に置き場を消してまっさらから作る (#864 /
+ * `e2e/reset-persist.ts`)。別のブランチで当てたマイグレーションが残ると、名前違いの
+ * マイグレーションが同じ列を足そうとして起動できない。CI と同じく毎回空から立てる。
+ *
+ * command の先頭に付けるので、**Playwright がそのサーバを自分で立てるときにだけ**走る
+ * (立っているサーバを使い回すときは走らない)。同じ worktree の別の実行がロックを
+ * 持っているとき (`ownsE2eRun` が false) は付けない — 向こうが立てている最中かもしれず、
+ * 消すと向こうのマイグレーションや種を壊す。
+ *
+ * パスはアプリのディレクトリ (webServer の cwd) から見た相対。
+ */
+const RESET_PERSIST = ownsE2eRun
+  ? `node ../../e2e/reset-persist.ts ${PERSIST_DIR} && `
+  : "";
 
 /**
  * 作品ページ用の種を蒔く。
@@ -382,8 +402,8 @@ export default defineConfig({
   ],
   webServer: [
     {
-      // セッションは D1 に置くので、起動前にローカルの D1 へスキーマを当てる
-      // (CI の使い捨て環境には何も無い状態で来る)。適用済みの分は読み飛ばされる。
+      // セッションは D1 に置くので、起動前にローカルの D1 へスキーマを当てる。
+      // 置き場は先に消してあるので (上の RESET_PERSIST)、手元でも CI と同じく空から全部当たる。
       // 続けて作品ページ用の種を蒔く (下の SEED_COMMANDS)。
       //
       // 管理者 (ADR 0025) はログインする偽の利用者にする。本番の値 (wrangler.jsonc) の
@@ -404,7 +424,7 @@ export default defineConfig({
       // ビルドの後に `routes` を外す (下の STRIP_ROUTES)。付いたままだと
       // `wrangler dev` がその custom_domain をリクエスト URL のホストとして使い、
       // OAuth の `redirect_uri` が本番のドメインになって認可から戻れない。
-      command: `npm run build && ${PREPARE_WORKER} && npx wrangler d1 migrations apply p5stage --local --persist-to ${PERSIST_DIR} && ${SEED_COMMANDS} && npx wrangler dev --port ${WEB_PORT} --persist-to ${PERSIST_DIR} --test-scheduled --var PUBLIC_PREVIEW_ORIGIN:${PREVIEW_ORIGIN} --var 'PUBLIC_SKETCH_ORIGIN_TEMPLATE:${SKETCH_ORIGIN_TEMPLATE}' --var PUBLIC_ASSETS_ORIGIN:${ASSETS_ORIGIN} --var PUBLIC_CAST_ORIGIN:${CAST_ORIGIN} --var 'PUBLIC_CAST_RUN_ORIGIN_TEMPLATE:${CAST_RUN_ORIGIN_TEMPLATE}' --var PUBLIC_WEB_ORIGIN:${WEB_ORIGIN} --var PUBLIC_STATS_ORIGIN:${STATS_ORIGIN} --var PUBLIC_CF_WEB_ANALYTICS_TOKEN:${E2E_WEB_ANALYTICS_TOKEN} --var ASSET_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var THUMBNAIL_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var LIVE_PRESENCE_PING_SECONDS:${LIVE_PRESENCE_PING_SECONDS} --var EDIT_SEAL_IDLE_SECONDS:${EDIT_SEAL_IDLE_SECONDS} --var GITHUB_CLIENT_ID:e2e-client-id --var GITHUB_CLIENT_SECRET:e2e-client-secret --var GITHUB_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var ADMIN_GITHUB_IDS:${FAKE_VIEWER.id} --var ANALYTICS_ACCOUNT_ID:${FAKE_ACCOUNT_ID} --var ANALYTICS_API_TOKEN:${FAKE_ANALYTICS_TOKEN} --var ANALYTICS_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var TERMS_VERSION:${E2E_TERMS_VERSION} --var PRIVACY_VERSION:${E2E_PRIVACY_VERSION} --inspector-port ${WEB_INSPECTOR_PORT}`,
+      command: `npm run build && ${PREPARE_WORKER} && ${RESET_PERSIST}npx wrangler d1 migrations apply p5stage --local --persist-to ${PERSIST_DIR} && ${SEED_COMMANDS} && npx wrangler dev --port ${WEB_PORT} --persist-to ${PERSIST_DIR} --test-scheduled --var PUBLIC_PREVIEW_ORIGIN:${PREVIEW_ORIGIN} --var 'PUBLIC_SKETCH_ORIGIN_TEMPLATE:${SKETCH_ORIGIN_TEMPLATE}' --var PUBLIC_ASSETS_ORIGIN:${ASSETS_ORIGIN} --var PUBLIC_CAST_ORIGIN:${CAST_ORIGIN} --var 'PUBLIC_CAST_RUN_ORIGIN_TEMPLATE:${CAST_RUN_ORIGIN_TEMPLATE}' --var PUBLIC_WEB_ORIGIN:${WEB_ORIGIN} --var PUBLIC_STATS_ORIGIN:${STATS_ORIGIN} --var PUBLIC_CF_WEB_ANALYTICS_TOKEN:${E2E_WEB_ANALYTICS_TOKEN} --var ASSET_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var THUMBNAIL_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var LIVE_PRESENCE_PING_SECONDS:${LIVE_PRESENCE_PING_SECONDS} --var EDIT_SEAL_IDLE_SECONDS:${EDIT_SEAL_IDLE_SECONDS} --var GITHUB_CLIENT_ID:e2e-client-id --var GITHUB_CLIENT_SECRET:e2e-client-secret --var GITHUB_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var ADMIN_GITHUB_IDS:${FAKE_VIEWER.id} --var ANALYTICS_ACCOUNT_ID:${FAKE_ACCOUNT_ID} --var ANALYTICS_API_TOKEN:${FAKE_ANALYTICS_TOKEN} --var ANALYTICS_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var TERMS_VERSION:${E2E_TERMS_VERSION} --var PRIVACY_VERSION:${E2E_PRIVACY_VERSION} --inspector-port ${WEB_INSPECTOR_PORT}`,
       cwd: appDir("web"),
       url: `${WEB_ORIGIN}/edit`,
       reuseExistingServer: !isCI && !classroom,
@@ -430,7 +450,7 @@ export default defineConfig({
       // 本体のオリジンからの送信が 204 で受かることまで見る (`research-stats.spec.ts`)。
       // 数えるところまで通すために `STATS_ACCEPTING` を **E2E のためだけに** "true" にする
       // (本番の wrangler.jsonc は "false")。起動の確認は TCP で足りる (この口は GET に 405 を返す)。
-      command: `npx wrangler d1 migrations apply p5stage-stats --local --persist-to ${PERSIST_DIR} && npx wrangler dev --port ${STATS_PORT} --persist-to ${PERSIST_DIR} --var PUBLIC_WEB_ORIGIN:${WEB_ORIGIN} --var STATS_ACCEPTING:true --inspector-port ${STATS_INSPECTOR_PORT}`,
+      command: `${RESET_PERSIST}npx wrangler d1 migrations apply p5stage-stats --local --persist-to ${PERSIST_DIR} && npx wrangler dev --port ${STATS_PORT} --persist-to ${PERSIST_DIR} --var PUBLIC_WEB_ORIGIN:${WEB_ORIGIN} --var STATS_ACCEPTING:true --inspector-port ${STATS_INSPECTOR_PORT}`,
       cwd: appDir("stats"),
       port: STATS_PORT,
       reuseExistingServer: !isCI && !classroom,
