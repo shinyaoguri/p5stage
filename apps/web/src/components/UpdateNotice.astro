@@ -1,0 +1,42 @@
+---
+/**
+ * p5stage の更新の札 (#834 の案 A / #854、ADR 0129)。操作列 (エディタ・作品ページの帯) の
+ * メニューの手前に置く。
+ *
+ * 新しい版を確かめるまで `hidden` で、確かめたら `scripts/ui/update-notice.ts` が出す。
+ * 札はサービスの更新だけのもので、知らせの青 (`--info`) と「p5stage」の語で、作品の新しい
+ * 保存版 (主色) と分ける。見た目は styles/update-notice.css。
+ *
+ * `specimen` は見本帳 (`/design`) の見本。出したままで、照合に結ばない (ID を持たない)。
+ */
+import "../styles/toolbar-button.css";
+import "../styles/update-notice.css";
+
+interface Props {
+  specimen?: boolean;
+}
+
+const { specimen = false } = Astro.props;
+const LABEL = "p5stage が更新されました。押すと再読み込みします";
+---
+
+<span class="update-notice" aria-live={specimen ? undefined : "polite"}>
+  <button
+    type="button"
+    class="toolbar-btn update-tag"
+    id={specimen ? undefined : "update-tag"}
+    title={LABEL}
+    aria-label={LABEL}
+    hidden={!specimen}
+  >
+    <span class="update-tag-mark" aria-hidden="true"></span>
+    更新
+  </button>
+</span>
+
+<script>
+  import { mountUpdateNotice } from "../scripts/ui/update-notice";
+
+  const tag = document.getElementById("update-tag");
+  if (tag instanceof HTMLButtonElement) mountUpdateNotice(tag);
+</script>

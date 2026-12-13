@@ -3,6 +3,7 @@ import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
 import BarMenu from "../components/BarMenu.astro";
+import UpdateNotice from "../components/UpdateNotice.astro";
 import BarLogo from "../components/BarLogo.astro";
 import EditorInspector from "../components/EditorInspector.astro";
 import { ICONS } from "../scripts/ui/toolbar-button";
@@ -123,6 +124,8 @@ const presencePingMs = presenceTiming(
         <div class="chrome">
           <div id="share-controls" />
           <div class="editor-credits"></div>
+          {/* p5stage の更新の札 (#834 の案 A / ADR 0129)。新しい版を確かめるまで出ない。 */}
+          <UpdateNotice />
           <BarMenu />
         </div>
       </header>
@@ -185,6 +188,8 @@ const presencePingMs = presenceTiming(
     loadDraft,
   } from "../scripts/draft/draft-store";
   import { LeaveGuard } from "../scripts/draft/leave-guard";
+  import { prepareReload } from "../lib/site/update-reload";
+  import { setBeforeReload } from "../scripts/ui/update-notice";
   import { openNewDraft } from "../scripts/draft/open-draft";
   import { StaleDraftBanner } from "../scripts/draft/stale-draft-banner";
   import { CodeEditor } from "../scripts/editor/code-editor";
@@ -700,8 +705,11 @@ const presencePingMs = presenceTiming(
     document.querySelector<HTMLButtonElement>("#project-details")!.disabled =
       false;
 
+    /** 最後の下書きの書き込みが失敗したか (更新の札で読み直す前の問いが言い分ける)。 */
+    let draftFailing = false;
     const draftSaver = new DraftSaver({
       onSaved: (saved) => {
+        draftFailing = false;
         // 退避の時刻は保存のボタンの説明が言う (ADR 0099 決定 6)。
         savePanel.setDraftSavedAt(saved.savedAt);
         // 書けた = さっきの失敗はもう続いていない (容量が空けば通るようになる)。
@@ -709,7 +717,10 @@ const presencePingMs = presenceTiming(
       },
       // 保存できない環境 (IndexedDB が無効・容量超過) は編集を止める理由には
       // ならないが、黙って失われるのは困るので出したままにする。
-      onError: () => warnings.set("draft", "下書きを保存できません"),
+      onError: () => {
+        draftFailing = true;
+        warnings.set("draft", "下書きを保存できません");
+      },
     });
 
     // 下書きは内容の変更 (onChange) だけでなく、ファイルの増減・改名・
@@ -727,10 +738,26 @@ const presencePingMs = presenceTiming(
      * 変わるのはどれも下書きを書く経路を通る。
      */
     const leaveGuard = new LeaveGuard();
-    const syncLeaveGuard = () =>
-      leaveGuard.set(
-        saver.state.sketchId === null && !isDefaultSketch(editor.getFiles())
-      );
+    /** 保存前の新規でテンプレートから変えているか。離脱の確認を出す間。 */
+    const unsavedNewSketch = () =>
+      saver.state.sketchId === null && !isDefaultSketch(editor.getFiles());
+    const syncLeaveGuard = () => leaveGuard.set(unsavedNewSketch());
+
+    /*
+     * p5stage の更新の札を押したとき (#854 / #834)。保存の着地を待ち、下書きを書き切り、
+     * 送っていない変更があれば確かめてから読み直す。取りやめれば何も変えない。
+     * 確かめた後はブラウザの離脱の確認を重ねない (`allowLeave`)。
+     */
+    setBeforeReload(() =>
+      prepareReload({
+        waitForSave: () => saver.settled(),
+        flushDraft: () => draftSaver.flush(),
+        hasUnsentChanges: () => saver.hasUnsentChanges || unsavedNewSketch(),
+        draftKept: () => !draftFailing,
+        confirm: (question) => askConfirm({ ...question }),
+        allowLeave: () => leaveGuard.allowLeave(),
+      })
+    );
 
     const saveDraft = () => {
       draftSaver.save(editor.getFiles(), editor.activeFile, {

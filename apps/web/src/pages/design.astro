@@ -16,7 +16,9 @@
  *   選んだらファイルごと消す (確定した部品とトークンだけが見本帳に残る)
  */
 import { DRAWER_CLOSE_ICON } from "../scripts/ui/drawer-head";
+import { ICONS } from "../scripts/ui/toolbar-button";
 import SiteLayout from "../layouts/SiteLayout.astro";
+import UpdateNotice from "../components/UpdateNotice.astro";
 import {
   contrastRatio,
   readDesignTokens,
@@ -332,6 +334,36 @@ const SECTIONS = [
       <p class="design-note">
         帯の 1 段の高さ <code>--bar-height</code> は {value("bar-height")}、
         ドロワーの幅 <code>--drawer-width</code> は {value("drawer-width")}。
+      </p>
+
+      <h3 id="update-notice-h">
+        p5stage の更新の札 (<code>components/UpdateNotice.astro</code>)
+      </h3>
+      <div class="design-specimen" id="update-notice-specimen">
+        <span class="design-bar-sample">
+          <UpdateNotice specimen />
+          <button
+            type="button"
+            class="toolbar-btn"
+            aria-label="メニュー (見本)"
+            set:html={ICONS.settings}
+          />
+        </span>
+        <span class="design-bar-sample">
+          <button
+            type="button"
+            class="toolbar-btn update-mark-specimen"
+            aria-label="全画面表示を終わる (見本)"
+            set:html={ICONS.exitFullscreen}
+          />
+        </span>
+      </div>
+      <p class="design-note">
+        開いている画面の版が本番と変わったとき (ADR 0128)
+        に、操作列のメニューの手前に出す (ADR
+        0129)。押したときだけ再読み込みし、保存していない変更があれば先に確かめる。色は知らせの青
+        <code>--info</code> と「p5stage」の語で、作品の新しい保存版 (主色)
+        と分ける。全画面の鑑賞中は札を出さず、右の「全画面を出る」ボタンに印だけを付ける。
       </p>
     </section>
 
