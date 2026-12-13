@@ -153,3 +153,77 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(info).not.toBe(accent);
   });
 }
+
+test.describe("cast の上演の操作画面の案 (#873)", () => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`3 案とも幅・ブラックアウト・通信の状態を描き分け、狭い画面に収まる (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 360, height: 800 });
+      await page.goto("/design#trial-cast-console");
+      const trial = page.locator("#trial-cast-console");
+      await expect(trial.locator(".design-trial-issue")).toHaveAttribute(
+        "href",
+        /\/issues\/873$/
+      );
+      const options = trial.locator(".design-trial-option");
+      await expect(options).toHaveCount(3);
+
+      for (const option of await options.all()) {
+        const part = (name: string) => option.locator(`[data-part="${name}"]`);
+        // どの案も同じ部品を持ち、置き方だけが違う。作品名と作者を出す (ADR 0119 決定 6)。
+        for (const name of ["monitor", "now", "black", "outputs", "status"]) {
+          await expect(part(name)).toBeVisible();
+        }
+        await expect(part("now")).toContainText("tidal-glow");
+        await expect(part("now")).toContainText("mika");
+
+        // ブラックアウト: モニタを黒く覆い、ボタンが「黒を解く」に変わる。もう一度押すと戻る。
+        const blackout = option.locator('[data-control="blackout"]');
+        await expect(part("black-cover")).toBeHidden();
+        await blackout.click();
+        await expect(part("black-cover")).toBeVisible();
+        await expect(blackout).toContainText("黒を解く");
+        await blackout.click();
+        await expect(part("black-cover")).toBeHidden();
+        await expect(blackout).toContainText("ブラックアウト");
+
+        // 通信が切れても映し続けることを、操作側の状態の欄に出す (#835)。
+        await expect(part("offline")).toBeHidden();
+        await option.locator('input[value="offline"]').check();
+        await expect(part("offline")).toBeVisible();
+        await expect(part("offline")).toContainText("映し続けます");
+
+        // 半分の幅にしても枠からはみ出さない。
+        await option.locator('input[value="half"]').check();
+        expect(
+          await option.evaluate((el) => el.scrollWidth - el.clientWidth)
+        ).toBeLessThanOrEqual(0);
+      }
+    });
+  }
+
+  test("広い画面では全画面と半分で骨格が切り替わる", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/design#trial-cast-console");
+    for (const option of await page
+      .locator("#trial-cast-console .design-trial-option")
+      .all()) {
+      const frame = option.locator(".cc-frame");
+      const columns = () =>
+        frame.evaluate(
+          (el) =>
+            getComputedStyle(el).gridTemplateColumns.split(" ").filter(Boolean)
+              .length
+        );
+      // 全画面では卓とモニタを横に並べ (2 列以上)、半分では縦に積む骨格になる。
+      expect(await columns()).toBeGreaterThanOrEqual(2);
+      await option.locator('input[value="half"]').check();
+      await expect.poll(columns).toBeLessThan(3);
+      expect(
+        await option.evaluate((el) => el.scrollWidth - el.clientWidth)
+      ).toBeLessThanOrEqual(0);
+    }
+  });
+});
