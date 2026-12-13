@@ -84,8 +84,11 @@ export function watchRevision(
       return;
     }
     checking = true;
+    // 次の時刻は引き始めた時刻から数える。応答を待つ間に時刻が進んでも (端末の休止・E2E の
+    // 時計の早送り)、間隔が応答の届いた時刻からさらに延びることはない (#868)。
+    const startedAt = deps.now();
     void observe(deps, url).then((observation) => {
-      const result = observeRevision(state, observation, deps.now());
+      const result = observeRevision(state, observation, startedAt);
       state = result.state;
       checking = false;
       if (result.notify) onUpdate(result.notify);
