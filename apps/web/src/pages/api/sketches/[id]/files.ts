@@ -56,6 +56,7 @@ import {
   unsavableFileNames,
 } from "../../../../lib/sketches/gist-payload";
 import { githubOrigins } from "../../../../lib/session/context";
+import { isStudioTiedFor } from "../../../../lib/studios/live-tie";
 import { isSketchId } from "../../../../lib/sketches/id";
 import { licenseTextFor } from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
@@ -489,15 +490,26 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
 interface SketchAboutExtra {
   readonly ownerLogin: string;
   readonly parent: SketchAboutParent | null;
+  /**
+   * スタジオに結び付いた作品か (#858 / ADR 0131 — ADR 0090 決定 2 の線)。限定公開でも、
+   * 所属者にだけ見せるライブを始められるかをエディタが決めるのに使う。公開範囲を後から
+   * 変えても使えるよう、公開範囲を問わずに返す。
+   */
+  readonly studioTied: boolean;
 }
 
 async function aboutExtra(
   sketch: Sketch,
   ownerLogin: string
 ): Promise<SketchAboutExtra> {
-  if (sketch.forkedFromSketchId === null) return { ownerLogin, parent: null };
-  const parent = await getSketchWithOwner(env.DB, sketch.forkedFromSketchId);
-  return { ownerLogin, parent: describeParent(parent) };
+  const forkedFrom = sketch.forkedFromSketchId;
+  const [parent, studioTied] = await Promise.all([
+    forkedFrom === null
+      ? null
+      : getSketchWithOwner(env.DB, forkedFrom).then(describeParent),
+    isStudioTiedFor(env.DB, sketch, sketch.ownerId),
+  ]);
+  return { ownerLogin, parent, studioTied };
 }
 
 /**

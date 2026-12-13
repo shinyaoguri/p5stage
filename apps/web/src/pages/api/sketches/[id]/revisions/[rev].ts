@@ -20,7 +20,7 @@ import {
   resolveRevisionContent,
   type RevisionContent,
 } from "../../../../../lib/sketches/delivery";
-import { seesLatest } from "../../../../../lib/sketches/edit-visibility";
+import { viewerSeesLatest } from "../../../../../lib/sketches/edit-visibility";
 import { viewerIdOf } from "../../../../../lib/session/context";
 import { isSketchId } from "../../../../../lib/sketches/id";
 import {
@@ -81,7 +81,10 @@ export const GET: APIRoute = async ({ params, request }) => {
   // Gist から取った版は作品の顔より古い位置にあるものだけなので、区切り済み。
   const sealed =
     content.source === "gist" || isSealedAt(sketch, content.createdAt);
-  if (!sealed && !seesLatest(sketch, await viewerIdOf(request))) {
+  if (
+    !sealed &&
+    !(await viewerSeesLatest(env.DB, sketch, await viewerIdOf(request)))
+  ) {
     return notFound();
   }
 

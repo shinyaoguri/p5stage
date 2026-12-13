@@ -35,6 +35,10 @@ export interface BroadcastIndicatorView {
 const LIVE_LABEL =
   "ライブ — 一覧に「ライブ」として載っています (終えるときは「共有」のメニューから)";
 
+/** スタジオの所属者にだけ見せるライブ (#858 / ADR 0131)。一覧には載らない。 */
+const STUDIO_LIVE_LABEL =
+  "ライブ — スタジオの所属者にだけ見えています (終えるときは「共有」のメニューから)";
+
 /**
  * 作者の接続の状態から、インジケータの見せ方を決める。
  *
@@ -52,15 +56,17 @@ const LIVE_LABEL =
  */
 export function broadcastIndicatorView(
   state: AuthorPresenceState,
-  viewers: number | null = null
+  viewers: number | null = null,
+  studio = false
 ): BroadcastIndicatorView {
   switch (state) {
     case "connected": {
       const count = viewerCountView(viewers, "author");
+      const label = studio ? STUDIO_LIVE_LABEL : LIVE_LABEL;
       return {
         hidden: false,
         active: true,
-        label: count === null ? LIVE_LABEL : `${LIVE_LABEL}。${count.label}`,
+        label: count === null ? label : `${label}。${count.label}`,
         viewers: count?.text ?? null,
       };
     }
@@ -91,6 +97,8 @@ export class BroadcastIndicator {
   readonly #viewersCount: HTMLElement;
   #state: AuthorPresenceState = "off";
   #viewerCount: number | null = null;
+  /** スタジオの所属者にだけ見せるライブか (#858)。 */
+  #studio = false;
 
   constructor(host: HTMLElement) {
     this.#element = document.createElement("span");
@@ -114,8 +122,10 @@ export class BroadcastIndicator {
     host.appendChild(this.#element);
   }
 
-  render(state: AuthorPresenceState): void {
+  /** `studio` はスタジオの所属者にだけ見せるライブか (#858)。 */
+  render(state: AuthorPresenceState, studio = false): void {
     this.#state = state;
+    this.#studio = studio;
     this.#paint();
   }
 
@@ -126,7 +136,11 @@ export class BroadcastIndicator {
   }
 
   #paint(): void {
-    const view = broadcastIndicatorView(this.#state, this.#viewerCount);
+    const view = broadcastIndicatorView(
+      this.#state,
+      this.#viewerCount,
+      this.#studio
+    );
     this.#element.hidden = view.hidden;
     this.#element.classList.toggle("is-live", view.active);
     this.#viewers.hidden = view.viewers === null;

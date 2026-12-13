@@ -130,6 +130,14 @@ export interface Sketch {
    */
   readonly liveSince: number | null;
   /**
+   * スタジオの所属者にだけ見せるライブが始まった時刻 (#858 / ADR 0131)。見せていなければ null。
+   *
+   * 公開のライブ (`liveSince`) とは別の旗。限定公開でスタジオに結び付いた作品
+   * (ADR 0090 決定 2) を、作者がライブにしている間だけ立つ。公開の一覧・棚・ライブの印
+   * (`showsLiveMark`) はこの旗を見ない。
+   */
+  readonly studioLiveSince: number | null;
+  /**
    * ライブ中に閲覧者からのリアクションを受け付けるか (#206 / ADR 0039)。作品ごとの設定で、
    * 既定は false。ライブでない間も値は残る (ライブをまたいで覚える)。
    */

@@ -19,7 +19,7 @@
  */
 
 import type { SketchCard } from "../sketches/card";
-import { toSketchCards } from "../sketches/card";
+import { toStudioLiveCards } from "../sketches/card";
 import type { StudioRole } from "./studio";
 import { listMemberLiveSketches } from "./store";
 
@@ -89,7 +89,7 @@ export async function loadStudioLive(
     collections,
     STUDIO_LIVE_LIMIT
   );
-  const cards = toSketchCards(sketches, thumbnailOrigin).filter(
+  const cards = toStudioLiveCards(sketches, thumbnailOrigin).filter(
     (card) => card.live
   );
   return cards.length > 0 ? cards : null;

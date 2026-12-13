@@ -14,6 +14,11 @@
  * リアクションにこの名前を付けて配る。**閲覧者から送り主を名乗らせない** — 宛先は
  * ここで作り直し、外から来た URL (クエリを含む) は DO へ渡さない。
  *
+ * **スタジオの所属者には、所属者にだけ見せるライブを見せる** (#858 / ADR 0131)。限定公開で
+ * スタジオに結び付いた作品なら、ここでセッションと結び付き (`isStudioTiedFor`) を確かめ、
+ * 宛先に印を書く。URL を知るだけの人も繋げるが、DO はその人に編集中の版もライブ中であることも
+ * 流さない。
+ *
  * 資格情報は preview オリジンへ渡らない (ADR 0007 / 0008)。購読するのは**本体側**で、
  * ランナーはこのエンドポイントを知らない。
  */
@@ -22,7 +27,10 @@ import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
 import { jsonError, rejectForeignOrigin } from "../../../../lib/http/api";
-import { canBroadcast } from "../../../../lib/live/presence";
+import {
+  canBroadcast,
+  canStudioBroadcast,
+} from "../../../../lib/live/presence";
 import {
   reactionSenderFor,
   viewerChannelUrl,
@@ -32,6 +40,7 @@ import { currentSession } from "../../../../lib/session/context";
 import { isSketchId } from "../../../../lib/sketches/id";
 import type { Sketch } from "../../../../lib/sketches/sketch";
 import { getSketch } from "../../../../lib/sketches/store";
+import { isStudioTiedFor } from "../../../../lib/studios/live-tie";
 
 export const prerender = false;
 
@@ -61,6 +70,27 @@ async function senderFor(
   }
 }
 
+/**
+ * この閲覧者に、スタジオの所属者にだけ見せるライブ (#858 / ADR 0131) を見せてよいか。
+ *
+ * 確かめるのは**スタジオのライブにできる作品 (限定公開・書き出し済み・凍結していない) のとき
+ * だけ**。今ライブ中かは問わない — 繋いだ後にライブが始まっても、DO がこの印を見て配る。
+ * 作者本人は作者用の接続で受けるので、ここでは印を付けない。セッションや D1 を引けなかった
+ * ときは所属者として扱わない (見せない側に倒す)。
+ */
+async function memberFor(request: Request, sketch: Sketch): Promise<boolean> {
+  if (!canStudioBroadcast(sketch)) return false;
+  try {
+    const session = await currentSession(request, Date.now());
+    const viewerId = session?.user.id ?? null;
+    if (viewerId === null || viewerId === sketch.ownerId) return false;
+    return await isStudioTiedFor(env.DB, sketch, viewerId);
+  } catch (error) {
+    console.error("live: スタジオの所属を確かめられませんでした", error);
+    return false;
+  }
+}
+
 export const GET: APIRoute = async ({ request, url, params }) => {
   if (request.headers.get("Upgrade") !== "websocket") {
     return jsonError(
@@ -87,9 +117,12 @@ export const GET: APIRoute = async ({ request, url, params }) => {
   if (sketch === null) return notFound();
 
   // 宛先だけを作り直して渡す。ヘッダ (Upgrade など) は元の要求のまま。
-  const sender = await senderFor(request, sketch);
+  const [sender, member] = await Promise.all([
+    senderFor(request, sketch),
+    memberFor(request, sketch),
+  ]);
   const channel = env.SKETCH_CHANNEL;
   return channel
     .get(channel.idFromName(id))
-    .fetch(new Request(viewerChannelUrl(sender), request));
+    .fetch(new Request(viewerChannelUrl(sender, member), request));
 };

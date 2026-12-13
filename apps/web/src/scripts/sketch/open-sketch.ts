@@ -165,6 +165,11 @@ export interface OpenedSketch {
   readonly updatedAt: number | null;
   /** 作者の login (開いている本人)。読めなければ null。 */
   readonly ownerLogin: string | null;
+  /**
+   * スタジオに結び付いた作品か (#858 / ADR 0131)。限定公開の作品で、所属者にだけ見せる
+   * ライブを始められるかに使う。読めなければ false (始められない側に倒す)。
+   */
+  readonly studioTied: boolean;
   /** 派生元。派生でない・読めなければ null。出し分けはサーバが済ませている。 */
   readonly parent: SketchAboutParent | null;
   /** 一覧に載せない理由 (#551 / ADR 0084)。載せてよい・読めなければ null。 */
@@ -249,7 +254,11 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       updatedAt?: unknown;
     } | null;
     tags?: unknown;
-    about?: { ownerLogin?: unknown; parent?: unknown } | null;
+    about?: {
+      ownerLogin?: unknown;
+      parent?: unknown;
+      studioTied?: unknown;
+    } | null;
   };
   const title = body.sketch?.title;
   const description = body.sketch?.description;
@@ -285,6 +294,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     ownerLogin:
       typeof body.about?.ownerLogin === "string" ? body.about.ownerLogin : null,
     parent: readAboutParent(body.about?.parent),
+    studioTied: body.about?.studioTied === true,
     listingHold: readListingHold(body.sketch),
     moderationHold: readModerationHold(body.sketch),
   };

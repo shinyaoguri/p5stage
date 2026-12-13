@@ -81,6 +81,7 @@ function sketch(
   owner: number,
   options: {
     liveSince?: number | null;
+    studioLiveSince?: number | null;
     visibility?: "public" | "unlisted";
     revision?: string | null;
     frozen?: boolean;
@@ -91,6 +92,7 @@ function sketch(
 ): void {
   const {
     liveSince = 1000,
+    studioLiveSince = null,
     visibility = "public",
     revision = "rev",
     frozen = false,
@@ -102,10 +104,11 @@ function sketch(
     value === null ? "NULL" : typeof value === "number" ? value : `'${value}'`;
   sqlite.exec(
     `INSERT INTO sketches (id, owner_id, gist_id, title, visibility, current_revision,
-                           forked_from_sketch_id, live_since, gist_deleted_at, deleted_at,
-                           listing_hold, created_at, updated_at)
+                           forked_from_sketch_id, live_since, studio_live_since,
+                           gist_deleted_at, deleted_at, listing_hold, created_at, updated_at)
      VALUES ('${id}', ${owner}, 'gist-${id}', '${id}', '${visibility}', ${sql(revision)},
-             ${sql(forkedFrom)}, ${sql(liveSince)}, ${frozen ? 1 : "NULL"},
+             ${sql(forkedFrom)}, ${sql(liveSince)}, ${sql(studioLiveSince)},
+             ${frozen ? 1 : "NULL"},
              ${deleted ? 1 : "NULL"}, ${sql(listingHold)}, 0, 0)`
   );
   // 種は区切り済み (作品の顔がある — #679) として入れる。
@@ -156,5 +159,52 @@ describe("listMemberLiveSketches", () => {
     sketch("derived", MEMBER, { forkedFrom: "template" });
     const [derived] = await listMemberLiveSketches(db, STUDIO, 10);
     expect(derived?.forkedFromSketchId).toBe("template");
+  });
+
+  it("スタジオの所属者にだけ見せるライブ中の限定公開の作品も、ライブの新しい順に混ぜて返す (#858)", async () => {
+    sketch("public-live", HOST, { liveSince: 1000 });
+    sketch("studio-live", MEMBER, {
+      visibility: "unlisted",
+      liveSince: null,
+      studioLiveSince: 2000,
+    });
+    sketch("older-studio-live", HOST, {
+      visibility: "unlisted",
+      liveSince: null,
+      studioLiveSince: 500,
+    });
+    expect(await ids()).toEqual([
+      "studio-live",
+      "public-live",
+      "older-studio-live",
+    ]);
+  });
+
+  it("スタジオのライブの旗が立っていても、公開・書き出し前・凍結・削除・雛形のままの作品は返さない (#858)", async () => {
+    const studio = { liveSince: null, studioLiveSince: 1000 } as const;
+    // 公開作品のスタジオの旗は、立っていても外へのライブの条件で見る (旗が残っただけの行)。
+    sketch("public-flag", MEMBER, { ...studio, visibility: "public" });
+    sketch("unsaved", MEMBER, {
+      ...studio,
+      visibility: "unlisted",
+      revision: null,
+    });
+    sketch("frozen", MEMBER, {
+      ...studio,
+      visibility: "unlisted",
+      frozen: true,
+    });
+    sketch("deleted", MEMBER, {
+      ...studio,
+      visibility: "unlisted",
+      deleted: true,
+    });
+    sketch("template-only", MEMBER, {
+      ...studio,
+      visibility: "unlisted",
+      listingHold: "template",
+    });
+    sketch("outsider", OUTSIDER, { ...studio, visibility: "unlisted" });
+    expect(await ids()).toEqual([]);
   });
 });

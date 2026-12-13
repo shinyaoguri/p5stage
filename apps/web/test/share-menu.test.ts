@@ -26,6 +26,7 @@ const SAVED_PUBLIC: ShareState = {
   viewers: null,
   visibility: "public",
   frozen: false,
+  studioTied: false,
   saved: true,
 };
 
@@ -68,6 +69,32 @@ describe("liveStatusLine", () => {
     expect(liveStatusLine({ ...SAVED_PUBLIC, saved: false })).toContain(
       "まだ Gist に保存していない"
     );
+  });
+
+  it("スタジオに結び付いた限定公開の作品は、所属者にだけ届くと言う (#858)", () => {
+    const tied = {
+      ...SAVED_PUBLIC,
+      visibility: "unlisted",
+      studioTied: true,
+    } as const;
+    const line = liveStatusLine(tied);
+    expect(line).toMatch(/^ライブしていません — /);
+    expect(line).toContain("スタジオの所属者にだけ");
+    expect(line).toContain("一覧には載りません");
+    expect(
+      liveStatusLine({ ...tied, presence: "connected", viewers: 2 })
+    ).toMatch(/^ライブ中 — スタジオの所属者にだけ見えています。いま 2 人/);
+    expect(liveItemView(tied)).toEqual({
+      label: "ライブを始める",
+      disabled: false,
+    });
+    // 結び付いていなければ今までどおり始められず、スタジオに出す道を言う。
+    expect(
+      liveStatusLine({ ...SAVED_PUBLIC, visibility: "unlisted" })
+    ).toContain("スタジオに出すと始められます");
+    expect(
+      liveItemView({ ...SAVED_PUBLIC, visibility: "unlisted" }).disabled
+    ).toBe(true);
   });
 
   it("繋がっている間は、凍結や限定公開の印より接続の状態を言う", () => {

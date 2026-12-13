@@ -91,7 +91,8 @@ import {
   readConnectedAt,
   readLiveReactions,
   readOnAir,
-  readWantsLive,
+  readStudioOnAir,
+  readWantsLiveFor,
   splitAuthors,
   type AuthorAttachment,
   type PresenceTiming,
@@ -101,7 +102,9 @@ import {
   REACTION_INTERVAL_MS,
   decideReaction,
   parseReactionRequest,
+  readMemberAttachment,
   readSenderAttachment,
+  readViewerMember,
   readViewerSender,
   recordStrike,
   type ChannelWindow,
@@ -218,6 +221,7 @@ export class SketchChannel extends DurableObject<Env> {
     // (`readViewerSender`)。未ログイン・作者本人・ライブにできない作品なら null。
     const attachment: ViewerAttachment = {
       sender: readViewerSender(request.url),
+      member: readViewerMember(request.url),
     };
     server.serializeAttachment(attachment);
 
@@ -232,6 +236,10 @@ export class SketchChannel extends DurableObject<Env> {
       // リアクションを受け付けているかは繋いだ本人にだけ (#206)。ほかの人の姿は
       // 変わっていない。
       this.#sendQuietly(server, this.#reactionsNoticeFor(server));
+    } else if (attachment.member === true && this.#studioOnAir()) {
+      // スタジオの所属者にだけ見せるライブ中 (#858 / ADR 0131)。所属を確かめた閲覧者にだけ
+      // ライブ中と数を渡す。確かめていない閲覧者には下の「ライブ中ではない」を渡す。
+      this.#announceStudioViewers();
     } else {
       // 今ライブ中ではないことを最初に 1 回渡す (#205)。作品ページの HTML は共有
       // キャッシュから来て最大 60 秒古い。ライブでない作品では数を誰にも配らない。
@@ -283,8 +291,13 @@ export class SketchChannel extends DurableObject<Env> {
    */
   publish(revision: string, sealed = true): void {
     const notice = revisionNotice(revision);
+    // スタジオのライブ中 (#858 / ADR 0131) は、作者と所属を確かめた閲覧者にだけ流す。
     const sockets =
-      sealed || this.#onAir() ? this.ctx.getWebSockets() : this.#openAuthors();
+      sealed || this.#onAir()
+        ? this.ctx.getWebSockets()
+        : this.#studioOnAir()
+          ? [...this.#openAuthors(), ...this.#openMembers()]
+          : this.#openAuthors();
     for (const socket of sockets) {
       try {
         socket.send(notice);
@@ -344,9 +357,12 @@ export class SketchChannel extends DurableObject<Env> {
     // 持つ接続から来たものだけを読む — 閲覧者は作者を名乗れない (タグは Worker が
     // 所有者を確かめた接続にだけ付く)。
     if (this.ctx.getTags(socket).includes(AUTHOR_TAG)) {
-      const wantsLive = parseLiveRequest(message);
-      if (wantsLive !== null) {
-        this.#writeAuthor(socket, { wantsLive });
+      const wish = parseLiveRequest(message);
+      if (wish !== null) {
+        this.#writeAuthor(socket, {
+          wantsLive: wish.on,
+          liveScope: wish.scope,
+        });
         await this.#reconcile();
         return;
       }
@@ -426,6 +442,16 @@ export class SketchChannel extends DurableObject<Env> {
     );
   }
 
+  /**
+   * いまスタジオの所属者にだけ見せるライブ中か (#858 / ADR 0131)。`#onAir` と同じく、突き合わせが
+   * 作者の接続の覚え書きに書いた値を読む (D1 は引かない)。
+   */
+  #studioOnAir(): boolean {
+    return this.#openAuthors().some((socket) =>
+      readStudioOnAir(socket.deserializeAttachment())
+    );
+  }
+
   /** その接続に送る、受け付けているかの知らせ (接続ごとに中身が違う)。 */
   #reactionsNoticeFor(
     socket: WebSocket,
@@ -450,7 +476,11 @@ export class SketchChannel extends DurableObject<Env> {
    */
   #applyAuthorState(
     authors: readonly WebSocket[],
-    state: { readonly onAir: boolean; readonly liveReactions: boolean }
+    state: {
+      readonly onAir: boolean;
+      readonly studioOnAir: boolean;
+      readonly liveReactions: boolean;
+    }
   ): void {
     for (const socket of authors) this.#writeAuthor(socket, state);
   }
@@ -465,7 +495,9 @@ export class SketchChannel extends DurableObject<Env> {
     if (
       next.liveReactions === current.liveReactions &&
       next.wantsLive === current.wantsLive &&
-      next.onAir === current.onAir
+      next.liveScope === current.liveScope &&
+      next.onAir === current.onAir &&
+      next.studioOnAir === current.studioOnAir
     ) {
       return;
     }
@@ -525,6 +557,7 @@ export class SketchChannel extends DurableObject<Env> {
     // 既に起きている (ADR 0037 の「閲覧者が閉じたときにも DO を起こしうる」) ので、
     // 増えるのは課金されない送信だけ。ライブでない作品では何もしない。
     if (this.#onAir()) this.#announceViewers();
+    else if (this.#studioOnAir()) this.#announceStudioViewers();
   }
 
   /** 数えてよい作者の接続。閉じかけ・閉じる処理の最中のものは除く。 */
@@ -541,6 +574,33 @@ export class SketchChannel extends DurableObject<Env> {
     return this.ctx
       .getWebSockets()
       .filter((s) => !authors.has(s) && this.#isOpen(s));
+  }
+
+  /** 所属を確かめた閲覧者の接続 (#858 / ADR 0131)。 */
+  #openMembers(): WebSocket[] {
+    return this.#openViewers().filter((socket) =>
+      readMemberAttachment(socket.deserializeAttachment())
+    );
+  }
+
+  /** 所属を確かめていない閲覧者の接続。 */
+  #openNonMembers(): WebSocket[] {
+    return this.#openViewers().filter(
+      (socket) => !readMemberAttachment(socket.deserializeAttachment())
+    );
+  }
+
+  /**
+   * スタジオの所属者にだけ見せるライブ中であることと、所属者の閲覧者の数を、作者と所属者の
+   * 接続にだけ配る (#858 / ADR 0131)。所属を確かめていない閲覧者には送らない — 限定公開の
+   * 作品の URL を知るだけの人に、ライブ中であることも数も流さない。
+   */
+  #announceStudioViewers(): void {
+    const members = this.#openMembers();
+    const message = broadcastNotice(true, members.length, true);
+    for (const socket of [...this.#openAuthors(), ...members]) {
+      this.#sendQuietly(socket, message);
+    }
   }
 
   #isOpen(socket: WebSocket): boolean {
@@ -622,7 +682,12 @@ export class SketchChannel extends DurableObject<Env> {
     // ライブを選んでいる作者の接続が 1 本でもあるか (#691 / ADR 0108)。作者がいるだけでは
     // ライブにしない。
     const wanted = fresh.some(({ socket }) =>
-      readWantsLive(socket.deserializeAttachment())
+      readWantsLiveFor(socket.deserializeAttachment(), "public")
+    );
+    // スタジオの所属者にだけ見せるライブを選んでいる接続があるか (#858 / ADR 0131)。向きは
+    // 選んだときに作者が送ってくるので、選んだ後に公開範囲を変えても別の向きには化けない。
+    const studioWanted = fresh.some(({ socket }) =>
+      readWantsLiveFor(socket.deserializeAttachment(), "studio")
     );
 
     // **先に次の起床を決める。** この後の D1 への書き込みが落ちても、DO ごと
@@ -630,14 +695,16 @@ export class SketchChannel extends DurableObject<Env> {
     if (present) await this.#armAlarm(now + timing.sweepMs);
 
     let live: boolean;
+    let studioLive: boolean;
     let attendable: boolean;
     let liveReactions: boolean;
     try {
-      ({ live, attendable, liveReactions } = await syncLiveSince(
+      ({ live, studioLive, attendable, liveReactions } = await syncLiveSince(
         this.env.DB,
         sketchId,
         wanted,
-        now
+        now,
+        studioWanted
       ));
     } catch (error) {
       console.error("ライブのフラグを合わせられませんでした", sketchId, error);
@@ -668,11 +735,26 @@ export class SketchChannel extends DurableObject<Env> {
     // 作者が繋いだとき・ライブを選び直したとき・受け付けを切り替えたとき
     // (`refreshReactions`)・alarm の起床のたびにここを通る。
     const authors = fresh.map(({ socket }) => socket);
-    this.#applyAuthorState(authors, { onAir: live, liveReactions });
+    this.#applyAuthorState(authors, {
+      onAir: live,
+      studioOnAir: studioLive,
+      liveReactions,
+    });
 
     if (live) {
       this.#announceViewers();
       this.#announceReactions();
+      return;
+    }
+    if (studioLive) {
+      // スタジオの所属者にだけ見せるライブ中 (#858 / ADR 0131)。作者と所属者にはライブ中と
+      // 数を、ほかの閲覧者にはライブ中ではないことを配る。リアクションは受けない (ADR 0131
+      // 決定 6 — #762 で扱う)。作者がいるので失効を見に起き続ける (alarm は上で張った)。
+      this.#announceStudioViewers();
+      for (const socket of this.#openNonMembers()) {
+        this.#sendQuietly(socket, broadcastNotice(false));
+      }
+      this.#notifyViewers(reactionsNotice(false, false));
       return;
     }
     // ライブでないことを全員に配る。作者のエディタも、選んだライブが始まっていない

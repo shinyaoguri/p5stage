@@ -10,6 +10,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   broadcastNotice,
+  liveRequest,
+  parseLiveRequest,
   LIVE_PONG,
   parseLiveMessage,
   revisionNotice,
@@ -56,11 +58,13 @@ describe("parseLiveMessage", () => {
       type: "broadcast",
       live: true,
       viewers: null,
+      studio: false,
     });
     expect(parseLiveMessage(broadcastNotice(false))).toEqual({
       type: "broadcast",
       live: false,
       viewers: null,
+      studio: false,
     });
   });
 
@@ -69,12 +73,14 @@ describe("parseLiveMessage", () => {
       type: "broadcast",
       live: true,
       viewers: 3,
+      studio: false,
     });
     // 作者のエディタは閲覧者が誰もいない 0 を受け取る。null と取り違えない。
     expect(parseLiveMessage(broadcastNotice(true, 0))).toEqual({
       type: "broadcast",
       live: true,
       viewers: 0,
+      studio: false,
     });
   });
 
@@ -89,7 +95,12 @@ describe("parseLiveMessage", () => {
       parseLiveMessage(
         JSON.stringify({ type: "broadcast", live: false, viewers: 5 })
       )
-    ).toEqual({ type: "broadcast", live: false, viewers: null });
+    ).toEqual({
+      type: "broadcast",
+      live: false,
+      viewers: null,
+      studio: false,
+    });
   });
 
   it("数が壊れていても、ライブ中かどうかは伝える (数だけ捨てる)", () => {
@@ -98,8 +109,38 @@ describe("parseLiveMessage", () => {
         parseLiveMessage(
           JSON.stringify({ type: "broadcast", live: true, viewers })
         )
-      ).toEqual({ type: "broadcast", live: true, viewers: null });
+      ).toEqual({
+        type: "broadcast",
+        live: true,
+        viewers: null,
+        studio: false,
+      });
     }
+  });
+
+  it("スタジオの所属者にだけ見せるライブの印を読み書きする (#858)", () => {
+    expect(parseLiveMessage(broadcastNotice(true, 2, true))).toEqual({
+      type: "broadcast",
+      live: true,
+      viewers: 2,
+      studio: true,
+    });
+    // ライブ中でなければ印は付けない・読まない。
+    expect(JSON.parse(broadcastNotice(false, null, true))).toEqual({
+      type: "broadcast",
+      live: false,
+    });
+    expect(
+      parseLiveMessage(
+        JSON.stringify({ type: "broadcast", live: false, studio: true })
+      )
+    ).toEqual({ type: "broadcast", live: false, viewers: null, studio: false });
+    // 真偽値の true でなければスタジオのライブと読まない。
+    expect(
+      parseLiveMessage(
+        JSON.stringify({ type: "broadcast", live: true, studio: "true" })
+      )
+    ).toEqual({ type: "broadcast", live: true, viewers: null, studio: false });
   });
 
   it("ライブ中かどうかが真偽値でなければ捨てる", () => {
@@ -125,5 +166,35 @@ describe("parseLiveMessage", () => {
         parseLiveMessage(JSON.stringify({ type: "revision", revision }))
       ).toBeNull();
     }
+  });
+});
+
+describe("ライブの選択の要求 (#691 / #858)", () => {
+  it("向きを付けて往復できる。向きの無い要求は外へのライブとして読む", () => {
+    expect(parseLiveRequest(liveRequest(true))).toEqual({
+      on: true,
+      scope: "public",
+    });
+    expect(parseLiveRequest(liveRequest(true, "studio"))).toEqual({
+      on: true,
+      scope: "studio",
+    });
+    expect(parseLiveRequest(liveRequest(false, "studio"))).toEqual({
+      on: false,
+      scope: "studio",
+    });
+    expect(
+      parseLiveRequest(JSON.stringify({ type: "live", on: true }))
+    ).toEqual({ on: true, scope: "public" });
+  });
+
+  it("知らない向き・形の違う値は捨てる", () => {
+    expect(
+      parseLiveRequest(JSON.stringify({ type: "live", on: true, scope: "all" }))
+    ).toBeNull();
+    expect(
+      parseLiveRequest(JSON.stringify({ type: "live", on: "true" }))
+    ).toBeNull();
+    expect(parseLiveRequest("x".repeat(65))).toBeNull();
   });
 });

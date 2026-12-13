@@ -19,6 +19,7 @@ import {
   LIVE_PING,
   liveRequest,
   parseLiveMessage,
+  type LiveScope,
   type ReactionNotice,
 } from "../../lib/live/message";
 import { PRESENCE_PING_SECONDS } from "../../lib/live/presence";
@@ -35,6 +36,11 @@ export interface BroadcastState {
   readonly visibility: Visibility;
   /** Gist が消えて凍結した作品か (ADR 0026)。 */
   readonly frozen: boolean;
+  /**
+   * スタジオに結び付いた作品か (#858 / ADR 0131 — ADR 0090 決定 2 の線)。限定公開でも、
+   * 結び付いていればスタジオの所属者にだけ見せるライブを始められる。
+   */
+  readonly studioTied: boolean;
 }
 
 /**
@@ -52,12 +58,31 @@ export function presenceTarget(state: BroadcastState): string | null {
 }
 
 /**
- * 作者がライブを始められる作品か。**保存済みの公開作品で、凍結していない**とき
- * (サーバ側の `canBroadcast` と同じ条件)。限定公開は URL の推測困難性が唯一の防御なので
+ * 作者がライブを始められる作品か。保存済みで凍結していない作品のうち、
+ *
+ * - **公開作品** — 外へのライブ (サーバ側の `canBroadcast` と同じ条件)
+ * - **スタジオに結び付いた限定公開の作品** — スタジオの所属者にだけ見せるライブ
+ *   (#858 / ADR 0131。サーバ側の `canStudioBroadcast` と結び付きの確認)
+ *
+ * 結び付いていない限定公開の作品は始められない。URL の推測困難性が唯一の防御なので
  * (ADR 0011)、ライブの入口になる一覧へ出さない。
  */
 export function canStartLive(state: BroadcastState): boolean {
-  return presenceTarget(state) !== null && state.visibility === "public";
+  if (presenceTarget(state) === null) return false;
+  return (
+    state.visibility === "public" ||
+    (state.visibility === "unlisted" && state.studioTied)
+  );
+}
+
+/**
+ * 今の公開範囲で始めるライブの向き (#858)。公開作品は外へのライブ、限定公開はスタジオの
+ * 所属者にだけ見せるライブ。
+ */
+export function liveScopeOf(
+  state: Pick<BroadcastState, "visibility">
+): LiveScope {
+  return state.visibility === "public" ? "public" : "studio";
 }
 
 /**
@@ -86,20 +111,34 @@ export function liveWishKey(sketchId: string): string {
   return `p5stage:live:${sketchId}`;
 }
 
-/** タブに覚えたライブの選択を読む。使えない環境 (プライベートブラウズの一部) では false。 */
-export function readLiveWish(sketchId: string): boolean {
+/**
+ * タブに覚えたライブの選択を、選んだときの向きで読む (#858)。選んでいなければ null。
+ * 使えない環境 (プライベートブラウズの一部) でも null。
+ *
+ * 向きを覚えるのは、選んだ後に公開範囲を変えたときに選択ごと取り消すため — 限定公開で
+ * スタジオに見せていた回を、公開へ変えた途端に外へのライブへ持ち越さない。`"1"` はこの
+ * 欄ができる前の値で、公開作品の外へのライブとして読む。
+ */
+export function readLiveWish(sketchId: string): LiveScope | null {
   try {
-    return window.sessionStorage.getItem(liveWishKey(sketchId)) === "1";
+    const value = window.sessionStorage.getItem(liveWishKey(sketchId));
+    if (value === "1") return "public";
+    if (value === "studio") return "studio";
+    return null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-/** ライブの選択をタブに覚える (選んでいなければ消す)。書けなくても黙る。 */
-export function writeLiveWish(sketchId: string, live: boolean): void {
+/** ライブの選択を向きと一緒にタブに覚える (null なら消す)。書けなくても黙る。 */
+export function writeLiveWish(sketchId: string, scope: LiveScope | null): void {
   try {
-    if (live) window.sessionStorage.setItem(liveWishKey(sketchId), "1");
-    else window.sessionStorage.removeItem(liveWishKey(sketchId));
+    if (scope === null) window.sessionStorage.removeItem(liveWishKey(sketchId));
+    else
+      window.sessionStorage.setItem(
+        liveWishKey(sketchId),
+        scope === "public" ? "1" : "studio"
+      );
   } catch {
     // 覚えられないだけで、今のタブのライブは続く。
   }
@@ -137,7 +176,7 @@ export interface AuthorPresenceOptions {
    * サーバがいまライブ中と答えたか (#691)。繋がっている間、突き合わせのたびに届く。
    * **繋がっていない間は false。**
    */
-  onLive?(live: boolean): void;
+  onLive?(live: boolean, studio: boolean): void;
   /**
    * 今この作品を見ている閲覧者の接続の数 (#205 第 4 段)。作者自身 (エディタ) は
    * 数えない。繋がっている間、閲覧者の出入りのたびに届く。**繋がっていない間は
@@ -179,6 +218,8 @@ export class AuthorPresence {
   #pingTimer: ReturnType<typeof setInterval> | null = null;
   /** 作者がライブを選んでいるか (#691)。作品が変わると選んでいない状態へ戻る。 */
   #live = false;
+  /** 選んだライブの向き (#858)。 */
+  #scope: LiveScope = "public";
 
   constructor(options: AuthorPresenceOptions) {
     this.#options = options;
@@ -216,14 +257,15 @@ export class AuthorPresence {
    * 繋がっていればすぐ送り、繋がっていなければ繋がった時点で送る (繋ぎ直しのたびに
    * 送り直す — サーバは接続ごとに覚えるので、新しい接続は選んでいない状態から始まる)。
    */
-  setLive(on: boolean): void {
+  setLive(on: boolean, scope: LiveScope = "public"): void {
     // 同じ値は送らない。呼び出し側は保存の着地のたびに今の選択を渡してくるので、
     // 送るたびに Durable Object を起こさない。
-    if (on === this.#live) return;
+    if (on === this.#live && (!on || scope === this.#scope)) return;
     this.#live = on;
+    this.#scope = scope;
     const socket = this.#socket;
     if (socket !== null && socket.readyState === WebSocket.OPEN) {
-      socket.send(liveRequest(on));
+      socket.send(liveRequest(on, scope));
     }
   }
 
@@ -246,7 +288,7 @@ export class AuthorPresence {
       this.#attempt = 0;
       // 選んでいれば送る。選んでいない接続はライブにならない (サーバの既定) ので、
       // 送らなくてよい。
-      if (this.#live) socket.send(liveRequest(true));
+      if (this.#live) socket.send(liveRequest(true, this.#scope));
       this.#emit("connected");
       this.#startPing(socket);
     });
@@ -256,7 +298,7 @@ export class AuthorPresence {
       const message = parseLiveMessage(event.data);
       // 生存確認の応答・版の知らせ・壊れた値は捨てる。
       if (message?.type === "broadcast") {
-        this.#options.onLive?.(message.live);
+        this.#options.onLive?.(message.live, message.studio);
         this.#options.onViewers?.(message.live ? message.viewers : null);
       } else if (message?.type === "reactions") {
         this.#options.onReactionsSetting?.(message.accepting);
@@ -324,7 +366,7 @@ export class AuthorPresence {
   #emit(state: AuthorPresenceState): void {
     // 繋がっていない間の数は古い。繋がれば DO が今の数を送ってくる。
     if (state !== "connected") {
-      this.#options.onLive?.(false);
+      this.#options.onLive?.(false, false);
       this.#options.onViewers?.(null);
     }
     this.#options.onState?.(state);

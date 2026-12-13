@@ -9,6 +9,7 @@
  * 「誰を作者として数え、いつ失効させ、D1 に何を書くか」をここへ出して単体テストで固定する。
  */
 
+import type { LiveScope } from "./message";
 import type { Sketch } from "../sketches/sketch";
 
 /**
@@ -180,6 +181,16 @@ export interface AuthorAttachment {
    * リアクションを受けるときに、D1 を引かずに「ライブ中か」を答えるため。
    */
   readonly onAir?: boolean;
+  /**
+   * 作者が選んだライブの向き (#858 / ADR 0131)。`wantsLive` が真のときだけ意味を持つ。
+   * 公開作品の外へのライブなら `public`、限定公開の作品をスタジオの所属者に見せるなら `studio`。
+   */
+  readonly liveScope?: LiveScope;
+  /**
+   * 突き合わせの結果、いまスタジオの所属者にだけ見せるライブ中か (#858)。作者が書くのではなく
+   * DO が D1 から読み直して書く (`onAir` と同じ)。
+   */
+  readonly studioOnAir?: boolean;
 }
 
 /** 覚え書きを読む。形が違えば null (= 失効として扱われる)。 */
@@ -194,7 +205,26 @@ export function readAuthorAttachment(
     liveReactions: value.liveReactions === true,
     wantsLive: value.wantsLive === true,
     onAir: value.onAir === true,
+    liveScope: value.liveScope === "studio" ? "studio" : "public",
+    studioOnAir: value.studioOnAir === true,
   };
+}
+
+/**
+ * 作者がその向きのライブを選んでいるか (#858)。読めなければ false (ライブにしない側に倒す)。
+ * 向きの無い覚え書き (この欄ができる前) は `public` として読む。
+ */
+export function readWantsLiveFor(
+  attachment: unknown,
+  scope: LiveScope
+): boolean {
+  const author = readAuthorAttachment(attachment);
+  return author?.wantsLive === true && author.liveScope === scope;
+}
+
+/** 突き合わせの結果、いまスタジオの所属者にだけ見せるライブ中と書かれているか。 */
+export function readStudioOnAir(attachment: unknown): boolean {
+  return readAuthorAttachment(attachment)?.studioOnAir === true;
 }
 
 /** 作者がライブを選んでいるか。読めなければ false (ライブにしない側に倒す)。 */
@@ -304,6 +334,59 @@ export function canAttend(
   subject: Pick<Sketch, "currentRevision" | "gistDeletedAt">
 ): boolean {
   return subject.currentRevision !== null && subject.gistDeletedAt === null;
+}
+
+/**
+ * スタジオの所属者にだけ見せるライブにできる作品か (#858 / ADR 0131)。
+ *
+ * **限定公開であること**に加えて、書き出し済み・凍結していないこと (`canBroadcast` と同じ)。
+ * 公開作品のライブは今までどおり外へのライブ (`live_since`) で、スタジオの棚にも出る
+ * (ADR 0090)。スタジオに結び付いているか (ADR 0090 決定 2) はここでは見ない — D1 を引く
+ * 判断なので、突き合わせ (`presence-store.ts`) が別に確かめる。
+ *
+ * SQL 側の同じ条件は `presence-store.ts` の `STUDIO_BROADCASTABLE_SQL`。
+ */
+export function canStudioBroadcast(subject: BroadcastSubject): boolean {
+  return (
+    subject.visibility === "unlisted" &&
+    subject.currentRevision !== null &&
+    subject.gistDeletedAt === null
+  );
+}
+
+/** スタジオのライブの判断に要る、D1 に今ある姿。 */
+export interface StudioLiveSubject extends BroadcastSubject {
+  readonly studioLiveSince: number | null;
+}
+
+/**
+ * いまスタジオの所属者にだけ見せるライブ中か。旗が立っていて、作品がまだスタジオのライブに
+ * できる (`canStudioBroadcast`) とき。**誰に見せるか (結び付いた所属者か) は呼ぶ側が別に
+ * 確かめる** — ここが真でも、結び付いていない人には見せない。
+ */
+export function isStudioLive(subject: StudioLiveSubject): boolean {
+  return subject.studioLiveSince !== null && canStudioBroadcast(subject);
+}
+
+/**
+ * スタジオのライブの次の一手 (#858 / ADR 0131)。`planLiveSince` と同じく今の状態だけで決まる。
+ *
+ * 立てるのは、作者がライブを選んでいて (`wanted`)、作品がスタジオのライブにでき、
+ * スタジオに結び付いている (`tied`) とき。公開作品は外へのライブ (`planLiveSince`) の側で、
+ * こちらは立たない。
+ */
+export function planStudioLiveSince(
+  subject: StudioLiveSubject | null,
+  wanted: boolean,
+  tied: boolean
+): LiveStep {
+  if (subject === null) return { write: null, live: false };
+
+  const live = wanted && tied && canStudioBroadcast(subject);
+  if (live) {
+    return { write: subject.studioLiveSince === null ? "start" : null, live };
+  }
+  return { write: subject.studioLiveSince === null ? null : "end", live };
 }
 
 /** D1 に今ある姿。行が無い (消された・tombstone) なら null を渡す。 */
