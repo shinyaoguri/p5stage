@@ -809,20 +809,18 @@ const presencePingMs = presenceTiming(
       record: (files) => host.record(files),
     });
 
-    // 名前の書き戻し。保存済みの作品だけが対象 (#41 の 3)。
+    /*
+     * 名前の書き戻し。保存済みの作品だけが対象 (#41 の 3)。
+     *
+     * Gist の見出し (タイトルファイル) を書くと Gist の版が進むが (#303)、その版を
+     * 下書きの版 (`draftBase`) にも保存の編集元にも採らない (#777)。見出しの書き換えは
+     * 書いた時点の Gist の上に載るので、その間に別のタブが足したファイルも進んだ版に
+     * 含まれる。手元はそのファイルを持たないまま照合を通り、次の保存の差分がそれを消す。
+     * 次の保存は版の食い違いで断られ、`handleSaveConflict` が最新の版を読む。利用者の
+     * ファイルが編集元と同じ (自分の改名だけで進んだ) なら帯を出さずに送り直す。
+     */
     const titleSaver = new TitleSaver({
       onError: (message) => showToast(message, "error"),
-      // Gist の見出し (タイトルファイル) を書いた分だけ Gist の版が進む (#303)。
-      // ライセンスの変更と同じく、下書きの版を進めて「古い版の上の下書き」と
-      // 見なされないようにする (#168)。
-      onRevision: (sketchId, revision) => {
-        if (saver.state.sketchId !== sketchId) return;
-        draftBase = revision;
-        // 自分のタブの改名で進んだ版。次の保存が自分と競合しないよう、編集元も進める (#664)。
-        saver.advanceRevision(revision);
-        savePanel.render(saver.state);
-        if (saver.hasUnsentChanges) saveDraft();
-      },
     });
 
     /**
@@ -987,7 +985,8 @@ const presencePingMs = presenceTiming(
         });
         // 保存できた・別の作品に替わった・凍結した。ライブになる作品を決め直す (ADR 0037)。
         syncPresence();
-        // 器ができた時点で、その名前は正本に載っている。開き直しのリクエストを省く。
+        // 送れた名前 (`titleSaver.markSent`) はここでは覚えない (#780)。コードの保存は
+        // 名前を送らないので、着地した時点の画面の名前は送信待ちの改名かもしれない。
         if (state.sketchId !== null && state.status === "saved") {
           // 送れた。次の競合はまた自動で合わせてよい (#664)。
           autoRebased = false;
@@ -1003,7 +1002,6 @@ const presencePingMs = presenceTiming(
           if (!saver.hasUnsentChanges) {
             void discardDraft({ sketchId: state.sketchId });
           }
-          titleSaver.markSent(state.sketchId, projectBar.name);
           // 保存できた版のサムネイルを撮ってアップロードする (Phase 4-4)。実行 →
           // 間引き保存 → 着地の順だが、実行の表示の差し替え (p5 やアセットの読み込みを
           // 待つ) が着地より遅いことがある。撮影は最後に頼んだ実行が画面に出るのを待って
@@ -1062,6 +1060,10 @@ const presencePingMs = presenceTiming(
       },
       onCreated: (id, created) => {
         showSketchIdInUrl(id);
+        // 作った時に送った名前は正本に載っている (#780)。作っている間に付け替えた名前は
+        // 器が無いので下書きにしか書けていない。器ができた今、正本へ送る。
+        if (created.title !== null) titleSaver.markSent(id, created.title);
+        titleSaver.schedule(id, projectBar.name);
         // 新しくできた作品。作者は本人で、派生ではない (派生は作品ページから作る)。
         infoPanel.setSource({
           ownerLogin: viewerLogin,
@@ -1499,6 +1501,9 @@ const presencePingMs = presenceTiming(
     if (sketchId !== null) {
       // 編集元の中身は作品の版の中身 (下書きから始めても、下書きは手元の変更の側)。
       saver.adopt(sketchId, opened?.gist ?? null, opened?.files ?? null);
+      // 読んだ名前は正本に載っている。そのまま送り返すリクエストを省く (#780 — 画面の
+      // 名前ではなく読み込んだ名前。下書きから始めると画面は下書きの名前になる)。
+      if (opened?.title != null) titleSaver.markSent(sketchId, opened.title);
       // 下書きから始めた = 保存済みの中身より新しい変更が手元にある。
       if (start.source === "draft") saver.markDirty();
       // 凍結した作品 (ADR 0026)。中身は R2 の最後の版か、それより新しい下書き。

@@ -97,6 +97,12 @@ export interface CreatedSketch {
    * 送った後で設定を変えられても、作られた値を言うために応答を先に見る。
    */
   readonly visibility: Visibility | null;
+  /**
+   * 作られた名前 (#780)。応答から読めなければ送った値、それも無ければ null。
+   * エディタはこれを「正本に載っている名前」として覚え、作っている間に付け替えた
+   * 名前だけを改めて送る。
+   */
+  readonly title: string | null;
 }
 
 export interface SketchSaverOptions {
@@ -303,17 +309,6 @@ export class SketchSaver {
   }
 
   /**
-   * このタブが中身の保存以外で Gist の版を進めた (#664)。名前の書き戻しなど。
-   *
-   * 利用者のファイルは変わっていないので、中身 (`baseFiles`) はそのまま。進めないと、
-   * 次の保存が自分の改名と競合して断られる。
-   */
-  advanceRevision(revision: string): void {
-    if (this.#gist === null) return;
-    this.#gist = { ...this.#gist, revision };
-  }
-
-  /**
    * 最新の版に合わせた (#664)。呼び出し側が最新の版 (`revision` / `files`) と手元を
    * 混ぜてエディタへ戻した後に呼ぶ。以後はその版を編集元として送る。
    *
@@ -514,6 +509,7 @@ export class SketchSaver {
         this.#sketchId = sketchId;
         this.#onCreated?.(sketchId, {
           visibility: created.visibility,
+          title: created.title,
         });
       }
 
@@ -618,7 +614,7 @@ export class SketchSaver {
     }
 
     const body = (await response.json()) as {
-      sketch?: { id?: string; visibility?: unknown };
+      sketch?: { id?: string; visibility?: unknown; title?: unknown };
     };
     const id = body.sketch?.id;
     if (typeof id !== "string") {
@@ -626,11 +622,16 @@ export class SketchSaver {
       return null;
     }
     const visibility = body.sketch?.visibility;
+    const title = body.sketch?.title;
     return {
       id,
       visibility: isVisibility(visibility)
         ? visibility
         : (meta?.visibility ?? null),
+      title:
+        typeof title === "string" && title !== ""
+          ? title
+          : (meta?.title.trim() ?? null),
     };
   }
 
