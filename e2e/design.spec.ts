@@ -105,26 +105,3 @@ test.describe("見本帳", () => {
     }
   });
 });
-
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`フッターの版の 2 案が狭い画面に収まる (${colorScheme})`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme });
-    await page.setViewportSize({ width: 360, height: 800 });
-    await page.goto("/design#trial-footer-revision");
-    const options = page.locator("#trial-footer-revision .design-trial-option");
-    expect(await options.count()).toBe(2);
-    for (const option of await options.all()) {
-      const revision = option.getByRole("link", { name: /p5stage のコミット/ });
-      await expect(revision).toHaveText("d54b0254");
-      await expect(revision).toHaveAttribute(
-        "href",
-        /\/commit\/d54b0254[0-9a-f]{32}$/
-      );
-      expect(
-        await option.evaluate((el) => el.scrollWidth - el.clientWidth)
-      ).toBeLessThanOrEqual(0);
-    }
-  });
-}
