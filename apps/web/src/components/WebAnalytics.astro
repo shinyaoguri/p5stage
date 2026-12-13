@@ -1,0 +1,27 @@
+---
+/**
+ * 運営用の Cloudflare Web Analytics (#828 / ADR 0126 決定 1・2・8)。
+ *
+ * `/` と `/explore` だけが置く。トークンはページが `webAnalyticsPageToken` で決めて渡し
+ * (対象のパス・クエリ無し・トークンあり・ポリシーの版あり)、`null` なら何も出さない。
+ * 読み込むかの残り (フラグメント・参照元) はブラウザが決める
+ * (`scripts/analytics/web-analytics.ts`)。
+ *
+ * CSP にビーコンの配信元と送信先を足すのは、ページが `Astro.locals.webAnalytics` を
+ * 立てたときだけ (ミドルウェア)。ここでは立てない — 子のコンポーネントは応答のヘッダーが
+ * 決まった後に描かれることがあるので、ページの frontmatter で立てる。
+ */
+interface Props {
+  token: string | null;
+}
+
+const { token } = Astro.props;
+---
+
+{token !== null && <span hidden data-web-analytics={token} />}
+
+<script>
+  import { startWebAnalytics } from "../scripts/analytics/web-analytics";
+
+  startWebAnalytics();
+</script>

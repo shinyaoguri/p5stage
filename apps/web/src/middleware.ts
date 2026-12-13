@@ -49,6 +49,10 @@ import {
   trustedCastOrigin,
 } from "./lib/cast/cast-origin";
 import { CSP_HEADER, createCspNonce, finalizeCsp } from "./lib/csp/policy";
+import {
+  WEB_ANALYTICS_SCRIPT_ORIGIN,
+  WEB_ANALYTICS_SEND_ORIGIN,
+} from "./lib/analytics/web-analytics";
 import { drainRequestBody } from "./lib/http/body";
 import { negotiatePage } from "./lib/http/markdown-response";
 import { sketchOriginTemplate } from "./lib/preview/run-origin";
@@ -166,10 +170,17 @@ function withRuntimeCsp(
           sketchOriginSource: sketchOriginSource(url),
           assetsOrigin: assetsOrigin(),
           // 研究用の統計の受け口 (#825 / ADR 0126)。送り先を持つ作品ページだけが入れる。
-          connectSources:
-            locals?.researchStatsOrigin === undefined
+          // 運営用の Web Analytics の送信先 (#828)。読み込む `/` と `/explore` だけが入れる。
+          connectSources: [
+            ...(locals?.researchStatsOrigin === undefined
               ? []
-              : [locals.researchStatsOrigin],
+              : [locals.researchStatsOrigin]),
+            ...(locals?.webAnalytics === true
+              ? [WEB_ANALYTICS_SEND_ORIGIN]
+              : []),
+          ],
+          scriptSources:
+            locals?.webAnalytics === true ? [WEB_ANALYTICS_SCRIPT_ORIGIN] : [],
           nonce: createCspNonce(),
         });
   // ページの応答のヘッダーは書き換えられない (immutable) ことがあるので、作り直す。

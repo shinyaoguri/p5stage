@@ -108,6 +108,33 @@ DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。�
 - **保持の期間を変える**: `apps/stats/src/report.ts` の `RETENTION_MONTHS` と、この節と
   プライバシーポリシーの記載をそろえて変える
 
+## 運営用の Web Analytics (#828 / ADR 0126 決定 1・2・8)
+
+Cloudflare Web Analytics のビーコンを、本番の `/` と `/explore` の通常表示にだけ手で読み込む
+(`apps/web/src/lib/analytics/web-analytics.ts`)。研究用の統計とは別系統で、突合しない。停止の
+仕組みは持たず、プライバシーポリシーで公表する。
+
+- **読み込む条件**: サイトのトークン `PUBLIC_CF_WEB_ANALYTICS_TOKEN` (`apps/web/wrangler.jsonc` の
+  vars) が入っていて、プライバシーポリシーの版 (`apps/web/src/lib/legal/versions.ts` の
+  `PRIVACY_VERSION`) が `null` でないとき。そのうえで、クエリ・フラグメントが付いた表示と、参照元に
+  許可外のパスや値がある表示 (招待・限定公開・作品の個別 URL・検索から移った直後、本体の下の
+  ホストからの移動、パスまで送ってくる外のサイト) では読み込まない。ビーコンの配信元
+  (`https://static.cloudflareinsights.com`) と送信先 (`https://cloudflareinsights.com`) は、読み込む
+  ページの CSP にだけ足す
+- **トークンを入れる (運営者)**: Cloudflare のダッシュボードの Web Analytics で、サイト `p5stage.org`
+  を **JS スニペットで手で入れる形** で追加し、表示された `token` の値を控える。
+  **自動挿入 (automatic setup / Cloudflare のプロキシが全ページに差し込む設定) は有効にしない** —
+  全ページに載り、CSP の nonce を付けて差し込まれるので、ここで絞った条件が効かなくなる。
+  ゾーンの設定で RUM (Web Analytics の自動挿入) がオフになっていることも確かめる。
+  控えたトークンは公開値なので、`PUBLIC_CF_WEB_ANALYTICS_TOKEN` に入れる PR を人が出す。
+  プライバシーポリシーの版が `null` の間は、入れても何も読み込まない
+- **止める**: `PUBLIC_CF_WEB_ANALYTICS_TOKEN` を空に戻す PR を出す (CSP からも外れる)
+- **数の読み方**: 数えるのは表示の回数で人数ではない。地域の除外・広告ブロッカー・クエリ付きや
+  許可外の参照元で読み込まなかった表示・Cloudflare 側のサンプリングで欠ける。研究に使わない
+- 手元 (`.dev.vars`) では空にして読み込まない。E2E はダミーのトークンを入れ、ビーコンの配信元と
+  送信先をテストの中で差し替える (`e2e/web-analytics.spec.ts`)。ほかのテストからも外へ出ない
+  よう、E2E のブラウザはこの 2 つのホストの名前を引けない (`playwright.config.ts`)
+
 ## リリース (版のタグ)
 
 版はタグ (`v0.x.y`) と GitHub Release だけで表し、リポジトリのファイルは変えない (ADR 0049)。

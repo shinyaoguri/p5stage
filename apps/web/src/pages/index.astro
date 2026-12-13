@@ -26,8 +26,11 @@ import LocalTime from "../components/LocalTime.astro";
 import SketchGrid from "../components/SketchGrid.astro";
 import StudioCards from "../components/StudioCards.astro";
 import TagChips from "../components/TagChips.astro";
+import WebAnalytics from "../components/WebAnalytics.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
+import { webAnalyticsPageToken } from "../lib/analytics/web-analytics";
 import { assetsOrigin } from "../lib/assets/delivery-origin";
+import { readPrivacyVersion } from "../lib/legal/config";
 import { HERO_SKETCH_CODE, HERO_SKETCH_FILE } from "../lib/home/hero-sketch";
 import { loadLiveShelf } from "../lib/home/live-shelf";
 import { loadStudioShelf } from "../lib/home/studio-shelf";
@@ -110,6 +113,18 @@ Astro.response.headers.set(
   "Cache-Control",
   "public, max-age=0, must-revalidate"
 );
+
+/*
+ * 運営用の Cloudflare Web Analytics (#828 / ADR 0126 決定 1・2・8)。クエリの無い表示で、
+ * サイトのトークンとプライバシーポリシーの版があるときだけ準備し、このページの CSP に限って
+ * ビーコンの配信元と送信先を足す (ミドルウェアが `Astro.locals` から読む)。
+ */
+const webAnalyticsToken = webAnalyticsPageToken({
+  url: Astro.url,
+  token: env.PUBLIC_CF_WEB_ANALYTICS_TOKEN,
+  privacyVersion: readPrivacyVersion(),
+});
+if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
 ---
 
 <SiteLayout
@@ -265,6 +280,7 @@ Astro.response.headers.set(
       </section>
     </div>
   </main>
+  <WebAnalytics token={webAnalyticsToken} />
 </SiteLayout>
 
 <script>
