@@ -5,7 +5,7 @@
 
 import { readFileSync } from "node:fs";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 const tokensCss = readFileSync(
   new URL("../apps/web/src/styles/tokens.css", import.meta.url),
@@ -226,4 +226,185 @@ test.describe("cast の上演の操作画面の案 (#873)", () => {
       ).toBeLessThanOrEqual(0);
     }
   });
+});
+
+test.describe("コレクションのページの案 (#762)", () => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`3 案とも作業中と出された作品を静止画で並べ、1 本を大きく見て隣へ移れ、狭い画面に収まる (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 360, height: 800 });
+      await page.goto("/design#trial-collection-page");
+      const trial = page.locator("#trial-collection-page");
+      await expect(trial.locator(".design-trial-issue")).toHaveAttribute(
+        "href",
+        /\/issues\/762$/
+      );
+      const options = trial.locator(".design-trial-option");
+      await expect(options).toHaveCount(3);
+      // タイルの段階では他人のコードを動かさない (ADR 0019)。見本は iframe を持たない。
+      await expect(trial.locator("iframe")).toHaveCount(0);
+
+      for (const option of await options.all()) {
+        const part = (name: string) => option.locator(`[data-part="${name}"]`);
+        await expect(part("head")).toContainText("第 5 回 円と反復");
+        // 作業中は琥珀の札で、出された作品と分けて読める。
+        const working = option.locator('[data-tile="working"]');
+        await expect(working).toHaveCount(3);
+        for (const tile of await working.all()) {
+          await expect(tile).toBeVisible();
+          await expect(tile).toContainText("作業中");
+        }
+        await expect(option.locator('[data-tile="submitted"]')).toHaveCount(9);
+        await expect(part("big")).toHaveCount(12);
+        await expect(part("big").filter({ visible: true })).toHaveCount(0);
+        const noOverflow = async () =>
+          expect(
+            await option.evaluate((el) => el.scrollWidth - el.clientWidth)
+          ).toBeLessThanOrEqual(0);
+        await noOverflow();
+
+        // 押したタイルの 1 本だけを、コード付きで大きく見る。作業中なら追従を言う。
+        await working.first().click();
+        const big = part("big").filter({ visible: true });
+        await expect(big).toHaveCount(1);
+        await expect(big.locator('[data-part="big-title"]')).toHaveText(
+          "rings-0412"
+        );
+        await expect(big).toContainText("createCanvas");
+        await expect(big.locator('[data-part="follow"]')).toBeVisible();
+        await noOverflow();
+
+        // 隣へ移る (ページを移らない)。
+        await big.locator('[data-control="next"]').click();
+        await expect(
+          part("big")
+            .filter({ visible: true })
+            .locator('[data-part="big-title"]')
+        ).not.toHaveText("rings-0412");
+        await part("big")
+          .filter({ visible: true })
+          .locator('[data-control="prev"]')
+          .click();
+        await expect(
+          part("big")
+            .filter({ visible: true })
+            .locator('[data-part="big-title"]')
+        ).toHaveText("rings-0412");
+
+        await part("big")
+          .filter({ visible: true })
+          .locator('[data-control="close"]')
+          .click();
+        await expect(part("big").filter({ visible: true })).toHaveCount(0);
+      }
+      await expect(page).toHaveURL(/#trial-collection-page$/);
+    });
+  }
+
+  test("広い画面では案ごとに大きく見る枠の置き方が違う", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/design#trial-collection-page");
+    const option = (label: string) =>
+      page.locator(
+        `#trial-collection-page .design-trial-option[data-option="${label}"]`
+      );
+    const open = async (label: string) => {
+      await option(label).locator('[data-tile="working"]').first().click();
+      const big = option(label).locator('[data-part="big"]:visible');
+      await expect(big).toHaveCount(1);
+      return big;
+    };
+    const box = async (locator: Locator) => {
+      const value = await locator.boundingBox();
+      if (value === null) throw new Error("枠が描かれていません");
+      return value;
+    };
+
+    // A: 枠はタイルの上に開き、タイルは下に残る。
+    const bigA = await open("A");
+    const tilesA = option("A").locator('[data-part="tiles"]');
+    await expect(tilesA).toBeVisible();
+    expect((await box(bigA)).y).toBeLessThan((await box(tilesA)).y);
+
+    // B: 枠がページの枠いっぱいに重なる。絞り込みで作業中だけにできる。
+    const frameB = option("B").locator(".cp-frame");
+    await option("B").getByText("作業中 3", { exact: true }).click();
+    await expect(
+      option("B").locator('[data-tile="submitted"]:visible')
+    ).toHaveCount(0);
+    await expect(
+      option("B").locator('[data-tile="working"]:visible')
+    ).toHaveCount(3);
+    const bigB = await open("B");
+    const [b, f] = [await box(bigB), await box(frameB)];
+    expect(Math.abs(b.x - f.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(b.width - f.width)).toBeLessThanOrEqual(2);
+
+    // C: タイルが左の列に退き、枠は右に並ぶ。
+    const bigC = await open("C");
+    const tilesC = option("C").locator('[data-part="tiles"]');
+    const [c, t] = [await box(bigC), await box(tilesC)];
+    expect(t.x + t.width).toBeLessThanOrEqual(c.x);
+
+    for (const label of ["A", "B", "C"]) {
+      expect(
+        await option(label).evaluate((el) => el.scrollWidth - el.clientWidth)
+      ).toBeLessThanOrEqual(0);
+    }
+  });
+});
+
+test.describe("スタジオのページのコレクションの一覧の案 (#762)", () => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`3 案とも題・受付の状態・件数・縮小画・作業中の人数を出し、狭い画面に収まる (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 360, height: 800 });
+      await page.goto("/design#trial-collection-folders");
+      const trial = page.locator("#trial-collection-folders");
+      await expect(trial.locator(".design-trial-issue")).toHaveAttribute(
+        "href",
+        /\/issues\/762$/
+      );
+      const options = trial.locator(".design-trial-option");
+      await expect(options).toHaveCount(3);
+      await expect(trial.locator("iframe, video")).toHaveCount(0);
+
+      for (const option of await options.all()) {
+        const folders = option.locator("[data-folder]");
+        await expect(folders).toHaveCount(4);
+        const first = folders.first();
+        await expect(first.locator('[data-part="title"]')).toHaveText(
+          "第 5 回 円と反復"
+        );
+        await expect(first.locator('[data-part="state"]')).toContainText(
+          "受付中"
+        );
+        await expect(first.locator('[data-part="count"]')).toHaveText("9 作品");
+        await expect(first.locator('[data-part="working"]')).toHaveText(
+          "3 人が作業中"
+        );
+        expect(await first.locator(".cf-art").count()).toBeGreaterThanOrEqual(
+          1
+        );
+        // 作業中の人が居ないコレクションには「作業中」を出さない。
+        await expect(
+          option
+            .locator("[data-folder]", { hasText: "音に反応する" })
+            .locator('[data-part="working"]')
+        ).toHaveCount(0);
+        // 中身はコレクションのページで見る (見本では案の方へ移る)。
+        await expect(first.locator("a")).toHaveAttribute(
+          "href",
+          "#trial-collection-page"
+        );
+        expect(
+          await option.evaluate((el) => el.scrollWidth - el.clientWidth)
+        ).toBeLessThanOrEqual(0);
+      }
+    });
+  }
 });
