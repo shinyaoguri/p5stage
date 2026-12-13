@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
   issues: write
-  # E2E の揺れの一覧 (artifact e2e-flaky) を読む
+  # E2E の揺れの一覧 (artifact e2e-flaky-<番号>) を読む
   actions: read
 
 jobs:

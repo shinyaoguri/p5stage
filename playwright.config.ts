@@ -272,8 +272,8 @@ function excludedTags(): RegExp | undefined {
  *
  * `retries` の再試行で通ったテスト (flaky) は、ジョブが green でも揺れている。ci.yml の e2e ジョブが
  * ここから揺れと失敗を抜き出し (`scripts/e2e-flaky-report.mjs`)、ジョブの summary と
- * artifact `e2e-flaky` に残す。`test-results/` と `playwright-report/` は実行のたびに消されるので
- * 別の置き場にする。同じジョブの後段 (画面の証跡) も上書きするので、読むのは E2E の直後。
+ * artifact `e2e-flaky-<番号>` に残す。`test-results/` と `playwright-report/` は実行のたびに消されるので
+ * 別の置き場にする。main で失敗分を回し直すと上書きされるので、読むのは E2E の直後。
  */
 const E2E_RESULTS_JSON = "e2e-results/results.json";
 

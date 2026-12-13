@@ -181,15 +181,19 @@ runner だけ。#477)。`CI=1` が止めるのは、立っているサーバの�
 | `npm run test:e2e -- --grep 別オリジン` | 名前で絞る |
 | `npm run test:e2e:ui` | UI モード (対話的に選んで実行・トレース閲覧) |
 
+CI は通常の E2E を独立した 2 台で分担する (#818)。手元では `npm run test:e2e -- --shard=1/2` と
+`--shard=2/2` で各台の担当を再現できる。片方が落ちても他方は最後まで回す。
+PR の画面の証跡は `shots` ジョブが並行して撮り、結果を PR に貼る。マージの判定は撮影を待たない。
+
 CI では `retries: 1` で 1 回だけ再試行する。再試行で通ったテスト (揺れ) と落ちたテストは、e2e ジョブの
 summary に表で出る (テスト名・場所・試行の回数・最後の失敗。`scripts/e2e-flaky-report.mjs`)。ジョブが green
-でも揺れは起きているので、表は毎回出る。抜いた一覧は artifact `e2e-flaky` (30 日) にも残す。
+でも揺れは起きているので、表は毎回出る。抜いた一覧は artifact `e2e-flaky-<番号>` (30 日) にも残す。
 
-main の push では、それでも落ちたテストだけを `--last-failed --retries=0` でもう一度回し、通れば deploy へ
+main の push では、各台でそれでも落ちたテストだけを `--last-failed --retries=0` でもう一度回し、通れば deploy へ
 進む (ADR 0104)。回し直しで落ちたとき、落ちたテストの一覧で確かめ直せないとき (サーバが起動しない・spec の
 読み込みの失敗など) は今までどおり deploy が止まる。PR では回し直さないので、揺れで落ちた PR は CI を再実行する。
 
-`e2e-flaky` は揺れも失敗も無い回には残らない。
+`e2e-flaky-<番号>` は揺れも失敗も無い回には残らない。
 
 ### 揺れの多いテストを隔離して直す
 
@@ -204,7 +208,7 @@ node scripts/e2e-flaky-tally.mjs shinyaoguri/p5stage --days 7 --threshold 3
 候補が出たら、次の 1 本の PR で隔離する。
 
 1. 直す Issue を起こす (Milestone「開発基盤」。題にテスト名、本文に回数の表とエラー、e2e ジョブの summary や
-   artifact `e2e-failure` のトレースへのリンク)
+   artifact `e2e-failure-<番号>` のトレースへのリンク)
 2. テストの名前 (`test(...)` か `test.describe(...)` の題) の末尾に ` @quarantine` を付ける。付けたテストは
    普段の E2E から外れる (`playwright.config.ts` の `grepInvert`)。PR 本文に `Refs` で 1. の Issue を書く
 3. 直す側は、`QUARANTINE=1 npm run test:e2e -- --grep @quarantine --repeat-each 10` で隔離したテストだけを
@@ -230,8 +234,8 @@ web には PR プレビュー URL が出ないので、見た目は実装して�
 
 ## マージ運用
 
-main への required check は集約ジョブ **`ci-gate`** 1 本。`verify` / `e2e` / `deploy` の
-結果を集約し、すべて success か skipped なら成功する (PR のプレビューのアップロードは
+main への required check は集約ジョブ **`ci-gate`** 1 本。`verify` と文書だけかを判定する `scope` の成功に加え、
+文書だけの PR を除き `e2e` の両方の成功、main では `deploy` の成功も求める (PR のプレビューのアップロードは
 `verify` のステップに含めてある)。条件付きで
 skip されるジョブを個別に required にすると「実行されない PR」で永久 pending になり
 auto-merge が詰まるため、ゲートを 1 本に集約している。

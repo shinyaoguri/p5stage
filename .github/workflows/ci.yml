@@ -197,88 +197,47 @@ jobs:
         run: npx wrangler deploy --dry-run
         working-directory: apps/web
 
-  e2e:
-    name: e2e (playwright)
-    # **draft でも回す。** 以前は課金 (private の included minutes) を理由に draft の間だけ
-    # 止めていたが、public 化で GitHub-hosted runner が無料になったため戻した (ADR 0022)。
-    # 書きかけのうちに壊れていると分かるほうが、ready にした瞬間に初めて落ちるより早い。
-    # 連続 push の無駄は concurrency の cancel-in-progress が受け持つ。
+  # E2E 2 台と撮影が同じ判定を使う。PR の全ファイルが文書と確認できたときだけ省く。
+  # paths-ignore でワークフローを止めると required の ci-gate が報告されない。
+  scope:
     runs-on: ubuntu-latest
-    # 画面の証跡を PR へ知らせるため (下の「証跡」ステップ)。
     permissions:
-      contents: read
-      pull-requests: write
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
     steps:
-      # **ドキュメントだけの変更で 6 分の E2E を回さない。**
-      #
-      # workflow の paths-ignore は使えない。CI 全体が起動せず ci-gate が報告されないまま
-      # required が永久 pending になる。ジョブは起動させ (1 分)、中身だけを飛ばす。
-      #
-      # 判定は checkout より前に置く。飛ばすときは checkout も npm ci もしない。
-      - name: 変更がドキュメントだけか判定する
-        id: scope
+      - id: files
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EXPECTED: ${{ github.event.pull_request.changed_files }}
         run: |
-          set -eu
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          docs_only=false
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" > files.json &&
+            jq -e --argjson expected "$EXPECTED" '
+              add | length > 0 and length == $expected and
+              all(.[] | (.filename, .previous_filename // empty);
+                  test("(^docs/|[.]md$|^LICENSE$)"))
+            ' files.json; then
+            docs_only=true
+            echo "::notice::ドキュメントのみの変更なので E2E と撮影をスキップしました"
           fi
-          # 取得に失敗したら空になる。判定できないことを理由に検査を省かない (下で回す)。
-          files=$(gh api --paginate \
-            "/repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" \
-            --jq '.[].filename' || true)
-          if [ -z "$files" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # docs / Markdown / LICENSE 以外が 1 つでもあれば回す。
-          if printf '%s\n' "$files" | grep -qvE '(^docs/|\.md$|^LICENSE$)'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::ドキュメントのみの変更なので E2E をスキップしました"
-          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
 
+  e2e:
+    name: e2e (playwright ${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      # 片方が落ちても他方の失敗と揺れを記録する。各台の D1・R2・偽 GitHub は独立。
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
       - uses: actions/checkout@v7
-        if: steps.scope.outputs.run == 'true'
-      - uses: actions/setup-node@v7
-        if: steps.scope.outputs.run == 'true'
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: ./scripts/npm-ci.sh
-        if: steps.scope.outputs.run == 'true'
-
-      # ブラウザ本体は 100MB 超。Playwright のバージョンが変わるまで使い回す。
-      - name: Playwright のブラウザをキャッシュ
-        id: playwright-cache
-        if: steps.scope.outputs.run == 'true'
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      # `--with-deps` の `apt-get update` は runner に登録済みの全ソースを引く。Chrome
-      # (dl.google.com) と Microsoft の索引は Playwright に要らないのに、配信側で
-      # Release と Packages が食い違う (Hash Sum mismatch) と巻き添えで落ちる (#134)。
-      # 食い違いは 10 分以上続くことがあり、やり直しでは救えないので引くこと自体をやめる。
-      # ファイル名ではなく中身の配信元で選ぶ (runner イメージが名前を変えても効く)。
-      - name: 使っていないサードパーティの apt ソースを外す
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          set -eu
-          files=$(grep -lE 'dl\.google\.com|packages\.microsoft\.com' \
-            /etc/apt/sources.list.d/* 2>/dev/null || true)
-          if [ -n "$files" ]; then
-            printf '%s\n' "$files"
-            printf '%s\n' "$files" | xargs sudo rm -f
-          fi
-      - name: Playwright のブラウザを入れる
-        # キャッシュから戻したときも OS の依存ライブラリは入れ直す必要がある。
-        if: steps.scope.outputs.run == 'true'
-        run: npx playwright install --with-deps chromium
+      - uses: ./.github/actions/setup-playwright
 
       # サーバ (両アプリの wrangler dev) の起動は playwright.config.ts が受け持つ。
       # テストの揺れは Playwright の retries (CI は 1) が受け持つ。main の push だけは、それでも
@@ -287,13 +246,12 @@ jobs:
       # PR は今のまま、ここで落ちたら落とす。
       - name: E2E
         id: e2e
-        if: steps.scope.outputs.run == 'true'
         continue-on-error: ${{ github.event_name == 'push' }}
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       # 揺れ (retries の再試行で通ったテスト) と失敗を数えて残す (#601)。ジョブが green でも揺れは
-      # 起きているので、PR でも main でも毎回出す。JSON は後段の撮影が上書きするので E2E の直後に読む。
-      # 抜いた一覧は artifact に残し、揺れの多いテストを数える元にする (docs/development.md の E2E 節)。
+      # 起きているので、PR でも main でも毎回出す。回し直す前に読む。
+      # 抜いた一覧は台ごとの artifact に残し、揺れの多いテストを数える元にする (docs/development.md の E2E 節)。
       - name: 揺れと失敗をジョブの summary に出す
         if: always() && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure')
         run: node scripts/e2e-flaky-report.mjs e2e-results/results.json --json e2e-results/flaky.json >> "$GITHUB_STEP_SUMMARY"
@@ -301,22 +259,17 @@ jobs:
         if: always() && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure')
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-flaky
+          name: e2e-flaky-${{ matrix.shard }}
           path: e2e-results/flaky.json
           retention-days: 30
           if-no-files-found: ignore
 
-      # 落ちたテストの手掛かり (再試行のトレース・落ちた時点のページの error-context) を
-      # **撮影より前に**持ち帰る。後の「画面の証跡を撮る」も同じ `playwright-report/` と
-      # `test-results/` に書くので、末尾のレポートには撮影の結果しか残らない (#360)。
-      #
-      # main の push では E2E が continue-on-error なので failure() にならない。outcome で見る。
-      # 下の回し直しも同じ置き場を消すので、それより前に持ち帰る。
+      # 回し直しで消える前に、最初の失敗のトレースとレポートを残す。
       - name: E2E が落ちたときだけトレースを残す
         if: always() && steps.e2e.outcome == 'failure'
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-failure
+          name: e2e-failure-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
@@ -352,11 +305,43 @@ jobs:
           fi
           echo "回し直すテスト: ${count} 本"
           echo "ran=true" >> "$GITHUB_OUTPUT"
+          # 各台の .last-run.json にある ID だけを対象にする。再分割はしない。
           npx playwright test --last-failed --retries=0
       # 回し直さずに止めた回は、結果の JSON が 1 回目のままなので出さない。
       - name: 回し直しの結果を summary に出す
         if: ${{ !cancelled() && steps.e2e-rerun.outputs.ran == 'true' }}
         run: node scripts/e2e-flaky-report.mjs e2e-results/results.json --title "main で落ちたテストの回し直し" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 回し直しが落ちたときだけレポートを残す
+        if: failure() && steps.e2e-rerun.outputs.ran == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-${{ matrix.shard }}
+          path: playwright-report/
+          retention-days: 7
+
+      # サーバ (wrangler dev) が落ちると、Playwright 側には接続拒否しか残らない。
+      # 落ちた理由は wrangler のログにしか出ないので、失敗時だけ持ち帰る。
+      - name: 失敗したときだけ wrangler のログを残す
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: wrangler-logs-${{ matrix.shard }}
+          path: ~/.config/.wrangler/logs/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # 画面の証跡は確認用。E2E と同時に始め、ci-gate の依存には含めない (#818)。
+  shots:
+    needs: scope
+    if: github.event_name == 'pull_request' && needs.scope.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-playwright
 
       # 動きの証跡 (アニメーション WebP — #297) は、録画 (webm) を ffmpeg で連番にして
       # img2webp で束ねる。どちらも runner に無いので入れる。索引は上の
@@ -367,7 +352,6 @@ jobs:
       # 道具の導入と撮影は **PR のときだけ**。撮った証跡を使うのは PR に貼る後段だけで、
       # main の push で撮っても捨てるだけになり、deploy をその分 (4 分あまり) 遅らせる (#602)。
       - name: 動きの証跡の道具を入れる
-        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request' }}
         continue-on-error: true
         run: |
           set -eu
@@ -381,22 +365,13 @@ jobs:
       # プレビュー URL を発行しない。触って確かめる手段が無いので、代わりに同じ画面を
       # ここで撮って PR へ添える。
       #
-      # **E2E が落ちても撮る** (`!cancelled()`)。見た目が壊れているから落ちている、という
-      # ときにこそ要る。撮影自体が失敗しても E2E の判定は変えない (`continue-on-error`) —
-      # 証跡が無いことは、テストが通ったかどうかとは別の話。
-      #
-      # ただし**打ち切られた実行では撮らない** (`always()` にしない — #685)。続けて push すると
-      # concurrency の cancel-in-progress が古い実行を打ち切る。そこで撮ると、依存が入っていない
-      # (`playwright: not found`) か E2E の `wrangler dev` がポートを握ったまま (`is already used`)
-      # で必ず落ち、「撮影が失敗」の誤報が PR に付く。撮影・アップロード・コメントは新しい実行が行う。
-      #
+      # 撮影が落ちても、撮れた分と不足の通知を載せる。キャンセル時には後続を走らせない (#685)。
       # ただし落ちたことは隠さない (#440)。ジョブの注記 (`::warning::`) に出し、
       # 下の「証跡を PR にコメント」も `steps.take-shots.outcome` を見て一言添える。
       # 撮れた分だけを並べると、欠けた場面に誰も気付かない (#432)。落ちたテストの
       # トレースは「撮影が落ちたときだけレポートを残す」で持ち帰る。
       - name: 画面の証跡を撮る
         id: take-shots
-        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request' }}
         continue-on-error: true
         run: |
           npm run shots || {
@@ -412,7 +387,6 @@ jobs:
       # 証跡は在れば助かるもので、無いことが CI を止める理由にはならない。
       - name: 画面の証跡を Gyazo へ上げる
         id: shots
-        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request' }}
         continue-on-error: true
         env:
           GYAZO_ACCESS_TOKEN: ${{ secrets.GYAZO_ACCESS_TOKEN }}
@@ -471,7 +445,7 @@ jobs:
           fi
 
       - name: 証跡を PR にコメント
-        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && github.event_name == 'pull_request' && hashFiles('shots.tsv') != '' }}
+        if: hashFiles('shots.tsv') != ''
         uses: actions/github-script@v9
         env:
           SHOTS_OUTCOME: ${{ steps.take-shots.outcome }}
@@ -502,8 +476,8 @@ jobs:
               ...(shotsFailed
                 ? [
                     shots.length === 0
-                      ? `撮影が失敗し、証跡を 1 枚も貼れませんでした ([ログ](${runUrl}) の e2e ジョブの「画面の証跡を撮る」)。`
-                      : `撮影の一部が失敗しました ([ログ](${runUrl}) の e2e ジョブの「画面の証跡を撮る」)。`,
+                      ? `撮影が失敗し、証跡を 1 枚も貼れませんでした ([ログ](${runUrl}) の shots ジョブの「画面の証跡を撮る」)。`
+                      : `撮影の一部が失敗しました ([ログ](${runUrl}) の shots ジョブの「画面の証跡を撮る」)。`,
                   ]
                 : []),
               ...(missing.length > 0
@@ -559,7 +533,6 @@ jobs:
               });
             }
 
-      # 撮影は continue-on-error なのでジョブは落ちず、下の failure() のレポートは残らない。
       # 撮影が落ちたときの手掛かり (再試行のトレース) はここで持ち帰る (#440)。
       - name: 撮影が落ちたときだけレポートを残す
         if: always() && steps.take-shots.outcome == 'failure'
@@ -570,25 +543,6 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
-
-      - name: 失敗したときだけレポートを残す
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-report
-          path: playwright-report/
-          retention-days: 7
-
-      # サーバ (wrangler dev) が落ちると、Playwright 側には接続拒否しか残らない。
-      # 落ちた理由は wrangler のログにしか出ないので、失敗時だけ持ち帰る。
-      - name: 失敗したときだけ wrangler のログを残す
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: wrangler-logs
-          path: ~/.config/.wrangler/logs/
-          retention-days: 7
-          if-no-files-found: ignore
 
   deploy:
     name: deploy (cloudflare workers)
@@ -646,7 +600,7 @@ jobs:
   # 個別に required にすると「実行されない PR」で永久 pending になり auto-merge が詰まる。
   ci-gate:
     name: ci-gate
-    needs: [verify, e2e, deploy]
+    needs: [verify, scope, e2e, deploy]
     # 既定では前段が失敗するとこのジョブごと skip され、required check が報告されない
     # まま pending で止まる。always() で必ず走らせ、結果は自前で判定する。
     if: always()
@@ -674,20 +628,16 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/check-pr-issue.mjs "$PR_NUMBER" "$GITHUB_REPOSITORY"
 
-      - name: 前段ジョブがすべて success か skipped であることを確かめる
+      - name: 必要な検査と本番反映がすべて成功したか確かめる
         if: always()
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
-          set -eu
           echo "$NEEDS_JSON"
-          bad=$(printf '%s' "$NEEDS_JSON" \
-            | jq -r 'to_entries[]
-                     | select(.value.result != "success" and .value.result != "skipped")
-                     | .key' \
-            | tr '\n' ' ')
-          if [ -n "${bad% }" ]; then
-            echo "::error::前段ジョブが失敗またはキャンセルされました: ${bad}"
-            exit 1
-          fi
-          echo "OK: 前段ジョブはすべて success または skipped"
+          jq -e --arg event "$GITHUB_EVENT_NAME" '
+            .verify.result == "success" and .scope.result == "success" and
+            (if $event == "pull_request" and .scope.outputs.docs_only == "true"
+             then .e2e.result == "skipped" else .e2e.result == "success" end) and
+            (if $event == "push" then .deploy.result == "success"
+             else .deploy.result == "skipped" end)
+          ' <<< "$NEEDS_JSON"

@@ -34,6 +34,18 @@ function entry(
 }
 
 describe("tally", () => {
+  it("分割前と分割後の揺れだけを集める", () => {
+    expect(
+      [
+        "e2e-flaky",
+        "e2e-flaky-1",
+        "e2e-flaky-2",
+        "e2e-failure-1",
+        "e2e-flaky-old",
+      ].filter(flakyTally.isFlakyArtifact)
+    ).toEqual(["e2e-flaky", "e2e-flaky-1", "e2e-flaky-2"]);
+  });
+
   it("揺れは main でも PR でも、失敗は main の回だけ数える", () => {
     const rows = tally([
       entry(1, false, [{ ...A, status: "flaky", line: 10 }]),
@@ -146,6 +158,23 @@ describe("CLI", () => {
     );
     expect(result.status).toBe(1);
     expect(result.stdout).toContain("隔離の候補 (3 回以上): 1 件");
+  });
+
+  it("2 台の結果は同じ CI として数え、別のテストも拾う", async () => {
+    const result = await run(
+      [
+        entry(1, true, [{ ...A, status: "flaky" }]),
+        entry(1, true, [
+          { ...A, status: "flaky" },
+          { ...B, status: "failed" },
+        ]),
+      ],
+      "--threshold",
+      "2"
+    );
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("揺れや失敗のあった CI: 1 回");
+    expect(result.stdout).toContain(B.title);
   });
 
   it("候補が無ければ 0 で終わる", async () => {

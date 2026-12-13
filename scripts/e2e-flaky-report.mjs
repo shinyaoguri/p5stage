@@ -6,7 +6,7 @@
 //
 // - 標準出力: ジョブの summary に足す Markdown (揺れ・失敗の表)
 // - `--json <ファイル>`: 抜き出したテストの一覧 (揺れも失敗も無い回は書かない)。CI は artifact
-//   `e2e-flaky` に残し、回数を数える元にする (scripts/e2e-flaky-tally.mjs)
+//   `e2e-flaky-<番号>` に残し、回数を数える元にする (scripts/e2e-flaky-tally.mjs)
 //
 // 使い方 (ci.yml の e2e ジョブから):
 //   node scripts/e2e-flaky-report.mjs <results.json> [--title <見出し>] [--json <出力>]

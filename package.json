@@ -53,6 +53,7 @@
     "stylelint-config-html": "^2.0.0",
     "typescript": "^6.0.0",
     "typescript-eslint": "^8.75.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
   }
 }
