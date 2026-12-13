@@ -172,3 +172,14 @@ export {
   robotsResponse,
   siteRobotsTxt,
 } from "./robots";
+
+export {
+  STATS_EVENT_PATH,
+  STATS_MAX_BODY_BYTES,
+  STATS_METRICS,
+  STATS_SPEC_VERSION,
+  STATS_STAGES,
+  parseStatsEvent,
+  statsEventBody,
+} from "./stats";
+export type { StatsEvent, StatsMetric, StatsStage } from "./stats";

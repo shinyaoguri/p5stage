@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext"],
+    // テスト (test/) が Node の SQLite と fs で D1 と設定ファイルを読む。
+    "types": ["node"]
+  },
+  // バインディングと変数の型 (グローバルの `Env`) と Workers ランタイム型は
+  // wrangler.jsonc から `wrangler types` が生成する。
+  "include": ["src", "test", "worker-configuration.d.ts"]
+}

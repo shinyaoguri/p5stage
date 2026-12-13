@@ -11,6 +11,7 @@ npm workspaces のモノレポ (ADR 0005)。
 |---|---|---|---|
 | `apps/web` | 本体。Astro (SSR) + 静的アセット + API | `p5stage-web` | https://p5stage.org |
 | `apps/preview` | 実行 iframe を配信する別オリジン | `p5stage-preview` | https://preview.p5stage.org |
+| `apps/stats` | 研究用の統計の受け口 (#824 / ADR 0126) | `p5stage-stats` | https://stats.p5stage.org |
 | `packages/shared` | 両者が使う定義 | — | — |
 
 他者コードを実行するため、実行 iframe は本体と必ず別オリジンに置く (要件 5.1)。

@@ -1,0 +1,18 @@
+{
+  "name": "@p5stage/stats",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "build": "wrangler deploy --dry-run --outdir dist/worker",
+    "typecheck": "wrangler types && tsc --noEmit",
+    "deploy": "wrangler d1 migrations apply p5stage-stats --remote && wrangler deploy"
+  },
+  "dependencies": {
+    "@p5stage/shared": "*"
+  },
+  "devDependencies": {
+    "wrangler": "4.171.1"
+  }
+}

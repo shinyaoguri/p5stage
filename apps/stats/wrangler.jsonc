@@ -1,0 +1,64 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // 研究用の統計の受け口 (#824 / ADR 0126)。本体と分けた Worker で、研究用の D1 に触れるのは
+  // この Worker だけ。名前は用途 (研究) ではなく中身 (識別子のない統計の件数) に合わせた。
+  "name": "p5stage-stats",
+  "main": "./src/index.ts",
+  "compatibility_date": "2026-08-11",
+  "routes": [
+    {
+      "pattern": "stats.p5stage.org",
+      "custom_domain": true,
+    },
+    // Route は Custom Domain より先に適用される。preview の *.p5stage.org/* に入らないよう、
+    // 個別の Route も置く (#788 と同じ)。
+    { "pattern": "stats.p5stage.org/*", "zone_name": "p5stage.org" },
+  ],
+  // 呼び出しのログ・トレースを残さない (ADR 0126 決定 6)。本文とヘッダーは Worker の中でも
+  // 記録しない (src/receiver.ts)。ログの転送も使わない。
+  "observability": {
+    "enabled": false,
+  },
+  "logpush": false,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "STATS_TALLY",
+        "class_name": "StatsTally",
+      },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["StatsTally"],
+    },
+  ],
+  // 研究用の月次の累計 (migrations/)。本体の Worker には binding を持たせない。
+  "d1_databases": [
+    {
+      "binding": "STATS_DB",
+      "database_name": "p5stage-stats",
+      "database_id": "c3fa30b3-4162-401d-80b6-c266803cd14d",
+    },
+  ],
+  // 連打を抑える。鍵は接続元で、保存しない。namespace_id はアカウント内で一意にする
+  // (本体の 786001 / 201001 / 451001 / 535001 と重ねない — テストが見る)。
+  "ratelimits": [
+    {
+      "name": "STATS_RATE_LIMITER",
+      "namespace_id": "824001",
+      "simple": { "limit": 60, "period": 60 },
+    },
+  ],
+  "dev": {
+    "port": 8793,
+  },
+  "vars": {
+    // 送信を受ける本体のオリジン。これ以外の Origin からの送信は断る。
+    "PUBLIC_WEB_ORIGIN": "https://p5stage.org",
+    // "true" になるまで数えない (検証だけして 204)。所属機関の倫理審査でオプトアウト方式を
+    // 確かめてから、人が出す PR で切り替える (ADR 0126 決定 8)。
+    "STATS_ACCEPTING": "false",
+  },
+}
