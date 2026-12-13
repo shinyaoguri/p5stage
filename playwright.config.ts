@@ -46,6 +46,8 @@ const appDir = (name: string): string =>
   fileURLToPath(new URL(`apps/${name}/`, import.meta.url));
 
 const isCI = Boolean(process.env.CI);
+// 計測用のヘッダーは専用の Worker だけが返す。通常の E2E に相乗りしない。
+const classroom = process.env.CLASSROOM === "1";
 
 /*
  * 固定ポートが他の worktree に取られていたら、サーバを掴む前に理由を出して止める (#58)。
@@ -86,7 +88,7 @@ const SERVER_TIMEOUT_MS = 180_000;
  * E2E のサーバが同じ SQLite を掴んで `SQLITE_BUSY` で落ちる。E2E は専用の
  * 置き場を持ち、開発サーバを止めずに回せるようにする。
  */
-const PERSIST_DIR = ".wrangler/e2e";
+const PERSIST_DIR = classroom ? ".wrangler/classroom" : ".wrangler/e2e";
 
 /**
  * 作品ページ用の種を蒔く。
@@ -349,7 +351,7 @@ export default defineConfig({
       command: `npm run build && ${PREPARE_WORKER} && npx wrangler d1 migrations apply p5stage --local --persist-to ${PERSIST_DIR} && ${SEED_COMMANDS} && npx wrangler dev --port ${WEB_PORT} --persist-to ${PERSIST_DIR} --test-scheduled --var PUBLIC_PREVIEW_ORIGIN:${PREVIEW_ORIGIN} --var 'PUBLIC_SKETCH_ORIGIN_TEMPLATE:${SKETCH_ORIGIN_TEMPLATE}' --var PUBLIC_ASSETS_ORIGIN:${ASSETS_ORIGIN} --var PUBLIC_CAST_ORIGIN:${CAST_ORIGIN} --var 'PUBLIC_CAST_RUN_ORIGIN_TEMPLATE:${CAST_RUN_ORIGIN_TEMPLATE}' --var PUBLIC_WEB_ORIGIN:${WEB_ORIGIN} --var ASSET_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var THUMBNAIL_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var LIVE_PRESENCE_PING_SECONDS:${LIVE_PRESENCE_PING_SECONDS} --var EDIT_SEAL_IDLE_SECONDS:${EDIT_SEAL_IDLE_SECONDS} --var GITHUB_CLIENT_ID:e2e-client-id --var GITHUB_CLIENT_SECRET:e2e-client-secret --var GITHUB_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var ADMIN_GITHUB_IDS:${FAKE_VIEWER.id} --var ANALYTICS_ACCOUNT_ID:${FAKE_ACCOUNT_ID} --var ANALYTICS_API_TOKEN:${FAKE_ANALYTICS_TOKEN} --var ANALYTICS_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var TERMS_VERSION:${E2E_TERMS_VERSION} --var PRIVACY_VERSION:${E2E_PRIVACY_VERSION} --inspector-port ${WEB_INSPECTOR_PORT}`,
       cwd: appDir("web"),
       url: `${WEB_ORIGIN}/edit`,
-      reuseExistingServer: !isCI,
+      reuseExistingServer: !isCI && !classroom,
       timeout: SERVER_TIMEOUT_MS,
       env: { WRANGLER_SEND_METRICS: "false" },
       // 既定 (ignore) だとサーバが落ちた理由が握り潰され、Playwright 側には
@@ -361,7 +363,7 @@ export default defineConfig({
       command: `npm run build:client && npx wrangler dev --port ${PREVIEW_PORT} --persist-to ${PERSIST_DIR} --var PUBLIC_WEB_ORIGIN:${WEB_ORIGIN} --var PUBLIC_CAST_ORIGIN:${CAST_ORIGIN} --var 'PUBLIC_CAST_RUN_ORIGIN_TEMPLATE:${CAST_RUN_ORIGIN_TEMPLATE}' --inspector-port ${PREVIEW_INSPECTOR_PORT}`,
       cwd: appDir("preview"),
       url: `${PREVIEW_ORIGIN}/runner/`,
-      reuseExistingServer: !isCI,
+      reuseExistingServer: !isCI && !classroom,
       timeout: SERVER_TIMEOUT_MS,
       env: { WRANGLER_SEND_METRICS: "false" },
       stdout: "pipe",
@@ -372,7 +374,7 @@ export default defineConfig({
       // 起動の確認は TCP で足りる (この口は認証を通さない要求に 2xx を返さない)。
       command: `node e2e/fake-github/server.ts ${FAKE_GITHUB_PORT}`,
       port: FAKE_GITHUB_PORT,
-      reuseExistingServer: !isCI,
+      reuseExistingServer: !isCI && !classroom,
       timeout: SERVER_TIMEOUT_MS,
       // 未対応の口を叩かれたことに気付けるよう、出力を捨てない。
       stdout: "pipe",
