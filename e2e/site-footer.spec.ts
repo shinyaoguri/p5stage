@@ -50,6 +50,8 @@ test.describe("サイト共通のフッター", () => {
       const revision = footer.locator('a[href*="/commit/"]');
       if (sha && /^[0-9a-f]{40}$/.test(sha)) {
         await expect(revision).toBeVisible();
+        // 8 桁の意味を示す印も同じリンクに含め、読み上げはリンク名に任せる (#838)。
+        await expect(revision.locator('svg[aria-hidden="true"]')).toBeVisible();
         await expect(revision).toHaveText(sha.slice(0, 8));
         await expect(revision).toHaveAccessibleName(
           `p5stage のコミット ${sha.slice(0, 8)}`
@@ -61,6 +63,7 @@ test.describe("サイト共通のフッター", () => {
         externalLinks.push(revision);
       } else {
         await expect(revision).toHaveCount(0);
+        await expect(footer.locator(".site-footer-source svg")).toHaveCount(0);
       }
       // 別サイトへのリンクは新しいタブで開き、今のページを離れさせない (#502)。
       for (const external of externalLinks) {
