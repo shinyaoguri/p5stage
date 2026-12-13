@@ -222,6 +222,31 @@ describe("gistCloneFileName / gistCloneRoot", () => {
       `p5stage-studio-${STUDIO_ID}-clone.sh`
     );
   });
+
+  // id.ts の Base64URL は先頭の `_` `-`・末尾の `_`・連続する `_` を生む (#830)。
+  // 汎用の safePathSegment に通すと削られ、ファイル名とディレクトリ名が ID からずれる。
+  it.each([
+    "_abcdefghijklmno",
+    "-abcdefghijklmno",
+    "abcdefghijklmno_",
+    "abcdefg__hijklmn",
+    "__-_____-_______",
+  ])("有効な ID %s はそのまま入る", (id) => {
+    expect(gistCloneRoot(id)).toBe(`p5stage-studio-${id}`);
+    expect(gistCloneFileName(id)).toBe(`p5stage-studio-${id}-clone.sh`);
+    const [plan] = planGistClones({
+      studioId: id,
+      collections: [{ id: "c1", title: "課題" }],
+      targets: [target({})],
+    });
+    expect(plan?.path).toBe(`p5stage-studio-${id}/01-課題/alice`);
+  });
+
+  it("ID の形でない値は従来どおり安全な 1 段にする", () => {
+    expect(gistCloneRoot("../../etc")).toBe("p5stage-studio-etc");
+    expect(gistCloneRoot("a/b")).toBe("p5stage-studio-a_b");
+    expect(gistCloneRoot("")).toBe("p5stage-studio-studio");
+  });
 });
 
 describe("buildGistCloneScript を実際に sh で流す", () => {

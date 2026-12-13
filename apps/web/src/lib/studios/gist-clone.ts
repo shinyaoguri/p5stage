@@ -11,7 +11,8 @@
  * - シェルの引数は単一引用符で囲む (`shellQuote`)。`'` は `'\''` に開いて閉じ直す。
  *   単一引用符の中では `$` もバッククォートも展開されない
  * - ディレクトリ名の 1 段は `safePathSegment` で作る。区切り (`/` `\`)・制御文字・
- *   Windows で使えない文字を `_` に替え、前後の `.` を落とすので、`..` や絶対パスにならない
+ *   Windows で使えない文字を `_` に替え、前後の `.` を落とすので、`..` や絶対パスにならない。
+ *   スタジオ ID だけは形 (`isStudioId`) を確かめてそのまま入れる (削ると ID からずれる)
  * - Gist ID は 16 進の形 (`isGistId`) だけを通す。それ以外の行はスクリプトに入れない
  * - コメントに出す題は改行・制御文字を落とす (コメントから抜けて行を足せないように)
  * - `git clone -- <URL> <dir>` と `--` を置き、ディレクトリ名がオプションに読まれないようにする
@@ -19,6 +20,7 @@
 
 import { isGitHubLogin } from "../sketches/content";
 import { isGistId } from "../sketches/gist-ref";
+import { isStudioId } from "./id";
 
 /**
  * 作品を出す欄の告知 (設定がオンのスタジオに、メンバーとして出すとき)。エディタの
@@ -126,9 +128,20 @@ export function gistCloneUrl(gistId: string): string {
   return `https://gist.github.com/${gistId}.git`;
 }
 
-/** スクリプトを流したディレクトリの下に作る、ひとまとめのディレクトリ。 */
+/**
+ * スクリプトを流したディレクトリの下に作る、ひとまとめのディレクトリ。
+ *
+ * スタジオ ID の形 (英数字・`-`・`_` の 16 文字) なら**そのまま**入れる (#830)。ID は
+ * 先頭の `_` `-`・末尾の `_`・連続する `_` を含みうるが、汎用の `safePathSegment` に
+ * 通すとそれらが削られ、ディレクトリ名とファイル名が ID からずれる。ID の文字はどれも
+ * パスの区切りにも `.` にもならず、頭に `p5stage-studio-` が付くので `-` で始まりもしない。
+ * ID の形でない値 (起きないはずだが) だけ `safePathSegment` で安全な 1 段にする。
+ */
 export function gistCloneRoot(studioId: string): string {
-  return `p5stage-studio-${safePathSegment(studioId, "studio")}`;
+  const segment = isStudioId(studioId)
+    ? studioId
+    : safePathSegment(studioId, "studio");
+  return `p5stage-studio-${segment}`;
 }
 
 /**
