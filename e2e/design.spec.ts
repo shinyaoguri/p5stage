@@ -169,3 +169,66 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(service).not.toBe(work);
   });
 }
+
+test.describe("研究用統計の停止の設定の案 (#827)", () => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`3 案とも 4 つの状態を描き分け、狭い画面に収まる (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 360, height: 800 });
+      await page.goto("/design#trial-stats-opt-out");
+      const trial = page.locator("#trial-stats-opt-out");
+      await expect(trial.locator(".design-trial-issue")).toHaveAttribute(
+        "href",
+        /\/issues\/827$/
+      );
+      const options = trial.locator(".design-trial-option");
+      await expect(options).toHaveCount(3);
+
+      for (const option of await options.all()) {
+        const control = option.locator("[data-stats-control]");
+        // 状態の切り替えは見本だけのもの。止める・再開するの操作も同じラジオの label なので、
+        // 読み上げ名ではなく値で引く。
+        const state = (value: "on" | "off" | "signal" | "storage") =>
+          option.locator(`.stats-states input[value="${value}"]`);
+
+        // 既定は送っている。止めても機能に差が無いことを、どの案も書く (ADR 0126 決定 4)。
+        await expect(state("on")).toBeChecked();
+        await expect(
+          control.getByText("研究用の件数を送っています")
+        ).toBeVisible();
+        await expect(
+          option.getByText("使える機能は変わりません")
+        ).toBeVisible();
+        // 作品ページからの導線 (作品情報のパネルの中) がある。
+        await expect(option.locator(".stats-panel")).toBeVisible();
+
+        // 止める操作で「止めた」に移り、取り除けないことを伝える (決定 3)。
+        await control
+          .getByText(/^(止める|このブラウザから送るのを止める)$/)
+          .click();
+        await expect(state("off")).toBeChecked();
+        await expect(
+          control.getByText("すでに集計した件数からは取り除けません")
+        ).toBeVisible();
+        await expect(
+          control.getByText("研究用の件数を送っています")
+        ).toBeHidden();
+
+        // GPC / DNT と保存できない環境では、止める操作を出さずに理由を出す。
+        await state("signal").check();
+        await expect(control.getByText("Global Privacy Control")).toBeVisible();
+        await expect(
+          control.getByText(/^(止める|このブラウザから送るのを止める)$/)
+        ).toBeHidden();
+        await state("storage").check();
+        await expect(control.getByText("設定を保存できないため")).toBeVisible();
+
+        expect(
+          await option.evaluate((el) => el.scrollWidth - el.clientWidth)
+        ).toBeLessThanOrEqual(0);
+      }
+    });
+  }
+});

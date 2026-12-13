@@ -1,0 +1,396 @@
+---
+/**
+ * 研究用統計の停止の設定と、作品ページからの導線 (#827 / ADR 0126 決定 3・4)。
+ *
+ * どの案も同じ 4 つの状態を描く (上の「見本の状態」で切り替える。JS は使わない):
+ *
+ * - 送っている (既定) / 止めた (端末内の印 `p5stage:stats-opt-out`)
+ * - GPC / DNT で止まっている / 保存できないので送っていない (どちらも止める操作は出さない)
+ *
+ * 文言はどの案も同じにして、置き場所と辿り方だけを比べる。選んだ案を実装する PR で消す。
+ */
+import DesignTrial from "../DesignTrial.astro";
+import DesignTrialOption from "../DesignTrialOption.astro";
+import MenuItemBody from "../MenuItemBody.astro";
+import { SKETCH_INFO_HEADING } from "../../lib/sketches/sketch-about";
+import "../../styles/menu.css";
+import "../../styles/toolbar-button.css";
+import "../../styles/segmented-switch.css";
+
+const STATES = [
+  { value: "on", label: "送っている" },
+  { value: "off", label: "止めた" },
+  { value: "signal", label: "GPC / DNT" },
+  { value: "storage", label: "保存できない" },
+] as const;
+type State = (typeof STATES)[number]["value"];
+
+const POLICY_HREF = "/privacy#research-stats";
+const TEXT = {
+  on: "このブラウザから、研究用の件数を送っています。",
+  off: "止めました。このブラウザからは新たに送りません。すでに集計した件数からは取り除けません。",
+  signal:
+    "ブラウザの設定 (Global Privacy Control / Do Not Track) により、送っていません。",
+  storage: "このブラウザは設定を保存できないため、送っていません。",
+  what: "送るのは「作品が前面で 5 秒動いた」1 回分の件数だけで、作品・端末・人を見分ける値は含みません。",
+  same: "止めても、作品の見え方や使える機能は変わりません。",
+} as const;
+
+const id = (label: string, state: State) => `stats-opt-out-${label}-${state}`;
+---
+
+<DesignTrial id="stats-opt-out" surface="研究用統計の停止の設定" issue={827}>
+  <DesignTrialOption
+    label="A"
+    title="作品情報のパネルの中で止める"
+    note="鑑賞中の画面からその場で止められる。パネルを開くまで何も出さないので、作品には重ならない。止める場所は作品ページだけになる (説明はポリシーへのリンク)。"
+  >
+    <div class="stats-sample">
+      <fieldset class="stats-states">
+        <legend>見本の状態</legend>
+        {STATES.map(({ value, label }) => (
+          <label>
+            <input
+              type="radio"
+              name="stats-opt-out-A"
+              id={id("A", value)}
+              value={value}
+              checked={value === "on"}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+
+      <div class="stats-panel" aria-label={`${SKETCH_INFO_HEADING} (見本)`}>
+        <p class="stats-panel-heading">{SKETCH_INFO_HEADING}</p>
+        <p class="stats-panel-title">tidal-glow</p>
+        <span class="menu-item">
+          <MenuItemBody icon="history" label="履歴" />
+        </span>
+        <span class="menu-item">
+          <MenuItemBody icon="studio" label="関連作品" />
+        </span>
+        <div class="stats-panel-row" data-stats-control>
+          <p class="stats-panel-row-head">研究用の統計</p>
+          <p data-show="on">{TEXT.on}</p>
+          <p data-show="off">{TEXT.off}</p>
+          <p data-show="signal">{TEXT.signal}</p>
+          <p data-show="storage">{TEXT.storage}</p>
+          <p class="stats-muted">{TEXT.same}</p>
+          <p class="stats-actions">
+            <label
+              class="button button-dense"
+              for={id("A", "off")}
+              data-show="on"
+            >
+              止める
+            </label>
+            <label
+              class="button button-dense"
+              for={id("A", "on")}
+              data-show="off"
+            >
+              再開する
+            </label>
+            <a href={POLICY_HREF}>詳しく (プライバシーポリシー)</a>
+          </p>
+        </div>
+      </div>
+    </div>
+  </DesignTrialOption>
+
+  <DesignTrialOption
+    label="B"
+    title="プライバシーポリシーの節で止める"
+    note="説明を読んでから止める。説明と操作が 1 か所にまとまり、フッターからも辿れる。作品ページからは別の窓で開くので鑑賞は途切れない。止めるには 1 回ページを移る。"
+  >
+    <div class="stats-sample">
+      <fieldset class="stats-states">
+        <legend>見本の状態</legend>
+        {STATES.map(({ value, label }) => (
+          <label>
+            <input
+              type="radio"
+              name="stats-opt-out-B"
+              id={id("B", value)}
+              value={value}
+              checked={value === "on"}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+
+      <div class="stats-panel" aria-label={`${SKETCH_INFO_HEADING} (見本)`}>
+        <p class="stats-panel-heading">{SKETCH_INFO_HEADING}</p>
+        <span class="menu-item">
+          <MenuItemBody icon="history" label="履歴" />
+        </span>
+        <a
+          class="menu-item"
+          href={POLICY_HREF}
+          target="_blank"
+          rel="noopener"
+          data-stats-entry
+        >
+          <MenuItemBody icon="info" label="研究用の統計について" external />
+        </a>
+      </div>
+
+      <section class="stats-page" aria-label="プライバシーポリシーの節 (見本)">
+        <p class="stats-page-eyebrow">プライバシーポリシー</p>
+        <h4 id="research-stats-B">研究用の統計</h4>
+        <p>{TEXT.what}</p>
+        <div class="stats-box" data-stats-control>
+          <p data-show="on">{TEXT.on}</p>
+          <p data-show="off">{TEXT.off}</p>
+          <p data-show="signal">{TEXT.signal}</p>
+          <p data-show="storage">{TEXT.storage}</p>
+          <p class="stats-actions">
+            <label class="button" for={id("B", "off")} data-show="on">
+              このブラウザから送るのを止める
+            </label>
+            <label class="button" for={id("B", "on")} data-show="off">
+              再開する
+            </label>
+          </p>
+        </div>
+        <p class="stats-muted">{TEXT.same}</p>
+      </section>
+    </div>
+  </DesignTrialOption>
+
+  <DesignTrialOption
+    label="C"
+    title="「このブラウザでの設定」で止める"
+    note="ログインに依らない、端末ごとの設定の置き場を作る (作品ページ・フッター・ポリシーから辿る)。後から端末の設定を足せるが、いまは項目が 1 つのページになり、エディタの設定パネルとは別の場所になる。"
+  >
+    <div class="stats-sample">
+      <fieldset class="stats-states">
+        <legend>見本の状態</legend>
+        {STATES.map(({ value, label }) => (
+          <label>
+            <input
+              type="radio"
+              name="stats-opt-out-C"
+              id={id("C", value)}
+              value={value}
+              checked={value === "on"}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+
+      <div class="stats-panel" aria-label={`${SKETCH_INFO_HEADING} (見本)`}>
+        <p class="stats-panel-heading">{SKETCH_INFO_HEADING}</p>
+        <span class="menu-item">
+          <MenuItemBody icon="history" label="履歴" />
+        </span>
+        {/* 行き先のページはまだ無いので、見本ではリンクにしない */}
+        <span class="menu-item" data-stats-entry>
+          <MenuItemBody icon="settings" label="このブラウザでの設定" external />
+        </span>
+      </div>
+
+      <section class="stats-page" aria-label="このブラウザでの設定 (見本)">
+        <h4>このブラウザでの設定</h4>
+        <p class="stats-muted">
+          ログインしていなくても使えます。設定はこのブラウザにだけ残ります。
+        </p>
+        <div class="stats-setting" data-stats-control>
+          <p class="stats-setting-head">研究用の統計</p>
+          <div
+            class="segmented-switch"
+            role="group"
+            aria-label="研究用の統計"
+            data-show="on off"
+          >
+            <label
+              class="toolbar-btn segmented-switch-text"
+              for={id("C", "on")}
+              data-active="on"
+            >
+              送る
+            </label>
+            <label
+              class="toolbar-btn segmented-switch-text"
+              for={id("C", "off")}
+              data-active="off"
+            >
+              止める
+            </label>
+          </div>
+          <p data-show="on">{TEXT.on}</p>
+          <p data-show="off">{TEXT.off}</p>
+          <p data-show="signal">{TEXT.signal}</p>
+          <p data-show="storage">{TEXT.storage}</p>
+          <p class="stats-muted">
+            {TEXT.what}
+            <a href={POLICY_HREF}>詳しく</a>
+          </p>
+          <p class="stats-muted">{TEXT.same}</p>
+        </div>
+      </section>
+    </div>
+  </DesignTrialOption>
+</DesignTrial>
+
+<style>
+  .stats-sample {
+    display: grid;
+    gap: calc(var(--unit) * 2);
+    font-size: var(--text-meta);
+    line-height: 1.6;
+  }
+
+  .stats-sample p {
+    margin: 0;
+  }
+
+  /* ---- 見本の状態 (比べるための切り替え。実装には入らない) ---- */
+
+  .stats-states {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2) var(--unit);
+    margin: 0;
+    padding: var(--unit);
+    border: var(--stroke-rule) dashed var(--rule);
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .stats-states legend {
+    padding-inline: calc(var(--unit) / 2);
+  }
+
+  .stats-states label {
+    display: inline-flex;
+    gap: calc(var(--unit) / 2);
+    align-items: center;
+    cursor: pointer;
+  }
+
+  .stats-states input {
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  /* 状態ごとに出し分ける。`data-show` に並べた状態のときだけ見える。 */
+  .stats-sample:has(input[value="on"]:checked)
+    [data-show]:not([data-show~="on"]),
+  .stats-sample:has(input[value="off"]:checked)
+    [data-show]:not([data-show~="off"]),
+  .stats-sample:has(input[value="signal"]:checked)
+    [data-show]:not([data-show~="signal"]),
+  .stats-sample:has(input[value="storage"]:checked)
+    [data-show]:not([data-show~="storage"]) {
+    display: none;
+  }
+
+  /* ---- 作品情報のパネル (styles/sketch-info-panel.css の器と同じ形を、置き場から外して描く) ---- */
+
+  .stats-panel {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: min(18rem, 100%);
+    padding: 0.25rem;
+    border: var(--stroke) solid var(--fg);
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--ui-font-family, inherit);
+    font-size: 0.75rem;
+  }
+
+  .stats-panel-heading {
+    padding: 0.375rem;
+    font-weight: 700;
+  }
+
+  .stats-panel-title {
+    padding: 0 0.375rem 0.5rem;
+    font-size: var(--text-body);
+    font-weight: 700;
+  }
+
+  .stats-panel-row {
+    display: grid;
+    gap: 0.25rem;
+    margin-top: 0.25rem;
+    padding: 0.5rem 0.375rem 0.25rem;
+    border-top: var(--stroke-rule) solid var(--rule);
+  }
+
+  .stats-panel-row-head,
+  .stats-setting-head {
+    font-weight: 700;
+  }
+
+  /* ---- ページの見本 (案 B はポリシーの本文、案 C は設定のページ) ---- */
+
+  .stats-page {
+    display: grid;
+    gap: var(--unit);
+    padding-top: calc(var(--unit) * 1.5);
+    border-top: var(--stroke-rule) solid var(--rule);
+    line-height: 1.85;
+  }
+
+  .stats-page h4 {
+    margin: 0;
+    font-size: var(--text-body);
+  }
+
+  .stats-page-eyebrow {
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .stats-box,
+  .stats-setting {
+    display: grid;
+    gap: var(--unit);
+    padding: calc(var(--unit) * 1.5);
+    border: var(--stroke-rule) solid var(--rule);
+    background: var(--surface);
+  }
+
+  .stats-setting .segmented-switch {
+    width: min(14rem, 100%);
+    height: var(--control-dense);
+  }
+
+  .stats-setting .segmented-switch > .toolbar-btn {
+    height: 100%;
+    cursor: pointer;
+  }
+
+  .stats-sample:has(input[value="on"]:checked) [data-active="on"],
+  .stats-sample:has(input[value="off"]:checked) [data-active="off"] {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .stats-muted {
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .stats-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit);
+    align-items: center;
+  }
+
+  .stats-actions .button {
+    cursor: pointer;
+  }
+
+  .stats-sample a:not(.menu-item) {
+    color: var(--accent);
+  }
+</style>
