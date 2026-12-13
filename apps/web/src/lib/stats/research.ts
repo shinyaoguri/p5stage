@@ -10,8 +10,8 @@
  * - **送ってよいか (ブラウザ)**: 端末内の停止の印・Global Privacy Control / DNT・保存不可の
  *   どれかに当たれば送らない (`researchStatsAllowed`)。分からないときは送らない側へ倒す
  *
- * 端末ごとの識別子は発行しない。端末に残すのは停止の印 1 つだけで、それを書くのは停止の
- * 設定 (#827)。ここは読むだけ。
+ * 端末ごとの識別子は発行しない。端末に残すのは停止の印 1 つだけで、それを書くのは
+ * プライバシーポリシーの「研究用の統計」の節の操作 (#827 / #853 — `writeStatsOptOut`)。
  */
 
 import { STATS_EVENT_PATH } from "@p5stage/shared";
@@ -117,14 +117,53 @@ export interface StatsSignals {
 }
 
 /**
+ * このブラウザでの研究用の統計の状態 (#827)。ポリシーの節はこれで文言と操作を出し分ける。
+ *
+ * - `sending`: 送っている (既定)。止める操作を出す
+ * - `opted-out`: 停止の印がある。再開する操作を出す
+ * - `signal`: Global Privacy Control / DNT で止まっている。操作は出さない (印を消しても
+ *   送らないので、再開を見せない)。印より先にこの理由を出す
+ * - `storage`: 保存できないので送っていない。停止の意思を覚えられないので操作は出さない
+ */
+export type ResearchStatsState = "sending" | "opted-out" | "signal" | "storage";
+
+export function researchStatsState(signals: StatsSignals): ResearchStatsState {
+  if (signals.globalPrivacyControl === true) return "signal";
+  if (signals.doNotTrack.some(isDoNotTrack)) return "signal";
+  if (signals.storage.kind !== "available") return "storage";
+  return signals.storage.optedOut ? "opted-out" : "sending";
+}
+
+/**
  * 送ってよいか。GPC / DNT は停止とみなし、保存できない環境と停止の印がある端末では送らない
  * (ADR 0126 決定 3)。
  */
 export function researchStatsAllowed(signals: StatsSignals): boolean {
-  if (signals.globalPrivacyControl === true) return false;
-  if (signals.doNotTrack.some(isDoNotTrack)) return false;
-  if (signals.storage.kind !== "available") return false;
-  return !signals.storage.optedOut;
+  return researchStatsState(signals) === "sending";
+}
+
+/**
+ * 停止の印を書く (`optedOut: true`) か消す (`false`)。書いた結果を読み戻して確かめ、
+ * 思ったとおりになっていなければ `false` (呼び出し側は状態を読み直して出す)。
+ */
+export function writeStatsOptOut(
+  open: () => StatsStorage | null | undefined,
+  optedOut: boolean
+): boolean {
+  try {
+    const storage = open();
+    if (!storage) return false;
+    if (optedOut) {
+      storage.setItem(STATS_OPT_OUT_STORAGE_KEY, STATS_OPT_OUT_VALUE);
+    } else {
+      storage.removeItem(STATS_OPT_OUT_STORAGE_KEY);
+    }
+    const now =
+      storage.getItem(STATS_OPT_OUT_STORAGE_KEY) === STATS_OPT_OUT_VALUE;
+    return now === optedOut;
+  } catch {
+    return false;
+  }
 }
 
 /**

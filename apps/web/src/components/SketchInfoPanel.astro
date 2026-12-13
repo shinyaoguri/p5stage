@@ -3,7 +3,7 @@
  * 帯の「情報」(#712 / ADR 0110 決定 3)。作品ページとエディタで同じ部品。
  *
  * どんな作品か (説明・作者・更新・公開範囲・ライセンス・AI の関与・派生元・タグ) と、そこから
- * 行ける所 (編集・履歴・関連作品・Gist)、取り返しのつかない操作 (削除 / 通報) を 1 枚に置く。
+ * 行ける所 (編集・履歴・関連作品・Gist・研究用の統計の説明)、取り返しのつかない操作 (削除 / 通報) を 1 枚に置く。
  *
  * - **ボタンも器も HTML に描く `popover`** (components/BarMenu.astro と同じ)。作品ページでは JS が
  *   無くても、ログインしていなくても開く
@@ -278,6 +278,20 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
     >
       <MenuItemBody icon="github" label="この作品の Gist" external />
     </a>
+    {/* 研究用の統計の説明と停止の設定 (#827 / #853 — ADR 0126 決定 3)。プライバシーポリシーの
+        節に置き、鑑賞を途切れさせないよう別の窓で開く。誰に対しても同じ (共有キャッシュに
+        載ってよい)。エディタからは送らないので、作品ページだけに出す */}
+    {view !== null && (
+      <a
+        class="menu-item"
+        id="sketch-research-stats"
+        href="/privacy#research-stats"
+        target="_blank"
+        rel="noopener"
+      >
+        <MenuItemBody icon="info" label="研究用の統計について" external />
+      </a>
+    )}
   </div>
 
   {/* 取り返しのつかない操作 (削除)。区切りの下に、ほかの操作から離して置く。作者だと

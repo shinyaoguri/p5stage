@@ -15,6 +15,8 @@ import {
   researchStatsAllowed,
   researchStatsEndpoint,
   researchStatsOrigin,
+  researchStatsState,
+  writeStatsOptOut,
   type StatsSignals,
   type StatsStorage,
 } from "../src/lib/stats/research";
@@ -170,6 +172,115 @@ describe("researchStatsAllowed", () => {
   it("保存できない環境では送らない", () => {
     expect(
       researchStatsAllowed({ ...allowed, storage: { kind: "unavailable" } })
+    ).toBe(false);
+  });
+});
+
+describe("researchStatsState", () => {
+  const sending: StatsSignals = {
+    globalPrivacyControl: undefined,
+    doNotTrack: [null, undefined],
+    storage: { kind: "available", optedOut: false },
+  };
+
+  it("4 つの状態に分ける (送っている・止めた・GPC / DNT・保存できない)", () => {
+    expect(researchStatsState(sending)).toBe("sending");
+    expect(
+      researchStatsState({
+        ...sending,
+        storage: { kind: "available", optedOut: true },
+      })
+    ).toBe("opted-out");
+    expect(researchStatsState({ ...sending, globalPrivacyControl: true })).toBe(
+      "signal"
+    );
+    expect(researchStatsState({ ...sending, doNotTrack: ["1"] })).toBe(
+      "signal"
+    );
+    expect(
+      researchStatsState({ ...sending, storage: { kind: "unavailable" } })
+    ).toBe("storage");
+  });
+
+  it("ブラウザの信号は、停止の印や保存の可否より先に理由として出す", () => {
+    // 信号があれば止める操作は出さない (印を消しても送らないので、再開を見せない)。
+    expect(
+      researchStatsState({
+        globalPrivacyControl: true,
+        doNotTrack: [],
+        storage: { kind: "available", optedOut: true },
+      })
+    ).toBe("signal");
+    expect(
+      researchStatsState({
+        globalPrivacyControl: undefined,
+        doNotTrack: ["yes"],
+        storage: { kind: "unavailable" },
+      })
+    ).toBe("signal");
+  });
+
+  it("送ってよいのは「送っている」のときだけ", () => {
+    for (const signals of [
+      sending,
+      { ...sending, globalPrivacyControl: true },
+      { ...sending, storage: { kind: "unavailable" } as const },
+      { ...sending, storage: { kind: "available", optedOut: true } as const },
+    ]) {
+      expect(researchStatsAllowed(signals)).toBe(
+        researchStatsState(signals) === "sending"
+      );
+    }
+  });
+});
+
+describe("writeStatsOptOut", () => {
+  it("止めると印を書き、再開すると印を消す", () => {
+    const storage = memoryStorage();
+    expect(writeStatsOptOut(() => storage, true)).toBe(true);
+    expect(storage.values.get(STATS_OPT_OUT_STORAGE_KEY)).toBe(
+      STATS_OPT_OUT_VALUE
+    );
+    expect(readStatsStorage(() => storage)).toEqual({
+      kind: "available",
+      optedOut: true,
+    });
+
+    expect(writeStatsOptOut(() => storage, false)).toBe(true);
+    expect(storage.values.has(STATS_OPT_OUT_STORAGE_KEY)).toBe(false);
+    expect(readStatsStorage(() => storage)).toEqual({
+      kind: "available",
+      optedOut: false,
+    });
+  });
+
+  it("書けない・書いた値が読み戻せないなら失敗を返す", () => {
+    expect(writeStatsOptOut(() => null, true)).toBe(false);
+    expect(
+      writeStatsOptOut(() => {
+        throw new Error("denied");
+      }, true)
+    ).toBe(false);
+    expect(
+      writeStatsOptOut(
+        () => ({
+          getItem: () => null,
+          setItem: () => undefined,
+          removeItem: () => undefined,
+        }),
+        true
+      )
+    ).toBe(false);
+    // 再開で印が消えないなら失敗 (止めたままなのに再開したように見せない)。
+    expect(
+      writeStatsOptOut(
+        () => ({
+          getItem: () => STATS_OPT_OUT_VALUE,
+          setItem: () => undefined,
+          removeItem: () => undefined,
+        }),
+        false
+      )
     ).toBe(false);
   });
 });
