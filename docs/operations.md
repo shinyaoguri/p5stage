@@ -54,6 +54,27 @@ preview の PR プレビューは `--preview-alias pr-<番号>` で PR ごとに
 DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。ダッシュボードでの手作業は要らない
 (ゾーン `p5stage.org` が Cloudflare にあることが前提)。
 
+## 研究用の統計の受け口 (#824 / ADR 0126)
+
+`apps/stats` の Worker `p5stage-stats` が `https://stats.p5stage.org/v1/events` で受ける。
+本体とは別の Worker で、研究用の D1 `p5stage-stats` に触れるのはこの Worker だけ。
+
+- **数えるのは `STATS_ACCEPTING` が `"true"` のときだけ** (`apps/stats/wrangler.jsonc` の vars)。
+  本番は `"false"` で出してあり、受け口は検証だけして 204 を返す。所属機関の倫理審査で
+  オプトアウト方式を確かめてから、人が出す PR で `"true"` にする (ADR 0126 決定 8)。止めるときも
+  同じ値を `"false"` に戻す PR を出す。作品ページからの送信は、別に、プライバシーポリシーの版が
+  `null` の間は始まらない
+- 呼び出しのログ (`observability`)・ログの転送 (`logpush`)・tail は使わない。Worker の中でも本文と
+  ヘッダーを記録しない。ダッシュボードで Workers Logs を有効にしない (有効にしても次のデプロイで
+  設定ファイルの値に戻る)
+- 加算は月ごとの Durable Object `StatsTally` の SQLite で行い、最後の加算から 10 分以内に累計を
+  D1 の `stats_counts` へ上書きする (小さい累計では上書きしない)。D1 のマイグレーションは
+  `apps/stats/migrations/` で、deploy のときに `npm run deploy` (apps/stats) が当てる
+- D1 は `npx wrangler d1 create p5stage-stats` で作った (2026-12-13)。ID は `wrangler.jsonc` にある。
+  集計の読み出し・保持・削除の手順は #829 で整える (DO に残る月ごとの累計の消し方も含む)
+- 連打は rate limiting binding `STATS_RATE_LIMITER` (`namespace_id` 824001、接続元ごとに 60 秒 60 回)
+  で 429 にする。鍵の接続元は保存しない
+
 ## リリース (版のタグ)
 
 版はタグ (`v0.x.y`) と GitHub Release だけで表し、リポジトリのファイルは変えない (ADR 0049)。
