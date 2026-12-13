@@ -11,6 +11,8 @@
 
 import { env, waitUntil } from "cloudflare:workers";
 import type { SketchFiles } from "@p5stage/shared";
+import { cachedData, together } from "../http/read-cache";
+import { showsLiveMark } from "../live/presence";
 
 import { unclaimedDigests } from "../assets/store";
 import { checkManifest } from "../assets/manifest-check";
@@ -37,7 +39,7 @@ import {
 } from "./older-revisions";
 import { findRevision } from "./revision-log";
 import { getRevision } from "./revision-store";
-import type { Sketch } from "./sketch";
+import { isSealedAt, type Sketch } from "./sketch";
 import {
   markDeliveryBlocked,
   markGistDeleted,
@@ -235,7 +237,8 @@ function unavailableReason(error: unknown): string {
  */
 export async function resolveSketchContent(
   sketch: Sketch,
-  now: number
+  now: number,
+  publicRevision?: string | null
 ): Promise<SketchContent> {
   const plan = planDelivery(sketch, now);
   if (plan.kind === "unsaved") return plan;
@@ -256,7 +259,12 @@ export async function resolveSketchContent(
 
   try {
     if (plan.kind === "serve") {
-      const files = await getRevision(env.CONTENT, gistId, plan.revision);
+      const files = await readCopy(
+        gistId,
+        plan.revision,
+        sketch,
+        publicRevision === plan.revision
+      );
       if (files !== null) {
         if (plan.revalidate) waitUntil(revalidate(sketch, now));
         return { kind: "ready", files, revision: plan.revision };
@@ -285,6 +293,21 @@ export async function resolveSketchContent(
     }
     return { kind: "unavailable", reason: unavailableReason(error) };
   }
+}
+
+/** 公開が確定した不変の版だけ。D1 の作品と版の確認は毎回行う。 */
+function readCopy(
+  gistId: string,
+  revision: string,
+  sketch: Sketch | undefined,
+  sealed: boolean
+) {
+  const load = () => getRevision(env.CONTENT, gistId, revision);
+  if (sketch?.visibility !== "public") return load();
+  const key = "revision/" + encodeURIComponent(gistId) + "/" + revision;
+  if (sealed) return cachedData(key, load, 86400);
+  // 未確定の通知が一斉に届くときは、進行中の R2 読み取りだけをまとめる。
+  return showsLiveMark(sketch) ? together(key, load) : load();
 }
 
 /** 過去の版を開いたときの中身 (Phase 4-1)。 */
@@ -336,7 +359,8 @@ export async function resolveRevisionContent(
   gistId: string,
   revision: string,
   visibleThrough?: number | null,
-  history?: HistorySubject | null
+  history?: HistorySubject | null,
+  sketch?: Sketch
 ): Promise<RevisionContent> {
   // URL から来た値なので、R2 を引く前に台帳を通す。
   const entry = await findRevision(env.DB, gistId, revision);
@@ -374,7 +398,12 @@ export async function resolveRevisionContent(
     return { kind: "unknown" };
   }
 
-  const files = await getRevision(env.CONTENT, gistId, revision);
+  const files = await readCopy(
+    gistId,
+    revision,
+    sketch,
+    sketch !== undefined && isSealedAt(sketch, entry.createdAt)
+  );
   // コピーが失われていても埋め直さない。埋め直せるのは今の版だけで、過去の版の
   // 中身は GitHub の Gist API からしか取れない (= 閲覧経路が GitHub に戻る)。
   if (files === null) return { kind: "gone", revision };

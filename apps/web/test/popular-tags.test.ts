@@ -9,7 +9,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { popularTags } from "../src/lib/home/tag-shelves";
+import { publicCards } from "../src/lib/sketches/public-cards";
 
 import { listPopularTags } from "../src/lib/sketches/store";
 
@@ -92,6 +94,45 @@ function insert(
 }
 
 describe("listPopularTags", () => {
+  it.each([
+    "visibility='unlisted'",
+    "deleted_at=1",
+    "gist_deleted_at=1",
+    "published_listing_hold='template'",
+  ])("失効後はタグと新着から外れる (%s)", async (change) => {
+    insert("AAAAAAAAAAAAAAA1", ["visible"]);
+    insert("AAAAAAAAAAAAAAA2", ["private"], { visibility: "unlisted" });
+    const values = new Map<string, Response>();
+    const cache = {
+      match: async (key: Request) => values.get(key.url)?.clone(),
+      put: async (key: Request, response: Response) => {
+        values.set(key.url, response);
+      },
+    };
+    vi.stubGlobal("caches", { default: cache });
+    try {
+      const cards = () => publicCards(db, null, 24);
+      expect(await popularTags(db)).toEqual([{ tag: "visible", count: 1 }]);
+      expect((await cards()).cards.map((card) => card.id)).toEqual([
+        "AAAAAAAAAAAAAAA1",
+      ]);
+      expect(values.size).toBe(2);
+      for (const value of values.values()) {
+        expect(value.headers.get("Cache-Control")).toBe("public, max-age=60");
+        expect(await value.clone().text()).not.toMatch(
+          /private|gist-|AAAAAAAAAAAAAAA2/
+        );
+      }
+      sqlite.exec(
+        "UPDATE sketches SET " + change + " WHERE id='AAAAAAAAAAAAAAA1'"
+      );
+      values.clear();
+      expect(await popularTags(db)).toEqual([]);
+      expect((await cards()).cards).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it("付いた公開作品の多い順に、同数はタグの字順に並べる", async () => {
     insert("AAAAAAAAAAAAAAA1", ["noise", "particles"]);
     insert("AAAAAAAAAAAAAAA2", ["noise", "3d"]);

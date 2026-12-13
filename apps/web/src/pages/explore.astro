@@ -38,12 +38,9 @@ import {
   type ExploreSort,
 } from "../lib/sketches/explore-query";
 import { nextPageHref } from "../lib/sketches/page-cursor";
-import type { SketchWithOwner } from "../lib/sketches/sketch";
-import {
-  listLiveSketches,
-  listPopularTags,
-  listPublicSketches,
-} from "../lib/sketches/store";
+import { popularTags, TAG_CHIP_COUNT } from "../lib/home/tag-shelves";
+import { publicCards } from "../lib/sketches/public-cards";
+import { listLiveSketches } from "../lib/sketches/store";
 
 export const prerender = false;
 
@@ -56,9 +53,6 @@ const EXPLORE_LIST_LIMIT = 24;
  * 続きのページを足す。
  */
 const LIVE_LIST_LIMIT = 48;
-
-/** チップの行に並べるタグの数。 */
-const TAG_CHIP_LIMIT = 12;
 
 /** 形の違う URL は 404。D1 まで持って行かず、共有キャッシュにも載せない。 */
 const notFound = () =>
@@ -77,27 +71,27 @@ const feed = query;
 const sort: ExploreSort = feed.sort;
 
 /** その並びの 1 ページ。 */
-async function loadList(): Promise<{
-  paged: boolean;
-  items: readonly SketchWithOwner[];
-  nextHref: string | null;
-}> {
+async function loadList() {
   switch (feed.sort) {
     case "live":
       return {
         paged: false,
-        items: await listLiveSketches(env.DB, LIVE_LIST_LIMIT),
+        cards: toSketchCards(
+          await listLiveSketches(env.DB, LIVE_LIST_LIMIT),
+          assetsOrigin()
+        ),
         nextHref: null,
       };
     case "latest": {
-      const page = await listPublicSketches(
+      const page = await publicCards(
         env.DB,
+        assetsOrigin(),
         EXPLORE_LIST_LIMIT,
         feed.cursor
       );
       return {
         paged: feed.cursor !== null,
-        items: page.items,
+        cards: page.cards,
         nextHref:
           page.next === null ? null : nextPageHref(Astro.url, page.next),
       };
@@ -106,20 +100,9 @@ async function loadList(): Promise<{
 }
 
 // タグのチップの行は並びに依らない。一覧の問い合わせと並べて引く。
-const [list, popularTags] = await Promise.all([
-  loadList(),
-  listPopularTags(env.DB, TAG_CHIP_LIMIT),
-]);
-const { paged, items, nextHref } = list;
-const tags = popularTags.map((entry) => entry.tag);
-
-/**
- * サムネイルの配信オリジン (ADR 0014)。`/t/` は配信ホストからしか出ないので
- * 絶対 URL にする。オリジン解決は null 安全なものを使い、未設定でも一覧自体は出す
- * (サムネイルだけ諦めてプレースホルダを出す) ので、作品ページと違いここでは設定エラーを
- * ページに出さない。
- */
-const cards = toSketchCards(items, assetsOrigin());
+const [list, popular] = await Promise.all([loadList(), popularTags(env.DB)]);
+const { paged, cards, nextHref } = list;
+const tags = popular.slice(0, TAG_CHIP_COUNT).map((entry) => entry.tag);
 
 // 1 ページ目はその並びの URL を正規 URL にする。続きのページは検索エンジンに並べない。
 const canonicalUrl = new URL(exploreHref(sort), Astro.url.origin).href;
@@ -146,8 +129,11 @@ const PAGE_TEXT: Record<
 };
 const text = PAGE_TEXT[sort];
 
-// 公開作品しか出さないのでエッジに載せる (作品ページの公開時と同じ)。
-Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
+// カード・人気タグの有効期間を HTML のキャッシュで延ばさない。
+Astro.response.headers.set(
+  "Cache-Control",
+  "public, max-age=0, must-revalidate"
+);
 ---
 
 {/* 続きのページは検索エンジンに並べない。中身が保存のたびにずれる URL なので。 */}

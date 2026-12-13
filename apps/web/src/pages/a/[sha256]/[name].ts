@@ -13,7 +13,7 @@
  */
 
 import { isAssetMime, isSha256Hex } from "@p5stage/shared";
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
 import {
@@ -21,6 +21,7 @@ import {
   IMMUTABLE_CACHE_CONTROL,
 } from "../../../lib/assets/blob-store";
 import { bodyResponse } from "../../../lib/http/range";
+import { cachedFile } from "../../../lib/http/read-cache";
 
 export const prerender = false;
 
@@ -70,23 +71,30 @@ export const GET: APIRoute = async ({ request, params }) => {
 
   // `Range` と `If-None-Match` / `If-Modified-Since` は R2 に解釈させる。
   // 自前で解析すると、条件付き GET の細かい規則を 2 通り持つことになる。
-  const object = await env.BLOBS.get(blobKey(sha256), {
-    range: request.headers,
-    onlyIf: request.headers,
-  });
-  if (object === null) return notFound();
+  return cachedFile(
+    request,
+    blobKey(sha256),
+    async () => {
+      const object = await env.BLOBS.get(blobKey(sha256), {
+        range: request.headers,
+        onlyIf: request.headers,
+      });
+      if (object === null) return notFound();
 
-  const declared = object.httpMetadata?.contentType;
-  const headers = deliveryHeaders(
-    isAssetMime(declared) ? declared : FALLBACK_MIME,
-    object.httpEtag
+      const declared = object.httpMetadata?.contentType;
+      const headers = deliveryHeaders(
+        isAssetMime(declared) ? declared : FALLBACK_MIME,
+        object.httpEtag
+      );
+
+      // 条件付き GET が一致した (本文が無い)。同じ ETag だけ返して終わる。
+      if (!("body" in object)) {
+        return new Response(null, { status: 304, headers });
+      }
+
+      // 範囲の要求が無ければ全部、あれば 206 で返す。
+      return bodyResponse(request, object, headers);
+    },
+    waitUntil
   );
-
-  // 条件付き GET が一致した (本文が無い)。同じ ETag だけ返して終わる。
-  if (!("body" in object)) {
-    return new Response(null, { status: 304, headers });
-  }
-
-  // 範囲の要求が無ければ全部、あれば 206 で返す。
-  return bodyResponse(request, object, headers);
 };

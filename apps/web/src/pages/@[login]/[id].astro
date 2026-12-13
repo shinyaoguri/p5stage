@@ -44,6 +44,7 @@ import {
 import { isSketchId } from "../../lib/sketches/id";
 import { historySubject } from "../../lib/sketches/older-revisions";
 import { loadRelatedShelves } from "../../lib/sketches/related";
+import { cachedData } from "../../lib/http/read-cache";
 import { listRevisions } from "../../lib/sketches/revision-log";
 import { faceOf, latestAsFace } from "../../lib/sketches/sketch";
 import {
@@ -81,12 +82,10 @@ if (sketch === null) {
 
 /**
  * 作者以外に見せる姿 (作品の顔 — #679 / ADR 0108)。編集の回の途中の版は区切りが付くまで
- * 出さない。**作者にも同じ HTML を返す** (公開作品は共有キャッシュに載るので、見る人で
- * 出し分けない)。作者には開いた後の追い付き (`/api/sketches/:id/head`) で最新を見せる。
+ * 出さない。**作者にも同じ HTML を返す**。作者には開いた後の追い付き
+ * (`/api/sketches/:id/head`) で最新を見せる。
  *
- * ライブ中は作者の最新を出す (ライブは作業中を見せると作者が選んだ状態)。この HTML は
- * 共有キャッシュに最大 60 秒残るので、ライブを終えた直後もその間は最新が見えうる
- * (ライブで既に見せていた版なので、伏せる意味が無い)。
+ * ライブ中は作者の最新を出す。作業中の版を公開済みの版として共有しない。
  */
 const onAir = showsLiveMark(sketch);
 const served = onAir ? latestAsFace(sketch) : sketch;
@@ -137,7 +136,8 @@ const past =
         // 区切りの付いていない版は、台帳に無い版と同じ 404 (#679)。
         visibleThrough,
         // 台帳に無い (N より古い) 版は作者の Gist から取る (#701 / ADR 0109 決定 3)。
-        historySubject(sketch)
+        historySubject(sketch),
+        sketch
       )
     : null;
 
@@ -151,7 +151,9 @@ if (past !== null && past.kind === "unknown") {
 
 // 今の版だけが再検証 (GitHub への確かめ直し) を伴う。過去の版は台帳と R2 で閉じる。
 const content =
-  past === null ? await resolveSketchContent(served, Date.now()) : null;
+  past === null
+    ? await resolveSketchContent(served, Date.now(), sketch.publishedRevision)
+    : null;
 
 const files =
   past !== null
@@ -250,16 +252,23 @@ const hasStage = viewable && originError === null;
  * 並べる。**公開作品だけ**なので、限定公開の作品のページに出しても何も漏らさない。
  * 3 つとも空なら欄ごと出さない。
  */
-const related = await loadRelatedShelves(env.DB, sketch, assetsOrigin);
+const loadRelated = () => loadRelatedShelves(env.DB, sketch, assetsOrigin);
+const related =
+  sketch.visibility === "public"
+    ? await cachedData(
+        "related/" + sketch.id + "/" + encodeURIComponent(assetsOrigin ?? ""),
+        loadRelated
+      )
+    : await loadRelated();
 
 // 限定公開の URL が共有キャッシュに載ると、ID を知らない相手にも届きうる。
-// 公開作品はエッジに載せる — 閲覧が伸びても Worker まで来る回数が増えない。
+// 公開作品は関連カードの寿命を HTML で延ばさず、公開範囲も毎回判定する。
 //
 // Gist から取る版が今は取れなかったページも載せない — 直れば次の閲覧で開ける。
 Astro.response.headers.set(
   "Cache-Control",
   sketch.visibility === "public" && past?.kind !== "unavailable"
-    ? "public, max-age=0, s-maxage=60"
+    ? "public, max-age=0, must-revalidate"
     : "private, no-store"
 );
 

@@ -18,6 +18,7 @@
  *    (E2E がこの形を踏む)
  */
 
+import { invalidateFiles } from "../http/read-cache";
 import { env } from "cloudflare:workers";
 
 import { backfillRefs } from "../sketches/refs-backfill";
@@ -95,6 +96,7 @@ export async function runAssetGc(now: number): Promise<AssetGcReport> {
     else stale += 1;
   }
 
+  if (due.length > 0) await invalidateFiles();
   const report = toReport({
     backfilled: backfill.scanned,
     backfillDone: true,

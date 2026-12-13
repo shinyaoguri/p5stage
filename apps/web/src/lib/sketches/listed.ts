@@ -96,6 +96,7 @@ export const LATEST_PER_AUTHOR_WINDOW = `NOT EXISTS (
             SELECT 1
               FROM sketches t
              WHERE t.owner_id = s.owner_id
+               AND t.updated_at >= s.updated_at
                AND t.updated_at < (s.updated_at / ${String(LATEST_WINDOW_MS)} + 1) * ${String(LATEST_WINDOW_MS)}
                AND (t.updated_at > s.updated_at
                     OR (t.updated_at = s.updated_at AND t.id > s.id))

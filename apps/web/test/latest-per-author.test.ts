@@ -36,7 +36,10 @@ function asD1(sqlite: DatabaseSync): D1Database {
   });
 
   return {
-    prepare: (sql: string) => statement(sql, []),
+    prepare: (sql: string) => {
+      lastQuery = sql;
+      return statement(sql, []);
+    },
   } as unknown as D1Database;
 }
 
@@ -58,6 +61,7 @@ interface Seed {
   readonly deleted?: boolean;
 }
 
+let lastQuery: string;
 let sqlite: DatabaseSync;
 let db: D1Database;
 
@@ -106,6 +110,15 @@ beforeEach(() => {
 });
 
 describe("新着の作者ごとの間引き", () => {
+  it("統計なしでも同じ作者の更新時刻を上下限で絞る", async () => {
+    await listPublicSketches(db, 24);
+    const plan = sqlite.prepare("EXPLAIN QUERY PLAN " + lastQuery).all(25);
+    expect(plan.map((row) => row.detail)).toContainEqual(
+      expect.stringMatching(
+        /SEARCH t USING INDEX sketches_owner .*owner_id=\? AND updated_at>\? AND updated_at<\?/
+      )
+    );
+  });
   it("同じ作者・同じ区切りの作品は、最新の 1 件だけが新着に出る (作者ページには全部出る)", async () => {
     insert({ id: "AliceA0000000000", owner: ALICE, at: HOUR + 1 });
     insert({ id: "AliceB0000000000", owner: ALICE, at: HOUR + 2 });

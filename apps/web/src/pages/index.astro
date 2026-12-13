@@ -7,7 +7,7 @@
  * (#453 — 紹介の文より、ここで作られているものを見せる)。
  *
  * **誰に対しても同じ HTML を出す** (#204 の決定 2)。ログイン済みの人にも同じページを
- * 見せ、共有キャッシュ (`s-maxage=60`) から配る。閲覧者ごとの違いはヘッダーの
+ * 見せ、新着カードとタグの集計を 60 秒共有する。閲覧者ごとの違いはヘッダーの
  * ログイン欄だけで、そこは JS が後から描く (`SiteHeader.astro`)。
  *
  * 並びは上から、ヒーロー → ライブ中 → 新着 → スタジオ → タグから → できること。
@@ -32,10 +32,9 @@ import { HERO_SKETCH_CODE, HERO_SKETCH_FILE } from "../lib/home/hero-sketch";
 import { loadLiveShelf } from "../lib/home/live-shelf";
 import { loadStudioShelf } from "../lib/home/studio-shelf";
 import { loadTagShelves } from "../lib/home/tag-shelves";
-import { toSketchCards } from "../lib/sketches/card";
+import { publicCards } from "../lib/sketches/public-cards";
 import { tagPath } from "../lib/sketches/content";
 import { exploreHref } from "../lib/sketches/explore-query";
-import { listPublicSketches } from "../lib/sketches/store";
 import { STUDIO_LIST_PATH } from "../lib/studios/listing";
 
 export const prerender = false;
@@ -74,19 +73,18 @@ try {
  *
  * - 新着: フィードと同じ問い合わせを、件数だけ絞って使う
  * - ライブ中 (#205 / ADR 0037): 作者がいまエディタで開いている公開作品。無ければ null で、
- *   棚ごと (見出しも) 出さない。**HTML に焼くだけで、開いたまま追わない** — このページは
- *   共有キャッシュに載るので、出入りは最大 60 秒遅れる (ADR 0037 の追記「トップの棚」)
+ *   棚ごと (見出しも) 出さない。ライブの棚は開くたびに取得し、新着カードと分ける。
  * - タグから (#453): 人気タグの上位を棚に、残りをチップに。作品の少ないタグは棚にしない
  * - スタジオ (#455 / ADR 0116): 公開のスタジオの一覧と同じ並びの先頭。作品の少ない
  *   スタジオは出さず、出すものが無ければ null で棚ごと出さない
  */
 const [latest, liveCards, tagShelves, studioShelf] = await Promise.all([
-  listPublicSketches(env.DB, LATEST_LIMIT),
+  publicCards(env.DB, assetsOrigin(), LATEST_LIMIT),
   loadLiveShelf(env.DB, LIVE_LIMIT, assetsOrigin()),
   loadTagShelves(env.DB, assetsOrigin()),
   loadStudioShelf(env.DB, Date.now()),
 ]);
-const cards = toSketchCards(latest.items, assetsOrigin());
+const cards = latest.cards;
 const latestUpdatedAt = cards[0]?.updatedAt ?? null;
 const showTags = tagShelves.shelves.length > 0 || tagShelves.chips.length > 0;
 
@@ -107,8 +105,11 @@ const FEATURES = [
 
 const canonicalUrl = new URL("/", Astro.url.origin).href;
 
-// 誰に対しても同じ中身なのでエッジに載せる (フィードや公開の作品ページと同じ)。
-Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
+// カード・人気タグの有効期間を HTML のキャッシュで延ばさない。
+Astro.response.headers.set(
+  "Cache-Control",
+  "public, max-age=0, must-revalidate"
+);
 ---
 
 <SiteLayout

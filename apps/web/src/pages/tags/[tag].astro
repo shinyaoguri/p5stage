@@ -17,26 +17,20 @@ import SketchGrid from "../../components/SketchGrid.astro";
 import TagChips from "../../components/TagChips.astro";
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../../lib/assets/delivery-origin";
-import { toSketchCards } from "../../lib/sketches/card";
+import { publicCards } from "../../lib/sketches/public-cards";
 import { tagPath } from "../../lib/sketches/content";
 import {
   firstPageHref,
   nextPageHref,
   readPageCursor,
 } from "../../lib/sketches/page-cursor";
-import {
-  listPopularTags,
-  listPublicSketchesByTag,
-} from "../../lib/sketches/store";
+import { popularTags, TAG_CHIP_COUNT } from "../../lib/home/tag-shelves";
 import { canonicalTag } from "../../lib/sketches/tags";
 
 export const prerender = false;
 
 /** 1 ページに並べる件数。続きは `?before=` で引く (UI 刷新 U-1)。 */
 const TAG_LIST_LIMIT = 24;
-
-/** チップの行に並べるタグの数 (フィードと同じ)。 */
-const TAG_CHIP_LIMIT = 12;
 
 const raw = decodeURIComponent(Astro.params.tag ?? "");
 const tag = canonicalTag(raw);
@@ -67,22 +61,26 @@ if (cursor.kind === "invalid") {
 }
 const paged = cursor.kind === "after";
 
-const [page, popularTags] = await Promise.all([
-  listPublicSketchesByTag(
+const [page, popular] = await Promise.all([
+  publicCards(
     env.DB,
-    tag,
+    assetsOrigin(),
     TAG_LIST_LIMIT,
-    paged ? cursor.cursor : null
+    paged ? cursor.cursor : null,
+    tag
   ),
-  listPopularTags(env.DB, TAG_CHIP_LIMIT),
+  popularTags(env.DB),
 ]);
-const cards = toSketchCards(page.items, assetsOrigin());
+const cards = page.cards;
 const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 
-// 公開作品しか出さないのでエッジに載せる (フィード・ユーザーページと同じ)。
+// カード・人気タグの有効期間を HTML のキャッシュで延ばさない。
 // **誰も付けていないタグでも 404 にしない** — タグは自由語彙で、「まだ無い」は
 // 壊れた URL ではなく普通の状態。空の一覧を返す。
-Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
+Astro.response.headers.set(
+  "Cache-Control",
+  "public, max-age=0, must-revalidate"
+);
 ---
 
 {/* 続きのページは検索エンジンに並べない (中身が保存のたびにずれる)。 */}
@@ -98,7 +96,10 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
       <h1>{tag}</h1>
     </header>
 
-    <TagChips tags={popularTags.map((entry) => entry.tag)} current={tag} />
+    <TagChips
+      tags={popular.slice(0, TAG_CHIP_COUNT).map((entry) => entry.tag)}
+      current={tag}
+    />
 
     <section aria-labelledby="works-heading">
       <h2 id="works-heading" class="sr-only">

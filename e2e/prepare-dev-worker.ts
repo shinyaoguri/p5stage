@@ -36,7 +36,8 @@
  * 見ている)。本番のデプロイはアダプタの出力そのままで、この細工は E2E だけに掛かる。
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 const path = process.argv[2];
 if (path === undefined) {
@@ -68,6 +69,14 @@ if (config.no_bundle !== true) {
 
 delete config.routes;
 config.no_bundle = false;
+if (process.env.CLASSROOM === "1") {
+  if (config.main !== "entry.mjs") throw new Error("unexpected entrypoint");
+  config.main = "classroom-worker.mjs";
+  copyFileSync(
+    new URL("./fixtures/classroom-worker.mjs", import.meta.url),
+    join(dirname(path), config.main as string)
+  );
+}
 writeFileSync(path, JSON.stringify(config));
 console.log(
   `[prepare-dev-worker] routes を外し、no_bundle を落としました: ${path}`

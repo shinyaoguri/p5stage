@@ -12,8 +12,10 @@
  * 限定公開の作品はタグを持てるが、ここには出ない。
  */
 
-import { toSketchCards, type SketchCard } from "../sketches/card";
-import { listPopularTags, listPublicSketchesByTag } from "../sketches/store";
+import { cachedData } from "../http/read-cache";
+import type { SketchCard } from "../sketches/card";
+import { publicCards } from "../sketches/public-cards";
+import { listPopularTags } from "../sketches/store";
 
 /** 棚にするタグの数。 */
 export const TAG_SHELF_COUNT = 3;
@@ -43,18 +45,25 @@ export interface TagShelves {
   readonly chips: readonly string[];
 }
 
+/** トップの上位15件から、一覧とタグ別ページで使う12件も取り出す。 */
+export function popularTags(db: D1Database) {
+  return cachedData("popular-tags", () =>
+    listPopularTags(db, TAG_SHELF_COUNT + TAG_CHIP_COUNT)
+  );
+}
+
 export async function loadTagShelves(
   db: D1Database,
   thumbnailOrigin: string | null
 ): Promise<TagShelves> {
-  const popular = await listPopularTags(db, TAG_SHELF_COUNT + TAG_CHIP_COUNT);
+  const popular = await popularTags(db);
   const candidates = popular
     .filter((entry) => entry.count >= MIN_SHELF_CARDS)
     .slice(0, TAG_SHELF_COUNT);
 
   const pages = await Promise.all(
     candidates.map((entry) =>
-      listPublicSketchesByTag(db, entry.tag, TAG_SHELF_LIMIT)
+      publicCards(db, thumbnailOrigin, TAG_SHELF_LIMIT, null, entry.tag)
     )
   );
   // 数えた後に作品が外れることもある (凍結・非公開化)。並べる段でも線を引く。
@@ -62,7 +71,7 @@ export async function loadTagShelves(
     .map((entry, index) => ({
       tag: entry.tag,
       count: entry.count,
-      cards: toSketchCards(pages[index]?.items ?? [], thumbnailOrigin),
+      cards: pages[index]?.cards ?? [],
     }))
     .filter((shelf) => shelf.cards.length >= MIN_SHELF_CARDS);
 
