@@ -1,5 +1,5 @@
 /**
- * 作品ごとに最新 N 版と止めた版だけを残す片付け (#700 / ADR 0109 決定 2・5)。
+ * 作品ごとに最新 N 版と止めた版だけを残す片付け (#700 / ADR 0109 決定 2・5、#799 / ADR 0133)。
  *
  * SQL の中にある性質なので、Node 同梱の SQLite に実際のマイグレーションをすべて当てて、
  * 本物の文を流して確かめる (`gist-blobs.test.ts` と同じ形)。R2 は偽物。約束は次のとおり。
@@ -8,9 +8,12 @@
  * - 止めた版 (今の版・作品の顔・スタジオに出した版) は N の外でも残す
  * - 消す版の `blob_refs` は `gist_blobs` へ写してから消す
  * - 凍結した作品は止めた版だけを残し、`gist_blobs` を落とす
- * - 消す順は R2 → D1。R2 で失敗したら台帳を触らない
- * - 1 起動の上限で止まり、次の起動が続きから再開する
- * - 1 起動の D1 のクエリ数は ADR 0047 の見積もりに収まる
+ * - 候補は消せる版が実際にある作品だけ。N の外が止めた版だけの作品は見に行かない
+ * - 消す順は R2 → D1。回の途中で失敗したら、次の起動がその回からやり直す
+ * - 1 起動は D1 の予算と実時間の目安で止まり、次の起動が続きから再開する。1 作品の消す版が
+ *   1 回に収まらなくても、同じ起動の次の回が続ける
+ * - 片付けの最中に保存が来ても、新しい版を消さない
+ * - 想定する流入量では、複数回の起動で滞留が解消する (合成データ)
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -19,9 +22,11 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  REVISION_LIMIT,
+  RETENTION_LIMITS,
+  type RetentionLimits,
   retainRevisions,
-  SKETCH_LIMIT,
+  ROUND_QUERIES,
+  STATE_QUERIES,
 } from "../src/lib/sketches/revision-retention";
 import { revisionKey } from "../src/lib/sketches/revision-store";
 import { REVISION_RETENTION } from "../src/lib/sketches/revision-view";
@@ -46,6 +51,9 @@ let sqlite: DatabaseSync;
 let db: D1Database;
 /** D1 へ送ったクエリの数 (batch は 1 と数える — ADR 0047)。 */
 let queries: number;
+/** 何回目の batch を失敗させるか (1 から数える)。null なら失敗させない。 */
+let failBatchOn: number | null;
+let batches: number;
 
 function asD1(): D1Database {
   const statement = (sql: string, args: SQLInputValue[]): unknown => ({
@@ -70,6 +78,10 @@ function asD1(): D1Database {
     prepare: (sql: string) => statement(sql, []),
     batch: (statements: Statement[]) => {
       queries += 1;
+      batches += 1;
+      if (batches === failBatchOn) {
+        return Promise.reject(new Error("D1 の不調"));
+      }
       sqlite.exec("BEGIN");
       try {
         const results = statements.map(({ sql, args }) =>
@@ -89,7 +101,13 @@ function asD1(): D1Database {
 interface FakeBucket {
   readonly keys: Set<string>;
   failDelete: boolean;
+  /** 何回目の削除を失敗させるか (1 から数える)。 */
+  failDeleteOn: number | null;
   deletes: number;
+  /** 削除 1 回ごとのキーの数。 */
+  readonly sizes: number[];
+  /** 削除の最中に走らせる処理 (片付けの最中の保存を模す)。 */
+  onDelete: (() => void) | null;
 }
 
 let r2: FakeBucket;
@@ -98,9 +116,13 @@ function bucket(): R2Bucket {
   return {
     delete: (keys: string | string[]) => {
       r2.deletes += 1;
-      if (r2.failDelete) return Promise.reject(new Error("R2 の不調"));
-      for (const key of Array.isArray(keys) ? keys : [keys])
-        r2.keys.delete(key);
+      if (r2.failDelete || r2.deletes === r2.failDeleteOn) {
+        return Promise.reject(new Error("R2 の不調"));
+      }
+      const list = Array.isArray(keys) ? keys : [keys];
+      r2.sizes.push(list.length);
+      for (const key of list) r2.keys.delete(key);
+      r2.onDelete?.();
       return Promise.resolve();
     },
   } as unknown as R2Bucket;
@@ -108,6 +130,7 @@ function bucket(): R2Bucket {
 
 const OWNER = 7;
 const NOW = 1_800_000_000_000;
+const DAY = 24 * 60 * 60 * 1000;
 
 /** 版の SHA。`rev<n>` で、n が大きいほど新しい。 */
 const rev = (n: number) => `rev${String(n).padStart(4, "0")}`;
@@ -120,10 +143,13 @@ interface SketchSetup {
   readonly current?: number;
   readonly published?: number;
   readonly frozen?: boolean;
+  /** 版の保存時刻の起点。 */
+  readonly at?: number;
 }
 
 function addSketch(setup: SketchSetup): void {
   const current = setup.current ?? setup.count - 1;
+  const at = setup.at ?? NOW;
   sqlite
     .prepare(
       `INSERT INTO sketches
@@ -139,14 +165,17 @@ function addSketch(setup: SketchSetup): void {
       rev(setup.published ?? current),
       setup.frozen === true ? NOW : null
     );
-  for (let n = 0; n < setup.count; n += 1) {
-    sqlite
-      .prepare(
-        "INSERT INTO gist_revisions (gist_id, revision, created_at) VALUES (?, ?, ?)"
-      )
-      .run(setup.gist, rev(n), NOW + n);
-    r2.keys.add(revisionKey(setup.gist, rev(n)));
-  }
+  for (let n = 0; n < setup.count; n += 1) addRevision(setup.gist, n, at + n);
+}
+
+/** 版を 1 つ台帳に載せ、コピーを置く (保存)。 */
+function addRevision(gist: string, n: number, at: number): void {
+  sqlite
+    .prepare(
+      "INSERT INTO gist_revisions (gist_id, revision, created_at) VALUES (?, ?, ?)"
+    )
+    .run(gist, rev(n), at);
+  r2.keys.add(revisionKey(gist, rev(n)));
 }
 
 function addRef(gist: string, n: number, sha256: string): void {
@@ -196,7 +225,52 @@ function hasCopy(gist: string, n: number): boolean {
   return r2.keys.has(revisionKey(gist, rev(n)));
 }
 
-const run = () => retainRevisions(db, bucket(), NOW);
+/**
+ * 消せるのに残っている版 (滞留)。片付けの SQL とは別に、窓関数で数え直す。
+ * 作品の数と版の数を返す。
+ */
+function backlog(): {
+  readonly sketches: number;
+  readonly revisions: number;
+} {
+  const row = sqlite
+    .prepare(
+      `SELECT COUNT(DISTINCT s.id) AS sketches, COUNT(*) AS revisions
+         FROM (SELECT gist_id, revision, created_at,
+                      ROW_NUMBER() OVER (PARTITION BY gist_id
+                                         ORDER BY created_at DESC, revision DESC) AS newer
+                 FROM gist_revisions) r
+         JOIN sketches s ON s.gist_id = r.gist_id
+        WHERE s.deleted_at IS NULL
+          AND r.newer > CASE WHEN s.gist_deleted_at IS NULL THEN ? ELSE 0 END
+          AND r.revision IS NOT s.current_revision
+          AND r.revision IS NOT s.published_revision
+          AND NOT EXISTS (SELECT 1 FROM studio_entries e
+                           WHERE e.sketch_id = s.id
+                             AND e.added_revision = r.revision)`
+    )
+    .get(REVISION_RETENTION);
+  return {
+    sketches: Number(row?.sketches),
+    revisions: Number(row?.revisions),
+  };
+}
+
+/** 回の数が `rounds` で尽きる D1 の予算。 */
+const budgetFor = (rounds: number) => STATE_QUERIES + ROUND_QUERIES * rounds;
+
+const limitsWith = (overrides: Partial<RetentionLimits>): RetentionLimits => ({
+  ...RETENTION_LIMITS,
+  ...overrides,
+});
+
+const run = (
+  options: { limits?: RetentionLimits; clock?: () => number; now?: number } = {}
+) => retainRevisions(db, bucket(), options.now ?? NOW, options);
+
+/** 作品 ID。`prefix` の後ろに 3 桁の番号。ID の順は番号の順。 */
+const sketchId = (prefix: string, index: number) =>
+  `${prefix}${String(index).padStart(3, "0")}`;
 
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
@@ -208,8 +282,17 @@ beforeEach(() => {
   // スタジオの行は作品・コレクション・利用者を指す (外部キー)。ここでは版の列だけを見る。
   sqlite.exec("PRAGMA foreign_keys = OFF");
   queries = 0;
+  batches = 0;
+  failBatchOn = null;
   db = asD1();
-  r2 = { keys: new Set(), failDelete: false, deletes: 0 };
+  r2 = {
+    keys: new Set(),
+    failDelete: false,
+    failDeleteOn: null,
+    deletes: 0,
+    sizes: [],
+    onDelete: null,
+  };
 });
 
 describe("最新 N 版の外を片付ける", () => {
@@ -301,13 +384,54 @@ describe("凍結した作品 (ADR 0109 決定 5)", () => {
   });
 });
 
+describe("候補の絞り込み (#799)", () => {
+  it("N の外が止めた版だけの作品は見に行かない (周回のたびの空振りが無い)", async () => {
+    // スタジオに出した後で 100 回保存した体。N の外は出した版 (rev0) だけ。
+    addSketch({ id: "P", gist: "g-p", count: REVISION_RETENTION + 1 });
+    submit("P", 0);
+    const report = await run();
+    expect(report.scanned).toBe(0);
+    expect(report.r2Deletes).toBe(0);
+    expect(revisions("g-p")).toHaveLength(REVISION_RETENTION + 1);
+  });
+
+  it("止めた版だけの作品も、次の保存で止めていない版が N の外へ出たら見に行く", async () => {
+    addSketch({ id: "P", gist: "g-p", count: REVISION_RETENTION + 1 });
+    submit("P", 0);
+    await run();
+    addRevision("g-p", REVISION_RETENTION + 1, NOW + 10_000);
+    const report = await run();
+    expect(report.scanned).toBe(1);
+    expect(revisions("g-p")).toContain(rev(0));
+    expect(revisions("g-p")).not.toContain(rev(1));
+  });
+
+  it("止めた版が外れたら (作品の顔を新しい版へ移したら) 見に行く", async () => {
+    addSketch({
+      id: "P",
+      gist: "g-p",
+      count: REVISION_RETENTION + 1,
+      published: 0,
+    });
+    expect((await run()).scanned).toBe(0);
+    sqlite.exec(`UPDATE sketches SET published_revision = current_revision`);
+    expect((await run()).removed).toBe(1);
+    expect(hasCopy("g-p", 0)).toBe(false);
+  });
+});
+
 describe("順序と上限", () => {
-  it("R2 で失敗したら台帳を触らない (R2 → D1 の順)", async () => {
+  it("R2 で失敗したら台帳を触らず、次の起動がやり直す (R2 → D1 の順)", async () => {
     addSketch({ id: "A", gist: "g-a", count: REVISION_RETENTION + 1 });
     r2.failDelete = true;
     const report = await run();
-    expect(report.failed).toBe(1);
+    expect(report.failed).toBe(true);
+    expect(report.stoppedBy).toBe("failure");
     expect(revisions("g-a")).toContain(rev(0));
+
+    r2.failDelete = false;
+    expect((await run()).removed).toBe(1);
+    expect(revisions("g-a")).not.toContain(rev(0));
   });
 
   it("削除した作品 (tombstone) は見に行かない", async () => {
@@ -316,65 +440,203 @@ describe("順序と上限", () => {
     expect((await run()).scanned).toBe(0);
   });
 
-  it("1 作品の版が上限を超えたら、次の起動が同じ作品から続ける", async () => {
+  it("1 作品の消す版が 1 回の上限 (900 版) を超えても、同じ起動の次の回が続ける", async () => {
+    const { revisionLimit } = RETENTION_LIMITS;
     addSketch({
       id: "A",
       gist: "g-a",
-      count: REVISION_RETENTION + REVISION_LIMIT + 5,
+      count: REVISION_RETENTION + revisionLimit * 2 + 5,
     });
     addSketch({ id: "B", gist: "g-b", count: REVISION_RETENTION + 1 });
 
-    const first = await run();
-    expect(first.removed).toBe(REVISION_LIMIT);
-    // 上限で止まったので、後ろの作品にはまだ行かない。
-    expect(revisions("g-b")).toContain(rev(0));
-
-    const second = await run();
-    expect(second.removed).toBe(5 + 1);
+    const report = await run();
+    expect(report.removed).toBe(revisionLimit * 2 + 5 + 1);
+    expect(report.wrapped).toBe(true);
     expect(revisions("g-a")).toHaveLength(REVISION_RETENTION);
     expect(revisions("g-b")).toHaveLength(REVISION_RETENTION);
-    expect(second.wrapped).toBe(true);
+    // R2 の 1 回の削除は 1,000 件に収まる。
+    expect(Math.max(...r2.sizes)).toBeLessThanOrEqual(revisionLimit);
+    expect(r2.sizes).toHaveLength(3);
   });
 
-  it("上限で止めた作品を、後ろに作品が続いていても飛ばさない", async () => {
+  it("予算で止めた作品は、次の起動が同じ作品から続ける (飛ばさない)", async () => {
+    const limits = limitsWith({ queryBudget: budgetFor(1) });
+    const { revisionLimit } = limits;
     addSketch({
       id: "A",
       gist: "g-a",
-      count: REVISION_RETENTION + REVISION_LIMIT + 5,
+      count: REVISION_RETENTION + revisionLimit + 5,
     });
-    for (let index = 0; index < SKETCH_LIMIT; index += 1) {
-      const id = `S${String(index).padStart(3, "0")}`;
+    for (let index = 0; index < 60; index += 1) {
+      const id = sketchId("S", index);
       addSketch({ id, gist: `g-${id}`, count: REVISION_RETENTION + 1 });
     }
 
-    await run();
-    await run();
+    const first = await run({ limits });
+    expect(first.stoppedBy).toBe("queries");
+    expect(first.removed).toBe(revisionLimit);
+    expect(first.scanned).toBe(0);
+    expect(revisions("g-S000")).toContain(rev(0));
+
+    const second = await run({ limits });
     expect(revisions("g-a")).toHaveLength(REVISION_RETENTION);
+    // A の残り 5 版と、同じ束の S000〜S048 の 1 版ずつ。
+    expect(second.removed).toBe(5 + RETENTION_LIMITS.pageSize - 1);
   });
 
-  it("作品の数の上限まで見たら、次の起動は続きから。最後まで見たら先頭へ戻る", async () => {
-    for (let index = 0; index <= SKETCH_LIMIT; index += 1) {
-      const id = `S${String(index).padStart(3, "0")}`;
+  it("50 作品を超えても、1 起動で最後まで片付けて先頭へ戻る", async () => {
+    for (let index = 0; index < 120; index += 1) {
+      const id = sketchId("S", index);
+      addSketch({ id, gist: `g-${id}`, count: REVISION_RETENTION + 2 });
+    }
+    const report = await run();
+    expect(report.scanned).toBe(120);
+    expect(report.cleaned).toBe(120);
+    expect(report.removed).toBe(240);
+    expect(report.wrapped).toBe(true);
+    expect(backlog().revisions).toBe(0);
+  });
+
+  it("予算が尽きたら次の起動は続きから。最後まで見たら先頭へ戻る", async () => {
+    const limits = limitsWith({ queryBudget: budgetFor(1), pageSize: 10 });
+    for (let index = 0; index < 25; index += 1) {
+      const id = sketchId("S", index);
       addSketch({ id, gist: `g-${id}`, count: REVISION_RETENTION + 1 });
     }
-    const first = await run();
-    expect(first.scanned).toBe(SKETCH_LIMIT);
-    expect(first.wrapped).toBe(false);
-
-    const second = await run();
-    expect(second.scanned).toBe(1);
-    expect(second.wrapped).toBe(true);
+    const scanned: number[] = [];
+    const wrapped: boolean[] = [];
+    for (let day = 0; day < 4; day += 1) {
+      const report = await run({ limits });
+      scanned.push(report.scanned);
+      wrapped.push(report.wrapped);
+    }
+    // 4 回目は先頭から始めて、片付ける作品が無いので最後まで見たことになる。
+    expect(scanned).toEqual([10, 10, 5, 0]);
+    expect(wrapped).toEqual([false, false, true, true]);
+    expect(backlog().revisions).toBe(0);
   });
 
-  it("1 起動の D1 のクエリ数は見積もり (1 + 1 + 2 × 作品数 + 1) に収まる (ADR 0047)", async () => {
-    for (let index = 0; index < SKETCH_LIMIT; index += 1) {
-      const id = `S${String(index).padStart(3, "0")}`;
+  it("1 起動の D1 のクエリ数は予算 (100) に、R2 の削除は回の数に収まる (ADR 0047)", async () => {
+    addSketch({ id: "A", gist: "g-a", count: REVISION_RETENTION + 3_000 });
+    for (let index = 0; index < 2_000; index += 1) {
+      const id = sketchId("S", index);
       addSketch({ id, gist: `g-${id}`, count: REVISION_RETENTION + 3 });
     }
     queries = 0;
-    await run();
-    expect(queries).toBeLessThanOrEqual(3 + 2 * SKETCH_LIMIT);
-    expect(r2.deletes).toBe(SKETCH_LIMIT);
+    const report = await run();
+    expect(report.stoppedBy).toBe("queries");
+    expect(queries).toBeLessThanOrEqual(RETENTION_LIMITS.queryBudget);
+    expect(report.queries).toBe(queries);
+    const maxRounds = Math.floor(
+      (RETENTION_LIMITS.queryBudget - STATE_QUERIES) / ROUND_QUERIES
+    );
+    expect(report.rounds).toBe(maxRounds);
+    expect(r2.deletes).toBeLessThanOrEqual(maxRounds);
+    expect(Math.max(...r2.sizes)).toBeLessThanOrEqual(
+      RETENTION_LIMITS.revisionLimit
+    );
+  });
+
+  it("実時間の目安を過ぎたら、次の回に入らない", async () => {
+    for (let index = 0; index < 3; index += 1) {
+      const id = sketchId("S", index);
+      addSketch({ id, gist: `g-${id}`, count: REVISION_RETENTION + 1 });
+    }
+    // R2 の削除のたびに目安の時間が過ぎる時計。
+    let time = 0;
+    r2.onDelete = () => {
+      time += RETENTION_LIMITS.timeBudgetMs;
+    };
+    const clock = () => time;
+    const report = await run({
+      limits: limitsWith({ pageSize: 1 }),
+      clock,
+    });
+    expect(report.stoppedBy).toBe("time");
+    expect(report.scanned).toBe(1);
+    expect(report.wrapped).toBe(false);
+  });
+
+  it("周回にかかった時間を測る (始まりより前に消せるようになった版は、その周回で片付く)", async () => {
+    const limits = limitsWith({ queryBudget: budgetFor(1), pageSize: 1 });
+    for (let index = 0; index < 2; index += 1) {
+      const id = sketchId("S", index);
+      addSketch({ id, gist: `g-${id}`, count: REVISION_RETENTION + 1 });
+    }
+    const first = await run({ limits, now: NOW });
+    expect(first.lapMs).toBe(0);
+    const second = await run({ limits, now: NOW + DAY });
+    expect(second.lapMs).toBe(DAY);
+    const third = await run({ limits, now: NOW + 2 * DAY });
+    expect(third.wrapped).toBe(true);
+    expect(third.lapMs).toBe(2 * DAY);
+    // 次の起動は新しい周回。
+    expect((await run({ limits, now: NOW + 3 * DAY })).lapMs).toBe(0);
+  });
+});
+
+describe("途中失敗からの再開 (#799)", () => {
+  const limits = limitsWith({ pageSize: 5 });
+
+  function addMany(count: number): void {
+    for (let index = 0; index < count; index += 1) {
+      const id = sketchId("S", index);
+      addSketch({ id, gist: `g-${id}`, count: REVISION_RETENTION + 2 });
+    }
+  }
+
+  it("2 回目の R2 の削除で失敗したら、1 回目の分は片付き、次の起動が 2 回目から続ける", async () => {
+    addMany(12);
+    r2.failDeleteOn = 2;
+    const first = await run({ limits });
+    expect(first.failed).toBe(true);
+    expect(first.scanned).toBe(5);
+    expect(revisions("g-S004")).toHaveLength(REVISION_RETENTION);
+    expect(revisions("g-S005")).toHaveLength(REVISION_RETENTION + 2);
+
+    const second = await run({ limits });
+    expect(second.failed).toBe(false);
+    expect(second.scanned).toBe(7);
+    expect(second.wrapped).toBe(true);
+    expect(backlog().revisions).toBe(0);
+  });
+
+  it("R2 を消した後の台帳の batch で失敗しても、次の起動が台帳を消し直す", async () => {
+    addMany(3);
+    failBatchOn = 1;
+    const first = await run({ limits });
+    expect(first.failed).toBe(true);
+    // コピーは消えたが台帳は残っている。
+    expect(hasCopy("g-S000", 0)).toBe(false);
+    expect(revisions("g-S000")).toContain(rev(0));
+
+    const second = await run({ limits });
+    expect(second.failed).toBe(false);
+    expect(revisions("g-S000")).not.toContain(rev(0));
+    expect(backlog().revisions).toBe(0);
+  });
+});
+
+describe("片付けの最中の保存 (#799)", () => {
+  it("消す版を選んだ後に保存が来ても、新しい版を消さず、押し出された版は次の起動が片付ける", async () => {
+    addSketch({ id: "A", gist: "g-a", count: REVISION_RETENTION + 5 });
+    const saved = REVISION_RETENTION + 5;
+    r2.onDelete = () => {
+      r2.onDelete = null;
+      addRevision("g-a", saved, NOW + 10_000);
+    };
+
+    const first = await run();
+    expect(first.removed).toBe(5);
+    expect(revisions("g-a")).toContain(rev(saved));
+    expect(hasCopy("g-a", saved)).toBe(true);
+    // 保存で 1 版が N の外へ出た。
+    expect(revisions("g-a")).toHaveLength(REVISION_RETENTION + 1);
+
+    const second = await run();
+    expect(second.removed).toBe(1);
+    expect(revisions("g-a")).not.toContain(rev(5));
+    expect(revisions("g-a")).toHaveLength(REVISION_RETENTION);
   });
 });
 
@@ -490,5 +752,144 @@ describe("片付けた版の月を年表に残す (#748)", () => {
     await run();
     expect(revisions("g-a")).toEqual([rev(2)]);
     expect(marks("g-a").map((mark) => mark.month)).toContain("2026-10");
+  });
+});
+
+/**
+ * 想定する流入量で滞留が解消するか (#799 の完了条件)。合成データで、片付けの本物の SQL を
+ * 日ごとに回す。
+ *
+ * 本番の上限 (1 起動 32 回・1 回 50 作品・900 版) のままでは作品の数が大きすぎて遅いので、
+ * 回の形は変えずに上限だけを縮める (1 起動 4 回・1 回 5 作品・30 版 → 1 日 20 作品・120 版)。
+ * 流入は「N を超えた新しい作品」と「N を超えた作品への保存」、それに N の外が止めた版だけの
+ * 作品 (#700 の足切りでは周回のたびに候補に残った作品) を混ぜる。決まった種の擬似乱数で
+ * 毎回同じ流入にする。
+ */
+describe("合成データで滞留の推移を見る (#799)", () => {
+  const limits = limitsWith({
+    queryBudget: budgetFor(4),
+    pageSize: 5,
+    revisionLimit: 30,
+    timeBudgetMs: Number.POSITIVE_INFINITY,
+  });
+
+  /** 決まった種の擬似乱数 (線形合同法)。0 以上 1 未満。 */
+  function random(seed: number): () => number {
+    let state = seed;
+    return () => {
+      state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return state / 2_147_483_648;
+    };
+  }
+
+  interface Inflow {
+    /** 1 日に N を超える新しい作品の数。 */
+    readonly newSketches: number;
+    /** 新しい作品が N の外に持つ版の数の上限 (1 からこの数まで)。 */
+    readonly maxExpired: number;
+    /** 1 日に保存される、N を超えた作品の数 (1 作品 1 版)。 */
+    readonly saves: number;
+    /** 1 日に増える、N の外が止めた版だけの作品の数。 */
+    readonly pinnedOnly: number;
+  }
+
+  interface Day {
+    readonly sketches: number;
+    readonly revisions: number;
+    readonly scanned: number;
+    readonly queries: number;
+    readonly wrapped: boolean;
+  }
+
+  async function simulate(inflow: Inflow, days: number): Promise<Day[]> {
+    const next = random(799);
+    const tops = new Map<string, number>();
+    let serial = 0;
+    const create = (expired: number, pinned: boolean, at: number) => {
+      const id = `S${String(serial).padStart(5, "0")}`;
+      serial += 1;
+      const count = REVISION_RETENTION + expired;
+      addSketch({ id, gist: `g-${id}`, count, at });
+      if (pinned) submit(id, 0);
+      tops.set(id, count - 1);
+    };
+
+    // 初日の滞留: 消す版が 20 ずつ残る 30 作品と、300 版残る 1 作品。
+    sqlite.exec("BEGIN");
+    create(300, false, NOW - DAY);
+    for (let index = 0; index < 30; index += 1) create(20, false, NOW - DAY);
+    sqlite.exec("COMMIT");
+
+    const trajectory: Day[] = [];
+    for (let day = 0; day < days; day += 1) {
+      const now = NOW + day * DAY;
+      sqlite.exec("BEGIN");
+      for (let index = 0; index < inflow.newSketches; index += 1) {
+        create(1 + Math.floor(next() * inflow.maxExpired), false, now);
+      }
+      for (let index = 0; index < inflow.pinnedOnly; index += 1) {
+        create(1, true, now);
+      }
+      const ids = [...tops.keys()];
+      for (let index = 0; index < inflow.saves; index += 1) {
+        const id = ids[Math.floor(next() * ids.length)];
+        if (id === undefined) continue;
+        const top = (tops.get(id) ?? 0) + 1;
+        tops.set(id, top);
+        addRevision(`g-${id}`, top, now + 1_000 + index);
+        sqlite
+          .prepare("UPDATE sketches SET current_revision = ? WHERE id = ?")
+          .run(rev(top), id);
+      }
+      sqlite.exec("COMMIT");
+
+      queries = 0;
+      const report = await run({ limits, now: now + DAY / 2 });
+      trajectory.push({
+        ...backlog(),
+        scanned: report.scanned,
+        queries,
+        wrapped: report.wrapped,
+      });
+    }
+    return trajectory;
+  }
+
+  it("1 日の容量を下回る流入なら、初日の滞留が解け、以後は毎日 0 に戻る", async () => {
+    // 流入は 1 日最大 3 × 8 + 6 = 30 版・9 作品。容量 (120 版・20 作品) の内。
+    const days = await simulate(
+      { newSketches: 3, maxExpired: 8, saves: 6, pinnedOnly: 2 },
+      30
+    );
+    const drained = days.findIndex((day) => day.revisions === 0);
+    expect(drained).toBeGreaterThanOrEqual(0);
+    expect(drained).toBeLessThanOrEqual(14);
+    for (const day of days.slice(drained)) {
+      expect(day.revisions).toBe(0);
+      // 毎日 1 周を終える = 最古の未処理分は 1 日より古くならない。
+      expect(day.wrapped).toBe(true);
+    }
+    for (const day of days.slice(drained + 1)) {
+      // 止めた版だけの作品 (30 日で 60 作品) は見に行かない。見るのはその日に消せる版が
+      // できた作品だけ (新しい作品 3 + 保存された作品 6 以下)。
+      expect(day.scanned).toBeLessThanOrEqual(3 + 6);
+    }
+    // 解けるまでの間も滞留は減り続ける。
+    for (let day = 1; day <= drained; day += 1) {
+      expect(days[day]?.revisions).toBeLessThan(days[day - 1]?.revisions ?? 0);
+    }
+    for (const day of days) {
+      expect(day.queries).toBeLessThanOrEqual(limits.queryBudget);
+    }
+  });
+
+  it("容量を上回る流入なら滞留が伸び続ける (見積もりの検算 — 容量の外では解けない)", async () => {
+    // 新しい作品だけで 1 日 25 作品・平均 200 版。容量 (20 作品・120 版) を超える。
+    const days = await simulate(
+      { newSketches: 25, maxExpired: 15, saves: 0, pinnedOnly: 0 },
+      10
+    );
+    expect(days.at(-1)?.sketches).toBeGreaterThan(days[0]?.sketches ?? 0);
+    expect(days.every((day) => !day.wrapped)).toBe(true);
   });
 });

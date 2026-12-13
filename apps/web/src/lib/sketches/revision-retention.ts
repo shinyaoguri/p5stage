@@ -22,32 +22,56 @@
  *   「手を入れた月」は版の保存時刻から作るので、写さずに消すとその月が年表から欠ける
  *
  * 走るのは日次の Cron からだけ。**保存の経路では消さない** — 保存の失敗と片付けの失敗を
- * 混ぜない (決定 2)。1 起動のクエリ数は ADR 0047 の予算に収める (D1 は約 1 + 1 +
- * 2 × `SKETCH_LIMIT` + 1、R2 は `SKETCH_LIMIT`)。
+ * 混ぜない (決定 2)。
+ *
+ * **1 起動の仕事は件数ではなく予算で切る** (#799 / ADR 0133)。作品を ID の順に
+ * `pageSize` ずつ引き、その束の消す版をまとめて選び、R2 の削除 1 回と D1 の batch 1 回で
+ * 片付ける (これを「回」と呼ぶ)。1 回は D1 3 クエリ・R2 1 回。D1 の予算 (`queryBudget`) か
+ * 実時間の目安 (`timeBudgetMs`) が尽きるか、最後の作品まで見終えたら止める
+ * (上限は `RETENTION_LIMITS`)。1 作品の消す版が 1 回に収まらなければ、次の回が同じ作品から続ける。
  */
 
 import { env } from "cloudflare:workers";
 
-import { readGcState, writeGcState } from "../assets/store";
 import { tokyoDate } from "../users/activity";
 
 import { revisionKey } from "./revision-store";
 import { REVISION_RETENTION } from "./revision-view";
 
-/** 1 起動で見る作品の数。 */
-export const SKETCH_LIMIT = 50;
+/** 1 起動の上限。テストは小さくした値を渡して、複数回の起動を短く回す。 */
+export interface RetentionLimits {
+  /** このジョブが 1 起動で使ってよい D1 のクエリ数 (batch は 1 — ADR 0047)。 */
+  readonly queryBudget: number;
+  /** 1 回で見る作品の数。 */
+  readonly pageSize: number;
+  /** 1 回で消す版の数。R2 の 1 回の削除 (1,000 件) に収める。 */
+  readonly revisionLimit: number;
+  /** 実時間の目安。過ぎたら次の回に入らない (入った回は終える)。 */
+  readonly timeBudgetMs: number;
+}
 
-/** 1 作品について 1 起動で消す版の数。R2 の 1 回の削除 (1,000 件) に収める。 */
-export const REVISION_LIMIT = 900;
+/**
+ * 本番の上限。D1 は #700 のときの 103 クエリ (ADR 0047 の追記) の内に収め、日次 Cron の
+ * 合計を変えない。回は最大 (100 − 2) / 3 = 32 で、R2 の削除も 32 回まで。
+ */
+export const RETENTION_LIMITS: RetentionLimits = {
+  queryBudget: 100,
+  pageSize: 50,
+  revisionLimit: 900,
+  timeBudgetMs: 60_000,
+};
 
-/** `IN (...)` に並べる版の数。D1 の 1 文の束縛値 (100 個) に、Gist の ID の 1 個を足して収める。 */
-const IN_CHUNK = 90;
+/** 1 回の D1 のクエリ数 (候補 1 + 消す版の選び出し 1 + 台帳の片付けの batch 1)。 */
+export const ROUND_QUERIES = 3;
 
-/** 印の upsert 1 文に並べる月の数。1 行 3 個の束縛値で、D1 の 1 文の上限 (100 個) に収める。 */
-const MONTH_CHUNK = 30;
+/** 続きの位置の読み 1 と書き 1。 */
+export const STATE_QUERIES = 2;
 
 /** 続きの位置 (`gc_state`)。最後まで片付け終えた作品の ID。 */
 const CURSOR_KEY = "revision_retention_cursor";
+
+/** 今の周回を先頭から始めた時刻 (`gc_state`)。周回にかかった時間を測る。 */
+const LAP_KEY = "revision_retention_lap_started_at";
 
 /** 先頭から。どの作品 ID よりも前に並ぶ値。 */
 const CURSOR_START = "";
@@ -56,15 +80,13 @@ const CURSOR_START = "";
 export interface RetentionCandidate {
   readonly id: string;
   readonly gistId: string;
-  readonly currentRevision: string | null;
-  readonly publishedRevision: string | null;
   /** Gist が消えて凍結しているか。 */
   readonly frozen: boolean;
 }
 
 /**
- * 台帳の行が止めた版かどうか (`r` は `gist_revisions`、`s` は `sketches` の別名)。
- * 候補の足切りと、消す版の選び出しの両方が使う。
+ * 台帳の行 `r` が止めた版かどうか (`s` は `sketches` の別名)。候補の絞り込みと、消す版の
+ * 選び出しの両方が使う。
  */
 const PINNED = `(r.revision IS s.current_revision
              OR r.revision IS s.published_revision
@@ -73,14 +95,27 @@ const PINNED = `(r.revision IS s.current_revision
                            AND e.added_revision = r.revision))`;
 
 /**
+ * 台帳の行 `r` が新しい方から N 版の外にあるか。N + 1 番目の版 (並びは台帳の時刻、同じ
+ * 時刻は SHA) 以前の行。N 版以下なら副問い合わせが NULL を返して偽になる。`?2` が N。
+ *
+ * 索引 `gist_revisions_order` (0057) の並びと同じなので、N + 1 番目は索引を N + 1 行
+ * 読むだけで決まり、その先は範囲の検索になる。
+ */
+const BEYOND_KEPT = `(r.created_at, r.revision) <= (
+                SELECT k.created_at, k.revision FROM gist_revisions k
+                 WHERE k.gist_id = s.gist_id
+                 ORDER BY k.created_at DESC, k.revision DESC
+                 LIMIT 1 OFFSET ?2)`;
+
+/**
  * 見に行く作品を、ID の順に `after` の続きから引く。
  *
  * - 削除した作品 (tombstone) は除く。あちらは `purge.ts` が Gist ごと消す
- * - 台帳が N 行を超える作品 (`LIMIT 1 OFFSET N` — 先頭 N + 1 行を索引で数えるだけ)
+ * - **消せる版が実際にある作品だけ** — N 版の外に、止めた版でない行があるもの。N を
+ *   超えた分がすべて止めた版の作品 (たとえばスタジオに出した後で 100 回以上保存した作品)
+ *   は引かない。#700 の足切り (N 行を超えるか) ではこれが周回のたびに候補に残り、回の枠を
+ *   埋めていた (#799)
  * - 凍結した作品は、止めた版以外の行か `gist_blobs` の行が残っているもの
- *
- * 足切りは「消す版があるかもしれない」まで。N を超えた分がすべて止めた版なら、見に行って
- * 何も消さずに次へ進む (周回ごとに 1 回の空振りで済む)。
  */
 export async function listRetentionCandidates(
   db: D1Database,
@@ -89,81 +124,152 @@ export async function listRetentionCandidates(
 ): Promise<RetentionCandidate[]> {
   const { results } = await db
     .prepare(
-      `SELECT s.id, s.gist_id, s.current_revision, s.published_revision,
-              s.gist_deleted_at
+      `SELECT s.id, s.gist_id, s.gist_deleted_at
          FROM sketches s
-        WHERE s.id > ?
+        WHERE s.id > ?1
           AND s.gist_id IS NOT NULL
           AND s.deleted_at IS NULL
-          AND (EXISTS (SELECT 1 FROM gist_revisions r
-                        WHERE r.gist_id = s.gist_id
-                        LIMIT 1 OFFSET ?)
-               OR (s.gist_deleted_at IS NOT NULL
-                   AND (EXISTS (SELECT 1 FROM gist_blobs b
-                                 WHERE b.gist_id = s.gist_id)
-                        OR EXISTS (SELECT 1 FROM gist_revisions r
-                                    WHERE r.gist_id = s.gist_id
-                                      AND NOT ${PINNED}))))
+          AND CASE WHEN s.gist_deleted_at IS NULL
+                THEN EXISTS (SELECT 1 FROM gist_revisions r
+                              WHERE r.gist_id = s.gist_id
+                                AND ${BEYOND_KEPT}
+                                AND NOT ${PINNED})
+                ELSE EXISTS (SELECT 1 FROM gist_blobs b
+                              WHERE b.gist_id = s.gist_id)
+                  OR EXISTS (SELECT 1 FROM gist_revisions r
+                              WHERE r.gist_id = s.gist_id
+                                AND NOT ${PINNED})
+              END
         ORDER BY s.id
-        LIMIT ?`
+        LIMIT ?3`
     )
     .bind(after, REVISION_RETENTION, limit)
     .all<{
       readonly id: string;
       readonly gist_id: string;
-      readonly current_revision: string | null;
-      readonly published_revision: string | null;
       readonly gist_deleted_at: number | null;
     }>();
 
   return results.map((row) => ({
     id: row.id,
     gistId: row.gist_id,
-    currentRevision: row.current_revision,
-    publishedRevision: row.published_revision,
     frozen: row.gist_deleted_at !== null,
   }));
 }
 
 /** 消す版。保存した時刻は年表の印 (`gist_save_months`) へ写すのに使う。 */
 export interface ExpiredRevision {
+  readonly sketchId: string;
   readonly revision: string;
   /** 台帳の `created_at` (p5stage がコピーを持った時刻)。 */
   readonly createdAt: number;
 }
 
 /**
- * 消す版を選ぶ。台帳の新しい方から `keep` 行 (凍結なら 0) の外で、止めた版でないもの。
- * 並びは台帳の時刻 (`listRevisions` と同じ) で、同じ時刻は SHA で決める。
+ * 束の作品の消す版を、作品 ID の順・作品の中は古い順にまとめて選ぶ (1 クエリ)。
+ * 消す版は、台帳の新しい方から N 行 (凍結なら 0 行) の外で、止めた版でないもの。
+ *
+ * 凍結した作品とそうでない作品を UNION ALL の 2 本に分けるのは、N 版の外の判定を索引の
+ * 範囲の検索に乗せるため (OR でつなぐと行ごとに副問い合わせを解き直す)。どちらも
+ * 並びどおりに出るので、SQLite は並べ替えずに 2 本を合わせ、`limit` で読み止める。
  */
 export async function listExpiredRevisions(
   db: D1Database,
-  candidate: RetentionCandidate,
+  candidates: readonly RetentionCandidate[],
   limit: number
 ): Promise<ExpiredRevision[]> {
-  const keep = candidate.frozen ? 0 : REVISION_RETENTION;
+  if (candidates.length === 0) return [];
   const { results } = await db
     .prepare(
-      `SELECT r.revision, r.created_at
-         FROM gist_revisions r
-         JOIN sketches s ON s.id = ?1
-        WHERE r.gist_id = ?2
-          AND r.revision NOT IN (
-                SELECT k.revision FROM gist_revisions k
-                 WHERE k.gist_id = ?2
-                 ORDER BY k.created_at DESC, k.revision DESC
-                 LIMIT ?3)
-          AND NOT ${PINNED}
-        ORDER BY r.created_at, r.revision
-        LIMIT ?4`
+      `SELECT sketch_id, revision, created_at FROM (
+         SELECT s.id AS sketch_id, r.revision, r.created_at
+           FROM sketches s
+           JOIN gist_revisions r ON r.gist_id = s.gist_id
+          WHERE s.id IN (SELECT value FROM json_each(?1))
+            AND s.gist_deleted_at IS NULL
+            AND ${BEYOND_KEPT}
+            AND NOT ${PINNED}
+         UNION ALL
+         SELECT s.id, r.revision, r.created_at
+           FROM sketches s
+           JOIN gist_revisions r ON r.gist_id = s.gist_id
+          WHERE s.id IN (SELECT value FROM json_each(?1))
+            AND s.gist_deleted_at IS NOT NULL
+            AND NOT ${PINNED})
+        ORDER BY sketch_id, created_at, revision
+        LIMIT ?3`
     )
-    .bind(candidate.id, candidate.gistId, keep, limit)
-    .all<{ readonly revision: string; readonly created_at: number }>();
+    .bind(
+      JSON.stringify(candidates.map((candidate) => candidate.id)),
+      REVISION_RETENTION,
+      limit
+    )
+    .all<{
+      readonly sketch_id: string;
+      readonly revision: string;
+      readonly created_at: number;
+    }>();
 
   return results.map((row) => ({
+    sketchId: row.sketch_id,
     revision: row.revision,
     createdAt: row.created_at,
   }));
+}
+
+/** 1 回で片付ける分。 */
+export interface RetentionRound {
+  /** 見終えた作品 (束の先頭から)。続きの位置はこの最後の作品まで進める。 */
+  readonly done: readonly RetentionCandidate[];
+  /** 消す版が `limit` に達して、まだ残っているかもしれない作品。次の回が続ける。 */
+  readonly partial: RetentionCandidate | null;
+  /** 消す版。作品ごとに束ねてある。 */
+  readonly groups: readonly {
+    readonly candidate: RetentionCandidate;
+    readonly expired: readonly ExpiredRevision[];
+  }[];
+  /** `gist_blobs` を落とす凍結した作品。 */
+  readonly frozen: readonly RetentionCandidate[];
+}
+
+/**
+ * 束と選んだ版から、この回で片付ける分と、どこまで見終えたかを決める (純関数)。
+ *
+ * 選んだ版が `limit` に届いたら、最後の版の作品はまだ残っているかもしれない。その作品の
+ * 選んだ分は消すが、見終えたことにはしない (次の回が同じ作品から続ける)。束のそれより
+ * 後ろの作品は、この回では手を付けない。届かなければ束の全部を見終えた。
+ */
+export function planRound(
+  candidates: readonly RetentionCandidate[],
+  expired: readonly ExpiredRevision[],
+  limit: number
+): RetentionRound {
+  const last = expired.at(-1);
+  const partialIndex =
+    expired.length >= limit && last !== undefined
+      ? candidates.findIndex((candidate) => candidate.id === last.sketchId)
+      : -1;
+  const done =
+    partialIndex === -1 ? candidates : candidates.slice(0, partialIndex);
+  const partial =
+    partialIndex === -1 ? null : (candidates[partialIndex] ?? null);
+  const touched: readonly RetentionCandidate[] =
+    partial === null ? done : [...done, partial];
+
+  const bySketch = new Map<string, ExpiredRevision[]>();
+  for (const entry of expired) {
+    const list = bySketch.get(entry.sketchId) ?? [];
+    list.push(entry);
+    bySketch.set(entry.sketchId, list);
+  }
+  const groups = touched.flatMap((candidate) => {
+    const list = bySketch.get(candidate.id);
+    return list === undefined ? [] : [{ candidate, expired: list }];
+  });
+  // 凍結した作品は、消す版が無くても `gist_blobs` を落とす (続きの作品も、落とすのは
+  // 何度でも同じ)。
+  const frozen = touched.filter((candidate) => candidate.frozen);
+  return { done, partial, groups, frozen };
 }
 
 /**
@@ -171,7 +277,7 @@ export async function listExpiredRevisions(
  * (`activity.ts`) と同じ暦で切る。
  */
 export function lastSaveByMonth(
-  expired: readonly ExpiredRevision[]
+  expired: readonly Pick<ExpiredRevision, "createdAt">[]
 ): { readonly month: string; readonly lastSavedAt: number }[] {
   const byMonth = new Map<string, number>();
   for (const { createdAt } of expired) {
@@ -181,8 +287,14 @@ export function lastSaveByMonth(
   return [...byMonth].map(([month, lastSavedAt]) => ({ month, lastSavedAt }));
 }
 
+/** `(gist_id, revision)` の組を JSON の配列で 1 つの束縛値に入れ、`IN` で引く。 */
+const PAIRS = `(SELECT j.value ->> 0, j.value ->> 1 FROM json_each(?) AS j)`;
+
 /**
  * 台帳を片付ける (1 batch = 1 クエリ)。R2 のコピーを消した後に呼ぶ。
+ *
+ * 版の組は JSON の配列 1 つで渡す (D1 の 1 文の束縛値 100 個に縛られず、作品をまたいで
+ * 1 文で消せる)。どの文も主キーの索引で組を引く。
  *
  * 版ごとの参照 (`blob_refs`) は消す前に `gist_blobs` へ写す。凍結した作品は写さずに
  * `gist_blobs` を落とす (Gist から古い版を取ることはもう無い)。
@@ -193,143 +305,252 @@ export function lastSaveByMonth(
  */
 export async function forgetRevisions(
   db: D1Database,
-  candidate: RetentionCandidate,
-  expired: readonly ExpiredRevision[]
+  round: Pick<RetentionRound, "groups" | "frozen">
 ): Promise<void> {
   const statements: D1PreparedStatement[] = [];
-  const months = lastSaveByMonth(expired);
-  for (let index = 0; index < months.length; index += MONTH_CHUNK) {
-    const chunk = months.slice(index, index + MONTH_CHUNK);
+  const marks = round.groups.flatMap(({ candidate, expired }) =>
+    lastSaveByMonth(expired).map((mark) => [
+      candidate.gistId,
+      mark.month,
+      mark.lastSavedAt,
+    ])
+  );
+  if (marks.length > 0) {
     statements.push(
       db
         .prepare(
           `INSERT INTO gist_save_months (gist_id, month, last_saved_at)
-           VALUES ${chunk.map(() => "(?, ?, ?)").join(", ")}
+           SELECT j.value ->> 0, j.value ->> 1, j.value ->> 2
+             FROM json_each(?) AS j
+            WHERE true
            ON CONFLICT (gist_id, month) DO UPDATE
              SET last_saved_at = MAX(last_saved_at, excluded.last_saved_at)`
         )
-        .bind(
-          ...chunk.flatMap((mark) => [
-            candidate.gistId,
-            mark.month,
-            mark.lastSavedAt,
-          ])
-        )
+        .bind(JSON.stringify(marks))
     );
   }
-  const revisions = expired.map((entry) => entry.revision);
-  for (let index = 0; index < revisions.length; index += IN_CHUNK) {
-    const chunk = revisions.slice(index, index + IN_CHUNK);
-    const placeholders = chunk.map(() => "?").join(", ");
-    if (!candidate.frozen) {
-      statements.push(
-        db
-          .prepare(
-            `INSERT OR IGNORE INTO gist_blobs (gist_id, sha256)
-             SELECT DISTINCT gist_id, sha256 FROM blob_refs
-              WHERE gist_id = ? AND revision IN (${placeholders})`
-          )
-          .bind(candidate.gistId, ...chunk)
-      );
-    }
+  const pairs = (frozen: boolean | null) =>
+    round.groups.flatMap(({ candidate, expired }) =>
+      frozen === null || candidate.frozen === frozen
+        ? expired.map((entry) => [candidate.gistId, entry.revision])
+        : []
+    );
+  const kept = pairs(false);
+  if (kept.length > 0) {
     statements.push(
       db
         .prepare(
-          `DELETE FROM blob_refs
-            WHERE gist_id = ? AND revision IN (${placeholders})`
+          `INSERT OR IGNORE INTO gist_blobs (gist_id, sha256)
+           SELECT DISTINCT gist_id, sha256 FROM blob_refs
+            WHERE (gist_id, revision) IN ${PAIRS}`
         )
-        .bind(candidate.gistId, ...chunk),
-      db
-        .prepare(
-          `DELETE FROM gist_revisions
-            WHERE gist_id = ? AND revision IN (${placeholders})`
-        )
-        .bind(candidate.gistId, ...chunk)
+        .bind(JSON.stringify(kept))
     );
   }
-  if (candidate.frozen) {
+  const all = pairs(null);
+  if (all.length > 0) {
+    const json = JSON.stringify(all);
     statements.push(
       db
-        .prepare(`DELETE FROM gist_blobs WHERE gist_id = ?`)
-        .bind(candidate.gistId)
+        .prepare(`DELETE FROM blob_refs WHERE (gist_id, revision) IN ${PAIRS}`)
+        .bind(json),
+      db
+        .prepare(
+          `DELETE FROM gist_revisions WHERE (gist_id, revision) IN ${PAIRS}`
+        )
+        .bind(json)
+    );
+  }
+  if (round.frozen.length > 0) {
+    statements.push(
+      db
+        .prepare(
+          `DELETE FROM gist_blobs
+            WHERE gist_id IN (SELECT value FROM json_each(?))`
+        )
+        .bind(JSON.stringify(round.frozen.map((candidate) => candidate.gistId)))
     );
   }
   if (statements.length > 0) await db.batch(statements);
 }
 
-/** 1 作品分を片付ける。消した版の数と、まだ残っているかを返す。失敗したら投げる。 */
-async function retainSketch(
+/** 続きの位置と、今の周回を始めた時刻を読む (1 クエリ)。 */
+async function readState(
   db: D1Database,
-  bucket: R2Bucket,
-  candidate: RetentionCandidate
-): Promise<{ readonly removed: number; readonly more: boolean }> {
-  const expired = await listExpiredRevisions(db, candidate, REVISION_LIMIT);
-  if (expired.length > 0) {
-    // R2 → D1 の順。R2 で投げたら台帳は触らない (次の周回がやり直す)。
-    await bucket.delete(
-      expired.map(({ revision }) => revisionKey(candidate.gistId, revision))
-    );
-  }
-  // 凍結した作品は、消す版が無くても `gist_blobs` を落とす。
-  if (expired.length > 0 || candidate.frozen) {
-    await forgetRevisions(db, candidate, expired);
-  }
-  return { removed: expired.length, more: expired.length >= REVISION_LIMIT };
+  now: number
+): Promise<{ readonly cursor: string; readonly lapStartedAt: number }> {
+  const { results } = await db
+    .prepare(`SELECT key, value FROM gc_state WHERE key IN (?, ?)`)
+    .bind(CURSOR_KEY, LAP_KEY)
+    .all<{ readonly key: string; readonly value: string }>();
+  const value = (key: string) => results.find((row) => row.key === key)?.value;
+  const cursor = value(CURSOR_KEY) ?? CURSOR_START;
+  const lap = Number(value(LAP_KEY));
+  // 先頭から始める起動が、新しい周回の始まり。
+  const lapStartedAt =
+    cursor === CURSOR_START || !Number.isFinite(lap) ? now : lap;
+  return { cursor, lapStartedAt };
+}
+
+/** 続きの位置と周回の始まりを書く (1 batch = 1 クエリ)。 */
+async function writeState(
+  db: D1Database,
+  cursor: string,
+  lapStartedAt: number,
+  now: number
+): Promise<void> {
+  const upsert = `INSERT INTO gc_state (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`;
+  await db.batch([
+    db.prepare(upsert).bind(CURSOR_KEY, cursor, now),
+    db.prepare(upsert).bind(LAP_KEY, String(lapStartedAt), now),
+  ]);
 }
 
 export interface RetentionReport {
-  /** 見に行った作品の数。 */
+  /** 見終えた作品の数 (消せる版があった作品と、`gist_blobs` が残っていた凍結作品)。 */
   readonly scanned: number;
+  /** 版を消した作品の数。 */
+  readonly cleaned: number;
   /** 消した版の数。 */
   readonly removed: number;
-  /** 失敗した作品の数。次の周回がやり直す。 */
-  readonly failed: number;
+  /** 回の数 (= R2 の削除の回数の上限)。 */
+  readonly rounds: number;
+  /** 使った D1 のクエリ数 (batch は 1)。 */
+  readonly queries: number;
+  /** 使った R2 の削除の回数。 */
+  readonly r2Deletes: number;
+  /** 回の途中で失敗したか。続きの位置はその回の手前に留め、次の起動がやり直す。 */
+  readonly failed: boolean;
   /** 最後の作品まで見終えたか。見終えたら次の起動は先頭から。 */
   readonly wrapped: boolean;
+  /**
+   * 今の周回を先頭から始めてからの時間 (見終えたなら、その周回にかかった時間)。
+   * 周回の始まりより前に消せるようになった版は、その周回の終わりまでに片付く。
+   */
+  readonly lapMs: number;
+  /** 止めた理由。 */
+  readonly stoppedBy: "lap" | "queries" | "time" | "failure";
+}
+
+export interface RetentionOptions {
+  readonly limits?: RetentionLimits;
+  /** 実時間の目安を測る時計。既定は `Date.now`。 */
+  readonly clock?: () => number;
 }
 
 /** 片付けを 1 回分走らせる。D1 と R2 は引数で受ける (テストが偽物を渡す)。 */
 export async function retainRevisions(
   db: D1Database,
   bucket: R2Bucket,
-  now: number
-): Promise<RetentionReport & { readonly sketches: readonly string[] }> {
-  const after = (await readGcState(db, CURSOR_KEY)) ?? CURSOR_START;
-  const candidates = await listRetentionCandidates(db, after, SKETCH_LIMIT);
+  now: number,
+  options: RetentionOptions = {}
+): Promise<
+  RetentionReport & {
+    readonly sketches: readonly string[];
+    readonly error?: string;
+  }
+> {
+  const limits = options.limits ?? RETENTION_LIMITS;
+  const clock = options.clock ?? Date.now;
+  const startedAt = clock();
 
+  let queries = 1;
+  const state = await readState(db, now);
+  let r2Deletes = 0;
+  let cursor = state.cursor;
+  let scanned = 0;
   let removed = 0;
-  let failed = 0;
-  let cursor = after;
-  let stopped = false;
-  const touched: string[] = [];
-  for (const candidate of candidates) {
+  let rounds = 0;
+  let wrapped = false;
+  let error: string | undefined;
+  let stoppedBy: RetentionReport["stoppedBy"] = "lap";
+  const touched = new Set<string>();
+
+  for (;;) {
+    // 回を始める前に、最後の書き込みの分まで予算が残っているかを見る。
+    if (queries + ROUND_QUERIES + 1 > limits.queryBudget) {
+      stoppedBy = "queries";
+      break;
+    }
+    if (clock() - startedAt >= limits.timeBudgetMs) {
+      stoppedBy = "time";
+      break;
+    }
+    rounds += 1;
     try {
-      const result = await retainSketch(db, bucket, candidate);
-      removed += result.removed;
-      if (result.removed > 0) touched.push(candidate.id);
-      if (result.more) {
-        // まだ残っている。位置をこの作品の手前に留め、次の起動が同じ作品から続ける。
-        stopped = true;
+      // 数えるのは送る前 (失敗したクエリも上限に入る)。
+      queries += 1;
+      const candidates = await listRetentionCandidates(
+        db,
+        cursor,
+        limits.pageSize
+      );
+      if (candidates.length === 0) {
+        wrapped = true;
         break;
       }
-    } catch {
-      // 1 件の失敗で残りを止めない。位置は進めるが、周回が戻ってきたときにやり直す。
-      failed += 1;
+      queries += 1;
+      const expired = await listExpiredRevisions(
+        db,
+        candidates,
+        limits.revisionLimit
+      );
+      const round = planRound(candidates, expired, limits.revisionLimit);
+
+      const keys = round.groups.flatMap(({ candidate, expired: list }) =>
+        list.map((entry) => revisionKey(candidate.gistId, entry.revision))
+      );
+      if (keys.length > 0) {
+        // R2 → D1 の順。R2 で投げたら台帳は触らない (次の起動がやり直す)。
+        r2Deletes += 1;
+        await bucket.delete(keys);
+      }
+      if (round.groups.length > 0 || round.frozen.length > 0) {
+        queries += 1;
+        await forgetRevisions(db, round);
+      }
+
+      removed += keys.length;
+      for (const group of round.groups) touched.add(group.candidate.id);
+      scanned += round.done.length;
+      const lastDone = round.done.at(-1);
+      if (lastDone !== undefined) cursor = lastDone.id;
+      if (round.partial === null && candidates.length < limits.pageSize) {
+        wrapped = true;
+        break;
+      }
+    } catch (caught) {
+      // 位置はこの回の手前に留める。R2 だけ消えて台帳が残った版は、次の起動が選び直して
+      // 消し直す (R2 の削除は、無いキーでも成功する)。
+      error = caught instanceof Error ? caught.message : String(caught);
+      stoppedBy = "failure";
+      break;
     }
-    cursor = candidate.id;
   }
 
-  // 上限まで引けて最後まで進んだなら続きがある。引けなかったなら最後まで見たので先頭へ。
-  const next =
-    stopped || candidates.length >= SKETCH_LIMIT ? cursor : CURSOR_START;
-  await writeGcState(db, CURSOR_KEY, next, now);
+  const lapMs = now - state.lapStartedAt;
+  queries += 1;
+  await writeState(
+    db,
+    wrapped ? CURSOR_START : cursor,
+    state.lapStartedAt,
+    now
+  );
 
   return {
-    scanned: candidates.length,
+    scanned,
+    cleaned: touched.size,
     removed,
-    failed,
-    wrapped: next === CURSOR_START,
-    sketches: touched,
+    rounds,
+    queries,
+    r2Deletes,
+    failed: error !== undefined,
+    wrapped,
+    lapMs,
+    stoppedBy,
+    sketches: [...touched],
+    ...(error === undefined ? {} : { error }),
   };
 }
 
@@ -337,12 +558,15 @@ export async function retainRevisions(
 export async function runRevisionRetention(
   now: number
 ): Promise<RetentionReport> {
-  const { sketches, ...report } = await retainRevisions(
+  const { sketches, error, ...report } = await retainRevisions(
     env.DB,
     env.CONTENT,
     now
   );
   // 消したものは戻せないので、何をどれだけ消したかを必ず残す (ADR 0015 と同じ)。
   console.log(`revision-retention ${JSON.stringify({ ...report, sketches })}`);
+  if (error !== undefined) {
+    console.error(`revision-retention の回が失敗しました: ${error}`);
+  }
   return report;
 }
