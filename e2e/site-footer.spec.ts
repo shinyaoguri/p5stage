@@ -44,8 +44,26 @@ test.describe("サイト共通のフッター", () => {
       // 障害に気付いたときに確かめに行ける (#425)。
       const statusLink = footer.getByRole("link", { name: "稼働状況" });
       await expect(statusLink).toHaveAttribute("href", STATUS_URL);
+      const externalLinks = [sourceLink, statusLink];
+      // 本番と同じく、テスト対象のビルドに渡した SHA を照合する (#814)。
+      const sha = process.env.GITHUB_SHA;
+      const revision = footer.locator('a[href*="/commit/"]');
+      if (sha && /^[0-9a-f]{40}$/.test(sha)) {
+        await expect(revision).toBeVisible();
+        await expect(revision).toHaveText(sha.slice(0, 8));
+        await expect(revision).toHaveAccessibleName(
+          `p5stage のコミット ${sha.slice(0, 8)}`
+        );
+        await expect(revision).toHaveAttribute(
+          "href",
+          `${SOURCE_URL}/commit/${sha}`
+        );
+        externalLinks.push(revision);
+      } else {
+        await expect(revision).toHaveCount(0);
+      }
       // 別サイトへのリンクは新しいタブで開き、今のページを離れさせない (#502)。
-      for (const external of [sourceLink, statusLink]) {
+      for (const external of externalLinks) {
         await expect(external).toHaveAttribute("target", "_blank");
         await expect(external).toHaveAttribute("rel", "noopener noreferrer");
       }

@@ -41,6 +41,8 @@ import { STATUS_PAGE_URL } from "../lib/site/status";
 const termsVersion = readTermsVersion();
 const privacyVersion = readPrivacyVersion();
 const year = new Date().getFullYear();
+const sha: string | null = import.meta.env.P5STAGE_SHA;
+const shortSha = sha?.slice(0, 8);
 ---
 
 <footer class="site-footer">
@@ -74,10 +76,22 @@ const year = new Date().getFullYear();
             稼働状況
           </a>
         </li>
-        <li>
+        <li class="site-footer-source">
           <a href={SOURCE_CODE_URL} target="_blank" rel="noopener noreferrer">
             ソースコード
           </a>
+          {sha && (
+            <a
+              class="site-footer-revision"
+              href={`${SOURCE_CODE_URL}/commit/${sha}`}
+              aria-label={`p5stage のコミット ${shortSha}`}
+              title={`p5stage のコミット ${sha}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {shortSha}
+            </a>
+          )}
         </li>
       </ul>
     </nav>
@@ -132,6 +146,17 @@ const year = new Date().getFullYear();
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  /* 版だけ次の行に取り残さず、ソースコードと一緒に折り返す (ADR 0125)。 */
+  .site-footer-source {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+
+  .site-footer-revision {
+    font-family: var(--code-font-family);
   }
 
   /* リンクは色も下線も地の文と揃え、押せることはホバーの色と下線で示す
