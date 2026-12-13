@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 直近の E2E の揺れをテストごとに数え、隔離の候補を挙げる (#601 / ADR 0104 の決定 4)。
 //
-// 元は CI の e2e ジョブが残す artifact `e2e-flaky` (scripts/e2e-flaky-report.mjs の `--json`)。
+// 元は CI の e2e ジョブが残す artifact `e2e-flaky-<番号>` (scripts/e2e-flaky-report.mjs の `--json`)。
 // 揺れも失敗も無い回は artifact が残らないので、落としてくるのは何か起きた回だけ。
 //
 // 数えるもの (1 回の CI で同じテストは 1 回まで):
@@ -21,8 +21,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** artifact の名前 (ci.yml の e2e ジョブと揃える)。 */
-export const ARTIFACT = "e2e-flaky";
+/** 分割前の記録も保存期間中は同じ週に入るので、両方の名前を拾う。 */
+export function isFlakyArtifact(name) {
+  return /^e2e-flaky(?:-[1-9][0-9]*)?$/.test(name);
+}
 
 /**
  * @typedef {{ status: "flaky" | "failed", title: string, file: string, line?: number }} UnstableTest
@@ -46,15 +48,16 @@ export const ARTIFACT = "e2e-flaky";
 export function tally(entries) {
   /** @type {Map<string, Tally>} */
   const byTest = new Map();
+  // 同じ run の両方の台に結果があっても、同じテストは 1 回まで。
+  const seen = new Set();
   for (const entry of entries) {
-    /** @type {Set<string>} 1 回の CI で同じテストは 1 回まで */
-    const seen = new Set();
     for (const test of entry.tests ?? []) {
       const counts =
         test.status === "flaky" || (test.status === "failed" && entry.onMain);
       const key = `${test.file}\u0000${test.title}`;
-      if (!counts || seen.has(key)) continue;
-      seen.add(key);
+      const occurrence = String(entry.runId) + ":" + key;
+      if (!counts || seen.has(occurrence)) continue;
+      seen.add(occurrence);
       const t = byTest.get(key) ?? {
         title: test.title,
         file: test.file,
@@ -118,7 +121,7 @@ export function render(rows, { days, threshold, runs }) {
   const candidates = rows.filter((t) => t.count >= threshold);
   const below = rows.filter((t) => t.count < threshold);
   const lines = [
-    `直近 ${days} 日で揺れや失敗のあった CI: ${runs} 回 (artifact \`${ARTIFACT}\`)。`,
+    `直近 ${days} 日で揺れや失敗のあった CI: ${runs} 回 (artifact \`e2e-flaky-*\`)。`,
     "",
   ];
   if (candidates.length === 0) {
@@ -156,14 +159,16 @@ function collect(repo, days) {
         "api",
         "--paginate",
         "--slurp",
-        `repos/${repo}/actions/artifacts?name=${ARTIFACT}&per_page=100`,
+        `repos/${repo}/actions/artifacts?per_page=100`,
       ],
       { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }
     )
   );
   const artifacts = pages
     .flatMap((p) => p.artifacts ?? [])
-    .filter((a) => !a.expired && a.created_at >= since);
+    .filter(
+      (a) => isFlakyArtifact(a.name) && !a.expired && a.created_at >= since
+    );
 
   const dir = mkdtempSync(join(tmpdir(), "e2e-flaky-tally-"));
   try {
@@ -181,7 +186,7 @@ function collect(repo, days) {
           "-R",
           repo,
           "-n",
-          ARTIFACT,
+          a.name,
           "-D",
           out,
         ],
@@ -239,7 +244,13 @@ function main() {
     ? JSON.parse(readFileSync(entriesJson, "utf8"))
     : collect(repo, days);
   const rows = tally(entries);
-  process.stdout.write(render(rows, { days, threshold, runs: entries.length }));
+  process.stdout.write(
+    render(rows, {
+      days,
+      threshold,
+      runs: new Set(entries.map((entry) => entry.runId)).size,
+    })
+  );
   process.exit(rows.some((t) => t.count >= threshold) ? 1 : 0);
 }
 
