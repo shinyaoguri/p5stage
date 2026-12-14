@@ -1,11 +1,19 @@
 /**
- * 保存できた版のサムネイルを撮って上げる (Phase 4-4 / ADR 0019)。
+ * サムネイルを上げる (Phase 4-4 / ADR 0019、登録式は ADR 0134)。
  *
  * 撮るのはエディタだけ。作品ページ (閲覧者側) は撮らない — 他人の実行結果が
  * 作者の作品の顔になる経路を作らないため。
  *
- * **失敗は黙って捨てる。** サムネイルは飾りで、撮れないスケッチ (canvas を作らない・
- * 外部画像で汚れた canvas) は普通にある。編集の邪魔になる知らせを出す価値が無い。
+ * 上げる道は 2 つ。
+ *
+ * - **最初の 1 枚の自動** (`onSaved`)。作品にサムネイルがまだ無いときだけ、保存の着地で
+ *   撮る (`?auto=1`)。既にあれば撮らない — 作者が選んだ 1 枚を保存のたびに上書きしない。
+ *   失敗は黙って捨てる (撮れない作品は普通にあり、編集の邪魔になる知らせを出す価値が無い)
+ * - **作者の登録** (`register`)。撮影モードで撮った 1 枚で今の 1 枚を差し替える。作者が
+ *   自分で押した操作なので、失敗は理由を返して知らせる
+ *
+ * 今の 1 枚の識別子 (`current`) は作品を開いたときの応答から受け取り、上げるたびに
+ * 応答の値で進める。
  */
 
 import {
@@ -28,12 +36,37 @@ export interface ThumbnailUploaderOptions {
   send?: typeof fetch;
 }
 
+/** 登録の結果。 */
+export type ThumbnailUploadResult =
+  | {
+      readonly ok: true;
+      readonly thumbnail: string;
+      /** この送信で置けた (201)。false なら自動の前にできていた今の 1 枚 (`kept`)。 */
+      readonly stored: boolean;
+    }
+  | { readonly ok: false; readonly message: string };
+
+/** 送り先が断った理由を読む (`jsonError` の `message`)。読めなければ既定の言葉。 */
+export async function rejectionMessage(
+  response: Response,
+  fallback: string
+): Promise<string> {
+  const body = (await response.json().catch(() => null)) as {
+    message?: unknown;
+  } | null;
+  return typeof body?.message === "string" && body.message !== ""
+    ? body.message
+    : fallback;
+}
+
+const FAILED = "サムネイルを登録できませんでした";
+
 export class ThumbnailUploader {
   readonly #capture: ThumbnailUploaderOptions["capture"];
   readonly #send: typeof fetch;
-  /** 上げ終わった版。同じ版を撮り直しても中身は変わらない。 */
-  #done: string | null = null;
-  /** 撮影から送信までが終わっていない版。二重に走らせない。 */
+  /** 今の 1 枚の識別子。無ければ null。 */
+  #current: string | null = null;
+  /** 自動の撮影から送信までが終わっていない。二重に走らせない。 */
   #busy = false;
 
   constructor(options: ThumbnailUploaderOptions) {
@@ -41,54 +74,109 @@ export class ThumbnailUploader {
     this.#send = options.send ?? ((...args) => fetch(...args));
   }
 
+  /** 今の 1 枚の識別子 (`<revision>~<撮影の印>`、古い 1 枚は `<revision>`)。無ければ null。 */
+  get current(): string | null {
+    return this.#current;
+  }
+
+  /** 作品を開いた・切り替えた。その作品の今の 1 枚を受け取る。 */
+  setCurrent(thumbnail: string | null): void {
+    this.#current = thumbnail;
+  }
+
   /**
-   * その版のサムネイルを撮って上げる。
+   * 作品にサムネイルがまだ無ければ、その版のサムネイルを撮って上げる (最初の 1 枚の自動)。
    *
    * 呼ぶのは保存が着地した瞬間。`files` はその保存が送った中身 (`SaveState.savedFiles`)。
    * 画面に出ているのは最後に実行した中身で、**実行した後に書き換えて実行せずに
    * 保存すると、保存された中身とは違う** (#334)。その場合は撮影の処理が撮らずに null を
    * 返すので、ここでは撮れなかったときと同じく何もしない (次に実行 → 保存で撮れる)。
    *
-   * その版のサムネイルが置けている (今置いた・既に置いてあった) なら true。動く
-   * サムネイル (`MotionUploader`) はこれを見てから撮る — 静止画が撮れない作品は動画も撮れない。
+   * この呼び出しで置けたなら true (別のタブで先に今の 1 枚ができていた — `kept` — なら
+   * false)。動くサムネイルの自動 (`MotionUploader.onSaved`) はこれを見てから撮る — 自動で
+   * 撮るのは最初の 1 枚の着地だけで、静止画が撮れない作品は動画も撮れない。
    */
   async onSaved(
     sketchId: string,
     revision: string,
     files: SketchFiles
   ): Promise<boolean> {
-    if (this.#done === revision) return true;
+    if (this.#current !== null) return false;
     if (this.#busy) return false;
     this.#busy = true;
     try {
       const captured = await this.#capture(files);
-      // 撮れなかった。次の保存でまた試すので、`#done` は進めない。
+      // 撮れなかった。次の保存でまた試す。
       if (captured === null) return false;
-      const { image, layout } = captured;
-      if (image.size === 0 || image.size > MAX_THUMBNAIL_BYTES) return false;
-
-      const query = new URLSearchParams({ rev: revision });
-      // 撮ったときの見え方 (ADR 0040)。測れなかったときは付けない — 画像だけでも
-      // 受け取りは成り立つ (一覧のホバー再生がカードの大きさのまま動かすだけ)。
-      if (layout !== null) query.set("layout", formatThumbnailLayout(layout));
-
-      const response = await this.#send(
-        `/api/sketches/${encodeURIComponent(sketchId)}/thumbnail?${query.toString()}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": THUMBNAIL_MIME },
-          body: image,
-        }
-      );
-      // 断られた理由は追わない。版が進んでいた (409) なら次の保存が撮り直す。
-      if (!response.ok) return false;
-      this.#done = revision;
-      return true;
+      const result = await this.#upload(sketchId, revision, captured, true);
+      return result.ok && result.stored;
     } catch {
       // 回線が切れていても編集は続く。次の保存で撮り直せばよい。
       return false;
     } finally {
       this.#busy = false;
     }
+  }
+
+  /**
+   * 撮影モードで撮った 1 枚を、その版のサムネイルとして登録する (今の 1 枚を差し替える)。
+   * 断られた・届かなかったら理由を返す。
+   */
+  async register(
+    sketchId: string,
+    revision: string,
+    captured: CapturedThumbnail
+  ): Promise<ThumbnailUploadResult> {
+    try {
+      return await this.#upload(sketchId, revision, captured, false);
+    } catch {
+      return {
+        ok: false,
+        message: `${FAILED} (接続を確認してください)`,
+      };
+    }
+  }
+
+  async #upload(
+    sketchId: string,
+    revision: string,
+    captured: CapturedThumbnail,
+    auto: boolean
+  ): Promise<ThumbnailUploadResult> {
+    const { image, layout } = captured;
+    if (image.size === 0 || image.size > MAX_THUMBNAIL_BYTES) {
+      return { ok: false, message: `${FAILED} (画像が大きすぎます)` };
+    }
+
+    const query = new URLSearchParams({ rev: revision });
+    if (auto) query.set("auto", "1");
+    // 撮ったときの見え方 (ADR 0040)。測れなかったときは付けない — 画像だけでも
+    // 受け取りは成り立つ (一覧のホバー再生がカードの大きさのまま動かすだけ)。
+    if (layout !== null) query.set("layout", formatThumbnailLayout(layout));
+
+    const response = await this.#send(
+      `/api/sketches/${encodeURIComponent(sketchId)}/thumbnail?${query.toString()}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": THUMBNAIL_MIME },
+        body: image,
+      }
+    );
+    if (!response.ok) {
+      return { ok: false, message: await rejectionMessage(response, FAILED) };
+    }
+    const body = (await response.json().catch(() => null)) as {
+      thumbnail?: unknown;
+    } | null;
+    // 置けた 1 枚か、自動の 1 枚の前にできていた今の 1 枚 (`kept`)。
+    if (typeof body?.thumbnail !== "string") {
+      return { ok: false, message: FAILED };
+    }
+    this.#current = body.thumbnail;
+    return {
+      ok: true,
+      thumbnail: body.thumbnail,
+      stored: response.status === 201,
+    };
   }
 }

@@ -176,6 +176,62 @@
   overflow-wrap: anywhere;
 }
 
+/*
+ * 「サムネイル」の行 (#891 / ADR 0135)。今の 1 枚を小さく出し、押すと撮影モード。
+ * 無ければ空の枠。撮影モードの間は主色の枠で押下を示す (主色は選択中の印 — ADR 0067)。
+ */
+.sketch-thumbnail {
+  display: grid;
+  gap: calc(var(--unit) / 2);
+  justify-items: start;
+}
+
+.sketch-thumbnail-button {
+  display: block;
+  box-sizing: border-box;
+  width: calc(var(--unit) * 12);
+  aspect-ratio: 1;
+  padding: 0;
+  border: var(--stroke-rule) solid var(--rule);
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+.sketch-thumbnail-button[data-empty] {
+  border-style: dashed;
+  background: transparent;
+}
+
+.sketch-thumbnail-button img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.sketch-thumbnail-button:hover:not(:disabled) {
+  border-color: var(--fg);
+}
+
+.sketch-thumbnail-button[aria-pressed="true"] {
+  border: var(--stroke) solid var(--accent);
+}
+
+.sketch-thumbnail-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sketch-thumbnail-button:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: var(--focus-offset);
+}
+
+.sketch-thumbnail-note {
+  color: var(--muted);
+}
+
 /* 未申告は控えめに言うだけ。 */
 .sketch-ai-involvement-none {
   color: var(--muted);

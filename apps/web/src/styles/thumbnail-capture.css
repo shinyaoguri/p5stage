@@ -1,0 +1,160 @@
+/*
+ * 撮影モード (#891 / ADR 0135)。組み立ては scripts/sketch/thumbnail-capture.ts。
+ *
+ * 実行プレビュー (`#stage`) の上を枠と案内の覆いが覆い、押す操作を受ける (作品には届かない)。
+ * 覆いは本体の要素で、別オリジンの iframe には何も足さない (要件 5.1)。`#stage` の子に置き、
+ * 透過エディタ (10) とファイルのタブ (11) より上、上端の帯・コンソール (20) より下に重ねる
+ * (分割の仕切りと同じ 15)。分割表示では `#stage` が右半分に寄るので、覆いもそれに従う。
+ *
+ * 見た目は見本帳の試行 (#886 の案 D) を引き継ぐ: 枠は主色の inset の線、長押しで動きを撮って
+ * いる間はライブの琥珀に変わり、経過を出す。撮った後は撮った 1 枚を右下に小さく出す。
+ */
+
+.thumbnail-capture {
+  position: absolute;
+  z-index: 15;
+  inset: 0;
+  box-shadow: inset 0 0 0 var(--stroke) var(--accent);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.thumbnail-capture[hidden],
+.thumbnail-capture-done[hidden] {
+  display: none;
+}
+
+.thumbnail-capture:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 var(--focus-width) var(--accent);
+}
+
+/* 案内と録画の経過。重ねの並べ方では上端の帯の下から、分割では作品の上端から置く。 */
+.thumbnail-capture-guide,
+.thumbnail-capture-recording {
+  position: absolute;
+  top: calc(var(--capture-top, var(--editor-top)) + var(--unit));
+  left: var(--unit);
+  box-sizing: border-box;
+  max-width: calc(100% - var(--unit) * 2);
+  margin: 0;
+  padding: calc(var(--unit) / 2) var(--unit);
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--ui-font-family);
+  font-size: var(--text-label);
+  line-height: 1.6;
+}
+
+html[data-layout="split"] .thumbnail-capture {
+  --capture-top: 0px;
+}
+
+.thumbnail-capture-guide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--unit) / 2) var(--unit);
+  align-items: center;
+  cursor: default;
+}
+
+.thumbnail-capture-recording {
+  display: none;
+  flex-wrap: wrap;
+  gap: 0 var(--unit);
+  align-items: center;
+}
+
+/* 長押しで動きを撮っている間: 枠はライブの琥珀に変わり、経過と進みを出す。案内は引っ込める */
+.thumbnail-capture[data-state="recording"] {
+  box-shadow: inset 0 0 0 var(--stroke) var(--live);
+  cursor: progress;
+}
+
+.thumbnail-capture[data-state="recording"] .thumbnail-capture-guide,
+.thumbnail-capture[data-state="saving"] .thumbnail-capture-guide {
+  display: none;
+}
+
+.thumbnail-capture[data-state="recording"] .thumbnail-capture-recording {
+  display: flex;
+}
+
+.thumbnail-capture[data-state="saving"] {
+  cursor: progress;
+}
+
+.thumbnail-capture-mark {
+  width: calc(var(--unit) * 0.75);
+  height: calc(var(--unit) * 0.75);
+  background: var(--live);
+  animation: thumbnail-capture-blink var(--dur-blink) steps(1) infinite;
+}
+
+.thumbnail-capture-meta {
+  color: var(--muted);
+  font-family: var(--code-font-family);
+}
+
+.thumbnail-capture-bar {
+  flex-basis: 100%;
+  height: calc(var(--unit) / 4);
+  background: var(--rule);
+}
+
+.thumbnail-capture-bar > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--live);
+  transform: scaleX(var(--capture-progress, 0));
+  transform-origin: left;
+}
+
+@keyframes thumbnail-capture-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumbnail-capture-mark {
+    animation: none;
+  }
+}
+
+/* 撮った後: モードを抜け、撮った 1 枚を右下に小さく出す。コンソール (左下) と取り合わない */
+.thumbnail-capture-done {
+  position: absolute;
+  z-index: 15;
+  right: var(--unit);
+  bottom: var(--unit);
+  display: flex;
+  gap: var(--unit);
+  align-items: center;
+  box-sizing: border-box;
+  max-width: calc(100% - var(--unit) * 2);
+  padding: var(--unit);
+  border: var(--stroke) solid var(--fg);
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--ui-font-family);
+  font-size: var(--text-label);
+  pointer-events: none;
+}
+
+.thumbnail-capture-done img {
+  flex: none;
+  width: calc(var(--unit) * 6);
+  height: calc(var(--unit) * 6);
+  border: var(--stroke-rule) solid var(--rule);
+  background: var(--surface);
+  object-fit: contain;
+}
+
+.thumbnail-capture-done p {
+  margin: 0;
+}

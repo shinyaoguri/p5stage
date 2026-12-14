@@ -424,6 +424,14 @@ export class PreviewHost {
     return this.#runFiles !== null && sameSketchFiles(this.#runFiles, files);
   }
 
+  /**
+   * 最後に頼んだ実行が `files` の中身か (#334)。撮影モード (#891 / ADR 0135) が入る前に
+   * 確かめ、違えば入れない理由を見せる ({@link capture} は黙って null を返すだけなので)。
+   */
+  isRunning(files: SketchFiles): boolean {
+    return this.#isRunning(files);
+  }
+
   #notifyRenderWaiters(): void {
     for (const settle of [...this.#renderWaiters]) settle();
   }
