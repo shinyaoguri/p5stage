@@ -204,6 +204,16 @@ const SHOTS = [
       "見本帳の試行 #762 — コレクションのページ 3 案で 1 本を大きく見た状態 (明)",
   },
   {
+    file: "design-thumbnail-register-dark.png",
+    caption:
+      "見本帳の試行 #886 — サムネイルを登録する操作の置き場 3 案 (登録できる・未保存の変更・撮れない作品。暗)",
+  },
+  {
+    file: "design-thumbnail-register-done-light.png",
+    caption:
+      "見本帳の試行 #886 — サムネイルを登録する操作の置き場 3 案で押した後 (明)",
+  },
+  {
     file: "design-collection-folders-dark.png",
     caption:
       "見本帳の試行 #762 — スタジオのページのコレクションの一覧 3 案 (フォルダ。暗)",
@@ -1328,6 +1338,26 @@ test.describe("画面の証跡 @shots", () => {
       await option.locator('[data-tile="working"]').first().click();
     }
     await shootTrial("collection-page", "design-collection-page-big-light.png");
+
+    // サムネイルを登録する操作の置き場の試行 (#886)。押す前 (暗) と、登録できる状態で
+    // 押した後 (明)。
+    await page.emulateMedia({ colorScheme: "dark" });
+    await shootTrial(
+      "thumbnail-register",
+      "design-thumbnail-register-dark.png"
+    );
+    await page.emulateMedia({ colorScheme: "light" });
+    for (const option of await page
+      .locator("#trial-thumbnail-register .design-trial-option")
+      .all()) {
+      await option
+        .locator('[data-state="ready"] [data-control="register"]')
+        .click();
+    }
+    await shootTrial(
+      "thumbnail-register",
+      "design-thumbnail-register-done-light.png"
+    );
   });
 
   test("p5stage の更新の札 @shots", async ({ page }) => {
