@@ -172,10 +172,11 @@ test.describe("エディタの「情報」と編集のドロワー (ADR 0110 決
     await expect(panel.locator("#sketch-info-title")).toHaveText(
       "E2E 作品の情報"
     );
-    // 並びと見出しは作品ページと同じ定義 (sketch-page.spec.ts の同じ検査と対)。
+    // 並びと見出しは作品ページと同じ定義 (sketch-page.spec.ts の同じ検査と対)。エディタだけ
+    // 先頭に「サムネイル」の行がある (撮影モードの入口 — #891 / ADR 0135)。
     expect(
-      (await panel.locator(".sketch-facts dt").allTextContents()).slice(0, 3)
-    ).toEqual(["公開範囲", "ライセンス", "AI の関与"]);
+      (await panel.locator(".sketch-facts dt").allTextContents()).slice(0, 4)
+    ).toEqual(["サムネイル", "公開範囲", "ライセンス", "AI の関与"]);
     // 作者と更新は題の下の 1 行 (#549)。
     await expect(panel.locator("#sketch-info-byline a")).toHaveText("e2e-user");
     await expect(

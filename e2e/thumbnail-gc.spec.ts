@@ -1,9 +1,12 @@
 /**
- * 生きている作品の、古い版のサムネイルの回収 (#189 / ADR 0036)。
+ * 生きている作品の、外れたサムネイルの回収 (#189 / ADR 0036、差し替えの予定表は #891 /
+ * ADR 0134)。
  *
- * 回収は Cron からしか走らず、材料は D1 (今の 1 枚) と R2 (上がっている画像と、その時刻) の
- * 両方にある。単体テストは「どれを消すか」の判断までしか見られないので、**保存の経路で
- * 実際に上がったサムネイルが、消えてよいものだけ消える**ことはここでしか確かめられない。
+ * 回収は Cron からしか走らず、材料は D1 (今の 1 枚と差し替えの予定表) と R2 (上がっている画像) の
+ * 両方にある。単体テストは「どれを消すか」の判断までしか見られないので、**撮影モードで
+ * 実際に差し替えたサムネイルが、消えてよいものだけ消える**ことはここでしか確かめられない。
+ * 予定表の回収と総当たりの回収 (ADR 0036) のどちらが消したかはここでは区別しない
+ * (どちらも同じ Cron で走る。予定表だけの振る舞いは `thumbnail-retirements.test.ts` が見る)。
  *
  * 消えたことは**サムネイルの配信** (`/t/`) で見る。配信は D1 を引かず R2 にあるものを
  * 配るだけなので、R2 から消えたかどうかが外から読める。ブラウザのキャッシュを通さないよう、`page.request` で引く。
@@ -19,7 +22,7 @@ import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   login,
   openEditor,
-  runButton,
+  registerThumbnail,
   saveAgain,
   saveNewSketch,
   typeIntoEditor,
@@ -59,35 +62,10 @@ async function signedInEditor(page: Page): Promise<void> {
   await openEditor(page);
 }
 
-/**
- * そのコードを流し込んで実行する。
- *
- * 画面が差し替わるのを待たずに返す (`thumbnail.spec.ts` と同じ)。すぐ保存すると、
- * 撮れる画像が**前の実行のもの**になることがある — 撮影は「今表示している文書」を撮り、
- * 差し替えは p5 の読み込みを待つため。ここで見るのは画像の中身ではなく、サムネイルが
- * 置かれて消えることなので、どちらの画像でも構わない。**「サムネイルが撮れないこと」を
- * この関数の後の保存に期待してはいけない** (下の `saveWithoutCapture`)。
- */
+/** そのコードを流し込んで実行する。 */
 async function runSketch(page: Page, code: string): Promise<void> {
   await typeIntoEditor(page, code);
   await page.keyboard.press("ControlOrMeta+Enter");
-}
-
-/**
- * サムネイルが撮れない形で、今の中身を保存する。
- *
- * **止めてから保存する。** 停止は実行環境の 2 枚のフレームを空にするので、保存が
- * 着地したときに撮れる文書が無い。停止 (`stop`) と撮影 (`capture`) は同じ窓へ順に
- * 届くメッセージなので、読み込みの速さや保存のリクエストにかかる時間に依らない。
- *
- * 「canvas を作らないコードを実行して保存する」では決まらない。差し替えの前に保存が
- * 着地すると、まだ表示されている前の実行の canvas が新しい版のサムネイルとして撮れてしまう。
- */
-async function saveWithoutCapture(page: Page): Promise<void> {
-  // 実行中の ▶/■ は「停止」。押すと止まる (実行はしない)。
-  await runButton(page).click();
-  await expect(runButton(page)).toHaveAttribute("data-running", "false");
-  await saveAgain(page);
 }
 
 /** cookie を持たない閲覧者として作品ページを開く。 */
@@ -165,8 +143,8 @@ async function sweepUntilGone(page: Page, url: string): Promise<void> {
     .toBe(404);
 }
 
-test.describe("古い版のサムネイルの回収", () => {
-  test("保存し直すと、前の版のサムネイルは猶予の後に消え、今の版のサムネイルは残る", async ({
+test.describe("外れたサムネイルの回収", () => {
+  test("撮り直すと、前の 1 枚は猶予の後に消え、今の 1 枚は残る", async ({
     page,
     browser,
   }) => {
@@ -191,6 +169,7 @@ test.describe("古い版のサムネイルの回収", () => {
 
     await runSketch(page, solidSketch("0,0,255"));
     await saveAgain(page);
+    await registerThumbnail(page);
     const second = await waitForThumbnail(viewer, first);
 
     await sweepUntilGone(viewer, first);
@@ -203,7 +182,7 @@ test.describe("古い版のサムネイルの回収", () => {
     await viewer.context().close();
   });
 
-  test("撮れない版を保存しても、最後に撮れた 1 枚は残る", async ({
+  test("版が進んでも、作者が選んだ 1 枚は古い版のものでも残る", async ({
     page,
     browser,
   }) => {
@@ -215,7 +194,7 @@ test.describe("古い版のサムネイルの回収", () => {
     await runSketch(page, solidSketch("255,0,0"));
     const sketchId = await saveNewSketch(
       page,
-      "回収: 撮れない版がある作品",
+      "回収: 版が進んだ作品",
       "unlisted"
     );
 
@@ -225,13 +204,14 @@ test.describe("古い版のサムネイルの回収", () => {
 
     await runSketch(page, solidSketch("0,0,255"));
     await saveAgain(page);
+    await registerThumbnail(page);
     const second = await waitForThumbnail(viewer, first);
     const capturedRevision = await shownRevision(viewer);
 
-    // 書き換えて、実行せずに止めてから保存する。版は進むがサムネイルは撮れないので、
-    // 作品の顔は**今の版より古い 1 枚**を指したままになる (ADR 0019 の決定 3)。
-    await typeIntoEditor(page, solidSketch("0,255,0"));
-    await saveWithoutCapture(page);
+    // 書き換えて保存する。版は進むが、自動では撮らない (ADR 0134) ので、作品の顔は
+    // **今の版より古い 1 枚**を指したままになる。
+    await runSketch(page, solidSketch("0,255,0"));
+    await saveAgain(page);
     await expect
       .poll(
         async () => {
@@ -247,7 +227,7 @@ test.describe("古い版のサムネイルの回収", () => {
     // 証拠になる — これが無いと、下の「残っている」が単に回収が来ていないだけでも通る。
     await sweepUntilGone(viewer, first);
 
-    // 最後に撮れた 1 枚は、今の版のサムネイルでなくても、猶予を過ぎていても残る。
+    // 選んだ 1 枚は、今の版のサムネイルでなくても、猶予を過ぎていても残る。
     expect(await thumbnailStatus(viewer, second)).toBe(200);
     await viewer.reload();
     expect(await shownRevision(viewer)).not.toBe(capturedRevision);

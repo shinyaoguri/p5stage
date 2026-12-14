@@ -8,14 +8,22 @@
  * 録れる形式 (MP4 / WebM) はブラウザ次第なので、形式は 2 つのどちらかであることだけを
  * 見る。形式の選び方と署名の確かめは単体テストが見る。
  *
- * 公開作品だけを撮ること・間引き・形式の取り違えは単体テスト
+ * 自動で撮るのは公開作品で動画がまだ無いときだけであること・形式の取り違えは単体テスト
  * (`motion-uploader.test.ts` / `thumbnail.test.ts` / `thumbnail-store.test.ts`) が見る。
+ * 作者が撮影モードの長押しで撮る道 (#891 / ADR 0135) は、公開範囲を問わないことをここで見る。
  */
 
 import { expect, test, type Page } from "@playwright/test";
 
 import { FAKE_VIEWER } from "./fake-github/viewer";
-import { login, openEditor, saveNewSketch, typeIntoEditor } from "./helpers";
+import {
+  enterCaptureMode,
+  login,
+  openEditor,
+  registrationResponse,
+  saveNewSketch,
+  typeIntoEditor,
+} from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 
 /** 毎フレーム色が変わる (= 動いている) スケッチ (1 行 — helpers.ts の作法)。 */
@@ -30,17 +38,17 @@ async function signedInEditor(page: Page): Promise<void> {
 }
 
 test.describe("動くサムネイル", () => {
-  test("公開作品を保存すると数秒の動画が撮られ、一覧のカードで再生される", async ({
+  test("公開作品を最初に保存すると数秒の動画が撮られ、一覧のカードで再生される", async ({
     page,
     browser,
   }) => {
-    // 保存 → 静止画 → 3 秒の撮影 → 送信 → 一覧での再生までを通すので、既定より長く取る。
+    // 保存 → 静止画 → 2 秒の撮影 → 送信 → 一覧での再生までを通すので、既定より長く取る。
     test.setTimeout(90_000);
     await signedInEditor(page);
     await typeIntoEditor(page, MOVING_SKETCH);
     await page.keyboard.press("ControlOrMeta+Enter");
 
-    // 静止画が置けた後に撮る (撮影 3 秒 + 送信)。
+    // 最初の静止画が置けた後に撮る (撮影 2 秒 + 送信)。
     const upload = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
@@ -71,7 +79,10 @@ test.describe("動くサムネイル", () => {
       .toBe(1);
 
     const src = await video.getAttribute("src");
-    expect(src).toMatch(new RegExp(`/t/[^/]+/[0-9a-f]+\\.${extension}$`));
+    // 識別子は版と撮影の印 (ADR 0134)。
+    expect(src).toMatch(
+      new RegExp(`/t/[^/]+/[0-9a-f]+~[0-9a-z]+\\.${extension}$`)
+    );
     // 配信ホストから出ている (本体のオリジンでは配らない — ADR 0014)。
     expect(new URL(src ?? "").origin).not.toBe(WEB_ORIGIN);
     expect(await video.getAttribute("poster")).toMatch(/\.png$/);
@@ -129,5 +140,39 @@ test.describe("動くサムネイル", () => {
       )
     ).toBe(true);
     await calm.context().close();
+  });
+  test("撮影モードで長押しすると、限定公開の作品でもその動きと押したコマを登録できる (#891)", async ({
+    page,
+  }) => {
+    // 長押しの確定 (0.4 秒) + 2 秒の撮影 + 送信を通すので、既定より長く取る。
+    test.setTimeout(60_000);
+    await signedInEditor(page);
+    await typeIntoEditor(page, MOVING_SKETCH);
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await saveNewSketch(page, `長押しの作品 ${Date.now()}`, "unlisted");
+
+    const overlay = await enterCaptureMode(page);
+    const still = registrationResponse(page, "thumbnail");
+    const motion = registrationResponse(page, "motion");
+    const box = await overlay.boundingBox();
+    if (box === null) throw new Error("撮影モードの覆いが見えていません");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    // 長押しと決まったら、その瞬間から動きを撮る。経過が出る。
+    await expect(overlay).toHaveAttribute("data-state", "recording");
+    await expect(overlay.locator(".thumbnail-capture-meta")).toContainText(
+      "/ 2.0 秒"
+    );
+    await page.mouse.up();
+
+    // 押した瞬間のコマと、動きの両方を登録する (カードは静止画を動画の poster にする)。
+    expect((await still).status()).toBe(201);
+    const response = await motion;
+    expect(response.status()).toBe(201);
+    expect(["video/mp4", "video/webm"]).toContain(
+      response.request().headers()["content-type"] ?? ""
+    );
+    await expect(overlay).toBeHidden();
+    await expect(page.locator("#thumbnail-capture-done")).toContainText("動き");
   });
 });
