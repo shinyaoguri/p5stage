@@ -408,3 +408,117 @@ test.describe("スタジオのページのコレクションの一覧の案 (#76
     });
   }
 });
+
+test.describe("サムネイルを登録する操作の置き場の案 (#886)", () => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`3 案とも登録できる・未保存の変更・撮れない作品を描き分け、狭い画面に収まる (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 360, height: 800 });
+      await page.goto("/design#trial-thumbnail-register");
+      const trial = page.locator("#trial-thumbnail-register");
+      await expect(trial.locator(".design-trial-issue")).toHaveAttribute(
+        "href",
+        /\/issues\/886$/
+      );
+      const options = trial.locator(".design-trial-option");
+      await expect(options).toHaveCount(3);
+      // 作品の画面は CSS の模様で、他人のコードを動かさない。
+      await expect(trial.locator("iframe")).toHaveCount(0);
+
+      for (const option of await options.all()) {
+        const label = await option.getAttribute("data-option");
+        const state = (key: string) => option.locator(`[data-state="${key}"]`);
+        const register = (key: string) =>
+          state(key).locator('[data-control="register"]');
+        const part = (key: string, name: string) =>
+          state(key).locator(`[data-part="${name}"]`);
+        await expect(option.locator("[data-state]")).toHaveCount(3);
+
+        // 案ごとの置き場: A は作品情報のパネルの行、B は実行プレビューの上、C は帯。
+        const place = {
+          A: '[data-part="row"]',
+          B: '[data-part="stage"]',
+          C: ".tr-bar",
+        }[label as "A" | "B" | "C"];
+        for (const key of ["ready", "dirty", "blocked"]) {
+          await expect(
+            state(key).locator(`${place} [data-control="register"]`)
+          ).toBeVisible();
+        }
+
+        // 登録できる: 押すと押した後の見え方になり、公開作品は動きも撮ると言う。
+        await expect(register("ready")).toBeEnabled();
+        await expect(part("ready", "motion")).toContainText("秒の動きも");
+        await expect(part("ready", "done")).toBeHidden();
+        await register("ready").click();
+        await expect(part("ready", "done")).toBeVisible();
+        await expect(part("ready", "done")).toContainText(
+          "サムネイルにしました"
+        );
+
+        // 保存していない変更: A と B は押せず、理由を見せる。C は保存してから撮るので押せる。
+        await expect(part("dirty", "reason")).toBeVisible();
+        if (label === "C") {
+          await expect(register("dirty")).toBeEnabled();
+          await expect(part("dirty", "reason")).toContainText("保存してから");
+          await register("dirty").click();
+          await expect(part("dirty", "done")).toBeVisible();
+        } else {
+          await expect(register("dirty")).toBeDisabled();
+          await expect(part("dirty", "reason")).toContainText(
+            "保存していない変更があります"
+          );
+        }
+
+        // 撮れない作品: どの案も押せず、撮れないことを言う。
+        await expect(register("blocked")).toBeDisabled();
+        await expect(part("blocked", "reason")).toContainText("撮れません");
+
+        expect(
+          await option.evaluate((el) => el.scrollWidth - el.clientWidth)
+        ).toBeLessThanOrEqual(0);
+      }
+
+      // B は撮った 1 枚を実行プレビューの中に小さく出し、元に戻せる。
+      const readyB = trial.locator(
+        '.design-trial-option[data-option="B"] [data-state="ready"]'
+      );
+      const confirm = readyB.locator('[data-part="done"]');
+      const stage = readyB.locator('[data-part="stage"]');
+      const [c, s] = [await confirm.boundingBox(), await stage.boundingBox()];
+      if (c === null || s === null) throw new Error("確認が描かれていません");
+      expect(c.x).toBeGreaterThanOrEqual(s.x);
+      expect(c.x + c.width).toBeLessThanOrEqual(s.x + s.width);
+      await confirm.getByText("元に戻す").click();
+      await expect(confirm).toBeHidden();
+    });
+  }
+
+  test("広い画面では C の文字付きのボタンも帯からはみ出さない", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/design#trial-thumbnail-register");
+    const trial = page.locator("#trial-thumbnail-register");
+    // 広い幅では帯のボタンに文字が添わる (ADR 0110 決定 5)。
+    await expect(
+      trial
+        .locator(
+          '.design-trial-option[data-option="C"] [data-state="ready"] [data-control="register"]'
+        )
+        .getByText("保存してサムネイルにする")
+    ).toBeVisible();
+    for (const bar of await trial.locator(".tr-bar").all()) {
+      expect(
+        await bar.evaluate((el) => el.scrollWidth - el.clientWidth)
+      ).toBeLessThanOrEqual(0);
+    }
+    for (const option of await trial.locator(".design-trial-option").all()) {
+      expect(
+        await option.evaluate((el) => el.scrollWidth - el.clientWidth)
+      ).toBeLessThanOrEqual(0);
+    }
+  });
+});
