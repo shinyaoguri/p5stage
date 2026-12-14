@@ -57,20 +57,64 @@ export async function purgeSketchContent(
 }
 
 /** 1 回の起動で再処理する tombstone の数。消し残しはふつう起きないので小さくてよい。 */
-const SWEEP_LIMIT = 20;
+export const DELETED_SKETCH_SWEEP_LIMIT = 20;
+
+/**
+ * 1 回の起動の結果。ほかの日次ジョブと同じく 1 行のログに残し、運営が滞留を見分ける
+ * 材料にする (#710 / `docs/operations.md` の「日次 Cron」)。
+ */
+export interface DeletedSketchSweepReport {
+  /** 引いた消し残しの数。 */
+  readonly pending: number;
+  /** 消し切れた数。 */
+  readonly purged: number;
+  /** 失敗して次の起動へ回した数。 */
+  readonly failed: number;
+  /** 上限まで引いたか。続く日が多ければ、消し残しが 1 起動の上限を上回って溜まっている。 */
+  readonly limited: boolean;
+}
+
+/**
+ * 引いた消し残しを 1 件ずつ消す。1 件の失敗で残りを止めない (次の起動がまた引く)。
+ */
+export async function purgePendingDeletions(
+  pending: readonly { readonly id: string; readonly gistId: string | null }[],
+  purge: (sketchId: string, gistId: string | null) => Promise<void>,
+  limit: number
+): Promise<DeletedSketchSweepReport> {
+  let purged = 0;
+  let failed = 0;
+  for (const sketch of pending) {
+    try {
+      await purge(sketch.id, sketch.gistId);
+      purged += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  return {
+    pending: pending.length,
+    purged,
+    failed,
+    limited: pending.length >= limit,
+  };
+}
 
 /**
  * 削除の要求の中で消し切れなかった R2 を後から消す (Cron)。
  *
- * 1 件の失敗で残りを止めない。次の起動がまた処理する。
+ * 0 件の日も結果を残す — 上限に張り付いていないことも、見張る側には要る。
  */
-export async function sweepDeletedSketches(): Promise<void> {
-  const pending = await listUnpurgedDeletions(env.DB, SWEEP_LIMIT);
-  for (const sketch of pending) {
-    try {
-      await purgeSketchContent(sketch.id, sketch.gistId);
-    } catch {
-      // 次の起動で再処理する。
-    }
-  }
+export async function sweepDeletedSketches(): Promise<DeletedSketchSweepReport> {
+  const pending = await listUnpurgedDeletions(
+    env.DB,
+    DELETED_SKETCH_SWEEP_LIMIT
+  );
+  const report = await purgePendingDeletions(
+    pending,
+    purgeSketchContent,
+    DELETED_SKETCH_SWEEP_LIMIT
+  );
+  console.log(`deleted-sketches ${JSON.stringify(report)}`);
+  return report;
 }

@@ -190,3 +190,10 @@ upgrade のステータスが読めないので、503 だとクライアント�
 **ADR 0088 で覆した。** PR の CI は web の版を上げなくなった (`wrangler deploy --dry-run` だけ — #347)
 ので、code 10211 の失敗そのものが起きず、skip の扱いと PR へのお知らせを消した。DO の migration は
 これまでどおり main への `wrangler deploy` が適用する。web のプレビュー URL が出ないことは変わらない。
+
+## 追記 (2026-12-14): 本番は Workers Paid (ADR 0136)
+
+決定 2 の「SQLite backend を宣言しているのは、Workers Free plan で使える Durable Objects が SQLite backend
+のものに限られるため」は、本番が Free で動くという意味ではない。本番は Workers Paid で (ADR 0136)、
+日次 Cron の予算 (ADR 0047) が Paid を要する。SQLite backend はどちらのプランでも使えるので宣言は変えない。
+文脈と影響の Free の枠による見積もりは、量の目安として読む (ADR 0136 決定 2)。

@@ -39,6 +39,8 @@
   // 日次の定期実行。載っているジョブ (記録・集計・各種の回収とバックフィル) と順序は
   // src/worker.ts の scheduled が持つ。どれも日次で足りる — たとえば孤児 blob の回収は
   // 猶予期間 (既定 7 日) の方がずっと長く、間隔を詰めても早まるのは最大 1 日だけ。
+  // 1 起動の D1 クエリの予算は ADR 0047 が正本で、Workers Paid の上限 (1 起動 1,000) を要する
+  // (本番は Paid — ADR 0136。Free の 50 では走りきらない)。ジョブを足すときは表に行を足す。
   "triggers": {
     "crons": ["17 4 * * *"],
   },
@@ -124,9 +126,9 @@
   // 準リアルタイム同期の配信 (Phase 4-2 / ADR 0017)。作品 1 件 = DO 1 つで、
   // 流すのはリビジョン SHA だけ (中身は上の CONTENT から配る)。
   //
-  // `new_sqlite_classes` — Workers Free plan で使える Durable Objects は
-  // **SQLite backend のものに限られる**。このクラスはストレージを使わないが、
-  // 宣言は SQLite 側にしておく (無料枠で動くことが要件)。
+  // `new_sqlite_classes` — このクラスはストレージを使わないが、宣言は SQLite backend に
+  // しておく。SQLite backend は Workers Free・Paid のどちらでも使える (Free で使えるのは
+  // SQLite backend だけ)。本番は Paid (ADR 0136)。
   "durable_objects": {
     "bindings": [
       {

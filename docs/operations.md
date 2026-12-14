@@ -135,6 +135,65 @@ Cloudflare Web Analytics のビーコンを、本番の `/` と `/explore` の�
   送信先をテストの中で差し替える (`e2e/web-analytics.spec.ts`)。ほかのテストからも外へ出ない
   よう、E2E のブラウザはこの 2 つのホストの名前を引けない (`playwright.config.ts`)
 
+## 日次 Cron (前提のプランと見張り — #710 / ADR 0047・0136)
+
+本体の Worker は毎日 04:17 UTC (13:17 JST) に 1 回起動し、記録・集計・ライブと編集の後始末・
+消し残しの回収・埋め戻しを順に走らせる (ジョブと順序の正本は `apps/web/src/worker.ts` の
+`scheduled` と `lib/cron/daily.ts`)。どのジョブも 1 起動の上限まで進めて続きの位置を D1 に残し、
+翌日の起動が続きから再開する。
+
+### 前提のプラン: Workers Paid
+
+**本番は Workers Paid** (ADR 0136)。日次 Cron は 1 起動で D1 を定常約 616 クエリ・サブリクエストを
+約 2,300 使い、Paid の上限 (1 起動 D1 1,000・サブリクエスト 10,000) を要する。Free (どちらも 50) に
+下げると最初の数ジョブで上限に当たり、回収が進まずに R2 と D1 に溜まり続ける。
+
+- 1 起動の予算の正本は ADR 0047 の表 (と追記)。ここには写さない
+- **ジョブを足す・上限を変えるときは**、ADR 0047 に追記で行を足し、定常の合計が D1 1,000 に収まるかを
+  確かめる。結果をここで見張れるよう、ジョブは 1 起動ごとに `<ジョブ名> {…}` の 1 行を `console.log` で残す
+
+### 追いつかない状態の見分け方
+
+ダッシュボードの Workers Logs (Workers & Pages → p5stage-web → Logs。`observability` は有効) で、
+Cron の起動のログをジョブ名で引く。**1 日だけなら気にしなくてよい** (続きは翌日に回る)。
+次のどれかが**何日も続く**なら、流入が 1 起動の上限を上回って滞留している。
+
+| ログの行 | 滞留の兆し |
+|---|---|
+| `定期実行のジョブが失敗しました: <名前>` (error) | 同じジョブが毎日落ちている。そのジョブの続きが進んでいない |
+| `revision-retention {…}` | `stoppedBy` が `queries` か `time` (1 周を終えると `lap`) |
+| `thumbnail-retirements {…}` | `stopped` が `budget` か `time` (尽きると `drained`) |
+| `asset-gc {…}` | `collected` が上限の 200 に張り付く |
+| `orphan-gist-gc {…}` | `collected` が上限の 20 に張り付く。`failed` が続く |
+| `deleted-sketches {…}` | `limited` が `true` (上限の 20 まで引いた)。`failed` が続く |
+| `thumbnail-gc {…}` | `wrapped: true` (1 周した) が長く出ない。1 周にかかる日数が伸びていく |
+| `view-fold {…}` | `days` が毎日 7 日分 (さかのぼりの上限)、または `failedDay` が出る |
+
+量を直接見るなら、本番の D1 を読むだけのクエリで数える (`--remote` は本番。書き込む文は打たない)。
+
+```bash
+# 削除した作品の消し残し (deleted-sketches)
+npx wrangler d1 execute p5stage --remote --cwd apps/web --command "SELECT COUNT(*) FROM sketches WHERE deleted_at IS NOT NULL AND content_purged_at IS NULL"
+```
+
+```bash
+# 期限を過ぎたのに残っている差し替えのサムネイル (thumbnail-retirements)
+npx wrangler d1 execute p5stage --remote --cwd apps/web --command "SELECT COUNT(*) FROM thumbnail_retirements WHERE due_at <= unixepoch() * 1000"
+```
+
+```bash
+# 回収待ちの blob と Gist。いちばん古い印が猶予 (既定 7 日) よりずっと前なら追いついていない
+npx wrangler d1 execute p5stage --remote --cwd apps/web --command "SELECT 'blobs', COUNT(*), datetime(MIN(orphaned_at) / 1000, 'unixepoch') FROM blobs WHERE orphaned_at IS NOT NULL UNION ALL SELECT 'gists', COUNT(*), datetime(MIN(orphaned_at) / 1000, 'unixepoch') FROM orphan_gists"
+```
+
+```bash
+# 各ジョブの続きの位置と、最後に進んだ時刻
+npx wrangler d1 execute p5stage --remote --cwd apps/web --command "SELECT key, value, datetime(updated_at / 1000, 'unixepoch') FROM gc_state ORDER BY key"
+```
+
+滞留が続くときは、そのジョブの上限を ADR 0047 の予算の内で引き上げるか、ADR 0133 (古い版の片付け) と
+同じく 1 起動の仕事を件数でなく予算で切る形に改める。
+
 ## リリース (版のタグ)
 
 版はタグ (`v0.x.y`) と GitHub Release だけで表し、リポジトリのファイルは変えない (ADR 0049)。
