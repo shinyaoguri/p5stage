@@ -31,16 +31,80 @@ export const MAX_THUMBNAIL_EDGE = 1200;
 export const THUMBNAIL_ROUTE_PREFIX = "/t/";
 
 /**
+ * サムネイルの識別子の、版と撮影の印の区切り (#891 / ADR 0134)。
+ *
+ * `~` は URL の非予約文字 (RFC 3986) で、R2 のキーにもそのまま書ける。版 (16 進) にも
+ * 印 (base36) にも現れないので、区切りを取り違えない。
+ */
+export const THUMBNAIL_MARK_SEPARATOR = "~";
+
+/** 版の書き方。web の `isRevisionSha` と同じ幅で受ける (短縮形・SHA-256 も通す)。 */
+const REVISION = /^[0-9a-f]{7,64}$/;
+
+/** 撮影の印の書き方。小文字の base36 だけ (`thumbnailMark` が作る形)。 */
+const MARK = /^[0-9a-z]{1,16}$/;
+
+/** サムネイルの識別子を読んだもの。 */
+export interface ThumbnailId {
+  /** 撮った版。照合 (`current_revision = ?`) はこの部分で行う。 */
+  readonly revision: string;
+  /** 撮影の印。印の無い旧形式 (`<revision>` だけ) なら null。 */
+  readonly mark: string | null;
+}
+
+/**
+ * サムネイルの識別子 (`<revision>~<撮影の印>`) を作る (#891 / ADR 0134)。
+ *
+ * 作者が同じ版で撮り直せるよう、版に撮影ごとの印を足す。**書いた画像は変わらない**
+ * (同じキーに別の中身を書かない) という性質 (ADR 0019 決定 3) を保ったまま、同じ版に
+ * 何枚でも置ける。
+ */
+export function formatThumbnailId(revision: string, mark: string): string {
+  return `${revision}${THUMBNAIL_MARK_SEPARATOR}${mark}`;
+}
+
+/**
+ * {@link formatThumbnailId} の逆。印の無い旧形式 (`<revision>`) も読む。形が違えば null。
+ *
+ * 値は URL のファイル名・R2 のキー・台帳の列から来るので、版と印の文字だけを通す
+ * (`..` や `/` を R2 まで持って行かない)。
+ */
+export function parseThumbnailId(value: unknown): ThumbnailId | null {
+  if (typeof value !== "string") return null;
+  const at = value.indexOf(THUMBNAIL_MARK_SEPARATOR);
+  const revision = at < 0 ? value : value.slice(0, at);
+  const mark = at < 0 ? null : value.slice(at + 1);
+  if (!REVISION.test(revision)) return null;
+  if (mark !== null && !MARK.test(mark)) return null;
+  return { revision, mark };
+}
+
+/**
+ * 撮影の印を作る。時刻 (ミリ秒) の base36 に、同じミリ秒の 2 枚を分ける乱数の 2 文字を足す。
+ *
+ * 時刻を先に置くので、同じ版の印は撮った順に並ぶ (読み手の手掛かりで、正しさは並びに頼らない)。
+ * `random` は 0 以上 1 未満 (`Math.random()` の値)。
+ */
+export function thumbnailMark(now: number, random: number): string {
+  const time = Math.max(0, Math.floor(now)).toString(36);
+  const salt = Math.floor(Math.min(Math.max(random, 0), 0.999999) * 36 * 36)
+    .toString(36)
+    .padStart(2, "0");
+  return `${time}${salt}`;
+}
+
+/**
  * サムネイルの配信パス。
  *
- * 鍵は **(作品, リビジョン)**。リビジョンまで含めることで、書いた画像は二度と
- * 変わらず (ADR 0011 と同じ考え方)、無効化の仕組みが要らない。
+ * 鍵は **(作品, 識別子)**。識別子は版と撮影の印 (`<revision>~<印>` — ADR 0134。古い
+ * 画像は `<revision>` だけ) で、書いた画像は二度と変わらず (ADR 0011 と同じ考え方)、
+ * 無効化の仕組みが要らない。
  *
  * 作品の ID であって Gist の ID ではない。Gist は作者の記録の置き場で、閲覧者に
  * その場所を渡さない (#445)。
  */
-export function thumbnailPath(sketchId: string, revision: string): string {
-  return `${THUMBNAIL_ROUTE_PREFIX}${sketchId}/${revision}.png`;
+export function thumbnailPath(sketchId: string, thumbnailId: string): string {
+  return `${THUMBNAIL_ROUTE_PREFIX}${sketchId}/${thumbnailId}.png`;
 }
 
 /** 縮小後の寸法。 */
