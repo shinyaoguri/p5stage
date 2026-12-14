@@ -24,6 +24,9 @@ const OTHER_ID = 424242;
 const GIST_ID = "b".repeat(32);
 const REVISION = "c".repeat(40);
 const SKETCH_ID = "Sk3tch_Id-012345";
+/** 撮影の印 (受け取りのエンドポイントが `thumbnailMark` で作る — ADR 0134)。 */
+const MARK = "m1x2y3z4ab";
+const THUMBNAIL_ID = `${REVISION}~${MARK}`;
 
 function sketch(overrides: Partial<Sketch> = {}): Sketch {
   const base = {
@@ -70,18 +73,49 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
 
 describe("planThumbnailUpload", () => {
   it("持ち主が配信中の版に PNG を置ける", () => {
-    const plan = planThumbnailUpload(sketch(), OWNER_ID, REVISION, "image/png");
-    expect(plan).toEqual({ sketchId: SKETCH_ID, revision: REVISION });
+    const plan = planThumbnailUpload(sketch(), OWNER_ID, REVISION, "image/png", MARK);
+    expect(plan).toEqual({
+      sketchId: SKETCH_ID,
+      revision: REVISION,
+      thumbnailId: THUMBNAIL_ID,
+    });
+  });
+
+  it("識別子はサーバーが作った印で、同じ版でも撮るたびに別のキーになる (ADR 0134)", () => {
+    const first = planThumbnailUpload(
+      sketch({ thumbnailRevision: THUMBNAIL_ID }),
+      OWNER_ID,
+      REVISION,
+      "image/png",
+      "m1x2y3z4ac"
+    );
+    expect(first).toMatchObject({ thumbnailId: `${REVISION}~m1x2y3z4ac` });
+  });
+
+  it("印として読めない値では識別子を作らない", () => {
+    expect(() =>
+      planThumbnailUpload(sketch(), OWNER_ID, REVISION, "image/png", "../x")
+    ).toThrow();
   });
 
   it("`charset` などが付いた Content-Type も受ける", () => {
     expect(
-      planThumbnailUpload(sketch(), OWNER_ID, REVISION, "image/PNG; charset=x")
-    ).toEqual({ sketchId: SKETCH_ID, revision: REVISION });
+      planThumbnailUpload(
+        sketch(),
+        OWNER_ID,
+        REVISION,
+        "image/PNG; charset=x",
+        MARK
+      )
+    ).toEqual({
+      sketchId: SKETCH_ID,
+      revision: REVISION,
+      thumbnailId: THUMBNAIL_ID,
+    });
   });
 
   it("他人の作品には置けない (存在も漏らさない)", () => {
-    const plan = planThumbnailUpload(sketch(), OTHER_ID, REVISION, "image/png");
+    const plan = planThumbnailUpload(sketch(), OTHER_ID, REVISION, "image/png", MARK);
     expect(isThumbnailRejection(plan) && plan.status).toBe(404);
   });
 
@@ -90,7 +124,8 @@ describe("planThumbnailUpload", () => {
       sketch({ gistId: null, currentRevision: null }),
       OWNER_ID,
       REVISION,
-      "image/png"
+      "image/png",
+      MARK
     );
     expect(isThumbnailRejection(plan) && plan.code).toBe("unsaved");
   });
@@ -100,7 +135,8 @@ describe("planThumbnailUpload", () => {
       sketch({ gistDeletedAt: 1 }),
       OWNER_ID,
       REVISION,
-      "image/png"
+      "image/png",
+      MARK
     );
     expect(isThumbnailRejection(plan) && plan.code).toBe("gist_deleted");
   });
@@ -110,19 +146,20 @@ describe("planThumbnailUpload", () => {
       sketch(),
       OWNER_ID,
       "d".repeat(40),
-      "image/png"
+      "image/png",
+      MARK
     );
     expect(isThumbnailRejection(plan) && plan.code).toBe("stale_revision");
   });
 
   it("版の指定が無ければ断る", () => {
-    const plan = planThumbnailUpload(sketch(), OWNER_ID, null, "image/png");
+    const plan = planThumbnailUpload(sketch(), OWNER_ID, null, "image/png", MARK);
     expect(isThumbnailRejection(plan) && plan.code).toBe("stale_revision");
   });
 
   it("PNG 以外は受けない", () => {
     for (const type of ["image/svg+xml", "text/html", null]) {
-      const plan = planThumbnailUpload(sketch(), OWNER_ID, REVISION, type);
+      const plan = planThumbnailUpload(sketch(), OWNER_ID, REVISION, type, MARK);
       expect(isThumbnailRejection(plan) && plan.status).toBe(415);
     }
   });
@@ -133,6 +170,22 @@ describe("thumbnailKey", () => {
     expect(thumbnailKey(SKETCH_ID, REVISION)).toBe(
       `thumbs/${SKETCH_ID}/${REVISION}.png`
     );
+  });
+
+  it("撮影の印の付いた識別子のキーも、旧形式のキーも読み戻せる (ADR 0134)", () => {
+    expect(parseThumbnailKey(thumbnailKey(SKETCH_ID, THUMBNAIL_ID))).toEqual({
+      sketchId: SKETCH_ID,
+      revision: THUMBNAIL_ID,
+    });
+    expect(parseThumbnailKey(thumbnailKey(SKETCH_ID, REVISION))).toEqual({
+      sketchId: SKETCH_ID,
+      revision: REVISION,
+    });
+  });
+
+  it("識別子として読めないファイル名のキーは読まない", () => {
+    expect(parseThumbnailKey(`thumbs/${SKETCH_ID}/${REVISION}~.png`)).toBeNull();
+    expect(parseThumbnailKey(`thumbs/${SKETCH_ID}/not-a-sha.png`)).toBeNull();
   });
 });
 
@@ -162,40 +215,68 @@ describe("readUploadLayout (ADR 0040)", () => {
 describe("planMotionUpload (ADR 0042)", () => {
   it("持ち主が公開作品の配信中の版に動画を置ける", () => {
     expect(
-      planMotionUpload(sketch(), OWNER_ID, REVISION, "video/webm;codecs=vp8")
+      planMotionUpload(
+        sketch(),
+        OWNER_ID,
+        REVISION,
+        "video/webm;codecs=vp8",
+        MARK
+      )
     ).toEqual({
       sketchId: SKETCH_ID,
-      ref: { revision: REVISION, mime: "video/webm" },
+      revision: REVISION,
+      ref: { revision: THUMBNAIL_ID, mime: "video/webm" },
     });
-    expect(planMotionUpload(sketch(), OWNER_ID, REVISION, "video/mp4")).toEqual(
-      { sketchId: SKETCH_ID, ref: { revision: REVISION, mime: "video/mp4" } }
-    );
+    expect(
+      planMotionUpload(sketch(), OWNER_ID, REVISION, "video/mp4", MARK)
+    ).toEqual({
+      sketchId: SKETCH_ID,
+      revision: REVISION,
+      ref: { revision: THUMBNAIL_ID, mime: "video/mp4" },
+    });
   });
 
-  it("限定公開の作品には置けない (一覧に出ないので誰にも見えない)", () => {
+  it("作者が撮った動きは限定公開の作品にも置ける (ADR 0134)", () => {
     expect(
       planMotionUpload(
         sketch({ visibility: "unlisted" }),
         OWNER_ID,
         REVISION,
-        "video/webm"
+        "video/webm",
+        MARK
+      )
+    ).toMatchObject({ ref: { revision: THUMBNAIL_ID } });
+  });
+
+  it("自動で撮った最初の 1 本は、限定公開の作品には置かない", () => {
+    expect(
+      planMotionUpload(
+        sketch({ visibility: "unlisted" }),
+        OWNER_ID,
+        REVISION,
+        "video/webm",
+        MARK,
+        true
       )
     ).toMatchObject({ status: 409, code: "not_public" });
+    expect(
+      planMotionUpload(sketch(), OWNER_ID, REVISION, "video/webm", MARK, true)
+    ).toMatchObject({ ref: { revision: THUMBNAIL_ID } });
   });
 
   it("静止画と同じ条件で断る (持ち主・版)", () => {
     expect(
-      planMotionUpload(sketch(), OTHER_ID, REVISION, "video/webm")
+      planMotionUpload(sketch(), OTHER_ID, REVISION, "video/webm", MARK)
     ).toMatchObject({ status: 404 });
     expect(
-      planMotionUpload(sketch(), OWNER_ID, "d".repeat(40), "video/webm")
+      planMotionUpload(sketch(), OWNER_ID, "d".repeat(40), "video/webm", MARK)
     ).toMatchObject({ status: 409, code: "stale_revision" });
   });
 
   it("動画以外の形式は断る", () => {
     for (const type of ["image/png", "video/quicktime", null]) {
       expect(
-        planMotionUpload(sketch(), OWNER_ID, REVISION, type)
+        planMotionUpload(sketch(), OWNER_ID, REVISION, type, MARK)
       ).toMatchObject({ status: 415 });
     }
   });
@@ -211,6 +292,14 @@ describe("motionKey / parseMotionKey (ADR 0042)", () => {
     expect(parseMotionKey(motionKey(SKETCH_ID, ref))).toEqual({
       sketchId: SKETCH_ID,
       ref,
+    });
+  });
+
+  it("撮影の印の付いた識別子の動画もラウンドトリップする (ADR 0134)", () => {
+    const marked = { revision: THUMBNAIL_ID, mime: "video/webm" } as const;
+    expect(parseMotionKey(motionKey(SKETCH_ID, marked))).toEqual({
+      sketchId: SKETCH_ID,
+      ref: marked,
     });
   });
 

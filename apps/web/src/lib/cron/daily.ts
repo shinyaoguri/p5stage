@@ -25,6 +25,7 @@ export interface DailyJobs {
   readonly runRevisionBackfill: () => Promise<{ readonly done: boolean }>;
   readonly runOrphanGistGc: () => Promise<unknown>;
   readonly runRevisionRetention: () => Promise<unknown>;
+  readonly runThumbnailRetirements: () => Promise<unknown>;
   readonly runThumbnailGc: () => Promise<unknown>;
   readonly runListingHoldBackfill: () => Promise<unknown>;
 }
@@ -78,6 +79,9 @@ export async function runDailyJobs(
       await run("revision-retention", jobs.runRevisionRetention);
     }
   }
+  // 差し替えで外れたサムネイル (#800 / ADR 0134)。区切り (顔の 1 枚を進める) の後に、
+  // 予定表の期限の来た行だけを読む軽いジョブ。総当たりの回収より先に置く。
+  await run("thumbnail-retirements", jobs.runThumbnailRetirements);
   await run("thumbnail-gc", jobs.runThumbnailGc);
   await run("listing-hold-backfill", jobs.runListingHoldBackfill);
 }

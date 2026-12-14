@@ -1,9 +1,10 @@
 /**
  * サムネイルの置き場と、受け付けてよいかの判断 (Phase 4-4 / ADR 0019)。
  *
- * 実体は配信用の R2 (`CONTENT`)。**正本ではない** — 失っても次の保存で撮り直せる
+ * 実体は配信用の R2 (`CONTENT`)。**正本ではない** — 失っても作者が撮り直せる
  * ので、アセット (`BLOBS`) ではなくリビジョンのコピーと同じ寿命の側に置く。
- * キーが `(sketchId, revision)` なので書いた画像は二度と変わらず、無効化が要らない
+ * キーが `(sketchId, 識別子)` で、識別子は版と撮影の印 (`<revision>~<印>` — ADR 0134。
+ * 古い画像は `<revision>` だけ)。書いた画像は二度と変わらず、無効化が要らない
  * (`revision-store.ts` と同じ考え方 — ADR 0011)。
  *
  * 鍵の主体は**作品**で、Gist ではない。サムネイルは作品のページとカードのための
@@ -11,16 +12,20 @@
  * 作者の記録の置き場で、閲覧者にその場所を渡さない (#445)。
  *
  * 消える道は 2 つ。作品ごと消える場合 (`purge.ts`) と、今の 1 枚に置き換わってから
- * 猶予を過ぎた古い版の回収 (`thumbnail-gc.ts` — ADR 0036)。**保存の経路では消さない。**
+ * 猶予を過ぎた古い 1 枚の回収 (差し替えの予定表 `thumbnail-retirements.ts` — ADR 0134。
+ * 予定表より前に溜まった分は総当たりの `thumbnail-gc.ts` — ADR 0036)。**受け取りの経路では
+ * 消さない。**
  */
 
 import {
   baseMime,
   formatMotionRef,
+  formatThumbnailId,
   isMotionMime,
   type MotionMime,
   type MotionRef,
   parseMotionRef,
+  parseThumbnailId,
   parseThumbnailLayout,
   THUMBNAIL_MIME,
   type ThumbnailLayout,
@@ -31,9 +36,9 @@ import type { Sketch } from "./sketch";
 /** キーの前置き。リビジョンのコピー (`gists/`) と混ざらないよう分ける。 */
 export const THUMBNAIL_KEY_PREFIX = "thumbs/";
 
-/** 1 枚のキー。配信も保存もここだけを見る。 */
-export function thumbnailKey(sketchId: string, revision: string): string {
-  return `${THUMBNAIL_KEY_PREFIX}${sketchId}/${revision}.png`;
+/** 1 枚のキー。配信も保存もここだけを見る。`thumbnailId` は版と撮影の印 (ADR 0134)。 */
+export function thumbnailKey(sketchId: string, thumbnailId: string): string {
+  return `${THUMBNAIL_KEY_PREFIX}${sketchId}/${thumbnailId}.png`;
 }
 
 /** 作品のサムネイル (静止画と動画) がまとまっている前置き。回収と削除が一覧に使う。 */
@@ -42,7 +47,9 @@ export function thumbnailPrefix(sketchId: string): string {
 }
 
 /**
- * キーから `(sketchId, revision)` を取り出す。形が違えば null (ADR 0036)。
+ * キーから `(sketchId, 識別子)` を取り出す。形が違えば null (ADR 0036)。`revision` は
+ * 識別子 (`<revision>~<印>` か、旧形式の `<revision>` — ADR 0134) で、名前は版だけを
+ * 持っていた頃のもの。
  *
  * 古い版の回収は R2 の一覧からどの版のサムネイルがあるかを知るので、キーが唯一の
  * 手掛かりになる。`thumbnailKey` の逆で、ずれていないことは単体テストが
@@ -63,6 +70,7 @@ export function parseThumbnailKey(
 
   const [sketchId, revision] = parts;
   if (!sketchId || !revision) return null;
+  if (parseThumbnailId(revision) === null) return null;
 
   return { sketchId, revision };
 }
@@ -107,14 +115,17 @@ export async function putMotion(
   });
 }
 
-/** 書く。同じキーには同じ画像しか来ないので、上書きを気にしない。 */
+/**
+ * 書く。識別子は受け取りのたびにサーバーが作る (撮影の印 — ADR 0134) ので、同じキーに
+ * 別の中身は来ない。
+ */
 export async function putThumbnail(
   bucket: R2Bucket,
   sketchId: string,
-  revision: string,
+  thumbnailId: string,
   body: Uint8Array
 ): Promise<void> {
-  await bucket.put(thumbnailKey(sketchId, revision), body, {
+  await bucket.put(thumbnailKey(sketchId, thumbnailId), body, {
     httpMetadata: { contentType: THUMBNAIL_MIME },
   });
 }
@@ -142,7 +153,10 @@ export const STALE_REVISION: ThumbnailRejection = {
 /** 受け付けたときの宛先。 */
 export interface ThumbnailTarget {
   readonly sketchId: string;
+  /** 撮った版 (配信中の版)。 */
   readonly revision: string;
+  /** 置く 1 枚の識別子 (`<revision>~<撮影の印>` — ADR 0134)。 */
+  readonly thumbnailId: string;
 }
 
 /**
@@ -154,12 +168,17 @@ export interface ThumbnailTarget {
  *
  * 所有者しか置けない。作品ページ (閲覧者側) は撮らないので、他人の実行結果が
  * 作者の作品の顔になる経路は存在しない。
+ *
+ * **識別子はサーバーが作る** (`mark` は受け取りのたびに `thumbnailMark` で作った撮影の印 —
+ * ADR 0134)。送り手から任意の文字列を受けると、R2 のキーや配信のパスに知らない文字が混ざり、
+ * 同じキーに別の中身を書かせることもできてしまう。
  */
 export function planThumbnailUpload(
   sketch: Sketch,
   viewerId: number,
   revision: string | null,
-  contentType: string | null
+  contentType: string | null,
+  mark: string
 ): ThumbnailRejection | ThumbnailTarget {
   if (sketch.ownerId !== viewerId) {
     // 存在は漏らさない。他人の作品に対しては「無い」と同じ答えにする。
@@ -191,32 +210,48 @@ export function planThumbnailUpload(
     };
   }
 
-  return { sketchId: sketch.id, revision };
+  const thumbnailId = formatThumbnailId(revision, mark);
+  // 印はこちらが作る値だが、形の崩れたキーを R2 に書かないよう最後に確かめる。
+  if (parseThumbnailId(thumbnailId) === null) {
+    throw new Error(`サムネイルの識別子を作れません: ${thumbnailId}`);
+  }
+  return { sketchId: sketch.id, revision, thumbnailId };
 }
 
 /**
  * その作品のその版に、この人が動くサムネイルを置けるか (#268 / ADR 0042)。
  *
- * 静止画 (`planThumbnailUpload`) の条件に 2 つを足す。
+ * 静止画 (`planThumbnailUpload`) の条件に、形式 (MP4 か WebM。パラメータは落として見る) を
+ * 足す。作者が撮影モードで撮った動き (#891 / ADR 0134) は**公開範囲を問わず**受ける —
+ * 登録はめったに起きないので、頻度で絞る理由が無い (カードで動かすのは今どおり公開作品
+ * だけ — `card.ts`)。
  *
- * - **公開作品だけ**。動画を出すのは一覧のカードで、一覧に並ぶのは公開作品だけ。
- *   限定公開の作品のために撮って置いても誰にも見えない
- * - 形式は MP4 か WebM (パラメータは落として見る)
+ * `auto` (サムネイルがまだ無い作品の最初の 1 本を、保存の着地で自動で撮ったもの) は
+ * **公開作品だけ**。自動の動画は一覧のカードのためで、限定公開の作品のために裏で撮っても
+ * 誰にも見えない。
  */
 export function planMotionUpload(
   sketch: Sketch,
   viewerId: number,
   revision: string | null,
-  contentType: string | null
+  contentType: string | null,
+  mark: string,
+  auto = false
 ): ThumbnailRejection | MotionTarget {
   // 持ち主・保存済み・凍結・版の確かめは静止画と同じ。形式はここで見るので PNG として通す。
-  const base = planThumbnailUpload(sketch, viewerId, revision, THUMBNAIL_MIME);
+  const base = planThumbnailUpload(
+    sketch,
+    viewerId,
+    revision,
+    THUMBNAIL_MIME,
+    mark
+  );
   if (isThumbnailRejection(base)) return base;
-  if (sketch.visibility !== "public") {
+  if (auto && sketch.visibility !== "public") {
     return {
       status: 409,
       code: "not_public",
-      message: "動くサムネイルは公開作品にだけ置けます",
+      message: "動くサムネイルを自動で撮るのは公開作品だけです",
     };
   }
   const mime = contentType === null ? null : baseMime(contentType);
@@ -227,12 +262,19 @@ export function planMotionUpload(
       message: "動くサムネイルは video/mp4 か video/webm だけを受け付けます",
     };
   }
-  return { sketchId: base.sketchId, ref: { revision: base.revision, mime } };
+  return {
+    sketchId: base.sketchId,
+    revision: base.revision,
+    ref: { revision: base.thumbnailId, mime },
+  };
 }
 
 /** 動画を受け付けたときの宛先。 */
 export interface MotionTarget {
   readonly sketchId: string;
+  /** 撮った版 (配信中の版)。 */
+  readonly revision: string;
+  /** 置く 1 本。`ref.revision` は識別子 (`<revision>~<撮影の印>` — ADR 0134)。 */
   readonly ref: { readonly revision: string; readonly mime: MotionMime };
 }
 

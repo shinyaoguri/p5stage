@@ -40,21 +40,36 @@ function migrationNames(): string[] {
 
 /** `node:sqlite` を、ここで使う範囲の D1 の形に合わせる。 */
 function asD1(sqlite: DatabaseSync): D1Database {
+  const execute = (sql: string, args: SQLInputValue[]) => {
+    const info = sqlite.prepare(sql).run(...args);
+    return {
+      results: [],
+      success: true,
+      meta: { changes: Number(info.changes) },
+    };
+  };
   const statement = (sql: string, args: SQLInputValue[]) => ({
+    sql,
+    args,
     bind: (...next: SQLInputValue[]) => statement(sql, next),
     all: () => Promise.resolve({ results: sqlite.prepare(sql).all(...args) }),
     first: () => Promise.resolve(sqlite.prepare(sql).get(...args) ?? null),
-    run: () => {
-      const info = sqlite.prepare(sql).run(...args);
-      return Promise.resolve({
-        results: [],
-        success: true,
-        meta: { changes: Number(info.changes) },
-      });
-    },
+    run: () => Promise.resolve(execute(sql, args)),
   });
   return {
     prepare: (sql: string) => statement(sql, []),
+    // D1 の batch は 1 つのトランザクション (サムネイルの差し替えと予定表 — ADR 0134)。
+    batch: (statements: { sql: string; args: SQLInputValue[] }[]) => {
+      sqlite.exec("BEGIN");
+      try {
+        const results = statements.map(({ sql, args }) => execute(sql, args));
+        sqlite.exec("COMMIT");
+        return Promise.resolve(results);
+      } catch (error) {
+        sqlite.exec("ROLLBACK");
+        throw error;
+      }
+    },
   } as unknown as D1Database;
 }
 
