@@ -178,6 +178,7 @@ test.describe("cast の上演の操作画面の案 (#873)", () => {
         }
         await expect(part("now")).toContainText("tidal-glow");
         await expect(part("now")).toContainText("mika");
+        await expect(part("now")).toContainText("コレクションを選ぶ");
 
         // ブラックアウト: モニタを黒く覆い、ボタンが「黒を解く」に変わる。もう一度押すと戻る。
         const blackout = option.locator('[data-control="blackout"]');
