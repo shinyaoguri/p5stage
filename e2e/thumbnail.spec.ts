@@ -1,5 +1,8 @@
 /**
- * サムネイル (Phase 4-4 / ADR 0019)。
+ * サムネイル (Phase 4-4 / ADR 0019、登録式は #891 / ADR 0134・0135)。
+ *
+ * 保存の着地で自動で撮るのは最初の 1 枚だけで、その後は作者が作品情報の「サムネイル」から
+ * 撮影モードに入って選んだ 1 枚に替える。
  *
  * ここでしか確かめられないのは、**画素が別オリジンの iframe を越えて運ばれること**。
  * 撮るのは実行環境 (preview)、受け取るのは本体 (web)、配るのは配信ホスト
@@ -14,10 +17,16 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
+  captureOverlay,
+  enterCaptureMode,
   login,
   openEditor,
+  openInfoPanel,
+  registerThumbnail,
   saveAgain,
   saveNewSketch,
+  thumbnailButton,
+  toasts,
   typeIntoEditor,
   waitForSeal,
 } from "./helpers";
@@ -127,6 +136,18 @@ async function centerPixel(page: Page, url: string): Promise<Pixel> {
   }, url);
 }
 
+/** 作品情報の「サムネイル」の行が出している画像の URL (無ければ null)。 */
+async function rowImage(page: Page): Promise<string | null> {
+  await openInfoPanel(page);
+  const image = thumbnailButton(page).locator("img");
+  return (await image.isVisible()) ? image.getAttribute("src") : null;
+}
+
+/** 「サムネイル」の行の下に出ている言葉 (入れない理由・案内)。 */
+function rowNote(page: Page) {
+  return page.locator("#sketch-thumbnail-note");
+}
+
 /** cookie を持たない閲覧者として作品ページを開く。 */
 async function openAsViewer(browser: Browser, sketchId: string): Promise<Page> {
   const context = await browser.newContext();
@@ -136,11 +157,21 @@ async function openAsViewer(browser: Browser, sketchId: string): Promise<Page> {
 }
 
 test.describe("サムネイル", () => {
-  test("保存すると、そのときの描画が作品ページのカードに出る", async ({
+  test("最初の保存で 1 枚が自動で付き、作品情報の「サムネイル」から撮ったコマに差し替わる", async ({
     page,
     browser,
   }) => {
     await signedInEditor(page);
+
+    // この作品で送られたサムネイルを全部控える (自動 = `?auto=1` か、作者の登録か)。
+    const uploads: { auto: boolean }[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "POST") return;
+      const url = new URL(request.url());
+      if (!/^\/api\/sketches\/[^/]+\/thumbnail$/.test(url.pathname)) return;
+      uploads.push({ auto: url.searchParams.has("auto") });
+    });
+
     await runSketch(page, solidSketch("255,0,0"));
     const sketchId = await saveNewSketch(page, "サムネイルの作品", "public");
 
@@ -155,25 +186,44 @@ test.describe("サムネイル", () => {
     expect(response.headers()["content-type"]).toBe("image/png");
     expect(response.headers()["x-content-type-options"]).toBe("nosniff");
 
-    // 撮れているのは「今動いているスケッチ」の描画。
+    // 撮れているのは「今動いているスケッチ」の描画。識別子に撮影の印が付く (ADR 0134)。
     expect(await centerPixel(viewer, first)).toEqual(RED);
+    expect(first).toMatch(/\/[0-9a-f]+~[0-9a-z]+\.png$/);
+    // エディタの作品情報の行にも同じ 1 枚が出る。
+    await expect.poll(() => rowImage(page)).toBe(first);
 
-    // 保存し直すと、その版の画像に入れ替わる。
+    // 保存し直しても自動では差し替えない (作者が選んだ 1 枚を上書きしない)。
     await runSketch(page, solidSketch("0,0,255"));
     await saveAgain(page);
 
-    const second = await waitForThumbnail(viewer, first);
-    expect(second).not.toBe(first);
-    expect(await centerPixel(viewer, second)).toEqual(BLUE);
+    // Esc で抜けられる。抜けたら撮らない。
+    const overlay = await enterCaptureMode(page);
+    await page.keyboard.press("Escape");
+    await expect(overlay).toBeHidden();
+    await expect(thumbnailButton(page)).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
 
-    // 前の版の画像は上書きされない (鍵が版ごとに不変)。消えるのは置き換わってから
-    // 猶予を過ぎた後で、保存の経路では消さない (#189 / ADR 0036)。
+    // 覆いを押すと、そのコマ (青) が今の 1 枚になる。
+    const registered = await registerThumbnail(page, "tap");
+    await expect(page.locator("#thumbnail-capture-done")).toBeVisible();
+    const second = await waitForThumbnail(viewer, first);
+    expect(second).toMatch(new RegExp(`/${registered}\\.png$`));
+    expect(await centerPixel(viewer, second)).toEqual(BLUE);
+    await expect.poll(() => rowImage(page)).toBe(second);
+
+    // 自動で送ったのは最初の 1 回だけ。2 回目の保存の着地では撮っていない。
+    expect(uploads).toEqual([{ auto: true }, { auto: false }]);
+
+    // 前の 1 枚は上書きされない (鍵が撮るたびに不変)。消えるのは差し替わってから
+    // 猶予を過ぎた後で、登録の経路では消さない (ADR 0036・0134)。
     expect(await centerPixel(viewer, first)).toEqual(RED);
 
     await viewer.context().close();
   });
 
-  test("実行の表示が保存の着地より遅れても、前の実行の描画を撮らない (#223)", async ({
+  test("実行の表示が撮影より遅れても、前の実行の描画を撮らない (#223)", async ({
     page,
     browser,
   }) => {
@@ -184,7 +234,7 @@ test.describe("サムネイル", () => {
     const first = await waitForThumbnail(viewer);
     expect(await centerPixel(viewer, first)).toEqual(RED);
 
-    // p5 の取得を遅らせ、新しい実行が表に出る前に保存を着地させる。ランナーは
+    // p5 の取得を遅らせ、新しい実行が表に出る前に撮影モードで押す。ランナーは
     // 新しい実行を裏のフレームで読み込むので、その間の表は前の実行 (赤) のまま。
     await page.context().route("https://cdn.jsdelivr.net/**", async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 4000));
@@ -192,6 +242,7 @@ test.describe("サムネイル", () => {
     });
     await runSketch(page, solidSketch("0,0,255"));
     await saveAgain(page);
+    await registerThumbnail(page);
 
     // 撮れるのは新しい実行が出てから。前の実行の描画 (赤) を新しい版の顔にしない。
     const second = await waitForThumbnail(viewer, first);
@@ -200,21 +251,11 @@ test.describe("サムネイル", () => {
     await viewer.context().close();
   });
 
-  test("実行した後に書き換えて実行せずに保存した版には、前の実行の画像を付けない (#334)", async ({
+  test("保存していない変更がある間と、保存した版を実行していない間は撮影モードに入れない (#334)", async ({
     page,
     browser,
   }) => {
     await signedInEditor(page);
-
-    // この作品で送られたサムネイルの版 (`?rev=`) を全部控える。
-    const thumbnailRevisions: string[] = [];
-    page.on("request", (request) => {
-      if (request.method() !== "POST") return;
-      const url = new URL(request.url());
-      if (!/^\/api\/sketches\/[^/]+\/thumbnail$/.test(url.pathname)) return;
-      thumbnailRevisions.push(url.searchParams.get("rev") ?? "");
-    });
-
     await runSketch(page, solidSketch("255,0,0"));
     const sketchId = await saveNewSketch(
       page,
@@ -225,36 +266,28 @@ test.describe("サムネイル", () => {
     const first = await waitForThumbnail(viewer);
     expect(await centerPixel(viewer, first)).toEqual(RED);
 
-    // 青に書き換え、**実行せずに**保存する。画面に出ているのは赤のまま。
+    // 青に書き換えただけ (保存していない)。サムネイルは保存した版に付くので入れない。
     await typeIntoEditor(page, solidSketch("0,0,255"));
-    const unrunSave = page.waitForResponse(
-      (response) =>
-        response.request().method() === "PUT" &&
-        response.url().endsWith(`/api/sketches/${sketchId}/files`)
-    );
+    await openInfoPanel(page);
+    await expect(thumbnailButton(page)).toBeDisabled();
+    await expect(rowNote(page)).toContainText("保存していない変更");
+
+    // **実行せずに**保存した。画面に出ているのは赤のままなので、まだ入れない。
+    await page.keyboard.press("Escape");
     await saveAgain(page);
-    const unrunRevision = (
-      (await (await unrunSave).json()) as { gist: { revision: string } }
-    ).gist.revision;
+    await openInfoPanel(page);
+    await expect(thumbnailButton(page)).toBeDisabled();
+    await expect(rowNote(page)).toContainText("実行すると");
+    await expect(captureOverlay(page)).toBeHidden();
 
-    // 次に実行した版 (緑) は撮れる。実行で間引き保存が走り、その着地で撮る。
-    // 上の版を撮ってしまうなら、それは着地の直後 (緑の保存より 1.5 秒以上前) に起きる。
-    await typeIntoEditor(page, solidSketch("0,255,0"));
-    const ranUpload = page.waitForRequest(
-      (request) =>
-        request.method() === "POST" &&
-        /\/api\/sketches\/[^/]+\/thumbnail\?/.test(request.url())
-    );
+    // 保存した版を実行すれば入れて、撮れるのはその版の描画 (青)。
+    await page.keyboard.press("Escape");
     await page.keyboard.press("ControlOrMeta+Enter");
-    const ranRevision = new URL((await ranUpload).url()).searchParams.get(
-      "rev"
-    );
-    expect(ranRevision).not.toBe(unrunRevision);
-    const third = await waitForThumbnail(viewer, first);
-    expect(await centerPixel(viewer, third)).toEqual(GREEN);
-
-    // 実行せずに保存した版 (青) には、赤の画像を付けていない。
-    expect(thumbnailRevisions).not.toContain(unrunRevision);
+    await registerThumbnail(page);
+    const second = await waitForThumbnail(viewer, first);
+    expect(await centerPixel(viewer, second)).toEqual(BLUE);
+    // 何も言わずに断ってはいない (入れない理由は行の下に出し、トーストは撮った後の失敗だけ)。
+    await expect(toasts(page, "error")).toHaveCount(0);
 
     await viewer.context().close();
   });

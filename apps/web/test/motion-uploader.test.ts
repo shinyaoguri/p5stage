@@ -1,11 +1,11 @@
 /**
- * 保存できた版の動きを撮って上げる側 (動くサムネイル — #268 / ADR 0042)。
+ * 動きを上げる側 (動くサムネイル — #268 / ADR 0042、登録式は #891 / ADR 0134)。
  *
- * ここが守るのは「公開作品だけ撮る」「撮れてから一定時間は撮らない」「失敗しても
- * 次の保存で撮り直せる」こと。
+ * ここが守るのは、保存の着地で自動で撮るのは「公開作品で動画がまだ無いときだけ」で、
+ * 撮れなかったときは次の機会に撮り直せること。作者が長押しで撮った動きの登録 (`register`) は
+ * 公開範囲を問わず、断られた理由を返すこと。
  */
 
-import { MOTION_INTERVAL_MS } from "@p5stage/shared";
 import { describe, expect, it, vi } from "vitest";
 
 import { MotionUploader } from "../src/scripts/sketch/motion-uploader";
@@ -24,28 +24,24 @@ function setup(options: {
   record?: () => Promise<Blob | null>;
   status?: number;
 }) {
-  let now = 1_000_000;
-  const send = vi.fn(
-    async () => new Response(null, { status: options.status ?? 201 })
+  const send = vi.fn(async () =>
+    Response.json(
+      options.status === undefined || options.status < 300
+        ? { status: "stored", motion: `${REV1}~m1.webm` }
+        : { message: "断った" },
+      { status: options.status ?? 201 }
+    )
   );
   const record = vi.fn(options.record ?? (async () => webm()));
   const uploader = new MotionUploader({
     record,
     send: send as unknown as typeof fetch,
-    now: () => now,
   });
-  return {
-    uploader,
-    send,
-    record,
-    advance: (ms: number) => {
-      now += ms;
-    },
-  };
+  return { uploader, send, record };
 }
 
-describe("MotionUploader", () => {
-  it("撮れた動画をその版のエンドポイントへ、形式を名乗って送る", async () => {
+describe("MotionUploader.onSaved (最初の 1 本の自動)", () => {
+  it("撮れた動画をその版のエンドポイントへ、?auto=1 と形式を名乗って送る", async () => {
     const { uploader, send } = setup({});
 
     await expect(uploader.onSaved(SKETCH_ID, REV1, FILES, true)).resolves.toBe(
@@ -53,14 +49,13 @@ describe("MotionUploader", () => {
     );
 
     const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(`/api/sketches/${SKETCH_ID}/motion?rev=${REV1}`);
+    expect(url).toBe(`/api/sketches/${SKETCH_ID}/motion?rev=${REV1}&auto=1`);
     expect(init.method).toBe("POST");
     expect(new Headers(init.headers).get("Content-Type")).toBe("video/webm");
+    expect(uploader.present).toBe(true);
   });
 
   it("撮影の入口へ、その保存が送った中身を渡す (#334)", async () => {
-    // 撮るかどうか (最後に実行した中身と同じか) は撮影の入口 (`PreviewHost.record`) が
-    // 決める。ここは比べる相手を取り違えずに渡す。
     const { uploader, record } = setup({});
 
     await uploader.onSaved(SKETCH_ID, REV1, FILES, true);
@@ -78,24 +73,27 @@ describe("MotionUploader", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("上げられてから間を置くまでは撮らない", async () => {
-    const { uploader, record, advance } = setup({});
+  it("動画が既にあれば撮らない (作者の選んだ動きを上書きしない)", async () => {
+    const { uploader, record } = setup({});
+    uploader.setPresent(true);
+
+    await expect(uploader.onSaved(SKETCH_ID, REV1, FILES, true)).resolves.toBe(
+      false
+    );
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("一度置けたら、次の保存では撮らない", async () => {
+    const { uploader, record } = setup({});
 
     await uploader.onSaved(SKETCH_ID, REV1, FILES, true);
-    advance(MOTION_INTERVAL_MS - 1);
     await expect(uploader.onSaved(SKETCH_ID, REV2, FILES, true)).resolves.toBe(
       false
     );
     expect(record).toHaveBeenCalledTimes(1);
-
-    advance(1);
-    await expect(uploader.onSaved(SKETCH_ID, REV2, FILES, true)).resolves.toBe(
-      true
-    );
-    expect(record).toHaveBeenCalledTimes(2);
   });
 
-  it("撮れなかった・断られたなら、次の保存ですぐ撮り直す", async () => {
+  it("撮れなかった・断られたなら、次の機会に撮り直す", async () => {
     let video: Blob | null = null;
     const { uploader, record } = setup({ record: async () => video });
 
@@ -112,6 +110,7 @@ describe("MotionUploader", () => {
     await rejected.uploader.onSaved(SKETCH_ID, REV1, FILES, true);
     await rejected.uploader.onSaved(SKETCH_ID, REV2, FILES, true);
     expect(rejected.record).toHaveBeenCalledTimes(2);
+    expect(rejected.uploader.present).toBe(false);
   });
 
   it("上限を超える動画は送らない", async () => {
@@ -154,5 +153,29 @@ describe("MotionUploader", () => {
     await expect(uploader.onSaved(SKETCH_ID, REV1, FILES, true)).resolves.toBe(
       false
     );
+  });
+});
+
+describe("MotionUploader.register (作者の登録)", () => {
+  it("動画が既にあっても送る (?auto は付けない)", async () => {
+    const { uploader, send } = setup({});
+    uploader.setPresent(true);
+
+    await expect(uploader.register(SKETCH_ID, REV1, webm())).resolves.toEqual({
+      ok: true,
+      thumbnail: `${REV1}~m1.webm`,
+      stored: true,
+    });
+    const [url] = send.mock.calls[0] as unknown as [string];
+    expect(url).toBe(`/api/sketches/${SKETCH_ID}/motion?rev=${REV1}`);
+  });
+
+  it("断られたら理由を返す", async () => {
+    const { uploader } = setup({ status: 409 });
+
+    await expect(uploader.register(SKETCH_ID, REV1, webm())).resolves.toEqual({
+      ok: false,
+      message: "断った",
+    });
   });
 });

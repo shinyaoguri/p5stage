@@ -23,6 +23,7 @@ import { sweepIdleEdits } from "./lib/sketches/seal-sweep";
 import { runListingHoldBackfill } from "./lib/sketches/listing-hold-backfill";
 import { runRevisionBackfill } from "./lib/sketches/revision-backfill";
 import { runThumbnailGc } from "./lib/sketches/thumbnail-gc";
+import { runThumbnailRetirements } from "./lib/sketches/thumbnail-retirements";
 import { runViewFold } from "./lib/sketches/view-fold";
 
 /**
@@ -37,7 +38,7 @@ export default {
   fetch: astroEntry.fetch,
 
   /**
-   * 定期実行。今のところ 10 個。
+   * 定期実行。今のところ 11 個。
    *
    * **どのジョブも、投げても後ろを止めない** (#216)。ジョブごとに失敗を捕捉してログに
    * 残し、次へ進む (`lib/cron/daily.ts`)。下の順序の縛り (3 は 2 の、4 は 3 の後) は
@@ -51,7 +52,8 @@ export default {
    * 2. 孤児 blob の回収 (Phase 3-5b)
    * 3. リビジョン台帳のバックフィル (Phase 4-1)
    * 4. どの作品からも引けなくなった Gist のコピーの回収 (#169 / ADR 0027)
-   * 5. 生きている作品の、古い版のサムネイルの回収 (#189 / ADR 0036)
+   * 5. 生きている作品の、古い版のサムネイルの回収 (#189 / ADR 0036)。差し替えの予定表
+   *    (#800 / ADR 0134) を読む回収 (5a) と、予定表より前に溜まった分の総当たり (5b)
    * 6. 閲覧数の集計 (#201 / ADR 0033)
    * 7. 立ったまま残ったライブのフラグの後始末 (#205 / ADR 0037)
    * 9. 一覧に載せない理由の埋め戻し (#552 / ADR 0084)
@@ -83,6 +85,10 @@ export default {
    * **4 は 3 が済むまで走らせない。** 孤児は台帳 (`gist_revisions`) から見つけるので、
    * 埋め終える前は R2 にあって台帳に無いコピーが見えない。4 で消えたアセット参照は、
    * 次の起動の 2 が回収する。
+   *
+   * **5a は 5b の直前に通す。** 予定表の期限の来た行を読むだけの軽いジョブ (D1 20 クエリまで)。
+   * 区切り (10) が顔のサムネイルを進めた後に照合する。5b は予定表より前に溜まった画像のための
+   * もので、一巡したら外す。
    *
    * **5 は 2〜4 の進み具合を待たず、最後に走らせる。** 見るのは今の 1 枚
    * (`thumbnail_revision`) と R2 の `thumbs/` だけで、バックフィルが埋めている台帳に
@@ -122,6 +128,7 @@ export default {
       runRevisionBackfill: () => runRevisionBackfill(),
       runOrphanGistGc: () => runOrphanGistGc(Date.now()),
       runRevisionRetention: () => runRevisionRetention(Date.now()),
+      runThumbnailRetirements: () => runThumbnailRetirements(Date.now()),
       runThumbnailGc: () => runThumbnailGc(Date.now()),
       runListingHoldBackfill: () => runListingHoldBackfill(Date.now()),
     });

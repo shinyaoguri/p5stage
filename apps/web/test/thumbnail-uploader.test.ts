@@ -1,8 +1,9 @@
 /**
- * 保存できた版のサムネイルを撮ってアップロードする側 (Phase 4-4)。
+ * サムネイルを上げる側 (Phase 4-4、登録式は #891 / ADR 0134)。
  *
- * ここが守るのは「撮れなかったときに何もしない」ことと、「同じ版を二度上げない」こと。
- * 撮影は失敗が普通にあるので、**失敗しても次の保存で撮り直せる**状態が要る。
+ * ここが守るのは 2 つ。保存の着地で自動で撮るのは**作品にサムネイルがまだ無いときだけ**
+ * (作者が選んだ 1 枚を保存のたびに上書きしない) で、撮れなかったときは次の保存で撮り直せる
+ * こと。作者が撮影モードで撮った 1 枚の登録 (`register`) は、断られた理由を返すこと。
  */
 
 import { describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ import { ThumbnailUploader } from "../src/scripts/sketch/thumbnail-uploader";
 
 const SKETCH_ID = "sketch-1";
 const REVISION = "c".repeat(40);
+const STORED = `${REVISION}~m1`;
 /** その保存が送った中身。撮影の入口へそのまま渡る (#334)。 */
 const FILES = { "index.html": "<!doctype html>", "sketch.js": "// saved" };
 
@@ -22,35 +24,66 @@ function png(size = 32): CapturedThumbnail {
   };
 }
 
-function ok(): Response {
-  return new Response(null, { status: 201 });
+function stored(thumbnail = STORED): Response {
+  return Response.json({ status: "stored", thumbnail }, { status: 201 });
 }
 
-describe("ThumbnailUploader", () => {
-  it("撮れた画像をその版のエンドポイントへ送る", async () => {
-    const send = vi.fn(async () => ok());
-    const uploader = new ThumbnailUploader({
-      capture: async () => png(),
-      send: send as unknown as typeof fetch,
-    });
+function setup(
+  options: {
+    capture?: () => Promise<CapturedThumbnail | null>;
+    respond?: () => Response;
+  } = {}
+) {
+  const send = vi.fn(async () => (options.respond ?? (() => stored()))());
+  const capture = vi.fn(options.capture ?? (async () => png()));
+  const uploader = new ThumbnailUploader({
+    capture,
+    send: send as unknown as typeof fetch,
+  });
+  return { uploader, send, capture };
+}
 
-    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
+describe("ThumbnailUploader.onSaved (最初の 1 枚の自動)", () => {
+  it("サムネイルがまだ無ければ、撮れた画像を ?auto=1 で送る", async () => {
+    const { uploader, send } = setup();
+
+    await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
+      true
+    );
 
     expect(send).toHaveBeenCalledTimes(1);
     const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(`/api/sketches/${SKETCH_ID}/thumbnail?rev=${REVISION}`);
+    expect(url).toBe(
+      `/api/sketches/${SKETCH_ID}/thumbnail?rev=${REVISION}&auto=1`
+    );
     expect(init.method).toBe("POST");
     expect(new Headers(init.headers).get("Content-Type")).toBe("image/png");
+    expect(uploader.current).toBe(STORED);
+  });
+
+  it("サムネイルが既にあれば撮らない (作者の選んだ 1 枚を上書きしない)", async () => {
+    const { uploader, send, capture } = setup();
+    uploader.setCurrent(`${REVISION}~old`);
+
+    await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
+      false
+    );
+
+    expect(capture).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("一度置けたら、2 回目の保存では撮らない", async () => {
+    const { uploader, send } = setup();
+
+    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
+    await uploader.onSaved(SKETCH_ID, "d".repeat(40), FILES);
+
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("撮影の入口へ、その保存が送った中身を渡す (#334)", async () => {
-    // 撮るかどうか (最後に実行した中身と同じか) は撮影の入口 (`PreviewHost.capture`) が
-    // 決める。ここは比べる相手を取り違えずに渡す。
-    const capture = vi.fn(async () => png());
-    const uploader = new ThumbnailUploader({
-      capture,
-      send: (async () => ok()) as unknown as typeof fetch,
-    });
+    const { uploader, capture } = setup();
 
     await uploader.onSaved(SKETCH_ID, REVISION, FILES);
 
@@ -58,8 +91,7 @@ describe("ThumbnailUploader", () => {
   });
 
   it("撮ったときの見え方を ?layout= に添える (ADR 0040)", async () => {
-    const send = vi.fn(async () => ok());
-    const uploader = new ThumbnailUploader({
+    const { uploader, send } = setup({
       capture: async () => ({
         ...png(),
         layout: {
@@ -67,66 +99,56 @@ describe("ThumbnailUploader", () => {
           canvas: { x: 0, y: -4, width: 400, height: 400 },
         },
       }),
-      send: send as unknown as typeof fetch,
     });
 
     await uploader.onSaved(SKETCH_ID, REVISION, FILES);
 
     const [url] = send.mock.calls[0] as unknown as [string];
     expect(url).toBe(
-      `/api/sketches/${SKETCH_ID}/thumbnail?rev=${REVISION}&layout=800%2C600%2C0%2C-4%2C400%2C400`
+      `/api/sketches/${SKETCH_ID}/thumbnail?rev=${REVISION}&auto=1&layout=800%2C600%2C0%2C-4%2C400%2C400`
     );
   });
 
-  it("撮れなければ何も送らない", async () => {
-    const send = vi.fn(async () => ok());
-    const uploader = new ThumbnailUploader({
-      capture: async () => null,
-      send: send as unknown as typeof fetch,
-    });
+  it("撮れなければ何も送らず、次の保存でやり直す", async () => {
+    let image: CapturedThumbnail | null = null;
+    const { uploader, send } = setup({ capture: async () => image });
 
-    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
-
+    await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
+      false
+    );
     expect(send).not.toHaveBeenCalled();
+
+    image = png();
+    await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
+      true
+    );
   });
 
-  it("上げ終わった版は二度送らない (中身は変わらない)", async () => {
-    const send = vi.fn(async () => ok());
-    const uploader = new ThumbnailUploader({
-      capture: async () => png(),
-      send: send as unknown as typeof fetch,
-    });
-
-    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
-    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
-
-    expect(send).toHaveBeenCalledTimes(1);
-  });
-
-  it("版が進めば撮り直して送る", async () => {
-    const send = vi.fn(async () => ok());
-    const uploader = new ThumbnailUploader({
-      capture: async () => png(),
-      send: send as unknown as typeof fetch,
-    });
-
-    await uploader.onSaved(SKETCH_ID, REVISION, FILES);
-    await uploader.onSaved(SKETCH_ID, "d".repeat(40), FILES);
-
-    expect(send).toHaveBeenCalledTimes(2);
-  });
-
-  it("断られた版は次の保存でやり直す", async () => {
-    const send = vi.fn(async () => new Response(null, { status: 409 }));
-    const uploader = new ThumbnailUploader({
-      capture: async () => png(),
-      send: send as unknown as typeof fetch,
+  it("断られたら次の保存でやり直す", async () => {
+    const { uploader, send } = setup({
+      respond: () => Response.json({ message: "x" }, { status: 409 }),
     });
 
     await uploader.onSaved(SKETCH_ID, REVISION, FILES);
     await uploader.onSaved(SKETCH_ID, REVISION, FILES);
 
     expect(send).toHaveBeenCalledTimes(2);
+    expect(uploader.current).toBeNull();
+  });
+
+  it("別のタブで先にできていた (kept) なら、その 1 枚を覚えて false を返す", async () => {
+    const { uploader } = setup({
+      respond: () =>
+        Response.json(
+          { status: "kept", thumbnail: `${REVISION}~other` },
+          { status: 200 }
+        ),
+    });
+
+    await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
+      false
+    );
+    expect(uploader.current).toBe(`${REVISION}~other`);
   });
 
   it("送信が落ちても投げない (編集を止めない)", async () => {
@@ -142,36 +164,9 @@ describe("ThumbnailUploader", () => {
     );
   });
 
-  it("置けた・既に置いてあるなら true を返す (動くサムネイルが続けて撮る合図)", async () => {
-    const uploader = new ThumbnailUploader({
-      capture: async () => png(),
-      send: (async () => ok()) as unknown as typeof fetch,
-    });
-
-    await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
-      true
-    );
-    await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
-      true
-    );
-  });
-
-  it("撮れなければ false を返す", async () => {
-    const uploader = new ThumbnailUploader({
-      capture: async () => null,
-      send: (async () => ok()) as unknown as typeof fetch,
-    });
-
-    await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
-      false
-    );
-  });
-
   it("上限を超える画像は送らない", async () => {
-    const send = vi.fn(async () => ok());
-    const uploader = new ThumbnailUploader({
+    const { uploader, send } = setup({
       capture: async () => png(512 * 1024 + 1),
-      send: send as unknown as typeof fetch,
     });
 
     await uploader.onSaved(SKETCH_ID, REVISION, FILES);
@@ -180,16 +175,14 @@ describe("ThumbnailUploader", () => {
   });
 
   it("撮影中に来た次の保存を重ねて走らせない", async () => {
-    const send = vi.fn(async () => ok());
     let release: () => void = () => {};
-    const uploader = new ThumbnailUploader({
+    const { uploader, send } = setup({
       capture: async () => {
         await new Promise<void>((resolve) => {
           release = resolve;
         });
         return png();
       },
-      send: send as unknown as typeof fetch,
     });
 
     const first = uploader.onSaved(SKETCH_ID, REVISION, FILES);
@@ -198,5 +191,55 @@ describe("ThumbnailUploader", () => {
     await first;
 
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ThumbnailUploader.register (作者の登録)", () => {
+  it("今の 1 枚があっても送り、置けた識別子で今の 1 枚を進める", async () => {
+    const { uploader, send } = setup({
+      respond: () => stored(`${REVISION}~new`),
+    });
+    uploader.setCurrent(`${REVISION}~old`);
+
+    await expect(
+      uploader.register(SKETCH_ID, REVISION, png())
+    ).resolves.toEqual({
+      ok: true,
+      thumbnail: `${REVISION}~new`,
+      stored: true,
+    });
+
+    const [url] = send.mock.calls[0] as unknown as [string];
+    expect(url).toBe(`/api/sketches/${SKETCH_ID}/thumbnail?rev=${REVISION}`);
+    expect(uploader.current).toBe(`${REVISION}~new`);
+  });
+
+  it("断られたら、送り先の理由を返す (作者が押した操作なので黙らない)", async () => {
+    const { uploader } = setup({
+      respond: () =>
+        Response.json(
+          { error: "stale_revision", message: "配信中の版と一致しません" },
+          { status: 409 }
+        ),
+    });
+    uploader.setCurrent(`${REVISION}~old`);
+
+    await expect(
+      uploader.register(SKETCH_ID, REVISION, png())
+    ).resolves.toEqual({ ok: false, message: "配信中の版と一致しません" });
+    expect(uploader.current).toBe(`${REVISION}~old`);
+  });
+
+  it("届かなければ、そう言う", async () => {
+    const uploader = new ThumbnailUploader({
+      capture: async () => png(),
+      send: (async () => {
+        throw new Error("offline");
+      }) as unknown as typeof fetch,
+    });
+
+    const result = await uploader.register(SKETCH_ID, REVISION, png());
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.message).toContain("接続");
   });
 });

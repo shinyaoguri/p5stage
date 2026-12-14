@@ -7,6 +7,10 @@
  *
  * 保存前の作品では、ボタンを薄く出し、開くと先に保存するよう案内する (「共有」と同じ)。
  * ライセンスと公開範囲の行はそのときも出す — 保存すると何になるかを、保存する前に読める。
+ *
+ * エディタだけの行として、行の並びの先頭 (説明・タグのすぐ下) に「サムネイル」を置く
+ * (#891 / ADR 0135)。今の 1 枚 (無ければ空の枠) を小さく出し、押すと実行プレビューが
+ * 撮影モードになる (`thumbnail-capture.ts`)。入れないときは押せず、理由を下に出す。
  */
 
 import "../../styles/sketch-info-panel.css";
@@ -23,6 +27,7 @@ import {
 import { formatDateTime } from "../../lib/time/date-time";
 import { makeMenuItem } from "../ui/menu";
 import { InfoPopover } from "./info-popover";
+import { overlaps } from "./thumbnail-capture-plan";
 import { SketchEditDrawer } from "./sketch-edit-drawer";
 import {
   EMPTY_SKETCH_INFO,
@@ -49,6 +54,21 @@ export interface EditorInfoPanelOptions extends SketchInfoPanelOptions {
   onDiscardDraft(): void;
   /** 作品を消す (確認から送信までページ側が持つ)。 */
   onDelete(): void;
+  /** 「サムネイル」を押した (撮影モードの出入り — #891)。 */
+  onThumbnail(): void;
+}
+
+/** パネルが幅いっぱいに開く幅 (sketch-info-panel.css の `@media (width < 48rem)` と揃える)。 */
+const NARROW_PANEL_QUERY = "(width < 48rem)";
+
+/** 「サムネイル」の行の見え方 (#891 / ADR 0135)。 */
+export interface ThumbnailRowView {
+  /** 今の 1 枚の URL。無ければ null (空の枠)。 */
+  readonly url: string | null;
+  /** 撮影モードに入れない理由。入れるなら null。 */
+  readonly reason: string | null;
+  /** 撮影モードの間か。 */
+  readonly active: boolean;
 }
 
 export interface InfoPanelElements {
@@ -64,6 +84,11 @@ export class EditorInfoPanel {
   readonly #popover: InfoPopover;
   readonly #drawer: SketchEditDrawer;
   readonly #edit: HTMLButtonElement;
+  readonly #thumbnailLabel: HTMLElement;
+  readonly #thumbnailValue: HTMLElement;
+  readonly #thumbnailButton: HTMLButtonElement;
+  readonly #thumbnailImage: HTMLImageElement;
+  readonly #thumbnailNote: HTMLElement;
 
   #info: SketchInfo = EMPTY_SKETCH_INFO;
   #source: SketchAboutSource = {
@@ -92,6 +117,37 @@ export class EditorInfoPanel {
     this.#edit.textContent = "編集";
     this.#edit.addEventListener("click", () => this.openEditor());
     this.#find("#sketch-info-edit-host").appendChild(this.#edit);
+
+    // 「サムネイル」の行。行の並び (`#sketch-info-facts`) は描くたびに作り直すので、要素は
+    // ここで 1 度だけ作って先頭に差し込む。
+    this.#thumbnailLabel = document.createElement("dt");
+    this.#thumbnailLabel.textContent = "サムネイル";
+    this.#thumbnailValue = document.createElement("dd");
+    this.#thumbnailValue.className = "sketch-thumbnail";
+    this.#thumbnailValue.dataset.fact = "thumbnail";
+    this.#thumbnailButton = document.createElement("button");
+    this.#thumbnailButton.type = "button";
+    this.#thumbnailButton.className = "sketch-thumbnail-button";
+    this.#thumbnailButton.id = "sketch-thumbnail-button";
+    this.#thumbnailButton.setAttribute(
+      "aria-describedby",
+      "sketch-thumbnail-note"
+    );
+    this.#thumbnailImage = document.createElement("img");
+    this.#thumbnailImage.alt = "";
+    this.#thumbnailImage.hidden = true;
+    this.#thumbnailButton.appendChild(this.#thumbnailImage);
+    this.#thumbnailButton.addEventListener("click", () =>
+      options.onThumbnail()
+    );
+    this.#thumbnailNote = document.createElement("span");
+    this.#thumbnailNote.className = "sketch-thumbnail-note";
+    this.#thumbnailNote.id = "sketch-thumbnail-note";
+    this.#thumbnailValue.replaceChildren(
+      this.#thumbnailButton,
+      this.#thumbnailNote
+    );
+    this.setThumbnail({ url: null, reason: null, active: false });
 
     this.#find("#sketch-info-save").addEventListener("click", () => {
       this.#popover.close();
@@ -186,6 +242,52 @@ export class EditorInfoPanel {
     }
   }
 
+  /** 「サムネイル」の行を描き直す (#891 / ADR 0135)。 */
+  setThumbnail(view: ThumbnailRowView): void {
+    const button = this.#thumbnailButton;
+    button.disabled = !view.active && view.reason !== null;
+    button.setAttribute("aria-pressed", String(view.active));
+    button.setAttribute(
+      "aria-label",
+      view.active
+        ? "撮影モードを抜ける"
+        : view.url === null
+          ? "サムネイルを撮る (まだありません)"
+          : "サムネイルを撮り直す"
+    );
+    button.toggleAttribute("data-empty", view.url === null);
+    if (view.url === null) {
+      this.#thumbnailImage.hidden = true;
+      this.#thumbnailImage.removeAttribute("src");
+    } else {
+      if (this.#thumbnailImage.getAttribute("src") !== view.url) {
+        this.#thumbnailImage.src = view.url;
+      }
+      this.#thumbnailImage.hidden = false;
+    }
+    this.#thumbnailNote.toggleAttribute(
+      "data-blocked",
+      !view.active && view.reason !== null
+    );
+    this.#thumbnailNote.textContent = view.active
+      ? "プレビューを押すとこのコマ、長押しで動き。もう一度押すと抜けます"
+      : (view.reason ?? "押すと実行プレビューで撮れます");
+  }
+
+  /**
+   * 狭い幅でパネルが `rect` (撮影の面) に重なっていれば閉じる (#891)。狭い幅ではパネルが
+   * 幅いっぱいに開き (sketch-info-panel.css の `48rem`)、作品を隠すため。広い幅では端に
+   * 寄った 18rem の札で、開いたままにしてもう一度「サムネイル」で抜けられるようにする
+   * (撮影の面を押せば、外側のクリックとしてパネルは閉じる)。
+   */
+  closeIfCovering(rect: DOMRect): void {
+    if (!this.#popover.isOpen) return;
+    if (!window.matchMedia(NARROW_PANEL_QUERY).matches) return;
+    if (overlaps(this.#panel.getBoundingClientRect(), rect)) {
+      this.#popover.close();
+    }
+  }
+
   /** インスペクタの説明欄を開く。作品ページの「編集」から来たとき (`#info`) もここを通る。 */
   openEditor(): void {
     if (!this.#saved) return;
@@ -238,6 +340,8 @@ export class EditorInfoPanel {
     };
     this.#renderByline(about);
     this.#find("#sketch-info-facts").replaceChildren(
+      this.#thumbnailLabel,
+      this.#thumbnailValue,
       ...sketchFacts(about).flatMap((fact) => {
         const dt = document.createElement("dt");
         dt.textContent = fact.label;

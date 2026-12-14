@@ -16,6 +16,7 @@ import {
   type Frame,
   type Locator,
   type Page,
+  type Response,
 } from "@playwright/test";
 
 import {
@@ -413,6 +414,74 @@ export async function openSideDrawer(
   await expect(drawer).toBeVisible();
   await expect(panel).toBeHidden();
   return drawer;
+}
+
+/** 作品情報の「サムネイル」の行のボタン (#891 / ADR 0135)。 */
+export function thumbnailButton(page: Page): Locator {
+  return page.locator("#sketch-thumbnail-button");
+}
+
+/** 撮影モードの覆い。`data-state` が段階 (off / ready / recording / saving)。 */
+export function captureOverlay(page: Page): Locator {
+  return page.locator("#thumbnail-capture");
+}
+
+/**
+ * 作品情報の「サムネイル」から撮影モードに入る (#891 / ADR 0135)。覆いを返す。
+ *
+ * ボタンはマウスで押さず、フォーカスして Enter で押す。「情報」のパネルは実行 iframe の
+ * 上に開くので、開いた直後のマウスの押下が iframe へ届くことがある (`openSideDrawer` と同じ
+ * 理由 — #758)。
+ */
+export async function enterCaptureMode(page: Page): Promise<Locator> {
+  await openInfoPanel(page);
+  const button = thumbnailButton(page);
+  await expect(button).toBeEnabled();
+  await button.press("Enter");
+  const overlay = captureOverlay(page);
+  await expect(overlay).toHaveAttribute("data-state", "ready");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  return overlay;
+}
+
+/** 作者の登録 (`?auto=1` の付かない送信) の応答を待つ。 */
+export function registrationResponse(
+  page: Page,
+  kind: "thumbnail" | "motion"
+): Promise<Response> {
+  const path = new RegExp(`^/api/sketches/[^/]+/${kind}$`);
+  return page.waitForResponse((response) => {
+    if (response.request().method() !== "POST") return false;
+    const url = new URL(response.url());
+    return path.test(url.pathname) && !url.searchParams.has("auto");
+  });
+}
+
+/**
+ * 撮影モードでそのコマを登録する (#891)。登録された識別子を返す。
+ *
+ * `tap` は覆いをマウスで押す (利用者の操作そのもの)。`key` は覆いにフォーカスがある状態の
+ * Enter で、ほかのテストの前準備に使う (押下の行き先の揺れが無い)。
+ */
+export async function registerThumbnail(
+  page: Page,
+  how: "tap" | "key" = "key"
+): Promise<string> {
+  const overlay = await enterCaptureMode(page);
+  const upload = registrationResponse(page, "thumbnail");
+  if (how === "key") {
+    await page.keyboard.press("Enter");
+  } else {
+    await overlay.click();
+  }
+  const response = await upload;
+  expect(response.status()).toBe(201);
+  await expect(overlay).toBeHidden();
+  const body = (await response.json()) as { thumbnail?: unknown };
+  if (typeof body.thumbnail !== "string") {
+    throw new Error("登録の応答にサムネイルの識別子がありません");
+  }
+  return body.thumbnail;
 }
 
 /**

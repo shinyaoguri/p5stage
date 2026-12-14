@@ -158,6 +158,7 @@ const presencePingMs = presenceTiming(
     isTransitionId,
     readAssetManifest,
     shortcutAction,
+    thumbnailPath,
     type TransitionRequest,
   } from "@p5stage/shared";
 
@@ -270,6 +271,8 @@ const presencePingMs = presenceTiming(
   } from "../scripts/sketch/sketch-info-panel";
   import { StudioSubmitDialog } from "../scripts/studios/submit-dialog";
   import { MotionUploader } from "../scripts/sketch/motion-uploader";
+  import { ThumbnailCapture } from "../scripts/sketch/thumbnail-capture";
+  import { captureBlockedReason } from "../scripts/sketch/thumbnail-capture-plan";
   import { ThumbnailUploader } from "../scripts/sketch/thumbnail-uploader";
   import { TitleSaver } from "../scripts/sketch/title-saver";
   import { applyCssVariables } from "../scripts/settings/css-variables";
@@ -664,6 +667,9 @@ const presencePingMs = presenceTiming(
       // 今の中身を動かしたので、実行後の変更は無くなった (#41 の 3 の青ドット)。
       projectBar.setRunning(true);
       projectBar.setStale(false);
+      // 撮れなかったのは前の実行。今度の実行はまた撮れるかもしれない (#891)。
+      uncapturable = false;
+      syncThumbnail();
       // 保存済みの作品は、実行のたびに間引いて Gist へ書く (要件 3.2)。
       // リビジョンが「動かした形」の履歴になる。送るのは今動かした中身で、待ちの間に
       // 打った分ではない (#665)。
@@ -675,6 +681,8 @@ const presencePingMs = presenceTiming(
       inspector.clearPreview();
       // 止まったことは ▶ に戻ったボタンが示す (#41 の 6)。
       projectBar.setRunning(false);
+      // 何も動いていないので撮れない (#891)。
+      syncThumbnail();
     };
 
     /**
@@ -786,11 +794,64 @@ const presencePingMs = presenceTiming(
 
     // 手元 (下書き) と正本 (Gist) の両方に「変わった」を伝える。伝え先が
     // 別々なので、片方だけ呼ぶ経路を作らないようここで束ねる。
+    /**
+     * 撮影モード (#891 / ADR 0134・0135)。作品情報の「サムネイル」から入る。組み立ては
+     * 保存の状態 (`saver`) ができた後 (下の `thumbnailCapture = ...`)。それより前に呼ばれた
+     * 同期は何もしない。
+     */
+    let thumbnailCapture: ThumbnailCapture | null = null;
+    /** 今の実行は撮れなかった。次に実行するまで撮影モードに入れない。 */
+    let uncapturable = false;
+    /** 撮影モードに入れない理由。入れるなら null。 */
+    const thumbnailBlockedReason = (): string | null => {
+      const state = saver.state;
+      const base = saver.baseFiles;
+      return captureBlockedReason({
+        saved: state.sketchId !== null && state.gist !== null,
+        frozen: saver.frozen,
+        // 保存の途中・食い違いで断られたまま・画面の中身が保存した版と違う。
+        unsaved:
+          state.status === "saving" ||
+          saver.conflicted ||
+          base === null ||
+          !sameSketchFiles(editor.getFiles(), base),
+        showingSaved: base !== null && host.isRunning(base),
+        uncapturable,
+      });
+    };
+    /** 「サムネイル」の行と撮影モードを今の状態に揃える。 */
+    const syncThumbnail = () => {
+      if (thumbnailCapture === null) return;
+      thumbnailCapture.refresh();
+      const sketchId = saver.state.sketchId;
+      const current = thumbnails.current;
+      infoPanel.setThumbnail({
+        url:
+          sketchId === null || current === null || assetsOrigin === null
+            ? null
+            : new URL(thumbnailPath(sketchId, current), assetsOrigin).href,
+        reason: thumbnailBlockedReason(),
+        active: thumbnailCapture.active,
+      });
+    };
+    const toggleThumbnailCapture = () => {
+      if (thumbnailCapture === null) return;
+      if (thumbnailCapture.active) {
+        thumbnailCapture.exit();
+        return;
+      }
+      if (!thumbnailCapture.enter()) return;
+      // 狭い幅・重ねの並べ方では、パネルが作品を隠す。重なるなら閉じてから撮る。
+      infoPanel.closeIfCovering(stage.getBoundingClientRect());
+    };
+
     const onEdited = () => {
       saveDraft();
       saver.markDirty();
       // 動かした後に書き換えた = 画面のスケッチは今の中身ではない。
       projectBar.setStale(true);
+      // 保存していない変更ができた。撮影モードには居られない (#891)。
+      syncThumbnail();
     };
 
     const editor = new CodeEditor(editorHost, {
@@ -826,18 +887,21 @@ const presencePingMs = presenceTiming(
       editor.setColorScheme((event as CustomEvent<ResolvedColorScheme>).detail);
     });
 
-    // 保存に付いてくるサムネイルの撮影 (Phase 4-4)。画素に触れるのは実行環境で、
-    // ここは「撮ってくれ」と頼んで受け取った PNG を送るだけ。
+    // サムネイル (Phase 4-4、登録式は #891 / ADR 0134)。画素に触れるのは実行環境で、
+    // ここは「撮ってくれ」と頼んで受け取った PNG を送るだけ。保存の着地で自動で撮るのは
+    // 作品にサムネイルがまだ無いときだけで、その後は作者が撮影モードで選んだ 1 枚に替える。
     // 撮るのは、最後に実行した中身が保存した中身と同じときだけ (#334 — 比べるのは
     // PreviewHost)。
     const thumbnails = new ThumbnailUploader({
       capture: (files) => host.capture(files),
     });
-    // 動くサムネイル (#268 / ADR 0042)。静止画が置けた後に数秒撮る。公開作品だけ・
-    // 撮れてから 10 分は撮らない (間引きは MotionUploader が持つ)。
+    thumbnails.setCurrent(opened?.thumbnailId ?? null);
+    // 動くサムネイル (#268 / ADR 0042)。自動で撮るのは、公開作品で動画がまだ無いとき、
+    // 最初の静止画が置けた着地だけ。その後は撮影モードの長押しで作者が撮る。
     const motions = new MotionUploader({
       record: (files) => host.record(files),
     });
+    motions.setPresent(opened?.hasMotion ?? false);
 
     /*
      * 名前の書き戻し。保存済みの作品だけが対象 (#41 の 3)。
@@ -887,6 +951,8 @@ const presencePingMs = presenceTiming(
         // 削除の入口はこのパネルだけ (ADR 0110 決定 3)。確認から送信までは下の
         // `deleteCurrentSketch`。
         onDelete: () => void deleteCurrentSketch(),
+        // 撮影モードの出入り (#891 / ADR 0135)。もう一度押すと抜ける。
+        onThumbnail: () => toggleThumbnailCapture(),
       }
     );
     inspector
@@ -1004,6 +1070,8 @@ const presencePingMs = presenceTiming(
       getFiles: () => editor.getFiles(),
       onState: (state) => {
         savePanel.render(state);
+        // 保存の途中・着地・作品の切り替えで、撮影モードに入れるかが変わる (#891)。
+        syncThumbnail();
         // 説明とタグの書き先は器 (D1 の作品) で、Gist の有無とは別。器ができた
         // 時点で書ける。
         infoPanel.setSaved(state.sketchId !== null);
@@ -1043,21 +1111,24 @@ const presencePingMs = presenceTiming(
           // 書き換えは含まない) が最後に実行した中身と同じときだけで、違えば撮らない (#334)。
           // 開いただけ (`adopt`) の `saved` は何も送っていないので撮らない — Gist を
           // 取り込んだ直後は前の作品の実行結果が出ている。
+          //
+          // 自動で撮るのは作品にサムネイルがまだ無いときだけ (#891 / ADR 0134)。作者が
+          // 撮影モードで選んだ 1 枚を、保存のたびに上書きしない (判断は ThumbnailUploader)。
           if (state.gist !== null && state.savedFiles !== null) {
             const { sketchId: savedId, savedFiles } = state;
             const { revision } = state.gist;
             void thumbnails
               .onSaved(savedId, revision, savedFiles)
               .then((stored) => {
+                if (!stored) return;
+                syncThumbnail();
                 // 公開範囲は撮る直前に見る (保存の後に変えられていることがある)。
-                if (stored) {
-                  void motions.onSaved(
-                    savedId,
-                    revision,
-                    savedFiles,
-                    publicity.visibility === "public"
-                  );
-                }
+                void motions.onSaved(
+                  savedId,
+                  revision,
+                  savedFiles,
+                  publicity.visibility === "public"
+                );
               });
           }
         }
@@ -1132,6 +1203,47 @@ const presencePingMs = presenceTiming(
         );
       },
     });
+
+    thumbnailCapture = new ThumbnailCapture({
+      stage,
+      blockedReason: thumbnailBlockedReason,
+      capturePhoto: () => {
+        const base = saver.baseFiles;
+        return base === null ? Promise.resolve(null) : host.capture(base);
+      },
+      recordMotion: () => {
+        const base = saver.baseFiles;
+        return base === null ? Promise.resolve(null) : host.record(base);
+      },
+      registerPhoto: (captured) => {
+        const { sketchId: id, gist } = saver.state;
+        if (id === null || gist === null) {
+          return Promise.resolve({
+            ok: false,
+            message: "保存した作品にサムネイルを付けられます",
+          });
+        }
+        return thumbnails.register(id, gist.revision, captured);
+      },
+      registerMotion: (video) => {
+        const { sketchId: id, gist } = saver.state;
+        if (id === null || gist === null) {
+          return Promise.resolve({
+            ok: false,
+            message: "保存した作品に動きを付けられます",
+          });
+        }
+        return motions.register(id, gist.revision, video);
+      },
+      onUncapturable: () => {
+        uncapturable = true;
+      },
+      onStateChange: () => syncThumbnail(),
+      notify: (message, type) => showToast(message, type),
+    });
+    // 作品情報を開いたときに今の状態で描き直す (実行や編集は開いていない間にも進む)。
+    infoPanelHost.addEventListener("toggle", () => syncThumbnail());
+    syncThumbnail();
 
     /**
      * Gist が消えて凍結した作品の扱い (ADR 0026)。
@@ -1350,6 +1462,9 @@ const presencePingMs = presenceTiming(
       // 説明とタグは前の作品のもの。新しい作品には引き継がない (「新しいスケッチ」と同じ)。
       infoPanel.setInfo(EMPTY_SKETCH_INFO);
       infoPanel.setSource(NO_SOURCE);
+      // サムネイルも前の作品のもの。新しい作品は最初の保存の着地で自動で撮る (#891)。
+      thumbnails.setCurrent(null);
+      motions.setPresent(false);
       creditSource = null;
       credits.setSource(viewerLogin, null);
       // 一覧に載せない理由も新しい作品の保存が着地したら受け取り直す (系譜が切れる)。

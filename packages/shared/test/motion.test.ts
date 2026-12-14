@@ -39,6 +39,14 @@ describe("formatMotionRef / parseMotionRef", () => {
     );
   });
 
+  it("撮影の印の付いた識別子も読む (ADR 0134)", () => {
+    const ref = { revision: `${REV}~m1x2y3z4ab`, mime: "video/mp4" } as const;
+    expect(formatMotionRef(ref)).toBe(`${REV}~m1x2y3z4ab.mp4`);
+    expect(parseMotionRef(formatMotionRef(ref))).toEqual(ref);
+    expect(parseMotionRef(`${REV}~AB.mp4`)).toBeNull();
+    expect(parseMotionRef(`${REV}~.webm`)).toBeNull();
+  });
+
   it("形が違えば null", () => {
     expect(parseMotionRef(null)).toBeNull();
     expect(parseMotionRef(REV)).toBeNull();

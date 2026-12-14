@@ -117,15 +117,19 @@ export {
   MAX_THUMBNAIL_EDGE,
   MAX_THUMBNAIL_LAYOUT_EDGE,
   THUMBNAIL_MIME,
+  THUMBNAIL_MARK_SEPARATOR,
   THUMBNAIL_ROUTE_PREFIX,
+  formatThumbnailId,
   formatThumbnailLayout,
+  parseThumbnailId,
   parseThumbnailLayout,
   readThumbnailLayout,
   thumbnailLayout,
+  thumbnailMark,
   thumbnailPath,
   thumbnailSize,
 } from "./thumbnails";
-export type { ThumbnailLayout, ThumbnailSize } from "./thumbnails";
+export type { ThumbnailId, ThumbnailLayout, ThumbnailSize } from "./thumbnails";
 
 export {
   MAX_MOTION_BYTES,
@@ -133,7 +137,6 @@ export {
   MOTION_BITS_PER_SECOND,
   MOTION_DURATION_MS,
   MOTION_FRAME_RATE,
-  MOTION_INTERVAL_MS,
   MOTION_MIMES,
   baseMime,
   formatMotionRef,

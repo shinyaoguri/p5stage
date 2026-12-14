@@ -19,6 +19,7 @@ const ORDER: readonly JobName[] = [
   "runRevisionBackfill",
   "runOrphanGistGc",
   "runRevisionRetention",
+  "runThumbnailRetirements",
   "runThumbnailGc",
   "runListingHoldBackfill",
 ];
@@ -58,6 +59,7 @@ function fakeJobs(
     }),
     runOrphanGistGc: job("runOrphanGistGc", undefined),
     runRevisionRetention: job("runRevisionRetention", undefined),
+    runThumbnailRetirements: job("runThumbnailRetirements", undefined),
     runThumbnailGc: job("runThumbnailGc", undefined),
     runListingHoldBackfill: job("runListingHoldBackfill", undefined),
   };
@@ -65,13 +67,25 @@ function fakeJobs(
 }
 
 describe("runDailyJobs", () => {
-  it("すべて済めば、書いた順に 11 個走らせる", async () => {
+  it("すべて済めば、書いた順に 12 個走らせる", async () => {
     // 最後は一覧に載せない理由の埋め戻し (#552)。ほかの進み具合を待たない。
     const { jobs, ran } = fakeJobs();
     const failures: string[] = [];
     await runDailyJobs(jobs, (label) => failures.push(label));
     expect(ran).toEqual(ORDER);
     expect(failures).toEqual([]);
+  });
+
+  it("差し替えの予定表の回収が投げても、総当たりの回収は走る (#800)", async () => {
+    const { jobs, ran } = fakeJobs({ failing: ["runThumbnailRetirements"] });
+    const failures: string[] = [];
+    await runDailyJobs(jobs, (label) => failures.push(label));
+    expect(ran.slice(-3)).toEqual([
+      "runThumbnailRetirements",
+      "runThumbnailGc",
+      "runListingHoldBackfill",
+    ]);
+    expect(failures).toEqual(["thumbnail-retirements"]);
   });
 
   it("孤児の Gist の回収が投げても、古い版の片付けは走る", async () => {

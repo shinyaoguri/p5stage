@@ -6,7 +6,11 @@
  * 切り出してあり (`chooseStartingPoint`)、取得はその外側。
  */
 
-import { DEFAULT_SKETCH_FILES, type SketchFiles } from "@p5stage/shared";
+import {
+  DEFAULT_SKETCH_FILES,
+  parseThumbnailId,
+  type SketchFiles,
+} from "@p5stage/shared";
 
 import { SKETCH_PARAM } from "../../lib/sketches/content";
 import type { SketchDraft } from "../draft/draft";
@@ -181,6 +185,13 @@ export interface OpenedSketch {
   readonly listingHold: ListingHold | null;
   /** 運営の処分 (#451 / ADR 0085)。外していない・読めなければ null。 */
   readonly moderationHold: ModerationHold | null;
+  /**
+   * 今のサムネイルの識別子 (#891 / ADR 0134)。無い・読めなければ null。作品情報の
+   * 「サムネイル」の行に出し、保存の着地で自動で撮るか (無いときだけ) を決める。
+   */
+  readonly thumbnailId: string | null;
+  /** 動くサムネイルがあるか (#891)。無いときだけ、公開作品の保存の着地で自動で撮る。 */
+  readonly hasMotion: boolean;
 }
 
 /**
@@ -257,6 +268,8 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       liveReactions?: unknown;
       aiInvolvement?: unknown;
       updatedAt?: unknown;
+      thumbnailRevision?: unknown;
+      motionThumbnail?: unknown;
     } | null;
     tags?: unknown;
     about?: {
@@ -304,7 +317,18 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     studioShared: body.about?.studioShared === true,
     listingHold: readListingHold(body.sketch),
     moderationHold: readModerationHold(body.sketch),
+    thumbnailId: readThumbnailId(body.sketch?.thumbnailRevision),
+    hasMotion:
+      typeof body.sketch?.motionThumbnail === "object" &&
+      body.sketch.motionThumbnail !== null,
   };
+}
+
+/** 今のサムネイルの識別子。形の合わない値は無いものとして扱う (自動で撮り直す側に倒す)。 */
+function readThumbnailId(value: unknown): string | null {
+  return typeof value === "string" && parseThumbnailId(value) !== null
+    ? value
+    : null;
 }
 
 export interface StartingPointInput {

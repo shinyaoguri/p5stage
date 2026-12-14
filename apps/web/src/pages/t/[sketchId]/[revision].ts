@@ -5,16 +5,22 @@
  * 描いた画素なので、アセット (`/a/`) と同じ扱いにする — 本体のオリジンから
  * 利用者由来のバイト列を配らない (ADR 0014)。
  *
- * 台帳 (D1) は引かない。鍵が `(sketchId, revision)` で不変なので、R2 にあるかどうかが
+ * 台帳 (D1) は引かない。鍵が `(sketchId, 識別子)` で不変なので、R2 にあるかどうかが
  * そのまま答えになる。鍵は作品の ID で、Gist の ID は URL に出さない (#445)。作品ページ側が `thumbnail_revision` を見て URL を出すかどうかを
  * 決めており、ここは「あるものを配る」だけでよい。
  *
- * 動くサムネイル (#268 / ADR 0042) も同じエンドポイントから配る (`<revision>.mp4|.webm`)。
+ * 識別子は版と撮影の印 (`<revision>~<印>` — ADR 0134)。印の無い古い `<revision>` も配る。
+ *
+ * 動くサムネイル (#268 / ADR 0042) も同じエンドポイントから配る (`<識別子>.mp4|.webm`)。
  * `<video>` は範囲を指定して取りに来る (Safari は 206 に答えない配信を再生しない) ので、
  * 範囲の要求に答える。
  */
 
-import { parseMotionRef, THUMBNAIL_MIME } from "@p5stage/shared";
+import {
+  parseMotionRef,
+  parseThumbnailId,
+  THUMBNAIL_MIME,
+} from "@p5stage/shared";
 import { env, waitUntil } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
@@ -22,7 +28,6 @@ import { IMMUTABLE_CACHE_CONTROL } from "../../../lib/assets/blob-store";
 import { bodyResponse } from "../../../lib/http/range";
 import { cachedFile } from "../../../lib/http/read-cache";
 import { isSketchId } from "../../../lib/sketches/id";
-import { isRevisionSha } from "../../../lib/sketches/revision-view";
 import { motionKey, thumbnailKey } from "../../../lib/sketches/thumbnail";
 
 export const prerender = false;
@@ -64,13 +69,17 @@ function resolveFile(
   file: string
 ): { readonly key: string; readonly contentType: string } | null {
   if (file.endsWith(SUFFIX)) {
-    const revision = file.slice(0, -SUFFIX.length);
-    return isRevisionSha(revision)
-      ? { key: thumbnailKey(sketchId, revision), contentType: THUMBNAIL_MIME }
+    const thumbnailId = file.slice(0, -SUFFIX.length);
+    return parseThumbnailId(thumbnailId) !== null
+      ? {
+          key: thumbnailKey(sketchId, thumbnailId),
+          contentType: THUMBNAIL_MIME,
+        }
       : null;
   }
+  // 識別子の形は `parseMotionRef` が確かめる (`parseThumbnailId` と同じ規則)。
   const ref = parseMotionRef(file);
-  if (ref === null || !isRevisionSha(ref.revision)) return null;
+  if (ref === null) return null;
   return { key: motionKey(sketchId, ref), contentType: ref.mime };
 }
 

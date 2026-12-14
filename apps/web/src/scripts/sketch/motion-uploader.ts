@@ -1,19 +1,24 @@
 /**
- * 保存できた版の動きを数秒撮って上げる (動くサムネイル — #268 / ADR 0042)。
+ * 動き (動くサムネイル — #268 / ADR 0042、登録式は ADR 0134) を上げる。
  *
- * 静止画 (`ThumbnailUploader`) と同じく、撮るのはエディタだけで、**失敗は黙って捨てる**。
- * 違うのは撮る頻度で、次の 2 つで絞る。
+ * 静止画 (`ThumbnailUploader`) と同じく、上げる道は 2 つ。
  *
- * - **公開作品だけ**。動画を出すのは一覧のカードで、一覧に並ぶのは公開作品だけ
- * - **撮れてから {@link MOTION_INTERVAL_MS} は撮らない**。保存は再実行のたびに走るので
- *   (debounce 1.5 秒)、毎回撮ると 3 秒の撮影と数百 KB の送信が編集の裏で回り続ける
+ * - **最初の 1 本の自動** (`onSaved`)。公開作品で動画がまだ無いときだけ、最初の静止画が
+ *   置けた保存の着地で撮る (`?auto=1`)。失敗は黙って捨てる。動画を出すのは一覧のカードで、
+ *   一覧に並ぶのは公開作品だけなので、限定公開の作品のために裏で撮らない
+ * - **作者の登録** (`register`)。撮影モードの長押しで撮った動きで今の 1 本を差し替える。
+ *   公開範囲を問わない (カードで動かすのは今どおり公開作品だけ)。失敗は理由を返す
+ *
+ * 保存のたびに撮っていた頃の間引き (10 分に 1 回) は、自動が最初の 1 本だけになったので
+ * 要らなくなった。
  */
 
+import { MAX_MOTION_BYTES, type SketchFiles } from "@p5stage/shared";
+
 import {
-  MAX_MOTION_BYTES,
-  MOTION_INTERVAL_MS,
-  type SketchFiles,
-} from "@p5stage/shared";
+  rejectionMessage,
+  type ThumbnailUploadResult,
+} from "./thumbnail-uploader";
 
 export interface MotionUploaderOptions {
   /**
@@ -24,32 +29,40 @@ export interface MotionUploaderOptions {
   record(files: SketchFiles): Promise<Blob | null>;
   /** 差し替えられる送信関数 (テスト用)。既定は `fetch`。 */
   send?: typeof fetch;
-  /** 差し替えられる時計 (テスト用)。 */
-  now?: () => number;
 }
+
+const FAILED = "動きを登録できませんでした";
 
 export class MotionUploader {
   readonly #record: MotionUploaderOptions["record"];
   readonly #send: typeof fetch;
-  readonly #now: () => number;
-  /** 作品ごとに、最後に上げられた時刻。 */
-  readonly #lastStored = new Map<string, number>();
-  /** 撮影から送信までが終わっていない。二重に走らせない。 */
+  /** 今の 1 本があるか。 */
+  #present = false;
+  /** 自動の撮影から送信までが終わっていない。二重に走らせない。 */
   #busy = false;
 
   constructor(options: MotionUploaderOptions) {
     this.#record = options.record;
     this.#send = options.send ?? ((...args) => fetch(...args));
-    this.#now = options.now ?? (() => Date.now());
+  }
+
+  /** 今の 1 本があるか。 */
+  get present(): boolean {
+    return this.#present;
+  }
+
+  /** 作品を開いた・切り替えた。その作品に動画があるかを受け取る。 */
+  setPresent(present: boolean): void {
+    this.#present = present;
   }
 
   /**
-   * その版の動きを撮って上げる。撮らなかった・撮れなかったなら false。
+   * 公開作品で動画がまだ無ければ、その版の動きを撮って上げる (最初の 1 本の自動)。
+   * 撮らなかった・撮れなかったなら false。
    *
-   * 呼ぶのは静止画が置けた後 (`ThumbnailUploader.onSaved` が true)。`files` はその保存が
-   * 送った中身で、静止画と同じく最後に実行した中身と違えば撮影の処理が撮らない (#334)。
-   * 静止画を上げている間に別の中身を実行し直すことがあるので、撮る直前にもう一度比べる。
-   * 撮影の途中で再実行されたらランナーが打ち切る。
+   * 呼ぶのは最初の静止画が置けた後 (`ThumbnailUploader.onSaved` が true)。`files` はその
+   * 保存が送った中身で、静止画と同じく最後に実行した中身と違えば撮影の処理が撮らない
+   * (#334)。撮影の途中で再実行されたらランナーが打ち切る。
    */
   async onSaved(
     sketchId: string,
@@ -57,37 +70,68 @@ export class MotionUploader {
     files: SketchFiles,
     isPublic: boolean
   ): Promise<boolean> {
-    if (!isPublic || this.#busy) return false;
-    const last = this.#lastStored.get(sketchId);
-    if (last !== undefined && this.#now() - last < MOTION_INTERVAL_MS) {
-      return false;
-    }
+    if (!isPublic || this.#present || this.#busy) return false;
 
     this.#busy = true;
     try {
       const video = await this.#record(files);
-      // 撮れなかった。次の保存でまた試す。
+      // 撮れなかった。最初の 1 枚は置けたので、動きは作者が撮影モードで撮る。
       if (video === null) return false;
-      if (video.size === 0 || video.size > MAX_MOTION_BYTES) return false;
-
-      const query = new URLSearchParams({ rev: revision });
-      const response = await this.#send(
-        `/api/sketches/${encodeURIComponent(sketchId)}/motion?${query.toString()}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": video.type },
-          body: video,
-        }
-      );
-      // 断られた理由は追わない。版が進んでいた (409) なら次の保存が撮り直す。
-      if (!response.ok) return false;
-      this.#lastStored.set(sketchId, this.#now());
-      return true;
+      const result = await this.#upload(sketchId, revision, video, true);
+      return result.ok;
     } catch {
       // 回線が切れていても編集は続く。
       return false;
     } finally {
       this.#busy = false;
     }
+  }
+
+  /** 撮影モードの長押しで撮った動きを、その版の動くサムネイルとして登録する。 */
+  async register(
+    sketchId: string,
+    revision: string,
+    video: Blob
+  ): Promise<ThumbnailUploadResult> {
+    try {
+      return await this.#upload(sketchId, revision, video, false);
+    } catch {
+      return { ok: false, message: `${FAILED} (接続を確認してください)` };
+    }
+  }
+
+  async #upload(
+    sketchId: string,
+    revision: string,
+    video: Blob,
+    auto: boolean
+  ): Promise<ThumbnailUploadResult> {
+    if (video.size === 0 || video.size > MAX_MOTION_BYTES) {
+      return { ok: false, message: `${FAILED} (動画が大きすぎます)` };
+    }
+
+    const query = new URLSearchParams({ rev: revision });
+    if (auto) query.set("auto", "1");
+    const response = await this.#send(
+      `/api/sketches/${encodeURIComponent(sketchId)}/motion?${query.toString()}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": video.type },
+        body: video,
+      }
+    );
+    if (!response.ok) {
+      return { ok: false, message: await rejectionMessage(response, FAILED) };
+    }
+    const body = (await response.json().catch(() => null)) as {
+      motion?: unknown;
+    } | null;
+    // 自動の 1 本の前に動画ができていた (`kept`) ときは識別子が無い。どちらも今の 1 本がある。
+    this.#present = true;
+    return {
+      ok: true,
+      thumbnail: typeof body?.motion === "string" ? body.motion : "",
+      stored: response.status === 201,
+    };
   }
 }

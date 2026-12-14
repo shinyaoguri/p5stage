@@ -10,6 +10,7 @@ import {
   formatMotionRef,
   formatThumbnailLayout,
   parseMotionRef,
+  parseThumbnailId,
   parseThumbnailLayout,
   type MotionRef,
   type ThumbnailLayout,
@@ -31,6 +32,8 @@ import {
 } from "./listed";
 import { type Page, type PageCursor, toPage } from "./page-cursor";
 import { sealAssignments } from "./seal-sql";
+import { THUMBNAIL_KEY_PREFIX } from "./thumbnail";
+import { retirementDueAt } from "./thumbnail-retirement-plan";
 import {
   isListingHold,
   type Sketch,
@@ -1078,8 +1081,32 @@ export async function backfillListingHold(
   return result.meta.changes > 0;
 }
 
+/** サムネイルを記すときの選び方 (#891 / ADR 0134)。 */
+export interface ThumbnailWriteOptions {
+  /**
+   * 外れた 1 枚を消してよくなる時刻 (`thumbnail_retirements.due_at`)。既定は今から
+   * 猶予 (30 日) の後 (`retirementDueAt`)。
+   */
+  readonly retireAt?: number;
+  /**
+   * 今の 1 枚がまだ無いときだけ書く。保存の着地で自動で撮った最初の 1 枚に使う —
+   * 確かめてから書くまでの間に作者が登録した 1 枚を、自動の 1 枚で上書きしない。
+   */
+  readonly onlyIfEmpty?: boolean;
+}
+
+/** 識別子の版の部分。読めなければ投げる (呼び出し側はサーバーが作った識別子だけを渡す)。 */
+function revisionOfThumbnail(thumbnailId: string): string {
+  const parsed = parseThumbnailId(thumbnailId);
+  if (parsed === null) {
+    throw new Error(`サムネイルの識別子を読めません: ${thumbnailId}`);
+  }
+  return parsed.revision;
+}
+
 /**
- * サムネイルが撮れている版を記す (Phase 4-4 / ADR 0019)。
+ * サムネイルを記す (Phase 4-4 / ADR 0019、登録式は ADR 0134)。列には識別子
+ * (`<revision>~<撮影の印>`) を入れ、照合は版の部分で行う。
  *
  * 所有者で絞る。**これは持ち主の操作の結果**で、書けるのは自分の作品のサムネイルを
  * 上げた本人だけ (`setCurrentRevision` が絞らないのは、あちらが GitHub にある
@@ -1088,17 +1115,23 @@ export async function backfillListingHold(
  * **まだその版が配信中のときだけ書く** (`current_revision = ?`、#215)。受け取りの
  * エンドポイントは版を確かめてから R2 → D1 の順に書くので、その間に別のタブが保存して
  * 版を進め、新しい版のサムネイルまで記し終えていることがある。条件が無いと、後から
- * 着地した古い版が作品の顔を巻き戻す。Gist を付け替えた後に前の Gist の版が着地する場合も、
- * 版が一致しないのでここで止まる (R2 のキーは Gist ID を含む)。
+ * 着地した古い版が作品の顔を巻き戻す。
  *
  * **凍結 (ADR 0026) した作品にも書かない** (`gist_deleted_at IS NULL`、#248)。
  * 受け取りのエンドポイントは凍結を事前に確かめるが、確かめてから書くまでの間に凍結が
  * 着地しうる。凍結は `current_revision` を動かさないので、版の条件だけでは止まらない。
  *
- * 書けなければ false — 持ち主でないか、版が進んでいたか、凍結された。
+ * **外れた 1 枚を差し替えと同じ batch で予定表に積む** (`thumbnail_retirements` — #800 /
+ * ADR 0134)。積むのは書けたときだけ (同じ条件の `INSERT … SELECT` を先に流す) で、前の
+ * 1 枚が無ければ積まない。顔の 1 枚 (`published_thumbnail_revision`) も一緒に進むなら、
+ * 外れた顔の 1 枚も積む (ふつうは前の今の 1 枚と同じで、二度は積まない)。消すかどうかは
+ * Cron が消す直前に照合して決めるので、ここでは使われているかを見ない。
+ *
+ * 書けなければ false — 持ち主でないか、版が進んでいたか、凍結された (`onlyIfEmpty` なら
+ * 既に今の 1 枚があった)。
  *
  * `updated_at` は動かさない。一覧の並びは「最後に手を入れた順」であってほしく、
- * 保存に付いてくる撮影で順番が動くと、中身が変わっていない作品が上がってくる。
+ * サムネイルの差し替えで順番が動くと、中身が変わっていない作品が上がってくる。
  *
  * その版が既に作品の顔 (`published_revision` — #679 / ADR 0108) なら、顔の 1 枚も
  * 同じ文で進める。区切りの後にサムネイルが着地した (撮影が区切りに追いつかなかった)
@@ -1109,39 +1142,71 @@ export async function setThumbnailRevision(
   db: D1Database,
   id: string,
   ownerId: number,
-  revision: string,
-  layout: ThumbnailLayout | null = null
+  thumbnailId: string,
+  layout: ThumbnailLayout | null = null,
+  options: ThumbnailWriteOptions = {}
 ): Promise<boolean> {
-  // 見え方 (ADR 0040) はその版のサムネイルのものなので、版と同じ文で書く。測れて
-  // いなければ NULL で上書きする — 前の版の見え方を新しいサムネイルに当てない。
-  const result = await db
-    .prepare(
-      `UPDATE sketches SET thumbnail_revision = ?1, thumbnail_layout = ?2,
-              published_thumbnail_revision = CASE WHEN published_revision = ?1
-                THEN ?1 ELSE published_thumbnail_revision END,
-              published_thumbnail_layout = CASE WHEN published_revision = ?1
-                THEN ?2 ELSE published_thumbnail_layout END
-        WHERE id = ?3 AND owner_id = ?4 AND current_revision = ?1
-          AND gist_deleted_at IS NULL`
-    )
-    .bind(
-      revision,
-      layout === null ? null : formatThumbnailLayout(layout),
-      id,
-      ownerId
-    )
-    .run();
+  const revision = revisionOfThumbnail(thumbnailId);
+  const retireAt = options.retireAt ?? retirementDueAt(Date.now());
+  const target = `id = ?1 AND owner_id = ?2 AND current_revision = ?3
+          AND gist_deleted_at IS NULL${
+            options.onlyIfEmpty === true
+              ? " AND thumbnail_revision IS NULL"
+              : ""
+          }`;
+  const key = (column: string) => `?4 || id || '/' || ${column} || '.png'`;
+  const results = await db.batch([
+    // 外れる今の 1 枚。
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO thumbnail_retirements (key, sketch_id, due_at)
+         SELECT ${key("thumbnail_revision")}, id, ?5 FROM sketches
+          WHERE ${target} AND thumbnail_revision IS NOT NULL`
+      )
+      .bind(id, ownerId, revision, THUMBNAIL_KEY_PREFIX, retireAt),
+    // 一緒に進む顔の 1 枚が、今の 1 枚と違っていたら、それも外れる。
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO thumbnail_retirements (key, sketch_id, due_at)
+         SELECT ${key("published_thumbnail_revision")}, id, ?5 FROM sketches
+          WHERE ${target} AND published_revision = ?3
+            AND published_thumbnail_revision IS NOT NULL
+            AND published_thumbnail_revision IS NOT thumbnail_revision`
+      )
+      .bind(id, ownerId, revision, THUMBNAIL_KEY_PREFIX, retireAt),
+    // 見え方 (ADR 0040) はその 1 枚のものなので、識別子と同じ文で書く。測れて
+    // いなければ NULL で上書きする — 前の 1 枚の見え方を新しいサムネイルに当てない。
+    db
+      .prepare(
+        `UPDATE sketches SET thumbnail_revision = ?4, thumbnail_layout = ?5,
+              published_thumbnail_revision = CASE WHEN published_revision = ?3
+                THEN ?4 ELSE published_thumbnail_revision END,
+              published_thumbnail_layout = CASE WHEN published_revision = ?3
+                THEN ?5 ELSE published_thumbnail_layout END
+        WHERE ${target}`
+      )
+      .bind(
+        id,
+        ownerId,
+        revision,
+        thumbnailId,
+        layout === null ? null : formatThumbnailLayout(layout)
+      ),
+  ]);
 
-  return result.meta.changes > 0;
+  return (results[results.length - 1]?.meta.changes ?? 0) > 0;
 }
 
 /**
- * 動くサムネイル (#268 / ADR 0042) が撮れた版を記す。
+ * 動くサムネイル (#268 / ADR 0042) を記す。列には `<識別子>.<拡張子>` を入れ、照合は
+ * 識別子の版の部分で行う (ADR 0134)。
  *
  * 条件は静止画 (`setThumbnailRevision`) と同じ — 持ち主だけ・**その版がまだ配信中の
- * ときだけ** (#215)・凍結していない作品だけ (#248)。加えて公開作品だけに書く:
- * 受け取りのエンドポイントが確かめた後に限定公開へ変えられていたら、一覧に出ない
- * 作品のために動画を指さない。
+ * ときだけ** (#215)・凍結していない作品だけ (#248)。外れた 1 本を同じ batch で予定表に
+ * 積むのも同じ。作者が撮影モードで撮った動きは公開範囲を問わずに書く (ADR 0134)。
+ * `onlyIfEmpty` (保存の着地で自動で撮った最初の 1 本) は公開作品だけに書く: 受け取りの
+ * エンドポイントが確かめた後に限定公開へ変えられていたら、一覧に出ない作品のために
+ * 自動の動画を指さない。
  *
  * 書けなければ false。`updated_at` は動かさない (静止画と同じ理由)。顔の 1 枚 (#679) も
  * 静止画と同じく、その版が既に顔のときだけ一緒に進める。
@@ -1150,20 +1215,68 @@ export async function setMotionThumbnail(
   db: D1Database,
   id: string,
   ownerId: number,
-  ref: MotionRef
+  ref: MotionRef,
+  options: ThumbnailWriteOptions = {}
 ): Promise<boolean> {
-  const result = await db
-    .prepare(
-      `UPDATE sketches SET motion_thumbnail = ?1,
-              published_motion_thumbnail = CASE WHEN published_revision = ?4
-                THEN ?1 ELSE published_motion_thumbnail END
-        WHERE id = ?2 AND owner_id = ?3 AND current_revision = ?4
-          AND gist_deleted_at IS NULL AND visibility = 'public'`
-    )
-    .bind(formatMotionRef(ref), id, ownerId, ref.revision)
-    .run();
+  const revision = revisionOfThumbnail(ref.revision);
+  const retireAt = options.retireAt ?? retirementDueAt(Date.now());
+  const target = `id = ?1 AND owner_id = ?2 AND current_revision = ?3
+          AND gist_deleted_at IS NULL${
+            options.onlyIfEmpty === true
+              ? " AND motion_thumbnail IS NULL AND visibility = 'public'"
+              : ""
+          }`;
+  const key = (column: string) => `?4 || id || '/' || ${column}`;
+  const results = await db.batch([
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO thumbnail_retirements (key, sketch_id, due_at)
+         SELECT ${key("motion_thumbnail")}, id, ?5 FROM sketches
+          WHERE ${target} AND motion_thumbnail IS NOT NULL`
+      )
+      .bind(id, ownerId, revision, THUMBNAIL_KEY_PREFIX, retireAt),
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO thumbnail_retirements (key, sketch_id, due_at)
+         SELECT ${key("published_motion_thumbnail")}, id, ?5 FROM sketches
+          WHERE ${target} AND published_revision = ?3
+            AND published_motion_thumbnail IS NOT NULL
+            AND published_motion_thumbnail IS NOT motion_thumbnail`
+      )
+      .bind(id, ownerId, revision, THUMBNAIL_KEY_PREFIX, retireAt),
+    db
+      .prepare(
+        `UPDATE sketches SET motion_thumbnail = ?4,
+              published_motion_thumbnail = CASE WHEN published_revision = ?3
+                THEN ?4 ELSE published_motion_thumbnail END
+        WHERE ${target}`
+      )
+      .bind(id, ownerId, revision, formatMotionRef(ref)),
+  ]);
 
-  return result.meta.changes > 0;
+  return (results[results.length - 1]?.meta.changes ?? 0) > 0;
+}
+
+/**
+ * 置いた 1 枚を、どこからも指されないまま予定表に積む (#800 / ADR 0134)。
+ *
+ * 受け取りのエンドポイントが R2 に置いた後、台帳に書けなかった (版が進んでいた・凍結された・
+ * 自動の 1 枚の前に作者が登録していた) ときに使う。受け取りの経路では消さない決まり
+ * (ADR 0036) を保ち、猶予の後に Cron が消す。同じキーが既に積まれていれば何もしない。
+ */
+export async function retireThumbnailKey(
+  db: D1Database,
+  key: string,
+  sketchId: string,
+  retireAt: number
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT OR IGNORE INTO thumbnail_retirements (key, sketch_id, due_at)
+       VALUES (?, ?, ?)`
+    )
+    .bind(key, sketchId, retireAt)
+    .run();
 }
 
 /** 突き合わせたが変わっていなかった。次に確かめるまでの時計を進めるだけ。 */
