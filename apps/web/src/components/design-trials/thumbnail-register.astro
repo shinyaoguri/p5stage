@@ -9,13 +9,24 @@
  * - 案 A: 帯の「作品情報」のパネル (`EditorInfoPanel` — ADR 0110 決定 3) に「サムネイル」の行
  * - 案 B: 実行プレビューの隅に重ねるボタン。押すとその場で撮り、撮れた 1 枚を小さく出す
  * - 案 C: 帯の保存の隣に「保存してサムネイルにする」
+ * - 案 D (#889): 帯の「サムネイル」で実行プレビューを撮影モードに切り替える。モードの間は
+ *   作品が動き続け、プレビューを押すとそのコマ、長押しで短い動き (最長
+ *   {@link RECORD_SECONDS} 秒) を撮る。押す操作は撮影が受け、作品には届かない
+ *
+ * 並びは A・C (帯とパネルに置く) の段と、B・D (プレビューの上で撮る) の段にする。B (いつも
+ * 重なるボタン) と D (撮るときだけのモード) を横に並べて見比べるため、この面だけ広い幅で
+ * 2 列にする (試行のファイルの中の `:global` で、ほかの面には効かない)。
  *
  * どの案も 3 つの状態を縦に並べる: 登録できる / 保存していない変更がある / 撮れない作品。
  * サムネイルは保存した版に付く (`thumbs/<sketchId>/<revision>.png`) ので、保存していない変更が
- * ある間は A と B では押せない。C は保存してから撮るので押せる (その代わり保存の操作が 2 つ並ぶ)。
+ * ある間は A・B では押せず、D では撮影モードに入れない。C は保存してから撮るので押せる
+ * (その代わり保存の操作が 2 つ並ぶ)。
  *
  * 見本は JS なし。押せる状態のボタンは見えないチェックボックスのラベルで、押した後の見え方を
- * `:has(:checked)` で出す。作品の画面は CSS の模様で、本物は preview の iframe (要件 5.1)。
+ * `:has(:checked)` で出す。D は段階 (外・モード・長押し中・コマを撮った・動きを撮った) を
+ * 見えないラジオで持つ。長押しは JS なしでは測れないので、「見本の操作」の切り替えで見せる。
+ * Esc で抜けるのも JS の仕事なので、見本では帯のボタンで抜ける。
+ * 作品の画面は CSS の模様で、本物は preview の iframe (要件 5.1)。
  *
  * 選んだ案を実装する PR で消す。
  */
@@ -46,6 +57,29 @@ const REASON = {
 } as const;
 const MOTION_NOTE = `公開中なので ${MOTION_SECONDS} 秒の動きも一緒に撮ります`;
 
+/**
+ * 案 D で長押しが撮る動きの長さの上限 (持ち主の提案は 1〜2 秒)。今の動くサムネイルの
+ * {@link MOTION_DURATION_MS} とは別の値で、揃えるかは本実装で決める。
+ */
+const RECORD_SECONDS = 2;
+/** 案 D の段階。見えないラジオの値で、`:has()` が見え方を出し分ける。 */
+const STEPS = {
+  off: "撮影モードの外",
+  mode: "撮影モード",
+  rec: "長押しで動きを撮っている",
+  photo: "コマを撮った後",
+  video: "動きを撮った後",
+} as const;
+type Step = keyof typeof STEPS;
+const stepId = (state: StateKey, step: Step) =>
+  `thumbnail-register-D-${state}-${step}`;
+const D_REASON = {
+  dirty: "保存していない変更があります。保存すると撮影モードに入れます",
+  blocked: REASON.blocked,
+} as const;
+const D_MOTION_NOTE =
+  "公開中なので、長押しで撮った動きは一覧の動くサムネイルにも使います";
+
 const OPTIONS = [
   {
     label: "A",
@@ -53,14 +87,19 @@ const OPTIONS = [
     note: "今のサムネイルが目に見える唯一の案で、差し替えの前後を同じ場所で確かめられる。説明・タグと同じ「作品の顔」を直す場所に収まる。その代わり、帯の「情報」を開くまで操作が見えず、動きを見ながらよいコマで押すには 2 手かかる。",
   },
   {
+    label: "C",
+    title: "帯の保存の隣に「保存してサムネイルにする」",
+    note: "保存していない変更があっても 1 手で済む唯一の案。保存の着地を待ってから撮るので、版と絵が食い違わない。その代わり帯に保存の操作が 2 つ並び、狭い幅ではアイコンだけになる。今のサムネイルは見えない。",
+  },
+  {
     label: "B",
     title: "実行プレビューの隅にボタンを重ね、撮った 1 枚を小さく出す",
     note: "作品を見ながらそのコマで押せる。撮れた 1 枚をその場に出すので、動く作品で狙ったコマが撮れたかが分かる。その代わり作品の上に常に 1 つ重なる (投影中は消す)。右下は console と取り合うので、置く角は本実装で詰める。",
   },
   {
-    label: "C",
-    title: "帯の保存の隣に「保存してサムネイルにする」",
-    note: "保存していない変更があっても 1 手で済む唯一の案。保存の着地を待ってから撮るので、版と絵が食い違わない。その代わり帯に保存の操作が 2 つ並び、狭い幅ではアイコンだけになる。今のサムネイルは見えない。",
+    label: "D",
+    title: "帯の「サムネイル」で撮影モードに入り、プレビューを押して撮る",
+    note: `B と違い、ふだんは作品の上に何も重ならない。撮るときだけモードに入り、プレビューのどこを押しても撮れるので、動く作品でも狙ったコマで押しやすい。長押しで動き (最長 ${RECORD_SECONDS} 秒) を撮れるので、動くサムネイルの場面も作者が選べる。その代わり入る・撮るの 2 手が要り、モードの間は作品を操作できない (押す操作は撮影が受ける)。長押しの長さの見極めは本実装で詰める。`,
   },
 ] as const;
 
@@ -90,7 +129,9 @@ const doneText = (label: string, state: StateKey) =>
     <DesignTrialOption label={label} title={title} note={note}>
       <div class={`tr-sample tr-${label.toLowerCase()}`}>
         <p class="tr-hint">
-          「登録できる」のボタンを押すと、押した後の見え方になります。
+          {label === "D"
+            ? "「登録できる」の帯の「サムネイル」で撮影モードに入り、プレビューを押すと撮れます。"
+            : "「登録できる」のボタンを押すと、押した後の見え方になります。"}
         </p>
         {STATES.map(({ key, label: stateLabel }) => {
           const canPress = pressable(label, key);
@@ -98,13 +139,15 @@ const doneText = (label: string, state: StateKey) =>
           const reason =
             key === "ready"
               ? null
-              : label === "C" && key === "dirty"
-                ? "未保存の変更を保存してから、この画面を撮ります"
-                : REASON[key];
+              : label === "D"
+                ? D_REASON[key]
+                : label === "C" && key === "dirty"
+                  ? "未保存の変更を保存してから、この画面を撮ります"
+                  : REASON[key];
           return (
             <figure class="tr-state" data-state={key}>
               <figcaption class="tr-state-cap">{stateLabel}</figcaption>
-              {canPress && (
+              {canPress && label !== "D" && (
                 <input
                   type="checkbox"
                   class="tr-toggle"
@@ -112,6 +155,19 @@ const doneText = (label: string, state: StateKey) =>
                   aria-label={`${stateLabel}: 押した後の見え方 (見本)`}
                 />
               )}
+              {canPress &&
+                label === "D" &&
+                (Object.keys(STEPS) as Step[]).map((step) => (
+                  <input
+                    type="radio"
+                    class="tr-step"
+                    name={`thumbnail-register-D-${key}-step`}
+                    id={stepId(key, step)}
+                    value={step}
+                    checked={step === "off"}
+                    aria-label={`${STEPS[step]} (見本)`}
+                  />
+                ))}
               <div
                 class="tr-editor"
                 role="group"
@@ -161,6 +217,44 @@ const doneText = (label: string, state: StateKey) =>
                         <span class="toolbar-btn-text">
                           保存してサムネイルにする
                         </span>
+                      </button>
+                    ))}
+                  {/* 案 D: 撮影モードの出入り。入っている間は押されたままに見せ、同じボタンで抜ける */}
+                  {label === "D" &&
+                    (canPress ? (
+                      <>
+                        <label
+                          class="toolbar-btn tr-mode tr-mode-enter"
+                          for={stepId(key, "mode")}
+                          data-control="mode"
+                          aria-label="撮影モードに入る"
+                          title="サムネイルを撮る (撮影モード)"
+                        >
+                          <Fragment set:html={ICONS.image} />
+                          <span class="toolbar-btn-text">サムネイル</span>
+                        </label>
+                        <label
+                          class="toolbar-btn tr-mode tr-mode-exit"
+                          for={stepId(key, "off")}
+                          data-control="mode"
+                          aria-label="撮影モードを抜ける"
+                          title="撮影モードを抜ける (Esc)"
+                        >
+                          <Fragment set:html={ICONS.image} />
+                          <span class="toolbar-btn-text">サムネイル</span>
+                        </label>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        class="toolbar-btn tr-mode"
+                        data-control="mode"
+                        aria-label="撮影モードに入る"
+                        aria-describedby={`${id}-reason`}
+                        disabled
+                      >
+                        <Fragment set:html={ICONS.image} />
+                        <span class="toolbar-btn-text">サムネイル</span>
                       </button>
                     ))}
                   <span class="toolbar-btn tr-info-btn" aria-hidden="true">
@@ -219,6 +313,63 @@ const doneText = (label: string, state: StateKey) =>
                           元に戻す
                         </label>
                       </div>
+                    )}
+
+                    {/* 案 D: 撮影モードの枠と案内。押す操作はこの覆いが受け、作品には届かない */}
+                    {label === "D" && canPress && (
+                      <>
+                        <label
+                          class="tr-capture"
+                          for={stepId(key, "photo")}
+                          data-part="capture"
+                          data-control="shoot"
+                          aria-label="この瞬間のコマをサムネイルにする"
+                        >
+                          <span class="tr-capture-guide" data-part="guide">
+                            押すとこのコマ · 長押しで動き (最長 {RECORD_SECONDS}{" "}
+                            秒) · Esc で抜ける
+                          </span>
+                        </label>
+                        <div
+                          class="tr-recording"
+                          data-part="recording"
+                          role="status"
+                        >
+                          <span class="tr-rec-mark" aria-hidden="true" />
+                          動きを撮っています
+                          <span class="tr-meta">1.2 / {RECORD_SECONDS} 秒</span>
+                          <span class="tr-rec-bar" aria-hidden="true" />
+                        </div>
+                        <div class="tr-confirm" data-part="done" role="status">
+                          <span
+                            class="tr-art tr-art-now tr-thumb"
+                            role="img"
+                            aria-label="撮ったコマ"
+                          />
+                          <p>
+                            <span class="tr-done-photo">
+                              このコマをサムネイルにしました
+                            </span>
+                            <span class="tr-done-video">
+                              動き ({RECORD_SECONDS} 秒) をサムネイルにしました
+                            </span>
+                            <span class="tr-meta">版 {WORK.revision}</span>
+                            <span
+                              class="tr-meta tr-done-video"
+                              data-part="done-motion"
+                            >
+                              公開中なので一覧の動くサムネイルにも使います
+                            </span>
+                          </p>
+                          <label
+                            class="button button-dense"
+                            for={stepId(key, "off")}
+                            data-control="undo"
+                          >
+                            取り消す
+                          </label>
+                        </div>
+                      </>
                     )}
                   </div>
 
@@ -284,6 +435,26 @@ const doneText = (label: string, state: StateKey) =>
               </div>
 
               {/* 状態の言葉。押せない理由・押した後・動画のこと */}
+              {/* 案 D の長押し。JS なしでは押している長さを測れないので、切り替えで見せる */}
+              {label === "D" && canPress && (
+                <p class="tr-sim" data-part="sim">
+                  <span>見本の操作 (長押しは切り替えで見せます):</span>
+                  <label
+                    class="button button-dense tr-sim-hold"
+                    for={stepId(key, "rec")}
+                    data-control="hold"
+                  >
+                    長押しを始める
+                  </label>
+                  <label
+                    class="button button-dense tr-sim-release"
+                    for={stepId(key, "video")}
+                    data-control="release"
+                  >
+                    指を離す
+                  </label>
+                </p>
+              )}
               <div class="tr-notes">
                 {reason !== null && (
                   <p class="tr-reason" id={`${id}-reason`} data-part="reason">
@@ -292,10 +463,10 @@ const doneText = (label: string, state: StateKey) =>
                 )}
                 {canPress && (
                   <p class="tr-motion" data-part="motion">
-                    {MOTION_NOTE}
+                    {label === "D" ? D_MOTION_NOTE : MOTION_NOTE}
                   </p>
                 )}
-                {canPress && label !== "B" && (
+                {canPress && label !== "B" && label !== "D" && (
                   <p class="tr-done" data-part="done" role="status">
                     {doneText(label, key)}
                   </p>
@@ -310,6 +481,11 @@ const doneText = (label: string, state: StateKey) =>
 </DesignTrial>
 
 <style>
+  /* 広い幅では 2 列にし、A・C の段と B・D の段に並べる (B と D を横に見比べる)。 */
+  :global(#trial-thumbnail-register .design-trial-options) {
+    grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+  }
+
   .tr-sample {
     display: grid;
     gap: calc(var(--unit) * 2);
@@ -335,8 +511,9 @@ const doneText = (label: string, state: StateKey) =>
     margin: 0;
   }
 
-  /* 押せる状態のボタンが切り替える箱。画面からは外す (ラベルが押す面になる)。 */
-  .tr-toggle {
+  /* 押せる状態のボタンが切り替える箱 (D は段階のラジオ)。画面からは外す (ラベルが押す面になる)。 */
+  .tr-toggle,
+  .tr-step {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -611,5 +788,155 @@ const doneText = (label: string, state: StateKey) =>
   .tr-b .tr-state:has(.tr-toggle:checked) .tr-register {
     border-color: var(--accent);
     color: var(--accent);
+  }
+
+  /* ---- 案 D: 帯の「サムネイル」で撮影モード。押すとコマ、長押しで動き ---- */
+
+  .tr-mode:not(:disabled) {
+    color: var(--fg);
+  }
+
+  /* 入っている間 (撮影モード・長押し中) は押されたまま (toolbar-button.css の `.is-active`) */
+  .tr-mode-exit,
+  .tr-state:has(.tr-step:is([value="mode"], [value="rec"]):checked)
+    .tr-mode-enter {
+    display: none;
+  }
+
+  .tr-state:has(.tr-step:is([value="mode"], [value="rec"]):checked)
+    .tr-mode-exit {
+    display: flex;
+    background: var(--rule);
+  }
+
+  .tr-capture,
+  .tr-recording,
+  .tr-sim {
+    display: none;
+  }
+
+  /* 撮影モードの面。プレビュー全体を覆い、押す操作を受ける。枠は主色の inset の線 */
+  .tr-capture {
+    position: absolute;
+    inset: 0;
+    box-shadow: inset 0 0 0 var(--stroke) var(--accent);
+    cursor: crosshair;
+  }
+
+  .tr-state:has(.tr-step:is([value="mode"], [value="rec"]):checked)
+    .tr-capture {
+    display: block;
+  }
+
+  .tr-capture-guide {
+    position: absolute;
+    top: var(--unit);
+    left: var(--unit);
+    max-width: calc(100% - var(--unit) * 2);
+    padding: 0 calc(var(--unit) / 2);
+    background: var(--bg);
+    color: var(--fg);
+    font-size: var(--text-label);
+  }
+
+  /* 長押し中: 枠はライブの琥珀に変わり、経過と進みを出す。案内は引っ込める */
+  .tr-state:has(.tr-step[value="rec"]:checked) .tr-capture {
+    box-shadow: inset 0 0 0 var(--stroke) var(--live);
+    pointer-events: none;
+  }
+
+  .tr-state:has(.tr-step[value="rec"]:checked) .tr-capture-guide {
+    display: none;
+  }
+
+  .tr-recording {
+    position: absolute;
+    top: var(--unit);
+    left: var(--unit);
+    flex-wrap: wrap;
+    gap: 0 var(--unit);
+    align-items: center;
+    max-width: calc(100% - var(--unit) * 2);
+    padding: calc(var(--unit) / 2) var(--unit);
+    background: var(--bg);
+    color: var(--fg);
+    font-size: var(--text-label);
+  }
+
+  .tr-state:has(.tr-step[value="rec"]:checked) .tr-recording {
+    display: flex;
+  }
+
+  .tr-rec-mark {
+    width: calc(var(--unit) * 0.75);
+    height: calc(var(--unit) * 0.75);
+    background: var(--live);
+    animation: tr-blink var(--dur-blink) steps(1) infinite;
+  }
+
+  /* 進み (1.2 / 2 秒)。見本は止めて描く */
+  .tr-rec-bar {
+    flex-basis: 100%;
+    height: calc(var(--unit) / 4);
+    background: linear-gradient(
+      to right,
+      var(--live) 0 60%,
+      var(--rule) 60% 100%
+    );
+  }
+
+  @keyframes tr-blink {
+    50% {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tr-rec-mark {
+      animation: none;
+    }
+  }
+
+  /* 撮った後: モードを抜け、撮った 1 枚を小さく出す (取り消せる) */
+  .tr-d .tr-confirm {
+    bottom: var(--unit);
+  }
+
+  .tr-state:has(.tr-step:is([value="photo"], [value="video"]):checked)
+    .tr-confirm {
+    display: flex;
+  }
+
+  .tr-done-video,
+  .tr-state:has(.tr-step[value="video"]:checked) .tr-done-photo {
+    display: none;
+  }
+
+  .tr-state:has(.tr-step[value="video"]:checked) .tr-done-video {
+    display: block;
+  }
+
+  /* 見本の操作 (長押しの切り替え)。実装には入らない */
+  .tr-sim {
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2) var(--unit);
+    align-items: center;
+    padding: var(--unit);
+    border: var(--stroke-rule) dashed var(--rule);
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .tr-state:has(.tr-step:is([value="mode"], [value="rec"]):checked) .tr-sim {
+    display: flex;
+  }
+
+  .tr-sim-release,
+  .tr-state:has(.tr-step[value="rec"]:checked) .tr-sim-hold {
+    display: none;
+  }
+
+  .tr-state:has(.tr-step[value="rec"]:checked) .tr-sim-release {
+    display: inline-flex;
   }
 </style>
