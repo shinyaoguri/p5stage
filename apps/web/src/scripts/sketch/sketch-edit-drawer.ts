@@ -110,7 +110,7 @@ export class SketchEditDrawer {
 
   #buildControls(): void {
     this.#drawer.addEventListener("input", () => {
-      if (!this.#busy) this.#proceed.textContent = "保存";
+      if (!this.#busy) this.#proceed.textContent = "作品情報を保存";
     });
     this.#description.addEventListener("keydown", (event) => {
       // 説明は改行を持てるので、Enter は改行のまま。⌘/Ctrl+Enter で送る (エディタの実行と
@@ -187,7 +187,7 @@ export class SketchEditDrawer {
   #setBusy(busy: boolean): void {
     this.#busy = busy;
     this.#proceed.disabled = busy;
-    this.#proceed.textContent = busy ? "保存中…" : "保存";
+    this.#proceed.textContent = busy ? "保存中…" : "作品情報を保存";
     this.#description.disabled = busy;
     this.#tags.disabled = busy;
     this.#aiInvolvement.disabled = busy || this.#frozen;

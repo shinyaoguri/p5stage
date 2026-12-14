@@ -3,6 +3,7 @@ import SketchEditDrawer from "./SketchEditDrawer.astro";
 import SketchInfoPanel from "./SketchInfoPanel.astro";
 import { ICONS } from "../scripts/ui/toolbar-button";
 import { SETTING_DEFS } from "../scripts/settings/definitions";
+import "../styles/segmented-switch.css";
 import "../styles/editor-inspector.css";
 
 const sliders = [
@@ -19,84 +20,91 @@ const views = [
 
 <aside id="inspector" aria-label="インスペクタ">
   <div class="inspector-head">
-    <span>
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M3 7h6m4 0h8M3 17h11m4 0h3" />
-        <circle cx="11" cy="7" r="2" />
-        <circle cx="16" cy="17" r="2" />
+    <div id="save-controls" />
+    <button
+      id="inspect-side"
+      type="button"
+      class="toolbar-btn"
+      title="反対側に移す"
+      aria-label="反対側に移す"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        stroke="currentColor"
+        stroke-width="2"
+        fill="none"
+      >
+        <path d="M3 8h18l-5-5M21 16H3l5 5" />
       </svg>
-      インスペクタ
-    </span>
+    </button>
     <button
       id="inspect-close"
-      class="toolbar-btn"
       type="button"
-      title="まとめて閉じる"
+      class="toolbar-btn"
+      title="インスペクタを閉じる"
       aria-label="インスペクタを閉じる"
       aria-controls="inspector"
       set:html={ICONS.panelClose}
     />
   </div>
   <div class="inspector-sections">
-    <details id="inspect-view" open>
-      <summary>
-        <span aria-hidden="true" set:html={ICONS.split} />
-        表示<small></small>
-      </summary>
-      <div id="view-mode-controls">
-        {views.map(([key, label]) => (
-          <button type="button" id={"view-" + key}>
-            <span class="view-mini" aria-hidden="true">
-              <svg viewBox="0 0 84 50" preserveAspectRatio="xMidYMid slice">
-                {Array.from({ length: 11 }, (_, i) => (
-                  <path
-                    d={`M-5 ${17 + i} C25 ${-30 + 4 * i} 40 ${90 - 4 * i} 89 ${17 + i}`}
-                  />
-                ))}
-              </svg>
-              {key !== "art" && <i></i>}
-            </span>
-            {label}
-          </button>
-        ))}
-      </div>
-    </details>
-    <details id="inspect-code" open>
-      <summary>
-        <span aria-hidden="true" set:html={ICONS.code} />
-        コード<small></small>
-      </summary>
-      <div class="inspect-fields">
-        <label>
-          書体
-          <input
-            type="text"
-            id="inspect-font"
-            maxlength="256"
-            list="font-choices"
-            spellcheck="false"
-            autocomplete="off"
-          />
-        </label>
-        <datalist id="font-choices">
-          {[
-            SETTING_DEFS.fontFamily.default,
-            "Menlo",
-            "Monaco",
-            "Courier New",
-            "monospace",
-          ].map((value) => (
-            <option value={value} />
+    <section id="inspect-code" class="inspect-fields" aria-label="表示とコード">
+      <div class="inspect-row">
+        表示
+        <div
+          id="view-mode-controls"
+          class="segmented-switch"
+          role="group"
+          aria-label="表示モード"
+        >
+          {views.map(([key, label]) => (
+            <button
+              type="button"
+              class="toolbar-btn segmented-switch-text"
+              id={"view-" + key}
+            >
+              {label}
+            </button>
           ))}
-        </datalist>
+        </div>
+      </div>
+      <label>
+        書体
+        <input
+          type="text"
+          id="inspect-font"
+          maxlength="256"
+          list="font-choices"
+          spellcheck="false"
+          autocomplete="off"
+        />
+      </label>
+      <datalist id="font-choices">
+        {["M PLUS 1 Code", "Menlo", "Monaco", "Courier New", "monospace"].map(
+          (value) => (
+            <option value={value} />
+          )
+        )}
+      </datalist>
+      <div class="inspect-rulers">
         {sliders.map(([key, label, unit]) => {
           const { min, max, step } = SETTING_DEFS[key];
           return (
-            <label>
+            <div class="inspect-ruler">
               {label}
+              <input
+                type="number"
+                data-number={key}
+                min={min}
+                max={max}
+                step={step}
+                aria-label={label + (unit ? " (" + unit + ")" : "")}
+              />
               <input
                 type="range"
                 data-param={key}
+                aria-label={label}
                 min={min}
                 max={max}
                 step={step}
@@ -105,72 +113,82 @@ const views = [
                 <output></output>
                 {unit}
               </span>
-            </label>
+            </div>
           );
         })}
       </div>
-    </details>
-    <details id="inspect-work">
-      <summary>
-        <span aria-hidden="true" set:html={ICONS.newSketch} />
-        作品情報<small></small>
-      </summary>
-      <div class="inspect-fields">
+    </section>
+    <section id="inspect-work" class="inspect-fields" aria-label="作品と共有">
+      <label>
+        作品名
+        <input
+          type="text"
+          id="project-name"
+          spellcheck="false"
+          autocomplete="off"
+          aria-label="作品の名前"
+        />
+      </label>
+      <div id="inspect-share">
+        <div id="share-controls"></div>
+        <div id="share-menu" class="share-menu">
+          <div class="menu-body"></div>
+        </div>
+      </div>
+    </section>
+    <section class="inspect-fields" aria-label="作品情報">
+      <SketchEditDrawer />
+      <div class="editor-credits"></div>
+      <div id="credit-fields" hidden>
+        <p>この画面だけの表示名</p>
         <label>
-          作品名
+          作者
           <input
             type="text"
-            id="project-name"
-            spellcheck="false"
+            id="credit-author"
+            maxlength="48"
             autocomplete="off"
-            aria-label="作品の名前"
           />
         </label>
-        <div id="sketch-info-controls">
-          <SketchInfoPanel edit />
-        </div>
-        <div id="credit-fields" hidden>
-          <p>この画面だけの表示名</p>
-          <label>
-            作者
-            <input
-              type="text"
-              id="credit-author"
-              maxlength="48"
-              autocomplete="off"
-            />
-          </label>
-          <label hidden>
-            派生元
-            <input
-              type="text"
-              id="credit-original"
-              maxlength="48"
-              autocomplete="off"
-            />
-          </label>
-        </div>
-        <SketchEditDrawer />
+        <label hidden>
+          派生元
+          <input
+            type="text"
+            id="credit-original"
+            maxlength="48"
+            autocomplete="off"
+          />
+        </label>
       </div>
-    </details>
-    <details id="inspect-assets">
-      <summary>
-        <span aria-hidden="true" set:html={ICONS.image} />
-        アセット<small></small>
-      </summary>
-    </details>
-    <details id="inspect-share">
-      <summary>
-        <span aria-hidden="true" set:html={ICONS.share} />
-        共有<small></small>
-      </summary>
-      <div id="share-menu" class="share-menu">
-        <div class="menu-body"></div>
+      <SketchInfoPanel edit />
+    </section>
+    <section id="inspect-assets" aria-label="アセット">
+      <div class="inspect-row">
+        <div id="assets"></div>
+        <small></small>
       </div>
-    </details>
+    </section>
   </div>
-  <button type="button" id="project-screen">
-    <span aria-hidden="true" set:html={ICONS.fullscreen} />
-    投影表示
-  </button>
+  <div class="inspector-foot">
+    <a id="sketch-page-exit" hidden aria-label="作品ページへ">
+      作品ページへ
+    </a>
+    <button type="button" id="project-screen">
+      <span aria-hidden="true" set:html={ICONS.fullscreen} />
+      投影表示
+    </button>
+    <div id="fullscreen-controls"></div>
+    <label id="inspect-theme" title="明暗">
+      <svg
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        stroke="currentColor"
+        stroke-width="2"
+        fill="none"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path fill="currentColor" d="M12 3a9 9 0 0 1 0 18Z" />
+      </svg>
+    </label>
+  </div>
 </aside>

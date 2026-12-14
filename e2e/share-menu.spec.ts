@@ -255,13 +255,12 @@ test.describe("エディタの「共有」", () => {
     await shareToggle(page).focus();
     await page.keyboard.press("Enter");
     await expect(shareMenu(page)).toBeVisible();
-    await page.keyboard.press("Tab");
     await expect(page.locator("#share-visibility-unlisted")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.locator("#share-visibility-public")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(shareMenu(page)).toBeHidden();
-    await expect(shareToggle(page)).toBeFocused();
+    await expect(page.locator("#inspect-open")).toBeFocused();
   });
 
   /** パネルの箱が画面の中に収まり、末尾の項目まで (流せば) 届く。 */
@@ -284,7 +283,12 @@ test.describe("エディタの「共有」", () => {
           : JSON.stringify(box);
       })
       .toBe("収まる");
-    await page.locator(last).scrollIntoViewIfNeeded();
+    // 独立した開閉ボタンがないエディタでも、パネル内から Esc を押す。
+    if (await page.locator("#inspector").count())
+      await shareToggle(page).focus();
+    await page
+      .locator(last)
+      .evaluate((el) => el.scrollIntoView({ block: "center" }));
     await expect(page.locator(last)).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("Escape");
     await expect(shareMenu(page)).toBeHidden();

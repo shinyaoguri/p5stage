@@ -175,6 +175,8 @@ export class SavePanel {
       frozen: "凍結",
     }[state.status];
     this.#revision.textContent = label;
+    const status = document.getElementById("inspect-status");
+    if (status) status.textContent = state.status === "saved" ? "" : label;
     const projection = document.getElementById("projection-revision");
     if (projection) projection.textContent = label;
     // 見た目 (色とドット) は CSS が属性から決める。E2E も意匠ではなくこちらを見る。

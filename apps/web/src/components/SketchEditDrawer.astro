@@ -1,5 +1,5 @@
 ---
-/** 作品情報の編集欄。タイトルから直接開き、ほかの節と一緒に使える。 */
+/** 作品情報の編集欄。保存済みの作品で表示する。 */
 import { DESCRIPTION_MAX_LENGTH } from "../lib/sketches/sketch";
 ---
 
@@ -33,13 +33,6 @@ import { DESCRIPTION_MAX_LENGTH } from "../lib/sketches/sketch";
       <select class="field" id="ai-involvement-select"></select>
     </label>
     <p class="app-field-hint" id="ai-involvement-hint"></p>
-    {/* 注意書きは 1 か所に畳む (#549) */}
-    <details class="sketch-drawer-notes">
-      <summary>書き方とライセンスについて</summary>
-      <p class="app-note" id="sketch-info-note"></p>
-      <p class="app-note" id="license-scope-note"></p>
-      <p class="app-note" id="ai-involvement-note"></p>
-    </details>
   </div>
 
   <div class="sketch-drawer-foot">
@@ -49,7 +42,12 @@ import { DESCRIPTION_MAX_LENGTH } from "../lib/sketches/sketch";
       class="button button-primary"
       id="sketch-info-confirm"
     >
-      保存
+      作品情報を保存
     </button>
+  </div>
+  <div class="sketch-drawer-notes">
+    <p class="app-note" id="sketch-info-note"></p>
+    <p class="app-note" id="license-scope-note"></p>
+    <p class="app-note" id="ai-involvement-note"></p>
   </div>
 </div>

@@ -5,7 +5,7 @@
  * どんな作品か (説明・作者・更新・公開範囲・ライセンス・AI の関与・派生元・タグ) と、そこから
  * 行ける所 (編集・履歴・関連作品・Gist・研究用の統計の説明)、取り返しのつかない操作 (削除 / 通報) を 1 枚に置く。
  *
- * - **ボタンも器も HTML に描く `popover`** (components/BarMenu.astro と同じ)。作品ページでは JS が
+ * - 作品ページは HTML の `popover`、エディタではインスペクタに常設する。作品ページでは JS が
  *   無くても、ログインしていなくても開く
  * - HTML は誰に対しても同じ (共有キャッシュ — ADR 0011 / ADR 0033)。作者・ログインしている人に
  *   だけ出すものは空の置き場だけを書き、`sketch-actions.ts` が足す。**Gist の場所も閲覧数も
@@ -70,24 +70,28 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
 };
 ---
 
-<button
-  type="button"
-  class="toolbar-btn"
-  id="sketch-info-toggle"
-  popovertarget="sketch-info"
-  title={SKETCH_INFO_HEADING}
-  aria-label={SKETCH_INFO_HEADING}
->
-  <Fragment set:html={ICONS.info.replace("<svg", '<svg aria-hidden="true"')} />
-  {/* 広い幅でだけ見せる (ADR 0110 決定 5 — styles/toolbar-button.css) */}
-  <span class="toolbar-btn-text" aria-hidden="true">
-    情報
-  </span>
-</button>
+{view !== null && (
+  <button
+    type="button"
+    class="toolbar-btn"
+    id="sketch-info-toggle"
+    popovertarget="sketch-info"
+    title={SKETCH_INFO_HEADING}
+    aria-label={SKETCH_INFO_HEADING}
+  >
+    <Fragment
+      set:html={ICONS.info.replace("<svg", '<svg aria-hidden="true"')}
+    />
+    {/* 広い幅でだけ見せる (ADR 0110 決定 5 — styles/toolbar-button.css) */}
+    <span class="toolbar-btn-text" aria-hidden="true">
+      情報
+    </span>
+  </button>
+)}
 <div
   class="sketch-info"
   id="sketch-info"
-  popover
+  popover={view !== null ? "auto" : undefined}
   role="group"
   aria-labelledby="sketch-info-heading"
 >

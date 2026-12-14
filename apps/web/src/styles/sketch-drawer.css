@@ -52,19 +52,10 @@
   color: var(--accent);
 }
 
-/* 畳んだ注意書き (エディタ — #549)。欄の規則・ライセンスの対象・AI の関与の断り。 */
+/* 注意書き (エディタ — #549)。欄の規則・ライセンスの対象・AI の関与の断り。 */
 .sketch-drawer-notes {
   margin-top: calc(var(--unit) * 2);
   color: var(--muted);
-}
-
-.sketch-drawer-notes summary {
-  padding: calc(var(--unit) / 2) 0;
-  cursor: pointer;
-}
-
-.sketch-drawer-notes summary:hover {
-  color: var(--fg);
 }
 
 .sketch-drawer-notes .app-note {

@@ -46,7 +46,6 @@ import {
   makeMenuHeading,
   makeMenuItem,
   makeMenuLink,
-  makeMenuSeparator,
   setMenuItemLabel,
 } from "../ui/menu";
 import { SegmentedSwitch } from "../ui/segmented-switch";
@@ -310,7 +309,7 @@ export class ShareMenu {
       this.#menu = null;
       this.#host.appendChild(this.#toggle);
       const inspector = options.editor.inspector;
-      inspector.bind("share", this.#toggle);
+      this.#toggle.addEventListener("click", () => inspector.reveal("share"));
       this.#body = inspector
         .section("share")
         .querySelector<HTMLElement>(".menu-body")!;
@@ -391,7 +390,7 @@ export class ShareMenu {
         icon: "externalLink",
         label: "別の窓で見る",
       });
-      const separator = makeMenuSeparator();
+
       // ライブを始める・終える (#691 / ADR 0108)。押すとメニューは閉じる (menu.ts) — 結果は
       // 顔の印 (ライブの印と人数) に出る。
       this.#liveItem = makeMenuItem({
@@ -418,7 +417,6 @@ export class ShareMenu {
       this.#studioShareNote = note("share-studio-share-note");
       const rows = [
         this.#pageLink,
-        separator,
         this.#liveItem,
         this.#liveStatus,
         this.#studioShareItem,
@@ -426,6 +424,11 @@ export class ShareMenu {
       ];
       afterSave.push(...rows);
       add(rows);
+      // URL とライブの間には、後からスタジオへの提出などが入る。
+      const actions = document.createElement("div");
+      actions.className = "share-actions";
+      body.insertBefore(actions, this.#copyItem);
+      actions.replaceChildren(this.#copyItem, this.#pageLink, this.#liveItem);
     }
     this.#afterSave = afterSave;
     this.#beforeSave = beforeSave;
@@ -441,7 +444,7 @@ export class ShareMenu {
   /** 渡し方の項目を足す (スタジオへ出す・派生を作る)。ライブの群の前に並ぶ。 */
   addItem(item: HTMLElement): void {
     const before = this.#pageLink ?? this.#copyItem;
-    this.#body.insertBefore(item, before.nextSibling);
+    before.parentElement!.insertBefore(item, before.nextSibling);
   }
 
   /** ライブの群の末尾に項目を足す (リアクションの受け付け)。 */
@@ -510,13 +513,6 @@ export class ShareMenu {
     if (this.#menu) this.#menu.renderLabel();
     else {
       setToolbarButtonLabel(this.#toggle, shareLabel(state, false));
-      const summary = this.#options.editor?.inspector
-        .section("share")
-        .querySelector("small");
-      if (summary)
-        summary.textContent = unsaved
-          ? "未保存"
-          : visibilityLabel(state.visibility);
     }
   }
 }

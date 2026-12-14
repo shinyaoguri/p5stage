@@ -66,18 +66,13 @@ const presencePingMs = presenceTiming(
         <div id="stage" />
         {/* ファイルのタブ (ADR 0099 決定 4)。コードの一部なので、帯ではなくコードの欄の
             上に置く — 重ねのときはコードの先頭行の上、分けるときはコードの欄の上端。
-            置き場は CSS だけで決め、DOM は組み替えない (分割と同じ流儀)。
-
-            横に流れるのはタブだけで、アセットを開くボタン (Phase 3-4 → ADR 0110 決定 4) は
-            右に留まる。タブがいくつあっても隠れない。 */}
+            置き場は CSS だけで決め、DOM は組み替えない (分割と同じ流儀)。 */}
         <div id="file-row">
           <div id="file-tabs" />
-          <div id="assets" />
         </div>
         <div id="editor" />
 
         <div id="editor-tools">
-          <div id="fullscreen-controls" />
           <button
             type="button"
             class="toolbar-btn"
@@ -85,9 +80,12 @@ const presencePingMs = presenceTiming(
             title="インスペクタを開く"
             aria-label="インスペクタを開く"
             aria-controls="inspector"
+            aria-describedby="inspect-status"
             hidden
-            set:html={ICONS.panelOpen}
-          />
+          >
+            <span id="inspect-status"></span>
+            <Fragment set:html={ICONS.panelOpen} />
+          </button>
         </div>
         <div id="console" />
         <div id="reaction-feed-host" />
@@ -96,36 +94,17 @@ const presencePingMs = presenceTiming(
       <header class="editor-bar">
         <div class="editor-bar-start">
           <BarLogo id="home-link" label={HOME_LABEL} markOnly />
-          <a
-            id="sketch-page-exit"
-            class="editor-exit"
-            hidden
-            title="作品ページへ"
-            aria-label="作品ページへ"
-          >
-            <span aria-hidden="true">‹</span>
-          </a>
           <div id="warning-controls" />
         </div>
         <div id="project-bar">
-          <button
-            type="button"
-            id="project-details"
-            disabled
-            aria-controls="inspect-work"
-          >
+          <h1 id="project-details">
             <span></span>
-            <svg aria-hidden="true" viewBox="0 0 12 12">
-              <path d="m2 4 4 4 4-4" />
-            </svg>
-          </button>
-          <div id="save-controls" />
+          </h1>
         </div>
         <div class="chrome">
-          <div id="share-controls" />
-          <div class="editor-credits"></div>
           {/* p5stage の更新の札 (#834 の案 A / ADR 0129)。新しい版を確かめるまで出ない。 */}
           <UpdateNotice />
+          <span id="viewer-login"></span>
           <BarMenu />
         </div>
       </header>
@@ -313,7 +292,7 @@ const presencePingMs = presenceTiming(
     exitElement instanceof HTMLAnchorElement ? exitElement : null;
 
   /**
-   * 帯の出口 (ADR 0099 決定 2)。保存済みの作品なら、ロゴ (トップへ・確認付き) の右に作品ページへの
+   * パネル下端の出口 (ADR 0123)。保存済みの作品なら、作品ページへの
    * 出口を出す (ADR 0117)。作品ページが無い間は、そこへ行く道を出さない。ロゴは常に出たまま。
    */
   let exitSketchId: string | null = null;
@@ -328,7 +307,6 @@ const presencePingMs = presenceTiming(
   const reactionFeedHost = document.getElementById("reaction-feed-host");
   const saveHost = document.getElementById("save-controls");
   const infoPanelHost = document.getElementById("sketch-info");
-  const infoToggle = document.getElementById("sketch-info-toggle");
   const editDrawerHost = document.getElementById("sketch-edit");
   const assetsHost = document.getElementById("assets");
   const projectBarHost = document.getElementById("project-bar");
@@ -360,7 +338,6 @@ const presencePingMs = presenceTiming(
       !reactionFeedHost ||
       !saveHost ||
       !infoPanelHost ||
-      !infoToggle ||
       !editDrawerHost ||
       !assetsHost ||
       !projectBarHost ||
@@ -551,7 +528,6 @@ const presencePingMs = presenceTiming(
       // 出しても次の実行ですぐ流れる文字だった。
       onRendered: (gen) => {
         projectBar.setGeneration(gen);
-        inspector.preview(() => host.capturePreview(gen));
       },
       // 実行環境と噛み合っていない = 直すまで動かない。次の実行で消える知らせに
       // すると、動かない理由が分からないまま書き続けることになる。
@@ -678,7 +654,6 @@ const presencePingMs = presenceTiming(
 
     const stop = () => {
       host.stop();
-      inspector.clearPreview();
       // 止まったことは ▶ に戻ったボタンが示す (#41 の 6)。
       projectBar.setRunning(false);
       // 何も動いていないので撮れない (#891)。
@@ -713,8 +688,6 @@ const presencePingMs = presenceTiming(
       },
     });
     projectBar.setName(initialName);
-    document.querySelector<HTMLButtonElement>("#project-details")!.disabled =
-      false;
 
     /** 最後の下書きの書き込みが失敗したか (更新の札で読み直す前の問いが言い分ける)。 */
     let draftFailing = false;
@@ -842,7 +815,7 @@ const presencePingMs = presenceTiming(
       }
       if (!thumbnailCapture.enter()) return;
       // 狭い幅・重ねの並べ方では、パネルが作品を隠す。重なるなら閉じてから撮る。
-      infoPanel.closeIfCovering(stage.getBoundingClientRect());
+      inspector.hideOnNarrowScreen();
     };
 
     const onEdited = () => {
@@ -854,6 +827,11 @@ const presencePingMs = presenceTiming(
       syncThumbnail();
     };
 
+    // アセット欄は常に見える。assets.json を直接書き換えた場合も一覧と注意書きを同期する。
+    const refreshAssets = () => {
+      assetsPanel.refresh();
+      infoPanel.refreshAssets();
+    };
     const editor = new CodeEditor(editorHost, {
       files: start.files,
       activeFile: start.activeFile,
@@ -861,10 +839,14 @@ const presencePingMs = presenceTiming(
       // 既定テーマの影と構文色はサイトの明暗に従う (ADR 0070)。切り替えは下で拾う。
       colorScheme: currentColorScheme(),
       onRun: run,
-      onChange: onEdited,
+      onChange: (fileName) => {
+        onEdited();
+        if (fileName === ASSET_MANIFEST_FILE) refreshAssets();
+      },
       onFilesChanged: (fileNames, activeFile) => {
         tabs.render(fileNames, activeFile);
         onEdited();
+        refreshAssets();
       },
     });
 
@@ -926,7 +908,7 @@ const presencePingMs = presenceTiming(
      * もの — ADR 0002)。書き先は器なので、**保存するまでは書けない**。
      */
     const infoPanel = new EditorInfoPanel(
-      { toggle: infoToggle, panel: infoPanelHost, drawer: editDrawerHost },
+      { panel: infoPanelHost, drawer: editDrawerHost },
       {
         onSave: async (info, previous) => {
           const current = saver.state.sketchId;
@@ -955,9 +937,6 @@ const presencePingMs = presenceTiming(
         onThumbnail: () => toggleThumbnailCapture(),
       }
     );
-    inspector
-      .section("work")
-      .addEventListener("toggle", () => infoPanel.refreshAssets());
     infoPanel.setTitle(initialName);
     /** 保存前の作品 (作者・更新・派生元はまだ無い)。 */
     const NO_SOURCE: SketchAboutSource = {
@@ -987,6 +966,9 @@ const presencePingMs = presenceTiming(
     let viewerLogin: string | null = null;
     accountPanel?.onViewerChange((login) => {
       viewerLogin = login;
+      document.querySelector("#viewer-login")!.textContent = login
+        ? "@" + login
+        : "";
       credits.setSource(
         creditSource?.ownerLogin ?? login,
         creditSource?.parent ?? null
@@ -1223,7 +1205,10 @@ const presencePingMs = presenceTiming(
             message: "保存した作品にサムネイルを付けられます",
           });
         }
-        return thumbnails.register(id, gist.revision, captured);
+        // 撮影モードは送信前に終了する。常設の欄は登録が着地してから更新する。
+        return thumbnails
+          .register(id, gist.revision, captured)
+          .finally(syncThumbnail);
       },
       registerMotion: (video) => {
         const { sketchId: id, gist } = saver.state;
@@ -1241,8 +1226,7 @@ const presencePingMs = presenceTiming(
       onStateChange: () => syncThumbnail(),
       notify: (message, type) => showToast(message, type),
     });
-    // 作品情報を開いたときに今の状態で描き直す (実行や編集は開いていない間にも進む)。
-    infoPanelHost.addEventListener("toggle", () => syncThumbnail());
+    // 初期状態を常設の作品情報欄に反映する。
     syncThumbnail();
 
     /**
@@ -1270,7 +1254,6 @@ const presencePingMs = presenceTiming(
         if (staleDraft === null) return;
         staleDraftBanner.hide();
         editor.setFiles(staleDraft.files, staleDraft.activeFile);
-        assetsPanel.refresh();
         showToast("下書きを復元しました", "info");
         run();
       },
@@ -1363,7 +1346,6 @@ const presencePingMs = presenceTiming(
         remote: latest.files,
       });
       editor.setFiles(merged.files, editor.activeFile);
-      assetsPanel.refresh();
       saver.rebase(latest.gist.revision, latest.files);
       draftBase = latest.gist.revision;
       saveConflictBanner.hide();
@@ -1698,7 +1680,6 @@ const presencePingMs = presenceTiming(
           return;
         }
         editor.writeFile(ASSET_MANIFEST_FILE, content);
-        infoPanel.refreshAssets();
       },
       onNotice: showToast,
     });
@@ -2136,8 +2117,7 @@ const presencePingMs = presenceTiming(
 
   /* ファイルのタブ (ADR 0099 決定 4)。帯の直下、コードの先頭行の上に、エディタと同じ
      左右の縦線で並べる。分けるときはコードの欄の上端 (styles/split-view.css が右端を
-     エディタにそろえる)。タブのあふれた分は横に流れ (styles/file-tabs.css)、アセットの
-     ボタンは右に留まる。 */
+     エディタにそろえる)。タブのあふれた分は横に流す (styles/file-tabs.css)。 */
   #file-row {
     display: flex;
     position: absolute;
@@ -2171,7 +2151,7 @@ const presencePingMs = presenceTiming(
   }
   .chrome {
     right: var(--bar-inset);
-    max-width: calc(50% - min(12vw, 9rem) - 9rem - var(--bar-inset));
+    max-width: calc(27% - var(--bar-inset));
     text-align: right;
   }
   #project-bar {
@@ -2186,24 +2166,15 @@ const presencePingMs = presenceTiming(
     :is(.editor-bar-start, .chrome, #project-bar) {
     opacity: 0.19;
   }
-  .editor-exit {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    font-size: 1.25rem;
-    color: var(--muted);
-    text-decoration: none;
-    width: var(--toolbar-btn-size);
-    height: var(--toolbar-btn-size);
+  #viewer-login {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .editor-exit[hidden] {
+  #viewer-login:empty {
     display: none;
   }
-  .editor-exit:is(:hover, :focus-visible) {
-    color: var(--fg);
-  }
-  #warning-controls,
-  #fullscreen-controls {
+  #warning-controls {
     display: contents;
   }
   @media (width < 48rem) {
@@ -2215,33 +2186,6 @@ const presencePingMs = presenceTiming(
       justify-content: center;
     }
   }
-  @media (width < 55rem) {
-    .editor-bar {
-      --toolbar-btn-size: 32px;
-      --toolbar-gap: 0px;
-    }
-    .chrome {
-      top: var(--bar-height);
-      height: 2.25rem;
-      max-width: calc(100% - 8rem - 2 * var(--bar-inset));
-      gap: 0.45rem;
-    }
-    #share-controls {
-      position: fixed;
-      right: var(--bar-inset);
-      top: 0;
-      height: var(--bar-height);
-      display: flex;
-      align-items: center;
-    }
-    #save-controls {
-      position: absolute;
-      left: var(--bar-inset);
-      top: var(--bar-height);
-      height: 2.25rem;
-    }
-  }
-
   /* 凍結した作品の帯 (ADR 0026)。ファイルのタブのすぐ下、画面幅の中央。 */
   #frozen-host {
     position: absolute;
