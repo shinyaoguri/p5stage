@@ -411,7 +411,7 @@ test.describe("スタジオのページのコレクションの一覧の案 (#76
 
 test.describe("サムネイルを登録する操作の置き場の案 (#886)", () => {
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`3 案とも登録できる・未保存の変更・撮れない作品を描き分け、狭い画面に収まる (${colorScheme})`, async ({
+    test(`A〜C は登録できる・未保存の変更・撮れない作品を描き分け、狭い画面に収まる (${colorScheme})`, async ({
       page,
     }) => {
       await page.emulateMedia({ colorScheme });
@@ -423,12 +423,15 @@ test.describe("サムネイルを登録する操作の置き場の案 (#886)", (
         /\/issues\/886$/
       );
       const options = trial.locator(".design-trial-option");
-      await expect(options).toHaveCount(3);
+      await expect(options).toHaveCount(4);
       // 作品の画面は CSS の模様で、他人のコードを動かさない。
       await expect(trial.locator("iframe")).toHaveCount(0);
 
-      for (const option of await options.all()) {
-        const label = await option.getAttribute("data-option");
+      // 撮影モードの案 D は下の別のテストで見る。
+      for (const label of ["A", "B", "C"]) {
+        const option = trial.locator(
+          `.design-trial-option[data-option="${label}"]`
+        );
         const state = (key: string) => option.locator(`[data-state="${key}"]`);
         const register = (key: string) =>
           state(key).locator('[data-control="register"]');
@@ -494,7 +497,133 @@ test.describe("サムネイルを登録する操作の置き場の案 (#886)", (
       await confirm.getByText("元に戻す").click();
       await expect(confirm).toBeHidden();
     });
+
+    test(`D は帯の「サムネイル」で撮影モードに出入りし、押してコマ・長押しで動きを撮り、狭い画面に収まる (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 360, height: 800 });
+      await page.goto("/design#trial-thumbnail-register");
+      const option = page.locator(
+        '#trial-thumbnail-register .design-trial-option[data-option="D"]'
+      );
+      const state = (key: string) => option.locator(`[data-state="${key}"]`);
+      const part = (key: string, name: string) =>
+        state(key).locator(`[data-part="${name}"]`);
+      const control = (key: string, name: string) =>
+        state(key).locator(`[data-control="${name}"]:visible`);
+      const noOverflow = async () =>
+        expect(
+          await option.evaluate((el) => el.scrollWidth - el.clientWidth)
+        ).toBeLessThanOrEqual(0);
+      await expect(option.locator("[data-state]")).toHaveCount(3);
+
+      // ふだんはプレビューの上に何も重ならない (いつも重なる B との違い)。入口は帯。
+      const mode = control("ready", "mode");
+      await expect(
+        state("ready").locator(".tr-bar [data-control='mode']:visible")
+      ).toHaveCount(1);
+      await expect(mode).toBeEnabled();
+      await expect(mode).toHaveAttribute("aria-label", "撮影モードに入る");
+      await expect(
+        part("ready", "stage").locator("label:visible, button:visible")
+      ).toHaveCount(0);
+      await expect(part("ready", "motion")).toContainText("動くサムネイル");
+
+      // 入る: 枠と案内が出て、押す操作は撮影の面が受ける。同じボタンで抜ける。
+      await mode.click();
+      await expect(part("ready", "capture")).toBeVisible();
+      await expect(part("ready", "guide")).toContainText("長押しで動き");
+      await expect(control("ready", "mode")).toHaveAttribute(
+        "aria-label",
+        "撮影モードを抜ける"
+      );
+      const [capture, stage] = [
+        await part("ready", "capture").boundingBox(),
+        await part("ready", "stage").boundingBox(),
+      ];
+      if (capture === null || stage === null)
+        throw new Error("撮影の面が描かれていません");
+      expect(capture.width).toBeCloseTo(stage.width, 0);
+      expect(capture.height).toBeCloseTo(stage.height, 0);
+      await noOverflow();
+      await control("ready", "mode").click();
+      await expect(part("ready", "capture")).toBeHidden();
+
+      // 押すとそのコマを撮り、モードを抜けて小さく確かめる。取り消せる。
+      await control("ready", "mode").click();
+      await control("ready", "shoot").click();
+      const done = part("ready", "done");
+      await expect(done).toBeVisible();
+      await expect(done).toContainText("このコマをサムネイルにしました");
+      await expect(part("ready", "done-motion")).toBeHidden();
+      await expect(part("ready", "capture")).toBeHidden();
+      const box = await done.boundingBox();
+      if (box === null) throw new Error("確認が描かれていません");
+      expect(box.x).toBeGreaterThanOrEqual(stage.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(stage.x + stage.width);
+      await noOverflow();
+      await control("ready", "undo").click();
+      await expect(done).toBeHidden();
+
+      // 長押し: 撮っている間は経過を出し、離すと動きを撮る。公開作品は動くサムネイルにも使う。
+      await expect(part("ready", "sim")).toBeHidden();
+      await control("ready", "mode").click();
+      await control("ready", "hold").click();
+      await expect(part("ready", "recording")).toBeVisible();
+      await expect(part("ready", "recording")).toContainText("秒");
+      await expect(part("ready", "guide")).toBeHidden();
+      await noOverflow();
+      await control("ready", "release").click();
+      await expect(part("ready", "recording")).toBeHidden();
+      await expect(done).toContainText("動き");
+      await expect(part("ready", "done-motion")).toBeVisible();
+
+      // 保存していない変更・撮れない作品では撮影モードに入れず、理由を見せる。
+      for (const [key, reason] of [
+        ["dirty", "保存すると撮影モードに入れます"],
+        ["blocked", "撮れません"],
+      ] as const) {
+        await expect(
+          state(key).locator(".tr-bar [data-control='mode']")
+        ).toBeDisabled();
+        await expect(part(key, "capture")).toHaveCount(0);
+        await expect(part(key, "reason")).toContainText(reason);
+      }
+      await noOverflow();
+    });
   }
+
+  test("広い画面では B と D を横に並べ、撮影モードの面がプレビューを覆う", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/design#trial-thumbnail-register");
+    const option = (label: string) =>
+      page.locator(
+        `#trial-thumbnail-register .design-trial-option[data-option="${label}"]`
+      );
+    const [b, d] = [
+      await option("B").boundingBox(),
+      await option("D").boundingBox(),
+    ];
+    if (b === null || d === null) throw new Error("案が描かれていません");
+    expect(Math.abs(b.y - d.y)).toBeLessThanOrEqual(2);
+    expect(b.x + b.width).toBeLessThanOrEqual(d.x);
+
+    const ready = option("D").locator('[data-state="ready"]');
+    await ready.locator('[data-control="mode"]:visible').click();
+    await expect(ready.locator('[data-part="capture"]')).toBeVisible();
+    // 広い幅では帯のボタンに文字が添わる (ADR 0110 決定 5)。
+    await expect(
+      ready.locator('[data-control="mode"]:visible').getByText("サムネイル")
+    ).toBeVisible();
+    await ready.locator('[data-control="hold"]').click();
+    await expect(ready.locator('[data-part="recording"]')).toBeVisible();
+    expect(
+      await option("D").evaluate((el) => el.scrollWidth - el.clientWidth)
+    ).toBeLessThanOrEqual(0);
+  });
 
   test("広い画面では C の文字付きのボタンも帯からはみ出さない", async ({
     page,
