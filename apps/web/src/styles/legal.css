@@ -89,14 +89,6 @@
   margin-bottom: 0;
 }
 
-/* 人が決めて埋める空欄。埋め忘れが目で見つけられるよう、本文と違う見た目にする。 */
-.legal-blank {
-  padding: 0 0.25em;
-  border-radius: 0;
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  font-weight: 600;
-}
-
 /* 表 (cookie の一覧など)。狭い画面では横に流す。 */
 .legal-table-wrap {
   margin: 0 0 1rem;
