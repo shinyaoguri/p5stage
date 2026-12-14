@@ -16,6 +16,7 @@ import { recordDailyStats } from "./lib/admin/store";
 import { runAssetGc } from "./lib/assets/gc";
 import { runDailyJobs } from "./lib/cron/daily";
 import { sweepLiveLeftovers } from "./lib/live/sweep";
+import { purgeResolvedReports } from "./lib/moderation/retention";
 import { runOrphanGistGc } from "./lib/sketches/orphan-gists";
 import { runRevisionRetention } from "./lib/sketches/revision-retention";
 import { sweepDeletedSketches } from "./lib/sketches/purge";
@@ -38,7 +39,7 @@ export default {
   fetch: astroEntry.fetch,
 
   /**
-   * 定期実行。今のところ 11 個。
+   * 定期実行。今のところ 12 個。
    *
    * **どのジョブも、投げても後ろを止めない** (#216)。ジョブごとに失敗を捕捉してログに
    * 残し、次へ進む (`lib/cron/daily.ts`)。下の順序の縛り (3 は 2 の、4 は 3 の後) は
@@ -59,6 +60,7 @@ export default {
    * 9. 一覧に載せない理由の埋め戻し (#552 / ADR 0084)
    * 10. 区切り損ねた編集の回の区切り (#679 / ADR 0108)
    * 11. 最新 N 版と止めた版の外にある古い版のコピーの片付け (#700 / ADR 0109)
+   * 12. 片付けてから 90 日たった通報の回収 (#899 / ADR 0138)
    *
    * **0 を先に置く。** D1 の集計数本で終わる軽いジョブで、R2 を走査する 1〜3 の
    * 持ち時間に押し出されないようにするため。数えるのは回収の前の状態になるが、日次の
@@ -100,6 +102,9 @@ export default {
    * だけの軽いジョブで、R2 を走査する 1〜5 に押し出されないようにするため。失敗は中で
    * 捕捉する。
    *
+   * **12 は 10 の次、1 より先に通す。** D1 の DELETE 数本 (5 クエリまで) だけの軽いジョブで、
+   * R2 を走査する 1〜5 の持ち時間に押し出されないようにするため。どの台帳にも依らない。
+   *
    * **10 は 7 のすぐ後、5 より先に通す。** 7 が起こした DO は作者がいなければそこで
    * 編集の回を区切るので、その後に残った分だけを区切る。5 より先なのは、区切りが顔の
    * サムネイル (`published_thumbnail_revision`) を進めた後で残す版を数えるため。
@@ -123,6 +128,7 @@ export default {
       foldViews: () => runViewFold(Date.now()),
       sweepLiveLeftovers: () => sweepLiveLeftovers(),
       sealIdleEdits: () => sweepIdleEdits(Date.now()),
+      purgeResolvedReports: () => purgeResolvedReports(env.DB, Date.now()),
       sweepDeletedSketches: () => sweepDeletedSketches(),
       runAssetGc: () => runAssetGc(Date.now()),
       runRevisionBackfill: () => runRevisionBackfill(),
