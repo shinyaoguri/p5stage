@@ -78,10 +78,11 @@ export interface Sketch {
   /** 派生した時点で親が配っていたリビジョン。新しい Gist 自身の SHA ではない。 */
   readonly forkedFromRevision: string | null;
   /**
-   * サムネイルが撮れている版 (Phase 4-4 / ADR 0019)。
+   * 今のサムネイルの識別子 (Phase 4-4 / ADR 0019、識別子は ADR 0134)。
    *
-   * `currentRevision` と同じとは限らない — 撮れないスケッチもあるので、最後に
-   * 撮れた版を指したままになる。実体は `thumbs/<gistId>/<revision>.png`。
+   * 形は `<revision>~<撮影の印>` (印の無い古い形 `<revision>` も読める)。版は
+   * `currentRevision` と同じとは限らない — 作者が選んだ 1 枚は、版が進んでも撮り直すまで
+   * 指したままになる。実体は `thumbs/<sketchId>/<識別子>.png`。
    */
   readonly thumbnailRevision: string | null;
   /**
@@ -92,11 +93,11 @@ export interface Sketch {
    */
   readonly thumbnailLayout: ThumbnailLayout | null;
   /**
-   * 動くサムネイル (#268 / ADR 0042) の版と形式。撮れていなければ null。
+   * 動くサムネイル (#268 / ADR 0042) の識別子と形式。撮れていなければ null。
    *
-   * `thumbnailRevision` と同じとは限らない — 動画は公開作品だけ・間引いて撮るので、
-   * 静止画より古い版を指していることがある。実体は
-   * `thumbs/<gistId>/<revision>.<mp4|webm>`。
+   * `thumbnailRevision` と同じとは限らない — 動画は自動では公開作品の最初の 1 本しか撮らず、
+   * 作者が長押しで撮ったときだけ差し替わる (ADR 0134)。実体は
+   * `thumbs/<sketchId>/<識別子>.<mp4|webm>`。
    */
   readonly motionThumbnail: MotionRef | null;
   /**
