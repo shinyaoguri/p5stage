@@ -1150,10 +1150,11 @@ export async function setThumbnailRevision(
   const retireAt = options.retireAt ?? retirementDueAt(Date.now());
   const target = `id = ?1 AND owner_id = ?2 AND current_revision = ?3
           AND gist_deleted_at IS NULL${
-            options.onlyIfEmpty === true ? " AND thumbnail_revision IS NULL" : ""
+            options.onlyIfEmpty === true
+              ? " AND thumbnail_revision IS NULL"
+              : ""
           }`;
-  const key = (column: string) =>
-    `?4 || id || '/' || ${column} || '.png'`;
+  const key = (column: string) => `?4 || id || '/' || ${column} || '.png'`;
   const results = await db.batch([
     // 外れる今の 1 枚。
     db

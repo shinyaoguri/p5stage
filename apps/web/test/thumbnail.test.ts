@@ -73,7 +73,13 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
 
 describe("planThumbnailUpload", () => {
   it("持ち主が配信中の版に PNG を置ける", () => {
-    const plan = planThumbnailUpload(sketch(), OWNER_ID, REVISION, "image/png", MARK);
+    const plan = planThumbnailUpload(
+      sketch(),
+      OWNER_ID,
+      REVISION,
+      "image/png",
+      MARK
+    );
     expect(plan).toEqual({
       sketchId: SKETCH_ID,
       revision: REVISION,
@@ -115,7 +121,13 @@ describe("planThumbnailUpload", () => {
   });
 
   it("他人の作品には置けない (存在も漏らさない)", () => {
-    const plan = planThumbnailUpload(sketch(), OTHER_ID, REVISION, "image/png", MARK);
+    const plan = planThumbnailUpload(
+      sketch(),
+      OTHER_ID,
+      REVISION,
+      "image/png",
+      MARK
+    );
     expect(isThumbnailRejection(plan) && plan.status).toBe(404);
   });
 
@@ -153,13 +165,25 @@ describe("planThumbnailUpload", () => {
   });
 
   it("版の指定が無ければ断る", () => {
-    const plan = planThumbnailUpload(sketch(), OWNER_ID, null, "image/png", MARK);
+    const plan = planThumbnailUpload(
+      sketch(),
+      OWNER_ID,
+      null,
+      "image/png",
+      MARK
+    );
     expect(isThumbnailRejection(plan) && plan.code).toBe("stale_revision");
   });
 
   it("PNG 以外は受けない", () => {
     for (const type of ["image/svg+xml", "text/html", null]) {
-      const plan = planThumbnailUpload(sketch(), OWNER_ID, REVISION, type, MARK);
+      const plan = planThumbnailUpload(
+        sketch(),
+        OWNER_ID,
+        REVISION,
+        type,
+        MARK
+      );
       expect(isThumbnailRejection(plan) && plan.status).toBe(415);
     }
   });
@@ -184,7 +208,9 @@ describe("thumbnailKey", () => {
   });
 
   it("識別子として読めないファイル名のキーは読まない", () => {
-    expect(parseThumbnailKey(`thumbs/${SKETCH_ID}/${REVISION}~.png`)).toBeNull();
+    expect(
+      parseThumbnailKey(`thumbs/${SKETCH_ID}/${REVISION}~.png`)
+    ).toBeNull();
     expect(parseThumbnailKey(`thumbs/${SKETCH_ID}/not-a-sha.png`)).toBeNull();
   });
 });

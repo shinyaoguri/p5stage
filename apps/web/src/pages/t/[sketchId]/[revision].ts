@@ -71,7 +71,10 @@ function resolveFile(
   if (file.endsWith(SUFFIX)) {
     const thumbnailId = file.slice(0, -SUFFIX.length);
     return parseThumbnailId(thumbnailId) !== null
-      ? { key: thumbnailKey(sketchId, thumbnailId), contentType: THUMBNAIL_MIME }
+      ? {
+          key: thumbnailKey(sketchId, thumbnailId),
+          contentType: THUMBNAIL_MIME,
+        }
       : null;
   }
   // 識別子の形は `parseMotionRef` が確かめる (`parseThumbnailId` と同じ規則)。

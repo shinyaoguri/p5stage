@@ -344,9 +344,7 @@ describe("差し替えの予定表 (#800 / ADR 0134)", () => {
     await retireThumbnailKey(db, key, SKETCH, DUE);
     // 同じキーを二度積まない (先の期限のまま)。
     await retireThumbnailKey(db, key, SKETCH, DUE + 1);
-    expect(retirements()).toEqual([
-      { key, sketch_id: SKETCH, due_at: DUE },
-    ]);
+    expect(retirements()).toEqual([{ key, sketch_id: SKETCH, due_at: DUE }]);
   });
 
   it("顔の 1 枚が今の 1 枚と違っていて一緒に進むなら、外れた顔の 1 枚も積む", async () => {

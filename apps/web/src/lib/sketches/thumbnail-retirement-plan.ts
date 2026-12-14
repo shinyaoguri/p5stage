@@ -87,7 +87,11 @@ export function planRetirements(rows: readonly DueRetirement[]): {
   readonly postpone: readonly string[];
   readonly drop: readonly string[];
 } {
-  const plan = { delete: [] as string[], postpone: [] as string[], drop: [] as string[] };
+  const plan = {
+    delete: [] as string[],
+    postpone: [] as string[],
+    drop: [] as string[],
+  };
   for (const row of rows) plan[planRetirement(row)].push(row.key);
   return plan;
 }

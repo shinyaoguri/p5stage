@@ -49,7 +49,10 @@ let queries: number;
 function asD1(): D1Database {
   const execute = ({ sql, args }: Statement) => {
     if (/^\s*SELECT/i.test(sql)) {
-      return { results: sqlite.prepare(sql).all(...args), meta: { changes: 0 } };
+      return {
+        results: sqlite.prepare(sql).all(...args),
+        meta: { changes: 0 },
+      };
     }
     const info = sqlite.prepare(sql).run(...args);
     return { results: [], meta: { changes: Number(info.changes) } };
@@ -170,9 +173,10 @@ describe("planRetirement", () => {
       stillKey(SKETCH, REV1),
       `thumbs/${SKETCH}/${REV1}~b.mp4`,
     ]) {
-      expect(planRetirement({ key, sketchId: SKETCH, sketch: alive }), key).toBe(
-        "postpone"
-      );
+      expect(
+        planRetirement({ key, sketchId: SKETCH, sketch: alive }),
+        key
+      ).toBe("postpone");
     }
   });
 
@@ -214,9 +218,10 @@ describe("planRetirement", () => {
       `gists/${SKETCH}/${REV1}.json`,
       stillKey("BBBBBBBBBBBBBBBB", `${REV1}~a`),
     ]) {
-      expect(planRetirement({ key, sketchId: SKETCH, sketch: alive }), key).toBe(
-        "drop"
-      );
+      expect(
+        planRetirement({ key, sketchId: SKETCH, sketch: alive }),
+        key
+      ).toBe("drop");
     }
   });
 
@@ -285,11 +290,7 @@ describe("collectThumbnailRetirements", () => {
                 published_thumbnail_revision = thumbnail_revision WHERE id = ?`
       )
       .run(SKETCH);
-    const later = await collectThumbnailRetirements(
-      db,
-      r2.bucket,
-      NOW + GRACE
-    );
+    const later = await collectThumbnailRetirements(db, r2.bucket, NOW + GRACE);
     expect(later).toMatchObject({ deleted: 1, postponed: 1 });
     expect(r2.deleted).toEqual([stillKey(SKETCH, A)]);
   });
@@ -397,8 +398,9 @@ describe("collectThumbnailRetirements", () => {
     // 20 作品。どの作品も今の 1 枚と公開中の 1 枚を持ち、外れた 1 枚が 15 枚ずつ積まれている
     // (期限は日ごとにばらける)。今の 1 枚・公開中の 1 枚も (古いデータとして) 積まれている。
     const protectedKeys = new Set<string>();
-    const sketches = Array.from({ length: 20 }, (_, index) =>
-      `S${String(index).padStart(15, "0")}`
+    const sketches = Array.from(
+      { length: 20 },
+      (_, index) => `S${String(index).padStart(15, "0")}`
     );
     for (const id of sketches) {
       insertSketch(id);
