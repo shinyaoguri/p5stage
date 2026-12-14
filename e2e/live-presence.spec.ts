@@ -538,15 +538,19 @@ test.describe("ライブの印 (エディタ・一覧のカード・作品ペー
       "aria-label",
       /^ライブ/
     );
-    // 保存の右に共有とアカウントを置く。
-    // 印は「共有」の顔。
+    // ライブの印は共有欄にある。保存の下、公開範囲の左に収まり、どちらも隠さない。
+    await expect(
+      page.locator("#inspect-share #broadcast-status")
+    ).toBeInViewport();
     const save = await page.locator("#save").boundingBox();
     const mark = await editorBroadcastMark(page).boundingBox();
-    const accountBox = await page.locator("#account-menu-toggle").boundingBox();
-    if (save === null || mark === null || accountBox === null)
-      throw new Error("保存・ライブの印・アカウントのどれかが描かれていません");
-    expect(mark.x).toBeGreaterThan(save.x + save.width);
-    expect(accountBox.x).toBeGreaterThan(mark.x + mark.width);
+    const visibility = await page
+      .locator("#share-visibility-unlisted")
+      .boundingBox();
+    if (save === null || mark === null || visibility === null)
+      throw new Error("保存・ライブの印・公開範囲のどれかが描かれていません");
+    expect(mark.y).toBeGreaterThanOrEqual(save.y + save.height);
+    expect(mark.x + mark.width).toBeLessThanOrEqual(visibility.x);
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
 
     const anonymous = await anonymousContext(browser);
