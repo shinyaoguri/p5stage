@@ -37,7 +37,7 @@ export function captureBlockedReason(state: CaptureReadiness): string | null {
   if (state.frozen) {
     return "Gist が削除された作品のサムネイルは変えられません";
   }
-  // サムネイルは保存した版に付く。保存していない変更が画面にあると、撮った絵と版がずれる。
+  // サムネイルは保存した版に付く。保存していない変更が画面にあると、撮った画像と版がずれる。
   if (state.unsaved) {
     return "保存していない変更があります。保存すると撮影モードに入れます";
   }

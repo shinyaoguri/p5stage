@@ -2,18 +2,26 @@
  * 撮影モード (#891 / ADR 0135)。組み立ては scripts/sketch/thumbnail-capture.ts。
  *
  * 実行プレビュー (`#stage`) の上を枠と案内の覆いが覆い、押す操作を受ける (作品には届かない)。
- * 覆いは本体の要素で、別オリジンの iframe には何も足さない (要件 5.1)。`#stage` の子に置き、
- * 透過エディタ (10) とファイルのタブ (11) より上、上端の帯・コンソール (20) より下に重ねる
- * (分割の仕切りと同じ 15)。分割表示では `#stage` が右半分に寄るので、覆いもそれに従う。
+ * 覆いは本体の要素で、別オリジンの iframe には何も足さない (要件 5.1)。`#stage` の兄弟の層に
+ * 置き、透過エディタ (10) とファイルのタブ (11) より上、上端の帯・コンソール (20) より下に
+ * 重ねる (分割の仕切りと同じ 15)。層の矩形はスクリプトが `#stage` に合わせる (`#stage` は
+ * `view-transition-name` で重なりの文脈を作るので、子に置くとエディタの下に沈む)。
  *
  * 見た目は見本帳の試行 (#886 の案 D) を引き継ぐ: 枠は主色の inset の線、長押しで動きを撮って
  * いる間はライブの琥珀に変わり、経過を出す。撮った後は撮った 1 枚を右下に小さく出す。
  */
 
-.thumbnail-capture {
+/* 層そのものは押す操作を受けない。撮影モードの間だけ覆いが受ける。 */
+.thumbnail-capture-layer {
   position: absolute;
   z-index: 15;
+  pointer-events: none;
+}
+
+.thumbnail-capture {
+  position: absolute;
   inset: 0;
+  pointer-events: auto;
   box-shadow: inset 0 0 0 var(--stroke) var(--accent);
   cursor: crosshair;
   touch-action: none;
@@ -129,7 +137,6 @@ html[data-layout="split"] .thumbnail-capture {
 /* 撮った後: モードを抜け、撮った 1 枚を右下に小さく出す。コンソール (左下) と取り合わない */
 .thumbnail-capture-done {
   position: absolute;
-  z-index: 15;
   right: var(--unit);
   bottom: var(--unit);
   display: flex;

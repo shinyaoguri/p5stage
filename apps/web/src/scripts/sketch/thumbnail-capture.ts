@@ -3,8 +3,11 @@
  * プレビューの上を枠と案内の覆いが覆う。押すとそのコマ、長押しで動き (固定
  * `MOTION_DURATION_MS`) をサムネイルとして登録する。
  *
- * - 覆いは本体の要素で、`#stage` の子に置く。押す操作は覆いが受け、作品には届かない
- *   (クリックで描画が変わる作品も崩れない)。iframe には何も足さない (要件 5.1)
+ * - 覆いは本体の要素で、`#stage` のすぐ後ろの兄弟 (層) に置き、`#stage` と同じ矩形に合わせる。
+ *   `#stage` の子にしないのは、`#stage` が画面の移り変わりの名前 (`view-transition-name`) で
+ *   重なりの文脈を作り、子が透過エディタ (z-index 10) より上に出られないため。押す操作は
+ *   覆いが受け、作品には届かない (クリックで描画が変わる作品も崩れない)。iframe には何も
+ *   足さない (要件 5.1)
  * - 押した瞬間にコマを頼む。長押し (`LONG_PRESS_MS`) と決まったら、その瞬間から動きを撮る。
  *   長押しで撮った動きは、押した瞬間のコマと一緒に登録する — 一覧のカードは静止画を動画の
  *   poster にするので、絵と動きを揃える
@@ -57,6 +60,8 @@ const MOTION_SECONDS = MOTION_DURATION_MS / 1000;
 
 export class ThumbnailCapture {
   readonly #options: ThumbnailCaptureOptions;
+  /** `#stage` と同じ矩形に置く層。覆いと撮った後の確認を持つ。 */
+  readonly #layer: HTMLElement;
   readonly #overlay: HTMLElement;
   readonly #progressLabel: HTMLElement;
   readonly #progressBar: HTMLElement;
@@ -146,14 +151,32 @@ export class ThumbnailCapture {
     this.#doneText = document.createElement("p");
     this.#done.replaceChildren(this.#doneImage, this.#doneText);
 
-    options.stage.appendChild(this.#overlay);
-    options.stage.appendChild(this.#done);
+    this.#layer = document.createElement("div");
+    this.#layer.className = "thumbnail-capture-layer";
+    this.#layer.replaceChildren(this.#overlay, this.#done);
+    options.stage.parentElement?.insertBefore(
+      this.#layer,
+      options.stage.nextSibling
+    );
+    // 並べ方 (重ね・分割・狭い画面の分割) と仕切りのドラッグで `#stage` の矩形が変わる。
+    // 置き場の規則を CSS で写さず、測って合わせる。
+    new ResizeObserver(() => this.#place()).observe(options.stage);
+    this.#place();
 
     window.addEventListener("keydown", this.#onKeyDown, { capture: true });
     // 投影表示 (全画面) に入ったら抜ける。作品情報のパネルも案内も見えなくなるため。
     document.addEventListener("fullscreenchange", () => {
       if (this.#state === "ready") this.exit();
     });
+  }
+
+  /** 層を `#stage` と同じ矩形に置く (同じ親の中の位置)。 */
+  #place(): void {
+    const stage = this.#options.stage;
+    this.#layer.style.top = `${stage.offsetTop}px`;
+    this.#layer.style.left = `${stage.offsetLeft}px`;
+    this.#layer.style.width = `${stage.offsetWidth}px`;
+    this.#layer.style.height = `${stage.offsetHeight}px`;
   }
 
   /** 撮影モードの段階。 */
@@ -175,6 +198,7 @@ export class ThumbnailCapture {
       return false;
     }
     this.#hideDone();
+    this.#place();
     this.#setState("ready");
     this.#overlay.hidden = false;
     // Esc を受けられるよう、フォーカスを覆いへ移す (作品の中にあると本体へ届かない)。
