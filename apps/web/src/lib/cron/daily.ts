@@ -20,6 +20,7 @@ export interface DailyJobs {
   readonly foldViews: () => Promise<unknown>;
   readonly sweepLiveLeftovers: () => Promise<unknown>;
   readonly sealIdleEdits: () => Promise<unknown>;
+  readonly purgeResolvedReports: () => Promise<unknown>;
   readonly sweepDeletedSketches: () => Promise<unknown>;
   readonly runAssetGc: () => Promise<{ readonly backfillDone: boolean }>;
   readonly runRevisionBackfill: () => Promise<{ readonly done: boolean }>;
@@ -68,6 +69,9 @@ export async function runDailyJobs(
   // そこで区切る) の後に、DO が区切れなかった分だけを区切る。サムネイルの回収より前に
   // 置く — 区切りが顔のサムネイルを進めた後で、残す版を数える。
   await run("edit-seal", jobs.sealIdleEdits);
+  // 片付けてから 90 日たった通報 (#899 / ADR 0138)。D1 の DELETE 数本だけの軽いジョブで、
+  // R2 を走査する回収に押し出されないよう、その前に置く。
+  await run("report-retention", jobs.purgeResolvedReports);
   await run("deleted-sketches", jobs.sweepDeletedSketches);
   const assets = await run("asset-gc", jobs.runAssetGc);
   if (assets?.backfillDone === true) {

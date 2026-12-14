@@ -19,7 +19,8 @@
  * - cookie: `lib/session/cookie.ts`
  * - 閲覧数: ADR 0033・`lib/sketches/view-visitor.ts`・`migrations/0020_sketch_views.sql`
  * - いいね: `migrations/0019_sketch_reactions.sql`
- * - 通報: ADR 0085・`migrations/0038_reports.sql`・`lib/moderation/store.ts` (片付けた後も消さない)
+ * - 通報: ADR 0085・`migrations/0038_reports.sql`・`lib/moderation/store.ts`。保持は ADR 0138・
+ *   `lib/moderation/retention.ts` (片付けてから 90 日。処分中の対象の分は残す)
  * - 監視の記録: `wrangler.jsonc` の `observability` (Workers Logs。保持は Workers Paid の既定の 7 日)
  * - 運営用の Web Analytics: ADR 0126 決定 1・2・`lib/analytics/web-analytics.ts`
  * - ブラウザ内の保存: `scripts/storage/idb-store.ts`・`scripts/settings/settings-store.ts`
@@ -161,8 +162,11 @@ const mailto = `mailto:${CONTACT_EMAIL}`;
             通報した人の名前や添えた言葉は、運営者だけが見ます。作者やスタジオの主催には知らせません。
           </li>
           <li>
-            運営者が対応を決めた後も、同じ対象への通報を数え直すことと、作者からの異議に答えることのため、通報の記録を残します。消してほしいときは、第
-            6 条の窓口でお求めください。
+            通報の記録は、対応が済んでから
+            (運営者が判断したとき、または通報された感想が消されたとき) 90
+            日で消します。ただし、作品を一覧から外している・スタジオを制限している・感想を非表示にしている間は、作者からの異議に答えるため残し、戻したときか対象が消えたときに、その時点で
+            90 日を過ぎていれば消します。それより前に消してほしいときは、第 6
+            条の窓口でお求めください。
           </li>
         </ul>
 

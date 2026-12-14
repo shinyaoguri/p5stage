@@ -14,6 +14,7 @@ const ORDER: readonly JobName[] = [
   "foldViews",
   "sweepLiveLeftovers",
   "sealIdleEdits",
+  "purgeResolvedReports",
   "sweepDeletedSketches",
   "runAssetGc",
   "runRevisionBackfill",
@@ -50,6 +51,7 @@ function fakeJobs(
     foldViews: job("foldViews", undefined),
     sweepLiveLeftovers: job("sweepLiveLeftovers", undefined),
     sealIdleEdits: job("sealIdleEdits", undefined),
+    purgeResolvedReports: job("purgeResolvedReports", undefined),
     sweepDeletedSketches: job("sweepDeletedSketches", undefined),
     runAssetGc: job("runAssetGc", {
       backfillDone: options.assetBackfillDone ?? true,
@@ -67,7 +69,7 @@ function fakeJobs(
 }
 
 describe("runDailyJobs", () => {
-  it("すべて済めば、書いた順に 12 個走らせる", async () => {
+  it("すべて済めば、書いた順に 13 個走らせる", async () => {
     // 最後は一覧に載せない理由の埋め戻し (#552)。ほかの進み具合を待たない。
     const { jobs, ran } = fakeJobs();
     const failures: string[] = [];
@@ -86,6 +88,14 @@ describe("runDailyJobs", () => {
       "runListingHoldBackfill",
     ]);
     expect(failures).toEqual(["thumbnail-retirements"]);
+  });
+
+  it("片付けた通報の回収が投げても、後ろの回収は走る (#899)", async () => {
+    const { jobs, ran } = fakeJobs({ failing: ["purgeResolvedReports"] });
+    const failures: string[] = [];
+    await runDailyJobs(jobs, (label) => failures.push(label));
+    expect(ran).toEqual(ORDER);
+    expect(failures).toEqual(["report-retention"]);
   });
 
   it("孤児の Gist の回収が投げても、古い版の片付けは走る", async () => {
