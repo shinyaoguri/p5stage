@@ -1,4 +1,4 @@
-/** 帯の要素は画面内に収まり、押す先が重ならない。狭い幅ではエディタだけ 2 段 (ADR 0123)。 */
+/** 帯の要素は画面内に収まり、押す先が重ならない。狭い幅でも 1 段 (ADR 0123)。 */
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { FAKE_VIEWER } from "./fake-github/viewer";
@@ -71,7 +71,7 @@ function measureBar(page: Page, selector: string): Promise<BarLayout> {
       // 押せるもの・読むもの。開いたパネルの中と、部品の中の子は数えない。
       const parts = [
         ...bar.querySelectorAll(
-          "a, button, input, h1, .editor-credits, .sketch-like, .sketch-broadcast, .sketch-unlisted"
+          "a, button, input, h1, #viewer-login, .sketch-like, .sketch-broadcast, .sketch-unlisted"
         ),
       ].filter(
         (element) =>
@@ -148,7 +148,7 @@ async function expectOneRow(
   // 表示モードと共有は JS が組み立てる。揃ってから測る。
   if (selector === ".sketch-bar")
     await expect(page.locator(`${selector} #view-menu-toggle`)).toBeAttached();
-  await expect(page.locator(`${selector} #share-toggle`)).toBeAttached();
+  await expect(page.locator("#share-toggle")).toBeAttached();
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize(viewport);
     const label = `${state} ${viewport.width}×${viewport.height}`;
@@ -157,9 +157,7 @@ async function expectOneRow(
       () => new Promise((resolve) => requestAnimationFrame(resolve))
     );
     const layout = await measureBar(page, selector);
-    expect(layout.barHeight, `${label} の帯の高さ`).toBe(
-      selector === ".editor-bar" && viewport.width < 880 ? 80 : 44
-    );
+    expect(layout.barHeight, `${label} の帯の高さ`).toBe(44);
     expect(layout.outside, `${label} ではみ出す部品`).toEqual([]);
     expect(layout.overlaps, `${label} で重なる部品`).toEqual([]);
     expect(layout.wrapped, `${label} で 2 段目に落ちた部品`).toEqual([]);
@@ -274,7 +272,7 @@ test.describe("幅ごとに帯の内側に収まる (#714)", () => {
     await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
     const sketch = await expectOneRow(page, ".sketch-bar", "作品ページ");
     for (const { width } of VIEWPORTS) {
-      expect(Object.keys(editor.get(width) ?? {})).toEqual(["share", "menu"]);
+      expect(Object.keys(editor.get(width) ?? {})).toEqual(["menu"]);
       expect(Object.keys(sketch.get(width) ?? {})).toEqual(
         COMMON.map(([key]) => key)
       );
@@ -310,7 +308,7 @@ test.describe("狭い幅の帯", () => {
     page,
   }) => {
     await openEditor(page);
-    await page.locator("#inspect-view summary").focus();
+    await page.locator("#inspect-close").focus();
     await page.keyboard.press("Tab");
     await expect(page.locator("#view-overlay")).toBeFocused();
     await page.keyboard.press("Tab");

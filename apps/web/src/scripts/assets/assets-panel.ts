@@ -1,13 +1,6 @@
 /**
- * 作品のアセットを扱うパネル。画面右端から出入りするドロワー (Phase 3-4)。
- *
- * 出入りと `inert` の作法は設定パネル (#41 の 4) と同じ。**開いている間だけ場所を
- * 取り、閉じればアイコンだけになる**パネルで、コードを見ながらアセットの名前を
- * 確かめられるようにする (モーダルにすると確かめたい相手が隠れる)。
- *
- * 映すのは `assets.json` そのもので、パネルはコピーを持たない — 開くたびに今の
- * ファイル構成から読み直す。手で編集する道は 3-2 が意図して残してあり、コピーを
- * 正にすると手で直した内容を次の操作で踏み潰す (詳細は assets/manifest-edit.ts)。
+ * インスペクタのアセット欄 (ADR 0123)。表示する一覧はエディタの assets.json から
+ * その都度読み直す。所有一覧はこの欄が初めて見えた時点で取得する。
  *
  * 落とす先は**画面のどこでもよい**。ドロワーの中だけで受けると、閉じているときに
  * 落としたファイルをブラウザがそのまま開いてしまい (既定の動作)、書きかけの
@@ -87,15 +80,9 @@ export class AssetsPanel {
   readonly #queue: File[] = [];
   /** 持っているアセットとクォータ。ログインしていなければ null。 */
   #library: AssetLibrary | null = null;
+  readonly #observer: IntersectionObserver;
 
   #busy = false;
-  /**
-   * 「持っているアセット」を開いているか。
-   *
-   * 一覧は書き換えのたびに組み直すので、`details` の開閉は要素の外に持たないと
-   * **削除した拍子に折りたたまれる** (次の 1 件を消すたびに開き直すことになる)。
-   */
-  #libraryOpen = false;
   /** ファイルを掴んだまま窓の上にいる。落とせる先を光らせる。 */
   #dragging = false;
 
@@ -103,9 +90,7 @@ export class AssetsPanel {
     this.#container = container;
     this.#options = options;
 
-    // 開くボタンはファイルのタブの横 (#713 / ADR 0110 決定 4)。アセットも作品のファイルの
-    // 一部で、`assets.json` と同じ並びにある方が探せる。器 (`container`) に入るのはこの
-    // ボタンだけで、内容はインスペクタに置く。
+    // 見出しから取り込み先に移れる。外からファイルを落とす場合と同じ入口。
     this.#toggle = document.createElement("button");
     this.#toggle.type = "button";
     this.#toggle.id = "assets-toggle";
@@ -150,11 +135,13 @@ export class AssetsPanel {
     this.#body.replaceChildren(this.#content, this.#footer);
     const section = options.inspector.section("assets");
     section.appendChild(this.#body);
-    options.inspector.bind("assets", this.#toggle, () => {
-      if (!section.open) return;
-      this.#render();
+    this.#toggle.addEventListener("click", () => this.open());
+    this.#observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      this.#observer.disconnect();
       void this.#refreshLibrary();
     });
+    this.#observer.observe(this.#body);
     this.#listenForDrops();
     this.#render();
   }
@@ -170,7 +157,7 @@ export class AssetsPanel {
 
   dispose(): void {
     this.#container.replaceChildren();
-    // ドロワーはコンテナの外 (body 直下) にあるので、一緒には消えない。
+    this.#observer.disconnect();
     this.#body.remove();
   }
 
@@ -283,14 +270,9 @@ export class AssetsPanel {
 
     const rows = libraryRows(library.assets, this.#options.getFiles());
 
-    const details = document.createElement("details");
-    details.className = "assets-owned";
-    details.open = this.#libraryOpen;
-    details.addEventListener("toggle", () => {
-      this.#libraryOpen = details.open;
-    });
-
-    const summary = document.createElement("summary");
+    const owned = document.createElement("div");
+    owned.className = "assets-owned";
+    const summary = document.createElement("p");
     summary.className = "assets-owned-summary";
     summary.textContent = `持っているアセット (${rows.length})`;
 
@@ -305,8 +287,8 @@ export class AssetsPanel {
     list.className = "assets-owned-list";
     for (const row of rows) list.appendChild(this.#createLibraryRow(row));
 
-    details.replaceChildren(summary, note, list);
-    return details;
+    owned.replaceChildren(summary, note, list);
+    return owned;
   }
 
   /**

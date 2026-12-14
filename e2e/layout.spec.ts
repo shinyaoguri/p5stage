@@ -86,7 +86,7 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
     return found;
   }
 
-  test("中央に実行・名前・保存が収まり、タブは帯の下・コードの先頭行の上に並ぶ", async ({
+  test("中央に実行・名前が収まり、タブは帯の下・コードの先頭行の上に並ぶ", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -99,7 +99,7 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
       "#home-link",
       "#run",
       "#project-details",
-      "#save",
+      "#account-menu-toggle",
     ]) {
       await expect(bar.locator(selector)).toHaveCount(1);
     }
@@ -117,7 +117,7 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
     expect(stage).toEqual({
       x: 0,
       y: 0,
-      width: (await box(page, "#inspector")).x,
+      width: 1280,
       height: 800,
     });
     // タブは帯のすぐ下、エディタ (コードの先頭行) はタブの下。
@@ -127,20 +127,20 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
       tabs.y + tabs.height
     );
 
-    // 実行と保存が中央のタイトルを挟む。
+    // 実行とプロフィールが中央のタイトルを挟む。
     const order = await Promise.all(
-      ["#home-link", "#run", "#project-details", "#save"].map(
+      ["#home-link", "#run", "#project-details", "#account-menu-toggle"].map(
         async (selector) => (await box(page, selector)).x
       )
     );
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  test("狭い幅は2段に分け、名前とコードが重ならない", async ({ page }) => {
+  test("狭い幅でも1段に収まり、名前とコードが重ならない", async ({ page }) => {
     await page.setViewportSize({ width: 700, height: 800 });
     await openEditor(page);
     const bar = await box(page, ".editor-bar");
-    expect(bar.height).toBe(80);
+    expect(bar.height).toBe(44);
     expect((await box(page, "#project-details")).y).toBeLessThan(44);
     expect((await box(page, "#save")).y).toBeGreaterThanOrEqual(44);
     const tabs = await box(page, "#file-tabs");
@@ -216,7 +216,9 @@ test.describe("帯とドロワーの共通の部品 (#506)", () => {
     await openEditDrawer(page);
     await expect(page.locator("#inspector #sketch-edit")).toBeVisible();
     await closeAssets(page);
-    await expect(page.locator("#sketch-edit")).toBeVisible();
+    await expect(page.locator("#sketch-edit")).toBeHidden();
+    await openEditDrawer(page);
+    await expect(page.locator("#assets-panel-body")).toBeVisible();
     expect(settings.headHeight).toBe(bar.height);
   });
 
@@ -291,9 +293,7 @@ test.describe("狭い幅の帯 (#671 → ADR 0110 決定 5)", () => {
       const save = document.querySelector("#save");
       if (exit === null || save === null) throw new Error("部品がありません");
       const controls = [
-        ...document.querySelectorAll(
-          ".chrome button, .chrome a, .chrome [role='status']"
-        ),
+        ...document.querySelectorAll(".inspector-foot button"),
       ].filter(visible);
       const exitRect = exit.getBoundingClientRect();
       const saveRect = save.getBoundingClientRect();
@@ -362,7 +362,7 @@ test.describe("狭い幅の帯 (#671 → ADR 0110 決定 5)", () => {
     }
   });
 
-  test("出口は幅によらず「‹」で行き先の名前を持つ", async ({ page }) => {
+  test("出口はどの幅でもパネル下端に行き先を表示する", async ({ page }) => {
     await openEditor(page);
     await login(page);
     await typeIntoEditor(
@@ -374,11 +374,11 @@ test.describe("狭い幅の帯 (#671 → ADR 0110 決定 5)", () => {
     for (const width of [390, 700, 768, 1280]) {
       await page.setViewportSize({ width, height: 800 });
       await expect(exit).toHaveAccessibleName(/作品ページへ/);
-      const exitWidth = await exit.evaluate(
-        (element) => element.getBoundingClientRect().width
-      );
-      expect(exitWidth).toBe(width < 880 ? 32 : 28);
-      await expect(exit).toHaveText("‹");
+      await expect(exit).toHaveText("作品ページへ");
+      await expect(exit).toBeInViewport({ ratio: 1 });
+      await expect(
+        page.locator(".inspector-foot #sketch-page-exit")
+      ).toHaveCount(1);
     }
   });
 });

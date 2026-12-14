@@ -3,9 +3,9 @@
  * (`components/SketchInfoPanel.astro`) を空で描いておき、開いた作品の値をここから埋める。
  *
  * 行の並び・見出し・表記は作品ページと同じ `lib/sketches/sketch-about.ts` から引く。ここは
- * 見せるだけで、直すのはインスペクタの作品情報 (`sketch-edit-drawer.ts`)、公開範囲は帯の「共有」。
+ * 見せるだけで、直すのはインスペクタの作品情報 (`sketch-edit-drawer.ts`)、公開範囲は同じパネルの「共有」。
  *
- * 保存前の作品では、ボタンを薄く出し、開くと先に保存するよう案内する (「共有」と同じ)。
+ * 保存前の作品では、先に保存するよう案内する (「共有」と同じ)。
  * ライセンスと公開範囲の行はそのときも出す — 保存すると何になるかを、保存する前に読める。
  *
  * エディタだけの行として、行の並びの先頭 (説明・タグのすぐ下) に「サムネイル」を置く
@@ -26,8 +26,6 @@ import {
 } from "../../lib/sketches/sketch-about";
 import { formatDateTime } from "../../lib/time/date-time";
 import { makeMenuItem } from "../ui/menu";
-import { InfoPopover } from "./info-popover";
-import { overlaps } from "./thumbnail-capture-plan";
 import { SketchEditDrawer } from "./sketch-edit-drawer";
 import {
   EMPTY_SKETCH_INFO,
@@ -58,9 +56,6 @@ export interface EditorInfoPanelOptions extends SketchInfoPanelOptions {
   onThumbnail(): void;
 }
 
-/** パネルが幅いっぱいに開く幅 (sketch-info-panel.css の `@media (width < 48rem)` と揃える)。 */
-const NARROW_PANEL_QUERY = "(width < 48rem)";
-
 /** 「サムネイル」の行の見え方 (#891 / ADR 0135)。 */
 export interface ThumbnailRowView {
   /** 今の 1 枚の URL。無ければ null (空の枠)。 */
@@ -72,16 +67,13 @@ export interface ThumbnailRowView {
 }
 
 export interface InfoPanelElements {
-  readonly toggle: HTMLElement;
   readonly panel: HTMLElement;
   readonly drawer: HTMLElement;
 }
 
 export class EditorInfoPanel {
   readonly #options: EditorInfoPanelOptions;
-  readonly #toggle: HTMLElement;
   readonly #panel: HTMLElement;
-  readonly #popover: InfoPopover;
   readonly #drawer: SketchEditDrawer;
   readonly #edit: HTMLButtonElement;
   readonly #thumbnailLabel: HTMLElement;
@@ -101,9 +93,7 @@ export class EditorInfoPanel {
 
   constructor(elements: InfoPanelElements, options: EditorInfoPanelOptions) {
     this.#options = options;
-    this.#toggle = elements.toggle;
     this.#panel = elements.panel;
-    this.#popover = new InfoPopover(elements.panel, elements.toggle);
     this.#drawer = new SketchEditDrawer(elements.drawer, {
       onSave: (info, previous) => options.onSave(info, previous),
       getAssetCount: () => options.getAssetCount(),
@@ -150,11 +140,9 @@ export class EditorInfoPanel {
     this.setThumbnail({ url: null, reason: null, active: false });
 
     this.#find("#sketch-info-save").addEventListener("click", () => {
-      this.#popover.close();
       options.onSaveSketch();
     });
     this.#find("#sketch-info-discard").addEventListener("click", () => {
-      this.#popover.close();
       options.onDiscardDraft();
     });
 
@@ -163,16 +151,11 @@ export class EditorInfoPanel {
       icon: "trash",
       label: "この作品を削除",
       onClick: () => {
-        this.#popover.close();
         options.onDelete();
       },
     });
     this.#find("#sketch-danger").appendChild(remove);
 
-    // 項目を押したら閉じる (別の窓で開くリンクの後に、パネルだけが残らない)。
-    this.#find("#sketch-info-links").addEventListener("click", () =>
-      this.#popover.close()
-    );
     this.#render();
   }
 
@@ -274,24 +257,9 @@ export class EditorInfoPanel {
       : (view.reason ?? "押すと実行プレビューで撮れます");
   }
 
-  /**
-   * 狭い幅でパネルが `rect` (撮影の面) に重なっていれば閉じる (#891)。狭い幅ではパネルが
-   * 幅いっぱいに開き (sketch-info-panel.css の `48rem`)、作品を隠すため。広い幅では端に
-   * 寄った 18rem の札で、開いたままにしてもう一度「サムネイル」で抜けられるようにする
-   * (撮影の面を押せば、外側のクリックとしてパネルは閉じる)。
-   */
-  closeIfCovering(rect: DOMRect): void {
-    if (!this.#popover.isOpen) return;
-    if (!window.matchMedia(NARROW_PANEL_QUERY).matches) return;
-    if (overlaps(this.#panel.getBoundingClientRect(), rect)) {
-      this.#popover.close();
-    }
-  }
-
   /** インスペクタの説明欄を開く。作品ページの「編集」から来たとき (`#info`) もここを通る。 */
   openEditor(): void {
     if (!this.#saved) return;
-    this.#popover.close();
     this.#options.revealWork();
     this.#drawer.open();
   }
@@ -306,7 +274,6 @@ export class EditorInfoPanel {
 
   #render(): void {
     const saved = this.#saved;
-    this.#toggle.toggleAttribute("data-unsaved", !saved);
     this.#find("#sketch-info-unsaved").hidden = saved;
     this.#edit.hidden = !saved;
     this.#find("#sketch-info-title").hidden = !saved;

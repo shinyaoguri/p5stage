@@ -242,15 +242,6 @@ export class PreviewHost {
     );
   }
 
-  /** インスペクタは現在の描画だけを使う。保存の撮影が進んでいればそちらを優先する。 */
-  async capturePreview(gen: number): Promise<Blob | null> {
-    const target = this.#frame.contentWindow;
-    if (!target || this.#generation !== gen || this.#renderedGeneration !== gen)
-      return null;
-    const result = await this.#requestCapture(target, gen, CAPTURE_TIMEOUT_MS);
-    return gen === this.#generation ? (result?.image ?? null) : null;
-  }
-
   #requestCapture(
     target: Window,
     gen: number,

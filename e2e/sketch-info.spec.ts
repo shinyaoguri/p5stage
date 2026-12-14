@@ -48,7 +48,7 @@ test.describe("作品の説明", () => {
     );
 
     await panel.locator("#sketch-info-save").click();
-    await expect(panel).toBeHidden();
+    await expect(panel).toBeVisible();
     await expect(page).toHaveURL(/\?sketch=/);
     await openInfoPanel(page);
     await expect(panel.locator("#sketch-info-unsaved")).toBeHidden();
@@ -247,7 +247,7 @@ test.describe("エディタの「情報」と編集のドロワー (ADR 0110 決
     expect(new URL(page.url()).hash).toBe("");
   });
 
-  test("保存のボタンは開いたときから見え、書く欄はドロワーの幅に収まる (#549)", async ({
+  test("説明欄と作品情報の保存ボタンが一緒に見え、書く欄がパネルの幅に収まる (#549)", async ({
     page,
   }) => {
     await openEditor(page);
@@ -256,7 +256,9 @@ test.describe("エディタの「情報」と編集のドロワー (ADR 0110 決
 
     await openEditDrawer(page);
     const drawer = page.locator("#sketch-edit");
-    // 下端に固定しているので、スクロールせずに画面の中にある。
+    await expect(drawer.locator("#description-input")).toBeInViewport({
+      ratio: 1,
+    });
     await expect(drawer.locator("#sketch-info-confirm")).toBeInViewport({
       ratio: 1,
     });

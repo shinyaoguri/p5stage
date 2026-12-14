@@ -1,229 +1,193 @@
 html {
-  --inspector-width: clamp(255px, 28vw, 298px);
+  --inspector-width: 18rem;
+  --inspect-inset: 24px;
 }
-@media (width>680px) {
-  html:has(#editor-root:not([data-projecting]) #inspector:not([hidden])):not(
-      :has(.drawer.is-open)
-    )
+@media (width > 540px) {
+  html:has(
+      #editor-root:not([data-projecting]) #inspector:not([hidden], [data-left])
+    ):not(:has(.drawer.is-open))
     #toast-container {
-    right: calc(var(--inspector-width) + var(--editor-padding));
-    max-width: calc(100% - var(--inspector-width) - 2 * var(--editor-padding));
+    right: calc(var(--inspector-width) + 2 * var(--inspect-inset));
+    max-width: calc(100% - var(--inspector-width) - 3 * var(--inspect-inset));
   }
 }
-/* 幅を使う操作面は作業領域の外に置く。閉じても iframe と Monaco は同じ要素。 */
 #editor-root {
-  --side: 0px;
-  --floor: 0px;
-  --tools-width: 2.5rem;
+  --tools-width: 0px;
   --edge: max(0.5rem, var(--editor-padding));
 }
-#editor-root:has(#inspector:not([hidden])):not([data-projecting]) {
-  --side: var(--inspector-width);
-}
 #editor-root:has(#inspector[hidden]) {
-  --tools-width: 5rem;
+  --tools-width: 10rem;
 }
+/* 作品と分割の基準は常にウィンドウ全体。操作面の位置も開閉も影響させない。 */
 #editor-workspace {
   position: absolute;
-  inset: 0 var(--side) var(--floor) 0;
+  inset: 0;
 }
 #inspector {
   position: absolute;
-  top: var(--editor-top);
-  right: 0;
-  bottom: 0;
-  width: var(--side);
+  z-index: 19;
+  top: calc(var(--editor-top) + 20px);
+  right: var(--inspect-inset);
+  width: var(--inspector-width);
+  height: min(552px, calc(100dvh - var(--editor-top) - 44px));
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  background: var(--bg);
-  color: var(--muted);
-  font: 0.75rem/1.55 var(--ui-font-family);
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--fg);
+  font: var(--text-meta)/1.5 var(--ui-font-family);
   transition: opacity 0.2s;
 }
+#inspector[data-left] {
+  left: var(--inspect-inset);
+  right: auto;
+}
 #inspector[hidden],
-#inspector label[hidden] {
+#inspector [hidden] {
   display: none;
 }
 .inspector-head,
-.inspector-head span,
-#project-screen,
-.inspector-sections > details > summary {
+.inspector-foot {
   display: flex;
-  gap: 0.65rem;
   align-items: center;
-}
-.inspector-head,
-#project-screen {
-  padding-inline: 1.125rem;
-  min-height: 2.5rem;
+  gap: var(--unit);
+  padding: 0 8px 0 16px;
+  min-height: 44px;
+  font-size: 0.75rem;
 }
 .inspector-head {
-  justify-content: space-between;
-  letter-spacing: 0.04em;
+  border-bottom: var(--stroke-rule) solid var(--rule);
 }
-.inspector-head span svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
+#save-controls {
+  margin-right: auto;
 }
-#inspector svg {
-  display: block;
-  width: 15px;
-  height: 15px;
+#save:is(
+    [data-save-status="unsaved"],
+    [data-save-status="dirty"],
+    [data-save-status="error"]
+  )
+  #save-revision::after {
+  content: "保存";
+  background: var(--accent);
+  color: var(--on-accent);
+  padding: 4px 8px;
+  margin-left: 8px;
 }
-.inspector-sections {
-  padding: 0 1.125rem;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--rule) transparent;
-}
-.inspector-sections > details {
-  border-top: var(--stroke-rule) solid
-    color-mix(in srgb, var(--rule) 70%, transparent);
-}
-.inspector-sections > details > summary {
-  height: 2.8rem;
-  list-style: none;
-  cursor: pointer;
+#save[data-save-status="saved"] #save-revision::before {
+  content: "保存済み ";
   color: var(--fg);
-  white-space: nowrap;
 }
-.inspector-sections > details > summary::-webkit-details-marker {
-  display: none;
+#save:is([data-save-status="unsaved"], [data-save-status="dirty"]) {
+  color: var(--fg);
 }
-.inspector-sections > details > summary > span {
-  color: var(--muted);
+.inspector-foot {
+  border-top: var(--stroke-rule) solid var(--rule);
 }
-.inspector-sections > details > summary::after {
-  content: "";
-  width: 5px;
-  height: 5px;
-  flex: none;
-  border: solid var(--muted);
-  border-width: 0 1px 1px 0;
-  transform: rotate(-45deg);
-  margin: 0 0.35rem;
-}
-.inspector-sections > details[open] > summary::after {
-  transform: rotate(45deg);
-}
-.inspector-sections > details > summary small {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: var(--text-label);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#inspector :is(button, summary):focus-visible,
-#inspector input:focus-visible {
-  outline: var(--focus-width) solid var(--accent);
-  outline-offset: -1px;
+.inspector-foot svg {
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 #project-screen,
-#view-mode-controls button {
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
+#sketch-page-exit,
+#inspect-theme {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  height: var(--control-dense);
+  padding: 0;
+  border: none;
   background: none;
-  border: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+#project-screen {
+  margin-left: auto;
+}
+#inspect-theme {
+  position: relative;
+  width: var(--toolbar-btn-size);
+  color: var(--muted);
+}
+#inspect-theme select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+#inspect-theme:focus-within,
+#inspector :is(input, button, a):focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: 1px;
 }
 #project-screen:hover,
-#view-mode-controls button:hover,
-.inspector-sections > details > summary:hover > span {
-  color: var(--fg);
-}
-#view-mode-controls {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.5rem;
-  padding-bottom: 0.9rem;
-}
-#view-mode-controls button {
-  border-bottom: 1px solid transparent;
-  padding: 0 0 0.4rem;
-  font-size: var(--text-label);
-}
-#view-mode-controls button[aria-pressed="true"] {
-  border-color: var(--accent);
+#sketch-page-exit:hover,
+#inspect-theme:hover {
   color: var(--accent);
 }
-.view-mini {
-  display: block;
-  position: relative;
-  background: var(--surface);
-  height: 3rem;
-  overflow: hidden;
-  margin-bottom: 0.4rem;
+.inspector-sections {
+  overflow-y: auto;
+  scroll-padding-block: 4px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+  padding-inline: 16px;
+  margin-inline: var(--stroke);
 }
-#view-mode-controls .view-mini svg,
-.view-mini img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  position: absolute;
-  right: 0;
-  top: 0;
-}
-.view-mini svg {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 0.6;
-  opacity: 0.6;
-}
-.view-mini i {
-  position: absolute;
-  inset: 22% 48% 20% 10%;
-  background: repeating-linear-gradient(
-    to bottom,
-    var(--fg) 0 1px,
-    transparent 1px 6px
-  );
-  clip-path: polygon(
-    0 0,
-    90% 0,
-    90% 20%,
-    55% 20%,
-    55% 40%,
-    100% 40%,
-    100% 60%,
-    70% 60%,
-    70% 80%,
-    48% 80%,
-    48% 100%,
-    0 100%
-  );
-}
-#view-mode-controls #view-split .view-mini :is(svg, img) {
-  width: 50%;
-  border-left: 1px solid var(--rule);
-}
-#view-split i {
-  right: 58%;
-}
-.inspect-fields {
+.inspector-sections > section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.6rem;
-  padding: 0 0 1.1rem;
+  gap: 8px;
+  padding: 12px 0;
 }
-.inspect-fields label:not(.sketch-drawer-field) {
+.inspector-sections > section + section {
+  border-top: var(--stroke-rule) solid var(--rule);
+}
+.inspect-row,
+.inspect-fields > label,
+#credit-fields label,
+.inspect-ruler {
   display: grid;
-  grid-template-columns: 5em minmax(0, 1fr) auto;
+  grid-template-columns: 56px minmax(0, 1fr);
   align-items: center;
-  gap: 0.6rem;
+  gap: 8px;
+  min-height: var(--control-dense);
+  color: var(--muted);
   font-size: var(--text-label);
 }
-.inspect-fields input[type="text"]:not(.field) {
-  grid-column: 2/-1;
+.inspect-row small {
+  font-size: inherit;
+  text-align: right;
+}
+#view-mode-controls {
+  color: var(--fg);
+  font-size: 0.75rem;
+}
+#view-mode-controls button {
+  white-space: nowrap;
+  padding: 0;
+  height: var(--control-dense);
+}
+.inspect-ruler {
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+}
+.inspect-rulers [type="number"] {
+  display: none;
+}
+.inspect-fields input[type="text"]:not(.field),
+.inspect-rulers [type="number"] {
   width: 100%;
   min-width: 0;
-  background: none;
-  border: 0;
-  border-bottom: 1px solid var(--rule);
-  padding: 0.3rem 0;
+  box-sizing: border-box;
+  background: transparent;
+  border: var(--stroke-rule) solid var(--rule);
+  padding: 4px 8px;
+  height: var(--control-dense);
   color: var(--fg);
-  font: inherit;
+  font: var(--text-meta) var(--ui-font-family);
   text-overflow: ellipsis;
 }
 .inspect-fields input[type="range"] {
@@ -251,7 +215,7 @@ html {
   height: 13px;
   background: var(--accent);
 }
-.inspect-fields label > span {
+.inspect-ruler > span {
   min-width: 3.5em;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -261,12 +225,7 @@ html {
   margin-right: 0.25em;
 }
 #inspector
-  :is(
-    .sketch-drawer-section,
-    .assets-panel-content,
-    .assets-panel-footer,
-    .sketch-drawer-foot
-  ) {
+  :is(.sketch-drawer-section, .assets-panel-footer, .sketch-drawer-foot) {
   padding-inline: 0;
 }
 #inspector .sketch-drawer-section {
@@ -277,31 +236,167 @@ html {
   border: 0;
   padding-bottom: 0;
 }
-#inspector .assets-panel-body {
-  overflow: visible;
-}
-#inspector #share-menu .menu-body {
-  max-height: none;
-  overflow: visible;
-  padding: 0 0 1rem;
-}
 #inspector #share-menu .menu-item {
   white-space: normal;
 }
-#inspector #sketch-info-toggle {
+
+#inspector .sketch-info,
+#inspector .sketch-info-summary {
+  position: static;
+  inset: auto;
   width: auto;
-  gap: 0.5rem;
-  font: inherit;
+  max-height: none;
+  overflow: visible;
+  border: none;
+  padding: 0;
 }
-#inspector #sketch-info-toggle .toolbar-btn-text {
-  display: inline;
+#inspect-share {
+  display: grid;
+  grid-template-columns: minmax(56px, max-content) minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: start;
 }
-#credit-fields p {
-  margin: 0 0 0.25rem;
+#inspect-share #share-controls {
+  grid-area: 1/1;
+  align-self: center;
+}
+#inspect-share #share-menu,
+#inspect-share #share-menu .menu-body {
+  display: contents;
+}
+#inspect-share #share-menu .menu-body > * {
+  grid-column: 1/-1;
+}
+#inspect-share #share-menu :is(.share-visibility, #share-unsaved) {
+  grid-area: 1/2;
+  min-width: 0;
+}
+#inspect-share #share-menu .share-visibility:has(> [hidden]) {
+  display: none;
+}
+#inspect-share #share-menu .share-visibility {
+  padding-inline: 0;
+}
+#inspect-share #share-menu .share-visibility button {
+  height: var(--control-dense);
+}
+#inspect-share #share-menu .share-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 8px;
+}
+#inspect-share #share-menu .share-actions .menu-item {
+  min-height: var(--control-dense);
+  padding-inline: 2px;
+  font-size: 0.75rem;
+  gap: 4px;
+}
+#inspector .share-note {
   font-size: var(--text-label);
+  line-height: 16px;
 }
-#credit-fields label + label {
-  margin-top: 0.5rem;
+#inspector #share-toggle {
+  width: auto;
+  gap: 4px;
+}
+#inspector .sketch-drawer-field {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  font-size: var(--text-label);
+  margin: 0;
+}
+#inspector .sketch-drawer-field .field {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: var(--control-dense);
+  margin: 0;
+  font: inherit;
+  font-size: var(--text-meta);
+  padding: 4px 8px;
+}
+#inspector .sketch-drawer-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+#inspector .sketch-drawer-field textarea {
+  min-height: 4rem;
+}
+#inspector .sketch-drawer-notes {
+  margin-top: 8px;
+}
+#inspect-open {
+  width: auto;
+  gap: 6px;
+  font: var(--text-label) var(--ui-font-family);
+}
+#inspect-status:empty {
+  display: none;
+}
+@media (width<=540px) {
+  #editor-root {
+    --inspect-height: min(380px, calc(100dvh - 172px));
+  }
+  /* 重ね表示では下端のコードもパネルの上までスクロールできるようにする。 */
+  html[data-layout="overlay"]
+    #editor-root:not([data-projecting]):has(#inspector:not([hidden])) {
+    --editor-bottom: calc(var(--inspect-height) + 24px);
+  }
+  #inspector,
+  #inspector[data-left] {
+    top: auto;
+    bottom: 12px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    height: var(--inspect-height);
+  }
+  #inspect-side,
+  .inspect-rulers [type="range"],
+  .inspect-ruler > span {
+    display: none;
+  }
+  .inspect-rulers {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .inspect-ruler {
+    display: flex;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .inspect-rulers [type="number"] {
+    display: block;
+  }
+  .inspector-sections {
+    padding-inline: 12px;
+  }
+  .inspector-sections > section {
+    padding-block: 8px;
+  }
+  .inspector-foot {
+    gap: 4px;
+  }
+}
+@media (width <= 540px) and (pointer: coarse) {
+  #editor-root {
+    --inspect-height: min(440px, calc(100dvh - 172px));
+  }
+}
+@media (width < 330px) {
+  .inspector-sections {
+    padding-inline: 8px;
+  }
+  .inspector-head,
+  .inspector-foot {
+    gap: 4px;
+    padding-inline: 8px;
+  }
 }
 #editor-tools {
   display: flex;
@@ -402,23 +497,4 @@ html[data-bar-quiet="true"] #inspector:not(:hover, :focus-within) {
   --file-tabs-height: 0px;
   --code-top: var(--edge);
   --editor-bottom: 4.6rem;
-}
-@media (width<=680px) {
-  #editor-root:has(#inspector:not([hidden])):not([data-projecting]) {
-    --side: 0px;
-    --floor: min(270px, 40dvh);
-  }
-  #inspector {
-    top: auto;
-    width: 100%;
-    height: var(--floor);
-  }
-  .inspector-head,
-  #project-screen {
-    min-height: 2rem;
-  }
-}
-
-.view-mini:has(img) svg {
-  visibility: hidden;
 }

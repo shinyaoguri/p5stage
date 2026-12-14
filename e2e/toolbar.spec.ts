@@ -26,7 +26,9 @@ import {
 
 /** 帯の右 (共通の操作) に出ているアイコンボタンと、左の保存。 */
 function toolbarButtons(page: Page) {
-  return page.locator(".editor-bar .toolbar-btn:visible, #fullscreen");
+  return page.locator(
+    ".editor-bar .toolbar-btn:visible, #save, #share-toggle, #fullscreen"
+  );
 }
 
 test.describe("操作列", () => {
@@ -54,16 +56,16 @@ test.describe("操作列", () => {
     }
   });
 
-  test("中央に実行と保存、右に共有とアカウント、全画面は帯の下", async ({
+  test("中央に実行と作品名、右にアカウント、保存と共有はパネル内", async ({
     page,
   }) => {
     await openEditor(page);
-    await expect(page.locator("#project-bar > button")).toHaveCount(2);
-    await expect(page.locator("#project-bar #save")).toHaveCount(1);
+    await expect(page.locator("#project-bar > button")).toHaveCount(1);
+    await expect(page.locator("#inspector #save")).toHaveCount(1);
     await expect(
       page.locator(".editor-bar-start #warning-controls")
     ).toHaveCount(1);
-    await expect(page.locator(".chrome #share-toggle")).toHaveCount(1);
+    await expect(page.locator("#inspector #share-toggle")).toHaveCount(1);
     await expect(page.locator(".chrome #account-menu-toggle")).toHaveCount(1);
     await expect(page.locator(".editor-bar #fullscreen")).toHaveCount(0);
     const bar = await page.locator(".editor-bar").boundingBox();
@@ -231,24 +233,16 @@ test.describe("書き始め方とアカウント", () => {
     await expect(mine).toHaveAttribute("href", `/@${FAKE_VIEWER.login}`);
   });
 
-  test("タイトルから情報を開き、閉じたらフォーカスが戻る", async ({ page }) => {
+  test("作品情報はパネル内にあり、Esc で閉じて再開できる", async ({ page }) => {
     await openEditor(page);
-    await page.locator("#project-details").click();
-    const toggle = page.locator("#inspect-work #sketch-info-toggle");
-    await expect(toggle).toHaveAttribute("aria-label", "作品情報");
-    await expect(toggle).toHaveText("情報");
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
-
-    await toggle.click();
-    const panel = page.locator("#sketch-info");
+    await expect(page.locator("#sketch-info-toggle")).toHaveCount(0);
+    const panel = page.locator("#inspector #sketch-info");
     await expect(panel).toBeVisible();
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-
-    // Esc で閉じ、フォーカスは開いたボタンへ戻る。
-    await page.keyboard.press("Escape");
+    await panel.locator("#sketch-info-save").press("Escape");
     await expect(panel).toBeHidden();
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(toggle).toBeFocused();
+    await expect(page.locator("#inspect-open")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(panel).toBeVisible();
   });
 });
 

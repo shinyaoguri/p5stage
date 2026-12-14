@@ -146,40 +146,20 @@ test.describe("ファイルタブ", () => {
     expect(grown.width).toBeGreaterThan(200);
   });
 
-  test("アセットはタブの横から 1 手で開け、タブが増えても狭くても隠れない (#713)", async ({
+  test("アセットはタブの数や幅によらずパネルの中で操作できる", async ({
     page,
   }) => {
     await openEditor(page);
-    const toggle = page.locator("#assets-toggle");
-    const box = async (selector: string) => {
-      const found = await page.locator(selector).boundingBox();
-      if (found === null) throw new Error(`${selector} が描かれていません`);
-      return found;
-    };
-    // タブが少ないうちは、タブのすぐ横に並ぶ (右端へ離れない)。
-    const tabs = await box("#file-tabs");
-    expect((await box("#assets-toggle")).x).toBeLessThan(
-      tabs.x + tabs.width + 16
-    );
-
     for (let i = 1; i <= 8; i += 1) await addFile(page, `extra-${i}.js`);
+    const toggle = page.locator("#inspector #assets-toggle");
     for (const width of [1280, 600, 320]) {
       await page.setViewportSize({ width, height: 640 });
-      await expect(toggle).toBeInViewport({ ratio: 1 });
-      // 縮んで流れるのはタブの側で、ボタンには重ならない。
-      const row = await box("#file-tabs");
-      expect(row.x + row.width).toBeLessThanOrEqual(
-        (await box("#assets-toggle")).x
-      );
+      await toggle.click();
+      await expect(assetsDrawer(page).locator(".assets-drop")).toBeInViewport();
     }
-
-    await toggle.click();
-    await expect(assetsDrawer(page)).toBeVisible();
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    // 閉じたら、開いたボタンへ戻る。
     await page.keyboard.press("Escape");
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(toggle).toBeFocused();
+    await expect(assetsDrawer(page)).toBeHidden();
+    await expect(page.locator("#inspect-open")).toBeFocused();
   });
 
   test("タブがあふれても、開いているファイルのタブは列の中に見え、見えていれば列は動かない (#725)", async ({

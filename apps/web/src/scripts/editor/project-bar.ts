@@ -1,5 +1,5 @@
 /**
- * 帯の中央の作品名と実行ボタン。名前を押すと作品情報を開く。
+ * 帯の中央の作品名と実行ボタン。名前はインスペクタで編集する。
  *
  * 状態は文字ではなくアイコンで示す (#41 の 6)。`実行 #3` / `停止しました` の
  * ような文字はアイコンに置き換えた。
@@ -115,8 +115,7 @@ export class ProjectBar {
 
   #showTitle(): void {
     this.#title.textContent = this.name;
-    this.#title.title = this.name + " · 作品情報";
-    document.querySelector("#inspect-work small")!.textContent = this.name;
+    this.#title.title = this.name;
     document.querySelector("#projection-title")!.textContent = this.name;
   }
 

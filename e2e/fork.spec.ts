@@ -125,10 +125,9 @@ test.describe("派生", () => {
 
     const forkedId = await fork(page, FOREIGN_ID);
     await expectGeneration(page, 1);
-    await page.locator("#project-details").click();
     await page.locator("#credit-author").fill("青木 凪");
     await page.locator("#credit-original").fill("水野 遥");
-    const credit = page.locator(".editor-bar .editor-credits");
+    const credit = page.locator("#inspector .editor-credits");
     await expect(credit).toContainText("青木 凪 @");
     await expect(credit).toContainText("Original by 水野 遥 @" + AUTHOR);
     await page.locator("#project-screen").click();
@@ -168,9 +167,8 @@ test.describe("派生", () => {
 
     const forkedId = await fork(page, FOREIGN_UNLISTED_ID);
     await expectGeneration(page, 1);
-    await page.locator("#project-details").click();
     await expect(page.locator("#credit-original")).toBeHidden();
-    await expect(page.locator(".editor-bar .editor-credits")).not.toContainText(
+    await expect(page.locator("#inspector .editor-credits")).not.toContainText(
       AUTHOR
     );
 

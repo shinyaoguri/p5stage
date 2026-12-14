@@ -1,7 +1,8 @@
-/** 展開は各 details が持つ。一括で隠すときにも入力欄やスクロール位置を作り直さない。 */
-import { THUMBNAIL_MIME } from "@p5stage/shared";
+/** 画面を覆う一枚の操作面。隠しても入力とスクロール位置を保つ。 */
+import { drawFrame } from "../ui/frame";
+import { createColorSchemeSelect } from "../ui/color-scheme";
 import type { CodeView } from "../../lib/sketches/view-mode";
-import type { EditorSettings } from "../settings/definitions";
+import { SETTING_DEFS, type EditorSettings } from "../settings/definitions";
 import { withSetting } from "../settings/settings";
 
 function find<T extends HTMLElement = HTMLElement>(selector: string): T {
@@ -24,14 +25,14 @@ export class Inspector {
     ["fontSize", "lineHeight", "textShadowBlur"] as const
   ).map((key) => ({
     key,
+    number: find<HTMLInputElement>(`[data-number="${key}"]`),
     input: find<HTMLInputElement>(`[data-param="${key}"]`),
   }));
   readonly #sections = {
-    work: find<HTMLDetailsElement>("#inspect-work"),
-    share: find<HTMLDetailsElement>("#inspect-share"),
-    assets: find<HTMLDetailsElement>("#inspect-assets"),
+    work: find<HTMLElement>("#inspect-work"),
+    share: find<HTMLElement>("#inspect-share"),
+    assets: find<HTMLElement>("#inspect-assets"),
   };
-  readonly #triggers = new Map<HTMLDetailsElement, HTMLElement>();
   readonly #views = {
     overlay: find("#view-overlay"),
     split: find("#view-split"),
@@ -40,10 +41,6 @@ export class Inspector {
   #settings: EditorSettings;
   #view: CodeView;
   #scroll = 0;
-  #previewVisible = false;
-  #url: string | null = null;
-  #capture: (() => Promise<Blob | null>) | null = null;
-
   constructor(
     settings: EditorSettings,
     view: CodeView,
@@ -53,6 +50,13 @@ export class Inspector {
   ) {
     this.#settings = settings;
     this.#view = view;
+    drawFrame(this.#dock, { bordered: true });
+    const theme = createColorSchemeSelect();
+    theme.setAttribute("aria-label", "明暗");
+    find("#inspect-theme").appendChild(theme);
+    find("#inspect-side").addEventListener("click", () =>
+      this.#dock.toggleAttribute("data-left")
+    );
     this.#open.addEventListener("click", () => {
       this.#show(true);
       this.#close.focus();
@@ -86,18 +90,7 @@ export class Inspector {
         !document.querySelector(":popover-open,dialog[open]")
       ) {
         event.stopPropagation();
-        const section =
-          event.target instanceof Element
-            ? event.target.closest<HTMLDetailsElement>(
-                ".inspector-sections > details"
-              )
-            : null;
-        const trigger = section && this.#triggers.get(section);
-        if (section && trigger && trigger.checkVisibility()) {
-          section.open = false;
-          this.#sync();
-          trigger.focus();
-        } else this.#hide();
+        this.#hide();
       }
     });
     this.#views.overlay.addEventListener("click", () =>
@@ -110,105 +103,48 @@ export class Inspector {
       select({ ...this.#view, code: false })
     );
     this.#font.addEventListener("change", () => {
+      const family = this.#font.value.trim();
       change(
         withSetting(
           this.#settings,
           "fontFamily",
-          this.#font.value.trim() || this.#settings.fontFamily
+          family === "M PLUS 1 Code"
+            ? SETTING_DEFS.fontFamily.default
+            : family || this.#settings.fontFamily
         )
       );
     });
-    for (const { input, key } of this.#sliders) {
+    for (const { input, number, key } of this.#sliders) {
       input.addEventListener("input", () =>
         change(withSetting(this.#settings, key, input.valueAsNumber))
       );
-    }
-    for (const section of this.#dock.querySelectorAll<HTMLDetailsElement>(
-      ".inspector-sections > details"
-    )) {
-      section.addEventListener("toggle", () => {
-        this.#sync();
-        if (
-          section.open &&
-          section.firstElementChild === document.activeElement
-        )
-          this.#reveal(section);
+      number.addEventListener("change", () => {
+        // range に任せて範囲と刻みを揃える。消した場合は直前の値に戻す。
+        if (number.value !== "") input.value = number.value;
+        number.value = input.value;
+        change(withSetting(this.#settings, key, input.valueAsNumber));
       });
     }
-    new IntersectionObserver(([entry]) => {
-      this.#previewVisible = entry?.isIntersecting ?? false;
-      if (this.#previewVisible) void this.#showPreview();
-    }).observe(find("#view-mode-controls"));
-    this.bind("work", find("#project-details"));
     this.sync(settings, view);
   }
 
-  /** 縮小図は見える世代だけ 1 回撮る。通信先は既存の別オリジンのランナーだけ。 */
-  preview(capture: () => Promise<Blob | null>): void {
-    this.clearPreview();
-    this.#capture = capture;
-    if (this.#previewVisible) void this.#showPreview();
-  }
-
-  clearPreview(): void {
-    this.#capture = null;
-    for (const img of this.#dock.querySelectorAll(".view-mini img"))
-      img.remove();
-    if (this.#url) URL.revokeObjectURL(this.#url);
-    this.#url = null;
-  }
-
-  async #showPreview(): Promise<void> {
-    const capture = this.#capture;
-    if (!capture) return;
-    this.#capture = null;
-    const image = await capture();
-    if (!image || image.type !== THUMBNAIL_MIME) return;
-    this.#url = URL.createObjectURL(image);
-    for (const mini of this.#dock.querySelectorAll(".view-mini")) {
-      const img = document.createElement("img");
-      img.alt = "";
-      img.src = this.#url;
-      mini.insertBefore(img, mini.querySelector("i"));
-    }
-  }
-
-  section(key: Section): HTMLDetailsElement {
+  section(key: Section): HTMLElement {
     return this.#sections[key];
   }
 
-  bind(key: Section, trigger: HTMLElement, changed?: () => void): void {
-    const section = this.section(key);
-    this.#triggers.set(section, trigger);
-    trigger.setAttribute("aria-controls", section.id);
-    trigger.addEventListener("click", () => this.reveal(key));
-    if (changed) section.addEventListener("toggle", changed);
-    this.#sync();
-  }
-
   reveal(key: Section): void {
-    const section = this.section(key);
     this.#show(true);
-    section.open = true;
-    section.querySelector("summary")?.focus({ preventScroll: true });
-    this.#reveal(section);
-    this.#sync();
+    const section = this.section(key);
+    section.scrollIntoView({ block: "start" });
+    section
+      .querySelector<HTMLElement>(
+        "input[type=text], .assets-drop, .menu-body button:not([hidden])"
+      )
+      ?.focus({ preventScroll: true });
   }
 
-  #reveal(section: HTMLDetailsElement): void {
-    const parent = find(".inspector-sections");
-    if (section.offsetHeight > parent.clientHeight)
-      section.scrollIntoView({ block: "start" });
-    else section.scrollIntoView({ block: "nearest" });
-  }
-
-  #sync(): void {
-    for (const [section, trigger] of this.#triggers) {
-      trigger.setAttribute(
-        "aria-expanded",
-        String(!this.#dock.hidden && section.open)
-      );
-    }
+  hideOnNarrowScreen(): void {
+    if (window.matchMedia("(width <= 540px)").matches) this.#hide();
   }
 
   #show(on: boolean): void {
@@ -218,7 +154,6 @@ export class Inspector {
     this.#dock.hidden = !on;
     this.#open.hidden = on;
     if (on) sections.scrollTop = this.#scroll;
-    this.#sync();
   }
 
   #hide(): void {
@@ -235,14 +170,18 @@ export class Inspector {
     this.#view = view;
     this.#settings = settings;
     const current = !view.code ? "art" : view.split ? "split" : "overlay";
-    for (const [key, button] of Object.entries(this.#views))
+    for (const [key, button] of Object.entries(this.#views)) {
       button.setAttribute("aria-pressed", String(key === current));
-    find("#inspect-view small").textContent = this.#views[current].textContent;
-    find("#inspect-code small").textContent = `${settings.fontSize} px`;
+      button.classList.toggle("is-active", key === current);
+    }
     if (document.activeElement !== this.#font || this.#font.value.trim() === "")
-      this.#font.value = settings.fontFamily;
-    for (const { input, key } of this.#sliders) {
+      this.#font.value =
+        settings.fontFamily === SETTING_DEFS.fontFamily.default
+          ? "M PLUS 1 Code"
+          : settings.fontFamily;
+    for (const { input, number, key } of this.#sliders) {
       input.value = String(settings[key]);
+      number.value = input.value;
       const output = input.parentElement?.querySelector("output");
       if (output) output.value = input.value;
     }

@@ -382,12 +382,19 @@ export function infoPanel(page: Page): Locator {
   return page.locator("#sketch-info");
 }
 
-/** 「情報」のパネルを帯のボタンから開く。 */
+export async function openInspector(page: Page): Promise<void> {
+  const dock = page.locator("#inspector");
+  if (await dock.isHidden()) await page.locator("#inspect-open").click();
+  await expect(dock).toBeVisible();
+}
+
+/** 作品ページではポップオーバー、エディタでは一枚のパネル内にある。 */
 export async function openInfoPanel(page: Page): Promise<Locator> {
   const panel = infoPanel(page);
-  if (await page.locator("#editor-root").count())
-    await page.locator("#project-details").click();
-  await page.locator("#sketch-info-toggle").click();
+  if (await page.locator("#editor-root").count()) {
+    await openInspector(page);
+    await panel.scrollIntoViewIfNeeded();
+  } else await page.locator("#sketch-info-toggle").click();
   await expect(panel).toBeVisible();
   return panel;
 }
@@ -595,7 +602,7 @@ export function projectName(page: Page): Locator {
  * リネーム**を踏むため (`fill` は 1 回しか起こさない)。
  */
 export async function setProjectName(page: Page, name: string): Promise<void> {
-  await page.locator("#project-details").click();
+  await openInspector(page);
   const input = projectName(page);
   await input.click();
   await input.press("ControlOrMeta+a");
@@ -693,6 +700,7 @@ export async function waitForSeal(page: Page, sketchId: string): Promise<void> {
  * (編集後なら `dirty`、Gist を外した後なら `unsaved`) ので、外れたことだけを見る。
  */
 export async function saveAgain(page: Page): Promise<void> {
+  await openInspector(page);
   await expect(saveButton(page)).not.toHaveAttribute(
     "data-save-status",
     "saved"
@@ -703,6 +711,11 @@ export async function saveAgain(page: Page): Promise<void> {
 
 /** 帯の「共有」のメニューを開く (開いていれば何もしない — 押し直すと閉じる)。 */
 export async function openShareMenu(page: Page): Promise<void> {
+  if (await page.locator("#inspector").count()) {
+    await openInspector(page);
+    await page.locator("#inspect-share").scrollIntoViewIfNeeded();
+    return;
+  }
   const toggle = page.locator("#share-toggle");
   if ((await toggle.getAttribute("aria-expanded")) !== "true") {
     await toggle.click();
@@ -974,8 +987,9 @@ export async function openSettings(page: Page): Promise<void> {
 export const assetsDrawer = (page: Page): Locator =>
   page.locator("#assets-panel-body");
 
-/** アセットパネルを開く (開くボタンはファイルのタブの横)。 */
+/** アセットパネルを開く。 */
 export async function openAssets(page: Page): Promise<void> {
+  await openInspector(page);
   await page.locator("#assets-toggle").click();
   await expect(assetsDrawer(page)).toBeVisible();
 }
@@ -985,17 +999,20 @@ export async function openAssets(page: Page): Promise<void> {
  * 「情報」の「編集」から (ADR 0110 決定 3)。
  */
 export async function openEditDrawer(page: Page): Promise<void> {
-  await page.locator("#project-details").click();
+  await openInspector(page);
   await expect(page.locator("#sketch-edit")).toBeVisible();
+  await page
+    .locator(".sketch-drawer-section")
+    .evaluate((el) => el.scrollIntoView({ block: "start" }));
 }
 
 export async function closeEditDrawer(page: Page): Promise<void> {
-  await page.locator("#inspect-work > summary").click();
+  await page.locator("#inspect-close").click();
   await expect(page.locator("#sketch-edit")).toBeHidden();
 }
 
 export async function closeAssets(page: Page): Promise<void> {
-  await page.locator("#inspect-assets > summary").click();
+  await page.locator("#inspect-close").click();
   await expect(assetsDrawer(page)).toBeHidden();
 }
 
@@ -1004,18 +1021,11 @@ export function assetRow(page: Page, name: string): Locator {
   return assetsDrawer(page).locator(`.assets-row[data-asset="${name}"]`);
 }
 
-/**
- * 「持っているアセット」を開く (Phase 3-4b)。
- *
- * 作品の一覧の下に折りたたんで置いてある領域なので、**開くまで中身は無い**。
- */
+/** 所有しているアセットの一覧まで移動する。 */
 export async function openOwnedAssets(page: Page): Promise<void> {
-  const summary = assetsDrawer(page).locator(".assets-owned-summary");
-  await expect(summary).toBeVisible();
-  if (!(await assetsDrawer(page).locator(".assets-owned[open]").count())) {
-    await summary.click();
-  }
-  await expect(assetsDrawer(page).locator(".assets-owned[open]")).toBeVisible();
+  const owned = assetsDrawer(page).locator(".assets-owned");
+  await expect(owned).toBeVisible();
+  await owned.evaluate((el) => el.scrollIntoView({ block: "start" }));
 }
 
 /**

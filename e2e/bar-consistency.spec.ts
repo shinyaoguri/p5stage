@@ -142,9 +142,7 @@ for (const viewport of VIEWPORTS) {
       const [firstName, base] = first;
       for (const [name, measured] of rest) {
         const label = `${name} と ${firstName}`;
-        // ADR 0123。エディタだけ 55rem 未満で保存とクレジットにもう 1 段使う。
-        const extra = name === "エディタ" && viewport.width < 880 ? 36 : 0;
-        expect(measured.barHeight, label).toBe(base.barHeight + extra);
+        expect(measured.barHeight, label).toBe(base.barHeight);
         // 下線 1px の有無により、上下中央にそろえた印の上端は 0.5px だけずれる。
         expect(
           Math.abs(measured.markTop - base.markTop),

@@ -90,12 +90,12 @@ const SHOTS = [
   { file: "editor.png", caption: "エディタとインスペクタ (1280)" },
   {
     file: "inspector-motion.webp",
-    caption: "文字サイズの調整、一括開閉、投影表示と復帰 (#804)",
+    caption: "文字サイズの調整、左右の移動、開閉、投影表示と復帰 (#895)",
   },
   {
     file: "editor-top.png",
     caption:
-      "上端の帯とファイルのタブを拡大 (帯: ロゴ・出口・作品の名前・保存・操作列、その下にコードの欄のタブ — ADR 0099 / ADR 0117)",
+      "上端のロゴ・実行と停止・作品名・プロフィールと、その下のファイルタブ (ADR 0123)",
   },
   {
     file: "editor-bar-quiet.png",
@@ -244,7 +244,7 @@ const SHOTS = [
   },
   {
     file: "live-editor-top.png",
-    caption: "ライブ — エディタの操作列の印 (上端の帯を拡大)",
+    caption: "インスペクタの共有欄に表示するライブの印",
   },
   {
     file: "share-menu.png",
@@ -272,8 +272,7 @@ const SHOTS = [
   },
   {
     file: "live-viewers-editor-top.png",
-    caption:
-      "ライブの閲覧者数 — エディタの操作列 (2 人が作品ページを開いている。上端の帯を拡大)",
+    caption: "インスペクタのライブ閲覧者数 (2 人が作品ページを開いている)",
   },
   {
     file: "live-viewers-sketch-page.png",
@@ -858,11 +857,11 @@ test.describe("画面の証跡 @shots", () => {
     await addFile(page, "helper.js");
     await fileTab(page, "sketch.js").click();
     await setProjectName(page, "tidal-glow-z2w");
-    await page.locator("#inspect-work > summary").click();
+    await page.locator("#inspect-close").focus();
     await settle(page);
     await page.screenshot({ path: `${OUT}/editor.png` });
 
-    // 上端の帯 (作品の名前・保存・操作列) と、その下のファイルのタブ。**意匠の差は
+    // 上端の帯 (ロゴ・実行・作品名・プロフィール) と、その下のファイルのタブ。**意匠の差は
     // ここに出る**が、1280 幅のままでは 2px の違いが読めないので切り出す。
     await page.screenshot({
       path: `${OUT}/editor-top.png`,
@@ -2404,6 +2403,7 @@ test.describe("画面の証跡 @shots", () => {
     await startLive(page);
     await page.setViewportSize({ width: 320, height: 568 });
     await expect(page.locator("#broadcast-status")).toBeVisible();
+    await page.locator("#broadcast-status").scrollIntoViewIfNeeded();
     await settle(page);
     // 保存の版とライブの印を一緒に撮る。
     await page.screenshot({ path: `${OUT}/editor-top-narrow-saved.png` });
@@ -2415,7 +2415,7 @@ test.describe("画面の証跡 @shots", () => {
     await addFile(page, "helper.js");
     await fileTab(page, "sketch.js").click();
     await setProjectName(page, "tidal-glow-z2w");
-    await page.locator("#inspect-work > summary").click();
+    await page.locator("#inspect-close").focus();
     await settle(page);
     // 下部のインスペクタまで画面全体を撮る。
     await page.screenshot({ path: `${OUT}/editor-top-narrow.png` });
@@ -2450,7 +2450,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await setProjectName(page, "tidal-glow-z2w");
-    await page.locator("#inspect-work > summary").click();
+    await page.locator("#inspect-close").focus();
     await page.locator("#view-art").click();
     await expect(page.locator("html")).toHaveAttribute("data-interact", "true");
     await settle(page);
@@ -2461,7 +2461,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await setProjectName(page, "tidal-glow-z2w");
-    await page.locator("#inspect-work > summary").click();
+    await page.locator("#inspect-close").focus();
     await page.keyboard.press("ControlOrMeta+Shift+Backslash");
     await expect(page.locator("#split-divider")).toBeVisible();
     await settle(page);
@@ -2493,7 +2493,7 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     await page.screenshot({
       path: `${OUT}/live-editor-top.png`,
-      clip: { x: 0, y: 0, width: 1280, height: 48 },
+      clip: { x: 1280 - 344, y: 48, width: 344, height: 584 },
     });
 
     // ログインしていない閲覧者 (cookie を持たない別の文脈)。
@@ -2567,7 +2567,7 @@ test.describe("画面の証跡 @shots", () => {
       await settle(page);
       await page.screenshot({
         path: `${OUT}/live-viewers-editor-top.png`,
-        clip: { x: 0, y: 0, width: 1280, height: 48 },
+        clip: { x: 1280 - 344, y: 48, width: 344, height: 584 },
       });
 
       await expect(shown.locator(".sketch-broadcast-viewers")).toHaveAttribute(
@@ -2601,7 +2601,7 @@ test.describe("画面の証跡 @shots", () => {
     const id = await saveNewSketch(page, "tidal-glow-reactions", "public");
     await startLive(page);
     await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
-    // 受け付けは帯の「共有」のメニューの末尾 (ADR 0110 決定 2)。押してもメニューは閉じない。
+    // 受け付けは共有欄の末尾。
     await page.locator("#share-toggle").click();
     await page.locator("#reactions-toggle").click();
     await expect(page.locator("#reactions-toggle")).toHaveAttribute(
@@ -2611,7 +2611,7 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     await page.screenshot({
       path: `${OUT}/share-menu.png`,
-      clip: { x: 1280 - 560, y: 0, width: 560, height: 420 },
+      clip: { x: 1280 - 344, y: 48, width: 344, height: 584 },
     });
     await page.keyboard.press("Escape");
 
@@ -2755,7 +2755,12 @@ test.describe("画面の証跡 @shots", () => {
       const from = (Date.now() - startedAt) / 1000;
       await page.waitForTimeout(700);
       await page.locator('[data-param="fontSize"]').press("ArrowRight");
-      for (const id of ["inspect-close", "inspect-open", "project-screen"]) {
+      for (const id of [
+        "inspect-side",
+        "inspect-close",
+        "inspect-open",
+        "project-screen",
+      ]) {
         await page.waitForTimeout(750);
         await page.locator("#" + id).click();
       }
