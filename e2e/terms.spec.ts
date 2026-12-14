@@ -38,6 +38,10 @@ import {
   useFreshViewer,
 } from "./helpers";
 import {
+  CONTACT_EMAIL,
+  CONTACT_GITHUB_URL,
+} from "../apps/web/src/lib/legal/contact";
+import {
   E2E_PRIVACY_VERSION,
   E2E_TERMS_VERSION,
   TERMS_ACCEPT_PATH,
@@ -303,6 +307,43 @@ test.describe("利用規約とプライバシーポリシーのページ", () =>
     await expect(page.locator("main#privacy")).toBeVisible();
     await expect(page.locator("#privacy-version")).toHaveText(
       E2E_PRIVACY_VERSION
+    );
+  });
+
+  // 運営者名・窓口・管轄の空欄を #708 で埋めた。埋め忘れの印 (`【…】`) が残っていないこと、
+  // 窓口が両ページで同じ値 (`lib/legal/contact.ts`) を指すことを確かめる。
+  for (const { path, main } of [
+    { path: "/terms", main: "main#terms" },
+    { path: "/privacy", main: "main#privacy" },
+  ]) {
+    test(`${path} に空欄が残らず、メールと GitHub の窓口が出る`, async ({
+      page,
+    }) => {
+      await page.goto(path);
+      const body = page.locator(main);
+      await expect(body).toBeVisible();
+      await expect(body).not.toContainText("【");
+      await expect(
+        body.locator(`a[href="mailto:${CONTACT_EMAIL}"]`).first()
+      ).toHaveText(CONTACT_EMAIL);
+      await expect(
+        body.locator(`a[href="${CONTACT_GITHUB_URL}"]`).first()
+      ).toBeVisible();
+    });
+  }
+
+  test("規約の研究目的の条から、ポリシーの研究用の統計の節へ辿れる", async ({
+    page,
+  }) => {
+    await page.goto("/terms");
+    await page.locator('main#terms a[href="/privacy#research-stats"]').click();
+    await expect(page).toHaveURL(
+      (url) => url.pathname === "/privacy" && url.hash === "#research-stats"
+    );
+    await expect(page.locator("#research-stats")).toBeVisible();
+    // 運営用の Web Analytics は、研究用の統計とは別のものとして公表する (ADR 0126 決定 2)。
+    await expect(page.locator("main#privacy")).toContainText(
+      "Cloudflare Web Analytics"
     );
   });
 });
