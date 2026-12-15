@@ -54,16 +54,24 @@
       "Bash(git push * -f*)",
       "Bash(git push *+*)",
       "Bash(git stash drop:*)",
-      "Bash(git stash clear:*)"
+      "Bash(git stash clear:*)",
+      "Bash(gh run rerun:*)",
+      "Bash(gh pr *release:now*)",
+      "Bash(npm run stats:export:*)"
     ],
     "deny": [
       "Bash(npm run deploy:*)",
       "Bash(npx wrangler deploy:*)",
       "Bash(npx wrangler versions:*)",
       "Bash(npx wrangler delete:*)",
+      "Bash(npx wrangler rollback:*)",
       "Bash(npx wrangler secret:*)",
       "Bash(npx wrangler d1 execute:*)",
+      "Bash(npx wrangler d1 migrations apply *--remote*)",
       "Bash(npx wrangler r2 object delete:*)",
+      "Bash(git push *--tags*)",
+      "Bash(git push *--follow-tags*)",
+      "Bash(git push *refs/tags/*)",
       "Bash(gh workflow run:*)",
       "Bash(gh release:*)",
       "Bash(gh repo delete:*)"
