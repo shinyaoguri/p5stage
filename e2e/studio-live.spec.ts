@@ -42,6 +42,7 @@ import {
   addCollection,
   addOwn,
   createStudioAsHost,
+  gotoStudio,
   inviteUrl,
   joinAsMember,
   memberContext,
@@ -101,8 +102,8 @@ test("所属者がスタジオに出した作品を書いている間、スタ�
       "いま書いています"
     );
     await expect(liveCard(page, sketchId).locator(".card-live")).toBeVisible();
-    // メンバーにも出る。
-    await member.reload();
+    // メンバーにも出る (出した後はコレクションのページにいるので、スタジオのページへ戻る)。
+    await gotoStudio(member);
     await expect(liveCard(member, sketchId)).toHaveCount(1);
 
     // エディタを閉じると、次に開いたときには欄が消える。

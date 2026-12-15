@@ -60,8 +60,12 @@ import {
   callApi,
   collection,
   createStudioAsHost,
+  entry,
   formsReady,
+  folder,
   freshLogin,
+  gotoCollection,
+  gotoStudio,
   inviteUrl,
   joinAsMember,
   memberContext,
@@ -451,12 +455,30 @@ const SHOTS = [
   {
     file: "studio-page.png",
     caption:
-      "スタジオページ (主催 — 招待 URL・主催とメンバー・コレクションと出された作品。締切後に出した作品に「締切後」、主催が置いた作品に「主催のピック」の印。作品の下の日時は出した日時 / 置いた日時の 1 つだけ。名乗ったメンバーの作品は作者欄が「名前 @login」の 1 回だけ #207 / #282 / #579 / #591)",
+      "スタジオページ (主催 — 招待 URL・主催とメンバー・コレクションのフォルダの一覧。中身はコレクションのページで見る #207 / #282 / #917)",
   },
   {
     file: "studio-collection-menu.png",
     caption:
-      "スタジオページのコレクション (主催 — 見出しに「ピックを置く」と「…」メニュー。編集・進み具合・削除などはメニューの中 #397)",
+      "コレクションのページ (主催 — 見出しに「ピックを置く」と「…」メニュー。編集・進み具合・削除などはメニューの中。締切後に出した作品に「締切後」、主催が置いた作品に「主催のピック」の印。作品の下の日時は出した日時 / 置いた日時の 1 つだけ。名乗ったメンバーの作品は作者欄が「名前 @login」の 1 回だけ #397 / #579 / #591 / #917)",
+  },
+  {
+    file: "studio-folders-light.png",
+    caption:
+      "スタジオページのフォルダの一覧 (所属者 — 1 行に題・受付の札・締切・件数・「N 人が作業中」と縮小画。準備中は主催にだけ並ぶ #762 / #917。明)",
+  },
+  {
+    file: "studio-folders-dark.png",
+    caption: "スタジオページのフォルダの一覧 (暗)",
+  },
+  {
+    file: "studio-collection-page-light.png",
+    caption:
+      "コレクションのページ (所属者 — 作業中の作品と出された作品を 1 つの格子に混ぜる。作業中は「作業中」の札で、絞り込みのチップで見せ分ける #762 / #917。明)",
+  },
+  {
+    file: "studio-collection-page-dark.png",
+    caption: "コレクションのページ (暗)",
   },
   {
     file: "studio-order.png",
@@ -486,7 +508,7 @@ const SHOTS = [
   {
     file: "studio-entry.png",
     caption:
-      "スタジオページの「作品を出す」(メンバー — エディタと同じ部品のダイアログで、保存済みの自分の作品を選ぶ。出した作品には「出しています」を添える #207 / #397)",
+      "コレクションのページの「作品を出す」(メンバー — エディタと同じ部品のダイアログで、保存済みの自分の作品を選ぶ。出した作品には「出しています」を添える #207 / #397)",
   },
   {
     file: "fork-dialog-license.png",
@@ -535,17 +557,22 @@ const SHOTS = [
   {
     file: "studio-hosts-only.png",
     caption:
-      "スタジオページ (主催 — 「主催だけが見ています」のコレクション。メンバーの作品は主催にだけ見え、見出しの「…」メニューの「メンバーに見せる」で一斉に見せる #273 / #397)",
+      "コレクションのページ (主催 — 「主催だけが見ています」のコレクション。メンバーの作品は主催にだけ見え、見出しの「…」メニューの「メンバーに見せる」で一斉に見せる #273 / #397)",
   },
   {
     file: "studio-hidden-code.png",
     caption:
-      "スタジオページ (メンバー — コードを隠した主催のピック。作品ページへのリンクを出さず、動きだけを見せる #273)",
+      "コレクションのページ (メンバー — コードを隠した主催のピック。作品ページへのリンクを出さず、動きだけを見せる #273)",
   },
   {
     file: "studio-markdown.png",
     caption:
-      "スタジオページ (Markdown で書いた説明 — 見出し・リスト・リンク・コード。生の HTML は文字のまま #274)",
+      "スタジオページ (Markdown で書いたスタジオの説明 — 見出し・リスト・リンク・引用。生の HTML は文字のまま #274)",
+  },
+  {
+    file: "studio-markdown-collection.png",
+    caption:
+      "コレクションのページ (Markdown で書いたコレクションの説明 — インラインのコードとコードの塊 #274 / #917)",
   },
   {
     file: "studio-progress.png",
@@ -560,7 +587,7 @@ const SHOTS = [
   {
     file: "studio-template.png",
     caption:
-      "スタジオページ (メンバー — コレクションの雛形と「この雛形から始める」。作品ページの「派生させる」と同じ流れ #276)",
+      "コレクションのページ (メンバー — コレクションの雛形と「この雛形から始める」。作品ページの「派生させる」と同じ流れ #276)",
   },
   {
     file: "studio-lineage.png",
@@ -602,7 +629,7 @@ const SHOTS = [
   {
     file: "studio-gist-clone-notice.png",
     caption:
-      "スタジオのページ (メンバー — 作品を出すダイアログ。主催が Gist をまとめて取得できることの告知 #446 / #397)",
+      "コレクションのページ (メンバー — 作品を出すダイアログ。主催が Gist をまとめて取得できることの告知 #446 / #397)",
   },
   {
     file: "studio-delete.png",
@@ -1475,9 +1502,8 @@ test.describe("画面の証跡 @shots", () => {
     }
 
     // 主催がコミュニティの作品をピックとして置く (種の公開作品)。
-    const first = page
-      .locator("[data-collection]")
-      .filter({ hasText: "第 1 回 円を描く" });
+    await gotoCollection(page, "第 1 回 円を描く");
+    const first = collection(page, "第 1 回 円を描く");
     const pickDialog = await openEntryPanel(first);
     await pickDialog
       .getByLabel(/作品ページの URL/)
@@ -1511,33 +1537,23 @@ test.describe("画面の証跡 @shots", () => {
       const sketchId = await saveNewSketch(joining, "三つの円", "unlisted");
       await joining.goto(studioUrl);
       for (const title of ["第 1 回 円を描く", "第 2 回 色を混ぜる"]) {
-        const target = joining
-          .locator("[data-collection]")
-          .filter({ hasText: title });
-        const dialog = await openEntryPanel(target);
+        await gotoCollection(joining, title);
+        const dialog = await openEntryPanel(collection(joining, title));
         await chooseSketch(dialog, sketchId);
         await dialog.getByRole("button", { name: "出す", exact: true }).click();
-        await expect(
-          joining
-            .locator("[data-collection]")
-            .filter({ hasText: title })
-            .locator("[data-entry]")
-        ).not.toHaveCount(0);
+        // 第 1 回には主催のピックが先にあるので、出した作品そのものが並ぶまで待つ。
+        await expect(entry(joining, title, "三つの円")).toBeVisible();
       }
       // 出したコレクションで開き直すと、候補に「出しています」が添えられる (#397)。
       await joining.evaluate(() => window.scrollTo(0, 0));
-      await openEntryPanel(
-        joining
-          .locator("[data-collection]")
-          .filter({ hasText: "第 2 回 色を混ぜる" })
-      );
+      await openEntryPanel(collection(joining, "第 2 回 色を混ぜる"));
       await settle(joining);
       await joining.screenshot({ path: `${OUT}/studio-entry.png` });
     } finally {
       await visitor.close();
     }
 
-    await page.reload();
+    await gotoStudio(page);
     await expect(page.locator("#studio-members .count")).toHaveText("1");
     await page.evaluate(() => window.scrollTo(0, 0));
     await settle(page);
@@ -1547,6 +1563,7 @@ test.describe("画面の証跡 @shots", () => {
     });
 
     // 主催のコレクションごとの操作は見出しの「…」メニューにまとめる (#397 / ADR 0086)。
+    await gotoCollection(page, "第 1 回 円を描く");
     const firstRound = collection(page, "第 1 回 円を描く");
     await firstRound.locator("[data-collection-menu-toggle]").click();
     await expect(
@@ -1707,6 +1724,7 @@ test.describe("画面の証跡 @shots", () => {
       await joinAsMember(member, id, invite);
       const title = "ノイズの習作";
       const sketchId = await saveMemberSketch(member, id, title);
+      await gotoCollection(member, "第 3 回 ノイズ");
       const panel = await openEntryPanel(collection(member, "第 3 回 ノイズ"));
       await chooseSketch(panel, sketchId);
       await expect(panel.locator("[data-gist-clone-notice]")).toBeVisible();
@@ -1979,6 +1997,107 @@ test.describe("画面の証跡 @shots", () => {
     }
   });
 
+  test("コレクションのページとフォルダの一覧 @shots", async ({
+    page,
+    browser,
+  }) => {
+    // スタジオのページはコレクションをフォルダとして並べ、コレクションのページは作業中と
+    // 出された作品を 1 つの格子に混ぜる (#762 / #917)。作業中は、作業中を見せ合う
+    // コレクションに出した作品をメンバーがエディタで開いて作る (ADR 0131)。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const id = await createStudioAsHost(page, { title: "もくもく会 1 月" });
+    await openEditor(page);
+    await typeIntoEditor(
+      page,
+      "function setup(){ createCanvas(200,200); noStroke(); } function draw(){ background(240); fill(30, 120, 200); circle(100, 100, 120); }"
+    );
+    const pick = await saveNewSketch(page, "主催の見本", "public");
+    await gotoStudio(page, id);
+    await addCollection(page, {
+      title: "第 1 回 ノイズで描く",
+      deadline: "2099-01-20T23:59",
+      shareWork: true,
+    });
+    const cid =
+      (await collection(page, "第 1 回 ノイズで描く").getAttribute(
+        "data-collection-id"
+      )) ?? "";
+    await callApi(
+      page,
+      "POST",
+      `/api/studios/${id}/collections/${cid}/entries`,
+      {
+        sketch: pick,
+      }
+    );
+    await addCollection(page, { title: "第 2 回 色を混ぜる" });
+    await addCollection(page, { title: "第 3 回 (準備中)", draft: true });
+    const invite = await inviteUrl(page);
+
+    const context = await memberContext(browser);
+    try {
+      const member = await context.newPage();
+      await joinAsMember(member, id, invite);
+      const sketches: { id: string; title: string }[] = [];
+      for (const [title, code] of [
+        [
+          "ノイズの群れ",
+          "function setup(){ createCanvas(200,200); noStroke(); }\nfunction draw(){ background(20); for (let i = 0; i < 40; i++) { fill(80 + i * 4, 200, 220); circle(100 + 80 * noise(i, frameCount / 60), 100 + 80 * noise(i + 9, frameCount / 60), 12); } }",
+        ],
+        [
+          "波の習作",
+          "function setup(){ createCanvas(200,200); } function draw(){ background(250); for (let x = 0; x < width; x += 10) { circle(x, 100 + sin(x * 0.05) * 40, 8); } }",
+        ],
+      ] as const) {
+        await openEditor(member);
+        await typeIntoEditor(member, code);
+        const sketchId = await saveNewSketch(member, title, "public");
+        await gotoStudio(member, id);
+        await addOwn(member, "第 1 回 ノイズで描く", { id: sketchId, title });
+        sketches.push({ id: sketchId, title });
+      }
+      // 1 つ目をエディタで開いている間、見せ合うコレクションでは作業中になる。
+      const editor = await context.newPage();
+      await editor.goto(`/edit?sketch=${sketches[0]?.id ?? ""}`);
+      await expect(editor.locator("#editor-root")).toHaveAttribute(
+        "data-broadcast",
+        "connected"
+      );
+      await expect
+        .poll(async () => {
+          await gotoStudio(page);
+          return folder(page, "第 1 回 ノイズで描く")
+            .locator("[data-folder-working]")
+            .count();
+        })
+        .toBe(1);
+
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await gotoStudio(page);
+        await formsReady(page);
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await settle(page);
+        await page.locator("#studio-collections").screenshot({
+          path: `${OUT}/studio-folders-${scheme}.png`,
+        });
+
+        await gotoCollection(page, "第 1 回 ノイズで描く");
+        await expect(
+          page.locator("[data-entries] li[data-working]")
+        ).toHaveCount(1);
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await settle(page);
+        await page.locator("main").screenshot({
+          path: `${OUT}/studio-collection-page-${scheme}.png`,
+        });
+      }
+      await page.emulateMedia({ colorScheme: "light" });
+    } finally {
+      await context.close();
+    }
+  });
+
   test("授業の人数の名簿 @shots", async ({ page }) => {
     // 40 人の所属は種 (`e2e/seed.sql` の E2ERosterClass01) に置いてある (#578)。
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -2010,6 +2129,7 @@ test.describe("画面の証跡 @shots", () => {
     await addCollection(page, { title: "動きを当てる" });
     const invite = await inviteUrl(page);
 
+    await gotoCollection(page, "動きを当てる");
     const panel = await openEntryPanel(collection(page, "動きを当てる"));
     await chooseSketch(panel, puzzle);
     await panel.getByLabel(/コードを隠す/).check();
@@ -2029,7 +2149,7 @@ test.describe("画面の証跡 @shots", () => {
       }
 
       // メンバーが見る、コードを隠したピック。
-      await member.reload();
+      await gotoCollection(member, "動きを当てる");
       const hidden = collection(member, "動きを当てる");
       await expect(hidden.locator("[data-code-hidden-mark]")).toBeVisible();
       await hidden.evaluate((element) =>
@@ -2042,7 +2162,7 @@ test.describe("画面の証跡 @shots", () => {
     }
 
     // 主催が見る、主催だけのコレクション。
-    await page.reload();
+    await gotoCollection(page, "期末課題");
     await formsReady(page);
     const hostsOnly = collection(page, "期末課題");
     await expect(hostsOnly.locator("[data-entries] li")).toHaveCount(2);
@@ -2080,24 +2200,18 @@ test.describe("画面の証跡 @shots", () => {
         "```",
       ].join("\n"),
     });
+    // コレクションの説明はコレクションのページに出る (#917)。見出しから説明までを撮る。
     await page.evaluate(() => window.scrollTo(0, 0));
     await settle(page);
-    const header = page.locator(".studio-header");
-    const first = collection(page, "第 1 回 円を描く");
-    const top = await header.boundingBox();
-    const bottom = await first.boundingBox();
-    if (top === null || bottom === null) {
-      throw new Error("説明とコレクションが見つかりません");
-    }
-    await page.screenshot({
+    await collection(page, "第 1 回 円を描く").screenshot({
+      path: `${OUT}/studio-markdown-collection.png`,
+    });
+    // スタジオの説明は、スタジオのページの見出しの下。
+    await gotoStudio(page);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page);
+    await page.locator(".studio-header").screenshot({
       path: `${OUT}/studio-markdown.png`,
-      fullPage: true,
-      clip: {
-        x: top.x - 12,
-        y: top.y - 12,
-        width: Math.max(top.width, bottom.width) + 24,
-        height: bottom.y + bottom.height - top.y + 24,
-      },
     });
   });
 
@@ -2137,7 +2251,7 @@ test.describe("画面の証跡 @shots", () => {
       await context.close();
     }
 
-    await page.goto(`/studios/${id}`);
+    await gotoCollection(page, "第 3 回 波を描く", id);
     await formsReady(page);
     await collectionMenu(collection(page, "第 3 回 波を描く"), "進み具合");
     await expect(page.locator("li[data-revision]")).toHaveCount(3);
@@ -2189,6 +2303,7 @@ test.describe("画面の証跡 @shots", () => {
       const memberA = await contextA.newPage();
       await memberA.setViewportSize({ width: 1280, height: 800 });
       await joinAsMember(memberA, id, invite);
+      await gotoCollection(memberA, "第 4 回 円を動かす");
       await formsReady(memberA);
 
       // メンバーが見る、雛形と「この雛形から始める」。
@@ -2212,6 +2327,7 @@ test.describe("画面の証跡 @shots", () => {
       // もう 1 人は、雛形からと、友達の派生からの 2 つ。
       const memberB = await contextB.newPage();
       await joinAsMember(memberB, id, invite);
+      await gotoCollection(memberB, "第 4 回 円を動かす");
       await formsReady(memberB);
       await collection(memberB, "第 4 回 円を動かす")
         .locator("[data-start-template]")
@@ -2228,7 +2344,7 @@ test.describe("画面の証跡 @shots", () => {
       await contextB.close();
     }
 
-    await page.goto(`/studios/${id}`);
+    await gotoCollection(page, "第 4 回 円を動かす", id);
     await formsReady(page);
     await collectionMenu(collection(page, "第 4 回 円を動かす"), "系譜");
     await expect(page.locator("[data-lineage-sketch]")).toHaveCount(3);

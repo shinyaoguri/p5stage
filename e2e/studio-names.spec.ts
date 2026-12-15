@@ -27,6 +27,7 @@ import {
   entry,
   formsReady,
   freshLogin,
+  gotoCollection,
   inviteUrl,
   joinAsMember,
   memberContext,
@@ -204,7 +205,7 @@ test("スタジオの作品カードは、名乗った人の作者欄を「名�
     await addOwn(unnamed, "お題", { id: unnamedId, title: unnamedTitle });
 
     // 主催 (所属者) が見るカード。名乗った人は「名前 @login」で、@login は 1 回だけ。
-    await page.reload();
+    await gotoCollection(page, "お題");
     const namedAuthor = entry(page, "お題", namedTitle).locator(".card-author");
     const full = `${longName} @${FAKE_SECOND_VIEWER.login}`;
     await expect(namedAuthor).toHaveText(full);
@@ -257,6 +258,8 @@ test("スタジオの作品カードは、名乗った人の作者欄を「名�
     ).toBe(200);
     const outsider = await outsiderCtx.newPage();
     await outsider.goto(`/studios/${id}`);
+    await expect(outsider.locator("main")).not.toContainText("山田 太郎");
+    await gotoCollection(outsider, "お題");
     await expect(
       entry(outsider, "お題", namedTitle).locator(".card-author")
     ).toHaveText(`@${FAKE_SECOND_VIEWER.login}`);

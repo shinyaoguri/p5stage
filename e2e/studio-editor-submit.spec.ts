@@ -27,6 +27,7 @@ import {
   createStudioAsHost,
   entry,
   freshLogin,
+  gotoCollection,
   inviteUrl,
   joinAsMember,
   memberContext,
@@ -105,8 +106,18 @@ test.describe("エディタからスタジオへ出す", () => {
       const sketchId = new URL(editor.url()).searchParams.get("sketch") ?? "";
       expect(sketchId).toMatch(/^[A-Za-z0-9_-]{16}$/);
 
-      // 出した作品はスタジオのページに並ぶ。
-      await page.goto(`/studios/${id}`);
+      // 知らせの「コレクションを開く」は、出したコレクションのページを別のタブで開く (#917)。
+      const opened = editor.context().waitForEvent("page");
+      await editor.locator("#studio-submit-open").click();
+      const collectionTab = await opened;
+      await expect(collectionTab.locator("#collection-title")).toHaveText(
+        "課題"
+      );
+      await expect(entry(collectionTab, "課題", title)).toBeVisible();
+      await collectionTab.close();
+
+      // 出した作品はコレクションのページに並ぶ。
+      await gotoCollection(page, "課題", id);
       await expect(entry(page, "課題", title)).toBeVisible();
 
       // 今の版を出していれば、押せない。

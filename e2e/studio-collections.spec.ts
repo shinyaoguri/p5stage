@@ -40,6 +40,9 @@ import {
   collection,
   createStudioAsHost,
   entry,
+  folder,
+  gotoCollection,
+  gotoStudio,
   inviteUrl,
   joinAsMember,
   memberContext,
@@ -85,6 +88,7 @@ test.describe("コレクション", () => {
     });
     await addCollection(page, { title: "第 2 回" });
 
+    await gotoCollection(page, "第 1 回");
     const first = collection(page, "第 1 回");
     // 説明は Markdown で、改行はそのまま改行になる (ADR 0056)。締切は閲覧者の時刻帯で出す。
     await expect(first.locator(".collection-description")).toHaveText(
@@ -95,13 +99,15 @@ test.describe("コレクション", () => {
       "datetime",
       new Date(2099, 11, 31, 23, 59).toISOString()
     );
+    await gotoCollection(page, "第 2 回");
     await expect(
       collection(page, "第 2 回").locator("[data-deadline-line]")
     ).toHaveCount(0);
 
-    // 並びは足した順。並べ替えは設定ページで、入れ替えてから 1 回で保存する (#397)。
+    // 並びは足した順 (スタジオのページのフォルダの一覧 — #917)。並べ替えは設定ページで、入れ替えてから 1 回で保存する (#397)。
     // 端のボタンは押せない。
-    const titles = page.locator("[data-collection] .collection-header h3");
+    await gotoStudio(page);
+    const titles = page.locator("[data-folder-title]");
     await expect(titles).toHaveText(["第 1 回", "第 2 回"]);
     await openSettings(page, id);
     const order = page.locator("#studio-order");
@@ -131,21 +137,24 @@ test.describe("コレクション", () => {
     await expect(titles).toHaveText(["第 2 回", "第 1 回"]);
 
     // 編集のダイアログ (「…」メニューから) には締切がこのブラウザの時刻帯で埋まっている。
+    await gotoCollection(page, "第 1 回");
     const edit = await openCollectionEdit(collection(page, "第 1 回"));
     await expect(edit.getByLabel(/^締切 \(/)).toHaveValue(FUTURE_DEADLINE);
     await edit.getByRole("button", { name: "やめる" }).click();
     await expect(edit).toBeHidden();
-
-    // 消すときは、出された作品の記録が消え作品は残ることを確かめさせる。
-    await collectionMenu(collection(page, "第 2 回"), "削除");
-    expect(await answerConfirm(page, "削除する")).toContain("作品そのものは");
-    await expect(titles).toHaveText(["第 1 回"]);
 
     // URL のスタジオと違うスタジオの API からは、自分のコレクションでも触れない。
     const otherId = "NoSuchStudio0000";
     const cid = await collection(page, "第 1 回").getAttribute(
       "data-collection-id"
     );
+
+    // 消すときは、出された作品の記録が消え作品は残ることを確かめさせる。消すとスタジオの
+    // ページへ戻る (#917)。
+    await gotoCollection(page, "第 2 回");
+    await collectionMenu(collection(page, "第 2 回"), "削除");
+    expect(await answerConfirm(page, "削除する")).toContain("作品そのものは");
+    await expect(titles).toHaveText(["第 1 回"]);
     expect(
       await callApi(
         page,
@@ -180,7 +189,7 @@ test.describe("コレクション", () => {
       await joinAsMember(member, id, invite);
       const sketchId = await saveMemberSketch(member, id, "メンバーの作品");
 
-      await expect(member.locator("[data-collection]")).toHaveCount(0);
+      await expect(member.locator("[data-collection-folder]")).toHaveCount(0);
       await expect(member.locator("#studio-collections")).toContainText(
         "コレクションはまだありません"
       );
@@ -195,6 +204,7 @@ test.describe("コレクション", () => {
       ).toBe(404);
 
       // 準備中を外すと見える。
+      await gotoCollection(page, "来週のお題");
       const edit = await openCollectionEdit(collection(page, "来週のお題"));
       await edit.getByLabel(/準備中/).uncheck();
       await edit.getByRole("button", { name: "保存" }).click();
@@ -202,8 +212,7 @@ test.describe("コレクション", () => {
         collection(page, "来週のお題").locator("[data-draft-mark]")
       ).toHaveCount(0);
 
-      await member.reload();
-      await expect(collection(member, "来週のお題")).toBeVisible();
+      await gotoCollection(member, "来週のお題");
       await expect(collection(member, "来週のお題")).toContainText(
         "まだ何も出ていません"
       );
@@ -237,17 +246,18 @@ test.describe("作品を出すことと締切", () => {
       const circle = { id: sketchId, title: "円のお題" };
 
       // 締切を過ぎていても作品は受ける。印が付く。
+      await gotoCollection(member, "過ぎたお題");
       await expect(
         collection(member, "過ぎたお題").locator("[data-deadline-line]")
       ).toContainText("過ぎています");
       await addOwn(member, "過ぎたお題", circle);
-      await addOwn(member, "先のお題", circle);
-
       const afterDeadline = entry(member, "過ぎたお題", "円のお題");
-      const onTime = entry(member, "先のお題", "円のお題");
       await expect(afterDeadline.locator("[data-after-deadline]")).toHaveText(
         "締切後"
       );
+
+      await addOwn(member, "先のお題", circle);
+      const onTime = entry(member, "先のお題", "円のお題");
       await expect(onTime.locator("[data-after-deadline]")).toHaveCount(0);
       await expect(onTime).toContainText(FAKE_SECOND_VIEWER.login);
       // 出したばかりは今の版と同じなので「出した版」は出さない。
@@ -258,13 +268,14 @@ test.describe("作品を出すことと締切", () => {
         "出した日時"
       );
 
-      // 限定公開の作品が、主催のスタジオページにも並ぶ (スタジオの中でだけ見つかる)。
-      await page.reload();
+      // 限定公開の作品が、主催のコレクションのページにも並ぶ (スタジオの中でだけ見つかる)。
+      await gotoCollection(page, "過ぎたお題");
       await expect(
         entry(page, "過ぎたお題", "円のお題").locator("[data-after-deadline]")
       ).toBeVisible();
 
       // 主催が締切を過去へ動かすと、もう出ている作品にも締切後の印が付く (保存していない)。
+      await gotoCollection(page, "先のお題");
       const edit = await openCollectionEdit(collection(page, "先のお題"));
       await edit.getByLabel(/^締切 \(/).fill(PAST_DEADLINE);
       await edit.getByRole("button", { name: "保存" }).click();
@@ -293,7 +304,7 @@ test.describe("作品を出すことと締切", () => {
         "function setup() { createCanvas(100, 100); circle(50, 50, 40); }"
       );
       await saveAgain(member);
-      await member.goto(`/studios/${id}`);
+      await gotoCollection(member, "先のお題", id);
       const revisionLink = entry(member, "先のお題", "円のお題").locator(
         "[data-added-revision]"
       );
@@ -328,6 +339,7 @@ test.describe("作品を出すことと締切", () => {
       await expect(revisionLink).toHaveCount(0);
 
       // 取り下げると一覧から消える (作品は残る)。
+      await gotoCollection(member, "過ぎたお題");
       await entry(member, "過ぎたお題", "円のお題")
         .getByRole("button", { name: "取り下げる" })
         .click();
@@ -365,6 +377,7 @@ test.describe("作品を出すことと締切", () => {
       const memberSketch = await saveMemberSketch(member, id, "メンバーの傑作");
 
       // 主催: 自分の作品を選んで置く。
+      await gotoCollection(page, "見本とお題");
       let panel = await openEntryPanel(collection(page, "見本とお題"));
       await chooseSketch(panel, hostSketch);
       await panel.getByRole("button", { name: "置く" }).click();
@@ -397,7 +410,7 @@ test.describe("作品を出すことと締切", () => {
       );
 
       // メンバー: ピックは見えるが、主催が置いたピックは外せない。
-      await member.reload();
+      await gotoCollection(member, "見本とお題");
       const pick = entry(member, "見本とお題", "主催の見本");
       await expect(pick.locator("[data-pick-mark]")).toBeVisible();
       await expect(pick.locator("[data-withdraw]")).toHaveCount(0);
@@ -457,10 +470,11 @@ test.describe("作品を出すことと締切", () => {
       });
 
       // 何も変わっていない。
-      await page.reload();
-      await expect(
-        page.locator("[data-collection] .collection-header h3")
-      ).toHaveText(["見本とお題"]);
+      await gotoStudio(page);
+      await expect(page.locator("[data-folder-title]")).toHaveText([
+        "見本とお題",
+      ]);
+      await gotoCollection(page, "見本とお題");
       await expect(entry(page, "見本とお題", "主催の見本")).toBeVisible();
 
       // 主催は誰のピックでも外せる。
@@ -496,9 +510,11 @@ test.describe("受付の開始と、締切で受付を止める (#530)", () => {
     const invite = await inviteUrl(page);
 
     // 編集のダイアログに設定が埋まっている。
+    await gotoCollection(page, "締切で止める回");
     const edit = await openCollectionEdit(collection(page, "締切で止める回"));
     await expect(edit.getByLabel(/^締切で受付を止める/)).toBeChecked();
     await edit.getByRole("button", { name: "やめる" }).click();
+    await gotoCollection(page, "これからの回");
     const later = await openCollectionEdit(collection(page, "これからの回"));
     await expect(later.getByLabel(/^受付の開始/)).toHaveValue(
       "2099-01-01T00:00"
@@ -515,10 +531,10 @@ test.describe("受付の開始と、締切で受付を止める (#530)", () => {
     );
     await page.reload();
 
-    const closingId = await collection(page, "締切で止める回").getAttribute(
+    const closingId = await folder(page, "締切で止める回").getAttribute(
       "data-collection-id"
     );
-    const laterId = await collection(page, "これからの回").getAttribute(
+    const laterId = await folder(page, "これからの回").getAttribute(
       "data-collection-id"
     );
 
@@ -530,12 +546,14 @@ test.describe("受付の開始と、締切で受付を止める (#530)", () => {
       const work = { id: sketchId, title: "応募作" };
 
       // 締切の前は出せる。締切で終えることを言う。
+      await gotoCollection(member, "締切で止める回");
       await expect(
         collection(member, "締切で止める回").locator("[data-deadline-line]")
       ).toContainText("締切で受付を終えます");
       await addOwn(member, "締切で止める回", work);
 
       // 受付前は「作品を出す」が無く、いつからかを出す。API を直に叩いても断る。
+      await gotoCollection(member, "これからの回");
       const upcoming = collection(member, "これからの回");
       await expect(upcoming.locator("[data-deadline-chip]")).toHaveText(
         "受付前"
@@ -552,7 +570,7 @@ test.describe("受付の開始と、締切で受付を止める (#530)", () => {
       ).toBe(409);
 
       // 主催が締切を過去へ動かすと、締切で受付を終える。
-      await page.reload();
+      await gotoCollection(page, "締切で止める回");
       const move = await openCollectionEdit(collection(page, "締切で止める回"));
       await move.getByLabel(/^締切 \(/).fill(PAST_DEADLINE);
       await move.getByRole("button", { name: "保存" }).click();
@@ -561,7 +579,7 @@ test.describe("受付の開始と、締切で受付を止める (#530)", () => {
       ).toHaveText("受付を終えました");
 
       // メンバーには出す口も取り下げる口も出ない。直に叩いても 409 で断る。
-      await member.reload();
+      await gotoCollection(member, "締切で止める回");
       const closed = collection(member, "締切で止める回");
       await expect(closed.locator("[data-deadline-chip]")).toHaveText(
         "受付を終えました"
@@ -619,6 +637,7 @@ test.describe("1 人が出せる作品の数 (#531)", () => {
     });
     await addCollection(page, { title: "1 人 1 作品", entryLimit: 1 });
     const invite = await inviteUrl(page);
+    await gotoCollection(page, "1 人 1 作品");
     await expect(
       collection(page, "1 人 1 作品").locator("[data-entry-limit-line]")
     ).toHaveText("1 人 1 作品まで");
@@ -694,6 +713,7 @@ test.describe("公開作品だけを受け付ける (#532)", () => {
     });
     await addCollection(page, { title: "公開作品の回", publicOnly: true });
     const invite = await inviteUrl(page);
+    await gotoCollection(page, "公開作品の回");
     await expect(
       collection(page, "公開作品の回").locator("[data-public-only-line]")
     ).toBeVisible();
@@ -711,6 +731,7 @@ test.describe("公開作品だけを受け付ける (#532)", () => {
       const hidden = await saveMemberSketch(member, id, "限定の作品");
       const shown = await saveMemberSketch(member, id, "公開の作品", "public");
 
+      await gotoCollection(member, "公開作品の回");
       const panel = await openEntryPanel(collection(member, "公開作品の回"));
       await expect(panel.locator("[data-public-only-note]")).toContainText(
         "公開に切り替えると出せます"
@@ -744,10 +765,10 @@ test.describe("受賞などの印と結果の発表 (#533)", () => {
       title: `E2E 受賞の印 ${Date.now()}`,
     });
     await addCollection(page, { title: "コンテストの回" });
-    const invite = await inviteUrl(page);
     const cid = await collection(page, "コンテストの回").getAttribute(
       "data-collection-id"
     );
+    const invite = await inviteUrl(page);
 
     const context = await memberContext(browser);
     try {
@@ -759,7 +780,7 @@ test.describe("受賞などの印と結果の発表 (#533)", () => {
       await addOwn(member, "コンテストの回", { id: second, title: "二つ目" });
 
       // 主催が後に出された作品へ印を付ける。主催には印が見え、印の作品が先頭に並ぶ。
-      await page.reload();
+      await gotoCollection(page, "コンテストの回");
       await entry(page, "コンテストの回", "二つ目")
         .getByRole("button", { name: "印を付ける" })
         .click();

@@ -22,6 +22,8 @@ import {
   callApi,
   createStudioAsHost,
   entry,
+  gotoCollection,
+  gotoStudio,
   inviteUrl,
   joinAsMember,
   memberContext,
@@ -90,6 +92,7 @@ test.describe("共同主催", () => {
       await addOwn(member, "お題", sketch);
 
       // スタジオページの名簿には、誰が見ても立場を変えるボタンは出ない (設定ページへ — #578)。
+      await gotoStudio(member);
       await expect(
         member.locator("[data-studio-roster] button[data-host-change]")
       ).toHaveCount(0);
@@ -170,6 +173,7 @@ test.describe("共同主催", () => {
       await expect(member.locator("#studio-members")).toContainText(
         FAKE_SECOND_VIEWER.login
       );
+      await gotoCollection(member, "お題");
       await expect(entry(member, "お題", sketch.title)).toBeVisible();
       // メンバーに戻った人は、自分を主催に戻せない。
       expect(
@@ -197,7 +201,7 @@ test.describe("共同主催", () => {
       await expect(page.locator("#studio-hosts")).not.toContainText(
         FAKE_SECOND_VIEWER.login
       );
-      await member.reload();
+      await gotoStudio(member);
       await expect(member.locator("#studio-role")).toHaveText(
         "あなたはメンバーです"
       );

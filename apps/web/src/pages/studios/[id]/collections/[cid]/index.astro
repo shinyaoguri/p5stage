@@ -309,6 +309,12 @@ const awarded = entry.entries.some((item) => item.award !== null);
               主催だけが見ています
             </span>
           )}
+          {/* 受付を閉じたスタジオ (#272)。出す口が無い理由を、スタジオのページと同じ語で言う */}
+          {archived && (
+            <span class="chip chip-scope" data-studio-archived>
+              受付を閉じたスタジオ (作品は出せません)
+            </span>
+          )}
           {chip !== null && (
             <span
               class:list={["chip", chip.now ? "chip-now" : "chip-scope"]}
