@@ -1,0 +1,1006 @@
+---
+/**
+ * コレクションのページ (#762 / #917)。
+ *
+ * コレクションを開くと、出された作品 (出した作品・主催のピック) と、所属者の作業中の作品が
+ * 1 つの格子に並ぶ (#762 の決定「案 B」)。作業中は琥珀の枠と「作業中」の札で示し、
+ * 絞り込みのチップで「作業中」「出された作品」だけにもできる。
+ *
+ * - **見える範囲はスタジオページと同じ** (`loadStudioPage` が `access.ts` の規則で絞って返す)。
+ *   絞った後の一覧にこのコレクションが無ければ 404 — 準備中・主催だけ・見えないスタジオを、
+ *   「見つからない」と区別しない。応答は共有キャッシュに載せない (`private, no-store`)
+ * - **作業中の作品**は「いま書いています」の棚と同じ線引き (`workingInCollection` —
+ *   ADR 0090・0131)。所属者にだけ出す。出された作品と同じ作品なら 1 枚にまとめる
+ * - 作業中のタイルの画像は、作業中だけの画像 (#919) が入るまで、棚と同じカード
+ *   (`toStudioLiveCards` — スタジオのライブは編集中の最新の版) で代用する
+ * - タイルを押すと作品ページへ移る。ページの中で大きく見る枠は #918 で足す
+ *
+ * 見出しの「作品を出す」/「ピックを置く」と主催の「…」メニュー、各行の印・取り下げ・感想は、
+ * スタジオページにあった頃と同じ部品と `data-*` で描く (`scripts/studios/*`)。
+ */
+import { env } from "cloudflare:workers";
+
+import CollectionForm from "../../../../../components/CollectionForm.astro";
+import LocalTime from "../../../../../components/LocalTime.astro";
+import SketchGrid from "../../../../../components/SketchGrid.astro";
+import SiteLayout from "../../../../../layouts/SiteLayout.astro";
+import { assetsOrigin } from "../../../../../lib/assets/delivery-origin";
+import {
+  canManageStudio,
+  canWithdraw,
+  canAward,
+  entryLimitReached,
+  isAfterDeadline,
+  receivingState,
+  memberNamesVisible,
+  isCodeHidden,
+  studioDescriptionsShown,
+} from "../../../../../lib/studios/access";
+import { studioRestrictedNote } from "../../../../../lib/moderation/report";
+import {
+  collectionTiles,
+  receivingChip,
+  workingInCollection,
+  type CollectionTile,
+} from "../../../../../lib/studios/collection-page";
+import { listStudioLiveCandidates } from "../../../../../lib/studios/live";
+import { SHARE_WORK_COLLECTION_LINE } from "../../../../../lib/studios/share-work";
+import { isStudioId } from "../../../../../lib/studios/id";
+import {
+  STUDIOS_PATH,
+  studioLineagePath,
+  studioPath,
+  studioProgressPath,
+} from "../../../../../lib/studios/paths";
+import {
+  submitKind,
+  submitTargetState,
+  type SubmitTargetState,
+} from "../../../../../lib/studios/submit-target";
+import { canStartFromTemplate } from "../../../../../lib/studios/template";
+import { renderDescription } from "../../../../../lib/studios/markdown";
+import {
+  loadStudioPage,
+  type StudioPageEntry,
+} from "../../../../../lib/studios/store";
+import { feedbackButtonLabel } from "../../../../../lib/studios/feedback";
+import { currentSession } from "../../../../../lib/session/context";
+import {
+  hideCodeOfCard,
+  toSketchCards,
+  toStudioLiveCards,
+  type SketchCard,
+} from "../../../../../lib/sketches/card";
+import {
+  sketchPath,
+  sketchRevisionPath,
+} from "../../../../../lib/sketches/content";
+import type {
+  Sketch,
+  SketchWithOwner,
+} from "../../../../../lib/sketches/sketch";
+import { listSketchesByOwner } from "../../../../../lib/sketches/store";
+import "../../../../../styles/dialog.css";
+import "../../../../../styles/markdown.css";
+import "../../../../../styles/studio-forms.css";
+
+export const prerender = false;
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const notFound = (): Response =>
+  new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+
+const id = Astro.params.id ?? "";
+const cid = Astro.params.cid ?? "";
+// 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。
+if (!isStudioId(id) || !isStudioId(cid)) return notFound();
+
+const now = Date.now();
+const session = await currentSession(Astro.request, now);
+const viewerId = session?.user.id ?? null;
+const page = await loadStudioPage(env.DB, id, viewerId);
+if (page === null) return notFound();
+// 見ている人に見えるコレクションだけが返ってくる。無ければ見えないのと同じに扱う。
+const entry = page.collections.find(({ collection }) => collection.id === cid);
+if (entry === undefined) return notFound();
+
+const studio = page.studio;
+const collection = entry.collection;
+const role = page.role;
+const manage = canManageStudio(role);
+const archived = studio.archivedAt !== null;
+/** 外に開いているか (unlisted・public)。作品を出す欄で、外から見えることを知らせる。 */
+const outward = studio.visibility !== "members";
+/** 運営が制限したスタジオ (#529)。所属者と主催に帯を出す (スタジオページと同じ)。 */
+const restricted = studio.moderationHold === "hidden";
+const descriptionsShown = studioDescriptionsShown(studio.moderationHold);
+
+/**
+ * 作品を出すダイアログに並べる自分の作品。保存済み (版がある) だけ — 保存前は出せない
+ * (`canAddEntry` の `not_saved`)。受付を閉じたスタジオでは出す口ごと出さないので引かない。
+ */
+const ENTRY_CHOICES_LIMIT = 100;
+const ownSketches: Sketch[] =
+  archived || role === null || viewerId === null
+    ? []
+    : (await listSketchesByOwner(env.DB, viewerId, ENTRY_CHOICES_LIMIT)).filter(
+        (sketch) => sketch.currentRevision !== null
+      );
+
+/** 出せる口 (見出しの「作品を出す」/「ピックを置く」) を出すか。 */
+const canSubmit = !archived && role !== null;
+/** ダイアログの候補 (`entry-dialog.ts` の `EntrySketch`)。 */
+const entrySketches = JSON.stringify(
+  ownSketches.map((sketch) => ({
+    id: sketch.id,
+    title: sketch.title,
+    visibility: sketch.visibility,
+  }))
+);
+const ownRevisions = new Map(
+  ownSketches.map((sketch) => [sketch.id, sketch.currentRevision])
+);
+/**
+ * コレクションに置かれている自分の作品の状態 (出しています / 新しい保存があります /
+ * 種類が違う)。エディタの候補と同じ `submitTargetState` で決める。出していない作品は載せない。
+ */
+const entryStates = (entries: readonly StudioPageEntry[]): string => {
+  if (role === null) return "{}";
+  const states: Record<string, SubmitTargetState> = {};
+  for (const { entry: added } of entries) {
+    if (!ownRevisions.has(added.sketchId)) continue;
+    states[added.sketchId] = submitTargetState(
+      role,
+      {
+        kind: added.kind,
+        addedRevision: added.addedRevision,
+        addedAt: added.addedAt,
+      },
+      ownRevisions.get(added.sketchId) ?? null
+    );
+  }
+  return JSON.stringify(states);
+};
+
+/** 自分の作品のうち、コードを隠して置いてあるもの (置き直すときに隠したままにする)。 */
+const hiddenCode = (entries: readonly StudioPageEntry[]): string =>
+  JSON.stringify(
+    entries
+      .filter(
+        ({ entry: added }) => added.hideCode && ownRevisions.has(added.sketchId)
+      )
+      .map(({ entry: added }) => added.sketchId)
+  );
+
+const thumbnailOrigin = assetsOrigin();
+/**
+ * コードを隠したピック (#273 / ADR 0055) は、作品ページへのリンクを外して動きだけを
+ * 見せる。置いた後に作品が公開になれば、フィードからコードが見えるので隠さない。
+ */
+const codeHidden = (item: StudioPageEntry) =>
+  isCodeHidden(item.entry.hideCode, item.sketch.visibility);
+
+/**
+ * 作業中の作品 (#917)。所属していない閲覧者には問い合わせない (`listStudioLiveCandidates`)。
+ * 出された作品と混ぜて 1 つの格子にする (`collectionTiles`)。
+ */
+const working = workingInCollection(
+  await listStudioLiveCandidates(env.DB, studio.id, role),
+  entry
+);
+const workingCount = working.length;
+const workingCards = new Map(
+  toStudioLiveCards(working, thumbnailOrigin).map((card) => [card.id, card])
+);
+const entryCards = new Map(
+  toSketchCards(
+    entry.entries.map((item) => item.sketch),
+    thumbnailOrigin
+  ).map((card) => [card.id, card])
+);
+type Tile = CollectionTile<StudioPageEntry, SketchWithOwner>;
+/** 格子の 1 枚と、そのカード。作業中ならスタジオのライブのカードを使う。 */
+const tileCards: { tile: Tile; card: SketchCard }[] = collectionTiles(
+  entry.entries,
+  working
+).flatMap((tile) => {
+  const sketchId = tile.working?.id ?? tile.entry?.sketch.id ?? "";
+  const card = workingCards.get(sketchId) ?? entryCards.get(sketchId);
+  if (card === undefined) return [];
+  return [
+    {
+      tile,
+      card:
+        tile.entry !== null && codeHidden(tile.entry)
+          ? hideCodeOfCard(card, tile.entry.sketch)
+          : card,
+    },
+  ];
+});
+/** タイルの作者。作業中なら作業中の作品の作者、そうでなければ出された作品の作者。 */
+const tileOwner = (tile: Tile | undefined): number | null =>
+  tile?.working?.ownerId ?? tile?.entry?.sketch.ownerId ?? null;
+
+/** 絞り込みのチップ (#762 の決定「案 B」)。 */
+const TILE_FILTERS = [
+  { value: "all", label: "すべて" },
+  { value: "working", label: "作業中" },
+  { value: "entries", label: "出された作品" },
+] as const;
+
+/**
+ * 作品の作者がこのスタジオで名乗った名前 (ADR 0082)。所属者にだけ引ける
+ * (`loadStudioPage` が非所属者には名前を返さない)。カードの作者欄を「名前 @login」にする
+ * (#591 — `SketchGrid` の `authorName`)。
+ */
+const namesByUser = new Map(
+  memberNamesVisible(role)
+    ? page.members.flatMap((member) =>
+        member.displayName === null
+          ? []
+          : [[member.userId, member.displayName] as const]
+      )
+    : []
+);
+
+const overdue = collection.deadlineAt !== null && now > collection.deadlineAt;
+// 受付の時期 (#530)。メンバーは受付中にだけ出せる (主催のピックは縛らない)。
+const receiving = receivingState(collection, now);
+/** 受付の札 (フォルダの一覧と同じ — `receivingChip`)。 */
+const chip = receivingChip(collection, archived, now);
+const memberShut = role === "member" && receiving !== "open";
+// 1 人が出せる作品の数の上限 (#531)。自分が出した作品 (ピックは除く) を数える。
+const limitReached =
+  role === "member" &&
+  entryLimitReached(
+    collection.entryLimit,
+    entry.entries.filter(
+      ({ entry: added }) => added.kind === "entry" && added.addedBy === viewerId
+    ).length
+  );
+// 結果の発表 (#533)。印は発表まで主催にだけ返ってくる (`loadStudioPage`)。
+const published = collection.resultsPublishedAt !== null;
+const awarded = entry.entries.some((item) => item.award !== null);
+---
+
+<SiteLayout
+  title={`${collection.title} | ${studio.title} | スタジオ | p5stage`}
+  noindex={true}
+>
+  <main
+    data-studio-id={studio.id}
+    data-entry-kind={role === null ? undefined : submitKind(role)}
+    data-entry-sketches={canSubmit ? entrySketches : undefined}
+    data-unlisted={outward ? "" : undefined}
+    data-gist-clone={studio.gistClone ? "" : undefined}
+  >
+    <p class="breadcrumb">
+      <a href={STUDIOS_PATH}>スタジオ</a>
+      <span aria-hidden="true">/</span>
+      <a href={studioPath(studio.id)} id="collection-studio-link">
+        {studio.title}
+      </a>
+    </p>
+    {restricted && role !== null && (
+      <p class="studio-restricted" id="studio-restricted" role="status">
+        {studioRestrictedNote()}
+      </p>
+    )}
+    <section
+      class="collection"
+      data-collection
+      data-collection-id={collection.id}
+      data-studio-collections
+    >
+      <header class="collection-header">
+        <div class="collection-heading">
+          <h1 id="collection-title">{collection.title}</h1>
+          {collection.draft && (
+            <span class="chip chip-scope" data-draft-mark>
+              準備中 (メンバーには見えません)
+            </span>
+          )}
+          {collection.hostsOnly && (
+            <span class="chip chip-scope" data-hosts-only-mark>
+              主催だけが見ています
+            </span>
+          )}
+          {chip !== null && (
+            <span
+              class:list={["chip", chip.now ? "chip-now" : "chip-scope"]}
+              data-deadline-chip
+            >
+              {chip.label}
+            </span>
+          )}
+        </div>
+        {((canSubmit && !memberShut) || manage) && (
+          <div class="collection-actions">
+            {canSubmit && !memberShut && (
+              <button
+                class="button button-primary button-dense"
+                type="button"
+                data-open-entry
+                data-collection-title={collection.title}
+                data-hosts-only={collection.hostsOnly ? "" : undefined}
+                data-past-deadline={
+                  isAfterDeadline(now, collection.deadlineAt) ? "" : undefined
+                }
+                data-entry-limit={collection.entryLimit ?? undefined}
+                data-limit-reached={limitReached ? "" : undefined}
+                data-public-only={collection.publicOnly ? "" : undefined}
+                data-share-work={collection.shareWork ? "" : undefined}
+                data-entry-states={entryStates(entry.entries)}
+                data-hidden-code={hiddenCode(entry.entries)}
+                disabled
+              >
+                {manage ? "ピックを置く" : "作品を出す"}
+              </button>
+            )}
+            {manage && (
+              <div
+                class="collection-menu"
+                data-collection-menu
+                data-collection-title={collection.title}
+                data-hosts-only={collection.hostsOnly ? "" : undefined}
+                data-results={
+                  published ? "published" : awarded ? "unpublished" : undefined
+                }
+                data-progress-url={studioProgressPath(studio.id, collection.id)}
+                data-lineage-url={
+                  collection.templateSketchId === null
+                    ? undefined
+                    : studioLineagePath(studio.id, collection.id)
+                }
+              >
+                <button
+                  class="button button-dense collection-menu-toggle"
+                  type="button"
+                  data-collection-menu-toggle
+                  aria-label={`「${collection.title}」の操作`}
+                  title="コレクションの操作"
+                  disabled
+                >
+                  …
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </header>
+      {manage && (
+        <p
+          class="studio-status"
+          data-collection-status
+          data-form-status
+          role="status"
+        />
+      )}
+      {collection.hostsOnly && role === "member" && (
+        <p class="note" data-hosts-only-note>
+          出した作品は主催だけが見ます。見えているのはあなたが出した作品だけです。
+        </p>
+      )}
+      {published ? (
+        <p class="collection-deadline" data-results-line>
+          結果を発表しました
+        </p>
+      ) : (
+        manage &&
+        awarded && (
+          <p class="note" data-results-pending>
+            印は結果を発表するまで主催だけに見えます。発表はコレクションの「…」から。
+          </p>
+        )
+      )}
+      {collection.publicOnly && (
+        <p class="collection-deadline" data-public-only-line>
+          公開作品だけを受け付けます
+        </p>
+      )}
+      {collection.shareWork && (
+        <p class="collection-deadline" data-share-work-line>
+          {SHARE_WORK_COLLECTION_LINE}
+        </p>
+      )}
+      {collection.entryLimit !== null && (
+        <p class="collection-deadline" data-entry-limit-line>
+          1 人 {collection.entryLimit} 作品まで
+        </p>
+      )}
+      {collection.opensAt !== null && (
+        <p class="collection-deadline" data-opens-line>
+          受付開始 <LocalTime value={collection.opensAt} />
+        </p>
+      )}
+      {collection.deadlineAt !== null && (
+        <p class="collection-deadline" data-deadline-line>
+          締切 <LocalTime value={collection.deadlineAt} />
+          {collection.closeAtDeadline ? (
+            <span class="overdue">
+              {overdue ? "— 締切で受付を終えました" : "— 締切で受付を終えます"}
+            </span>
+          ) : (
+            overdue && (
+              <span class="overdue">
+                — 過ぎています。これから出す作品には締切後の印が付きます
+              </span>
+            )
+          )}
+        </p>
+      )}
+      {descriptionsShown && collection.description !== "" && (
+        <div
+          class="collection-description markdown"
+          set:html={renderDescription(collection.description, {
+            headingBase: 4,
+          })}
+        />
+      )}
+
+      {entry.template !== null && (
+        <div class="collection-template" data-template>
+          {entry.template.deleted ? (
+            <p class="note" data-template-gone>
+              雛形の作品は削除されました。
+            </p>
+          ) : (
+            <p class="template-line">
+              <span class="template-label">雛形</span>
+              <a
+                href={sketchPath(
+                  entry.template.sketch.ownerLogin,
+                  entry.template.sketch.id
+                )}
+              >
+                {entry.template.sketch.title}
+              </a>
+              <span class="template-owner">
+                @{entry.template.sketch.ownerLogin}
+              </span>
+              {entry.template.frozen && (
+                <span class="note" data-template-frozen>
+                  (Gist が消えて凍結したので、ここから始められません)
+                </span>
+              )}
+            </p>
+          )}
+          {canStartFromTemplate(role, entry.template) && (
+            <button
+              class="button button-primary button-dense"
+              type="button"
+              data-start-template
+              data-sketch-id={entry.template.sketch.id}
+              data-own={entry.template.sketch.ownerId === viewerId ? "1" : "0"}
+              data-visibility={entry.template.sketch.visibility}
+            >
+              この雛形から始める
+            </button>
+          )}
+        </div>
+      )}
+
+      {tileCards.length === 0 ? (
+        <p class="empty" data-no-entries>
+          まだ何も出ていません。
+        </p>
+      ) : (
+        <div class="entries" data-entries>
+          {/* 絞り込み (#762 の決定「案 B」)。作業中が無ければ出さない。JS が無ければ
+              切り替えられないので hidden のまま (下のスクリプトが外す) */}
+          {workingCount > 0 && (
+            <div
+              class="tile-filter"
+              role="group"
+              aria-label="並べる作品"
+              data-tile-filter
+              hidden
+            >
+              {TILE_FILTERS.map((filter) => (
+                <button
+                  type="button"
+                  class="button button-dense"
+                  aria-pressed={filter.value === "all" ? "true" : "false"}
+                  data-tile-filter-option={filter.value}
+                >
+                  {filter.label}
+                  <span class="tile-filter-count">
+                    {filter.value === "all"
+                      ? tileCards.length
+                      : filter.value === "working"
+                        ? workingCount
+                        : entry.entries.length}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          <SketchGrid
+            cards={tileCards.map(({ card }) => card)}
+            authorName={(_card, index) => {
+              const owner = tileOwner(tileCards[index]?.tile);
+              return owner === null ? null : (namesByUser.get(owner) ?? null);
+            }}
+            working={(_card, index) => tileCards[index]?.tile.working != null}
+          >
+            {(_card: unknown, index: number) => {
+              const item = tileCards[index]?.tile.entry;
+              if (item === undefined) return null;
+              // まだ出していない作業中の作品 (雛形から派生したもの)。出す・外すの操作は無い。
+              if (item === null) {
+                return (
+                  <div class="entry-meta" data-not-submitted>
+                    まだ出していません
+                  </div>
+                );
+              }
+              const { entry: added, sketch } = item;
+              const pick = added.kind === "pick";
+              const hidden = codeHidden(item);
+              return (
+                <div
+                  class="entry-meta"
+                  data-entry
+                  data-sketch-id={added.sketchId}
+                >
+                  {item.award !== null && (
+                    <span class="chip chip-now chip-small" data-award-mark>
+                      {item.award.label}
+                    </span>
+                  )}
+                  {pick && (
+                    <span class="chip chip-role chip-small" data-pick-mark>
+                      主催のピック
+                    </span>
+                  )}
+                  {hidden && (
+                    <span
+                      class="chip chip-scope chip-small"
+                      data-code-hidden-mark
+                    >
+                      コードは伏せてあります
+                    </span>
+                  )}
+                  {item.afterDeadline && (
+                    <span
+                      class="chip chip-scope chip-small"
+                      data-after-deadline
+                    >
+                      締切後
+                    </span>
+                  )}
+                  {/* カードの日時はこの 1 つだけ (作品の更新日時は出さない — #579)。
+                    「出した版」は日時の補足なので、同じ組に入れて離さない */}
+                  <span class="entry-when" data-entry-when>
+                    <span class="added-at">
+                      {pick ? "置いた日時" : "出した日時"}{" "}
+                      <LocalTime value={added.addedAt} />
+                    </span>
+                    {!hidden &&
+                      added.addedRevision !== sketch.currentRevision && (
+                        <a
+                          href={sketchRevisionPath(
+                            sketch.ownerLogin,
+                            sketch.id,
+                            added.addedRevision
+                          )}
+                          data-added-revision
+                        >
+                          {pick ? "置いた版" : "出した版"}
+                        </a>
+                      )}
+                  </span>
+                  {viewerId !== null &&
+                    canWithdraw(
+                      role,
+                      viewerId,
+                      studio.archivedAt,
+                      added.addedBy,
+                      receiving
+                    ) && (
+                      <button
+                        class="button button-dense entry-withdraw"
+                        type="button"
+                        data-withdraw
+                        data-collection-id={collection.id}
+                        data-sketch-id={added.sketchId}
+                      >
+                        {manage ? "外す" : "取り下げる"}
+                      </button>
+                    )}
+                  {manage && canAward(role, added.kind) && (
+                    <button
+                      class="button button-dense"
+                      type="button"
+                      data-award-edit
+                      data-collection-id={collection.id}
+                      data-sketch-id={added.sketchId}
+                      data-sketch-title={sketch.title}
+                      data-award={item.award?.label}
+                      data-award-rank={item.award?.rank}
+                    >
+                      {item.award === null ? "印を付ける" : "印を変える"}
+                    </button>
+                  )}
+                  {/* 感想 (#535 / ADR 0120)。件数は所属者にだけ返る (非所属者は null)。
+                    並ぶ行は見える行だけなので、件数がある = 読める所属者 */}
+                  {item.feedbackCount !== null && (
+                    <button
+                      class="button button-dense"
+                      type="button"
+                      data-feedback-open
+                      data-collection-id={collection.id}
+                      data-sketch-id={added.sketchId}
+                      data-sketch-title={sketch.title}
+                      data-feedback-count={item.feedbackCount}
+                      disabled
+                    >
+                      {feedbackButtonLabel(item.feedbackCount)}
+                    </button>
+                  )}
+                </div>
+              );
+            }}
+          </SketchGrid>
+        </div>
+      )}
+
+      {manage && (
+        <dialog
+          class="app-dialog collection-dialog"
+          data-collection-edit
+          aria-label={`「${collection.title}」を編集`}
+        >
+          <h2>コレクションを編集</h2>
+          <CollectionForm
+            collection={collection}
+            cancelable={true}
+            templateUrl={
+              entry.template === null
+                ? undefined
+                : new URL(
+                    sketchPath(
+                      entry.template.sketch.ownerLogin,
+                      entry.template.sketch.id
+                    ),
+                    Astro.url.origin
+                  ).href
+            }
+          />
+        </dialog>
+      )}
+    </section>
+  </main>
+</SiteLayout>
+
+<script>
+  import type { SubmitTargetState } from "../../../../../lib/studios/submit-target";
+  import { startAwardButtons } from "../../../../../scripts/studios/award-dialog";
+  import { startFeedbackButtons } from "../../../../../scripts/studios/feedback-dialog";
+  import { startCollectionMenu } from "../../../../../scripts/studios/collection-menu";
+  import {
+    StudioEntryDialog,
+    type EntrySketch,
+  } from "../../../../../scripts/studios/entry-dialog";
+  import {
+    resetCollectionForm,
+    startCollectionForm,
+    startWithdrawButtons,
+  } from "../../../../../scripts/studios/studio-forms";
+  import { startTemplateButtons } from "../../../../../scripts/studios/template-start";
+  import { startTileFilter } from "../../../../../scripts/studios/tile-filter";
+  import { startCardMotion } from "../../../../../scripts/ui/card-motion";
+  import { frameDialog } from "../../../../../scripts/ui/dialog-frame";
+
+  const main = document.querySelector<HTMLElement>("main[data-studio-id]");
+  const studioId = main?.dataset.studioId ?? "";
+  const section = document.querySelector<HTMLElement>("[data-collection]");
+
+  /** ページが描いた JSON を読む。読めなければ `fallback`。 */
+  function readJson<T>(value: string | undefined, fallback: T): T {
+    if (value === undefined) return fallback;
+    try {
+      return JSON.parse(value) as T;
+    } catch {
+      return fallback;
+    }
+  }
+
+  if (studioId !== "" && main && section) {
+    // コレクションの編集ダイアログ (主催)。「やめる」で閉じ、打ちかけの値を捨てる。
+    for (const dialog of section.querySelectorAll<HTMLDialogElement>(
+      "dialog.collection-dialog"
+    )) {
+      for (const cancel of dialog.querySelectorAll<HTMLButtonElement>(
+        "[data-dialog-cancel]"
+      )) {
+        cancel.addEventListener("click", () => dialog.close());
+      }
+      const form = dialog.querySelector<HTMLFormElement>(
+        "form[data-collection-form]"
+      );
+      if (form) {
+        startCollectionForm(form, studioId);
+        dialog.addEventListener("close", () => resetCollectionForm(form));
+      }
+      frameDialog(dialog);
+    }
+
+    const menu = section.querySelector<HTMLElement>("[data-collection-menu]");
+    if (menu) startCollectionMenu(menu, studioId);
+
+    // 「作品を出す」/「ピックを置く」(#397 / ADR 0086)。
+    const kind = main.dataset.entryKind;
+    const opener = section.querySelector<HTMLButtonElement>(
+      "button[data-open-entry]"
+    );
+    const collectionId = section.dataset.collectionId;
+    if ((kind === "entry" || kind === "pick") && opener && collectionId) {
+      const dialog = new StudioEntryDialog({
+        studioId,
+        kind,
+        unlisted: main.dataset.unlisted !== undefined,
+        gistClone: main.dataset.gistClone !== undefined,
+        sketches: readJson<EntrySketch[]>(main.dataset.entrySketches, []),
+        origin: location.origin,
+      });
+      opener.addEventListener("click", () =>
+        dialog.open({
+          collectionId,
+          title: opener.dataset.collectionTitle ?? "",
+          hostsOnly: opener.dataset.hostsOnly !== undefined,
+          pastDeadline: opener.dataset.pastDeadline !== undefined,
+          entryLimit:
+            opener.dataset.entryLimit === undefined
+              ? null
+              : Number(opener.dataset.entryLimit),
+          limitReached: opener.dataset.limitReached !== undefined,
+          publicOnly: opener.dataset.publicOnly !== undefined,
+          shareWork: opener.dataset.shareWork !== undefined,
+          states: readJson<Record<string, SubmitTargetState>>(
+            opener.dataset.entryStates,
+            {}
+          ),
+          hiddenCode: readJson<string[]>(opener.dataset.hiddenCode, []),
+        })
+      );
+      opener.disabled = false;
+    }
+
+    startWithdrawButtons(section, studioId);
+    // 主催が出された作品に印を付ける (#533)。ボタンは主催にだけ描く。
+    if (section.querySelector("[data-award-edit]") !== null) {
+      startAwardButtons(section, studioId);
+    }
+    // 出した行への感想 (#535)。ボタンは読める所属者にだけ描く。
+    if (section.querySelector("[data-feedback-open]") !== null) {
+      startFeedbackButtons(section, studioId);
+    }
+  }
+
+  // 絞り込みのチップ (#917)。作業中のタイルがあるときだけ描かれる。
+  const filter = document.querySelector<HTMLElement>("[data-tile-filter]");
+  if (filter && section) startTileFilter(filter, section);
+
+  // 「この雛形から始める」(#276)。作品ページの「派生させる」と同じ流れ。
+  startTemplateButtons(document);
+
+  /*
+   * 操作に手当てが付いた目印 (#285)。フォームを送ると `location.reload()` で描き直すので、
+   * 読み込み直後・このスクリプトが走る前に押すと、手当ての付かない操作になる。
+   * E2E はこの目印を待ってから触る。
+   */
+  main?.setAttribute("data-forms-ready", "");
+
+  // 説明に貼った動画 (#274)。画面に出ている間だけ、動きを減らす設定でなければ再生する。
+  startCardMotion(document, "video[data-md-video]");
+</script>
+
+<style>
+  main {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  .breadcrumb {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    margin: 0 0 0.5rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .breadcrumb a {
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  /* 運営により制限中の帯 (#529)。スタジオページと同じ見た目。 */
+  .studio-restricted {
+    max-width: 48rem;
+    margin: 0 0 1rem;
+    padding: 0.5rem 0.75rem;
+    border: var(--stroke) solid var(--warn);
+    color: var(--warn);
+    font-size: 0.875rem;
+    line-height: 1.6;
+  }
+
+  .note {
+    margin: 0 0 0.75rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .empty {
+    color: var(--muted);
+  }
+
+  /* 見出しの行。左に題と印、右に「作品を出す」と主催の「…」メニュー (#397)。 */
+  .collection-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+
+  .collection-heading {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: baseline;
+    min-width: 0;
+  }
+
+  /* 札のチップは長い文言 (準備中・主催だけ) を狭い画面で折り返す (chip.css は折り返さない)。 */
+  .collection-heading .chip {
+    white-space: normal;
+  }
+
+  .collection-actions {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .collection > .studio-status {
+    margin-top: 0.5rem;
+  }
+
+  .collection h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    overflow-wrap: anywhere;
+  }
+
+  .collection-deadline {
+    margin: 0.25rem 0 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .overdue {
+    margin-left: 0.25rem;
+  }
+
+  .collection-description {
+    margin: 0.75rem 0 0;
+  }
+
+  .collection-template {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: center;
+    margin-top: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: var(--stroke-rule) solid var(--rule);
+  }
+
+  .collection-template .note,
+  .template-line {
+    margin: 0;
+  }
+
+  .template-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    align-items: baseline;
+    font-size: 0.9375rem;
+  }
+
+  .template-line a {
+    color: inherit;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .template-line a:hover {
+    color: var(--accent);
+  }
+
+  .template-label,
+  .template-owner {
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .collection .empty,
+  .entries {
+    margin: 1.5rem 0 0;
+  }
+
+  /* 絞り込みのチップ (#917)。押している 1 つを aria-pressed で示す (見た目は button.css)。 */
+  .tile-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+  }
+
+  .tile-filter-count {
+    margin-left: 0.375rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 絞り込みで外したタイル。格子の `<li>` の表示 (SketchGrid のスコープ) より強くする。 */
+  .entries :global(li[hidden]) {
+    display: none;
+  }
+
+  /* 印 (主催のピック・締切後・コードは伏せてあります) は共通のチップ (chip.css)。色だけに
+     頼らず文字で言う。 */
+  .entry-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    align-items: center;
+    margin-top: 0.375rem;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .entry-meta a {
+    color: inherit;
+  }
+
+  .entry-meta a:hover {
+    color: var(--accent);
+  }
+
+  /* 日時と「出した版」の組。印の行が詰まれば組ごと次の行へ送る。 */
+  .entry-when {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    align-items: baseline;
+  }
+
+  .added-at {
+    white-space: nowrap;
+  }
+
+  /* 外す / 取り下げるは行の右端に寄せ、印と日時の行で折り返させない。 */
+  .entry-withdraw {
+    margin-left: auto;
+  }
+
+  /* コレクションの編集のダイアログ (#397)。フォームは studio-forms.css の並び。 */
+  .collection-dialog {
+    width: min(36rem, calc(100vw - 2rem));
+    max-width: min(36rem, calc(100vw - 2rem));
+  }
+
+  .collection-dialog :global(.studio-actions) {
+    justify-content: flex-end;
+  }
+</style>

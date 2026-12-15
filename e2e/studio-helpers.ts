@@ -66,9 +66,18 @@ export async function openSettings(
   await formsReady(page);
 }
 
-/** 主催のスタジオページ (見出しの行) に出ている招待 URL。 */
+/**
+ * 主催のスタジオページ (見出しの行) に出ている招待 URL。別のページ (コレクションのページ
+ * など — #917) にいれば、スタジオのページへ戻ってから読む。
+ */
 export async function inviteUrl(page: Page): Promise<string> {
+  if (!onStudioPage(page)) await gotoStudio(page);
   return page.locator("#studio-invite input[data-invite-url]").inputValue();
+}
+
+/** スタジオのページそのもの (`/studios/:id`) を開いているか。 */
+export function onStudioPage(page: Page): boolean {
+  return /^\/studios\/[^/]+$/.test(new URL(page.url()).pathname);
 }
 
 /**
@@ -113,11 +122,56 @@ export function freshLogin(): string {
   return `${FRESH_LOGIN_PREFIX}${randomUUID().replaceAll("-", "").slice(0, 16)}`;
 }
 
-/** スタジオページのコレクション 1 つ。 */
+/**
+ * コレクションのページ (#917) のコレクション。中身 (作品・作品を出す・「…」メニュー) は
+ * このページにある。スタジオのページから辿るには `gotoCollection` を先に呼ぶ。
+ */
 export function collection(page: Page, title: string): Locator {
   return page.locator("[data-collection]").filter({
     has: page.getByRole("heading", { name: title, exact: true }),
   });
+}
+
+/** スタジオのページのフォルダの一覧の 1 行 (#917)。 */
+export function folder(page: Page, title: string): Locator {
+  return page.locator("[data-collection-folder]").filter({
+    has: page.locator("[data-folder-title]").getByText(title, { exact: true }),
+  });
+}
+
+/** いま開いているページの URL からスタジオの ID を読む (`/studios/:id/...`)。 */
+export function studioIdOf(page: Page): string {
+  const match = /^\/studios\/([^/]+)/.exec(new URL(page.url()).pathname);
+  if (match?.[1] === undefined) {
+    throw new Error(`スタジオのページではありません: ${page.url()}`);
+  }
+  return match[1];
+}
+
+/** スタジオのページへ移る。もう開いていれば読み直す (描き直した中身を見るため)。 */
+export async function gotoStudio(page: Page, studioId?: string): Promise<void> {
+  await page.goto(`${STUDIOS_PATH}/${studioId ?? studioIdOf(page)}`);
+}
+
+/**
+ * コレクションのページを開く (#917)。いま開いているスタジオのページ (かその下のページ) から、
+ * フォルダの一覧の行を押して移る。同じコレクションのページを開いていれば読み直すだけ。
+ */
+export async function gotoCollection(
+  page: Page,
+  title: string,
+  studioId?: string
+): Promise<void> {
+  const onIt =
+    (await collection(page, title).count()) > 0 &&
+    (studioId === undefined || studioIdOf(page) === studioId);
+  if (onIt) {
+    await page.reload();
+  } else {
+    await gotoStudio(page, studioId);
+    await folder(page, title).getByRole("link").click();
+  }
+  await expect(collection(page, title)).toBeVisible();
 }
 
 /**
@@ -189,11 +243,16 @@ export async function addCollection(
     await panel.getByLabel(/^雛形/).fill(fields.template);
   }
   await panel.getByRole("button", { name: "足す" }).click();
+  // 足すと、できたコレクションのページへ移る (#917)。
   await expect(collection(page, fields.title)).toBeVisible();
 }
 
-/** 主催の「コレクションを足す」のダイアログを開く (#397)。 */
+/**
+ * 主催の「コレクションを足す」のダイアログを開く (#397)。スタジオのページにしかないので、
+ * 別のページ (コレクションのページなど) にいればスタジオのページへ戻ってから開く。
+ */
 export async function openCollectionCreate(page: Page): Promise<Locator> {
+  if (!onStudioPage(page)) await gotoStudio(page);
   await formsReady(page);
   await page.locator("#collection-create-open").click();
   const dialog = page.locator("dialog#collection-create");
@@ -268,6 +327,9 @@ export async function addOwn(
   sketch: { readonly id: string; readonly title: string }
 ): Promise<void> {
   const sketchTitle = sketch.title;
+  if ((await collection(page, collectionTitle).count()) === 0) {
+    await gotoCollection(page, collectionTitle);
+  }
   const target = collection(page, collectionTitle);
   const panel = await openEntryPanel(target);
   // 候補の文言には公開範囲が添えられるので、値 (作品 ID) で選ぶ。

@@ -1979,11 +1979,11 @@ const presencePingMs = presenceTiming(
           message: "保存が終わりませんでした。もう一度押してください",
         };
       },
-      onSubmitted: (message, studioUrl) =>
+      onSubmitted: (message, collectionUrl) =>
         showToast(message, "success", {
-          label: "スタジオを開く",
+          label: "コレクションを開く",
           id: "studio-submit-open",
-          onClick: () => window.open(studioUrl, "_blank", "noopener"),
+          onClick: () => window.open(collectionUrl, "_blank", "noopener"),
         }),
     });
     const submitItem = makeMenuItem({

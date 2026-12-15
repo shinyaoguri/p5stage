@@ -204,16 +204,6 @@ const SHOTS = [
       "見本帳の試行 #762 — コレクションのページ 3 案で 1 本を大きく見た状態 (明)",
   },
   {
-    file: "design-collection-folders-dark.png",
-    caption:
-      "見本帳の試行 #762 — スタジオのページのコレクションの一覧 3 案 (フォルダ。暗)",
-  },
-  {
-    file: "design-collection-folders-light.png",
-    caption:
-      "見本帳の試行 #762 — スタジオのページのコレクションの一覧 3 案 (明)",
-  },
-  {
     file: "update-notice-editor.png",
     caption:
       "p5stage の更新の札 #854 — エディタの帯 (メニューの手前。押したときだけ読み直す)",
@@ -1293,7 +1283,7 @@ test.describe("画面の証跡 @shots", () => {
       fullPage: true,
     });
 
-    // コレクションのページとフォルダの一覧の試行 (#762)。節だけを切り出す。
+    // コレクションのページの試行 (#762)。節だけを切り出す。
     // 要素ごとに撮ると、上に貼り付いたヘッダーが節の頭に重なる。ページ全体から切り出す。
     // タイルを押すと選んだラジオへ画面が動くので、撮る前に上端へ戻す (貼り付いたヘッダーを
     // 節の外に置く)。
@@ -1311,15 +1301,7 @@ test.describe("画面の証跡 @shots", () => {
     };
     await page.emulateMedia({ colorScheme: "dark" });
     await shootTrial("collection-page", "design-collection-page-dark.png");
-    await shootTrial(
-      "collection-folders",
-      "design-collection-folders-dark.png"
-    );
     await page.emulateMedia({ colorScheme: "light" });
-    await shootTrial(
-      "collection-folders",
-      "design-collection-folders-light.png"
-    );
     // 3 案それぞれで作業中の 1 本を大きく見た状態。
     for (const option of await page
       .locator("#trial-collection-page .design-trial-option")

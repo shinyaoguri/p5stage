@@ -13,7 +13,12 @@ import {
   deadlineToLocalValue,
 } from "../../lib/studios/deadline";
 import { widening } from "../../lib/studios/access";
-import { studioJoinPath } from "../../lib/studios/paths";
+import { createdCollectionId } from "../../lib/studios/collection-page";
+import {
+  studioCollectionPath,
+  studioJoinPath,
+  studioPath,
+} from "../../lib/studios/paths";
 import {
   JOIN_POLICIES,
   STUDIO_VISIBILITIES,
@@ -641,6 +646,13 @@ export function startCollectionForm(
         setStatus(form, result.message, "error");
         return;
       }
+      // 足したら、できたコレクションのページへ移る (#917。スタジオのページはフォルダの一覧で、
+      // 中身はコレクションのページで見る)。id が読めなければ読み直すだけにする。
+      const created = createdCollectionId(result.body);
+      if (collectionId === undefined && created !== null) {
+        location.assign(studioCollectionPath(studioId, created));
+        return;
+      }
       location.reload();
     });
   });
@@ -751,7 +763,10 @@ export async function setResultsPublished(
   location.reload();
 }
 
-/** コレクションを削除する。確かめてから消し、ページを読み直す。 */
+/**
+ * コレクションを削除する。確かめてから消し、スタジオのページへ移る (消したコレクションの
+ * ページは読み直しても 404 になる — #917)。
+ */
 export async function deleteCollection(
   studioId: string,
   collectionId: string,
@@ -766,7 +781,7 @@ export async function deleteCollection(
     setStatus(status, result.message, "error");
     return;
   }
-  location.reload();
+  location.assign(studioPath(studioId));
 }
 
 /**

@@ -26,6 +26,7 @@ import { isRevisionSha } from "../../../../../lib/sketches/revision-view";
 import { isStudioId } from "../../../../../lib/studios/id";
 import {
   STUDIOS_PATH,
+  studioCollectionPath,
   studioPath,
   studioProgressPath,
 } from "../../../../../lib/studios/paths";
@@ -105,9 +106,11 @@ const sides = [
       <span aria-hidden="true">/</span>
       <a href={studioPath(studio.id)}>{studio.title}</a>
       <span aria-hidden="true">/</span>
-      <a href={studioProgressPath(studio.id, collection.id)}>
-        {collection.title} の進み具合
+      <a href={studioCollectionPath(studio.id, collection.id)}>
+        {collection.title}
       </a>
+      <span aria-hidden="true">/</span>
+      <a href={studioProgressPath(studio.id, collection.id)}>進み具合</a>
     </p>
     <h1>{sketch.title} の差分</h1>
     <p class="meta">

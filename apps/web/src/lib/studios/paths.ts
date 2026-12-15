@@ -22,12 +22,23 @@ export function studioSettingsPath(studioId: string): string {
   return `${studioPath(studioId)}/settings`;
 }
 
+/**
+ * コレクションのページ (#762 / #917)。出された作品と作業中の様子を並べる。見える範囲は
+ * スタジオページと同じ規則 (`loadStudioPage`)。進み具合・系譜・差分はこの下に置く。
+ */
+export function studioCollectionPath(
+  studioId: string,
+  collectionId: string
+): string {
+  return `${studioPath(studioId)}/collections/${encodeURIComponent(collectionId)}`;
+}
+
 /** コレクションの進み具合。主催だけ (#275 / ADR 0057)。 */
 export function studioProgressPath(
   studioId: string,
   collectionId: string
 ): string {
-  return `${studioPath(studioId)}/collections/${encodeURIComponent(collectionId)}/progress`;
+  return `${studioCollectionPath(studioId, collectionId)}/progress`;
 }
 
 /** コレクションの雛形からの派生の系譜。主催だけ (#276 / ADR 0060)。 */
@@ -35,7 +46,7 @@ export function studioLineagePath(
   studioId: string,
   collectionId: string
 ): string {
-  return `${studioPath(studioId)}/collections/${encodeURIComponent(collectionId)}/lineage`;
+  return `${studioCollectionPath(studioId, collectionId)}/lineage`;
 }
 
 /** 出された作品の 2 つの版の差分。主催だけ (#275 / ADR 0057)。 */
@@ -53,7 +64,7 @@ export function studioDiffPath(
     from: diff.from,
     to: diff.to,
   });
-  return `${studioPath(studioId)}/collections/${encodeURIComponent(collectionId)}/diff?${query.toString()}`;
+  return `${studioCollectionPath(studioId, collectionId)}/diff?${query.toString()}`;
 }
 
 /** 招待ページ。鍵を知っている人がメンバーとして参加する入口 (ADR 0043 の決定 1)。 */

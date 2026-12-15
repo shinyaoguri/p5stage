@@ -18,6 +18,9 @@
 import { DRAWER_CLOSE_ICON } from "../scripts/ui/drawer-head";
 import { ICONS } from "../scripts/ui/toolbar-button";
 import SiteLayout from "../layouts/SiteLayout.astro";
+import CollectionFolderList, {
+  type CollectionFolder,
+} from "../components/CollectionFolderList.astro";
 import UpdateNotice from "../components/UpdateNotice.astro";
 import {
   contrastRatio,
@@ -40,6 +43,55 @@ const tokens = readDesignTokens(tokensCss);
  * 型は `.astro` の default (Astro の内部型) を名指さず、描ける形だけを言う。
  */
 type TrialComponent = (props: Record<string, never>) => unknown;
+/**
+ * コレクションのフォルダの一覧の見本 (#917 / ADR 0140)。縮小画は見本なので空き (url: null)。
+ * 締切の日時は見本帳を開いた日に依らないよう固定する。
+ */
+const FOLDER_SPECIMENS: CollectionFolder[] = [
+  {
+    id: "specimen-open",
+    href: "#collection-folders-h",
+    title: "第 5 回 円と反復",
+    draft: false,
+    hostsOnly: false,
+    chip: { label: "受付中", now: true },
+    deadlineAt: Date.UTC(2099, 11, 18, 14, 59),
+    opensAt: null,
+    entryCount: 9,
+    thumbnails: [{ url: null }, { url: null }, { url: null }, { url: null }],
+    rest: 5,
+    workingCount: 3,
+  },
+  {
+    id: "specimen-before",
+    href: "#collection-folders-h",
+    title: "第 6 回 音に反応する",
+    draft: true,
+    hostsOnly: false,
+    chip: null,
+    deadlineAt: null,
+    opensAt: Date.UTC(2099, 11, 21, 0, 0),
+    entryCount: 0,
+    thumbnails: [],
+    rest: 0,
+    workingCount: 0,
+  },
+  {
+    id: "specimen-closed",
+    href: "#collection-folders-h",
+    title: "第 4 回 色と時間",
+    draft: false,
+    hostsOnly: true,
+    chip: { label: "受付を終えました", now: false },
+    deadlineAt: Date.UTC(2099, 11, 11, 14, 59),
+    opensAt: null,
+    entryCount: 2,
+    thumbnails: [{ url: null }, { url: null }],
+    rest: 0,
+    workingCount: 0,
+  },
+];
+
 const trials = Object.entries(
   import.meta.glob<{ default: TrialComponent }>(
     "../components/design-trials/*.astro",
@@ -365,6 +417,20 @@ const SECTIONS = [
         <code>--info</code> と「p5stage」の語で、作品の新しい保存版 (主色)
         と分ける。全画面の鑑賞中は札を出さず、右の「全画面を出る」ボタンに印だけを付ける。
       </p>
+
+      <h3 id="collection-folders-h">
+        コレクションのフォルダの一覧 (
+        <code>components/CollectionFolderList.astro</code>)
+      </h3>
+      <div class="design-specimen" id="collection-folders-specimen">
+        <CollectionFolderList folders={FOLDER_SPECIMENS} />
+      </div>
+      <p class="design-note">
+        スタジオのページで、コレクションを 1 行に 1 フォルダで並べる (ADR
+        0140)。左に題・札・受付の状態・締切の 1 行・件数・作業中の人数
+        (琥珀。所属者にだけ)、右に縮小画を最大 4
+        枚と残りの件数。狭い幅では縮小画を題の下に回す。行を押すとコレクションのページへ移る。
+      </p>
     </section>
 
     <section class="design-section" id="trials" aria-labelledby="trials-h">
@@ -535,6 +601,12 @@ const SECTIONS = [
     flex-wrap: wrap;
     gap: calc(var(--unit) * 2);
     align-items: center;
+  }
+
+  /* フォルダの一覧はスタジオのページのコレクションの欄 (名簿が右に並ぶ幅) で見せる。 */
+  #collection-folders-specimen > :global(*) {
+    flex: 1 1 100%;
+    max-width: 52rem;
   }
 
   .design-specimen-fields {
