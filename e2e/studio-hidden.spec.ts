@@ -23,6 +23,7 @@ import {
   entry,
   formsReady,
   freshLogin,
+  gotoCollection,
   inviteUrl,
   joinAsMember,
   memberContext,
@@ -67,6 +68,7 @@ test.describe("主催だけのコレクション", () => {
         "A の公開作品",
         "public"
       );
+      await gotoCollection(memberA, "試験");
       const panel = await openEntryPanel(collection(memberA, "試験"));
       await chooseSketch(panel, publicA);
       await panel.getByRole("button", { name: "出す", exact: true }).click();
@@ -105,7 +107,7 @@ test.describe("主催だけのコレクション", () => {
       ).toBe(404);
 
       // 主催は全部を見る。「メンバーに見せる」で一斉に見せる。
-      await page.reload();
+      await gotoCollection(page, "試験");
       await formsReady(page);
       for (const title of ["A の答案", "A の公開作品", "B の答案"]) {
         await expect(entry(page, "試験", title)).toBeVisible();
@@ -150,6 +152,7 @@ test.describe("コードを隠すピック", () => {
     const invite = await inviteUrl(page);
 
     // 付けられるのは限定公開の作品だけ。公開の作品を選んでいる間は押せない。
+    await gotoCollection(page, "出題");
     const panel = await openEntryPanel(collection(page, "出題"));
     const hideCode = panel.getByLabel(/コードを隠す/);
     await expect(hideCode).toBeDisabled();
@@ -192,6 +195,7 @@ test.describe("コードを隠すピック", () => {
     try {
       const member = await context.newPage();
       await joinAsMember(member, id, invite);
+      await gotoCollection(member, "出題");
       const hidden = entry(member, "出題", "動きの出題");
       await expect(hidden.locator("[data-code-hidden-mark]")).toBeVisible();
       // 作品ページへのリンクも、置いた版へのリンクも無い。動き (ホバー再生) の在りかはある。

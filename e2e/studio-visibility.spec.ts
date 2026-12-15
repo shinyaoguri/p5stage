@@ -24,6 +24,7 @@ import {
   addOwn,
   callApi,
   collection,
+  gotoCollection,
   createStudioAsHost,
   entry,
   inviteUrl,
@@ -63,6 +64,7 @@ test.describe("見える範囲を広げる", () => {
       };
 
       // members の間は、作品を出すダイアログに外から見える旨の案内は無い。
+      await gotoCollection(member, "展示");
       const first = await openEntryPanel(collection(member, "展示"));
       await expect(first.locator("[data-exposure-note]")).toHaveCount(0);
       await first.getByRole("button", { name: "やめる" }).click();
@@ -84,6 +86,7 @@ test.describe("見える範囲を広げる", () => {
         "URL を知る人が見られます"
       );
       // 主催とメンバーには、出された作品が全部見える。
+      await gotoCollection(page, "展示");
       await expect(entry(page, "展示", hidden.title)).toBeVisible();
 
       // 未ログインの人にもページが見える。共有キャッシュにも検索にも載せない。
@@ -96,11 +99,8 @@ test.describe("見える範囲を広げる", () => {
         /noindex/
       );
       await expect(outsider.locator("#studio-title")).toHaveText(title);
-      await expect(entry(outsider, "展示", shown.title)).toBeVisible();
-      await expect(entry(outsider, "展示", hidden.title)).toHaveCount(0);
 
-      // 外の人には、作品を出す口も、主催向けの欄も、メンバーの名前も出さない。
-      await expect(outsider.locator("[data-open-entry]")).toHaveCount(0);
+      // 外の人には、主催向けの欄も、メンバーの名前も出さない。
       await expect(outsider.locator("#studio-role")).toHaveCount(0);
       await expect(outsider.locator("#studio-invite")).toHaveCount(0);
       await expect(outsider.locator("#studio-access")).toHaveCount(0);
@@ -115,6 +115,12 @@ test.describe("見える範囲を広げる", () => {
       await expect(outsider.locator("#studio-join-closed")).toContainText(
         "招待 URL"
       );
+
+      // コレクションのページ (#917) でも、外の人に見えるのは公開の作品だけで、作品を出す口は無い。
+      await gotoCollection(outsider, "展示");
+      await expect(entry(outsider, "展示", shown.title)).toBeVisible();
+      await expect(entry(outsider, "展示", hidden.title)).toHaveCount(0);
+      await expect(outsider.locator("[data-open-entry]")).toHaveCount(0);
 
       // 外に開いたスタジオでは、作品を出す欄で外から見えることを知らせる。
       // 作者が出し直すと、そのときの範囲で記録し直され、外から見えるようになる。

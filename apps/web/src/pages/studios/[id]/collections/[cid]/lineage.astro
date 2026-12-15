@@ -20,7 +20,11 @@ import {
   LINEAGE_LIMIT,
   lineageTree,
 } from "../../../../../lib/studios/lineage";
-import { STUDIOS_PATH, studioPath } from "../../../../../lib/studios/paths";
+import {
+  STUDIOS_PATH,
+  studioCollectionPath,
+  studioPath,
+} from "../../../../../lib/studios/paths";
 import { loadCollectionLineage } from "../../../../../lib/studios/store";
 import { currentSession } from "../../../../../lib/session/context";
 
@@ -61,6 +65,10 @@ const submitted = lineage.entries.filter((entry) => entry.submitted).length;
       <a href={STUDIOS_PATH}>スタジオ</a>
       <span aria-hidden="true">/</span>
       <a href={studioPath(studio.id)}>{studio.title}</a>
+      <span aria-hidden="true">/</span>
+      <a href={studioCollectionPath(studio.id, collection.id)}>
+        {collection.title}
+      </a>
     </p>
     <h1>{collection.title} の系譜</h1>
     <p class="meta">

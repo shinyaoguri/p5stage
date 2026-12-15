@@ -24,6 +24,7 @@ import {
   collectionMenu,
   createStudioAsHost,
   formsReady,
+  gotoCollection,
   inviteUrl,
   joinAsMember,
   memberContext,
@@ -51,10 +52,10 @@ test.describe("進み具合と差分", () => {
       title: "課題",
       deadline: "2099-04-17T23:59",
     });
-    const invite = await inviteUrl(page);
     const progressHref = await collection(page, "課題")
       .locator("[data-progress-link]")
       .getAttribute("href");
+    const invite = await inviteUrl(page);
     expect(progressHref).toMatch(
       new RegExp(`^/studios/${id}/collections/[A-Za-z0-9_-]{16}/progress$`)
     );
@@ -78,7 +79,7 @@ test.describe("進み具合と差分", () => {
       await saveAgain(editor);
 
       // 主催の進み具合。
-      await page.goto(`/studios/${id}`);
+      await gotoCollection(page, "課題", id);
       await formsReady(page);
       await collectionMenu(collection(page, "課題"), "進み具合");
       await expect(page).toHaveURL(progressPath);

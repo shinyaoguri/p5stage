@@ -19,6 +19,7 @@ import {
   collectionMenu,
   createStudioAsHost,
   formsReady,
+  gotoCollection,
   inviteUrl,
   joinAsMember,
   memberContext,
@@ -80,6 +81,7 @@ test.describe("雛形と系譜", () => {
     try {
       const member = await context.newPage();
       await joinAsMember(member, id, invite);
+      await gotoCollection(member, "第 1 回");
       await formsReady(member);
       const start = collection(member, "第 1 回").locator(
         "[data-start-template]"
@@ -95,7 +97,7 @@ test.describe("雛形と系譜", () => {
       expect(forkId).not.toBe("");
 
       // できた派生をコレクションに出す。
-      await member.goto(`/studios/${id}`);
+      await gotoCollection(member, "第 1 回", id);
       expect(
         await callApi(
           member,
@@ -112,7 +114,7 @@ test.describe("雛形と系譜", () => {
       expect(await statusOf(member, lineageHref)).toBe(404);
 
       // 主催の系譜。
-      await page.goto(`/studios/${id}`);
+      await gotoCollection(page, "第 1 回", id);
       await formsReady(page);
       await collectionMenu(collection(page, "第 1 回"), "系譜");
       await expect(page).toHaveURL(lineageHref);

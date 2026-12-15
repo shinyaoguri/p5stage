@@ -81,6 +81,17 @@ interface Props {
    * 欄が本文の下に回って幅が取れるので、普通のグリッドに戻す。
    */
   rail?: boolean;
+  /**
+   * カードがコレクションで作業中か (#917 / #762 の決定「案 B」)。渡すのは**コレクションの
+   * ページだけ**で、作業中のカードには「ライブ」の代わりに「作業中」の札を、同じ琥珀の枠と
+   * 一緒に出す。`<li>` にも `data-working` を付ける (絞り込みのチップが読む)。
+   *
+   * この札は `live-marks.ts` に外させない (`data-live-sketch-id` を付けない)。外す根拠の
+   * `/api/sketches/live` は公開のライブしか載せず、スタジオの所属者にだけ見せるライブ
+   * (ADR 0131) を「終わった」と取り違えるため (#921)。作業が終わった後も、読み直すまでは
+   * 札が残る。
+   */
+  working?: (card: SketchCard, index: number) => boolean;
 }
 
 const {
@@ -90,6 +101,7 @@ const {
   nextHref = null,
   shelf = false,
   rail = false,
+  working,
 } = Astro.props;
 
 /**
@@ -202,8 +214,9 @@ const sizable = !loose && !shelf && !rail;
         // リンクの無いカード (コードを隠したスタジオのピック — ADR 0055) は <div> で描く。
         const Card = card.href === null ? "div" : "a";
         const name = authorName?.(card, index) ?? null;
+        const isWorking = working?.(card, index) ?? false;
         return (
-          <li>
+          <li data-working={isWorking ? "" : undefined}>
             <Card
               class="card"
               href={card.href ?? undefined}
@@ -268,10 +281,16 @@ const sizable = !loose && !shelf && !rail;
               {/* ライブ中 (#205)。サムネイルの左上に重ねるが、DOM では名前の後に置く — リンクの
                 読み上げが「作品名 作者 ライブ中」の順になる。最大 60 秒遅れうる (card.ts)。
                 開いたままでも、終わったライブの印は live-marks.ts が後から外す (#428) */}
-              {card.live && (
-                <span class="card-live" data-live-sketch-id={card.id}>
-                  ライブ
+              {isWorking ? (
+                <span class="card-live" data-working-mark>
+                  作業中
                 </span>
+              ) : (
+                card.live && (
+                  <span class="card-live" data-live-sketch-id={card.id}>
+                    ライブ
+                  </span>
+                )
               )}
               {/* 元の Gist が消えた作品 (#224 — いいねした作品の一覧にだけ並ぶ)。作品ページの帯
                 「元になった Gist は GitHub 上で削除されました」と言葉を揃える */}

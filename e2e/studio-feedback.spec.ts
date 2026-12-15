@@ -23,6 +23,7 @@ import {
   createStudioAsHost,
   entry,
   freshLogin,
+  gotoCollection,
   inviteUrl,
   joinAsMember,
   memberContext,
@@ -88,7 +89,7 @@ test.describe("スタジオの感想", () => {
       const listPath = `/api/studios/${studioId}/collections/${collectionId}/entries/${sketchId}/feedback`;
 
       // 主催が書く。書いた後はカードの件数が変わる。
-      await page.reload();
+      await gotoCollection(page, COLLECTION);
       await expect(feedbackButton(page)).toHaveText("感想を書く");
       let dialog = await openFeedback(page);
       await expect(dialog.locator("[data-feedback-empty]")).toBeVisible();
@@ -129,13 +130,13 @@ test.describe("スタジオの感想", () => {
 
       // 非所属者: 公開作品の行は見えるが、感想は件数も見せず、API も無いと答える。
       const outsider = await outsiderCtx.newPage();
-      await outsider.goto(`/studios/${studioId}`);
+      await gotoCollection(outsider, COLLECTION, studioId);
       await expect(entry(outsider, COLLECTION, SKETCH_TITLE)).toBeVisible();
       await expect(feedbackButton(outsider)).toHaveCount(0);
       expect(await callApi(outsider, "GET", listPath)).toBe(401);
       await openEditor(outsider);
       await login(outsider);
-      await outsider.goto(`/studios/${studioId}`);
+      await gotoCollection(outsider, COLLECTION, studioId);
       await expect(feedbackButton(outsider)).toHaveCount(0);
       expect(await callApi(outsider, "GET", listPath)).toBe(404);
       expect(

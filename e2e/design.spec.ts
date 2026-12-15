@@ -67,7 +67,13 @@ test.describe("見本帳", () => {
     await page.goto("/design");
     await expect(page.locator("#components .button-primary")).toBeVisible();
     await expect(page.locator("#components .field")).toHaveCount(3);
-    await expect(page.locator("#components .chip")).toHaveCount(3);
+    // フォルダの一覧の見本 (#917) も札を持つので、札の見本の 3 つだけを数える。
+    await expect(
+      page.locator("#components .chip:not(#collection-folders-specimen *)")
+    ).toHaveCount(3);
+    await expect(
+      page.locator("#collection-folders-specimen [data-collection-folder]")
+    ).toHaveCount(3);
     await expect(page.locator("#components .drawer-head")).toHaveCSS(
       "height",
       "44px"
@@ -357,55 +363,41 @@ test.describe("コレクションのページの案 (#762)", () => {
   });
 });
 
-test.describe("スタジオのページのコレクションの一覧の案 (#762)", () => {
+test.describe("コレクションのフォルダの一覧 (#917 / ADR 0140)", () => {
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`3 案とも題・受付の状態・件数・縮小画・作業中の人数を出し、狭い画面に収まる (${colorScheme})`, async ({
+    test(`部品の見本が題・受付の状態・件数・縮小画・作業中の人数を出し、狭い画面に収まる (${colorScheme})`, async ({
       page,
     }) => {
       await page.emulateMedia({ colorScheme });
       await page.setViewportSize({ width: 360, height: 800 });
-      await page.goto("/design#trial-collection-folders");
-      const trial = page.locator("#trial-collection-folders");
-      await expect(trial.locator(".design-trial-issue")).toHaveAttribute(
-        "href",
-        /\/issues\/762$/
+      await page.goto("/design#collection-folders-h");
+      // 試行は消した (確定した部品だけが残る — ADR 0114)。
+      await expect(page.locator("#trial-collection-folders")).toHaveCount(0);
+      const specimen = page.locator("#collection-folders-specimen");
+      const folders = specimen.locator("[data-collection-folder]");
+      await expect(folders).toHaveCount(3);
+      const first = folders.first();
+      await expect(first.locator("[data-folder-title]")).toHaveText(
+        "第 5 回 円と反復"
       );
-      const options = trial.locator(".design-trial-option");
-      await expect(options).toHaveCount(3);
-      await expect(trial.locator("iframe, video")).toHaveCount(0);
-
-      for (const option of await options.all()) {
-        const folders = option.locator("[data-folder]");
-        await expect(folders).toHaveCount(4);
-        const first = folders.first();
-        await expect(first.locator('[data-part="title"]')).toHaveText(
-          "第 5 回 円と反復"
-        );
-        await expect(first.locator('[data-part="state"]')).toContainText(
-          "受付中"
-        );
-        await expect(first.locator('[data-part="count"]')).toHaveText("9 作品");
-        await expect(first.locator('[data-part="working"]')).toHaveText(
-          "3 人が作業中"
-        );
-        expect(await first.locator(".cf-art").count()).toBeGreaterThanOrEqual(
-          1
-        );
-        // 作業中の人が居ないコレクションには「作業中」を出さない。
-        await expect(
-          option
-            .locator("[data-folder]", { hasText: "音に反応する" })
-            .locator('[data-part="working"]')
-        ).toHaveCount(0);
-        // 中身はコレクションのページで見る (見本では案の方へ移る)。
-        await expect(first.locator("a")).toHaveAttribute(
-          "href",
-          "#trial-collection-page"
-        );
-        expect(
-          await option.evaluate((el) => el.scrollWidth - el.clientWidth)
-        ).toBeLessThanOrEqual(0);
-      }
+      await expect(first.locator("[data-deadline-chip]")).toHaveText("受付中");
+      await expect(first.locator("[data-folder-count]")).toHaveText("9 作品");
+      await expect(first.locator("[data-folder-working]")).toHaveText(
+        "3 人が作業中"
+      );
+      await expect(first.locator(".folder-thumb")).toHaveCount(4);
+      await expect(first.locator("[data-folder-more]")).toHaveText("+5");
+      // 作業中が居ない・作品が無いフォルダには、人数も縮小画も出さない。
+      const empty = folders.nth(1);
+      await expect(empty.locator("[data-folder-working]")).toHaveCount(0);
+      await expect(empty.locator(".folder-thumb")).toHaveCount(0);
+      await expect(empty).toContainText("まだ作品はありません");
+      await expect(empty.locator("[data-folder-when]")).toContainText(
+        "受付開始"
+      );
+      expect(
+        await specimen.evaluate((el) => el.scrollWidth - el.clientWidth)
+      ).toBeLessThanOrEqual(0);
     });
   }
 });

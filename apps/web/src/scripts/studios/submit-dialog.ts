@@ -29,7 +29,7 @@ import { publicOnlyBlocks } from "../../lib/studios/access";
 import type { Visibility } from "../../lib/sketches/sketch";
 import { GIST_CLONE_SUBMIT_NOTICE } from "../../lib/studios/gist-clone";
 import { SHARE_WORK_SUBMIT_NOTICE } from "../../lib/studios/share-work";
-import { studioPath } from "../../lib/studios/paths";
+import { studioCollectionPath } from "../../lib/studios/paths";
 import {
   submitAction,
   submitActionLabel,
@@ -79,8 +79,8 @@ export interface StudioSubmitDialogOptions {
    * 変更が残っていない) ときだけ ok を返す。
    */
   save(first: FirstSaveChoice): Promise<SubmitSaveResult>;
-  /** 出せた。トーストなどで知らせる。 */
-  onSubmitted(message: string, studioUrl: string): void;
+  /** 出せた。トーストなどで知らせる。`collectionUrl` は出した先のコレクションのページ。 */
+  onSubmitted(message: string, collectionUrl: string): void;
 }
 
 /** URL を知る人に見えるスタジオの知らせ。スタジオのページの出す欄と同じ言葉。 */
@@ -553,7 +553,7 @@ export class StudioSubmitDialog {
       this.#dialog.close();
       this.#options.onSubmitted(
         `「${studio.title}」の「${collection.title}」に${verb}`,
-        studioPath(studio.id)
+        studioCollectionPath(studio.id, collection.id)
       );
     } finally {
       this.#setBusy(false);

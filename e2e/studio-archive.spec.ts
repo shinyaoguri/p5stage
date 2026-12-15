@@ -20,7 +20,10 @@ import {
   collection,
   createStudioAsHost,
   entry,
+  folder,
   formsReady,
+  gotoCollection,
+  gotoStudio,
   inviteUrl,
   joinAsMember,
   memberContext,
@@ -72,6 +75,11 @@ test.describe("受付の終了", () => {
       // メンバーの側: 作品は読めるが、出す欄も取り下げも無い。
       await member.reload();
       await expect(member.locator(".studio-archived")).toBeVisible();
+      await gotoCollection(member, "お題");
+      // コレクションのページにも、出す口が無い理由を出す (#917)。
+      await expect(
+        collection(member, "お題").locator("[data-studio-archived]")
+      ).toBeVisible();
       await expect(entry(member, "お題", sketch.title)).toBeVisible();
       await expect(
         collection(member, "お題").locator("[data-open-entry]")
@@ -90,8 +98,12 @@ test.describe("受付の終了", () => {
       await expect(
         reception.getByRole("button", { name: "受付を閉じる" })
       ).toBeVisible();
-      await member.reload();
+      await gotoStudio(member);
       await expect(member.locator(".studio-archived")).toHaveCount(0);
+      await gotoCollection(member, "お題");
+      await expect(
+        collection(member, "お題").locator("[data-studio-archived]")
+      ).toHaveCount(0);
       await expect(
         collection(member, "お題").locator("[data-open-entry]")
       ).toHaveCount(1);
@@ -126,6 +138,7 @@ test.describe("次の回のための複製", () => {
       deadline: "2099-04-17T23:59",
     });
     await addCollection(page, { title: "第 2 回 (準備中)", draft: true });
+    await gotoCollection(page, "第 1 回");
     const sourceDeadline = await collection(page, "第 1 回")
       .locator("[data-deadline-line] time")
       .getAttribute("datetime");
@@ -170,7 +183,20 @@ test.describe("次の回のための複製", () => {
     await expect(page.locator("#studio-role")).toHaveText("あなたは主催です");
     await expect(page.locator(".studio-archived")).toHaveCount(0);
 
+    // メンバーは持ち越さない。
+    await expect(page.locator("#studio-members")).not.toContainText(
+      FAKE_SECOND_VIEWER.login
+    );
+    await expect(page.locator("#studio-members .count")).toHaveText("0");
+
     // コレクションの形は写り、作品は持ち越さない。準備中は準備中のまま。
+    await expect(
+      folder(page, "第 1 回").locator("[data-folder-count]")
+    ).toHaveText("0 作品");
+    await expect(
+      folder(page, "第 2 回 (準備中)").locator("[data-draft-mark]")
+    ).toBeVisible();
+    await gotoCollection(page, "第 1 回");
     const first = collection(page, "第 1 回");
     await expect(first).toContainText("circle() を使う");
     await expect(first.locator("[data-deadline-line] time")).toHaveAttribute(
@@ -178,14 +204,5 @@ test.describe("次の回のための複製", () => {
       sourceDeadline ?? ""
     );
     await expect(entry(page, "第 1 回", "元の回の作品")).toHaveCount(0);
-    await expect(
-      collection(page, "第 2 回 (準備中)").locator("[data-draft-mark]")
-    ).toBeVisible();
-
-    // メンバーは持ち越さない。
-    await expect(page.locator("#studio-members")).not.toContainText(
-      FAKE_SECOND_VIEWER.login
-    );
-    await expect(page.locator("#studio-members .count")).toHaveText("0");
   });
 });

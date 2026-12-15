@@ -69,7 +69,10 @@ for (const colorScheme of ["dark", "light"] as const) {
     const danger = page.locator("#components .button-danger");
     await danger.hover();
     expect((await marks(danger)).lines).toBe(0);
-    const label = page.locator("#components span.chip");
+    // 押せない札のチップ「タグ」。フォルダの一覧の見本 (#917) の札はリンクの中にあるので除く。
+    const label = page
+      .locator("#components span.chip")
+      .filter({ hasText: /^タグ$/ });
     await label.hover();
     expect((await marks(label)).lines).toBe(0);
   });

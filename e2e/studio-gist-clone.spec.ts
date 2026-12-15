@@ -30,6 +30,7 @@ import {
   createStudioAsHost,
   formsReady,
   freshLogin,
+  gotoCollection,
   inviteUrl,
   memberContext,
   chooseSketch,
@@ -100,6 +101,7 @@ test.describe("Gist のまとめての取得", () => {
         id: await saveMemberSketch(member, id, "オンにする前の作品"),
         title: "オンにする前の作品",
       };
+      await gotoCollection(member, "課題");
       await formsReady(member);
       await expect(
         collection(member, "課題").locator("[data-gist-clone-notice]")
@@ -160,7 +162,7 @@ test.describe("Gist のまとめての取得", () => {
         "Gist (保存した全部の版) をまとめて手元に取得できます"
       );
 
-      await member.goto(`/studios/${id}`);
+      await gotoCollection(member, "課題", id);
       const panelOn = await openEntryPanel(collection(member, "課題"));
       await expect(panelOn.locator("[data-gist-clone-notice]")).toContainText(
         "出すと、この作品も取得の対象になります"

@@ -22,6 +22,7 @@ import {
   entry,
   formsReady,
   freshLogin,
+  gotoCollection,
   inviteUrl,
   joinAsMember,
   memberContext,
@@ -86,7 +87,7 @@ test.describe("メンバーを外す", () => {
       ).toBeVisible();
 
       // 外した人の作品はコレクションに残る。
-      await page.goto(`/studios/${id}`);
+      await gotoCollection(page, "お題", id);
       await expect(entry(page, "お題", sketch.title)).toBeVisible();
 
       // 外された人には見えず (見える範囲は所属者だけ)、招待 URL からも戻れない。

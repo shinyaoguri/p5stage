@@ -1,0 +1,270 @@
+---
+/**
+ * スタジオのページの、コレクションをフォルダとして並べる一覧 (#762 の決定「案 B」 / #917)。
+ *
+ * 1 行に 1 フォルダ。左に題・札・受付の状態・締切の 1 行・件数・「N 人が作業中」を縦に揃え、
+ * 右に縮小画を最大 4 枚 (`FOLDER_THUMBNAIL_LIMIT`) と残りの件数 (+N) を置く。狭い幅では
+ * 縮小画を題の下に回す (コンテナの幅で切り替える — 名簿が右に並ぶ幅でも崩れない)。
+ * 行全体がコレクションのページへのリンクになる。中身 (作品・操作) はそのページで見る。
+ *
+ * 縮小画は作者が登録したサムネイル (ADR 0134) で、動かさない。読み上げは題と件数が
+ * 受け持つので、縮小画は飾り (`aria-hidden`)。
+ *
+ * 見本帳の「部品」にも同じ部品を載せる (`pages/design.astro`)。
+ */
+import LocalTime from "./LocalTime.astro";
+import type { ReceivingChip } from "../lib/studios/collection-page";
+
+export interface CollectionFolder {
+  readonly id: string;
+  /** コレクションのページ (`studioCollectionPath`)。 */
+  readonly href: string;
+  readonly title: string;
+  /** 準備中 (メンバーには見えない — 主催にだけ並ぶ)。 */
+  readonly draft: boolean;
+  /** 主催だけが見るコレクション (#273)。 */
+  readonly hostsOnly: boolean;
+  /** 受付の札 (`receivingChip`)。出さないなら null。 */
+  readonly chip: ReceivingChip | null;
+  /** 締切 (あれば締切を、無ければ受付の開始を 1 行で出す)。 */
+  readonly deadlineAt: number | null;
+  readonly opensAt: number | null;
+  /** 見ている人に見える出された作品の数。 */
+  readonly entryCount: number;
+  /** 縮小画 (新しく出された順、最大 4 枚)。撮れていなければ url は null。 */
+  readonly thumbnails: readonly { readonly url: string | null }[];
+  /** 縮小画に出し切れなかった数。 */
+  readonly rest: number;
+  /** 作業中の人数。所属していない閲覧者には出さない (null)。0 なら出さない。 */
+  readonly workingCount: number | null;
+}
+
+interface Props {
+  folders: readonly CollectionFolder[];
+}
+
+const { folders } = Astro.props;
+---
+
+<ol class="folder-list" data-collection-folders>
+  {folders.map((folder) => (
+    <li class="folder" data-collection-folder data-collection-id={folder.id}>
+      <a class="folder-link" href={folder.href}>
+        <span class="folder-body">
+          <span class="folder-title" data-folder-title>
+            {folder.title}
+          </span>
+          {(folder.draft ||
+            folder.hostsOnly ||
+            folder.chip !== null ||
+            folder.deadlineAt !== null ||
+            folder.opensAt !== null) && (
+            <span class="folder-state">
+              {folder.draft && (
+                <span class="chip chip-small chip-scope" data-draft-mark>
+                  準備中
+                </span>
+              )}
+              {folder.hostsOnly && (
+                <span class="chip chip-small chip-scope" data-hosts-only-mark>
+                  主催だけが見ています
+                </span>
+              )}
+              {folder.chip !== null && (
+                <span
+                  class:list={[
+                    "chip",
+                    "chip-small",
+                    folder.chip.now ? "chip-now" : "chip-scope",
+                  ]}
+                  data-deadline-chip
+                >
+                  {folder.chip.label}
+                </span>
+              )}
+              {folder.deadlineAt !== null ? (
+                <span class="folder-meta" data-folder-when>
+                  締切 <LocalTime value={folder.deadlineAt} />
+                </span>
+              ) : (
+                folder.opensAt !== null && (
+                  <span class="folder-meta" data-folder-when>
+                    受付開始 <LocalTime value={folder.opensAt} />
+                  </span>
+                )
+              )}
+            </span>
+          )}
+          <span class="folder-counts">
+            <span class="folder-meta" data-folder-count>
+              {folder.entryCount} 作品
+            </span>
+            {folder.workingCount !== null && folder.workingCount > 0 && (
+              <span class="folder-working" data-folder-working>
+                {folder.workingCount} 人が作業中
+              </span>
+            )}
+          </span>
+        </span>
+        <span class="folder-thumbs" aria-hidden="true">
+          {folder.thumbnails.length === 0 ? (
+            <span class="folder-empty">まだ作品はありません</span>
+          ) : (
+            folder.thumbnails.map((thumbnail) =>
+              thumbnail.url === null ? (
+                <span class="folder-thumb folder-thumb-blank" />
+              ) : (
+                <img
+                  class="folder-thumb"
+                  src={thumbnail.url}
+                  alt=""
+                  loading="lazy"
+                />
+              )
+            )
+          )}
+          {folder.rest > 0 && (
+            <span class="folder-more" data-folder-more>
+              +{folder.rest}
+            </span>
+          )}
+        </span>
+      </a>
+    </li>
+  ))}
+</ol>
+
+<style>
+  .folder-list {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    container: collection-folders / inline-size;
+  }
+
+  .folder {
+    border-top: var(--stroke-rule) solid var(--rule);
+  }
+
+  .folder:last-child {
+    border-bottom: var(--stroke-rule) solid var(--rule);
+  }
+
+  .folder-link {
+    display: grid;
+    gap: var(--unit);
+    min-width: 0;
+    padding: var(--unit) 0;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .folder-link:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .folder-link:hover .folder-title {
+    color: var(--accent);
+  }
+
+  .folder-body {
+    display: grid;
+    min-width: 0;
+    align-content: start;
+    gap: calc(var(--unit) / 2);
+  }
+
+  .folder-title {
+    font-size: 1.0625rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .folder-state,
+  .folder-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2) var(--unit);
+    align-items: center;
+  }
+
+  /* 札のチップは長い文言を狭い画面で折り返す (chip.css は折り返さない)。 */
+  .folder-state .chip {
+    white-space: normal;
+  }
+
+  .folder-meta {
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  /* 「N 人が作業中」は琥珀の点と文字 (いま書いていますの棚の見出しと同じ作法)。 */
+  .folder-working {
+    display: inline-flex;
+    gap: 0.3125rem;
+    align-items: center;
+    color: var(--live);
+    font-size: var(--text-label);
+    font-weight: 700;
+  }
+
+  .folder-working::before {
+    width: 0.4375rem;
+    height: 0.4375rem;
+    background: var(--live);
+    content: "";
+  }
+
+  /* 縮小画の帯。4 枚と、残りの数のマス。狭い幅では題の下に回る。 */
+  .folder-thumbs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 3.5rem));
+    gap: var(--tile-gap);
+  }
+
+  .folder-thumb {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    background: var(--ink);
+  }
+
+  .folder-thumb-blank {
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
+  }
+
+  .folder-more {
+    display: grid;
+    place-items: center;
+    border: var(--stroke-rule) solid var(--rule);
+    color: var(--fg);
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+  }
+
+  .folder-empty {
+    display: grid;
+    grid-column: 1 / -1;
+    padding: calc(var(--unit) / 2) var(--unit);
+    place-items: center;
+    border: var(--stroke-rule) dashed var(--rule);
+    color: var(--muted);
+    font-size: var(--text-label);
+    text-align: center;
+  }
+
+  @container collection-folders (width >= 34rem) {
+    .folder-link {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: calc(var(--unit) * 2);
+      align-items: center;
+    }
+
+    .folder-thumbs {
+      width: calc(3.5rem * 5 + var(--tile-gap) * 4);
+    }
+  }
+</style>

@@ -24,6 +24,7 @@
 
 import type { SketchCard } from "../sketches/card";
 import { toStudioLiveCards } from "../sketches/card";
+import type { SketchWithOwner } from "../sketches/sketch";
 import type { StudioRole } from "./studio";
 import { listMemberLiveSketches } from "./store";
 
@@ -94,11 +95,40 @@ export function pickStudioLive<T extends LiveScopeSketch>(
 }
 
 /**
- * 「いま書いています」に並べるカード。所属していない閲覧者には問い合わせずに null、
- * 並べる作品が無ければ null。
+ * 所属者のライブ中の作品の候補 (ライブの新しい順)。「いま書いています」の棚とコレクションの
+ * 作業中のタイル (#917) が同じ候補から選ぶ (`pickStudioLive`)。所属していない閲覧者には
+ * 問い合わせずに空を返す — ライブの欄は誰が所属者かを明かすので、非所属者には出さない。
+ */
+export async function listStudioLiveCandidates(
+  db: D1Database,
+  studioId: string,
+  role: StudioRole | null
+): Promise<SketchWithOwner[]> {
+  if (role === null) return [];
+  return listMemberLiveSketches(db, studioId, CANDIDATE_LIMIT);
+}
+
+/**
+ * 「いま書いています」に並べるカード。並べる作品が無ければ null。
  *
  * `collections` はページが見ている人に合わせて絞った後のもの (`loadStudioPage`)。
  * カードは「ライブ」の表示を出せるものだけ (`card.live` — トップの棚と同じ作法)。
+ */
+export function studioLiveShelf(
+  candidates: readonly SketchWithOwner[],
+  collections: readonly LiveScopeCollection[],
+  thumbnailOrigin: string | null
+): SketchCard[] | null {
+  const sketches = pickStudioLive(candidates, collections, STUDIO_LIVE_LIMIT);
+  const cards = toStudioLiveCards(sketches, thumbnailOrigin).filter(
+    (card) => card.live
+  );
+  return cards.length > 0 ? cards : null;
+}
+
+/**
+ * 「いま書いています」に並べるカード。所属していない閲覧者には問い合わせずに null、
+ * 並べる作品が無ければ null。
  */
 export async function loadStudioLive(
   db: D1Database,
@@ -108,13 +138,9 @@ export async function loadStudioLive(
   thumbnailOrigin: string | null
 ): Promise<SketchCard[] | null> {
   if (role === null) return null;
-  const sketches = pickStudioLive(
-    await listMemberLiveSketches(db, studioId, CANDIDATE_LIMIT),
+  return studioLiveShelf(
+    await listStudioLiveCandidates(db, studioId, role),
     collections,
-    STUDIO_LIVE_LIMIT
+    thumbnailOrigin
   );
-  const cards = toStudioLiveCards(sketches, thumbnailOrigin).filter(
-    (card) => card.live
-  );
-  return cards.length > 0 ? cards : null;
 }
