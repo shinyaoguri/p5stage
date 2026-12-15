@@ -2,7 +2,8 @@
  * 作品ページの版のシークバー (#399 / ADR 0062) の判断。
  *
  * ここが緩むと、右端が最新でないシークバーで「最新へ戻る」が別の版を指したり、
- * 行き来のたびに同じ版を取り直してリクエストが増えたりする。
+ * 行き来のたびに同じ版を取り直してリクエストが増えたり、長いライブを追う間に届いた版を
+ * すべてメモリに抱え続けたりする (#912)。
  */
 
 import { describe, expect, it, vi } from "vitest";
@@ -10,6 +11,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   appendHead,
   prependOlder,
+  REVISION_CACHE_MAX_ENTRIES,
+  revisionBytes,
   RevisionCache,
   revisionFromSearch,
   scrubPosition,
@@ -202,5 +205,267 @@ describe("RevisionCache", () => {
     expect(cache.has(A)).toBe(false);
     await expect(cache.get(A)).resolves.toEqual({ "sketch.js": "ok" });
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+});
+
+/** 外から resolve / reject できる取得 (取っている最中を作る)。 */
+function deferredFetcher() {
+  const waiting = new Map<
+    string,
+    {
+      resolve: (files: Record<string, string>) => void;
+      reject: (error: Error) => void;
+    }
+  >();
+  const fetcher = vi.fn(
+    (revision: string) =>
+      new Promise<Record<string, string>>((resolve, reject) => {
+        waiting.set(revision, { resolve, reject });
+      })
+  );
+  return {
+    fetcher,
+    resolve(revision: string, files: Record<string, string> = {}) {
+      waiting.get(revision)?.resolve({ "sketch.js": revision, ...files });
+    },
+    reject(revision: string) {
+      waiting.get(revision)?.reject(new Error("404"));
+    },
+  };
+}
+
+/** 版の SHA を中身にして返す取得。 */
+function echoFetcher() {
+  return vi.fn(async (revision: string) => ({ "sketch.js": revision }));
+}
+
+/**
+ * 作品ページの閲覧者の真似 (`SketchView`)。取れた版を画面に出し、実行もする。
+ * 画面に出ている版と実行中の版をキャッシュに守らせる。
+ */
+class FakeViewer {
+  viewing: string | null = null;
+  running: string | null = null;
+  readonly fetcher = echoFetcher();
+  readonly cache: RevisionCache;
+  readonly #fetched = new Set<string>();
+  refetches = 0;
+
+  constructor(options: { maxEntries?: number } = {}) {
+    this.cache = new RevisionCache(
+      (revision) => {
+        if (this.#fetched.has(revision)) this.refetches += 1;
+        this.#fetched.add(revision);
+        return this.fetcher(revision);
+      },
+      { ...options, pinned: () => [this.viewing, this.running] }
+    );
+  }
+
+  /** 開いた時点の版 (DOM にある)。 */
+  open(revision: string): void {
+    this.#fetched.add(revision);
+    this.cache.seed(revision, { "sketch.js": revision });
+    this.viewing = revision;
+    this.running = revision;
+  }
+
+  async show(revision: string): Promise<void> {
+    await this.cache.get(revision);
+    this.viewing = revision;
+    this.running = revision;
+  }
+}
+
+describe("RevisionCache の上限 (#912)", () => {
+  it("件数の上限を超えたら、最近使っていない版から手放す", async () => {
+    const fetcher = echoFetcher();
+    const cache = new RevisionCache(fetcher, { maxEntries: 3 });
+
+    await cache.get(A);
+    await cache.get(B);
+    await cache.get(C);
+    // A を使い直したので、いちばん使っていないのは B。
+    await cache.get(A);
+    await cache.get(D);
+
+    expect(cache.size).toBe(3);
+    expect(cache.has(B)).toBe(false);
+    expect([A, C, D].every((revision) => cache.has(revision))).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+
+  it("容量の上限を超えたら、件数に余裕があっても古い方から手放す", async () => {
+    const cache = new RevisionCache(
+      async () => ({ "a.js": "x".repeat(99) }),
+      // 1 版 = (4 + 99) × 2 = 206 バイト。2 版までしか収まらない。
+      { maxEntries: 10, maxBytes: 500 }
+    );
+
+    await cache.get(A);
+    await cache.get(B);
+    expect(cache.bytes).toBe(412);
+    await cache.get(C);
+
+    expect(cache.has(A)).toBe(false);
+    expect(cache.size).toBe(2);
+    expect(cache.bytes).toBe(412);
+  });
+
+  it("画面に出ている版と実行中の版は、いちばん古くても手放さない", async () => {
+    const pinned = [A, B];
+    const cache = new RevisionCache(echoFetcher(), {
+      maxEntries: 2,
+      pinned: () => pinned,
+    });
+    cache.seed(A, { "sketch.js": "seeded" });
+    await cache.get(B);
+    await cache.get(C);
+    await cache.get(D);
+
+    expect(cache.has(A)).toBe(true);
+    expect(cache.has(B)).toBe(true);
+    // C は守られていないので、D が来た時点で手放す。D はいま取れた版なので持つ。
+    expect(cache.has(C)).toBe(false);
+    expect(cache.has(D)).toBe(true);
+  });
+
+  it("取っている最中の版は、他の版で溢れても手放さず、取れたら覚える (二重に取らない)", async () => {
+    const pending = deferredFetcher();
+    const cache = new RevisionCache(pending.fetcher, { maxEntries: 2 });
+
+    const slow = cache.get(A);
+    for (const revision of [B, C, D]) {
+      const done = cache.get(revision);
+      pending.resolve(revision);
+      await done;
+    }
+    // 取っている最中にもう一度来ても、同じ取得を待つ。
+    expect(cache.get(A)).toBe(slow);
+    pending.resolve(A);
+    await expect(slow).resolves.toEqual({ "sketch.js": A });
+
+    await cache.get(A);
+    expect(cache.has(A)).toBe(true);
+    expect(pending.fetcher).toHaveBeenCalledTimes(4);
+  });
+
+  it("取っている最中に新しい版が届いても、両方を 1 回ずつ取って覚える", async () => {
+    const pending = deferredFetcher();
+    const cache = new RevisionCache(pending.fetcher);
+
+    // 閲覧者が過去の版 A で止まった直後に、作者の保存で最新 B が届いた。
+    const scrub = cache.get(A);
+    const head = cache.get(B);
+    pending.resolve(B);
+    await head;
+    pending.resolve(A);
+    await scrub;
+
+    expect(cache.has(A)).toBe(true);
+    expect(cache.has(B)).toBe(true);
+    expect(pending.fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("1 版で容量の上限を超える版は、守られている間だけ持ち、外れたら次の整理で手放す", async () => {
+    let pinned: string[] = [];
+    const cache = new RevisionCache(
+      async (revision) =>
+        revision === A ? { "a.js": "x".repeat(1000) } : { "a.js": "x" },
+      { maxEntries: 10, maxBytes: 100, pinned: () => pinned }
+    );
+    await cache.get(B);
+
+    // 取れた直後は (これから画面に出すので) 持つ。上限に収めるため他の版を手放す。
+    await cache.get(A);
+    expect(cache.has(A)).toBe(true);
+    expect(cache.has(B)).toBe(false);
+
+    // 画面に出ている間は、他の版が来ても手放さない。
+    pinned = [A];
+    await cache.get(C);
+    expect(cache.has(A)).toBe(true);
+
+    // 別の版へ移った後の整理で手放す。
+    pinned = [C];
+    await cache.get(D);
+    expect(cache.has(A)).toBe(false);
+    expect(cache.bytes).toBeLessThanOrEqual(100);
+  });
+
+  it("手放した版は取り直す。取り直せなければ wasEvicted で分かり、失敗は覚えない", async () => {
+    const pending = deferredFetcher();
+    const cache = new RevisionCache(pending.fetcher, { maxEntries: 1 });
+    cache.seed(A, { "sketch.js": "seeded" });
+    const next = cache.get(B);
+    pending.resolve(B);
+    await next;
+    expect(cache.wasEvicted(A)).toBe(true);
+
+    // ライブが終わって、編集中の版が伏せられた (404)。
+    const refetch = cache.get(A);
+    pending.reject(A);
+    await expect(refetch).rejects.toThrow("404");
+    expect(cache.has(A)).toBe(false);
+    expect(cache.wasEvicted(A)).toBe(true);
+
+    // 次に来たときにもう一度取る。取れたら手放した印は消える。
+    const retry = cache.get(A);
+    pending.resolve(A);
+    await retry;
+    expect(cache.wasEvicted(A)).toBe(false);
+    expect(pending.fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it("一度も持っていない版が取れなくても、手放した版とは言わない", async () => {
+    const cache = new RevisionCache(async () => {
+      throw new Error("404");
+    });
+    await expect(cache.get(A)).rejects.toThrow("404");
+    expect(cache.wasEvicted(A)).toBe(false);
+  });
+
+  it("720 版を追ってから直近 20 版を往復しても、持つのは上限まで・取り直しは 0 (#908 の試験)", async () => {
+    const viewer = new FakeViewer();
+    viewer.open(sha(0));
+    for (let i = 1; i <= 720; i++) await viewer.show(sha(i));
+
+    const recent = Array.from({ length: REVISION_LIST_LIMIT }, (_, k) =>
+      sha(720 - k)
+    );
+    for (let sweep = 0; sweep < 38; sweep++) {
+      for (const revision of sweep % 2 === 0 ? recent : [...recent].reverse()) {
+        await viewer.show(revision);
+      }
+    }
+
+    expect(viewer.cache.size).toBe(REVISION_CACHE_MAX_ENTRIES);
+    expect(viewer.fetcher).toHaveBeenCalledTimes(720);
+    expect(viewer.refetches).toBe(0);
+  });
+
+  it("目盛りの外の版と直近 20 版を見比べても、取り直すのは最初の 1 回だけ (20 件では毎回取り直す)", async () => {
+    const viewer = new FakeViewer();
+    viewer.open(sha(0));
+    for (let i = 1; i <= 720; i++) await viewer.show(sha(i));
+
+    // 開いた時点の版 (720 版を追う間に手放した) と、直近 20 版を交互に見る。
+    for (let round = 0; round < 10; round++) {
+      await viewer.show(sha(0));
+      for (let k = 0; k < REVISION_LIST_LIMIT; k++) {
+        await viewer.show(sha(720 - k));
+      }
+    }
+
+    expect(viewer.refetches).toBe(1);
+  });
+});
+
+describe("revisionBytes", () => {
+  it("ファイル名と中身の長さを UTF-16 の 2 バイトで数える", () => {
+    expect(revisionBytes({ "sketch.js": "abc", "a.js": "あ" })).toBe(
+      (9 + 3 + 4 + 1) * 2
+    );
+    expect(revisionBytes({})).toBe(0);
   });
 });

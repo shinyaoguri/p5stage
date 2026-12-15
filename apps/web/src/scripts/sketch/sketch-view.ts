@@ -10,8 +10,9 @@
  * 位置も開いているファイルも失われる。
  *
  * #399 で「閲覧者がシークバーで版を行き来する」が加わった (ADR 0062)。差し替えの道は
- * 追従と同じで、**取った版はページの中で覚えておく** (`RevisionCache`)。どの版を
- * いつ見せるかと URL はシークバー (`revision-scrubber.ts`) が持つ。
+ * 追従と同じで、**取った版はページの中で覚えておく** (`RevisionCache`)。覚える量には
+ * 件数と容量の上限があり、画面に出ている版と実行中の版だけは手放さない (#912 / ADR 0142)。
+ * どの版をいつ見せるかと URL はシークバー (`revision-scrubber.ts`) が持つ。
  *
  * エディタ (Monaco) は積まない。閲覧に 943KB を配るのは割に合わない (#18)。
  */
@@ -226,8 +227,13 @@ export class SketchView {
     this.#running = this.#viewing;
 
     const sketchId = root.dataset.sketchId ?? "";
-    this.#cache = new RevisionCache((revision) =>
-      fetchRevision(sketchId, revision)
+    this.#cache = new RevisionCache(
+      (revision) => fetchRevision(sketchId, revision),
+      {
+        // 画面に出ている版と実行中の版は手放さない (#912)。取っている最中の版と、
+        // いま取れた版 (これから出す版) はキャッシュが自分で守る。
+        pinned: () => [this.#viewing, this.#running],
+      }
     );
     // 開いた時点の版は DOM にある。戻ってきたときに取り直さない。
     if (this.#viewing !== null && this.#blocks.length > 0) {
@@ -437,6 +443,9 @@ export class SketchView {
     } catch (error) {
       if (seq !== this.#seq) return "superseded";
       if (error instanceof RevisionUnavailable) return "unavailable";
+      // 一度出せたが手放した版が取り直せない (#912)。ライブが終わって編集中の版が
+      // 伏せられた・公開範囲が変わったなど、遷移しても開けないので前の版のまま留まる。
+      if (this.#cache.wasEvicted(revision)) return "unavailable";
       throw error;
     }
     if (seq !== this.#seq) return "superseded";
