@@ -40,7 +40,9 @@ npm run dev
 Claude Code・Codex などのコーディングエージェントに共通する指示 (Issue への紐づけ・実行環境の
 別オリジン分離・検証手順の参照先など) は [AGENTS.md](AGENTS.md) にあります。`AGENTS.md` を
 自動で読まないツールを使う場合は、作業の前に読ませてください。Claude Code 固有の指示は
-`CLAUDE.md` にあり、`AGENTS.md` を取り込んでいます。
+`CLAUDE.md` にあり、`AGENTS.md` を取り込んでいます。エージェントに確認なしで任せる操作・確かめてから
+行わせる操作・行わせない操作は [docs/agent-operations.md](docs/agent-operations.md) にまとめてあり、
+Claude Code の共有の設定 (`.claude/settings.json`) との食い違いは `npm test` が見ます。
 
 ## 検証
 
