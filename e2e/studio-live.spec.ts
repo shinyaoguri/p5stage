@@ -11,6 +11,8 @@
  * - 限定公開の作品でも、スタジオに出していればライブを始められ、所属者にだけ見える (#858 /
  *   ADR 0131)。所属者には編集中の版も届き、URL を知るだけの人には届かない。公開の一覧には出ない。
  *   公開へ変えると選択ごと取り消し、外へのライブには化けない
+ * - 所属者にだけ見せるライブの印は、スタジオのページを開いたままでも 1 分後に外れない (#921)。
+ *   開いたままの一覧から終わったライブの印を外す仕組み (#428) は公開のライブしか知らない
  * - 「作業中を見せ合う」コレクション (#859 / ADR 0131 決定 7〜11) に出した作品は、ライブを始めなくても
  *   作者がエディタで開いている間は所属者に見える (公開作品でも公開のライブにはならない)。作者は
  *   「この回はスタジオに見せない」で止められる。参加の画面とコレクションの見出しで知らせる
@@ -230,6 +232,69 @@ test("限定公開の作品をスタジオに出していれば、所属者に�
   } finally {
     await context.close();
     await anonymous.dispose();
+  }
+});
+
+test("所属者にだけ見せるライブの印は、スタジオのページを開いたままでも外れない (#921)", async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const id = await createStudioAsHost(page, {
+    title: `E2E 開いたままのスタジオのライブ ${Date.now()}`,
+  });
+  await addCollection(page, { title: "お題" });
+  const invite = await inviteUrl(page);
+
+  const context = await memberContext(browser);
+  try {
+    const member = await context.newPage();
+    await joinAsMember(member, id, invite);
+    const title = "開いたままで書くお題";
+    await openEditor(member);
+    await typeIntoEditor(
+      member,
+      "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
+    );
+    const sketchId = await saveNewSketch(member, title, "unlisted");
+    await member.goto(`/studios/${id}`);
+    await addOwn(member, "お題", { id: sketchId, title });
+
+    const editor = await context.newPage();
+    await editor.goto(`/edit?sketch=${sketchId}`);
+    await startLive(editor);
+
+    // 一覧のスクリプトは 1 分ごとにライブ中の作品 ID を引くので、時計を進めて待たずに確かめる。
+    await page.clock.install();
+    await expect
+      .poll(async () => {
+        await page.reload();
+        return liveCard(page, sketchId).locator(".card-live").count();
+      })
+      .toBe(1);
+    // 棚には所属者にだけ見せるライブしか無い (公開のライブの一覧には載らない)。
+    await expect(page.locator("[data-studio-live] a.card")).toHaveCount(1);
+
+    // 引き直す間隔を過ぎても、まだ書いている作品の印は残る。引いたなら、その応答を
+    // 受け取るまで待ってから確かめる (引かないなら待ちの上限で抜ける)。
+    const answered = page
+      .waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/sketches/live",
+        { timeout: 5_000 }
+      )
+      .catch(() => null);
+    await page.clock.runFor(60_000);
+    await (await answered)?.finished();
+    await expect(liveCard(page, sketchId).locator(".card-live")).toHaveText(
+      "ライブ"
+    );
+    // 琥珀の枠も印と一緒に残る (枠は印の有無で引く — SketchGrid.astro)。
+    await expect(liveCard(page, sketchId).locator(".thumb-box")).toHaveCSS(
+      "outline-style",
+      "solid"
+    );
+  } finally {
+    await context.close();
   }
 });
 

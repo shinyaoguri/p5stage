@@ -7,7 +7,11 @@
 
 import { describe, expect, it } from "vitest";
 
-import { hideCodeOfCard, toSketchCards } from "../src/lib/sketches/card";
+import {
+  hideCodeOfCard,
+  toSketchCards,
+  toStudioLiveCards,
+} from "../src/lib/sketches/card";
 import type { SketchWithOwner } from "../src/lib/sketches/sketch";
 
 const NOW = 1_800_000_000_000;
@@ -256,6 +260,36 @@ describe("toSketchCards", () => {
     // 凍結しても最後の版と過去の版は見せる (作品ページと同じ — ADR 0026)。
     expect(frozen?.thumbnailUrl).not.toBeNull();
     expect(frozen?.playback).not.toBeNull();
+  });
+});
+
+describe("toStudioLiveCards (「いま書いています」— #858 / ADR 0131)", () => {
+  it("所属者にだけ見せるライブには、開いたままの一覧に外させない印を付ける (#921)", () => {
+    // 外す仕組み (live-marks.ts) が引く `/api/sketches/live` は公開のライブしか載せない。
+    const [card] = toStudioLiveCards(
+      [sketch({ visibility: "unlisted", studioLiveSince: NOW })],
+      ORIGIN
+    );
+
+    expect(card?.live).toBe(true);
+    expect(card?.studioLive).toBe(true);
+  });
+
+  it("公開のライブは、ほかの一覧と同じく開いたままの一覧が外せる印にする", () => {
+    const [card] = toStudioLiveCards([sketch({ liveSince: NOW })], ORIGIN);
+
+    expect(card?.live).toBe(true);
+    expect(card?.studioLive).toBe(false);
+  });
+
+  it("公開の一覧では、スタジオのライブの旗が立っていても所属者向けの印を付けない", () => {
+    const [card] = toSketchCards(
+      [sketch({ visibility: "unlisted", studioLiveSince: NOW })],
+      ORIGIN
+    );
+
+    expect(card?.live).toBe(false);
+    expect(card?.studioLive).toBe(false);
   });
 });
 
