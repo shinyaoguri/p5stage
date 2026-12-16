@@ -143,9 +143,22 @@ const SHOTS = [
   {
     file: "home.png",
     caption:
-      "トップ (1440 — 2 カラムのヒーロー・ライブ中・新着・タグから・できることの帯 #462)",
+      "トップ (1440 — 2 カラムのヒーロー・ライブ中・新着・派生が続いている作品・タグから・できることの帯 #462)",
   },
   { file: "home-narrow.png", caption: "トップ (390)" },
+  {
+    file: "home-derivatives.png",
+    caption:
+      "トップ — 「派生が続いている作品」の棚 (1440 — 元の作品と、その新しい派生を 1 行に並べる #454)",
+  },
+  {
+    file: "home-derivatives-light.png",
+    caption: "トップ — 「派生が続いている作品」の棚 (1440・ライト)",
+  },
+  {
+    file: "home-derivatives-narrow.png",
+    caption: "トップ — 「派生が続いている作品」の棚 (390 — 派生は 2 件まで)",
+  },
   {
     file: "admin.png",
     caption: "管理画面 (1280×800 — 1 画面に収める。スクロールなし)",
@@ -1146,6 +1159,26 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/home-narrow.png`,
       fullPage: true,
     });
+  });
+
+  test("派生の棚 @shots", async ({ page }) => {
+    // 元の作品と派生の組 (#454)。全体の写しでは小さいので、棚だけを切り出す。
+    const shelf = page.locator("section.derivative-shelf");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await expect(shelf).toBeVisible();
+    await shelf.scrollIntoViewIfNeeded();
+    await settle(page);
+    await shelf.screenshot({ path: `${OUT}/home-derivatives.png` });
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await settle(page);
+    await shelf.screenshot({ path: `${OUT}/home-derivatives-light.png` });
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    await shelf.screenshot({ path: `${OUT}/home-derivatives-narrow.png` });
   });
 
   test("フィード @shots", async ({ page }) => {

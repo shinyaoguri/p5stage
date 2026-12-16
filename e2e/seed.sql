@@ -61,7 +61,8 @@ UPDATE sketches
               'E2EBackfillSkt01', 'E2EForeignSkt001', 'E2EForeignUnl001',
               'E2EForeignAst001', 'E2EKinDerived001', 'E2EKinDerived002',
               'E2EKinSameTag001')
-    OR id GLOB 'E2ECrowd[0-9]*';
+    OR id GLOB 'E2ECrowd[0-9]*'
+    OR id GLOB 'E2ERelay*';
 
 -- 公開。作品ページの本体を見るのはこちら。フィード (`/explore`) の新着一覧 (Phase 5) にも
 -- この種が出る。時刻を今にしてあるのはそのため — 一覧は `updated_at DESC` で
@@ -487,6 +488,60 @@ ON CONFLICT(id) DO UPDATE SET
 DELETE FROM sketch_tags WHERE sketch_id LIKE 'E2EKin%';
 INSERT INTO sketch_tags (sketch_id, tag, position)
 VALUES ('E2EKinSameTag001', 'e2e-別のタグ', 0);
+
+-- トップの「派生が続いている作品」の棚 (#454 / ADR 0146)。**棚が出るちょうど下限**の 3 行を作る。
+--
+-- 3 人が作品を 1 つずつ持ち、互いの作品を派生し合う (どの作品も、ほかの 2 人から派生される)。
+-- 1 番の作品だけは 4 人目も派生していて、狭い画面で並べる数 (2 件) を 1 つ超える。
+--
+-- - 作者を分けるのは、ほかの種の作者のページの件数を変えないため
+-- - 派生は棚の期間 (30 日) の中。時刻は群れよりさらに古くして、新着の 1 ページ目を見る既存の
+--   テストから押し出さない。元の作品ごとに 1 日ずらし、棚の並び (派生した作者の多い順、同数なら
+--   最後に派生されたのが新しい順) を 1 → 2 → 3 に決める。行の中は番号の小さい人の派生が新しい
+-- - 1 番の作品には、1 番目の人の限定公開の派生も付ける (棚に出ない側。作者自身の派生でもある)
+-- - 題は既存の検索語に当たらない語にする
+INSERT OR REPLACE INTO users (id, login, avatar_url, created_at, updated_at)
+VALUES (464641, 'e2e-relay-1', NULL, 0, 0),
+       (464642, 'e2e-relay-2', NULL, 0, 0),
+       (464643, 'e2e-relay-3', NULL, 0, 0),
+       (464644, 'e2e-relay-4', NULL, 0, 0);
+
+INSERT INTO sketches
+  (id, owner_id, gist_id, title, description, visibility,
+   created_at, updated_at, current_revision, revision_etag,
+   revision_checked_at, gist_deleted_at,
+   forked_from_sketch_id, forked_from_revision)
+WITH people(n) AS (VALUES (1), (2), (3), (4)),
+relay(id, owner, gist, title, visibility, days, origin) AS (
+  SELECT 'E2ERelayOrigin0' || n, n, n, 'E2E 連なり ' || n, 'public', 10 + n, NULL
+    FROM people WHERE n <= 3
+  UNION ALL
+  SELECT 'E2ERelayDerive' || o.n || d.n, d.n, o.n * 10 + d.n,
+         'E2E 連なり ' || o.n || ' の続き ' || d.n,
+         CASE WHEN o.n = d.n THEN 'unlisted' ELSE 'public' END,
+         3 + o.n, 'E2ERelayOrigin0' || o.n
+    FROM people o JOIN people d ON o.n = 1 OR (o.n <= 3 AND d.n <= 3 AND d.n <> o.n)
+)
+SELECT id, 464640 + owner, 'e2ed' || printf('%028d', gist), title, '', visibility,
+       (unixepoch() - days * 86400 - owner) * 1000,
+       (unixepoch() - days * 86400 - owner) * 1000,
+       'e2e1111111111111111111111111111111111111', '"e2e"',
+       unixepoch() * 1000, NULL,
+       origin,
+       CASE WHEN origin IS NULL THEN NULL
+            ELSE 'e2e1111111111111111111111111111111111111' END
+  FROM relay
+ WHERE true
+ ORDER BY origin IS NOT NULL, id
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, gist_id = excluded.gist_id, title = excluded.title,
+  description = excluded.description, visibility = excluded.visibility,
+  created_at = excluded.created_at, updated_at = excluded.updated_at,
+  current_revision = excluded.current_revision, revision_etag = excluded.revision_etag,
+  revision_checked_at = excluded.revision_checked_at,
+  gist_deleted_at = excluded.gist_deleted_at,
+  forked_from_sketch_id = excluded.forked_from_sketch_id,
+  forked_from_revision = excluded.forked_from_revision;
 
 -- どの作品からも引けない Gist のコピー (#169 / ADR 0027)。**作品の行を置かない。**
 --

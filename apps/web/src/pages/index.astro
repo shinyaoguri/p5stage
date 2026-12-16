@@ -10,18 +10,20 @@
  * 見せ、新着カードとタグの集計を 60 秒共有する。閲覧者ごとの違いはヘッダーの
  * ログイン欄だけで、そこは JS が後から描く (`SiteHeader.astro`)。
  *
- * 並びは上から、ヒーロー → ライブ中 → 新着 → スタジオ → タグから → できること。
+ * 並びは上から、ヒーロー → ライブ中 → 新着 → 派生が続いている作品 → スタジオ → タグから →
+ * できること。
  *
  * - **ヒーロー**は 2 カラム。左に見出しとボタン、右に枠で囲んだ見本 (実行中のコードと
  *   動いている面) を置く。作品の上に文字を重ねない (ADR 0067 決定 6)
  * - 棚は作品をぎっしり並べる (`SketchGrid` の `shelf`)。数字は強調せず、件数や時刻は
  *   見出しの横の小さな等幅の値にとどめる
- * - **作品の少ない棚は出さない** (ライブ中は 0 件、タグは数件未満)。空の棚で
+ * - **作品の少ない棚は出さない** (ライブ中は 0 件、派生・タグは数件未満)。空の棚で
  *   「誰もいない」を見せない。新着だけは 0 件でも案内の文を出す
  */
 import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
+import DerivativeRows from "../components/DerivativeRows.astro";
 import LocalTime from "../components/LocalTime.astro";
 import SketchGrid from "../components/SketchGrid.astro";
 import StudioCards from "../components/StudioCards.astro";
@@ -31,6 +33,7 @@ import SiteLayout from "../layouts/SiteLayout.astro";
 import { webAnalyticsPageToken } from "../lib/analytics/web-analytics";
 import { assetsOrigin } from "../lib/assets/delivery-origin";
 import { readPrivacyVersion } from "../lib/legal/config";
+import { loadDerivativeShelf } from "../lib/home/derivative-shelf";
 import { HERO_SKETCH_CODE, HERO_SKETCH_FILE } from "../lib/home/hero-sketch";
 import { loadLiveShelf } from "../lib/home/live-shelf";
 import { loadStudioShelf } from "../lib/home/studio-shelf";
@@ -80,13 +83,17 @@ try {
  * - タグから (#453): 人気タグの上位を棚に、残りをチップに。作品の少ないタグは棚にしない
  * - スタジオ (#455 / ADR 0116): 公開のスタジオの一覧と同じ並びの先頭。作品の少ない
  *   スタジオは出さず、出すものが無ければ null で棚ごと出さない
+ * - 派生が続いている作品 (#454 / ADR 0146): 直近に何人もから派生された作品と、その新しい派生。
+ *   数作品に満たなければ null で棚ごと出さない
  */
-const [latest, liveCards, tagShelves, studioShelf] = await Promise.all([
-  publicCards(env.DB, assetsOrigin(), LATEST_LIMIT),
-  loadLiveShelf(env.DB, LIVE_LIMIT, assetsOrigin()),
-  loadTagShelves(env.DB, assetsOrigin()),
-  loadStudioShelf(env.DB, Date.now()),
-]);
+const [latest, liveCards, tagShelves, studioShelf, derivativeRows] =
+  await Promise.all([
+    publicCards(env.DB, assetsOrigin(), LATEST_LIMIT),
+    loadLiveShelf(env.DB, LIVE_LIMIT, assetsOrigin()),
+    loadTagShelves(env.DB, assetsOrigin()),
+    loadStudioShelf(env.DB, Date.now()),
+    loadDerivativeShelf(env.DB, Date.now(), assetsOrigin()),
+  ]);
 const cards = latest.cards;
 const latestUpdatedAt = cards[0]?.updatedAt ?? null;
 const showTags = tagShelves.shelves.length > 0 || tagShelves.chips.length > 0;
@@ -219,6 +226,20 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
           <SketchGrid cards={cards} shelf />
         )}
       </section>
+
+      {/* 派生の棚 (#454)。元の作品と、その新しい派生を 1 行に並べる。サイト全体の派生の一覧は
+          無いので、続きのリンクは置かない (元の作品のページが派生を並べる) */}
+      {derivativeRows !== null && (
+        <section
+          class="shelf derivative-shelf"
+          aria-labelledby="derivative-heading"
+        >
+          <div class="shelf-head">
+            <h2 id="derivative-heading">派生が続いている作品</h2>
+          </div>
+          <DerivativeRows rows={derivativeRows} />
+        </section>
+      )}
 
       {/* スタジオの棚 (#455)。受付中の回の締切が近いものから。続きは公開のスタジオの一覧へ */}
       {studioShelf !== null && (
