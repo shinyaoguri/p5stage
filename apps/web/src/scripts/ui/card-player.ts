@@ -22,15 +22,11 @@
  * 残るだけで、カードのリンクは変わらず働く (iframe はマウスを受けない)。
  */
 
-import {
-  assetUrlsForFiles,
-  parseSketchFiles,
-  parseThumbnailLayout,
-} from "@p5stage/shared";
+import { assetUrlsForFiles, parseThumbnailLayout } from "@p5stage/shared";
 
 import { playbackFrame } from "../../lib/sketches/card-playback";
 import { PreviewHost } from "../preview-host";
-import { revisionUrl } from "../sketch/live-client";
+import { loadRevisionFiles } from "../sketch/revision-files";
 import { prefersReducedMotion } from "./reduced-motion";
 
 /** 動かせる一覧の器。実行環境と配信のオリジンを `data-` で持つ (SketchGrid.astro)。 */
@@ -149,7 +145,7 @@ class CardPlayer {
 
     this.#active = { card, stage, host, abort, visibility };
 
-    void this.#load(sketchId, revision, abort.signal).then((files) => {
+    void loadRevisionFiles(sketchId, revision, abort.signal).then((files) => {
       if (abort.signal.aborted) return;
       // 取れなかった。静止画のまま戻す。
       if (files === null) {
@@ -161,20 +157,6 @@ class CardPlayer {
         assetUrlsForFiles(files, root?.dataset.assetsOrigin || null)
       );
     });
-  }
-
-  /** 版の中身を取る。取れなければ null。 */
-  async #load(sketchId: string, revision: string, signal: AbortSignal) {
-    try {
-      const response = await fetch(revisionUrl(sketchId, revision), {
-        signal,
-      });
-      if (!response.ok) return null;
-      const body = (await response.json()) as { files?: unknown };
-      return parseSketchFiles(body.files);
-    } catch {
-      return null;
-    }
   }
 
   #stop(): void {
