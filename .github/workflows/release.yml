@@ -1,8 +1,9 @@
 # 版のタグと GitHub Release (#281 / ADR 0049)。
 #
-# **版は「本番に出た SHA」にだけ打つ。** main の先端ではなく、CI / Deploy の `deploy` ジョブで
-# 本体を本番へ実際に出した最後の run の SHA を取得する (ジョブの成功だけでは選ばない — 資格情報が
-# 無い run は何も出さずに success で終わるため。#667)。「タグ = 本番にあった状態」を保ち、障害の
+# **版は「本番に出た SHA」にだけ打つ。** main の先端ではなく、本体を本番へ実際に出した最後の
+# `deploy` ジョブ (手順は deploy.yml) が記録した SHA を取得する (ジョブの成功だけでは選ばない — 資格情報が
+# 無い run は何も出さずに success で終わるため。#667)。マージのたびの反映 (CI / Deploy) も、日次の
+# 反映枠と緊急反映 (Scheduled deploy — #832) も見る。「タグ = 本番にあった状態」を保ち、障害の
 # 調査や巻き戻しの起点にする (Worker の各 version には `wrangler deploy --message` で同じ SHA が残る)。
 #
 # **リリースはリポジトリのファイルを 1 つも変えない** (version の書き換えも CHANGELOG.md も
@@ -17,9 +18,10 @@ on:
     - cron: "23 3 * * *"
   workflow_dispatch:
   # 急ぎのラベル `release:now` (下の decide)。merge の時点 (`pull_request: closed`) では
-  # まだ本番に出ていないので、deploy まで終わった CI の完了を起点にする。
+  # まだ本番に出ていないので、deploy まで終わった run の完了を起点にする。反映が時間指定なら CI は
+  # 反映せずに終わるので、反映する側の完了でも起こす。
   workflow_run:
-    workflows: ["CI / Deploy"]
+    workflows: ["CI / Deploy", "Scheduled deploy"]
     types: [completed]
     branches: [main]
 
@@ -30,47 +32,39 @@ jobs:
   # 出すかどうかと、どの SHA に打つかを決める。書き込みの権限は持たない。
   decide:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
-      actions: read # CI の run と job の結果を読む
+      actions: read # CI と反映の run と job の結果を読む
       contents: read
-      pull-requests: read # merge した PR のラベルを読む
+      pull-requests: read # 急ぎのラベルが付いた PR を読む
     outputs:
       sha: ${{ steps.target.outputs.sha }}
     steps:
-      # CI の完了で起きたときは、`release:now` を付けた PR の merge だけを通す。
-      # 普段の merge はここで止まり、日次の cron がまとめて出す。
-      - name: release:now のラベルを確かめる
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/release.mjs
+          sparse-checkout-cone-mode: false
+
+      # run の完了で起きたときは、**その run が**急ぎ (`release:now`) の PR を本番へ出したときだけ通す。
+      # 普段の merge はここで止まり、日次の cron がまとめて出す。完了した run の `head_sha` のラベルは
+      # 見ない — 時間指定の CI は反映せずに終わり、日次の反映枠の `head_sha` は反映した SHA と限らない
+      # (#832)。判定は scripts/release.mjs が持つ。
+      - name: 急ぎの PR を本番へ出した run か確かめる
         id: trigger
         if: github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RUN_EVENT: ${{ github.event.workflow_run.event }}
-          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -eu
-          if [ "$RUN_EVENT" != "push" ] || [ "$CONCLUSION" != "success" ]; then
-            echo "go=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          labels=$(gh api "repos/$REPO/commits/$HEAD_SHA/pulls" \
-            --jq '[.[].labels[].name] | join(",")')
-          case ",$labels," in
-            *,release:now,*) echo "go=true" >> "$GITHUB_OUTPUT" ;;
-            *) echo "go=false" >> "$GITHUB_OUTPUT" ;;
-          esac
+          go=$(node scripts/release.mjs releases-now "$RUN_ID" --repo "$REPO")
+          echo "go=$go" >> "$GITHUB_OUTPUT"
 
-      # main への push の CI を新しい順に見て、本体を本番へ実際に出した最初の run の SHA を取る。
-      # deploy ジョブの成功に加えて、本体を出すステップ (`web (本体) をデプロイ`) の成功まで見る
-      # (#667)。資格情報が無くてデプロイを飛ばした run・走っている途中・失敗した回は飛ばす
-      # (本番はまだ前の SHA)。選び方とジョブ・ステップの名前は scripts/release.mjs が持つ。
-      - uses: actions/checkout@v7
-        if: github.event_name != 'workflow_run' || steps.trigger.outputs.go == 'true'
-        with:
-          sparse-checkout: scripts/release.mjs
-          sparse-checkout-cone-mode: false
+      # 本体を本番へ最後に出し終えた SHA を取る。deploy ジョブの成功に加えて、本体を出すステップ
+      # (`web (本体) をデプロイ`) の成功まで見る (#667)。資格情報が無くてデプロイを飛ばした run・
+      # 走っている途中・失敗した回は飛ばす (本番はまだ前の SHA)。選び方とジョブ・ステップの名前は
+      # scripts/release.mjs が持つ。
       - name: 本番に出た SHA を取得する
         id: target
         if: github.event_name != 'workflow_run' || steps.trigger.outputs.go == 'true'

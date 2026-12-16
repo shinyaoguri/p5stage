@@ -1,0 +1,83 @@
+# マージのたび以外の本番反映 (#832 / ADR 0147)。手順そのものは deploy.yml。
+#
+#   - 日次の反映枠: deploy-clock.yml が終わると起きる。リポジトリ変数 DEPLOY_MODE が scheduled で、凍結
+#     (DEPLOY_FREEZE) しておらず、いまが毎日 5〜6 時 (日本時間) の中のときだけ反映する。**枠を過ぎて
+#     着いたら見送る** — 遅れて着いた反映は、授業やイベントの最中に当たりうる。次の日の枠でまとめて出る
+#   - 緊急反映: 人が手で起こす (障害とセキュリティ対応だけ)。凍結中でも枠の外でも通すが、検査
+#     (ci-gate) を全部通った SHA であることは省けない。エージェントは起こさない (docs/agent-operations.md)
+#
+# 名前は release.yml の workflow_run が、ファイル名は scripts/release.mjs の SCHEDULED_WORKFLOW が引く。
+name: Scheduled deploy
+
+on:
+  workflow_run:
+    workflows: ["Deploy clock"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: 緊急反映の理由 (障害かセキュリティ対応。Issue の番号など)
+        type: string
+        required: true
+      sha:
+        description: 反映するコミット (40 桁)。空なら、検査を全部通った main の最新
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  # 反映するかと、どの SHA を反映するかを決める。反映しないときは deploy を skip し、反映の列
+  # (deploy.yml の concurrency) に入れない。
+  plan:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # CI と反映の run の記録を読む
+    outputs:
+      go: ${{ steps.plan.outputs.go }}
+      sha: ${{ steps.plan.outputs.sha }}
+      trigger: ${{ steps.plan.outputs.trigger }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: 緊急反映の理由を残す
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REASON: ${{ inputs.reason }}
+        run: printf '緊急反映 (%s):\n\n%s\n' "$GITHUB_ACTOR" "$REASON" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 反映する SHA を決める
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_MODE: ${{ vars.DEPLOY_MODE }}
+          DEPLOY_FREEZE: ${{ vars.DEPLOY_FREEZE }}
+          TRIGGER: ${{ github.event_name == 'workflow_dispatch' && 'emergency' || 'scheduled' }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          echo "trigger=$TRIGGER" >> "$GITHUB_OUTPUT"
+          node scripts/deploy-plan.mjs plan
+
+  deploy:
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      sha: ${{ needs.plan.outputs.sha }}
+      trigger: ${{ needs.plan.outputs.trigger }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

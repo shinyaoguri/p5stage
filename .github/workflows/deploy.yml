@@ -1,0 +1,116 @@
+# 本番 (Cloudflare Workers) へ反映する手順。呼ぶのは次の 2 つで、手順はここにしか書かない
+# (#832 / ADR 0147)。
+#
+#   - ci.yml                マージのたびの反映 (既定)
+#   - scheduled-deploy.yml  日次の反映枠と、人が起こす緊急反映
+#
+# **反映するのは `inputs.sha` で、`github.sha` ではない。** 日次の反映枠と緊急反映では、`github.sha` は
+# run が起きたときの main の先端で、検査を通っているとは限らない。
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: 反映するコミット (40 桁)
+        type: string
+        required: true
+      trigger:
+        description: 契機 (ci / scheduled / emergency)
+        type: string
+        required: true
+    secrets:
+      # 未設定ならデプロイを飛ばす (下の guard) ので、必須にしない
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
+
+permissions:
+  contents: read
+  actions: read # 反映の直前の確かめ直しが、CI と反映の run の記録を読む
+
+jobs:
+  deploy:
+    # release.yml と日次の反映枠は、この名前から反映した SHA を読む (#667 / #832)。run の head_sha は
+    # 反映した SHA と一致しないことがある。scripts/release.mjs の deployJobName と揃える
+    # (テストが突き合わせる)。
+    name: deploy (cloudflare workers @ ${{ inputs.sha }})
+    runs-on: ubuntu-latest
+    # 下の concurrency を握ったまま止まると、緊急反映も待たされる
+    timeout-minutes: 30
+    # 本番への反映は、どの契機でも同時に 1 つ。進行中のものは取り消さない (D1 だけ新しい状態で止まる)。
+    # 待てるのは 1 つで、3 つ目が来ると待っていた側が取り消される。反映しない run は列に入れない
+    # (呼び出し側が先に決めて skip する)。
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      DEPLOY_SHA: ${{ inputs.sha }}
+    steps:
+      # Cloudflare 側の準備が済むまでは CI を落とさずスキップする。
+      - name: Cloudflare の資格情報を確認
+        id: guard
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID が未設定のためデプロイをスキップしました"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.guard.outputs.ready == 'true'
+        with:
+          ref: ${{ inputs.sha }}
+
+      # 対象を決めてからここへ来るまでに、凍結・枠の終わり・別の反映の完了がありうる。同時に 1 つの
+      # 列に入った後で確かめ直し、見送るなら以降のステップをすべて飛ばす (preview と D1 も出さない)。
+      - name: 反映してよいか確かめ直す
+        id: confirm
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_MODE: ${{ vars.DEPLOY_MODE }}
+          DEPLOY_FREEZE: ${{ vars.DEPLOY_FREEZE }}
+          TRIGGER: ${{ inputs.trigger }}
+          SHA: ${{ inputs.sha }}
+        run: node scripts/deploy-plan.mjs confirm
+
+      - uses: actions/setup-node@v7
+        if: steps.confirm.outputs.go == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: ./scripts/npm-ci.sh
+        if: steps.confirm.outputs.go == 'true'
+      # web はビルド時の GITHUB_SHA を画面の版として埋め込む (ADR 0125・0128)。反映する SHA に差し替える。
+      # GITHUB_* は `env:` では上書きできないので、コマンドの前置きで渡す。
+      - run: GITHUB_SHA="$DEPLOY_SHA" npm run build
+        if: steps.confirm.outputs.go == 'true'
+
+      # 実行環境を先に出す。本体だけ先に上がると iframe の参照先が欠ける。
+      # Worker の各 version に SHA を残す (#281)。版のタグ (release.yml) → SHA → Cloudflare の
+      # version と辿れ、`wrangler rollback` の対象を特定できる。
+      - name: preview (別オリジン実行環境) をデプロイ
+        if: steps.confirm.outputs.go == 'true'
+        run: npx wrangler deploy --message "$DEPLOY_SHA"
+        working-directory: apps/preview
+
+      # 研究用の統計の受け口 (#824 / ADR 0126)。専用の D1 (p5stage-stats) にマイグレーションを当ててから
+      # 出す (apps/stats の deploy スクリプト)。本体より先に出す — 本体の作品ページが送り先にする。
+      # 落ちたら本体も出さない (ジョブごと落ちる)。受け口は STATS_ACCEPTING が "true" になるまで数えない。
+      - name: stats (研究用統計の受け口) をデプロイ
+        if: steps.confirm.outputs.go == 'true'
+        run: npm run deploy -- --message "$DEPLOY_SHA"
+        working-directory: apps/stats
+
+      # D1 のマイグレーションを当ててから本体を出す。マイグレーションに失敗したら本体は出さず、
+      # このジョブごと落ちる (#666。理由は scripts/deploy-web.sh の冒頭)。
+      # 「本番に出た SHA」は、このステップの成功で選ぶ (#667)。名前を scripts/release.mjs の
+      # WEB_DEPLOY_STEP と揃える (テストが突き合わせる)。
+      - name: web (本体) をデプロイ
+        if: steps.confirm.outputs.go == 'true'
+        run: ./scripts/deploy-web.sh
