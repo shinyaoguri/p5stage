@@ -18,6 +18,8 @@
  * - 消す版の `blob_refs` は、消す前に `gist_blobs` へ写す。マイグレーション 0048 からデプロイ
  *   までの間に古い Worker が書いた参照は `blob_refs` にしか無く、写さずに消すとその版の
  *   アセットが回収される (ADR 0109 実装時の注記)
+ * - 参照の行を持つ版 (持ち主 — `refs_revision` / ADR 0145) を消すときは、その行を使っている
+ *   版が残る間は `blob_refs` の行を残す。使う版が無くなった回で消す
  * - 消す版を保存した月は、消す前に `gist_save_months` へ写す (#748)。プロフィールの年表の
  *   「手を入れた月」は版の保存時刻から作るので、写さずに消すとその月が年表から欠ける
  *
@@ -163,6 +165,8 @@ export interface ExpiredRevision {
   readonly revision: string;
   /** 台帳の `created_at` (p5stage がコピーを持った時刻)。 */
   readonly createdAt: number;
+  /** 参照の行を持つ版 (ADR 0145)。null なら自分が持ち主。 */
+  readonly refsRevision: string | null;
 }
 
 /**
@@ -181,8 +185,8 @@ export async function listExpiredRevisions(
   if (candidates.length === 0) return [];
   const { results } = await db
     .prepare(
-      `SELECT sketch_id, revision, created_at FROM (
-         SELECT s.id AS sketch_id, r.revision, r.created_at
+      `SELECT sketch_id, revision, created_at, refs_revision FROM (
+         SELECT s.id AS sketch_id, r.revision, r.created_at, r.refs_revision
            FROM sketches s
            JOIN gist_revisions r ON r.gist_id = s.gist_id
           WHERE s.id IN (SELECT value FROM json_each(?1))
@@ -190,7 +194,7 @@ export async function listExpiredRevisions(
             AND ${BEYOND_KEPT}
             AND NOT ${PINNED}
          UNION ALL
-         SELECT s.id, r.revision, r.created_at
+         SELECT s.id, r.revision, r.created_at, r.refs_revision
            FROM sketches s
            JOIN gist_revisions r ON r.gist_id = s.gist_id
           WHERE s.id IN (SELECT value FROM json_each(?1))
@@ -208,12 +212,14 @@ export async function listExpiredRevisions(
       readonly sketch_id: string;
       readonly revision: string;
       readonly created_at: number;
+      readonly refs_revision: string | null;
     }>();
 
   return results.map((row) => ({
     sketchId: row.sketch_id,
     revision: row.revision,
     createdAt: row.created_at,
+    refsRevision: row.refs_revision,
   }));
 }
 
@@ -291,6 +297,21 @@ export function lastSaveByMonth(
 const PAIRS = `(SELECT j.value ->> 0, j.value ->> 1 FROM json_each(?) AS j)`;
 
 /**
+ * 消す版の参照の行を持ちうる版 — 消す版そのものと、消す版が指す持ち主 (`refs_revision` —
+ * ADR 0145)。持ち主を指す版も自分の行を持つことがある (同じ版を書き直したとき) ので、
+ * 両方を挙げる。
+ */
+function refOwners(expired: readonly ExpiredRevision[]): string[] {
+  return [
+    ...new Set(
+      expired.flatMap(({ revision, refsRevision }) =>
+        refsRevision === null ? [revision] : [revision, refsRevision]
+      )
+    ),
+  ];
+}
+
+/**
  * 台帳を片付ける (1 batch = 1 クエリ)。R2 のコピーを消した後に呼ぶ。
  *
  * 版の組は JSON の配列 1 つで渡す (D1 の 1 文の束縛値 100 個に縛られず、作品をまたいで
@@ -298,6 +319,12 @@ const PAIRS = `(SELECT j.value ->> 0, j.value ->> 1 FROM json_each(?) AS j)`;
  *
  * 版ごとの参照 (`blob_refs`) は消す前に `gist_blobs` へ写す。凍結した作品は写さずに
  * `gist_blobs` を落とす (Gist から古い版を取ることはもう無い)。
+ *
+ * **参照の行は持ち主ごとに消す** (ADR 0145)。消す版の持ち主のうち、残る版がもう使って
+ * いないものの行だけを落とす。持ち主の版が先に消えても、使う版が残る間は行が残る。
+ * 使っているかは版の台帳を消した後の行で決めるので、参照を消す文はその後に置く。消す版の
+ * ある Gist の台帳を 1 度だけ読む形にし、持ち主から引く索引は持たない (保存の書き込みを
+ * 増やさない)。
  *
  * 消す版を保存した月は、凍結の有無によらず `gist_save_months` へ写す (#748)。同じ batch
  * なので、台帳から消えたのに印が無い、は起きない。印はその月の最後の保存を持つ
@@ -329,13 +356,13 @@ export async function forgetRevisions(
         .bind(JSON.stringify(marks))
     );
   }
-  const pairs = (frozen: boolean | null) =>
-    round.groups.flatMap(({ candidate, expired }) =>
-      frozen === null || candidate.frozen === frozen
-        ? expired.map((entry) => [candidate.gistId, entry.revision])
-        : []
+  const owners = (groups: RetentionRound["groups"]) =>
+    JSON.stringify(
+      groups.flatMap(({ candidate, expired }) =>
+        refOwners(expired).map((revision) => [candidate.gistId, revision])
+      )
     );
-  const kept = pairs(false);
+  const kept = round.groups.filter(({ candidate }) => !candidate.frozen);
   if (kept.length > 0) {
     statements.push(
       db
@@ -344,21 +371,40 @@ export async function forgetRevisions(
            SELECT DISTINCT gist_id, sha256 FROM blob_refs
             WHERE (gist_id, revision) IN ${PAIRS}`
         )
-        .bind(JSON.stringify(kept))
+        .bind(owners(kept))
     );
   }
-  const all = pairs(null);
-  if (all.length > 0) {
-    const json = JSON.stringify(all);
+  if (round.groups.length > 0) {
     statements.push(
-      db
-        .prepare(`DELETE FROM blob_refs WHERE (gist_id, revision) IN ${PAIRS}`)
-        .bind(json),
       db
         .prepare(
           `DELETE FROM gist_revisions WHERE (gist_id, revision) IN ${PAIRS}`
         )
-        .bind(json)
+        .bind(
+          JSON.stringify(
+            round.groups.flatMap(({ candidate, expired }) =>
+              expired.map((entry) => [candidate.gistId, entry.revision])
+            )
+          )
+        ),
+      // 差集合を 1 段包むのは、`IN` の右辺が複合の SELECT だと主キーの索引に乗らず、
+      // `blob_refs` を全部読むため。
+      db
+        .prepare(
+          `DELETE FROM blob_refs
+            WHERE (gist_id, revision) IN (
+              SELECT gist_id, revision FROM (
+                SELECT j.value ->> 0 AS gist_id, j.value ->> 1 AS revision
+                  FROM json_each(?) AS j
+                EXCEPT
+                SELECT v.gist_id, COALESCE(v.refs_revision, v.revision)
+                  FROM gist_revisions v
+                 WHERE v.gist_id IN (SELECT value FROM json_each(?))))`
+        )
+        .bind(
+          owners(round.groups),
+          JSON.stringify(round.groups.map(({ candidate }) => candidate.gistId))
+        )
     );
   }
   if (round.frozen.length > 0) {
