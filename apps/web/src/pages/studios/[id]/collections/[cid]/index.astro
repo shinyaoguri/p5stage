@@ -13,18 +13,29 @@
  *   ADR 0090・0131)。所属者にだけ出す。出された作品と同じ作品なら 1 枚にまとめる
  * - 作業中のタイルの画像は、作業中だけの画像 (#919) が入るまで、棚と同じカード
  *   (`toStudioLiveCards` — スタジオのライブは編集中の最新の版) で代用する
- * - タイルを押すと作品ページへ移る。ページの中で大きく見る枠は #918 で足す
+ * - **タイルは静止画だけで、他人のコードを動かさない** (ADR 0019 — ホバー再生もしない)。
+ *   タイルを押すと、ページを移らずに選んだ 1 本だけを画面いっぱいに重ねて動かす
+ *   (`CollectionFocusView` — #918)。JS が無ければタイルは作品ページへのリンクのまま
  *
  * 見出しの「作品を出す」/「ピックを置く」と主催の「…」メニュー、各行の印・取り下げ・感想は、
  * スタジオページにあった頃と同じ部品と `data-*` で描く (`scripts/studios/*`)。
  */
+import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
+import CollectionFocusView from "../../../../../components/CollectionFocusView.astro";
 import CollectionForm from "../../../../../components/CollectionForm.astro";
 import LocalTime from "../../../../../components/LocalTime.astro";
 import SketchGrid from "../../../../../components/SketchGrid.astro";
 import SiteLayout from "../../../../../layouts/SiteLayout.astro";
-import { assetsOrigin } from "../../../../../lib/assets/delivery-origin";
+import {
+  assetsOrigin,
+  configuredAssetsOrigin,
+} from "../../../../../lib/assets/delivery-origin";
+import {
+  runOriginFor,
+  sketchOriginTemplate,
+} from "../../../../../lib/preview/run-origin";
 import {
   canManageStudio,
   canWithdraw,
@@ -34,6 +45,7 @@ import {
   receivingState,
   memberNamesVisible,
   isCodeHidden,
+  memberLabel,
   studioDescriptionsShown,
 } from "../../../../../lib/studios/access";
 import { studioRestrictedNote } from "../../../../../lib/moderation/report";
@@ -43,6 +55,10 @@ import {
   workingInCollection,
   type CollectionTile,
 } from "../../../../../lib/studios/collection-page";
+import {
+  focusRevision,
+  type FocusItem,
+} from "../../../../../lib/studios/collection-focus";
 import { listStudioLiveCandidates } from "../../../../../lib/studios/live";
 import { SHARE_WORK_COLLECTION_LINE } from "../../../../../lib/studios/share-work";
 import { isStudioId } from "../../../../../lib/studios/id";
@@ -203,7 +219,13 @@ const entryCards = new Map(
   ).map((card) => [card.id, card])
 );
 type Tile = CollectionTile<StudioPageEntry, SketchWithOwner>;
-/** 格子の 1 枚と、そのカード。作業中ならスタジオのライブのカードを使う。 */
+/**
+ * 格子の 1 枚と、そのカード。作業中ならスタジオのライブのカードを使う。
+ *
+ * カードのホバー再生 (ADR 0040・コードを伏せたピックの例外 — ADR 0055 決定 4) は外す
+ * (`playback: null`)。このページのタイルは静止画だけで、動かすのは大きく見る 1 本だけ (#762 の決定・
+ * ADR 0140)。伏せたピックの動きも大きく見る枠で見せる。
+ */
 const tileCards: { tile: Tile; card: SketchCard }[] = collectionTiles(
   entry.entries,
   working
@@ -214,10 +236,12 @@ const tileCards: { tile: Tile; card: SketchCard }[] = collectionTiles(
   return [
     {
       tile,
-      card:
-        tile.entry !== null && codeHidden(tile.entry)
+      card: {
+        ...(tile.entry !== null && codeHidden(tile.entry)
           ? hideCodeOfCard(card, tile.entry.sketch)
-          : card,
+          : card),
+        playback: null,
+      },
     },
   ];
 });
@@ -246,6 +270,47 @@ const namesByUser = new Map(
       )
     : []
 );
+
+/**
+ * 大きく見る枠 (#918) に渡す値。格子と同じ順。
+ *
+ * 実行オリジンは作品ページ・カードと同じく作品ごと (#628 / ADR 0103)。本体と同じオリジンになる
+ * 設定 (`resolveOrigins` が投げる) なら枠を出さず、タイルは作品ページへのリンクのまま。
+ */
+let focusItems: FocusItem[] | null = null;
+let runAssetsOrigin: string | null = null;
+try {
+  const origins = resolveOrigins({
+    web: Astro.url.origin,
+    preview: env.PUBLIC_PREVIEW_ORIGIN,
+    assets: configuredAssetsOrigin() || null,
+  });
+  const template = sketchOriginTemplate(origins);
+  runAssetsOrigin = origins.assets;
+  focusItems = await Promise.all(
+    tileCards.map(async ({ tile, card }): Promise<FocusItem> => {
+      const sketch = tile.working ?? tile.entry?.sketch;
+      if (sketch === undefined) throw new Error("タイルに作品がありません");
+      const owner = tileOwner(tile);
+      return {
+        sketchId: sketch.id,
+        title: card.title,
+        author: memberLabel(
+          card.ownerLogin,
+          owner === null ? null : (namesByUser.get(owner) ?? null)
+        ),
+        // コードを伏せたピックはカードと同じくリンクを外してある (`hideCodeOfCard`)。
+        href: card.href,
+        revision: focusRevision(sketch, tile.working !== null),
+        runOrigin: await runOriginFor(origins, template, sketch.id),
+        working: tile.working !== null,
+        codeHidden: tile.entry !== null && codeHidden(tile.entry),
+      };
+    })
+  );
+} catch (error) {
+  if (!(error instanceof OriginConfigError)) throw error;
+}
 
 const overdue = collection.deadlineAt !== null && now > collection.deadlineAt;
 // 受付の時期 (#530)。メンバーは受付中にだけ出せる (主催のピックは縛らない)。
@@ -652,6 +717,13 @@ const awarded = entry.entries.some((item) => item.award !== null);
               );
             }}
           </SketchGrid>
+          {/* 1 本を大きく見る枠 (#918)。タイルを押すとスクリプトが開く。 */}
+          {focusItems !== null && (
+            <CollectionFocusView
+              items={focusItems}
+              assetsOrigin={runAssetsOrigin}
+            />
+          )}
         </div>
       )}
 
@@ -697,6 +769,8 @@ const awarded = entry.entries.some((item) => item.award !== null);
     startCollectionForm,
     startWithdrawButtons,
   } from "../../../../../scripts/studios/studio-forms";
+  import { parseFocusItems } from "../../../../../lib/studios/collection-focus";
+  import { startCollectionFocus } from "../../../../../scripts/studios/collection-focus";
   import { startTemplateButtons } from "../../../../../scripts/studios/template-start";
   import { startTileFilter } from "../../../../../scripts/studios/tile-filter";
   import { startCardMotion } from "../../../../../scripts/ui/card-motion";
@@ -791,6 +865,21 @@ const awarded = entry.entries.some((item) => item.award !== null);
   // 絞り込みのチップ (#917)。作業中のタイルがあるときだけ描かれる。
   const filter = document.querySelector<HTMLElement>("[data-tile-filter]");
   if (filter && section) startTileFilter(filter, section);
+
+  // 1 本を大きく見る枠 (#918)。タイルの押し方を枠で受ける (JS が無ければ作品ページへのリンク)。
+  const focusDialog = document.querySelector<HTMLDialogElement>(
+    "dialog[data-focus-view]"
+  );
+  const grid = section?.querySelector<HTMLElement>("[data-entries]");
+  const focusItems = parseFocusItems(focusDialog?.dataset.focusItems);
+  if (focusDialog && grid && focusItems !== null) {
+    startCollectionFocus(
+      focusDialog,
+      grid,
+      focusItems,
+      focusDialog.dataset.assetsOrigin || null
+    );
+  }
 
   // 「この雛形から始める」(#276)。作品ページの「派生させる」と同じ流れ。
   startTemplateButtons(document);

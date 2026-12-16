@@ -198,16 +198,6 @@ const SHOTS = [
   },
   { file: "design-light.png", caption: "見本帳 /design (明)" },
   {
-    file: "design-collection-page-dark.png",
-    caption:
-      "見本帳の試行 #762 — コレクションのページ 3 案 (作業中と出された作品のタイル。暗)",
-  },
-  {
-    file: "design-collection-page-big-light.png",
-    caption:
-      "見本帳の試行 #762 — コレクションのページ 3 案で 1 本を大きく見た状態 (明)",
-  },
-  {
     file: "update-notice-editor.png",
     caption:
       "p5stage の更新の札 #854 — エディタの帯 (メニューの手前。押したときだけ読み直す)",
@@ -479,6 +469,20 @@ const SHOTS = [
   {
     file: "studio-collection-page-dark.png",
     caption: "コレクションのページ (暗)",
+  },
+  {
+    file: "studio-collection-focus-light.png",
+    caption:
+      "コレクションのページで作業中の 1 本を大きく見た状態 (タイルを押すとページを移らずに画面いっぱいに重ね、この 1 本だけを実行 iframe で動かす。題・作者・前 / 次・閉じると、左に作品・右にコード。作業中は書き換えに追従する #918。明)",
+  },
+  {
+    file: "studio-collection-focus-dark.png",
+    caption: "コレクションのページで 1 本を大きく見た状態 (暗)",
+  },
+  {
+    file: "studio-collection-focus-narrow.png",
+    caption:
+      "コレクションのページで 1 本を大きく見た状態 (390 — 作品の下にコードを積む)",
   },
   {
     file: "studio-order.png",
@@ -1309,33 +1313,6 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/design-light.png`,
       fullPage: true,
     });
-
-    // コレクションのページの試行 (#762)。節だけを切り出す。
-    // 要素ごとに撮ると、上に貼り付いたヘッダーが節の頭に重なる。ページ全体から切り出す。
-    // タイルを押すと選んだラジオへ画面が動くので、撮る前に上端へ戻す (貼り付いたヘッダーを
-    // 節の外に置く)。
-    const shootTrial = async (id: string, file: string) => {
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await settle(page);
-      const box = await page.locator(`#trial-${id}`).boundingBox();
-      if (!box) throw new Error(`試行 ${id} が見つかりません`);
-      const scrollY = await page.evaluate(() => window.scrollY);
-      await page.screenshot({
-        path: `${OUT}/${file}`,
-        fullPage: true,
-        clip: { ...box, y: box.y + scrollY },
-      });
-    };
-    await page.emulateMedia({ colorScheme: "dark" });
-    await shootTrial("collection-page", "design-collection-page-dark.png");
-    await page.emulateMedia({ colorScheme: "light" });
-    // 3 案それぞれで作業中の 1 本を大きく見た状態。
-    for (const option of await page
-      .locator("#trial-collection-page .design-trial-option")
-      .all()) {
-      await option.locator('[data-tile="working"]').first().click();
-    }
-    await shootTrial("collection-page", "design-collection-page-big-light.png");
   });
 
   test("p5stage の更新の札 @shots", async ({ page }) => {
@@ -2072,6 +2049,19 @@ test.describe("画面の証跡 @shots", () => {
         })
         .toBe(1);
 
+      /** 作業中のタイルを押し、作品が動いて追従が始まるまで待つ。 */
+      const openFocus = async (target: Page) => {
+        await formsReady(target);
+        await target.locator("[data-entries] li[data-working] .card").click();
+        const focus = target.locator("dialog[data-focus-view]");
+        await expect(focus.locator("[data-focus-stage]")).toHaveAttribute(
+          "data-state",
+          "running"
+        );
+        await expect(focus.locator("[data-focus-follow]")).toBeVisible();
+        await settle(target);
+      };
+
       for (const scheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: scheme });
         await gotoStudio(page);
@@ -2091,8 +2081,22 @@ test.describe("画面の証跡 @shots", () => {
         await page.locator("main").screenshot({
           path: `${OUT}/studio-collection-page-${scheme}.png`,
         });
+
+        // 作業中のタイルを押して、1 本を大きく見る (#918)。
+        await openFocus(page);
+        await page.screenshot({
+          path: `${OUT}/studio-collection-focus-${scheme}.png`,
+        });
+        await page.keyboard.press("Escape");
+        await expect(page.locator("dialog[data-focus-view]")).toBeHidden();
       }
       await page.emulateMedia({ colorScheme: "light" });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await gotoCollection(page, "第 1 回 ノイズで描く");
+      await openFocus(page);
+      await page.screenshot({
+        path: `${OUT}/studio-collection-focus-narrow.png`,
+      });
     } finally {
       await context.close();
     }

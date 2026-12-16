@@ -1,0 +1,457 @@
+/**
+ * コレクションのページで 1 本を大きく見る枠 (#918 / #762 の決定「案 B」)。
+ *
+ * タイルを押すと、ページを移らずに選んだ 1 本を画面いっぱいに重ねる。守ること:
+ *
+ * - **動かすのはこの 1 本だけ** (タイルは静止画 — ADR 0019)。実行は作品ページと同じ別オリジンの
+ *   実行 iframe (`PreviewHost` — 要件 5.1 / ADR 0007) で、作品ごとの実行オリジン (#628) を使う。
+ *   隣へ移るたびに前の iframe を捨てる (他人のコードを裏で走らせ続けない)
+ * - **作業中ならライブの書き換えに追従する** (ADR 0017・0131)。作品ページと同じ購読
+ *   (`LiveClient`) で、版が進んだら中身を取り直してコードと実行を差し替える
+ * - **コードの表示は今の閲覧範囲に従う。** コードを伏せたピック (ADR 0055) はコードの欄を出さず、
+ *   作品ページへのリンクも出さない (動きだけを見せる)
+ * - 閉じる・前 / 次・Escape・← / → で操作できる。閉じたら、最後に見ていた作品のタイルへ
+ *   フォーカスを戻す
+ *
+ * 順に替える (#920) はこの上に足す。外から使うのは `show(position)`・`next()`・`prev()`・
+ * `close()` と、見せる作品が替わるたびに呼ぶ `onShow` だけにしてある (タイマーは持たない)。
+ */
+
+import {
+  assetUrlsForFiles,
+  SKETCH_VIEW_ALLOW,
+  type SketchFiles,
+} from "@p5stage/shared";
+
+import { initialFileName, orderedFileNames } from "../../lib/sketches/content";
+import {
+  positionLabel,
+  stepPosition,
+  type FocusItem,
+} from "../../lib/studios/collection-focus";
+import { PreviewHost } from "../preview-host";
+import { LiveClient, type LiveState } from "../sketch/live-client";
+import { loadRevisionFiles } from "../sketch/revision-files";
+
+/** 格子の 1 枚。`item` は格子と同じ順にページが描いた値。 */
+export interface FocusTile {
+  readonly item: FocusItem;
+  /** 格子の `<li>`。絞り込みのチップが `hidden` を切り替える。 */
+  readonly element: HTMLElement;
+  /** 押すと大きく見る要素 (カード)。閉じたらここへフォーカスを戻す。 */
+  readonly opener: HTMLElement;
+}
+
+export interface CollectionFocusOptions {
+  readonly dialog: HTMLDialogElement;
+  readonly tiles: readonly FocusTile[];
+  /** アセットの配信オリジン (ADR 0014)。無ければ null。 */
+  readonly assetsOrigin: string | null;
+  /** 見せる作品が替わった (開いた・隣へ移った)。`position` は今の並びの中の位置。 */
+  onShow?(item: FocusItem, position: number, length: number): void;
+  /** 閉じた。 */
+  onClose?(): void;
+}
+
+/**
+ * 枠の中の状態。`data-state` として実行面に書く (CSS と E2E が読む)。
+ *
+ * - `loading` … 中身を取っている・実行環境の描画を待っている
+ * - `running` … 作品が画面に出ている
+ * - `empty` … 見せられる版がまだ無い
+ * - `error` … 中身を取れなかった
+ */
+export type FocusStageState = "loading" | "running" | "empty" | "error";
+
+/** 1 本を見せている間だけ持つもの。隣へ移る・閉じるときにまとめて捨てる。 */
+interface Session {
+  readonly tile: FocusTile;
+  readonly host: PreviewHost;
+  readonly abort: AbortController;
+  live: LiveClient | null;
+  /** 開いているファイル。追従で組み直しても名前で引き継ぐ。 */
+  active: string | null;
+}
+
+export class CollectionFocusView {
+  readonly #options: CollectionFocusOptions;
+  readonly #dialog: HTMLDialogElement;
+  readonly #stage: HTMLElement;
+  readonly #status: HTMLElement;
+  readonly #code: HTMLElement;
+  readonly #tabs: HTMLElement;
+  readonly #file: HTMLElement;
+  #session: Session | null = null;
+
+  constructor(options: CollectionFocusOptions) {
+    this.#options = options;
+    const dialog = options.dialog;
+    this.#dialog = dialog;
+    this.#stage = this.#part("[data-focus-stage]");
+    this.#status = this.#part("[data-focus-status]");
+    this.#code = this.#part("[data-focus-code]");
+    this.#tabs = this.#part("[data-focus-tabs]");
+    this.#file = this.#part("[data-focus-file]");
+
+    this.#part("[data-focus-close]").addEventListener("click", () =>
+      this.close()
+    );
+    this.#part("[data-focus-prev]").addEventListener("click", () =>
+      this.prev()
+    );
+    this.#part("[data-focus-next]").addEventListener("click", () =>
+      this.next()
+    );
+    // Escape でもブラウザが閉じる。後始末とフォーカスの戻しは `close` の 1 か所で行う。
+    dialog.addEventListener("close", () => this.#closed());
+    dialog.addEventListener("keydown", (event) => this.#onKey(event));
+  }
+
+  /** 開いているか。 */
+  get isOpen(): boolean {
+    return this.#dialog.open;
+  }
+
+  /** 今見せているタイル (閉じていれば null)。 */
+  get current(): FocusTile | null {
+    return this.#session?.tile ?? null;
+  }
+
+  /**
+   * 前 / 次で辿る並び。絞り込みのチップで隠したタイルは飛ばす (見えている格子と同じ順)。
+   */
+  order(): FocusTile[] {
+    return this.#options.tiles.filter((tile) => !tile.element.hidden);
+  }
+
+  /** そのタイルを大きく見る (閉じていれば開く)。 */
+  open(tile: FocusTile): void {
+    const position = this.order().indexOf(tile);
+    if (position < 0) return;
+    if (!this.#dialog.open) this.#dialog.showModal();
+    this.show(position);
+    this.#part<HTMLButtonElement>("[data-focus-close]").focus();
+  }
+
+  /** 並びの `position` 番目を見せる。閉じていれば何もしない (開くのは `open`)。 */
+  show(position: number): void {
+    if (!this.#dialog.open) return;
+    const order = this.order();
+    const tile = order[position];
+    if (tile === undefined) return;
+    if (this.#session?.tile === tile) return;
+
+    this.#dispose();
+    this.#present(tile, position, order.length);
+    this.#options.onShow?.(tile.item, position, order.length);
+  }
+
+  /** 次の作品へ (最後なら最初へ回る)。 */
+  next(): void {
+    this.#step(1);
+  }
+
+  /** 前の作品へ (最初なら最後へ回る)。 */
+  prev(): void {
+    this.#step(-1);
+  }
+
+  /** 閉じる。フォーカスは最後に見ていた作品のタイルへ戻す。 */
+  close(): void {
+    if (this.#dialog.open) this.#dialog.close();
+  }
+
+  #step(delta: number): void {
+    const current = this.#session?.tile;
+    if (current === undefined) return;
+    const order = this.order();
+    const position = stepPosition(order.length, order.indexOf(current), delta);
+    if (position !== null) this.show(position);
+  }
+
+  /** 閉じた後 (閉じるボタン・Escape のどちらでも)。 */
+  #closed(): void {
+    const tile = this.#session?.tile ?? null;
+    this.#dispose();
+    this.#clear();
+    if (tile !== null) {
+      tile.opener.focus();
+      tile.opener.scrollIntoView({ block: "nearest" });
+    }
+    this.#options.onClose?.();
+  }
+
+  /** ← / → で隣へ。コードの欄の中 (タブ・コードの読み進め) では矢印をそちらに渡す。 */
+  #onKey(event: KeyboardEvent): void {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (event.target instanceof Node && this.#code.contains(event.target)) {
+      return;
+    }
+    event.preventDefault();
+    if (event.key === "ArrowLeft") this.prev();
+    else this.next();
+  }
+
+  /** タイルの中身を枠に出し、実行と (作業中なら) 追従を始める。 */
+  #present(tile: FocusTile, position: number, length: number): void {
+    const { item } = tile;
+    const dialog = this.#dialog;
+    dialog.dataset.sketchId = item.sketchId;
+    delete dialog.dataset.revision;
+    delete dialog.dataset.liveState;
+    if (item.working) dialog.dataset.working = "";
+    else delete dialog.dataset.working;
+    if (item.codeHidden) dialog.dataset.codeHidden = "";
+    else delete dialog.dataset.codeHidden;
+
+    this.#part("[data-focus-title]").textContent = item.title;
+    this.#part("[data-focus-author]").textContent = item.author;
+    this.#part("[data-focus-working]").hidden = !item.working;
+    this.#part("[data-focus-code-hidden-mark]").hidden = !item.codeHidden;
+    const link = this.#part<HTMLAnchorElement>("[data-focus-link]");
+    if (item.href === null) {
+      link.hidden = true;
+      link.removeAttribute("href");
+    } else {
+      link.hidden = false;
+      link.href = item.href;
+    }
+    this.#part("[data-focus-position]").textContent = positionLabel(
+      position,
+      length
+    );
+    for (const selector of ["[data-focus-prev]", "[data-focus-next]"]) {
+      this.#part<HTMLButtonElement>(selector).disabled = length < 2;
+    }
+
+    // 伏せたコードは欄ごと出さない (DOM にも置かない)。
+    this.#code.hidden = item.codeHidden;
+    this.#tabs.replaceChildren();
+    this.#file.textContent = "";
+    this.#setStage(
+      item.revision === null && !item.working ? "empty" : "loading"
+    );
+
+    const host: PreviewHost = new PreviewHost(this.#stage, {
+      previewOrigin: item.runOrigin,
+      // カメラ・マイク・MIDI は委譲しない (作品ページと同じ — #627)。使う作品は作品ページで
+      // 閲覧者が許してから動かす。
+      allow: SKETCH_VIEW_ALLOW,
+      onRendered: () => {
+        if (this.#session?.host === host) this.#setStage("running");
+      },
+    });
+    const session: Session = {
+      tile,
+      host,
+      abort: new AbortController(),
+      live: null,
+      active: null,
+    };
+    this.#session = session;
+
+    if (item.revision !== null) {
+      const revision = item.revision;
+      void loadRevisionFiles(
+        item.sketchId,
+        revision,
+        session.abort.signal
+      ).then((files) => {
+        if (this.#session !== session) return;
+        // 作業中なら、先に追従が新しい版を出していることがある。古い版で上書きしない。
+        if (dialog.dataset.revision !== undefined) return;
+        if (files === null) {
+          this.#setStage("error");
+          return;
+        }
+        this.#apply(session, revision, files);
+      });
+    }
+
+    if (item.working) {
+      session.live = new LiveClient({
+        sketchId: item.sketchId,
+        revision: item.revision,
+        // 取れたときだけ resolve する (LiveClient がその版を覚える)。取れなければ投げて、
+        // 次の知らせでもう一度来てもらう。
+        applyRevision: async (revision) => {
+          const files = await loadRevisionFiles(
+            item.sketchId,
+            revision,
+            session.abort.signal
+          );
+          if (this.#session !== session) return;
+          if (files === null) throw new Error("版の中身を取れません");
+          this.#apply(session, revision, files);
+        },
+        onState: (state) => this.#showLiveState(session, state),
+      });
+    }
+  }
+
+  /** 取れた版を出す。コードを組み直し (伏せていなければ)、実行し直す。 */
+  #apply(session: Session, revision: string, files: SketchFiles): void {
+    if (this.#dialog.dataset.revision === revision) return;
+    this.#dialog.dataset.revision = revision;
+    if (!session.tile.item.codeHidden) this.#renderCode(session, files);
+    if (this.#stage.dataset.state !== "running") this.#setStage("loading");
+    session.host.run(
+      files,
+      assetUrlsForFiles(files, this.#options.assetsOrigin)
+    );
+  }
+
+  /**
+   * コードを出す。開いているファイルは名前で引き継ぎ、読んでいた位置も残す
+   * (作者が別のファイルを直している間に、閲覧者が読んでいた場所を見失わない — 作品ページと同じ)。
+   */
+  #renderCode(session: Session, files: SketchFiles): void {
+    const names = orderedFileNames(files);
+    const active =
+      session.active !== null && names.includes(session.active)
+        ? session.active
+        : initialFileName(files);
+    const scrollTop = session.active === active ? this.#file.scrollTop : 0;
+
+    const select = (name: string | null): void => {
+      session.active = name;
+      // `textContent` なので中身は解釈されない (他者のコードを埋めても安全)。
+      this.#file.textContent = name === null ? "" : (files[name] ?? "");
+      this.#file.dataset.file = name ?? "";
+      for (const tab of this.#tabs.querySelectorAll<HTMLButtonElement>(
+        "button[data-file]"
+      )) {
+        tab.setAttribute("aria-selected", String(tab.dataset.file === name));
+      }
+    };
+
+    this.#tabs.replaceChildren();
+    if (names.length > 1) {
+      this.#tabs.setAttribute("role", "tablist");
+      this.#tabs.setAttribute("aria-label", "ファイル");
+      for (const name of names) {
+        const tab = document.createElement("button");
+        tab.type = "button";
+        tab.className = "focus-tab";
+        tab.dataset.file = name;
+        tab.textContent = name;
+        tab.setAttribute("role", "tab");
+        tab.addEventListener("click", () => {
+          select(name);
+          this.#file.scrollTop = 0;
+        });
+        this.#tabs.appendChild(tab);
+      }
+    } else {
+      this.#tabs.removeAttribute("role");
+      this.#tabs.removeAttribute("aria-label");
+    }
+    select(active);
+    this.#file.scrollTop = scrollTop;
+  }
+
+  #showLiveState(session: Session, state: LiveState): void {
+    if (this.#session !== session) return;
+    this.#dialog.dataset.liveState = state;
+    this.#part("[data-focus-follow]").hidden = state !== "live";
+  }
+
+  #setStage(state: FocusStageState): void {
+    this.#stage.dataset.state = state;
+    this.#status.textContent =
+      state === "loading"
+        ? "読み込んでいます…"
+        : state === "empty"
+          ? "この作品はまだ保存されていません。"
+          : state === "error"
+            ? "いまこの作品を開けません。"
+            : "";
+  }
+
+  /** 見せている 1 本を捨てる (実行 iframe・購読・取りかけの中身)。 */
+  #dispose(): void {
+    const session = this.#session;
+    if (session === null) return;
+    this.#session = null;
+    session.abort.abort();
+    session.live?.dispose();
+    session.host.dispose();
+    this.#part("[data-focus-follow]").hidden = true;
+  }
+
+  /** 閉じた枠に前の作品の名残を残さない。 */
+  #clear(): void {
+    const dialog = this.#dialog;
+    delete dialog.dataset.sketchId;
+    delete dialog.dataset.revision;
+    delete dialog.dataset.liveState;
+    delete dialog.dataset.working;
+    delete dialog.dataset.codeHidden;
+    delete this.#stage.dataset.state;
+    this.#status.textContent = "";
+    this.#tabs.replaceChildren();
+    this.#file.textContent = "";
+  }
+
+  #part<T extends HTMLElement = HTMLElement>(selector: string): T {
+    const element = this.#dialog.querySelector<T>(selector);
+    if (element === null) {
+      throw new Error(`大きく見る枠に ${selector} がありません`);
+    }
+    return element;
+  }
+}
+
+/**
+ * コレクションのページの格子に、大きく見る枠を付ける。
+ *
+ * カードのリンクは JS が無ければ今までどおり作品ページへ移る。JS があれば、修飾キー無しの
+ * クリックだけを枠で受ける (新しいタブで開く操作はリンクのまま)。リンクの無いカード
+ * (コードを伏せたピック) は、押せるボタンとして扱えるようにする。
+ *
+ * 格子の `<li>` の数と描いた値の数が合わなければ何もしない (タイルはリンクのまま働く)。
+ */
+export function startCollectionFocus(
+  dialog: HTMLDialogElement,
+  grid: HTMLElement,
+  items: readonly FocusItem[],
+  assetsOrigin: string | null
+): CollectionFocusView | null {
+  const elements = [...grid.querySelectorAll<HTMLElement>(".grid > li")];
+  if (elements.length !== items.length) return null;
+
+  const tiles: FocusTile[] = [];
+  for (const [index, element] of elements.entries()) {
+    const item = items[index];
+    const opener = element.querySelector<HTMLElement>(".card");
+    if (item === undefined || opener === null) return null;
+    tiles.push({ item, element, opener });
+  }
+
+  const view = new CollectionFocusView({ dialog, tiles, assetsOrigin });
+  for (const tile of tiles) {
+    const { opener } = tile;
+    opener.setAttribute("aria-haspopup", "dialog");
+    if (!(opener instanceof HTMLAnchorElement)) {
+      opener.tabIndex = 0;
+      opener.setAttribute("role", "button");
+      opener.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        view.open(tile);
+      });
+    }
+    opener.addEventListener("click", (event) => {
+      if (event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+      }
+      event.preventDefault();
+      view.open(tile);
+    });
+  }
+  return view;
+}
