@@ -10,20 +10,32 @@
  * - 作業中なら「作業中 — 書き換えに追従しています」を作品の左上に出す (色だけに頼らない)
  * - コードを伏せたピック (ADR 0055) は、コードの欄ごと出さずに作品を横いっぱいに広げ、
  *   「コードは伏せてあります」の札を付ける。作品ページへのリンクも出さない
+ * - 前 / 次の隣に「順に替える」(#920 / ADR 0140 決定 7) のボタンと間隔の選択肢を置く。
+ *   ボタンの札は状態で替わる (順に替える → 一時停止 → 再開)。既定の間隔は `rotationIntervalSeconds`
+ *   (コレクションの再生設定 — ADR 0137 決定 2 — が入ったらその値を渡す)
  *
  * 見た目は ADR 0064 (色は変数・角は 0・影は使わない)。地は `--bg` で後ろのページを隠す
  * (タイルは閉じるまで隠れる — 案 B)。
  */
 import type { FocusItem } from "../lib/studios/collection-focus";
+import {
+  rotationIntervalChoices,
+  rotationIntervalDefault,
+  rotationIntervalLabel,
+  ROTATION_TOGGLE_LABELS,
+} from "../lib/studios/collection-rotation";
 
 interface Props {
   /** 格子と同じ順の値 (`FocusItem`)。 */
   items: readonly FocusItem[];
   /** アセットの配信オリジン (ADR 0014)。 */
   assetsOrigin: string | null;
+  /** 順に替える既定の間隔 (秒)。無ければ 20 秒。 */
+  rotationIntervalSeconds?: number | null;
 }
 
-const { items, assetsOrigin } = Astro.props;
+const { items, assetsOrigin, rotationIntervalSeconds } = Astro.props;
+const interval = rotationIntervalDefault(rotationIntervalSeconds);
 ---
 
 <dialog
@@ -53,24 +65,48 @@ const { items, assetsOrigin } = Astro.props;
         </a>
       </p>
     </div>
-    <div class="focus-nav" role="group" aria-label="隣の作品">
-      <button
-        class="button button-dense"
-        type="button"
-        aria-label="前の作品"
-        data-focus-prev
-      >
-        ← 前
-      </button>
-      <span class="focus-position" data-focus-position></span>
-      <button
-        class="button button-dense"
-        type="button"
-        aria-label="次の作品"
-        data-focus-next
-      >
-        次 →
-      </button>
+    <div class="focus-nav">
+      <div class="focus-group" role="group" aria-label="隣の作品">
+        <button
+          class="button button-dense"
+          type="button"
+          aria-label="前の作品"
+          data-focus-prev
+        >
+          ← 前
+        </button>
+        <span class="focus-position" data-focus-position></span>
+        <button
+          class="button button-dense"
+          type="button"
+          aria-label="次の作品"
+          data-focus-next
+        >
+          次 →
+        </button>
+      </div>
+      {/* 順に替える (#920)。札はスクリプトが状態に合わせて替える。 */}
+      <div class="focus-group" role="group" aria-label="順に替える">
+        <button
+          class="button button-dense focus-rotate"
+          type="button"
+          aria-keyshortcuts="K"
+          data-focus-rotate
+        >
+          {ROTATION_TOGGLE_LABELS.off}
+        </button>
+        <select
+          class="field field-dense"
+          aria-label="替える間隔"
+          data-focus-interval
+        >
+          {rotationIntervalChoices(interval).map((seconds) => (
+            <option value={String(seconds)} selected={seconds === interval}>
+              {rotationIntervalLabel(seconds)}
+            </option>
+          ))}
+        </select>
+      </div>
       <button class="button button-dense" type="button" data-focus-close>
         閉じる
       </button>
@@ -203,11 +239,23 @@ const { items, assetsOrigin } = Astro.props;
     color: var(--accent);
   }
 
+  /* 隣の作品・順に替える・閉じるの 3 つの塊。塊の間は塊の中より広く空ける。 */
   .focus-nav {
     display: flex;
     flex-wrap: wrap;
+    gap: var(--unit) calc(var(--unit) * 2);
+    align-items: center;
+  }
+
+  .focus-group {
+    display: flex;
     gap: var(--unit);
     align-items: center;
+  }
+
+  /* 札の長さ (順に替える ⇔ 一時停止 ⇔ 再開) で帯の並びが揺れないよう、いちばん長い札の幅を取る。 */
+  .focus-rotate {
+    min-width: 7em;
   }
 
   .focus-position {

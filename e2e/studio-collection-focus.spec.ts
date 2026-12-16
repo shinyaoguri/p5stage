@@ -11,9 +11,14 @@
  *   キーボード (Enter) でも開ける
  * - 作業中の作品は、作者が保存するたびに書き換えに追従する (ADR 0017・0131)
  * - コードを伏せたピック (ADR 0055) は動きだけを見せ、コードの欄も作品ページへのリンクも出さない
+ * - 順に替える (#920 / ADR 0140 決定 7): 押すまでは回さず、押したら間隔ごとに次へ進む。間隔を
+ *   選び直せ、一時停止・再開 (K キーでも) でき、手動で替えたらその作品から数え直す。タブが裏の間は
+ *   数えず、閉じたら止める。回すのは絞り込みのチップで見えているタイルだけ
  *
  * 最初に動かす版の選び方・前 / 次の回り方・ページが描いた値の読み方は単体テスト
- * (`apps/web/test/studio-collection-focus.test.ts`) が固定している。
+ * (`apps/web/test/studio-collection-focus.test.ts`)、順に替える時間の扱いは
+ * (`apps/web/test/studio-collection-rotation.test.ts`) が固定している。順に替えるテストは時計を
+ * 止めて進める (`page.clock`) ので、作品が動き出すのは待たない (題と位置だけを見る)。
  */
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -44,6 +49,15 @@ import {
 
 /** カードのホバー再生が動き出すまでの待ち (card-player.ts の HOVER_DELAY_MS) より十分長い間。 */
 const LONGER_THAN_HOVER_DELAY_MS = 1500;
+
+/** 順に替える既定の間隔 (#920 の決定。`DEFAULT_ROTATION_INTERVAL_SECONDS`)。 */
+const DEFAULT_ROTATION_MS = 20_000;
+
+/**
+ * 「進まない」ことを確かめる間 (間隔 10 秒の 4 回分)。3 本を回すので、3 の倍数の回数だけ
+ * 進むと元の作品に戻って見分けが付かない。
+ */
+const WITHOUT_ROTATION_MS = 40_000;
 
 /** 大きく見る枠。 */
 function focusView(page: Page): Locator {
@@ -323,6 +337,220 @@ test.describe("コレクションのページで 1 本を大きく見る", () =>
       await expect(part(member, "code")).toBeHidden();
       await expect(part(member, "file")).toHaveText("");
       await expectRunning(member);
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+/**
+ * 時計を止める。以後のタイマーは `page.clock.runFor` で進めた分だけ動く
+ * (`page.clock.install` を済ませてから呼ぶ)。
+ */
+async function pauseClock(page: Page): Promise<void> {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+}
+
+/** タブを裏に回した / 戻したことにする (`document.hidden` と `visibilitychange`)。 */
+async function setHidden(page: Page, hidden: boolean): Promise<void> {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => value,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+}
+
+test.describe("大きく見る枠で順に替える (#920)", () => {
+  test("押すと間隔ごとに次へ進み、間隔を選び直せ、一時停止・再開でき、手動で替えたらその作品から数え直す", async ({
+    page,
+  }) => {
+    test.slow();
+    const id = await createStudioAsHost(page, {
+      title: `E2E 順に替える ${Date.now()}`,
+    });
+    const titles = ["一つ目の見本", "二つ目の見本", "三つ目の見本"];
+    const ids: string[] = [];
+    for (const [index, title] of titles.entries()) {
+      ids.push(await saveDrawn(page, title, 10 + index));
+    }
+    await gotoStudio(page, id);
+    for (const sketchId of ids) await waitForSeal(page, sketchId);
+    await addCollection(page, { title: "回す回" });
+    const cid =
+      (await collection(page, "回す回").getAttribute("data-collection-id")) ??
+      "";
+    for (const sketchId of ids) await pick(page, id, cid, sketchId);
+
+    await page.clock.install();
+    await gotoCollection(page, "回す回");
+    await formsReady(page);
+    await entry(page, "回す回", "一つ目の見本").locator(".card").click();
+    await expect(part(page, "title")).toHaveText("一つ目の見本");
+    const rotate = part(page, "rotate");
+    const interval = part(page, "interval");
+    await expect(rotate).toHaveText("順に替える");
+    await expect(rotate).toBeEnabled();
+    await expect(interval).toHaveValue("20");
+    await expect(interval.locator("option")).toHaveText([
+      "10 秒ごと",
+      "20 秒ごと",
+      "30 秒ごと",
+      "60 秒ごと",
+    ]);
+    await pauseClock(page);
+
+    // 開いただけでは回さない。
+    await page.clock.runFor(DEFAULT_ROTATION_MS * 2);
+    await expect(part(page, "title")).toHaveText("一つ目の見本");
+
+    // 押すと、既定の 20 秒ごとに次へ進む。最後からは最初へ回る。
+    await rotate.click();
+    await expect(rotate).toHaveText("一時停止");
+    await expect(focusView(page)).toHaveAttribute("data-rotation", "running");
+    await page.clock.runFor(DEFAULT_ROTATION_MS - 500);
+    await expect(part(page, "title")).toHaveText("一つ目の見本");
+    await page.clock.runFor(500);
+    await expect(part(page, "title")).toHaveText("二つ目の見本");
+    await expect(part(page, "position")).toHaveText("2 / 3");
+    await page.clock.runFor(DEFAULT_ROTATION_MS);
+    await expect(part(page, "title")).toHaveText("三つ目の見本");
+    await page.clock.runFor(DEFAULT_ROTATION_MS);
+    await expect(part(page, "title")).toHaveText("一つ目の見本");
+
+    // 手動で替えたら、その作品から数え直す (ADR 0137 決定 2)。
+    await page.clock.runFor(15_000);
+    await part(page, "next").click();
+    await expect(part(page, "title")).toHaveText("二つ目の見本");
+    await page.clock.runFor(15_000);
+    await expect(part(page, "title")).toHaveText("二つ目の見本");
+    await page.clock.runFor(5_000);
+    await expect(part(page, "title")).toHaveText("三つ目の見本");
+
+    // 間隔を選び直すと、新しい間隔で今の作品から数え直す。
+    await page.clock.runFor(5_000);
+    await interval.selectOption("10");
+    await page.clock.runFor(9_500);
+    await expect(part(page, "title")).toHaveText("三つ目の見本");
+    await page.clock.runFor(500);
+    await expect(part(page, "title")).toHaveText("一つ目の見本");
+
+    // 一時停止の間は進まない。K キーでも再開でき、その作品から数え直す。
+    await rotate.click();
+    await expect(rotate).toHaveText("再開");
+    await expect(focusView(page)).toHaveAttribute("data-rotation", "paused");
+    await page.clock.runFor(WITHOUT_ROTATION_MS);
+    await expect(part(page, "title")).toHaveText("一つ目の見本");
+    await page.keyboard.press("k");
+    await expect(rotate).toHaveText("一時停止");
+    await page.clock.runFor(9_500);
+    await expect(part(page, "title")).toHaveText("一つ目の見本");
+    await page.clock.runFor(500);
+    await expect(part(page, "title")).toHaveText("二つ目の見本");
+
+    // タブを裏に回している間は数えない。戻ったら、今の作品から数え直す。
+    await setHidden(page, true);
+    await page.clock.runFor(WITHOUT_ROTATION_MS);
+    await expect(part(page, "title")).toHaveText("二つ目の見本");
+    await setHidden(page, false);
+    await expect(rotate).toHaveText("一時停止");
+    await page.clock.runFor(10_000);
+    await expect(part(page, "title")).toHaveText("三つ目の見本");
+
+    // 閉じたら止める。次に開いても、押すまでは回さない。
+    await page.keyboard.press("Escape");
+    await expect(focusView(page)).toBeHidden();
+    await expect(focusView(page)).toHaveAttribute("data-rotation", "off");
+    await entry(page, "回す回", "一つ目の見本").locator(".card").click();
+    await expect(rotate).toHaveText("順に替える");
+    await page.clock.runFor(WITHOUT_ROTATION_MS);
+    await expect(part(page, "title")).toHaveText("一つ目の見本");
+  });
+
+  test("回すのは、絞り込みのチップで見えているタイルだけ", async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const id = await createStudioAsHost(page, {
+      title: `E2E 順に替える絞り込み ${Date.now()}`,
+    });
+    await addCollection(page, { title: "見せ合って回す回", shareWork: true });
+    const cid =
+      (await collection(page, "見せ合って回す回").getAttribute(
+        "data-collection-id"
+      )) ?? "";
+    // 主催の見本は出された作品だが、作業中ではない。
+    const sample = await saveDrawn(page, "主催の見本", 90);
+    await gotoStudio(page, id);
+    await waitForSeal(page, sample);
+    await pick(page, id, cid, sample);
+    const invite = await inviteUrl(page);
+
+    const context = await memberContext(browser);
+    try {
+      const member = await context.newPage();
+      await joinAsMember(member, id, invite);
+      const working = ["書いている作品 A", "書いている作品 B"];
+      for (const [index, title] of working.entries()) {
+        const sketchId = await saveDrawn(member, title, 100 + index);
+        await gotoStudio(member, id);
+        await addOwn(member, "見せ合って回す回", { id: sketchId, title });
+        // 見せ合うコレクションに出した作品は、エディタで開いているだけで作業中になる (ADR 0131)。
+        const editor = await context.newPage();
+        await editor.goto(`/edit?sketch=${sketchId}`);
+        await expect(editor.locator("#editor-root")).toHaveAttribute(
+          "data-broadcast",
+          "connected"
+        );
+      }
+
+      await page.clock.install();
+      const workingTiles = collection(page, "見せ合って回す回").locator(
+        "[data-entries] li[data-working]"
+      );
+      await expect
+        .poll(async () => {
+          await gotoCollection(page, "見せ合って回す回");
+          return workingTiles.count();
+        })
+        .toBe(2);
+      await formsReady(page);
+
+      // 作業中だけに絞ると、主催の見本は回らない。
+      await page.locator('[data-tile-filter-option="working"]').click();
+      await expect(entry(page, "見せ合って回す回", "主催の見本")).toBeHidden();
+      await workingTiles.first().locator(".card").click();
+      await expect(part(page, "position")).toHaveText("1 / 2");
+      const first = (await part(page, "title").textContent()) ?? "";
+      const second = working.find((title) => title !== first) ?? "";
+      expect(working).toContain(first);
+      await pauseClock(page);
+      await part(page, "rotate").click();
+      for (const title of [second, first, second]) {
+        await page.clock.runFor(DEFAULT_ROTATION_MS);
+        await expect(part(page, "title")).toHaveText(title);
+      }
+      await expect(part(page, "position")).toHaveText("2 / 2");
+
+      // すべてに戻すと、主催の見本も含めて 3 本を回る。
+      await page.keyboard.press("Escape");
+      await page.locator('[data-tile-filter-option="all"]').click();
+      await entry(page, "見せ合って回す回", "主催の見本")
+        .locator(".card")
+        .click();
+      await expect(part(page, "title")).toHaveText("主催の見本");
+      await part(page, "rotate").click();
+      const seen: string[] = [];
+      for (let step = 0; step < 3; step++) {
+        const before = (await part(page, "title").textContent()) ?? "";
+        await page.clock.runFor(DEFAULT_ROTATION_MS);
+        await expect(part(page, "title")).not.toHaveText(before);
+        seen.push((await part(page, "title").textContent()) ?? "");
+      }
+      expect(seen.toSorted()).toEqual(["主催の見本", ...working].toSorted());
+      expect(seen.at(-1)).toBe("主催の見本");
     } finally {
       await context.close();
     }
