@@ -19,12 +19,15 @@ import {
   login,
   openEditor,
   openShareMenu,
+  projectName,
+  readGistFiles,
   saveAgain,
   saveButton,
   saveNewSketch,
   switchVisibility,
   typeIntoEditor,
 } from "./helpers";
+import { WEB_ORIGIN } from "./origins";
 
 const AUTHOR = "e2e-author";
 /** 公開の親。 */
@@ -79,7 +82,199 @@ async function fork(page: Page, sketchId: string): Promise<string> {
   return id;
 }
 
+/** 作成の応答本文は遷移と競合するため、遷移先の ID で保存された値を読む。 */
+async function createdSketch(page: Page) {
+  await page.waitForURL(/\/edit\?sketch=/);
+  const id = new URL(page.url()).searchParams.get("sketch");
+  const response = await page.request.get(`/api/sketches/${id}`);
+  expect(response.ok()).toBe(true);
+  const { sketch } = (await response.json()) as {
+    sketch: { id: string; gistId: string };
+  };
+  return sketch;
+}
+
 test.describe("派生", () => {
+  test("派生の入力が不正なときと、公開のつもりだった元が限定公開のときは作らない (#975)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const url = `/api/sketches/${FOREIGN_UNLISTED_ID}/fork`;
+    const headers = { Origin: WEB_ORIGIN };
+    for (const data of [
+      { title: "a".repeat(101) },
+      { title: "　 " },
+      { visibility: "private" },
+      { visibility: null },
+      [],
+    ]) {
+      expect((await page.request.post(url, { headers, data })).status()).toBe(
+        400
+      );
+    }
+    expect(
+      (await page.request.post(url, { headers, data: "{" })).status()
+    ).toBe(400);
+    expect(
+      (
+        await page.request.post(url, {
+          headers,
+          data: { title: "a".repeat(4096) },
+        })
+      ).status()
+    ).toBe(413);
+    const stale = await page.request.post(url, {
+      headers,
+      data: { visibility: "public", sourceVisibility: "public" },
+    });
+    expect(stale.status()).toBe(409);
+    // 従来の本文なしの POST では両方とも親を引き継ぐ。
+    const legacy = await page.request.post(url, { headers });
+    expect(legacy.status()).toBe(201);
+    expect(await legacy.json()).toMatchObject({
+      sketch: { title: "E2E 他人の限定公開スケッチ", visibility: "unlisted" },
+    });
+  });
+
+  test("作成画面を開いた後に元が限定公開になったら作品名を保って選び直せる (#975)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "変更前", "public");
+    await page.goto(`/s/${id}`);
+    await openShareMenu(page);
+    await page.locator("#sketch-copy-button").click();
+    const dialog = page.locator("#fork-dialog");
+    await dialog.getByRole("textbox").fill("変更後");
+    const changed = await page.request.patch(`/api/sketches/${id}`, {
+      headers: { Origin: WEB_ORIGIN },
+      data: { visibility: "unlisted" },
+    });
+    expect(changed.ok()).toBe(true);
+    await dialog.locator("#fork-confirm").click();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "公開範囲を選び直してください"
+    );
+    await expect(dialog.getByRole("radio", { name: "限定公開" })).toBeChecked();
+    await expect(dialog.getByRole("textbox")).toHaveValue("変更後");
+    await dialog.getByRole("radio", { name: "公開", exact: true }).check();
+    await expect(dialog.getByText(/元の作品は限定公開/)).toBeVisible();
+    await dialog.locator("#fork-confirm").click();
+    expect(await createdSketch(page)).toMatchObject({
+      title: "変更後",
+      visibility: "public",
+    });
+  });
+
+  test("作成時から指定した作品名と限定公開が Gist と作品に反映される (#975)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await page.goto(`/@${AUTHOR}/${FOREIGN_ID}`);
+    await page.locator("#sketch-fork-button").click();
+    const dialog = page.locator("#fork-dialog");
+    const title = dialog.getByRole("textbox", { name: "作品名" });
+    await expect(title).toHaveValue("E2E 他人のスケッチ");
+    await expect(
+      dialog.getByRole("link", { name: "@e2e-author / E2E 他人のスケッチ" })
+    ).toHaveAttribute("href", `/@${AUTHOR}/${FOREIGN_ID}`);
+    await expect(dialog).toContainText("GitHub に新しい Gist");
+    await expect(
+      dialog.getByRole("radio", { name: "公開", exact: true })
+    ).toBeChecked();
+    await title.fill("星の軌道");
+    await dialog.getByRole("radio", { name: "限定公開" }).check();
+    await expect(
+      dialog.getByText("URL を知っている人は誰でも見られます")
+    ).toBeVisible();
+    await expect(dialog.getByText(/元の作品は限定公開/)).toBeHidden();
+    const url = `/api/sketches/${FOREIGN_ID}/fork`;
+    const submit = dialog.getByRole("button", { name: "派生を作る" });
+    await page.route(
+      url,
+      (route) =>
+        route.fulfill({ status: 409, json: { message: "再試行してください" } }),
+      { times: 1 }
+    );
+    await submit.click();
+    await expect(dialog.getByRole("alert")).toHaveText("再試行してください");
+    await expect(title).toHaveValue("星の軌道");
+    await expect(dialog.getByRole("radio", { name: "限定公開" })).toBeChecked();
+    await submit.click();
+    const sketch = await createdSketch(page);
+    expect(sketch).toMatchObject({
+      title: "星の軌道",
+      visibility: "unlisted",
+      gistPublic: false,
+    });
+    const files = await readGistFiles(page.request, sketch.gistId);
+    expect(files["!星の軌道.md"]).toContain("星の軌道");
+    expect(files.LICENSE).not.toContain(sketch.id);
+    expect(files.LICENSE).toContain(FOREIGN_ID);
+    await expect(projectName(page)).toHaveValue("星の軌道");
+    const parent = await page.request.get(`/api/sketches/${FOREIGN_ID}`);
+    expect(await parent.json()).toMatchObject({
+      sketch: { title: "E2E 他人のスケッチ", visibility: "public" },
+    });
+  });
+
+  test("限定公開から公開を選ぶときだけ警告し、派生元のリンクは公開しない (#975)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto(`/@${AUTHOR}/${FOREIGN_UNLISTED_ID}`);
+    let posts = 0;
+    page.on("request", (r) => {
+      if (r.url().endsWith("/fork")) posts++;
+    });
+    const open = page.locator("#sketch-fork-button");
+    await open.click();
+    const dialog = page.locator("#fork-dialog");
+    const unlisted = dialog.getByRole("radio", { name: "限定公開" });
+    const listed = dialog.getByRole("radio", { name: "公開", exact: true });
+    const warning = dialog.getByText(
+      /コードや素材、説明文、タグも新しい作品で公開/
+    );
+    await expect(unlisted).toBeChecked();
+    await expect(warning).toBeHidden();
+    await listed.check();
+    await expect(warning).toBeVisible();
+    await expect(dialog.locator("#fork-confirm")).toBeInViewport({ ratio: 1 });
+    expect(
+      await dialog
+        .locator(".frame-body")
+        .evaluate((el) => el.scrollWidth - el.clientWidth)
+    ).toBe(0);
+    await unlisted.check();
+    await expect(warning).toBeHidden();
+    await listed.check();
+    await dialog.getByRole("button", { name: "やめる" }).click();
+    await open.click();
+    await expect(unlisted).toBeChecked();
+    await dialog.getByRole("textbox").fill("   ");
+    await dialog.locator("#fork-confirm").click();
+    await expect(dialog.getByRole("alert")).toContainText("作品名");
+    expect(posts).toBe(0);
+    await dialog.getByRole("textbox").fill("公開する派生");
+    await listed.check();
+    await dialog.locator("#fork-confirm").click();
+    const sketch = await createdSketch(page);
+    expect(sketch).toMatchObject({ visibility: "public", gistPublic: false });
+    const files = await readGistFiles(page.request, sketch.gistId);
+    expect(files.LICENSE).toContain(sketch.id);
+    expect(files.LICENSE).not.toContain(FOREIGN_UNLISTED_ID);
+    await page.goto(`/s/${sketch.id}`);
+    await expect(page.locator(".sketch-lineage")).toContainText(
+      "限定公開の作品から派生"
+    );
+    await expect(page.locator(".sketch-lineage a")).toHaveCount(0);
+  });
+
   test("何も変えていない公開の派生は、一覧に載らないことを持ち主に知らせ、書き換えて保存すると消える (#551)", async ({
     page,
   }) => {
@@ -226,12 +421,15 @@ test.describe("派生", () => {
     const copy = page.locator("#sketch-copy-button");
     await expect(copy).toHaveText("派生を作る");
     await copy.click();
-    await expect(page.locator("#fork-dialog")).toBeVisible();
+    const dialog = page.locator("#fork-dialog");
+    await expect(dialog.getByRole("textbox")).toHaveValue("複製のもと");
+    await dialog.getByRole("textbox").fill("複製の続き");
     await page.locator("#fork-confirm").click();
 
     await page.waitForURL(/\/edit\?sketch=/);
     const copiedId = new URL(page.url()).searchParams.get("sketch") ?? "";
     expect(copiedId).not.toBe(id);
+    await expect(projectName(page)).toHaveValue("複製の続き");
 
     await page.goto(`/s/${copiedId}`);
     // 新しい Gist ができている (元を PATCH したのではない = 履歴を伸ばしていない)。

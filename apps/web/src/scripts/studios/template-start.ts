@@ -7,23 +7,13 @@
  * 改めて確かめる。
  */
 
-import type { ForkDialog } from "../sketch/fork-dialog";
-import { createForkDialog } from "../sketch/fork-flow";
+import { openForkDialog } from "../sketch/fork-flow";
 
 /** 雛形のボタンに派生の流れを付ける。 */
 export function startTemplateButtons(root: ParentNode): void {
   for (const button of root.querySelectorAll<HTMLButtonElement>(
     "button[data-start-template]"
   )) {
-    let dialog: ForkDialog | null = null;
-    button.addEventListener("click", () => {
-      // 作るのは最初に押されたときだけ。
-      dialog ??= createForkDialog({
-        sketchId: button.dataset.sketchId ?? "",
-        own: button.dataset.own === "1",
-        isPublic: button.dataset.visibility === "public",
-      });
-      dialog.open();
-    });
+    button.addEventListener("click", () => openForkDialog(button.dataset));
   }
 }

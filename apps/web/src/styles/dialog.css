@@ -182,3 +182,72 @@
 .terms-dialog-links {
   margin: 0.75rem 0 0;
 }
+
+/* 派生の作成 (#975)。長い作品名もダイアログの内側で折り返す。 */
+.fork-dialog {
+  width: 27rem;
+  overflow-wrap: anywhere;
+}
+
+.fork-dialog h2 {
+  margin-bottom: 0.25rem;
+}
+
+.fork-source {
+  margin: 0 0 1rem;
+  color: var(--muted);
+}
+
+.fork-dialog a svg {
+  width: 1em;
+  height: 1em;
+  margin-left: 0.25em;
+  vertical-align: -0.125em;
+}
+
+.fork-dialog .field {
+  font-size: 1rem;
+}
+
+.fork-visibility {
+  min-width: 0;
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+}
+
+.fork-visibility legend {
+  padding: 0;
+}
+
+.fork-visibility label {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-dense);
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.fork-visibility input {
+  margin: 0;
+  width: 1rem;
+  height: 1rem;
+}
+
+.fork-dialog .app-note {
+  font-size: var(--text-meta);
+}
+
+.fork-visibility .app-note {
+  margin-left: 1.5rem;
+}
+
+.fork-warning {
+  margin: 0;
+}
+
+.fork-warning:not(:empty) {
+  margin-top: 0.5rem;
+  padding-left: 0.75rem;
+  border-left: var(--stroke) solid var(--danger);
+}

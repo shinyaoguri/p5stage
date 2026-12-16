@@ -433,6 +433,8 @@ const notice = (() => {
     data-active-file={activeFile}
     data-sketch-id={sketch.id}
     data-owner-id={String(sketch.ownerId)}
+    data-owner-login={sketch.ownerLogin}
+    data-sketch-title={sketch.title}
     data-visibility={sketch.visibility}
     data-stats-endpoint={statsEndpoint ?? undefined}
     data-revision={shownRevision}

@@ -24,8 +24,7 @@ import {
 } from "./delete-sketch";
 import { askConfirm } from "../ui/confirm-dialog";
 import { makeMenuItem } from "../ui/menu";
-import type { ForkDialog } from "./fork-dialog";
-import { createForkDialog } from "./fork-flow";
+import { openForkDialog } from "./fork-flow";
 import { showGistLink } from "./gist-link";
 import { EDIT_INFO_HASH } from "./info-popover";
 import { LikeButton } from "./like-button";
@@ -83,9 +82,6 @@ export class SketchActions {
   readonly #ownerId: number | null;
   /** Gist が消えて凍結した作品 (ADR 0026)。続きは作れない。 */
   readonly #frozen: boolean;
-  #forkDialog: ForkDialog | null = null;
-  /** 上のダイアログを作ったときの公開範囲。作者はこのページで変えられる (#711)。 */
-  #forkDialogPublic: boolean | null = null;
   #reportDialog: ReportDialog | null = null;
 
   constructor(root: HTMLElement, hosts: SketchActionHosts) {
@@ -143,7 +139,7 @@ export class SketchActions {
       if (!this.#frozen) {
         // 作者の派生は「共有」の中 (自分の作品で次にすることは編集)。ほかの人には帯に出す。
         if (!own) this.#host.appendChild(this.#forkButton());
-        else this.#share?.addFork(() => this.#openForkDialog(true));
+        else this.#share?.addFork(() => openForkDialog(this.#root.dataset));
       }
       // 作者は凍結しているかに関わらず消せる (#165 / ADR 0026、#387 / ADR 0060)。
       // ほかの操作から離し、「情報」の区切りの下に置く (#712)。過去の版を見ている
@@ -221,13 +217,7 @@ export class SketchActions {
     return link;
   }
 
-  /**
-   * 派生を作るボタン (作者以外)。押すと確認が出る (押した瞬間には何も作らない)。
-   *
-   * 言葉は相手によらず「派生」(ADR 0041)。GitHub 上のフォークになるかは経路で
-   * 変わる (自分の Gist は自分で fork できない — #44) ので、ボタンでは名乗らず、
-   * ダイアログの本文で説明する。
-   */
+  /** 作者以外の「派生させる」。 */
   #forkButton(): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
@@ -235,24 +225,8 @@ export class SketchActions {
     button.className = "button button-primary button-dense";
     button.id = "sketch-fork-button";
     button.textContent = "派生させる";
-    button.addEventListener("click", () => this.#openForkDialog(false));
+    button.addEventListener("click", () => openForkDialog(this.#root.dataset));
     return button;
-  }
-
-  #openForkDialog(own: boolean): void {
-    // 作るのは押されたときだけ。閲覧するだけの人に DOM を積まない。ダイアログは引き継ぐ
-    // 公開範囲を言うので、作った後に変わっていたら作り直す。
-    const isPublic = this.#root.dataset.visibility === "public";
-    if (this.#forkDialog === null || this.#forkDialogPublic !== isPublic) {
-      this.#forkDialog?.remove();
-      this.#forkDialog = createForkDialog({
-        sketchId: this.#sketchId,
-        own,
-        isPublic,
-      });
-      this.#forkDialogPublic = isPublic;
-    }
-    this.#forkDialog.open();
   }
 
   /** 通報のボタン。押すと理由を選ぶダイアログが開く (押した瞬間には何も送らない)。 */
