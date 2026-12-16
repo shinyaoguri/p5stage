@@ -13,8 +13,8 @@
  * - 閉じる・前 / 次・Escape・← / → で操作できる。閉じたら、最後に見ていた作品のタイルへ
  *   フォーカスを戻す
  *
- * 順に替える (#920) はこの上に足す。外から使うのは `show(position)`・`next()`・`prev()`・
- * `close()` と、見せる作品が替わるたびに呼ぶ `onShow` だけにしてある (タイマーは持たない)。
+ * 順に替える (#920) はこの上に足した (`collection-rotation.ts`)。外から使うのは `next()` と、
+ * 見せる作品が替わるたびに呼ぶ `onShow`・閉じたときの `onClose` だけで、枠はタイマーを持たない。
  */
 
 import {
@@ -32,6 +32,10 @@ import {
 import { PreviewHost } from "../preview-host";
 import { LiveClient, type LiveState } from "../sketch/live-client";
 import { loadRevisionFiles } from "../sketch/revision-files";
+import {
+  startCollectionRotation,
+  type CollectionRotation,
+} from "./collection-rotation";
 
 /** 格子の 1 枚。`item` は格子と同じ順にページが描いた値。 */
 export interface FocusTile {
@@ -181,7 +185,10 @@ export class CollectionFocusView {
     this.#options.onClose?.();
   }
 
-  /** ← / → で隣へ。コードの欄の中 (タブ・コードの読み進め) では矢印をそちらに渡す。 */
+  /**
+   * ← / → で隣へ。コードの欄の中 (タブ・コードの読み進め) と、順に替える間隔の選択肢の上では
+   * 矢印をそちらに渡す (選択肢は矢印で選び直せるブラウザがある)。
+   */
   #onKey(event: KeyboardEvent): void {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
       return;
@@ -190,6 +197,7 @@ export class CollectionFocusView {
     if (event.target instanceof Node && this.#code.contains(event.target)) {
       return;
     }
+    if (event.target instanceof HTMLSelectElement) return;
     event.preventDefault();
     if (event.key === "ArrowLeft") this.prev();
     else this.next();
@@ -431,7 +439,16 @@ export function startCollectionFocus(
     tiles.push({ item, element, opener });
   }
 
-  const view = new CollectionFocusView({ dialog, tiles, assetsOrigin });
+  // 順に替える (#920)。枠が作品を替えるたびに数え直し、閉じたら止める。
+  let rotation: CollectionRotation | null = null;
+  const view = new CollectionFocusView({
+    dialog,
+    tiles,
+    assetsOrigin,
+    onShow: (_item, _position, length) => rotation?.shown(length),
+    onClose: () => rotation?.closed(),
+  });
+  rotation = startCollectionRotation(dialog, view);
   for (const tile of tiles) {
     const { opener } = tile;
     opener.setAttribute("aria-haspopup", "dialog");
