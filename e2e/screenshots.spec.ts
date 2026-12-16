@@ -534,6 +534,14 @@ const SHOTS = [
     caption: "作品ページの「情報」 — ライセンス (ダーク)",
   },
   {
+    file: "stalled-banner.png",
+    caption: "エディタ — 作品が無限ループで止まらなくなったことの帯 (#586)",
+  },
+  {
+    file: "stalled-banner-narrow-light.png",
+    caption: "同じ帯 (375・ライト)",
+  },
+  {
     file: "draft-restored-discard.png",
     caption:
       "エディタ — 保存前の下書きを戻した知らせに「捨てて新しく始める」を添える (ADR 0115 #751)",
@@ -2508,6 +2516,23 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#draft-restored-discard")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/draft-restored-discard.png` });
+  });
+
+  test("作品が止まらなくなった知らせ @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    // 固まった iframe を含む画面は、描画が揃うのを待って撮れない。出る条件は
+    // cross-origin.spec.ts が見るので、ここでは帯だけを出して姿を撮る。
+    await page.locator("#stalled-banner").evaluate((banner: HTMLElement) => {
+      banner.hidden = false;
+    });
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/stalled-banner.png` });
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 375, height: 800 });
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/stalled-banner-narrow-light.png` });
   });
 
   test("エディタの上端 (320・保存済み) @shots", async ({ page }) => {

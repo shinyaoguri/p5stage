@@ -10,6 +10,7 @@ import {
   MOTION_DURATION_MS,
   SKETCH_ALLOW,
   SKETCH_SANDBOX,
+  answersPing,
   envelope,
   isSupportedRunnerVersion,
   parseRunnerMessage,
@@ -24,6 +25,7 @@ import {
 } from "@p5stage/shared";
 
 import { sameSketchFiles } from "./sketch/same-files";
+import { StallWatch } from "./stall-watch";
 
 /** 撮れた静止画と、撮ったときの見え方 (ADR 0019 / 0040)。 */
 export interface CapturedThumbnail {
@@ -70,6 +72,13 @@ export interface PreviewHostOptions {
    * 閲覧者に尋ねることまでにする。
    */
   onPermissionBlocked?(features: readonly GatedFeature[]): void;
+  /**
+   * 作品が止まらなくなった (true)・また応えるようになった (false) (#586)。
+   *
+   * 渡したときだけランナーに尋ねる。渡すのはエディタだけ — 閲覧者は作品を直せない。
+   * `ping` を知らない古いランナー (版 10 まで) には尋ねないので、知らせも来ない。
+   */
+  onStalled?(stalled: boolean): void;
 }
 
 /** ランナーのパス。 */
@@ -105,7 +114,12 @@ export class PreviewHost {
   readonly #options: PreviewHostOptions;
   readonly #abort = new AbortController();
 
+  /** 作品が止まらなくなったことの見張り。知らせる先が無ければ null (#586)。 */
+  readonly #stallWatch: StallWatch | null;
+
   #ready = false;
+  /** つながっているランナーが `ping` に答えるか (#586)。 */
+  #answersPing = false;
   #generation = 0;
   /** 最後に頼んだ実行 (`run`) の世代。止めた後は撮れる描画が出てこない (#223)。 */
   #runGeneration = 0;
@@ -140,6 +154,13 @@ export class PreviewHost {
   constructor(container: HTMLElement, options: PreviewHostOptions) {
     this.#options = options;
     this.#origin = new URL(options.previewOrigin).origin;
+    this.#stallWatch =
+      options.onStalled === undefined
+        ? null
+        : new StallWatch({
+            ping: () => this.#post({ type: "ping" }),
+            onChange: (stalled) => options.onStalled?.(stalled),
+          });
 
     this.#frame = document.createElement("iframe");
     this.#frame.className = "preview-frame";
@@ -196,6 +217,7 @@ export class PreviewHost {
     this.#frame.setAttribute("allow", allow);
     this.#ready = false;
     this.#pending = null;
+    this.#stallWatch?.cancel();
     // 消えるランナーからは答えが来ない。待っている要求は閉じる。
     this.#settleRequests();
     this.#frame.src = new URL(RUNNER_PATH, this.#origin).href;
@@ -364,6 +386,7 @@ export class PreviewHost {
 
   dispose(): void {
     this.#abort.abort();
+    this.#stallWatch?.cancel();
     this.#frame.remove();
     this.#settleRequests();
     // 画面に出るのを待っている撮影も閉じる (世代を進めて、待つ意味が無いことにする)。
@@ -428,13 +451,19 @@ export class PreviewHost {
   }
 
   #send(message: HostMessage): void {
-    const target = this.#frame.contentWindow;
-    if (!this.#ready || target === null) {
+    if (!this.#ready || this.#frame.contentWindow === null) {
       // 最新の指示だけを覚える。溜めても意味が無い (後の実行が前を無効にする)。
       this.#pending = message;
       return;
     }
-    target.postMessage(envelope(message), this.#origin);
+    this.#post(message);
+    if (!this.#answersPing) return;
+    if (message.type === "run") this.#stallWatch?.ran();
+    else if (message.type === "stop") this.#stallWatch?.stopped();
+  }
+
+  #post(message: HostMessage): void {
+    this.#frame.contentWindow?.postMessage(envelope(message), this.#origin);
   }
 
   readonly #onMessage = (event: MessageEvent): void => {
@@ -455,6 +484,9 @@ export class PreviewHost {
           return;
         }
         this.#ready = true;
+        this.#answersPing = answersPing(message.protocolVersion);
+        // 名乗り直したのなら、尋ねていた相手はもう居ない。
+        this.#stallWatch?.cancel();
         this.#options.onReady?.();
         const pending = this.#pending;
         this.#pending = null;
@@ -468,6 +500,10 @@ export class PreviewHost {
           this.#renderedGeneration = message.gen;
         }
         this.#notifyRenderWaiters();
+        // 前の実行が今になって出たのなら、最後の実行はまだ待つ。
+        if (this.#answersPing && message.gen === this.#generation) {
+          this.#stallWatch?.rendered();
+        }
         this.#options.onRendered?.(message.gen);
         return;
       case "console":
@@ -494,6 +530,9 @@ export class PreviewHost {
       case "shortcut":
         // 送り主は上で確かめた (今のランナーの window)。動作の種類はパーサが絞った。
         this.#options.onShortcut?.(message.action);
+        return;
+      case "pong":
+        this.#stallWatch?.ponged();
         return;
       case "activity":
         this.#options.onActivity?.();

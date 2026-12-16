@@ -96,6 +96,7 @@ export {
   ACTIVITY_INTERVAL_MS,
   MIN_RUNNER_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
+  answersPing,
   envelope,
   isSupportedRunnerVersion,
   parseGatedFeatures,

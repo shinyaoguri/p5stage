@@ -1,0 +1,38 @@
+/*
+ * 消えると困る状態を知らせる、エディタの帯 (#586)。組み立ては scripts/ui/notice-banner.ts。
+ *
+ * 置き場所はページ側 (edit.astro の `#frozen-host`) が決め、ここは中身だけを持つ。形は先にある
+ * 3 つの帯 (凍結・古い下書き・保存の食い違い) にそろえ、色だけを調子 (`data-tone`) で替える。
+ * 投影された画面でも読めるよう、透過エディタの上でも背景を敷く。
+ */
+
+.notice-banner {
+  --notice-color: var(--warn);
+
+  max-width: 40rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--notice-color) 60%, transparent);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  color: var(--notice-color);
+  font-family: var(--ui-font-family);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.notice-banner[data-tone="info"] {
+  --notice-color: var(--info);
+}
+
+/* 先に置かれた帯と並んだときに詰まらない。 */
+:is(
+    .frozen-banner:not([hidden]),
+    .stale-draft-banner:not([hidden]),
+    .save-conflict-banner:not([hidden]),
+    .notice-banner-region:has(> .notice-banner:not([hidden]))
+  )
+  ~ .notice-banner-region
+  > .notice-banner {
+  margin-top: 0.5rem;
+}

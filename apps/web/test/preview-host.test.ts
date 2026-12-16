@@ -1,0 +1,134 @@
+/**
+ * `PreviewHost` が、作品が止まらなくなったことをいつ見張るか (#586)。判断そのものは
+ * `stall-watch.test.ts`。ここでは、尋ねてよい相手にだけ尋ねることと、ランナーの返事を見張りへ
+ * 渡すことを見る。
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { PROTOCOL_VERSION, envelope } from "@p5stage/shared";
+
+import { PreviewHost } from "../src/scripts/preview-host";
+
+const ORIGIN = "https://preview.example";
+const FILES = { "index.html": "<html></html>" };
+
+let receive: ((event: unknown) => void) | null = null;
+let sent: string[] = [];
+const contentWindow = {
+  postMessage: (data: { message: { type: string } }) =>
+    sent.push(data.message.type),
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  receive = null;
+  sent = [];
+  vi.stubGlobal("document", {
+    visibilityState: "visible",
+    createElement: () => {
+      const attributes = new Map<string, string>();
+      return {
+        contentWindow,
+        setAttribute: (name: string, value: string) =>
+          attributes.set(name, value),
+        getAttribute: (name: string) => attributes.get(name) ?? null,
+        remove: () => undefined,
+      };
+    },
+  });
+  vi.stubGlobal("window", {
+    addEventListener: (_type: string, listener: (event: unknown) => void) => {
+      receive = listener;
+    },
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const fromRunner = (message: object) =>
+  receive?.({ origin: ORIGIN, source: contentWindow, data: envelope(message) });
+
+function createHost(onStalled?: (stalled: boolean) => void): PreviewHost {
+  const container = { appendChild: () => undefined } as unknown as HTMLElement;
+  return new PreviewHost(container, { previewOrigin: ORIGIN, onStalled });
+}
+
+describe("PreviewHost の見張り (#586)", () => {
+  it("返事が無ければ知らせ、返事が届けば取り下げる", () => {
+    const onStalled = vi.fn();
+    const host = createHost(onStalled);
+    fromRunner({ type: "ready", protocolVersion: PROTOCOL_VERSION });
+    host.run(FILES);
+    expect(sent).toEqual(["run", "ping"]);
+
+    vi.advanceTimersByTime(20_000);
+    expect(onStalled.mock.calls).toEqual([[true]]);
+    fromRunner({ type: "pong" });
+    expect(onStalled.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("つながる前に頼んだ実行は、送ってから見張る", () => {
+    const onStalled = vi.fn();
+    const host = createHost(onStalled);
+    host.run(FILES);
+    vi.advanceTimersByTime(60_000);
+    expect(sent).toEqual([]);
+    expect(onStalled).not.toHaveBeenCalled();
+
+    fromRunner({ type: "ready", protocolVersion: PROTOCOL_VERSION });
+    expect(sent).toEqual(["run", "ping"]);
+  });
+
+  it("ping を知らない古いランナーには尋ねず、知らせもしない", () => {
+    const onStalled = vi.fn();
+    const host = createHost(onStalled);
+    fromRunner({ type: "ready", protocolVersion: 10 });
+    host.run(FILES);
+    fromRunner({ type: "rendered", gen: 1 });
+    host.stop();
+    vi.advanceTimersByTime(120_000);
+    expect(sent).toEqual(["run", "stop"]);
+    expect(onStalled).not.toHaveBeenCalled();
+  });
+
+  it("知らせる先を渡さない画面 (作品ページ・カード) では尋ねない", () => {
+    const host = createHost();
+    fromRunner({ type: "ready", protocolVersion: PROTOCOL_VERSION });
+    host.run(FILES);
+    vi.advanceTimersByTime(120_000);
+    expect(sent).toEqual(["run"]);
+  });
+
+  it("前の実行が遅れて画面に出ても、最後の実行を待つのはやめない", () => {
+    const onStalled = vi.fn();
+    const host = createHost(onStalled);
+    fromRunner({ type: "ready", protocolVersion: PROTOCOL_VERSION });
+    host.run(FILES);
+    fromRunner({ type: "pong" });
+    host.run(FILES);
+    fromRunner({ type: "pong" });
+    fromRunner({ type: "rendered", gen: 1 });
+    // 2 つ目の実行はまだ画面に出ていないので、返事がある限り何度でも尋ねる。
+    sent = [];
+    for (let i = 0; i < 3; i += 1) {
+      vi.advanceTimersByTime(2_000);
+      fromRunner({ type: "pong" });
+    }
+    expect(sent).toEqual(["ping", "ping", "ping"]);
+  });
+
+  it("ランナーを読み込み直したら、前の知らせを取り下げる", () => {
+    const onStalled = vi.fn();
+    const host = createHost(onStalled);
+    fromRunner({ type: "ready", protocolVersion: PROTOCOL_VERSION });
+    host.run(FILES);
+    vi.advanceTimersByTime(20_000);
+    host.reload("autoplay");
+    vi.advanceTimersByTime(60_000);
+    expect(onStalled.mock.calls).toEqual([[true], [false]]);
+  });
+});

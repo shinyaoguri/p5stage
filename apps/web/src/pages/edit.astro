@@ -268,6 +268,7 @@ const presencePingMs = presenceTiming(
   import { LiveFavicon } from "../scripts/ui/live-favicon";
   import { askConfirm } from "../scripts/ui/confirm-dialog";
   import { makeMenuItem } from "../scripts/ui/menu";
+  import { NoticeBanner } from "../scripts/ui/notice-banner";
   import { WarningIndicator } from "../scripts/ui/warning-indicator";
   import {
     SettingsSaver,
@@ -536,6 +537,10 @@ const presencePingMs = presenceTiming(
       onError: (message) => warnings.set("runtime", message),
       onConsole: (level, message, timestamp) =>
         consolePanel.add(level, message, timestamp),
+      onStalled: (stalled) => {
+        if (stalled) stalledBanner.show();
+        else stalledBanner.hide();
+      },
       // 操作モードの間はフォーカスがスケッチにあり、ショートカットはランナーが中継してくる
       // (ADR 0031)。戻るのと実行の 2 つだけ。
       // 分割表示でスケッチをクリックした後も同じ (ADR 0032)。
@@ -1367,6 +1372,19 @@ const presencePingMs = presenceTiming(
         if (id === null) return;
         window.open(sketchPermalink(id), "_blank", "noopener");
       },
+    });
+
+    /**
+     * 作品が止まらなくなった知らせ (#586 / ADR 0007 の追記)。固まったランナーは実行も停止も
+     * 受け取れない。共有の実行オリジンを使うタブは同じプロセスに載るので、読み込み直しても、
+     * 新しいタブで開いても動かず、**固まったプロセスを使うタブが残らず閉じて初めて**動く。
+     * 原因が別のタブの作品のこともある。
+     */
+    const stalledBanner = new NoticeBanner(frozenHost, {
+      id: "stalled-banner",
+      tone: "warn",
+      message:
+        "作品が止まらなくなりました (別のタブの作品が原因のこともあります)。コードを直してから、p5stage のタブをすべて閉じて開き直してください。書きかけは下書きに残ります。",
     });
 
     /**

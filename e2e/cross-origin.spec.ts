@@ -7,7 +7,12 @@
  * ブラウザに載せて初めて観測できる。
  */
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+import {
+  PING_INTERVAL_MS,
+  STALLED_AFTER_MS,
+} from "../apps/web/src/scripts/stall-watch";
 
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
@@ -16,13 +21,16 @@ import {
   login,
   openEditor,
   previewFrame,
+  readDraftFile,
   replaceEditorContent,
+  runButton,
   runnerFrame,
   saveNewSketch,
   startFreshSketch,
   typeIntoEditor,
 } from "./helpers";
 import { PREVIEW_ORIGIN, WEB_ORIGIN } from "./origins";
+import { P5_CDN_URL } from "./p5";
 import { sketchRunOrigin } from "./sketch-origins";
 
 test.describe("別オリジン実行", () => {
@@ -165,6 +173,13 @@ test.describe("別オリジン実行", () => {
  * 本体も一緒に固まる。確かめるべきは「固まらない」ことそのもの。
  */
 test.describe("作品の無限ループ", () => {
+  /** 固まってから知らせが出るまでの、いちばん長い時間 (`stall-watch.ts` の定数の和)。 */
+  const STALL_NOTICE_MS = PING_INTERVAL_MS + STALLED_AFTER_MS;
+  const STALL_NOTICE_TIMEOUT_MS = STALL_NOTICE_MS + 10_000;
+
+  /** 作品が止まらなくなったことの知らせ (#586)。 */
+  const stalledBanner = (page: Page) => page.locator("#stalled-banner");
+
   /** `promise` が `ms` 以内に決着しなければ "timeout" を返す。 */
   const within = <T>(promise: Promise<T>, ms: number): Promise<T | "timeout"> =>
     Promise.race([
@@ -188,6 +203,7 @@ test.describe("作品の無限ループ", () => {
   test("作品が無限ループに入っても、本体の画面は応え続ける", async ({
     page,
   }) => {
+    test.slow();
     await openEditor(page);
 
     await typeIntoEditor(page, "while (true) {}");
@@ -233,11 +249,82 @@ test.describe("作品の無限ループ", () => {
     await expect(page.locator("#editor .view-lines")).toContainText(
       "e2e-still-alive"
     );
+
+    // 止まらなくなったことを知らせる (#586)。読み上げの領域の中に出す。
+    const banner = stalledBanner(page);
+    await expect(banner).toBeVisible({ timeout: STALL_NOTICE_TIMEOUT_MS });
+    await expect(page.getByRole("status").filter({ has: banner })).toHaveText(
+      /作品が止まらなくなりました/
+    );
+
+    // 次の実行を送っても固まったままなので、知らせは残る。
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await page.waitForTimeout(1_000);
+    await expect(banner).toBeVisible();
+  });
+
+  test("動き出した後で止まらなくなった作品を直し、タブを閉じて開き直すと続きから動く (#586)", async ({
+    page,
+    context,
+  }) => {
+    test.slow();
+    await openEditor(page);
+
+    // 画面に出てしばらく動いてから無限ループに入る。知らせは次に実行を押したときに出る。
+    await typeIntoEditor(page, "setTimeout(() => { while (true) {} }, 3000);");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expectGeneration(page, 2);
+    await page.waitForTimeout(4_000);
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(stalledBanner(page)).toBeVisible({
+      timeout: STALL_NOTICE_TIMEOUT_MS,
+    });
+
+    // 知らせのとおりに、直してから閉じて開き直す。
+    await replaceEditorContent(page, 'console.log("e2e-fixed");');
+    await expect.poll(() => readDraftFile(page)).toContain("e2e-fixed");
+    await page.close();
+    const reopened = await context.newPage();
+    await openEditor(reopened);
+    await expect(consolePanel(reopened)).toContainText("e2e-fixed");
+    await expect(stalledBanner(reopened)).toBeHidden();
+  });
+
+  test("p5.js の読み込みが遅いだけの作品では、止まらなくなったと知らせない (#586)", async ({
+    page,
+  }) => {
+    test.slow();
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let requested = false;
+    await page.route(P5_CDN_URL, async (route) => {
+      requested = true;
+      await held;
+      await route.continue();
+    });
+
+    await page.goto("/edit");
+    await expect.poll(() => requested).toBe(true);
+    // 無限ループなら知らせが出ている長さ (上の 2 件) を待つ。
+    await page.waitForTimeout(STALL_NOTICE_MS + 1_000);
+    await expect(runButton(page)).not.toHaveAttribute("data-generation", "1");
+    await expect(stalledBanner(page)).toBeHidden();
+
+    release();
+    await expectGeneration(page, 1);
+    // 動いているふつうの作品に、実行と停止を送っても出ない。
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expectGeneration(page, 2);
+    await runButton(page).click();
+    await page.waitForTimeout(STALL_NOTICE_MS + 1_000);
+    await expect(stalledBanner(page)).toBeHidden();
   });
 });
 
 /** 中身のあるスケッチの文書の題。差し替えの途中で外れたフレームは飛ばす。 */
-async function sketchTitles(page: import("@playwright/test").Page) {
+async function sketchTitles(page: Page) {
   const titles: string[] = [];
   for (const frame of page.frames()) {
     if (frame.url() !== "about:srcdoc") continue;
