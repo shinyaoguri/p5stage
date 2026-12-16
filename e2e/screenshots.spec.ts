@@ -49,6 +49,7 @@ import {
   saveNewSketch,
   setProjectName,
   startLive,
+  toasts,
   typeIntoEditor,
   waitForSeal,
   wakeSketchCards,
@@ -595,6 +596,14 @@ const SHOTS = [
   {
     file: "reopen-wait-narrow.png",
     caption: "「開き直す」を押した後に待つページ (375)",
+  },
+  {
+    file: "other-tab-banner.png",
+    caption: "エディタ — 同じ作品を別のタブでも開いていることの帯 (#737)",
+  },
+  {
+    file: "other-tab-banner-narrow-light.png",
+    caption: "別のタブの帯 (375・ライト)",
   },
   {
     file: "draft-restored-discard.png",
@@ -2678,6 +2687,27 @@ test.describe("画面の証跡 @shots", () => {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto("/edit/reopen");
     await page.screenshot({ path: `${OUT}/reopen-wait-narrow.png` });
+  });
+
+  test("別のタブでも開いている知らせ @shots", async ({ page, context }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "tidal-glow-z2w", "unlisted");
+    const other = await context.newPage();
+    await other.goto(`/edit?sketch=${id}`);
+    await page.bringToFront();
+    await expect(page.locator("#other-tab-banner")).toBeVisible();
+    // 帯に重なる、保存の知らせが消えるのを待つ。
+    await expect(toasts(page, "success")).toHaveCount(0);
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/other-tab-banner.png` });
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 375, height: 800 });
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/other-tab-banner-narrow-light.png` });
+    await other.close();
   });
 
   test("エディタの上端 (320・保存済み) @shots", async ({ page }) => {
