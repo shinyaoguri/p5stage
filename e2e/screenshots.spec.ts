@@ -581,6 +581,22 @@ const SHOTS = [
     caption: "作品ページの「情報」 — ライセンス (ダーク)",
   },
   {
+    file: "stalled-banner.png",
+    caption: "エディタ — 作品が無限ループで止まらなくなったことの帯 (#586)",
+  },
+  {
+    file: "stalled-banner-narrow-light.png",
+    caption: "同じ帯 (375・ライト)",
+  },
+  {
+    file: "reopen-failed-banner.png",
+    caption: "エディタ — 開き直しても、ほかのタブが残っていて動かないときの帯",
+  },
+  {
+    file: "reopen-wait-narrow.png",
+    caption: "「開き直す」を押した後に待つページ (375)",
+  },
+  {
     file: "draft-restored-discard.png",
     caption:
       "エディタ — 保存前の下書きを戻した知らせに「捨てて新しく始める」を添える (ADR 0115 #751)",
@@ -2632,6 +2648,36 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#draft-restored-discard")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/draft-restored-discard.png` });
+  });
+
+  test("作品が止まらなくなった知らせ @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    // 固まった iframe を含む画面は、描画が揃うのを待って撮れない。出る条件は
+    // cross-origin.spec.ts が見るので、ここでは帯だけを出して姿を撮る。
+    await page.locator("#stalled-banner").evaluate((banner: HTMLElement) => {
+      banner.hidden = false;
+    });
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/stalled-banner.png` });
+    await page.evaluate(() => {
+      document.getElementById("stalled-banner")!.hidden = true;
+      document.getElementById("reopen-failed-banner")!.hidden = false;
+    });
+    await page.screenshot({ path: `${OUT}/reopen-failed-banner.png` });
+    await page.evaluate(() => {
+      document.getElementById("stalled-banner")!.hidden = false;
+      document.getElementById("reopen-failed-banner")!.hidden = true;
+    });
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 375, height: 800 });
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/stalled-banner-narrow-light.png` });
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/edit/reopen");
+    await page.screenshot({ path: `${OUT}/reopen-wait-narrow.png` });
   });
 
   test("エディタの上端 (320・保存済み) @shots", async ({ page }) => {

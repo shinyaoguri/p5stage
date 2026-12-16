@@ -349,6 +349,10 @@ function main(): void {
         frame?.contentWindow?.focus();
         return;
       }
+      case "ping":
+        // 届いた時点で答える。作品の実行や撮影の状態には依らない (#586)。
+        toHost({ type: "pong" });
+        return;
       case "capture":
         // 撮れなくても答える。返事をしないと、本体はサムネイルを知らない
         // 古いランナーと区別が付かず、タイムアウトまで待つことになる。
