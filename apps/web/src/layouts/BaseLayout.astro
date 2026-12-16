@@ -42,6 +42,15 @@ interface Props {
    * 方がまし**で、SNS 側は画像が引けないと本文まで出さないことがある。
    */
   image?: string;
+  /**
+   * この ID の要素が文書に現れるまで、最初の描画を待たせる (ADR 0095 の追記 / #932)。
+   *
+   * 遷移先の写しは最初に描くときの文書から撮られる。HTML の続きが届く前に描かれると、
+   * まだ無い帯や実行面は写らず、留めるはずのものが遷移の間だけ消える。**開始タグが
+   * 届いた時点で待つのをやめる**ので、留めるものを包む要素ではなく、その後ろにある要素を渡す。
+   * 無い ID なら HTML を読み終えるまで待つだけで、描画は止まらない。
+   */
+  renderAfterId?: string;
 }
 
 const {
@@ -50,6 +59,7 @@ const {
   noindex = false,
   canonical,
   image,
+  renderAfterId,
 } = Astro.props;
 ---
 
@@ -72,6 +82,9 @@ const {
               画像の入る場所が空いたままのカードになる */}
         <meta name="twitter:card" content="summary_large_image" />
       </Fragment>
+    )}
+    {renderAfterId !== undefined && (
+      <link rel="expect" href={`#${renderAfterId}`} blocking="render" />
     )}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     {/* 選んだ明暗を描画の前に当てる (ADR 0070)。端末に従う (既定) なら属性を付けず、

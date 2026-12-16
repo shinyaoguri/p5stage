@@ -324,6 +324,7 @@ Cron の起動のログをジョブ名で引く。**1 日だけなら気にし�
 | `asset-gc {…}` | `collected` が上限の 200 に張り付く |
 | `orphan-gist-gc {…}` | `collected` が上限の 20 に張り付く。`failed` が続く |
 | `deleted-sketches {…}` | `limited` が `true` (上限の 20 まで引いた)。`failed` が続く |
+| `live-frames {…}` | `limited` が `true` (上限の 1 万件まで見た)。`deleted` が毎日多いなら、作業中だけの画像を Durable Object が消し損ねている |
 | `thumbnail-gc {…}` | `wrapped: true` (1 周した) が長く出ない。1 周にかかる日数が伸びていく |
 | `view-fold {…}` | `days` が毎日 7 日分 (さかのぼりの上限)、または `failedDay` が出る |
 
@@ -367,7 +368,9 @@ npx wrangler d1 execute p5stage --remote --cwd apps/web --command "SELECT key, v
   日次を待たずに出る。早まるのは版だけで、反映は早まらない (日次の反映枠なら、次の枠で反映された直後に出る)
 - **Cloudflare の version との辿り方。** `deploy` は `wrangler deploy --message <SHA>` で出すので、
   タグ → SHA → Worker の version と辿れる (`npx wrangler deployments list --cwd apps/web` の
-  message 欄)。巻き戻すときは、この SHA から `wrangler rollback` の対象の version を選ぶ
+  message 欄)。巻き戻すときは、この SHA から `wrangler rollback` の対象の version を選ぶ。
+  **#940 (`e75e37f`) より前へは戻さない** — 続く版で共用した素材の参照を読めず、使用中の素材を
+  消しうる (ADR 0145 の「移行の順」)
 
 ## Worker の secret
 
@@ -468,6 +471,10 @@ SQL API で数えて D1 へ集約する。書く側はバインディング (`wr
    secret が読めていない、`view-fold: SQL API が 403 を返しました` はトークンの権限か
    アカウント ID が違う
 
+閲覧の無い日には、SQL API が空の結果ではなく 422 (`unable to find type of column`) を返すことがある。集計は点の数を
+数え直し、0 なら閲覧の無い日として次の日へ進む (#955)。この 422 がログに出て `failedDay` が続くときは、
+点があるのに数えられていない。続けて出る `点の数を確かめられませんでした` の行に、数え直しの結果がある。
+
 secret を入れる前でも、デプロイも閲覧も Cron のほかのジョブも止まらない。その間の閲覧イベントは
 Analytics Engine に溜まり (保持は 3 か月)、入れた後の Cron が 1 回に 7 日分ずつさかのぼって集約する。
 作者に見える閲覧数が 0 のままになるだけ。
@@ -516,7 +523,8 @@ secret もダッシュボードでの作業も要らない (この binding は�
   処分を戻した後も異議に答える材料を残したいときは、戻す前に手元へ控える
 - 通報の頻度の上限は `REPORT_RATE_LIMITER` (1 人あたり 60 秒に 10 回)。いいねの上限と
   同じ作りで、`namespace_id` を分けている (上の節の注意がそのまま当てはまる)。感想を書く頻度の
-  上限は別の `FEEDBACK_RATE_LIMITER` (1 人あたり 60 秒に 10 件)
+  上限は別の `FEEDBACK_RATE_LIMITER` (1 人あたり 60 秒に 10 件)、作業中だけの画像 (ADR 0144) を送る上限は
+  `LIVE_FRAME_RATE_LIMITER` (1 人あたり 60 秒に 20 回。エディタは 1 作品で 60 秒に 4 回までしか送らない)
 
 ## ソースの公開 (AGPL 13 条)
 

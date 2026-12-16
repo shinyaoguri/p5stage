@@ -1,0 +1,72 @@
+---
+/**
+ * 止まらなくなった作品を開き直す間、待つページ (#586 / ADR 0007 の追記)。
+ *
+ * エディタの帯の「開き直す」から来て、固まったランナーのプロセスが片付いた頃に、自動で元の
+ * 作品へ戻る。**実行 iframe を置かない** — 置くと固まったプロセスがそのまま使われ、片付かない。
+ * どちらの移動も履歴に残さない (戻るでここへ来ても、することが無い)。
+ */
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { reopenTarget } from "../../lib/sketches/reopen";
+import { REOPEN_WAIT_MS } from "../../lib/sketches/reopen-wait";
+
+export const prerender = false;
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const target = reopenTarget(Astro.url.search);
+const seconds = REOPEN_WAIT_MS / 1000;
+---
+
+<BaseLayout title="開き直しています | p5stage" noindex={true}>
+  <main class="reopen">
+    <h1>開き直しています</h1>
+    <p role="status">{seconds} 秒ほどでエディタへ戻ります。</p>
+    <p class="reopen-manual">
+      しばらくしても戻らないときは、
+      <a id="reopen-back" href={target}>
+        エディタへ戻る
+      </a>
+      を押してください。
+    </p>
+  </main>
+</BaseLayout>
+
+<style>
+  .reopen {
+    display: grid;
+    align-content: center;
+    max-width: 40rem;
+    min-height: 100dvh;
+    margin: 0 auto;
+    padding: 3rem calc(var(--unit) * 3);
+  }
+
+  h1 {
+    margin: 0 0 0.75rem;
+    font-size: clamp(1.5rem, 3.5vw, 2rem);
+    line-height: 1.35;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .reopen-manual {
+    margin-top: calc(var(--unit) * 2);
+    color: var(--muted);
+  }
+
+  .reopen-manual a {
+    color: var(--fg);
+  }
+</style>
+
+<script>
+  import { REOPEN_WAIT_MS } from "../../lib/sketches/reopen-wait";
+
+  const back = document.querySelector<HTMLAnchorElement>("#reopen-back");
+  if (back) {
+    setTimeout(() => window.location.replace(back.href), REOPEN_WAIT_MS);
+  }
+</script>

@@ -416,8 +416,11 @@ const notice = (() => {
   noindex={sketch.visibility === "unlisted" || past !== null}
   canonical={canonicalUrl}
   image={thumbnailUrl}
+  renderAfterId="stage"
 >
   {/*
+    最初の描画は帯と実行面 (`#stage`) がそろうまで待つ (ADR 0099 決定 7)。コードから後ろは待たない。
+
     作品ページ (#466 / ADR 0079)。エディタと同じ骨格で、作品を帯の下から画面いっぱいに
     描き、上端に墨の帯を 1 本置く。作品の説明・データは帯の「情報」、履歴と関連作品は
     そこから開く右のドロワー、版と反応は作品の上の札。サイトのヘッダー・フッターは出さない。

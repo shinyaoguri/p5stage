@@ -30,6 +30,7 @@ import {
 import { LIVE_ENDED_CODE } from "../../../../../lib/live/message";
 import {
   authorChannelUrl,
+  readLiveFrameOffFrom,
   readStudioShareOffFrom,
   canAttend,
 } from "../../../../../lib/live/presence";
@@ -93,13 +94,17 @@ export const GET: APIRoute = async ({ request, url, params }) => {
   }
 
   // 宛先だけを書き換えて渡す。ヘッダ (Upgrade など) は元の要求のまま。作者がこのタブで
-  // 「この回はスタジオに見せない」を選んでいれば、それだけを宛先に載せ直す (#859)。
+  // 「この回はスタジオに見せない」(#859)・「作業中の画像を撮らない」(#919) を選んでいれば、
+  // それだけを宛先に載せ直す。
   const channel = env.SKETCH_CHANNEL;
   return channel
     .get(channel.idFromName(id))
     .fetch(
       new Request(
-        authorChannelUrl(readStudioShareOffFrom(request.url)),
+        authorChannelUrl(
+          readStudioShareOffFrom(request.url),
+          readLiveFrameOffFrom(request.url)
+        ),
         request
       )
     );

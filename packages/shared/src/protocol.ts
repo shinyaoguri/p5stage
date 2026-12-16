@@ -36,8 +36,9 @@ import { GATED_FEATURES, type GatedFeature } from "./embedding";
  * 8: 動くサムネイルの撮影を足した (`record` / `motion` — ADR 0042)。
  * 9: 作品の上で見る人が手を動かしたことの知らせを足した (`activity` — #505 / ADR 0079)。
  * 10: 委譲されていない機能を作品が使おうとしたことの知らせを足した (`permission-blocked` — #627)。
+ * 11: ランナーが応えるかの問い合わせを足した (`ping` / `pong` — #586)。
  */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -64,6 +65,19 @@ export const MIN_RUNNER_PROTOCOL_VERSION = 2;
  */
 export function isSupportedRunnerVersion(version: number): boolean {
   return Number.isInteger(version) && version >= MIN_RUNNER_PROTOCOL_VERSION;
+}
+
+/** `ping` に答えるようになったランナーの版 (#586)。 */
+const PING_PROTOCOL_VERSION = 11;
+
+/**
+ * そのランナーが `ping` に答えるか。
+ *
+ * 知らないメッセージは黙って捨てられるので、古いランナーの無応答は「作品が止まらなく
+ * なった」のと区別が付かない。名乗った版で先に分け、答えない版には尋ねない。
+ */
+export function answersPing(version: number): boolean {
+  return Number.isInteger(version) && version >= PING_PROTOCOL_VERSION;
 }
 
 /**
@@ -143,7 +157,13 @@ export type HostMessage =
    * 文書へは届かない。キーで操作するスケッチが、キャンバスをクリックしなくても
    * 入力を受けられるようにするため。世代は持たない (`pointer` と同じ理由)。
    */
-  | { readonly type: "focus" };
+  | { readonly type: "focus" }
+  /**
+   * 応えられるか (#586)。ランナーは作品と同じイベントループで動くので、作品が無限ループに
+   * 入ると `pong` が返らなくなる。尋ねているのは実行ではなくイベントループなので、世代は
+   * 持たない。
+   */
+  | { readonly type: "ping" };
 
 /**
  * ランナーが本体へ中継するキーボードショートカット (ADR 0031)。
@@ -225,6 +245,13 @@ export type RunnerMessage =
    * `ACTIVITY_INTERVAL_MS` に 1 回まで絞るので本体を溢れさせることもない。
    */
   | { readonly type: "activity" }
+  /**
+   * `ping` の答え (#586)。
+   *
+   * 作品が自分で送ることもできるが、無限ループに入った作品は送れない。できるのは、エディタに
+   * 「止まらなくなった」と知らせるのを遅らせることだけ。
+   */
+  | { readonly type: "pong" }
   /**
    * 作品がカメラ・マイク・MIDI を使おうとして断られた (#627)。閲覧の場面では最初は
    * 委譲しないので、本体はこれを受けて「この作品に使わせる」の操作を出す。
@@ -345,6 +372,7 @@ export function parseHostMessage(value: unknown): HostMessage | null {
 
   // 世代を持たない指示。下の世代の検証より先に読む。
   if (type === "focus") return { type: "focus" };
+  if (type === "ping") return { type: "ping" };
   if (type === "pointer") {
     const { x, y } = message as { x?: unknown; y?: unknown };
     if (!isPointerCoordinate(x) || !isPointerCoordinate(y)) return null;
@@ -462,6 +490,8 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
     }
     case "activity":
       return { type: "activity" };
+    case "pong":
+      return { type: "pong" };
     case "permission-blocked": {
       const features = parseGatedFeatures(record.features);
       return features === null

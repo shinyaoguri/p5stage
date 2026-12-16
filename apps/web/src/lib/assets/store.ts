@@ -317,12 +317,14 @@ export async function claimBlobs(
 }
 
 /**
- * そのリビジョンが参照する blob を台帳に載せる (3-5a)。
+ * そのリビジョンが参照する blob を、**そのリビジョン自身の行として**台帳に載せる (3-5a)。
  *
- * 呼ぶのは**中身を R2 へ書けた後**だけ (`publishRevision`)。書けていないリビジョンは
- * 配られないので、回収から守る理由も無い。
+ * 呼ぶのは参照台帳のバックフィル (`refs-backfill.ts`) だけ。保存・取り込み・派生・閲覧時の
+ * 埋め合わせは `recordRevision` が版の行と一緒に書き、素材の組み合わせが続く版では行を
+ * 共用する (ADR 0145)。こちらは版の台帳を見ないので共用しない。共用している版に自分の行を
+ * 足しても、片付け (`forgetRevisions`) が両方を落とす。
  *
- * 二度目以降は何も起きない (保存の再試行や閲覧時の fill で同じ組が来る)。
+ * 二度目以降は何も起きない (走査が同じ組を二度通っても増えない)。
  *
  * **版ごとの参照 (`blob_refs`) と、Gist ごとの参照 (`gist_blobs`) を同じ batch で書く**
  * (#699 / ADR 0109 決定 4)。後者は版のコピーを片付けても残り、作者の Gist から取った古い版が
@@ -374,6 +376,10 @@ export interface RefererSketch {
  * 過去リビジョンが参照する実体を守るのは回収側 (3-5b) の仕事で、あちらは
  * `blob_refs` を丸ごと見る。**同じ台帳を、こちらは今の断面で、あちらは全期間で読む。**
  *
+ * 今の版の参照の行は、素材の組み合わせが同じ前の版 (持ち主) が持っていることがある
+ * (`gist_revisions.refs_revision` — ADR 0145)。台帳に行の無い版は自分が持ち主
+ * (参照台帳のバックフィルだけが通った版など) なので、左結合で引く。
+ *
  * **他人の作品は数えない。** 同じ中身を別の人が持ち込んでいれば相手の `user_blobs`
  * にも行があり、こちらが所有を手放しても相手の参照は生きたまま。他人の使用を理由に
  * 自分のクォータを縛るのは筋が違う。
@@ -391,8 +397,11 @@ export async function sketchesUsingBlob(
     .prepare(
       `SELECT s.id, s.title
          FROM sketches s
+         LEFT JOIN gist_revisions v
+           ON v.gist_id = s.gist_id AND v.revision = s.current_revision
          JOIN blob_refs r
-           ON r.gist_id = s.gist_id AND r.revision = s.current_revision
+           ON r.gist_id = s.gist_id
+          AND r.revision = COALESCE(v.refs_revision, s.current_revision)
         WHERE r.sha256 = ? AND s.owner_id = ?
         ORDER BY s.updated_at DESC
         LIMIT ?`
@@ -413,6 +422,9 @@ export async function sketchesUsingBlob(
  * 参照は 2 つの表を見る。版ごとの `blob_refs` と、その Gist が一度でも使ったことを表す
  * `gist_blobs` (#699 / ADR 0109 決定 4)。古い版は作者の Gist から取って見せるので、コピーと
  * `blob_refs` が片付いた版のアセットも守る。
+ *
+ * 持ち主の版 (ADR 0145) はここでは解かない。行が 1 つでもあれば参照されていると読み、
+ * 共用している版が残る間は片付け (`forgetRevisions`) が持ち主の行を残す。
  *
  * 逆に、実体の無い sha256 を指す `blob_refs` の行 (利用者が手で書いたマニフェスト —
  * 3-5a) は放っておいてよい。`blobs` を起点に引く限り出てこない。

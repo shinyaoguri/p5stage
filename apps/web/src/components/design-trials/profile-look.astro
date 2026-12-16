@@ -1,0 +1,1523 @@
+---
+/**
+ * プロフィールの見た目の変更 (#492) と、見出しに置く作品 (#493) を設定する画面の案。
+ *
+ * どの案も上書きする項目・文言・プロフィールは同じで、**どこで・どの順に触るか**だけが違う。
+ * 値の形とコントラストの判定は本物 (`lib/users/profile-theme.ts`) を使う。
+ *
+ * - 作者が変えた値は、本文の領域 (`data-part="body"`) にトークンの上書きとして当てる。帯・
+ *   フッター・通報とブロックの行はその外にあり、サイトの色のまま
+ * - 「閲覧者」には保存した値が見える。設定中の値は作者にしか見えない
+ * - 明暗の見本を切り替えるときも、入れ子の `color-scheme` は使わず値を当て直す (ADR 0070)
+ * - 見出しの作品は、動くサムネイルの代わりに動く SVG を流す (見本に動画の実体は無い)
+ *
+ * 保存は見本の中だけで、読み直すと元に戻る。選んだ案を実装する PR で消す。
+ */
+import DesignTrial from "../DesignTrial.astro";
+import DesignTrialOption from "../DesignTrialOption.astro";
+import LogoMark from "../LogoMark.astro";
+import SketchGrid from "../SketchGrid.astro";
+import type { SketchCard } from "../../lib/sketches/card";
+import { readDesignTokens } from "../../lib/ui/design-tokens";
+import {
+  PROFILE_FONTS,
+  PROFILE_RADIUS_MAX,
+  PROFILE_SCHEMES,
+  type ProfileColor,
+  type ProfilePalette,
+  type ProfileTheme,
+} from "../../lib/users/profile-theme";
+import tokensCss from "../../styles/tokens.css?raw";
+
+const OPTIONS = [
+  {
+    label: "A",
+    title: "プロフィールの上で、変えたい所を押して直す",
+    note: "自分のプロフィールに印が付き、押した所の値だけが下の帯に出る。仕上がりを原寸で見ながら直せる。触るのは一度に 1 つで、明と暗は切り替えて別々に直す。",
+  },
+  {
+    label: "B",
+    title: "設定の画面で、見本を横に見ながら選ぶ",
+    note: "すべての値が一列に並び、明と暗を見比べながらそろえられる。見本は原寸より狭い。狭い画面では見本を上に低く留め、その下に設定が続く。",
+  },
+  {
+    label: "C",
+    title: "用意した組み合わせから選び、少しだけ直す",
+    note: "明と暗のそろった組を 1 回押せば済む。どの組も読める色なので、保存できない状態になりにくい。値を直す欄は「細かく直す」に畳む。",
+  },
+] as const;
+
+const SCHEME_LABELS = { light: "明", dark: "暗" } as const;
+
+const COLOR_FIELDS: readonly { id: ProfileColor; label: string }[] = [
+  { id: "accent", label: "主色" },
+  { id: "bg", label: "地の色" },
+  { id: "fg", label: "文字の色" },
+];
+
+/** サイトのトークン。「いつもの見た目」と、本文の外の色に使う (値は tokens.css から読む)。 */
+const colors = readDesignTokens(tokensCss).filter(
+  (token) => token.group === "color" && token.light !== null
+);
+const siteTokens = {
+  light: Object.fromEntries(colors.map((t) => [t.name, t.light!])),
+  dark: Object.fromEntries(colors.map((t) => [t.name, t.value])),
+};
+const sitePalette = (scheme: "light" | "dark"): ProfilePalette => {
+  const { accent, bg, fg } = siteTokens[scheme];
+  return { accent: accent!, bg: bg!, fg: fg! };
+};
+
+const PRESETS: readonly { name: string; theme: ProfileTheme }[] = [
+  {
+    name: "いつもの見た目",
+    theme: {
+      light: sitePalette("light"),
+      dark: sitePalette("dark"),
+      font: "body",
+      radius: 0,
+    },
+  },
+  {
+    name: "朱と紙",
+    theme: {
+      light: { accent: "#a83a1e", bg: "#fbf4ea", fg: "#33211a" },
+      dark: { accent: "#ff9b7a", bg: "#2a1a14", fg: "#f5e9dc" },
+      font: "body",
+      radius: 12,
+    },
+  },
+  {
+    name: "夜の青",
+    theme: {
+      light: { accent: "#1f4fbf", bg: "#e6eefb", fg: "#14213d" },
+      dark: { accent: "#7fb2ff", bg: "#10203d", fg: "#e6edf9" },
+      font: "body",
+      radius: 6,
+    },
+  },
+  {
+    name: "苔",
+    theme: {
+      light: { accent: "#3f6b1f", bg: "#e9f0dd", fg: "#1f2a1b" },
+      dark: { accent: "#a8d672", bg: "#1b2616", fg: "#e5eddc" },
+      font: "code",
+      radius: 4,
+    },
+  },
+  {
+    name: "白と黒",
+    theme: {
+      light: { accent: "#111111", bg: "#ffffff", fg: "#111111" },
+      dark: { accent: "#ffffff", bg: "#000000", fg: "#ffffff" },
+      font: "code",
+      radius: 0,
+    },
+  },
+];
+/** 見本を開いたときに保存してある組。サイトの色との違いが一目で分かるもの。 */
+const SAVED_PRESET = 1;
+
+/**
+ * 見本の作品。絵は SVG で、動く版は `.m` を揺らすだけ (作品の色はサイトの明暗に依らない)。
+ */
+const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+const ART = [
+  {
+    id: "circles",
+    title: "円と波",
+    ground: "#12263a",
+    shapes: range(7)
+      .map(
+        (i) =>
+          `<circle class="m" cx="${60 + i * 60}" cy="${120 + (i % 2 ? 24 : -24)}" r="${28 + i * 7}" fill="none" stroke="${i % 2 ? "#f4a261" : "#e9f1f7"}" stroke-width="3"/>`
+      )
+      .join(""),
+  },
+  {
+    id: "grid",
+    title: "ゆれる格子",
+    ground: "#efe6d5",
+    shapes: range(24)
+      .map(
+        (i) =>
+          `<rect class="m" x="${18 + (i % 8) * 57}" y="${24 + Math.floor(i / 8) * 68}" width="40" height="40" fill="${i % 5 ? "#37474f" : "#d1495b"}"/>`
+      )
+      .join(""),
+  },
+  {
+    id: "dots",
+    title: "夜の点描",
+    ground: "#101018",
+    shapes: range(40)
+      .map(
+        (i) =>
+          `<circle class="m" cx="${(i * 97) % 480}" cy="${(i * 53) % 240}" r="${3 + (i % 4) * 3}" fill="${["#ffd166", "#9ad1d4", "#f7f7f2"][i % 3]}"/>`
+      )
+      .join(""),
+  },
+  {
+    id: "lines",
+    title: "線の重なり",
+    ground: "#2f3e46",
+    shapes: range(14)
+      .map(
+        (i) =>
+          `<path class="m" d="M${i * 38 - 20} 250L${i * 38 + 60} -10" stroke="${i % 3 ? "#cad2c5" : "#84dcc6"}" stroke-width="${2 + (i % 4) * 2}"/>`
+      )
+      .join(""),
+  },
+];
+const MOTION =
+  "<style>.m{transform-box:fill-box;transform-origin:center;animation:m 2s ease-in-out infinite alternate}@keyframes m{to{transform:translate(14px,-8px) rotate(20deg)}}</style>";
+const svgUrl = (ground: string, content: string) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 240" width="480" height="240"><rect width="480" height="240" fill="${ground}"/>${content}</svg>`;
+  return "data:image/svg+xml," + encodeURIComponent(svg);
+};
+const works = ART.map(({ id, title, ground, shapes }) => ({
+  id,
+  title,
+  still: svgUrl(ground, shapes),
+  moving: svgUrl(ground, MOTION + shapes),
+}));
+
+const LOGIN = "sample-author";
+const cards: SketchCard[] = works.map((work) => ({
+  id: `profile-look-${work.id}`,
+  href: null,
+  title: work.title,
+  ownerLogin: LOGIN,
+  ownerAvatarUrl: null,
+  updatedAt: 0,
+  thumbnailUrl: work.still,
+  motionUrl: null,
+  live: false,
+  studioLive: false,
+  frozen: false,
+  playback: null,
+}));
+
+/** 見本の中のリンクの行き先 (押しても見本から離れない)。 */
+const HERE = "#trial-profile-look";
+---
+
+<DesignTrial
+  id="profile-look"
+  surface="プロフィールの見た目の変更と、見出しに置く作品"
+  issue={492}
+>
+  {OPTIONS.map(({ label, title, note }) => {
+    const id = (name: string) => `profile-look-${label}-${name}`;
+    const Fields = label === "C" ? "details" : "div";
+    /** 案 A の印。押すと、その値を下の帯に出す。 */
+    const handles = label === "A";
+    return (
+      <DesignTrialOption label={label} title={title} note={note}>
+        <div
+          class={`pl-sample pl-${label.toLowerCase()}`}
+          data-profile-look={label}
+          data-site-tokens={JSON.stringify(siteTokens)}
+          data-saved={JSON.stringify(PRESETS[SAVED_PRESET]!.theme)}
+          data-view="author"
+        >
+          <fieldset class="pl-states">
+            <legend>見本の状態</legend>
+            <span class="pl-state-group">
+              <label>
+                <input type="radio" name={id("view")} value="author" checked />
+                作者 (設定中)
+              </label>
+              <label>
+                <input type="radio" name={id("view")} value="visitor" />
+                閲覧者
+              </label>
+            </span>
+            <span class="pl-state-group">
+              <label>
+                <input type="radio" name={id("width")} value="wide" checked />
+                広い幅
+              </label>
+              <label>
+                <input type="radio" name={id("width")} value="narrow" />
+                狭い幅
+              </label>
+            </span>
+            <label>
+              <input type="checkbox" data-control="unavailable" />
+              選んだ作品が出せなくなった
+            </label>
+            <label>
+              <input type="checkbox" data-control="reduced" />
+              動きを減らす設定
+            </label>
+          </fieldset>
+
+          <div class="pl-work">
+            <div class="pl-stage">
+              <div
+                class="pl-screen"
+                role="group"
+                aria-label={`プロフィール 案 ${label} (見本)`}
+                data-part="screen"
+              >
+                <div class="pl-header" data-part="header">
+                  <LogoMark size={20} />
+                  <span class="pl-brand">p5stage</span>
+                  <span>作品</span>
+                  <span>検索</span>
+                </div>
+
+                {/* 本文の外に置き、作者の色を当てない。 */}
+                <div class="pl-guard" data-part="guard">
+                  <label>
+                    <input type="checkbox" data-control="ignore" />
+                    作者のテーマを使わない
+                  </label>
+                  <span class="pl-guard-actions">
+                    <button type="button" class="button button-dense">
+                      通報
+                    </button>
+                    <button type="button" class="button button-dense">
+                      ブロック
+                    </button>
+                  </span>
+                </div>
+
+                <div class="pl-body" data-part="body">
+                  {handles && (
+                    <div class="pl-handles">
+                      <button type="button" class="pl-handle" data-edit="bg">
+                        地の色
+                      </button>
+                      <button
+                        type="button"
+                        class="pl-handle"
+                        data-edit="headline"
+                      >
+                        見出しに置く作品
+                      </button>
+                    </div>
+                  )}
+                  <a
+                    class="pl-headline"
+                    href={HERE}
+                    data-part="headline"
+                    hidden
+                  >
+                    {/* 題が名前を持つので、絵は飾り。 */}
+                    <img
+                      alt=""
+                      width="480"
+                      height="240"
+                      data-part="headline-image"
+                    />
+                    <span class="pl-headline-caption">
+                      <span data-part="headline-title" />
+                      <span class="pl-headline-go">作品を見る</span>
+                    </span>
+                  </a>
+
+                  <div class="pl-columns">
+                    <div class="pl-person">
+                      <div class="pl-identity">
+                        <div class="pl-avatar" aria-hidden="true">
+                          S
+                        </div>
+                        <p class="pl-name">{LOGIN}</p>
+                        {handles && (
+                          <button
+                            type="button"
+                            class="pl-handle"
+                            data-edit="font"
+                          >
+                            見出しの書体
+                          </button>
+                        )}
+                      </div>
+                      <a class="pl-github" href={HERE}>
+                        GitHub で見る
+                      </a>
+                      <p class="pl-facts">
+                        公開作品 <strong>{works.length}</strong>
+                        <br />
+                        2026年4月から参加
+                      </p>
+                      {handles && (
+                        <button type="button" class="pl-handle" data-edit="fg">
+                          文字の色
+                        </button>
+                      )}
+                      <p class="pl-tags">
+                        <a class="chip" href={HERE}>
+                          #図形
+                        </a>
+                        <a class="chip" href={HERE}>
+                          #反復
+                        </a>
+                      </p>
+                    </div>
+
+                    <div class="pl-content">
+                      <div class="pl-tabs">
+                        <span class="pl-tab">
+                          作品 <span class="pl-badge">{works.length}</span>
+                        </span>
+                        {handles && (
+                          <button
+                            type="button"
+                            class="pl-handle"
+                            data-edit="accent"
+                          >
+                            主色
+                          </button>
+                        )}
+                      </div>
+                      <div class="pl-section">
+                        <p class="pl-heading">公開中の作品</p>
+                        {handles && (
+                          <button
+                            type="button"
+                            class="pl-handle"
+                            data-edit="radius"
+                          >
+                            角の丸み
+                          </button>
+                        )}
+                      </div>
+                      <SketchGrid cards={cards} showAuthor={false} shelf />
+                      <p class="pl-more">
+                        <a href={HERE}>すべての作品を見る</a>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="pl-footer" data-part="footer">
+                  <span>p5stage</span>
+                  <span>利用規約</span>
+                  <span>プライバシーポリシー</span>
+                  <span>ソースコード</span>
+                </div>
+              </div>
+
+              <form class="pl-settings" data-part="settings" novalidate>
+                <div class="pl-settings-head">
+                  <p class="pl-settings-title">見た目の設定</p>
+                  <span
+                    class="pl-state-group"
+                    role="radiogroup"
+                    aria-label={
+                      label === "B" ? "見本の明暗" : "直す明暗と見本の明暗"
+                    }
+                  >
+                    {PROFILE_SCHEMES.map((scheme) => (
+                      <label>
+                        <input
+                          type="radio"
+                          name={id("scheme")}
+                          value={scheme}
+                          data-control="scheme"
+                        />
+                        {SCHEME_LABELS[scheme]}
+                      </label>
+                    ))}
+                  </span>
+                </div>
+
+                {label === "C" && (
+                  <fieldset class="pl-presets">
+                    <legend>組み合わせ</legend>
+                    {PRESETS.map((preset) => (
+                      <label class="pl-preset">
+                        <span class="pl-swatches" aria-hidden="true">
+                          {PROFILE_SCHEMES.map((scheme) => (
+                            <span
+                              class="pl-swatch"
+                              style={`background: ${preset.theme[scheme].bg}; color: ${preset.theme[scheme].fg}`}
+                            >
+                              あ
+                              <span
+                                style={`background: ${preset.theme[scheme].accent}`}
+                              />
+                            </span>
+                          ))}
+                        </span>
+                        <span class="pl-preset-name">
+                          <input
+                            type="radio"
+                            name={id("preset")}
+                            data-preset={JSON.stringify(preset.theme)}
+                          />
+                          {preset.name}
+                        </span>
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+
+                <Fields class="pl-fields" data-part="fields">
+                  {label === "C" && <summary>細かく直す</summary>}
+                  {COLOR_FIELDS.map((field) => (
+                    <div class="pl-field" data-field={field.id}>
+                      <span class="pl-field-name">{field.label}</span>
+                      {PROFILE_SCHEMES.map((scheme) => (
+                        <label class="pl-color" data-scheme-field={scheme}>
+                          <span>{SCHEME_LABELS[scheme]}</span>
+                          <input
+                            type="color"
+                            aria-label={`${field.label} (${SCHEME_LABELS[scheme]})`}
+                            aria-describedby={id("issues")}
+                            data-color={`${scheme}.${field.id}`}
+                          />
+                          <span class="pl-value" data-hex />
+                        </label>
+                      ))}
+                    </div>
+                  ))}
+                  <div class="pl-field" data-field="font">
+                    <label class="pl-field-name" for={id("font")}>
+                      見出しの書体
+                    </label>
+                    <select
+                      class="field field-dense"
+                      id={id("font")}
+                      data-control="font"
+                    >
+                      {Object.entries(PROFILE_FONTS).map(([value, font]) => (
+                        <option value={value}>{font.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div class="pl-field" data-field="radius">
+                    <label class="pl-field-name" for={id("radius")}>
+                      角の丸み
+                    </label>
+                    <input
+                      type="range"
+                      id={id("radius")}
+                      min="0"
+                      max={PROFILE_RADIUS_MAX}
+                      step="1"
+                      data-control="radius"
+                    />
+                    <span class="pl-value" data-part="radius-value" />
+                  </div>
+                </Fields>
+
+                <div class="pl-field" data-field="headline">
+                  <label class="pl-field-name" for={id("headline")}>
+                    見出しに置く作品
+                  </label>
+                  <select
+                    class="field field-dense"
+                    id={id("headline")}
+                    data-control="headline"
+                  >
+                    <option value="">置かない</option>
+                    {works.map((work, index) => (
+                      <option
+                        value={work.id}
+                        selected={index === 0}
+                        data-still={work.still}
+                        data-moving={work.moving}
+                      >
+                        {work.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <dl class="pl-ratios">
+                  {PROFILE_SCHEMES.map((scheme) => (
+                    <div data-ratio={scheme}>
+                      <dt>読みやすさ ({SCHEME_LABELS[scheme]})</dt>
+                      <dd class="pl-value" />
+                    </div>
+                  ))}
+                </dl>
+
+                <div
+                  class="pl-messages"
+                  id={id("issues")}
+                  aria-live="polite"
+                  data-part="messages"
+                >
+                  {PROFILE_SCHEMES.flatMap((scheme) =>
+                    (["fg", "accent"] as const).map((color) => (
+                      <p
+                        class="pl-issue"
+                        data-issue={`${scheme}.${color}`}
+                        hidden
+                      >
+                        <span data-issue-text />
+                        <button
+                          type="button"
+                          class="button button-dense"
+                          data-fix
+                        />
+                      </p>
+                    ))
+                  )}
+                  <p class="pl-notice" data-part="headline-notice" hidden>
+                    選んだ作品はいま公開されていないので、ふつうの見出しを出しています。公開に戻ると、また出ます。
+                  </p>
+                </div>
+
+                <div class="pl-actions">
+                  <button
+                    type="submit"
+                    class="button button-primary button-dense"
+                    data-control="save"
+                  >
+                    保存
+                  </button>
+                  <button
+                    type="button"
+                    class="button button-dense"
+                    data-control="reset"
+                  >
+                    いつもの見た目に戻す
+                  </button>
+                  <p class="pl-status" role="status" data-part="status" />
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      </DesignTrialOption>
+    );
+  })}
+</DesignTrial>
+
+<script>
+  import { COLOR_SCHEME_CHANGE_EVENT } from "../../lib/color-scheme";
+  import {
+    contrastIssues,
+    formatRatio,
+    paletteTokens,
+    parseProfileTheme,
+    PROFILE_COLOR_TOKENS,
+    PROFILE_FONTS,
+    PROFILE_SCHEMES,
+    type ProfileTheme,
+  } from "../../lib/users/profile-theme";
+  import { contrastRatio } from "../../lib/ui/design-tokens";
+  import { currentColorScheme } from "../../scripts/ui/color-scheme";
+  import { REDUCED_MOTION_QUERY } from "../../scripts/ui/reduced-motion";
+
+  type Scheme = (typeof PROFILE_SCHEMES)[number];
+
+  interface Look {
+    readonly theme: ProfileTheme;
+    /** 見出しに置く作品。置かないなら空。 */
+    readonly headline: string;
+  }
+
+  const SCHEME_LABELS: Record<Scheme, string> = { light: "明", dark: "暗" };
+  const COLOR_LABELS = { fg: "文字", accent: "主色" } as const;
+
+  function setUp(root: HTMLElement) {
+    const find = <T extends Element = HTMLElement>(selector: string): T => {
+      const element = root.querySelector<T>(selector);
+      if (element === null) throw new Error(`見本に ${selector} がありません`);
+      return element;
+    };
+    const part = <T extends Element = HTMLElement>(name: string) =>
+      find<T>(`[data-part="${name}"]`);
+    const control = <T extends Element = HTMLInputElement>(name: string) =>
+      find<T>(`[data-control="${name}"]`);
+    // Worker の型と重なる型検査の中では、`HTMLSelectElement` を型引数に渡せない。
+    const selectOf = (name: string) =>
+      control<HTMLElement>(name) as unknown as HTMLSelectElement;
+
+    const site = JSON.parse(root.dataset.siteTokens!) as Record<
+      Scheme,
+      Record<string, string>
+    >;
+    const siteTheme: ProfileTheme = {
+      light: paletteOf(site.light),
+      dark: paletteOf(site.dark),
+      font: "body",
+      radius: 0,
+    };
+    const screen = part("screen");
+    const body = part("body");
+    const headline = part("headline");
+    const image = part<HTMLImageElement>("headline-image");
+    const settings = part<HTMLFormElement>("settings");
+    const fontField = selectOf("font");
+    const headlineField = selectOf("headline");
+    const radiusField = control("radius");
+    const save = control<HTMLButtonElement>("save");
+    const status = part("status");
+    const colorFields = [
+      ...settings.querySelectorAll<HTMLInputElement>("[data-color]"),
+    ];
+    const reducedMotion = window.matchMedia(REDUCED_MOTION_QUERY);
+
+    let saved: Look = {
+      theme: parseProfileTheme(JSON.parse(root.dataset.saved!)) ?? siteTheme,
+      headline: headlineField.value,
+    };
+    let draft = saved;
+    /** 見本の明暗。選ぶまではページに従う。 */
+    let chosenScheme: Scheme | null = null;
+    /** 案 A で、帯に出している値。 */
+    let editing = "bg";
+    let savedNow = false;
+
+    function paletteOf(tokens: Record<string, string>) {
+      return { accent: tokens.accent!, bg: tokens.bg!, fg: tokens.fg! };
+    }
+    const same = (a: unknown, b: unknown) =>
+      JSON.stringify(a) === JSON.stringify(b);
+
+    /** 書き換えた後の形も確かめ直す。合わない値は捨てる (style へ流さない)。 */
+    function change(patch: Partial<ProfileTheme>) {
+      const theme = parseProfileTheme({ ...draft.theme, ...patch });
+      if (theme !== null) draft = { ...draft, theme };
+      savedNow = false;
+      render();
+    }
+    const changeColor = (scheme: Scheme, color: string, value: string) =>
+      change({ [scheme]: { ...draft.theme[scheme], [color]: value } });
+
+    /** 値のある欄を見える所へ出して、そこへ移る。 */
+    function reveal(scheme: Scheme, color: string) {
+      chosenScheme = scheme;
+      editing = color;
+      const fields = part("fields");
+      if (fields instanceof HTMLDetailsElement) fields.open = true;
+      render();
+      find(`[data-color="${scheme}.${color}"]`).focus();
+    }
+
+    function renderProfile(look: Look, scheme: Scheme, ignored: boolean) {
+      for (const [name, value] of Object.entries(site[scheme])) {
+        screen.style.setProperty(`--${name}`, value);
+      }
+      const { theme } = look;
+      const tokens =
+        ignored || same(theme[scheme], siteTheme[scheme])
+          ? null
+          : paletteTokens(theme[scheme]);
+      for (const name of PROFILE_COLOR_TOKENS) {
+        if (tokens === null) body.style.removeProperty(`--${name}`);
+        else body.style.setProperty(`--${name}`, tokens[name]);
+      }
+      const { font, radius } = ignored ? siteTheme : theme;
+      body.style.setProperty("--pl-font", PROFILE_FONTS[font].family);
+      body.style.setProperty("--pl-radius", `${radius}px`);
+
+      const work = [...headlineField.options].find(
+        (option) => option.value !== "" && option.value === look.headline
+      );
+      const shown = work !== undefined && !control("unavailable").checked;
+      headline.hidden = !shown;
+      if (!shown) return;
+      const still = control("reduced").checked || reducedMotion.matches;
+      headline.dataset.motion = still ? "still" : "playing";
+      const source = still ? work.dataset.still! : work.dataset.moving!;
+      if (image.getAttribute("src") !== source) image.src = source;
+      part("headline-title").textContent = work.text.trim();
+    }
+
+    function renderSettings(scheme: Scheme) {
+      const { theme } = draft;
+      for (const field of settings.querySelectorAll<HTMLInputElement>(
+        '[data-control="scheme"]'
+      )) {
+        field.checked = field.value === scheme;
+      }
+      for (const field of settings.querySelectorAll<HTMLInputElement>(
+        "[data-preset]"
+      )) {
+        field.checked = same(
+          parseProfileTheme(JSON.parse(field.dataset.preset!)),
+          theme
+        );
+      }
+      const oneScheme = root.dataset.profileLook !== "B";
+      for (const element of settings.querySelectorAll<HTMLElement>(
+        "[data-scheme-field], [data-ratio]"
+      )) {
+        const own = element.dataset.schemeField ?? element.dataset.ratio;
+        element.hidden = oneScheme && own !== scheme;
+      }
+      if (root.dataset.profileLook === "A") {
+        for (const field of settings.querySelectorAll<HTMLElement>(
+          "[data-field]"
+        )) {
+          field.hidden = field.dataset.field !== editing;
+        }
+        for (const handle of root.querySelectorAll("[data-edit]")) {
+          const pressed = handle.getAttribute("data-edit") === editing;
+          handle.setAttribute("aria-pressed", String(pressed));
+        }
+      }
+
+      const issues = contrastIssues(theme);
+      for (const field of colorFields) {
+        const [own, color] = field.dataset.color!.split(".") as [
+          Scheme,
+          "accent" | "bg" | "fg",
+        ];
+        const value = theme[own][color];
+        if (field.value !== value) field.value = value;
+        field.parentElement!.querySelector("[data-hex]")!.textContent = value;
+        const wrong = issues.some(
+          (issue) =>
+            issue.scheme === own && (color === "bg" || issue.color === color)
+        );
+        if (wrong) field.setAttribute("aria-invalid", "true");
+        else field.removeAttribute("aria-invalid");
+      }
+      fontField.value = theme.font;
+      radiusField.value = String(theme.radius);
+      part("radius-value").textContent = `${theme.radius}px`;
+      headlineField.value = draft.headline;
+
+      for (const own of PROFILE_SCHEMES) {
+        const { bg, fg, accent } = theme[own];
+        const ratio = (color: string) =>
+          formatRatio(contrastRatio(color, bg) ?? 0);
+        find(`[data-ratio="${own}"] dd`).textContent =
+          `文字 ${ratio(fg)} · 主色 ${ratio(accent)}`;
+        for (const color of ["fg", "accent"] as const) {
+          const row = find(`[data-issue="${own}.${color}"]`);
+          const issue = issues.find(
+            (entry) => entry.scheme === own && entry.color === color
+          );
+          row.hidden = issue === undefined;
+          if (issue === undefined) continue;
+          const way = issue.fix.direction === "darker" ? "暗く" : "明るく";
+          const name = COLOR_LABELS[color];
+          row.querySelector("[data-issue-text]")!.textContent =
+            `${SCHEME_LABELS[own]}の${name}が地に対して読みにくい色です (${formatRatio(issue.ratio)})。4.5:1 以上で保存できます。${name}をもっと${way}するか、地の色を変えてください。`;
+          const fix = row.querySelector<HTMLButtonElement>("[data-fix]")!;
+          fix.textContent = `${name}を ${issue.fix.color} にする`;
+          fix.dataset.fix = issue.fix.color;
+        }
+      }
+      part("headline-notice").hidden =
+        draft.headline === "" || !control("unavailable").checked;
+
+      const dirty = !same(draft, saved);
+      save.disabled = issues.length > 0 || !dirty;
+      const message =
+        issues.length > 0
+          ? "読みにくい色があるので保存できません"
+          : dirty
+            ? "未保存の変更があります"
+            : savedNow
+              ? "保存しました (見本なので、読み直すと戻ります)"
+              : "";
+      if (status.textContent !== message) status.textContent = message;
+    }
+
+    function render() {
+      const scheme = chosenScheme ?? currentColorScheme();
+      const visitor = root.dataset.view === "visitor";
+      // 案 A の作者は自分のページを見ているので、閲覧者のための行は出ない。
+      const guarded = visitor || root.dataset.profileLook !== "A";
+      part("guard").hidden = !guarded;
+      settings.hidden = visitor;
+      renderProfile(
+        visitor ? saved : draft,
+        scheme,
+        guarded && control("ignore").checked
+      );
+      renderSettings(scheme);
+    }
+
+    root.addEventListener("input", (event) => {
+      const field = event.target;
+      if (!(field instanceof HTMLInputElement)) return;
+      if (field.dataset.color !== undefined) {
+        const [scheme, color] = field.dataset.color.split(".");
+        changeColor(scheme as Scheme, color!, field.value);
+      } else if (field === radiusField) {
+        change({ radius: field.valueAsNumber });
+      }
+    });
+    root.addEventListener("change", (event) => {
+      const field = event.target;
+      if (event.target === fontField) {
+        change({ font: fontField.value as ProfileTheme["font"] });
+      } else if (event.target === headlineField) {
+        draft = { ...draft, headline: headlineField.value };
+        savedNow = false;
+        render();
+      }
+      if (!(field instanceof HTMLInputElement)) return;
+      if (field.dataset.preset !== undefined) {
+        change(JSON.parse(field.dataset.preset) as ProfileTheme);
+      } else if (field.dataset.control === "scheme") {
+        chosenScheme = field.value as Scheme;
+        render();
+      } else if (field.value === "author" || field.value === "visitor") {
+        root.dataset.view = field.value;
+        render();
+      } else if (field.type === "checkbox") {
+        render();
+      }
+    });
+    root.addEventListener("click", (event) => {
+      if (!(event.target instanceof Element)) return;
+      const handle = event.target.closest<HTMLElement>("[data-edit]");
+      if (handle !== null) {
+        editing = handle.dataset.edit!;
+        render();
+        find(
+          `[data-field="${editing}"] :is(input, select):not([hidden] *)`
+        ).focus({ preventScroll: true });
+        return;
+      }
+      const fix = event.target.closest<HTMLElement>("[data-fix]");
+      if (fix !== null) {
+        const [scheme, color] = fix
+          .closest<HTMLElement>("[data-issue]")!
+          .dataset.issue!.split(".");
+        changeColor(scheme as Scheme, color!, fix.dataset.fix!);
+        // 押したボタンは消えるので、直した欄へ移る。
+        reveal(scheme as Scheme, color!);
+      }
+    });
+    control<HTMLButtonElement>("reset").addEventListener("click", () =>
+      change(siteTheme)
+    );
+    settings.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (save.disabled) return;
+      saved = draft;
+      savedNow = true;
+      render();
+    });
+    reducedMotion.addEventListener("change", render);
+    window.addEventListener(COLOR_SCHEME_CHANGE_EVENT, render);
+    render();
+  }
+
+  for (const root of document.querySelectorAll<HTMLElement>(
+    "[data-profile-look]"
+  )) {
+    setUp(root);
+  }
+</script>
+
+<style>
+  /* 画面の骨格は横に 3 つ並べると小さすぎるので、この面だけ案を縦に積む。 */
+  :global(#trial-profile-look .design-trial-options) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pl-sample {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--unit) * 2);
+    font-size: var(--text-meta);
+    line-height: 1.6;
+  }
+
+  .pl-sample :is(p, dl, dd) {
+    margin: 0;
+  }
+
+  .pl-sample [hidden] {
+    display: none;
+  }
+
+  .pl-sample :is(input[type="radio"], input[type="checkbox"]) {
+    margin: 0;
+  }
+
+  /* ---- 見本の状態 (比べるための切り替え。実装には入らない) ---- */
+
+  .pl-states {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit) calc(var(--unit) * 3);
+    margin: 0;
+    padding: var(--unit);
+    border: var(--stroke-rule) dashed var(--rule);
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .pl-states legend {
+    padding-inline: calc(var(--unit) / 2);
+  }
+
+  .pl-state-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2) calc(var(--unit) * 1.5);
+  }
+
+  /* `hidden` で外す欄があるので、強さは上の規則より弱くしておく。 */
+  .pl-sample label:where(:not(.pl-field-name, .pl-preset)) {
+    display: inline-flex;
+    gap: calc(var(--unit) / 2);
+    align-items: center;
+    cursor: pointer;
+  }
+
+  /* ---- 組み方。狭い幅は枠を狭めて、コンテナクエリで切り替える ---- */
+
+  .pl-work {
+    container: pl-work / inline-size;
+  }
+
+  .pl-sample:has(input[value="narrow"]:checked) .pl-work {
+    width: min(100%, 22rem);
+  }
+
+  .pl-stage {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--unit) * 2);
+  }
+
+  /* ---- プロフィール (帯・閲覧者のための行・本文・フッター) ---- */
+
+  .pl-screen {
+    container: pl-screen / inline-size;
+    min-width: 0;
+    border: var(--stroke) solid var(--fg);
+    background: var(--bg);
+    color: var(--fg);
+  }
+
+  .pl-header,
+  .pl-footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2) calc(var(--unit) * 2);
+    align-items: center;
+    padding: var(--unit) calc(var(--unit) * 1.5);
+    color: var(--muted);
+  }
+
+  .pl-header {
+    border-bottom: var(--stroke-rule) solid var(--rule);
+  }
+
+  .pl-brand {
+    margin-left: calc(var(--unit) * -1);
+    color: var(--fg);
+    font-weight: 800;
+  }
+
+  .pl-footer {
+    border-top: var(--stroke-rule) solid var(--rule);
+    font-size: var(--text-label);
+  }
+
+  .pl-guard {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit) calc(var(--unit) * 2);
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--unit) calc(var(--unit) * 1.5);
+    border-bottom: var(--stroke-rule) solid var(--rule);
+  }
+
+  .pl-guard-actions {
+    display: flex;
+    gap: var(--unit);
+  }
+
+  /* 作者の値が効くのはここから内側だけ。 */
+  .pl-body {
+    --pl-border: color-mix(in srgb, var(--muted) 30%, transparent);
+
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--unit) * 2);
+    padding: calc(var(--unit) * 2) calc(var(--unit) * 1.5);
+    background: var(--bg);
+    color: var(--fg);
+  }
+
+  /* 作者の選んだ丸みは、ADR 0073 決定 3 で角 0 の例外にした。当てる所はここ 1 か所。 */
+  .pl-headline,
+  .pl-avatar,
+  .pl-github,
+  .pl-badge,
+  .pl-body .chip,
+  .pl-body :global(.card) {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- 作者の選んだ丸み (ADR 0073 決定 3) */
+    border-radius: var(--pl-radius, 0);
+  }
+
+  .pl-name,
+  .pl-heading,
+  .pl-headline-caption {
+    font-family: var(--pl-font, var(--body-font-family));
+  }
+
+  .pl-headline {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    color: var(--fg);
+    text-decoration: none;
+  }
+
+  .pl-body a:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .pl-headline img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 2;
+    object-fit: cover;
+  }
+
+  .pl-headline-caption {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--unit);
+    max-width: calc(100% - 20px);
+    padding: 0.125rem 0.5rem;
+    background: var(--bg);
+    font-weight: 600;
+  }
+
+  .pl-headline-go {
+    color: var(--accent);
+    font-family: var(--body-font-family);
+    font-weight: 400;
+  }
+
+  .pl-headline:hover .pl-headline-caption,
+  .pl-headline:hover .pl-headline-go {
+    background: var(--fg);
+    color: var(--bg);
+  }
+
+  .pl-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--unit) * 2) calc(var(--unit) * 3);
+  }
+
+  .pl-person,
+  .pl-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    align-content: start;
+    gap: calc(var(--unit) * 1.5);
+  }
+
+  .pl-identity {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit) calc(var(--unit) * 1.5);
+    align-items: center;
+  }
+
+  .pl-avatar {
+    display: grid;
+    width: 4rem;
+    aspect-ratio: 1;
+    place-items: center;
+    border: var(--stroke-rule) solid var(--pl-border);
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 1.75rem;
+    font-weight: 700;
+  }
+
+  .pl-name {
+    font-size: 1.375rem;
+    font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .pl-github {
+    padding: 0.25rem 1rem;
+    border: var(--stroke-rule) solid var(--pl-border);
+    background: var(--surface);
+    color: inherit;
+    font-weight: 600;
+    text-align: center;
+    text-decoration: none;
+  }
+
+  .pl-facts {
+    color: var(--muted);
+  }
+
+  .pl-facts strong {
+    color: var(--fg);
+  }
+
+  .pl-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2);
+  }
+
+  .pl-tabs {
+    display: flex;
+    gap: var(--unit);
+    align-items: center;
+    border-bottom: var(--stroke-rule) solid var(--pl-border);
+  }
+
+  .pl-tab {
+    margin-bottom: -1px;
+    padding: 0.375rem 0.75rem;
+    border-bottom: 2px solid var(--accent);
+    font-weight: 600;
+  }
+
+  .pl-badge {
+    padding: 0 0.375rem;
+    background: var(--surface);
+    font-size: var(--text-label);
+  }
+
+  .pl-section {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit);
+    align-items: center;
+  }
+
+  .pl-heading {
+    font-size: 1rem;
+  }
+
+  .pl-more a {
+    color: var(--accent);
+  }
+
+  .pl-content {
+    --shelf-columns: 2;
+  }
+
+  @container pl-screen (width >= 34rem) {
+    .pl-columns {
+      grid-template-columns: 10rem minmax(0, 1fr);
+    }
+
+    .pl-identity {
+      flex-direction: column;
+      align-items: start;
+    }
+
+    .pl-avatar {
+      width: 100%;
+      font-size: 4rem;
+    }
+
+    .pl-headline img {
+      aspect-ratio: 4;
+    }
+  }
+
+  @container pl-screen (width >= 48rem) {
+    .pl-content {
+      --shelf-columns: 4;
+    }
+  }
+
+  /* ---- 設定の欄 (どの案も同じ項目) ---- */
+
+  .pl-settings {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--unit) * 1.5);
+    padding: calc(var(--unit) * 1.5);
+    border: var(--stroke) solid var(--fg);
+    background: var(--bg);
+  }
+
+  .pl-settings-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit) calc(var(--unit) * 2);
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .pl-settings-title {
+    font-weight: 600;
+  }
+
+  .pl-fields {
+    display: grid;
+    gap: var(--unit);
+  }
+
+  .pl-field {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2) calc(var(--unit) * 1.5);
+    align-items: center;
+    min-height: var(--control-dense);
+  }
+
+  .pl-field-name {
+    min-width: 6.5rem;
+  }
+
+  .pl-settings :is(input, select, summary):focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .pl-settings input[type="color"] {
+    width: 3rem;
+    height: var(--control-dense);
+    padding: 0;
+    border: var(--stroke) solid var(--fg);
+    border-radius: 0;
+    background: none;
+    cursor: pointer;
+  }
+
+  .pl-settings input[type="color"]::-webkit-color-swatch-wrapper {
+    padding: 0;
+  }
+
+  .pl-settings input[type="color"]::-webkit-color-swatch {
+    border: none;
+    border-radius: 0;
+  }
+
+  .pl-settings input[aria-invalid="true"] {
+    border-color: var(--danger);
+  }
+
+  .pl-settings input[type="range"] {
+    width: 8rem;
+    accent-color: var(--accent);
+  }
+
+  .pl-value {
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+  }
+
+  .pl-ratios {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2) calc(var(--unit) * 2);
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .pl-ratios div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--unit);
+  }
+
+  .pl-messages {
+    display: grid;
+    gap: var(--unit);
+  }
+
+  /* 言うことが無いときは、行の間も空けない。 */
+  .pl-messages:not(:has(> :not([hidden]))) {
+    margin-top: calc(var(--unit) * -1.5);
+  }
+
+  .pl-issue {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit);
+    align-items: center;
+    color: var(--danger);
+  }
+
+  .pl-notice {
+    color: var(--info);
+  }
+
+  .pl-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit);
+    align-items: center;
+  }
+
+  .pl-status {
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  /* ---- 案 A: 印を押し、下に留めた帯で直す ---- */
+
+  .pl-handles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit);
+  }
+
+  /* 印は作者の色に関係なく読めるよう、明暗で変わらない墨と紙で塗る。 */
+  .pl-handle {
+    justify-self: start;
+    min-height: var(--control-dense);
+    padding: 0 var(--unit);
+    border: var(--stroke-rule) dashed var(--ink);
+    border-radius: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--text-label);
+    cursor: pointer;
+  }
+
+  .pl-handle:hover,
+  .pl-handle[aria-pressed="true"] {
+    border-color: var(--paper);
+    border-style: solid;
+    background: var(--ink);
+    color: var(--paper);
+  }
+
+  .pl-handle:focus-visible {
+    outline: var(--focus-width) solid currentColor;
+    outline-offset: calc(-2 * var(--focus-width));
+  }
+
+  .pl-sample[data-view="visitor"] .pl-handle,
+  .pl-sample[data-view="visitor"] .pl-handles {
+    display: none;
+  }
+
+  .pl-a .pl-stage {
+    gap: 0;
+  }
+
+  .pl-a .pl-settings {
+    position: sticky;
+    z-index: 1;
+    bottom: 0;
+    gap: var(--unit);
+    border-top-width: calc(var(--stroke) * 2);
+  }
+
+  /* ---- 案 B: 設定の一列と、横に留まる見本 ---- */
+
+  .pl-b .pl-field-name {
+    min-width: 100%;
+  }
+
+  /* 狭い幅では、見本を低く切って上に留める (中は送って見る)。 */
+  .pl-b[data-view="author"] .pl-screen {
+    position: sticky;
+    z-index: 1;
+    top: var(--bar-height);
+    max-height: 18rem;
+    overflow: auto;
+  }
+
+  @container pl-work (width >= 48rem) {
+    .pl-b[data-view="author"] .pl-stage {
+      display: grid;
+      grid-template-columns: 19rem minmax(0, 1fr);
+      align-items: start;
+    }
+
+    .pl-b .pl-settings {
+      position: sticky;
+      top: calc(var(--bar-height) + var(--unit));
+      order: -1;
+    }
+
+    .pl-b[data-view="author"] .pl-screen {
+      position: static;
+      max-height: none;
+      overflow: visible;
+    }
+  }
+
+  /* ---- 案 C: 組み合わせを先に並べ、値は畳む ---- */
+
+  .pl-c .pl-settings {
+    order: -1;
+  }
+
+  .pl-presets {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    gap: var(--unit);
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .pl-presets legend {
+    margin-bottom: calc(var(--unit) / 2);
+    padding: 0;
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .pl-preset {
+    display: grid;
+    gap: calc(var(--unit) / 2);
+    padding: calc(var(--unit) / 2);
+    border: var(--stroke-rule) solid var(--rule);
+    cursor: pointer;
+  }
+
+  .pl-preset:has(:checked) {
+    border-color: var(--accent);
+    outline: var(--stroke) solid var(--accent);
+  }
+
+  .pl-preset:has(:focus-visible) {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .pl-swatches {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .pl-swatch {
+    display: flex;
+    gap: var(--unit);
+    justify-content: center;
+    align-items: center;
+    min-height: 3rem;
+    font-size: var(--text-body);
+    font-weight: 600;
+  }
+
+  .pl-swatch span {
+    width: 1rem;
+    aspect-ratio: 1;
+  }
+
+  .pl-preset-name {
+    display: flex;
+    gap: calc(var(--unit) / 2);
+    align-items: center;
+  }
+
+  .pl-c .pl-fields:not([open]) {
+    display: block;
+  }
+
+  .pl-c summary {
+    cursor: pointer;
+  }
+</style>

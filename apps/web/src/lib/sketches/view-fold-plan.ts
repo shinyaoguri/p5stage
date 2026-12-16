@@ -170,6 +170,48 @@ export function buildViewQuery(
 }
 
 /**
+ * その範囲に点がいくつあるかだけを数える SQL。**点が書いた列 (index・blob) に触れない。**
+ * 使いどころは `isUnknownColumnType`。
+ */
+export function buildPointCountQuery(range: DayRange): string {
+  for (const value of [range.from, range.to]) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`SQL に埋められない値です: ${String(value)}`);
+    }
+  }
+  return [
+    "SELECT COUNT() AS points",
+    `  FROM ${VIEW_DATASET}`,
+    ` WHERE timestamp >= toDateTime(${range.from})`,
+    `   AND timestamp < toDateTime(${range.to})`,
+    " FORMAT JSON",
+  ].join("\n");
+}
+
+/**
+ * 「列の型が分からない」という失敗か (#955)。
+ *
+ * AE は index・blob の型を、書かれた点から決めるとみられる。範囲に点が無い日は空の結果ではなく
+ * この 422 が返る。SQL の誤りでも同じ文面になりうるので、これだけで「閲覧の無い日」とは
+ * 決めず、`buildPointCountQuery` で点が無いことを確かめる。
+ */
+export function isUnknownColumnType(status: number, body: string): boolean {
+  return status === 422 && body.includes("unable to find type of column");
+}
+
+/**
+ * `buildPointCountQuery` の応答から点の数を読む。読めなければ `null`。
+ * `GROUP BY` の無い集計なので、点が無くても 1 行返るのが本来。行ごと無い応答も 0 と読む。
+ */
+export function parsePointCount(body: unknown): number | null {
+  const data = (body as { data?: unknown } | null)?.data;
+  if (!Array.isArray(data)) return null;
+  if (data.length === 0) return 0;
+  const [row] = data as unknown[];
+  return readCount((row as Record<string, unknown> | null)?.points);
+}
+
+/**
  * SQL API の宛先を決める。差し替えが無効なら本物の Cloudflare。
  *
  * 差し替え (`ANALYTICS_TEST_ORIGIN`) は **E2E 専用**で、受け付けるのはループバック

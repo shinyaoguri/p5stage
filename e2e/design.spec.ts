@@ -5,7 +5,7 @@
 
 import { readFileSync } from "node:fs";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const tokensCss = readFileSync(
   new URL("../apps/web/src/styles/tokens.css", import.meta.url),
@@ -81,7 +81,7 @@ test.describe("見本帳", () => {
     await expect(page.locator("#design-frame svg.frame")).toBeAttached();
   });
 
-  test("試行の節は目次から辿れ、案は面ごとに 2 つ以上と面の Issue へのリンクを持つ (#603)", async ({
+  test("試行の節は目次から辿れ、面ごとに案と面の Issue へのリンクを持つ (#603)", async ({
     page,
   }) => {
     await page.goto("/design");
@@ -91,7 +91,8 @@ test.describe("見本帳", () => {
     await expect(page.locator("#trials h2")).toHaveText("試行");
 
     // 案は components/design-trials/ に 1 面 1 ファイルで置き、選んだら消す (ADR 0114)。
-    // 並べていない時期もあるので、無ければ空の表示、あれば面ごとの形を見る。
+    // 並べていない時期もあるので、無ければ空の表示、あれば面ごとの形を見る。比べるときは
+    // 2 つ以上、決めた案を実装の前に触って確かめるとき (#943) は 1 つだけ並ぶ。
     const trials = page.locator("#trials .design-trial");
     const count = await trials.count();
     if (count === 0) {
@@ -103,7 +104,7 @@ test.describe("見本帳", () => {
       await expect(trial).toHaveAttribute("id", /^trial-[a-z0-9-]+$/);
       expect(
         await trial.locator(".design-trial-option").count()
-      ).toBeGreaterThanOrEqual(2);
+      ).toBeGreaterThanOrEqual(1);
       await expect(trial.locator(".design-trial-issue")).toHaveAttribute(
         "href",
         /\/issues\/\d+$/
@@ -160,78 +161,163 @@ for (const colorScheme of ["light", "dark"] as const) {
   });
 }
 
-test.describe("cast の上演の操作画面の案 (#873)", () => {
+test.describe("cast の上演の操作画面の案 D (#943)", () => {
+  /** 見本の部品を、`data-part` / `data-control` の名前で引く。 */
+  const castConsole = (page: Page) => {
+    const trial = page.locator("#trial-cast-console");
+    return {
+      trial,
+      part: (name: string) => trial.locator(`[data-part="${name}"]`),
+      control: (name: string) => trial.locator(`[data-control="${name}"]`),
+      state: (name: string) => trial.locator(`[data-state="${name}"]`),
+      corner: (name: string) => trial.locator(`[data-corner="${name}"]`),
+    };
+  };
+  const overflow = (target: Locator) =>
+    target.evaluate((el) => el.scrollWidth - el.clientWidth);
+
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`3 案とも幅・ブラックアウト・通信の状態を描き分け、狭い画面に収まる (${colorScheme})`, async ({
+    test(`明暗の設定にかかわらず墨で出て、状態を帯に出し、狭い画面に収まる (${colorScheme})`, async ({
       page,
     }) => {
       await page.emulateMedia({ colorScheme });
       await page.setViewportSize({ width: 360, height: 800 });
       await page.goto("/design#trial-cast-console");
-      const trial = page.locator("#trial-cast-console");
-      await expect(trial.locator(".design-trial-issue")).toHaveAttribute(
-        "href",
-        /\/issues\/873$/
+      const { trial, part, control, state } = castConsole(page);
+      await expect(part("frame")).toHaveCSS(
+        "background-color",
+        "rgb(11, 11, 12)"
       );
-      const options = trial.locator(".design-trial-option");
-      await expect(options).toHaveCount(3);
+      await expect(part("frame")).toHaveCSS("color", "rgb(242, 242, 238)");
+      await expect(part("credit")).toContainText("tidal-glow");
+      await expect(part("credit")).toContainText("mika");
 
-      for (const option of await options.all()) {
-        const part = (name: string) => option.locator(`[data-part="${name}"]`);
-        // どの案も同じ部品を持ち、置き方だけが違う。作品名と作者を出す (ADR 0119 決定 6)。
-        for (const name of ["monitor", "now", "black", "outputs", "status"]) {
-          await expect(part(name)).toBeVisible();
-        }
-        await expect(part("now")).toContainText("tidal-glow");
-        await expect(part("now")).toContainText("mika");
-        await expect(part("now")).toContainText("コレクションを選ぶ");
+      await expect(part("band")).toContainText("準備済み");
+      await expect(part("offline")).toBeHidden();
+      for (const name of ["unready", "offline", "updated"]) {
+        await state(name).check();
+        await expect(part(name)).toBeVisible();
+      }
+      await expect(part("ready")).toBeHidden();
+      await expect(part("online")).toBeHidden();
 
-        // ブラックアウト: モニタを黒く覆い、ボタンが「黒を解く」に変わる。もう一度押すと戻る。
-        const blackout = option.locator('[data-control="blackout"]');
-        await expect(part("black-cover")).toBeHidden();
-        await blackout.click();
-        await expect(part("black-cover")).toBeVisible();
-        await expect(blackout).toContainText("黒を解く");
-        await blackout.click();
-        await expect(part("black-cover")).toBeHidden();
-        await expect(blackout).toContainText("ブラックアウト");
-
-        // 通信が切れても映し続けることを、操作側の状態の欄に出す (#835)。
-        await expect(part("offline")).toBeHidden();
-        await option.locator('input[value="offline"]').check();
-        await expect(part("offline")).toBeVisible();
-        await expect(part("offline")).toContainText("映し続けます");
-
-        // 半分の幅にしても枠からはみ出さない。
-        await option.locator('input[value="half"]').check();
+      for (const view of ["outputs", "mapping"]) {
+        await control(view).click();
+        await expect(part("surface")).toBeVisible();
+        await expect(control("blackout")).toBeVisible();
         expect(
-          await option.evaluate((el) => el.scrollWidth - el.clientWidth)
+          await overflow(trial.locator(".design-trial-option"))
         ).toBeLessThanOrEqual(0);
+        expect(await overflow(part("bar"))).toBeLessThanOrEqual(0);
       }
     });
   }
 
-  test("広い画面では全画面と半分で骨格が切り替わる", async ({ page }) => {
+  test("半分の幅ではバーの文字を畳み、ブラックアウトと状態は残す", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/design#trial-cast-console");
-    for (const option of await page
-      .locator("#trial-cast-console .design-trial-option")
-      .all()) {
-      const frame = option.locator(".cc-frame");
-      const columns = () =>
-        frame.evaluate(
-          (el) =>
-            getComputedStyle(el).gridTemplateColumns.split(" ").filter(Boolean)
-              .length
-        );
-      // 全画面では卓とモニタを横に並べ (2 列以上)、半分では縦に積む骨格になる。
-      expect(await columns()).toBeGreaterThanOrEqual(2);
-      await option.locator('input[value="half"]').check();
-      await expect.poll(columns).toBeLessThan(3);
-      expect(
-        await option.evaluate((el) => el.scrollWidth - el.clientWidth)
-      ).toBeLessThanOrEqual(0);
-    }
+    const { trial, part, control } = castConsole(page);
+    const text = control("mapping").getByText("マッピング");
+    await expect(text).toBeVisible();
+
+    await trial.locator('input[value="half"]').check();
+    await expect(text).toBeHidden();
+    await expect(control("mapping")).toHaveAccessibleName("マッピング");
+    await expect(control("outputs")).toContainText("1/2");
+    await expect(control("blackout")).toContainText("ブラックアウト");
+    await expect(part("band")).toBeVisible();
+    expect(await overflow(part("bar"))).toBeLessThanOrEqual(0);
+    // バーは 1 段のまま (ブラックアウトが次の段へ落ちない)。
+    await expect(part("bar")).toHaveCSS("height", "44px");
+  });
+
+  test("ブラックアウトは編集面を開いていても帯で分かり、解くと戻る", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/design#trial-cast-console");
+    const { part, control } = castConsole(page);
+    await control("outputs").click();
+    await control("blackout").click();
+    await expect(part("cover")).toBeVisible();
+    await expect(part("surface")).toBeVisible();
+    await expect(part("band")).toContainText("ブラックアウト中");
+    await expect(control("blackout")).toContainText("黒を解く");
+    await control("blackout").click();
+    await expect(part("cover")).toBeHidden();
+    await expect(part("black")).toBeHidden();
+    await expect(control("blackout")).toContainText("ブラックアウト");
+  });
+
+  test("キーは画面の中にフォーカスがあるときだけ効き、マッピング中の矢印は四隅を動かす", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/design#trial-cast-console");
+    const { trial, part, control, state, corner } = castConsole(page);
+
+    // 画面の外 (見本の状態) では効かない。
+    await state("offline").focus();
+    await page.keyboard.press("b");
+    await page.keyboard.press("ArrowRight");
+    await expect(part("cover")).toBeHidden();
+    await expect(part("count")).toHaveText("1 / 3");
+
+    // ボタンをポインタで押した後の Space は、押したボタンではなく再生 / 一時停止に効く。
+    await control("next").click();
+    await expect(part("count")).toHaveText("2 / 3");
+    const scrollY = await page.evaluate(() => window.scrollY);
+    await page.keyboard.press("Space");
+    await expect(control("play")).toHaveAccessibleName("再生");
+    await expect(part("paused")).toBeVisible();
+    await expect(part("count")).toHaveText("2 / 3");
+    await page.keyboard.press("ArrowLeft");
+    await expect(part("count")).toHaveText("1 / 3");
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+
+    // 修飾キー付きと押しっぱなしでは切り替わらない。
+    await page.keyboard.press("Shift+B");
+    await expect(part("cover")).toBeHidden();
+    await page.keyboard.down("b");
+    await page.keyboard.down("b");
+    await page.keyboard.up("b");
+    await expect(part("cover")).toBeVisible();
+    await page.keyboard.press("b");
+    await expect(part("cover")).toBeHidden();
+
+    // マッピングを開いている間、矢印は選んだ隅を 1px 動かし、演目は替わらない。
+    await control("mapping").click();
+    await corner("topRight").click();
+    const x = trial.locator('[data-axis="x"]');
+    const before = Number(await x.inputValue());
+    await page.keyboard.press("ArrowLeft");
+    await expect(x).toHaveValue(String(before - 1));
+    await expect(part("count")).toHaveText("1 / 3");
+
+    // 入力欄の中では、どのキーも欄に渡す。
+    await x.focus();
+    await page.keyboard.press("b");
+    await page.keyboard.press("Space");
+    await expect(part("cover")).toBeHidden();
+    await expect(control("play")).toHaveAccessibleName("再生");
+  });
+
+  test("編集面はキーボードで開くと中へ、Esc で閉じると開いたボタンへフォーカスが移る", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/design#trial-cast-console");
+    const { trial, part, control } = castConsole(page);
+    await control("mapping").focus();
+    await page.keyboard.press("Enter");
+    await expect(control("mapping")).toHaveAttribute("aria-expanded", "true");
+    await expect(trial.locator('[data-activity="mapping"]')).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(part("surface")).toBeHidden();
+    await expect(control("mapping")).toHaveAttribute("aria-expanded", "false");
+    await expect(control("mapping")).toBeFocused();
   });
 });
 

@@ -51,7 +51,9 @@ const presencePingMs = presenceTiming(
 ).pingMs;
 ---
 
-<BaseLayout title="エディタ | p5stage">
+<BaseLayout title="エディタ | p5stage" renderAfterId="frozen-host">
+  {/* 帯・実行面・コードの欄を留めて移る (ADR 0099 決定 7) ので、器の最後の
+      要素 (`#frozen-host`) が届くまで描かない。 */}
   {originError !== null ? (
     <p class="error">実行環境のオリジン設定が不正です: {originError}</p>
   ) : (
@@ -143,6 +145,8 @@ const presencePingMs = presenceTiming(
 
   import { AssetsPanel } from "../scripts/assets/assets-panel";
   import { sketchPermalink } from "../lib/sketches/content";
+  import { isReopened, reopenPath } from "../lib/sketches/reopen";
+  import { REOPENED_READY_MS } from "../lib/sketches/reopen-wait";
   import { AccountPanel } from "../scripts/auth/account-panel";
   import {
     COLOR_SCHEME_CHANGE_EVENT,
@@ -172,6 +176,7 @@ const presencePingMs = presenceTiming(
   import { setBeforeReload } from "../scripts/ui/update-notice";
   import { openNewDraft } from "../scripts/draft/open-draft";
   import { StaleDraftBanner } from "../scripts/draft/stale-draft-banner";
+  import { EditingTabs } from "../scripts/editing-tabs";
   import { CodeEditor } from "../scripts/editor/code-editor";
   import { ConsolePanel } from "../scripts/editor/console-panel";
   import { FileTabs } from "../scripts/editor/file-tabs";
@@ -195,13 +200,18 @@ const presencePingMs = presenceTiming(
     liveView,
     pingIntervalFrom,
     presenceTarget,
+    readLiveFrameOff,
     readLiveWish,
     readStudioShareOff,
+    writeLiveFrameOff,
     writeLiveWish,
     writeStudioShareOff,
     type AuthorPresenceState,
   } from "../scripts/sketch/author-presence";
   import { BroadcastIndicator } from "../scripts/sketch/broadcast-indicator";
+  import { LiveFrameControl } from "../scripts/sketch/live-frame-control";
+  import { encodeLiveFrame } from "../scripts/sketch/live-frame-encode";
+  import { LiveFrameSender } from "../scripts/sketch/live-frame-sender";
   import { ReactionFeed } from "../scripts/sketch/reaction-feed";
   import { ReactionsToggle } from "../scripts/sketch/reactions-toggle";
   import { ShareMenu } from "../scripts/sketch/share-menu";
@@ -266,6 +276,7 @@ const presencePingMs = presenceTiming(
   import { LiveFavicon } from "../scripts/ui/live-favicon";
   import { askConfirm } from "../scripts/ui/confirm-dialog";
   import { makeMenuItem } from "../scripts/ui/menu";
+  import { NoticeBanner } from "../scripts/ui/notice-banner";
   import { WarningIndicator } from "../scripts/ui/warning-indicator";
   import {
     SettingsSaver,
@@ -522,8 +533,14 @@ const presencePingMs = presenceTiming(
 
     const consolePanel = new ConsolePanel(consoleHost);
 
+    /** 開き直した後、ランナーがつながるのを待つ期限 (#586)。 */
+    let reopenedTimer: ReturnType<typeof setTimeout> | undefined;
     const host: PreviewHost = new PreviewHost(stage, {
       previewOrigin,
+      onReady: () => {
+        clearTimeout(reopenedTimer);
+        reopenFailedBanner.hide();
+      },
       // 繋がったことは知らせない (#41 の 6)。実行が始まれば分かることで、
       // 出しても次の実行ですぐ流れる文字だった。
       onRendered: (gen) => {
@@ -534,6 +551,10 @@ const presencePingMs = presenceTiming(
       onError: (message) => warnings.set("runtime", message),
       onConsole: (level, message, timestamp) =>
         consolePanel.add(level, message, timestamp),
+      onStalled: (stalled) => {
+        if (stalled) stalledBanner.show();
+        else stalledBanner.hide();
+      },
       // 操作モードの間はフォーカスがスケッチにあり、ショートカットはランナーが中継してくる
       // (ADR 0031)。戻るのと実行の 2 つだけ。
       // 分割表示でスケッチをクリックした後も同じ (ADR 0032)。
@@ -630,6 +651,27 @@ const presencePingMs = presenceTiming(
         ? { id: settings.transitionId, durationMs: settings.transitionMs }
         : null;
 
+    /**
+     * 作業中だけの画像 (#919 / ADR 0144)。スタジオに作業中を見せている間だけ撮って送る。
+     * 登録サムネイルとは別で、作品の顔は変えない。撮るかどうかは在席の側 (下の
+     * `liveFrameControl`) が決める。
+     */
+    const liveFrames = new LiveFrameSender({
+      capture: (files) => host.capture(files),
+      encode: encodeLiveFrame,
+    });
+    /**
+     * いま動いている中身が保存できた版と同じなら、撮る候補として渡す。違えば渡さない —
+     * 保存していないコードの結果を見せない (#919 の決定)。
+     */
+    const offerLiveFrame = () => {
+      const { sketchId: id, gist } = saver.state;
+      const base = saver.baseFiles;
+      if (id === null || gist === null || base === null) return;
+      if (!host.isRunning(base)) return;
+      liveFrames.offer({ sketchId: id, revision: gist.revision, files: base });
+    };
+
     const run = () => {
       consolePanel.clear();
       const files = editor.getFiles();
@@ -646,6 +688,8 @@ const presencePingMs = presenceTiming(
       // 撮れなかったのは前の実行。今度の実行はまた撮れるかもしれない (#891)。
       uncapturable = false;
       syncThumbnail();
+      // 保存できた版をそのまま動かし直した。保存は着地しないので、ここで撮り直す (#919)。
+      offerLiveFrame();
       // 保存済みの作品は、実行のたびに間引いて Gist へ書く (要件 3.2)。
       // リビジョンが「動かした形」の履歴になる。送るのは今動かした中身で、待ちの間に
       // 打った分ではない (#665)。
@@ -1047,11 +1091,21 @@ const presencePingMs = presenceTiming(
      * 保存が通ったら下ろす。保存の状態を受ける側 (`onState`) も見るので、その前に置く。
      */
     let autoRebased = false;
+    /** 同じ作品を別のタブでも編集しているか (#737)。追う作品は下の `onState` が決める。 */
+    const editingTabs = new EditingTabs({
+      onChange: (shared) => {
+        if (shared) otherTabBanner.show();
+        else otherTabBanner.hide();
+      },
+    });
+    editingTabs.followPageLifecycle(window);
     const saver = new SketchSaver({
       sketchId,
       getFiles: () => editor.getFiles(),
       onState: (state) => {
         savePanel.render(state);
+        // 凍結した作品は編集できないので、別のタブで開いていても困らない。
+        editingTabs.follow(state.status === "frozen" ? null : state.sketchId);
         // 保存の途中・着地・作品の切り替えで、撮影モードに入れるかが変わる (#891)。
         syncThumbnail();
         // 説明とタグの書き先は器 (D1 の作品) で、Gist の有無とは別。器ができた
@@ -1097,6 +1151,7 @@ const presencePingMs = presenceTiming(
           // 自動で撮るのは作品にサムネイルがまだ無いときだけ (#891 / ADR 0134)。作者が
           // 撮影モードで選んだ 1 枚を、保存のたびに上書きしない (判断は ThumbnailUploader)。
           if (state.gist !== null && state.savedFiles !== null) {
+            offerLiveFrame();
             const { sketchId: savedId, savedFiles } = state;
             const { revision } = state.gist;
             void thumbnails
@@ -1368,6 +1423,65 @@ const presencePingMs = presenceTiming(
     });
 
     /**
+     * 作品が止まらなくなったので、同じタブで開き直す (#586 / ADR 0007 の追記)。
+     *
+     * 手当ては更新の札と同じ (保存の着地を待ち、下書きを書き切る)。下書きは戻った先で復元
+     * されるので、確かめるのは下書きを書けず、変更が失われるときだけ。
+     */
+    const reopen = async () => {
+      const go = await prepareReload({
+        waitForSave: () => saver.settled(),
+        flushDraft: () => draftSaver.flush(),
+        hasUnsentChanges: () =>
+          draftFailing && (saver.hasUnsentChanges || unsavedNewSketch()),
+        draftKept: () => !draftFailing,
+        confirm: (question) => askConfirm({ ...question }),
+        allowLeave: () => leaveGuard.allowLeave(),
+      });
+      if (go) window.location.replace(reopenPath(window.location.search));
+    };
+    /**
+     * 作品が止まらなくなった知らせ。固まったランナーは実行も停止も受け取れず、そのまま
+     * 読み込み直しても同じプロセスに戻るので、開き直す道を示す。
+     */
+    const stalledBanner = new NoticeBanner(frozenHost, {
+      id: "stalled-banner",
+      tone: "warn",
+      message:
+        "作品が止まらなくなりました。コードを直してから「開き直す」を押してください。書きかけは残ります。",
+      action: { id: "stalled-reopen", label: "開き直す", run: reopen },
+    });
+    /**
+     * 開き直しても動かない知らせ。p5stage のほかのタブ (エディタ・トップの見本) が残っていると、
+     * 固まったプロセスも残る。
+     */
+    const reopenFailedBanner = new NoticeBanner(frozenHost, {
+      id: "reopen-failed-banner",
+      tone: "warn",
+      message:
+        "作品をまだ動かせません。p5stage のほかのタブをすべて閉じてから、もう一度開き直してください。",
+      action: { id: "reopen-again", label: "開き直す", run: reopen },
+    });
+    if (isReopened(document.referrer, window.location.origin)) {
+      reopenedTimer = setTimeout(
+        () => reopenFailedBanner.show(),
+        REOPENED_READY_MS
+      );
+    }
+
+    /**
+     * 同じ作品を別のタブでも開いている知らせ (#737 / ADR 0113 の追記)。止めはしない。後から
+     * 保存した側は版の食い違いで断られ (ADR 0106)、下書きの置き場は作品ごとに 1 つなので、
+     * 最後に書いたタブの分しか残らない。
+     */
+    const otherTabBanner = new NoticeBanner(frozenHost, {
+      id: "other-tab-banner",
+      tone: "info",
+      message:
+        "この作品は別のタブでも開いています。両方で編集すると、後からの保存は合わせ直しになり、下書きは片方しか残りません。",
+    });
+
+    /**
      * 開いている作品を消す (#165 / ADR 0026、#387 / ADR 0060)。取り消せないので確認を挟む。
      * 押すボタンは凍結の帯と「情報」にある。確認文は凍結しているかで変わる
      * (Gist の行)。
@@ -1530,6 +1644,25 @@ const presencePingMs = presenceTiming(
      * 開いている間は選ばなくても所属者に見え、「共有」に「この回はスタジオに見せない」が出る。
      */
     let studioShared = opened?.studioShared ?? false;
+    /** このタブで「作業中の画像を撮らない」を選んでいるか (#919)。 */
+    let liveFrameOff = false;
+    /** 作業中だけの画像の切り替え (帯の左) と、初めてのときの案内 (#919)。 */
+    const liveFrameControl = new LiveFrameControl({
+      toolbar: warningHost,
+      banner: frozenHost,
+      getLogin: () => viewerLogin ?? opened?.ownerLogin ?? "",
+      onOffChange: (off) => {
+        const target = presenceTarget(presenceSubject());
+        liveFrameOff = off && target !== null;
+        if (target !== null) writeLiveFrameOff(target, liveFrameOff);
+        presence.setLiveFrameOff(liveFrameOff);
+      },
+      onActiveChange: (active) => {
+        liveFrames.setActive(active);
+        // 見せ始めた。次の保存を待たずに、いまの画面を撮る。
+        if (active) offerLiveFrame();
+      },
+    });
     const paintLive = () => {
       const auto = onAirStudio && onAirAuto;
       // 開いたまま見せ合うコレクションに出した作品は、サーバが自動の回を立てた知らせで知る。
@@ -1549,6 +1682,17 @@ const presencePingMs = presenceTiming(
         studioAuto: auto,
         studioShareOff,
       });
+      const connected = presenceState === "connected";
+      liveFrameControl.update(
+        {
+          onAir: connected && onAir && !onAirStudio,
+          onAirStudio: connected && onAirStudio,
+          onAirAuto,
+          studioTied,
+          studioShareOff,
+        },
+        liveFrameOff
+      );
     };
     const presence = new AuthorPresence({
       pingIntervalMs: pingIntervalFrom(root.dataset.presencePingMs),
@@ -1629,6 +1773,9 @@ const presencePingMs = presenceTiming(
       // 突き合わせから止まっているように (宛先に載る)。
       studioShareOff = target !== null && readStudioShareOff(target);
       presence.setStudioShareOff(studioShareOff);
+      // 「作業中の画像を撮らない」(#919) も同じ。
+      liveFrameOff = target !== null && readLiveFrameOff(target);
+      presence.setLiveFrameOff(liveFrameOff);
       presence.setTarget(target);
       // ライブの選択はタブに覚えた値から。始められない作品 (限定公開へ変えた・凍結した)
       // になったら選択ごと取り消す — 公開へ戻しても勝手にライブへ戻らない。**選んだときと

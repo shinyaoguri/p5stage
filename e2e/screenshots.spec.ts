@@ -49,6 +49,7 @@ import {
   saveNewSketch,
   setProjectName,
   startLive,
+  toasts,
   typeIntoEditor,
   waitForSeal,
   wakeSketchCards,
@@ -143,9 +144,22 @@ const SHOTS = [
   {
     file: "home.png",
     caption:
-      "トップ (1440 — 2 カラムのヒーロー・ライブ中・新着・タグから・できることの帯 #462)",
+      "トップ (1440 — 2 カラムのヒーロー・ライブ中・新着・派生が続いている作品・タグから・できることの帯 #462)",
   },
   { file: "home-narrow.png", caption: "トップ (390)" },
+  {
+    file: "home-derivatives.png",
+    caption:
+      "トップ — 「派生が続いている作品」の棚 (1440 — 元の作品と、その新しい派生を 1 行に並べる #454)",
+  },
+  {
+    file: "home-derivatives-light.png",
+    caption: "トップ — 「派生が続いている作品」の棚 (1440・ライト)",
+  },
+  {
+    file: "home-derivatives-narrow.png",
+    caption: "トップ — 「派生が続いている作品」の棚 (390 — 派生は 2 件まで)",
+  },
   {
     file: "admin.png",
     caption: "管理画面 (1280×800 — 1 画面に収める。スクロールなし)",
@@ -202,6 +216,40 @@ const SHOTS = [
     caption: "見本帳 /design (暗 — トークンと共通部品 #571)",
   },
   { file: "design-light.png", caption: "見本帳 /design (明)" },
+  {
+    file: "profile-look-wide.png",
+    caption:
+      "プロフィールの見た目の案 #492 (1280・明 — 作者の画面。A は上で直す / B は横に見本 / C は組み合わせから)",
+  },
+  {
+    file: "profile-look-narrow.png",
+    caption:
+      "プロフィールの見た目の案 #492 (390・暗 — 読みにくい色で保存できない状態)",
+  },
+  {
+    file: "home-trial-a-wide.png",
+    caption: "本体のトップの案 A「棚を巡る」(広い幅・暗 #900)",
+  },
+  {
+    file: "home-trial-a-narrow.png",
+    caption: "本体のトップの案 A「棚を巡る」(390・明 #900)",
+  },
+  {
+    file: "home-trial-b-wide.png",
+    caption: "本体のトップの案 B「入口で切り替える」(広い幅・暗 #900)",
+  },
+  {
+    file: "home-trial-b-narrow.png",
+    caption: "本体のトップの案 B「入口で切り替える」(390・明 #900)",
+  },
+  {
+    file: "home-trial-c-wide.png",
+    caption: "本体のトップの案 C「1 本の作品からたどる」(広い幅・暗 #900)",
+  },
+  {
+    file: "home-trial-c-narrow.png",
+    caption: "本体のトップの案 C「1 本の作品からたどる」(390・明 #900)",
+  },
   {
     file: "update-notice-editor.png",
     caption:
@@ -532,6 +580,30 @@ const SHOTS = [
   {
     file: "sketch-license-badge-dark.png",
     caption: "作品ページの「情報」 — ライセンス (ダーク)",
+  },
+  {
+    file: "stalled-banner.png",
+    caption: "エディタ — 作品が無限ループで止まらなくなったことの帯 (#586)",
+  },
+  {
+    file: "stalled-banner-narrow-light.png",
+    caption: "同じ帯 (375・ライト)",
+  },
+  {
+    file: "reopen-failed-banner.png",
+    caption: "エディタ — 開き直しても、ほかのタブが残っていて動かないときの帯",
+  },
+  {
+    file: "reopen-wait-narrow.png",
+    caption: "「開き直す」を押した後に待つページ (375)",
+  },
+  {
+    file: "other-tab-banner.png",
+    caption: "エディタ — 同じ作品を別のタブでも開いていることの帯 (#737)",
+  },
+  {
+    file: "other-tab-banner-narrow-light.png",
+    caption: "別のタブの帯 (375・ライト)",
   },
   {
     file: "draft-restored-discard.png",
@@ -1148,6 +1220,26 @@ test.describe("画面の証跡 @shots", () => {
     });
   });
 
+  test("派生の棚 @shots", async ({ page }) => {
+    // 元の作品と派生の組 (#454)。全体の写しでは小さいので、棚だけを切り出す。
+    const shelf = page.locator("section.derivative-shelf");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await expect(shelf).toBeVisible();
+    await shelf.scrollIntoViewIfNeeded();
+    await settle(page);
+    await shelf.screenshot({ path: `${OUT}/home-derivatives.png` });
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await settle(page);
+    await shelf.screenshot({ path: `${OUT}/home-derivatives-light.png` });
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    await shelf.screenshot({ path: `${OUT}/home-derivatives-narrow.png` });
+  });
+
   test("フィード @shots", async ({ page }) => {
     // 広い画面で何列並ぶか、狭い画面でヘッダーがどう折り返すかを見る (#163 / #204)。
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -1330,6 +1422,45 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/design-light.png`,
       fullPage: true,
     });
+  });
+
+  test("プロフィールの見た目の案 @shots", async ({ page }) => {
+    const trial = page.locator("#trial-profile-look");
+    // 縦に長いので、上に留まるヘッダーが途中に写らない高さで撮る。
+    await page.setViewportSize({ width: 1280, height: 4000 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/design");
+    await expect(trial.locator('[data-part="headline"]').first()).toBeVisible();
+    await settle(page);
+    await trial.screenshot({ path: `${OUT}/profile-look-wide.png` });
+
+    await page.setViewportSize({ width: 390, height: 5600 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await trial.locator('[data-option="A"] [data-edit="fg"]').click();
+    await trial.locator('[data-option="C"] summary').click();
+    for (const field of await trial.locator('[data-color="dark.fg"]').all()) {
+      await field.fill("#7a5a48");
+    }
+    await settle(page);
+    await trial.screenshot({ path: `${OUT}/profile-look-narrow.png` });
+  });
+
+  test("本体のトップの案 @shots", async ({ page }) => {
+    for (const [width, size, colorScheme] of [
+      ["wide", 1280, "dark"],
+      ["narrow", 390, "light"],
+    ] as const) {
+      // 枠がまるごと入る高さにして、サイトのヘッダーと案 B の下端の帯を途中に写さない。
+      await page.setViewportSize({ width: size, height: 3600 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto("/design#trial-home");
+      await settle(page);
+      for (const label of ["a", "b", "c"]) {
+        await page
+          .locator(`.ht-${label} [data-part="frame"]`)
+          .screenshot({ path: `${OUT}/home-trial-${label}-${width}.png` });
+      }
+    }
   });
 
   test("p5stage の更新の札 @shots", async ({ page }) => {
@@ -2052,11 +2183,27 @@ test.describe("画面の証跡 @shots", () => {
       }
       // 1 つ目をエディタで開いている間、見せ合うコレクションでは作業中になる。
       const editor = await context.newPage();
+      await editor.setViewportSize({ width: 1280, height: 800 });
       await editor.goto(`/edit?sketch=${sketches[0]?.id ?? ""}`);
       await expect(editor.locator("#editor-root")).toHaveAttribute(
         "data-broadcast",
         "connected"
       );
+      // 作業中の画像の、初めてのときの案内と帯のボタン (#919)。案内を読む待ち (10 秒) の間に撮る。
+      await expect(editor.locator("#live-frame-notice")).toBeVisible();
+      for (const scheme of ["light", "dark"] as const) {
+        await editor.emulateMedia({ colorScheme: scheme });
+        await editor.screenshot({
+          path: `${OUT}/editor-live-frame-notice-${scheme}.png`,
+        });
+      }
+      const framed = editor.waitForResponse(
+        (response) =>
+          response.url().includes("/live-frame?rev=") &&
+          response.status() === 204
+      );
+      await editor.locator("#live-frame-notice-ok").click();
+      await framed;
       await expect
         .poll(async () => {
           await gotoStudio(page);
@@ -2093,6 +2240,8 @@ test.describe("画面の証跡 @shots", () => {
         await expect(
           page.locator("[data-entries] li[data-working]")
         ).toHaveCount(1);
+        // 作業中のタイルには、いまの画面を撮った画像が出る (#919)。
+        await expect(page.locator("img[data-live-frame]")).toBeVisible();
         await page.evaluate(() => window.scrollTo(0, 0));
         await settle(page);
         await page.locator("main").screenshot({
@@ -2508,6 +2657,57 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#draft-restored-discard")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/draft-restored-discard.png` });
+  });
+
+  test("作品が止まらなくなった知らせ @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    // 固まった iframe を含む画面は、描画が揃うのを待って撮れない。出る条件は
+    // cross-origin.spec.ts が見るので、ここでは帯だけを出して姿を撮る。
+    await page.locator("#stalled-banner").evaluate((banner: HTMLElement) => {
+      banner.hidden = false;
+    });
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/stalled-banner.png` });
+    await page.evaluate(() => {
+      document.getElementById("stalled-banner")!.hidden = true;
+      document.getElementById("reopen-failed-banner")!.hidden = false;
+    });
+    await page.screenshot({ path: `${OUT}/reopen-failed-banner.png` });
+    await page.evaluate(() => {
+      document.getElementById("stalled-banner")!.hidden = false;
+      document.getElementById("reopen-failed-banner")!.hidden = true;
+    });
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 375, height: 800 });
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/stalled-banner-narrow-light.png` });
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/edit/reopen");
+    await page.screenshot({ path: `${OUT}/reopen-wait-narrow.png` });
+  });
+
+  test("別のタブでも開いている知らせ @shots", async ({ page, context }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "tidal-glow-z2w", "unlisted");
+    const other = await context.newPage();
+    await other.goto(`/edit?sketch=${id}`);
+    await page.bringToFront();
+    await expect(page.locator("#other-tab-banner")).toBeVisible();
+    // 帯に重なる、保存の知らせが消えるのを待つ。
+    await expect(toasts(page, "success")).toHaveCount(0);
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/other-tab-banner.png` });
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 375, height: 800 });
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/other-tab-banner-narrow-light.png` });
+    await other.close();
   });
 
   test("エディタの上端 (320・保存済み) @shots", async ({ page }) => {
