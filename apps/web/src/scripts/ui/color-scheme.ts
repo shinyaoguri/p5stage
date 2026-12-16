@@ -15,16 +15,15 @@ import {
   COLOR_SCHEME_CHANGE_EVENT,
   COLOR_SCHEME_LABELS,
   COLOR_SCHEME_STORAGE_KEY,
-  resolveColorScheme,
   resolveColorSchemeChoice,
   schemeAttribute,
   type ColorSchemeChoice,
-  type ResolvedColorScheme,
 } from "../../lib/color-scheme";
+import { announceColorScheme } from "./page-color-scheme";
 import { SegmentedSwitch } from "./segmented-switch";
 import { type IconName } from "./toolbar-button";
 
-const LIGHT_QUERY = "(prefers-color-scheme: light)";
+export { currentColorScheme } from "./page-color-scheme";
 
 /** 選択肢ごとのアイコン。 */
 const ICON_FOR: Readonly<Record<ColorSchemeChoice, IconName>> = {
@@ -44,22 +43,6 @@ export function storedColorScheme(): ColorSchemeChoice {
   }
 }
 
-/** 実際に見えている明暗。 */
-export function currentColorScheme(): ResolvedColorScheme {
-  return resolveColorScheme(
-    storedColorScheme(),
-    window.matchMedia(LIGHT_QUERY).matches
-  );
-}
-
-function announce(): void {
-  window.dispatchEvent(
-    new CustomEvent<ResolvedColorScheme>(COLOR_SCHEME_CHANGE_EVENT, {
-      detail: currentColorScheme(),
-    })
-  );
-}
-
 /** 選んだ明暗を覚えて、その場で当てる。 */
 export function setColorScheme(choice: ColorSchemeChoice): void {
   try {
@@ -71,21 +54,7 @@ export function setColorScheme(choice: ColorSchemeChoice): void {
   const root = document.documentElement;
   if (attribute === null) delete root.dataset.scheme;
   else root.dataset.scheme = attribute;
-  announce();
-}
-
-let watching = false;
-
-/**
- * 端末の明暗の変化を見張る。端末に従っている間だけ知らせる (選んだ明暗は端末に
- * 左右されない)。何度呼んでも見張りは 1 つ。
- */
-export function watchSystemColorScheme(): void {
-  if (watching) return;
-  watching = true;
-  window.matchMedia(LIGHT_QUERY).addEventListener("change", () => {
-    if (storedColorScheme() === "system") announce();
-  });
+  announceColorScheme();
 }
 
 /**
@@ -139,6 +108,5 @@ export function mountColorSchemeSwitch(host: HTMLElement): void {
   window.addEventListener(COLOR_SCHEME_CHANGE_EVENT, () => {
     control.value = storedColorScheme();
   });
-  watchSystemColorScheme();
   host.hidden = false;
 }

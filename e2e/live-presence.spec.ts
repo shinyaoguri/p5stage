@@ -35,6 +35,7 @@ import {
   endLive,
   gistLink,
   login,
+  openAccountMenu,
   openEditor,
   saveNewSketch,
   startLive,
@@ -204,6 +205,29 @@ test.describe("ライブ中 (作者の接続)", () => {
     await expect(tabIcon(page)).toHaveAttribute("href", "/favicon.svg");
     expect(await liveWish(page, id)).toBeNull();
     await expect(page.locator("#share-live")).toContainText("ライブを始める");
+  });
+
+  test("ライブ中に明暗を変えるとタブのライブ色が変わり、終了時は新しい明暗の通常色に戻る", async ({
+    page,
+  }) => {
+    await savePublicSketch(page, "e2e-ライブ中の明暗");
+    await startLive(page);
+    await expect(tabIcon(page)).toHaveAttribute("href", "/favicon-live.svg");
+    await openAccountMenu(page);
+    await page
+      .locator("#account-menu")
+      .getByRole("button", { name: "ライト", exact: true })
+      .click();
+    await page.keyboard.press("Escape");
+    await expect(tabIcon(page)).toHaveAttribute(
+      "href",
+      "/favicon-live-light.svg"
+    );
+    expect(await tabIconDecodes(page)).toBe(true);
+
+    await endLive(page);
+    await expect(tabIcon(page)).toHaveAttribute("href", "/favicon-light.svg");
+    expect(await tabIconDecodes(page)).toBe(true);
   });
 
   test("ライブを始めたタブは、再読み込みしてもライブが続く", async ({
