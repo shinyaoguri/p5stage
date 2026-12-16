@@ -18,7 +18,7 @@ export const PAGE_ICONS = {
   pause: decorative(lucide.Pause),
   outputs: decorative(lucide.Monitor),
   mapping: decorative(lucide.VectorPolygon),
-  // ステージエディタの足す棚 (#967 / ADR 0150)
+  // ステージエディタの足す棚 (#967 / ADR 0151)
   solidBox: decorative(lucide.Box),
   solidPrism: decorative(lucide.TriangleRight),
   solidPolyhedron: decorative(lucide.Gem),

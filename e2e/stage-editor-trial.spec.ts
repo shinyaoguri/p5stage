@@ -1,5 +1,5 @@
 /**
- * 見本帳のステージエディタの案 C (3D) (#967 / 面の Issue は #906、ADR 0150)。
+ * 見本帳のステージエディタの案 C (3D) (#967 / 面の Issue は #906、ADR 0151)。
  * 立体の面ごとの当たり方が一覧に出ること、プロジェクタを動かすと当たり方が計算し直されること、
  * 立体を足す・消すこと、投影に効く変更で版が進むこと、狭い幅で収まること、three.js が
  * ほかのページに配られないことを見る。案を実装して試行を消すときに一緒に消す。
@@ -23,7 +23,7 @@ const part = (app: Locator, name: string) =>
 const coverage = async (app: Locator) =>
   Number(await app.getAttribute("data-coverage"));
 
-test.describe("ステージエディタの案 C (3D) (#906 / ADR 0150)", () => {
+test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
   test("面ごとに、どのプロジェクタから何 % 当たるかが一覧と欄に出る", async ({
     page,
   }) => {

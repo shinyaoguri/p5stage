@@ -8,7 +8,7 @@ ADR 0081 決定 8 のうち、マッピングの置き場と「1 つの作品が
 [ADR 0137](0137-collection-playback.md) (#901) で個人・スタジオのコレクションに統合した。
 決定 2 のステージの編集先は [ADR 0139](0139-stage-editor-and-cast.md) (#905) で覆した。
 決定 3 の 2 層の分け方・決定 5 の版の印の付け方・2026-12-13 の追記 (マッピングの設定の形)・「影響」の
-ステージの最小形は [ADR 0150](0150-stage-as-3d-model-and-per-face-mapping.md) (#906) で覆した。
+ステージの最小形は [ADR 0151](0151-stage-as-3d-model-and-per-face-mapping.md) (#906) で覆した。
 
 ## 文脈
 
