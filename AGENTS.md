@@ -31,6 +31,17 @@ Cloudflare がプレビュー URL を発行しないため (ADR 0017 の申し�
 WebP (#297)、手で触っての確認は手元の `npm run dev`。
 証跡の共有にはリポジトリシークレット `GYAZO_ACCESS_TOKEN` が要る (無ければ黙って省かれる)。
 
+## 操作の許可・要確認・禁止
+
+正本は `docs/agent-operations.md` (ADR 0141。代表例の表と、ツールごとに設定で強制できる範囲)。
+ツールの設定に無い書き方のコマンドでも、同じ方針に従う。
+
+- **本番へ届く経路は PR の merge だけ。** merge 後のデプロイと版は CI と `release.yml` が自動で出す
+- **確かめてから行う**: force push、`git stash drop` / `clear` (stash は全 worktree で共有)、
+  CI の再実行、`release:now` ラベル、本番のデータを読む操作、不可逆な変更の PR の merge
+- **行わない**: 手動のデプロイと巻き戻し、本番の secret・D1・R2 の変更、手動のリリースとタグ、
+  `gh workflow run`、main への直接の push や検査の迂回
+
 ## リポ固有の注意
 
 - **作業は必ず Issue に紐づける** (ADR 0054)。着手前に対応する Issue を探し、無ければ起票してから
