@@ -1,19 +1,27 @@
 ---
 /**
- * ステージエディタの最小形 (#906 / #870 の E1、ADR 0139)。
+ * ステージエディタの案 C (#967 / 面の Issue は #906、#870 の E1、ADR 0139)。
  *
- * 扱うのは名前・公開範囲・出力の追加と削除・各出力の解像度だけ (#673 の 7)。A と B は同じ項目・
- * 文言・既定値を持ち、出力の設定と略図の置き方だけが違う。新規作成・再編集・複製は同じ画面で、
- * 初回だけの案内は出さない。
+ * 案 A・B は採らず、#906 のコメント (2026-12-16) で案 C に決めた。Blender・Unity・TinkerCAD の
+ * ような 3DCG ツールの画面を、デザインシステムの部品で作る。決めた形を実装の前に触って確かめる
+ * ための見本で、次を動かせる。
  *
- * ステージの表と API はまだ無いので、場面の値はここに持ち、保存は成功か失敗を演じるだけ。
- * 出力の数と解像度の上限は、出力を受け取る側のマッピングの設定 (`cast-mapping.ts`) の上限を借りる。
- * 略図は番号・縦横比・解像度だけを示し、どの出力も同じ大きさの枠に収めて並べる (壁の配置や、
- * Cast で合わせる四隅の図に見せない)。
+ * - **主役は中央のビューポート。** 最初の版はそこに出力の配置の略図を出す。#262 の段階 2〜3 で
+ *   3D の空間・投影面・プロジェクタを同じビューポートに足す (後で画面を作り直さない)
+ * - **操作は TinkerCAD 寄り。** パネルは少なく、ビューポートで出力を直接選び、ハンドルで大きさを
+ *   変える。数値は選んだ出力の小さな欄で直す。足すのは解像度の型を並べた棚から
+ * - 構成の木とインスペクタを常に出す形 (Unity) はとらない。物が増えたら畳める一覧を足すか決める
  *
- * 上の「見本の状態」は比べるための切り替えで、実装には入らない。幅は枠を狭め、コンテナクエリで
- * 骨格を切り替える。横に並べると小さすぎるので、この面は案を縦に積む。
- * 選んだ案を実装する PR で消す。
+ * 扱うのは名前・公開範囲・出力の追加と削除・各出力の解像度だけ (#673 の 7)。新規作成・再編集・
+ * 複製は同じ画面で、初回は出力 1 つ (1920×1080) から始め、案内は出さない。出力の数と解像度の
+ * 上限は #906 で決めた 16 個・一辺 8192 px で、マッピングの設定 (`cast-mapping.ts`) の上限と同じ。
+ *
+ * ビューポートの並びは仮置き (左から並べ、8192 px を越えたら折り返す) で、会場での位置や向きは
+ * 表さない。そう見えないよう、ビューポートに断り書きを置く。
+ *
+ * ステージの表と API はまだ無いので、場面の値とマッピングはここに持ち、保存は成功か失敗を
+ * 演じるだけ。上の「見本の状態」は比べるための切り替えで、実装には入らない。幅は枠を狭め、
+ * コンテナクエリで骨格を切り替える。選んだ案を実装する PR で消す (ADR 0114)。
  */
 import { MAX_CAST_CANVAS_EDGE, MAX_CAST_SURFACES } from "@p5stage/shared";
 
@@ -21,19 +29,7 @@ import DesignTrial from "../DesignTrial.astro";
 import DesignTrialOption from "../DesignTrialOption.astro";
 import { visibilityLabel } from "../../lib/sketches/sketch-about";
 import { TITLE_MAX_LENGTH } from "../../lib/sketches/sketch";
-
-const OPTIONS = [
-  {
-    label: "A",
-    title: "出力の設定を一覧表で編集し、横に略図を置く",
-    note: "全部の出力の解像度を見比べながら、続けて直せる。略図は確かめるためのもので、押せない。狭い幅では略図を表の下に置く。",
-  },
-  {
-    label: "B",
-    title: "略図を大きく出し、選んだ出力をインスペクタで編集する",
-    note: "略図の出力を押して選び、その 1 つを直す。欄は選んだ出力の分しか出ない。狭い幅ではインスペクタを略図の下に置く。",
-  },
-] as const;
+import "../../styles/toolbar-button.css";
 
 const SCENES = [
   { value: "first", label: "初回" },
@@ -42,349 +38,366 @@ const SCENES = [
   { value: "cast", label: "保存して Cast で使う" },
 ] as const;
 
-const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
+/** 足す棚に並べる解像度の型。よく使われるプロジェクタの解像度。 */
+const PRESETS = [
+  { name: "フル HD", width: 1920, height: 1080 },
+  { name: "WXGA", width: 1280, height: 800 },
+  { name: "XGA", width: 1024, height: 768 },
+  { name: "4K", width: 3840, height: 2160 },
+] as const;
+
+/** この画面だけのアイコン。線の太さと 24×24 の枠は `ICONS` にそろえる。 */
+const line = (body: string) =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const ICON = {
+  fit: line(
+    '<path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/>'
+  ),
+  zoomIn: line(
+    '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/><path d="M11 8v6"/><path d="M8 11h6"/>'
+  ),
+  zoomOut: line(
+    '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/><path d="M8 11h6"/>'
+  ),
+};
+
+const id = (name: string) => `stage-editor-${name}`;
 ---
 
 <DesignTrial id="stage-editor" surface="ステージエディタ" issue={906}>
-  {OPTIONS.map(({ label, title, note }) => (
-    <DesignTrialOption label={label} title={title} note={note}>
-      <div
-        class={`se-sample se-${label.toLowerCase()}`}
-        data-stage-editor={label}
-        data-max-outputs={MAX_CAST_SURFACES}
-        data-max-edge={MAX_CAST_CANVAS_EDGE}
-      >
-        <fieldset class="se-states">
-          <legend>見本の状態</legend>
-          <span class="se-state-group">
-            {SCENES.map((scene, index) => (
-              <label>
-                <input
-                  type="radio"
-                  name={id(label, "scene")}
-                  value={scene.value}
-                  checked={index === 0}
-                  autocomplete="off"
-                />
-                {scene.label}
-              </label>
-            ))}
-            <button
-              type="button"
-              class="button button-dense"
-              data-control="reset"
-            >
-              場面をやり直す
-            </button>
-          </span>
-          <span class="se-state-group">
+  <DesignTrialOption
+    label="C"
+    title="3DCG ツールの形: ビューポートで出力を直接選んで大きさを変え、数値は選んだ出力の欄で直す"
+    note="出力を押して選ぶと、角と辺のハンドルで大きさを変えられる (8 px 刻み。細かい値は欄で)。何も無い所を押すと選択が外れる。選んだ出力は Delete でも消せる。足すのは右の棚の型から。狭い幅では欄と棚をビューポートの下に置く。"
+  >
+    <div
+      class="se-sample"
+      data-stage-editor
+      data-max-outputs={MAX_CAST_SURFACES}
+      data-max-edge={MAX_CAST_CANVAS_EDGE}
+    >
+      <fieldset class="se-states">
+        <legend>見本の状態</legend>
+        <span class="se-state-group">
+          {SCENES.map((scene, index) => (
             <label>
               <input
                 type="radio"
-                name={id(label, "width")}
-                value="wide"
-                checked
+                name={id("scene")}
+                value={scene.value}
+                checked={index === 0}
                 autocomplete="off"
               />
-              広い幅
+              {scene.label}
             </label>
-            <label>
-              <input
-                type="radio"
-                name={id(label, "width")}
-                value="narrow"
-                autocomplete="off"
-              />
-              狭い幅
-            </label>
-          </span>
-          <span class="se-state-group">
-            <label>
-              <input type="checkbox" data-control="fail" autocomplete="off" />
-              保存に失敗させる
-            </label>
-          </span>
-        </fieldset>
-
-        <div class="se-screen">
-          <form
-            class="se-frame"
-            data-part="editor"
-            aria-labelledby={id(label, "title")}
-            novalidate
+          ))}
+          <button
+            type="button"
+            class="button button-dense"
+            data-control="reset"
           >
-            <header class="se-head">
-              <p class="se-path" data-part="path" />
-              <h4 id={id(label, "title")} data-part="title" />
-              <p class="se-note" data-part="source" hidden />
-            </header>
+            場面をやり直す
+          </button>
+        </span>
+        <span class="se-state-group">
+          <label>
+            <input
+              type="radio"
+              name={id("width")}
+              value="wide"
+              checked
+              autocomplete="off"
+            />
+            広い幅
+          </label>
+          <label>
+            <input
+              type="radio"
+              name={id("width")}
+              value="narrow"
+              autocomplete="off"
+            />
+            狭い幅
+          </label>
+        </span>
+        <span class="se-state-group">
+          <label>
+            <input type="checkbox" data-control="fail" autocomplete="off" />
+            保存に失敗させる
+          </label>
+        </span>
+      </fieldset>
 
-            <div class="se-stage">
-              <div class="se-field">
-                <label for={id(label, "name")}>名前</label>
-                <input
-                  class="field"
-                  id={id(label, "name")}
-                  data-control="name"
-                  type="text"
-                  required
-                  maxlength={TITLE_MAX_LENGTH}
-                  autocomplete="off"
-                  aria-describedby={id(label, "name-error")}
-                />
-                <p
-                  class="se-error"
-                  id={id(label, "name-error")}
-                  data-part="name-error"
-                />
-              </div>
-              <div class="se-field">
-                <label for={id(label, "visibility")}>公開範囲</label>
-                <select
-                  class="field"
-                  id={id(label, "visibility")}
-                  data-control="visibility"
-                  autocomplete="off"
-                  aria-describedby={id(label, "visibility-note")}
-                >
-                  <option value="unlisted">
-                    {visibilityLabel("unlisted")}
-                  </option>
-                  <option value="public">{visibilityLabel("public")}</option>
-                </select>
-                <p
-                  class="se-note"
-                  id={id(label, "visibility-note")}
-                  data-part="visibility-note"
-                />
-              </div>
+      <div class="se-screen">
+        <form
+          class="se-app"
+          data-part="editor"
+          aria-labelledby={id("title")}
+          novalidate
+        >
+          <header class="se-bar">
+            <div class="se-head">
+              <p class="se-path" data-part="path"></p>
+              <h4 id={id("title")} data-part="title"></h4>
+              <p class="se-note" data-part="source" hidden></p>
             </div>
-
-            {label === "A" && (
-              <section
-                class="se-outputs"
-                data-part="outputs"
-                aria-labelledby={id(label, "outputs")}
+            <div class="se-field se-name">
+              <label for={id("name")}>名前</label>
+              <input
+                class="field field-dense"
+                id={id("name")}
+                data-control="name"
+                type="text"
+                required
+                maxlength={TITLE_MAX_LENGTH}
+                autocomplete="off"
+                aria-describedby={id("name-error")}
+              />
+              <p
+                class="se-error"
+                id={id("name-error")}
+                data-part="name-error"
+              ></p>
+            </div>
+            <div class="se-field">
+              <label for={id("visibility")}>公開範囲</label>
+              <select
+                class="field field-dense"
+                id={id("visibility")}
+                data-control="visibility"
+                autocomplete="off"
+                aria-describedby={id("visibility-note")}
               >
-                <h5 id={id(label, "outputs")}>出力</h5>
-                <table class="se-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">番号</th>
-                      <th scope="col">幅 (px)</th>
-                      <th scope="col">高さ (px)</th>
-                      <th scope="col">
-                        <span class="se-sr-only">操作</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody data-part="rows" />
-                </table>
-                <button
-                  type="button"
-                  class="button button-dense"
-                  data-control="add"
-                >
-                  出力を追加
-                </button>
-              </section>
-            )}
+                <option value="unlisted">{visibilityLabel("unlisted")}</option>
+                <option value="public">{visibilityLabel("public")}</option>
+              </select>
+              <p
+                class="se-note"
+                id={id("visibility-note")}
+                data-part="visibility-note"
+              ></p>
+            </div>
+            <div class="se-actions">
+              <p class="se-status" data-part="status" role="status"></p>
+              <button
+                type="submit"
+                class="button button-dense button-primary"
+                data-control="save"
+              >
+                保存
+              </button>
+              <button
+                type="button"
+                class="button button-dense"
+                data-control="save-and-cast"
+              >
+                保存して Cast で使う
+              </button>
+            </div>
+            <p
+              class="se-error se-save-error"
+              data-part="save-error"
+              role="alert"
+            ></p>
+          </header>
 
+          <div class="se-work" data-part="work">
             <section
-              class="se-diagram"
-              data-part="diagram"
-              aria-labelledby={id(label, "diagram")}
+              class="se-viewport"
+              data-part="viewport"
+              aria-labelledby={id("viewport")}
             >
-              <h5 id={id(label, "diagram")}>出力の略図</h5>
-              <ul class="se-tiles" data-part="tiles" />
-              <p class="se-note">
-                縦横比と解像度だけの図です。壁での位置や大きさは表しません。
-              </p>
-              {label === "B" && (
+              <h5 class="se-sr-only" id={id("viewport")}>
+                ビューポート
+              </h5>
+              <div class="se-view-tools" role="group" aria-label="表示">
                 <button
                   type="button"
-                  class="button button-dense"
-                  data-control="add"
-                >
-                  出力を追加
-                </button>
-              )}
-            </section>
+                  class="toolbar-btn"
+                  data-control="fit"
+                  aria-label="全体を表示"
+                  title="全体を表示"
+                  set:html={ICON.fit}
+                />
+                <button
+                  type="button"
+                  class="toolbar-btn"
+                  data-control="zoom-in"
+                  aria-label="拡大"
+                  title="拡大"
+                  set:html={ICON.zoomIn}
+                />
+                <button
+                  type="button"
+                  class="toolbar-btn"
+                  data-control="zoom-out"
+                  aria-label="縮小"
+                  title="縮小"
+                  set:html={ICON.zoomOut}
+                />
+              </div>
+              <div class="se-plane" data-part="plane">
+                <div class="se-world" data-part="world">
+                  <ul
+                    class="se-boards"
+                    data-part="boards"
+                    aria-label="出力"
+                  ></ul>
+                  <div class="se-handles" data-part="handles" hidden>
+                    <span
+                      class="se-handle"
+                      data-handle="e"
+                      aria-hidden="true"
+                    ></span>
+                    <span
+                      class="se-handle"
+                      data-handle="s"
+                      aria-hidden="true"
+                    ></span>
+                    <span
+                      class="se-handle"
+                      data-handle="se"
+                      aria-hidden="true"
+                    ></span>
+                  </div>
+                </div>
+              </div>
+              <p class="se-view-note">
+                並びは仮置きです。会場での位置や向きは表しません。
+              </p>
 
-            {label === "B" && (
               <section
                 class="se-inspector"
-                id={id(label, "inspector")}
+                id={id("inspector")}
                 data-part="inspector"
-                aria-labelledby={id(label, "inspector-title")}
+                aria-labelledby={id("inspector-title")}
+                hidden
               >
-                <h5
-                  id={id(label, "inspector-title")}
-                  data-part="inspector-title"
-                />
+                <h5 id={id("inspector-title")} data-part="inspector-title"></h5>
                 <div class="se-size">
                   <div class="se-field">
-                    <label for={id(label, "width-field")}>幅 (px)</label>
+                    <label for={id("width-field")}>幅 (px)</label>
                     <input
-                      class="field"
-                      id={id(label, "width-field")}
+                      class="field field-dense"
+                      id={id("width-field")}
                       data-edge="width"
                       type="text"
                       inputmode="numeric"
                       autocomplete="off"
-                      aria-describedby={id(label, "size-error")}
+                      aria-describedby={id("size-error")}
                     />
                   </div>
                   <div class="se-field">
-                    <label for={id(label, "height-field")}>高さ (px)</label>
+                    <label for={id("height-field")}>高さ (px)</label>
                     <input
-                      class="field"
-                      id={id(label, "height-field")}
+                      class="field field-dense"
+                      id={id("height-field")}
                       data-edge="height"
                       type="text"
                       inputmode="numeric"
                       autocomplete="off"
-                      aria-describedby={id(label, "size-error")}
+                      aria-describedby={id("size-error")}
                     />
                   </div>
                 </div>
                 <p
                   class="se-error"
-                  id={id(label, "size-error")}
+                  id={id("size-error")}
                   data-part="size-error"
-                />
+                ></p>
                 <button
                   type="button"
-                  class="button button-dense button-danger se-remove"
+                  class="button button-dense button-danger"
                   data-control="remove"
+                  aria-keyshortcuts="Delete"
                 >
                   削除
                 </button>
               </section>
-            )}
+            </section>
 
-            <footer class="se-actions">
-              <button
-                type="submit"
-                class="button button-primary"
-                data-control="save"
-              >
-                保存
-              </button>
-              <button type="button" class="button" data-control="save-and-cast">
-                保存して Cast で使う
-              </button>
-              <p class="se-status" data-part="status" role="status" />
-              <p class="se-error" data-part="save-error" role="alert" />
-            </footer>
-          </form>
-
-          <section
-            class="se-frame"
-            data-part="cast"
-            aria-labelledby={id(label, "cast")}
-            hidden
-          >
-            <p class="se-path">cast.p5stage.org</p>
-            <h4 id={id(label, "cast")} data-part="cast-title" tabindex="-1" />
-            <p class="se-note">
-              保存したステージを選んだ状態で Cast が開きます (見本はここまで)。
-            </p>
-            <ul class="se-cast-outputs" data-part="cast-outputs" />
-            <button
-              type="button"
-              class="button button-dense"
-              data-control="back"
+            <aside
+              class="se-shelf"
+              data-part="shelf"
+              aria-labelledby={id("shelf")}
             >
-              ステージの編集に戻る
-            </button>
-          </section>
-        </div>
+              <h5 id={id("shelf")}>出力を足す</h5>
+              <ul class="se-presets">
+                {PRESETS.map((preset) => (
+                  <li>
+                    <button
+                      type="button"
+                      class="se-preset"
+                      data-preset={`${preset.width}x${preset.height}`}
+                      aria-label={`${preset.name} (${preset.width}×${preset.height}) の出力を足す`}
+                    >
+                      <svg
+                        aria-hidden="true"
+                        viewBox={`0 0 ${preset.width} ${preset.height}`}
+                      >
+                        <rect width={preset.width} height={preset.height} />
+                      </svg>
+                      <span class="se-preset-name">{preset.name}</span>
+                      <span class="se-preset-size">
+                        {preset.width}×{preset.height}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p class="se-note" data-part="count"></p>
+              <p class="se-note">足した後で、幅と高さを自由に直せます。</p>
+            </aside>
+          </div>
+        </form>
 
-        <template data-template="row">
-          <tr data-output>
-            <th scope="row" data-part="number"></th>
-            <td>
-              <input
-                class="field field-dense"
-                data-edge="width"
-                type="text"
-                inputmode="numeric"
-                autocomplete="off"
-              />
-            </td>
-            <td>
-              <input
-                class="field field-dense"
-                data-edge="height"
-                type="text"
-                inputmode="numeric"
-                autocomplete="off"
-              />
-            </td>
-            <td>
-              <button
-                type="button"
-                class="button button-dense button-danger"
-                data-control="remove"
-              >
-                削除
-              </button>
-            </td>
-          </tr>
-          <tr class="se-error-row" data-part="error-row">
-            <td colspan="4">
-              <p class="se-error" data-part="size-error"></p>
-            </td>
-          </tr>
-        </template>
-
-        <template data-template="tile">
-          <li>
-            {label === "A" ? (
-              <div class="se-tile" data-tile>
-                <span class="se-tile-view">
-                  <svg aria-hidden="true">
-                    <rect></rect>
-                  </svg>
-                  <span class="se-tile-number" data-part="tile-number" />
-                </span>
-                <span class="se-tile-size" data-part="tile-size" />
-              </div>
-            ) : (
-              <button
-                type="button"
-                class="se-tile"
-                data-tile
-                aria-controls={id(label, "inspector")}
-              >
-                <span class="se-tile-view">
-                  <svg aria-hidden="true">
-                    <rect />
-                  </svg>
-                  <span class="se-tile-number" data-part="tile-number" />
-                </span>
-                <span class="se-tile-size" data-part="tile-size" />
-              </button>
-            )}
-          </li>
-        </template>
+        <section
+          class="se-app se-cast"
+          data-part="cast"
+          aria-labelledby={id("cast")}
+          hidden
+        >
+          <p class="se-path">cast.p5stage.org</p>
+          <h4 id={id("cast")} data-part="cast-title" tabindex="-1"></h4>
+          <p class="se-note">
+            保存したステージを選んだ状態で Cast が開きます (見本はここまで)。
+          </p>
+          <ul class="se-cast-outputs" data-part="cast-outputs"></ul>
+          <button type="button" class="button button-dense" data-control="back">
+            ステージの編集に戻る
+          </button>
+        </section>
       </div>
-    </DesignTrialOption>
-  ))}
+
+      <template data-template="board">
+        <li>
+          <button
+            type="button"
+            class="se-board"
+            data-board
+            aria-controls={id("inspector")}
+            aria-keyshortcuts="Delete"
+          >
+            <span class="se-board-number" data-part="tile-number"></span>
+            <span class="se-board-size" data-part="tile-size"></span>
+          </button>
+        </li>
+      </template>
+    </div>
+  </DesignTrialOption>
 </DesignTrial>
 
 <script>
   import { UNLISTED_NOTE } from "../../lib/sketches/sketch-about";
+  import { askConfirm } from "../../scripts/ui/confirm-dialog";
 
   /** 欄の値。直している途中の空や誤りも持つので文字のまま。 */
   interface Output {
+    /** 出力を消したとき、どのマッピングが指していたかを見分ける名札。 */
+    id: string;
     width: string;
     height: string;
-    /**
-     * 保存を押した後だけ、欄に誤りを出す。欄を離れたときに出すと、行が増えて保存のボタンが
-     * ずれ、押したことにならない。それまでは略図が知らせる。
-     */
+    /** 保存を押した後だけ、欄に誤りを出す。それまでは略図が知らせる。 */
     checked: boolean;
   }
 
@@ -392,6 +405,12 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
     name: string;
     visibility: "public" | "unlisted";
     outputs: Output[];
+  }
+
+  /** このステージに作られているマッピング。どの出力に映しているかだけを持つ。 */
+  interface Mapping {
+    mine: boolean;
+    outputs: string[];
   }
 
   type Edge = "width" | "height";
@@ -402,9 +421,11 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
     saved: (() => Stage) | null;
     /** 複製元。保存するまでだけ示す。 */
     source?: string;
+    mappings?: () => Mapping[];
   }
 
-  const output = (width = 1920, height = 1080): Output => ({
+  const output = (id: string, width = 1920, height = 1080): Output => ({
+    id,
     width: String(width),
     height: String(height),
     checked: false,
@@ -413,35 +434,64 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
   const classroom = (second: Output): Stage => ({
     name: "教室の壁 2 面",
     visibility: "public",
-    outputs: [output(), second],
+    outputs: [output("o1"), second],
   });
+
+  /** 自分のマッピング 1 件と、ほかの人のマッピング 2 件。 */
+  const classroomMappings = (): Mapping[] => [
+    { mine: true, outputs: ["o1", "o2"] },
+    { mine: false, outputs: ["o2"] },
+    { mine: false, outputs: ["o1"] },
+  ];
 
   const SCENES: Record<string, Scene> = {
     first: {
-      stage: () => ({ name: "", visibility: "unlisted", outputs: [output()] }),
+      stage: () => ({
+        name: "",
+        visibility: "unlisted",
+        outputs: [output("o1")],
+      }),
       saved: null,
     },
     edit: {
-      stage: () => classroom(output()),
-      saved: () => classroom(output()),
+      stage: () => classroom(output("o2")),
+      saved: () => classroom(output("o2")),
+      mappings: classroomMappings,
     },
     copy: {
       stage: () => ({
         name: "体育館の壁 3 面",
         visibility: "unlisted",
-        outputs: [output(), output(), output(1024, 768)],
+        outputs: [output("o1"), output("o2"), output("o3", 1024, 768)],
       }),
       saved: null,
       source:
         "mika の「体育館の壁 3 面」を複製しています。元のステージは変わりません。",
     },
     cast: {
-      stage: () => classroom(output(1280, 800)),
-      saved: () => classroom(output()),
+      stage: () => classroom(output("o2", 1280, 800)),
+      saved: () => classroom(output("o2")),
+      mappings: classroomMappings,
     },
   };
 
   const SAVE_MS = 300;
+  /** 出力どうしの間 (出力の px)。 */
+  const GAP = 320;
+  /** ハンドルで変えるときの刻み (px)。細かい値は欄で直す。 */
+  const SNAP = 8;
+  /** ビューポートの縁の余白 (画面の px)。 */
+  const PAD = 32;
+  const ZOOM_STEP = 1.25;
+  const ZOOM_MIN = 0.5;
+  const ZOOM_MAX = 4;
+
+  interface Box {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }
 
   function setUp(root: HTMLElement) {
     const find = <T extends Element = HTMLElement>(selector: string): T => {
@@ -453,7 +503,6 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
     const control = <T extends HTMLElement = HTMLButtonElement>(name: string) =>
       find<T>(`[data-control="${name}"]`);
 
-    const prefix = `stage-editor-${root.dataset.stageEditor}`;
     const maxOutputs = Number(root.dataset.maxOutputs);
     const maxEdge = Number(root.dataset.maxEdge);
     const editor = find<HTMLFormElement>('[data-part="editor"]');
@@ -463,96 +512,174 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
     const visibilityField = control<HTMLElement>(
       "visibility"
     ) as unknown as HTMLSelectElement;
-    const tiles = part("tiles");
-    const rows = root.querySelector<HTMLElement>('[data-part="rows"]');
-    const inspector = root.querySelector<HTMLElement>(
-      '[data-part="inspector"]'
-    );
+    const plane = part("plane");
+    const world = part("world");
+    const boards = part("boards");
+    const handles = part("handles");
+    const inspector = part("inspector");
+    const presets = root.querySelectorAll<HTMLButtonElement>("[data-preset]");
     const saveButtons = [control("save"), control("save-and-cast")];
 
     let scene = SCENES.first!;
     let stage = scene.stage();
-    let saved: string | null = null;
-    let selected = 0;
+    let saved: Stage | null = null;
+    let mappings: Mapping[] = [];
+    let selected: number | null = null;
     let nameChecked = false;
     let savingTimer: number | undefined;
+    let asking = false;
+    let created = 0;
+    let zoom = 1;
+    let scale = 1;
+    let origin = { left: 0, top: 0 };
+    let drag: {
+      edge: string;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    } | null = null;
 
     const serialize = ({ name, visibility, outputs }: Stage) =>
       JSON.stringify([
         name.trim(),
         visibility,
-        outputs.map(({ width, height }) => [width, height]),
+        outputs.map(({ id, width, height }) => [id, width, height]),
       ]);
     const validEdge = (value: string) =>
       /^[0-9]+$/.test(value) && Number(value) >= 1 && Number(value) <= maxEdge;
     const validOutput = (target: Output) =>
       validEdge(target.width) && validEdge(target.height);
+    /** 略図に描く大きさ。誤った値の間は、既定の大きさの破線で描く。 */
+    const drawn = (target: Output) =>
+      validOutput(target)
+        ? { width: Number(target.width), height: Number(target.height) }
+        : { width: 1920, height: 1080 };
 
-    /** 出力 1 つ分の欄に、値と誤りを映す。欄を作り直さないので、打っている所は動かない。 */
-    function paintFields(scope: HTMLElement, error: HTMLElement, at: number) {
+    /** 仮置きの並び。左から並べ、横 8192 px を越えたら折り返す。 */
+    function layout(): { boxes: Box[]; width: number; height: number } {
+      const sizes = stage.outputs.map(drawn);
+      const rowMax = Math.max(maxEdge, ...sizes.map((size) => size.width));
+      const boxes: Box[] = [];
+      let x = 0;
+      let y = 0;
+      let rowHeight = 0;
+      let width = 0;
+      for (const size of sizes) {
+        if (x > 0 && x + size.width > rowMax) {
+          x = 0;
+          y += rowHeight + GAP;
+          rowHeight = 0;
+        }
+        boxes.push({ x, y, ...size });
+        width = Math.max(width, x + size.width);
+        rowHeight = Math.max(rowHeight, size.height);
+        x += size.width + GAP;
+      }
+      return { boxes, width, height: y + rowHeight };
+    }
+
+    /**
+     * 広い幅では、欄がビューポートの右上に重なる。選ぶたびに並びが動かないよう、選んでいなくても
+     * その幅を空けておく。上は表示の道具の分を空ける。
+     */
+    function reserved() {
+      const style = getComputedStyle(inspector);
+      if (style.position !== "absolute") return { right: 0, top: PAD };
+      const width = Number.parseFloat(style.width);
+      return {
+        right: Number.isFinite(width) ? width + PAD / 2 : 0,
+        top: PAD * 1.5,
+      };
+    }
+
+    /**
+     * 出力を画面の位置へ置く。ハンドルで変えている間は縮尺と原点を止める (つかんだ辺が
+     * ポインタから逃げない)。
+     */
+    function place() {
+      const viewWidth = plane.clientWidth;
+      const viewHeight = plane.clientHeight;
+      if (viewWidth === 0 || viewHeight === 0) return;
+      const { boxes, width, height } = layout();
+      const room = reserved();
+      const usableWidth = viewWidth - room.right;
+      if (drag === null) {
+        const fit = Math.min(
+          (usableWidth - PAD * 2) / width,
+          (viewHeight - room.top - PAD) / height
+        );
+        scale = Math.max(fit, 0.001) * zoom;
+        origin = {
+          left: Math.max(PAD, (usableWidth - width * scale) / 2),
+          top: Math.max(
+            room.top,
+            room.top + (viewHeight - room.top - PAD - height * scale) / 2
+          ),
+        };
+      }
+      const { left, top } = origin;
+      world.style.width = `${Math.floor(Math.max(viewWidth, left + width * scale + PAD))}px`;
+      world.style.height = `${Math.floor(Math.max(viewHeight, top + height * scale + PAD))}px`;
+      const at = (box: Box) => ({
+        left: `${left + box.x * scale}px`,
+        top: `${top + box.y * scale}px`,
+        width: `${box.width * scale}px`,
+        height: `${box.height * scale}px`,
+      });
+      for (const [index, board] of boards
+        .querySelectorAll<HTMLElement>("[data-board]")
+        .entries()) {
+        Object.assign(board.style, at(boxes[index]!));
+      }
+      handles.hidden = selected === null;
+      if (selected !== null) Object.assign(handles.style, at(boxes[selected]!));
+    }
+
+    function paintBoard(board: HTMLElement, at: number) {
       const target = stage.outputs[at]!;
-      for (const field of scope.querySelectorAll<HTMLInputElement>(
+      const valid = validOutput(target);
+      board.toggleAttribute("data-invalid", !valid);
+      board.setAttribute("aria-pressed", String(at === selected));
+      board.querySelector('[data-part="tile-number"]')!.textContent =
+        `出力 ${at + 1}`;
+      board.querySelector('[data-part="tile-size"]')!.textContent = valid
+        ? `${Number(target.width)}×${Number(target.height)}`
+        : "解像度を確認";
+    }
+
+    function paintInspector() {
+      inspector.hidden = selected === null;
+      if (selected === null) return;
+      const target = stage.outputs[selected]!;
+      part("inspector-title").textContent = `出力 ${selected + 1}`;
+      for (const field of inspector.querySelectorAll<HTMLInputElement>(
         "[data-edge]"
       )) {
         const value = target[field.dataset.edge as Edge];
+        // 打っている欄は書き換えない (カーソルが飛ぶ)。
         if (field.value !== value) field.value = value;
         field.setAttribute(
           "aria-invalid",
           String(target.checked && !validEdge(value))
         );
       }
-      error.textContent =
+      part("size-error").textContent =
         target.checked && !validOutput(target)
-          ? `出力 ${at + 1} の幅と高さは 1〜${maxEdge} の整数で入れてください`
+          ? `出力 ${selected + 1} の幅と高さは 1〜${maxEdge} の整数で入れてください`
           : "";
-      const remove = scope.querySelector<HTMLButtonElement>(
-        '[data-control="remove"]'
-      )!;
+      const remove = control("remove");
       remove.disabled = stage.outputs.length === 1;
-      remove.setAttribute("aria-label", `出力 ${at + 1} を削除`);
-    }
-
-    function paintTile(tile: HTMLElement, at: number) {
-      const target = stage.outputs[at]!;
-      const valid = validOutput(target);
-      if (valid) {
-        const svg = tile.querySelector("svg")!;
-        const rect = svg.querySelector("rect")!;
-        svg.setAttribute("viewBox", `0 0 ${target.width} ${target.height}`);
-        rect.setAttribute("width", target.width);
-        rect.setAttribute("height", target.height);
-      }
-      tile.toggleAttribute("data-invalid", !valid);
-      tile.querySelector('[data-part="tile-number"]')!.textContent =
-        `出力 ${at + 1}`;
-      tile.querySelector('[data-part="tile-size"]')!.textContent = valid
-        ? `${Number(target.width)}×${Number(target.height)}`
-        : "解像度を確認";
-      if (tile instanceof HTMLButtonElement) {
-        tile.setAttribute("aria-pressed", String(at === selected));
-      }
+      remove.setAttribute("aria-label", `出力 ${selected + 1} を削除`);
     }
 
     function paint() {
-      for (const [at, tile] of tiles
-        .querySelectorAll<HTMLElement>("[data-tile]")
+      for (const [at, board] of boards
+        .querySelectorAll<HTMLElement>("[data-board]")
         .entries()) {
-        paintTile(tile, at);
+        paintBoard(board, at);
       }
-      if (rows !== null) {
-        for (const [at, row] of rows
-          .querySelectorAll<HTMLElement>("[data-output]")
-          .entries()) {
-          const errorRow = row.nextElementSibling as HTMLElement;
-          const error = errorRow.querySelector<HTMLElement>(".se-error")!;
-          paintFields(row, error, at);
-          errorRow.hidden = error.textContent === "";
-        }
-      }
-      if (inspector !== null) {
-        part("inspector-title").textContent = `出力 ${selected + 1}`;
-        paintFields(inspector, part("size-error"), selected);
-      }
+      paintInspector();
 
       const nameInvalid = nameChecked && stage.name.trim() === "";
       nameField.setAttribute("aria-invalid", String(nameInvalid));
@@ -571,33 +698,22 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
       const source = part("source");
       source.hidden = saved !== null || scene.source === undefined;
       source.textContent = scene.source ?? "";
-      control("add").disabled = stage.outputs.length >= maxOutputs;
+
+      const full = stage.outputs.length >= maxOutputs;
+      for (const preset of presets) preset.disabled = full;
+      part("count").textContent =
+        `出力 ${stage.outputs.length} / ${maxOutputs}` +
+        (full ? " (これ以上は足せません)" : "");
+      place();
     }
 
-    /** 出力の数が変わったときだけ、行と略図を作り直す。 */
+    /** 出力の数が変わったときだけ、略図を作り直す。 */
     function rebuild() {
-      const clone = (name: string) =>
-        find<HTMLTemplateElement>(
-          `[data-template="${name}"]`
-        ).content.cloneNode(true) as DocumentFragment;
-      tiles.replaceChildren(...stage.outputs.map(() => clone("tile")));
-      rows?.replaceChildren(
-        ...stage.outputs.map((_, at) => {
-          const row = clone("row");
-          const number = `${prefix}-output-${at}`;
-          const error = `${number}-error`;
-          const heading = row.querySelector<HTMLElement>("[scope=row]")!;
-          heading.textContent = String(at + 1);
-          row.querySelector(".se-error")!.id = error;
-          for (const field of row.querySelectorAll<HTMLInputElement>(
-            "[data-edge]"
-          )) {
-            const edge = field.dataset.edge === "width" ? "幅" : "高さ";
-            field.setAttribute("aria-label", `出力 ${at + 1} の${edge} (px)`);
-            field.setAttribute("aria-describedby", error);
-          }
-          return row;
-        })
+      const template = find<HTMLTemplateElement>('[data-template="board"]');
+      boards.replaceChildren(
+        ...stage.outputs.map(
+          () => template.content.cloneNode(true) as DocumentFragment
+        )
       );
       paint();
     }
@@ -608,7 +724,7 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
 
     function stateMessage() {
       if (saved === null) return "まだ保存していません";
-      return saved === serialize(stage)
+      return serialize(saved) === serialize(stage)
         ? "保存しました"
         : "未保存の変更があります";
     }
@@ -630,9 +746,11 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
       savingTimer = undefined;
       scene = SCENES[name]!;
       stage = scene.stage();
-      saved = scene.saved === null ? null : serialize(scene.saved());
-      selected = 0;
+      saved = scene.saved?.() ?? null;
+      mappings = scene.mappings?.() ?? [];
+      selected = null;
       nameChecked = false;
+      zoom = 1;
       nameField.value = stage.name;
       visibilityField.value = stage.visibility;
       editor.hidden = false;
@@ -642,24 +760,23 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
       touched();
     }
 
-    function fieldsOf(at: number): HTMLElement {
-      if (rows === null) {
-        selected = at;
-        return inspector!;
-      }
-      return rows.querySelectorAll<HTMLElement>("[data-output]")[at]!;
+    function select(at: number | null) {
+      selected = at;
+      paint();
     }
 
-    function add() {
+    function boardAt(at: number) {
+      return boards.querySelectorAll<HTMLElement>("[data-board]")[at];
+    }
+
+    function add(width: number, height: number) {
       if (stage.outputs.length >= maxOutputs) return;
-      stage.outputs.push(output());
+      stage.outputs.push(output(`n${++created}`, width, height));
       const at = stage.outputs.length - 1;
       selected = at;
       rebuild();
-      touched(`出力 ${at + 1} を追加しました。${stateMessage()}`);
-      fieldsOf(at)
-        .querySelector<HTMLInputElement>('[data-edge="width"]')!
-        .focus();
+      touched(`出力 ${at + 1} を足しました。${stateMessage()}`);
+      boardAt(at)?.focus();
     }
 
     function remove(at: number) {
@@ -668,12 +785,8 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
       selected = Math.min(at, stage.outputs.length - 1);
       rebuild();
       touched(`出力 ${at + 1} を削除しました。${stateMessage()}`);
-      // 押したボタンは消えるか別の出力のものになるので、続きの出力へ移す。
-      const next =
-        rows === null
-          ? tiles.querySelectorAll<HTMLElement>("[data-tile]")[selected]
-          : fieldsOf(selected).querySelector<HTMLElement>("[data-edge]");
-      next?.focus();
+      // 押した物は消えるので、続きの出力へ移す。
+      boardAt(selected)?.focus();
     }
 
     /** 誤りがあれば知らせて、最初の欄へ移す。 */
@@ -686,13 +799,52 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
         paint();
         return true;
       }
-      const scope = invalid === -1 ? null : fieldsOf(invalid);
+      if (!nameInvalid) selected = invalid;
       touched();
       const field = nameInvalid
         ? nameField
-        : scope!.querySelector<HTMLElement>('[aria-invalid="true"]');
+        : inspector.querySelector<HTMLElement>('[aria-invalid="true"]');
       field?.focus();
       return false;
+    }
+
+    /** 保存すると消える出力と、それに映していたマッピング (ADR 0118 決定 5)。 */
+    function affected() {
+      const kept = new Set(stage.outputs.map((target) => target.id));
+      const removed =
+        saved?.outputs
+          .map((target, at) => ({ id: target.id, number: at + 1 }))
+          .filter((target) => !kept.has(target.id)) ?? [];
+      const gone = new Set(removed.map((target) => target.id));
+      const hit = mappings.filter((mapping) =>
+        mapping.outputs.some((target) => gone.has(target))
+      );
+      return { removed, gone, hit };
+    }
+
+    /** 出力を減らした保存は、影響するマッピングの件数を確かめてから行う (#906)。 */
+    async function confirmRemoval(): Promise<boolean> {
+      const { removed, hit } = affected();
+      if (hit.length === 0) return true;
+      const others = hit.filter((mapping) => !mapping.mine).length;
+      const names = removed.map((target) => `出力 ${target.number}`).join("・");
+      asking = true;
+      try {
+        return await askConfirm({
+          title: "出力を減らして保存しますか",
+          body: `${names} を消すと、${hit.length} 件のマッピングに影響します${
+            others > 0 ? ` (ほかの人のもの ${others} 件)` : ""
+          }。`,
+          points: [
+            "消した出力に映していた面とマスクだけが外れます。残りの出力は、そのまま使えます",
+            "マッピングを作った人には、次に Cast でそのマッピングを開いたときに知らせます",
+          ],
+          confirmLabel: "保存する",
+          cancelLabel: "戻る",
+        });
+      } finally {
+        asking = false;
+      }
     }
 
     function openCast() {
@@ -709,12 +861,13 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
       part("cast-title").focus();
     }
 
-    function save(thenCast: boolean) {
-      if (savingTimer !== undefined || !validate()) return;
+    async function save(thenCast: boolean) {
+      if (savingTimer !== undefined || asking || !validate()) return;
+      if (!(await confirmRemoval())) return;
       part("save-error").textContent = "";
       setStatus("保存しています…");
       setSaving(true);
-      const sent = serialize(stage);
+      const sent = structuredClone(stage);
       savingTimer = window.setTimeout(() => {
         savingTimer = undefined;
         setSaving(false);
@@ -724,19 +877,17 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
             "保存できませんでした。接続を確認してください。入力は残っています。";
           return;
         }
-        // 待つ間に直した分は送っていないので、未保存のまま残し、先へも進めない。
+        // 外れた面の分だけマッピングを詰める (見本の中で、次の保存で同じことを問わないため)。
+        const { gone } = affected();
+        mappings = mappings.map((mapping) => ({
+          ...mapping,
+          outputs: mapping.outputs.filter((target) => !gone.has(target)),
+        }));
         saved = sent;
         touched();
-        if (thenCast && sent === serialize(stage)) openCast();
+        // 待つ間に直した分は送っていないので、未保存のまま残し、先へも進めない。
+        if (thenCast && serialize(sent) === serialize(stage)) openCast();
       }, SAVE_MS);
-    }
-
-    /** 操作された欄やボタンが、何番目の出力のものか。 */
-    function outputAt(target: Element): number {
-      if (rows === null) return selected;
-      return [...rows.querySelectorAll("[data-output]")].indexOf(
-        target.closest("[data-output]")!
-      );
     }
 
     nameField.addEventListener("input", () => {
@@ -747,28 +898,102 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
       stage.visibility = visibilityField.value as Stage["visibility"];
       touched();
     });
-    editor.addEventListener("input", (event) => {
+    inspector.addEventListener("input", (event) => {
       const field = event.target as HTMLInputElement;
-      if (field.dataset.edge === undefined) return;
-      const target = stage.outputs[outputAt(field)]!;
-      target[field.dataset.edge as Edge] = field.value.trim();
+      if (field.dataset.edge === undefined || selected === null) return;
+      stage.outputs[selected]![field.dataset.edge as Edge] = field.value.trim();
       touched();
     });
-    editor.addEventListener("click", (event) => {
-      const button = (event.target as Element).closest("button");
-      if (button === null) return;
-      if (button.dataset.control === "add") add();
-      if (button.dataset.control === "remove") remove(outputAt(button));
-      if (button.dataset.tile !== undefined) {
-        selected = [...tiles.querySelectorAll("[data-tile]")].indexOf(button);
-        paint();
-      }
+    control("remove").addEventListener("click", () => {
+      if (selected !== null) remove(selected);
     });
+    boards.addEventListener("click", (event) => {
+      const board = (event.target as Element).closest<HTMLElement>(
+        "[data-board]"
+      );
+      if (board === null) return;
+      select([...boards.querySelectorAll("[data-board]")].indexOf(board));
+    });
+    boards.addEventListener("keydown", (event) => {
+      const board = (event.target as Element).closest<HTMLElement>(
+        "[data-board]"
+      );
+      if (board === null) return;
+      if (event.key !== "Delete" && event.key !== "Backspace") return;
+      event.preventDefault();
+      remove([...boards.querySelectorAll("[data-board]")].indexOf(board));
+    });
+    // 何も無い所を押すと選択を外す (TinkerCAD と同じ)。
+    plane.addEventListener("pointerdown", (event) => {
+      if (event.target === plane || event.target === world) select(null);
+    });
+    for (const preset of presets) {
+      preset.addEventListener("click", () => {
+        const [width, height] = preset.dataset.preset!.split("x").map(Number);
+        add(width!, height!);
+      });
+    }
+
+    // ---- ハンドル。画面の上でつかんで、幅と高さを 8 px 刻みで変える ----
+    const snap = (value: number) =>
+      Math.min(maxEdge, Math.max(SNAP, Math.round(value / SNAP) * SNAP));
+    for (const handle of handles.querySelectorAll<HTMLElement>(
+      "[data-handle]"
+    )) {
+      handle.addEventListener("pointerdown", (event) => {
+        if (selected === null) return;
+        event.preventDefault();
+        handle.setPointerCapture(event.pointerId);
+        drag = {
+          edge: handle.dataset.handle!,
+          x: event.clientX,
+          y: event.clientY,
+          ...drawn(stage.outputs[selected]!),
+        };
+      });
+      handle.addEventListener("pointermove", (event) => {
+        if (drag === null || selected === null) return;
+        const target = stage.outputs[selected]!;
+        if (drag.edge.includes("e")) {
+          target.width = String(
+            snap(drag.width + (event.clientX - drag.x) / scale)
+          );
+        }
+        if (drag.edge.includes("s")) {
+          target.height = String(
+            snap(drag.height + (event.clientY - drag.y) / scale)
+          );
+        }
+        touched();
+      });
+      const release = () => {
+        if (drag === null) return;
+        drag = null;
+        place();
+      };
+      handle.addEventListener("pointerup", release);
+      handle.addEventListener("pointercancel", release);
+    }
+
+    control("fit").addEventListener("click", () => {
+      zoom = 1;
+      place();
+    });
+    control("zoom-in").addEventListener("click", () => {
+      zoom = Math.min(ZOOM_MAX, zoom * ZOOM_STEP);
+      place();
+    });
+    control("zoom-out").addEventListener("click", () => {
+      zoom = Math.max(ZOOM_MIN, zoom / ZOOM_STEP);
+      place();
+    });
+    new ResizeObserver(() => place()).observe(plane);
+
     editor.addEventListener("submit", (event) => {
       event.preventDefault();
-      save(false);
+      void save(false);
     });
-    control("save-and-cast").addEventListener("click", () => save(true));
+    control("save-and-cast").addEventListener("click", () => void save(true));
     control("back").addEventListener("click", () => {
       cast.hidden = true;
       editor.hidden = false;
@@ -776,7 +1001,7 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
     });
 
     const sceneRadios = root.querySelectorAll<HTMLInputElement>(
-      `input[name="${prefix}-scene"]`
+      `input[name="stage-editor-scene"]`
     );
     const reload = () =>
       load([...sceneRadios].find((radio) => radio.checked)?.value ?? "first");
@@ -793,7 +1018,7 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
 </script>
 
 <style>
-  /* この面は案を縦に積む (画面を横に並べると小さすぎる)。 */
+  /* 案は 1 つでも広く使う (ビューポートが小さいと比べられない)。 */
   :global(#trial-stage-editor .design-trial-options) {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -862,35 +1087,44 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
     width: min(22rem, 100%);
   }
 
-  .se-frame {
+  .se-app {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: calc(var(--unit) * 3);
-    padding: calc(var(--unit) * 1.5);
+    min-width: 0;
     border: var(--stroke) solid var(--fg);
     background: var(--bg);
   }
 
-  /* ---- 部品 (どちらの案も同じ) ---- */
+  /* ---- 上の帯: 何のステージか・名前・公開範囲・保存 ---- */
+
+  .se-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--unit) * 1.5);
+    padding: calc(var(--unit) * 1.5);
+    border-bottom: var(--stroke-rule) solid var(--rule);
+  }
 
   .se-head {
     display: grid;
-    gap: calc(var(--unit) / 2);
+    align-content: start;
+    gap: calc(var(--unit) / 4);
+    min-width: 0;
   }
 
-  .se-frame h4 {
-    font-size: 1.25rem;
+  .se-app h4 {
+    font-size: var(--text-body);
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
 
-  .se-frame h4:focus-visible {
+  .se-app h4:focus-visible {
     outline: var(--focus-width) solid var(--accent);
     outline-offset: var(--focus-offset);
   }
 
-  .se-frame h5 {
-    font-size: var(--text-body);
+  .se-app h5 {
+    font-size: var(--text-meta);
   }
 
   .se-path {
@@ -910,13 +1144,9 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
   }
 
   .se-error:empty,
-  .se-status:empty {
+  .se-status:empty,
+  .se-note:empty {
     display: none;
-  }
-
-  .se-stage {
-    display: grid;
-    gap: calc(var(--unit) * 2);
   }
 
   .se-field {
@@ -927,48 +1157,276 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
   }
 
   .se-field label {
-    font-weight: 600;
+    color: var(--muted);
+    font-size: var(--text-label);
   }
 
-  .se-frame .field {
+  .se-app .field {
     width: 100%;
     min-width: 0;
   }
 
-  .se-frame .field[aria-invalid="true"] {
+  .se-app .field[aria-invalid="true"] {
     border-color: var(--danger);
   }
 
-  .se-frame [data-edge] {
+  .se-app [data-edge] {
     font-family: var(--code-font-family);
     font-variant-numeric: tabular-nums;
-  }
-
-  .se-outputs,
-  .se-diagram,
-  .se-inspector {
-    display: grid;
-    align-content: start;
-    justify-items: start;
-    gap: calc(var(--unit) * 1.5);
-    min-width: 0;
   }
 
   .se-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--unit) calc(var(--unit) * 1.5);
+    gap: var(--unit);
     align-items: center;
-    padding-top: calc(var(--unit) * 2);
-    border-top: var(--stroke-rule) solid var(--rule);
-  }
-
-  .se-actions .se-error {
-    flex: 1 1 100%;
   }
 
   .se-status {
+    flex: 1 1 100%;
     color: var(--muted);
+  }
+
+  /* ---- 作業の場: ビューポートと、足す棚 ---- */
+
+  .se-work {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+  }
+
+  /* 作業面が残りの高さを取る (広い幅で棚の方が高くても、面の下に隙間を作らない)。 */
+  .se-viewport {
+    position: relative;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    min-width: 0;
+  }
+
+  .se-view-tools {
+    position: absolute;
+    top: var(--unit);
+    left: var(--unit);
+    z-index: 2;
+    display: flex;
+    border: var(--stroke-rule) solid var(--rule);
+    background: var(--bg);
+  }
+
+  /*
+   * 作業面。方眼は飾りで、縮尺とは結び付けない (ここに描く大きさは出力の px の比だけ)。
+   * 拡大すると内側の世界が広がり、ここがスクロールする。
+   */
+  .se-plane {
+    position: relative;
+    min-height: 15rem;
+    overflow: auto;
+    background-color: var(--surface);
+    background-image:
+      linear-gradient(var(--rule) var(--stroke-rule), transparent 0),
+      linear-gradient(90deg, var(--rule) var(--stroke-rule), transparent 0);
+    background-size: calc(var(--unit) * 3) calc(var(--unit) * 3);
+    touch-action: pan-x pan-y;
+  }
+
+  .se-world {
+    position: relative;
+  }
+
+  .se-boards {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .se-board {
+    position: absolute;
+    display: grid;
+    place-content: center;
+    gap: calc(var(--unit) / 4);
+    min-width: 0;
+    padding: calc(var(--unit) / 2);
+    overflow: hidden;
+    border: var(--stroke) solid var(--fg);
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    font-size: var(--text-label);
+    text-align: center;
+    cursor: pointer;
+  }
+
+  .se-board:hover {
+    border-color: var(--accent);
+  }
+
+  .se-board:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .se-board[aria-pressed="true"] {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 var(--stroke) var(--accent);
+  }
+
+  .se-board[data-invalid] {
+    border-style: dashed;
+    border-color: var(--danger);
+  }
+
+  .se-board-number {
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .se-board-size {
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    white-space: nowrap;
+  }
+
+  .se-board[data-invalid] .se-board-size {
+    color: var(--danger);
+    font-weight: 600;
+  }
+
+  /* 選んだ出力に重ねるハンドル。枠そのものは押せず、角と辺の小さな四角だけをつかむ。 */
+  .se-handles {
+    position: absolute;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .se-handle {
+    position: absolute;
+    width: calc(var(--unit) * 1.5);
+    height: calc(var(--unit) * 1.5);
+    border: var(--stroke) solid var(--accent);
+    background: var(--bg);
+    pointer-events: auto;
+    touch-action: none;
+  }
+
+  .se-handle[data-handle="e"] {
+    top: 50%;
+    right: calc(var(--unit) * -0.75);
+    translate: 0 -50%;
+    cursor: ew-resize;
+  }
+
+  .se-handle[data-handle="s"] {
+    bottom: calc(var(--unit) * -0.75);
+    left: 50%;
+    translate: -50% 0;
+    cursor: ns-resize;
+  }
+
+  .se-handle[data-handle="se"] {
+    right: calc(var(--unit) * -0.75);
+    bottom: calc(var(--unit) * -0.75);
+    cursor: nwse-resize;
+  }
+
+  .se-view-note {
+    padding: calc(var(--unit) / 2) var(--unit);
+    border-top: var(--stroke-rule) solid var(--rule);
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  /* 選んだ出力の小さな欄。狭い幅ではビューポートの下に置く。 */
+  .se-inspector {
+    display: grid;
+    gap: var(--unit);
+    justify-items: start;
+    padding: calc(var(--unit) * 1.5);
+    border-top: var(--stroke-rule) solid var(--rule);
+    background: var(--bg);
+  }
+
+  .se-size {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--unit);
+    width: 100%;
+  }
+
+  /* ---- 足す棚。解像度の型を並べ、押すと 1 つ足す ---- */
+
+  .se-shelf {
+    display: grid;
+    align-content: start;
+    gap: var(--unit);
+    min-width: 0;
+    padding: calc(var(--unit) * 1.5);
+    border-top: var(--stroke-rule) solid var(--rule);
+  }
+
+  .se-presets {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--unit);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .se-preset {
+    display: grid;
+    justify-items: center;
+    gap: calc(var(--unit) / 4);
+    width: 100%;
+    padding: var(--unit);
+    border: var(--stroke-rule) solid var(--rule);
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    font-size: var(--text-label);
+    cursor: pointer;
+  }
+
+  .se-preset:hover:not(:disabled) {
+    border-color: var(--fg);
+  }
+
+  .se-preset:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .se-preset:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+
+  .se-preset svg {
+    width: calc(var(--unit) * 5);
+    height: calc(var(--unit) * 3.5);
+  }
+
+  .se-preset rect {
+    fill: var(--surface);
+    stroke: var(--fg);
+    stroke-width: var(--stroke);
+    vector-effect: non-scaling-stroke;
+  }
+
+  .se-preset-name {
+    font-weight: 600;
+  }
+
+  .se-preset-size {
+    color: var(--muted);
+    font-family: var(--code-font-family);
+  }
+
+  /* ---- Cast へ渡した後 (見本はここまで) ---- */
+
+  .se-cast {
+    justify-items: start;
+    gap: calc(var(--unit) * 1.5);
+    padding: calc(var(--unit) * 1.5);
   }
 
   .se-cast-outputs {
@@ -976,81 +1434,6 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
     padding: 0;
     font-family: var(--code-font-family);
     list-style: none;
-  }
-
-  [data-part="cast"] {
-    justify-items: start;
-    gap: calc(var(--unit) * 1.5);
-  }
-
-  /* ---- 略図。どの出力も同じ大きさの枠に収め、縦横比だけを見せる ---- */
-
-  .se-tiles {
-    display: grid;
-    grid-template-columns: repeat(
-      auto-fill,
-      minmax(min(var(--se-tile), 100%), 1fr)
-    );
-    gap: var(--unit);
-    width: 100%;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .se-tile {
-    display: grid;
-    gap: calc(var(--unit) / 2);
-    width: 100%;
-    padding: var(--unit);
-    border: var(--stroke-rule) solid transparent;
-    background: transparent;
-    color: var(--fg);
-    font: inherit;
-    text-align: center;
-  }
-
-  .se-tile-view {
-    position: relative;
-    display: grid;
-    aspect-ratio: 16 / 10;
-    place-items: center;
-  }
-
-  .se-tile svg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    overflow: visible;
-  }
-
-  .se-tile rect {
-    fill: var(--surface);
-    stroke: var(--fg);
-    stroke-width: var(--stroke);
-    vector-effect: non-scaling-stroke;
-  }
-
-  .se-tile-number {
-    position: relative;
-    font-weight: 600;
-  }
-
-  .se-tile-size {
-    color: var(--muted);
-    font-family: var(--code-font-family);
-    font-size: var(--text-label);
-  }
-
-  .se-tile[data-invalid] .se-tile-size {
-    color: var(--danger);
-    font-weight: 600;
-  }
-
-  .se-tile[data-invalid] rect {
-    stroke: var(--danger);
-    stroke-dasharray: 4 4;
   }
 
   .se-sr-only {
@@ -1062,131 +1445,53 @@ const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
     white-space: nowrap;
   }
 
-  /* ---- 案 A: 一覧表と、横に小さな略図 ---- */
+  /* ---- 広い幅: 帯を横 1 列に、棚をビューポートの右に、欄をビューポートの右上に重ねる ---- */
 
-  .se-a {
-    --se-tile: 7rem;
-  }
-
-  .se-table {
-    width: 100%;
-    border-collapse: collapse;
-  }
-
-  .se-table th,
-  .se-table td {
-    padding: calc(var(--unit) / 2);
-    border-bottom: var(--stroke-rule) solid var(--rule);
-    text-align: left;
-  }
-
-  .se-table th:first-child {
-    width: 2.75rem;
-    padding-left: 0;
-    white-space: nowrap;
-  }
-
-  .se-table th:last-child {
-    width: 4rem;
-  }
-
-  .se-table td:last-child {
-    padding-right: 0;
-    text-align: right;
-  }
-
-  .se-table thead th {
-    color: var(--muted);
-    font-size: var(--text-label);
-    font-weight: 400;
-  }
-
-  .se-table tr:has(+ .se-error-row:not([hidden])) > * {
-    border-bottom-color: transparent;
-  }
-
-  .se-table .se-error-row td {
-    padding-top: 0;
-    padding-left: 0;
-    text-align: left;
-  }
-
-  /* ---- 案 B: 大きな略図と、選んだ出力のインスペクタ ---- */
-
-  .se-b {
-    --se-tile: 8rem;
-  }
-
-  .se-b .se-tile {
-    cursor: pointer;
-  }
-
-  .se-b .se-tile:hover {
-    border-color: var(--rule);
-  }
-
-  .se-b .se-tile[aria-pressed="true"] rect {
-    stroke-width: calc(var(--stroke) * 2);
-  }
-
-  .se-b .se-tile[aria-pressed="true"]:not([data-invalid]) rect {
-    stroke: var(--accent);
-  }
-
-  .se-b .se-tile:focus-visible {
-    outline: var(--focus-width) solid var(--accent);
-    outline-offset: var(--focus-offset);
-  }
-
-  .se-inspector {
-    align-self: start;
-    padding: calc(var(--unit) * 1.5);
-    border: var(--stroke-rule) solid var(--rule);
-  }
-
-  .se-size {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: calc(var(--unit) * 1.5);
-    width: 100%;
-  }
-
-  .se-remove {
-    margin-left: calc(var(--unit) * -1.5);
-  }
-
-  /* ---- 広い幅 ---- */
-
-  @container stage-editor (width >= 40rem) {
-    .se-frame {
-      padding: calc(var(--unit) * 3);
+  @container stage-editor (width >= 44rem) {
+    .se-bar {
+      grid-template-columns:
+        minmax(10rem, 1fr) minmax(0, 14rem) minmax(0, 10rem)
+        auto;
+      align-items: start;
     }
 
-    .se-stage {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: calc(var(--unit) * 3);
-    }
-
-    .se-head,
-    .se-stage,
-    .se-actions {
+    .se-save-error {
       grid-column: 1 / -1;
     }
 
-    .se-a [data-part="editor"] {
-      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    .se-actions {
+      justify-content: end;
+      max-width: 16rem;
     }
 
-    .se-b {
-      --se-tile: 14rem;
+    .se-status {
+      text-align: right;
     }
 
-    .se-b [data-part="editor"] {
-      grid-template-columns: minmax(0, 1fr) 16rem;
+    .se-work {
+      grid-template-columns: minmax(0, 1fr) 12rem;
     }
 
-    .se-b .se-tiles {
-      grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+    .se-plane {
+      min-height: 26rem;
+    }
+
+    .se-inspector {
+      position: absolute;
+      top: var(--unit);
+      right: var(--unit);
+      z-index: 2;
+      width: 15rem;
+      border: var(--stroke) solid var(--fg);
+    }
+
+    .se-shelf {
+      border-top: none;
+      border-left: var(--stroke-rule) solid var(--rule);
+    }
+
+    .se-presets {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>
