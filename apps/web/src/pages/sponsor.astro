@@ -1,0 +1,81 @@
+---
+/**
+ * 運営への支援のページ (#729 / ADR 0111 決定 5・ADR 0143)。
+ *
+ * 行き先は運営の GitHub Sponsors。入口は共通のフッター (`SiteFooter.astro`) だけで、
+ * ヘッダー・メニュー・作品ページ・スタジオの本文からは辿らせない。
+ *
+ * - 支援は純粋な寄付として受ける。**引き換えに何かを渡すと読める文 (容量・機能・表示の
+ *   優遇や、名前の掲載) を足さない**。足すと役務の対価と見られうるので、先に ADR 0143 を見直す
+ * - 使い道は、いま実際にかかっているものだけを書く。金額や目標は書かない
+ * - 中身は閲覧者に依らないので、共有キャッシュに載せる。支援者かどうかで出し分けない
+ */
+import SiteLayout from "../layouts/SiteLayout.astro";
+import { OPERATOR_SPONSORS_URL } from "../lib/site/sponsor";
+import "../styles/legal.css";
+
+export const prerender = false;
+
+Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
+---
+
+<SiteLayout
+  title="運営を支援する — p5stage"
+  description="p5stage の運営への支援 (GitHub Sponsors) の案内。何に使うか、お金の流れ、作品の作者への支援との違い。"
+>
+  <main class="legal" id="sponsor">
+    <p class="legal-eyebrow">p5stage</p>
+    <h1>運営を支援する</h1>
+
+    <p>
+      p5stage は個人が運営しています。運営への支援を、GitHub Sponsors
+      で受け付けています。
+    </p>
+    <p>
+      <a
+        id="sponsor-link"
+        href={OPERATOR_SPONSORS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        GitHub Sponsors のページを開く
+      </a>
+    </p>
+
+    <div class="legal-callout" id="sponsor-no-benefit">
+      <p>
+        <strong>支援しても、機能・容量・表示は変わりません。</strong>
+        支援は寄付として受け取るもので、引き換えに特定の商品やサービスを提供することはありません。支援しなくても、どの機能も同じように使えます。
+      </p>
+    </div>
+
+    <h2>何に使うか</h2>
+    <p>
+      p5stage
+      の運営と開発に使います。作品の保存と配信、ライブの同期にはクラウドサービス
+      (Cloudflare) の利用料が、p5stage.org
+      にはドメインの維持費がかかっています。
+    </p>
+
+    <h2>お金の流れ</h2>
+    <p>
+      支援の宛先は、運営者個人の GitHub アカウントです。支払いは GitHub Sponsors
+      が扱い、お金は p5stage を通りません。カード番号などの支払い情報を、p5stage
+      が受け取ることもありません。支援の変更や停止も、GitHub の画面で行います。
+    </p>
+
+    <h2>作品の作者への支援とは別です</h2>
+    <p>
+      ここで受け付けているのは p5stage
+      の運営への支援で、作品の作者には渡りません。作者を支援したいときは、作者本人が
+      GitHub Sponsors などで支援を受け付けていれば、そちらから直接お願いします。
+    </p>
+  </main>
+</SiteLayout>
+
+<style>
+  /* 規約のページは施行日の行が見出しの下を空ける。ここには無いので見出しが空ける。 */
+  .legal h1 {
+    margin-bottom: 1.5rem;
+  }
+</style>

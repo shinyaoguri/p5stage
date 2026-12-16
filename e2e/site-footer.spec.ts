@@ -1,7 +1,7 @@
 /**
  * サイト共通のフッターと、ソースの入手経路 (#287 / AGPL 13 条 / ADR 0022)。
  *
- * 確かめるのは 4 つ。
+ * 確かめるのは 5 つ。
  *
  * 1. 一覧・作品ページ・404 の**どこからでもソースへ辿れる** (13 条の義務の本体)。
  *    作品ページは全面表示でフッターを持たず、帯の「その他」のメニューから辿る (#466)
@@ -9,6 +9,7 @@
  * 3. エディタにはフッターを載せず、**ログインしていなくても**左上のホームへ戻る
  *    リンクからトップのフッターへ辿れる (#306。アカウントメニューにはもう置かない)
  * 4. どこからでも稼働状況のページ (ADR 0050) へ辿れる (#425)
+ * 5. どのページでも同じに支援のページへ辿れる (#729。ページの中身は sponsor.spec.ts)
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -23,7 +24,7 @@ const SOURCE_URL = "https://github.com/shinyaoguri/p5stage";
 const STATUS_URL = "https://status.p5stage.org";
 
 /** フッターを持つページ (種は e2e/seed.sql)。 */
-const PAGES_WITH_FOOTER = ["/", "/explore", "/no-such-page"];
+const PAGES_WITH_FOOTER = ["/", "/explore", "/sponsor", "/no-such-page"];
 
 /** 全面表示でフッターを持たない作品ページ (#466)。 */
 const SKETCH_PATH = "/@e2e-author/E2EPublicSketch0";
@@ -45,6 +46,10 @@ test.describe("サイト共通のフッター", () => {
       const statusLink = footer.getByRole("link", { name: "稼働状況" });
       await expect(statusLink).toHaveAttribute("href", STATUS_URL);
       const externalLinks = [sourceLink, statusLink];
+      // 支援はサイト内の説明のページを挟む。直接 GitHub Sponsors へは出さない (ADR 0143)。
+      await expect(
+        footer.getByRole("link", { name: "支援する" })
+      ).toHaveAttribute("href", "/sponsor");
       // 本番と同じく、テスト対象のビルドに渡した SHA を照合する (#814)。
       const sha = process.env.GITHUB_SHA;
       const revision = footer.locator('a[href*="/commit/"]');
