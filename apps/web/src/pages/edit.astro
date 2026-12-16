@@ -145,6 +145,8 @@ const presencePingMs = presenceTiming(
 
   import { AssetsPanel } from "../scripts/assets/assets-panel";
   import { sketchPermalink } from "../lib/sketches/content";
+  import { isReopened, reopenPath } from "../lib/sketches/reopen";
+  import { REOPENED_READY_MS } from "../lib/sketches/reopen-wait";
   import { AccountPanel } from "../scripts/auth/account-panel";
   import {
     COLOR_SCHEME_CHANGE_EVENT,
@@ -530,8 +532,14 @@ const presencePingMs = presenceTiming(
 
     const consolePanel = new ConsolePanel(consoleHost);
 
+    /** 開き直した後、ランナーがつながるのを待つ期限 (#586)。 */
+    let reopenedTimer: ReturnType<typeof setTimeout> | undefined;
     const host: PreviewHost = new PreviewHost(stage, {
       previewOrigin,
+      onReady: () => {
+        clearTimeout(reopenedTimer);
+        reopenFailedBanner.hide();
+      },
       // 繋がったことは知らせない (#41 の 6)。実行が始まれば分かることで、
       // 出しても次の実行ですぐ流れる文字だった。
       onRendered: (gen) => {
@@ -1404,17 +1412,51 @@ const presencePingMs = presenceTiming(
     });
 
     /**
-     * 作品が止まらなくなった知らせ (#586 / ADR 0007 の追記)。固まったランナーは実行も停止も
-     * 受け取れない。共有の実行オリジンを使うタブは同じプロセスに載るので、読み込み直しても、
-     * 新しいタブで開いても動かず、**固まったプロセスを使うタブが残らず閉じて初めて**動く。
-     * 原因が別のタブの作品のこともある。
+     * 作品が止まらなくなったので、同じタブで開き直す (#586 / ADR 0007 の追記)。
+     *
+     * 手当ては更新の札と同じ (保存の着地を待ち、下書きを書き切る)。下書きは戻った先で復元
+     * されるので、確かめるのは下書きを書けず、変更が失われるときだけ。
+     */
+    const reopen = async () => {
+      const go = await prepareReload({
+        waitForSave: () => saver.settled(),
+        flushDraft: () => draftSaver.flush(),
+        hasUnsentChanges: () =>
+          draftFailing && (saver.hasUnsentChanges || unsavedNewSketch()),
+        draftKept: () => !draftFailing,
+        confirm: (question) => askConfirm({ ...question }),
+        allowLeave: () => leaveGuard.allowLeave(),
+      });
+      if (go) window.location.replace(reopenPath(window.location.search));
+    };
+    /**
+     * 作品が止まらなくなった知らせ。固まったランナーは実行も停止も受け取れず、そのまま
+     * 読み込み直しても同じプロセスに戻るので、開き直す道を示す。
      */
     const stalledBanner = new NoticeBanner(frozenHost, {
       id: "stalled-banner",
       tone: "warn",
       message:
-        "作品が止まらなくなりました (別のタブの作品が原因のこともあります)。コードを直してから、p5stage のタブをすべて閉じて開き直してください。書きかけは下書きに残ります。",
+        "作品が止まらなくなりました。コードを直してから「開き直す」を押してください。書きかけは残ります。",
+      action: { id: "stalled-reopen", label: "開き直す", run: reopen },
     });
+    /**
+     * 開き直しても動かない知らせ。p5stage のほかのタブ (エディタ・トップの見本) が残っていると、
+     * 固まったプロセスも残る。
+     */
+    const reopenFailedBanner = new NoticeBanner(frozenHost, {
+      id: "reopen-failed-banner",
+      tone: "warn",
+      message:
+        "作品をまだ動かせません。p5stage のほかのタブをすべて閉じてから、もう一度開き直してください。",
+      action: { id: "reopen-again", label: "開き直す", run: reopen },
+    });
+    if (isReopened(document.referrer, window.location.origin)) {
+      reopenedTimer = setTimeout(
+        () => reopenFailedBanner.show(),
+        REOPENED_READY_MS
+      );
+    }
 
     /**
      * 開いている作品を消す (#165 / ADR 0026、#387 / ADR 0060)。取り消せないので確認を挟む。

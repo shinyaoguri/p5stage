@@ -16,10 +16,19 @@ export interface NoticeBannerOptions {
   readonly message: string;
   /** `warn` は直すまで続く困りごと、`info` は知っておけば済むこと。 */
   readonly tone: "warn" | "info";
+  /** 帯の中で取れる次の一手。無ければ文だけを出す。 */
+  readonly action?: NoticeBannerAction;
+}
+
+export interface NoticeBannerAction {
+  readonly id: string;
+  readonly label: string;
+  /** 終わるまでボタンは押せない (二重に始めない)。 */
+  run(): Promise<void>;
 }
 
 export class NoticeBanner {
-  readonly #banner: HTMLParagraphElement;
+  readonly #banner: HTMLDivElement;
 
   constructor(host: HTMLElement, options: NoticeBannerOptions) {
     // 読み上げの領域は先に置いておき、中の帯を出し入れする。領域ごと隠すと、出したときに
@@ -28,12 +37,32 @@ export class NoticeBanner {
     region.className = "notice-banner-region";
     region.setAttribute("role", "status");
 
-    this.#banner = document.createElement("p");
+    this.#banner = document.createElement("div");
     this.#banner.className = "notice-banner";
     this.#banner.id = options.id;
     this.#banner.dataset.tone = options.tone;
-    this.#banner.textContent = options.message;
     this.#banner.hidden = true;
+
+    const message = document.createElement("p");
+    message.className = "notice-banner-message";
+    message.textContent = options.message;
+    this.#banner.appendChild(message);
+
+    const { action } = options;
+    if (action !== undefined) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "notice-banner-action";
+      button.id = action.id;
+      button.textContent = action.label;
+      button.addEventListener("click", () => {
+        button.disabled = true;
+        void action.run().finally(() => {
+          button.disabled = false;
+        });
+      });
+      this.#banner.appendChild(button);
+    }
 
     region.appendChild(this.#banner);
     host.appendChild(region);

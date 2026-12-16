@@ -9,8 +9,11 @@
 .notice-banner {
   --notice-color: var(--warn);
 
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
   max-width: 40rem;
-  margin: 0;
   padding: 0.5rem 0.75rem;
   border: 1px solid color-mix(in srgb, var(--notice-color) 60%, transparent);
   border-radius: 0;
@@ -23,6 +26,35 @@
 
 .notice-banner[data-tone="info"] {
   --notice-color: var(--info);
+}
+
+.notice-banner[hidden] {
+  display: none;
+}
+
+.notice-banner-message {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+
+.notice-banner-action {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--notice-color);
+  border-radius: 0;
+  background: transparent;
+  color: var(--notice-color);
+  font: inherit;
+  cursor: pointer;
+}
+
+.notice-banner-action:hover,
+.notice-banner-action:focus-visible {
+  background: color-mix(in srgb, var(--notice-color) 15%, transparent);
+}
+
+.notice-banner-action:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* 先に置かれた帯と並んだときに詰まらない。 */
