@@ -22,6 +22,7 @@ export const ASSET_TYPES = {
   "image/gif": [".gif"],
   "image/webp": [".webp"],
   "model/obj": [".obj"],
+  "model/stl": [".stl"],
   "model/gltf+json": [".gltf"],
   "model/gltf-binary": [".glb"],
   "audio/mpeg": [".mp3"],

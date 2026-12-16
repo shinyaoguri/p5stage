@@ -21,8 +21,10 @@
  * - PNG — `loadImage` が `fetch(Request)` して Blob から `Image` を作る
  *   (WebP / JPEG も同じ経路なので、ここでは重ねない)
  * - GIF — 同じく `fetch` するが、**`Image` を通さず p5 が自前でデコードする**
- * - OBJ — `loadModel`。形式は**パスの末尾 4 文字**で決まる。glTF / GLB は p5 本体が
- *   読まない (`.obj` / `.stl` 以外は `.obj` として扱う) ので、ここでは確かめられない
+ * - OBJ — `loadModel`。形式は**パスの末尾 4 文字**で決まる
+ * - STL — 同じ `loadModel` だが、テキストではなくバイト列で取って別のパーサに通す
+ * - glTF / GLB — p5 本体は読まない (`.obj` / `.stl` 以外は `.obj` として扱う)。
+ *   描かれない代わりに、実行環境がコンソールへ警告を出すことを見る (#623)
  * - JSON / TXT / CSV — `loadJSON` / `loadStrings` / `loadTable`。どれも `fetch`
  * - TTF — `loadFont` が HEAD の `fetch` で種類を見てから、`loadBytes` (`fetch`) で
  *   読んだバイト列を `FontFace` に渡す
@@ -52,6 +54,8 @@ import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   closeAssets,
   assetRow,
+  consoleLines,
+  consolePanel,
   login,
   openAssets,
   openEditor,
@@ -69,6 +73,11 @@ const DOT_PNG = readFileSync(
 const CUBE_OBJ = readFileSync(
   fileURLToPath(new URL("fixtures/cube.obj", import.meta.url)),
   "utf8"
+);
+
+/** `cube.obj` と同じ立方体のバイナリ STL。先頭 80 バイトは自由に書けるヘッダ。 */
+const CUBE_STL = readFileSync(
+  fileURLToPath(new URL("fixtures/cube.stl", import.meta.url))
 );
 
 /**
@@ -127,6 +136,22 @@ function objUpload(): Upload {
     name: "cube.obj",
     mimeType: "model/obj",
     buffer: Buffer.from(`${CUBE_OBJ}# ${randomUUID()}\n`, "utf8"),
+  };
+}
+
+/** 毎回違う中身の STL。乱数はヘッダの後ろ寄り (`solid` を探される先頭を避ける) に置く。 */
+function stlUpload(): Upload {
+  const buffer = Buffer.from(CUBE_STL);
+  randomBytes(16).copy(buffer, 64);
+  return { name: "cube.stl", mimeType: "model/stl", buffer };
+}
+
+/** 毎回違う中身の GLB。p5 は読まないので、署名だけ本物にしてある。 */
+function glbUpload(): Upload {
+  return {
+    name: "scene.glb",
+    mimeType: "model/gltf-binary",
+    buffer: Buffer.from(`glTF ${randomUUID()}`, "utf8"),
   };
 }
 
@@ -319,6 +344,20 @@ const MODEL_SKETCH =
   "let sketchModel; async function setup(){ createCanvas(120,120,WEBGL); noLoop();" +
   ' sketchModel = await loadModel("cube.obj"); }' +
   " function draw(){ background(0); noStroke(); fill(0,255,0); scale(45); model(sketchModel); }";
+
+/** STL を読むスケッチ。描き方は {@link MODEL_SKETCH} と同じで、読む名前だけが違う。 */
+const STL_SKETCH = MODEL_SKETCH.replace("cube.obj", "cube.stl");
+
+/**
+ * GLB を `loadModel` に渡すスケッチ。**p5 の 2 つの書き方の両方**で渡し、それぞれ
+ * 読み終えたことを出す (警告だけで、作品の動きは止まらないことの確かめ)。
+ */
+const GLTF_GLOBAL_SKETCH =
+  "async function setup(){ createCanvas(120,120,WEBGL); noLoop();" +
+  ' await loadModel("scene.glb"); console.log("global:done"); }';
+const GLTF_INSTANCE_SKETCH =
+  "new p5((p) => { p.setup = async () => { p.createCanvas(120,120,p.WEBGL); p.noLoop();" +
+  ' await p.loadModel("scene.glb"); console.log("instance:done"); }; });';
 
 /** 画像スケッチを見る位置 — 左寄り・右寄り (縦は中央)。 */
 const IMAGE_POINTS = [
@@ -553,6 +592,49 @@ test.describe("p5 がアセットを読む", () => {
         })
         .toEqual([GREEN, BLACK]);
     });
+  });
+
+  test("持ち込んだ STL を loadModel が読み、閲覧者の画面でも描かれる", async ({
+    browser,
+    page,
+  }) => {
+    await roundTrip(browser, page, {
+      uploads: [stlUpload()],
+      code: STL_SKETCH,
+      title: "STL",
+      check: async (target, where) => {
+        await expect
+          .poll(() => readPixels(target, MODEL_POINTS), {
+            message: `${where}で STL が描かれていません`,
+            timeout: 20_000,
+          })
+          .toEqual([GREEN, BLACK]);
+      },
+    });
+  });
+
+  test("loadModel に GLB を渡すと、止めずにコンソールで読めないと知らせる", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await bringIn(page, glbUpload());
+
+    for (const [mode, code] of [
+      ["global", GLTF_GLOBAL_SKETCH],
+      ["instance", GLTF_INSTANCE_SKETCH],
+    ] as const) {
+      await runSketch(page, code);
+
+      await expect(consolePanel(page)).toContainText(`${mode}:done`, {
+        timeout: 20_000,
+      });
+      const notice = consoleLines(page).filter({ hasText: "scene.glb" });
+      await expect(notice).toHaveCount(1);
+      await expect(notice).toContainText("glTF");
+      await expect(notice).toHaveClass(/console-warn/);
+      await expect(page.locator("#console .console-error")).toHaveCount(0);
+    }
   });
 
   test("持ち込んだ GIF を loadImage が自前のデコードで読み、閲覧者の画面でも同じものが描かれる", async ({

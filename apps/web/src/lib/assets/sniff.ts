@@ -59,6 +59,38 @@ function isSfnt(bytes: Uint8Array): boolean {
   );
 }
 
+/** p5 の `isBinary` が `solid` を探す開始位置 (0〜4 バイト目)。 */
+const STL_SOLID_OFFSETS = [0, 1, 2, 3, 4] as const;
+
+/**
+ * p5 が ASCII の STL として読むか。
+ *
+ * p5 2.4 の `loadModel` (`parseSTL` → `isBinary`) と同じ判定。先頭に BOM などが
+ * 付くことがあるので、`solid` を 0〜4 バイト目のどこかに探す。
+ */
+function readsAsAsciiStl(bytes: Uint8Array): boolean {
+  return STL_SOLID_OFFSETS.some((offset) => asciiAt(bytes, offset, "solid"));
+}
+
+/** バイナリ STL の大きさか。80 バイトのヘッダ + 面の数 (uint32 LE) + 1 面 50 バイト。 */
+function isBinaryStlSize(bytes: Uint8Array): boolean {
+  if (bytes.length < 84) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return bytes.length === 84 + 50 * view.getUint32(80, true);
+}
+
+/**
+ * STL か。**p5 が読む側の形式で**読める中身だけを通す (#623)。
+ *
+ * ASCII は NUL を含まないことでテキストと見なす。UTF-8 として正しいかは問わない —
+ * p5 は読めない文字を置き換えて読み進むので、ヘッダの名前が Shift_JIS のファイルも読める。
+ * バイナリ STL は面の数の上位バイトが必ず 0 なので (0 でなければ 800MB を超える)、
+ * NUL の有無だけで見分けが付く。
+ */
+function isStl(bytes: Uint8Array): boolean {
+  return readsAsAsciiStl(bytes) ? !bytes.includes(0) : isBinaryStlSize(bytes);
+}
+
 /** 署名で見分けられる形式だけを持つ。ここに無い形式は素通しになる。 */
 const SIGNATURES: Partial<Record<AssetMime, (bytes: Uint8Array) => boolean>> = {
   "image/png": (bytes) =>
@@ -67,6 +99,7 @@ const SIGNATURES: Partial<Record<AssetMime, (bytes: Uint8Array) => boolean>> = {
   "image/gif": (bytes) =>
     asciiAt(bytes, 0, "GIF87a") || asciiAt(bytes, 0, "GIF89a"),
   "image/webp": (bytes) => isRiff(bytes, "WEBP"),
+  "model/stl": isStl,
   "model/gltf-binary": (bytes) => asciiAt(bytes, 0, "glTF"),
   "audio/mpeg": isMpegAudio,
   "audio/wav": (bytes) => isRiff(bytes, "WAVE"),
@@ -82,6 +115,29 @@ export function matchesDeclaredType(
 ): boolean {
   const signature = SIGNATURES[mime];
   return signature === undefined || signature(bytes);
+}
+
+/**
+ * `matchesDeclaredType` で断ったときに、利用者へ見せる文言。
+ *
+ * `solid` で始まるバイナリ STL だけは理由を言う。ほかのソフトでは開けるので、
+ * 「読める中身ではない」だけでは何を直せばよいか分からない。
+ */
+export function contentMismatchMessage(
+  mime: AssetMime,
+  bytes: Uint8Array
+): string {
+  if (
+    mime === "model/stl" &&
+    readsAsAsciiStl(bytes) &&
+    isBinaryStlSize(bytes)
+  ) {
+    return (
+      "ヘッダが solid で始まるバイナリ STL は、p5 がテキストの STL と読み違えます。" +
+      "ASCII (テキスト) 形式の STL で書き出し直してください"
+    );
+  }
+  return `${mime} として読める中身ではありません`;
 }
 
 /**

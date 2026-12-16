@@ -74,9 +74,8 @@ const LOADER_RULES = {
   loadSound: { mimes: AUDIO },
   createAudio: { mimes: AUDIO },
   // p5 の `loadModel` が読むのは OBJ と STL だけ。allowlist にある glTF は 3D モデル
-  // だが読めないので出さない。STL は allowlist に無く、タブのファイル (テキストの
-  // STL) としてしか作品に入らない。
-  loadModel: { mimes: ["model/obj"], extensions: [".stl"] },
+  // だが読めないので出さない (p5 の外のライブラリで使う形式 — #623)。
+  loadModel: { mimes: ["model/obj", "model/stl"] },
   loadFont: { mimes: FONT },
   loadJSON: { mimes: DATA },
   loadStrings: { mimes: DATA },

@@ -236,18 +236,25 @@ describe("loadableNames", () => {
     const models = project(
       {
         "cube.obj": entry("model/obj"),
+        "part.stl": entry("model/stl", "d"),
         "scene.glb": entry("model/gltf-binary", "b"),
         "scene.gltf": entry("model/gltf+json", "c"),
       },
-      // STL は allowlist に無いので、タブのファイルとしてしか入らない。
+      // テキストの STL は、タブのファイルとしても作品に入る。
       ["sketch.js", "mesh.stl"]
     );
-    expect(names("loadModel", models)).toEqual(["cube.obj", "mesh.stl"]);
-    // 形式を問わない関数には glTF も出る (STL は MIME を持たないので出ない)。
+    expect(names("loadModel", models)).toEqual([
+      "cube.obj",
+      "part.stl",
+      "mesh.stl",
+    ]);
+    // 形式を問わない関数には glTF も出る。
     expect(names("loadBytes", models)).toEqual([
       "cube.obj",
+      "part.stl",
       "scene.glb",
       "scene.gltf",
+      "mesh.stl",
     ]);
   });
 
@@ -376,8 +383,9 @@ describe("読み込み関数と形式の対応", () => {
     expect(loaderAcceptsMime("loadImage", "audio/wav")).toBe(false);
     expect(loaderAcceptsMime("loadSound", "image/png")).toBe(false);
     expect(loaderAcceptsMime("loadModel", "application/json")).toBe(false);
-    // 同じ 3D モデルの群の中でも、読めるのは OBJ だけ。
+    // 同じ 3D モデルの群の中でも、読めるのは OBJ と STL だけ。
     expect(loaderAcceptsMime("loadModel", "model/obj")).toBe(true);
+    expect(loaderAcceptsMime("loadModel", "model/stl")).toBe(true);
     expect(loaderAcceptsMime("loadModel", "model/gltf+json")).toBe(false);
     expect(loaderAcceptsMime("loadModel", "model/gltf-binary")).toBe(false);
     expect(loaderAcceptsMime("loadJSON", "model/gltf+json")).toBe(false);
