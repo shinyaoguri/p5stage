@@ -123,7 +123,8 @@ input[type="radio"] {
 }
 
 .search-field-icon svg {
-  fill: currentColor;
+  width: 16px;
+  height: 16px;
 }
 
 /* 送るボタンを兼ねる虫眼鏡。押せる幅は欄の左端まで広げ、虫眼鏡の位置は飾りのときと揃える。 */

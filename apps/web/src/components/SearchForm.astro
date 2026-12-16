@@ -16,6 +16,7 @@
  * 共通の検索欄 (field.css の `.search-field`、#480)。送るボタンは欄の左端の虫眼鏡で、
  * 名前 (「検索」) は読み上げにだけ出す。
  */
+import { PAGE_ICONS } from "../lib/ui/page-icons";
 import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
 
 interface Props {
@@ -43,9 +44,7 @@ const { query = "", autofocus = false } = Astro.props;
     作品を検索
   </label>
   <button class="search-field-icon" type="submit" aria-label="検索">
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-      <path d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04a.75.75 0 1 1-1.06 1.06ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z" />
-    </svg>
+    <Fragment set:html={PAGE_ICONS.search} />
   </button>
   <input
     id="search-q"

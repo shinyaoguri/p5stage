@@ -30,6 +30,8 @@ const onExplore = Astro.url.pathname === EXPLORE_PATH;
 const SEARCH_PATH = "/search";
 const onSearch = Astro.url.pathname === SEARCH_PATH;
 
+import { ICONS } from "../lib/ui/icons";
+import { PAGE_ICONS } from "../lib/ui/page-icons";
 import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
 import BarLogo from "./BarLogo.astro";
 ---
@@ -52,9 +54,7 @@ import BarLogo from "./BarLogo.astro";
         title="作品を検索 (/)"
         aria-current={onSearch ? "page" : undefined}
       >
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-          <path d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04a.75.75 0 1 1-1.06 1.06ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z" />
-        </svg>
+        <Fragment set:html={PAGE_ICONS.search} />
         <span class="site-search-label" aria-hidden="true">
           検索
         </span>
@@ -66,9 +66,7 @@ import BarLogo from "./BarLogo.astro";
         href="/edit"
         aria-label="スケッチを作る"
       >
-        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-          <path d="M7 1h2v6h6v2H9v6H7V9H1V7h6Z" />
-        </svg>
+        <Fragment set:html={ICONS.add} />
         <span>
           <span class="site-new-sketch-object">スケッチを</span>作る
         </span>
@@ -89,9 +87,7 @@ import BarLogo from "./BarLogo.astro";
       role="search"
     >
       <span class="search-field-icon">
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-          <path d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04a.75.75 0 1 1-1.06 1.06ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z" />
-        </svg>
+        <Fragment set:html={PAGE_ICONS.search} />
       </span>
       <input
         class="search-field-input"
@@ -204,9 +200,10 @@ import BarLogo from "./BarLogo.astro";
     content: "";
   }
 
-  .site-nav-link svg {
+  .site-nav-link :global(svg) {
     flex: none;
-    fill: currentColor;
+    width: 16px;
+    height: 16px;
   }
 
   /* その場で開く検索。ヘッダーの上の方に浮かべ、後ろは暗くする。
@@ -308,9 +305,10 @@ import BarLogo from "./BarLogo.astro";
     align-items: center;
   }
 
-  .site-new-sketch svg {
+  .site-new-sketch :global(svg) {
     flex: none;
-    fill: currentColor;
+    width: 12px;
+    height: 12px;
   }
 
   /* ログイン欄は JS が描くまで空。描き終わるまで幅を取っておき、ボタンが

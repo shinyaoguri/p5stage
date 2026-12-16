@@ -92,6 +92,15 @@ const {
         変えず、ここで端末の覚えた値から当てる。切り替えは scripts/ui/color-scheme.ts。
         本文は lib/csp/pre-paint.ts (CSP のハッシュと同じ定数から出す) */}
     <script is:inline set:html={COLOR_SCHEME_PRE_PAINT_SCRIPT} />
+    <script>
+      import { COLOR_SCHEME_CHANGE_EVENT } from "../lib/color-scheme";
+      import { watchSystemColorScheme } from "../scripts/ui/page-color-scheme";
+      import { renderFavicon } from "../scripts/ui/live-favicon";
+
+      watchSystemColorScheme();
+      window.addEventListener(COLOR_SCHEME_CHANGE_EVENT, () => renderFavicon());
+      renderFavicon();
+    </script>
   </head>
   <body>
     <slot />

@@ -6,8 +6,9 @@
  * 閉じるボタンの × の形 (`DRAWER_CLOSE_ICON`) はここから両方が引く。
  */
 
-/** 閉じるボタンの ×。線は角を立てる (ADR 0064)。読み上げは aria-label が持つ。 */
-export const DRAWER_CLOSE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>`;
+import { ICONS } from "../../lib/ui/icons";
+
+export const DRAWER_CLOSE_ICON = ICONS.close;
 
 export interface DrawerHeadOptions {
   /** 見出し (h2) の文言。 */

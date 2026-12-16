@@ -41,6 +41,43 @@ async function chooseFromFooter(page: Page, label: string): Promise<void> {
 }
 
 test.describe("明暗", () => {
+  test("タブのアイコンはサイトの明暗を優先し、端末に従うときだけ端末の変化を追う", async ({
+    page,
+  }) => {
+    const icon = page.locator('link[rel="icon"]');
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/explore");
+    await expect(icon).toHaveAttribute("href", "/favicon-light.svg");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(icon).toHaveAttribute("href", "/favicon.svg");
+
+    await chooseFromFooter(page, "ライト");
+    await expect(icon).toHaveAttribute("href", "/favicon-light.svg");
+    await page.reload();
+    await expect(icon).toHaveAttribute("href", "/favicon-light.svg");
+
+    await chooseFromFooter(page, "ダーク");
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(icon).toHaveAttribute("href", "/favicon.svg");
+    await chooseFromFooter(page, "端末に従う");
+    await expect(icon).toHaveAttribute("href", "/favicon-light.svg");
+  });
+
+  test("選択を保存できなくてもタブはページの明暗に揃う", async ({ page }) => {
+    await page.addInitScript(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException("QuotaExceededError");
+      };
+    });
+    await page.goto("/explore");
+    await chooseFromFooter(page, "ライト");
+    expect(await colors(page)).toEqual(LIGHT);
+    await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
+      "href",
+      "/favicon-light.svg"
+    );
+  });
+
   test("何も選んでいなければ端末の明暗に従う", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/explore");

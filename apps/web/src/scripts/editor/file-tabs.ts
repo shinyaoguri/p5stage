@@ -9,6 +9,7 @@
  * 入力の取り回しだけを持つ。
  */
 
+import { ICONS } from "../../lib/ui/icons";
 import "../../styles/file-tabs.css";
 import {
   checkAddFile,
@@ -167,7 +168,7 @@ export class FileTabs {
       remove.className = "file-tab-remove";
       remove.tabIndex = -1;
       remove.setAttribute("aria-label", `${fileName} を削除`);
-      remove.textContent = "×";
+      remove.innerHTML = ICONS.close;
       remove.addEventListener("click", (event) => {
         event.stopPropagation();
         this.#remove(fileName);
@@ -190,7 +191,7 @@ export class FileTabs {
     add.className = "file-tab-add";
     add.title = "ファイルを追加";
     add.setAttribute("aria-label", "ファイルを追加");
-    add.textContent = "+";
+    add.innerHTML = ICONS.add;
     add.addEventListener("click", () => {
       this.#editing = { kind: "add" };
       this.#focusInput = true;

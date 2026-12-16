@@ -122,7 +122,6 @@ export class BroadcastIndicator {
     // 出入りがあるので `status` で読ませる。ライブでない間は要素ごと隠れている。
     this.#element.setAttribute("role", "status");
     this.#element.innerHTML = ICONS.broadcast;
-    this.#element.querySelector("svg")?.setAttribute("aria-hidden", "true");
     this.#element.hidden = true;
 
     this.#viewers = document.createElement("span");

@@ -97,7 +97,6 @@ export class AssetsPanel {
     this.#toggle.className = "assets-toggle";
     this.#toggle.title = "作品で使う画像・音声・フォントなど";
     this.#toggle.innerHTML = ICONS.image;
-    this.#toggle.querySelector("svg")?.setAttribute("aria-hidden", "true");
     this.#toggle.appendChild(document.createTextNode("アセット"));
 
     this.#container.appendChild(this.#toggle);
@@ -246,7 +245,7 @@ export class AssetsPanel {
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "assets-remove";
-    remove.innerHTML = `<span aria-hidden="true">×</span>`;
+    remove.innerHTML = ICONS.close;
     // 「削除」とは書かない。消えるのは作品からの参照だけで、実体も所有も残る
     // (手放す導線は 3-4b)。
     remove.title = `${asset.name} を作品から外す`;
