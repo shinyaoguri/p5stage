@@ -27,28 +27,43 @@ function isTileFilter(value: string | undefined): value is TileFilter {
   return value === "all" || value === "working" || value === "entries";
 }
 
+/** 絞り込みのチップの持ち手。 */
+export interface TileFilterControl {
+  /**
+   * タイルが入れ替わった (作業中の引き直し — #919)。件数を数え直し、選んである絞り込みを
+   * 当て直す。作業中が無くなったら「すべて」へ戻して隠す (ページが最初に描く形と同じ)。
+   */
+  sync(): void;
+}
+
 /** `group` のチップを押せるようにし、`root` の中の格子の `<li>` を切り替える。 */
-export function startTileFilter(group: HTMLElement, root: HTMLElement): void {
+export function startTileFilter(
+  group: HTMLElement,
+  root: HTMLElement
+): TileFilterControl {
   const options = [
     ...group.querySelectorAll<HTMLButtonElement>(
       "button[data-tile-filter-option]"
     ),
   ];
+  let selected: TileFilter = "all";
+  const tiles = () =>
+    [...root.querySelectorAll<HTMLLIElement>("[data-entries] .grid > li")].map(
+      (element) => ({
+        element,
+        working: element.hasAttribute("data-working"),
+        entry: element.querySelector("[data-entry]") !== null,
+      })
+    );
   const apply = (filter: TileFilter): void => {
+    selected = filter;
     for (const option of options) {
       option.setAttribute(
         "aria-pressed",
         option.dataset.tileFilterOption === filter ? "true" : "false"
       );
     }
-    for (const item of root.querySelectorAll<HTMLLIElement>(
-      "[data-entries] .grid > li"
-    )) {
-      item.hidden = !tileShown(filter, {
-        working: item.hasAttribute("data-working"),
-        entry: item.querySelector("[data-entry]") !== null,
-      });
-    }
+    for (const tile of tiles()) tile.element.hidden = !tileShown(filter, tile);
   };
   for (const option of options) {
     option.addEventListener("click", () => {
@@ -57,4 +72,21 @@ export function startTileFilter(group: HTMLElement, root: HTMLElement): void {
     });
   }
   group.hidden = false;
+
+  return {
+    sync() {
+      const all = tiles();
+      for (const option of options) {
+        const value = option.dataset.tileFilterOption;
+        const count = option.querySelector(".tile-filter-count");
+        if (count === null || !isTileFilter(value)) continue;
+        count.textContent = String(
+          all.filter((tile) => tileShown(value, tile)).length
+        );
+      }
+      const working = all.some((tile) => tile.working);
+      group.hidden = !working;
+      apply(working ? selected : "all");
+    },
+  };
 }

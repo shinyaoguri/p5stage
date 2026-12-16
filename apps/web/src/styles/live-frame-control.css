@@ -1,0 +1,79 @@
+/*
+ * 作業中だけの画像 (#919) の切り替えと案内の見た目。組み立ては
+ * scripts/sketch/live-frame-control.ts。
+ *
+ * 切り替えは帯のアイコンボタン (toolbar-button.css) に色だけを足す。見せている間は「いま外から
+ * 見えている」の琥珀 (ライブの印と同じ — ADR 0067 決定 2)。
+ */
+
+#live-frame-toggle.is-sharing {
+  background: var(--live);
+  color: var(--on-live);
+}
+
+/*
+ * 書いている間は帯を沈める (ADR 0077) が、画像を見せている印だけは沈めない。カメラを使う作品を
+ * 動かし始めたときに、見えていることと止める場所が目に入るように (#919 の決定)。沈めるのは
+ * 帯の左の組ごとなので、組を戻して、隣の要素だけを沈め直す。
+ */
+html[data-bar-quiet="true"]
+  .editor-bar:not(:hover, :has(:focus-visible))
+  .editor-bar-start:has(#live-frame-toggle:not([hidden])) {
+  opacity: 1;
+}
+
+html[data-bar-quiet="true"]
+  .editor-bar:not(:hover, :has(:focus-visible))
+  .editor-bar-start:has(#live-frame-toggle:not([hidden]))
+  :is(#home-link, #warnings) {
+  opacity: 0.19;
+}
+
+/* 地の無い帯の上でも読めるよう、止めている間のアイコンには地を敷く。 */
+html[data-bar-quiet="true"] #live-frame-toggle:not(.is-sharing) {
+  background: var(--bg);
+}
+
+/* 初めて見せるときの案内。置き場所と作りは古い下書きの帯 (stale-draft-banner.css) と同じ。 */
+.live-frame-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--info) 60%, transparent);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  color: var(--fg);
+  font-family: var(--ui-font-family);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
+.live-frame-notice[hidden] {
+  display: none;
+}
+
+/* ほかの帯が先に出ているときに詰まらない。 */
+:not([hidden]) + .live-frame-notice {
+  margin-top: 0.5rem;
+}
+
+.live-frame-notice p {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.live-frame-notice button {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--info);
+  border-radius: 0;
+  background: transparent;
+  color: var(--info);
+  font: inherit;
+  cursor: pointer;
+}
+
+.live-frame-notice button:hover,
+.live-frame-notice button:focus-visible {
+  background: color-mix(in srgb, var(--info) 15%, transparent);
+}

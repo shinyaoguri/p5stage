@@ -2085,11 +2085,27 @@ test.describe("画面の証跡 @shots", () => {
       }
       // 1 つ目をエディタで開いている間、見せ合うコレクションでは作業中になる。
       const editor = await context.newPage();
+      await editor.setViewportSize({ width: 1280, height: 800 });
       await editor.goto(`/edit?sketch=${sketches[0]?.id ?? ""}`);
       await expect(editor.locator("#editor-root")).toHaveAttribute(
         "data-broadcast",
         "connected"
       );
+      // 作業中の画像の、初めてのときの案内と帯のボタン (#919)。案内を読む待ち (10 秒) の間に撮る。
+      await expect(editor.locator("#live-frame-notice")).toBeVisible();
+      for (const scheme of ["light", "dark"] as const) {
+        await editor.emulateMedia({ colorScheme: scheme });
+        await editor.screenshot({
+          path: `${OUT}/editor-live-frame-notice-${scheme}.png`,
+        });
+      }
+      const framed = editor.waitForResponse(
+        (response) =>
+          response.url().includes("/live-frame?rev=") &&
+          response.status() === 204
+      );
+      await editor.locator("#live-frame-notice-ok").click();
+      await framed;
       await expect
         .poll(async () => {
           await gotoStudio(page);
@@ -2126,6 +2142,8 @@ test.describe("画面の証跡 @shots", () => {
         await expect(
           page.locator("[data-entries] li[data-working]")
         ).toHaveCount(1);
+        // 作業中のタイルには、いまの画面を撮った画像が出る (#919)。
+        await expect(page.locator("img[data-live-frame]")).toBeVisible();
         await page.evaluate(() => window.scrollTo(0, 0));
         await settle(page);
         await page.locator("main").screenshot({

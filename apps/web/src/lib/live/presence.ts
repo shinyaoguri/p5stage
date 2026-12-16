@@ -37,10 +37,26 @@ export const AUTHOR_CHANNEL_URL = "https://sketch-channel.internal/author";
  * いれば、繋いだ時点でそれを載せる — 繋いでから要求を送るまでの間に、自動の回が一瞬立って
  * 所属者に知らせが流れることを避ける。載せるのは所有者を確かめた後の Worker (`live/author.ts`)。
  */
-export function authorChannelUrl(studioShareOff: boolean): string {
+export function authorChannelUrl(
+  studioShareOff: boolean,
+  liveFrameOff = false
+): string {
   const url = new URL(AUTHOR_CHANNEL_URL);
   if (studioShareOff) url.searchParams.set("studioShare", "off");
+  if (liveFrameOff) url.searchParams.set("liveFrame", "off");
   return url.href;
+}
+
+/**
+ * 作者の接続の宛先・作者のエディタが繋ぐ URL から「作業中の画像を撮らない」(#919) を読む。
+ * 繋ぎ直した直後の、要求を送るまでの間に別のタブの画像が受け取られないように。
+ */
+export function readLiveFrameOffFrom(url: string): boolean {
+  try {
+    return new URL(url).searchParams.get("liveFrame") === "off";
+  } catch {
+    return false;
+  }
 }
 
 /** 作者の接続の宛先・作者のエディタが繋ぐ URL から「この回はスタジオに見せない」を読む。 */
@@ -222,6 +238,11 @@ export interface AuthorAttachment {
    * (`parseStudioShareRequest`)。繋いだ直後は持たない (= 止めていない)。
    */
   readonly studioShareOff?: boolean;
+  /**
+   * このタブの作者が「作業中の画像を撮らない」を選んでいるか (#919 / ADR 0144)。作者が送って
+   * くる (`parseLiveFrameRequest`)。
+   */
+  readonly liveFrameOff?: boolean;
 }
 
 /** 覚え書きを読む。形が違えば null (= 失効として扱われる)。 */
@@ -240,7 +261,32 @@ export function readAuthorAttachment(
     studioOnAir: value.studioOnAir === true,
     studioAuto: value.studioAuto === true,
     studioShareOff: value.studioShareOff === true,
+    liveFrameOff: value.liveFrameOff === true,
   };
+}
+
+/**
+ * 作業中だけの画像 (#919 / ADR 0144) を今受け取って置いておいてよいか。作者の接続の覚え書き
+ * すべてから決める。**迷ったら見せない側に倒す。**
+ *
+ * - 作業中 (公開のライブかスタジオのライブ) であること。作者がいなければ偽
+ * - どのタブも「作業中の画像を撮らない」を選んでいないこと。読めない覚え書きも止めたとみなす
+ * - 「この回はスタジオに見せない」(#859) を選んだタブが無いこと。ただし**作者が自分で選んだ
+ *   スタジオのライブ** (自動の回でない) の間は、作者がスタジオに見せると言い直しているので妨げない
+ */
+export function acceptsLiveFrames(attachments: readonly unknown[]): boolean {
+  const authors = attachments.map(readAuthorAttachment);
+  if (authors.some((author) => author === null || author.liveFrameOff)) {
+    return false;
+  }
+  const chosenStudio = authors.some(
+    (author) => author?.studioOnAir === true && author.studioAuto !== true
+  );
+  if (chosenStudio) return true;
+  if (authors.some((author) => author?.studioShareOff === true)) return false;
+  return authors.some(
+    (author) => author?.onAir === true || author?.studioOnAir === true
+  );
 }
 
 /**
