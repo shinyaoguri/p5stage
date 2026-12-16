@@ -374,6 +374,10 @@ export interface RefererSketch {
  * 過去リビジョンが参照する実体を守るのは回収側 (3-5b) の仕事で、あちらは
  * `blob_refs` を丸ごと見る。**同じ台帳を、こちらは今の断面で、あちらは全期間で読む。**
  *
+ * 今の版の参照の行は、素材の組み合わせが同じ前の版 (持ち主) が持っていることがある
+ * (`gist_revisions.refs_revision` — ADR 0145)。台帳に行の無い版は自分が持ち主
+ * (参照台帳だけが先に書けた版 — `storeRevision`) なので、左結合で引く。
+ *
  * **他人の作品は数えない。** 同じ中身を別の人が持ち込んでいれば相手の `user_blobs`
  * にも行があり、こちらが所有を手放しても相手の参照は生きたまま。他人の使用を理由に
  * 自分のクォータを縛るのは筋が違う。
@@ -391,8 +395,11 @@ export async function sketchesUsingBlob(
     .prepare(
       `SELECT s.id, s.title
          FROM sketches s
+         LEFT JOIN gist_revisions v
+           ON v.gist_id = s.gist_id AND v.revision = s.current_revision
          JOIN blob_refs r
-           ON r.gist_id = s.gist_id AND r.revision = s.current_revision
+           ON r.gist_id = s.gist_id
+          AND r.revision = COALESCE(v.refs_revision, s.current_revision)
         WHERE r.sha256 = ? AND s.owner_id = ?
         ORDER BY s.updated_at DESC
         LIMIT ?`
@@ -413,6 +420,9 @@ export async function sketchesUsingBlob(
  * 参照は 2 つの表を見る。版ごとの `blob_refs` と、その Gist が一度でも使ったことを表す
  * `gist_blobs` (#699 / ADR 0109 決定 4)。古い版は作者の Gist から取って見せるので、コピーと
  * `blob_refs` が片付いた版のアセットも守る。
+ *
+ * 持ち主の版 (ADR 0145) はここでは解かない。行が 1 つでもあれば参照されていると読み、
+ * 共用している版が残る間は片付け (`forgetRevisions`) が持ち主の行を残す。
  *
  * 逆に、実体の無い sha256 を指す `blob_refs` の行 (利用者が手で書いたマニフェスト —
  * 3-5a) は放っておいてよい。`blobs` を起点に引く限り出てこない。
