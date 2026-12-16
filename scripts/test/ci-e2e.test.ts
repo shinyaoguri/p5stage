@@ -48,6 +48,48 @@ it("撮影を並行に行い、マージもデプロイも撮影を待たない"
   expect(jobs["ci-gate"].needs).toEqual(["verify", "scope", "e2e", "deploy"]);
 });
 
+/**
+ * ci-gate の判定のステップをすべて走らせ、どれか 1 つでも落ちたら 1 (ジョブの結論と同じ)。
+ * `plan` は verify が決めた「この push を反映するか」で、undefined なら出力が無い。
+ */
+function ciGate(input: {
+  event: string;
+  verify?: string;
+  e2e: string;
+  docsOnly?: string;
+  plan?: string | undefined;
+  deploy: string;
+}): number {
+  const needs = {
+    verify: {
+      result: input.verify ?? "success",
+      outputs: input.plan === undefined ? {} : { deploy: input.plan },
+    },
+    scope: {
+      result: "success",
+      outputs: { docs_only: input.docsOnly ?? "false" },
+    },
+    e2e: { result: input.e2e },
+    deploy: { result: input.deploy },
+  };
+  const steps = jobs["ci-gate"].steps.filter((s: { run?: string }) =>
+    s.run?.includes("NEEDS_JSON")
+  );
+  expect(steps.length).toBeGreaterThan(0);
+  const codes = steps.map((step: { run: string; if: string }) => {
+    // 前のステップが落ちても、それぞれの合否を出す
+    expect(step.if).toBe("always()");
+    return spawnSync("bash", ["-ec", step.run], {
+      env: {
+        ...process.env,
+        NEEDS_JSON: JSON.stringify(needs),
+        GITHUB_EVENT_NAME: input.event,
+      },
+    }).status;
+  });
+  return codes.every((code: number | null) => code === 0) ? 0 : 1;
+}
+
 it.each([
   ["pull_request", "success", "false", "skipped", 0],
   ["pull_request", "failure", "false", "skipped", 1],
@@ -56,25 +98,28 @@ it.each([
   ["pull_request", "skipped", "true", "skipped", 0],
   ["push", "success", "false", "success", 0],
   ["push", "success", "false", "skipped", 1],
+  ["push", "success", "false", "failure", 1],
+  ["push", "success", "false", "cancelled", 1],
   ["push", "skipped", "true", "success", 1],
 ] as const)(
   "%s のゲートで E2E が %s、文書のみが %s、deploy が %s",
-  (event, result, docsOnly, deploy, code) => {
-    const step = jobs["ci-gate"].steps.at(-1);
-    const needs = {
-      verify: { result: "success" },
-      scope: { result: "success", outputs: { docs_only: docsOnly } },
-      e2e: { result },
-      deploy: { result: deploy },
-    };
-    const proc = spawnSync("bash", ["-ec", step.run], {
-      env: {
-        ...process.env,
-        NEEDS_JSON: JSON.stringify(needs),
-        GITHUB_EVENT_NAME: event,
-      },
-    });
-    expect(proc.status).toBe(code);
+  (event, e2e, docsOnly, deploy, code) => {
+    // push は反映する (既定) と決めた場合。PR では決めるステップが走らず、出力が無い
+    const plan = event === "push" ? "true" : undefined;
+    expect(ciGate({ event, e2e, docsOnly, plan, deploy })).toBe(code);
+  }
+);
+
+it.each([
+  ["反映しないと決めて skip した", "success", "success", "false", "skipped", 0],
+  ["反映しないと決めたのに出た", "success", "success", "false", "success", 1],
+  ["反映しなくても E2E の失敗", "success", "failure", "false", "skipped", 1],
+  ["反映しなくても verify の失敗", "failure", "success", "false", "skipped", 1],
+  ["決めた結果が読めない", "success", "success", undefined, "skipped", 1],
+] as const)(
+  "main のゲート (時間指定・凍結 — #832): %s",
+  (_, verify, e2e, plan, deploy, code) => {
+    expect(ciGate({ event: "push", verify, e2e, plan, deploy })).toBe(code);
   }
 );
 

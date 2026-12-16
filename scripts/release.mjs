@@ -8,7 +8,8 @@
 //
 // したがって:
 //   - 版は履歴から決める。起点は最新の `vX.Y.Z` タグ、終点は**本番に出た SHA**
-//     (`deployed-sha` が「本体を本番へ実際に出した最後の CI run」から選ぶ)
+//     (`deployed-sha` が「本体を本番へ実際に出した最後の run」から選ぶ。main の CI と、
+//     時刻や人が起こす反映 (#832 / ADR 0147) の両方を見る)
 //   - 上げ幅は squash したコミットの題 (Conventional Commits) から機械的に決める。
 //     0.x の間は `!` (破壊的変更) と `feat` で minor、`fix` と `perf` で patch。
 //     どれも無ければ出さない (中身の無い版を作らない)。1.0 は人が決めて出す
@@ -16,14 +17,15 @@
 //     `(#N)` は Release の本文で PR へのリンクになる
 //
 // サブコマンド:
-//   deployed-sha         本番に出た SHA を出す (gh で main の CI を読む)。無ければ終了コード 2
+//   deployed-sha         本番に出た SHA を出す (gh で反映の run を読む)。無ければ終了コード 2
+//   releases-now <run>   その run が急ぎ (`release:now`) の PR を本番へ出したか (true / false)
 //   next-version <sha>   次の版を出す。出すものが無ければ終了コード 2
 //   notes <sha>          Release の本文を出す。出すものが無ければ終了コード 2
 //
 // 引数:
 //   --root <dir>         リポジトリのルート (省略時はこのスクリプトの 1 つ上。テストが差し替える)
-//   --repo <owner/name>  compare のリンクと、deployed-sha が CI を読む先 (省略時は環境変数
-//                        GITHUB_REPOSITORY。無ければリンクを省く。deployed-sha では必須)
+//   --repo <owner/name>  compare のリンクと、run を読む先 (省略時は環境変数 GITHUB_REPOSITORY。
+//                        無ければリンクを省く。deployed-sha と releases-now では必須)
 
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -47,66 +49,131 @@ const SECTIONS = [
 const USAGE = [
   "使い方: node scripts/release.mjs <next-version|notes> <sha> [--root <dir>] [--repo <owner/name>]",
   "        node scripts/release.mjs deployed-sha [--repo <owner/name>]",
+  "        node scripts/release.mjs releases-now <run の ID> [--repo <owner/name>]",
 ].join("\n");
 
+/** 本番へ反映する workflow。反映の手順はどちらも deploy.yml (reusable) を呼ぶ (#832 / ADR 0147)。 */
+export const CI_WORKFLOW = "ci.yml";
+export const SCHEDULED_WORKFLOW = "scheduled-deploy.yml";
+
 /**
- * CI / Deploy の deploy ジョブと、本体 (apps/web) を本番へ出すステップの名前。
- * ci.yml の `name:` と揃える (テストが両方を突き合わせる)。
+ * 本体 (apps/web) を本番へ出すジョブとステップの名前。deploy.yml の `name:` と揃える
+ * (テストが突き合わせる)。
+ *
+ * **反映した SHA はジョブの名前に書く。** run の `head_sha` は「その run が起きたときの main の先端」で、
+ * 時刻や人が起こした run では反映した SHA と一致しない。名前は main のワークフロー定義が決め、GitHub が
+ * 記録するので、artifact や変数のように別の置き場を持たずに済む。
  */
-export const DEPLOY_JOB = "deploy (cloudflare workers)";
+export const deployJobName = (/** @type {string} */ sha) =>
+  `deploy (cloudflare workers @ ${sha})`;
 export const WEB_DEPLOY_STEP = "web (本体) をデプロイ";
 
-/** main の CI を新しい順にさかのぼる本数。 */
-const RUN_LIMIT = 30;
+/** reusable workflow のジョブは「呼び出し側のジョブ / 呼ばれた側のジョブ」の名前で記録される。 */
+const DEPLOY_JOB_PATTERN =
+  /^(?:[^/]+ \/ )?deploy \(cloudflare workers(?: @ (?<sha>[0-9a-f]{40}))?\)$/;
+
+/** 反映の記録をさかのぼる範囲 (workflow ごとの run の数)。凍結が長いと反映の無い run が続く。 */
+const RUN_PAGE = 100;
+const RUN_PAGES = 3;
 
 /**
- * @typedef {{ name: string, conclusion: string }} CiStep
- * @typedef {{ name: string, conclusion: string, steps?: CiStep[] }} CiJob
- * @typedef {{ headSha?: string, jobs?: CiJob[] }} CiRun
+ * GitHub の REST API の形のまま使う (`actions/runs` と `actions/runs/<id>/jobs`)。
+ * @typedef {{ name: string, conclusion: string | null, completed_at?: string | null }} Step
+ * @typedef {{ name: string, conclusion: string | null, steps?: Step[] }} Job
+ * @typedef {{ id: number, path: string, event: string, head_branch: string, head_sha: string, updated_at: string, conclusion?: string | null }} Run
+ * @typedef {{ sha: string, at: string }} Deployment 反映した SHA と、本体を出し終えた時刻
  */
 
+/** @param {Run} run */
+const workflowOf = (run) => run.path.split("@")[0].split("/").at(-1);
+
 /**
- * その CI の run が本体を本番へ実際に出していれば、その SHA (#667)。
- *
- * **ジョブの成否だけでは決めない。** deploy ジョブは Cloudflare の資格情報が無いとき、
- * 何も出さずに (以降のステップを skipped にして) success で終わる。ジョブの成功だけで選ぶと、
- * 本番で 1 度も動いていない SHA に版を打ち、「タグ = 本番にあった状態」(ADR 0049) が崩れる。
- * 本体を出すステップが success で終わったことまで見る。preview はその前のステップで出るので、
- * 本体のステップが通っていれば両方の Worker が出ている。
- *
- * @param {CiRun} run `gh run view --json headSha,jobs` の結果
- * @returns {string | null}
+ * 本番へ反映しうる run か。PR の CI (fork の `main` という名前の枝も含む) を数えない。
+ * @param {Run} run
  */
-export function deployedSha(run) {
-  const job = run.jobs?.find(
-    (j) => j.name === DEPLOY_JOB && j.conclusion === "success"
+function canDeploy(run) {
+  if (run.head_branch !== "main") return false;
+  const workflow = workflowOf(run);
+  return (
+    (workflow === CI_WORKFLOW && run.event === "push") ||
+    workflow === SCHEDULED_WORKFLOW
   );
-  const step = job?.steps?.find((s) => s.name === WEB_DEPLOY_STEP);
-  return step?.conclusion === "success" && run.headSha ? run.headSha : null;
 }
 
 /**
- * 新しい順に並んだ run から、本体を本番へ実際に出した最初の run の SHA。見つけたら、それより
- * 古い run は読まない。どれも出していなければ null (版を出さない)。
+ * その run が本体を本番へ実際に出していれば、最後に出した SHA と時刻 (#667)。
  *
- * @param {string[]} runIds 新しい順
- * @param {(id: string) => CiRun} view run を読む関数 (CLI は gh、テストは偽物)
- * @returns {string | null}
+ * **ジョブの成否だけでは決めない。** deploy ジョブは、Cloudflare の資格情報が無いときや、直前の
+ * 確かめ直しで見送ったとき (凍結など) に、何も出さずに (以降のステップを skipped にして) success で
+ * 終わる。ジョブの成功だけで選ぶと、本番で 1 度も動いていない SHA に版を打ち、「タグ = 本番にあった
+ * 状態」(ADR 0049) が崩れる。本体を出すステップが success で終わったことまで見る。preview はその前の
+ * ステップで出るので、本体のステップが通っていれば両方の Worker が出ている。
+ *
+ * ジョブの名前に SHA が無いのは #832 より前の CI の run で、そのときは head_sha がそのまま反映した SHA。
+ * 時刻や人が起こす workflow では head_sha を代わりに使わない (先端の SHA を取り違える)。
+ *
+ * @param {Run} run
+ * @param {Job[]} jobs やり直し (attempt) も含めたジョブ
+ * @returns {Deployment | null}
  */
-export function findDeployedSha(runIds, view) {
-  for (const id of runIds) {
-    const sha = deployedSha(view(id));
-    if (sha !== null) return sha;
+export function deploymentOf(run, jobs) {
+  if (!canDeploy(run)) return null;
+  /** @type {Deployment | null} */
+  let last = null;
+  for (const job of jobs) {
+    const match = DEPLOY_JOB_PATTERN.exec(job.name);
+    if (!match || job.conclusion !== "success") continue;
+    const step = job.steps?.find((s) => s.name === WEB_DEPLOY_STEP);
+    if (step?.conclusion !== "success" || !step.completed_at) continue;
+    const sha =
+      match.groups?.sha ??
+      (workflowOf(run) === CI_WORKFLOW ? run.head_sha : undefined);
+    if (!sha) continue;
+    if (last === null || step.completed_at > last.at) {
+      last = { sha, at: step.completed_at };
+    }
   }
-  return null;
+  return last;
+}
+
+/**
+ * 最後に本体を本番へ出した記録。どの run も出していなければ null。
+ *
+ * **run の並びではなく、本体を出し終えた時刻で選ぶ。** 反映する workflow が 2 つあり、古い run の
+ * 再実行もあるので、run が作られた順は反映した順と一致しない。run の `updated_at` は中の反映より
+ * 後なので、その新しい順に読み、見つけた時刻より前に終わった run からは読まない。
+ *
+ * @param {Run[]} runs 順序は問わない
+ * @param {(run: Run) => Job[]} jobsOf ジョブを読む関数 (CLI は gh、テストは偽物)
+ * @param {string} [before] この時刻より前の反映だけを見る (1 つ前の反映を探すとき)
+ * @returns {Deployment | null}
+ */
+export function findDeployment(runs, jobsOf, before) {
+  const sorted = runs
+    .filter(canDeploy)
+    .sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
+  /** @type {Deployment | null} */
+  let last = null;
+  for (const run of sorted) {
+    if (last !== null && run.updated_at < last.at) break;
+    const found = deploymentOf(run, jobsOf(run));
+    if (found === null || (before !== undefined && found.at >= before)) {
+      continue;
+    }
+    if (last === null || found.at > last.at) last = found;
+  }
+  return last;
 }
 
 /**
  * @param {string[]} args
  * @returns {string}
  */
-function ghOk(args) {
-  const r = spawnSync("gh", args, { encoding: "utf8" });
+export function ghOk(args) {
+  const r = spawnSync("gh", args, {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
   if (r.status !== 0) {
     throw new Error(`gh ${args.join(" ")} が失敗しました: ${r.stderr}`);
   }
@@ -114,34 +181,124 @@ function ghOk(args) {
 }
 
 /**
- * main への push の CI を gh で読み、本番に出た SHA を選ぶ。
- * @param {string} repo
- * @returns {string | null}
+ * 1 行 1 件の JSON (`gh api --jq '.x[]'` の出力) を配列にする。
+ * @param {string} out
  */
-function deployedShaFromGitHub(repo) {
-  const ids = ghOk([
-    "run",
-    "list",
-    "-R",
-    repo,
-    "--workflow",
-    "ci.yml",
-    "--branch",
-    "main",
-    "--event",
-    "push",
-    "--limit",
-    String(RUN_LIMIT),
-    "--json",
-    "databaseId",
-    "--jq",
-    ".[].databaseId",
-  ])
+export const jsonLines = (out) =>
+  out
     .split("\n")
-    .filter(Boolean);
-  return findDeployedSha(ids, (id) =>
-    JSON.parse(ghOk(["run", "view", "-R", repo, id, "--json", "headSha,jobs"]))
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+
+const RUN_FIELDS =
+  "{id, path, event, head_branch, head_sha, updated_at, conclusion}";
+
+/**
+ * run のジョブ。**やり直しの分もすべて読む** — 反映した後に run をやり直すと、最新の分だけでは
+ * 前に反映した事実が見えなくなる。
+ * @param {string} repo
+ * @param {number | string} runId
+ * @returns {Job[]}
+ */
+const allJobs = (repo, runId) =>
+  jsonLines(
+    ghOk([
+      "api",
+      "--paginate",
+      `repos/${repo}/actions/runs/${runId}/jobs?filter=all&per_page=100`,
+      "--jq",
+      ".jobs[] | {name, conclusion, steps: [.steps[]? | {name, conclusion, completed_at}]}",
+    ])
   );
+
+/**
+ * 最後に本体を本番へ出した記録を GitHub から探す。新しい 100 本ずつに区切り、見つからなければさかのぼる。
+ * @param {string} repo
+ * @param {string} [before]
+ * @returns {Deployment | null}
+ */
+export function deploymentFromGitHub(repo, before) {
+  for (let page = 1; page <= RUN_PAGES; page++) {
+    const runs = [CI_WORKFLOW, SCHEDULED_WORKFLOW].flatMap((workflow) =>
+      jsonLines(
+        ghOk([
+          "api",
+          `repos/${repo}/actions/workflows/${workflow}/runs?branch=main&per_page=${RUN_PAGE}&page=${page}`,
+          "--jq",
+          `.workflow_runs[] | ${RUN_FIELDS}`,
+        ])
+      )
+    );
+    const found = findDeployment(runs, (run) => allJobs(repo, run.id), before);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/**
+ * 完了した run が、急ぎ (`release:now`) の PR を本番へ出したか。
+ *
+ * 見る PR は「1 つ前の反映より後で、その run が反映した SHA まで」に入った分。日次の反映では複数の
+ * PR がまとめて出るので、先端の 1 本だけを見ると途中の PR の急ぎを落とす。反映していない run
+ * (時間指定のときの CI・見送り) では出さない — 出すと、まだ本番に無い PR の急ぎで前の SHA に版を打つ。
+ *
+ * @param {Run} run
+ * @param {Job[]} jobs
+ * @param {{ between: (sha: string, at: string) => string[], urgentShas: () => string[] }} read
+ *   between: 1 つ前の反映より後から sha までのコミット。urgentShas: 急ぎの PR の merge コミット
+ */
+export function releasesNow(run, jobs, read) {
+  if (run.conclusion !== "success") return false;
+  const deployment = deploymentOf(run, jobs);
+  if (deployment === null) return false;
+  const urgent = read.urgentShas();
+  if (urgent.length === 0) return false;
+  const shas = new Set(read.between(deployment.sha, deployment.at));
+  return urgent.some((sha) => shas.has(sha));
+}
+
+/**
+ * @param {string} repo
+ * @param {string} runId
+ */
+function releasesNowFromGitHub(repo, runId) {
+  const [run] = jsonLines(
+    ghOk(["api", `repos/${repo}/actions/runs/${runId}`, "--jq", RUN_FIELDS])
+  );
+  return releasesNow(run, allJobs(repo, runId), {
+    between: (sha, at) => {
+      const previous = deploymentFromGitHub(repo, at);
+      if (previous === null) return [sha];
+      return ghOk([
+        "api",
+        "--paginate",
+        `repos/${repo}/compare/${previous.sha}...${sha}?per_page=100`,
+        "--jq",
+        ".commits[].sha",
+      ])
+        .split("\n")
+        .filter(Boolean);
+    },
+    urgentShas: () =>
+      ghOk([
+        "pr",
+        "list",
+        "-R",
+        repo,
+        "--state",
+        "merged",
+        "--label",
+        "release:now",
+        "--limit",
+        "100",
+        "--json",
+        "mergeCommit",
+        "--jq",
+        ".[].mergeCommit.oid // empty",
+      ])
+        .split("\n")
+        .filter(Boolean),
+  });
 }
 
 /**
@@ -306,19 +463,23 @@ function main() {
     else rest.push(args[i]);
   }
   const [command, sha] = rest;
-  if (command === "deployed-sha") {
-    if (!repo) {
+  if (command === "deployed-sha" || command === "releases-now") {
+    if (!repo || (command === "releases-now" && !/^\d+$/.test(sha ?? ""))) {
       console.error(USAGE);
       process.exit(1);
     }
-    const deployed = deployedShaFromGitHub(repo);
+    if (command === "releases-now") {
+      console.log(String(releasesNowFromGitHub(repo, sha)));
+      return;
+    }
+    const deployed = deploymentFromGitHub(repo);
     if (deployed === null) {
       console.error(
-        `main の直近 ${RUN_LIMIT} 本の CI に、本体を本番へ出した run が無い`
+        `直近の run (workflow ごとに ${RUN_PAGE * RUN_PAGES} 本) に、本体を本番へ出したものが無い`
       );
       process.exit(EXIT_SKIP);
     }
-    console.log(deployed);
+    console.log(deployed.sha);
     return;
   }
   if (

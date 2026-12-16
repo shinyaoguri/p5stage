@@ -13,20 +13,41 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
 import * as release from "../release.mjs";
 
-const { DEPLOY_JOB, WEB_DEPLOY_STEP, deployedSha, findDeployedSha } =
-  release as {
-    DEPLOY_JOB: string;
-    WEB_DEPLOY_STEP: string;
-    deployedSha: (run: unknown) => string | null;
-    findDeployedSha: (
-      ids: string[],
-      view: (id: string) => unknown
-    ) => string | null;
-  };
+type Deployment = { sha: string; at: string };
+
+const {
+  CI_WORKFLOW,
+  SCHEDULED_WORKFLOW,
+  WEB_DEPLOY_STEP,
+  deployJobName,
+  deploymentOf,
+  findDeployment,
+  releasesNow,
+} = release as {
+  CI_WORKFLOW: string;
+  SCHEDULED_WORKFLOW: string;
+  WEB_DEPLOY_STEP: string;
+  deployJobName: (sha: string) => string;
+  deploymentOf: (run: unknown, jobs: unknown[]) => Deployment | null;
+  findDeployment: (
+    runs: unknown[],
+    jobsOf: (run: { id: number }) => unknown[],
+    before?: string
+  ) => Deployment | null;
+  releasesNow: (
+    run: unknown,
+    jobs: unknown[],
+    read: {
+      between: (sha: string, at: string) => string[];
+      urgentShas: () => string[];
+    }
+  ) => boolean;
+};
 
 const SCRIPT = fileURLToPath(new URL("../release.mjs", import.meta.url));
 
@@ -205,100 +226,278 @@ describe("notes", () => {
   });
 });
 
-/**
- * `gh run view --json headSha,jobs` の形を真似た CI の run。`web` は本体を出すステップの結論で、
- * undefined ならステップごと無い (deploy ジョブが途中で落ちた・古い形の run)。
- */
-function ciRun(
-  headSha: string,
-  { deploy = "success", web }: { deploy?: string; web?: string }
-) {
-  const steps = [
-    { name: "Cloudflare の資格情報を確認", conclusion: "success" },
-    ...(web === undefined ? [] : [{ name: WEB_DEPLOY_STEP, conclusion: web }]),
-  ];
+const SHA_A = "a".repeat(40);
+const SHA_B = "b".repeat(40);
+const SHA_C = "c".repeat(40);
+/** run の head_sha (main の先端)。反映した SHA とは別にしておき、取り違えを見つける。 */
+const TIP = "f".repeat(40);
+
+const CI = ".github/workflows/ci.yml";
+const SCHEDULED = ".github/workflows/scheduled-deploy.yml";
+/** #832 より前の deploy ジョブの名前 (SHA が無い)。 */
+const OLD_JOB = "deploy (cloudflare workers)";
+
+/** GitHub の REST API の run を真似る。終わった時刻は id 時 30 分。 */
+function runOf(id: number, over: Record<string, unknown> = {}) {
   return {
-    headSha,
-    jobs: [
-      { name: "verify", conclusion: "success", steps: [] },
-      { name: DEPLOY_JOB, conclusion: deploy, steps },
-    ],
+    id,
+    path: CI,
+    event: "push",
+    head_branch: "main",
+    head_sha: TIP,
+    updated_at: `2026-12-16T0${id}:30:00Z`,
+    conclusion: "success",
+    ...over,
   };
 }
 
-describe("deployedSha (#667)", () => {
-  it("本体を出すステップが成功した run は、その SHA を返す", () => {
-    expect(deployedSha(ciRun("aaa", { web: "success" }))).toBe("aaa");
+/**
+ * 同じく jobs を真似た、反映の 1 ジョブを含む一覧。`web` は本体を出すステップの結論で、
+ * undefined ならステップごと無い (deploy ジョブが途中で落ちた)。
+ */
+function jobsOf(
+  name: string,
+  {
+    deploy = "success",
+    web,
+    at = "2026-12-16T01:00:00Z",
+  }: { deploy?: string; web?: string; at?: string }
+) {
+  return [
+    { name: "lint / typecheck / test / build", conclusion: "success" },
+    {
+      name,
+      conclusion: deploy,
+      steps: [
+        { name: "Cloudflare の資格情報を確認", conclusion: "success" },
+        ...(web === undefined
+          ? []
+          : [{ name: WEB_DEPLOY_STEP, conclusion: web, completed_at: at }]),
+      ],
+    },
+  ];
+}
+
+const newJob = (sha: string) => `deploy / ${deployJobName(sha)}`;
+
+describe("deploymentOf (#667 / #832)", () => {
+  it("反映した SHA はジョブの名前から読む (run の head_sha = main の先端ではない)", () => {
+    const jobs = jobsOf(newJob(SHA_A), { web: "success" });
+    for (const run of [
+      runOf(1),
+      runOf(1, { path: SCHEDULED, event: "workflow_run" }),
+      runOf(1, { path: SCHEDULED, event: "workflow_dispatch" }),
+    ]) {
+      expect(deploymentOf(run, jobs)).toEqual({
+        sha: SHA_A,
+        at: "2026-12-16T01:00:00Z",
+      });
+    }
   });
 
-  it("資格情報が無くてデプロイを飛ばした run は、ジョブが成功でも選ばない", () => {
-    // guard が ready=false を出すと、以降のステップは skipped のままジョブは success で終わる
-    expect(deployedSha(ciRun("aaa", { web: "skipped" }))).toBeNull();
+  it("名前に SHA の無い run は、#832 より前の CI のときだけ head_sha を反映した SHA とみなす", () => {
+    const jobs = jobsOf(OLD_JOB, { web: "success" });
+    expect(deploymentOf(runOf(1), jobs)?.sha).toBe(TIP);
+    expect(
+      deploymentOf(runOf(1, { path: SCHEDULED, event: "workflow_run" }), jobs)
+    ).toBeNull();
+  });
+
+  it("資格情報が無い・直前に見送った run は、ジョブが成功でも選ばない", () => {
+    // 以降のステップは skipped のままジョブは success で終わる
+    expect(
+      deploymentOf(runOf(1), jobsOf(newJob(SHA_A), { web: "skipped" }))
+    ).toBeNull();
   });
 
   it("deploy ジョブが落ちた・本体のステップまで進まなかった run は選ばない", () => {
-    expect(
-      deployedSha(ciRun("aaa", { deploy: "failure", web: "failure" }))
-    ).toBeNull();
-    expect(
-      deployedSha(ciRun("aaa", { deploy: "failure", web: "skipped" }))
-    ).toBeNull();
-    expect(deployedSha(ciRun("aaa", { deploy: "failure" }))).toBeNull();
+    for (const web of ["success", "failure", "skipped", undefined]) {
+      expect(
+        deploymentOf(
+          runOf(1),
+          jobsOf(newJob(SHA_A), { deploy: "failure", web })
+        )
+      ).toBeNull();
+    }
   });
 
-  it("deploy ジョブが無い run は選ばない", () => {
-    expect(deployedSha({ headSha: "aaa", jobs: [] })).toBeNull();
+  it("deploy ジョブが無い・ジョブごと skip された run は選ばない", () => {
+    expect(deploymentOf(runOf(1), [])).toBeNull();
+    expect(
+      deploymentOf(runOf(1), [{ name: "deploy", conclusion: "skipped" }])
+    ).toBeNull();
+  });
+
+  it("PR の CI・main 以外の枝・関係ない workflow は数えない", () => {
+    const jobs = jobsOf(newJob(SHA_A), { web: "success" });
+    for (const over of [
+      { event: "pull_request" },
+      { head_branch: "feat/x" },
+      { path: SCHEDULED, event: "workflow_dispatch", head_branch: "feat/x" },
+      { path: ".github/workflows/other.yml" },
+    ]) {
+      expect(deploymentOf(runOf(1, over), jobs)).toBeNull();
+    }
+  });
+
+  it("やり直した run は、失敗した分があっても反映した分の中で最後のものを選ぶ", () => {
+    expect(
+      deploymentOf(runOf(1), [
+        ...jobsOf(newJob(SHA_A), { web: "success" }),
+        ...jobsOf(newJob(SHA_A), {
+          web: "success",
+          at: "2026-12-16T02:00:00Z",
+        }),
+        ...jobsOf(newJob(SHA_A), { deploy: "failure", web: "failure" }),
+      ])?.at
+    ).toBe("2026-12-16T02:00:00Z");
   });
 });
 
-describe("findDeployedSha (#667)", () => {
-  const viewer = (runs: Record<string, ReturnType<typeof ciRun>>) => {
-    const viewed: string[] = [];
-    const view = (id: string) => {
-      viewed.push(id);
-      const r = runs[id];
-      if (r === undefined) throw new Error(`run ${id} は無い`);
-      return r;
+describe("findDeployment (#667 / #832)", () => {
+  const reader = (jobs: Record<number, ReturnType<typeof jobsOf>>) => {
+    const viewed: number[] = [];
+    const read = (run: { id: number }) => {
+      viewed.push(run.id);
+      const found = jobs[run.id];
+      if (found === undefined) throw new Error(`run ${run.id} は無い`);
+      return found;
     };
-    return { view, viewed };
+    return { read, viewed };
   };
+  const shipped = (sha: string, time: string) =>
+    jobsOf(newJob(sha), { web: "success", at: `2026-12-16T${time}Z` });
 
-  it("最新の run がデプロイを飛ばしていたら、その前に本体を実際に出した SHA を選ぶ", () => {
-    const { view, viewed } = viewer({
-      "3": ciRun("ccc", { web: "skipped" }),
-      "2": ciRun("bbb", { web: "success" }),
-      "1": ciRun("aaa", { web: "success" }),
+  it("最新の run が反映していなければ、その前に実際に出した SHA を選ぶ", () => {
+    const { read, viewed } = reader({
+      3: jobsOf(newJob(SHA_C), { web: "skipped" }),
+      2: shipped(SHA_B, "02:20:00"),
+      1: shipped(SHA_A, "01:20:00"),
     });
-    expect(findDeployedSha(["3", "2", "1"], view)).toBe("bbb");
-    // 見つけたら、それより古い run は見に行かない
-    expect(viewed).toEqual(["3", "2"]);
+    expect(findDeployment([runOf(3), runOf(2), runOf(1)], read)?.sha).toBe(
+      SHA_B
+    );
+    // 見つけた時刻より前に終わった run は見に行かない
+    expect(viewed).toEqual([3, 2]);
+  });
+
+  it("run の並びではなく、本体を出し終えた時刻で選ぶ (2 つの workflow をまたぐ)", () => {
+    const emergency = runOf(1, {
+      path: SCHEDULED,
+      event: "workflow_dispatch",
+      updated_at: "2026-12-16T05:00:00Z",
+    });
+    const { read } = reader({
+      1: shipped(SHA_A, "04:50:00"),
+      4: shipped(SHA_B, "04:20:00"),
+    });
+    expect(findDeployment([runOf(4), emergency], read)?.sha).toBe(SHA_A);
+  });
+
+  it("後から終わった run の中の反映が古ければ、新しい反映を選ぶ", () => {
+    // CI は反映の後に ci-gate などが続く。終わりが後でも、反映は先のことがある
+    const { read } = reader({
+      5: shipped(SHA_A, "03:00:00"),
+      4: shipped(SHA_B, "04:00:00"),
+    });
+    expect(findDeployment([runOf(5), runOf(4)], read)?.sha).toBe(SHA_B);
+  });
+
+  it("before を渡すと、それより前の反映を選ぶ", () => {
+    const { read } = reader({
+      2: shipped(SHA_B, "02:20:00"),
+      1: shipped(SHA_A, "01:20:00"),
+    });
+    expect(
+      findDeployment([runOf(2), runOf(1)], read, "2026-12-16T02:20:00Z")?.sha
+    ).toBe(SHA_A);
   });
 
   it("どの run も本体を本番へ出していなければ null (タグを作らない)", () => {
-    const { view } = viewer({
-      "2": ciRun("bbb", { web: "skipped" }),
-      "1": ciRun("aaa", { deploy: "failure", web: "failure" }),
+    const { read } = reader({
+      2: jobsOf(newJob(SHA_B), { web: "skipped" }),
+      1: jobsOf(newJob(SHA_A), { deploy: "failure", web: "failure" }),
     });
-    expect(findDeployedSha(["2", "1"], view)).toBeNull();
-    expect(findDeployedSha([], view)).toBeNull();
+    expect(findDeployment([runOf(2), runOf(1)], read)).toBeNull();
+    expect(findDeployment([], read)).toBeNull();
   });
 });
 
-describe("ワークフローとスクリプトの整合 (#667)", () => {
-  const read = (path: string) =>
-    readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
+describe("releasesNow (release:now — #832)", () => {
+  /** range は反映に含まれるコミット、urgent は急ぎの PR の merge コミット。 */
+  const read = (range: string[], urgent: string[]) => ({
+    between: (sha: string) => {
+      expect(sha).toBe(SHA_B);
+      return range;
+    },
+    urgentShas: () => urgent,
+  });
+  const reflected = jobsOf(newJob(SHA_B), { web: "success" });
+  const scheduled = runOf(1, { path: SCHEDULED, event: "workflow_run" });
 
-  it("ci.yml の deploy ジョブとステップの名前が release.mjs と揃っている", () => {
-    const ci = read("../../.github/workflows/ci.yml");
-    const deployJob =
-      /\n {2}deploy:\n([\s\S]*?)\n {2}[\w-]+:\n/.exec(ci)?.[1] ?? "";
-    expect(deployJob).toContain(`name: ${DEPLOY_JOB}`);
-    expect(deployJob).toContain(`- name: ${WEB_DEPLOY_STEP}`);
+  it("マージのたびの反映: 反映した PR が急ぎなら出す", () => {
+    const run = runOf(1, { head_sha: SHA_B });
+    expect(releasesNow(run, reflected, read([SHA_B], [SHA_B]))).toBe(true);
+    expect(releasesNow(run, reflected, read([SHA_B], [SHA_C]))).toBe(false);
+    expect(releasesNow(run, reflected, read([SHA_B], []))).toBe(false);
   });
 
-  it("release.yml は本番に出た SHA を release.mjs で選ぶ (ジョブの成否だけで選ばない)", () => {
-    const release = read("../../.github/workflows/release.yml");
-    expect(release).toContain("node scripts/release.mjs deployed-sha");
-    expect(release).not.toContain('.conclusion == "success"');
+  it("日次の反映枠: まとめて出た途中の PR が急ぎでも出し、まだ出ていない先端の PR では出さない", () => {
+    const range = [SHA_A, SHA_B];
+    expect(releasesNow(scheduled, reflected, read(range, [SHA_A]))).toBe(true);
+    // run の head_sha (TIP) の PR が急ぎでも、反映したのは SHA_B まで
+    expect(releasesNow(scheduled, reflected, read(range, [TIP]))).toBe(false);
+  });
+
+  it("反映しなかった run (時間指定のときの CI・見送り) では、急ぎの PR があっても出さない", () => {
+    const all = read([SHA_B], [SHA_B, TIP]);
+    expect(
+      releasesNow(runOf(1), [{ name: "deploy", conclusion: "skipped" }], all)
+    ).toBe(false);
+    expect(
+      releasesNow(scheduled, jobsOf(newJob(SHA_B), { web: "skipped" }), all)
+    ).toBe(false);
+  });
+
+  it("失敗で終わった run・PR の CI では出さない", () => {
+    const all = read([SHA_B], [SHA_B]);
+    for (const over of [{ conclusion: "failure" }, { event: "pull_request" }]) {
+      expect(releasesNow(runOf(1, over), reflected, all)).toBe(false);
+    }
+  });
+});
+
+describe("ワークフローとスクリプトの整合 (#667 / #832)", () => {
+  const read = (name: string) =>
+    readFileSync(
+      fileURLToPath(
+        new URL(`../../.github/workflows/${name}`, import.meta.url)
+      ),
+      "utf8"
+    );
+
+  it("deploy.yml のジョブとステップの名前が release.mjs と揃っている", () => {
+    const { jobs } = parse(read("deploy.yml"));
+    expect(jobs.deploy.name).toBe(deployJobName("${{ inputs.sha }}"));
+    expect(jobs.deploy.steps.map((s: { name?: string }) => s.name)).toContain(
+      WEB_DEPLOY_STEP
+    );
+  });
+
+  it("release.yml は本番に出た SHA と急ぎの判定を release.mjs に任せる", () => {
+    const body = read("release.yml");
+    expect(body).toContain("node scripts/release.mjs deployed-sha");
+    expect(body).toContain("node scripts/release.mjs releases-now");
+    expect(body).not.toContain('.conclusion == "success"');
+    // 完了した run の head_sha を反映した SHA とみなさない
+    expect(body).not.toContain("workflow_run.head_sha");
+  });
+
+  it("release.yml は、反映する workflow の両方の完了で起きる", () => {
+    const { on } = parse(read("release.yml"));
+    expect(on.workflow_run.workflows).toEqual([
+      parse(read(CI_WORKFLOW)).name,
+      parse(read(SCHEDULED_WORKFLOW)).name,
+    ]);
   });
 });

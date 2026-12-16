@@ -22,7 +22,7 @@ Milestone の並びとその理由・原則は `docs/roadmap.md` (ADR 0074)。
 ここには写さない。required check は集約ジョブ `ci-gate` 1 本。可逆な変更の PR は
 `gh pr merge <番号> --auto --squash` で CI green を待って自動マージする。
 CI の完了を `gh run watch` で待たない (期限が無い)。
-merge で本番へ出たものは、日次の `release.yml` が本番の SHA に版のタグと Release を打つ
+本番へ出たものは、日次の `release.yml` が本番の SHA に版のタグと Release を打つ
 (ADR 0049。タグは手で打たない。急ぐときは PR に `release:now`)。
 
 **web (本体) に PR プレビュー URL は出ない。** Durable Object を持つ Worker には
@@ -57,7 +57,8 @@ WebP (#297)、手で触っての確認は手元の `npm run dev`。
 正本は `docs/agent-operations.md` (ADR 0141。代表例の表と、ツールごとに設定で強制できる範囲)。
 ツールの設定に無い書き方のコマンドでも、同じ方針に従う。
 
-- **本番へ届く経路は PR の merge だけ。** merge 後のデプロイと版は CI と `release.yml` が自動で出す
+- **本番へ届く経路は PR の merge だけ。** merge 後のデプロイと版は CI と `release.yml` が自動で出す。
+  反映の時刻・凍結・緊急反映は持ち主が決めて起こす (ADR 0147)
 - **確かめてから行う**: force push、`git stash drop` / `clear` (stash は全 worktree で共有)、
   CI の再実行、`release:now` ラベル、本番のデータを読む操作、不可逆な変更の PR の merge
 - **行わない**: 手動のデプロイと巻き戻し、本番の secret・D1・R2 の変更、手動のリリースとタグ、

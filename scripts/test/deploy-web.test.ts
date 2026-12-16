@@ -11,7 +11,7 @@
 
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -97,19 +97,67 @@ describe("deploy-web.sh", () => {
 });
 
 describe("ワークフローとスクリプトの整合", () => {
-  const ci = readFileSync(
-    fileURLToPath(new URL("../../.github/workflows/ci.yml", import.meta.url)),
-    "utf8"
+  const workflows = fileURLToPath(
+    new URL("../../.github/workflows", import.meta.url)
   );
-  const deployJob =
-    /\n {2}deploy:\n([\s\S]*?)\n {2}[\w-]+:\n/.exec(ci)?.[1] ?? "";
+  const read = (name: string) => readFileSync(join(workflows, name), "utf8");
 
   it("deploy ジョブは本体を deploy-web.sh だけで出す", () => {
+    const deployJob =
+      /\n {2}deploy:\n([\s\S]*)$/.exec(read("deploy.yml"))?.[1] ?? "";
     expect(deployJob).toContain("scripts/deploy-web.sh");
     // マイグレーションや本体のデプロイを、失敗を無視して続けられる形で別に書いていない。
     // ジョブに残る `wrangler deploy` は preview (apps/preview) の 1 つだけ。
     expect(deployJob).not.toContain("d1 migrations apply");
     expect(deployJob.match(/wrangler deploy/g) ?? []).toHaveLength(1);
     expect(deployJob).not.toMatch(/continue-on-error|\|\| true/);
+  });
+
+  it("本番へ出す手順は deploy.yml にしか無い (#832)", () => {
+    const others = readdirSync(workflows).filter((n) => n !== "deploy.yml");
+    expect(others).toContain("ci.yml");
+    for (const name of others) {
+      const body = read(name);
+      expect(body, name).not.toContain("deploy-web.sh");
+      expect(body, name).not.toMatch(/run: npm run deploy/);
+      // PR の `wrangler deploy --dry-run` は版を作らない (ADR 0088)
+      expect(body, name).not.toMatch(/run: npx wrangler deploy(?! --dry-run)/);
+    }
+  });
+
+  describe("Worker の版に残す SHA (#832)", () => {
+    // 本体を出すコマンドは既定のまま動かす。**本物の wrangler に届かないよう、偽の npx を PATH の先頭に
+    // 置き、手元の Node の置き場は見せない** (守りが壊れても本番に触れない)。
+    const runDefault = async (env: Record<string, string>) => {
+      await writeFile(
+        join(dir, "npx"),
+        `#!/usr/bin/env bash\necho "npx $*" >> ${JSON.stringify(calls)}\n`,
+        { mode: 0o755 }
+      );
+      const child = spawn("bash", [SCRIPT], {
+        env: {
+          PATH: `${dir}:/usr/bin:/bin`,
+          // run の SHA (日次の反映枠では main の先端)。代わりに使ってはいけない
+          GITHUB_SHA: "f".repeat(40),
+          DEPLOY_MIGRATE_CMD: await fake("migrate", 0),
+          ...env,
+        },
+      });
+      return new Promise((resolve) => child.on("close", resolve));
+    };
+
+    it("反映する SHA (DEPLOY_SHA) を残す", async () => {
+      const sha = "a".repeat(40);
+      expect(await runDefault({ DEPLOY_SHA: sha })).toBe(0);
+      expect(await called()).toEqual([
+        "migrate",
+        `npx wrangler deploy --message ${sha}`,
+      ]);
+    });
+
+    it("渡されなければ、マイグレーションも本体も出さずに落ちる", async () => {
+      expect(await runDefault({})).not.toBe(0);
+      expect(await called()).toEqual([]);
+    });
   });
 });
