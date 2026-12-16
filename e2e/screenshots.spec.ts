@@ -570,7 +570,12 @@ const SHOTS = [
   {
     file: "fork-dialog-license.png",
     caption:
-      "派生のダイアログ — 派生も CC BY 4.0 になることを言うだけで、選ばせない (#630)",
+      "派生の作成 — 作品名と公開範囲を選び、保存先とライセンスを確認する (#975)",
+  },
+  {
+    file: "fork-visibility-motion.webp",
+    caption:
+      "派生の作成 (390) — 限定公開の作品から公開を選んだときだけ注意を出す (#975)",
   },
   {
     file: "sketch-license-badge.png",
@@ -837,7 +842,7 @@ function run(command: string, args: readonly string[]): void {
  * 録画を閉じて、アニメーション WebP として `OUT` へ書く。
  *
  * - `from` … 録画の頭からの秒数。ここから後ろだけを使う (読み込みを映さない)
- * - `clip` … 切り出す範囲 (CSS px。録画は `MOTION_VIEWPORT` の大きさで撮るので 1:1)
+ * - `clip` … 切り出す範囲 (CSS px。録画とビューポートの大きさをそろえて 1:1)
  *
  * **WebP は可逆で束ねる** (`img2webp` の既定)。`-mixed` / `-lossy` は使わない —
  * 非可逆の段差は描画の不具合と見分けがつかない。大きすぎるときだけ
@@ -863,6 +868,7 @@ async function saveMotion(
   if (video === null) {
     throw new Error("録画が有効になっていません (コンテキストの recordVideo)");
   }
+  const viewport = page.viewportSize() ?? MOTION_VIEWPORT;
   // 録画はページを閉じるまで書き終わらない。
   await page.close();
   const webm = testInfo.outputPath("motion.webm");
@@ -879,13 +885,11 @@ async function saveMotion(
   const left = Math.max(0, Math.floor(clip.x - MOTION_PADDING));
   const top = Math.max(0, Math.floor(clip.y - MOTION_PADDING));
   const width =
-    Math.min(
-      MOTION_VIEWPORT.width,
-      Math.ceil(clip.x + clip.width + MOTION_PADDING)
-    ) - left;
+    Math.min(viewport.width, Math.ceil(clip.x + clip.width + MOTION_PADDING)) -
+    left;
   const height =
     Math.min(
-      MOTION_VIEWPORT.height,
+      viewport.height,
       Math.ceil(clip.y + clip.height + MOTION_PADDING)
     ) - top;
   const frames = testInfo.outputPath("frames");
@@ -2611,7 +2615,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.screenshot({ path: `${OUT}/sketch-info-panel.png` });
   });
 
-  test("ライセンス @shots", async ({ page }) => {
+  test("派生の作成 @shots", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await login(page);
@@ -2625,6 +2629,40 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#fork-license-note")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/fork-dialog-license.png` });
+  });
+
+  test("派生の作成 (動き) @shots", async ({ browser }, testInfo) => {
+    const size = { width: 390, height: 844 };
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: size,
+      recordVideo: { dir: testInfo.outputPath("video"), size },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      await openEditor(page);
+      await login(page);
+      await page.goto(`/@${SEED_AUTHOR}/E2EForeignUnl001`);
+      await page.locator("#sketch-fork-button").click();
+      const dialog = page.locator("#fork-dialog");
+      await expect(dialog).toBeVisible();
+      await settle(page);
+      const from = (Date.now() - startedAt) / 1000;
+      await page.waitForTimeout(700);
+      await dialog.getByRole("textbox").fill("星の軌道");
+      await dialog.getByRole("radio", { name: "公開", exact: true }).check();
+      await page.waitForTimeout(1800);
+      await dialog.getByRole("radio", { name: "限定公開" }).check();
+      await page.waitForTimeout(900);
+      await saveMotion(page, testInfo, {
+        file: "fork-visibility-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...size },
+      });
+    } finally {
+      await context.close();
+    }
   });
 
   test("作品ページのライセンス @shots", async ({ page }) => {

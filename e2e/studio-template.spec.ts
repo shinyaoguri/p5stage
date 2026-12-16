@@ -88,7 +88,13 @@ test.describe("雛形と系譜", () => {
       );
       await expect(start).toHaveText("この雛形から始める");
       await start.click();
-      await expect(member.locator("#fork-dialog")).toBeVisible();
+      const dialog = member.locator("#fork-dialog");
+      await expect(dialog.getByRole("textbox", { name: "作品名" })).toHaveValue(
+        "円の雛形"
+      );
+      await expect(
+        dialog.getByRole("link", { name: /円の雛形/ })
+      ).toHaveAttribute("href", new RegExp(`/${templateId}$`));
       await member.locator("#fork-confirm").click();
 
       // 行き先はエディタ (作品ページの「派生させる」と同じ)。

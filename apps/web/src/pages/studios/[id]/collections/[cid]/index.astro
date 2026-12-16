@@ -559,7 +559,8 @@ const awarded = entry.entries.some((item) => item.award !== null);
               type="button"
               data-start-template
               data-sketch-id={entry.template.sketch.id}
-              data-own={entry.template.sketch.ownerId === viewerId ? "1" : "0"}
+              data-owner-login={entry.template.sketch.ownerLogin}
+              data-sketch-title={entry.template.sketch.title}
               data-visibility={entry.template.sketch.visibility}
             >
               この雛形から始める

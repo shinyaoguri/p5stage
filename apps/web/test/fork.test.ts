@@ -1,16 +1,13 @@
-/**
- * フォークしてよいか、どの経路で作るかの判断 (Phase 4-3)。
- *
- * ここが決めるのは 2 つ。**GitHub 側で何をするか** (自分の Gist は fork できないので
- * 経路が分かれる) と、**そのまま複製してよい中身か**。中身の判断は取り込み (2-6) と
- * 同じ規則で、理由も同じ — 欠けたまま受け入れると、フォーク先の次の保存で
- * そのファイルが消える。
- */
+/** 派生に使う作品名・公開範囲と、親のファイルを複製してよいかの判定。 */
 
 import { MAX_USER_FILE_COUNT } from "@p5stage/shared";
 import { describe, expect, it } from "vitest";
 
-import { planSketchFork, type ForkSource } from "../src/lib/sketches/fork";
+import {
+  parseForkInput,
+  planSketchFork,
+  type ForkSource,
+} from "../src/lib/sketches/fork";
 
 const DIGEST = "a".repeat(64);
 
@@ -37,6 +34,41 @@ function source(overrides: Partial<ForkSource> = {}): ForkSource {
     ...overrides,
   };
 }
+
+describe("parseForkInput", () => {
+  const parent = { title: "派生元", visibility: "public" } as const;
+  const defaults = { ...parent, sourceVisibility: "public" };
+
+  it("省略した項目だけを親から引き継ぎ、ライセンスは受け取らない", () => {
+    expect(parseForkInput({ license: "MIT" }, parent)).toEqual(defaults);
+    expect(parseForkInput({ visibility: "unlisted" }, parent)).toEqual({
+      ...defaults,
+      visibility: "unlisted",
+    });
+    expect(parseForkInput({ title: "  星  の軌道  " }, parent)).toEqual({
+      ...defaults,
+      title: "星 の軌道",
+    });
+  });
+
+  it("作品名は100文字まで。空欄や不正な公開範囲を黙って補わない", () => {
+    const title = "星".repeat(100);
+    expect(parseForkInput({ title }, parent).title).toBe(title);
+    for (const body of [
+      null,
+      [],
+      { title: title + "星" },
+      { title: "  " },
+      { title: null },
+      { title: 1 },
+      { visibility: "private" },
+      { visibility: null },
+      { sourceVisibility: 123 },
+    ]) {
+      expect(() => parseForkInput(body, parent)).toThrow();
+    }
+  });
+});
 
 describe("planSketchFork", () => {
   it("読めた Gist は受け入れる (経路は相手を問わず新しい Gist の作成 — #445)", () => {

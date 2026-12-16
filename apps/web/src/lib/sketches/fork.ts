@@ -16,6 +16,40 @@ import {
 } from "@p5stage/shared";
 
 import { checkManifest } from "../assets/manifest-check";
+import {
+  isVisibility,
+  normalizeTitle,
+  SketchInputError,
+  type Visibility,
+} from "./sketch";
+
+/** ダイアログで選んだ値と、その時点で見えていた派生元の公開範囲 (#975)。 */
+export interface ForkInput {
+  readonly title: string;
+  readonly visibility: Visibility;
+  readonly sourceVisibility: Visibility;
+}
+
+/** 本文を送らない従来の呼び出しでは、今までどおり親の値を引き継ぐ。 */
+export function parseForkInput(
+  body: unknown,
+  parent: Pick<ForkInput, "title" | "visibility">
+): ForkInput {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new SketchInputError("本文が不正です");
+  }
+  const title = "title" in body ? body.title : parent.title;
+  if (typeof title !== "string" || title.trim() === "") {
+    throw new SketchInputError("作品名を入力してください");
+  }
+  const visibility = "visibility" in body ? body.visibility : parent.visibility;
+  const sourceVisibility =
+    "sourceVisibility" in body ? body.sourceVisibility : parent.visibility;
+  if (!isVisibility(visibility) || !isVisibility(sourceVisibility)) {
+    throw new SketchInputError("公開範囲の指定が不正です");
+  }
+  return { title: normalizeTitle(title), visibility, sourceVisibility };
+}
 
 /** 判断に要る、GitHub から読んだ**親の** Gist の姿。 */
 export interface ForkSource {

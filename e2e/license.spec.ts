@@ -132,9 +132,11 @@ test.describe("作品のライセンス (CC BY 4.0 に一本化)", () => {
 
     // ダイアログは選ばせず、何になるかを言うだけ。
     await expect(page.locator("#fork-license-select")).toHaveCount(0);
-    await expect(page.locator("#fork-license-note")).toContainText(
-      "派生の作品も CC BY 4.0"
-    );
+    await expect(
+      page
+        .locator("#fork-license-note")
+        .getByRole("link", { name: "CC BY 4.0" })
+    ).toHaveAttribute("href", CC_BY_URL);
 
     await page.locator("#fork-confirm").click();
     await page.waitForURL(/\/edit\?sketch=/);

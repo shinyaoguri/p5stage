@@ -373,14 +373,17 @@ test.describe("作品ページの「共有」", () => {
     // 派生のダイアログは、変えた後の公開範囲で話す。
     await openShareMenu(page);
     await page.locator("#sketch-copy-button").click();
-    const before = await page.locator("#fork-dialog").innerText();
+    const dialog = page.locator("#fork-dialog");
+    await expect(
+      dialog.getByRole("radio", { name: "公開", exact: true })
+    ).toBeChecked();
     await page.keyboard.press("Escape");
     await switchVisibility(page, "unlisted");
     await expect(chip).toBeVisible();
     await openShareMenu(page);
     await page.locator("#sketch-copy-button").click();
     await expect(page.locator("#fork-dialog")).toHaveCount(1);
-    expect(await page.locator("#fork-dialog").innerText()).not.toBe(before);
+    await expect(dialog.getByRole("radio", { name: "限定公開" })).toBeChecked();
   });
 
   test("ページの HTML が古くても、今の公開範囲に直す", async ({ page }) => {
