@@ -329,6 +329,201 @@ describe("自動保存は実行した中身を送る (#665)", () => {
   });
 });
 
+describe("構文エラーの実行を自動保存から外す (#959)", () => {
+  const RUN_A = { "index.html": "<!doctype html>", "sketch.js": "// A" };
+  const BROKEN = { "index.html": "<!doctype html>", "sketch.js": "if (" };
+  const RUN_C = { "index.html": "<!doctype html>", "sketch.js": "// C" };
+
+  /** 構文の答えを手で返せる実行。 */
+  function deferred(): {
+    promise: Promise<"syntax-error" | null>;
+    resolve: (value: "syntax-error" | null) => void;
+  } {
+    let resolve: (value: "syntax-error" | null) => void = () => {};
+    const promise = new Promise<"syntax-error" | null>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  function createEditingSaver(): {
+    saver: SketchSaver;
+    states: SaveState[];
+    edit: (files: Record<string, string>) => void;
+  } {
+    let current: Record<string, string> = FILES;
+    const states: SaveState[] = [];
+    const saver = new SketchSaver({
+      getFiles: () => current,
+      onState: (state) => states.push(state),
+      sketchId: "SKETCH0000000000",
+    });
+    saver.adopt("SKETCH0000000000", GIST, FILES);
+    return {
+      saver,
+      states,
+      edit: (files) => {
+        current = files;
+        saver.markDirty();
+      },
+    };
+  }
+
+  const sentFiles = (calls: Call[]) =>
+    calls.map((call) => (call.body as { files: unknown }).files);
+
+  it("構文エラーのある実行は送らず、外したことを知らせる", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+
+    edit(BROKEN);
+    saver.scheduleCheckedSave(BROKEN, Promise.resolve("syntax-error"));
+    await vi.runAllTimersAsync();
+
+    expect(calls).toEqual([]);
+    expect(saver.state.skippedRun).toBe("syntax-error");
+    expect(saver.state.status).toBe("dirty");
+    // 送っていないので、下書きは消さない。
+    expect(saver.hasUnsentChanges).toBe(true);
+  });
+
+  it("構文エラーの無い実行は今までどおり送る", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+
+    edit(RUN_A);
+    saver.scheduleCheckedSave(RUN_A, Promise.resolve(null));
+    await vi.runAllTimersAsync();
+
+    expect(sentFiles(calls)).toEqual([RUN_A]);
+    expect(saver.state.skippedRun).toBeNull();
+  });
+
+  it("直して実行したら、外したことを下ろして送る", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+
+    edit(BROKEN);
+    saver.scheduleCheckedSave(BROKEN, Promise.resolve("syntax-error"));
+    await vi.runAllTimersAsync();
+    edit(RUN_C);
+    saver.scheduleCheckedSave(RUN_C, Promise.resolve(null));
+    await vi.runAllTimersAsync();
+
+    expect(sentFiles(calls)).toEqual([RUN_C]);
+    expect(saver.state.skippedRun).toBeNull();
+  });
+
+  it("予約していた前の動く実行は取り消さない (直前の動く版として送る)", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+
+    edit(RUN_A);
+    saver.scheduleCheckedSave(RUN_A, Promise.resolve(null));
+    edit(BROKEN);
+    saver.scheduleCheckedSave(BROKEN, Promise.resolve("syntax-error"));
+    await vi.runAllTimersAsync();
+
+    expect(sentFiles(calls)).toEqual([RUN_A]);
+    expect(saver.state.skippedRun).toBe("syntax-error");
+  });
+
+  it("答えは実行した順に当てる (後の構文エラーの答えが先に着いても、前の動く実行を送る)", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+    const first = deferred();
+
+    edit(RUN_A);
+    saver.scheduleCheckedSave(RUN_A, first.promise);
+    edit(BROKEN);
+    saver.scheduleCheckedSave(BROKEN, Promise.resolve("syntax-error"));
+    await vi.advanceTimersByTimeAsync(10);
+    // 後の答えは先に着いているが、前の答えを待っている。
+    expect(saver.state.skippedRun).toBeNull();
+    first.resolve(null);
+    await vi.runAllTimersAsync();
+
+    expect(sentFiles(calls)).toEqual([RUN_A]);
+    expect(saver.state.skippedRun).toBe("syntax-error");
+  });
+
+  it("手動保存は構文エラーがあっても送り、外したことを下ろす", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+
+    edit(BROKEN);
+    saver.scheduleCheckedSave(BROKEN, Promise.resolve("syntax-error"));
+    await vi.runAllTimersAsync();
+    await saver.saveNow();
+
+    expect(sentFiles(calls)).toEqual([BROKEN]);
+    expect(saver.state.skippedRun).toBeNull();
+    expect(saver.state.status).toBe("saved");
+  });
+
+  it("答えを待つ間に手動保存したら、その答えでは予約し直さない (古い実行で上書きしない)", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+    const answer = deferred();
+
+    edit(RUN_A);
+    saver.scheduleCheckedSave(RUN_A, answer.promise);
+    // 実行の後に打ってから保存した。送るのは保存した時点の中身。
+    edit(RUN_C);
+    await saver.saveNow();
+    answer.resolve(null);
+    await vi.runAllTimersAsync();
+
+    expect(sentFiles(calls)).toEqual([RUN_C]);
+  });
+
+  it("答えを待つ間に別の作品へ切り替えたら、前の作品の実行は送らない", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+    const answer = deferred();
+
+    edit(RUN_A);
+    saver.scheduleCheckedSave(RUN_A, answer.promise);
+    saver.adopt("OTHER00000000000", { ...GIST, id: "other" }, FILES);
+    answer.resolve(null);
+    await vi.runAllTimersAsync();
+
+    expect(calls).toEqual([]);
+  });
+
+  it("答えが来なければ、今までどおり送る", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+
+    edit(RUN_A);
+    saver.scheduleCheckedSave(RUN_A, new Promise(() => {}));
+    await vi.runAllTimersAsync();
+
+    expect(sentFiles(calls)).toEqual([RUN_A]);
+  });
+
+  it("答えが失敗しても、今までどおり送る", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+
+    edit(RUN_A);
+    saver.scheduleCheckedSave(RUN_A, Promise.reject(new Error("worker")));
+    await vi.runAllTimersAsync();
+
+    expect(sentFiles(calls)).toEqual([RUN_A]);
+  });
+
+  it("Gist がまだ無い作品では、外したとは言わない (そもそも自動保存しない)", async () => {
+    stubApi();
+    const { saver } = createSaver();
+
+    saver.scheduleCheckedSave(BROKEN, Promise.resolve("syntax-error"));
+    await vi.runAllTimersAsync();
+
+    expect(saver.state.skippedRun).toBeNull();
+  });
+});
+
 describe("一覧に載せない理由 (#551)", () => {
   function holdSaver(): { saver: SketchSaver; holds: unknown[] } {
     const holds: unknown[] = [];

@@ -15,6 +15,7 @@ import {
   readDraftFile,
   readGistFiles,
   replaceEditorContent,
+  saveButton,
   saveNewSketch,
 } from "./helpers";
 
@@ -54,4 +55,52 @@ test("実行の後に打った分は自動保存に載らず、下書きに残�
   expect(saved["sketch.js"]).not.toContain("TYPED_AFTER_RUN");
   // 打った分は捨てない。下書きに残り、次の実行か保存で送る。
   await expect.poll(() => readDraftFile(page)).toContain("TYPED_AFTER_RUN");
+});
+
+test("構文エラーのある実行は自動保存せず、直して実行したら保存する (#959)", async ({
+  page,
+}) => {
+  await openEditor(page);
+  await login(page);
+  const id = await saveNewSketch(page, "E2E 構文エラーの実行", "unlisted");
+  const gistId = await gistIdOf(page, id);
+
+  const puts: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "PUT" &&
+      request.url().endsWith(`/api/sketches/${id}/files`)
+    ) {
+      puts.push(request.url());
+    }
+  });
+
+  await replaceEditorContent(page, "// BROKEN_RUN\nfunction draw( {\n");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  // 外したことは保存のボタンが言う。答えは言語サービスから非同期に来る。
+  await expect(saveButton(page)).toHaveAttribute(
+    "data-skipped-run",
+    "syntax-error"
+  );
+  // 間引きの待ち (1.5 秒) を過ぎても送らない。
+  await page.waitForTimeout(2500);
+  expect(puts).toEqual([]);
+  expect(
+    (await readGistFiles(page.request, gistId))["sketch.js"]
+  ).not.toContain("BROKEN_RUN");
+  // 送っていない中身は下書きに残る。
+  await expect.poll(() => readDraftFile(page)).toContain("BROKEN_RUN");
+
+  const autosaved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      response.url().endsWith(`/api/sketches/${id}/files`)
+  );
+  await replaceEditorContent(page, "// FIXED_RUN\nfunction draw() {}\n");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  expect((await autosaved).status()).toBe(200);
+  await expect(saveButton(page)).not.toHaveAttribute("data-skipped-run");
+  expect((await readGistFiles(page.request, gistId))["sketch.js"]).toContain(
+    "FIXED_RUN"
+  );
 });

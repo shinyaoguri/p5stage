@@ -11,6 +11,7 @@ import {
   describeDraft,
   describeSaveState,
   saveButtonTitle,
+  SKIPPED_SYNTAX_ERROR_MESSAGE,
 } from "../src/scripts/sketch/save-panel";
 import type { SaveState } from "../src/scripts/sketch/sketch-saver";
 import { formatSavedAt } from "../src/scripts/ui/format-saved-at";
@@ -22,6 +23,7 @@ const DIRTY: SaveState = {
   savedAt: null,
   message: null,
   savedFiles: null,
+  skippedRun: null,
 };
 
 const DRAFT_AT = Date.UTC(2026, 7, 12, 5, 30);
@@ -51,5 +53,36 @@ describe("saveButtonTitle", () => {
       `保存 — ${describeSaveState(saved)}`
     );
     expect(saveButtonTitle(saved, null)).not.toContain("下書き");
+  });
+});
+
+describe("describeSaveState — 構文エラーで外した実行 (#959)", () => {
+  it("未保存の変更に続けて、最後の実行を自動保存していないことを言う", () => {
+    expect(describeSaveState({ ...DIRTY, skippedRun: "syntax-error" })).toBe(
+      `未保存の変更があります。${SKIPPED_SYNTAX_ERROR_MESSAGE}`
+    );
+  });
+
+  it("前の実行の保存が着いても、外したことは言い続ける", () => {
+    const saved: SaveState = {
+      ...DIRTY,
+      status: "saved",
+      savedAt: DRAFT_AT,
+      skippedRun: "syntax-error",
+    };
+    expect(describeSaveState(saved)).toBe(
+      `保存しました (${formatSavedAt(DRAFT_AT)})。${SKIPPED_SYNTAX_ERROR_MESSAGE}`
+    );
+  });
+
+  it("失敗の理由は外したことより優先する", () => {
+    expect(
+      describeSaveState({
+        ...DIRTY,
+        status: "error",
+        message: "保存できませんでした",
+        skippedRun: "syntax-error",
+      })
+    ).toBe("保存できませんでした");
   });
 });

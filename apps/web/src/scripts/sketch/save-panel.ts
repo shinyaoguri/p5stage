@@ -36,8 +36,32 @@ import type { SaveState, SketchMeta } from "./sketch-saver";
 /** ボタンの名前。押すと何が起きるかだけを言い、状態は説明が持つ (toolbar-button.ts)。 */
 const SAVE_LABEL = "保存";
 
-/** 保存の状態の文面 (読み上げの `status` に流す)。 */
+/** 構文エラーで最後の実行を自動保存から外したことの文面 (#959)。 */
+export const SKIPPED_SYNTAX_ERROR_MESSAGE =
+  "構文エラーのため、最後の実行は自動保存していません";
+
+/**
+ * 保存の状態の文面 (読み上げの `status` に流す)。
+ *
+ * 最後の実行を自動保存から外したら (#959)、状態の後にそのことを続ける。外した実行は
+ * 送らないので、状態 (未保存の変更がある・前の実行を保存中・保存できた) はそのまま
+ * 正しく、それだけでは「今動かした中身がなぜ保存されないか」が分からない。
+ */
 export function describeSaveState(state: SaveState): string {
+  const base = describeStatus(state);
+  if (state.skippedRun === null) return base;
+  switch (state.status) {
+    case "dirty":
+    case "saving":
+    case "saved":
+      return `${base}。${SKIPPED_SYNTAX_ERROR_MESSAGE}`;
+    default:
+      // 未保存 (自動保存しない)・失敗 (理由を優先する)・凍結 (保存しない) では言わない。
+      return base;
+  }
+}
+
+function describeStatus(state: SaveState): string {
   switch (state.status) {
     case "unsaved":
       return "未保存";
@@ -181,6 +205,9 @@ export class SavePanel {
     if (projection) projection.textContent = label;
     // 見た目 (色とドット) は CSS が属性から決める。E2E も意匠ではなくこちらを見る。
     this.#button.dataset.saveStatus = state.status;
+    // 最後の実行を自動保存から外した理由 (#959)。E2E もここを見る。
+    if (state.skippedRun === null) delete this.#button.dataset.skippedRun;
+    else this.#button.dataset.skippedRun = state.skippedRun;
     // **Gist に載っているかどうかは status とは別の軸** (#87 の段階 4)。未保存の変更が
     // あっても前の版は載っているし、凍結した作品はもう載っていない (ADR 0026)。
     this.#button.dataset.gist = state.gist === null ? "none" : "present";
