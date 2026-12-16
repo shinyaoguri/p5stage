@@ -193,6 +193,11 @@ const SHOTS = [
     caption: "同じ節で止めた後 (390・暗 — 再開の操作と、取り除けない旨)",
   },
   {
+    file: "sponsor-narrow.png",
+    caption:
+      "運営への支援のページ (390 — 下端のフッターの「支援する」から辿る #729)",
+  },
+  {
     file: "design-dark.png",
     caption: "見本帳 /design (暗 — トークンと共通部品 #571)",
   },
@@ -1293,6 +1298,18 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#research-stats-resume")).toBeVisible();
     await page.emulateMedia({ colorScheme: "dark" });
     await shoot("privacy-research-stats-off.png");
+  });
+
+  test("運営への支援のページ @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/sponsor");
+    await expect(page.locator("main#sponsor")).toBeVisible();
+    await settle(page);
+    await page.screenshot({
+      path: `${OUT}/sponsor-narrow.png`,
+      fullPage: true,
+    });
   });
 
   test("見本帳 @shots", async ({ page }) => {

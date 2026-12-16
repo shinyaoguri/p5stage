@@ -96,6 +96,7 @@ test.describe("本体のページの CSP", () => {
       "/search?q=" + encodeURIComponent("公開スケッチ"),
       "/terms",
       "/privacy",
+      "/sponsor",
       "/no-such-page",
     ]) {
       await expectNoViolationsAt(page, path);
