@@ -1,0 +1,1192 @@
+---
+/**
+ * ステージエディタの最小形 (#906 / #870 の E1、ADR 0139)。
+ *
+ * 扱うのは名前・公開範囲・出力の追加と削除・各出力の解像度だけ (#673 の 7)。A と B は同じ項目・
+ * 文言・既定値を持ち、出力の設定と略図の置き方だけが違う。新規作成・再編集・複製は同じ画面で、
+ * 初回だけの案内は出さない。
+ *
+ * ステージの表と API はまだ無いので、場面の値はここに持ち、保存は成功か失敗を演じるだけ。
+ * 出力の数と解像度の上限は、出力を受け取る側のマッピングの設定 (`cast-mapping.ts`) の上限を借りる。
+ * 略図は番号・縦横比・解像度だけを示し、どの出力も同じ大きさの枠に収めて並べる (壁の配置や、
+ * Cast で合わせる四隅の図に見せない)。
+ *
+ * 上の「見本の状態」は比べるための切り替えで、実装には入らない。幅は枠を狭め、コンテナクエリで
+ * 骨格を切り替える。横に並べると小さすぎるので、この面は案を縦に積む。
+ * 選んだ案を実装する PR で消す。
+ */
+import { MAX_CAST_CANVAS_EDGE, MAX_CAST_SURFACES } from "@p5stage/shared";
+
+import DesignTrial from "../DesignTrial.astro";
+import DesignTrialOption from "../DesignTrialOption.astro";
+import { visibilityLabel } from "../../lib/sketches/sketch-about";
+import { TITLE_MAX_LENGTH } from "../../lib/sketches/sketch";
+
+const OPTIONS = [
+  {
+    label: "A",
+    title: "出力の設定を一覧表で編集し、横に略図を置く",
+    note: "全部の出力の解像度を見比べながら、続けて直せる。略図は確かめるためのもので、押せない。狭い幅では略図を表の下に置く。",
+  },
+  {
+    label: "B",
+    title: "略図を大きく出し、選んだ出力をインスペクタで編集する",
+    note: "略図の出力を押して選び、その 1 つを直す。欄は選んだ出力の分しか出ない。狭い幅ではインスペクタを略図の下に置く。",
+  },
+] as const;
+
+const SCENES = [
+  { value: "first", label: "初回" },
+  { value: "edit", label: "再編集" },
+  { value: "copy", label: "他人のステージを複製" },
+  { value: "cast", label: "保存して Cast で使う" },
+] as const;
+
+const id = (label: string, name: string) => `stage-editor-${label}-${name}`;
+---
+
+<DesignTrial id="stage-editor" surface="ステージエディタ" issue={906}>
+  {OPTIONS.map(({ label, title, note }) => (
+    <DesignTrialOption label={label} title={title} note={note}>
+      <div
+        class={`se-sample se-${label.toLowerCase()}`}
+        data-stage-editor={label}
+        data-max-outputs={MAX_CAST_SURFACES}
+        data-max-edge={MAX_CAST_CANVAS_EDGE}
+      >
+        <fieldset class="se-states">
+          <legend>見本の状態</legend>
+          <span class="se-state-group">
+            {SCENES.map((scene, index) => (
+              <label>
+                <input
+                  type="radio"
+                  name={id(label, "scene")}
+                  value={scene.value}
+                  checked={index === 0}
+                  autocomplete="off"
+                />
+                {scene.label}
+              </label>
+            ))}
+            <button
+              type="button"
+              class="button button-dense"
+              data-control="reset"
+            >
+              場面をやり直す
+            </button>
+          </span>
+          <span class="se-state-group">
+            <label>
+              <input
+                type="radio"
+                name={id(label, "width")}
+                value="wide"
+                checked
+                autocomplete="off"
+              />
+              広い幅
+            </label>
+            <label>
+              <input
+                type="radio"
+                name={id(label, "width")}
+                value="narrow"
+                autocomplete="off"
+              />
+              狭い幅
+            </label>
+          </span>
+          <span class="se-state-group">
+            <label>
+              <input type="checkbox" data-control="fail" autocomplete="off" />
+              保存に失敗させる
+            </label>
+          </span>
+        </fieldset>
+
+        <div class="se-screen">
+          <form
+            class="se-frame"
+            data-part="editor"
+            aria-labelledby={id(label, "title")}
+            novalidate
+          >
+            <header class="se-head">
+              <p class="se-path" data-part="path" />
+              <h4 id={id(label, "title")} data-part="title" />
+              <p class="se-note" data-part="source" hidden />
+            </header>
+
+            <div class="se-stage">
+              <div class="se-field">
+                <label for={id(label, "name")}>名前</label>
+                <input
+                  class="field"
+                  id={id(label, "name")}
+                  data-control="name"
+                  type="text"
+                  required
+                  maxlength={TITLE_MAX_LENGTH}
+                  autocomplete="off"
+                  aria-describedby={id(label, "name-error")}
+                />
+                <p
+                  class="se-error"
+                  id={id(label, "name-error")}
+                  data-part="name-error"
+                />
+              </div>
+              <div class="se-field">
+                <label for={id(label, "visibility")}>公開範囲</label>
+                <select
+                  class="field"
+                  id={id(label, "visibility")}
+                  data-control="visibility"
+                  autocomplete="off"
+                  aria-describedby={id(label, "visibility-note")}
+                >
+                  <option value="unlisted">
+                    {visibilityLabel("unlisted")}
+                  </option>
+                  <option value="public">{visibilityLabel("public")}</option>
+                </select>
+                <p
+                  class="se-note"
+                  id={id(label, "visibility-note")}
+                  data-part="visibility-note"
+                />
+              </div>
+            </div>
+
+            {label === "A" && (
+              <section
+                class="se-outputs"
+                data-part="outputs"
+                aria-labelledby={id(label, "outputs")}
+              >
+                <h5 id={id(label, "outputs")}>出力</h5>
+                <table class="se-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">番号</th>
+                      <th scope="col">幅 (px)</th>
+                      <th scope="col">高さ (px)</th>
+                      <th scope="col">
+                        <span class="se-sr-only">操作</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody data-part="rows" />
+                </table>
+                <button
+                  type="button"
+                  class="button button-dense"
+                  data-control="add"
+                >
+                  出力を追加
+                </button>
+              </section>
+            )}
+
+            <section
+              class="se-diagram"
+              data-part="diagram"
+              aria-labelledby={id(label, "diagram")}
+            >
+              <h5 id={id(label, "diagram")}>出力の略図</h5>
+              <ul class="se-tiles" data-part="tiles" />
+              <p class="se-note">
+                縦横比と解像度だけの図です。壁での位置や大きさは表しません。
+              </p>
+              {label === "B" && (
+                <button
+                  type="button"
+                  class="button button-dense"
+                  data-control="add"
+                >
+                  出力を追加
+                </button>
+              )}
+            </section>
+
+            {label === "B" && (
+              <section
+                class="se-inspector"
+                id={id(label, "inspector")}
+                data-part="inspector"
+                aria-labelledby={id(label, "inspector-title")}
+              >
+                <h5
+                  id={id(label, "inspector-title")}
+                  data-part="inspector-title"
+                />
+                <div class="se-size">
+                  <div class="se-field">
+                    <label for={id(label, "width-field")}>幅 (px)</label>
+                    <input
+                      class="field"
+                      id={id(label, "width-field")}
+                      data-edge="width"
+                      type="text"
+                      inputmode="numeric"
+                      autocomplete="off"
+                      aria-describedby={id(label, "size-error")}
+                    />
+                  </div>
+                  <div class="se-field">
+                    <label for={id(label, "height-field")}>高さ (px)</label>
+                    <input
+                      class="field"
+                      id={id(label, "height-field")}
+                      data-edge="height"
+                      type="text"
+                      inputmode="numeric"
+                      autocomplete="off"
+                      aria-describedby={id(label, "size-error")}
+                    />
+                  </div>
+                </div>
+                <p
+                  class="se-error"
+                  id={id(label, "size-error")}
+                  data-part="size-error"
+                />
+                <button
+                  type="button"
+                  class="button button-dense button-danger se-remove"
+                  data-control="remove"
+                >
+                  削除
+                </button>
+              </section>
+            )}
+
+            <footer class="se-actions">
+              <button
+                type="submit"
+                class="button button-primary"
+                data-control="save"
+              >
+                保存
+              </button>
+              <button type="button" class="button" data-control="save-and-cast">
+                保存して Cast で使う
+              </button>
+              <p class="se-status" data-part="status" role="status" />
+              <p class="se-error" data-part="save-error" role="alert" />
+            </footer>
+          </form>
+
+          <section
+            class="se-frame"
+            data-part="cast"
+            aria-labelledby={id(label, "cast")}
+            hidden
+          >
+            <p class="se-path">cast.p5stage.org</p>
+            <h4 id={id(label, "cast")} data-part="cast-title" tabindex="-1" />
+            <p class="se-note">
+              保存したステージを選んだ状態で Cast が開きます (見本はここまで)。
+            </p>
+            <ul class="se-cast-outputs" data-part="cast-outputs" />
+            <button
+              type="button"
+              class="button button-dense"
+              data-control="back"
+            >
+              ステージの編集に戻る
+            </button>
+          </section>
+        </div>
+
+        <template data-template="row">
+          <tr data-output>
+            <th scope="row" data-part="number"></th>
+            <td>
+              <input
+                class="field field-dense"
+                data-edge="width"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+              />
+            </td>
+            <td>
+              <input
+                class="field field-dense"
+                data-edge="height"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+              />
+            </td>
+            <td>
+              <button
+                type="button"
+                class="button button-dense button-danger"
+                data-control="remove"
+              >
+                削除
+              </button>
+            </td>
+          </tr>
+          <tr class="se-error-row" data-part="error-row">
+            <td colspan="4">
+              <p class="se-error" data-part="size-error"></p>
+            </td>
+          </tr>
+        </template>
+
+        <template data-template="tile">
+          <li>
+            {label === "A" ? (
+              <div class="se-tile" data-tile>
+                <span class="se-tile-view">
+                  <svg aria-hidden="true">
+                    <rect></rect>
+                  </svg>
+                  <span class="se-tile-number" data-part="tile-number" />
+                </span>
+                <span class="se-tile-size" data-part="tile-size" />
+              </div>
+            ) : (
+              <button
+                type="button"
+                class="se-tile"
+                data-tile
+                aria-controls={id(label, "inspector")}
+              >
+                <span class="se-tile-view">
+                  <svg aria-hidden="true">
+                    <rect />
+                  </svg>
+                  <span class="se-tile-number" data-part="tile-number" />
+                </span>
+                <span class="se-tile-size" data-part="tile-size" />
+              </button>
+            )}
+          </li>
+        </template>
+      </div>
+    </DesignTrialOption>
+  ))}
+</DesignTrial>
+
+<script>
+  import { UNLISTED_NOTE } from "../../lib/sketches/sketch-about";
+
+  /** 欄の値。直している途中の空や誤りも持つので文字のまま。 */
+  interface Output {
+    width: string;
+    height: string;
+    /**
+     * 保存を押した後だけ、欄に誤りを出す。欄を離れたときに出すと、行が増えて保存のボタンが
+     * ずれ、押したことにならない。それまでは略図が知らせる。
+     */
+    checked: boolean;
+  }
+
+  interface Stage {
+    name: string;
+    visibility: "public" | "unlisted";
+    outputs: Output[];
+  }
+
+  type Edge = "width" | "height";
+
+  interface Scene {
+    stage: () => Stage;
+    /** 保存済みの値 (無ければまだ保存していないステージ)。 */
+    saved: (() => Stage) | null;
+    /** 複製元。保存するまでだけ示す。 */
+    source?: string;
+  }
+
+  const output = (width = 1920, height = 1080): Output => ({
+    width: String(width),
+    height: String(height),
+    checked: false,
+  });
+
+  const classroom = (second: Output): Stage => ({
+    name: "教室の壁 2 面",
+    visibility: "public",
+    outputs: [output(), second],
+  });
+
+  const SCENES: Record<string, Scene> = {
+    first: {
+      stage: () => ({ name: "", visibility: "unlisted", outputs: [output()] }),
+      saved: null,
+    },
+    edit: {
+      stage: () => classroom(output()),
+      saved: () => classroom(output()),
+    },
+    copy: {
+      stage: () => ({
+        name: "体育館の壁 3 面",
+        visibility: "unlisted",
+        outputs: [output(), output(), output(1024, 768)],
+      }),
+      saved: null,
+      source:
+        "mika の「体育館の壁 3 面」を複製しています。元のステージは変わりません。",
+    },
+    cast: {
+      stage: () => classroom(output(1280, 800)),
+      saved: () => classroom(output()),
+    },
+  };
+
+  const SAVE_MS = 300;
+
+  function setUp(root: HTMLElement) {
+    const find = <T extends Element = HTMLElement>(selector: string): T => {
+      const element = root.querySelector<T>(selector);
+      if (element === null) throw new Error(`見本に ${selector} がありません`);
+      return element;
+    };
+    const part = (name: string) => find(`[data-part="${name}"]`);
+    const control = <T extends HTMLElement = HTMLButtonElement>(name: string) =>
+      find<T>(`[data-control="${name}"]`);
+
+    const prefix = `stage-editor-${root.dataset.stageEditor}`;
+    const maxOutputs = Number(root.dataset.maxOutputs);
+    const maxEdge = Number(root.dataset.maxEdge);
+    const editor = find<HTMLFormElement>('[data-part="editor"]');
+    const cast = part("cast");
+    const nameField = control<HTMLInputElement>("name");
+    // Worker の型と重なる型検査の中では、`HTMLSelectElement` を型引数に渡せない。
+    const visibilityField = control<HTMLElement>(
+      "visibility"
+    ) as unknown as HTMLSelectElement;
+    const tiles = part("tiles");
+    const rows = root.querySelector<HTMLElement>('[data-part="rows"]');
+    const inspector = root.querySelector<HTMLElement>(
+      '[data-part="inspector"]'
+    );
+    const saveButtons = [control("save"), control("save-and-cast")];
+
+    let scene = SCENES.first!;
+    let stage = scene.stage();
+    let saved: string | null = null;
+    let selected = 0;
+    let nameChecked = false;
+    let savingTimer: number | undefined;
+
+    const serialize = ({ name, visibility, outputs }: Stage) =>
+      JSON.stringify([
+        name.trim(),
+        visibility,
+        outputs.map(({ width, height }) => [width, height]),
+      ]);
+    const validEdge = (value: string) =>
+      /^[0-9]+$/.test(value) && Number(value) >= 1 && Number(value) <= maxEdge;
+    const validOutput = (target: Output) =>
+      validEdge(target.width) && validEdge(target.height);
+
+    /** 出力 1 つ分の欄に、値と誤りを映す。欄を作り直さないので、打っている所は動かない。 */
+    function paintFields(scope: HTMLElement, error: HTMLElement, at: number) {
+      const target = stage.outputs[at]!;
+      for (const field of scope.querySelectorAll<HTMLInputElement>(
+        "[data-edge]"
+      )) {
+        const value = target[field.dataset.edge as Edge];
+        if (field.value !== value) field.value = value;
+        field.setAttribute(
+          "aria-invalid",
+          String(target.checked && !validEdge(value))
+        );
+      }
+      error.textContent =
+        target.checked && !validOutput(target)
+          ? `出力 ${at + 1} の幅と高さは 1〜${maxEdge} の整数で入れてください`
+          : "";
+      const remove = scope.querySelector<HTMLButtonElement>(
+        '[data-control="remove"]'
+      )!;
+      remove.disabled = stage.outputs.length === 1;
+      remove.setAttribute("aria-label", `出力 ${at + 1} を削除`);
+    }
+
+    function paintTile(tile: HTMLElement, at: number) {
+      const target = stage.outputs[at]!;
+      const valid = validOutput(target);
+      if (valid) {
+        const svg = tile.querySelector("svg")!;
+        const rect = svg.querySelector("rect")!;
+        svg.setAttribute("viewBox", `0 0 ${target.width} ${target.height}`);
+        rect.setAttribute("width", target.width);
+        rect.setAttribute("height", target.height);
+      }
+      tile.toggleAttribute("data-invalid", !valid);
+      tile.querySelector('[data-part="tile-number"]')!.textContent =
+        `出力 ${at + 1}`;
+      tile.querySelector('[data-part="tile-size"]')!.textContent = valid
+        ? `${Number(target.width)}×${Number(target.height)}`
+        : "解像度を確認";
+      if (tile instanceof HTMLButtonElement) {
+        tile.setAttribute("aria-pressed", String(at === selected));
+      }
+    }
+
+    function paint() {
+      for (const [at, tile] of tiles
+        .querySelectorAll<HTMLElement>("[data-tile]")
+        .entries()) {
+        paintTile(tile, at);
+      }
+      if (rows !== null) {
+        for (const [at, row] of rows
+          .querySelectorAll<HTMLElement>("[data-output]")
+          .entries()) {
+          const errorRow = row.nextElementSibling as HTMLElement;
+          const error = errorRow.querySelector<HTMLElement>(".se-error")!;
+          paintFields(row, error, at);
+          errorRow.hidden = error.textContent === "";
+        }
+      }
+      if (inspector !== null) {
+        part("inspector-title").textContent = `出力 ${selected + 1}`;
+        paintFields(inspector, part("size-error"), selected);
+      }
+
+      const nameInvalid = nameChecked && stage.name.trim() === "";
+      nameField.setAttribute("aria-invalid", String(nameInvalid));
+      part("name-error").textContent = nameInvalid
+        ? "名前を入れてください"
+        : "";
+      part("visibility-note").textContent =
+        stage.visibility === "public"
+          ? "ステージの一覧と自分のページに並びます"
+          : UNLISTED_NOTE;
+
+      part("path").textContent =
+        saved === null ? "p5stage.org/stages/new" : "p5stage.org/stages/…/edit";
+      part("title").textContent =
+        saved === null ? "ステージを作る" : "ステージを編集";
+      const source = part("source");
+      source.hidden = saved !== null || scene.source === undefined;
+      source.textContent = scene.source ?? "";
+      control("add").disabled = stage.outputs.length >= maxOutputs;
+    }
+
+    /** 出力の数が変わったときだけ、行と略図を作り直す。 */
+    function rebuild() {
+      const clone = (name: string) =>
+        find<HTMLTemplateElement>(
+          `[data-template="${name}"]`
+        ).content.cloneNode(true) as DocumentFragment;
+      tiles.replaceChildren(...stage.outputs.map(() => clone("tile")));
+      rows?.replaceChildren(
+        ...stage.outputs.map((_, at) => {
+          const row = clone("row");
+          const number = `${prefix}-output-${at}`;
+          const error = `${number}-error`;
+          const heading = row.querySelector<HTMLElement>("[scope=row]")!;
+          heading.textContent = String(at + 1);
+          row.querySelector(".se-error")!.id = error;
+          for (const field of row.querySelectorAll<HTMLInputElement>(
+            "[data-edge]"
+          )) {
+            const edge = field.dataset.edge === "width" ? "幅" : "高さ";
+            field.setAttribute("aria-label", `出力 ${at + 1} の${edge} (px)`);
+            field.setAttribute("aria-describedby", error);
+          }
+          return row;
+        })
+      );
+      paint();
+    }
+
+    function setStatus(message: string) {
+      part("status").textContent = message;
+    }
+
+    function stateMessage() {
+      if (saved === null) return "まだ保存していません";
+      return saved === serialize(stage)
+        ? "保存しました"
+        : "未保存の変更があります";
+    }
+
+    function touched(message = stateMessage()) {
+      part("save-error").textContent = "";
+      setStatus(message);
+      paint();
+    }
+
+    function setSaving(saving: boolean) {
+      for (const button of saveButtons) {
+        button.setAttribute("aria-disabled", String(saving));
+      }
+    }
+
+    function load(name: string) {
+      window.clearTimeout(savingTimer);
+      savingTimer = undefined;
+      scene = SCENES[name]!;
+      stage = scene.stage();
+      saved = scene.saved === null ? null : serialize(scene.saved());
+      selected = 0;
+      nameChecked = false;
+      nameField.value = stage.name;
+      visibilityField.value = stage.visibility;
+      editor.hidden = false;
+      cast.hidden = true;
+      setSaving(false);
+      rebuild();
+      touched();
+    }
+
+    function fieldsOf(at: number): HTMLElement {
+      if (rows === null) {
+        selected = at;
+        return inspector!;
+      }
+      return rows.querySelectorAll<HTMLElement>("[data-output]")[at]!;
+    }
+
+    function add() {
+      if (stage.outputs.length >= maxOutputs) return;
+      stage.outputs.push(output());
+      const at = stage.outputs.length - 1;
+      selected = at;
+      rebuild();
+      touched(`出力 ${at + 1} を追加しました。${stateMessage()}`);
+      fieldsOf(at)
+        .querySelector<HTMLInputElement>('[data-edge="width"]')!
+        .focus();
+    }
+
+    function remove(at: number) {
+      if (stage.outputs.length === 1) return;
+      stage.outputs.splice(at, 1);
+      selected = Math.min(at, stage.outputs.length - 1);
+      rebuild();
+      touched(`出力 ${at + 1} を削除しました。${stateMessage()}`);
+      // 押したボタンは消えるか別の出力のものになるので、続きの出力へ移す。
+      const next =
+        rows === null
+          ? tiles.querySelectorAll<HTMLElement>("[data-tile]")[selected]
+          : fieldsOf(selected).querySelector<HTMLElement>("[data-edge]");
+      next?.focus();
+    }
+
+    /** 誤りがあれば知らせて、最初の欄へ移す。 */
+    function validate(): boolean {
+      nameChecked = true;
+      for (const target of stage.outputs) target.checked = true;
+      const invalid = stage.outputs.findIndex((target) => !validOutput(target));
+      const nameInvalid = stage.name.trim() === "";
+      if (!nameInvalid && invalid === -1) {
+        paint();
+        return true;
+      }
+      const scope = invalid === -1 ? null : fieldsOf(invalid);
+      touched();
+      const field = nameInvalid
+        ? nameField
+        : scope!.querySelector<HTMLElement>('[aria-invalid="true"]');
+      field?.focus();
+      return false;
+    }
+
+    function openCast() {
+      part("cast-title").textContent = stage.name.trim();
+      part("cast-outputs").replaceChildren(
+        ...stage.outputs.map(({ width, height }, at) => {
+          const item = document.createElement("li");
+          item.textContent = `出力 ${at + 1} ${Number(width)}×${Number(height)}`;
+          return item;
+        })
+      );
+      editor.hidden = true;
+      cast.hidden = false;
+      part("cast-title").focus();
+    }
+
+    function save(thenCast: boolean) {
+      if (savingTimer !== undefined || !validate()) return;
+      part("save-error").textContent = "";
+      setStatus("保存しています…");
+      setSaving(true);
+      const sent = serialize(stage);
+      savingTimer = window.setTimeout(() => {
+        savingTimer = undefined;
+        setSaving(false);
+        if (control<HTMLInputElement>("fail").checked) {
+          setStatus(stateMessage());
+          part("save-error").textContent =
+            "保存できませんでした。接続を確認してください。入力は残っています。";
+          return;
+        }
+        // 待つ間に直した分は送っていないので、未保存のまま残し、先へも進めない。
+        saved = sent;
+        touched();
+        if (thenCast && sent === serialize(stage)) openCast();
+      }, SAVE_MS);
+    }
+
+    /** 操作された欄やボタンが、何番目の出力のものか。 */
+    function outputAt(target: Element): number {
+      if (rows === null) return selected;
+      return [...rows.querySelectorAll("[data-output]")].indexOf(
+        target.closest("[data-output]")!
+      );
+    }
+
+    nameField.addEventListener("input", () => {
+      stage.name = nameField.value;
+      touched();
+    });
+    visibilityField.addEventListener("change", () => {
+      stage.visibility = visibilityField.value as Stage["visibility"];
+      touched();
+    });
+    editor.addEventListener("input", (event) => {
+      const field = event.target as HTMLInputElement;
+      if (field.dataset.edge === undefined) return;
+      const target = stage.outputs[outputAt(field)]!;
+      target[field.dataset.edge as Edge] = field.value.trim();
+      touched();
+    });
+    editor.addEventListener("click", (event) => {
+      const button = (event.target as Element).closest("button");
+      if (button === null) return;
+      if (button.dataset.control === "add") add();
+      if (button.dataset.control === "remove") remove(outputAt(button));
+      if (button.dataset.tile !== undefined) {
+        selected = [...tiles.querySelectorAll("[data-tile]")].indexOf(button);
+        paint();
+      }
+    });
+    editor.addEventListener("submit", (event) => {
+      event.preventDefault();
+      save(false);
+    });
+    control("save-and-cast").addEventListener("click", () => save(true));
+    control("back").addEventListener("click", () => {
+      cast.hidden = true;
+      editor.hidden = false;
+      control("save-and-cast").focus();
+    });
+
+    const sceneRadios = root.querySelectorAll<HTMLInputElement>(
+      `input[name="${prefix}-scene"]`
+    );
+    const reload = () =>
+      load([...sceneRadios].find((radio) => radio.checked)?.value ?? "first");
+    for (const radio of sceneRadios) radio.addEventListener("change", reload);
+    control("reset").addEventListener("click", reload);
+    reload();
+  }
+
+  for (const root of document.querySelectorAll<HTMLElement>(
+    "[data-stage-editor]"
+  )) {
+    setUp(root);
+  }
+</script>
+
+<style>
+  /* この面は案を縦に積む (画面を横に並べると小さすぎる)。 */
+  :global(#trial-stage-editor .design-trial-options) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .se-sample {
+    display: grid;
+    gap: calc(var(--unit) * 2);
+    font-size: var(--text-meta);
+    line-height: 1.5;
+  }
+
+  .se-sample p,
+  .se-sample h4,
+  .se-sample h5 {
+    margin: 0;
+  }
+
+  .se-sample [hidden] {
+    display: none;
+  }
+
+  /* ---- 見本の状態 (比べるための切り替え。実装には入らない) ---- */
+
+  .se-states {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit) calc(var(--unit) * 3);
+    min-width: 0;
+    margin: 0;
+    padding: var(--unit);
+    border: var(--stroke-rule) dashed var(--rule);
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .se-states legend {
+    padding-inline: calc(var(--unit) / 2);
+  }
+
+  .se-state-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2) var(--unit);
+    align-items: center;
+  }
+
+  .se-states label {
+    display: inline-flex;
+    gap: calc(var(--unit) / 2);
+    align-items: center;
+    cursor: pointer;
+  }
+
+  .se-states input {
+    margin: 0;
+  }
+
+  /* ---- 画面の枠。狭い幅にすると枠が狭くなり、コンテナクエリで狭い骨格に切り替わる ---- */
+
+  .se-screen {
+    container: stage-editor / inline-size;
+    min-width: 0;
+  }
+
+  .se-sample:has(input[value="narrow"]:checked) .se-screen {
+    width: min(22rem, 100%);
+  }
+
+  .se-frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--unit) * 3);
+    padding: calc(var(--unit) * 1.5);
+    border: var(--stroke) solid var(--fg);
+    background: var(--bg);
+  }
+
+  /* ---- 部品 (どちらの案も同じ) ---- */
+
+  .se-head {
+    display: grid;
+    gap: calc(var(--unit) / 2);
+  }
+
+  .se-frame h4 {
+    font-size: 1.25rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .se-frame h4:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .se-frame h5 {
+    font-size: var(--text-body);
+  }
+
+  .se-path {
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+  }
+
+  .se-note {
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .se-error {
+    color: var(--danger);
+    font-weight: 600;
+  }
+
+  .se-error:empty,
+  .se-status:empty {
+    display: none;
+  }
+
+  .se-stage {
+    display: grid;
+    gap: calc(var(--unit) * 2);
+  }
+
+  .se-field {
+    display: grid;
+    align-content: start;
+    gap: calc(var(--unit) / 2);
+    min-width: 0;
+  }
+
+  .se-field label {
+    font-weight: 600;
+  }
+
+  .se-frame .field {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .se-frame .field[aria-invalid="true"] {
+    border-color: var(--danger);
+  }
+
+  .se-frame [data-edge] {
+    font-family: var(--code-font-family);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .se-outputs,
+  .se-diagram,
+  .se-inspector {
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: calc(var(--unit) * 1.5);
+    min-width: 0;
+  }
+
+  .se-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit) calc(var(--unit) * 1.5);
+    align-items: center;
+    padding-top: calc(var(--unit) * 2);
+    border-top: var(--stroke-rule) solid var(--rule);
+  }
+
+  .se-actions .se-error {
+    flex: 1 1 100%;
+  }
+
+  .se-status {
+    color: var(--muted);
+  }
+
+  .se-cast-outputs {
+    margin: 0;
+    padding: 0;
+    font-family: var(--code-font-family);
+    list-style: none;
+  }
+
+  [data-part="cast"] {
+    justify-items: start;
+    gap: calc(var(--unit) * 1.5);
+  }
+
+  /* ---- 略図。どの出力も同じ大きさの枠に収め、縦横比だけを見せる ---- */
+
+  .se-tiles {
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(min(var(--se-tile), 100%), 1fr)
+    );
+    gap: var(--unit);
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .se-tile {
+    display: grid;
+    gap: calc(var(--unit) / 2);
+    width: 100%;
+    padding: var(--unit);
+    border: var(--stroke-rule) solid transparent;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    text-align: center;
+  }
+
+  .se-tile-view {
+    position: relative;
+    display: grid;
+    aspect-ratio: 16 / 10;
+    place-items: center;
+  }
+
+  .se-tile svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  .se-tile rect {
+    fill: var(--surface);
+    stroke: var(--fg);
+    stroke-width: var(--stroke);
+    vector-effect: non-scaling-stroke;
+  }
+
+  .se-tile-number {
+    position: relative;
+    font-weight: 600;
+  }
+
+  .se-tile-size {
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+  }
+
+  .se-tile[data-invalid] .se-tile-size {
+    color: var(--danger);
+    font-weight: 600;
+  }
+
+  .se-tile[data-invalid] rect {
+    stroke: var(--danger);
+    stroke-dasharray: 4 4;
+  }
+
+  .se-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* ---- 案 A: 一覧表と、横に小さな略図 ---- */
+
+  .se-a {
+    --se-tile: 7rem;
+  }
+
+  .se-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .se-table th,
+  .se-table td {
+    padding: calc(var(--unit) / 2);
+    border-bottom: var(--stroke-rule) solid var(--rule);
+    text-align: left;
+  }
+
+  .se-table th:first-child {
+    width: 2.75rem;
+    padding-left: 0;
+    white-space: nowrap;
+  }
+
+  .se-table th:last-child {
+    width: 4rem;
+  }
+
+  .se-table td:last-child {
+    padding-right: 0;
+    text-align: right;
+  }
+
+  .se-table thead th {
+    color: var(--muted);
+    font-size: var(--text-label);
+    font-weight: 400;
+  }
+
+  .se-table tr:has(+ .se-error-row:not([hidden])) > * {
+    border-bottom-color: transparent;
+  }
+
+  .se-table .se-error-row td {
+    padding-top: 0;
+    padding-left: 0;
+    text-align: left;
+  }
+
+  /* ---- 案 B: 大きな略図と、選んだ出力のインスペクタ ---- */
+
+  .se-b {
+    --se-tile: 8rem;
+  }
+
+  .se-b .se-tile {
+    cursor: pointer;
+  }
+
+  .se-b .se-tile:hover {
+    border-color: var(--rule);
+  }
+
+  .se-b .se-tile[aria-pressed="true"] rect {
+    stroke-width: calc(var(--stroke) * 2);
+  }
+
+  .se-b .se-tile[aria-pressed="true"]:not([data-invalid]) rect {
+    stroke: var(--accent);
+  }
+
+  .se-b .se-tile:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .se-inspector {
+    align-self: start;
+    padding: calc(var(--unit) * 1.5);
+    border: var(--stroke-rule) solid var(--rule);
+  }
+
+  .se-size {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(var(--unit) * 1.5);
+    width: 100%;
+  }
+
+  .se-remove {
+    margin-left: calc(var(--unit) * -1.5);
+  }
+
+  /* ---- 広い幅 ---- */
+
+  @container stage-editor (width >= 40rem) {
+    .se-frame {
+      padding: calc(var(--unit) * 3);
+    }
+
+    .se-stage {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: calc(var(--unit) * 3);
+    }
+
+    .se-head,
+    .se-stage,
+    .se-actions {
+      grid-column: 1 / -1;
+    }
+
+    .se-a [data-part="editor"] {
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    }
+
+    .se-b {
+      --se-tile: 14rem;
+    }
+
+    .se-b [data-part="editor"] {
+      grid-template-columns: minmax(0, 1fr) 16rem;
+    }
+
+    .se-b .se-tiles {
+      grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+    }
+  }
+</style>
