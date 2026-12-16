@@ -49,6 +49,16 @@ export interface SketchCard {
    */
   readonly live: boolean;
   /**
+   * ライブの印が、スタジオの所属者にだけ見せるライブ (#858 / ADR 0131) のものか。
+   * 「いま書いています」の棚 (`toStudioLiveCards`) にだけ立つ。
+   *
+   * この印は開いたままの一覧に外させない (`data-live-sketch-id` を付けない — SketchGrid.astro)。
+   * 外す根拠の `/api/sketches/live` は公開のライブしか載せず、所属者にだけ見せるライブを
+   * 「終わった」と取り違えるため (#921)。コレクションのページの「作業中」の札と同じ扱いで、
+   * 書き終えた後も読み直すまでは印が残る (棚は `private, no-store` で、読み直せば消える)。
+   */
+  readonly studioLive: boolean;
+  /**
    * 元の Gist が GitHub 側で消えた (凍結した — ADR 0026) 作品か。
    *
    * 凍結した作品を並べるのはいいねした作品の一覧だけ (#224)。サムネイルと再生は
@@ -154,6 +164,7 @@ export function toStudioLiveCards(
       ? {
           ...cardOf(sketch, faceOf(latestAsFace(sketch)), absolute),
           live: true,
+          studioLive: true,
         }
       : cardOf(sketch, viewerFaceOf(sketch), absolute)
   );
@@ -187,6 +198,7 @@ function cardOf(
         ? absolute(motionPath(face.id, face.motionThumbnail))
         : null,
     live: showsLiveMark(sketch),
+    studioLive: false,
     frozen: sketch.gistDeletedAt !== null,
     playback: playbackOf(sketch),
   };

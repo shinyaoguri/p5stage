@@ -280,10 +280,16 @@ const sizable = !loose && !shelf && !rail;
               </div>
               {/* ライブ中 (#205)。サムネイルの左上に重ねるが、DOM では名前の後に置く — リンクの
                 読み上げが「作品名 作者 ライブ中」の順になる。最大 60 秒遅れうる (card.ts)。
-                開いたままでも、終わったライブの印は live-marks.ts が後から外す (#428) */}
+                開いたままでも、終わったライブの印は live-marks.ts が後から外す (#428)。
+                所属者にだけ見せるライブ (card.studioLive) の印は、作業中の札と同じく外させない
+                (#921 — 外す根拠の `/api/sketches/live` は公開のライブしか載せない) */}
               {isWorking ? (
                 <span class="card-live" data-working-mark>
                   作業中
+                </span>
+              ) : card.studioLive ? (
+                <span class="card-live" data-studio-live-mark>
+                  ライブ
                 </span>
               ) : (
                 card.live && (
