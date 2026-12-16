@@ -1,14 +1,8 @@
 /**
  * ロゴの印の正本と、タブのアイコン用の写しが揃っていること (ADR 0080、#545)。
  *
- * ページの中の印は `components/LogoMark.astro` がトークンで塗る (明るい面では濃いティールに
- * なり、隣の「p5」の文字と同じ色になる)。タブのアイコン `public/favicon.svg` はページの明暗を
- * 受け取れないので、暗い面の値で塗った写しを置く。見るのは、2 つの形 (要素・並び・寸法) が
- * 同じこと、写しの色が正本の塗りのトークンの暗い面の値であること、ページの中の印が
- * 写しを `<img>` で読む形に戻っていないこと。
- *
- * ライブ中のエディタのタブのアイコン `public/favicon-live.svg` (#556) も同じ形の写しで、
- * タイルだけを暗い面の `--live` で塗る。
+ * ページの中の印は LogoMark.astro がトークンで塗る。通常とライブ、明暗それぞれの
+ * 写しの形と色を正本と突き合わせる (#556・#969)。
  *
  * どの写しもブラウザが画像として読めること (#863)。XML はコメントの中に `--` を許さず、
  * 破れた SVG はタブのアイコンに採られない (Chromium も WebKit も黙って通常の印のまま)。
@@ -18,14 +12,14 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+
+import { readDesignTokens } from "../src/lib/ui/design-tokens";
 
 const read = (path: string): string =>
   readFileSync(new URL(path, import.meta.url), "utf8");
 
 const logoMark = read("../src/components/LogoMark.astro");
-const favicon = read("../public/favicon.svg");
-const liveFavicon = read("../public/favicon-live.svg");
 const tokensCss = read("../src/styles/tokens.css");
 
 interface Shape {
@@ -56,12 +50,6 @@ function shapesOf(markup: string): Shape[] {
   );
 }
 
-/** `:root` (暗い面) で宣言された値。 */
-function darkToken(name: string): string | undefined {
-  const darkBlock = tokensCss.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
-  return darkBlock.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i"))?.[1];
-}
-
 /** 正本の CSS で、その class を塗るトークンの名前。 */
 function fillTokenOf(className: string): string | undefined {
   return logoMark.match(
@@ -71,16 +59,36 @@ function fillTokenOf(className: string): string | undefined {
 
 describe("ロゴの印", () => {
   const source = shapesOf(logoMark);
-  const copy = shapesOf(favicon);
+  const tokens = readDesignTokens(tokensCss);
 
-  it("正本とタブのアイコンの形が同じ", () => {
-    expect(source.length).toBeGreaterThan(0);
-    expect(copy.map(({ tag, geometry }) => ({ tag, geometry }))).toEqual(
-      source.map(({ tag, geometry }) => ({ tag, geometry }))
-    );
-    expect(favicon).toMatch(/viewBox="0 0 32 32"/);
-    expect(logoMark).toMatch(/viewBox="0 0 32 32"/);
-  });
+  it.each([
+    { file: "favicon.svg", light: false, live: false },
+    { file: "favicon-light.svg", light: true, live: false },
+    { file: "favicon-live.svg", light: false, live: true },
+    { file: "favicon-live-light.svg", light: true, live: true },
+  ])(
+    "$file は正本と同じ形で、明暗とライブ状態に合う色になる",
+    ({ file, light, live }) => {
+      const svg = read(`../public/${file}`);
+      const copy = shapesOf(svg);
+      expect(source.length).toBeGreaterThan(0);
+      expect(copy.map(({ tag, geometry }) => ({ tag, geometry }))).toEqual(
+        source.map(({ tag, geometry }) => ({ tag, geometry }))
+      );
+      expect(svg).toMatch(/viewBox="0 0 32 32"/);
+      expect(logoMark).toMatch(/viewBox="0 0 32 32"/);
+      source.forEach((shape, i) => {
+        const name =
+          live && shape.className === "logo-mark-tile"
+            ? "live"
+            : fillTokenOf(shape.className ?? "");
+        const token = tokens.find((t) => t.name === name);
+        assert.isDefined(token, name);
+        const color = light ? (token.light ?? token.value) : token.value;
+        expect(copy[i]?.fill?.toLowerCase()).toBe(color.toLowerCase());
+      });
+    }
+  );
 
   it("正本は色をじかに書かず、どの図形もトークンで塗る", () => {
     for (const shape of source) {
@@ -90,33 +98,8 @@ describe("ロゴの印", () => {
     }
   });
 
-  it("タブのアイコンの色は、正本の塗りのトークンの暗い面の値", () => {
-    source.forEach((shape, i) => {
-      const token = fillTokenOf(shape.className ?? "") ?? "";
-      const value = darkToken(token);
-      expect(value, `--${token}`).toBeDefined();
-      expect(copy[i]?.fill?.toLowerCase()).toBe(value?.toLowerCase());
-    });
-  });
-
   it("主色は明暗で変わるトークンで塗る (明るい面で「p5」の文字と揃う)", () => {
     expect(fillTokenOf("logo-mark-tile")).toBe("accent");
-  });
-
-  it("ライブ中のタブのアイコンは同じ形で、タイルだけをライブの色で塗る", () => {
-    const live = shapesOf(liveFavicon);
-    expect(live.map(({ tag, geometry }) => ({ tag, geometry }))).toEqual(
-      source.map(({ tag, geometry }) => ({ tag, geometry }))
-    );
-    expect(liveFavicon).toMatch(/viewBox="0 0 32 32"/);
-    source.forEach((shape, i) => {
-      const expected =
-        shape.className === "logo-mark-tile"
-          ? darkToken("live")
-          : copy[i]?.fill;
-      expect(expected, shape.className).toBeDefined();
-      expect(live[i]?.fill?.toLowerCase()).toBe(expected?.toLowerCase());
-    });
   });
 
   it("ページの中の印は favicon を画像で読まない", () => {
@@ -128,10 +111,13 @@ describe("ロゴの印", () => {
         if (statSync(path).isDirectory()) walk(path);
         else if (/\.(astro|ts)$/.test(name)) {
           const text = readFileSync(path, "utf8");
-          // タブのアイコンの <link rel="icon"> だけは写しを読む
+          // タブの初期値と差し替え先だけが写しを読む。
+          if (path === join(srcDir, "scripts/ui/live-favicon.ts")) continue;
           const uses = text
             .split("\n")
-            .filter((line) => line.includes(`"/favicon.svg"`))
+            .filter((line) =>
+              /["']\/favicon(?:-live)?(?:-light)?\.svg["']/.test(line)
+            )
             .filter((line) => !/rel="icon"/.test(line));
           if (uses.length > 0) offenders.push(path);
         }

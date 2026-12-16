@@ -155,7 +155,6 @@ const presencePingMs = presenceTiming(
   import {
     currentColorScheme,
     mountColorSchemeSwitch,
-    watchSystemColorScheme,
   } from "../scripts/ui/color-scheme";
   import {
     createNewDraftId,
@@ -273,7 +272,7 @@ const presencePingMs = presenceTiming(
   import { Credits } from "../scripts/editor/credits";
   import { formatSavedAt } from "../scripts/ui/format-saved-at";
   import { showToast } from "../scripts/ui/toast";
-  import { LiveFavicon } from "../scripts/ui/live-favicon";
+  import { renderFavicon } from "../scripts/ui/live-favicon";
   import { askConfirm } from "../scripts/ui/confirm-dialog";
   import { makeMenuItem } from "../scripts/ui/menu";
   import { NoticeBanner } from "../scripts/ui/notice-banner";
@@ -1614,9 +1613,6 @@ const presencePingMs = presenceTiming(
      * ライブの状態は `data-broadcast` (E2E が見る) と操作列の印に出す。
      */
     const broadcastIndicator = new BroadcastIndicator(shareMenu.face);
-    // タブのアイコンもライブ中だけライブの色の判子にする (#556)。タブを何枚も
-    // 開いていても、ライブで開発中のエディタを見分けられる。
-    const liveFavicon = new LiveFavicon();
     /**
      * リアクションの受け付け (#206 / ADR 0039)。作品ごとの設定で既定はオフ。最初の値は
      * 開いた作品の応答から、その後はチャネルが D1 から読み直した値で揃える (別の
@@ -1680,7 +1676,7 @@ const presencePingMs = presenceTiming(
       const state = liveView(presenceState, liveWanted, onAir, auto);
       root.dataset.broadcast = state;
       broadcastIndicator.render(state, onAirStudio, auto);
-      liveFavicon.render(state);
+      renderFavicon(state);
       reactionsToggle.setPresence(state);
       shareMenu.update({
         presence: state,
@@ -2156,11 +2152,9 @@ const presencePingMs = presenceTiming(
     accountPanel?.addItem(settingsPanel.menuItem);
 
     // 明暗 (#482 / ADR 0070) の 3 択は設定パネルの「テーマ」群 (#507) と、右端のメニュー
-    // (作品ページと同じ部品 — ADR 0099 決定 5) にある。端末に従っている間の端末の明暗の
-    // 変化も見張り、Monaco のテーマを当て直させる。
+    // (作品ページと同じ部品 — ADR 0099 決定 5) にある。
     const schemeHost = document.getElementById("bar-menu-scheme");
     if (schemeHost !== null) mountColorSchemeSwitch(schemeHost);
-    watchSystemColorScheme();
 
     // エディタの外 (ボタンやファイル選択) にフォーカスがあるときの ⌘/Ctrl+Enter。
     // エディタ内の keydown は CodeEditor 側が受け取って伝播を止めるので二重に走らない。

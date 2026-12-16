@@ -1,45 +1,38 @@
 /**
- * ライブ中のエディタのタブのアイコン (#556 / ADR 0080 の追記)。
- *
- * ライブ中 (作者の接続が `connected`) の間だけ、タブのアイコンをライブの色の判子
- * (`public/favicon-live.svg`) に差し替える。授業などでタブを何枚も開いていても、
- * ライブで開発中のエディタをタブの列から見分けられる。
- *
- * 操作列の印 (`broadcast-indicator.ts`) と同じ状態から決めるが、**目立たせるのは
- * 繋がっている間だけ**。繋いでいる途中・断られた・ライブにならない作品では通常の
- * アイコンに戻す (印が薄くなる / 消えるのと揃える)。
- *
- * 通常のアイコンの URL はページの `<link rel="icon">` (BaseLayout.astro) が最初に
- * 持っていた値を覚えて戻す。ここに書き写さない。
+ * タブの判子 (#556・#969 / ADR 0080)。テーマ変更とライブの開始・終了のどちらでも
+ * 現在の組み合わせで選び直す。ライブを始めたときの明暗は終了時と同じとは限らない。
  */
-
+import type { ResolvedColorScheme } from "../../lib/color-scheme";
+import { currentColorScheme } from "./page-color-scheme";
 import type { AuthorPresenceState } from "../sketch/author-presence";
 
-/** ライブ中のタブのアイコン。 */
-export const LIVE_FAVICON_HREF = "/favicon-live.svg";
+const ICONS = {
+  dark: { normal: "/favicon.svg", live: "/favicon-live.svg" },
+  light: { normal: "/favicon-light.svg", live: "/favicon-live-light.svg" },
+};
 
-/** その状態でライブの色のアイコンにするか。 */
+/** 操作列の印と同じく、接続中だけライブの色にする。 */
 export function showsLiveFavicon(state: AuthorPresenceState): boolean {
   return state === "connected";
 }
 
-export class LiveFavicon {
-  readonly #link: HTMLLinkElement | null;
-  readonly #defaultHref: string | null;
+export function faviconHref(
+  scheme: ResolvedColorScheme,
+  state: AuthorPresenceState
+): string {
+  const icons = ICONS[scheme];
+  return showsLiveFavicon(state) ? icons.live : icons.normal;
+}
 
-  constructor(root: Document = document) {
-    this.#link = root.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    this.#defaultHref = this.#link?.getAttribute("href") ?? null;
-  }
+// タブごとに 1 つ。エディタ以外では常に通常色。
+let presence: AuthorPresenceState = "off";
 
-  render(state: AuthorPresenceState): void {
-    if (this.#link === null || this.#defaultHref === null) return;
-    const href = showsLiveFavicon(state)
-      ? LIVE_FAVICON_HREF
-      : this.#defaultHref;
-    // 同じ値を入れ直すとブラウザが読み直すことがあるので、変わるときだけ書く。
-    if (this.#link.getAttribute("href") !== href) {
-      this.#link.setAttribute("href", href);
-    }
+export function renderFavicon(state: AuthorPresenceState = presence): void {
+  presence = state;
+  const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  const href = faviconHref(currentColorScheme(), state);
+  // 同じ値を入れ直すとブラウザが読み直すことがある。
+  if (link && link.getAttribute("href") !== href) {
+    link.setAttribute("href", href);
   }
 }

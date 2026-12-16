@@ -8,10 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import {
-  LIVE_FAVICON_HREF,
-  showsLiveFavicon,
-} from "../src/scripts/ui/live-favicon";
+import { faviconHref, showsLiveFavicon } from "../src/scripts/ui/live-favicon";
 import { broadcastIndicatorView } from "../src/scripts/sketch/broadcast-indicator";
 
 import type { AuthorPresenceState } from "../src/scripts/sketch/author-presence";
@@ -36,7 +33,14 @@ describe("showsLiveFavicon", () => {
     }
   });
 
-  it("ライブのアイコンは public に置いた写しを指す", () => {
-    expect(LIVE_FAVICON_HREF).toBe("/favicon-live.svg");
+  it.each([
+    ["dark", "/favicon.svg", "/favicon-live.svg"],
+    ["light", "/favicon-light.svg", "/favicon-live-light.svg"],
+  ] as const)("%s で接続中だけライブ用の画像を選ぶ", (scheme, normal, live) => {
+    for (const state of STATES) {
+      expect(faviconHref(scheme, state)).toBe(
+        state === "connected" ? live : normal
+      );
+    }
   });
 });
