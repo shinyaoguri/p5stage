@@ -79,9 +79,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
     title={SKETCH_INFO_HEADING}
     aria-label={SKETCH_INFO_HEADING}
   >
-    <Fragment
-      set:html={ICONS.info.replace("<svg", '<svg aria-hidden="true"')}
-    />
+    <Fragment set:html={ICONS.info} />
     {/* 広い幅でだけ見せる (ADR 0110 決定 5 — styles/toolbar-button.css) */}
     <span class="toolbar-btn-text" aria-hidden="true">
       情報
