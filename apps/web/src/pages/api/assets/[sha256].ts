@@ -23,7 +23,10 @@ import {
   type AssetBlob,
 } from "../../../lib/assets/asset";
 import { putBlob } from "../../../lib/assets/blob-store";
-import { matchesDeclaredType } from "../../../lib/assets/sniff";
+import {
+  contentMismatchMessage,
+  matchesDeclaredType,
+} from "../../../lib/assets/sniff";
 import {
   assetUsage,
   findBlob,
@@ -114,7 +117,7 @@ async function upload(
     return jsonError(
       400,
       "content_mismatch",
-      `${mime} として読める中身ではありません`
+      contentMismatchMessage(mime, bytes)
     );
   }
 

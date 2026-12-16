@@ -186,6 +186,27 @@ test.describe("アセットパネル", () => {
       .toEqual(["cat-2.png", "cat.png"]);
   });
 
+  test("solid で始まるバイナリ STL は断り、書き出し直しを促す", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await openAssets(page);
+
+    // 面が 1 つのバイナリ STL。p5 は先頭の solid を見てテキストとして読む (#623)。
+    const stl = Buffer.alloc(84 + 50);
+    stl.write(`solid ${randomUUID()}`, 0, "ascii");
+    stl.writeUInt32LE(1, 80);
+    await page.locator("#assets-picker").setInputFiles({
+      name: "part.stl",
+      mimeType: "model/stl",
+      buffer: stl,
+    });
+
+    await expect(toasts(page, "error")).toContainText("書き出し直してください");
+    await expect(assetRow(page, "part.stl")).toHaveCount(0);
+  });
+
   test("作品から外すと一覧からもマニフェストからも消える", async ({ page }) => {
     await openEditor(page);
     await login(page);

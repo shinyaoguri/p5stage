@@ -64,7 +64,7 @@ p5stage は**作品が書かれていく過程を、作品の一部として見�
 
 ### 3.3 アセット
 
-- 対応形式 (初期 allowlist): 画像 png/jpg/gif/webp・3D obj/gltf/glb・音声 mp3/wav/ogg・データ json/csv/txt・フォント otf/ttf
+- 対応形式 (初期 allowlist): 画像 png/jpg/gif/webp・3D obj/stl/gltf/glb・音声 mp3/wav/ogg・データ json/csv/txt・フォント otf/ttf。p5 の `loadModel` が読む 3D は obj / stl で、gltf / glb は three.js など p5 の外のライブラリ向け (`loadModel` に渡されたらコンソールで知らせる)
 - SVG / HTML は XSS ベクタのため初期は除外
 - クォータ: 1 ファイル 5MB / ユーザー合計 250MB (無料)。**値はユーザー単位の設定値として持つ**。運営を GitHub Sponsors で月額支援している人は、お礼としてユーザー合計だけを上乗せする (1 ファイルの上限は変えない。支援が終わっても既存のアセットは消さない — ADR 0111)
 - content-addressed storage: sha256 キーの不変 blob (R2) + Gist 内 assets.json で参照 (ADR 0003)

@@ -29,6 +29,9 @@ export function serializeForScript(value: unknown): string {
 /**
  * console 出力と未捕捉エラーを親 (ランナー) へ転送する。
  * 元の console も呼ぶので、devtools では通常どおり見える。
+ *
+ * スケッチの代わりにコンソールへ出す知らせ ({@link modelFormatNoticeScript}) も
+ * ここに続ける。
  */
 export function consoleBridgeScript(runnerOrigin: string): string {
   return `<script>
@@ -116,6 +119,65 @@ export function consoleBridgeScript(runnerOrigin: string): string {
     },
     true
   );
+})();
+</script>
+${modelFormatNoticeScript()}`;
+}
+
+/**
+ * p5 の `loadModel` に glTF / GLB が渡されたら、コンソールへ警告を出す (#623)。
+ *
+ * p5 の `loadModel` が読むのは OBJ と STL だけで、ほかの拡張子は**黙って OBJ として
+ * 解析する** (2.4.0 で確認)。glTF は空の形になり、何も描かれない理由がどこにも出ない。
+ * エラーにはせず、p5 の動きも変えない。
+ *
+ * 包むのは `p5.prototype.loadModel` の 1 か所。global mode は p5 がインスタンスを作る
+ * ときにこれを `window` へ束ね、instance mode は呼ぶたびにここを引くので、両方に効く。
+ * 作品が書いた `loadModel` (グローバルの関数・インスタンスへの代入・アドオンによる
+ * prototype の上書き) は触らない — glTF を読める実装かもしれない。
+ *
+ * p5 が現れるのを次の 3 つで待つ。`window.p5` に setter を置けば 1 つで済むが、p5 を
+ * 使わない作品から見える `window` が変わる (`"p5" in window` が真になる)。
+ *
+ * - script 要素の `load`: 読み込んだ直後。後に続くスクリプトより先に包める
+ * - window の `load`: p5 が HTML に直に書かれているとき。ここは p5 より先に聞いている
+ *   ので、p5 の起動より先に走る (それまでに作品が prototype を上書きしていれば、
+ *   その `loadModel` を包む。呼び出しはそのまま通る)
+ * - `p5Ready`: 実行中に後から足された p5 2.x。script の `load` より先に起動する
+ *
+ * ES module の p5 (`import p5 from …`) は `window.p5` を置かないので、知らせは出ない。
+ */
+export function modelFormatNoticeScript(): string {
+  return `<script>
+(function () {
+  var wrapped = null;
+
+  function isGltf(path) {
+    if (typeof path !== "string") return false;
+    return /\\.(gltf|glb)$/i.test(path.split(/[?#]/)[0]);
+  }
+
+  function wrap() {
+    var prototype = typeof window.p5 === "function" ? window.p5.prototype : null;
+    if (!prototype || prototype === wrapped) return;
+    var original = prototype.loadModel;
+    if (typeof original !== "function") return;
+    wrapped = prototype;
+    prototype.loadModel = function (path) {
+      if (isGltf(path)) {
+        console.warn(
+          "p5 の loadModel は glTF (.gltf / .glb) を読めません: " + path +
+            " — OBJ (.obj) か STL (.stl) に書き出し直してください" +
+            " (glTF は three.js など、p5 の外のライブラリで使えます)"
+        );
+      }
+      return original.apply(this, arguments);
+    };
+  }
+
+  document.addEventListener("load", wrap, true);
+  window.addEventListener("load", wrap);
+  window.addEventListener("p5Ready", wrap);
 })();
 </script>`;
 }

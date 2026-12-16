@@ -22,6 +22,7 @@ import {
 describe("isAssetMime", () => {
   it("要件 3.3 の形式を受け付ける", () => {
     expect(isAssetMime("image/png")).toBe(true);
+    expect(isAssetMime("model/stl")).toBe(true);
     expect(isAssetMime("model/gltf-binary")).toBe(true);
     expect(isAssetMime("audio/ogg")).toBe(true);
     expect(isAssetMime("font/ttf")).toBe(true);
@@ -43,6 +44,7 @@ describe("assetMimeForFileName", () => {
   it("拡張子から形式を決める", () => {
     expect(assetMimeForFileName("cat.png")).toBe("image/png");
     expect(assetMimeForFileName("model.glb")).toBe("model/gltf-binary");
+    expect(assetMimeForFileName("model.stl")).toBe("model/stl");
     expect(assetMimeForFileName("data.csv")).toBe("text/csv");
   });
 

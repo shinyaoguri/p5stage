@@ -9,6 +9,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  contentMismatchMessage,
   matchesDeclaredType,
   matchesMotionType,
 } from "../src/lib/assets/sniff";
@@ -95,6 +96,114 @@ describe("matchesDeclaredType", () => {
     expect(matchesDeclaredType("application/json", text)).toBe(true);
     expect(matchesDeclaredType("model/obj", text)).toBe(true);
     expect(matchesDeclaredType("model/gltf+json", text)).toBe(true);
+  });
+});
+
+/**
+ * STL は p5 の `parseSTL` の判定に揃える (#623)。p5 が読み違える形を通すと、
+ * 持ち込めたのに描かれない作品になる。
+ */
+describe("matchesDeclaredType (STL)", () => {
+  const ASCII_STL = [
+    "solid tri",
+    "facet normal 0 0 1",
+    "outer loop",
+    "vertex 0 0 0",
+    "vertex 1 0 0",
+    "vertex 0 1 0",
+    "endloop",
+    "endfacet",
+    "endsolid tri",
+  ].join("\n");
+
+  const encode = (text: string) => new TextEncoder().encode(text);
+
+  /** 面の数と大きさの合ったバイナリ STL。`extra` で後ろを伸ばす・縮める。 */
+  function binaryStl(header: string, faces: number, extra = 0): Uint8Array {
+    const bytes = new Uint8Array(84 + 50 * faces + extra);
+    bytes.set(encode(header), 0);
+    new DataView(bytes.buffer).setUint32(80, faces, true);
+    return bytes;
+  }
+
+  const accepts = (bytes: Uint8Array) =>
+    matchesDeclaredType("model/stl", bytes);
+
+  it("ASCII STL を通す", () => {
+    expect(accepts(encode(ASCII_STL))).toBe(true);
+  });
+
+  it("solid の前に 4 バイトまでなら何かあってもよい (BOM など)", () => {
+    expect(accepts(encode(`\ufeff${ASCII_STL}`))).toBe(true);
+    expect(accepts(encode(`    ${ASCII_STL}`))).toBe(true);
+    // 5 バイト目からの solid は p5 も探さない。バイナリとして読まれる。
+    expect(accepts(encode(`     ${ASCII_STL}`))).toBe(false);
+  });
+
+  it("UTF-8 でない名前を持つ ASCII STL も通す (p5 は置き換えて読む)", () => {
+    // 「立」の Shift_JIS。
+    const name = new Uint8Array([0x97, 0xa7]);
+    const head = encode("solid ");
+    const rest = encode(ASCII_STL.slice("solid tri".length));
+    const bytes = new Uint8Array(head.length + name.length + rest.length);
+    bytes.set(head, 0);
+    bytes.set(name, head.length);
+    bytes.set(rest, head.length + name.length);
+    expect(accepts(bytes)).toBe(true);
+  });
+
+  it("大きさが面の数と合うバイナリ STL を通す", () => {
+    expect(accepts(binaryStl("exported by CAD", 12))).toBe(true);
+    // 面の数は 2 バイト目以降も読む (256 面以上)。
+    expect(accepts(binaryStl("exported by CAD", 300))).toBe(true);
+  });
+
+  it("大きなバッファの途中を指す配列でも、面の数の位置を取り違えない", () => {
+    const stl = binaryStl("exported by CAD", 2);
+    const buffer = new Uint8Array(stl.length + 7);
+    buffer.set(stl, 7);
+    expect(accepts(buffer.subarray(7))).toBe(true);
+  });
+
+  it("大きさが面の数と合わないバイナリは弾く", () => {
+    expect(accepts(binaryStl("exported by CAD", 12, -1))).toBe(false);
+    expect(accepts(binaryStl("exported by CAD", 12, 1))).toBe(false);
+  });
+
+  it("短すぎる中身を弾く", () => {
+    expect(accepts(new Uint8Array())).toBe(false);
+    expect(accepts(encode("soli"))).toBe(false);
+    // 面の数まで届かない長さ。
+    expect(accepts(binaryStl("exported by CAD", 0).subarray(0, 83))).toBe(
+      false
+    );
+  });
+
+  it("別の形式の中身を弾く", () => {
+    expect(accepts(PNG)).toBe(false);
+    expect(accepts(HTML)).toBe(false);
+  });
+
+  it("solid で始まるバイナリは弾き、書き出し直しを促す", () => {
+    const bytes = binaryStl("solid exported by CAD", 12);
+    expect(accepts(bytes)).toBe(false);
+    expect(contentMismatchMessage("model/stl", bytes)).toContain(
+      "書き出し直してください"
+    );
+  });
+
+  it("ほかの断り方では、形式の名前だけを言う", () => {
+    const generic = "model/stl として読める中身ではありません";
+    expect(
+      contentMismatchMessage("model/stl", binaryStl("exported by CAD", 12, 1))
+    ).toBe(generic);
+    // solid で始まっていても、バイナリ STL の大きさでなければ書き出し直しは促さない。
+    expect(contentMismatchMessage("model/stl", binaryStl("solid", 12, 1))).toBe(
+      generic
+    );
+    expect(contentMismatchMessage("image/png", HTML)).toBe(
+      "image/png として読める中身ではありません"
+    );
   });
 });
 

@@ -5,6 +5,7 @@ import {
   activityBridgeScript,
   consoleBridgeScript,
   fileLoaderBridgeScript,
+  modelFormatNoticeScript,
   permissionBridgeScript,
   serializeForScript,
   shortcutBridgeScript,
@@ -52,6 +53,164 @@ describe("consoleBridgeScript", () => {
 
   it("転送先に * を使わない", () => {
     expect(consoleBridgeScript("https://preview.example")).not.toContain('"*"');
+  });
+
+  it("loadModel の形式の知らせを続けて差し込む (#623)", () => {
+    expect(consoleBridgeScript("https://preview.example")).toContain(
+      modelFormatNoticeScript()
+    );
+  });
+});
+
+/**
+ * glTF / GLB の知らせ (#623)。実物の p5 で出ることは e2e/asset-sketch.spec.ts が見る。
+ * ここでは注入するスクリプトをそのまま走らせ、包み方と、作品の動きを変えないことを見る。
+ */
+describe("modelFormatNoticeScript (実行)", () => {
+  type LoadModel = (this: unknown, ...args: unknown[]) => unknown;
+
+  function runBridge() {
+    const listeners: { target: string; type: string; run: () => void }[] = [];
+    const warnings: string[] = [];
+    const listen =
+      (target: string) =>
+      (type: string, run: () => void): void => {
+        listeners.push({ target, type, run });
+      };
+    const win: { p5?: unknown; addEventListener: unknown } = {
+      addEventListener: listen("window"),
+    };
+    new Function(
+      "window",
+      "document",
+      "console",
+      scriptBody(modelFormatNoticeScript())
+    )(
+      win,
+      { addEventListener: listen("document") },
+      { warn: (message: string) => warnings.push(message) }
+    );
+    const fire = (target: string, type: string) => {
+      for (const listener of listeners) {
+        if (listener.target === target && listener.type === type)
+          listener.run();
+      }
+    };
+    return {
+      win,
+      warnings,
+      scriptLoaded: () => fire("document", "load"),
+      windowLoaded: () => fire("window", "load"),
+      p5Ready: () => fire("window", "p5Ready"),
+    };
+  }
+
+  /** `loadModel` の呼ばれ方を覚える p5 の代わり。 */
+  function createP5() {
+    const calls: { self: unknown; args: unknown[] }[] = [];
+    const result = Promise.resolve("geometry");
+    class P5 {
+      declare loadModel: LoadModel;
+    }
+    P5.prototype.loadModel = function (this: unknown, ...args: unknown[]) {
+      calls.push({ self: this, args });
+      return result;
+    };
+    return { P5, calls, result };
+  }
+
+  it("glTF / GLB を渡すと、形式と渡した名前を挙げて警告する", () => {
+    const bridge = runBridge();
+    const { P5 } = createP5();
+    bridge.win.p5 = P5;
+    bridge.scriptLoaded();
+
+    const sketch = new P5();
+    const paths = ["a.glb", "a.gltf", "A.GLB", "a.glb?v=1", "a.gltf#x"];
+    for (const path of paths) sketch.loadModel(path);
+
+    expect(bridge.warnings).toHaveLength(paths.length);
+    paths.forEach((path, index) => {
+      expect(bridge.warnings[index]).toContain("glTF");
+      expect(bridge.warnings[index]).toContain(path);
+    });
+  });
+
+  it("読める形式・文字列でない値では警告しない", () => {
+    const bridge = runBridge();
+    const { P5, calls } = createP5();
+    bridge.win.p5 = P5;
+    bridge.scriptLoaded();
+
+    const sketch = new P5();
+    const inputs = ["a.obj", "a.stl", "glb", "a.obj?from=a.glb", undefined, {}];
+    for (const input of inputs) sketch.loadModel(input);
+
+    expect(bridge.warnings).toEqual([]);
+    expect(calls).toHaveLength(inputs.length);
+  });
+
+  it("元の loadModel を同じ this と引数で呼び、結果をそのまま返す", () => {
+    const bridge = runBridge();
+    const { P5, calls, result } = createP5();
+    bridge.win.p5 = P5;
+    bridge.scriptLoaded();
+
+    const sketch = new P5();
+    const done = () => undefined;
+    expect(sketch.loadModel("a.glb", true, done)).toBe(result);
+    expect(calls).toEqual([{ self: sketch, args: ["a.glb", true, done] }]);
+    expect(calls[0]!.self).toBe(sketch);
+  });
+
+  it("p5 がどの順で現れても包み、二重には包まない", () => {
+    for (const arrive of ["scriptLoaded", "windowLoaded", "p5Ready"] as const) {
+      const bridge = runBridge();
+      // p5 より前に読み込まれた別のスクリプト。
+      bridge.scriptLoaded();
+      const { P5 } = createP5();
+      bridge.win.p5 = P5;
+      bridge[arrive]();
+      new P5().loadModel("a.glb");
+      expect(bridge.warnings, arrive).toHaveLength(1);
+
+      bridge.scriptLoaded();
+      bridge.windowLoaded();
+      bridge.p5Ready();
+      new P5().loadModel("a.glb");
+      expect(bridge.warnings, arrive).toHaveLength(2);
+    }
+  });
+
+  it("包んだ後に作品やアドオンが置き換えた loadModel には触らない", () => {
+    const bridge = runBridge();
+    const { P5 } = createP5();
+    bridge.win.p5 = P5;
+    bridge.scriptLoaded();
+
+    // glTF を読めるアドオンが prototype を上書きした形。
+    const addon: LoadModel = () => "gltf";
+    P5.prototype.loadModel = addon;
+    bridge.scriptLoaded();
+    bridge.windowLoaded();
+
+    expect(P5.prototype.loadModel).toBe(addon);
+    expect(new P5().loadModel("a.glb")).toBe("gltf");
+    expect(bridge.warnings).toEqual([]);
+  });
+
+  it("p5 を使わない作品の window には何も足さない", () => {
+    const bridge = runBridge();
+    const before = Object.keys(bridge.win);
+    bridge.scriptLoaded();
+    bridge.windowLoaded();
+    expect(Object.keys(bridge.win)).toEqual(before);
+
+    // `id="p5"` の要素は window.p5 として見える。p5 と取り違えない。
+    const element = { loadModel: () => undefined };
+    bridge.win.p5 = element;
+    expect(() => bridge.scriptLoaded()).not.toThrow();
+    expect(bridge.win.p5).toBe(element);
   });
 });
 
