@@ -197,13 +197,18 @@ const presencePingMs = presenceTiming(
     liveView,
     pingIntervalFrom,
     presenceTarget,
+    readLiveFrameOff,
     readLiveWish,
     readStudioShareOff,
+    writeLiveFrameOff,
     writeLiveWish,
     writeStudioShareOff,
     type AuthorPresenceState,
   } from "../scripts/sketch/author-presence";
   import { BroadcastIndicator } from "../scripts/sketch/broadcast-indicator";
+  import { LiveFrameControl } from "../scripts/sketch/live-frame-control";
+  import { encodeLiveFrame } from "../scripts/sketch/live-frame-encode";
+  import { LiveFrameSender } from "../scripts/sketch/live-frame-sender";
   import { ReactionFeed } from "../scripts/sketch/reaction-feed";
   import { ReactionsToggle } from "../scripts/sketch/reactions-toggle";
   import { ShareMenu } from "../scripts/sketch/share-menu";
@@ -637,6 +642,27 @@ const presencePingMs = presenceTiming(
         ? { id: settings.transitionId, durationMs: settings.transitionMs }
         : null;
 
+    /**
+     * 作業中だけの画像 (#919 / ADR 0144)。スタジオに作業中を見せている間だけ撮って送る。
+     * 登録サムネイルとは別で、作品の顔は変えない。撮るかどうかは在席の側 (下の
+     * `liveFrameControl`) が決める。
+     */
+    const liveFrames = new LiveFrameSender({
+      capture: (files) => host.capture(files),
+      encode: encodeLiveFrame,
+    });
+    /**
+     * いま動いている中身が保存できた版と同じなら、撮る候補として渡す。違えば渡さない —
+     * 保存していないコードの結果を見せない (#919 の決定)。
+     */
+    const offerLiveFrame = () => {
+      const { sketchId: id, gist } = saver.state;
+      const base = saver.baseFiles;
+      if (id === null || gist === null || base === null) return;
+      if (!host.isRunning(base)) return;
+      liveFrames.offer({ sketchId: id, revision: gist.revision, files: base });
+    };
+
     const run = () => {
       consolePanel.clear();
       const files = editor.getFiles();
@@ -653,6 +679,8 @@ const presencePingMs = presenceTiming(
       // 撮れなかったのは前の実行。今度の実行はまた撮れるかもしれない (#891)。
       uncapturable = false;
       syncThumbnail();
+      // 保存できた版をそのまま動かし直した。保存は着地しないので、ここで撮り直す (#919)。
+      offerLiveFrame();
       // 保存済みの作品は、実行のたびに間引いて Gist へ書く (要件 3.2)。
       // リビジョンが「動かした形」の履歴になる。送るのは今動かした中身で、待ちの間に
       // 打った分ではない (#665)。
@@ -1104,6 +1132,7 @@ const presencePingMs = presenceTiming(
           // 自動で撮るのは作品にサムネイルがまだ無いときだけ (#891 / ADR 0134)。作者が
           // 撮影モードで選んだ 1 枚を、保存のたびに上書きしない (判断は ThumbnailUploader)。
           if (state.gist !== null && state.savedFiles !== null) {
+            offerLiveFrame();
             const { sketchId: savedId, savedFiles } = state;
             const { revision } = state.gist;
             void thumbnails
@@ -1550,6 +1579,25 @@ const presencePingMs = presenceTiming(
      * 開いている間は選ばなくても所属者に見え、「共有」に「この回はスタジオに見せない」が出る。
      */
     let studioShared = opened?.studioShared ?? false;
+    /** このタブで「作業中の画像を撮らない」を選んでいるか (#919)。 */
+    let liveFrameOff = false;
+    /** 作業中だけの画像の切り替え (帯の左) と、初めてのときの案内 (#919)。 */
+    const liveFrameControl = new LiveFrameControl({
+      toolbar: warningHost,
+      banner: frozenHost,
+      getLogin: () => viewerLogin ?? opened?.ownerLogin ?? "",
+      onOffChange: (off) => {
+        const target = presenceTarget(presenceSubject());
+        liveFrameOff = off && target !== null;
+        if (target !== null) writeLiveFrameOff(target, liveFrameOff);
+        presence.setLiveFrameOff(liveFrameOff);
+      },
+      onActiveChange: (active) => {
+        liveFrames.setActive(active);
+        // 見せ始めた。次の保存を待たずに、いまの画面を撮る。
+        if (active) offerLiveFrame();
+      },
+    });
     const paintLive = () => {
       const auto = onAirStudio && onAirAuto;
       // 開いたまま見せ合うコレクションに出した作品は、サーバが自動の回を立てた知らせで知る。
@@ -1569,6 +1617,17 @@ const presencePingMs = presenceTiming(
         studioAuto: auto,
         studioShareOff,
       });
+      const connected = presenceState === "connected";
+      liveFrameControl.update(
+        {
+          onAir: connected && onAir && !onAirStudio,
+          onAirStudio: connected && onAirStudio,
+          onAirAuto,
+          studioTied,
+          studioShareOff,
+        },
+        liveFrameOff
+      );
     };
     const presence = new AuthorPresence({
       pingIntervalMs: pingIntervalFrom(root.dataset.presencePingMs),
@@ -1649,6 +1708,9 @@ const presencePingMs = presenceTiming(
       // 突き合わせから止まっているように (宛先に載る)。
       studioShareOff = target !== null && readStudioShareOff(target);
       presence.setStudioShareOff(studioShareOff);
+      // 「作業中の画像を撮らない」(#919) も同じ。
+      liveFrameOff = target !== null && readLiveFrameOff(target);
+      presence.setLiveFrameOff(liveFrameOff);
       presence.setTarget(target);
       // ライブの選択はタブに覚えた値から。始められない作品 (限定公開へ変えた・凍結した)
       // になったら選択ごと取り消す — 公開へ戻しても勝手にライブへ戻らない。**選んだときと

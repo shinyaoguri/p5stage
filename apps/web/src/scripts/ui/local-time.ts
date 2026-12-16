@@ -24,7 +24,7 @@ function viewerTimeZone(): string {
  * 渡して呼び直す。
  */
 export function localizeTimes(
-  root: ParentNode,
+  root: Pick<ParentNode, "querySelectorAll">,
   timeZone: string = viewerTimeZone()
 ): void {
   for (const time of root.querySelectorAll<HTMLTimeElement>(

@@ -26,6 +26,7 @@
  * - ブラウザ内の保存: `scripts/storage/idb-store.ts`・`scripts/settings/settings-store.ts`
  * - p5.js の読み込み元: `packages/shared/src/defaults.ts` (`P5_CDN_URL`)
  * - 研究用の統計: ADR 0126・`components/ResearchStatsSection.astro`
+ * - 作業中だけの画像: ADR 0144・`lib/live/live-frame.ts` (期限)・`lib/live/live-frame-store.ts` (掃除)
  */
 import ResearchStatsSection from "../components/ResearchStatsSection.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
@@ -151,6 +152,26 @@ const mailto = `mailto:${CONTACT_EMAIL}`;
           (作品ページ・プロフィール・一覧など)
           には出しません。名前は本人がいつでも変えたり消したりでき、スタジオから外されたときやスタジオが削除されたときにも消します。
         </p>
+
+        <h3>作業中の画像</h3>
+        <ul>
+          <li>
+            スタジオに作業中の様子を見せている間
+            (見せ合う設定のコレクションに出した作品をエディタで開いている間と、スタジオに出した作品のライブ中)、保存した作品の画面を自動で撮って保存し、その作品を出したスタジオの所属者にだけ見せます。
+            <strong>
+              作品がカメラの映像などを画面に出していれば、それも画像に写ります
+            </strong>
+            。
+          </li>
+          <li>
+            撮るのはエディタのカメラのボタンでいつでも止められ、止めると画像をその場で削除します。
+          </li>
+          <li>
+            残すのは作品ごとに最新の 1
+            枚だけで、作業を終えると削除します。通信の不具合などで削除できなかった画像も、撮ってから
+            2 時間で誰にも見えなくなり、遅くとも翌日までに削除します。
+          </li>
+        </ul>
 
         <h3>通報</h3>
         <ul>

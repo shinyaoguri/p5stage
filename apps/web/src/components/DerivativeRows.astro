@@ -1,0 +1,96 @@
+---
+/**
+ * 「元の作品 + 新しい派生の数件」の行 (#454 / ADR 0146)。トップの棚が並べる。
+ *
+ * カードは一覧と同じもの (`SketchGrid` の `shelf`)。元の作品と派生を少し離し、それぞれの上に
+ * 短いラベルを置いて、関係を文字でも読めるようにする。派生の数は出さない (ADR 0033 決定 6)。
+ *
+ * 1 行は 4 枚 (元の作品 1 + 派生 3)。広い画面では 2 行を横に並べ、タイルの大きさをほかの棚
+ * (8 列) にそろえる。狭い画面では派生を 2 件にして 3 枚にする — 派生は必ず 2 件以上あるので、
+ * 欠けた行ができない。
+ */
+import type { DerivativeRow } from "../lib/home/derivative-shelf";
+import type { SketchCard } from "../lib/sketches/card";
+import SketchGrid from "./SketchGrid.astro";
+
+interface Props {
+  rows: readonly DerivativeRow<SketchCard>[];
+}
+
+const { rows } = Astro.props;
+---
+
+<ul class="derivative-rows">
+  {rows.map((row) => (
+    <li class="derivative-row" data-derivative-row={row.original.id}>
+      <div class="derivative-original">
+        <p class="derivative-label">元の作品</p>
+        <SketchGrid cards={[row.original]} shelf />
+      </div>
+      <div class="derivative-newest">
+        <p class="derivative-label">新しい派生</p>
+        <SketchGrid cards={row.derivatives} shelf />
+      </div>
+    </li>
+  ))}
+</ul>
+
+<style>
+  .derivative-rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(var(--unit) * 3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* 元の作品の幅を派生のタイル 1 枚とちょうど同じにする (間の分を引いて割る)。ずれると
+     正方形のタイルの下端がそろわない。 */
+  .derivative-row {
+    --derivative-columns: 3;
+
+    display: grid;
+    grid-template-columns:
+      calc(
+        (
+            100% - var(--unit) - var(--tile-gap) *
+              (var(--derivative-columns) - 1)
+          ) /
+          (var(--derivative-columns) + 1)
+      )
+      minmax(0, 1fr);
+    gap: var(--unit);
+  }
+
+  .derivative-original {
+    --shelf-columns: 1;
+  }
+
+  .derivative-newest {
+    --shelf-columns: var(--derivative-columns);
+  }
+
+  @media (width < 60rem) {
+    .derivative-rows {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (width < 36rem) {
+    .derivative-row {
+      --derivative-columns: 2;
+    }
+
+    .derivative-newest :global(.grid-shelf > li:nth-child(n + 3)) {
+      display: none;
+    }
+  }
+
+  /* 棚の見出しの横のラベル (`.shelf-meta-label`) と同じ扱い。 */
+  .derivative-label {
+    margin: 0 0 calc(var(--unit) / 2);
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+</style>

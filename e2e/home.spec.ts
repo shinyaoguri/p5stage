@@ -1,7 +1,7 @@
 /**
  * トップページ (#204 / #453)。サイトの入口。
  *
- * ここで確かめるのは 4 つ。
+ * ここで確かめるのは 5 つ。
  *
  * 1. **未ログインで、何をする場所かが分かり、「書き始める」と「作品を見る」の
  *    両方へ 1 クリックで進める**こと (#204 の完了条件)
@@ -10,6 +10,7 @@
  * 3. 見本が迷惑にならないこと — 画面の外では止まり、動きを減らす設定では
  *    最初の 1 枚で止まる
  * 4. 公開データだけを共有し、HTML の再利用には再検証を求めること
+ * 5. 派生の棚 (#454) が、元の作品とその派生を組にして並べ、どの幅でも欠けた行を作らないこと
  *
  * 作品のフィードは `/explore` へ移った。そちらは `explore.spec.ts` と
  * `paging.spec.ts` が見る。
@@ -145,6 +146,89 @@ test.describe("トップページ (紹介)", () => {
       hero(page).getByRole("link", { name: "作品を見る", exact: true })
     ).toBeInViewport();
   });
+});
+
+/**
+ * 派生が続いている作品の棚 (#454 / ADR 0146)。種 (e2e/seed.sql の `E2ERelay…`) は、3 人が
+ * 互いの作品を派生し合った 3 行で、棚が出るちょうど下限。数え方と並び、下限に足りなければ
+ * 出さないことは単体テスト (`derivative-shelf.test.ts`) が固定する。
+ */
+test.describe("派生が続いている作品の棚", () => {
+  function row(page: Page, n: number) {
+    return page.locator(
+      `section.derivative-shelf [data-derivative-row="E2ERelayOrigin0${n}"]`
+    );
+  }
+
+  test("元の作品の隣に、ほかの人の新しい派生が並ぶ", async ({ page }) => {
+    await page.goto("/");
+    await expect(
+      page.getByRole("heading", { level: 2, name: "派生が続いている作品" })
+    ).toBeVisible();
+
+    for (const [n, others] of [
+      [1, [2, 3, 4]],
+      [2, [1, 3]],
+      [3, [1, 2]],
+    ] as const) {
+      await expect(
+        row(page, n).locator(".derivative-original").getByRole("link")
+      ).toHaveAttribute("href", `/@e2e-relay-${n}/E2ERelayOrigin0${n}`);
+      // 1 番の作品には限定公開の派生 (E2ERelayDerive11) もあるが、並ばない。
+      const derivatives = row(page, n)
+        .locator(".derivative-newest")
+        .getByRole("link");
+      expect(
+        await derivatives.evaluateAll((links) =>
+          links.map((link) => link.getAttribute("href"))
+        )
+      ).toEqual(
+        others.map((other) => `/@e2e-relay-${other}/E2ERelayDerive${n}${other}`)
+      );
+    }
+    // 派生の数を見せない (ADR 0033 決定 6)。見出しの横に値を置いていない。
+    await expect(
+      page.locator("section.derivative-shelf .shelf-meta")
+    ).toHaveCount(0);
+  });
+
+  for (const [width, tiles] of [
+    [1440, 4],
+    [768, 4],
+    // 狭い画面では派生を 2 件までにして、次の段へ折り返さない。
+    [390, 3],
+  ] as const) {
+    test(`元の作品と派生のタイルは同じ大きさで 1 行に並ぶ (${width})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/");
+      await expect(row(page, 1)).toBeVisible();
+
+      const boxes = await row(page, 1)
+        .locator(".thumb-box")
+        .evaluateAll((elements) =>
+          elements
+            .map((element) => {
+              const { top, width, height } = element.getBoundingClientRect();
+              return { top, width, height };
+            })
+            .filter((box) => box.width > 0)
+        );
+      expect(boxes).toHaveLength(tiles);
+      for (const box of boxes) {
+        expect(Math.abs(box.top - boxes[0]!.top)).toBeLessThan(0.5);
+        expect(Math.abs(box.width - boxes[0]!.width)).toBeLessThan(0.5);
+        expect(Math.abs(box.height - box.width)).toBeLessThan(0.5);
+      }
+      const overflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      );
+      expect(overflow).toBeLessThanOrEqual(0);
+    });
+  }
 });
 
 test.describe("ヒーローの見本スケッチ", () => {

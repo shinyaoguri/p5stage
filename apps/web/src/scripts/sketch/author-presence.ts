@@ -17,6 +17,7 @@ import {
   LIVE_BUSY_CODE,
   LIVE_ENDED_CODE,
   LIVE_PING,
+  liveFrameRequest,
   liveRequest,
   parseLiveMessage,
   studioShareRequest,
@@ -181,14 +182,40 @@ export function writeStudioShareOff(sketchId: string, off: boolean): void {
   }
 }
 
+/** 作業中の画像を止めたことをタブに覚える鍵 (#919)。`studioShareOffKey` と同じく「この回」だけ。 */
+export function liveFrameOffKey(sketchId: string): string {
+  return `p5stage:live-frame-off:${sketchId}`;
+}
+
+/** タブに覚えた「作業中の画像を撮らない」を読む。使えない環境では false。 */
+export function readLiveFrameOff(sketchId: string): boolean {
+  try {
+    return window.sessionStorage.getItem(liveFrameOffKey(sketchId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** 「作業中の画像を撮らない」をタブに覚える (false なら消す)。書けなくても黙る。 */
+export function writeLiveFrameOff(sketchId: string, off: boolean): void {
+  try {
+    if (off) window.sessionStorage.setItem(liveFrameOffKey(sketchId), "1");
+    else window.sessionStorage.removeItem(liveFrameOffKey(sketchId));
+  } catch {
+    // 覚えられないだけで、今の接続では止めている。
+  }
+}
+
 /**
  * 作者として繋ぐ URL。ページと同じオリジンの ws / wss にする。「この回はスタジオに見せない」を
- * 選んでいれば載せる (#859) — 繋いだ直後の突き合わせから止まっているように。
+ * 選んでいれば載せる (#859) — 繋いだ直後の突き合わせから止まっているように。「作業中の画像を
+ * 撮らない」(#919) も同じ。
  */
 export function authorLiveUrl(
   origin: string,
   sketchId: string,
-  studioShareOff = false
+  studioShareOff = false,
+  liveFrameOff = false
 ): string {
   const url = new URL(
     `/api/sketches/${encodeURIComponent(sketchId)}/live/author`,
@@ -196,6 +223,7 @@ export function authorLiveUrl(
   );
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   if (studioShareOff) url.searchParams.set("studioShare", "off");
+  if (liveFrameOff) url.searchParams.set("liveFrame", "off");
   return url.href;
 }
 
@@ -267,6 +295,8 @@ export class AuthorPresence {
   #scope: LiveScope = "public";
   /** このタブで「この回はスタジオに見せない」を選んでいるか (#859)。 */
   #studioShareOff = false;
+  /** このタブで「作業中の画像を撮らない」を選んでいるか (#919)。 */
+  #liveFrameOff = false;
 
   constructor(options: AuthorPresenceOptions) {
     this.#options = options;
@@ -329,6 +359,16 @@ export class AuthorPresence {
     }
   }
 
+  /** 「作業中の画像を撮らない」を選ぶ / 戻す (#919)。送り方は `setStudioShareOff` と同じ。 */
+  setLiveFrameOff(off: boolean): void {
+    if (off === this.#liveFrameOff) return;
+    this.#liveFrameOff = off;
+    const socket = this.#socket;
+    if (socket !== null && socket.readyState === WebSocket.OPEN) {
+      socket.send(liveFrameRequest(off));
+    }
+  }
+
   /** ページを離れる。 */
   dispose(): void {
     this.setTarget(null);
@@ -338,8 +378,14 @@ export class AuthorPresence {
     this.#emit("connecting");
 
     const offAtConnect = this.#studioShareOff;
+    const frameOffAtConnect = this.#liveFrameOff;
     const socket = new WebSocket(
-      authorLiveUrl(window.location.origin, sketchId, offAtConnect)
+      authorLiveUrl(
+        window.location.origin,
+        sketchId,
+        offAtConnect,
+        frameOffAtConnect
+      )
     );
     this.#socket = socket;
 
@@ -353,6 +399,9 @@ export class AuthorPresence {
       // 繋いでいる間に「この回はスタジオに見せない」を選び直していたら送る (#859)。
       if (this.#studioShareOff !== offAtConnect) {
         socket.send(studioShareRequest(this.#studioShareOff));
+      }
+      if (this.#liveFrameOff !== frameOffAtConnect) {
+        socket.send(liveFrameRequest(this.#liveFrameOff));
       }
       this.#emit("connected");
       this.#startPing(socket);

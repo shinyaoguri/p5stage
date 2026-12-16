@@ -141,6 +141,14 @@ export function studioShareRequest(off: boolean): string {
 
 /** 受けた値を「この回はスタジオに見せない」として読む。読めなければ null。 */
 export function parseStudioShareRequest(data: unknown): boolean | null {
+  return parseOffRequest(data, "studioShare");
+}
+
+/** 「止める / 戻す」だけを送る要求を読む。種類が違う・形が違うなら null。 */
+function parseOffRequest(
+  data: unknown,
+  expected: "studioShare" | "liveFrame"
+): boolean | null {
   if (typeof data !== "string" || data.length > 64) return null;
   let value: unknown;
   try {
@@ -150,8 +158,31 @@ export function parseStudioShareRequest(data: unknown): boolean | null {
   }
   if (typeof value !== "object" || value === null) return null;
   const { type, off } = value as { type?: unknown; off?: unknown };
-  if (type !== "studioShare" || typeof off !== "boolean") return null;
+  if (type !== expected || typeof off !== "boolean") return null;
   return off;
+}
+
+/**
+ * 作者のエディタが送る「作業中の画像を撮らない / 撮る」(#919 / ADR 0144)。
+ *
+ * 「この回はスタジオに見せない」とは別の切り替え — 作業中は見せたまま、画像だけを止められる。
+ * `off` が真ならこのタブは画像を見せない。DO は**生きている作者のタブのどれかが止めていれば**
+ * 画像を受け取らず、置いてある 1 枚をすぐ消す (見せない側に倒す)。
+ */
+export interface LiveFrameRequest {
+  readonly type: "liveFrame";
+  readonly off: boolean;
+}
+
+/** 「作業中の画像を撮らない」を送る文字列にする。 */
+export function liveFrameRequest(off: boolean): string {
+  const request: LiveFrameRequest = { type: "liveFrame", off };
+  return JSON.stringify(request);
+}
+
+/** 受けた値を「作業中の画像を撮らない」として読む。読めなければ null。 */
+export function parseLiveFrameRequest(data: unknown): boolean | null {
+  return parseOffRequest(data, "liveFrame");
 }
 
 /** 版が進んだ。閲覧側はこれを受けて中身を取り直す。 */
