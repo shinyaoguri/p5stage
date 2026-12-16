@@ -27,6 +27,12 @@ updates:
       - dependency-name: "p5"
         update-types:
           - version-update:semver-major
+      # 15 は Wrangler の設定を読まなくなり、cloudflare.config.ts と cf CLI への移行を
+      # 求める (デプロイの経路ごと作り替えになる)。依存の更新では入らないので #962 で
+      # 計画して移り、そのときこの行を外す (#963)。14 系の minor / patch は追随する。
+      - dependency-name: "@astrojs/cloudflare"
+        update-types:
+          - version-update:semver-major
     groups:
       # 既存の作品には影響しない (作品は書いたときの版を index.html に持つ —
       # ADR 0029)。変わるのはこれから作るスケッチだけなので、他の依存と混ぜずに
