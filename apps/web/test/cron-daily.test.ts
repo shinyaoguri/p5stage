@@ -14,6 +14,7 @@ const ORDER: readonly JobName[] = [
   "foldViews",
   "sweepLiveLeftovers",
   "sealIdleEdits",
+  "sweepLiveFrames",
   "purgeResolvedReports",
   "sweepDeletedSketches",
   "runAssetGc",
@@ -51,6 +52,7 @@ function fakeJobs(
     foldViews: job("foldViews", undefined),
     sweepLiveLeftovers: job("sweepLiveLeftovers", undefined),
     sealIdleEdits: job("sealIdleEdits", undefined),
+    sweepLiveFrames: job("sweepLiveFrames", undefined),
     purgeResolvedReports: job("purgeResolvedReports", undefined),
     sweepDeletedSketches: job("sweepDeletedSketches", undefined),
     runAssetGc: job("runAssetGc", {

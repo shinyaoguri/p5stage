@@ -1,178 +1,750 @@
 ---
 /**
- * cast の上演の操作画面・出力窓・ブラックアウトの骨格 (#873 / #870 の C1〜C3)。
+ * cast の上演の操作画面の案 D (#943 / 面の Issue は #873)。
  *
- * どの案も同じ部品を描き、置き方だけが違う。
+ * 案 A〜C は採らず、#873 のコメント (2026-12-16) で案 D に決めた。決めた形を実装の前に
+ * 触って確かめるための見本で、次を動かせる。
  *
- * - 主の窓 (作品が動くモニタ。本物は preview の使い捨てのオリジンの iframe — ADR 0081 決定 4)
- * - いま映している作品のクレジット (ADR 0119 決定 6) とマッピング
- * - ブラックアウト (キーは B を候補にする。覆いは cast のオリジン)
- * - 出力の一覧と環境チェック (ADR 0081 決定 7・ADR 0119 決定 4)
- * - 準備と通信の状態 (#835)。**出力窓には重ねず、操作側にだけ出す**
+ * - 主の窓は作品でいっぱい。操作は上端の 1 本のバーに集め、常に出す
+ * - 準備・通信・本番の更新の状態 (#835) とブラックアウトは、バーの直下の帯に出す。
+ *   帯も常に出す (出し入れすると、四隅を合わせている最中に下の絵が動く)
+ * - 出力の一覧と環境チェック、マッピングは、主の窓に重ねて開く編集面に置く
+ * - キー (←→・Space・B) は、この画面の中にフォーカスがあるときだけ効く
  *
- * 上の「見本の状態」(JS なし、`:has()` で出し分け) で、幅 (全画面 / エディタと並べた半分)・
- * ブラックアウト・通信の状態を切り替えられる。骨格は案ごとのコンテナクエリで畳む
- * (半分の幅にすると枠が狭くなり、狭い骨格に切り替わる)。
+ * **明暗は墨に固定する。** 見本帳はサイトの設定に従うので、tokens.css の暗の値をビルド時に
+ * 読んで枠に宣言し直す (値は写さない)。実装の画面はページごと `data-scheme="dark"` にできる。
  *
- * 画面の骨格は横に 3 つ並べると小さすぎて比べられないので、この面だけ案を縦に積む。
- * 選んだ案を実装する PR で消す。
+ * 作品の絵は代わりの図形。本物は preview の使い捨てのオリジンの iframe (ADR 0081 決定 4)。
+ * 実装する PR (#673) でこのファイルを消す (ADR 0114)。
  */
 import DesignTrial from "../DesignTrial.astro";
 import DesignTrialOption from "../DesignTrialOption.astro";
+import { readDesignTokens } from "../../lib/ui/design-tokens";
+import { DRAWER_CLOSE_ICON } from "../../scripts/ui/drawer-head";
+import { ICONS } from "../../scripts/ui/toolbar-button";
+import tokensCss from "../../styles/tokens.css?raw";
+import "../../styles/drawer.css";
+import "../../styles/toolbar-button.css";
 
-const WORK = { title: "tidal-glow", author: "mika", size: "800×800" };
-const STAGE = "教室の壁 3 面";
-const MAPPING = "主催のマッピング";
+/** 明で宣言し直されるトークンを、暗 (墨) の値に固定する。 */
+const inkScheme = [
+  "color-scheme: dark",
+  ...readDesignTokens(tokensCss)
+    .filter((token) => token.light !== null)
+    .map((token) => `--${token.name}: ${token.value}`),
+].join("; ");
 
-const OPTIONS = [
-  {
-    label: "A",
-    title: "モニタを大きく、卓を下に並べる",
-    note: "作品の見え方をいちばん大きく確かめられる。卓は下の 1 段に横に並ぶので、ブラックアウトと出力を同時に見渡せる。狭い幅ではモニタを上に残し、卓を縦に積む。状態は最下段の帯。",
-  },
-  {
-    label: "B",
-    title: "モニタの右に卓の列を置く (エディタのパネルと同じ形)",
-    note: "エディタの右から出るパネルと同じ構えで、上から状態・ブラックアウト・作品・出力の順。狭い幅ではブラックアウトと状態を上端に留め、モニタはその下に小さく出す。",
-  },
-  {
-    label: "C",
-    title: "卓を主役にし、モニタは隅に小さく",
-    note: "会場では壁そのものが確認の場になる、という前提に立つ。暗い中で押し間違えないよう、ブラックアウトと出力を大きな的にする。モニタは作品が動いているかを確かめる程度。",
-  },
-] as const;
+const WORKS = [
+  { title: "tidal-glow", author: "mika" },
+  { title: "grain-field", author: "ren" },
+  { title: "slow-orbit", author: "sora" },
+];
 
-const id = (label: string, name: string) => `cast-console-${label}-${name}`;
+const OUTPUTS = [
+  { name: "出力 1", size: "1920×1080", open: true },
+  { name: "出力 2", size: "1280×800", open: false },
+];
+
+const CORNERS = [
+  { key: "topLeft", label: "左上" },
+  { key: "topRight", label: "右上" },
+  { key: "bottomRight", label: "右下" },
+  { key: "bottomLeft", label: "左下" },
+];
+
+/** この画面だけのアイコン。線の太さと 24×24 の枠は `ICONS` にそろえる。 */
+const line = (body: string) =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const ICON = {
+  prev: line('<path d="M19 5 9 12l10 7z"/><path d="M5 5v14"/>'),
+  next: line('<path d="m5 5 10 7-10 7z"/><path d="M19 5v14"/>'),
+  pause: line('<path d="M8 5v14M16 5v14"/>'),
+  outputs: line('<path d="M3 4h18v12H3zM8 20h8M12 16v4"/>'),
+  mapping: line('<path d="m5 6 14-2-2 15-11-2z"/>'),
+};
 ---
 
-<DesignTrial
-  id="cast-console"
-  surface="cast の上演の操作画面・出力窓・ブラックアウト"
-  issue={873}
->
-  {OPTIONS.map(({ label, title, note }) => (
-    <DesignTrialOption label={label} title={title} note={note}>
-      <div class={`cc-sample cc-${label.toLowerCase()}`}>
-        <fieldset class="cc-states">
-          <legend>見本の状態</legend>
-          <span class="cc-state-group">
-            <label>
-              <input
-                type="radio"
-                name={id(label, "width")}
-                value="full"
-                checked
-              />
-              全画面
-            </label>
-            <label>
-              <input type="radio" name={id(label, "width")} value="half" />
-              エディタと並べた半分
-            </label>
-          </span>
-          <span class="cc-state-group">
-            <label>
-              <input
-                type="radio"
-                name={id(label, "net")}
-                value="online"
-                checked
-              />
-              つながっている
-            </label>
-            <label>
-              <input type="radio" name={id(label, "net")} value="offline" />
-              通信が切れた
-            </label>
-          </span>
-          <span class="cc-state-group">
-            <label>
-              <input
-                type="checkbox"
-                id={id(label, "black")}
-                class="cc-black-toggle"
-              />
-              ブラックアウト中
-            </label>
-          </span>
-        </fieldset>
+<DesignTrial id="cast-console" surface="cast の上演の操作画面" issue={873}>
+  <DesignTrialOption
+    label="D"
+    title="作品でいっぱいの主の窓に、上端のバーと重ねて開く編集面"
+    note="半分の幅では「出力」と「マッピング」をアイコンに畳み、開いている出力の数・ブラックアウト・状態の帯は残す。"
+  >
+    <div class="cc-sample" data-cast-console data-works={JSON.stringify(WORKS)}>
+      <fieldset class="cc-states">
+        <legend>見本の状態</legend>
+        <span class="cc-state-group">
+          <label>
+            <input
+              type="radio"
+              name="cast-console-width"
+              value="full"
+              checked
+            />
+            全画面
+          </label>
+          <label>
+            <input type="radio" name="cast-console-width" value="half" />
+            エディタと並べた半分
+          </label>
+        </span>
+        <span class="cc-state-group">
+          <label>
+            <input type="checkbox" data-state="unready" />
+            次の演目が未準備
+          </label>
+          <label>
+            <input type="checkbox" data-state="offline" />
+            通信が切れた
+          </label>
+          <label>
+            <input type="checkbox" data-state="updated" />
+            p5stage が更新された
+          </label>
+        </span>
+      </fieldset>
 
+      <p class="cc-keys">
+        画面の中を押すとキーが効きます。<kbd>←</kbd>
+        <kbd>→</kbd> 前 / 次、<kbd>Space</kbd> 再生 / 一時停止、<kbd>B</kbd>
+        ブラックアウト、<kbd>Esc</kbd> 編集面を閉じる
+      </p>
+
+      <div class="cc-window">
         <div class="cc-screen">
           <div
             class="cc-frame"
-            aria-label={`上演の操作画面 案 ${label} (見本)`}
+            data-part="frame"
+            role="region"
+            aria-label="上演の操作画面 (見本)"
+            tabindex="-1"
+            data-work="0"
+            style={inkScheme}
           >
-            <div class="cc-monitor" data-part="monitor">
-              <div class="cc-art" aria-hidden="true" />
-              <p class="cc-black-cover" data-part="black-cover">
-                ブラックアウト中 — 壁は黒
-              </p>
-              <p class="cc-monitor-label">主の窓</p>
-            </div>
-
-            <div class="cc-now" data-part="now">
-              <p class="cc-cap">いま映している</p>
-              <p class="cc-title">{WORK.title}</p>
-              <p class="cc-meta">{WORK.author}</p>
-              <p class="cc-meta">
-                {STAGE} · {MAPPING}
-              </p>
-              <p class="cc-next">コレクションを選ぶと次の演目が表示されます</p>
-            </div>
-
-            <div class="cc-black" data-part="black">
-              <label
-                class="button cc-black-btn"
-                for={id(label, "black")}
-                data-control="blackout"
+            <div class="cc-bar" data-part="bar">
+              <div class="cc-group" role="group" aria-label="演目">
+                <button
+                  type="button"
+                  class="toolbar-btn"
+                  data-control="prev"
+                  aria-label="前の演目"
+                  aria-keyshortcuts="ArrowLeft"
+                  title="前の演目 (←)"
+                  set:html={ICON.prev}
+                />
+                <button
+                  type="button"
+                  class="toolbar-btn"
+                  data-control="play"
+                  aria-label="一時停止"
+                  aria-keyshortcuts="Space"
+                  title="一時停止 (Space)"
+                >
+                  <span
+                    class="cc-icon"
+                    data-icon="pause"
+                    set:html={ICON.pause}
+                  />
+                  <span
+                    class="cc-icon"
+                    data-icon="play"
+                    aria-hidden="true"
+                    hidden
+                    set:html={ICONS.play}
+                  />
+                </button>
+                <button
+                  type="button"
+                  class="toolbar-btn"
+                  data-control="next"
+                  aria-label="次の演目"
+                  aria-keyshortcuts="ArrowRight"
+                  title="次の演目 (→)"
+                  set:html={ICON.next}
+                />
+              </div>
+              <p
+                class="cc-now"
+                data-part="now"
+                aria-live="polite"
+                aria-atomic="true"
               >
-                <span class="cc-black-off">ブラックアウト</span>
-                <span class="cc-black-on">黒を解く</span>
-                <kbd>B</kbd>
-              </label>
-            </div>
-
-            <div class="cc-outputs" data-part="outputs">
-              <p class="cc-cap">出力</p>
-              <ul class="cc-output-list">
-                <li class="cc-output">
-                  <span class="cc-output-name">出力 1</span>
-                  <span class="cc-meta">1920×1080 · 60 fps</span>
-                  <span class="chip chip-small chip-now">映している</span>
-                </li>
-                <li class="cc-output">
-                  <span class="cc-output-name">出力 2</span>
-                  <span class="cc-meta">1280×800</span>
-                  <button type="button" class="button button-dense">
-                    開く
-                  </button>
-                </li>
-              </ul>
-              <p class="cc-check">
-                環境チェック: 作品 {WORK.size} を収めて映しています
+                <span class="cc-count" data-part="count">
+                  1 / {WORKS.length}
+                </span>
+                <span class="cc-credit" data-part="credit">
+                  <span class="cc-title" data-part="title">
+                    {WORKS[0]!.title}
+                  </span>
+                  <span class="cc-author" data-part="author">
+                    {WORKS[0]!.author}
+                  </span>
+                </span>
               </p>
+              <div class="cc-group cc-panels" role="group" aria-label="編集面">
+                <button
+                  type="button"
+                  class="toolbar-btn cc-text-btn"
+                  data-control="outputs"
+                  aria-expanded="false"
+                  aria-controls="cast-console-surface"
+                  aria-label="出力 1/2"
+                  title="出力の一覧と環境チェック"
+                >
+                  <span class="cc-icon" set:html={ICON.outputs} />
+                  <span class="cc-btn-text">出力</span>
+                  <span class="cc-count" data-part="output-count">
+                    1/2
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="toolbar-btn cc-text-btn"
+                  data-control="mapping"
+                  aria-expanded="false"
+                  aria-controls="cast-console-surface"
+                  aria-label="マッピング"
+                  title="マッピング"
+                >
+                  <span class="cc-icon" set:html={ICON.mapping} />
+                  <span class="cc-btn-text">マッピング</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                class="button button-dense cc-blackout"
+                data-control="blackout"
+                aria-keyshortcuts="B"
+              >
+                <span data-part="blackout-label">ブラックアウト</span>
+                <kbd aria-hidden="true">B</kbd>
+              </button>
             </div>
 
-            <div class="cc-status" data-part="status">
-              <p class="cc-ok">準備済み: 作品・p5.js・マッピング</p>
-              <p class="cc-online">つながっています</p>
-              <p class="cc-offline" data-part="offline">
+            <div class="cc-band" data-part="band" role="status">
+              <strong data-part="black" hidden>
+                ブラックアウト中
+              </strong>
+              <span data-part="paused" hidden>
+                一時停止中
+              </span>
+              <span data-part="ready">準備済み</span>
+              <span class="cc-warn" data-part="unready" hidden>
+                次の演目を準備できていません
+              </span>
+              <span data-part="online">つながっています</span>
+              <span class="cc-warn" data-part="offline" hidden>
                 通信が切れています。準備済みの作品は映し続けます
-              </p>
+              </span>
+              <span class="cc-info" data-part="updated" hidden>
+                p5stage が更新されました。このまま上演を続けられます
+              </span>
+            </div>
+
+            <div class="cc-stage" data-part="stage">
+              <div class="cc-art" data-part="art" aria-hidden="true" />
+              <div
+                class="cc-cover"
+                data-part="cover"
+                aria-hidden="true"
+                hidden
+              />
+
+              <div
+                class="cc-surface"
+                id="cast-console-surface"
+                data-part="surface"
+                role="group"
+                aria-label="編集面"
+                hidden
+              >
+                <div
+                  class="cc-activity"
+                  role="group"
+                  aria-label="編集面の切り替え"
+                >
+                  <button
+                    type="button"
+                    class="toolbar-btn"
+                    data-activity="outputs"
+                    aria-pressed="false"
+                    aria-label="出力"
+                    title="出力"
+                    set:html={ICON.outputs}
+                  />
+                  <button
+                    type="button"
+                    class="toolbar-btn"
+                    data-activity="mapping"
+                    aria-pressed="false"
+                    aria-label="マッピング"
+                    title="マッピング"
+                    set:html={ICON.mapping}
+                  />
+                </div>
+
+                <div class="cc-tools">
+                  <div class="drawer-head">
+                    <p class="drawer-title" data-part="surface-title">
+                      出力
+                    </p>
+                    <button
+                      type="button"
+                      class="drawer-close"
+                      data-control="close"
+                      aria-label="編集面を閉じる"
+                      title="編集面を閉じる (Esc)"
+                      set:html={DRAWER_CLOSE_ICON}
+                    />
+                  </div>
+
+                  <div class="cc-tools-body" data-view="outputs" hidden>
+                    <ul class="cc-output-list">
+                      {OUTPUTS.map(({ name, size, open }, index) => (
+                        <li
+                          class="cc-output"
+                          data-output={index}
+                          data-open={open}
+                        >
+                          <span class="cc-output-name">{name}</span>
+                          <button
+                            type="button"
+                            class="button button-dense"
+                            data-output-toggle
+                            aria-label={
+                              open ? `${name}を閉じる` : `${name}を開く`
+                            }
+                          >
+                            {open ? "閉じる" : "開く"}
+                          </button>
+                          <span class="cc-meta">
+                            {size}{" "}
+                            <span data-output-state>
+                              {open ? "· 60 fps" : "· 開いていません"}
+                            </span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p class="cc-cap">環境チェック · 知らせ 1 件</p>
+                    <ul class="cc-checks">
+                      <li>ブラウザ: Chrome</li>
+                      <li>画素密度: 1</li>
+                      <li class="cc-info">
+                        作品 960×540 を 1920×1080 に広げて映しています
+                      </li>
+                    </ul>
+                  </div>
+
+                  <div class="cc-tools-body" data-view="mapping" hidden>
+                    <p class="cc-meta">教室の壁 3 面 · 出力 1 · 面 1</p>
+                    <p>
+                      隅を選び、ドラッグか矢印キー (1px ずつ) で動かします。
+                    </p>
+                    <p class="cc-corner-name" data-part="corner-name">
+                      左上
+                    </p>
+                    <div class="cc-fields">
+                      <label>
+                        X
+                        <input
+                          type="number"
+                          class="field field-dense"
+                          data-axis="x"
+                          min="0"
+                          max="1920"
+                        />
+                      </label>
+                      <label>
+                        Y
+                        <input
+                          type="number"
+                          class="field field-dense"
+                          data-axis="y"
+                          min="0"
+                          max="1080"
+                        />
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      class="button button-dense"
+                      data-control="reset"
+                    >
+                      四隅を戻す
+                    </button>
+                  </div>
+                </div>
+
+                <div class="cc-map" data-part="map" hidden>
+                  <div
+                    class="cc-map-box"
+                    data-part="map-box"
+                    role="group"
+                    aria-label="出力 1 の四隅"
+                  >
+                    <div
+                      class="cc-art"
+                      data-part="map-art"
+                      aria-hidden="true"
+                    />
+                    <svg
+                      class="cc-quad"
+                      viewBox="0 0 1920 1080"
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      <polygon data-part="quad" />
+                    </svg>
+                    {CORNERS.map(({ key, label }) => (
+                      <button
+                        type="button"
+                        class="cc-corner"
+                        data-corner={key}
+                        aria-pressed="false"
+                        aria-label={`${label}の隅`}
+                        title={label}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </div>
-    </DesignTrialOption>
-  ))}
+    </div>
+  </DesignTrialOption>
 </DesignTrial>
 
-<style>
-  /* この面だけ案を縦に積む (画面の骨格は横に 3 つ並べると小さすぎる)。 */
-  :global(#trial-cast-console .design-trial-options) {
-    grid-template-columns: minmax(0, 1fr);
+<script>
+  import {
+    QUAD_CORNERS,
+    constrainQuadCorner,
+    quadHomography,
+    type Point,
+    type Quad,
+    type QuadCorner,
+  } from "@p5stage/shared";
+
+  type View = "outputs" | "mapping";
+
+  const OUTPUT = { width: 1920, height: 1080 };
+  const INITIAL_QUAD: Quad = {
+    topLeft: { x: 180, y: 120 },
+    topRight: { x: 1760, y: 60 },
+    bottomRight: { x: 1680, y: 1000 },
+    bottomLeft: { x: 240, y: 940 },
+  };
+  const VIEW_TITLES: Record<View, string> = {
+    outputs: "出力",
+    mapping: "マッピング",
+  };
+  const NUDGES: Record<string, Point> = {
+    ArrowLeft: { x: -1, y: 0 },
+    ArrowRight: { x: 1, y: 0 },
+    ArrowUp: { x: 0, y: -1 },
+    ArrowDown: { x: 0, y: 1 },
+  };
+
+  function setUp(sample: HTMLElement): void {
+    const $ = <T extends Element = HTMLElement>(selector: string): T => {
+      const found = sample.querySelector<T>(selector);
+      if (found === null) throw new Error(`見本の部品が無い: ${selector}`);
+      return found;
+    };
+    const part = <T extends Element = HTMLElement>(name: string) =>
+      $<T>(`[data-part="${name}"]`);
+    const control = (name: string) =>
+      $<HTMLButtonElement>(`[data-control="${name}"]`);
+
+    const works = JSON.parse(sample.dataset.works ?? "[]") as {
+      title: string;
+      author: string;
+    }[];
+    const frame = part("frame");
+    const surface = part("surface");
+    const mapBox = part("map-box");
+    const outputs = [...sample.querySelectorAll<HTMLElement>("[data-output]")];
+
+    let work = 0;
+    let playing = true;
+    let black = false;
+    let view: View | null = null;
+    let corner: QuadCorner = "topLeft";
+    let quad = INITIAL_QUAD;
+
+    const setText = (name: string, text: string) => {
+      const element = part(name);
+      // 読み上げる欄 (aria-live) なので、変わったときだけ書く。
+      if (element.textContent !== text) element.textContent = text;
+    };
+    const checked = (state: string) =>
+      $<HTMLInputElement>(`[data-state="${state}"]`).checked;
+
+    function render(): void {
+      sample.dataset.width = $<HTMLInputElement>(
+        'input[name="cast-console-width"]:checked'
+      ).value;
+
+      frame.dataset.work = String(work);
+      frame.toggleAttribute("data-paused", !playing);
+      setText("count", `${work + 1} / ${works.length}`);
+      setText("title", works[work]!.title);
+      setText("author", works[work]!.author);
+      const playLabel = playing ? "一時停止" : "再生";
+      control("play").setAttribute("aria-label", playLabel);
+      control("play").title = `${playLabel} (Space)`;
+      $('[data-icon="pause"]').hidden = !playing;
+      $('[data-icon="play"]').hidden = playing;
+
+      frame.toggleAttribute("data-black", black);
+      part("cover").hidden = !black;
+      setText("blackout-label", black ? "黒を解く" : "ブラックアウト");
+
+      part("black").hidden = !black;
+      part("paused").hidden = playing;
+      for (const [bad, good] of [
+        ["unready", "ready"],
+        ["offline", "online"],
+      ] as const) {
+        part(bad).hidden = !checked(bad);
+        part(good).hidden = checked(bad);
+      }
+      part("updated").hidden = !checked("updated");
+
+      surface.hidden = view === null;
+      part("map").hidden = view !== "mapping";
+      if (view !== null) setText("surface-title", VIEW_TITLES[view]);
+      for (const name of ["outputs", "mapping"] as const) {
+        const active = view === name;
+        $(`[data-view="${name}"]`).hidden = !active;
+        control(name).setAttribute("aria-expanded", String(active));
+        control(name).classList.toggle("is-active", active);
+        const activity = $(`[data-activity="${name}"]`);
+        activity.setAttribute("aria-pressed", String(active));
+        activity.classList.toggle("is-active", active);
+      }
+
+      for (const row of outputs) {
+        const open = row.dataset.open === "true";
+        const name = row.querySelector(".cc-output-name")!.textContent;
+        const toggle = row.querySelector("[data-output-toggle]")!;
+        toggle.textContent = open ? "閉じる" : "開く";
+        toggle.setAttribute("aria-label", `${name}を${toggle.textContent}`);
+        row.querySelector("[data-output-state]")!.textContent = open
+          ? "· 60 fps"
+          : "· 開いていません";
+      }
+      const opened = outputs.filter((row) => row.dataset.open === "true");
+      const count = `${opened.length}/${outputs.length}`;
+      setText("output-count", count);
+      control("outputs").setAttribute("aria-label", `出力 ${count}`);
+
+      renderQuad();
+    }
+
+    function renderQuad(): void {
+      part("quad").setAttribute(
+        "points",
+        QUAD_CORNERS.map((key) => `${quad[key].x},${quad[key].y}`).join(" ")
+      );
+      for (const key of QUAD_CORNERS) {
+        const handle = $(`[data-corner="${key}"]`);
+        handle.style.left = `${(quad[key].x / OUTPUT.width) * 100}%`;
+        handle.style.top = `${(quad[key].y / OUTPUT.height) * 100}%`;
+        handle.setAttribute("aria-pressed", String(key === corner));
+        if (key === corner) setText("corner-name", handle.title);
+      }
+      for (const axis of ["x", "y"] as const) {
+        const input = $<HTMLInputElement>(`[data-axis="${axis}"]`);
+        // 打っている最中の欄は書き換えない (消して打ち直せなくなる)。
+        if (input !== document.activeElement) {
+          input.value = String(Math.round(quad[corner][axis]));
+        }
+      }
+      // 単位矩形 → 出力の射影変換を、箱の画素の座標に直して CSS の行列にする。
+      const { clientWidth: w, clientHeight: h } = mapBox;
+      const m = quadHomography(quad);
+      if (m === null || w === 0 || h === 0) return;
+      const sx = w / OUTPUT.width;
+      const sy = h / OUTPUT.height;
+      part("map-art").style.transform = `matrix3d(${[
+        (m[0] * sx) / w,
+        (m[3] * sy) / w,
+        0,
+        m[6] / w,
+        (m[1] * sx) / h,
+        (m[4] * sy) / h,
+        0,
+        m[7] / h,
+        0,
+        0,
+        1,
+        0,
+        m[2] * sx,
+        m[5] * sy,
+        0,
+        m[8],
+      ].join(",")})`;
+    }
+
+    function moveCorner(to: Point): void {
+      const target = {
+        x: Math.min(Math.max(to.x, 0), OUTPUT.width),
+        y: Math.min(Math.max(to.y, 0), OUTPUT.height),
+      };
+      quad = { ...quad, [corner]: constrainQuadCorner(quad, corner, target) };
+      renderQuad();
+    }
+
+    function step(by: number): void {
+      work = (work + by + works.length) % works.length;
+      render();
+    }
+    function togglePlay(): void {
+      playing = !playing;
+      render();
+    }
+    function toggleBlack(): void {
+      black = !black;
+      render();
+    }
+    function openView(next: View): void {
+      view = next;
+      render();
+      $(`[data-activity="${next}"]`).focus();
+    }
+    function closeView(): void {
+      if (view === null) return;
+      const opener = control(view);
+      const inside = surface.contains(document.activeElement);
+      view = null;
+      render();
+      if (inside) opener.focus();
+    }
+
+    control("prev").addEventListener("click", () => step(-1));
+    control("next").addEventListener("click", () => step(1));
+    control("play").addEventListener("click", togglePlay);
+    control("blackout").addEventListener("click", toggleBlack);
+    control("close").addEventListener("click", closeView);
+    control("reset").addEventListener("click", () => {
+      quad = INITIAL_QUAD;
+      renderQuad();
+    });
+    for (const name of ["outputs", "mapping"] as const) {
+      control(name).addEventListener("click", () => {
+        if (view === name) closeView();
+        else openView(name);
+      });
+      $(`[data-activity="${name}"]`).addEventListener("click", () =>
+        openView(name)
+      );
+    }
+    for (const row of outputs) {
+      row
+        .querySelector("[data-output-toggle]")!
+        .addEventListener("click", () => {
+          row.dataset.open = String(row.dataset.open !== "true");
+          render();
+        });
+    }
+    for (const axis of ["x", "y"] as const) {
+      const input = $<HTMLInputElement>(`[data-axis="${axis}"]`);
+      input.addEventListener("input", () => {
+        if (Number.isFinite(input.valueAsNumber)) {
+          moveCorner({ ...quad[corner], [axis]: input.valueAsNumber });
+        }
+      });
+      input.addEventListener("blur", renderQuad);
+    }
+    for (const key of QUAD_CORNERS) {
+      const handle = $<HTMLButtonElement>(`[data-corner="${key}"]`);
+      const select = () => {
+        corner = key;
+        renderQuad();
+      };
+      handle.addEventListener("click", select);
+      handle.addEventListener("focus", select);
+      handle.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0) return;
+        select();
+        handle.setPointerCapture(event.pointerId);
+      });
+      handle.addEventListener("pointermove", (event) => {
+        if (!handle.hasPointerCapture(event.pointerId)) return;
+        const box = mapBox.getBoundingClientRect();
+        moveCorner({
+          x: Math.round(
+            ((event.clientX - box.left) / box.width) * OUTPUT.width
+          ),
+          y: Math.round(
+            ((event.clientY - box.top) / box.height) * OUTPUT.height
+          ),
+        });
+      });
+    }
+    $(".cc-states").addEventListener("change", render);
+    new ResizeObserver(renderQuad).observe(mapBox);
+
+    // ポインタで押したボタンにフォーカスを残すと、次の Space がそのボタンをもう一度押す。
+    // 画面へ戻して Space を再生 / 一時停止に使う。キーボードで押したとき (detail が 0) は残す。
+    frame.addEventListener("click", (event) => {
+      if (event.detail === 0 || !(event.target instanceof Element)) return;
+      if (event.target.closest("button") !== null) {
+        frame.focus({ preventScroll: true });
+      }
+    });
+
+    frame.addEventListener("keydown", (event) => {
+      if (event.isComposing || event.defaultPrevented) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : frame;
+      if (event.key === "Escape") {
+        if (view === null) return;
+        event.preventDefault();
+        closeView();
+        return;
+      }
+      if (target.closest("input, select, textarea") !== null) return;
+
+      const nudge = view === "mapping" ? NUDGES[event.key] : undefined;
+      if (nudge !== undefined) {
+        // 四隅だけは押しっぱなしで動かし続けられる。
+        event.preventDefault();
+        const from = quad[corner];
+        moveCorner({ x: from.x + nudge.x, y: from.y + nudge.y });
+        return;
+      }
+
+      let action: (() => void) | null = null;
+      if (event.key === "ArrowLeft") action = () => step(-1);
+      else if (event.key === "ArrowRight") action = () => step(1);
+      else if (event.key.toLowerCase() === "b") action = toggleBlack;
+      // ボタンの上の Space は、そのボタンを押すキーのまま残す。
+      else if (event.key === " " && target.closest("button") === null) {
+        action = togglePlay;
+      }
+      if (action === null) return;
+      // 押しっぱなしでは繰り返さないが、ページのスクロールにも渡さない。
+      event.preventDefault();
+      if (!event.repeat) action();
+    });
+
+    render();
   }
 
+  for (const sample of document.querySelectorAll<HTMLElement>(
+    "[data-cast-console]"
+  )) {
+    setUp(sample);
+  }
+</script>
+
+<style>
   .cc-sample {
     display: grid;
     gap: calc(var(--unit) * 2);
@@ -184,12 +756,20 @@ const id = (label: string, name: string) => `cast-console-${label}-${name}`;
     margin: 0;
   }
 
-  /* ---- 見本の状態 (比べるための切り替え。実装には入らない) ---- */
+  .cc-sample kbd {
+    padding: 0 calc(var(--unit) / 2);
+    border: var(--stroke-rule) solid currentcolor;
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+  }
+
+  /* ---- 見本の状態 (確かめるための切り替え。実装には入らない) ---- */
 
   .cc-states {
     display: flex;
     flex-wrap: wrap;
-    gap: calc(var(--unit) / 2) calc(var(--unit) * 2);
+    gap: calc(var(--unit) / 2) calc(var(--unit) * 3);
+    min-width: 0;
     margin: 0;
     padding: var(--unit);
     border: var(--stroke-rule) dashed var(--rule);
@@ -216,336 +796,437 @@ const id = (label: string, name: string) => `cast-console-${label}-${name}`;
 
   .cc-states input {
     margin: 0;
-    accent-color: var(--accent);
   }
 
-  /* ---- 画面の枠。半分の幅にすると枠が狭くなり、コンテナクエリで狭い骨格に切り替わる ---- */
+  .cc-keys {
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .cc-keys kbd {
+    margin-inline-end: calc(var(--unit) / 4);
+  }
+
+  /* ---- 画面の大きさ。半分にしても高さは全画面のまま (窓を左右に並べた形) ---- */
+
+  .cc-window {
+    container-type: inline-size;
+  }
 
   .cc-screen {
     container: cast-console / inline-size;
+    /* 全画面で、主の窓がちょうど 16:9 になる高さ */
+    height: clamp(32rem, 100cqi * 9 / 16 + var(--bar-height) + 1.75rem, 60rem);
   }
 
-  .cc-sample:has(input[value="half"]:checked) .cc-screen {
-    width: clamp(min(100%, 22rem), 50%, 100%);
+  .cc-sample[data-width="half"] .cc-screen {
+    /* 見本の枠は窓より狭いので、1280px の画面の半分 (40rem) より縮めない */
+    width: max(50%, min(100%, 40rem));
   }
 
   .cc-frame {
-    display: grid;
+    display: flex;
     box-sizing: border-box;
-    min-height: 0;
-    gap: var(--unit);
-    padding: var(--unit);
-    border: var(--stroke) solid var(--fg);
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+    border: var(--stroke) solid var(--rule);
     background: var(--bg);
+    color: var(--fg);
   }
 
-  /* ---- 部品 (どの案も同じ) ---- */
-
-  .cc-cap {
-    color: var(--muted);
-    font-size: var(--text-label);
+  /* キーが効いているあいだは縁を主色にする */
+  .cc-frame:focus-within {
+    border-color: var(--accent);
   }
 
-  .cc-title {
-    font-weight: 600;
+  .cc-frame:focus {
+    outline: none;
   }
 
-  .cc-meta {
-    color: var(--muted);
-    font-family: var(--code-font-family);
-    font-size: var(--text-label);
+  /* ---- 上端のバー ---- */
+
+  .cc-bar {
+    --toolbar-btn-size: var(--control-dense);
+
+    display: flex;
+    flex: none;
+    gap: var(--unit);
+    align-items: center;
+    min-height: var(--bar-height);
+    padding-inline: var(--unit);
   }
 
-  .cc-next {
-    padding: calc(var(--unit) / 2) var(--unit);
-    border: var(--stroke-rule) dashed var(--rule);
-    color: var(--muted);
-    font-size: var(--text-label);
-  }
-
-  .cc-now,
-  .cc-outputs,
-  .cc-status {
-    display: grid;
-    min-width: 0;
-    align-content: start;
+  .cc-group {
+    display: flex;
+    flex: none;
     gap: calc(var(--unit) / 2);
   }
 
-  .cc-monitor {
-    position: relative;
+  .cc-icon {
+    display: flex;
+  }
+
+  .cc-now {
+    display: flex;
+    flex: 1 1 0;
+    gap: calc(var(--unit) * 1.5);
+    align-items: baseline;
     min-width: 0;
-    aspect-ratio: 16 / 9;
-    overflow: hidden;
-    border: var(--stroke-rule) solid var(--rule);
-    background: var(--ink);
   }
 
-  /* 作品の代わりの絵。本物は preview の iframe */
-  .cc-art {
-    position: absolute;
-    inset: 0;
-    background:
-      radial-gradient(circle at 30% 40%, var(--accent) 0 12%, transparent 13%),
-      radial-gradient(circle at 65% 60%, var(--info) 0 18%, transparent 19%),
-      radial-gradient(circle at 80% 25%, var(--paper) 0 5%, transparent 6%),
-      var(--ink);
-  }
-
-  .cc-monitor-label {
-    position: absolute;
-    top: calc(var(--unit) / 2);
-    left: calc(var(--unit) / 2);
-    padding: 0 calc(var(--unit) / 2);
-    background: var(--ink);
-    color: var(--paper);
-    font-size: var(--text-label);
-  }
-
-  .cc-black-cover {
-    position: absolute;
-    inset: 0;
-    display: none;
-    place-items: center;
-    background: var(--ink);
-    color: var(--paper);
-    font-size: var(--text-label);
-    text-align: center;
-  }
-
-  .cc-black-btn {
-    display: inline-flex;
-    box-sizing: border-box;
-    width: 100%;
-    gap: var(--unit);
-    justify-content: center;
-    align-items: center;
-    cursor: pointer;
-  }
-
-  .cc-black-btn kbd {
-    padding: 0 calc(var(--unit) / 2);
-    border: var(--stroke-rule) solid currentcolor;
+  .cc-count {
+    flex: none;
     font-family: var(--code-font-family);
-    font-size: var(--text-label);
+    font-size: var(--text-meta);
   }
 
-  .cc-black-on {
-    display: none;
+  .cc-credit {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
-  /* ブラックアウト中: モニタを黒く覆い、ボタンを墨の反転にして「いま黒」を示す */
-  .cc-sample:has(.cc-black-toggle:checked) .cc-black-cover {
-    display: grid;
+  .cc-title {
+    margin-right: calc(var(--unit) / 2);
+    font-weight: 600;
   }
 
-  .cc-sample:has(.cc-black-toggle:checked) .cc-black-btn {
-    border-color: var(--fg);
+  .cc-author {
+    color: var(--muted);
+  }
+
+  .cc-text-btn {
+    gap: calc(var(--unit) / 2);
+    width: auto;
+    min-width: var(--toolbar-btn-size);
+    padding-inline: var(--unit);
+    font: inherit;
+  }
+
+  /* 「黒を解く」に変わっても幅を保ち、左隣のボタンを動かさない */
+  .cc-blackout {
+    flex: none;
+    min-width: 9rem;
+  }
+
+  .cc-frame[data-black] .cc-blackout {
     background: var(--fg);
     color: var(--bg);
   }
 
-  .cc-sample:has(.cc-black-toggle:checked) .cc-black-off {
-    display: none;
+  /* 半分の幅: 文字を畳んでアイコンと数だけにする */
+  @container cast-console (width < 48rem) {
+    .cc-btn-text {
+      display: none;
+    }
   }
 
-  .cc-sample:has(.cc-black-toggle:checked) .cc-black-on {
-    display: inline;
+  /* さらに狭い幅 (スマホで見本帳を開いたとき): 作品名とブラックアウトを 2 段目へ */
+  @container cast-console (width < 34rem) {
+    .cc-bar {
+      flex-wrap: wrap;
+      gap: 0 var(--unit);
+      padding-block: calc(var(--unit) / 2);
+    }
+
+    .cc-panels {
+      margin-left: auto;
+    }
+
+    .cc-now {
+      flex-basis: 8rem;
+      order: 1;
+    }
+
+    .cc-blackout {
+      order: 1;
+    }
   }
 
-  .cc-output-list {
+  /* ---- 状態の帯 ---- */
+
+  .cc-band {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 0 calc(var(--unit) * 2);
+    align-items: center;
+    min-height: 1.75rem;
+    padding-inline: calc(var(--unit) * 2);
+    border-block: var(--stroke-rule) solid var(--rule);
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  .cc-warn {
+    color: var(--warn);
+  }
+
+  .cc-info {
+    color: var(--info);
+  }
+
+  .cc-frame[data-black] .cc-band,
+  .cc-frame[data-black] .cc-band > * {
+    background: var(--fg);
+    color: var(--bg);
+  }
+
+  /* ---- 主の窓 ---- */
+
+  .cc-stage {
     display: grid;
-    gap: calc(var(--unit) / 2);
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    container-type: size;
+    place-items: center;
+    overflow: hidden;
+    background: var(--ink);
+  }
+
+  /* 作品の代わりの絵。縦横比を保って主の窓に収める */
+  .cc-art {
+    position: relative;
+    width: min(100cqi, 100cqb * 16 / 9);
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: var(--surface);
+  }
+
+  .cc-art::before {
+    content: "";
+    position: absolute;
+    inset: -25%;
+    background:
+      radial-gradient(
+        circle at 35% 40%,
+        var(--accent) 0 10%,
+        transparent 10.3%
+      ),
+      radial-gradient(circle at 62% 58%, var(--info) 0 15%, transparent 15.3%),
+      radial-gradient(circle at 72% 32%, var(--paper) 0 4%, transparent 4.3%);
+    animation: cc-turn 24s linear infinite;
+  }
+
+  .cc-frame[data-work="1"] .cc-art::before {
+    background: repeating-linear-gradient(
+      60deg,
+      var(--live) 0 2%,
+      transparent 2% 7%
+    );
+  }
+
+  .cc-frame[data-work="2"] .cc-art::before {
+    background: repeating-radial-gradient(
+      circle at 55% 48%,
+      var(--danger) 0 1.5%,
+      transparent 1.5% 6%
+    );
+  }
+
+  .cc-frame[data-paused] .cc-art::before {
+    animation-play-state: paused;
+  }
+
+  @keyframes cc-turn {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cc-art::before {
+      animation: none;
+    }
+  }
+
+  .cc-cover {
+    position: absolute;
+    inset: 0;
+    background: var(--ink);
+  }
+
+  /* ---- 編集面: 左の細いアクティビティバーとツール列を主の窓に重ねる ---- */
+
+  .cc-surface {
+    display: grid;
+    position: absolute;
+    inset: 0;
+    grid-template-columns: var(--control) minmax(0, 14rem) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .cc-activity {
+    --toolbar-btn-size: var(--control);
+
+    border-right: var(--stroke-rule) solid var(--rule);
+    background: var(--bg);
+  }
+
+  .cc-tools {
+    min-width: 0;
+    overflow-y: auto;
+    border-right: var(--stroke-rule) solid var(--rule);
+    background: var(--surface);
+  }
+
+  .cc-tools-body {
+    display: grid;
+    gap: calc(var(--unit) * 1.5);
+    justify-items: start;
+    padding: calc(var(--unit) * 1.5) calc(var(--unit) * 2);
+  }
+
+  .cc-cap,
+  .cc-meta {
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  .cc-output-list,
+  .cc-checks {
+    display: grid;
+    width: 100%;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
+  .cc-checks {
+    gap: calc(var(--unit) / 2);
+    font-size: 0.75rem;
+  }
+
   .cc-output {
-    display: flex;
-    flex-wrap: wrap;
-    gap: calc(var(--unit) / 2) var(--unit);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--unit);
     align-items: center;
-    padding: calc(var(--unit) / 2) 0;
-    border-top: var(--stroke-rule) solid var(--rule);
-  }
-
-  .cc-output-name {
-    font-weight: 600;
-  }
-
-  .cc-check {
-    color: var(--info);
-    font-size: var(--text-label);
-  }
-
-  .cc-ok {
-    color: var(--ok);
-    font-size: var(--text-label);
-  }
-
-  .cc-online {
-    color: var(--muted);
-    font-size: var(--text-label);
-  }
-
-  .cc-offline {
-    display: none;
-    color: var(--warn);
-    font-size: var(--text-label);
-  }
-
-  .cc-sample:has(input[value="offline"]:checked) .cc-offline {
-    display: block;
-  }
-
-  .cc-sample:has(input[value="offline"]:checked) .cc-online {
-    display: none;
-  }
-
-  /* ---- 案 A: モニタを大きく、卓を下に。状態は最下段の帯 ---- */
-
-  .cc-a .cc-frame {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "monitor"
-      "black"
-      "now"
-      "outputs"
-      "status";
-  }
-
-  @container cast-console (width >= 36rem) {
-    .cc-a .cc-frame {
-      grid-template-columns: 12rem minmax(0, 1fr) minmax(0, 1.2fr);
-      grid-template-areas:
-        "monitor monitor monitor"
-        "black now outputs"
-        "status status status";
-    }
-
-    .cc-a .cc-status {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--unit) calc(var(--unit) * 2);
-      padding-top: var(--unit);
-      border-top: var(--stroke-rule) solid var(--rule);
-    }
-
-    .cc-a .cc-black-btn {
-      height: 100%;
-      min-height: calc(var(--control) * 2);
-    }
-  }
-
-  /* ---- 案 B: モニタの右に卓の列。狭い幅ではブラックアウトと状態を上端に留める ---- */
-
-  .cc-b .cc-frame {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "black"
-      "status"
-      "monitor"
-      "now"
-      "outputs";
-  }
-
-  .cc-b .cc-monitor {
-    max-height: 9rem;
-  }
-
-  @container cast-console (width >= 36rem) {
-    .cc-b .cc-frame {
-      grid-template-columns: minmax(0, 1fr) var(--drawer-width);
-      grid-template-rows: auto auto auto 1fr;
-      grid-template-areas:
-        "monitor status"
-        "monitor black"
-        "monitor now"
-        "monitor outputs";
-    }
-
-    .cc-b .cc-monitor {
-      max-height: none;
-      align-self: start;
-    }
-
-    .cc-b .cc-now,
-    .cc-b .cc-outputs {
-      padding-top: var(--unit);
-      border-top: var(--stroke-rule) solid var(--rule);
-    }
-  }
-
-  /* ---- 案 C: 卓が主役。ブラックアウトと出力を大きな的に、モニタは隅に小さく ---- */
-
-  .cc-c .cc-frame {
-    grid-template-columns: 7rem minmax(0, 1fr);
-    grid-template-areas:
-      "status status"
-      "black black"
-      "outputs outputs"
-      "monitor now";
-  }
-
-  .cc-c .cc-status {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--unit) calc(var(--unit) * 2);
-    padding-bottom: var(--unit);
+    padding-block: var(--unit);
     border-bottom: var(--stroke-rule) solid var(--rule);
   }
 
-  .cc-c .cc-black-btn {
-    min-height: calc(var(--control) * 2);
-    font-size: var(--text-body);
+  .cc-output .cc-meta {
+    grid-column: 1 / -1;
   }
 
-  .cc-c .cc-output-list {
-    grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  .cc-output-name,
+  .cc-corner-name {
+    font-weight: 600;
+  }
+
+  .cc-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--unit);
+    width: 100%;
   }
 
-  .cc-c .cc-output {
-    flex-direction: column;
-    align-items: start;
-    min-height: calc(var(--control) * 2);
-    padding: var(--unit);
-    border: var(--stroke) solid var(--fg);
+  .cc-fields label {
+    display: flex;
+    gap: calc(var(--unit) / 2);
+    align-items: center;
+    min-width: 0;
   }
 
-  @container cast-console (width >= 36rem) {
-    .cc-c .cc-frame {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 14rem;
-      grid-template-areas:
-        "status status status"
-        "black outputs monitor"
-        "black outputs now";
+  .cc-fields .field {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cc-map {
+    display: grid;
+    grid-column: 3;
+    container-type: size;
+    place-items: center;
+    background: var(--ink);
+    user-select: none;
+  }
+
+  /* 出力 1 台ぶんの画面。四隅のつまみが縁に掛かるぶんだけ余白を取る */
+  .cc-map-box {
+    position: relative;
+    width: min(100cqi - var(--unit) * 4, (100cqb - var(--unit) * 4) * 16 / 9);
+    aspect-ratio: 16 / 9;
+    outline: var(--stroke-rule) dashed var(--muted);
+  }
+
+  .cc-map-box .cc-art {
+    width: 100%;
+    transform-origin: 0 0;
+  }
+
+  .cc-frame[data-black] .cc-map-box .cc-art {
+    visibility: hidden;
+  }
+
+  .cc-quad {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.5;
+    pointer-events: none;
+  }
+
+  .cc-quad polygon {
+    vector-effect: non-scaling-stroke;
+  }
+
+  .cc-corner {
+    position: absolute;
+    width: calc(var(--unit) * 3);
+    height: calc(var(--unit) * 3);
+    padding: 0;
+    border: var(--stroke) solid var(--accent);
+    border-radius: 0;
+    background: transparent;
+    cursor: move;
+    transform: translate(-50%, -50%);
+    touch-action: none;
+  }
+
+  .cc-corner[aria-pressed="true"] {
+    background: var(--accent);
+  }
+
+  .cc-corner:focus-visible {
+    outline: var(--focus-width) solid var(--fg);
+    outline-offset: 2px;
+  }
+
+  /* 狭い幅ではツール列を下に回し、上に絵を残す */
+  @container cast-console (width < 34rem) {
+    .cc-surface {
+      grid-template-columns: var(--control) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) auto;
     }
 
-    .cc-c .cc-black-btn {
-      height: 100%;
-      min-height: calc(var(--control) * 4);
+    .cc-activity {
+      grid-row: 1 / -1;
+    }
+
+    .cc-tools {
+      grid-row: 2;
+      grid-column: 2;
+      max-height: 60cqb;
+      border-top: var(--stroke-rule) solid var(--rule);
+      border-right: none;
+    }
+
+    .cc-map {
+      grid-row: 1;
+      grid-column: 2;
     }
   }
 
-  .cc-monitor {
-    grid-area: monitor;
-  }
-
-  .cc-now {
-    grid-area: now;
-  }
-
-  .cc-black {
-    grid-area: black;
-  }
-
-  .cc-outputs {
-    grid-area: outputs;
-  }
-
-  .cc-status {
-    grid-area: status;
+  /* `display` を指定した部品でも、`hidden` で出し入れできるようにする */
+  .cc-frame [hidden] {
+    display: none;
   }
 </style>

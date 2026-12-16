@@ -37,9 +37,10 @@ import {
   type CollectionRotation,
 } from "./collection-rotation";
 
-/** 格子の 1 枚。`item` は格子と同じ順にページが描いた値。 */
+/** 格子の 1 枚。 */
 export interface FocusTile {
-  readonly item: FocusItem;
+  /** ページが描いた値。作業中の引き直し (#919) で新しい値に替わる。 */
+  item: FocusItem;
   /** 格子の `<li>`。絞り込みのチップが `hidden` を切り替える。 */
   readonly element: HTMLElement;
   /** 押すと大きく見る要素 (カード)。閉じたらここへフォーカスを戻す。 */
@@ -48,7 +49,8 @@ export interface FocusTile {
 
 export interface CollectionFocusOptions {
   readonly dialog: HTMLDialogElement;
-  readonly tiles: readonly FocusTile[];
+  /** 格子のタイル (格子と同じ順)。作業中の引き直し (#919) で増減するので、使うたびに引く。 */
+  tiles(): readonly FocusTile[];
   /** アセットの配信オリジン (ADR 0014)。無ければ null。 */
   readonly assetsOrigin: string | null;
   /** 見せる作品が替わった (開いた・隣へ移った)。`position` は今の並びの中の位置。 */
@@ -125,7 +127,7 @@ export class CollectionFocusView {
    * 前 / 次で辿る並び。絞り込みのチップで隠したタイルは飛ばす (見えている格子と同じ順)。
    */
   order(): FocusTile[] {
-    return this.#options.tiles.filter((tile) => !tile.element.hidden);
+    return this.#options.tiles().filter((tile) => !tile.element.hidden);
   }
 
   /** そのタイルを大きく見る (閉じていれば開く)。 */
@@ -420,36 +422,34 @@ export class CollectionFocusView {
  * クリックだけを枠で受ける (新しいタブで開く操作はリンクのまま)。リンクの無いカード
  * (コードを伏せたピック) は、押せるボタンとして扱えるようにする。
  *
- * 格子の `<li>` の数と描いた値の数が合わなければ何もしない (タイルはリンクのまま働く)。
+ * タイルと値は作品 ID (`<li data-tile>`) で結ぶ。値の無いタイルはリンクのまま働く。
  */
+export interface CollectionFocus {
+  readonly view: CollectionFocusView;
+  /** タイルが入れ替わった (#919)。値を新しいものに替え、増えたタイルを押せるようにする。 */
+  sync(items: readonly FocusItem[]): void;
+}
+
 export function startCollectionFocus(
   dialog: HTMLDialogElement,
   grid: HTMLElement,
   items: readonly FocusItem[],
   assetsOrigin: string | null
-): CollectionFocusView | null {
-  const elements = [...grid.querySelectorAll<HTMLElement>(".grid > li")];
-  if (elements.length !== items.length) return null;
-
-  const tiles: FocusTile[] = [];
-  for (const [index, element] of elements.entries()) {
-    const item = items[index];
-    const opener = element.querySelector<HTMLElement>(".card");
-    if (item === undefined || opener === null) return null;
-    tiles.push({ item, element, opener });
-  }
+): CollectionFocus {
+  let tiles: readonly FocusTile[] = [];
 
   // 順に替える (#920)。枠が作品を替えるたびに数え直し、閉じたら止める。
   let rotation: CollectionRotation | null = null;
   const view = new CollectionFocusView({
     dialog,
-    tiles,
+    tiles: () => tiles,
     assetsOrigin,
     onShow: (_item, _position, length) => rotation?.shown(length),
     onClose: () => rotation?.closed(),
   });
   rotation = startCollectionRotation(dialog, view);
-  for (const tile of tiles) {
+
+  const bind = (tile: FocusTile): void => {
     const { opener } = tile;
     opener.setAttribute("aria-haspopup", "dialog");
     if (!(opener instanceof HTMLAnchorElement)) {
@@ -469,6 +469,28 @@ export function startCollectionFocus(
       event.preventDefault();
       view.open(tile);
     });
-  }
-  return view;
+  };
+
+  const sync = (next: readonly FocusItem[]): void => {
+    const values = new Map(next.map((item) => [item.sketchId, item]));
+    const known = new Map(tiles.map((tile) => [tile.element, tile]));
+    tiles = [...grid.querySelectorAll<HTMLElement>(".grid > li")].flatMap(
+      (element) => {
+        const tile = known.get(element);
+        const item = values.get(element.dataset.tile ?? "");
+        if (tile !== undefined) {
+          // 引き直した値に無い作品 (取り下げられた等) は、読み直すまで前の値のまま見せる。
+          if (item !== undefined) tile.item = item;
+          return [tile];
+        }
+        const opener = element.querySelector<HTMLElement>(".card");
+        if (item === undefined || opener === null) return [];
+        const added: FocusTile = { item, element, opener };
+        bind(added);
+        return [added];
+      }
+    );
+  };
+  sync(items);
+  return { view, sync };
 }

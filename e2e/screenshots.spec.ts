@@ -226,6 +226,30 @@ const SHOTS = [
       "プロフィールの見た目の案 #492 (390・暗 — 読みにくい色で保存できない状態)",
   },
   {
+    file: "home-trial-a-wide.png",
+    caption: "本体のトップの案 A「棚を巡る」(広い幅・暗 #900)",
+  },
+  {
+    file: "home-trial-a-narrow.png",
+    caption: "本体のトップの案 A「棚を巡る」(390・明 #900)",
+  },
+  {
+    file: "home-trial-b-wide.png",
+    caption: "本体のトップの案 B「入口で切り替える」(広い幅・暗 #900)",
+  },
+  {
+    file: "home-trial-b-narrow.png",
+    caption: "本体のトップの案 B「入口で切り替える」(390・明 #900)",
+  },
+  {
+    file: "home-trial-c-wide.png",
+    caption: "本体のトップの案 C「1 本の作品からたどる」(広い幅・暗 #900)",
+  },
+  {
+    file: "home-trial-c-narrow.png",
+    caption: "本体のトップの案 C「1 本の作品からたどる」(390・明 #900)",
+  },
+  {
     file: "update-notice-editor.png",
     caption:
       "p5stage の更新の札 #854 — エディタの帯 (メニューの手前。押したときだけ読み直す)",
@@ -1396,6 +1420,24 @@ test.describe("画面の証跡 @shots", () => {
     await trial.screenshot({ path: `${OUT}/profile-look-narrow.png` });
   });
 
+  test("本体のトップの案 @shots", async ({ page }) => {
+    for (const [width, size, colorScheme] of [
+      ["wide", 1280, "dark"],
+      ["narrow", 390, "light"],
+    ] as const) {
+      // 枠がまるごと入る高さにして、サイトのヘッダーと案 B の下端の帯を途中に写さない。
+      await page.setViewportSize({ width: size, height: 3600 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto("/design#trial-home");
+      await settle(page);
+      for (const label of ["a", "b", "c"]) {
+        await page
+          .locator(`.ht-${label} [data-part="frame"]`)
+          .screenshot({ path: `${OUT}/home-trial-${label}-${width}.png` });
+      }
+    }
+  });
+
   test("p5stage の更新の札 @shots", async ({ page }) => {
     // 本番の版が変わった場面を、`/api/revision` の差し替えと時計の早送りで作る
     // (e2e/update-notice.spec.ts と同じ)。
@@ -2116,11 +2158,27 @@ test.describe("画面の証跡 @shots", () => {
       }
       // 1 つ目をエディタで開いている間、見せ合うコレクションでは作業中になる。
       const editor = await context.newPage();
+      await editor.setViewportSize({ width: 1280, height: 800 });
       await editor.goto(`/edit?sketch=${sketches[0]?.id ?? ""}`);
       await expect(editor.locator("#editor-root")).toHaveAttribute(
         "data-broadcast",
         "connected"
       );
+      // 作業中の画像の、初めてのときの案内と帯のボタン (#919)。案内を読む待ち (10 秒) の間に撮る。
+      await expect(editor.locator("#live-frame-notice")).toBeVisible();
+      for (const scheme of ["light", "dark"] as const) {
+        await editor.emulateMedia({ colorScheme: scheme });
+        await editor.screenshot({
+          path: `${OUT}/editor-live-frame-notice-${scheme}.png`,
+        });
+      }
+      const framed = editor.waitForResponse(
+        (response) =>
+          response.url().includes("/live-frame?rev=") &&
+          response.status() === 204
+      );
+      await editor.locator("#live-frame-notice-ok").click();
+      await framed;
       await expect
         .poll(async () => {
           await gotoStudio(page);
@@ -2157,6 +2215,8 @@ test.describe("画面の証跡 @shots", () => {
         await expect(
           page.locator("[data-entries] li[data-working]")
         ).toHaveCount(1);
+        // 作業中のタイルには、いまの画面を撮った画像が出る (#919)。
+        await expect(page.locator("img[data-live-frame]")).toBeVisible();
         await page.evaluate(() => window.scrollTo(0, 0));
         await settle(page);
         await page.locator("main").screenshot({

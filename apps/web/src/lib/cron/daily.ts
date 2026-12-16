@@ -20,6 +20,7 @@ export interface DailyJobs {
   readonly foldViews: () => Promise<unknown>;
   readonly sweepLiveLeftovers: () => Promise<unknown>;
   readonly sealIdleEdits: () => Promise<unknown>;
+  readonly sweepLiveFrames: () => Promise<unknown>;
   readonly purgeResolvedReports: () => Promise<unknown>;
   readonly sweepDeletedSketches: () => Promise<unknown>;
   readonly runAssetGc: () => Promise<{ readonly backfillDone: boolean }>;
@@ -69,6 +70,9 @@ export async function runDailyJobs(
   // そこで区切る) の後に、DO が区切れなかった分だけを区切る。サムネイルの回収より前に
   // 置く — 区切りが顔のサムネイルを進めた後で、残す版を数える。
   await run("edit-seal", jobs.sealIdleEdits);
+  // 消し損ねた作業中だけの画像 (#919 / ADR 0144)。ライブの後始末が起こした DO が消した後に、
+  // 期限を過ぎて残ったものだけを消す。R2 の一覧 1 回ほどの軽いジョブ。
+  await run("live-frames", jobs.sweepLiveFrames);
   // 片付けてから 90 日たった通報 (#899 / ADR 0138)。D1 の DELETE 数本だけの軽いジョブで、
   // R2 を走査する回収に押し出されないよう、その前に置く。
   await run("report-retention", jobs.purgeResolvedReports);

@@ -18,6 +18,8 @@ import {
   AUTHOR_CHANNEL_URL,
   PRESENCE_PING_SECONDS,
   EDIT_SEAL_IDLE_MINUTES,
+  acceptsLiveFrames,
+  authorChannelUrl,
   canAttend,
   canBroadcast,
   editSealIdleMs,
@@ -28,7 +30,9 @@ import {
   presenceTiming,
   readAuthorAttachment,
   readConnectedAt,
+  readLiveFrameOffFrom,
   readOnAir,
+  readStudioShareOffFrom,
   readWantsLive,
   showsLiveMark,
   splitAuthors,
@@ -224,6 +228,7 @@ describe("作者の接続の覚え書き (#691)", () => {
     expect(readOnAir(attachment)).toBe(true);
     expect(readAuthorAttachment(attachment)).toEqual({
       connectedAt: 1,
+      liveFrameOff: false,
       liveReactions: false,
       wantsLive: true,
       onAir: true,
@@ -507,5 +512,52 @@ describe("フラグの読み書き (syncLiveSince)", () => {
       (await syncLiveSince(gone as unknown as D1Database, "S", true, NOW))
         .liveReactions
     ).toBe(false);
+  });
+});
+
+describe("作業中だけの画像を受け取るか (#919)", () => {
+  const author = { connectedAt: 1 };
+  const auto = { ...author, studioOnAir: true, studioAuto: true };
+  const studio = { ...author, studioOnAir: true };
+  const open = { ...author, onAir: true };
+
+  it.each([
+    ["作者がいない", [], false],
+    ["作業中でない", [author], false],
+    ["自動の回", [auto], true],
+    ["選んだスタジオのライブ", [studio], true],
+    ["公開のライブ", [open], true],
+    [
+      "どれかのタブが画像を止めた",
+      [auto, { ...auto, liveFrameOff: true }],
+      false,
+    ],
+    [
+      "選んだライブでも、画像を止めれば止まる",
+      [{ ...studio, liveFrameOff: true }],
+      false,
+    ],
+    ["この回は見せない (自動)", [{ ...auto, studioShareOff: true }], false],
+    [
+      "この回は見せない (公開のライブ)",
+      [{ ...open, studioShareOff: true }],
+      false,
+    ],
+    [
+      "この回は見せないの後に自分で選んだ",
+      [{ ...studio, studioShareOff: true }],
+      true,
+    ],
+    ["読めない覚え書きが混ざる", [auto, null], false],
+  ])("%s", (_label, attachments, expected) => {
+    expect(acceptsLiveFrames(attachments)).toBe(expected);
+  });
+
+  it("止めたことを接続の宛先に載せて読み戻せる (この回は見せないとは別)", () => {
+    const url = authorChannelUrl(false, true);
+    expect(readLiveFrameOffFrom(url)).toBe(true);
+    expect(readStudioShareOffFrom(url)).toBe(false);
+    expect(readLiveFrameOffFrom(authorChannelUrl(true))).toBe(false);
+    expect(isAuthorChannelRequest(url)).toBe(true);
   });
 });

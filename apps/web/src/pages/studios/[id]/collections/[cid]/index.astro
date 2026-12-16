@@ -11,8 +11,10 @@
  *   「見つからない」と区別しない。応答は共有キャッシュに載せない (`private, no-store`)
  * - **作業中の作品**は「いま書いています」の棚と同じ線引き (`workingInCollection` —
  *   ADR 0090・0131)。所属者にだけ出す。出された作品と同じ作品なら 1 枚にまとめる
- * - 作業中のタイルの画像は、作業中だけの画像 (#919) が入るまで、棚と同じカード
- *   (`toStudioLiveCards` — スタジオのライブは編集中の最新の版) で代用する
+ * - 作業中のタイルには、作者のエディタが撮った**作業中だけの画像** (#919 / ADR 0144) を、
+ *   登録サムネイルの上に重ねる。無い間 (まだ保存していない・作者が止めている) は登録サムネイルの
+ *   まま。開いている間は 30 秒ごとにこのページを引き直し、作業を始めた・終えた所属者と、変わった
+ *   画像だけを差し替える (`scripts/studios/working-refresh.ts`)
  * - **タイルは静止画だけで、他人のコードを動かさない** (ADR 0019 — ホバー再生もしない)。
  *   タイルを押すと、ページを移らずに選んだ 1 本だけを画面いっぱいに重ねて動かす
  *   (`CollectionFocusView` — #918)。JS が無ければタイルは作品ページへのリンクのまま
@@ -59,6 +61,11 @@ import {
   focusRevision,
   type FocusItem,
 } from "../../../../../lib/studios/collection-focus";
+import {
+  liveFramePath,
+  liveFrameVersion,
+} from "../../../../../lib/live/live-frame";
+import { findLiveFrames } from "../../../../../lib/live/live-frame-store";
 import { listStudioLiveCandidates } from "../../../../../lib/studios/live";
 import { SHARE_WORK_COLLECTION_LINE } from "../../../../../lib/studios/share-work";
 import { isStudioId } from "../../../../../lib/studios/id";
@@ -209,6 +216,11 @@ const working = workingInCollection(
   entry
 );
 const workingCount = working.length;
+/**
+ * 作業中だけの画像 (#919)。あるかと撮った時刻だけを調べ、中身は `<img>` が別に引く (そちらでも
+ * 見てよい相手かを確かめる)。`working` は所属者にしか返らないので、非所属者では何も引かない。
+ */
+const liveFrames = await findLiveFrames(env.CONTENT, working, now);
 const workingCards = new Map(
   toStudioLiveCards(working, thumbnailOrigin).map((card) => [card.id, card])
 );
@@ -360,6 +372,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
       data-collection
       data-collection-id={collection.id}
       data-studio-collections
+      data-refresh-working={role === null ? undefined : ""}
     >
       <header class="collection-header">
         <div class="collection-heading">
@@ -597,6 +610,16 @@ const awarded = entry.entries.some((item) => item.award !== null);
               return owner === null ? null : (namesByUser.get(owner) ?? null);
             }}
             working={(_card, index) => tileCards[index]?.tile.working != null}
+            liveFrame={(card) => {
+              const meta = liveFrames.get(card.id);
+              if (meta === undefined) return null;
+              const version = liveFrameVersion(meta);
+              return {
+                src: liveFramePath(card.id, version),
+                version,
+                takenAt: meta.takenAt,
+              };
+            }}
           >
             {(_card: unknown, index: number) => {
               const item = tileCards[index]?.tile.entry;
@@ -769,10 +792,9 @@ const awarded = entry.entries.some((item) => item.award !== null);
     startCollectionForm,
     startWithdrawButtons,
   } from "../../../../../scripts/studios/studio-forms";
-  import { parseFocusItems } from "../../../../../lib/studios/collection-focus";
-  import { startCollectionFocus } from "../../../../../scripts/studios/collection-focus";
+  import { startCollectionTiles } from "../../../../../scripts/studios/collection-tiles";
+  import { startWorkingRefresh } from "../../../../../scripts/studios/working-refresh";
   import { startTemplateButtons } from "../../../../../scripts/studios/template-start";
-  import { startTileFilter } from "../../../../../scripts/studios/tile-filter";
   import { startCardMotion } from "../../../../../scripts/ui/card-motion";
   import { frameDialog } from "../../../../../scripts/ui/dialog-frame";
 
@@ -862,23 +884,19 @@ const awarded = entry.entries.some((item) => item.award !== null);
     }
   }
 
-  // 絞り込みのチップ (#917)。作業中のタイルがあるときだけ描かれる。
-  const filter = document.querySelector<HTMLElement>("[data-tile-filter]");
-  if (filter && section) startTileFilter(filter, section);
-
-  // 1 本を大きく見る枠 (#918)。タイルの押し方を枠で受ける (JS が無ければ作品ページへのリンク)。
-  const focusDialog = document.querySelector<HTMLDialogElement>(
-    "dialog[data-focus-view]"
-  );
-  const grid = section?.querySelector<HTMLElement>("[data-entries]");
-  const focusItems = parseFocusItems(focusDialog?.dataset.focusItems);
-  if (focusDialog && grid && focusItems !== null) {
-    startCollectionFocus(
-      focusDialog,
-      grid,
-      focusItems,
-      focusDialog.dataset.assetsOrigin || null
-    );
+  if (section) {
+    // 絞り込みのチップ (#917) と、1 本を大きく見る枠 (#918)。
+    const tiles = startCollectionTiles(section);
+    // 作業中のタイルを引き直す (#919)。所属者にだけ — 非所属者には作業中が無い。
+    if (section.dataset.refreshWorking !== undefined) {
+      startWorkingRefresh(section, {
+        onChange: () => tiles.sync(),
+        // 後から足した行の感想ボタンは、1 つずつ手当てが要る (取り下げ・印は委譲で効く)。
+        onAdded: (tile) => {
+          if (studioId !== "") startFeedbackButtons(tile, studioId);
+        },
+      });
+    }
   }
 
   // 「この雛形から始める」(#276)。作品ページの「派生させる」と同じ流れ。

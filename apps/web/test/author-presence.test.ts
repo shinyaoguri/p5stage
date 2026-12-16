@@ -19,6 +19,7 @@ import {
   LIVE_PONG,
   LIVE_STALE_CODE,
   broadcastNotice,
+  liveFrameRequest,
   liveRequest,
   reactionNotice,
   reactionsNotice,
@@ -554,5 +555,33 @@ describe("リアクション (#206)", () => {
     first.receive(reactionNotice("clap", { login: "late", avatarUrl: null }));
     expect(settings).toEqual([true]);
     expect(received).toEqual(["viewer:wow"]);
+  });
+});
+
+describe("作業中の画像を止める (#919)", () => {
+  it("繋がっていれば送り、繋ぎ直しでは宛先に載せる", () => {
+    const { presence } = start();
+    presence.setTarget(SKETCH_ID);
+    expect(socket().url).not.toContain("liveFrame");
+    socket().open();
+    presence.setLiveFrameOff(true);
+    presence.setLiveFrameOff(true);
+    expect(
+      socket().sent.filter((data) => data === liveFrameRequest(true))
+    ).toHaveLength(1);
+
+    presence.setTarget(null);
+    presence.setTarget(SKETCH_ID);
+    expect(socket().url).toContain("liveFrame=off");
+    expect(socket().url).not.toContain("studioShare");
+  });
+
+  it("繋いでいる間に変えた分は、繋がったときに送る", () => {
+    const { presence } = start();
+    presence.setTarget(SKETCH_ID);
+    presence.setLiveFrameOff(true);
+    expect(socket().sent).toEqual([]);
+    socket().open();
+    expect(socket().sent).toContain(liveFrameRequest(true));
   });
 });

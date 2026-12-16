@@ -122,6 +122,15 @@
       "namespace_id": "535001",
       "simple": { "limit": 10, "period": 60 },
     },
+    // 作業中だけの画像を送る頻度の上限 (#919 / ADR 0144)。鍵は利用者 ID で、1 人あたり 60 秒に
+    // 20 回まで (`lib/live/live-frame-rate-limit.ts`)。エディタは 1 作品 15 秒に 1 枚までしか
+    // 送らない。期間は `LIVE_FRAME_RATE_LIMIT_PERIOD_SECONDS` と揃える
+    // (`test/live-frame-rate-limit.test.ts` が見る)。
+    {
+      "name": "LIVE_FRAME_RATE_LIMITER",
+      "namespace_id": "919001",
+      "simple": { "limit": 20, "period": 60 },
+    },
   ],
   // 準リアルタイム同期の配信 (Phase 4-2 / ADR 0017)。作品 1 件 = DO 1 つで、
   // 流すのはリビジョン SHA だけ (中身は上の CONTENT から配る)。

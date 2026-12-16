@@ -1,0 +1,145 @@
+/**
+ * 作業中だけの画像を撮って送る (#919 / ADR 0144)。
+ *
+ * 登録サムネイルを上げる役 (`thumbnail-uploader.ts`) とは別で、作品の顔には触れない。
+ *
+ * - 撮るのは**保存できた版と、いま動いている中身が同じとき**だけ。呼ぶ側が両方を確かめた中身を
+ *   渡し (`offer`)、撮る直前に `PreviewHost.capture` がもう一度確かめる (違えば撮らない)
+ * - 保存が続いても `LIVE_FRAME_CAPTURE_INTERVAL_MS` より細かくは撮らない。間に来た分は最後の
+ *   1 つだけを残し、**最後の保存は必ず撮る**
+ * - 動き始めてすぐの白い画面を避けるため、渡されてから少し待って撮る
+ * - 見せていない (`setActive(false)`) 間は撮らない。撮っている最中に止めたら送らない
+ * - 失敗は黙って捨てる (編集の邪魔をしない)。回線・混雑の失敗だけ、次の間隔でもう一度送る
+ */
+
+import type { SketchFiles } from "@p5stage/shared";
+
+import {
+  LIVE_FRAME_CAPTURE_INTERVAL_MS,
+  LIVE_FRAME_MIME,
+  liveFramePath,
+  MAX_LIVE_FRAME_BYTES,
+} from "../../lib/live/live-frame";
+
+/** 動き始めてから撮るまでの待ち。 */
+export const LIVE_FRAME_SETTLE_MS = 2_000;
+
+/** 回線・混雑で送れなかったときに、同じ中身を撮り直して送る回数の上限。 */
+export const LIVE_FRAME_RETRY_LIMIT = 3;
+
+/** 撮る対象。`files` は保存できた版の中身で、いま動いているものと同じ。 */
+export interface LiveFrameOffer {
+  readonly sketchId: string;
+  readonly revision: string;
+  readonly files: SketchFiles;
+}
+
+export interface LiveFrameSenderOptions {
+  /** 今出ている描画を撮る。中身が違う・撮れなければ null (`PreviewHost.capture`)。 */
+  capture(files: SketchFiles): Promise<{ readonly image: Blob } | null>;
+  /** 送る大きさと形式に直す。直せなければ null。 */
+  encode(image: Blob): Promise<Blob | null>;
+  send?: typeof fetch;
+}
+
+type SendResult = "sent" | "dropped" | "retry";
+
+export class LiveFrameSender {
+  readonly #options: LiveFrameSenderOptions;
+  readonly #send: typeof fetch;
+  #active = false;
+  #pending: LiveFrameOffer | null = null;
+  #timer: ReturnType<typeof setTimeout> | null = null;
+  #busy = false;
+  #lastAt = Number.NEGATIVE_INFINITY;
+  #retries = 0;
+  /** 止めるたびに進む。撮っている最中に止めたものを送らないための番号。 */
+  #turn = 0;
+
+  constructor(options: LiveFrameSenderOptions) {
+    this.#options = options;
+    this.#send = options.send ?? ((...args) => fetch(...args));
+  }
+
+  /** 見せているか。false にすると、待っている分も撮っている最中の分も捨てる。 */
+  setActive(active: boolean): void {
+    if (active === this.#active) return;
+    this.#active = active;
+    this.#turn += 1;
+    this.#retries = 0;
+    if (active) return;
+    this.#pending = null;
+    if (this.#timer !== null) clearTimeout(this.#timer);
+    this.#timer = null;
+  }
+
+  /** この中身を撮ってほしい。見せていなければ何もしない。 */
+  offer(offer: LiveFrameOffer): void {
+    if (!this.#active) return;
+    this.#pending = offer;
+    this.#retries = 0;
+    this.#schedule(LIVE_FRAME_SETTLE_MS);
+  }
+
+  #schedule(wait: number): void {
+    if (this.#busy || this.#pending === null) return;
+    if (this.#timer !== null) clearTimeout(this.#timer);
+    const due = this.#lastAt + LIVE_FRAME_CAPTURE_INTERVAL_MS - Date.now();
+    this.#timer = setTimeout(
+      () => {
+        this.#timer = null;
+        void this.#run();
+      },
+      Math.max(wait, due)
+    );
+  }
+
+  async #run(): Promise<void> {
+    const offer = this.#pending;
+    if (offer === null || !this.#active || this.#busy) return;
+    this.#pending = null;
+    this.#busy = true;
+    this.#lastAt = Date.now();
+    const turn = this.#turn;
+    let result: SendResult;
+    try {
+      result = await this.#deliver(offer, turn);
+    } catch {
+      // 回線が切れていた。
+      result = "retry";
+    }
+    this.#busy = false;
+    if (
+      result === "retry" &&
+      turn === this.#turn &&
+      this.#pending === null &&
+      this.#retries < LIVE_FRAME_RETRY_LIMIT
+    ) {
+      this.#retries += 1;
+      this.#pending = offer;
+    }
+    this.#schedule(LIVE_FRAME_SETTLE_MS);
+  }
+
+  async #deliver(offer: LiveFrameOffer, turn: number): Promise<SendResult> {
+    const captured = await this.#options.capture(offer.files);
+    if (captured === null || turn !== this.#turn) return "dropped";
+    const image = await this.#options.encode(captured.image);
+    if (image === null || turn !== this.#turn) return "dropped";
+    if (image.size === 0 || image.size > MAX_LIVE_FRAME_BYTES) return "dropped";
+
+    const query = new URLSearchParams({ rev: offer.revision });
+    const response = await this.#send(
+      `${liveFramePath(offer.sketchId)}?${query.toString()}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": LIVE_FRAME_MIME },
+        body: image,
+      }
+    );
+    if (response.ok) return "sent";
+    return response.status === 429 || response.status >= 500
+      ? "retry"
+      : "dropped";
+  }
+}
