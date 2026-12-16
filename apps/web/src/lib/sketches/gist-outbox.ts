@@ -1,0 +1,390 @@
+/**
+ * 作者の Gist へまだ送っていない版の控え (#982 / ADR 0153)。D1 の読み書きだけを持つ。
+ *
+ * 版は受け取った時点でコミットの SHA が決まり (ADR 0152)、Gist へは後からまとめて push する。
+ * それまでの間、**届いていない版がどれで、どの順に並ぶか**を覚えておくのがここの役目。
+ *
+ * - `gist_sync_state`: Gist に届いた先端 (`synced_revision`) と、送るのを止めた理由
+ * - `gist_outbox`: 届いていない版。届いたら行を消す
+ *
+ * 並びは時刻ではなく**親子関係**で決める。時刻は秒までしかコミットに残らず、時計のずれでも
+ * 入れ替わる (#908 の検証)。版の中身は R2 のコピーから読み、ここには持たない。
+ *
+ * 保存の経路はまだここを呼ばない (#982 の時点)。送る側は `gist-sync.ts`。
+ */
+
+import type { SketchFiles } from "@p5stage/shared";
+
+import {
+  buildGitCommit,
+  githubNoreplyIdentity,
+  isGitSha,
+  type GitCommit,
+} from "../github/git-objects";
+
+/** 作品のファイルのほかに、版のツリーへ入れるもの。 */
+export interface OutboxExtras {
+  /** p5stage が書くファイル (`LICENSE`・タイトルファイル)。名前 → 中身。 */
+  readonly files: Readonly<Record<string, string>>;
+  /** 中身を送らずに残すファイル。名前 → Gist にある blob の SHA (`GitCommitInput.kept`)。 */
+  readonly kept: Readonly<Record<string, string>>;
+}
+
+/** 控えの版 1 つ。コミットを組み直すのに要るもののうち、作品のファイル以外の全部。 */
+export interface OutboxEntry {
+  readonly revision: string;
+  readonly parent: string;
+  readonly authorLogin: string;
+  /** 版ができた時刻 (ミリ秒)。 */
+  readonly committedAt: number;
+  readonly extras: OutboxExtras;
+}
+
+/**
+ * 送るのを止めた理由。どれも待っても直らないもので、Gist ごとに止める (作者のほかの作品は
+ * 送り続ける)。止めている間も版は受け取り、控えに残る。
+ *
+ * - `diverged` Gist が p5stage の外で進んだ (直接の編集・別の送り手)。上書きしない
+ * - `branch` Gist のブランチが 1 本ではない
+ * - `missing_copy` R2 のコピーが読めない。間の版を飛ばして送ると履歴が欠ける
+ * - `mismatch` 組み直したコミットの SHA が控えと違う。違う版を送ると版の URL が指す先が無くなる
+ * - `rejected` GitHub が中身を受け付けなかった
+ * - `gone` Gist が GitHub から消えた
+ */
+export type SyncStop =
+  "diverged" | "branch" | "missing_copy" | "mismatch" | "rejected" | "gone";
+
+export interface SyncState {
+  readonly gistId: string;
+  readonly userId: number;
+  readonly syncedRevision: string;
+  readonly stopped: SyncStop | null;
+  readonly stoppedTip: string | null;
+}
+
+/**
+ * 版のコミットを組む。**受け取るときと送るときの両方がここを通る** — 組み方が 2 か所に
+ * 分かれると、少しずれただけで SHA が合わなくなる。
+ */
+export function buildRevisionCommit(
+  userId: number,
+  files: SketchFiles,
+  entry: Omit<OutboxEntry, "revision">
+): Promise<GitCommit> {
+  for (const name of Object.keys(entry.extras.files)) {
+    if (Object.hasOwn(files, name)) {
+      throw new Error(
+        `p5stage が書くファイルが作品のファイルと重なる: ${name}`
+      );
+    }
+  }
+  return buildGitCommit({
+    files: { ...files, ...entry.extras.files },
+    kept: entry.extras.kept,
+    parent: entry.parent,
+    author: githubNoreplyIdentity(userId, entry.authorLogin),
+    time: entry.committedAt,
+    message: "",
+  });
+}
+
+/**
+ * Gist の同期を始める (または、今の Gist の先端から始め直す)。`syncedRevision` は、今 Gist に
+ * あると確かめた版。始められたら true。
+ *
+ * **控えに版が残っている間は先端を動かさない。** 動かすと、残った版の親がどこにも
+ * つながらなくなる。止めていた理由は、始め直せたときに消す。
+ */
+export async function startSync(
+  db: D1Database,
+  gistId: string,
+  userId: number,
+  syncedRevision: string,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `INSERT INTO gist_sync_state (gist_id, user_id, synced_revision, updated_at)
+       VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT (gist_id) DO UPDATE
+         SET synced_revision = excluded.synced_revision,
+             stopped = NULL, stopped_tip = NULL, updated_at = excluded.updated_at
+       WHERE gist_sync_state.user_id = excluded.user_id
+         AND NOT EXISTS (SELECT 1 FROM gist_outbox o WHERE o.gist_id = excluded.gist_id)`
+    )
+    .bind(gistId, userId, syncedRevision, now)
+    .run();
+  return result.meta.changes > 0;
+}
+
+/** 同期の状態。まだ始めていなければ null。 */
+export async function readSyncState(
+  db: D1Database,
+  gistId: string
+): Promise<SyncState | null> {
+  const row = await db
+    .prepare(
+      `SELECT user_id, synced_revision, stopped, stopped_tip
+         FROM gist_sync_state WHERE gist_id = ?`
+    )
+    .bind(gistId)
+    .first<{
+      user_id: number;
+      synced_revision: string;
+      stopped: SyncStop | null;
+      stopped_tip: string | null;
+    }>();
+  return row === null
+    ? null
+    : {
+        gistId,
+        userId: row.user_id,
+        syncedRevision: row.synced_revision,
+        stopped: row.stopped,
+        stoppedTip: row.stopped_tip,
+      };
+}
+
+/** 控えに足した結果。 */
+export type AppendResult =
+  /** 足した。 */
+  | "added"
+  /** 同じ版を既に受け取っている (再送)。重ねずに成功として扱う。 */
+  | "duplicate"
+  /** 親が最後の版ではない。別のタブが先に保存した・同期を始めていない。 */
+  | "conflict";
+
+/**
+ * 版を控えに足す。
+ *
+ * 親は「控えにある版」か「Gist に届いた先端」で、しかもまだ子を持たないもの、つまり
+ * **今の最後の版**に限る。前半を条件に、後半を `(gist_id, parent)` の一意な索引に持たせるので、
+ * 2 つのタブが同じ版の上で同時に保存しても 1 文の中で片方だけが通る。控えの行数にも比例しない。
+ *
+ * 呼ぶのは**中身を R2 へ書けた後**。コピーの無い版を控えに載せると、送るときに組み直せない。
+ */
+export async function appendToOutbox(
+  db: D1Database,
+  gistId: string,
+  userId: number,
+  entry: OutboxEntry,
+  urgent: boolean
+): Promise<AppendResult> {
+  if (!isGitSha(entry.revision) || !isGitSha(entry.parent)) {
+    throw new Error("控えに載せる版の SHA が不正");
+  }
+  const result = await db
+    .prepare(
+      `INSERT INTO gist_outbox
+         (gist_id, revision, parent, author_login, committed_at, urgent, extras)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+         FROM gist_sync_state t
+        WHERE t.gist_id = ?1 AND t.user_id = ?8
+          AND (t.synced_revision = ?3
+               OR EXISTS (SELECT 1 FROM gist_outbox p
+                           WHERE p.gist_id = ?1 AND p.revision = ?3))
+       ON CONFLICT DO NOTHING`
+    )
+    .bind(
+      gistId,
+      entry.revision,
+      entry.parent,
+      entry.authorLogin,
+      entry.committedAt,
+      urgent ? 1 : 0,
+      JSON.stringify(entry.extras),
+      userId
+    )
+    .run();
+  if (result.meta.changes > 0) return "added";
+
+  // 受け取り済みの版の再送。もう Gist に届いて行が消えていれば、届いた先端と同じになる。
+  const known = await db
+    .prepare(
+      `SELECT 1 AS known FROM gist_sync_state t
+        WHERE t.gist_id = ?1 AND t.user_id = ?3
+          AND (t.synced_revision = ?2
+               OR EXISTS (SELECT 1 FROM gist_outbox o
+                           WHERE o.gist_id = ?1 AND o.revision = ?2))`
+    )
+    .bind(gistId, entry.revision, userId)
+    .first();
+  return known === null ? "conflict" : "duplicate";
+}
+
+/**
+ * その版までを間隔を待たずに送るよう印を付ける (手動保存・提出・編集の終了)。控えに無ければ
+ * (もう届いている) 何もしない。付けたら true。
+ */
+export async function markUrgent(
+  db: D1Database,
+  gistId: string,
+  revision: string
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE gist_outbox SET urgent = 1 WHERE gist_id = ? AND revision = ?`
+    )
+    .bind(gistId, revision)
+    .run();
+  return result.meta.changes > 0;
+}
+
+/** 次に送る Gist。 */
+export interface DueGist {
+  readonly gistId: string;
+  readonly syncedRevision: string;
+  /** 待たずに送る版が控えにあるか。 */
+  readonly urgent: boolean;
+}
+
+/**
+ * 作者の Gist のうち、次に送るもの。無ければ null。
+ *
+ * 急ぎの版がある Gist を先に、その中では古い版を待たせている順に選ぶ。止めた Gist は
+ * 選ばない (1 つの作品の競合で、ほかの作品の同期を止めない)。
+ */
+export async function nextDueGist(
+  db: D1Database,
+  userId: number
+): Promise<DueGist | null> {
+  const row = await db
+    .prepare(
+      `SELECT t.gist_id, t.synced_revision, MAX(o.urgent) AS urgent
+         FROM gist_sync_state t
+         JOIN gist_outbox o ON o.gist_id = t.gist_id
+        WHERE t.user_id = ? AND t.stopped IS NULL
+        GROUP BY t.gist_id
+        ORDER BY urgent DESC, MIN(o.committed_at), t.gist_id
+        LIMIT 1`
+    )
+    .bind(userId)
+    .first<{ gist_id: string; synced_revision: string; urgent: number }>();
+  return row === null
+    ? null
+    : {
+        gistId: row.gist_id,
+        syncedRevision: row.synced_revision,
+        urgent: row.urgent === 1,
+      };
+}
+
+/** 届いた先端から、親子をたどって古い順に `limit` 版まで読む。 */
+export async function readOutbox(
+  db: D1Database,
+  gistId: string,
+  syncedRevision: string,
+  limit: number
+): Promise<OutboxEntry[]> {
+  const { results } = await db
+    .prepare(
+      `WITH RECURSIVE chain (n, revision) AS (
+         SELECT 1, o.revision FROM gist_outbox o
+          WHERE o.gist_id = ?1 AND o.parent = ?2
+         UNION ALL
+         SELECT c.n + 1, o.revision
+           FROM chain c
+           JOIN gist_outbox o ON o.gist_id = ?1 AND o.parent = c.revision
+          WHERE c.n < ?3
+       )
+       SELECT o.revision, o.parent, o.author_login, o.committed_at, o.extras
+         FROM chain c
+         JOIN gist_outbox o ON o.gist_id = ?1 AND o.revision = c.revision
+        ORDER BY c.n`
+    )
+    .bind(gistId, syncedRevision, limit)
+    .all<{
+      revision: string;
+      parent: string;
+      author_login: string;
+      committed_at: number;
+      extras: string;
+    }>();
+  return results.map((row) => ({
+    revision: row.revision,
+    parent: row.parent,
+    authorLogin: row.author_login,
+    committedAt: row.committed_at,
+    extras: JSON.parse(row.extras) as OutboxExtras,
+  }));
+}
+
+/**
+ * 送った版が Gist に届いた。先端を進め、届いた版だけを控えから消す (1 つのトランザクション)。
+ *
+ * 消すのは渡された版だけなので、送っている間に足された版は残る。先端が `from` から
+ * 動いていれば (作品の削除など) どちらも空振りする。
+ */
+export async function completeSync(
+  db: D1Database,
+  gistId: string,
+  from: string,
+  revisions: readonly string[],
+  now: number
+): Promise<void> {
+  const to = revisions.at(-1);
+  if (to === undefined) return;
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE gist_sync_state SET synced_revision = ?1, updated_at = ?2
+          WHERE gist_id = ?3 AND synced_revision = ?4`
+      )
+      .bind(to, now, gistId, from),
+    db
+      .prepare(
+        `DELETE FROM gist_outbox
+          WHERE gist_id = ?1 AND revision IN (SELECT value FROM json_each(?2))
+            AND EXISTS (SELECT 1 FROM gist_sync_state t
+                         WHERE t.gist_id = ?1 AND t.synced_revision = ?3)`
+      )
+      .bind(gistId, JSON.stringify(revisions), to),
+  ]);
+}
+
+/** Gist の同期を止め、理由を残す。控えの版は消さない。 */
+export async function stopSync(
+  db: D1Database,
+  gistId: string,
+  reason: SyncStop,
+  tip: string | null,
+  now: number
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE gist_sync_state SET stopped = ?, stopped_tip = ?, updated_at = ?
+        WHERE gist_id = ?`
+    )
+    .bind(reason, tip, now, gistId)
+    .run();
+}
+
+/**
+ * 控えに版が残っていて、今なら送れる作者 (有効なセッションがある)。日次の Cron が DO を起こす。
+ *
+ * ふつうは DO の alarm が送り切るので空になる。ログアウトしたままの作者は引かない — 起こしても
+ * 送れず、件数の枠だけを埋める。`before` より新しい版しか無い作者も、DO が今まさに送っている
+ * 途中なので引かない。
+ */
+export async function listStalledAuthors(
+  db: D1Database,
+  before: number,
+  now: number,
+  limit: number
+): Promise<number[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT t.user_id
+         FROM gist_outbox o
+         JOIN gist_sync_state t ON t.gist_id = o.gist_id
+        WHERE t.stopped IS NULL AND o.committed_at < ?1
+          AND EXISTS (SELECT 1 FROM sessions s
+                       WHERE s.user_id = t.user_id AND s.expires_at > ?2)
+        GROUP BY t.user_id
+        ORDER BY MIN(o.committed_at)
+        LIMIT ?3`
+    )
+    .bind(before, now, limit)
+    .all<{ user_id: number }>();
+  return results.map((row) => row.user_id);
+}

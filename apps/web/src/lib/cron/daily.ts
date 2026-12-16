@@ -21,6 +21,7 @@ export interface DailyJobs {
   readonly sweepLiveLeftovers: () => Promise<unknown>;
   readonly sealIdleEdits: () => Promise<unknown>;
   readonly sweepLiveFrames: () => Promise<unknown>;
+  readonly wakeStalledSyncs: () => Promise<unknown>;
   readonly purgeResolvedReports: () => Promise<unknown>;
   readonly sweepDeletedSketches: () => Promise<unknown>;
   readonly runAssetGc: () => Promise<{ readonly backfillDone: boolean }>;
@@ -73,6 +74,8 @@ export async function runDailyJobs(
   // 消し損ねた作業中だけの画像 (#919 / ADR 0144)。ライブの後始末が起こした DO が消した後に、
   // 期限を過ぎて残ったものだけを消す。R2 の一覧 1 回ほどの軽いジョブ。
   await run("live-frames", jobs.sweepLiveFrames);
+  // Gist へ送られずに残った版 (#982 / ADR 0153)。作者の DO を起こすだけの軽いジョブ。
+  await run("gist-sync-stalled", jobs.wakeStalledSyncs);
   // 片付けてから 90 日たった通報 (#899 / ADR 0138)。D1 の DELETE 数本だけの軽いジョブで、
   // R2 を走査する回収に押し出されないよう、その前に置く。
   await run("report-retention", jobs.purgeResolvedReports);

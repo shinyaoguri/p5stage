@@ -130,6 +130,45 @@ export async function readSession(
   }
 }
 
+/** 1 人のセッションを何件まで試すか。開かない封筒が並んでいても、読む量を抑える。 */
+const USER_TOKEN_TRIES = 5;
+
+/**
+ * その利用者の有効なセッションから、トークンを 1 つ開く。無ければ null (#982)。
+ *
+ * 要求の外で Gist へ送る処理 (`gist-sync-queue.ts`) が使う。**トークンを別の場所に写さず、
+ * 使うたびにセッションから開く**ので、すべてのタブと端末でログアウトすれば、その時点から
+ * 送れなくなる (ADR 0009)。新しいセッションを先に見る (古いトークンは取り消されていることがある)。
+ */
+export async function readUserToken(
+  db: D1Database,
+  key: CryptoKey,
+  userId: number,
+  now: number
+): Promise<string | null> {
+  const { results } = await db
+    .prepare(
+      `SELECT token_ciphertext, token_iv FROM sessions
+        WHERE user_id = ? AND expires_at > ?
+        ORDER BY created_at DESC
+        LIMIT ?`
+    )
+    .bind(userId, now, USER_TOKEN_TRIES)
+    .all<Pick<SessionRow, "token_ciphertext" | "token_iv">>();
+  for (const row of results) {
+    try {
+      return await openToken(key, {
+        ciphertext: new Uint8Array(row.token_ciphertext),
+        iv: new Uint8Array(row.token_iv),
+      });
+    } catch (error) {
+      // 開かない封筒 (鍵のロテート)。消すのは、その cookie が使われたとき (`readSession`)。
+      if (!(error instanceof SealedTokenError)) throw error;
+    }
+  }
+  return null;
+}
+
 /** ログアウト。cookie の値から引いて消す。 */
 export async function deleteSession(
   db: D1Database,

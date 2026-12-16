@@ -140,6 +140,12 @@ export async function forgetOrphanGist(
         `DELETE FROM gist_save_months WHERE gist_id = ? AND ${unreferenced}`
       )
       .bind(gistId, gistId),
+    // 控え (`gist_outbox`) は外部キーの CASCADE で一緒に消える (#982)。
+    db
+      .prepare(
+        `DELETE FROM gist_sync_state WHERE gist_id = ? AND ${unreferenced}`
+      )
+      .bind(gistId, gistId),
     db
       .prepare(`DELETE FROM orphan_gists WHERE gist_id = ? AND ${unreferenced}`)
       .bind(gistId, gistId),

@@ -1,0 +1,306 @@
+/**
+ * 控えの版を作者の Gist へ送る 1 回分の処理と、次に起きる時刻の決め方 (#982 / ADR 0153)。
+ *
+ * 起こすのは作者ごとの Durable Object の alarm (`gist-sync-queue.ts`)。ここは時計・D1・R2・
+ * GitHub を引数で受け、DO が無くても通しで確かめられる形に保つ。
+ *
+ * 1 回で送るのは 1 つの Gist。控えの版を親子の順に読み、R2 のコピーからコミットを組み直し、
+ * **控えの SHA と一致することを確かめてから** 1 回の push で送る (`gist-push.ts`)。届いた分だけ
+ * 控えから消すので、応答を失っても (次の回が「もう届いている」と知る)、送っている間に版が
+ * 足されても、欠けも重なりもしない。
+ *
+ * 待ち方は 3 つに分かれる。
+ *
+ * - **間隔**: 作者ごとに最短 1 分 (#908 の決定 3)。急ぎの版 (手動保存・提出・編集の終了) は待たない
+ * - **待機**: GitHub の制限と一時的な失敗。**急ぎの版も待つ** — 制限中に送り続けると連携ごと
+ *   締め出されうる (#705)
+ * - **停止**: 待っても直らないもの (`SyncStop`)。その Gist だけを止める
+ */
+
+import { GistError } from "../github/gist";
+import { pushGistCommits, type GistPushResult } from "../github/gist-push";
+import type { GitCommit } from "../github/git-objects";
+
+import {
+  buildRevisionCommit,
+  completeSync,
+  nextDueGist,
+  readOutbox,
+  stopSync,
+  type DueGist,
+  type SyncStop,
+} from "./gist-outbox";
+import { getRevision } from "./revision-store";
+
+/** 同じ作者の Gist へ送る間隔 (#908 の決定 3)。 */
+export const SYNC_INTERVAL_MS = 60_000;
+
+/** 一時的な失敗の後に待つ時間。続くたびに倍にし、上限で止める。 */
+export const RETRY_BASE_MS = 60_000;
+export const RETRY_MAX_MS = 60 * 60_000;
+
+/**
+ * 1 回の push で送る版の数。5 秒おきに実行し続けても 1 分に 12 版なので、ふつうは届かない。
+ * 長く送れなかった後 (GitHub の障害・ログアウト) に、1 回の CPU とメモリを抑えるための上限。
+ */
+export const MAX_SYNC_REVISIONS = 100;
+
+/** 1 回の push で組むオブジェクトの合計 (縮める前)。最初の 1 版は超えていても送る。 */
+export const MAX_SYNC_BYTES = 16 * 1024 * 1024;
+
+/** 送る時刻を決めるための覚え書き。DO のストレージに置く。 */
+export interface SyncSchedule {
+  /** 最後に送った時刻。まだ無ければ 0。 */
+  readonly lastSentAt: number;
+  /** これより前は GitHub へ送らない。待っていなければ 0。 */
+  readonly retryAt: number;
+  /** 一時的な失敗が続いた回数。 */
+  readonly failures: number;
+}
+
+export const INITIAL_SCHEDULE: SyncSchedule = {
+  lastSentAt: 0,
+  retryAt: 0,
+  failures: 0,
+};
+
+export interface SyncDeps {
+  readonly db: D1Database;
+  readonly bucket: R2Bucket;
+  /** Gist の Git の宛先 (`githubOrigins().git`)。 */
+  readonly gitOrigin: string;
+  /** その作者の有効なセッションのトークン。無ければ null。 */
+  readonly tokenFor: (userId: number) => Promise<string | null>;
+  /** 404 を受けた Gist が本当に消えたか (`confirmGistGone`)。 */
+  readonly isGone: (gistId: string, token: string) => Promise<boolean>;
+  /** 消えたと確かめた Gist の作品を凍結する (ADR 0026)。 */
+  readonly freeze: (gistId: string, now: number) => Promise<void>;
+  readonly clock: () => number;
+  /** テストで差し替える。 */
+  readonly fetcher?: typeof fetch;
+}
+
+/** 1 回の結果。ログに残す (トークンも中身も含まない)。 */
+export type SyncOutcome =
+  /** 送る版が無い。 */
+  | { readonly kind: "idle" }
+  /** まだ送る時刻ではない。 */
+  | { readonly kind: "early" }
+  /** 届いた。`revisions` は控えから消した版の数。 */
+  | {
+      readonly kind: "synced";
+      readonly gistId: string;
+      readonly revisions: number;
+    }
+  /** その Gist を止めた。 */
+  | {
+      readonly kind: "stopped";
+      readonly gistId: string;
+      readonly reason: SyncStop;
+    }
+  /** 有効なセッションが無い・GitHub が認証を断った。作者が戻るまで起きない。 */
+  | { readonly kind: "signed_out" }
+  /** 待ってやり直す。 */
+  | {
+      readonly kind: "retry";
+      readonly gistId: string | null;
+      readonly cause: string;
+    };
+
+export interface SyncRun {
+  readonly outcome: SyncOutcome;
+  readonly schedule: SyncSchedule;
+  /** 次に起きる時刻。null なら、新しい版か作者のログインが来るまで起きない。 */
+  readonly wakeAt: number | null;
+}
+
+/** 起きてよい最も早い時刻。待機は急ぎの版にも効き、間隔は急がない版にだけ効く。 */
+export function earliestWake(
+  schedule: SyncSchedule,
+  urgent: boolean,
+  now: number
+): number {
+  return Math.max(
+    now,
+    schedule.retryAt,
+    urgent ? 0 : schedule.lastSentAt + SYNC_INTERVAL_MS
+  );
+}
+
+/** 一時的な失敗の後の覚え書き。GitHub が待つ秒数を示していれば、それより短くしない。 */
+function backOff(
+  schedule: SyncSchedule,
+  now: number,
+  retryAfterSeconds: number | null
+): SyncSchedule {
+  const wait = Math.min(RETRY_BASE_MS * 2 ** schedule.failures, RETRY_MAX_MS);
+  return {
+    ...schedule,
+    retryAt: now + Math.max(wait, (retryAfterSeconds ?? 0) * 1000),
+    failures: schedule.failures + 1,
+  };
+}
+
+/** 送る分のコミット。1 つも組めなかったときは、その理由。 */
+type Batch =
+  | { readonly kind: "ready"; readonly commits: readonly GitCommit[] }
+  | { readonly kind: "broken"; readonly reason: SyncStop };
+
+/**
+ * 控えの版からコミットを組み直す。途中に組めない版があれば、その手前までを送る
+ * (理由は、その版が先頭に来た次の回が残す)。
+ */
+async function buildBatch(
+  deps: SyncDeps,
+  userId: number,
+  due: DueGist
+): Promise<Batch> {
+  const entries = await readOutbox(
+    deps.db,
+    due.gistId,
+    due.syncedRevision,
+    MAX_SYNC_REVISIONS
+  );
+  const commits: GitCommit[] = [];
+  let bytes = 0;
+  // 先端につながる版が無い控えは、組み直せない控えと同じに扱う (送れる順が決まらない)。
+  let reason: SyncStop = "mismatch";
+  for (const entry of entries) {
+    const files = await getRevision(deps.bucket, due.gistId, entry.revision);
+    if (files === null) {
+      reason = "missing_copy";
+      break;
+    }
+    const commit = await buildRevisionCommit(userId, files, entry).catch(
+      () => null
+    );
+    if (commit?.sha !== entry.revision) {
+      reason = "mismatch";
+      break;
+    }
+    const size = commit.objects.reduce((sum, o) => sum + o.body.length, 0);
+    if (commits.length > 0 && bytes + size > MAX_SYNC_BYTES) break;
+    commits.push(commit);
+    bytes += size;
+  }
+  return commits.length === 0
+    ? { kind: "broken", reason }
+    : { kind: "ready", commits };
+}
+
+/** 1 回分を送る。次に起きる時刻も決める。**投げない** (失敗は `retry` にする)。 */
+export async function runGistSync(
+  deps: SyncDeps,
+  userId: number,
+  schedule: SyncSchedule
+): Promise<SyncRun> {
+  const retry = (
+    gistId: string | null,
+    cause: string,
+    retryAfterSeconds: number | null = null
+  ): SyncRun => {
+    const next = backOff(schedule, deps.clock(), retryAfterSeconds);
+    return {
+      outcome: { kind: "retry", gistId, cause },
+      schedule: next,
+      wakeAt: next.retryAt,
+    };
+  };
+  /** 1 つ片付いた後。控えに残りがあれば、その急ぎに合わせて次を決める。 */
+  const settled = async (
+    outcome: SyncOutcome,
+    next: SyncSchedule
+  ): Promise<SyncRun> => {
+    const rest = await nextDueGist(deps.db, userId);
+    return {
+      outcome,
+      schedule: next,
+      wakeAt:
+        rest === null ? null : earliestWake(next, rest.urgent, deps.clock()),
+    };
+  };
+
+  let gistId: string | null = null;
+  try {
+    const now = deps.clock();
+    const due = await nextDueGist(deps.db, userId);
+    if (due === null) {
+      return { outcome: { kind: "idle" }, schedule, wakeAt: null };
+    }
+    gistId = due.gistId;
+    const earliest = earliestWake(schedule, due.urgent, now);
+    if (earliest > now) {
+      return { outcome: { kind: "early" }, schedule, wakeAt: earliest };
+    }
+
+    const token = await deps.tokenFor(userId);
+    if (token === null) {
+      return { outcome: { kind: "signed_out" }, schedule, wakeAt: null };
+    }
+
+    const stop = async (reason: SyncStop, tip: string | null = null) => {
+      await stopSync(deps.db, due.gistId, reason, tip, deps.clock());
+      return settled({ kind: "stopped", gistId: due.gistId, reason }, schedule);
+    };
+
+    const batch = await buildBatch(deps, userId, due);
+    if (batch.kind === "broken") return await stop(batch.reason);
+
+    let result: GistPushResult;
+    try {
+      result = await pushGistCommits({
+        gitOrigin: deps.gitOrigin,
+        gistId: due.gistId,
+        token,
+        base: due.syncedRevision,
+        commits: batch.commits,
+        fetcher: deps.fetcher,
+      });
+    } catch (error) {
+      if (!(error instanceof GistError)) throw error;
+      switch (error.kind) {
+        case "auth":
+          // 起き続けても同じ。戻ってきた合図 (`wake`) が続いても、間隔より速くは試さない。
+          return {
+            outcome: { kind: "signed_out" },
+            schedule: { ...schedule, retryAt: deps.clock() + SYNC_INTERVAL_MS },
+            wakeAt: null,
+          };
+        case "rejected":
+          return await stop("rejected");
+        case "not_found":
+          if (!(await deps.isGone(due.gistId, token))) {
+            return retry(due.gistId, error.kind);
+          }
+          await deps.freeze(due.gistId, deps.clock());
+          return await stop("gone");
+        default:
+          return retry(due.gistId, error.kind, error.retryAfterSeconds);
+      }
+    }
+    if (result.kind === "conflict") {
+      return await stop(result.reason, result.remoteTip);
+    }
+
+    const sentAt = deps.clock();
+    await completeSync(
+      deps.db,
+      due.gistId,
+      due.syncedRevision,
+      batch.commits.map((commit) => commit.sha),
+      sentAt
+    );
+    return await settled(
+      {
+        kind: "synced",
+        gistId: due.gistId,
+        revisions: batch.commits.length,
+      },
+      { lastSentAt: sentAt, retryAt: 0, failures: 0 }
+    );
+  } catch (error) {
+    // D1・R2 の不調など。控えは残っているので、待ってからやり直す。
+    console.error("Gist への同期に失敗しました", gistId, error);
+    return retry(gistId, "internal");
+  }
+}

@@ -201,6 +201,36 @@ describe("buildGitCommit", () => {
   });
 });
 
+describe("buildGitCommit の残すファイル", () => {
+  it("中身を渡した場合と同じツリーになり、blob は送る分に入らない", async () => {
+    const data = "a,b\n1,2\n";
+    const { sha } = await gitObject("blob", new TextEncoder().encode(data));
+    const files = { "index.html": "<!doctype html>\n" };
+    const whole = await buildGitCommit(
+      input({ files: { ...files, "data.csv": data } })
+    );
+    const kept = await buildGitCommit(
+      input({ files, kept: { "data.csv": sha } })
+    );
+    expect(kept.sha).toBe(whole.sha);
+    expect(kept.objects.map((o) => o.sha)).not.toContain(sha);
+    expect(whole.objects.map((o) => o.sha)).toContain(sha);
+  });
+
+  it("書くファイルと重なる名前・不正な SHA・置けない名前は断る", async () => {
+    const files = { "a.js": "x" };
+    const sha = "a".repeat(40);
+    const broken: Record<string, string>[] = [
+      { "a.js": sha },
+      { "b.js": "abc" },
+      { ".git": sha },
+    ];
+    for (const kept of broken) {
+      await expect(buildGitCommit(input({ files, kept }))).rejects.toThrow();
+    }
+  });
+});
+
 describe("buildGitPack", () => {
   it("git index-pack --strict が読め、同じ blob は 1 つにまとまり、各版を復元できる", async () => {
     const repo = bareRepo();
