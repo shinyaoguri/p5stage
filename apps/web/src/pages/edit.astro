@@ -51,7 +51,9 @@ const presencePingMs = presenceTiming(
 ).pingMs;
 ---
 
-<BaseLayout title="エディタ | p5stage">
+<BaseLayout title="エディタ | p5stage" renderAfterId="frozen-host">
+  {/* 帯・実行面・コードの欄を留めて移る (ADR 0099 決定 7) ので、器の最後の
+      要素 (`#frozen-host`) が届くまで描かない。 */}
   {originError !== null ? (
     <p class="error">実行環境のオリジン設定が不正です: {originError}</p>
   ) : (
