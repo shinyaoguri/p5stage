@@ -42,6 +42,9 @@ import {
   FAKE_ANALYTICS_TOKEN,
   FAKE_POINTS_PATH,
   FAKE_SQL_API_PATH,
+  UNKNOWN_COLUMN_TYPE_BODY,
+  countPoints,
+  parsePointCountQuery,
   parseViewQuery,
   readFakePoints,
   runViewQuery,
@@ -323,6 +326,16 @@ function handleAnalytics(
       });
       return true;
     }
+    const points = [...analyticsPoints.values()].flat();
+    const countRange = parsePointCountQuery(text);
+    if (countRange !== null) {
+      json(res, 200, {
+        meta: [{ name: "points", type: "UInt64" }],
+        data: [{ points: String(countPoints(points, countRange)) }],
+        rows: 1,
+      });
+      return true;
+    }
     const query = parseViewQuery(text);
     if (query === null) {
       // 実装が聞き方を変えた。黙って空を返すと「閲覧が無かった」に見える。
@@ -330,7 +343,12 @@ function handleAnalytics(
       json(res, 400, { errors: [{ message: "unsupported query" }] });
       return true;
     }
-    json(res, 200, runViewQuery([...analyticsPoints.values()].flat(), query));
+    if (countPoints(points, query) === 0) {
+      res.writeHead(422, { "Content-Type": "text/plain" });
+      res.end(UNKNOWN_COLUMN_TYPE_BODY);
+      return true;
+    }
+    json(res, 200, runViewQuery(points, query));
     return true;
   }
 

@@ -27,19 +27,22 @@ import { env } from "cloudflare:workers";
 import { readGcState, writeGcState } from "../assets/store";
 
 import {
+  buildPointCountQuery,
   buildViewQuery,
   dayRange,
   isAccountId,
   isDayKey,
+  isUnknownColumnType,
   MAX_QUERIES_PER_RUN,
+  parsePointCount,
   parseViewRows,
   planViewFold,
   QUERY_PAGE_SIZE,
   resolveSqlApiOrigin,
   sqlApiUrl,
   toDailyViews,
+  type DayRange,
   type ViewRow,
-  type ViewRows,
 } from "./view-fold-plan";
 import { foldDailyViews } from "./views-store";
 
@@ -83,11 +86,16 @@ function readConfig(): ViewFoldConfig | null {
   };
 }
 
-/** SQL API に 1 回聞く。失敗 (通信・ステータス・読めない応答) はログに残して `null`。 */
+type QueryResult =
+  | { readonly ok: true; readonly body: unknown }
+  /** `status` は応答が無ければ 0。`message` はログに残す文。 */
+  | { readonly ok: false; readonly status: number; readonly message: string };
+
+/** SQL API に 1 回聞く。失敗も値で返し、ログに残すかは呼び出し側が決める。 */
 async function query(
   config: ViewFoldConfig,
   sql: string
-): Promise<ViewRows | null> {
+): Promise<QueryResult> {
   let response: Response;
   try {
     response = await fetch(config.url, {
@@ -97,25 +105,81 @@ async function query(
       signal: AbortSignal.timeout(QUERY_TIMEOUT_MS),
     });
   } catch (error) {
-    console.error("view-fold: SQL API に繋がりませんでした", error);
-    return null;
+    return {
+      ok: false,
+      status: 0,
+      message: `SQL API に繋がりませんでした: ${String(error)}`,
+    };
   }
 
   if (!response.ok) {
     // 本文は Cloudflare のエラー (権限・SQL の誤り)。こちらが送ったトークンは入らない。
     const text = await response.text().catch(() => "");
-    console.error(
-      `view-fold: SQL API が ${response.status} を返しました: ${text.slice(0, ERROR_BODY_LIMIT)}`
-    );
-    return null;
+    return {
+      ok: false,
+      status: response.status,
+      message: `SQL API が ${response.status} を返しました: ${text.slice(0, ERROR_BODY_LIMIT)}`,
+    };
   }
+  return { ok: true, body: await response.json().catch(() => null) };
+}
 
-  const body: unknown = await response.json().catch(() => null);
-  const parsed = parseViewRows(body);
-  if (parsed === null) {
-    console.error("view-fold: SQL API の応答を読めませんでした");
+interface CollectedDay {
+  /** その日の行。集め切れなければ `null`。 */
+  readonly rows: readonly ViewRow[] | null;
+  /** SQL API を叩いた回数。 */
+  readonly queries: number;
+}
+
+/**
+ * 1 日分を、作品 ID の順にページをめくって集める。失敗はログに残す。
+ *
+ * 問い合わせの上限 (`budget`) に届いたら、その日は集計しない (半分だけ集計しない)。
+ */
+async function collectDay(
+  config: ViewFoldConfig,
+  range: DayRange,
+  budget: number
+): Promise<CollectedDay> {
+  const rows: ViewRow[] = [];
+  let offset = 0;
+  let queries = 0;
+  while (queries < budget) {
+    queries += 1;
+    const result = await query(
+      config,
+      buildViewQuery(range, offset, QUERY_PAGE_SIZE)
+    );
+    if (!result.ok) {
+      // 閲覧の無い日か (#955)。点が無いと確かめられたときだけ、0 件の日として進む。
+      if (
+        offset === 0 &&
+        queries < budget &&
+        isUnknownColumnType(result.status, result.message)
+      ) {
+        queries += 1;
+        const count = await query(config, buildPointCountQuery(range));
+        if (count.ok && parsePointCount(count.body) === 0) {
+          return { rows: [], queries };
+        }
+        console.error(
+          `view-fold: 点の数を確かめられませんでした: ${count.ok ? JSON.stringify(count.body).slice(0, ERROR_BODY_LIMIT) : count.message}`
+        );
+      }
+      console.error(`view-fold: ${result.message}`);
+      return { rows: null, queries };
+    }
+
+    const page = parseViewRows(result.body);
+    if (page === null) {
+      console.error("view-fold: SQL API の応答を読めませんでした");
+      return { rows: null, queries };
+    }
+    rows.push(...page.rows);
+    offset += page.received;
+    if (page.received < QUERY_PAGE_SIZE) return { rows, queries };
   }
-  return parsed;
+  return { rows: null, queries };
 }
 
 export interface ViewFoldReport {
@@ -155,28 +219,18 @@ export async function runViewFold(now: number): Promise<ViewFoldReport> {
     const range = dayRange(day);
     if (range === null) continue;
 
-    // 1 日分を、作品 ID の順にページをめくって集める。問い合わせの上限に届いたら、
-    // その日は集計せずに止まる (半分だけ集計しない)。
-    const collected: ViewRow[] = [];
-    let offset = 0;
-    let complete = false;
-    while (!complete && queries < MAX_QUERIES_PER_RUN) {
-      queries += 1;
-      const page = await query(
-        config,
-        buildViewQuery(range, offset, QUERY_PAGE_SIZE)
-      );
-      if (page === null) break;
-      collected.push(...page.rows);
-      offset += page.received;
-      complete = page.received < QUERY_PAGE_SIZE;
-    }
-    if (!complete) {
+    const collected = await collectDay(
+      config,
+      range,
+      MAX_QUERIES_PER_RUN - queries
+    );
+    queries += collected.queries;
+    if (collected.rows === null) {
       failedDay = day;
       break;
     }
 
-    rows += await foldDailyViews(env.DB, day, toDailyViews(collected));
+    rows += await foldDailyViews(env.DB, day, toDailyViews(collected.rows));
     days.push(day);
     // 進捗は進めるだけ。集計し直した日 (進捗より前) では動かさない。
     if (folded === null || day > folded) {
