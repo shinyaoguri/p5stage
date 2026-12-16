@@ -209,7 +209,9 @@ npx wrangler d1 execute p5stage --remote --cwd apps/web --command "SELECT key, v
   成功したところで、日次を待たずに出る
 - **Cloudflare の version との辿り方。** `deploy` は `wrangler deploy --message <SHA>` で出すので、
   タグ → SHA → Worker の version と辿れる (`npx wrangler deployments list --cwd apps/web` の
-  message 欄)。巻き戻すときは、この SHA から `wrangler rollback` の対象の version を選ぶ
+  message 欄)。巻き戻すときは、この SHA から `wrangler rollback` の対象の version を選ぶ。
+  **#940 (`e75e37f`) より前へは戻さない** — 続く版で共用した素材の参照を読めず、使用中の素材を
+  消しうる (ADR 0145 の「移行の順」)
 
 ## Worker の secret
 

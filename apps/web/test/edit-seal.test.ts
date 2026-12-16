@@ -113,7 +113,7 @@ async function save(
   revision: string,
   at: number
 ): Promise<void> {
-  await recordRevision(db, gistId, revision, at);
+  await recordRevision(db, gistId, revision, [], at);
   await setCurrentRevision(db, id, revision, null, at, EDITED);
 }
 
