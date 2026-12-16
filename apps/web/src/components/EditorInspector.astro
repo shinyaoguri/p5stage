@@ -1,4 +1,5 @@
 ---
+import { PAGE_ICONS } from "../lib/ui/page-icons";
 import SketchEditDrawer from "./SketchEditDrawer.astro";
 import SketchInfoPanel from "./SketchInfoPanel.astro";
 import { ICONS } from "../scripts/ui/toolbar-button";
@@ -28,15 +29,7 @@ const views = [
       title="反対側に移す"
       aria-label="反対側に移す"
     >
-      <svg
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-        stroke="currentColor"
-        stroke-width="2"
-        fill="none"
-      >
-        <path d="M3 8h18l-5-5M21 16H3l5 5" />
-      </svg>
+      <Fragment set:html={PAGE_ICONS.switchSide} />
     </button>
     <button
       id="inspect-close"
@@ -179,16 +172,7 @@ const views = [
     </button>
     <div id="fullscreen-controls"></div>
     <label id="inspect-theme" title="明暗">
-      <svg
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-        stroke="currentColor"
-        stroke-width="2"
-        fill="none"
-      >
-        <circle cx="12" cy="12" r="9" />
-        <path fill="currentColor" d="M12 3a9 9 0 0 1 0 18Z" />
-      </svg>
+      <Fragment set:html={ICONS.schemeSystem} />
     </label>
   </div>
 </aside>

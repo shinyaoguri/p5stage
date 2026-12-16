@@ -17,6 +17,8 @@
  * 派生の棚は 2 行に省き、タグの棚と「できること」の帯は 3 案とも変わらないので描かない。
  * 選んだ案を実装する PR で消す。
  */
+import LinkArrow from "../LinkArrow.astro";
+import { PAGE_ICONS } from "../../lib/ui/page-icons";
 import { MIN_SHELF_CARDS } from "../../lib/home/tag-shelves";
 import DesignTrial from "../DesignTrial.astro";
 import DesignTrialOption from "../DesignTrialOption.astro";
@@ -424,7 +426,7 @@ const name = (label: string, state: string) => `home-trial-${label}-${state}`;
           {keep && (
             <a class="ht-more" {...to(ENTRIES[key].screen)} data-entry={key}>
               {ENTRIES[key].list}
-              <span aria-hidden="true"> →</span>
+              <LinkArrow />
             </a>
           )}
         </div>
@@ -464,7 +466,7 @@ const name = (label: string, state: string) => `home-trial-${label}-${state}`;
                 data-entry="works"
               >
                 {ENTRIES.works.list}
-                <span aria-hidden="true"> →</span>
+                <LinkArrow />
               </a>
             )}
           </div>
@@ -530,9 +532,7 @@ const name = (label: string, state: string) => `home-trial-${label}-${state}`;
         data-match="search"
         aria-label="検索"
       >
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-          <path d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04a.75.75 0 1 1-1.06 1.06ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z" />
-        </svg>
+        <Fragment set:html={PAGE_ICONS.search} />
         <span aria-hidden="true">検索</span>
       </a>
     );
@@ -718,7 +718,7 @@ const name = (label: string, state: string) => `home-trial-${label}-${state}`;
                       data-entry={key}
                     >
                       {ENTRIES[key].list}
-                      <span aria-hidden="true"> →</span>
+                      <LinkArrow />
                     </a>
                   </li>
                 ))}
@@ -1450,8 +1450,9 @@ const name = (label: string, state: string) => `home-trial-${label}-${state}`;
     cursor: pointer;
   }
 
-  .ht-nav-link svg {
-    fill: currentColor;
+  .ht-nav-link :global(svg) {
+    width: 16px;
+    height: 16px;
   }
 
   .ht-nav-link:hover,

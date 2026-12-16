@@ -39,6 +39,7 @@
  *   端末の `localStorage` にあり、HTML には入らない (閲覧者ごとの違いにならない)。
  *   JS が無ければ切り替えられないので、器は `hidden` で置き、color-scheme.ts が外す
  */
+import { PAGE_ICONS } from "../lib/ui/page-icons";
 import { readTermsVersion } from "../lib/legal/config";
 import { SOURCE_CODE_URL } from "../lib/site/source";
 import { STATUS_PAGE_URL } from "../lib/site/status";
@@ -96,19 +97,7 @@ const shortSha = sha?.slice(0, 8);
               target="_blank"
               rel="noopener noreferrer"
             >
-              <svg
-                viewBox="0 0 16 16"
-                width="15"
-                height="15"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.25"
-                stroke-linecap="round"
-                aria-hidden="true"
-              >
-                <path d="M1 8h4m6 0h4" />
-                <circle cx="8" cy="8" r="3" />
-              </svg>
+              <Fragment set:html={PAGE_ICONS.revision} />
               {shortSha}
             </a>
           )}
@@ -173,6 +162,11 @@ const shortSha = sha?.slice(0, 8);
     display: flex;
     align-items: center;
     gap: 0.5rem;
+  }
+
+  .site-footer-revision :global(svg) {
+    width: 15px;
+    height: 15px;
   }
 
   .site-footer-revision {

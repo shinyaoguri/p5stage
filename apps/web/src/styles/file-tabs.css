@@ -73,6 +73,13 @@
   outline: none;
 }
 
+.file-tab-add svg,
+.file-tab-remove svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
 /* 削除ボタン。常時見えると賑やかなので、そのタブに触れている間だけ濃くする。 */
 .file-tab-remove {
   padding: 0;

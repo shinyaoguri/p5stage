@@ -20,6 +20,7 @@
  * - **作品の少ない棚は出さない** (ライブ中は 0 件、派生・タグは数件未満)。空の棚で
  *   「誰もいない」を見せない。新着だけは 0 件でも案内の文を出す
  */
+import LinkArrow from "../components/LinkArrow.astro";
 import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
@@ -198,7 +199,8 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
           <div class="shelf-head">
             <h2 id="live-heading">いま作っています</h2>
             <a class="shelf-more" href={exploreHref("live")}>
-              ライブ中の作品をすべて見る<span aria-hidden="true"> →</span>
+              ライブ中の作品をすべて見る
+              <LinkArrow />
             </a>
           </div>
           <SketchGrid cards={liveCards} shelf />
@@ -216,7 +218,8 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
           )}
           {cards.length > 0 && (
             <a class="shelf-more" href={EXPLORE_PATH}>
-              すべての作品を見る<span aria-hidden="true"> →</span>
+              すべての作品を見る
+              <LinkArrow />
             </a>
           )}
         </div>
@@ -247,7 +250,8 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
           <div class="shelf-head">
             <h2 id="studio-heading">スタジオ</h2>
             <a class="shelf-more" href={STUDIO_LIST_PATH}>
-              すべてのスタジオを見る<span aria-hidden="true"> →</span>
+              すべてのスタジオを見る
+              <LinkArrow />
             </a>
           </div>
           <StudioCards studios={studioShelf} id="studio-shelf" />
@@ -272,7 +276,7 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
                 </p>
                 <a class="shelf-more" href={tagPath(shelf.tag)}>
                   #{shelf.tag} の作品をすべて見る
-                  <span aria-hidden="true"> →</span>
+                  <LinkArrow />
                 </a>
               </div>
               <SketchGrid cards={shelf.cards} shelf />

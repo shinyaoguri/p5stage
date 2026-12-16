@@ -28,6 +28,7 @@
  * 開くボタンの作りは AssetsPanel と同じ (scripts/assets/assets-panel.ts の `menuItem`)。
  */
 
+import { ICONS } from "../../lib/ui/icons";
 import "../../styles/drawer.css";
 import "../../styles/settings-panel.css";
 import {
@@ -56,17 +57,6 @@ interface Control {
   /** スライダーに添える現在値の表示。数値以外では null。 */
   readonly output: HTMLElement | null;
 }
-
-/**
- * 群の開閉を示す山形 (canvastage の `▾` に相当)。
- *
- * 操作列のアイコン (ui/toolbar-button.ts) には載せない。あちらは「押すと何かが
- * 起きるボタンのアイコン」の一覧で、これは見出しに添える装飾。回転させるので
- * `currentColor` の線で描く。
- */
-const CHEVRON = `<svg class="settings-group-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  <polyline points="6 9 12 15 18 9"/>
-</svg>`;
 
 export class SettingsPanel {
   readonly #options: SettingsPanelOptions;
@@ -270,7 +260,7 @@ export class SettingsPanel {
     toggle.type = "button";
     toggle.className = "settings-group-toggle";
     toggle.setAttribute("aria-controls", body.id);
-    toggle.innerHTML = CHEVRON;
+    toggle.innerHTML = ICONS.expand;
     toggle.prepend(group.title);
     toggle.addEventListener("click", () => {
       this.#setGroupOpen(section, section.classList.contains("is-collapsed"));

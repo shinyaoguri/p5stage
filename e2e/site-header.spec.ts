@@ -39,6 +39,35 @@ async function accountReady(page: Page): Promise<void> {
 }
 
 test.describe("サイト共通のヘッダー", () => {
+  test("検索の入口・入力欄・ダイアログで同じ線画を使い、狭い幅でも検索と作成の名前を保つ", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto("/search");
+    const search = siteHeader(page).getByRole("link", { name: "作品を検索" });
+    const create = siteHeader(page).getByRole("link", {
+      name: "スケッチを作る",
+    });
+    await expect(create.locator('svg[aria-hidden="true"]')).toHaveCSS(
+      "width",
+      "12px"
+    );
+    const icons = page.locator(".site-search svg, .search-field-icon svg");
+    await expect(icons).toHaveCount(3);
+    const drawing = await search.locator("svg").innerHTML();
+    for (const icon of await icons.all()) {
+      expect(await icon.innerHTML()).toBe(drawing);
+      await expect(icon).toHaveAttribute("aria-hidden", "true");
+      await expect(icon).toHaveCSS("width", "16px");
+      await expect(icon).toHaveCSS("fill", "none");
+      await expect(icon).toHaveAttribute("stroke", "currentColor");
+    }
+    await search.click();
+    await expect(
+      page.locator(".site-search-dialog .search-field-icon svg")
+    ).toBeVisible();
+  });
+
   for (const path of PAGES_WITH_HEADER) {
     test(`${path} にロゴ・作品・検索・作るが並ぶ`, async ({ page }) => {
       await page.goto(path);

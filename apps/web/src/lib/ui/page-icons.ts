@@ -1,0 +1,21 @@
+// Astro でだけ描く絵。操作列の動的な参照 (ICONS[icon]) に含めず、ブラウザへは
+// そのページに置いた SVG だけを HTML で送る (ADR 0149)。
+import * as lucide from "lucide-static";
+
+import { decorative } from "./icons";
+
+export const PAGE_ICONS = {
+  search: decorative(lucide.Search),
+  sketchCount: decorative(lucide.FileText),
+  joined: decorative(lucide.Calendar),
+  revision: decorative(lucide.GitCommitHorizontal),
+  switchSide: decorative(lucide.ArrowRightLeft),
+  more: decorative(lucide.Ellipsis),
+  previous: decorative(lucide.ArrowLeft),
+  next: decorative(lucide.ArrowRight),
+  skipBack: decorative(lucide.SkipBack),
+  skipForward: decorative(lucide.SkipForward),
+  pause: decorative(lucide.Pause),
+  outputs: decorative(lucide.Monitor),
+  mapping: decorative(lucide.VectorPolygon),
+} as const;

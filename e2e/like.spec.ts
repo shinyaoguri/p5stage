@@ -47,6 +47,8 @@ test.describe("作品ページのいいね", () => {
       await expect(button).toHaveAttribute("aria-pressed", "false");
     }
     const before = await likeCount(page);
+    const heart = button.locator('svg[aria-hidden="true"]');
+    await expect(heart).toHaveCSS("fill", "none");
 
     const put = page.waitForResponse(
       (response) =>
@@ -55,6 +57,10 @@ test.describe("作品ページのいいね", () => {
     );
     await button.click();
     await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(heart).toHaveCSS(
+      "fill",
+      await button.evaluate((el) => getComputedStyle(el).color)
+    );
     expect((await put).ok()).toBe(true);
     expect(await likeCount(page)).toBe(before + 1);
 
@@ -65,6 +71,7 @@ test.describe("作品ページのいいね", () => {
 
     await likeButton(page).click();
     await expect(likeButton(page)).toHaveAttribute("aria-pressed", "false");
+    await expect(heart).toHaveCSS("fill", "none");
     expect(await likeCount(page)).toBe(before);
   });
 
@@ -73,6 +80,9 @@ test.describe("作品ページのいいね", () => {
     await settled(page);
 
     await expect(page.locator("#sketch-like")).toContainText("いいね");
+    await expect(
+      page.locator('#sketch-like svg[aria-hidden="true"]')
+    ).toHaveCSS("fill", "none");
     await expect(likeButton(page)).toHaveCount(0);
   });
 
