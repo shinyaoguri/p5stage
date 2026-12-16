@@ -97,7 +97,6 @@ export class AssetsPanel {
     this.#toggle.className = "assets-toggle";
     this.#toggle.title = "作品で使う画像・音声・フォントなど";
     this.#toggle.innerHTML = ICONS.image;
-    this.#toggle.querySelector("svg")?.setAttribute("aria-hidden", "true");
     this.#toggle.appendChild(document.createTextNode("アセット"));
 
     this.#container.appendChild(this.#toggle);
