@@ -184,7 +184,7 @@ const RATE_LIMIT_MESSAGE = /rate limit/i;
  *
  * https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api
  */
-function retryAfterSeconds(headers: Headers, now: number): number {
+export function retryAfterSeconds(headers: Headers, now: number): number {
   const retryAfter = Number(headers.get("retry-after"));
   if (Number.isFinite(retryAfter) && retryAfter > 0) {
     return Math.ceil(retryAfter);
@@ -204,7 +204,7 @@ function retryAfterSeconds(headers: Headers, now: number): number {
  * 制限は 403 でも来る。通常の上限なら残数が 0 だが、**二次レート制限では残数が
  * 残っていることが多い**ので、`retry-after` と本文の文言も見る (#705)。
  */
-function isRateLimited(
+export function isRateLimited(
   response: Response,
   message: string | undefined
 ): boolean {

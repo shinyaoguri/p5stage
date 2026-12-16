@@ -19,6 +19,12 @@ export const GITHUB_API_ORIGIN = "https://api.github.com";
 /** OAuth の認可とトークン交換。API とはホストが違う。 */
 export const GITHUB_WEB_ORIGIN = "https://github.com";
 
+/**
+ * Gist の Git (Smart HTTP) の宛先 (#980 / ADR 0152)。`<宛先>/<Gist ID>.git` が Gist の
+ * リポジトリ。保存の経路へ組み込むときに、差し替え (`GitHubOrigins`) にも加える。
+ */
+export const GIST_GIT_ORIGIN = "https://gist.github.com";
+
 export interface GitHubOrigins {
   readonly api: string;
   readonly web: string;
