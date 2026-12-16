@@ -9,7 +9,6 @@
 import { env } from "cloudflare:workers";
 import { referencedDigests, type SketchFiles } from "@p5stage/shared";
 
-import { recordRefs } from "../assets/store";
 import { notifyRevision } from "../live/notify";
 
 import { contentVerdict } from "./fingerprint";
@@ -22,16 +21,17 @@ import {
 } from "./store";
 
 /**
- * リビジョンのコピーを R2 へ置き、それが使うアセットを参照台帳へ記し (3-5a)、
- * 版そのものを履歴の台帳へ載せる (4-1)。
+ * リビジョンのコピーを R2 へ置き、版そのもの (4-1) と、それが使うアセットの参照 (3-5a) を
+ * 台帳へ載せる。
  *
  * **R2 へ書く経路はここに集める。** コピーが増えるのは 4 つ — 保存・取り込み・
  * 閲覧時の埋め合わせ・再検証 (作者が GitHub 側で直接編集した分) で、4-2 からは
  * どれも `publishRevision` を通る。どれか一つでも素通りすると、
  * **配られているのに台帳に無い** blob ができ、回収 (3-5b) がそれを孤児と見なす。
  *
- * 記録はどちらも R2 へ書けた後。書けていないリビジョンは配られないので、参照を守る
+ * 記録は R2 へ書けた後。書けていないリビジョンは配られないので、参照を守る
  * 理由も、履歴に並べる理由も無い (履歴に載る版は**開ける**ことが前提 — ADR 0016)。
+ * 版と参照の記録は 1 つのトランザクションで、どちらか片方だけが残ることは無い (ADR 0145)。
  */
 export async function storeRevision(
   gistId: string,
@@ -40,8 +40,7 @@ export async function storeRevision(
   now: number
 ): Promise<void> {
   await putRevision(env.CONTENT, gistId, revision, files);
-  await recordRefs(env.DB, gistId, revision, referencedDigests(files), now);
-  await recordRevision(env.DB, gistId, revision, now);
+  await recordRevision(env.DB, gistId, revision, referencedDigests(files), now);
 }
 
 /**

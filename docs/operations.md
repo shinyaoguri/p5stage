@@ -5,7 +5,8 @@
 
 ## デプロイの流れ
 
-main への push で GitHub Actions が Cloudflare Workers へデプロイする。PR では
+main への push で GitHub Actions が Cloudflare Workers へデプロイする (既定。時刻をまとめる・止める方法は
+下の「本番へ反映する時刻と凍結」)。PR では
 `verify` ジョブの終盤で次のことをし、結果を PR にコメントする (本番のトラフィックは切り替えない)。
 
 - preview (実行環境): `wrangler versions upload` で PR ごとの版を上げ、プレビュー URL を出す
@@ -22,9 +23,9 @@ Durable Object の migration がある PR も同じように通る (`versions up
 適用できず code 10211 で落ちていたが、版を上げないので関係しない)。
 
 代わりに、Cloudflare の API でしか分からない失敗 (Worker の大きさの上限・バインディング先の
-実在など) は PR では見えず、main の `deploy` で初めて出る。`deploy` は preview → D1 の
-マイグレーション → web の順なので、web だけが拒まれると新しい preview と D1 に古い web が
-載った状態で残る。直して main に出し直す (ADR 0088 の影響)。PR での確認は次のとおり。
+実在など) は PR では見えず、main の `deploy` で初めて出る。`deploy` は preview → stats →
+D1 のマイグレーション → web の順なので、web だけが拒まれると新しい preview と D1 に古い web が
+載った状態で残る (直し方は下の「反映が途中で落ちたとき」。ADR 0088 の影響)。PR での確認は次のとおり。
 
 - 見た目: `e2e` ジョブが撮って PR に貼る画面の証跡 (静止画。Gyazo)
 - 動き: 同じジョブが録画から作って貼るアニメーション WebP (#297)。手で触って確かめるのは
@@ -53,6 +54,163 @@ preview の PR プレビューは `--preview-alias pr-<番号>` で PR ごとに
 独自ドメインは各 `wrangler.jsonc` の `routes` に `custom_domain: true` で宣言してあり、
 DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。ダッシュボードでの手作業は要らない
 (ゾーン `p5stage.org` が Cloudflare にあることが前提)。
+
+## 本番へ反映する時刻と凍結 (#832 / ADR 0147)
+
+反映の手順は `.github/workflows/deploy.yml` の 1 つで、起こし方が 3 つある。
+
+| 契機 | いつ | 起こすもの |
+|---|---|---|
+| マージのたび (既定) | main への push の CI が検査を通った直後 | `ci.yml` |
+| 日次の反映枠 | 毎日 5〜6 時 (日本時間)。前の反映からの分をまとめて出す | `deploy-clock.yml` → `scheduled-deploy.yml` |
+| 緊急反映 | 人が起こしたとき (障害とセキュリティ対応だけ) | `scheduled-deploy.yml` の手動起動 |
+
+どれを使うかはリポジトリ変数で決まる。変えるのは持ち主で、エージェントは変えない
+([agent-operations.md](agent-operations.md))。
+
+| 変数 | 値 | 効き目 |
+|---|---|---|
+| `DEPLOY_MODE` | 未設定・`immediate` | マージのたびに反映する |
+| | `scheduled` | 日次の反映枠にまとめる |
+| | それ以外 | `scheduled` とみなし、run に警告を出す (書き誤りで授業中に反映しないため) |
+| `DEPLOY_FREEZE` | 未設定・`false`・`0`・`no`・`off` | 凍結しない |
+| | それ以外 | 凍結する。マージのたびの反映も日次の反映枠も止める。理由を値に書いてよい |
+
+`DEPLOY_MODE` と `DEPLOY_FREEZE` の組み合わせごとの動き。凍結は preview・stats・D1・web のすべてに効く。
+
+| `DEPLOY_MODE` | 凍結 | main への push | 日次の反映枠 | 緊急反映 |
+|---|---|---|---|---|
+| `immediate` (既定) | なし | 反映する | しない | する |
+| `immediate` (既定) | 中 | 検査だけ (`ci-gate` は通る) | しない | する |
+| `scheduled` | なし | 検査だけ (`ci-gate` は通る) | 枠の中なら反映する | する |
+| `scheduled` | 中 | 検査だけ (`ci-gate` は通る) | しない | する |
+
+- **対象は「検査を全部通った main の SHA」のうち最も新しいもの。** 先端がまだ CI の途中か失敗なら、
+  通っているものまでさかのぼる。反映済みの SHA と同じか、それより古いものは出さない
+  (`scripts/deploy-plan.mjs`)
+- **枠を過ぎて着いた反映は見送り、次の日の枠でまとめて出す。** 遅れた反映を通すと、授業やイベントの
+  最中に当たりうる
+- **日次の反映枠と凍結の間は、複数の PR が 1 回の反映にまとまる。** 先に本番へ出ている必要がある変更 (コードから列を
+  外す → 列を落とすマイグレーション。ADR 0051) は、1 つ目が反映されたのを `https://p5stage.org/api/revision` で見てから
+  2 つ目をマージする
+- 同時に走る反映は 1 つ。進行中の反映は取り消されない。待てるのは 1 つで、3 つ目が来ると待っていた
+  反映が取り消されるので、緊急反映を続けて起こさない
+- PR の preview のアップロード (プレビュー URL) は本番のトラフィックを切り替えないので、凍結の対象外
+
+### 日次の反映枠へ切り替える前に確かめる
+
+**GitHub の schedule は時刻どおりに着かない。** 2026-12 の実績では、このリポジトリの日次の cron は 11〜20 時間
+遅れて着いている。`deploy-clock.yml` は cron を 2 時間おきに 12 本並べ、枠の 5 時間前から枠の終わりまでに
+着いた run が枠を待つ。それでも着く保証は無いので、切り替える前に到着の実績を見る。
+
+1. 既定 (マージのたび) のまま 1 週間ほど置き、時計の到着を見る。UTC の 15〜21 時に着いた run が**毎日 1 本以上**
+   あれば、切り替えてよい。無い日が続くなら切り替えず、起こし方を見直す (ADR 0147 の「検討して採らなかった案」)
+
+   ```bash
+   gh run list --workflow deploy-clock.yml --limit 100 --json createdAt -q '.[].createdAt'
+   ```
+
+2. 授業やイベントに当たらない時期に `DEPLOY_MODE` を `scheduled` にする。反映が朝に失敗していても対応できる日を選ぶ
+
+   ```bash
+   gh variable set DEPLOY_MODE --body scheduled
+   ```
+
+3. 次のマージで、CI の `deploy` が skip され `ci-gate` が通ることを見る
+4. 翌朝、`Scheduled deploy` の run を見る。`plan` の注記に反映した SHA か、見送った理由が出る。反映したときは、
+   `https://p5stage.org/api/revision` の `sha` が同じ SHA になっている
+
+   ```bash
+   gh run list --workflow scheduled-deploy.yml --limit 20
+   ```
+
+戻すときは `gh variable delete DEPLOY_MODE`。戻す前にマージした分は、次の main への push でまとめて出る。
+
+`scheduled` の間は、**朝に `Scheduled deploy` の結果を見る**のを習慣にする。枠に 1 本も着かなかった日は何も起きず、
+失敗の通知も来ない。
+
+### 凍結を始める・終える
+
+```bash
+gh variable set DEPLOY_FREEZE --body "2027-01-20 の授業"
+```
+
+1. 上のコマンドで始める。**始めるのは、止めたい時刻より 1 時間は前にする。** 変数が読まれる時点は公式の文書に
+   書かれておらず、すでに走っている run には効かないことがある
+2. 走っている反映が無いことを見る。`CI / Deploy` の main の run と `Scheduled deploy` が動いていたら、終わるのを待つ
+   (反映の途中で取り消さない。下の「反映が途中で落ちたとき」の状態になる)
+3. 凍結中もマージは続けられる。検査は今までどおり走り、`ci-gate` も通る
+4. 終えるときは消す
+
+   ```bash
+   gh variable delete DEPLOY_FREEZE
+   ```
+
+   凍結中にマージした分は、日次の反映枠なら次の枠で、マージのたびなら次の main への push でまとめて出る。次の push を
+   待たずに出すなら、main の最新の `CI / Deploy` の run を、人が**全部のジョブごと**再実行する (`deploy` だけの再実行では、
+   反映しないと決めた結果が残っていて出ない。再実行で変数が読み直されるかは公式の文書に無く、出なければ次の push を待つ)
+
+### 緊急反映
+
+**障害とセキュリティ対応だけに使う。** 凍結中でも枠の外でも出せるが、検査は省けない。直しも PR でマージし、main の CI が
+検査を全部通った SHA だけを出せる。エージェントは起こさない (禁止の `gh workflow run` にあたる)。
+
+1. 直しの PR をマージし、main の `CI / Deploy` の `ci-gate` が通るのを待つ
+2. Actions の `Scheduled deploy` →「Run workflow」で、枝は `main` のまま理由を書いて起こす。`sha` を空にすると
+   検査を全部通った最新、40 桁で指定するとその SHA を出す。**凍結中や `scheduled` の間は、まだ出していないほかの変更も
+   一緒に出る** ので、直しまでの範囲を先に見る
+
+   ```bash
+   git fetch origin && git log --oneline "$(curl -s https://p5stage.org/api/revision | jq -r .sha)..origin/main"
+   ```
+
+3. run が緑なら反映されている。出せないときは赤くなり、`plan` に理由が出る (検査を通っていない・反映済みより古い など)
+
+反映済みより古い SHA は指定しても出せない (D1 のスキーマは前にしか進まない)。前のコードへ戻すのは
+`npx wrangler rollback` で、戻した後は先に凍結する。そうしないと、次の反映で戻したコードがまた出る。
+
+### 反映が途中で落ちたとき
+
+順は preview → stats (専用の D1 と Worker) → 本体の D1 → web。前の段が落ちたら後の段は出ない (ADR 0105)。`deploy` の
+ジョブでどのステップが落ちたかを見る。web まで通らなかった SHA は「反映済み」に数えないので、版のタグも付かない。
+
+| 落ちたステップ | 本番に残っている状態 | 利用者への影響 |
+|---|---|---|
+| preview | すべて前のまま | 無し |
+| stats | preview だけ新しい | 本体と実行環境は、どちらが先に新しくなっても動くように作ってある |
+| web (D1 の適用) | preview と stats が新しい。D1 は、失敗したマイグレーションの手前まで当たっている | 前の本体が新しいスキーマで動く。列や表を消すマイグレーションなら壊れうる |
+| web (デプロイ) | preview・stats・D1 が新しく、本体だけ前のまま | 同上 |
+
+1. 本体が動いているかを `https://p5stage.org/api/health` と、ログイン・保存・作品ページで確かめる。壊れていれば
+   障害として扱い、3 は緊急反映で行う
+2. 原因を分ける。Cloudflare 側の一時的な失敗や権限 (7403) なら、直ったところで同じ SHA を出し直せばよい。適用済みの
+   マイグレーションは読み飛ばされ、続きから当たる。コードやマイグレーションの誤りなら、直す PR をマージする。
+   **落ちた SHA より古い SHA は出さない** (D1 が先に進んでいる)
+3. 出し直す。マージのたびの反映なら、main の最新の run の `deploy` を人が再実行する。日次の反映枠なら、次の枠が
+   同じ SHA か、それより新しい SHA を自動で出し直す。待てなければ緊急反映で起こす
+4. 反映した SHA が `https://p5stage.org/api/revision` に出ることを確かめる
+
+### 利用停止を伴う計画作業
+
+反映ではサービスは止まらないので、告知は要らない。データの移し替えなど、止める作業だけが対象。
+
+1. **原則 7 日前までに告知する。** 日時・止まる範囲・終わる目安を、サイト内の知らせと稼働状況ページの両方に出す
+   - サイト内の知らせを出す仕組みはまだ無い。できるまでは、稼働状況ページ (フッターから辿れる) にだけ出す
+   - 稼働状況ページは、`shinyaoguri/p5stage-status` に `maintenance` ラベルの Issue を立てると「計画メンテナンス」に
+     載る ([Upptime の手順](https://upptime.js.org/docs/scheduled-maintenance))。ラベルは初回に作る。本文の先頭に次を書く
+     (時刻は UTC からの差を付け、`expectedDown` には `.upptimerc.yml` の監視先の slug を並べる)
+
+     ```html
+     <!--
+     start: 2027-02-01T05:00:00+09:00
+     end: 2027-02-01T06:00:00+09:00
+     expectedDown: <止まる監視先の slug>
+     -->
+     ```
+
+2. 作業の前に凍結を始め、ほかの反映と重ねない
+3. **終わったら、稼働状況ページの同じ Issue にコメントで報告する** (終わった時刻・残っている影響)。予定より延びるときも
+   同じ場所に書く。Issue は `end` の時刻に Upptime が閉じる
 
 ## 研究用の統計の受け口 (#824 / ADR 0126)
 
@@ -200,16 +358,19 @@ npx wrangler d1 execute p5stage --remote --cwd apps/web --command "SELECT key, v
 版はタグ (`v0.x.y`) と GitHub Release だけで表し、リポジトリのファイルは変えない (ADR 0049)。
 出すのは `.github/workflows/release.yml` で、人がタグを打つことはない。
 
-- **日次で出る。** main への push の CI のうち、`deploy` で本体 (`web (本体) をデプロイ`) を
-  最後に実際に出した run の SHA (= 本番に出ている SHA) に打つ。main の先端ではない。資格情報が
-  無くてデプロイを飛ばした run は、ジョブが成功でも数えない (#667)
+- **日次で出る。** 本体 (`web (本体) をデプロイ`) を最後に実際に出した `deploy` の SHA (= 本番に
+  出ている SHA) に打つ。main の先端ではない。マージのたびの反映も、日次の反映枠と緊急反映も見て、
+  反映した SHA は `deploy` のジョブの名前から読む (#832)。資格情報が無い・直前に見送ったなどで
+  デプロイを飛ばした run は、ジョブが成功でも数えない (#667)
 - **上げ幅は squash の題で決まる。** 前の版から 0.x の間は `feat` と `!` で minor、`fix` と
   `perf` で patch。どれも無い日は出ない。ノートも同じ題から組む (`scripts/release.mjs`)
-- **急ぐときは PR に `release:now` ラベルを付けて merge する。** その merge の CI が deploy まで
-  成功したところで、日次を待たずに出る
+- **急ぐときは PR に `release:now` ラベルを付けて merge する。** その PR が本番へ反映されたところで、
+  日次を待たずに出る。早まるのは版だけで、反映は早まらない (日次の反映枠なら、次の枠で反映された直後に出る)
 - **Cloudflare の version との辿り方。** `deploy` は `wrangler deploy --message <SHA>` で出すので、
   タグ → SHA → Worker の version と辿れる (`npx wrangler deployments list --cwd apps/web` の
-  message 欄)。巻き戻すときは、この SHA から `wrangler rollback` の対象の version を選ぶ
+  message 欄)。巻き戻すときは、この SHA から `wrangler rollback` の対象の version を選ぶ。
+  **#940 (`e75e37f`) より前へは戻さない** — 続く版で共用した素材の参照を読めず、使用中の素材を
+  消しうる (ADR 0145 の「移行の順」)
 
 ## Worker の secret
 
@@ -253,6 +414,9 @@ PR の CI が上げた版が残っている、`wrangler rollback` で前の版�
 **`wrangler rollback` の後は下の手順を使わない。** main の `deploy` を再実行すると、戻したばかりの
 コードがまた本番に出る。戻した原因を直したコードを main に出し (その `deploy` で最新の版 = 本番の版に
 なる)、それから `secret put` する。
+
+**`DEPLOY_MODE` が `scheduled` のときと凍結中は、1〜2 の代わりに緊急反映で、いま本番に出ている SHA
+(`https://p5stage.org/api/revision`) を指定して出し直す** (CI は `deploy` を走らせない。同じ SHA なのでコードは変わらない)。
 
 1. main の最新の push の CI を確かめる。**最新でない run を再実行すると古いコードへ戻る**ので、
    必ず最新の 1 本を使う (実行中なら終わるのを待つ。終われば 3 へ進んでよい)
@@ -306,6 +470,10 @@ SQL API で数えて D1 へ集約する。書く側はバインディング (`wr
    `view-fold {"skipped":false,"days":[…]}` が出ていれば集約できている。`view-fold skipped` は
    secret が読めていない、`view-fold: SQL API が 403 を返しました` はトークンの権限か
    アカウント ID が違う
+
+閲覧の無い日には、SQL API が空の結果ではなく 422 (`unable to find type of column`) を返すことがある。集計は点の数を
+数え直し、0 なら閲覧の無い日として次の日へ進む (#955)。この 422 がログに出て `failedDay` が続くときは、
+点があるのに数えられていない。続けて出る `点の数を確かめられませんでした` の行に、数え直しの結果がある。
 
 secret を入れる前でも、デプロイも閲覧も Cron のほかのジョブも止まらない。その間の閲覧イベントは
 Analytics Engine に溜まり (保持は 3 か月)、入れた後の Cron が 1 回に 7 日分ずつさかのぼって集約する。

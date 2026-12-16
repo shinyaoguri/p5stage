@@ -25,6 +25,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+    outputs:
+      # main の push で本番へ反映するか (末尾の「本番へ反映するか決める」)。PR では空
+      deploy: ${{ steps.deploy_plan.outputs.deploy }}
     steps:
       - uses: actions/checkout@v7
 
@@ -198,6 +201,17 @@ jobs:
         if: github.event_name == 'pull_request'
         run: npx wrangler deploy --dry-run
         working-directory: apps/web
+
+      # この push を CI から本番へ反映するか (#832 / ADR 0147)。リポジトリ変数 DEPLOY_MODE が未設定か
+      # immediate で、DEPLOY_FREEZE が空なら反映する (既定)。ここで決めて deploy と ci-gate の両方が
+      # 同じ結果を読む (ワークフローの式で二重に判定しない)。
+      - name: 本番へ反映するか決める
+        id: deploy_plan
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          DEPLOY_MODE: ${{ vars.DEPLOY_MODE }}
+          DEPLOY_FREEZE: ${{ vars.DEPLOY_FREEZE }}
+        run: node scripts/deploy-plan.mjs ci
 
   # E2E の全台と撮影が同じ判定を使う。PR の全ファイルが文書と確認できたときだけ省く。
   # paths-ignore でワークフローを止めると required の ci-gate が報告されない。
@@ -547,64 +561,25 @@ jobs:
           retention-days: 7
 
   deploy:
-    name: deploy (cloudflare workers)
     # 実行が通らないものは出さない。E2E は「別オリジンで実行できる」の最後の砦。
     # e2e ジョブが success になるのは、すべてのテストがどこかで通ったときだけ — 1 回目で通るか、
     # 落ちたテストが main の回し直しで同じテストとして通るか (#601 / ADR 0104)。回し直しで落ちた・
     # 回し直せなかった (起動の失敗など) ときは e2e が failure になり、ここへは進まない。
+    #
+    # 反映の手順は deploy.yml にあり、日次の反映枠と緊急反映 (scheduled-deploy.yml) も同じものを呼ぶ。
+    # verify が反映しないと決めた (時間指定・凍結) ときは、ジョブごと skip される。
     needs: [verify, e2e]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    env:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify.outputs.deploy == 'true'
+    permissions:
+      contents: read
+      actions: read # deploy.yml が求める (反映の直前の確かめ直しが run の記録を読む)
+    uses: ./.github/workflows/deploy.yml
+    with:
+      sha: ${{ github.sha }}
+      trigger: ci
+    secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-    steps:
-      # Cloudflare 側の準備が済むまでは CI を落とさずスキップする。
-      - name: Cloudflare の資格情報を確認
-        id: guard
-        run: |
-          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID が未設定のためデプロイをスキップしました"
-          fi
-
-      - uses: actions/checkout@v7
-        if: steps.guard.outputs.ready == 'true'
-      - uses: actions/setup-node@v7
-        if: steps.guard.outputs.ready == 'true'
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: ./scripts/npm-ci.sh
-        if: steps.guard.outputs.ready == 'true'
-      - run: npm run build
-        if: steps.guard.outputs.ready == 'true'
-
-      # 実行環境を先に出す。本体だけ先に上がると iframe の参照先が欠ける。
-      # Worker の各 version に SHA を残す (#281)。版のタグ (release.yml) → SHA → Cloudflare の
-      # version と辿れ、`wrangler rollback` の対象を特定できる。
-      - name: preview (別オリジン実行環境) をデプロイ
-        if: steps.guard.outputs.ready == 'true'
-        run: npx wrangler deploy --message "$GITHUB_SHA"
-        working-directory: apps/preview
-
-      # 研究用の統計の受け口 (#824 / ADR 0126)。専用の D1 (p5stage-stats) にマイグレーションを当ててから
-      # 出す (apps/stats の deploy スクリプト)。本体より先に出す — 本体の作品ページが送り先にする。
-      # 落ちたら本体も出さない (ジョブごと落ちる)。受け口は STATS_ACCEPTING が "true" になるまで数えない。
-      - name: stats (研究用統計の受け口) をデプロイ
-        if: steps.guard.outputs.ready == 'true'
-        run: npm run deploy -- --message "$GITHUB_SHA"
-        working-directory: apps/stats
-
-      # D1 のマイグレーションを当ててから本体を出す。マイグレーションに失敗したら本体は出さず、
-      # このジョブごと落ちる (#666。理由は scripts/deploy-web.sh の冒頭)。
-      # ステップの名前は release.yml が「本番に出た SHA」を選ぶときに引く (#667)。ジョブの名前とあわせて
-      # scripts/release.mjs の DEPLOY_JOB / WEB_DEPLOY_STEP と揃える (テストが突き合わせる)。
-      - name: web (本体) をデプロイ
-        if: steps.guard.outputs.ready == 'true'
-        run: ./scripts/deploy-web.sh
 
   # ruleset の required check はこの 1 本に集約する。deploy は条件付きで skip されるので、
   # 個別に required にすると「実行されない PR」で永久 pending になり auto-merge が詰まる。
@@ -638,7 +613,10 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/check-pr-issue.mjs "$PR_NUMBER" "$GITHUB_REPOSITORY"
 
-      - name: 必要な検査と本番反映がすべて成功したか確かめる
+      # 検査と反映の合否を別のステップにする。日次の反映枠と緊急反映は、この 1 つ目のステップの成功で
+      # 「検査を全部通った SHA」を選ぶ (scripts/deploy-plan.mjs の CHECKS_STEP と名前を揃える。テストが
+      # 突き合わせる)。まとめると、検査は通ったのに反映だけ失敗した SHA を選べなくなる。
+      - name: 必要な検査がすべて成功したか確かめる
         if: always()
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
@@ -647,7 +625,19 @@ jobs:
           jq -e --arg event "$GITHUB_EVENT_NAME" '
             .verify.result == "success" and .scope.result == "success" and
             (if $event == "pull_request" and .scope.outputs.docs_only == "true"
-             then .e2e.result == "skipped" else .e2e.result == "success" end) and
-            (if $event == "push" then .deploy.result == "success"
-             else .deploy.result == "skipped" end)
+             then .e2e.result == "skipped" else .e2e.result == "success" end)
+          ' <<< "$NEEDS_JSON"
+
+      # main では、反映すると決めた push は deploy の成功を求める (skip も失敗とみなす)。反映しないと
+      # 決めた push (時間指定・凍結) だけは skip を正しい結果とみなす。決めた結果が読めなければ
+      # 成功を求める側に倒す。
+      - name: 本番反映が決めたとおりに終わったか確かめる
+        if: always()
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          jq -e --arg event "$GITHUB_EVENT_NAME" '
+            if $event == "push" and .verify.outputs.deploy != "false"
+            then .deploy.result == "success"
+            else .deploy.result == "skipped" end
           ' <<< "$NEEDS_JSON"

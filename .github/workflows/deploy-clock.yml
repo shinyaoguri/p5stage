@@ -1,0 +1,52 @@
+# 日次の反映枠 (毎日 5〜6 時・日本時間) の時計 (#832 / ADR 0147)。枠が開くまで待って終わるだけで、
+# 本番には触らない。終わると scheduled-deploy.yml が起きる。
+#
+# **待つ時計と、反映を決める run を分ける。** リポジトリ変数 (DEPLOY_FREEZE) がいつ読まれるかは公式の
+# 文書に書かれておらず、secrets と同じく run が列に入った時点かもしれない。1 つの run で何時間も待ってから
+# 反映すると、待っている間に始めた凍結が効かないおそれがある。時計が終わってから起きる run なら、
+# そのときの値と、そのときの main の先端で決められる。
+#
+# **cron を 2 時間おきに並べ、早く着いた run が枠まで待つ。** GitHub の schedule は時刻どおりに着かない。
+# このリポジトリの日次の cron は 2026-12 の実績で 11〜20 時間遅れて着いていて、枠に合わせた cron 1 本では
+# 1 時間の枠にほぼ入らない。どの遅れ方でもどれかが「枠の 5 時間前から枠の終わりまで」に着くように並べる。
+# `*/2` と 1 行にまとめないのは、1 つの cron を細かくしても着く回数が増えなかったため
+# (5 分おきの cron でも 1 日 2 回ほど)。
+name: Deploy clock
+
+on:
+  schedule:
+    - cron: "11 0 * * *"
+    - cron: "13 2 * * *"
+    - cron: "17 4 * * *"
+    - cron: "19 6 * * *"
+    - cron: "21 8 * * *"
+    - cron: "26 10 * * *"
+    - cron: "28 12 * * *"
+    - cron: "33 14 * * *"
+    - cron: "37 16 * * *"
+    - cron: "39 18 * * *"
+    - cron: "41 20 * * *"
+    - cron: "43 22 * * *"
+
+# 後から着いた run のほうが枠に近いので、待っている run を置き換える (待つ runner は 1 台まで)。
+concurrency:
+  group: deploy-clock
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    # 待つ長さの上限 (scripts/deploy-plan.mjs の MAX_WAIT_SECONDS = 5 時間) より長く
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: 反映枠が開くまで待つ
+        env:
+          DEPLOY_MODE: ${{ vars.DEPLOY_MODE }}
+        run: node scripts/deploy-plan.mjs wait

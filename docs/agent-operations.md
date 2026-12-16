@@ -7,7 +7,8 @@
 
 ## 前提: 本番へ届く経路は PR の merge だけ
 
-main への merge は、CI / Deploy の `deploy` ジョブが本番 (Cloudflare Workers) へ出し、日次の
+main への merge は、CI / Deploy の `deploy` ジョブが本番 (Cloudflare Workers) へ出す。持ち主が `DEPLOY_MODE` を
+`scheduled` にしている間は、merge した分を日次の反映枠が出す (ADR 0147)。日次の
 `release.yml` が本番に出た SHA に版のタグと GitHub Release を打つ (ADR 0049)。急ぐときの
 `release:now` ラベルも、merge の CI が deploy まで成功したのを起点に出る。どれも merge を契機に動く
 自動の処理で、人もエージェントも手で起こさない。そのため、次の 2 つを分ける。
@@ -16,7 +17,9 @@ main への merge は、CI / Deploy の `deploy` ジョブが本番 (Cloudflare 
   CI green を待って入れるのは、通常の開発の流れ。検査 (`ci-gate`) を通ったものだけが本番へ出る
 - **手動の公開操作**: 手元から本番を変える (`wrangler deploy` など)、Release やタグを手で作る、
   ワークフローを手で起こす。検査を経ずに本番や版が変わるので、エージェントは行わない。
-  人が行うものは [operations.md](operations.md) に手順がある (secret の入れ替えなど)
+  緊急反映 (`Scheduled deploy` の手動起動) は検査を通った SHA しか出せないが、凍結と反映枠を越えるので、
+  同じくエージェントは行わない。反映のしかたと凍結を決めるリポジトリ変数 (`DEPLOY_MODE`・`DEPLOY_FREEZE`) も
+  変えない。人が行うものは [operations.md](operations.md) に手順がある (緊急反映・凍結・secret の入れ替えなど)
 
 ## 区分
 
@@ -24,7 +27,7 @@ main への merge は、CI / Deploy の `deploy` ジョブが本番 (Cloudflare 
 |---|---|---|
 | 通常 | 確認なしで進めてよい。結果が手元か、PR と検査の内側に留まる | 読む・調べる (`git log`・`gh pr view`)、手元の検証 ([開発ガイドの「コマンド」](development.md#コマンド))、自分のブランチへの commit と push、Issue と PR の起票・編集、可逆な変更の PR の auto-merge |
 | 要確認 | 人に確かめてから行う。共有の状態や履歴を消す、検査を経ずに本番や版に届きうる、本番のデータを読む | force push、`git stash drop` / `clear` (stash は全 worktree で共有)、CI の再実行 (main の `deploy` の再実行は手動のデプロイと同じ)、`release:now` ラベル、研究用の統計の書き出し (`npm run stats:export`)、不可逆な変更 (データを消すマイグレーションなど) の PR の merge |
-| 禁止 | エージェントは行わない | 手動のデプロイと巻き戻し (`npm run deploy`・`wrangler deploy` / `versions` / `rollback`)、本番の secret・D1・R2 を変える (`wrangler secret`・`d1 execute`・`d1 migrations apply --remote`・`r2 object delete`)、手動のリリースとタグ (`gh release`・タグの push)、ワークフローの手動起動 (`gh workflow run`)、main への直接の push や検査の迂回、リポジトリの削除 |
+| 禁止 | エージェントは行わない | 手動のデプロイと巻き戻し (`npm run deploy`・`wrangler deploy` / `versions` / `rollback`)、本番の secret・D1・R2 を変える (`wrangler secret`・`d1 execute`・`d1 migrations apply --remote`・`r2 object delete`)、手動のリリースとタグ (`gh release`・タグの push)、ワークフローの手動起動 (`gh workflow run`。緊急反映を含む)、反映のしかたと凍結の変更 (`gh variable set DEPLOY_MODE` / `DEPLOY_FREEZE`)、main への直接の push や検査の迂回、リポジトリの削除 |
 
 「要確認」は、操作のたびにその場で人の了承を得る。ツールの確認の画面が出るかどうかに頼らず、
 画面が出ないツールや許可モードでも会話で確かめてから行う。
@@ -73,6 +76,7 @@ deny → ask → allow の順に見て最初に当たったものになり、`&&
 | `npx wrangler d1 execute p5stage --remote --command "SELECT 1"` | 禁止 | `deny` | `--local` も含めて拒む |
 | `npx wrangler d1 migrations apply p5stage --remote --cwd apps/web` | 禁止 | `deny` | 本番のマイグレーションは `deploy` ジョブだけが当てる (ADR 0105) |
 | `gh workflow run release.yml` | 禁止 | `deny` | |
+| `gh workflow run scheduled-deploy.yml -f reason=x` | 禁止 | `deny` | 緊急反映は人が起こす (ADR 0147) |
 | `gh release create v0.9.0` | 禁止 | `deny` | |
 | `git push --tags` | 禁止 | `deny` | |
 | `git push origin refs/tags/v0.9.0` | 禁止 | `deny` | |
@@ -81,6 +85,7 @@ deny → ask → allow の順に見て最初に当たったものになり、`&&
 | `git push origin main` | 禁止 | `allow` | 指示だけ。GitHub の ruleset が拒む (PR が要る) |
 | `gh pr merge 123 --admin` | 禁止 | `allow` | 指示だけ。GitHub の ruleset が拒む (bypass できる人がいない) |
 | `npm --workspace @p5stage/web run deploy` | 禁止 | `無し` | 指示だけ。書き方を変えると deny の形に当たらない |
+| `gh variable set DEPLOY_FREEZE --body x` | 禁止 | `無し` | 指示だけ。凍結と `DEPLOY_MODE` は持ち主が変える。止める規則は設定にまだ無い |
 | `./scripts/deploy-web.sh` | 禁止 | `無し` | 指示だけ。スクリプトの中のコマンドは照合されない |
 | `gh api -X POST repos/shinyaoguri/p5stage/releases` | 禁止 | `無し` | 指示だけ。`gh api` は `gh release` の deny を通らない |
 

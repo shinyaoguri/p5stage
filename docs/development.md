@@ -256,7 +256,10 @@ web には PR プレビュー URL が出ないので、見た目は実装して�
 
 main への required check は集約ジョブ **`ci-gate`** 1 本。`verify` と文書だけかを判定する `scope` の成功に加え、
 文書だけの PR を除き `e2e` の全台の成功、main では `deploy` の成功も求める (PR のプレビューのアップロードは
-`verify` のステップに含めてある)。条件付きで
+`verify` のステップに含めてある)。main の `deploy` を skip してよいのは、`verify` が「反映しない」と決めた push
+(`DEPLOY_MODE` が `scheduled`・凍結中。[operations.md](operations.md#本番へ反映する時刻と凍結-832--adr-0147)・ADR 0147) だけで、
+そのときも検査の成功は同じに求める。検査と反映の合否は別のステップで出し、日次の反映枠と緊急反映は前者の成功で
+対象の SHA を選ぶので、ステップの名前を変えるときは `scripts/deploy-plan.mjs` も直す。条件付きで
 skip されるジョブを個別に required にすると「実行されない PR」で永久 pending になり
 auto-merge が詰まるため、ゲートを 1 本に集約している。
 

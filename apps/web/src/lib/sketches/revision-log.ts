@@ -31,28 +31,94 @@ function toEntry(row: RevisionRow): RevisionEntry {
 }
 
 /**
- * 版を台帳に載せる。
+ * 素材の参照の行を、直前の版と共用するか決める式。共用するなら行を持つ版 (持ち主)、
+ * しないなら NULL (自分が持ち主 — ADR 0145 決定 4)。`?1` が Gist、`?2` が載せる版、
+ * `?4` が素材の sha256 の配列 (重複なし・1 件以上)。
+ *
+ * 直前の版は、書く時点で台帳にある最も新しい行。その版も共用しているなら、その持ち主を
+ * 引き継ぐ (鎖にしない)。共用するのは、持ち主の行が `?4` と過不足なく等しいときだけで、
+ * 行の足りない版 (書きかけ・バックフィル前) は件数で外れる。
+ *
+ * 持ち主が自分になるのは、台帳から片付いた版がもう一度来たとき (指している版が残っていて
+ * 行も残っている)。自分を指さずに NULL にする。
+ */
+const SHARED_OWNER = `(
+  SELECT NULLIF(p.owner, ?2)
+    FROM (SELECT COALESCE(v.refs_revision, v.revision) AS owner
+            FROM gist_revisions v
+           WHERE v.gist_id = ?1
+           ORDER BY v.created_at DESC, v.revision DESC
+           LIMIT 1) AS p
+   WHERE (SELECT COUNT(*) = json_array_length(?4)
+             AND SUM(r.sha256 IN (SELECT value FROM json_each(?4))) = COUNT(*)
+            FROM blob_refs r
+           WHERE r.gist_id = ?1 AND r.revision = p.owner))`;
+
+/**
+ * 版を、それが使う素材の参照と一緒に台帳へ載せる。
  *
  * 呼ぶのは**中身を R2 へ書けた後**だけ (`storeRevision`)。台帳が意味するのは
  * 「配れるスナップショットがある」ことなので、コピーの無い版を載せると一覧から
  * 開けない行が並ぶ。
  *
+ * 素材の組み合わせが直前の版と同じなら `blob_refs` の行を書かず、行を持つ版を
+ * `refs_revision` で指す (#910 / ADR 0145)。**比べる・版の行・参照の行を 1 つの batch
+ * (トランザクション) で決める。** 分けると、比べた後に片付け (`forgetRevisions`) が持ち主の
+ * 行を消す隙間ができる。1 つなので、台帳に版だけがあって参照が無い状態も残らない。
+ * 素材は JSON の配列 1 つで渡し、文の数と束縛値を素材の数に比例させない。
+ *
  * 二度目以降は何も起きない。`created_at` を更新しないのは、並び順が**最初に
  * 現れた順**であってほしいため (閲覧時の埋め合わせで同じ版がもう一度通る)。
+ * `refs_revision` も最初に決めた値のまま。参照の行は、既にある版の行が NULL なら
+ * (共用を始める前に載った版など) 自分の分を書き、持ち主を指していれば書かない。
+ *
+ * `gist_blobs` は共用する版でも書く。古い版の実体を守る台帳で (ADR 0109 決定 4)、
+ * 既にあれば書き込みは増えない。
  */
 export async function recordRevision(
   db: D1Database,
   gistId: string,
   revision: string,
+  digests: readonly string[],
   now: number
 ): Promise<void> {
-  await db
-    .prepare(
-      `INSERT OR IGNORE INTO gist_revisions (gist_id, revision, created_at)
-       VALUES (?, ?, ?)`
-    )
-    .bind(gistId, revision, now)
-    .run();
+  // 素材の無い版は共用しない。行が 0 の版は「素材が無い」と「まだ記録していない」を
+  // 区別できない。直前の版も読まずに済む。
+  if (digests.length === 0) {
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO gist_revisions (gist_id, revision, created_at)
+         VALUES (?, ?, ?)`
+      )
+      .bind(gistId, revision, now)
+      .run();
+    return;
+  }
+
+  const list = JSON.stringify([...new Set(digests)]);
+  await db.batch([
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO gist_revisions
+           (gist_id, revision, created_at, refs_revision)
+         VALUES (?1, ?2, ?3, ${SHARED_OWNER})`
+      )
+      .bind(gistId, revision, now, list),
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO blob_refs (gist_id, revision, sha256, created_at)
+         SELECT v.gist_id, v.revision, j.value, ?3
+           FROM gist_revisions v, json_each(?4) AS j
+          WHERE v.gist_id = ?1 AND v.revision = ?2 AND v.refs_revision IS NULL`
+      )
+      .bind(gistId, revision, now, list),
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO gist_blobs (gist_id, sha256)
+         SELECT ?1, value FROM json_each(?2)`
+      )
+      .bind(gistId, list),
+  ]);
 }
 
 /** 1 回のクエリに束ねる件数 (バックフィル用)。 */

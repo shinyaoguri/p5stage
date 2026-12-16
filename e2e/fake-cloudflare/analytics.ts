@@ -16,6 +16,7 @@
  *   同じ点が集計する日の数だけ数えられ、日付の境界の誤りが見えなくなる
  * - 件数は `_sample_interval` の合計で、**数字の文字列**で返す (本物は 64 bit の整数を
  *   文字列で返すことがある)
+ * - 範囲に点が無いと、空の結果ではなく 422 を返す (#955)。点が無ければ列の型が決まらない
  * - 読めない SQL は断る。実装が聞き方を変えたら、黙って空を返すのではなく落ちて気付ける
  *
  * サーバからは Node が直接読むので、型は実行時に落とせる書き方だけを使う。
@@ -81,6 +82,36 @@ export function parseViewQuery(sql: string): FakeQuery | null {
     offset: limit[2] === undefined ? 0 : Number(limit[2]),
   };
 }
+
+/**
+ * 点の数だけを数える SQL (`view-fold-plan.ts` の `buildPointCountQuery`) の範囲を読む。
+ * 違う SQL なら `null`。
+ */
+export function parsePointCountQuery(
+  sql: string
+): Pick<FakeQuery, "from" | "to"> | null {
+  const match =
+    /^SELECT COUNT\(\) AS points\s+FROM \w+\s+WHERE timestamp >= toDateTime\((\d+)\)\s+AND timestamp < toDateTime\((\d+)\)\s+FORMAT JSON$/.exec(
+      sql.trim()
+    );
+  return match === null
+    ? null
+    : { from: Number(match[1]), to: Number(match[2]) };
+}
+
+/** 範囲の中の点の数。 */
+export function countPoints(
+  points: readonly FakePoint[],
+  range: Pick<FakeQuery, "from" | "to">
+): number {
+  return points.filter(
+    (point) => point.timestamp >= range.from && point.timestamp < range.to
+  ).length;
+}
+
+/** 範囲に点が無いとき、index・blob を含む SQL に本物が 422 で返す本文 (#955)。 */
+export const UNKNOWN_COLUMN_TYPE_BODY =
+  'Input was invalid: unable to find type of column: "index1"';
 
 /** `FORMAT JSON` の応答の形。 */
 export interface FakeQueryResult {

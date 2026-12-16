@@ -8,6 +8,7 @@ import {
   MAX_POINTER_COORDINATE,
   MIN_RUNNER_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
+  answersPing,
   envelope,
   isSupportedRunnerVersion,
   parseGatedFeatures,
@@ -188,6 +189,16 @@ describe("parseHostMessage", () => {
     });
   });
 
+  it("ping を読み取る (世代は持たない — #586)。余計な値は落とす", () => {
+    expect(parseHostMessage(envelope({ type: "ping" }))).toEqual({
+      type: "ping",
+    });
+    expect(parseHostMessage(envelope({ type: "ping", x: 1 }))).toEqual({
+      type: "ping",
+    });
+    expect(parseRunnerMessage(envelope({ type: "ping" }))).toBeNull();
+  });
+
   it("ファイル構成が不正な run を無視する", () => {
     expect(parseHostMessage(envelope({ type: "run", gen: 1 }))).toBeNull();
     expect(
@@ -199,6 +210,16 @@ describe("parseHostMessage", () => {
 });
 
 describe("parseRunnerMessage", () => {
+  it("pong を読み取る (#586)。余計な値は落とす", () => {
+    expect(parseRunnerMessage(envelope({ type: "pong" }))).toEqual({
+      type: "pong",
+    });
+    expect(parseRunnerMessage(envelope({ type: "pong", x: 1 }))).toEqual({
+      type: "pong",
+    });
+    expect(parseHostMessage(envelope({ type: "pong" }))).toBeNull();
+  });
+
   it("ready を読み取る", () => {
     expect(
       parseRunnerMessage(
@@ -488,6 +509,21 @@ describe("isSupportedRunnerVersion", () => {
     expect(isSupportedRunnerVersion(2.5)).toBe(false);
     expect(isSupportedRunnerVersion(Number.NaN)).toBe(false);
     expect(isSupportedRunnerVersion(Number.POSITIVE_INFINITY)).toBe(false);
+  });
+});
+
+describe("answersPing", () => {
+  it("版 11 から答える (#586)", () => {
+    expect(answersPing(11)).toBe(true);
+    expect(answersPing(PROTOCOL_VERSION)).toBe(true);
+    expect(answersPing(PROTOCOL_VERSION + 1)).toBe(true);
+  });
+
+  it("答えない版と、版として読めない値には尋ねない", () => {
+    expect(answersPing(10)).toBe(false);
+    expect(answersPing(MIN_RUNNER_PROTOCOL_VERSION)).toBe(false);
+    expect(answersPing(Number.NaN)).toBe(false);
+    expect(answersPing(11.5)).toBe(false);
   });
 });
 
