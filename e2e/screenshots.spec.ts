@@ -216,6 +216,16 @@ const SHOTS = [
   },
   { file: "design-light.png", caption: "見本帳 /design (明)" },
   {
+    file: "profile-look-wide.png",
+    caption:
+      "プロフィールの見た目の案 #492 (1280・明 — 作者の画面。A は上で直す / B は横に見本 / C は組み合わせから)",
+  },
+  {
+    file: "profile-look-narrow.png",
+    caption:
+      "プロフィールの見た目の案 #492 (390・暗 — 読みにくい色で保存できない状態)",
+  },
+  {
     file: "update-notice-editor.png",
     caption:
       "p5stage の更新の札 #854 — エディタの帯 (メニューの手前。押したときだけ読み直す)",
@@ -1363,6 +1373,27 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/design-light.png`,
       fullPage: true,
     });
+  });
+
+  test("プロフィールの見た目の案 @shots", async ({ page }) => {
+    const trial = page.locator("#trial-profile-look");
+    // 縦に長いので、上に留まるヘッダーが途中に写らない高さで撮る。
+    await page.setViewportSize({ width: 1280, height: 4000 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/design");
+    await expect(trial.locator('[data-part="headline"]').first()).toBeVisible();
+    await settle(page);
+    await trial.screenshot({ path: `${OUT}/profile-look-wide.png` });
+
+    await page.setViewportSize({ width: 390, height: 5600 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await trial.locator('[data-option="A"] [data-edit="fg"]').click();
+    await trial.locator('[data-option="C"] summary').click();
+    for (const field of await trial.locator('[data-color="dark.fg"]').all()) {
+      await field.fill("#7a5a48");
+    }
+    await settle(page);
+    await trial.screenshot({ path: `${OUT}/profile-look-narrow.png` });
   });
 
   test("p5stage の更新の札 @shots", async ({ page }) => {
