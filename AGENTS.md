@@ -31,6 +31,27 @@ Cloudflare がプレビュー URL を発行しないため (ADR 0017 の申し�
 WebP (#297)、手で触っての確認は手元の `npm run dev`。
 証跡の共有にはリポジトリシークレット `GYAZO_ACCESS_TOKEN` が要る (無ければ黙って省かれる)。
 
+## 次に着手する Issue の選び方
+
+判断の基準はこの節と `docs/roadmap.md`、汎用の手順 (並行する作業の集め方・着手印の付け外し) は共通のスキル
+`next-task` が持つ。スキルはこのリポジトリに複製しない。
+
+- **スキルを使える環境**: 配布元は [shinyaoguri/claude-plugins](https://github.com/shinyaoguri/claude-plugins)
+  の `repo-standards` プラグイン。Claude Code では `/plugin marketplace add shinyaoguri/claude-plugins` の後に
+  `/plugin install repo-standards@shinyaoguri` で入り、`/next-task` で起こす。候補を絞るときは下の基準を先に当てる
+- **スキルを使えない環境 (Codex など)**: 下の手順をそのままたどる
+
+1. 進行中の作業を集める: `gh issue list --label "status: in progress"`、
+   `gh pr list --json number,title,headRefName,files`、`git worktree list`
+2. 未完了の Issue から次を外す: 着手印 (`status: in progress`) が付いている / 進行中の PR と触るファイルが
+   重なる / 先に要る Issue が終わっていない / 決めることが残っている。最後の 2 つは本文だけでは分からないので、
+   `gh issue view <番号> --json body,comments` でコメントまで読む (後のコメントの決定が本文より優先。
+   決まったものには「着手可能」「着手できる状態」と書いてある)
+3. 残りを Milestone の並び (`docs/roadmap.md` の「これから」) の順に見る。「開発基盤」は並びと関係なく
+   いつ取ってもよい。「v2 以降」は、着手できるとコメントで決まったものだけを候補にする
+4. 選んだ Issue に `gh issue edit <番号> --add-label "status: in progress"` で印を付け、前提が今のコードでも
+   成り立つかを確かめてから始める。PR がマージされるか中断したら `--remove-label` で外す
+
 ## 操作の許可・要確認・禁止
 
 正本は `docs/agent-operations.md` (ADR 0141。代表例の表と、ツールごとに設定で強制できる範囲)。
