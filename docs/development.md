@@ -11,7 +11,7 @@ npm workspaces のモノレポ (ADR 0005)。
 |---|---|---|---|
 | `apps/web` | 本体。Astro (SSR) + 静的アセット + API | `p5stage-web` | https://p5stage.org |
 | `apps/preview` | 実行 iframe を配信する別オリジン | `p5stage-preview` | https://preview.p5stage.org |
-| `apps/stats` | 研究用の統計の受け口 (#824 / ADR 0126) | `p5stage-stats` | https://stats.p5stage.org |
+| `apps/stats` | 研究用の統計の受け口 (#824 / ADR 0126) | `p5stage-stats` | `https://stats.p5stage.org` (受けるのは `/v1/events` だけ) |
 | `packages/shared` | 両者が使う定義 | — | — |
 
 他者コードを実行するため、実行 iframe は本体と必ず別オリジンに置く (要件 5.1)。
@@ -78,7 +78,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run adr:related -- <語>...` | 語を含む既存の ADR を、題・状態・当たった行で並べる (「関係する ADR」の節の下調べ。矛盾の判定はしない) |
 | `npm run seed:samples` | 開発サーバの D1 / R2 にサンプル作品を置く (下記「サンプル作品」) |
 | `npm run stats:export -- --month <YYYY-MM>` | 研究用の統計の確定した 1 か月分を、少数の区分を統合した CSV で標準出力へ書く (本番の D1 を読む。`--local` で手元の `wrangler dev` の D1。手順と権限は [operations.md](operations.md) の「確定・読み出し・保持・削除」) |
-| `npm run dev:github` | デモモードの偽 GitHub (http://localhost:8789。下記「サンプル作品」の「デモモード」) |
+| `npm run dev:github` | デモモードの偽 GitHub (http://localhost:8789)。下記「サンプル作品」の「デモモード」 |
 | `npm run shots` | 画面の証跡を `e2e/shots/` へ撮る (動きの証跡 = アニメーション WebP には `ffmpeg` と `img2webp` が要る。無ければ動きだけ省く) |
 | `npm run measure:bundle` | ビルド成果物の JS を gzip 後の大きさで並べる (`--json` で残し `--compare` で比べる) |
 | `npm run perf` | /edit を開いてから打てるまで・補完が効き始めるまで・LCP を、絞り無しと 4G 相当の回線 (CDP で絞る) で測る |
