@@ -31,6 +31,12 @@ import { readListingHold } from "./visibility-change";
 /** 実行が続いている間、保存を待たせる時間。 */
 const AUTO_SAVE_DELAY_MS = 1500;
 
+/**
+ * 実行した中身に構文エラーがあるかの答えを待つ上限 (#959)。過ぎたら、今までどおり
+ * 保存する側に倒す。言語サービスが答えないせいで自動保存が止まり続けるよりよい。
+ */
+const SYNTAX_CHECK_TIMEOUT_MS = 5000;
+
 /** レート制限で断られ、待つ秒数を読めなかったときに待つ秒数 (#705)。 */
 const RATE_LIMIT_DEFAULT_SECONDS = 60;
 
@@ -54,6 +60,13 @@ export type SaveStatus =
    * (`detach` してから `saveNow`)。
    */
   | "frozen";
+
+/**
+ * 最後の実行を自動保存から外した理由 (#959)。外していなければ null。
+ *
+ * - `syntax-error` … 実行した中身に構文エラーがあった (エディタの赤線と同じ診断)
+ */
+export type SkippedRun = "syntax-error";
 
 export interface SavedGist {
   readonly id: string;
@@ -104,6 +117,14 @@ export interface SaveState {
    * 含まない。比べる相手は画面の今の中身ではなく、この版に入った中身。
    */
   readonly savedFiles: SketchFiles | null;
+  /**
+   * 最後の実行を自動保存から外した理由 (#959)。外していなければ null。
+   *
+   * status とは別の軸。外した実行は送らないので、status は今までどおり未保存の変更が
+   * あること (`dirty`) や、その前の実行の保存の行方 (`saving` / `saved`) を言う。
+   * 下ろすのは次の実行 (`scheduleSave`) と明示の保存、作品の切り替え。
+   */
+  readonly skippedRun: SkippedRun | null;
 }
 
 /**
@@ -190,6 +211,18 @@ export class SketchSaver {
   #message: string | null = null;
   /** 最後に保存できたときに送った中身 (#334)。`SaveState.savedFiles`。 */
   #savedFiles: SketchFiles | null = null;
+  /** 最後の実行を自動保存から外した理由 (#959)。`SaveState.skippedRun`。 */
+  #skippedRun: SkippedRun | null = null;
+  /**
+   * 構文の答えを待っている実行を、実行した順に当てるための列 (#959。`scheduleCheckedSave`)。
+   */
+  #checkedRuns: Promise<void> = Promise.resolve();
+  /**
+   * 答えを待っている実行がまだ有効かの世代 (#959)。明示の保存と作品の切り替えで進む。
+   * 進んだ後に着いた答えは捨てる — 明示の保存がその時点の中身を送り、別の作品へ
+   * 切り替えたなら前の作品の実行は送り先が無い。
+   */
+  #runToken = 0;
   /**
    * 編集元の版 (`#gist.revision`) の中身 (#664)。開いた中身か、最後に保存が送った中身。
    * 競合したときに、最新の版と手元を突き合わせる基準になる。分からなければ null。
@@ -253,6 +286,7 @@ export class SketchSaver {
       savedAt: this.#savedAt,
       message: this.#message,
       savedFiles: this.#savedFiles,
+      skippedRun: this.#skippedRun,
     };
   }
 
@@ -271,10 +305,12 @@ export class SketchSaver {
     this.#sketchId = sketchId;
     this.#gist = gist;
     this.#baseFiles = gist === null ? null : files;
+    this.#runToken += 1;
     this.#conflicted = false;
     this.#pendingRun = null;
     // 開いた中身は送っていない。前の作品で送った中身と比べさせない (#334)。
     this.#savedFiles = null;
+    this.#skippedRun = null;
     this.#dirty = false;
     this.#emit(gist === null ? "unsaved" : "saved");
   }
@@ -289,12 +325,14 @@ export class SketchSaver {
     this.#clearTimer();
     this.#generation += 1;
     this.#sketchId = null;
+    this.#runToken += 1;
     this.#gist = null;
     this.#savedAt = null;
     this.#savedFiles = null;
     this.#baseFiles = null;
     this.#conflicted = false;
     this.#pendingRun = null;
+    this.#skippedRun = null;
     this.#dirty = false;
     this.#again = false;
     this.#emit("unsaved");
@@ -311,10 +349,12 @@ export class SketchSaver {
     this.#clearTimer();
     this.#generation += 1;
     this.#gist = null;
+    this.#runToken += 1;
     this.#savedFiles = null;
     this.#baseFiles = null;
     this.#conflicted = false;
     this.#pendingRun = null;
+    this.#skippedRun = null;
     this.#again = false;
     this.#emit("frozen");
   }
@@ -415,6 +455,8 @@ export class SketchSaver {
    */
   scheduleSave(files: SketchFiles): void {
     if (this.#status === "frozen") return;
+    // 外した実行より新しい実行が来た。外したことはもう最後の実行の話ではない (#959)。
+    this.#clearSkippedRun();
     if (this.#termsBlocked || this.#conflicted) return;
     if (this.#gist === null) return;
     if (this.#inFlight === null && this.#unchanged(files)) {
@@ -431,6 +473,74 @@ export class SketchSaver {
       this.#timer = null;
       void this.#save("run", null);
     }, AUTO_SAVE_DELAY_MS);
+  }
+
+  /**
+   * 実行のたびに、実行した中身と、それを自動保存から外す理由の答え (`verdict`) を渡して
+   * 呼ぶ (#959)。答えが null なら `scheduleSave`、理由があれば `skipRun` に回す。
+   *
+   * 答え (言語サービスへの問い合わせ) は非同期なので、2 つの行き違いをここで防ぐ。
+   *
+   * - **答えは実行した順に当てる**。続けて実行したとき、前の動く版の答えを後の
+   *   構文エラーの答えが追い越すと、前の版を予約しないまま外すことになる
+   * - **答えを待つ間に明示の保存か作品の切り替えがあれば、その答えは捨てる**。
+   *   明示の保存はその時点の中身を送るので、着いてから前の実行を予約し直すと、保存の後に
+   *   古い実行の中身を送って上書きしうる
+   *
+   * 答えが来ない・失敗したときは、今までどおり保存する (`SYNTAX_CHECK_TIMEOUT_MS`)。
+   */
+  scheduleCheckedSave(
+    files: SketchFiles,
+    verdict: Promise<SkippedRun | null>
+  ): void {
+    const token = this.#runToken;
+    const answer = new Promise<SkippedRun | null>((resolve) => {
+      const timer = setTimeout(() => resolve(null), SYNTAX_CHECK_TIMEOUT_MS);
+      verdict.then(
+        (reason) => {
+          clearTimeout(timer);
+          resolve(reason);
+        },
+        () => {
+          clearTimeout(timer);
+          resolve(null);
+        }
+      );
+    });
+    this.#checkedRuns = this.#checkedRuns
+      .then(() => answer)
+      .then((reason) => {
+        if (token !== this.#runToken) return;
+        if (reason === null) this.scheduleSave(files);
+        else this.skipRun(reason);
+      });
+  }
+
+  /**
+   * 実行した中身を自動保存から外す (#959)。`scheduleSave` の代わりに呼ぶ。
+   *
+   * 構文エラーのある中身は動かないので、「動かした形」の履歴 (要件 3.2) にも、
+   * ライブの観覧者に届ける版にも入れない。ライブは保存を経由するので、観覧者には
+   * 直前の動く版が映り続ける。
+   *
+   * **予約していた前の実行は取り消さない**。前の実行は動いた版で、全版を残す方針
+   * (#908 の決定 1) では残す版であり、観覧者に映し続ける「直前の動く版」でもある。
+   * 明示の保存 (`saveNow`) は外さない — 作者が送ると決めた中身は、構文エラーがあっても送る。
+   *
+   * 外したことは `SaveState.skippedRun` で知らせる。Gist がまだ無い作品はそもそも
+   * 自動保存しないので、外したとは言わない。
+   */
+  skipRun(reason: SkippedRun): void {
+    if (this.#status === "frozen" || this.#gist === null) return;
+    if (this.#skippedRun === reason) return;
+    this.#skippedRun = reason;
+    this.#onState(this.state);
+  }
+
+  #clearSkippedRun(): void {
+    if (this.#skippedRun === null) return;
+    this.#skippedRun = null;
+    this.#onState(this.state);
   }
 
   /**
@@ -453,6 +563,10 @@ export class SketchSaver {
     if (this.#status === "frozen") return Promise.resolve();
     // 明示の保存はその時点の編集内容を送る。予約していた実行の中身はそれより古い。
     this.#pendingRun = null;
+    // 作者が送ると決めた。外した実行の中身も、変わっていればこの保存に入る (#959)。
+    // 答えを待っている実行も、この保存が送る中身より古い。
+    this.#runToken += 1;
+    this.#clearSkippedRun();
     // 明示の保存は、同意が要ると断られた後でも送る (同意した後のやり直しもここを通る)。
     this.#termsBlocked = false;
     // 変わっていないなら送らない。同じ内容のリビジョンは履歴を読みにくくする。

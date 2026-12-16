@@ -21,7 +21,7 @@ import { colorSwatchSource } from "./color-swatch-source";
 import { registerCompletionSources } from "./completion-sources";
 import { nextActiveFile } from "./file-actions";
 import { htmlReferenceCompletionSource } from "./html-reference-completion-source";
-import { javascriptDefaults, monaco } from "./monaco";
+import { getJavaScriptWorker, javascriptDefaults, monaco } from "./monaco";
 import { resolveLanguage } from "./languages";
 import type { LoaderProject } from "./loader-completion";
 import { loaderCompletionSource } from "./loader-completion-source";
@@ -471,6 +471,47 @@ export class CodeEditor {
       files[name] = model.getValue();
     }
     return files;
+  }
+
+  /**
+   * JavaScript のファイルに構文エラーがあるか (#959)。作者に見える赤線と同じ言語サービスの
+   * 構文診断を、**呼んだ時点の中身**で訊く。赤線 (マーカー) は打鍵の少し後に描き直されるので、
+   * 打ってすぐ実行したときは古いことがある。
+   *
+   * 分からないときは false (今までどおり保存する側に倒す)。言語サービスが答えられない、
+   * 訊いている間に中身が書き換わった (答えが実行した中身の話ではなくなった) とき。
+   * HTML の中に直接書いた `<script>` は見ない。
+   */
+  async hasSyntaxError(): Promise<boolean> {
+    const models = [...this.#models.values()].filter(
+      (model) => model.getLanguageId() === "javascript"
+    );
+    if (models.length === 0) return false;
+    const versions = models.map((model) => model.getVersionId());
+    const unchanged = () =>
+      models.every(
+        (model, index) =>
+          !model.isDisposed() && model.getVersionId() === versions[index]
+      );
+    try {
+      const getWorker = await getJavaScriptWorker();
+      for (const model of models) {
+        if (!unchanged()) return false;
+        const worker = await getWorker(model.uri);
+        // 型は `any` (アダプタの宣言のまま)。使う分だけを型で受ける。
+        const diagnostics = (await worker.getSyntacticDiagnostics(
+          model.uri.toString()
+        )) as readonly { readonly category?: number }[];
+        if (!unchanged()) return false;
+        // 1 は `DiagnosticCategory.Error`。構文の診断は誤りだけのはずだが、念のため絞る。
+        if (diagnostics.some((diagnostic) => diagnostic.category === 1)) {
+          return true;
+        }
+      }
+      return false;
+    } catch {
+      return false;
+    }
   }
 
   focus(): void {

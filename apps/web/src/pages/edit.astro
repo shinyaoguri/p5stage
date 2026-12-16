@@ -692,8 +692,14 @@ const presencePingMs = presenceTiming(
       offerLiveFrame();
       // 保存済みの作品は、実行のたびに間引いて Gist へ書く (要件 3.2)。
       // リビジョンが「動かした形」の履歴になる。送るのは今動かした中身で、待ちの間に
-      // 打った分ではない (#665)。
-      saver.scheduleSave(files);
+      // 打った分ではない (#665)。構文エラーのある中身は動かないので、履歴にもライブにも
+      // 載せない (#959)。構文の診断は中身を取った直後に訊く (後で訊くと打った分が混ざる)。
+      saver.scheduleCheckedSave(
+        files,
+        editor
+          .hasSyntaxError()
+          .then((broken) => (broken ? "syntax-error" : null))
+      );
     };
 
     const stop = () => {
