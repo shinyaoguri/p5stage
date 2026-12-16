@@ -15,6 +15,7 @@ const ORDER: readonly JobName[] = [
   "sweepLiveLeftovers",
   "sealIdleEdits",
   "sweepLiveFrames",
+  "wakeStalledSyncs",
   "purgeResolvedReports",
   "sweepDeletedSketches",
   "runAssetGc",
@@ -53,6 +54,7 @@ function fakeJobs(
     sweepLiveLeftovers: job("sweepLiveLeftovers", undefined),
     sealIdleEdits: job("sealIdleEdits", undefined),
     sweepLiveFrames: job("sweepLiveFrames", undefined),
+    wakeStalledSyncs: job("wakeStalledSyncs", undefined),
     purgeResolvedReports: job("purgeResolvedReports", undefined),
     sweepDeletedSketches: job("sweepDeletedSketches", undefined),
     runAssetGc: job("runAssetGc", {
@@ -71,7 +73,7 @@ function fakeJobs(
 }
 
 describe("runDailyJobs", () => {
-  it("すべて済めば、書いた順に 13 個走らせる", async () => {
+  it("すべて済めば、書いた順に 15 個走らせる", async () => {
     // 最後は一覧に載せない理由の埋め戻し (#552)。ほかの進み具合を待たない。
     const { jobs, ran } = fakeJobs();
     const failures: string[] = [];

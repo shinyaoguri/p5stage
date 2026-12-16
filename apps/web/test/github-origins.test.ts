@@ -9,18 +9,24 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  GIST_GIT_ORIGIN,
   GITHUB_API_ORIGIN,
   GITHUB_WEB_ORIGIN,
   resolveGitHubOrigins,
 } from "../src/lib/github/origins";
 
-const DEFAULTS = { api: GITHUB_API_ORIGIN, web: GITHUB_WEB_ORIGIN };
+const DEFAULTS = {
+  api: GITHUB_API_ORIGIN,
+  web: GITHUB_WEB_ORIGIN,
+  git: GIST_GIT_ORIGIN,
+};
 
 describe("resolveGitHubOrigins", () => {
-  it("差し替えが無ければ本物の GitHub (API と web は別ホスト)", () => {
+  it("差し替えが無ければ本物の GitHub (API・web・Git は別ホスト)", () => {
     expect(resolveGitHubOrigins(undefined)).toEqual({
       api: "https://api.github.com",
       web: "https://github.com",
+      git: "https://gist.github.com",
     });
   });
 
@@ -29,19 +35,22 @@ describe("resolveGitHubOrigins", () => {
     expect(resolveGitHubOrigins(null)).toEqual(DEFAULTS);
   });
 
-  it("ループバックなら受け入れ、API と web の両方を差し替える", () => {
-    // テストダブルは 1 つのサーバで両方を受ける (パスが重ならない)。
+  it("ループバックなら受け入れ、API・web・Git をすべて差し替える", () => {
+    // テストダブルは 1 つのサーバですべてを受ける (パスが重ならない)。
     expect(resolveGitHubOrigins("http://localhost:8792")).toEqual({
       api: "http://localhost:8792",
       web: "http://localhost:8792",
+      git: "http://localhost:8792",
     });
     expect(resolveGitHubOrigins("http://127.0.0.1:8792")).toEqual({
       api: "http://127.0.0.1:8792",
       web: "http://127.0.0.1:8792",
+      git: "http://127.0.0.1:8792",
     });
     expect(resolveGitHubOrigins("http://[::1]:8792")).toEqual({
       api: "http://[::1]:8792",
       web: "http://[::1]:8792",
+      git: "http://[::1]:8792",
     });
   });
 
@@ -79,6 +88,7 @@ describe("resolveGitHubOrigins", () => {
     expect(resolveGitHubOrigins("http://localhost:8792/gh?x=1")).toEqual({
       api: "http://localhost:8792",
       web: "http://localhost:8792",
+      git: "http://localhost:8792",
     });
   });
 });

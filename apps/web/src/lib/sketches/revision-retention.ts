@@ -9,7 +9,8 @@
  * - **残す版**: 台帳の新しい方から N 版 (`REVISION_RETENTION`) と、止めた版 — 今の版
  *   (`current_revision`)・作品の顔 (`published_revision`)・スタジオに出した・加えた版
  *   (`studio_entries.added_revision`)。止めた版は N の外でも残す (主催が締切の時点の版を
- *   見るのは、作者が Gist を消した後でも止めない)
+ *   見るのは、作者が Gist を消した後でも止めない)。**まだ Gist へ送っていない版**
+ *   (`gist_outbox` — #982) も止めた版に数える。コピーがここにしか無く、消すと履歴から失われる
  * - **凍結した作品** (Gist が消えた — ADR 0026) は止めた版だけを残し、`gist_blobs` を落とす
  *   (決定 5)。Gist が無いので古い版はもう取れず、作品ページも過去の版を出さない。止めた版の
  *   `blob_refs` は残るので、そのアセットは回収されない
@@ -94,7 +95,10 @@ const PINNED = `(r.revision IS s.current_revision
              OR r.revision IS s.published_revision
              OR EXISTS (SELECT 1 FROM studio_entries e
                          WHERE e.sketch_id = s.id
-                           AND e.added_revision = r.revision))`;
+                           AND e.added_revision = r.revision)
+             OR EXISTS (SELECT 1 FROM gist_outbox o
+                         WHERE o.gist_id = r.gist_id
+                           AND o.revision = r.revision))`;
 
 /**
  * 台帳の行 `r` が新しい方から N 版の外にあるか。N + 1 番目の版 (並びは台帳の時刻、同じ

@@ -44,6 +44,14 @@ export interface GitCommit {
 export interface GitCommitInput {
   /** ファイル名 → 中身。Gist に置く**一式**で、差分ではない (無いファイルは消える)。 */
   readonly files: Readonly<Record<string, string>>;
+  /**
+   * 中身を送らずに残すファイル (ファイル名 → 既に Gist にある blob の SHA — #982)。
+   *
+   * REST の PATCH は送らなかったファイルを残すが、コミットのツリーは一式なので、書かなければ
+   * 消える。中身を受け取れないファイル (1MB 超) と、触れない作者自身の `LICENSE` をここで残す。
+   * `files` と名前が重なってはいけない。
+   */
+  readonly kept?: Readonly<Record<string, string>>;
   readonly parent: string | null;
   readonly author: GitIdentity;
   /** 版ができた時刻 (ミリ秒)。Git は秒で持つので切り捨てる。 */
@@ -153,35 +161,51 @@ export function githubNoreplyIdentity(
   return { name: login, email: `${userId}+${login}@users.noreply.github.com` };
 }
 
+/** ツリーに置く名前をバイト列にする。置けない名前なら投げる。 */
+function treeName(name: string): Bytes {
+  if (!isGitTreeFileName(name)) {
+    throw new Error(
+      `Git のツリーに置けないファイル名: ${JSON.stringify(name)}`
+    );
+  }
+  return encoder.encode(name);
+}
+
 async function buildTree(
-  files: Readonly<Record<string, string>>
+  files: Readonly<Record<string, string>>,
+  kept: Readonly<Record<string, string>>
 ): Promise<{ tree: GitObject; blobs: GitObject[] }> {
-  const names = Object.keys(files);
-  if (names.length === 0) {
+  const written = await Promise.all(
+    Object.entries(files).map(async ([name, content]) => ({
+      name: treeName(name),
+      blob: await gitObject("blob", encoder.encode(content)),
+    }))
+  );
+  const keptEntries = Object.entries(kept).map(([name, sha]) => {
+    if (Object.hasOwn(files, name)) {
+      throw new Error(`書くファイルと残すファイルが重なる: ${name}`);
+    }
+    if (!isGitSha(sha)) throw new Error(`残すファイルの SHA が不正: ${sha}`);
+    return { name: treeName(name), sha };
+  });
+  const entries = [
+    ...written.map(({ name, blob }) => ({ name, sha: blob.sha })),
+    ...keptEntries,
+  ];
+  if (entries.length === 0) {
     // Gist はファイルの無い版を持てない (REST でも最後の 1 つは消せない)。
     throw new Error("Gist の版にはファイルが 1 つ以上要る");
   }
-  const entries = await Promise.all(
-    names.map(async (name) => {
-      if (!isGitTreeFileName(name)) {
-        throw new Error(
-          `Git のツリーに置けないファイル名: ${JSON.stringify(name)}`
-        );
-      }
-      const blob = await gitObject("blob", encoder.encode(files[name]));
-      return { name: encoder.encode(name), blob };
-    })
-  );
   entries.sort((a, b) => compareBytes(a.name, b.name));
 
   const parts: Uint8Array[] = [];
   for (const entry of entries) {
     parts.push(encoder.encode("100644 "), entry.name, new Uint8Array([0]));
-    parts.push(hexToBytes(entry.blob.sha));
+    parts.push(hexToBytes(entry.sha));
   }
   return {
     tree: await gitObject("tree", concatBytes(parts)),
-    blobs: entries.map((entry) => entry.blob),
+    blobs: written.map((entry) => entry.blob),
   };
 }
 
@@ -218,7 +242,7 @@ export async function buildGitCommit(
   if (input.parent !== null && !isGitSha(input.parent)) {
     throw new Error(`親のコミットの SHA が不正: ${input.parent}`);
   }
-  const { tree, blobs } = await buildTree(input.files);
+  const { tree, blobs } = await buildTree(input.files, input.kept ?? {});
   const commit = await gitObject(
     "commit",
     commitBody(tree.sha, input.parent, input.author, input.time, input.message)

@@ -7,12 +7,7 @@
  * 実 GitHub での確認は #908 のコメントに残してある。
  */
 
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { GistError } from "../src/lib/github/gist";
 import {
@@ -33,165 +28,12 @@ import {
   readPktLines,
 } from "../src/lib/github/git-protocol";
 
+import { FakeGist, git, GIST_ID } from "./helpers/fake-gist";
+
 const ORIGIN = "http://127.0.0.1:9";
-const GIST_ID = "0123456789abcdef0123";
 const TOKEN = "gho_secret_token_value";
 const AUTHOR = githubNoreplyIdentity(12345, "alice");
 const START = Date.UTC(2026, 11, 16, 1, 0, 0);
-
-const dirs: string[] = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0))
-    rmSync(dir, { recursive: true, force: true });
-});
-
-function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "p5stage-gist-push-"));
-  dirs.push(dir);
-  return dir;
-}
-
-function git(cwd: string, args: string[], input?: Uint8Array | string): Buffer {
-  return execFileSync("git", args, {
-    cwd,
-    input,
-    stdio: ["pipe", "pipe", "pipe"],
-    env: {
-      ...process.env,
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      HOME: cwd,
-      GIT_AUTHOR_NAME: "someone",
-      GIT_AUTHOR_EMAIL: "someone@example.com",
-      GIT_COMMITTER_NAME: "someone",
-      GIT_COMMITTER_EMAIL: "someone@example.com",
-    },
-  });
-}
-
-interface Recorded {
-  readonly method: string;
-  readonly url: string;
-  readonly authorization: string | null;
-}
-
-/**
- * 偽の Gist。`bare` が Gist のリポジトリ、`work` は GitHub の画面での直接の編集の代わり。
- * REST で作った Gist と同じく、最初の版は p5stage の外で作られている。
- */
-class FakeGist {
-  readonly bare = tempDir();
-  readonly work = tempDir();
-  readonly requests: Recorded[] = [];
-  /** POST を受ける直前に走らせる (GET と POST の間に先端が動く場合)。 */
-  beforePost: (() => void) | null = null;
-  /** 応答を差し替える (失敗の種類の確認)。 */
-  override: ((method: string) => Response | null) | null = null;
-
-  constructor() {
-    git(this.bare, ["init", "--quiet", "--bare", "-b", "main"]);
-    git(this.work, ["init", "--quiet", "-b", "main"]);
-    git(this.work, ["remote", "add", "origin", this.bare]);
-    this.edit({ "index.html": "<!doctype html>\n", "sketch.js": "// 0\n" });
-  }
-
-  /** 作業用の複製でコミットして Gist へ送る (直接の編集)。 */
-  edit(files: Record<string, string>): string {
-    if (this.hasMain()) {
-      git(this.work, ["fetch", "--quiet", "origin", "main"]);
-      git(this.work, ["reset", "--quiet", "--hard", "FETCH_HEAD"]);
-    }
-    for (const [name, content] of Object.entries(files)) {
-      writeFileSync(join(this.work, name), content);
-    }
-    git(this.work, ["add", "-A"]);
-    git(this.work, ["commit", "--quiet", "-m", "edit"]);
-    git(this.work, ["push", "--quiet", "origin", "HEAD:main"]);
-    return this.tip();
-  }
-
-  private hasMain(): boolean {
-    return git(this.bare, ["for-each-ref", "refs/heads/main"]).length > 0;
-  }
-
-  tip(ref = "main"): string {
-    return git(this.bare, ["rev-parse", ref]).toString().trim();
-  }
-
-  history(): string[] {
-    return git(this.bare, ["rev-list", "main"]).toString().trim().split("\n");
-  }
-
-  show(sha: string, name: string): string {
-    return git(this.bare, ["show", `${sha}:${name}`]).toString();
-  }
-
-  names(sha: string): string[] {
-    return git(this.bare, ["ls-tree", "--name-only", sha])
-      .toString()
-      .trim()
-      .split("\n");
-  }
-
-  posts(): number {
-    return this.requests.filter((request) => request.method === "POST").length;
-  }
-
-  readonly fetcher = (async (
-    resource: Parameters<typeof fetch>[0],
-    init?: RequestInit
-  ): Promise<Response> => {
-    const url = new URL(String(resource));
-    const method = init?.method ?? "GET";
-    const headers = new Headers(init?.headers);
-    this.requests.push({
-      method,
-      url: url.href,
-      authorization: headers.get("authorization"),
-    });
-    const replaced = this.override?.(method) ?? null;
-    if (replaced !== null) return replaced;
-
-    if (
-      method === "GET" &&
-      url.pathname === `/${GIST_ID}.git/info/refs` &&
-      url.searchParams.get("service") === "git-receive-pack"
-    ) {
-      const refs = git(this.bare, [
-        "receive-pack",
-        "--stateless-rpc",
-        "--advertise-refs",
-        ".",
-      ]);
-      const body = concatBytes([
-        pktLine("# service=git-receive-pack\n"),
-        new TextEncoder().encode(FLUSH_PKT),
-        refs,
-      ]);
-      return new Response(body, {
-        headers: {
-          "Content-Type": "application/x-git-receive-pack-advertisement",
-        },
-      });
-    }
-    if (
-      method === "POST" &&
-      url.pathname === `/${GIST_ID}.git/git-receive-pack`
-    ) {
-      this.beforePost?.();
-      const body = new Uint8Array(await new Response(init?.body).arrayBuffer());
-      const result = git(
-        this.bare,
-        ["receive-pack", "--stateless-rpc", "."],
-        body
-      );
-      return new Response(new Uint8Array(result), {
-        headers: { "Content-Type": "application/x-git-receive-pack-result" },
-      });
-    }
-    return new Response("not found", { status: 404 });
-  }) as typeof fetch;
-}
 
 /** `base` から `count` 版のコミットを 5 秒おきに作る。第 3 版で足したファイルを第 9 版で消す。 */
 async function chain(

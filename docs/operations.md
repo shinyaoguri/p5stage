@@ -325,6 +325,7 @@ Cron の起動のログをジョブ名で引く。**1 日だけなら気にし�
 | `orphan-gist-gc {…}` | `collected` が上限の 20 に張り付く。`failed` が続く |
 | `deleted-sketches {…}` | `limited` が `true` (上限の 20 まで引いた)。`failed` が続く |
 | `live-frames {…}` | `limited` が `true` (上限の 1 万件まで見た)。`deleted` が毎日多いなら、作業中だけの画像を Durable Object が消し損ねている |
+| `gist-sync-stalled {…}` | `woken` が毎日 0 より大きい (作者の Durable Object の alarm が失われている)。`failed` が続く、`limited` が `true` (上限の 100 人まで起こした) |
 | `thumbnail-gc {…}` | `wrapped: true` (1 周した) が長く出ない。1 周にかかる日数が伸びていく |
 | `view-fold {…}` | `days` が毎日 7 日分 (さかのぼりの上限)、または `failedDay` が出る |
 

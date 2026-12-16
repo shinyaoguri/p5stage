@@ -138,11 +138,18 @@
   // `new_sqlite_classes` — このクラスはストレージを使わないが、宣言は SQLite backend に
   // しておく。SQLite backend は Workers Free・Paid のどちらでも使える (Free で使えるのは
   // SQLite backend だけ)。本番は Paid (ADR 0136)。
+  //
+  // 作者の Gist への同期 (#982 / ADR 0153) は作者 1 人 = DO 1 つ。alarm で起きて、D1 の控えに
+  // 残っている版をまとめて送る。ストレージに置くのは次に送る時刻だけ。
   "durable_objects": {
     "bindings": [
       {
         "name": "SKETCH_CHANNEL",
         "class_name": "SketchChannel",
+      },
+      {
+        "name": "GIST_SYNC_QUEUE",
+        "class_name": "GistSyncQueue",
       },
     ],
   },
@@ -150,6 +157,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["SketchChannel"],
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["GistSyncQueue"],
     },
   ],
   "vars": {

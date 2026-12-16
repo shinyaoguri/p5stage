@@ -1365,6 +1365,22 @@ export async function markGistDeleted(
 }
 
 /**
+ * Gist の ID から作品を引いて凍結する (#982)。要求の外の同期 (`gist-sync.ts`) が、Gist が
+ * 消えたと確かめたときに使う。作品と Gist は 1 対 1 (`gist_id` の UNIQUE)。
+ */
+export async function markGistDeletedByGist(
+  db: D1Database,
+  gistId: string,
+  now: number
+): Promise<void> {
+  const row = await db
+    .prepare(`SELECT id FROM sketches WHERE gist_id = ?`)
+    .bind(gistId)
+    .first<{ id: string }>();
+  if (row !== null) await markGistDeleted(db, row.id, now);
+}
+
+/**
  * 言葉で公開作品を引く (Phase 5 の検索 / ADR 0020)。
  *
  * `match` は FTS5 の MATCH 式で、組み立ては `lib/sketches/search.ts` が持つ。
@@ -1800,6 +1816,11 @@ export async function deleteSketch(
     // 片付けた版の月の印 (#748)。版の台帳から写したものなので、台帳と一緒に落とす。
     db
       .prepare(`DELETE FROM gist_save_months WHERE gist_id IN (${tombstone})`)
+      .bind(id, now),
+    // まだ Gist へ送っていない版 (#982 / #908 の決定 2)。消した作品の版を後から送らない。
+    // 控え (`gist_outbox`) は外部キーの CASCADE で一緒に消える。
+    db
+      .prepare(`DELETE FROM gist_sync_state WHERE gist_id IN (${tombstone})`)
       .bind(id, now),
     db.prepare(tombstone).bind(id, now),
   ]);
