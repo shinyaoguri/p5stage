@@ -216,6 +216,30 @@ const SHOTS = [
   },
   { file: "design-light.png", caption: "見本帳 /design (明)" },
   {
+    file: "home-trial-a-wide.png",
+    caption: "本体のトップの案 A「棚を巡る」(広い幅・暗 #900)",
+  },
+  {
+    file: "home-trial-a-narrow.png",
+    caption: "本体のトップの案 A「棚を巡る」(390・明 #900)",
+  },
+  {
+    file: "home-trial-b-wide.png",
+    caption: "本体のトップの案 B「入口で切り替える」(広い幅・暗 #900)",
+  },
+  {
+    file: "home-trial-b-narrow.png",
+    caption: "本体のトップの案 B「入口で切り替える」(390・明 #900)",
+  },
+  {
+    file: "home-trial-c-wide.png",
+    caption: "本体のトップの案 C「1 本の作品からたどる」(広い幅・暗 #900)",
+  },
+  {
+    file: "home-trial-c-narrow.png",
+    caption: "本体のトップの案 C「1 本の作品からたどる」(390・明 #900)",
+  },
+  {
     file: "update-notice-editor.png",
     caption:
       "p5stage の更新の札 #854 — エディタの帯 (メニューの手前。押したときだけ読み直す)",
@@ -1363,6 +1387,24 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/design-light.png`,
       fullPage: true,
     });
+  });
+
+  test("本体のトップの案 @shots", async ({ page }) => {
+    for (const [width, size, colorScheme] of [
+      ["wide", 1280, "dark"],
+      ["narrow", 390, "light"],
+    ] as const) {
+      // 枠がまるごと入る高さにして、サイトのヘッダーと案 B の下端の帯を途中に写さない。
+      await page.setViewportSize({ width: size, height: 3600 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto("/design#trial-home");
+      await settle(page);
+      for (const label of ["a", "b", "c"]) {
+        await page
+          .locator(`.ht-${label} [data-part="frame"]`)
+          .screenshot({ path: `${OUT}/home-trial-${label}-${width}.png` });
+      }
+    }
   });
 
   test("p5stage の更新の札 @shots", async ({ page }) => {
