@@ -10,11 +10,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   broadcastNotice,
+  liveFrameRequest,
   liveRequest,
+  parseLiveFrameRequest,
   parseLiveRequest,
+  parseStudioShareRequest,
   LIVE_PONG,
   parseLiveMessage,
   revisionNotice,
+  studioShareRequest,
 } from "../src/lib/live/message";
 
 const REVISION = "e2e1111111111111111111111111111111111111";
@@ -215,5 +219,26 @@ describe("ライブの選択の要求 (#691 / #858)", () => {
       parseLiveRequest(JSON.stringify({ type: "live", on: "true" }))
     ).toBeNull();
     expect(parseLiveRequest("x".repeat(65))).toBeNull();
+  });
+});
+
+describe("作業中の画像を止める要求 (#919)", () => {
+  it("送った形をそのまま読み取れる", () => {
+    expect(parseLiveFrameRequest(liveFrameRequest(true))).toBe(true);
+    expect(parseLiveFrameRequest(liveFrameRequest(false))).toBe(false);
+  });
+
+  it("「この回はスタジオに見せない」と取り違えない", () => {
+    expect(parseLiveFrameRequest(studioShareRequest(true))).toBeNull();
+    expect(parseStudioShareRequest(liveFrameRequest(true))).toBeNull();
+  });
+
+  it.each([
+    "{",
+    "null",
+    '{"type":"liveFrame"}',
+    '{"type":"liveFrame","off":1}',
+  ])("%s は読まない", (value) => {
+    expect(parseLiveFrameRequest(value)).toBeNull();
   });
 });

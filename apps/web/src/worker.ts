@@ -15,6 +15,7 @@ import { env } from "cloudflare:workers";
 import { recordDailyStats } from "./lib/admin/store";
 import { runAssetGc } from "./lib/assets/gc";
 import { runDailyJobs } from "./lib/cron/daily";
+import { sweepLiveFrames } from "./lib/live/live-frame-store";
 import { sweepLiveLeftovers } from "./lib/live/sweep";
 import { purgeResolvedReports } from "./lib/moderation/retention";
 import { runOrphanGistGc } from "./lib/sketches/orphan-gists";
@@ -61,6 +62,7 @@ export default {
    * 10. 区切り損ねた編集の回の区切り (#679 / ADR 0108)
    * 11. 最新 N 版と止めた版の外にある古い版のコピーの片付け (#700 / ADR 0109)
    * 12. 片付けてから 90 日たった通報の回収 (#899 / ADR 0138)
+   * 13. 消し損ねた作業中だけの画像の回収 (#919 / ADR 0144)
    *
    * **0 を先に置く。** D1 の集計数本で終わる軽いジョブで、R2 を走査する 1〜3 の
    * 持ち時間に押し出されないようにするため。数えるのは回収の前の状態になるが、日次の
@@ -110,6 +112,9 @@ export default {
    * サムネイル (`published_thumbnail_revision`) を進めた後で残す版を数えるため。
    * D1 の UPDATE 数本と、区切った作品の DO への知らせだけの軽いジョブ。
    *
+   * **13 は 10 の次に通す。** 7 が起こした DO は、作業が終わっていれば自分の画像を消す。その後に
+   * 期限を過ぎて残ったものだけを、R2 の一覧 (ふつう 1 回) から消す。D1 は引かない。
+   *
    * (8 の人気順のスコアの計算は、人気順ごと取り除いた — ADR 0051)
    *
    * **9 は最後に、ほかのジョブの進み具合を待たずに走らせる。** 見るのは今の版と派生した
@@ -128,6 +133,7 @@ export default {
       foldViews: () => runViewFold(Date.now()),
       sweepLiveLeftovers: () => sweepLiveLeftovers(),
       sealIdleEdits: () => sweepIdleEdits(Date.now()),
+      sweepLiveFrames: () => sweepLiveFrames(env.CONTENT, Date.now()),
       purgeResolvedReports: () => purgeResolvedReports(env.DB, Date.now()),
       sweepDeletedSketches: () => sweepDeletedSketches(),
       runAssetGc: () => runAssetGc(Date.now()),

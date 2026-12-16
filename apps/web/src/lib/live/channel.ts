@@ -60,10 +60,19 @@
  *   hibernate で消えてよい — DO が hibernate するのは誰も何も送らない時間がしばらく
  *   続いた後で、その頃には窓 (1 秒・10 秒) はほぼ閉じている。消えて起きるのは制限が
  *   一時的に緩むことだけ (誰が送れるか・受け付けているかは覚え書きにあって消えない)
+ *
+ * ## 作業中だけの画像 (#919 / ADR 0144)
+ *
+ * 作業中の作品の画像 (R2 に 1 作品 1 つ) を書くのも消すのもここ。作者が止めているかは接続の
+ * 覚え書きにあり、作業が終わったことを最初に知るのもここなので、**順番に 1 つずつ**処理すれば
+ * 「止めた後に、行き違いで届いた画像が残る」が起きない (`#inFrameOrder`)。画像そのものは
+ * `ctx.storage` にもメモリにも持たない。
  */
 
 import { DurableObject } from "cloudflare:workers";
 
+import type { LiveFrameMeta } from "./live-frame";
+import { deleteLiveFrame, putLiveFrame } from "./live-frame-store";
 import {
   LIVE_BUSY_CODE,
   LIVE_ENDED_CODE,
@@ -72,6 +81,7 @@ import {
   LIVE_REACTION_ABUSE_CODE,
   LIVE_STALE_CODE,
   broadcastNotice,
+  parseLiveFrameRequest,
   parseLiveRequest,
   parseStudioShareRequest,
   reactionNotice,
@@ -84,12 +94,14 @@ import {
   AUTHOR_TAG,
   MAX_AUTHOR_CONNECTIONS,
   MAX_SUBSCRIBERS,
+  acceptsLiveFrames,
   editSealIdleMs,
   isAuthorChannelRequest,
   lastSeenAt,
   presenceTiming,
   readAuthorAttachment,
   readConnectedAt,
+  readLiveFrameOffFrom,
   readLiveReactions,
   readOnAir,
   readStudioAuto,
@@ -175,6 +187,11 @@ export class SketchChannel extends DurableObject<Env> {
   readonly #lastReactionAt = new Map<number, number>();
   readonly #strikes = new WeakMap<WebSocket, StrikeWindow>();
   #reactionWindow: ChannelWindow | null = null;
+  /**
+   * 作業中だけの画像 (#919) の書き込みと削除の順番待ち。`#reconciling` と同じく、走っている間
+   * だけのもので、hibernate で消えてよい。
+   */
+  #frameWork: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -215,7 +232,11 @@ export class SketchChannel extends DurableObject<Env> {
     // 作者かどうかは Worker が決めて宛先に書いてくる (所有者の確認もあちら)。
     // 外から来た値では決めない (`AUTHOR_CHANNEL_URL` のコメント)。
     if (isAuthorChannelRequest(request.url)) {
-      await this.#acceptAuthor(server, readStudioShareOffFrom(request.url));
+      await this.#acceptAuthor(
+        server,
+        readStudioShareOffFrom(request.url),
+        readLiveFrameOffFrom(request.url)
+      );
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -269,13 +290,15 @@ export class SketchChannel extends DurableObject<Env> {
    */
   async #acceptAuthor(
     server: WebSocket,
-    studioShareOff: boolean
+    studioShareOff: boolean,
+    liveFrameOff: boolean
   ): Promise<void> {
     this.ctx.acceptWebSocket(server, [AUTHOR_TAG]);
     // 「この回はスタジオに見せない」を選んだタブなら、最初の突き合わせの前から止めておく (#859)。
     const attachment: AuthorAttachment = {
       connectedAt: Date.now(),
       studioShareOff,
+      liveFrameOff,
     };
     server.serializeAttachment(attachment);
 
@@ -345,6 +368,59 @@ export class SketchChannel extends DurableObject<Env> {
   }
 
   /**
+   * 作業中だけの画像を置く (#919 / ADR 0144)。呼ぶのは受け口の API で、所有者・作業の回・版・
+   * 形式は確かめ終えている。ここで見るのは、**今この瞬間に**作者が見せているか
+   * (`acceptsLiveFrames`)。置かなかったら false。
+   *
+   * 書いた後に終わった・止めた場合は、後ろに並んだ削除が消す。
+   */
+  async putLiveFrame(
+    bytes: Uint8Array<ArrayBuffer>,
+    meta: LiveFrameMeta
+  ): Promise<boolean> {
+    const sketchId = this.ctx.id.name;
+    if (sketchId === undefined) return false;
+    return this.#inFrameOrder(async () => {
+      if (!this.#acceptsFrames()) return false;
+      await putLiveFrame(this.env.CONTENT, sketchId, bytes, meta);
+      return true;
+    });
+  }
+
+  #acceptsFrames(): boolean {
+    return acceptsLiveFrames(
+      this.#openAuthors().map(
+        (socket) => socket.deserializeAttachment() as unknown
+      )
+    );
+  }
+
+  /** 画像の書き込みと削除を 1 つずつ走らせる。前の仕事の失敗は後ろに波及させない。 */
+  #inFrameOrder<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.#frameWork.then(work);
+    this.#frameWork = result.catch(() => undefined);
+    return result;
+  }
+
+  /**
+   * 画像を見せてよい状態でなければ、置いてある 1 枚を消す。済んだ (消した・見せてよい) なら
+   * true、消せなかったら false — 呼ぶ側が起き直す。
+   */
+  #dropFrameUnlessAccepted(): Promise<boolean> {
+    return this.#inFrameOrder(async () => {
+      const sketchId = this.ctx.id.name;
+      if (sketchId === undefined || this.#acceptsFrames()) return true;
+      try {
+        await deleteLiveFrame(this.env.CONTENT, sketchId);
+        return true;
+      } catch (error) {
+        console.error("作業中の画像を消せませんでした", sketchId, error);
+        return false;
+      }
+    });
+  }
+
+  /**
    * 作者がいる間だけ鳴る (ADR 0037)。回線が切れたまま残った接続を失効させる。
    *
    * 投げない限り、鳴らし直すかどうかは突き合わせが決める。投げた場合 (ストレージの
@@ -385,7 +461,21 @@ export class SketchChannel extends DurableObject<Env> {
       const shareOff = parseStudioShareRequest(message);
       if (shareOff !== null) {
         this.#writeAuthor(socket, { studioShareOff: shareOff });
+        // 画像は突き合わせ (D1 への問い合わせ) を待たずに外す (#919)。
+        await this.#dropFrameUnlessAccepted();
         await this.#reconcile();
+        return;
+      }
+      // 「作業中の画像を撮らない / 撮る」(#919 / ADR 0144)。止めたら今の 1 枚をすぐ消す。
+      // ライブかどうかは変わらないので突き合わせはしない。消し損ねたら起き直してやり直す。
+      const frameOff = parseLiveFrameRequest(message);
+      if (frameOff !== null) {
+        this.#writeAuthor(socket, { liveFrameOff: frameOff });
+        if (!(await this.#dropFrameUnlessAccepted())) {
+          await this.#armAlarm(
+            Date.now() + presenceTimingFrom(this.env).sweepMs
+          );
+        }
         return;
       }
     }
@@ -532,7 +622,8 @@ export class SketchChannel extends DurableObject<Env> {
       next.onAir === current.onAir &&
       next.studioOnAir === current.studioOnAir &&
       next.studioAuto === current.studioAuto &&
-      next.studioShareOff === current.studioShareOff
+      next.studioShareOff === current.studioShareOff &&
+      next.liveFrameOff === current.liveFrameOff
     ) {
       return;
     }
@@ -801,6 +892,13 @@ export class SketchChannel extends DurableObject<Env> {
       liveReactions,
     });
 
+    // 作業中だけの画像 (#919 / ADR 0144) は、作業が終わった・作者が止めた時点で消す。変わり目か
+    // どうかは見ない — 今の状態だけで決めるので、消し損ねても次の突き合わせが消す (作者が
+    // もういなければ、下で alarm を残して起き直す)。R2 の削除は、無いものを消しても失敗せず、
+    // 課金もされない。
+    const framePending = !(await this.#dropFrameUnlessAccepted());
+    if (framePending) await this.#armAlarm(now + timing.sweepMs);
+
     if (live) {
       this.#announceViewers();
       this.#announceReactions();
@@ -833,8 +931,9 @@ export class SketchChannel extends DurableObject<Env> {
       // 作者がいる間は、ライブでなくても失効を見に起きる (在席が終わったことを知るため)。
       return;
     }
-    // 作者のいない作品は起きなくてよい。区切りを書き損ねていれば、やり直しに起きる。
-    if (sealPending) return;
+    // 作者のいない作品は起きなくてよい。区切りを書き損ねた・画像を消し損ねたなら、やり直しに
+    // 起きる。
+    if (sealPending || framePending) return;
     if ((await this.ctx.storage.getAlarm()) !== null) {
       await this.ctx.storage.deleteAlarm();
     }

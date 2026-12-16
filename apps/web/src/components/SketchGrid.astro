@@ -31,6 +31,7 @@ import { env } from "cloudflare:workers";
 
 import { configuredAssetsOrigin } from "../lib/assets/delivery-origin";
 import { runOriginFor, sketchOriginTemplate } from "../lib/preview/run-origin";
+import LocalTime from "./LocalTime.astro";
 import { SKETCH_GRID_SIZE_PRE_PAINT_SCRIPT } from "../lib/csp/pre-paint";
 import type { SketchCard } from "../lib/sketches/card";
 import { memberLabel } from "../lib/studios/access";
@@ -90,10 +91,24 @@ interface Props {
    *
    * この札は `live-marks.ts` に外させない (`data-live-sketch-id` を付けない)。外す根拠の
    * `/api/sketches/live` は公開のライブしか載せず、スタジオの所属者にだけ見せるライブ
-   * (ADR 0131) を「終わった」と取り違えるため (#921)。作業が終わった後も、読み直すまでは
-   * 札が残る。
+   * (ADR 0131) を「終わった」と取り違えるため (#921)。コレクションのページでは、ページが
+   * 自分を引き直して外す (`scripts/studios/working-refresh.ts` — #919)。
    */
   working?: (card: SketchCard, index: number) => boolean;
+  /**
+   * 作業中だけの画像 (#919 / ADR 0144)。渡すのは**コレクションのページだけ**で、登録サムネイルの
+   * 上に重ねる — 下の 1 枚は差し替えない。読めなければ重ねた 1 枚が外れ、登録サムネイルが見える。
+   */
+  liveFrame?: (card: SketchCard, index: number) => CardLiveFrame | null;
+}
+
+/** カードに重ねる作業中だけの画像。 */
+interface CardLiveFrame {
+  readonly src: string;
+  /** 画像の見分け。変わったときだけ読み直す。 */
+  readonly version: string;
+  /** 撮った時刻 (エポックミリ秒)。 */
+  readonly takenAt: number;
 }
 
 const {
@@ -104,6 +119,7 @@ const {
   shelf = false,
   rail = false,
   working,
+  liveFrame,
 } = Astro.props;
 
 /**
@@ -217,8 +233,12 @@ const sizable = !loose && !shelf && !rail;
         const Card = card.href === null ? "div" : "a";
         const name = authorName?.(card, index) ?? null;
         const isWorking = working?.(card, index) ?? false;
+        const frame = isWorking ? (liveFrame?.(card, index) ?? null) : null;
         return (
-          <li data-working={isWorking ? "" : undefined}>
+          <li
+            data-working={isWorking ? "" : undefined}
+            data-tile={working === undefined ? undefined : card.id}
+          >
             <Card
               class="card"
               href={card.href ?? undefined}
@@ -258,6 +278,16 @@ const sizable = !loose && !shelf && !rail;
                   />
                 ) : (
                   <div class="thumb thumb-placeholder" aria-hidden="true" />
+                )}
+                {/* 作業中だけの画像 (#919)。登録サムネイルに重ねる。飾りなので alt は空 —
+                  作業中であることは札が、いつの画像かは下の時刻が言う */}
+                {frame !== null && (
+                  <img
+                    class="live-frame"
+                    src={frame.src}
+                    alt=""
+                    data-live-frame={frame.version}
+                  />
                 )}
               </div>
               {/* 題と作者。ぎっしりした一覧では作品の下端に重ねる (乗せたとき・フォーカス)。
@@ -299,6 +329,13 @@ const sizable = !loose && !shelf && !rail;
                     ライブ
                   </span>
                 )
+              )}
+              {/* 作業中の画像を撮った時刻 (#919)。保存のたびに撮り直すので、古い画像を今の画面と
+                取り違えないように出す */}
+              {frame !== null && (
+                <span class="card-frame-at" data-live-frame-at>
+                  <LocalTime value={frame.takenAt} /> の画像
+                </span>
               )}
               {/* 元の Gist が消えた作品 (#224 — いいねした作品の一覧にだけ並ぶ)。作品ページの帯
                 「元になった Gist は GitHub 上で削除されました」と言葉を揃える */}
@@ -530,6 +567,17 @@ const sizable = !loose && !shelf && !rail;
     background: var(--surface);
   }
 
+  /* 作業中だけの画像 (#919)。登録サムネイルの上に、同じ切り揃え方で重ねる。 */
+  .live-frame {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+    background: var(--surface);
+  }
+
   /* 動かしている iframe の器 (card-player.ts が置く)。大きさと縮め方はスクリプトが
      決める。スケッチが画面に出るまでは透かして、下の静止画を見せておく。 */
   .thumb-box :global(.card-stage) {
@@ -694,6 +742,18 @@ const sizable = !loose && !shelf && !rail;
     height: 0.4375rem;
     background: var(--on-live);
     content: "";
+  }
+
+  /* 作業中だけの画像を撮った時刻 (#919)。作業中の札と反対の角に、控えめな墨の札で置く。 */
+  .card-frame-at {
+    position: absolute;
+    top: 0;
+    right: 0;
+    padding: 0.125rem 0.5rem;
+    background: var(--bg);
+    color: var(--muted);
+    font-size: var(--text-label);
+    line-height: 1.5;
   }
 
   /* 元の Gist が消えた印 (#224)。ライブの印と同じ位置に重ねる (凍結した作品は
