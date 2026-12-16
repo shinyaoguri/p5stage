@@ -9,6 +9,7 @@
  * 中身は D1 のポインタ → R2 の不変オブジェクトで解決する。閲覧が GitHub を
  * 叩かないので、レート制限が閲覧数に比例しない。
  */
+import { ICONS } from "../../lib/ui/icons";
 import {
   OriginConfigError,
   resolveOrigins,
@@ -495,18 +496,7 @@ const notice = (() => {
               {/* 今見ている数 (#205 第 4 段)。HTML には数を載せない — 共有キャッシュで
                 古くなる値で、チャネルの知らせ (`sketch-view.ts`) が埋める */}
               <span class="sketch-broadcast-viewers" role="img" hidden>
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                  <circle cx="12" cy="12" r="3"></circle>
-                </svg>
+                <Fragment set:html={ICONS.visibility} />
                 <span class="sketch-broadcast-viewers-count"></span>
               </span>
             </p>
@@ -515,7 +505,9 @@ const notice = (() => {
         {/* 件数だけを載せる (誰に対しても同じ HTML — ADR 0033 の決定 2)。押せる
             ボタンへの差し替えは、ログインしていて作者でない人にだけ JS が行う */}
         <span class="sketch-like" id="sketch-like">
-          ♡ <span class="sketch-like-label">いいね</span> {sketch.likeCount}
+          <Fragment set:html={ICONS.heart} />{" "}
+          <span class="sketch-like-label">いいね</span>{" "}
+          <span data-like-count>{sketch.likeCount}</span>
         </span>
         {/* ログインしている人にだけ出る操作 (派生・エディタで開く — #43 / Phase 4-3)。
             **中身は JS が足す** — ここで出し分けると、その人向けの HTML がエッジ

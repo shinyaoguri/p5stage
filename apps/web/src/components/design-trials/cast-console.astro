@@ -17,6 +17,7 @@
  * 作品の絵は代わりの図形。本物は preview の使い捨てのオリジンの iframe (ADR 0081 決定 4)。
  * 実装する PR (#673) でこのファイルを消す (ADR 0114)。
  */
+import { PAGE_ICONS } from "../../lib/ui/page-icons";
 import DesignTrial from "../DesignTrial.astro";
 import DesignTrialOption from "../DesignTrialOption.astro";
 import { readDesignTokens } from "../../lib/ui/design-tokens";
@@ -51,17 +52,6 @@ const CORNERS = [
   { key: "bottomRight", label: "右下" },
   { key: "bottomLeft", label: "左下" },
 ];
-
-/** この画面だけのアイコン。線の太さと 24×24 の枠は `ICONS` にそろえる。 */
-const line = (body: string) =>
-  `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
-const ICON = {
-  prev: line('<path d="M19 5 9 12l10 7z"/><path d="M5 5v14"/>'),
-  next: line('<path d="m5 5 10 7-10 7z"/><path d="M19 5v14"/>'),
-  pause: line('<path d="M8 5v14M16 5v14"/>'),
-  outputs: line('<path d="M3 4h18v12H3zM8 20h8M12 16v4"/>'),
-  mapping: line('<path d="m5 6 14-2-2 15-11-2z"/>'),
-};
 ---
 
 <DesignTrial id="cast-console" surface="cast の上演の操作画面" issue={873}>
@@ -130,7 +120,7 @@ const ICON = {
                   aria-label="前の演目"
                   aria-keyshortcuts="ArrowLeft"
                   title="前の演目 (←)"
-                  set:html={ICON.prev}
+                  set:html={PAGE_ICONS.skipBack}
                 />
                 <button
                   type="button"
@@ -143,7 +133,7 @@ const ICON = {
                   <span
                     class="cc-icon"
                     data-icon="pause"
-                    set:html={ICON.pause}
+                    set:html={PAGE_ICONS.pause}
                   />
                   <span
                     class="cc-icon"
@@ -160,7 +150,7 @@ const ICON = {
                   aria-label="次の演目"
                   aria-keyshortcuts="ArrowRight"
                   title="次の演目 (→)"
-                  set:html={ICON.next}
+                  set:html={PAGE_ICONS.skipForward}
                 />
               </div>
               <p
@@ -191,7 +181,7 @@ const ICON = {
                   aria-label="出力 1/2"
                   title="出力の一覧と環境チェック"
                 >
-                  <span class="cc-icon" set:html={ICON.outputs} />
+                  <span class="cc-icon" set:html={PAGE_ICONS.outputs} />
                   <span class="cc-btn-text">出力</span>
                   <span class="cc-count" data-part="output-count">
                     1/2
@@ -206,7 +196,7 @@ const ICON = {
                   aria-label="マッピング"
                   title="マッピング"
                 >
-                  <span class="cc-icon" set:html={ICON.mapping} />
+                  <span class="cc-icon" set:html={PAGE_ICONS.mapping} />
                   <span class="cc-btn-text">マッピング</span>
                 </button>
               </div>
@@ -270,7 +260,7 @@ const ICON = {
                     aria-pressed="false"
                     aria-label="出力"
                     title="出力"
-                    set:html={ICON.outputs}
+                    set:html={PAGE_ICONS.outputs}
                   />
                   <button
                     type="button"
@@ -279,7 +269,7 @@ const ICON = {
                     aria-pressed="false"
                     aria-label="マッピング"
                     title="マッピング"
-                    set:html={ICON.mapping}
+                    set:html={PAGE_ICONS.mapping}
                   />
                 </div>
 

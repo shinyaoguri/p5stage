@@ -22,6 +22,7 @@
  * 見出しの「作品を出す」/「ピックを置く」と主催の「…」メニュー、各行の印・取り下げ・感想は、
  * スタジオページにあった頃と同じ部品と `data-*` で描く (`scripts/studios/*`)。
  */
+import { PAGE_ICONS } from "../../../../../lib/ui/page-icons";
 import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
@@ -448,9 +449,8 @@ const awarded = entry.entries.some((item) => item.award !== null);
                   aria-label={`「${collection.title}」の操作`}
                   title="コレクションの操作"
                   disabled
-                >
-                  …
-                </button>
+                  set:html={PAGE_ICONS.more}
+                />
               </div>
             )}
           </div>
@@ -914,6 +914,11 @@ const awarded = entry.entries.some((item) => item.award !== null);
 </script>
 
 <style>
+  .collection-menu-toggle :global(svg) {
+    width: 1em;
+    height: 1em;
+  }
+
   main {
     max-width: var(--page-max-width);
     margin: 0 auto;

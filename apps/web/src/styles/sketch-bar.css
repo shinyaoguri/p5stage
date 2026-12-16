@@ -129,6 +129,16 @@
   white-space: nowrap;
 }
 
+.sketch-like > svg {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+}
+
+.sketch-like[aria-pressed="true"] > svg {
+  fill: currentColor;
+}
+
 /* ログインしている人の操作 (派生・エディタで開く)。JS が足すまで空。 */
 .sketch-actions {
   display: flex;

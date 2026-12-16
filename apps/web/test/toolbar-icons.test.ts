@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { ICONS } from "../src/scripts/ui/toolbar-button";
+import { ICONS } from "../src/lib/ui/icons";
+import { PAGE_ICONS } from "../src/lib/ui/page-icons";
 
-describe("操作列のアイコン", () => {
+describe("共通のアイコン", () => {
   it("Astro から直接埋めても、操作の名前を絵が重ねて読み上げない", () => {
-    for (const [name, svg] of Object.entries(ICONS)) {
+    for (const [name, svg] of [
+      ...Object.entries(ICONS),
+      ...Object.entries(PAGE_ICONS),
+    ]) {
       expect(svg, name).toMatch(/^<svg\s[^>]*aria-hidden="true"[^>]*>/);
       expect(svg, name).toContain("currentColor");
       expect(svg, name).toMatch(/<\/svg>$/);

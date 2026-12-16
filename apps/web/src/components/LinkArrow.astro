@@ -1,0 +1,18 @@
+---
+import { PAGE_ICONS } from "../lib/ui/page-icons";
+---
+
+<span class="link-arrow" set:html={PAGE_ICONS.next} />
+
+<style>
+  .link-arrow {
+    display: inline-flex;
+    margin-inline-start: 0.25em;
+    vertical-align: -0.125em;
+  }
+
+  .link-arrow :global(svg) {
+    width: 1em;
+    height: 1em;
+  }
+</style>

@@ -74,19 +74,18 @@ export class LikeButton {
     button.id = "sketch-like-button";
     button.addEventListener("click", () => void this.#toggle());
     this.#button = button;
+    // SSR のハートとラベルをそのまま引き継ぎ、押下状態と件数だけを更新する。
+    while (this.#host.firstChild !== null) {
+      button.appendChild(this.#host.firstChild);
+    }
     this.#host.replaceChildren(button);
     this.#render();
   }
 
   #render(): void {
     const { liked, count } = this.#state;
-    const target = this.#button ?? this.#host;
-    // HTML 側 (`[id].astro`) と同じ形にする。「いいね」の語は狭い画面で読み上げ用に
-    // 畳む (#670 — styles/sketch-bar.css) ので、器に分けておく。
-    const label = document.createElement("span");
-    label.className = "sketch-like-label";
-    label.textContent = "いいね";
-    target.replaceChildren(`${liked ? "♥" : "♡"} `, label, ` ${count}`);
+    this.#host.querySelector<HTMLElement>("[data-like-count]")!.textContent =
+      String(count);
     if (this.#button !== null) {
       this.#button.setAttribute("aria-pressed", String(liked));
       this.#button.title = liked ? "いいねを外す" : "いいねする";

@@ -17,6 +17,7 @@
  * 見た目は ADR 0064 (色は変数・角は 0・影は使わない)。地は `--bg` で後ろのページを隠す
  * (タイルは閉じるまで隠れる — 案 B)。
  */
+import { PAGE_ICONS } from "../lib/ui/page-icons";
 import type { FocusItem } from "../lib/studios/collection-focus";
 import {
   rotationIntervalChoices,
@@ -73,7 +74,7 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
           aria-label="前の作品"
           data-focus-prev
         >
-          ← 前
+          <Fragment set:html={PAGE_ICONS.previous} /> 前
         </button>
         <span class="focus-position" data-focus-position></span>
         <button
@@ -82,7 +83,7 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
           aria-label="次の作品"
           data-focus-next
         >
-          次 →
+          次 <Fragment set:html={PAGE_ICONS.next} />
         </button>
       </div>
       {/* 順に替える (#920)。札はスクリプトが状態に合わせて替える。 */}
@@ -245,6 +246,11 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
     flex-wrap: wrap;
     gap: var(--unit) calc(var(--unit) * 2);
     align-items: center;
+  }
+
+  .focus-group .button :global(svg) {
+    width: 1em;
+    height: 1em;
   }
 
   .focus-group {

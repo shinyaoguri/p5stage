@@ -95,12 +95,14 @@
 }
 
 /* 開いていれば下向き、折りたたんでいれば右向き。回転で「開くと下に出る」を示す。 */
-.settings-group-chevron {
+.settings-group-toggle > svg {
+  width: 12px;
+  height: 12px;
   flex-shrink: 0;
   transition: transform 0.15s ease;
 }
 
-.settings-group.is-collapsed .settings-group-chevron {
+.settings-group.is-collapsed .settings-group-toggle > svg {
   transform: rotate(-90deg);
 }
 
