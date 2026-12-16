@@ -7,7 +7,7 @@
  *   主催が「メンバーに見せる」を押すと一斉に見える
  * - 主催だけのコレクションへ公開の作品を出すときは知らせる。出すことは止めない
  * - 主催は限定公開の作品を「コードを隠す」で置ける。カードは作品ページへのリンクを
- *   持たず、動き (ホバー再生) だけを見せる。公開の作品や、メンバーの出す作品には付けられない
+ *   持たず、動きは大きく見る枠 (#918) で見せる。公開の作品や、メンバーの出す作品には付けられない
  */
 
 import { expect, test } from "@playwright/test";
@@ -198,12 +198,13 @@ test.describe("コードを隠すピック", () => {
       await gotoCollection(member, "出題");
       const hidden = entry(member, "出題", "動きの出題");
       await expect(hidden.locator("[data-code-hidden-mark]")).toBeVisible();
-      // 作品ページへのリンクも、置いた版へのリンクも無い。動き (ホバー再生) の在りかはある。
+      // 作品ページへのリンクも、置いた版へのリンクも無い。コレクションのページのタイルは
+      // ホバー再生もしない (ADR 0019)。動きは大きく見る枠で見せる (#918 —
+      // studio-collection-focus.spec.ts)。
       await expect(hidden.locator("a")).toHaveCount(0);
       await expect(member.locator(`a[href*="${puzzle}"]`)).toHaveCount(0);
-      await expect(hidden.locator(".card")).toHaveAttribute(
-        "data-play-sketch",
-        puzzle
+      await expect(hidden.locator(".card")).not.toHaveAttribute(
+        "data-play-sketch"
       );
 
       // メンバーが出す作品には付けられない。

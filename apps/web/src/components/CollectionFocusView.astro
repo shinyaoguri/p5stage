@@ -1,0 +1,360 @@
+---
+/**
+ * コレクションのページで 1 本を大きく見る枠 (#918 / #762 の決定「案 B」)。
+ *
+ * タイルを押すと、ページを移らずに選んだ 1 本を画面いっぱいに重ねる。上に題・作者・前 / 次・
+ * 閉じる、その下に作品 (広い画面では左 2・右 1 でコードと並べる)。中身を入れて動かすのは
+ * `scripts/studios/collection-focus.ts`。ここは器だけで、作品のコードは描かない。
+ *
+ * - 作品は別オリジンの実行 iframe で、この 1 本だけを動かす (タイルは静止画 — ADR 0019)
+ * - 作業中なら「作業中 — 書き換えに追従しています」を作品の左上に出す (色だけに頼らない)
+ * - コードを伏せたピック (ADR 0055) は、コードの欄ごと出さずに作品を横いっぱいに広げ、
+ *   「コードは伏せてあります」の札を付ける。作品ページへのリンクも出さない
+ *
+ * 見た目は ADR 0064 (色は変数・角は 0・影は使わない)。地は `--bg` で後ろのページを隠す
+ * (タイルは閉じるまで隠れる — 案 B)。
+ */
+import type { FocusItem } from "../lib/studios/collection-focus";
+
+interface Props {
+  /** 格子と同じ順の値 (`FocusItem`)。 */
+  items: readonly FocusItem[];
+  /** アセットの配信オリジン (ADR 0014)。 */
+  assetsOrigin: string | null;
+}
+
+const { items, assetsOrigin } = Astro.props;
+---
+
+<dialog
+  class="focus-view"
+  aria-labelledby="focus-title"
+  data-focus-view
+  data-focus-items={JSON.stringify(items)}
+  data-assets-origin={assetsOrigin ?? undefined}
+>
+  <div class="focus-bar">
+    <div class="focus-heading">
+      <h2 class="focus-title" id="focus-title" data-focus-title></h2>
+      <p class="focus-meta">
+        <span class="focus-author" data-focus-author></span>
+        <span class="focus-working" data-focus-working hidden>
+          作業中
+        </span>
+        <span
+          class="chip chip-scope chip-small"
+          data-focus-code-hidden-mark
+          hidden
+        >
+          コードは伏せてあります
+        </span>
+        <a class="focus-link" data-focus-link hidden>
+          作品ページで開く
+        </a>
+      </p>
+    </div>
+    <div class="focus-nav" role="group" aria-label="隣の作品">
+      <button
+        class="button button-dense"
+        type="button"
+        aria-label="前の作品"
+        data-focus-prev
+      >
+        ← 前
+      </button>
+      <span class="focus-position" data-focus-position></span>
+      <button
+        class="button button-dense"
+        type="button"
+        aria-label="次の作品"
+        data-focus-next
+      >
+        次 →
+      </button>
+      <button class="button button-dense" type="button" data-focus-close>
+        閉じる
+      </button>
+    </div>
+  </div>
+  <div class="focus-body">
+    {/* 作品。実行 iframe はスクリプトがここへ置く。 */}
+    <div class="focus-stage" data-focus-stage>
+      <p class="focus-status" role="status" data-focus-status></p>
+      <p class="focus-follow" data-focus-follow hidden>
+        作業中 — 書き換えに追従しています
+      </p>
+    </div>
+    <div class="focus-code" data-focus-code>
+      <div class="focus-tabs" data-focus-tabs></div>
+      {/* 中身はスクリプトが `textContent` で入れる (解釈しない)。読み進められるよう Tab で届く。 */}
+      <pre
+        class="focus-file"
+        tabindex="0"
+        aria-label="コード"
+        data-focus-file
+      ></pre>
+    </div>
+  </div>
+</dialog>
+
+<style>
+  /* 画面いっぱいに重ねる。ブラウザ既定の箱 (余白・枠・最大の大きさ) を外す。 */
+  .focus-view {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding: calc(var(--unit) * 1.5) var(--page-gutter, 1rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: none;
+    border-radius: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-size: var(--text-meta);
+    line-height: 1.5;
+  }
+
+  .focus-view[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: calc(var(--unit) * 1.5);
+  }
+
+  .focus-view::backdrop {
+    background: var(--bg);
+  }
+
+  .focus-view p,
+  .focus-view h2 {
+    margin: 0;
+  }
+
+  /* 題と作者、右に前 / 次 / 閉じる。狭い幅では折り返す。 */
+  .focus-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit) calc(var(--unit) * 2);
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+  }
+
+  .focus-heading {
+    display: grid;
+    gap: calc(var(--unit) / 2);
+    min-width: 0;
+  }
+
+  .focus-title {
+    font-size: var(--text-body);
+    font-weight: 700;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .focus-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2) var(--unit);
+    align-items: center;
+    color: var(--muted);
+  }
+
+  .focus-author {
+    font-family: var(--code-font-family);
+    overflow-wrap: anywhere;
+  }
+
+  /* 作業中の札。タイルの「作業中」と同じ琥珀の塗りと四角の点 (色だけに頼らない)。 */
+  .focus-working {
+    display: inline-flex;
+    gap: 0.3125rem;
+    align-items: center;
+    padding: 0 0.5rem;
+    background: var(--live);
+    color: var(--on-live);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.6;
+  }
+
+  .focus-working::before {
+    width: 0.4375rem;
+    height: 0.4375rem;
+    background: var(--on-live);
+    content: "";
+  }
+
+  .focus-working[hidden],
+  .focus-meta [hidden] {
+    display: none;
+  }
+
+  .focus-link {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .focus-link:hover {
+    color: var(--accent);
+  }
+
+  .focus-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit);
+    align-items: center;
+  }
+
+  .focus-position {
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 作品とコード。狭い幅では縦に積み、広い幅では左 2・右 1 で並べる (案 B)。 */
+  .focus-body {
+    display: grid;
+    grid-template-rows: minmax(16rem, 1fr) minmax(12rem, auto);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--unit);
+    min-height: 0;
+  }
+
+  .focus-view[data-code-hidden] .focus-body {
+    grid-template-rows: minmax(16rem, 1fr);
+  }
+
+  @media (width >= 48rem) {
+    .focus-body {
+      grid-template-rows: minmax(0, 1fr);
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    }
+
+    .focus-view[data-code-hidden] .focus-body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .focus-stage {
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+    border: var(--stroke-rule) solid var(--rule);
+  }
+
+  .focus-stage :global(.preview-frame) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: none;
+    /* 実行環境の文書は color-scheme を持たない (= light)。サイトの明暗を iframe に継がせない
+       (トップの見本と同じ — 食い違うとブラウザが iframe の後ろを不透明に塗る)。 */
+    color-scheme: light;
+  }
+
+  /* 読み込み中・開けないときの一言。作品が出たら消える。 */
+  .focus-status {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: var(--unit);
+    color: var(--muted);
+    text-align: center;
+  }
+
+  .focus-status:empty {
+    display: none;
+  }
+
+  .focus-follow {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    left: 0;
+    padding: 0.125rem 0.5rem;
+    background: var(--live);
+    color: var(--on-live);
+    font-size: var(--text-label);
+    font-weight: 700;
+  }
+
+  .focus-follow[hidden] {
+    display: none;
+  }
+
+  .focus-code {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--unit) / 2);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .focus-code[hidden] {
+    display: none;
+  }
+
+  .focus-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2);
+  }
+
+  .focus-tabs:empty {
+    display: none;
+  }
+
+  /* ファイルのタブ (作品ページのタブと同じ形)。選んでいるファイルは主色の線。 */
+  .focus-tabs :global(.focus-tab) {
+    padding: 0 var(--unit);
+    border: var(--stroke-rule) solid var(--rule);
+    border-radius: 0;
+    background: var(--bg);
+    color: var(--muted);
+    font: inherit;
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+    line-height: 1.8;
+    cursor: pointer;
+  }
+
+  .focus-tabs :global(.focus-tab:hover) {
+    color: var(--fg);
+  }
+
+  .focus-tabs :global(.focus-tab[aria-selected="true"]) {
+    border-color: var(--accent);
+    color: var(--fg);
+  }
+
+  .focus-tabs :global(.focus-tab:focus-visible) {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: calc(var(--focus-width) * -1);
+  }
+
+  .focus-file {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+    padding: var(--unit);
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: var(--surface);
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+    line-height: 1.6;
+    tab-size: 2;
+  }
+
+  .focus-file:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: calc(var(--focus-width) * -1);
+  }
+</style>
