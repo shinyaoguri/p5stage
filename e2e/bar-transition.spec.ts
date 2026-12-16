@@ -36,6 +36,21 @@ const BAR_SLOTS = SHARED.filter(
     name === "bar" || name.startsWith("bar-") || name.startsWith("sketch-bar")
 );
 
+/**
+ * どちらの画面でもサーバの HTML にある組 (共有・全画面などのボタンは JS が組み立てるので、
+ * 遷移が組まれる時点にあるとは限らない)。
+ */
+const SERVER_RENDERED = [
+  "bar",
+  "bar-logo",
+  "sketch-bar-name",
+  "sketch-bar-menu",
+  "sketch-stage",
+] as const;
+
+/** 遅い回線の速さ。圧縮した HTML (6KB ほど) が 0.2 秒かけて届く (遷移の時間切れ 4 秒より短い)。 */
+const SLOW_HTML_BYTES_PER_SECOND = 40 * 1024;
+
 /** 遷移が組まれた時点の、帯の槽の元の写しと新しい写しの見え方。 */
 interface SlotSnapshot {
   readonly name: string;
@@ -56,6 +71,7 @@ declare global {
   interface Window {
     __barTransition?: { transition: boolean; slots: SlotSnapshot[] };
     __pseudoTimings?: Record<string, PseudoTiming>;
+    __incomingNames?: string[];
   }
 }
 
@@ -141,6 +157,47 @@ async function recordPseudoTimings(page: Page): Promise<void> {
         window.__pseudoTimings = timings;
       });
     });
+  });
+}
+
+/**
+ * 遷移先の `pagereveal` で、文書にある組の名前を記録する。新しい写しはこの直後に撮られるので、
+ * ここに無い要素は写らない。名前の一覧は描かれている要素 (`transitionNames` と同じ) から取る。
+ */
+async function recordIncomingNames(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    window.addEventListener("pagereveal", (event) => {
+      const transition = (
+        event as Event & { viewTransition?: ViewTransition | null }
+      ).viewTransition;
+      if (transition == null) return;
+      window.__incomingNames = [...document.querySelectorAll("*")]
+        .filter((element) => element.getClientRects().length > 0)
+        .map((element) => getComputedStyle(element).viewTransitionName)
+        .filter((name) => name !== "" && name !== "none");
+    });
+  });
+}
+
+async function incomingNames(page: Page): Promise<string[]> {
+  await expect
+    .poll(() => page.evaluate(() => window.__incomingNames))
+    .not.toBeUndefined();
+  return page.evaluate(() => window.__incomingNames ?? []);
+}
+
+/**
+ * HTML が少しずつ届く回線にする。CSS はもうキャッシュにあるので、組み終わる前の文書を
+ * ブラウザがいつでも描ける状態になる (#932)。実行 iframe は別プロセスなので絞られない。
+ */
+async function slowHtml(page: Page): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  await session.send("Network.enable");
+  await session.send("Network.emulateNetworkConditions", {
+    offline: false,
+    latency: 0,
+    downloadThroughput: SLOW_HTML_BYTES_PER_SECOND,
+    uploadThroughput: -1,
   });
 }
 
@@ -346,6 +403,37 @@ test.describe("作品ページとエディタの行き来", () => {
     const toEditor = await pseudoTimings(page);
     expectSteadyFade(toEditor, "::view-transition-new(sketch-code)");
     expect(toEditor["::view-transition-old(sketch-code)"]).toBeUndefined();
+  });
+
+  test("HTML が少しずつ届いても、組み終わる前の画面を写さない (#932)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await recordIncomingNames(page);
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "E2E 遅い回線の行き来", "public");
+    // 作品ページの CSS もキャッシュに載せてから絞る。
+    await page.locator("#sketch-page-exit").click();
+    await expect(page.locator("#sketch-edit-link")).toBeVisible();
+    await slowHtml(page);
+
+    // 作品ページ → エディタ。帯・実行面・コードの欄がそろって写る。
+    await page.locator("#sketch-edit-link").click();
+    await page.waitForURL(`/edit?sketch=${id}`, { waitUntil: "commit" });
+    expect(await incomingNames(page)).toEqual(
+      expect.arrayContaining([...SERVER_RENDERED, "sketch-code"])
+    );
+
+    // エディタ → 作品ページ (コードは隠して開くので組が無い)。
+    await expect(page.locator("#sketch-page-exit")).toBeVisible();
+    await page.locator("#sketch-page-exit").click();
+    await page.waitForURL((url) => url.pathname.endsWith(`/${id}`), {
+      waitUntil: "commit",
+    });
+    expect(await incomingNames(page)).toEqual(
+      expect.arrayContaining([...SERVER_RENDERED])
+    );
   });
 
   test.describe("動きを減らす設定", () => {
