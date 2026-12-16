@@ -5,6 +5,7 @@
  * 持つのは**失敗をその人の次の一手に変えること**。
  */
 
+import type { ForkInput } from "../../lib/sketches/fork";
 import { readApiFailure } from "../legal/terms-required";
 
 /** フォークできなかった理由。利用者に見せる文言にする。 */
@@ -53,16 +54,19 @@ async function describeFailure(response: Response): Promise<ForkError> {
  *
  * **冪等ではない** (押すたびに Gist と作品が増える)。「1 つの作品から 2 つの派生」は
  * 正当な使い方なのでエンドポイントの側では止めず、二度押しは呼び出し側が塞ぐ。
- *
- * 本文は送らない。派生も CC BY 4.0 で、選ぶものが無い (ADR 0098)。
  */
-export async function forkSketch(sketchId: string): Promise<string> {
+export async function forkSketch(
+  sketchId: string,
+  input: ForkInput
+): Promise<string> {
   let response: Response;
   try {
     response = await fetch(
       `/api/sketches/${encodeURIComponent(sketchId)}/fork`,
       {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
       }
     );
   } catch {

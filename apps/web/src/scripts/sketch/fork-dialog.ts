@@ -1,154 +1,231 @@
-/**
- * フォーク・複製の確認 (Phase 4-3)。
- *
- * 押した瞬間に**自分の GitHub アカウントに Gist が 1 つでき、作品が 1 件増える**。
- * 作品を消す導線はまだ無いので取り消せない。何が起きるかを見せてから進む
- * (`AdoptPanel` と同じ作りで、`.app-dialog` の意匠を共有する)。
- *
- * 自分の作品からの派生だけは GitHub 上のフォークにならない (自分の Gist は自分で
- * fork できない — #44)。**そこは言葉を変える** — 「フォークした」と言いながら
- * GitHub 側にリンクが無いのは嘘になる。
- *
- * 公開範囲の断りをここに書くのは、**押した時点では選ばせないから**。作品は元の
- * 公開範囲を引き継ぐ (#165 からは作った後に変えられる)。黙って進めると「公開は
- * 明示的な選択でなければならない」(`normalizeVisibility`) が崩れる。
- *
- * ライセンスも選ばせない。派生も CC BY 4.0 で (ADR 0098)、そのことだけを言う。
- */
+/** 派生を作る前に、作品名と公開範囲を決める (#975)。 */
 
 import "../../styles/dialog.css";
+import { sketchPath } from "../../lib/sketches/content";
+import type { ForkInput } from "../../lib/sketches/fork";
+import { LICENSE_SHORT_NAME, LICENSE_URL } from "../../lib/sketches/license";
+import { TITLE_MAX_LENGTH, type Visibility } from "../../lib/sketches/sketch";
+import { visibilityLabel } from "../../lib/sketches/sketch-about";
+import { ICONS } from "../../lib/ui/icons";
 import { frameDialog } from "../ui/dialog-frame";
+import type { ForkError } from "./fork-sketch";
 
-import {
-  LICENSE_PLAIN,
-  LICENSE_SCOPE_NOTE,
-  LICENSE_SHORT_NAME,
-} from "../../lib/sketches/license";
-
-/** 派生できなかった理由 (`ForkError` がこの形を持つ)。 */
-export interface ForkFailure {
-  readonly message: string;
+interface ForkSourceSketch {
+  readonly sketchId: string;
+  readonly ownerLogin: string;
+  readonly title: string;
+  readonly visibility: Visibility;
 }
 
-/** フォークを実行する。成功なら null、失敗なら理由を返す。 */
-export type ForkRunner = () => Promise<ForkFailure | null>;
-
-export interface ForkDialogOptions {
-  /** 自分の作品からの派生か (GitHub 上のフォークにはならない)。 */
-  readonly own: boolean;
-  /** 元が公開作品か。引き継ぐ公開範囲を言うのに使う。 */
-  readonly isPublic: boolean;
+/** 参照先を見ても入力中の画面を失わないようにする。 */
+function linkTo(text: string, href: string): HTMLAnchorElement {
+  const link = document.createElement("a");
+  link.href = href;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = text;
+  const icon = document.createElement("span");
+  icon.innerHTML = ICONS.externalLink;
+  link.appendChild(icon);
+  return link;
 }
 
-export class ForkDialog {
-  readonly #dialog: HTMLDialogElement;
-  readonly #proceed = document.createElement("button");
-  readonly #error = document.createElement("p");
-  readonly #run: ForkRunner;
-  #busy = false;
+function visibilityChoice(
+  group: HTMLFieldSetElement,
+  value: Visibility
+): HTMLInputElement {
+  const label = document.createElement("label");
+  const radio = document.createElement("input");
+  radio.type = "radio";
+  radio.name = "visibility";
+  radio.value = value;
+  label.appendChild(radio);
+  label.appendChild(document.createTextNode(visibilityLabel(value)));
+  group.appendChild(label);
+  return radio;
+}
 
-  constructor(run: ForkRunner, options: ForkDialogOptions) {
-    this.#run = run;
-    this.#dialog = this.#build(options);
-    document.body.appendChild(this.#dialog);
+/** 派生元が限定公開なら、公開を選んだときにその点を知らせる。 */
+function visibilityField(sourceVisibility: Visibility) {
+  const group = document.createElement("fieldset");
+  group.className = "fork-visibility";
+  const legend = document.createElement("legend");
+  legend.textContent = "公開範囲";
+  group.appendChild(legend);
+  const listed = visibilityChoice(group, "public");
+  const unlisted = visibilityChoice(group, "unlisted");
+  listed.checked = sourceVisibility === "public";
+  unlisted.checked = !listed.checked;
+
+  const hint = document.createElement("p");
+  hint.id = "fork-unlisted-note";
+  hint.className = "app-note";
+  hint.textContent = "URL を知っている人は誰でも見られます";
+  unlisted.setAttribute("aria-describedby", hint.id);
+  group.appendChild(hint);
+
+  const warning = document.createElement("p");
+  warning.className = "fork-warning";
+  warning.id = "fork-warning";
+  listed.setAttribute("aria-describedby", warning.id);
+  warning.setAttribute("aria-live", "polite");
+  function updateWarning(): void {
+    warning.textContent =
+      sourceVisibility === "unlisted" && listed.checked
+        ? "元の作品は限定公開です。コードや素材、説明文、タグも新しい作品で公開されます。"
+        : "";
   }
+  group.addEventListener("change", updateWarning);
+  group.appendChild(warning);
 
-  open(): void {
-    this.#setError(null);
-    this.#dialog.showModal();
+  return {
+    group,
+    selection: () =>
+      ({
+        visibility: listed.checked ? "public" : "unlisted",
+        sourceVisibility,
+      }) as const,
+    // 作成時に初めて派生元が限定公開だと分かったときは改めて選んでもらう。
+    resetToUnlisted() {
+      sourceVisibility = "unlisted";
+      unlisted.checked = true;
+      updateWarning();
+    },
+  };
+}
+
+/** 閉じたら破棄し、次に開くときはその時点の派生元の値から始める。 */
+export function showForkDialog(
+  source: ForkSourceSketch,
+  run: (input: ForkInput) => Promise<ForkError | null>
+): void {
+  const dialog = document.createElement("dialog");
+  dialog.className = "app-dialog fork-dialog";
+  dialog.id = "fork-dialog";
+  const heading = document.createElement("h2");
+  heading.id = "fork-heading";
+  heading.textContent = "この作品から派生させる";
+  dialog.setAttribute("aria-labelledby", heading.id);
+  // 最初のリンクに飛ばず、スマホのキーボードも開かずに全体を見渡せる。
+  heading.tabIndex = -1;
+  heading.autofocus = true;
+  dialog.appendChild(heading);
+
+  const origin = document.createElement("p");
+  origin.className = "fork-source";
+  origin.textContent = "派生元　";
+  origin.appendChild(
+    linkTo(
+      `@${source.ownerLogin} / ${source.title}`,
+      sketchPath(source.ownerLogin, source.sketchId)
+    )
+  );
+  dialog.appendChild(origin);
+
+  const form = document.createElement("form");
+  const name = document.createElement("label");
+  name.className = "app-field";
+  name.textContent = "作品名";
+  const title = document.createElement("input");
+  title.className = "field";
+  title.name = "title";
+  title.maxLength = TITLE_MAX_LENGTH;
+  title.value = source.title;
+  title.autocomplete = "off";
+  name.appendChild(title);
+  form.appendChild(name);
+
+  const scope = visibilityField(source.visibility);
+  form.appendChild(scope.group);
+
+  const note = document.createElement("p");
+  note.className = "app-note";
+  note.textContent = "あなたの GitHub に新しい Gist を作成します。";
+  form.appendChild(note);
+  const license = document.createElement("p");
+  license.className = "app-note";
+  license.id = "fork-license-note";
+  license.textContent = "ライセンス　";
+  license.appendChild(linkTo(LICENSE_SHORT_NAME, LICENSE_URL));
+  form.appendChild(license);
+
+  const error = document.createElement("p");
+  error.className = "app-dialog-error";
+  error.setAttribute("role", "alert");
+  error.id = "fork-error";
+  form.appendChild(error);
+  form.addEventListener("input", () => {
+    error.textContent = "";
+  });
+
+  const actions = document.createElement("div");
+  actions.className = "app-dialog-actions";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "button";
+  cancel.textContent = "やめる";
+  cancel.addEventListener("click", () => dialog.close());
+  actions.appendChild(cancel);
+  const proceed = document.createElement("button");
+  proceed.type = "submit";
+  proceed.id = "fork-confirm";
+  proceed.className = "button button-primary app-dialog-proceed";
+  proceed.textContent = "派生を作る";
+  actions.appendChild(proceed);
+  form.appendChild(actions);
+  dialog.appendChild(form);
+
+  // 派生は送った数だけ作品を作る。送信中の二度押し・入力変更・取り消しを防ぐ。
+  function setBusy(busy: boolean): void {
+    title.disabled = busy;
+    scope.group.disabled = busy;
+    cancel.disabled = busy;
+    proceed.disabled = busy;
+    proceed.textContent = busy ? "作成中…" : "派生を作る";
   }
-
-  /** 片付ける (公開範囲が変わって作り直すとき)。 */
-  remove(): void {
-    this.#dialog.remove();
-  }
-
-  #setError(message: string | null): void {
-    this.#error.textContent = message ?? "";
-  }
-
-  #setBusy(busy: boolean): void {
-    this.#busy = busy;
-    this.#proceed.disabled = busy;
-    this.#proceed.textContent = busy ? "作成中…" : "派生させる";
-  }
-
-  /**
-   * フォークを試す。
-   *
-   * 失敗してもダイアログは閉じない。閉じると何が起きたのか読む前に消える。
-   */
-  async #fork(): Promise<void> {
-    // 通信の間に連打されても 2 本走らせない。**このエンドポイントは冪等ではない**ので、
-    // 走らせた数だけ Gist と作品が増える。
-    if (this.#busy) return;
-
-    this.#setBusy(true);
-    this.#setError(null);
-    let failure: ForkFailure | null;
-    try {
-      failure = await this.#run();
-    } finally {
-      this.#setBusy(false);
-    }
-    if (failure === null) {
-      this.#dialog.close();
+  dialog.addEventListener("cancel", (event) => {
+    if (proceed.disabled) event.preventDefault();
+  });
+  async function submit(): Promise<void> {
+    if (proceed.disabled) return;
+    if (title.value.trim() === "") {
+      error.textContent = "作品名を入力してください";
+      title.focus();
       return;
     }
-    this.#setError(failure.message);
+    error.textContent = "";
+    setBusy(true);
+    try {
+      const failure = await run({
+        title: title.value,
+        ...scope.selection(),
+      });
+      if (failure === null) {
+        dialog.close();
+        return;
+      }
+      if (failure.code === "source_unlisted") {
+        scope.resetToUnlisted();
+      }
+      error.textContent = failure.message;
+    } finally {
+      setBusy(false);
+    }
   }
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void submit();
+  });
 
-  #build(options: ForkDialogOptions): HTMLDialogElement {
-    const dialog = document.createElement("dialog");
-    dialog.className = "app-dialog";
-    dialog.id = "fork-dialog";
-
-    const heading = document.createElement("h2");
-    heading.textContent = "この作品から派生させる";
-
-    const note = document.createElement("p");
-    note.className = "app-note";
-    note.textContent =
-      "元の作品の最新の版から、あなたの作品として新しく作ります。" +
-      (options.own
-        ? "GitHub には新しい Gist ができます (自分の Gist は自分でフォークできないため、GitHub 上ではフォークになりません)。派生元は p5stage 側に記録されます。"
-        : "GitHub にはあなたの Gist ができ、元の Gist からのフォークとして記録されます。") +
-      `公開範囲は元の作品を引き継ぎ、この作品は${options.isPublic ? "公開" : "限定公開"}になります (作った後に「共有」から変えられます)。`;
-
-    // ライセンスは選ばせない (ADR 0098)。何で出るかと、対象の断りだけを言う。
-    const licenseNote = document.createElement("p");
-    licenseNote.className = "app-note";
-    licenseNote.id = "fork-license-note";
-    licenseNote.textContent = `派生の作品も ${LICENSE_SHORT_NAME} (${LICENSE_PLAIN}) になります。元の作者のクレジットは作品ページと Gist の LICENSE に残ります。${LICENSE_SCOPE_NOTE}`;
-
-    this.#error.className = "app-dialog-error";
-    this.#error.setAttribute("role", "alert");
-    this.#error.id = "fork-error";
-
-    const actions = document.createElement("div");
-    actions.className = "app-dialog-actions";
-
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.className = "button";
-    cancel.textContent = "やめる";
-    cancel.addEventListener("click", () => this.#dialog.close());
-
-    this.#proceed.type = "button";
-    this.#proceed.id = "fork-confirm";
-    this.#proceed.className = "button button-primary app-dialog-proceed";
-    this.#proceed.textContent = "派生させる";
-    this.#proceed.addEventListener("click", () => void this.#fork());
-
-    actions.appendChild(cancel);
-    actions.appendChild(this.#proceed);
-
-    dialog.appendChild(heading);
-    dialog.appendChild(note);
-    dialog.appendChild(licenseNote);
-    dialog.appendChild(this.#error);
-    dialog.appendChild(actions);
-    frameDialog(dialog);
-    return dialog;
-  }
+  document.body.appendChild(dialog);
+  const release = frameDialog(dialog);
+  dialog.addEventListener(
+    "close",
+    () => {
+      release();
+      dialog.remove();
+    },
+    { once: true }
+  );
+  dialog.showModal();
 }

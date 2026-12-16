@@ -13,7 +13,7 @@
  * 実際に複製した版とは違う SHA を刻む)。
  *
  * **派生も CC BY 4.0** (ADR 0098)。親も同じ CC BY なので、選ばせることも縛ることもない。
- * 本文は読まない。できた Gist には `LICENSE` を書き、元の作者・元作品を残す
+ * できた Gist には `LICENSE` を書き、元の作者・元作品を残す
  * (CC BY のクレジット)。
  */
 
@@ -42,11 +42,14 @@ import {
   requireSession,
   requireTermsAccepted,
 } from "../../../../lib/http/api";
+import { readBodyLimited } from "../../../../lib/http/body";
 import { contentFingerprint } from "../../../../lib/sketches/fingerprint";
 import { generateSketchId } from "../../../../lib/sketches/id";
 import { githubOrigins } from "../../../../lib/session/context";
 import {
+  parseForkInput,
   planSketchFork,
+  type ForkInput,
   type ForkRejectionReason,
 } from "../../../../lib/sketches/fork";
 import {
@@ -58,7 +61,7 @@ import { isSketchId } from "../../../../lib/sketches/id";
 import { licenseTextFor } from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
 import { getRevision } from "../../../../lib/sketches/revision-store";
-import type { Sketch } from "../../../../lib/sketches/sketch";
+import { SketchInputError, type Sketch } from "../../../../lib/sketches/sketch";
 import {
   copyTags,
   createSketchFromGist,
@@ -118,6 +121,38 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       409,
       "gist_deleted",
       "この作品の Gist は削除されたため、派生させられません"
+    );
+  }
+
+  // 従来の本文なしの POST は空のストリームで届くこともある。
+  const bytes = await readBodyLimited(request, 4096);
+  if (bytes === null) return jsonError(413, "too_large", "本文が大きすぎます");
+  let input: ForkInput;
+  try {
+    const body: unknown =
+      bytes.length === 0 ? {} : JSON.parse(new TextDecoder().decode(bytes));
+    input = parseForkInput(body, parent);
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return jsonError(400, "invalid_body", "本文を解釈できませんでした");
+    }
+    if (error instanceof SketchInputError) {
+      return jsonError(400, "invalid_input", error.message);
+    }
+    throw error;
+  }
+  const { title, visibility, sourceVisibility } = input;
+  // 共有キャッシュや開いたままの画面で「公開」が初期選択されていても、
+  // 今は限定公開なら注意を見て選び直すまで公開しない (#975)。
+  if (
+    visibility === "public" &&
+    sourceVisibility === "public" &&
+    parent.visibility === "unlisted"
+  ) {
+    return jsonError(
+      409,
+      "source_unlisted",
+      "元の作品が限定公開に変わりました。公開範囲を選び直してください"
     );
   }
 
@@ -219,18 +254,18 @@ export const POST: APIRoute = async ({ params, request, url }) => {
   // 作品の ID を先に決める。`LICENSE` に作品の URL (`/s/<id>`) を書くので、Gist に
   // 書く時点で要る。
   const sketchId = generateSketchId();
-  // 子の公開範囲は親に揃える (下)。限定公開なら自身の URL を書かない。中身とアセットは
+  // 選んだ公開範囲を最初の版から使う。限定公開なら自身の URL を書かない。中身とアセットは
   // 親のファイルをそのまま写す (#395)。派生の派生なら、親より上流の作者も書く (#709)。
   const licenseText = await licenseTextFor(
     env.DB,
     url.origin,
-    { id: sketchId, visibility: parent.visibility },
+    { id: sketchId, visibility },
     auth.session.user.login,
     source.files,
     { newForkOf: parent.id }
   );
 
-  // 作る Gist は常に secret (#165)。作品の公開範囲は親に揃える (下)。
+  // 作品の公開範囲によらず、作る Gist は常に secret (#165)。
   const isPublic = false;
 
   let content: GistContent;
@@ -251,21 +286,21 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       apiOrigin: githubOrigins().api,
       token: auth.session.token,
       files: buildGistFiles(source.files, {
-        title: parent.title,
+        title,
         license: licenseText,
       }),
-      description: gistDescription(parent.title),
+      description: gistDescription(title),
       isPublic,
     });
     content = {
       ...created,
       files: source.files,
       truncated: [],
-      description: gistDescription(parent.title),
+      description: gistDescription(title),
       ownerId: auth.session.user.id,
       isPublic,
       license: licenseText,
-      titleFiles: [titleFileName(parent.title)],
+      titleFiles: [titleFileName(title)],
     };
   } catch (error) {
     if (error instanceof GistError) return fromGistError(error);
@@ -290,12 +325,9 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       env.DB,
       auth.session.user.id,
       {
-        title: parent.title,
+        title,
         description: parent.description,
-        // **親に揃える** (#165)。公開範囲は Gist から切り離したので、できた Gist の
-        // 公開・secret に引きずられない。
-        // 限定公開の親から公開の作品ができる (意図しない昇格) こともない。
-        visibility: parent.visibility,
+        visibility,
       },
       content.id,
       content.isPublic,
