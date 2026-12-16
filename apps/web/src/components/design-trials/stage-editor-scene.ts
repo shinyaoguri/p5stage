@@ -1391,8 +1391,8 @@ export function mountStageEditor(
     if (!sel) {
       insEl.innerHTML = `${head("なし")}<div class="se-ins">
         <p class="se-muted">3D のビューかシーンの一覧で、立体・面・プロジェクタを選ぶ。</p>
-        <p class="se-callout">一覧の数字は「プロジェクタの番号 · その面の何 % に光が届くか」。プロジェクタ 1 台の像は面をまたいで当たり、手前の物の影になる所には届かない。</p>
-        <p class="se-muted">立体を足すと、その面がそのまま投影面になる。面に作品のどこを映すかは Cast で決める。</p>
+        <p class="se-callout">一覧の数字は「プロジェクタの番号 · 投影面の何 % に光が届くか」。プロジェクタ 1 台の像は面をまたいで当たり、手前の物の影になる所には届かない。</p>
+        <p class="se-muted">立体を足すと、それぞれの面がそのまま投影面になる。面に作品のどこを映すかは Cast で決める。</p>
       </div>`;
       return;
     }
@@ -1442,7 +1442,7 @@ export function mountStageEditor(
       else if (hits.length > 1)
         note = `<p class="se-callout">${hits.length} 台の光が重なる。どれの像を使うか、境目をぼかすかは、マッピングを作る人が Cast で決める。</p>`;
       else if (first.h.frac < 0.97)
-        note = `<p class="se-callout">この面の ${pct(first.h.frac)}% にしか届かない (残りは影か像の外)。像の中で面が途中で切れる。</p>`;
+        note = `<p class="se-callout">この投影面の ${pct(first.h.frac)}% にしか届かない (残りは影か像の外)。像の中で面が途中で切れる。</p>`;
       else
         note = `<p class="se-muted">プロジェクタ ${first.i + 1} だけで面の全体に届く。</p>`;
       const name =
