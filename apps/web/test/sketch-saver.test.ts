@@ -12,6 +12,7 @@ import {
   SketchSaver,
   type SaveState,
 } from "../src/scripts/sketch/sketch-saver";
+import { formatSavedAt } from "../src/scripts/ui/format-saved-at";
 
 const FILES = { "index.html": "<!doctype html>", "sketch.js": "// hi" };
 
@@ -1385,6 +1386,109 @@ describe("GitHub のレート制限で断られたとき (#705)", () => {
     expect(calls).toHaveLength(1);
     // 「自動で保存します」と言ったまま残さない。
     expect(saver.state.status).toBe("dirty");
+  });
+});
+
+describe("利用者ごとの保存の上限で断られたとき (#960)", () => {
+  const ID = "SKETCH0000000000";
+  const RUN_A = { ...FILES, "sketch.js": "// A" };
+  const RUN_B = { ...FILES, "sketch.js": "// B" };
+
+  const refusal = (retryAfter: string) =>
+    Response.json(
+      { error: "save_rate_limit", message: "上限" },
+      { status: 429, headers: { "Retry-After": retryAfter } }
+    );
+
+  function setup(retryAfter: string) {
+    const api = { refuse: true };
+    const calls = stubApi({
+      put: () =>
+        api.refuse ? refusal(retryAfter) : Response.json({ gist: GIST }),
+    });
+    let current: Record<string, string> = FILES;
+    const saver = new SketchSaver({
+      getFiles: () => current,
+      onState: () => {},
+      sketchId: ID,
+    });
+    const run = (files: Record<string, string>) => {
+      current = files;
+      saver.markDirty();
+      saver.scheduleSave(files);
+    };
+    return { api, calls, saver, run };
+  }
+
+  it("上限に達したことと再開の目安を知らせ、空いたら最後の実行を 1 回送る", async () => {
+    vi.setSystemTime(new Date(2026, 11, 16, 10, 0, 0));
+    const { api, calls, saver, run } = setup("200");
+    saver.adopt(ID, GIST, FILES);
+    run(RUN_A);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(saver.state.status).toBe("error");
+    expect(saver.state.message).toBe(
+      // 再開の目安は分に切り上げる (10:03:20 → 10:04)。
+      `保存の回数が 1 時間あたりの上限 (360 回) に達しました。${formatSavedAt(
+        new Date(2026, 11, 16, 10, 4, 0).getTime()
+      )} を過ぎたら自動で保存します`
+    );
+
+    api.refuse = false;
+    run(RUN_B);
+    await vi.advanceTimersByTimeAsync(199_000);
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.body).toMatchObject({ files: RUN_B });
+    expect(saver.state.status).toBe("saved");
+  });
+
+  it("続けて断られても待ちを延ばさない (空く時刻はサーバーが数えている)", async () => {
+    const { calls, saver, run } = setup("30");
+    saver.adopt(ID, GIST, FILES);
+    run(RUN_A);
+    await vi.advanceTimersByTimeAsync(1_500);
+    for (let refused = 2; refused <= 4; refused += 1) {
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(calls).toHaveLength(refused);
+    }
+  });
+
+  it("上限で待った後の GitHub の制限は、倍々に延ばす数を持ち越さない", async () => {
+    const api = { mode: "quota" as "quota" | "github" | "ok" };
+    const calls = stubApi({
+      put: () => {
+        if (api.mode === "quota") return refusal("30");
+        if (api.mode === "github")
+          return Response.json(
+            { error: "github_rate_limit", message: "制限中" },
+            { status: 429, headers: { "Retry-After": "60" } }
+          );
+        return Response.json({ gist: GIST });
+      },
+    });
+    const saver = new SketchSaver({
+      getFiles: () => RUN_A,
+      onState: () => {},
+      sketchId: ID,
+    });
+    saver.adopt(ID, GIST, FILES);
+    saver.markDirty();
+    saver.scheduleSave(RUN_A);
+    await vi.advanceTimersByTimeAsync(1_500);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(calls).toHaveLength(2);
+
+    api.mode = "github";
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(calls).toHaveLength(3);
+    expect(saver.state.message).toContain("GitHub の利用制限に達しました");
+    // GitHub の初回の拒否なので、延ばさずに 60 秒。
+    api.mode = "ok";
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(4);
+    expect(saver.state.status).toBe("saved");
   });
 });
 

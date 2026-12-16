@@ -61,6 +61,10 @@ import { isSketchId } from "../../../../lib/sketches/id";
 import { licenseTextFor } from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
 import { getRevision } from "../../../../lib/sketches/revision-store";
+import {
+  gistSaveLimitedResponse,
+  reserveGistSave,
+} from "../../../../lib/sketches/save-quota";
 import type { Sketch } from "../../../../lib/sketches/sketch";
 import {
   describeParent,
@@ -330,13 +334,20 @@ async function updateAttached(
   files: SketchFiles,
   license: string,
   baseRevision: string
-): Promise<{ revision: GistRevision } | { conflict: string }> {
+): Promise<
+  { revision: GistRevision } | { conflict: string } | { limited: number }
+> {
   // 今 Gist にあるファイル名を先に見る。PATCH は**送らなかったファイルを残す**ので、
   // これが無いとエディタで消したファイルが Gist に残り、次に開くと甦る。
   // ここは所有者の保存経路なので条件付き GET にしない。差分を作るには
   // 「今 Gist にある名前」が要り、304 では手に入らない。
   const current = await fetchGist(apiOrigin, token, gistId);
   if (current.revision !== baseRevision) return { conflict: current.revision };
+
+  // 利用者ごとの保存の上限 (#960 / ADR 0148)。数えるのは PATCH を送る直前。競合で
+  // 断った保存は GitHub に何も作っていないので数えない。
+  const quota = await reserveGistSave(env.DB, sketch.ownerId, Date.now());
+  if (!quota.ok) return { limited: quota.retryAfterSeconds };
 
   const revision = await updateGist({
     apiOrigin,
@@ -445,6 +456,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
       baseRevision
     );
     if ("conflict" in updated) return revisionConflict(updated.conflict);
+    if ("limited" in updated) return gistSaveLimitedResponse(updated.limited);
     const { revision } = updated;
     const published = await publishRevision(
       sketch.id,

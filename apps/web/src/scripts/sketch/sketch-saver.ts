@@ -15,7 +15,8 @@
  *   ので送らない (ライブの観覧者が、作者の画面で動いていないコードを受け取らないため)
  *
  * GitHub のレート制限で断られたら、明けるまで**どちらも送らない** (#705)。制限中に
- * 送り続けると、その人だけでなく連携 (OAuth App) ごと締め出されうる。
+ * 送り続けると、その人だけでなく連携 (OAuth App) ごと締め出されうる。p5stage の
+ * 利用者ごとの保存の上限 (1 時間に 360 回 — #960) で断られたときも同じように待つ。
  */
 
 import type { SketchFiles } from "@p5stage/shared";
@@ -43,7 +44,31 @@ const RATE_LIMIT_DEFAULT_SECONDS = 60;
 /** 続けて断られて待ちを延ばすときの上限の秒数 (#705)。 */
 const RATE_LIMIT_MAX_BACKOFF_SECONDS = 60 * 60;
 
+/**
+ * 利用者ごとの保存の上限に達したときの知らせ (#960)。数はサーバーの `GIST_SAVE_LIMIT`
+ * (`lib/sketches/save-quota.ts`) と揃える。
+ */
+const QUOTA_LIMITED_MESSAGE =
+  "保存の回数が 1 時間あたりの上限 (360 回) に達しました";
+
 const MINUTE_MS = 60_000;
+
+/**
+ * 保存を待たせる制限の種類。
+ *
+ * - `github` … GitHub のレート制限で断られた (#705)。空く時刻は GitHub の言う目安で、
+ *   待ったのにまた断られたら待ちを延ばす
+ * - `quota` … p5stage の、利用者ごとの保存の上限 (1 時間に 360 回 — #960 / ADR 0148) に
+ *   達した。空く時刻はサーバーが数えて分かっているので、延ばさない
+ */
+type SaveLimit = "github" | "quota";
+
+/** 断られた応答の種類から、待たせる制限の種類を引く。待たせない失敗は null。 */
+function saveLimitOf(code: string | null): SaveLimit | null {
+  if (code === "github_rate_limit") return "github";
+  if (code === "save_rate_limit") return "quota";
+  return null;
+}
 
 export type SaveStatus =
   /** 一度も保存していない (Gist がまだ無い)。 */
@@ -257,11 +282,13 @@ export class SketchSaver {
    */
   #termsBlocked = false;
   /**
-   * GitHub のレート制限が明ける時刻 (#705)。制限されていなければ null。
+   * GitHub のレート制限 (#705) か保存の上限 (#960) が明ける時刻。制限されていなければ null。
    *
-   * 制限は作品ではなく利用者のトークンに掛かるので、別の作品へ切り替えても下ろさない。
+   * どちらも作品ではなく利用者に掛かるので、別の作品へ切り替えても下ろさない。
    */
   #limitedUntil: number | null = null;
+  /** 待っている制限の種類。知らせる文言を分ける。 */
+  #limitKind: SaveLimit = "github";
   /** 明けたら送り直すためのタイマー。間引きの予約 (`#timer`) とは別に持つ。 */
   #limitTimer: ReturnType<typeof setTimeout> | null = null;
   /** レート制限で続けて断られた回数。保存が通ったら 0 に戻す。 */
@@ -680,15 +707,18 @@ export class SketchSaver {
       );
 
       // 通信の間に別の作品へ切り替わっていたら、この結果は今の状態ではない。ただし
-      // レート制限だけは利用者に掛かるので、切り替わっていても覚える (#705)。
+      // レート制限と保存の上限は利用者に掛かるので、切り替わっていても覚える
+      // (#705 / #960)。
       if (generation !== this.#generation && response.status !== 429) return;
 
       if (!response.ok) {
         const failure = await describeFailure(response);
-        const limited = failure.code === "github_rate_limit";
-        if (limited) this.#startRateLimit(response.headers.get("Retry-After"));
+        const limited = saveLimitOf(failure.code);
+        if (limited !== null) {
+          this.#startRateLimit(response.headers.get("Retry-After"), limited);
+        }
         if (generation !== this.#generation) return;
-        if (limited) {
+        if (limited !== null) {
           // 送れなかった中身を、明けたときに送る分として残す。通信の間に保存を押した・
           // 実行したなら、新しいそちらを送る。
           this.#holdForRateLimit(
@@ -799,7 +829,7 @@ export class SketchSaver {
     this.#onTermsRequired?.(version);
   }
 
-  /** GitHub のレート制限が明けるのを待っているか (#705)。 */
+  /** GitHub のレート制限か保存の上限が明けるのを待っているか (#705 / #960)。 */
   #rateLimited(): boolean {
     if (this.#limitedUntil === null) return false;
     if (Date.now() < this.#limitedUntil) return true;
@@ -811,23 +841,29 @@ export class SketchSaver {
   /**
    * レート制限で断られた。明けるまで送るのを止める (#705)。
    *
-   * 待つのは GitHub の示す秒数 (`Retry-After`)。待ったのにまた断られたら、倍々に延ばす
-   * (1 時間まで。GitHub がそれより長く言えば、そちらに従う)。
+   * 待つのは断った側の示す秒数 (`Retry-After`)。GitHub に待ったのにまた断られたら、
+   * 倍々に延ばす (1 時間まで。GitHub がそれより長く言えば、そちらに従う)。p5stage の
+   * 保存の上限 (`quota`) は、次の枠が空く時刻をサーバーが数えて返すので延ばさない (#960)。
    */
-  #startRateLimit(retryAfter: string | null): void {
+  #startRateLimit(retryAfter: string | null, kind: SaveLimit): void {
     const parsed = Number(retryAfter);
     const base =
       Number.isFinite(parsed) && parsed > 0
         ? parsed
         : RATE_LIMIT_DEFAULT_SECONDS;
-    const backoff = Math.min(
-      base * 2 ** this.#limitStreak,
-      RATE_LIMIT_MAX_BACKOFF_SECONDS
-    );
-    this.#limitStreak += 1;
+    let wait = base;
+    if (kind === "github") {
+      const backoff = Math.min(
+        base * 2 ** this.#limitStreak,
+        RATE_LIMIT_MAX_BACKOFF_SECONDS
+      );
+      this.#limitStreak += 1;
+      wait = Math.max(base, backoff);
+    }
 
     this.#clearRateLimit();
-    const waitMs = Math.max(base, backoff) * 1000;
+    this.#limitKind = kind;
+    const waitMs = wait * 1000;
     this.#limitedUntil = Date.now() + waitMs;
     this.#limitTimer = setTimeout(() => this.#resumeAfterRateLimit(), waitMs);
   }
@@ -851,8 +887,12 @@ export class SketchSaver {
     // 出すのは分まで。秒を切り捨てると、言った時刻に押しても断られる。
     const until =
       Math.ceil((this.#limitedUntil ?? Date.now()) / MINUTE_MS) * MINUTE_MS;
+    const reason =
+      this.#limitKind === "quota"
+        ? QUOTA_LIMITED_MESSAGE
+        : "GitHub の利用制限に達しました";
     this.#fail(
-      `GitHub の利用制限に達しました。${formatSavedAt(until)} を過ぎたら` +
+      `${reason}。${formatSavedAt(until)} を過ぎたら` +
         (saved ? "自動で保存します" : "、もう一度保存してください")
     );
   }
