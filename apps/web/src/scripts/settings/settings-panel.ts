@@ -25,7 +25,7 @@
  * ものではなく、最初に自分の見え方を決めたら以降はほとんど押さない。右上に出したまま
  * にする理由が無いので、同じ「自分の持ち物」であるアカウントメニューへまとめる
  * (作品に属するものは帯の「情報」と「共有」が持つ、という #87 の分け方はそのまま)。
- * 開くボタンの作りは AssetsPanel と同じ (scripts/assets/assets-panel.ts の `menuItem`)。
+ * 開くボタンはメニューの共通の項目 (scripts/ui/menu.ts の `makeMenuItem`) で作る。
  */
 
 import { ICONS } from "../../lib/ui/icons";
@@ -43,7 +43,6 @@ import {
 import { DEFAULT_SETTINGS, withSetting } from "./settings";
 import { createColorSchemeSelect } from "../ui/color-scheme";
 import { focusMenuOpener, makeMenuItem, setMenuItemLabel } from "../ui/menu";
-import { exclusiveDrawer } from "../ui/drawer-exclusive";
 import { createDrawerHead } from "../ui/drawer-head";
 
 export interface SettingsPanelOptions {
@@ -135,13 +134,7 @@ export class SettingsPanel {
     return this.#toggle;
   }
 
-  /** ほかのドロワーが開いたら閉じる (#541 — 右端で重ならないように)。 */
-  readonly #announceOpen = exclusiveDrawer(() => {
-    if (this.#open) this.close();
-  });
-
   open(): void {
-    this.#announceOpen();
     this.#open = true;
     this.#renderChrome();
   }
@@ -178,7 +171,7 @@ export class SettingsPanel {
     // フォーカスも読み上げも届かないようにする。
     this.#body.toggleAttribute("inert", !this.#open);
     this.#toggle.setAttribute("aria-expanded", String(this.#open));
-    // 開いている項目の目印 (アセットの項目と同じ扱い)。
+    // 開いている項目の目印。
     this.#toggle.classList.toggle("is-active", this.#open);
     setMenuItemLabel(
       this.#toggle,
