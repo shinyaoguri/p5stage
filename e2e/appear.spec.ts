@@ -2,8 +2,8 @@
  * 枠と十字の SVG と、出現の動き「十字 → 線 → 中身」(#416、ADR 0064 追記) の回帰テスト。
  *
  * 時刻表の値そのものは Vitest (`apps/web/test/appear-schedule.test.ts`) が見る。ここでは
- * 実物のブラウザで、メニューとダイアログが SVG を持つこと、閉じ方 (メニューは開く動きを
- * 200ms で逆に再生する・ダイアログは即時)、連打で動きを積まないこと、動きを減らす
+ * 実物のブラウザで、メニューとダイアログが SVG を持つこと、閉じ方 (メニューは全体を
+ * 200ms で薄くする — ADR 0154・ダイアログは即時)、連打で動きを積まないこと、動きを減らす
  * 設定では動かさないことを見る。
  *
  * 動きの数は Web Animations の `getAnimations({ subtree: true })` を面に対して数える
@@ -15,8 +15,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { openAccountMenu, openEditor } from "./helpers";
 
 /**
- * 枠と十字を描くドロップダウン (`DropdownMenu`)。帯の右端のメニューはネイティブの
- * `popover` になったので (ADR 0099 決定 5)、帯の「共有」で見る。保存前のエディタでも
+ * 枠と十字を描くドロップダウン (`DropdownMenu`)。帯の右端のメニューも同じ部品だが
+ * (ADR 0154)、ここでは帯の「共有」で見る。保存前のエディタでも
  * 出ている (ADR 0110 決定 2)。「ファイル」のメニューで見ていた頃は、それを消した
  * (ADR 0115)。
  */
@@ -39,7 +39,7 @@ async function waitSettled(page: Page, selector: string): Promise<void> {
 }
 
 test.describe("出現の動き", () => {
-  test("メニューは枠の線と十字を 1 枚の SVG に描き、十字 → 線 → 中身で現れる", async ({
+  test("メニューは枠の線と十字を 1 枚の SVG に描き、線 → 面 → 中身で現れる", async ({
     page,
   }) => {
     await page.goto("/@e2e-author/E2EPublicSketch0");
@@ -62,6 +62,21 @@ test.describe("出現の動き", () => {
     await waitSettled(page, MENU);
     await expect(panel).toBeVisible();
 
+    // パネルは top layer に出て (popover)、開閉ボタンの下に右端をそろえて置かれる。
+    expect(await panel.evaluate((el) => el.matches(":popover-open"))).toBe(
+      true
+    );
+    const [panelBox, toggleBox] = await Promise.all([
+      panel.boundingBox(),
+      page.locator(MENU_TOGGLE).boundingBox(),
+    ]);
+    expect(panelBox!.y).toBeGreaterThan(toggleBox!.y + toggleBox!.height);
+    expect(
+      Math.abs(
+        panelBox!.x + panelBox!.width - (toggleBox!.x + toggleBox!.width)
+      )
+    ).toBeLessThan(1);
+
     // 十字の中心は線の中心に乗る (同じ座標で描いている)。
     const aligned = await page.evaluate((target) => {
       const svg = document.querySelector(`${target} > svg.frame`);
@@ -77,7 +92,7 @@ test.describe("出現の動き", () => {
     expect(aligned).toBe(true);
   });
 
-  test("開き切ったメニューも、開く動きを等速で逆に再生してから隠す (#499)", async ({
+  test("開き切ったメニューは、閉じると全体を 200ms で薄くしてから消える (ADR 0154)", async ({
     page,
   }) => {
     await page.goto("/@e2e-author/E2EPublicSketch0");
@@ -89,33 +104,36 @@ test.describe("出現の動き", () => {
     const result = await page.evaluate(async (target) => {
       const panel = document.querySelector<HTMLElement>(target);
       if (panel === null) throw new Error("メニューが無い");
+      const drawn = (): boolean => getComputedStyle(panel).display !== "none";
       document.querySelector<HTMLElement>("#share-toggle")?.click();
-      const animations = panel.getAnimations({ subtree: true });
-      await Promise.all(animations.map((animation) => animation.ready));
-      const reversing =
-        animations.length > 0 &&
-        animations.every((animation) => animation.playbackRate === -1);
-      const hiddenRightAway = panel.hidden;
+      const closed = !panel.matches(":popover-open");
+      const drawnRightAway = drawn();
+      // 枠や中身を逆に再生しない (薄くするのはパネル全体の CSS)。
+      const reversing = panel
+        .getAnimations({ subtree: true })
+        .some((animation) => animation.playbackRate < 0);
       const start = performance.now();
-      while (!panel.hidden && performance.now() - start < 2000) {
+      while (drawn() && performance.now() - start < 2000) {
         await new Promise((resolve) => requestAnimationFrame(resolve));
       }
       return {
+        closed,
+        drawnRightAway,
         reversing,
-        hiddenRightAway,
-        hiddenAfter: performance.now() - start,
+        goneAfter: performance.now() - start,
         left: panel.getAnimations({ subtree: true }).length,
       };
     }, MENU);
 
-    expect(result.reversing).toBe(true);
-    expect(result.hiddenRightAway).toBe(false);
-    // 200ms の動きを逆に戻し切って隠れる (描画の間隔ぶんの余裕を見る)。
-    expect(result.hiddenAfter).toBeLessThan(500);
+    expect(result.closed).toBe(true);
+    expect(result.drawnRightAway).toBe(true);
+    expect(result.reversing).toBe(false);
+    // 200ms で薄くし終えて消える (描画の間隔ぶんの余裕を見る)。
+    expect(result.goneAfter).toBeLessThan(500);
     expect(result.left).toBe(0);
   });
 
-  test("開く途中で閉じると逆に戻してから隠し、連打しても動きを積まない", async ({
+  test("開く途中で閉じるとその姿のまま止めて薄くし、連打しても動きを積まない", async ({
     page,
   }) => {
     await page.goto("/@e2e-author/E2EPublicSketch0");
@@ -128,38 +146,43 @@ test.describe("出現の動き", () => {
       const count = (): number => panel.getAnimations({ subtree: true }).length;
       const wait = (ms: number): Promise<void> =>
         new Promise((resolve) => setTimeout(resolve, ms));
+      // 開く動きは、表示が組み上がった後 (`toggle` イベント) に始まる。
+      const frame = (): Promise<void> =>
+        new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
       toggle.click();
+      await frame();
       const once = count();
-      // 開閉を 4 回重ねて (開いたまま) 終える。動きは作り直さず 1 組のまま。
-      for (let i = 0; i < 4; i++) toggle.click();
+      // 開閉を 4 回重ねて (開いたまま) 終える。動きは 1 組のまま。
+      for (let i = 0; i < 4; i++) {
+        toggle.click();
+        await frame();
+      }
       const mashed = count();
 
-      await wait(80);
-      toggle.click(); // 開く途中で閉じる (開く動きは 200ms。80ms 分を等速で戻す)
-      // 速さの変更 (`updatePlaybackRate`) は保留され、`ready` で効く。それを待って見る。
+      await wait(60);
+      toggle.click(); // 開く途中で閉じる (開く動きは 200ms)
       const animations = panel.getAnimations({ subtree: true });
-      await Promise.all(animations.map((animation) => animation.ready));
-      const reversing =
+      const held =
         animations.length > 0 &&
-        animations.every((animation) => animation.playbackRate < 0);
-      const hiddenRightAway = panel.hidden;
+        animations.every((animation) => animation.playState === "paused");
+      const drawnRightAway = getComputedStyle(panel).display !== "none";
       await wait(500);
       return {
         once,
         mashed,
-        reversing,
-        hiddenRightAway,
-        hiddenLater: panel.hidden,
+        held,
+        drawnRightAway,
+        goneLater: getComputedStyle(panel).display === "none",
         left: count(),
       };
     }, MENU);
 
     expect(result.once).toBeGreaterThan(0);
     expect(result.mashed).toBe(result.once);
-    expect(result.reversing).toBe(true);
-    expect(result.hiddenRightAway).toBe(false);
-    expect(result.hiddenLater).toBe(true);
+    expect(result.held).toBe(true);
+    expect(result.drawnRightAway).toBe(true);
+    expect(result.goneLater).toBe(true);
     expect(result.left).toBe(0);
   });
 

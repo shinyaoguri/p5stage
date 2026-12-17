@@ -39,6 +39,7 @@ export const DIALOG_RATE = 0.5;
  * メニューが出揃うまでの長さ (ms、#499)。倍率ではなく**全体の長さを固定**する —
  * 倍率だと項目が増えるほど延び、等倍では項目の多いメニュー (アカウント) で 1.5 秒ほど
  * 待たされた。メニューはダイアログより頻繁に開くので、項目数によらず 200ms で出揃わせる。
+ * 時刻表は `menuSchedule` (開閉ボタンの側から描く — ADR 0154)。
  */
 export const MENU_DURATION = 200;
 
@@ -62,26 +63,27 @@ export type AppearPart =
   | { readonly kind: "ground" }
   | { readonly kind: "item"; readonly index: number };
 
-/** 1 つの部品の出番。`easing` は形の変化 (伸びる・縮む) に掛け、不透明度は常に等速。 */
+/**
+ * 1 つの部品の出番。`easing` は形の変化 (伸びる・縮む) に掛け、不透明度は常に等速。
+ *
+ * `reverse` の線は終点の側から伸びる。線の座標 (`lib/ui/frame-geometry.ts`) は上と下が
+ * 左 → 右、左と右が上 → 下に引いてあるので、右から伸ばす上と下の線に付ける (`menuSchedule`)。
+ */
 export interface AppearStep {
   readonly part: AppearPart;
   readonly delay: number;
   readonly duration: number;
   readonly easing: string;
+  readonly reverse?: boolean;
 }
 
 export interface AppearScheduleOptions {
   /** 表のすべての時刻に掛ける倍率 (既定 1)。ダイアログは `DIALOG_RATE`。 */
   readonly rate?: number;
-  /**
-   * 全体の長さ (ms)。渡すと `rate` の代わりに、表の全体がこの長さに収まる倍率を掛ける
-   * (項目数によらず同じ長さで出揃う)。メニューは `MENU_DURATION`。
-   */
-  readonly duration?: number;
 }
 
 /**
- * 中身が `itemCount` 項目のときの時刻表。
+ * 中身が `itemCount` 項目のときの時刻表 (ダイアログなど。メニューは `menuSchedule`)。
  *
  * | 部品 | 区間 |
  * |---|---|
@@ -93,7 +95,7 @@ export interface AppearScheduleOptions {
  *
  * 全体は 880ms (中身が 1 項目のとき) で、1 項目増えるごとに 80ms 延びる。
  * 中身が 0 項目でも枠と地は同じ時刻で出る。`rate` を渡すと、すべての時刻に掛ける
- * (並びと緩急は変わらない)。`duration` を渡すと、全体がその長さになる倍率を掛ける。
+ * (並びと緩急は変わらない)。
  */
 export function appearSchedule(
   itemCount: number,
@@ -136,10 +138,85 @@ export function appearSchedule(
     });
   }
 
-  const rate =
-    options.duration === undefined
-      ? (options.rate ?? 1)
-      : options.duration / appearDuration(steps);
+  return scaled(steps, options.rate ?? 1);
+}
+
+/**
+ * メニューの表の区間 (ms)。起点 (右上) の側の線が先、反対の側の線が後。
+ * 面 (地) と中身の始まりは `appearSchedule` と同じ。
+ */
+const MENU_LINE_NEAR = { start: 0, end: 400 } as const;
+const MENU_LINE_FAR = { start: 240, end: 640 } as const;
+/** 十字が出始める時刻。起点は 0、線が届く角はその手前、最後の角 (左下) は線が閉じる頃。 */
+const MENU_CROSS_START: Readonly<Record<Corner, number>> = {
+  "top-right": 0,
+  "top-left": 320,
+  "bottom-right": 320,
+  "bottom-left": 560,
+};
+const MENU_LINES: ReadonlyArray<{
+  readonly side: Side;
+  readonly span: { readonly start: number; readonly end: number };
+  readonly reverse: boolean;
+}> = [
+  { side: "top", span: MENU_LINE_NEAR, reverse: true },
+  { side: "right", span: MENU_LINE_NEAR, reverse: false },
+  { side: "left", span: MENU_LINE_FAR, reverse: false },
+  { side: "bottom", span: MENU_LINE_FAR, reverse: true },
+];
+
+/**
+ * メニューの時刻表 (ADR 0154、#402 で選んだ案 B)。
+ *
+ * **開閉ボタンの側 (右上) を起点に描く**。右上の十字が打たれ、上と右の線がその角から伸び、
+ * 残りの線 (左と下) が後を追って左下で閉じる。角の十字は線が届く頃に出る。そのあと面と
+ * 中身が出る (線 → 面 → 文字)。
+ *
+ * 全体は項目数によらず `MENU_DURATION` (200ms) に収める (#499)。
+ */
+export function menuSchedule(itemCount: number): AppearStep[] {
+  const steps: AppearStep[] = [];
+
+  for (const corner of CORNERS) {
+    steps.push({
+      part: { kind: "cross", corner },
+      delay: MENU_CROSS_START[corner],
+      duration: DUR_CROSS,
+      easing: EASE_OUT,
+    });
+  }
+
+  for (const { side, span, reverse } of MENU_LINES) {
+    steps.push({
+      part: { kind: "line", side },
+      delay: span.start,
+      duration: span.end - span.start,
+      easing: EASE_OUT,
+      ...(reverse ? { reverse } : {}),
+    });
+  }
+
+  steps.push({
+    part: { kind: "ground" },
+    delay: GROUND.start,
+    duration: GROUND.end - GROUND.start,
+    easing: "linear",
+  });
+
+  for (let index = 0; index < itemCount; index++) {
+    steps.push({
+      part: { kind: "item", index },
+      delay: ITEM_START + DUR_STAGGER * index,
+      duration: DUR_FADE,
+      easing: "linear",
+    });
+  }
+
+  return scaled(steps, MENU_DURATION / appearDuration(steps));
+}
+
+/** すべての時刻に倍率を掛ける (並びと緩急は変えない)。 */
+function scaled(steps: AppearStep[], rate: number): AppearStep[] {
   if (rate === 1) return steps;
   return steps.map((step) => ({
     ...step,

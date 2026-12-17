@@ -5,7 +5,8 @@
  * スマホの横向き (844×390) では、ログイン中のメニュー (サイトの群・アカウントの節・
  * エディタの設定・ログアウト) が表示領域の高さを超える。器は `position: fixed` なので、
  * 器の外 (ページ) をスクロールしても動かない。器の高さを帯の下から表示領域の下端までに
- * 抑え、内側を縦にスクロールさせる。
+ * 抑え、内側 (`.menu-body`) を縦にスクロールさせる。枠の SVG は外の器に付いたまま
+ * (ADR 0154)。
  *
  * CSS は実ブラウザでしか確かめられない (vitest は DOM を持たない) のでここに置く。
  */
@@ -26,9 +27,9 @@ async function menuFitsViewport(page: Page): Promise<boolean> {
 
 /** 器の内側がスクロールしているか (中身が器より背が高いか)。 */
 function menuScrolls(page: Page): Promise<boolean> {
-  return menu(page).evaluate(
-    (element) => element.scrollHeight > element.clientHeight
-  );
+  return menu(page)
+    .locator(":scope > .menu-body")
+    .evaluate((element) => element.scrollHeight > element.clientHeight);
 }
 
 /** 要素の上端と下端が表示領域の内側にあるか。 */
@@ -86,4 +87,51 @@ test.describe("帯の右端のメニューの高さ (#672)", () => {
       expect(await inViewport(page, menu(page).locator("#logout"))).toBe(true);
     });
   }
+});
+
+test.describe("帯の右端のメニューの枠と閉じ方 (ADR 0154)", () => {
+  test("ほかのメニューと同じ SVG の枠で開き、閉じると短く薄くなって消える", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await openAccountMenu(page);
+
+    // 枠は SVG (drawFrame) で、CSS の枠 (JS が無いときの代わり) は付かない。
+    await expect(menu(page).locator(":scope > svg.frame")).toBeAttached();
+    await expect(menu(page)).toHaveCSS("border-top-width", "0px");
+
+    const toggle = page.locator("#account-menu-toggle");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const result = await menu(page).evaluate(async (panel) => {
+      const start = performance.now();
+      (panel as HTMLElement).hidePopover();
+      const expanded = document
+        .querySelector("#account-menu-toggle")
+        ?.getAttribute("aria-expanded");
+      const stillDrawn = getComputedStyle(panel).display !== "none";
+      while (
+        getComputedStyle(panel).display !== "none" &&
+        performance.now() - start < 2000
+      ) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      return { expanded, stillDrawn, gone: performance.now() - start };
+    });
+    // 開閉ボタンの状態は閉じた瞬間に変わり (`beforetoggle`)、描画は薄くなる間だけ残る。
+    expect(result.expanded).toBe("false");
+    expect(result.stillDrawn).toBe(true);
+    expect(result.gone).toBeLessThan(600);
+  });
+
+  test("実行 iframe の上を押したときのように窓からフォーカスが外れたら閉じる", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await openAccountMenu(page);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await expect(page.locator("#account-menu-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+  });
 });

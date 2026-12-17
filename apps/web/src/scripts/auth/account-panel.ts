@@ -24,6 +24,7 @@ import { LIKES_PATH, userPath } from "../../lib/sketches/content";
 import { STUDIOS_PATH } from "../../lib/studios/paths";
 import { buildConsentDialog } from "./consent-dialog";
 import { makeMenuItem, makeMenuLink, makeMenuSeparator } from "../ui/menu";
+import { bindMenuPopover, type MenuPopover } from "../ui/popover-menu";
 import { setToolbarButtonIcon } from "../ui/toolbar-button";
 
 /** 認可の結果を伝えるクエリ (`callback.ts` が付ける)。 */
@@ -57,7 +58,7 @@ function sameTabLink(
 export class AccountPanel {
   readonly #host: HTMLElement;
   readonly #toggle: HTMLButtonElement;
-  readonly #panel: HTMLElement;
+  readonly #menu: MenuPopover;
   readonly #consent: HTMLDialogElement;
   /** 誰としてログインしているか。アイコンでは言えないので文字で持つ。 */
   readonly #who: HTMLParagraphElement;
@@ -89,7 +90,6 @@ export class AccountPanel {
       throw new Error("帯の右端のメニュー (BarMenu.astro) がありません");
     }
     this.#toggle = toggle;
-    this.#panel = panel;
 
     this.#consent = buildConsentDialog();
 
@@ -140,19 +140,13 @@ export class AccountPanel {
     // ダイアログはメニューの外へ置く。メニューを閉じても開いたままでいる必要がある。
     this.#host.appendChild(this.#consent);
 
-    // 項目を押したら閉じる。開いた先 (ダイアログ・ドロワー) にメニューが重なったまま
-    // 残らないようにする。委譲で受けるので、後から足された項目にも効く。
-    this.#panel.addEventListener("click", (event) => {
-      const target = event.target;
-      if (target instanceof Element && target.closest(".menu-item") !== null) {
-        this.#panel.hidePopover();
-      }
-    });
-    this.#panel.addEventListener("toggle", () => this.#renderToggle());
-    // 外を押せば閉じる (popover の light dismiss)。ただし実行 iframe の上を押したときは
-    // この文書にイベントが来ないので、フォーカスがこの窓から外れたことで閉じる。
-    window.addEventListener("blur", () => {
-      if (this.#panel.matches(":popover-open")) this.#panel.hidePopover();
+    // 開閉・枠・動き・閉じ方は、ほかのメニューと同じ部品 (ADR 0154)。開閉ボタンの名前は
+    // 誰のメニューかを添えるので、ここで組む。
+    this.#menu = bindMenuPopover(host, panel, toggle, {
+      labelFor: (open) => {
+        const who = this.#viewer === null ? "" : ` (${this.#viewer.login})`;
+        return open ? `メニューを閉じる${who}` : `メニューを開く${who}`;
+      },
     });
 
     this.#render();
@@ -221,19 +215,6 @@ export class AccountPanel {
     return FAILURE_MESSAGES[result] ?? null;
   }
 
-  /** 開閉ボタンの名前。誰のメニューかは分かるときだけ添える。 */
-  #renderToggle(): void {
-    const who = this.#viewer === null ? "" : ` (${this.#viewer.login})`;
-    const open = this.#panel.matches(":popover-open");
-    const label = open ? `メニューを閉じる${who}` : `メニューを開く${who}`;
-    this.#toggle.title = label;
-    this.#toggle.setAttribute("aria-label", label);
-    // popovertarget のボタンは開閉を支援技術へ渡すが、属性には出さない。外から読める
-    // よう (E2E・スタイル) に明示する。
-    this.#toggle.setAttribute("aria-expanded", String(open));
-    this.#toggle.classList.toggle("is-active", open);
-  }
-
   #render(): void {
     const viewer = this.#viewer;
 
@@ -254,7 +235,7 @@ export class AccountPanel {
     } else {
       setToolbarButtonIcon(this.#toggle, "person");
     }
-    this.#renderToggle();
+    this.#menu.renderLabel();
 
     const signedIn = viewer !== null;
     // アイコンだけでは分からない「誰としてログインしているか」を文字で出す。

@@ -14,6 +14,9 @@
  * - ボタンの顔は JS 無し・未ログインでは人のアイコン。ログインすればアバターに替わる
  * - 明暗の 3 択の置き場は `hidden` で置き、JS が組み立てて外す (JS 無しでは切り替えられない)
  *
+ * - 枠・開く動き・閉じ方は、ほかのメニュー (`DropdownMenu`) と同じ部品
+ *   (scripts/ui/popover-menu.ts — ADR 0154)。JS が無いときは CSS の枠で出る
+ *
  * 置き場所 (帯の高さ) はページが `--bar-menu-top` で渡す。見た目は styles/bar-menu.css。
  */
 import { ICONS } from "../lib/ui/icons";
@@ -40,40 +43,44 @@ const termsVersion = readTermsVersion();
     <Fragment set:html={ICONS.person} />
   </button>
   <div class="bar-menu" id="account-menu" popover aria-label="メニュー">
-    <nav class="bar-menu-site" aria-label="サイト">
-      <a class="menu-item" href="/">
-        トップ
-      </a>
-      <a
-        class="menu-item"
-        id="bar-menu-source"
-        href={SOURCE_CODE_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        ソースコード
-      </a>
-      {termsVersion !== null && (
-        <a class="menu-item" href="/terms">
-          利用規約
+    {/* 項目の並び。枠と十字は JS が外の箱に描く (scripts/ui/popover-menu.ts)。背の低い画面では
+          この内側を巻き、枠は残る (#672)。 */}
+    <div class="menu-body">
+      <nav class="bar-menu-site" aria-label="サイト">
+        <a class="menu-item" href="/">
+          トップ
         </a>
-      )}
-      {/* ポリシーは版が無い間も研究用の統計の節を出すので、いつも載せる (#853) */}
-      <a class="menu-item" href="/privacy">
-        プライバシーポリシー
-      </a>
-      <a
-        class="menu-item"
-        href={STATUS_PAGE_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        稼働状況
-      </a>
-    </nav>
-    <div class="bar-menu-scheme" id="bar-menu-scheme" hidden></div>
-    {/* アカウントの節。JS が描く (未ログインならログイン、ログイン中は自分の行き先と
+        <a
+          class="menu-item"
+          id="bar-menu-source"
+          href={SOURCE_CODE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          ソースコード
+        </a>
+        {termsVersion !== null && (
+          <a class="menu-item" href="/terms">
+            利用規約
+          </a>
+        )}
+        {/* ポリシーは版が無い間も研究用の統計の節を出すので、いつも載せる (#853) */}
+        <a class="menu-item" href="/privacy">
+          プライバシーポリシー
+        </a>
+        <a
+          class="menu-item"
+          href={STATUS_PAGE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          稼働状況
+        </a>
+      </nav>
+      <div class="bar-menu-scheme" id="bar-menu-scheme" hidden></div>
+      {/* アカウントの節。JS が描く (未ログインならログイン、ログイン中は自分の行き先と
           ログアウト)。JS が無ければ空のまま隠れている。 */}
-    <div class="bar-menu-account" id="bar-menu-account" hidden></div>
+      <div class="bar-menu-account" id="bar-menu-account" hidden></div>
+    </div>
   </div>
 </div>
