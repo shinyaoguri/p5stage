@@ -381,7 +381,7 @@ test.describe("メニュー (ADR 0154)", () => {
       const { toggle, panel } = menu(page, kind);
 
       // 開閉ボタンの状態は、開閉と同じ瞬間に変わる (`beforetoggle`。`toggle` は後から届く)。
-      const atOnce = await panel.evaluate((el) => {
+      const atOnce = await panel.evaluate((el: HTMLElement) => {
         const button = document.querySelector(
           `[popovertarget="${el.id}"], [aria-controls="${el.id}"]`
         );
