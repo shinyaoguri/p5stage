@@ -174,6 +174,26 @@ export async function lastRevision(
   return row?.revision ?? null;
 }
 
+/**
+ * その版がまだ Gist に届いていないか (控えにあるか)。同期していない Gist では常に false。
+ *
+ * 古い版の一覧 (`older-revisions.ts`) が、Gist の一覧に無い起点を「届いていない版」と
+ * 「知らない版」に分けるのに使う (#1015)。
+ */
+export async function isPendingRevision(
+  db: D1Database,
+  gistId: string,
+  revision: string
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS pending FROM gist_outbox WHERE gist_id = ? AND revision = ?`
+    )
+    .bind(gistId, revision)
+    .first();
+  return row !== null;
+}
+
 /** 止めていない Gist の控えに、送っていない版がある作者か (ログインで送信を再開する)。 */
 export async function hasPendingSync(
   db: D1Database,

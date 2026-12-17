@@ -289,6 +289,7 @@ describe("一覧に入る作品", () => {
     expect(await countGistCloneEntries(db, STUDIO)).toEqual({
       included: 1,
       excluded: 1,
+      pending: 0,
     });
   });
 
@@ -322,6 +323,7 @@ describe("一覧に入る作品", () => {
     expect(await countGistCloneEntries(db, STUDIO)).toEqual({
       included: 0,
       excluded: 1,
+      pending: 0,
     });
   });
 
@@ -380,7 +382,71 @@ describe("一覧に入る作品", () => {
         sketchTitle: A_WORK,
         gistId: gistOf(A_WORK),
         addedAt: NOW,
+        pending: false,
       },
     ]);
+  });
+});
+
+describe("出した版がまだ作者の Gist に届いていない作品 (#1015)", () => {
+  /** A の作品を Gist へ後から送る作品にし、`revision` を控えに積む。 */
+  function addPending(revision: string): void {
+    sqlite.exec(
+      `INSERT INTO gist_sync_state (gist_id, user_id, synced_revision, updated_at)
+       VALUES ('${gistOf(A_WORK)}', ${MEMBER_A}, 'base', 0)`
+    );
+    sqlite.exec(
+      `INSERT INTO gist_outbox (gist_id, revision, parent, author_login, committed_at, extras)
+       VALUES ('${gistOf(A_WORK)}', '${revision}', 'base', 'member-a', 0, '{"files":{},"kept":{}}')`
+    );
+  }
+
+  async function pendingOf(actor: number): Promise<Record<string, boolean>> {
+    const listing = await listGistCloneTargets(db, STUDIO, actor);
+    if (listing.kind !== "ok") throw new Error(listing.kind);
+    return Object.fromEntries(
+      listing.targets.map((target) => [target.sketchId, target.pending])
+    );
+  }
+
+  it("出した版が控えにあれば印が立ち、件数に数える", async () => {
+    await setGistClone(OWNER, true);
+    await add(A_WORK, MEMBER_A, "entry");
+    await add(B_WORK, MEMBER_B, "entry");
+    addPending("rev");
+    expect(await pendingOf(OWNER)).toEqual({ [A_WORK]: true, [B_WORK]: false });
+    expect(await countGistCloneEntries(db, STUDIO)).toEqual({
+      included: 2,
+      excluded: 0,
+      pending: 1,
+    });
+  });
+
+  it("控えにあるのが出した版と別の版なら立てない (出した版は届いている)", async () => {
+    await setGistClone(OWNER, true);
+    await add(A_WORK, MEMBER_A, "entry");
+    addPending("newer");
+    expect(await pendingOf(OWNER)).toEqual({ [A_WORK]: false });
+    expect((await countGistCloneEntries(db, STUDIO)).pending).toBe(0);
+  });
+
+  it("届いて控えから消えれば印は消える", async () => {
+    await setGistClone(OWNER, true);
+    await add(A_WORK, MEMBER_A, "entry");
+    addPending("rev");
+    sqlite.exec(`DELETE FROM gist_outbox WHERE revision = 'rev'`);
+    expect(await pendingOf(OWNER)).toEqual({ [A_WORK]: false });
+    expect((await countGistCloneEntries(db, STUDIO)).pending).toBe(0);
+  });
+
+  it("対象にならない作品 (オフの間に出した) は件数に数えない", async () => {
+    await add(A_WORK, MEMBER_A, "entry");
+    addPending("rev");
+    await setGistClone(OWNER, true);
+    expect(await countGistCloneEntries(db, STUDIO)).toEqual({
+      included: 0,
+      excluded: 1,
+      pending: 0,
+    });
   });
 });

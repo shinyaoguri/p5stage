@@ -46,6 +46,11 @@ export interface GistCloneTarget {
   readonly gistId: string;
   /** 出した時刻。同じ人が同じコレクションに複数出したときの番号の順に使う。 */
   readonly addedAt: number;
+  /**
+   * 出した版がまだ作者の Gist に届いていない (#1015)。Gist へ後から送る作品 (#1014) では、
+   * 届く前に取得するとその版が入らない。スクリプトの中で知らせる。
+   */
+  readonly pending: boolean;
 }
 
 /** スクリプトの見出しに要るもの。 */
@@ -210,15 +215,26 @@ export function gistCloneFileName(studioId: string): string {
  * `origin` が同じ Gist なら `pull --ff-only` で最新の版まで進め、違えば触らずに失敗として
  * 知らせる (黙って飛ばすと、取り違えに気付けない)。1 つ失敗しても残りは続け、最後に失敗の
  * 数を出して 0 以外で終わる。GitHub が認証を求めても入力を待たない (`GIT_TERMINAL_PROMPT=0`)。
+ *
+ * 出した版がまだ作者の Gist に届いていない作品 (`pending` — #1015) は、見出しに件数を、
+ * その作品の行の前にコメントを、実行時に stderr へ 1 行を出す。取得はするので失敗には
+ * 数えない (届く前までの版は入る。流し直せば届いた版まで進む)。
  */
 export function buildGistCloneScript(input: GistCloneScriptInput): string {
   const plans = planGistClones(input);
   const root = gistCloneRoot(input.studioId);
+  const pending = plans.filter((plan) => plan.target.pending).length;
   const lines = [
     "#!/bin/sh",
     `# p5stage のスタジオ「${commentText(input.studioTitle)}」で、メンバーがコレクションに出した作品の Gist をまとめてクローンします。`,
     `# 作った時刻: ${new Date(input.now).toISOString()}`,
     `# 対象: スタジオの設定で取得を許している間に出された作品 ${plans.length} 件 (主催のピックは含みません)`,
+    ...(pending > 0
+      ? [
+          `# うち ${pending} 件は、出された版がまだ作者の Gist に届いていません (p5stage から作者の Gist へは後から送ります)。`,
+          "# 届く前に取得すると、その版は入りません。少し時間をおいてもう一度実行すると、届いた版まで更新します。",
+        ]
+      : []),
     "#",
     `# 使い方: このファイルを置いたディレクトリで \`sh ${gistCloneFileName(input.studioId)}\` を実行すると、`,
     `# ${root}/ の下に「<番号>-<コレクション>/<login>」の形で並びます (同じ人の 2 つ目以降は <login>_2 …)。`,
@@ -256,10 +272,16 @@ export function buildGistCloneScript(input: GistCloneScriptInput): string {
   ];
   for (const plan of plans) {
     const permalink = `${input.origin}/s/${encodeURIComponent(plan.target.sketchId)}`;
-    lines.push(
-      `# ${commentText(plan.target.sketchTitle)} — ${permalink}`,
-      `clone ${shellQuote(plan.cloneUrl)} ${shellQuote(plan.path)}`
-    );
+    lines.push(`# ${commentText(plan.target.sketchTitle)} — ${permalink}`);
+    if (plan.target.pending) {
+      lines.push("# 出された版はまだ作者の Gist に届いていません。");
+    }
+    lines.push(`clone ${shellQuote(plan.cloneUrl)} ${shellQuote(plan.path)}`);
+    if (plan.target.pending) {
+      lines.push(
+        `printf 'pending (the submitted revision has not reached the Gist yet): %s\\n' ${shellQuote(plan.path)} >&2`
+      );
+    }
   }
   lines.push(
     "",
