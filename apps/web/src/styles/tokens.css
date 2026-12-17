@@ -96,6 +96,7 @@
   --dur-line: 480ms;
   --dur-fade: 320ms;
   --dur-stagger: 80ms;
+  --dur-menu: 200ms; /* メニューの開閉 (開く動きの全体と、閉じて薄くなる長さ — ADR 0154) */
   --dur-overlay: 400ms; /* 一覧で題と作者を重ねる */
   --dur-blink: 1s; /* ライブの印の点滅の周期・締切の刻み */
 }

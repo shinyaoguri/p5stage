@@ -2,8 +2,8 @@
  * ドロップダウンの見た目 (#87 の段階 2)。
  *
  * メニューのパネルは scripts/ui/menu.ts が組み立てるので、Astro のスコープ付き
- * CSS は届かない (account-panel.css・file-tabs.css と同じ事情)。置き場所は持ち主が
- * 決め、ここは中身だけを持つ。
+ * CSS は届かない (account-panel.css・file-tabs.css と同じ事情)。帯の右端のメニュー
+ * (bar-menu.css) も、項目・内側・閉じる動きはここに乗る (ADR 0154)。
  *
  * 元はアカウントメニュー (#56) だけの意匠だった。メニューが 2 つになったので
  * 一般化した。
@@ -13,41 +13,83 @@
  * `border` / `background` を付けると二重になる。
  */
 
-/* パネルはボタンから浮かせる (`position: absolute` の基準)。開閉のたびに操作列の
-   高さが変わって他のボタンが動く、ということが起きない。 */
+/* 開閉ボタンとパネルの器。パネルは top layer に出る (`popover`) ので、器は並びだけを持つ。 */
 .menu-host {
-  position: relative;
   display: flex;
   align-items: center;
 }
 
-/* 外側: 置き場所・開閉・枠 (SVG の基準)。 */
+/*
+ * 外側: 置き場所・開閉・枠 (SVG の基準)。`popover` で top layer に出る (ADR 0154)。
+ *
+ * 置き場所は開閉ボタンのすぐ下、右端をそろえる。ボタンの位置は JS が開くたびに
+ * `--menu-top` / `--menu-right` で渡す (scripts/ui/menu.ts)。ボタンとの間は十字の半分 +
+ * 半単位で、十字がボタンに掛からない。
+ * UA の popover の既定 (中央寄せ・枠・余白・地) は外す。枠と地は SVG が描く。
+ */
 .menu-panel {
-  position: absolute;
-  z-index: 1;
-  /* ボタンとの間は十字の半分 + 1 単位。十字がボタンに掛からない。 */
-  top: calc(100% + var(--cross) / 2 + var(--unit) / 2);
-  right: 0;
+  position: fixed;
+  inset: calc(var(--menu-top, 0px) + var(--cross) / 2 + var(--unit) / 2)
+    var(--menu-right, var(--unit)) auto auto;
   min-width: 11rem;
   max-width: 16rem;
+  max-height: calc(
+    100dvh - var(--menu-top, 0px) - var(--cross) / 2 - var(--unit)
+  );
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: none;
+  background: none;
   color: var(--fg);
   font-family: var(--ui-font-family);
   font-size: 0.75rem;
 }
 
-/* `display` を指定した時点でブラウザ既定の `[hidden] { display: none }` に勝つ
-   (toolbar-button.css で踏んだのと同じ罠)。外側は `display` を持たないが、内側と
-   揃えて明示しておく。 */
-.menu-panel[hidden] {
-  display: none;
+/*
+ * 閉じる側 (ADR 0154)。開閉はブラウザに任せ、全体の不透明度を 200ms で落とす。落とし
+ * 切るまで top layer と表示に残す (`overlay` / `display` の `allow-discrete`)。
+ * 開く側の動きは SVG の枠と中身が受け持つ (scripts/ui/popover-menu.ts) ので、開くときの
+ * 不透明度は待たずに 1 に戻す (transition は閉じた側にだけ書く)。
+ */
+.menu-panel:not(:popover-open),
+.bar-menu:not(:popover-open) {
+  opacity: 0;
+  transition:
+    opacity var(--dur-menu) linear,
+    overlay var(--dur-menu) linear allow-discrete,
+    display var(--dur-menu) linear allow-discrete;
 }
 
-/* 内側: 項目の並び。枠の線 (`--stroke`) の内側に余白を取る。 */
+/* 開く動きを始めるまで (表示が組み上がるのを待つ 1 拍) は見せない。不透明度で隠すので、
+   その間にキーボードで項目へ進んでもフォーカスは入る (`visibility` では入らない)。 */
+.menu-panel[data-menu-opening],
+.bar-menu[data-menu-opening] {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-panel:not(:popover-open),
+  .bar-menu:not(:popover-open) {
+    transition: none;
+  }
+}
+
+/* 内側: 項目の並び。枠の線 (`--stroke`) の内側に余白を取る。背の低い画面では内側を巻く
+   (枠は外側の箱に付いたまま)。 */
 .menu-body {
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
+  max-height: inherit;
   padding: calc(var(--stroke) + 0.25rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 巻いても行は縮めない (縮むと文字が切れる)。 */
+.menu-body > * {
+  flex: none;
 }
 
 /* 項目。押せる範囲は行いっぱいに取る (アイコンと文字のどちらを狙っても届く)。 */

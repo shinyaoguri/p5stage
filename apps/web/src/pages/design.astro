@@ -3,7 +3,7 @@
  * デザインシステムの見本帳 (#571 / #402。ADR 0064・0067・0070)。
  *
  * トークン (`styles/tokens.css`) と共通部品 (ボタン・入力・チップ・枠と十字・ドロワーの
- * 見出しの行・帯のアイコンボタン) を 1 枚に並べる。作る人のためのページなので、検索に
+ * 見出しの行・帯のアイコンボタン・メニュー) を 1 枚に並べる。作る人のためのページなので、検索に
  * 載せず (`noindex`)、ナビゲーションからもつながない。
  *
  * - **値を写さない**: トークンは tokens.css の文字列をビルド時に読み、`lib/ui/design-tokens.ts`
@@ -22,6 +22,7 @@ import CollectionFolderList, {
   type CollectionFolder,
 } from "../components/CollectionFolderList.astro";
 import UpdateNotice from "../components/UpdateNotice.astro";
+import MenuItemBody from "../components/MenuItemBody.astro";
 import {
   contrastRatio,
   readDesignTokens,
@@ -31,6 +32,7 @@ import {
 import tokensCss from "../styles/tokens.css?raw";
 import "../styles/drawer.css";
 import "../styles/toolbar-button.css";
+import "../styles/menu.css";
 
 export const prerender = false;
 
@@ -418,6 +420,65 @@ const SECTIONS = [
         と分ける。全画面の鑑賞中は札を出さず、右の「全画面を出る」ボタンに印だけを付ける。
       </p>
 
+      <h3 id="menu-h">
+        メニュー (<code>scripts/ui/popover-menu.ts</code>・
+        <code>styles/menu.css</code>)
+      </h3>
+      <div class="design-specimen design-menu-specimen" id="design-menu">
+        <span class="design-bar-sample">
+          <span class="menu-host" id="design-menu-static">
+            <button
+              type="button"
+              class="toolbar-btn"
+              popovertarget="design-menu-static-panel"
+              aria-expanded="false"
+              aria-label="HTML に描くメニュー (見本)"
+              title="HTML に描くメニュー (見本)"
+              set:html={ICONS.person}
+            />
+            <div
+              class="menu-panel"
+              id="design-menu-static-panel"
+              popover
+              aria-label="HTML に描くメニュー (見本)"
+            >
+              <div class="menu-body">
+                <p class="menu-heading" aria-hidden="true">
+                  アカウント
+                </p>
+                <p class="menu-note">@specimen</p>
+                <a class="menu-item" href="#menu-h">
+                  <MenuItemBody icon="folder" label="自分の作品" />
+                </a>
+                <button type="button" class="menu-item">
+                  <MenuItemBody icon="settings" label="設定" />
+                </button>
+                <button type="button" class="menu-item" disabled>
+                  <MenuItemBody icon="fork" label="派生を作る (押せない)" />
+                </button>
+                <div class="menu-separator" aria-hidden="true"></div>
+                <button type="button" class="menu-item">
+                  <MenuItemBody icon="logout" label="ログアウト" />
+                </button>
+              </div>
+            </div>
+          </span>
+        </span>
+        <span class="design-bar-sample">
+          <span class="menu-host" id="design-menu-dynamic"></span>
+        </span>
+      </div>
+      <p class="design-note">
+        開閉はブラウザの <code>popover</code>
+        (外側を押す・Esc で閉じ、開閉ボタンへ戻る。JS
+        が無くても開く)。開閉ボタンの側 (右上) から線 → 面 → 文字の順に 200ms
+        で現れ、閉じるときは全体を 200ms で薄く消す (ADR 0154)。項目を押す・Tab
+        で外へ出る・実行 iframe の上を押しても閉じる。キーボードでは Enter /
+        Space で開き、Tab で項目を辿る。左は HTML に描く項目 (
+        <code>MenuItemBody.astro</code>)、右は JS が組む項目 (
+        <code>DropdownMenu</code>・<code>makeMenuItem</code>) で、同じ形になる。
+      </p>
+
       <h3 id="collection-folders-h">
         コレクションのフォルダの一覧 (
         <code>components/CollectionFolderList.astro</code>)
@@ -451,9 +512,60 @@ const SECTIONS = [
 
 <script>
   import { drawFrame } from "../scripts/ui/frame";
+  import {
+    DropdownMenu,
+    makeMenuHeading,
+    makeMenuItem,
+    makeMenuSeparator,
+  } from "../scripts/ui/menu";
+  import { bindMenuPopover } from "../scripts/ui/popover-menu";
+  import { makeToolbarButton } from "../scripts/ui/toolbar-button";
 
   const host = document.querySelector<HTMLElement>("#design-frame");
   if (host !== null) drawFrame(host, { bordered: true });
+
+  // メニューの見本 (ADR 0154)。左は HTML に描いたパネルに振る舞いを付ける (帯の右端のメニューと
+  // 同じ作り)、右は JS が組む (ヘッダーのアカウントなどと同じ作り)。
+  const staticHost = document.querySelector<HTMLElement>("#design-menu-static");
+  const staticPanel = document.querySelector<HTMLElement>(
+    "#design-menu-static-panel"
+  );
+  const staticToggle =
+    staticHost?.querySelector<HTMLButtonElement>(":scope > button");
+  if (staticHost && staticPanel && staticToggle) {
+    bindMenuPopover(staticHost, staticPanel, staticToggle, { anchored: true });
+  }
+
+  const dynamicHost = document.querySelector<HTMLElement>(
+    "#design-menu-dynamic"
+  );
+  if (dynamicHost !== null) {
+    const menu = new DropdownMenu(
+      dynamicHost,
+      makeToolbarButton({
+        id: "design-menu-dynamic-toggle",
+        icon: "view",
+        label: "JS が組むメニュー (見本)",
+      }),
+      { id: "design-menu-dynamic-panel", label: "JS が組むメニュー (見本)" }
+    );
+    const items = [
+      makeMenuHeading("長いメニュー"),
+      makeMenuItem({ icon: "folder", label: "自分の作品" }),
+      makeMenuItem({ icon: "settings", label: "設定" }),
+      makeMenuItem({ icon: "heart", label: "いいねした作品" }),
+      makeMenuItem({ icon: "studio", label: "スタジオ" }),
+      makeMenuItem({
+        icon: "share",
+        label: "この作品をスタジオ「2026 年度 前期 メディア表現演習 B」に出す",
+      }),
+      makeMenuItem({ icon: "newSketch", label: "新しい作品" }),
+      makeMenuItem({ icon: "history", label: "履歴" }),
+      makeMenuSeparator(),
+      makeMenuItem({ icon: "logout", label: "ログアウト" }),
+    ];
+    for (const item of items) menu.body.appendChild(item);
+  }
 </script>
 
 <style>

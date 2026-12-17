@@ -76,17 +76,8 @@
   line-height: 1.6;
 }
 
-/* 横向きのスマホなど高さが足りないときは、パネルの中を流す。枠は外側が描くので残る。 */
-.share-menu .menu-body {
-  max-height: calc(100dvh - var(--bar-menu-top) - var(--unit) * 3);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-/* 高さが足りないときに流すのはパネルで、中の行は縮めない (縮むと文字が切れる)。 */
-.share-menu .menu-body > * {
-  flex: none;
-}
+/* 横向きのスマホなど高さが足りないときにパネルの中を流すのは、どのメニューも同じ
+   (menu.css の `.menu-body`)。 */
 
 /* 理由まで言う行なので折り返す (`.menu-note` は 1 行で切る。詳細度を上げて勝たせる —
    束ねた CSS では読み込む順が決まらない)。 */
@@ -116,14 +107,11 @@
 }
 
 /*
- * 狭い幅では、ボタンの下ではなく帯の幅いっぱいに開く。ボタンは帯の中ほどにあり、右端に
- * そろえると左が画面の外へ出る。基準を帯 (`position: absolute`) に移すだけで足りる。
+ * 狭い幅では、ボタンの下ではなく画面の幅いっぱいに開く。ボタンは帯の中ほどにあり、右端に
+ * そろえると左が画面の外へ出る。パネルは top layer に出るので、左右は画面の端から測る
+ * (上は開閉ボタンの下のまま — menu.css)。
  */
 @media (width < 48rem) {
-  .share-menu.menu-host {
-    position: static;
-  }
-
   .share-menu .menu-panel {
     right: var(--unit);
     left: var(--unit);

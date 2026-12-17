@@ -18,6 +18,7 @@ import {
   DUR_STAGGER,
   DIALOG_RATE,
   MENU_DURATION,
+  menuSchedule,
   EASE_OUT,
   type AppearStep,
 } from "../src/lib/ui/appear-schedule";
@@ -115,27 +116,69 @@ describe("ダイアログの倍率 (#471)", () => {
   });
 });
 
-describe("メニューの長さ (#499)", () => {
+describe("メニューの時刻表 (ADR 0154、#402 の案 B)", () => {
+  const end = (step: AppearStep): number => step.delay + step.duration;
+  const find = (steps: readonly AppearStep[], key: string): AppearStep => {
+    const step = steps.find((candidate) => keyOf(candidate) === key);
+    if (step === undefined) throw new Error(`${key} がありません`);
+    return step;
+  };
+
   it("項目数にかかわらず全体は MENU_DURATION (200ms) で出揃う", () => {
     expect(MENU_DURATION).toBe(200);
-    for (const count of [0, 1, 3, 8, 20]) {
-      const steps = appearSchedule(count, { duration: MENU_DURATION });
-      expect(appearDuration(steps)).toBeCloseTo(200, 6);
+    for (const count of [0, 1, 3, 12, 20]) {
+      expect(appearDuration(menuSchedule(count))).toBeCloseTo(200, 6);
     }
   });
 
-  it("並びは変えず、表の全体を縮めて 200ms に収める", () => {
-    // 1 項目の等倍は 880ms なので、どの時刻も 200/880 倍になる。
-    const steps = appearSchedule(1, { duration: 200 });
-    const k = 200 / 880;
-    expect(span(steps, "item:0")[0]).toBeCloseTo(560 * k, 6);
-    expect(span(steps, "line:right")[1]).toBeCloseTo(640 * k, 6);
+  it("最初に出るのは右上 (開閉ボタンの側) の十字と、そこから伸びる上と右の線だけ", () => {
+    const first = menuSchedule(3)
+      .filter((step) => step.delay === 0)
+      .map(keyOf)
+      .sort();
+    expect(first).toEqual(["cross:top-right", "line:right", "line:top"]);
   });
 
-  it("緩急は等倍と同じ", () => {
-    expect(
-      appearSchedule(3, { duration: 200 }).map((step) => step.easing)
-    ).toEqual(appearSchedule(3).map((step) => step.easing));
+  it("上と下の線は右の端から伸び、左と右の線は上から下へ伸びる", () => {
+    const steps = menuSchedule(3);
+    expect(find(steps, "line:top").reverse).toBe(true);
+    expect(find(steps, "line:bottom").reverse).toBe(true);
+    expect(find(steps, "line:right").reverse ?? false).toBe(false);
+    expect(find(steps, "line:left").reverse ?? false).toBe(false);
+  });
+
+  it("線 → 面 → 文字の順に出始め、最後の角 (左下) は反対側の線より後に出る", () => {
+    const steps = menuSchedule(3);
+    const lines = steps.filter((step) => step.part.kind === "line");
+    const ground = find(steps, "ground");
+    const items = steps.filter((step) => step.part.kind === "item");
+    expect(Math.max(...lines.map((step) => step.delay))).toBeLessThan(
+      ground.delay
+    );
+    expect(Math.min(...items.map((step) => step.delay))).toBeGreaterThan(
+      ground.delay
+    );
+    expect(find(steps, "cross:bottom-left").delay).toBeGreaterThan(
+      find(steps, "line:left").delay
+    );
+    // 起点の側の線は、反対側の線より先に伸び切る。
+    expect(end(find(steps, "line:top"))).toBeLessThan(
+      end(find(steps, "line:bottom"))
+    );
+  });
+
+  it("項目は上から順に、同じ間隔でずれて出る", () => {
+    const steps = menuSchedule(4);
+    const delays = [0, 1, 2, 3].map((i) => find(steps, `item:${i}`).delay);
+    const gaps = delays.slice(1).map((delay, i) => delay - (delays[i] ?? 0));
+    for (const gap of gaps) {
+      expect(gap).toBeGreaterThan(0);
+      expect(gap).toBeCloseTo(gaps[0] ?? 0);
+    }
+  });
+
+  it("ダイアログの時刻表 (appearSchedule) には逆向きの線が無い", () => {
+    expect(appearSchedule(3).some((step) => step.reverse === true)).toBe(false);
   });
 });
 
@@ -156,6 +199,10 @@ describe("tokens.css との一致", () => {
     expect(token("dur-line")).toBe(`${DUR_LINE}ms`);
     expect(token("dur-fade")).toBe(`${DUR_FADE}ms`);
     expect(token("dur-stagger")).toBe(`${DUR_STAGGER}ms`);
+  });
+
+  it("メニューの開閉の長さは --dur-menu と同じ (閉じる側の CSS が使う)", () => {
+    expect(token("dur-menu")).toBe(`${MENU_DURATION}ms`);
   });
 
   it("緩急は --ease-out と同じ", () => {

@@ -5,9 +5,9 @@
  * 1 つの箱 (メニュー・ダイアログ) に 1 つの `Appearance` を付け、Web Animations で動かす。
  *
  * - **閉じる・取り消す側は待たせない**。開き切っていれば閉じるのは即時。開いている途中で
- *   閉じたら、同じ動きを 4 倍の速さで逆に戻してから隠す
- * - ただし `animateClose` を渡した箱 (メニュー、#499) は、開き切っていても同じ動きを
- *   等速で逆に再生してから隠す。開く動きが短い (200ms) ので、閉じる側も同じ長さでそろえる
+ *   閉じたら、同じ動きを 4 倍の速さで逆に戻してから隠す (`close`。ダイアログ)
+ * - メニュー (ADR 0154) は閉じる側を CSS が受け持つ (全体を薄くする)。閉じ始めに `hold` で
+ *   今の姿のまま止め、薄くし終えたら持ち主が `stop` する
  * - **連打で積まない**。動きは常に 1 組だけで、逆に戻している途中で開き直したら、
  *   その同じ組を前向きに戻す (作り直さない)
  * - 動きが終わったら止めて (`cancel`) CSS の状態へ返す。開いたままの箱に動きを残さない
@@ -33,21 +33,17 @@ export interface AppearanceOptions {
   readonly items: () => readonly Element[];
   /** 時刻表に掛ける倍率 (既定 1)。ダイアログは `DIALOG_RATE` で半分の長さにする。 */
   readonly rate?: number;
-  /** 全体の長さ (ms)。渡すと `rate` の代わりに、項目数によらずこの長さで出揃う。メニューは `MENU_DURATION`。 */
-  readonly duration?: number;
   /**
-   * 開き切っていても、閉じるとき動きを等速で逆に再生する (既定 false = 即時に隠す)。
-   * 開く途中で閉じたときも 4 倍速ではなく等速で戻す。開く動きが短い箱 (メニュー) だけに使う。
+   * 時刻表を差し替える (既定は `appearSchedule` に `rate` を掛けたもの)。メニューは
+   * `menuSchedule` (開閉ボタンの側から描く — ADR 0154)。
    */
-  readonly animateClose?: boolean;
+  readonly schedule?: (itemCount: number) => AppearStep[];
 }
 
 export class Appearance {
   readonly #frame: FrameParts;
   readonly #items: () => readonly Element[];
-  readonly #rate: number;
-  readonly #duration: number | undefined;
-  readonly #animateClose: boolean;
+  readonly #schedule: (itemCount: number) => AppearStep[];
   #animations: Animation[] = [];
   /** 逆に戻している途中なら、戻り切ったときに呼ぶ後始末。 */
   #onClosed: (() => void) | null = null;
@@ -57,9 +53,9 @@ export class Appearance {
   constructor(options: AppearanceOptions) {
     this.#frame = options.frame;
     this.#items = options.items;
-    this.#rate = options.rate ?? 1;
-    this.#duration = options.duration;
-    this.#animateClose = options.animateClose ?? false;
+    const rate = options.rate ?? 1;
+    this.#schedule =
+      options.schedule ?? ((count) => appearSchedule(count, { rate }));
   }
 
   /** 動いている途中か (閉じる途中を含む)。 */
@@ -94,8 +90,7 @@ export class Appearance {
   /**
    * 隠れる。`hide` は箱を実際に隠す処理 (`hidden = true` など)。
    *
-   * 開き切っていれば (動きが無ければ) すぐ呼ぶ。開く途中なら逆に戻し切ってから呼ぶ。
-   * `animateClose` の箱は、開き切っていても動きを終わりから逆に再生し切ってから呼ぶ。
+   * 開き切っていれば (動きが無ければ) すぐ呼ぶ。開く途中なら 4 倍の速さで逆に戻し切ってから呼ぶ。
    */
   close(hide: () => void): void {
     if (this.#onClosed !== null) {
@@ -108,15 +103,6 @@ export class Appearance {
       hide();
       return;
     }
-    if (this.#animations.length === 0 && this.#animateClose) {
-      // 開き切っている。動きを作り直し、終わりの状態から逆に再生する。
-      this.#animations = this.#build();
-      for (const animation of this.#animations) {
-        animation.pause();
-        animation.currentTime =
-          animation.effect?.getComputedTiming().endTime ?? 0;
-      }
-    }
     const elapsed = this.#elapsed();
     if (elapsed === null || elapsed <= 0) {
       this.stop();
@@ -124,12 +110,21 @@ export class Appearance {
       return;
     }
     this.#onClosed = hide;
-    const rate = this.#animateClose ? -1 : -REVERSE_RATE;
     for (const animation of this.#animations) {
-      animation.updatePlaybackRate(rate);
+      animation.updatePlaybackRate(-REVERSE_RATE);
       animation.play();
     }
     this.#settle();
+  }
+
+  /**
+   * 動きを今の姿のまま止める (片付けはしない)。閉じる側を CSS に任せる箱 (メニュー) が、
+   * 閉じ始めに呼ぶ — 開く途中で閉じても、出かけの姿のまま薄くなる。片付けは `stop`。
+   */
+  hold(): void {
+    this.#generation++;
+    this.#onClosed = null;
+    for (const animation of this.#animations) animation.pause();
   }
 
   /** 動きをすべて止めて CSS の状態へ返す (閉じる途中の後始末は呼ばない)。 */
@@ -166,10 +161,7 @@ export class Appearance {
 
   #build(): Animation[] {
     const items = this.#items();
-    const steps = appearSchedule(items.length, {
-      rate: this.#rate,
-      duration: this.#duration,
-    });
+    const steps = this.#schedule(items.length);
     const animations: Animation[] = [];
     // 動きの長さをそろえる (`endDelay`)。逆に戻すとき全部が同時に 0 へ着き、
     // 組の時刻を 1 つ目の動きから読める。
@@ -211,10 +203,12 @@ export class Appearance {
       case "line": {
         const line = this.#frame.lines[part.side];
         if (line === undefined) return [];
+        // 逆向きの線は終点の側から伸びる (dashoffset を負から 0 へ)。
+        const from = step.reverse === true ? -1 : 1;
         return [
           [
             line,
-            [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }],
+            [{ strokeDashoffset: from }, { strokeDashoffset: 0 }],
             step.easing,
           ],
         ];
