@@ -361,3 +361,94 @@ test.describe("コレクションのフォルダの一覧 (#917 / ADR 0140)", ()
     });
   }
 });
+
+test.describe("メニューの枠と開閉の案 A / B / C (#987)", () => {
+  /** 案 (a / b / c) の、帯 (top / editor) にある長いメニューの開閉ボタンとパネル。 */
+  const menu = (page: Page, option: string, bar = "top") => {
+    const id = `menu-motion-${option}-${bar}-long`;
+    return {
+      toggle: page.locator(`#trial-menu-motion [popovertarget="${id}"]`),
+      panel: page.locator(`#${id}`),
+    };
+  };
+  const isOpen = (panel: Locator) =>
+    panel.evaluate((el) => el.matches(":popover-open"));
+  const displayed = (panel: Locator) =>
+    panel.evaluate((el) => getComputedStyle(el).display !== "none");
+
+  for (const option of ["a", "b", "c"]) {
+    test(`案 ${option.toUpperCase()}: 開閉はブラウザの popover に任せ、閉じる側は短く薄くして消える`, async ({
+      page,
+    }) => {
+      await page.goto("/design#trial-menu-motion");
+      const { toggle, panel } = menu(page, option);
+
+      await toggle.click();
+      expect(await isOpen(panel)).toBe(true);
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      // 枠は本番と同じ SVG (drawFrame) で、パネルは開閉ボタンと右端をそろえる。
+      await expect(panel.locator("svg.frame")).toBeAttached();
+      const [panelBox, toggleBox] = await Promise.all([
+        panel.boundingBox(),
+        toggle.boundingBox(),
+      ]);
+      expect(panelBox!.y).toBeGreaterThan(toggleBox!.y + toggleBox!.height);
+      expect(
+        Math.abs(
+          panelBox!.x + panelBox!.width - (toggleBox!.x + toggleBox!.width)
+        )
+      ).toBeLessThan(1);
+
+      // Esc で閉じ、開閉ボタンへ戻る。閉じる側は待たせない (薄くし終えて消える。
+      // 案の長さは 200〜210ms で、遅い CI の揺れを見込んで 600ms を上限にする)。
+      const closedAt = Date.now();
+      await page.keyboard.press("Escape");
+      expect(await isOpen(panel)).toBe(false);
+      await expect(toggle).toBeFocused();
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect
+        .poll(() => displayed(panel), { timeout: 1000, intervals: [20] })
+        .toBe(false);
+      expect(Date.now() - closedAt).toBeLessThan(600);
+
+      // キーボードで開くと、次の Tab で最初の項目へ入る。
+      await toggle.press("Enter");
+      await page.keyboard.press("Tab");
+      await expect(panel.locator(".menu-item").first()).toBeFocused();
+
+      // 外側を押しても閉じる (light dismiss)。
+      await page.mouse.click(4, 4);
+      expect(await isOpen(panel)).toBe(false);
+    });
+  }
+
+  test("開く途中で閉じて開き直しても、開いた姿に落ち着く", async ({ page }) => {
+    await page.goto("/design#trial-menu-motion");
+    const { toggle, panel } = menu(page, "c", "editor");
+    await toggle.click();
+    await toggle.click();
+    await toggle.click();
+    expect(await isOpen(panel)).toBe(true);
+    await expect
+      .poll(() =>
+        panel.evaluate((el) => el.getAnimations({ subtree: true }).length)
+      )
+      .toBe(0);
+    await expect(panel).toHaveCSS("opacity", "1");
+    await expect(panel.locator(".menu-item").last()).toHaveCSS("opacity", "1");
+  });
+
+  test("動きを減らす設定では、開くときも閉じるときも動かない", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/design#trial-menu-motion");
+    const { toggle, panel } = menu(page, "b");
+    await toggle.click();
+    expect(
+      await panel.evaluate((el) => el.getAnimations({ subtree: true }).length)
+    ).toBe(0);
+    await page.keyboard.press("Escape");
+    expect(await displayed(panel)).toBe(false);
+  });
+});
