@@ -1822,6 +1822,15 @@ export async function deleteSketch(
     db
       .prepare(`DELETE FROM gist_sync_state WHERE gist_id IN (${tombstone})`)
       .bind(id, now),
+    // プロフィールの見出しに選んでいたら、選んだことも消す (#493 の決定)。限定公開・凍結と
+    // 違い、消した作品は戻らない。
+    db
+      .prepare(
+        `UPDATE users SET headline_sketch_id = NULL
+          WHERE headline_sketch_id IN
+                (SELECT id FROM sketches WHERE id = ? AND deleted_at = ?)`
+      )
+      .bind(id, now),
     db.prepare(tombstone).bind(id, now),
   ]);
 
