@@ -14,10 +14,15 @@
  *   直後に飛んでいた書き込みが着地してドラフトが甦る。put / delete を 1 本の
  *   鎖につないで、呼んだ順に着地させる
  *
+ * 保存済みの作品の置き場は、同じ作品を開いたタブの間で共有している (ADR 0113 決定 2)。
+ * 保存が通った後の破棄 (`discardSaved`) は、置き場の下書きがこのタブの分か、保存できた
+ * 中身と同じときだけ消す (#947)。別のタブがまだ保存していない変更を書いていれば残す。
+ *
  * 保存できない環境 (IndexedDB が無効・容量超過) でも編集は続けられる。
  * 失敗は投げずに `onError` で伝え、次の変更でまた試みる。
  */
 
+import { sameSketchFiles } from "../sketch/same-files";
 import { createStore, type Store } from "../storage/idb-store";
 import {
   createNewDraftId,
@@ -266,6 +271,12 @@ export class DraftSaver {
   #pending: PendingDraft | null = null;
   /** 書き込みを呼ばれた順に着地させるための鎖。拒否はしない。 */
   #queue: Promise<void> = Promise.resolve();
+  /**
+   * 置き場のキーごとの、このタブの分の下書きの中身 (#947)。このタブが最後に書けた中身か、
+   * 開いたときに戻した中身 (`adopt`)。保存が通った後に、置き場の下書きがこのタブの分かを
+   * 見分ける (`discardSaved`)。
+   */
+  readonly #mine = new Map<string, SketchDraft["files"]>();
 
   constructor(options: DraftSaverOptions = {}) {
     this.#store = options.store ?? defaultStore;
@@ -321,6 +332,7 @@ export class DraftSaver {
     return this.#enqueue(async () => {
       try {
         await this.#store.put(key, draft);
+        this.#mine.set(key, draft.files);
         this.#onSaved?.(draft);
       } catch {
         this.#onError?.();
@@ -335,18 +347,69 @@ export class DraftSaver {
    * 別の置き場の予約は残す。
    */
   discard(slot: DraftSlot): Promise<void> {
+    const key = this.#dropPending(slot);
+    return this.#enqueue(async () => {
+      try {
+        await this.#store.delete(key);
+        this.#mine.delete(key);
+      } catch {
+        this.#onError?.();
+      }
+    });
+  }
+
+  /**
+   * 開いたときに置き場から戻した下書きを、このタブの分として引き継ぐ (#947)。
+   *
+   * 戻した中身はこのタブの編集の起点で、保存が通れば (`discardSaved`) このタブが書いた
+   * 下書きと同じく消してよい。まだ書いていないうちに保存が通っても、置き場に残さない。
+   */
+  adopt(slot: DraftSlot, draft: SketchDraft): void {
+    this.#mine.set(draftKey(slot), draft.files);
+  }
+
+  /**
+   * 保存が通った後に、その置き場の下書きを消す (#947)。`saved` はその保存が送った中身。
+   *
+   * 保存済みの作品の置き場は、同じ作品を開いたタブの間で共有している (ADR 0113 決定 2)。
+   * 別のタブがまだ保存していない変更を書いていれば、それを消すと書きかけはそのタブの
+   * メモリにしか無くなる。消すのは、置き場の下書きがこのタブの分 (最後に書けた中身か、
+   * 開いたときに戻した中身) か、保存できた中身と同じときだけ。どちらも、消して失うものが
+   * 無い。読むのと消すのは 1 つのトランザクションで行う (読んだ後に別のタブが書いた分を
+   * 消さない)。読めない下書きは誰も開けないので消す。
+   *
+   * 予約中の保存は `discard` と同じく捨てる。保存が通って送っていない変更が無いなら、
+   * 予約の中身は保存できた中身と同じ。
+   */
+  discardSaved(slot: DraftSlot, saved: SketchDraft["files"]): Promise<void> {
+    const key = this.#dropPending(slot);
+    return this.#enqueue(async () => {
+      // 鎖の手前の書き込みが着地した後に見る (最後に書けた中身がそこで決まる)。
+      const mine = this.#mine.get(key);
+      try {
+        const deleted = await this.#store.deleteIf(key, (value) => {
+          const stored = parseDraft(value);
+          return (
+            stored === null ||
+            (mine !== undefined && sameSketchFiles(stored.files, mine)) ||
+            sameSketchFiles(stored.files, saved)
+          );
+        });
+        if (deleted) this.#mine.delete(key);
+      } catch {
+        this.#onError?.();
+      }
+    });
+  }
+
+  /** その置き場の予約中の保存を捨てる (消した先から書き戻さない)。置き場のキーを返す。 */
+  #dropPending(slot: DraftSlot): string {
     const key = draftKey(slot);
     if (this.#pending !== null && this.#pending.key === key) {
       this.#clearTimers();
       this.#pending = null;
     }
-    return this.#enqueue(async () => {
-      try {
-        await this.#store.delete(key);
-      } catch {
-        this.#onError?.();
-      }
-    });
+    return key;
   }
 
   #enqueue(task: () => Promise<void>): Promise<void> {

@@ -398,6 +398,79 @@ test.describe("作品ごとの下書き (#168)", () => {
 });
 
 /**
+ * 同じ作品を 2 つのタブで書く (#947)。保存済みの作品の下書きの置き場は作品ごとに 1 つで、
+ * タブの間で共有している (ADR 0113)。片方のタブの都合で、もう片方のまだ保存していない
+ * 下書きを消さない。同じコンテキストの別のページで再現する。
+ */
+test.describe("同じ作品を 2 つのタブで書く下書き (#947)", () => {
+  /** 同じログインのまま、同じ作品をもう 1 つのタブで開く。 */
+  async function openInAnotherTab(page: Page, sketchId: string): Promise<Page> {
+    const other = await page.context().newPage();
+    await other.goto(`/edit?sketch=${sketchId}`);
+    // 下書きから始めたタブは、開いた時点で送っていない変更を持つ (dirty)。
+    await expect(saveButton(other)).toHaveAttribute(
+      "data-save-status",
+      /^(saved|dirty)$/
+    );
+    await expectGeneration(other, 1);
+    return other;
+  }
+
+  test("片方のタブの保存が通っても、もう片方のまだ保存していない下書きは消えない", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "E2E 2 つのタブの下書き", "unlisted");
+    const other = await openInAnotherTab(page, id);
+
+    // 先にこのタブで書き、後から別のタブで書く。置き場には後に書いた別のタブの分が残る。
+    await typeIntoEditor(page, sketchCode("SENT_HERE"));
+    await waitForDraft(page, "SENT_HERE", id);
+    await typeIntoEditor(other, sketchCode("UNSENT_THERE"));
+    await waitForDraft(other, "UNSENT_THERE", id);
+
+    // このタブの保存が通る。このタブには送っていない変更が無いので、下書きの印は消える。
+    await saveAgain(page);
+    await expect(draftIndicator(page)).toBeHidden();
+    // 置き場にあるのは別のタブのまだ保存していない変更。消さずに残す。
+    expect(JSON.stringify(await readStoredDraft(page, id))).toContain(
+      "UNSENT_THERE"
+    );
+
+    // 別のタブを開き直すと、作品は先に進んでいるので古い版の下書きとして選べる (#168)。
+    await other.reload();
+    await expect(other.locator("#stale-draft-banner")).toBeVisible();
+    await other.locator("#stale-draft-restore").click();
+    await expect(other.locator("#editor")).toContainText("UNSENT_THERE");
+    await other.close();
+  });
+
+  test("別のタブで同じ作品を開いても、まだ保存していない下書きは消えない", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "E2E 開くだけのタブ", "unlisted");
+    await typeIntoEditor(page, sketchCode("NOT_SAVED_YET"));
+    await waitForDraft(page, "NOT_SAVED_YET", id);
+
+    // 開いたタブは下書きから始まる。開いただけでは何も保存していない。
+    const other = await openInAnotherTab(page, id);
+    await expect(toasts(other, "info")).toContainText("下書きを復元しました");
+    await expect(other.locator("#editor")).toContainText("NOT_SAVED_YET");
+    expect(JSON.stringify(await readStoredDraft(page, id))).toContain(
+      "NOT_SAVED_YET"
+    );
+
+    // 開いたタブを閉じ、書いたタブを読み直しても続きから始まる。
+    await other.close();
+    await page.reload();
+    await expect(page.locator("#editor")).toContainText("NOT_SAVED_YET");
+  });
+});
+
+/**
  * 保存前の新規をタブごとに分ける (ADR 0113)。同じブラウザの複数のタブは IndexedDB と
  * Web Locks を共有するので、同じコンテキストの別のページで再現する。
  */
