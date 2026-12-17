@@ -1,7 +1,6 @@
 /** インスペクタ内で作品の説明・タグ・AI の関与を編集する。 */
 import "../../styles/button.css";
 import "../../styles/dialog.css";
-import "../../styles/drawer.css";
 import "../../styles/sketch-drawer.css";
 
 import {

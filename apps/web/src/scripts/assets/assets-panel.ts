@@ -10,7 +10,6 @@
 import { ASSET_TYPES, assetUrl, type SketchFiles } from "@p5stage/shared";
 
 import { formatBytes } from "../../lib/assets/asset";
-import "../../styles/drawer.css";
 import "../../styles/assets-panel.css";
 import { askConfirm } from "../ui/confirm-dialog";
 import type { ToastType } from "../ui/toast";
