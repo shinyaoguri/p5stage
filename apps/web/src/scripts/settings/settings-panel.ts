@@ -43,7 +43,6 @@ import {
 import { DEFAULT_SETTINGS, withSetting } from "./settings";
 import { createColorSchemeSelect } from "../ui/color-scheme";
 import { focusMenuOpener, makeMenuItem, setMenuItemLabel } from "../ui/menu";
-import { exclusiveDrawer } from "../ui/drawer-exclusive";
 import { createDrawerHead } from "../ui/drawer-head";
 
 export interface SettingsPanelOptions {
@@ -135,13 +134,7 @@ export class SettingsPanel {
     return this.#toggle;
   }
 
-  /** ほかのドロワーが開いたら閉じる (#541 — 右端で重ならないように)。 */
-  readonly #announceOpen = exclusiveDrawer(() => {
-    if (this.#open) this.close();
-  });
-
   open(): void {
-    this.#announceOpen();
     this.#open = true;
     this.#renderChrome();
   }
