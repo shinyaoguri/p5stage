@@ -5,7 +5,7 @@
  * 届かない (設定ドロワーと同じ事情)。置き場所もここが決める。
  *
  * 移植元は canvastage の `#toast-container` / `.toast` (`src/style.css`)。
- * 右上に積み、0.25s で降りてきて 0.3s で上へ消える。
+ * 右上に積み、0.25s で降りてきて 0.3s で上へ消える。動きを減らす設定では動かさない (末尾)。
  */
 
 #toast-container {
@@ -137,8 +137,7 @@
   }
 }
 
-/* 消える動き。終わってから DOM を外すので、最後の姿で止める (`forwards`)。
-   モーション低減は editor-chrome.css が画面全体で止める。 */
+/* 消える動き。終わってから DOM を外すので、最後の姿で止める (`forwards`)。 */
 .toast-exit {
   animation: toast-exit 0.3s ease-in forwards;
 }
@@ -152,5 +151,23 @@
   to {
     transform: translateY(-8px);
     opacity: 0;
+  }
+}
+
+/*
+ * 動きを減らす設定では、降りてくる・上へ消える動きを省き、ドロワーを避けるときも
+ * 滑らせずに移す (ADR 0064 追記「動き」)。消えるときの待ちは toast.ts が同じ設定を見て省く。
+ *
+ * editor-chrome.css の全体規則には任せない。あれはエディタだけが読むので、作品ページ
+ * (いいねの失敗・URL のコピーでも知らせを出す) には届かない (#977)。
+ */
+@media (prefers-reduced-motion: reduce) {
+  #toast-container {
+    transition: none;
+  }
+
+  /* `.toast-exit` も同じ要素に付くので、ここで一緒に止まる (同じ詳細度で後に書いてある)。 */
+  .toast {
+    animation: none;
   }
 }
