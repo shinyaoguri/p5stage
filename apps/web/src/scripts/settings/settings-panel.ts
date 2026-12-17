@@ -171,7 +171,7 @@ export class SettingsPanel {
     // フォーカスも読み上げも届かないようにする。
     this.#body.toggleAttribute("inert", !this.#open);
     this.#toggle.setAttribute("aria-expanded", String(this.#open));
-    // 開いている項目の目印 (アセットの項目と同じ扱い)。
+    // 開いている項目の目印。
     this.#toggle.classList.toggle("is-active", this.#open);
     setMenuItemLabel(
       this.#toggle,
