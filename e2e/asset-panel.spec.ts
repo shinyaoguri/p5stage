@@ -26,10 +26,12 @@ import {
   openAssets,
   openEditor,
   openOwnedAssets,
+  openSettings,
   ownedAssetRow,
   readStoredDraft,
   saveAgain,
   saveNewSketch,
+  settingsDrawer,
   toasts,
 } from "./helpers";
 import { ASSETS_ORIGIN } from "./origins";
@@ -158,6 +160,34 @@ test.describe("アセットパネル", () => {
     // 使用量も更新される (足したのに 0 のままだと、上限に気付けない)。
     const quota = assetsDrawer(page).locator(".assets-quota-text");
     await expect(quota).toContainText("使用中");
+  });
+
+  test("設定を開いたまま落としても、開いたアセット欄が設定の下に隠れない (#1005)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    // 設定のドロワーもインスペクタも右端に出る。設定は外側を押しても閉じない作りなので、
+    // 開いたままアセット欄を見せると、その上に被さって受け口も一覧も隠れる。
+    await openSettings(page);
+
+    await dropFile(page, makePng(), "cat.png");
+
+    await expect(assetRow(page, "cat.png")).toBeVisible();
+    await expect(settingsDrawer(page)).toBeHidden();
+    // 見えていることを、上に何も被さっていないことで確かめる (`toBeVisible` は重なりを見ない)。
+    // 受け口 (`.assets-drop`) の中心を押せば、アセット欄の中に当たる。
+    const covered = await assetsDrawer(page)
+      .locator(".assets-drop")
+      .evaluate((drop) => {
+        const box = drop.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          box.x + box.width / 2,
+          box.y + box.height / 2
+        );
+        return hit === null || !drop.contains(hit);
+      });
+    expect(covered).toBe(false);
   });
 
   test("同じ中身は二度並ばず、同じ名前の別の中身は別名になる", async ({

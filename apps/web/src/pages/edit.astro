@@ -1891,6 +1891,9 @@ const presencePingMs = presenceTiming(
     const settingsPanel = new SettingsPanel(settings, {
       onChange: (next) => applySettings(next),
     });
+    // インスペクタの節を見せるとき (ファイルを落とした・共有・作品) は設定を閉じる。
+    // どちらも右端に出るので、開いたままだと見せた節に被さって隠す (#1005)。
+    inspector.onReveal(() => settingsPanel.close());
 
     /**
      * 設定を画面に反映して残す。パネルからの変更も、パネルの外の操作 (分割表示の
