@@ -4,6 +4,9 @@
  * ここで作る文字列は**スケッチ文書の中で**動く。ランナーとスケッチはどちらも
  * preview オリジンなので (ADR 0007)、両者の postMessage は同一オリジン間の通信になる。
  * 本体まで届けるのはランナーの役目で、ブリッジは親 (= ランナー) までしか知らない。
+ *
+ * 中身はテンプレートリテラルで組み立てるので、スクリプトに書くバックスラッシュは `\\` と
+ * 重ねる。`\b` はバックスペースになり、正規表現の語の境界にならない (#935)。
  */
 
 /**
@@ -111,7 +114,7 @@ export function consoleBridgeScript(runnerOrigin: string): string {
         }
         return;
       }
-      if (tag === "link" && /\bstylesheet\b/i.test(target.rel || "")) {
+      if (tag === "link" && /\\bstylesheet\\b/i.test(target.rel || "")) {
         send("error", [
           "スタイルシートを読み込めませんでした: " + target.getAttribute("href"),
         ]);

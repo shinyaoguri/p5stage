@@ -177,4 +177,28 @@ test.describe("ファイルを分けたスケッチ", () => {
       "module を読み込めませんでした"
     );
   });
+
+  test("無いスタイルシートを読み込むと、黙らずにコンソールへ出る (#935)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+
+    await writeFile(
+      page,
+      "index.html",
+      [
+        "<!doctype html>",
+        "<html>",
+        '  <head><link rel="stylesheet" href="missing.css" /></head>',
+        "  <body></body>",
+        "</html>",
+        "",
+      ].join("\n")
+    );
+    await run(page, 2);
+
+    await expect(consolePanel(page)).toContainText(
+      "スタイルシートを読み込めませんでした: missing.css"
+    );
+  });
 });
