@@ -326,6 +326,16 @@ function excludedTags(): RegExp | undefined {
  */
 const E2E_RESULTS_JSON = "e2e-results/results.json";
 
+/**
+ * 版の合わないブラウザしか無い環境 (Claude Code のクラウド環境など。#1004) のために、
+ * `PW_CHROMIUM_EXECUTABLE` で Chromium の実行ファイルを指せるようにする。
+ * 未設定 (CI・手元) では何も足さず、`npx playwright install chromium` で入れたものを使う。
+ */
+const chromiumExecutable: { executablePath?: string } = process.env
+  .PW_CHROMIUM_EXECUTABLE
+  ? { executablePath: process.env.PW_CHROMIUM_EXECUTABLE }
+  : {};
+
 /** p5.js の CDN を振り向けずに確かめる spec (#787)。専用の project `p5-cdn` だけが回す。 */
 const P5_CDN_SPEC = "**/p5-cdn.spec.ts";
 
@@ -392,6 +402,7 @@ export default defineConfig({
         //   確かめる `web-analytics.spec.ts` は `page.route` でテストの中で差し替える (route は
         //   名前を引く前に答えるので、この規則に関わらず届く)
         launchOptions: {
+          ...chromiumExecutable,
           args: [
             `--host-resolver-rules=${[
               `MAP ${new URL(P5_CDN_URL).hostname} 127.0.0.1:${FAKE_CDN_PORT}`,
@@ -401,6 +412,10 @@ export default defineConfig({
               "EXCLUDE 127.0.0.1",
             ].join(", ")}`,
             "--ignore-certificate-errors",
+            // 環境が `https_proxy` を持っていると、ブラウザは外への要求をそのプロキシへ送り、
+            // 上の `--host-resolver-rules` の振り向けが効かない (#1004)。E2E のオリジンは
+            // ローカルだけなので、プロキシを通さず直に出す。プロキシの無い環境では何も変えない
+            "--proxy-server=direct://",
           ],
         },
       },
@@ -410,7 +425,10 @@ export default defineConfig({
       // 振り向けも名前解決の遮断もしない。CDN に届かないときに落ちるのはこの spec だけになる。
       name: "p5-cdn",
       testMatch: P5_CDN_SPEC,
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        launchOptions: { ...chromiumExecutable },
+      },
     },
   ],
   webServer: [

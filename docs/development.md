@@ -200,6 +200,18 @@ Gist (凍結のものを除く) を種と同じ版で持っているので、サ
 npx playwright install chromium
 ```
 
+Claude Code のクラウド環境のように、入っている Chromium の版が `@playwright/test` の探すものと合わず、
+外へのダウンロードも絞られていて上の取得ができないときは、環境変数 `PW_CHROMIUM_EXECUTABLE` で
+手元の Chromium の実行ファイルを指す (#1004)。未設定なら何も変わらない。
+
+```bash
+PW_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium-1243/chrome-linux/chrome npx playwright test
+```
+
+実行ファイルの版が Playwright の想定より古いと、細かな挙動がずれることがある。落ちたときは、
+まず本来の版で回しても落ちるかを見る。この環境は `https_proxy` を持つが、E2E のブラウザは
+プロキシを通さずに直に出す設定にしてあるので (`--proxy-server=direct://`)、偽 CDN への振り向けは効く。
+
 サーバの起動は [playwright.config.ts](../playwright.config.ts) が受け持つ。両アプリを
 ビルドしてから `wrangler dev` で立て、オリジンは `--var` で渡すので `.dev.vars` は要らない。
 ポートは開発サーバ (4321 / 8788) と分けてあり (8790 / 8791)、開発サーバを止めずに回せる。
