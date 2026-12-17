@@ -17,7 +17,11 @@
  */
 
 import { readdirSync, readFileSync } from "node:fs";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import {
+  DatabaseSync,
+  type SQLInputValue,
+  type StatementSync,
+} from "node:sqlite";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -48,6 +52,8 @@ interface Statement {
 }
 
 let sqlite: DatabaseSync;
+/** 仕込みの文の控え (SQL ごと)。`beforeEach` でデータベースと一緒に作り直す。 */
+let prepared: Map<string, StatementSync>;
 let db: D1Database;
 /** D1 へ送ったクエリの数 (batch は 1 と数える — ADR 0047)。 */
 let queries: number;
@@ -147,34 +153,43 @@ interface SketchSetup {
   readonly at?: number;
 }
 
+/**
+ * 仕込みの文を SQL ごとに 1 度だけ組んで使い回す。行ごとに組み直すと、予算のテストが仕込む
+ * 十数万行では文を組む時間が仕込みの大半を占め、負荷の高いときにテストの時間切れに届いた (#936)。
+ */
+function statement(sql: string): StatementSync {
+  let cached = prepared.get(sql);
+  if (cached === undefined) {
+    cached = sqlite.prepare(sql);
+    prepared.set(sql, cached);
+  }
+  return cached;
+}
+
 function addSketch(setup: SketchSetup): void {
   const current = setup.current ?? setup.count - 1;
   const at = setup.at ?? NOW;
-  sqlite
-    .prepare(
-      `INSERT INTO sketches
-         (id, owner_id, gist_id, title, visibility, created_at, updated_at,
-          current_revision, published_revision, gist_deleted_at)
-       VALUES (?, ?, ?, 'sketch', 'public', 0, 0, ?, ?, ?)`
-    )
-    .run(
-      setup.id,
-      OWNER,
-      setup.gist,
-      rev(current),
-      rev(setup.published ?? current),
-      setup.frozen === true ? NOW : null
-    );
+  statement(
+    `INSERT INTO sketches
+       (id, owner_id, gist_id, title, visibility, created_at, updated_at,
+        current_revision, published_revision, gist_deleted_at)
+     VALUES (?, ?, ?, 'sketch', 'public', 0, 0, ?, ?, ?)`
+  ).run(
+    setup.id,
+    OWNER,
+    setup.gist,
+    rev(current),
+    rev(setup.published ?? current),
+    setup.frozen === true ? NOW : null
+  );
   for (let n = 0; n < setup.count; n += 1) addRevision(setup.gist, n, at + n);
 }
 
 /** 版を 1 つ台帳に載せ、コピーを置く (保存)。 */
 function addRevision(gist: string, n: number, at: number): void {
-  sqlite
-    .prepare(
-      "INSERT INTO gist_revisions (gist_id, revision, created_at) VALUES (?, ?, ?)"
-    )
-    .run(gist, rev(n), at);
+  statement(
+    "INSERT INTO gist_revisions (gist_id, revision, created_at) VALUES (?, ?, ?)"
+  ).run(gist, rev(n), at);
   r2.keys.add(revisionKey(gist, rev(n)));
 }
 
@@ -281,6 +296,7 @@ beforeEach(() => {
   }
   // スタジオの行は作品・コレクション・利用者を指す (外部キー)。ここでは版の列だけを見る。
   sqlite.exec("PRAGMA foreign_keys = OFF");
+  prepared = new Map();
   queries = 0;
   batches = 0;
   failBatchOn = null;
@@ -517,19 +533,25 @@ describe("順序と上限", () => {
   });
 
   it("1 起動の D1 のクエリ数は予算 (100) に、R2 の削除は回の数に収まる (ADR 0047)", async () => {
+    const maxRounds = Math.floor(
+      (RETENTION_LIMITS.queryBudget - STATE_QUERIES) / ROUND_QUERIES
+    );
+    // 1 回で見終える作品は pageSize まで。予算で入れる回の数より 1 回分多く仕込み、予算が
+    // 無ければもう 1 回分の束が残るようにする (止まる理由が予算だけになる)。1 作品が N 版を
+    // 超える行を持つので、件数は上限から決めて仕込みを要る分に留める (#936)。
+    const sketches = (maxRounds + 1) * RETENTION_LIMITS.pageSize;
+    sqlite.exec("BEGIN");
     addSketch({ id: "A", gist: "g-a", count: REVISION_RETENTION + 3_000 });
-    for (let index = 0; index < 2_000; index += 1) {
+    for (let index = 0; index < sketches; index += 1) {
       const id = sketchId("S", index);
       addSketch({ id, gist: `g-${id}`, count: REVISION_RETENTION + 3 });
     }
+    sqlite.exec("COMMIT");
     queries = 0;
     const report = await run();
     expect(report.stoppedBy).toBe("queries");
     expect(queries).toBeLessThanOrEqual(RETENTION_LIMITS.queryBudget);
     expect(report.queries).toBe(queries);
-    const maxRounds = Math.floor(
-      (RETENTION_LIMITS.queryBudget - STATE_QUERIES) / ROUND_QUERIES
-    );
     expect(report.rounds).toBe(maxRounds);
     expect(r2.deletes).toBeLessThanOrEqual(maxRounds);
     expect(Math.max(...r2.sizes)).toBeLessThanOrEqual(
