@@ -127,7 +127,7 @@ const restorable = canRestoreMember(viewer);
  */
 const gistCloneCounts = studio.gistClone
   ? await countGistCloneEntries(env.DB, studio.id)
-  : { included: 0, excluded: 0 };
+  : { included: 0, excluded: 0, pending: 0 };
 const gistCloneScriptPath = `/api/studios/${encodeURIComponent(studio.id)}/gist-clone`;
 const deletable = canDeleteStudio(viewer);
 
@@ -434,6 +434,8 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
           {`今の対象は ${gistCloneCounts.included} 件です。`}
           {gistCloneCounts.excluded > 0 &&
             `許していない間に出された ${gistCloneCounts.excluded} 件は含みません。`}
+          {gistCloneCounts.pending > 0 &&
+            `対象のうち ${gistCloneCounts.pending} 件は、出された版がまだ作者の Gist に届いていません。届く前に取得すると、その版は含まれません。`}
         </p>
       ) : (
         <p class="note" data-gist-clone-count>

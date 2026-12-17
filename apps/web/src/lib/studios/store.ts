@@ -2255,6 +2255,13 @@ const GIST_CLONE_ENTRY = `e.kind = 'entry' AND e.gist_clone = 1
   AND e.added_by = s.owner_id
   AND ${GIST_CLONE_SKETCH}`;
 
+/**
+ * 出した版がまだ作者の Gist に届いていない (Gist へ後から送る作品の控えにある — #1014 /
+ * #1015)。clone は Gist を取るので、届く前に取得するとその版は入らない。主催に知らせる。
+ */
+const GIST_CLONE_PENDING = `EXISTS (SELECT 1 FROM gist_outbox o
+   WHERE o.gist_id = s.gist_id AND o.revision = e.added_revision)`;
+
 export type GistCloneListing =
   | { readonly kind: "not_found" }
   | { readonly kind: "disabled" }
@@ -2302,7 +2309,7 @@ export async function listGistCloneTargets(
       .prepare(
         `SELECT c.id AS collection_id, c.title AS collection_title, c.position,
                 u.id AS user_id, u.login, s.id AS sketch_id, s.title AS sketch_title,
-                s.gist_id, e.added_at
+                s.gist_id, e.added_at, ${GIST_CLONE_PENDING} AS pending
            FROM studio_entries e
            JOIN studio_collections c ON c.id = e.collection_id
            JOIN studios st ON st.id = c.studio_id
@@ -2330,6 +2337,7 @@ export async function listGistCloneTargets(
     sketch_title: string;
     gist_id: string;
     added_at: number;
+    pending: number;
   }[];
 
   return {
@@ -2349,6 +2357,7 @@ export async function listGistCloneTargets(
       sketchTitle: row.sketch_title,
       gistId: row.gist_id,
       addedAt: row.added_at,
+      pending: row.pending === 1,
     })),
   };
 }
@@ -2359,6 +2368,8 @@ export interface GistCloneCounts {
   readonly included: number;
   /** メンバーが出したが、設定がオフの間に出されたので対象にならない作品。 */
   readonly excluded: number;
+  /** 対象のうち、出した版がまだ作者の Gist に届いていない作品 (#1015)。 */
+  readonly pending: number;
 }
 
 /**
@@ -2366,7 +2377,8 @@ export interface GistCloneCounts {
  * ので、主催であることは呼び出し側 (設定ページ — `canManageStudio`) が確かめる。
  *
  * `excluded` は、取得できる作品 (削除・凍結していない) のうち、設定がオフの間に出された
- * もの (作者が出し直せば対象になる)。
+ * もの (作者が出し直せば対象になる)。`pending` は対象のうち、出した版がまだ作者の Gist に
+ * 届いていないもの (#1015)。
  */
 export async function countGistCloneEntries(
   db: D1Database,
@@ -2377,15 +2389,21 @@ export async function countGistCloneEntries(
       `SELECT
          COALESCE(SUM(CASE WHEN ${GIST_CLONE_ENTRY} THEN 1 ELSE 0 END), 0) AS included,
          COALESCE(SUM(CASE WHEN e.gist_clone = 0 AND ${GIST_CLONE_SKETCH} THEN 1 ELSE 0 END), 0)
-           AS excluded
+           AS excluded,
+         COALESCE(SUM(CASE WHEN ${GIST_CLONE_ENTRY} AND ${GIST_CLONE_PENDING} THEN 1 ELSE 0 END), 0)
+           AS pending
          FROM studio_entries e
          JOIN studio_collections c ON c.id = e.collection_id
          JOIN sketches s ON s.id = e.sketch_id
         WHERE c.studio_id = ? AND e.kind = 'entry'`
     )
     .bind(studioId)
-    .first<{ included: number; excluded: number }>();
-  return { included: row?.included ?? 0, excluded: row?.excluded ?? 0 };
+    .first<{ included: number; excluded: number; pending: number }>();
+  return {
+    included: row?.included ?? 0,
+    excluded: row?.excluded ?? 0,
+    pending: row?.pending ?? 0,
+  };
 }
 
 // --- スタジオの一覧・棚・検索 (#455 / ADR 0116) ------------------------------

@@ -7,7 +7,7 @@
  * ルートの外に出ないこと・余計なコマンドが走らないことを確かめる。
  */
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -49,6 +49,7 @@ function target(overrides: Partial<GistCloneTarget>): GistCloneTarget {
     sketchTitle: "作品",
     gistId: GIST_A,
     addedAt: 1,
+    pending: false,
     ...overrides,
   };
 }
@@ -306,19 +307,14 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
     writeFileSync(file, script);
     if (existsSync(log)) rmSync(log);
 
-    let status = 0;
-    let stderr = "";
-    try {
-      execFileSync("sh", [file], {
-        cwd,
-        env: shellEnv(bin, base),
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-    } catch (error) {
-      const failure = error as { status: number; stderr: Buffer };
-      status = failure.status;
-      stderr = failure.stderr.toString();
-    }
+    // 成功したときの stderr (未同期の知らせ — #1015) も見るので spawnSync で流す。
+    const result = spawnSync("sh", [file], {
+      cwd,
+      env: shellEnv(bin, base),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const status = result.status ?? -1;
+    const stderr = result.stderr.toString();
 
     const calls = existsSync(log)
       ? readFileSync(log, "utf8")
@@ -478,6 +474,56 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
     expect(calls).toHaveLength(2);
     expect(status).toBe(1);
     expect(stderr).toContain("1 件の取得に失敗しました");
+  });
+
+  it("出した版がまだ Gist に届いていない作品は、見出し・作品の行・実行時に知らせ、失敗に数えない", () => {
+    const script = buildGistCloneScript({
+      studioId: STUDIO_ID,
+      studioTitle: "s",
+      collections: [{ id: "c1", title: "x" }],
+      targets: [
+        target({ pending: true }),
+        target({ login: "bob", userId: 2, gistId: GIST_B }),
+      ],
+      origin: "https://p5stage.example",
+      now: 0,
+    });
+    expect(script).toContain(
+      "# うち 1 件は、出された版がまだ作者の Gist に届いていません"
+    );
+    // 知らせは alice の行の前にだけ付く。
+    const lines = script.split("\n");
+    const notice = lines.indexOf(
+      "# 出された版はまだ作者の Gist に届いていません。"
+    );
+    expect(lines[notice + 1]).toContain("/alice'");
+    expect(
+      lines.filter((line) =>
+        line.includes("まだ作者の Gist に届いていません。")
+      )
+    ).toHaveLength(1);
+
+    const { calls, status, stderr } = run(script);
+    expect(calls).toHaveLength(2);
+    expect(status).toBe(0);
+    expect(stderr.trim().split("\n")).toEqual([
+      `pending (the submitted revision has not reached the Gist yet): ${gistCloneRoot(STUDIO_ID)}/01-x/alice`,
+    ]);
+  });
+
+  it("届いていない作品が無ければ、見出しにも stderr にも何も足さない", () => {
+    const script = buildGistCloneScript({
+      studioId: STUDIO_ID,
+      studioTitle: "s",
+      collections: [{ id: "c1", title: "x" }],
+      targets: [target({})],
+      origin: "https://p5stage.example",
+      now: 0,
+    });
+    expect(script).not.toContain("届いていません");
+    const { status, stderr } = run(script);
+    expect(status).toBe(0);
+    expect(stderr).toBe("");
   });
 
   it("対象が 0 件でも正しく終わる", () => {

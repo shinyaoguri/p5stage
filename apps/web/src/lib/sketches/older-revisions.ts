@@ -5,8 +5,9 @@
  * ここは GitHub への問い合わせと Worker のキャッシュを受け持つ。
  *
  * - **一覧**: `GET /gists/{id}/commits` を先頭のページから辿る。ページは
- *   「作者の最新の版 (世代)」を鍵に 1 日キャッシュする。保存で版が進めば世代が変わり、
- *   境目がずれた古いページを混ぜない
+ *   「Gist の先端 (世代)」を鍵に 1 日キャッシュする。Gist が進めば世代が変わり、
+ *   境目がずれた古いページを混ぜない。世代は、Gist へ直接書く作品では作者の最新の版、
+ *   後から push する作品 (#1014) では Gist に届いた先端 (`listGeneration` — #1015)
  * - **中身**: `GET /gists/{id}/{sha}`。SHA で決まって変わらないので長くキャッシュする。
  *   **取りに行くのは一覧の中で錨 (作品の顔) より古い位置に見つかった SHA だけ**
  * - GitHub の消費は「初めて開かれた古い版の数」と「一覧のページを取り直す回数」に比例し、
@@ -42,6 +43,7 @@ import {
 import { showsLiveMark } from "../live/presence";
 
 import { gateManifest } from "./delivery-gate";
+import { isPendingRevision, readSyncState } from "./gist-outbox";
 import {
   locateCommit,
   pickFromWindow,
@@ -123,7 +125,10 @@ export function defaultOlderRevisionsDeps(): OlderRevisionsDeps {
 export interface HistorySubject {
   readonly gistId: string;
   readonly ownerId: number;
-  /** 一覧のキャッシュの世代 (作者の最新の版)。 */
+  /**
+   * 一覧のキャッシュの世代 (作者の最新の版)。Gist へ後から送る作品では使わず、Gist に
+   * 届いた先端を世代にする (`listGeneration`)。
+   */
   readonly generation: string;
   /** 作品の顔 (ADR 0108 決定 1)。これより新しいコミットは並べない・開かない。 */
   readonly anchor: string;
@@ -273,6 +278,26 @@ function readPage(value: unknown): GistCommitPage | null {
 }
 
 /**
+ * 一覧のキャッシュの世代 (#1015)。
+ *
+ * Gist へ後から送る作品 (`gist_sync_state` に行がある — #1014) では、作者の最新の版は
+ * まだ Gist に無いことがある。最新の版を鍵にすると、届く前に取った一覧がその鍵で残り、
+ * 版が届いて顔が進んでも (作者が手を止めていれば最新の版は変わらない) 古い一覧を引き続ける。
+ * 顔が一覧に無いので、Gist の側の古い版が最長 1 日並ばず開けなくなる。
+ *
+ * そこで同期中の Gist は **Gist に届いた先端** を鍵にする。届くたびに変わり、保存のたびには
+ * 変わらない。直接書く作品の鍵 (版の SHA だけ) と重ならないよう `sync:` を頭に付ける。
+ * 同期を止めた Gist (p5stage の外で進んだ) は先端が動かないので、キャッシュの期限で取り直す。
+ */
+async function listGeneration(
+  db: D1Database,
+  subject: HistorySubject
+): Promise<string> {
+  const state = await readSyncState(db, subject.gistId);
+  return state === null ? subject.generation : `sync:${state.syncedRevision}`;
+}
+
+/**
  * 一覧を先頭のページから辿り、`decide` が答えを出したところで止める。
  * `decide` は最後のページ (`complete`) では必ず答えを返す。
  */
@@ -283,9 +308,10 @@ async function walk<T>(
 ): Promise<T> {
   const commits: GistCommit[] = [];
   let fetched = 0;
+  const generation = await listGeneration(deps.db, subject);
 
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const path = `/commits/${encodeURIComponent(subject.gistId)}/${encodeURIComponent(subject.generation)}/${page}`;
+    const path = `/commits/${encodeURIComponent(subject.gistId)}/${encodeURIComponent(generation)}/${page}`;
     let result = readPage(await cacheGet(deps.cache, path));
     if (result === null) {
       if (fetched >= MAX_FETCH_PAGES) throw new Unavailable(REASON_BUSY);
@@ -458,6 +484,13 @@ export type OlderRevisionList =
  *
  * Gist から取れないときは、窓の分が 1 件でもあればそれを返し (`more` は立てたまま —
  * 次に取りに来たときにもう一度試す)、1 件も無ければ `unavailable`。
+ *
+ * **Gist の一覧へ続ける起点がまだ Gist に届いていない版なら、作品の顔のすぐ下から続ける**
+ * (#1015)。Gist へ後から送る作品では、窓の最古の版 (同期が遅れて窓が届いていない版で
+ * 埋まったとき) や閲覧者が持つ `before` が控えにあることがあり、Gist の一覧に無いので
+ * 「そこから先は無い」と読んで一覧が途切れる。控えの版は届いた先端より新しく、顔は届いた版
+ * なので、顔より古いコミットと重ならない。窓に入らない未同期の版は並ばない (ライブ中で
+ * なければ顔より新しく、作者以外には伏せている範囲)。
  */
 export async function listOlderRevisions(
   deps: OlderRevisionsDeps,
@@ -486,6 +519,9 @@ export async function listOlderRevisions(
 
   const subject = historySubject(sketch);
   if (subject === null) return { kind: "ok", entries, more: false };
+  if (below !== null && (await isPendingRevision(deps.db, gistId, below))) {
+    below = null;
+  }
 
   const older = await listOlderGistRevisions(
     deps,
