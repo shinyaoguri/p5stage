@@ -18,6 +18,11 @@
  * **配信の版は進めない** (`publishRevision` を呼ばない)。タイトルファイルは配信用のコピーに
  * 載らない (`parseGistContent` が外す)。`license.ts` と同じく、配信の再検証が中身の同じ版を
  * 1 つ載せるだけ。
+ *
+ * Gist へ後から送る作品 (#1014) は PATCH しない (送り手の先端の条件が崩れる)。最後の版の
+ * ファイルに今のタイトルファイルを付けた版を 1 つ控えに積む。PATCH の経路でも作品名の変更は
+ * Gist に版を 1 つ作るので、版が増えることは同じ。こちらは配信の版も進める (再検証が Gist を
+ * 読まないため)。
  */
 
 import { env } from "cloudflare:workers";
@@ -31,6 +36,14 @@ import {
   requireSession,
   requireTermsAccepted,
 } from "../../../../lib/http/api";
+import { lastRevision } from "../../../../lib/sketches/gist-outbox";
+import { licenseTextFor } from "../../../../lib/sketches/license-sync";
+import {
+  chooseSaveRoute,
+  commitPushedRevision,
+} from "../../../../lib/sketches/push-save-flow";
+import { getRevision } from "../../../../lib/sketches/revision-store";
+import type { Sketch } from "../../../../lib/sketches/sketch";
 import { githubOrigins } from "../../../../lib/session/context";
 import { writeGistTitle } from "../../../../lib/sketches/gist-title";
 import { isSketchId } from "../../../../lib/sketches/id";
@@ -41,6 +54,57 @@ export const prerender = false;
 /** 見つからない。**他人のものだった場合もこれを返す** (存在を漏らさない)。 */
 function notFound(): Response {
   return jsonError(404, "not_found", "作品が見つかりません");
+}
+
+/** 控えに積むときに、別の保存と同時になったらやり直す回数。 */
+const PUSH_TITLE_ATTEMPTS = 3;
+
+/** 作品名を、最後の版に今のタイトルファイルを付けた版として控えに積む (#1014)。 */
+async function titleByPush(
+  sketch: Sketch,
+  gistId: string,
+  authorLogin: string,
+  origin: string
+): Promise<Response> {
+  const unavailable = () =>
+    jsonError(
+      503,
+      "save_unavailable",
+      "Gist の見出しを更新できませんでした。少し時間をおいて保存し直してください"
+    );
+  for (let attempt = 0; attempt < PUSH_TITLE_ATTEMPTS; attempt += 1) {
+    const base = await lastRevision(env.DB, gistId);
+    const files =
+      base === null ? null : await getRevision(env.CONTENT, gistId, base);
+    if (base === null || files === null) return unavailable();
+    let result;
+    try {
+      result = await commitPushedRevision({
+        sketch,
+        gistId,
+        authorLogin,
+        files,
+        license: await licenseTextFor(
+          env.DB,
+          origin,
+          sketch,
+          authorLogin,
+          files
+        ),
+        baseRevision: base,
+      });
+    } catch (error) {
+      console.error("作品名の版を控えに積めませんでした", sketch.id, error);
+      return unavailable();
+    }
+    // エディタの保存が先に版を足した。その上に積み直す。
+    if (result.kind === "conflict") continue;
+    return Response.json(
+      { revision: result.revision, committedAt: result.committedAt },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  }
+  return unavailable();
 }
 
 export const POST: APIRoute = async ({ request, url, params }) => {
@@ -79,6 +143,21 @@ export const POST: APIRoute = async ({ request, url, params }) => {
   }
 
   try {
+    const route = await chooseSaveRoute(
+      sketch,
+      sketch.gistId,
+      githubOrigins().api,
+      auth.session.token,
+      null
+    );
+    if (route.kind === "push") {
+      return await titleByPush(
+        sketch,
+        sketch.gistId,
+        auth.session.user.login,
+        url.origin
+      );
+    }
     const written = await writeGistTitle({
       apiOrigin: githubOrigins().api,
       token: auth.session.token,

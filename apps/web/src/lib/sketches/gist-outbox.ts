@@ -10,7 +10,7 @@
  * 並びは時刻ではなく**親子関係**で決める。時刻は秒までしかコミットに残らず、時計のずれでも
  * 入れ替わる (#908 の検証)。版の中身は R2 のコピーから読み、ここには持たない。
  *
- * 保存の経路はまだここを呼ばない (#982 の時点)。送る側は `gist-sync.ts`。
+ * 版を足すのは保存の経路 (`push-save.ts` — #1014)、送る側は `gist-sync.ts`。
  */
 
 import type { SketchFiles } from "@p5stage/shared";
@@ -143,6 +143,50 @@ export async function readSyncState(
         stopped: row.stopped,
         stoppedTip: row.stopped_tip,
       };
+}
+
+/**
+ * 今の最後の版 (控えの末尾。控えが空なら Gist に届いた先端)。同期を始めていなければ null。
+ *
+ * 次の保存の親になる版で、エディタが編集元として持つべき版でもある (#1014)。控えは
+ * `(gist_id, parent)` が一意で枝分かれしないので、子を持たない行は 1 つしか無い。
+ */
+export async function lastRevision(
+  db: D1Database,
+  gistId: string
+): Promise<string | null> {
+  const row = await db
+    .prepare(
+      `SELECT COALESCE(
+                (SELECT o.revision FROM gist_outbox o
+                  WHERE o.gist_id = t.gist_id
+                    AND NOT EXISTS (SELECT 1 FROM gist_outbox c
+                                     WHERE c.gist_id = o.gist_id
+                                       AND c.parent = o.revision)),
+                t.synced_revision) AS revision
+         FROM gist_sync_state t
+        WHERE t.gist_id = ?`
+    )
+    .bind(gistId)
+    .first<{ revision: string }>();
+  return row?.revision ?? null;
+}
+
+/** 止めていない Gist の控えに、送っていない版がある作者か (ログインで送信を再開する)。 */
+export async function hasPendingSync(
+  db: D1Database,
+  userId: number
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS pending FROM gist_sync_state t
+        WHERE t.user_id = ? AND t.stopped IS NULL
+          AND EXISTS (SELECT 1 FROM gist_outbox o WHERE o.gist_id = t.gist_id)
+        LIMIT 1`
+    )
+    .bind(userId)
+    .first();
+  return row !== null;
 }
 
 /** 控えに足した結果。 */

@@ -39,8 +39,20 @@ export async function storeRevision(
   files: SketchFiles,
   now: number
 ): Promise<void> {
-  await putRevision(env.CONTENT, gistId, revision, files);
-  await recordRevision(env.DB, gistId, revision, referencedDigests(files), now);
+  await storeRevisionIn(env.DB, env.CONTENT, gistId, revision, files, now);
+}
+
+/** `storeRevision` の置き場を引数で受ける形。Gist へ後から送る保存 (#1014) の単体テストが使う。 */
+export async function storeRevisionIn(
+  db: D1Database,
+  bucket: R2Bucket,
+  gistId: string,
+  revision: string,
+  files: SketchFiles,
+  now: number
+): Promise<void> {
+  await putRevision(bucket, gistId, revision, files);
+  await recordRevision(db, gistId, revision, referencedDigests(files), now);
 }
 
 /**
@@ -91,23 +103,42 @@ export async function publishRevision(
   try {
     const now = Date.now();
     await storeRevision(gistId, revision, files, now);
-    // 編集の回の区切り (#679 / ADR 0108)。エディタの保存 (`seal: false`) は区切らず、
-    // 作者以外には区切りが付くまで見せない。取り込み・派生・閲覧時の埋め合わせ・再検証は
-    // エディタの回の外で版が進んだので、その場で区切る (並びは動かさない — 今までどおり)。
-    const advanced = await setCurrentRevision(
-      env.DB,
-      sketchId,
-      revision,
-      etag,
-      now,
-      await contentVerdict(files),
-      { ...order, seal }
-    );
-    if (!advanced) return true;
-    await clearDeliveryBlock(env.DB, sketchId);
-    notifyRevision(sketchId, revision, seal);
+    await advanceRevision(sketchId, revision, files, etag, seal, order, now);
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * コピーと台帳を書き終えた版へ、配信の版を進めて閲覧者に知らせる (`publishRevision` の後半)。
+ *
+ * Gist へ後から送る保存 (#1014) は、コピーが書けなければ版がどこにも無いので、
+ * `storeRevision` の失敗を握りつぶさずに保存を断る。その経路が前半を自分で呼び、後半だけを
+ * ここで共有する。投げる (失敗の扱いは呼び出し側が決める)。
+ */
+export async function advanceRevision(
+  sketchId: string,
+  revision: string,
+  files: SketchFiles,
+  etag: string | null,
+  seal: boolean,
+  order: Omit<RevisionOrder, "seal">,
+  now: number
+): Promise<void> {
+  // 編集の回の区切り (#679 / ADR 0108)。エディタの保存 (`seal: false`) は区切らず、
+  // 作者以外には区切りが付くまで見せない。取り込み・派生・閲覧時の埋め合わせ・再検証は
+  // エディタの回の外で版が進んだので、その場で区切る (並びは動かさない — 今までどおり)。
+  const advanced = await setCurrentRevision(
+    env.DB,
+    sketchId,
+    revision,
+    etag,
+    now,
+    await contentVerdict(files),
+    { ...order, seal }
+  );
+  if (!advanced) return;
+  await clearDeliveryBlock(env.DB, sketchId);
+  notifyRevision(sketchId, revision, seal);
 }

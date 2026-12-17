@@ -35,6 +35,20 @@ import { getRevision } from "./revision-store";
 /** 同じ作者の Gist へ送る間隔 (#908 の決定 3)。 */
 export const SYNC_INTERVAL_MS = 60_000;
 
+/**
+ * 送る間隔の設定 (`GIST_SYNC_INTERVAL_SECONDS`)。**E2E が待ちを縮めるためだけ**にあり
+ * (`EDIT_SEAL_IDLE_SECONDS` と同じ形)、本番では設定しない。正の数でなければ既定の 1 分。
+ */
+export function syncIntervalMs(seconds: string | undefined): number {
+  const parsed =
+    seconds === undefined || seconds.trim() === ""
+      ? Number.NaN
+      : Number(seconds);
+  return Number.isFinite(parsed) && parsed > 0
+    ? Math.round(parsed * 1000)
+    : SYNC_INTERVAL_MS;
+}
+
 /** 一時的な失敗の後に待つ時間。続くたびに倍にし、上限で止める。 */
 export const RETRY_BASE_MS = 60_000;
 export const RETRY_MAX_MS = 60 * 60_000;
@@ -76,6 +90,8 @@ export interface SyncDeps {
   /** 消えたと確かめた Gist の作品を凍結する (ADR 0026)。 */
   readonly freeze: (gistId: string, now: number) => Promise<void>;
   readonly clock: () => number;
+  /** 送る間隔 (`syncIntervalMs`)。省略は `SYNC_INTERVAL_MS`。 */
+  readonly intervalMs?: number;
   /** テストで差し替える。 */
   readonly fetcher?: typeof fetch;
 }
@@ -118,12 +134,13 @@ export interface SyncRun {
 export function earliestWake(
   schedule: SyncSchedule,
   urgent: boolean,
-  now: number
+  now: number,
+  intervalMs: number = SYNC_INTERVAL_MS
 ): number {
   return Math.max(
     now,
     schedule.retryAt,
-    urgent ? 0 : schedule.lastSentAt + SYNC_INTERVAL_MS
+    urgent ? 0 : schedule.lastSentAt + intervalMs
   );
 }
 
@@ -194,6 +211,7 @@ export async function runGistSync(
   userId: number,
   schedule: SyncSchedule
 ): Promise<SyncRun> {
+  const interval = deps.intervalMs ?? SYNC_INTERVAL_MS;
   const retry = (
     gistId: string | null,
     cause: string,
@@ -216,7 +234,9 @@ export async function runGistSync(
       outcome,
       schedule: next,
       wakeAt:
-        rest === null ? null : earliestWake(next, rest.urgent, deps.clock()),
+        rest === null
+          ? null
+          : earliestWake(next, rest.urgent, deps.clock(), interval),
     };
   };
 
@@ -228,7 +248,7 @@ export async function runGistSync(
       return { outcome: { kind: "idle" }, schedule, wakeAt: null };
     }
     gistId = due.gistId;
-    const earliest = earliestWake(schedule, due.urgent, now);
+    const earliest = earliestWake(schedule, due.urgent, now, interval);
     if (earliest > now) {
       return { outcome: { kind: "early" }, schedule, wakeAt: earliest };
     }
@@ -263,7 +283,7 @@ export async function runGistSync(
           // 起き続けても同じ。戻ってきた合図 (`wake`) が続いても、間隔より速くは試さない。
           return {
             outcome: { kind: "signed_out" },
-            schedule: { ...schedule, retryAt: deps.clock() + SYNC_INTERVAL_MS },
+            schedule: { ...schedule, retryAt: deps.clock() + interval },
             wakeAt: null,
           };
         case "rejected":
