@@ -44,6 +44,15 @@ function createFakeStore() {
       if (failing) throw new Error("消せない");
       values.delete(key);
     },
+    // 読むのと消すのを待ちを挟まずに行う (IndexedDB では 1 つのトランザクション)。
+    async deleteIf(key, doomed) {
+      calls.push("deleteIf");
+      if (failing) throw new Error("消せない");
+      const value = values.get(key);
+      if (value === undefined || !doomed(value)) return false;
+      values.delete(key);
+      return true;
+    },
     async entries() {
       if (failing) throw new Error("読めない");
       return [...values.entries()];
@@ -452,6 +461,123 @@ describe("ドラフトの保存", () => {
 
     expect(fake.calls).toEqual(["put", "delete"]);
     expect(fake.values.has(NEW_KEY)).toBe(false);
+  });
+});
+
+/**
+ * 保存が通った後の破棄 (#947)。保存済みの作品の置き場はタブの間で共有している
+ * (ADR 0113)。タブは DraftSaver を 1 つずつ持つので、同じ保存先を 2 つの DraftSaver で
+ * 書いて 2 つのタブを再現する。
+ */
+describe("保存が通った後の下書きの破棄 (#947)", () => {
+  const A_KEY = "sketch:AAAAAAAAAAAAAAAA";
+  const SENT = { ...FILES, "sketch.js": "// このタブで保存した" };
+  const UNSENT = { ...FILES, "sketch.js": "// 別のタブでまだ保存していない" };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const storedFiles = (fake: ReturnType<typeof createFakeStore>) =>
+    (fake.values.get(A_KEY) as SketchDraft | undefined)?.files;
+
+  it("別のタブが後から書いた下書きは、このタブの保存が通っても消さない", async () => {
+    const fake = createFakeStore();
+    const mine = new DraftSaver({ store: fake.store });
+    const other = new DraftSaver({ store: fake.store });
+
+    mine.save(SENT, "sketch.js", { slot: A });
+    await mine.flush();
+    other.save(UNSENT, "sketch.js", { slot: A });
+    await other.flush();
+
+    // 消すと、別のタブの書きかけはそのタブのメモリにしか無くなる。
+    await mine.discardSaved(A, SENT);
+    expect(storedFiles(fake)).toEqual(UNSENT);
+  });
+
+  it("このタブが書いた下書きは、保存が通れば消す。後から打った予約中の分も捨てる", async () => {
+    const fake = createFakeStore();
+    const mine = new DraftSaver({ store: fake.store });
+
+    mine.save({ ...FILES, "sketch.js": "// 途中" }, "sketch.js", { slot: A });
+    await mine.flush();
+    // 置き場には途中の姿があり、保存できたのはその後の予約中の中身。
+    mine.save(SENT, "sketch.js", { slot: A });
+    await mine.discardSaved(A, SENT);
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(fake.values.has(A_KEY)).toBe(false);
+  });
+
+  it("保存できた中身と同じ下書きは、どのタブが書いたものでも消す", async () => {
+    const fake = createFakeStore();
+    const mine = new DraftSaver({ store: fake.store });
+    const other = new DraftSaver({ store: fake.store });
+
+    other.save(SENT, "sketch.js", { slot: A });
+    await other.flush();
+    await mine.discardSaved(A, SENT);
+
+    expect(fake.values.has(A_KEY)).toBe(false);
+  });
+
+  it("開いたときに戻した下書きは、このタブの分として消す", async () => {
+    const fake = createFakeStore();
+    // 閉じたタブ (前に開いていたページ) が書いた下書き。
+    fake.values.set(A_KEY, {
+      files: UNSENT,
+      activeFile: "sketch.js",
+      savedAt: 5,
+      sketchId: A.sketchId,
+    });
+    const restored = await loadDraft(A, fake.store);
+    if (restored === null) throw new Error("下書きを読めない");
+
+    const mine = new DraftSaver({ store: fake.store });
+    mine.adopt(A, restored);
+    // 戻した中身を書き換えて保存した。置き場の下書きは保存した中身の手前の姿。
+    await mine.discardSaved(A, SENT);
+
+    expect(fake.values.has(A_KEY)).toBe(false);
+  });
+
+  it("戻していない下書き (古い版の下書きなど) は、保存した中身と違えば残す", async () => {
+    const fake = createFakeStore();
+    fake.values.set(A_KEY, {
+      files: UNSENT,
+      activeFile: "sketch.js",
+      savedAt: 5,
+      sketchId: A.sketchId,
+    });
+
+    const mine = new DraftSaver({ store: fake.store });
+    await mine.discardSaved(A, SENT);
+
+    expect(storedFiles(fake)).toEqual(UNSENT);
+  });
+
+  it("読めない下書きは消す", async () => {
+    const fake = createFakeStore();
+    fake.values.set(A_KEY, { files: "壊れている" });
+
+    const mine = new DraftSaver({ store: fake.store });
+    await mine.discardSaved(A, SENT);
+
+    expect(fake.values.has(A_KEY)).toBe(false);
+  });
+
+  it("消せなくても投げずに伝える", async () => {
+    const fake = createFakeStore();
+    const onError = vi.fn();
+    const mine = new DraftSaver({ store: fake.store, onError });
+
+    fake.fail();
+    await expect(mine.discardSaved(A, SENT)).resolves.toBeUndefined();
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 });
 
