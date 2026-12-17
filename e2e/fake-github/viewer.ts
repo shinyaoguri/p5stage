@@ -39,6 +39,30 @@ export const FAKE_SECOND_VIEWER = {
 } as const;
 
 /**
+ * Gist へ後から push する保存 (#1014) で保存する利用者。Worker の `GIST_PUSH_USER_IDS` に
+ * この人の ID だけを載せる (`playwright.config.ts`)。
+ *
+ * 偽 GitHub はこの人の Gist だけを実際の Git のリポジトリで持ち、版をコミットの SHA にして、
+ * `<id>.git` への push を受ける (`git-repo.ts`)。ほかの利用者の Gist は今までどおりで、
+ * ほかの spec に影響させない。
+ */
+export const FAKE_PUSH_VIEWER = {
+  id: 20250814,
+  login: "e2e-pusher",
+  avatarUrl: FAKE_VIEWER.avatarUrl,
+} as const;
+
+/**
+ * 偽 GitHub の、テストだけが叩く Git の口 (#1014)。
+ *
+ * - `GET <これ>/<gistId>` — Git のリポジトリにある版を新しい順に (`{ history: [{ sha, files }] }`)
+ * - `POST <これ>/<gistId>/pause` — その Gist への push を、`resume` まで応答せずに待たせる
+ *   (「まだ Gist に届いていない」状態を作る)
+ * - `POST <これ>/<gistId>/resume` — 待たせていた push を通す
+ */
+export const FAKE_GIT_CONTROL_PATH = "/__e2e/git";
+
+/**
  * 使い捨ての利用者の login の頭 (#290)。`e2e-fresh-<英数字>` の形の login を
  * 偽 GitHub は「初めて来た人」として通す。
  *

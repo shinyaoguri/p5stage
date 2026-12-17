@@ -1,0 +1,146 @@
+/**
+ * Gist へ後から送る保存 (#1014) を、Worker の置き場 (D1・R2・DO) に繋ぐ所。
+ *
+ * 判断の中身 (同期を始めてよいか・版を受け取ってよいか) は `push-save.ts` が持ち、ここは
+ * 置き場を渡して、受け取った版を配信へ進め、作者の DO を起こすだけ。保存
+ * (`api/sketches/[id]/files.ts`) と作品名の書き戻し (`api/sketches/[id]/gist-title.ts`) が使う。
+ */
+
+import { env } from "cloudflare:workers";
+import type { SketchFiles } from "@p5stage/shared";
+
+import { fetchGist } from "../github/gist";
+
+import { readSyncState } from "./gist-outbox";
+import { wakeGistSync } from "./gist-sync-queue";
+import { advanceRevision } from "./publish";
+import {
+  isPushUser,
+  pushRevision,
+  startPushSync,
+  type PushRevisionResult,
+  type PushSaveDeps,
+} from "./push-save";
+import type { Sketch } from "./sketch";
+
+function deps(): PushSaveDeps {
+  return { db: env.DB, bucket: env.CONTENT, clock: Date.now };
+}
+
+/** どちらの経路で受けるか。 */
+export type SaveRoute =
+  | { readonly kind: "patch" }
+  | { readonly kind: "push" }
+  /** 同期を始めようとしたら、編集元が今の Gist の先端ではなかった。 */
+  | { readonly kind: "conflict"; readonly currentRevision: string };
+
+/** 同期を始めた Gist か (以後 Gist は最新の版より遅れうる)。 */
+export async function isSyncing(gistId: string): Promise<boolean> {
+  return (await readSyncState(env.DB, gistId)) !== null;
+}
+
+/**
+ * この保存をどちらの経路で受けるかを決め、push で受けるなら同期を始めておく。
+ *
+ * 同期を始めた Gist は、利用者が一覧 (`GIST_PUSH_USER_IDS`) から外れても push のまま
+ * (PATCH すると送り手が止まる)。一覧にある利用者は、ここで初めて Gist を 1 回読み、その先端から
+ * 始める。`fetchGist` の失敗 (`GistError`) は呼び出し側の扱いに任せる。
+ */
+export async function chooseSaveRoute(
+  sketch: Sketch,
+  gistId: string,
+  apiOrigin: string,
+  token: string,
+  baseRevision: string | null
+): Promise<SaveRoute> {
+  if (await isSyncing(gistId)) return { kind: "push" };
+  const values = env as unknown as Record<string, string | undefined>;
+  if (!isPushUser(values.GIST_PUSH_USER_IDS, sketch.ownerId)) {
+    return { kind: "patch" };
+  }
+
+  const content = await fetchGist(apiOrigin, token, gistId);
+  const started = await startPushSync(
+    deps(),
+    gistId,
+    sketch.ownerId,
+    content,
+    baseRevision
+  );
+  if (started.kind === "unsupported") return { kind: "patch" };
+  if (started.kind === "conflict") return started;
+
+  // 配信がまだ取り込んでいない先端 (GitHub での直接の編集・PATCH の頃の作品名の書き戻し)。
+  // 以後は閲覧時の再検証が Gist を読まないので、ここで取り込む。再検証と同じく、エディタの
+  // 回の外で進んだ版として区切る。失敗しても保存は続ける (次の保存の版が配信を進める)。
+  if (content.revision !== sketch.currentRevision) {
+    await advanceRevision(
+      sketch.id,
+      content.revision,
+      content.files,
+      null,
+      true,
+      { committedAt: content.committedAt, expected: sketch.currentRevision },
+      Date.now()
+    ).catch((error: unknown) => {
+      console.error("同期の開始時に先端を配信へ載せられませんでした", error);
+    });
+  }
+  return { kind: "push" };
+}
+
+export interface CommitPushedInput {
+  readonly sketch: Sketch;
+  readonly gistId: string;
+  readonly authorLogin: string;
+  readonly files: SketchFiles;
+  readonly license: string;
+  readonly baseRevision: string;
+}
+
+/**
+ * 版を受け取り、配信の版を進め (区切らない — エディタの保存と同じ)、作者の DO を起こす。
+ *
+ * コピーと台帳・控えへの書き込みの失敗は投げる (版がどこにも無いので、保存を断る)。配信を
+ * 進められなかった・DO を起こせなかったときは、版は控えに残っているので保存は成功にする
+ * (DO は日次の Cron が起こし直す)。
+ */
+export async function commitPushedRevision(
+  input: CommitPushedInput
+): Promise<PushRevisionResult> {
+  const { sketch } = input;
+  const result = await pushRevision(deps(), {
+    gistId: input.gistId,
+    userId: sketch.ownerId,
+    authorLogin: input.authorLogin,
+    files: input.files,
+    title: sketch.title,
+    aiInvolvement: sketch.aiInvolvement,
+    license: input.license,
+    baseRevision: input.baseRevision,
+  });
+  if (result.kind !== "saved") return result;
+
+  // ここから先は失敗しても保存を成功にする。版はコピーと控えに残っていて、エディタは
+  // 最後の版を控えから引く (`lastRevision`)。配信が進まなかった分は次の保存が進める。
+  try {
+    await advanceRevision(
+      sketch.id,
+      result.revision,
+      input.files,
+      null,
+      false,
+      // 保存同士は世代で比べる (#778)。
+      { committedAt: result.committedAt },
+      Date.now()
+    );
+  } catch (error) {
+    console.error("受け取った版を配信へ載せられませんでした", sketch.id, error);
+  }
+  try {
+    await wakeGistSync(sketch.ownerId, false);
+  } catch (error) {
+    console.error("Gist への同期を起こせませんでした", sketch.ownerId, error);
+  }
+  return result;
+}

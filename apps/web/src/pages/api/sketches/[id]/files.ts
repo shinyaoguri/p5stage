@@ -55,6 +55,13 @@ import {
   replaceableNames,
   unsavableFileNames,
 } from "../../../../lib/sketches/gist-payload";
+import { gistPageUrl } from "../../../../lib/sketches/gist-exposure";
+import { lastRevision } from "../../../../lib/sketches/gist-outbox";
+import {
+  chooseSaveRoute,
+  commitPushedRevision,
+  isSyncing,
+} from "../../../../lib/sketches/push-save-flow";
 import { githubOrigins } from "../../../../lib/session/context";
 import { studioTieFor } from "../../../../lib/studios/live-tie";
 import { isSketchId } from "../../../../lib/sketches/id";
@@ -369,6 +376,67 @@ async function updateAttached(
   return { revision };
 }
 
+/** コピーを書けず、版をどこにも残せなかった。Gist へ後から送る保存 (#1014) だけが返す。 */
+function revisionUnstored(): Response {
+  return jsonError(
+    503,
+    "save_unavailable",
+    "保存できませんでした。少し時間をおいて保存し直してください"
+  );
+}
+
+/**
+ * Gist へ後から送る保存 (#1014 / ADR 0153)。GitHub は叩かず、版を R2・台帳・控えに書いて
+ * 作者の DO を起こす。応答の形は PATCH の経路と同じで、エディタは区別しない。
+ *
+ * 保存の上限 (#960 / ADR 0148) は PATCH の経路と同じく、編集元を比べた後・書く直前に数える。
+ */
+async function saveByPush(
+  sketch: Sketch,
+  gistId: string,
+  authorLogin: string,
+  files: SketchFiles,
+  license: string,
+  baseRevision: string
+): Promise<Response> {
+  const last = await lastRevision(env.DB, gistId);
+  if (last !== null && last !== baseRevision) return revisionConflict(last);
+
+  const quota = await reserveGistSave(env.DB, sketch.ownerId, Date.now());
+  if (!quota.ok) return gistSaveLimitedResponse(quota.retryAfterSeconds);
+
+  let result;
+  try {
+    result = await commitPushedRevision({
+      sketch,
+      gistId,
+      authorLogin,
+      files,
+      license,
+      baseRevision,
+    });
+  } catch (error) {
+    console.error("版を控えに積めませんでした", sketch.id, error);
+    return revisionUnstored();
+  }
+  if (result.kind === "conflict") {
+    return revisionConflict(result.currentRevision);
+  }
+  return noStore({
+    sketch: {
+      ...sketch,
+      listingHold: await getListingHold(env.DB, sketch.id),
+    },
+    gist: {
+      id: gistId,
+      url: gistPageUrl(authorLogin, gistId),
+      revision: result.revision,
+      committedAt: result.committedAt,
+    },
+    published: true,
+  });
+}
+
 export const PUT: APIRoute = async ({ request, url, params }) => {
   const foreign = rejectForeignOrigin(request, url);
   if (foreign !== null) return foreign;
@@ -446,6 +514,29 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
     // 比べる版が無いので見ない — 二重の初回は `attachGist` が断る。
     const baseRevision = readBaseRevision(parsed.body);
     if (baseRevision === null) return revisionRequired();
+
+    // 同期を始めた Gist (と、始める利用者) は Gist を書かずに版を控えに積む (#1014)。
+    const route = await chooseSaveRoute(
+      sketch,
+      sketch.gistId,
+      apiOrigin,
+      auth.session.token,
+      baseRevision
+    );
+    if (route.kind === "conflict") {
+      return revisionConflict(route.currentRevision);
+    }
+    if (route.kind === "push") {
+      return await saveByPush(
+        sketch,
+        sketch.gistId,
+        auth.session.user.login,
+        read.files,
+        license,
+        baseRevision
+      );
+    }
+
     const updated = await updateAttached(
       apiOrigin,
       sketch,
@@ -552,6 +643,40 @@ async function frozenContent(
   return noStore({ sketch, tags, about, gist: null, files, truncated: [] });
 }
 
+/**
+ * Gist へ後から送る作品の中身 (#1014)。最後の版 (控えの末尾、無ければ Gist に届いた先端) を
+ * R2 のコピーから返す。エディタはこの版を編集元にする。
+ *
+ * コピーは版を受け取る前に必ず書いているので、無いのは R2 の不調。中身を欠いたまま開かせると、
+ * 次の保存で作品が空になるので断る。
+ */
+async function pushedContent(
+  sketch: Sketch,
+  gistId: string,
+  tags: readonly string[],
+  about: SketchAboutExtra,
+  ownerLogin: string
+): Promise<Response> {
+  const revision = await lastRevision(env.DB, gistId);
+  const files =
+    revision === null ? null : await getRevision(env.CONTENT, gistId, revision);
+  if (revision === null || files === null) {
+    return jsonError(
+      503,
+      "content_unavailable",
+      "作品の中身を読めませんでした。少し時間をおいて開き直してください"
+    );
+  }
+  return noStore({
+    sketch,
+    tags,
+    about,
+    gist: { id: gistId, url: gistPageUrl(ownerLogin, gistId), revision },
+    files,
+    truncated: [],
+  });
+}
+
 export const GET: APIRoute = async ({ request, params }) => {
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
@@ -580,6 +705,17 @@ export const GET: APIRoute = async ({ request, params }) => {
   }
 
   if (sketch.gistDeletedAt !== null) return frozenContent(sketch, tags, about);
+
+  // 同期を始めた Gist は最新の版より遅れうるので、最後の版を R2 のコピーから開く (#1014)。
+  if (await isSyncing(sketch.gistId)) {
+    return pushedContent(
+      sketch,
+      sketch.gistId,
+      tags,
+      about,
+      auth.session.user.login
+    );
+  }
 
   const apiOrigin = githubOrigins().api;
   try {

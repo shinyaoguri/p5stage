@@ -1,0 +1,203 @@
+/**
+ * 保存を「版を控えに積み、後から Gist へまとめて push する」経路で受ける (#1014 / ADR 0153)。
+ *
+ * PATCH の経路 (`api/sketches/[id]/files.ts` の `updateAttached`) と違い、ここは GitHub を叩かない。
+ * 版の ID は Worker が組んだコミットの SHA で (ADR 0152)、中身は R2 のコピー、並びは D1 の控えに
+ * 残す。送るのは作者ごとの DO (`gist-sync-queue.ts`) で、Gist は最新の版より遅れうる。
+ *
+ * - **一度同期を始めた Gist は、以後 PATCH しない。** PATCH は Gist の先端を動かすので、送り手が
+ *   「外で進んだ」(`diverged`) として止まる。どちらの経路で受けるかは、利用者の一覧ではなく
+ *   同期の行 (`gist_sync_state`) があるかで決める
+ * - **R2 のコピーと台帳が書けなければ保存を断る。** PATCH の経路は Gist に書けた後なので
+ *   コピーの失敗を握りつぶせるが、ここではコピーが版の唯一の置き場になる
+ * - ツリーは版ごとに一式を組む。作者が消したファイルと古いタイトルファイルは、入れないだけで消える
+ *
+ * 呼ぶ順は `startPushSync` (同期の行が無いときだけ) → `pushRevision`。配信の版を進めて DO を
+ * 起こすのは呼び出し側 (`advanceRevision`・`wakeGistSync`)。
+ */
+
+import { LICENSE_FILE, type SketchFiles } from "@p5stage/shared";
+
+import type { GistContent } from "../github/gist";
+
+import type { AiInvolvement } from "./ai-involvement";
+import {
+  appendToOutbox,
+  buildRevisionCommit,
+  lastRevision,
+  readSyncState,
+  startSync,
+  type OutboxExtras,
+} from "./gist-outbox";
+import { titleFileContent, titleFileName } from "./gist-payload";
+import { storeRevisionIn } from "./publish";
+
+export interface PushSaveDeps {
+  readonly db: D1Database;
+  readonly bucket: R2Bucket;
+  readonly clock: () => number;
+}
+
+/**
+ * push の経路で受ける利用者か。`GIST_PUSH_USER_IDS` はカンマ区切りの GitHub の利用者 ID
+ * (#1014)。空・未設定なら誰も載らない (本番の既定)。
+ */
+export function isPushUser(list: string | undefined, userId: number): boolean {
+  if (list === undefined) return false;
+  return list
+    .split(",")
+    .map((value) => value.trim())
+    .some((value) => value !== "" && Number(value) === userId);
+}
+
+/** 同期を始めた結果。 */
+export type StartPushResult =
+  /** 始めた (別の要求が先に始めていた場合も含む)。 */
+  | { readonly kind: "started" }
+  /** p5stage が組み直せない Gist。PATCH の経路に残す。 */
+  | { readonly kind: "unsupported" }
+  /** 編集元が今の Gist の先端ではない。 */
+  | { readonly kind: "conflict"; readonly currentRevision: string };
+
+/**
+ * Gist の同期を始める。`content` は今読んだ Gist、`baseRevision` はエディタの編集元
+ * (作品名の書き戻しのように編集元を持たない要求は null)。
+ *
+ * **組み直せない Gist は始めない**: 1MB 超で中身を読めなかったファイルがあると、ツリーへ
+ * 入れる blob の SHA が分からない (段 1 の `kept` は SHA を受け取れるが、得る手段がまだ無い —
+ * #1015)。そうした Gist は今までどおり PATCH で保存する。
+ *
+ * 先端の版のコピーも書いておく。以後エディタは Gist ではなく R2 から開くので、外で直接
+ * 編集された先端 (配信がまだ取り込んでいない版) も、ここで手元に揃える。
+ */
+export async function startPushSync(
+  deps: PushSaveDeps,
+  gistId: string,
+  userId: number,
+  content: GistContent,
+  baseRevision: string | null
+): Promise<StartPushResult> {
+  if (content.truncated.length > 0) return { kind: "unsupported" };
+  if (baseRevision !== null && content.revision !== baseRevision) {
+    return { kind: "conflict", currentRevision: content.revision };
+  }
+  const now = deps.clock();
+  await storeRevisionIn(
+    deps.db,
+    deps.bucket,
+    gistId,
+    content.revision,
+    content.files,
+    now
+  );
+  if (await startSync(deps.db, gistId, userId, content.revision, now)) {
+    return { kind: "started" };
+  }
+  // 別のタブの要求が先に始めた (控えに版が積まれていれば先端は動かさない)。その作者の
+  // 行なら続けてよい。
+  const state = await readSyncState(deps.db, gistId);
+  if (state?.userId !== userId) {
+    throw new Error("同期の行が別の利用者のものになっている");
+  }
+  return { kind: "started" };
+}
+
+export interface PushRevisionInput {
+  readonly gistId: string;
+  readonly userId: number;
+  readonly authorLogin: string;
+  /** 作者のファイル (R2 のコピーに載せる形。`LICENSE` とタイトルファイルは含まない)。 */
+  readonly files: SketchFiles;
+  readonly title: string;
+  readonly aiInvolvement: AiInvolvement | null;
+  /** `LICENSE` に書く中身 (`licenseTextFor`)。 */
+  readonly license: string;
+  /** この版の親として期待する版 (エディタの編集元)。 */
+  readonly baseRevision: string;
+}
+
+/** 版を受け取った結果。 */
+export type PushRevisionResult =
+  | {
+      readonly kind: "saved";
+      readonly revision: string;
+      /** 版ができた時刻 (ミリ秒)。配信の版の世代として比べる (#778)。 */
+      readonly committedAt: number;
+    }
+  /** 編集元が最後の版ではない (別のタブが先に保存した)。`currentRevision` は今の最後の版。 */
+  | { readonly kind: "conflict"; readonly currentRevision: string };
+
+/**
+ * p5stage が作者のファイルの横に書くもの (`LICENSE`・タイトルファイル)。PATCH の経路の
+ * `buildGistFiles` と同じ中身にする。タイトルファイルは、作者のファイルに同じ名前があれば
+ * 書かない (取り込んだ Gist の、目印の無い `!<作品名>.md` を上書きしない)。
+ */
+export function revisionExtras(
+  files: SketchFiles,
+  title: string,
+  aiInvolvement: AiInvolvement | null,
+  license: string
+): OutboxExtras {
+  const extras: Record<string, string> = { [LICENSE_FILE]: license };
+  const titleFile = titleFileName(title);
+  if (!Object.hasOwn(files, titleFile)) {
+    extras[titleFile] = titleFileContent(title, aiInvolvement);
+  }
+  return { files: extras, kept: {} };
+}
+
+/**
+ * 版を 1 つ受け取る: コミットを組み、コピーと台帳を書いてから控えに足す。同期を始めていない
+ * Gist には呼ばない (投げる)。
+ *
+ * 編集元は先に比べる。控えに足す 1 文も同じ条件を持つ (2 つのタブの同時保存は片方だけが
+ * 通る) が、先に比べておけば、断る保存のコピーを R2 に書かずに済む。比べた後に割り込まれた
+ * 分のコピーは残るが、どの版の親にもならないので、古い版の片付け (`revision-retention.ts`) が拾う。
+ */
+export async function pushRevision(
+  deps: PushSaveDeps,
+  input: PushRevisionInput
+): Promise<PushRevisionResult> {
+  const last = await lastRevision(deps.db, input.gistId);
+  if (last === null) throw new Error("Gist の同期を始めていない");
+  if (last !== input.baseRevision) {
+    return { kind: "conflict", currentRevision: last };
+  }
+
+  const committedAt = deps.clock();
+  const entry = {
+    parent: last,
+    authorLogin: input.authorLogin,
+    committedAt,
+    extras: revisionExtras(
+      input.files,
+      input.title,
+      input.aiInvolvement,
+      input.license
+    ),
+  };
+  const commit = await buildRevisionCommit(input.userId, input.files, entry);
+
+  await storeRevisionIn(
+    deps.db,
+    deps.bucket,
+    input.gistId,
+    commit.sha,
+    input.files,
+    committedAt
+  );
+  const appended = await appendToOutbox(
+    deps.db,
+    input.gistId,
+    input.userId,
+    { ...entry, revision: commit.sha },
+    false
+  );
+  if (appended === "conflict") {
+    return {
+      kind: "conflict",
+      currentRevision: (await lastRevision(deps.db, input.gistId)) ?? last,
+    };
+  }
+  return { kind: "saved", revision: commit.sha, committedAt };
+}

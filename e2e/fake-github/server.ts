@@ -53,8 +53,10 @@ import {
 import {
   BLOCKED_GIST_ID,
   FAKE_AUTHOR,
+  FAKE_GIT_CONTROL_PATH,
   FAKE_LOGIN_COOKIE,
   FAKE_OLDER_REVISIONS_PATH,
+  FAKE_PUSH_VIEWER,
   FAKE_SECOND_VIEWER,
   FAKE_VIEWER,
   FOREIGN_ASSET_GIST_ID,
@@ -64,6 +66,7 @@ import {
   freshViewerByLogin,
   freshViewerByToken,
 } from "./viewer.ts";
+import { GistRepo } from "./git-repo.ts";
 
 const USAGE =
   "usage: node e2e/fake-github/server.ts <port> [--samples] [--state <file>]";
@@ -112,6 +115,14 @@ const SECOND_VIEWER = {
   avatar_url: FAKE_SECOND_VIEWER.avatarUrl,
 };
 const SECOND_ACCESS_TOKEN = "gho_e2e_access_token_second";
+
+/** Gist へ後から push する保存 (#1014) の利用者。この人の Gist だけ Git のリポジトリで持つ。 */
+const PUSH_VIEWER = {
+  id: FAKE_PUSH_VIEWER.id,
+  login: FAKE_PUSH_VIEWER.login,
+  avatar_url: FAKE_PUSH_VIEWER.avatarUrl,
+};
+const PUSH_ACCESS_TOKEN = "gho_e2e_access_token_pusher";
 
 /** GitHub の応答の形に移した、種の作品の作者 (Phase 4-3)。 */
 const AUTHOR = { id: FAKE_AUTHOR.id, login: FAKE_AUTHOR.login };
@@ -223,6 +234,7 @@ function readCookie(req: IncomingMessage, name: string): string | null {
 function tokenForLogin(login: string | null): string | null {
   if (login === null || login === VIEWER.login) return ACCESS_TOKEN;
   if (login === SECOND_VIEWER.login) return SECOND_ACCESS_TOKEN;
+  if (login === PUSH_VIEWER.login) return PUSH_ACCESS_TOKEN;
   return freshViewerByLogin(login)?.token ?? null;
 }
 
@@ -400,6 +412,7 @@ function requester(
   const value = req.headers.authorization ?? "";
   if (value === `Bearer ${ACCESS_TOKEN}`) return VIEWER;
   if (value === `Bearer ${SECOND_ACCESS_TOKEN}`) return SECOND_VIEWER;
+  if (value === `Bearer ${PUSH_ACCESS_TOKEN}`) return PUSH_VIEWER;
   // 使い捨ての利用者 (#290)。トークンの形から人を引き直す (このサーバは覚えておかない)。
   if (value.startsWith("Bearer ")) {
     const fresh = freshViewerByToken(value.slice("Bearer ".length));
@@ -458,6 +471,11 @@ function handleGists(
     };
     applyFiles(gist, body.files);
     gists.set(gist.id, gist);
+    if (gist.owner.id === PUSH_VIEWER.id) {
+      const repo = new GistRepo();
+      repos.set(gist.id, repo);
+      gist.version = repo.commit(gist.files);
+    }
     recordRevision(gist);
     json(res, 201, gistBody(gist), { ETag: etagOf(gist) });
     return true;
@@ -529,7 +547,8 @@ function handleGists(
     if (typeof body.description === "string")
       gist.description = body.description;
     // 保存のたびにリビジョンが進む = 履歴が増える (要件 3.2)。
-    gist.version = nextVersion();
+    const repo = repos.get(gist.id);
+    gist.version = repo === undefined ? nextVersion() : repo.commit(gist.files);
     recordRevision(gist);
     json(res, 200, gistBody(gist), { ETag: etagOf(gist) });
     return true;
@@ -538,12 +557,160 @@ function handleGists(
   if (req.method === "DELETE") {
     gists.delete(id);
     histories.delete(id);
+    repos.delete(id);
     res.writeHead(204);
     res.end();
     return true;
   }
 
   return false;
+}
+
+/** Git のリポジトリで持つ Gist (`PUSH_VIEWER` のもの — #1014)。Gist の ID → リポジトリ。 */
+const repos = new Map<string, GistRepo>();
+
+/** push を待たせている Gist → 待たせている間の約束と、それを解く関数。 */
+const pausedPushes = new Map<
+  string,
+  { readonly released: Promise<void>; readonly release: () => void }
+>();
+
+async function readBytes(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
+}
+
+/** Basic 認証 (`x-access-token:<トークン>`) が、その Gist の持ち主のトークンか。 */
+function isOwnerBasic(req: IncomingMessage, gist: FakeGist): boolean {
+  const value = req.headers.authorization ?? "";
+  if (!value.startsWith("Basic ")) return false;
+  const decoded = Buffer.from(
+    value.slice("Basic ".length),
+    "base64"
+  ).toString();
+  const token = decoded.slice(decoded.indexOf(":") + 1);
+  return (
+    requester({
+      headers: { authorization: `Bearer ${token}` },
+    } as IncomingMessage)?.id === gist.owner.id
+  );
+}
+
+/** push の後、REST で見える中身と版の並びを Git のリポジトリに合わせる。 */
+function syncFromRepo(gist: FakeGist, repo: GistRepo): void {
+  const history = repo.history();
+  const head = history[0];
+  if (head === undefined) return;
+  gist.files.clear();
+  for (const [name, content] of Object.entries(head.files)) {
+    gist.files.set(name, content);
+  }
+  gist.version = head.sha;
+  histories.set(
+    gist.id,
+    history.map((revision) => ({
+      version: revision.sha,
+      files: revision.files,
+      committedAt: revision.committedAt,
+    }))
+  );
+}
+
+/**
+ * `<id>.git/info/refs?service=git-receive-pack` と `<id>.git/git-receive-pack` (#1014)。
+ * 受け手は実際の `git receive-pack --stateless-rpc`。Git のリポジトリで持たない Gist は 404。
+ */
+async function handleGit(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL
+): Promise<boolean> {
+  const match = /^\/([^/]+)\.git\/(info\/refs|git-receive-pack)$/.exec(
+    url.pathname
+  );
+  if (match === null) return false;
+  const id = decodeURIComponent(match[1] ?? "");
+  const gist = gists.get(id);
+  const repo = repos.get(id);
+  if (gist === undefined || repo === undefined) {
+    res.writeHead(404, { "Content-Type": "text/plain" });
+    res.end("Repository not found.");
+    return true;
+  }
+  if (!isOwnerBasic(req, gist)) {
+    res.writeHead(401, { "WWW-Authenticate": 'Basic realm="GitHub"' });
+    res.end();
+    return true;
+  }
+
+  if (
+    match[2] === "info/refs" &&
+    req.method === "GET" &&
+    url.searchParams.get("service") === "git-receive-pack"
+  ) {
+    await pausedPushes.get(id)?.released;
+    res.writeHead(200, {
+      "Content-Type": "application/x-git-receive-pack-advertisement",
+    });
+    res.end(repo.advertise());
+    return true;
+  }
+  if (match[2] === "git-receive-pack" && req.method === "POST") {
+    const body = await readBytes(req);
+    await pausedPushes.get(id)?.released;
+    const result = repo.receive(body);
+    syncFromRepo(gist, repo);
+    res.writeHead(200, {
+      "Content-Type": "application/x-git-receive-pack-result",
+    });
+    res.end(result);
+    return true;
+  }
+  return false;
+}
+
+/** テストだけが叩く Git の口 (`FAKE_GIT_CONTROL_PATH`)。 */
+function handleGitControl(
+  req: IncomingMessage,
+  res: ServerResponse,
+  path: string
+): boolean {
+  if (!path.startsWith(`${FAKE_GIT_CONTROL_PATH}/`)) return false;
+  const [rawId = "", action = ""] = path
+    .slice(FAKE_GIT_CONTROL_PATH.length + 1)
+    .split("/");
+  const id = decodeURIComponent(rawId);
+  const repo = repos.get(id);
+  if (repo === undefined) {
+    json(res, 404, { message: "fake-github: Git で持つ Gist ではありません" });
+    return true;
+  }
+  if (action === "" && req.method === "GET") {
+    json(res, 200, {
+      history: repo.history().map(({ sha, files }) => ({ sha, files })),
+    });
+    return true;
+  }
+  if (action === "pause" && req.method === "POST") {
+    if (!pausedPushes.has(id)) {
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      pausedPushes.set(id, { released, release });
+    }
+    json(res, 200, {});
+    return true;
+  }
+  if (action === "resume" && req.method === "POST") {
+    pausedPushes.get(id)?.release();
+    pausedPushes.delete(id);
+    json(res, 200, {});
+    return true;
+  }
+  json(res, 400, { message: "fake-github: 知らない操作です" });
+  return true;
 }
 
 /**
@@ -694,6 +861,11 @@ const server = createServer((req, res) => {
   void (async () => {
     const url = new URL(req.url ?? "/", `http://localhost:${port}`);
     const path = url.pathname;
+
+    // Git の Smart HTTP (#1014)。本文はバイナリなので、文字列として読む前に振り分ける。
+    if (await handleGit(req, res, url)) return;
+    if (handleGitControl(req, res, path)) return;
+
     const text =
       req.method === "POST" || req.method === "PATCH" || req.method === "PUT"
         ? await readText(req)

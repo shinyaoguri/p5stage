@@ -26,6 +26,7 @@ import {
   earliestWake,
   INITIAL_SCHEDULE,
   runGistSync,
+  syncIntervalMs,
   type SyncDeps,
   type SyncSchedule,
 } from "./gist-sync";
@@ -43,7 +44,12 @@ export class GistSyncQueue extends DurableObject<Env> {
   async wake(userId: number, urgent: boolean): Promise<void> {
     await this.ctx.storage.put(USER_KEY, userId);
     await this.#wakeBy(
-      earliestWake(await this.#schedule(), urgent, Date.now())
+      earliestWake(
+        await this.#schedule(),
+        urgent,
+        Date.now(),
+        this.#intervalMs()
+      )
     );
   }
 
@@ -96,7 +102,13 @@ export class GistSyncQueue extends DurableObject<Env> {
         confirmGistGone(() => fetchGist(origins.api, token, gistId)),
       freeze: (gistId, now) => markGistDeletedByGist(this.env.DB, gistId, now),
       clock: Date.now,
+      intervalMs: this.#intervalMs(),
     };
+  }
+
+  #intervalMs(): number {
+    const values = this.env as unknown as Record<string, string | undefined>;
+    return syncIntervalMs(values.GIST_SYNC_INTERVAL_SECONDS);
   }
 }
 

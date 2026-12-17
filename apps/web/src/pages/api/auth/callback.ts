@@ -10,7 +10,7 @@
  * (#290 / ADR 0045)。戻り先は同意の画面の `next` に載せて渡す (`afterLoginPath`)。
  */
 
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
 import { trustedOrigins } from "../../../lib/cast/cast-origin";
@@ -23,6 +23,8 @@ import { afterLoginPath } from "../../../lib/legal/after-login";
 import { readTermsVersion } from "../../../lib/legal/config";
 import { pendingTermsVersion } from "../../../lib/legal/gate";
 import { hasAcceptedTerms } from "../../../lib/legal/store";
+import { hasPendingSync } from "../../../lib/sketches/gist-outbox";
+import { wakeGistSync } from "../../../lib/sketches/gist-sync-queue";
 import {
   buildClearedReturnToCookie,
   buildClearedStateCookie,
@@ -74,6 +76,15 @@ function fail(reason: Failure): Response {
   return redirect(`${RETURN_PATH}?auth=${reason}`, CLEARED_ROUND_TRIP_COOKIES);
 }
 
+/** 控えに版があれば作者の送り手を起こす。失敗はログに残すだけ (日次の Cron が起こし直す)。 */
+async function resumeGistSync(userId: number): Promise<void> {
+  try {
+    if (await hasPendingSync(env.DB, userId)) await wakeGistSync(userId, false);
+  } catch (error) {
+    console.error("Gist への同期を再開できませんでした", userId, error);
+  }
+}
+
 export const GET: APIRoute = async ({ request, url }) => {
   // 利用者が認可画面で拒否した場合も、ここに `error` 付きで戻ってくる。
   if (url.searchParams.get("error") !== null) return fail("denied");
@@ -117,6 +128,10 @@ export const GET: APIRoute = async ({ request, url }) => {
       token,
       Date.now()
     );
+
+    // 戻ってきた作者の、Gist へまだ送れていない版を送り始める (#1014 / ADR 0153 決定 5)。
+    // ログアウト中は送り手が止まって待っている。ログインの応答は待たせない。
+    waitUntil(resumeGistSync(viewer.id));
 
     // cookie の中身も外から来た値として扱い、送り出すときと同じ検査をもう一度通す。
     const returnTo =

@@ -31,6 +31,7 @@ import {
 
 import { gateManifest, type DeliveryGate } from "./delivery-gate";
 import { planDelivery } from "./delivery-plan";
+import { readSyncState } from "./gist-outbox";
 import { publishRevision } from "./publish";
 import {
   defaultOlderRevisionsDeps,
@@ -104,6 +105,16 @@ async function gateContent(
  * `unavailable` へ化けていた。
  */
 async function fill(sketch: Sketch, gistId: string): Promise<SketchContent> {
+  // Gist へ後から送る作品 (#1014) の Gist は最新の版より遅れうる。読んで埋めると古い版を
+  // 最新として配るので、埋めずに断る。コピーは版を受け取る前に必ず書いているので、
+  // 無いのは R2 の不調で、次の閲覧でまた読みに来る。
+  if ((await readSyncState(env.DB, gistId)) !== null) {
+    return {
+      kind: "unavailable",
+      reason: "作品の中身を読めませんでした",
+    };
+  }
+
   // 手元に中身が無いので条件付きにしない (304 は「手元のものを使え」の意味で、
   // ここでは使えるものが無い)。
   const result = await fetchGistForDelivery(
@@ -159,6 +170,14 @@ async function revalidate(sketch: Sketch, now: number): Promise<void> {
   if (sketch.gistId === null) return;
 
   try {
+    // Gist へ後から送る作品 (#1014) は、遅れた Gist を「作者が GitHub で直接編集した版」と
+    // 取り違えると、最新の版を巻き戻して区切りまで打つ。読まずに時計だけ進める。外での直接の
+    // 編集は送り手が先端の照合で見つけて止める (`diverged`)。Gist の消失も送り手が確かめる。
+    if ((await readSyncState(env.DB, sketch.gistId)) !== null) {
+      await markRevisionChecked(env.DB, sketch.id, now);
+      return;
+    }
+
     const result = await fetchGistForDelivery(
       githubOrigins().api,
       deliveryAuth(),

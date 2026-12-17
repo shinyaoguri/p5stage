@@ -50,6 +50,7 @@ import {
   parseForkInput,
   planSketchFork,
   type ForkInput,
+  type ForkSource,
   type ForkRejectionReason,
 } from "../../../../lib/sketches/fork";
 import {
@@ -60,6 +61,7 @@ import {
 import { isSketchId } from "../../../../lib/sketches/id";
 import { licenseTextFor } from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
+import { isSyncing } from "../../../../lib/sketches/push-save-flow";
 import { getRevision } from "../../../../lib/sketches/revision-store";
 import { SketchInputError, type Sketch } from "../../../../lib/sketches/sketch";
 import {
@@ -86,6 +88,34 @@ function noStore(body: unknown, status = 200): Response {
     status,
     headers: { "Cache-Control": "private, no-store" },
   });
+}
+
+/** 派生の元にする親の中身。どの版を写したかも残す (`forked_from_revision`)。 */
+type ParentContent = ForkSource & { readonly revision: string };
+
+/**
+ * 親の今の中身を読む。
+ *
+ * ふつうは閲覧者のトークンで親の Gist を読む。公開 Gist も secret gist も、ID を知っていれば
+ * 読める (作品ページを開ける条件と同じ強度 — ADR 0018)。
+ *
+ * **親の Gist へ後から送っている (#1014) なら、Gist ではなく R2 の今の版のコピーを読む。**
+ * Gist は今の版より遅れうるので、読むと最新でない版を写し、下の「作者以外には顔を写す」
+ * 判定 (`currentRevision` と比べる) も空振りして、伏せている途中の版を写しうる。
+ */
+async function readParent(
+  gistId: string,
+  currentRevision: string | null,
+  token: string
+): Promise<ParentContent> {
+  if (currentRevision !== null && (await isSyncing(gistId))) {
+    const files = await getRevision(env.CONTENT, gistId, currentRevision);
+    if (files === null) {
+      throw new GistError("api", "元の作品の中身を読めませんでした");
+    }
+    return { revision: currentRevision, files, truncated: [] };
+  }
+  return fetchGist(githubOrigins().api, token, gistId);
 }
 
 export const POST: APIRoute = async ({ params, request, url }) => {
@@ -156,14 +186,12 @@ export const POST: APIRoute = async ({ params, request, url }) => {
     );
   }
 
-  let source: GistContent;
+  let source: ParentContent;
   try {
-    // 読むのは閲覧者のトークン。公開 Gist も secret gist も、ID を知っていれば
-    // 読める (作品ページを開ける条件と同じ強度 — ADR 0018)。
-    source = await fetchGist(
-      githubOrigins().api,
-      auth.session.token,
-      parent.gistId
+    source = await readParent(
+      parent.gistId,
+      parent.currentRevision,
+      auth.session.token
     );
   } catch (error) {
     if (error instanceof GistError) {
@@ -206,7 +234,6 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       );
     }
     source = {
-      ...source,
       revision: parent.publishedRevision,
       files: face,
       truncated: [],
