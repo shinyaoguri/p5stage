@@ -251,6 +251,31 @@ const SHOTS = [
     caption: "本体のトップの案 C「1 本の作品からたどる」(390・明 #900)",
   },
   {
+    file: "menu-motion-a.png",
+    caption:
+      "メニューの枠と開閉の案 A — 今の動き (左上から十字 → 線 → 地 → 中身)。長いメニューを開き切った姿 (暗 #987)",
+  },
+  {
+    file: "menu-motion-b.png",
+    caption:
+      "メニューの枠と開閉の案 B — 開閉ボタンの側 (右上) から線 → 面 → 文字。開き切った姿 (暗 #987)",
+  },
+  {
+    file: "menu-motion-c.png",
+    caption:
+      "メニューの枠と開閉の案 C — B と同じ順番で開く 280ms。開き切った姿 (暗 #987)",
+  },
+  {
+    file: "menu-motion-narrow.png",
+    caption:
+      "メニューの枠と開閉の案 B (390・明 #987 — 長い日本語の項目は折り返し、文字は引き伸ばさない)",
+  },
+  {
+    file: "menu-motion-trial-motion.webp",
+    caption:
+      "メニューの枠と開閉の案 A → B → C (動き・1/5 の速さ) — それぞれ開いて開き切り、Esc で閉じる。閉じる側は 3 案とも CSS で薄く消す (#402 の決定 / #987)",
+  },
+  {
     file: "update-notice-editor.png",
     caption:
       "p5stage の更新の札 #854 — エディタの帯 (メニューの手前。押したときだけ読み直す)",
@@ -1447,6 +1472,54 @@ test.describe("画面の証跡 @shots", () => {
     }
     await settle(page);
     await trial.screenshot({ path: `${OUT}/profile-look-narrow.png` });
+  });
+
+  test("メニューの枠と開閉の案 @shots", async ({ page }) => {
+    const trial = page.locator("#trial-menu-motion");
+    /** 案の枠と、開いたパネルがまるごと入る範囲。 */
+    const shoot = async (option: string, path: string): Promise<void> => {
+      const id = `menu-motion-${option}-top-long`;
+      await trial.locator(`[popovertarget="${id}"]`).click();
+      const panel = page.locator(`#${id}`);
+      await expect(panel).toBeVisible();
+      await expect
+        .poll(() =>
+          panel.evaluate((el) => el.getAnimations({ subtree: true }).length)
+        )
+        .toBe(0);
+      const card = trial.locator(`[data-option="${option.toUpperCase()}"]`);
+      const [a, b] = await Promise.all([
+        card.boundingBox(),
+        panel.boundingBox(),
+      ]);
+      const x = Math.max(0, Math.min(a!.x, b!.x) - 16);
+      const y = Math.max(0, a!.y - 16);
+      const right = Math.min(
+        page.viewportSize()!.width,
+        Math.max(a!.x + a!.width, b!.x + b!.width) + 16
+      );
+      const bottom = Math.max(a!.y + a!.height, b!.y + b!.height) + 16;
+      await page.screenshot({
+        path,
+        clip: { x, y, width: right - x, height: bottom - y },
+      });
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
+    };
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/design#trial-menu-motion");
+    await settle(page);
+    for (const option of ["a", "b", "c"] as const) {
+      await shoot(option, `${OUT}/menu-motion-${option}.png`);
+    }
+
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/design#trial-menu-motion");
+    await settle(page);
+    await shoot("b", `${OUT}/menu-motion-narrow.png`);
   });
 
   test("本体のトップの案 @shots", async ({ page }) => {
@@ -3257,6 +3330,66 @@ test.describe("画面の証跡 @shots", () => {
           y: 0,
           width: 400,
           height: 240,
+        },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("メニューの枠と開閉の案 (動き) @shots", async ({
+    browser,
+  }, testInfo) => {
+    // 3 案を順に録り、録画を切り出して束ねる。既定の 30 秒では束ねる前に切れる。
+    test.setTimeout(90_000);
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.goto("/design#trial-menu-motion");
+      await settle(page);
+      // 開く 200〜280ms は 15fps の録画では数コマにしかならないので、1/5 の速さで見せる
+      // (WAAPI と CSS の transition の両方に効く)。
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Animation.enable");
+      await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.2 });
+
+      const trial = page.locator("#trial-menu-motion");
+      const first = await trial.locator('[data-option="A"]').boundingBox();
+      const from = elapsed();
+      let bottom = 0;
+      for (const option of ["a", "b", "c"] as const) {
+        const id = `menu-motion-${option}-top-long`;
+        const panel = page.locator(`#${id}`);
+        await page.waitForTimeout(500);
+        await trial.locator(`[popovertarget="${id}"]`).click();
+        await page.waitForTimeout(1800);
+        const box = await panel.boundingBox();
+        bottom = Math.max(bottom, box!.y + box!.height);
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(1300);
+      }
+
+      // 3 案の帯と、開いたパネルの下端まで。
+      const y = Math.max(0, first!.y - MOTION_PADDING);
+      await saveMotion(page, testInfo, {
+        file: "menu-motion-trial-motion.webp",
+        from,
+        clip: {
+          x: 0,
+          y,
+          width: MOTION_VIEWPORT.width,
+          height: Math.min(
+            MOTION_VIEWPORT.height - y,
+            bottom + MOTION_PADDING - y
+          ),
         },
       });
     } finally {
