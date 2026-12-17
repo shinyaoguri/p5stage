@@ -81,6 +81,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run dev:github` | デモモードの偽 GitHub (http://localhost:8789)。下記「サンプル作品」の「デモモード」 |
 | `npm run shots` | 画面の証跡を `e2e/shots/` へ撮る (動きの証跡 = アニメーション WebP には `ffmpeg` と `img2webp` が要る。無ければ動きだけ省く) |
 | `npm run measure:bundle` | ビルド成果物の JS を gzip 後の大きさで並べる (`--json` で残し `--compare` で比べる) |
+| `npm run measure:entry -- <入口>...` | 入口 (ページの `.astro` か `_astro/` のチャンク名) から静的な import で届く JS の、ファイルの数と gzip 後の大きさの和 (下記「入口からの静的依存の大きさ」) |
 | `npm run perf` | /edit を開いてから打てるまで・補完が効き始めるまで・LCP を、絞り無しと 4G 相当の回線 (CDP で絞る) で測る |
 | `CLASSROOM=1 npx playwright test e2e/classroom.spec.ts --workers=1` | [授業の一斉閲覧とライブ更新](decisions/0122-classroom-public-reads.md) をローカルで計測し、通常利用者の応答と D1・R2 の読み取りを検証する |
 
@@ -90,6 +91,38 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 ビルドを挟んでから起動する。
 
 `worker-configuration.d.ts` は `wrangler.jsonc` から自動生成される型で、コミットしない。
+
+### 入口からの静的依存の大きさ
+
+`npm run measure:entry` は、1 つの入口が開くときに先に読み込む JS を、ファイルの数と gzip 後の大きさの和で出す
+(#995)。共通部品やライブラリを足す前後で比べるためのもので、#402 の比較のものさし (453e90d の編集の入口で
+25 ファイル・1,086.3 KiB) はこの規則で出た値。増え方の良し悪しは変更ごとに比べて決め、一律の CI の閾値にはしない (#402)。
+
+```bash
+npm run build
+npm run measure:entry -- apps/web/src/pages/edit.astro    # ページの <script> から
+npm run measure:entry -- ts.worker.js                     # チャンク名から (末尾のハッシュは省いてよい)
+npm run measure:entry -- --root <別の checkout> apps/web/src/pages/edit.astro  # 別の版のビルドを測る
+```
+
+- **数えるのはビルド成果物** (`apps/web/dist/client/_astro/` の `.js`) で、ソースではない。ソースから辿ると、
+  `.astro` の frontmatter (サーバーで動く) を数えるか、`monaco-editor/...` の深いパスや `?worker` をどう辿るか、
+  `@p5stage/shared` を含めるかで値が割れる (#402 の独立レビューでは、同じ SHA から 509.7 KiB と 1,505.7 KiB が出た)。
+  成果物ならブラウザに届く形で一通りに決まる。frontmatter は入らず、npm パッケージと `@p5stage/shared` は
+  束ねられた分 (使わない部分を落とした後) だけが入る
+- **入口**: `.astro` を渡すと、その `<script>` のチャンクを Astro のビルドの対応表 (`dist/server/` の manifest) から引く。
+  `<script>` が複数あれば合わせて 1 つの入口にする。レイアウトや部品の `<script>` (`BaseLayout.astro` など) は
+  ページの入口に含めず、それぞれ別の入口として測る。Astro が HTML に埋め込んだ小さなスクリプトは、読み込む
+  ファイルが無いので数えない。遅延読込のチャンクやワーカーは `_astro/` のチャンク名で渡す
+- **辿るもの**: チャンクの最上位の `import … from "./x.js"`・`import "./x.js"`・`export … from "./x.js"`。
+  `import()` (遅延読込)、`new Worker(…)` (Monaco の言語ワーカー)、CSS は辿らない
+- **数えるもの**: 届いたファイルを一度ずつ、ファイルごとに gzip (Node 標準の zlib、既定の圧縮率) した大きさの和。
+  KiB は 1,024 バイトで、合計にはバイト数も添える。ソースが同じでも、読み込む相手のチャンク名 (ハッシュ) が
+  変わると gzip は数十バイト揺れる (453e90d と ba9bdc2 の編集の入口で 26 バイト)
+
+`npm run measure:bundle` との違い: `measure:bundle` は全ページ・ワーカー・遅延読込のチャンクをすべて並べて、
+本体の JS 全体の太り方を見る。`measure:entry` は 1 つの入口が開くときに読み込む分だけを見る。どちらも配信時の
+実転送量 (Cloudflare の圧縮・キャッシュ) とは一致しない。
 
 ## サンプル作品
 
