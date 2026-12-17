@@ -995,8 +995,8 @@ export async function openAssets(page: Page): Promise<void> {
 }
 
 /**
- * エディタの「作品情報を編集」のドロワー (説明・タグ・AI の関与) を開く。開くのは帯の
- * 「情報」の「編集」から (ADR 0110 決定 3)。
+ * エディタの作品情報の編集欄 (説明・タグ・AI の関与) を出す。今はドロワーではなくインスペクタの節
+ * (ADR 0123) なので、インスペクタを開いて欄までスクロールする。名前はドロワーだった頃のまま。
  */
 export async function openEditDrawer(page: Page): Promise<void> {
   await openInspector(page);

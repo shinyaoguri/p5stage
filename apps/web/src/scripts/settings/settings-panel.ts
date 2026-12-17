@@ -25,7 +25,7 @@
  * ものではなく、最初に自分の見え方を決めたら以降はほとんど押さない。右上に出したまま
  * にする理由が無いので、同じ「自分の持ち物」であるアカウントメニューへまとめる
  * (作品に属するものは帯の「情報」と「共有」が持つ、という #87 の分け方はそのまま)。
- * 開くボタンの作りは AssetsPanel と同じ (scripts/assets/assets-panel.ts の `menuItem`)。
+ * 開くボタンはメニューの共通の項目 (scripts/ui/menu.ts の `makeMenuItem`) で作る。
  */
 
 import { ICONS } from "../../lib/ui/icons";
