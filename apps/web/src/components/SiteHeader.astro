@@ -5,61 +5,83 @@
  * 紹介ページ・一覧・作品ページの上に置く (エディタは自分の操作系を持つので載せない)。
  * どのページからも「戻る・見に行く・探す・作る・ログイン」が同じ場所でできるようにする。
  *
- * 組み方は墨の帯 1 本 (#473 / ADR 0067)。ロゴ │ ナビ「作品」「検索」│ 作る・ログイン を
- * どの幅でも 1 段に並べる。高さ・左右の余白・左端のロゴは作品ページとエディタの帯と同じ
- * (ADR 0117 決定 4)。ロゴは同じ部品 (`BarLogo`) で、帯は一覧の幅の上限に寄せず窓の幅いっぱいに
- * 敷く。ページを移ってもロゴと右端の操作が同じ縦線に留まる。地は塗りで、半透明やぼかしは
- * 使わない。今いるページは文字色だけでなく下端の主色の線でも示す (色だけに頼らない)。
+ * 組み方は墨の帯 (#473 / ADR 0067)。広い幅では ロゴ │ ナビ「作品」「スタジオ」│ 検索 │
+ * 作る・ログイン を 1 段に並べる (#900 の案 A — ADR 0155)。1 段目の高さ・左右の余白・左端の
+ * ロゴは作品ページとエディタの帯と同じ (ADR 0117 決定 4)。ロゴは同じ部品 (`BarLogo`) で、帯は
+ * 一覧の幅の上限に寄せず窓の幅いっぱいに敷く。ページを移ってもロゴと右端の操作が同じ縦線に
+ * 留まる。地は塗りで、半透明やぼかしは使わない。今いるページは文字色だけでなく下端の主色の線でも
+ * 示す (色だけに頼らない)。
  *
- * 「作品」はフィード (`/explore`) への道 (#204)。トップが紹介ページになったので、
- * 一覧へはここから 1 クリックで行けるようにしてある。
+ * **狭い幅 (48rem 未満) ではナビを帯の下の 2 段目に下ろし、等分して並べる** (ADR 0155)。
+ * どの幅でも行き先の名前を縮めずに出し、1 回で移れるようにするため。帯を 1 段に収めた #473 の
+ * 例外。HTML の並び (= Tab の順) は幅によらず ロゴ → ナビ → 検索 → 作る → ログイン で、
+ * 狭い幅では見た目の順だけを入れ替える。
  *
- * 検索はナビの 2 項目目 (#389 / #473)。中身は `/search` へのリンクで、
+ * 「作品」はフィード (`/explore`) への道 (#204)、「スタジオ」は公開のスタジオの一覧
+ * (`/explore/studios` — ADR 0116) への道。トップが紹介ページになったので、一覧へはここから
+ * 1 クリックで行けるようにしてある。ステージの入口は、ステージのページができてから足す (#1011)。
+ *
+ * 「作る」は今の行き先が新しいスケッチ (`/edit`) の 1 つだけなので、メニューにせず
+ * 「スケッチを作る」のボタン 1 つにしておく (ADR 0155)。
+ *
+ * 検索はナビの後ろに同じ形の項目として置く (#389 / #473)。中身は `/search` へのリンクで、
  * **JS が動けば、押す・`/` を打つ・`Ctrl/⌘+K` でその場にオーバーレイを
  * 開き** (`site-search.ts` / #396)、今見ているページを離れずに打てる。JS が無ければ
- * リンクのまま検索ページへ行き、そこで本文の入力欄に打つ。
+ * リンクのまま検索ページへ行き、そこで本文の入力欄に打つ。狭い幅では 1 段目に残す。
  *
  * **ログイン欄だけは中身を JS で描く** (`site-account.ts`)。ここに並ぶページは
  * 共有キャッシュに載るので、HTML に閲覧者ごとの違いを入れられない。
  */
-/** フィードのパス。今いるページがここなら、リンクに目印を付ける。 */
-const EXPLORE_PATH = "/explore";
-const onExplore = Astro.url.pathname === EXPLORE_PATH;
-
-/** 検索ページのパス。 */
-const SEARCH_PATH = "/search";
-const onSearch = Astro.url.pathname === SEARCH_PATH;
-
+import { STUDIO_LIST_PATH } from "../lib/studios/listing";
 import { ICONS } from "../lib/ui/icons";
 import { PAGE_ICONS } from "../lib/ui/page-icons";
 import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
 import BarLogo from "./BarLogo.astro";
+
+/** フィードのパス。 */
+const EXPLORE_PATH = "/explore";
+
+/** 検索ページのパス。 */
+const SEARCH_PATH = "/search";
+
+/**
+ * ナビの行き先。今いるページがその一覧なら、リンクに目印を付ける (一覧の中の作品やスタジオの
+ * ページでは付けない — 今までの「作品」と同じ)。
+ */
+const NAV = [
+  { name: "作品", href: EXPLORE_PATH },
+  { name: "スタジオ", href: STUDIO_LIST_PATH },
+] as const;
+
+const here = Astro.url.pathname;
 ---
 
 <header class="site-header">
   <div class="site-header-inner">
     <BarLogo label="p5stage (トップへ)" />
     <nav class="site-nav" aria-label="サイト">
-      <a
-        class="site-nav-link"
-        href={EXPLORE_PATH}
-        aria-current={onExplore ? "page" : undefined}
-      >
-        作品
-      </a>
-      <a
-        class="site-nav-link site-search"
-        href={SEARCH_PATH}
-        aria-label="作品を検索"
-        title="作品を検索 (/)"
-        aria-current={onSearch ? "page" : undefined}
-      >
-        <Fragment set:html={PAGE_ICONS.search} />
-        <span class="site-search-label" aria-hidden="true">
-          検索
-        </span>
-      </a>
+      {NAV.map(({ name, href }) => (
+        <a
+          class="site-nav-link"
+          href={href}
+          aria-current={here === href ? "page" : undefined}
+        >
+          {name}
+        </a>
+      ))}
     </nav>
+    <a
+      class="site-nav-link site-search"
+      href={SEARCH_PATH}
+      aria-label="作品を検索"
+      title="作品を検索 (/)"
+      aria-current={here === SEARCH_PATH ? "page" : undefined}
+    >
+      <Fragment set:html={PAGE_ICONS.search} />
+      <span class="site-search-label" aria-hidden="true">
+        検索
+      </span>
+    </a>
     <div class="site-actions">
       <a
         class="button button-primary button-dense site-new-sketch"
@@ -137,25 +159,28 @@ import BarLogo from "./BarLogo.astro";
 </script>
 
 <style>
-  /* 墨の帯 1 本 (#473)。地は塗り、下端は区画の中の区切りの細い線 (ADR 0067)。 */
+  /* 墨の帯 (#473)。地は塗り、下端は区画の中の区切りの細い線 (ADR 0067)。高さは中身が決める
+     (広い幅は 1 段、狭い幅はナビの 2 段目の分だけ高い — ADR 0155)。 */
   .site-header {
     position: sticky;
     z-index: 10;
     top: 0;
-    height: var(--bar-height);
     border-bottom: var(--stroke-rule) solid var(--rule);
     background: var(--bg);
     /* ページ遷移の名前 (帯を本文と一緒に入れ替えず、その場に留める — ADR 0095) は、作品ページと
        エディタの帯と同じ組にするので styles/page-transition.css が付ける (ADR 0117 決定 4)。 */
   }
 
-  /* 高さ (下線込み) は帯の 1 段 (`--bar-height` — tokens.css)、左右の余白は帯の余白
-     (`--bar-inset`)。どちらもエディタ・作品ページの帯と同じ。どの幅でも 1 段。 */
+  /* 1 段の高さ (下線込み) は帯の 1 段 (`--bar-height` — tokens.css)、左右の余白は帯の余白
+     (`--bar-inset`)。どちらもエディタ・作品ページの帯と同じ。段の高さは、段いっぱいに伸びる
+     文字の項目 (ナビと検索) の高さで決める。 */
   .site-header-inner {
+    --site-row: calc(var(--bar-height) - var(--stroke-rule));
+
     display: flex;
-    gap: 1.5rem;
+    flex-wrap: wrap;
+    gap: 0 1.5rem;
     align-items: center;
-    height: 100%;
     padding: 0 var(--bar-inset);
   }
 
@@ -164,12 +189,10 @@ import BarLogo from "./BarLogo.astro";
     outline-offset: calc(var(--focus-width) * -1);
   }
 
-  /* ナビは帯の高さいっぱいの文字の項目。残りの幅はここが受け持ち、操作は右端へ寄る。 */
+  /* ナビは帯の高さいっぱいの文字の項目。検索もナビの後ろに同じ形で並べる。 */
   .site-nav {
     display: flex;
-    flex: 1;
     gap: 1.25rem;
-    align-self: stretch;
     min-width: 0;
   }
 
@@ -178,6 +201,7 @@ import BarLogo from "./BarLogo.astro";
     position: relative;
     gap: 0.375rem;
     align-items: center;
+    height: var(--site-row);
     color: var(--muted);
     font-weight: 600;
     text-decoration: none;
@@ -298,11 +322,13 @@ import BarLogo from "./BarLogo.astro";
     line-height: 1.25rem;
   }
 
+  /* 作る・ログインは右端へ寄せる。 */
   .site-actions {
     display: flex;
     flex: none;
     gap: 0.75rem;
     align-items: center;
+    margin-left: auto;
   }
 
   .site-new-sketch :global(svg) {
@@ -343,18 +369,33 @@ import BarLogo from "./BarLogo.astro";
     background: var(--surface);
   }
 
-  /* 狭い幅でも 1 段のまま (#473。前は 2 段に折り返して、sticky の帯が上端を約 100px
-     取っていた)。間を詰め、検索は虫眼鏡だけ、作るは「＋作る」に縮める (ロゴは 48rem 未満で
+  /* 狭い幅 (48rem 未満 — 帯の余白とロゴが詰まるのと同じ境) では、ナビを帯の下の 2 段目に下ろす
+     (#900 の案 A — ADR 0155)。2 段目は窓の幅いっぱいに敷き、項目を等分して押しやすくする。
+     1 段目との区切りは帯の下線と同じ線。HTML の並び (Tab の順) は変えず、見た目だけ後ろへ回す。
+     帯を 1 段に収めた #473 の例外で、sticky の帯は 2 段ぶん (`--bar-height` の 2 倍) を取る。 */
+  @media (width < 48rem) {
+    .site-nav {
+      flex: 1 0 100%;
+      order: 1;
+      gap: 0;
+      margin-inline: calc(var(--bar-inset) * -1);
+      border-top: var(--stroke-rule) solid var(--rule);
+    }
+
+    .site-nav .site-nav-link {
+      flex: 1;
+      justify-content: center;
+    }
+  }
+
+  /* もっと狭い幅でも 1 段目は 1 段のまま (#473。前は 2 段に折り返して、sticky の帯が上端を
+     約 100px 取っていた)。間を詰め、検索は虫眼鏡だけ、作るは「＋作る」に縮める (ロゴは 48rem 未満で
      印だけになる — 作品ページ・エディタの帯と同じ部品の側の規則)。
      名前は aria-label が持つので、見える文字を削っても読み上げは変わらない。
      360px でログインのボタンが描かれた後に収まることを e2e (site-header.spec.ts) が見る。 */
   @media (width < 36rem) {
     .site-header-inner {
-      gap: 0.75rem;
-    }
-
-    .site-nav {
-      gap: 0.875rem;
+      column-gap: 0.75rem;
     }
 
     .site-actions {

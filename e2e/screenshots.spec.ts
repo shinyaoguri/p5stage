@@ -144,9 +144,12 @@ const SHOTS = [
   {
     file: "home.png",
     caption:
-      "トップ (1440 — 2 カラムのヒーロー・ライブ中・新着・派生が続いている作品・タグから・できることの帯 #462)",
+      "トップ (1440 — 書き始めるヒーローの下に、ライブ中・新着・派生が続いている作品・スタジオ・タグから・できることの帯を縦に並べる。スタジオは出せるものが無い間も見出しと案内を残す #900 / ADR 0155)",
   },
-  { file: "home-narrow.png", caption: "トップ (390)" },
+  {
+    file: "home-narrow.png",
+    caption: "トップ (390 — ヘッダーのナビは帯の下の 2 段目 ADR 0155)",
+  },
   {
     file: "home-derivatives.png",
     caption:
@@ -258,7 +261,13 @@ const SHOTS = [
   { file: "explore.png", caption: "フィード /explore (1440)" },
   {
     file: "explore-narrow.png",
-    caption: "フィード /explore (390 — ヘッダーは 2 段)",
+    caption:
+      "フィード /explore (390 — ヘッダーのナビは帯の下の 2 段目で、「作品」に現在地の印 ADR 0155)",
+  },
+  {
+    file: "site-header-narrow-light.png",
+    caption:
+      "サイトのヘッダー (390・明 — /explore/studios。ナビ「作品」「スタジオ」を 2 段目に等分し、「スタジオ」に現在地の印 ADR 0155)",
   },
   {
     file: "sketch-views.png",
@@ -1243,6 +1252,17 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
     await page.screenshot({ path: `${OUT}/explore-narrow.png` });
+
+    // 狭い幅のナビの 2 段目 (ADR 0155) を、明るい面で帯だけ切り出す。
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/explore/studios");
+    await expect(
+      page.locator("#site-account[data-ready='true']")
+    ).toBeAttached();
+    await settle(page);
+    await page
+      .locator("header.site-header")
+      .screenshot({ path: `${OUT}/site-header-narrow-light.png` });
   });
 
   test("作品の一覧の並び @shots", async ({ page }) => {

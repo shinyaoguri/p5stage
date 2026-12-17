@@ -4,7 +4,8 @@
  * サイトのヘッダー (トップ・一覧)・作品ページの帯・エディタの帯は、載せる機能は違っても、
  * 1 段目の高さ・左端のロゴの印の位置と大きさ・右端の余白は同じにする。ページを移っても帯が同じ所に
  * 留まって見えるようにするため。ロゴの位置は印 (`.logo-mark`) の左端で測る (押せる箱の幅は
- * 画面ごとに違ってよい)。
+ * 画面ごとに違ってよい)。サイトのヘッダーは狭い幅でナビを 2 段目に下ろす (ADR 0155) ので、
+ * 比べるのは 1 段目 (下線込み) の高さ。
  *
  * ロゴの「p5stage」の文字はサイトの面 (トップ・一覧) の広い幅だけに出し、作品ページと
  * エディタは幅にかかわらず印だけにする (#767 / ADR 0117 決定 2)。
@@ -51,6 +52,7 @@ const VIEWPORTS = [
 const BAR = ":is(header.site-header, header.sketch-bar, header.editor-bar)";
 
 interface BarMetrics {
+  /** 1 段目の高さ (下線込み)。 */
   readonly barHeight: number;
   readonly markTop: number;
   /** ロゴの印の左端 (画面の左端から)。 */
@@ -97,14 +99,27 @@ async function measureBar(page: Page): Promise<BarMetrics> {
           getComputedStyle(p5).color !== style.color,
       };
     }
+    // サイトのヘッダーの 2 段目 (狭い幅のナビ — ADR 0155)。1 段目との区切りは 2 段目の上端の線
+    // なので、1 段目はその線の下端まで。
+    const barTop = header.getBoundingClientRect().top;
+    let barHeight = header.getBoundingClientRect().height;
+    const nav = header.querySelector<HTMLElement>(".site-nav");
+    if (nav !== null && nav.getBoundingClientRect().top > barTop + 1) {
+      barHeight = nav.getBoundingClientRect().top + nav.clientTop - barTop;
+    }
+    // 右端の余白も 1 段目で測る (2 段目のナビは窓の端から端まで敷く)。
     const controls = [
       ...header.querySelectorAll<HTMLElement>("a, button"),
-    ].filter(visible);
+    ].filter(
+      (element) =>
+        visible(element) &&
+        element.getBoundingClientRect().top < barTop + barHeight
+    );
     const end = Math.max(
       ...controls.map((element) => element.getBoundingClientRect().right)
     );
     return {
-      barHeight: header.getBoundingClientRect().height,
+      barHeight,
       markTop: markBox.top,
       markLeft: markBox.left,
       markSize: markBox.width,

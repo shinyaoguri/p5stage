@@ -1,13 +1,14 @@
 /**
  * サイト共通のヘッダー (UI 刷新 U-1 / #163)。
  *
- * ここで確かめるのは 3 つ。一覧の**どこからでも同じ道具に届く**こと
- * (戻る・見に行く・探す・作る)、エディタと作品ページには載らないこと、そしてログイン欄が**キャッシュに
+ * ここで確かめるのは 4 つ。一覧の**どこからでも同じ道具に届く**こと
+ * (戻る・見に行く・探す・作る)、狭い幅ではナビを帯の下の 2 段目に下ろしても Tab の順が変わらない
+ * こと (ADR 0155)、エディタと作品ページには載らないこと、そしてログイン欄が**キャッシュに
  * 載る HTML の外で**閲覧者ごとに描かれること — 未ログインなら同意を挟む
  * ログインの入口、ログイン中なら自分のページとログアウト。
  */
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { completeLogin } from "./helpers";
 
@@ -24,10 +25,20 @@ const VIEWER = "e2e-user";
 const PAGES_WITH_HEADER = [
   "/",
   "/explore",
+  "/explore/studios",
   "/search?q=" + encodeURIComponent("公開スケッチ"),
   USER_PATH,
   "/tags/e2e-tag",
 ];
+
+/** ナビの行き先 (ADR 0155)。ステージは、ステージのページができてから足す (#1011)。 */
+const NAV = [
+  { name: "作品", path: "/explore" },
+  { name: "スタジオ", path: "/explore/studios" },
+] as const;
+
+/** 1 段の高さ (下線込み)。エディタ・作品ページの帯と同じ `--bar-height`。 */
+const ROW_HEIGHT = 44;
 
 function siteHeader(page: Page) {
   return page.locator("header.site-header");
@@ -69,17 +80,28 @@ test.describe("サイト共通のヘッダー", () => {
   });
 
   for (const path of PAGES_WITH_HEADER) {
-    test(`${path} にロゴ・作品・検索・作るが並ぶ`, async ({ page }) => {
+    test(`${path} にロゴ・作品・スタジオ・検索・作るが並ぶ`, async ({
+      page,
+    }) => {
       await page.goto(path);
 
       const header = siteHeader(page);
       await expect(
         header.getByRole("link", { name: "p5stage" })
       ).toHaveAttribute("href", "/");
-      // フィードへの道 (#204)。トップが紹介ページになったので、一覧へはここから行く。
-      await expect(
-        header.getByRole("link", { name: "作品", exact: true })
-      ).toHaveAttribute("href", "/explore");
+      // 作品のフィード (#204) と公開のスタジオの一覧 (ADR 0116) への道。トップが紹介ページに
+      // なったので、一覧へはここから行く。どのページでも同じ名前で並ぶ (ADR 0155)。
+      const nav = header.getByRole("navigation", { name: "サイト" });
+      await expect(nav.getByRole("link")).toHaveText(
+        NAV.map(({ name }) => name)
+      );
+      for (const { name, path: href } of NAV) {
+        await expect(
+          nav.getByRole("link", { name, exact: true })
+        ).toHaveAttribute("href", href);
+      }
+      // 「見つける」でまとめない (#900 の決定 1)。
+      await expect(header.getByText("見つける")).toHaveCount(0);
       // 検索の入口はリンク (JS 無しでも検索ページへ行ける)。入力欄はヘッダーの並びに
       // 置かず、押したときにオーバーレイで開く (#389 / #396)。
       await expect(
@@ -92,74 +114,143 @@ test.describe("サイト共通のヘッダー", () => {
     });
   }
 
-  test("「作品」でフィードへ行け、そこでは現在地の印が付く", async ({
-    page,
-  }) => {
-    await page.goto(USER_PATH);
+  for (const [index, { name, path }] of NAV.entries()) {
+    test(`「${name}」で ${path} へ行け、そこでは現在地の印が付く`, async ({
+      page,
+    }) => {
+      await page.goto(USER_PATH);
 
-    const explore = siteHeader(page).getByRole("link", {
-      name: "作品",
-      exact: true,
+      const link = (name: string) =>
+        siteHeader(page).getByRole("link", { name, exact: true });
+      await expect(link(name)).not.toHaveAttribute("aria-current", "page");
+
+      await link(name).click();
+
+      await expect(page).toHaveURL(path);
+      await expect(link(name)).toHaveAttribute("aria-current", "page");
+      // 印は今いる一覧の 1 つだけ。
+      for (const other of NAV.filter((_, at) => at !== index)) {
+        await expect(link(other.name)).not.toHaveAttribute("aria-current");
+      }
+      // 印は文字色だけでなく、下端の主色の線でも示す (色だけに頼らない — #473)。
+      const underline = await link(name).evaluate((element) => {
+        const after = getComputedStyle(element, "::after");
+        return { content: after.content, height: after.height };
+      });
+      expect(underline).toEqual({ content: '""', height: "2px" });
     });
-    await expect(explore).not.toHaveAttribute("aria-current", "page");
+  }
 
-    await explore.click();
+  /** 帯の要素の名前と箱。並びは HTML の順 (= Tab の順)。 */
+  function headerTargets(page: Page) {
+    const header = siteHeader(page);
+    return {
+      logo: header.getByRole("link", { name: "p5stage" }),
+      nav: NAV.map(({ name }) =>
+        header.getByRole("link", { name, exact: true })
+      ),
+      search: header.getByRole("link", { name: "作品を検索" }),
+      create: header.getByRole("link", { name: "スケッチを作る" }),
+      login: header.getByRole("button", { name: "ログイン" }),
+    };
+  }
 
-    await expect(page).toHaveURL("/explore");
-    const current = siteHeader(page).getByRole("link", {
-      name: "作品",
-      exact: true,
-    });
-    await expect(current).toHaveAttribute("aria-current", "page");
-    // 印は文字色だけでなく、下端の主色の線でも示す (色だけに頼らない — #473)。
-    const underline = await current.evaluate((link) => {
-      const after = getComputedStyle(link, "::after");
-      return { content: after.content, height: after.height };
-    });
-    expect(underline).toEqual({ content: '""', height: "2px" });
-  });
+  async function boxOf(target: Locator) {
+    const box = await target.boundingBox();
+    if (box === null) throw new Error(`${target} が画面に出ていません`);
+    return box;
+  }
 
-  // どの幅でも 1 段 (#473)。前は 36rem 未満で 2 段に折り返し、sticky の帯が狭い画面の
-  // 上端を約 100px 取っていた。狭い幅では検索を虫眼鏡に、作るを「＋作る」に縮めて収める。
-  for (const width of [360, 390, 600, 820, 1024]) {
+  /** 縦の中心が揃い (同じ段)、左から順に重ならずに並ぶ。 */
+  async function expectOneRow(targets: readonly Locator[]): Promise<number> {
+    const boxes = [];
+    for (const target of targets) boxes.push(await boxOf(target));
+    const center = boxes[0]!.y + boxes[0]!.height / 2;
+    for (const [index, box] of boxes.entries()) {
+      expect(Math.abs(box.y + box.height / 2 - center)).toBeLessThan(4);
+      if (index > 0) {
+        const previous = boxes[index - 1]!;
+        expect(box.x).toBeGreaterThanOrEqual(previous.x + previous.width);
+      }
+    }
+    return center;
+  }
+
+  async function expectNoOverflow(page: Page): Promise<void> {
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  }
+
+  // 広い幅 (48rem 以上) では 1 段 (#473)。高さはエディタの帯 (`--editor-top`) と同じ。
+  for (const width of [820, 1024]) {
     test(`${width}px では 1 段で、横にはみ出さない`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/explore");
       // いちばん幅を取るのは、ログインのボタンが描かれた後。
       await accountReady(page);
+      await expectNoOverflow(page);
 
-      const overflow = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth
+      const { logo, nav, search, create, login } = headerTargets(page);
+      await expectOneRow([logo, ...nav, search, create, login]);
+      expect((await siteHeader(page).boundingBox())?.height).toBe(ROW_HEIGHT);
+    });
+  }
+
+  // 狭い幅 (48rem 未満) では、ナビを帯の下の 2 段目に下ろし、窓の幅を等分する (#900 の案 A —
+  // ADR 0155)。帯を 1 段に収めた #473 の例外。1 段目は今までどおり 1 段に収め、検索を虫眼鏡に、
+  // 作るを「＋作る」に縮める (36rem 未満)。
+  for (const width of [360, 390, 600]) {
+    test(`${width}px ではナビが 2 段目に等分して並び、横にはみ出さない`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/explore");
+      await accountReady(page);
+      await expectNoOverflow(page);
+
+      const { logo, nav, search, create, login } = headerTargets(page);
+      const firstRow = await expectOneRow([logo, search, create, login]);
+      const secondRow = await expectOneRow(nav);
+      // 2 段目は 1 段目のちょうど 1 段下。
+      expect(secondRow - firstRow).toBeCloseTo(ROW_HEIGHT, 0);
+      // 2 段目は窓の端から端まで、項目を等分する。
+      const boxes = await Promise.all(nav.map(boxOf));
+      expect(boxes[0]!.x).toBe(0);
+      expect(boxes.at(-1)!.x + boxes.at(-1)!.width).toBeCloseTo(width, 0);
+      for (const box of boxes) {
+        expect(box.width).toBeCloseTo(width / nav.length, 0);
+      }
+      expect((await siteHeader(page).boundingBox())?.height).toBe(
+        ROW_HEIGHT * 2
       );
-      expect(overflow).toBeLessThanOrEqual(0);
+      // 現在地の下線は 2 段目でも帯の下端に引く。
+      const current = await boxOf(nav[0]!);
+      const header = await boxOf(siteHeader(page));
+      expect(current.y + current.height).toBe(header.y + header.height - 1);
+    });
+  }
 
-      const header = siteHeader(page);
-      const targets = [
-        header.getByRole("link", { name: "p5stage" }),
-        header.getByRole("link", { name: "作品", exact: true }),
-        header.getByRole("link", { name: "作品を検索" }),
-        header.getByRole("link", { name: "スケッチを作る" }),
-        header.getByRole("button", { name: "ログイン" }),
-      ];
-      const boxes = [];
-      for (const target of targets) {
-        const box = await target.boundingBox();
-        if (box === null) throw new Error(`${target} が画面に出ていません`);
-        boxes.push(box);
+  // 狭い幅では見た目の段だけを入れ替え、Tab の順は広い幅と同じ (HTML の並び)。
+  for (const width of [390, 1024]) {
+    test(`${width}px でも Tab の順は ロゴ → ナビ → 検索 → 作る → ログイン`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/explore");
+      await accountReady(page);
+
+      const { logo, nav, search, create, login } = headerTargets(page);
+      await logo.focus();
+      for (const target of [...nav, search, create, login]) {
+        await page.keyboard.press("Tab");
+        await expect(target).toBeFocused();
+        // 押した先は sticky の帯の中に見えている。
+        await expect(target).toBeInViewport();
       }
-      // 縦の中心が揃い (同じ段)、左から順に重ならずに並ぶ。
-      const firstRow = boxes[0]!.y + boxes[0]!.height / 2;
-      for (const [index, box] of boxes.entries()) {
-        expect(Math.abs(box.y + box.height / 2 - firstRow)).toBeLessThan(4);
-        if (index > 0) {
-          const previous = boxes[index - 1]!;
-          expect(box.x).toBeGreaterThanOrEqual(previous.x + previous.width);
-        }
-      }
-      // 帯の高さはエディタの帯 (`--editor-top`) と同じ。
-      expect((await header.boundingBox())?.height).toBe(44);
     });
   }
 

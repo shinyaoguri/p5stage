@@ -11,14 +11,18 @@
  * ログイン欄だけで、そこは JS が後から描く (`SiteHeader.astro`)。
  *
  * 並びは上から、ヒーロー → ライブ中 → 新着 → 派生が続いている作品 → スタジオ → タグから →
- * できること。
+ * できること。書き始めるヒーローの下に種類ごとの棚を縦に並べる組み方は、#900 の案 A
+ * 「棚を巡る」(ADR 0155)。
  *
  * - **ヒーロー**は 2 カラム。左に見出しとボタン、右に枠で囲んだ見本 (実行中のコードと
  *   動いている面) を置く。作品の上に文字を重ねない (ADR 0067 決定 6)
  * - 棚は作品をぎっしり並べる (`SketchGrid` の `shelf`)。数字は強調せず、件数や時刻は
  *   見出しの横の小さな等幅の値にとどめる
  * - **作品の少ない棚は出さない** (ライブ中は 0 件、派生・タグは数件未満)。空の棚で
- *   「誰もいない」を見せない。新着だけは 0 件でも案内の文を出す
+ *   「誰もいない」を見せない
+ * - ただし**種類の入口になる棚 (新着の作品・スタジオ) は、中身が足りなくても見出しと一覧への
+ *   リンクを残し**、カードの代わりに 1 行の案内を出す (ADR 0155)。何の場所かと行き先が、
+ *   データの少ない間も消えないようにする。下限 (ADR 0116 決定 3) は変えない
  */
 import LinkArrow from "../components/LinkArrow.astro";
 import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
@@ -55,6 +59,9 @@ const LATEST_LIMIT = 24;
 /** ライブ中の棚に並べる件数 (広い画面の 1 行)。少なければその数だけ。 */
 const LIVE_LIMIT = 8;
 
+/** 出せるスタジオが無い間に、スタジオの棚の見出しの下に出す 1 行の案内 (ADR 0155)。 */
+const STUDIO_SHELF_ABOUT = "作品を持ち寄る場です。受付中が先に並びます。";
+
 const EXPLORE_PATH = "/explore";
 const EDITOR_PATH = "/edit";
 
@@ -83,7 +90,7 @@ try {
  *   棚ごと (見出しも) 出さない。ライブの棚は開くたびに取得し、新着カードと分ける。
  * - タグから (#453): 人気タグの上位を棚に、残りをチップに。作品の少ないタグは棚にしない
  * - スタジオ (#455 / ADR 0116): 公開のスタジオの一覧と同じ並びの先頭。作品の少ない
- *   スタジオは出さず、出すものが無ければ null で棚ごと出さない
+ *   スタジオは出さず、出すものが無ければ null で、見出しと案内だけを出す (ADR 0155)
  * - 派生が続いている作品 (#454 / ADR 0146): 直近に何人もから派生された作品と、その新しい派生。
  *   数作品に満たなければ null で棚ごと出さない
  */
@@ -216,12 +223,10 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
               <LocalTime value={latestUpdatedAt} />
             </p>
           )}
-          {cards.length > 0 && (
-            <a class="shelf-more" href={EXPLORE_PATH}>
-              すべての作品を見る
-              <LinkArrow />
-            </a>
-          )}
+          <a class="shelf-more" href={EXPLORE_PATH}>
+            すべての作品を見る
+            <LinkArrow />
+          </a>
         </div>
         {cards.length === 0 ? (
           <p class="empty">公開された作品はまだありません。</p>
@@ -244,19 +249,22 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
         </section>
       )}
 
-      {/* スタジオの棚 (#455)。受付中の回の締切が近いものから。続きは公開のスタジオの一覧へ */}
-      {studioShelf !== null && (
-        <section class="shelf studio-shelf" aria-labelledby="studio-heading">
-          <div class="shelf-head">
-            <h2 id="studio-heading">スタジオ</h2>
-            <a class="shelf-more" href={STUDIO_LIST_PATH}>
-              すべてのスタジオを見る
-              <LinkArrow />
-            </a>
-          </div>
+      {/* スタジオの棚 (#455)。受付中の回の締切が近いものから。続きは公開のスタジオの一覧へ。
+          出せるスタジオが無い間も、見出しと一覧へのリンクに 1 行の案内を添えて残す (ADR 0155) */}
+      <section class="shelf studio-shelf" aria-labelledby="studio-heading">
+        <div class="shelf-head">
+          <h2 id="studio-heading">スタジオ</h2>
+          <a class="shelf-more" href={STUDIO_LIST_PATH}>
+            すべてのスタジオを見る
+            <LinkArrow />
+          </a>
+        </div>
+        {studioShelf === null ? (
+          <p class="shelf-about">{STUDIO_SHELF_ABOUT}</p>
+        ) : (
           <StudioCards studios={studioShelf} id="studio-shelf" />
-        </section>
-      )}
+        )}
+      </section>
 
       {showTags && (
         <section class="tags" aria-labelledby="tags-heading">
@@ -596,8 +604,13 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
     content: "";
   }
 
-  .empty {
+  .empty,
+  .shelf-about {
     color: var(--muted);
+  }
+
+  .shelf-about {
+    margin: 0;
   }
 
   /* ---- タグから ---- */
