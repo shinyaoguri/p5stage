@@ -755,6 +755,11 @@ const presencePingMs = presenceTiming(
         warnings.set("draft", "下書きを保存できません");
       },
     });
+    // 開いたときに戻した下書きは、このタブの編集の起点。まだ書いていないうちに保存が
+    // 通っても、このタブの分として消す (#947)。
+    if (sketchId !== null && start.source === "draft" && draft !== null) {
+      draftSaver.adopt({ sketchId }, draft);
+    }
 
     // 下書きは内容の変更 (onChange) だけでなく、ファイルの増減・改名・
     // 開いているファイルの移動 (onFilesChanged) でも書く。名前も一緒に持たせる —
@@ -1139,8 +1144,15 @@ const presencePingMs = presenceTiming(
           }
           // 下書きは**保存できていない変更**だけを表す (#168)。保存が通ったら消す。
           // リクエスト中に書き替えた分があれば、それはまだ送れていないので残す。
-          if (!saver.hasUnsentChanges) {
-            void discardDraft({ sketchId: state.sketchId });
+          // 開いただけ (`adopt` — 送った中身が無い) では消さない。置き場にあるのは戻した
+          // 下書きか古い版の下書きで、どちらもまだ保存できていない (#947)。
+          if (state.savedFiles !== null && !saver.hasUnsentChanges) {
+            // 置き場は同じ作品を開いた別のタブと共有している (ADR 0113)。消すのはこのタブの
+            // 分か保存できた中身と同じものだけで、別のタブがまだ保存していない変更は残す
+            // (#947)。時刻の表示はどちらでも消す — このタブには送っていない変更が無い。
+            void draftSaver
+              .discardSaved({ sketchId: state.sketchId }, state.savedFiles)
+              .then(() => savePanel.setDraftSavedAt(null));
           }
           // 保存できた版のサムネイルを撮ってアップロードする (Phase 4-4)。実行 →
           // 間引き保存 → 着地の順だが、実行の表示の差し替え (p5 やアセットの読み込みを

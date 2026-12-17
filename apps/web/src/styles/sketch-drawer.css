@@ -1,7 +1,10 @@
 /*
- * 作品の右のドロワー: 作品ページの「履歴」「関連作品」(components/SketchDrawer.astro) と、
- * エディタの「作品情報を編集」(components/SketchEditDrawer.astro)。#466 / ADR 0083 の 1 枚の
- * ドロワーを 3 つに分けたもの (#712 / ADR 0110 決定 3)。開くのは帯の「情報」から。
+ * 作品ページの右のドロワー「履歴」「関連作品」(components/SketchDrawer.astro)。#466 / ADR 0083 の
+ * 1 枚のドロワーを分けたもの (#712 / ADR 0110 決定 3)。開くのは帯の「情報」から。
+ * エディタの作品情報の編集欄 (components/SketchEditDrawer.astro) も、欄・下端・注意書きの
+ * 組み方 (`.sketch-drawer-section` / `-field` / `-foot` / `-notes`) をここから使う。こちらは
+ * ドロワーではなくインスペクタの節で (ADR 0123)、インスペクタに合わせた上書きは
+ * editor-inspector.css が持つ。
  * **祖先 (`.sketch-page` など) の変数に頼らない** — どちらの画面からも読めるように。
  *
  * 外枠・出入り (popover)・見出しの行・閉じるボタンは共通の部品 (styles/drawer.css — #506)。
@@ -15,8 +18,7 @@
   line-height: 1.6;
 }
 
-/* 開いている間は縦に積む (drawer.css)。下端の保存 (エディタ) を、中身が短くても下端に
-   置くため。中身は縮めずにスクロールさせる。 */
+/* 開いている間は縦に積む (drawer.css)。中身は縮めずに、ドロワー全体をスクロールさせる。 */
 .sketch-drawer > * {
   flex-shrink: 0;
 }

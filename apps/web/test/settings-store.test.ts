@@ -36,6 +36,12 @@ function createFakeStore() {
     async delete(key) {
       values.delete(key);
     },
+    async deleteIf(key, doomed) {
+      const value = values.get(key);
+      if (value === undefined || !doomed(value)) return false;
+      values.delete(key);
+      return true;
+    },
     async entries() {
       return [...values.entries()];
     },
