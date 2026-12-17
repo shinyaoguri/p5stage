@@ -29,7 +29,7 @@ import { gzipSync } from "node:zlib";
 
 import ts from "typescript";
 
-import { stableName, summarize } from "./measure-bundle.mjs";
+import { kib, stableName, summarize } from "./measure-bundle.mjs";
 
 /** 本体の Astro プロジェクト (リポジトリのルートからの相対パス)。 */
 const WEB_DIR = "apps/web";
@@ -152,11 +152,6 @@ export function pickChunk(names, wanted) {
   throw new Error(
     `${wanted} が ${matches.length} 個のチャンクに当たる。ハッシュ付きの名前で渡す: ${matches.join(", ")}`
   );
-}
-
-/** @param {number} bytes */
-function kib(bytes) {
-  return `${(bytes / 1024).toFixed(1)} KiB`;
 }
 
 /**

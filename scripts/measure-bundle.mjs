@@ -77,14 +77,22 @@ export function compare(before, after) {
     .sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta));
 }
 
-/** @param {number} bytes */
-function kb(bytes) {
-  return `${(bytes / 1024).toFixed(1)}KB`;
+/**
+ * 大きさを KiB (1,024 バイト) で書く。`measure-entry.mjs` も同じ書き方を使う (#1007)。
+ * @param {number} bytes
+ * @returns {string}
+ */
+export function kib(bytes) {
+  return `${(bytes / 1024).toFixed(1)} KiB`;
 }
 
-/** @param {number} bytes */
-function signedKb(bytes) {
-  return `${bytes > 0 ? "+" : ""}${kb(bytes)}`;
+/**
+ * 差を KiB で書く。増えたときだけ `+` を付ける。
+ * @param {number} bytes
+ * @returns {string}
+ */
+export function signedKib(bytes) {
+  return `${bytes > 0 ? "+" : ""}${kib(bytes)}`;
 }
 
 /**
@@ -139,13 +147,13 @@ function main() {
   console.log(`|---|---:|---:|`);
   for (const chunk of summary.chunks.slice(0, args.top)) {
     console.log(
-      `| ${stableName(chunk.name)} | ${kb(chunk.gzip)} | ${kb(chunk.raw)} |`
+      `| ${stableName(chunk.name)} | ${kib(chunk.gzip)} | ${kib(chunk.raw)} |`
     );
   }
   const rest = summary.chunks.length - args.top;
   if (rest > 0) console.log(`| (他 ${rest} 個) | | |`);
   console.log(
-    `| **合計 (${summary.chunks.length} 個)** | **${kb(summary.total.gzip)}** | **${kb(summary.total.raw)}** |`
+    `| **合計 (${summary.chunks.length} 個)** | **${kib(summary.total.gzip)}** | **${kib(summary.total.raw)}** |`
   );
 
   if (args.compare !== null) {
@@ -155,11 +163,11 @@ function main() {
     if (rows.length === 0) console.log("差はありません");
     for (const row of rows) {
       console.log(
-        `- ${row.name}: ${kb(row.before)} → ${kb(row.after)} (${signedKb(row.delta)})`
+        `- ${row.name}: ${kib(row.before)} → ${kib(row.after)} (${signedKib(row.delta)})`
       );
     }
     console.log(
-      `- 合計: ${kb(before.total.gzip)} → ${kb(summary.total.gzip)} (${signedKb(summary.total.gzip - before.total.gzip)})`
+      `- 合計: ${kib(before.total.gzip)} → ${kib(summary.total.gzip)} (${signedKib(summary.total.gzip - before.total.gzip)})`
     );
   }
 

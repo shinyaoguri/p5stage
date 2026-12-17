@@ -2,13 +2,19 @@
  * `measure-bundle.mjs` (#18) の数え方。
  *
  * 表を出す部分は人が読むもので、ここでは前後を比べるための純粋な部分 — ハッシュを
- * 落とした名前・並べ方と合計・前回との差 — を見る。
+ * 落とした名前・並べ方と合計・前回との差 — と、大きさの書き方 (単位) を見る。
  */
 
 import { describe, expect, it } from "vitest";
 
-// @ts-expect-error -- JS のスクリプト (型定義を持たない)。
-import { compare, stableName, summarize } from "../measure-bundle.mjs";
+import {
+  compare,
+  kib,
+  signedKib,
+  stableName,
+  summarize,
+  // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
+} from "../measure-bundle.mjs";
 
 describe("stableName", () => {
   it("版ごとに変わるハッシュを落とす", () => {
@@ -58,5 +64,19 @@ describe("compare", () => {
       { name: "ts.worker.js", before: 1400, after: 1450, delta: 50 },
       { name: "new.js", before: 0, after: 10, delta: 10 },
     ]);
+  });
+});
+
+describe("kib", () => {
+  // 1,024 で割るので単位は KiB (#1007)。`measure-entry.mjs` も同じ書き方を使う。
+  it("1,024 バイトを 1 KiB として小数 1 桁で書く", () => {
+    expect(kib(1024)).toBe("1.0 KiB");
+    expect(kib(1_112_320)).toBe("1086.3 KiB");
+  });
+
+  it("差には増えたときだけ + を付ける", () => {
+    expect(signedKib(1536)).toBe("+1.5 KiB");
+    expect(signedKib(-1536)).toBe("-1.5 KiB");
+    expect(signedKib(0)).toBe("0.0 KiB");
   });
 });
