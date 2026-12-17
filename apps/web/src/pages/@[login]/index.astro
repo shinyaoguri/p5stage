@@ -43,6 +43,7 @@ import {
   listTimelineSketchesByOwner,
   listTopTagsByOwner,
 } from "../../lib/users/profile";
+import { loadHeadlineView } from "../../lib/users/headline";
 import { getUserByLogin } from "../../lib/users/store";
 
 export const prerender = false;
@@ -87,21 +88,24 @@ const paged = cursor.kind === "after";
 
 // サイドバーと活動 (作品年表) は人の情報なので、続きのページでも同じものを出す。
 const today = tokyoDate(Date.now());
-const [page, sketchCount, topTags, timelineSketches] = await Promise.all([
-  listPublicSketchesByOwner(
-    env.DB,
-    user.id,
-    USER_LIST_LIMIT,
-    paged ? cursor.cursor : null
-  ),
-  countPublicSketchesByOwner(env.DB, user.id),
-  listTopTagsByOwner(env.DB, user.id, TOP_TAG_LIMIT),
-  listTimelineSketchesByOwner(
-    env.DB,
-    user.id,
-    tokyoDayStartMs(timelineStartDate(today))
-  ),
-]);
+const [page, sketchCount, topTags, timelineSketches, headline] =
+  await Promise.all([
+    listPublicSketchesByOwner(
+      env.DB,
+      user.id,
+      USER_LIST_LIMIT,
+      paged ? cursor.cursor : null
+    ),
+    countPublicSketchesByOwner(env.DB, user.id),
+    listTopTagsByOwner(env.DB, user.id, TOP_TAG_LIMIT),
+    listTimelineSketchesByOwner(
+      env.DB,
+      user.id,
+      tokyoDayStartMs(timelineStartDate(today))
+    ),
+    // 見出しの作品 (#493)。人の情報なので、続きのページでも出す。
+    loadHeadlineView(env.DB, user.id, assetsOrigin()),
+  ]);
 
 const cards = toSketchCards(page.items, assetsOrigin());
 // 年表のサムネイルとリンクも一覧のカードと同じ組み立てに任せる (どのサムネイルを
@@ -135,6 +139,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     sketchCount={sketchCount}
     topTags={topTags}
     current="works"
+    headline={headline}
   >
     <section class="activity-section" aria-labelledby="activity-heading">
       <h2 id="activity-heading" class="profile-section-heading">

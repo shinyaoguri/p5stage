@@ -52,13 +52,25 @@ export function heldFromListing(alias: string): string {
  * 副問い合わせでもう一度引く断片 (`LATEST_PER_AUTHOR_WINDOW`) だけ。
  */
 export function listedSketch(alias: string): string {
+  return `${openPublicSketch(alias)}
+          AND ${heldFromListing(alias)} IS NULL`;
+}
+
+/**
+ * 誰でも開ける公開作品の条件を、sketches の別名 `alias` で作る (#493)。
+ *
+ * 一覧の条件 (`listedSketch`) から「雛形・派生元のまま」(`listing_hold`) だけを除いたもの。
+ * 一覧に並べるかではなく、**作者が自分で指し示したとき、誰が開いても中身が出るか**を問う所が
+ * 使う (プロフィールの見出しの作品 — `lib/users/headline.ts`)。雛形のままの作品も、作者が
+ * 選んだのなら出す。限定公開・凍結・tombstone・運営の処分は一覧と同じく外す。
+ */
+export function openPublicSketch(alias: string): string {
   return `${alias}.visibility = 'public'
           AND (${alias}.published_revision IS NOT NULL
                OR (${alias}.live_since IS NOT NULL
                    AND ${alias}.current_revision IS NOT NULL))
           AND ${alias}.gist_deleted_at IS NULL
           AND ${alias}.deleted_at IS NULL
-          AND ${heldFromListing(alias)} IS NULL
           AND ${alias}.moderation_hold IS NULL`;
 }
 

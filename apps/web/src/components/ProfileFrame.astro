@@ -10,8 +10,15 @@
  * `profile-own-tabs.ts` が出す。作品の一覧は共有キャッシュ (`s-maxage=60`) に載るので、
  * 本人かどうかで HTML を変えられない。タブに件数を載せないのも同じ理由 (「限定公開が
  * ある」こと自体を漏らさない)。
+ *
+ * 見出しの作品 (#493 / ADR 0073 決定 4) は、人の欄とタブ列の上に横いっぱいの帯で置く。
+ * 出すのは作者が選んだ作品の動くサムネイル (無ければ静止画) で、**作品のコードは実行しない**
+ * (要件 5.1)。帯の枠 (`data-profile-headline`) は選んでいなくても置き、本人が選び直したら
+ * `profile-headline.ts` がその場で中身を差し替える。帯の DOM の形はそちらの `renderHeadline`
+ * と揃える。「見出しの作品を選ぶ」は限定公開のタブと同じく隠して描き、本人だけに出す。
  */
 import { PAGE_ICONS } from "../lib/ui/page-icons";
+import type { HeadlineView } from "../lib/users/headline";
 import {
   OWN_TAB_SELECTOR_ATTRIBUTE,
   PROFILE_LOGIN_ATTRIBUTE,
@@ -35,9 +42,12 @@ interface Props {
    * 渡さなければ「限定公開」タブは隠して描き、件数も出さない。
    */
   unlistedCount?: number;
+  /** 見出しの作品。選んでいない・いま出せなければ null。 */
+  headline: HeadlineView | null;
 }
 
-const { user, sketchCount, topTags, current, unlistedCount } = Astro.props;
+const { user, sketchCount, topTags, current, unlistedCount, headline } =
+  Astro.props;
 
 const joined = new Date(user.createdAt).toLocaleDateString("ja-JP", {
   year: "numeric",
@@ -51,6 +61,36 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
 
 {/* GitHub のプロフィールに倣い、左に人・右に活動と作品を置く。 */}
 <main class="profile-page" {...profileLoginAttribute}>
+  <div class="headline-slot" hidden={headline === null} data-profile-headline>
+    {headline !== null && (
+      <a class="headline" href={headline.href}>
+        {/* 題が名前を持つので、絵は飾り。再生はスクリプトが画面内だけで始める
+            (動きを減らす設定では止めたまま)。JS が無ければ poster のまま */}
+        {headline.motionUrl !== null ? (
+          <video
+            class="headline-picture"
+            src={headline.motionUrl}
+            poster={headline.stillUrl}
+            muted
+            loop
+            playsinline
+            disablepictureinpicture
+            preload="none"
+            aria-hidden="true"
+            tabindex="-1"
+            data-headline-motion
+          />
+        ) : (
+          <img class="headline-picture" src={headline.stillUrl} alt="" />
+        )}
+        <span class="headline-caption">
+          <span class="headline-title">{headline.title}</span>
+          <span class="headline-go">作品を見る</span>
+        </span>
+      </a>
+    )}
+  </div>
+
   <aside class="profile" aria-label="プロフィール">
     <div class="identity">
       {user.avatarUrl !== null ? (
@@ -77,6 +117,16 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
     >
       GitHub で見る
     </a>
+
+    <button
+      type="button"
+      class="button headline-edit"
+      hidden
+      data-headline-edit
+      {...ownTabAttribute}
+    >
+      見出しの作品を選ぶ
+    </button>
 
     <ul class="facts">
       <li class="fact-count">
@@ -141,9 +191,11 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
 </main>
 
 <script>
+  import { startProfileHeadline } from "../scripts/ui/profile-headline";
   import { startOwnTabs } from "../scripts/ui/profile-own-tabs";
 
   void startOwnTabs(document);
+  startProfileHeadline(document);
 </script>
 
 <style>
@@ -170,6 +222,69 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
     .profile-page {
       grid-template-columns: 18rem minmax(0, 1fr);
     }
+  }
+
+  /* 見出しの作品 (#493)。人の欄とタブ列の上に、横いっぱいの帯で置く (見本帳 #949)。 */
+  .headline-slot {
+    grid-column: 1 / -1;
+  }
+
+  .headline-slot :global(.headline) {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    border: 1px solid var(--profile-border);
+    color: var(--fg);
+    text-decoration: none;
+  }
+
+  .headline-slot :global(.headline:focus-visible) {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .headline-slot :global(.headline-picture) {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 2;
+    object-fit: cover;
+  }
+
+  @media (min-width: 48rem) {
+    .headline-slot :global(.headline-picture) {
+      aspect-ratio: 4;
+    }
+  }
+
+  .headline-slot :global(.headline-caption) {
+    position: absolute;
+    bottom: 0.625rem;
+    left: 0.625rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--unit);
+    max-width: calc(100% - 1.25rem);
+    padding: 0.125rem 0.5rem;
+    background: var(--bg);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .headline-slot :global(.headline-go) {
+    color: var(--accent);
+    font-weight: 400;
+  }
+
+  .headline-slot :global(.headline:hover .headline-caption),
+  .headline-slot :global(.headline:hover .headline-go) {
+    background: var(--fg);
+    color: var(--bg);
+  }
+
+  /* `.button` が `display` を持つので、本人と分かるまでは隠す方を明示する。 */
+  .headline-edit[hidden] {
+    display: none;
   }
 
   .profile {

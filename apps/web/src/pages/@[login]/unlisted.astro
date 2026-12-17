@@ -34,6 +34,7 @@ import {
   countUnlistedSketchesByOwner,
   listTopTagsByOwner,
 } from "../../lib/users/profile";
+import { loadHeadlineView } from "../../lib/users/headline";
 import { getUserByLogin } from "../../lib/users/store";
 
 export const prerender = false;
@@ -70,17 +71,20 @@ const cursor = readPageCursor(Astro.url);
 if (cursor.kind === "invalid") return notFound();
 const paged = cursor.kind === "after";
 
-const [page, unlistedCount, sketchCount, topTags] = await Promise.all([
-  listUnlistedSketchesByOwner(
-    env.DB,
-    user.id,
-    UNLISTED_LIST_LIMIT,
-    paged ? cursor.cursor : null
-  ),
-  countUnlistedSketchesByOwner(env.DB, user.id),
-  countPublicSketchesByOwner(env.DB, user.id),
-  listTopTagsByOwner(env.DB, user.id, TOP_TAG_LIMIT),
-]);
+const [page, unlistedCount, sketchCount, topTags, headline] = await Promise.all(
+  [
+    listUnlistedSketchesByOwner(
+      env.DB,
+      user.id,
+      UNLISTED_LIST_LIMIT,
+      paged ? cursor.cursor : null
+    ),
+    countUnlistedSketchesByOwner(env.DB, user.id),
+    countPublicSketchesByOwner(env.DB, user.id),
+    listTopTagsByOwner(env.DB, user.id, TOP_TAG_LIMIT),
+    loadHeadlineView(env.DB, user.id, assetsOrigin()),
+  ]
+);
 
 const cards = toSketchCards(page.items, assetsOrigin());
 const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
@@ -93,6 +97,7 @@ const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
     topTags={topTags}
     current="unlisted"
     unlistedCount={unlistedCount}
+    headline={headline}
   >
     <section aria-labelledby="unlisted-heading">
       <h2 id="unlisted-heading" class="profile-section-heading">

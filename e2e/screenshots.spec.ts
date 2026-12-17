@@ -190,6 +190,20 @@ const SHOTS = [
   },
   { file: "user-narrow.png", caption: "ユーザーページ (390 — 縦に積む)" },
   {
+    file: "profile-headline.png",
+    caption:
+      "プロフィールの見出しの作品 (1280 — 作者が選んだ作品の動くサムネイルを名前の上に横いっぱいに置く #493)",
+  },
+  {
+    file: "profile-headline-narrow.png",
+    caption: "プロフィールの見出しの作品 (390 — 帯は 2:1)",
+  },
+  {
+    file: "profile-headline-dialog.png",
+    caption:
+      "見出しの作品を選ぶ (本人にだけ出る。候補は自分の、誰でも開ける公開作品)",
+  },
+  {
     file: "own-unlisted.png",
     caption:
       "ユーザーページの本人の限定公開の作品 (本人にだけ出るタブと一覧 — #426)",
@@ -1562,6 +1576,66 @@ test.describe("画面の証跡 @shots", () => {
       });
     } finally {
       await context.close();
+    }
+  });
+
+  test("プロフィールの見出しの作品 @shots", async ({ page }) => {
+    // 本人の公開作品を保存して見出しに選ぶ (#493)。区切りとサムネイルを待つので長く取る。
+    // 最後に外して、ほかの撮影が見る本人のプロフィールに帯を残さない。
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openEditor(page);
+    await login(page);
+    await openEditor(page);
+    await typeIntoEditor(
+      page,
+      "function setup(){ createCanvas(480,240); noStroke(); } function draw(){ background(20,30,60); for(let i=0;i<12;i++){ fill(255,120+i*10,80+i*12); circle(40+i*38+sin(frameCount*0.05+i)*12,120+cos(frameCount*0.04+i)*60,28); } }"
+    );
+    await page.keyboard.press("ControlOrMeta+Enter");
+    const title = "見出しに置いた作品";
+    const id = await saveNewSketch(page, title, "public");
+
+    const endpoint = "/api/users/me/headline";
+    await expect
+      .poll(
+        async () => {
+          const response = await page.request.put(endpoint, {
+            headers: { Origin: WEB_ORIGIN },
+            data: { sketchId: id },
+          });
+          if (!response.ok()) return 0;
+          const body = (await response.json()) as { headline: unknown };
+          return body.headline === null ? 0 : 1;
+        },
+        { message: "見出しに選べません", timeout: 60_000 }
+      )
+      .toBe(1);
+
+    try {
+      await page.goto(`/@${FAKE_VIEWER.login}`);
+      await expect(page.locator("a.headline")).toBeVisible();
+      await expect(
+        page.locator("main[data-own-tabs-ready='true']")
+      ).toBeAttached();
+      await settle(page);
+      await page.screenshot({ path: `${OUT}/profile-headline.png` });
+
+      await page.getByRole("button", { name: "見出しの作品を選ぶ" }).click();
+      await expect(
+        page.getByRole("dialog", { name: "見出しの作品を選ぶ" })
+      ).toBeVisible();
+      await settle(page);
+      await page.screenshot({ path: `${OUT}/profile-headline-dialog.png` });
+      await page.keyboard.press("Escape");
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await settle(page);
+      await page.screenshot({ path: `${OUT}/profile-headline-narrow.png` });
+    } finally {
+      await page.request.put(endpoint, {
+        headers: { Origin: WEB_ORIGIN },
+        data: { sketchId: null },
+      });
     }
   });
 
