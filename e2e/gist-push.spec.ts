@@ -7,9 +7,11 @@
  * (`fake-github/git-repo.ts`)。ここで見るのは、Gist が遅れている間と追いついた後の振る舞い。
  *
  * - 届く前でも、エディタは最新の版で開き直せ、続けて保存できる (遅れた Gist を編集元にしない)
- * - 作者以外が作品ページを開いても、配信の版が遅れた Gist へ巻き戻らない
+ * - 区切りの後に作者以外が作品ページを開いても (閲覧時の再検証が走っても)、配信の版が遅れた
+ *   Gist へ巻き戻らない
  * - 待たせていた push を通すと、保存した版が順に Gist へ届く (`LICENSE`・タイトルファイル付き)
  * - 作品名の変更も版として届く
+ * - 派生は、届く前でも親の最後の版を写す (遅れた Gist を写さない)
  */
 
 import {
@@ -34,6 +36,7 @@ import {
   saveButton,
   saveNewSketch,
   setProjectName,
+  waitForSeal,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 
@@ -104,7 +107,7 @@ async function saveSketchJs(page: Page, code: string): Promise<void> {
 }
 
 test.describe("Gist へ後から push する保存 (#1014)", () => {
-  test("届く前でも最新の版で開き直せ、配信も巻き戻らず、通すと全版が順に届く", async ({
+  test("届く前でも最新の版で開き直せ、通すと全版が順に届く", async ({
     page,
   }) => {
     await openEditor(page);
@@ -124,19 +127,6 @@ test.describe("Gist へ後から push する保存 (#1014)", () => {
       const latest = await openedContent(page, id);
       expect(latest.files["sketch.js"]).toBe("// PUSH_TWO\n");
       expect(latest.gist.revision).not.toBe(gist.revision);
-      expect(await head(page.request, id)).toBe(latest.gist.revision);
-
-      // 作者以外が作品ページを開いても (閲覧時の再検証が走っても)、配信の版は遅れた
-      // Gist へ戻らない。
-      const anonymous = await request.newContext();
-      try {
-        const view = await anonymous.get(
-          `${WEB_ORIGIN}/@${FAKE_PUSH_VIEWER.login}/${id}`
-        );
-        expect(view.ok()).toBe(true);
-      } finally {
-        await anonymous.dispose();
-      }
       expect(await head(page.request, id)).toBe(latest.gist.revision);
 
       // 開き直しても、最後の版を編集元にして続けて保存できる (競合にならない)。
@@ -196,10 +186,71 @@ test.describe("Gist へ後から push する保存 (#1014)", () => {
         { timeout: 15_000 }
       )
       .toContain("!E2E 後から送る名前 (改).md");
+    // Gist の先端は p5stage が組んだ最後の版そのもの (PATCH で別の版を立てていない)。
     const [newest] = await gitHistory(page.request, gist.id);
+    expect(newest?.sha).toBe((await openedContent(page, id)).gist.revision);
     expect(Object.keys(newest?.files ?? {})).not.toContain(
       "!E2E 後から送る名前.md"
     );
     expect(newest?.files["sketch.js"]).toBe("// BEFORE_RENAME\n");
+  });
+
+  test("区切りの後に作者以外が開いても、配信の版は遅れた Gist へ巻き戻らない", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await loginAsPusher(page);
+    const id = await saveNewSketch(page, "E2E 後から送る顔", "unlisted");
+    const { gist } = await openedContent(page, id);
+
+    await controlPush(page.request, gist.id, "pause");
+    const anonymous = await request.newContext();
+    try {
+      await saveSketchJs(page, "// SEALED_LATEST\n");
+      const latest = (await openedContent(page, id)).gist.revision;
+      // 区切りが付いて作品の顔ができると、作者以外の閲覧が配信の再検証を起こす
+      // (一度も確かめていない版は古いものと同じ扱い — `delivery-plan.ts`)。
+      await waitForSeal(page, id);
+      expect(await head(anonymous, id)).toBe(latest);
+
+      const view = await anonymous.get(
+        `${WEB_ORIGIN}/@${FAKE_PUSH_VIEWER.login}/${id}`
+      );
+      expect(view.ok()).toBe(true);
+      // 再検証は応答の後ろで走る。巻き戻すなら終わっている頃まで待ってから見る
+      // (巻き戻らないことの確認なので、待つ間に見るものは無い)。
+      await page.waitForTimeout(3_000);
+      expect(await head(anonymous, id)).toBe(latest);
+      expect(await head(page.request, id)).toBe(latest);
+      expect(await gitHistory(page.request, gist.id)).toHaveLength(1);
+    } finally {
+      await anonymous.dispose();
+      await controlPush(page.request, gist.id, "resume");
+    }
+  });
+
+  test("届く前に派生させても、親の最後の版を写す", async ({ page }) => {
+    await openEditor(page);
+    await loginAsPusher(page);
+    const id = await saveNewSketch(page, "E2E 後から送る親", "unlisted");
+    const { gist } = await openedContent(page, id);
+
+    await controlPush(page.request, gist.id, "pause");
+    try {
+      await saveSketchJs(page, "// PARENT_LATEST\n");
+      expect(await gitHistory(page.request, gist.id)).toHaveLength(1);
+
+      // 作者本人の派生は顔に差し替えず、親の今の版をそのまま写す。
+      const forked = await page.request.post(`/api/sketches/${id}/fork`, {
+        headers: { Origin: WEB_ORIGIN },
+        data: { title: "E2E 後から送る子" },
+      });
+      expect(forked.status()).toBe(201);
+      const child = (await forked.json()) as { sketch: { id: string } };
+      const copied = await openedContent(page, child.sketch.id);
+      expect(copied.files["sketch.js"]).toBe("// PARENT_LATEST\n");
+    } finally {
+      await controlPush(page.request, gist.id, "resume");
+    }
   });
 });
