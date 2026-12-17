@@ -41,6 +41,7 @@ export class Inspector {
   #settings: EditorSettings;
   #view: CodeView;
   #scroll = 0;
+  #beforeReveal: () => void = () => {};
   constructor(
     settings: EditorSettings,
     view: CodeView,
@@ -132,7 +133,16 @@ export class Inspector {
     return this.#sections[key];
   }
 
+  /**
+   * 節を見せる前に呼ぶ処理を決める。設定のドロワーを閉じるのに使う (#1005): どちらも
+   * 右端に出て、設定は外側を押しても閉じないので、開いたままだと見せた節に被さって隠す。
+   */
+  onReveal(listener: () => void): void {
+    this.#beforeReveal = listener;
+  }
+
   reveal(key: Section): void {
+    this.#beforeReveal();
     this.#show(true);
     const section = this.section(key);
     section.scrollIntoView({ block: "start" });
