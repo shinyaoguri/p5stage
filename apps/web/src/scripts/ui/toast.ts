@@ -16,6 +16,7 @@
  */
 
 import "../../styles/toast.css";
+import { prefersReducedMotion } from "./reduced-motion";
 
 export type ToastType = "info" | "success" | "error";
 
@@ -42,7 +43,7 @@ const DURATION_MS: Record<ToastType, number> = {
  */
 const ACTION_DURATION_MS = 12000;
 
-/** 消える動きの長さ。CSS の `toast-exit` と合わせる。 */
+/** 消える動きの長さ。CSS の `toast-exit` と合わせる。動きを減らす設定では待たない。 */
 const EXIT_MS = 300;
 
 /**
@@ -192,6 +193,11 @@ function dismiss(toast: LiveToast): void {
   live.splice(index, 1);
 
   if (toast.timer !== null) clearTimeout(toast.timer);
+  // 動きを減らす設定では消える動きが無い (toast.css)。動きのための待ちを残さず、すぐ外す。
+  if (prefersReducedMotion()) {
+    toast.element.remove();
+    return;
+  }
   toast.element.classList.add("toast-exit");
   setTimeout(() => toast.element.remove(), EXIT_MS);
 }
