@@ -11,7 +11,7 @@ import type { SketchFiles } from "@p5stage/shared";
 
 import { fetchGist } from "../github/gist";
 
-import { readSyncState } from "./gist-outbox";
+import { markUrgent, readSyncState } from "./gist-outbox";
 import { wakeGistSync } from "./gist-sync-queue";
 import { advanceRevision } from "./publish";
 import {
@@ -33,6 +33,25 @@ export type SaveRoute =
   | { readonly kind: "push" }
   /** 同期を始めようとしたら、編集元が今の Gist の先端ではなかった。 */
   | { readonly kind: "conflict"; readonly currentRevision: string };
+
+/**
+ * その版がまだ Gist に届いていなければ急ぎにして、作者の送り手を起こす (提出 — #1017)。
+ * 届いている・同期していない Gist なら何もしない。**投げない** — 急ぎの印は送る順を早める
+ * だけで、付けられなくても版は間隔どおりに届く。
+ */
+export async function hurryRevision(
+  sketch: Pick<Sketch, "ownerId" | "gistId">,
+  revision: string
+): Promise<void> {
+  if (sketch.gistId === null || revision === "") return;
+  try {
+    if (await markUrgent(env.DB, sketch.gistId, revision)) {
+      await wakeGistSync(sketch.ownerId, true);
+    }
+  } catch (error) {
+    console.error("版を急ぎにできませんでした", sketch.gistId, error);
+  }
+}
 
 /** 同期を始めた Gist か (以後 Gist は最新の版より遅れうる)。 */
 export async function isSyncing(gistId: string): Promise<boolean> {
@@ -96,6 +115,8 @@ export interface CommitPushedInput {
   readonly files: SketchFiles;
   readonly license: string;
   readonly baseRevision: string;
+  /** 作者の明示の保存か。急ぎの版にして、送り手を間隔を待たずに起こす (#1017)。 */
+  readonly urgent: boolean;
 }
 
 /**
@@ -118,6 +139,7 @@ export async function commitPushedRevision(
     aiInvolvement: sketch.aiInvolvement,
     license: input.license,
     baseRevision: input.baseRevision,
+    urgent: input.urgent,
   });
   if (result.kind !== "saved") return result;
 
@@ -138,7 +160,7 @@ export async function commitPushedRevision(
     console.error("受け取った版を配信へ載せられませんでした", sketch.id, error);
   }
   try {
-    await wakeGistSync(sketch.ownerId, false);
+    await wakeGistSync(sketch.ownerId, input.urgent);
   } catch (error) {
     console.error("Gist への同期を起こせませんでした", sketch.ownerId, error);
   }

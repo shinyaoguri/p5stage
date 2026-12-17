@@ -89,6 +89,11 @@ export interface SyncDeps {
   readonly isGone: (gistId: string, token: string) => Promise<boolean>;
   /** 消えたと確かめた Gist の作品を凍結する (ADR 0026)。 */
   readonly freeze: (gistId: string, now: number) => Promise<void>;
+  /**
+   * 届いた時点で区切った作品の新しい顔の版を、開いている閲覧者へ流す (#1017)。失敗しても
+   * 同期の結果は変えない (閲覧者は再接続で顔を引き直す)。
+   */
+  readonly announce: (sketchId: string, revision: string) => Promise<void>;
   readonly clock: () => number;
   /** 送る間隔 (`syncIntervalMs`)。省略は `SYNC_INTERVAL_MS`。 */
   readonly intervalMs?: number;
@@ -303,13 +308,20 @@ export async function runGistSync(
     }
 
     const sentAt = deps.clock();
-    await completeSync(
+    const sealed = await completeSync(
       deps.db,
       due.gistId,
       due.syncedRevision,
       batch.commits.map((commit) => commit.sha),
       sentAt
     );
+    if (sealed !== null) {
+      await deps
+        .announce(sealed.id, sealed.revision)
+        .catch((error: unknown) => {
+          console.error("区切った顔の版を流せませんでした", sealed.id, error);
+        });
+    }
     return await settled(
       {
         kind: "synced",

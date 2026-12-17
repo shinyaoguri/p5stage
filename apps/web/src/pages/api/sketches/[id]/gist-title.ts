@@ -92,6 +92,8 @@ async function titleByPush(
           files
         ),
         baseRevision: base,
+        // 作品名の変更は作者の明示の保存ではない。間隔どおりに送る。
+        urgent: false,
       });
     } catch (error) {
       console.error("作品名の版を控えに積めませんでした", sketch.id, error);

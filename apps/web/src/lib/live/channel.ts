@@ -88,6 +88,7 @@ import {
   reactionsNotice,
   revisionNotice,
 } from "./message";
+import { wakeGistSync } from "../sketches/gist-sync-queue";
 import { sealEdit, sealEditIfIdle } from "../sketches/seal";
 
 import {
@@ -950,7 +951,7 @@ export class SketchChannel extends DurableObject<Env> {
     present: boolean,
     now: number
   ): Promise<void> {
-    const revision = present
+    const result = present
       ? await sealEditIfIdle(
           this.env.DB,
           sketchId,
@@ -958,7 +959,19 @@ export class SketchChannel extends DurableObject<Env> {
           now
         )
       : await sealEdit(this.env.DB, sketchId, now);
-    if (revision !== null) this.#notifyAll(revisionNotice(revision));
+    if (result?.kind === "sealed") {
+      this.#notifyAll(revisionNotice(result.revision));
+    } else if (result?.kind === "deferred") {
+      // 作者の最新がまだ Gist に無い (#1017)。届いたら送り手が区切って顔を流す。予約は書けて
+      // いるので、起こせなくても滞留の網が起こす — 区切りのやり直しには数えない。
+      await wakeGistSync(result.userId, true).catch((error: unknown) => {
+        console.error(
+          "Gist への同期を起こせませんでした",
+          result.userId,
+          error
+        );
+      });
+    }
   }
 
   /** 閲覧者だけに送る。 */

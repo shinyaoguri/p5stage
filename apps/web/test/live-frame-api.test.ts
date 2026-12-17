@@ -10,12 +10,14 @@
  */
 
 import { readdirSync, readFileSync } from "node:fs";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { liveFrameRequest, studioShareRequest } from "../src/lib/live/message";
 import { AUTHOR_TAG } from "../src/lib/live/presence";
+
+import { asD1 } from "./helpers/sqlite-d1";
 
 const env: Record<string, unknown> = {};
 vi.mock("cloudflare:workers", () => ({
@@ -63,21 +65,6 @@ const OUTSIDER = 4;
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 
 let sqlite: DatabaseSync;
-
-function asD1(): D1Database {
-  const statement = (sql: string, args: SQLInputValue[]): unknown => ({
-    bind: (...next: SQLInputValue[]) => statement(sql, next),
-    all: () => Promise.resolve({ results: sqlite.prepare(sql).all(...args) }),
-    first: () => Promise.resolve(sqlite.prepare(sql).get(...args) ?? null),
-    run: () => {
-      const result = sqlite.prepare(sql).run(...args);
-      return Promise.resolve({ meta: { changes: Number(result.changes) } });
-    },
-  });
-  return {
-    prepare: (sql: string) => statement(sql, []),
-  } as unknown as D1Database;
-}
 
 /** 書いた順に覚える R2。`holdPut` で書き込みを途中で止められる。 */
 class FakeBucket {
@@ -190,7 +177,7 @@ beforeEach(async () => {
     },
   };
   Object.assign(env, {
-    DB: asD1(),
+    DB: asD1(sqlite),
     CONTENT: bucket,
     LIVE_FRAME_RATE_LIMITER: {
       limit: () => Promise.resolve({ success: true }),

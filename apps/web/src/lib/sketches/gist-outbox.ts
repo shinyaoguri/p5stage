@@ -22,6 +22,8 @@ import {
   type GitCommit,
 } from "../github/git-objects";
 
+import { sealAssignments } from "./seal-sql";
+
 /** 作品のファイルのほかに、版のツリーへ入れるもの。 */
 export interface OutboxExtras {
   /** p5stage が書くファイル (`LICENSE`・タイトルファイル)。名前 → 中身。 */
@@ -353,11 +355,28 @@ export async function readOutbox(
   }));
 }
 
+/** 届いた時点で区切った作品と、新しい顔の版 (`seal.ts` の `SealedSketch` と同じ形)。 */
+export interface SealedOnSync {
+  readonly id: string;
+  readonly revision: string;
+}
+
+/** 「届いたら区切る」予約の版 (#1017)。SQL の式。 */
+const RESERVED_SEAL = `(SELECT t.seal_revision FROM gist_sync_state t
+                    WHERE t.gist_id = sketches.gist_id)`;
+
 /**
  * 送った版が Gist に届いた。先端を進め、届いた版だけを控えから消す (1 つのトランザクション)。
  *
  * 消すのは渡された版だけなので、送っている間に足された版は残る。先端が `from` から
- * 動いていれば (作品の削除など) どちらも空振りする。
+ * 動いていれば (作品の削除など) 先端の更新も控えの削除も空振りする。
+ *
+ * 「届いたら区切る」予約 (`seal_revision` — #1017) の版がもう控えに無ければ、同じトランザクションで
+ * その版を作品の顔にし、予約を消す。区切った作品を返す (無ければ null)。呼び出し側が閲覧者へ流す。
+ *
+ * 区切りは `seal.ts` と同じ列を書く (`sealAssignments`)。サムネイルと一覧に載せない理由は作者の
+ * 最新の値を写すので、作者が続けて書いた後に届くと、1 つ先の版の値が顔に付く。今の区切りの
+ * 「最新の版のサムネイルが届いていなければ前の 1 枚が残る」と同じ近似で、次の区切りで直る。
  */
 export async function completeSync(
   db: D1Database,
@@ -365,25 +384,55 @@ export async function completeSync(
   from: string,
   revisions: readonly string[],
   now: number
-): Promise<void> {
+): Promise<SealedOnSync | null> {
   const to = revisions.at(-1);
-  if (to === undefined) return;
-  await db.batch([
+  if (to === undefined) return null;
+  /**
+   * 予約があり、その版がもう控えに無い (届いた)。`?1` は Gist。予約の版は控えにあるときにしか
+   * 書かず、控えから消すのは届いたときだけなので、控えに無ければ届いている。
+   */
+  const reservedDelivered = `EXISTS (
+            SELECT 1 FROM gist_sync_state t
+             WHERE t.gist_id = ?1
+               AND t.seal_revision IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM gist_outbox o
+                                WHERE o.gist_id = ?1 AND o.revision = t.seal_revision))`;
+  const results = await db.batch<{ id?: string; published_revision?: string }>([
     db
       .prepare(
         `UPDATE gist_sync_state SET synced_revision = ?1, updated_at = ?2
-          WHERE gist_id = ?3 AND synced_revision = ?4`
+            WHERE gist_id = ?3 AND synced_revision = ?4`
       )
       .bind(to, now, gistId, from),
     db
       .prepare(
         `DELETE FROM gist_outbox
-          WHERE gist_id = ?1 AND revision IN (SELECT value FROM json_each(?2))
-            AND EXISTS (SELECT 1 FROM gist_sync_state t
-                         WHERE t.gist_id = ?1 AND t.synced_revision = ?3)`
+            WHERE gist_id = ?1 AND revision IN (SELECT value FROM json_each(?2))
+              AND EXISTS (SELECT 1 FROM gist_sync_state t
+                           WHERE t.gist_id = ?1 AND t.synced_revision = ?3)`
       )
       .bind(gistId, JSON.stringify(revisions), to),
+    db
+      .prepare(
+        `UPDATE sketches
+              SET ${sealAssignments(RESERVED_SEAL, "listing_hold")}, updated_at = ?2
+            WHERE gist_id = ?1 AND current_revision IS NOT NULL
+              AND published_revision IS NOT ${RESERVED_SEAL}
+              AND ${reservedDelivered}
+            RETURNING id, published_revision`
+      )
+      .bind(gistId, now),
+    db
+      .prepare(
+        `UPDATE gist_sync_state SET seal_revision = NULL
+            WHERE gist_id = ?1 AND ${reservedDelivered}`
+      )
+      .bind(gistId),
   ]);
+  const sealed = results[2]?.results[0];
+  return sealed?.id === undefined || sealed.published_revision === undefined
+    ? null
+    : { id: sealed.id, revision: sealed.published_revision };
 }
 
 /** Gist の同期を止め、理由を残す。控えの版は消さない。 */
