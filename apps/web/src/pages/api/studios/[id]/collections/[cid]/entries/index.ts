@@ -34,6 +34,7 @@ import {
   requireTermsAccepted,
 } from "../../../../../../../lib/http/api";
 import type { Sketch } from "../../../../../../../lib/sketches/sketch";
+import { hurryRevision } from "../../../../../../../lib/sketches/push-save-flow";
 import { getSketch } from "../../../../../../../lib/sketches/store";
 import {
   canAddEntry,
@@ -237,6 +238,9 @@ export const POST: APIRoute = async ({ request, url, params }) => {
         : "この作品は主催のピックとして置かれています。出し直すには主催に外してもらってください"
     );
   }
+
+  // 出した版がまだ作者の Gist に届いていなければ、間隔を待たずに送る (#908 の決定 3 / #1017)。
+  await hurryRevision(sketch, revision);
 
   return Response.json(
     {

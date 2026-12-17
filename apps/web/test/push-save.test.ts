@@ -10,11 +10,14 @@
  * - 編集元が最後の版でなければ断り、何も書かない。同じ版の上の 2 つの保存は片方だけが通る
  * - コピーを書けなければ控えに載せない
  * - 組み直せない Gist (1MB 超で読めなかったファイルがある) は同期を始めない
+ * - 区切った版がまだ Gist に無ければ、届いた時点で作品の顔にして閲覧者へ流す (#1017)
+ * - 手動保存・提出の版は急ぎにする (#1017)
  */
 
 import type { DatabaseSync } from "node:sqlite";
 
 import { LICENSE_FILE, type SketchFiles } from "@p5stage/shared";
+import { env as workerEnv } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GistContent } from "../src/lib/github/gist";
@@ -37,7 +40,9 @@ import {
   type PushRevisionInput,
   type PushSaveDeps,
 } from "../src/lib/sketches/push-save";
+import { hurryRevision } from "../src/lib/sketches/push-save-flow";
 import { revisionKey } from "../src/lib/sketches/revision-store";
+import { sealEdit } from "../src/lib/sketches/seal";
 
 import { FakeGist } from "./helpers/fake-gist";
 import { asD1, migratedSqlite } from "./helpers/sqlite-d1";
@@ -72,6 +77,10 @@ let gist: FakeGist;
 let alarm: number | null;
 let queue: GistSyncQueue;
 let deps: PushSaveDeps;
+/** 同期チャネルへ流した顔の版 (作品 ID, 版)。 */
+let announced: [string, string][];
+/** 作者の送り手を起こした呼び出し (急ぎか)。 */
+let woken: boolean[];
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: START });
@@ -115,6 +124,8 @@ beforeEach(async () => {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
 
   alarm = null;
+  announced = [];
+  woken = [];
   const values = new Map<string, unknown>();
   queue = new GistSyncQueue(
     {
@@ -127,8 +138,33 @@ beforeEach(async () => {
         },
       },
     } as unknown as DurableObjectState,
-    { DB: db, CONTENT: bucket } as unknown as Env
+    {
+      DB: db,
+      CONTENT: bucket,
+      SKETCH_CHANNEL: {
+        idFromName: (name: string) => name,
+        get: (sketchId: string) => ({
+          publish: async (revision: string, sealed: boolean) => {
+            expect(sealed).toBe(true);
+            announced.push([sketchId, revision]);
+          },
+        }),
+      },
+    } as unknown as Env
   );
+  // Worker の置き場から使う部品 (`hurryRevision`) が見る env。
+  Object.assign(workerEnv, {
+    DB: db,
+    GIST_SYNC_QUEUE: {
+      idFromName: (name: string) => name,
+      get: () => ({
+        wake: async (userId: number, urgent: boolean) => {
+          woken.push(urgent);
+          await queue.wake(userId, urgent);
+        },
+      }),
+    },
+  });
   await createSession(
     db,
     await deriveTokenKey("secret"),
@@ -177,7 +213,8 @@ async function start(): Promise<void> {
 const input = (
   baseRevision: string,
   files: SketchFiles,
-  title = "作品"
+  title = "作品",
+  urgent = false
 ): PushRevisionInput => ({
   gistId: GIST,
   userId: ALICE,
@@ -187,16 +224,18 @@ const input = (
   aiInvolvement: null,
   license: LICENSE,
   baseRevision,
+  urgent,
 });
 
 /** 版を受け取って、その版の ID を返す (1 秒ずつ時計を進める)。 */
 async function save(
   base: string,
   files: SketchFiles,
-  title?: string
+  title?: string,
+  urgent?: boolean
 ): Promise<string> {
   vi.setSystemTime(Date.now() + 1000);
-  const result = await pushRevision(deps, input(base, files, title));
+  const result = await pushRevision(deps, input(base, files, title, urgent));
   if (result.kind !== "saved")
     throw new Error(`保存が断られた: ${result.kind}`);
   return result.revision;
@@ -383,5 +422,82 @@ describe("pushRevision", () => {
     await expect(
       pushRevision(deps, input(gist.tip(), { "sketch.js": "// 1\n" }))
     ).rejects.toThrow();
+  });
+});
+
+describe("区切り・手動保存・提出 (#1017)", () => {
+  /** 配信の版を進める (保存の経路の `advanceRevision` に当たる所だけ)。 */
+  const advance = (revision: string) =>
+    sqlite
+      .prepare("UPDATE sketches SET current_revision = ? WHERE id = 'sk-push'")
+      .run(revision);
+  const face = () =>
+    (
+      sqlite
+        .prepare("SELECT published_revision FROM sketches WHERE id = 'sk-push'")
+        .get() as { published_revision: string | null }
+    ).published_revision;
+  const urgentOf = (revision: string) =>
+    (
+      sqlite
+        .prepare("SELECT urgent FROM gist_outbox WHERE revision = ?")
+        .get(revision) as { urgent: number } | undefined
+    )?.urgent;
+
+  it("区切った版がまだ Gist に無ければ顔を進めず、届いた時点で顔にして流す", async () => {
+    await start();
+    const r1 = await save(gist.tip(), { "sketch.js": "// 1\n" });
+    advance(r1);
+
+    expect(await sealEdit(db, "sk-push", Date.now())).toEqual({
+      kind: "deferred",
+      userId: ALICE,
+    });
+    expect(face()).toBeNull();
+    expect(urgentOf(r1)).toBe(1);
+
+    await flush();
+
+    expect(gist.history()[0]).toBe(r1);
+    expect(face()).toBe(r1);
+    expect(announced).toEqual([["sk-push", r1]]);
+  });
+
+  it("届く前に作者が続けて書いても、顔になるのは区切った版", async () => {
+    await start();
+    const r1 = await save(gist.tip(), { "sketch.js": "// 1\n" });
+    advance(r1);
+    await sealEdit(db, "sk-push", Date.now());
+    const r2 = await save(r1, { "sketch.js": "// 2\n" });
+    advance(r2);
+
+    await flush();
+
+    expect(gist.history().slice(0, 2)).toEqual([r2, r1]);
+    expect(face()).toBe(r1);
+    expect(announced).toEqual([["sk-push", r1]]);
+  });
+
+  it("手動保存の版は急ぎ、自動保存の版は急がない", async () => {
+    await start();
+    const auto = await save(gist.tip(), { "sketch.js": "// 1\n" });
+    const manual = await save(auto, { "sketch.js": "// 2\n" }, "作品", true);
+    expect(urgentOf(auto)).toBe(0);
+    expect(urgentOf(manual)).toBe(1);
+  });
+
+  it("提出した版が控えにあれば急ぎにして送り手を急ぎで起こし、届いていれば何もしない", async () => {
+    await start();
+    const r1 = await save(gist.tip(), { "sketch.js": "// 1\n" });
+    const sketch = { ownerId: ALICE, gistId: GIST };
+
+    await hurryRevision(sketch, r1);
+    expect(urgentOf(r1)).toBe(1);
+    expect(woken).toEqual([true]);
+    expect(alarm).toBe(Date.now());
+
+    await flush();
+    await hurryRevision(sketch, r1);
+    expect(woken).toEqual([true]);
   });
 });

@@ -697,11 +697,16 @@ export class SketchSaver {
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          // 編集元の版 (#664)。初回 (Gist がまだ無い) は比べる版が無い。
+          // 編集元の版 (#664)。初回 (Gist がまだ無い) は比べる版が無い。明示の保存は、
+          // Gist へ後から送る作品で間隔を待たずに送ってもらう (`urgent` — #1017)。
           body: JSON.stringify(
             this.#gist === null
               ? { files }
-              : { files, baseRevision: this.#gist.revision }
+              : {
+                  files,
+                  baseRevision: this.#gist.revision,
+                  ...(source === "explicit" ? { urgent: true } : {}),
+                }
           ),
         }
       );

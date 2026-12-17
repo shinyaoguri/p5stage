@@ -7,8 +7,8 @@
  * (`fake-github/git-repo.ts`)。ここで見るのは、Gist が遅れている間と追いついた後の振る舞い。
  *
  * - 届く前でも、エディタは最新の版で開き直せ、続けて保存できる (遅れた Gist を編集元にしない)
- * - 区切りの後に作者以外が作品ページを開いても (閲覧時の再検証が走っても)、配信の版が遅れた
- *   Gist へ巻き戻らない
+ * - 区切った版は、Gist に届いた時点で作品の顔になる (#1017)。顔がある作品で Gist がまた
+ *   遅れても、作者以外が作品ページを開いて閲覧時の再検証が走っても、配信の版が巻き戻らない
  * - 待たせていた push を通すと、保存した版が順に Gist へ届く (`LICENSE`・タイトルファイル付き)
  * - 作品名の変更も版として届く
  * - 派生は、届く前でも親の最後の版を写す (遅れた Gist を写さない)
@@ -195,37 +195,56 @@ test.describe("Gist へ後から push する保存 (#1014)", () => {
     expect(newest?.files["sketch.js"]).toBe("// BEFORE_RENAME\n");
   });
 
-  test("区切りの後に作者以外が開いても、配信の版は遅れた Gist へ巻き戻らない", async ({
+  test("区切った版は Gist に届いてから顔になり、作者以外が開いても配信の版は巻き戻らない", async ({
     page,
   }) => {
     await openEditor(page);
     await loginAsPusher(page);
     const id = await saveNewSketch(page, "E2E 後から送る顔", "unlisted");
     const { gist } = await openedContent(page, id);
-
-    await controlPush(page.request, gist.id, "pause");
     const anonymous = await request.newContext();
     try {
-      await saveSketchJs(page, "// SEALED_LATEST\n");
-      const latest = (await openedContent(page, id)).gist.revision;
-      // 区切りが付いて作品の顔ができると、作者以外の閲覧が配信の再検証を起こす
-      // (一度も確かめていない版は古いものと同じ扱い — `delivery-plan.ts`)。
+      // 届く前に区切っても (エディタの出口)、作品の顔にはしない (#1017)。
+      await controlPush(page.request, gist.id, "pause");
+      let latest: string;
+      try {
+        await saveSketchJs(page, "// SEALED_LATEST\n");
+        latest = (await openedContent(page, id)).gist.revision;
+        const sealed = await page.request.post(`/api/sketches/${id}/seal`, {
+          headers: { Origin: WEB_ORIGIN },
+        });
+        expect(sealed.status()).toBe(204);
+        expect(await head(anonymous, id)).toBeNull();
+        expect(await head(page.request, id)).toBe(latest);
+        expect(await gitHistory(page.request, gist.id)).toHaveLength(1);
+      } finally {
+        await controlPush(page.request, gist.id, "resume");
+      }
+      // 通すと、届いた時点でその版が顔になる。
       await waitForSeal(page, id);
-      expect(await head(anonymous, id)).toBe(latest);
+      expect((await gitHistory(page.request, gist.id))[0]?.sha).toBe(latest);
 
-      const view = await anonymous.get(
-        `${WEB_ORIGIN}/@${FAKE_PUSH_VIEWER.login}/${id}`
-      );
-      expect(view.ok()).toBe(true);
-      // 再検証は応答の後ろで走る。巻き戻すなら終わっている頃まで待ってから見る
-      // (巻き戻らないことの確認なので、待つ間に見るものは無い)。
-      await page.waitForTimeout(3_000);
-      expect(await head(anonymous, id)).toBe(latest);
-      expect(await head(page.request, id)).toBe(latest);
-      expect(await gitHistory(page.request, gist.id)).toHaveLength(1);
+      // 顔がある作品で Gist がまた遅れても、作者以外の閲覧 (配信の再検証を起こす —
+      // `delivery-plan.ts`) が、配信の版を遅れた Gist へ巻き戻さない。
+      await controlPush(page.request, gist.id, "pause");
+      try {
+        await saveSketchJs(page, "// AFTER_SEAL\n");
+        const editing = (await openedContent(page, id)).gist.revision;
+        const view = await anonymous.get(
+          `${WEB_ORIGIN}/@${FAKE_PUSH_VIEWER.login}/${id}`
+        );
+        expect(view.ok()).toBe(true);
+        // 再検証は応答の後ろで走る。巻き戻すなら終わっている頃まで待ってから見る
+        // (巻き戻らないことの確認なので、待つ間に見るものは無い)。
+        await page.waitForTimeout(3_000);
+        expect(await head(page.request, id)).toBe(editing);
+        expect(await head(anonymous, id)).toBe(latest);
+        expect((await gitHistory(page.request, gist.id))[0]?.sha).toBe(latest);
+      } finally {
+        await controlPush(page.request, gist.id, "resume");
+      }
     } finally {
       await anonymous.dispose();
-      await controlPush(page.request, gist.id, "resume");
     }
   });
 

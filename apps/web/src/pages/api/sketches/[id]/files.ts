@@ -169,6 +169,14 @@ function readBaseRevision(body: unknown): string | null {
     : null;
 }
 
+/**
+ * 作者の明示の保存か (#1017)。エディタが付ける。Gist へ後から送る保存では、その版を急ぎにして
+ * 間隔を待たずに送る。PATCH の経路では使わない (その場で Gist へ書く)。
+ */
+function readUrgent(body: unknown): boolean {
+  return (body as { urgent?: unknown } | null)?.urgent === true;
+}
+
 function noStore(body: unknown, status = 200): Response {
   return Response.json(body, {
     status,
@@ -397,7 +405,8 @@ async function saveByPush(
   authorLogin: string,
   files: SketchFiles,
   license: string,
-  baseRevision: string
+  baseRevision: string,
+  urgent: boolean
 ): Promise<Response> {
   const last = await lastRevision(env.DB, gistId);
   if (last !== null && last !== baseRevision) return revisionConflict(last);
@@ -414,6 +423,7 @@ async function saveByPush(
       files,
       license,
       baseRevision,
+      urgent,
     });
   } catch (error) {
     console.error("版を控えに積めませんでした", sketch.id, error);
@@ -533,7 +543,8 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
         auth.session.user.login,
         read.files,
         license,
-        baseRevision
+        baseRevision,
+        readUrgent(parsed.body)
       );
     }
 

@@ -987,7 +987,7 @@ describe("編集元の版 (#664)", () => {
     return { saver, conflicts };
   }
 
-  it("保存済みの作品への保存は、編集元の版を添えて送る", async () => {
+  it("保存済みの作品への明示の保存は、編集元の版と急ぎの印を添えて送る", async () => {
     const calls = stubApi();
     const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
     saver.adopt("SKETCH0000000000", GIST);
@@ -995,9 +995,11 @@ describe("編集元の版 (#664)", () => {
 
     await saver.saveNow();
 
+    // 急ぎの印 (#1017): Gist へ後から送る作品で、間隔を待たずに送ってもらう。
     expect(calls[0]?.body).toEqual({
       files: FILES,
       baseRevision: GIST.revision,
+      urgent: true,
     });
   });
 

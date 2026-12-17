@@ -114,6 +114,8 @@ export interface PushRevisionInput {
   readonly license: string;
   /** この版の親として期待する版 (エディタの編集元)。 */
   readonly baseRevision: string;
+  /** 間隔を待たずに送る版か (作者の明示の保存 — #1017)。省略は false。 */
+  readonly urgent?: boolean;
 }
 
 /** 版を受け取った結果。 */
@@ -191,7 +193,7 @@ export async function pushRevision(
     input.gistId,
     input.userId,
     { ...entry, revision: commit.sha },
-    false
+    input.urgent ?? false
   );
   if (appended === "conflict") {
     return {

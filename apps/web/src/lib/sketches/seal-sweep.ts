@@ -12,6 +12,7 @@ import { env } from "cloudflare:workers";
 
 import { editSealIdleMs } from "../live/presence";
 
+import { wakeGistSync } from "./gist-sync-queue";
 import { sealIdleEdits } from "./seal";
 
 /**
@@ -34,15 +35,17 @@ export async function sweepIdleEdits(now: number): Promise<number> {
   const cutoff = now - editSealIdleMs(values.EDIT_SEAL_IDLE_SECONDS);
   const channel = env.SKETCH_CHANNEL;
   let sealed = 0;
+  let deferred = 0;
   for (let batch = 0; batch < EDIT_SEAL_SWEEP_MAX_BATCHES; batch += 1) {
-    const rows = await sealIdleEdits(
+    const result = await sealIdleEdits(
       env.DB,
       cutoff,
       now,
       EDIT_SEAL_SWEEP_BATCH
     );
-    sealed += rows.length;
-    for (const row of rows) {
+    sealed += result.sealed.length;
+    deferred += result.deferredUsers.length;
+    for (const row of result.sealed) {
       try {
         await channel
           .get(channel.idFromName(row.id))
@@ -51,8 +54,24 @@ export async function sweepIdleEdits(now: number): Promise<number> {
         // 上記のとおり、届かないことは区切りの失敗ではない。
       }
     }
-    if (rows.length < EDIT_SEAL_SWEEP_BATCH) break;
+    // 作者の最新がまだ Gist に無い作品は、届いたら区切る予約にした (#1017)。送り手を急ぎで
+    // 起こす。起こせなくても予約は残り、滞留の網 (`wakeStalledSyncs`) が起こす。
+    for (const userId of new Set(result.deferredUsers)) {
+      try {
+        await wakeGistSync(userId, true);
+      } catch (error) {
+        console.error("Gist への同期を起こせませんでした", userId, error);
+      }
+    }
+    if (
+      result.sealed.length < EDIT_SEAL_SWEEP_BATCH &&
+      result.deferredUsers.length < EDIT_SEAL_SWEEP_BATCH
+    ) {
+      break;
+    }
   }
-  if (sealed > 0) console.log(`edit-seal ${JSON.stringify({ sealed })}`);
+  if (sealed > 0 || deferred > 0) {
+    console.log(`edit-seal ${JSON.stringify({ sealed, deferred })}`);
+  }
   return sealed;
 }

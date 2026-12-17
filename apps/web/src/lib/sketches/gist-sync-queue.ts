@@ -101,6 +101,11 @@ export class GistSyncQueue extends DurableObject<Env> {
       isGone: (gistId, token) =>
         confirmGistGone(() => fetchGist(origins.api, token, gistId)),
       freeze: (gistId, now) => markGistDeletedByGist(this.env.DB, gistId, now),
+      // 届いた時点で区切った顔の版を、その作品の同期チャネルから全員へ流す (#1017)。
+      announce: async (sketchId, revision) => {
+        const channel = this.env.SKETCH_CHANNEL;
+        await channel.get(channel.idFromName(sketchId)).publish(revision, true);
+      },
       clock: Date.now,
       intervalMs: this.#intervalMs(),
     };
