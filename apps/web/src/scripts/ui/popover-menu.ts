@@ -12,8 +12,8 @@
  * **ここで持つ**:
  * - 枠と十字 (`drawFrame`) と、開く動き。開閉ボタンの側 (右上) から線 → 面 → 文字の順に
  *   200ms で出す (`menuSchedule`、#402 で選んだ案 B)
- * - 閉じる側は CSS (menu.css) が全体を 200ms で薄くする。ここは閉じ始めに動きを今の姿で
- *   止め (`hold`)、薄くし終えたら片付ける
+ * - 閉じる側は CSS (menu.css) が全体を 200ms (`--dur-menu`) で薄くする。ここは閉じ始めに
+ *   動きを今の姿で止め (`hold`)、薄くし終える時刻に片付ける
  * - `aria-expanded` と押されたままの見た目 (`is-active`)、状態で変わる開閉ボタンの名前。
  *   `beforetoggle` で受けるので、開閉と同じ瞬間に変わる (`toggle` イベントは後から届く)
  * - 閉じ方のうちブラウザが持たないもの: 項目を押したとき、実行 iframe の上を押したとき
@@ -22,7 +22,7 @@
  *   ブラウザ
  */
 
-import { menuSchedule } from "../../lib/ui/appear-schedule";
+import { MENU_DURATION, menuSchedule } from "../../lib/ui/appear-schedule";
 import { Appearance, visibleElements } from "./appear";
 import { drawFrame } from "./frame";
 import { prefersReducedMotion } from "./reduced-motion";
@@ -71,6 +71,8 @@ export function bindMenuPopover(
   if (!panel.hasAttribute("tabindex")) panel.tabIndex = -1;
 
   let open = panel.matches(":popover-open");
+  /** 閉じたあと、止めておいた動きを片付けるタイマー。 */
+  let cleanup = 0;
 
   const renderLabel = (): void => {
     if (options.labelFor === undefined) return;
@@ -92,6 +94,7 @@ export function bindMenuPopover(
     open = (event as ToggleEvent).newState === "open";
     render();
     if (open) {
+      window.clearTimeout(cleanup);
       if (options.anchored === true) place();
       // 出す前に見えなくしておき、表示が組み上がってから動きを始める (`toggle`)。
       // 見えている項目を数えるには、パネルが表示されている必要がある。
@@ -101,6 +104,16 @@ export function bindMenuPopover(
     } else {
       // 開く途中で閉じても、その姿のまま薄くなる (待たせない — ADR 0064 追記「動き」)。
       appearance.hold();
+      // 薄くし終えたら、止めておいた動きを片付ける (開き直していれば触らない)。
+      // `transitionend` は、薄くなる途中で開閉を重ねると届かないことがあるので待たない。
+      const fade =
+        Number.parseFloat(
+          getComputedStyle(panel).getPropertyValue("--dur-menu")
+        ) || MENU_DURATION;
+      window.clearTimeout(cleanup);
+      cleanup = window.setTimeout(() => {
+        if (!panel.matches(":popover-open")) appearance.stop();
+      }, fade);
     }
   });
 
@@ -111,12 +124,6 @@ export function bindMenuPopover(
     // 表示されて幅が決まったので、左の端からはみ出さないよう置き直す。
     if (options.anchored === true) place();
     appearance.open();
-  });
-
-  // 薄くし終えたら、止めておいた動きを片付ける (開き直していれば触らない)。
-  panel.addEventListener("transitionend", (event) => {
-    if (event.target !== panel || event.propertyName !== "opacity") return;
-    if (!panel.matches(":popover-open")) appearance.stop();
   });
 
   // 項目を押したら閉じる。開いた先 (ダイアログ・ドロワー) にメニューが重なったまま残らない

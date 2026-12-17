@@ -61,10 +61,11 @@
     display var(--dur-menu) linear allow-discrete;
 }
 
-/* 開く動きを始めるまで (表示が組み上がるのを待つ 1 拍) は見せない。 */
+/* 開く動きを始めるまで (表示が組み上がるのを待つ 1 拍) は見せない。不透明度で隠すので、
+   その間にキーボードで項目へ進んでもフォーカスは入る (`visibility` では入らない)。 */
 .menu-panel[data-menu-opening],
 .bar-menu[data-menu-opening] {
-  visibility: hidden;
+  opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

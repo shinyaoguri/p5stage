@@ -143,26 +143,40 @@ test.describe("出現の動き", () => {
       const toggle = document.querySelector<HTMLElement>("#share-toggle");
       const panel = document.querySelector<HTMLElement>(target);
       if (toggle === null || panel === null) throw new Error("メニューが無い");
-      const count = (): number => panel.getAnimations({ subtree: true }).length;
+      // 数えるのは開く動き (Web Animations) だけ。閉じかけで開き直すと、閉じる側の CSS の
+      // transition (`overlay` / `display`) が少しの間残るが、それは積まれる動きではない。
+      const count = (): number =>
+        panel
+          .getAnimations({ subtree: true })
+          .filter((animation) => !(animation instanceof CSSTransition)).length;
       const wait = (ms: number): Promise<void> =>
         new Promise((resolve) => setTimeout(resolve, ms));
-      // 開く動きは、表示が組み上がった後 (`toggle` イベント) に始まる。
-      const frame = (): Promise<void> =>
-        new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      // 開く動きは、表示が組み上がった後 (`toggle` イベント。後から届く) に始まる。
+      // 動き (200ms) が終わる前に数える。
+      const settleOpen = (): Promise<void> => wait(40);
+
+      // 共有のメニューは中身を後から足す。一度開き切って閉じ、中身がそろってから数える。
+      toggle.click();
+      await wait(400);
+      toggle.click();
+      await wait(400);
 
       toggle.click();
-      await frame();
+      await settleOpen();
       const once = count();
       // 開閉を 4 回重ねて (開いたまま) 終える。動きは 1 組のまま。
       for (let i = 0; i < 4; i++) {
         toggle.click();
-        await frame();
+        await settleOpen();
       }
       const mashed = count();
 
       await wait(60);
       toggle.click(); // 開く途中で閉じる (開く動きは 200ms)
-      const animations = panel.getAnimations({ subtree: true });
+      // 開く動きはその姿のまま止まり、薄くするのは CSS の transition (動いている)。
+      const animations = panel
+        .getAnimations({ subtree: true })
+        .filter((animation) => !(animation instanceof CSSTransition));
       const held =
         animations.length > 0 &&
         animations.every((animation) => animation.playState === "paused");

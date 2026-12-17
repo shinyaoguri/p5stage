@@ -380,12 +380,22 @@ test.describe("メニュー (ADR 0154)", () => {
       await page.goto("/design#menu-h");
       const { toggle, panel } = menu(page, kind);
 
-      // 開閉ボタンの状態は、押した瞬間に変わる (`beforetoggle`)。
-      const expandedAtOnce = await toggle.evaluate((el) => {
-        (el as HTMLElement).click();
-        return el.getAttribute("aria-expanded");
+      // 開閉ボタンの状態は、開閉と同じ瞬間に変わる (`beforetoggle`。`toggle` は後から届く)。
+      const atOnce = await panel.evaluate((el) => {
+        const button = document.querySelector(
+          `[popovertarget="${el.id}"], [aria-controls="${el.id}"]`
+        );
+        el.showPopover();
+        const opened = button?.getAttribute("aria-expanded");
+        el.hidePopover();
+        return [opened, button?.getAttribute("aria-expanded")];
       });
-      expect(expandedAtOnce).toBe("true");
+      expect(atOnce).toEqual(["true", "false"]);
+      await expect
+        .poll(() => displayed(panel), { timeout: 1000, intervals: [20] })
+        .toBe(false);
+
+      await toggle.click();
       expect(await isOpen(panel)).toBe(true);
       await expect(toggle).toHaveClass(/is-active/);
       // 枠は SVG (drawFrame) で、パネルは開閉ボタンの下に出る。見本の開閉ボタンは左に
@@ -449,17 +459,21 @@ test.describe("メニュー (ADR 0154)", () => {
     await page.goto("/design#menu-h");
     /** 項目の中身の形 (子の要素・クラス・読み上げから外すか・アイコンの SVG・文字)。 */
     const shape = (panel: Locator, label: string) =>
-      panel
-        .locator(".menu-item", { hasText: new RegExp(`^${label}$`) })
-        .evaluate((item) =>
-          Array.from(item.children).map((child) => ({
-            tag: child.tagName,
-            className: child.className,
-            ariaHidden: child.getAttribute("aria-hidden"),
-            svg: child.querySelector("svg")?.outerHTML ?? null,
-            text: child.querySelector("svg") ? "" : child.textContent?.trim(),
-          }))
+      panel.evaluate((root, name) => {
+        const item = Array.from(root.querySelectorAll(".menu-item")).find(
+          (candidate) =>
+            candidate.querySelector(".menu-item-label")?.textContent?.trim() ===
+            name
         );
+        if (item === undefined) throw new Error(`${name} がありません`);
+        return Array.from(item.children).map((child) => ({
+          tag: child.tagName,
+          className: child.className,
+          ariaHidden: child.getAttribute("aria-hidden"),
+          svg: child.querySelector("svg")?.outerHTML ?? null,
+          text: child.querySelector("svg") ? "" : child.textContent?.trim(),
+        }));
+      }, label);
     for (const label of ["自分の作品", "設定", "ログアウト"]) {
       expect(await shape(menu(page, "dynamic").panel, label)).toEqual(
         await shape(menu(page, "static").panel, label)
