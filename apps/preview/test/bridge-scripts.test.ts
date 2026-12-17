@@ -63,6 +63,158 @@ describe("consoleBridgeScript", () => {
 });
 
 /**
+ * 要素の読み込み失敗の知らせ (#619 / #935)。実ブラウザでは e2e/split-files.spec.ts が見る。
+ * ここでは注入するスクリプトをそのまま走らせる。中身はテンプレートリテラルで組み立てた
+ * 文字列なので、エスケープの書き漏れ (`\b` がバックスペースになるなど) は字面を見る
+ * テストでは分からない。
+ */
+describe("consoleBridgeScript (実行)", () => {
+  type Listener = (event: unknown) => void;
+  const TARGET = "https://preview.example";
+
+  /** 続けて差し込む loadModel の知らせ (#623) を外し、コンソールの橋渡しの中身だけにする。 */
+  function bridgeBody(): string {
+    const html = consoleBridgeScript(TARGET);
+    const notice = modelFormatNoticeScript();
+    expect(html.endsWith(notice)).toBe(true);
+    return scriptBody(html.slice(0, -notice.length).trimEnd());
+  }
+
+  function runBridge() {
+    const listeners: { type: string; listener: Listener; capture: boolean }[] =
+      [];
+    const posted: { level: unknown; message: unknown; target: string }[] = [];
+    const win = {
+      addEventListener(type: string, listener: Listener, capture?: boolean) {
+        listeners.push({ type, listener, capture: capture === true });
+      },
+      parent: {
+        postMessage(
+          message: { level: unknown; message: unknown },
+          target: string
+        ) {
+          posted.push({
+            level: message.level,
+            message: message.message,
+            target,
+          });
+        },
+      },
+    };
+    const quiet = () => undefined;
+    new Function("window", "console", bridgeBody())(win, {
+      log: quiet,
+      info: quiet,
+      warn: quiet,
+      error: quiet,
+      debug: quiet,
+    });
+    // 要素の読み込み失敗の error は泡立たず、window には捕捉段でしか届かない。
+    const failToLoad = (target: unknown) => {
+      for (const { type, listener, capture } of listeners) {
+        if (type === "error" && capture) listener({ target });
+      }
+    };
+    return { posted, failToLoad };
+  }
+
+  /** 読み込みに失敗した要素の代わり。属性はプロパティからも読める。 */
+  function element(tagName: string, attributes: Record<string, string>) {
+    return {
+      tagName,
+      ...attributes,
+      getAttribute: (name: string) => attributes[name] ?? null,
+    };
+  }
+
+  const error = (message: string) => ({
+    level: "error",
+    message,
+    target: TARGET,
+  });
+
+  it("読み込めなかったスタイルシートをコンソールへ出す (#935)", () => {
+    for (const rel of ["stylesheet", "alternate stylesheet", "StyleSheet"]) {
+      const { posted, failToLoad } = runBridge();
+      failToLoad(element("LINK", { rel, href: "missing.css" }));
+      expect(posted, rel).toEqual([
+        error("スタイルシートを読み込めませんでした: missing.css"),
+      ]);
+    }
+  });
+
+  it("スタイルシートでない link の失敗は出さない", () => {
+    for (const rel of ["icon", "preload", ""]) {
+      const { posted, failToLoad } = runBridge();
+      failToLoad(element("LINK", { rel, href: "missing.png" }));
+      expect(posted, rel).toEqual([]);
+    }
+  });
+
+  it("読み込めなかったスクリプトと module をコンソールへ出す (#619)", () => {
+    const { posted, failToLoad } = runBridge();
+    failToLoad(element("SCRIPT", { src: "a.js" }));
+    failToLoad(element("SCRIPT", { type: "module", src: "main.js" }));
+    failToLoad(element("SCRIPT", { type: "module" }));
+    // src の無い普通の script は読み込みに失敗しない (構文の誤りは別の聞き手が出す)。
+    failToLoad(element("SCRIPT", {}));
+    expect(posted).toEqual([
+      error("スクリプトを読み込めませんでした: a.js"),
+      error(
+        "スクリプトを読み込めませんでした: main.js (このファイルか、ここから import しているファイルが見つかりません)"
+      ),
+      error(
+        "module を読み込めませんでした (import しているファイルが見つかりません)"
+      ),
+    ]);
+  });
+});
+
+/**
+ * 組み立てたスクリプトに制御文字が混ざっていない (#935)。
+ *
+ * テンプレートリテラルの中の `\b` はバックスペースになる (正規表現の語の境界は `\\b` と書く)。
+ * `\d` `\s` `\.` のような意味の無いエスケープは lint (no-useless-escape) が止めるが、
+ * `\b` `\f` `\v` `\0` は文字列のエスケープとして正しいので止まらない。タブと改行の他に
+ * スクリプトへ制御文字を書く理由は無いので、混ざっていたら書き漏れとみなす。
+ */
+describe("組み立てたスクリプトの文字", () => {
+  const TARGET = "https://preview.example";
+  const scripts: Record<string, string> = {
+    consoleBridgeScript: consoleBridgeScript(TARGET),
+    modelFormatNoticeScript: modelFormatNoticeScript(),
+    fileLoaderBridgeScript: fileLoaderBridgeScript({
+      "https://preview.example/runner/data.json":
+        "blob:https://preview.example/1",
+    }),
+    shortcutBridgeScript: shortcutBridgeScript(TARGET),
+    activityBridgeScript: activityBridgeScript(TARGET, 500),
+    permissionBridgeScript: permissionBridgeScript(TARGET),
+  };
+
+  /** タブと改行以外の制御文字を、見つけた場所の前後と一緒に挙げる。 */
+  function controlCharacters(script: string): string[] {
+    const found: string[] = [];
+    for (let index = 0; index < script.length; index += 1) {
+      const code = script.charCodeAt(index);
+      if (code === 0x09 || code === 0x0a) continue;
+      if (code < 0x20 || code === 0x7f) {
+        const hex = code.toString(16).padStart(4, "0").toUpperCase();
+        const around = script.slice(Math.max(0, index - 20), index + 20);
+        found.push(`U+${hex}: ${JSON.stringify(around)}`);
+      }
+    }
+    return found;
+  }
+
+  for (const [name, script] of Object.entries(scripts)) {
+    it(`${name} にタブと改行の他の制御文字が無い`, () => {
+      expect(controlCharacters(script)).toEqual([]);
+    });
+  }
+});
+
+/**
  * glTF / GLB の知らせ (#623)。実物の p5 で出ることは e2e/asset-sketch.spec.ts が見る。
  * ここでは注入するスクリプトをそのまま走らせ、包み方と、作品の動きを変えないことを見る。
  */
