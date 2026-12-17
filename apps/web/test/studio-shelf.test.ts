@@ -2,7 +2,7 @@
  * トップの「スタジオ」の棚の絞り込み (#455 / ADR 0116 の決定 3)。
  *
  * 一覧の並びの先頭から、作品の少ない (`MIN_SHELF_CARDS` 未満) スタジオを除いて
- * `STUDIO_SHELF_SIZE` 件。出すものが無ければ null (棚ごと出さない)。
+ * `STUDIO_SHELF_SIZE` 件。出すものが無ければ null (トップは見出しと案内だけを出す — ADR 0155)。
  */
 
 import { describe, expect, it } from "vitest";

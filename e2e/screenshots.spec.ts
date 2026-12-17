@@ -144,9 +144,12 @@ const SHOTS = [
   {
     file: "home.png",
     caption:
-      "トップ (1440 — 2 カラムのヒーロー・ライブ中・新着・派生が続いている作品・タグから・できることの帯 #462)",
+      "トップ (1440 — 書き始めるヒーローの下に、ライブ中・新着・派生が続いている作品・スタジオ・タグから・できることの帯を縦に並べる。スタジオは出せるものが無い間も見出しと案内を残す #900 / ADR 0155)",
   },
-  { file: "home-narrow.png", caption: "トップ (390)" },
+  {
+    file: "home-narrow.png",
+    caption: "トップ (390 — ヘッダーのナビは帯の下の 2 段目 ADR 0155)",
+  },
   {
     file: "home-derivatives.png",
     caption:
@@ -227,30 +230,6 @@ const SHOTS = [
       "プロフィールの見た目の案 #492 (390・暗 — 読みにくい色で保存できない状態)",
   },
   {
-    file: "home-trial-a-wide.png",
-    caption: "本体のトップの案 A「棚を巡る」(広い幅・暗 #900)",
-  },
-  {
-    file: "home-trial-a-narrow.png",
-    caption: "本体のトップの案 A「棚を巡る」(390・明 #900)",
-  },
-  {
-    file: "home-trial-b-wide.png",
-    caption: "本体のトップの案 B「入口で切り替える」(広い幅・暗 #900)",
-  },
-  {
-    file: "home-trial-b-narrow.png",
-    caption: "本体のトップの案 B「入口で切り替える」(390・明 #900)",
-  },
-  {
-    file: "home-trial-c-wide.png",
-    caption: "本体のトップの案 C「1 本の作品からたどる」(広い幅・暗 #900)",
-  },
-  {
-    file: "home-trial-c-narrow.png",
-    caption: "本体のトップの案 C「1 本の作品からたどる」(390・明 #900)",
-  },
-  {
     file: "design-menu.png",
     caption:
       "メニュー (見本帳・暗 ADR 0154) — 開閉はブラウザの popover。枠と十字は SVG で、HTML に描く項目と JS が組む項目が同じ形になる",
@@ -282,7 +261,13 @@ const SHOTS = [
   { file: "explore.png", caption: "フィード /explore (1440)" },
   {
     file: "explore-narrow.png",
-    caption: "フィード /explore (390 — ヘッダーは 2 段)",
+    caption:
+      "フィード /explore (390 — ヘッダーのナビは帯の下の 2 段目で、「作品」に現在地の印 ADR 0155)",
+  },
+  {
+    file: "site-header-narrow-light.png",
+    caption:
+      "サイトのヘッダー (390・明 — /explore/studios。ナビ「作品」「スタジオ」を 2 段目に等分し、「スタジオ」に現在地の印 ADR 0155)",
   },
   {
     file: "sketch-views.png",
@@ -1267,6 +1252,17 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
     await page.screenshot({ path: `${OUT}/explore-narrow.png` });
+
+    // 狭い幅のナビの 2 段目 (ADR 0155) を、明るい面で帯だけ切り出す。
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/explore/studios");
+    await expect(
+      page.locator("#site-account[data-ready='true']")
+    ).toBeAttached();
+    await settle(page);
+    await page
+      .locator("header.site-header")
+      .screenshot({ path: `${OUT}/site-header-narrow-light.png` });
   });
 
   test("作品の一覧の並び @shots", async ({ page }) => {
@@ -1489,24 +1485,6 @@ test.describe("画面の証跡 @shots", () => {
       path: `${OUT}/design-menu.png`,
       clip: { x, y, width: right - x, height: bottom - y },
     });
-  });
-
-  test("本体のトップの案 @shots", async ({ page }) => {
-    for (const [width, size, colorScheme] of [
-      ["wide", 1280, "dark"],
-      ["narrow", 390, "light"],
-    ] as const) {
-      // 枠がまるごと入る高さにして、サイトのヘッダーと案 B の下端の帯を途中に写さない。
-      await page.setViewportSize({ width: size, height: 3600 });
-      await page.emulateMedia({ colorScheme });
-      await page.goto("/design#trial-home");
-      await settle(page);
-      for (const label of ["a", "b", "c"]) {
-        await page
-          .locator(`.ht-${label} [data-part="frame"]`)
-          .screenshot({ path: `${OUT}/home-trial-${label}-${width}.png` });
-      }
-    }
   });
 
   test("p5stage の更新の札 @shots", async ({ page }) => {

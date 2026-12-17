@@ -129,7 +129,11 @@ test.describe("スタジオを作る", () => {
 
     const header = page.locator("header.site-header");
     await header.getByRole("button", { name: /アカウントのメニュー/ }).click();
-    const link = header.getByRole("link", { name: "スタジオ" });
+    // ヘッダーのナビにも公開のスタジオの一覧への「スタジオ」がある (ADR 0155)。自分のスタジオは
+    // アカウントのメニューの中の方。
+    const link = header
+      .locator("#site-account-menu")
+      .getByRole("link", { name: "スタジオ" });
     await expect(link).toHaveAttribute("href", STUDIOS_PATH);
     await link.click();
 

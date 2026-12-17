@@ -1,7 +1,7 @@
 /**
  * トップページ (#204 / #453)。サイトの入口。
  *
- * ここで確かめるのは 5 つ。
+ * ここで確かめるのは 6 つ。
  *
  * 1. **未ログインで、何をする場所かが分かり、「書き始める」と「作品を見る」の
  *    両方へ 1 クリックで進める**こと (#204 の完了条件)
@@ -11,6 +11,8 @@
  *    最初の 1 枚で止まる
  * 4. 公開データだけを共有し、HTML の再利用には再検証を求めること
  * 5. 派生の棚 (#454) が、元の作品とその派生を組にして並べ、どの幅でも欠けた行を作らないこと
+ * 6. 書き始めるヒーローの下に種類ごとの棚が縦に並び、スタジオの棚は出せるものが無い間も見出しと
+ *    一覧へのリンクと 1 行の案内を残すこと (#900 の案 A — ADR 0155)
  *
  * 作品のフィードは `/explore` へ移った。そちらは `explore.spec.ts` と
  * `paging.spec.ts` が見る。
@@ -145,6 +147,79 @@ test.describe("トップページ (紹介)", () => {
     await expect(
       hero(page).getByRole("link", { name: "作品を見る", exact: true })
     ).toBeInViewport();
+  });
+});
+
+/**
+ * 種類の入口になる棚 (#900 の案 A — ADR 0155)。新着の作品とスタジオの棚は、中身が足りなくても
+ * 見出しと一覧へのリンクを残す。
+ */
+test.describe("種類ごとの棚", () => {
+  /** スタジオの棚。 */
+  function studioShelf(page: Page) {
+    return page.locator("section.studio-shelf");
+  }
+
+  test("ヒーローの下に、新着の作品・スタジオの順で棚が縦に並ぶ", async ({
+    page,
+  }) => {
+    await page.goto("/");
+
+    const headings = page.locator("main h2");
+    const names = await headings.allTextContents();
+    const latest = names.indexOf("新着の作品");
+    const studios = names.indexOf("スタジオ");
+    expect(latest).toBeGreaterThanOrEqual(0);
+    expect(studios).toBeGreaterThan(latest);
+    // 縦に積む (横に並べない)。
+    const top = async (name: string) =>
+      (await page
+        .getByRole("heading", { level: 2, name, exact: true })
+        .boundingBox())!.y;
+    expect(await top("スタジオ")).toBeGreaterThan(await top("新着の作品"));
+    expect(await top("新着の作品")).toBeGreaterThan(
+      (await hero(page).boundingBox())!.y
+    );
+  });
+
+  test("スタジオの棚は、出せるスタジオが無い間も見出しと一覧へのリンクと案内を残す", async ({
+    page,
+  }) => {
+    await page.goto("/");
+
+    await expect(
+      studioShelf(page).getByRole("heading", { level: 2, name: "スタジオ" })
+    ).toBeVisible();
+    await expect(
+      studioShelf(page).getByRole("link", { name: "すべてのスタジオを見る" })
+    ).toHaveAttribute("href", "/explore/studios");
+    // 種には、作品が 4 件以上見える公開のスタジオが無い (e2e/seed.sql。studio-list.spec.ts が
+    // 公開にするスタジオにも作品は無い)。棚の下限 (ADR 0116 決定 3) は変えず、カードの代わりに
+    // 何の場所かを 1 行で出す。
+    await expect(studioShelf(page).locator(".studio-cards")).toHaveCount(0);
+    await expect(studioShelf(page).locator(".shelf-about")).toHaveText(
+      "作品を持ち寄る場です。受付中が先に並びます。"
+    );
+
+    await studioShelf(page)
+      .getByRole("link", { name: "すべてのスタジオを見る" })
+      .click();
+    await expect(page).toHaveURL("/explore/studios");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "スタジオ"
+    );
+  });
+
+  test("ステージの棚と入口はまだ出さない (#1011)", async ({ page }) => {
+    await page.goto("/");
+
+    // ステージのページができるまで、中身の無い入口を置かない (ヘッダーのナビにも、棚にも)。
+    await expect(
+      page.locator("header.site-header").getByText("ステージ")
+    ).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: /ステージ/ })).toHaveCount(
+      0
+    );
   });
 });
 
