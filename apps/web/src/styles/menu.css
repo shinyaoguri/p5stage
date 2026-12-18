@@ -86,9 +86,9 @@
 .menu-body {
   display: flex;
   flex-direction: column;
-  gap: 0.125rem;
+  gap: var(--space-1);
   max-height: inherit;
-  padding: calc(var(--stroke) + 0.25rem);
+  padding: calc(var(--stroke) + var(--space-2));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -98,12 +98,19 @@
   flex: none;
 }
 
+/* 項目と見出しの上下の余白をそろえる。作品情報の項目のように .menu-body の外でも使う。 */
+.menu-item,
+.menu-heading {
+  --menu-row-padding-block: 0.3125rem;
+
+  padding: var(--menu-row-padding-block) var(--space-3);
+}
+
 /* 項目。押せる範囲は行いっぱいに取る (アイコンと文字のどちらを狙っても届く)。 */
 .menu-item {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-4);
   align-items: center;
-  padding: 0.3125rem 0.375rem;
   border: none;
   border-radius: 0;
   background: none;
@@ -170,7 +177,7 @@
 /* 押せるものではない行 (誰としてログインしているか、など)。 */
 .menu-note {
   margin: 0;
-  padding: 0.25rem 0.375rem;
+  padding: var(--space-2) var(--space-3);
   overflow: hidden;
   color: var(--muted);
   white-space: nowrap;
@@ -180,14 +187,13 @@
 /* パネルの見出し (アイコンだけのボタンから開くパネルが、自分の名前を言う)。 */
 .menu-heading {
   margin: 0;
-  padding: 0.3125rem 0.375rem;
   font-weight: 700;
 }
 
 /* 意味の違う群の間だけに入れる区切り。 */
 .menu-separator {
   height: var(--stroke-rule);
-  margin: 0.25rem 0.125rem;
+  margin: var(--space-2) var(--space-1);
   background: var(--rule);
 }
 

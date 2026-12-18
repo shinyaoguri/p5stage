@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { readDesignTokens } from "../apps/web/src/lib/ui/design-tokens";
+
 const tokensCss = readFileSync(
   new URL("../apps/web/src/styles/tokens.css", import.meta.url),
   "utf8"
@@ -59,6 +61,31 @@ test.describe("見本帳", () => {
         accent.evaluate((element) => getComputedStyle(element).backgroundColor)
       )
       .not.toBe(dark);
+  });
+
+  test("共通の余白は寸法の節に並び、文字を拡大すると見本も伸びる", async ({
+    page,
+  }) => {
+    const spaces = readDesignTokens(tokensCss).filter(({ name }) =>
+      name.startsWith("space-")
+    );
+    expect(spaces.length).toBeGreaterThan(0);
+    await page.goto("/design#sizes");
+    const rows = page.locator('#sizes [data-token^="space-"]');
+    await expect(rows).toHaveCount(spaces.length);
+    for (const size of [16, 20]) {
+      await page.evaluate((px) => {
+        document.documentElement.style.fontSize = `${px}px`;
+      }, size);
+      for (const { name, value } of spaces) {
+        const row = page.locator(`#sizes [data-token="${name}"]`);
+        await expect(row.locator(".design-token-value")).toHaveText(value);
+        await expect(row.locator(".design-bar")).toHaveCSS(
+          "width",
+          `${parseFloat(value) * size}px`
+        );
+      }
+    }
   });
 
   test("部品は本物のクラスで描かれ、枠と十字は SVG で引かれる", async ({

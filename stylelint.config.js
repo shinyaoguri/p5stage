@@ -1,5 +1,5 @@
 /**
- * stylelint は ADR 0064 の線 (色は変数だけ・角は 0・影は inset と暗い面の発光だけ) を縛るためだけに置く (#435)。
+ * stylelint は ADR 0064 の色・角・影 (#435) と、共通メニュー・ツールバーの余白 (#1056) を検査する。
  * 書式は Prettier の担当なので、書式のルールは入れない。
  *
  * - 移行待ちの一覧 (`stylelint-suppressions.json`) は #577 で空になった。新しい違反は一覧に足さず直す
@@ -44,6 +44,21 @@ export default {
     },
   },
   overrides: [
+    {
+      files: [
+        "apps/web/src/styles/menu.css",
+        "apps/web/src/styles/bar-menu.css",
+        "apps/web/src/styles/toolbar-button.css",
+      ],
+      rules: {
+        // 許す単位を空にして、複合値や calc() の中も含めて直書きを防ぐ。
+        // 単位のない 0・倍率、auto、var() は使える。変数の定義は check:css-vars が見る。
+        "declaration-property-unit-allowed-list": {
+          "/^(margin|padding)(-|$)/i": [],
+          "/^(grid-)?(row-|column-)?gap$/i": [],
+        },
+      },
+    },
     {
       // 値の正本。ここだけは色をじかに書く
       files: ["apps/web/src/styles/tokens.css"],
