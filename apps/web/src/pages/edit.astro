@@ -209,8 +209,12 @@ const presencePingMs = presenceTiming(
   } from "../scripts/sketch/author-presence";
   import { BroadcastIndicator } from "../scripts/sketch/broadcast-indicator";
   import { LiveFrameControl } from "../scripts/sketch/live-frame-control";
-  import { encodeLiveFrame } from "../scripts/sketch/live-frame-encode";
+  import {
+    encodeLiveFrame,
+    encodeStill,
+  } from "../scripts/sketch/live-frame-encode";
   import { LiveFrameSender } from "../scripts/sketch/live-frame-sender";
+  import { StillSender } from "../scripts/sketch/still-sender";
   import { ReactionFeed } from "../scripts/sketch/reaction-feed";
   import { ReactionsToggle } from "../scripts/sketch/reactions-toggle";
   import { ShareMenu } from "../scripts/sketch/share-menu";
@@ -660,15 +664,27 @@ const presencePingMs = presenceTiming(
       encode: encodeLiveFrame,
     });
     /**
-     * いま動いている中身が保存できた版と同じなら、撮る候補として渡す。違えば渡さない —
-     * 保存していないコードの結果を見せない (#919 の決定)。
+     * 編集の回ごとの静止画 (#447 の段 2 / #1042)。タイムラプスの素材で、スタジオに見せているかに
+     * 依らず撮る。カメラ・マイクを使った実行の分は送らない (`still-sender.ts`)。
+     */
+    const stills = new StillSender({
+      capture: (files) => host.capture(files),
+      encode: encodeStill,
+    });
+    stills.setActive(true);
+    /**
+     * いま動いている中身が保存できた版と同じなら、撮る候補として渡す (作業中だけの画像と、
+     * 編集の回ごとの静止画)。違えば渡さない — 保存していないコードの結果を残さない・見せない
+     * (#919 の決定)。同じ撮影は `PreviewHost` が世代ごとに 1 回にまとめる。
      */
     const offerLiveFrame = () => {
       const { sketchId: id, gist } = saver.state;
       const base = saver.baseFiles;
       if (id === null || gist === null || base === null) return;
       if (!host.isRunning(base)) return;
-      liveFrames.offer({ sketchId: id, revision: gist.revision, files: base });
+      const offer = { sketchId: id, revision: gist.revision, files: base };
+      liveFrames.offer(offer);
+      stills.offer(offer);
     };
 
     const run = () => {

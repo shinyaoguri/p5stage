@@ -5,6 +5,7 @@ import {
   activityBridgeScript,
   consoleBridgeScript,
   fileLoaderBridgeScript,
+  mediaUseBridgeScript,
   modelFormatNoticeScript,
   permissionBridgeScript,
   serializeForScript,
@@ -190,6 +191,7 @@ describe("組み立てたスクリプトの文字", () => {
     shortcutBridgeScript: shortcutBridgeScript(TARGET),
     activityBridgeScript: activityBridgeScript(TARGET, 500),
     permissionBridgeScript: permissionBridgeScript(TARGET),
+    mediaUseBridgeScript: mediaUseBridgeScript(TARGET),
   };
 
   /** タブと改行以外の制御文字を、見つけた場所の前後と一緒に挙げる。 */
@@ -899,5 +901,98 @@ describe("permissionBridgeScript (実行) — #627", () => {
         features: ["microphone"],
       },
     ]);
+  });
+});
+
+describe("mediaUseBridgeScript (実行) — #1042", () => {
+  /**
+   * 橋渡しを走らせる。`legacy` は古い名前 (`webkitGetUserMedia`) だけを持つブラウザ。
+   * 元の関数は呼ばれた順を `log` に残し、`outcome` を返す。
+   */
+  function runBridge(
+    options: { legacy?: boolean; outcome?: () => unknown } = {}
+  ) {
+    const body = scriptBody(mediaUseBridgeScript("https://preview.example"));
+    const log: string[] = [];
+    const posted: { message: unknown; target: string }[] = [];
+    const calls: { self: unknown; args: unknown[] }[] = [];
+    const original = function (this: unknown, ...args: unknown[]) {
+      log.push("call");
+      calls.push({ self: this, args });
+      return options.outcome?.();
+    };
+    const mediaDevices = options.legacy
+      ? undefined
+      : { getUserMedia: original };
+    const nav: Record<string, unknown> = { mediaDevices };
+    if (options.legacy) nav.webkitGetUserMedia = original;
+    const win = {
+      parent: {
+        postMessage(message: unknown, target: string) {
+          log.push("post");
+          posted.push({ message, target });
+        },
+      },
+    };
+    new Function("window", "navigator", body)(win, nav);
+    return { posted, calls, log, mediaDevices, nav };
+  }
+
+  const used = (features: string[]) => ({
+    message: { source: "p5stage-sketch", kind: "media-used", features },
+    target: "https://preview.example",
+  });
+
+  it("呼んだ時点で、求めた入力を元の関数より先に知らせる", () => {
+    const bridge = runBridge();
+    void bridge.mediaDevices?.getUserMedia({ video: true, audio: true });
+    expect(bridge.posted).toEqual([used(["camera", "microphone"])]);
+    expect(bridge.log).toEqual(["post", "call"]);
+  });
+
+  it("映像だけ・音だけを分けて知らせ、どちらも求めなければ知らせない", () => {
+    const bridge = runBridge();
+    void bridge.mediaDevices?.getUserMedia({ video: { width: 320 } });
+    void bridge.mediaDevices?.getUserMedia({ audio: true });
+    void bridge.mediaDevices?.getUserMedia({});
+    void bridge.mediaDevices?.getUserMedia();
+    expect(bridge.posted).toEqual([used(["camera"]), used(["microphone"])]);
+  });
+
+  it("元の関数を同じ this と引数で呼び、結果を変えない (断られても知らせは取り消さない)", async () => {
+    const stream = { id: "s" };
+    const bridge = runBridge({ outcome: () => Promise.resolve(stream) });
+    const constraints = { video: true };
+    await expect(bridge.mediaDevices?.getUserMedia(constraints)).resolves.toBe(
+      stream
+    );
+    expect(bridge.calls).toEqual([
+      { self: bridge.mediaDevices, args: [constraints] },
+    ]);
+
+    const denied = runBridge({
+      outcome: () => Promise.reject(new Error("NotAllowedError")),
+    });
+    await expect(
+      denied.mediaDevices?.getUserMedia({ video: true })
+    ).rejects.toThrow("NotAllowedError");
+    expect(denied.posted).toEqual([used(["camera"])]);
+  });
+
+  it("古い名前 (コールバックで答える) も知らせる", () => {
+    const bridge = runBridge({ legacy: true });
+    const call = bridge.nav.webkitGetUserMedia as (
+      constraints: unknown,
+      ok: () => void,
+      ng: () => void
+    ) => void;
+    call.call(
+      bridge.nav,
+      { video: true },
+      () => {},
+      () => {}
+    );
+    expect(bridge.posted).toEqual([used(["camera"])]);
+    expect(bridge.calls).toHaveLength(1);
   });
 });

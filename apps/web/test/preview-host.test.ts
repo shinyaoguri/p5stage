@@ -132,3 +132,32 @@ describe("PreviewHost の見張り (#586)", () => {
     expect(onStalled.mock.calls).toEqual([[true], [false]]);
   });
 });
+
+describe("PreviewHost の撮影の答えの使った入力 (#1042)", () => {
+  const image = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+
+  it.each([
+    ["カメラを使った", ["camera"], ["camera"]],
+    ["何も使っていない", [], []],
+    ["載せない版 11 までのランナー", undefined, null],
+  ])("%s答えを、撮れた画像と一緒に渡す", async (_label, media, expected) => {
+    const host = createHost();
+    fromRunner({ type: "ready", protocolVersion: PROTOCOL_VERSION });
+    host.run(FILES);
+    fromRunner({ type: "rendered", gen: 1 });
+    const captured = host.capture(FILES);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual(["run", "capture"]);
+
+    fromRunner({
+      type: "thumbnail",
+      gen: 1,
+      image,
+      reason: null,
+      ...(media === undefined ? {} : { media }),
+    });
+    const result = await captured;
+    expect(result?.image).toBe(image);
+    expect(result?.media).toEqual(expected);
+  });
+});

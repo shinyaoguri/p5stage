@@ -523,3 +523,57 @@ export function permissionBridgeScript(runnerOrigin: string): string {
 })();
 </script>`;
 }
+
+/**
+ * 作品がカメラ・マイクを使おうとしたことを親 (ランナー) へ知らせる (#447 の段 2 / #1042)。
+ *
+ * タイムラプスの静止画は、カメラかマイクを使った実行の分を既定では残さない (ADR 0156 決定 6)。
+ * 撮影の答えに「その文書が使った入力」を載せるため、`getUserMedia` (と古い名前) を**呼んだ
+ * 時点で**求めた入力を知らせる。許されるか・ストリームが届くかは待たない — 映像が画面に描かれる
+ * より必ず前に届き、断られた・失敗した呼び出しも「使った」に数える (残さない側に倒す)。
+ *
+ * - 作品から見た結果は変えない (同じ this と引数で呼び、戻り値をそのまま返す)
+ * - 作品が自分で包みを外す・入れ子の文書から呼ぶと知らせは来ない。エディタで動くのは作者自身の
+ *   コードで、知らせを止めて困るのは作者のタイムラプスだけ
+ */
+export function mediaUseBridgeScript(runnerOrigin: string): string {
+  return `<script>
+(function () {
+  var TARGET = ${serializeForScript(runnerOrigin)};
+
+  function requested(constraints) {
+    var features = [];
+    if (constraints && constraints.video) features.push("camera");
+    if (constraints && constraints.audio) features.push("microphone");
+    return features;
+  }
+
+  function report(features) {
+    if (features.length === 0) return;
+    try {
+      window.parent.postMessage(
+        { source: "p5stage-sketch", kind: "media-used", features: features },
+        TARGET
+      );
+    } catch (e) {
+      /* 知らせが届かなくても作品は動く (撮影の答えは「使っていない」のまま) */
+    }
+  }
+
+  function watch(owner, name) {
+    if (!owner || typeof owner[name] !== "function") return;
+    var original = owner[name];
+    owner[name] = function () {
+      report(requested(arguments[0]));
+      return original.apply(this, arguments);
+    };
+  }
+
+  watch(navigator.mediaDevices, "getUserMedia");
+  // 古い名前 (コールバックで答える)。残っているブラウザがある。
+  watch(navigator, "getUserMedia");
+  watch(navigator, "webkitGetUserMedia");
+  watch(navigator, "mozGetUserMedia");
+})();
+</script>`;
+}
