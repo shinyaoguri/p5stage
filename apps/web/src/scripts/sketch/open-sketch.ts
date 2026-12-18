@@ -16,6 +16,7 @@ import { SKETCH_PARAM } from "../../lib/sketches/content";
 import { DRAFT_ID_PATTERN, DRAFT_PARAM } from "../../lib/sketches/reopen";
 import type { SketchDraft } from "../draft/draft";
 import type { DraftRequest } from "../draft/open-draft";
+import { readSyncView, type SyncView } from "./save-sync";
 import type { SavedGist } from "./sketch-saver";
 import {
   isAiInvolvement,
@@ -187,6 +188,11 @@ export interface OpenedSketch {
   readonly thumbnailId: string | null;
   /** 動くサムネイルがあるか (#891)。無いときだけ、公開作品の保存の着地で自動で撮る。 */
   readonly hasMotion: boolean;
+  /**
+   * Gist へ後から送る作品の、開いた時点の同期の様子 (#1041)。未同期の版の数と止めた理由。
+   * 同期していない・読めなければ null。
+   */
+  readonly sync: SyncView | null;
 }
 
 /**
@@ -267,6 +273,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       motionThumbnail?: unknown;
     } | null;
     tags?: unknown;
+    sync?: unknown;
     about?: {
       ownerLogin?: unknown;
       parent?: unknown;
@@ -316,6 +323,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     hasMotion:
       typeof body.sketch?.motionThumbnail === "object" &&
       body.sketch.motionThumbnail !== null,
+    sync: readSyncView(body.sync),
   };
 }
 

@@ -149,6 +149,41 @@ export function earliestWake(
   );
 }
 
+/**
+ * GitHub がトークンを受け付けた上で答えた止め方。止まっても、トークンは通っている。
+ * `missing_copy`・`mismatch` は GitHub へ送る前に止めるので、トークンについては何も分からない。
+ */
+const STOPS_AFTER_GITHUB: ReadonlySet<SyncStop> = new Set([
+  "diverged",
+  "branch",
+  "rejected",
+  "gone",
+]);
+
+/**
+ * 「トークンが無い・GitHub が認証を断ったので送れずにいる」の印を、1 回の結果で改める (#1041)。
+ *
+ * 作者のエディタが「ログインし直すと続きから送ります」と案内するのに使う。立てるのは
+ * `signed_out` だけで、下ろすのは GitHub がトークンを受け付けたと分かったとき (届いた・
+ * GitHub の答えで止めた) だけ。送る前に止めた・待ってやり直す・送る版が無いなら、前の印のまま
+ * (トークンが通るかはまだ分からない)。ログインし直したときは DO が別に下ろす。
+ */
+export function signedOutAfter(
+  previous: boolean,
+  outcome: SyncOutcome
+): boolean {
+  switch (outcome.kind) {
+    case "signed_out":
+      return true;
+    case "synced":
+      return false;
+    case "stopped":
+      return STOPS_AFTER_GITHUB.has(outcome.reason) ? false : previous;
+    default:
+      return previous;
+  }
+}
+
 /** 一時的な失敗の後の覚え書き。GitHub が待つ秒数を示していれば、それより短くしない。 */
 function backOff(
   schedule: SyncSchedule,

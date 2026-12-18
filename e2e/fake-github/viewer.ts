@@ -53,12 +53,29 @@ export const FAKE_PUSH_VIEWER = {
 } as const;
 
 /**
+ * GitHub が Git の口でトークンを断る場面 (#1041) を確かめる、もう 1 人の push の利用者。
+ * `FAKE_PUSH_VIEWER` と同じく `GIST_PUSH_USER_IDS` に載り、Gist を Git のリポジトリで持つ。
+ *
+ * 分けるのは、送り手 (作者ごとの DO) が作者ごとに 1 本で、「トークンを断られて送れずにいる」の
+ * 印も作者ごとに持つため (トークンは人のもの)。同じ人だと、断られている間は並列に走るほかの
+ * push のテストの版も送られず、印がそちらの保存のボタンの説明にも出る。
+ */
+export const FAKE_REVOKED_PUSH_VIEWER = {
+  id: 20250815,
+  login: "e2e-pusher-revoked",
+  avatarUrl: FAKE_VIEWER.avatarUrl,
+} as const;
+
+/**
  * 偽 GitHub の、テストだけが叩く Git の口 (#1014)。
  *
  * - `GET <これ>/<gistId>` — Git のリポジトリにある版を新しい順に (`{ history: [{ sha, files }] }`)
  * - `POST <これ>/<gistId>/pause` — その Gist への push を、`resume` まで応答せずに待たせる
  *   (「まだ Gist に届いていない」状態を作る)
  * - `POST <これ>/<gistId>/resume` — 待たせていた push を通す
+ * - `POST <これ>/<gistId>/deny` — その Gist の Git の口が、持ち主のトークンも 401 で断る
+ *   (連携の取り消し・トークンの失効 — #1041)
+ * - `POST <これ>/<gistId>/allow` — 断るのをやめる
  */
 export const FAKE_GIT_CONTROL_PATH = "/__e2e/git";
 
