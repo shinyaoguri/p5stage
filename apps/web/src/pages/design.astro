@@ -272,8 +272,8 @@ const SECTIONS = [
     <section class="design-section" id="motion" aria-labelledby="motion-h">
       <h2 id="motion-h">動き</h2>
       <p class="design-note">
-        現れる動きは「十字 → 線 →
-        中身」。動きを減らす設定では、使う側がどれも省く。
+        ダイアログは「十字 → 線 → 中身」、メニューは「線 → 面 →
+        文字」の順に現れる。 動きを減らす設定ではどちらもすぐに表示する。
       </p>
       <ul class="design-rows">
         {byGroup("motion").map((token) => (
@@ -471,7 +471,8 @@ const SECTIONS = [
       <p class="design-note">
         開閉はブラウザの <code>popover</code>
         (外側を押す・Esc で閉じ、開閉ボタンへ戻る。JS
-        が無くても開く)。開閉ボタンの側 (右上) から線 → 面 → 文字の順に 200ms
+        が無くても開く)。外枠に十字は付けず、ホバーした項目の内側に L 字を出す。
+        開閉ボタンの側 (右上) から線 → 面 → 文字の順に 200ms
         で現れ、閉じるときは全体を 200ms で薄く消す (ADR 0154)。項目を押す・Tab
         で外へ出る・実行 iframe の上を押しても閉じる。キーボードでは Enter /
         Space で開き、Tab で項目を辿る。左は HTML に描く項目 (

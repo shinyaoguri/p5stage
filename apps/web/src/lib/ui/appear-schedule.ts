@@ -1,8 +1,8 @@
 /**
  * 出現の動きの時刻表 (ADR 0064 追記「動き」の表の 1 行目)。
  *
- * サイトで重ねて出すもの (メニュー・ダイアログ) は「十字 → 線 → 中身」の 1 つの形で現れる。
- * 四隅の十字が打たれ、枠の線が伸び、地が敷かれ、中身が項目ごとに出る。
+ * ダイアログは四隅の十字から、メニューは右上から伸びる二辺から描き始める (ADR 0154)。
+ * どちらも枠の線が伸び、地が敷かれ、中身が項目ごとに出る。
  *
  * **値の正本は ADR の表**で、ここはその写し。長さの単位と緩急は `styles/tokens.css` の
  * `--dur-*` / `--ease-out` と同じ値で、一致は `test/appear-schedule.test.ts` が縛る
@@ -147,13 +147,6 @@ export function appearSchedule(
  */
 const MENU_LINE_NEAR = { start: 0, end: 400 } as const;
 const MENU_LINE_FAR = { start: 240, end: 640 } as const;
-/** 十字が出始める時刻。起点は 0、線が届く角はその手前、最後の角 (左下) は線が閉じる頃。 */
-const MENU_CROSS_START: Readonly<Record<Corner, number>> = {
-  "top-right": 0,
-  "top-left": 320,
-  "bottom-right": 320,
-  "bottom-left": 560,
-};
 const MENU_LINES: ReadonlyArray<{
   readonly side: Side;
   readonly span: { readonly start: number; readonly end: number };
@@ -166,25 +159,15 @@ const MENU_LINES: ReadonlyArray<{
 ];
 
 /**
- * メニューの時刻表 (ADR 0154、#402 で選んだ案 B)。
+ * メニューの時刻表 (ADR 0154)。外枠に十字は打たない。
  *
- * **開閉ボタンの側 (右上) を起点に描く**。右上の十字が打たれ、上と右の線がその角から伸び、
- * 残りの線 (左と下) が後を追って左下で閉じる。角の十字は線が届く頃に出る。そのあと面と
- * 中身が出る (線 → 面 → 文字)。
+ * 開閉ボタンの側 (右上) から上と右の線が伸び、左と下の線が後を追って左下で閉じる。
+ * 続いて面と中身が出る (線 → 面 → 文字)。
  *
  * 全体は項目数によらず `MENU_DURATION` (200ms) に収める (#499)。
  */
 export function menuSchedule(itemCount: number): AppearStep[] {
   const steps: AppearStep[] = [];
-
-  for (const corner of CORNERS) {
-    steps.push({
-      part: { kind: "cross", corner },
-      delay: MENU_CROSS_START[corner],
-      duration: DUR_CROSS,
-      easing: EASE_OUT,
-    });
-  }
 
   for (const { side, span, reverse } of MENU_LINES) {
     steps.push({

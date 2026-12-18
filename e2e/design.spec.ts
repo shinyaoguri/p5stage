@@ -400,7 +400,9 @@ test.describe("メニュー (ADR 0154)", () => {
       await expect(toggle).toHaveClass(/is-active/);
       // 枠は SVG (drawFrame) で、パネルは開閉ボタンの下に出る。見本の開閉ボタンは左に
       // 寄っているので、右端をそろえると左がはみ出す。そのときは画面の内側へ寄せる。
-      await expect(panel.locator(":scope > svg.frame")).toBeAttached();
+      const frame = panel.locator(":scope > svg.frame");
+      await expect(frame.locator(".frame-line")).toHaveCount(4);
+      await expect(frame.locator(".frame-cross")).toHaveCount(0);
       await expect(panel).toBeVisible();
       const [panelBox, toggleBox] = await Promise.all([
         panel.boundingBox(),

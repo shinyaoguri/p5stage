@@ -29,12 +29,14 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 export interface FrameParts {
   readonly ground: SVGRectElement;
   readonly lines: Readonly<Partial<Record<Side, SVGLineElement>>>;
-  readonly crosses: Readonly<Record<Corner, SVGPathElement>>;
+  readonly crosses: Readonly<Partial<Record<Corner, SVGPathElement>>>;
 }
 
 export interface FrameOptions {
   /** 枠の線を引くか。作品の実行面のように枠の無い箱では十字を角そのものに置く。 */
   readonly bordered: boolean;
+  /** メニューの外枠だけは四隅の十字を作らない (ADR 0154)。 */
+  readonly crosses?: boolean;
 }
 
 export interface Frame {
@@ -71,13 +73,15 @@ export function drawFrame(host: HTMLElement, options: FrameOptions): Frame {
     }
   }
 
-  const crosses = {} as Record<Corner, SVGPathElement>;
-  for (const corner of CORNERS) {
-    const path = document.createElementNS(SVG_NS, "path");
-    path.classList.add("frame-cross");
-    path.dataset.corner = corner;
-    svg.appendChild(path);
-    crosses[corner] = path;
+  const crosses: Partial<Record<Corner, SVGPathElement>> = {};
+  if (options.crosses !== false) {
+    for (const corner of CORNERS) {
+      const path = document.createElementNS(SVG_NS, "path");
+      path.classList.add("frame-cross");
+      path.dataset.corner = corner;
+      svg.appendChild(path);
+      crosses[corner] = path;
+    }
   }
 
   // `prepend` は Workers の型 (HTMLRewriter の Element) と名前がぶつかるので使わない。
@@ -108,7 +112,7 @@ export function drawFrame(host: HTMLElement, options: FrameOptions): Frame {
       });
     }
     for (const corner of CORNERS) {
-      crosses[corner].setAttribute("d", geometry.crossPaths[corner]);
+      crosses[corner]?.setAttribute("d", geometry.crossPaths[corner]);
     }
   };
 

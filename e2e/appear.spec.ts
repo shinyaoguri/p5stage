@@ -15,7 +15,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { openAccountMenu, openEditor } from "./helpers";
 
 /**
- * 枠と十字を描くドロップダウン (`DropdownMenu`)。帯の右端のメニューも同じ部品だが
+ * 枠を描くドロップダウン (`DropdownMenu`)。帯の右端のメニューも同じ部品だが
  * (ADR 0154)、ここでは帯の「共有」で見る。保存前のエディタでも
  * 出ている (ADR 0110 決定 2)。「ファイル」のメニューで見ていた頃は、それを消した
  * (ADR 0115)。
@@ -39,9 +39,7 @@ async function waitSettled(page: Page, selector: string): Promise<void> {
 }
 
 test.describe("出現の動き", () => {
-  test("メニューは枠の線と十字を 1 枚の SVG に描き、線 → 面 → 中身で現れる", async ({
-    page,
-  }) => {
+  test("メニューは十字を描かず、線 → 面 → 中身で現れる", async ({ page }) => {
     await page.goto("/@e2e-author/E2EPublicSketch0");
     await expect(page.locator(MENU_TOGGLE)).toBeVisible();
     await page.locator(MENU_TOGGLE).click();
@@ -50,7 +48,7 @@ test.describe("出現の動き", () => {
     await expect(panel).toBeVisible();
     const frame = panel.locator(":scope > svg.frame");
     await expect(frame).toHaveAttribute("aria-hidden", "true");
-    await expect(frame.locator(".frame-cross")).toHaveCount(4);
+    expect(await frame.locator(".frame-cross").count()).toBe(0);
     await expect(frame.locator(".frame-line")).toHaveCount(4);
     // 項目は内側の器に入り、持ち主の `body` もそこを指す。
     await expect(
@@ -77,19 +75,10 @@ test.describe("出現の動き", () => {
       )
     ).toBeLessThan(1);
 
-    // 十字の中心は線の中心に乗る (同じ座標で描いている)。
-    const aligned = await page.evaluate((target) => {
-      const svg = document.querySelector(`${target} > svg.frame`);
-      const top = svg?.querySelector<SVGLineElement>("[data-side=top]");
-      const cross = svg?.querySelector<SVGPathElement>(
-        "[data-corner=top-left]"
-      );
-      const d = cross?.getAttribute("d") ?? "";
-      // "M{x-6.5} {y}H{x+6.5}M{x} {y-6.5}V{y+6.5}" の y と、上の線の y を比べる。
-      const y = Number(/^M[-\d.]+ ([-\d.]+)H/.exec(d)?.[1]);
-      return y === Number(top?.getAttribute("y1"));
-    }, MENU);
-    expect(aligned).toBe(true);
+    // 開き切った後も、地と四辺以外の印は置かない。
+    await expect(
+      frame.locator(":scope > :not(.frame-ground, .frame-line)")
+    ).toHaveCount(0);
   });
 
   test("開き切ったメニューは、閉じると全体を 200ms で薄くしてから消える (ADR 0154)", async ({
@@ -108,6 +97,7 @@ test.describe("出現の動き", () => {
       document.querySelector<HTMLElement>("#share-toggle")?.click();
       const closed = !panel.matches(":popover-open");
       const drawnRightAway = drawn();
+      const crosses = panel.querySelectorAll(".frame-cross").length;
       // 枠や中身を逆に再生しない (薄くするのはパネル全体の CSS)。
       const reversing = panel
         .getAnimations({ subtree: true })
@@ -118,6 +108,7 @@ test.describe("出現の動き", () => {
       }
       return {
         closed,
+        crosses,
         drawnRightAway,
         reversing,
         goneAfter: performance.now() - start,
@@ -126,6 +117,7 @@ test.describe("出現の動き", () => {
     }, MENU);
 
     expect(result.closed).toBe(true);
+    expect(result.crosses).toBe(0);
     expect(result.drawnRightAway).toBe(true);
     expect(result.reversing).toBe(false);
     // 200ms で薄くし終えて消える (描画の間隔ぶんの余裕を見る)。
@@ -200,7 +192,7 @@ test.describe("出現の動き", () => {
     expect(result.left).toBe(0);
   });
 
-  test("ダイアログも枠と十字を持ち、開くたびに現れて、閉じるのは即時", async ({
+  test("ダイアログは枠と十字を持ち、開くたびに現れて、閉じるのは即時", async ({
     page,
   }) => {
     await openEditor(page);
@@ -218,6 +210,21 @@ test.describe("出現の動き", () => {
       dialog.locator(".frame-body .account-consent-proceed")
     ).toBeVisible();
     expect(await animationCount(page, "#login-consent")).toBeGreaterThan(0);
+
+    // メニューと同じ枠の部品を使うダイアログでは、十字と枠の中心がそろう。
+    const aligned = await dialog
+      .locator(":scope > svg.frame")
+      .evaluate((svg) => {
+        const top = svg.querySelector<SVGLineElement>("[data-side=top]");
+        const cross = svg.querySelector<SVGPathElement>(
+          "[data-corner=top-left]"
+        );
+        const d = cross?.getAttribute("d") ?? "";
+        // "M{x-6.5} {y}H{x+6.5}M{x} {y-6.5}V{y+6.5}" の y と、上の線の y を比べる。
+        const y = Number(/^M[-\d.]+ ([-\d.]+)H/.exec(d)?.[1]);
+        return y === Number(top?.getAttribute("y1"));
+      });
+    expect(aligned).toBe(true);
 
     const closed = await page.evaluate(() => {
       const element =
@@ -239,6 +246,9 @@ test.describe("動きを減らす設定", () => {
     await page.locator(MENU_TOGGLE).click();
     await expect(page.locator(MENU)).toBeVisible();
     expect(await animationCount(page, MENU)).toBe(0);
+    const frame = page.locator(`${MENU} > svg.frame`);
+    await expect(frame.locator(".frame-line")).toHaveCount(4);
+    await expect(frame.locator(".frame-cross")).toHaveCount(0);
 
     await page.keyboard.press("Escape");
     await openEditor(page);

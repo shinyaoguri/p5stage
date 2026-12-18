@@ -10,8 +10,8 @@
  * ボタンへフォーカスを返す、JS が無くても開ける。
  *
  * **ここで持つ**:
- * - 枠と十字 (`drawFrame`) と、開く動き。開閉ボタンの側 (右上) から線 → 面 → 文字の順に
- *   200ms で出す (`menuSchedule`、#402 で選んだ案 B)
+ * - 十字のない枠 (`drawFrame`) と、開く動き。開閉ボタンの側 (右上) から線 → 面 → 文字の順に
+ *   200ms で出す (`menuSchedule`、ADR 0154)
  * - 閉じる側は CSS (menu.css) が全体を 200ms (`--dur-menu`) で薄くする。ここは閉じ始めに
  *   動きを今の姿で止め (`hold`)、薄くし終える時刻に片付ける
  * - `aria-expanded` と押されたままの見た目 (`is-active`)、状態で変わる開閉ボタンの名前。
@@ -60,7 +60,7 @@ export function bindMenuPopover(
   toggle: HTMLButtonElement,
   options: MenuPopoverOptions = {}
 ): MenuPopover {
-  const frame = drawFrame(panel, { bordered: true });
+  const frame = drawFrame(panel, { bordered: true, crosses: false });
   const appearance = new Appearance({
     frame: frame.parts,
     items: () => visibleElements(panel.querySelectorAll(ITEM_SELECTOR)),

@@ -246,7 +246,7 @@ const SHOTS = [
   {
     file: "design-menu.png",
     caption:
-      "メニュー (見本帳・暗 ADR 0154) — 開閉はブラウザの popover。枠と十字は SVG で、HTML に描く項目と JS が組む項目が同じ形になる",
+      "メニュー (見本帳・暗 ADR 0154) — 開閉はブラウザの popover。外枠は十字のない四辺で、HTML に描く項目と JS が組む項目が同じ形になる",
   },
   {
     file: "design-menu-motion.webp",
@@ -444,12 +444,12 @@ const SHOTS = [
   {
     file: "menu-appear-motion.webp",
     caption:
-      "メニューの出現 (動き) — 十字 → 線 → 中身で開き、開き切ってから閉じると即座に消える。2 回目は開く途中で閉じ、逆に戻してから消える (#416)",
+      "メニューの出現 (動き) — 右上から十字なしで線 → 面 → 文字の順に開く。開き切った後も開く途中も、その姿から薄く消える (ADR 0154)",
   },
   {
     file: "dialog-appear-motion.webp",
     caption:
-      "ダイアログの出現 (動き) — ログインの同意。十字 → 線 → 地 → 中身が項目ごとにずれて出る。メニューの半分の長さ (#471)。閉じるのは即時 (#416)",
+      "ダイアログの出現 (動き) — ログインの同意。十字 → 線 → 地 → 中身が項目ごとにずれて出る。通常の出現の半分の長さ (#471)。閉じるのは即時 (#416)",
   },
   {
     file: "page-transition-motion.webp",
@@ -497,7 +497,7 @@ const SHOTS = [
   {
     file: "confirm-motion.webp",
     caption:
-      "確認の問いの出現 (動き) — 十字 → 線 → 中身をメニューの半分の長さで。「やめる」で即座に閉じ、もう一度開いて「削除する」でファイルが消える #471",
+      "確認の問いの出現 (動き) — 十字 → 線 → 中身を通常の出現の半分の長さで。「やめる」で即座に閉じ、もう一度開いて「削除する」でファイルが消える #471",
   },
   {
     file: "studio-join.png",
@@ -3328,7 +3328,7 @@ test.describe("画面の証跡 @shots", () => {
       const panel = page.locator("#account-menu");
       const from = elapsed();
 
-      // 開いて開き切るのを待ち、閉じる (即時)。もう一度開いて途中で閉じる (逆に戻す)。
+      // 1 回目は開き切ってから、2 回目は開く動き (200ms) の途中で閉じて薄く消す。
       await page.waitForTimeout(600);
       await toggle.click();
       await expect(panel).toBeVisible();
@@ -3337,12 +3337,12 @@ test.describe("画面の証跡 @shots", () => {
       await expect(panel).toBeHidden();
       await page.waitForTimeout(800);
       await toggle.click();
-      await page.waitForTimeout(400);
+      await page.waitForTimeout(80);
       await toggle.click();
       await expect(panel).toBeHidden();
       await page.waitForTimeout(800);
 
-      // 面は右上に開く。十字のはみ出しと開閉ボタンが入るよう右上を切り出す。
+      // 面は右上に開く。外枠と開閉ボタンが入るよう右上を切り出す。
       await saveMotion(page, testInfo, {
         file: "menu-appear-motion.webp",
         from,
