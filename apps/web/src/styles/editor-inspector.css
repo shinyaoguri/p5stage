@@ -3,10 +3,9 @@ html {
   --inspect-inset: 24px;
 }
 @media (width > 540px) {
-  html:has(
-      #editor-root:not([data-projecting])
-        .editor-tool:not([hidden], [data-left])
-    ):not(:has(.drawer.is-open))
+  html:has(#editor-root .editor-tool:not([hidden], [data-left])):not(
+      :has(.drawer.is-open)
+    )
     #toast-container {
     right: calc(var(--inspector-width) + 2 * var(--inspect-inset));
     max-width: calc(100% - var(--inspector-width) - 3 * var(--inspect-inset));
@@ -88,7 +87,6 @@ html {
   height: 16px;
   display: block;
 }
-#project-screen,
 #sketch-page-exit,
 #inspect-theme {
   display: flex;
@@ -104,7 +102,7 @@ html {
   text-decoration: none;
   cursor: pointer;
 }
-#project-screen {
+#fullscreen-controls {
   margin-left: auto;
 }
 #inspect-theme {
@@ -124,7 +122,6 @@ html {
   outline: var(--focus-width) solid var(--accent);
   outline-offset: 1px;
 }
-#project-screen:hover,
 #sketch-page-exit:hover,
 #inspect-theme:hover {
   color: var(--accent);
@@ -342,8 +339,7 @@ html {
     --inspect-height: min(380px, calc(100dvh - 172px));
   }
   /* 重ね表示では下端のコードもパネルの上までスクロールできるようにする。 */
-  html[data-layout="overlay"]
-    #editor-root:not([data-projecting]):has(.editor-tool:not([hidden])) {
+  html[data-layout="overlay"] #editor-root:has(.editor-tool:not([hidden])) {
     --editor-bottom: calc(var(--inspect-height) + 24px);
   }
   #editor-root .editor-tool,
@@ -418,50 +414,6 @@ html {
 #editor-workspace .interact-banner {
   padding-right: calc(var(--edge) + var(--tools-width));
 }
-#exit-screen,
-#projection-credit {
-  display: none;
-}
-#editor-root[data-projecting]
-  :is(
-    .editor-bar,
-    #inspector,
-    #file-row,
-    #editor-tools,
-    #console,
-    #interact-banner
-  ) {
-  display: none;
-}
-#editor-root[data-projecting] #exit-screen {
-  display: flex;
-  position: absolute;
-  top: 0.5rem;
-  right: var(--edge);
-  z-index: 25;
-  opacity: 0.4;
-}
-#editor-root[data-projecting] #exit-screen:is(:hover, :focus-visible) {
-  opacity: 1;
-}
-#editor-root[data-projecting] #projection-credit {
-  display: block;
-  position: absolute;
-  z-index: 18;
-  bottom: 0.8rem;
-  left: var(--edge);
-  max-width: calc(100% - var(--edge) * 2);
-  font: 0.8rem/1.5 var(--ui-font-family);
-  color: var(--fg);
-  pointer-events: none;
-  transition: opacity 0.2s;
-}
-#projection-credit > div:first-child {
-  display: flex;
-  gap: 0.7rem;
-  align-items: baseline;
-}
-#projection-title,
 .editor-credits > span {
   display: block;
   white-space: nowrap;
@@ -477,26 +429,10 @@ html {
   display: none;
 }
 .editor-credits > span + span,
-.editor-credits > span > span,
-#projection-revision {
+.editor-credits > span > span {
   color: var(--muted);
 }
-#projection-revision {
-  white-space: nowrap;
-  font-size: var(--text-label);
-}
-#editor-root[data-projecting] {
-  --editor-top: 0px;
-  --split-header: 0px;
-  --file-tabs-height: 0px;
-  --code-top: var(--edge);
-  --editor-bottom: 4.6rem;
-}
-
 /* メニューから戻ったときに寸法・フォーカス先・購読を組み直さない。 */
 #editor-root:has(#account-menu:popover-open) :is(.editor-tool, #editor-tools) {
   visibility: hidden;
-}
-html[data-bar-quiet="true"] #projection-credit {
-  opacity: 0.19;
 }

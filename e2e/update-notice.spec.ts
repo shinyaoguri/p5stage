@@ -263,7 +263,7 @@ test("全画面表示の鑑賞中は札を出さず、「全画面を出る」�
   expect(await markOf(page, "#fullscreen")).toBe("none");
 });
 
-test("エディタの投影表示の鑑賞中は札を出さず、出るボタンに印だけを付ける", async ({
+test("編集面の全画面では終了ボタンに更新の印を付け、戻ると帯に札を出す", async ({
   page,
 }) => {
   const revision = await serveRevision(page, () => ({
@@ -271,29 +271,23 @@ test("エディタの投影表示の鑑賞中は札を出さず、出るボタ�
     body: { sha: SERVED },
   }));
   await openEditor(page);
-  if (!(await page.locator("#project-screen").isVisible())) {
-    await page.locator("#inspect-open").click();
-  }
-  await page.locator("#project-screen").click();
-  await expect(page.locator(".editor-bar")).toBeHidden();
   await markPage(page);
-
+  const fullscreen = page.locator("#fullscreen");
+  await fullscreen.click();
+  await expect(fullscreen).toHaveAttribute("data-fullscreen", "true");
   await confirmNewRevision(page, revision);
-  // 印は知らせを当てた後に付くので、当てたのを待ってから一度きりの判定をする。
   await expect(page.locator("html")).toHaveAttribute("data-service-update", "");
-  await expect(page.locator("#exit-screen")).toBeVisible();
-  expect(await markOf(page, "#exit-screen")).not.toBe("none");
   await expect(updateTag(page)).toBeHidden();
-  // 投影は続いたまま (読み直さない)。
-  await expect(page.locator("#editor-root")).toHaveAttribute(
-    "data-projecting",
-    ""
-  );
+  expect(await markOf(page, "#fullscreen")).not.toBe("none");
+  await page.locator("#inspect-close").click();
+  await page.locator("#inspect-open").click();
+  await expect(fullscreen).toBeVisible();
+  expect(await markOf(page, "#fullscreen")).not.toBe("none");
+  await fullscreen.click();
+  await expect(fullscreen).toHaveAttribute("data-fullscreen", "false");
+  await expect(page.locator(".editor-bar #update-tag")).toBeVisible();
+  expect(await markOf(page, "#fullscreen")).toBe("none");
   expect(await pageKept(page)).toBe(true);
-
-  await page.keyboard.press("Escape");
-  await expect(page.locator(".editor-bar")).toBeVisible();
-  await expect(updateTag(page)).toBeVisible();
 });
 
 test("版の確認に失敗している間と、同じ版が返る間は知らせない", async ({

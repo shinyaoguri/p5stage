@@ -61,7 +61,7 @@
   --editor-top: var(--bar-height);
 
   /*
-   * コードの欄の下端の余白。左右と同じ。投影時のみクレジットの場所を空ける。
+   * コードの欄の下端の余白。通常は左右と同じ。狭い画面では開いた道具の分を空ける。
    */
   --editor-bottom: max(0.5rem, var(--editor-padding));
 

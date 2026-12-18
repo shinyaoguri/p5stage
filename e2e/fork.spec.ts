@@ -331,10 +331,11 @@ test.describe("派生", () => {
     const credit = page.locator("#inspector .editor-credits");
     await expect(credit).toContainText("青木 凪 @");
     await expect(credit).toContainText("Original by 水野 遥 @" + AUTHOR);
-    await page.locator("#project-screen").click();
-    await expect(page.locator("#projection-credit")).toContainText(
-      "Original by 水野 遥 @" + AUTHOR
-    );
+    await page.locator("#inspect-close").click();
+    await expect(author).toBeVisible();
+    await page.locator("#inspect-open").click();
+    await expect(credit).toContainText("Original by 水野 遥 @" + AUTHOR);
+    await expect(page.locator("#save-revision")).toHaveText(/^[a-f0-9]{7}$/);
 
     await page.goto(`/s/${forkedId}`);
     // 中身は元の作品と同じ (R2 のコピーまで届いている)。

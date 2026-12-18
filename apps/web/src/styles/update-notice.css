@@ -41,17 +41,14 @@
 
 /*
  * 全画面の鑑賞中は札を出さず、「全画面を出る」ボタンに印だけを付ける (映像の上に何も足さない)。
- * 全画面表示 (文書ごと — scripts/ui/fullscreen-button.ts) では帯の全画面ボタン、狭い幅では
- * 全画面を中に持つ「表示」のメニュー。エディタの投影表示では出るボタン (`#exit-screen`)。
+ * エディタは設定の全画面ボタン、作品ページは帯の全画面ボタンか「表示」のメニュー。
  */
-:root:fullscreen .toolbar-btn.update-tag,
-#editor-root[data-projecting] .toolbar-btn.update-tag {
+:root:fullscreen .toolbar-btn.update-tag {
   display: none;
 }
 
 :root[data-service-update]:fullscreen
   :is(#fullscreen, #view-menu-toggle)::after,
-:root[data-service-update] #editor-root[data-projecting] #exit-screen::after,
 .update-mark-specimen::after {
   content: "";
   position: absolute;

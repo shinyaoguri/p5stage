@@ -261,8 +261,6 @@ export class SavePanel {
     this.#revision.textContent = label;
     const status = document.getElementById("inspect-status");
     if (status) status.textContent = state.status === "saved" ? "" : label;
-    const projection = document.getElementById("projection-revision");
-    if (projection) projection.textContent = label;
     // 見た目 (色とドット) は CSS が属性から決める。E2E も意匠ではなくこちらを見る。
     this.#button.dataset.saveStatus = state.status;
     // 最後の実行を自動保存から外した理由 (#959)。E2E もここを見る。

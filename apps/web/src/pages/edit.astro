@@ -114,21 +114,6 @@ const presencePingMs = presenceTiming(
         </div>
       </header>
       <EditorInspector />
-      <button
-        type="button"
-        id="exit-screen"
-        class="toolbar-btn"
-        aria-label="投影表示を終わる"
-        title="投影表示を終わる (Esc)"
-        set:html={ICONS.exitFullscreen}
-      />
-      <div id="projection-credit">
-        <div>
-          <span id="projection-title"></span>
-          <span id="projection-revision"></span>
-        </div>
-        <div class="editor-credits"></div>
-      </div>
       {/* Gist が消えて凍結した作品の帯 (ADR 0026)。凍結していない間は何も出ない。 */}
       <div id="frozen-host" />
     </div>
@@ -607,8 +592,7 @@ const presencePingMs = presenceTiming(
       settings,
       currentView(),
       updateSettings,
-      selectView,
-      () => editor.focus()
+      selectView
     );
 
     /** 今の見え方を画面に写す (並べ方の CSS と、切り替えの押下表示)。 */
@@ -2297,7 +2281,7 @@ const presencePingMs = presenceTiming(
 
   /* 透過エディタ。作品の上に重ね、端は作品が見えるよう余白を空ける。
      左右は共通の余白 (styles/editor-chrome.css)。上はファイルのタブの下から始める
-     (`--code-top`。帯にもタブにもコードの先頭行が貼り付かないように)。下は投影時にクレジットの分を空ける (`--editor-bottom`)。 */
+     (`--code-top`。帯にもタブにもコードの先頭行が貼り付かないように)。下は狭い画面で道具の分を空ける (`--editor-bottom`)。 */
   #editor {
     position: absolute;
     z-index: 10;

@@ -14,7 +14,6 @@ function find<T extends HTMLElement = HTMLElement>(selector: string): T {
 type Section = "work" | "assets" | "share";
 
 export class Inspector {
-  readonly #root = find("#editor-root");
   readonly #dock = find("#inspector");
   readonly #tool = {
     panel: this.#dock,
@@ -22,8 +21,6 @@ export class Inspector {
     close: find("#inspect-close"),
     body: find(".inspector-sections"),
   };
-  readonly #project = find("#project-screen");
-  readonly #exit = find("#exit-screen");
   readonly #font = find<HTMLInputElement>("#inspect-font");
   readonly #sliders = (
     ["fontSize", "lineHeight", "textShadowBlur"] as const
@@ -51,8 +48,7 @@ export class Inspector {
     settings: EditorSettings,
     view: CodeView,
     change: (next: EditorSettings) => void,
-    select: (next: CodeView) => void,
-    focusEditor: () => void
+    select: (next: CodeView) => void
   ) {
     this.#settings = settings;
     this.#view = view;
@@ -62,27 +58,6 @@ export class Inspector {
     find("#inspect-theme").appendChild(theme);
     find("#inspect-side").addEventListener("click", () =>
       this.#dock.toggleAttribute("data-left")
-    );
-    this.#project.addEventListener("click", () => {
-      this.#root.toggleAttribute("data-projecting", true);
-      if (this.#view.code) focusEditor();
-      else this.#exit.focus();
-    });
-    this.#exit.addEventListener("click", () => this.#restore());
-    window.addEventListener(
-      "keydown",
-      (event) => {
-        if (
-          event.key !== "Escape" ||
-          !this.#root.hasAttribute("data-projecting") ||
-          document.querySelector("dialog[open]")
-        )
-          return;
-        event.stopPropagation();
-        event.preventDefault();
-        this.#restore();
-      },
-      true
     );
     this.#views.overlay.addEventListener("click", () =>
       select({ code: true, split: false })
@@ -146,11 +121,6 @@ export class Inspector {
   hideOnNarrowScreen(): void {
     if (window.matchMedia("(width <= 540px)").matches)
       this.tools.hide(this.#tool);
-  }
-
-  #restore(): void {
-    this.#root.removeAttribute("data-projecting");
-    this.#project.focus({ preventScroll: true });
   }
 
   sync(settings: EditorSettings, view: CodeView): void {

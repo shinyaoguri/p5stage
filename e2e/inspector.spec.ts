@@ -29,12 +29,12 @@ test("一枚のインスペクタは作品の寸法を変えず、設定とス�
   expect(await stage.boundingBox()).toEqual(before);
   await page.locator("#inspect-side").click();
   const top = await page.locator("#save").boundingBox();
-  const bottom = await page.locator("#project-screen").boundingBox();
+  const bottom = await page.locator("#fullscreen").boundingBox();
   await body.evaluate((e) => (e.scrollTop = e.scrollHeight));
   const offset = await body.evaluate((e) => e.scrollTop);
   expect(offset).toBeGreaterThan(0);
   expect(await page.locator("#save").boundingBox()).toEqual(top);
-  expect(await page.locator("#project-screen").boundingBox()).toEqual(bottom);
+  expect(await page.locator("#fullscreen").boundingBox()).toEqual(bottom);
   await page.locator("#inspect-close").click();
   await expect(dock).toBeHidden();
   await expect(page.locator("#inspect-status")).toHaveText("未保存");
@@ -43,12 +43,12 @@ test("一枚のインスペクタは作品の寸法を変えず、設定とス�
   expect(await stage.boundingBox()).toEqual(before);
   await page.locator("#inspect-open").click();
   await expect.poll(() => body.evaluate((e) => e.scrollTop)).toEqual(offset);
-  await page.locator("#project-screen").click();
-  await expect(dock).toBeHidden();
-  await expect(page.locator(".editor-bar")).toBeHidden();
-  await expect(page.locator("#projection-credit")).toContainText("未保存");
-  await expect(page.locator("#projection-title")).toHaveText("Tidal Lines");
-  await page.keyboard.press("Escape");
+  await expect(
+    page.locator("#project-screen, #exit-screen, #projection-credit")
+  ).toHaveCount(0, { timeout: 2000 });
+  await expect(page.getByRole("button", { name: /投影表示/ })).toHaveCount(0);
+  await expect(page.locator("#save-revision")).toHaveText("未保存");
+  await expect(title).toHaveText("Tidal Lines");
   await expect(dock).toBeVisible();
   await expect(page.locator("#project-name")).toHaveValue("Tidal Lines");
   expect(await stage.boundingBox()).toEqual(before);
@@ -103,7 +103,7 @@ test.describe("タッチ画面のインスペクタ", () => {
       expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
         0
       );
-      await expect(page.locator("#project-screen")).toBeInViewport({
+      await expect(page.locator("#fullscreen")).toBeInViewport({
         ratio: 1,
       });
     }
