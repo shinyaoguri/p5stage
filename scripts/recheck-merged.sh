@@ -30,7 +30,7 @@ main_sha=$1
 pr_head=$2
 
 # verify と同じ並び。`npm run <名前>` で起動する (test は `npm test` と同じ)。
-CHECKS=(lint lint:css check:style-suppressions format:check check:numbering check:adr check:doc-refs typecheck test build)
+CHECKS=(lint lint:css check:style-suppressions check:css-vars format:check check:numbering check:adr check:doc-refs typecheck test build)
 
 summary() {
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
