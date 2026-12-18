@@ -59,6 +59,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run lint` | ESLint (`npm run lint:fix` で直せるものは直す) |
 | `npm run lint:css` | stylelint。ADR 0064 の線 (色は変数だけ・角は 0・影は inset と発光だけ) を `apps/web/src` の CSS と Astro に当てる。移行待ちの一覧 `stylelint-suppressions.json` は #577 で空になった。新しい違反は一覧に足さず直す |
 | `npm run check:style-suppressions` | 移行待ちの一覧がいまの違反と一致するか (一覧は減る一方で、いまは空) |
+| `npm run check:css-vars` | 本体のページごとに相対 import を辿り、フォールバックの無い `var(--x)` の `--x` がそのページのどこかで定義されているか (#956)。カスタムプロパティはファイルではなく DOM の親子で受け継がれるので、ファイル単位の stylelint では見分けられない「そのレイアウトには定義が無い」を見る。全ページで使う値は `styles/tokens.css` に置く |
 | `npm run format:check` | Prettier (`npm run format` で整形) |
 | `npm run check:numbering` | ADR・マイグレーションの番号の重なり (並行 PR のマージで起きる) |
 | `npm run check:adr` | ADR の書式 (ADR 0000 の追記)。全 ADR の状態が語彙 (試行 / 採用 / 廃止 / 置換) で始まり試行に日付があるか、新しい ADR (0049 以降) に「関係する ADR」の節があるか。`-- --stale-trials=7` で 7 日を過ぎた試行も挙げる (週次の freshness が回す) |
@@ -83,7 +84,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run measure:bundle` | ビルド成果物の JS を gzip 後の大きさで並べる (`--json` で残し `--compare` で比べる) |
 | `npm run measure:entry -- <入口>...` | 入口 (ページの `.astro` か `_astro/` のチャンク名) から静的な import で届く JS の、ファイルの数と gzip 後の大きさの和 (下記「入口からの静的依存の大きさ」) |
 | `npm run measure:d1` | D1 の版・素材参照台帳 (`gist_revisions`・`blob_refs`・`gist_blobs`・`gist_save_months`) の容量 (表と索引のページ) と、保存・古い版の片付けの書き込み行数を、現行のマイグレーションを当てた手元の SQLite で測る (#798 / ADR 0157)。素材 0・2・10 点、素材集合の再利用・差し替え、固定版あり・なしの組を、本体の保存と片付けのコードで流し、試作の形 (キー短縮・素材集合の共有) と並べる。既定は 200 作品 × 150 版で 2 分ほど。`-- --sketches <数> --versions <数> --days <数>` で大きさを、`-- --json` で機械が読む形を出す。本番の D1 には触らない (本番の容量の追い方は [operations.md](operations.md) の「D1 の容量」) |
-| `npm run perf` | /edit を開いてから打てるまで・補完が効き始めるまで・LCP を、絞り無しと 4G 相当の回線 (CDP で絞る) で測る |
+| `npm run perf` | /edit を開いてから打てるまで・補完が効き始めるまで・LCP を、絞り無しと 4G 相当の回線 (CDP で絞る) で測る。補完は取れない回がある (打ち終わりが TypeScript の補完の登録より先になった回。#985) ので、回線ごとに観測の回数 (k/N) と各回の値も出し、中央値は観測できた回だけで出す。前後を比べるときは k/N も並べ、中央値だけで比べない |
 | `CLASSROOM=1 npx playwright test e2e/classroom.spec.ts --workers=1` | [授業の一斉閲覧とライブ更新](decisions/0122-classroom-public-reads.md) をローカルで計測し、通常利用者の応答と D1・R2 の読み取りを検証する |
 
 エディタ (http://localhost:4321/edit) を触るときは両方を起動する
@@ -285,18 +286,25 @@ node scripts/e2e-flaky-tally.mjs shinyaoguri/p5stage --days 7 --threshold 3
 
 ## 見た目の判断の進め方
 
-web には PR プレビュー URL が出ないので、見た目は実装してマージする前に比べる
-([ADR 0114](decisions/0114-design-trials-before-implementation.md))。
+まず[デザイン方針](design-system.md)で原則・適用範囲・例外を調べる。
+例えば[メニューとダイアログ](design-system.md#メニューとダイアログ)では外枠の扱いが異なる。
+[作品一覧](design-system.md#作品一覧)では試行中の白枠と次に比較する札の配置を区別する。
+実値は [tokens.css](../apps/web/src/styles/tokens.css)、実物は[見本帳](https://p5stage.org/design)、
+理由と試行・採用の状態は ADR、最新の判断と残件は画面ごとの親 Issue を見る。
 
-1. 面ごとに「面の Issue」を 1 つ持ち、案・議論・選んだ理由はそのコメントに積む
-2. 2〜3 案を `apps/web/src/components/design-trials/<id>.astro` に本物のクラスとトークンで描き、
-   本番の `/design#trial-<id>` (見本帳の「試行」の節) に並べる。置き方は同じディレクトリの README.md
-3. 面の Issue のコメントで選び、選んだ案を実装する。同じ PR で試行のファイルを消し、見た目の ADR を
-   `試行 (YYYY-MM-DD)` で起こす
-4. 本番で 3 日以上使い、面の Issue に未決の案が無ければ ADR を「採用」にして面の Issue を閉じる。
-   試行中に覆すときは新しい ADR を起こさず、その ADR を改訂する。7 日を過ぎた試行は週次の freshness が知らせる
-
-途中の PR (案を並べる・実装する・改訂する) は、面の Issue の**サブ Issue** を `Closes #N` で閉じる (ADR 0054)。
+1. **部品を選ぶ。** 通常の画面追加は既存の部品と使い方を選び、手順 3 へ進む。
+2. **見た目を新設・変更する場合は先に比べる。** [ADR 0114](decisions/0114-design-trials-before-implementation.md)
+   に従い、2〜3 案を `apps/web/src/components/design-trials/<id>.astro` に実際のクラスとトークンで描く。
+   本番の `/design#trial-<id>` で比べ、選んだ理由を親に残す。本体の実装 PR で比較用ファイルを消し、
+   見た目の ADR を「試行」で起こす。作業を分け直したら元の子のタイトルと本文を残件に合わせ、実装済みの項目は回帰確認に移す。
+3. **PR 作成時に照合する。** 親と子の最新の決定をコメントまで読み、決定が変わっていたらテストの期待値も見直す。
+   確認方法に決定のリンク (再利用なら方針書の該当節)、変える点と維持する点、それぞれを確かめるテストと
+   静止画を対応づける。動きは途中の状態のテストとアニメーション WebP も示す。各 PR は子を `Closes #N` で閉じる (ADR 0054)。
+4. **試行を評価する。** 例として 12 月 18 日にマージし、対象の変更を含む web の本番反映が同日初めて成功すれば
+   18 日から試行する。延期で 20 日に初めて成功したら親に「反映待ち」と記録した期間を除き、20 日から数える
+   ([ADR 0147](decisions/0147-scheduled-deploys-and-freeze.md))。共通化の実装を採用しても、見た目は本番で
+   3 日以上使い、画面の未決案がなくなってから採用し、親を閉じる。試行中の変更は同じ ADR に記録する。
+   7 日を過ぎた試行は週次の freshness が知らせる。
 
 ## マージ運用
 

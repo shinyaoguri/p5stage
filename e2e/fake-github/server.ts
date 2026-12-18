@@ -57,6 +57,7 @@ import {
   FAKE_LOGIN_COOKIE,
   FAKE_OLDER_REVISIONS_PATH,
   FAKE_PUSH_VIEWER,
+  FAKE_REVOKED_PUSH_VIEWER,
   FAKE_SECOND_VIEWER,
   FAKE_VIEWER,
   FOREIGN_ASSET_GIST_ID,
@@ -123,6 +124,13 @@ const PUSH_VIEWER = {
   avatar_url: FAKE_PUSH_VIEWER.avatarUrl,
 };
 const PUSH_ACCESS_TOKEN = "gho_e2e_access_token_pusher";
+/** トークンを断られる場面の push の利用者 (#1041)。 */
+const REVOKED_PUSH_VIEWER = {
+  id: FAKE_REVOKED_PUSH_VIEWER.id,
+  login: FAKE_REVOKED_PUSH_VIEWER.login,
+  avatar_url: FAKE_REVOKED_PUSH_VIEWER.avatarUrl,
+};
+const REVOKED_PUSH_ACCESS_TOKEN = "gho_e2e_access_token_pusher_revoked";
 
 /** GitHub の応答の形に移した、種の作品の作者 (Phase 4-3)。 */
 const AUTHOR = { id: FAKE_AUTHOR.id, login: FAKE_AUTHOR.login };
@@ -235,6 +243,7 @@ function tokenForLogin(login: string | null): string | null {
   if (login === null || login === VIEWER.login) return ACCESS_TOKEN;
   if (login === SECOND_VIEWER.login) return SECOND_ACCESS_TOKEN;
   if (login === PUSH_VIEWER.login) return PUSH_ACCESS_TOKEN;
+  if (login === REVOKED_PUSH_VIEWER.login) return REVOKED_PUSH_ACCESS_TOKEN;
   return freshViewerByLogin(login)?.token ?? null;
 }
 
@@ -413,6 +422,9 @@ function requester(
   if (value === `Bearer ${ACCESS_TOKEN}`) return VIEWER;
   if (value === `Bearer ${SECOND_ACCESS_TOKEN}`) return SECOND_VIEWER;
   if (value === `Bearer ${PUSH_ACCESS_TOKEN}`) return PUSH_VIEWER;
+  if (value === `Bearer ${REVOKED_PUSH_ACCESS_TOKEN}`) {
+    return REVOKED_PUSH_VIEWER;
+  }
   // 使い捨ての利用者 (#290)。トークンの形から人を引き直す (このサーバは覚えておかない)。
   if (value.startsWith("Bearer ")) {
     const fresh = freshViewerByToken(value.slice("Bearer ".length));
@@ -471,7 +483,10 @@ function handleGists(
     };
     applyFiles(gist, body.files);
     gists.set(gist.id, gist);
-    if (gist.owner.id === PUSH_VIEWER.id) {
+    if (
+      gist.owner.id === PUSH_VIEWER.id ||
+      gist.owner.id === REVOKED_PUSH_VIEWER.id
+    ) {
       const repo = new GistRepo();
       repos.set(gist.id, repo);
       gist.version = repo.commit(gist.files);
@@ -566,7 +581,10 @@ function handleGists(
   return false;
 }
 
-/** Git のリポジトリで持つ Gist (`PUSH_VIEWER` のもの — #1014)。Gist の ID → リポジトリ。 */
+/**
+ * Git のリポジトリで持つ Gist (`PUSH_VIEWER` と `REVOKED_PUSH_VIEWER` のもの — #1014 / #1041)。
+ * Gist の ID → リポジトリ。
+ */
 const repos = new Map<string, GistRepo>();
 
 /** push を待たせている Gist → 待たせている間の約束と、それを解く関数。 */
@@ -574,6 +592,12 @@ const pausedPushes = new Map<
   string,
   { readonly released: Promise<void>; readonly release: () => void }
 >();
+
+/**
+ * Git の口がトークンを断る Gist (#1041)。GitHub で連携を取り消された・トークンが失効したのと
+ * 同じ 401 を返す。REST の口はそのまま通す (エディタの保存は Gist を読まずに進む)。
+ */
+const deniedPushes = new Set<string>();
 
 async function readBytes(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -638,7 +662,7 @@ async function handleGit(
     res.end("Repository not found.");
     return true;
   }
-  if (!isOwnerBasic(req, gist)) {
+  if (!isOwnerBasic(req, gist) || deniedPushes.has(id)) {
     res.writeHead(401, { "WWW-Authenticate": 'Basic realm="GitHub"' });
     res.end();
     return true;
@@ -706,6 +730,16 @@ function handleGitControl(
   if (action === "resume" && req.method === "POST") {
     pausedPushes.get(id)?.release();
     pausedPushes.delete(id);
+    json(res, 200, {});
+    return true;
+  }
+  if (action === "deny" && req.method === "POST") {
+    deniedPushes.add(id);
+    json(res, 200, {});
+    return true;
+  }
+  if (action === "allow" && req.method === "POST") {
+    deniedPushes.delete(id);
     json(res, 200, {});
     return true;
   }

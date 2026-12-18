@@ -27,6 +27,8 @@
  * - p5.js の読み込み元: `packages/shared/src/defaults.ts` (`P5_CDN_URL`)
  * - 研究用の統計: ADR 0126・`components/ResearchStatsSection.astro`
  * - 作業中だけの画像: ADR 0144・`lib/live/live-frame.ts` (期限)・`lib/live/live-frame-store.ts` (掃除)
+ * - 過程の静止画: ADR 0156 の追記 (#1040・#1042)・`lib/sketches/stills.ts`・`lib/sketches/stills-store.ts`・
+ *   `scripts/sketch/still-sender.ts` (カメラ・マイクを使った実行の分は送らない)
  */
 import ResearchStatsSection from "../components/ResearchStatsSection.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
@@ -171,6 +173,25 @@ const mailto = `mailto:${CONTACT_EMAIL}`;
             枚だけで、作業を終えると削除します。通信の不具合などで削除できなかった画像も、撮ってから
             2 時間で誰にも見えなくなり、遅くとも翌日までに削除します。
           </li>
+        </ul>
+
+        <h3>作品ができていく過程の画像</h3>
+        <ul>
+          <li>
+            エディタで作品を保存すると、保存した作品の画面を自動で撮って保存します。作品ができていく過程を見せるための素材で、いまはまだ誰にも見せていません。
+          </li>
+          <li>
+            残すのは、ひと続きの編集
+            (エディタを閉じるか、保存がしばらく止まるまで) ごとに 12
+            枚までで、それを超えると間の画像から削除します。
+          </li>
+          <li>
+            <strong>
+              作品がカメラかマイクを使った実行の画面は、本サービスに送らず、残しません
+            </strong>
+            。使ったかどうか分からないときも残しません。
+          </li>
+          <li>作品を削除すると、その作品の画像も削除します。</li>
         </ul>
 
         <h3>通報</h3>

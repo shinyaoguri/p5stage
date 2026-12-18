@@ -92,6 +92,7 @@ export { shortcutAction } from "./shortcuts";
 export type { ShortcutAction, ShortcutEvent } from "./shortcuts";
 
 export {
+  CAPTURE_MEDIA,
   CHANNEL,
   ACTIVITY_INTERVAL_MS,
   MIN_RUNNER_PROTOCOL_VERSION,
@@ -99,12 +100,14 @@ export {
   answersPing,
   envelope,
   isSupportedRunnerVersion,
+  parseCaptureMedia,
   parseGatedFeatures,
   parseHostMessage,
   parseRunnerMessage,
 } from "./protocol";
 export type {
   AssetUrls,
+  CaptureMedia,
   ConsoleLevel,
   Envelope,
   HostMessage,

@@ -37,8 +37,10 @@ import { GATED_FEATURES, type GatedFeature } from "./embedding";
  * 9: 作品の上で見る人が手を動かしたことの知らせを足した (`activity` — #505 / ADR 0079)。
  * 10: 委譲されていない機能を作品が使おうとしたことの知らせを足した (`permission-blocked` — #627)。
  * 11: ランナーが応えるかの問い合わせを足した (`ping` / `pong` — #586)。
+ * 12: 撮影の答えに、表示中の作品がカメラ・マイクを使ったかを足した (`thumbnail` の `media` —
+ *     #447 の段 2 / #1042)。
  */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -115,6 +117,16 @@ export interface TransitionRequest {
  * この表を引くだけ (ADR 0014)。実行環境に配信オリジンの設定を持たせないため。
  */
 export type AssetUrls = Readonly<Record<string, string>>;
+
+/**
+ * 撮った画像に写りうる、作品が使った入力 (#447 の段 2 / ADR 0156 決定 6)。
+ *
+ * カメラの映像は画面にそのまま描かれうる。マイクは画像に写らないが、音に反応する作品は
+ * 部屋の様子を描きうるので、決定どおりカメラと同じに扱う。MIDI は含めない。
+ */
+export const CAPTURE_MEDIA = ["camera", "microphone"] as const;
+
+export type CaptureMedia = (typeof CAPTURE_MEDIA)[number];
 
 /** 本体 → ランナー。 */
 export type HostMessage =
@@ -221,6 +233,14 @@ export type RunnerMessage =
        * 読めない値は画像ごと捨てずに null に倒す。
        */
       readonly layout: ThumbnailLayout | null;
+      /**
+       * 撮った文書が読み込まれてから使った入力 (#1042)。空の並びは「使っていない」。
+       *
+       * **null は「分からない」**で、画像が無いとき・版 11 までのランナー (この値を送らない)・
+       * 読めない値のとき。カメラの映像が写っているかもしれない画像として扱う (タイムラプスに
+       * 残さない — ADR 0156 決定 6)。
+       */
+      readonly media: readonly CaptureMedia[] | null;
     }
   /**
    * `record` の答え。撮れなければ `video` は null で、`reason` に理由が入る。
@@ -444,6 +464,20 @@ export function parseGatedFeatures(
   return features.length === 0 ? null : features;
 }
 
+/**
+ * 撮影の答えの、使った入力の並びを読む (#1042)。知っている入力だけを、重なりを除いて
+ * {@link CAPTURE_MEDIA} の順に並べ直す。並びでなければ null (分からない)。
+ *
+ * 知らない名前だけの並びは空 (使っていない) になる。新しいランナーが入力を足すときは、
+ * 先に本体の {@link CAPTURE_MEDIA} に足してから送る。
+ */
+export function parseCaptureMedia(
+  value: unknown
+): readonly CaptureMedia[] | null {
+  if (!Array.isArray(value)) return null;
+  return CAPTURE_MEDIA.filter((media) => value.includes(media));
+}
+
 /** 受信データをランナー → 本体のメッセージとして読み取る。妥当でなければ null。 */
 export function parseRunnerMessage(value: unknown): RunnerMessage | null {
   const message = unwrap(value);
@@ -471,8 +505,9 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
         image,
         reason:
           image === null ? (reason ?? "画像を受け取れませんでした") : null,
-        // 画像が無ければ見え方も意味を持たない。
+        // 画像が無ければ見え方も使った入力も意味を持たない。
         layout: image === null ? null : readThumbnailLayout(record.layout),
+        media: image === null ? null : parseCaptureMedia(record.media),
       };
     }
     case "motion": {

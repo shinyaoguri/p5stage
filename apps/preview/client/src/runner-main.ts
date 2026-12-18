@@ -7,9 +7,11 @@
 
 import {
   ACTIVITY_INTERVAL_MS,
+  CAPTURE_MEDIA,
   PROTOCOL_VERSION,
   envelope,
   getTransition,
+  parseCaptureMedia,
   parseGatedFeatures,
   parseHostMessage,
   shortcutAction,
@@ -29,6 +31,7 @@ import {
   activityBridgeScript,
   consoleBridgeScript,
   fileLoaderBridgeScript,
+  mediaUseBridgeScript,
   permissionBridgeScript,
   shortcutBridgeScript,
 } from "./bridge-scripts";
@@ -232,6 +235,8 @@ function main(): void {
           activityBridgeScript(window.location.origin, ACTIVITY_INTERVAL_MS),
           // 作品のコードより先に包む (#627)。後から包むと、読み込み時に呼んだ分を逃す。
           permissionBridgeScript(window.location.origin),
+          // カメラ・マイクを使ったことも同じく先に包んで聞く (#1042)。
+          mediaUseBridgeScript(window.location.origin),
           consoleBridgeScript(window.location.origin),
           fileLoaderBridgeScript(buildRuntimeUrlMap(servedUrls, baseUrl)),
         ],
@@ -286,6 +291,12 @@ function main(): void {
       // 見る人の手の知らせ (#505)。中身は持たない。
       if (data.kind === "activity") {
         reportActivity();
+        return;
+      }
+      // カメラ・マイクを使おうとした (#1042)。本体へはすぐ送らず、撮影の答えに載せる。
+      if (data.kind === "media-used") {
+        const media = parseCaptureMedia(data.features);
+        if (media !== null) stage.noteMedia(event.source, media);
         return;
       }
       // 委譲されていない機能で断られた (#627)。知っている機能だけを本体へ渡す。
@@ -353,7 +364,7 @@ function main(): void {
         // 届いた時点で答える。作品の実行や撮影の状態には依らない (#586)。
         toHost({ type: "pong" });
         return;
-      case "capture":
+      case "capture": {
         // 撮れなくても答える。返事をしないと、本体はサムネイルを知らない
         // 古いランナーと区別が付かず、タイムアウトまで待つことになる。
         //
@@ -367,9 +378,13 @@ function main(): void {
             image: null,
             reason: STALE_GENERATION_REASON,
             layout: null,
+            media: null,
           });
           return;
         }
+        // 撮る文書が使った入力 (#1042)。撮り始めに掴み、答える時点の中身を載せる —
+        // 撮っている間に使い始めた分も「使った」にする。
+        const used = stage.mediaInUse();
         void captureSketch(stage.activeDocument()).then((result) => {
           toHost({
             type: "thumbnail",
@@ -377,9 +392,14 @@ function main(): void {
             image: result.image,
             reason: result.reason,
             layout: result.layout,
+            media:
+              used === null
+                ? null
+                : CAPTURE_MEDIA.filter((media) => used.has(media)),
           });
         });
         return;
+      }
       case "record": {
         // 動くサムネイル (ADR 0042)。`capture` と同じく、撮れなくても答える。
         // 撮影の途中で再実行が表示を差し替えたら打ち切る — 撮っているのは保存が

@@ -59,8 +59,9 @@
   border-radius: 0;
   background: color-mix(in srgb, var(--bg) 60%, transparent);
   /* **エディタと同じ書体**に追従させる (canvastage と同じ)。知らせは押す場所では
-     なく読む場所なので、操作系ではなく本文の側に揃う。 */
-  font-family: var(--editor-font-family);
+     なく読む場所なので、操作系ではなく本文の側に揃う。エディタの外 (作者・作品のページ) には
+     エディタの書体が無いので、ページの本文の書体を受け継ぐ */
+  font-family: var(--editor-font-family, inherit);
   font-size: 12px;
   line-height: 1.5;
   backdrop-filter: blur(12px);

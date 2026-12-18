@@ -11,9 +11,9 @@
 設計判断は `docs/decisions/` の ADR に記録してあるので、関係しそうなものに目を通していただけると
 話が早いです。関係しそうな ADR は `npm run adr:related -- <語>...` で語から探せます。
 ADR を足すときは「関係する ADR」の節が要ります (書き方は ADR 0000 の追記)。
-見た目 (色・部品・画面の組み方) の変更は、実装の前に見本帳 `/design` の「試行」の節で案を並べて
-比べます (進め方は [ADR 0114](docs/decisions/0114-design-trials-before-implementation.md) と
-`docs/development.md` の「見た目の判断の進め方」)。
+画面を追加するときは[デザイン方針](docs/design-system.md)から既存の部品と使い方を選びます。
+見た目を新しく決めるときや変更するときは、実装の前に見本帳で案を比べます。
+[見た目の判断の進め方](docs/development.md#見た目の判断の進め方)に沿って、決定と確認方法を PR に残してください。
 
 ## ライセンスと著作権
 
@@ -85,7 +85,7 @@ squash merge を使うため、**PR のタイトルがそのまま main のコ�
 ([ADR 0054](docs/decisions/0054-pull-requests-close-issues.md))。
 
 PR 本文には目的・変更点・確認方法を書いてください。画面の見た目や動きの証跡は CI の
-`e2e` ジョブが撮って PR にコメントします (静止画と、動きはアニメーション WebP)。
+`shots` ジョブが撮って、Gyazo が使えるときに PR にコメントします (静止画と、動きはアニメーション WebP)。
 撮る場面は `e2e/screenshots.spec.ts` が宣言しているので、見た目や動きが変わる変更では
 確かめたい場面がそこに無ければ足してください。手で触って確かめるのは手元の `npm run dev` です。
 

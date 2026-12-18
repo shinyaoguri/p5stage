@@ -1811,6 +1811,13 @@ export async function deleteSketch(
           WHERE sketch_id IN (SELECT id FROM sketches WHERE id = ? AND deleted_at = ?)`
       )
       .bind(id, now),
+    // 編集の回ごとの静止画 (#1040 / ADR 0156 決定 5)。画像は `purgeSketchContent` が消す。
+    db
+      .prepare(
+        `DELETE FROM sketch_stills
+          WHERE sketch_id IN (SELECT id FROM sketches WHERE id = ? AND deleted_at = ?)`
+      )
+      .bind(id, now),
     db
       .prepare(`DELETE FROM gist_revisions WHERE gist_id IN (${tombstone})`)
       .bind(id, now),
