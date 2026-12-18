@@ -503,6 +503,9 @@ test.describe("メニュー (ADR 0154)", () => {
           maxHeight: parseFloat(getComputedStyle(element).maxHeight),
         };
       });
+    // toggle で表示後の幅を測り直すまで、右端をそろえたパネルは左にはみ出す。
+    // この幅では画面の左端から半単位内側に補正される (ADR 0154)。
+    await expect.poll(async () => (await layout()).x).toBeCloseTo(4, 1);
     const before = await layout();
     const bottom = await toggle.evaluate(
       (el) => el.getBoundingClientRect().bottom
