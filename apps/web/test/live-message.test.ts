@@ -15,11 +15,14 @@ import {
   parseLiveFrameRequest,
   parseLiveRequest,
   parseStudioShareRequest,
+  LIVE_PING,
   LIVE_PONG,
   parseLiveMessage,
+  reactionsNotice,
   revisionNotice,
   studioShareRequest,
 } from "../src/lib/live/message";
+import { parseReactionRequest } from "../src/lib/live/reactions";
 
 const REVISION = "e2e1111111111111111111111111111111111111";
 
@@ -240,5 +243,86 @@ describe("作業中の画像を止める要求 (#919)", () => {
     '{"type":"liveFrame","off":1}',
   ])("%s は読まない", (value) => {
     expect(parseLiveFrameRequest(value)).toBeNull();
+  });
+});
+
+/**
+ * 本番の更新をまたぐ形 (#833 / ADR 0158)。
+ *
+ * ライブの Durable Object と、開いたままの作品ページ・エディタは別々の版で動きうる
+ * (更新で DO が先に入れ替わり、画面は読み直すまで前の版のまま)。ここに書いた文字列は
+ * **すでに配った画面が送る・読む形**で、書き換えない。形を変えるなら足すだけにし、
+ * 古い形を読み続ける (`scope` の無い要求を外へのライブとして読むのと同じ作法)。
+ */
+describe("本番の更新をまたぐ形 (#833)", () => {
+  it.each([
+    ['{"type":"live","on":true}', { on: true, scope: "public" }],
+    ['{"type":"live","on":false}', { on: false, scope: "public" }],
+    [
+      '{"type":"live","on":true,"scope":"studio"}',
+      { on: true, scope: "studio" },
+    ],
+  ])("開いたままのエディタが送るライブの選択 %s を読む", (sent, wish) => {
+    expect(parseLiveRequest(sent)).toEqual(wish);
+  });
+
+  it("開いたままのエディタが送るほかの要求を読む", () => {
+    expect(parseStudioShareRequest('{"type":"studioShare","off":true}')).toBe(
+      true
+    );
+    expect(parseLiveFrameRequest('{"type":"liveFrame","off":false}')).toBe(
+      false
+    );
+    expect(parseReactionRequest('{"type":"react","kind":"clap"}')).toBe("clap");
+    expect(LIVE_PING).toBe("ping");
+  });
+
+  it("今の DO が配る知らせは、開いたままの画面が読む値を同じ名前で持つ", () => {
+    // 値が増えるのは構わない (画面は知らない値を読まない)。名前を変える・消すと、
+    // 開いたままの画面は知らせを捨て、版にもライブの表示にも追従しなくなる。
+    expect(JSON.parse(revisionNotice(REVISION))).toMatchObject({
+      type: "revision",
+      revision: REVISION,
+    });
+    expect(JSON.parse(broadcastNotice(true, 3))).toMatchObject({
+      type: "broadcast",
+      live: true,
+      viewers: 3,
+    });
+    expect(JSON.parse(broadcastNotice(false))).toMatchObject({
+      type: "broadcast",
+      live: false,
+    });
+    expect(JSON.parse(broadcastNotice(true, 2, true, true))).toMatchObject({
+      type: "broadcast",
+      live: true,
+      viewers: 2,
+      studio: true,
+      auto: true,
+    });
+    expect(JSON.parse(reactionsNotice(true, false))).toMatchObject({
+      type: "reactions",
+      accepting: true,
+      canSend: false,
+    });
+    expect(LIVE_PONG).toBe("pong");
+  });
+
+  it("開いたままの画面が読む知らせの形を、今の読み手も読む", () => {
+    expect(
+      parseLiveMessage(`{"type":"revision","revision":"${REVISION}"}`)
+    ).toEqual({ type: "revision", revision: REVISION });
+    expect(
+      parseLiveMessage('{"type":"broadcast","live":true,"viewers":3}')
+    ).toEqual({
+      type: "broadcast",
+      live: true,
+      viewers: 3,
+      studio: false,
+      auto: false,
+    });
+    expect(
+      parseLiveMessage('{"type":"reactions","accepting":true,"canSend":true}')
+    ).toEqual({ type: "reactions", accepting: true, canSend: true });
   });
 });
