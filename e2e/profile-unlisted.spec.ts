@@ -9,10 +9,10 @@
  * 他人の側は種の作者 (`e2e-author`) のページを使う (種に限定公開の作品がある — seed.sql)。
  */
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { FAKE_VIEWER } from "./fake-github/viewer";
-import { login, openEditor, saveNewSketch } from "./helpers";
+import { login, openEditor, saveNewSketch, unlistedTab } from "./helpers";
 
 /** 種の作者のページ。ログインする利用者とは別人。 */
 const AUTHOR_PATH = "/@e2e-author";
@@ -22,14 +22,6 @@ const AUTHOR_UNLISTED_ID = "E2EUnlistedSkt01";
 
 const OWN_PATH = `/@${FAKE_VIEWER.login}`;
 const OWN_UNLISTED_PATH = `${OWN_PATH}/unlisted`;
-
-/** プロフィールの「限定公開」タブ。判定が済むまで待ってから返す。 */
-async function unlistedTab(page: Page) {
-  await expect(page.locator("main[data-own-tabs-ready='true']")).toBeAttached();
-  return page
-    .getByRole("navigation", { name: "プロフィールの表示" })
-    .locator("[data-own-tab]");
-}
 
 test.describe("本人の限定公開の作品", () => {
   test("本人にはプロフィールにタブが出て、押すと自分の限定公開の作品が並ぶ", async ({
@@ -50,7 +42,7 @@ test.describe("本人の限定公開の作品", () => {
 
     await tab.click();
     await expect(page).toHaveURL(OWN_UNLISTED_PATH);
-    await expect(page.locator(`a[href$="/${id}"]`).first()).toBeAttached();
+    await expect(page.locator(`a.card[href$="/${id}"]`)).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "限定公開の作品", exact: true })
     ).toBeVisible();

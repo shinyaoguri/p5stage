@@ -347,6 +347,14 @@ export async function loginAsSecondViewer(page: Page): Promise<void> {
   await login(page);
 }
 
+/** 本人判定を待つ。見出しの編集ボタンにも data-own-tab があるので、タブ列に絞る。 */
+export async function unlistedTab(page: Page): Promise<Locator> {
+  await expect(page.locator("main[data-own-tabs-ready='true']")).toBeAttached();
+  return page
+    .getByRole("navigation", { name: "プロフィールの表示", exact: true })
+    .locator("[data-own-tab]");
+}
+
 /**
  * アカウントメニューの開閉ボタン (#87 の段階 2)。
  *

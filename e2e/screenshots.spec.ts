@@ -52,6 +52,7 @@ import {
   startLive,
   toasts,
   typeIntoEditor,
+  unlistedTab,
   waitForSeal,
   wakeSketchCards,
 } from "./helpers";
@@ -1630,15 +1631,14 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await login(page);
-    await saveNewSketch(page, "限定公開の作品の見本", "unlisted");
+    const id = await saveNewSketch(page, "限定公開の作品の見本", "unlisted");
     await page.goto(`/@${FAKE_VIEWER.login}`);
-    await expect(
-      page.locator("main[data-own-tabs-ready='true']")
-    ).toBeAttached();
-    await page.locator("[data-own-tab]").click();
+    const tab = await unlistedTab(page);
+    await tab.click();
     await expect(
       page.getByRole("heading", { name: "限定公開の作品", exact: true })
     ).toBeVisible();
+    await expect(page.locator(`a.card[href$="/${id}"]`)).toBeVisible();
     await settle(page);
     await page.screenshot({ path: `${OUT}/own-unlisted.png` });
   });
