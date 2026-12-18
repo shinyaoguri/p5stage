@@ -42,7 +42,9 @@
   border: none;
   background: none;
   color: var(--fg);
-  font-family: var(--ui-font-family);
+  /* エディタでは操作系の等幅 (styles/editor-chrome.css)。それを読まないページでは本文の書体を
+     受け継ぐ (bar-menu.css と同じ。`check:css-vars` が定義の届かない使用を見る) */
+  font-family: var(--ui-font-family, inherit);
   font-size: 0.75rem;
 }
 
