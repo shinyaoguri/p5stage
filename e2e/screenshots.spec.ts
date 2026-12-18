@@ -26,6 +26,7 @@ import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
+import { hoverGridCard, openDesignMenu, openGrid } from "./shot-scenes";
 import { FAKE_POINTS_PATH } from "./fake-cloudflare/analytics";
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
@@ -1280,19 +1281,11 @@ test.describe("画面の証跡 @shots", () => {
   });
 
   test("作品の一覧の並び @shots", async ({ page }) => {
-    // 30 件持つ群れの作者で、列数を変えても交点に十字が出ないことを見る (#1033)。
-    const CROWD = "/@e2e-crowd";
-    const sizes = page.getByRole("group", { name: "作品の大きさ" });
-
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(CROWD);
-    await expect(sizes).toBeVisible();
+    const sizes = await openGrid(page);
     await settle(page);
     await page.screenshot({ path: `${OUT}/grid.png` });
 
-    const card = page.locator("a.card").nth(1);
-    await card.hover();
-    await expect(card.locator(".card-caption")).toHaveCSS("opacity", "1");
+    const card = await hoverGridCard(page);
     await settle(page);
     const box = (await card.boundingBox())!;
     await page.screenshot({
@@ -1475,14 +1468,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.goto("/design#menu-h");
     await settle(page);
     const specimen = page.locator("#design-menu");
-    const panel = page.locator("#design-menu-dynamic-panel");
-    await page.locator("#design-menu-dynamic > button").click();
-    await expect(panel).toBeVisible();
-    await expect
-      .poll(() =>
-        panel.evaluate((el) => el.getAnimations({ subtree: true }).length)
-      )
-      .toBe(0);
+    const panel = await openDesignMenu(page);
     // 見本の帯と、開いたパネルがまるごと入る範囲。
     const [a, b] = await Promise.all([
       specimen.boundingBox(),
