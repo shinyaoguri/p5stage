@@ -369,6 +369,69 @@ npx wrangler d1 execute p5stage --remote --cwd apps/web --command "SELECT key, v
 滞留が続くときは、そのジョブの上限を ADR 0047 の予算の内で引き上げるか、ADR 0133 (古い版の片付け) と
 同じく 1 起動の仕事を件数でなく予算で切る形に改める。
 
+## D1 の容量 (#798 / ADR 0157)
+
+本体の D1 (`p5stage`) は **1 データベース 10 GB が上限**で、Workers Paid でも料金を払っても引き上げられない。
+**5 GB を再評価の目安**にして、そこで台帳のキー短縮か DB の分割を決める (ADR 0157 決定 4)。分割には
+数か月の準備が要るので、5 GB に届くのを待たずに、今の大きさと月の増え方から残り期間を追う。
+
+### 残り期間を追う (月に 1 回)
+
+本番の D1 を読むだけのコマンド (書き込む文は打たない)。
+
+```bash
+# データベースの大きさ (database_size)
+npx wrangler d1 info p5stage --cwd apps/web --json
+```
+
+```bash
+# 大きくなりうる表の行数。COUNT(*) は表を全部読むので、月 1 回にとどめる
+npx wrangler d1 execute p5stage --remote --cwd apps/web --command "SELECT 'sketches', COUNT(*) FROM sketches UNION ALL SELECT 'gist_revisions', COUNT(*) FROM gist_revisions UNION ALL SELECT 'blob_refs', COUNT(*) FROM blob_refs UNION ALL SELECT 'gist_blobs', COUNT(*) FROM gist_blobs UNION ALL SELECT 'gist_save_months', COUNT(*) FROM gist_save_months UNION ALL SELECT 'sketch_daily_views', COUNT(*) FROM sketch_daily_views"
+```
+
+1. 日付・`database_size`・表の行数を、前の月の値と並べて Issue のコメントに積む (D1 は今の値しか
+   返さないので、記録しないと増え方が出ない。置き場は ADR 0157 の「影響」)。ダッシュボードの D1 の画面 (p5stage) に出る大きさでもよい
+2. 月の増分 Δ = 今月の大きさ − 先月の大きさ。**5 GB までの残り = (5 GB − 今の大きさ) / Δ か月**、
+   上限までの残り = (10 GB − 今の大きさ) / Δ か月
+3. 表ごとの内訳は、行数に `npm run measure:d1` の「現行の内訳」の B / 行 (索引込み) を掛けて見積もる。
+   2026-12 の手元の計測で `gist_revisions` は 1 行 約 340〜380 B、`blob_refs` は約 430〜490 B。
+   合計が `database_size` と大きくずれるなら、台帳の外の表 (閲覧の日次・検索の索引など) が効いている
+4. 次のどれかに当たったら、ADR 0157 決定 4 の再評価を始める
+   - 大きさが **5 GB** を超えた
+   - **上限までの残りが 6 か月**を切った (増え方が速いと、5 GB より前に準備の期間が足りなくなる)
+
+**消した行の跡 (空きページ) がこの大きさから外れるかは確かめていない。** SQLite は消した行のページを
+ファイルに残して次の書き込みで使い直すので、古い版の片付け (ADR 0109) が回っていれば増え方は鈍るが、
+大きさがすぐに減るとは限らない。
+
+### 分割するときの論点
+
+再評価で分割を選んだときに決めることを、今のスキーマから整理しておく (決めるのは再評価のとき)。
+
+- **準備期間**: 2〜3 か月を見込む。D1 の binding とマイグレーションの置き場をもう 1 つ持ち、CI の
+  `migrations apply` とデプロイの順 (ADR 0105) を 2 つの DB に広げ、台帳に触る経路を書き換え、既存の行を
+  日次 Cron で予算を切ってコピーし (ADR 0047)、両方を読む期間を置いてから元の行を消す。消すまでは元の DB の
+  大きさは減らないので、上限までの残りがこの期間より長いうちに始める
+- **分割単位は、まず機能で分ける**: 版・素材参照の台帳 (`gist_revisions`・`blob_refs`・`gist_blobs`・
+  `gist_save_months`) を別の DB に移す。台帳は `gist_id` で閉じていて、版の数に比例して増えるのはここ
+  だけ。作者や作品の ID で行を散らす (シャーディング) と、一覧・検索・スタジオのどの問い合わせも全部の DB
+  を回ることになるので、機能で分けても足りないときの次の手にする。時期で分ける (古い版を別 DB) は、
+  片付けが既に作品あたりの版の数を抑えているので効かない
+- **横断検索**: 作品の検索 (`sketch_search`、FTS5) と一覧は `sketches` と同じ DB に残せば今のまま動く。
+  作品を散らす場合は、全体の索引を 1 つの DB に集めるか、外の検索に出す必要がある
+- **参照整合性**: 台帳はもともと外部キーを張っていない (ADR 0015・0016・0109) ので、壊れるのは外部キーでは
+  なく**1 つの batch (トランザクション) で決めていた判断**。D1 の batch は DB をまたげない
+  - 古い版の片付けは、止めた版 (`sketches`・`studio_entries`・`gist_outbox`) と台帳を 1 つの問い合わせで
+    突き合わせている (ADR 0133)。分けると、止めた版を読んでから消すまでの間に提出された版を消しうるので、
+    消す直前に読み直すか、提出の側が台帳に印を書く形にする
+  - 孤児の素材の回収 (`ORPHAN_CONDITION`) は所有 (`user_blobs`) と参照 (`blob_refs`・`gist_blobs`) を 1 つの
+    条件で見ている。所有と参照を同じ DB に置くか、印を付けてから猶予の後に読み直す今の手順 (ADR 0015) を
+    両方の DB に当てる
+  - 作品の削除と孤児の Gist の回収 (ADR 0027) は、元の DB の印を起点に台帳の DB を後から消す、何度
+    流しても同じになる掃除にする
+  - 保存は「R2 → 台帳 → 配信の版 (`sketches.current_revision`)」の順で書いている (ADR 0145) ので、
+    DB が分かれても順を守れば、台帳に無い版を配ることは起きない
+
 ## リリース (版のタグ)
 
 版はタグ (`v0.x.y`) と GitHub Release だけで表し、リポジトリのファイルは変えない (ADR 0049)。
