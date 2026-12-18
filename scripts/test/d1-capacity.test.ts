@@ -2,7 +2,8 @@
  * `d1-capacity.ts` (`npm run measure:d1` — #798) の数え方。
  *
  * - 書き込み行数の数え方が D1 の `rows_written` の規則と同じか (手元の workerd の D1 で確かめた値)
- * - 本体のコードを流したときの書き込み行数が、ADR 0145 の実測 (workerd の D1) と同じになるか
+ * - 本体のコードを流したときの書き込み行数が、ADR 0145 の実測 (workerd の D1・行 ID の表) から、行 ID なしに
+ *   した 2 表 (0068 — #1027) の主キーの索引の分を引いた値になるか
  * - 容量の数え方が DB のページを過不足なく数えるか
  * - 試作の形が、現行と同じ版を残し、同じ素材を引けるか
  */
@@ -18,7 +19,6 @@ import {
   LEDGER_TABLES,
   loadLedgerCode,
   measureCapacity,
-  measureMigration,
   migratedDatabase,
   revisionOf,
   runCodeShape,
@@ -26,8 +26,6 @@ import {
   runSetShape,
   SHORT_KEY_TABLES,
   sumWrites,
-  withoutRowidMigration,
-  withoutRowidRollback,
   WriteCounter,
   type LedgerCode,
   type Pattern,
@@ -131,10 +129,10 @@ describe("measureCapacity", () => {
     const revisions = measureCapacity(db).tables[0];
     expect(revisions?.table).toBe("gist_revisions");
     expect(revisions?.rows).toBe(2000);
+    // 行 ID なし (0068) なので、主キーの索引 (sqlite_autoindex_*) の木は無い
     expect([...(revisions?.parts.keys() ?? [])].sort()).toEqual([
       "gist_revisions",
       "gist_revisions_order",
-      "sqlite_autoindex_gist_revisions_1",
     ]);
     expect(revisions?.bytes).toBe((revisions?.pages ?? 0) * capacity.pageSize);
   });
@@ -217,20 +215,21 @@ function expectedRefs(target: Scenario): Map<string, string> {
 }
 
 describe("本体のコードを流す", () => {
-  // ADR 0145「2 段目の実測」: 直前に版がある作品の、保存 1 回の書き込み (索引込み)。
+  // ADR 0145「2 段目の実測」: 直前に版がある作品の、保存 1 回の書き込み (索引込み)。行 ID の表で
+  // 3・3・11・3・35 だった。行 ID なし (0068) では版の行と参照の行が 1 本ずつ木が減る
+  // (版 1 行 3 → 2、参照 1 行 3 → 2。Gist の素材 2 は変わらない)。
   it.each([
-    [0, "reuse", 3],
-    [2, "reuse", 3],
-    [2, "replace", 11],
-    [10, "reuse", 3],
-    [10, "replace", 35],
+    [0, "reuse", 2],
+    [2, "reuse", 2],
+    [2, "replace", 8],
+    [10, "reuse", 2],
+    [10, "replace", 24],
   ] as const)(
-    "保存 1 回の書き込みが ADR 0145 の実測と同じ (素材 %i・%s → %i)",
+    "保存 1 回の書き込みが ADR 0145 の実測から主キーの索引の分を引いた値 (素材 %i・%s → %i)",
     async (assets, pattern, writes) => {
       const { result, db } = await runCodeShape(
         code,
-        scenario(assets, pattern),
-        "current"
+        scenario(assets, pattern)
       );
       db.close();
       expect(result.steadySaveWrites).toBe(writes);
@@ -239,21 +238,18 @@ describe("本体のコードを流す", () => {
   );
 
   it(
-    "最初の保存は、版・参照・Gist の素材の行を書く (素材 2 点 → 3 + 2 × 3 + 2 × 2)",
+    "最初の保存は、版・参照・Gist の素材の行を書く (素材 2 点 → 2 + 2 × 2 + 2 × 2)",
     async () => {
-      const { result, db } = await runCodeShape(
-        code,
-        scenario(2, "reuse"),
-        "current"
-      );
+      const { result, db } = await runCodeShape(code, scenario(2, "reuse"));
       db.close();
-      expect(result.firstSaveWrites).toBe(13);
+      expect(result.firstSaveWrites).toBe(10);
     },
     SLOW
   );
 
   // ADR 0145「予算」: 50 作品から 18 版ずつ、900 版を片付ける batch の書き込み。全版で共用した
-  // 台帳は 950、共用しない台帳は 950 + 素材 × 900。
+  // 台帳は 950、共用しない台帳は 950 + 素材 × 900。削除は木の数によらず 1 行 1 なので、行 ID なし
+  // (0068) でも変わらない。
   it.each([
     [0, "reuse", 950],
     [10, "reuse", 950],
@@ -267,8 +263,7 @@ describe("本体のコードを流す", () => {
         scenario(assets, pattern, {
           sketches: 50,
           versions: code.retention + 18,
-        }),
-        "current"
+        })
       );
       db.close();
       expect(result.removed).toBe(900);
@@ -278,27 +273,23 @@ describe("本体のコードを流す", () => {
   );
 
   it(
-    "行 ID なしでも本体のコードがそのまま動き、どの版も同じ素材を引ける",
+    "片付けた後も、残った版はどれも保存した素材を引ける",
     async () => {
       const target = scenario(10, "swap-back", {
         versions: code.retention + 20,
         days: 4,
         pinned: true,
       });
-      const current = await runCodeShape(code, target, "current");
-      const withoutRowid = await runCodeShape(code, target, "without-rowid");
-      expect(keptRevisions(withoutRowid.db)).toBe(keptRevisions(current.db));
+      const { result, db } = await runCodeShape(code, target);
       const expected = expectedRefs(target);
-      for (const db of [current.db, withoutRowid.db]) {
-        const refs = resolvedRefs(db);
-        expect(refs.size).toBe(target.sketches * (code.retention + 1));
-        for (const [revision, digests] of refs) {
-          expect(digests).toBe(expected.get(revision));
-        }
-        db.close();
+      const refs = resolvedRefs(db);
+      expect(refs.size).toBe(target.sketches * (code.retention + 1));
+      for (const [revision, digests] of refs) {
+        expect(digests).toBe(expected.get(revision));
       }
+      db.close();
       // 固定版 (10 版目) は N 版の外でも残る
-      expect(withoutRowid.result.retained.tables[0]?.rows).toBe(
+      expect(result.retained.tables[0]?.rows).toBe(
         target.sketches * (code.retention + 1)
       );
     },
@@ -313,7 +304,7 @@ describe("本体のコードを流す", () => {
         days: 4,
         pinned: true,
       });
-      const current = await runCodeShape(code, target, "current");
+      const current = await runCodeShape(code, target);
       const sets = await runSetShape(target, code.retention);
       expect(keptRevisions(sets.db)).toBe(keptRevisions(current.db));
       const expected = expectedRefs(target);
@@ -334,11 +325,7 @@ describe("本体のコードを流す", () => {
   it(
     "キー短縮のコピーは、台帳の行をすべて持つ",
     async () => {
-      const { db } = await runCodeShape(
-        code,
-        scenario(2, "replace"),
-        "current"
-      );
+      const { db } = await runCodeShape(code, scenario(2, "replace"));
       db.exec(`ATTACH DATABASE ':memory:' AS short_keys`);
       copyAsShortKeys(db, "short_keys");
       const short = measureCapacity(db, SHORT_KEY_TABLES, "short_keys");
@@ -357,63 +344,6 @@ describe("本体のコードを流す", () => {
   );
 
   it(
-    "行 ID なしへ移して戻しても、台帳の中身は変わらない",
-    async () => {
-      const { db } = await runCodeShape(
-        code,
-        scenario(2, "swap-back"),
-        "current"
-      );
-      const dump = () =>
-        LEDGER_TABLES.map((table) =>
-          db
-            .prepare(`SELECT * FROM ${table}`)
-            .all()
-            .map((row) => JSON.stringify(row))
-            .sort()
-        );
-      // 2 表を名前で挙げるトリガー (0065 の sketches_edit_session_seal) も同じ定義で残る
-      const schema = () =>
-        db
-          .prepare(
-            `SELECT type, name, sql FROM sqlite_schema
-              WHERE type IN ('trigger', 'view') ORDER BY name`
-          )
-          .all();
-      const triggers = schema();
-      expect(JSON.stringify(triggers)).toContain("gist_revisions");
-      const before = dump();
-      const migration = measureMigration(db, withoutRowidMigration(db));
-      expect(schema()).toEqual(triggers);
-      const withoutRowid = (name: string) =>
-        (
-          db
-            .prepare(`SELECT wr FROM pragma_table_list WHERE name = ?`)
-            .get(name) as {
-            wr: number;
-          }
-        ).wr;
-      expect(withoutRowid("gist_revisions")).toBe(1);
-      expect(withoutRowid("blob_refs")).toBe(1);
-      expect(dump()).toEqual(before);
-      // 写す行は 2 表の行の和 (行 ID なしの表に、索引を作る前に入れる)
-      const rows = 3 * 12 + measureCapacity(db).tables[1]!.rows;
-      expect(migration.copyWrites).toBe(rows);
-      expect(migration.indexRows).toBe(rows);
-      expect(migration.peakPages).toBeGreaterThanOrEqual(migration.beforePages);
-
-      const rollback = measureMigration(db, withoutRowidRollback(db));
-      expect(withoutRowid("gist_revisions")).toBe(0);
-      expect(dump()).toEqual(before);
-      expect(schema()).toEqual(triggers);
-      // 行 ID の表には主キーの索引があるので、写す行 1 つにつき 2
-      expect(rollback.copyWrites).toBe(rows * 2);
-      db.close();
-    },
-    SLOW
-  );
-
-  it(
     "組をすべての形で測り、形どうしの残す版を突き合わせる",
     async () => {
       const result = await runScenario(
@@ -422,7 +352,6 @@ describe("本体のコードを流す", () => {
       );
       expect(result.shapes.map((shape) => shape.shape)).toEqual([
         "current",
-        "without-rowid",
         "short-keys",
         "sets",
       ]);
