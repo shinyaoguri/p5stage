@@ -93,7 +93,9 @@ test.describe("見本帳", () => {
   }) => {
     await page.goto("/design");
     await expect(page.locator("#components .button-primary")).toBeVisible();
-    await expect(page.locator("#components .field")).toHaveCount(3);
+    await expect(
+      page.locator("#components .design-specimen-fields .field")
+    ).toHaveCount(3);
     // フォルダの一覧の見本 (#917) も札を持つので、札の見本の 3 つだけを数える。
     await expect(
       page.locator("#components .chip:not(#collection-folders-specimen *)")

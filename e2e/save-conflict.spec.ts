@@ -64,6 +64,22 @@ test.describe("2 つのタブからの保存 (#664)", () => {
     await expect(banner).toBeVisible();
     await expect(saveButton(page)).toHaveAttribute("data-save-status", "error");
     await expect(page.locator("#save-revision")).toContainText("保存失敗");
+    // 競合を解消するまで、設定を閉じても打鍵中でも失敗が読める。
+    await page.locator("#editor .view-lines").click();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-bar-quiet",
+      "true"
+    );
+    await expect(page.locator(".chrome")).toHaveCSS("opacity", "0.19");
+    await expect(page.locator("#inspector")).toHaveCSS("opacity", "1");
+    await page.locator("#inspect-close").click();
+    await page.locator("#editor .view-lines").click();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.locator(".chrome")).toHaveCSS("opacity", "0.19");
+    await expect(page.locator("#editor-tools")).toHaveCSS("opacity", "1");
+    await expect(page.locator("#inspect-status")).toContainText("保存失敗");
+    await page.locator("#inspect-open").click();
     const kept = await readGistFiles(page.request, gistId);
     expect(kept["added.js"]).toContain("ADDED_IN_OTHER_TAB");
     expect(kept["sketch.js"]).not.toContain("EDITED_IN_STALE_TAB");

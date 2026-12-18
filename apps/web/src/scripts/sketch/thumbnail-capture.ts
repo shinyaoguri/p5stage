@@ -164,7 +164,7 @@ export class ThumbnailCapture {
     this.#place();
 
     window.addEventListener("keydown", this.#onKeyDown, { capture: true });
-    // 投影表示 (全画面) に入ったら抜ける。作品情報のパネルも案内も見えなくなるため。
+    // ブラウザの全画面表示が切り替わったら撮影モードを抜ける。
     document.addEventListener("fullscreenchange", () => {
       if (this.#state === "ready") this.exit();
     });

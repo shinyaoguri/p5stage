@@ -17,6 +17,7 @@
  */
 import { DRAWER_CLOSE_ICON } from "../scripts/ui/drawer-head";
 import { ICONS } from "../scripts/ui/toolbar-button";
+import EditorToolsSpecimen from "../components/EditorToolsSpecimen.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
 import CollectionFolderList, {
   type CollectionFolder,
@@ -546,6 +547,15 @@ const SECTIONS = [
         0140)。左に題・札・受付の状態・締切の 1 行・件数・作業中の人数
         (琥珀。所属者にだけ)、右に縮小画を最大 4
         枚と残りの件数。狭い幅では縮小画を題の下に回す。行を押すとコレクションのページへ移る。
+      </p>
+
+      <h3 id="editor-tools-h">
+        編集面の道具 (<code>EditorTools</code>)
+      </h3>
+      <EditorToolsSpecimen />
+      <p class="design-note">
+        コードに入力すると操作が薄くなり、資料の本文と例は残る。設定に入力してから資料へ切り替え、もう一度設定を開くと入力が残る。見本は
+        circle と fill の行だけに反応し、実行・保存・共有はしない。
       </p>
     </section>
 

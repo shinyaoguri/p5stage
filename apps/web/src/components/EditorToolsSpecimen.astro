@@ -1,0 +1,180 @@
+---
+import "../styles/editor-tools.css";
+
+const code = `function draw() {
+  circle(120, 90, 48);
+  fill(220);
+}`;
+---
+
+<div id="editor-tools-specimen">
+  <div class="switches">
+    <button
+      type="button"
+      class="button button-dense"
+      aria-controls="sample-settings"
+    >
+      設定
+    </button>
+    <button
+      type="button"
+      class="button button-dense"
+      aria-controls="sample-reading"
+      hidden
+    >
+      資料
+    </button>
+  </div>
+  <textarea
+    spellcheck="false"
+    wrap="off"
+    aria-label="見本のコード"
+  >{code}</textarea>
+  <aside class="editor-tool" id="sample-settings" aria-label="設定" hidden>
+    <div data-tool-actions>
+      設定
+      <button type="button" class="button button-dense" data-close>
+        閉じる
+      </button>
+    </div>
+    <div data-body>
+      <label>
+        作品名
+        <input class="field" value="月の海" />
+      </label>
+    </div>
+  </aside>
+  <aside class="editor-tool" id="sample-reading" data-reading aria-label="資料">
+    <div data-tool-actions>
+      資料
+      <button type="button" class="button button-dense" data-close>
+        閉じる
+      </button>
+    </div>
+    <div data-body>
+      <div data-function="circle">
+        <code>circle(x, y, d)</code>
+        <p>x と y は円の中心、d は直径です。</p>
+        <code>circle(120, 90, 48);</code>
+      </div>
+      <div data-function="fill" hidden>
+        <code>fill(gray)</code>
+        <p>図形を塗る色を指定します。初期設定では 0 が黒、255 が白です。</p>
+        <code>fill(220);</code>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script>
+  import { EditorTools } from "../scripts/editor/editor-tools";
+  import { QuietBar } from "../scripts/editor/quiet-bar";
+
+  const root = document.querySelector<HTMLElement>("#editor-tools-specimen")!;
+  const code = root.querySelector("textarea")!;
+  const panels = root.querySelectorAll<HTMLElement>(".editor-tool");
+  const tools = new EditorTools();
+  new QuietBar({
+    root,
+    editorHost: code,
+    bar: root.querySelector<HTMLElement>(".switches")!,
+    tools: panels,
+  });
+
+  // 固定例は見本帳にだけ置く。表示中だけカーソル位置を購読する。
+  function follow(signal: AbortSignal) {
+    let composing = false;
+    const update = () => {
+      if (composing) return;
+      const line =
+        code.value.split("\n")[
+          code.value.slice(0, code.selectionStart).split("\n").length - 1
+        ];
+      const name = line?.match(/\b(circle|fill)\s*\(/)?.[1];
+      if (!name) return;
+      for (const entry of root.querySelectorAll<HTMLElement>(
+        "[data-function]"
+      )) {
+        entry.hidden = entry.dataset.function !== name;
+      }
+    };
+    code.addEventListener(
+      "compositionstart",
+      () => {
+        composing = true;
+      },
+      { signal }
+    );
+    code.addEventListener(
+      "compositionend",
+      () => {
+        composing = false;
+        update();
+      },
+      { signal }
+    );
+    code.addEventListener("selectionchange", update, { signal });
+    code.addEventListener("input", update, { signal });
+    update();
+  }
+  for (const panel of panels) {
+    tools.register({
+      panel,
+      opener: root.querySelector<HTMLElement>(`[aria-controls="${panel.id}"]`)!,
+      close: panel.querySelector<HTMLElement>("[data-close]")!,
+      body: panel.querySelector<HTMLElement>("[data-body]")!,
+      load: panel.hasAttribute("data-reading") ? async () => follow : undefined,
+    });
+  }
+</script>
+<style>
+  #editor-tools-specimen {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 18rem);
+    padding: 1.25rem;
+    gap: 1rem;
+    background: var(--surface);
+  }
+  .switches,
+  [data-tool-actions] {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+  }
+  .switches {
+    grid-column: 1/-1;
+    justify-content: flex-end;
+  }
+  [data-tool-actions] {
+    justify-content: space-between;
+  }
+  textarea {
+    min-width: 0;
+    height: 10rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    resize: vertical;
+    border: 0;
+  }
+  .editor-tool {
+    position: relative;
+    padding: 1rem;
+    min-width: 0;
+  }
+  [hidden] {
+    display: none;
+  }
+  [data-body] {
+    margin-top: 1rem;
+    overflow-wrap: anywhere;
+  }
+  input {
+    width: 100%;
+  }
+  @media (width<=540px) {
+    #editor-tools-specimen {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

@@ -7,7 +7,7 @@
  *
  * - 沈む: エディタへの打鍵。**修飾キー付きのショートカットでは沈めない** — ⌘S や ⌘\ は
  *   帯の状態 (保存・表示モード) を変える操作で、結果を帯で見たいはずだから
- * - 戻る: ポインタが**帯に**乗ったとき・帯を押したとき・帯にフォーカスが入ったとき。
+ * - 戻る: 帯や道具の上でポインタを動かしたとき・押したとき・フォーカスが入ったとき。
  *   実行面はウィンドウ全体に敷いてある (ADR 0097 決定 1) ので、画面のどこでもポインタが
  *   動けば戻す形 (ADR 0077) だと、作品の上でマウスを動かしただけで墨の地が作品の上端に
  *   戻ってしまう
@@ -37,14 +37,17 @@ export interface QuietBarOptions {
   readonly editorHost: HTMLElement;
   /** 沈める帯。ここにポインタが乗る・押される・フォーカスが入ると戻る。 */
   readonly bar: HTMLElement;
+  readonly tools?: Iterable<HTMLElement>;
+  readonly root?: HTMLElement;
 }
 
 export class QuietBar {
-  readonly #root = document.documentElement;
+  readonly #root: HTMLElement;
   readonly #abort = new AbortController();
   #quiet = false;
 
   constructor(options: QuietBarOptions) {
+    this.#root = options.root ?? document.documentElement;
     const signal = this.#abort.signal;
     // Monaco が打鍵を受けて伝播を止めることがあるので、捕捉の段で拾う。
     options.editorHost.addEventListener(
@@ -55,9 +58,12 @@ export class QuietBar {
       { capture: true, signal }
     );
     const wake = () => this.wake();
-    options.bar.addEventListener("pointerenter", wake, { signal });
-    options.bar.addEventListener("pointerdown", wake, { signal });
-    options.bar.addEventListener("focusin", wake, { signal });
+    // メニューが消えたときの pointerenter は、手が動かなくても届く。
+    for (const area of [options.bar, ...(options.tools ?? [])]) {
+      area.addEventListener("pointermove", wake, { signal });
+      area.addEventListener("pointerdown", wake, { signal });
+      area.addEventListener("focusin", wake, { signal });
+    }
     this.#render();
   }
 

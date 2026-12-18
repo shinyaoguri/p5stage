@@ -290,7 +290,13 @@ test.describe("狭い幅の帯", () => {
     const title = await page.locator("#project-details").boundingBox();
     expect(title!.x + title!.width / 2).toBeCloseTo(195, 0);
     await typeIntoEditor(page, "// coding");
-    await expect(page.locator("#project-bar")).toHaveCSS("opacity", "0.19");
+    await expect(page.locator("#project-identity")).toHaveCSS(
+      "opacity",
+      "0.19"
+    );
+    await expect(page.locator("#run")).toHaveClass(/is-stale/);
+    await expect(page.locator("#run")).toHaveCSS("opacity", "1");
+    await expect(page.locator("#project-bar")).toHaveCSS("opacity", "1");
   });
 
   test("作品ページの題・作者・印は左下の札にまとまる", async ({ page }) => {

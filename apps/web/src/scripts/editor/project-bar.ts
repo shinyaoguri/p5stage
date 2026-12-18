@@ -116,7 +116,6 @@ export class ProjectBar {
   #showTitle(): void {
     this.#title.textContent = this.name;
     this.#title.title = this.name;
-    document.querySelector("#projection-title")!.textContent = this.name;
   }
 
   /** 動いているかどうか。▶ と ■ が入れ替わる。 */

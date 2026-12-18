@@ -175,6 +175,11 @@ test("作業中の画像が開いたままのコレクションのページに�
     await expect(frame).toHaveCount(1);
 
     // 帯のボタンで画像だけを止める。すぐ配られなくなり、作業中の札は残る。
+    await editor.locator("#editor .view-lines").click();
+    await editor.keyboard.press("ArrowLeft");
+    await expect(editor.locator(".chrome")).toHaveCSS("opacity", "0.19");
+    await expect(editor.locator(".editor-bar-start")).toHaveCSS("opacity", "1");
+    await expect(toggle).toHaveCSS("opacity", "1");
     await toggle.click();
     await expect(toggle).toHaveAttribute("data-state", "off");
     await expect

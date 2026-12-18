@@ -1,6 +1,6 @@
 import type { SketchAboutParent } from "../../lib/sketches/sketch-about";
 
-/** 表示名は投影用の任意入力。このページの外に送らず、スタジオ限定の名前も引かない。 */
+/** 表示名はこの画面用の任意入力。このページの外に送らず、スタジオ限定の名前も引かない。 */
 export class Credits {
   readonly #author =
     document.querySelector<HTMLInputElement>("#credit-author")!;
@@ -29,22 +29,23 @@ export class Credits {
   }
 
   #paint(): void {
-    for (const target of document.querySelectorAll<HTMLElement>(
-      ".editor-credits"
-    )) {
-      target.replaceChildren();
-      if (!this.#login) continue;
-      const line = (prefix: string, name: string, login: string) => {
-        const row = document.createElement("span");
-        const id = document.createElement("span");
-        id.textContent = `@${login}`;
-        row.replaceChildren(prefix, name.trim() ? name.trim() + " " : "", id);
-        row.title = row.textContent;
-        target.appendChild(row);
-      };
-      line("", this.#author.value, this.#login);
-      if (this.#parent)
-        line("Original by ", this.#original.value, this.#parent);
-    }
+    const author = document.querySelector<HTMLElement>("#project-author")!;
+    author.textContent = this.#login ? "@" + this.#login : "";
+    author.title = author.textContent;
+    const target = document.querySelector<HTMLElement>(
+      "#inspector .editor-credits"
+    )!;
+    target.replaceChildren();
+    if (!this.#login) return;
+    const line = (prefix: string, name: string, login: string) => {
+      const row = document.createElement("span");
+      const id = document.createElement("span");
+      id.textContent = `@${login}`;
+      row.replaceChildren(prefix, name.trim() ? name.trim() + " " : "", id);
+      row.title = row.textContent;
+      target.appendChild(row);
+    };
+    line("", this.#author.value, this.#login);
+    if (this.#parent) line("Original by ", this.#original.value, this.#parent);
   }
 }

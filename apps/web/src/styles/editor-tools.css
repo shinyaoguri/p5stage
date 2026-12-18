@@ -1,0 +1,11 @@
+/* 読み続ける資料は地ごと残す。失敗時の保存表示は開閉にかかわらず読めるようにする。 */
+[data-bar-quiet="true"] .editor-tool[data-reading] [data-tool-actions],
+html[data-bar-quiet="true"]
+  #editor-root:not(:has(#save[data-save-status="error"]))
+  #editor-tools {
+  opacity: 0.19;
+}
+[data-bar-quiet="true"]
+  .editor-tool:not([data-reading], :has(#save[data-save-status="error"])) {
+  opacity: 0.38;
+}

@@ -99,9 +99,12 @@ const presencePingMs = presenceTiming(
           <div id="warning-controls" />
         </div>
         <div id="project-bar">
-          <h1 id="project-details">
-            <span></span>
-          </h1>
+          <div id="project-identity">
+            <h1 id="project-details">
+              <span></span>
+            </h1>
+            <div id="project-author" aria-label="作者"></div>
+          </div>
         </div>
         <div class="chrome">
           {/* p5stage の更新の札 (#834 の案 A / ADR 0129)。新しい版を確かめるまで出ない。 */}
@@ -111,21 +114,6 @@ const presencePingMs = presenceTiming(
         </div>
       </header>
       <EditorInspector />
-      <button
-        type="button"
-        id="exit-screen"
-        class="toolbar-btn"
-        aria-label="投影表示を終わる"
-        title="投影表示を終わる (Esc)"
-        set:html={ICONS.exitFullscreen}
-      />
-      <div id="projection-credit">
-        <div>
-          <span id="projection-title"></span>
-          <span id="projection-revision"></span>
-        </div>
-        <div class="editor-credits"></div>
-      </div>
       {/* Gist が消えて凍結した作品の帯 (ADR 0026)。凍結していない間は何も出ない。 */}
       <div id="frozen-host" />
     </div>
@@ -272,6 +260,7 @@ const presencePingMs = presenceTiming(
   import { SettingsPanel } from "../scripts/settings/settings-panel";
   import { withSetting } from "../scripts/settings/settings";
   import { mountFullscreenButton } from "../scripts/ui/fullscreen-button";
+  import { EditorTools } from "../scripts/editor/editor-tools";
   import { Inspector } from "../scripts/editor/inspector";
   import { Credits } from "../scripts/editor/credits";
   import { formatSavedAt } from "../scripts/ui/format-saved-at";
@@ -597,12 +586,13 @@ const presencePingMs = presenceTiming(
       return editorCodeView(settings.layout, interact.active);
     }
 
+    const tools = new EditorTools();
     const inspector = new Inspector(
+      tools,
       settings,
       currentView(),
       updateSettings,
-      selectView,
-      () => editor.focus()
+      selectView
     );
 
     /** 今の見え方を画面に写す (並べ方の CSS と、切り替えの押下表示)。 */
@@ -924,13 +914,13 @@ const presencePingMs = presenceTiming(
     // 見つからないのは壊れたときだけ (そのときは沈めないだけで、編集には響かない)。
     const editorBar = document.querySelector<HTMLElement>(".editor-bar");
     if (editorBar !== null) {
-      const quiet = new QuietBar({ editorHost, bar: editorBar });
-      for (const area of document.querySelectorAll(
-        "#inspector,#editor-tools"
-      )) {
-        area.addEventListener("pointerenter", () => quiet.wake());
-        area.addEventListener("focusin", () => quiet.wake());
-      }
+      new QuietBar({
+        editorHost,
+        bar: editorBar,
+        tools: document.querySelectorAll<HTMLElement>(
+          ".editor-tool,#editor-tools"
+        ),
+      });
     }
 
     // 明暗が変わったら Monaco のテーマを当て直す (CSS 変数を読めないため)。影の色は
@@ -2291,7 +2281,7 @@ const presencePingMs = presenceTiming(
 
   /* 透過エディタ。作品の上に重ね、端は作品が見えるよう余白を空ける。
      左右は共通の余白 (styles/editor-chrome.css)。上はファイルのタブの下から始める
-     (`--code-top`。帯にもタブにもコードの先頭行が貼り付かないように)。下は投影時にクレジットの分を空ける (`--editor-bottom`)。 */
+     (`--code-top`。帯にもタブにもコードの先頭行が貼り付かないように)。下は狭い画面で道具の分を空ける (`--editor-bottom`)。 */
   #editor {
     position: absolute;
     z-index: 10;
@@ -2338,7 +2328,8 @@ const presencePingMs = presenceTiming(
     max-width: calc(27% - var(--bar-inset));
     text-align: right;
   }
-  #project-bar {
+  #project-identity,
+  :global(#run) {
     transition: opacity 0.2s;
   }
   :global(html[data-bar-quiet="true"])
@@ -2347,7 +2338,10 @@ const presencePingMs = presenceTiming(
   }
   :global(html[data-bar-quiet="true"])
     .editor-bar:not(:hover, :has(:focus-visible))
-    :is(.editor-bar-start, .chrome, #project-bar) {
+    :where(.editor-bar-start, .chrome, #project-identity),
+  :global(html[data-bar-quiet="true"])
+    .editor-bar:not(:hover, :has(:focus-visible))
+    :global(#run:not(.is-stale)) {
     opacity: 0.19;
   }
   #viewer-login {

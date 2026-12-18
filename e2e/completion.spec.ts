@@ -60,6 +60,9 @@ test.describe("p5.js の補完", () => {
     await typeIntoEditor(page, "createCan");
 
     await expect(focusedSuggestion(page)).toContainText("createCanvas");
+    await page.keyboard.press("Escape");
+    await expect(suggestWidget(page)).toBeHidden();
+    await expect(page.locator("#inspector")).toBeVisible();
   });
 
   test("引数のヒントに p5 のシグネチャが出る", async ({ page }) => {

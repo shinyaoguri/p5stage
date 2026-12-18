@@ -56,3 +56,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+#project-identity {
+  min-width: 0;
+  max-width: min(35vw, 24rem);
+}
+#project-author {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--text-label)/1.2 var(--ui-font-family);
+  color: var(--muted);
+}
