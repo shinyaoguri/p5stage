@@ -125,7 +125,8 @@
     // 作業中だけの画像を送る頻度の上限 (#919 / ADR 0144)。鍵は利用者 ID で、1 人あたり 60 秒に
     // 20 回まで (`lib/live/live-frame-rate-limit.ts`)。エディタは 1 作品 15 秒に 1 枚までしか
     // 送らない。期間は `LIVE_FRAME_RATE_LIMIT_PERIOD_SECONDS` と揃える
-    // (`test/live-frame-rate-limit.test.ts` が見る)。
+    // (`test/live-frame-rate-limit.test.ts` が見る)。編集の回ごとの静止画 (#1040) も鍵を分けて
+    // ここで数える (`checkStillRateLimit`)。
     {
       "name": "LIVE_FRAME_RATE_LIMITER",
       "namespace_id": "919001",
