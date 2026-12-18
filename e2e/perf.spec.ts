@@ -12,7 +12,14 @@
  * - **補完が効き始めるまで**: 打てるようになったらすぐ `sketch.js` に `createCan` と打ち、
  *   `createCanvas` の候補が選ばれた状態で出るまで。補完は JavaScript の言語サービス
  *   (`ts.worker`) と p5 の型定義を待つので、打てるまでの道には乗らない読み込みがここに出る。
- *   読み込み開始からの時刻と、打ち始めてからの時間の両方を残す
+ *   読み込み開始からの時刻と、打ち始めてからの時間の両方を残す。**取れない回がある** (60 秒待っても
+ *   出ない。#985) ので、回線ごとに取れた回の数 (観測 k/N) と各回の値を並べ、中央値は取れた回だけで
+ *   出す。中央値だけで前後を比べない (取れた回が減ったのか速くなったのかを区別できない)。
+ *   取れない回の多くは、打ち終わりと TypeScript の補完の登録の競争による。Monaco は JavaScript の
+ *   モデルを作ってから `tsMode` を読み込んで補完を登録するので、フォーカスから 0.1〜0.3 秒のうちに
+ *   打ち終えるこの手順では、登録より先に打ち終わる回がある。登録前の打鍵では TypeScript の補完が
+ *   訊かれず、同じ単語の中で次の文字が打たれるまで訊き直されない (製品側の不具合ではない。
+ *   人の打鍵の速さでは起きにくい)
  * - **LCP**: Largest Contentful Paint (PerformanceObserver で取得する)
  * - **それまでに読んだ JS**: 打てるまでに読み終えたスクリプトの大きさ (展開後) と数
  *
@@ -30,6 +37,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { test, type Browser } from "@playwright/test";
 
 import { editorModifier } from "./helpers";
+import {
+  formatMs,
+  formatObserved,
+  formatRuns,
+  median,
+  summarizeObserved,
+} from "./perf-summary";
 
 const RUNS = 5;
 const OUT = "e2e/perf";
@@ -83,19 +97,6 @@ interface PerfMarks {
   __perfTypingStarted?: number;
   __perfCompletion?: number;
   __perfLcp?: number;
-}
-
-function median(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? (sorted[middle] as number)
-    : ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2;
-}
-
-function medianOrNull(values: readonly (number | null)[]): number | null {
-  const present = values.filter((value): value is number => value !== null);
-  return present.length === 0 ? null : median(present);
 }
 
 /** まっさらなコンテキストで `/edit` を 1 回開いて測る。 */
@@ -221,18 +222,22 @@ test.describe("エディタの体感 @perf", () => {
       for (let run = 0; run < RUNS; run += 1) {
         samples.push(await measure(browser, network));
       }
+      const completion = summarizeObserved(
+        samples.map((sample) => sample.completionMs)
+      );
       results.push({
         network: network.name,
         conditions: network.conditions,
         runs: RUNS,
         typableMs: median(samples.map((sample) => sample.typableMs)),
-        completionMs: medianOrNull(
-          samples.map((sample) => sample.completionMs)
-        ),
-        completionAfterTypingMs: medianOrNull(
+        // 補完が選ばれた状態で出るのを観測できた回の数 (k/N の k。N は runs)。
+        // completionMs・completionAfterTypingMs は、観測できた回だけの中央値。
+        completionObserved: completion.observed,
+        completionMs: completion.median,
+        completionAfterTypingMs: summarizeObserved(
           samples.map((sample) => sample.completionAfterTypingMs)
-        ),
-        lcpMs: medianOrNull(samples.map((sample) => sample.lcpMs)),
+        ).median,
+        lcpMs: summarizeObserved(samples.map((sample) => sample.lcpMs)).median,
         scriptCount: median(samples.map((sample) => sample.scriptCount)),
         scriptKb: Math.round(
           median(samples.map((sample) => sample.scriptBytes)) / 1024
@@ -246,16 +251,15 @@ test.describe("エディタの体感 @perf", () => {
       `${OUT}/result.json`,
       `${JSON.stringify({ results }, null, 2)}\n`
     );
-    const ms = (value: number | null): string =>
-      value === null ? "取れず" : `${value}ms`;
     console.log(
       results
         .map((result) =>
           [
             `/edit — ${result.network} (${result.runs} 回の中央値)`,
-            `  打てるまで: ${ms(result.typableMs)}`,
-            `  補完が効き始めるまで: ${ms(result.completionMs)} (打ち始めてから ${ms(result.completionAfterTypingMs)})`,
-            `  LCP: ${ms(result.lcpMs)}`,
+            `  打てるまで: ${formatMs(result.typableMs)}`,
+            `  補完が効き始めるまで: ${formatMs(result.completionMs)} (打ち始めてから ${formatMs(result.completionAfterTypingMs)})`,
+            `    ${formatObserved({ observed: result.completionObserved, runs: result.runs })} (中央値は観測できた回だけ)。各回: ${formatRuns(result.samples.map((sample) => sample.completionMs))}`,
+            `  LCP: ${formatMs(result.lcpMs)}`,
             `  打てるまでに読んだ JS: ${result.scriptCount} 個 / ${result.scriptKb}KB (展開後)`,
           ].join("\n")
         )
