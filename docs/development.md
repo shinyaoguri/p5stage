@@ -57,7 +57,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | コマンド | 内容 |
 |---|---|
 | `npm run lint` | ESLint (`npm run lint:fix` で直せるものは直す) |
-| `npm run lint:css` | stylelint。ADR 0064 の線 (色は変数だけ・角は 0・影は inset と発光だけ) を `apps/web/src` の CSS と Astro に当てる。移行待ちの一覧 `stylelint-suppressions.json` は #577 で空になった。新しい違反は一覧に足さず直す |
+| `npm run lint:css` | Stylelint。`apps/web/src` の CSS と Astro で色・角・影 (ADR 0064) を検査する。共通メニューとツールバーの 3 ファイルでは[余白の直書き](design-system.md#実装と確認)も検査する。移行待ちの一覧 `stylelint-suppressions.json` は #577 で空になった。新しい違反は一覧に足さず直す |
 | `npm run check:style-suppressions` | 移行待ちの一覧がいまの違反と一致するか (一覧は減る一方で、いまは空) |
 | `npm run check:css-vars` | 本体のページごとに相対 import を辿り、フォールバックの無い `var(--x)` の `--x` がそのページのどこかで定義されているか (#956)。カスタムプロパティはファイルではなく DOM の親子で受け継がれるので、ファイル単位の stylelint では見分けられない「そのレイアウトには定義が無い」を見る。全ページで使う値は `styles/tokens.css` に置く |
 | `npm run format:check` | Prettier (`npm run format` で整形) |

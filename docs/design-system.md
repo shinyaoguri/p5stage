@@ -206,7 +206,12 @@ Astro でページを組み、操作が必要な部分だけに JavaScript を�
 
 [ADR 0161](decisions/0161-ui-import-direction.md) に沿い、ページ → 機能 → 共通 UI → DOM に依存しない計算・型の順で使う。
 保存・実行・認証は機能側に置く。`scripts/ui` と `lib/ui` からの逆向きの参照は ESLint で検査する。
-余白の指定の検査と、配信量や打鍵遅延の見直し基準は[検証中](https://github.com/shinyaoguri/p5stage/issues/402)。
+
+共通メニューとツールバーの余白は、文字の拡大に追従する `--space-*` を使う。メニューの行だけに使う
+上下の余白は部品内に置く。`menu.css`・`bar-menu.css`・`toolbar-button.css` の `margin`・`padding`・
+`gap` とその個別指定は、計算式の中を含めて単位付きの値の直書きを Stylelint で検出する。
+線幅や配置の座標は対象外。ほかの部品への適用と、配信量や打鍵遅延の見直し基準は
+[#402](https://github.com/shinyaoguri/p5stage/issues/402) で検討する。
 
 ### 方針を見直すとき
 

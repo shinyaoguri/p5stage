@@ -76,9 +76,9 @@
 
 @media (width >= 1000px) {
   .toolbar-btn:has(> .toolbar-btn-text) {
-    gap: 0.375rem;
+    gap: var(--space-3);
     width: auto;
-    padding-inline: 0.5rem;
+    padding-inline: var(--space-4);
   }
 
   .toolbar-btn-text {
