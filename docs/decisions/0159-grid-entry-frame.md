@@ -5,7 +5,8 @@
 試行 (2026-12-18)。面の Issue は [#984](https://github.com/shinyaoguri/p5stage/issues/984)。
 [交点](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7799332848)と
 [ホバー](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7812729163)の決定を
-#1033 で反映する。作品名と作者を画像の下に置く比較と変更は #988・#990 に残す。
+#1033 で反映した。札の位置は [#984 の決定](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7849344283)
+で左下のままとした（#990）。白枠の試行は続ける。
 
 ## 文脈
 
@@ -25,6 +26,13 @@
   タッチ、横長の関連作品、リンクのない作品は対象外。札の反転、キーボードの輪、再生とライブの印は保つ。
 - 進入した画像だけに SVG を重ねる。矩形の周長を 4 として、線の長さを 0 から 4 に伸ばす間に
   始点を 2 戻す。寸法が変わっても相対位置が保たれ、作品ごとの監視は要らない。
+
+## 札の位置の比較（2026-12-19）
+
+[#988 の比較](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7845783154)で、左下に重ねる案 A を選んだ。
+直下の案 B（8px）と C（6px）は画像を覆わずに読めるが、小の密度で見渡せる作品は
+見本の 1240px 幅で 24 枚から 18 枚、390px 幅で 6 枚から 4 枚に減る。
+左下の札と画像で一つのリンクにする ADR 0067 の配置を保つ。
 
 ## 確認
 

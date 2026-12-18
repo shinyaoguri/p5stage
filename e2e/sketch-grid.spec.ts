@@ -239,3 +239,47 @@ test.describe("作品の一覧の並び", () => {
     await expect(caption).toHaveCSS("background-color", "rgb(11, 11, 12)");
   });
 });
+
+test("見本帳の作品は左下の札と画像で一つのリンクになり、Tab は一度だけ止まる", async ({
+  page,
+}) => {
+  await page.goto("/design#sketch-grid-h");
+  const shelf = page.locator("#sketch-grid-specimen");
+  await expect(shelf).toBeVisible({ timeout: 3000 });
+  await expect(page.locator("#trial-grid-caption")).toHaveCount(0);
+  await page.evaluate(() => document.fonts.ready);
+  const cards = shelf.locator("a.card");
+  const first = cards.first();
+  const caption = first.locator(".card-caption");
+  await expect(caption.locator(".card-author")).toContainText("@");
+  await expect(first.locator("a,button")).toHaveCount(0);
+  for (const width of [1240, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const gaps = await cards.evaluateAll((links) =>
+      links.map((link) => {
+        const image = link.querySelector(".thumb-box")!.getBoundingClientRect();
+        const label = link
+          .querySelector(".card-caption")!
+          .getBoundingClientRect();
+        return [
+          label.left - image.left,
+          image.bottom - label.bottom,
+          Math.abs(image.width - image.height) < 1,
+          label.right <= image.right,
+        ];
+      })
+    );
+    expect(gaps.length).toBeGreaterThan(1);
+    for (const gap of gaps) expect(gap).toEqual([10, 10, true, true]);
+  }
+  const thumb = first.locator(".thumb");
+  const filter = await thumb.evaluate((el) => getComputedStyle(el).filter);
+  await first.focus();
+  await page.keyboard.press("Tab");
+  await expect(cards.nth(1)).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(first).toBeFocused();
+  await expect(first).toHaveCSS("outline-style", "solid");
+  await expect(caption).toHaveCSS("background-color", "rgb(242, 242, 238)");
+  await expect(thumb).toHaveCSS("filter", filter);
+});

@@ -35,7 +35,7 @@ function drawHoverFrame(box: HTMLElement, offset: number): SVGSVGElement {
 /** ページに 1 組だけ登録する。棚や追加読み込みのカードも同じイベントで扱う。 */
 function startCardHover(): void {
   let last: { x: number; y: number; id: number } | undefined;
-  let active: { area: HTMLElement; frame: SVGSVGElement } | undefined;
+  let active: { card: HTMLAnchorElement; frame: SVGSVGElement } | undefined;
   function clear(): void {
     active?.frame.remove();
     active = undefined;
@@ -51,13 +51,10 @@ function startCardHover(): void {
       return;
     }
     const card = event.target.closest<HTMLAnchorElement>(CARD_SELECTOR);
-    if (!card) return;
+    if (!card || card === active?.card) return;
+    clear();
     const box = card.querySelector<HTMLElement>(".thumb-box");
     if (!box) return;
-    // 説明が画像の外にある見本では、題を経由して画像に入った点から描く。
-    const area = box.hasAttribute("data-hover-area") ? box : card;
-    if (!area.contains(event.target) || area === active?.area) return;
-    clear();
     const bounds = box.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
     const offset = entryOffset(
@@ -65,7 +62,7 @@ function startCardHover(): void {
       { x: event.clientX, y: event.clientY },
       last?.id === event.pointerId ? last : undefined
     );
-    active = { area, frame: drawHoverFrame(box, offset) };
+    active = { card, frame: drawHoverFrame(box, offset) };
   });
   document.addEventListener("pointerout", (event) => {
     if (event.pointerType === "touch") return;
@@ -73,7 +70,7 @@ function startCardHover(): void {
     if (!active) return;
     if (
       event.relatedTarget instanceof Node &&
-      active.area.contains(event.relatedTarget)
+      active.card.contains(event.relatedTarget)
     ) {
       return;
     }

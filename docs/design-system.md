@@ -20,7 +20,7 @@
 |---|---|---|
 | [共通の操作](decisions/0124-hover-feedback.md) | 白黒反転と四隅の L 字で、ポインターのある操作を示す | 採用。作品リンクは下記の例外 |
 | [メニュー](https://github.com/shinyaoguri/p5stage/issues/402#issuecomment-7799129734) | 右上から外枠を描く。外枠の十字は外し、項目の L 字は残す | 採用（[ADR 0154](decisions/0154-menus-as-one-popover-component.md)） |
-| [作品一覧](https://github.com/shinyaoguri/p5stage/issues/984) | 交点の十字を外す。作品名と作者は左下の札を維持 | 十字なしを試行。説明の直下配置は別途比較 |
+| [作品一覧](https://github.com/shinyaoguri/p5stage/issues/984) | 交点の十字を外す。作品名と作者は左下の札を維持 | 札は案 A。交点の十字なしは試行中 |
 | [作品のホバー](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7812729163) | カーソルが画像に入った点から太い白枠を両方向に伸ばす | 8px・200ms で試行（[ADR 0159](decisions/0159-grid-entry-frame.md)） |
 | [トップ](https://github.com/shinyaoguri/p5stage/issues/900#issuecomment-7765443927) | 「棚を巡る」案。行き先の名前をナビに出す | 試行。ステージと個人の公開コレクションは後続 |
 | [エディタ](https://github.com/shinyaoguri/p5stage/issues/794) | 編集がそのまま上演になる。入力中は操作を薄める | 一枚のインスペクタを試行。資料と出力の配置は設計検証中 |
@@ -160,10 +160,9 @@ Tab で外へ移動したとき、実行面を押したときに閉じる。帯�
 **試行中の数値**　太さは 4・6・8px を比較し、白（`--card-frame`）の 8px、200ms（`--dur-card-frame`）で試す。
 白い作品や最小密度での見分けやすさを確かめる。
 
-**次の比較**　作品名を画像の直下、作者をその次に移す案は別に扱う。
-画像と題の間は 6px と 8px、次の行までは 32px から試す。長い題、説明から先に入った場合、追加読み込み後も確認する。
-[比較 #988](https://github.com/shinyaoguri/p5stage/issues/988) の結果を親で選び、
-[実装 #990](https://github.com/shinyaoguri/p5stage/issues/990) で反映する。
+[案 A を選定](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7849344283)。
+[見本帳の作品一覧](https://p5stage.org/design#sketch-grid-h)で、長い題や作者の省略とフォーカスを確認できる。
+スタジオの提出操作が付く一覧と横長の関連欄は、それぞれ固有の配置を保つ。
 
 ### 作品ページとスタジオ
 
