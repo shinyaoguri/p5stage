@@ -187,8 +187,9 @@ test.describe("編集中に配信が切り替わる", () => {
     });
   });
 
-  test("別のタブで保存が進んでいたら上書きせず、手元の変更を残したまま合わせて保存できる", async ({
+  test("別の画面で保存が進んでいたら上書きせず、手元の変更を残したまま合わせて保存できる", async ({
     page,
+    browser,
   }) => {
     await openEditor(page);
     await login(page);
@@ -202,42 +203,59 @@ test.describe("編集中に配信が切り替わる", () => {
     await typeIntoEditor(page, "// EDITED_IN_OLD_TAB");
     await switchDelivery(page);
 
-    // 更新の後に開いたタブ (新しいビルドの画面) で、ファイルを足して保存する。
-    const fresh = await page.context().newPage();
-    await fresh.goto(`/edit?sketch=${id}`);
-    await expect(saveButton(fresh)).toHaveAttribute(
-      "data-save-status",
-      "saved"
-    );
-    await addFile(fresh, "new-tab.js");
-    await typeIntoEditor(fresh, "// WRITTEN_IN_NEW_TAB");
-    await saveAgain(fresh);
+    // 更新の後に開いた別の画面 (新しいビルドの画面) で、ファイルを足して保存する。
+    //
+    // 下書きを共有しない別のブラウザの文脈で開く (#1051)。同じ文脈の別のタブは、古いタブの
+    // 書きかけが作品ごとの下書きの置き場に着いた後に開くと、それを採って始め、開いたときの
+    // 実行で保存まで進める (ADR 0113 決定 2。その振る舞いの是非は #1057)。どちらで始まるかは
+    // 開く時刻で変わり、ここで確かめる約束 (古い画面の保存は断られる・手元の変更は残る・
+    // 合わせると両方残る) はその振る舞いに依らない。
+    const freshContext = await browser.newContext({ baseURL: WEB_ORIGIN });
+    try {
+      const fresh = await freshContext.newPage();
+      await openEditor(fresh);
+      await login(fresh);
+      await fresh.goto(`/edit?sketch=${id}`);
+      await expect(saveButton(fresh)).toHaveAttribute(
+        "data-save-status",
+        "saved"
+      );
+      await addFile(fresh, "new-tab.js");
+      await typeIntoEditor(fresh, "// WRITTEN_IN_NEW_TAB");
+      await saveAgain(fresh);
 
-    // 古いタブの保存は書かずに断られ、保存できたとは言わない。
-    await page.locator("#save").click();
-    await expect(page.locator("#save-conflict-banner")).toBeVisible();
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "error");
-    const kept = await readGistFiles(page.request, gistId);
-    expect(kept["new-tab.js"]).toContain("WRITTEN_IN_NEW_TAB");
-    expect(kept["old-tab.js"]).toBeUndefined();
-    expect(kept["sketch.js"]).not.toContain("EDITED_IN_OLD_TAB");
+      // 古いタブの保存は書かずに断られ、保存できたとは言わない。
+      await page.locator("#save").click();
+      await expect(page.locator("#save-conflict-banner")).toBeVisible();
+      await expect(saveButton(page)).toHaveAttribute(
+        "data-save-status",
+        "error"
+      );
+      const kept = await readGistFiles(page.request, gistId);
+      expect(kept["new-tab.js"]).toContain("WRITTEN_IN_NEW_TAB");
+      expect(kept["old-tab.js"]).toBeUndefined();
+      expect(kept["sketch.js"]).not.toContain("EDITED_IN_OLD_TAB");
 
-    // 手元の変更は画面と下書きに残っている。
-    await expect(fileTab(page, "old-tab.js")).toBeVisible();
-    await expect
-      .poll(() => readDraftFile(page, "old-tab.js"))
-      .toContain("WRITTEN_IN_OLD_TAB");
-    await expect.poll(() => readDraftFile(page)).toContain("EDITED_IN_OLD_TAB");
+      // 手元の変更は画面と下書きに残っている。
+      await expect(fileTab(page, "old-tab.js")).toBeVisible();
+      await expect
+        .poll(() => readDraftFile(page, "old-tab.js"))
+        .toContain("WRITTEN_IN_OLD_TAB");
+      await expect
+        .poll(() => readDraftFile(page))
+        .toContain("EDITED_IN_OLD_TAB");
 
-    // 合わせると、新しいタブの追加も手元の変更も両方残る。
-    await page.locator("#save-conflict-merge").click();
-    await expect(fileTab(page, "new-tab.js")).toBeVisible();
-    await saveAgain(page);
-    const merged = await readGistFiles(page.request, gistId);
-    expect(merged["new-tab.js"]).toContain("WRITTEN_IN_NEW_TAB");
-    expect(merged["old-tab.js"]).toContain("WRITTEN_IN_OLD_TAB");
-    expect(merged["sketch.js"]).toContain("EDITED_IN_OLD_TAB");
-    await fresh.close();
+      // 合わせると、別の画面の追加も手元の変更も両方残る。
+      await page.locator("#save-conflict-merge").click();
+      await expect(fileTab(page, "new-tab.js")).toBeVisible();
+      await saveAgain(page);
+      const merged = await readGistFiles(page.request, gistId);
+      expect(merged["new-tab.js"]).toContain("WRITTEN_IN_NEW_TAB");
+      expect(merged["old-tab.js"]).toContain("WRITTEN_IN_OLD_TAB");
+      expect(merged["sketch.js"]).toContain("EDITED_IN_OLD_TAB");
+    } finally {
+      await freshContext.close();
+    }
   });
 });
 
