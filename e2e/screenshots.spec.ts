@@ -97,6 +97,20 @@ const OUT = "e2e/shots";
 const SHOTS = [
   { file: "editor.png", caption: "エディタとインスペクタ (1280)" },
   {
+    file: "quiet-reference.png",
+    caption:
+      "打鍵中の資料（案 A はパネル全体を薄め、案 B は本文と例を残す。暗い作品） #986",
+  },
+  {
+    file: "quiet-reference-narrow.png",
+    caption: "打鍵中の資料（390px、明るい作品、エラー後に通常ログ） #986",
+  },
+  {
+    file: "quiet-reference-menu.webp",
+    caption:
+      "打鍵中の資料（案 B の固定・打鍵・メニュー開閉・入力への復帰、1/3 速） #986",
+  },
+  {
     file: "inspector-motion.webp",
     caption: "文字サイズの調整、左右の移動、開閉、投影表示と復帰 (#895)",
   },
@@ -987,6 +1001,66 @@ test.describe("画面の証跡 @shots", () => {
     // 撮る前に書く。**撮れなかった画面があっても対応表は残す** — CI 側は
     // ファイルの有無で検出するので、欠けた分は黙って落ちる。
     writeFileSync(`${OUT}/manifest.json`, JSON.stringify(SHOTS, null, 2));
+  });
+
+  test("打鍵中の資料の比較 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1750 });
+    await page.goto("/design#trial-quiet-reference");
+    const trial = page.locator("#trial-quiet-reference");
+    for (const option of await trial.locator("[data-option]").all()) {
+      await option.locator("[data-error]").click();
+      await option.locator("[data-log]").click();
+      await option.locator(".pin").click();
+      await option.locator("textarea").press("Space");
+    }
+    await page.mouse.move(0, 0);
+    await settle(page);
+    await trial.screenshot({ path: shotPath("quiet-reference.png") });
+    await page.setViewportSize({ width: 390, height: 1760 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await trial.getByRole("checkbox").check();
+    await settle(page);
+    await trial.screenshot({ path: shotPath("quiet-reference-narrow.png") });
+  });
+
+  test("打鍵中の資料の比較 (動き) @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const start = Date.now();
+      await page.goto("/design#trial-quiet-reference");
+      const desk = page.locator(
+        '#trial-quiet-reference [data-option="B"] .desk'
+      );
+      await desk.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await settle(page);
+      const clip = (await desk.boundingBox())!;
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Animation.enable");
+      await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 / 3 });
+      const from = (Date.now() - start) / 1000;
+      await desk.locator(".pin").click();
+      await page.mouse.move(0, 0);
+      await desk.locator("textarea").press("Space");
+      await page.waitForTimeout(950);
+      await desk.locator("[popovertarget]").click();
+      await page.waitForTimeout(1050);
+      await desk.locator("[data-return]").click();
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Space");
+      await page.waitForTimeout(850);
+      await saveMotion(page, testInfo, {
+        file: "quiet-reference-menu.webp",
+        from,
+        clip,
+      });
+    } finally {
+      await context.close();
+    }
   });
 
   test("エディタまわり @shots", async ({ page }) => {
