@@ -4,7 +4,8 @@ html {
 }
 @media (width > 540px) {
   html:has(
-      #editor-root:not([data-projecting]) #inspector:not([hidden], [data-left])
+      #editor-root:not([data-projecting])
+        .editor-tool:not([hidden], [data-left])
     ):not(:has(.drawer.is-open))
     #toast-container {
     right: calc(var(--inspector-width) + 2 * var(--inspect-inset));
@@ -15,7 +16,7 @@ html {
   --tools-width: 0px;
   --edge: max(0.5rem, var(--editor-padding));
 }
-#editor-root:has(#inspector[hidden]) {
+#editor-root:has(#editor-tools > :not([hidden])) {
   --tools-width: 10rem;
 }
 /* 作品と分割の基準は常にウィンドウ全体。操作面の位置も開閉も影響させない。 */
@@ -23,7 +24,7 @@ html {
   position: absolute;
   inset: 0;
 }
-#inspector {
+#editor-root .editor-tool {
   position: absolute;
   z-index: 19;
   top: calc(var(--editor-top) + 20px);
@@ -37,12 +38,12 @@ html {
   font: var(--text-meta)/1.5 var(--ui-font-family);
   transition: opacity 0.2s;
 }
-#inspector[data-left] {
+#editor-root .editor-tool[data-left] {
   left: var(--inspect-inset);
   right: auto;
 }
-#inspector[hidden],
-#inspector [hidden] {
+#editor-root .editor-tool[hidden],
+#editor-root .editor-tool [hidden] {
   display: none;
 }
 .inspector-head,
@@ -342,11 +343,11 @@ html {
   }
   /* 重ね表示では下端のコードもパネルの上までスクロールできるようにする。 */
   html[data-layout="overlay"]
-    #editor-root:not([data-projecting]):has(#inspector:not([hidden])) {
+    #editor-root:not([data-projecting]):has(.editor-tool:not([hidden])) {
     --editor-bottom: calc(var(--inspect-height) + 24px);
   }
-  #inspector,
-  #inspector[data-left] {
+  #editor-root .editor-tool,
+  #editor-root .editor-tool[data-left] {
     top: auto;
     bottom: 12px;
     left: 12px;
@@ -484,17 +485,18 @@ html {
   white-space: nowrap;
   font-size: var(--text-label);
 }
-html[data-bar-quiet="true"]
-  :is(#editor-tools, #projection-credit):not(:hover, :focus-within) {
-  opacity: 0.19;
-}
-html[data-bar-quiet="true"] #inspector:not(:hover, :focus-within) {
-  opacity: 0.38;
-}
 #editor-root[data-projecting] {
   --editor-top: 0px;
   --split-header: 0px;
   --file-tabs-height: 0px;
   --code-top: var(--edge);
   --editor-bottom: 4.6rem;
+}
+
+/* メニューから戻ったときに寸法・フォーカス先・購読を組み直さない。 */
+#editor-root:has(#account-menu:popover-open) :is(.editor-tool, #editor-tools) {
+  visibility: hidden;
+}
+html[data-bar-quiet="true"] #projection-credit {
+  opacity: 0.19;
 }

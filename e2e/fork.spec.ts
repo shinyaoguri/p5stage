@@ -322,6 +322,12 @@ test.describe("派生", () => {
     await expectGeneration(page, 1);
     await page.locator("#credit-author").fill("青木 凪");
     await page.locator("#credit-original").fill("水野 遥");
+    const author = page.locator("#project-author");
+    await expect(author).toBeVisible();
+    await expect(author).toHaveText(
+      await page.locator("#viewer-login").innerText()
+    );
+    await expect(author).not.toContainText(AUTHOR);
     const credit = page.locator("#inspector .editor-credits");
     await expect(credit).toContainText("青木 凪 @");
     await expect(credit).toContainText("Original by 水野 遥 @" + AUTHOR);

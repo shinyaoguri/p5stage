@@ -6,6 +6,7 @@ import { ICONS } from "../scripts/ui/toolbar-button";
 import { SETTING_DEFS } from "../scripts/settings/definitions";
 import "../styles/segmented-switch.css";
 import "../styles/editor-inspector.css";
+import "../styles/editor-tools.css";
 
 const sliders = [
   ["fontSize", "文字サイズ", "px"],
@@ -19,7 +20,7 @@ const views = [
 ] as const;
 ---
 
-<aside id="inspector" aria-label="インスペクタ">
+<aside id="inspector" class="editor-tool" aria-label="インスペクタ">
   <div class="inspector-head">
     <div id="save-controls" />
     <button

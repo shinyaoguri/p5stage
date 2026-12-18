@@ -1,5 +1,5 @@
 /** 画面を覆う一枚の操作面。隠しても入力とスクロール位置を保つ。 */
-import { drawFrame } from "../ui/frame";
+import { EditorTools } from "./editor-tools";
 import { createColorSchemeSelect } from "../ui/color-scheme";
 import type { CodeView } from "../../lib/sketches/view-mode";
 import { SETTING_DEFS, type EditorSettings } from "../settings/definitions";
@@ -16,8 +16,12 @@ type Section = "work" | "assets" | "share";
 export class Inspector {
   readonly #root = find("#editor-root");
   readonly #dock = find("#inspector");
-  readonly #open = find("#inspect-open");
-  readonly #close = find("#inspect-close");
+  readonly #tool = {
+    panel: this.#dock,
+    opener: find("#inspect-open"),
+    close: find("#inspect-close"),
+    body: find(".inspector-sections"),
+  };
   readonly #project = find("#project-screen");
   readonly #exit = find("#exit-screen");
   readonly #font = find<HTMLInputElement>("#inspect-font");
@@ -40,9 +44,10 @@ export class Inspector {
   };
   #settings: EditorSettings;
   #view: CodeView;
-  #scroll = 0;
+
   #beforeReveal: () => void = () => {};
   constructor(
+    private readonly tools: EditorTools,
     settings: EditorSettings,
     view: CodeView,
     change: (next: EditorSettings) => void,
@@ -51,18 +56,13 @@ export class Inspector {
   ) {
     this.#settings = settings;
     this.#view = view;
-    drawFrame(this.#dock, "inspector");
+    tools.register(this.#tool);
     const theme = createColorSchemeSelect();
     theme.setAttribute("aria-label", "明暗");
     find("#inspect-theme").appendChild(theme);
     find("#inspect-side").addEventListener("click", () =>
       this.#dock.toggleAttribute("data-left")
     );
-    this.#open.addEventListener("click", () => {
-      this.#show(true);
-      this.#close.focus();
-    });
-    this.#close.addEventListener("click", () => this.#hide());
     this.#project.addEventListener("click", () => {
       this.#root.toggleAttribute("data-projecting", true);
       if (this.#view.code) focusEditor();
@@ -84,16 +84,6 @@ export class Inspector {
       },
       true
     );
-    this.#dock.addEventListener("keydown", (event) => {
-      if (
-        event.key === "Escape" &&
-        !event.defaultPrevented &&
-        !document.querySelector(":popover-open,dialog[open]")
-      ) {
-        event.stopPropagation();
-        this.#hide();
-      }
-    });
     this.#views.overlay.addEventListener("click", () =>
       select({ code: true, split: false })
     );
@@ -143,7 +133,7 @@ export class Inspector {
 
   reveal(key: Section): void {
     this.#beforeReveal();
-    this.#show(true);
+    this.tools.show(this.#tool);
     const section = this.section(key);
     section.scrollIntoView({ block: "start" });
     section
@@ -154,21 +144,8 @@ export class Inspector {
   }
 
   hideOnNarrowScreen(): void {
-    if (window.matchMedia("(width <= 540px)").matches) this.#hide();
-  }
-
-  #show(on: boolean): void {
-    if (this.#dock.hidden === !on) return;
-    const sections = find(".inspector-sections");
-    if (!on) this.#scroll = sections.scrollTop;
-    this.#dock.hidden = !on;
-    this.#open.hidden = on;
-    if (on) sections.scrollTop = this.#scroll;
-  }
-
-  #hide(): void {
-    this.#show(false);
-    this.#open.focus();
+    if (window.matchMedia("(width <= 540px)").matches)
+      this.tools.hide(this.#tool);
   }
 
   #restore(): void {

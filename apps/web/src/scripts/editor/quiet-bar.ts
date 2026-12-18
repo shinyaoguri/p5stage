@@ -37,14 +37,17 @@ export interface QuietBarOptions {
   readonly editorHost: HTMLElement;
   /** 沈める帯。ここにポインタが乗る・押される・フォーカスが入ると戻る。 */
   readonly bar: HTMLElement;
+  readonly tools?: Iterable<HTMLElement>;
+  readonly root?: HTMLElement;
 }
 
 export class QuietBar {
-  readonly #root = document.documentElement;
+  readonly #root: HTMLElement;
   readonly #abort = new AbortController();
   #quiet = false;
 
   constructor(options: QuietBarOptions) {
+    this.#root = options.root ?? document.documentElement;
     const signal = this.#abort.signal;
     // Monaco が打鍵を受けて伝播を止めることがあるので、捕捉の段で拾う。
     options.editorHost.addEventListener(
@@ -55,9 +58,12 @@ export class QuietBar {
       { capture: true, signal }
     );
     const wake = () => this.wake();
-    options.bar.addEventListener("pointerenter", wake, { signal });
-    options.bar.addEventListener("pointerdown", wake, { signal });
-    options.bar.addEventListener("focusin", wake, { signal });
+    // メニューが消えたときの pointerenter は、手が動かなくても届く。
+    for (const area of [options.bar, ...(options.tools ?? [])]) {
+      area.addEventListener("pointermove", wake, { signal });
+      area.addEventListener("pointerdown", wake, { signal });
+      area.addEventListener("focusin", wake, { signal });
+    }
     this.#render();
   }
 

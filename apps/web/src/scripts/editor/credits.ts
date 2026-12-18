@@ -1,6 +1,6 @@
 import type { SketchAboutParent } from "../../lib/sketches/sketch-about";
 
-/** 表示名は投影用の任意入力。このページの外に送らず、スタジオ限定の名前も引かない。 */
+/** 表示名はこの画面用の任意入力。このページの外に送らず、スタジオ限定の名前も引かない。 */
 export class Credits {
   readonly #author =
     document.querySelector<HTMLInputElement>("#credit-author")!;
@@ -29,6 +29,9 @@ export class Credits {
   }
 
   #paint(): void {
+    const author = document.querySelector<HTMLElement>("#project-author")!;
+    author.textContent = this.#login ? "@" + this.#login : "";
+    author.title = author.textContent;
     for (const target of document.querySelectorAll<HTMLElement>(
       ".editor-credits"
     )) {
