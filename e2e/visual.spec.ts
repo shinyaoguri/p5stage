@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { hoverGridCard, openDesignMenu, openGrid } from "./shot-scenes";
+import { compareScene } from "./visual-diff";
 
 const out = "e2e/shots/visual";
 const viewport = { width: 1440, height: 900 };
@@ -39,7 +40,12 @@ const clips = {
   hover: grid,
 };
 
-async function capture(page: Page, scene: keyof typeof clips, target: Locator) {
+async function capture(
+  page: Page,
+  scene: keyof typeof clips,
+  target: Locator,
+  path = `${out}/${scene}.png`
+) {
   await ready(page);
   const clip = clips[scene];
   // 版や環境の違いで対象が領域から外れたら、空の画像同士を一致にしない。
@@ -54,10 +60,23 @@ async function capture(page: Page, scene: keyof typeof clips, target: Locator) {
     throw new Error(`${scene} が撮影範囲外: ${JSON.stringify(box)}`);
   }
   await page.screenshot({
-    path: `${out}/${scene}.png`,
+    path,
     animations: "disabled",
     clip,
   });
+}
+
+async function captureMenu(page: Page, path?: string) {
+  // scrollIntoView の移動量は整数になり、前の節の高さの端数がメニューの位置に残る。
+  // 比較用の撮影だけ、部品の節より前と、節内のメニュー見出しより前をレイアウトから外す。
+  await page.addStyleTag({
+    content:
+      "#design > :has(~ #components), #components > :has(~ #menu-h) { display: none; }",
+  });
+  await ready(page);
+  await page.locator("#menu-h").evaluate((e) => e.scrollIntoView());
+  const panel = await openDesignMenu(page);
+  await capture(page, "menu", panel, path);
 }
 
 test.describe("画像差分 @shots", () => {
@@ -67,11 +86,34 @@ test.describe("画像差分 @shots", () => {
     await page.clock.setFixedTime(new Date(time));
   });
   test("メニュー", async ({ page }) => {
-    await page.goto("/design#menu-h");
-    await ready(page);
-    await page.locator("#menu-h").evaluate((e) => e.scrollIntoView());
-    const panel = await openDesignMenu(page);
-    await capture(page, "menu", panel);
+    await page.goto("/design");
+    await captureMenu(page);
+  });
+  test("メニューの前の行高は差に出ず、ボタンとの間隔は差に出る", async ({
+    page,
+  }, testInfo) => {
+    // PR に載せる画像とは別の場所で、同じ撮影と画素比較を試す (#1066)。
+    const before = testInfo.outputPath("before.png");
+    const after = testInfo.outputPath("after.png");
+    const diff = testInfo.outputPath("diff.png");
+    await page.goto("/design");
+    await captureMenu(page, before);
+
+    await page.reload();
+    await page.locator("#sizes ul").evaluate((list) => {
+      const row = document.createElement("li");
+      row.style.height = "20.5px";
+      list.append(row);
+    });
+    await captureMenu(page, after);
+    expect((await compareScene(before, after, diff)).kind).toBe("same");
+
+    await page.reload();
+    await page
+      .locator("#design-menu-dynamic-panel")
+      .evaluate((el) => el.style.setProperty("--menu-anchor-gap", "14px"));
+    await captureMenu(page, after);
+    expect((await compareScene(before, after, diff)).kind).toBe("changed");
   });
   test("同意ダイアログ", async ({ page }) => {
     await openGrid(page);
