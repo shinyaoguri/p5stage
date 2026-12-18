@@ -359,6 +359,9 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          # PR のマージ結果とその親 (base) を同じ runner で撮る。
+          fetch-depth: 2
       - uses: ./.github/actions/setup-playwright
 
       # 動きの証跡 (アニメーション WebP — #297) は、録画 (webm) を ffmpeg で連番にして
@@ -397,6 +400,37 @@ jobs:
             exit 1
           }
 
+      # マージ結果は上の @shots で撮影済み。base のビルド・依存・D1 は別にし、
+      # 撮影手順は初回の導入 PR から同じものを使う。固定ポートを共有するので順に実行。
+      - name: 画像差分用に base を撮る
+        id: visual-base
+        continue-on-error: true
+        timeout-minutes: 7
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eo pipefail
+          base="$RUNNER_TEMP/visual-base"
+          mkdir "$base"
+          git archive "$BASE_SHA" | tar -x -C "$base"
+          cp e2e/visual.spec.ts e2e/shot-scenes.ts "$base/e2e/"
+          cd "$base"
+          ./scripts/npm-ci.sh
+          SHOTS=1 GITHUB_SHA="$BASE_SHA" npx playwright test e2e/visual.spec.ts --project=chromium
+
+      - name: 画像差分をジョブ要約と画面の証跡に加える
+        id: visual-report
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ! node e2e/visual-diff.ts "$RUNNER_TEMP/visual-base/e2e/shots/visual" > visual.md; then
+            echo '画像差分は比較不能です。比較処理のログを確認してください。' > visual.md
+          fi
+          echo >> visual.md
+          echo "base \`$BASE_SHA\` → merge \`$GITHUB_SHA\` ($RUNNER_OS / $RUNNER_ARCH、Node $(node -v))" >> visual.md
+          cat visual.md >> "$GITHUB_STEP_SUMMARY"
+
       # **Gyazo へ上げる。** GitHub は外部 URL の画像しか本文に描かないので、
       # artifact (zip) では「落として開く」手間が要る。**PR を開いたその場で見える**
       # ことが要点なので、リポジトリに画像をコミットしない前提のまま貼れる置き場を使う。
@@ -423,7 +457,11 @@ jobs:
           # manifest にあるのに貼れない場面 (撮れていない・上げられなかった) の説明。
           # 撮影のステップが通っても欠けることがある (動きの道具が無い・Gyazo の失敗)。
           : > shots-missing.txt
-          if [ ! -f e2e/shots/manifest.json ]; then
+          manifests=()
+          for manifest in e2e/shots/visual/manifest.json e2e/shots/manifest.json; do
+            if [ -f "$manifest" ]; then manifests+=("$manifest"); fi
+          done
+          if [ "${#manifests[@]}" -eq 0 ]; then
             echo "::warning::画面の証跡が撮れていません"
             exit 0
           fi
@@ -456,7 +494,7 @@ jobs:
               continue
             fi
             printf '%s\t%s\n' "$caption" "$url" >> shots.tsv
-          done < <(jq -r '.[] | [.file, .caption] | @tsv' e2e/shots/manifest.json)
+          done < <(jq -r '.[] | [.file, .caption] | @tsv' "${manifests[@]}")
 
           if [ ! -s shots.tsv ]; then
             echo "::warning::Gyazo へ上げられた証跡がありません"
@@ -518,6 +556,10 @@ jobs:
                     "",
                   ]
                 : []),
+              existsSync("visual.md")
+                ? readFileSync("visual.md", "utf8")
+                : "画像差分は比較不能です。",
+              "",
               ...shots.flatMap(({ caption, url }) => [
                 `**${caption}**`,
                 "",

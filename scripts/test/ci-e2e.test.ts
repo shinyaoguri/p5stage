@@ -170,3 +170,32 @@ it.each([
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+it("画像差分は文書のみを除く PR の shots に閉じ、共有用の秘密なしでも要約する", () => {
+  expect(jobs.shots.if).toContain("needs.scope.outputs.docs_only != 'true'");
+  expect(jobs.shots.permissions).toEqual({
+    contents: "read",
+    "pull-requests": "write",
+  });
+  const step = (id: string) =>
+    jobs.shots.steps.find((s: { id?: string }) => s.id === id);
+  for (const id of ["visual-base", "visual-report"]) {
+    expect(step(id)["continue-on-error"]).toBe(true);
+    expect(JSON.stringify(step(id))).not.toContain("secrets.");
+  }
+  expect(step("visual-base").env.BASE_SHA).toContain(
+    "github.event.pull_request.base.sha"
+  );
+  expect(step("visual-report").run).toContain("GITHUB_STEP_SUMMARY");
+  const cwd = mkdtempSync(join(tmpdir(), "visual-summary-"));
+  try {
+    const proc = spawnSync("bash", ["-ec", step("shots").run], {
+      cwd,
+      env: { PATH: process.env.PATH },
+    });
+    expect(proc.status).toBe(0);
+    expect(proc.stdout.toString()).toContain("共有しません");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

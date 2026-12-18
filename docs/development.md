@@ -262,6 +262,27 @@ main の push では、各台でそれでも落ちたテストだけを `--last-
 
 `e2e-flaky-<番号>` は揺れも失敗も無い回には残らない。
 
+### PR の画像差分
+
+文書のみを除く PR の `shots` で、base SHA とマージ結果のメニュー全開・同意ダイアログ・
+作品一覧 (通常と白枠完成時) を同じ runner で撮る。[ADR 0160](decisions/0160-pr-visual-diff.md) の試行中。
+ジョブ要約で SHA・環境と各場面の結果を確認する。Gyazo が使えるときは PR の既存の証跡に、
+変わった場面だけ変更前・変更後・差分 (ピンクが変化した画素) と画素数を加える。
+画像の寸法違いも差分に含む。「比較不能」は撮影・比較のログを確認する。共有できない場合も要約は残る。
+
+手元で再現するには、同じ端末で比較元と変更後の作業ディレクトリを分け、それぞれで `npm ci` を済ませる。
+変更後の `e2e/visual.spec.ts` と `e2e/shot-scenes.ts` を比較元の検証用コピーにも置く。
+両方で順に次の 1 行目を実行し、撮影が成功したら変更後のディレクトリで 2 行目を実行する。
+
+```bash
+SHOTS=1 npx playwright test e2e/visual.spec.ts --project=chromium
+node e2e/visual-diff.ts ../base/e2e/shots/visual
+```
+
+`../base` は比較元の場所に置き換える。確認する画像は `e2e/shots/visual/manifest.json` に列挙される。
+画像は Git に入れない。差分の有無だけでは採否を決めず、[最新の決定](#見た目の判断の進め方)と照合する。
+動きは `e2e/appear.spec.ts`・`e2e/sketch-grid.spec.ts` と WebP を見る。
+
 ### 揺れの多いテストを隔離して直す
 
 **基準: 直近 7 日で 3 回揺れたテスト** (ADR 0104 の決定 4)。数えるのは、再試行で通った回 (main・PR を
