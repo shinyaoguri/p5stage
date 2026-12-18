@@ -46,6 +46,7 @@ import {
   openSideDrawer,
   openSketchGistId,
   openEditDrawer,
+  replaceEditorContent,
   saveAgain,
   saveNewSketch,
   setProjectName,
@@ -2210,25 +2211,35 @@ test.describe("画面の証跡 @shots", () => {
     page,
     browser,
   }) => {
+    // 主催とメンバーで 3 作品を保存し、同じ配信を開いたまま 9 枚撮る。
+    // CI では準備を含めると 30 秒を超えるので、この撮影だけ長く取る (#1064)。
+    test.setTimeout(60_000);
     // スタジオのページはコレクションをフォルダとして並べ、コレクションのページは作業中と
     // 出された作品を 1 つの格子に混ぜる (#762 / #917)。作業中は、作業中を見せ合う
     // コレクションに出した作品をメンバーがエディタで開いて作る (ADR 0131)。
     await page.setViewportSize({ width: 1280, height: 800 });
     const id = await createStudioAsHost(page, { title: "もくもく会 1 月" });
     await openEditor(page);
-    await typeIntoEditor(
+    await replaceEditorContent(
       page,
       "function setup(){ createCanvas(200,200); noStroke(); } function draw(){ background(240); fill(30, 120, 200); circle(100, 100, 120); }"
     );
     const pick = await saveNewSketch(page, "主催の見本", "public");
     await gotoStudio(page, id);
+    const collectionTitle = "第 1 回 ノイズで描く";
     await addCollection(page, {
-      title: "第 1 回 ノイズで描く",
+      title: collectionTitle,
       deadline: "2099-01-20T23:59",
       shareWork: true,
     });
+    // 作成直後の URL を使い、提出・撮影のたびにフォルダの一覧を読み直さずに済ませる。
+    const collectionUrl = page.url();
+    const openCollection = async (target: Page) => {
+      await target.goto(collectionUrl);
+      await expect(collection(target, collectionTitle)).toBeVisible();
+    };
     const cid =
-      (await collection(page, "第 1 回 ノイズで描く").getAttribute(
+      (await collection(page, collectionTitle).getAttribute(
         "data-collection-id"
       )) ?? "";
     await callApi(
@@ -2259,10 +2270,10 @@ test.describe("画面の証跡 @shots", () => {
         ],
       ] as const) {
         await openEditor(member);
-        await typeIntoEditor(member, code);
+        await replaceEditorContent(member, code);
         const sketchId = await saveNewSketch(member, title, "public");
-        await gotoStudio(member, id);
-        await addOwn(member, "第 1 回 ノイズで描く", { id: sketchId, title });
+        await openCollection(member);
+        await addOwn(member, collectionTitle, { id: sketchId, title });
         sketches.push({ id: sketchId, title });
       }
       // 1 つ目をエディタで開いている間、見せ合うコレクションでは作業中になる。
@@ -2291,7 +2302,7 @@ test.describe("画面の証跡 @shots", () => {
       await expect
         .poll(async () => {
           await gotoStudio(page);
-          return folder(page, "第 1 回 ノイズで描く")
+          return folder(page, collectionTitle)
             .locator("[data-folder-working]")
             .count();
         })
@@ -2320,7 +2331,7 @@ test.describe("画面の証跡 @shots", () => {
           path: `${OUT}/studio-folders-${scheme}.png`,
         });
 
-        await gotoCollection(page, "第 1 回 ノイズで描く");
+        await openCollection(page);
         await expect(
           page.locator("[data-entries] li[data-working]")
         ).toHaveCount(1);
@@ -2342,7 +2353,7 @@ test.describe("画面の証跡 @shots", () => {
       }
       await page.emulateMedia({ colorScheme: "light" });
       await page.setViewportSize({ width: 390, height: 844 });
-      await gotoCollection(page, "第 1 回 ノイズで描く");
+      await openCollection(page);
       await openFocus(page);
       await page.screenshot({
         path: `${OUT}/studio-collection-focus-narrow.png`,
