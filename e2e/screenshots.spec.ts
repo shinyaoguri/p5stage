@@ -250,13 +250,13 @@ const SHOTS = [
     caption: "見本帳 /design (暗 — トークンと共通部品 #571)",
   },
   { file: "design-light.png", caption: "見本帳 /design (明)" },
-  { file: "caption-A.png", caption: "作品と札の案 A（左下、暗） #988" },
-  { file: "caption-B.png", caption: "作品と札の案 B（直下 8px、暗） #988" },
-  { file: "caption-C.png", caption: "作品と札の案 C（直下 6px、暗） #988" },
-  { file: "caption-narrow.png", caption: "作品と札の案 B（390px、明） #988" },
   {
-    file: "caption-entry.webp",
-    caption: "左から画像へ、次に題から画像へ入る白枠（案 B、1/5 速） #988",
+    file: "grid-caption.png",
+    caption: "作品一覧の左下の札とライブの印（案 A、暗） #990",
+  },
+  {
+    file: "grid-caption-narrow.png",
+    caption: "作品一覧の左下の札（案 A、390px、明） #990",
   },
   {
     file: "profile-look-wide.png",
@@ -1542,62 +1542,18 @@ test.describe("画面の証跡 @shots", () => {
     });
   });
 
-  test("作品と札の比較 @shots", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 1200 });
-    await page.goto("/design#trial-grid-caption");
-    const trial = page.locator("#trial-grid-caption");
-    await settle(page);
-    for (const option of ["A", "B", "C"] as const) {
-      await trial.locator(`[value="${option}"]`).check();
-      await page.mouse.move(0, 0);
-      await trial.screenshot({ path: shotPath(`caption-${option}.png`) });
-    }
-    await page.setViewportSize({ width: 390, height: 1300 });
-    await page.emulateMedia({ colorScheme: "light" });
-    await trial.locator('[value="B"]').check();
-    await trial.screenshot({ path: shotPath("caption-narrow.png") });
-  });
-
-  test("作品と札の比較 (動き) @shots", async ({ browser }, testInfo) => {
-    const context = await browser.newContext({
-      baseURL: WEB_ORIGIN,
-      viewport: MOTION_VIEWPORT,
-      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
-    });
-    try {
-      const page = await context.newPage();
-      const start = Date.now();
-      await page.goto("/design#trial-grid-caption");
-      const trial = page.locator("#trial-grid-caption");
-      await trial.locator('[value="B"]').check();
-      await trial
-        .locator(".samples")
-        .evaluate((el) => el.scrollIntoView({ block: "center" }));
+  test("作品一覧の左下の札 @shots", async ({ page }) => {
+    await page.goto("/design#sketch-grid-h");
+    const sample = page.locator("#sketch-grid-specimen");
+    for (const [width, colorScheme, file] of [
+      [1280, "dark", "grid-caption.png"],
+      [390, "light", "grid-caption-narrow.png"],
+    ] as const) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.emulateMedia({ colorScheme });
+      await sample.evaluate((el) => el.scrollIntoView({ block: "center" }));
       await settle(page);
-      const first = (await trial.locator(".thumb-box").first().boundingBox())!;
-      const cdp = await context.newCDPSession(page);
-      await cdp.send("Animation.enable");
-      await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.2 });
-      const from = (Date.now() - start) / 1000;
-      await page.mouse.move(first.x - 3, first.y + first.height / 4);
-      await page.mouse.move(first.x + 12, first.y + first.height / 4);
-      await page.waitForTimeout(1250);
-      const x = first.x + first.width * 0.7;
-      await page.mouse.move(x, first.y + first.height + 16);
-      await page.waitForTimeout(400);
-      await page.mouse.move(x, first.y + first.height - 15);
-      await page.waitForTimeout(1250);
-      await saveMotion(page, testInfo, {
-        file: "caption-entry.webp",
-        from,
-        clip: {
-          ...first,
-          width: first.width * 2 + 2,
-          height: first.height + 60,
-        },
-      });
-    } finally {
-      await context.close();
+      await sample.screenshot({ path: shotPath(file) });
     }
   });
 
