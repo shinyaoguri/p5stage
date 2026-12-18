@@ -60,8 +60,11 @@ import { lastRevision } from "../../../../lib/sketches/gist-outbox";
 import {
   chooseSaveRoute,
   commitPushedRevision,
+  readSyncView,
   syncingKeptNames,
+  type SyncView,
 } from "../../../../lib/sketches/push-save-flow";
+import type { SyncSignal } from "../../../../lib/sketches/gist-sync-queue";
 import { githubOrigins } from "../../../../lib/session/context";
 import { studioTieFor } from "../../../../lib/studios/live-tie";
 import { isSketchId } from "../../../../lib/sketches/id";
@@ -384,6 +387,24 @@ async function updateAttached(
   return { revision };
 }
 
+/**
+ * Gist へ後から送る作品の同期の様子 (#1041)。応答の `sync` に載せ、エディタが保存のボタンの
+ * 説明に「未同期 n 版」などを出す。**読めなくても保存・読み込みは成功にする** — 版は控えに
+ * 残っていて、エディタは様子を出さないだけ。
+ */
+async function syncViewOrNull(
+  ownerId: number,
+  gistId: string,
+  signal: SyncSignal | null = null
+): Promise<SyncView | null> {
+  try {
+    return await readSyncView(ownerId, gistId, signal);
+  } catch (error) {
+    console.error("Gist への同期の様子を読めませんでした", gistId, error);
+    return null;
+  }
+}
+
 /** コピーを書けず、版をどこにも残せなかった。Gist へ後から送る保存 (#1014) だけが返す。 */
 function revisionUnstored(): Response {
   return jsonError(
@@ -395,7 +416,9 @@ function revisionUnstored(): Response {
 
 /**
  * Gist へ後から送る保存 (#1014 / ADR 0153)。GitHub は叩かず、版を R2・台帳・控えに書いて
- * 作者の DO を起こす。応答の形は PATCH の経路と同じで、エディタは区別しない。
+ * 作者の DO を起こす。応答の形は PATCH の経路と同じで、同期の様子 (`sync` — #1041) を足す。
+ * エディタは `sync` があれば保存のボタンの説明に未同期の版や止めた理由を出し、届くまで
+ * 確かめ直す。
  *
  * 保存の上限 (#960 / ADR 0148) は PATCH の経路と同じく、編集元を比べた後・書く直前に数える。
  */
@@ -454,6 +477,7 @@ async function saveByPush(
       committedAt: result.committedAt,
     },
     published: true,
+    sync: await syncViewOrNull(sketch.ownerId, gistId, result.signal),
   });
 }
 
@@ -697,6 +721,8 @@ async function pushedContent(
     files,
     // コピーに載らない、中身を読めずに Gist に残しているファイル (#1020)。
     truncated: kept,
+    // 開いた時点の未同期の版と止めた理由 (#1041)。エディタは保存のボタンの説明に出す。
+    sync: await syncViewOrNull(sketch.ownerId, gistId),
   });
 }
 

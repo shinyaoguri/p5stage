@@ -32,7 +32,9 @@ import {
   markUrgent,
   readOutbox,
   readSyncState,
+  readSyncStatus,
   startSync,
+  stopSync,
   type AppendResult,
   type OutboxExtras,
 } from "../src/lib/sketches/gist-outbox";
@@ -40,7 +42,9 @@ import { GistSyncQueue } from "../src/lib/sketches/gist-sync-queue";
 import {
   MAX_SYNC_REVISIONS,
   RETRY_BASE_MS,
+  signedOutAfter,
   SYNC_INTERVAL_MS,
+  type SyncOutcome,
 } from "../src/lib/sketches/gist-sync";
 import { retainRevisions } from "../src/lib/sketches/revision-retention";
 import { putRevision, revisionKey } from "../src/lib/sketches/revision-store";
@@ -686,6 +690,51 @@ describe("作者のセッション", () => {
     expectHistory(gist, base, revisions);
   });
 
+  it("認証を断られたら送れずにいる印を立て、保存の合図では下ろさず、ログインし直しで下ろす (#1041)", async () => {
+    await login();
+    const gist = await sketchWithGist();
+    const base = gist.tip();
+    const revisions = await acceptMany(GIST_A, base, 1);
+    gist.override = () => new Response("", { status: 401 });
+    expect(await wake()).toEqual({ signedOut: false });
+    await runUntil(START + SYNC_INTERVAL_MS);
+    expect(await queueOf(ALICE).queue.status()).toEqual({ signedOut: true });
+
+    // 保存のたびの合図 (`wake`) では下ろさない。トークンはまだ通らない。
+    expect(await wake()).toEqual({ signedOut: true });
+    await runUntil(START + 10 * SYNC_INTERVAL_MS);
+    expect(await queueOf(ALICE).queue.status()).toEqual({ signedOut: true });
+
+    // ログインし直した合図で下ろす。送るのは断られた後の待ちが明けてから。
+    gist.override = null;
+    await login(ALICE, "fresh");
+    expect(await queueOf(ALICE).queue.wake(ALICE, false, true)).toEqual({
+      signedOut: false,
+    });
+    await runUntil(Date.now() + SYNC_INTERVAL_MS);
+    expectHistory(gist, base, revisions);
+    expect(await queueOf(ALICE).queue.status()).toEqual({ signedOut: false });
+  });
+
+  it("送れずにいる印は、ログインし直さなくても届いたら下ろす。トークンが無いときも立てる", async () => {
+    const cookie = await login();
+    const gist = await sketchWithGist();
+    const base = gist.tip();
+    const revisions = await acceptMany(GIST_A, base, 2);
+    await deleteSession(db, cookie);
+    await wake();
+    await runUntil(START + SYNC_INTERVAL_MS);
+    expect(gist.requests).toHaveLength(0);
+    expect(await queueOf(ALICE).queue.status()).toEqual({ signedOut: true });
+
+    // 別の端末のセッションが残っていた (合図はログインからではなく保存から)。
+    await login(ALICE, "other-device");
+    await wake();
+    await runUntil(Date.now() + SYNC_INTERVAL_MS);
+    expectHistory(gist, base, revisions);
+    expect(await queueOf(ALICE).queue.status()).toEqual({ signedOut: false });
+  });
+
   it("期限の切れたセッションと、開かない封筒は使わない", async () => {
     const key = await deriveTokenKey("secret");
     await login();
@@ -725,6 +774,83 @@ describe("作者のセッション", () => {
     const now = START + 1000;
     expect(await listStalledAuthors(db, now, now, 10)).toEqual([ALICE]);
     expect(await listStalledAuthors(db, START, now, 10)).toEqual([]);
+  });
+});
+
+describe("送れずにいる印の改め方 (#1041)", () => {
+  const cases: [string, SyncOutcome, boolean, boolean][] = [
+    ["トークンが無い・断られた", { kind: "signed_out" }, false, true],
+    ["届いた", { kind: "synced", gistId: GIST_A, revisions: 1 }, true, false],
+    [
+      "GitHub の答えで止めた (トークンは通った)",
+      { kind: "stopped", gistId: GIST_A, reason: "diverged" },
+      true,
+      false,
+    ],
+    [
+      "GitHub が中身を断った (トークンは通った)",
+      { kind: "stopped", gistId: GIST_A, reason: "rejected" },
+      true,
+      false,
+    ],
+    [
+      "送る前に止めた (トークンは分からない)",
+      { kind: "stopped", gistId: GIST_A, reason: "missing_copy" },
+      true,
+      true,
+    ],
+    [
+      "待ってやり直す",
+      { kind: "retry", gistId: GIST_A, cause: "unavailable" },
+      true,
+      true,
+    ],
+    ["送る版が無い", { kind: "idle" }, true, true],
+    ["まだ送る時刻ではない", { kind: "early" }, false, false],
+  ];
+  it.each(cases)("%s", (_, outcome, previous, expected) => {
+    expect(signedOutAfter(previous, outcome)).toBe(expected);
+  });
+});
+
+describe("エディタに見せる控えの様子 (#1041)", () => {
+  it("同期していない Gist は null、版の数と止めた理由を返し、届いたら 0 版", async () => {
+    expect(await readSyncStatus(db, GIST_A)).toBeNull();
+    await login();
+    const gist = await sketchWithGist();
+    expect(await readSyncStatus(db, GIST_A)).toEqual({
+      pending: 0,
+      stopped: null,
+    });
+
+    await acceptMany(GIST_A, gist.tip(), 3);
+    expect(await readSyncStatus(db, GIST_A)).toEqual({
+      pending: 3,
+      stopped: null,
+    });
+
+    await wake();
+    await runUntil(Date.now());
+    expect(await readSyncStatus(db, GIST_A)).toEqual({
+      pending: 0,
+      stopped: null,
+    });
+
+    await acceptMany(GIST_A, gist.tip(), 1, 4);
+    await stopSync(db, GIST_A, "diverged", null, Date.now());
+    expect(await readSyncStatus(db, GIST_A)).toEqual({
+      pending: 1,
+      stopped: "diverged",
+    });
+  });
+
+  it("ほかの Gist の控えを数えない", async () => {
+    const gist = await sketchWithGist();
+    const other = await sketchWithGist(GIST_B, BOB);
+    await acceptMany(GIST_A, gist.tip(), 2);
+    await accept(GIST_B, other.tip(), sketchFiles(1), { userId: BOB });
+    expect((await readSyncStatus(db, GIST_A))?.pending).toBe(2);
+    expect((await readSyncStatus(db, GIST_B))?.pending).toBe(1);
   });
 });
 

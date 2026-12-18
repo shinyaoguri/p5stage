@@ -59,6 +59,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run lint` | ESLint (`npm run lint:fix` で直せるものは直す) |
 | `npm run lint:css` | stylelint。ADR 0064 の線 (色は変数だけ・角は 0・影は inset と発光だけ) を `apps/web/src` の CSS と Astro に当てる。移行待ちの一覧 `stylelint-suppressions.json` は #577 で空になった。新しい違反は一覧に足さず直す |
 | `npm run check:style-suppressions` | 移行待ちの一覧がいまの違反と一致するか (一覧は減る一方で、いまは空) |
+| `npm run check:css-vars` | 本体のページごとに相対 import を辿り、フォールバックの無い `var(--x)` の `--x` がそのページのどこかで定義されているか (#956)。カスタムプロパティはファイルではなく DOM の親子で受け継がれるので、ファイル単位の stylelint では見分けられない「そのレイアウトには定義が無い」を見る。全ページで使う値は `styles/tokens.css` に置く |
 | `npm run format:check` | Prettier (`npm run format` で整形) |
 | `npm run check:numbering` | ADR・マイグレーションの番号の重なり (並行 PR のマージで起きる) |
 | `npm run check:adr` | ADR の書式 (ADR 0000 の追記)。全 ADR の状態が語彙 (試行 / 採用 / 廃止 / 置換) で始まり試行に日付があるか、新しい ADR (0049 以降) に「関係する ADR」の節があるか。`-- --stale-trials=7` で 7 日を過ぎた試行も挙げる (週次の freshness が回す) |

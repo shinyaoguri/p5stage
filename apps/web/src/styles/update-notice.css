@@ -17,7 +17,8 @@
   border: var(--stroke-rule) solid
     color-mix(in srgb, var(--info) 60%, transparent);
   color: var(--info);
-  font-family: var(--ui-font-family);
+  /* エディタの外 (作品のページ・/design) では本文の書体を受け継ぐ */
+  font-family: var(--ui-font-family, inherit);
   font-size: var(--text-label);
   white-space: nowrap;
 }
