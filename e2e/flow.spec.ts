@@ -168,6 +168,29 @@ test.describe("ログインの一連の流れ", () => {
     expect(session?.domain).toBe("localhost");
   });
 
+  test("login() は戻り先の画面がログイン済みの姿になり、エディタが組み上がってから戻る", async ({
+    page,
+  }) => {
+    // #1036: コールバックの応答を受けた時点で戻ると、直後の操作が着地前の古い画面や
+    // 組み上がる前のエディタに当たる。戻り先でログイン状態を引くのを遅らせ、その間に
+    // 戻ってこないことを見る。openEditor の後に仕掛けるので、遅れるのは戻り先だけ。
+    await openEditor(page);
+    await page.route("**/api/auth/session", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
+
+    await login(page);
+
+    // 待たずに読む。待つと、戻った時点で整っていなかったことを見逃す。
+    expect(
+      await page
+        .locator("#logout")
+        .evaluate((element) => element.hasAttribute("hidden"))
+    ).toBe(false);
+    expect(await page.locator("#run").count()).toBe(1);
+  });
+
   test("ログアウトすると未ログインに戻る", async ({ page }) => {
     await signedInEditor(page);
 

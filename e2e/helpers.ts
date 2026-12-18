@@ -192,6 +192,16 @@ export async function login(page: Page): Promise<void> {
     page.locator("#login-consent .account-consent-proceed").click()
   );
 
+  // completeLogin はコールバックの応答で戻るので、戻り先への遷移はまだ着地していない
+  // ことがある (#1036)。戻り先が同じ URL (/edit → /edit) だと URL でも見分けられない。
+  // ログイン前の画面にはログアウトが出ないので、出たことを**戻り先に着いた**印にする。
+  await expect(page.locator("#logout:not([hidden])")).toBeAttached();
+  // エディタの組み上げはログイン状態の取得と互いに待たずに走る (edit.astro の
+  // initAccount)。実行ボタンは名前を入れる直前に作られ、そこから最初の実行までは
+  // 待ちを挟まない。これを待たずに名前を打つと、後から入る名前に上書きされる。
+  if ((await page.locator("#editor-root").count()) > 0) {
+    await expect(runButton(page)).toBeAttached();
+  }
   await expect(accountMenuToggle(page)).toBeVisible();
 }
 
