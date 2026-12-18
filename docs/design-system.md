@@ -19,7 +19,7 @@
 | 対象 | 方針 | 状況 |
 |---|---|---|
 | [共通の操作](decisions/0124-hover-feedback.md) | 白黒反転と四隅の L 字で、ポインターのある操作を示す | 採用。作品リンクは下記の例外 |
-| [メニュー](https://github.com/shinyaoguri/p5stage/issues/402#issuecomment-7799129734) | 右上から外枠を描く。外枠の十字は外し、項目の L 字は残す | 開閉の共通化は採用。十字の削除は反映待ち |
+| [メニュー](https://github.com/shinyaoguri/p5stage/issues/402#issuecomment-7799129734) | 右上から外枠を描く。外枠の十字は外し、項目の L 字は残す | 採用（[ADR 0154](decisions/0154-menus-as-one-popover-component.md)） |
 | [作品一覧](https://github.com/shinyaoguri/p5stage/issues/984) | 交点の十字を外し、画像の直下に作品名、次に作者を置く | 反映待ち。余白を比較する |
 | [作品のホバー](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7812729163) | カーソルが画像に入った点から太い白枠を両方向に伸ばす | 反映待ち。太さを実物で確かめる |
 | [トップ](https://github.com/shinyaoguri/p5stage/issues/900#issuecomment-7765443927) | 「棚を巡る」案。行き先の名前をナビに出す | 試行。ステージと個人の公開コレクションは後続 |
@@ -97,10 +97,8 @@
 閉じるときはパネル全体を 200ms で薄く消す。標準の `popover` を使い、外側のクリック、Esc、
 Tab で外へ移動したとき、実行面を押したときに閉じる。帯の静的なリンクは JavaScript 無効時も開けるようにする。
 
-> **反映待ち**　[外枠の決定](https://github.com/shinyaoguri/p5stage/issues/402#issuecomment-7799129734)は
-> [#989 にも記録済み](https://github.com/shinyaoguri/p5stage/issues/989#issuecomment-7799140123)。
-> [ADR 0154](decisions/0154-menus-as-one-popover-component.md) と
-> [メニューの描画順](../apps/web/src/lib/ui/appear-schedule.ts)には、以前の十字を出す処理が残っている。
+[外枠の決定](https://github.com/shinyaoguri/p5stage/issues/402#issuecomment-7799129734)に従い、
+項目の L 字を見分けやすくするために外枠は四辺だけを描く。見本帳の [HTML と JavaScript の両方のメニュー](https://p5stage.org/design#menu-h)で確認できる。
 
 **確認ダイアログ**は四隅の十字 → 線 → 中身の順に開く。中身が 1 項目で 440ms、以後 1 項目ごとに 40ms 足す。
 答えは右寄せで「やめる」「主操作」の順。取り消せない操作の色は答えのボタンに使う。

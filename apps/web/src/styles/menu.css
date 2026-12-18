@@ -9,7 +9,7 @@
  * 一般化した。
  *
  * 見た目は ADR 0064: 地 `--bg` に 1.5px の墨の枠、角は 0、影も半透明も blur も使わない。
- * **枠と地は SVG が描く** (scripts/ui/frame.ts。十字と同じ座標で描くため)。ここで
+ * **枠と地は SVG が描く** (scripts/ui/frame.ts。外枠の十字は省く)。ここで
  * `border` / `background` を付けると二重になる。
  */
 
@@ -23,8 +23,8 @@
  * 外側: 置き場所・開閉・枠 (SVG の基準)。`popover` で top layer に出る (ADR 0154)。
  *
  * 置き場所は開閉ボタンのすぐ下、右端をそろえる。ボタンの位置は JS が開くたびに
- * `--menu-top` / `--menu-right` で渡す (scripts/ui/menu.ts)。ボタンとの間は十字の半分 +
- * 半単位で、十字がボタンに掛からない。
+ * `--menu-top` / `--menu-right` で渡す (scripts/ui/popover-menu.ts)。
+ * ボタンとの間隔とパネルの最大高さは、外枠に十字を付けていたときのまま保つ。
  * UA の popover の既定 (中央寄せ・枠・余白・地) は外す。枠と地は SVG が描く。
  */
 .menu-panel {

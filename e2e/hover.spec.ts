@@ -12,6 +12,26 @@ function marks(target: Locator) {
 }
 
 for (const colorScheme of ["dark", "light"] as const) {
+  test(`メニューの外枠には十字を出さず、項目だけ反転して L 字を出す (${colorScheme})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.goto("/design#menu-h");
+    await page.locator("#design-menu-static > button").click();
+    const panel = page.locator("#design-menu-static-panel");
+    const item = panel.locator(".menu-item").first();
+    const ink = await panel.evaluate((el) => getComputedStyle(el).color);
+    await item.hover();
+    await expect(item).toHaveCSS("background-color", ink);
+    expect((await marks(item)).lines).toBe(8);
+    await expect(panel.locator(":scope > svg.frame .frame-line")).toHaveCount(
+      4
+    );
+    await expect(panel.locator(":scope > svg.frame .frame-cross")).toHaveCount(
+      0
+    );
+  });
+
   test(`ホバーで反転し、離れると戻る。フォーカスと無効を保つ (${colorScheme})`, async ({
     page,
   }) => {

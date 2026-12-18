@@ -1,5 +1,5 @@
 /**
- * 出現の動き「十字 → 線 → 中身」の再生 (ADR 0064 追記「動き」)。
+ * 枠と中身が現れる動きの再生 (ADR 0064 追記「動き」・ADR 0154)。
  *
  * 時刻表は `lib/ui/appear-schedule.ts`、動かす部品は `frame.ts` が描いた SVG。
  * 1 つの箱 (メニュー・ダイアログ) に 1 つの `Appearance` を付け、Web Animations で動かす。
@@ -191,6 +191,7 @@ export class Appearance {
     switch (part.kind) {
       case "cross": {
         const cross = this.#frame.crosses[part.corner];
+        if (cross === undefined) return [];
         return [
           [
             cross,

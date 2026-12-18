@@ -116,7 +116,7 @@ describe("ダイアログの倍率 (#471)", () => {
   });
 });
 
-describe("メニューの時刻表 (ADR 0154、#402 の案 B)", () => {
+describe("メニューの時刻表 (ADR 0154)", () => {
   const end = (step: AppearStep): number => step.delay + step.duration;
   const find = (steps: readonly AppearStep[], key: string): AppearStep => {
     const step = steps.find((candidate) => keyOf(candidate) === key);
@@ -131,12 +131,17 @@ describe("メニューの時刻表 (ADR 0154、#402 の案 B)", () => {
     }
   });
 
-  it("最初に出るのは右上 (開閉ボタンの側) の十字と、そこから伸びる上と右の線だけ", () => {
+  it("右上から上と右の線で描き始め、全区間で十字を出さない", () => {
     const first = menuSchedule(3)
       .filter((step) => step.delay === 0)
       .map(keyOf)
       .sort();
-    expect(first).toEqual(["cross:top-right", "line:right", "line:top"]);
+    expect(first).toEqual(["line:right", "line:top"]);
+    for (const count of [0, 1, 3, 20]) {
+      expect(
+        menuSchedule(count).some((step) => step.part.kind === "cross")
+      ).toBe(false);
+    }
   });
 
   it("上と下の線は右の端から伸び、左と右の線は上から下へ伸びる", () => {
@@ -147,7 +152,7 @@ describe("メニューの時刻表 (ADR 0154、#402 の案 B)", () => {
     expect(find(steps, "line:left").reverse ?? false).toBe(false);
   });
 
-  it("線 → 面 → 文字の順に出始め、最後の角 (左下) は反対側の線より後に出る", () => {
+  it("上と右 → 左と下 → 面 → 文字の順に出始める", () => {
     const steps = menuSchedule(3);
     const lines = steps.filter((step) => step.part.kind === "line");
     const ground = find(steps, "ground");
@@ -158,7 +163,8 @@ describe("メニューの時刻表 (ADR 0154、#402 の案 B)", () => {
     expect(Math.min(...items.map((step) => step.delay))).toBeGreaterThan(
       ground.delay
     );
-    expect(find(steps, "cross:bottom-left").delay).toBeGreaterThan(
+    expect(find(steps, "line:left").delay).toBeGreaterThan(0);
+    expect(find(steps, "line:bottom").delay).toBe(
       find(steps, "line:left").delay
     );
     // 起点の側の線は、反対側の線より先に伸び切る。
