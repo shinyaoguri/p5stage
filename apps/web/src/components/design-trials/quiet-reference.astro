@@ -152,13 +152,17 @@ const source = `function draw() {
 
     // QuietBar の状態は html に出るので、見本では判定だけを共有する。
     const quiet = () => desk.toggleAttribute("data-quiet", true);
-    const wake = () => desk.removeAttribute("data-quiet");
+    const wake = () => {
+      if (desk.hasAttribute("data-quiet")) desk.removeAttribute("data-quiet");
+    };
     code.addEventListener("keydown", (event) => {
       if (quietsBar(event)) quiet();
     });
     code.addEventListener("input", quiet);
     for (const area of [panel, desk.querySelector<HTMLElement>(".bar")!]) {
-      area.addEventListener("pointerenter", wake);
+      // メニューが消えて下のパネルが現れるだけでも pointerenter が届く。
+      // 直後の打鍵を打ち消さないよう、実際に手を動かすか、押したときに戻す。
+      area.addEventListener("pointermove", wake);
       area.addEventListener("pointerdown", wake);
       area.addEventListener("focusin", wake);
     }

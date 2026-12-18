@@ -65,6 +65,8 @@ test("打鍵と復帰は案ごとに閉じ、固定した資料・エラー・�
     ).toEqual([2, 5]);
     await code.press("x");
     await expect(desk).toHaveAttribute("data-quiet", "");
+    // 閉じたパネルの下にある資料へポインタが入り直しても、打鍵の後は薄いまま。
+    await expect(desk.locator(".menu-panel")).toHaveCSS("display", "none");
     await expect(desk.locator(".log")).toHaveCSS("opacity", "0.19");
     await expect(desk.locator(".error")).toHaveCSS("opacity", "1");
     await expect(desk.locator(".sharing")).toHaveCSS("opacity", "1");
