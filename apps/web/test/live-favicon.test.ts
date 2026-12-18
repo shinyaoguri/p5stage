@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { faviconHref, showsLiveFavicon } from "../src/scripts/ui/live-favicon";
 import { broadcastIndicatorView } from "../src/scripts/sketch/broadcast-indicator";
 
-import type { AuthorPresenceState } from "../src/scripts/sketch/author-presence";
+import type { AuthorPresenceState } from "../src/lib/live/presence";
 
 const STATES: AuthorPresenceState[] = [
   "off",

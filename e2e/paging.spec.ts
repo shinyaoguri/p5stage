@@ -16,6 +16,8 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { sketchRunOrigin } from "./sketch-origins";
+
 const CROWD_PATH = "/@e2e-crowd";
 const CROWD_SIZE = 30;
 const PAGE_SIZE = 24;
@@ -88,7 +90,14 @@ test.describe("JS があるとき", () => {
     });
   });
 
-  test("スクロールするだけで続きが足される", async ({ page }) => {
+  test("スクロールで足した作品も別オリジンでホバー再生できる", async ({
+    page,
+  }) => {
+    // 群れの作品は通常は中身がない。最後の 1 件だけ固定のテスト作品を返す。
+    const id = "E2ECrowd00000030";
+    await page.route(`**/api/sketches/${id}/revisions/*`, (route) =>
+      route.fulfill({ json: { files: { "index.html": "<canvas></canvas>" } } })
+    );
     await page.goto(CROWD_PATH);
     await expect(cards(page)).toHaveCount(PAGE_SIZE);
 
@@ -96,8 +105,14 @@ test.describe("JS があるとき", () => {
 
     await expect(cards(page)).toHaveCount(CROWD_SIZE);
     await expect(cards(page).last()).toContainText("E2E 群れ 30");
-    await cards(page).last().locator("a.card").hover();
-    await expect(cards(page).last().locator(".card-hover-frame")).toBeVisible();
+    const last = cards(page).last().locator("a.card");
+    await last.hover();
+    await expect(last.locator(".card-hover-frame")).toBeVisible();
+    await expect(last).toHaveAttribute("data-play", "playing");
+    await expect(last.locator(".card-stage iframe")).toHaveAttribute(
+      "src",
+      `${await sketchRunOrigin(id)}/runner/`
+    );
     await expect(page.locator(".grid-crosses")).toHaveCount(0);
     // 最後まで読んだらリンクの欄ごと外す。URL は動かない。
     await expect(moreLink(page)).toHaveCount(0);

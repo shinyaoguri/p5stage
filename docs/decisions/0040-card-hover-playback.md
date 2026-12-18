@@ -91,7 +91,7 @@ D1 には `sketches.thumbnail_layout` (TEXT、マイグレーション 0024) に
 
 ### 4. 動かすのはページ全体で 1 枚。乗せて少し留まってから、外れたら iframe ごと捨てる
 
-`apps/web/src/scripts/ui/card-player.ts`。動かす役はページに 1 つで、トップの 2 つの
+`apps/web/src/scripts/sketch/card-player.ts`。動かす役はページに 1 つで、トップの 2 つの
 棚のように一覧が複数あっても同時に動くのは 1 枚。
 
 - **マウス**: 乗せて 350ms 留まったら動かす (一覧の上を横切るたびに iframe を作らない)。

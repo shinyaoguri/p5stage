@@ -204,9 +204,9 @@ Astro でページを組み、操作が必要な部分だけに JavaScript を�
 見本帳と本体で同じ部品・トークンを使う。複雑な操作に外部の部品を使う場合は、キーボード・タッチ・読み上げ、
 配信量、更新や取り外しの手間を比べる。[ADR 0149](decisions/0149-ui-dependencies-and-lucide.md)
 
-[設計レビュー](https://github.com/shinyaoguri/p5stage/issues/402#issuecomment-7797450734)では、
-ページ → 機能 → 共通 UI → DOM に依存しない計算・型の順に依存させる案を推奨している。
-保存・実行は機能側に保つ。余白の指定と依存方向を lint で検査する案、配信量や打鍵遅延の見直し基準は検証中。
+[ADR 0161](decisions/0161-ui-import-direction.md) に沿い、ページ → 機能 → 共通 UI → DOM に依存しない計算・型の順で使う。
+保存・実行・認証は機能側に置く。`scripts/ui` と `lib/ui` からの逆向きの参照は ESLint で検査する。
+余白の指定の検査と、配信量や打鍵遅延の見直し基準は[検証中](https://github.com/shinyaoguri/p5stage/issues/402)。
 
 ### 方針を見直すとき
 

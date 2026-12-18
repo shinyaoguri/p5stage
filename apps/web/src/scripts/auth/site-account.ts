@@ -10,8 +10,8 @@
 
 import { LIKES_PATH, userPath } from "../../lib/sketches/content";
 import { STUDIOS_PATH } from "../../lib/studios/paths";
-import { buildConsentDialog } from "../auth/consent-dialog";
-import { DropdownMenu, makeMenuItem, makeMenuLink } from "./menu";
+import { buildConsentDialog } from "./consent-dialog";
+import { DropdownMenu, makeMenuItem, makeMenuLink } from "../ui/menu";
 
 /** ログインしている人のうち、ヘッダーに要るもの。 */
 interface Viewer {

@@ -4,7 +4,7 @@
  */
 import type { ResolvedColorScheme } from "../../lib/color-scheme";
 import { currentColorScheme } from "./page-color-scheme";
-import type { AuthorPresenceState } from "../sketch/author-presence";
+import type { AuthorPresenceState } from "../../lib/live/presence";
 
 const ICONS = {
   dark: { normal: "/favicon.svg", live: "/favicon-live.svg" },

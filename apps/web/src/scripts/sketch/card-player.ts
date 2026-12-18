@@ -26,8 +26,8 @@ import { assetUrlsForFiles, parseThumbnailLayout } from "@p5stage/shared";
 
 import { playbackFrame } from "../../lib/sketches/card-playback";
 import { PreviewHost } from "../preview-host";
-import { loadRevisionFiles } from "../sketch/revision-files";
-import { prefersReducedMotion } from "./reduced-motion";
+import { loadRevisionFiles } from "./revision-files";
+import { prefersReducedMotion } from "../ui/reduced-motion";
 
 /** 動かせる一覧の器。実行環境と配信のオリジンを `data-` で持つ (SketchGrid.astro)。 */
 export const CARD_PLAYER_SELECTOR = "[data-card-player]";

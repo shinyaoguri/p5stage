@@ -15,6 +15,31 @@ function p5Globals() {
   return Object.fromEntries([...names].map(([, name]) => [name, "writable"]));
 }
 
+// ADR 0161。静的な import・再 export と、import() のパスから分かる依存先に同じ境界を適用する。
+function uiImports(directory, blocked, message) {
+  return {
+    files: [`apps/web/src/${directory}/**/*.ts`],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: [{ regex: blocked.source, caseSensitive: true, message }] },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: `:matches(ImportExpression, TSImportType)[source.value=${blocked}]`,
+          message,
+        },
+        // テンプレートは最初の式までの固定部分で判定する。
+        {
+          selector: `ImportExpression[source.quasis.0.value.cooked=${blocked}]`,
+          message,
+        },
+      ],
+    },
+  };
+}
+
 export default tseslint.config(
   {
     ignores: [
@@ -70,6 +95,16 @@ export default tseslint.config(
       ],
     },
   },
+  uiImports(
+    "scripts/ui",
+    /^monaco-editor(?:\/|$)|(?:^|\/)(?:\.\.|scripts)\/(?:editor|auth|sketch|preview-host)(?:[./?#]|$)/,
+    "機能側から共通 UI を呼び出す。共有の計算と型は lib に置く (ADR 0161)"
+  ),
+  uiImports(
+    "lib/ui",
+    /(?:^|\/)(?:scripts|pages|layouts|components)(?:\/|$)|^monaco-editor(?:\/|$)/,
+    "lib/ui の計算と型は画面やブラウザ用スクリプトに依存させない (ADR 0161)"
+  ),
   // ビルド設定・Vitest 設定は Node で動く
   {
     files: ["**/*.config.{js,mjs,ts}"],

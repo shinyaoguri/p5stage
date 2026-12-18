@@ -23,7 +23,7 @@ import { expect, test, type Frame, type Page } from "@playwright/test";
 import { completeLogin, hasSketchCanvas } from "./helpers";
 import { PREVIEW_ORIGIN } from "./origins";
 
-/** ヒーローの見本の器。状態は `data-state` に出る (scripts/ui/hero-stage.ts)。 */
+/** ヒーローの見本の器。状態は `data-state` に出る (scripts/sketch/hero-stage.ts)。 */
 function heroStage(page: Page) {
   return page.locator("#hero-stage");
 }

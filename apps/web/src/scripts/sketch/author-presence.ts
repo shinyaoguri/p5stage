@@ -24,10 +24,15 @@ import {
   type LiveScope,
   type ReactionNotice,
 } from "../../lib/live/message";
-import { PRESENCE_PING_SECONDS } from "../../lib/live/presence";
+import {
+  PRESENCE_PING_SECONDS,
+  type AuthorPresenceState,
+} from "../../lib/live/presence";
 import type { Visibility } from "../../lib/sketches/sketch";
 
 import { reconnectDelay } from "./live-client";
+
+export type { AuthorPresenceState } from "../../lib/live/presence";
 
 /** エディタが今開いているものの、ライブに関わる状態。 */
 export interface BroadcastState {
@@ -226,17 +231,6 @@ export function authorLiveUrl(
   if (liveFrameOff) url.searchParams.set("liveFrame", "off");
   return url.href;
 }
-
-/** 接続の状態。エディタはこれを `data-broadcast` に出す。 */
-export type AuthorPresenceState =
-  /** 繋ぐ作品が無い (未保存・凍結)。ライブの状態としては「ライブを選んでいない」も含む (`liveView`)。 */
-  | "off"
-  /** 繋ぎにいっている (最初の接続・切れた後の待ち)。 */
-  | "connecting"
-  /** 繋がっている。 */
-  | "connected"
-  /** 断られた (在席できない作品・混雑)。作品の状態が変わるまで繋ぎにいかない。 */
-  | "refused";
 
 export interface AuthorPresenceOptions {
   /**
