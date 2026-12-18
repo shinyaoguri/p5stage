@@ -530,7 +530,7 @@ const SECTIONS = [
   import { makeToolbarButton } from "../scripts/ui/toolbar-button";
 
   const host = document.querySelector<HTMLElement>("#design-frame");
-  if (host !== null) drawFrame(host, { bordered: true });
+  if (host !== null) drawFrame(host, "specimen");
 
   // メニューの見本 (ADR 0154)。左は HTML に描いたパネルに振る舞いを付ける (帯の右端のメニューと
   // 同じ作り)、右は JS が組む (ヘッダーのアカウントなどと同じ作り)。

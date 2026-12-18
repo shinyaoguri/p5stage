@@ -32,12 +32,8 @@ export interface FrameParts {
   readonly crosses: Readonly<Partial<Record<Corner, SVGPathElement>>>;
 }
 
-export interface FrameOptions {
-  /** 枠の線を引くか。作品の実行面のように枠の無い箱では十字を角そのものに置く。 */
-  readonly bordered: boolean;
-  /** メニューの外枠だけは四隅の十字を作らない (ADR 0154)。 */
-  readonly crosses?: boolean;
-}
+/** 外枠は全用途で四辺を描く。メニューだけは項目の L 字を引き立てるため十字を省く (ADR 0154)。 */
+type FramePurpose = "menu" | "dialog" | "inspector" | "specimen";
 
 export interface Frame {
   readonly svg: SVGSVGElement;
@@ -46,7 +42,7 @@ export interface Frame {
   remove(): void;
 }
 
-export function drawFrame(host: HTMLElement, options: FrameOptions): Frame {
+export function drawFrame(host: HTMLElement, purpose: FramePurpose): Frame {
   host.classList.add("frame-host");
 
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -60,21 +56,19 @@ export function drawFrame(host: HTMLElement, options: FrameOptions): Frame {
   svg.appendChild(ground);
 
   const lines: Partial<Record<Side, SVGLineElement>> = {};
-  if (options.bordered) {
-    for (const side of SIDES) {
-      const line = document.createElementNS(SVG_NS, "line");
-      line.classList.add("frame-line");
-      line.dataset.side = side;
-      // 長さを 1 と見なす。伸びる動きは `stroke-dashoffset` を 1 → 0 にするだけで済み、
-      // 箱の大きさが変わっても動きの値を作り直さなくてよい。
-      line.setAttribute("pathLength", "1");
-      svg.appendChild(line);
-      lines[side] = line;
-    }
+  for (const side of SIDES) {
+    const line = document.createElementNS(SVG_NS, "line");
+    line.classList.add("frame-line");
+    line.dataset.side = side;
+    // 長さを 1 と見なす。伸びる動きは `stroke-dashoffset` を 1 → 0 にするだけで済み、
+    // 箱の大きさが変わっても動きの値を作り直さなくてよい。
+    line.setAttribute("pathLength", "1");
+    svg.appendChild(line);
+    lines[side] = line;
   }
 
   const crosses: Partial<Record<Corner, SVGPathElement>> = {};
-  if (options.crosses !== false) {
+  if (purpose !== "menu") {
     for (const corner of CORNERS) {
       const path = document.createElementNS(SVG_NS, "path");
       path.classList.add("frame-cross");
@@ -92,7 +86,7 @@ export function drawFrame(host: HTMLElement, options: FrameOptions): Frame {
     const geometry = frameGeometry(width, height, {
       stroke: readPx(style, "--stroke", 1.5),
       cross: readPx(style, "--cross", 13),
-      bordered: options.bordered,
+      bordered: true,
     });
     setAttributes(ground, {
       x: geometry.ground.x,

@@ -78,7 +78,9 @@ test.describe("見本帳", () => {
       "height",
       "44px"
     );
-    await expect(page.locator("#design-frame svg.frame")).toBeAttached();
+    const frame = page.locator("#design-frame > svg.frame");
+    await expect(frame.locator(".frame-line")).toHaveCount(4);
+    await expect(frame.locator(".frame-cross")).toHaveCount(4);
   });
 
   test("試行の節は目次から辿れ、面ごとに案と面の Issue へのリンクを持つ (#603)", async ({
@@ -454,6 +456,37 @@ test.describe("メニュー (ADR 0154)", () => {
       expect(await isOpen(panel)).toBe(false);
     });
   }
+
+  test("十字の長さを変えてもメニューの位置と最大高さを保つ", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.goto("/design#menu-h");
+    const { toggle, panel } = menu(page, "dynamic");
+    await toggle.click();
+    await expect(panel).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+
+    const layout = () =>
+      panel.evaluate((element) => {
+        const { x, y } = element.getBoundingClientRect();
+        return {
+          x,
+          y,
+          maxHeight: parseFloat(getComputedStyle(element).maxHeight),
+        };
+      });
+    const before = await layout();
+    const bottom = await toggle.evaluate(
+      (el) => el.getBoundingClientRect().bottom
+    );
+    expect(before.y - bottom).toBeCloseTo(10.5, 1);
+    expect(390 - before.y - before.maxHeight).toBeCloseTo(4, 1);
+
+    await panel.evaluate((el) => el.style.setProperty("--cross", "41px"));
+    await expect(panel).toHaveCSS("--cross", "41px");
+    expect(await layout()).toEqual(before);
+  });
 
   test("HTML に描く項目と JS が組む項目は、同じ入力から同じ形になる", async ({
     page,
