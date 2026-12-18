@@ -217,6 +217,13 @@ export interface SketchSaverOptions {
   onConflict?(currentRevision: string): void;
 }
 
+/**
+ * 2xx の応答から保存できた版を読めなかったときの理由 (#833)。本番の更新で画面が古くなった
+ * ときに起きうるので、読み直しを勧める。
+ */
+export const UNCONFIRMED_SAVE_MESSAGE =
+  "保存できたか確かめられませんでした。ページを読み込み直してください (編集は下書きに残っています)";
+
 /** 同意が要ると断られたが、応答に文言が無いときの理由。 */
 export const TERMS_REQUIRED_MESSAGE = "利用規約への同意が必要です";
 
@@ -759,12 +766,21 @@ export class SketchSaver {
       }
 
       const body = (await response.json()) as {
-        gist?: SavedGist;
+        gist?: unknown;
         sketch?: unknown;
       };
+      // 2xx でも、できた版が読めなければ保存できたとは言わない (#833)。言うと下書きが
+      // 消え、何も書けていなかったときに手元の変更が画面にしか残らない。本番の更新を
+      // またいで応答の形が変わったときや、保存のエンドポイントでないものが答えたときにあたる。
+      // 本当は書けていたなら、次の保存は版の食い違い (初回なら版の欠け) として断られ、
+      // 合わせて送り直すか、読み直して下書きから戻せる。
+      const gist = readSavedGist(body.gist);
+      if (gist === null) {
+        this.#fail(UNCONFIRMED_SAVE_MESSAGE);
+        return;
+      }
       // 保存の間に同じタブの名前の書き戻しが版を進めていれば、新しい世代の方を残す (#778)。
-      if (body.gist !== undefined)
-        this.#gist = newerGist(this.#gist, body.gist);
+      this.#gist = newerGist(this.#gist, gist);
       if (typeof body.sketch === "object" && body.sketch !== null) {
         this.#onListingHold?.(readListingHold(body.sketch));
       }
@@ -929,6 +945,21 @@ export class SketchSaver {
     if (status !== "error") this.#message = null;
     this.#onState(this.state);
   }
+}
+
+/**
+ * 保存の応答の版 (`gist`) を読む。保存できたと言ってよいのは、これが読めたときだけ (#833)。
+ * 読むのは画面が使う値 (id・url・revision と、あれば committedAt) だけ。
+ */
+function readSavedGist(value: unknown): SavedGist | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { id, url, revision, committedAt } = value as Record<string, unknown>;
+  if (typeof id !== "string" || id === "") return null;
+  if (typeof url !== "string") return null;
+  if (typeof revision !== "string" || revision === "") return null;
+  return typeof committedAt === "number" || committedAt === null
+    ? { id, url, revision, committedAt }
+    : { id, url, revision };
 }
 
 /**

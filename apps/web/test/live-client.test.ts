@@ -367,6 +367,29 @@ describe("LiveClient", () => {
     expect(FakeSocket.instances).toHaveLength(2);
   });
 
+  it("本番の更新で切れている間に作者が保存しても、繋ぎ直したら途中を飛ばして最新に追いつく (#833)", async () => {
+    // 入れ替わった Durable Object は切れている間の保存を覚えておらず、知らせを送り直さない。
+    // 繋ぎ直した閲覧側が自分で今の版を引くことだけが頼り。
+    vi.useFakeTimers();
+    stubHead(CURRENT);
+    const { applied, states } = start(CURRENT);
+    socket().open();
+    await settle();
+    expect(applied).toEqual([]);
+
+    socket().drop(1012);
+    expect(states.at(-1)).toBe("connecting");
+    // 切れている間に 2 回保存された。知らせはどちらも届かない。
+    stubHead(LATER);
+
+    await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS);
+    expect(FakeSocket.instances).toHaveLength(2);
+    socket().open();
+
+    await vi.waitFor(() => expect(applied).toEqual([LATER]));
+    expect(states.at(-1)).toBe("live");
+  });
+
   it("破棄したら繋ぎ直さない", async () => {
     vi.useFakeTimers();
     const { client, states } = start(CURRENT);

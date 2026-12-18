@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SketchSaver,
   type SaveState,
+  UNCONFIRMED_SAVE_MESSAGE,
 } from "../src/scripts/sketch/sketch-saver";
 import { formatSavedAt } from "../src/scripts/ui/format-saved-at";
 
@@ -1539,5 +1540,103 @@ describe("着地を待つ (#854 — 更新の札で読み直す前)", () => {
     const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
     saver.adopt("SKETCH0000000000", GIST);
     await expect(saver.settled()).resolves.toBeUndefined();
+  });
+});
+
+/**
+ * 本番の更新をまたいだ画面が受けうる答え (#833 / ADR 0158)。
+ *
+ * 開いたままの画面は、更新の後に新しい API へ送る。保存できたと言ってよいのは、画面が読む
+ * 版 (`gist` の id・url・revision — E2E の `deploy-compat.spec.ts` が今の API の応答に
+ * あることを見る) が読めたときだけ。言うと下書きが消えるので、それ以外を保存できたと
+ * 取り違えると、何も書けていないのに手元の変更が画面にしか残らなくなる。
+ */
+describe("本番の更新をまたぐ応答 (#833)", () => {
+  async function saveWith(answer: () => Response): Promise<SketchSaver> {
+    stubApi({ put: answer });
+    const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
+    saver.adopt("SKETCH0000000000", GIST);
+    saver.markDirty();
+    await saver.saveNow();
+    return saver;
+  }
+
+  it("画面が読む値だけの応答でも、保存できた版として受ける", async () => {
+    const saver = await saveWith(() =>
+      Response.json({
+        gist: { id: GIST.id, url: GIST.url, revision: "next5678" },
+        // 画面が知らない値が増えていても構わない。
+        published: true,
+        unknown: { added: "later" },
+      })
+    );
+
+    expect(saver.state.status).toBe("saved");
+    expect(saver.state.gist?.revision).toBe("next5678");
+    expect(saver.hasUnsentChanges).toBe(false);
+  });
+
+  it.each([
+    ["版の無い 2xx", () => Response.json({ ok: true })],
+    ["版の形が違う 2xx", () => Response.json({ gist: { id: GIST.id } })],
+    ["空の 2xx", () => new Response(null, { status: 204 })],
+    [
+      "HTML の 2xx",
+      () =>
+        new Response("<!doctype html><p>メンテナンス中</p>", {
+          headers: { "Content-Type": "text/html" },
+        }),
+    ],
+  ])(
+    "%s を保存できたとは言わず、読み直しを勧めて手元の変更を残す",
+    async (_, answer) => {
+      const saver = await saveWith(answer);
+
+      expect(saver.state.status).toBe("error");
+      expect(saver.hasUnsentChanges).toBe(true);
+      // 編集元の版は動かさない。本当は書けていたなら、次の保存が食い違いとして断られ合わせ直せる。
+      expect(saver.state.gist?.revision).toBe(GIST.revision);
+      expect(saver.state.savedFiles).toBeNull();
+    }
+  );
+
+  it("版の無い 2xx では、読み直しを勧める", async () => {
+    const saver = await saveWith(() => Response.json({}));
+
+    expect(saver.state.message).toBe(UNCONFIRMED_SAVE_MESSAGE);
+    expect(saver.state.message).toContain("下書き");
+  });
+
+  it.each([
+    [
+      "古い画面を断る 4xx (読み直しを勧める文言つき)",
+      () =>
+        Response.json(
+          {
+            error: "revision_required",
+            message:
+              "エディタが古いままです。ページを読み込み直してください (編集は下書きに残っています)",
+          },
+          { status: 400 }
+        ),
+      "エディタが古いまま",
+    ],
+    [
+      "エンドポイントが無くなった 404 (HTML)",
+      () =>
+        new Response("<!doctype html>", {
+          status: 404,
+          headers: { "Content-Type": "text/html" },
+        }),
+      "(404)",
+    ],
+    ["入れ替えの途中の 503", () => new Response("", { status: 503 }), "(503)"],
+  ])("%s は失敗として文言を出し、手元の変更を残す", async (_, answer, said) => {
+    const saver = await saveWith(answer);
+
+    expect(saver.state.status).toBe("error");
+    expect(saver.state.message).toContain(said);
+    expect(saver.hasUnsentChanges).toBe(true);
+    expect(saver.state.gist?.revision).toBe(GIST.revision);
   });
 });
