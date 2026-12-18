@@ -59,6 +59,19 @@ export async function isSyncing(gistId: string): Promise<boolean> {
 }
 
 /**
+ * 同期を始めた Gist なら、中身を読めずに残しているファイルの名前 (#1020)。始めていなければ null。
+ *
+ * 同期中の Gist は R2 のコピーから開く・写すが、コピーにはこのファイルが無い。REST から
+ * 読んでいた頃の `truncated` と同じく名前を返して、黙って欠けたまま編集・派生させない。
+ */
+export async function syncingKeptNames(
+  gistId: string
+): Promise<readonly string[] | null> {
+  const state = await readSyncState(env.DB, gistId);
+  return state === null ? null : Object.keys(state.kept);
+}
+
+/**
  * この保存をどちらの経路で受けるかを決め、push で受けるなら同期を始めておく。
  *
  * 同期を始めた Gist は、利用者が一覧 (`GIST_PUSH_USER_IDS`) から外れても push のまま

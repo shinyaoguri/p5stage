@@ -63,9 +63,10 @@ export type StartPushResult =
  * Gist の同期を始める。`content` は今読んだ Gist、`baseRevision` はエディタの編集元
  * (作品名の書き戻しのように編集元を持たない要求は null)。
  *
- * **組み直せない Gist は始めない**: 1MB 超で中身を読めなかったファイルがあると、ツリーへ
- * 入れる blob の SHA が分からない (段 1 の `kept` は SHA を受け取れるが、得る手段がまだ無い —
- * #1015)。そうした Gist は今までどおり PATCH で保存する。
+ * **1MB 超で中身を読めなかったファイルは、blob の SHA だけでツリーに残す** (#1020)。SHA は
+ * `raw_url` から読む (`GistContent.truncatedBlobs`)。1 つでも SHA が分からなければ組み直せないので
+ * 始めず、今までどおり PATCH で保存する。残すファイルは同期の行 (`SyncState.kept`) に書き、
+ * 以後の版がそれを写す。
  *
  * 先端の版のコピーも書いておく。以後エディタは Gist ではなく R2 から開くので、外で直接
  * 編集された先端 (配信がまだ取り込んでいない版) も、ここで手元に揃える。
@@ -77,7 +78,8 @@ export async function startPushSync(
   content: GistContent,
   baseRevision: string | null
 ): Promise<StartPushResult> {
-  if (content.truncated.length > 0) return { kind: "unsupported" };
+  const kept = keptFiles(content);
+  if (kept === null) return { kind: "unsupported" };
   if (baseRevision !== null && content.revision !== baseRevision) {
     return { kind: "conflict", currentRevision: content.revision };
   }
@@ -90,7 +92,7 @@ export async function startPushSync(
     content.files,
     now
   );
-  if (await startSync(deps.db, gistId, userId, content.revision, now)) {
+  if (await startSync(deps.db, gistId, userId, content.revision, now, kept)) {
     return { kind: "started" };
   }
   // 別のタブの要求が先に始めた (控えに版が積まれていれば先端は動かさない)。その作者の
@@ -100,6 +102,21 @@ export async function startPushSync(
     throw new Error("同期の行が別の利用者のものになっている");
   }
   return { kind: "started" };
+}
+
+/**
+ * 中身を読めなかったファイルを、SHA だけで残すファイルにする。SHA が分からないファイルが
+ * あれば null (組み直せない)。
+ */
+function keptFiles(
+  content: Pick<GistContent, "truncated" | "truncatedBlobs">
+): Record<string, string> | null {
+  const kept: Record<string, string> = {};
+  for (const name of content.truncated) {
+    if (!Object.hasOwn(content.truncatedBlobs, name)) return null;
+    kept[name] = content.truncatedBlobs[name] as string;
+  }
+  return kept;
 }
 
 export interface PushRevisionInput {
@@ -127,25 +144,32 @@ export type PushRevisionResult =
       readonly committedAt: number;
     }
   /** 編集元が最後の版ではない (別のタブが先に保存した)。`currentRevision` は今の最後の版。 */
-  | { readonly kind: "conflict"; readonly currentRevision: string };
+  | { readonly kind: "conflict"; readonly currentRevision: string }
+  /**
+   * 作者のファイルが、中身を読めずに残しているファイル (`SyncState.kept`) と同じ名前 (#1020)。
+   * エディタはその中身を持たないので、上書きするか残すかを黙って決めずに断る。
+   */
+  | { readonly kind: "kept_conflict"; readonly names: readonly string[] };
 
 /**
- * p5stage が作者のファイルの横に書くもの (`LICENSE`・タイトルファイル)。PATCH の経路の
- * `buildGistFiles` と同じ中身にする。タイトルファイルは、作者のファイルに同じ名前があれば
- * 書かない (取り込んだ Gist の、目印の無い `!<作品名>.md` を上書きしない)。
+ * p5stage が作者のファイルの横に書くもの (`LICENSE`・タイトルファイル) と、中身を送らずに
+ * 残すファイル (`kept`)。PATCH の経路の `buildGistFiles` と同じ中身にする。タイトルファイルは、
+ * 作者のファイルか残すファイルに同じ名前があれば書かない (取り込んだ Gist の、目印の無い
+ * `!<作品名>.md` を上書きしない)。
  */
 export function revisionExtras(
   files: SketchFiles,
   title: string,
   aiInvolvement: AiInvolvement | null,
-  license: string
+  license: string,
+  kept: Readonly<Record<string, string>> = {}
 ): OutboxExtras {
   const extras: Record<string, string> = { [LICENSE_FILE]: license };
   const titleFile = titleFileName(title);
-  if (!Object.hasOwn(files, titleFile)) {
+  if (!Object.hasOwn(files, titleFile) && !Object.hasOwn(kept, titleFile)) {
     extras[titleFile] = titleFileContent(title, aiInvolvement);
   }
-  return { files: extras, kept: {} };
+  return { files: extras, kept: { ...kept } };
 }
 
 /**
@@ -160,10 +184,19 @@ export async function pushRevision(
   deps: PushSaveDeps,
   input: PushRevisionInput
 ): Promise<PushRevisionResult> {
+  const state = await readSyncState(deps.db, input.gistId);
   const last = await lastRevision(deps.db, input.gistId);
-  if (last === null) throw new Error("Gist の同期を始めていない");
+  if (state === null || last === null) {
+    throw new Error("Gist の同期を始めていない");
+  }
   if (last !== input.baseRevision) {
     return { kind: "conflict", currentRevision: last };
+  }
+  const overlapping = Object.keys(input.files).filter((name) =>
+    Object.hasOwn(state.kept, name)
+  );
+  if (overlapping.length > 0) {
+    return { kind: "kept_conflict", names: overlapping };
   }
 
   const committedAt = deps.clock();
@@ -175,7 +208,8 @@ export async function pushRevision(
       input.files,
       input.title,
       input.aiInvolvement,
-      input.license
+      input.license,
+      state.kept
     ),
   };
   const commit = await buildRevisionCommit(input.userId, input.files, entry);

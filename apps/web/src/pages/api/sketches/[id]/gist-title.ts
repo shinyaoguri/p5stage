@@ -101,6 +101,11 @@ async function titleByPush(
     }
     // エディタの保存が先に版を足した。その上に積み直す。
     if (result.kind === "conflict") continue;
+    if (result.kind === "kept_conflict") {
+      // 最後の版のコピーには残すファイルが載らないので、ここへは来ない。
+      console.error("作品名の版が残すファイルと重なりました", sketch.id);
+      return unavailable();
+    }
     return Response.json(
       { revision: result.revision, committedAt: result.committedAt },
       { headers: { "Cache-Control": "no-store" } }
