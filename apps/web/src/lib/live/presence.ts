@@ -13,6 +13,17 @@ import type { LiveScope } from "./message";
 import type { Sketch } from "../sketches/sketch";
 import type { StudioTie } from "../studios/live-tie";
 
+/** 接続の状態。エディタはこれを `data-broadcast` に出す。 */
+export type AuthorPresenceState =
+  /** 繋ぐ作品が無い (未保存・凍結)。ライブの状態としては「ライブを選んでいない」も含む (`liveView`)。 */
+  | "off"
+  /** 繋ぎにいっている (最初の接続・切れた後の待ち)。 */
+  | "connecting"
+  /** 繋がっている。 */
+  | "connected"
+  /** 断られた (在席できない作品・混雑)。作品の状態が変わるまで繋ぎにいかない。 */
+  | "refused";
+
 /**
  * 作者の接続に付けるタグ (`acceptWebSocket(ws, [AUTHOR_TAG])`)。
  *

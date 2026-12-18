@@ -7,7 +7,7 @@
  * 「ライブ」の印 (#205) を出すかどうかも組み立て側が決めている (`card.live`)。
  *
  * マウスを乗せたカードは 1 枚だけ実際に動く (UI 刷新 U-3 / ADR 0040 —
- * `scripts/ui/card-player.ts`)。動かす中身の在りかは `card.playback` が持つ。
+ * `scripts/sketch/card-player.ts`)。動かす中身の在りかは `card.playback` が持つ。
  *
  * 動くサムネイル (#268 / ADR 0042) を撮れているカードは、静止画を poster にした動画を
  * 画面に出ている間だけ繰り返す (`scripts/ui/card-motion.ts`)。そのカードはホバー再生しない。
@@ -365,7 +365,7 @@ const sizable = !loose && !shelf && !rail;
   import {
     CARD_PLAYER_SELECTOR,
     startCardPlayer,
-  } from "../scripts/ui/card-player";
+  } from "../scripts/sketch/card-player";
   import {
     INFINITE_LIST_SELECTOR,
     startInfiniteList,

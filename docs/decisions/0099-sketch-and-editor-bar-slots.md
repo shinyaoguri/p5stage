@@ -203,7 +203,7 @@ D を採った。新しいボタンを足さずに出口の意味を変えるだ
   名前と古い値の読み替え、「作品」でコードを隠す
 - `apps/web/src/scripts/sketch/save-panel.ts`: 「作品ページを開く」を外し、下書きの時刻を保存の説明へ
 - `apps/web/src/scripts/sketch/sketch-actions.ts`: 「エディタで開く」はそのまま (同じタブ)
-- `apps/web/src/scripts/ui/site-account.ts`・`scripts/auth/account-panel.ts`・`styles/sketch-more.css`:
+- `apps/web/src/scripts/auth/site-account.ts`・`scripts/auth/account-panel.ts`・`styles/sketch-more.css`:
   右端のメニューへ寄せる
 - `apps/web/src/styles/page-transition.css`: 帯の槽と実行面の `view-transition-name`
 
