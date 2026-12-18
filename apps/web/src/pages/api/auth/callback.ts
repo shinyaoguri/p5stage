@@ -79,7 +79,10 @@ function fail(reason: Failure): Response {
 /** 控えに版があれば作者の送り手を起こす。失敗はログに残すだけ (日次の Cron が起こし直す)。 */
 async function resumeGistSync(userId: number): Promise<void> {
   try {
-    if (await hasPendingSync(env.DB, userId)) await wakeGistSync(userId, false);
+    // ログインし直した合図も渡す。断られた印を下ろし、エディタに再ログインの案内を出し続けない (#1041)。
+    if (await hasPendingSync(env.DB, userId)) {
+      await wakeGistSync(userId, false, true);
+    }
   } catch (error) {
     console.error("Gist への同期を再開できませんでした", userId, error);
   }

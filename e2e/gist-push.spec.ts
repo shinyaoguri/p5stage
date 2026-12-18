@@ -12,6 +12,9 @@
  * - 待たせていた push を通すと、保存した版が順に Gist へ届く (`LICENSE`・タイトルファイル付き)
  * - 作品名の変更も版として届く
  * - 派生は、届く前でも親の最後の版を写す (遅れた Gist を写さない)
+ * - 保存のボタンの説明が、Gist への同期の様子を言う (#1041): 手動保存は届くまで「確定待ち」、
+ *   届いたら「確定」。自動保存は「未同期 n 版」。送り手が止まったら理由、GitHub がトークンを
+ *   断ったらログインし直す案内。ログインし直すと続きから送る
  */
 
 import {
@@ -26,26 +29,35 @@ import {
   FAKE_GIT_CONTROL_PATH,
   FAKE_LOGIN_COOKIE,
   FAKE_PUSH_VIEWER,
+  FAKE_REVOKED_PUSH_VIEWER,
 } from "./fake-github/viewer";
 import {
   login,
+  logout,
   openEditor,
   openFile,
   replaceEditorContent,
   saveAgain,
   saveButton,
   saveNewSketch,
+  saveStatus,
   setProjectName,
   waitForSeal,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 
-/** push の対象の利用者でログインする。 */
-async function loginAsPusher(page: Page): Promise<void> {
+/**
+ * push の対象の利用者でログインする。トークンを断られる場面 (#1041) は、送り手を分けるため
+ * 2 人目 (`FAKE_REVOKED_PUSH_VIEWER`) で。
+ */
+async function loginAsPusher(
+  page: Page,
+  viewer: { readonly login: string } = FAKE_PUSH_VIEWER
+): Promise<void> {
   await page.context().addCookies([
     {
       name: FAKE_LOGIN_COOKIE,
-      value: FAKE_PUSH_VIEWER.login,
+      value: viewer.login,
       url: FAKE_GITHUB_ORIGIN,
     },
   ]);
@@ -72,7 +84,7 @@ async function gitHistory(
 async function controlPush(
   context: APIRequestContext,
   gistId: string,
-  action: "pause" | "resume"
+  action: "pause" | "resume" | "deny" | "allow"
 ): Promise<void> {
   const response = await context.post(
     `${FAKE_GITHUB_ORIGIN}${FAKE_GIT_CONTROL_PATH}/${gistId}/${action}`
@@ -271,5 +283,122 @@ test.describe("Gist へ後から push する保存 (#1014)", () => {
     } finally {
       await controlPush(page.request, gist.id, "resume");
     }
+  });
+});
+
+test.describe("保存のボタンの説明が Gist への同期の様子を言う (#1041)", () => {
+  /** 確かめ直しの間隔 (5 秒から倍々) と、送り手の間隔 (E2E では 1 秒) を見込んだ待ち。 */
+  const SETTLE = { timeout: 20_000 };
+
+  test("手動保存は届くまで確定待ち、届いたら確定。自動保存は未同期の版を数え、届けば言わない", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await loginAsPusher(page);
+    const id = await saveNewSketch(page, "E2E 同期の様子", "unlisted");
+    const { gist } = await openedContent(page, id);
+    // 最初の保存は Gist を作る (その場で Gist に書く) ので、同期の様子は言わない。
+    await expect(saveStatus(page)).not.toContainText("Gist");
+
+    await controlPush(page.request, gist.id, "pause");
+    try {
+      await saveSketchJs(page, "// CONFIRM_ONE\n");
+      await expect(saveStatus(page)).toContainText(
+        "Gist への確定待ち (未同期 1 版)"
+      );
+    } finally {
+      await controlPush(page.request, gist.id, "resume");
+    }
+    // 次の保存を待たずに、確かめ直しで確定に変わる。
+    await expect(saveStatus(page)).toContainText("Gist に確定しました", SETTLE);
+
+    await controlPush(page.request, gist.id, "pause");
+    try {
+      const autosaved = page.waitForResponse(
+        (response) =>
+          response.request().method() === "PUT" &&
+          response.url().endsWith(`/api/sketches/${id}/files`)
+      );
+      await replaceEditorContent(page, "// AUTOSAVED\n");
+      await page.keyboard.press("ControlOrMeta+Enter");
+      expect((await autosaved).status()).toBe(200);
+      await expect(saveStatus(page)).toContainText(
+        "未同期 1 版。Gist へ順に送ります"
+      );
+      await expect(saveStatus(page)).not.toContainText("確定");
+    } finally {
+      await controlPush(page.request, gist.id, "resume");
+    }
+    await expect(saveStatus(page)).not.toContainText("未同期", SETTLE);
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+  });
+
+  test("Gist が外で編集されて送り手が止まったら、理由と p5stage に残った版の数を言う", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await loginAsPusher(page);
+    const id = await saveNewSketch(page, "E2E 同期を止める", "unlisted");
+    const { gist } = await openedContent(page, id);
+    await saveSketchJs(page, "// SYNCED_FIRST\n");
+    await expect
+      .poll(async () => (await gitHistory(page.request, gist.id)).length, {
+        timeout: 15_000,
+      })
+      .toBe(2);
+
+    // GitHub の画面で直接直したのと同じ。Gist の先端が p5stage の外で進む。
+    const edited = await page.request.patch(
+      `${FAKE_GITHUB_ORIGIN}/gists/${gist.id}`,
+      {
+        headers: { Authorization: "Basic e2e" },
+        data: { files: { "sketch.js": { content: "// EDITED_ON_GITHUB\n" } } },
+      }
+    );
+    expect(edited.status()).toBe(200);
+
+    await saveSketchJs(page, "// AFTER_GITHUB_EDIT\n");
+    await expect(saveStatus(page)).toContainText(
+      "Gist が p5stage の外で変更されたため、Gist への同期を止めています (未同期 1 版。版は p5stage に残っています)",
+      SETTLE
+    );
+    // Gist は上書きしていない。
+    const history = await gitHistory(page.request, gist.id);
+    expect(history[0]?.files["sketch.js"]).toBe("// EDITED_ON_GITHUB\n");
+  });
+
+  test("GitHub がトークンを断ったらログインし直す案内を出し、ログインし直すと続きから送る", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    // 断られている間は送り手ごと止まるので、ほかの push のテストと人を分ける。
+    await loginAsPusher(page, FAKE_REVOKED_PUSH_VIEWER);
+    const id = await saveNewSketch(page, "E2E 連携が切れる", "unlisted");
+    const { gist } = await openedContent(page, id);
+
+    await controlPush(page.request, gist.id, "deny");
+    try {
+      await saveSketchJs(page, "// SAVED_WHILE_DENIED\n");
+      await expect(saveStatus(page)).toContainText(
+        "GitHub との連携が切れたため、Gist へ送れていません。ログインし直すと続きから送ります (未同期 1 版)",
+        SETTLE
+      );
+      // 待っても送り手は勝手に送り直さない (ログインし直す合図を待つ)。
+      expect(await gitHistory(page.request, gist.id)).toHaveLength(1);
+    } finally {
+      await controlPush(page.request, gist.id, "allow");
+    }
+
+    // ログインし直すと案内は消え、送り手が続きから送る。
+    await logout(page);
+    await login(page);
+    await expect(saveStatus(page)).not.toContainText("ログインし直す");
+    const latest = await openedContent(page, id);
+    await expect
+      .poll(async () => (await gitHistory(page.request, gist.id))[0]?.sha, {
+        timeout: 15_000,
+      })
+      .toBe(latest.gist.revision);
+    await expect(saveStatus(page)).not.toContainText("未同期", SETTLE);
   });
 });

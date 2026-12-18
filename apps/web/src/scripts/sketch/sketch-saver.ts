@@ -17,11 +17,23 @@
  * GitHub のレート制限で断られたら、明けるまで**どちらも送らない** (#705)。制限中に
  * 送り続けると、その人だけでなく連携 (OAuth App) ごと締め出されうる。p5stage の
  * 利用者ごとの保存の上限 (1 時間に 360 回 — #960) で断られたときも同じように待つ。
+ *
+ * Gist へ後から送る作品 (#1014) では、保存は p5stage が受け取った時点で答え、Gist へは
+ * 作者ごとの送り手が後から送る。応答に載る同期の様子 (`SaveState.sync` — #1041) を持ち、
+ * 未同期の版が残る間は届いたかを間を空けて確かめ直す (`save-sync.ts`)。
  */
 
 import type { SketchFiles } from "@p5stage/shared";
 
 import { sameSketchFiles } from "./same-files";
+import {
+  nextSyncCheckDelay,
+  readSyncView,
+  SYNC_CHECK_FIRST_MS,
+  watchesSync,
+  type SaveSync,
+  type SyncView,
+} from "./save-sync";
 
 import type { ListingHold } from "../../lib/sketches/fingerprint";
 import { isVisibility, type Visibility } from "../../lib/sketches/sketch";
@@ -150,6 +162,15 @@ export interface SaveState {
    * 下ろすのは次の実行 (`scheduleSave`) と明示の保存、作品の切り替え。
    */
   readonly skippedRun: SkippedRun | null;
+  /**
+   * Gist へ後から送る作品の同期の様子 (#1041)。未同期の版の数・止めた理由・トークンを
+   * 断られて送れずにいるか・手動保存の版が届いたか。PATCH の経路 (保存が Gist に書いてから
+   * 答える)・まだ Gist が無い・分からないときは null。
+   *
+   * status とは別の軸。保存は p5stage が受け取った時点で `saved` になり、これは Gist へ
+   * 届いたかを言う。
+   */
+  readonly sync: SaveSync | null;
 }
 
 /**
@@ -245,6 +266,22 @@ export class SketchSaver {
   #savedFiles: SketchFiles | null = null;
   /** 最後の実行を自動保存から外した理由 (#959)。`SaveState.skippedRun`。 */
   #skippedRun: SkippedRun | null = null;
+  /** 同期の様子 (#1041)。`SaveState.sync`。 */
+  #sync: SaveSync | null = null;
+  /**
+   * 届いたかを確かめる手動保存の版 (#1041)。最後の保存が手動保存で、Gist へ後から送る作品の
+   * ときだけ立つ。
+   */
+  #confirmRevision: string | null = null;
+  /** 届いたかを確かめ直すタイマー (#1041)。 */
+  #syncTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 次に確かめ直すまでの間隔。 */
+  #syncDelay = SYNC_CHECK_FIRST_MS;
+  /**
+   * 同期の様子を書き直した世代 (#1041)。保存の応答と開き直しで進む。確かめ直しの答えは、
+   * 引いている間に進んでいたら捨てる (後から書いた方が新しい)。
+   */
+  #syncEpoch = 0;
   /**
    * 構文の答えを待っている実行を、実行した順に当てるための列 (#959。`scheduleCheckedSave`)。
    */
@@ -321,6 +358,7 @@ export class SketchSaver {
       message: this.#message,
       savedFiles: this.#savedFiles,
       skippedRun: this.#skippedRun,
+      sync: this.#sync,
     };
   }
 
@@ -328,12 +366,14 @@ export class SketchSaver {
    * 保存済みの作品を開いたことを伝える (再開時)。
    *
    * `files` は開いた版 (`gist.revision`) の中身 (#664)。下書きから始めたときも、
-   * 下書きの中身ではなく作品の版の中身を渡す。分からなければ省く。
+   * 下書きの中身ではなく作品の版の中身を渡す。分からなければ省く。`sync` は開いた時点の
+   * 同期の様子 (#1041)。Gist へ後から送る作品でなければ省く。
    */
   adopt(
     sketchId: string,
     gist: SavedGist | null,
-    files: SketchFiles | null = null
+    files: SketchFiles | null = null,
+    sync: SyncView | null = null
   ): void {
     this.#generation += 1;
     this.#sketchId = sketchId;
@@ -346,6 +386,8 @@ export class SketchSaver {
     this.#savedFiles = null;
     this.#skippedRun = null;
     this.#dirty = false;
+    // 開いただけでは確かめる手動保存の版は無い。
+    this.#setSync(gist === null ? null : sync, null);
     this.#emit(gist === null ? "unsaved" : "saved");
   }
 
@@ -367,6 +409,7 @@ export class SketchSaver {
     this.#conflicted = false;
     this.#pendingRun = null;
     this.#skippedRun = null;
+    this.#setSync(null, null);
     this.#dirty = false;
     this.#again = false;
     this.#emit("unsaved");
@@ -389,6 +432,8 @@ export class SketchSaver {
     this.#conflicted = false;
     this.#pendingRun = null;
     this.#skippedRun = null;
+    // 凍結した作品にはもう送らない。止めた理由 (`gone`) を重ねて言わない。
+    this.#setSync(null, null);
     this.#again = false;
     this.#emit("frozen");
   }
@@ -768,6 +813,7 @@ export class SketchSaver {
       const body = (await response.json()) as {
         gist?: unknown;
         sketch?: unknown;
+        sync?: unknown;
       };
       // 2xx でも、できた版が読めなければ保存できたとは言わない (#833)。言うと下書きが
       // 消え、何も書けていなかったときに手元の変更が画面にしか残らない。本番の更新を
@@ -781,6 +827,13 @@ export class SketchSaver {
       }
       // 保存の間に同じタブの名前の書き戻しが版を進めていれば、新しい世代の方を残す (#778)。
       this.#gist = newerGist(this.#gist, gist);
+      // Gist へ後から送る作品なら、同期の様子が載る (#1041)。手動保存の版は届くまで
+      // 「確定待ち」。載っていなければ (PATCH の経路・前の版のサーバー) 今までどおり何も言わない。
+      const view = readSyncView(body.sync);
+      this.#setSync(
+        view,
+        view !== null && source === "explicit" ? gist.revision : null
+      );
       if (typeof body.sketch === "object" && body.sketch !== null) {
         this.#onListingHold?.(readListingHold(body.sketch));
       }
@@ -945,6 +998,108 @@ export class SketchSaver {
     if (status !== "error") this.#message = null;
     this.#onState(this.state);
   }
+
+  /**
+   * 同期の様子を書き直し、届いたかの確かめ直しを最初の間隔からやり直す (#1041)。描くのは
+   * 呼び出し側 (続けて状態を出す)。
+   *
+   * `confirmRevision` は確定を待つ手動保存の版。立てたら、その版がもう届いていれば
+   * (控えが空) 確定、まだなら確定待ち。
+   */
+  #setSync(view: SyncView | null, confirmRevision: string | null): void {
+    this.#syncEpoch += 1;
+    this.#confirmRevision = view === null ? null : confirmRevision;
+    this.#sync =
+      view === null
+        ? null
+        : {
+            ...view,
+            confirmed: confirmRevision === null ? null : view.pending === 0,
+          };
+    this.#stopSyncWatch();
+    if (!watchesSync(this.#sync)) return;
+    this.#syncDelay = SYNC_CHECK_FIRST_MS;
+    this.#syncTimer = setTimeout(() => void this.#checkSync(), this.#syncDelay);
+  }
+
+  #stopSyncWatch(): void {
+    if (this.#syncTimer === null) return;
+    clearTimeout(this.#syncTimer);
+    this.#syncTimer = null;
+  }
+
+  /** 次の確かめ直しを、間隔を延ばして予約する。 */
+  #rewatchSync(): void {
+    this.#syncDelay = nextSyncCheckDelay(this.#syncDelay);
+    this.#syncTimer = setTimeout(() => void this.#checkSync(), this.#syncDelay);
+  }
+
+  /**
+   * 届いたかを確かめ直す (#1041)。答えを受けて同期の様子を改め、まだ待てば届くなら間隔を
+   * 延ばしてもう一度。**投げない**。
+   *
+   * 4xx (ログインが切れた・作品が無い・前の版のサーバーで口が無い) ではやめる。何度引いても
+   * 同じ答えになる。通信の失敗と 5xx は間隔を延ばして続ける。
+   */
+  async #checkSync(): Promise<void> {
+    this.#syncTimer = null;
+    const sketchId = this.#sketchId;
+    if (sketchId === null || this.#sync === null) return;
+    // 保存が飛んでいれば、その応答が様子を書き直して確かめ直しもやり直す。着地しなかった
+    // (失敗した) ときのために、間隔を延ばして予約だけしておく。
+    if (this.#inFlight !== null) {
+      this.#rewatchSync();
+      return;
+    }
+    const epoch = this.#syncEpoch;
+    const revision = this.#confirmRevision;
+    const query =
+      revision === null ? "" : `?revision=${encodeURIComponent(revision)}`;
+    let body: { sync?: unknown; delivered?: unknown } | null;
+    try {
+      const response = await fetch(
+        `/api/sketches/${encodeURIComponent(sketchId)}/sync${query}`,
+        { headers: { Accept: "application/json" } }
+      );
+      if (epoch !== this.#syncEpoch) return;
+      if (response.status >= 400 && response.status < 500) return;
+      if (!response.ok) {
+        this.#rewatchSync();
+        return;
+      }
+      body = (await response.json().catch(() => null)) as typeof body;
+    } catch {
+      if (epoch === this.#syncEpoch) this.#rewatchSync();
+      return;
+    }
+    if (epoch !== this.#syncEpoch) return;
+
+    const view = readSyncView(body?.sync);
+    const previous = this.#sync;
+    this.#sync =
+      view === null
+        ? null
+        : {
+            ...view,
+            confirmed:
+              revision === null
+                ? null
+                : previous?.confirmed === true || body?.delivered === true,
+          };
+    if (!sameSync(previous, this.#sync)) this.#onState(this.state);
+    if (watchesSync(this.#sync)) this.#rewatchSync();
+  }
+}
+
+/** 同期の様子が同じか。同じなら描き直さない (読み上げの `status` が言い直さないように)。 */
+function sameSync(a: SaveSync | null, b: SaveSync | null): boolean {
+  if (a === null || b === null) return a === b;
+  return (
+    a.pending === b.pending &&
+    a.stopped === b.stopped &&
+    a.signedOut === b.signedOut &&
+    a.confirmed === b.confirmed
+  );
 }
 
 /**

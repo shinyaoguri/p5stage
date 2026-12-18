@@ -163,6 +163,39 @@ export async function readSyncState(
       };
 }
 
+/** エディタに見せる同期の様子 (#1041)。 */
+export interface SyncStatus {
+  /** 控えにある (Gist に届いていない) 版の数。 */
+  readonly pending: number;
+  /** 送るのを止めた理由。止めていなければ null。 */
+  readonly stopped: SyncStop | null;
+}
+
+/**
+ * 控えの版の数と止めた理由を 1 文で読む。同期を始めていなければ null。
+ *
+ * 数えるのは Gist ごとの控えの行で、主キー `(gist_id, revision)` の範囲を数えるだけ。
+ * 保存のたびと、エディタが届いたかを確かめ直すたびに引く。
+ */
+export async function readSyncStatus(
+  db: D1Database,
+  gistId: string
+): Promise<SyncStatus | null> {
+  const row = await db
+    .prepare(
+      `SELECT t.stopped,
+              (SELECT COUNT(*) FROM gist_outbox o WHERE o.gist_id = t.gist_id)
+                AS pending
+         FROM gist_sync_state t
+        WHERE t.gist_id = ?`
+    )
+    .bind(gistId)
+    .first<{ stopped: SyncStop | null; pending: number }>();
+  return row === null
+    ? null
+    : { pending: Number(row.pending), stopped: row.stopped };
+}
+
 /**
  * 今の最後の版 (控えの末尾。控えが空なら Gist に届いた先端)。同期を始めていなければ null。
  *

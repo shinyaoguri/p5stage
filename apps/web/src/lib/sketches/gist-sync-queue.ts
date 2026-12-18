@@ -3,8 +3,8 @@
  *
  * **ここは時計だけを持つ。** 届いていない版も、止めた理由も D1 にあり (`gist-outbox.ts`)、
  * 送る処理は `gist-sync.ts` が持つ。DO のストレージに置くのは、作者の ID と次に送ってよい時刻の
- * 覚え書き (`SyncSchedule`) だけで、失われても日次の Cron (`wakeStalledSyncs`) が起こし直せば
- * 控えから続きが始まる。
+ * 覚え書き (`SyncSchedule`) と、トークンを断られて送れずにいるかの印 (#1041) だけで、失われても
+ * 日次の Cron (`wakeStalledSyncs`) が起こし直せば控えから続きが始まる (印は次に送るときに付け直す)。
  *
  * DO にするのは、要求の外で動き続けるため (作者がタブを閉じても送り切る) と、同じ作者の送信を
  * 1 本に並べるため。alarm は 1 つの DO で同時に 2 つ走らない。1 つの作者に 1 つの DO が対応する
@@ -26,6 +26,7 @@ import {
   earliestWake,
   INITIAL_SCHEDULE,
   runGistSync,
+  signedOutAfter,
   syncIntervalMs,
   type SyncDeps,
   type SyncSchedule,
@@ -34,15 +35,36 @@ import { markGistDeletedByGist } from "./store";
 
 const USER_KEY = "user";
 const SCHEDULE_KEY = "schedule";
+/** トークンが無い・GitHub が認証を断ったので送れずにいるか (#1041。`signedOutAfter`)。 */
+const SIGNED_OUT_KEY = "signedOut";
+
+/**
+ * 送り手だけが知っている、作者のエディタへ返す様子 (#1041)。未同期の版の数と止めた理由は
+ * D1 にあるので、ここには持たない。
+ */
+export interface SyncSignal {
+  /** トークンが無い・GitHub が認証を断ったので、ログインし直すまで送れずにいる。 */
+  readonly signedOut: boolean;
+}
 
 export class GistSyncQueue extends DurableObject<Env> {
   /**
    * 控えに版が増えた・作者が戻ってきた。送ってよい最も早い時刻に起きる。
    *
    * `urgent` は、間隔を待たずに送る版があるか。呼ぶのは控えへ書いた後 (起きたときに D1 を読む)。
+   * `signedIn` はログインし直した合図 (#1041)。新しいトークンで送れるはずなので、断られた印を
+   * 下ろす (送る時刻は変えない — 断られた後の待ちはそのまま守る)。
+   *
+   * 今の様子を返す。保存のたびに呼ぶので、エディタへの答えはここで一緒に返し、問い合わせを
+   * 増やさない。
    */
-  async wake(userId: number, urgent: boolean): Promise<void> {
+  async wake(
+    userId: number,
+    urgent: boolean,
+    signedIn = false
+  ): Promise<SyncSignal> {
     await this.ctx.storage.put(USER_KEY, userId);
+    if (signedIn) await this.ctx.storage.put(SIGNED_OUT_KEY, false);
     await this.#wakeBy(
       earliestWake(
         await this.#schedule(),
@@ -51,6 +73,12 @@ export class GistSyncQueue extends DurableObject<Env> {
         this.#intervalMs()
       )
     );
+    return this.status();
+  }
+
+  /** 今の様子 (#1041)。起こさない。 */
+  async status(): Promise<SyncSignal> {
+    return { signedOut: await this.#signedOut() };
   }
 
   override async alarm(): Promise<void> {
@@ -63,10 +91,17 @@ export class GistSyncQueue extends DurableObject<Env> {
       await this.#schedule()
     );
     await this.ctx.storage.put(SCHEDULE_KEY, schedule);
+    const signedOut = await this.#signedOut();
+    const next = signedOutAfter(signedOut, outcome);
+    if (next !== signedOut) await this.ctx.storage.put(SIGNED_OUT_KEY, next);
     if (wakeAt !== null) await this.#wakeBy(wakeAt);
     if (outcome.kind !== "idle" && outcome.kind !== "early") {
       console.log(`gist-sync ${JSON.stringify({ userId, ...outcome })}`);
     }
+  }
+
+  async #signedOut(): Promise<boolean> {
+    return (await this.ctx.storage.get<boolean>(SIGNED_OUT_KEY)) === true;
   }
 
   async #schedule(): Promise<SyncSchedule> {
@@ -117,13 +152,36 @@ export class GistSyncQueue extends DurableObject<Env> {
   }
 }
 
-/** 作者の DO に、控えに版があることを知らせる。 */
+/**
+ * DO の答えを読む。答えの無い DO (本番の更新の途中で、まだ前の版のコードで動いている) なら、
+ * 断られていないと読む (ADR 0158)。
+ */
+function readSignal(value: unknown): SyncSignal {
+  const signedOut = (value as { signedOut?: unknown } | null | undefined)
+    ?.signedOut;
+  return { signedOut: signedOut === true };
+}
+
+function queueOf(userId: number) {
+  const queue = workerEnv.GIST_SYNC_QUEUE;
+  return queue.get(queue.idFromName(String(userId)));
+}
+
+/**
+ * 作者の DO に、控えに版があることを知らせる。`signedIn` はログインし直した合図 (#1041)。
+ * 今の様子を返す。
+ */
 export async function wakeGistSync(
   userId: number,
-  urgent: boolean
-): Promise<void> {
-  const queue = workerEnv.GIST_SYNC_QUEUE;
-  await queue.get(queue.idFromName(String(userId))).wake(userId, urgent);
+  urgent: boolean,
+  signedIn = false
+): Promise<SyncSignal> {
+  return readSignal(await queueOf(userId).wake(userId, urgent, signedIn));
+}
+
+/** 作者の DO の今の様子 (#1041)。起こさない。 */
+export async function readSyncSignal(userId: number): Promise<SyncSignal> {
+  return readSignal(await queueOf(userId).status());
 }
 
 /** 1 回の起動で起こす作者の数。DO を 1 人 1 回起こすだけで、送るのは DO の側。 */

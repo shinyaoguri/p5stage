@@ -299,3 +299,42 @@ describe("isDefaultSketch", () => {
     expect(isDefaultSketch(withoutCss)).toBe(false);
   });
 });
+
+/** 開いた時点の同期の様子 (#1041)。Gist へ後から送る作品の応答にだけ載る。 */
+describe("開く応答の同期の様子 (#1041)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function openWith(extra: object) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          gist: { id: "g", url: "https://gist.github.com/u/g", revision: "r" },
+          files: REMOTE_FILES,
+          truncated: [],
+          sketch: { title: "作品" },
+          ...extra,
+        })
+      )
+    );
+    return loadSketch("SKETCH0000000000");
+  }
+
+  it("未同期の版の数・止めた理由・トークンを断られたかを読む", async () => {
+    const opened = await openWith({
+      sync: { pending: 4, stopped: "diverged", signedOut: false },
+    });
+    expect(opened.sync).toEqual({
+      pending: 4,
+      stopped: "diverged",
+      signedOut: false,
+    });
+  });
+
+  it("載っていない (PATCH の経路・前の版のサーバー) なら null", async () => {
+    expect((await openWith({})).sync).toBeNull();
+    expect((await openWith({ sync: null })).sync).toBeNull();
+  });
+});

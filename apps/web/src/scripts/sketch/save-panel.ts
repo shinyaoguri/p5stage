@@ -20,6 +20,10 @@
  * - 赤 … 保存できなかった。**次の保存まで消えない** (段階 5 でトーストに載せ
  *   なかったのはこのため — 打鍵で消えると、保存できていないまま書き続ける)
  *
+ * **Gist へ後から送る作品の同期の様子もここが言う** (#1041)。「未同期 n 版」「確定待ち」
+ * 「止めた理由」「ログインし直す案内」は保存の状態の後に文言で続け、札やバッジは置かない
+ * (見た目の部品は ADR 0114 で見本帳に並べて比べてから足す)。
+ *
  * **下書きの退避もここが言う** (ADR 0099 決定 6)。下書きの印を帯に別に置いていた頃は、
  * 保存の状態と同じことを 2 か所で言っていた。端末へ退避した時刻はボタンの説明
  * (`aria-describedby`) とホバーの文面に入れ、色とドットは保存の状態のまま。下書きが
@@ -31,6 +35,7 @@ import "../../styles/save-panel.css";
 import { formatSavedAt } from "../ui/format-saved-at";
 import { makeToolbarButton, setToolbarButtonIcon } from "../ui/toolbar-button";
 
+import type { SaveSync } from "./save-sync";
 import type { SaveState, SketchMeta } from "./sketch-saver";
 
 /** ボタンの名前。押すと何が起きるかだけを言い、状態は説明が持つ (toolbar-button.ts)。 */
@@ -40,21 +45,76 @@ const SAVE_LABEL = "保存";
 export const SKIPPED_SYNTAX_ERROR_MESSAGE =
   "構文エラーのため、最後の実行は自動保存していません";
 
+/** 送るのを止めた理由の文言 (#1041)。サーバーの `SyncStop` と揃える。 */
+const SYNC_STOP_REASONS: Readonly<Record<string, string>> = {
+  diverged: "Gist が p5stage の外で変更されたため",
+  branch: "Gist のブランチが 1 本ではないため",
+  missing_copy: "送る版のコピーを読めないため",
+  mismatch: "送る版を組み直せないため",
+  rejected: "GitHub が版を受け付けなかったため",
+  gone: "Gist が GitHub から消えたため",
+};
+
+/**
+ * Gist へ後から送る作品の同期の様子の文面 (#1041)。言うことが無ければ null。
+ *
+ * 作者が手を打てる順に 1 つだけ言う: トークンを断られた (ログインし直す) > 送るのを止めた
+ * (版は p5stage に残る) > 手動保存の版の確定待ち・確定 > 未同期の版の数。止めた・断られた
+ * ときも版は p5stage に残っているので、失くしていないことを数で添える。止めた理由は、後の版の
+ * サーバーが足した知らない値でも、止めたことだけは言う (ADR 0158)。
+ */
+export function describeSync(sync: SaveSync | null): string | null {
+  if (sync === null) return null;
+  const count = sync.pending > 0 ? `未同期 ${sync.pending} 版` : null;
+  if (sync.signedOut && count !== null) {
+    return `GitHub との連携が切れたため、Gist へ送れていません。ログインし直すと続きから送ります (${count})`;
+  }
+  if (sync.stopped !== null) {
+    const reason = SYNC_STOP_REASONS[sync.stopped];
+    const head =
+      reason === undefined
+        ? "Gist への同期を止めています"
+        : `${reason}、Gist への同期を止めています`;
+    return count === null
+      ? head
+      : `${head} (${count}。版は p5stage に残っています)`;
+  }
+  if (sync.confirmed === false) {
+    return count === null
+      ? "Gist への確定待ち"
+      : `Gist への確定待ち (${count})`;
+  }
+  if (sync.confirmed === true) {
+    return count === null
+      ? "Gist に確定しました"
+      : `Gist に確定しました (${count})`;
+  }
+  return count === null ? null : `${count}。Gist へ順に送ります`;
+}
+
 /**
  * 保存の状態の文面 (読み上げの `status` に流す)。
  *
  * 最後の実行を自動保存から外したら (#959)、状態の後にそのことを続ける。外した実行は
  * 送らないので、状態 (未保存の変更がある・前の実行を保存中・保存できた) はそのまま
  * 正しく、それだけでは「今動かした中身がなぜ保存されないか」が分からない。
+ *
+ * Gist へ後から送る作品では、さらに同期の様子を続ける (#1041)。保存は p5stage が受け取った
+ * 時点で「保存しました」になり、Gist に届いたかは状態だけでは分からない。
  */
 export function describeSaveState(state: SaveState): string {
   const base = describeStatus(state);
-  if (state.skippedRun === null) return base;
   switch (state.status) {
     case "dirty":
     case "saving":
     case "saved":
-      return `${base}。${SKIPPED_SYNTAX_ERROR_MESSAGE}`;
+      return [
+        base,
+        state.skippedRun === null ? null : SKIPPED_SYNTAX_ERROR_MESSAGE,
+        describeSync(state.sync),
+      ]
+        .filter((part) => part !== null)
+        .join("。");
     default:
       // 未保存 (自動保存しない)・失敗 (理由を優先する)・凍結 (保存しない) では言わない。
       return base;

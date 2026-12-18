@@ -25,7 +25,11 @@ import {
   FAKE_ACCOUNT_ID,
   FAKE_ANALYTICS_TOKEN,
 } from "./e2e/fake-cloudflare/analytics";
-import { FAKE_PUSH_VIEWER, FAKE_VIEWER } from "./e2e/fake-github/viewer";
+import {
+  FAKE_PUSH_VIEWER,
+  FAKE_REVOKED_PUSH_VIEWER,
+  FAKE_VIEWER,
+} from "./e2e/fake-github/viewer";
 import { E2E_PRIVACY_VERSION, E2E_TERMS_VERSION } from "./e2e/legal";
 import { P5_CDN_URL } from "./e2e/p5";
 import { E2E_WEB_ANALYTICS_TOKEN } from "./e2e/web-analytics";
@@ -294,9 +298,13 @@ const EDIT_SEAL_IDLE_SECONDS = 8;
 
 /**
  * Gist へ後から push する保存 (#1014) で受ける利用者。本番は空 (誰も載らない)。
- * 偽 GitHub がこの人の Gist だけを Git のリポジトリで持つ (`e2e/fake-github/git-repo.ts`)。
+ * 偽 GitHub がこの人たちの Gist だけを Git のリポジトリで持つ (`e2e/fake-github/git-repo.ts`)。
+ * 2 人目はトークンを断られる場面 (#1041) のためで、送り手 (作者ごとの DO) を分ける。
  */
-const GIST_PUSH_USER_IDS = String(FAKE_PUSH_VIEWER.id);
+const GIST_PUSH_USER_IDS = [
+  FAKE_PUSH_VIEWER.id,
+  FAKE_REVOKED_PUSH_VIEWER.id,
+].join(",");
 
 /**
  * 同じ作者の Gist へ送る間隔 (秒 — #908 の決定 3)。本番は 1 分 (`SYNC_INTERVAL_MS`)。

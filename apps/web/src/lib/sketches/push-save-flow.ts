@@ -11,8 +11,17 @@ import type { SketchFiles } from "@p5stage/shared";
 
 import { fetchGist } from "../github/gist";
 
-import { markUrgent, readSyncState } from "./gist-outbox";
-import { wakeGistSync } from "./gist-sync-queue";
+import {
+  markUrgent,
+  readSyncState,
+  readSyncStatus,
+  type SyncStop,
+} from "./gist-outbox";
+import {
+  readSyncSignal,
+  wakeGistSync,
+  type SyncSignal,
+} from "./gist-sync-queue";
 import { advanceRevision } from "./publish";
 import {
   isPushUser,
@@ -50,6 +59,45 @@ export async function hurryRevision(
     }
   } catch (error) {
     console.error("版を急ぎにできませんでした", sketch.gistId, error);
+  }
+}
+
+/**
+ * エディタに見せる同期の様子 (#1041)。保存の応答・開く応答・確かめ直しの応答 (`sync`) の形。
+ * 足すだけにする (ADR 0158) — エディタは知らない項目を読まず、無い項目は「分からない」と読む。
+ */
+export interface SyncView {
+  /** 控えにある (Gist に届いていない) 版の数。 */
+  readonly pending: number;
+  /** 送るのを止めた理由。止めていなければ null。 */
+  readonly stopped: SyncStop | null;
+  /** トークンが無い・GitHub が認証を断ったので、ログインし直すまで送れずにいる。 */
+  readonly signedOut: boolean;
+}
+
+/**
+ * 同期を始めた Gist の様子。始めていなければ null。
+ *
+ * 送れずにいるか (`signedOut`) は送り手 (DO) だけが知っているので、未同期の版があって止めて
+ * いないときだけ聞く。`signal` を渡せばそれを使う (保存は DO を起こした答えに載って来る)。
+ * DO に聞けなければ断られていないと読む — 案内が出ないだけで、版は控えに残っている。
+ */
+export async function readSyncView(
+  ownerId: number,
+  gistId: string,
+  signal: SyncSignal | null = null
+): Promise<SyncView | null> {
+  const status = await readSyncStatus(env.DB, gistId);
+  if (status === null) return null;
+  if (status.pending === 0 || status.stopped !== null) {
+    return { ...status, signedOut: false };
+  }
+  if (signal !== null) return { ...status, signedOut: signal.signedOut };
+  try {
+    return { ...status, signedOut: (await readSyncSignal(ownerId)).signedOut };
+  } catch (error) {
+    console.error("Gist への同期の様子を読めませんでした", ownerId, error);
+    return { ...status, signedOut: false };
   }
 }
 
@@ -132,6 +180,13 @@ export interface CommitPushedInput {
   readonly urgent: boolean;
 }
 
+/** 版を受け取った結果。受け取れたら、DO を起こした答え (起こせなければ null) も添える。 */
+export type CommitPushedResult =
+  | Exclude<PushRevisionResult, { readonly kind: "saved" }>
+  | (Extract<PushRevisionResult, { readonly kind: "saved" }> & {
+      readonly signal: SyncSignal | null;
+    });
+
 /**
  * 版を受け取り、配信の版を進め (区切らない — エディタの保存と同じ)、作者の DO を起こす。
  *
@@ -141,7 +196,7 @@ export interface CommitPushedInput {
  */
 export async function commitPushedRevision(
   input: CommitPushedInput
-): Promise<PushRevisionResult> {
+): Promise<CommitPushedResult> {
   const { sketch } = input;
   const result = await pushRevision(deps(), {
     gistId: input.gistId,
@@ -172,10 +227,11 @@ export async function commitPushedRevision(
   } catch (error) {
     console.error("受け取った版を配信へ載せられませんでした", sketch.id, error);
   }
+  let signal: SyncSignal | null = null;
   try {
-    await wakeGistSync(sketch.ownerId, input.urgent);
+    signal = await wakeGistSync(sketch.ownerId, input.urgent);
   } catch (error) {
     console.error("Gist への同期を起こせませんでした", sketch.ownerId, error);
   }
-  return result;
+  return { ...result, signal };
 }
