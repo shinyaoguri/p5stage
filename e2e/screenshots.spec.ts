@@ -106,7 +106,7 @@ const SHOTS = [
   },
   {
     file: "inspector-motion.webp",
-    caption: "文字サイズの調整、左右の移動、開閉、投影表示と復帰 (#895)",
+    caption: "設定の左右移動、開閉とメニューからの復帰 #991",
   },
   {
     file: "editor-top.png",
@@ -3253,7 +3253,7 @@ test.describe("画面の証跡 @shots", () => {
     }
   });
 
-  test("インスペクタと投影表示 (動き) @shots", async ({
+  test("インスペクタとメニュー (動き) @shots", async ({
     browser,
   }, testInfo) => {
     const context = await browser.newContext({
@@ -3273,11 +3273,12 @@ test.describe("画面の証跡 @shots", () => {
         "inspect-side",
         "inspect-close",
         "inspect-open",
-        "project-screen",
+        "account-menu-toggle",
       ]) {
         await page.waitForTimeout(750);
         await page.locator("#" + id).click();
       }
+      await expect(page.locator("#inspector")).toBeHidden();
       await page.waitForTimeout(1100);
       await page.keyboard.press("Escape");
       await expect(page.locator("#inspector")).toBeVisible();
