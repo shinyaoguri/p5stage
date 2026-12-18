@@ -64,8 +64,8 @@ describe("readDesignTokens", () => {
   it("本物の tokens.css から、色はすべて明の値も持って読める", () => {
     const tokens = readDesignTokens(tokensCss);
     const colors = tokens.filter((t) => t.group === "color");
-    // 明暗で変わらない墨と紙 (ADR 0070) のほかは、明で宣言し直している。
-    const constant = new Set(["ink", "paper"]);
+    // 明暗で変わらない墨と紙 (ADR 0070) と白枠のほかは、明で宣言し直している。
+    const constant = new Set(["ink", "paper", "card-frame"]);
     expect(colors.length).toBeGreaterThanOrEqual(13);
     for (const color of colors) {
       if (constant.has(color.name)) expect(color.light).toBeNull();

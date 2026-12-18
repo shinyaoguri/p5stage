@@ -38,16 +38,15 @@
       .file-tab-add,
       .assets-toggle,
       a[href].chip,
-      button.chip,
-      .grid-dense:not(.grid-rail) a.card
+      button.chip
     ):hover:not(
       :focus-visible,
       :disabled,
       [aria-disabled="true"],
       [data-save-status="error"]
     ) {
-    /* エディタの保存状態と操作列には ID 指定の平常色がある。作品は札だけを反転する。 */
-    &:not(.card),
+    /* エディタの保存状態と操作列には ID 指定の平常色がある。 */
+    &,
     &#save,
     #editor-tools & {
       background: var(--fg);
@@ -89,30 +88,14 @@
       right: 4px;
     }
 
-    /* 動く作品の明暗に依存しないように、白い標線の下に黒を 1px ずつ太く敷く。 */
-    &.card::before {
-      --hover-mark: var(--ink);
-      --hover-weight: 4px;
-      --hover-inset: 3px;
-      --hover-leg: 14px;
-      z-index: 1;
-    }
-    &.card::after {
-      --hover-mark: var(--paper);
-      --hover-inset: 4px;
-      --hover-leg: 12px;
-      z-index: 2;
-    }
-
-    &::before,
-    &.card::after {
+    &::before {
       content: "";
       position: absolute;
       inset: var(--hover-inset, 2px);
       pointer-events: none;
       --line: linear-gradient(var(--hover-mark, var(--bg)) 0 0);
-      --h: var(--hover-leg, 6px) var(--hover-weight, var(--focus-width));
-      --v: var(--hover-weight, var(--focus-width)) var(--hover-leg, 6px);
+      --h: var(--hover-leg, 6px) var(--focus-width);
+      --v: var(--focus-width) var(--hover-leg, 6px);
       background:
         var(--line) left top/var(--h),
         var(--line) left top/var(--v),
@@ -132,7 +115,6 @@
 
 @keyframes hover-corners {
   from {
-    background-size: var(--hover-weight, var(--focus-width))
-      var(--hover-weight, var(--focus-width));
+    background-size: var(--focus-width) var(--focus-width);
   }
 }
