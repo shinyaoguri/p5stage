@@ -75,6 +75,17 @@ DELETE FROM sketch_edit_sessions
     OR sketch_id GLOB 'E2ECrowd[0-9]*'
     OR sketch_id GLOB 'E2ERelay*';
 
+-- 編集の回ごとの静止画 (#1040)。回と時刻の境で結ぶので、回を消すなら静止画も消す。R2 の画像は
+-- 表から辿れなくなるだけで、E2E は読まない。
+DELETE FROM sketch_stills
+ WHERE sketch_id IN ('E2EPublicSketch0', 'E2EAssetSketch01', 'E2EBlockedAst001',
+                     'E2EUnlistedSkt01', 'E2EUnsavedSkt001', 'E2EFrozenSketch0',
+                     'E2EBackfillSkt01', 'E2EForeignSkt001', 'E2EForeignUnl001',
+                     'E2EForeignAst001', 'E2EKinDerived001', 'E2EKinDerived002',
+                     'E2EKinSameTag001')
+    OR sketch_id GLOB 'E2ECrowd[0-9]*'
+    OR sketch_id GLOB 'E2ERelay*';
+
 -- 公開。作品ページの本体を見るのはこちら。フィード (`/explore`) の新着一覧 (Phase 5) にも
 -- この種が出る。時刻を今にしてあるのはそのため — 一覧は `updated_at DESC` で
 -- 24 件に切るので、1970 年のままだと並列の spec が保存する作品に押し出されうる。

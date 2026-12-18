@@ -1,9 +1,10 @@
 /**
  * 削除した作品の R2 を片付ける (#165 / ADR 0026)。
  *
- * 消すのは 3 種類 — Gist の下にあるリビジョンのコピー (`gists/<gistId>/`) と、
+ * 消すのは 4 種類 — Gist の下にあるリビジョンのコピー (`gists/<gistId>/`) と、
  * 作品の下にあるサムネイル (`thumbs/<sketchId>/` — 鍵の主体は作品 #445)、作業中だけの画像
- * (`live-frames/<sketchId>` — #919)。どれも同じ `CONTENT` バケットにある。
+ * (`live-frames/<sketchId>` — #919)、編集の回ごとの静止画 (`stills/<sketchId>/` — #1040)。
+ * どれも同じ `CONTENT` バケットにある。
  *
  * コピーを残すと、リビジョン台帳のバックフィル (`revision-backfill.ts`) が R2 を走査して
  * 見つけ直し、消したはずの台帳の行を戻してしまう。サムネイルの配信
@@ -16,6 +17,7 @@ import { env } from "cloudflare:workers";
 import { deleteLiveFrame } from "../live/live-frame-store";
 
 import { REVISION_KEY_PREFIX } from "./revision-store";
+import { stillPrefix } from "./stills";
 import { listUnpurgedDeletions, markContentPurged } from "./store";
 import { thumbnailPrefix } from "./thumbnail";
 
@@ -55,6 +57,8 @@ export async function purgeSketchContent(
   if (gistId !== null) await deleteGistContent(gistId);
   await deletePrefix(env.CONTENT, thumbnailPrefix(sketchId));
   await deleteLiveFrame(env.CONTENT, sketchId);
+  // 表の行は `deleteSketch` が消した。間引いたのに消し損ねた画像もここで消える。
+  await deletePrefix(env.CONTENT, stillPrefix(sketchId));
   await invalidateFiles();
   await markContentPurged(env.DB, sketchId, Date.now());
 }
