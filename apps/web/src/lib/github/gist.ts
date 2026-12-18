@@ -77,6 +77,14 @@ export interface GistContent extends GistRevision {
    * 中身を見せる側は「取れていない」ことを知らないと欠けたまま表示してしまう。
    */
   readonly truncated: readonly string[];
+  /**
+   * `truncated` のうち、Gist にある blob の SHA が分かったもの。名前 → SHA (#1020)。
+   *
+   * Gist へ後から push する経路 (ADR 0153) は、中身を送らずにツリーへ残すのにこの SHA を使う。
+   * REST は SHA を項目として返さないので、`raw_url` の途中の 40 桁から読む (`rawUrlBlobSha`)。
+   * 読めなかったファイルはここに無い。
+   */
+  readonly truncatedBlobs: Readonly<Record<string, string>>;
   readonly description: string;
   /**
    * 持ち主 (GitHub の数値 ID)。読めなければ null。
@@ -331,6 +339,28 @@ export function parseGistRevision(value: unknown): GistRevision {
   };
 }
 
+/**
+ * Gist のファイルの `raw_url` から blob の SHA を読む。読めなければ null (#1020)。
+ *
+ * `raw_url` は `https://gist.githubusercontent.com/<owner>/<id>/raw/<blob の SHA>/<名前>` の形で、
+ * 1MB 超で中身が truncated になったファイルでも、途中の 40 桁はツリーの blob の SHA と一致する
+ * (実 Gist で照合 — ADR 0153 の追記)。GitHub が文書で約束した形ではないので、`raw` の次の区画が
+ * SHA の形をしているときだけ読み、それ以外は「分からない」に倒す。誤った SHA を読んでも、
+ * Gist に無い blob を指すツリーは受け手が断るので、Gist は壊れない。
+ */
+export function rawUrlBlobSha(rawUrl: unknown): string | null {
+  if (typeof rawUrl !== "string") return null;
+  let segments: string[];
+  try {
+    segments = new URL(rawUrl).pathname.split("/");
+  } catch {
+    return null;
+  }
+  const at = segments.indexOf("raw");
+  const sha = at === -1 ? undefined : segments[at + 1];
+  return sha !== undefined && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+}
+
 /** 読み出しの応答を、スケッチのファイル構成へ移す。 */
 export function parseGistContent(value: unknown): GistContent {
   const revision = parseGistRevision(value);
@@ -342,6 +372,7 @@ export function parseGistContent(value: unknown): GistContent {
 
   const files: Record<string, string> = {};
   const truncated: string[] = [];
+  const truncatedBlobs: Record<string, string> = {};
   let license: string | null = null;
   const titleFiles: string[] = [];
 
@@ -350,7 +381,11 @@ export function parseGistContent(value: unknown): GistContent {
   )) {
     // 削除されたファイルは null で並ぶことがある。
     if (typeof raw !== "object" || raw === null) continue;
-    const file = raw as { content?: unknown; truncated?: unknown };
+    const file = raw as {
+      content?: unknown;
+      truncated?: unknown;
+      raw_url?: unknown;
+    };
 
     // truncated の判定より前に外す。外し損ねると、大きな `LICENSE` は「読めなかった
     // ファイル」として名前が残り、取り込みや派生が断られる。名前はちょうど `LICENSE`
@@ -370,6 +405,8 @@ export function parseGistContent(value: unknown): GistContent {
 
     if (file.truncated === true || typeof file.content !== "string") {
       truncated.push(name);
+      const sha = rawUrlBlobSha(file.raw_url);
+      if (sha !== null) truncatedBlobs[name] = sha;
       continue;
     }
     files[name] = file.content;
@@ -379,6 +416,7 @@ export function parseGistContent(value: unknown): GistContent {
     ...revision,
     files,
     truncated,
+    truncatedBlobs,
     description: typeof gist.description === "string" ? gist.description : "",
     ownerId: parseOwnerId(gist.owner),
     // 読めなければ secret 扱い。**公開の側へは倒さない** (誤りが「意図しない公開」に

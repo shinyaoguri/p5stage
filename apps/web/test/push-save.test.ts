@@ -9,7 +9,8 @@
  *   作者が消したファイル・古いタイトルファイルは届いた版に残らない
  * - 編集元が最後の版でなければ断り、何も書かない。同じ版の上の 2 つの保存は片方だけが通る
  * - コピーを書けなければ控えに載せない
- * - 組み直せない Gist (1MB 超で読めなかったファイルがある) は同期を始めない
+ * - 1MB 超で読めなかったファイルは、`raw_url` から読んだ blob の SHA だけで以後の版のツリーに残す。
+ *   SHA が分からないファイルがある Gist は同期を始めない (#1020)
  * - 区切った版がまだ Gist に無ければ、届いた時点で作品の顔にして閲覧者へ流す (#1017)
  * - 手動保存・提出の版は急ぎにする (#1017)
  */
@@ -40,11 +41,14 @@ import {
   type PushRevisionInput,
   type PushSaveDeps,
 } from "../src/lib/sketches/push-save";
-import { hurryRevision } from "../src/lib/sketches/push-save-flow";
+import {
+  hurryRevision,
+  syncingKeptNames,
+} from "../src/lib/sketches/push-save-flow";
 import { revisionKey } from "../src/lib/sketches/revision-store";
 import { sealEdit } from "../src/lib/sketches/seal";
 
-import { FakeGist } from "./helpers/fake-gist";
+import { FakeGist, git } from "./helpers/fake-gist";
 import { asD1, migratedSqlite } from "./helpers/sqlite-d1";
 
 vi.mock("cloudflare:workers", () => ({
@@ -181,7 +185,11 @@ afterEach(() => {
 });
 
 /** 今の Gist を REST で読んだ姿 (`fetchGist` の戻り値)。 */
-function contentOf(files: SketchFiles, truncated: string[] = []): GistContent {
+function contentOf(
+  files: SketchFiles,
+  truncated: string[] = [],
+  truncatedBlobs: Record<string, string> = {}
+): GistContent {
   return {
     id: GIST,
     url: `https://gist.github.com/alice/${GIST}`,
@@ -189,6 +197,7 @@ function contentOf(files: SketchFiles, truncated: string[] = []): GistContent {
     committedAt: START,
     files,
     truncated,
+    truncatedBlobs,
     description: "作品 — p5stage",
     ownerId: ALICE,
     isPublic: false,
@@ -283,12 +292,12 @@ describe("startPushSync", () => {
     expect(await lastRevision(db, GIST)).toBe(tip);
   });
 
-  it("1MB 超で読めなかったファイルがある Gist は始めない", async () => {
+  it("1MB 超で読めなかったファイルの SHA が 1 つでも分からなければ始めない", async () => {
     const started = await startPushSync(
       deps,
       GIST,
       ALICE,
-      contentOf(INITIAL, ["big.bin"]),
+      contentOf(INITIAL, ["big.bin", "big.csv"], { "big.csv": "1".repeat(40) }),
       gist.tip()
     );
     expect(started).toEqual({ kind: "unsupported" });
@@ -314,6 +323,105 @@ describe("startPushSync", () => {
     // 別のタブが同じ先端から始めようとした。
     await start();
     expect(await lastRevision(db, GIST)).toBe(first);
+  });
+});
+
+describe("1MB 超で読めなかったファイルを残す (#1020)", () => {
+  const BIG = "big.csv";
+
+  /** 偽 Gist に大きなファイルを置き、REST が truncated で返す姿から同期を始める。 */
+  async function startWithBig(sha?: string): Promise<string> {
+    const base = gist.edit({ [BIG]: "a,b\n1,2\n" });
+    const blob =
+      sha ??
+      git(gist.bare, ["rev-parse", `${base}:${BIG}`])
+        .toString()
+        .trim();
+    const started = await startPushSync(
+      deps,
+      GIST,
+      ALICE,
+      contentOf(INITIAL, [BIG], { [BIG]: blob }),
+      base
+    );
+    expect(started).toEqual({ kind: "started" });
+    return base;
+  }
+
+  it("中身を送らずに、以後の版のツリーへ同じ blob のまま残す", async () => {
+    const base = await startWithBig();
+    const blob = git(gist.bare, ["rev-parse", `${base}:${BIG}`])
+      .toString()
+      .trim();
+    expect((await readSyncState(db, GIST))?.kept).toEqual({ [BIG]: blob });
+
+    const r1 = await save(base, { ...INITIAL, "sketch.js": "// 1\n" });
+    const r2 = await save(
+      r1,
+      { ...INITIAL, "sketch.js": "// 2\n" },
+      "新しい名前"
+    );
+    await flush();
+
+    expect(gist.history().slice(0, 3)).toEqual([r2, r1, base]);
+    for (const revision of [r1, r2]) {
+      expect(
+        git(gist.bare, ["rev-parse", `${revision}:${BIG}`])
+          .toString()
+          .trim()
+      ).toBe(blob);
+    }
+    expect(gist.show(r2, BIG)).toBe("a,b\n1,2\n");
+    expect(gist.show(r2, "sketch.js")).toBe("// 2\n");
+    expect(outboxCount()).toBe(0);
+    expect((await readSyncState(db, GIST))?.stopped).toBeNull();
+  });
+
+  it("誤った SHA を読んでいても Gist の先端を動かさずに止める", async () => {
+    // Gist に無い blob を指すツリーは、受け手 (receive-pack) が断る。
+    const base = await startWithBig("2".repeat(40));
+    await save(base, { ...INITIAL, "sketch.js": "// 1\n" });
+    await flush();
+
+    expect(gist.tip()).toBe(base);
+    expect((await readSyncState(db, GIST))?.stopped).toBe("rejected");
+    expect(outboxCount()).toBe(1);
+  });
+
+  it("作者のファイルが残すファイルと同じ名前なら断り、何も書かない", async () => {
+    const base = await startWithBig();
+    const result = await pushRevision(
+      deps,
+      input(base, { ...INITIAL, [BIG]: "上書き\n" })
+    );
+    expect(result).toEqual({ kind: "kept_conflict", names: [BIG] });
+    expect(outboxCount()).toBe(0);
+    expect(await lastRevision(db, GIST)).toBe(base);
+  });
+
+  it("タイトルファイルの名前が残すファイルと重なれば、タイトルファイルを書かない", async () => {
+    const titleFile = titleFileName("作品");
+    const base = gist.edit({ [titleFile]: "目印の無い大きなメモ\n" });
+    const blob = git(gist.bare, ["rev-parse", `${base}:${titleFile}`])
+      .toString()
+      .trim();
+    await startPushSync(
+      deps,
+      GIST,
+      ALICE,
+      contentOf(INITIAL, [titleFile], { [titleFile]: blob }),
+      base
+    );
+    const r1 = await save(base, { ...INITIAL, "sketch.js": "// 1\n" });
+    await flush();
+
+    expect(gist.show(r1, titleFile)).toBe("目印の無い大きなメモ\n");
+  });
+
+  it("開く・派生の側へ、残すファイルの名前を返す", async () => {
+    expect(await syncingKeptNames(GIST)).toBeNull();
+    await startWithBig();
+    expect(await syncingKeptNames(GIST)).toEqual([BIG]);
   });
 });
 

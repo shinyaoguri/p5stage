@@ -62,6 +62,13 @@ export interface SyncState {
   readonly syncedRevision: string;
   readonly stopped: SyncStop | null;
   readonly stoppedTip: string | null;
+  /**
+   * 同期の間ずっとツリーに残すファイル。名前 → Gist にある blob の SHA (#1020)。
+   *
+   * 1MB 超で中身を読めなかった作者のファイル。p5stage は中身を持たないので、版ごとに
+   * `OutboxExtras.kept` として写し、SHA だけでツリーへ入れる。
+   */
+  readonly kept: Readonly<Record<string, string>>;
 }
 
 /**
@@ -96,25 +103,32 @@ export function buildRevisionCommit(
  *
  * **控えに版が残っている間は先端を動かさない。** 動かすと、残った版の親がどこにも
  * つながらなくなる。止めていた理由は、始め直せたときに消す。
+ *
+ * `kept` はその先端で中身を読めなかったファイルの blob の SHA (`SyncState.kept`)。先端と一緒に
+ * 書き換える (始め直した Gist では、残すファイルも変わりうる)。
  */
 export async function startSync(
   db: D1Database,
   gistId: string,
   userId: number,
   syncedRevision: string,
-  now: number
+  now: number,
+  kept: Readonly<Record<string, string>> = {}
 ): Promise<boolean> {
+  for (const sha of Object.values(kept)) {
+    if (!isGitSha(sha)) throw new Error(`残すファイルの SHA が不正: ${sha}`);
+  }
   const result = await db
     .prepare(
-      `INSERT INTO gist_sync_state (gist_id, user_id, synced_revision, updated_at)
-       VALUES (?1, ?2, ?3, ?4)
+      `INSERT INTO gist_sync_state (gist_id, user_id, synced_revision, updated_at, kept)
+       VALUES (?1, ?2, ?3, ?4, ?5)
        ON CONFLICT (gist_id) DO UPDATE
-         SET synced_revision = excluded.synced_revision,
+         SET synced_revision = excluded.synced_revision, kept = excluded.kept,
              stopped = NULL, stopped_tip = NULL, updated_at = excluded.updated_at
        WHERE gist_sync_state.user_id = excluded.user_id
          AND NOT EXISTS (SELECT 1 FROM gist_outbox o WHERE o.gist_id = excluded.gist_id)`
     )
-    .bind(gistId, userId, syncedRevision, now)
+    .bind(gistId, userId, syncedRevision, now, JSON.stringify(kept))
     .run();
   return result.meta.changes > 0;
 }
@@ -126,7 +140,7 @@ export async function readSyncState(
 ): Promise<SyncState | null> {
   const row = await db
     .prepare(
-      `SELECT user_id, synced_revision, stopped, stopped_tip
+      `SELECT user_id, synced_revision, stopped, stopped_tip, kept
          FROM gist_sync_state WHERE gist_id = ?`
     )
     .bind(gistId)
@@ -135,6 +149,7 @@ export async function readSyncState(
       synced_revision: string;
       stopped: SyncStop | null;
       stopped_tip: string | null;
+      kept: string;
     }>();
   return row === null
     ? null
@@ -144,6 +159,7 @@ export async function readSyncState(
         syncedRevision: row.synced_revision,
         stopped: row.stopped,
         stoppedTip: row.stopped_tip,
+        kept: JSON.parse(row.kept) as Record<string, string>,
       };
 }
 

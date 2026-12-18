@@ -18,6 +18,7 @@ import {
   GistError,
   parseGistContent,
   parseGistRevision,
+  rawUrlBlobSha,
   updateGist,
   userAuth,
 } from "../src/lib/github/gist";
@@ -106,6 +107,53 @@ describe("parseGistContent", () => {
 
     expect(content.files).toEqual({ "sketch.js": "// hi" });
     expect(content.truncated).toEqual(["big.csv"]);
+    expect(content.truncatedBlobs).toEqual({});
+  });
+
+  it("中身を取れなかったファイルの blob の SHA を raw_url から読む (#1020)", () => {
+    // Gist へ後から push する経路は、この SHA でファイルを送らずにツリーへ残す。
+    const sha = "bf6d260e225c56bce3f7aae7cb9b3ef03036b5f0";
+    const content = parseGistContent({
+      id: "abc",
+      html_url: "https://x",
+      history: [{ version: "v1" }],
+      files: {
+        "big.csv": {
+          truncated: true,
+          raw_url: `https://gist.githubusercontent.com/alice/abc/raw/${sha}/big.csv`,
+        },
+        "sketch.js": {
+          content: "// hi",
+          raw_url: `https://gist.githubusercontent.com/alice/abc/raw/${"1".repeat(40)}/sketch.js`,
+        },
+      },
+    });
+
+    expect(content.truncatedBlobs).toEqual({ "big.csv": sha });
+  });
+
+  it("raw_url の形が違えば SHA を読まない", () => {
+    expect(
+      rawUrlBlobSha(
+        "https://gist.githubusercontent.com/alice/abc/raw/bf6d260e225c56bce3f7aae7cb9b3ef03036b5f0/a.txt"
+      )
+    ).toBe("bf6d260e225c56bce3f7aae7cb9b3ef03036b5f0");
+    // 区画が SHA の形でない・raw が無い・URL でない・文字列でない。
+    expect(
+      rawUrlBlobSha("https://gist.githubusercontent.com/alice/abc/raw/a.txt")
+    ).toBeNull();
+    expect(
+      rawUrlBlobSha(
+        "https://gist.githubusercontent.com/alice/abc/bf6d260e225c56bce3f7aae7cb9b3ef03036b5f0/a.txt"
+      )
+    ).toBeNull();
+    expect(
+      rawUrlBlobSha(
+        "https://gist.githubusercontent.com/alice/abc/raw/BF6D260E225C56BCE3F7AAE7CB9B3EF03036B5F0/a.txt"
+      )
+    ).toBeNull();
+    expect(rawUrlBlobSha("raw/bf6d260e")).toBeNull();
+    expect(rawUrlBlobSha(undefined)).toBeNull();
   });
 
   it("LICENSE はファイルから外し、中身を別に持つ (#289)", () => {

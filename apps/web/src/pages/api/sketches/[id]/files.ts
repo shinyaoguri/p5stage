@@ -60,7 +60,7 @@ import { lastRevision } from "../../../../lib/sketches/gist-outbox";
 import {
   chooseSaveRoute,
   commitPushedRevision,
-  isSyncing,
+  syncingKeptNames,
 } from "../../../../lib/sketches/push-save-flow";
 import { githubOrigins } from "../../../../lib/session/context";
 import { studioTieFor } from "../../../../lib/studios/live-tie";
@@ -432,6 +432,16 @@ async function saveByPush(
   if (result.kind === "conflict") {
     return revisionConflict(result.currentRevision);
   }
+  if (result.kind === "kept_conflict") {
+    // 中身を読めずに Gist に残しているファイルと同じ名前 (#1020)。エディタはその中身を
+    // 持たないので、どちらを残すかを黙って決めない。PATCH の頃の「大きすぎて読み込めません
+    // でした」と同じファイルの話なので、同じ言い方で名前を変えてもらう。
+    return jsonError(
+      400,
+      "kept_file",
+      `大きすぎて読み込めなかったファイルと同じ名前では保存できません。名前を変えてください: ${result.names.join(", ")}`
+    );
+  }
   return noStore({
     sketch: {
       ...sketch,
@@ -666,7 +676,8 @@ async function pushedContent(
   gistId: string,
   tags: readonly string[],
   about: SketchAboutExtra,
-  ownerLogin: string
+  ownerLogin: string,
+  kept: readonly string[]
 ): Promise<Response> {
   const revision = await lastRevision(env.DB, gistId);
   const files =
@@ -684,7 +695,8 @@ async function pushedContent(
     about,
     gist: { id: gistId, url: gistPageUrl(ownerLogin, gistId), revision },
     files,
-    truncated: [],
+    // コピーに載らない、中身を読めずに Gist に残しているファイル (#1020)。
+    truncated: kept,
   });
 }
 
@@ -718,13 +730,15 @@ export const GET: APIRoute = async ({ request, params }) => {
   if (sketch.gistDeletedAt !== null) return frozenContent(sketch, tags, about);
 
   // 同期を始めた Gist は最新の版より遅れうるので、最後の版を R2 のコピーから開く (#1014)。
-  if (await isSyncing(sketch.gistId)) {
+  const kept = await syncingKeptNames(sketch.gistId);
+  if (kept !== null) {
     return pushedContent(
       sketch,
       sketch.gistId,
       tags,
       about,
-      auth.session.user.login
+      auth.session.user.login,
+      kept
     );
   }
 

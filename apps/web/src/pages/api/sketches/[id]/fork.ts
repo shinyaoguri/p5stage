@@ -61,7 +61,7 @@ import {
 import { isSketchId } from "../../../../lib/sketches/id";
 import { licenseTextFor } from "../../../../lib/sketches/license-sync";
 import { publishRevision } from "../../../../lib/sketches/publish";
-import { isSyncing } from "../../../../lib/sketches/push-save-flow";
+import { syncingKeptNames } from "../../../../lib/sketches/push-save-flow";
 import { getRevision } from "../../../../lib/sketches/revision-store";
 import { SketchInputError, type Sketch } from "../../../../lib/sketches/sketch";
 import {
@@ -108,12 +108,15 @@ async function readParent(
   currentRevision: string | null,
   token: string
 ): Promise<ParentContent> {
-  if (currentRevision !== null && (await isSyncing(gistId))) {
+  const kept = currentRevision === null ? null : await syncingKeptNames(gistId);
+  if (currentRevision !== null && kept !== null) {
     const files = await getRevision(env.CONTENT, gistId, currentRevision);
     if (files === null) {
       throw new GistError("api", "元の作品の中身を読めませんでした");
     }
-    return { revision: currentRevision, files, truncated: [] };
+    // コピーに載らない大きなファイルは、REST から読んだときと同じく名前で返し、派生を断る
+    // (黙って落とした派生を作らない — #1020)。
+    return { revision: currentRevision, files, truncated: kept };
   }
   return fetchGist(githubOrigins().api, token, gistId);
 }
@@ -323,6 +326,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       ...created,
       files: source.files,
       truncated: [],
+      truncatedBlobs: {},
       description: gistDescription(title),
       ownerId: auth.session.user.id,
       isPublic,
