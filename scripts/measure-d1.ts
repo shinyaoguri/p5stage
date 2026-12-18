@@ -22,7 +22,6 @@ import {
   scenarioMatrix,
   SHAPE_LABELS,
   type Capacity,
-  type MigrationResult,
   type ScenarioResult,
   type Shape,
   type ShapeResult,
@@ -72,7 +71,6 @@ function report(): void {
   const pageSize = results[0]?.shapes[0]?.saved.pageSize ?? 0;
   const out = (line = "") => console.log(line);
   const kb = (bytes: number) => (bytes / 1000).toFixed(1);
-  const mb = (pages: number) => ((pages * pageSize) / 1_000_000).toFixed(2);
   const num = (value: number | null, digits = 1) =>
     value === null ? "—" : value.toFixed(digits).replace(/\.0+$/, "");
   const perSketch = (capacity: Capacity) =>
@@ -93,7 +91,7 @@ function report(): void {
   out(
     `${sketches} 作品 × ${versions} 版を ${days} 日に分けて保存し、日の終わりごとに片付ける ` +
       `(最新 ${code.retention} 版と止めた版を残す)。` +
-      `ページ ${pageSize} バイト。KB・MB は 10 進。`
+      `ページ ${pageSize} バイト。KB は 10 進。`
   );
   out();
   out(`## 台帳の容量 (KB / 作品。索引込み)`);
@@ -140,7 +138,7 @@ function report(): void {
   out(`## 保存 1 回の書き込み行数`);
   out();
   out(
-    `最後の 10 版の平均。かっこ内は 1 版目。キー短縮は行 ID なしと同じ行数 (書けるコードが無いので —)。`
+    `最後の 10 版の平均。かっこ内は 1 版目。キー短縮は現行と同じ行数 (書けるコードが無いので —)。`
   );
   out();
   header("組", shapeColumns);
@@ -169,29 +167,5 @@ function report(): void {
         : `${entry.retainWrites} / ${entry.removed}`;
     });
     out(`| ${scenarioLabel(result.scenario)} | ${cells.join(" | ")} |`);
-  }
-  out();
-  out(`## 行 ID なしへの移行と切り戻し`);
-  out();
-  out(
-    `片付けた後の現行の DB で、2 表を作り直す。ファイルの MB は空きページを含む ` +
-      `(消した表の跡は VACUUM するまで残る)。書き込みは行を写す分 + 索引を作る行。`
-  );
-  out();
-  header("組", [
-    "前 MB",
-    "移行の最大 MB",
-    "移行後 MB (空き)",
-    "移行の書き込み",
-    "切り戻しの最大 MB",
-    "切り戻しの書き込み",
-  ]);
-  const writes = (migration: MigrationResult) =>
-    `${migration.copyWrites} + ${migration.indexRows}`;
-  for (const result of results) {
-    const { migration, rollback } = result;
-    out(
-      `| ${scenarioLabel(result.scenario)} | ${mb(migration.beforePages)} | ${mb(migration.peakPages)} | ${mb(migration.afterPages)} (${mb(migration.afterFreePages)}) | ${writes(migration)} | ${mb(rollback.peakPages)} | ${writes(rollback)} |`
-    );
   }
 }

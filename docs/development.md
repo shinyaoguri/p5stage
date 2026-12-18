@@ -82,7 +82,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run shots` | 画面の証跡を `e2e/shots/` へ撮る (動きの証跡 = アニメーション WebP には `ffmpeg` と `img2webp` が要る。無ければ動きだけ省く) |
 | `npm run measure:bundle` | ビルド成果物の JS を gzip 後の大きさで並べる (`--json` で残し `--compare` で比べる) |
 | `npm run measure:entry -- <入口>...` | 入口 (ページの `.astro` か `_astro/` のチャンク名) から静的な import で届く JS の、ファイルの数と gzip 後の大きさの和 (下記「入口からの静的依存の大きさ」) |
-| `npm run measure:d1` | D1 の版・素材参照台帳 (`gist_revisions`・`blob_refs`・`gist_blobs`・`gist_save_months`) の容量 (表と索引のページ) と、保存・古い版の片付けの書き込み行数を、現行のマイグレーションを当てた手元の SQLite で測る (#798 / ADR 0157)。素材 0・2・10 点、素材集合の再利用・差し替え、固定版あり・なしの組を、本体の保存と片付けのコードで流し、試作の形 (行 ID なし・キー短縮・素材集合の共有) と並べる。既定は 200 作品 × 150 版で 2 分ほど。`-- --sketches <数> --versions <数> --days <数>` で大きさを、`-- --json` で機械が読む形を出す。本番の D1 には触らない (本番の容量の追い方は [operations.md](operations.md) の「D1 の容量」) |
+| `npm run measure:d1` | D1 の版・素材参照台帳 (`gist_revisions`・`blob_refs`・`gist_blobs`・`gist_save_months`) の容量 (表と索引のページ) と、保存・古い版の片付けの書き込み行数を、現行のマイグレーションを当てた手元の SQLite で測る (#798 / ADR 0157)。素材 0・2・10 点、素材集合の再利用・差し替え、固定版あり・なしの組を、本体の保存と片付けのコードで流し、試作の形 (キー短縮・素材集合の共有) と並べる。既定は 200 作品 × 150 版で 2 分ほど。`-- --sketches <数> --versions <数> --days <数>` で大きさを、`-- --json` で機械が読む形を出す。本番の D1 には触らない (本番の容量の追い方は [operations.md](operations.md) の「D1 の容量」) |
 | `npm run perf` | /edit を開いてから打てるまで・補完が効き始めるまで・LCP を、絞り無しと 4G 相当の回線 (CDP で絞る) で測る |
 | `CLASSROOM=1 npx playwright test e2e/classroom.spec.ts --workers=1` | [授業の一斉閲覧とライブ更新](decisions/0122-classroom-public-reads.md) をローカルで計測し、通常利用者の応答と D1・R2 の読み取りを検証する |
 

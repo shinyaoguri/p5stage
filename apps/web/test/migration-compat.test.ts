@@ -36,6 +36,8 @@ const REVIEWED: Readonly<Record<string, string>> = {
     "CHECK を広げるために studios を作り直した。列・既定値・索引は 0049 までと同じ",
   "0051_studio_feedback.sql":
     "CHECK を広げるために reports を作り直した。前の版が書く値は新しい CHECK も通る",
+  "0068_ledger_without_rowid.sql":
+    "gist_revisions と blob_refs を行 ID なしに作り直した (#1027)。列・主キー・索引・トリガーは同じで、前の版の本体もそのまま動く (ledger-without-rowid.test.ts)",
 };
 
 /** 前の版の本体が引く表・列を消す・名前を変える文。コメントは除いて見る。 */

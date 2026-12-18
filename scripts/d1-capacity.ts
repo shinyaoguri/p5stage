@@ -4,9 +4,10 @@
  *
  * - **台帳**: `gist_revisions`・`blob_refs`・`gist_blobs`・`gist_save_months` とその索引。容量はこの
  *   4 表だけを数える (作品・閲覧・検索の表は数えない)
- * - **書くのは本物のコード**: 現行の形 (`current`) と、2 表を行 ID なしに組み直した形 (`without-rowid`)
- *   には、本体の `recordRevision` (保存) と `retainRevisions` (古い版の片付け) をそのまま流す。
- *   本体の読み込みは `loadLedgerCode` (Vite のモジュールランナー) が受け持つ
+ * - **書くのは本物のコード**: 現行の形 (`current` — すべてのマイグレーションを当てた形。0068 からは
+ *   `gist_revisions`・`blob_refs` が行 ID なし — #1027) には、本体の `recordRevision` (保存) と
+ *   `retainRevisions` (古い版の片付け) をそのまま流す。本体の読み込みは `loadLedgerCode` (Vite の
+ *   モジュールランナー) が受け持つ
  * - **試作の形**: キー短縮 (`short-keys`) と素材集合の共有 (`sets`) は本体のコードが無い。
  *   キー短縮は現行の台帳を短いキーの表へコピーして数える。素材集合の共有は同じ保存の並びと同じ規則の
  *   片付けを、この部品の SQL で流す。どの形も、片付けの後に残った版が現行と同じかを突き合わせる
@@ -14,7 +15,8 @@
  * 書き込み行数は D1 の `meta.rows_written` の数え方に合わせて、表ごとに一時トリガーで数える
  * (`WriteCounter`)。挿入は 1 行につき表と索引の木の数 (行 ID なしの表は主キーが表そのもの)、
  * 削除は 1 行につき 1、更新は 1 と、更新した列を含む索引の数。手元の workerd の D1 で確かめた規則で、
- * ADR 0145 の実測 (保存 1 回で 3・9・33 行など) と同じ値になることをテストが見る。
+ * ADR 0145 の実測 (行 ID の表で保存 1 回 3・11・35 行など) から、行 ID なしにした 2 表の主キーの索引の分を
+ * 引いた値になることをテストが見る。
  */
 
 import { createHash } from "node:crypto";
@@ -432,74 +434,6 @@ export function assetSets(
 /* 形                                                                   */
 /* ------------------------------------------------------------------ */
 
-/** 行 ID なしに組み直す表。 */
-const REBUILT_TABLES = ["gist_revisions", "blob_refs"] as const;
-
-/**
- * `gist_revisions`・`blob_refs` を作り直すマイグレーションの文 (`withoutRowid` が真なら行 ID なしへ、
- * 偽なら今の行 ID の表へ戻す)。列・主キー・索引は今と同じなので、本体のコードはどちらでもそのまま動く。
- * 行 ID の表は主キーの索引 (`sqlite_autoindex_*`) を表と別の木に持つが、行 ID なしなら主キーの木が
- * 表そのものになる。
- *
- * SQLite の手順どおり、新しい表へコピーしてから古い表を消し、名前を付け替える。**2 表を名前で挙げる
- * トリガーやビューがあると、付け替えの時に古い表が無くて失敗する** (マイグレーション 0065 の
- * `sketches_edit_session_seal` は `gist_revisions` を読む)。そこで、それらを先に落として最後に同じ定義で
- * 作り直す。`db` はその定義を読むためだけに使う。
- */
-function rebuildSteps(db: DatabaseSync, withoutRowid: boolean): string[] {
-  const dependents = (
-    db
-      .prepare(
-        `SELECT type, name, sql FROM main.sqlite_schema
-          WHERE type IN ('trigger', 'view') AND sql IS NOT NULL`
-      )
-      .all() as { type: string; name: string; sql: string }[]
-  ).filter((row) =>
-    REBUILT_TABLES.some((table) => new RegExp(`\\b${table}\\b`).test(row.sql))
-  );
-  const options = withoutRowid ? "STRICT, WITHOUT ROWID" : "STRICT";
-  const next = withoutRowid ? "next" : "prev";
-  return [
-    ...dependents.map(
-      (row) => `DROP ${row.type.toUpperCase()} ${quote(row.name)}`
-    ),
-    `CREATE TABLE gist_revisions_${next} (
-       gist_id TEXT NOT NULL,
-       revision TEXT NOT NULL,
-       created_at INTEGER NOT NULL,
-       refs_revision TEXT,
-       PRIMARY KEY (gist_id, revision)
-     ) ${options}`,
-    `INSERT INTO gist_revisions_${next} (gist_id, revision, created_at, refs_revision)
-     SELECT gist_id, revision, created_at, refs_revision FROM gist_revisions`,
-    `CREATE TABLE blob_refs_${next} (
-       gist_id TEXT NOT NULL,
-       revision TEXT NOT NULL,
-       sha256 TEXT NOT NULL,
-       created_at INTEGER NOT NULL,
-       PRIMARY KEY (gist_id, revision, sha256)
-     ) ${options}`,
-    `INSERT INTO blob_refs_${next} (gist_id, revision, sha256, created_at)
-     SELECT gist_id, revision, sha256, created_at FROM blob_refs`,
-    `DROP TABLE gist_revisions`,
-    `ALTER TABLE gist_revisions_${next} RENAME TO gist_revisions`,
-    `CREATE INDEX gist_revisions_order
-       ON gist_revisions (gist_id, created_at DESC, revision DESC)`,
-    `DROP TABLE blob_refs`,
-    `ALTER TABLE blob_refs_${next} RENAME TO blob_refs`,
-    `CREATE INDEX blob_refs_by_blob ON blob_refs (sha256)`,
-    ...dependents.map((row) => row.sql),
-  ];
-}
-
-/** 今の形から行 ID なしへ移すマイグレーションの文。 */
-export const withoutRowidMigration = (db: DatabaseSync) =>
-  rebuildSteps(db, true);
-
-/** 行 ID なしから今の形へ戻す (切り戻し) マイグレーションの文。 */
-export const withoutRowidRollback = (db: DatabaseSync) =>
-  rebuildSteps(db, false);
-
 /**
  * キー短縮の試作。`schema` (別に ATTACH した DB) に、今の台帳と同じ中身を短いキーで写す。
  *
@@ -729,7 +663,7 @@ export interface ShapeResult {
   readonly retained: Capacity;
   /**
    * 保存 1 回の書き込み行数。1 版目 (作品の平均) と、最後の 10 版 (作品と版の平均)。
-   * キー短縮は本体のコードで書けないので null (行数は行 ID なしと同じ。代理キーの行が
+   * キー短縮は本体のコードで書けないので null (行数は現行と同じ。代理キーの行が
    * 作品ごとに 1 回増える)。
    */
   readonly firstSaveWrites: number | null;
@@ -743,39 +677,18 @@ export interface ShapeResult {
 }
 
 /** 比べる形。 */
-export type Shape = "current" | "without-rowid" | "short-keys" | "sets";
+export type Shape = "current" | "short-keys" | "sets";
 
 export const SHAPE_LABELS: Record<Shape, string> = {
   current: "現行",
-  "without-rowid": "行 ID なし",
   "short-keys": "キー短縮",
   sets: "素材集合の共有",
 };
-
-/** 移行 (と切り戻し) の容量と書き込み行数。 */
-export interface MigrationResult {
-  /** 移行の前のファイルのページ数。 */
-  readonly beforePages: number;
-  /** 途中でいちばん大きくなったファイルのページ数。 */
-  readonly peakPages: number;
-  /** 移行の後のファイルのページ数 (空きページを含む)。 */
-  readonly afterPages: number;
-  /** 移行の後の空きページ。 */
-  readonly afterFreePages: number;
-  /** 行を写す書き込み行数 (トリガーで数える)。 */
-  readonly copyWrites: number;
-  /** 索引を作る行数 (作った索引の行数の和。D1 がこれを書き込みに数えるかは確かめていない)。 */
-  readonly indexRows: number;
-}
 
 /** 1 つの組の結果。 */
 export interface ScenarioResult {
   readonly scenario: Scenario;
   readonly shapes: readonly ShapeResult[];
-  /** 今の形 (片付けた後) を行 ID なしへ移す。 */
-  readonly migration: MigrationResult;
-  /** 行 ID なしから今の形へ戻す。 */
-  readonly rollback: MigrationResult;
 }
 
 /** 片付けの上限。1 回の起動で最後まで回す (予算の比較は ADR 0133・0145 の実測に任せる)。 */
@@ -945,21 +858,17 @@ export function measureShortKeys(db: DatabaseSync): Capacity {
 /** 本体のコードで走らせた結果と、片付けの後の DB。 */
 export interface CodeRun {
   readonly result: ShapeResult;
-  /** キー短縮へコピーした容量 (今の形のときだけ)。 */
-  readonly shortKeys: ShapeResult | null;
+  /** 同じ台帳をキー短縮へコピーした容量。 */
+  readonly shortKeys: ShapeResult;
   readonly db: DatabaseSync;
 }
 
-/** 本体のコードで、今の形か行 ID なしの形を走らせる。 */
+/** 本体のコードで、今の形を走らせる。 */
 export async function runCodeShape(
   code: LedgerCode,
-  scenario: Scenario,
-  shape: "current" | "without-rowid"
+  scenario: Scenario
 ): Promise<CodeRun> {
   const db = migratedDatabase();
-  if (shape === "without-rowid") {
-    for (const sql of withoutRowidMigration(db)) db.exec(sql);
-  }
   addSketches(db, scenario);
   const counter = WriteCounter.install(db);
   const d1 = asD1(db);
@@ -981,31 +890,25 @@ export async function runCodeShape(
       }
       return report.removed;
     },
-    measure: () =>
-      shape === "current"
-        ? [measureCapacity(db), measureShortKeys(db)]
-        : [measureCapacity(db)],
+    measure: () => [measureCapacity(db), measureShortKeys(db)],
   });
   const { saved, retained, ...writes } = driven;
   const result: ShapeResult = {
-    shape,
+    shape: "current",
     saved: capacityAt(saved, 0),
     retained: capacityAt(retained, 0),
     ...writes,
   };
-  const shortKeys: ShapeResult | null =
-    shape === "current"
-      ? {
-          shape: "short-keys",
-          saved: capacityAt(saved, 1),
-          retained: capacityAt(retained, 1),
-          firstSaveWrites: null,
-          steadySaveWrites: null,
-          saveWrites: null,
-          retainWrites: null,
-          removed: driven.removed,
-        }
-      : null;
+  const shortKeys: ShapeResult = {
+    shape: "short-keys",
+    saved: capacityAt(saved, 1),
+    retained: capacityAt(retained, 1),
+    firstSaveWrites: null,
+    steadySaveWrites: null,
+    saveWrites: null,
+    retainWrites: null,
+    removed: driven.removed,
+  };
   return { result, shortKeys, db };
 }
 
@@ -1047,54 +950,6 @@ export async function runSetShape(
   };
 }
 
-/**
- * マイグレーションの文を順に流し、ファイルの大きさの最大と書き込み行数を測る。
- * 行を写す分はトリガーで数える (作った表に文ごとに張り直す)。索引を作る分は、作った索引の
- * 表の行数を足す。
- */
-export function measureMigration(
-  db: DatabaseSync,
-  steps: readonly string[]
-): MigrationResult {
-  const pages = () =>
-    Number(
-      (db.prepare(`PRAGMA page_count`).get() as { page_count: number })
-        .page_count
-    );
-  const counter = WriteCounter.install(db);
-  counter.take();
-  const beforePages = pages();
-  let peakPages = beforePages;
-  let indexRows = 0;
-  for (const sql of steps) {
-    db.exec(sql);
-    const index = /^\s*CREATE INDEX \S+\s+ON (\w+)/i.exec(sql);
-    if (index?.[1] !== undefined) {
-      indexRows += Number(
-        (
-          db.prepare(`SELECT COUNT(*) AS n FROM ${quote(index[1])}`).get() as {
-            n: number;
-          }
-        ).n
-      );
-    }
-    peakPages = Math.max(peakPages, pages());
-    counter.attach();
-  }
-  const copyWrites = sumWrites(counter.take());
-  return {
-    beforePages,
-    peakPages,
-    afterPages: pages(),
-    afterFreePages: Number(
-      (db.prepare(`PRAGMA freelist_count`).get() as { freelist_count: number })
-        .freelist_count
-    ),
-    copyWrites,
-    indexRows,
-  };
-}
-
 /** 版の台帳に残っている版 (並べて 1 つの文字列にする。比べるため)。 */
 export function keptRevisions(db: DatabaseSync): string {
   return (
@@ -1113,39 +968,16 @@ export async function runScenario(
   code: LedgerCode,
   scenario: Scenario
 ): Promise<ScenarioResult> {
-  const current = await runCodeShape(code, scenario, "current");
-  const withoutRowid = await runCodeShape(code, scenario, "without-rowid");
+  const current = await runCodeShape(code, scenario);
   const sets = await runSetShape(scenario, code.retention);
   // 試作の片付けが本体と同じ版を残したか (残す版が違えば容量を比べられない)。
-  const expected = keptRevisions(current.db);
-  for (const [shape, db] of [
-    ["without-rowid", withoutRowid.db],
-    ["sets", sets.db],
-  ] as const) {
-    if (keptRevisions(db) !== expected) {
-      throw new Error(`${shape} の片付けが現行と違う版を残した`);
-    }
-    db.close();
-  }
-  const migration = measureMigration(
-    current.db,
-    withoutRowidMigration(current.db)
-  );
-  const rollback = measureMigration(
-    current.db,
-    withoutRowidRollback(current.db)
-  );
+  const matched = keptRevisions(sets.db) === keptRevisions(current.db);
   current.db.close();
+  sets.db.close();
+  if (!matched) throw new Error("sets の片付けが現行と違う版を残した");
   return {
     scenario,
-    shapes: [
-      current.result,
-      withoutRowid.result,
-      ...(current.shortKeys === null ? [] : [current.shortKeys]),
-      sets.result,
-    ],
-    migration,
-    rollback,
+    shapes: [current.result, current.shortKeys, sets.result],
   };
 }
 
