@@ -43,7 +43,7 @@ const termsVersion = readTermsVersion();
     <Fragment set:html={ICONS.person} />
   </button>
   <div class="bar-menu" id="account-menu" popover aria-label="メニュー">
-    {/* 項目の並び。枠と十字は JS が外の箱に描く (scripts/ui/popover-menu.ts)。背の低い画面では
+    {/* 項目の並び。外枠の四辺は JS が外の箱に描く (scripts/ui/popover-menu.ts)。背の低い画面では
           この内側を巻き、枠は残る (#672)。 */}
     <div class="menu-body">
       <nav class="bar-menu-site" aria-label="サイト">

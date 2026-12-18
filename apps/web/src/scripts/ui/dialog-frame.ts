@@ -29,7 +29,7 @@ export function frameDialog(dialog: HTMLDialogElement): () => void {
   while (dialog.firstChild !== null) body.appendChild(dialog.firstChild);
   dialog.appendChild(body);
 
-  const frame = drawFrame(dialog, { bordered: true });
+  const frame = drawFrame(dialog, "dialog");
   const appearance = new Appearance({
     frame: frame.parts,
     items: () => visibleElements(body.children),

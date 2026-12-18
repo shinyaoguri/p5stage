@@ -60,7 +60,7 @@ export function bindMenuPopover(
   toggle: HTMLButtonElement,
   options: MenuPopoverOptions = {}
 ): MenuPopover {
-  const frame = drawFrame(panel, { bordered: true, crosses: false });
+  const frame = drawFrame(panel, "menu");
   const appearance = new Appearance({
     frame: frame.parts,
     items: () => visibleElements(panel.querySelectorAll(ITEM_SELECTOR)),

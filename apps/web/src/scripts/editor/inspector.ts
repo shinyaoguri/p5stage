@@ -51,7 +51,7 @@ export class Inspector {
   ) {
     this.#settings = settings;
     this.#view = view;
-    drawFrame(this.#dock, { bordered: true });
+    drawFrame(this.#dock, "inspector");
     const theme = createColorSchemeSelect();
     theme.setAttribute("aria-label", "明暗");
     find("#inspect-theme").appendChild(theme);

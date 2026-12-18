@@ -24,17 +24,21 @@
  *
  * 置き場所は開閉ボタンのすぐ下、右端をそろえる。ボタンの位置は JS が開くたびに
  * `--menu-top` / `--menu-right` で渡す (scripts/ui/popover-menu.ts)。
- * ボタンとの間隔とパネルの最大高さは、外枠に十字を付けていたときのまま保つ。
+ * ボタンとの間隔は従来の 10.5px、画面下端の余白は半単位。十字の寸法には連動させない。
  * UA の popover の既定 (中央寄せ・枠・余白・地) は外す。枠と地は SVG が描く。
  */
 .menu-panel {
+  --menu-anchor-gap: 10.5px;
+  --menu-edge-gap: calc(var(--unit) / 2);
+
   position: fixed;
-  inset: calc(var(--menu-top, 0px) + var(--cross) / 2 + var(--unit) / 2)
+  inset: calc(var(--menu-top, 0px) + var(--menu-anchor-gap))
     var(--menu-right, var(--unit)) auto auto;
   min-width: 11rem;
   max-width: 16rem;
   max-height: calc(
-    100dvh - var(--menu-top, 0px) - var(--cross) / 2 - var(--unit)
+    100dvh - var(--menu-top, 0px) - var(--menu-anchor-gap) -
+      var(--menu-edge-gap)
   );
   margin: 0;
   padding: 0;
