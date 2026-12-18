@@ -26,6 +26,9 @@ const files = {
   "sketch.js": "function setup(){}",
 };
 
+/** 構造化複製を通った撮影の画像。 */
+const png = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+
 /** すでに配った本体が送る指示と、今のランナーがそれをどう読むか。 */
 const FROM_OPEN_HOSTS: readonly [string, unknown, unknown][] = [
   [
@@ -114,7 +117,31 @@ const FROM_OPEN_RUNNERS: readonly [string, unknown, unknown][] = [
       channel: CHANNEL,
       message: { type: "thumbnail", gen: 3, image: null, reason: "空" },
     },
-    { type: "thumbnail", gen: 3, image: null, reason: "空", layout: null },
+    {
+      type: "thumbnail",
+      gen: 3,
+      image: null,
+      reason: "空",
+      layout: null,
+      media: null,
+    },
+  ],
+  [
+    // 使った入力 (`media`) は版 12 で足した。無い答えは「分からない」に読み、タイムラプスの
+    // 静止画には残さない (#1042)。
+    "撮れた静止画 (使った入力の無い版 11 までの形)",
+    {
+      channel: CHANNEL,
+      message: { type: "thumbnail", gen: 3, image: png, reason: null },
+    },
+    {
+      type: "thumbnail",
+      gen: 3,
+      image: png,
+      reason: null,
+      layout: null,
+      media: null,
+    },
   ],
   [
     "撮れなかった動画",

@@ -14,6 +14,7 @@ import {
   SKETCH_ALLOW,
   SKETCH_SANDBOX,
   TRANSITION_EASING,
+  type CaptureMedia,
   type LayerPlan,
   type LayerStyle,
   type TransitionPlan,
@@ -108,6 +109,14 @@ export class SketchStage {
   readonly #options: SketchStageOptions;
   /** 各フレームが表示している実行の世代。 */
   readonly #frameGenerations: [number, number] = [NO_GENERATION, NO_GENERATION];
+  /**
+   * 各フレームの文書が読み込まれてから使った入力 (#1042)。文書を入れ替えるたびに新しい集合に
+   * する — 撮影の答えが撮り始めに掴んだ集合は、その文書の分を数え続ける。
+   */
+  readonly #frameMedia: [Set<CaptureMedia>, Set<CaptureMedia>] = [
+    new Set(),
+    new Set(),
+  ];
   #activeIndex: FrameIndex = 0;
   /**
    * 最後に受け付けた実行・停止の世代。追い越された実行を捨てるのに使う。
@@ -136,6 +145,35 @@ export class SketchStage {
   /** メッセージの送信元がこのステージのフレームか。 */
   isSketchWindow(source: MessageEventSource | null): boolean {
     return this.#frames.some((frame) => frame.contentWindow === source);
+  }
+
+  /**
+   * そのスケッチの文書が入力 (カメラ・マイク) を使った (#1042)。送り主がこのステージの
+   * フレームでなければ何もしない。
+   *
+   * 読み込み中 (まだ表に出ていない) の文書の分も数える — 作品は `setup` で使い始めるので、
+   * 表に出る前に届く。
+   */
+  noteMedia(
+    source: MessageEventSource | null,
+    media: readonly CaptureMedia[]
+  ): void {
+    for (const index of FRAME_INDICES) {
+      if (this.#frames[index].contentWindow !== source) continue;
+      for (const item of media) this.#frameMedia[index].add(item);
+    }
+  }
+
+  /**
+   * 今表示しているスケッチの文書が使った入力。まだ何も出していなければ null (#1042)。
+   *
+   * 返すのはその文書の集合そのもので、後から使い始めた分もそこへ増える。撮影は撮り始めに
+   * 掴み、答える時点の中身を載せる (撮っている間に使い始めた分も「使った」になる)。
+   */
+  mediaInUse(): ReadonlySet<CaptureMedia> | null {
+    if (this.#frameGenerations[this.#activeIndex] === NO_GENERATION)
+      return null;
+    return this.#frameMedia[this.#activeIndex];
   }
 
   /**
@@ -222,6 +260,8 @@ export class SketchStage {
       incoming.style.visibility = "visible";
     }
 
+    // 新しい文書の分を数え直す。前の文書の集合を掴んだ撮影は、そちらを数え続ける。
+    this.#frameMedia[incomingIndex] = new Set();
     await this.#load(incoming, html);
     // 読み込みが終わっても最初の 1 枚を描くまでは中身が無い。ここで待たずに
     // 差し替えると一瞬白く抜ける。
@@ -268,6 +308,7 @@ export class SketchStage {
       const frame = this.#frames[index];
       resetLayerStyle(frame);
       frame.srcdoc = "";
+      this.#frameMedia[index] = new Set();
       this.#retire(index);
     }
   }

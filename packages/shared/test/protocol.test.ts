@@ -341,7 +341,14 @@ describe("parseRunnerMessage", () => {
       parseRunnerMessage(
         envelope({ type: "thumbnail", gen: 4, image, reason: null })
       )
-    ).toEqual({ type: "thumbnail", gen: 4, image, reason: null, layout: null });
+    ).toEqual({
+      type: "thumbnail",
+      gen: 4,
+      image,
+      reason: null,
+      layout: null,
+      media: null,
+    });
   });
 
   it("thumbnail に添えた見え方を読み取る (ADR 0040)", () => {
@@ -354,7 +361,45 @@ describe("parseRunnerMessage", () => {
       parseRunnerMessage(
         envelope({ type: "thumbnail", gen: 4, image, reason: null, layout })
       )
-    ).toEqual({ type: "thumbnail", gen: 4, image, reason: null, layout });
+    ).toEqual({
+      type: "thumbnail",
+      gen: 4,
+      image,
+      reason: null,
+      layout,
+      media: null,
+    });
+  });
+
+  it("thumbnail に添えた、使った入力を読み取る (#1042)", () => {
+    const image = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+    const parse = (media: unknown) =>
+      parseRunnerMessage(
+        envelope({ type: "thumbnail", gen: 4, image, reason: null, media })
+      );
+
+    expect(parse([])).toMatchObject({ image, media: [] });
+    // 知っている入力だけを、重なりを除いて決まった順に並べ直す。MIDI は画像に写らない。
+    expect(
+      parse(["microphone", "midi", "camera", "camera", "screen"])
+    ).toMatchObject({ image, media: ["camera", "microphone"] });
+    // 並びでなければ「分からない」。画像は捨てない (使った入力で残すかを決めるのは本体)。
+    expect(parse("camera")).toMatchObject({ image, media: null });
+    expect(parse(undefined)).toMatchObject({ image, media: null });
+  });
+
+  it("撮れなかった答えの使った入力は読まない", () => {
+    expect(
+      parseRunnerMessage(
+        envelope({
+          type: "thumbnail",
+          gen: 4,
+          image: null,
+          reason: "空",
+          media: ["camera"],
+        })
+      )
+    ).toMatchObject({ image: null, media: null });
   });
 
   it("読めない見え方は画像ごと捨てずに null に倒す", () => {
@@ -395,6 +440,7 @@ describe("parseRunnerMessage", () => {
       image: null,
       reason: "スケッチに canvas がありません",
       layout: null,
+      media: null,
     });
   });
 

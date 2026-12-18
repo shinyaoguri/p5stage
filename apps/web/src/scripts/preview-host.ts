@@ -15,6 +15,7 @@ import {
   isSupportedRunnerVersion,
   parseRunnerMessage,
   type AssetUrls,
+  type CaptureMedia,
   type ConsoleLevel,
   type GatedFeature,
   type HostMessage,
@@ -32,6 +33,12 @@ export interface CapturedThumbnail {
   readonly image: Blob;
   /** 測れなかった・古いランナーなら null。 */
   readonly layout: ThumbnailLayout | null;
+  /**
+   * 撮った文書が読み込まれてから使った入力 (カメラ・マイク — #1042)。空の並びは使っていない。
+   * 無い・null は分からない (版 11 までのランナー)。タイムラプスの静止画は、使っていないと
+   * 分かっているときだけ残す (`still-sender.ts`)。
+   */
+  readonly media?: readonly CaptureMedia[] | null;
 }
 
 export interface PreviewHostOptions {
@@ -515,13 +522,15 @@ export class PreviewHost {
         return;
       case "thumbnail":
         // 待っていない世代の答えは捨てる (追い越された実行の画像)。
-        this.#captures
-          .get(message.gen)
-          ?.settle(
-            message.image === null
-              ? null
-              : { image: message.image, layout: message.layout }
-          );
+        this.#captures.get(message.gen)?.settle(
+          message.image === null
+            ? null
+            : {
+                image: message.image,
+                layout: message.layout,
+                media: message.media,
+              }
+        );
         return;
       case "motion":
         // 待っていない世代の答えは捨てる (追い越された実行の動画)。
