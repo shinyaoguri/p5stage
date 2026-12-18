@@ -109,9 +109,16 @@ const value = (name: string): string | null =>
 
 /**
  * 文字に使う色のコントラスト比 (暗 / 明)。`--on-X` は塗り (`--X`) に対して、ほかは地
- * (`--bg`) と面 (`--surface`) に対して測る。地・面・罫と、明暗で変わらない墨と紙は測らない。
+ * (`--bg`) と面 (`--surface`) に対して測る。地・面・罫と、明暗で変わらない墨・紙・作品の白枠は測らない。
  */
-const UNMEASURED = new Set(["bg", "surface", "rule", "ink", "paper"]);
+const UNMEASURED = new Set([
+  "bg",
+  "surface",
+  "rule",
+  "ink",
+  "paper",
+  "card-frame",
+]);
 function ratios(token: DesignToken): string | null {
   if (UNMEASURED.has(token.name)) return null;
   const find = (name: string) => tokens.find((t) => t.name === name);

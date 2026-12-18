@@ -17,7 +17,7 @@
  * - 作品は正方形のタイルで**ぎっしり並べる** (間 `--tile-gap`)。題と作者は作品の左下に
  *   小さな墨の札で**常に**出す (ADR 0067 決定 5。タッチ端末でも読める)。乗せたとき・
  *   フォーカスで札を反転させ、選んでいることを示す
- * - 作品と作品の間の交点ごとに十字を打つ (`scripts/ui/sketch-grid.ts`)
+ * - 正方形の作品リンクにカーソルが入った位置から白枠を伸ばす (`scripts/ui/sketch-grid.ts`)
  * - タイルの大きさは見る人が 4 段階から選ぶ (`lib/sketches/grid-size.ts`)。棚と関連作品の
  *   欄には切り替えを効かせない
  * - 付け足しのある一覧 (スタジオ) は、印とボタンがカードの下に付くので、題を下に置く
@@ -219,7 +219,7 @@ const sizable = !loose && !shelf && !rail;
       </div>
     </>
   )}
-  <div class="grid-frame" data-grid-crosses={loose ? undefined : ""}>
+  <div>
     <ul
       class:list={[
         "grid",
@@ -389,7 +389,7 @@ const sizable = !loose && !shelf && !rail;
   // 動くサムネイルは画面に出ている分だけ、何枚でも同時に動かす (ADR 0042)。
   startCardMotion();
 
-  // 交点の十字と大きさの切り替え (#417)。
+  // 進入点から伸びる白枠と大きさの切り替え。
   startSketchGrid();
 
   // 開いたままのページで、終わったライブの印を外す (#428)。一覧が複数あっても 1 つ。
@@ -459,29 +459,6 @@ const sizable = !loose && !shelf && !rail;
 
   /* ---- 並べ方 ---- */
 
-  /* 交点の十字 (sketch-grid.ts) を重ねる基準。 */
-  .grid-frame {
-    position: relative;
-  }
-
-  .grid-frame :global(.grid-crosses) {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    overflow: visible;
-    pointer-events: none;
-  }
-
-  /* 縁は地の色、十字は墨。どちらも 1 つの閉じた形で塗る (線ごとに縁を付けない)。 */
-  .grid-frame :global(.grid-crosses-halo) {
-    fill: var(--bg);
-  }
-
-  .grid-frame :global(.grid-crosses-mark) {
-    fill: var(--fg);
-  }
-
   /* ぎっしり並べる (ADR 0064 追記「一覧」)。列の数は幅とタイルの最小幅から決まる。 */
   .grid-dense {
     grid-template-columns: repeat(
@@ -493,7 +470,7 @@ const sizable = !loose && !shelf && !rail;
 
   /* 棚。列数を決め打ちにして、8 の倍数の件数が端数の行を作らないようにする。
      密度は一覧と同じで、大きさの切り替えは効かせない。狭い幅で見せない分は
-     display: none で外す (交点の十字は大きさ 0 のタイルを数えない — sketch-grid.ts)。 */
+     display: none で外す。 */
   .grid-shelf {
     grid-template-columns: repeat(var(--shelf-columns, 8), minmax(0, 1fr));
   }
@@ -554,6 +531,49 @@ const sizable = !loose && !shelf && !rail;
   .thumb-box {
     position: relative;
     overflow: hidden;
+  }
+
+  /* iframe より手前、ライブの札や題より奥に収める。枠自体は入力を受けない。 */
+  .thumb-box:has(> :global(.card-hover-frame)) {
+    isolation: isolate;
+  }
+
+  .thumb-box :global(.card-hover-frame) {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: hidden;
+    fill: none;
+    stroke: var(--card-frame);
+    /* 境界に沿った線の内側半分 (8px) だけを見せる。 */
+    stroke-width: calc(2 * var(--unit));
+  }
+
+  .card:focus-visible :global(.card-hover-frame) {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* モックと同じく進み具合を t + 0.28 t (1 - t) に近似する。 */
+    .thumb-box :global(.card-hover-frame rect) {
+      animation: card-frame-grow var(--dur-card-frame)
+        cubic-bezier(0.3333, 0.4267, 0.6667, 0.76);
+    }
+  }
+
+  /* 周長 4。中心を進入点に固定し、始点を 2 戻す間に線の長さを 4 増やす。 */
+  @keyframes card-frame-grow {
+    from {
+      stroke-dasharray: 0 4;
+      stroke-dashoffset: var(--dash-start);
+    }
+    to {
+      stroke-dasharray: 4 0;
+      stroke-dashoffset: var(--dash-end);
+    }
   }
 
   /* サムネイルの比率は撮る側の canvas 次第 (ADR 0019) なので、タイルの正方形に切り揃える。 */

@@ -98,7 +98,7 @@ for (const colorScheme of ["dark", "light"] as const) {
   });
 }
 
-test("狭い一覧の選択中タグと作品に内側の標線を出し、絵を反転しない", async ({
+test("狭い一覧でもタグの標線を保ち、作品には白枠を重ねて絵を反転しない", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 760 });
@@ -117,10 +117,11 @@ test("狭い一覧の選択中タグと作品に内側の標線を出し、絵�
   await card.hover();
   await expect(caption).toHaveCSS("background-color", ink);
   await expect(card).toHaveCSS("filter", "none");
-  expect((await marks(card)).lines).toBe(8);
-  expect(
-    await card.evaluate((e) => parseFloat(getComputedStyle(e, "::before").left))
-  ).toBeGreaterThan(0);
+  expect((await marks(card)).lines).toBe(0);
+  await expect(card.locator(".card-hover-frame")).toHaveCSS(
+    "pointer-events",
+    "none"
+  );
 });
 
 test("エディタのファイル・操作列・メニューで標線を切り替える", async ({

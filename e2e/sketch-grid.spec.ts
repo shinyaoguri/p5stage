@@ -1,9 +1,7 @@
 /**
  * 作品の一覧の並び (#417 / ADR 0064 追記「一覧」)。
  *
- * 確かめるのは 3 つ。大きさを選ぶと列の数が変わり、再読み込みしても端末に覚えた値で
- * 並ぶこと。交点の十字が、並んだ位置から数えた交点の数だけ打たれること (列の数は幅で
- * 変わる。最後の行が欠けた所は作品がある境目だけ)。ポインタを乗せると題が重なること。
+ * 密度と列数、札の反転、交点に印がなく、進入点から白枠が伸びることを確認する。
  *
  * 見るのは群れの作者 (`e2e-crowd` — e2e/seed.sql) のページ。公開作品をちょうど 30 件持ち、
  * 並行する spec が件数を動かさない (paging.spec.ts と同じ理由)。
@@ -26,20 +24,6 @@ async function columnCount(page: Page): Promise<number> {
       (li) => Math.abs(li.getBoundingClientRect().top - top) < 1
     ).length;
   });
-}
-
-/** 十字の数 (`M` で始まる閉じた形の数)。 */
-async function crossCount(page: Page): Promise<number> {
-  const d = (await page.locator(".grid-crosses-mark").getAttribute("d")) ?? "";
-  return d.split("M").length - 1;
-}
-
-/** `count` 枚を `columns` 列で並べたときの、4 枚が接する交点の数。 */
-function expectedCrosses(count: number, columns: number): number {
-  const fullRows = Math.floor(count / columns);
-  const rest = count % columns;
-  const inner = (columns - 1) * Math.max(fullRows - 1, 0);
-  return inner + (fullRows > 0 && rest > 1 ? rest - 1 : 0);
 }
 
 test.describe("作品の一覧の並び", () => {
@@ -78,38 +62,161 @@ test.describe("作品の一覧の並び", () => {
     await expect.poll(() => columnCount(page)).toBeGreaterThan(small);
   });
 
-  test("十字は並んだ位置から数えた交点の数だけ打つ", async ({ page }) => {
+  test("4 段階と狭幅で交点に印を置かず、ホバーで寸法も間隔も変えない", async ({
+    page,
+  }) => {
     await page.goto(CROWD_PATH);
-    await expect(items(page).first()).toBeVisible();
-
-    // 1 ページ目が画面に収まると無限スクロールで続きが足されるので、件数はその時の数を使う。
-    const mismatch = async (): Promise<string | null> => {
-      const count = await items(page).count();
-      const columns = await columnCount(page);
-      const crosses = await crossCount(page);
-      const expected = expectedCrosses(count, columns);
-      return crosses === expected
-        ? null
-        : `${count} 件 ${columns} 列: ${crosses} (期待 ${expected})`;
-    };
-
-    for (const size of ["小", "大", "極小"]) {
-      await page
-        .getByRole("group", { name: "作品の大きさ" })
-        .getByRole("button", { name: size, exact: true })
-        .click();
-      await expect.poll(mismatch).toBeNull();
-      expect(await crossCount(page)).toBeGreaterThan(0);
+    const sizes = page.getByRole("group", { name: "作品の大きさ" });
+    const card = page.locator("a.card").first();
+    const layout = () =>
+      card.evaluate((link) => {
+        const box = link.getBoundingClientRect();
+        const caption = link
+          .querySelector(".card-caption")!
+          .getBoundingClientRect();
+        const grid = getComputedStyle(link.closest("ul")!);
+        return {
+          width: box.width,
+          height: box.height,
+          columns: grid.gridTemplateColumns,
+          gap: grid.gap,
+          left: caption.left - box.left,
+          bottom: box.bottom - caption.bottom,
+        };
+      });
+    for (const size of ["極小", "小", "中", "大"]) {
+      await sizes.getByRole("button", { name: size, exact: true }).click();
+      await page.evaluate(() => document.fonts.ready);
+      const before = await layout();
+      expect(before.width).toBeCloseTo(before.height, 1);
+      expect(before).toMatchObject({ gap: "2px", left: 10, bottom: 10 });
+      expect(
+        await page.locator(".grid-crosses, [data-grid-crosses]").count()
+      ).toBe(0);
+      await card.hover();
+      await expect(card.locator(".card-hover-frame")).toBeVisible();
+      expect(await layout()).toEqual(before);
     }
-
-    // 幅を変えると列の数が変わり、十字も打ち直される。小なら狭い画面で 2 列 (ADR 0064 追記)。
-    await page
-      .getByRole("group", { name: "作品の大きさ" })
-      .getByRole("button", { name: "小", exact: true })
-      .click();
+    await sizes.getByRole("button", { name: "小", exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect.poll(() => columnCount(page)).toBe(2);
-    await expect.poll(mismatch).toBeNull();
+    await expect(page.locator(".grid-crosses")).toHaveCount(0);
+  });
+
+  test("進入点から両方向に伸び、途中で隣に移れば新しい起点で描く", async ({
+    page,
+  }) => {
+    await page.goto(CROWD_PATH);
+    // 遅い端末でも 200ms の動きが終わる前に途中の実際の線を検査する。
+    await page.evaluate(() => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(
+        ".card-hover-frame rect { animation-play-state: paused !important; }"
+      );
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    });
+    const cards = page.locator("a.card");
+    const first = cards.first();
+    await first.scrollIntoViewIfNeeded();
+    const box = (await first.boundingBox())!;
+    const y = box.y + box.height / 4;
+    await page.mouse.move(box.x - 5, y);
+    await page.mouse.move(box.x + 20, y);
+    const frame = first.locator(".card-hover-frame rect");
+    // 時刻を固定し、実際に描かれた破線の両端が同じ距離を進むことを確認する。
+    const sample = await frame.evaluate((rect) => {
+      const animation = rect.getAnimations()[0]!;
+      const duration = Number(animation.effect!.getTiming().duration);
+      animation.currentTime = duration / 10;
+      const line = rect as SVGRectElement;
+      const marked = (distance: number) =>
+        line.isPointInStroke(
+          line.getPointAtLength((line.getTotalLength() * distance) / 4)
+        );
+      // 左辺の上から 25% を中心に、両側へ約 25% ずつ進む。反対側はまだ空く。
+      const early = [3.6, 3.75, 3.9, 3.35, 0.15, 1.75].map(marked);
+      animation.currentTime = duration / 2;
+      const style = getComputedStyle(rect);
+      const length = parseFloat(style.strokeDasharray);
+      const start = -parseFloat(style.strokeDashoffset);
+      return {
+        duration,
+        early,
+        origin: start + length / 2,
+        length,
+        stroke: style.stroke,
+        width: style.strokeWidth,
+      };
+    });
+    expect(sample).toMatchObject({
+      duration: 200,
+      early: [true, true, true, false, false, false],
+      stroke: "rgb(255, 255, 255)",
+      width: "16px",
+    });
+    expect(sample.origin).toBeCloseTo(3.75, 1);
+    expect(sample.length).toBeGreaterThan(0);
+    expect(sample.length).toBeLessThan(4);
+    await page.mouse.move(box.x + box.width - 10, box.y + box.height * 0.7);
+    expect(
+      await frame.evaluate((rect) => rect.getAnimations()[0]?.currentTime)
+    ).toBe(100);
+    const next = cards.nth(1);
+    await page.mouse.move(box.x + box.width + 15, box.y + box.height * 0.7);
+    await expect(frame).toHaveCount(0);
+    const nextFrame = next.locator(".card-hover-frame");
+    await expect(nextFrame).toBeVisible();
+    expect(
+      await nextFrame.evaluate(
+        (el) =>
+          -parseFloat(getComputedStyle(el).getPropertyValue("--dash-start"))
+      )
+    ).toBeCloseTo(3.3, 1);
+    await page.mouse.move(0, 0);
+    await expect(page.locator(".card-hover-frame")).toHaveCount(0);
+    await first.hover();
+    await expect(first.locator(".card-hover-frame")).toBeVisible();
+  });
+
+  test("動き低減時は完成した白枠を出し、キーボードには既存の輪を使う", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+    await page.goto(CROWD_PATH);
+    const card = page.locator("a.card").first();
+    await card.hover();
+    const frame = card.locator(".card-hover-frame rect");
+    await expect(frame).toHaveCSS("stroke-dasharray", "none");
+    expect(await frame.evaluate((el) => el.getAnimations().length)).toBe(0);
+    await page.mouse.move(0, 0);
+    await card.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(card).toBeFocused();
+    await expect(card).toHaveCSS("outline-style", "solid");
+    await expect(page.locator(".card-hover-frame")).toHaveCount(0);
+  });
+
+  test("タッチ操作、リンクのない作品と横長の関連作品は白枠の対象外", async ({
+    page,
+  }) => {
+    await page.goto(CROWD_PATH);
+    const card = page.locator("a.card").first();
+    await card.dispatchEvent("pointerover", { pointerType: "touch" });
+    await expect(page.locator(".card-hover-frame")).toHaveCount(0);
+    await card.evaluate((el) => el.closest("ul")!.classList.add("grid-rail"));
+    await card.hover();
+    await expect(page.locator(".card-hover-frame")).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await card.evaluate((el) => {
+      el.closest("ul")!.classList.remove("grid-rail");
+      const div = document.createElement("div");
+      div.className = "card";
+      div.append(...el.childNodes);
+      el.replaceWith(div);
+    });
+    await page.locator("div.card").first().hover();
+    await expect(page.locator(".card-hover-frame")).toHaveCount(0);
   });
 
   test("題と作者は作品の左下の札に常に出し、乗せると札が反転する", async ({

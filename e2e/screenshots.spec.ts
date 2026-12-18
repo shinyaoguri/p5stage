@@ -265,7 +265,7 @@ const SHOTS = [
   {
     file: "hover-motion.webp",
     caption:
-      "共通のホバー #795 — 主ボタン、通常ボタン、タグ、作品の札の反転と四隅の標線",
+      "共通のホバー #795 — ボタン・タグの四隅の標線と、作品の白枠・札の反転",
   },
   {
     file: "likes.png",
@@ -459,12 +459,12 @@ const SHOTS = [
   {
     file: "grid.png",
     caption:
-      "作品の一覧 (1440 — 大きさは初期値の小。正方形のタイルを間 2px で並べ、作品と作品の間の交点ごとに十字。最後の行が欠けた所は作品がある交点だけ #417)",
+      "作品の一覧 (1440 — 大きさは初期値の小。正方形のタイルを間 2px で並べ、交点には印を置かない #1033)",
   },
   {
     file: "grid-hover.png",
     caption:
-      "作品の一覧 — 乗せた作品の下端に題を墨の反転で重ねる (作者のページなので作者は出さない #417)",
+      "作品の一覧 — 乗せた作品の内側に白枠を出し、左下の題を反転する (作者のページなので作者は出さない #417)",
   },
   {
     file: "grid-large.png",
@@ -477,12 +477,12 @@ const SHOTS = [
   {
     file: "grid-light.png",
     caption:
-      "作品の一覧 (ライト — 十字の下に地の色の縁を敷いて、作品の色の上でも読めるようにする #417 / #482)",
+      "作品の一覧 (ライト — 交点の十字と縁取りを外し、作品の色を保つ #1033)",
   },
   {
     file: "grid-hover-motion.webp",
     caption:
-      "作品の一覧の重ね (動き) — 乗せると下から 400ms でせり上がり、外すとすぐ消える。隣へ移ると移った先に出る #417",
+      "作品の白枠 (動き・1/5 の速さ) — 入った点から両方向に伸び、隣の作品では新しい位置から始まる #1033",
   },
   {
     file: "confirm-danger.png",
@@ -1280,7 +1280,7 @@ test.describe("画面の証跡 @shots", () => {
   });
 
   test("作品の一覧の並び @shots", async ({ page }) => {
-    // 30 件持つ群れの作者で、交点の十字が何列でも合っているかを見る (#417)。
+    // 30 件持つ群れの作者で、列数を変えても交点に十字が出ないことを見る (#1033)。
     const CROWD = "/@e2e-crowd";
     const sizes = page.getByRole("group", { name: "作品の大きさ" });
 
@@ -3602,7 +3602,7 @@ test.describe("画面の証跡 @shots", () => {
     }
   });
 
-  test("作品の一覧の重ね (動き) @shots", async ({ browser }, testInfo) => {
+  test("作品の白枠 (動き) @shots", async ({ browser }, testInfo) => {
     const context = await browser.newContext({
       baseURL: WEB_ORIGIN,
       viewport: MOTION_VIEWPORT,
@@ -3619,17 +3619,23 @@ test.describe("画面の証跡 @shots", () => {
       await settle(page);
       const from = elapsed();
 
-      // 乗せる → 外す → 隣へ移る → 外す。外す側は待たせない (ADR 0064 追記)。
-      await page.waitForTimeout(600);
-      for (const index of [0, 1, 2]) {
-        await cards.nth(index).hover();
-        await page.waitForTimeout(900);
-      }
-      await page.mouse.move(0, 0);
-      await page.waitForTimeout(900);
-
+      // 200ms の白枠がどの点から伸びるかを見られるようにする。
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Animation.enable");
+      await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.2 });
       const first = (await cards.nth(0).boundingBox())!;
       const third = (await cards.nth(2).boundingBox())!;
+      await page.mouse.move(first.x - 4, first.y + first.height / 4);
+      for (const [index, fraction] of [0.25, 0.8, 0.4].entries()) {
+        const box = (await cards.nth(index).boundingBox())!;
+        const y = box.y + box.height * fraction;
+        await page.mouse.move(box.x - 1, y);
+        await page.mouse.move(box.x + 10, y);
+        await page.waitForTimeout(1300);
+      }
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+
       await saveMotion(page, testInfo, {
         file: "grid-hover-motion.webp",
         from,

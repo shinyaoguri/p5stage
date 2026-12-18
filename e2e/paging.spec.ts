@@ -96,6 +96,9 @@ test.describe("JS があるとき", () => {
 
     await expect(cards(page)).toHaveCount(CROWD_SIZE);
     await expect(cards(page).last()).toContainText("E2E 群れ 30");
+    await cards(page).last().locator("a.card").hover();
+    await expect(cards(page).last().locator(".card-hover-frame")).toBeVisible();
+    await expect(page.locator(".grid-crosses")).toHaveCount(0);
     // 最後まで読んだらリンクの欄ごと外す。URL は動かない。
     await expect(moreLink(page)).toHaveCount(0);
     await expect(page).toHaveURL(CROWD_PATH);
