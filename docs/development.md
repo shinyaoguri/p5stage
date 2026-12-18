@@ -286,18 +286,25 @@ node scripts/e2e-flaky-tally.mjs shinyaoguri/p5stage --days 7 --threshold 3
 
 ## 見た目の判断の進め方
 
-web には PR プレビュー URL が出ないので、見た目は実装してマージする前に比べる
-([ADR 0114](decisions/0114-design-trials-before-implementation.md))。
+まず[デザイン方針](design-system.md)で原則・適用範囲・例外を調べる。
+例えば[メニューとダイアログ](design-system.md#メニューとダイアログ)では外枠の扱いが異なる。
+[作品一覧](design-system.md#作品一覧)では試行中の白枠と次に比較する札の配置を区別する。
+実値は [tokens.css](../apps/web/src/styles/tokens.css)、実物は[見本帳](https://p5stage.org/design)、
+理由と試行・採用の状態は ADR、最新の判断と残件は画面ごとの親 Issue を見る。
 
-1. 面ごとに「面の Issue」を 1 つ持ち、案・議論・選んだ理由はそのコメントに積む
-2. 2〜3 案を `apps/web/src/components/design-trials/<id>.astro` に本物のクラスとトークンで描き、
-   本番の `/design#trial-<id>` (見本帳の「試行」の節) に並べる。置き方は同じディレクトリの README.md
-3. 面の Issue のコメントで選び、選んだ案を実装する。同じ PR で試行のファイルを消し、見た目の ADR を
-   `試行 (YYYY-MM-DD)` で起こす
-4. 本番で 3 日以上使い、面の Issue に未決の案が無ければ ADR を「採用」にして面の Issue を閉じる。
-   試行中に覆すときは新しい ADR を起こさず、その ADR を改訂する。7 日を過ぎた試行は週次の freshness が知らせる
-
-途中の PR (案を並べる・実装する・改訂する) は、面の Issue の**サブ Issue** を `Closes #N` で閉じる (ADR 0054)。
+1. **部品を選ぶ。** 通常の画面追加は既存の部品と使い方を選び、手順 3 へ進む。
+2. **見た目を新設・変更する場合は先に比べる。** [ADR 0114](decisions/0114-design-trials-before-implementation.md)
+   に従い、2〜3 案を `apps/web/src/components/design-trials/<id>.astro` に実際のクラスとトークンで描く。
+   本番の `/design#trial-<id>` で比べ、選んだ理由を親に残す。本体の実装 PR で比較用ファイルを消し、
+   見た目の ADR を「試行」で起こす。作業を分け直したら元の子のタイトルと本文を残件に合わせ、実装済みの項目は回帰確認に移す。
+3. **PR 作成時に照合する。** 親と子の最新の決定をコメントまで読み、決定が変わっていたらテストの期待値も見直す。
+   確認方法に決定のリンク (再利用なら方針書の該当節)、変える点と維持する点、それぞれを確かめるテストと
+   静止画を対応づける。動きは途中の状態のテストとアニメーション WebP も示す。各 PR は子を `Closes #N` で閉じる (ADR 0054)。
+4. **試行を評価する。** 例として 12 月 18 日にマージし、対象の変更を含む web の本番反映が同日初めて成功すれば
+   18 日から試行する。延期で 20 日に初めて成功したら親に「反映待ち」と記録した期間を除き、20 日から数える
+   ([ADR 0147](decisions/0147-scheduled-deploys-and-freeze.md))。共通化の実装を採用しても、見た目は本番で
+   3 日以上使い、画面の未決案がなくなってから採用し、親を閉じる。試行中の変更は同じ ADR に記録する。
+   7 日を過ぎた試行は週次の freshness が知らせる。
 
 ## マージ運用
 
