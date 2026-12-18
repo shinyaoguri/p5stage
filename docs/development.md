@@ -83,7 +83,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run measure:bundle` | ビルド成果物の JS を gzip 後の大きさで並べる (`--json` で残し `--compare` で比べる) |
 | `npm run measure:entry -- <入口>...` | 入口 (ページの `.astro` か `_astro/` のチャンク名) から静的な import で届く JS の、ファイルの数と gzip 後の大きさの和 (下記「入口からの静的依存の大きさ」) |
 | `npm run measure:d1` | D1 の版・素材参照台帳 (`gist_revisions`・`blob_refs`・`gist_blobs`・`gist_save_months`) の容量 (表と索引のページ) と、保存・古い版の片付けの書き込み行数を、現行のマイグレーションを当てた手元の SQLite で測る (#798 / ADR 0157)。素材 0・2・10 点、素材集合の再利用・差し替え、固定版あり・なしの組を、本体の保存と片付けのコードで流し、試作の形 (行 ID なし・キー短縮・素材集合の共有) と並べる。既定は 200 作品 × 150 版で 2 分ほど。`-- --sketches <数> --versions <数> --days <数>` で大きさを、`-- --json` で機械が読む形を出す。本番の D1 には触らない (本番の容量の追い方は [operations.md](operations.md) の「D1 の容量」) |
-| `npm run perf` | /edit を開いてから打てるまで・補完が効き始めるまで・LCP を、絞り無しと 4G 相当の回線 (CDP で絞る) で測る |
+| `npm run perf` | /edit を開いてから打てるまで・補完が効き始めるまで・LCP を、絞り無しと 4G 相当の回線 (CDP で絞る) で測る。補完は取れない回がある (打ち終わりが TypeScript の補完の登録より先になった回。#985) ので、回線ごとに観測の回数 (k/N) と各回の値も出し、中央値は観測できた回だけで出す。前後を比べるときは k/N も並べ、中央値だけで比べない |
 | `CLASSROOM=1 npx playwright test e2e/classroom.spec.ts --workers=1` | [授業の一斉閲覧とライブ更新](decisions/0122-classroom-public-reads.md) をローカルで計測し、通常利用者の応答と D1・R2 の読み取りを検証する |
 
 エディタ (http://localhost:4321/edit) を触るときは両方を起動する
