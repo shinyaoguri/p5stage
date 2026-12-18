@@ -550,6 +550,16 @@ const SHOTS = [
       "コレクションのページで 1 本を大きく見た状態 (390 — 作品の下にコードを積む)",
   },
   {
+    file: "editor-live-frame-notice-light.png",
+    caption:
+      "エディタで作業中の画像を初めて見せるときの案内と、帯のカメラボタン (#919。明)",
+  },
+  {
+    file: "editor-live-frame-notice-dark.png",
+    caption:
+      "エディタで作業中の画像を初めて見せるときの案内と、帯のカメラボタン (暗)",
+  },
+  {
     file: "studio-order.png",
     caption:
       "スタジオの設定の「コレクションの並び」(上へ / 下へで入れ替えてから「並びを保存」で 1 回で送る #397)",
@@ -761,6 +771,13 @@ const SHOTS = [
   },
 ] as const;
 
+type ShotFile = (typeof SHOTS)[number]["file"];
+
+/** 明暗などを組み立てる名前も含め、PR の掲載一覧にない撮影名を型検査で検出する。 */
+function shotPath(file: ShotFile): string {
+  return `${OUT}/${file}`;
+}
+
 /** 種として置いてある公開作品 (e2e/seed.sql)。 */
 const SEED_AUTHOR = "e2e-author";
 const SEED_SKETCH = "E2EPublicSketch0";
@@ -871,7 +888,7 @@ async function saveMotion(
     from,
     clip,
   }: {
-    file: (typeof SHOTS)[number]["file"];
+    file: ShotFile;
     from: number;
     clip: { x: number; y: number; width: number; height: number };
   }
@@ -932,7 +949,7 @@ async function saveMotion(
     );
   }
 
-  const out = `${OUT}/${file}`;
+  const out = shotPath(file);
   const delay = String(Math.round(1000 / MOTION_FPS));
   run("img2webp", ["-loop", "0", "-d", delay, ...pngs, "-o", out]);
   if (statSync(out).size > MOTION_MAX_BYTES) {
@@ -973,12 +990,12 @@ test.describe("画面の証跡 @shots", () => {
     await setProjectName(page, "tidal-glow-z2w");
     await page.locator("#inspect-close").focus();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/editor.png` });
+    await page.screenshot({ path: shotPath("editor.png") });
 
     // 上端の帯 (ロゴ・実行・作品名・プロフィール) と、その下のファイルのタブ。**意匠の差は
     // ここに出る**が、1280 幅のままでは 2px の違いが読めないので切り出す。
     await page.screenshot({
-      path: `${OUT}/editor-top.png`,
+      path: shotPath("editor-top.png"),
       clip: { x: 0, y: 0, width: 1280, height: 76 },
     });
 
@@ -991,7 +1008,7 @@ test.describe("画面の証跡 @shots", () => {
       "rgba(0, 0, 0, 0)"
     );
     await settle(page);
-    await page.screenshot({ path: `${OUT}/editor-bar-quiet.png` });
+    await page.screenshot({ path: shotPath("editor-bar-quiet.png") });
     await page.mouse.move(640, 20);
     await expect(page.locator(".editor-bar")).toHaveCSS(
       "background-color",
@@ -1001,16 +1018,16 @@ test.describe("画面の証跡 @shots", () => {
     // 保存前の「情報」には、保存の案内と一緒に下書きを捨てる操作が並ぶ (ADR 0115 決定 4)。
     await openInfoPanel(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/unsaved-info-discard.png` });
+    await page.screenshot({ path: shotPath("unsaved-info-discard.png") });
     await page.keyboard.press("Escape");
 
     await openAccountMenu(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/account-menu.png` });
+    await page.screenshot({ path: shotPath("account-menu.png") });
 
     await openSettings(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/settings.png` });
+    await page.screenshot({ path: shotPath("settings.png") });
   });
 
   test("ユーザーページ @shots", async ({ page }) => {
@@ -1019,12 +1036,12 @@ test.describe("画面の証跡 @shots", () => {
     await page.goto(`/@${SEED_AUTHOR}`);
     await expect(page.locator(".activity .timeline")).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/user.png` });
+    await page.screenshot({ path: shotPath("user.png") });
 
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
     await page.screenshot({
-      path: `${OUT}/user-narrow.png`,
+      path: shotPath("user-narrow.png"),
       fullPage: true,
     });
   });
@@ -1043,7 +1060,7 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#share-visibility-public")).toBeVisible();
     await settle(page);
     await page.screenshot({
-      path: `${OUT}/share-menu-page.png`,
+      path: shotPath("share-menu-page.png"),
       clip: { x: 1280 - 560, y: 0, width: 560, height: 300 },
     });
     await page.keyboard.press("Escape");
@@ -1051,11 +1068,11 @@ test.describe("画面の証跡 @shots", () => {
     await page.setViewportSize({ width: 320, height: 568 });
     await settle(page);
     // 帯 (上端) と左下の名札の両方が入るよう、画面全体を撮る (#714)。
-    await page.screenshot({ path: `${OUT}/sketch-page-own-narrow.png` });
+    await page.screenshot({ path: shotPath("sketch-page-own-narrow.png") });
     await openShareMenu(page);
     await settle(page);
     await page.screenshot({
-      path: `${OUT}/share-menu-narrow.png`,
+      path: shotPath("share-menu-narrow.png"),
       clip: { x: 0, y: 0, width: 320, height: 360 },
     });
   });
@@ -1068,35 +1085,35 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#stage iframe")).toBeVisible();
     await holdSketchCards(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page.png` });
+    await page.screenshot({ path: shotPath("sketch-page.png") });
 
     // 帯の「情報」と、そこから開く右のドロワー (関連作品)。
     await openInfoPanel(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page-info.png` });
+    await page.screenshot({ path: shotPath("sketch-page-info.png") });
     await page.keyboard.press("Escape");
     await openSideDrawer(page, "related");
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page-drawer.png` });
+    await page.screenshot({ path: shotPath("sketch-page-drawer.png") });
     await page.keyboard.press("Escape");
 
     // 右端のメニュー (サイトの道・明暗・アカウント — ADR 0099 決定 5)。
     await page.locator("#account-menu-toggle").click();
     await expect(page.locator("#account-menu")).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page-more.png` });
+    await page.screenshot({ path: shotPath("sketch-page-more.png") });
     await page.keyboard.press("Escape");
 
     // 表示モード (#321 → ADR 0079 → ADR 0099 決定 4)。コードを出す (重ね) と 分ける。
     await page.locator("#view-code").click();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page-overlay.png` });
+    await page.screenshot({ path: shotPath("sketch-page-overlay.png") });
     await page.locator("#view-split").click();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page-split.png` });
+    await page.screenshot({ path: shotPath("sketch-page-split.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page-split-narrow.png` });
+    await page.screenshot({ path: shotPath("sketch-page-split-narrow.png") });
 
     // 狭い画面では表示モードが「表示」のメニューになる (#714 / ADR 0110 決定 5)。コードを
     // 隠して既定の形に戻し、帯は 1 段・題は左下の札。
@@ -1110,14 +1127,14 @@ test.describe("画面の証跡 @shots", () => {
       "true"
     );
     await settle(page);
-    await page.screenshot({ path: `${OUT}/view-menu-narrow.png` });
+    await page.screenshot({ path: shotPath("view-menu-narrow.png") });
     await page.keyboard.press("Escape");
     await expect(page.locator("#view-menu")).toBeHidden();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page-narrow.png` });
+    await page.screenshot({ path: shotPath("sketch-page-narrow.png") });
     await openInfoPanel(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page-info-narrow.png` });
+    await page.screenshot({ path: shotPath("sketch-page-info-narrow.png") });
   });
 
   test("ライト @shots", async ({ page }) => {
@@ -1130,7 +1147,7 @@ test.describe("画面の証跡 @shots", () => {
       "running"
     );
     await settle(page);
-    await page.screenshot({ path: `${OUT}/home-light.png`, fullPage: true });
+    await page.screenshot({ path: shotPath("home-light.png"), fullPage: true });
 
     // 明暗の 3 択 (#484)。フッターだけを切り出す。
     await expect(
@@ -1139,19 +1156,19 @@ test.describe("画面の証跡 @shots", () => {
       })
     ).toHaveAttribute("aria-pressed", "true");
     await page.locator(".site-footer").screenshot({
-      path: `${OUT}/scheme-switch.png`,
+      path: shotPath("scheme-switch.png"),
     });
 
     await page.goto(`/@${SEED_AUTHOR}/${SEED_SKETCH}`);
     await expect(page.locator("#stage iframe")).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page-light.png` });
+    await page.screenshot({ path: shotPath("sketch-page-light.png") });
 
     // エディタ。既定テーマは紙の札と、紙の札の構文色で作品に重ねる。
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/editor-light.png` });
+    await page.screenshot({ path: shotPath("editor-light.png") });
   });
 
   test("作品ページの版のシークバー @shots", async ({ page }) => {
@@ -1161,13 +1178,13 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#sketch-scrub")).toBeVisible();
     await holdSketchCards(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page-scrub.png` });
+    await page.screenshot({ path: shotPath("sketch-page-scrub.png") });
 
     await page.locator(".sketch-scrub-range").focus();
     await page.keyboard.press("Home");
     await expect(page.locator("#sketch-past")).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page-scrub-past.png` });
+    await page.screenshot({ path: shotPath("sketch-page-scrub-past.png") });
   });
 
   test("作品ページの版のシークバー (左端の先) @shots", async ({
@@ -1199,7 +1216,7 @@ test.describe("画面の証跡 @shots", () => {
     await expect(range).toHaveAttribute("max", String(before + 2));
     await holdSketchCards(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page-scrub-older.png` });
+    await page.screenshot({ path: shotPath("sketch-page-scrub-older.png") });
 
     await range.focus();
     await page.keyboard.press("Home");
@@ -1209,7 +1226,7 @@ test.describe("画面の証跡 @shots", () => {
     );
     await holdSketchCards(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-page-scrub-gist.png` });
+    await page.screenshot({ path: shotPath("sketch-page-scrub-gist.png") });
   });
 
   test("トップ @shots", async ({ page }) => {
@@ -1225,13 +1242,13 @@ test.describe("画面の証跡 @shots", () => {
       "running"
     );
     await settle(page);
-    await page.screenshot({ path: `${OUT}/home.png`, fullPage: true });
+    await page.screenshot({ path: shotPath("home.png"), fullPage: true });
 
     // 狭めると見本は画面の下へ押し出される。枠の大きさが変わるので描き直しを待つ。
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
     await page.screenshot({
-      path: `${OUT}/home-narrow.png`,
+      path: shotPath("home-narrow.png"),
       fullPage: true,
     });
   });
@@ -1244,16 +1261,16 @@ test.describe("画面の証跡 @shots", () => {
     await expect(shelf).toBeVisible();
     await shelf.scrollIntoViewIfNeeded();
     await settle(page);
-    await shelf.screenshot({ path: `${OUT}/home-derivatives.png` });
+    await shelf.screenshot({ path: shotPath("home-derivatives.png") });
 
     await page.emulateMedia({ colorScheme: "light" });
     await settle(page);
-    await shelf.screenshot({ path: `${OUT}/home-derivatives-light.png` });
+    await shelf.screenshot({ path: shotPath("home-derivatives-light.png") });
 
     await page.emulateMedia({ colorScheme: "dark" });
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
-    await shelf.screenshot({ path: `${OUT}/home-derivatives-narrow.png` });
+    await shelf.screenshot({ path: shotPath("home-derivatives-narrow.png") });
   });
 
   test("フィード @shots", async ({ page }) => {
@@ -1264,11 +1281,11 @@ test.describe("画面の証跡 @shots", () => {
       page.locator("#site-account[data-ready='true']")
     ).toBeAttached();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/explore.png` });
+    await page.screenshot({ path: shotPath("explore.png") });
 
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
-    await page.screenshot({ path: `${OUT}/explore-narrow.png` });
+    await page.screenshot({ path: shotPath("explore-narrow.png") });
 
     // 狭い幅のナビの 2 段目 (ADR 0155) を、明るい面で帯だけ切り出す。
     await page.emulateMedia({ colorScheme: "light" });
@@ -1279,19 +1296,19 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     await page
       .locator("header.site-header")
-      .screenshot({ path: `${OUT}/site-header-narrow-light.png` });
+      .screenshot({ path: shotPath("site-header-narrow-light.png") });
   });
 
   test("作品の一覧の並び @shots", async ({ page }) => {
     const sizes = await openGrid(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/grid.png` });
+    await page.screenshot({ path: shotPath("grid.png") });
 
     const card = await hoverGridCard(page);
     await settle(page);
     const box = (await card.boundingBox())!;
     await page.screenshot({
-      path: `${OUT}/grid-hover.png`,
+      path: shotPath("grid-hover.png"),
       clip: {
         x: Math.max(0, box.x - box.width),
         y: Math.max(0, box.y - 40),
@@ -1303,17 +1320,17 @@ test.describe("画面の証跡 @shots", () => {
 
     await sizes.getByRole("button", { name: "大", exact: true }).click();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/grid-large.png` });
+    await page.screenshot({ path: shotPath("grid-large.png") });
 
     await sizes.getByRole("button", { name: "小", exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
-    await page.screenshot({ path: `${OUT}/grid-narrow.png` });
+    await page.screenshot({ path: shotPath("grid-narrow.png") });
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "light" });
     await settle(page);
-    await page.screenshot({ path: `${OUT}/grid-light.png` });
+    await page.screenshot({ path: shotPath("grid-light.png") });
   });
 
   test("カードのホバー再生 @shots", async ({ page }) => {
@@ -1325,7 +1342,7 @@ test.describe("画面の証跡 @shots", () => {
     await card.hover();
     await expect(card).toHaveAttribute("data-play", "playing");
     await settle(page);
-    await page.screenshot({ path: `${OUT}/card-hover.png` });
+    await page.screenshot({ path: shotPath("card-hover.png") });
   });
 
   test("タグのチップ @shots", async ({ page }) => {
@@ -1336,7 +1353,7 @@ test.describe("画面の証跡 @shots", () => {
       page.locator("#site-account[data-ready='true']")
     ).toBeAttached();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/tag-chips.png` });
+    await page.screenshot({ path: shotPath("tag-chips.png") });
   });
 
   test("管理画面 @shots", async ({ page }) => {
@@ -1350,12 +1367,12 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("#activity")).toBeVisible();
     await settle(page);
     // 1 画面に収まることが見どころなので、ページ全体ではなく画面の分だけ撮る。
-    await page.screenshot({ path: `${OUT}/admin.png` });
+    await page.screenshot({ path: shotPath("admin.png") });
 
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
     await page.screenshot({
-      path: `${OUT}/admin-narrow.png`,
+      path: shotPath("admin-narrow.png"),
       fullPage: true,
     });
   });
@@ -1366,12 +1383,12 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator(".stage[data-ready]")).toBeAttached();
     // 点は散った位置から「404」の形へ集まってくるので、揃うまで待つ。
     await page.waitForTimeout(2000);
-    await page.screenshot({ path: `${OUT}/not-found.png` });
+    await page.screenshot({ path: shotPath("not-found.png") });
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(2000);
     await page.screenshot({
-      path: `${OUT}/not-found-narrow.png`,
+      path: shotPath("not-found-narrow.png"),
       fullPage: true,
     });
   });
@@ -1385,7 +1402,7 @@ test.describe("画面の証跡 @shots", () => {
     const stop = page.locator("#research-stats-stop");
     await expect(stop).toBeVisible();
     // 要素の撮影では貼り付くヘッダーが途中に写るので、頭に戻してページ全体から切り出す。
-    const shoot = async (file: string) => {
+    const shoot = async (file: ShotFile) => {
       await page.evaluate(() => window.scrollTo(0, 0));
       await settle(page);
       const box = await section.evaluate((el) => {
@@ -1398,7 +1415,7 @@ test.describe("画面の証跡 @shots", () => {
         };
       });
       await page.screenshot({
-        path: `${OUT}/${file}`,
+        path: shotPath(file),
         fullPage: true,
         clip: box,
       });
@@ -1418,7 +1435,7 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("main#sponsor")).toBeVisible();
     await settle(page);
     await page.screenshot({
-      path: `${OUT}/sponsor-narrow.png`,
+      path: shotPath("sponsor-narrow.png"),
       fullPage: true,
     });
   });
@@ -1431,14 +1448,14 @@ test.describe("画面の証跡 @shots", () => {
     await page.locator("#components .button-primary").hover();
     await settle(page);
     await page.screenshot({
-      path: `${OUT}/design-dark.png`,
+      path: shotPath("design-dark.png"),
       fullPage: true,
     });
 
     await page.emulateMedia({ colorScheme: "light" });
     await settle(page);
     await page.screenshot({
-      path: `${OUT}/design-light.png`,
+      path: shotPath("design-light.png"),
       fullPage: true,
     });
   });
@@ -1451,7 +1468,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.goto("/design");
     await expect(trial.locator('[data-part="headline"]').first()).toBeVisible();
     await settle(page);
-    await trial.screenshot({ path: `${OUT}/profile-look-wide.png` });
+    await trial.screenshot({ path: shotPath("profile-look-wide.png") });
 
     await page.setViewportSize({ width: 390, height: 5600 });
     await page.emulateMedia({ colorScheme: "dark" });
@@ -1461,7 +1478,7 @@ test.describe("画面の証跡 @shots", () => {
       await field.fill("#7a5a48");
     }
     await settle(page);
-    await trial.screenshot({ path: `${OUT}/profile-look-narrow.png` });
+    await trial.screenshot({ path: shotPath("profile-look-narrow.png") });
   });
 
   test("メニュー @shots", async ({ page }) => {
@@ -1484,7 +1501,7 @@ test.describe("画面の証跡 @shots", () => {
     );
     const bottom = Math.max(a!.y + a!.height, b!.y + b!.height) + 16;
     await page.screenshot({
-      path: `${OUT}/design-menu.png`,
+      path: shotPath("design-menu.png"),
       clip: { x, y, width: right - x, height: bottom - y },
     });
   });
@@ -1511,7 +1528,7 @@ test.describe("画面の証跡 @shots", () => {
     await showTag();
     await settle(page);
     await page.screenshot({
-      path: `${OUT}/update-notice-editor.png`,
+      path: shotPath("update-notice-editor.png"),
       clip: { x: 0, y: 0, width: 1280, height: 120 },
     });
 
@@ -1520,7 +1537,7 @@ test.describe("画面の証跡 @shots", () => {
     await showTag();
     await settle(page);
     await page.screenshot({
-      path: `${OUT}/update-notice-sketch.png`,
+      path: shotPath("update-notice-sketch.png"),
       clip: { x: 0, y: 0, width: 1280, height: 120 },
     });
   });
@@ -1606,19 +1623,19 @@ test.describe("画面の証跡 @shots", () => {
         page.locator("main[data-own-tabs-ready='true']")
       ).toBeAttached();
       await settle(page);
-      await page.screenshot({ path: `${OUT}/profile-headline.png` });
+      await page.screenshot({ path: shotPath("profile-headline.png") });
 
       await page.getByRole("button", { name: "見出しの作品を選ぶ" }).click();
       await expect(
         page.getByRole("dialog", { name: "見出しの作品を選ぶ" })
       ).toBeVisible();
       await settle(page);
-      await page.screenshot({ path: `${OUT}/profile-headline-dialog.png` });
+      await page.screenshot({ path: shotPath("profile-headline-dialog.png") });
       await page.keyboard.press("Escape");
 
       await page.setViewportSize({ width: 390, height: 844 });
       await settle(page);
-      await page.screenshot({ path: `${OUT}/profile-headline-narrow.png` });
+      await page.screenshot({ path: shotPath("profile-headline-narrow.png") });
     } finally {
       await page.request.put(endpoint, {
         headers: { Origin: WEB_ORIGIN },
@@ -1641,7 +1658,7 @@ test.describe("画面の証跡 @shots", () => {
     ).toBeVisible();
     await expect(page.locator(`a.card[href$="/${id}"]`)).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/own-unlisted.png` });
+    await page.screenshot({ path: shotPath("own-unlisted.png") });
   });
 
   test("いいねした作品 @shots", async ({ page }) => {
@@ -1659,7 +1676,7 @@ test.describe("画面の証跡 @shots", () => {
       .getByRole("button", { name: /アカウントのメニュー/ })
       .click();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/likes.png` });
+    await page.screenshot({ path: shotPath("likes.png") });
   });
 
   test("スタジオ @shots", async ({ page, browser }) => {
@@ -1730,7 +1747,7 @@ test.describe("画面の証跡 @shots", () => {
       await joining.goto(invite);
       await expect(joining.locator("#join-login")).toBeVisible();
       await settle(joining);
-      await joining.screenshot({ path: `${OUT}/studio-join.png` });
+      await joining.screenshot({ path: shotPath("studio-join.png") });
 
       await openEditor(joining);
       await loginAsSecondViewer(joining);
@@ -1758,7 +1775,7 @@ test.describe("画面の証跡 @shots", () => {
       await joining.evaluate(() => window.scrollTo(0, 0));
       await openEntryPanel(collection(joining, "第 2 回 色を混ぜる"));
       await settle(joining);
-      await joining.screenshot({ path: `${OUT}/studio-entry.png` });
+      await joining.screenshot({ path: shotPath("studio-entry.png") });
     } finally {
       await visitor.close();
     }
@@ -1768,7 +1785,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     await settle(page);
     await page.screenshot({
-      path: `${OUT}/studio-page.png`,
+      path: shotPath("studio-page.png"),
       fullPage: true,
     });
 
@@ -1781,7 +1798,7 @@ test.describe("画面の証跡 @shots", () => {
     ).toBeVisible();
     await settle(page);
     await firstRound.screenshot({
-      path: `${OUT}/studio-collection-menu.png`,
+      path: shotPath("studio-collection-menu.png"),
     });
     await page.keyboard.press("Escape");
 
@@ -1796,7 +1813,7 @@ test.describe("画面の証跡 @shots", () => {
       order.getByRole("button", { name: "並びを保存" })
     ).toBeEnabled();
     await settle(page);
-    await order.screenshot({ path: `${OUT}/studio-order.png` });
+    await order.screenshot({ path: shotPath("studio-order.png") });
     await page.goto(studioUrl);
 
     // 作成者が見る設定の「主催」と「メンバー」。メンバーの行に「主催にする」が出る
@@ -1818,7 +1835,7 @@ test.describe("画面の証跡 @shots", () => {
       throw new Error("主催とメンバーの欄が見つかりません");
     }
     await page.screenshot({
-      path: `${OUT}/studio-hosts.png`,
+      path: shotPath("studio-hosts.png"),
       clip: {
         x: Math.min(hosts.x, members.x),
         y: hosts.y,
@@ -1838,7 +1855,7 @@ test.describe("画面の証跡 @shots", () => {
       element.scrollIntoView({ block: "center" })
     );
     await settle(page);
-    await access.screenshot({ path: `${OUT}/studio-access.png` });
+    await access.screenshot({ path: shotPath("studio-access.png") });
 
     // 広げて保存し、未ログインの人の見え方を撮る。メンバーの作品は限定公開のまま
     // members の間に出したので、外からは見えない。
@@ -1858,7 +1875,7 @@ test.describe("画面の証跡 @shots", () => {
       await expect(viewing.locator("#join-login")).toBeVisible();
       await settle(viewing);
       await viewing.screenshot({
-        path: `${OUT}/studio-outsider.png`,
+        path: shotPath("studio-outsider.png"),
         fullPage: true,
       });
     } finally {
@@ -1884,7 +1901,7 @@ test.describe("画面の証跡 @shots", () => {
       throw new Error("受付と複製の欄が見つかりません");
     }
     await page.screenshot({
-      path: `${OUT}/studio-archive-duplicate.png`,
+      path: shotPath("studio-archive-duplicate.png"),
       clip: {
         x: top.x - 12,
         y: top.y - 12,
@@ -1902,13 +1919,13 @@ test.describe("画面の証跡 @shots", () => {
       element.scrollIntoView({ block: "center" })
     );
     await settle(page);
-    await removal.screenshot({ path: `${OUT}/studio-member-removal.png` });
+    await removal.screenshot({ path: shotPath("studio-member-removal.png") });
     const deletion = page.locator("#studio-delete");
     await deletion.evaluate((element) =>
       element.scrollIntoView({ block: "center" })
     );
     await settle(page);
-    await deletion.screenshot({ path: `${OUT}/studio-delete.png` });
+    await deletion.screenshot({ path: shotPath("studio-delete.png") });
   });
 
   test("Gist のまとめての取得 @shots", async ({ page, browser }) => {
@@ -1940,7 +1957,7 @@ test.describe("画面の証跡 @shots", () => {
       await expect(panel.locator("[data-gist-clone-notice]")).toBeVisible();
       await settle(member);
       await panel.screenshot({
-        path: `${OUT}/studio-gist-clone-notice.png`,
+        path: shotPath("studio-gist-clone-notice.png"),
       });
       await panel.getByRole("button", { name: "出す", exact: true }).click();
       await expect(
@@ -1963,7 +1980,7 @@ test.describe("画面の証跡 @shots", () => {
     );
     await settle(page);
     await section.screenshot({
-      path: `${OUT}/studio-gist-clone-settings.png`,
+      path: shotPath("studio-gist-clone-settings.png"),
     });
   });
 
@@ -1993,7 +2010,7 @@ test.describe("画面の証跡 @shots", () => {
         .locator("#report-note")
         .fill("説明文から外部のフォームへ誘導して、個人情報を集めています");
       await settle(member);
-      await dialog.screenshot({ path: `${OUT}/studio-report-dialog.png` });
+      await dialog.screenshot({ path: shotPath("studio-report-dialog.png") });
       await dialog.locator("#report-confirm").click();
       await expect(dialog.locator("#report-done")).toBeVisible();
 
@@ -2003,7 +2020,7 @@ test.describe("画面の証跡 @shots", () => {
       );
       await expect(item).toBeVisible();
       await settle(page);
-      await item.screenshot({ path: `${OUT}/studio-report-admin.png` });
+      await item.screenshot({ path: shotPath("studio-report-admin.png") });
       await item.getByRole("button", { name: "制限する" }).click();
       const hidden = page.locator(
         `#hidden-heading ~ ul .report-item[data-studio-id='${id}']`
@@ -2020,7 +2037,7 @@ test.describe("画面の証跡 @shots", () => {
           throw new Error("帯と見出しが見つかりません");
         }
         await member.screenshot({
-          path: `${OUT}/studio-restricted.png`,
+          path: shotPath("studio-restricted.png"),
           clip: {
             x: Math.min(banner.x, header.x) - 12,
             y: banner.y - 12,
@@ -2060,7 +2077,7 @@ test.describe("画面の証跡 @shots", () => {
     await expect(confirmDialog(page)).toBeVisible();
     await settle(page);
     await confirmDialog(page).screenshot({
-      path: `${OUT}/studio-listing-confirm.png`,
+      path: shotPath("studio-listing-confirm.png"),
     });
     await answerConfirm(page, "広げる");
     await expect(page.locator("#studio-access-form")).toHaveAttribute(
@@ -2108,7 +2125,7 @@ test.describe("画面の証跡 @shots", () => {
     const right = Math.max(...placed.map((box) => box.x + box.width));
     const bottom = Math.max(...placed.map((box) => box.y + box.height));
     await page.screenshot({
-      path: `${OUT}/studio-list.png`,
+      path: shotPath("studio-list.png"),
       clip: {
         x: left - 12,
         y: heading.y - 12,
@@ -2143,7 +2160,7 @@ test.describe("画面の証跡 @shots", () => {
         .fill("1A23 山田 太郎");
       await settle(member);
       await member.locator("main").screenshot({
-        path: `${OUT}/studio-join-name.png`,
+        path: shotPath("studio-join-name.png"),
       });
       await member.getByRole("button", { name: "参加する" }).click();
       await expect(member).toHaveURL(`/studios/${id}`);
@@ -2158,7 +2175,7 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     await page
       .locator("[data-studio-roster]")
-      .screenshot({ path: `${OUT}/studio-member-names.png` });
+      .screenshot({ path: shotPath("studio-member-names.png") });
   });
 
   test("スタジオのいま書いています @shots", async ({ page, browser }) => {
@@ -2199,7 +2216,7 @@ test.describe("画面の証跡 @shots", () => {
       const live = await page.locator("#studio-live").boundingBox();
       if (live === null) throw new Error("「いま書いています」が見えない");
       await page.screenshot({
-        path: `${OUT}/studio-live.png`,
+        path: shotPath("studio-live.png"),
         clip: { x: 0, y: 0, width: 1280, height: live.y + live.height + 16 },
       });
     } finally {
@@ -2289,7 +2306,7 @@ test.describe("画面の証跡 @shots", () => {
       for (const scheme of ["light", "dark"] as const) {
         await editor.emulateMedia({ colorScheme: scheme });
         await editor.screenshot({
-          path: `${OUT}/editor-live-frame-notice-${scheme}.png`,
+          path: shotPath(`editor-live-frame-notice-${scheme}.png`),
         });
       }
       const framed = editor.waitForResponse(
@@ -2328,7 +2345,7 @@ test.describe("画面の証跡 @shots", () => {
         await page.evaluate(() => window.scrollTo(0, 0));
         await settle(page);
         await page.locator("#studio-collections").screenshot({
-          path: `${OUT}/studio-folders-${scheme}.png`,
+          path: shotPath(`studio-folders-${scheme}.png`),
         });
 
         await openCollection(page);
@@ -2340,13 +2357,13 @@ test.describe("画面の証跡 @shots", () => {
         await page.evaluate(() => window.scrollTo(0, 0));
         await settle(page);
         await page.locator("main").screenshot({
-          path: `${OUT}/studio-collection-page-${scheme}.png`,
+          path: shotPath(`studio-collection-page-${scheme}.png`),
         });
 
         // 作業中のタイルを押して、1 本を大きく見る (#918)。
         await openFocus(page);
         await page.screenshot({
-          path: `${OUT}/studio-collection-focus-${scheme}.png`,
+          path: shotPath(`studio-collection-focus-${scheme}.png`),
         });
         await page.keyboard.press("Escape");
         await expect(page.locator("dialog[data-focus-view]")).toBeHidden();
@@ -2356,7 +2373,7 @@ test.describe("画面の証跡 @shots", () => {
       await openCollection(page);
       await openFocus(page);
       await page.screenshot({
-        path: `${OUT}/studio-collection-focus-narrow.png`,
+        path: shotPath("studio-collection-focus-narrow.png"),
       });
     } finally {
       await context.close();
@@ -2377,7 +2394,7 @@ test.describe("画面の証跡 @shots", () => {
     await settle(page);
     await page
       .locator("[data-studio-roster]")
-      .screenshot({ path: `${OUT}/studio-roster-class.png` });
+      .screenshot({ path: shotPath("studio-roster-class.png") });
   });
 
   test("主催だけのコレクションとコードを隠すピック @shots", async ({
@@ -2421,7 +2438,7 @@ test.describe("画面の証跡 @shots", () => {
         element.scrollIntoView({ block: "center" })
       );
       await settle(member);
-      await hidden.screenshot({ path: `${OUT}/studio-hidden-code.png` });
+      await hidden.screenshot({ path: shotPath("studio-hidden-code.png") });
     } finally {
       await context.close();
     }
@@ -2435,7 +2452,7 @@ test.describe("画面の証跡 @shots", () => {
       element.scrollIntoView({ block: "center" })
     );
     await settle(page);
-    await hostsOnly.screenshot({ path: `${OUT}/studio-hosts-only.png` });
+    await hostsOnly.screenshot({ path: shotPath("studio-hosts-only.png") });
   });
 
   test("Markdown で書いた説明 @shots", async ({ page }) => {
@@ -2469,14 +2486,14 @@ test.describe("画面の証跡 @shots", () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     await settle(page);
     await collection(page, "第 1 回 円を描く").screenshot({
-      path: `${OUT}/studio-markdown-collection.png`,
+      path: shotPath("studio-markdown-collection.png"),
     });
     // スタジオの説明は、スタジオのページの見出しの下。
     await gotoStudio(page);
     await page.evaluate(() => window.scrollTo(0, 0));
     await settle(page);
     await page.locator(".studio-header").screenshot({
-      path: `${OUT}/studio-markdown.png`,
+      path: shotPath("studio-markdown.png"),
     });
   });
 
@@ -2522,14 +2539,14 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("li[data-revision]")).toHaveCount(3);
     await settle(page);
     await page.locator("main").screenshot({
-      path: `${OUT}/studio-progress.png`,
+      path: shotPath("studio-progress.png"),
     });
 
     await page.locator("[data-submitted-diff]").click();
     await expect(page.locator("[data-sketch-diff]")).toBeVisible();
     await settle(page);
     await page.locator("main").screenshot({
-      path: `${OUT}/studio-diff.png`,
+      path: shotPath("studio-diff.png"),
     });
   });
 
@@ -2577,7 +2594,7 @@ test.describe("画面の証跡 @shots", () => {
         element.scrollIntoView({ block: "center" })
       );
       await settle(memberA);
-      await target.screenshot({ path: `${OUT}/studio-template.png` });
+      await target.screenshot({ path: shotPath("studio-template.png") });
 
       await target.locator("[data-start-template]").click();
       const forkA = await confirmFork(memberA);
@@ -2615,7 +2632,7 @@ test.describe("画面の証跡 @shots", () => {
     await expect(page.locator("[data-lineage-sketch]")).toHaveCount(3);
     await settle(page);
     await page.locator("main").screenshot({
-      path: `${OUT}/studio-lineage.png`,
+      path: shotPath("studio-lineage.png"),
     });
   });
 
@@ -2647,7 +2664,7 @@ test.describe("画面の証跡 @shots", () => {
         dialog.locator("input[name='collection']:checked")
       ).toBeAttached();
       await settle(member);
-      await dialog.screenshot({ path: `${OUT}/editor-submit.png` });
+      await dialog.screenshot({ path: shotPath("editor-submit.png") });
     } finally {
       await context.close();
     }
@@ -2682,7 +2699,7 @@ test.describe("画面の証跡 @shots", () => {
     await openInfoPanel(page);
     await expect(page.locator("#sketch-views")).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-views.png` });
+    await page.screenshot({ path: shotPath("sketch-views.png") });
   });
 
   test("作品の情報 @shots", async ({ page }) => {
@@ -2696,14 +2713,14 @@ test.describe("画面の証跡 @shots", () => {
       .fill("ゆらぐ格子の習作。\nクリックで色が変わります。");
     await page.locator("#tags-input").fill("generative, 格子");
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-info.png` });
+    await page.screenshot({ path: shotPath("sketch-info.png") });
     await page.locator("#sketch-info-confirm").click();
     await expect(page.locator("#sketch-info-confirm")).toHaveText(
       "保存しました"
     );
     await openInfoPanel(page);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/sketch-info-panel.png` });
+    await page.screenshot({ path: shotPath("sketch-info-panel.png") });
   });
 
   test("派生の作成 @shots", async ({ page }) => {
@@ -2719,7 +2736,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.locator("#sketch-fork-button").click();
     await expect(page.locator("#fork-license-note")).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/fork-dialog-license.png` });
+    await page.screenshot({ path: shotPath("fork-dialog-license.png") });
   });
 
   test("派生の作成 (動き) @shots", async ({ browser }, testInfo) => {
@@ -2766,12 +2783,12 @@ test.describe("画面の証跡 @shots", () => {
     await openInfoPanel(page);
     await expect(page.locator("#sketch-license")).toBeVisible();
     await settle(page);
-    await facts.screenshot({ path: `${OUT}/sketch-license-badge.png` });
+    await facts.screenshot({ path: shotPath("sketch-license-badge.png") });
 
     await page.emulateMedia({ colorScheme: "dark" });
     await settle(page);
     await facts.screenshot({
-      path: `${OUT}/sketch-license-badge-dark.png`,
+      path: shotPath("sketch-license-badge-dark.png"),
     });
   });
 
@@ -2785,7 +2802,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.reload();
     await expect(page.locator("#draft-restored-discard")).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/draft-restored-discard.png` });
+    await page.screenshot({ path: shotPath("draft-restored-discard.png") });
   });
 
   test("作品が止まらなくなった知らせ @shots", async ({ page }) => {
@@ -2797,12 +2814,12 @@ test.describe("画面の証跡 @shots", () => {
       banner.hidden = false;
     });
     await settle(page);
-    await page.screenshot({ path: `${OUT}/stalled-banner.png` });
+    await page.screenshot({ path: shotPath("stalled-banner.png") });
     await page.evaluate(() => {
       document.getElementById("stalled-banner")!.hidden = true;
       document.getElementById("reopen-failed-banner")!.hidden = false;
     });
-    await page.screenshot({ path: `${OUT}/reopen-failed-banner.png` });
+    await page.screenshot({ path: shotPath("reopen-failed-banner.png") });
     await page.evaluate(() => {
       document.getElementById("stalled-banner")!.hidden = false;
       document.getElementById("reopen-failed-banner")!.hidden = true;
@@ -2811,11 +2828,13 @@ test.describe("画面の証跡 @shots", () => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 375, height: 800 });
     await settle(page);
-    await page.screenshot({ path: `${OUT}/stalled-banner-narrow-light.png` });
+    await page.screenshot({
+      path: shotPath("stalled-banner-narrow-light.png"),
+    });
 
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto("/edit/reopen");
-    await page.screenshot({ path: `${OUT}/reopen-wait-narrow.png` });
+    await page.screenshot({ path: shotPath("reopen-wait-narrow.png") });
   });
 
   test("別のタブでも開いている知らせ @shots", async ({ page, context }) => {
@@ -2830,12 +2849,14 @@ test.describe("画面の証跡 @shots", () => {
     // 帯に重なる、保存の知らせが消えるのを待つ。
     await expect(toasts(page, "success")).toHaveCount(0);
     await settle(page);
-    await page.screenshot({ path: `${OUT}/other-tab-banner.png` });
+    await page.screenshot({ path: shotPath("other-tab-banner.png") });
 
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 375, height: 800 });
     await settle(page);
-    await page.screenshot({ path: `${OUT}/other-tab-banner-narrow-light.png` });
+    await page.screenshot({
+      path: shotPath("other-tab-banner-narrow-light.png"),
+    });
     await other.close();
   });
 
@@ -2854,7 +2875,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.locator("#broadcast-status").scrollIntoViewIfNeeded();
     await settle(page);
     // 保存の版とライブの印を一緒に撮る。
-    await page.screenshot({ path: `${OUT}/editor-top-narrow-saved.png` });
+    await page.screenshot({ path: shotPath("editor-top-narrow-saved.png") });
   });
 
   test("エディタの上端 (狭い画面) @shots", async ({ page }) => {
@@ -2866,7 +2887,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.locator("#inspect-close").focus();
     await settle(page);
     // 下部のインスペクタまで画面全体を撮る。
-    await page.screenshot({ path: `${OUT}/editor-top-narrow.png` });
+    await page.screenshot({ path: shotPath("editor-top-narrow.png") });
   });
 
   test("右端のメニュー (横向き) @shots", async ({ page }) => {
@@ -2879,7 +2900,7 @@ test.describe("画面の証跡 @shots", () => {
       .locator("#account-menu")
       .evaluate((element) => element.scrollTo(0, element.scrollHeight));
     await settle(page);
-    await page.screenshot({ path: `${OUT}/account-menu-landscape.png` });
+    await page.screenshot({ path: shotPath("account-menu-landscape.png") });
   });
 
   test("設定ドロワー (狭い画面) @shots", async ({ page }) => {
@@ -2891,7 +2912,7 @@ test.describe("画面の証跡 @shots", () => {
       .locator(".settings-panel-content")
       .evaluate((element) => element.scrollTo(0, element.scrollHeight));
     await settle(page);
-    await page.screenshot({ path: `${OUT}/settings-narrow.png` });
+    await page.screenshot({ path: shotPath("settings-narrow.png") });
   });
 
   test("操作モード @shots", async ({ page }) => {
@@ -2902,7 +2923,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.locator("#view-art").click();
     await expect(page.locator("html")).toHaveAttribute("data-interact", "true");
     await settle(page);
-    await page.screenshot({ path: `${OUT}/interact.png` });
+    await page.screenshot({ path: shotPath("interact.png") });
   });
 
   test("分割表示 @shots", async ({ page }) => {
@@ -2913,13 +2934,13 @@ test.describe("画面の証跡 @shots", () => {
     await page.keyboard.press("ControlOrMeta+Shift+Backslash");
     await expect(page.locator("#split-divider")).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/split.png` });
+    await page.screenshot({ path: shotPath("split.png") });
 
     // 設定は残るので、狭めればそのまま積んだ形になる。
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator("#split-divider")).toBeHidden();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/split-narrow.png` });
+    await page.screenshot({ path: shotPath("split-narrow.png") });
   });
 
   test("ライブ中 @shots", async ({ page, browser }) => {
@@ -2940,7 +2961,7 @@ test.describe("画面の証跡 @shots", () => {
     // 説明はツールチップ (ブラウザが描くので写らない)。写るのは印の色と位置。
     await settle(page);
     await page.screenshot({
-      path: `${OUT}/live-editor-top.png`,
+      path: shotPath("live-editor-top.png"),
       clip: { x: 1280 - 344, y: 48, width: 344, height: 584 },
     });
 
@@ -2953,13 +2974,13 @@ test.describe("画面の証跡 @shots", () => {
       await viewer.goto(`/search?q=${encodeURIComponent(title)}`);
       await expect(viewer.locator(".card-live").first()).toBeVisible();
       await settle(viewer);
-      await viewer.screenshot({ path: `${OUT}/live-card.png` });
+      await viewer.screenshot({ path: shotPath("live-card.png") });
 
       await viewer.goto(`/@e2e-user/${id}`);
       await expect(viewer.locator(".sketch-broadcast")).toBeVisible();
       await expect(viewer.locator("iframe")).toBeVisible();
       await settle(viewer);
-      await viewer.screenshot({ path: `${OUT}/live-sketch-page.png` });
+      await viewer.screenshot({ path: shotPath("live-sketch-page.png") });
 
       // トップの棚。ヒーローとの並びが見どころなので、ページの頭から棚の終わりまでを
       // 1 枚に収める (下の特徴・新着は home.png が写している)。
@@ -2973,7 +2994,7 @@ test.describe("画面の証跡 @shots", () => {
       await settle(viewer);
       const box = await shelf.boundingBox();
       await viewer.screenshot({
-        path: `${OUT}/live-shelf.png`,
+        path: shotPath("live-shelf.png"),
         fullPage: true,
         ...(box !== null && {
           clip: { x: 0, y: 0, width: 1280, height: box.y + box.height },
@@ -3014,7 +3035,7 @@ test.describe("画面の証跡 @shots", () => {
       );
       await settle(page);
       await page.screenshot({
-        path: `${OUT}/live-viewers-editor-top.png`,
+        path: shotPath("live-viewers-editor-top.png"),
         clip: { x: 1280 - 344, y: 48, width: 344, height: 584 },
       });
 
@@ -3027,7 +3048,7 @@ test.describe("画面の証跡 @shots", () => {
       // 印は帯の右寄りの琥珀の点と人数 (ADR 0079)。帯とその少し下までを写す。
       const header = await shown.locator(".sketch-bar").boundingBox();
       await shown.screenshot({
-        path: `${OUT}/live-viewers-sketch-page.png`,
+        path: shotPath("live-viewers-sketch-page.png"),
         clip: {
           x: 0,
           y: 0,
@@ -3058,7 +3079,7 @@ test.describe("画面の証跡 @shots", () => {
     );
     await settle(page);
     await page.screenshot({
-      path: `${OUT}/share-menu.png`,
+      path: shotPath("share-menu.png"),
       clip: { x: 1280 - 344, y: 48, width: 344, height: 584 },
     });
     await page.keyboard.press("Escape");
@@ -3084,7 +3105,7 @@ test.describe("画面の証跡 @shots", () => {
         sending.locator("#reaction-feed .reaction-bubble").first()
       ).toBeVisible();
       await sending.screenshot({
-        path: `${OUT}/live-reactions-sketch-page.png`,
+        path: shotPath("live-reactions-sketch-page.png"),
       });
 
       await expect(
@@ -3092,7 +3113,7 @@ test.describe("画面の証跡 @shots", () => {
       ).toBeVisible();
       // 吹き出しは待つ対象から外す (待つと消えてから撮ることになる — #514)。
       await settle(page, { ignore: ".reaction-bubble" });
-      await page.screenshot({ path: `${OUT}/live-reactions-editor.png` });
+      await page.screenshot({ path: shotPath("live-reactions-editor.png") });
     } finally {
       await sender.close();
     }
@@ -3418,7 +3439,7 @@ test.describe("画面の証跡 @shots", () => {
     await fileTab(page, "memo.txt").locator(".file-tab-remove").click();
     await expect(confirmDialog(page)).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/confirm-danger.png` });
+    await page.screenshot({ path: shotPath("confirm-danger.png") });
     await answerConfirm(page, "やめる");
 
     // 作品ページの削除 (箇条の多い問い) を狭い画面で。
@@ -3435,7 +3456,7 @@ test.describe("画面の証跡 @shots", () => {
     await page.locator("#sketch-delete-button").click();
     await expect(confirmDialog(page)).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: `${OUT}/confirm-narrow.png` });
+    await page.screenshot({ path: shotPath("confirm-narrow.png") });
     await answerConfirm(page, "やめる");
   });
 
