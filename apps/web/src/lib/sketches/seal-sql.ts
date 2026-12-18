@@ -14,6 +14,10 @@
  * 直す。`seal.ts` と分けてあるのは、あちらが Workers の型 (D1) に頼り、Node でそのまま動く種の
  * スクリプトから読み込めないため。**このファイルには import を足さない。**
  *
+ * **編集の回の表 (`sketch_edit_sessions` — #447 / ADR 0156 決定 4) には、ここでは書かない。**
+ * 顔 (`published_revision`) が別の版へ変わると、`sketches` のトリガー (migration 0065) が
+ * 回を 1 行足す。区切りの経路を足しても、顔をこの式で書けば回は抜けない。
+ *
  * 版を進める文で同時に区切る (`setCurrentRevision` の `seal` — #778) ときは、進める版と
  * その判定を式で渡す。SQLite の UPDATE の右辺は**書き換える前の**列を読むので、
  * `current_revision` のままだと進める前の版で区切ってしまう。

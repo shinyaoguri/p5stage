@@ -1804,6 +1804,13 @@ export async function deleteSketch(
         `UPDATE sketches SET view_count = 0 WHERE id = ? AND deleted_at = ?`
       )
       .bind(id, now),
+    // 編集の回 (#447 / ADR 0156 決定 4)。版の台帳と同じく履歴なので一緒に落とす。
+    db
+      .prepare(
+        `DELETE FROM sketch_edit_sessions
+          WHERE sketch_id IN (SELECT id FROM sketches WHERE id = ? AND deleted_at = ?)`
+      )
+      .bind(id, now),
     db
       .prepare(`DELETE FROM gist_revisions WHERE gist_id IN (${tombstone})`)
       .bind(id, now),
