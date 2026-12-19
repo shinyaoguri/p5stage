@@ -95,6 +95,11 @@ const OUT = "e2e/shots";
  * 取り合ってぶつかる。足すときは見せたい位置に挟めばよい。
  */
 const SHOTS = [
+  { file: "editor-output.png", caption: "右下の最新行とエラー（390px） #992" },
+  {
+    file: "editor-output-motion.webp",
+    caption: "エラー後の出力、履歴を開いて消去 #992",
+  },
   { file: "editor.png", caption: "エディタとインスペクタ (1280)" },
   {
     file: "quiet-reference.png",
@@ -1007,6 +1012,52 @@ test.describe("画面の証跡 @shots", () => {
     // 撮る前に書く。**撮れなかった画面があっても対応表は残す** — CI 側は
     // ファイルの有無で検出するので、欠けた分は黙って落ちる。
     writeFileSync(`${OUT}/manifest.json`, JSON.stringify(SHOTS, null, 2));
+  });
+
+  test("右下の出力 @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      await openEditor(page);
+      await replaceEditorContent(
+        page,
+        'console.error("ReferenceError: angle is not defined");\nfor(let i=1; i<=240; i++) console.log("frame", i);'
+      );
+      const from = (Date.now() - startedAt) / 1000;
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await expect(page.locator(".console-latest")).toHaveText("frame 240");
+      await page.waitForTimeout(900);
+      await page.locator(".console-panel-toggle").click();
+      await page.waitForTimeout(850);
+      await page.locator(".console-history").press("Home");
+      await page.waitForTimeout(1000);
+      await page.locator(".console-panel-clear").click();
+      await page.waitForTimeout(600);
+      await saveMotion(page, testInfo, {
+        file: "editor-output-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+  test("狭幅の出力 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openEditor(page);
+    await replaceEditorContent(
+      page,
+      'console.error("ReferenceError: angle is not defined");\nconsole.log("frame 240");'
+    );
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(page.locator(".console-latest")).toHaveText("frame 240");
+    await settle(page);
+    await page.screenshot({ path: shotPath("editor-output.png") });
   });
 
   test("打鍵中の資料 @shots", async ({ page }) => {

@@ -29,7 +29,10 @@ html {
   top: calc(var(--editor-top) + 20px);
   right: var(--inspect-inset);
   width: var(--inspector-width);
-  height: min(552px, calc(100dvh - var(--editor-top) - 44px));
+  height: min(
+    552px,
+    calc(100dvh - var(--editor-top) - 44px - var(--output-space, 0px))
+  );
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
@@ -336,7 +339,10 @@ html {
 }
 @media (width<=540px) {
   #editor-root {
-    --inspect-height: min(380px, calc(100dvh - 172px));
+    --inspect-height: min(
+      380px,
+      calc(100dvh - 172px - var(--output-space, 0px))
+    );
   }
   /* 重ね表示では下端のコードもパネルの上までスクロールできるようにする。 */
   html[data-layout="overlay"] #editor-root:has(.editor-tool:not([hidden])) {
@@ -345,7 +351,7 @@ html {
   #editor-root .editor-tool,
   #editor-root .editor-tool[data-left] {
     top: auto;
-    bottom: 12px;
+    bottom: calc(12px + var(--output-space, 0px));
     left: 12px;
     right: 12px;
     width: auto;
@@ -382,7 +388,10 @@ html {
 }
 @media (width <= 540px) and (pointer: coarse) {
   #editor-root {
-    --inspect-height: min(440px, calc(100dvh - 172px));
+    --inspect-height: min(
+      440px,
+      calc(100dvh - 172px - var(--output-space, 0px))
+    );
   }
 }
 @media (width < 330px) {
@@ -435,4 +444,15 @@ html {
 /* メニューから戻ったときに寸法・フォーカス先・購読を組み直さない。 */
 #editor-root:has(#account-menu:popover-open) :is(.editor-tool, #editor-tools) {
   visibility: hidden;
+}
+
+/* 上下分割で出力がある間は、道具を作品側に収めて入力行を残す。 */
+@media (width <= 600px) {
+  html[data-layout="split"]
+    #editor-root:has(#console:not([hidden]))
+    .editor-tool {
+    top: var(--editor-top);
+    bottom: auto;
+    height: calc((100dvh - var(--editor-top)) * 0.45);
+  }
 }

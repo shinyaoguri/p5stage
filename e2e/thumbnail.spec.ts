@@ -193,7 +193,10 @@ test.describe("サムネイル", () => {
     await expect.poll(() => rowImage(page)).toBe(first);
 
     // 保存し直しても自動では差し替えない (作者が選んだ 1 枚を上書きしない)。
-    await runSketch(page, solidSketch("0,0,255"));
+    await runSketch(
+      page,
+      solidSketch("0,0,255") + '\nconsole.error("capture error");'
+    );
     await saveAgain(page);
 
     // Esc で抜けられる。抜けたら撮らない。
@@ -208,6 +211,19 @@ test.describe("サムネイル", () => {
     // 覆いを押すと、そのコマ (青) が今の 1 枚になる。
     const registered = await registerThumbnail(page, "tap");
     await expect(page.locator("#thumbnail-capture-done")).toBeVisible();
+    await expect(page.locator(".console-summary-error")).toHaveText(
+      "capture error"
+    );
+    const gaps = await page.evaluate(() => {
+      const rect = (id: string) =>
+        document.getElementById(id)!.getBoundingClientRect();
+      const done = rect("thumbnail-capture-done");
+      return [
+        rect("console").top - done.bottom,
+        done.top - rect("editor").bottom,
+      ];
+    });
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(0);
     const second = await waitForThumbnail(viewer, first);
     expect(second).toMatch(new RegExp(`/${registered}\\.png$`));
     expect(await centerPixel(viewer, second)).toEqual(BLUE);

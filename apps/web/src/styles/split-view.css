@@ -31,8 +31,9 @@ html[data-layout="split"] #file-row {
   );
 }
 
-/* コンソールはエディタの側の左下に寄せる。スケッチの上に重ねると絵を隠す。 */
+/* コンソールはエディタの側の右下に寄せる。スケッチの上に重ねると絵を隠す。 */
 html[data-layout="split"] #console {
+  right: calc((1 - var(--split-ratio)) * 100% + 0.5rem);
   max-width: calc(var(--split-ratio) * 100% - 1rem);
 }
 
@@ -115,6 +116,7 @@ html.split-dragging #split-divider::before {
   }
 
   html[data-layout="split"] #console {
+    right: 0.5rem;
     max-width: calc(100% - 1rem);
   }
 
