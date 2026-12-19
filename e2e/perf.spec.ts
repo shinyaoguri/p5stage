@@ -9,17 +9,15 @@
  * - **打てるまで**: ページの読み込み開始から、エディタにフォーカスが入るまで。
  *   エディタは初期化の最後に `editor.focus()` を呼ぶので (edit.astro)、フォーカスが
  *   入った時点で打てる。ページの中で `requestAnimationFrame` ごとに見て時刻を残す
- * - **補完が効き始めるまで**: 打てるようになったらすぐ `sketch.js` に `createCan` と打ち、
+ * - **補完が効き始めるまで**: 打てるようになったらすぐ `sketch.js` に 1 文字 100ms で `createCan` と打ち、
  *   `createCanvas` の候補が選ばれた状態で出るまで。補完は JavaScript の言語サービス
  *   (`ts.worker`) と p5 の型定義を待つので、打てるまでの道には乗らない読み込みがここに出る。
  *   読み込み開始からの時刻と、打ち始めてからの時間の両方を残す。**取れない回がある** (60 秒待っても
  *   出ない。#985) ので、回線ごとに取れた回の数 (観測 k/N) と各回の値を並べ、中央値は取れた回だけで
  *   出す。中央値だけで前後を比べない (取れた回が減ったのか速くなったのかを区別できない)。
- *   取れない回の多くは、打ち終わりと TypeScript の補完の登録の競争による。Monaco は JavaScript の
- *   モデルを作ってから `tsMode` を読み込んで補完を登録するので、フォーカスから 0.1〜0.3 秒のうちに
- *   打ち終えるこの手順では、登録より先に打ち終わる回がある。登録前の打鍵では TypeScript の補完が
- *   訊かれず、同じ単語の中で次の文字が打たれるまで訊き直されない (製品側の不具合ではない。
- *   人の打鍵の速さでは起きにくい)
+ *   間を空けずに打つと、TypeScript の補完の登録前に打ち終わり、候補を取り逃がすことがあった。
+ *   人の打鍵に近づけて登録前に打ち終わりにくくする (#1038 案 A)。登録待ちも打ち直しもしない。
+ *   候補が選ばれるまでには入力時間も含まれる。以前の間隔指定なしの結果とは分けて読む。
  * - **LCP**: Largest Contentful Paint (PerformanceObserver で取得する)
  * - **それまでに読んだ JS**: 打てるまでに読み終えたスクリプトの大きさ (展開後) と数
  *
@@ -37,6 +35,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { test, type Browser } from "@playwright/test";
 
 import { editorModifier } from "./helpers";
+import { COMPLETION_INPUT, typeCompletionPrefix } from "./perf-input";
 import {
   formatMs,
   formatObserved,
@@ -47,10 +46,6 @@ import {
 
 const RUNS = 5;
 const OUT = "e2e/perf";
-
-/** 補完を確かめるために打つ文字と、選ばれた状態で出るのを待つ候補。 */
-const COMPLETION_PREFIX = "createCan";
-const COMPLETION_EXPECTED = "createCanvas";
 
 /** CDP の `Network.emulateNetworkConditions` に渡す値 (速さはバイト / 秒)。 */
 interface NetworkConditions {
@@ -154,7 +149,7 @@ async function measure(browser: Browser, network: Network): Promise<Sample> {
         };
         requestAnimationFrame(watchCompletion);
       },
-      { expected: COMPLETION_EXPECTED }
+      { expected: COMPLETION_INPUT.expected }
     );
 
     await page.goto("/edit");
@@ -169,7 +164,7 @@ async function measure(browser: Browser, network: Network): Promise<Sample> {
     const modifier = await editorModifier(page);
     await page.keyboard.press(`${modifier}+a`);
     await page.keyboard.press("Delete");
-    await page.keyboard.type(COMPLETION_PREFIX);
+    await typeCompletionPrefix(page.keyboard);
     const completed = await page
       .waitForFunction(
         () => (window as unknown as PerfMarks).__perfCompletion !== undefined,
@@ -249,7 +244,10 @@ test.describe("エディタの体感 @perf", () => {
     mkdirSync(OUT, { recursive: true });
     writeFileSync(
       `${OUT}/result.json`,
-      `${JSON.stringify({ results }, null, 2)}\n`
+      `${JSON.stringify({ completionInput: COMPLETION_INPUT, results }, null, 2)}\n`
+    );
+    console.log(
+      `補完の入力条件 ${COMPLETION_INPUT.prefix} → ${COMPLETION_INPUT.expected}（1 文字 ${COMPLETION_INPUT.delayMs}ms、入力時間を含む）`
     );
     console.log(
       results
