@@ -2286,7 +2286,7 @@ const presencePingMs = presenceTiming(
     position: absolute;
     z-index: 10;
     inset: var(--code-top) max(0.5rem, var(--editor-padding))
-      var(--editor-bottom);
+      calc(var(--editor-bottom) + var(--output-space));
   }
 
   /* ファイルのタブ (ADR 0099 決定 4)。帯の直下、コードの先頭行の上に、エディタと同じ
@@ -2378,29 +2378,54 @@ const presencePingMs = presenceTiming(
     display: none;
   }
 
-  /* 届いたリアクション (#206)。右端、コンソールの見出しより上から積む。操作列・
-     コンソールより下に置き、押せる要素を持たない (中身は styles/reactions.css)。 */
+  /* 出力だけが下端を使う。実行面の寸法は動かさない。 */
+  #editor-root {
+    --output-space: calc(var(--console-space) + var(--capture-space));
+    --console-space: 0px;
+    --capture-space: 0px;
+    --history-height: min(30dvh, 16rem);
+    --history-space: 0px;
+    --summary-height: 52px;
+  }
+  #editor-root:has(:global(.console-summary-error:not(:empty))) {
+    --summary-height: 88px;
+  }
+  #editor-root:has(:global(.console-history:not([hidden]))) {
+    --history-space: var(--history-height);
+  }
+  #editor-root:has(#console:not([hidden])) {
+    --console-space: calc(var(--summary-height) + var(--history-space));
+  }
+  :global(html[data-layout="overlay"])
+    #editor-root:has(:global(.thumbnail-capture-done:not([hidden]))) {
+    --capture-space: 76px;
+  }
   #reaction-feed-host {
     position: absolute;
     z-index: 19;
     right: max(0.5rem, var(--editor-padding));
-    bottom: 3.5rem;
+    bottom: max(3.5rem, calc(var(--output-space) + 1rem));
     pointer-events: none;
   }
-
-  /* コンソール。中身の見た目は styles/console-panel.css (JS が組み立てる DOM に
-     届かせるため)。ここは置き場所だけを決める。
-
-     ここだけは `--editor-padding` に乗せない。エディタは同じ余白の内側に文字を
-     描くので、揃えるとコンソールが最後の数行に重なる。**エディタの外側に留まる**
-     ことが要るので、縁の下限と同じ 0.5rem で固定する (canvastage も同じ理由で
-     16px 固定にしている)。 */
   #console {
     position: absolute;
     z-index: 20;
-    left: 0.5rem;
+    right: 0.5rem;
     bottom: 0.5rem;
     max-width: calc(100% - 1rem);
+  }
+  @media (height < 540px) {
+    #editor-root {
+      --history-height: min(16dvh, 5rem);
+      --summary-height: 32px;
+    }
+    #editor-root:has(:global(.console-summary-error:not(:empty))) {
+      --summary-height: 68px;
+    }
+    #reaction-feed-host,
+    #console :global(.console-latest) {
+      display: none;
+    }
   }
 
   .error {

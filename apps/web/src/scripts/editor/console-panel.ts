@@ -1,14 +1,4 @@
-/**
- * スケッチのコンソールパネル。
- *
- * ランナーから届いた出力の受け口 (ADR 0007)。スケッチの上に重なるので、
- * 背景はできるだけ塗らず、行が無いときは丸ごと消える。
- *
- * 表示は差分で更新する。全行を組み直すと、draw() の中の log で毎秒 60 回
- * DOM を作り直すことになる。何を足して何を捨てるかの判断は console-log.ts が返し、
- * ここはその 1 件ぶんだけを DOM に反映する。
- */
-
+/** スケッチの出力 (ADR 0007)。受信時に集約し、描画直前に差分を反映する。 */
 import type { ConsoleLevel } from "@p5stage/shared";
 
 import "../../styles/console-panel.css";
@@ -23,7 +13,13 @@ export class ConsolePanel {
   readonly #countEl: HTMLElement;
   readonly #toggle: HTMLButtonElement;
   readonly #lines: HTMLOListElement;
-  #collapsed = false;
+  readonly #history = document.createElement("div");
+  readonly #archive = document.createElement("div");
+  readonly #error = document.createElement("div");
+  readonly #latest = document.createElement("div");
+  #frame: number | undefined;
+  #appended = 0;
+  #renderedLast: ConsoleEntry | undefined;
 
   constructor(container: HTMLElement) {
     this.#container = container;
@@ -39,8 +35,7 @@ export class ConsolePanel {
     this.#toggle.appendChild(label);
     this.#toggle.appendChild(this.#countEl);
     this.#toggle.addEventListener("click", () => {
-      this.#collapsed = !this.#collapsed;
-      this.#renderChrome();
+      this.#expand(Boolean(this.#history.hidden));
     });
 
     const clear = document.createElement("button");
@@ -57,67 +52,116 @@ export class ConsolePanel {
 
     this.#lines = document.createElement("ol");
     this.#lines.className = "console-panel-lines";
-    // 実行中の出力を支援技術へ通知する。
-    this.#lines.setAttribute("role", "log");
-    this.#lines.setAttribute("aria-live", "polite");
-    this.#lines.id = "console-panel-lines";
-    this.#toggle.setAttribute("aria-controls", this.#lines.id);
+    this.#lines.setAttribute("aria-label", "直近の出力");
+    this.#archive.className = "console-archived";
+    this.#archive.hidden = true;
+    this.#history.className = "console-history";
+    this.#history.id = "console-history";
+    this.#history.tabIndex = 0;
+    this.#history.replaceChildren(this.#archive, this.#lines);
+    this.#toggle.setAttribute("aria-controls", this.#history.id);
 
-    this.#container.replaceChildren(head, this.#lines);
-    this.#renderChrome();
+    // 読み上げるのは変化したエラー本文だけ。通常行と繰り返し回数は通知しない。
+    this.#error.className = "console-summary-error";
+    this.#error.setAttribute("role", "status");
+    this.#latest.className = "console-latest";
+    this.#container.replaceChildren(
+      head,
+      this.#error,
+      this.#latest,
+      this.#history
+    );
+    this.#container.hidden = true;
+    this.#expand(false);
   }
 
   add(level: ConsoleLevel, message: string, timestamp: number): void {
-    // 追従の判定は DOM を変える前に採る (足した後では常に「末尾ではない」になる)。
-    const stick =
-      this.#lines.scrollHeight -
-        this.#lines.scrollTop -
-        this.#lines.clientHeight <
-      STICK_THRESHOLD_PX;
-
     const update = this.#log.add(level, message, timestamp);
-    if (update.kind === "repeated") {
-      const last = this.#lines.lastElementChild;
-      if (last instanceof HTMLElement) this.#fillLine(last, update.entry);
-    } else {
-      for (let i = 0; i < update.dropped; i += 1) {
-        this.#lines.firstElementChild?.remove();
-      }
-      this.#lines.appendChild(this.#createLine(update.entry));
-    }
-
-    this.#renderChrome();
-    if (stick) this.#lines.scrollTop = this.#lines.scrollHeight;
+    // 背景タブで描画が止まっても、未描画の行は ConsoleLog にある分しか持たない。
+    if (update.kind === "appended")
+      this.#appended = Math.min(this.#appended + 1, this.#log.entries.length);
+    this.#frame ??= requestAnimationFrame(() => this.#render());
   }
 
-  /** 表示中の出力を消す (実行のたびに呼ぶ)。 */
   clear(): void {
+    if (this.#frame !== undefined) cancelAnimationFrame(this.#frame);
+    this.#frame = undefined;
     this.#log.clear();
+    this.#appended = 0;
+    this.#renderedLast = undefined;
+    this.#container.hidden = true;
     this.#lines.replaceChildren();
-    this.#renderChrome();
+    for (const el of [this.#error, this.#latest, this.#archive, this.#countEl])
+      el.textContent = "";
+    this.#archive.hidden = true;
   }
 
   dispose(): void {
+    this.clear();
     this.#container.replaceChildren();
   }
 
-  /** 件数と折りたたみ状態。行の増減とは別に、状態が変わるたびに当て直す。 */
-  #renderChrome(): void {
-    const total = this.#log.total;
+  #expand(open: boolean): void {
+    this.#history.hidden = !open;
+    this.#toggle.setAttribute("aria-expanded", String(open));
+    this.#toggle.title = open ? "コンソールを折りたたむ" : "コンソールを開く";
+    this.#toggle.setAttribute("aria-label", this.#toggle.title);
+    if (open) this.#history.scrollTop = this.#history.scrollHeight;
+  }
+
+  #render(): void {
+    this.#frame = undefined;
+    const history = this.#history;
+    const stick =
+      !history.hidden &&
+      history.scrollHeight - history.scrollTop - history.clientHeight <
+        STICK_THRESHOLD_PX;
+
+    const entries = this.#log.entries;
+    // 前回の末尾だけは繰り返しで差し替わる。先頭の脱落と新しい末尾をまとめて反映する。
+    const retained = entries.length - this.#appended;
+    while (this.#lines.childElementCount > retained)
+      this.#lines.firstElementChild?.remove();
+    const previous = entries[retained - 1];
+    const last = this.#lines.lastElementChild;
+    if (
+      previous &&
+      previous !== this.#renderedLast &&
+      last instanceof HTMLElement
+    )
+      this.#fillLine(last, previous);
+    if (this.#appended > 0) {
+      const fragment = document.createDocumentFragment();
+      for (const entry of entries.slice(retained)) {
+        fragment.appendChild(this.#createLine(entry));
+      }
+      this.#lines.appendChild(fragment);
+    }
+    this.#appended = 0;
+    this.#renderedLast = entries.at(-1);
+
+    const error = this.#log.latestError;
+    const latest = this.#renderedLast;
+    if (this.#container.hidden) this.#container.hidden = false;
     const errors = this.#log.countOf("error");
-
-    this.#container.hidden = total === 0;
-    this.#container.classList.toggle("is-collapsed", this.#collapsed);
-    this.#lines.hidden = this.#collapsed;
-
-    this.#toggle.setAttribute("aria-expanded", String(!this.#collapsed));
-    this.#toggle.title = this.#collapsed
-      ? "コンソールを開く"
-      : "コンソールを折りたたむ";
-    // 折りたたんでいてもエラーの有無だけは分かるようにする。
+    const total = this.#log.total;
     this.#countEl.textContent =
       errors > 0 ? `${total} 件 (エラー ${errors})` : `${total} 件`;
     this.#countEl.classList.toggle("has-error", errors > 0);
+    if (error) {
+      const message = error.message || "エラー";
+      if (this.#error.textContent !== message)
+        this.#error.textContent = message;
+      const archived = !entries.includes(error);
+      const detail = archived ? `直近のエラー (履歴外) ${message}` : "";
+      if (this.#archive.textContent !== detail) {
+        this.#archive.hidden = !archived;
+        this.#archive.textContent = detail;
+      }
+    }
+    const line = latest && latest !== error ? latest.message : "";
+    if (this.#latest.textContent !== line) this.#latest.textContent = line;
+    if (stick) history.scrollTop = history.scrollHeight;
   }
 
   #createLine(entry: ConsoleEntry): HTMLElement {

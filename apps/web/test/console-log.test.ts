@@ -82,3 +82,28 @@ describe("ConsoleLog", () => {
     expect(log.total).toBe(0);
   });
 });
+
+describe("直近のエラー", () => {
+  it("連続分を含むエラーを時系列の200行とは別に参照し、次のエラーと消去で更新する", () => {
+    const log = new ConsoleLog();
+    expect(log.latestError).toBeUndefined();
+    log.add("error", "boom", 0);
+    expect(log.latestError).toBe(log.entries[0]);
+    const repeated = log.add("error", "boom", 1).entry;
+    expect(log.latestError).toBe(repeated);
+    for (let i = 1; i <= 10000; i++) {
+      log.add("log", "frame " + i, i);
+      if (i === 199) expect(log.entries[0]).toBe(repeated);
+      if (i === 200) expect(log.entries[0]?.message).toBe("frame 1");
+    }
+    expect(log.entries).toHaveLength(200);
+    expect(log.entries[0]?.message).toBe("frame 9801");
+    expect(log.latestError).toMatchObject({ message: "boom", count: 2 });
+    expect(log.countOf("error")).toBe(2);
+    log.add("error", "next", 10001);
+    expect(log.latestError?.message).toBe("next");
+    log.clear();
+    expect(log.latestError).toBeUndefined();
+    expect(log.total).toBe(0);
+  });
+});

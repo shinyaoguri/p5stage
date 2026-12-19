@@ -134,7 +134,14 @@ html[data-layout="split"] .thumbnail-capture {
   }
 }
 
-/* 撮った後: モードを抜け、撮った 1 枚を右下に小さく出す。コンソール (左下) と取り合わない */
+/* 撮った後: モードを抜け、撮った 1 枚を右下に小さく出す。重ね表示では出力の上へ寄せる。 */
+.thumbnail-capture-layer:has(.thumbnail-capture-done:not([hidden])) {
+  z-index: 20;
+}
+html[data-layout="overlay"] .thumbnail-capture-done {
+  bottom: calc(var(--unit) + var(--console-space, 0px));
+}
+
 .thumbnail-capture-done {
   position: absolute;
   right: var(--unit);

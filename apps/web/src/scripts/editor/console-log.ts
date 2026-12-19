@@ -40,6 +40,12 @@ export type ConsoleUpdate =
 
 export class ConsoleLog {
   #entries: ConsoleEntry[] = [];
+  #latestError: ConsoleEntry | undefined;
+
+  /** 履歴の枠を消費せず、押し出された後も最後の原因を読めるようにする。 */
+  get latestError(): ConsoleEntry | undefined {
+    return this.#latestError;
+  }
   /** 上限で捨てたぶんも含む、届いた行の総数 (レベル別)。 */
   #counts = new Map<ConsoleLevel, number>();
 
@@ -75,10 +81,12 @@ export class ConsoleLog {
         count: Math.min(last.count + 1, MAX_CONSOLE_REPEAT),
       };
       this.#entries[this.#entries.length - 1] = entry;
+      if (level === "error") this.#latestError = entry;
       return { kind: "repeated", entry };
     }
 
     const entry: ConsoleEntry = { level, message, timestamp, count: 1 };
+    if (level === "error") this.#latestError = entry;
     this.#entries.push(entry);
     const dropped = Math.max(0, this.#entries.length - MAX_CONSOLE_ENTRIES);
     if (dropped > 0) this.#entries.splice(0, dropped);
@@ -88,5 +96,6 @@ export class ConsoleLog {
   clear(): void {
     this.#entries = [];
     this.#counts.clear();
+    this.#latestError = undefined;
   }
 }
