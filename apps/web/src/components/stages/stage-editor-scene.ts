@@ -1,56 +1,23 @@
-/**
- * ステージエディタの案 C (3D) の見本の中身 (#967 / 面の Issue は #906、ADR 0151)。
- *
- * ステージは物理的な空間の模型で、立体の面がそのまま投影面になる。プロジェクタの光は面を
- * またいで部分的に当たり、手前の物の影・像の外・裏には当たらない。この見本は次を動かす。
- *
- * - 3D のビュー: 光の当たり方を、深度の地図 (プロジェクタごとに 1 枚) で影まで描く
- * - 面ごとの当たり方: どのプロジェクタから面積の何 % 当たるかを、面の上に打った点から
- *   プロジェクタへの光線で数える (CPU)。WebGL が使えない端末でも数は出る
- * - プロジェクタから見た像: 出力 1 枚の中で、面がどこに入りどこで切れるか
- *
- * `stage-editor.astro` が、試しが画面に近づいたときにだけ読み込む (three.js をほかのページに
- * 配らない)。選んだ案を実装する PR で、`stage-editor.astro` と一緒に消す (ADR 0114)。
- */
+/** #906 案 C。深度で影を描き、面積の割合は WebGL がない端末でも光線で計算する。 */
+import {
+  MAX_PROJECTORS,
+  MAX_SOLIDS,
+  type StageScene,
+  type SolidDef,
+  type SolidKind,
+  type ProjectorDef,
+  type Vec3,
+} from "../../lib/stages/model";
+import { groupFaces, type Surface, type ModelMesh } from "./mesh";
+import { blockers } from "./occlusion";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 
-/** 見本で同時に置けるプロジェクタの数 (描画の都合)。本番の上限は 16 (#906)。 */
-const MAX_PROJECTORS = 4;
 const NEAR = 0.05;
 const FAR = 40;
 const deg = THREE.MathUtils.degToRad;
 const toDeg = THREE.MathUtils.radToDeg;
-
-export type SceneName = "edit" | "first";
-
-export interface StageEditorHandle {
-  destroy(): void;
-}
-
-type Vec3 = [number, number, number];
-type SolidKind = "box" | "prism" | "ico" | "plane";
-
-interface SolidDef {
-  code: string;
-  name: string;
-  kind: SolidKind;
-  params: Record<string, number>;
-  pos: Vec3;
-  rot?: Vec3;
-  room?: boolean;
-  floorTone?: boolean;
-}
-
-interface ProjectorDef {
-  pos: Vec3;
-  target: Vec3;
-  width: number;
-  height: number;
-  throwRatio: number;
-  mount: string;
-}
 
 interface Hit {
   /** 光が届く面積 (m²) */
@@ -71,11 +38,13 @@ interface Face {
   solid: Solid;
   pts: THREE.Vector3[];
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  line: THREE.LineLoop;
+  line: THREE.LineSegments;
+  indices?: number[];
+  sampleNormals: THREE.Vector3[];
   area: number;
   samples: THREE.Vector3[];
   weights: number[];
-  normal: THREE.Vector3;
+
   idColor: THREE.Color;
   panelMat: THREE.MeshBasicMaterial;
   hits: Hit[];
@@ -85,6 +54,8 @@ interface Solid {
   id: string;
   code: string;
   name: string;
+  hash?: string;
+  groups?: number[][];
   kind: SolidKind;
   room: boolean;
   floorTone: boolean;
@@ -94,6 +65,7 @@ interface Solid {
 }
 
 interface Projector {
+  target: Vec3;
   id: string;
   n: number;
   colorVar: string;
@@ -107,8 +79,7 @@ interface Projector {
   pickables: THREE.Object3D[];
   beam: THREE.LineSegments;
   frame: THREE.LineLoop;
-  rt: THREE.WebGLRenderTarget | null;
-  tex: THREE.CanvasTexture | null;
+  pattern: HTMLCanvasElement;
   faceCount: number;
   partialCount: number;
 }
@@ -132,84 +103,9 @@ const FACE_NAME: Record<string, string> = {
   斜: "斜面",
 };
 
-const SCENES: Record<
-  SceneName,
-  { solids: SolidDef[]; projectors: ProjectorDef[] }
-> = {
-  edit: {
-    solids: [
-      room("奥", "奥の壁", { w: 8, h: 3 }, [0, 1.5, -3]),
-      room("左", "左の壁", { w: 6, h: 3 }, [-4, 1.5, 0], [0, 90, 0]),
-      room("床", "床", { w: 8, h: 6 }, [0, 0, 0], [-90, 0, 0], true),
-      solid(
-        "A",
-        "大きい箱",
-        "box",
-        { w: 1.2, h: 1.2, d: 1.2 },
-        [-0.75, 0.6, -1.75]
-      ),
-      solid(
-        "B",
-        "上の箱",
-        "box",
-        { w: 0.7, h: 0.7, d: 0.7 },
-        [-0.6, 1.55, -1.85],
-        [0, 24, 0]
-      ),
-      solid(
-        "C",
-        "小さい箱",
-        "box",
-        { w: 0.8, h: 0.8, d: 0.8 },
-        [0.75, 0.4, -1.3],
-        [0, -28, 0]
-      ),
-      solid("D", "柱", "box", { w: 0.4, h: 2.2, d: 0.4 }, [1.8, 1.1, -2.35]),
-      solid(
-        "E",
-        "斜面",
-        "prism",
-        { w: 1.4, h: 0.8, d: 1.1 },
-        [-2.35, 0.4, -2.0],
-        [0, 18, 0]
-      ),
-      solid(
-        "F",
-        "多面体",
-        "ico",
-        { r: 0.42 },
-        [0.75, 0.8 + 0.42 * 0.851, -1.3],
-        [0, 12, 0]
-      ),
-    ],
-    projectors: [
-      {
-        pos: [-2.3, 2.85, 2.3],
-        target: [-0.45, 0.95, -1.9],
-        width: 1920,
-        height: 1080,
-        throwRatio: 1.15,
-        mount: "天井・左前",
-      },
-      {
-        pos: [2.5, 2.85, 2.1],
-        target: [0.35, 0.95, -1.9],
-        width: 1920,
-        height: 1080,
-        throwRatio: 1.15,
-        mount: "天井・右前",
-      },
-      {
-        pos: [-0.2, 2.95, 0.5],
-        target: [-0.2, 0, -0.45],
-        width: 1280,
-        height: 800,
-        throwRatio: 0.75,
-        mount: "天井・真上 (床用)",
-      },
-    ],
-  },
-  first: {
+export function newScene(): StageScene {
+  return {
+    seat: [0.3, 0, 2.2],
     solids: [
       room("奥", "奥の壁", { w: 8, h: 3 }, [0, 1.5, -3]),
       room("左", "左の壁", { w: 6, h: 3 }, [-4, 1.5, 0], [0, 90, 0]),
@@ -225,8 +121,8 @@ const SCENES: Record<
         mount: "天井・正面",
       },
     ],
-  },
-};
+  };
+}
 
 function room(
   code: string,
@@ -261,26 +157,26 @@ const fmt = (x: number, d = 2) => x.toFixed(d);
 const lit = (h: Hit | undefined) => !!h && h.frac > 0.005;
 
 const VERT = /* glsl */ `
-  varying vec3 vW; varying vec3 vN;
+  varying vec2 vUv; varying vec3 vW; varying vec3 vN;
   void main() {
     vec4 w = modelMatrix * vec4(position, 1.0);
-    vW = w.xyz;
+    vW = w.xyz;vUv=uv;
     vN = normalize(mat3(modelMatrix) * normal);
     gl_Position = projectionMatrix * viewMatrix * w;
   }`;
 
 const FRAG = /* glsl */ `
   uniform int uMode; uniform vec3 uBase; uniform vec3 uFaceColor; uniform float uSel; uniform float uTime;
-  uniform float uOn[4]; uniform mat4 uPM[4]; uniform vec3 uPP[4]; uniform vec3 uPC[4];
-  uniform sampler2D uD0; uniform sampler2D uD1; uniform sampler2D uD2; uniform sampler2D uD3;
-  uniform sampler2D uT0; uniform sampler2D uT1; uniform sampler2D uT2; uniform sampler2D uT3;
+  uniform float uOn[16]; uniform mat4 uPM[16]; uniform vec3 uPP[16]; uniform vec3 uPC[16];
+  uniform sampler2D uDepth;uniform sampler2D uMap;uniform bool uMapped;
+  uniform sampler2D uPattern;
   uniform float uNear; uniform float uFar;
   uniform vec3 uNone; uniform vec3 uOver; uniform vec3 uSelColor;
-  varying vec3 vW; varying vec3 vN;
+  varying vec2 vUv; varying vec3 vW; varying vec3 vN;
 
   float lin(float z) { float n = z * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - n * (uFar - uNear)); }
 
-  float lit(sampler2D D, mat4 M, vec3 P, vec3 n, out vec2 uv, out float facing) {
+  float lit(vec2 tile, mat4 M, vec3 P, vec3 n, out vec2 uv, out float facing) {
     vec3 L = normalize(P - vW);
     facing = dot(n, L);
     uv = vec2(0.0);
@@ -289,8 +185,8 @@ const FRAG = /* glsl */ `
     if (c.w <= 0.0) return 0.0;
     vec3 ndc = c.xyz / c.w;
     if (abs(ndc.x) > 1.0 || abs(ndc.y) > 1.0) return 0.0;
-    uv = ndc.xy * 0.5 + 0.5;
-    float stored = lin(texture2D(D, uv).r);
+    uv = (tile + clamp(ndc.xy * 0.5 + 0.5,0.001,0.999)) * 0.25;
+    float stored = lin(texture2D(uDepth, uv).r);
     float here = lin(ndc.z * 0.5 + 0.5);
     return here <= stored + 0.03 + 0.02 * here ? 1.0 : 0.0;
   }
@@ -298,13 +194,14 @@ const FRAG = /* glsl */ `
   void main() {
     vec3 n = normalize(vN);
     float shade = 0.6 + 0.4 * max(dot(n, normalize(vec3(0.35, 0.85, 0.45))), 0.0);
-    vec3 base = uBase * shade;
+    vec3 base = uBase * shade;if(uMapped)base*=texture2D(uMap,vUv).rgb;
     float cnt = 0.0; vec3 sum = vec3(0.0); vec3 one = vec3(0.0);
     vec2 uv; float f; float v;
-    if (uOn[0] > 0.5) { v = lit(uD0, uPM[0], uPP[0], n, uv, f); if (v > 0.5) { cnt += 1.0; sum += texture2D(uT0, uv).rgb * (0.35 + 0.65 * f); one = uPC[0]; } }
-    if (uOn[1] > 0.5) { v = lit(uD1, uPM[1], uPP[1], n, uv, f); if (v > 0.5) { cnt += 1.0; sum += texture2D(uT1, uv).rgb * (0.35 + 0.65 * f); one = uPC[1]; } }
-    if (uOn[2] > 0.5) { v = lit(uD2, uPM[2], uPP[2], n, uv, f); if (v > 0.5) { cnt += 1.0; sum += texture2D(uT2, uv).rgb * (0.35 + 0.65 * f); one = uPC[2]; } }
-    if (uOn[3] > 0.5) { v = lit(uD3, uPM[3], uPP[3], n, uv, f); if (v > 0.5) { cnt += 1.0; sum += texture2D(uT3, uv).rgb * (0.35 + 0.65 * f); one = uPC[3]; } }
+    for(int i=0;i<16;i++){
+      if(uOn[i] < 0.5) break;
+      v=lit(vec2(float(i%4),float(i/4)),uPM[i],uPP[i],n,uv,f);
+      if(v>0.5){cnt+=1.0;sum+=texture2D(uPattern,uv).rgb*(0.35+0.65*f);one=uPC[i];}
+    }
 
     vec3 col;
     if (uMode == 0) {
@@ -331,8 +228,10 @@ const FRAG = /* glsl */ `
 
 export function mountStageEditor(
   root: HTMLElement,
-  sceneName: SceneName
-): StageEditorHandle {
+  initial: StageScene,
+  initialVersion: number,
+  models: Map<string, ModelMesh>
+) {
   const part = <T extends HTMLElement = HTMLElement>(name: string) => {
     const el = root.querySelector<T>(`[data-part="${name}"]`);
     if (!el) throw new Error(`stage editor: [data-part="${name}"] が無い`);
@@ -395,8 +294,16 @@ export function mountStageEditor(
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 200);
+  let redraw = true;
+  let shadows = true;
+  let panel = true;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function invalidate() {
+    redraw = true;
+  }
   const orbit = canvas ? new OrbitControls(camera, canvas) : null;
   if (orbit) {
+    orbit.addEventListener("change", invalidate);
     orbit.enableDamping = true;
     orbit.dampingFactor = 0.12;
   }
@@ -410,20 +317,31 @@ export function mountStageEditor(
   scene.add(grid);
 
   /* ---------- face materials ---------- */
+  // WebGL 2 の最小テクスチャユニット数でも16出力の重なりを見られるよう、
+  // 深度とテスト図形をそれぞれ 4 × 4 の1枚にまとめる。
+  const tile = 512;
+  const side = 4 * tile;
+  const sheet = document.createElement("canvas");
+  sheet.width = sheet.height = side;
+  const patterns = new THREE.CanvasTexture(sheet);
+  patterns.colorSpace = THREE.SRGBColorSpace;
+  const atlas = new THREE.WebGLRenderTarget(side, side);
+  atlas.depthTexture = new THREE.DepthTexture(side, side);
+  atlas.scissorTest = true;
   const shared = {
     uMode: { value: 0 },
-    uOn: { value: [0, 0, 0, 0] },
-    uPM: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) },
-    uPP: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) },
-    uPC: { value: [0, 1, 2, 3].map(() => new THREE.Color()) },
-    uD0: { value: null as THREE.Texture | null },
-    uD1: { value: null as THREE.Texture | null },
-    uD2: { value: null as THREE.Texture | null },
-    uD3: { value: null as THREE.Texture | null },
-    uT0: { value: null as THREE.Texture | null },
-    uT1: { value: null as THREE.Texture | null },
-    uT2: { value: null as THREE.Texture | null },
-    uT3: { value: null as THREE.Texture | null },
+    uOn: { value: new Float32Array(MAX_PROJECTORS) },
+    uPM: {
+      value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Matrix4()),
+    },
+    uPP: {
+      value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector3()),
+    },
+    uPC: {
+      value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Color()),
+    },
+    uDepth: { value: atlas.depthTexture },
+    uPattern: { value: patterns },
     uNear: { value: NEAR },
     uFar: { value: FAR },
     uTime: { value: 0 },
@@ -431,16 +349,15 @@ export function mountStageEditor(
     uOver: { value: colorOf("--paper") },
     uSelColor: { value: colorOf("--accent") },
   };
-  const depthSlots = [shared.uD0, shared.uD1, shared.uD2, shared.uD3];
-  const texSlots = [shared.uT0, shared.uT1, shared.uT2, shared.uT3];
-
   const plaster = colorOf("--paper");
   const floorColor = plaster.clone().multiplyScalar(0.55);
-  function faceMaterial(base: THREE.Color) {
+  function faceMaterial(base: THREE.Color, texture?: THREE.Texture | null) {
     return new THREE.ShaderMaterial({
       uniforms: {
         ...shared,
         uBase: { value: base.clone() },
+        uMap: { value: texture ?? null },
+        uMapped: { value: !!texture },
         uFaceColor: { value: new THREE.Color() },
         uSel: { value: 0 },
       },
@@ -555,7 +472,7 @@ export function mountStageEditor(
     wOut: number[]
   ) {
     const area = triArea(a, b, c);
-    const n = Math.max(3, Math.min(16, Math.ceil(Math.sqrt(area) * 7)));
+    const n = Math.max(1, Math.min(16, Math.ceil(Math.sqrt(area) * 7)));
     const w = area / (n * n);
     const ab = new THREE.Vector3().subVectors(b, a),
       ac = new THREE.Vector3().subVectors(c, a);
@@ -585,20 +502,36 @@ export function mountStageEditor(
   function buildFaces(s: Solid) {
     disposeFaces(s);
     const idx0 = solids.indexOf(s);
-    polygons(s).forEach(([key, pts], idx) => {
+    const model = s.hash ? models.get(s.hash) : null;
+    const parts: [string, THREE.Vector3[], Surface?][] = model
+      ? groupFaces(model.faces, s.groups).map((surface, i) => [
+          String(i + 1),
+          surface.points.map((p) => p.clone().multiplyScalar(s.params.scale!)),
+          surface,
+        ])
+      : polygons(s);
+    parts.forEach(([key, pts, surface], idx) => {
       const tris: THREE.Vector3[] = [];
-      for (let i = 1; i < pts.length - 1; i++)
-        tris.push(pts[0]!, pts[i]!, pts[i + 1]!);
-      const geo = new THREE.BufferGeometry().setFromPoints(tris);
+      if (!surface) {
+        for (let i = 1; i < pts.length - 1; i++)
+          tris.push(pts[0]!, pts[i]!, pts[i + 1]!);
+      }
+      const vertices = surface ? pts : tris;
+      const geo = new THREE.BufferGeometry().setFromPoints(vertices);
+      if (surface?.uv.length)
+        geo.setAttribute("uv", new THREE.Float32BufferAttribute(surface.uv, 2));
       geo.computeVertexNormals();
       const mesh = new THREE.Mesh(
         geo,
-        faceMaterial(s.floorTone ? floorColor : plaster)
+        faceMaterial(
+          surface?.color ?? (s.floorTone ? floorColor : plaster),
+          surface?.texture
+        )
       );
       mesh.layers.enable(1);
       mesh.layers.enable(2);
-      const line = new THREE.LineLoop(
-        new THREE.BufferGeometry().setFromPoints(pts),
+      const line = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geo),
         lineMatMain
       );
       line.layers.enable(2);
@@ -606,9 +539,16 @@ export function mountStageEditor(
       let area = 0;
       const samples: THREE.Vector3[] = [],
         weights: number[] = [];
-      for (let i = 1; i < pts.length - 1; i++) {
-        area += triArea(pts[0]!, pts[i]!, pts[i + 1]!);
-        sampleTriangle(pts[0]!, pts[i]!, pts[i + 1]!, samples, weights);
+      const sampleNormals: THREE.Vector3[] = [];
+      for (let i = 0; i < vertices.length; i += 3) {
+        const a = vertices[i]!,
+          b = vertices[i + 1]!,
+          c = vertices[i + 2]!;
+        area += triArea(a, b, c);
+        const normal = THREE.Triangle.getNormal(a, b, c, new THREE.Vector3());
+        sampleTriangle(a, b, c, samples, weights);
+        while (sampleNormals.length < samples.length)
+          sampleNormals.push(normal);
       }
       const idColor = new THREE.Color().setHSL(
         ((((idx0 * 7 + idx + 1) * 0.6180339) % 1) + 1) % 1,
@@ -626,15 +566,13 @@ export function mountStageEditor(
               : (FACE_NAME[key] ?? key),
         solid: s,
         pts,
+        indices: surface?.indices,
+        sampleNormals,
         mesh,
         line,
         area,
         samples,
         weights,
-        normal: new THREE.Vector3()
-          .subVectors(pts[1]!, pts[0]!)
-          .cross(new THREE.Vector3().subVectors(pts[2]!, pts[0]!))
-          .normalize(),
         idColor,
         panelMat: new THREE.MeshBasicMaterial({ color: idColor.clone() }),
         hits: [],
@@ -645,12 +583,31 @@ export function mountStageEditor(
     });
   }
 
+  function nextCode() {
+    const used = new Set(solids.map((s) => s.code));
+    for (let i = 0; ; i++) {
+      const code =
+        String.fromCharCode(65 + (i % 26)) +
+        (i < 26 ? "" : String(Math.floor(i / 26)));
+      if (!used.has(code)) return code;
+    }
+  }
+  // 度とラジアンの丸めや、注視点からの角度への変換だけで版を進めない。
+  const orientations = new WeakMap<
+    THREE.Group,
+    { rotation: THREE.Euler; original?: Vec3 }
+  >();
+  function remember(group: THREE.Group, original?: Vec3) {
+    orientations.set(group, { rotation: group.rotation.clone(), original });
+  }
   function addSolid(def: SolidDef) {
     const s: Solid = {
       id: `s${++seq}`,
       code: def.code,
       name: def.name,
       kind: def.kind,
+      hash: def.hash,
+      groups: def.groups,
       room: !!def.room,
       floorTone: !!def.floorTone,
       params: { ...def.params },
@@ -665,6 +622,7 @@ export function mountStageEditor(
         deg(def.rot[2]),
         "YXZ"
       );
+    remember(s.group, def.rot);
     s.group.userData.solid = s;
     scene.add(s.group);
     solids.push(s);
@@ -685,7 +643,7 @@ export function mountStageEditor(
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), mat);
     head.position.y = 1.4;
     seat.add(body, head);
-    seat.position.set(0.3, 0, 2.2);
+    seat.position.set(...initial.seat);
     scene.add(seat);
   }
 
@@ -693,8 +651,8 @@ export function mountStageEditor(
   const projectors: Projector[] = [];
 
   function patternTexture(p: Projector) {
-    const W = 1024,
-      H = Math.round((1024 * p.height) / p.width);
+    const W = 512,
+      H = Math.max(1, Math.min(W, Math.round((W * p.height) / p.width)));
     const cv = document.createElement("canvas");
     cv.width = W;
     cv.height = H;
@@ -742,9 +700,7 @@ export function mountStageEditor(
       g.textBaseline = "bottom";
       g.fillText(`出力 ${p.n} · ${p.width}×${p.height}`, 40, H - 30);
     }
-    const t = new THREE.CanvasTexture(cv);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
+    return cv;
   }
 
   function numberSprite(n: number, colorVar: string) {
@@ -772,16 +728,18 @@ export function mountStageEditor(
   }
 
   function makeTargets(p: Projector) {
-    p.rt?.depthTexture?.dispose();
-    p.rt?.dispose();
-    p.tex?.dispose();
-    const W = 1024,
-      H = Math.round((1024 * p.height) / p.width);
-    const rt = new THREE.WebGLRenderTarget(W, H);
-    rt.depthTexture = new THREE.DepthTexture(W, H);
-    rt.depthTexture.type = THREE.UnsignedIntType;
-    p.rt = rt;
-    p.tex = patternTexture(p);
+    p.pattern = patternTexture(p);
+    const g = sheet.getContext("2d");
+    if (!g) return;
+    const i = p.n - 1;
+    g.drawImage(
+      p.pattern,
+      (i % 4) * tile,
+      (3 - Math.floor(i / 4)) * tile,
+      tile,
+      tile
+    );
+    patterns.needsUpdate = true;
   }
 
   function addProjector(def: ProjectorDef) {
@@ -790,13 +748,14 @@ export function mountStageEditor(
       PROJECTOR_COLOR_VARS[(n - 1) % PROJECTOR_COLOR_VARS.length] ?? "--accent";
     const color = colorOf(colorVar);
     const p: Projector = {
+      target: def.target,
       id: `p${n}`,
       n,
       colorVar,
       width: def.width,
       height: def.height,
       throwRatio: def.throwRatio,
-      shiftV: 0,
+      shiftV: def.shiftV ?? 0,
       mount: def.mount,
       cam: new THREE.PerspectiveCamera(30, def.width / def.height, NEAR, FAR),
       group: new THREE.Group(),
@@ -809,8 +768,7 @@ export function mountStageEditor(
         new THREE.BufferGeometry(),
         new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 })
       ),
-      rt: null,
-      tex: null,
+      pattern: document.createElement("canvas"),
       faceCount: 0,
       partialCount: 0,
     };
@@ -823,6 +781,14 @@ export function mountStageEditor(
       0,
       "YXZ"
     );
+    if (def.rot)
+      p.group.rotation.set(
+        deg(def.rot[0]),
+        deg(def.rot[1]),
+        deg(def.rot[2]),
+        "YXZ"
+      );
+    remember(p.group, def.rot);
     const bodyGeo = new THREE.BoxGeometry(0.34, 0.12, 0.28);
     const body = new THREE.Mesh(
       bodyGeo,
@@ -876,8 +842,8 @@ export function mountStageEditor(
     c.updateMatrixWorld(true);
   }
 
-  for (const def of SCENES[sceneName].solids) addSolid(def);
-  for (const def of SCENES[sceneName].projectors) addProjector(def);
+  for (const def of initial.solids) addSolid(def);
+  for (const def of initial.projectors) addProjector(def);
 
   /* ---------- beams: end on the surfaces they hit ---------- */
   const ray = new THREE.Raycaster();
@@ -927,11 +893,9 @@ export function mountStageEditor(
   }
 
   /* ---------- coverage: area weighted, on the CPU ---------- */
-  const covRay = new THREE.Raycaster();
-  covRay.layers.set(1);
   function computeCoverage() {
     scene.updateMatrixWorld(true);
-    const meshes = faceMeshes();
+    const blocked = blockers(faceMeshes());
     const L = new THREE.Vector3(),
       ndc = new THREE.Vector3(),
       local = new THREE.Vector3(),
@@ -947,7 +911,7 @@ export function mountStageEditor(
     });
     for (const f of faces) {
       const m = f.mesh.matrixWorld;
-      nW.copy(f.normal).transformDirection(m);
+
       const world = f.samples.map((s) => s.clone().applyMatrix4(m));
       f.hits = projectors.map((p, pi) => {
         const o = p.cam.position;
@@ -961,16 +925,14 @@ export function mountStageEditor(
           L.subVectors(o, s);
           const dist = L.length();
           L.divideScalar(dist);
+          nW.copy(f.sampleNormals[k]!).transformDirection(m);
           const facing = nW.dot(L);
           if (facing <= 0.02) return;
           local.copy(s).applyMatrix4(p.cam.matrixWorldInverse);
           if (local.z >= 0) return;
           ndc.copy(s).applyMatrix4(pm);
           if (Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) return;
-          covRay.set(o, local.subVectors(s, o).normalize());
-          covRay.near = 0;
-          covRay.far = dist - 0.02;
-          if (covRay.intersectObjects(meshes, false).length) return;
+          if (Math.abs(ndc.z) > 1 || blocked(o, s)) return;
           const wk = f.weights[k] ?? 0;
           w += wk;
           ppm += (wk * p.width * facing) / (2 * dist * halfW);
@@ -996,7 +958,7 @@ export function mountStageEditor(
   /* ---------- state ---------- */
   let sel: Selection = null;
   const dirty = { projection: false, look: false };
-  let version = sceneName === "edit" ? 4 : 0;
+  let version = initialVersion;
   const expanded = new Set<string>(["A"]);
   let panelProjector = 0;
   let viewName = "all";
@@ -1006,6 +968,7 @@ export function mountStageEditor(
   const gizmoHelper = gizmo?.getHelper() ?? null;
   if (gizmo && gizmoHelper) {
     scene.add(gizmoHelper);
+    gizmo.addEventListener("change", invalidate);
     gizmo.setSize(0.8);
     gizmo.addEventListener("dragging-changed", (e) => {
       if (orbit) orbit.enabled = !e.value;
@@ -1043,6 +1006,7 @@ export function mountStageEditor(
   }
 
   function select(next: Selection) {
+    redraw = true;
     sel = next;
     for (const f of faces) {
       const s = !sel
@@ -1174,10 +1138,28 @@ export function mountStageEditor(
     disposeObject(p.group);
     disposeObject(p.beam);
     disposeObject(p.frame);
-    p.rt?.depthTexture?.dispose();
-    p.rt?.dispose();
-    p.tex?.dispose();
-    projectors.splice(projectors.indexOf(p), 1);
+    const removed = projectors.indexOf(p);
+    projectors.splice(removed, 1);
+    // 一覧は再計算を待たずに描き直す。割合も消した出力の分だけ詰める。
+    for (const f of faces) f.hits.splice(removed, 1);
+    projectors.forEach((other, i) => {
+      if (other.n === i + 1) return;
+      other.n = i + 1;
+      const sprite = other.group.children.find(
+        (x) => x instanceof THREE.Sprite
+      );
+      if (sprite instanceof THREE.Sprite) {
+        const next = numberSprite(other.n, other.colorVar);
+        next.position.copy(sprite.position);
+        other.group.remove(sprite);
+        sprite.material.map?.dispose();
+        sprite.material.dispose();
+        other.group.add(next);
+      }
+      other.id = "p" + other.n;
+      makeTargets(other);
+    });
+    if (viewName.startsWith("p")) setView("all");
     panelProjector = 0;
     markDirty("projection");
     select(null);
@@ -1186,6 +1168,11 @@ export function mountStageEditor(
 
   /* ---------- status and save ---------- */
   function markDirty(kind: "projection" | "look") {
+    redraw = true;
+    if (kind === "projection") {
+      shadows = true;
+      panel = true;
+    }
     dirty[kind] = true;
     renderStatus();
   }
@@ -1209,16 +1196,37 @@ export function mountStageEditor(
         ? "look"
         : "";
   }
-  const saveBtn = root.querySelector<HTMLButtonElement>(
-    '[data-control="save"]'
-  );
-  if (saveBtn) {
-    on(saveBtn, "click", () => {
-      if (!version || dirty.projection) version++;
-      dirty.projection = false;
-      dirty.look = false;
-      renderStatus();
-    });
+  function snapshot(): StageScene {
+    const rot = (g: THREE.Group): Vec3 | undefined => {
+      const saved = orientations.get(g);
+      if (saved?.rotation.equals(g.rotation)) return saved.original;
+      return [toDeg(g.rotation.x), toDeg(g.rotation.y), toDeg(g.rotation.z)];
+    };
+    return {
+      seat: seat.position.toArray(),
+      solids: solids.map((s) => ({
+        code: s.code,
+        name: s.name,
+        kind: s.kind,
+        params: { ...s.params },
+        pos: s.group.position.toArray(),
+        rot: rot(s.group),
+        floorTone: s.floorTone,
+        room: s.room,
+        hash: s.hash,
+        groups: s.groups,
+      })),
+      projectors: projectors.map((p) => ({
+        pos: p.group.position.toArray(),
+        rot: rot(p.group),
+        target: p.target,
+        width: p.width,
+        height: p.height,
+        throwRatio: p.throwRatio,
+        shiftV: p.shiftV,
+        mount: p.mount,
+      })),
+    };
   }
 
   /* ---------- outliner ---------- */
@@ -1405,11 +1413,13 @@ export function mountStageEditor(
         g = s.group;
       const P = (k: string) => fmt(s.params[k] ?? 0);
       const size =
-        s.kind === "ico"
-          ? `<div class="se-grp"><span>大きさ (m)</span><div class="se-r3">${num("r", "半径", P("r"))}</div></div>`
-          : s.kind === "plane"
-            ? `<div class="se-grp"><span>大きさ 幅 / 高さ (m)</span><div class="se-r3">${num("w", "W", P("w"))}${num("h", "H", P("h"))}</div></div>`
-            : `<div class="se-grp"><span>大きさ 幅 / 高さ / 奥行き (m)</span><div class="se-r3">${num("w", "W", P("w"))}${num("h", "H", P("h"))}${num("d", "D", P("d"))}</div></div>`;
+        s.kind === "glb"
+          ? `<div class="se-grp">${num("scale", "倍率", P("scale"))}<fieldset><legend>投影面をまとめる</legend>${s.faces.map((f, i) => `<label><input type="checkbox" data-join="${i}"/>${esc(f.code)}</label>`).join("")}<button type="button" class="button button-dense" data-combine>選んだ面をまとめる</button><button type="button" class="button button-dense" data-split>元の面に戻す</button></fieldset></div>`
+          : s.kind === "ico"
+            ? `<div class="se-grp"><span>大きさ (m)</span><div class="se-r3">${num("r", "半径", P("r"))}</div></div>`
+            : s.kind === "plane"
+              ? `<div class="se-grp"><span>大きさ 幅 / 高さ (m)</span><div class="se-r3">${num("w", "W", P("w"))}${num("h", "H", P("h"))}</div></div>`
+              : `<div class="se-grp"><span>大きさ 幅 / 高さ / 奥行き (m)</span><div class="se-r3">${num("w", "W", P("w"))}${num("h", "H", P("h"))}${num("d", "D", P("d"))}</div></div>`;
       const dark = s.faces.filter((f) => !f.hits.some(lit));
       insEl.innerHTML = `${head(`立体 · ${s.faces.length} 面`)}<div class="se-ins">
         <h6><code>${esc(s.code)}</code>${esc(s.name)}</h6><span class="se-tag se-tag-projection">投影に効く · 変えると版が進む</span>
@@ -1451,7 +1461,7 @@ export function mountStageEditor(
           : `${esc(f.solid.name)} · ${esc(f.label)}`;
       insEl.innerHTML = `${head("投影面")}<div class="se-ins">
         <h6><code>${esc(f.code)}</code>${name}</h6>
-        <p class="se-muted">面積 ${fmt(f.area)} m² · ${f.pts.length === 3 ? "三角形" : "四角形"}${f.solid.room ? "" : ` · 立体 <button type="button" class="se-link" data-up>${esc(f.solid.code)} ${esc(f.solid.name)}</button>`}</p>
+        <p class="se-muted">面積 ${fmt(f.area)} m² · ${f.solid.kind === "glb" ? "GLB" : f.pts.length === 3 ? "三角形" : "四角形"}${f.solid.room ? "" : ` · 立体 <button type="button" class="se-link" data-up>${esc(f.solid.code)} ${esc(f.solid.name)}</button>`}</p>
         <div class="se-grp"><span>どこから光が届くか (面積の割合)</span><ul class="se-hits" data-part="hits">${lis}</ul></div>
         <p class="se-muted">合わせて ${pct(total)}% に届く</p>
         ${note}
@@ -1462,11 +1472,19 @@ export function mountStageEditor(
     }
     const p = sel.projector,
       g = p.group;
-    const resolutions = ["1920x1080", "1280x800", "1024x768", "3840x2160"];
+    const resolutions = [
+      ...new Set([
+        "1920x1080",
+        "1280x800",
+        "1024x768",
+        "3840x2160",
+        p.width + "x" + p.height,
+      ]),
+    ];
     insEl.innerHTML = `${head(`プロジェクタ = 出力 ${p.n}`)}<div class="se-ins">
       <h6><span class="se-swatch" style="--se-c: var(${p.colorVar})"></span>プロジェクタ ${p.n}</h6><span class="se-tag se-tag-projection">投影に効く · 変えると版が進む</span>
       <p class="se-muted" data-part="projector-meta">${esc(p.mount)} · 当たる面 ${p.faceCount} (うち一部だけ ${p.partialCount})</p>
-      <div class="se-grp"><span>解像度 (この出力の画素)</span><select class="field field-dense" data-k="res" autocomplete="off">${resolutions.map((r) => `<option ${r === `${p.width}x${p.height}` ? "selected" : ""} value="${r}">${r.replace("x", "×")}</option>`).join("")}</select></div>
+      <div class="se-grp"><span>解像度 (この出力の画素)</span><select class="field field-dense" data-k="res" autocomplete="off">${resolutions.map((r) => `<option ${r === `${p.width}x${p.height}` ? "selected" : ""} value="${r}">${r.replace("x", "×")}</option>`).join("")}</select><div class="se-r3">${num("width", "幅", String(p.width), 1)}${num("height", "高さ", String(p.height), 1)}</div></div>
       <div class="se-grp"><span>レンズの位置 (m)</span><div class="se-r3">${num("px", "X", fmt(g.position.x))}${num("py", "Y", fmt(g.position.y))}${num("pz", "Z", fmt(g.position.z))}</div></div>
       <div class="se-grp"><span>向き 左右 / 上下 / 傾き (°)</span><div class="se-r3">${num("yaw", "↔", fmt(toDeg(g.rotation.y), 1), 1)}${num("pitch", "↕", fmt(toDeg(g.rotation.x), 1), 1)}${num("roll", "⟲", fmt(toDeg(g.rotation.z), 1), 1)}</div></div>
       <div class="se-grp"><span>レンズ 投射比 / 縦のシフト</span><div class="se-r3">${num("throw", "比", fmt(p.throwRatio), 0.05)}${num("shift", "↕", fmt(p.shiftV), 0.05)}</div></div>
@@ -1497,6 +1515,33 @@ export function mountStageEditor(
     }
   }
 
+  on(insEl, "click", (e) => {
+    const b = (e.target as HTMLElement).closest(
+      "button[data-combine], button[data-split]"
+    );
+    if (!b || sel?.type !== "solid" || sel.solid.kind !== "glb") return;
+    const s = sel.solid;
+    if (b.hasAttribute("data-split")) s.groups = [];
+    else {
+      const chosen = Array.from(
+        insEl.querySelectorAll<HTMLInputElement>("[data-join]:checked"),
+        (node) => s.faces[Number(node.dataset.join)]!
+      );
+      if (chosen.length < 2) {
+        statusEl.textContent = "面を2つ以上選んでください";
+        return;
+      }
+      s.groups = s.faces
+        .filter((f) => !chosen.includes(f) && (f.indices?.length ?? 0) > 1)
+        .map((f) => f.indices!);
+      s.groups.push(chosen.flatMap((f) => f.indices!));
+    }
+    buildFaces(s);
+    faces = solids.flatMap((x) => x.faces);
+    markDirty("projection");
+    computeCoverage();
+    select({ type: "solid", solid: s });
+  });
   on(insEl, "change", (e) => {
     const el = (e.target as HTMLElement).closest<HTMLInputElement>("[data-k]");
     if (!el || !sel) return;
@@ -1510,7 +1555,7 @@ export function mountStageEditor(
       if (k === "py") g.position.y = Math.max(0, val);
       if (k === "pz") g.position.z = val;
       if (k === "ry") g.rotation.y = deg(val);
-      if (["w", "h", "d", "r"].includes(k) && val >= 0.05) {
+      if (["w", "h", "d", "r", "scale"].includes(k) && val >= 0.05) {
         s.params[k] = val;
         buildFaces(s);
         faces = solids.flatMap((x) => x.faces);
@@ -1527,12 +1572,23 @@ export function mountStageEditor(
       if (k === "roll") g.rotation.z = deg(val);
       if (k === "throw" && val >= 0.2) p.throwRatio = val;
       if (k === "shift") p.shiftV = Math.max(-1, Math.min(1, val));
+      if (k === "width" || k === "height") {
+        if (!Number.isInteger(val) || val < 1 || val > 8192) {
+          el.value = String(p[k]);
+          statusEl.textContent = "解像度は1〜8192の整数で指定してください";
+          return;
+        }
+        p[k] = val;
+        makeTargets(p);
+        renderInspector();
+      }
       if (k === "res") {
         const [w, h] = el.value.split("x").map(Number);
         if (w && h) {
           p.width = w;
           p.height = h;
           makeTargets(p);
+          renderInspector();
         }
       }
     } else if (sel.type === "seat") {
@@ -1571,13 +1627,18 @@ export function mountStageEditor(
   });
 
   function renderPanelChrome() {
+    panel = true;
+    redraw = true;
     renderPviewButtons();
     const p = projectors[panelProjector] ?? projectors[0];
     if (!p) return;
     const wPx = Math.max(1, pvStage.clientWidth || 300);
-    const hPx = Math.max(1, Math.round((wPx * p.height) / p.width));
+    const hPx = Math.min(
+      1024,
+      Math.max(1, Math.round((wPx * p.height) / p.width))
+    );
     panelRenderer?.setSize(wPx, hPx, false);
-    pvStage.style.aspectRatio = `${p.width} / ${p.height}`;
+    pvStage.style.aspectRatio = `${wPx} / ${hPx}`;
     pvStage.style.setProperty("--se-c", `var(${p.colorVar})`);
     pvOverlay.width = wPx * 2;
     pvOverlay.height = hPx * 2;
@@ -1711,6 +1772,7 @@ export function mountStageEditor(
     top: { pos: [0.01, 11, 0.6], target: [0, 0, -0.2] },
   };
   function setView(name: string) {
+    redraw = true;
     viewName = name;
     if (name.startsWith("p")) {
       const i = Number(name.slice(1));
@@ -1745,6 +1807,7 @@ export function mountStageEditor(
   });
 
   function setMode(m: number) {
+    redraw = true;
     shared.uMode.value = m;
     root
       .querySelectorAll<HTMLElement>("[data-mode]")
@@ -1771,7 +1834,7 @@ export function mountStageEditor(
     const kind = b.dataset.add;
     if (kind === "projector") {
       if (projectors.length >= MAX_PROJECTORS) {
-        statusEl.textContent = `見本は ${MAX_PROJECTORS} 台まで (本番の上限は 16 台)`;
+        statusEl.textContent = `プロジェクタは ${MAX_PROJECTORS} 台までです`;
         return;
       }
       const p = addProjector({
@@ -1788,9 +1851,11 @@ export function mountStageEditor(
       select({ type: "projector", projector: p });
       return;
     }
-    const used = new Set(solids.map((s) => s.code));
-    const code =
-      [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].find((l) => !used.has(l)) ?? "Z";
+    if (solids.length >= MAX_SOLIDS) {
+      statusEl.textContent = "立体は128個までです";
+      return;
+    }
+    const code = nextCode();
     const defs: Record<string, SolidDef> = {
       box: solid(
         code,
@@ -1847,6 +1912,7 @@ export function mountStageEditor(
   }
 
   function resize() {
+    redraw = true;
     if (!renderer) return;
     const w = Math.max(1, viewport.clientWidth),
       h = Math.max(1, viewport.clientHeight);
@@ -1859,6 +1925,12 @@ export function mountStageEditor(
   ro.observe(viewport);
   ro.observe(pvStage);
 
+  for (const el of [canvas, panelRenderer?.domElement]) {
+    if (el)
+      el.addEventListener("webglcontextrestored", () => {
+        redraw = shadows = panel = true;
+      });
+  }
   const timer = new THREE.Timer();
   let raf = 0;
   function frame(t: number) {
@@ -1867,35 +1939,44 @@ export function mountStageEditor(
     timer.update(t);
     shared.uTime.value = timer.getElapsed();
     orbit?.update();
-    projectors.forEach((p, i) => {
-      updateCamera(p);
-      shared.uOn.value[i] = 1;
-      shared.uPM.value[i]!.multiplyMatrices(
-        p.cam.projectionMatrix,
-        p.cam.matrixWorldInverse
-      );
-      shared.uPP.value[i]!.copy(p.cam.position);
-      shared.uPC.value[i]!.copy(colorOf(p.colorVar));
-      depthSlots[i]!.value = p.rt?.depthTexture ?? null;
-      texSlots[i]!.value = p.tex;
-    });
-    for (let i = projectors.length; i < MAX_PROJECTORS; i++) {
-      shared.uOn.value[i] = 0;
-      depthSlots[i]!.value = projectors[0]?.rt?.depthTexture ?? null;
-      texSlots[i]!.value = projectors[0]?.tex ?? null;
+    // 視点や選択だけを変えても各出力の影は変わらない。
+    if (!redraw && (sel?.type !== "face" || reduce.matches)) return;
+    redraw = false;
+    if (reduce.matches) shared.uTime.value = 0;
+    if (shadows) {
+      shadows = false;
+      projectors.forEach((p, i) => {
+        updateCamera(p);
+        shared.uOn.value[i] = 1;
+        shared.uPM.value[i]!.multiplyMatrices(
+          p.cam.projectionMatrix,
+          p.cam.matrixWorldInverse
+        );
+        shared.uPP.value[i]!.copy(p.cam.position);
+        shared.uPC.value[i]!.copy(colorOf(p.colorVar));
+      });
+      shared.uOn.value.fill(0, projectors.length);
+      const hide = helpers();
+      const vis = hide.map((o) => o.visible);
+      hide.forEach((o) => (o.visible = false));
+      scene.overrideMaterial = depthMat;
+      for (const p of projectors) {
+        const i = p.n - 1;
+        atlas.viewport.set(
+          (i % 4) * tile,
+          Math.floor(i / 4) * tile,
+          tile,
+          tile
+        );
+        atlas.scissor.copy(atlas.viewport);
+        renderer.setRenderTarget(atlas);
+        renderer.clear();
+        renderer.render(scene, p.cam);
+      }
+      scene.overrideMaterial = null;
+      renderer.setRenderTarget(null);
+      hide.forEach((o, i) => (o.visible = vis[i] ?? true));
     }
-    const hide = helpers();
-    const vis = hide.map((o) => o.visible);
-    hide.forEach((o) => (o.visible = false));
-    scene.overrideMaterial = depthMat;
-    for (const p of projectors) {
-      renderer.setRenderTarget(p.rt);
-      renderer.clear();
-      renderer.render(scene, p.cam);
-    }
-    scene.overrideMaterial = null;
-    renderer.setRenderTarget(null);
-    hide.forEach((o, i) => (o.visible = vis[i] ?? true));
     const own = viewName.startsWith("p")
       ? projectors[Number(viewName.slice(1))]
       : undefined;
@@ -1904,7 +1985,10 @@ export function mountStageEditor(
     renderer.render(scene, camera);
     if (own) own.group.visible = true;
     seat.visible = true;
-    renderPanel();
+    if (panel) {
+      panel = false;
+      renderPanel();
+    }
   }
 
   /* ---------- boot ---------- */
@@ -1923,6 +2007,25 @@ export function mountStageEditor(
   raf = requestAnimationFrame(frame);
 
   return {
+    snapshot,
+    saved(next: number) {
+      version = next;
+      dirty.look = dirty.projection = false;
+      renderStatus();
+    },
+    addModel(hash: string, name: string) {
+      const s = addSolid({
+        code: nextCode(),
+        name,
+        kind: "glb",
+        hash,
+        params: { scale: 1 },
+        pos: [0, 0, 0],
+      });
+      markDirty("projection");
+      computeCoverage();
+      select({ type: "solid", solid: s });
+    },
     destroy() {
       cancelAnimationFrame(raf);
       window.clearTimeout(covTimer);
@@ -1932,11 +2035,9 @@ export function mountStageEditor(
       gizmo?.dispose();
       orbit?.dispose();
       for (const s of solids) disposeFaces(s);
-      for (const p of projectors) {
-        p.rt?.depthTexture?.dispose();
-        p.rt?.dispose();
-        p.tex?.dispose();
-      }
+      atlas.depthTexture?.dispose();
+      atlas.dispose();
+      patterns.dispose();
       disposeObject(scene);
       renderer?.dispose();
       renderer?.forceContextLoss();

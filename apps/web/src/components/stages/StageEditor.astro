@@ -1,33 +1,16 @@
 ---
-/**
- * ステージエディタの案 C (3D) (#967 / 面の Issue は #906、#870 の E1、ADR 0139・0151)。
- *
- * #906 の議論 (2026-12-16) で、ステージは物理的な空間の模型にすると決めた (ADR 0151)。
- * 立体の面がそのまま投影面になり、プロジェクタ 1 台の像は面をまたいで部分的に当たる。
- * 最初に作った 2D の案 C (出力を並べる略図) はこの形を表せないので、3D で作り直した。
- * 決めた形を実装の前に触って確かめるための見本で、次を動かせる。
- *
- * - 3D のビュー (TinkerCAD 寄り): 立体・面・プロジェクタを押して選び、ハンドルで動かす。
- *   色はテスト図形・当たり方 (1 台だけ・重なる・映らない)・面の色分けを切り替える
- * - 左のシーン: 立体と面・プロジェクタ・見た目。面ごとに「プロジェクタの番号 · 何 %」を出す
- * - 右: 選んだ物の欄 (数値で直す) と、プロジェクタから見た像 (出力 1 枚の中で面がどこで切れるか)
- * - 投影に効く変更か見た目だけの変更かで、保存したときの版の扱いを示す (ADR 0118 決定 3・ADR 0151 決定 3)
- *
- * 3D の中身は `stage-editor-scene.ts` に置き、試しが画面に近づいたときにだけ読み込む。
- * three.js をほかのページに配らないため。ステージの表と API はまだ無いので、場面と保存は
- * ここで演じるだけ。上の「見本の状態」は比べるための切り替えで、実装には入らない。
- * 選んだ案を実装する PR で、`stage-editor-scene.ts` と一緒に消す (ADR 0114)。
- */
-import DesignTrial from "../DesignTrial.astro";
-import DesignTrialOption from "../DesignTrialOption.astro";
+import type { Stage } from "../../lib/stages/model";
+import { trustedCastOrigin } from "../../lib/cast/cast-origin";
+interface Props {
+  stage: Stage | null;
+  copy: boolean;
+}
+const { stage, copy } = Astro.props;
+const cast = trustedCastOrigin(Astro.url.origin);
+const visibility = copy ? "unlisted" : (stage?.visibility ?? "unlisted");
 import { visibilityLabel } from "../../lib/sketches/sketch-about";
 import { TITLE_MAX_LENGTH } from "../../lib/sketches/sketch";
 import { PAGE_ICONS } from "../../lib/ui/page-icons";
-
-const SCENES = [
-  { value: "edit", label: "再編集 (展示室)" },
-  { value: "first", label: "初回 (部屋だけ)" },
-] as const;
 
 const SHELF = [
   { add: "box", label: "箱", icon: PAGE_ICONS.solidBox },
@@ -40,306 +23,236 @@ const SHELF = [
 const id = (name: string) => `stage-editor-${name}`;
 ---
 
-<DesignTrial id="stage-editor" surface="ステージエディタ" issue={906}>
-  <DesignTrialOption
-    label="C"
-    title="3DCG ツールの形: 立体の面がそのまま投影面になり、プロジェクタの光が面をまたいで当たる"
-    note="押すと立体を選び、選んだ立体をもう一度押すと面を選ぶ。ドラッグで回す・右ドラッグで動かす・ホイールで寄る。W で移動、E で回転、Delete で消す、Esc で選択を外す。数値は右の欄でも直せる。"
-  >
-    <div class="se-sample" data-stage-editor>
-      <fieldset class="se-states">
-        <legend>見本の状態</legend>
-        <span class="se-state-group">
-          {SCENES.map((scene, index) => (
-            <label>
-              <input
-                type="radio"
-                name={id("scene")}
-                value={scene.value}
-                checked={index === 0}
-                autocomplete="off"
-              />
-              {scene.label}
-            </label>
-          ))}
-        </span>
-        <span class="se-state-group">
-          <label>
-            <input
-              type="radio"
-              name={id("width")}
-              value="wide"
-              checked
-              autocomplete="off"
-            />
-            広い幅
-          </label>
-          <label>
-            <input
-              type="radio"
-              name={id("width")}
-              value="narrow"
-              autocomplete="off"
-            />
-            狭い幅
-          </label>
-        </span>
-      </fieldset>
+<div class="se-sample" data-stage-editor>
+  <div class="se-screen">
+    <div
+      class="se-app"
+      data-part="app"
+      data-initial={JSON.stringify(stage)}
+      data-copy={String(copy)}
+      data-cast={cast}
+      aria-labelledby={id("title")}
+    >
+      <header class="se-bar">
+        <div class="se-head">
+          <p class="se-path" data-part="path">
+            {copy ? "複製元 · " + stage?.name : "ステージ"}
+          </p>
+          <h1 id={id("title")}>
+            <span data-part="title">
+              {copy
+                ? "ステージを複製"
+                : stage
+                  ? "ステージを編集"
+                  : "ステージを作る"}
+            </span>
+            <small data-part="version"></small>
+          </h1>
+        </div>
+        <div class="se-field se-name">
+          <label for={id("name")}>名前</label>
+          <input
+            class="field field-dense"
+            id={id("name")}
+            data-control="name"
+            type="text"
+            maxlength={TITLE_MAX_LENGTH}
+            value={stage?.name ?? "新しいステージ"}
+            autocomplete="off"
+          />
+        </div>
+        <div class="se-field">
+          <label for={id("visibility")}>公開範囲</label>
+          <select
+            class="field field-dense"
+            id={id("visibility")}
+            data-control="visibility"
+            aria-describedby="stage-visibility-note"
+            autocomplete="off"
+          >
+            <option value="public" selected={visibility === "public"}>
+              {visibilityLabel("public")}
+            </option>
+            <option value="unlisted" selected={visibility === "unlisted"}>
+              {visibilityLabel("unlisted")}
+            </option>
+          </select>
+        </div>
+        <div class="se-actions">
+          <p class="se-status" data-part="status" role="status"></p>
+          <button
+            type="button"
+            class="button button-dense button-primary"
+            data-control="save"
+          >
+            保存
+          </button>
+          <button
+            type="button"
+            class="button button-dense"
+            data-control="copy"
+            hidden
+          >
+            複製して保存
+          </button>
+          <button
+            type="button"
+            class="button button-dense"
+            data-control="cast"
+            disabled={!cast}
+          >
+            保存して Cast で開く
+          </button>
+        </div>
+      </header>
 
-      <div class="se-screen">
-        <div class="se-app" data-part="app" aria-labelledby={id("title")}>
-          <header class="se-bar">
-            <div class="se-head">
-              <p class="se-path" data-part="path">
-                p5stage.org/stages/…/edit
-              </p>
-              <h4 id={id("title")}>
-                <span data-part="title">ステージを編集</span>
-                <small data-part="version"></small>
-              </h4>
-            </div>
-            <div class="se-field se-name">
-              <label for={id("name")}>名前</label>
-              <input
-                class="field field-dense"
-                id={id("name")}
-                data-control="name"
-                type="text"
-                maxlength={TITLE_MAX_LENGTH}
-                value="展示室 A · 白い箱のオブジェ"
-                autocomplete="off"
-              />
-            </div>
-            <div class="se-field">
-              <label for={id("visibility")}>公開範囲</label>
-              <select
-                class="field field-dense"
-                id={id("visibility")}
-                autocomplete="off"
-              >
-                <option value="public">{visibilityLabel("public")}</option>
-                <option value="unlisted">{visibilityLabel("unlisted")}</option>
-              </select>
-            </div>
-            <div class="se-actions">
-              <p class="se-status" data-part="status" role="status"></p>
+      <div class="se-work">
+        <section class="se-col se-scene" aria-labelledby={id("scene-h")}>
+          <div class="se-col-head">
+            <h5 id={id("scene-h")}>シーン</h5>
+            <span data-part="facecount"></span>
+          </div>
+          <p class="se-summary" data-part="summary"></p>
+          <div class="se-tree" data-part="tree"></div>
+          <div class="se-shelf" data-part="shelf">
+            <h5>
+              足す <small>立体の面がそのまま投影面になる</small>
+            </h5>
+            <div class="se-shelf-grid">
+              {SHELF.map((item) => (
+                <button type="button" class="se-add" data-add={item.add}>
+                  <Fragment set:html={item.icon} />
+                  {item.label}
+                </button>
+              ))}
               <button
                 type="button"
-                class="button button-dense button-primary"
-                data-control="save"
+                class="se-add"
+                data-import
+                title="外のツール (Blender など) で作った模型を読み込み、それぞれの面を投影面にする"
               >
-                保存
+                <Fragment set:html={PAGE_ICONS.importModel} />
+                GLB
               </button>
-              <button type="button" class="button button-dense">
-                Cast で開く
+              <input
+                type="file"
+                data-model
+                hidden
+                accept=".glb,model/gltf-binary"
+              />
+            </div>
+          </div>
+        </section>
+
+        <section
+          class="se-viewport"
+          data-part="viewport"
+          aria-label="3D のビュー"
+        >
+          <div class="se-overlay">
+            <div
+              class="se-tools se-views"
+              data-part="views"
+              role="group"
+              aria-label="視点"
+            >
+              <button type="button" data-view="all">
+                全体
+              </button>
+              <button type="button" data-view="seat">
+                客席
+              </button>
+              <button type="button" data-view="top">
+                上
+              </button>
+              <span class="se-tools-label">投影視点</span>
+              <span class="se-tools-sub" data-part="pviews"></span>
+            </div>
+            <div
+              class="se-tools se-modes"
+              data-part="modes"
+              role="group"
+              aria-label="面の色"
+            >
+              <button type="button" data-mode="0">
+                テスト図形
+              </button>
+              <button type="button" data-mode="1">
+                当たり方
+              </button>
+              <button type="button" data-mode="2">
+                面の色分け
               </button>
             </div>
-          </header>
-
-          <div class="se-work">
-            <section class="se-col se-scene" aria-labelledby={id("scene-h")}>
-              <div class="se-col-head">
-                <h5 id={id("scene-h")}>シーン</h5>
-                <span data-part="facecount"></span>
-              </div>
-              <p class="se-summary" data-part="summary"></p>
-              <div class="se-tree" data-part="tree"></div>
-              <div class="se-shelf" data-part="shelf">
-                <h5>
-                  足す <small>立体の面がそのまま投影面になる</small>
-                </h5>
-                <div class="se-shelf-grid">
-                  {SHELF.map((item) => (
-                    <button type="button" class="se-add" data-add={item.add}>
-                      <Fragment set:html={item.icon} />
-                      {item.label}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    class="se-add"
-                    disabled
-                    title="外のツール (Blender など) で作った模型を読み込み、それぞれの面を投影面にする。見本では読み込まない"
-                  >
-                    <Fragment set:html={PAGE_ICONS.importModel} />
-                    GLB
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            <section
-              class="se-viewport"
-              data-part="viewport"
-              aria-label="3D のビュー"
-            >
-              <div
-                class="se-tools se-views"
-                data-part="views"
-                role="group"
-                aria-label="視点"
-              >
-                <button type="button" data-view="all">
-                  全体
-                </button>
-                <button type="button" data-view="seat">
-                  客席
-                </button>
-                <button type="button" data-view="top">
-                  上
-                </button>
-                <span class="se-tools-label">投影視点</span>
-                <span class="se-tools-sub" data-part="pviews"></span>
-              </div>
-              <div
-                class="se-tools se-modes"
-                data-part="modes"
-                role="group"
-                aria-label="面の色"
-              >
-                <button type="button" data-mode="0">
-                  テスト図形
-                </button>
-                <button type="button" data-mode="1">
-                  当たり方
-                </button>
-                <button type="button" data-mode="2">
-                  面の色分け
-                </button>
-              </div>
-              <p class="se-legend" data-part="legend" hidden>
-                <span>
-                  <i class="se-key se-key-none"></i>映らない (影・像の外・裏)
-                </span>
-                <span>
-                  <i class="se-key se-key-one"></i>1 台だけ (色 =
-                  どのプロジェクタか)
-                </span>
-                <span>
-                  <i class="se-key se-key-many"></i>2 台以上が重なる
-                </span>
-              </p>
-              <div
-                class="se-tools se-gizmo"
-                data-part="gizmo-modes"
-                role="group"
-                aria-label="ハンドル"
-                hidden
-              >
-                <button type="button" data-gizmo="translate">
-                  移動 (W)
-                </button>
-                <button type="button" data-gizmo="rotate">
-                  回転 (E)
-                </button>
-              </div>
-              <p class="se-loading" data-part="loading">
-                3D を読み込んでいます…
-              </p>
-              <p class="se-fallback" data-part="fallback" hidden>
-                この端末では 3D
-                を描けない。面ごとの当たり方は一覧と欄で見られる。
-              </p>
-            </section>
-
-            <section class="se-col se-side" aria-label="選んだ物と出力">
-              <div class="se-inspector" data-part="inspector"></div>
-              <div class="se-pview">
-                <div class="se-col-head">
-                  <h5>プロジェクタから見た像</h5>
-                  <span>= 出力の 1 枚</span>
-                </div>
-                <div class="se-pview-tabs" data-part="pview-tabs"></div>
-                <div class="se-pview-stage" data-part="pview-stage"></div>
-                <p class="se-pview-cap">
-                  <span data-part="pview-cap"></span>
-                  <span data-part="pview-res"></span>
-                </p>
-                <ul class="se-pview-list" data-part="pview-list"></ul>
-              </div>
-            </section>
+            <p class="se-legend" data-part="legend" hidden>
+              <span>
+                <i class="se-key se-key-none"></i>映らない (影・像の外・裏)
+              </span>
+              <span>
+                <i class="se-key se-key-one"></i>1 台だけ (色 =
+                どのプロジェクタか)
+              </span>
+              <span>
+                <i class="se-key se-key-many"></i>2 台以上が重なる
+              </span>
+            </p>
           </div>
-        </div>
+          <div
+            class="se-tools se-gizmo"
+            data-part="gizmo-modes"
+            role="group"
+            aria-label="ハンドル"
+            hidden
+          >
+            <button type="button" data-gizmo="translate">
+              移動 (W)
+            </button>
+            <button type="button" data-gizmo="rotate">
+              回転 (E)
+            </button>
+          </div>
+          <p class="se-loading" data-part="loading">
+            3D を読み込んでいます…
+          </p>
+          <p class="se-fallback" data-part="fallback" hidden>
+            この端末では 3D を描けない。面ごとの当たり方は一覧と欄で見られる。
+          </p>
+        </section>
+
+        <section class="se-col se-side" aria-label="選んだ物と出力">
+          <div class="se-inspector" data-part="inspector"></div>
+          <div class="se-pview">
+            <div class="se-col-head">
+              <h5>プロジェクタから見た像</h5>
+              <span>= 出力の 1 枚</span>
+            </div>
+            <div class="se-pview-tabs" data-part="pview-tabs"></div>
+            <div class="se-pview-stage" data-part="pview-stage"></div>
+            <p class="se-pview-cap">
+              <span data-part="pview-cap"></span>
+              <span data-part="pview-res"></span>
+            </p>
+            <ul class="se-pview-list" data-part="pview-list"></ul>
+          </div>
+        </section>
       </div>
     </div>
-  </DesignTrialOption>
-</DesignTrial>
-
+  </div>
+</div>
+<p id="stage-visibility-note">
+  限定公開は URL を知る人が閲覧・複製できます。GLB
+  は外部ファイルを含まない静止模型で、1ファイル20MBまでです。
+</p>
 <script>
-  import type { SceneName, StageEditorHandle } from "./stage-editor-scene";
-
-  const HEAD: Record<SceneName, { path: string; title: string; name: string }> =
-    {
-      edit: {
-        path: "p5stage.org/stages/…/edit",
-        title: "ステージを編集",
-        name: "展示室 A · 白い箱のオブジェ",
-      },
-      first: {
-        path: "p5stage.org/stages/new",
-        title: "ステージを作る",
-        name: "新しいステージ",
-      },
-    };
-
-  for (const sample of document.querySelectorAll<HTMLElement>(
-    "[data-stage-editor]"
-  )) {
-    const app = sample.querySelector<HTMLElement>('[data-part="app"]');
-    if (!app) continue;
-    let handle: StageEditorHandle | null = null;
-    let loading: Promise<void> | null = null;
-
-    const sceneName = (): SceneName =>
-      sample.querySelector<HTMLInputElement>('input[name$="-scene"]:checked')
-        ?.value === "first"
-        ? "first"
-        : "edit";
-
-    const mount = async () => {
-      const { mountStageEditor } = await import("./stage-editor-scene");
-      const name = sceneName();
-      const head = HEAD[name];
-      const path = app.querySelector('[data-part="path"]');
-      const title = app.querySelector('[data-part="title"]');
-      const input = app.querySelector<HTMLInputElement>(
-        '[data-control="name"]'
-      );
-      if (path) path.textContent = head.path;
-      if (title) title.textContent = head.title;
-      if (input) input.value = head.name;
-      handle?.destroy();
-      handle = mountStageEditor(app, name);
-      app.querySelector<HTMLElement>('[data-part="loading"]')?.remove();
-    };
-
-    // three.js は試しが画面に近づいたときにだけ読み込む (ほかの試しを見る人に配らない)
-    const seen = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((e) => e.isIntersecting) || loading) return;
-        seen.disconnect();
-        loading = mount();
-      },
-      { rootMargin: "400px 0px" }
-    );
-    seen.observe(app);
-
-    sample.addEventListener("change", (event) => {
-      const target = event.target as HTMLInputElement;
-      if (!target.name?.endsWith("-scene")) return;
-      seen.disconnect();
-      loading = (loading ?? Promise.resolve()).then(mount);
-    });
-  }
+  import { startEditor } from "./editor";
+  const app = document.querySelector<HTMLElement>(
+    '[data-stage-editor] [data-part="app"]'
+  );
+  if (app) void startEditor(app);
 </script>
-
 <style>
-  /* 案は 1 つでも広く使う (ビューが小さいと確かめられない)。 */
-  :global(#trial-stage-editor .design-trial-options) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .se-sample {
+    min-width: 0;
     display: grid;
     gap: calc(var(--unit) * 2);
     font-size: var(--text-meta);
@@ -347,7 +260,7 @@ const id = (name: string) => `stage-editor-${name}`;
   }
 
   /* 3D の中身が差し込む要素にも効かせる (差し込んだ要素には Astro の印が付かない)。 */
-  .se-sample :global(:is(p, h4, h5, h6, ul)) {
+  .se-sample :global(:is(p, h1, h5, h6, ul)) {
     margin: 0;
   }
 
@@ -355,51 +268,9 @@ const id = (name: string) => `stage-editor-${name}`;
     display: none;
   }
 
-  /* ---- 見本の状態 (比べるための切り替え。実装には入らない) ---- */
-
-  .se-states {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--unit) calc(var(--unit) * 3);
-    min-width: 0;
-    margin: 0;
-    padding: var(--unit);
-    border: var(--stroke-rule) dashed var(--rule);
-    color: var(--muted);
-    font-size: var(--text-label);
-  }
-
-  .se-states legend {
-    padding-inline: calc(var(--unit) / 2);
-  }
-
-  .se-state-group {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: calc(var(--unit) / 2) var(--unit);
-    align-items: center;
-  }
-
-  .se-states label {
-    display: inline-flex;
-    gap: calc(var(--unit) / 2);
-    align-items: center;
-    cursor: pointer;
-  }
-
-  .se-states input {
-    margin: 0;
-  }
-
-  /* ---- 画面の枠。狭い幅にすると枠が狭くなり、コンテナクエリで縦に積む骨格に切り替わる ---- */
-
   .se-screen {
     container: stage-editor / inline-size;
     min-width: 0;
-  }
-
-  .se-sample:has(input[value="narrow"]:checked) .se-screen {
-    width: min(24rem, 100%);
   }
 
   .se-app {
@@ -427,7 +298,7 @@ const id = (name: string) => `stage-editor-${name}`;
     font-size: var(--text-label);
   }
 
-  .se-head h4 {
+  .se-head h1 {
     font-size: var(--text-body);
   }
 
@@ -582,14 +453,22 @@ const id = (name: string) => `stage-editor-${name}`;
     background: var(--bg);
   }
 
-  .se-views {
-    top: var(--unit);
-    left: var(--unit);
+  .se-overlay {
+    position: absolute;
+    inset: var(--unit) var(--unit) auto;
+    z-index: 1;
+    display: flex;
+    gap: var(--unit);
+    justify-content: space-between;
+    flex-wrap: wrap;
+    pointer-events: none;
   }
-
-  .se-modes {
-    top: var(--unit);
-    right: var(--unit);
+  .se-overlay .se-tools {
+    position: static;
+    pointer-events: auto;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: nowrap;
   }
 
   .se-gizmo {
@@ -597,6 +476,9 @@ const id = (name: string) => `stage-editor-${name}`;
     left: var(--unit);
   }
 
+  .se-tools button {
+    flex-shrink: 0;
+  }
   .se-tools button,
   .se-tools-sub :global(button),
   .se-pview-tabs :global(button) {
@@ -612,6 +494,8 @@ const id = (name: string) => `stage-editor-${name}`;
 
   .se-tools-sub {
     display: flex;
+    overflow-x: auto;
+    min-width: 0;
   }
 
   .se-tools-sub :global(button) {
@@ -626,6 +510,7 @@ const id = (name: string) => `stage-editor-${name}`;
 
   .se-tools-label {
     align-self: center;
+    white-space: nowrap;
     padding: 0 calc(var(--unit) / 2) 0 var(--unit);
     border-left: var(--stroke-rule) solid var(--rule);
     color: var(--muted);
@@ -635,8 +520,8 @@ const id = (name: string) => `stage-editor-${name}`;
   .se-legend {
     position: absolute;
     z-index: 1;
-    top: calc(var(--unit) * 5);
-    right: var(--unit);
+    top: calc(100% + var(--unit));
+    right: 0;
     display: grid;
     gap: calc(var(--unit) / 4);
     padding: calc(var(--unit) / 2) var(--unit);
@@ -966,11 +851,12 @@ const id = (name: string) => `stage-editor-${name}`;
   }
 
   .se-pview-tabs {
+    overflow-x: auto;
     display: flex;
   }
 
   .se-pview-tabs :global(button) {
-    flex: 1;
+    flex: 1 0 auto;
     border-bottom: var(--stroke-rule) solid var(--rule);
   }
 

@@ -1,0 +1,378 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+import { login, loginAsSecondViewer } from "./helpers";
+import { WEB_ORIGIN } from "./origins";
+import { exhibition } from "./stage-example";
+const headers = { Origin: WEB_ORIGIN };
+async function openEditor(
+  page: Page,
+  create = false,
+  scene = exhibition
+): Promise<Locator> {
+  await page.goto("/edit");
+  await login(page);
+  if (create) await page.goto("/stages/new");
+  else {
+    const response = await page.request.post("/api/stages", {
+      headers,
+      data: { name: "展示室", visibility: "unlisted", scene },
+    });
+    expect(response.status()).toBe(201);
+    await page.goto("/stages/" + (await response.json()).id + "/edit");
+  }
+  const app = page.locator('[data-part="app"]');
+  await expect(app).toHaveAttribute("data-ready", "true");
+  return app;
+}
+const part = (app: Locator, name: string) =>
+  app.locator(`[data-part="${name}"]`);
+const coverage = async (app: Locator) =>
+  Number(await app.getAttribute("data-coverage"));
+
+test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
+  test("面ごとに、どのプロジェクタから何 % 当たるかが一覧と欄に出る", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    const tree = part(app, "tree");
+
+    await expect(part(app, "version")).toHaveText("版 1");
+    await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+    // 奥の壁には何台もの光が当たる。手前の物の影で当たらない面もある。
+    const back = tree.locator('button[data-face][data-code="奥"]');
+    await expect(
+      back.locator(".se-chip[data-projector]").first()
+    ).toBeVisible();
+    await expect(tree.locator(".se-chip-none").first()).toBeVisible();
+
+    await back.click();
+    await expect(back).toHaveAttribute("aria-pressed", "true");
+    const hits = part(app, "inspector").locator('[data-part="hits"] li');
+    await expect(hits.first()).toBeVisible();
+    expect(await hits.count()).toBeGreaterThanOrEqual(2);
+
+    await app.press("Escape");
+    await expect(back).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("プロジェクタを動かすと当たり方を計算し直し、投影に効く変更として版が進む", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    const pj = part(app, "tree").locator('button[data-code="PJ1"]');
+    await pj.click();
+    await expect(pj).toHaveAttribute("aria-pressed", "true");
+
+    const before = await coverage(app);
+    const x = part(app, "inspector").locator('input[data-k="px"]');
+    await x.fill("-1.5");
+    await x.dispatchEvent("change");
+    await expect.poll(() => coverage(app)).toBeGreaterThan(before);
+
+    const status = part(app, "status");
+    await expect(status).toHaveAttribute("data-dirty", "projection");
+    await expect(status).toContainText("保存すると版 2 になる");
+    await app.locator('[data-control="save"]').click();
+    await expect(status).toHaveText("保存済み · 版 2");
+    await page.reload();
+    await expect(part(app, "version")).toHaveText("版 2");
+    await pj.click();
+    await expect(x).toHaveValue("-1.50");
+  });
+
+  test("客席の目安は見た目だけの変更で、保存しても版は進まない", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    await part(app, "tree").locator("button[data-seat]").click();
+    const first = part(app, "inspector").locator("input[data-k]").first();
+    await first.fill("0.5");
+    await first.dispatchEvent("change");
+
+    const status = part(app, "status");
+    await expect(status).toHaveAttribute("data-dirty", "look");
+    await app.locator('[data-control="save"]').click();
+    await expect(status).toHaveText("保存済み · 版 1");
+  });
+
+  test("棚から立体を足し、Delete で消せる。部屋の面は消えない", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    const tree = part(app, "tree");
+    const solids = tree.locator("button[data-solid]");
+    const count = await solids.count();
+
+    await part(app, "shelf").locator('[data-add="box"]').click();
+    await expect(solids).toHaveCount(count + 1);
+    const added = solids.last();
+    await expect(added).toHaveAttribute("aria-pressed", "true");
+    await expect(part(app, "status")).toHaveAttribute(
+      "data-dirty",
+      "projection"
+    );
+
+    await added.press("Delete");
+    await expect(solids).toHaveCount(count);
+
+    const back = tree.locator('button[data-face][data-code="奥"]');
+    await back.click();
+    await back.press("Delete");
+    await expect(back).toBeVisible();
+  });
+
+  test("面の色の切り替えは押した 1 つだけが押された状態になり、当たり方では凡例が出る", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    const modes = part(app, "modes");
+    const coverageMode = modes.locator('[data-mode="1"]');
+    await coverageMode.click();
+    await expect(coverageMode).toHaveAttribute("aria-pressed", "true");
+    await expect(modes.locator('[aria-pressed="true"]')).toHaveCount(1);
+    await expect(part(app, "legend")).toBeVisible();
+
+    await modes.locator('[data-mode="2"]').click();
+    await expect(coverageMode).toHaveAttribute("aria-pressed", "false");
+    await expect(part(app, "legend")).toBeHidden();
+  });
+
+  test("初回の場面は部屋とプロジェクタ 1 台で始まり、保存すると版 1 になる", async ({
+    page,
+  }) => {
+    const app = await openEditor(page, true);
+    await expect(part(app, "title")).toHaveText("ステージを作る");
+    const tree = part(app, "tree");
+    await expect(tree.locator("button[data-projector]")).toHaveCount(1);
+    await expect(tree.locator("button[data-solid]")).toHaveCount(0);
+
+    const status = part(app, "status");
+    await expect(status).toHaveText("保存すると版 1 のステージになる");
+    await app.locator('[data-control="save"]').click();
+    await expect(status).toHaveText("保存済み · 版 1");
+  });
+
+  test("狭い幅ではビューを先に縦へ積み、横にはみ出さない", async ({ page }) => {
+    const app = await openEditor(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const views = app.locator(".se-views");
+    const modes = app.locator(".se-modes");
+    const a = await views.boundingBox(),
+      b = await modes.boundingBox();
+    expect(a && b && (a.y + a.height <= b.y || a.x + a.width <= b.x)).toBe(
+      true
+    );
+    const viewport = part(app, "viewport");
+    const tree = part(app, "tree");
+    await expect
+      .poll(async () => {
+        const v = await viewport.boundingBox();
+        const t = await tree.boundingBox();
+        return v && t ? t.y - v.y : -1;
+      })
+      .toBeGreaterThan(0);
+    expect(
+      await app.evaluate((el) => el.scrollWidth - el.clientWidth)
+    ).toBeLessThanOrEqual(0);
+  });
+
+  test("three.js はステージの画面でだけ読み込み、ほかのページには配らない", async ({
+    page,
+  }) => {
+    const requested: string[] = [];
+    page.on("request", (request) => requested.push(request.url()));
+    await page.goto("/edit");
+    await page.waitForLoadState("networkidle");
+    expect(
+      requested.filter((url) => url.includes("stage-editor-scene"))
+    ).toEqual([]);
+  });
+});
+
+test("初回保存と競合、複製、Cast に渡す対象を確認する", async ({ page }) => {
+  const app = await openEditor(page, true);
+  const name = app.locator('[data-control="name"]');
+  await name.fill("光の展示室");
+  await app.locator('[data-control="save"]').click();
+  await expect(page).toHaveURL(/\/stages\/[^/]+\/edit$/);
+  const id = new URL(page.url()).pathname.split("/")[2];
+  const response = await page.request.get("/api/stages/" + id);
+  const data = await response.json();
+  expect(data.visibility).toBe("unlisted");
+  expect(
+    (await page.request.put("/api/stages/" + id, { headers, data })).ok()
+  ).toBe(true);
+  await name.fill("書きかけ");
+  await app.locator('[data-control="save"]').click();
+  await expect(part(app, "status")).toContainText("別の画面");
+  await expect(name).toHaveValue("書きかけ");
+  await app.locator('[data-control="copy"]').click();
+  await expect(page).not.toHaveURL(new RegExp(id!));
+  const copyId = new URL(page.url()).pathname.split("/")[2];
+  await app.locator('[data-control="cast"]').click();
+  await expect(page.locator("#cast-stage")).toContainText("書きかけ");
+  expect(new URL(page.url()).searchParams.get("stage")).toBe(copyId);
+});
+test("ログイン前と別の利用者は更新できず、複製は独立する", async ({ page }) => {
+  await openEditor(page);
+  const edit = page.url();
+  const id = new URL(edit).pathname.split("/")[2];
+  await page.context().clearCookies();
+  await page.goto(edit);
+  await expect(page.locator('[data-part="app"]')).toHaveCount(0);
+  await page.goto("/edit");
+  await loginAsSecondViewer(page);
+  const response = await page.goto(edit);
+  expect(response?.status()).toBe(403);
+  const data = await (await page.request.get("/api/stages/" + id)).json();
+  expect(
+    (await page.request.put("/api/stages/" + id, { headers, data })).status()
+  ).toBe(403);
+  await page.goto("/stages/new?from=" + id);
+  await page.locator('[data-control="save"]').click();
+  await expect(page).toHaveURL(/\/stages\/[^/]+\/edit$/);
+  expect(page.url()).not.toBe(edit);
+});
+
+// 1枚の四角と、辺を共有する別の向きの三角形。
+function foldedPanel() {
+  const positions = new Float32Array([
+    0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1,
+    0, 1,
+  ]);
+  const length = positions.byteLength;
+  const json = JSON.stringify({
+    asset: { version: "2.0" },
+    buffers: [{ byteLength: length }],
+    bufferViews: [{ buffer: 0, byteLength: length }],
+    accessors: [
+      {
+        bufferView: 0,
+        count: 9,
+        componentType: 5126,
+        type: "VEC3",
+        min: [0, 0, 0],
+        max: [1, 1, 1],
+      },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+    scene: 0,
+  });
+  const n = Math.ceil(json.length / 4) * 4;
+  const bytes = Buffer.alloc(28 + n + length, 32);
+  [0x46546c67, 2, bytes.length, n, 0x4e4f534a].forEach((v, i) =>
+    bytes.writeUInt32LE(v, 4 * i)
+  );
+  bytes.write(json, 20);
+  bytes.writeUInt32LE(length, 20 + n);
+  bytes.writeUInt32LE(0x004e4942, 24 + n);
+  Buffer.from(positions.buffer).copy(bytes, 28 + n);
+  return bytes;
+}
+test("GLB の面をまとめて保存し、再読込後に元の面へ戻せる", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (msg) => {
+    if (msg.text().includes("Shader Error")) errors.push(msg.text());
+  });
+  const app = await openEditor(page, true);
+  const file = app.locator("[data-model]");
+  const name = "board.glb",
+    mimeType = "model/gltf-binary";
+  await file.setInputFiles({ name, mimeType, buffer: Buffer.from("x") });
+  await expect(part(app, "status")).toContainText("GLB");
+  await file.setInputFiles({ name, mimeType, buffer: foldedPanel() });
+  const checkboxes = app.locator("[data-join]");
+  await expect(checkboxes).toHaveCount(2);
+  await checkboxes.first().check();
+  await checkboxes.last().check();
+  await app.locator("[data-combine]").click();
+  await expect(checkboxes).toHaveCount(1);
+  await app.locator('[data-control="save"]').click();
+  await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+  await page.reload();
+  await part(app, "tree")
+    .getByRole("button", { name: /board.glb/ })
+    .click();
+  await expect(checkboxes).toHaveCount(1);
+  await app.locator("[data-split]").click();
+  await expect(checkboxes).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+test("16台目の解像度を変更し、削除と追加をしても選択が重ならない", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (msg) => {
+    if (msg.text().includes("Shader Error")) errors.push(msg.text());
+  });
+  // 上限の直前から、実際の追加・拒否・途中の削除・再追加を操作する。
+  const app = await openEditor(page, false, {
+    ...exhibition,
+    solids: exhibition.solids.slice(0, 3),
+    projectors: Array.from({ length: 15 }, (_, i) => ({
+      ...exhibition.projectors[0]!,
+      pos: [i / 4, 2, 2],
+    })),
+  });
+  const add = app.locator('[data-add="projector"]');
+  const list = part(app, "tree").locator("button[data-projector]");
+  await expect(list).toHaveCount(15);
+  await add.click();
+  await expect(list).toHaveCount(16);
+  await add.click();
+  await expect(part(app, "status")).toContainText("16 台");
+  await list.nth(3).press("Delete");
+  await expect(list).toHaveCount(15);
+  await add.click();
+  await expect(
+    part(app, "tree").locator('button[data-code="PJ16"]')
+  ).toHaveCount(1);
+  const width = part(app, "inspector").locator('[data-k="width"]');
+  await width.fill("8192");
+  await width.press("Tab");
+  await app.locator('[data-control="save"]').click();
+  await expect(part(app, "status")).toHaveText("保存済み · 版 2");
+  await page.reload();
+  await list.last().click();
+  await expect(width).toHaveValue("8192");
+  expect(errors).toEqual([]);
+});
+test("模型が静止している間は WebGL の描画を止め、視点を変えたら再描画する", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const original = WebGL2RenderingContext.prototype.clear;
+    WebGL2RenderingContext.prototype.clear = function (mask) {
+      const canvas = this.canvas;
+      if (
+        canvas instanceof HTMLCanvasElement &&
+        canvas.closest('[data-part="viewport"]')
+      ) {
+        canvas.dataset.clears = String(Number(canvas.dataset.clears ?? 0) + 1);
+      }
+      original.call(this, mask);
+    };
+  });
+  const app = await openEditor(page, true);
+  if (await part(app, "fallback").isVisible()) return;
+  const canvas = part(app, "viewport").locator("canvas");
+  await expect(canvas).toHaveAttribute("data-clears", /^[1-9]/);
+  const idle = await canvas.evaluate(async (el) => {
+    const next = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await next();
+    await next();
+    const before = el.getAttribute("data-clears");
+    await next();
+    await next();
+    await next();
+    return before === el.getAttribute("data-clears");
+  });
+  expect(idle).toBe(true);
+  const before = await canvas.getAttribute("data-clears");
+  await app.locator('[data-view="top"]').click();
+  await expect(canvas).not.toHaveAttribute("data-clears", before!);
+});

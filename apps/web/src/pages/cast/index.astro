@@ -12,6 +12,8 @@
  * - **このページでは他人のコードを一切動かさない**。作品は使い捨ての実行オリジン
  *   (`c-<鍵>`) の iframe の中でだけ動かす
  */
+import { env } from "cloudflare:workers";
+import { getStage } from "../../lib/stages/store";
 import { OriginConfigError } from "@p5stage/shared";
 
 import BaseLayout from "../../layouts/BaseLayout.astro";
@@ -30,12 +32,20 @@ try {
   configError = error.message;
 }
 
+const stageId = Astro.url.searchParams.get("stage");
+const stage = stageId ? await getStage(env.DB, stageId) : null;
+const back = new URL("/", Astro.url.origin);
+if (stage) back.searchParams.set("stage", stage.id);
+if (stageId) Astro.response.headers.set("Cache-Control", "private, no-store");
 const sessionUrl =
   origins === null ? "" : new URL("/api/auth/session", origins.web).href;
 let loginHref = "";
 if (origins !== null) {
   const login = new URL(LOGIN_PATH, origins.web);
-  login.searchParams.set(NEXT_PARAM, new URL("/", origins.cast).href);
+  login.searchParams.set(
+    NEXT_PARAM,
+    new URL("/" + back.search, origins.cast).href
+  );
   loginHref = login.href;
 }
 ---
@@ -48,6 +58,18 @@ if (origins !== null) {
     data-login-href={loginHref}
   >
     <h1 class="cast-home-title">cast</h1>
+    {stageId && (
+      <p id="cast-stage" data-stage={stage?.id}>
+        {stage
+          ? stage.name +
+            " · 版 " +
+            stage.version +
+            " · 出力 " +
+            stage.scene.projectors.length +
+            " 台"
+          : "指定したステージが見つかりません。"}
+      </p>
+    )}
     <p class="cast-home-lead">
       p5stage の作品を、実際の会場に映すための画面です。
     </p>

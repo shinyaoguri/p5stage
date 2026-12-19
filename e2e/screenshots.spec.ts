@@ -43,10 +43,11 @@ import { lists } from "./screenshots/lists";
 import { live } from "./screenshots/live";
 import { site } from "./screenshots/site";
 import { sketch } from "./screenshots/sketch";
+import { stages } from "./screenshots/stages";
 import { studio } from "./screenshots/studio";
 
 /** PR に貼る順。 */
-const AREAS = [editor, sketch, lists, studio, live, design, site];
+const AREAS = [editor, stages, sketch, lists, studio, live, design, site];
 
 const SHOTS = AREAS.flatMap((area) => area.shots);
 
