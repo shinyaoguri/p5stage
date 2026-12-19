@@ -460,13 +460,12 @@ html {
   visibility: hidden;
 }
 
-/* 上下分割で出力がある間は、道具を作品側に収めて入力行を残す。 */
+/* 上下分割では作品側に収め、資料・設定の入口とパネルの操作列を分ける。
+   出力の有無が変わっても入力行とボタンの位置を保つ。 */
 @media (width <= 600px) {
-  html[data-layout="split"]
-    #editor-root:has(#console:not([hidden]))
-    .editor-tool {
-    top: var(--editor-top);
+  html[data-layout="split"] #editor-root .editor-tool {
+    top: calc(var(--editor-top) + var(--file-tabs-height));
     bottom: auto;
-    height: calc((100dvh - var(--editor-top)) * 0.45);
+    height: calc((100dvh - var(--editor-top)) * 0.45 - var(--file-tabs-height));
   }
 }

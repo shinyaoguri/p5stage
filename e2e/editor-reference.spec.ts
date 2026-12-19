@@ -187,3 +187,41 @@ test("幅390pxで入力中にエラーが流れても、固定した資料と設
   await expect(page.locator("#project-name")).toHaveValue("月の海");
   await expect(page.locator("#run")).toHaveAttribute("data-generation", "2");
 });
+
+test("上下分割では出力と資料を開いたまま、設定・閉じる・固定を個別に押せる", async ({
+  page,
+}) => {
+  await openEditor(page);
+  await replaceEditorContent(
+    page,
+    'console.error("boom");console.log("next");'
+  );
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.locator(".console-latest")).toHaveText("next");
+  await page.locator("#view-split").click();
+  await show(page);
+  await page.locator("#reference-pin").click();
+  for (const width of [320, 390, 540, 541, 600]) {
+    await page.setViewportSize({ width, height: width === 390 ? 370 : 740 });
+    const blocked = await page.evaluate(() => {
+      return [
+        "reference-close",
+        "reference-pin",
+        "inspect-open",
+        "reference-query",
+      ].filter((id) => {
+        const button = document.getElementById(id)!;
+        const rect = button.getBoundingClientRect();
+        return !button.contains(
+          document.elementFromPoint(
+            rect.x + rect.width / 2,
+            rect.y + rect.height / 2
+          )
+        );
+      });
+    });
+    expect(blocked, `${width}px`).toEqual([]);
+  }
+  await page.locator("#reference-close").click();
+  await expect(page.locator("#reference")).toBeHidden();
+});
