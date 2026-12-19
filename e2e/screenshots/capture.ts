@@ -147,7 +147,8 @@ async function saveMotion(
   const viewport = page.viewportSize() ?? MOTION_VIEWPORT;
   // 録画はページを閉じるまで書き終わらない。
   await page.close();
-  const webm = testInfo.outputPath("motion.webm");
+  // 同じ試験で切り出す複数の動画は長さも寸法も違う。先の動画の末尾のコマを混ぜない。
+  const webm = testInfo.outputPath(file + ".webm");
   await video.saveAs(webm);
 
   const missing = ["ffmpeg", "img2webp"].filter((name) => !hasCommand(name));
@@ -168,7 +169,7 @@ async function saveMotion(
       viewport.height,
       Math.ceil(clip.y + clip.height + MOTION_PADDING)
     ) - top;
-  const frames = testInfo.outputPath("frames");
+  const frames = testInfo.outputPath("frames", file);
   mkdirSync(frames, { recursive: true });
   run("ffmpeg", [
     "-y",

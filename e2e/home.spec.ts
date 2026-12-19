@@ -11,7 +11,7 @@
  *    最初の 1 枚で止まる
  * 4. 公開データだけを共有し、HTML の再利用には再検証を求めること
  * 5. 派生の棚 (#454) が、元の作品とその派生を組にして並べ、どの幅でも欠けた行を作らないこと
- * 6. 書き始めるヒーローの下に種類ごとの棚が縦に並び、スタジオの棚は出せるものが無い間も見出しと
+ * 6. 書き始めるヒーローの下に種類ごとの棚が縦に並び、ステージとスタジオの棚は出せるものが無い間も見出しと
  *    一覧へのリンクと 1 行の案内を残すこと (#900 の案 A — ADR 0155)
  *
  * 作品のフィードは `/explore` へ移った。そちらは `explore.spec.ts` と
@@ -151,7 +151,7 @@ test.describe("トップページ (紹介)", () => {
 });
 
 /**
- * 種類の入口になる棚 (#900 の案 A — ADR 0155)。新着の作品とスタジオの棚は、中身が足りなくても
+ * 種類の入口になる棚 (#900 の案 A — ADR 0155)。新着の作品・ステージ・スタジオの棚は、中身が足りなくても
  * 見出しと一覧へのリンクを残す。
  */
 test.describe("種類ごとの棚", () => {
@@ -160,7 +160,7 @@ test.describe("種類ごとの棚", () => {
     return page.locator("section.studio-shelf");
   }
 
-  test("ヒーローの下に、新着の作品・スタジオの順で棚が縦に並ぶ", async ({
+  test("ヒーローの下に、新着の作品・派生・ステージ・スタジオの順で棚が縦に並ぶ", async ({
     page,
   }) => {
     await page.goto("/");
@@ -170,13 +170,20 @@ test.describe("種類ごとの棚", () => {
     const latest = names.indexOf("新着の作品");
     const studios = names.indexOf("スタジオ");
     expect(latest).toBeGreaterThanOrEqual(0);
-    expect(studios).toBeGreaterThan(latest);
+    const stages = names.indexOf("ステージ");
+    const derivatives = names.indexOf("派生が続いている作品");
+    expect(derivatives).toBeGreaterThan(latest);
+    expect(stages).toBeGreaterThan(derivatives);
+    expect(studios).toBeGreaterThan(stages);
     // 縦に積む (横に並べない)。
     const top = async (name: string) =>
       (await page
         .getByRole("heading", { level: 2, name, exact: true })
         .boundingBox())!.y;
-    expect(await top("スタジオ")).toBeGreaterThan(await top("新着の作品"));
+    expect(await top("スタジオ")).toBeGreaterThan(await top("ステージ"));
+    expect(await top("ステージ")).toBeGreaterThan(
+      await top("派生が続いている作品")
+    );
     expect(await top("新着の作品")).toBeGreaterThan(
       (await hero(page).boundingBox())!.y
     );
@@ -210,16 +217,19 @@ test.describe("種類ごとの棚", () => {
     );
   });
 
-  test("ステージの棚と入口はまだ出さない (#1011)", async ({ page }) => {
+  test("ステージの棚から公開一覧に移動できる", async ({ page }) => {
     await page.goto("/");
-
-    // ステージのページができるまで、中身の無い入口を置かない (ヘッダーのナビにも、棚にも)。
+    const shelf = page.getByRole("region", { name: "ステージ", exact: true });
     await expect(
-      page.locator("header.site-header").getByText("ステージ")
-    ).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: /ステージ/ })).toHaveCount(
-      0
-    );
+      shelf.getByRole("heading", { level: 2, name: "ステージ" })
+    ).toBeVisible();
+    // 他のテストと共有する公開データの件数は固定しない。境界は D1 の試験で確認する。
+    const models = shelf.locator("[data-stage-diagram]");
+    if ((await models.count()) === 0)
+      await expect(shelf.locator(".shelf-about")).toContainText("投影");
+    else await expect(models).toHaveCount(4);
+    await shelf.getByRole("link", { name: "すべてのステージを見る" }).click();
+    await expect(page).toHaveURL("/stages");
   });
 });
 

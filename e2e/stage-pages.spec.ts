@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { login } from "./helpers";
+import { login, loginAsSecondViewer } from "./helpers";
 import { WEB_ORIGIN, CAST_ORIGIN } from "./origins";
 import { exhibition } from "./stage-example";
 
@@ -108,4 +108,47 @@ test("模型を並べる一覧 A と、幅に合わせて操作を横と下に�
       page.getByRole("link", { name: "ステージを作る" })
     ).toHaveAttribute("href", "/stages/new");
   }
+});
+
+test("トップの4件は幅に応じて整列し、模型から詳細を開ける", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await loginAsSecondViewer(page);
+  for (let i = 0; i < 4; i++) await save(page, "public");
+  const hidden = await save(page, "unlisted");
+  const shelf = page.getByRole("region", { name: "ステージ", exact: true });
+  for (const [width, columns] of [
+    [1440, 4],
+    [960, 2],
+    [390, 1],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await expect(shelf).not.toContainText(hidden.name);
+    const cards = shelf.locator("a[data-stage]");
+    await expect(cards).toHaveCount(4);
+    await shelf.scrollIntoViewIfNeeded();
+    await expect(cards.first().locator("canvas")).toHaveAttribute(
+      "data-ready",
+      "true"
+    );
+    const bounds = await cards.evaluateAll((links) =>
+      links.map((link) => link.getBoundingClientRect())
+    );
+    expect(new Set(bounds.map((box) => box.left)).size).toBe(columns);
+    expect(new Set(bounds.map((box) => box.top)).size).toBe(4 / columns);
+    expect(bounds.every((box) => box.left >= 0 && box.right <= width)).toBe(
+      true
+    );
+  }
+  const first = shelf.locator("a[data-stage]").first();
+  const id = await first.getAttribute("data-stage");
+  await first.press("Enter");
+  await expect(page).toHaveURL(WEB_ORIGIN + "/stages/" + id);
+  await expect(
+    page
+      .getByRole("navigation", { name: "サイト", exact: true })
+      .getByRole("link", { name: "ステージ", exact: true })
+  ).not.toHaveAttribute("aria-current");
 });

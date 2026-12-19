@@ -5,6 +5,18 @@ import { exhibition } from "../stage-example";
 import { captureFor, settle, type ShotArea } from "./capture";
 
 const SHOTS = [
+  {
+    file: "stage-shelf.png",
+    caption: "トップの公開ステージ4件と一覧への入口 #1106",
+  },
+  {
+    file: "stage-nav.png",
+    caption: "390px でのナビと一覧の「ステージを作る」 #1106",
+  },
+  {
+    file: "stage-entry.webp",
+    caption: "共通ナビから一覧を開き、ステージの作成に進む #1106",
+  },
   { file: "stage-list.png", caption: "公開ステージ一覧 A #1101" },
   { file: "stage-detail.png", caption: "出力の略図と操作を並べる詳細 B #1101" },
   { file: "stage-detail-mobile.png", caption: "390px のステージ詳細 #1101" },
@@ -38,20 +50,19 @@ function scenes() {
       await page.goto("/edit");
       await login(page);
       let id = "";
-      for (const [index, name] of [
-        "柱と壁",
-        "箱を重ねる",
-        "展示室 · 白い箱",
-      ].entries()) {
+      const samples = [
+        { name: "柱と壁", codes: ["D"], outputs: 1 },
+        { name: "箱を重ねる", codes: ["A", "B"], outputs: 2 },
+        { name: "斜面と多面体", codes: ["E", "F"], outputs: 2 },
+        { name: "展示室 · 白い箱", codes: [], outputs: 3 },
+      ];
+      for (const { name, codes, outputs } of samples) {
         const scene = {
           ...exhibition,
-          solids:
-            index === 0
-              ? exhibition.solids.filter((s) => s.room || s.code === "D")
-              : index === 1
-                ? exhibition.solids.slice(0, 5)
-                : exhibition.solids,
-          projectors: exhibition.projectors.slice(0, index + 1),
+          solids: exhibition.solids.filter(
+            (s) => s.room || !codes.length || codes.includes(s.code)
+          ),
+          projectors: exhibition.projectors.slice(0, outputs),
         };
         const response = await page.request.post("/api/stages", {
           headers: { Origin: WEB_ORIGIN },
@@ -60,7 +71,13 @@ function scenes() {
         expect(response.status()).toBe(201);
         id = (await response.json()).id;
       }
-      await page.goto("/stages");
+      await page.goto("/");
+      const shelf = page.getByRole("region", { name: "ステージ", exact: true });
+      await shelf.scrollIntoViewIfNeeded();
+      await expect(shelf.locator('canvas[data-ready="true"]')).toHaveCount(4);
+      await settle(page);
+      await shelf.screenshot({ path: shotPath("stage-shelf.png") });
+      await shelf.getByRole("link", { name: "すべてのステージを見る" }).click();
       const room = page.locator("#stage-" + id);
       await expect(room.locator("canvas")).toHaveAttribute(
         "data-ready",
@@ -86,6 +103,12 @@ function scenes() {
       await saveMotion(page, info, { file: "stage-view.webp", from, clip });
       const narrow = await context.newPage();
       await narrow.setViewportSize({ width: 390, height: 844 });
+      await narrow.goto("/stages");
+      await expect(
+        narrow.locator("[data-stage-diagram]").first()
+      ).toHaveAttribute("data-ready", "true");
+      await settle(narrow);
+      await narrow.screenshot({ path: shotPath("stage-nav.png") });
       await narrow.goto("/stages/" + id);
       await expect(narrow.locator("[data-stage-diagram]")).toHaveAttribute(
         "data-ready",
@@ -95,6 +118,31 @@ function scenes() {
       await narrow.screenshot({
         path: shotPath("stage-detail-mobile.png"),
         fullPage: true,
+      });
+      const entry = await context.newPage();
+      const start = Date.now();
+      await entry.goto("/explore");
+      await settle(entry);
+      const before = (Date.now() - start) / 1000;
+      await entry.waitForTimeout(350);
+      await entry
+        .locator("header.site-header")
+        .getByRole("link", { name: "ステージ", exact: true })
+        .click();
+      await expect(
+        entry.locator("[data-stage-diagram]").first()
+      ).toHaveAttribute("data-ready", "true");
+      await entry.waitForTimeout(550);
+      await entry.getByRole("link", { name: "ステージを作る" }).click();
+      await expect(entry.locator('[data-part="app"]')).toHaveAttribute(
+        "data-ready",
+        "true"
+      );
+      await entry.waitForTimeout(450);
+      await saveMotion(entry, info, {
+        file: "stage-entry.webp",
+        from: before,
+        clip: { x: 0, y: 0, width: size.width, height: 400 },
       });
     } finally {
       await context.close();

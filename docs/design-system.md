@@ -22,7 +22,7 @@
 | [メニュー](https://github.com/shinyaoguri/p5stage/issues/402#issuecomment-7799129734) | 右上から外枠を描く。外枠の十字は外し、項目の L 字は残す | 採用（[ADR 0154](decisions/0154-menus-as-one-popover-component.md)） |
 | [作品一覧](https://github.com/shinyaoguri/p5stage/issues/984) | 交点の十字を外す。作品名と作者は左下の札を維持 | 札は案 A。交点の十字なしは試行中 |
 | [作品のホバー](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7812729163) | カーソルが画像に入った点から太い白枠を両方向に伸ばす | 8px・200ms で試行（[ADR 0159](decisions/0159-grid-entry-frame.md)） |
-| [トップ](https://github.com/shinyaoguri/p5stage/issues/900#issuecomment-7765443927) | 「棚を巡る」案。行き先の名前をナビに出す | 試行。ステージと個人の公開コレクションは後続 |
+| [トップ](https://github.com/shinyaoguri/p5stage/issues/900#issuecomment-7765443927) | 「棚を巡る」案。行き先の名前をナビに出す | 試行。個人の公開コレクションは後続 |
 | [ステージエディタ](https://github.com/shinyaoguri/p5stage/issues/906) | 3D 案 C。模型、一致するシーンの一覧、選択した物と出力を並べる | [ADR 0906](decisions/0906-stage-editor-viewport.md) の試行 |
 | [ステージ一覧と詳細](https://github.com/shinyaoguri/p5stage/issues/1096) | 一覧は案 A の模型を並べ、詳細は案 B の模型の横に持ち主と操作を置く | [ADR 1096](decisions/1096-stage-list-and-detail.md) の試行 |
 | [エディタ](https://github.com/shinyaoguri/p5stage/issues/794) | 編集がそのまま上演になる。入力中は操作を薄める | 設定を最初の道具として試行。打鍵中も資料の本文を残す |
@@ -124,15 +124,15 @@ Tab で外へ移動したとき、実行面を押したときに閉じる。帯�
 [ADR 0155](decisions/0155-home-shelves-and-site-nav.md) で試行中。
 
 - 最上部に「スケッチを書き始める」「作品を見る」と動く見本を置く。その下に、ライブ中 → 新着の作品 →
-  派生が続いている作品 → スタジオ → タグから → できること、の順で棚を並べる。
-- 新着の作品とスタジオは、件数が足りなくても見出し・一覧へのリンク・短い案内を残す。
+  派生が続いている作品 → ステージ → スタジオ → タグから → できること、の順で棚を並べる。
+- 新着の作品・ステージ・スタジオは、件数が足りなくても見出し・一覧へのリンク・短い案内を残す。
   ライブ中・派生・タグは少なければ棚を省く。見本で水増ししない。
-- ヘッダーはロゴ → 作品 → スタジオ → 検索 → 作る → ログインの順。行き先の名前を直接出す。
+- ヘッダーはロゴ → 作品 → ステージ → スタジオ → 検索 → 作る → ログインの順。行き先の名前を直接出す。
   幅 48rem 未満ではナビだけを 2 段目に移し、検索は上に残す。Tab の順序は保つ。
   作品ページとエディタの帯は 1 段を維持する。
-- [後続の変更 #1011](https://github.com/shinyaoguri/p5stage/issues/1011) では、ナビの「作品」と「スタジオ」の間、
-  トップの派生とスタジオの間にステージを加える。4 件から棚に並べ、足りない間も入口を残す。
-  作成先が二つになったら「作る」をメニューにする。個人の公開コレクションは作品一覧の中で切り替える。
+- ヘッダーの「作る」はスケッチ専用。ステージは一覧の「ステージを作る」から作成する。
+  トップには公開ステージが 4 件以上あるとき、更新順に 4 件を並べる。
+- 個人の公開コレクションへの切り替えは [#1011](https://github.com/shinyaoguri/p5stage/issues/1011) で扱う。
 
 ### 作品一覧
 
