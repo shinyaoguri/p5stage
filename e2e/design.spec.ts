@@ -194,6 +194,96 @@ for (const colorScheme of ["light", "dark"] as const) {
 
 test.describe("Cast の出力窓の合図 (#1079)", () => {
   const trial = "#trial-cast-cue";
+  const outputSettings = "#trial-cast-console [data-view=outputs]";
+  const storageKey = "p5stage:design:cast-cue";
+  test("出力で選んだ演出を記憶し、全画面で別の演出を試しても変えない", async ({
+    page,
+  }) => {
+    await page.goto("/design#trial-cast-console");
+    const open = page.locator("#trial-cast-console [data-control=outputs]");
+    const panel = page.locator(outputSettings);
+    const select = panel.getByLabel("幕間の演出");
+    await open.click();
+    await expect(select.locator("option")).toHaveCount(5);
+    await page.locator("#trial-cast-console [data-control=blackout]").click();
+    await expect(
+      panel.getByRole("button", { name: "全画面で試す" })
+    ).toBeDisabled();
+    await page.locator("#trial-cast-console [data-control=blackout]").click();
+    await select.selectOption({ label: "星群" });
+    await panel.getByRole("button", { name: "全画面で試す" }).click();
+    const screen = page.locator(trial + " [data-screen]");
+    await expect(screen.locator("[data-cue=D] canvas")).toBeVisible();
+    await page.keyboard.press("ArrowRight");
+    await expect(screen.locator("[data-cue=E] canvas")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(screen).toBeHidden();
+    await page.reload();
+    await open.click();
+    await expect(select).toHaveValue("stars");
+    const gallery = page.locator(trial);
+    await expect(gallery.getByRole("radio", { name: /星群/ })).toBeChecked();
+    await gallery.getByRole("radio", { name: /等高線/ }).check();
+    await expect(select).toHaveValue("contours");
+    await page.reload();
+    await expect(gallery.getByRole("radio", { name: /等高線/ })).toBeChecked();
+  });
+
+  test("無効な保存値なら幕間に戻り、保存できない場合もその場で選べる", async ({
+    page,
+  }) => {
+    await page.addInitScript((key) => {
+      localStorage.setItem(key, "obsolete");
+      const save = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) {
+        if (k === key) throw new DOMException("blocked", "QuotaExceededError");
+        save.call(this, k, v);
+      };
+    }, storageKey);
+    await page.goto("/design" + trial);
+    const root = page.locator(trial);
+    await expect(root.getByRole("radio", { name: /幕間/ })).toBeChecked();
+    await root.getByRole("radio", { name: /星群/ }).check();
+    await expect(root.getByText(/このページを開いている間/)).toBeVisible();
+    await expect(page.locator(outputSettings + " select")).toHaveValue("stars");
+    await page.reload();
+    await expect(root.getByRole("radio", { name: /幕間/ })).toBeChecked();
+  });
+
+  test("星群と等高線は動き、動きを減らす設定では絵を保って静止する", async ({
+    page,
+  }) => {
+    await page.goto("/design" + trial);
+    for (const canvas of await page
+      .locator(trial + " [data-option] canvas")
+      .all()) {
+      await canvas.scrollIntoViewIfNeeded();
+      const frame = () =>
+        canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL());
+      await expect
+        .poll(async () => (await frame()).length)
+        .toBeGreaterThan(3000);
+      const start = await frame();
+      await expect.poll(async () => (await frame()) !== start).toBe(true);
+    }
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const images = page.locator(trial + " [data-option] canvas");
+    await expect(images).toHaveCount(2);
+    const waitFrames = () =>
+      page.evaluate(async () => {
+        for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame);
+      });
+    await waitFrames();
+    const frames = () =>
+      images.evaluateAll((els) =>
+        els.map((el) => (el as HTMLCanvasElement).toDataURL())
+      );
+    const stills = await frames();
+    expect(stills.every((frame) => frame.length > 3000)).toBe(true);
+    await waitFrames();
+    expect(await frames()).toEqual(stills);
+  });
+
   test("各案から全画面に入り、操作部を映さずに案と状態を切り替える", async ({
     page,
   }) => {
@@ -201,8 +291,8 @@ test.describe("Cast の出力窓の合図 (#1079)", () => {
     const root = page.locator(trial);
     const screen = root.locator("[data-screen]");
     const options = root.locator("[data-option]");
-    await expect(options).toHaveCount(3);
-    for (const [index, label] of ["A", "B", "C"].entries()) {
+    await expect(options).toHaveCount(5);
+    for (const [index, label] of ["A", "B", "C", "D", "E"].entries()) {
       const button = options.nth(index).getByRole("button");
       await button.click();
       await expect(screen).toHaveJSProperty(
@@ -224,7 +314,7 @@ test.describe("Cast の出力窓の合図 (#1079)", () => {
       await page.keyboard.press("ArrowRight");
       await expect(screen.locator("[data-cue]")).toHaveAttribute(
         "data-cue",
-        ["B", "C", "A"][index]!
+        ["B", "C", "D", "E", "A"][index]!
       );
       await page.keyboard.press("ArrowLeft");
       await expect(screen.locator("[data-cue]")).toHaveAttribute(
@@ -264,7 +354,7 @@ test.describe("Cast の出力窓の合図 (#1079)", () => {
       height: 700,
     });
     await screen.click({ position: { x: 20, y: 300 } });
-    await expect(screen.locator('[data-cue="C"] .cue-iris')).toBeVisible();
+    await expect(screen.locator('[data-cue="E"] canvas')).toBeVisible();
     await screen.click({ position: { x: 370, y: 300 } });
     await expect(screen.locator('[data-cue="A"] .cue-echo')).toBeVisible();
     await screen.click();
@@ -284,7 +374,7 @@ test.describe("Cast の出力窓の合図 (#1079)", () => {
       await root.evaluate((el) => el.scrollWidth - el.clientWidth)
     ).toBeLessThanOrEqual(0);
     const samples = root.locator("[data-option] [data-cue]");
-    await expect(samples).toHaveCount(3);
+    await expect(samples).toHaveCount(5);
     for (const sample of await samples.all()) {
       await expect(sample.locator(".cue-mark")).toBeVisible();
       expect(

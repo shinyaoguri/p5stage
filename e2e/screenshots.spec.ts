@@ -246,11 +246,15 @@ const SHOTS = [
   { file: "design-light.png", caption: "見本帳 /design (明)" },
   {
     file: "cast-cue.png",
-    caption: "Cast の出力窓の合図と操作側の案内（残像・光の軌跡・幕間）#1079",
+    caption: "Cast の幕間の演出5種類とこのブラウザでの選択 #1083",
   },
   {
     file: "cast-cue-motion.webp",
     caption: "Cast の全画面で A → B → C と切り替え、作品に戻る（動き）#1079",
+  },
+  {
+    file: "cast-art-motion.webp",
+    caption: "Cast の幕間で星群から等高線へ（動き）#1083",
   },
   {
     file: "grid-caption.png",
@@ -1499,7 +1503,7 @@ test.describe("画面の証跡 @shots", () => {
   });
 
   test("Cast の出力窓の合図 @shots", async ({ page }) => {
-    await page.setViewportSize(MOTION_VIEWPORT);
+    await page.setViewportSize({ width: 1280, height: 1200 });
     await page.goto("/design#trial-cast-cue");
     await settle(page);
     const trial = page.locator("#trial-cast-cue");
@@ -1507,37 +1511,50 @@ test.describe("画面の証跡 @shots", () => {
     await trial.screenshot({ path: shotPath("cast-cue.png") });
   });
 
-  test("Cast の出力窓の合図 (動き) @shots", async ({ browser }, testInfo) => {
-    test.setTimeout(60_000);
-    const size = { width: 480, height: 270 };
-    const context = await browser.newContext({
-      baseURL: WEB_ORIGIN,
-      viewport: size,
-      recordVideo: { dir: testInfo.outputPath("video"), size },
-    });
-    try {
-      const page = await context.newPage();
-      const startedAt = Date.now();
-      await page.goto("/design#trial-cast-cue");
-      await page.locator("#trial-cast-cue [data-option=A] button").click();
-      await expect(page.locator("[data-screen]:fullscreen")).toBeVisible();
-      const from = (Date.now() - startedAt) / 1000;
-      await page.waitForTimeout(2600);
-      await page.keyboard.press("ArrowRight");
-      await page.waitForTimeout(4800);
-      await page.keyboard.press("ArrowRight");
-      await page.waitForTimeout(2500);
-      await page.keyboard.press("Space");
-      await page.waitForTimeout(1600);
-      await saveMotion(page, testInfo, {
-        file: "cast-cue-motion.webp",
-        from,
-        clip: { x: 0, y: 0, ...size },
+  for (const [start, file, intervals] of [
+    ["A", "cast-cue-motion.webp", [2600, 4800, 2500]],
+    ["D", "cast-art-motion.webp", [3500, 3500]],
+  ] as const) {
+    test(`Cast の出力窓の合図 (${start} からの動き) @shots`, async ({
+      browser,
+    }, testInfo) => {
+      test.setTimeout(60_000);
+      const size =
+        start === "D"
+          ? { width: 384, height: 216 }
+          : { width: 480, height: 270 };
+      const context = await browser.newContext({
+        baseURL: WEB_ORIGIN,
+        viewport: size,
+        recordVideo: { dir: testInfo.outputPath("video"), size },
       });
-    } finally {
-      await context.close();
-    }
-  });
+      try {
+        const page = await context.newPage();
+        const startedAt = Date.now();
+        await page.goto("/design#trial-cast-cue");
+        await page
+          .locator(`#trial-cast-cue [data-option=${start}] button`)
+          .click();
+        await expect(page.locator("[data-screen]:fullscreen")).toBeVisible();
+        const from = (Date.now() - startedAt) / 1000;
+        for (const [index, ms] of intervals.entries()) {
+          if (index > 0) await page.keyboard.press("ArrowRight");
+          await page.waitForTimeout(ms);
+        }
+        if (start === "A") {
+          await page.keyboard.press("Space");
+          await page.waitForTimeout(1600);
+        }
+        await saveMotion(page, testInfo, {
+          file,
+          from,
+          clip: { x: 0, y: 0, ...size },
+        });
+      } finally {
+        await context.close();
+      }
+    });
+  }
 
   test("作品一覧の左下の札 @shots", async ({ page }) => {
     await page.goto("/design#sketch-grid-h");
