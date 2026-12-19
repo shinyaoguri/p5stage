@@ -294,8 +294,16 @@ export function mountStageEditor(
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 200);
+  let redraw = true;
+  let shadows = true;
+  let panel = true;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function invalidate() {
+    redraw = true;
+  }
   const orbit = canvas ? new OrbitControls(camera, canvas) : null;
   if (orbit) {
+    orbit.addEventListener("change", invalidate);
     orbit.enableDamping = true;
     orbit.dampingFactor = 0.12;
   }
@@ -960,6 +968,7 @@ export function mountStageEditor(
   const gizmoHelper = gizmo?.getHelper() ?? null;
   if (gizmo && gizmoHelper) {
     scene.add(gizmoHelper);
+    gizmo.addEventListener("change", invalidate);
     gizmo.setSize(0.8);
     gizmo.addEventListener("dragging-changed", (e) => {
       if (orbit) orbit.enabled = !e.value;
@@ -997,6 +1006,7 @@ export function mountStageEditor(
   }
 
   function select(next: Selection) {
+    redraw = true;
     sel = next;
     for (const f of faces) {
       const s = !sel
@@ -1158,6 +1168,11 @@ export function mountStageEditor(
 
   /* ---------- status and save ---------- */
   function markDirty(kind: "projection" | "look") {
+    redraw = true;
+    if (kind === "projection") {
+      shadows = true;
+      panel = true;
+    }
     dirty[kind] = true;
     renderStatus();
   }
@@ -1612,6 +1627,8 @@ export function mountStageEditor(
   });
 
   function renderPanelChrome() {
+    panel = true;
+    redraw = true;
     renderPviewButtons();
     const p = projectors[panelProjector] ?? projectors[0];
     if (!p) return;
@@ -1755,6 +1772,7 @@ export function mountStageEditor(
     top: { pos: [0.01, 11, 0.6], target: [0, 0, -0.2] },
   };
   function setView(name: string) {
+    redraw = true;
     viewName = name;
     if (name.startsWith("p")) {
       const i = Number(name.slice(1));
@@ -1789,6 +1807,7 @@ export function mountStageEditor(
   });
 
   function setMode(m: number) {
+    redraw = true;
     shared.uMode.value = m;
     root
       .querySelectorAll<HTMLElement>("[data-mode]")
@@ -1893,6 +1912,7 @@ export function mountStageEditor(
   }
 
   function resize() {
+    redraw = true;
     if (!renderer) return;
     const w = Math.max(1, viewport.clientWidth),
       h = Math.max(1, viewport.clientHeight);
@@ -1905,6 +1925,12 @@ export function mountStageEditor(
   ro.observe(viewport);
   ro.observe(pvStage);
 
+  for (const el of [canvas, panelRenderer?.domElement]) {
+    if (el)
+      el.addEventListener("webglcontextrestored", () => {
+        redraw = shadows = panel = true;
+      });
+  }
   const timer = new THREE.Timer();
   let raf = 0;
   function frame(t: number) {
@@ -1913,32 +1939,44 @@ export function mountStageEditor(
     timer.update(t);
     shared.uTime.value = timer.getElapsed();
     orbit?.update();
-    projectors.forEach((p, i) => {
-      updateCamera(p);
-      shared.uOn.value[i] = 1;
-      shared.uPM.value[i]!.multiplyMatrices(
-        p.cam.projectionMatrix,
-        p.cam.matrixWorldInverse
-      );
-      shared.uPP.value[i]!.copy(p.cam.position);
-      shared.uPC.value[i]!.copy(colorOf(p.colorVar));
-    });
-    shared.uOn.value.fill(0, projectors.length);
-    const hide = helpers();
-    const vis = hide.map((o) => o.visible);
-    hide.forEach((o) => (o.visible = false));
-    scene.overrideMaterial = depthMat;
-    for (const p of projectors) {
-      const i = p.n - 1;
-      atlas.viewport.set((i % 4) * tile, Math.floor(i / 4) * tile, tile, tile);
-      atlas.scissor.copy(atlas.viewport);
-      renderer.setRenderTarget(atlas);
-      renderer.clear();
-      renderer.render(scene, p.cam);
+    // 視点や選択だけを変えても各出力の影は変わらない。
+    if (!redraw && (sel?.type !== "face" || reduce.matches)) return;
+    redraw = false;
+    if (reduce.matches) shared.uTime.value = 0;
+    if (shadows) {
+      shadows = false;
+      projectors.forEach((p, i) => {
+        updateCamera(p);
+        shared.uOn.value[i] = 1;
+        shared.uPM.value[i]!.multiplyMatrices(
+          p.cam.projectionMatrix,
+          p.cam.matrixWorldInverse
+        );
+        shared.uPP.value[i]!.copy(p.cam.position);
+        shared.uPC.value[i]!.copy(colorOf(p.colorVar));
+      });
+      shared.uOn.value.fill(0, projectors.length);
+      const hide = helpers();
+      const vis = hide.map((o) => o.visible);
+      hide.forEach((o) => (o.visible = false));
+      scene.overrideMaterial = depthMat;
+      for (const p of projectors) {
+        const i = p.n - 1;
+        atlas.viewport.set(
+          (i % 4) * tile,
+          Math.floor(i / 4) * tile,
+          tile,
+          tile
+        );
+        atlas.scissor.copy(atlas.viewport);
+        renderer.setRenderTarget(atlas);
+        renderer.clear();
+        renderer.render(scene, p.cam);
+      }
+      scene.overrideMaterial = null;
+      renderer.setRenderTarget(null);
+      hide.forEach((o, i) => (o.visible = vis[i] ?? true));
     }
-    scene.overrideMaterial = null;
-    renderer.setRenderTarget(null);
-    hide.forEach((o, i) => (o.visible = vis[i] ?? true));
     const own = viewName.startsWith("p")
       ? projectors[Number(viewName.slice(1))]
       : undefined;
@@ -1947,7 +1985,10 @@ export function mountStageEditor(
     renderer.render(scene, camera);
     if (own) own.group.visible = true;
     seat.visible = true;
-    renderPanel();
+    if (panel) {
+      panel = false;
+      renderPanel();
+    }
   }
 
   /* ---------- boot ---------- */

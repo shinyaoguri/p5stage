@@ -4,14 +4,18 @@ import { login, loginAsSecondViewer } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 import { exhibition } from "./stage-example";
 const headers = { Origin: WEB_ORIGIN };
-async function openEditor(page: Page, create = false): Promise<Locator> {
+async function openEditor(
+  page: Page,
+  create = false,
+  scene = exhibition
+): Promise<Locator> {
   await page.goto("/edit");
   await login(page);
   if (create) await page.goto("/stages/new");
   else {
     const response = await page.request.post("/api/stages", {
       headers,
-      data: { name: "展示室", visibility: "unlisted", scene: exhibition },
+      data: { name: "展示室", visibility: "unlisted", scene },
     });
     expect(response.status()).toBe(201);
     await page.goto("/stages/" + (await response.json()).id + "/edit");
@@ -305,10 +309,19 @@ test("16台目の解像度を変更し、削除と追加をしても選択が重
   page.on("console", (msg) => {
     if (msg.text().includes("Shader Error")) errors.push(msg.text());
   });
-  const app = await openEditor(page, true);
+  // 上限の直前から、実際の追加・拒否・途中の削除・再追加を操作する。
+  const app = await openEditor(page, false, {
+    ...exhibition,
+    solids: exhibition.solids.slice(0, 3),
+    projectors: Array.from({ length: 15 }, (_, i) => ({
+      ...exhibition.projectors[0]!,
+      pos: [i / 4, 2, 2],
+    })),
+  });
   const add = app.locator('[data-add="projector"]');
   const list = part(app, "tree").locator("button[data-projector]");
-  for (let i = 1; i < 16; i++) await add.click();
+  await expect(list).toHaveCount(15);
+  await add.click();
   await expect(list).toHaveCount(16);
   await add.click();
   await expect(part(app, "status")).toContainText("16 台");
@@ -322,9 +335,44 @@ test("16台目の解像度を変更し、削除と追加をしても選択が重
   await width.fill("8192");
   await width.press("Tab");
   await app.locator('[data-control="save"]').click();
-  await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+  await expect(part(app, "status")).toHaveText("保存済み · 版 2");
   await page.reload();
   await list.last().click();
   await expect(width).toHaveValue("8192");
   expect(errors).toEqual([]);
+});
+test("模型が静止している間は WebGL の描画を止め、視点を変えたら再描画する", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const original = WebGL2RenderingContext.prototype.clear;
+    WebGL2RenderingContext.prototype.clear = function (mask) {
+      const canvas = this.canvas;
+      if (
+        canvas instanceof HTMLCanvasElement &&
+        canvas.closest('[data-part="viewport"]')
+      ) {
+        canvas.dataset.clears = String(Number(canvas.dataset.clears ?? 0) + 1);
+      }
+      original.call(this, mask);
+    };
+  });
+  const app = await openEditor(page, true);
+  if (await part(app, "fallback").isVisible()) return;
+  const canvas = part(app, "viewport").locator("canvas");
+  await expect(canvas).toHaveAttribute("data-clears", /^[1-9]/);
+  const idle = await canvas.evaluate(async (el) => {
+    const next = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await next();
+    await next();
+    const before = el.getAttribute("data-clears");
+    await next();
+    await next();
+    await next();
+    return before === el.getAttribute("data-clears");
+  });
+  expect(idle).toBe(true);
+  const before = await canvas.getAttribute("data-clears");
+  await app.locator('[data-view="top"]').click();
+  await expect(canvas).not.toHaveAttribute("data-clears", before!);
 });
