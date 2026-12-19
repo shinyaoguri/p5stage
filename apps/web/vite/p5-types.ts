@@ -29,6 +29,8 @@ import { dirname, join, posix, relative, sep } from "node:path";
 
 import type { Plugin } from "vite";
 
+import { GLOBAL_TYPES } from "../src/scripts/editor/reference-data";
+import { referenceIndex } from "./p5-reference";
 import { linkP5References } from "./p5-reference-links";
 
 /** エディタ側が import する ID。 */
@@ -214,11 +216,18 @@ export function p5Types(): Plugin {
   return {
     name: "p5stage:p5-types",
     resolveId(id) {
+      if (id === "virtual:p5-reference") return "\0virtual:p5-reference";
       return id === P5_TYPES_MODULE_ID ? RESOLVED_MODULE_ID : null;
     },
     load(id) {
-      if (id !== RESOLVED_MODULE_ID) return null;
+      if (id !== RESOLVED_MODULE_ID && id !== "\0virtual:p5-reference")
+        return null;
       const files = collectP5TypeFiles(resolveP5PackageDirectory());
+      if (id === "\0virtual:p5-reference") {
+        const global = files.find((file) => file.filePath === GLOBAL_TYPES);
+        if (!global) throw new Error("p5 の global.d.ts が見つかりません");
+        return `export default ${JSON.stringify(referenceIndex(global.content))};`;
+      }
       return `export default ${JSON.stringify(files)};`;
     },
   };

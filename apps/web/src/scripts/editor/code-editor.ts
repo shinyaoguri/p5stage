@@ -297,6 +297,12 @@ export class CodeEditor {
     });
   }
 
+  /** 資料を開くまで、検索とカーソル追従の処理を読み込まない。 */
+  async loadReference(signal: AbortSignal) {
+    const { loadReference } = await import("./p5-reference-panel");
+    return loadReference(this.#editor, this.#models, signal);
+  }
+
   /** いま開いているファイル。 */
   get activeFile(): string {
     return this.#activeFile;

@@ -95,6 +95,15 @@ const OUT = "e2e/shots";
  * 取り合ってぶつかる。足すときは見せたい位置に挟めばよい。
  */
 const SHOTS = [
+  { file: "editor-reference.png", caption: "編集中の p5.js 資料と出力 #993" },
+  {
+    file: "editor-reference-mobile.png",
+    caption: "390px での固定した資料とエラー #993",
+  },
+  {
+    file: "editor-reference-motion.webp",
+    caption: "関数の検索、固定、入力と設定への復帰 #993",
+  },
   { file: "editor-output.png", caption: "右下の最新行とエラー（390px） #992" },
   {
     file: "editor-output-motion.webp",
@@ -1014,6 +1023,73 @@ test.describe("画面の証跡 @shots", () => {
     writeFileSync(`${OUT}/manifest.json`, JSON.stringify(SHOTS, null, 2));
   });
 
+  test("資料の検索と固定 @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      await openEditor(page);
+      // 既定の動く作品を保ち、先頭に出力を追加する。
+      await page.locator("#editor .view-lines").click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.insertText(
+        'console.error("ReferenceError: angle is not defined"); console.log("frame 1");\n'
+      );
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await expect(page.locator(".console-latest")).toHaveText("frame 1");
+      const input = await page.evaluateHandle(
+        () => document.activeElement as HTMLElement
+      );
+      const from = (Date.now() - startedAt) / 1000;
+      await page.locator("#reference-open").click();
+      await expect(page.locator("#reference-description")).toContainText(
+        "Creates a canvas"
+      );
+      await page
+        .locator("#reference-query")
+        .pressSequentially("sin", { delay: 240 });
+      await page.locator("#reference-pin").click();
+      await page.waitForTimeout(550);
+      await input.evaluate((el) => el.focus());
+      await page.keyboard.press("ArrowUp");
+      await page.waitForTimeout(900);
+      await page.screenshot({ path: shotPath("editor-reference.png") });
+      await page.locator("#inspect-open").click();
+      await page.waitForTimeout(650);
+      await saveMotion(page, testInfo, {
+        file: "editor-reference-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+  test("狭幅で固定した資料 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await openEditor(page);
+    await page.locator("#inspect-close").click();
+    await replaceEditorContent(
+      page,
+      'console.error("ReferenceError: angle is not defined");\nconsole.log("frame 240");'
+    );
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(page.locator(".console-latest")).toHaveText("frame 240");
+    await page.locator("#reference-open").click();
+    await page.locator("#reference-query").fill("circle");
+    await expect(page.locator("#reference-description")).toContainText(
+      "Draws a circle"
+    );
+    await page.locator("#reference-pin").click();
+    await settle(page);
+    await page.screenshot({ path: shotPath("editor-reference-mobile.png") });
+  });
   test("右下の出力 @shots", async ({ browser }, testInfo) => {
     const context = await browser.newContext({
       baseURL: WEB_ORIGIN,

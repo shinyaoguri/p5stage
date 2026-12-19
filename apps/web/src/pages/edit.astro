@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import BarMenu from "../components/BarMenu.astro";
 import UpdateNotice from "../components/UpdateNotice.astro";
 import BarLogo from "../components/BarLogo.astro";
+import EditorReference from "../components/EditorReference.astro";
 import EditorInspector from "../components/EditorInspector.astro";
 import { ICONS } from "../scripts/ui/toolbar-button";
 import BaseLayout from "../layouts/BaseLayout.astro";
@@ -78,6 +79,16 @@ const presencePingMs = presenceTiming(
           <button
             type="button"
             class="toolbar-btn"
+            id="reference-open"
+            aria-controls="reference"
+            aria-label="p5.js 資料を開く"
+            title="p5.js 資料を開く"
+          >
+            資料
+          </button>
+          <button
+            type="button"
+            class="toolbar-btn"
             id="inspect-open"
             title="インスペクタを開く"
             aria-label="インスペクタを開く"
@@ -114,6 +125,7 @@ const presencePingMs = presenceTiming(
         </div>
       </header>
       <EditorInspector />
+      <EditorReference />
       {/* Gist が消えて凍結した作品の帯 (ADR 0026)。凍結していない間は何も出ない。 */}
       <div id="frozen-host" />
     </div>
@@ -908,6 +920,14 @@ const presencePingMs = presenceTiming(
         onEdited();
         refreshAssets();
       },
+    });
+
+    tools.register({
+      panel: document.getElementById("reference")!,
+      opener: document.getElementById("reference-open")!,
+      close: document.getElementById("reference-close")!,
+      body: document.getElementById("reference-body")!,
+      load: (signal) => editor.loadReference(signal),
     });
 
     // 書いている間は上端の帯を沈める (ADR 0077 決定 2)。帯はマークアップにあるので、

@@ -10,6 +10,11 @@ declare module "virtual:p5-types" {
   export default files;
 }
 
+declare module "virtual:p5-reference" {
+  const rows: readonly import("./scripts/editor/reference-data").ReferenceRow[];
+  export default rows;
+}
+
 type Runtime = import("@astrojs/cloudflare").Runtime;
 
 declare namespace App {
