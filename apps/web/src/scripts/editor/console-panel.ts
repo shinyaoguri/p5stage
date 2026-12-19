@@ -35,7 +35,7 @@ export class ConsolePanel {
     this.#toggle.appendChild(label);
     this.#toggle.appendChild(this.#countEl);
     this.#toggle.addEventListener("click", () => {
-      this.#expand(this.#history.hidden);
+      this.#expand(Boolean(this.#history.hidden));
     });
 
     const clear = document.createElement("button");
@@ -58,7 +58,7 @@ export class ConsolePanel {
     this.#history.className = "console-history";
     this.#history.id = "console-history";
     this.#history.tabIndex = 0;
-    this.#history.append(this.#archive, this.#lines);
+    this.#history.replaceChildren(this.#archive, this.#lines);
     this.#toggle.setAttribute("aria-controls", this.#history.id);
 
     // 読み上げるのは変化したエラー本文だけ。通常行と繰り返し回数は通知しない。
@@ -130,10 +130,13 @@ export class ConsolePanel {
       last instanceof HTMLElement
     )
       this.#fillLine(last, previous);
-    if (this.#appended > 0)
-      this.#lines.append(
-        ...entries.slice(retained).map((entry) => this.#createLine(entry))
-      );
+    if (this.#appended > 0) {
+      const fragment = document.createDocumentFragment();
+      for (const entry of entries.slice(retained)) {
+        fragment.appendChild(this.#createLine(entry));
+      }
+      this.#lines.appendChild(fragment);
+    }
     this.#appended = 0;
     this.#renderedLast = entries.at(-1);
 
