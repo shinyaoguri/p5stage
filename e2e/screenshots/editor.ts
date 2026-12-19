@@ -1,0 +1,618 @@
+/** 画面の証跡: エディタ (入力・出力・資料・設定・知らせ)。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
+
+import { expect, test } from "@playwright/test";
+
+import {
+  addFile,
+  draftIndicator,
+  fileTab,
+  login,
+  openAccountMenu,
+  openEditor,
+  openSettings,
+  openInfoPanel,
+  replaceEditorContent,
+  saveNewSketch,
+  setProjectName,
+  startLive,
+  toasts,
+  typeIntoEditor,
+} from "../helpers";
+import { WEB_ORIGIN } from "../origins";
+import {
+  captureFor,
+  SEED_AUTHOR,
+  FOREIGN_SKETCH,
+  MOTION_VIEWPORT,
+  settle,
+  type ShotArea,
+} from "./capture";
+
+const SHOTS = [
+  { file: "editor-reference.png", caption: "編集中の p5.js 資料と出力 #993" },
+  {
+    file: "editor-reference-mobile.png",
+    caption: "390px での固定した資料とエラー #993",
+  },
+  {
+    file: "editor-reference-motion.webp",
+    caption: "関数の検索、固定、入力と設定への復帰 #993",
+  },
+  { file: "editor-output.png", caption: "右下の最新行とエラー（390px） #992" },
+  {
+    file: "editor-output-motion.webp",
+    caption: "エラー後の出力、履歴を開いて消去 #992",
+  },
+  { file: "editor.png", caption: "エディタとインスペクタ (1280)" },
+  {
+    file: "quiet-reference.png",
+    caption: "編集面の道具（打鍵中も資料本文と例を残す） #991",
+  },
+  {
+    file: "quiet-reference-narrow.png",
+    caption: "編集面の道具（390px、明るい配色） #991",
+  },
+  {
+    file: "inspector-motion.webp",
+    caption: "設定の左右移動、開閉とメニューからの復帰 #991",
+  },
+  {
+    file: "editor-top.png",
+    caption:
+      "上端のロゴ・実行と停止・作品名・プロフィールと、その下のファイルタブ (ADR 0123)",
+  },
+  {
+    file: "editor-bar-quiet.png",
+    caption:
+      "書いている間の上端の帯 — エディタに打つと帯の地が透け、中身だけが薄く残る (#622 / ADR 0097)。帯に乗せる・押す・キーボードで帯に入ると戻る",
+  },
+  {
+    file: "editor-bar-quiet-motion.webp",
+    caption:
+      "書いている間の上端の帯 (動き) — 打つと地が透け、作品の上でポインタを動かしても透けたまま、帯に乗せると戻る (録画にマウスのカーソルは映らない)",
+  },
+  {
+    file: "editor-top-narrow.png",
+    caption: "エディタ (375) ではインスペクタを下に置く",
+  },
+  {
+    file: "editor-top-narrow-saved.png",
+    caption: "エディタ (320) でライブ中の印と版を表示",
+  },
+  {
+    file: "account-menu.png",
+    caption:
+      "エディタ — 右端のメニュー (サイトの道・明暗・アカウント。作品ページと同じ部品 — ADR 0099 決定 5)",
+  },
+  {
+    file: "account-menu-landscape.png",
+    caption:
+      "エディタ — 右端のメニュー (844×390 の横向き・ログイン中。器は表示領域の下端までで、内側を下までスクロールした所 — 設定・ログアウトに届く #672)",
+  },
+  { file: "settings.png", caption: "設定ドロワー" },
+  {
+    file: "settings-narrow.png",
+    caption:
+      "設定ドロワー (375 — 下までスクロール: 「自分の見え方」と「新しい作品の既定」の 2 節に分ける #313)",
+  },
+  {
+    file: "interact.png",
+    caption: "操作モード (エディタを薄くしてスケッチを触る)",
+  },
+  {
+    file: "split.png",
+    caption: "分割表示 (左にエディタ・右にスケッチ — ⌘/Ctrl + Shift + \\)",
+  },
+  { file: "split-narrow.png", caption: "分割表示 (390 — 上下に積む)" },
+  {
+    file: "fork-dialog-license.png",
+    caption:
+      "派生の作成 — 作品名と公開範囲を選び、保存先とライセンスを確認する (#975)",
+  },
+  {
+    file: "fork-visibility-motion.webp",
+    caption:
+      "派生の作成 (390) — 限定公開の作品から公開を選んだときだけ注意を出す (#975)",
+  },
+  {
+    file: "stalled-banner.png",
+    caption: "エディタ — 作品が無限ループで止まらなくなったことの帯 (#586)",
+  },
+  {
+    file: "stalled-banner-narrow-light.png",
+    caption: "同じ帯 (375・ライト)",
+  },
+  {
+    file: "reopen-failed-banner.png",
+    caption: "エディタ — 開き直しても、ほかのタブが残っていて動かないときの帯",
+  },
+  {
+    file: "reopen-wait-narrow.png",
+    caption: "「開き直す」を押した後に待つページ (375)",
+  },
+  {
+    file: "other-tab-banner.png",
+    caption: "エディタ — 同じ作品を別のタブでも開いていることの帯 (#737)",
+  },
+  {
+    file: "other-tab-banner-narrow-light.png",
+    caption: "別のタブの帯 (375・ライト)",
+  },
+  {
+    file: "draft-restored-discard.png",
+    caption:
+      "エディタ — 保存前の下書きを戻した知らせに「捨てて新しく始める」を添える (ADR 0115 #751)",
+  },
+  {
+    file: "unsaved-info-discard.png",
+    caption:
+      "エディタ — 保存前の「情報」の「この下書きを捨てる」(ADR 0115 #751)",
+  },
+] as const;
+
+const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
+
+function scenes(): void {
+  test("資料の検索と固定 @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      await openEditor(page);
+      // 既定の動く作品を保ち、先頭に出力を追加する。
+      await page.locator("#editor .view-lines").click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.insertText(
+        'console.error("ReferenceError: angle is not defined"); console.log("frame 1");\n'
+      );
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await expect(page.locator(".console-latest")).toHaveText("frame 1");
+      const input = await page.evaluateHandle(
+        () => document.activeElement as HTMLElement
+      );
+      const from = (Date.now() - startedAt) / 1000;
+      await page.locator("#reference-open").click();
+      await expect(page.locator("#reference-description")).toContainText(
+        "Creates a canvas"
+      );
+      await page
+        .locator("#reference-query")
+        .pressSequentially("sin", { delay: 240 });
+      await page.locator("#reference-pin").click();
+      await page.waitForTimeout(550);
+      await input.evaluate((el) => el.focus());
+      await page.keyboard.press("ArrowUp");
+      await page.waitForTimeout(900);
+      await page.screenshot({ path: shotPath("editor-reference.png") });
+      await page.locator("#inspect-open").click();
+      await page.waitForTimeout(650);
+      await saveMotion(page, testInfo, {
+        file: "editor-reference-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("狭幅で固定した資料 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await openEditor(page);
+    await page.locator("#inspect-close").click();
+    await replaceEditorContent(
+      page,
+      'console.error("ReferenceError: angle is not defined");\nconsole.log("frame 240");'
+    );
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(page.locator(".console-latest")).toHaveText("frame 240");
+    await page.locator("#reference-open").click();
+    await page.locator("#reference-query").fill("circle");
+    await expect(page.locator("#reference-description")).toContainText(
+      "Draws a circle"
+    );
+    await page.locator("#reference-pin").click();
+    await settle(page);
+    await page.screenshot({ path: shotPath("editor-reference-mobile.png") });
+  });
+
+  test("右下の出力 @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      await openEditor(page);
+      await replaceEditorContent(
+        page,
+        'console.error("ReferenceError: angle is not defined");\nfor(let i=1; i<=240; i++) console.log("frame", i);'
+      );
+      const from = (Date.now() - startedAt) / 1000;
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await expect(page.locator(".console-latest")).toHaveText("frame 240");
+      await page.waitForTimeout(900);
+      await page.locator(".console-panel-toggle").click();
+      await page.waitForTimeout(850);
+      await page.locator(".console-history").press("Home");
+      await page.waitForTimeout(1000);
+      await page.locator(".console-panel-clear").click();
+      await page.waitForTimeout(600);
+      await saveMotion(page, testInfo, {
+        file: "editor-output-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("狭幅の出力 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openEditor(page);
+    await replaceEditorContent(
+      page,
+      'console.error("ReferenceError: angle is not defined");\nconsole.log("frame 240");'
+    );
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(page.locator(".console-latest")).toHaveText("frame 240");
+    await settle(page);
+    await page.screenshot({ path: shotPath("editor-output.png") });
+  });
+
+  test("打鍵中の資料 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/design#editor-tools-h");
+    const desk = page.locator("#editor-tools-specimen");
+    await desk.locator("textarea").press("ArrowDown");
+    await expect(desk).toHaveAttribute("data-bar-quiet", "true");
+    await settle(page);
+    await desk.screenshot({ path: shotPath("quiet-reference.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await settle(page);
+    await desk.screenshot({ path: shotPath("quiet-reference-narrow.png") });
+  });
+
+  test("エディタまわり @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    // 何もしない画面より、ファイルが増えて名前が付いた画面の方が実態に近い。
+    await addFile(page, "helper.js");
+    await fileTab(page, "sketch.js").click();
+    await setProjectName(page, "tidal-glow-z2w");
+    await page.locator("#inspect-close").focus();
+    await settle(page);
+    await page.screenshot({ path: shotPath("editor.png") });
+
+    // 上端の帯 (ロゴ・実行・作品名・プロフィール) と、その下のファイルのタブ。**意匠の差は
+    // ここに出る**が、1280 幅のままでは 2px の違いが読めないので切り出す。
+    await page.screenshot({
+      path: shotPath("editor-top.png"),
+      clip: { x: 0, y: 0, width: 1280, height: 76 },
+    });
+
+    // 書いている間は帯の地が透ける (#622 / ADR 0097 決定 2)。打った直後の画面全体。
+    await page.locator("#editor .view-lines").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" // e2e");
+    await expect(page.locator(".editor-bar")).toHaveCSS(
+      "background-color",
+      "rgba(0, 0, 0, 0)"
+    );
+    await settle(page);
+    await page.screenshot({ path: shotPath("editor-bar-quiet.png") });
+    await page.mouse.move(640, 20);
+    await expect(page.locator(".editor-bar")).toHaveCSS(
+      "background-color",
+      "rgb(11, 11, 12)"
+    );
+
+    // 保存前の「情報」には、保存の案内と一緒に下書きを捨てる操作が並ぶ (ADR 0115 決定 4)。
+    await openInfoPanel(page);
+    await settle(page);
+    await page.screenshot({ path: shotPath("unsaved-info-discard.png") });
+    await page.keyboard.press("Escape");
+
+    await openAccountMenu(page);
+    await settle(page);
+    await page.screenshot({ path: shotPath("account-menu.png") });
+
+    await openSettings(page);
+    await settle(page);
+    await page.screenshot({ path: shotPath("settings.png") });
+  });
+
+  test("派生の作成 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+
+    // 他人の作品 (種) の派生のダイアログ。CC BY 4.0 になることを言う。
+    await page.goto(`/@${SEED_AUTHOR}/${FOREIGN_SKETCH}`);
+    await expect(
+      page.locator(".sketch-actions[data-ready='true']")
+    ).toBeAttached();
+    await page.locator("#sketch-fork-button").click();
+    await expect(page.locator("#fork-license-note")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("fork-dialog-license.png") });
+  });
+
+  test("派生の作成 (動き) @shots", async ({ browser }, testInfo) => {
+    const size = { width: 390, height: 844 };
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: size,
+      recordVideo: { dir: testInfo.outputPath("video"), size },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      await openEditor(page);
+      await login(page);
+      await page.goto(`/@${SEED_AUTHOR}/E2EForeignUnl001`);
+      await page.locator("#sketch-fork-button").click();
+      const dialog = page.locator("#fork-dialog");
+      await expect(dialog).toBeVisible();
+      await settle(page);
+      const from = (Date.now() - startedAt) / 1000;
+      await page.waitForTimeout(700);
+      await dialog.getByRole("textbox").fill("星の軌道");
+      await dialog.getByRole("radio", { name: "公開", exact: true }).check();
+      await page.waitForTimeout(1800);
+      await dialog.getByRole("radio", { name: "限定公開" }).check();
+      await page.waitForTimeout(900);
+      await saveMotion(page, testInfo, {
+        file: "fork-visibility-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...size },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("下書きの復元の知らせ @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await typeIntoEditor(page, "// 書きかけ");
+    await expect(draftIndicator(page)).toBeVisible();
+
+    // 保存前の新規の書きかけを戻すと、捨てて新しく始める道を添える (ADR 0115 決定 4)。
+    await page.reload();
+    await expect(page.locator("#draft-restored-discard")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("draft-restored-discard.png") });
+  });
+
+  test("作品が止まらなくなった知らせ @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    // 固まった iframe を含む画面は、描画が揃うのを待って撮れない。出る条件は
+    // cross-origin.spec.ts が見るので、ここでは帯だけを出して姿を撮る。
+    await page.locator("#stalled-banner").evaluate((banner: HTMLElement) => {
+      banner.hidden = false;
+    });
+    await settle(page);
+    await page.screenshot({ path: shotPath("stalled-banner.png") });
+    await page.evaluate(() => {
+      document.getElementById("stalled-banner")!.hidden = true;
+      document.getElementById("reopen-failed-banner")!.hidden = false;
+    });
+    await page.screenshot({ path: shotPath("reopen-failed-banner.png") });
+    await page.evaluate(() => {
+      document.getElementById("stalled-banner")!.hidden = false;
+      document.getElementById("reopen-failed-banner")!.hidden = true;
+    });
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 375, height: 800 });
+    await settle(page);
+    await page.screenshot({
+      path: shotPath("stalled-banner-narrow-light.png"),
+    });
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/edit/reopen");
+    await page.screenshot({ path: shotPath("reopen-wait-narrow.png") });
+  });
+
+  test("別のタブでも開いている知らせ @shots", async ({ page, context }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "tidal-glow-z2w", "unlisted");
+    const other = await context.newPage();
+    await other.goto(`/edit?sketch=${id}`);
+    await page.bringToFront();
+    await expect(page.locator("#other-tab-banner")).toBeVisible();
+    // 帯に重なる、保存の知らせが消えるのを待つ。
+    await expect(toasts(page, "success")).toHaveCount(0);
+    await settle(page);
+    await page.screenshot({ path: shotPath("other-tab-banner.png") });
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 375, height: 800 });
+    await settle(page);
+    await page.screenshot({
+      path: shotPath("other-tab-banner-narrow-light.png"),
+    });
+    await other.close();
+  });
+
+  test("エディタの上端 (320・保存済み) @shots", async ({ page }) => {
+    await openEditor(page);
+    await login(page);
+    await typeIntoEditor(
+      page,
+      "function setup(){ createCanvas(80,80); background(30); noLoop(); }"
+    );
+    await saveNewSketch(page, "tidal-glow-z2w", "public");
+    // ライブの印まで並んだ姿を撮る (保存しただけでは始まらない — ADR 0108)。
+    await startLive(page);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect(page.locator("#broadcast-status")).toBeVisible();
+    await page.locator("#broadcast-status").scrollIntoViewIfNeeded();
+    await settle(page);
+    // 保存の版とライブの印を一緒に撮る。
+    await page.screenshot({ path: shotPath("editor-top-narrow-saved.png") });
+  });
+
+  test("エディタの上端 (狭い画面) @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await openEditor(page);
+    await addFile(page, "helper.js");
+    await fileTab(page, "sketch.js").click();
+    await setProjectName(page, "tidal-glow-z2w");
+    await page.locator("#inspect-close").focus();
+    await settle(page);
+    // 下部のインスペクタまで画面全体を撮る。
+    await page.screenshot({ path: shotPath("editor-top-narrow.png") });
+  });
+
+  test("右端のメニュー (横向き) @shots", async ({ page }) => {
+    await openEditor(page);
+    await login(page);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await openAccountMenu(page);
+    // 器の内側を下端までスクロールし、設定とログアウトが見える所を撮る (#672)。
+    await page
+      .locator("#account-menu")
+      .evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    await settle(page);
+    await page.screenshot({ path: shotPath("account-menu-landscape.png") });
+  });
+
+  test("設定ドロワー (狭い画面) @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await openEditor(page);
+    await openSettings(page);
+    // 2 つ目の節 (新しい作品の既定) が見えるところまで、項目のパネルを下へスクロールする (#313)。
+    await page
+      .locator(".settings-panel-content")
+      .evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    await settle(page);
+    await page.screenshot({ path: shotPath("settings-narrow.png") });
+  });
+
+  test("操作モード @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await setProjectName(page, "tidal-glow-z2w");
+    await page.locator("#inspect-close").focus();
+    await page.locator("#view-art").click();
+    await expect(page.locator("html")).toHaveAttribute("data-interact", "true");
+    await settle(page);
+    await page.screenshot({ path: shotPath("interact.png") });
+  });
+
+  test("分割表示 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await setProjectName(page, "tidal-glow-z2w");
+    await page.locator("#inspect-close").focus();
+    await page.keyboard.press("ControlOrMeta+Shift+Backslash");
+    await expect(page.locator("#split-divider")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("split.png") });
+
+    // 設定は残るので、狭めればそのまま積んだ形になる。
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator("#split-divider")).toBeHidden();
+    await settle(page);
+    await page.screenshot({ path: shotPath("split-narrow.png") });
+  });
+
+  test("インスペクタとメニュー (動き) @shots", async ({
+    browser,
+  }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      await openEditor(page);
+      await settle(page);
+      const from = (Date.now() - startedAt) / 1000;
+      await page.waitForTimeout(700);
+      await page.locator('[data-param="fontSize"]').press("ArrowRight");
+      for (const id of [
+        "inspect-side",
+        "inspect-close",
+        "inspect-open",
+        "account-menu-toggle",
+      ]) {
+        await page.waitForTimeout(750);
+        await page.locator("#" + id).click();
+      }
+      await expect(page.locator("#inspector")).toBeHidden();
+      await page.waitForTimeout(1100);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#inspector")).toBeVisible();
+      await page.waitForTimeout(750);
+      await saveMotion(page, testInfo, {
+        file: "inspector-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("書いている間の帯 (動き) @shots", async ({ browser }, testInfo) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      const elapsed = (): number => (Date.now() - startedAt) / 1000;
+
+      await openEditor(page);
+      await page.locator("#editor .view-lines").click();
+      await page.keyboard.press("End");
+      await settle(page);
+      const bar = page.locator(".editor-bar");
+      const from = elapsed();
+
+      // 出ている帯 → 打つと地が透ける → しばらく打ち続ける → 作品の上でポインタを
+      // 動かしても透けたまま → 帯に乗せると戻る (#622 / ADR 0097)。
+      await page.waitForTimeout(800);
+      await page.keyboard.type(" // quiet while typing", { delay: 60 });
+      await expect(bar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await page.waitForTimeout(800);
+      await page.mouse.move(640, 300, { steps: 8 });
+      await page.waitForTimeout(600);
+      await page.mouse.move(660, 20, { steps: 8 });
+      await expect(bar).toHaveCSS("background-color", "rgb(11, 11, 12)");
+      await page.waitForTimeout(1000);
+
+      // 帯と、打っているコードの先頭の数行を切り出す。
+      await saveMotion(page, testInfo, {
+        file: "editor-bar-quiet-motion.webp",
+        from,
+        clip: { x: 0, y: 0, width: MOTION_VIEWPORT.width, height: 200 },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+export const editor: ShotArea = { shots: SHOTS, scenes };
