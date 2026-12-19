@@ -23,6 +23,7 @@
 | [作品一覧](https://github.com/shinyaoguri/p5stage/issues/984) | 交点の十字を外す。作品名と作者は左下の札を維持 | 札は案 A。交点の十字なしは試行中 |
 | [作品のホバー](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7812729163) | カーソルが画像に入った点から太い白枠を両方向に伸ばす | 8px・200ms で試行（[ADR 0159](decisions/0159-grid-entry-frame.md)） |
 | [トップ](https://github.com/shinyaoguri/p5stage/issues/900#issuecomment-7765443927) | 「棚を巡る」案。行き先の名前をナビに出す | 試行。ステージと個人の公開コレクションは後続 |
+| [ステージエディタ](https://github.com/shinyaoguri/p5stage/issues/906) | 3D 案 C。模型、一致するシーンの一覧、選択した物と出力を並べる | [ADR 0906](decisions/0906-stage-editor-viewport.md) の試行 |
 | [エディタ](https://github.com/shinyaoguri/p5stage/issues/794) | 編集がそのまま上演になる。入力中は操作を薄める | 設定を最初の道具として試行。打鍵中も資料の本文を残す |
 
 ## 色と形

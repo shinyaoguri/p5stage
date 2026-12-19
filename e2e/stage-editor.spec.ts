@@ -151,6 +151,13 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
   test("狭い幅ではビューを先に縦へ積み、横にはみ出さない", async ({ page }) => {
     const app = await openEditor(page);
     await page.setViewportSize({ width: 390, height: 844 });
+    const views = app.locator(".se-views");
+    const modes = app.locator(".se-modes");
+    const a = await views.boundingBox(),
+      b = await modes.boundingBox();
+    expect(a && b && (a.y + a.height <= b.y || a.x + a.width <= b.x)).toBe(
+      true
+    );
     const viewport = part(app, "viewport");
     const tree = part(app, "tree");
     await expect
@@ -288,5 +295,36 @@ test("GLB の面をまとめて保存し、再読込後に元の面へ戻せる"
   await expect(checkboxes).toHaveCount(1);
   await app.locator("[data-split]").click();
   await expect(checkboxes).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+test("16台目の解像度を変更し、削除と追加をしても選択が重ならない", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (msg) => {
+    if (msg.text().includes("Shader Error")) errors.push(msg.text());
+  });
+  const app = await openEditor(page, true);
+  const add = app.locator('[data-add="projector"]');
+  const list = part(app, "tree").locator("button[data-projector]");
+  for (let i = 1; i < 16; i++) await add.click();
+  await expect(list).toHaveCount(16);
+  await add.click();
+  await expect(part(app, "status")).toContainText("16 台");
+  await list.nth(3).press("Delete");
+  await expect(list).toHaveCount(15);
+  await add.click();
+  await expect(
+    part(app, "tree").locator('button[data-code="PJ16"]')
+  ).toHaveCount(1);
+  const width = part(app, "inspector").locator('[data-k="width"]');
+  await width.fill("8192");
+  await width.press("Tab");
+  await app.locator('[data-control="save"]').click();
+  await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+  await page.reload();
+  await list.last().click();
+  await expect(width).toHaveValue("8192");
   expect(errors).toEqual([]);
 });

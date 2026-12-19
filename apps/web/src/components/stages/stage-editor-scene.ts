@@ -9,6 +9,7 @@ import {
   type Vec3,
 } from "../../lib/stages/model";
 import { groupFaces, type Surface, type ModelMesh } from "./mesh";
+import { blockers } from "./occlusion";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
@@ -43,7 +44,7 @@ interface Face {
   area: number;
   samples: THREE.Vector3[];
   weights: number[];
-  normal: THREE.Vector3;
+
   idColor: THREE.Color;
   panelMat: THREE.MeshBasicMaterial;
   hits: Hit[];
@@ -463,7 +464,7 @@ export function mountStageEditor(
     wOut: number[]
   ) {
     const area = triArea(a, b, c);
-    const n = Math.max(3, Math.min(16, Math.ceil(Math.sqrt(area) * 7)));
+    const n = Math.max(1, Math.min(16, Math.ceil(Math.sqrt(area) * 7)));
     const w = area / (n * n);
     const ab = new THREE.Vector3().subVectors(b, a),
       ac = new THREE.Vector3().subVectors(c, a);
@@ -564,10 +565,6 @@ export function mountStageEditor(
         area,
         samples,
         weights,
-        normal: new THREE.Vector3()
-          .subVectors(pts[1]!, pts[0]!)
-          .cross(new THREE.Vector3().subVectors(pts[2]!, pts[0]!))
-          .normalize(),
         idColor,
         panelMat: new THREE.MeshBasicMaterial({ color: idColor.clone() }),
         hits: [],
@@ -888,11 +885,9 @@ export function mountStageEditor(
   }
 
   /* ---------- coverage: area weighted, on the CPU ---------- */
-  const covRay = new THREE.Raycaster();
-  covRay.layers.set(1);
   function computeCoverage() {
     scene.updateMatrixWorld(true);
-    const meshes = faceMeshes();
+    const blocked = blockers(faceMeshes());
     const L = new THREE.Vector3(),
       ndc = new THREE.Vector3(),
       local = new THREE.Vector3(),
@@ -929,10 +924,7 @@ export function mountStageEditor(
           if (local.z >= 0) return;
           ndc.copy(s).applyMatrix4(pm);
           if (Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) return;
-          covRay.set(o, local.subVectors(s, o).normalize());
-          covRay.near = 0;
-          covRay.far = dist - 0.02;
-          if (covRay.intersectObjects(meshes, false).length) return;
+          if (Math.abs(ndc.z) > 1 || blocked(o, s)) return;
           const wk = f.weights[k] ?? 0;
           w += wk;
           ppm += (wk * p.width * facing) / (2 * dist * halfW);
@@ -1136,7 +1128,10 @@ export function mountStageEditor(
     disposeObject(p.group);
     disposeObject(p.beam);
     disposeObject(p.frame);
-    projectors.splice(projectors.indexOf(p), 1);
+    const removed = projectors.indexOf(p);
+    projectors.splice(removed, 1);
+    // 一覧は再計算を待たずに描き直す。割合も消した出力の分だけ詰める。
+    for (const f of faces) f.hits.splice(removed, 1);
     projectors.forEach((other, i) => {
       if (other.n === i + 1) return;
       other.n = i + 1;

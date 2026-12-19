@@ -149,52 +149,54 @@ const id = (name: string) => `stage-editor-${name}`;
           data-part="viewport"
           aria-label="3D のビュー"
         >
-          <div
-            class="se-tools se-views"
-            data-part="views"
-            role="group"
-            aria-label="視点"
-          >
-            <button type="button" data-view="all">
-              全体
-            </button>
-            <button type="button" data-view="seat">
-              客席
-            </button>
-            <button type="button" data-view="top">
-              上
-            </button>
-            <span class="se-tools-label">投影視点</span>
-            <span class="se-tools-sub" data-part="pviews"></span>
+          <div class="se-overlay">
+            <div
+              class="se-tools se-views"
+              data-part="views"
+              role="group"
+              aria-label="視点"
+            >
+              <button type="button" data-view="all">
+                全体
+              </button>
+              <button type="button" data-view="seat">
+                客席
+              </button>
+              <button type="button" data-view="top">
+                上
+              </button>
+              <span class="se-tools-label">投影視点</span>
+              <span class="se-tools-sub" data-part="pviews"></span>
+            </div>
+            <div
+              class="se-tools se-modes"
+              data-part="modes"
+              role="group"
+              aria-label="面の色"
+            >
+              <button type="button" data-mode="0">
+                テスト図形
+              </button>
+              <button type="button" data-mode="1">
+                当たり方
+              </button>
+              <button type="button" data-mode="2">
+                面の色分け
+              </button>
+            </div>
+            <p class="se-legend" data-part="legend" hidden>
+              <span>
+                <i class="se-key se-key-none"></i>映らない (影・像の外・裏)
+              </span>
+              <span>
+                <i class="se-key se-key-one"></i>1 台だけ (色 =
+                どのプロジェクタか)
+              </span>
+              <span>
+                <i class="se-key se-key-many"></i>2 台以上が重なる
+              </span>
+            </p>
           </div>
-          <div
-            class="se-tools se-modes"
-            data-part="modes"
-            role="group"
-            aria-label="面の色"
-          >
-            <button type="button" data-mode="0">
-              テスト図形
-            </button>
-            <button type="button" data-mode="1">
-              当たり方
-            </button>
-            <button type="button" data-mode="2">
-              面の色分け
-            </button>
-          </div>
-          <p class="se-legend" data-part="legend" hidden>
-            <span>
-              <i class="se-key se-key-none"></i>映らない (影・像の外・裏)
-            </span>
-            <span>
-              <i class="se-key se-key-one"></i>1 台だけ (色 =
-              どのプロジェクタか)
-            </span>
-            <span>
-              <i class="se-key se-key-many"></i>2 台以上が重なる
-            </span>
-          </p>
           <div
             class="se-tools se-gizmo"
             data-part="gizmo-modes"
@@ -451,14 +453,22 @@ const id = (name: string) => `stage-editor-${name}`;
     background: var(--bg);
   }
 
-  .se-views {
-    top: var(--unit);
-    left: var(--unit);
+  .se-overlay {
+    position: absolute;
+    inset: var(--unit) var(--unit) auto;
+    z-index: 1;
+    display: flex;
+    gap: var(--unit);
+    justify-content: space-between;
+    flex-wrap: wrap;
+    pointer-events: none;
   }
-
-  .se-modes {
-    top: var(--unit);
-    right: var(--unit);
+  .se-overlay .se-tools {
+    position: static;
+    pointer-events: auto;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: nowrap;
   }
 
   .se-gizmo {
@@ -466,6 +476,9 @@ const id = (name: string) => `stage-editor-${name}`;
     left: var(--unit);
   }
 
+  .se-tools button {
+    flex-shrink: 0;
+  }
   .se-tools button,
   .se-tools-sub :global(button),
   .se-pview-tabs :global(button) {
@@ -481,6 +494,8 @@ const id = (name: string) => `stage-editor-${name}`;
 
   .se-tools-sub {
     display: flex;
+    overflow-x: auto;
+    min-width: 0;
   }
 
   .se-tools-sub :global(button) {
@@ -495,6 +510,7 @@ const id = (name: string) => `stage-editor-${name}`;
 
   .se-tools-label {
     align-self: center;
+    white-space: nowrap;
     padding: 0 calc(var(--unit) / 2) 0 var(--unit);
     border-left: var(--stroke-rule) solid var(--rule);
     color: var(--muted);
@@ -504,8 +520,8 @@ const id = (name: string) => `stage-editor-${name}`;
   .se-legend {
     position: absolute;
     z-index: 1;
-    top: calc(var(--unit) * 5);
-    right: var(--unit);
+    top: calc(100% + var(--unit));
+    right: 0;
     display: grid;
     gap: calc(var(--unit) / 4);
     padding: calc(var(--unit) / 2) var(--unit);
@@ -835,12 +851,12 @@ const id = (name: string) => `stage-editor-${name}`;
   }
 
   .se-pview-tabs {
-    flex-wrap: wrap;
+    overflow-x: auto;
     display: flex;
   }
 
   .se-pview-tabs :global(button) {
-    flex: 1;
+    flex: 1 0 auto;
     border-bottom: var(--stroke-rule) solid var(--rule);
   }
 
