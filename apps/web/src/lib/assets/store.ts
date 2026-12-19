@@ -68,7 +68,8 @@ export async function assetUsage(
          COALESCE((SELECT SUM(b.size)
                      FROM user_blobs ub
                      JOIN blobs b ON b.sha256 = ub.sha256
-                    WHERE ub.user_id = u.id), 0) AS bytes,
+                    WHERE ub.user_id = u.id), 0) +
+         COALESCE((SELECT SUM(size) FROM stage_models WHERE owner_id = u.id), 0) AS bytes,
          u.asset_quota_bytes AS quota_bytes,
          u.max_asset_bytes AS max_asset_bytes
        FROM users u

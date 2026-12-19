@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { assetUsage } from "../src/lib/assets/store";
+import { parseStage, type StageInput } from "../src/lib/stages/model";
+import {
+  createStage,
+  updateStage,
+  getStage,
+  publicStages,
+  registerModel,
+  finishModel,
+} from "../src/lib/stages/store";
+import { migratedSqlite, asD1 } from "./helpers/sqlite-d1";
+
+const box = {
+  code: "A",
+  kind: "box",
+  name: "箱",
+  pos: [0, 1, 0],
+  params: { w: 2, h: 2, d: 2 },
+};
+const projector = {
+  pos: [0, 1, 5],
+  target: [0, 1, 0],
+  width: 1920,
+  height: 1080,
+  throwRatio: 1,
+  mount: "天井",
+};
+const data = {
+  name: "展示室",
+  visibility: "unlisted",
+  scene: { solids: [box], projectors: [projector], seat: [0, 0, 3] },
+};
+let db: D1Database;
+let sql: ReturnType<typeof migratedSqlite>;
+let input: StageInput;
+beforeEach(() => {
+  sql = migratedSqlite();
+  sql.exec(
+    "INSERT INTO users (id,login,created_at,updated_at) VALUES (1,'alice',1,1),(2,'bob',1,1)"
+  );
+  db = asD1(sql);
+  input = parseStage(data);
+});
+afterEach(() => sql.close());
+
+it("公開だけを一覧に出し、URLで読める限定公開は別の人も自分に複製できる", async () => {
+  const stage = await createStage(db, 1, input);
+  expect(await publicStages(db)).toEqual([]);
+  expect((await getStage(db, stage.id))?.name).toBe("展示室");
+  const copy = await createStage(db, 2, { ...input, visibility: "public" });
+  expect(copy.id).not.toBe(stage.id);
+  expect(await publicStages(db)).toMatchObject([{ id: copy.id, owner: "bob" }]);
+  expect(await publicStages(db, "alice")).toEqual([]);
+  expect(await updateStage(db, 2, stage.id, 1, input)).toBe("forbidden");
+  expect(await updateStage(db, 1, copy.id, 1, input)).toBe("forbidden");
+  expect(await getStage(db, "missing")).toBeNull();
+});
+it("保存同士の衝突と、見た目・合わせ込み・形の変更を区別する", async () => {
+  const { id } = await createStage(db, 1, input);
+  input.scene.seat[0] = 1;
+  expect(await updateStage(db, 1, id, 1, input)).toMatchObject({
+    revision: 2,
+    version: 1,
+    shapeVersion: 1,
+  });
+  expect(await updateStage(db, 1, id, 1, { ...input, name: "古い" })).toBe(
+    "conflict"
+  );
+  input.scene.projectors[0]!.width = 1280;
+  expect(await updateStage(db, 1, id, 2, input)).toMatchObject({
+    version: 2,
+    shapeVersion: 1,
+  });
+  input.scene.solids[0]!.pos[0] = 2;
+  expect(await updateStage(db, 1, id, 3, input)).toMatchObject({
+    version: 3,
+    shapeVersion: 2,
+    name: "展示室",
+  });
+});
+it("プロジェクタは1〜16台、一辺は1〜8192px、有限の立体のみ", () => {
+  const parse = (projectors: unknown[], solids: unknown[] = [box]) =>
+    parseStage({ ...data, scene: { ...data.scene, projectors, solids } });
+  expect(
+    parse(Array(16).fill({ ...projector, width: 8192 })).scene.projectors
+  ).toHaveLength(16);
+  for (const list of [
+    [],
+    Array(17).fill(projector),
+    [0, 8193, NaN, 1.5].map((width) => ({ ...projector, width })),
+  ])
+    expect(() => parse(list)).toThrow();
+  expect(() => parse([projector], [box, box])).toThrow();
+  expect(() =>
+    parse([projector], [{ ...box, pos: [0, 0, Infinity] }])
+  ).toThrow();
+  expect(() => parseStage({ ...data, visibility: "secret" })).toThrow();
+});
+it("GLB の存在と所有者を調べ、同じ模型の容量は一度だけ数える", async () => {
+  const hash = "a".repeat(64);
+  const model = parseStage({
+    ...data,
+    scene: {
+      ...data.scene,
+      solids: [{ ...box, kind: "glb", params: { scale: 1 }, hash }],
+    },
+  });
+  sql.exec("UPDATE users SET asset_quota_bytes=100 WHERE id=1");
+  expect(await registerModel(db, 1, hash, 90)).toBe(true);
+  expect(await registerModel(db, 1, hash, 90)).toBe(true);
+  expect(await registerModel(db, 1, "b".repeat(64), 11)).toBe(false);
+  expect((await assetUsage(db, 1)).bytes).toBe(90);
+  await expect(createStage(db, 2, model)).rejects.toThrow(/GLB/);
+  await expect(createStage(db, 1, model)).rejects.toThrow(/GLB/);
+  await finishModel(db, 1, hash);
+  expect((await createStage(db, 1, model)).scene.solids[0]?.hash).toBe(hash);
+});
