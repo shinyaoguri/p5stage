@@ -1,30 +1,15 @@
 ---
 /**
  * #1079 / #873。エディタを隠す操作は見本のスイッチで再現する。
- * 案を選んだら #673 の出力窓へ移し、この試行は消す (ADR 0114)。
+ * 選んだ演出はこのブラウザに記憶する (#1083)。#673 の出力窓へ移したら、この試行は消す (ADR 0114)。
  */
 import DesignTrial from "../DesignTrial.astro";
 import DesignTrialOption from "../DesignTrialOption.astro";
 import { readDesignTokens } from "../../lib/ui/design-tokens";
 import tokensCss from "../../styles/tokens.css?raw";
 
-const options = [
-  {
-    label: "A",
-    title: "残像",
-    note: "作品を残し、右下に浮かぶ二つの窓がゆっくり重なります。",
-  },
-  {
-    label: "B",
-    title: "光の軌跡",
-    note: "細い光が画面の縁を巡り、右下の印に戻ります。",
-  },
-  {
-    label: "C",
-    title: "幕間",
-    note: "作品が暗くなり、中央の印を囲む幾何学模様に移ります。",
-  },
-];
+import { scenes } from "./cast-scenes";
+
 const inkScheme = readDesignTokens(tokensCss)
   .filter((token) => token.light !== null)
   .map((token) => `--${token.name}: ${token.value}`)
@@ -37,12 +22,15 @@ const waves = Array.from({ length: 68 }, (_, i) => {
 });
 ---
 
-<DesignTrial
-  id="cast-cue"
-  surface="Cast の出力窓でエディタの非表示を知らせる"
-  issue={873}
->
+<DesignTrial id="cast-cue" surface="Cast の幕間の演出" issue={873}>
   <div class="cue-controls">
+    <p>
+      「この演出を使う」で<a href="#trial-cast-console">Cast の出力設定</a>
+      に反映します。
+      <span data-save-note aria-live="polite">
+        このブラウザに記憶します。
+      </span>
+    </p>
     <label>
       <input type="checkbox" data-editor-hidden checked /> エディタが非表示
     </label>
@@ -88,7 +76,7 @@ const waves = Array.from({ length: 68 }, (_, i) => {
       </g>
     </defs>
   </svg>
-  {options.map(({ label, title, note }) => (
+  {scenes.map(({ id, label, title, note }) => (
     <DesignTrialOption label={label} title={title} note={note}>
       <div data-cue={label} style={inkScheme} aria-hidden="true">
         <svg
@@ -153,6 +141,7 @@ const waves = Array.from({ length: 68 }, (_, i) => {
               <circle cx="-184" r="3" fill="currentColor" />
             </svg>
           )}
+          {(id === "stars" || id === "contours") && <canvas data-art={id} />}
           <svg class="cue-mark" viewBox="0 0 60 48">
             {label === "A" && <use class="cue-echo" href="#cue-code" />}
             <use href="#cue-code" />
@@ -160,13 +149,24 @@ const waves = Array.from({ length: 68 }, (_, i) => {
         </div>
         <div class="cue-cover"></div>
       </div>
-      <button
-        type="button"
-        class="button button-dense"
-        aria-label={`案${label}「${title}」を全画面で見る`}
-      >
-        全画面で見る
-      </button>
+      <div class="cue-actions">
+        <label>
+          <input
+            type="radio"
+            name="cast-cue"
+            value={id}
+            aria-label={`${title}を使う`}
+          />
+          <span>この演出を使う</span>
+        </label>
+        <button
+          type="button"
+          class="button button-dense"
+          aria-label={`案${label}「${title}」を全画面で見る`}
+        >
+          全画面で見る
+        </button>
+      </div>
     </DesignTrialOption>
   ))}
   <dialog aria-label="出力窓の見本">
@@ -175,13 +175,59 @@ const waves = Array.from({ length: 68 }, (_, i) => {
 </DesignTrial>
 
 <script>
+  import { mountArt } from "./cast-art";
+
   const trial = document.querySelector<HTMLElement>("#trial-cast-cue")!;
   const samples = [...trial.querySelectorAll<HTMLElement>("[data-cue]")];
   const editor = trial.querySelector<HTMLInputElement>("[data-editor-hidden]")!;
   const black = trial.querySelector<HTMLInputElement>("[data-blackout]")!;
   const dialog = trial.querySelector("dialog")!;
   const screen = trial.querySelector<HTMLElement>("[data-screen]")!;
+  const choices = [
+    ...trial.querySelectorAll<HTMLInputElement>('input[name="cast-cue"]'),
+  ];
+  const control = document.getElementById("cast-intermission");
+  const settings = control instanceof HTMLSelectElement ? control : null;
+  const storageKey = "p5stage:design:cast-cue";
   let current = 0;
+  let unmount: (() => void) | undefined;
+
+  // 試し見の順番 (current) と、出力設定で選んだ演出を分ける。
+  function select(value: string | null) {
+    const choice =
+      choices.find((item) => item.value === value) ??
+      choices.find((item) => item.value === "iris")!;
+    choice.checked = true;
+    if (settings) settings.value = choice.value;
+  }
+  function save(value: string) {
+    select(value);
+    try {
+      localStorage.setItem(storageKey, value);
+      showStorageNote(true);
+    } catch {
+      showStorageNote(false);
+    }
+  }
+  function showStorageNote(saved: boolean) {
+    for (const note of document.querySelectorAll(
+      "#trial-cast-cue [data-save-note], #trial-cast-console [data-save-note]"
+    )) {
+      note.textContent = saved
+        ? "このブラウザに記憶します。"
+        : "保存できないため、このページを開いている間だけ使えます。";
+    }
+  }
+  try {
+    select(localStorage.getItem(storageKey));
+  } catch {
+    select(null);
+    showStorageNote(false);
+  }
+  for (const choice of choices)
+    choice.addEventListener("change", () => save(choice.value));
+  settings?.addEventListener("change", () => save(settings.value));
+  for (const canvas of trial.querySelectorAll("canvas")) mountArt(canvas);
 
   function update() {
     trial.toggleAttribute("data-visible", !editor.checked);
@@ -199,30 +245,45 @@ const waves = Array.from({ length: 68 }, (_, i) => {
   function show(index: number) {
     current = (index + samples.length) % samples.length;
     const sample = samples[current]!;
+    unmount?.();
     screen.replaceChildren(sample.cloneNode(true));
+    const canvas = screen.querySelector("canvas");
+    unmount = canvas ? mountArt(canvas) : undefined;
     dialog.setAttribute("aria-label", `出力窓の見本、案${sample.dataset.cue}`);
   }
 
-  trial.querySelectorAll("[data-option] button").forEach((button, index) => {
-    button.addEventListener("click", async () => {
-      show(index);
-      dialog.showModal();
-      screen.focus();
-      // 全画面を使えない端末でも、ブラウザの表示領域いっぱいに出す。
-      if (document.fullscreenEnabled) {
-        try {
-          await screen.requestFullscreen();
-        } catch {
-          // 拒否された場合もダイアログのまま比較できる。
-        }
+  async function preview(index: number) {
+    show(index);
+    dialog.showModal();
+    screen.focus();
+    // 全画面を使えない端末でも、ブラウザの表示領域いっぱいに出す。
+    if (document.fullscreenEnabled) {
+      try {
+        await screen.requestFullscreen();
+      } catch {
+        // 拒否された場合もダイアログのまま比較できる。
       }
-    });
+    }
+  }
+  trial.querySelectorAll("[data-option] button").forEach((button, index) => {
+    button.addEventListener("click", () => void preview(index));
   });
+  document
+    .querySelector("[data-cue-preview]")
+    ?.addEventListener("click", () => {
+      editor.checked = true;
+      update();
+      void preview(choices.findIndex((choice) => choice.checked));
+    });
 
   screen.addEventListener("fullscreenchange", () => {
     if (document.fullscreenElement !== screen) dialog.close();
   });
-  dialog.addEventListener("close", () => screen.replaceChildren());
+  dialog.addEventListener("close", () => {
+    unmount?.();
+    unmount = undefined;
+    screen.replaceChildren();
+  });
 
   function close() {
     if (document.fullscreenElement === screen) void document.exitFullscreen();
@@ -309,8 +370,36 @@ const waves = Array.from({ length: 68 }, (_, i) => {
   .cue-defs {
     position: absolute;
   }
-  button {
+  .cue-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--unit);
+    justify-content: space-between;
     margin-top: calc(var(--unit) * 1.5);
+    font-size: var(--text-meta);
+  }
+  .cue-actions label {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--unit) / 2);
+    cursor: pointer;
+  }
+  .cue-actions input {
+    margin: 0;
+  }
+  .cue-actions input:checked + span {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .cue-signal:has(canvas) {
+    background: var(--ink);
+    transition-duration: 1.2s;
   }
 
   dialog {

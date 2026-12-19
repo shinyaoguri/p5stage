@@ -17,6 +17,7 @@
  * 作品の絵は代わりの図形。本物は preview の使い捨てのオリジンの iframe (ADR 0081 決定 4)。
  * 実装する PR (#673) でこのファイルを消す (ADR 0114)。
  */
+import { scenes } from "./cast-scenes";
 import { PAGE_ICONS } from "../../lib/ui/page-icons";
 import DesignTrial from "../DesignTrial.astro";
 import DesignTrialOption from "../DesignTrialOption.astro";
@@ -316,6 +317,27 @@ const CORNERS = [
                         </li>
                       ))}
                     </ul>
+                    <label class="cc-cap" for="cast-intermission">
+                      幕間の演出
+                    </label>
+                    <select id="cast-intermission" class="field field-dense">
+                      {scenes.map(({ id, title }) => (
+                        <option value={id}>{title}</option>
+                      ))}
+                    </select>
+                    <span class="cc-meta" data-save-note>
+                      このブラウザに記憶します。
+                    </span>
+                    <button
+                      type="button"
+                      class="button button-dense"
+                      data-cue-preview
+                    >
+                      全画面で試す
+                    </button>
+                    <a class="cc-meta" href="#trial-cast-cue">
+                      {scenes.length}種類を見比べる
+                    </a>
                     <p class="cc-cap">環境チェック · 知らせ 1 件</p>
                     <ul class="cc-checks">
                       <li>ブラウザ: Chrome</li>
@@ -490,6 +512,7 @@ const CORNERS = [
 
       frame.toggleAttribute("data-black", black);
       part("cover").hidden = !black;
+      $<HTMLButtonElement>("[data-cue-preview]").disabled = black;
       setText("blackout-label", black ? "黒を解く" : "ブラックアウト");
 
       part("black").hidden = !black;
