@@ -1,0 +1,468 @@
+---
+/**
+ * #1079 / #873。エディタを隠す操作は見本のスイッチで再現する。
+ * 案を選んだら #673 の出力窓へ移し、この試行は消す (ADR 0114)。
+ */
+import DesignTrial from "../DesignTrial.astro";
+import DesignTrialOption from "../DesignTrialOption.astro";
+import { readDesignTokens } from "../../lib/ui/design-tokens";
+import tokensCss from "../../styles/tokens.css?raw";
+
+const options = [
+  {
+    label: "A",
+    title: "残像",
+    note: "作品を残し、右下に浮かぶ二つの窓がゆっくり重なります。",
+  },
+  {
+    label: "B",
+    title: "光の軌跡",
+    note: "細い光が画面の縁を巡り、右下の印に戻ります。",
+  },
+  {
+    label: "C",
+    title: "幕間",
+    note: "作品が暗くなり、中央の印を囲む幾何学模様に移ります。",
+  },
+];
+const inkScheme = readDesignTokens(tokensCss)
+  .filter((token) => token.light !== null)
+  .map((token) => `--${token.name}: ${token.value}`)
+  .join("; ");
+
+// 同じ作品の上で合図だけを比べる。波の束の両端を画面の外まで伸ばす。
+const waves = Array.from({ length: 68 }, (_, i) => {
+  const t = i / 67;
+  return `M-120 ${230 + i * 4} C170 ${-390 + i * 17} 370 ${960 - i * 13} 630 ${250 - 140 * Math.sin(t * Math.PI)} S930 ${180 + i * 7} 1120 ${240 + i}`;
+});
+---
+
+<DesignTrial
+  id="cast-cue"
+  surface="Cast の出力窓でエディタの非表示を知らせる"
+  issue={873}
+>
+  <div class="cue-controls">
+    <label>
+      <input type="checkbox" data-editor-hidden checked /> エディタが非表示
+    </label>
+    <label>
+      <input type="checkbox" data-blackout /> ブラックアウト
+    </label>
+    <span role="status">
+      <svg viewBox="0 0 60 48" width="28" height="24" aria-hidden="true">
+        <use href="#cue-code" />
+      </svg>
+      <span data-message>
+        エディタが非表示です。エディタのタブを開いてください。
+      </span>
+    </span>
+    <p>
+      見本では合図に合わせて作品を静止させます。全画面では ← →
+      で案を切り替え、Space で非表示と復帰、B でブラックアウト、Esc
+      で終了。タップは左右で前後、中央で終了します。
+    </p>
+  </div>
+
+  <svg
+    class="cue-defs"
+    width="0"
+    height="0"
+    aria-hidden="true"
+    style={inkScheme}
+  >
+    <defs>
+      <g id="cue-code" fill="none" stroke="currentColor" stroke-width="2.5">
+        <path d="M6 6H54V42H6Z M19 18L13 24 19 30 M41 18L47 24 41 30 M34 13L26 35" />
+      </g>
+      <linearGradient id="cue-silk" x1="0" y1="0" x2="1" y2=".35">
+        <stop stop-color="var(--info)" />
+        <stop offset=".38" stop-color="var(--accent)" />
+        <stop offset=".64" stop-color="var(--paper)" />
+        <stop offset="1" stop-color="var(--info)" />
+      </linearGradient>
+      <g id="cue-waves" fill="none" stroke="url(#cue-silk)" stroke-width="1.35">
+        {waves.map((d) => (
+          <path d={d} />
+        ))}
+      </g>
+    </defs>
+  </svg>
+  {options.map(({ label, title, note }) => (
+    <DesignTrialOption label={label} title={title} note={note}>
+      <div data-cue={label} style={inkScheme} aria-hidden="true">
+        <svg
+          class="cue-work"
+          viewBox="0 0 1000 562"
+          preserveAspectRatio="xMidYMid slice"
+        >
+          <use href="#cue-waves" />
+          <use
+            href="#cue-waves"
+            transform="translate(1000 562) rotate(180)"
+            opacity=".32"
+          />
+        </svg>
+        <div class="cue-signal">
+          {label === "B" && (
+            <svg class="cue-track" fill="none" stroke="currentColor">
+              <rect
+                x="5%"
+                y="8%"
+                width="90%"
+                height="84%"
+                pathLength="100"
+                stroke-opacity=".25"
+              />
+              {[1, 2, 3].map((i) => (
+                <rect
+                  class="cue-ray"
+                  x="5%"
+                  y="8%"
+                  width="90%"
+                  height="84%"
+                  pathLength="100"
+                  stroke-dasharray={`${i * i} ${100 - i * i}`}
+                  stroke-width="2"
+                  stroke-opacity={1 / i}
+                />
+              ))}
+            </svg>
+          )}
+          {label === "C" && (
+            <svg
+              class="cue-iris"
+              viewBox="-200 -200 400 400"
+              stroke="currentColor"
+              fill="none"
+            >
+              <g class="cue-petals">
+                {Array.from({ length: 36 }, (_, i) => (
+                  <ellipse
+                    rx="122"
+                    ry="70"
+                    cx="53"
+                    transform={`rotate(${i * 10})`}
+                    stroke-opacity=".62"
+                    stroke-width=".8"
+                  />
+                ))}
+              </g>
+              <circle r="184" stroke-dasharray="1 5" />
+              <circle cx="184" r="3" fill="currentColor" />
+              <circle cx="-184" r="3" fill="currentColor" />
+            </svg>
+          )}
+          <svg class="cue-mark" viewBox="0 0 60 48">
+            {label === "A" && <use class="cue-echo" href="#cue-code" />}
+            <use href="#cue-code" />
+          </svg>
+        </div>
+        <div class="cue-cover"></div>
+      </div>
+      <button
+        type="button"
+        class="button button-dense"
+        aria-label={`案${label}「${title}」を全画面で見る`}
+      >
+        全画面で見る
+      </button>
+    </DesignTrialOption>
+  ))}
+  <dialog aria-label="出力窓の見本">
+    <div data-screen tabindex="-1"></div>
+  </dialog>
+</DesignTrial>
+
+<script>
+  const trial = document.querySelector<HTMLElement>("#trial-cast-cue")!;
+  const samples = [...trial.querySelectorAll<HTMLElement>("[data-cue]")];
+  const editor = trial.querySelector<HTMLInputElement>("[data-editor-hidden]")!;
+  const black = trial.querySelector<HTMLInputElement>("[data-blackout]")!;
+  const dialog = trial.querySelector("dialog")!;
+  const screen = trial.querySelector<HTMLElement>("[data-screen]")!;
+  let current = 0;
+
+  function update() {
+    trial.toggleAttribute("data-visible", !editor.checked);
+    trial.toggleAttribute("data-black", black.checked);
+    trial.querySelector("[data-message]")!.textContent =
+      (black.checked ? "ブラックアウト中。 " : "") +
+      (editor.checked
+        ? "エディタが非表示です。エディタのタブを開いてください。"
+        : "エディタを表示中");
+  }
+  editor.addEventListener("change", update);
+  black.addEventListener("change", update);
+  update();
+
+  function show(index: number) {
+    current = (index + samples.length) % samples.length;
+    const sample = samples[current]!;
+    screen.replaceChildren(sample.cloneNode(true));
+    dialog.setAttribute("aria-label", `出力窓の見本、案${sample.dataset.cue}`);
+  }
+
+  trial.querySelectorAll("[data-option] button").forEach((button, index) => {
+    button.addEventListener("click", async () => {
+      show(index);
+      dialog.showModal();
+      screen.focus();
+      // 全画面を使えない端末でも、ブラウザの表示領域いっぱいに出す。
+      if (document.fullscreenEnabled) {
+        try {
+          await screen.requestFullscreen();
+        } catch {
+          // 拒否された場合もダイアログのまま比較できる。
+        }
+      }
+    });
+  });
+
+  screen.addEventListener("fullscreenchange", () => {
+    if (document.fullscreenElement !== screen) dialog.close();
+  });
+  dialog.addEventListener("close", () => screen.replaceChildren());
+
+  function close() {
+    if (document.fullscreenElement === screen) void document.exitFullscreen();
+    else dialog.close();
+  }
+
+  screen.addEventListener("click", (event) => {
+    const x = event.clientX / screen.clientWidth;
+    if (x < 1 / 3) show(current - 1);
+    else if (x > 2 / 3) show(current + 1);
+    else close();
+  });
+
+  dialog.addEventListener("keydown", (event) => {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey)
+      return;
+    if (!["ArrowLeft", "ArrowRight", " ", "b", "Escape"].includes(event.key))
+      return;
+    event.preventDefault();
+    if (event.repeat) return;
+    switch (event.key) {
+      case "ArrowLeft":
+        show(current - 1);
+        break;
+      case "ArrowRight":
+        show(current + 1);
+        break;
+      case " ":
+        editor.checked = !editor.checked;
+        update();
+        break;
+      case "b":
+        black.checked = !black.checked;
+        update();
+        break;
+      case "Escape":
+        close();
+        break;
+    }
+  });
+</script>
+
+<style>
+  :global(#trial-cast-cue) {
+    scroll-margin-top: calc(var(--bar-height) + var(--unit));
+  }
+  .cue-controls {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--unit) calc(var(--unit) * 2);
+    font-size: var(--text-meta);
+  }
+
+  .cue-controls label,
+  [role="status"] {
+    display: flex;
+    gap: var(--unit);
+    align-items: center;
+  }
+
+  .cue-controls input {
+    margin: 0;
+  }
+  [role="status"] {
+    color: var(--warn);
+  }
+  [role="status"] svg {
+    flex: none;
+  }
+  :global(#trial-cast-cue[data-visible]) [role="status"] {
+    color: var(--muted);
+  }
+  :global(#trial-cast-cue[data-visible]) [role="status"] svg {
+    display: none;
+  }
+  .cue-controls p {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--muted);
+  }
+
+  .cue-defs {
+    position: absolute;
+  }
+  button {
+    margin-top: calc(var(--unit) * 1.5);
+  }
+
+  dialog {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: none;
+    margin: 0;
+    background: var(--ink);
+    overflow: hidden;
+  }
+  [data-screen],
+  [data-screen] [data-cue] {
+    width: 100%;
+    height: 100%;
+    outline: none;
+    cursor: none;
+    touch-action: manipulation;
+  }
+
+  [data-cue] {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 16/9;
+    container-type: size;
+    background: radial-gradient(
+      ellipse at 45% 50%,
+      color-mix(in srgb, var(--info) 18%, var(--ink)),
+      var(--ink) 75%
+    );
+    color: var(--warn);
+  }
+
+  .cue-work,
+  .cue-signal,
+  .cue-cover,
+  .cue-track {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .cue-work {
+    animation: cue-tide 14s ease-in-out infinite alternate;
+    animation-play-state: paused;
+  }
+  :global(#trial-cast-cue[data-visible]) .cue-work {
+    animation-play-state: running;
+  }
+  @keyframes cue-tide {
+    from {
+      transform: scale(1.18) translateX(-6%) rotate(-3deg);
+    }
+    to {
+      transform: scale(1.18) translateX(6%) rotate(3deg);
+    }
+  }
+
+  .cue-signal {
+    pointer-events: none;
+    transition: opacity 380ms ease;
+  }
+  :global(#trial-cast-cue[data-visible]) .cue-signal {
+    opacity: 0;
+  }
+  .cue-mark {
+    position: absolute;
+    width: clamp(28px, 9cqmin, 112px);
+    overflow: visible;
+    right: 5%;
+    bottom: 8%;
+    background: var(--ink);
+  }
+
+  [data-cue="B"] .cue-mark {
+    translate: 40% 40%;
+  }
+  .cue-echo {
+    opacity: 0.55;
+    transform: translate(-9px, -8px);
+    animation: cue-align 3.6s ease-in-out infinite alternate;
+  }
+  @keyframes cue-align {
+    80%,
+    100% {
+      transform: translate(0, 0);
+    }
+  }
+
+  /* 矩形の起点は左上。半周ずらすと光の先端が印のある右下に戻る。 */
+  .cue-ray {
+    stroke-dashoffset: -41;
+    animation: cue-lap 4.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+  @keyframes cue-lap {
+    from {
+      stroke-dashoffset: -50;
+    }
+    to {
+      stroke-dashoffset: -150;
+    }
+  }
+
+  [data-cue="C"] .cue-signal {
+    background: color-mix(in srgb, var(--ink) 95%, transparent);
+    transition-duration: 1.2s;
+  }
+  .cue-iris,
+  [data-cue="C"] .cue-mark {
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+  }
+  [data-cue="C"] .cue-mark {
+    width: 15cqmin;
+    background: transparent;
+  }
+  .cue-iris {
+    position: absolute;
+    width: 92cqmin;
+    animation: cue-spin 30s linear infinite;
+  }
+  @keyframes cue-spin {
+    to {
+      rotate: 1turn;
+    }
+  }
+  .cue-petals {
+    transform-origin: center;
+    animation: cue-breathe 4.5s ease-in-out infinite alternate;
+  }
+  @keyframes cue-breathe {
+    to {
+      transform: scale(0.8) rotate(-22deg);
+    }
+  }
+
+  .cue-cover {
+    display: none;
+    background: var(--ink);
+  }
+  :global(#trial-cast-cue[data-black]) .cue-cover {
+    display: block;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-cue] * {
+      transition: none;
+      animation: none;
+    }
+  }
+</style>
