@@ -531,6 +531,127 @@ describe("構文エラーの実行を自動保存から外す (#959)", () => {
   });
 });
 
+describe("復元しただけの下書きは自動保存しない (#1057)", () => {
+  const DRAFT = { "index.html": "<!doctype html>", "sketch.js": "// draft" };
+  const EDITED = { "index.html": "<!doctype html>", "sketch.js": "// edited" };
+  const clean = () => Promise.resolve(null);
+
+  /** 作品の版は `FILES`、エディタの中身は下書き (`DRAFT`) で開いた saver。 */
+  function openWithDraft(): {
+    saver: SketchSaver;
+    edit: (files: Record<string, string>) => void;
+  } {
+    let current: Record<string, string> = DRAFT;
+    const saver = new SketchSaver({
+      getFiles: () => current,
+      onState: () => {},
+      sketchId: "SKETCH0000000000",
+    });
+    saver.adopt("SKETCH0000000000", GIST, FILES);
+    saver.markRestored();
+    return {
+      saver,
+      edit: (files) => {
+        current = files;
+        saver.markDirty();
+      },
+    };
+  }
+
+  const sentFiles = (calls: Call[]) =>
+    calls.map((call) => (call.body as { files: unknown }).files);
+
+  it("開いた直後の実行も、編集せずに実行し直した分も送らない。未保存とは言う", async () => {
+    const calls = stubApi();
+    const { saver } = openWithDraft();
+
+    saver.scheduleCheckedSave(DRAFT, clean());
+    await vi.runAllTimersAsync();
+    saver.scheduleCheckedSave(DRAFT, clean());
+    saver.scheduleSave(DRAFT);
+    await vi.runAllTimersAsync();
+
+    expect(calls).toEqual([]);
+    expect(saver.state.status).toBe("dirty");
+    expect(saver.hasUnsentChanges).toBe(true);
+  });
+
+  it("編集したら、次の実行から送る", async () => {
+    const calls = stubApi();
+    const { saver, edit } = openWithDraft();
+    saver.scheduleCheckedSave(DRAFT, clean());
+    await vi.runAllTimersAsync();
+
+    edit(EDITED);
+    saver.scheduleCheckedSave(EDITED, clean());
+    await vi.runAllTimersAsync();
+
+    expect(sentFiles(calls)).toEqual([EDITED]);
+  });
+
+  it("構文の答えを待つ間に打っても、打つ前に実行した復元の中身は送らない", async () => {
+    const calls = stubApi();
+    const { saver, edit } = openWithDraft();
+    let answer: (value: null) => void = () => {};
+    saver.scheduleCheckedSave(
+      DRAFT,
+      new Promise<null>((resolve) => {
+        answer = resolve;
+      })
+    );
+
+    edit(EDITED);
+    answer(null);
+    await vi.runAllTimersAsync();
+
+    expect(calls).toEqual([]);
+    expect(saver.hasUnsentChanges).toBe(true);
+  });
+
+  it("編集する前でも、明示の保存は送る", async () => {
+    const calls = stubApi();
+    const { saver } = openWithDraft();
+    saver.scheduleCheckedSave(DRAFT, clean());
+
+    await saver.saveNow();
+    await vi.runAllTimersAsync();
+
+    expect(sentFiles(calls)).toEqual([DRAFT]);
+    expect(saver.state.status).toBe("saved");
+  });
+
+  it("明示の保存が失敗しても、送ると決めた後の実行は送る", async () => {
+    let fail = true;
+    const calls = stubApi({
+      put: () =>
+        fail
+          ? new Response(null, { status: 502 })
+          : Response.json({ gist: GIST }),
+    });
+    const { saver } = openWithDraft();
+    await saver.saveNow();
+    expect(saver.state.status).toBe("error");
+
+    fail = false;
+    saver.scheduleCheckedSave(DRAFT, clean());
+    await vi.runAllTimersAsync();
+
+    expect(sentFiles(calls)).toEqual([DRAFT, DRAFT]);
+    expect(saver.state.status).toBe("saved");
+  });
+
+  it("別の作品を開いたら持ち越さない", async () => {
+    const calls = stubApi();
+    const { saver } = openWithDraft();
+
+    saver.adopt("SKETCH1111111111", GIST, FILES);
+    saver.scheduleCheckedSave(EDITED, clean());
+    await vi.runAllTimersAsync();
+
+    expect(sentFiles(calls)).toEqual([EDITED]);
+  });
+});
+
 describe("一覧に載せない理由 (#551)", () => {
   function holdSaver(): { saver: SketchSaver; holds: unknown[] } {
     const holds: unknown[] = [];
