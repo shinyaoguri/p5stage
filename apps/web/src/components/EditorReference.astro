@@ -1,0 +1,159 @@
+---
+import { P5_VERSION } from "@p5stage/shared";
+import { ICONS } from "../scripts/ui/toolbar-button";
+---
+
+<aside
+  id="reference"
+  class="editor-tool"
+  aria-label="p5.js 資料"
+  data-reading
+  hidden
+>
+  <div class="inspector-head" data-tool-actions>
+    <strong>p5.js 資料</strong>
+    <button
+      id="reference-pin"
+      class="button button-dense"
+      type="button"
+      aria-pressed="false"
+      disabled
+    >
+      固定
+    </button>
+    <button
+      type="button"
+      class="toolbar-btn"
+      id="reference-close"
+      aria-label="資料を閉じる"
+      aria-controls="reference"
+      set:html={ICONS.panelClose}
+    />
+  </div>
+  <div id="reference-body">
+    <div class="lookup" data-tool-actions>
+      <input
+        id="reference-query"
+        class="field"
+        type="search"
+        placeholder="関数名で検索"
+        aria-label="関数名で検索"
+        autocomplete="off"
+        spellcheck="false"
+        disabled
+      />
+      <select
+        id="reference-results"
+        class="field"
+        aria-label="一致する関数"
+        hidden
+      ></select>
+    </div>
+    <p id="reference-status" role="status"></p>
+    <article hidden>
+      <h2></h2>
+      <div id="reference-signatures"></div>
+      <div id="reference-description"></div>
+      <button
+        type="button"
+        class="button button-dense"
+        id="reference-retry"
+        hidden
+      >
+        説明を再試行
+      </button>
+      <a id="reference-official" target="_blank" rel="noopener noreferrer">
+        公式リファレンス ↗
+      </a>
+    </article>
+  </div>
+  <footer>
+    <a
+      href={`https://github.com/processing/p5.js/tree/v${P5_VERSION}`}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      p5.js {P5_VERSION} 型定義
+    </a>
+    <a
+      href={`https://github.com/processing/p5.js/blob/v${P5_VERSION}/license.txt`}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      LGPL-2.1
+    </a>
+  </footer>
+</aside>
+<style>
+  strong {
+    margin-right: auto;
+  }
+  #reference-body {
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: calc(2 * var(--unit));
+    overflow-wrap: anywhere;
+    font-size: 0.8125rem;
+    line-height: 1.55;
+  }
+  .lookup {
+    display: grid;
+    gap: var(--unit);
+  }
+  .field {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  #reference-status {
+    margin: var(--unit) 0 0;
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+  #reference-status:empty {
+    display: none;
+  }
+  h2,
+  #reference-signatures :global(code) {
+    font-family: var(--editor-font-family);
+  }
+  h2 {
+    font-size: 1rem;
+    margin: calc(2 * var(--unit)) 0 var(--unit);
+  }
+  #reference-signatures :global(code) {
+    display: block;
+    font-size: 0.75rem;
+    padding-block: var(--unit);
+    border-bottom: var(--stroke-rule) solid var(--rule);
+  }
+  #reference-description {
+    white-space: pre-line;
+    margin: calc(2 * var(--unit)) 0;
+  }
+  #reference-description :global(pre),
+  #reference-description :global(code) {
+    font: 0.75rem/1.6 var(--editor-font-family);
+  }
+  #reference-description :global(pre) {
+    white-space: pre-wrap;
+    padding: var(--unit);
+    border-left: var(--stroke) solid var(--rule);
+  }
+  footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--unit) calc(2 * var(--unit));
+    font-size: var(--text-label);
+    border-top: var(--stroke-rule) solid var(--rule);
+  }
+  #reference :global(a) {
+    color: inherit;
+    text-underline-offset: 0.2em;
+  }
+  #reference-pin[aria-pressed="true"] {
+    background: var(--fg);
+    color: var(--bg);
+  }
+</style>

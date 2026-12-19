@@ -16,7 +16,18 @@ html {
   --edge: max(0.5rem, var(--editor-padding));
 }
 #editor-root:has(#editor-tools > :not([hidden])) {
+  --tools-width: 4rem;
+}
+#editor-root:has(#inspect-open:not([hidden])) {
   --tools-width: 10rem;
+}
+#editor-root:has(#reference:not([hidden])) {
+  --tools-width: 8rem;
+}
+#editor-tools #reference-open {
+  width: auto;
+  padding-inline: var(--unit);
+  font: var(--text-meta) var(--ui-font-family);
 }
 /* 作品と分割の基準は常にウィンドウ全体。操作面の位置も開閉も影響させない。 */
 #editor-workspace {
@@ -26,12 +37,15 @@ html {
 #editor-root .editor-tool {
   position: absolute;
   z-index: 19;
-  top: calc(var(--editor-top) + 20px);
+  top: calc(var(--editor-top) + var(--file-tabs-height));
   right: var(--inspect-inset);
   width: var(--inspector-width);
   height: min(
     552px,
-    calc(100dvh - var(--editor-top) - 44px - var(--output-space, 0px))
+    calc(
+      100dvh - var(--editor-top) - var(--file-tabs-height) - 24px -
+        var(--output-space, 0px)
+    )
   );
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
