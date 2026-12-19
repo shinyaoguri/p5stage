@@ -303,6 +303,11 @@ export class SketchSaver {
    */
   #conflicted = false;
   #dirty = false;
+  /**
+   * 画面の中身が、開いたときに下書きから戻したままか (#1057)。立っている間の実行は
+   * 自動保存に回さない。下ろすのは編集 (`markDirty`)・明示の保存・作品の切り替え。
+   */
+  #restoredOnly = false;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #inFlight: Promise<void> | null = null;
   /**
@@ -377,6 +382,7 @@ export class SketchSaver {
   ): void {
     this.#generation += 1;
     this.#sketchId = sketchId;
+    this.#restoredOnly = false;
     this.#gist = gist;
     this.#baseFiles = gist === null ? null : files;
     this.#runToken += 1;
@@ -401,6 +407,7 @@ export class SketchSaver {
     this.#clearTimer();
     this.#generation += 1;
     this.#sketchId = null;
+    this.#restoredOnly = false;
     this.#runToken += 1;
     this.#gist = null;
     this.#savedAt = null;
@@ -507,9 +514,22 @@ export class SketchSaver {
     }
   }
 
+  /**
+   * 開いた作品を、手元の下書きから始めた (#1057 / ADR 0113 の追記)。`adopt` の後に呼ぶ。
+   *
+   * 未送信の変更として扱うが、**本人が編集するまで実行しても自動保存しない**。下書きは
+   * 同じブラウザのタブの間で共有なので、別のタブの書きかけのことがある。開いただけで
+   * Gist へ送らない。明示の保存は編集の前でも送る。
+   */
+  markRestored(): void {
+    this.markDirty();
+    this.#restoredOnly = true;
+  }
+
   /** 内容が変わった。ここでは送らない (送るのは実行か明示の保存)。 */
   markDirty(): void {
     this.#dirty = true;
+    this.#restoredOnly = false;
     // 凍結中はフラグだけ持つ。表示は凍結のまま (どこにも保存しないので「未保存」と
     // 言い直す意味が無い)。
     if (this.#status === "frozen") return;
@@ -530,10 +550,11 @@ export class SketchSaver {
    * 作品だけ、間引いて自動保存する。続けて実行したら最後の実行の中身を送る。
    *
    * 変更が無ければ何もしない。同じ内容でリビジョンを増やしても履歴が読みにくく
-   * なるだけで、GitHub のレート制限を削る意味しか無い。
+   * なるだけで、GitHub のレート制限を削る意味しか無い。下書きから戻したままの中身も
+   * 送らない (#1057。`markRestored`)。
    */
   scheduleSave(files: SketchFiles): void {
-    if (this.#status === "frozen") return;
+    if (this.#status === "frozen" || this.#restoredOnly) return;
     // 外した実行より新しい実行が来た。外したことはもう最後の実行の話ではない (#959)。
     this.#clearSkippedRun();
     if (this.#termsBlocked || this.#conflicted) return;
@@ -567,12 +588,16 @@ export class SketchSaver {
    *   古い実行の中身を送って上書きしうる
    *
    * 答えが来ない・失敗したときは、今までどおり保存する (`SYNTAX_CHECK_TIMEOUT_MS`)。
+   *
+   * 下書きから戻したままの中身か (#1057) は、答えが着いた時ではなく**実行した時**に見る。
+   * 待つ間に打たれても、実行したのは戻したままの中身なので送らない。
    */
   scheduleCheckedSave(
     files: SketchFiles,
     verdict: Promise<SkippedRun | null>
   ): void {
     const token = this.#runToken;
+    const restoredOnly = this.#restoredOnly;
     const answer = new Promise<SkippedRun | null>((resolve) => {
       const timer = setTimeout(() => resolve(null), SYNTAX_CHECK_TIMEOUT_MS);
       verdict.then(
@@ -590,8 +615,8 @@ export class SketchSaver {
       .then(() => answer)
       .then((reason) => {
         if (token !== this.#runToken) return;
-        if (reason === null) this.scheduleSave(files);
-        else this.skipRun(reason);
+        if (reason !== null) this.skipRun(reason);
+        else if (!restoredOnly) this.scheduleSave(files);
       });
   }
 
@@ -648,6 +673,8 @@ export class SketchSaver {
     this.#clearSkippedRun();
     // 明示の保存は、同意が要ると断られた後でも送る (同意した後のやり直しもここを通る)。
     this.#termsBlocked = false;
+    // 戻した下書きを送ると本人が決めた。以後の実行は普段どおり自動保存する (#1057)。
+    this.#restoredOnly = false;
     // 変わっていないなら送らない。同じ内容のリビジョンは履歴を読みにくくする。
     if (!this.#dirty && this.#gist !== null) return Promise.resolve();
     return this.#save("explicit", meta);

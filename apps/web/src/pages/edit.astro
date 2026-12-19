@@ -1883,8 +1883,9 @@ const presencePingMs = presenceTiming(
       // 読んだ名前は正本に載っている。そのまま送り返すリクエストを省く (#780 — 画面の
       // 名前ではなく読み込んだ名前。下書きから始めると画面は下書きの名前になる)。
       if (opened?.title != null) titleSaver.markSent(sketchId, opened.title);
-      // 下書きから始めた = 保存済みの中身より新しい変更が手元にある。
-      if (start.source === "draft") saver.markDirty();
+      // 下書きから始めた = 保存済みの中身より新しい変更が手元にある。別のタブの書きかけの
+      // こともあるので、本人が編集するまで自動保存はしない (#1057)。
+      if (start.source === "draft") saver.markRestored();
       // 凍結した作品 (ADR 0026)。中身は R2 の最後の版か、それより新しい下書き。
       if (opened?.frozen === true) freezeEditor();
     } else {

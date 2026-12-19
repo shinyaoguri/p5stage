@@ -15,8 +15,10 @@ import {
   readDraftFile,
   readGistFiles,
   replaceEditorContent,
+  saveAgain,
   saveButton,
   saveNewSketch,
+  toasts,
 } from "./helpers";
 
 async function gistIdOf(page: Page, sketchId: string): Promise<string> {
@@ -103,4 +105,90 @@ test("構文エラーのある実行は自動保存せず、直して実行し�
   expect((await readGistFiles(page.request, gistId))["sketch.js"]).toContain(
     "FIXED_RUN"
   );
+});
+
+/**
+ * 同じブラウザの別のタブで開いた、書きかけの下書き (#1057 / ADR 0113 の追記)。保存済みの
+ * 作品の下書きはタブの間で 1 つなので、2 つ目のタブは 1 つ目の書きかけから始まる。
+ * **開いただけでは Gist へ送らない。**
+ */
+test.describe("別のタブで復元した下書きの自動保存 (#1057)", () => {
+  /** 1 つ目のタブに実行していない書きかけを残し、2 つ目のタブで同じ作品を開く。 */
+  async function openDraftInSecondTab(
+    page: Page,
+    title: string
+  ): Promise<{ second: Page; id: string; gistId: string; puts: string[] }> {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, title, "unlisted");
+    const gistId = await gistIdOf(page, id);
+    await replaceEditorContent(page, "// UNSENT_IN_FIRST_TAB\n");
+    await expect
+      .poll(() => readDraftFile(page))
+      .toContain("UNSENT_IN_FIRST_TAB");
+
+    const second = await page.context().newPage();
+    const puts: string[] = [];
+    second.on("request", (request) => {
+      if (
+        request.method() === "PUT" &&
+        request.url().endsWith(`/api/sketches/${id}/files`)
+      ) {
+        puts.push(request.postData() ?? "");
+      }
+    });
+    await second.goto(`/edit?sketch=${id}`);
+    await expect(toasts(second, "info")).toContainText("下書きを復元しました");
+    await expect(second.locator("#editor")).toContainText(
+      "UNSENT_IN_FIRST_TAB"
+    );
+    await expect(saveButton(second)).toHaveAttribute(
+      "data-save-status",
+      "dirty"
+    );
+    return { second, id, gistId, puts };
+  }
+
+  test("開いただけでは送らず、編集して実行したら送る", async ({ page }) => {
+    const { second, id, gistId, puts } = await openDraftInSecondTab(
+      page,
+      "E2E 別のタブの下書き"
+    );
+
+    // 構文の答えを待つ期限 (5 秒) と間引きの待ち (1.5 秒) を過ぎても送らない。
+    await second.waitForTimeout(7_000);
+    expect(puts).toEqual([]);
+    await expect(saveButton(second)).toHaveAttribute(
+      "data-save-status",
+      "dirty"
+    );
+    expect(
+      (await readGistFiles(page.request, gistId))["sketch.js"]
+    ).not.toContain("UNSENT_IN_FIRST_TAB");
+
+    const autosaved = second.waitForResponse(
+      (response) =>
+        response.request().method() === "PUT" &&
+        response.url().endsWith(`/api/sketches/${id}/files`)
+    );
+    await replaceEditorContent(second, "// EDITED_IN_SECOND_TAB\n");
+    await second.keyboard.press("ControlOrMeta+Enter");
+    expect((await autosaved).status()).toBe(200);
+    expect((await readGistFiles(page.request, gistId))["sketch.js"]).toContain(
+      "EDITED_IN_SECOND_TAB"
+    );
+  });
+
+  test("編集する前でも、保存を押せば送る", async ({ page }) => {
+    const { second, gistId } = await openDraftInSecondTab(
+      page,
+      "E2E 別のタブの下書きを保存"
+    );
+
+    await saveAgain(second);
+
+    expect((await readGistFiles(page.request, gistId))["sketch.js"]).toContain(
+      "UNSENT_IN_FIRST_TAB"
+    );
+  });
 });
