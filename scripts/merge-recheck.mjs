@@ -119,7 +119,7 @@ export function formatComment({ headSha, mainSha, jobUrl, autoMerge }) {
     `- 落ちた検査とログ: ${jobUrl} (ジョブの summary に検査の名前がある)`,
     "",
     "直し方: main を取り込み、手元で落ちた検査を回して直して push します。CI が通ったら auto-merge を掛け直してください。",
-    "ADR・マイグレーションの番号が重なったとき (`check:numbering`) は、空いている番号へファイル名を変え、本文や他のファイルからの参照 (「ADR NNNN」など) も合わせて直します。",
+    "番号が重なったとき (`check:numbering`) は、ADR ならその決定を扱う Issue の番号へ、マイグレーションなら空いている番号へファイル名を変え、本文や他のファイルからの参照 (「ADR NNNN」など) も合わせて直します。",
     "",
     "(#611 / ADR 0094)",
   ].join("\n");
