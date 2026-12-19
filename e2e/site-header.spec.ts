@@ -25,15 +25,17 @@ const VIEWER = "e2e-user";
 const PAGES_WITH_HEADER = [
   "/",
   "/explore",
+  "/stages",
   "/explore/studios",
   "/search?q=" + encodeURIComponent("公開スケッチ"),
   USER_PATH,
   "/tags/e2e-tag",
 ];
 
-/** ナビの行き先 (ADR 0155)。ステージは、ステージのページができてから足す (#1011)。 */
+/** ナビの行き先 (ADR 0155)。 */
 const NAV = [
   { name: "作品", path: "/explore" },
+  { name: "ステージ", path: "/stages" },
   { name: "スタジオ", path: "/explore/studios" },
 ] as const;
 
@@ -80,7 +82,7 @@ test.describe("サイト共通のヘッダー", () => {
   });
 
   for (const path of PAGES_WITH_HEADER) {
-    test(`${path} にロゴ・作品・スタジオ・検索・作るが並ぶ`, async ({
+    test(`${path} にロゴ・作品・ステージ・スタジオ・検索・作るが並ぶ`, async ({
       page,
     }) => {
       await page.goto(path);
@@ -113,6 +115,27 @@ test.describe("サイト共通のヘッダー", () => {
       ).toHaveAttribute("href", "/edit");
     });
   }
+
+  test("作るはスケッチに直行し、ステージは一覧から新しく作る", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const header = siteHeader(page);
+    await expect(
+      header.getByRole("link", { name: "ステージを作る" })
+    ).toHaveCount(0);
+    await header.getByRole("link", { name: "スケッチを作る" }).press("Enter");
+    await expect(page).toHaveURL("/edit");
+    await page.goto("/");
+    await header
+      .getByRole("link", { name: "ステージ", exact: true })
+      .press("Enter");
+    await page.getByRole("link", { name: "ステージを作る" }).press("Enter");
+    await expect(page).toHaveURL("/stages/new");
+    await expect(
+      header.getByRole("link", { name: "ステージ", exact: true })
+    ).not.toHaveAttribute("aria-current");
+  });
 
   for (const [index, { name, path }] of NAV.entries()) {
     test(`「${name}」で ${path} へ行け、そこでは現在地の印が付く`, async ({
@@ -186,7 +209,7 @@ test.describe("サイト共通のヘッダー", () => {
   }
 
   // 広い幅 (48rem 以上) では 1 段 (#473)。高さはエディタの帯 (`--editor-top`) と同じ。
-  for (const width of [820, 1024]) {
+  for (const width of [768, 820, 1024]) {
     test(`${width}px では 1 段で、横にはみ出さない`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/explore");
@@ -203,7 +226,7 @@ test.describe("サイト共通のヘッダー", () => {
   // 狭い幅 (48rem 未満) では、ナビを帯の下の 2 段目に下ろし、窓の幅を等分する (#900 の案 A —
   // ADR 0155)。帯を 1 段に収めた #473 の例外。1 段目は今までどおり 1 段に収め、検索を虫眼鏡に、
   // 作るを「＋作る」に縮める (36rem 未満)。
-  for (const width of [360, 390, 600]) {
+  for (const width of [360, 390, 600, 767]) {
     test(`${width}px ではナビが 2 段目に等分して並び、横にはみ出さない`, async ({
       page,
     }) => {

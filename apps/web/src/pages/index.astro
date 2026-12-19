@@ -10,7 +10,7 @@
  * 見せ、新着カードとタグの集計を 60 秒共有する。閲覧者ごとの違いはヘッダーの
  * ログイン欄だけで、そこは JS が後から描く (`SiteHeader.astro`)。
  *
- * 並びは上から、ヒーロー → ライブ中 → 新着 → 派生が続いている作品 → スタジオ → タグから →
+ * 並びは上から、ヒーロー → ライブ中 → 新着 → 派生が続いている作品 → ステージ → スタジオ → タグから →
  * できること。書き始めるヒーローの下に種類ごとの棚を縦に並べる組み方は、#900 の案 A
  * 「棚を巡る」(ADR 0155)。
  *
@@ -20,7 +20,7 @@
  *   見出しの横の小さな等幅の値にとどめる
  * - **作品の少ない棚は出さない** (ライブ中は 0 件、派生・タグは数件未満)。空の棚で
  *   「誰もいない」を見せない
- * - ただし**種類の入口になる棚 (新着の作品・スタジオ) は、中身が足りなくても見出しと一覧への
+ * - ただし**種類の入口になる棚 (新着の作品・ステージ・スタジオ) は、中身が足りなくても見出しと一覧への
  *   リンクを残し**、カードの代わりに 1 行の案内を出す (ADR 0155)。何の場所かと行き先が、
  *   データの少ない間も消えないようにする。下限 (ADR 0116 決定 3) は変えない
  */
@@ -31,6 +31,7 @@ import { env } from "cloudflare:workers";
 import DerivativeRows from "../components/DerivativeRows.astro";
 import LocalTime from "../components/LocalTime.astro";
 import SketchGrid from "../components/SketchGrid.astro";
+import StageBrowser from "../components/stages/StageBrowser.astro";
 import StudioCards from "../components/StudioCards.astro";
 import TagChips from "../components/TagChips.astro";
 import WebAnalytics from "../components/WebAnalytics.astro";
@@ -41,6 +42,7 @@ import { readPrivacyVersion } from "../lib/legal/config";
 import { loadDerivativeShelf } from "../lib/home/derivative-shelf";
 import { HERO_SKETCH_CODE, HERO_SKETCH_FILE } from "../lib/home/hero-sketch";
 import { loadLiveShelf } from "../lib/home/live-shelf";
+import { loadStageShelf } from "../lib/home/stage-shelf";
 import { loadStudioShelf } from "../lib/home/studio-shelf";
 import { loadTagShelves } from "../lib/home/tag-shelves";
 import { publicCards } from "../lib/sketches/public-cards";
@@ -89,16 +91,18 @@ try {
  * - ライブ中 (#205 / ADR 0037): 作者がいまエディタで開いている公開作品。無ければ null で、
  *   棚ごと (見出しも) 出さない。ライブの棚は開くたびに取得し、新着カードと分ける。
  * - タグから (#453): 人気タグの上位を棚に、残りをチップに。作品の少ないタグは棚にしない
+ * - ステージ (#1106): 公開一覧の先頭。4 件未満なら見出しと案内を残す
  * - スタジオ (#455 / ADR 0116): 公開のスタジオの一覧と同じ並びの先頭。作品の少ない
  *   スタジオは出さず、出すものが無ければ null で、見出しと案内だけを出す (ADR 0155)
  * - 派生が続いている作品 (#454 / ADR 0146): 直近に何人もから派生された作品と、その新しい派生。
  *   数作品に満たなければ null で棚ごと出さない
  */
-const [latest, liveCards, tagShelves, studioShelf, derivativeRows] =
+const [latest, liveCards, tagShelves, stageShelf, studioShelf, derivativeRows] =
   await Promise.all([
     publicCards(env.DB, assetsOrigin(), LATEST_LIMIT),
     loadLiveShelf(env.DB, LIVE_LIMIT, assetsOrigin()),
     loadTagShelves(env.DB, assetsOrigin()),
+    loadStageShelf(env.DB),
     loadStudioShelf(env.DB, Date.now()),
     loadDerivativeShelf(env.DB, Date.now(), assetsOrigin()),
   ]);
@@ -248,6 +252,23 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
           <DerivativeRows rows={derivativeRows} />
         </section>
       )}
+
+      <section class="shelf" aria-labelledby="stages-heading">
+        <div class="shelf-head">
+          <h2 id="stages-heading">ステージ</h2>
+          <a class="shelf-more" href="/stages">
+            すべてのステージを見る
+            <LinkArrow />
+          </a>
+        </div>
+        {stageShelf === null ? (
+          <p class="shelf-about">
+            作品を投影する空間の模型です。一覧から自分のステージも作れます。
+          </p>
+        ) : (
+          <StageBrowser items={stageShelf} shelf />
+        )}
+      </section>
 
       {/* スタジオの棚 (#455)。受付中の回の締切が近いものから。続きは公開のスタジオの一覧へ。
           出せるスタジオが無い間も、見出しと一覧へのリンクに 1 行の案内を添えて残す (ADR 0155) */}

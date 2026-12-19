@@ -4,6 +4,7 @@ import { userPath } from "../../lib/sketches/content";
 import { trustedCastOrigin } from "../../lib/cast/cast-origin";
 interface Props {
   items?: Stage[];
+  shelf?: boolean;
   list?: {
     owner: string | undefined;
     login: string | undefined;
@@ -12,7 +13,7 @@ interface Props {
   stage?: Stage;
   own?: boolean;
 }
-const { items = [], list, stage, own } = Astro.props;
+const { items = [], shelf, list, stage, own } = Astro.props;
 const cast = stage && trustedCastOrigin(Astro.url.origin);
 const mine =
   list?.login && list.login.toLowerCase() === list.owner?.toLowerCase();
@@ -144,7 +145,7 @@ const views = [
       </div>
     </>
   ) : (
-    <div class="rooms">
+    <div class:list={["rooms", { shelf }]}>
       {items.map((room) => (
         <a
           class="room"
@@ -339,6 +340,12 @@ const views = [
   .rooms {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
     gap: calc(3 * var(--unit)) calc(2 * var(--unit));
+  }
+  /* トップの 4 件を 3 + 1 に割らない。一覧と持ち主のページは件数に合わせる。 */
+  @container stage-browser (34rem <= width < 68rem) {
+    .rooms.shelf {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
   .room {
     grid-template-columns: auto 1fr;

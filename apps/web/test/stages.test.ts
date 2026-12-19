@@ -132,3 +132,23 @@ it("一覧を同時刻で区切っても抜けず、持ち主の絞り込みを�
     [a.id, b.id].sort()
   );
 });
+
+it("トップには公開が4件に達したら新しい4件だけを並べる", async () => {
+  const { loadStageShelf } = await import("../src/lib/home/stage-shelf");
+  expect(await loadStageShelf(db)).toBeNull();
+  await createStage(db, 1, input);
+  for (let i = 1; i <= 5; i++) {
+    const stage = await createStage(db, 2, {
+      ...input,
+      visibility: "public",
+      name: "模型" + i,
+    });
+    sql.prepare("UPDATE stages SET updated_at=? WHERE id=?").run(i, stage.id);
+    const shelf = await loadStageShelf(db);
+    if (i < 4) expect(shelf).toBeNull();
+    else
+      expect(shelf?.map((s) => s.name)).toEqual(
+        [i, i - 1, i - 2, i - 3].map((n) => "模型" + n)
+      );
+  }
+});
