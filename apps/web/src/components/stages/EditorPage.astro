@@ -1,0 +1,34 @@
+---
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import type { Stage } from "../../lib/stages/model";
+import StageEditor from "./StageEditor.astro";
+interface Props {
+  stage: Stage | null;
+  status: number;
+  copy: boolean;
+}
+const { status, stage, copy } = Astro.props;
+---
+
+<SiteLayout title="ステージエディタ | p5stage" noindex={true}>
+  <main>
+    {status === 401 ? (
+      <p>ログインするとステージを作成・編集できます。</p>
+    ) : status === 404 ? (
+      <p>ステージが見つかりません。</p>
+    ) : status === 403 ? (
+      <p>
+        持ち主だけが編集できます。
+        <a href={"/stages/new?from=" + stage?.id}>自分のステージに複製する</a>
+      </p>
+    ) : (
+      <StageEditor stage={stage} copy={copy} />
+    )}
+  </main>
+</SiteLayout>
+<style>
+  main {
+    padding: var(--page-gutter);
+    min-width: 0;
+  }
+</style>

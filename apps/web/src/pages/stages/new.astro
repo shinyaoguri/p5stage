@@ -1,0 +1,11 @@
+---
+import EditorPage from "../../components/stages/EditorPage.astro";
+import { editorPage } from "../../lib/stages/editor-page";
+export const prerender = false;
+const from = Astro.url.searchParams.get("from");
+const props = await editorPage(Astro.request, from, !!from);
+Astro.response.headers.set("Cache-Control", "private, no-store");
+Astro.response.status = props.status;
+---
+
+<EditorPage {...props} />
