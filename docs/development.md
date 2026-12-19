@@ -373,8 +373,9 @@ main は誰も検査していない (番号の重複 #378、stylelint の一覧 
 ワークフロー (`scripts/recheck-merged.sh`・`scripts/merge-recheck.mjs`・ADR 0094) が、開いている PR を
 新しい main と合わせて verify の決定論的な検査 (e2e は除く) で回し直す。main だけなら通るのに合わせると
 落ちる PR は、auto-merge を外してコメントする。コメントが付いたら main を取り込み、落ちた検査 (ジョブの
-summary に名前がある) を手元で直して push し、auto-merge を掛け直す。番号が重なったときは空いている番号へ
-振り直し、「ADR NNNN」の参照も直す。
+summary に名前がある) を手元で直して push し、auto-merge を掛け直す。番号が重なったときは、ADR なら
+その決定を扱う Issue の番号へ (ADR 0000 の追記)、マイグレーションなら空いている番号へ振り直し、
+「ADR NNNN」などの参照も直す。
 
 組み合わせで main が壊れたときは、直す Issue か PR にラベル `semantic-conflict` を付ける。Organization へ
 移して merge queue を使うかの判断に、この数を使う (条件は ADR 0094)。
