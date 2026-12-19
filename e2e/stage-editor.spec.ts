@@ -30,6 +30,57 @@ const coverage = async (app: Locator) =>
   Number(await app.getAttribute("data-coverage"));
 
 test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
+  test("外枠なしで窓の幅と高さを使い、リサイズに模型が追従する", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    const viewport = part(app, "viewport");
+    await part(app, "tree").locator('button[data-code="PJ1"]').click();
+    for (const height of [640, 940]) {
+      await page.setViewportSize({ width: 1280, height });
+      await expect(app).toHaveCSS("border-width", "0px");
+      expect(await app.boundingBox()).toEqual({
+        x: 0,
+        y: 0,
+        width: 1280,
+        height,
+      });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollHeight)
+      ).toBe(height);
+      await expect(part(app, "shelf")).toBeInViewport({ ratio: 1 });
+      await expect(
+        part(app, "inspector").locator('[data-k="px"]')
+      ).toBeVisible();
+      const view = await viewport.boundingBox();
+      expect(view!.height).toBeGreaterThan(height - 150);
+    }
+  });
+
+  test("一覧から作成画面へ移ってもトップへ戻るロゴの位置と大きさが変わらない", async ({
+    page,
+  }) => {
+    await page.goto("/edit");
+    await login(page);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/stages");
+      const mark = page.locator(".bar-logo .logo-mark");
+      const before = await mark.boundingBox();
+      await page.getByRole("link", { name: "ステージを作る" }).click();
+      await expect(page.locator('[data-part="app"]')).toHaveAttribute(
+        "data-ready",
+        "true"
+      );
+      await expect(page.locator(".site-header")).toHaveCount(0);
+      await expect(page.locator(".bar-logo")).toHaveAttribute("href", "/");
+      expect(await mark.boundingBox()).toEqual(before);
+      await expect(
+        page.getByRole("link", { name: "ソースコード" })
+      ).toBeVisible();
+    }
+  });
+
   test("面ごとに、どのプロジェクタから何 % 当たるかが一覧と欄に出る", async ({
     page,
   }) => {
