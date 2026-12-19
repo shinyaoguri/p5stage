@@ -1,4 +1,6 @@
 ---
+import BarLogo from "../BarLogo.astro";
+import { SOURCE_CODE_URL } from "../../lib/site/source";
 import type { Stage } from "../../lib/stages/model";
 import { trustedCastOrigin } from "../../lib/cast/cast-origin";
 interface Props {
@@ -23,268 +25,262 @@ const SHELF = [
 const id = (name: string) => `stage-editor-${name}`;
 ---
 
-<div class="se-sample" data-stage-editor>
-  <div class="se-screen">
-    <div
-      class="se-app"
-      data-part="app"
-      data-initial={JSON.stringify(stage)}
-      data-copy={String(copy)}
-      data-cast={cast}
-      aria-labelledby={id("title")}
-    >
-      <header class="se-bar">
-        <div class="se-head">
-          <p class="se-path" data-part="path">
-            {stage ? (
-              <a href={"/stages/" + stage.id}>
-                {copy ? "複製元 · " + stage.name : "ステージの詳細"}
-              </a>
-            ) : (
-              <a href="/stages">ステージ一覧</a>
-            )}
-          </p>
-          <h1 id={id("title")}>
-            <span data-part="title">
-              {copy
-                ? "ステージを複製"
-                : stage
-                  ? "ステージを編集"
-                  : "ステージを作る"}
-            </span>
-            <small data-part="version"></small>
-          </h1>
-        </div>
-        <div class="se-field se-name">
-          <label for={id("name")}>名前</label>
+<div
+  class="se-app"
+  data-stage-editor
+  data-part="app"
+  data-initial={JSON.stringify(stage)}
+  data-copy={String(copy)}
+  data-cast={cast}
+  aria-labelledby={id("title")}
+>
+  <header class="se-bar">
+    <BarLogo label="p5stage (トップへ)" markOnly />
+    <div class="se-head">
+      <p class="se-path" data-part="path">
+        {stage ? (
+          <a href={"/stages/" + stage.id}>
+            {copy ? "複製元 · " + stage.name : "ステージの詳細"}
+          </a>
+        ) : (
+          <a href="/stages">ステージ一覧</a>
+        )}
+      </p>
+      <h1 id={id("title")}>
+        <span data-part="title">
+          {copy
+            ? "ステージを複製"
+            : stage
+              ? "ステージを編集"
+              : "ステージを作る"}
+        </span>
+        <small data-part="version"></small>
+      </h1>
+    </div>
+    <div class="se-field se-name">
+      <label for={id("name")}>名前</label>
+      <input
+        class="field field-dense"
+        id={id("name")}
+        data-control="name"
+        type="text"
+        maxlength={TITLE_MAX_LENGTH}
+        value={stage?.name ?? "新しいステージ"}
+        autocomplete="off"
+      />
+    </div>
+    <div class="se-field">
+      <label for={id("visibility")}>公開範囲</label>
+      <select
+        class="field field-dense"
+        id={id("visibility")}
+        data-control="visibility"
+        aria-describedby="stage-visibility-note"
+        autocomplete="off"
+      >
+        <option value="public" selected={visibility === "public"}>
+          {visibilityLabel("public")}
+        </option>
+        <option value="unlisted" selected={visibility === "unlisted"}>
+          {visibilityLabel("unlisted")}
+        </option>
+      </select>
+    </div>
+    <div class="se-actions">
+      <p class="se-status" data-part="status" role="status"></p>
+      <button
+        type="button"
+        class="button button-dense button-primary"
+        data-control="save"
+      >
+        保存
+      </button>
+      <button
+        type="button"
+        class="button button-dense"
+        data-control="copy"
+        hidden
+      >
+        複製して保存
+      </button>
+      <button
+        type="button"
+        class="button button-dense"
+        data-control="cast"
+        disabled={!cast}
+      >
+        保存して Cast で開く
+      </button>
+    </div>
+  </header>
+
+  <div class="se-work">
+    <section class="se-col se-scene" aria-labelledby={id("scene-h")}>
+      <div class="se-col-head">
+        <h5 id={id("scene-h")}>シーン</h5>
+        <span data-part="facecount"></span>
+      </div>
+      <p class="se-summary" data-part="summary"></p>
+      <div class="se-tree" data-part="tree"></div>
+      <div class="se-shelf" data-part="shelf">
+        <h5>
+          足す <small>立体の面がそのまま投影面になる</small>
+        </h5>
+        <div class="se-shelf-grid">
+          {SHELF.map((item) => (
+            <button type="button" class="se-add" data-add={item.add}>
+              <Fragment set:html={item.icon} />
+              {item.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            class="se-add"
+            data-import
+            title="外のツール (Blender など) で作った模型を読み込み、それぞれの面を投影面にする"
+          >
+            <Fragment set:html={PAGE_ICONS.importModel} />
+            GLB
+          </button>
           <input
-            class="field field-dense"
-            id={id("name")}
-            data-control="name"
-            type="text"
-            maxlength={TITLE_MAX_LENGTH}
-            value={stage?.name ?? "新しいステージ"}
-            autocomplete="off"
+            type="file"
+            data-model
+            hidden
+            accept=".glb,model/gltf-binary"
           />
         </div>
-        <div class="se-field">
-          <label for={id("visibility")}>公開範囲</label>
-          <select
-            class="field field-dense"
-            id={id("visibility")}
-            data-control="visibility"
-            aria-describedby="stage-visibility-note"
-            autocomplete="off"
-          >
-            <option value="public" selected={visibility === "public"}>
-              {visibilityLabel("public")}
-            </option>
-            <option value="unlisted" selected={visibility === "unlisted"}>
-              {visibilityLabel("unlisted")}
-            </option>
-          </select>
-        </div>
-        <div class="se-actions">
-          <p class="se-status" data-part="status" role="status"></p>
-          <button
-            type="button"
-            class="button button-dense button-primary"
-            data-control="save"
-          >
-            保存
-          </button>
-          <button
-            type="button"
-            class="button button-dense"
-            data-control="copy"
-            hidden
-          >
-            複製して保存
-          </button>
-          <button
-            type="button"
-            class="button button-dense"
-            data-control="cast"
-            disabled={!cast}
-          >
-            保存して Cast で開く
-          </button>
-        </div>
-      </header>
-
-      <div class="se-work">
-        <section class="se-col se-scene" aria-labelledby={id("scene-h")}>
-          <div class="se-col-head">
-            <h5 id={id("scene-h")}>シーン</h5>
-            <span data-part="facecount"></span>
-          </div>
-          <p class="se-summary" data-part="summary"></p>
-          <div class="se-tree" data-part="tree"></div>
-          <div class="se-shelf" data-part="shelf">
-            <h5>
-              足す <small>立体の面がそのまま投影面になる</small>
-            </h5>
-            <div class="se-shelf-grid">
-              {SHELF.map((item) => (
-                <button type="button" class="se-add" data-add={item.add}>
-                  <Fragment set:html={item.icon} />
-                  {item.label}
-                </button>
-              ))}
-              <button
-                type="button"
-                class="se-add"
-                data-import
-                title="外のツール (Blender など) で作った模型を読み込み、それぞれの面を投影面にする"
-              >
-                <Fragment set:html={PAGE_ICONS.importModel} />
-                GLB
-              </button>
-              <input
-                type="file"
-                data-model
-                hidden
-                accept=".glb,model/gltf-binary"
-              />
-            </div>
-          </div>
-        </section>
-
-        <section
-          class="se-viewport"
-          data-part="viewport"
-          aria-label="3D のビュー"
-        >
-          <div class="se-overlay">
-            <div
-              class="se-tools se-views"
-              data-part="views"
-              role="group"
-              aria-label="視点"
-            >
-              <button type="button" data-view="all">
-                全体
-              </button>
-              <button type="button" data-view="seat">
-                客席
-              </button>
-              <button type="button" data-view="top">
-                上
-              </button>
-              <span class="se-tools-label">投影視点</span>
-              <span class="se-tools-sub" data-part="pviews"></span>
-            </div>
-            <div
-              class="se-tools se-modes"
-              data-part="modes"
-              role="group"
-              aria-label="面の色"
-            >
-              <button type="button" data-mode="0">
-                テスト図形
-              </button>
-              <button type="button" data-mode="1">
-                当たり方
-              </button>
-              <button type="button" data-mode="2">
-                面の色分け
-              </button>
-            </div>
-            <p class="se-legend" data-part="legend" hidden>
-              <span>
-                <i class="se-key se-key-none"></i>映らない (影・像の外・裏)
-              </span>
-              <span>
-                <i class="se-key se-key-one"></i>1 台だけ (色 =
-                どのプロジェクタか)
-              </span>
-              <span>
-                <i class="se-key se-key-many"></i>2 台以上が重なる
-              </span>
-            </p>
-          </div>
-          <div
-            class="se-tools se-gizmo"
-            data-part="gizmo-modes"
-            role="group"
-            aria-label="ハンドル"
-            hidden
-          >
-            <button type="button" data-gizmo="translate">
-              移動 (W)
-            </button>
-            <button type="button" data-gizmo="rotate">
-              回転 (E)
-            </button>
-          </div>
-          <p class="se-loading" data-part="loading">
-            3D を読み込んでいます…
-          </p>
-          <p class="se-fallback" data-part="fallback" hidden>
-            この端末では 3D を描けない。面ごとの当たり方は一覧と欄で見られる。
-          </p>
-        </section>
-
-        <section class="se-col se-side" aria-label="選んだ物と出力">
-          <div class="se-inspector" data-part="inspector"></div>
-          <div class="se-pview">
-            <div class="se-col-head">
-              <h5>プロジェクタから見た像</h5>
-              <span>= 出力の 1 枚</span>
-            </div>
-            <div class="se-pview-tabs" data-part="pview-tabs"></div>
-            <div class="se-pview-stage" data-part="pview-stage"></div>
-            <p class="se-pview-cap">
-              <span data-part="pview-cap"></span>
-              <span data-part="pview-res"></span>
-            </p>
-            <ul class="se-pview-list" data-part="pview-list"></ul>
-          </div>
-        </section>
       </div>
-    </div>
+    </section>
+
+    <section class="se-viewport" data-part="viewport" aria-label="3D のビュー">
+      <div class="se-overlay">
+        <div
+          class="se-tools se-views"
+          data-part="views"
+          role="group"
+          aria-label="視点"
+        >
+          <button type="button" data-view="all">
+            全体
+          </button>
+          <button type="button" data-view="seat">
+            客席
+          </button>
+          <button type="button" data-view="top">
+            上
+          </button>
+          <span class="se-tools-label">投影視点</span>
+          <span class="se-tools-sub" data-part="pviews"></span>
+        </div>
+        <div
+          class="se-tools se-modes"
+          data-part="modes"
+          role="group"
+          aria-label="面の色"
+        >
+          <button type="button" data-mode="0">
+            テスト図形
+          </button>
+          <button type="button" data-mode="1">
+            当たり方
+          </button>
+          <button type="button" data-mode="2">
+            面の色分け
+          </button>
+        </div>
+        <p class="se-legend" data-part="legend" hidden>
+          <span>
+            <i class="se-key se-key-none"></i>映らない (影・像の外・裏)
+          </span>
+          <span>
+            <i class="se-key se-key-one"></i>1 台だけ (色 = どのプロジェクタか)
+          </span>
+          <span>
+            <i class="se-key se-key-many"></i>2 台以上が重なる
+          </span>
+        </p>
+      </div>
+      <div
+        class="se-tools se-gizmo"
+        data-part="gizmo-modes"
+        role="group"
+        aria-label="ハンドル"
+        hidden
+      >
+        <button type="button" data-gizmo="translate">
+          移動 (W)
+        </button>
+        <button type="button" data-gizmo="rotate">
+          回転 (E)
+        </button>
+      </div>
+      <p class="se-loading" data-part="loading">
+        3D を読み込んでいます…
+      </p>
+      <p class="se-fallback" data-part="fallback" hidden>
+        この端末では 3D を描けない。面ごとの当たり方は一覧と欄で見られる。
+      </p>
+    </section>
+
+    <section class="se-col se-side" aria-label="選んだ物と出力">
+      <div class="se-inspector" data-part="inspector"></div>
+      <div class="se-pview">
+        <div class="se-col-head">
+          <h5>プロジェクタから見た像</h5>
+          <span>= 出力の 1 枚</span>
+        </div>
+        <div class="se-pview-tabs" data-part="pview-tabs"></div>
+        <div class="se-pview-stage" data-part="pview-stage"></div>
+        <p class="se-pview-cap">
+          <span data-part="pview-cap"></span>
+          <span data-part="pview-res"></span>
+        </p>
+        <ul class="se-pview-list" data-part="pview-list"></ul>
+      </div>
+    </section>
+  </div>
+  <div class="se-note">
+    <p id="stage-visibility-note">
+      限定公開は URL を知る人が閲覧・複製できます。GLB
+      は外部ファイルを含まない静止模型で、1ファイル20MBまでです。
+    </p>
+    <a href={SOURCE_CODE_URL} target="_blank" rel="noopener noreferrer">
+      ソースコード
+    </a>
   </div>
 </div>
-<p id="stage-visibility-note">
-  限定公開は URL を知る人が閲覧・複製できます。GLB
-  は外部ファイルを含まない静止模型で、1ファイル20MBまでです。
-</p>
 <script>
   import { startEditor } from "./editor";
-  const app = document.querySelector<HTMLElement>(
-    '[data-stage-editor] [data-part="app"]'
-  );
+  const app = document.querySelector<HTMLElement>("[data-stage-editor]");
   if (app) void startEditor(app);
 </script>
 <style>
-  .se-sample {
-    min-width: 0;
+  .se-app {
     display: grid;
-    gap: calc(var(--unit) * 2);
+    grid-template-columns: minmax(0, 1fr);
     font-size: var(--text-meta);
     line-height: 1.5;
   }
 
   /* 3D の中身が差し込む要素にも効かせる (差し込んだ要素には Astro の印が付かない)。 */
-  .se-sample :global(:is(p, h1, h5, h6, ul)) {
+  .se-app :global(:is(p, h1, h5, h6, ul)) {
     margin: 0;
   }
 
-  .se-sample [hidden] {
+  .se-app [hidden] {
     display: none;
   }
 
-  .se-screen {
-    container: stage-editor / inline-size;
-    min-width: 0;
-  }
-
-  .se-app {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    min-width: 0;
-    border: var(--stroke) solid var(--fg);
-    background: var(--bg);
+  .se-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--unit);
+    padding: calc(var(--unit) / 2) calc(var(--unit) * 1.5);
+    border-top: var(--stroke-rule) solid var(--rule);
+    color: var(--muted);
+    font-size: var(--text-label);
   }
 
   /* ---- 上の帯 ---- */
@@ -294,8 +290,22 @@ const id = (name: string) => `stage-editor-${name}`;
     flex-wrap: wrap;
     gap: var(--unit) calc(var(--unit) * 2);
     align-items: end;
-    padding: calc(var(--unit) * 1.5);
+    /* 共通ヘッダーの1段目とロゴの中心をそろえ、操作が折り返しても動かさない。 */
+    padding: calc(
+        (var(--bar-height) - var(--stroke-rule) - var(--toolbar-btn-size)) / 2
+      )
+      var(--bar-inset) var(--unit);
     border-bottom: var(--stroke-rule) solid var(--rule);
+  }
+
+  .se-bar :global(.bar-logo) {
+    align-self: start;
+  }
+
+  .se-head {
+    min-width: 0;
+    max-width: 15rem;
+    overflow-wrap: anywhere;
   }
 
   .se-path {
@@ -369,7 +379,7 @@ const id = (name: string) => `stage-editor-${name}`;
     border-top: var(--stroke-rule) solid var(--rule);
   }
 
-  .se-sample :global(.se-col-head) {
+  .se-app :global(.se-col-head) {
     display: flex;
     gap: var(--unit);
     justify-content: space-between;
@@ -378,12 +388,12 @@ const id = (name: string) => `stage-editor-${name}`;
     border-bottom: var(--stroke-rule) solid var(--rule);
   }
 
-  .se-sample :global(.se-col-head h5) {
+  .se-app :global(.se-col-head h5) {
     font-size: var(--text-meta);
   }
 
-  .se-sample :global(.se-col-head span),
-  .se-sample :global(.se-muted) {
+  .se-app :global(.se-col-head span),
+  .se-app :global(.se-muted) {
     color: var(--muted);
     font-size: var(--text-label);
   }
@@ -396,10 +406,16 @@ const id = (name: string) => `stage-editor-${name}`;
     background: var(--ink);
   }
 
-  @container stage-editor (width >= 52rem) {
+  @media (width >= 52rem) {
+    .se-app {
+      height: 100dvh;
+      /* 低い窓では操作欄が潰れない高さを残し、ページを縦にスクロールさせる。 */
+      grid-template-rows: auto minmax(20rem, 1fr) auto;
+    }
+
     .se-work {
       grid-template-columns: 15rem minmax(0, 1fr) 17rem;
-      height: 38rem;
+      grid-template-rows: minmax(0, 1fr);
     }
 
     .se-col {
@@ -413,7 +429,7 @@ const id = (name: string) => `stage-editor-${name}`;
     }
 
     .se-side {
-      grid-template-rows: minmax(0, 1fr) auto;
+      grid-template-rows: minmax(0, 1fr) fit-content(60%);
       border-left: var(--stroke-rule) solid var(--rule);
     }
 
@@ -422,11 +438,8 @@ const id = (name: string) => `stage-editor-${name}`;
       aspect-ratio: auto;
     }
 
-    .se-tree {
-      max-height: none;
-    }
-
-    .se-inspector {
+    .se-inspector,
+    .se-pview {
       overflow: auto;
     }
   }
@@ -536,7 +549,7 @@ const id = (name: string) => `stage-editor-${name}`;
     font-size: var(--text-label);
   }
 
-  .se-sample :global(.se-key) {
+  .se-app :global(.se-key) {
     display: inline-block;
     width: 10px;
     height: 10px;
@@ -544,7 +557,7 @@ const id = (name: string) => `stage-editor-${name}`;
     vertical-align: -1px;
   }
 
-  .se-sample :global(.se-key-one) {
+  .se-app :global(.se-key-one) {
     background: linear-gradient(
       90deg,
       var(--accent) 0 25%,
@@ -554,11 +567,11 @@ const id = (name: string) => `stage-editor-${name}`;
     );
   }
 
-  .se-sample :global(.se-key-many) {
+  .se-app :global(.se-key-many) {
     background: var(--paper);
   }
 
-  .se-sample :global(.se-key-none) {
+  .se-app :global(.se-key-none) {
     border: var(--stroke-rule) dashed var(--danger);
     background: color-mix(in srgb, var(--danger) 35%, var(--ink));
   }
@@ -575,8 +588,13 @@ const id = (name: string) => `stage-editor-${name}`;
     font-size: var(--text-label);
   }
 
+  @media (width < 52rem) {
+    .se-tree {
+      max-height: 22rem;
+    }
+  }
+
   .se-tree {
-    max-height: 22rem;
     padding-bottom: var(--unit);
     overflow: auto;
   }
@@ -643,12 +661,12 @@ const id = (name: string) => `stage-editor-${name}`;
     text-overflow: ellipsis;
   }
 
-  .se-sample :global(.se-chips) {
+  .se-app :global(.se-chips) {
     display: flex;
     gap: 3px;
   }
 
-  .se-sample :global(.se-chip) {
+  .se-app :global(.se-chip) {
     min-width: 2.6rem;
     padding: 0 3px;
     border: var(--stroke-rule) solid var(--se-c, var(--muted));
@@ -659,18 +677,18 @@ const id = (name: string) => `stage-editor-${name}`;
     text-align: right;
   }
 
-  .se-sample :global(.se-chip-none) {
+  .se-app :global(.se-chip-none) {
     --se-c: var(--danger);
 
     min-width: 0;
     border-style: dashed;
   }
 
-  .se-sample :global(.se-chip-sum) {
+  .se-app :global(.se-chip-sum) {
     border-color: var(--rule);
   }
 
-  .se-sample :global(.se-swatch) {
+  .se-app :global(.se-swatch) {
     display: inline-block;
     width: 10px;
     height: 10px;
