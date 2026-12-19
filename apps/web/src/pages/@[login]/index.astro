@@ -15,6 +15,8 @@
  */
 import { env } from "cloudflare:workers";
 
+import StageBrowser from "../../components/stages/StageBrowser.astro";
+import { listStagePage } from "../../lib/stages/store";
 import ActivityTimeline from "../../components/ActivityTimeline.astro";
 import ProfileFrame from "../../components/ProfileFrame.astro";
 import SketchGrid from "../../components/SketchGrid.astro";
@@ -88,7 +90,7 @@ const paged = cursor.kind === "after";
 
 // サイドバーと活動 (作品年表) は人の情報なので、続きのページでも同じものを出す。
 const today = tokyoDate(Date.now());
-const [page, sketchCount, topTags, timelineSketches, headline] =
+const [page, sketchCount, topTags, timelineSketches, headline, stages] =
   await Promise.all([
     listPublicSketchesByOwner(
       env.DB,
@@ -105,6 +107,7 @@ const [page, sketchCount, topTags, timelineSketches, headline] =
     ),
     // 見出しの作品 (#493)。人の情報なので、続きのページでも出す。
     loadHeadlineView(env.DB, user.id, assetsOrigin()),
+    paged ? null : listStagePage(env.DB, user.login, null, 3),
   ]);
 
 const cards = toSketchCards(page.items, assetsOrigin());
@@ -166,5 +169,16 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
         <SketchGrid cards={cards} showAuthor={false} nextHref={nextHref} />
       )}
     </section>
+    {stages && stages.items.length > 0 && (
+      <section id="public-stages" aria-labelledby="stages-heading">
+        <h2 id="stages-heading" class="profile-section-heading">
+          公開中のステージ
+        </h2>
+        <StageBrowser items={stages.items} />
+        {stages.after && (
+          <a href={"/stages?owner=" + user.login}>すべての公開ステージを見る</a>
+        )}
+      </section>
+    )}
   </ProfileFrame>
 </SiteLayout>

@@ -1,78 +1,111 @@
-import { expect, test } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { expect, test, type Page } from "@playwright/test";
+import { login } from "./helpers";
+import { WEB_ORIGIN, CAST_ORIGIN } from "./origins";
+import { exhibition } from "./stage-example";
 
-for (const width of [1280, 768, 390]) {
-  test(
-    "ステージの一覧と詳細で同じ模型の視点と権限を比べる " + width,
-    async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/design#trial-stage-pages");
-      for (const option of ["A", "B"]) {
-        const sample = page.locator(
-          '#trial-stage-pages [data-option="' + option + '"]'
-        );
-        const open = sample.locator("[data-open-stage]");
-        const detail = sample.locator("[data-stage-detail]:visible");
-        const fits = async () =>
-          expect(
-            await sample.evaluate((el) => el.scrollWidth - el.clientWidth)
-          ).toBeLessThanOrEqual(1);
-        await expect(open).toHaveCount(3);
-        await expect(sample).not.toContainText("非掲載の倉庫");
-        await fits();
-        if (width === 1280) {
-          const aligned = await open.first().evaluate((row) => {
-            const center = (item: Element) => {
-              const r = item.getBoundingClientRect();
-              return r.top + r.height / 2;
-            };
-            const ys = Array.from(
-              row.querySelectorAll("strong,.who,.spec"),
-              center
-            );
-            return Math.max(...ys) - Math.min(...ys) < 1;
-          });
-          expect(aligned).toBe(option === "B");
-        }
-        await open.first().focus();
-        await page.keyboard.press("Enter");
-        await expect(detail).toContainText("白い箱");
-        const model = await detail.locator(".model").boundingBox();
-        const info = await detail.locator(".info").boundingBox();
-        expect(model && info && info.x >= model.x + model.width - 1).toBe(
-          width === 1280 && option === "B"
-        );
-        await fits();
-        await expect(
-          detail.getByRole("button", { name: "編集する" })
-        ).toHaveCount(0);
-        await detail.getByRole("button", { name: "上から" }).click();
-        await expect(detail.locator('[data-view="top"]')).toBeVisible();
-        await detail.getByRole("button", { name: "複製する" }).click();
-        await expect(sample.getByRole("status")).toContainText("白い箱");
-        await detail.getByRole("button", { name: "Cast で開く" }).click();
-        await expect(sample.getByRole("status")).toContainText("Cast");
-        await fits();
-        await page.keyboard.press("Escape");
-        await expect(open.first()).toBeFocused();
-        await sample
-          .getByRole("button", { name: "自分の公開ステージ" })
-          .click();
-        await expect(sample.locator("[data-open-stage]:visible")).toHaveCount(
-          1
-        );
-        await sample.locator("[data-open-stage]:visible").click();
-        await expect(
-          detail.getByRole("button", { name: "編集する" })
-        ).toBeVisible();
-        await detail.getByRole("button", { name: "一覧に戻る" }).click();
-        await sample.getByLabel("公開ステージがない場合").check();
-        await expect(sample.locator("[data-open-stage]:visible")).toHaveCount(
-          0
-        );
-        await sample.getByRole("button", { name: "ステージを作る" }).click();
-        await expect(sample.getByRole("status")).toContainText("/stages/new");
-        await fits();
-      }
-    }
-  );
+async function save(page: Page, visibility: string) {
+  const name = "白い箱 " + randomUUID().slice(0, 8);
+  const res = await page.request.post("/api/stages", {
+    headers: { Origin: WEB_ORIGIN },
+    data: { name, visibility, scene: exhibition },
+  });
+  expect(res.status()).toBe(201);
+  return (await res.json()) as { owner: string; name: string; id: string };
 }
+test("公開だけを一覧と持ち主に掲載し、限定公開は URL から複製できる", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const stage = await save(page, "public");
+  const hidden = await save(page, "unlisted");
+  await page.goto("/stages");
+  const mine = page.getByRole("link", { name: "自分の公開ステージ" });
+  await mine.click();
+  const link = page.getByRole("link", { name: new RegExp(stage.name) }).first();
+  await expect(link).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(hidden.name);
+  await expect(link.locator("[data-stage-diagram]")).toHaveAttribute(
+    "data-ready",
+    "true"
+  );
+  await link.press("Enter");
+  await expect(page).toHaveURL(WEB_ORIGIN + "/stages/" + stage.id);
+  await expect(page.getByRole("link", { name: "編集する" })).toHaveAttribute(
+    "href",
+    "/stages/" + stage.id + "/edit"
+  );
+  await expect(page.getByRole("link", { name: "Cast で開く" })).toHaveAttribute(
+    "href",
+    CAST_ORIGIN + "/?stage=" + stage.id
+  );
+  await expect(page.locator("[data-stage-info]")).toContainText(
+    "1920 × 1080 (16∶9)"
+  );
+  await page.getByRole("link", { name: "一覧に戻る" }).click();
+  await expect(page).toHaveURL(
+    WEB_ORIGIN + "/stages?owner=" + stage.owner + "#stage-" + stage.id
+  );
+  await expect(link).toBeFocused();
+  await link.press("Enter");
+  await page
+    .getByRole("link", { name: "@" + stage.owner, exact: true })
+    .click();
+  await expect(page.locator("#public-stages")).toContainText(stage.name);
+  await expect(page.locator("body")).not.toContainText(hidden.name);
+  await page.context().clearCookies();
+  const res = await page.goto("/stages/" + hidden.id);
+  expect(res?.headers()["cache-control"]).toContain("no-store");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+    "content",
+    /noindex/
+  );
+  await expect(page.getByRole("heading", { name: hidden.name })).toBeVisible();
+  await expect(page.getByRole("link", { name: "編集する" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "複製する" })).toHaveAttribute(
+    "href",
+    "/stages/new?from=" + hidden.id
+  );
+  await page.getByRole("button", { name: "上から" }).press("Enter");
+  await expect(page.locator("[data-stage-diagram]")).toHaveAttribute(
+    "data-view",
+    "top"
+  );
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(WEB_ORIGIN + "/stages");
+  expect((await page.goto("/stages/missing"))?.status()).toBe(404);
+});
+test("模型を並べる一覧 A と、幅に合わせて操作を横と下に置く詳細 B", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const stage = await save(page, "public");
+  for (const width of [1280, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const fits = async () =>
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth
+        )
+      ).toBeLessThanOrEqual(1);
+    await page.goto("/stages");
+    const link = page
+      .getByRole("link", { name: new RegExp(stage.name) })
+      .first();
+    await expect(link).toBeVisible();
+    await fits();
+    await link.click();
+    const diagram = page.locator("[data-stage-diagram]");
+    await expect(diagram).toHaveAttribute("data-ready", "true");
+    const a = await diagram.boundingBox();
+    const b = await page.locator("[data-stage-info]").boundingBox();
+    expect(a && b && b.x >= a.x + a.width - 1).toBe(width === 1280);
+    await fits();
+    await page.getByRole("link", { name: "一覧に戻る" }).click();
+    await expect(
+      page.getByRole("link", { name: "ステージを作る" })
+    ).toHaveAttribute("href", "/stages/new");
+  }
+});

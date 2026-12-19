@@ -8,6 +8,7 @@ import {
   type ProjectorDef,
   type Vec3,
 } from "../../lib/stages/model";
+import { polygons } from "./shapes";
 import { groupFaces, type Surface, type ModelMesh } from "./mesh";
 import { blockers } from "./occlusion";
 import * as THREE from "three";
@@ -387,73 +388,6 @@ export function mountStageEditor(
   const solids: Solid[] = [];
   let faces: Face[] = [];
   let seq = 0;
-  const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-
-  function polygons(s: Solid): [string, THREE.Vector3[]][] {
-    const p = s.params;
-    const P = (k: string) => p[k] ?? 0;
-    if (s.kind === "box" || s.kind === "prism") {
-      const hx = P("w") / 2,
-        hy = P("h") / 2,
-        hz = P("d") / 2;
-      const back: [string, THREE.Vector3[]] = [
-        "後",
-        [v(hx, -hy, -hz), v(-hx, -hy, -hz), v(-hx, hy, -hz), v(hx, hy, -hz)],
-      ];
-      if (s.kind === "box") {
-        return [
-          [
-            "前",
-            [v(-hx, -hy, hz), v(hx, -hy, hz), v(hx, hy, hz), v(-hx, hy, hz)],
-          ],
-          [
-            "上",
-            [v(-hx, hy, hz), v(hx, hy, hz), v(hx, hy, -hz), v(-hx, hy, -hz)],
-          ],
-          [
-            "左",
-            [
-              v(-hx, -hy, -hz),
-              v(-hx, -hy, hz),
-              v(-hx, hy, hz),
-              v(-hx, hy, -hz),
-            ],
-          ],
-          [
-            "右",
-            [v(hx, -hy, hz), v(hx, -hy, -hz), v(hx, hy, -hz), v(hx, hy, hz)],
-          ],
-          back,
-        ];
-      }
-      return [
-        [
-          "斜",
-          [v(-hx, -hy, hz), v(hx, -hy, hz), v(hx, hy, -hz), v(-hx, hy, -hz)],
-        ],
-        ["左", [v(-hx, -hy, -hz), v(-hx, -hy, hz), v(-hx, hy, -hz)]],
-        ["右", [v(hx, -hy, hz), v(hx, -hy, -hz), v(hx, hy, -hz)]],
-        back,
-      ];
-    }
-    if (s.kind === "ico") {
-      const g = new THREE.IcosahedronGeometry(P("r"), 0);
-      const a = g.getAttribute("position");
-      const out: [string, THREE.Vector3[]][] = [];
-      for (let i = 0; i < a.count; i += 3) {
-        out.push([
-          String(i / 3 + 1),
-          [0, 1, 2].map((k) => v(a.getX(i + k), a.getY(i + k), a.getZ(i + k))),
-        ]);
-      }
-      g.dispose();
-      return out;
-    }
-    const hw = P("w") / 2,
-      hh = P("h") / 2;
-    return [["", [v(-hw, -hh, 0), v(hw, -hh, 0), v(hw, hh, 0), v(-hw, hh, 0)]]];
-  }
-
   function triArea(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) {
     return (
       new THREE.Vector3()

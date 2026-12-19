@@ -1,0 +1,383 @@
+---
+import type { Stage } from "../../lib/stages/model";
+import { userPath } from "../../lib/sketches/content";
+import { trustedCastOrigin } from "../../lib/cast/cast-origin";
+interface Props {
+  items?: Stage[];
+  list?: {
+    owner: string | undefined;
+    login: string | undefined;
+    next: string | null;
+  };
+  stage?: Stage;
+  own?: boolean;
+}
+const { items = [], list, stage, own } = Astro.props;
+const cast = stage && trustedCastOrigin(Astro.url.origin);
+const mine =
+  list?.login && list.login.toLowerCase() === list.owner?.toLowerCase();
+function aspect(width: number, height: number) {
+  let a = width,
+    b = height;
+  while (b !== 0) [a, b] = [b, a % b];
+  return width / a + "∶" + height / a;
+}
+const views = [
+  ["all", "全体"],
+  ["audience", "客席から"],
+  ["top", "上から"],
+];
+---
+
+<div class:list={["browser", { page: !!(stage || list) }]}>
+  {list && (
+    <>
+      <div class="heading">
+        <h1>ステージ</h1>
+        <a class="button button-dense" href="/stages/new">
+          ステージを作る
+        </a>
+      </div>
+      <div class="strip">
+        <nav class="switch" aria-label="表示するステージ">
+          <a href="/stages" aria-current={!list.owner ? "page" : undefined}>
+            すべて
+          </a>
+          {list.login && (
+            <a
+              href={"/stages?owner=" + list.login}
+              aria-current={mine ? "page" : undefined}
+            >
+              自分の公開ステージ
+            </a>
+          )}
+          {list.owner && !mine && (
+            <a aria-current="page" href={"/stages?owner=" + list.owner}>
+              @{list.owner}
+            </a>
+          )}
+        </nav>
+      </div>
+      {!items.length && <p>公開されたステージはありません。</p>}
+    </>
+  )}
+  {stage ? (
+    <>
+      <a class="back" data-back href="/stages">
+        一覧に戻る
+      </a>
+      <div
+        class="detail"
+        data-stage={stage.id}
+        data-scene={JSON.stringify(stage.scene)}
+      >
+        <div class="model">
+          <canvas
+            class="drawing"
+            width="960"
+            height="544"
+            data-stage-diagram
+            role="img"
+            aria-label={stage.name + " の出力配置"}
+          ></canvas>
+          <div class="strip">
+            <div role="group" aria-label="視点" class="switch">
+              {views.map(([key, caption]) => (
+                <button
+                  type="button"
+                  data-angle={key}
+                  aria-pressed={key === "all"}
+                >
+                  {caption}
+                </button>
+              ))}
+            </div>
+            <span class="key">番号はプロジェクタ</span>
+          </div>
+          <p role="status" data-notice></p>
+        </div>
+        <section class="info" data-stage-info>
+          <div>
+            <h1>{stage.name}</h1>
+            <a class="who" href={userPath(stage.owner)}>
+              @{stage.owner}
+            </a>
+          </div>
+          <div class="specs">
+            <span class="spec" data-face-count></span>
+            <span class="spec">出力 {stage.scene.projectors.length} 台</span>
+            {stage.scene.projectors.map(({ width, height, mount }, i) => (
+              <span class="spec">
+                {i + 1} · {width} × {height} ({aspect(width, height)}) · {mount}
+              </span>
+            ))}
+          </div>
+          <p class="key">
+            {stage.visibility === "public" ? "公開" : "限定公開"} · 版{" "}
+            {stage.version}
+          </p>
+          <div class="actions">
+            {own && (
+              <a
+                class="button button-dense"
+                href={"/stages/" + stage.id + "/edit"}
+              >
+                編集する
+              </a>
+            )}
+            <a
+              class="button button-dense"
+              href={"/stages/new?from=" + stage.id}
+            >
+              複製する
+            </a>
+            {cast && (
+              <a
+                class="button button-primary button-dense"
+                href={cast + "/?stage=" + stage.id}
+              >
+                Cast で開く
+              </a>
+            )}
+          </div>
+        </section>
+      </div>
+    </>
+  ) : (
+    <div class="rooms">
+      {items.map((room) => (
+        <a
+          class="room"
+          id={"stage-" + room.id}
+          href={"/stages/" + room.id}
+          data-stage={room.id}
+          data-scene={JSON.stringify(room.scene)}
+        >
+          <canvas
+            class="drawing"
+            width="960"
+            height="544"
+            data-stage-diagram
+            aria-hidden="true"
+          ></canvas>
+          <strong>{room.name}</strong>
+          <span class="who">
+            @{room.owner}
+            {list?.login === room.owner ? "（自分）" : ""}
+          </span>
+          <span class="spec">出力 {room.scene.projectors.length} 台</span>
+          <span class="spec" data-face-count></span>
+        </a>
+      ))}
+    </div>
+  )}
+  {list?.next && (
+    <a class="back" href={list.next}>
+      次のステージを見る
+    </a>
+  )}
+</div>
+<script>
+  const back = document.querySelector<HTMLAnchorElement>("[data-back]");
+  if (back) {
+    if (document.referrer) {
+      const prior = new URL(document.referrer);
+      if (prior.origin === location.origin && prior.pathname === "/stages") {
+        back.href =
+          prior.pathname +
+          prior.search +
+          "#stage-" +
+          document.querySelector<HTMLElement>("[data-stage]")!.dataset.stage;
+      }
+    }
+    document.addEventListener("keydown", (event) => {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        !document.querySelector("dialog[open]")
+      )
+        back.click();
+    });
+  }
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        observer.unobserve(entry.target);
+        void import("./diagram").then(({ diagram }) =>
+          diagram(entry.target as HTMLElement)
+        );
+      }
+    },
+    { rootMargin: "320px" }
+  );
+  for (const root of document.querySelectorAll("[data-stage][data-scene]"))
+    observer.observe(root);
+</script>
+<style>
+  .page {
+    max-width: var(--page-max-width);
+    margin: auto;
+    padding: calc(4 * var(--unit)) var(--page-gutter);
+  }
+  .browser {
+    overflow-wrap: anywhere;
+  }
+  .room,
+  .switch a {
+    text-decoration: none;
+  }
+  .back {
+    display: inline-block;
+  }
+  .drawing {
+    height: auto;
+    min-width: 0;
+  }
+  .browser {
+    container: stage-browser / inline-size;
+    font-size: var(--text-body);
+    line-height: 1.5;
+  }
+  .browser [hidden] {
+    display: none;
+  }
+  .browser :is(h1, p) {
+    margin: 0;
+  }
+  h1 {
+    font-size: 1.3em;
+    line-height: 1.3;
+  }
+  .heading,
+  .strip,
+  .actions,
+  .specs,
+  .switch {
+    display: flex;
+    align-items: center;
+    gap: var(--unit);
+    flex-wrap: wrap;
+  }
+  .strip,
+  .heading {
+    justify-content: space-between;
+  }
+  .strip {
+    padding-block: calc(1.5 * var(--unit));
+  }
+  .switch {
+    gap: 0;
+  }
+  .switch :is(button, a),
+  .back {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--text-meta);
+    padding: var(--unit);
+    cursor: pointer;
+  }
+  .back {
+    padding-left: 0;
+    text-decoration: underline;
+    text-underline-offset: var(--unit);
+  }
+  .switch :is(button, a):is([aria-pressed="true"], [aria-current="page"]) {
+    color: var(--fg);
+    box-shadow: inset 0 calc(-1 * var(--stroke)) var(--accent);
+  }
+  .browser :is(button, a):focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+  .who,
+  .spec {
+    font-family: var(--code-font-family);
+    font-size: var(--text-meta);
+  }
+  .who,
+  .key,
+  [role="status"] {
+    color: var(--muted);
+  }
+  .key,
+  [role="status"] {
+    font-size: var(--text-meta);
+  }
+  .rooms,
+  .room,
+  .detail,
+  .info {
+    display: grid;
+    min-width: 0;
+  }
+  .room {
+    align-items: center;
+    gap: calc(0.5 * var(--unit)) var(--unit);
+    padding: 0;
+    text-align: left;
+    color: var(--fg);
+    background: transparent;
+    cursor: pointer;
+    border: 0;
+    font: inherit;
+  }
+  .room:hover strong,
+  .back:hover,
+  .switch :is(button, a):hover {
+    color: var(--accent);
+  }
+  .drawing {
+    display: block;
+    width: 100%;
+    background: var(--surface);
+    aspect-ratio: 480/272;
+  }
+  .rooms {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: calc(3 * var(--unit)) calc(2 * var(--unit));
+  }
+  .room {
+    grid-template-columns: auto 1fr;
+    max-width: 34rem;
+  }
+  .room :is(.drawing, strong, .who) {
+    grid-column: 1/-1;
+  }
+  strong {
+    margin-top: var(--unit);
+  }
+  .detail {
+    gap: var(--unit);
+    margin-block: var(--unit) calc(2 * var(--unit));
+  }
+  .model {
+    min-width: 0;
+  }
+  .info {
+    gap: calc(2 * var(--unit));
+    align-content: start;
+  }
+  .info .specs {
+    column-gap: calc(2 * var(--unit));
+  }
+  .info .actions {
+    order: 1;
+  }
+  @container stage-browser (width >= 48rem) {
+    .detail {
+      grid-template-columns: minmax(0, 1fr) minmax(16rem, 32%);
+      gap: calc(3 * var(--unit));
+    }
+    .specs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .specs .spec:nth-child(n + 3) {
+      grid-column: 1/-1;
+    }
+  }
+</style>

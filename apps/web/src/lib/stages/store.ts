@@ -12,6 +12,43 @@ export async function publicStages(db: D1Database, owner?: string) {
   >();
   return rows.results;
 }
+// 一覧には略図用の模型も返す。時刻が同じ行は ID の昇順で続ける。
+export async function listStagePage(
+  db: D1Database,
+  owner?: string,
+  after: string | null = null,
+  limit = 12
+) {
+  const filters = ["s.visibility='public'"];
+  const args: (string | number)[] = [];
+  if (owner !== undefined) {
+    filters.push("u.login=? COLLATE NOCASE");
+    args.push(owner);
+  }
+  const cursor = after?.match(/^(\d{1,15})\.([0-9a-f-]{36})$/);
+  if (cursor) {
+    const time = Number(cursor[1]);
+    filters.push("(s.updated_at<? OR (s.updated_at=? AND s.id>?))");
+    args.push(time, time, cursor[2]!);
+  }
+  const { results } = await db
+    .prepare(
+      `SELECT ${META}, s.scene ${JOIN} WHERE ${filters.join(" AND ")}
+ ORDER BY s.updated_at DESC,s.id LIMIT ?`
+    )
+    .bind(...args, limit + 1)
+    .all<Omit<Stage, "scene"> & { scene: string; updatedAt: number }>();
+  const items = results
+    .slice(0, limit)
+    .map((row) => ({ ...row, scene: JSON.parse(row.scene) as Stage["scene"] }));
+  const last = items.at(-1);
+  return {
+    items,
+    after:
+      results.length > limit && last ? last.updatedAt + "." + last.id : null,
+  };
+}
+
 export async function getStage(
   db: D1Database,
   id: string

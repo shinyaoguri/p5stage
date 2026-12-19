@@ -1,0 +1,29 @@
+---
+import { env } from "cloudflare:workers";
+import SiteLayout from "../../../layouts/SiteLayout.astro";
+import StageBrowser from "../../../components/stages/StageBrowser.astro";
+import { viewerIdOf } from "../../../lib/session/context";
+import { getStage } from "../../../lib/stages/store";
+export const prerender = false;
+Astro.response.headers.set("Cache-Control", "private, no-store");
+const [stage, viewer] = await Promise.all([
+  getStage(env.DB, Astro.params.id ?? ""),
+  viewerIdOf(Astro.request),
+]);
+if (!stage) Astro.response.status = 404;
+---
+
+<SiteLayout
+  title={(stage?.name ?? "ステージが見つかりません") + " | p5stage"}
+  noindex={stage?.visibility !== "public"}
+>
+  <main>
+    {stage ? (
+      <StageBrowser stage={stage} own={stage.ownerId === viewer} />
+    ) : (
+      <p>
+        ステージが見つかりません。<a href="/stages">一覧に戻る</a>
+      </p>
+    )}
+  </main>
+</SiteLayout>
