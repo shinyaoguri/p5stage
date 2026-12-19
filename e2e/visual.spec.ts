@@ -69,9 +69,12 @@ async function capture(
 async function captureMenu(page: Page, path?: string) {
   // scrollIntoView の移動量は整数になり、前の節の高さの端数がメニューの位置に残る。
   // 比較用の撮影だけ、部品の節より前と、節内のメニュー見出しより前をレイアウトから外す。
+  // 後ろの見本と説明は、見出しまでスクロールするための高さを保って隠す (#1077)。
   await page.addStyleTag({
-    content:
-      "#design > :has(~ #components), #components > :has(~ #menu-h) { display: none; }",
+    content: `
+      #design > :has(~ #components), #components > :has(~ #menu-h) { display: none; }
+      #design > #components ~ *, #components > #design-menu ~ * { visibility: hidden; }
+    `,
   });
   await ready(page);
   await page.locator("#menu-h").evaluate((e) => e.scrollIntoView());
@@ -89,7 +92,7 @@ test.describe("画像差分 @shots", () => {
     await page.goto("/design");
     await captureMenu(page);
   });
-  test("メニューの前の行高は差に出ず、ボタンとの間隔は差に出る", async ({
+  test("メニューの前後は差に出ず、枠線とボタンとの間隔は差に出る", async ({
     page,
   }, testInfo) => {
     // PR に載せる画像とは別の場所で、同じ撮影と画素比較を試す (#1066)。
@@ -108,12 +111,41 @@ test.describe("画像差分 @shots", () => {
     await captureMenu(page, after);
     expect((await compareScene(before, after, diff)).kind).toBe("same");
 
+    // 次の見本の種類や並びが変わっても、メニューの比較に混ざらない (#1077)。
+    await page.reload();
+    await page.locator("#design-menu").evaluate((menu) => {
+      const sample = document.createElement("div");
+      sample.style.cssText = "height: 420px; background: white";
+      menu.after(sample);
+    });
+    await captureMenu(page, after);
+    const next = await compareScene(before, after, diff);
+    expect(next.kind, next.detail).toBe("same");
+
+    await page.reload();
+    await page.addStyleTag({
+      content: "#design-menu-dynamic-panel .frame-line { stroke-width: 4px; }",
+    });
+    await captureMenu(page, after);
+    expect((await compareScene(before, after, diff)).kind).toBe("changed");
+
     await page.reload();
     await page
       .locator("#design-menu-dynamic-panel")
       .evaluate((el) => el.style.setProperty("--menu-anchor-gap", "14px"));
     await captureMenu(page, after);
     expect((await compareScene(before, after, diff)).kind).toBe("changed");
+  });
+  test("メニューが固定の撮影範囲を外れたら比較しない", async ({
+    page,
+  }, testInfo) => {
+    await page.goto("/design");
+    await page
+      .locator("#design-menu-dynamic-panel")
+      .evaluate((el) => el.style.setProperty("--menu-anchor-gap", "420px"));
+    await expect(
+      captureMenu(page, testInfo.outputPath("outside.png"))
+    ).rejects.toThrow("menu が撮影範囲外");
   });
   test("同意ダイアログ", async ({ page }) => {
     await openGrid(page);
