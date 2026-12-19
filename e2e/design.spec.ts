@@ -192,6 +192,115 @@ for (const colorScheme of ["light", "dark"] as const) {
   });
 }
 
+test.describe("Cast の出力窓の合図 (#1079)", () => {
+  const trial = "#trial-cast-cue";
+  test("各案から全画面に入り、操作部を映さずに案と状態を切り替える", async ({
+    page,
+  }) => {
+    await page.goto("/design" + trial);
+    const root = page.locator(trial);
+    const screen = root.locator("[data-screen]");
+    const options = root.locator("[data-option]");
+    await expect(options).toHaveCount(3);
+    for (const [index, label] of ["A", "B", "C"].entries()) {
+      const button = options.nth(index).getByRole("button");
+      await button.click();
+      await expect(screen).toHaveJSProperty(
+        "clientWidth",
+        page.viewportSize()!.width
+      );
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            document.fullscreenElement?.hasAttribute("data-screen")
+          )
+        )
+        .toBe(true);
+      await expect(screen.locator("[data-cue]")).toHaveAttribute(
+        "data-cue",
+        label
+      );
+      await expect(screen).toHaveText("");
+      await page.keyboard.press("ArrowRight");
+      await expect(screen.locator("[data-cue]")).toHaveAttribute(
+        "data-cue",
+        ["B", "C", "A"][index]!
+      );
+      await page.keyboard.press("ArrowLeft");
+      await expect(screen.locator("[data-cue]")).toHaveAttribute(
+        "data-cue",
+        label
+      );
+      await page.keyboard.press("Space");
+      await expect(screen.locator(".cue-signal")).toHaveCSS("opacity", "0");
+      await page.keyboard.press("Space");
+      await expect(screen.locator(".cue-signal")).toHaveCSS("opacity", "1");
+      await page.keyboard.press("b");
+      await expect(screen.locator(".cue-cover")).toBeVisible();
+      await page.keyboard.press("b");
+      await expect(screen.locator(".cue-cover")).toBeHidden();
+      await page.evaluate(() => document.exitFullscreen());
+      await expect(screen).toBeHidden();
+      await expect(button).toBeFocused();
+    }
+  });
+
+  test("全画面を使えない端末でも左右と中央のタップで比較を終えられる", async ({
+    page,
+  }) => {
+    await page.addInitScript(() =>
+      Object.defineProperty(document, "fullscreenEnabled", { value: false })
+    );
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.goto("/design" + trial);
+    const root = page.locator(trial);
+    await root.locator('[data-option="A"] button').click();
+    const screen = root.locator("[data-screen]");
+    await expect(screen).toBeVisible();
+    expect(await screen.boundingBox()).toEqual({
+      x: 0,
+      y: 0,
+      width: 390,
+      height: 700,
+    });
+    await screen.click({ position: { x: 20, y: 300 } });
+    await expect(screen.locator('[data-cue="C"] .cue-iris')).toBeVisible();
+    await screen.click({ position: { x: 370, y: 300 } });
+    await expect(screen.locator('[data-cue="A"] .cue-echo')).toBeVisible();
+    await screen.click();
+    await expect(screen).toBeHidden();
+  });
+
+  test("狭い画面で静止した印と対処を残し、非表示を解除すると消す", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/design" + trial);
+    const root = page.locator(trial);
+    const status = root.getByRole("status");
+    await expect(status).toContainText("エディタのタブを開いてください");
+    expect(
+      await root.evaluate((el) => el.scrollWidth - el.clientWidth)
+    ).toBeLessThanOrEqual(0);
+    const samples = root.locator("[data-option] [data-cue]");
+    await expect(samples).toHaveCount(3);
+    for (const sample of await samples.all()) {
+      await expect(sample.locator(".cue-mark")).toBeVisible();
+      expect(
+        await sample.evaluate(
+          (el) => el.getAnimations({ subtree: true }).length
+        )
+      ).toBe(0);
+    }
+    await root.getByLabel("エディタが非表示").uncheck();
+    await expect(status).not.toContainText("開いてください");
+    for (const signal of await samples.locator(".cue-signal").all()) {
+      await expect(signal).toHaveCSS("opacity", "0");
+    }
+  });
+});
+
 test.describe("cast の上演の操作画面の案 D (#943)", () => {
   /** 見本の部品を、`data-part` / `data-control` の名前で引く。 */
   const castConsole = (page: Page) => {

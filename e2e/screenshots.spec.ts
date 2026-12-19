@@ -245,6 +245,14 @@ const SHOTS = [
   },
   { file: "design-light.png", caption: "見本帳 /design (明)" },
   {
+    file: "cast-cue.png",
+    caption: "Cast の出力窓の合図と操作側の案内（残像・光の軌跡・幕間）#1079",
+  },
+  {
+    file: "cast-cue-motion.webp",
+    caption: "Cast の全画面で A → B → C と切り替え、作品に戻る（動き）#1079",
+  },
+  {
     file: "grid-caption.png",
     caption: "作品一覧の左下の札とライブの印（案 A、暗） #990",
   },
@@ -1488,6 +1496,47 @@ test.describe("画面の証跡 @shots", () => {
       path: shotPath("design-light.png"),
       fullPage: true,
     });
+  });
+
+  test("Cast の出力窓の合図 @shots", async ({ page }) => {
+    await page.setViewportSize(MOTION_VIEWPORT);
+    await page.goto("/design#trial-cast-cue");
+    await settle(page);
+    const trial = page.locator("#trial-cast-cue");
+    await trial.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await trial.screenshot({ path: shotPath("cast-cue.png") });
+  });
+
+  test("Cast の出力窓の合図 (動き) @shots", async ({ browser }, testInfo) => {
+    test.setTimeout(60_000);
+    const size = { width: 480, height: 270 };
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: size,
+      recordVideo: { dir: testInfo.outputPath("video"), size },
+    });
+    try {
+      const page = await context.newPage();
+      const startedAt = Date.now();
+      await page.goto("/design#trial-cast-cue");
+      await page.locator("#trial-cast-cue [data-option=A] button").click();
+      await expect(page.locator("[data-screen]:fullscreen")).toBeVisible();
+      const from = (Date.now() - startedAt) / 1000;
+      await page.waitForTimeout(2600);
+      await page.keyboard.press("ArrowRight");
+      await page.waitForTimeout(4800);
+      await page.keyboard.press("ArrowRight");
+      await page.waitForTimeout(2500);
+      await page.keyboard.press("Space");
+      await page.waitForTimeout(1600);
+      await saveMotion(page, testInfo, {
+        file: "cast-cue-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...size },
+      });
+    } finally {
+      await context.close();
+    }
   });
 
   test("作品一覧の左下の札 @shots", async ({ page }) => {
