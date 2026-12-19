@@ -116,3 +116,19 @@ it("GLB の存在と所有者を調べ、同じ模型の容量は一度だけ数
   await finishModel(db, 1, hash);
   expect((await createStage(db, 1, model)).scene.solids[0]?.hash).toBe(hash);
 });
+it("一覧を同時刻で区切っても抜けず、持ち主の絞り込みを引き継げる", async () => {
+  const { listStagePage } = await import("../src/lib/stages/store");
+  const a = await createStage(db, 1, { ...input, visibility: "public" });
+  const b = await createStage(db, 1, { ...input, visibility: "public" });
+  await createStage(db, 1, input);
+  await createStage(db, 2, { ...input, visibility: "public" });
+  sql.exec("UPDATE stages SET updated_at=5000");
+  const first = await listStagePage(db, "ALICE", null, 1);
+  expect(first.items).toHaveLength(1);
+  expect(first.after).toBeTruthy();
+  const second = await listStagePage(db, "alice", first.after, 1);
+  expect(second.after).toBeNull();
+  expect([...first.items, ...second.items].map((stage) => stage.id)).toEqual(
+    [a.id, b.id].sort()
+  );
+});

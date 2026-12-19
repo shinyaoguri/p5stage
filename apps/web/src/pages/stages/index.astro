@@ -1,0 +1,36 @@
+---
+import { env } from "cloudflare:workers";
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import StageBrowser from "../../components/stages/StageBrowser.astro";
+import { currentSession } from "../../lib/session/context";
+import { isGitHubLogin } from "../../lib/sketches/content";
+import { listStagePage } from "../../lib/stages/store";
+export const prerender = false;
+Astro.response.headers.set("Cache-Control", "private, no-store");
+const query = Astro.url.searchParams;
+const owner = query.get("owner") ?? undefined;
+if (owner !== undefined && !isGitHubLogin(owner))
+  return new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+const [page, session] = await Promise.all([
+  listStagePage(env.DB, owner, query.get("after")),
+  currentSession(Astro.request, Date.now()),
+]);
+const next = new URLSearchParams(owner ? { owner } : {});
+if (page.after) next.set("after", page.after);
+---
+
+<SiteLayout title="ステージ | p5stage" noindex={!!owner || query.has("after")}>
+  <main>
+    <StageBrowser
+      items={page.items}
+      list={{
+        owner,
+        login: session?.user.login,
+        next: page.after ? "/stages?" + next : null,
+      }}
+    />
+  </main>
+</SiteLayout>

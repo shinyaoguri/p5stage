@@ -5,6 +5,10 @@ import { exhibition } from "../stage-example";
 import { captureFor, settle, type ShotArea } from "./capture";
 
 const SHOTS = [
+  { file: "stage-list.png", caption: "公開ステージ一覧 A #1101" },
+  { file: "stage-detail.png", caption: "出力の略図と操作を並べる詳細 B #1101" },
+  { file: "stage-detail-mobile.png", caption: "390px のステージ詳細 #1101" },
+  { file: "stage-view.webp", caption: "全体、客席、上からの切り替え #1101" },
   {
     file: "stage-editor.png",
     caption: "ステージエディタの展示室と3台の光 #1095",
@@ -20,6 +24,83 @@ const SHOTS = [
 ] as const;
 const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
 function scenes() {
+  test("ステージ一覧と詳細 @shots", async ({ browser }, info) => {
+    test.setTimeout(90000);
+    const size = { width: 1180, height: 780 };
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: size,
+      recordVideo: { dir: info.outputPath("video"), size },
+    });
+    try {
+      const page = await context.newPage();
+      const started = Date.now();
+      await page.goto("/edit");
+      await login(page);
+      let id = "";
+      for (const [index, name] of [
+        "柱と壁",
+        "箱を重ねる",
+        "展示室 · 白い箱",
+      ].entries()) {
+        const scene = {
+          ...exhibition,
+          solids:
+            index === 0
+              ? exhibition.solids.filter((s) => s.room || s.code === "D")
+              : index === 1
+                ? exhibition.solids.slice(0, 5)
+                : exhibition.solids,
+          projectors: exhibition.projectors.slice(0, index + 1),
+        };
+        const response = await page.request.post("/api/stages", {
+          headers: { Origin: WEB_ORIGIN },
+          data: { name, visibility: "public", scene },
+        });
+        expect(response.status()).toBe(201);
+        id = (await response.json()).id;
+      }
+      await page.goto("/stages");
+      const room = page.locator("#stage-" + id);
+      await expect(room.locator("canvas")).toHaveAttribute(
+        "data-ready",
+        "true"
+      );
+      await settle(page);
+      await page.screenshot({ path: shotPath("stage-list.png") });
+      await room.click();
+      await expect(page.locator("[data-stage-diagram]")).toHaveAttribute(
+        "data-ready",
+        "true"
+      );
+      await settle(page);
+      await page.screenshot({ path: shotPath("stage-detail.png") });
+      const clip = await page.locator(".model").boundingBox();
+      if (!clip) throw new Error("模型を撮影できません");
+      const from = (Date.now() - started) / 1000;
+      await page.waitForTimeout(400);
+      for (const name of ["客席から", "上から", "全体"]) {
+        await page.getByRole("button", { name, exact: true }).click();
+        await page.waitForTimeout(550);
+      }
+      await saveMotion(page, info, { file: "stage-view.webp", from, clip });
+      const narrow = await context.newPage();
+      await narrow.setViewportSize({ width: 390, height: 844 });
+      await narrow.goto("/stages/" + id);
+      await expect(narrow.locator("[data-stage-diagram]")).toHaveAttribute(
+        "data-ready",
+        "true"
+      );
+      await settle(narrow);
+      await narrow.screenshot({
+        path: shotPath("stage-detail-mobile.png"),
+        fullPage: true,
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
   test("3D ステージの編集 @shots", async ({ browser }, info) => {
     test.setTimeout(90000);
     const size = { width: 1280, height: 900 };

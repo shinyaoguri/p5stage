@@ -292,7 +292,9 @@ test("GLB の面をまとめて保存し、再読込後に元の面へ戻せる"
   await expect(checkboxes).toHaveCount(1);
   await app.locator('[data-control="save"]').click();
   await expect(part(app, "status")).toHaveText("保存済み · 版 1");
-  await page.reload();
+  await page.getByRole("link", { name: "ステージの詳細" }).click();
+  await expect(page.locator("[data-face-count]")).toHaveText(/投影面 \d+ 面/);
+  await page.getByRole("link", { name: "編集する" }).click();
   await part(app, "tree")
     .getByRole("button", { name: /board.glb/ })
     .click();

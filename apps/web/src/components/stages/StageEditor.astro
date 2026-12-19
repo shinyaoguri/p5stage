@@ -36,7 +36,13 @@ const id = (name: string) => `stage-editor-${name}`;
       <header class="se-bar">
         <div class="se-head">
           <p class="se-path" data-part="path">
-            {copy ? "複製元 · " + stage?.name : "ステージ"}
+            {stage ? (
+              <a href={"/stages/" + stage.id}>
+                {copy ? "複製元 · " + stage.name : "ステージの詳細"}
+              </a>
+            ) : (
+              <a href="/stages">ステージ一覧</a>
+            )}
           </p>
           <h1 id={id("title")}>
             <span data-part="title">

@@ -13,27 +13,6 @@ import {
 } from "./capture";
 
 const SHOTS = [
-  { file: "stage-list-a.png", caption: "ステージ一覧 A · 模型から探す #1096" },
-  {
-    file: "stage-list-b.png",
-    caption: "ステージ一覧 B · 出力と持ち主で探す #1096",
-  },
-  {
-    file: "stage-page-a.png",
-    caption: "ステージ詳細 A · 模型の下に説明と操作 #1096",
-  },
-  {
-    file: "stage-page-b.png",
-    caption: "ステージ詳細 B · 模型の横に操作 #1096",
-  },
-  {
-    file: "stage-pages-mobile.png",
-    caption: "390px でのステージ一覧 A と B #1096",
-  },
-  {
-    file: "stage-pages-motion.webp",
-    caption: "ステージを開いて視点を変え、一覧に戻る #1096",
-  },
   {
     file: "design-dark.png",
     caption: "見本帳 /design (暗 — トークンと共通部品 #571)",
@@ -89,59 +68,6 @@ const SHOTS = [
 const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
 
 function scenes(): void {
-  test("ステージの一覧と詳細の比較 @shots", async ({ page }) => {
-    await page.setViewportSize({ width: 1152, height: 1080 });
-    await page.goto("/design#trial-stage-pages");
-    await settle(page);
-    const trial = page.locator("#trial-stage-pages");
-    for (const [label, list, detail] of [
-      ["A", "stage-list-a.png", "stage-page-a.png"],
-      ["B", "stage-list-b.png", "stage-page-b.png"],
-    ] as const) {
-      const sample = trial.locator('[data-option="' + label + '"]');
-      await sample.screenshot({ path: shotPath(list) });
-      await sample.locator("[data-open-stage]").first().click();
-      await page.mouse.move(0, 0);
-      await sample.screenshot({ path: shotPath(detail) });
-      await sample.locator("[data-back]:visible").click();
-    }
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.mouse.move(0, 0);
-    await trial.screenshot({ path: shotPath("stage-pages-mobile.png") });
-  });
-  test("ステージの一覧と詳細の往復 @shots", async ({ browser }, info) => {
-    test.setTimeout(90000);
-    const size = { width: 816, height: 760 };
-    const context = await browser.newContext({
-      baseURL: WEB_ORIGIN,
-      viewport: size,
-      recordVideo: { dir: info.outputPath("video"), size },
-    });
-    try {
-      const page = await context.newPage();
-      const started = Date.now();
-      await page.goto("/design#trial-stage-pages");
-      const sample = page.locator("#trial-stage-pages [data-option=B]");
-      await settle(page);
-      await sample.evaluate((el) => el.scrollIntoView({ block: "start" }));
-      const from = (Date.now() - started) / 1000;
-      await page.waitForTimeout(420);
-      await sample.locator("[data-open-stage]").first().click();
-      await page.waitForTimeout(520);
-      await sample.getByRole("button", { name: "上から" }).click();
-      await page.waitForTimeout(520);
-      await page.keyboard.press("Escape");
-      await page.waitForTimeout(360);
-      await saveMotion(page, info, {
-        file: "stage-pages-motion.webp",
-        from,
-        clip: { x: 0, y: 0, ...size },
-      });
-    } finally {
-      await context.close();
-    }
-  });
-
   test("見本帳 @shots", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.emulateMedia({ colorScheme: "dark" });

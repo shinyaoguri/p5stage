@@ -1,0 +1,216 @@
+// 保存した配置の正投影。各札に WebGL コンテキストを作らず、光の届き方は編集画面で扱う。
+import { Euler, MathUtils, Vector3 } from "three";
+import type { StageScene, Vec3 } from "../../lib/stages/model";
+import { polygons } from "./shapes";
+import type { Surface } from "./mesh";
+
+interface Face {
+  points: Vector3[];
+  room: boolean;
+  floor: boolean;
+}
+
+function rotation([x, y, z]: Vec3) {
+  return new Euler(
+    MathUtils.degToRad(x),
+    MathUtils.degToRad(y),
+    MathUtils.degToRad(z),
+    "YXZ"
+  );
+}
+
+export async function diagram(root: HTMLElement) {
+  const canvas = root.querySelector<HTMLCanvasElement>("[data-stage-diagram]")!;
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  const scene = JSON.parse(root.dataset.scene!) as StageScene;
+  const notice = root.querySelector<HTMLElement>("[data-notice]");
+  const tally = root.querySelector<HTMLElement>("[data-face-count]")!;
+  const buttons = root.querySelectorAll<HTMLButtonElement>("[data-angle]");
+  const faces: Face[] = [];
+  const missing = scene.solids.filter((s) => s.hash);
+  let count = 0;
+  function add(s: StageScene["solids"][number], points: Vector3[]) {
+    const offset = new Vector3(...s.pos);
+    const angles = rotation(s.rot ?? [0, 0, 0]);
+    faces.push({
+      room: !!s.room,
+      floor: !!s.floorTone,
+      points: points.map((p) =>
+        p
+          .clone()
+          .multiplyScalar(s.params.scale ?? 1)
+          .applyEuler(angles)
+          .add(offset)
+      ),
+    });
+  }
+  for (const s of scene.solids) {
+    if (s.hash) continue;
+    for (const [, points] of polygons(s)) {
+      add(s, points);
+      count++;
+    }
+  }
+  function draw(view = "all") {
+    const ctx = context!;
+    const normal =
+      view === "top"
+        ? new Vector3(0, 1, 0)
+        : view === "audience"
+          ? new Vector3(
+              scene.seat[0] + 0.3,
+              0.45,
+              scene.seat[2] + 2.2
+            ).normalize()
+          : new Vector3(5, 4, 9).normalize();
+    if (!normal.lengthSq()) normal.z = 1;
+    const right = new Vector3(
+      0,
+      Math.abs(normal.y) > 0.999 ? 0 : 1,
+      Math.abs(normal.y) > 0.999 ? -1 : 0
+    )
+      .cross(normal)
+      .normalize();
+    const up = normal.clone().cross(right);
+    const project = (p: Vector3) =>
+      new Vector3(p.dot(right), -p.dot(up), p.dot(normal));
+    const patches = faces
+      .map((face) => {
+        const points = face.points.map(project);
+        return {
+          ...face,
+          points,
+          z: points.reduce((n, p) => n + p.z, 0) / points.length,
+        };
+      })
+      .sort((a, b) => Number(b.room) - Number(a.room) || a.z - b.z);
+    const lamps = scene.projectors.map((p) => {
+      const from = new Vector3(...p.pos);
+      const to = new Vector3(...p.target);
+      if (p.rot)
+        to.set(0, 0, -1)
+          .applyEuler(rotation(p.rot))
+          .multiplyScalar(3)
+          .add(from);
+      return [project(from), project(to)] as const;
+    });
+    const marks = missing.map((s) => project(new Vector3(...s.pos)));
+    const lo = new Vector3(Infinity, Infinity, Infinity);
+    const hi = new Vector3(-Infinity, -Infinity, -Infinity);
+    for (const p of [
+      ...patches.flatMap((f) => f.points),
+      ...lamps.flat(),
+      ...marks,
+    ]) {
+      lo.min(p);
+      hi.max(p);
+    }
+    const { width, height } = canvas;
+    const scale = Math.min(
+      (width - 112) / Math.max(0.01, hi.x - lo.x),
+      (height - 112) / Math.max(0.01, hi.y - lo.y)
+    );
+    const x = (p: Vector3) => width / 2 + (p.x - (lo.x + hi.x) / 2) * scale;
+    const y = (p: Vector3) => height / 2 + (p.y - (lo.y + hi.y) / 2) * scale;
+    const style = getComputedStyle(canvas);
+    const color = (key: string) => style.getPropertyValue("--" + key).trim();
+    ctx.clearRect(0, 0, width, height);
+    ctx.lineJoin = "round";
+    for (const { points, room, floor } of patches) {
+      const a = points[0]!,
+        b = points[1]!,
+        c = points[2]!;
+      const n = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+      if (Math.abs(n.z) < 0.00001) continue;
+      ctx.beginPath();
+      for (const p of points) ctx.lineTo(x(p), y(p));
+      ctx.closePath();
+      ctx.fillStyle = color(floor ? "bg" : "surface");
+      ctx.fill();
+      if (!floor) {
+        ctx.fillStyle = color("fg");
+        ctx.globalAlpha = room
+          ? 0.12
+          : 0.33 + Math.abs(n.y) * 0.34 + Math.abs(n.z) * 0.22;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = color("muted");
+      ctx.stroke();
+    }
+    ctx.font = "600 30px " + color("code-font-family");
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
+    ctx.fillStyle = color("fg");
+    for (const p of marks) ctx.fillText("GLB", x(p), y(p));
+    ctx.strokeStyle = color("accent");
+    ctx.lineWidth = 3;
+    ctx.setLineDash([10, 8]);
+    for (const [a, b] of lamps) {
+      ctx.beginPath();
+      ctx.moveTo(x(a), y(a));
+      ctx.lineTo(x(b), y(b));
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    lamps.forEach(([p], i) => {
+      ctx.fillStyle = color("accent");
+      ctx.beginPath();
+      ctx.arc(x(p), y(p), 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = color("bg");
+      ctx.fillText(String(i + 1), x(p), y(p));
+    });
+    tally.textContent = missing.length
+      ? "GLB " + missing.length + " 点"
+      : "投影面 " + count + " 面";
+    for (const b of buttons)
+      b.setAttribute("aria-pressed", String(b.dataset.angle === view));
+    canvas.dataset.view = view;
+    canvas.dataset.ready = "true";
+  }
+  for (const b of buttons)
+    b.addEventListener("click", () => draw(b.dataset.angle));
+  draw();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () =>
+    draw(canvas.dataset.view)
+  );
+  if (!notice || !missing.length) return;
+  notice.textContent = "GLB を読み込んでいます。";
+  try {
+    const { readModel, groupFaces } = await import("./mesh");
+    const models = new Map<string, Surface[]>();
+    // 巨大な模型や複製の多い配置では略図を位置表示にとどめる。
+    let remaining = 30000;
+    for (const s of [...missing]) {
+      const hash = s.hash!;
+      let surfaces = models.get(hash);
+      if (!surfaces) {
+        const response = await fetch(
+          "/api/stages/" + root.dataset.stage + "/" + hash
+        );
+        if (!response.ok) throw new Error();
+        surfaces = (
+          await readModel(new Uint8Array(await response.arrayBuffer()))
+        ).faces;
+        models.set(hash, surfaces);
+      }
+      const parts = groupFaces(surfaces, s.groups);
+      remaining -= parts.reduce((n, f) => n + f.points.length / 3, 0);
+      if (remaining < 0) break;
+      for (const f of parts)
+        for (let i = 0; i < f.points.length; i += 3)
+          add(s, f.points.slice(i, i + 3));
+      count += parts.length;
+      missing.shift();
+    }
+    notice.textContent = missing.length
+      ? "大きな GLB は位置のみを示しています。"
+      : "";
+  } catch {
+    notice.textContent = "読み込めなかった GLB は位置のみを示しています。";
+  }
+  draw(canvas.dataset.view);
+}

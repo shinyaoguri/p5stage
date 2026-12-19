@@ -123,7 +123,11 @@ export async function startEditor(root: HTMLElement) {
         visibility.value = next.visibility;
         root.querySelector('[data-part="title"]')!.textContent =
           "ステージを編集";
-        root.querySelector('[data-part="path"]')!.textContent = "ステージ";
+        const detail = root.querySelector<HTMLAnchorElement>(
+          '[data-part="path"] a'
+        )!;
+        detail.textContent = "ステージの詳細";
+        detail.href = "/stages/" + next.id;
         history.replaceState(null, "", "/stages/" + next.id + "/edit");
         changed = false;
         copy.hidden = true;
