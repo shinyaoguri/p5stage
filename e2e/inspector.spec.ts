@@ -1,10 +1,16 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import {
   login,
   openEditor,
   saveNewSketch,
   replaceEditorContent,
 } from "./helpers";
+
+async function expectPlainFrame(panel: Locator) {
+  const frame = panel.locator(":scope > svg.frame");
+  await expect(frame.locator(".frame-line")).toHaveCount(4);
+  await expect(frame.locator(".frame-cross")).toHaveCount(0);
+}
 
 test("一枚のインスペクタは作品の寸法を変えず、設定とスクロールを保持する", async ({
   page,
@@ -23,9 +29,10 @@ test("一枚のインスペクタは作品の寸法を変えず、設定とス�
   await page.locator("#project-name").fill("Tidal Lines");
   await expect(title).toHaveText("Tidal Lines");
   const before = await stage.boundingBox();
-  await expect(dock.locator(".frame-cross")).toHaveCount(4);
+  await expectPlainFrame(dock);
   await page.locator("#inspect-side").click();
   expect((await dock.boundingBox())!.x).toBeLessThan(48);
+  await expectPlainFrame(dock);
   expect(await stage.boundingBox()).toEqual(before);
   await page.locator("#inspect-side").click();
   const top = await page.locator("#save").boundingBox();
@@ -43,6 +50,7 @@ test("一枚のインスペクタは作品の寸法を変えず、設定とス�
   expect(await stage.boundingBox()).toEqual(before);
   await page.locator("#inspect-open").click();
   await expect.poll(() => body.evaluate((e) => e.scrollTop)).toEqual(offset);
+  await expectPlainFrame(dock);
   await expect(
     page.locator("#project-screen, #exit-screen, #projection-credit")
   ).toHaveCount(0, { timeout: 2000 });
@@ -71,6 +79,7 @@ test("表示は一行に収まり、狭い幅でも文字を調整できる", as
   expect(frame?.width).toBe(320);
   expect(frame?.height).toBe(650);
   const box = page.locator("#inspector");
+  await expectPlainFrame(box);
   expect(await box.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
   const number = page.locator('[data-number="fontSize"]');
   await expect(number).toHaveValue(next);
@@ -227,6 +236,7 @@ test("資料は本文を残し、道具を切り替えても設定と選択を�
     desk.getByRole("button", { name, exact: true }).click();
   await switchTo("設定");
   await expect(reading).toBeHidden();
+  await expectPlainFrame(settings);
   await settings.locator("input").fill("月の影");
   await code.fill("circle(10,20,30);");
   await code.press("ArrowLeft");
@@ -237,6 +247,7 @@ test("資料は本文を残し、道具を切り替えても設定と選択を�
   );
   await switchTo("資料");
   await expect(settings).toBeHidden();
+  await expectPlainFrame(reading);
   await expect(reading.locator("code:visible").first()).toHaveText(
     "circle(x, y, d)"
   );

@@ -32,7 +32,7 @@ export interface FrameParts {
   readonly crosses: Readonly<Partial<Record<Corner, SVGPathElement>>>;
 }
 
-/** 外枠は全用途で四辺を描く。メニューだけは項目の L 字を引き立てるため十字を省く (ADR 0154)。 */
+/** メニューとインスペクタの外枠は四辺だけを描く (ADR 0154・0123)。 */
 type FramePurpose = "menu" | "dialog" | "inspector" | "specimen";
 
 export interface Frame {
@@ -68,7 +68,7 @@ export function drawFrame(host: HTMLElement, purpose: FramePurpose): Frame {
   }
 
   const crosses: Partial<Record<Corner, SVGPathElement>> = {};
-  if (purpose !== "menu") {
+  if (purpose === "dialog" || purpose === "specimen") {
     for (const corner of CORNERS) {
       const path = document.createElementNS(SVG_NS, "path");
       path.classList.add("frame-cross");
