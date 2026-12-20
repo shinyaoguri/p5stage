@@ -27,8 +27,9 @@ export const PAGE_ICONS = {
   projector: decorative(lucide.Projector),
   importModel: decorative(lucide.FileUp),
   move: decorative(lucide.Move),
-  rotate: decorative(lucide.RotateCw),
-  resetView: decorative(lucide.Scan),
+  rotate: decorative(lucide.Rotate3d),
+  frameSelection: decorative(lucide.Focus),
+  resetView: decorative(lucide.House),
   resetPlacement: decorative(lucide.Undo2),
   layers: decorative(lucide.Layers),
 } as const;

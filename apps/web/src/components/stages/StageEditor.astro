@@ -229,82 +229,144 @@ const id = (name: string) => `stage-editor-${name}`;
 
     <section class="se-viewport" data-part="viewport" aria-label="3D のビュー">
       <div class="se-overlay">
+        <label class="se-picker se-views">
+          <Fragment set:html={ICONS.camera} />
+          <select aria-label="視点" data-part="views" autocomplete="off">
+            <option value="free" disabled hidden>
+              自由視点
+            </option>
+            <option value="focus" disabled hidden>
+              選択位置
+            </option>
+            <option value="all">全体</option>
+            <option value="seat">客席</option>
+            <option value="top">真上</option>
+            <optgroup label="軸方向">
+              <option value="x">右側面</option>
+              <option value="-x">左側面</option>
+              <option value="y">上面</option>
+              <option value="-y">下面</option>
+              <option value="z">正面</option>
+              <option value="-z">背面</option>
+            </optgroup>
+            <optgroup label="投影視点" data-part="pviews"></optgroup>
+          </select>
+          <Fragment set:html={ICONS.expand} />
+        </label>
+        <label class="se-picker se-modes">
+          <Fragment set:html={PAGE_ICONS.layers} />
+          <select aria-label="表示方法" data-part="modes" autocomplete="off">
+            <option value="0">テスト図形</option>
+            <option value="1">当たり方</option>
+            <option value="2">面の色分け</option>
+          </select>
+          <Fragment set:html={ICONS.expand} />
+        </label>
+      </div>
+      <div class="se-model" data-part="model-view"></div>
+      <div class="se-tool-row">
         <div
-          class="se-tools se-views"
-          data-part="views"
+          class="se-tools se-gizmo"
+          data-part="gizmo-modes"
           role="group"
-          aria-label="視点"
+          aria-label="編集ツール"
         >
-          <button type="button" data-view="all" title="最初の全体表示に戻す">
+          <button
+            type="button"
+            data-gizmo="select"
+            aria-label="選択"
+            title="選択"
+          >
+            <Fragment set:html={ICONS.pointer} />
+          </button>
+          <button
+            type="button"
+            data-gizmo="translate"
+            aria-label="移動"
+            aria-keyshortcuts="W"
+            title="移動 (W)"
+            disabled
+          >
+            <Fragment set:html={PAGE_ICONS.move} />
+          </button>
+          <button
+            type="button"
+            data-gizmo="rotate"
+            aria-label="回転"
+            aria-keyshortcuts="E"
+            title="回転 (E)"
+            disabled
+          >
+            <Fragment set:html={PAGE_ICONS.rotate} />
+          </button>
+        </div>
+        <div
+          class="se-axes"
+          data-part="axes"
+          hidden
+          role="group"
+          aria-label="軸方向から見る"
+        >
+          <svg viewBox="-50 -50 100 100" aria-hidden="true">
+            {["x", "y", "z"].map((axis) => (
+              <g data-direction={axis}>
+                <line stroke="currentColor" stroke-width="2.5" />
+                <circle
+                  r="5"
+                  fill="var(--ink)"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                />
+              </g>
+            ))}
+          </svg>
+          {["x", "y", "z"].map((axis) => (
+            <button type="button" data-axis={axis}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="11" fill="currentColor" />
+              </svg>
+              <span>{axis.toUpperCase()}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <p class="se-legend" data-part="legend" hidden>
+        <span>
+          <i class="se-key se-key-none"></i>映らない
+        </span>
+        <span>
+          <i class="se-key se-key-one"></i>1 台だけ
+        </span>
+        <span>
+          <i class="se-key se-key-many"></i>重なり
+        </span>
+      </p>
+      <div class="se-bottom">
+        <div class="se-view-hint" data-part="view-hint">
+          <strong data-part="placement-name"></strong>
+          <span data-part="tool-hint"></span>
+        </div>
+        <div
+          class="se-tools se-navigation"
+          role="group"
+          aria-label="視点の操作"
+        >
+          <button
+            type="button"
+            data-part="frame-selection"
+            aria-label="選択物に寄る"
+            title="選択物に寄る (F)"
+            aria-keyshortcuts="F"
+            disabled
+          >
+            <Fragment set:html={PAGE_ICONS.frameSelection} />
+          </button>
+          <button type="button" data-part="home" title="最初の全体表示に戻す">
             <Fragment set:html={PAGE_ICONS.resetView} />
             視点を戻す
           </button>
-          <button type="button" data-view="seat">
-            客席
-          </button>
-          <button type="button" data-view="top">
-            真上
-          </button>
-          <span class="se-tools-label" title="プロジェクタの視点">
-            <Fragment set:html={PAGE_ICONS.projector} />
-            <span>投影視点</span>
-          </span>
-          <span class="se-tools-sub" data-part="pviews"></span>
         </div>
-        <div
-          class="se-tools se-modes"
-          data-part="modes"
-          role="group"
-          aria-label="表示方法"
-        >
-          <span class="se-tools-label">
-            <Fragment set:html={PAGE_ICONS.layers} /> 表示
-          </span>
-          <button type="button" data-mode="0">
-            テスト図形
-          </button>
-          <button type="button" data-mode="1">
-            当たり方
-          </button>
-          <button type="button" data-mode="2">
-            面の色分け
-          </button>
-        </div>
-        <p class="se-legend" data-part="legend" hidden>
-          <span>
-            <i class="se-key se-key-none"></i>映らない (影・像の外・裏)
-          </span>
-          <span>
-            <i class="se-key se-key-one"></i>1 台だけ (色 = どのプロジェクタか)
-          </span>
-          <span>
-            <i class="se-key se-key-many"></i>2 台以上が重なる
-          </span>
-        </p>
       </div>
-      <div class="se-model" data-part="model-view"></div>
-      <div
-        class="se-tools se-gizmo"
-        data-part="gizmo-modes"
-        role="group"
-        aria-label="選択した物の配置"
-        hidden
-      >
-        <strong data-part="placement-name"></strong>
-        <button type="button" data-gizmo="translate" aria-keyshortcuts="W">
-          <Fragment set:html={PAGE_ICONS.move} />
-          移動 <kbd>W</kbd>
-        </button>
-        <button type="button" data-gizmo="rotate" aria-keyshortcuts="E">
-          <Fragment set:html={PAGE_ICONS.rotate} />
-          回転 <kbd>E</kbd>
-        </button>
-        <button type="button" data-part="reset-placement" disabled>
-          <Fragment set:html={PAGE_ICONS.resetPlacement} />
-          配置を戻す
-        </button>
-      </div>
-      <p class="se-view-hint">立体やプロジェクタを選ぶと配置を調整できます</p>
       <p class="se-loading" data-part="loading">
         3D を読み込んでいます…
       </p>
@@ -314,7 +376,22 @@ const id = (name: string) => `stage-editor-${name}`;
     </section>
 
     <section class="se-col se-side" aria-label="選んだ物と出力">
-      <div class="se-inspector" data-part="inspector"></div>
+      <div class="se-inspector" data-part="inspector">
+        <div class="se-col-head">
+          <h2 data-part="selection-title"></h2>
+          <button
+            class="se-reset"
+            type="button"
+            data-part="reset-placement"
+            hidden
+            disabled
+          >
+            <Fragment set:html={PAGE_ICONS.resetPlacement} />
+            配置を戻す
+          </button>
+        </div>
+        <div data-part="settings"></div>
+      </div>
       <div class="se-pview">
         <div class="se-col-head">
           <h2>
@@ -716,10 +793,6 @@ const id = (name: string) => `stage-editor-${name}`;
     overflow: hidden;
   }
 
-  .se-view-hint {
-    display: none;
-  }
-
   @media (width >= 52rem) {
     .se-app {
       height: 100dvh;
@@ -785,223 +858,272 @@ const id = (name: string) => `stage-editor-${name}`;
     text-align: center;
   }
 
-  .se-tools {
+  .se-viewport {
+    --view-inset: calc(var(--unit) * 1.5);
+  }
+
+  .se-overlay,
+  .se-tool-row,
+  .se-bottom {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    pointer-events: none;
+    gap: var(--unit);
     position: absolute;
     z-index: 1;
-    display: flex;
-    align-items: stretch;
-    white-space: nowrap;
-    font-size: var(--text-meta);
-    border: var(--stroke-rule) solid var(--rule);
-    background: var(--bg);
+    inset-inline: var(--view-inset);
   }
 
   .se-overlay {
-    position: absolute;
-    inset: var(--unit) var(--unit) auto;
-    z-index: 1;
+    top: var(--view-inset);
+  }
+  .se-tool-row {
+    top: calc(var(--view-inset) + var(--control-dense) + 2 * var(--unit));
+  }
+  .se-bottom {
+    bottom: var(--view-inset);
+    align-items: center;
+  }
+
+  .se-picker,
+  .se-tools,
+  .se-view-hint,
+  .se-legend {
     display: flex;
-    gap: var(--unit);
-    justify-content: space-between;
-    flex-wrap: wrap;
-    pointer-events: none;
+    align-items: center;
+    background: var(--bg);
+    border: var(--stroke-rule) solid var(--rule);
+    font-size: var(--text-meta);
+    white-space: nowrap;
   }
-  .se-overlay .se-tools {
-    position: static;
+
+  .se-picker,
+  .se-tools {
     pointer-events: auto;
+  }
+
+  .se-picker {
+    position: relative;
     min-width: 0;
-    max-width: 100%;
   }
 
-  .se-gizmo {
-    bottom: calc(var(--unit) * 2);
-    left: 50%;
-    transform: translateX(-50%);
-    width: max-content;
-    max-width: calc(100% - 2 * var(--unit));
-    padding: calc(var(--unit) / 2);
-    background: var(--surface);
+  .se-picker select {
+    appearance: none;
+    border: 0;
+    min-width: 0;
+    width: 9em;
+    min-height: calc(var(--control-dense) + var(--unit) / 2);
+    padding: 0 calc(var(--unit) * 3) 0 calc(var(--unit) * 4);
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    cursor: pointer;
   }
 
-  .se-gizmo strong {
-    padding: 0 calc(var(--unit) * 1.5);
-    align-self: center;
-    max-width: 14em;
-    text-overflow: ellipsis;
-    overflow: hidden;
+  .se-modes select {
+    width: 10em;
   }
 
-  .se-gizmo kbd {
-    border: var(--stroke-rule) solid currentColor;
-    padding-inline: calc(var(--unit) / 2);
-    font-size: var(--text-label);
-    line-height: 1.4;
-  }
-
-  .se-tools :global(svg) {
+  .se-picker :global(svg),
+  .se-reset :global(svg),
+  .se-navigation :global(svg) {
     width: var(--toolbar-icon-size);
     height: var(--toolbar-icon-size);
     flex: none;
   }
 
+  .se-picker :global(svg) {
+    position: absolute;
+    left: var(--unit);
+    pointer-events: none;
+  }
+
+  .se-picker :global(svg:last-child) {
+    left: auto;
+    right: var(--unit);
+    width: calc(var(--unit) * 1.75);
+    color: var(--muted);
+  }
+
+  .se-tools {
+    padding: calc(var(--unit) / 2);
+    gap: calc(var(--unit) / 4);
+  }
+  .se-gizmo {
+    flex-direction: column;
+  }
+  .se-gizmo :global(svg) {
+    width: calc(var(--unit) * 2.5);
+    height: calc(var(--unit) * 2.5);
+  }
+
   .se-tools button,
-  .se-tools-sub :global(button),
-  .se-tools-label {
-    display: flex;
+  .se-reset {
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: calc(var(--unit) * 0.75);
-    flex-shrink: 0;
-  }
-  .se-tools button,
-  .se-tools-sub :global(button),
-  .se-pview-tabs :global(button) {
-    min-height: var(--control-dense);
-    padding: 0 var(--unit);
+    min-width: calc(var(--unit) * 4.5);
+    height: calc(var(--unit) * 4.5);
+    padding: 0;
     border: 0;
     background: transparent;
-    color: var(--muted);
+    color: var(--fg);
     font: inherit;
     cursor: pointer;
   }
 
   .se-tools button:enabled:hover,
-  .se-tools-sub :global(button:hover) {
+  .se-picker select:hover,
+  .se-reset:enabled:hover {
     background: var(--rule);
-    color: var(--fg);
   }
 
-  .se-tools :global(button:focus-visible) {
+  .se-viewport :is(button, select):focus-visible,
+  .se-reset:focus-visible {
     outline: var(--focus-width) solid var(--fg);
     outline-offset: calc(-1 * var(--focus-width));
   }
-
-  .se-tools-sub {
-    display: flex;
-    overflow-x: auto;
-    min-width: 0;
-  }
-
-  .se-tools-sub :global(button) {
-    min-width: var(--control-dense);
-    color: var(--se-c);
-  }
-
-  .se-tools button[aria-pressed="true"],
-  .se-tools-sub :global(button[aria-pressed="true"]) {
-    color: var(--fg);
-    box-shadow: inset 0 -2px 0 var(--accent);
-  }
-
-  .se-tools-label {
-    padding-inline: var(--unit);
+  .se-tools button:disabled,
+  .se-reset:disabled {
     color: var(--muted);
-    background: var(--surface);
-    font-size: var(--text-label);
-  }
-
-  .se-gizmo button {
-    color: var(--fg);
-    padding-inline: calc(var(--unit) * 1.5);
-    min-height: calc(var(--unit) * 4.5);
-  }
-
-  .se-gizmo button[data-gizmo][aria-pressed="true"] {
-    background: var(--accent);
-    color: var(--on-accent);
-    box-shadow: none;
-  }
-
-  .se-gizmo button:last-child {
-    border-left: var(--stroke-rule) solid var(--rule);
-    margin-left: calc(var(--unit) / 2);
-  }
-
-  .se-gizmo button:disabled {
-    color: var(--muted);
+    opacity: 0.6;
     cursor: default;
   }
-
-  @container (width < 34rem) {
-    .se-gizmo {
-      bottom: var(--unit);
-    }
-    .se-gizmo kbd {
-      display: none;
-    }
-    .se-gizmo strong,
-    .se-gizmo button {
-      padding-inline: var(--unit);
-    }
-    .se-overlay {
-      gap: calc(var(--unit) / 2);
-    }
+  .se-gizmo button[aria-pressed="true"]:enabled {
+    background: var(--accent);
+    color: var(--on-accent);
   }
 
-  @container (width < 23rem) {
-    .se-views .se-tools-label span {
-      display: none;
-    }
+  .se-reset {
+    flex: none;
+    font-size: var(--text-label);
+    height: var(--control-dense);
+  }
 
-    .se-tools {
-      font-size: var(--text-label);
-    }
-    .se-tools button,
-    .se-tools-label,
-    .se-gizmo strong {
-      padding-inline: calc(var(--unit) * 0.75);
-    }
+  .se-navigation {
+    flex: none;
+  }
+  .se-navigation button:last-child {
+    border-left: var(--stroke-rule) solid var(--rule);
+    padding-inline: var(--unit);
+  }
+
+  .se-view-hint {
+    gap: var(--unit);
+    min-width: 0;
+    min-height: var(--control-dense);
+    padding-inline: var(--unit);
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+  .se-view-hint strong {
+    color: var(--fg);
+    font-size: var(--text-meta);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .se-axes {
+    width: calc(var(--unit) * 12);
+    aspect-ratio: 1;
+    position: relative;
+  }
+
+  .se-axes :is([data-axis="x"], [data-direction="x"]) {
+    color: var(--danger);
+  }
+  .se-axes :is([data-axis="y"], [data-direction="y"]) {
+    color: var(--ok);
+  }
+  .se-axes :is([data-axis="z"], [data-direction="z"]) {
+    color: var(--info);
+  }
+
+  .se-axes svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .se-axes button {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    background: transparent;
+    width: calc(var(--unit) * 3);
+    height: calc(var(--unit) * 3);
+    padding: 0;
+    border: 0;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  .se-axes button span {
+    position: relative;
+    font-weight: 700;
+    color: var(--bg);
+  }
+
+  .se-axes button:is(:hover, :focus-visible) circle {
+    stroke: var(--fg);
+    stroke-width: 2;
   }
 
   .se-legend {
     position: absolute;
     z-index: 1;
-    top: calc(100% + var(--unit));
-    right: 0;
-    display: grid;
-    gap: calc(var(--unit) / 4);
-    padding: calc(var(--unit) / 2) var(--unit);
-    border: var(--stroke-rule) solid var(--rule);
-    background: var(--bg);
+    left: var(--view-inset);
+    bottom: calc(var(--view-inset) + var(--unit) * 7);
+    pointer-events: none;
+    gap: var(--unit);
+    padding: var(--unit);
     font-size: var(--text-label);
   }
 
-  /* 狭い画面では操作列を模型の外に置き、選択しても一覧の位置を変えない。 */
-  @media (width < 52rem) {
-    .se-overlay {
-      position: relative;
-      inset: auto;
-      gap: 0;
-    }
-    .se-overlay .se-tools {
-      flex-grow: 1;
-      border-width: 0 0 var(--stroke-rule);
-    }
-    .se-overlay button,
-    .se-tools-sub,
-    .se-tools-sub :global(button) {
-      flex-grow: 1;
-    }
-    .se-legend {
-      position: static;
-      width: 100%;
-    }
-    .se-gizmo,
-    .se-gizmo[hidden] + .se-view-hint {
-      position: static;
-      transform: none;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      width: 100%;
-      max-width: none;
-      min-height: calc(var(--unit) * 6);
-      border-width: var(--stroke-rule) 0 0;
-      background: var(--surface);
+  @container (width < 24rem) {
+    .se-navigation button:last-child {
+      font-size: var(--text-label);
+      padding-inline: calc(var(--unit) / 2);
     }
     .se-view-hint {
-      color: var(--muted);
       font-size: var(--text-label);
+      gap: calc(var(--unit) / 2);
+    }
+  }
+
+  /* タッチ操作では工具・軸・復帰ボタンを描画領域の外に置く。 */
+  @media (width < 52rem) {
+    .se-overlay,
+    .se-tool-row,
+    .se-bottom,
+    .se-legend {
+      position: relative;
+      inset: auto;
+      padding: calc(var(--unit) / 2) var(--unit);
+      background: var(--bg);
+      align-items: center;
+    }
+    .se-legend {
+      justify-content: center;
+    }
+    .se-gizmo {
+      flex-direction: row;
+    }
+    .se-gizmo button {
+      width: calc(var(--unit) * 5);
+      height: calc(var(--unit) * 5);
+    }
+    .se-axes {
+      width: calc(var(--unit) * 10);
+    }
+    .se-tool-row {
+      padding-block: 0;
+    }
+    .se-view-hint {
+      border: 0;
+      padding: 0;
     }
   }
 
@@ -1374,6 +1496,12 @@ const id = (name: string) => `stage-editor-${name}`;
   }
 
   .se-pview-tabs :global(button) {
+    padding: 0 var(--unit);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+    border: 0;
     font-size: var(--text-label);
     min-height: var(--control-dense);
     flex: 1 0 auto;
