@@ -149,39 +149,81 @@ const id = (name: string) => `stage-editor-${name}`;
   <div class="se-work">
     <section class="se-col se-scene" aria-labelledby={id("scene-h")}>
       <div class="se-col-head">
-        <h5 id={id("scene-h")}>シーン</h5>
-        <span data-part="facecount"></span>
-      </div>
-      <p class="se-summary" data-part="summary"></p>
-      <div class="se-tree" data-part="tree"></div>
-      <div class="se-shelf" data-part="shelf">
-        <h5>
-          足す <small>立体の面がそのまま投影面になる</small>
-        </h5>
-        <div class="se-shelf-grid">
-          {SHELF.map((item) => (
-            <button type="button" class="se-add" data-add={item.add}>
-              <Fragment set:html={item.icon} />
-              {item.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            class="se-add"
-            data-import
-            aria-describedby="stage-glb-note"
-            title="外のツール (Blender など) で作った模型を読み込み、それぞれの面を投影面にする"
-          >
-            <Fragment set:html={PAGE_ICONS.importModel} />
-            GLB
+        <h2 id={id("scene-h")}>シーン</h2>
+        <div class="menu-host">
+          <button type="button" class="se-add" popovertarget={id("add")}>
+            <Fragment set:html={ICONS.add} />
+            追加
+            <Fragment set:html={ICONS.expand} />
           </button>
-          <input
-            type="file"
-            data-model
-            hidden
-            accept=".glb,model/gltf-binary"
-          />
+          <div class="menu-panel" data-part="shelf" id={id("add")} popover>
+            <div class="menu-body">
+              <p class="menu-heading">立体・投影面</p>
+              {SHELF.map((item) => (
+                <Fragment>
+                  {item.add === "projector" && (
+                    <div class="menu-separator"></div>
+                  )}
+                  <button type="button" class="menu-item" data-add={item.add}>
+                    <span class="menu-item-icon" set:html={item.icon} />
+                    {item.label}
+                  </button>
+                </Fragment>
+              ))}
+              <div class="menu-separator"></div>
+              <button
+                type="button"
+                class="menu-item"
+                data-import
+                aria-describedby="stage-glb-note"
+              >
+                <span
+                  class="menu-item-icon"
+                  set:html={PAGE_ICONS.importModel}
+                />
+                GLB を読み込む
+              </button>
+            </div>
+          </div>
         </div>
+        <input type="file" data-model hidden accept=".glb,model/gltf-binary" />
+      </div>
+      <div class="se-tree" data-part="tree">
+        <details open>
+          <summary>
+            部屋<small data-part="room-count"></small>
+          </summary>
+          <ul data-part="room"></ul>
+        </details>
+        <details open>
+          <summary>
+            立体<small data-part="solid-count"></small>
+          </summary>
+          <ul data-part="solids"></ul>
+        </details>
+        <details open>
+          <summary>
+            プロジェクタ<small data-part="projector-count"></small>
+          </summary>
+          <ul data-part="projectors"></ul>
+        </details>
+        <h3>視点</h3>
+        <button
+          type="button"
+          class="se-row"
+          data-seat
+          data-code="客"
+          aria-pressed="false"
+        >
+          <Fragment set:html={ICONS.visibility} />
+          客席の目安
+        </button>
+      </div>
+      <div class="se-summary">
+        <h3>
+          投影状況<small data-part="facecount"></small>
+        </h3>
+        <div data-part="summary"></div>
       </div>
     </section>
 
@@ -259,16 +301,25 @@ const id = (name: string) => `stage-editor-${name}`;
       <div class="se-inspector" data-part="inspector"></div>
       <div class="se-pview">
         <div class="se-col-head">
-          <h5>プロジェクタから見た像</h5>
-          <span>= 出力の 1 枚</span>
-        </div>
-        <div class="se-pview-tabs" data-part="pview-tabs"></div>
-        <div class="se-pview-stage" data-part="pview-stage"></div>
-        <p class="se-pview-cap">
-          <span data-part="pview-cap"></span>
+          <h2>
+            <Fragment set:html={PAGE_ICONS.projector} />
+            出力プレビュー
+          </h2>
           <span data-part="pview-res"></span>
-        </p>
-        <ul class="se-pview-list" data-part="pview-list"></ul>
+        </div>
+        <div
+          class="se-pview-tabs"
+          data-part="pview-tabs"
+          role="group"
+          aria-label="プレビューする出力"
+        ></div>
+        <div class="se-pview-stage" data-part="pview-stage"></div>
+        <details>
+          <summary>
+            投影面の内訳<small data-part="pview-cap"></small>
+          </summary>
+          <ul class="se-pview-list" data-part="pview-list"></ul>
+        </details>
       </div>
     </section>
   </div>
@@ -298,7 +349,7 @@ const id = (name: string) => `stage-editor-${name}`;
   }
 
   /* 3D の中身が差し込む要素にも効かせる (差し込んだ要素には Astro の印が付かない)。 */
-  .se-app :global(:is(p, h1, h5, h6, ul)) {
+  .se-app :global(:is(p, h1, h2, h3, ul)) {
     margin: 0;
   }
 
@@ -535,7 +586,9 @@ const id = (name: string) => `stage-editor-${name}`;
   }
 
   .se-col {
+    --panel-inset: calc(var(--unit) * 1.75);
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
     min-width: 0;
     border-top: var(--stroke-rule) solid var(--rule);
@@ -543,21 +596,93 @@ const id = (name: string) => `stage-editor-${name}`;
 
   .se-app :global(.se-col-head) {
     display: flex;
-    gap: var(--unit);
+    align-items: center;
     justify-content: space-between;
-    align-items: baseline;
-    padding: var(--unit) calc(var(--unit) * 1.25) calc(var(--unit) / 2);
+    gap: var(--unit);
+    min-height: var(--bar-height);
+    padding: calc(var(--unit) / 2) var(--panel-inset);
     border-bottom: var(--stroke-rule) solid var(--rule);
   }
 
-  .se-app :global(.se-col-head h5) {
-    font-size: var(--text-meta);
+  .se-col :global(h2) {
+    display: flex;
+    align-items: center;
+    gap: var(--unit);
+    font-size: var(--text-body);
+    overflow-wrap: anywhere;
   }
 
-  .se-app :global(.se-col-head span),
-  .se-app :global(.se-muted) {
+  .se-col :global(h3),
+  .se-col :global(summary) {
+    display: flex;
+    gap: var(--unit);
+    align-items: center;
+    font-size: var(--text-meta);
+    font-weight: 600;
+  }
+
+  .se-col :global(summary) {
+    cursor: pointer;
+    padding: 0 var(--panel-inset);
+    min-height: var(--control-dense);
+    list-style: none;
+  }
+
+  .se-col :global(summary::-webkit-details-marker) {
+    display: none;
+  }
+
+  .se-col :global(summary)::before,
+  .se-tree :global([data-toggle])::before {
+    content: "";
+    width: calc(var(--unit) * 0.75);
+    height: calc(var(--unit) * 0.75);
+    border-right: var(--stroke) solid currentColor;
+    border-bottom: var(--stroke) solid currentColor;
+    transform: rotate(-45deg);
+  }
+
+  .se-col :global(details[open] > summary)::before,
+  .se-tree :global([data-toggle][aria-expanded="true"])::before {
+    transform: translateY(-1px) rotate(45deg);
+  }
+
+  .se-col :global(summary:hover),
+  .se-tree :global(button:hover) {
+    background: var(--surface);
+    color: var(--fg);
+  }
+
+  .se-col :global(:is(summary, button):focus-visible) {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: calc(-1 * var(--focus-width));
+  }
+
+  .se-col :global(:is(h3, summary, .se-grp) small) {
+    margin-left: auto;
+    font-size: var(--text-label);
+    font-weight: 400;
+    color: var(--muted);
+  }
+
+  .se-col :global(.se-col-head span),
+  .se-col :global(.se-muted) {
     color: var(--muted);
     font-size: var(--text-label);
+  }
+
+  .se-col :global(.se-swatch) {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    background: var(--se-c);
+  }
+
+  .se-col :global(.se-col-head h2 svg),
+  .se-add :global(svg),
+  .se-tree :global(svg) {
+    width: var(--toolbar-icon-size);
+    height: var(--toolbar-icon-size);
   }
 
   .se-viewport {
@@ -586,7 +711,7 @@ const id = (name: string) => `stage-editor-${name}`;
     }
 
     .se-scene {
-      grid-template-rows: auto auto minmax(0, 1fr) auto;
+      grid-template-rows: auto minmax(0, 1fr) auto;
       border-right: var(--stroke-rule) solid var(--rule);
     }
 
@@ -740,14 +865,27 @@ const id = (name: string) => `stage-editor-${name}`;
 
   /* ---- シーンの一覧 ---- */
 
-  .se-summary {
+  .se-add {
     display: flex;
-    flex-wrap: wrap;
-    gap: calc(var(--unit) / 2) calc(var(--unit) * 1.25);
-    padding: calc(var(--unit) / 2) calc(var(--unit) * 1.25);
-    border-bottom: var(--stroke-rule) solid var(--rule);
-    color: var(--muted);
-    font-size: var(--text-label);
+    align-items: center;
+    gap: calc(var(--unit) / 2);
+    min-height: var(--control-dense);
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .se-add:hover,
+  .se-add.is-active {
+    background: var(--surface);
+  }
+
+  .se-tree {
+    overflow: auto;
+    padding-block: var(--unit);
   }
 
   @media (width < 52rem) {
@@ -756,20 +894,25 @@ const id = (name: string) => `stage-editor-${name}`;
     }
   }
 
-  .se-tree {
-    padding-bottom: var(--unit);
-    overflow: auto;
-  }
-
-  .se-tree :global(h5) {
-    margin: var(--unit) calc(var(--unit) * 1.25) calc(var(--unit) / 4);
+  .se-tree :global(summary),
+  .se-tree h3 {
     color: var(--muted);
     font-size: var(--text-label);
   }
 
-  .se-tree :global(h5 small),
-  .se-shelf h5 small {
-    font-weight: 400;
+  .se-tree details + details,
+  .se-tree h3 {
+    margin-top: var(--unit);
+  }
+
+  .se-tree h3,
+  .se-tree :global(.se-empty) {
+    padding: calc(var(--unit) / 2) var(--panel-inset);
+  }
+
+  .se-tree :global(.se-empty) {
+    font-size: var(--text-label);
+    color: var(--muted);
   }
 
   .se-tree :global(ul) {
@@ -777,25 +920,23 @@ const id = (name: string) => `stage-editor-${name}`;
     list-style: none;
   }
 
-  .se-tree :global(.se-row) {
-    display: grid;
-    grid-template-columns: 12px 2.4rem minmax(0, 1fr) auto;
-    gap: calc(var(--unit) / 2);
+  .se-tree :global(button) {
+    display: flex;
     align-items: center;
-    width: 100%;
-    min-height: 24px;
-    padding: 2px calc(var(--unit) * 1.25) 2px calc(var(--unit) / 2);
+    gap: var(--unit);
+    min-height: var(--control-dense);
     border: 0;
     background: transparent;
     color: var(--fg);
     font: inherit;
-    font-size: var(--text-label);
-    text-align: left;
     cursor: pointer;
   }
 
-  .se-tree :global(.se-row:hover) {
-    background: var(--surface);
+  .se-tree :global(.se-row) {
+    width: 100%;
+    padding: 0 var(--panel-inset) 0 calc(var(--unit) * 2.5);
+    text-align: left;
+    white-space: nowrap;
   }
 
   .se-tree :global(.se-row[aria-pressed="true"]) {
@@ -803,18 +944,39 @@ const id = (name: string) => `stage-editor-${name}`;
     box-shadow: inset 2px 0 0 var(--accent);
   }
 
-  .se-tree :global(.se-row-face) {
-    padding-left: calc(var(--unit) * 2);
+  .se-tree :global(.se-object) {
+    position: relative;
   }
 
-  .se-tree :global(.se-tw) {
+  .se-tree :global([data-toggle]) {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--control-dense);
+    justify-content: center;
     color: var(--muted);
-    text-align: center;
   }
 
-  .se-tree :global(code) {
+  .se-tree :global(.se-object .se-row) {
+    padding-left: var(--control-dense);
+  }
+
+  .se-tree :global(.se-row-face) {
+    padding-left: calc(var(--unit) * 5);
+    font-size: var(--text-label);
+  }
+
+  .se-tree :global(.se-room)::before {
+    content: "";
+    flex: none;
+    width: 12px;
+    height: 10px;
+    border: var(--stroke-rule) solid var(--muted);
+  }
+
+  .se-col :global(code) {
     color: var(--muted);
     font-family: var(--code-font-family);
+    font-size: var(--text-meta);
   }
 
   .se-tree :global(.se-nm) {
@@ -823,148 +985,149 @@ const id = (name: string) => `stage-editor-${name}`;
     text-overflow: ellipsis;
   }
 
-  .se-app :global(.se-chips) {
+  .se-tree :global(.se-chips),
+  .se-tree :global(.se-nm.se-muted) {
     display: flex;
-    gap: 3px;
+    align-items: center;
+    gap: calc(var(--unit) / 2);
+    margin-left: auto;
+    font-size: var(--text-label);
   }
 
-  .se-app :global(.se-chip) {
-    min-width: 2.6rem;
-    padding: 0 3px;
-    border: var(--stroke-rule) solid var(--se-c, var(--muted));
-    color: var(--se-c, var(--muted));
+  .se-tree :global(.se-nm.se-muted) {
+    display: block;
+  }
+
+  .se-tree :global(.se-chip) {
     font-family: var(--code-font-family);
-    font-size: 10px;
-    line-height: 14px;
-    text-align: right;
+    color: var(--se-c);
+    border-bottom: var(--stroke) solid currentColor;
+    min-width: 1em;
+    text-align: center;
   }
 
-  .se-app :global(.se-chip-none) {
-    --se-c: var(--danger);
-
-    min-width: 0;
-    border-style: dashed;
+  .se-tree :global(.se-chip-none) {
+    color: var(--danger);
   }
 
-  .se-app :global(.se-chip-sum) {
-    border-color: var(--rule);
-  }
-
-  .se-app :global(.se-swatch) {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    margin-right: calc(var(--unit) / 2);
-    background: var(--se-c);
-  }
-
-  .se-shelf {
-    padding: var(--unit) calc(var(--unit) * 1.25);
+  .se-summary {
     border-top: var(--stroke-rule) solid var(--rule);
+    padding: calc(var(--unit) * 1.5) var(--panel-inset);
   }
 
-  .se-shelf h5 {
-    margin-bottom: calc(var(--unit) / 2);
+  .se-summary div {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(var(--unit) / 2) calc(var(--unit) * 2);
+    margin-top: var(--unit);
     color: var(--muted);
     font-size: var(--text-label);
   }
 
-  .se-shelf-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: calc(var(--unit) / 2);
+  .se-summary :global(span) {
+    display: flex;
+    align-items: center;
   }
 
-  .se-add {
-    display: grid;
-    justify-items: center;
-    gap: 2px;
-    padding: calc(var(--unit) * 0.75) 2px;
-    border: var(--stroke-rule) solid var(--rule);
-    background: transparent;
+  .se-summary :global(b) {
+    margin-left: auto;
     color: var(--fg);
-    font: inherit;
-    font-size: 10px;
-    cursor: pointer;
+    font-family: var(--code-font-family);
   }
 
-  .se-add:hover:not(:disabled) {
-    border-color: var(--fg);
-  }
-
-  .se-add:disabled {
-    color: var(--muted);
-    cursor: default;
-  }
-
-  .se-add :global(svg) {
-    width: 20px;
-    height: 20px;
+  .se-summary :global([data-kind="partial"]) {
+    padding-left: calc(10px + var(--unit) / 2);
   }
 
   /* ---- 選んだ物 ---- */
 
   .se-inspector :global(.se-ins) {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--unit) * 2);
+    padding: calc(var(--unit) * 1.5) var(--panel-inset) calc(var(--unit) * 2);
+    overflow-wrap: anywhere;
+  }
+
+  .se-side :global(details) {
+    border-top: var(--stroke-rule) solid var(--rule);
+  }
+
+  .se-side :global(summary) {
+    min-height: calc(var(--unit) * 5);
+  }
+
+  .se-inspector :global(details .se-ins) {
+    padding-top: 0;
     gap: var(--unit);
-    padding: var(--unit) calc(var(--unit) * 1.25);
-  }
-
-  .se-inspector :global(h6) {
-    display: flex;
-    gap: calc(var(--unit) * 0.75);
-    align-items: baseline;
-    font-size: var(--text-meta);
-  }
-
-  .se-inspector :global(h6 code) {
-    color: var(--muted);
-    font-family: var(--code-font-family);
-    font-size: var(--text-label);
-  }
-
-  .se-inspector :global(.se-tag) {
-    justify-self: start;
-    padding: 0 calc(var(--unit) * 0.75);
-    border: var(--stroke-rule) solid var(--rule);
-    color: var(--muted);
-    font-size: var(--text-label);
-  }
-
-  .se-inspector :global(.se-tag-projection) {
-    border-color: var(--accent);
-    color: var(--accent);
   }
 
   .se-inspector :global(.se-grp) {
     display: grid;
-    gap: calc(var(--unit) / 2);
+    gap: calc(var(--unit) * 0.75);
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .se-inspector :global(.se-grp > span) {
-    color: var(--muted);
-    font-size: var(--text-label);
+    display: flex;
+    align-items: baseline;
+    font-weight: 600;
   }
 
   .se-inspector :global(.se-r3) {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: calc(var(--unit) / 2);
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: calc(var(--unit) * 0.75);
   }
 
-  .se-inspector :global(.se-r3 label) {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 3px;
+  .se-inspector :global(label:has([data-k])) {
+    display: flex;
+    gap: calc(var(--unit) / 2);
     align-items: center;
+    background: var(--surface);
+    padding: 0 calc(var(--unit) * 0.75);
     color: var(--muted);
-    font-family: var(--code-font-family);
-    font-size: 10px;
+    font-size: var(--text-label);
+    white-space: nowrap;
   }
 
   .se-inspector :global(.field) {
     min-width: 0;
-    padding-inline: calc(var(--unit) / 2);
+    width: 100%;
+    padding: 0;
+    border: 0;
+    color: var(--fg);
+    background: var(--surface);
+    font-family: var(--code-font-family);
+  }
+
+  .se-inspector :global(input.field) {
+    appearance: textfield;
+    text-align: right;
+  }
+
+  .se-inspector :global(input.field::-webkit-inner-spin-button) {
+    appearance: none;
+  }
+
+  .se-inspector :global(select.field) {
+    padding-inline: var(--unit);
+  }
+
+  .se-inspector :global(label:has([data-k]):hover),
+  .se-inspector :global(label:has([data-k]):focus-within) {
+    outline: var(--stroke-rule) solid var(--accent);
+  }
+
+  .se-inspector :global(fieldset) {
+    min-width: 0;
+    margin: 0;
+    border: var(--stroke-rule) solid var(--rule);
+  }
+
+  .se-inspector :global(fieldset .button) {
+    margin-top: var(--unit);
   }
 
   .se-inspector :global(.se-hits) {
@@ -1042,6 +1205,7 @@ const id = (name: string) => `stage-editor-${name}`;
   }
 
   .se-pview-tabs :global(button) {
+    min-height: var(--control-dense);
     flex: 1 0 auto;
     border-bottom: var(--stroke-rule) solid var(--rule);
   }
@@ -1053,7 +1217,7 @@ const id = (name: string) => `stage-editor-${name}`;
 
   .se-pview-stage {
     position: relative;
-    margin: var(--unit) calc(var(--unit) * 1.25) calc(var(--unit) / 2);
+    margin: calc(var(--unit) * 1.5) var(--panel-inset);
     border: var(--stroke-rule) solid var(--se-c, var(--muted));
     background: var(--ink);
   }
@@ -1067,15 +1231,6 @@ const id = (name: string) => `stage-editor-${name}`;
   .se-pview-stage :global(canvas + canvas) {
     position: absolute;
     inset: 0;
-  }
-
-  .se-pview-cap {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--unit);
-    padding: 0 calc(var(--unit) * 1.25);
-    color: var(--muted);
-    font-size: var(--text-label);
   }
 
   .se-pview-list {
