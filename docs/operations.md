@@ -4,7 +4,8 @@
 [development.md](development.md) を参照。
 
 > **現行の手順と移行計画**　[ADR 1145](decisions/1145-environment-promotion.md) は
-> Dev → Beta → Production の移行先を定める。#1147 の切り替えまでは、通常のマージが
+> Dev → Beta → Production の移行先を定める。移行後は運営者が Beta で確認した SHA を
+> 指定した昇格 PR をマージする。#1147 の切り替えまでは、通常のマージが
 > 本番へ届く以下の運用が続く。設計の採用だけでは反映先は変わらない。
 
 ## デプロイの流れ
