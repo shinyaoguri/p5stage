@@ -35,7 +35,7 @@ const SHOTS = [
   },
   {
     file: "stage-editor-motion.webp",
-    caption: "プロジェクタを左右に動かしたときの光と影 #1095",
+    caption: "プロジェクタを動かして回転に切り替え、配置を戻す #1128",
   },
 ] as const;
 const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
@@ -187,19 +187,21 @@ function scenes() {
       await app.screenshot({ path: shotPath("stage-editor-panels.png") });
       await add.click();
       // 3D の動きは模型だけを切り出す。操作欄の文字は広い幅の静止画で見せる。
-      await page.setViewportSize({ width: 970, height: 860 });
+      await page.setViewportSize({ width: 970, height: 720 });
       await app.locator('[data-mode="1"]').click();
       await settle(page);
       const clip = await app.locator('[data-part="viewport"]').boundingBox();
       if (!clip) throw new Error("模型を撮影できません");
       const from = (Date.now() - started) / 1000;
-      await page.waitForTimeout(280);
+      await page.waitForTimeout(240);
       const x = app.locator('input[data-k="px"]');
-      for (const value of ["-1.5", "0.5"]) {
-        await x.fill(value);
-        await x.press("Tab");
-        await page.waitForTimeout(340);
-      }
+      await x.fill("0.5");
+      await x.press("Tab");
+      await page.waitForTimeout(360);
+      await app.locator('[data-gizmo="rotate"]').click();
+      await page.waitForTimeout(360);
+      await app.locator('[data-part="reset-placement"]').click();
+      await page.waitForTimeout(360);
       await saveMotion(page, info, {
         file: "stage-editor-motion.webp",
         from,
@@ -210,6 +212,8 @@ function scenes() {
       await narrow.goto("/stages/new");
       const small = narrow.locator('[data-part="app"]');
       await expect(small).toHaveAttribute("data-ready", "true");
+      await small.locator('button[data-code="PJ1"]').click();
+      await small.locator('[data-gizmo="rotate"]').click();
       await settle(narrow);
       await small.screenshot({ path: shotPath("stage-editor-narrow.png") });
     } finally {

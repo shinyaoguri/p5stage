@@ -35,6 +35,11 @@ async function addItem(app: Locator, kind: string) {
 }
 const coverage = async (app: Locator) =>
   Number(await app.getAttribute("data-coverage"));
+async function changeValue(app: Locator, key: string, value: string) {
+  const input = part(app, "inspector").locator(`[data-k="${key}"]`);
+  await input.fill(value);
+  await input.press("Tab");
+}
 
 test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
   test("外枠なしで窓の幅と高さを使い、リサイズに模型が追従する", async ({
@@ -213,6 +218,152 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await expect(tree.locator('[data-code="PJ2"]')).toHaveAttribute(
       "aria-pressed",
       "true"
+    );
+  });
+
+  test("移動と回転をボタンとキーで切り替え、客席では移動だけを使う", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    const tools = part(app, "gizmo-modes");
+    const move = tools.locator('[data-gizmo="translate"]');
+    const rotate = tools.locator('[data-gizmo="rotate"]');
+    await expect(tools).toBeHidden();
+    await app.locator('button[data-code="A"]').click();
+    await expect(tools).toContainText("大きい箱");
+    if (await part(app, "fallback").isVisible()) return;
+    await expect(move).toHaveAttribute("aria-pressed", "true");
+    await rotate.click();
+    await expect(rotate).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("w");
+    await expect(move).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("e");
+    await expect(rotate).toHaveAttribute("aria-pressed", "true");
+    await app.locator("button[data-seat]").click();
+    await page.keyboard.press("e");
+    await expect(rotate).toBeHidden();
+    await expect(move).toHaveAttribute("aria-pressed", "true");
+    await changeValue(app, "px", "1");
+    await part(app, "reset-placement").click();
+    await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+    await app.locator('button[data-code="奥"]').click();
+    await expect(tools).toBeHidden();
+  });
+
+  test("視点を戻すとドラッグ直後でも初期表示になり、選択と配置は変わらない", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    if (await part(app, "fallback").isVisible()) return;
+    await app.locator('button[data-code="PJ1"]').click();
+    const home = app.getByRole("button", { name: "視点を戻す" });
+    await expect(home).toBeVisible();
+    const canvas = part(app, "canvas");
+    const box = (await canvas.boundingBox())!;
+    const x = box.x + 45,
+      y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 95, y + 50, { steps: 4 });
+    await page.mouse.up();
+    await expect(home).toHaveAttribute("aria-pressed", "false");
+    await home.click();
+    await expect(home).toHaveAttribute("aria-pressed", "true");
+    await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+    await changeValue(app, "px", "0.75");
+    await app.locator('[data-view="top"]').click();
+    await home.click();
+    await expect(part(app, "inspector").locator('[data-k="px"]')).toHaveValue(
+      "0.75"
+    );
+    await expect(part(app, "status")).toHaveAttribute(
+      "data-dirty",
+      "projection"
+    );
+  });
+
+  test("配置を戻す基準は最後の保存成功時で、他の設定は保つ", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    await app.locator('button[data-code="PJ1"]').click();
+    const reset = part(app, "reset-placement");
+    const status = part(app, "status");
+    const x = part(app, "inspector").locator('[data-k="px"]');
+    const yaw = part(app, "inspector").locator('[data-k="yaw"]');
+    await expect(reset).toBeDisabled();
+    const before = await yaw.inputValue();
+    const leavingWarns = () =>
+      page.evaluate(
+        () =>
+          !window.dispatchEvent(new Event("beforeunload", { cancelable: true }))
+      );
+    await yaw.fill("1");
+    expect(await leavingWarns()).toBe(true);
+    await changeValue(app, "yaw", "10");
+    await changeValue(app, "px", "1");
+    await reset.click();
+    await expect(yaw).toHaveValue(before);
+    await expect(x).toHaveValue("-2.30");
+    await expect(status).toHaveText("保存済み · 版 1");
+    expect(await leavingWarns()).toBe(false);
+    await changeValue(app, "px", "-1.5");
+    const save = app.locator('[data-control="save"]');
+    await save.click();
+    await expect(status).toHaveText("保存済み · 版 2");
+    await expect(reset).toBeDisabled();
+    await changeValue(app, "px", "0");
+    await part(app, "inspector")
+      .locator("summary")
+      .filter({ hasText: "レンズ" })
+      .click();
+    await changeValue(app, "throw", "1.45");
+    await page.route(
+      "**/api/stages/*",
+      (route) => route.fulfill({ status: 500, json: { message: "保存失敗" } }),
+      { times: 1 }
+    );
+    await save.click();
+    await expect(status).toHaveText("保存失敗");
+    await reset.click();
+    await expect(x).toHaveValue("-1.50");
+    await expect(
+      part(app, "inspector").locator('[data-k="throw"]')
+    ).toHaveValue("1.45");
+    await expect(status).toHaveAttribute("data-dirty", "projection");
+  });
+
+  test("追加時の配置を戻す操作は狭い画面でも使えて、追加自体は取り消さない", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await addItem(app, "box");
+    const x = part(app, "inspector").locator('[data-k="px"]');
+    const start = await x.inputValue();
+    await changeValue(app, "px", "4");
+    await changeValue(app, "ry", "45");
+    const reset = part(app, "reset-placement");
+    await reset.click();
+    await expect(x).toHaveValue(start);
+    await expect(part(app, "inspector").locator('[data-k="ry"]')).toHaveValue(
+      "0"
+    );
+    await expect(part(app, "status")).toHaveAttribute(
+      "data-dirty",
+      "projection"
+    );
+    await expect(reset).toBeDisabled();
+    const tools = part(app, "gizmo-modes");
+    if (await part(app, "fallback").isVisible()) return;
+    const model = (await part(app, "canvas").boundingBox())!;
+    const modes = (await part(app, "modes").boundingBox())!;
+    expect(modes.y + modes.height).toBeLessThanOrEqual(model.y);
+    expect((await tools.boundingBox())!.y).toBeGreaterThanOrEqual(
+      model.y + model.height
+    );
+    expect(await tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+      0
     );
   });
 
