@@ -183,14 +183,17 @@ it("予行は読み取り専用で、本番反映やタグの根拠にならな�
     expect.stringContaining('node scripts/promotion-build.ts "$TARGET"'),
     'node scripts/promotion.ts "$TARGET" finish',
   ]);
-  expect(
-    steps.find(
-      (s: { with?: { path?: string } }) => s.with?.path === "candidate"
-    ).with
-  ).toMatchObject({
-    ref: "${{ steps.plan.outputs.sha }}",
+  const checkouts = steps.filter((s: { uses?: string }) =>
+    s.uses?.startsWith("actions/checkout@")
+  );
+  expect(checkouts).toHaveLength(1);
+  expect(checkouts[0].with).toEqual({
+    "fetch-depth": 0,
     "persist-credentials": false,
   });
+  expect(steps.at(-2).run).toMatch(
+    /git merge-base --is-ancestor "\$CANDIDATE_SHA" "\$GITHUB_SHA"\s+git worktree add --detach candidate "\$CANDIDATE_SHA"\s+cd candidate\s+test .*\s+\.\/scripts\/npm-ci.sh/
+  );
   expect(steps.at(-1).name).toContain("Beta の予行を確定");
   expect(steps.at(-1).env.INITIAL_CANDIDATE).toBe(
     "${{ steps.plan.outputs.candidate }}"

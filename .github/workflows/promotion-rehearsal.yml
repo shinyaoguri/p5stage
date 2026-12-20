@@ -13,6 +13,9 @@ permissions:
 
 jobs:
   rehearse:
+    if: >-
+      github.repository == 'shinyaoguri/p5stage' && github.actor == 'shinyaoguri' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -22,7 +25,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          sparse-checkout: scripts
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -31,17 +34,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/promotion.ts "$TARGET" select
-      - uses: actions/checkout@v7
-        with:
-          path: candidate
-          ref: ${{ steps.plan.outputs.sha }}
-          persist-credentials: false
       - name: 候補のコードで環境分離と移行を検査する
-        working-directory: candidate
         env:
           CANDIDATE_SHA: ${{ steps.plan.outputs.sha }}
         run: |
           set -euo pipefail
+          # 候補を外部から再取得せず、起動した main の履歴からだけ取り出す。
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$CANDIDATE_SHA" "$GITHUB_SHA"
+          git worktree add --detach candidate "$CANDIDATE_SHA"
+          cd candidate
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           ./scripts/npm-ci.sh
           npm test -- scripts/test/environments apps/web/test/environment apps/preview/test/environment apps/preview/test/served-origin
