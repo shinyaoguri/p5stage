@@ -8,6 +8,32 @@
 > 指定した昇格 PR をマージする。#1147 の切り替えまでは、通常のマージが
 > 本番へ届く以下の運用が続く。設計の採用だけでは反映先は変わらない。
 
+## Beta と本番への昇格を予行する
+
+運営者が GitHub Actions で次の順に操作する (#1162)。**どちらも予行専用**。
+Cloudflare の設定や配信、PR 作成、タグ付けは行わない。環境別のブランチや SHA の手入力は不要。
+
+1. **Beta の候補を決める。** `main` 先端の CI / Deploy が成功したら、
+   [Promote to Beta (予行)](https://github.com/shinyaoguri/p5stage/actions/workflows/promote-beta.yml)
+   の Run workflow で `main` を選ぶ。起動時のコミットを Dev 用と Beta 用にビルドする。
+   完了後に Summary で対象のコミット、CI へのリンク、両環境の Worker 名と検査結果を確認する。
+2. **本番に進める版を確認する。**
+   [Promote to Production (予行)](https://github.com/shinyaoguri/p5stage/actions/workflows/promote-production.yml)
+   も Run workflow で `main` を選ぶ。直近の Beta の予行で確定した版を本番用にビルドする。
+   Summary の昇格 PR 案で、対象コミットと Beta の実行記録が手順 1 と一致することを確認する。
+   ここで予行は完了する。表示されたファイルを手でコミットしない。
+
+例えば Beta で B を確認中に `main` が C に進んでも、本番候補は B のまま。
+最新の Beta が実行中・失敗・取消の場合、以前の成功版は使わない。凍結中や再実行、
+CI の記録が変わった場合も停止する。原因を解消し、対象の CI が初回で成功した版で
+Run workflow から新しく始める。Beta の候補を替える場合は手順 1 に戻る。
+
+予行では環境設定と生成物を照合し、空の SQLite に移行 SQL を適用する。設定・依存関係、
+生成物、移行ファイルのハッシュは実行ごとの記録。実際の Dev・Beta での利用確認、
+稼働中の D1 からの移行と旧画面の互換性は別途確かめる。#1147 で旧経路を閉じてから、
+実際の Beta の合格記録を基に昇格 PR を作り、運営者のマージで指定した版だけを本番へ配る。
+予行の記録は実際の昇格に使えない。
+
 ## 環境別の設定を検査する
 
 [ADR 1146](decisions/1146-worker-environments.md) の準備段階。**Dev・Beta は未開設**。

@@ -1,0 +1,17 @@
+name: Promote to Production (予行)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: promotion-rehearsal
+  cancel-in-progress: false
+
+jobs:
+  check:
+    uses: ./.github/workflows/promotion-rehearsal.yml
+    with:
+      target: production
