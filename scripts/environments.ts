@@ -5,6 +5,7 @@ import { parseConfigFileTextToJson } from "typescript";
 import {
   checkOrigins,
   environmentOrigins,
+  hostSuffix,
   type Environment,
 } from "../packages/shared/src/environment.ts";
 
@@ -102,7 +103,7 @@ export function checkEnvironments(configs: Environments) {
   }
   for (const target of ["dev", "beta"] as const) {
     const { web, preview } = configs[target];
-    const domain = target + ".p5stage.org";
+    const suffix = hostSuffix(target);
     const custom = (pattern: string) => ({ pattern, custom_domain: true });
     const route = (host: string) => ({
       pattern: host + "/*",
@@ -135,7 +136,7 @@ export function checkEnvironments(configs: Environments) {
           directory: "./dist/client",
           run_worker_first: true,
         },
-        routes: [custom("preview." + domain), route("*." + domain)],
+        routes: [custom("preview" + suffix), route("*" + suffix)],
         vars,
       },
       target + " preview"
@@ -160,9 +161,11 @@ export function checkEnvironments(configs: Environments) {
       {
         ...base("web"),
         compatibility_flags: production.web.compatibility_flags,
-        routes: [domain, "cast." + domain, "assets." + domain].flatMap(
-          (host) => [custom(host), route(host)]
-        ),
+        routes: [
+          target + ".p5stage.org",
+          "cast" + suffix,
+          "assets" + suffix,
+        ].flatMap((host) => [custom(host), route(host)]),
         assets: { run_worker_first: true },
         triggers: { crons: [] },
         d1_databases: [

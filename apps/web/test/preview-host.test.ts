@@ -161,3 +161,22 @@ describe("PreviewHost の撮影の答えの使った入力 (#1042)", () => {
     expect(result?.media).toEqual(expected);
   });
 });
+
+it("同じ作品の別環境から ready が届いてもコードを送らない", () => {
+  const container = { appendChild: () => undefined } as unknown as HTMLElement;
+  const label = "https://s-xj4bnp4pahh6uqkbidpf3lrcem";
+  const origin = label + "-beta.p5stage.org";
+  const host = new PreviewHost(container, { previewOrigin: origin });
+  const ready = (sender: string) =>
+    receive?.({
+      origin: sender,
+      source: contentWindow,
+      data: envelope({ type: "ready", protocolVersion: PROTOCOL_VERSION }),
+    });
+  host.run(FILES);
+  ready(label + ".p5stage.org");
+  ready(label + "-dev.p5stage.org");
+  expect(sent).toEqual([]);
+  ready(origin);
+  expect(sent).toContain("run");
+});

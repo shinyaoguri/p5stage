@@ -1,16 +1,24 @@
 /** ADR 1145。ローカル開発は公開する3環境に含めない。 */
 export type Environment = "dev" | "beta" | "production";
 
+/** #1155。環境名は役割・鍵と同じラベルに置く。Worker Route の先頭 * に続く部分。 */
+export function hostSuffix(environment: Environment): string {
+  return environment === "production"
+    ? ".p5stage.org"
+    : "-" + environment + ".p5stage.org";
+}
+
 export function environmentOrigins(environment: Environment) {
-  const domain =
+  const web =
     environment === "production" ? "p5stage.org" : environment + ".p5stage.org";
+  const suffix = hostSuffix(environment);
   return {
-    PUBLIC_WEB_ORIGIN: "https://" + domain,
-    PUBLIC_PREVIEW_ORIGIN: "https://preview." + domain,
-    PUBLIC_CAST_ORIGIN: "https://cast." + domain,
-    PUBLIC_SKETCH_ORIGIN_TEMPLATE: "https://s-{key}." + domain,
-    PUBLIC_CAST_RUN_ORIGIN_TEMPLATE: "https://c-{key}." + domain,
-    PUBLIC_ASSETS_ORIGIN: "https://assets." + domain,
+    PUBLIC_WEB_ORIGIN: "https://" + web,
+    PUBLIC_PREVIEW_ORIGIN: "https://preview" + suffix,
+    PUBLIC_CAST_ORIGIN: "https://cast" + suffix,
+    PUBLIC_SKETCH_ORIGIN_TEMPLATE: "https://s-{key}" + suffix,
+    PUBLIC_CAST_RUN_ORIGIN_TEMPLATE: "https://c-{key}" + suffix,
+    PUBLIC_ASSETS_ORIGIN: "https://assets" + suffix,
   };
 }
 

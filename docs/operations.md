@@ -18,21 +18,28 @@
 | web Worker | p5stage-web-dev | p5stage-web-beta | p5stage-web |
 | preview Worker | p5stage-preview-dev | p5stage-preview-beta | p5stage-preview |
 | 本体 | dev.p5stage.org | beta.p5stage.org | p5stage.org |
-| 素材 | assets.dev.p5stage.org | assets.beta.p5stage.org | assets.p5stage.org |
-| Cast | cast.dev.p5stage.org | cast.beta.p5stage.org | cast.p5stage.org |
-| 共有の実行先 | preview.dev.p5stage.org | preview.beta.p5stage.org | preview.p5stage.org |
-| 作品別の実行先 | `s-{key}.dev.p5stage.org` | `s-{key}.beta.p5stage.org` | `s-{key}.p5stage.org` |
-| 上演別の実行先 | `c-{key}.dev.p5stage.org` | `c-{key}.beta.p5stage.org` | `c-{key}.p5stage.org` |
+| 素材 | assets-dev.p5stage.org | assets-beta.p5stage.org | assets.p5stage.org |
+| Cast | cast-dev.p5stage.org | cast-beta.p5stage.org | cast.p5stage.org |
+| 共有の実行先 | preview-dev.p5stage.org | preview-beta.p5stage.org | preview.p5stage.org |
+| 作品別の実行先 | `s-{key}-dev.p5stage.org` | `s-{key}-beta.p5stage.org` | `s-{key}.p5stage.org` |
+| 上演別の実行先 | `c-{key}-dev.p5stage.org` | `c-{key}-beta.p5stage.org` | `c-{key}.p5stage.org` |
 | D1 | p5stage-dev | p5stage-beta | p5stage |
 | R2 の版・ライブ画像 | p5stage-content-dev | p5stage-content-beta | p5stage-content |
 | R2 の素材 | p5stage-assets-dev | p5stage-assets-beta | p5stage-assets |
 | OAuth の Worker secret | `DEV_GITHUB_CLIENT_SECRET` | `BETA_GITHUB_CLIENT_SECRET` | `GITHUB_CLIENT_SECRET` |
 
-- 本体・素材・Cast に Custom Domain と個別の Route を用意する。既存の本番 preview の
-  `*.p5stage.org/*` より優先することを、各ホストで確認する (#788)。本番のルートは維持する。
-  共有の実行先には Custom Domain、実行用にはプロキシを通すワイルドカード DNS と
-  `*.dev.p5stage.org/*`、`*.beta.p5stage.org/*` の Route を用意する。各本体と、その下の
-  `*.dev.p5stage.org`、`*.beta.p5stage.org` の TLS 証明書を確認する。本番の証明書だけで済ませない。
+開設前に以下を確認する ([ADR 1155](decisions/1155-flat-subdomains.md))。
+
+- **DNS と TLS**　既存のプロキシ付きワイルドカード DNS と `*.p5stage.org` をカバーする
+  有効な証明書を確認する。固定名に加えて、作品と上演の鍵を使ったホストでも名前解決と
+  HTTPS 接続を試す。次の末尾一致パターンは Worker Route 専用で、DNS や証明書には指定しない。
+- **web**　本体・素材・Cast は Custom Domain を設定する。本番のルートを維持し、
+  Dev・Beta の各ホストには `cast-beta.p5stage.org/*` などの個別 Route を置く。
+  Custom Domain だけだと preview のワイルドカードが先に適用される (#788)。
+- **preview**　共有の実行先には Custom Domain を置く。Dev は `*-dev.p5stage.org/*`、
+  Beta は `*-beta.p5stage.org/*`、本番は `*.p5stage.org/*` を使う。各環境で本体・素材・Cast が
+  対応する web に、共有・作品別・上演別の実行先が対応する preview に届くことを確かめる。
+  別環境からの埋め込み、旧形式、鍵の不正な名前でランナーを使えないことも確認する。
 - OAuth アプリは別々に発行し、各本体の HTTPS URL に `/api/auth/callback` を付けて登録する。
   D1 と OAuth の公開 ID を発行後に対象環境の `UNPROVISIONED_…` と置き換える。secret は
   対象 Worker だけに置く。Dev・Beta の名簿や作品を本番から複製しない。Gist の照合は #1148。

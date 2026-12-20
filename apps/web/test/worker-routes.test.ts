@@ -5,8 +5,8 @@ import { expect, it } from "vitest";
 
 type Route = { pattern: string; custom_domain?: boolean; zone_name?: string };
 
-function routes(app: string): Route[] {
-  const path = new URL(`../../${app}/wrangler.jsonc`, import.meta.url);
+function routes(app: string, suffix = ""): Route[] {
+  const path = new URL(`../../${app}/wrangler${suffix}.jsonc`, import.meta.url);
   const { config, error } = parseConfigFileTextToJson(
     path.pathname,
     readFileSync(path, "utf8")
@@ -38,4 +38,48 @@ it("共有・作品別・cast 用のランナーは preview に残す", () => {
   const wildcard = { pattern: "*.p5stage.org/*", zone_name: "p5stage.org" };
   expect(preview).toContainEqual(wildcard);
   expect(web).not.toContainEqual(wildcard);
+});
+
+// この構成で使う完全一致と先頭 * の Route について、競合する全環境のうち
+// 最も具体的なものを調べる。Custom Domain は Route に先行しない (#788)。
+it("1階層の固定名・動的な実行先はそれぞれの Worker に届く", () => {
+  const targets = ["production", "dev", "beta"] as const;
+  const rules = targets.flatMap((target) =>
+    ["web", "preview"].flatMap((app) =>
+      routes(app, target === "production" ? "" : "." + target)
+        .filter((r) => r.zone_name === "p5stage.org")
+        .map((r) => ({ host: r.pattern.replace(/\/\*$/, ""), target, app }))
+    )
+  );
+  const key = "xj4bnp4pahh6uqkbidpf3lrcem";
+  for (const target of targets) {
+    const suffix = target === "production" ? "" : "-" + target;
+    for (const [app, labels] of [
+      [
+        "web",
+        [
+          "assets" + suffix,
+          "cast" + suffix,
+          ...(target === "production" ? [] : [target]),
+        ],
+      ],
+      [
+        "preview",
+        ["preview" + suffix, "s-" + key + suffix, "c-" + key + suffix],
+      ],
+    ] as const) {
+      for (const label of labels) {
+        const host = label + ".p5stage.org";
+        const matches = rules
+          .filter((r) =>
+            r.host.startsWith("*")
+              ? host.endsWith(r.host.slice(1))
+              : host === r.host
+          )
+          .sort((a, b) => b.host.length - a.host.length);
+        expect(matches[0], host).toMatchObject({ target, app });
+        expect(matches[0]?.host.length).not.toBe(matches[1]?.host.length);
+      }
+    }
+  }
 });

@@ -2,48 +2,73 @@ import { environmentOrigins } from "@p5stage/shared";
 import { expect, it, vi } from "vitest";
 import preview from "../src/index";
 
-it.each(["dev", "beta"] as const)(
-  "%s の実行先は同じ環境の本体か Cast にだけ埋め込める",
+const key = "xj4bnp4pahh6uqkbidpf3lrcem";
+const environments = ["production", "dev", "beta"] as const;
+
+it.each(environments)(
+  "%s のランナーは自環境の本体か Cast にだけ埋め込みと通信を許す",
   async (name) => {
     const origins = environmentOrigins(name);
-    const fetch = vi.fn(async () => new Response("runner"));
-    const vars = { ...origins, P5STAGE_ENVIRONMENT: name, ASSETS: { fetch } };
+    const fetch = vi.fn(
+      async () =>
+        new Response("__P5STAGE_WEB_ORIGIN__", {
+          headers: { "Content-Type": "text/html" },
+        })
+    );
+    const vars = {
+      ...origins,
+      P5STAGE_ENVIRONMENT: name === "production" ? undefined : name,
+      ASSETS: { fetch },
+    };
     const serve = (host: string, changes = {}) =>
       preview.fetch(new Request("https://" + host + "/runner/"), {
         ...vars,
         ...changes,
       } as unknown as Env);
-    const key = "xj4bnp4pahh6uqkbidpf3lrcem";
-    const suffix = name + ".p5stage.org";
-    for (const host of [
-      "preview.p5stage.org",
-      "preview." + (name === "dev" ? "beta" : "dev") + ".p5stage.org",
-      "other.workers.dev",
-      "preview." + suffix + ":8443",
-      "assets." + suffix,
-      "s-" + key + ".p5stage.org",
-    ]) {
-      expect((await serve(host)).status).toBe(404);
+    for (const target of environments) {
+      const suffix =
+        (target === "production" ? "" : "-" + target) + ".p5stage.org";
+      for (const [label, parent] of [
+        ["preview", origins.PUBLIC_WEB_ORIGIN],
+        ["s-" + key, origins.PUBLIC_WEB_ORIGIN],
+        ["c-" + key, origins.PUBLIC_CAST_ORIGIN],
+      ] as const) {
+        const host = label + suffix;
+        const res = await serve(host);
+        if (target !== name) {
+          expect(res.status, host).toBe(404);
+          continue;
+        }
+        expect(res.status, host).toBe(200);
+        expect(res.headers.get("Content-Security-Policy")).toBe(
+          "frame-ancestors " + parent
+        );
+        expect(await res.text()).toBe(parent);
+      }
     }
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const tail = (name === "production" ? "" : "-" + name) + ".p5stage.org";
+    for (const host of [
+      "other.workers.dev",
+      "preview" + tail + ":8443",
+      "assets" + tail,
+      "cast" + tail,
+      "s-short" + tail,
+      "c-" + key + "0" + tail,
+      "preview." + name + ".p5stage.org",
+      "s-" + key + "." + name + ".p5stage.org",
+      "other.preview" + tail,
+      "preview" + tail + ".example",
+    ])
+      expect((await serve(host)).status, host).toBe(404);
     expect(
       (
-        await serve("preview." + suffix, {
-          PUBLIC_WEB_ORIGIN: "https://p5stage.org",
+        await serve("preview" + tail, {
+          PUBLIC_WEB_ORIGIN: "https://invalid.example",
         })
       ).status
     ).toBe(404);
-    expect(fetch).not.toHaveBeenCalled();
-    for (const [host, parent] of [
-      ["preview", origins.PUBLIC_WEB_ORIGIN],
-      ["s-" + key, origins.PUBLIC_WEB_ORIGIN],
-      ["c-" + key, origins.PUBLIC_CAST_ORIGIN],
-    ]) {
-      const res = await serve(host + "." + suffix);
-      expect(res.status).toBe(200);
-      expect(res.headers.get("Content-Security-Policy")).toContain(
-        "frame-ancestors " + parent
-      );
-    }
+    expect(fetch).toHaveBeenCalledTimes(3);
   }
 );
 

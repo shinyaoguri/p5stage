@@ -237,6 +237,7 @@ export type {
 
 export {
   environmentOrigins,
+  hostSuffix,
   checkOrigins,
   type Environment,
 } from "./environment";
