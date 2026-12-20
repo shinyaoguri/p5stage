@@ -241,7 +241,7 @@ export function mountStageEditor(
   };
   const viewport = part("model-view");
   const treeEl = part("tree");
-  const insEl = part("inspector");
+  const insEl = part("settings");
   const statusEl = part("status");
   const pvStage = part("pview-stage");
   const disposers: (() => void)[] = [];
@@ -912,6 +912,9 @@ export function mountStageEditor(
 
   /* ---------- gizmo ---------- */
   const gm = part("gizmo-modes");
+  const frameSelection = part<HTMLButtonElement>("frame-selection");
+  type Tool = "select" | "translate" | "rotate";
+  let tool: Tool = "translate";
   const resetPlacement = part<HTMLButtonElement>("reset-placement");
   const gizmo = canvas ? new TransformControls(camera, canvas) : null;
   const gizmoHelper = gizmo?.getHelper() ?? null;
@@ -940,19 +943,59 @@ export function mountStageEditor(
     });
   }
 
-  function setGizmoMode(m: "translate" | "rotate") {
-    if (!gizmo?.object || gizmo.dragging) return;
-    if (gizmo.object === seat) m = "translate";
-    gizmo.setMode(m);
-    const onSolid = !!gizmo.object?.userData.solid;
-    gizmo.showX = !(m === "rotate" && onSolid);
-    gizmo.showZ = !(m === "rotate" && onSolid);
-    gizmo.showY = true;
-    root
-      .querySelectorAll<HTMLElement>("[data-gizmo]")
-      .forEach((b) =>
-        b.setAttribute("aria-pressed", String(b.dataset.gizmo === m))
+  function setTool(next: Tool) {
+    if (gizmo?.dragging) return;
+    tool = next;
+    renderTools();
+  }
+
+  function renderTools() {
+    const group = selectedGroup();
+    const active =
+      !group || !gizmo
+        ? "select"
+        : group === seat && tool === "rotate"
+          ? "translate"
+          : tool;
+    gizmo?.detach();
+    if (gizmo && group && active !== "select") {
+      gizmo.attach(group);
+      gizmo.setMode(active);
+      gizmo.showX = gizmo.showZ = !(
+        active === "rotate" && group.userData.solid
       );
+    }
+    gm.querySelectorAll<HTMLButtonElement>("[data-gizmo]").forEach((b) => {
+      const mode = b.dataset.gizmo;
+      b.disabled =
+        !gizmo ||
+        (mode !== "select" && !group) ||
+        (mode === "rotate" && group === seat);
+      b.setAttribute("aria-pressed", String(mode === active));
+    });
+    frameSelection.disabled = !sel || !orbit;
+    resetPlacement.hidden = !group;
+    updatePlacementButton();
+
+    const name =
+      sel?.type === "solid"
+        ? `${sel.solid.code} ${sel.solid.name}`
+        : sel?.type === "projector"
+          ? `PJ ${sel.projector.n}`
+          : sel?.type === "seat"
+            ? "客席の目安"
+            : sel?.type === "face"
+              ? `${sel.face.code} ${sel.face.label}`
+              : "選択";
+    const label = part("placement-name");
+    label.textContent = label.title = name;
+    part("tool-hint").textContent = !sel
+      ? "ドラッグで視点を回転"
+      : active === "translate"
+        ? "移動 · W"
+        : active === "rotate"
+          ? "回転 · E"
+          : "選択";
   }
 
   function selectedGroup() {
@@ -1009,26 +1052,7 @@ export function mountStageEditor(
       f.line.material = s === 2 ? lineMatSel : lineMatMain;
       f.line.renderOrder = s === 2 ? 5 : 0;
     }
-    gizmo?.detach();
-    const group = selectedGroup();
-    gm.hidden = !group;
-    if (group) {
-      const name =
-        sel?.type === "solid"
-          ? `${sel.solid.code} ${sel.solid.name}`
-          : sel?.type === "projector"
-            ? `PJ ${sel.projector.n}`
-            : "客席の目安";
-      const label = part("placement-name");
-      label.textContent = label.title = name;
-      gm.querySelector<HTMLElement>('[data-gizmo="rotate"]')!.hidden =
-        !gizmo || group === seat;
-      gm.querySelector<HTMLElement>('[data-gizmo="translate"]')!.hidden =
-        !gizmo;
-      gizmo?.attach(group);
-      setGizmoMode(gizmo?.getMode() === "rotate" ? "rotate" : "translate");
-      updatePlacementButton();
-    }
+    renderTools();
     if (sel?.type === "projector")
       panelProjector = projectors.indexOf(sel.projector);
     if (sel?.type === "face") {
@@ -1056,7 +1080,7 @@ export function mountStageEditor(
       if (row.top < box.top) treeEl.scrollTop += row.top - box.top;
       if (row.bottom > box.bottom) treeEl.scrollTop += row.bottom - box.bottom;
     }
-    insEl.scrollTop = 0;
+    part("inspector").scrollTop = 0;
     renderInspector();
     renderPanelChrome();
   }
@@ -1123,8 +1147,11 @@ export function mountStageEditor(
       select(null);
       return;
     }
-    if (e.key === "w" || e.key === "W") setGizmoMode("translate");
-    if (e.key === "e" || e.key === "E") setGizmoMode("rotate");
+    const key = e.key.toLowerCase();
+    if (key === "f" && !frameSelection.disabled) setView("focus");
+    if (key === "w" && selectedGroup()) setTool("translate");
+    if (key === "e" && selectedGroup() && sel?.type !== "seat")
+      setTool("rotate");
     if ((e.key === "Delete" || e.key === "Backspace") && sel) {
       if (sel.type === "solid" && !sel.solid.room) removeSolid(sel.solid);
       else if (sel.type === "projector" && projectors.length > 1)
@@ -1382,10 +1409,10 @@ export function mountStageEditor(
     `${p.mount} · ${p.faceCount} 面に投影（うち一部のみ ${p.partialCount} 面）`;
 
   function renderInspector() {
-    const head = (title: string) =>
-      `<div class="se-col-head"><h2>${title}</h2></div>`;
+    const title = part("selection-title");
     if (!sel) {
-      insEl.innerHTML = `${head("選択した項目")}<div class="se-ins">
+      title.innerHTML = "選択した項目";
+      insEl.innerHTML = `<div class="se-ins">
         <p>模型かシーンの一覧から、編集する物を選んでください。</p>
         <p class="se-muted">立体を開いて面を選ぶと、各プロジェクタから光が届く割合を確認できます。</p>
         <p class="se-muted">面に作品のどこを映すかは Cast で設定します。</p>
@@ -1393,7 +1420,8 @@ export function mountStageEditor(
       return;
     }
     if (sel.type === "seat") {
-      insEl.innerHTML = `${head("客席の目安")}<div class="se-ins">
+      title.innerHTML = "客席の目安";
+      insEl.innerHTML = `<div class="se-ins">
         ${position(seat)}
         <p class="se-muted">「客席」から見たときの視点です。移動しても投影と版は変わりません。</p>
       </div>`;
@@ -1412,7 +1440,8 @@ export function mountStageEditor(
               ? `<div class="se-grp"><span>大きさ<small>m</small></span><div class="se-r3">${num("w", "幅", P("w"))}${num("h", "高さ", P("h"))}</div></div>`
               : `<div class="se-grp"><span>大きさ<small>m</small></span><div class="se-r3">${num("w", "幅", P("w"))}${num("h", "高さ", P("h"))}${num("d", "奥行", P("d"))}</div></div>`;
       const dark = s.faces.filter((f) => !f.hits.some(lit));
-      insEl.innerHTML = `${head(`<code>${esc(s.code)}</code>${esc(s.name)}`)}<div class="se-ins">
+      title.innerHTML = `<code>${esc(s.code)}</code>${esc(s.name)}`;
+      insEl.innerHTML = `<div class="se-ins">
         ${position(g)}
         ${size}
         <div class="se-grp"><span>向き<small>°</small></span><div class="se-r3">${num("ry", "Y", fmt(toDeg(g.rotation.y), 0), 5)}</div></div>
@@ -1449,7 +1478,8 @@ export function mountStageEditor(
         f.solid.kind === "plane"
           ? esc(f.solid.name)
           : `${esc(f.solid.name)} · ${esc(f.label)}`;
-      insEl.innerHTML = `${head(name)}<div class="se-ins">
+      title.innerHTML = name;
+      insEl.innerHTML = `<div class="se-ins">
         <p class="se-muted">面積 ${fmt(f.area)} m² · ${f.solid.kind === "glb" ? "GLB" : f.pts.length === 3 ? "三角形" : "四角形"}${f.solid.room ? "" : ` · 立体 <button type="button" class="se-link" data-up>${esc(f.solid.code)} ${esc(f.solid.name)}</button>`}</p>
         <div class="se-grp"><span>光が届く面積の割合</span><ul class="se-hits" data-part="hits">${lis}</ul></div>
         <p class="se-muted">合わせて ${pct(total)}% に届く</p>
@@ -1461,7 +1491,8 @@ export function mountStageEditor(
     }
     const p = sel.projector,
       g = p.group;
-    insEl.innerHTML = `${head(`<i class="se-swatch" style="--se-c: var(${p.colorVar})"></i>プロジェクタ ${p.n}`)}
+    title.innerHTML = `<i class="se-swatch" style="--se-c: var(${p.colorVar})"></i>プロジェクタ ${p.n}`;
+    insEl.innerHTML = `
       <div class="se-ins">
         <p class="se-muted" data-part="projector-meta">${esc(projectorMeta(p))}</p>
         ${position(g)}
@@ -1641,12 +1672,13 @@ export function mountStageEditor(
             `<button type="button" data-pv="${i}" style="--se-c: var(${p.colorVar})">出力 ${p.n}</button>`
         )
         .join("");
-      part("pviews").innerHTML = projectors
-        .map(
+      part("pviews").replaceChildren(
+        ...projectors.map(
           (p, i) =>
-            `<button type="button" data-view="p${i}" style="--se-c: var(${p.colorVar})" aria-pressed="${viewName === `p${i}`}" aria-label="プロジェクタ ${p.n} の視点">${p.n}</button>`
+            new Option(`PJ ${p.n}`, `p${i}`, false, viewName === `p${i}`)
         )
-        .join("");
+      );
+      views.value = viewName;
     }
     tabs.querySelectorAll("button").forEach((button, i) => {
       button.setAttribute("aria-pressed", String(i === panelProjector));
@@ -1813,18 +1845,94 @@ export function mountStageEditor(
     seat: { pos: [0.3, 1.45, 2.2], target: [-0.3, 1.0, -2.2] },
     top: { pos: [0.01, 11, 0.6], target: [0, 0, -0.2] },
   };
-  function markView(name: string) {
-    viewName = name;
-    part("views")
-      .querySelectorAll<HTMLElement>("[data-view]")
-      .forEach((b) =>
-        b.setAttribute("aria-pressed", String(b.dataset.view === name))
+  type Picker = HTMLElement & Pick<HTMLSelectElement, "value" | "disabled">;
+  const views = part<Picker>("views");
+  const modes = part<Picker>("modes");
+  const axes = part("axes");
+  const axisButtons = (["x", "y", "z"] as const).map((axis, index) => {
+    const button = axes.querySelector<HTMLButtonElement>(
+      `[data-axis="${axis}"]`
+    )!;
+    const g = axes.querySelector(`[data-direction="${axis}"]`)!;
+    on(button, "click", () => {
+      const reverse =
+        viewName === axis ||
+        (viewName !== "-" + axis && button.dataset.side === "-");
+      setView(reverse ? "-" + axis : axis);
+    });
+    return {
+      axis,
+      index,
+      button,
+      label: button.querySelector("span")!,
+      line: g.querySelector("line")!,
+      dot: g.querySelector("circle")!,
+    };
+  });
+
+  // カメラから見た世界座標の各軸を、中心を原点とする 100 × 100 の図へ投影する。
+  const direction = new THREE.Vector3();
+  const inverse = new THREE.Quaternion();
+  function drawAxes() {
+    inverse.copy(camera.quaternion).invert();
+    const placed: { x: number; y: number }[] = [];
+    for (const { axis, index, button, label, line, dot } of axisButtons) {
+      direction.set(0, 0, 0).setComponent(index, 37).applyQuaternion(inverse);
+      direction.y *= -1;
+      // 斜めから見ると異なる軸の正側が重なる。後の軸は負側にラベルを置く。
+      const reverse = placed.some(
+        (p) => Math.hypot(p.x - direction.x, p.y - direction.y) < 30
       );
+      if (reverse) direction.negate();
+      const { x, y } = direction;
+      placed.push({ x, y });
+      const side = reverse ? "-" : "";
+      if (button.dataset.side !== side) {
+        button.dataset.side = side;
+        const name = side + axis.toUpperCase();
+        label.textContent = name;
+        button.setAttribute("aria-label", name + "軸から見る");
+        button.title = name + "軸から見る（再度押すと反対側）";
+      }
+      line.setAttribute("x1", String(-x));
+      line.setAttribute("y1", String(-y));
+      line.setAttribute("x2", String(x));
+      line.setAttribute("y2", String(y));
+      dot.setAttribute("cx", String(-x));
+      dot.setAttribute("cy", String(-y));
+      button.style.left = 50 + x + "%";
+      button.style.top = 50 + y + "%";
+    }
+  }
+  function markView(name: string) {
+    viewName = views.value = name;
   }
   orbit?.addEventListener("change", () => {
+    drawAxes();
     if (viewName !== "free") markView("free");
   });
+
+  function frameObject(object: THREE.Object3D) {
+    if (!orbit) return;
+    object.updateWorldMatrix(true, true);
+    const bounds = new THREE.Box3().setFromObject(object);
+    if (bounds.isEmpty()) return;
+    const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+    // 狭い方の画角に外接球を収める。横長のステージでも縦長のビューでも向きを保つ。
+    const angle = Math.atan(
+      Math.tan(deg(camera.fov / 2)) * Math.min(1, camera.aspect)
+    );
+    const distance = (Math.max(0.2, sphere.radius) * 1.2) / Math.sin(angle);
+    const offset = camera.position
+      .clone()
+      .sub(orbit.target)
+      .setLength(distance);
+    orbit.target.copy(sphere.center);
+    camera.position.copy(sphere.center).add(offset);
+  }
+
   function setView(name: string) {
+    if (gizmo?.dragging) return;
     redraw = true;
     // ドラッグ直後の慣性を消費してから視点を置き直す。
     if (orbit) {
@@ -1832,7 +1940,20 @@ export function mountStageEditor(
       orbit.update();
       orbit.enableDamping = true;
     }
-    if (name.startsWith("p")) {
+    camera.fov = 42;
+    if (name === "focus") {
+      const object = sel?.type === "face" ? sel.face.mesh : selectedGroup();
+      if (!object) return;
+      frameObject(object);
+    } else if (orbit && /^-?[xyz]$/.test(name)) {
+      const axis = "xyz".indexOf(name.slice(-1));
+      const distance = orbit.getDistance() * (name.startsWith("-") ? -1 : 1);
+      camera.position.copy(orbit.target);
+      camera.position.setComponent(
+        axis,
+        orbit.target.getComponent(axis) + distance
+      );
+    } else if (name.startsWith("p")) {
       const i = Number(name.slice(1));
       const p = projectors[i];
       if (!p) return;
@@ -1848,35 +1969,33 @@ export function mountStageEditor(
       if (name === "seat")
         camera.position.set(seat.position.x, 1.45, seat.position.z);
       orbit?.target.set(...v0.target);
-      camera.fov = 42;
     }
     camera.updateProjectionMatrix();
     orbit?.update();
     markView(name);
     renderPanelChrome();
   }
-  on(part("views"), "click", (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-view]");
-    if (b) setView(b.dataset.view ?? "all");
-  });
+  on(views, "change", () => setView(views.value));
+  on(part("home"), "click", () => setView("all"));
+  on(frameSelection, "click", () => setView("focus"));
+  axes.hidden = !orbit;
+  if (!orbit) {
+    views.disabled = true;
+    part<HTMLButtonElement>("home").disabled = true;
+  }
 
   function setMode(m: number) {
     redraw = true;
     shared.uMode.value = m;
-    root
-      .querySelectorAll<HTMLElement>("[data-mode]")
-      .forEach((b) =>
-        b.setAttribute("aria-pressed", String(Number(b.dataset.mode) === m))
-      );
+    modes.value = String(m);
     part("legend").hidden = m !== 1;
   }
-  on(part("modes"), "click", (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-mode]");
-    if (b) setMode(Number(b.dataset.mode));
-  });
-  on(part("gizmo-modes"), "click", (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-gizmo]");
-    if (b) setGizmoMode(b.dataset.gizmo === "rotate" ? "rotate" : "translate");
+  on(modes, "change", () => setMode(Number(modes.value)));
+  on(gm, "click", (e) => {
+    const mode = (e.target as HTMLElement).closest<HTMLElement>("[data-gizmo]")
+      ?.dataset.gizmo;
+    if (mode === "select" || mode === "translate" || mode === "rotate")
+      setTool(mode);
   });
 
   /* ---------- the shelf ---------- */
@@ -2045,6 +2164,7 @@ export function mountStageEditor(
   }
 
   /* ---------- boot ---------- */
+  renderTools();
   setMode(0);
   setView("all");
   computeCoverage();

@@ -228,9 +228,12 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     const tools = part(app, "gizmo-modes");
     const move = tools.locator('[data-gizmo="translate"]');
     const rotate = tools.locator('[data-gizmo="rotate"]');
-    await expect(tools).toBeHidden();
+    await expect(tools).toBeVisible();
+    const initial = await tools.boundingBox();
+    await expect(rotate).toBeDisabled();
     await app.locator('button[data-code="A"]').click();
-    await expect(tools).toContainText("大きい箱");
+    await expect(part(app, "placement-name")).toContainText("大きい箱");
+    expect(await tools.boundingBox()).toEqual(initial);
     if (await part(app, "fallback").isVisible()) return;
     await expect(move).toHaveAttribute("aria-pressed", "true");
     await rotate.click();
@@ -239,15 +242,93 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await expect(move).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("e");
     await expect(rotate).toHaveAttribute("aria-pressed", "true");
+    await tools.getByRole("button", { name: "選択", exact: true }).click();
+    await expect(rotate).toHaveAttribute("aria-pressed", "false");
+    await expect(part(app, "tool-hint")).toContainText("選択");
+    await page.keyboard.press("e");
+    await expect(rotate).toHaveAttribute("aria-pressed", "true");
     await app.locator("button[data-seat]").click();
     await page.keyboard.press("e");
-    await expect(rotate).toBeHidden();
+    await expect(rotate).toBeDisabled();
     await expect(move).toHaveAttribute("aria-pressed", "true");
     await changeValue(app, "px", "1");
     await part(app, "reset-placement").click();
     await expect(part(app, "status")).toHaveText("保存済み · 版 1");
     await app.locator('button[data-code="奥"]').click();
-    await expect(tools).toBeHidden();
+    await expect(move).toBeDisabled();
+    await expect(rotate).toBeDisabled();
+    expect(await tools.boundingBox()).toEqual(initial);
+  });
+
+  test("四隅の道具から選択物に寄り、軸と投影視点を切り替えても配置は変わらない", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    if (await part(app, "fallback").isVisible()) return;
+    const views = part(app, "views");
+    const focus = part(app, "frame-selection");
+    const home = part(app, "home");
+    const axes = part(app, "axes");
+    const hint = part(app, "view-hint");
+    await expect(focus).toBeDisabled();
+    await app.locator('button[data-code="A"]').click();
+    const bounds = (await part(app, "viewport").boundingBox())!;
+    const midX = bounds.x + bounds.width / 2,
+      midY = bounds.y + bounds.height / 2;
+    for (const [el, right, bottom] of [
+      [part(app, "gizmo-modes"), false, false],
+      [axes, true, false],
+      [hint, false, true],
+      [home, true, true],
+    ] as const) {
+      const b = (await el.boundingBox())!;
+      expect(b.x > midX).toBe(right);
+      expect(b.y > midY).toBe(bottom);
+    }
+    await expect(
+      part(app, "inspector").getByRole("button", { name: "配置を戻す" })
+    ).toBeDisabled();
+    await page.keyboard.press("f");
+    await expect(views).toHaveValue("focus");
+    await axes.getByRole("button", { name: "X軸", exact: false }).click();
+    await expect(views).toHaveValue("x");
+    await axes.locator('[data-axis="x"]').press("Enter");
+    await expect(views).toHaveValue("-x");
+    await views.selectOption("p1");
+    await expect(app.locator('[data-pv="1"]')).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await app.locator('button[data-code="奥"]').click();
+    await focus.click();
+    await expect(views).toHaveValue("focus");
+    await home.click();
+    await expect(views).toHaveValue("all");
+    await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+  });
+
+  test("斜め45度から見てX軸とZ軸が重なるときも両方のボタンを押せる", async ({
+    page,
+  }) => {
+    const scene = structuredClone(exhibition);
+    scene.projectors[0]!.target = [0, 2.85, 0];
+    const app = await openEditor(page, false, scene);
+    if (await part(app, "fallback").isVisible()) return;
+    const views = part(app, "views");
+    for (const axis of ["x", "z"]) {
+      await views.selectOption("p0");
+      const button = app.locator(`[data-axis="${axis}"]`);
+      expect(
+        await button.evaluate((el) => {
+          const b = el.getBoundingClientRect();
+          return el.contains(
+            document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)
+          );
+        })
+      ).toBe(true);
+      await button.click();
+      await expect(views).toHaveValue(new RegExp(`^-?${axis}$`));
+    }
   });
 
   test("視点を戻すとドラッグ直後でも初期表示になり、選択と配置は変わらない", async ({
@@ -266,12 +347,12 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await page.mouse.down();
     await page.mouse.move(x + 95, y + 50, { steps: 4 });
     await page.mouse.up();
-    await expect(home).toHaveAttribute("aria-pressed", "false");
+    await expect(part(app, "views")).toHaveValue("free");
     await home.click();
-    await expect(home).toHaveAttribute("aria-pressed", "true");
+    await expect(part(app, "views")).toHaveValue("all");
     await expect(part(app, "status")).toHaveText("保存済み · 版 1");
     await changeValue(app, "px", "0.75");
-    await app.locator('[data-view="top"]').click();
+    await part(app, "views").selectOption("top");
     await home.click();
     await expect(part(app, "inspector").locator('[data-k="px"]')).toHaveValue(
       "0.75"
@@ -439,19 +520,15 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await expect(back).toBeVisible();
   });
 
-  test("面の色の切り替えは押した 1 つだけが押された状態になり、当たり方では凡例が出る", async ({
-    page,
-  }) => {
+  test("表示方法を当たり方に切り替えたときだけ凡例が出る", async ({ page }) => {
     const app = await openEditor(page);
     const modes = part(app, "modes");
-    const coverageMode = modes.locator('[data-mode="1"]');
-    await coverageMode.click();
-    await expect(coverageMode).toHaveAttribute("aria-pressed", "true");
-    await expect(modes.locator('[aria-pressed="true"]')).toHaveCount(1);
+    await modes.selectOption("1");
+    await expect(modes).toHaveValue("1");
     await expect(part(app, "legend")).toBeVisible();
 
-    await modes.locator('[data-mode="2"]').click();
-    await expect(coverageMode).toHaveAttribute("aria-pressed", "false");
+    await modes.selectOption("2");
+    await expect(modes).toHaveValue("2");
     await expect(part(app, "legend")).toBeHidden();
   });
 
@@ -704,6 +781,6 @@ test("模型が静止している間は WebGL の描画を止め、視点を変�
   });
   expect(idle).toBe(true);
   const before = await canvas.getAttribute("data-clears");
-  await app.locator('[data-view="top"]').click();
+  await part(app, "views").selectOption("top");
   await expect(canvas).not.toHaveAttribute("data-clears", before!);
 });

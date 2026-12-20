@@ -188,7 +188,7 @@ function scenes() {
       await add.click();
       // 3D の動きは模型だけを切り出す。操作欄の文字は広い幅の静止画で見せる。
       await page.setViewportSize({ width: 970, height: 720 });
-      await app.locator('[data-mode="1"]').click();
+      await app.locator('[data-part="modes"]').selectOption("1");
       await settle(page);
       const clip = await app.locator('[data-part="viewport"]').boundingBox();
       if (!clip) throw new Error("模型を撮影できません");
