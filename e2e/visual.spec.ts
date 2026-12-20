@@ -35,7 +35,8 @@ async function ready(page: Page) {
 const grid = { x: 330, y: 550, width: 510, height: 350 };
 const clips = {
   menu: { x: 48, y: 50, width: 344, height: 420 },
-  dialog: { x: 420, y: 240, width: 600, height: 420 },
+  // 保存先・保持期間・退避方法まで載る同意画面を、中央を動かさずに収める (#1166)。
+  dialog: { x: 420, y: 130, width: 600, height: 640 },
   grid,
   hover: grid,
 };
