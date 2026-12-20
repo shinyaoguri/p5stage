@@ -1,0 +1,85 @@
+name: Dev infrastructure
+run-name: Dev ${{ inputs.operation }} @ ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: main の CI が成功した現在の先端 SHA (40 桁)
+        type: string
+        required: true
+      operation:
+        description: 初回開設 (bootstrap) または Dev D1 の移行だけ (migrate)
+        type: choice
+        options: [migrate, bootstrap]
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+env:
+  REQUESTED_SHA: ${{ inputs.sha }}
+  OPERATION: ${{ inputs.operation }}
+  DEPLOY_FREEZE: ${{ vars.DEPLOY_FREEZE }}
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'shinyaoguri/p5stage' && github.actor == 'shinyaoguri' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: dev
+      deployment: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: ./scripts/npm-ci.sh
+      - run: P5STAGE_TARGET=dev npm run build --workspace @p5stage/web
+      - name: Dev の接続先と対象 SHA を確認し、承認用の概要を作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_ENVIRONMENT: ${{ vars.DEPLOY_ENVIRONMENT }}
+          DEPLOY_DATABASE_ID: ${{ vars.DEPLOY_DATABASE_ID }}
+          DEPLOY_OAUTH_CLIENT_ID: ${{ vars.DEPLOY_OAUTH_CLIENT_ID }}
+          DEPLOY_TOKEN_NAME: ${{ vars.DEPLOY_TOKEN_NAME }}
+        run: node scripts/dev-infra.ts plan
+
+  apply:
+    needs: plan
+    if: github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: dev-infra
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: ./scripts/npm-ci.sh
+      - run: P5STAGE_TARGET=dev npm run build --workspace @p5stage/web
+      - if: inputs.operation == 'bootstrap'
+        run: npm run build:client --workspace @p5stage/preview
+      - name: 承認後に対象を再確認し、Dev だけに適用する
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_ENVIRONMENT: ${{ vars.DEPLOY_ENVIRONMENT }}
+          DEPLOY_DATABASE_ID: ${{ vars.DEPLOY_DATABASE_ID }}
+          DEPLOY_OAUTH_CLIENT_ID: ${{ vars.DEPLOY_OAUTH_CLIENT_ID }}
+          DEPLOY_TOKEN_NAME: ${{ vars.DEPLOY_TOKEN_NAME }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.DEV_INFRA_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DEV_INFRA_CLOUDFLARE_API_TOKEN }}
+          DEV_GITHUB_CLIENT_SECRET: ${{ inputs.operation == 'bootstrap' && secrets.DEV_GITHUB_CLIENT_SECRET || '' }}
+        run: node scripts/dev-infra.ts apply
