@@ -891,7 +891,7 @@ export function mountStageEditor(
 
   /* ---------- state ---------- */
   let sel: Selection = null;
-  const dirty = { projection: false, look: false };
+  const dirty = { projection: false, look: false, details: false };
   let version = initialVersion;
   const expanded = new Set<string>(["A"]);
   let panelProjector = 0;
@@ -1041,7 +1041,7 @@ export function mountStageEditor(
 
   on(root, "keydown", (e) => {
     const t = e.target as HTMLElement;
-    if (t.closest("input, select, textarea")) return;
+    if (t.closest("input, select, textarea, .menu-host")) return;
     if (e.key === "Escape" && sel) {
       select(null);
       return;
@@ -1111,16 +1111,12 @@ export function mountStageEditor(
     renderStatus();
   }
   function renderStatus() {
-    part("version").textContent = version
-      ? `版 ${version}`
-      : "まだ保存していない";
     if (!version) {
-      statusEl.textContent = "保存すると版 1 のステージになる";
+      statusEl.textContent = "未保存 · 初回保存で版 1";
     } else if (dirty.projection) {
-      statusEl.textContent = `投影に効く変更があります。保存すると版 ${version + 1} になる`;
-    } else if (dirty.look) {
-      statusEl.textContent =
-        "見た目だけの変更 (客席の目安など)。保存しても版は進まない";
+      statusEl.textContent = `未保存 · 保存すると版 ${version + 1} になる`;
+    } else if (dirty.look || dirty.details) {
+      statusEl.textContent = `未保存 · 版 ${version} のまま`;
     } else {
       statusEl.textContent = `保存済み · 版 ${version}`;
     }
@@ -1128,7 +1124,9 @@ export function mountStageEditor(
       ? "projection"
       : dirty.look
         ? "look"
-        : "";
+        : dirty.details
+          ? "details"
+          : "";
   }
   function snapshot(): StageScene {
     const rot = (g: THREE.Group): Vec3 | undefined => {
@@ -1942,9 +1940,13 @@ export function mountStageEditor(
 
   return {
     snapshot,
+    detailsChanged(changed: boolean) {
+      dirty.details = changed;
+      renderStatus();
+    },
     saved(next: number) {
       version = next;
-      dirty.look = dirty.projection = false;
+      dirty.look = dirty.projection = dirty.details = false;
       renderStatus();
     },
     addModel(hash: string, name: string) {

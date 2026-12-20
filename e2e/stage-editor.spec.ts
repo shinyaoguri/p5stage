@@ -53,7 +53,8 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
         part(app, "inspector").locator('[data-k="px"]')
       ).toBeVisible();
       const view = await viewport.boundingBox();
-      expect(view!.height).toBeGreaterThan(height - 150);
+      expect(view!.y).toBe(44);
+      expect(view!.y + view!.height).toBe(height);
     }
   });
 
@@ -75,9 +76,45 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
       await expect(page.locator(".site-header")).toHaveCount(0);
       await expect(page.locator(".bar-logo")).toHaveAttribute("href", "/");
       expect(await mark.boundingBox()).toEqual(before);
+      const info = page.getByRole("button", { name: "ステージエディタの情報" });
+      await info.press("Enter");
+      await expect(page.getByText(/限定公開は URL/)).toBeInViewport();
+      await expect(page.getByText(/1ファイル20MB/)).toBeInViewport();
       await expect(
         page.getByRole("link", { name: "ソースコード" })
-      ).toBeVisible();
+      ).toBeInViewport();
+      await info.press("Escape");
+      await expect(info).toHaveAttribute("aria-expanded", "false");
+    }
+  });
+
+  test("名前と公開範囲を直接変更でき、保存状態に反映される", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    const name = app.getByRole("textbox", { name: "名前" });
+    const visibility = app.getByRole("combobox", { name: "公開範囲" });
+    const status = part(app, "status");
+    await name.fill("夜の展示室");
+    await expect(status).toContainText("未保存");
+    await name.fill("展示室");
+    await expect(status).toHaveText("保存済み · 版 1");
+    await visibility.selectOption("public");
+    await expect(status).toContainText("未保存");
+    await name.fill("夜の展示室");
+    await app.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(status).toHaveText("保存済み · 版 1");
+    await page.reload();
+    await expect(name).toHaveValue("夜の展示室");
+    await expect(visibility).toHaveValue("public");
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await visibility.selectOption("unlisted");
+      await name.fill("光の展示室".repeat(8));
+      expect(
+        (await part(app, "viewport").boundingBox())!.y
+      ).toBeLessThanOrEqual(88);
+      expect(await app.evaluate((el) => el.scrollWidth)).toBe(width);
     }
   });
 
@@ -87,7 +124,6 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     const app = await openEditor(page);
     const tree = part(app, "tree");
 
-    await expect(part(app, "version")).toHaveText("版 1");
     await expect(part(app, "status")).toHaveText("保存済み · 版 1");
     // 奥の壁には何台もの光が当たる。手前の物の影で当たらない面もある。
     const back = tree.locator('button[data-face][data-code="奥"]');
@@ -126,7 +162,7 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await app.locator('[data-control="save"]').click();
     await expect(status).toHaveText("保存済み · 版 2");
     await page.reload();
-    await expect(part(app, "version")).toHaveText("版 2");
+    await expect(status).toHaveText("保存済み · 版 2");
     await pj.click();
     await expect(x).toHaveValue("-1.50");
   });
@@ -198,7 +234,7 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await expect(tree.locator("button[data-solid]")).toHaveCount(0);
 
     const status = part(app, "status");
-    await expect(status).toHaveText("保存すると版 1 のステージになる");
+    await expect(status).toHaveText("未保存 · 初回保存で版 1");
     await app.locator('[data-control="save"]').click();
     await expect(status).toHaveText("保存済み · 版 1");
   });

@@ -63,7 +63,14 @@ export async function startEditor(root: HTMLElement) {
         error instanceof Error ? error.message : "保存できませんでした";
     };
     let changed = false;
-    root.addEventListener("input", () => {
+    root.addEventListener("input", (event) => {
+      if (event.target === name || event.target === visibility) {
+        handle.detailsChanged(
+          name.value !== (current?.name ?? name.defaultValue) ||
+            visibility.value !== (current?.visibility ?? "unlisted")
+        );
+        return;
+      }
       changed = true;
     });
     window.addEventListener("beforeunload", (e) => {
@@ -123,10 +130,9 @@ export async function startEditor(root: HTMLElement) {
         visibility.value = next.visibility;
         root.querySelector('[data-part="title"]')!.textContent =
           "ステージを編集";
-        const detail = root.querySelector<HTMLAnchorElement>(
-          '[data-part="path"] a'
-        )!;
-        detail.textContent = "ステージの詳細";
+        const detail =
+          root.querySelector<HTMLAnchorElement>('[data-part="path"]')!;
+        detail.querySelector("span")!.textContent = "ステージの詳細";
         detail.href = "/stages/" + next.id;
         history.replaceState(null, "", "/stages/" + next.id + "/edit");
         changed = false;
@@ -156,7 +162,7 @@ export async function startEditor(root: HTMLElement) {
     loading.textContent =
       "模型を読み込めませんでした。再読み込みしてください。";
     root
-      .querySelectorAll("button,input,select")
+      .querySelectorAll("button:not([popovertarget]),input,select")
       .forEach((el) => el.setAttribute("disabled", ""));
   }
 }

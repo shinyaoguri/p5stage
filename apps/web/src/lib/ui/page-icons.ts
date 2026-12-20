@@ -8,6 +8,7 @@ export const PAGE_ICONS = {
   search: decorative(lucide.Search),
   sketchCount: decorative(lucide.FileText),
   joined: decorative(lucide.Calendar),
+  rename: decorative(lucide.Pencil),
   revision: decorative(lucide.GitCommitHorizontal),
   switchSide: decorative(lucide.ArrowRightLeft),
   more: decorative(lucide.Ellipsis),
