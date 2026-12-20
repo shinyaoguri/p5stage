@@ -26,6 +26,10 @@ const SHOTS = [
     caption: "ステージエディタの展示室と3台の光 #1095",
   },
   {
+    file: "stage-editor-panels.png",
+    caption: "シーンの追加メニューとプロジェクタの調整・出力プレビュー #1126",
+  },
+  {
     file: "stage-editor-narrow.png",
     caption: "390px のステージエディタ #1095",
   },
@@ -176,10 +180,15 @@ function scenes() {
       await app.locator('button[data-code="奥"]').click();
       await settle(page);
       await app.screenshot({ path: shotPath("stage-editor.png") });
+      await app.locator('button[data-code="PJ1"]').click();
+      const add = app.getByRole("button", { name: "追加", exact: true });
+      await add.click();
+      await settle(page);
+      await app.screenshot({ path: shotPath("stage-editor-panels.png") });
+      await add.click();
       // 3D の動きは模型だけを切り出す。操作欄の文字は広い幅の静止画で見せる。
       await page.setViewportSize({ width: 970, height: 860 });
       await app.locator('[data-mode="1"]').click();
-      await app.locator('button[data-code="PJ1"]').click();
       await settle(page);
       const clip = await app.locator('[data-part="viewport"]').boundingBox();
       if (!clip) throw new Error("模型を撮影できません");

@@ -26,6 +26,13 @@ async function openEditor(
 }
 const part = (app: Locator, name: string) =>
   app.locator(`[data-part="${name}"]`);
+const addButton = (app: Locator) =>
+  app.getByRole("button", { name: "追加", exact: true });
+async function addItem(app: Locator, kind: string) {
+  await addButton(app).click();
+  await part(app, "shelf").locator(`[data-add="${kind}"]`).click();
+  await expect(part(app, "shelf")).toBeHidden();
+}
 const coverage = async (app: Locator) =>
   Number(await app.getAttribute("data-coverage"));
 
@@ -48,7 +55,8 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
       expect(
         await page.evaluate(() => document.documentElement.scrollHeight)
       ).toBe(height);
-      await expect(part(app, "shelf")).toBeInViewport({ ratio: 1 });
+      await expect(addButton(app)).toBeInViewport({ ratio: 1 });
+      await expect(part(app, "pview-stage")).toBeInViewport({ ratio: 1 });
       await expect(
         part(app, "inspector").locator('[data-k="px"]')
       ).toBeVisible();
@@ -142,6 +150,72 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await expect(back).toHaveAttribute("aria-pressed", "false");
   });
 
+  test("シーンの種類と面をキーで開閉し、選んだ面から立体に戻れる", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    const tree = part(app, "tree");
+    const solids = tree.locator("summary").filter({ hasText: "立体" });
+    const box = tree.locator('[data-solid][data-code="A"]');
+    await solids.press("Enter");
+    await expect(box).toBeHidden();
+    await solids.press("Enter");
+    const toggle = tree.locator('[data-toggle="A"]');
+    await toggle.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(toggle).toBeFocused();
+    const face = tree.locator("button.se-row-face").first();
+    await face.press("Enter");
+    await expect(face).toHaveAttribute("aria-pressed", "true");
+    await part(app, "inspector").locator("[data-up]").click();
+    await expect(box).toHaveAttribute("aria-pressed", "true");
+    await toggle.press("Enter");
+    await expect(face).toBeHidden();
+  });
+
+  test("位置と向きを先に表示し、再計算しても詳細と出力の内訳を維持する", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    const tree = part(app, "tree");
+    const inspector = part(app, "inspector");
+    await tree.locator('[data-code="PJ2"]').click();
+    await expect(inspector.locator("input:visible").first()).toHaveAttribute(
+      "data-k",
+      "px"
+    );
+    await expect(inspector.locator('[data-k="yaw"]')).toBeVisible();
+    const lens = inspector.locator('[data-k="throw"]');
+    await expect(lens).toBeHidden();
+    await expect(inspector.locator('[data-k="width"]')).toBeHidden();
+    await expect(app.locator('[data-pv="1"]')).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await expect(part(app, "pview-list")).toBeHidden();
+    await app.locator("summary").filter({ hasText: "投影面の内訳" }).click();
+    await inspector.locator("summary").filter({ hasText: "レンズ" }).click();
+    const before = await coverage(app);
+    await lens.fill("1.25");
+    await lens.press("Tab");
+    await expect.poll(() => coverage(app)).toBeGreaterThan(before);
+    await expect(lens).toBeVisible();
+    await expect(part(app, "pview-list")).toBeVisible();
+    await inspector.locator("summary").filter({ hasText: "解像度" }).click();
+    await inspector.locator('[data-k="res"]').selectOption("1280×800");
+    await expect(inspector.locator('[data-k="width"]')).toBeVisible();
+    await expect(part(app, "pview-res")).toHaveText("1280×800");
+    await expect(lens).toHaveValue("1.25");
+    const firstOutput = app.locator('[data-pv="0"]');
+    await firstOutput.press("Enter");
+    await expect(part(app, "pview-res")).toHaveText("1920×1080");
+    await expect(firstOutput).toBeFocused();
+    await expect(tree.locator('[data-code="PJ2"]')).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+  });
+
   test("プロジェクタを動かすと当たり方を計算し直し、投影に効く変更として版が進む", async ({
     page,
   }) => {
@@ -182,7 +256,7 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await expect(status).toHaveText("保存済み · 版 1");
   });
 
-  test("棚から立体を足し、Delete で消せる。部屋の面は消えない", async ({
+  test("追加メニューで立体を足し、Delete で消せる。部屋の面は消えない", async ({
     page,
   }) => {
     const app = await openEditor(page);
@@ -190,10 +264,16 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     const solids = tree.locator("button[data-solid]");
     const count = await solids.count();
 
-    await part(app, "shelf").locator('[data-add="box"]').click();
+    await addButton(app).press("Enter");
+    await expect(part(app, "shelf")).toBeInViewport();
+    await addButton(app).press("Escape");
+    await expect(part(app, "shelf")).toBeHidden();
+    await tree.locator("summary").filter({ hasText: "立体" }).click();
+    await addItem(app, "box");
     await expect(solids).toHaveCount(count + 1);
     const added = solids.last();
     await expect(added).toHaveAttribute("aria-pressed", "true");
+    await expect(added).toBeInViewport();
     await expect(part(app, "status")).toHaveAttribute(
       "data-dirty",
       "projection"
@@ -370,7 +450,10 @@ test("GLB の面をまとめて保存し、再読込後に元の面へ戻せる"
     mimeType = "model/gltf-binary";
   await file.setInputFiles({ name, mimeType, buffer: Buffer.from("x") });
   await expect(part(app, "status")).toContainText("GLB");
-  await file.setInputFiles({ name, mimeType, buffer: foldedPanel() });
+  await addButton(app).click();
+  const chooser = page.waitForEvent("filechooser");
+  await app.getByRole("button", { name: "GLB を読み込む" }).click();
+  await (await chooser).setFiles({ name, mimeType, buffer: foldedPanel() });
   const checkboxes = app.locator("[data-join]");
   await expect(checkboxes).toHaveCount(2);
   await checkboxes.first().check();
@@ -407,26 +490,34 @@ test("16台目の解像度を変更し、削除と追加をしても選択が重
       pos: [i / 4, 2, 2],
     })),
   });
-  const add = app.locator('[data-add="projector"]');
   const list = part(app, "tree").locator("button[data-projector]");
   await expect(list).toHaveCount(15);
-  await add.click();
+  await addItem(app, "projector");
   await expect(list).toHaveCount(16);
-  await add.click();
+  await expect(app.locator('[data-pv="15"]')).toBeInViewport({ ratio: 0.99 });
+  await addItem(app, "projector");
   await expect(part(app, "status")).toContainText("16 台");
   await list.nth(3).press("Delete");
   await expect(list).toHaveCount(15);
-  await add.click();
+  await addItem(app, "projector");
   await expect(
     part(app, "tree").locator('button[data-code="PJ16"]')
   ).toHaveCount(1);
   const width = part(app, "inspector").locator('[data-k="width"]');
+  await part(app, "inspector")
+    .locator("summary")
+    .filter({ hasText: "解像度" })
+    .click();
   await width.fill("8192");
   await width.press("Tab");
   await app.locator('[data-control="save"]').click();
   await expect(part(app, "status")).toHaveText("保存済み · 版 2");
   await page.reload();
   await list.last().click();
+  await part(app, "inspector")
+    .locator("summary")
+    .filter({ hasText: "解像度" })
+    .click();
   await expect(width).toHaveValue("8192");
   expect(errors).toEqual([]);
 });

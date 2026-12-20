@@ -893,7 +893,7 @@ export function mountStageEditor(
   let sel: Selection = null;
   const dirty = { projection: false, look: false, details: false };
   let version = initialVersion;
-  const expanded = new Set<string>(["A"]);
+  const expanded = new Set<string>();
   let panelProjector = 0;
   let viewName = "all";
 
@@ -986,7 +986,21 @@ export function mountStageEditor(
       });
       if (best >= 0) panelProjector = best;
     }
+    if (sel?.type === "face") expanded.add(sel.face.solid.code);
     renderTree();
+    const selected = treeEl.querySelector<HTMLElement>(
+      '.se-row[aria-pressed="true"]'
+    );
+    const group = selected?.closest("details");
+    if (group) group.open = true;
+    // 模型からの選択でも一覧の中だけを巻く。狭い幅でページ全体を動かさない。
+    if (selected) {
+      const row = selected.getBoundingClientRect();
+      const box = treeEl.getBoundingClientRect();
+      if (row.top < box.top) treeEl.scrollTop += row.top - box.top;
+      if (row.bottom > box.bottom) treeEl.scrollTop += row.bottom - box.bottom;
+    }
+    insEl.scrollTop = 0;
     renderInspector();
     renderPanelChrome();
   }
@@ -1162,108 +1176,85 @@ export function mountStageEditor(
   }
 
   /* ---------- outliner ---------- */
+  // 一覧には最大3台の印を並べる。各面の割合は選択欄で全台分を確認できる。
   function chips(f: Face) {
     const hits = f.hits.map((h, i) => ({ h, i })).filter(({ h }) => lit(h));
-    if (!hits.length)
-      return `<span class="se-chip se-chip-none">映らない</span>`;
-    return hits
-      .map(({ h, i }) => {
-        const p = projectors[i]!;
-        return `<span class="se-chip" data-projector="${p.n}" style="--se-c: var(${p.colorVar})" title="プロジェクタ ${p.n} から ${pct(h.frac)}%">${p.n}·${pct(h.frac)}</span>`;
-      })
-      .join("");
-  }
-
-  function solidChips(s: Solid) {
-    const n = s.faces.filter((f) => f.hits.some(lit)).length;
-    const dark = s.faces.length - n;
-    return (
-      `<span class="se-chip se-chip-sum">${n}/${s.faces.length}</span>` +
-      (dark ? `<span class="se-chip se-chip-none">${dark}</span>` : "")
-    );
+    if (!hits.length) return '<span class="se-chip-none">映らない</span>';
+    const marks = hits.slice(0, 3).map(({ h, i }) => {
+      const p = projectors[i]!;
+      const label = `PJ ${p.n} から ${pct(h.frac)}%`;
+      return `<span class="se-chip" data-projector="${p.n}" style="--se-c: var(${p.colorVar})" title="${label}" aria-label="${label}">${p.n}</span>`;
+    });
+    if (hits.length > 3) marks.push(`+${hits.length - 3}`);
+    return marks.join("");
   }
 
   function renderTree() {
     const scroll = treeEl.scrollTop;
-    const isSel = (test: (s: NonNullable<Selection>) => boolean) =>
-      String(!!sel && test(sel));
-    const row = (
-      attrs: string,
-      selected: string,
-      tw: string,
-      code: string,
-      name: string,
-      chipHtml: string,
-      extra = ""
-    ) =>
-      `<li><button class="se-row${extra}" type="button" ${attrs} aria-pressed="${selected}"><span class="se-tw" aria-hidden="true">${tw}</span><code>${esc(code)}</code><span class="se-nm">${name}</span><span class="se-chips">${chipHtml}</span></button></li>`;
-    let h = `<h5>立体と面 <small>投影に効く · 変えると版が進む</small></h5><ul>`;
+    const focus = treeEl.contains(document.activeElement)
+      ? (document.activeElement as HTMLElement).dataset
+      : null;
+    const room: string[] = [];
+    const objects: string[] = [];
+    const faceRow = (f: Face, isRoom: boolean) =>
+      `<li><button class="se-row ${isRoom ? "se-room" : "se-row-face"}" type="button" data-face="${f.id}" data-code="${esc(f.code)}" aria-pressed="${sel?.type === "face" && sel.face === f}">
+      ${isRoom ? "" : `<code>${esc(f.code)}</code>`}
+      <span class="se-nm">${esc(isRoom ? f.solid.name : f.label)}</span>
+      <span class="se-chips">${chips(f)}</span></button></li>`;
     for (const s of solids) {
-      if (s.kind === "plane") {
-        const f = s.faces[0]!;
-        const attrs = s.room
-          ? `data-face="${f.id}" data-code="${esc(f.code)}"`
-          : `data-solid="${s.id}" data-code="${esc(s.code)}"`;
-        h += row(
-          attrs,
-          isSel(
-            (x) =>
-              (x.type === "face" && x.face === f) ||
-              (x.type === "solid" && x.solid === s)
-          ),
-          "",
-          s.code,
-          esc(s.name),
-          chips(f)
-        );
+      if (s.room && s.kind === "plane") {
+        room.push(faceRow(s.faces[0]!, true));
         continue;
       }
+      const code = esc(s.code);
       const open = expanded.has(s.code);
-      h += row(
-        `data-solid="${s.id}" data-code="${esc(s.code)}" aria-expanded="${open}"`,
-        isSel((x) => x.type === "solid" && x.solid === s),
-        `<span data-toggle="${esc(s.code)}">${open ? "▾" : "▸"}</span>`,
-        s.code,
-        `${esc(s.name)} <span class="se-muted">${s.faces.length} 面</span>`,
-        solidChips(s)
-      );
-      if (open) {
-        for (const f of s.faces) {
-          h += row(
-            `data-face="${f.id}" data-code="${esc(f.code)}"`,
-            isSel((x) => x.type === "face" && x.face === f),
-            "",
-            f.code,
-            esc(f.label),
-            chips(f),
-            " se-row-face"
-          );
-        }
-      }
+      const plane = s.kind === "plane";
+      const selected =
+        (sel?.type === "solid" && sel.solid === s) ||
+        (plane && sel?.type === "face" && sel.face.solid === s);
+      const n = s.faces.filter((f) => f.hits.some(lit)).length;
+      const count = `<span class="${n === 0 ? "se-chip-none" : "se-muted"}" title="光が届く面 / 全面">${n}/${s.faces.length} 面</span>`;
+      objects.push(`<li>
+        <div class="se-object">
+          ${plane ? "" : `<button type="button" data-toggle="${code}" aria-label="${code} の面" aria-expanded="${open}"></button>`}
+          <button type="button" class="se-row" data-solid="${s.id}" data-code="${code}" aria-pressed="${selected}">
+            <code>${code}</code><span class="se-nm">${esc(s.name)}</span>
+            <span class="se-chips">${plane ? chips(s.faces[0]!) : count}</span>
+          </button>
+        </div>
+        ${!plane && open ? `<ul>${s.faces.map((f) => faceRow(f, false)).join("")}</ul>` : ""}
+      </li>`);
     }
-    h += `</ul><h5>プロジェクタ <small>1 台 = 出力 1 つ · 投影に効く</small></h5><ul>`;
-    for (const p of projectors) {
-      h += row(
-        `data-projector="${p.id}" data-code="PJ${p.n}"`,
-        isSel((x) => x.type === "projector" && x.projector === p),
-        "",
-        `PJ ${p.n}`,
-        `<span class="se-swatch" style="--se-c: var(${p.colorVar})"></span>${p.width}×${p.height}`,
-        `<span class="se-chip se-chip-sum" title="当たる面の数">${p.faceCount} 面</span>`
-      );
-    }
-    h += `</ul><h5>見た目 <small>変えても版は進まない</small></h5><ul>`;
-    h += row(
-      `data-seat data-code="客"`,
-      isSel((x) => x.type === "seat"),
-      "",
-      "客",
-      "客席の目安",
-      ""
-    );
-    h += "</ul>";
-    treeEl.innerHTML = h;
+    part("room").innerHTML = room.join("");
+    part("room-count").textContent = `${room.length} 面`;
+    part("solids").innerHTML =
+      objects.join("") ||
+      '<li class="se-empty">「追加」から立体を置けます</li>';
+    part("solid-count").textContent = String(objects.length);
+    part("projector-count").textContent = `${projectors.length} 台`;
+    part("projectors").innerHTML = projectors
+      .map(
+        (p) =>
+          `<li><button type="button" class="se-row" data-projector="${p.id}" data-code="PJ${p.n}" aria-pressed="${sel?.type === "projector" && sel.projector === p}">
+        <span class="se-swatch" style="--se-c: var(${p.colorVar})"></span>PJ ${p.n}
+        <span class="se-nm se-muted">${esc(p.mount)}</span>
+      </button></li>`
+      )
+      .join("");
+    treeEl
+      .querySelector("[data-seat]")!
+      .setAttribute("aria-pressed", String(sel?.type === "seat"));
     treeEl.scrollTop = scroll;
+    if (focus?.toggle)
+      treeEl
+        .querySelector<HTMLElement>(
+          `[data-toggle="${CSS.escape(focus.toggle)}"]`
+        )
+        ?.focus({ preventScroll: true });
+    else if (focus?.code)
+      treeEl
+        .querySelector<HTMLElement>(`[data-code="${CSS.escape(focus.code)}"]`)
+        ?.focus({ preventScroll: true });
     renderSummary();
   }
 
@@ -1294,11 +1285,7 @@ export function mountStageEditor(
     } else if (b.hasAttribute("data-seat")) {
       select({ type: "seat" });
     }
-    root
-      .querySelector<HTMLElement>(
-        `.se-row[data-code="${CSS.escape(b.dataset.code ?? "")}"]`
-      )
-      ?.focus();
+    treeEl.querySelector<HTMLElement>('.se-row[aria-pressed="true"]')?.focus();
   });
 
   function renderSummary() {
@@ -1313,31 +1300,39 @@ export function mountStageEditor(
       else many++;
       if (hits.length && Math.max(...hits.map((h) => h.frac)) < 0.97) partial++;
     }
-    part("facecount").textContent = `投影面 ${faces.length}`;
+    part("facecount").textContent = `${faces.length} 面`;
     part("summary").innerHTML =
-      `<span data-kind="one"><i class="se-key se-key-one"></i>1 台から ${one}</span>` +
-      `<span data-kind="many"><i class="se-key se-key-many"></i>重なる ${many}</span>` +
-      `<span data-kind="none"><i class="se-key se-key-none"></i>映らない ${none}</span>` +
-      `<span data-kind="partial">一部だけ ${partial}</span>`;
+      `<span data-kind="one"><i class="se-key se-key-one"></i>1 台から <b>${one}</b></span>` +
+      `<span data-kind="many"><i class="se-key se-key-many"></i>重なり <b>${many}</b></span>` +
+      `<span data-kind="none"><i class="se-key se-key-none"></i>映らない <b>${none}</b></span>` +
+      `<span data-kind="partial">一部だけ <b>${partial}</b></span>`;
   }
 
   /* ---------- inspector ---------- */
   const num = (k: string, label: string, val: string, step = 0.05) =>
     `<label><span>${label}</span><input class="field field-dense" type="number" step="${step}" data-k="${k}" value="${val}" autocomplete="off"></label>`;
 
+  const position = (g: THREE.Object3D) =>
+    `<div class="se-grp"><span>位置<small>m</small></span><div class="se-r3">${num("px", "X", fmt(g.position.x))}${num("py", "Y", fmt(g.position.y))}${num("pz", "Z", fmt(g.position.z))}</div></div>`;
+  const projectorMeta = (p: Projector) =>
+    `${p.mount} · ${p.faceCount} 面に投影（うち一部のみ ${p.partialCount} 面）`;
+
   function renderInspector() {
-    const head = (kind: string) =>
-      `<div class="se-col-head"><h5>選んだ物</h5><span>${kind}</span></div>`;
+    const head = (title: string) =>
+      `<div class="se-col-head"><h2>${title}</h2></div>`;
     if (!sel) {
-      insEl.innerHTML = `${head("なし")}<div class="se-ins">
-        <p class="se-muted">3D のビューかシーンの一覧で、立体・面・プロジェクタを選ぶ。</p>
-        <p class="se-callout">一覧の数字は「プロジェクタの番号 · 投影面の何 % に光が届くか」。プロジェクタ 1 台の像は面をまたいで当たり、手前の物の影になる所には届かない。</p>
-        <p class="se-muted">立体を足すと、それぞれの面がそのまま投影面になる。面に作品のどこを映すかは Cast で決める。</p>
+      insEl.innerHTML = `${head("選択した項目")}<div class="se-ins">
+        <p>模型かシーンの一覧から、編集する物を選んでください。</p>
+        <p class="se-muted">立体を開いて面を選ぶと、各プロジェクタから光が届く割合を確認できます。</p>
+        <p class="se-muted">面に作品のどこを映すかは Cast で設定します。</p>
       </div>`;
       return;
     }
     if (sel.type === "seat") {
-      insEl.innerHTML = `${head("見た目")}<div class="se-ins"><h6>客席の目安</h6><span class="se-tag">見た目 · 版は進まない</span><p class="se-muted">「客席」の視点の位置。動かしても投影は変わらない。</p><div class="se-grp"><span>位置 (m)</span><div class="se-r3">${num("px", "X", fmt(seat.position.x))}${num("py", "Y", fmt(seat.position.y))}${num("pz", "Z", fmt(seat.position.z))}</div></div></div>`;
+      insEl.innerHTML = `${head("客席の目安")}<div class="se-ins">
+        ${position(seat)}
+        <p class="se-muted">「客席」から見たときの視点です。移動しても投影と版は変わりません。</p>
+      </div>`;
       return;
     }
     if (sel.type === "solid") {
@@ -1348,16 +1343,15 @@ export function mountStageEditor(
         s.kind === "glb"
           ? `<div class="se-grp">${num("scale", "倍率", P("scale"))}<fieldset><legend>投影面をまとめる</legend>${s.faces.map((f, i) => `<label><input type="checkbox" data-join="${i}"/>${esc(f.code)}</label>`).join("")}<button type="button" class="button button-dense" data-combine>選んだ面をまとめる</button><button type="button" class="button button-dense" data-split>元の面に戻す</button></fieldset></div>`
           : s.kind === "ico"
-            ? `<div class="se-grp"><span>大きさ (m)</span><div class="se-r3">${num("r", "半径", P("r"))}</div></div>`
+            ? `<div class="se-grp"><span>大きさ<small>m</small></span><div class="se-r3">${num("r", "半径", P("r"))}</div></div>`
             : s.kind === "plane"
-              ? `<div class="se-grp"><span>大きさ 幅 / 高さ (m)</span><div class="se-r3">${num("w", "W", P("w"))}${num("h", "H", P("h"))}</div></div>`
-              : `<div class="se-grp"><span>大きさ 幅 / 高さ / 奥行き (m)</span><div class="se-r3">${num("w", "W", P("w"))}${num("h", "H", P("h"))}${num("d", "D", P("d"))}</div></div>`;
+              ? `<div class="se-grp"><span>大きさ<small>m</small></span><div class="se-r3">${num("w", "幅", P("w"))}${num("h", "高さ", P("h"))}</div></div>`
+              : `<div class="se-grp"><span>大きさ<small>m</small></span><div class="se-r3">${num("w", "幅", P("w"))}${num("h", "高さ", P("h"))}${num("d", "奥行", P("d"))}</div></div>`;
       const dark = s.faces.filter((f) => !f.hits.some(lit));
-      insEl.innerHTML = `${head(`立体 · ${s.faces.length} 面`)}<div class="se-ins">
-        <h6><code>${esc(s.code)}</code>${esc(s.name)}</h6><span class="se-tag se-tag-projection">投影に効く · 変えると版が進む</span>
-        <div class="se-grp"><span>中心の位置 (m)</span><div class="se-r3">${num("px", "X", fmt(g.position.x))}${num("py", "Y", fmt(g.position.y))}${num("pz", "Z", fmt(g.position.z))}</div></div>
+      insEl.innerHTML = `${head(`<code>${esc(s.code)}</code>${esc(s.name)}`)}<div class="se-ins">
+        ${position(g)}
         ${size}
-        <div class="se-grp"><span>向き (°)</span><div class="se-r3">${num("ry", "Y", fmt(toDeg(g.rotation.y), 0), 5)}</div></div>
+        <div class="se-grp"><span>向き<small>°</small></span><div class="se-r3">${num("ry", "Y", fmt(toDeg(g.rotation.y), 0), 5)}</div></div>
         <p class="se-muted">面 ${s.faces.length} のうち ${s.faces.length - dark.length} に光が届く。${s.kind === "plane" ? "" : "ビューでもう一度押すと面を選べる。"}</p>
         ${dark.length ? `<p class="se-callout se-callout-bad">映らない面: ${dark.map((f) => esc(f.code)).join("・")} (裏・影・像の外)</p>` : ""}
       </div>`;
@@ -1391,10 +1385,9 @@ export function mountStageEditor(
         f.solid.kind === "plane"
           ? esc(f.solid.name)
           : `${esc(f.solid.name)} · ${esc(f.label)}`;
-      insEl.innerHTML = `${head("投影面")}<div class="se-ins">
-        <h6><code>${esc(f.code)}</code>${name}</h6>
+      insEl.innerHTML = `${head(name)}<div class="se-ins">
         <p class="se-muted">面積 ${fmt(f.area)} m² · ${f.solid.kind === "glb" ? "GLB" : f.pts.length === 3 ? "三角形" : "四角形"}${f.solid.room ? "" : ` · 立体 <button type="button" class="se-link" data-up>${esc(f.solid.code)} ${esc(f.solid.name)}</button>`}</p>
-        <div class="se-grp"><span>どこから光が届くか (面積の割合)</span><ul class="se-hits" data-part="hits">${lis}</ul></div>
+        <div class="se-grp"><span>光が届く面積の割合</span><ul class="se-hits" data-part="hits">${lis}</ul></div>
         <p class="se-muted">合わせて ${pct(total)}% に届く</p>
         ${note}
       </div>`;
@@ -1404,24 +1397,58 @@ export function mountStageEditor(
     }
     const p = sel.projector,
       g = p.group;
-    const resolutions = [
-      ...new Set([
-        "1920x1080",
-        "1280x800",
-        "1024x768",
-        "3840x2160",
-        p.width + "x" + p.height,
-      ]),
-    ];
-    insEl.innerHTML = `${head(`プロジェクタ = 出力 ${p.n}`)}<div class="se-ins">
-      <h6><span class="se-swatch" style="--se-c: var(${p.colorVar})"></span>プロジェクタ ${p.n}</h6><span class="se-tag se-tag-projection">投影に効く · 変えると版が進む</span>
-      <p class="se-muted" data-part="projector-meta">${esc(p.mount)} · 当たる面 ${p.faceCount} (うち一部だけ ${p.partialCount})</p>
-      <div class="se-grp"><span>解像度 (この出力の画素)</span><select class="field field-dense" data-k="res" autocomplete="off">${resolutions.map((r) => `<option ${r === `${p.width}x${p.height}` ? "selected" : ""} value="${r}">${r.replace("x", "×")}</option>`).join("")}</select><div class="se-r3">${num("width", "幅", String(p.width), 1)}${num("height", "高さ", String(p.height), 1)}</div></div>
-      <div class="se-grp"><span>レンズの位置 (m)</span><div class="se-r3">${num("px", "X", fmt(g.position.x))}${num("py", "Y", fmt(g.position.y))}${num("pz", "Z", fmt(g.position.z))}</div></div>
-      <div class="se-grp"><span>向き 左右 / 上下 / 傾き (°)</span><div class="se-r3">${num("yaw", "↔", fmt(toDeg(g.rotation.y), 1), 1)}${num("pitch", "↕", fmt(toDeg(g.rotation.x), 1), 1)}${num("roll", "⟲", fmt(toDeg(g.rotation.z), 1), 1)}</div></div>
-      <div class="se-grp"><span>レンズ 投射比 / 縦のシフト</span><div class="se-r3">${num("throw", "比", fmt(p.throwRatio), 0.05)}${num("shift", "↕", fmt(p.shiftV), 0.05)}</div></div>
-      <p class="se-muted">投射比 = 投射距離 ÷ 像の幅。</p>
-    </div>`;
+    insEl.innerHTML = `${head(`<i class="se-swatch" style="--se-c: var(${p.colorVar})"></i>プロジェクタ ${p.n}`)}
+      <div class="se-ins">
+        <p class="se-muted" data-part="projector-meta">${esc(projectorMeta(p))}</p>
+        ${position(g)}
+        <div class="se-grp"><span>向き<small>°</small></span><div class="se-r3">
+          ${num("yaw", "左右", fmt(toDeg(g.rotation.y), 1), 1)}
+          ${num("pitch", "上下", fmt(toDeg(g.rotation.x), 1), 1)}
+          ${num("roll", "傾き", fmt(toDeg(g.rotation.z), 1), 1)}
+        </div></div>
+      </div>
+      <details>
+        <summary>レンズ<small data-part="lens-ratio">投射比 ${fmt(p.throwRatio)}</small></summary>
+        <div class="se-ins">
+          <div class="se-r3">${num("throw", "投射比", fmt(p.throwRatio))}${num("shift", "縦シフト", fmt(p.shiftV))}</div>
+          <p class="se-muted">投射比 = 投射距離 ÷ 像の幅</p>
+        </div>
+      </details>
+      <details>
+        <summary>解像度<small data-part="resolution"></small></summary>
+        <div class="se-ins">
+          <select class="field field-dense" aria-label="解像度の候補" data-k="res" autocomplete="off"></select>
+          <div class="se-r3">${num("width", "幅", String(p.width), 1)}${num("height", "高さ", String(p.height), 1)}</div>
+        </div>
+      </details>`;
+    syncResolution(p);
+  }
+
+  // 入力欄を作り直すと、開いた設定とキー操作中のフォーカスが失われる。
+  function syncResolution(p: Projector) {
+    const size = `${p.width}x${p.height}`;
+    const sizes = new Set([
+      "1920x1080",
+      "1280x800",
+      "1024x768",
+      "3840x2160",
+      size,
+    ]);
+    const list = insEl.querySelector('[data-k="res"]')!;
+    list.replaceChildren(
+      ...Array.from(
+        sizes,
+        (value) =>
+          new Option(value.replace("x", "×"), value, false, value === size)
+      )
+    );
+    part("resolution").textContent = size.replace("x", " × ");
+    insEl.querySelector<HTMLInputElement>('[data-k="width"]')!.value = String(
+      p.width
+    );
+    insEl.querySelector<HTMLInputElement>('[data-k="height"]')!.value = String(
+      p.height
+    );
   }
 
   function renderInspectorValues() {
@@ -1502,7 +1529,10 @@ export function mountStageEditor(
       if (k === "yaw") g.rotation.y = deg(val);
       if (k === "pitch") g.rotation.x = deg(val);
       if (k === "roll") g.rotation.z = deg(val);
-      if (k === "throw" && val >= 0.2) p.throwRatio = val;
+      if (k === "throw" && val >= 0.2) {
+        p.throwRatio = val;
+        part("lens-ratio").textContent = `投射比 ${fmt(val)}`;
+      }
       if (k === "shift") p.shiftV = Math.max(-1, Math.min(1, val));
       if (k === "width" || k === "height") {
         if (!Number.isInteger(val) || val < 1 || val > 8192) {
@@ -1512,7 +1542,7 @@ export function mountStageEditor(
         }
         p[k] = val;
         makeTargets(p);
-        renderInspector();
+        syncResolution(p);
       }
       if (k === "res") {
         const [w, h] = el.value.split("x").map(Number);
@@ -1520,7 +1550,7 @@ export function mountStageEditor(
           p.width = w;
           p.height = h;
           makeTargets(p);
-          renderInspector();
+          syncResolution(p);
         }
       }
     } else if (sel.type === "seat") {
@@ -1538,18 +1568,34 @@ export function mountStageEditor(
   const pvCam = new THREE.PerspectiveCamera();
 
   function renderPviewButtons() {
-    part("pview-tabs").innerHTML = projectors
-      .map(
-        (p, i) =>
-          `<button type="button" data-pv="${i}" style="--se-c: var(${p.colorVar})" aria-pressed="${i === panelProjector}">出力 ${p.n}</button>`
-      )
-      .join("");
-    part("pviews").innerHTML = projectors
-      .map(
-        (p, i) =>
-          `<button type="button" data-view="p${i}" style="--se-c: var(${p.colorVar})" aria-pressed="${viewName === `p${i}`}" aria-label="プロジェクタ ${p.n} の視点">${p.n}</button>`
-      )
-      .join("");
+    const tabs = part("pview-tabs");
+    // 再計算や出力の切り替えで、キーボードフォーカスを失わないようにする。
+    if (tabs.childElementCount !== projectors.length) {
+      tabs.innerHTML = projectors
+        .map(
+          (p, i) =>
+            `<button type="button" data-pv="${i}" style="--se-c: var(${p.colorVar})">出力 ${p.n}</button>`
+        )
+        .join("");
+      part("pviews").innerHTML = projectors
+        .map(
+          (p, i) =>
+            `<button type="button" data-view="p${i}" style="--se-c: var(${p.colorVar})" aria-pressed="${viewName === `p${i}`}" aria-label="プロジェクタ ${p.n} の視点">${p.n}</button>`
+        )
+        .join("");
+    }
+    tabs.querySelectorAll("button").forEach((button, i) => {
+      button.setAttribute("aria-pressed", String(i === panelProjector));
+    });
+    const active = tabs.children[panelProjector];
+    if (active && tabs.scrollWidth > tabs.clientWidth) {
+      const box = tabs.getBoundingClientRect();
+      const tab = active.getBoundingClientRect();
+      if (tab.left < box.left)
+        tabs.scrollLeft -= Math.ceil(box.left - tab.left);
+      if (tab.right > box.right)
+        tabs.scrollLeft += Math.ceil(tab.right - box.right);
+    }
   }
   on(part("pview-tabs"), "click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-pv]");
@@ -1580,7 +1626,7 @@ export function mountStageEditor(
       .filter(({ h }) => lit(h))
       .sort((a, b) => (b.h?.frac ?? 0) - (a.h?.frac ?? 0));
     part("pview-cap").textContent =
-      `プロジェクタ ${p.n} · 面 ${inside.length} が入る (うち一部だけ ${inside.filter(({ h }) => (h?.frac ?? 0) < 0.97).length})`;
+      `${inside.length} 面 · 一部のみ ${p.partialCount} 面`;
     part("pview-res").textContent = `${p.width}×${p.height}`;
     part("pview-list").innerHTML = inside
       .map(
@@ -1833,8 +1879,7 @@ export function mountStageEditor(
       renderTree();
       if (sel?.type === "projector") {
         const meta = insEl.querySelector('[data-part="projector-meta"]');
-        if (meta)
-          meta.textContent = `${sel.projector.mount} · 当たる面 ${sel.projector.faceCount} (うち一部だけ ${sel.projector.partialCount})`;
+        if (meta) meta.textContent = projectorMeta(sel.projector);
       } else {
         renderInspector();
       }
