@@ -31,7 +31,7 @@ const SHOTS = [
   },
   {
     file: "stage-editor-narrow.png",
-    caption: "390px のステージエディタ #1095",
+    caption: "390px でのステージ編集の画面サイズ案内 #1152",
   },
   {
     file: "stage-editor-motion.webp",
@@ -211,9 +211,7 @@ function scenes() {
       await narrow.setViewportSize({ width: 390, height: 844 });
       await narrow.goto("/stages/new");
       const small = narrow.locator('[data-part="app"]');
-      await expect(small).toHaveAttribute("data-ready", "true");
-      await small.locator('button[data-code="PJ1"]').click();
-      await small.locator('[data-gizmo="rotate"]').click();
+      await expect(small.locator('[data-part="size-guide"]')).toBeVisible();
       await settle(narrow);
       await small.screenshot({ path: shotPath("stage-editor-narrow.png") });
     } finally {

@@ -5,8 +5,7 @@ import {
   parseStage,
   type Stage,
 } from "../../lib/stages/model";
-import { readModel, type ModelMesh } from "./mesh";
-import { mountStageEditor, newScene } from "./stage-editor-scene";
+import type { ModelMesh } from "./mesh";
 
 async function send<T>(
   path: string,
@@ -42,9 +41,13 @@ export async function startEditor(root: HTMLElement) {
   let current = root.dataset.copy === "true" ? null : source;
   const models = new Map<string, ModelMesh>();
   const registered = new Set<string>();
-  const scene = source?.scene ?? newScene();
   root.inert = true;
   try {
+    const [{ mountStageEditor, newScene }, { readModel }] = await Promise.all([
+      import("./stage-editor-scene"),
+      import("./mesh"),
+    ]);
+    const scene = source?.scene ?? newScene();
     for (const s of scene.solids) {
       if (!s.hash || models.has(s.hash)) continue;
       const res = await fetch("/api/stages/" + source!.id + "/" + s.hash);
@@ -141,7 +144,11 @@ export async function startEditor(root: HTMLElement) {
         const detail =
           root.querySelector<HTMLAnchorElement>('[data-part="path"]')!;
         detail.querySelector("span")!.textContent = "ステージの詳細";
-        detail.href = "/stages/" + next.id;
+        const back = root.querySelector<HTMLAnchorElement>(
+          '[data-part="size-back"]'
+        )!;
+        detail.href = back.href = "/stages/" + next.id;
+        back.querySelector("span")!.textContent = "ステージの詳細へ";
         history.replaceState(null, "", "/stages/" + next.id + "/edit");
         editing = null;
         copy.hidden = true;
