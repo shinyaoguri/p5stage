@@ -1,5 +1,8 @@
 ---
 import BarLogo from "../BarLogo.astro";
+import { ICONS } from "../../lib/ui/icons";
+import "../../styles/menu.css";
+import "../../styles/toolbar-button.css";
 import { SOURCE_CODE_URL } from "../../lib/site/source";
 import type { Stage } from "../../lib/stages/model";
 import { trustedCastOrigin } from "../../lib/cast/cast-origin";
@@ -36,55 +39,53 @@ const id = (name: string) => `stage-editor-${name}`;
 >
   <header class="se-bar">
     <BarLogo label="p5stage (トップへ)" markOnly />
-    <div class="se-head">
-      <p class="se-path" data-part="path">
-        {stage ? (
-          <a href={"/stages/" + stage.id}>
-            {copy ? "複製元 · " + stage.name : "ステージの詳細"}
-          </a>
-        ) : (
-          <a href="/stages">ステージ一覧</a>
-        )}
-      </p>
-      <h1 id={id("title")}>
-        <span data-part="title">
-          {copy
-            ? "ステージを複製"
-            : stage
-              ? "ステージを編集"
-              : "ステージを作る"}
-        </span>
-        <small data-part="version"></small>
-      </h1>
-    </div>
-    <div class="se-field se-name">
-      <label for={id("name")}>名前</label>
-      <input
-        class="field field-dense"
-        id={id("name")}
-        data-control="name"
-        type="text"
-        maxlength={TITLE_MAX_LENGTH}
-        value={stage?.name ?? "新しいステージ"}
-        autocomplete="off"
-      />
-    </div>
-    <div class="se-field">
-      <label for={id("visibility")}>公開範囲</label>
-      <select
-        class="field field-dense"
-        id={id("visibility")}
-        data-control="visibility"
-        aria-describedby="stage-visibility-note"
-        autocomplete="off"
+    <h1 id={id("title")} class="se-sr" data-part="title">
+      {copy ? "ステージを複製" : stage ? "ステージを編集" : "ステージを作る"}
+    </h1>
+    <div class="se-identity">
+      <a
+        class="se-path"
+        data-part="path"
+        href={stage ? "/stages/" + stage.id : "/stages"}
       >
-        <option value="public" selected={visibility === "public"}>
-          {visibilityLabel("public")}
-        </option>
-        <option value="unlisted" selected={visibility === "unlisted"}>
-          {visibilityLabel("unlisted")}
-        </option>
-      </select>
+        <Fragment set:html={PAGE_ICONS.previous} />
+        <span>
+          {copy && stage
+            ? "複製元 · " + stage.name
+            : stage
+              ? "ステージの詳細"
+              : "ステージ一覧"}
+        </span>
+      </a>
+      <label class="se-name" title="名前を編集">
+        <input
+          data-control="name"
+          aria-label="名前"
+          type="text"
+          maxlength={TITLE_MAX_LENGTH}
+          value={stage?.name ?? "新しいステージ"}
+          placeholder="ステージ名"
+          autocomplete="off"
+        />
+        <Fragment set:html={PAGE_ICONS.rename} />
+      </label>
+      <label class="se-visibility" title="公開範囲">
+        <Fragment set:html={ICONS.visibility} />
+        <select
+          data-control="visibility"
+          aria-label="公開範囲"
+          aria-describedby="stage-visibility-note"
+          autocomplete="off"
+        >
+          <option value="public" selected={visibility === "public"}>
+            {visibilityLabel("public")}
+          </option>
+          <option value="unlisted" selected={visibility === "unlisted"}>
+            {visibilityLabel("unlisted")}
+          </option>
+        </select>
+        <Fragment set:html={ICONS.expand} />
+      </label>
     </div>
     <div class="se-actions">
       <p class="se-status" data-part="status" role="status"></p>
@@ -93,6 +94,7 @@ const id = (name: string) => `stage-editor-${name}`;
         class="button button-dense button-primary"
         data-control="save"
       >
+        <Fragment set:html={ICONS.save} />
         保存
       </button>
       <button
@@ -105,12 +107,42 @@ const id = (name: string) => `stage-editor-${name}`;
       </button>
       <button
         type="button"
-        class="button button-dense"
+        class="button button-dense se-cast"
         data-control="cast"
         disabled={!cast}
       >
+        <Fragment set:html={PAGE_ICONS.projector} />
         保存して Cast で開く
       </button>
+      <div class="menu-host">
+        <button
+          type="button"
+          class="toolbar-btn"
+          popovertarget={id("info")}
+          aria-label="ステージエディタの情報"
+          title="ステージエディタの情報"
+          set:html={ICONS.info}
+        />
+        <div class="menu-panel" id={id("info")} popover>
+          <div class="menu-body">
+            <p class="menu-note" id="stage-visibility-note">
+              限定公開は URL を知る人が閲覧・複製できます。
+            </p>
+            <p class="menu-note" id="stage-glb-note">
+              GLB は外部ファイルを含まない静止模型で、1ファイル20MBまでです。
+            </p>
+            <div class="menu-separator"></div>
+            <a
+              class="menu-item"
+              href={SOURCE_CODE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              ソースコード
+            </a>
+          </div>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -137,6 +169,7 @@ const id = (name: string) => `stage-editor-${name}`;
             type="button"
             class="se-add"
             data-import
+            aria-describedby="stage-glb-note"
             title="外のツール (Blender など) で作った模型を読み込み、それぞれの面を投影面にする"
           >
             <Fragment set:html={PAGE_ICONS.importModel} />
@@ -239,20 +272,22 @@ const id = (name: string) => `stage-editor-${name}`;
       </div>
     </section>
   </div>
-  <div class="se-note">
-    <p id="stage-visibility-note">
-      限定公開は URL を知る人が閲覧・複製できます。GLB
-      は外部ファイルを含まない静止模型で、1ファイル20MBまでです。
-    </p>
-    <a href={SOURCE_CODE_URL} target="_blank" rel="noopener noreferrer">
-      ソースコード
-    </a>
-  </div>
 </div>
 <script>
+  import { bindMenuPopover } from "../../scripts/ui/popover-menu";
   import { startEditor } from "./editor";
   const app = document.querySelector<HTMLElement>("[data-stage-editor]");
-  if (app) void startEditor(app);
+  if (app) {
+    for (const host of app.querySelectorAll<HTMLElement>(".menu-host")) {
+      bindMenuPopover(
+        host,
+        host.querySelector<HTMLElement>("[popover]")!,
+        host.querySelector<HTMLButtonElement>("[popovertarget]")!,
+        { anchored: true }
+      );
+    }
+    void startEditor(app);
+  }
 </script>
 <style>
   .se-app {
@@ -271,97 +306,224 @@ const id = (name: string) => `stage-editor-${name}`;
     display: none;
   }
 
-  .se-note {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--unit);
-    padding: calc(var(--unit) / 2) calc(var(--unit) * 1.5);
-    border-top: var(--stroke-rule) solid var(--rule);
-    color: var(--muted);
-    font-size: var(--text-label);
+  .menu-note {
+    white-space: normal;
+  }
+
+  .menu-panel:not(:global(.frame-host)) {
+    border: var(--stroke) solid var(--fg);
+    background: var(--bg);
   }
 
   /* ---- 上の帯 ---- */
 
   .se-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--unit) calc(var(--unit) * 2);
-    align-items: end;
-    /* 共通ヘッダーの1段目とロゴの中心をそろえ、操作が折り返しても動かさない。 */
-    padding: calc(
-        (var(--bar-height) - var(--stroke-rule) - var(--toolbar-btn-size)) / 2
-      )
-      var(--bar-inset) var(--unit);
+    --gap: calc(var(--unit) * 2);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--gap);
+    min-height: var(--bar-height);
+    padding-inline: var(--bar-inset);
     border-bottom: var(--stroke-rule) solid var(--rule);
+    view-transition-name: bar;
   }
 
-  .se-bar :global(.bar-logo) {
-    align-self: start;
+  .se-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
-  .se-head {
+  .se-identity,
+  .se-actions,
+  .se-path,
+  .se-name,
+  .se-visibility {
+    display: flex;
+    align-items: center;
+    gap: var(--unit);
     min-width: 0;
-    max-width: 15rem;
-    overflow-wrap: anywhere;
+  }
+
+  .se-identity,
+  .se-actions {
+    gap: var(--gap);
+    min-height: calc(var(--bar-height) - var(--stroke-rule));
+  }
+
+  .se-identity :global(svg),
+  .se-actions .button :global(svg) {
+    flex: none;
+    width: var(--toolbar-icon-size);
+    height: var(--toolbar-icon-size);
+  }
+
+  .se-path,
+  .se-visibility {
+    font-size: var(--text-meta);
+    color: var(--muted);
   }
 
   .se-path {
-    color: var(--muted);
-    font-family: var(--code-font-family);
-    font-size: var(--text-label);
+    flex: none;
+    height: var(--control-dense);
+    gap: calc(var(--unit) / 2);
+    text-decoration: none;
   }
 
-  .se-head h1 {
-    font-size: var(--text-body);
-  }
-
-  .se-head small {
-    margin-left: var(--unit);
-    color: var(--muted);
-    font-size: var(--text-label);
-    font-weight: 400;
-  }
-
-  .se-field {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: calc(var(--unit) / 4);
-    min-width: 0;
-  }
-
-  .se-field .field {
-    width: 100%;
-  }
-
-  .se-field label {
-    color: var(--muted);
-    font-size: var(--text-label);
+  .se-path span {
+    max-width: 10rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .se-name {
-    flex: 1 1 12rem;
-    max-width: 18rem;
+    padding-left: var(--gap);
+    border-left: var(--stroke-rule) solid var(--rule);
+    cursor: text;
+    color: var(--muted);
+  }
+
+  .se-name input,
+  .se-visibility select {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    color: var(--fg);
+    font: inherit;
+    field-sizing: content;
+  }
+
+  .se-name input {
+    min-width: 0;
+    max-width: 22rem;
+    font-size: var(--text-body);
+    font-weight: 700;
+    text-overflow: ellipsis;
+  }
+
+  .se-visibility {
+    position: relative;
+    flex: none;
+  }
+
+  .se-visibility select {
+    appearance: none;
+    padding-inline: calc(var(--toolbar-icon-size) + var(--unit));
+    height: var(--control-dense);
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .se-visibility :global(svg) {
+    position: absolute;
+    pointer-events: none;
+  }
+
+  .se-visibility :global(svg:last-child) {
+    right: 0;
+  }
+
+  .se-path:hover,
+  .se-name:hover,
+  .se-visibility:hover {
+    color: var(--accent);
+  }
+
+  .se-bar :is(input, select, a):focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
   }
 
   .se-actions {
-    display: flex;
     flex-wrap: wrap;
-    gap: var(--unit);
-    align-items: center;
-    margin-left: auto;
+    justify-content: flex-end;
+    row-gap: calc(var(--unit) / 2);
   }
 
   .se-status {
-    max-width: 22rem;
+    max-width: 18rem;
+    overflow-wrap: anywhere;
     color: var(--muted);
     font-size: var(--text-label);
   }
 
-  .se-status[data-dirty="projection"] {
+  .se-status[data-dirty]:not([data-dirty=""]) {
     color: var(--warn);
+  }
+
+  .se-cast {
+    position: relative;
+    margin-left: var(--gap);
+    border-color: transparent;
+    padding-inline: 0;
+  }
+
+  /* ::before は共通のホバー表示が使う。 */
+  .se-cast::after {
+    content: "";
+    position: absolute;
+    right: calc(100% + var(--gap));
+    height: 1.25rem;
+    border-left: var(--stroke-rule) solid var(--rule);
+  }
+
+  /* 保存失敗時も、長い説明と「複製して保存」で名前を押し潰さない。 */
+  .se-actions:has([data-control="copy"]:not([hidden])) {
+    grid-column: 1 / -1;
+  }
+
+  @media (width < 62rem) {
+    .se-bar {
+      --gap: var(--unit);
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .se-actions {
+      grid-column: 1 / -1;
+    }
+
+    .se-actions .se-status {
+      margin-right: auto;
+    }
+  }
+
+  @media (width < 36rem) {
+    .se-path span {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+
+    .se-name {
+      flex: 1;
+    }
+
+    .se-status {
+      flex: 1 1 3.5rem;
+      max-width: none;
+    }
+
+    .se-actions .button {
+      gap: calc(var(--unit) / 2);
+    }
+
+    .se-actions:has([data-control="copy"]:not([hidden])) .se-status {
+      flex-basis: 100%;
+    }
+  }
+
+  @media (width < 24rem) {
+    .se-actions {
+      --gap: calc(var(--unit) * 0.75);
+    }
+
+    .se-actions .button :global(svg) {
+      display: none;
+    }
   }
 
   /* ---- 3 列: シーン / ビュー / 選んだ物と出力 ---- */
@@ -410,7 +572,7 @@ const id = (name: string) => `stage-editor-${name}`;
     .se-app {
       height: 100dvh;
       /* 低い窓では操作欄が潰れない高さを残し、ページを縦にスクロールさせる。 */
-      grid-template-rows: auto minmax(20rem, 1fr) auto;
+      grid-template-rows: auto minmax(20rem, 1fr);
     }
 
     .se-work {
