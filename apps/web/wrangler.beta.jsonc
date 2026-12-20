@@ -1,0 +1,143 @@
+// #1146  配信前に scripts/check-environments.ts で環境と接続先を照合する。
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "p5stage-web-beta",
+  "main": "./src/worker.ts",
+  "compatibility_date": "2026-08-11",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+  },
+  "routes": [
+    {
+      "pattern": "beta.p5stage.org",
+      "custom_domain": true,
+    },
+    {
+      "pattern": "beta.p5stage.org/*",
+      "zone_name": "p5stage.org",
+    },
+    {
+      "pattern": "cast.beta.p5stage.org",
+      "custom_domain": true,
+    },
+    {
+      "pattern": "cast.beta.p5stage.org/*",
+      "zone_name": "p5stage.org",
+    },
+    {
+      "pattern": "assets.beta.p5stage.org",
+      "custom_domain": true,
+    },
+    {
+      "pattern": "assets.beta.p5stage.org/*",
+      "zone_name": "p5stage.org",
+    },
+  ],
+  "assets": {
+    "run_worker_first": true,
+  },
+  "triggers": {
+    "crons": [],
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "p5stage-beta",
+      "database_id": "UNPROVISIONED_BETA_D1",
+    },
+  ],
+  "r2_buckets": [
+    {
+      "binding": "CONTENT",
+      "bucket_name": "p5stage-content-beta",
+    },
+    {
+      "binding": "BLOBS",
+      "bucket_name": "p5stage-assets-beta",
+    },
+  ],
+  "ratelimits": [
+    {
+      "name": "MARKDOWN_RATE_LIMITER",
+      "namespace_id": "786003",
+      "simple": {
+        "limit": 30,
+        "period": 60,
+      },
+    },
+    {
+      "name": "LIKE_RATE_LIMITER",
+      "namespace_id": "201003",
+      "simple": {
+        "limit": 20,
+        "period": 60,
+      },
+    },
+    {
+      "name": "REPORT_RATE_LIMITER",
+      "namespace_id": "451003",
+      "simple": {
+        "limit": 10,
+        "period": 60,
+      },
+    },
+    {
+      "name": "FEEDBACK_RATE_LIMITER",
+      "namespace_id": "535003",
+      "simple": {
+        "limit": 10,
+        "period": 60,
+      },
+    },
+    {
+      "name": "LIVE_FRAME_RATE_LIMITER",
+      "namespace_id": "919003",
+      "simple": {
+        "limit": 20,
+        "period": 60,
+      },
+    },
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SKETCH_CHANNEL",
+        "class_name": "SketchChannel",
+      },
+      {
+        "name": "GIST_SYNC_QUEUE",
+        "class_name": "GistSyncQueue",
+      },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["SketchChannel"],
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["GistSyncQueue"],
+    },
+  ],
+  "secrets": {
+    "required": ["BETA_GITHUB_CLIENT_SECRET"],
+  },
+  "vars": {
+    "P5STAGE_ENVIRONMENT": "beta",
+    "PUBLIC_WEB_ORIGIN": "https://beta.p5stage.org",
+    "PUBLIC_PREVIEW_ORIGIN": "https://preview.beta.p5stage.org",
+    "PUBLIC_CAST_ORIGIN": "https://cast.beta.p5stage.org",
+    "PUBLIC_SKETCH_ORIGIN_TEMPLATE": "https://s-{key}.beta.p5stage.org",
+    "PUBLIC_CAST_RUN_ORIGIN_TEMPLATE": "https://c-{key}.beta.p5stage.org",
+    "PUBLIC_ASSETS_ORIGIN": "https://assets.beta.p5stage.org",
+    "GITHUB_CLIENT_ID": "UNPROVISIONED_BETA_OAUTH",
+    "PUBLIC_STATS_ORIGIN": "",
+    "PUBLIC_CF_WEB_ANALYTICS_TOKEN": "",
+    "ADMIN_GITHUB_IDS": "",
+    "ASSET_GC_GRACE_HOURS": "168",
+  },
+}

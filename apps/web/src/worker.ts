@@ -1,20 +1,21 @@
 /**
  * Worker のエントリ。
  *
- * Astro (`@astrojs/cloudflare`) が用意するサーバエントリを包むだけの層。要求の処理は
- * まるごと委譲し、ここが足すのは **Astro が持てないハンドラ** — 定期実行 (`scheduled`)
- * だけ。Cron は HTTP の経路を持たないので、アダプタの生成物には現れない。
+ * Astro に委譲する前に環境とホストを照合する (#1146)。
+ * HTTP を通らない定期実行 (`scheduled`) では別に環境を確認する。
  *
  * Phase 4 の Durable Objects もここに載る (wrangler.jsonc が「Phase 4 で差し替える」と
  * 書いていた分の前倒し)。
  */
 
+import { checkOrigins } from "@p5stage/shared";
 import astroEntry from "@astrojs/cloudflare/entrypoints/server";
 import { env } from "cloudflare:workers";
 
 import { recordDailyStats } from "./lib/admin/store";
 import { runAssetGc } from "./lib/assets/gc";
 import { runDailyJobs } from "./lib/cron/daily";
+import { blockUnreleasedRequest } from "./lib/http/environment";
 import { sweepLiveFrames } from "./lib/live/live-frame-store";
 import { sweepLiveLeftovers } from "./lib/live/sweep";
 import { purgeResolvedReports } from "./lib/moderation/retention";
@@ -41,7 +42,14 @@ export { SketchChannel } from "./lib/live/channel";
 export { GistSyncQueue } from "./lib/sketches/gist-sync-queue";
 
 export default {
-  fetch: astroEntry.fetch,
+  fetch(request, bindings, ctx) {
+    return (
+      blockUnreleasedRequest(
+        request,
+        bindings as unknown as Record<string, unknown>
+      ) ?? astroEntry.fetch(request, bindings, ctx)
+    );
+  },
 
   /**
    * 定期実行。今のところ 15 個 (5 は 5a と 5b の 2 つ)。
@@ -131,6 +139,11 @@ export default {
    * 一度見終えたら状態を 1 つ読むだけで返る。
    */
   async scheduled() {
+    const environment = checkOrigins(
+      env as unknown as Record<string, unknown>,
+      "web"
+    );
+    if (environment !== "production" && environment !== "local") return;
     // ジョブごとに失敗を捕捉し、前のジョブの不調で後ろを止めない (#216、
     // `lib/cron/daily.ts`)。記録 (0)・集計 (6) が書けなくても回収は止めない。
     // 回収が遅れると実体が溜まり続けるが、記録が 1 日欠けても推移の表に穴が開く

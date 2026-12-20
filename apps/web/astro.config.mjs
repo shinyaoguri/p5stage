@@ -9,10 +9,17 @@ import { p5Types } from "./vite/p5-types.ts";
 // デプロイ時に Worker に記録する SHA と同じ値をビルドに固定する (ADR 0125)。
 const sha = process.env.GITHUB_SHA;
 
+// 配信時だけの指定では、Astro が既定の本番 binding を生成物に残してしまう (#1146)。
+const target = process.env.P5STAGE_TARGET;
+if (target !== undefined && target !== "dev" && target !== "beta") {
+  throw new Error("P5STAGE_TARGET は dev または beta を指定してください");
+}
+
 // ギャラリー・作品ページは D1 のメタデータを引くため既定をオンデマンド描画にし、
 // 静的で足りるページ側に `export const prerender = true` を置く。
 export default defineConfig({
   adapter: cloudflare({
+    ...(target ? { configPath: `./wrangler.${target}.jsonc` } : {}),
     // 画像変換 (Cloudflare Images) は使わない (ADR 0019 の決定 6)。
     // サムネイルはランナーが長辺 1200px の PNG を 1 枚だけ作るので、
     // IMAGES バインディングを要求させない。

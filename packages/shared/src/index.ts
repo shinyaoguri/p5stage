@@ -234,3 +234,9 @@ export type {
   CastStageOutputs,
   CastSurface,
 } from "./cast-mapping";
+
+export {
+  environmentOrigins,
+  checkOrigins,
+  type Environment,
+} from "./environment";
