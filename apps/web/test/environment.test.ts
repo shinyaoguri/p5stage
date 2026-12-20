@@ -34,7 +34,7 @@ it("設定が揃った自環境の本体でだけ OAuth を始めて戻れる", 
     { PUBLIC_WEB_ORIGIN: undefined },
     { PUBLIC_STATS_ORIGIN: "https://stats.p5stage.org" },
     { PUBLIC_ASSETS_ORIGIN: "https://assets.p5stage.org" },
-    { PUBLIC_PREVIEW_ORIGIN: "https://preview.dev.p5stage.org" },
+    { PUBLIC_PREVIEW_ORIGIN: "https://preview-dev.p5stage.org" },
     { GITHUB_CLIENT_SECRET: "production" },
     { BETA_GITHUB_CLIENT_SECRET: "" },
     { GITHUB_CLIENT_ID: "UNPROVISIONED_BETA" },
@@ -46,8 +46,8 @@ it("別環境と、本体以外での認証、直接の配信・API を閉じて
   for (const url of [
     "https://p5stage.org/api/auth/callback",
     "https://dev.p5stage.org/api/auth/callback",
-    "https://cast.beta.p5stage.org/api/auth/login",
-    "https://assets.beta.p5stage.org/a/file",
+    "https://cast-beta.p5stage.org/api/auth/login",
+    "https://assets-beta.p5stage.org/a/file",
     "https://unknown.p5stage.org/",
     web + "/api/sketches",
     web + "/a/file",
@@ -58,9 +58,22 @@ it("別環境と、本体以外での認証、直接の配信・API を閉じて
     expect(denial?.headers.get("Cache-Control")).toBe("no-store");
   }
   const cast = beta.PUBLIC_CAST_ORIGIN;
+  expect(cast).toBe("https://cast-beta.p5stage.org");
+  expect(
+    verifyRequestOrigin(
+      new Request(web, {
+        headers: { Origin: cast, "Sec-Fetch-Site": "same-site" },
+      }),
+      web,
+      [cast]
+    ).ok
+  ).toBe(true);
+  expect(sanitizeReturnTo(cast + "/edit", [cast])).toBe(cast + "/edit");
   for (const origin of [
     "https://dev.p5stage.org",
     "https://cast.p5stage.org",
+    "https://cast-dev.p5stage.org",
+    "https://cast.beta.p5stage.org",
     "https://p5stage.org",
   ]) {
     expect(

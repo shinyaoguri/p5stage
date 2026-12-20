@@ -1,6 +1,7 @@
 import {
   ROBOTS_PATH,
   checkOrigins,
+  hostSuffix,
   closedRobotsTxt,
   resolveOrigins,
   robotsResponse,
@@ -28,16 +29,15 @@ export default {
     const pr =
       values.P5STAGE_ENVIRONMENT === undefined &&
       isPrPreview(origin, env.PUBLIC_WEB_ORIGIN);
-    // Dev・Beta には PR 用の workers.dev や別環境のホストから入れない。
+    // Route の末尾一致だけでは未知のホストも届く。配信前に embedderFor で
+    // 共有の名前、または鍵・環境名を含む実行先の形まで確かめる。
     if (
-      (environment === null && !pr) ||
-      (!pr &&
-        environment !== "local" &&
-        (url.protocol !== "https:" ||
-          url.port !== "" ||
-          !url.hostname.endsWith(
-            "." + new URL(env.PUBLIC_WEB_ORIGIN).hostname
-          )))
+      !pr &&
+      environment !== "local" &&
+      (environment === null ||
+        url.protocol !== "https:" ||
+        url.port !== "" ||
+        !url.hostname.endsWith(hostSuffix(environment)))
     ) {
       return new Response(null, {
         status: 404,

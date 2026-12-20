@@ -11,11 +11,12 @@
   },
   "routes": [
     {
-      "pattern": "preview.beta.p5stage.org",
+      "pattern": "preview-beta.p5stage.org",
       "custom_domain": true,
     },
+    // Worker Route の先頭 * は末尾一致。DNS は既存の *.p5stage.org を使う (#1155)。
     {
-      "pattern": "*.beta.p5stage.org/*",
+      "pattern": "*-beta.p5stage.org/*",
       "zone_name": "p5stage.org",
     },
   ],
@@ -27,9 +28,9 @@
   "vars": {
     "P5STAGE_ENVIRONMENT": "beta",
     "PUBLIC_WEB_ORIGIN": "https://beta.p5stage.org",
-    "PUBLIC_PREVIEW_ORIGIN": "https://preview.beta.p5stage.org",
-    "PUBLIC_CAST_ORIGIN": "https://cast.beta.p5stage.org",
-    "PUBLIC_SKETCH_ORIGIN_TEMPLATE": "https://s-{key}.beta.p5stage.org",
-    "PUBLIC_CAST_RUN_ORIGIN_TEMPLATE": "https://c-{key}.beta.p5stage.org",
+    "PUBLIC_PREVIEW_ORIGIN": "https://preview-beta.p5stage.org",
+    "PUBLIC_CAST_ORIGIN": "https://cast-beta.p5stage.org",
+    "PUBLIC_SKETCH_ORIGIN_TEMPLATE": "https://s-{key}-beta.p5stage.org",
+    "PUBLIC_CAST_RUN_ORIGIN_TEMPLATE": "https://c-{key}-beta.p5stage.org",
   },
 }
