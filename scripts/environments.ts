@@ -209,7 +209,7 @@ export function checkEnvironments(configs: Environments) {
 
 /** GitHub の「制限なし」や、同名のタグにも開く設定を許さない (#1158)。 */
 export function checkDeploymentBranch(
-  target: Target,
+  target: Target | "dev-infra",
   env: {
     name: string;
     deployment_branch_policy: {
@@ -244,11 +244,11 @@ export function checkDeploymentBranch(
 // 配信ジョブが選んだ GitHub Environment とそこに登録した公開 ID・資格情報の参照名を照合する。
 export function checkRelease(
   configs: Environments,
-  target: Target,
+  target: Target | "dev-infra",
   refs: Record<string, string | undefined>
 ) {
   checkEnvironments(configs);
-  const web = configs[target].web;
+  const web = configs[target === "dev-infra" ? "dev" : target].web;
   const db = web.d1_databases[0]?.database_id;
   const client = web.vars.GITHUB_CLIENT_ID;
   if (
@@ -263,7 +263,7 @@ export function checkRelease(
   same(refs.DEPLOY_OAUTH_CLIENT_ID, client, "OAuth");
   same(
     refs.DEPLOY_TOKEN_NAME,
-    target.toUpperCase() + "_CLOUDFLARE_API_TOKEN",
+    target.toUpperCase().replace("-", "_") + "_CLOUDFLARE_API_TOKEN",
     "配信資格情報"
   );
 }

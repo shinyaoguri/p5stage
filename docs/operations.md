@@ -101,6 +101,41 @@ npm test -- scripts/test/environments apps/web/test/environment apps/preview/tes
    本番の配信先の維持も確かめる。開設前も本番 preview が未知のホストに 404 を返すため、
    404 だけで環境分離の成功を判断しない。
 
+### Dev の開設と移行を承認する
+
+[ADR 1160](decisions/1160-dev-infra.md) の専用経路。**運営者が起動し、対象を確認して承認する**。
+通常のマージはこの処理を起動しない。Dev の初回開設後も、本番への反映は #1147 で切り替えるまで従来どおり。
+
+1. GitHub の Settings → Environments を開く。`dev` と `dev-infra` はともにブランチ `main` だけを許可する。
+   `dev-infra` は所有者を唯一の Required reviewer とし、管理者の迂回を無効にする。
+   所有者自身が起動して承認するので Prevent self-review はオフにする。
+   `dev-infra` の `DEPLOY_ENVIRONMENT` は `dev-infra`、`DEPLOY_TOKEN_NAME` は
+   `DEV_INFRA_CLOUDFLARE_API_TOKEN`、D1 と OAuth の公開 ID は Dev とそろえる。
+2. 以下の値を **dev-infra の Environment secrets だけ**に登録する。リポジトリ共通や通常の
+   dev には登録しない。値は Issue・チャット・ログに貼らない。
+   - `DEV_INFRA_ACCOUNT_ID` は p5stage.org を管理する Cloudflare アカウントの ID。
+   - `DEV_INFRA_CLOUDFLARE_API_TOKEN` はこの作業専用の短命なトークン。本番のトークンは流用しない。
+     Dev D1 への移行に D1 Edit、初回はさらに Worker 新規作成に Workers Admin、
+     p5stage.org に限定した Zone Read と Workers Routes Write が必要。
+     [Cloudflare の権限表](https://developers.cloudflare.com/workers/authorization/) と照合する。
+     D1 単独移行では Workers・ルートの編集権限を付けない。
+   - 初回だけ、GitHub の Developer settings → OAuth Apps → p5stage (Dev) で Client Secret を
+     発行し、`DEV_GITHUB_CLIENT_SECRET` に登録する。ローカル用・本番用の値は使わない。
+3. 対象の main の CI / Deploy 成功を確認する。Actions → Dev infrastructure → Run workflow で
+   ブランチ main、先端の40桁の SHA、操作を指定する。初回は `bootstrap`、既存の Dev の
+   D1 だけを移行するときは `migrate` を選ぶ。移行だけを行う場合は現行 web が引き続き使えることを確かめる。
+4. plan の要約と対象コミットを開く。設定・ワークフロー・移行ファイル・依存関係の差分を確認してから、
+   Review deployments で `dev-infra` を承認する。指定 SHA が変わったときや凍結時は承認しない。
+   本番にも届く権限で動くため、実行中に凍結が必要になったら未承認の処理を取り消す。
+5. 終了後は成否にかかわらず専用 API トークンを失効させ、Environment からトークンと一時登録した
+   OAuth secret を削除する。成功後も Worker の OAuth secret と OAuth App 側の有効な鍵は維持する。
+   web に届く前に失敗し、新しい鍵が未使用と確認できた場合はその鍵も失効させる。
+   実行途中で失敗したら Worker・Route と適用済み移行を確認する。再実行ボタンは使わず、
+   必要な修正を PR にしてから改めて起動する。Dev web が作成済みなら初回開設を繰り返さない。
+6. 初回の確認は、前節のホスト別の照合に加えて、ログイン開始が Dev の Client ID と
+   `https://dev.p5stage.org/api/auth/callback` を指定することを確かめる。
+   #1147 に実行 URL、SHA、確認できた接続先と未確認事項を記録する。
+
 ## デプロイの流れ
 
 main への push で GitHub Actions が Cloudflare Workers へデプロイする (既定。時刻をまとめる・止める方法は
