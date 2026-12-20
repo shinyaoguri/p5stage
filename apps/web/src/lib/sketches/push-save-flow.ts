@@ -9,7 +9,8 @@
 import { env } from "cloudflare:workers";
 import type { SketchFiles } from "@p5stage/shared";
 
-import { fetchGist } from "../github/gist";
+import { requireGist } from "./gist-binding";
+import { fetchGist, GistError } from "../github/gist";
 
 import {
   markUrgent,
@@ -133,13 +134,21 @@ export async function chooseSaveRoute(
   token: string,
   baseRevision: string | null
 ): Promise<SaveRoute> {
-  if (await isSyncing(gistId)) return { kind: "push" };
+  await requireGist(env.DB, sketch);
+  if (sketch.gistId !== gistId)
+    throw new GistError("api", "作品の保存先が一致しません");
+  const state = await readSyncState(env.DB, gistId);
+  if (state !== null) {
+    if (state.userId !== sketch.ownerId)
+      throw new GistError("api", "同期先の作者が一致しません");
+    return { kind: "push" };
+  }
   const values = env as unknown as Record<string, string | undefined>;
   if (!isPushUser(values.GIST_PUSH_USER_IDS, sketch.ownerId)) {
     return { kind: "patch" };
   }
 
-  const content = await fetchGist(apiOrigin, token, gistId);
+  const content = await fetchGist(apiOrigin, token, gistId, sketch.ownerId);
   const started = await startPushSync(
     deps(),
     gistId,

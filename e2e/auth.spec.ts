@@ -47,11 +47,14 @@ test.describe("ログインの導線", () => {
     await page.locator("#login").click();
 
     // 要件 3.6: 「全 Gist への書き込み権限になること」と
-    // 「本サービスが操作するのは本サービスで作成した Gist だけであること」の両方が要る。
+    // 「操作対象をこの環境の台帳に限ること」の両方が要る。
     const consent = page.locator("#login-consent");
     await expect(consent).toBeVisible();
     await expect(consent).toContainText("全 Gist");
-    await expect(consent).toContainText("p5stage で作成した Gist だけ");
+    await expect(consent).toContainText("本番の作品");
+    await expect(consent).toContainText("ローカル");
+    await expect(consent).toContainText("退避するには");
+    await expect(consent).toContainText("この環境の作品に登録された Gist だけ");
 
     // ここを押すまで GitHub へは行かない (押した瞬間に飛ばさない)。
     // 戻り先として今のページ (/edit) を next に載せる。

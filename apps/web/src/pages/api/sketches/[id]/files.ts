@@ -13,6 +13,11 @@
  * 最後の版を返す (エディタはそれを読み取り専用で見せ、新しいスケッチへ持ち出させる)。
  */
 
+import {
+  gistScope,
+  discardNewGist,
+  matchesGist,
+} from "../../../../lib/sketches/gist-binding";
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 import {
@@ -31,7 +36,6 @@ import {
 import { unclaimedDigests } from "../../../../lib/assets/store";
 import {
   createGist,
-  deleteGist,
   fetchGist,
   GistError,
   updateGist,
@@ -292,7 +296,9 @@ async function createAndAttach(
   files: SketchFiles,
   license: string
 ): Promise<{ revision: GistRevision } | { response: Response }> {
+  const scope = gistScope();
   const revision = await createGist({
+    ownerId: sketch.ownerId,
     apiOrigin,
     token,
     files: buildGistFiles(files, {
@@ -312,17 +318,14 @@ async function createAndAttach(
     sketch.id,
     sketch.ownerId,
     revision.id,
-    Date.now()
+    Date.now(),
+    scope
   );
   if (attached) return { revision };
 
   // 別タブが先に紐付けた。こちらが作った Gist は行き場が無いので片付ける
   // (残すと利用者の GitHub に誰も辿れない Gist が溜まる)。
-  try {
-    await deleteGist(apiOrigin, token, revision.id);
-  } catch {
-    // 消せなくても、この保存が失敗したことに変わりはない。
-  }
+  await discardNewGist(env.DB, apiOrigin, token, revision.id);
   return {
     response: jsonError(
       409,
@@ -359,7 +362,7 @@ async function updateAttached(
   // これが無いとエディタで消したファイルが Gist に残り、次に開くと甦る。
   // ここは所有者の保存経路なので条件付き GET にしない。差分を作るには
   // 「今 Gist にある名前」が要り、304 では手に入らない。
-  const current = await fetchGist(apiOrigin, token, gistId);
+  const current = await fetchGist(apiOrigin, token, gistId, sketch.ownerId);
   if (current.revision !== baseRevision) return { conflict: current.revision };
 
   // 利用者ごとの保存の上限 (#960 / ADR 0148)。数えるのは PATCH を送る直前。競合で
@@ -368,6 +371,7 @@ async function updateAttached(
   if (!quota.ok) return { limited: quota.retryAfterSeconds };
 
   const revision = await updateGist({
+    ownerId: sketch.ownerId,
     apiOrigin,
     token,
     gistId,
@@ -754,6 +758,7 @@ export const GET: APIRoute = async ({ request, params }) => {
   }
 
   if (sketch.gistDeletedAt !== null) return frozenContent(sketch, tags, about);
+  if (!(await matchesGist(env.DB, sketch))) return gistUnreachable();
 
   // 同期を始めた Gist は最新の版より遅れうるので、最後の版を R2 のコピーから開く (#1014)。
   const kept = await syncingKeptNames(sketch.gistId);
@@ -773,7 +778,8 @@ export const GET: APIRoute = async ({ request, params }) => {
     const content = await fetchGist(
       apiOrigin,
       auth.session.token,
-      sketch.gistId
+      sketch.gistId,
+      sketch.ownerId
     );
     return noStore({
       sketch,

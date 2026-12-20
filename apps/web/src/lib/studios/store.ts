@@ -12,6 +12,7 @@
  * 非所属者がスタジオの存在を ID から確かめられてしまう。
  */
 
+import { GIST_IN_SCOPE, type GistScope } from "../sketches/gist-ref";
 import {
   getSketch,
   LIVE_SKETCH_CONDITION,
@@ -2285,7 +2286,8 @@ export type GistCloneListing =
 export async function listGistCloneTargets(
   db: D1Database,
   studioId: string,
-  hostId: number
+  hostId: number,
+  scope: GistScope
 ): Promise<GistCloneListing> {
   const head = await db
     .prepare(
@@ -2318,9 +2320,10 @@ export async function listGistCloneTargets(
           WHERE c.studio_id = ? AND st.deleted_at IS NULL AND st.gist_clone = 1
             AND ${IS_HOST}
             AND ${GIST_CLONE_ENTRY}
+            AND ${GIST_IN_SCOPE}
           ORDER BY c.position, u.login, e.added_at, s.id`
       )
-      .bind(studioId, studioId, hostId),
+      .bind(studioId, studioId, hostId, scope, scope),
   ]);
 
   const collectionRows = (collections?.results ?? []) as {

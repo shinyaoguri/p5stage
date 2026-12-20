@@ -16,6 +16,8 @@
 
 import type { DatabaseSync } from "node:sqlite";
 
+import { environmentOrigins } from "@p5stage/shared";
+import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { gitObject } from "../src/lib/github/git-objects";
@@ -56,6 +58,7 @@ import { asD1, migratedSqlite } from "./helpers/sqlite-d1";
 
 vi.mock("cloudflare:workers", () => ({
   env: {
+    PUBLIC_WEB_ORIGIN: "http://localhost:4321",
     GITHUB_TEST_ORIGIN: "http://127.0.0.1:9",
     GITHUB_CLIENT_ID: "client",
     GITHUB_CLIENT_SECRET: "secret",
@@ -173,10 +176,14 @@ async function runUntil(to: number): Promise<number> {
   }
 }
 
-async function login(userId = ALICE, token = `token-${userId}`) {
+async function login(
+  userId = ALICE,
+  token = `token-${userId}`,
+  secret = "secret"
+) {
   return createSession(
     db,
-    await deriveTokenKey("secret"),
+    await deriveTokenKey(secret),
     { id: userId, login: userId === ALICE ? "alice" : "bob", avatarUrl: null },
     token,
     Date.now()
@@ -328,6 +335,76 @@ describe("控えへの受け取り", () => {
 });
 
 describe("Gist への同期", () => {
+  it.each(["dev", "beta"] as const)(
+    "%s の再認証と同期はその環境の資格情報と作品だけを使う",
+    async (scope) => {
+      const values = env as unknown as Record<string, unknown>;
+      const original = { ...values };
+      const secret = scope + "-secret";
+      try {
+        delete values.GITHUB_CLIENT_SECRET;
+        Object.assign(values, environmentOrigins(scope), {
+          P5STAGE_ENVIRONMENT: scope,
+          PUBLIC_STATS_ORIGIN: "",
+          PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
+          [scope.toUpperCase() + "_GITHUB_CLIENT_SECRET"]: secret,
+        });
+        await login(ALICE, scope + "-expired", secret);
+        const current = await sketchWithGist();
+        const other = await sketchWithGist(GIST_B);
+        sqlite
+          .prepare(
+            "UPDATE sketches SET gist_environment=CASE WHEN gist_id=? THEN ? ELSE 'production' END"
+          )
+          .run(GIST_A, scope);
+        const base = current.tip();
+        const otherBase = other.tip();
+        const revisions = await acceptMany(GIST_A, base, 1);
+        await acceptMany(GIST_B, otherBase, 1);
+        current.override = () => new Response("", { status: 401 });
+        await wake();
+        await runUntil(START + SYNC_INTERVAL_MS);
+        expect(current.requests).toHaveLength(1);
+        current.override = null;
+        await login(ALICE, scope + "-fresh", secret);
+        await wake();
+        await runUntil(Date.now() + 10 * SYNC_INTERVAL_MS);
+        expectHistory(current, base, revisions);
+        expect(new Set(current.requests.map((r) => r.authorization))).toEqual(
+          new Set(
+            ["expired", "fresh"].map(
+              (suffix) =>
+                "Basic " + btoa("x-access-token:" + scope + "-" + suffix)
+            )
+          )
+        );
+        expect((await readSyncState(db, GIST_B))?.stopped).toBe("mismatch");
+        await deleteSketch(db, "sk-" + GIST_A.slice(0, 10), ALICE, Date.now());
+        expect(other.requests).toHaveLength(0);
+        expect(other.tip()).toBe(otherBase);
+      } finally {
+        for (const key of Object.keys(values))
+          if (!(key in original)) delete values[key];
+        Object.assign(values, original);
+      }
+    }
+  );
+
+  it("作者が一致しない控えはトークンを送らず、未送信の版を残す", async () => {
+    await login();
+    await login(BOB);
+    const gist = await sketchWithGist();
+    await acceptMany(GIST_A, gist.tip(), 1);
+    sqlite
+      .prepare("UPDATE sketches SET owner_id = ? WHERE gist_id = ?")
+      .run(BOB, GIST_A);
+    await wake();
+    await runUntil(START);
+    expect(gist.requests).toHaveLength(0);
+    expect(outboxCount()).toBe(1);
+    expect((await readSyncState(db, GIST_A))?.stopped).toBe("mismatch");
+  });
+
   it("5 秒おきの 720 版が、欠けも重なりも逆転もなく届く", async () => {
     await login();
     const gist = await sketchWithGist();

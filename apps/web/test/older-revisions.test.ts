@@ -37,7 +37,9 @@ import {
 import { REVISION_RETENTION } from "../src/lib/sketches/revision-view";
 import type { Sketch } from "../src/lib/sketches/sketch";
 
-vi.mock("cloudflare:workers", () => ({ env: {} }));
+vi.mock("cloudflare:workers", () => ({
+  env: { PUBLIC_WEB_ORIGIN: "http://localhost:4321" },
+}));
 
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
 
@@ -91,7 +93,7 @@ function fakeCache(): Cache & { readonly storedKeys: () => string[] } {
 }
 
 const OWNER = 7;
-const GIST = "gist-own";
+const GIST = "a".repeat(32);
 const NOW = 1_800_000_000_000;
 const CAT = "a".repeat(64);
 
@@ -216,7 +218,7 @@ function recordLedger(list: readonly GistCommit[]): void {
 function startSyncing(synced: string): void {
   sqlite
     .prepare(
-      `INSERT INTO users (id, login, avatar_url, created_at, updated_at)
+      `INSERT OR IGNORE INTO users (id, login, avatar_url, created_at, updated_at)
        VALUES (?, 'alice', NULL, 0, 0)`
     )
     .run(OWNER);
@@ -266,6 +268,14 @@ beforeEach(() => {
     .sort()) {
     sqlite.exec(readFileSync(new URL(name, MIGRATIONS), "utf8"));
   }
+  sqlite.exec(
+    "INSERT INTO users(id,login,created_at,updated_at) VALUES(7,'author',0,0)"
+  );
+  sqlite
+    .prepare(
+      "INSERT INTO sketches(id,owner_id,gist_id,title,visibility,created_at,updated_at) VALUES (?,7,?,'test','public',0,0)"
+    )
+    .run(sketch().id, GIST);
   cache = fakeCache();
   clock = NOW;
   github = {
@@ -299,6 +309,7 @@ describe("historySubject", () => {
     ).toEqual({
       gistId: GIST,
       ownerId: OWNER,
+      id: sketch().id,
       generation: "rev0",
       anchor: "rev2",
     });
@@ -329,6 +340,17 @@ describe("openGistRevision", () => {
     );
     expect(opened).toEqual({ kind: "absent" });
     expect(github.fetchCalls).toEqual([]);
+  });
+
+  it("別環境の作品にはキャッシュ済みの過去版も返さない", async () => {
+    expect((await openGistRevision(deps(), subjectOf(), "rev3")).kind).toBe(
+      "ready"
+    );
+    sqlite.exec("UPDATE sketches SET gist_environment='beta'");
+    expect((await openGistRevision(deps(), subjectOf(), "rev3")).kind).toBe(
+      "unavailable"
+    );
+    expect(github.fetchCalls).toEqual(["rev3"]);
   });
 
   it("2 回目は一覧も中身もキャッシュから引き、GitHub へ行かない", async () => {

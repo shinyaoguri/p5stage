@@ -236,6 +236,12 @@ test.describe("保存から閲覧まで", () => {
   test("保存の状態は保存アイコン自身が持つ", async ({ page }) => {
     await signedInEditor(page);
 
+    await page.getByRole("button", { name: "ローカル · Gist" }).click();
+    const destination = page.getByRole("dialog", { name: /保存先と退避方法/ });
+    await expect(destination).toContainText("secret Gist");
+    await expect(destination).toContainText("7 日");
+    await expect(destination).toContainText("履歴・提出・URL");
+    await destination.getByRole("button", { name: "閉じる" }).click();
     // まだ一度も保存していない = Gist にも載っていない (灰)。
     await expect(saveButton(page)).toHaveAttribute(
       "data-save-status",

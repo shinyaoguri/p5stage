@@ -6,13 +6,32 @@
  *
  * 中央のタイトルと並べ、クラウドの状態と Gist の版を一緒に表示する。
  *
- * ここにあるのはボタン 1 つとその状態だけ。**入力を尋ねるパネルは無い** (#87 の
+ * 保存先の説明は押したときだけ開く。**入力を尋ねるパネルは無い** (#87 の
  * 段階 5) — 公開範囲は設定ドロワーで決まり、保存は押した通りに走る。
  */
 
 .save-panel {
   display: flex;
+  /* 競合時など版の表示が長くなっても、隣の閉じるボタンを押し出さない。 */
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
+}
+
+.save-destination {
+  background: transparent;
+  border: none;
+  font: inherit;
+  padding: 6px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.save-destination:is(:hover, :focus-visible) {
+  color: var(--fg);
 }
 
 /* 未保存の変更は橙の印で示す。基準は雲の位置。 */

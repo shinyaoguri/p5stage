@@ -431,7 +431,10 @@ test.describe("サイト共通のヘッダー", () => {
     const consent = page.locator("#login-consent");
     await expect(consent).toBeVisible();
     await expect(consent).toContainText("全 Gist");
-    await expect(consent).toContainText("p5stage で作成した Gist だけ");
+    await expect(consent).toContainText("本番の作品");
+    await expect(consent).toContainText("ローカル");
+    await expect(consent).toContainText("退避するには");
+    await expect(consent).toContainText("この環境の作品に登録された Gist だけ");
     // 戻り先として今のページ (/) を next に載せる。
     await expect(consent.locator("a.account-consent-proceed")).toHaveAttribute(
       "href",

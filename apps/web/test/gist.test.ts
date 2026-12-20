@@ -266,9 +266,12 @@ describe("parseGistContent", () => {
 
 describe("createGist", () => {
   it("公開範囲を指定して POST する", async () => {
-    const fetchMock = stubFetch(gistJson());
+    const fetchMock = stubFetch(
+      gistJson({ id: "a".repeat(32), owner: { id: 42 }, public: false })
+    );
 
     const revision = await createGist({
+      ownerId: 42,
       apiOrigin: API,
       token: "t",
       files: { "sketch.js": { content: "// hi" } },
@@ -286,9 +289,10 @@ describe("createGist", () => {
 
 describe("updateGist", () => {
   it("その Gist を PATCH する", async () => {
-    const fetchMock = stubFetch(gistJson());
+    const fetchMock = stubFetch(gistJson({ owner: { id: 42 } }));
 
     await updateGist({
+      ownerId: 42,
       apiOrigin: API,
       token: "t",
       gistId: "abc123",
@@ -303,9 +307,10 @@ describe("updateGist", () => {
   });
 
   it("宛先は引数で決まる (E2E がテストダブルを指せる)", async () => {
-    const fetchMock = stubFetch(gistJson());
+    const fetchMock = stubFetch(gistJson({ owner: { id: 42 } }));
 
     await updateGist({
+      ownerId: 42,
       apiOrigin: "http://localhost:8792",
       token: "t",
       gistId: "abc123",

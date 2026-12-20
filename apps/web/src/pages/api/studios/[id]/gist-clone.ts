@@ -22,6 +22,7 @@ import {
   gistCloneFileName,
 } from "../../../../lib/studios/gist-clone";
 import { isStudioId } from "../../../../lib/studios/id";
+import { gistScope } from "../../../../lib/sketches/gist-binding";
 import { listGistCloneTargets } from "../../../../lib/studios/store";
 
 export const prerender = false;
@@ -39,7 +40,12 @@ export const GET: APIRoute = async ({ request, url, params }) => {
   // 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。
   if (!isStudioId(id)) return notFound();
 
-  const listing = await listGistCloneTargets(env.DB, id, auth.session.user.id);
+  const listing = await listGistCloneTargets(
+    env.DB,
+    id,
+    auth.session.user.id,
+    gistScope()
+  );
   switch (listing.kind) {
     case "not_found":
       return notFound();

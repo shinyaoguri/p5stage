@@ -59,7 +59,11 @@ export function parseGistCommits(value: unknown): GistCommit[] {
 async function getJson(url: URL, auth: GistAuth): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(url, { method: "GET", headers: headers(auth) });
+    response = await fetch(url, {
+      redirect: "manual",
+      method: "GET",
+      headers: headers(auth),
+    });
   } catch {
     throw new GistError("network", "GitHub に接続できませんでした");
   }

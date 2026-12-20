@@ -17,6 +17,11 @@
  * (CC BY のクレジット)。
  */
 
+import {
+  gistScope,
+  discardNewGist,
+  requireGist,
+} from "../../../../lib/sketches/gist-binding";
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
@@ -29,7 +34,6 @@ import {
 } from "../../../../lib/assets/store";
 import {
   createGist,
-  deleteGist,
   fetchGist,
   GistError,
   type GistContent,
@@ -104,6 +108,7 @@ type ParentContent = ForkSource & { readonly revision: string };
  * 判定 (`currentRevision` と比べる) も空振りして、伏せている途中の版を写しうる。
  */
 async function readParent(
+  ownerId: number,
   gistId: string,
   currentRevision: string | null,
   token: string
@@ -118,7 +123,7 @@ async function readParent(
     // (黙って落とした派生を作らない — #1020)。
     return { revision: currentRevision, files, truncated: kept };
   }
-  return fetchGist(githubOrigins().api, token, gistId);
+  return fetchGist(githubOrigins().api, token, gistId, ownerId);
 }
 
 export const POST: APIRoute = async ({ params, request, url }) => {
@@ -191,7 +196,9 @@ export const POST: APIRoute = async ({ params, request, url }) => {
 
   let source: ParentContent;
   try {
+    await requireGist(env.DB, parent);
     source = await readParent(
+      parent.ownerId,
       parent.gistId,
       parent.currentRevision,
       auth.session.token
@@ -313,6 +320,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
      * (`parseGistContent` が外す)。子の分はここで足す。
      */
     const created = await createGist({
+      ownerId: auth.session.user.id,
       apiOrigin: githubOrigins().api,
       token: auth.session.token,
       files: buildGistFiles(source.files, {
@@ -364,12 +372,18 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       content.isPublic,
       Date.now(),
       lineage,
-      sketchId
+      sketchId,
+      gistScope()
     );
   } catch (error) {
     // 誰からも辿れない Gist を利用者のアカウントに残さない (`createAndAttach` と
     // 同じ後始末)。片付けに失敗しても、伝えるべきは元の失敗の方。
-    await discardGist(auth.session.token, content.id);
+    await discardNewGist(
+      env.DB,
+      githubOrigins().api,
+      auth.session.token,
+      content.id
+    );
     throw error;
   }
 
@@ -379,18 +393,6 @@ export const POST: APIRoute = async ({ params, request, url }) => {
 
   return await respond(sketch, content, 201);
 };
-
-/**
- * 作ったばかりの Gist を片付ける。片付けに失敗しても、伝えるべきは元の失敗の方なので
- * ここでは投げない。
- */
-async function discardGist(token: string, gistId: string): Promise<void> {
-  try {
-    await deleteGist(githubOrigins().api, token, gistId);
-  } catch {
-    /* 元の失敗を投げ直す */
-  }
-}
 
 /** できた作品の中身を配信側へ渡してから応答する。 */
 async function respond(
