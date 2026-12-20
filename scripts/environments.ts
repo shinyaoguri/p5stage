@@ -207,6 +207,40 @@ export function checkEnvironments(configs: Environments) {
   }
 }
 
+/** GitHub の「制限なし」や、同名のタグにも開く設定を許さない (#1158)。 */
+export function checkDeploymentBranch(
+  target: Target,
+  env: {
+    name: string;
+    deployment_branch_policy: {
+      protected_branches: boolean;
+      custom_branch_policies: boolean;
+    } | null;
+  },
+  rules: {
+    total_count: number;
+    branch_policies: { type: string; name: string }[];
+  }
+) {
+  same(env.name, target, "GitHub Environment");
+  same(
+    env.deployment_branch_policy?.protected_branches,
+    false,
+    "protected_branches"
+  );
+  same(
+    env.deployment_branch_policy?.custom_branch_policies,
+    true,
+    "custom_branch_policies"
+  );
+  same(rules.total_count, 1, "配信規則数");
+  same(
+    rules.branch_policies.map(({ type, name }) => [type, name]),
+    [["branch", "main"]],
+    "配信ブランチ"
+  );
+}
+
 // 配信ジョブが選んだ GitHub Environment とそこに登録した公開 ID・資格情報の参照名を照合する。
 export function checkRelease(
   configs: Environments,

@@ -11,7 +11,8 @@
 ## 環境別の設定を検査する
 
 [ADR 1146](decisions/1146-worker-environments.md) の準備段階。**Dev・Beta は未開設**。
-以下の表は予定する名前。実リソースの作成や配信は行わずに検査できる。
+Dev は専用の D1・R2、OAuth App と GitHub Environment を準備した (#1158)。
+表には未作成のリソースも含む。以下の検査はリソースを作成せず、配信もしない。
 
 | 用途 | Dev | Beta | Production |
 | --- | --- | --- | --- |
@@ -67,6 +68,38 @@ npm test -- scripts/test/environments apps/web/test/environment apps/preview/tes
 `DEPLOY_TOKEN_NAME` (`DEV_CLOUDFLARE_API_TOKEN` / `BETA_CLOUDFLARE_API_TOKEN`) を渡す。
 検査に秘密の値は不要。参照名は実際のトークン選択にも使う。名前だけでは secret の中身の
 取り違えを検出できないため、発行時に本番へ書けない権限であることを確認する。
+
+### Dev を初めて開設する
+
+1. **保存先**　上表の Dev 用 D1 と R2 だけを用意する。既存の名前は作り直さず、
+   D1 の ID とバケット名を `apps/web/wrangler.dev.jsonc` と照合する。
+   R2 は両方とも r2.dev を無効にし、カスタムドメインを付けない。
+2. **認証**　Dev 専用の GitHub OAuth App のホームを `https://dev.p5stage.org` に、
+   戻り先を `https://dev.p5stage.org/api/auth/callback` だけにする。ワイルドカードと
+   Device Flow は無効。公開 Client ID を Dev の設定に記録する。
+3. **配信元**　GitHub Environment `dev` の許可規則をブランチ `main` 1 件に限定する。
+   上記の4変数を登録する。トークンの参照名だけでは配信できない。
+   環境の設定を読める GitHub CLI で次を実行する。最後の検査はブランチ規則と
+   公開変数を GitHub から読み、手元のビルドと照合する。secret の有無や権限は判定しない。
+
+   ```sh
+   P5STAGE_TARGET=dev npm run build --workspace @p5stage/web
+   npm run build:client --workspace @p5stage/preview
+   node scripts/check-environments.ts --github dev
+   ```
+
+4. **配信権限**　[Workers の権限表](https://developers.cloudflare.com/workers/authorization/)
+   に沿って初回作成、Route 設定、既存 Worker 更新の対象を確認する。D1 移行の
+   Account / D1 / Edit は本番 DB にも届く。Dev の通常ジョブに本番用トークンや
+   同じ範囲の権限を渡さない。接続先の検査だけでは権限を分離できない。
+   分離を確認するまではここで止める。
+5. **初回配信と確認**　#1147 の CI 経路で同一 SHA の preview、Dev D1 の移行、web の順に進める。
+   preview には `apps/preview/wrangler.dev.jsonc` を指定する。移行失敗時は web を出さない。
+   OAuth の Client Secret は Dev の web Worker だけに `DEV_GITHUB_CLIENT_SECRET` として設定する。
+   #1136 までは本体のログイン開始・戻り先・ログアウトに限って通し、その他の Web 要求、
+   素材と Cast は拒否する。ログインの転送先と Client ID、実行先の親オリジン、
+   本番の配信先の維持も確かめる。開設前も本番 preview が未知のホストに 404 を返すため、
+   404 だけで環境分離の成功を判断しない。
 
 ## デプロイの流れ
 

@@ -29,8 +29,7 @@ PUBLIC_STATS_ORIGIN=""
 # 読み込まない** (手元の表示を本番のダッシュボードに混ぜない)。
 PUBLIC_CF_WEB_ANALYTICS_TOKEN=""
 
-# GitHub OAuth App。OAuth App は callback URL を 1 つしか持てないので、
-# 本番 (https://p5stage.org/api/auth/callback) とは別に、ローカル用のアプリを
+# GitHub OAuth App。本番・Dev・Beta と認証情報を分けるため、ローカル専用のアプリを
 # https://github.com/settings/developers で作る。
 # callback URL は `http://localhost:4321/api/auth/callback` (astro dev のポート)。
 #

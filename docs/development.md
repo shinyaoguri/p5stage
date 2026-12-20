@@ -34,7 +34,7 @@ cp apps/preview/.dev.vars.example apps/preview/.dev.vars
 
 GitHub OAuth を使う (ログイン・保存) なら、`apps/web/.dev.vars` の
 `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` にローカル用の OAuth App の値を入れる。
-OAuth App は callback URL を 1 つしか持てないので、本番とは別のアプリを作り、
+本番・Dev・Beta と認証情報を分けるため、ローカル専用のアプリを作り、
 callback URL は `http://localhost:4321/api/auth/callback` にする
 (`apps/web/.dev.vars.example` に手順あり)。OAuth App を作らずに試すなら、偽 GitHub に繋ぐ
 デモモードがある (下記「サンプル作品」の「デモモード」)。
