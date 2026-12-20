@@ -46,7 +46,7 @@
     {
       "binding": "DB",
       "database_name": "p5stage-dev",
-      "database_id": "UNPROVISIONED_DEV_D1",
+      "database_id": "69847276-5a37-4887-be32-e872c28fb3dd",
     },
   ],
   "r2_buckets": [
@@ -134,7 +134,7 @@
     "PUBLIC_SKETCH_ORIGIN_TEMPLATE": "https://s-{key}-dev.p5stage.org",
     "PUBLIC_CAST_RUN_ORIGIN_TEMPLATE": "https://c-{key}-dev.p5stage.org",
     "PUBLIC_ASSETS_ORIGIN": "https://assets-dev.p5stage.org",
-    "GITHUB_CLIENT_ID": "UNPROVISIONED_DEV_OAUTH",
+    "GITHUB_CLIENT_ID": "Ov23linp2caj4djTWQnz",
     "PUBLIC_STATS_ORIGIN": "",
     "PUBLIC_CF_WEB_ANALYTICS_TOKEN": "",
     "ADMIN_GITHUB_IDS": "",

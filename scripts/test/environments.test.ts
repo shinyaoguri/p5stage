@@ -3,8 +3,47 @@ import {
   readEnvironments,
   checkBuiltWeb,
   checkEnvironments,
+  checkDeploymentBranch,
   checkRelease,
 } from "../environments.ts";
+
+it("Dev の配信は main ブランチ 1 件だけを許し、同名のタグや追加の規則も断る", () => {
+  const env = {
+    name: "dev",
+    deployment_branch_policy: {
+      protected_branches: false,
+      custom_branch_policies: true,
+    },
+  };
+  const main = { name: "main", type: "branch" };
+  const rules = { total_count: 1, branch_policies: [main] };
+  checkDeploymentBranch("dev", env, rules);
+  for (const change of [
+    { name: "beta" },
+    { deployment_branch_policy: null },
+    {
+      deployment_branch_policy: {
+        protected_branches: true,
+        custom_branch_policies: false,
+      },
+    },
+  ]) {
+    expect(() =>
+      checkDeploymentBranch("dev", { ...env, ...change }, rules)
+    ).toThrow();
+  }
+  for (const change of [
+    { total_count: 2 },
+    { branch_policies: [] },
+    { branch_policies: [main, { type: "branch", name: "*" }] },
+    { branch_policies: [{ ...main, name: "main*" }] },
+    { branch_policies: [{ ...main, type: "tag" }] },
+  ]) {
+    expect(() =>
+      checkDeploymentBranch("dev", env, { ...rules, ...change })
+    ).toThrow();
+  }
+});
 
 it("実際の設定を検査でき、未発行の ID では配信できない", () => {
   const configs = readEnvironments();
