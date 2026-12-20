@@ -1,0 +1,62 @@
+# 配信への切り替え前は、候補の検証と PR のプレビューだけを行う (#1162)。
+name: Promotion rehearsal
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  rehearse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TARGET: ${{ inputs.target }}
+      DEPLOY_FREEZE: ${{ vars.DEPLOY_FREEZE }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: 対象と検証記録を固定する
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/promotion.ts "$TARGET" select
+      - uses: actions/checkout@v7
+        with:
+          path: candidate
+          ref: ${{ steps.plan.outputs.sha }}
+          persist-credentials: false
+      - name: 候補のコードで環境分離と移行を検査する
+        working-directory: candidate
+        env:
+          CANDIDATE_SHA: ${{ steps.plan.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          ./scripts/npm-ci.sh
+          npm test -- scripts/test/environments apps/web/test/environment apps/preview/test/environment apps/preview/test/served-origin
+          npm run build:client --workspace @p5stage/preview
+          # 同じ出力ディレクトリを使うため、各ビルドの直後に照合する。
+          if [ "$TARGET" = beta ]; then
+            GITHUB_SHA="$CANDIDATE_SHA" P5STAGE_TARGET=dev npm run build --workspace @p5stage/web
+            GITHUB_SHA="$CANDIDATE_SHA" node scripts/promotion-build.ts dev
+            GITHUB_SHA="$CANDIDATE_SHA" P5STAGE_TARGET=beta npm run build --workspace @p5stage/web
+          else
+            GITHUB_SHA="$CANDIDATE_SHA" npm run build --workspace @p5stage/web
+          fi
+          GITHUB_SHA="$CANDIDATE_SHA" node scripts/promotion-build.ts "$TARGET"
+      - name: ${{ inputs.target == 'beta' && 'Beta の予行を確定' || '本番昇格 PR の案を表示' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INITIAL_CANDIDATE: ${{ steps.plan.outputs.candidate }}
+        run: node scripts/promotion.ts "$TARGET" finish

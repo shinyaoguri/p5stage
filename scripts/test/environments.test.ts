@@ -160,3 +160,29 @@ it("Astro の出力で本番の接続先や別の配信先に変わっていた�
   ])
     expect(() => checkBuiltWeb(source, { ...built, ...change })).toThrow();
 });
+
+it("本番用のビルドは静的配信と閲覧集計の本番設定だけを許す", () => {
+  const { production } = readEnvironments();
+  const source = production.web;
+  const built = {
+    ...source,
+    assets: { binding: "ASSETS", directory: "../client" },
+    d1_databases: source.d1_databases.map((db) => ({
+      ...db,
+      migrations_dir: "../../migrations",
+    })),
+    services: [],
+    kv_namespaces: [],
+    secrets_store_secrets: [],
+  };
+  checkBuiltWeb(source, built);
+  expect(() =>
+    checkBuiltWeb(source, { ...built, analytics_engine_datasets: [] })
+  ).toThrow();
+  expect(() =>
+    checkBuiltWeb(source, {
+      ...built,
+      assets: { ...built.assets, run_worker_first: true },
+    })
+  ).toThrow();
+});

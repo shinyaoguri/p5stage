@@ -293,16 +293,21 @@ export function checkBuiltWeb(source: Config, built: Config) {
     })),
     "build D1"
   );
+  const production = source.name === "p5stage-web";
   same(
     built.assets,
-    { binding: "ASSETS", directory: "../client", run_worker_first: true },
+    {
+      binding: "ASSETS",
+      directory: "../client",
+      ...(production ? {} : { run_worker_first: true }),
+    },
     "build assets"
   );
-  for (const field of [
-    "services",
-    "analytics_engine_datasets",
-    "kv_namespaces",
-    "secrets_store_secrets",
-  ])
+  same(
+    built.analytics_engine_datasets,
+    production ? source.analytics_engine_datasets : [],
+    "build analytics_engine_datasets"
+  );
+  for (const field of ["services", "kv_namespaces", "secrets_store_secrets"])
     same(built[field], [], "build " + field);
 }
