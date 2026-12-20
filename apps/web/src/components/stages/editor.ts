@@ -62,7 +62,8 @@ export async function startEditor(root: HTMLElement) {
       status.textContent =
         error instanceof Error ? error.message : "保存できませんでした";
     };
-    let changed = false;
+    // 数値の入力中だけ change より先に離脱を防ぐ。確定後は配置を戻した結果も反映する。
+    let editing: HTMLInputElement | null = null;
     root.addEventListener("input", (event) => {
       if (event.target === name || event.target === visibility) {
         handle.detailsChanged(
@@ -71,10 +72,17 @@ export async function startEditor(root: HTMLElement) {
         );
         return;
       }
-      changed = true;
+      if (
+        event.target instanceof HTMLInputElement &&
+        event.target.hasAttribute("data-k")
+      )
+        editing = event.target;
+    });
+    root.addEventListener("change", (event) => {
+      if (event.target === editing) editing = null;
     });
     window.addEventListener("beforeunload", (e) => {
-      if (!changed && !status.dataset.dirty) return;
+      if (!editing?.isConnected && !status.dataset.dirty) return;
       e.preventDefault();
     });
     root
@@ -135,7 +143,7 @@ export async function startEditor(root: HTMLElement) {
         detail.querySelector("span")!.textContent = "ステージの詳細";
         detail.href = "/stages/" + next.id;
         history.replaceState(null, "", "/stages/" + next.id + "/edit");
-        changed = false;
+        editing = null;
         copy.hidden = true;
         handle.saved(next.version);
         if (openCast && root.dataset.cast) {

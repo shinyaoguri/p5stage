@@ -1,5 +1,6 @@
 /** #906 案 C。深度で影を描き、面積の割合は WebGL がない端末でも光線で計算する。 */
 import {
+  changes,
   MAX_PROJECTORS,
   MAX_SOLIDS,
   type StageScene,
@@ -238,7 +239,7 @@ export function mountStageEditor(
     if (!el) throw new Error(`stage editor: [data-part="${name}"] が無い`);
     return el;
   };
-  const viewport = part("viewport");
+  const viewport = part("model-view");
   const treeEl = part("tree");
   const insEl = part("inspector");
   const statusEl = part("status");
@@ -527,14 +528,24 @@ export function mountStageEditor(
     }
   }
   // 度とラジアンの丸めや、注視点からの角度への変換だけで版を進めない。
-  const orientations = new WeakMap<
+  const placements = new WeakMap<
     THREE.Group,
-    { rotation: THREE.Euler; original?: Vec3 }
+    {
+      position: THREE.Vector3;
+      rotation: THREE.Euler;
+      original?: Vec3;
+      added: boolean;
+    }
   >();
-  function remember(group: THREE.Group, original?: Vec3) {
-    orientations.set(group, { rotation: group.rotation.clone(), original });
+  function remember(group: THREE.Group, original?: Vec3, added = false) {
+    placements.set(group, {
+      position: group.position.clone(),
+      rotation: group.rotation.clone(),
+      original,
+      added,
+    });
   }
-  function addSolid(def: SolidDef) {
+  function addSolid(def: SolidDef, added = true) {
     const s: Solid = {
       id: `s${++seq}`,
       code: def.code,
@@ -556,7 +567,7 @@ export function mountStageEditor(
         deg(def.rot[2]),
         "YXZ"
       );
-    remember(s.group, def.rot);
+    remember(s.group, def.rot, added);
     s.group.userData.solid = s;
     scene.add(s.group);
     solids.push(s);
@@ -578,6 +589,7 @@ export function mountStageEditor(
     head.position.y = 1.4;
     seat.add(body, head);
     seat.position.set(...initial.seat);
+    remember(seat);
     scene.add(seat);
   }
 
@@ -676,7 +688,7 @@ export function mountStageEditor(
     patterns.needsUpdate = true;
   }
 
-  function addProjector(def: ProjectorDef) {
+  function addProjector(def: ProjectorDef, added = true) {
     const n = projectors.length + 1;
     const colorVar =
       PROJECTOR_COLOR_VARS[(n - 1) % PROJECTOR_COLOR_VARS.length] ?? "--accent";
@@ -722,7 +734,7 @@ export function mountStageEditor(
         deg(def.rot[2]),
         "YXZ"
       );
-    remember(p.group, def.rot);
+    remember(p.group, def.rot, added);
     const bodyGeo = new THREE.BoxGeometry(0.34, 0.12, 0.28);
     const body = new THREE.Mesh(
       bodyGeo,
@@ -776,8 +788,8 @@ export function mountStageEditor(
     c.updateMatrixWorld(true);
   }
 
-  for (const def of initial.solids) addSolid(def);
-  for (const def of initial.projectors) addProjector(def);
+  for (const def of initial.solids) addSolid(def, false);
+  for (const def of initial.projectors) addProjector(def, false);
 
   /* ---------- beams: end on the surfaces they hit ---------- */
   const ray = new THREE.Raycaster();
@@ -893,11 +905,14 @@ export function mountStageEditor(
   let sel: Selection = null;
   const dirty = { projection: false, look: false, details: false };
   let version = initialVersion;
+  let savedScene = snapshot();
   const expanded = new Set<string>();
   let panelProjector = 0;
   let viewName = "all";
 
   /* ---------- gizmo ---------- */
+  const gm = part("gizmo-modes");
+  const resetPlacement = part<HTMLButtonElement>("reset-placement");
   const gizmo = canvas ? new TransformControls(camera, canvas) : null;
   const gizmoHelper = gizmo?.getHelper() ?? null;
   if (gizmo && gizmoHelper) {
@@ -926,7 +941,8 @@ export function mountStageEditor(
   }
 
   function setGizmoMode(m: "translate" | "rotate") {
-    if (!gizmo) return;
+    if (!gizmo?.object || gizmo.dragging) return;
+    if (gizmo.object === seat) m = "translate";
     gizmo.setMode(m);
     const onSolid = !!gizmo.object?.userData.solid;
     gizmo.showX = !(m === "rotate" && onSolid);
@@ -938,6 +954,41 @@ export function mountStageEditor(
         b.setAttribute("aria-pressed", String(b.dataset.gizmo === m))
       );
   }
+
+  function selectedGroup() {
+    if (sel?.type === "solid" && !sel.solid.room) return sel.solid.group;
+    if (sel?.type === "projector") return sel.projector.group;
+    if (sel?.type === "seat") return seat;
+    return null;
+  }
+
+  function updatePlacementButton() {
+    const group = selectedGroup();
+    if (!group) return;
+    const saved = placements.get(group)!;
+    resetPlacement.disabled =
+      group.position.equals(saved.position) &&
+      group.rotation.equals(saved.rotation);
+    const when = saved.added ? "追加時" : version ? "保存時" : "初期";
+    resetPlacement.title =
+      when + (group === seat ? "の位置に戻す" : "の位置と向きに戻す");
+  }
+
+  on(resetPlacement, "click", () => {
+    const group = selectedGroup();
+    if (!group || gizmo?.dragging) return;
+    const saved = placements.get(group)!;
+    group.position.copy(saved.position);
+    group.rotation.copy(saved.rotation);
+    renderInspectorValues();
+    if (group === seat) {
+      markDirty("look", false);
+    } else {
+      // 他の物やレンズの変更は残る。版を進めるかは保存側と同じ基準で判断する。
+      markDirty("projection", changes(savedScene, snapshot()).projection);
+      scheduleCoverage(0);
+    }
+  });
 
   function select(next: Selection) {
     redraw = true;
@@ -959,19 +1010,24 @@ export function mountStageEditor(
       f.line.renderOrder = s === 2 ? 5 : 0;
     }
     gizmo?.detach();
-    const gm = part("gizmo-modes");
-    gm.hidden = true;
-    if (gizmo) {
-      if (sel?.type === "solid" && !sel.solid.room) {
-        gizmo.attach(sel.solid.group);
-        gm.hidden = false;
-      } else if (sel?.type === "projector") {
-        gizmo.attach(sel.projector.group);
-        gm.hidden = false;
-      } else if (sel?.type === "seat") {
-        gizmo.attach(seat);
-      }
-      setGizmoMode(gizmo.getMode() === "rotate" ? "rotate" : "translate");
+    const group = selectedGroup();
+    gm.hidden = !group;
+    if (group) {
+      const name =
+        sel?.type === "solid"
+          ? `${sel.solid.code} ${sel.solid.name}`
+          : sel?.type === "projector"
+            ? `PJ ${sel.projector.n}`
+            : "客席の目安";
+      const label = part("placement-name");
+      label.textContent = label.title = name;
+      gm.querySelector<HTMLElement>('[data-gizmo="rotate"]')!.hidden =
+        !gizmo || group === seat;
+      gm.querySelector<HTMLElement>('[data-gizmo="translate"]')!.hidden =
+        !gizmo;
+      gizmo?.attach(group);
+      setGizmoMode(gizmo?.getMode() === "rotate" ? "rotate" : "translate");
+      updatePlacementButton();
     }
     if (sel?.type === "projector")
       panelProjector = projectors.indexOf(sel.projector);
@@ -991,8 +1047,8 @@ export function mountStageEditor(
     const selected = treeEl.querySelector<HTMLElement>(
       '.se-row[aria-pressed="true"]'
     );
-    const group = selected?.closest("details");
-    if (group) group.open = true;
+    const section = selected?.closest("details");
+    if (section) section.open = true;
     // 模型からの選択でも一覧の中だけを巻く。狭い幅でページ全体を動かさない。
     if (selected) {
       const row = selected.getBoundingClientRect();
@@ -1055,7 +1111,14 @@ export function mountStageEditor(
 
   on(root, "keydown", (e) => {
     const t = e.target as HTMLElement;
-    if (t.closest("input, select, textarea, .menu-host")) return;
+    if (
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
+      e.isComposing ||
+      t.closest("input, select, textarea, .menu-host")
+    )
+      return;
     if (e.key === "Escape" && sel) {
       select(null);
       return;
@@ -1115,13 +1178,14 @@ export function mountStageEditor(
   }
 
   /* ---------- status and save ---------- */
-  function markDirty(kind: "projection" | "look") {
+  function markDirty(kind: "projection" | "look", changed = true) {
     redraw = true;
     if (kind === "projection") {
       shadows = true;
       panel = true;
     }
-    dirty[kind] = true;
+    dirty[kind] = changed;
+    updatePlacementButton();
     renderStatus();
   }
   function renderStatus() {
@@ -1144,7 +1208,7 @@ export function mountStageEditor(
   }
   function snapshot(): StageScene {
     const rot = (g: THREE.Group): Vec3 | undefined => {
-      const saved = orientations.get(g);
+      const saved = placements.get(g);
       if (saved?.rotation.equals(g.rotation)) return saved.original;
       return [toDeg(g.rotation.x), toDeg(g.rotation.y), toDeg(g.rotation.z)];
     };
@@ -1749,9 +1813,25 @@ export function mountStageEditor(
     seat: { pos: [0.3, 1.45, 2.2], target: [-0.3, 1.0, -2.2] },
     top: { pos: [0.01, 11, 0.6], target: [0, 0, -0.2] },
   };
+  function markView(name: string) {
+    viewName = name;
+    part("views")
+      .querySelectorAll<HTMLElement>("[data-view]")
+      .forEach((b) =>
+        b.setAttribute("aria-pressed", String(b.dataset.view === name))
+      );
+  }
+  orbit?.addEventListener("change", () => {
+    if (viewName !== "free") markView("free");
+  });
   function setView(name: string) {
     redraw = true;
-    viewName = name;
+    // ドラッグ直後の慣性を消費してから視点を置き直す。
+    if (orbit) {
+      orbit.enableDamping = false;
+      orbit.update();
+      orbit.enableDamping = true;
+    }
     if (name.startsWith("p")) {
       const i = Number(name.slice(1));
       const p = projectors[i];
@@ -1772,11 +1852,7 @@ export function mountStageEditor(
     }
     camera.updateProjectionMatrix();
     orbit?.update();
-    root
-      .querySelectorAll<HTMLElement>(".se-views [data-view]")
-      .forEach((b) =>
-        b.setAttribute("aria-pressed", String(b.dataset.view === name))
-      );
+    markView(name);
     renderPanelChrome();
   }
   on(part("views"), "click", (e) => {
@@ -1893,7 +1969,7 @@ export function mountStageEditor(
     if (!renderer) return;
     const w = Math.max(1, viewport.clientWidth),
       h = Math.max(1, viewport.clientHeight);
-    renderer.setSize(w, h);
+    renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderPanelChrome();
@@ -1970,7 +2046,6 @@ export function mountStageEditor(
 
   /* ---------- boot ---------- */
   setMode(0);
-  setGizmoMode("translate");
   setView("all");
   computeCoverage();
   projectors.forEach(updateBeam);
@@ -1991,6 +2066,13 @@ export function mountStageEditor(
     },
     saved(next: number) {
       version = next;
+      savedScene = snapshot();
+      solids.forEach((s, i) => remember(s.group, savedScene.solids[i]!.rot));
+      projectors.forEach((p, i) =>
+        remember(p.group, savedScene.projectors[i]!.rot)
+      );
+      remember(seat);
+      updatePlacementButton();
       dirty.look = dirty.projection = dirty.details = false;
       renderStatus();
     },
