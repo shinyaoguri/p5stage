@@ -36,8 +36,12 @@ Run workflow から新しく始める。Beta の候補を替える場合は手�
 
 ## 環境別の設定を検査する
 
-[ADR 1146](decisions/1146-worker-environments.md) の準備段階。**Dev・Beta は未開設**。
-Dev は専用の D1・R2、OAuth App と GitHub Environment を準備した (#1158)。
+[ADR 1146](decisions/1146-worker-environments.md) の Dev は初回配信済み、Beta は未開設。
+Dev の本体は認証経路に限定している。通常利用の開放は #1148 と各機能の検証後に行う。
+開放時は Dev の web Worker だけに `DEVELOPER_GITHUB_IDS` を設定する
+（GitHub 数値 ID のカンマ区切り）。未設定では開発者の権限を与えない。
+Beta は招待不要で、公開作品の閲覧や制作・保存の認証条件は本番と同じ
+([ADR 1136](decisions/1136-open-beta.md))。
 表には未作成のリソースも含む。以下の検査はリソースを作成せず、配信もしない。
 
 | 用途 | Dev | Beta | Production |
@@ -69,7 +73,7 @@ Dev は専用の D1・R2、OAuth App と GitHub Environment を準備した (#11
   別環境からの埋め込み、旧形式、鍵の不正な名前でランナーを使えないことも確認する。
 - OAuth アプリは別々に発行し、各本体の HTTPS URL に `/api/auth/callback` を付けて登録する。
   D1 と OAuth の公開 ID を発行後に対象環境の `UNPROVISIONED_…` と置き換える。secret は
-  対象 Worker だけに置く。Dev・Beta の名簿や作品を本番から複製しない。Gist の照合は #1148。
+  対象 Worker だけに置く。Dev・Beta の利用者や作品を本番から複製しない。Gist の照合は #1148。
 - Durable Objects と alarm は各 web Worker 内のクラスに結び付ける。レート制限の番号は
   stats を含め重複させない。Dev・Beta の Cron、研究用の送信・受け口、閲覧集計、Web Analytics
   は無効。Worker ごとにログを分ける。DNS・事業者障害、共用アカウントの費用・上限は別途監視する。
@@ -122,7 +126,7 @@ npm test -- scripts/test/environments apps/web/test/environment apps/preview/tes
 5. **初回配信と確認**　#1147 の CI 経路で同一 SHA の preview、Dev D1 の移行、web の順に進める。
    preview には `apps/preview/wrangler.dev.jsonc` を指定する。移行失敗時は web を出さない。
    OAuth の Client Secret は Dev の web Worker だけに `DEV_GITHUB_CLIENT_SECRET` として設定する。
-   #1136 までは本体のログイン開始・戻り先・ログアウトに限って通し、その他の Web 要求、
+   通常利用の開放までは本体のログイン開始・戻り先・ログアウトに限って通し、その他の Web 要求、
    素材と Cast は拒否する。ログインの転送先と Client ID、実行先の親オリジン、
    本番の配信先の維持も確かめる。開設前も本番 preview が未知のホストに 404 を返すため、
    404 だけで環境分離の成功を判断しない。

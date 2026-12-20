@@ -14,12 +14,34 @@ export function clientSecretName(environment: unknown): string {
   throw new Error("不明な配信環境です");
 }
 
+/** Worker の入口と、認証後の操作判定で同じ接続先・認証設定を照合する。 */
+export function webEnvironment(values: Record<string, unknown>) {
+  const environment = checkOrigins(values, "web");
+  if (environment !== "dev" && environment !== "beta") return environment;
+
+  const clientId = values.GITHUB_CLIENT_ID;
+  const secret = values[clientSecretName(environment)];
+  if (
+    typeof clientId !== "string" ||
+    !clientId.trim() ||
+    clientId.startsWith("UNPROVISIONED") ||
+    typeof secret !== "string" ||
+    !secret.trim() ||
+    values.GITHUB_CLIENT_SECRET !== undefined ||
+    values.PUBLIC_STATS_ORIGIN !== "" ||
+    values.PUBLIC_CF_WEB_ANALYTICS_TOKEN !== ""
+  )
+    return null;
+
+  return environment;
+}
+
 /** Astro のルーティング、Cookie の読み取り、共有キャッシュの手前で止める。 */
 export function blockUnreleasedRequest(
   request: Request,
   values: Record<string, unknown>
 ): Response | null {
-  const environment = checkOrigins(values, "web");
+  const environment = webEnvironment(values);
   if (environment === null) return refuse(503);
   const url = new URL(request.url);
   if (environment === "local") {
@@ -39,21 +61,7 @@ export function blockUnreleasedRequest(
       : refuse(404);
   }
 
-  const clientId = values.GITHUB_CLIENT_ID;
-  const secret = values[clientSecretName(environment)];
-  if (
-    typeof clientId !== "string" ||
-    !clientId.trim() ||
-    clientId.startsWith("UNPROVISIONED") ||
-    typeof secret !== "string" ||
-    !secret.trim() ||
-    values.GITHUB_CLIENT_SECRET !== undefined ||
-    values.PUBLIC_STATS_ORIGIN !== "" ||
-    values.PUBLIC_CF_WEB_ANALYTICS_TOKEN !== ""
-  )
-    return refuse(503);
-
-  // #1136 で参加を判定できるまでは認証の往復とログアウトだけ。素材・Cast も直接は配らない。
+  // #1148 と機能別の検証が済むまでは認証の往復とログアウトだけ。素材・Cast も直接は配らない。
   if (url.origin !== values.PUBLIC_WEB_ORIGIN) return refuse(404);
   if (
     request.method === "GET" &&
