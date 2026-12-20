@@ -1,5 +1,6 @@
 import {
   ROBOTS_PATH,
+  checkOrigins,
   closedRobotsTxt,
   resolveOrigins,
   robotsResponse,
@@ -9,11 +10,40 @@ import { withSecurityHeaders } from "./headers";
 import { injectWebOrigin, isHtmlResponse } from "./inject-origin";
 import { embedderFor } from "./served-origin";
 
+// ci.yml が PR 用の版にだけ渡す本体の別名。PR 番号とアカウントも対で確かめる。
+function isPrPreview(origin: string, web: string): boolean {
+  return (
+    /^https:\/\/pr-\d+-p5stage-web\.[\w-]+\.workers\.dev$/.test(web) &&
+    origin === web.replace("-p5stage-web.", "-p5stage-preview.")
+  );
+}
+
 export default {
   async fetch(request, env): Promise<Response> {
     // 本体と別オリジンであることを実行時に確かめる。同一だと隔離が成立しない。
     const url = new URL(request.url);
     const origin = url.origin;
+    const values = env as unknown as Record<string, unknown>;
+    const environment = checkOrigins(values, "preview");
+    const pr =
+      values.P5STAGE_ENVIRONMENT === undefined &&
+      isPrPreview(origin, env.PUBLIC_WEB_ORIGIN);
+    // Dev・Beta には PR 用の workers.dev や別環境のホストから入れない。
+    if (
+      (environment === null && !pr) ||
+      (!pr &&
+        environment !== "local" &&
+        (url.protocol !== "https:" ||
+          url.port !== "" ||
+          !url.hostname.endsWith(
+            "." + new URL(env.PUBLIC_WEB_ORIGIN).hostname
+          )))
+    ) {
+      return new Response(null, {
+        status: 404,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
     const { web } = resolveOrigins({
       web: env.PUBLIC_WEB_ORIGIN,
       preview: origin,

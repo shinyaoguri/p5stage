@@ -8,6 +8,59 @@
 > 指定した昇格 PR をマージする。#1147 の切り替えまでは、通常のマージが
 > 本番へ届く以下の運用が続く。設計の採用だけでは反映先は変わらない。
 
+## 環境別の設定を検査する
+
+[ADR 1146](decisions/1146-worker-environments.md) の準備段階。**Dev・Beta は未開設**。
+以下の表は予定する名前。実リソースの作成や配信は行わずに検査できる。
+
+| 用途 | Dev | Beta | Production |
+| --- | --- | --- | --- |
+| web Worker | p5stage-web-dev | p5stage-web-beta | p5stage-web |
+| preview Worker | p5stage-preview-dev | p5stage-preview-beta | p5stage-preview |
+| 本体 | dev.p5stage.org | beta.p5stage.org | p5stage.org |
+| 素材 | assets.dev.p5stage.org | assets.beta.p5stage.org | assets.p5stage.org |
+| Cast | cast.dev.p5stage.org | cast.beta.p5stage.org | cast.p5stage.org |
+| 共有の実行先 | preview.dev.p5stage.org | preview.beta.p5stage.org | preview.p5stage.org |
+| 作品別の実行先 | `s-{key}.dev.p5stage.org` | `s-{key}.beta.p5stage.org` | `s-{key}.p5stage.org` |
+| 上演別の実行先 | `c-{key}.dev.p5stage.org` | `c-{key}.beta.p5stage.org` | `c-{key}.p5stage.org` |
+| D1 | p5stage-dev | p5stage-beta | p5stage |
+| R2 の版・ライブ画像 | p5stage-content-dev | p5stage-content-beta | p5stage-content |
+| R2 の素材 | p5stage-assets-dev | p5stage-assets-beta | p5stage-assets |
+| OAuth の Worker secret | `DEV_GITHUB_CLIENT_SECRET` | `BETA_GITHUB_CLIENT_SECRET` | `GITHUB_CLIENT_SECRET` |
+
+- 本体・素材・Cast に Custom Domain と個別の Route を用意する。既存の本番 preview の
+  `*.p5stage.org/*` より優先することを、各ホストで確認する (#788)。本番のルートは維持する。
+  共有の実行先には Custom Domain、実行用にはプロキシを通すワイルドカード DNS と
+  `*.dev.p5stage.org/*`、`*.beta.p5stage.org/*` の Route を用意する。各本体と、その下の
+  `*.dev.p5stage.org`、`*.beta.p5stage.org` の TLS 証明書を確認する。本番の証明書だけで済ませない。
+- OAuth アプリは別々に発行し、各本体の HTTPS URL に `/api/auth/callback` を付けて登録する。
+  D1 と OAuth の公開 ID を発行後に対象環境の `UNPROVISIONED_…` と置き換える。secret は
+  対象 Worker だけに置く。Dev・Beta の名簿や作品を本番から複製しない。Gist の照合は #1148。
+- Durable Objects と alarm は各 web Worker 内のクラスに結び付ける。レート制限の番号は
+  stats を含め重複させない。Dev・Beta の Cron、研究用の送信・受け口、閲覧集計、Web Analytics
+  は無効。Worker ごとにログを分ける。DNS・事業者障害、共用アカウントの費用・上限は別途監視する。
+
+リポジトリのルートで次を実行する。Dev を試す場合は両方の `beta` を `dev` に替える。
+各ビルドが同じ出力先を使うので、環境間でビルドディレクトリを持ち回らない。
+
+```sh
+node scripts/check-environments.ts
+P5STAGE_TARGET=beta npm run build --workspace @p5stage/web
+node scripts/check-environments.ts --built beta
+npm test -- scripts/test/environments apps/web/test/environment apps/preview/test/environment
+```
+
+最初の検査は設定ファイル、`--built` は Astro の出力も照合する。preview の入力は
+`apps/preview/wrangler.beta.jsonc` などを明示する。**既定の設定には現在も本番の接続先がある**。
+手元の通常の出力へ戻すには、環境指定を付けずに `npm run build --workspace @p5stage/web` を実行する。
+
+#1147 の配信ジョブでは、例として Beta なら `node scripts/check-environments.ts --ready beta`
+を移行や配信より前に実行し、失敗したら中止する。未発行のままでは必ず失敗する。GitHub Environment
+から `DEPLOY_ENVIRONMENT` (dev / beta)、`DEPLOY_DATABASE_ID`、`DEPLOY_OAUTH_CLIENT_ID`、
+`DEPLOY_TOKEN_NAME` (`DEV_CLOUDFLARE_API_TOKEN` / `BETA_CLOUDFLARE_API_TOKEN`) を渡す。
+検査に秘密の値は不要。参照名は実際のトークン選択にも使う。名前だけでは secret の中身の
+取り違えを検出できないため、発行時に本番へ書けない権限であることを確認する。
+
 ## デプロイの流れ
 
 main への push で GitHub Actions が Cloudflare Workers へデプロイする (既定。時刻をまとめる・止める方法は

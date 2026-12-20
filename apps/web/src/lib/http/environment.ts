@@ -1,0 +1,67 @@
+import { checkOrigins } from "@p5stage/shared";
+
+function refuse(status: number): Response {
+  return new Response(null, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+export function clientSecretName(environment: unknown): string {
+  if (environment === "dev") return "DEV_GITHUB_CLIENT_SECRET";
+  if (environment === "beta") return "BETA_GITHUB_CLIENT_SECRET";
+  if (environment === undefined) return "GITHUB_CLIENT_SECRET";
+  throw new Error("不明な配信環境です");
+}
+
+/** Astro のルーティング、Cookie の読み取り、共有キャッシュの手前で止める。 */
+export function blockUnreleasedRequest(
+  request: Request,
+  values: Record<string, unknown>
+): Response | null {
+  const environment = checkOrigins(values, "web");
+  if (environment === null) return refuse(503);
+  const url = new URL(request.url);
+  if (environment === "local") {
+    return /^(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+\.localhost)$/.test(
+      url.hostname
+    )
+      ? null
+      : refuse(404);
+  }
+  if (environment === "production") {
+    return [
+      values.PUBLIC_WEB_ORIGIN,
+      values.PUBLIC_CAST_ORIGIN,
+      values.PUBLIC_ASSETS_ORIGIN,
+    ].includes(url.origin)
+      ? null
+      : refuse(404);
+  }
+
+  const clientId = values.GITHUB_CLIENT_ID;
+  const secret = values[clientSecretName(environment)];
+  if (
+    typeof clientId !== "string" ||
+    !clientId.trim() ||
+    clientId.startsWith("UNPROVISIONED") ||
+    typeof secret !== "string" ||
+    !secret.trim() ||
+    values.GITHUB_CLIENT_SECRET !== undefined ||
+    values.PUBLIC_STATS_ORIGIN !== "" ||
+    values.PUBLIC_CF_WEB_ANALYTICS_TOKEN !== ""
+  )
+    return refuse(503);
+
+  // #1136 で参加を判定できるまでは認証の往復とログアウトだけ。素材・Cast も直接は配らない。
+  if (url.origin !== values.PUBLIC_WEB_ORIGIN) return refuse(404);
+  if (
+    request.method === "GET" &&
+    (url.pathname === "/api/auth/login" ||
+      url.pathname === "/api/auth/callback")
+  )
+    return null;
+  if (request.method === "POST" && url.pathname === "/api/auth/logout")
+    return null;
+  return refuse(404);
+}

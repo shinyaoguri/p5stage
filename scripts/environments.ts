@@ -1,0 +1,271 @@
+/** 配信の前に環境を照合する。秘密の値も Cloudflare API も使わない (#1146)。 */
+import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+import { parseConfigFileTextToJson } from "typescript";
+import {
+  checkOrigins,
+  environmentOrigins,
+  type Environment,
+} from "../packages/shared/src/environment.ts";
+
+type Target = Exclude<Environment, "production">;
+interface Config {
+  name: string;
+  vars: Record<string, string>;
+  routes: unknown[];
+  d1_databases: {
+    database_id: string;
+    database_name: string;
+    binding: string;
+  }[];
+  r2_buckets: { binding: string; bucket_name: string }[];
+  ratelimits: { name: string; namespace_id: string; simple: unknown }[];
+  [field: string]: unknown;
+}
+type Environments = Record<Environment, { web: Config; preview: Config }> & {
+  stats: Config;
+};
+
+export function readConfig(relative: string): Config {
+  const file = new URL("../apps/" + relative, import.meta.url);
+  const { config, error } = parseConfigFileTextToJson(
+    file.pathname,
+    readFileSync(file, "utf8")
+  );
+  if (error) throw new Error(file.pathname + " の設定を読めません");
+  return config;
+}
+
+export function readEnvironments(): Environments {
+  const pair = (suffix: string) => ({
+    web: readConfig("web/wrangler" + suffix + ".jsonc"),
+    preview: readConfig("preview/wrangler" + suffix + ".jsonc"),
+  });
+  return {
+    production: pair(""),
+    dev: pair(".dev"),
+    beta: pair(".beta"),
+    stats: readConfig("stats/wrangler.jsonc"),
+  };
+}
+
+// 実値や secret をログに残さない。未知の binding も自動では許さない。
+function same(actual: unknown, expected: unknown, field: string) {
+  if (!isDeepStrictEqual(actual, expected))
+    throw new Error(field + " の環境設定が一致しません");
+}
+
+function unique(ids: Set<string>, value: string, field: string) {
+  if (!value?.trim() || ids.has(value))
+    throw new Error(field + " が未設定または重複しています");
+  ids.add(value);
+}
+
+export function checkEnvironments(configs: Environments) {
+  const { production, stats } = configs;
+  for (const app of ["web", "preview"] as const) {
+    same(
+      checkOrigins(production[app].vars, app),
+      "production",
+      app + " 本番オリジン"
+    );
+    same(production[app].name, "p5stage-" + app, app + " 本番 Worker");
+  }
+  same(
+    production.web.durable_objects,
+    {
+      bindings: [
+        { name: "SKETCH_CHANNEL", class_name: "SketchChannel" },
+        { name: "GIST_SYNC_QUEUE", class_name: "GistSyncQueue" },
+      ],
+    },
+    "Durable Objects"
+  );
+  const databases = new Set<string>(),
+    clients = new Set<string>(),
+    limits = new Set<string>(),
+    buckets = new Set<string>();
+  for (const worker of [
+    production.web,
+    stats,
+    configs.dev.web,
+    configs.beta.web,
+  ]) {
+    for (const db of worker.d1_databases)
+      unique(databases, db.database_id.toLowerCase(), "D1");
+    for (const rate of worker.ratelimits)
+      unique(limits, rate.namespace_id, "rate limit");
+    for (const r2 of worker.r2_buckets ?? [])
+      unique(buckets, r2.bucket_name, "R2");
+    if (worker !== stats)
+      unique(clients, worker.vars.GITHUB_CLIENT_ID ?? "", "OAuth");
+  }
+  for (const target of ["dev", "beta"] as const) {
+    const { web, preview } = configs[target];
+    const domain = target + ".p5stage.org";
+    const custom = (pattern: string) => ({ pattern, custom_domain: true });
+    const route = (host: string) => ({
+      pattern: host + "/*",
+      zone_name: "p5stage.org",
+    });
+    const required = target.toUpperCase() + "_GITHUB_CLIENT_SECRET";
+    const { PUBLIC_ASSETS_ORIGIN, ...origins } = environmentOrigins(target);
+    const common = {
+      workers_dev: false,
+      preview_urls: false,
+      observability: { enabled: true },
+    };
+    const vars = { P5STAGE_ENVIRONMENT: target, ...origins };
+    const base = (app: "web" | "preview") => {
+      const prod = production[app];
+      return {
+        ...common,
+        $schema: prod.$schema,
+        main: prod.main,
+        compatibility_date: prod.compatibility_date,
+        name: "p5stage-" + app + "-" + target,
+      };
+    };
+    same(
+      preview,
+      {
+        ...base("preview"),
+        assets: {
+          binding: "ASSETS",
+          directory: "./dist/client",
+          run_worker_first: true,
+        },
+        routes: [custom("preview." + domain), route("*." + domain)],
+        vars,
+      },
+      target + " preview"
+    );
+
+    const dbId = web.d1_databases[0]?.database_id;
+    const client = web.vars.GITHUB_CLIENT_ID;
+    const pending = "UNPROVISIONED_" + target.toUpperCase();
+    if (
+      !dbId ||
+      (dbId !== pending + "_D1" &&
+        !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(dbId))
+    )
+      throw new Error(target + " D1 ID");
+    if (
+      !client ||
+      (client !== pending + "_OAUTH" && !/^[A-Za-z0-9]{20}$/.test(client))
+    )
+      throw new Error(target + " OAuth ID");
+    same(
+      web,
+      {
+        ...base("web"),
+        compatibility_flags: production.web.compatibility_flags,
+        routes: [domain, "cast." + domain, "assets." + domain].flatMap(
+          (host) => [custom(host), route(host)]
+        ),
+        assets: { run_worker_first: true },
+        triggers: { crons: [] },
+        d1_databases: [
+          {
+            binding: "DB",
+            database_name: "p5stage-" + target,
+            database_id: dbId,
+          },
+        ],
+        r2_buckets: production.web.r2_buckets.map(
+          ({ binding, bucket_name }) => ({
+            binding,
+            bucket_name: bucket_name + "-" + target,
+          })
+        ),
+        ratelimits: production.web.ratelimits.map(
+          ({ name, namespace_id, simple }) => ({
+            name,
+            simple,
+            namespace_id:
+              namespace_id.slice(0, -1) + (target === "dev" ? "2" : "3"),
+          })
+        ),
+        durable_objects: production.web.durable_objects,
+        migrations: production.web.migrations,
+        secrets: { required: [required] },
+        vars: {
+          ...vars,
+          PUBLIC_ASSETS_ORIGIN,
+          GITHUB_CLIENT_ID: client,
+          ADMIN_GITHUB_IDS: "",
+          PUBLIC_STATS_ORIGIN: "",
+          PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
+          ASSET_GC_GRACE_HOURS: production.web.vars.ASSET_GC_GRACE_HOURS,
+        },
+      },
+      target + " web"
+    );
+  }
+}
+
+// 配信ジョブが選んだ GitHub Environment とそこに登録した公開 ID・資格情報の参照名を照合する。
+export function checkRelease(
+  configs: Environments,
+  target: Target,
+  refs: Record<string, string | undefined>
+) {
+  checkEnvironments(configs);
+  const web = configs[target].web;
+  const db = web.d1_databases[0]?.database_id;
+  const client = web.vars.GITHUB_CLIENT_ID;
+  if (
+    !db ||
+    !client ||
+    db.startsWith("UNPROVISIONED") ||
+    client.startsWith("UNPROVISIONED")
+  )
+    throw new Error(target + " の D1 / OAuth は準備中です");
+  same(refs.DEPLOY_ENVIRONMENT, target, "GitHub Environment");
+  same(refs.DEPLOY_DATABASE_ID, db, "D1");
+  same(refs.DEPLOY_OAUTH_CLIENT_ID, client, "OAuth");
+  same(
+    refs.DEPLOY_TOKEN_NAME,
+    target.toUpperCase() + "_CLOUDFLARE_API_TOKEN",
+    "配信資格情報"
+  );
+}
+
+/** Astro が出力した配信用設定でも接続先を再確認する。 */
+export function checkBuiltWeb(source: Config, built: Config) {
+  for (const field of [
+    "name",
+    "routes",
+    "workers_dev",
+    "preview_urls",
+    "vars",
+    "secrets",
+    "ratelimits",
+    "r2_buckets",
+    "durable_objects",
+    "migrations",
+    "triggers",
+  ]) {
+    same(built[field], source[field], "build " + field);
+  }
+  same(
+    built.d1_databases,
+    source.d1_databases.map((db) => ({
+      ...db,
+      migrations_dir: "../../migrations",
+    })),
+    "build D1"
+  );
+  same(
+    built.assets,
+    { binding: "ASSETS", directory: "../client", run_worker_first: true },
+    "build assets"
+  );
+  for (const field of [
+    "services",
+    "analytics_engine_datasets",
+    "kv_namespaces",
+    "secrets_store_secrets",
+  ])
+    same(built[field], [], "build " + field);
+}

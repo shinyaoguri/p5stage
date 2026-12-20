@@ -8,6 +8,7 @@
 import { env } from "cloudflare:workers";
 
 import { resolveGitHubOrigins, type GitHubOrigins } from "../github/origins";
+import { clientSecretName } from "../http/environment";
 
 import { deriveTokenKey } from "./crypto";
 import { readCookie, SESSION_COOKIE } from "./cookie";
@@ -30,7 +31,7 @@ export interface OAuthConfig {
  * OAuth の設定を取り出す。
  *
  * 本番は `wrangler.jsonc` の vars と Workers の secret、ローカルは `.dev.vars`。
- * どちらも同じ名前なので、ここでは区別しない。
+ * Dev・Beta は専用の secret のみを使い、未設定でも本番の名前を引かない。
  *
  * 型を通さずに読むのは、**secret が `wrangler types` の生成物に現れないため**。
  * `wrangler.jsonc` に secret は書けず、手元では `.dev.vars` から読まれて型が付く一方、
@@ -40,10 +41,11 @@ export interface OAuthConfig {
 export function readOAuthConfig(): OAuthConfig {
   const values = env as unknown as Record<string, string | undefined>;
   const clientId = values.GITHUB_CLIENT_ID;
-  const clientSecret = values.GITHUB_CLIENT_SECRET;
+  const secretName = clientSecretName(values.P5STAGE_ENVIRONMENT);
+  const clientSecret = values[secretName];
 
   if (!clientId) throw new AuthConfigError("GITHUB_CLIENT_ID");
-  if (!clientSecret) throw new AuthConfigError("GITHUB_CLIENT_SECRET");
+  if (!clientSecret) throw new AuthConfigError(secretName);
 
   return { clientId, clientSecret };
 }

@@ -1,0 +1,35 @@
+// #1146  配信前に scripts/check-environments.ts で環境と接続先を照合する。
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "p5stage-preview-beta",
+  "main": "./src/index.ts",
+  "compatibility_date": "2026-08-11",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+  },
+  "routes": [
+    {
+      "pattern": "preview.beta.p5stage.org",
+      "custom_domain": true,
+    },
+    {
+      "pattern": "*.beta.p5stage.org/*",
+      "zone_name": "p5stage.org",
+    },
+  ],
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "./dist/client",
+    "run_worker_first": true,
+  },
+  "vars": {
+    "P5STAGE_ENVIRONMENT": "beta",
+    "PUBLIC_WEB_ORIGIN": "https://beta.p5stage.org",
+    "PUBLIC_PREVIEW_ORIGIN": "https://preview.beta.p5stage.org",
+    "PUBLIC_CAST_ORIGIN": "https://cast.beta.p5stage.org",
+    "PUBLIC_SKETCH_ORIGIN_TEMPLATE": "https://s-{key}.beta.p5stage.org",
+    "PUBLIC_CAST_RUN_ORIGIN_TEMPLATE": "https://c-{key}.beta.p5stage.org",
+  },
+}
