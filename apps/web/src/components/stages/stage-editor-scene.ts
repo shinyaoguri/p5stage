@@ -1134,6 +1134,7 @@ export function mountStageEditor(
   }
 
   on(root, "keydown", (e) => {
+    if (!viewport.clientWidth) return;
     const t = e.target as HTMLElement;
     if (
       e.ctrlKey ||
@@ -2084,10 +2085,20 @@ export function mountStageEditor(
   }
 
   function resize() {
-    redraw = true;
+    const w = viewport.clientWidth,
+      h = viewport.clientHeight;
+    if (!w || !h) {
+      // 編集内容とカメラはそのままに、案内の背後で描画し続けない。
+      cancelAnimationFrame(raf);
+      raf = 0;
+      for (const menu of root.querySelectorAll<HTMLElement>(":popover-open")) {
+        menu.hidePopover();
+      }
+      return;
+    }
     if (!renderer) return;
-    const w = Math.max(1, viewport.clientWidth),
-      h = Math.max(1, viewport.clientHeight);
+    if (!raf) raf = requestAnimationFrame(frame);
+    redraw = true;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -2176,7 +2187,6 @@ export function mountStageEditor(
   renderPanelChrome();
   root.dataset.coverage = "1";
   root.dataset.ready = "true";
-  raf = requestAnimationFrame(frame);
 
   return {
     snapshot,

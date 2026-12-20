@@ -82,13 +82,20 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
       const mark = page.locator(".bar-logo .logo-mark");
       const before = await mark.boundingBox();
       await page.getByRole("link", { name: "ステージを作る" }).click();
+      await expect(page.locator('[data-part="app"]')).toBeVisible();
+      await expect(page.locator(".site-header")).toHaveCount(0);
+      await expect(page.locator(".bar-logo")).toHaveAttribute("href", "/");
+      expect(await mark.boundingBox()).toEqual(before);
+      if (width === 390) {
+        await expect(
+          page.getByRole("link", { name: "ステージ一覧へ" })
+        ).toHaveAttribute("href", "/stages");
+        continue;
+      }
       await expect(page.locator('[data-part="app"]')).toHaveAttribute(
         "data-ready",
         "true"
       );
-      await expect(page.locator(".site-header")).toHaveCount(0);
-      await expect(page.locator(".bar-logo")).toHaveAttribute("href", "/");
-      expect(await mark.boundingBox()).toEqual(before);
       const info = page.getByRole("button", { name: "ステージエディタの情報" });
       await info.press("Enter");
       await expect(page.getByText(/限定公開は URL/)).toBeInViewport();
@@ -120,7 +127,7 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await page.reload();
     await expect(name).toHaveValue("夜の展示室");
     await expect(visibility).toHaveValue("public");
-    for (const width of [320, 390]) {
+    for (const width of [960, 1024]) {
       await page.setViewportSize({ width, height: 844 });
       await visibility.selectOption("unlisted");
       await name.fill("光の展示室".repeat(8));
@@ -414,11 +421,11 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await expect(status).toHaveAttribute("data-dirty", "projection");
   });
 
-  test("追加時の配置を戻す操作は狭い画面でも使えて、追加自体は取り消さない", async ({
+  test("編集できる最小サイズでも配置を戻せて、追加自体は取り消さない", async ({
     page,
   }) => {
     const app = await openEditor(page);
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 960, height: 540 });
     await addItem(app, "box");
     const x = part(app, "inspector").locator('[data-k="px"]');
     const start = await x.inputValue();
@@ -437,15 +444,9 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await expect(reset).toBeDisabled();
     const tools = part(app, "gizmo-modes");
     if (await part(app, "fallback").isVisible()) return;
-    const model = (await part(app, "canvas").boundingBox())!;
-    const modes = (await part(app, "modes").boundingBox())!;
-    expect(modes.y + modes.height).toBeLessThanOrEqual(model.y);
-    expect((await tools.boundingBox())!.y).toBeGreaterThanOrEqual(
-      model.y + model.height
-    );
-    expect(await tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
-      0
-    );
+    await expect(tools).toBeInViewport({ ratio: 1 });
+    await expect(part(app, "home")).toBeInViewport({ ratio: 1 });
+    await expect(part(app, "canvas")).toHaveCSS("width", "448px");
   });
 
   test("プロジェクタを動かすと当たり方を計算し直し、投影に効く変更として版が進む", async ({
@@ -547,28 +548,122 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await expect(status).toHaveText("保存済み · 版 1");
   });
 
-  test("狭い幅ではビューを先に縦へ積み、横にはみ出さない", async ({ page }) => {
-    const app = await openEditor(page);
+  test("幅と高さがそろうまで案内だけを出し、960 × 540 で初めて模型を読み込む", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    const views = app.locator(".se-views");
-    const modes = app.locator(".se-modes");
-    const a = await views.boundingBox(),
-      b = await modes.boundingBox();
-    expect(a && b && (a.y + a.height <= b.y || a.x + a.width <= b.x)).toBe(
-      true
+    await page.goto("/edit");
+    await login(page);
+    const sceneScripts: string[] = [];
+    page.on("request", (r) => {
+      if (
+        r.resourceType() === "script" &&
+        /\/(stage-editor-scene|three|mesh)\./.test(r.url())
+      )
+        sceneScripts.push(r.url());
+    });
+    await page.goto("/stages/new");
+    const app = page.locator("[data-stage-editor]");
+    const guide = part(app, "size-guide");
+    for (const [width, height] of [
+      [320, 680],
+      [959, 900],
+      [960, 539],
+      [1024, 500],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(guide).toBeVisible();
+      await expect(guide).toContainText(/960.*540/);
+      await expect(guide.getByRole("link")).toHaveAttribute("href", "/stages");
+      await expect(part(app, "viewport")).toBeHidden();
+      await expect(
+        app.getByRole("button", { name: "保存", exact: true })
+      ).toHaveCount(0);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth)
+      ).toBe(width);
+    }
+    await expect(app.locator("canvas")).toHaveCount(0);
+    expect(sceneScripts).toEqual([]);
+    await page.setViewportSize({ width: 960, height: 540 });
+    await expect(guide).toBeHidden();
+    await expect(app).toHaveAttribute("data-ready", "true");
+    expect(sceneScripts).toContainEqual(
+      expect.stringContaining("stage-editor-scene")
     );
-    const viewport = part(app, "viewport");
-    const tree = part(app, "tree");
-    await expect
-      .poll(async () => {
-        const v = await viewport.boundingBox();
-        const t = await tree.boundingBox();
-        return v && t ? t.y - v.y : -1;
-      })
-      .toBeGreaterThan(0);
-    expect(
-      await app.evaluate((el) => el.scrollWidth - el.clientWidth)
-    ).toBeLessThanOrEqual(0);
+    await expect(part(app, "viewport")).toBeVisible();
+    await app.locator('[data-control="save"]').click();
+    await expect(page).toHaveURL(/stages\/[^/]+\/edit$/);
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(guide.getByRole("link")).toHaveAttribute(
+      "href",
+      new URL(page.url()).pathname.replace(/\/edit$/, "")
+    );
+  });
+
+  test("タブレットを縦にしてから横に戻すと未保存の入力と選択を保ち、同じ版から保存できる", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    const app = await openEditor(page);
+    const path = new URL(page.url()).pathname.replace(/\/edit$/, "");
+    const guide = part(app, "size-guide");
+    const name = app.getByRole("textbox", { name: "名前" });
+    await name.fill("調整中の展示室");
+    await app.locator('button[data-code="PJ1"]').click();
+    await changeValue(app, "px", "-1.25");
+    const has3D = await part(app, "canvas").isVisible();
+    if (has3D) await part(app, "views").selectOption("top");
+    const writes: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "PUT") writes.push(r.url());
+    });
+    await addButton(app).click();
+    await expect(part(app, "shelf")).toBeVisible();
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(guide).toBeVisible();
+    await expect(guide.getByText(/再開/)).toBeVisible();
+    await expect(guide.getByRole("link")).toHaveAttribute("href", path);
+    await expect(part(app, "shelf")).toBeHidden();
+    await expect(part(app, "tree")).toBeHidden();
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(guide).toBeHidden();
+    await expect(name).toHaveValue("調整中の展示室");
+    if (has3D) await expect(part(app, "views")).toHaveValue("top");
+    await expect(part(app, "inspector").locator('[data-k="px"]')).toHaveValue(
+      "-1.25"
+    );
+    await expect(part(app, "status")).toContainText("未保存");
+    await expect(part(app, "shelf")).toBeHidden();
+    expect(writes).toHaveLength(0);
+    await app.locator('[data-control="save"]').click();
+    await expect(part(app, "status")).toHaveText("保存済み · 版 2");
+    expect(writes).toHaveLength(1);
+  });
+
+  test("狭い画面から編集や複製を開くと元のステージの詳細に戻れる", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/edit");
+    await login(page);
+    const response = await page.request.post("/api/stages", {
+      headers,
+      data: { name: "展示室", visibility: "unlisted", scene: exhibition },
+    });
+    const id = (await response.json()).id;
+    for (const url of ["/stages/" + id + "/edit", "/stages/new?from=" + id]) {
+      await page.goto(url);
+      const guide = page.locator('[data-part="size-guide"]');
+      await expect(guide).toBeVisible();
+      await expect(page.locator("canvas")).toHaveCount(0);
+      await guide.getByRole("link").click();
+      await expect(page).toHaveURL("/stages/" + id);
+      await expect(page.locator("[data-stage-diagram]")).toHaveAttribute(
+        "data-ready",
+        "true"
+      );
+    }
   });
 
   test("three.js はステージの画面でだけ読み込み、ほかのページには配らない", async ({
@@ -604,6 +699,10 @@ test("初回保存と競合、複製、Cast に渡す対象を確認する", asy
   await app.locator('[data-control="copy"]').click();
   await expect(page).not.toHaveURL(new RegExp(id!));
   const copyId = new URL(page.url()).pathname.split("/")[2];
+  await expect(part(app, "size-back")).toHaveAttribute(
+    "href",
+    "/stages/" + copyId
+  );
   await app.locator('[data-control="cast"]').click();
   await expect(page.locator("#cast-stage")).toContainText("書きかけ");
   expect(new URL(page.url()).searchParams.get("stage")).toBe(copyId);
@@ -692,10 +791,20 @@ test("GLB の面をまとめて保存し、再読込後に元の面へ戻せる"
   await expect(part(app, "status")).toHaveText("保存済み · 版 1");
   await page.getByRole("link", { name: "ステージの詳細" }).click();
   await expect(page.locator("[data-face-count]")).toHaveText(/投影面 \d+ 面/);
+  await page.setViewportSize({ width: 768, height: 1024 });
+  const models: string[] = [];
+  page.on("request", (request) => {
+    if (/\/api\/stages\/[^/]+\/[a-f0-9]{64}$/.test(request.url()))
+      models.push(request.url());
+  });
   await page.getByRole("link", { name: "編集する" }).click();
+  await expect(part(app, "size-guide")).toBeVisible();
+  expect(models).toHaveLength(0);
+  await page.setViewportSize({ width: 1024, height: 768 });
   await part(app, "tree")
     .getByRole("button", { name: /board.glb/ })
     .click();
+  expect(models).toHaveLength(1);
   await expect(checkboxes).toHaveCount(1);
   await app.locator("[data-split]").click();
   await expect(checkboxes).toHaveCount(2);
