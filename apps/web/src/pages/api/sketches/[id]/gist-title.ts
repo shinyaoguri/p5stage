@@ -166,6 +166,8 @@ export const POST: APIRoute = async ({ request, url, params }) => {
       );
     }
     const written = await writeGistTitle({
+      ownerId: sketch.ownerId,
+      sketchId: sketch.id,
       apiOrigin: githubOrigins().api,
       token: auth.session.token,
       gistId: sketch.gistId,

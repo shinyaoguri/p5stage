@@ -126,7 +126,7 @@ async function send(
 ): Promise<Uint8Array> {
   let response: Response;
   try {
-    response = await fetcher(url, init);
+    response = await fetcher(url, { ...init, redirect: "manual" });
   } catch {
     throw new GistError("network", "GitHub に接続できませんでした");
   }

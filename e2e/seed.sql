@@ -41,7 +41,7 @@ VALUES (424242, 'e2e-author', NULL, 0, 0);
 -- `sketches` に列を足したら、ここにも足す (戻し忘れは `e2e/test/seed-search.test.ts` が
 -- 「当て直すと当てた直後の状態へ戻る」で捕まえる)。種の作品を足したときも、ID をここへ足す。
 UPDATE sketches
-   SET description = '', gist_id = NULL,
+   SET description = '', gist_id = NULL, gist_environment = NULL,
        current_revision = NULL, revision_etag = NULL, revision_checked_at = NULL,
        revision_committed_at = NULL, gist_deleted_at = NULL, gist_public = NULL,
        forked_from_sketch_id = NULL, forked_from_revision = NULL,

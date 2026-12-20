@@ -17,6 +17,7 @@
  * - **停止**: 待っても直らないもの (`SyncStop`)。その Gist だけを止める
  */
 
+import { matchesGist } from "./gist-binding";
 import { GistError } from "../github/gist";
 import { pushGistCommits, type GistPushResult } from "../github/gist-push";
 import type { GitCommit } from "../github/git-objects";
@@ -293,15 +294,17 @@ export async function runGistSync(
       return { outcome: { kind: "early" }, schedule, wakeAt: earliest };
     }
 
-    const token = await deps.tokenFor(userId);
-    if (token === null) {
-      return { outcome: { kind: "signed_out" }, schedule, wakeAt: null };
-    }
-
     const stop = async (reason: SyncStop, tip: string | null = null) => {
       await stopSync(deps.db, due.gistId, reason, tip, deps.clock());
       return settled({ kind: "stopped", gistId: due.gistId, reason }, schedule);
     };
+
+    if (!(await matchesGist(deps.db, { gistId: due.gistId, ownerId: userId })))
+      return await stop("mismatch");
+    const token = await deps.tokenFor(userId);
+    if (token === null) {
+      return { outcome: { kind: "signed_out" }, schedule, wakeAt: null };
+    }
 
     const batch = await buildBatch(deps, userId, due);
     if (batch.kind === "broken") return await stop(batch.reason);

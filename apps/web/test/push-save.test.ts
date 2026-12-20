@@ -53,6 +53,7 @@ import { asD1, migratedSqlite } from "./helpers/sqlite-d1";
 
 vi.mock("cloudflare:workers", () => ({
   env: {
+    PUBLIC_WEB_ORIGIN: "http://localhost:4321",
     GITHUB_TEST_ORIGIN: "http://127.0.0.1:9",
     GITHUB_CLIENT_ID: "client",
     GITHUB_CLIENT_SECRET: "secret",

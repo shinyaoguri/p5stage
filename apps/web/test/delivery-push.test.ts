@@ -74,6 +74,7 @@ beforeEach(async () => {
   await putRevision(bucket, GIST, LATEST, { "sketch.js": "// latest\n" });
 
   Object.assign(mocks.env, {
+    PUBLIC_WEB_ORIGIN: "http://localhost:4321",
     DB: db,
     CONTENT: bucket,
     GITHUB_TEST_ORIGIN: "http://127.0.0.1:9",

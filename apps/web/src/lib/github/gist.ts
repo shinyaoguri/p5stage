@@ -14,6 +14,7 @@ import {
   type SketchFiles,
 } from "@p5stage/shared";
 
+import { isGistId } from "../sketches/gist-ref";
 import type { GistFilePayload } from "../sketches/gist-payload";
 
 /**
@@ -270,7 +271,11 @@ async function callGistApi(
 ): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(url, { ...init, headers: headers(userAuth(token)) });
+    response = await fetch(url, {
+      ...init,
+      redirect: "manual",
+      headers: headers(userAuth(token)),
+    });
   } catch {
     throw new GistError("network", "GitHub に接続できませんでした");
   }
@@ -427,7 +432,22 @@ export function parseGistContent(value: unknown): GistContent {
   };
 }
 
+export function verifyGistIdentity(
+  content: Pick<GistContent, "id" | "ownerId">,
+  gistId: string,
+  ownerId: number
+) {
+  if (
+    content.id !== gistId ||
+    content.ownerId !== ownerId ||
+    !Number.isSafeInteger(ownerId) ||
+    ownerId <= 0
+  )
+    throw new GistError("api", "Gist と作者の対応を確認できませんでした");
+}
+
 export interface CreateGistOptions {
+  readonly ownerId: number;
   /** GitHub API の宛先 (`origins.ts`)。 */
   readonly apiOrigin: string;
   readonly token: string;
@@ -440,7 +460,7 @@ export interface CreateGistOptions {
    * エンドポイントは常に false で作り、作品の公開範囲は p5stage 側だけで持つ
    * (#165 / ADR 0010 の補足)。
    */
-  readonly isPublic: boolean;
+  readonly isPublic: false;
 }
 
 export async function createGist(
@@ -458,10 +478,20 @@ export async function createGist(
       }),
     }
   );
-  return parseGistRevision(body);
+  const revision = parseGistRevision(body);
+  const raw = body as RawGist;
+  if (!isGistId(revision.id) || raw.public !== false)
+    throw new GistError("api", "secret Gist の作成を確認できませんでした");
+  verifyGistIdentity(
+    { id: revision.id, ownerId: parseOwnerId(raw.owner) },
+    revision.id,
+    options.ownerId
+  );
+  return revision;
 }
 
 export interface UpdateGistOptions {
+  readonly ownerId: number;
   /** GitHub API の宛先 (`origins.ts`)。 */
   readonly apiOrigin: string;
   readonly token: string;
@@ -484,7 +514,13 @@ export async function updateGist(
       }),
     }
   );
-  return parseGistRevision(body);
+  const revision = parseGistRevision(body);
+  verifyGistIdentity(
+    { id: revision.id, ownerId: parseOwnerId((body as RawGist).owner) },
+    options.gistId,
+    options.ownerId
+  );
+  return revision;
 }
 
 /**
@@ -501,6 +537,7 @@ export async function deleteGist(
   let response: Response;
   try {
     response = await fetch(gistUrl(apiOrigin, gistId), {
+      redirect: "manual",
       method: "DELETE",
       headers: headers(userAuth(token)),
     });
@@ -524,12 +561,15 @@ export async function deleteGist(
 export async function fetchGist(
   apiOrigin: string,
   token: string,
-  gistId: string
+  gistId: string,
+  ownerId?: number
 ): Promise<GistContent> {
   const body = await callGistApi(gistUrl(apiOrigin, gistId), token, {
     method: "GET",
   });
-  return parseGistContent(body);
+  const content = parseGistContent(body);
+  if (ownerId !== undefined) verifyGistIdentity(content, gistId, ownerId);
+  return content;
 }
 
 /** 条件付き GET の結果。変わっていなければ中身は来ない。 */
@@ -564,6 +604,7 @@ export async function fetchGistForDelivery(
   let response: Response;
   try {
     response = await fetch(gistUrl(apiOrigin, gistId), {
+      redirect: "manual",
       method: "GET",
       headers: requestHeaders,
     });

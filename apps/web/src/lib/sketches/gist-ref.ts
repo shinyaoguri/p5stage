@@ -19,3 +19,9 @@ const GIST_ID = /^[0-9a-f]{16,64}$/i;
 export function isGistId(value: string): boolean {
   return GIST_ID.test(value);
 }
+
+export type GistScope = import("@p5stage/shared").Environment | "local";
+
+/** sketches s 用。移行 0070 より前の対応を受け入れるのは本番・手元だけ。 */
+export const GIST_IN_SCOPE =
+  "(s.gist_environment = ? OR (s.gist_environment IS NULL AND ? IN ('production', 'local')))";

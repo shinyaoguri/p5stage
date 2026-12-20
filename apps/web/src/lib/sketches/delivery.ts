@@ -9,6 +9,7 @@
  * どの道を通るかの判断は delivery-plan.ts (純ロジック)。ここは取得と書き込み。
  */
 
+import { requireGist } from "./gist-binding";
 import { env, waitUntil } from "cloudflare:workers";
 import type { SketchFiles } from "@p5stage/shared";
 import { cachedData, together } from "../http/read-cache";
@@ -19,6 +20,7 @@ import { checkManifest } from "../assets/manifest-check";
 import {
   appAuth,
   fetchGistForDelivery,
+  verifyGistIdentity,
   GistError,
   type GistAuth,
 } from "../github/gist";
@@ -117,6 +119,7 @@ async function fill(sketch: Sketch, gistId: string): Promise<SketchContent> {
 
   // 手元に中身が無いので条件付きにしない (304 は「手元のものを使え」の意味で、
   // ここでは使えるものが無い)。
+  await requireGist(env.DB, sketch);
   const result = await fetchGistForDelivery(
     githubOrigins().api,
     deliveryAuth(),
@@ -131,6 +134,7 @@ async function fill(sketch: Sketch, gistId: string): Promise<SketchContent> {
   }
 
   const { content } = result;
+  verifyGistIdentity(content, gistId, sketch.ownerId);
 
   // 断るしかない中身しか無い。**配れる正しい版が手元に無い**ので、再検証と違って
   // 前の版へ退がることもできない (`revalidate` は退がる先がある)。
@@ -178,6 +182,7 @@ async function revalidate(sketch: Sketch, now: number): Promise<void> {
       return;
     }
 
+    await requireGist(env.DB, sketch);
     const result = await fetchGistForDelivery(
       githubOrigins().api,
       deliveryAuth(),
@@ -193,6 +198,7 @@ async function revalidate(sketch: Sketch, now: number): Promise<void> {
     // 作者が GitHub 側で直接編集した分。**ここも版が進む経路**なので、保存と
     // 同じ道を通して知らせまで出す (進行点は `publishRevision` の 1 つ)。
     const { content } = result;
+    verifyGistIdentity(content, sketch.gistId, sketch.ownerId);
 
     // 所有していない blob を参照していれば**版を進めない** (#70)。閲覧者は直前の
     // 正しい版を見続けるので作品は止まらず、配らない以上その版を参照台帳で守る
@@ -392,7 +398,8 @@ export async function resolveRevisionContent(
   if (entry === null) {
     // 台帳に無い (N より古い) 版は作者の Gist から取る (#701 / ADR 0109 決定 3)。
     // 取りに行くのは Gist の一覧で作品の顔より古い位置に見つかった SHA だけ。
-    if (history === undefined || history === null) return { kind: "unknown" };
+    if (history === undefined || history === null || history.gistId !== gistId)
+      return { kind: "unknown" };
     const opened = await openGistRevision(
       defaultOlderRevisionsDeps(),
       history,

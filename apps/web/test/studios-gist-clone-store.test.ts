@@ -187,7 +187,7 @@ async function setGistClone(actor: number, enabled: boolean): Promise<boolean> {
 
 /** 一覧に入った作品 ID。一覧が引けなければその種類。 */
 async function listed(actor: number): Promise<string[] | string> {
-  const listing = await listGistCloneTargets(db, STUDIO, actor);
+  const listing = await listGistCloneTargets(db, STUDIO, actor, "local");
   if (listing.kind !== "ok") return listing.kind;
   return listing.targets.map((target) => target.sketchId).sort();
 }
@@ -255,16 +255,16 @@ describe("一覧を引ける人 (listGistCloneTargets)", () => {
   });
 
   it("別のスタジオの主催は引けない", async () => {
-    expect((await listGistCloneTargets(db, OTHER_STUDIO, OWNER)).kind).toBe(
-      "not_found"
-    );
+    expect(
+      (await listGistCloneTargets(db, OTHER_STUDIO, OWNER, "local")).kind
+    ).toBe("not_found");
   });
 });
 
 describe("設定がオフのスタジオ", () => {
   it("主催にも一覧を返さず、Gist の ID を渡さない", async () => {
     await add(A_WORK, MEMBER_A, "entry");
-    const listing = await listGistCloneTargets(db, STUDIO, OWNER);
+    const listing = await listGistCloneTargets(db, STUDIO, OWNER, "local");
     expect(listing).toEqual({ kind: "disabled" });
     expect(JSON.stringify(listing)).not.toContain(gistOf(A_WORK));
   });
@@ -360,10 +360,29 @@ describe("一覧に入る作品", () => {
     expect(await listed(OWNER)).toEqual([B_WORK]);
   });
 
+  it("主催者にも別環境や出所不明の Gist を渡さない", async () => {
+    await setGistClone(OWNER, true);
+    await add(A_WORK, MEMBER_A, "entry");
+    await add(B_WORK, MEMBER_B, "entry");
+    sqlite
+      .prepare("UPDATE sketches SET gist_environment='beta' WHERE id=?")
+      .run(A_WORK);
+    expect(await listGistCloneTargets(db, STUDIO, OWNER, "dev")).toMatchObject({
+      kind: "ok",
+      targets: [],
+    });
+    expect(await listGistCloneTargets(db, STUDIO, OWNER, "beta")).toMatchObject(
+      { kind: "ok", targets: [{ sketchId: A_WORK }] }
+    );
+    expect(
+      await listGistCloneTargets(db, STUDIO, OWNER, "production")
+    ).toMatchObject({ kind: "ok", targets: [{ sketchId: B_WORK }] });
+  });
+
   it("コレクションと作者・Gist ID を添え、コレクションは並び順で全部返す", async () => {
     await setGistClone(OWNER, true);
     await add(A_WORK, MEMBER_A, "entry", SECOND);
-    const listing = await listGistCloneTargets(db, STUDIO, CO_HOST);
+    const listing = await listGistCloneTargets(db, STUDIO, CO_HOST, "local");
     expect(listing.kind).toBe("ok");
     if (listing.kind !== "ok") return;
     expect(listing.studioTitle).toBe("授業");
@@ -402,7 +421,7 @@ describe("出した版がまだ作者の Gist に届いていない作品 (#1015
   }
 
   async function pendingOf(actor: number): Promise<Record<string, boolean>> {
-    const listing = await listGistCloneTargets(db, STUDIO, actor);
+    const listing = await listGistCloneTargets(db, STUDIO, actor, "local");
     if (listing.kind !== "ok") throw new Error(listing.kind);
     return Object.fromEntries(
       listing.targets.map((target) => [target.sketchId, target.pending])

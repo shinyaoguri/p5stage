@@ -6,6 +6,7 @@
  * どちらかが古いまま残る。
  */
 
+import { storageNotice, storageEnvironment } from "../sketch/storage-notice";
 import { buildLoginHref } from "../../lib/session/return-to";
 import "../../styles/consent-dialog.css";
 import { frameDialog } from "../ui/dialog-frame";
@@ -27,15 +28,16 @@ export function buildConsentDialog(): HTMLDialogElement {
   dialog.id = "login-consent";
 
   const title = document.createElement("h2");
-  title.textContent = "GitHub の Gist に保存します";
+  title.textContent =
+    storageEnvironment(location.origin) + " の保存先と GitHub の権限";
 
   const scope = document.createElement("p");
   scope.textContent =
-    "p5stage は作品をあなた自身の Gist に保存します。そのため GitHub の gist 権限を求めます。これは GitHub の仕様上、あなたの全 Gist を読み書きできる権限になります。";
+    "GitHub の gist 権限は、本番の作品を含む同一アカウントの全 Gist を読み書きできます。環境ごとにログインしても、誤操作やトークン流出の影響は他の環境に及ぶことがあります。";
 
   const policy = document.createElement("p");
   policy.textContent =
-    "p5stage が操作するのは、p5stage で作成した Gist だけです。それ以外の Gist を読み書きすることはありません。";
+    "p5stage はこの環境の作品に登録された Gist だけを操作します。以前に取り込んだ作品も元の環境で扱います。";
 
   const storage = document.createElement("p");
   storage.className = "account-consent-note";
@@ -63,7 +65,14 @@ export function buildConsentDialog(): HTMLDialogElement {
   proceed.textContent = "GitHub へ進む";
 
   for (const node of [cancel, proceed]) actions.appendChild(node);
-  for (const node of [title, scope, policy, storage, actions]) {
+  for (const node of [
+    title,
+    scope,
+    policy,
+    ...storageNotice(),
+    storage,
+    actions,
+  ]) {
     dialog.appendChild(node);
   }
   frameDialog(dialog);

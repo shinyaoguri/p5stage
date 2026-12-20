@@ -456,6 +456,33 @@ Cloudflare Web Analytics のビーコンを、本番の `/` と `/explore` の�
   送信先をテストの中で差し替える (`e2e/web-analytics.spec.ts`)。ほかのテストからも外へ出ない
   よう、E2E のブラウザはこの 2 つのホストの名前を引けない (`playwright.config.ts`)
 
+## 環境ごとの Gist の確認
+
+ADR 1148。昇格の対象はコードだけ。Beta から持ち出すときは、未同期の編集も含め各ファイルの
+コードを手元にコピーし、利用する権利のある素材の原本と出典を保管する。移動先で改めてログインし、
+新規作品にコードを貼り付け、素材を登録し直してから保存する。元作品と既存の本番作品は変更しない。
+Gist ID、履歴、URL、提出先、権限、セッション、同期の控えは引き継がない。
+
+### 日常の試験
+
+`npm test -- gist-boundary gist-sync older-revisions studios-gist-clone-store` で合成データを使う。
+認可・保存・再ログインの通しは `npm run test:e2e -- e2e/auth.spec.ts e2e/flow.spec.ts e2e/gist-push.spec.ts --project=chromium` で偽 GitHub に接続する。
+
+### 実 GitHub を使う任意の試験
+
+1. 他の Gist がない専用アカウントと専用のブラウザプロファイルを使う。新しい作業コピーで
+   [開発ガイド](development.md) の初期設定を行う。空のローカル D1・R2 とローカル専用 OAuth App を使い、
+   `GITHUB_TEST_ORIGIN` は設定しない。サンプルや他環境のデータを入れない。専用の資格情報は
+   gitignore 済みの `apps/web/.dev.vars` だけに置く。
+2. `npm run dev` と `npm run dev:preview` を起動し、localhost で認可前の表示とログイン先を確認する。
+   ダミーのコードを新規保存・改名・再保存し、派生も作る。GitHub で作者、secret、別々の ID と
+   履歴を照合する。作品削除で Gist が残ることを確認し、ログアウトして専用アプリの認可を解除する。
+   記録は成功・失敗と対象コミットに限り、トークンや作品 URL を載せない。
+3. 本番固有の確認は #1147 の昇格手順で扱う。本番用の設定と既存作品は非本番へ持ち込まない。
+   本番版のビルドで接続先と資格情報の変数名、旧形式の合成行で読み書きの互換性を検証する。
+   実際の OAuth 復帰先、稼働中の Worker の接続、既存作品の再保存はローカルでは証明できない。
+   運営者の承認を得た試験だけを専用作品で行い、不一致なら昇格を止める。
+
 ## Gist へ後から送る保存 (#1014 / ADR 0153)
 
 保存を「版を控え (D1) に積み、作者ごとの Durable Object が後から Gist へまとめて push する」経路で受ける

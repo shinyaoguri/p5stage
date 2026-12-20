@@ -30,6 +30,8 @@
  * 書けないことは今どおり警告アイコンが示す (scripts/ui/warning-indicator.ts)。
  */
 
+import { storageNotice, storageEnvironment } from "./storage-notice";
+import { frameDialog } from "../ui/dialog-frame";
 import "../../styles/save-panel.css";
 
 import { formatSavedAt } from "../ui/format-saved-at";
@@ -232,10 +234,39 @@ export class SavePanel {
       `${this.#status.id} ${this.#draft.id} ${this.#revision.id}`
     );
 
-    // 器に残るのは保存そのものと、その状態を支援技術へ渡す文字だけ。
+    // 保存を遮らず、タッチ操作でも保存前後に読み返せるようにする。
+    const destination = document.createElement("button");
+    destination.type = "button";
+    destination.className = "save-destination";
+    destination.textContent = storageEnvironment(location.origin) + " · Gist";
+    destination.title = "保存先と退避方法";
+    destination.setAttribute("aria-haspopup", "dialog");
+    const dialog = document.createElement("dialog");
+    dialog.className = "account-consent";
+    dialog.setAttribute("aria-labelledby", "save-destination-title");
+    const heading = document.createElement("h2");
+    heading.id = "save-destination-title";
+    heading.textContent = destination.textContent + " の保存先と退避方法";
+    dialog.appendChild(heading);
+    for (const paragraph of storageNotice()) dialog.appendChild(paragraph);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "button";
+    close.textContent = "閉じる";
+    close.addEventListener("click", () => dialog.close());
+    dialog.appendChild(close);
+    frameDialog(dialog);
+    destination.addEventListener("click", () => dialog.showModal());
+
     // Gist へは帯の「情報」(ADR 0110 決定 3) から、作品ページへは帯の「共有」(別の窓で見る・URL を
     // コピー) と出口から行く (ADR 0110 決定 2 / ADR 0099 決定 2)。
-    for (const node of [this.#status, this.#draft, this.#button]) {
+    for (const node of [
+      this.#status,
+      this.#draft,
+      this.#button,
+      destination,
+      dialog,
+    ]) {
       this.#host.appendChild(node);
     }
   }

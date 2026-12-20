@@ -6,6 +6,8 @@
  * 名前だけを変えると古い見出しが残り続けるため。
  */
 
+import { env } from "cloudflare:workers";
+import { requireGist } from "./gist-binding";
 import { fetchGist, updateGist, type GistRevision } from "../github/gist";
 
 import type { AiInvolvement } from "./ai-involvement";
@@ -15,6 +17,8 @@ export interface WriteGistTitleOptions {
   /** GitHub API の宛先 (`origins.ts`)。 */
   readonly apiOrigin: string;
   readonly token: string;
+  readonly ownerId: number;
+  readonly sketchId: string;
   readonly gistId: string;
   /** 今の作品名 (D1)。 */
   readonly title: string;
@@ -33,12 +37,19 @@ export interface WriteGistTitleOptions {
 export async function writeGistTitle(
   options: WriteGistTitleOptions
 ): Promise<GistRevision> {
+  await requireGist(env.DB, {
+    id: options.sketchId,
+    ownerId: options.ownerId,
+    gistId: options.gistId,
+  });
   const current = await fetchGist(
     options.apiOrigin,
     options.token,
-    options.gistId
+    options.gistId,
+    options.ownerId
   );
   return updateGist({
+    ownerId: options.ownerId,
     apiOrigin: options.apiOrigin,
     token: options.token,
     gistId: options.gistId,

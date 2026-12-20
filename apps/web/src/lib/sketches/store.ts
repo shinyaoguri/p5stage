@@ -6,6 +6,7 @@
  * **更新系は必ず owner_id を条件に含める**。
  */
 
+import type { GistScope } from "./gist-ref";
 import {
   formatMotionRef,
   formatThumbnailLayout,
@@ -278,7 +279,8 @@ export async function createSketchFromGist(
   gistPublic: boolean,
   now: number,
   lineage: SketchLineage | null = null,
-  id: string = generateSketchId()
+  id: string = generateSketchId(),
+  scope: GistScope = "local"
 ): Promise<Sketch> {
   const forkedFromSketchId = lineage?.sketchId ?? null;
   const forkedFromRevision = lineage?.revision ?? null;
@@ -289,8 +291,8 @@ export async function createSketchFromGist(
       `INSERT INTO sketches
          (id, owner_id, gist_id, title, description, visibility, created_at, updated_at,
           forked_from_sketch_id, forked_from_revision, gist_public,
-          license, forked_from_digest)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          license, forked_from_digest, gist_environment)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       id,
@@ -305,7 +307,8 @@ export async function createSketchFromGist(
       forkedFromRevision,
       gistPublic ? 1 : 0,
       SKETCH_LICENSE,
-      forkedFromDigest
+      forkedFromDigest,
+      scope
     )
     .run();
 
@@ -824,14 +827,15 @@ export async function attachGist(
   id: string,
   ownerId: number,
   gistId: string,
-  now: number
+  now: number,
+  scope: GistScope
 ): Promise<boolean> {
   const result = await db
     .prepare(
-      `UPDATE sketches SET gist_id = ?, gist_public = 0, updated_at = ?
-        WHERE id = ? AND owner_id = ? AND gist_id IS NULL`
+      `UPDATE sketches SET gist_id = ?, gist_public = 0, gist_environment = ?, updated_at = ?
+        WHERE id = ? AND owner_id = ? AND gist_id IS NULL AND deleted_at IS NULL`
     )
-    .bind(gistId, now, id, ownerId)
+    .bind(gistId, scope, now, id, ownerId)
     .run();
 
   return result.meta.changes > 0;

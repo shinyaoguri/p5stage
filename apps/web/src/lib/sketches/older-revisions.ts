@@ -22,6 +22,7 @@
  * 頭打ちにした量がまた版の数に比例する。
  */
 
+import { matchesGist } from "./gist-binding";
 import { parseSketchFiles, type SketchFiles } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
@@ -123,6 +124,7 @@ export function defaultOlderRevisionsDeps(): OlderRevisionsDeps {
 
 /** Gist から古い版を取る相手。取れない作品なら {@link historySubject} が null を返す。 */
 export interface HistorySubject {
+  readonly id: string;
   readonly gistId: string;
   readonly ownerId: number;
   /**
@@ -147,6 +149,7 @@ export function historySubject(sketch: Sketch): HistorySubject | null {
   if (sketch.gistDeletedAt !== null) return null;
   if (sketch.publishedRevision === null) return null;
   return {
+    id: sketch.id,
     gistId: sketch.gistId,
     ownerId: sketch.ownerId,
     generation: sketch.currentRevision ?? sketch.publishedRevision,
@@ -306,6 +309,8 @@ async function walk<T>(
   subject: HistorySubject,
   decide: (commits: readonly GistCommit[], complete: boolean) => T | null
 ): Promise<T> {
+  if (!(await matchesGist(deps.db, subject)))
+    throw new Unavailable(REASON_GITHUB);
   const commits: GistCommit[] = [];
   let fetched = 0;
   const generation = await listGeneration(deps.db, subject);
@@ -448,6 +453,12 @@ export async function openGistRevision(
       if (error instanceof GistGone) throw new Unavailable(REASON_GITHUB);
       throw error;
     });
+    if (
+      content.id !== subject.gistId ||
+      content.ownerId !== subject.ownerId ||
+      content.revision !== revision
+    )
+      throw new Unavailable(REASON_GITHUB);
     if (!(await passesAssetGate(deps.db, subject, content.files))) {
       return { kind: "unavailable", reason: REASON_REFUSED };
     }
@@ -499,6 +510,8 @@ export async function listOlderRevisions(
   before: string | null,
   limit: number
 ): Promise<OlderRevisionList> {
+  if (gistId !== sketch.gistId)
+    return { kind: "unavailable", reason: REASON_GITHUB };
   // 作者以外に並べるのは区切りまでに載った版だけ (#679)。ライブ中は絞らない。
   // 作品ページ (`@[login]/[id].astro`) と同じ判断。
   const visibleThrough = showsLiveMark(sketch)
