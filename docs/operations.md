@@ -3,6 +3,10 @@
 本番 (Cloudflare Workers) へのデプロイと、Worker に入れる設定。手元の開発は
 [development.md](development.md) を参照。
 
+> **現行の手順と移行計画**　[ADR 1145](decisions/1145-environment-promotion.md) は
+> Dev → Beta → Production の移行先を定める。#1147 の切り替えまでは、通常のマージが
+> 本番へ届く以下の運用が続く。設計の採用だけでは反映先は変わらない。
+
 ## デプロイの流れ
 
 main への push で GitHub Actions が Cloudflare Workers へデプロイする (既定。時刻をまとめる・止める方法は
