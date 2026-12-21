@@ -107,7 +107,9 @@ const [page, sketchCount, topTags, timelineSketches, headline, stages] =
     ),
     // 見出しの作品 (#493)。人の情報なので、続きのページでも出す。
     loadHeadlineView(env.DB, user.id, assetsOrigin()),
-    paged ? null : listStagePage(env.DB, user.login, null, 3),
+    paged || Astro.locals.hideStages
+      ? null
+      : listStagePage(env.DB, user.login, null, 3),
   ]);
 
 const cards = toSketchCards(page.items, assetsOrigin());

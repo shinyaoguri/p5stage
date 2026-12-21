@@ -1,12 +1,18 @@
 import type { Environment } from "@p5stage/shared";
-import { env } from "cloudflare:workers";
 
-import { webEnvironment } from "../http/environment";
+import { env } from "cloudflare:workers";
 import type { ActiveSession } from "../session/store";
-import { phaseOf } from "./stages";
+import { releaseContext } from "./context";
 
 export type Operation =
-  | { kind: "stage.view" | "stage.create" | "stage.copy" | "stage.uploadModel" }
+  | {
+      kind:
+        | "stage.entry"
+        | "stage.view"
+        | "stage.create"
+        | "stage.copy"
+        | "stage.uploadModel";
+    }
   | {
       kind: "stage.edit" | "stage.save" | "own.view" | "own.export";
       ownerId: number;
@@ -47,10 +53,12 @@ export function canUseOperation(
   session: ActiveSession | null,
   operation: Operation
 ): boolean {
-  const values = env as unknown as Record<string, unknown>;
-  const environment = webEnvironment(values);
-  if (!environment || new URL(request.url).origin !== values.PUBLIC_WEB_ORIGIN)
-    return false;
+  const context = releaseContext(
+    request,
+    env as unknown as Record<string, unknown>
+  );
+  if (!context) return false;
+  const { environment, developerIds, phaseOf } = context;
   const id = session?.user.id;
   if (id !== undefined && (!Number.isSafeInteger(id) || id <= 0)) return false;
 
@@ -63,11 +71,12 @@ export function canUseOperation(
     );
   }
 
-  if (environment === "dev" && !isDeveloper(values.DEVELOPER_GITHUB_IDS, id))
-    return false;
+  if (environment === "dev" && !isDeveloper(developerIds, id)) return false;
   switch (operation.kind) {
     case "stage.view":
       return offered(environment, phaseOf("stageViewing"));
+    case "stage.entry":
+      return offered(environment, phaseOf("stageEditing"));
     case "stage.edit":
     case "stage.save":
       return (

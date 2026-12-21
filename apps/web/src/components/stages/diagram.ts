@@ -189,7 +189,8 @@ export async function diagram(root: HTMLElement) {
       let surfaces = models.get(hash);
       if (!surfaces) {
         const response = await fetch(
-          "/api/stages/" + root.dataset.stage + "/" + hash
+          "/api/stages/" + root.dataset.stage + "/" + hash,
+          { redirect: "error" }
         );
         if (!response.ok) throw new Error();
         surfaces = (

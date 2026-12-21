@@ -46,7 +46,7 @@ const SEARCH_PATH = "/search";
  */
 const NAV = [
   { name: "作品", href: EXPLORE_PATH },
-  { name: "ステージ", href: "/stages" },
+  ...(Astro.locals.hideStages ? [] : [{ name: "ステージ", href: "/stages" }]),
   { name: "スタジオ", href: STUDIO_LIST_PATH },
 ] as const;
 

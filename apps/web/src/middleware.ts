@@ -53,6 +53,8 @@ import {
   WEB_ANALYTICS_SCRIPT_ORIGIN,
   WEB_ANALYTICS_SEND_ORIGIN,
 } from "./lib/analytics/web-analytics";
+import { canUseOperation } from "./lib/release/access";
+import { currentSession } from "./lib/session/context";
 import { drainRequestBody } from "./lib/http/body";
 import { negotiatePage } from "./lib/http/markdown-response";
 import { sketchOriginTemplate } from "./lib/preview/run-origin";
@@ -267,7 +269,24 @@ async function serveWeb(
   const cast = castCorsOrigin(request, url);
   if (cast !== null && request.method === "OPTIONS") return castPreflight(cast);
 
-  const render = async () => withRuntimeCsp(await next(), url, "web", locals);
+  const render = async () => {
+    // トップ・作者の棚と共通ナビは同じ条件。匿名で見える環境ではセッションを引かない。
+    const restricted =
+      !url.pathname.startsWith("/api/") &&
+      !canUseOperation(request, null, { kind: "stage.view" });
+    if (restricted) {
+      locals.hideStages = !canUseOperation(
+        request,
+        await currentSession(request, Date.now()),
+        { kind: "stage.view" }
+      );
+    }
+    const response = withRuntimeCsp(await next(), url, "web", locals);
+    if (!restricted) return response;
+    const headers = new Headers(response.headers);
+    headers.set("Cache-Control", "private, no-store");
+    return new Response(response.body, { status: response.status, headers });
+  };
   if (url.pathname.startsWith("/api/")) {
     const response = await render();
     return cast === null ? response : withCastCors(response, cast);

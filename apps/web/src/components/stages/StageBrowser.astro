@@ -1,4 +1,5 @@
 ---
+import StageExport from "./StageExport.astro";
 import type { Stage } from "../../lib/stages/model";
 import { userPath } from "../../lib/sketches/content";
 import { trustedCastOrigin } from "../../lib/cast/cast-origin";
@@ -11,10 +12,24 @@ interface Props {
     next: string | null;
   };
   stage?: Stage;
-  own?: boolean;
+  create?: boolean;
+  edit?: boolean;
+  copy?: boolean;
+  browse?: boolean;
+  canExport?: boolean;
 }
-const { items = [], shelf, list, stage, own } = Astro.props;
-const cast = stage && trustedCastOrigin(Astro.url.origin);
+const {
+  items = [],
+  shelf,
+  list,
+  stage,
+  create,
+  edit,
+  copy,
+  browse,
+  canExport,
+} = Astro.props;
+const cast = browse && stage && trustedCastOrigin(Astro.url.origin);
 const mine =
   list?.login && list.login.toLowerCase() === list.owner?.toLowerCase();
 function aspect(width: number, height: number) {
@@ -35,9 +50,11 @@ const views = [
     <>
       <div class="heading">
         <h1>ステージ</h1>
-        <a class="button button-dense" href="/stages/new">
-          ステージを作る
-        </a>
+        {create && (
+          <a class="button button-dense" href="/stages/new">
+            ステージを作る
+          </a>
+        )}
       </div>
       <div class="strip">
         <nav class="switch" aria-label="表示するステージ">
@@ -64,9 +81,11 @@ const views = [
   )}
   {stage ? (
     <>
-      <a class="back" data-back href="/stages">
-        一覧に戻る
-      </a>
+      {browse && (
+        <a class="back" data-back href="/stages">
+          一覧に戻る
+        </a>
+      )}
       <div
         class="detail"
         data-stage={stage.id}
@@ -100,9 +119,11 @@ const views = [
         <section class="info" data-stage-info>
           <div>
             <h1>{stage.name}</h1>
-            <a class="who" href={userPath(stage.owner)}>
-              @{stage.owner}
-            </a>
+            {browse && (
+              <a class="who" href={userPath(stage.owner)}>
+                @{stage.owner}
+              </a>
+            )}
           </div>
           <div class="specs">
             <span class="spec" data-face-count></span>
@@ -118,7 +139,7 @@ const views = [
             {stage.version}
           </p>
           <div class="actions">
-            {own && (
+            {edit && (
               <a
                 class="button button-dense"
                 href={"/stages/" + stage.id + "/edit"}
@@ -126,12 +147,14 @@ const views = [
                 編集する
               </a>
             )}
-            <a
-              class="button button-dense"
-              href={"/stages/new?from=" + stage.id}
-            >
-              複製する
-            </a>
+            {copy && (
+              <a
+                class="button button-dense"
+                href={"/stages/new?from=" + stage.id}
+              >
+                複製する
+              </a>
+            )}
             {cast && (
               <a
                 class="button button-primary button-dense"
@@ -141,6 +164,7 @@ const views = [
               </a>
             )}
           </div>
+          {canExport && <StageExport stage={stage} restricted={!edit} />}
         </section>
       </div>
     </>

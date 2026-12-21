@@ -12,8 +12,6 @@
  * - **このページでは他人のコードを一切動かさない**。作品は使い捨ての実行オリジン
  *   (`c-<鍵>`) の iframe の中でだけ動かす
  */
-import { env } from "cloudflare:workers";
-import { getStage } from "../../lib/stages/store";
 import { OriginConfigError } from "@p5stage/shared";
 
 import BaseLayout from "../../layouts/BaseLayout.astro";
@@ -33,9 +31,9 @@ try {
 }
 
 const stageId = Astro.url.searchParams.get("stage");
-const stage = stageId ? await getStage(env.DB, stageId) : null;
+
 const back = new URL("/", Astro.url.origin);
-if (stage) back.searchParams.set("stage", stage.id);
+if (stageId) back.searchParams.set("stage", stageId);
 if (stageId) Astro.response.headers.set("Cache-Control", "private, no-store");
 const sessionUrl =
   origins === null ? "" : new URL("/api/auth/session", origins.web).href;
@@ -59,15 +57,8 @@ if (origins !== null) {
   >
     <h1 class="cast-home-title">cast</h1>
     {stageId && (
-      <p id="cast-stage" data-stage={stage?.id}>
-        {stage
-          ? stage.name +
-            " · 版 " +
-            stage.version +
-            " · 出力 " +
-            stage.scene.projectors.length +
-            " 台"
-          : "指定したステージが見つかりません。"}
+      <p id="cast-stage" data-stage={stageId}>
+        ステージを確認しています…
       </p>
     )}
     <p class="cast-home-lead">
@@ -98,6 +89,36 @@ if (origins !== null) {
   const status = document.querySelector<HTMLElement>("#cast-session");
   const sessionUrl = root?.dataset.sessionUrl ?? "";
   const loginHref = root?.dataset.loginHref ?? "";
+
+  // 本体のセッションで閲覧を確認する。Cast のホストで D1 を直接引かない。
+  const stage = document.querySelector<HTMLElement>("#cast-stage");
+  if (
+    stage &&
+    sessionUrl &&
+    /^[a-f0-9-]{36}$/.test(stage.dataset.stage ?? "")
+  ) {
+    const url = new URL(
+      "/api/stages/" + encodeURIComponent(stage.dataset.stage!),
+      sessionUrl
+    );
+
+    fetch(url, { credentials: "include", redirect: "error" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const data =
+          (await response.json()) as import("../../lib/stages/model").Stage;
+        stage.textContent =
+          data.name +
+          " · 版 " +
+          data.version +
+          " · 出力 " +
+          data.scene.projectors.length +
+          " 台";
+      })
+      .catch(() => {
+        stage.textContent = "指定したステージが見つかりません。";
+      });
+  } else if (stage) stage.textContent = "指定したステージが見つかりません。";
 
   function showLogin(target: HTMLElement, message: string) {
     const link = document.createElement("a");

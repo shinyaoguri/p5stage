@@ -102,7 +102,7 @@ const [latest, liveCards, tagShelves, stageShelf, studioShelf, derivativeRows] =
     publicCards(env.DB, assetsOrigin(), LATEST_LIMIT),
     loadLiveShelf(env.DB, LIVE_LIMIT, assetsOrigin()),
     loadTagShelves(env.DB, assetsOrigin()),
-    loadStageShelf(env.DB),
+    Astro.locals.hideStages ? null : loadStageShelf(env.DB),
     loadStudioShelf(env.DB, Date.now()),
     loadDerivativeShelf(env.DB, Date.now(), assetsOrigin()),
   ]);
@@ -253,22 +253,22 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
         </section>
       )}
 
-      <section class="shelf" aria-labelledby="stages-heading">
-        <div class="shelf-head">
-          <h2 id="stages-heading">ステージ</h2>
-          <a class="shelf-more" href="/stages">
-            すべてのステージを見る
-            <LinkArrow />
-          </a>
-        </div>
-        {stageShelf === null ? (
-          <p class="shelf-about">
-            作品を投影する空間の模型です。一覧から自分のステージも作れます。
-          </p>
-        ) : (
-          <StageBrowser items={stageShelf} shelf />
-        )}
-      </section>
+      {!Astro.locals.hideStages && (
+        <section class="shelf" aria-labelledby="stages-heading">
+          <div class="shelf-head">
+            <h2 id="stages-heading">ステージ</h2>
+            <a class="shelf-more" href="/stages">
+              すべてのステージを見る
+              <LinkArrow />
+            </a>
+          </div>
+          {stageShelf === null ? (
+            <p class="shelf-about">作品を投影する空間の模型です。</p>
+          ) : (
+            <StageBrowser items={stageShelf} shelf />
+          )}
+        </section>
+      )}
 
       {/* スタジオの棚 (#455)。受付中の回の締切が近いものから。続きは公開のスタジオの一覧へ。
           出せるスタジオが無い間も、見出しと一覧へのリンクに 1 行の案内を添えて残す (ADR 0155) */}
