@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
-import { currentSession } from "../session/context";
+import { canUseOperation } from "../release/access";
+import { stageAccess } from "./access";
 import { getStage } from "./store";
 
 export async function editorPage(
@@ -7,14 +8,23 @@ export async function editorPage(
   key: string | null,
   copy: boolean
 ) {
-  const session = await currentSession(request, Date.now());
-  const stage = session && key ? await getStage(env.DB, key) : null;
-  const status = !session
-    ? 401
-    : key && !stage
-      ? 404
-      : !copy && stage && stage.ownerId !== session.user.id
-        ? 403
-        : 200;
-  return { status, stage, copy };
+  const { session, create } = await stageAccess(request);
+  if (
+    !create ||
+    (session &&
+      copy &&
+      !canUseOperation(request, session, { kind: "stage.copy" }))
+  )
+    return { status: 403, stage: null, copy, unavailable: true };
+  if (!session) return { status: 401, stage: null, copy };
+  if (key === null) return { status: 200, stage: null, copy };
+  const stage = await getStage(env.DB, key);
+  if (!stage) return { status: 404, stage: null, copy };
+  const allowed =
+    copy ||
+    canUseOperation(request, session, {
+      kind: "stage.edit",
+      ownerId: stage.ownerId,
+    });
+  return { status: allowed ? 200 : 403, stage, copy };
 }

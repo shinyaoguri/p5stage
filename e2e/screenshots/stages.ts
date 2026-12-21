@@ -6,6 +6,14 @@ import { captureFor, settle, type ShotArea } from "./capture";
 
 const SHOTS = [
   {
+    file: "stage-export.png",
+    caption: "制作の対象を外れた作者の模型と退避リンク #1137",
+  },
+  {
+    file: "stage-rejected.png",
+    caption: "保存を断った後も入力を残し、手元に保存できる #1137",
+  },
+  {
     file: "stage-shelf.png",
     caption: "トップの公開ステージ4件と一覧への入口 #1106",
   },
@@ -40,6 +48,42 @@ const SHOTS = [
 ] as const;
 const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
 function scenes() {
+  test("ステージ制作の対象外になった作者の退避 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/edit");
+    await login(page);
+    const response = await page.request.post("/api/stages", {
+      headers: { Origin: WEB_ORIGIN },
+      data: {
+        name: "展示室 · 白い箱",
+        visibility: "unlisted",
+        scene: exhibition,
+      },
+    });
+    expect(response.status()).toBe(201);
+    const path = "/stages/" + (await response.json()).id;
+    await page.goto(path + "/edit");
+    const app = page.locator("[data-stage-editor]");
+    await expect(app).toHaveAttribute("data-ready", "true");
+    await app.locator('[data-control="name"]').fill("展示室 · 配置を調整中");
+    await page.context().setExtraHTTPHeaders({
+      "X-Test-Environment": "production",
+      "X-Test-Editing": "beta",
+    });
+    await app.locator('[data-control="save"]').click();
+    await expect(app.locator('[data-control="export"]')).toBeVisible();
+    await settle(page);
+    await app.screenshot({ path: shotPath("stage-rejected.png") });
+    const detail = await page.context().newPage();
+    await detail.goto(path);
+    await expect(detail.getByText("模型の設定（JSON）")).toBeVisible();
+    await expect(detail.locator("[data-stage-diagram]")).toHaveAttribute(
+      "data-ready",
+      "true"
+    );
+    await settle(detail);
+    await detail.screenshot({ path: shotPath("stage-export.png") });
+  });
   test("ステージ一覧と詳細 @shots", async ({ browser }, info) => {
     test.setTimeout(90000);
     const size = { width: 1180, height: 780 };

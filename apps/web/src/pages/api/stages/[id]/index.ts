@@ -1,12 +1,19 @@
-import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 import { jsonError } from "../../../../lib/http/api";
 import { json, save } from "../../../../lib/stages/api";
-import { getStage } from "../../../../lib/stages/store";
+import { readableStage } from "../../../../lib/stages/access";
 export const prerender = false;
-export const GET: APIRoute = async ({ params }) => {
-  const stage = await getStage(env.DB, params.id ?? "");
-  return stage ? json(stage) : jsonError(404, "not_found");
+export const GET: APIRoute = async ({ params, request, url }) => {
+  const download = url.searchParams.has("download");
+  const access = await readableStage(request, params.id ?? "", download);
+  if (!access) return jsonError(404, "not_found");
+  const response = json(access.stage);
+  if (download)
+    response.headers.set(
+      "Content-Disposition",
+      'attachment; filename="stage.json"'
+    );
+  return response;
 };
 export const PUT: APIRoute = ({ request, url, params }) =>
   save(request, url, params.id ?? "");

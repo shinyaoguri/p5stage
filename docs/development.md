@@ -196,6 +196,12 @@ Gist (凍結のものを除く) を種と同じ版で持っているので、サ
 オリジン境界・iframe の属性・Worker が返すヘッダ・Monaco と IndexedDB の実挙動など、
 単体テスト (Vitest) では観測できないものを見る。
 
+ステージの公開判定 (#1137) は、Playwright 用の `e2e/astro.config.mjs` からだけ
+`e2e/fixtures/release-context.ts` を組み込む。ローカルの接続先を照合した後にテストごとに
+環境・開発者指定・制作の段階を変える。セッション・規約・所有権の検査は通常どおり行う。
+配信用のビルドはこの設定を読まない。Dev・Beta の入口の制限と実際のオリジンの照合は
+`apps/web/test/environment.test.ts` と `apps/web/test/release-access.test.ts` で確かめる。
+
 初回はブラウザ本体の取得が要る。
 
 ```bash

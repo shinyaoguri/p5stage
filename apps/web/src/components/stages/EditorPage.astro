@@ -6,6 +6,7 @@ import StageEditor from "./StageEditor.astro";
 interface Props {
   stage: Stage | null;
   status: number;
+  unavailable?: boolean;
   copy: boolean;
 }
 const { status, stage, copy } = Astro.props;
@@ -14,7 +15,16 @@ const Layout = status === 200 ? BaseLayout : SiteLayout;
 
 <Layout title="ステージエディタ | p5stage" noindex={true}>
   <main class:list={{ notice: status !== 200 }}>
-    {status === 401 ? (
+    {Astro.props.unavailable ? (
+      <p>
+        この環境ではステージを作成・編集できません。
+        {Astro.params.id && (
+          <a href={"/stages/" + encodeURIComponent(Astro.params.id)}>
+            ステージの詳細を開く
+          </a>
+        )}
+      </p>
+    ) : status === 401 ? (
       <p>ログインするとステージを作成・編集できます。</p>
     ) : status === 404 ? (
       <p>ステージが見つかりません。</p>

@@ -85,6 +85,21 @@ const id = (name: string) => `stage-editor-${name}`;
       </label>
     </div>
     <div class="se-actions">
+      <button
+        type="button"
+        class="button button-dense"
+        data-control="export"
+        hidden
+      >
+        手元に保存
+      </button>
+      <dialog data-export aria-label="入力内容を手元に保存">
+        <p>入力内容を手元に保存</p>
+        <div data-downloads></div>
+        <form method="dialog">
+          <button class="button button-dense">閉じる</button>
+        </form>
+      </dialog>
       <p class="se-status" data-part="status" role="status"></p>
       <button
         type="button"
@@ -620,6 +635,18 @@ const id = (name: string) => `stage-editor-${name}`;
     row-gap: calc(var(--unit) / 2);
   }
 
+  [data-export] {
+    background: var(--bg);
+    color: var(--fg);
+    border: var(--stroke) solid var(--fg);
+    max-width: min(32rem, 90vw);
+    overflow-wrap: anywhere;
+  }
+  [data-downloads] {
+    display: grid;
+    gap: var(--unit);
+    margin-block: calc(2 * var(--unit));
+  }
   .se-status {
     max-width: 18rem;
     overflow-wrap: anywhere;
@@ -648,6 +675,7 @@ const id = (name: string) => `stage-editor-${name}`;
   }
 
   /* 保存失敗時も、長い説明と「複製して保存」で名前を押し潰さない。 */
+  .se-actions:has([data-control="export"]:not([hidden])),
   .se-actions:has([data-control="copy"]:not([hidden])) {
     grid-column: 1 / -1;
   }

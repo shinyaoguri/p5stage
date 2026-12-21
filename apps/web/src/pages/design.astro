@@ -24,6 +24,7 @@ import CollectionFolderList, {
 } from "../components/CollectionFolderList.astro";
 import SketchGrid from "../components/SketchGrid.astro";
 import type { SketchCard } from "../lib/sketches/card";
+import StageExport from "../components/stages/StageExport.astro";
 import UpdateNotice from "../components/UpdateNotice.astro";
 import MenuItemBody from "../components/MenuItemBody.astro";
 import {
@@ -549,6 +550,13 @@ const SECTIONS = [
         枚と残りの件数。狭い幅では縮小画を題の下に回す。行を押すとコレクションのページへ移る。
       </p>
 
+      <h3 id="stage-export-h">ステージの閲覧と退避</h3>
+      <div class="design-specimen" id="stage-export-specimen">
+        <StageExport restricted />
+      </div>
+      <p class="design-note">
+        制作の対象から外れた作者に、模型の設定と素材の保存先を示す。見本ではダウンロードできない。
+      </p>
       <h3 id="editor-tools-h">
         編集面の道具 (<code>EditorTools</code>)
       </h3>

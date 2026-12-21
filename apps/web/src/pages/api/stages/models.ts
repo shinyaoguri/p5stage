@@ -14,7 +14,7 @@ import {
 
 export const prerender = false;
 export const POST: APIRoute = async ({ request, url }) => {
-  const owner = await writer(request, url);
+  const owner = await writer(request, url, "stage.uploadModel");
   if (owner instanceof Response) return owner;
   const bytes = await readBodyLimited(request, MODEL_BYTES);
   if (!bytes) return jsonError(413, "too_large", "GLB は20MBまでです");

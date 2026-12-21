@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { login, loginAsSecondViewer } from "./helpers";
-import { WEB_ORIGIN } from "./origins";
+import { CAST_ORIGIN, WEB_ORIGIN } from "./origins";
 import { exhibition } from "./stage-example";
 const headers = { Origin: WEB_ORIGIN };
 async function openEditor(
@@ -892,4 +892,172 @@ test("模型が静止している間は WebGL の描画を止め、視点を変�
   const before = await canvas.getAttribute("data-clears");
   await part(app, "views").selectOption("top");
   await expect(canvas).not.toHaveAttribute("data-clears", before!);
+});
+
+const production = {
+  "X-Test-Environment": "production",
+  "X-Test-Editing": "beta",
+};
+test("先行公開の制作を環境ごとに判定し、本番の作者には閲覧と退避を残す", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const data = {
+    name: "制限の確認",
+    visibility: "unlisted",
+    scene: exhibition,
+  };
+  for (const [environment, editing, allowed] of [
+    ["dev", "beta", true],
+    ["beta", "beta", true],
+    ["beta", "dev", false],
+    ["production", "beta", false],
+    ["production", "production", true],
+  ] as const) {
+    const policy = {
+      "X-Test-Environment": environment,
+      "X-Test-Editing": editing,
+    };
+    await page.setExtraHTTPHeaders(policy);
+    const response = await page.goto("/stages");
+    expect(response?.headers()["cache-control"]).toContain("no-store");
+    await expect(page.locator('a[href="/stages/new"]')).toHaveCount(
+      allowed ? 1 : 0
+    );
+    expect((await page.goto("/stages/new"))?.status()).toBe(
+      allowed ? 200 : 403
+    );
+    const res = await page.request.post("/api/stages", {
+      headers: { ...headers, ...policy },
+      data,
+    });
+    expect(res.status()).toBe(allowed ? 201 : 403);
+  }
+  const created = await page.request.post("/api/stages", { headers, data });
+  const { id } = await created.json();
+  await page.setExtraHTTPHeaders(production);
+  await page.goto("/stages/" + id);
+  await expect(page.getByRole("heading", { name: data.name })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /編集する|複製する/ })
+  ).toHaveCount(0);
+  await expect(page.getByText("模型の設定（JSON）")).toBeVisible();
+  for (const path of ["/stages/" + id + "/edit", "/stages/new?from=" + id]) {
+    expect((await page.goto(path))?.status()).toBe(403);
+    await expect(page.locator("[data-stage-editor]")).toHaveCount(0);
+  }
+  const dev = { "X-Test-Environment": "dev", "X-Test-Removed": "1" };
+  await page.setExtraHTTPHeaders(dev);
+  const home = await page.goto("/");
+  expect(home?.headers()["cache-control"]).toContain("private");
+  await expect(page.locator('a[href="/stages"],[data-stage]')).toHaveCount(0);
+  expect((await page.goto("/stages/" + id))?.status()).toBe(200);
+  await expect(
+    page.getByRole("link", { name: /Cast|複製する|編集する/ })
+  ).toHaveCount(0);
+  await page.context().clearCookies();
+  expect((await page.goto("/stages/" + id))?.status()).toBe(404);
+  await page.setExtraHTTPHeaders(production);
+  expect((await page.goto("/stages/" + id))?.status()).toBe(200);
+  await expect(page.getByText("手元に保存")).toHaveCount(0);
+});
+
+test("GLB 登録を拒否されたら書きかけと素材を同じ画面から退避できる", async ({
+  page,
+}) => {
+  const app = await openEditor(page, true);
+  const requests: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() !== "GET" && req.url().includes("/api/stages"))
+      requests.push(req.url());
+  });
+  const bytes = foldedPanel();
+  await app.locator("[data-model]").setInputFiles({
+    name: "board.glb",
+    mimeType: "model/gltf-binary",
+    buffer: bytes,
+  });
+  await expect(app.locator("[data-join]")).toHaveCount(2);
+  const name = app.locator('[data-control="name"]');
+  await name.fill("保存前の展示");
+  await page.setExtraHTTPHeaders(production);
+  await app.locator('[data-control="save"]').click();
+  await expect(part(app, "status")).toContainText("この環境");
+  await expect(name).toHaveValue("保存前の展示");
+  await app.getByRole("button", { name: "手元に保存" }).click();
+  const download = async (label: RegExp) => {
+    const event = page.waitForEvent("download");
+    await page.getByRole("link", { name: label }).click();
+    return (await event).path();
+  };
+  const { readFile } = await import("node:fs/promises");
+  const input = JSON.parse(await readFile(await download(/JSON/), "utf8"));
+  expect(input.name).toBe("保存前の展示");
+  expect(input.scene.solids.at(-1).kind).toBe("glb");
+  expect(await readFile(await download(/GLB/))).toEqual(bytes);
+  expect(requests).toEqual([WEB_ORIGIN + "/api/stages/models"]);
+});
+
+test("Dev の指定解除後は保存を拒み、自作の JSON と参照中の GLB だけを退避できる", async ({
+  page,
+}) => {
+  const app = await openEditor(page, true);
+  const dev = { "X-Test-Environment": "dev" };
+  await page.setExtraHTTPHeaders(dev);
+  const bytes = foldedPanel();
+  await app.locator("[data-model]").setInputFiles({
+    name: "board.glb",
+    mimeType: "model/gltf-binary",
+    buffer: bytes,
+  });
+  await expect(app.locator("[data-join]")).toHaveCount(2);
+  const save = app.locator('[data-control="save"]');
+  await save.click();
+  await expect(page).toHaveURL(/\/stages\/[^/]+\/edit$/);
+  const path = new URL(page.url()).pathname.replace(/\/edit$/, "");
+  const removed = { ...dev, "X-Test-Removed": "1" };
+  await page.setExtraHTTPHeaders(removed);
+  await app.locator('[data-control="name"]').fill("未保存");
+  const result = page.waitForResponse(
+    (r) =>
+      r.url() === WEB_ORIGIN + "/api" + path && r.request().method() === "PUT"
+  );
+  await save.click();
+  expect((await result).status()).toBe(403);
+  await expect(app.locator('[data-control="export"]')).toBeVisible();
+  await expect(app.locator('[data-control="copy"]')).toBeHidden();
+  await expect(app.locator('[data-control="name"]')).toHaveValue("未保存");
+  const detail = await page.context().newPage();
+  await detail.setExtraHTTPHeaders(removed);
+  await detail.goto(path);
+  await expect(detail.locator("[data-stage-diagram]")).toHaveAttribute(
+    "data-ready",
+    "true"
+  );
+  const model = await detail
+    .getByRole("link", { name: /GLB/ })
+    .getAttribute("href");
+  expect(model).toMatch(/^\/api\/stages\/[a-f0-9-]+\/[a-f0-9]{64}\?download$/);
+  const request = (url: string, origin = WEB_ORIGIN) =>
+    page.request.get(url, { headers: { ...removed, Origin: origin } });
+  const json = await request("/api" + path + "?download");
+  const stored = await json.json();
+  expect(stored.name).not.toBe("未保存");
+  expect(model).toBe(
+    "/api" + path + "/" + stored.scene.solids.at(-1).hash + "?download"
+  );
+  const glb = await request(model!);
+  for (const response of [json, glb]) {
+    expect(response.headers()["cache-control"]).toBe("private, no-store");
+    expect(response.headers()["content-disposition"]).toContain("attachment");
+    expect(new URL(response.url()).origin).toBe(WEB_ORIGIN);
+  }
+  expect(await glb.body()).toEqual(bytes);
+  expect((await request("/api" + path + "/" + "0".repeat(64))).status()).toBe(
+    404
+  );
+  expect((await request("/api" + path, CAST_ORIGIN)).status()).toBe(404);
+  await page.context().clearCookies();
+  expect((await request(model!)).status()).toBe(404);
 });

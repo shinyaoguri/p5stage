@@ -1,0 +1,56 @@
+---
+import type { Stage } from "../../lib/stages/model";
+interface Props {
+  stage?: Stage;
+  restricted: boolean;
+}
+const { stage, restricted } = Astro.props;
+const path = stage && "/api/stages/" + stage.id;
+const models = new Map(
+  stage?.scene.solids.flatMap((s) =>
+    s.hash ? [[s.hash, s.name] as const] : []
+  )
+);
+---
+
+<details class="stage-export" open={restricted}>
+  <summary>手元に保存</summary>
+  {restricted && (
+    <p>この環境では編集できません。保存済みの模型をダウンロードできます。</p>
+  )}
+  {path ? (
+    <>
+      <a download href={path + "?download"}>
+        模型の設定（JSON）
+      </a>
+      {Array.from(models, ([hash, name]) => (
+        <a download href={path + "/" + hash + "?download"}>
+          {name}（GLB）
+        </a>
+      ))}
+    </>
+  ) : (
+    <>
+      <a aria-disabled="true">模型の設定（JSON）</a>
+      <a aria-disabled="true">展示台（GLB）</a>
+    </>
+  )}
+</details>
+<style>
+  .stage-export {
+    border-top: var(--stroke-rule) solid var(--rule);
+    padding-top: var(--unit);
+  }
+  summary {
+    cursor: pointer;
+  }
+  p {
+    color: var(--muted);
+    font-size: var(--text-meta);
+  }
+  a {
+    display: block;
+    width: fit-content;
+    margin-top: var(--unit);
+  }
+</style>

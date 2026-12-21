@@ -1,28 +1,25 @@
 ---
-import { env } from "cloudflare:workers";
 import SiteLayout from "../../../layouts/SiteLayout.astro";
 import StageBrowser from "../../../components/stages/StageBrowser.astro";
-import { viewerIdOf } from "../../../lib/session/context";
-import { getStage } from "../../../lib/stages/store";
+import { readableStage } from "../../../lib/stages/access";
 export const prerender = false;
 Astro.response.headers.set("Cache-Control", "private, no-store");
-const [stage, viewer] = await Promise.all([
-  getStage(env.DB, Astro.params.id ?? ""),
-  viewerIdOf(Astro.request),
-]);
+const access = await readableStage(Astro.request, Astro.params.id ?? "");
+const stage = access?.stage;
 if (!stage) Astro.response.status = 404;
 ---
 
 <SiteLayout
   title={(stage?.name ?? "ステージが見つかりません") + " | p5stage"}
-  noindex={stage?.visibility !== "public"}
+  noindex={!access?.browse || stage?.visibility !== "public"}
 >
   <main>
-    {stage ? (
-      <StageBrowser stage={stage} own={stage.ownerId === viewer} />
+    {access ? (
+      <StageBrowser {...access} />
     ) : (
       <p>
-        ステージが見つかりません。<a href="/stages">一覧に戻る</a>
+        ステージが見つかりません。
+        {!Astro.locals.hideStages && <a href="/stages">一覧に戻る</a>}
       </p>
     )}
   </main>

@@ -7,12 +7,15 @@ import {
 } from "../../lib/stages/model";
 import type { ModelMesh } from "./mesh";
 
+class StageUnavailable extends Error {}
+
 async function send<T>(
   path: string,
   body: BodyInit,
   method = "POST"
 ): Promise<T> {
   const response = await fetch(path, {
+    redirect: "error",
     method,
     body,
     headers: {
@@ -20,7 +23,12 @@ async function send<T>(
         typeof body === "string" ? "application/json" : "model/gltf-binary",
     },
   });
-  const result = (await response.json()) as T & { message?: string };
+  const result = (await response.json()) as T & {
+    message?: string;
+    error?: string;
+  };
+  if (!response.ok && result.error === "stage_unavailable")
+    throw new StageUnavailable(result.message);
   if (!response.ok)
     throw new Error(
       result.message ?? "保存できませんでした。ログインと通信を確認してください"
@@ -50,7 +58,9 @@ export async function startEditor(root: HTMLElement) {
     const scene = source?.scene ?? newScene();
     for (const s of scene.solids) {
       if (!s.hash || models.has(s.hash)) continue;
-      const res = await fetch("/api/stages/" + source!.id + "/" + s.hash);
+      const res = await fetch("/api/stages/" + source!.id + "/" + s.hash, {
+        redirect: "error",
+      });
       if (!res.ok) throw new Error();
       models.set(
         s.hash,
@@ -110,6 +120,44 @@ export async function startEditor(root: HTMLElement) {
         root.inert = false;
       }
     });
+    const download = root.querySelector<HTMLButtonElement>(
+      '[data-control="export"]'
+    )!;
+    const dialog = root.querySelector<HTMLDialogElement>("[data-export]")!;
+    const links = dialog.querySelector<HTMLElement>("[data-downloads]")!;
+    dialog.addEventListener("close", () => {
+      for (const link of links.querySelectorAll("a"))
+        URL.revokeObjectURL(link.href);
+      links.replaceChildren();
+    });
+    download.addEventListener("click", () => {
+      // 保存用の正規化を通さず、未送信の GLB も含めて手元の入力から作る。
+      const scene = handle.snapshot();
+      const input = { name: name.value, visibility: visibility.value, scene };
+      function add(file: string, label: string, blob: Blob) {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = file;
+        link.textContent = label;
+        links.appendChild(link);
+      }
+      add(
+        "stage.json",
+        "模型の設定（JSON）",
+        new Blob([JSON.stringify(input, null, 2)], { type: "application/json" })
+      );
+      const seen = new Set<string>();
+      for (const { hash, name } of scene.solids) {
+        if (!hash || seen.has(hash)) continue;
+        seen.add(hash);
+        add(
+          hash + ".glb",
+          name + "（GLB）",
+          new Blob([models.get(hash)!.bytes], { type: "model/gltf-binary" })
+        );
+      }
+      dialog.showModal();
+    });
     async function save(asCopy: boolean, openCast: boolean) {
       if (root.inert) return;
       root.inert = true;
@@ -132,7 +180,11 @@ export async function startEditor(root: HTMLElement) {
           registered.add(hash);
         }
         const next = await send<Stage>(
-          prior ? "/api/stages/" + prior.id : "/api/stages",
+          prior
+            ? "/api/stages/" + prior.id
+            : asCopy || source
+              ? "/api/stages?from=" + (current ?? source)!.id
+              : "/api/stages",
           JSON.stringify({ ...input, revision: prior?.revision }),
           prior ? "PUT" : "POST"
         );
@@ -151,6 +203,7 @@ export async function startEditor(root: HTMLElement) {
         back.querySelector("span")!.textContent = "ステージの詳細へ";
         history.replaceState(null, "", "/stages/" + next.id + "/edit");
         editing = null;
+        download.hidden = true;
         copy.hidden = true;
         handle.saved(next.version);
         if (openCast && root.dataset.cast) {
@@ -160,7 +213,14 @@ export async function startEditor(root: HTMLElement) {
         }
       } catch (error) {
         report(error);
-        copy.hidden = !current;
+        download.hidden = false;
+        copy.hidden = !current || error instanceof StageUnavailable;
+        if (error instanceof StageUnavailable) {
+          for (const key of ["save", "cast"])
+            root.querySelector<HTMLButtonElement>(
+              '[data-control="' + key + '"]'
+            )!.hidden = true;
+        }
       } finally {
         root.inert = false;
       }

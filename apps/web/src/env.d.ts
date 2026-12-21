@@ -20,6 +20,7 @@ type Runtime = import("@astrojs/cloudflare").Runtime;
 declare namespace App {
   // Astro の App.Locals に宣言マージで Cloudflare の実行コンテキストを足す。
   interface Locals extends Runtime {
+    hideStages?: boolean;
     /**
      * 研究用の統計の受け口のオリジン (#825 / ADR 0126)。送り先を持つ作品ページだけが入れ、
      * ミドルウェアがそのページの CSP の `connect-src` に足す。
