@@ -87,7 +87,7 @@ import {
 import {
   attachGist,
   getListingHold,
-  getSketch,
+  getOwnedSketch,
   getSketchWithOwner,
   listTagsForSketch,
   markGistDeleted,
@@ -192,13 +192,8 @@ function noStore(body: unknown, status = 200): Response {
 }
 
 /** 所有者として作品を引く。持ち主でなければ null (「無い」と区別しない)。 */
-async function ownedSketch(
-  id: string,
-  ownerId: number
-): Promise<Sketch | null> {
-  const sketch = await getSketch(env.DB, id);
-  if (sketch === null || sketch.ownerId !== ownerId) return null;
-  return sketch;
+function ownedSketch(id: string, ownerId: number): Promise<Sketch | null> {
+  return getOwnedSketch(env.DB, id, ownerId);
 }
 
 /** 本文から保存するファイル構成を取り出す。読めなければ理由を返す。 */

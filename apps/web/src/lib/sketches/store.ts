@@ -425,6 +425,20 @@ export async function getSketch(
 }
 
 /**
+ * 持ち主として作品を引く。持ち主でなければ null (「無い」と区別しない — 他人の作品の
+ * 存在を漏らさない)。作者だけの API (中身の読み書き・退避の ZIP) が使う。
+ */
+export async function getOwnedSketch(
+  db: D1Database,
+  id: string,
+  ownerId: number
+): Promise<Sketch | null> {
+  const sketch = await getSketch(db, id);
+  if (sketch === null || sketch.ownerId !== ownerId) return null;
+  return sketch;
+}
+
+/**
  * 一覧の続きを引く条件 (UI 刷新 U-1)。前のページの最後の作品より古いものだけ。
  *
  * 並びは `updated_at DESC, id DESC` の全順序なので、条件も同じ 2 つの鍵で書く。

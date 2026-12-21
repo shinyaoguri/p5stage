@@ -52,6 +52,8 @@ export interface EditorInfoPanelOptions extends SketchInfoPanelOptions {
   onDiscardDraft(): void;
   /** 作品を消す (確認から送信までページ側が持つ)。 */
   onDelete(): void;
+  /** 保存済みの最新版を ZIP で取り出す (#1170 — `sketch-download.ts`)。 */
+  onDownload(): void;
   /** 「サムネイル」を押した (撮影モードの出入り — #891)。 */
   onThumbnail(): void;
 }
@@ -145,6 +147,18 @@ export class EditorInfoPanel {
     this.#find("#sketch-info-discard").addEventListener("click", () => {
       options.onDiscardDraft();
     });
+
+    // 退避の ZIP (#1170 / ADR 1170)。作品への行き先 (履歴・関連作品・Gist) と同じ節に置き、
+    // 保存した作品でだけ節ごと見せる。保存前は「先に保存する」の案内がこの位置に出る。
+    const download = makeMenuItem({
+      id: "sketch-download",
+      icon: "download",
+      label: "ZIP でダウンロード",
+      onClick: () => {
+        options.onDownload();
+      },
+    });
+    this.#find("#sketch-info-links").appendChild(download);
 
     const remove = makeMenuItem({
       id: "sketch-delete-button",

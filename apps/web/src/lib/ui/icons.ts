@@ -21,6 +21,7 @@ export const ICONS = {
   folder: decorative(lucide.Folder),
   newSketch: decorative(lucide.FilePlus),
   import: decorative(lucide.Upload),
+  download: decorative(lucide.Download),
   visibility: decorative(lucide.Eye),
   settings: decorative(lucide.Settings),
   fullscreen: decorative(lucide.Maximize),
