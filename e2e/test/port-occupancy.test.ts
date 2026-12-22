@@ -1,9 +1,11 @@
 /**
- * E2E の固定ポートの持ち主の判定 (#58)。
+ * E2E の固定ポートの持ち主の判定 (#58 / #1084)。
  *
- * 見るのは 2 つ — **この worktree のサーバは通す**ことと、**他の worktree のサーバは
- * 理由つきで止める**こと。前者が壊れると同じ worktree のサーバを使い回せなくなり、
- * 後者が壊れると向こうのサーバを黙って掴む元の症状に戻る。
+ * 見るのは 3 つ — **この worktree のサーバは通す**ことと、**他の worktree のサーバは
+ * 理由つきで止める**ことと、**この worktree のものでも inspector だけの占有は止める**こと。
+ * 1 つ目が壊れると同じ worktree のサーバを使い回せなくなり、2 つ目が壊れると向こうの
+ * サーバを黙って掴む元の症状に戻る。3 つ目が壊れると wrangler dev が起動できず、
+ * どのポートのせいか分からないまま落ちる。
  *
  * `lsof` は呼ばない。出力の読み取りには実物から採った形の文字列を渡し、`.git` の
  * 有無は「作業ツリーの根の一覧」で差し替える。
@@ -11,12 +13,14 @@
 
 import { describe, expect, it } from "vitest";
 
+import { E2E_PORTS } from "../origins";
 import {
   classifyOwner,
   describeConflicts,
   parseCwds,
   parseListeners,
   type Occupant,
+  type WatchedPort,
 } from "../port-occupancy";
 
 /** 本体と、その下に入れ子で置かれる worktree (`.claude/worktrees/`)。 */
@@ -30,7 +34,10 @@ const hasGitEntry = (dir: string): boolean => ROOTS.includes(dir);
 
 const WATCHED = [
   { port: 8790, role: "web" },
+  { port: 8791, role: "preview" },
   { port: 8792, role: "偽 GitHub" },
+  { port: 9330, role: "web の inspector", inspectorOf: 8790 },
+  { port: 9331, role: "preview の inspector", inspectorOf: 8791 },
 ];
 
 describe("classifyOwner", () => {
@@ -177,6 +184,105 @@ describe("describeConflicts", () => {
     expect(message).not.toContain("pid 100");
     // 同じプロセスが 2 つのポートを持っていても、止める相手は 1 回だけ挙げる。
     expect(message).toMatch(/kill 200$/);
+  });
+
+  it("この worktree のサーバが HTTP と inspector の両方を持っていれば、使い回せるので止めない", () => {
+    // `test:e2e:ui` を開いたまま、もう 1 本回す形。
+    const occupants = [
+      occupant({ port: 8790, pid: 100 }),
+      occupant({ port: 9330, pid: 100 }),
+    ];
+    expect(
+      describeConflicts(occupants, WATCHED, NESTED, hasGitEntry)
+    ).toBeNull();
+  });
+
+  it("この worktree のプロセスが inspector だけを使っていたら、番号・役割・pid を出して止める", () => {
+    const message = describeConflicts(
+      [occupant({ port: 9330, pid: 4347, command: "node" })],
+      WATCHED,
+      NESTED,
+      hasGitEntry
+    );
+
+    expect(message).toContain("#1084");
+    expect(message).toContain("9330 (web の inspector)");
+    expect(message).toContain("node / pid 4347");
+    expect(message).toContain("kill 4347");
+    // 他の worktree の話ではないので、#58 の文面は混ぜない。
+    expect(message).not.toContain("#58");
+  });
+
+  it("使い回せるのが別のサーバだけなら、対応しない inspector の占有は止める", () => {
+    // web は立っているが preview は立っていない。preview の wrangler dev はこれから起動する。
+    const message = describeConflicts(
+      [
+        occupant({ port: 8790, pid: 100 }),
+        occupant({ port: 9330, pid: 100 }),
+        occupant({ port: 9331, pid: 300, command: "node" }),
+      ],
+      WATCHED,
+      NESTED,
+      hasGitEntry
+    );
+
+    expect(message).toContain("9331 (preview の inspector)");
+    expect(message).not.toContain("pid 100");
+    expect(message).toContain("kill 300");
+  });
+
+  it("inspector の持ち主の cwd が引けなければ、確かめられないので止めない", () => {
+    // 1 回目と 2 回目の lsof の間に終わったプロセスもこの形になる。
+    expect(
+      describeConflicts(
+        [occupant({ port: 9330, cwd: null })],
+        WATCHED,
+        NESTED,
+        hasGitEntry
+      )
+    ).toBeNull();
+  });
+
+  it("他の worktree の占有と自分の inspector の占有が重なったら、両方を挙げる", () => {
+    const message = describeConflicts(
+      [
+        occupant({ port: 8791, pid: 200, cwd: `${NESTED_SIBLING}/apps/web` }),
+        occupant({ port: 9330, pid: 300, command: "node" }),
+      ],
+      WATCHED,
+      NESTED,
+      hasGitEntry
+    );
+
+    expect(message).toContain(
+      `別の worktree (${NESTED_SIBLING}) のプロセスが 8791 (preview) を使っています`
+    );
+    expect(message).toContain("kill 200");
+    expect(message).toContain("9330 (web の inspector)");
+    expect(message).toContain("kill 300");
+  });
+});
+
+describe("E2E_PORTS", () => {
+  const ports: readonly WatchedPort[] = E2E_PORTS;
+  const inspectors = ports.filter(({ role }) => role.includes("inspector"));
+
+  it("inspector はどれも、一覧にある HTTP のポートと対応づけてある", () => {
+    // 対応が無いと、この worktree のプロセスが使っていても素通しになる。
+    expect(inspectors).toHaveLength(3);
+    const http = ports
+      .filter(({ inspectorOf }) => inspectorOf === undefined)
+      .map(({ port }) => port);
+    for (const { inspectorOf } of inspectors) {
+      expect(http).toContain(inspectorOf);
+    }
+  });
+
+  it("inspector は、開発サーバが 9229 から順に探す範囲に置かない", () => {
+    // 9230 から始めると、開発サーバを 2 つ立てただけで取られる。
+    for (const { port } of inspectors) {
+      expect(port).toBeGreaterThanOrEqual(9229 + 100);
+    }
   });
 });
 

@@ -9,6 +9,10 @@
  * 掴む前に持ち主を見て、**この worktree のものなら通し** (同じ worktree の
  * `test:e2e:ui` などを使い回す挙動は残す)、そうでなければ理由を出して止める。
  *
+ * ただし inspector のポートは、この worktree のものでも**それだけが使われていれば止める**
+ * (#1084)。使い回せるのは HTTP のサーバで、inspector だけを持つプロセス (開発サーバなど) が
+ * 居ると、これから立てる `wrangler dev` が「Address already in use」で起動できない。
+ *
  * 持ち主は `lsof` で引く。`lsof` が無い・引けないときは何もしない —
  * 確かめられないことを理由に E2E を止めない。
  *
@@ -26,6 +30,11 @@ import { E2E_PORTS } from "./origins";
 export interface WatchedPort {
   readonly port: number;
   readonly role: string;
+  /**
+   * inspector のポートなら、それを開くサーバの HTTP のポート。こちらも使われていれば
+   * サーバごと使い回すので、inspector が埋まっていてよい。
+   */
+  readonly inspectorOf?: number;
 }
 
 /** ポートを LISTEN しているプロセス。 */
@@ -145,7 +154,10 @@ export function classifyOwner(
 /**
  * 止める理由を組み立てる。止めなくてよければ null。
  *
- * 止めるのは、持ち主がこの worktree の外だと**分かった**ときだけ。
+ * 止めるのは次の 2 つ。どちらも、持ち主が**分かった**ときだけ。
+ *
+ * - 持ち主がこの worktree の外
+ * - 持ち主はこの worktree だが、inspector だけを使っていて、対応する HTTP のポートは空いている
  */
 export function describeConflicts(
   occupants: readonly Occupant[],
@@ -153,36 +165,78 @@ export function describeConflicts(
   ownRoot: string,
   hasGitEntry: (dir: string) => boolean
 ): string | null {
-  const lines: string[] = [];
-  const pids = new Set<number>();
+  const occupied = new Set(occupants.map(({ port }) => port));
+  const outside: Conflict[] = [];
+  const inspectors: Conflict[] = [];
 
   for (const occupant of occupants) {
     const owner = classifyOwner(occupant.cwd, ownRoot, hasGitEntry);
-    if (owner.kind === "own" || owner.kind === "unknown") continue;
+    if (owner.kind === "unknown") continue;
+
+    const watchedPort = watched.find(({ port }) => port === occupant.port);
+    const port =
+      watchedPort === undefined
+        ? `${occupant.port}`
+        : `${occupant.port} (${watchedPort.role})`;
+    const holder = `[${occupant.command} / pid ${occupant.pid}]`;
+
+    if (owner.kind === "own") {
+      const http = watchedPort?.inspectorOf;
+      if (http === undefined || occupied.has(http)) continue;
+      inspectors.push({
+        line: `  - ${port} ${holder} cwd: ${occupant.cwd}`,
+        pid: occupant.pid,
+      });
+      continue;
+    }
 
     const who =
       owner.kind === "other-worktree"
         ? `別の worktree (${owner.root}) のプロセス`
         : `作業ツリーの外 (cwd: ${owner.cwd}) のプロセス`;
-    const role = watched.find(({ port }) => port === occupant.port)?.role;
-    const port =
-      role === undefined ? `${occupant.port}` : `${occupant.port} (${role})`;
-    lines.push(
-      `  - ${who}が ${port} を使っています [${occupant.command} / pid ${occupant.pid}]`
-    );
-    pids.add(occupant.pid);
+    outside.push({
+      line: `  - ${who}が ${port} を使っています ${holder}`,
+      pid: occupant.pid,
+    });
   }
 
-  if (lines.length === 0) return null;
+  const messages: string[] = [];
+  if (inspectors.length > 0) messages.push(describeInspectors(inspectors));
+  if (outside.length > 0) messages.push(describeOutside(outside));
+  return messages.length === 0 ? null : messages.join("\n\n");
+}
 
+/** 止める理由になった占有 1 件。`line` はメッセージに並べる行。 */
+interface Conflict {
+  readonly line: string;
+  readonly pid: number;
+}
+
+/** 止める相手の一覧。同じプロセスが複数のポートを持っていても 1 回だけ挙げる。 */
+const killCommand = (conflicts: readonly Conflict[]): string =>
+  `kill ${[...new Set(conflicts.map(({ pid }) => pid))].join(" ")}`;
+
+function describeInspectors(conflicts: readonly Conflict[]): string {
+  return [
+    "#1084: E2E の inspector のポートだけを、この worktree のプロセスが使っています。",
+    "",
+    ...conflicts.map(({ line }) => line),
+    "",
+    "対応する HTTP のポートは空いているので使い回せるサーバは無く、このまま回すと wrangler dev が",
+    "「Address already in use」で起動できません。同じ worktree の別の E2E が起動中なら、サーバが",
+    `立つのを待ってください。開発サーバなどなら、止めてから回し直してください: ${killCommand(conflicts)}`,
+  ].join("\n");
+}
+
+function describeOutside(conflicts: readonly Conflict[]): string {
   return [
     "#58: E2E の固定ポートを、この worktree の外のプロセスが使っています。",
     "",
-    ...lines,
+    ...conflicts.map(({ line }) => line),
     "",
     "このまま回すと向こうのサーバを掴んでしまい (reuseExistingServer)、向こうが落ちた瞬間に",
     "こちらが一斉に ECONNREFUSED で落ちます。向こうの E2E が終わるのを待つか、",
-    `残ったままのプロセスなら止めてから回し直してください: kill ${[...pids].join(" ")}`,
+    `残ったままのプロセスなら止めてから回し直してください: ${killCommand(conflicts)}`,
   ].join("\n");
 }
 
@@ -229,7 +283,7 @@ function findOccupants(ports: readonly number[]): Occupant[] | null {
 }
 
 /**
- * E2E の固定ポートを、この worktree の外のプロセスが使っていたら例外で止める。
+ * E2E の固定ポートが使えない状態なら、例外で止める (条件は `describeConflicts`)。
  *
  * `ownRoot` はこの worktree の根 (`playwright.config.ts` のある場所)。`lsof` が返す
  * cwd は実体のパスなので、シンボリックリンク越しに開いていても比べられるよう

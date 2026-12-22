@@ -36,18 +36,22 @@ export const FAKE_CDN_PORT = 8795;
 /**
  * `wrangler dev` が開くデバッガの受け口。
  *
- * 既定は両方とも 9229 で、2 つ同時に立てると**後から起動した方が取り合いに負ける**。
- * サーバの片方が黙って落ちる形になり、症状は「途中まで通ってから接続拒否」になる。
+ * 固定で渡した番号が埋まっていると、`wrangler dev` は別の番号を探さずに終了する。
+ *
+ * **9229 の近くには置かない** (#1084)。開発サーバ (`astro dev` と、番号を渡さない
+ * `wrangler dev`) は 9229 が埋まっていると 9230 から上へ順に空きを探すので、近くに置くと
+ * 開発サーバを 2 つ立てただけで取られる。
  */
-export const WEB_INSPECTOR_PORT = 9230;
-export const PREVIEW_INSPECTOR_PORT = 9231;
-export const STATS_INSPECTOR_PORT = 9232;
+export const WEB_INSPECTOR_PORT = 9330;
+export const PREVIEW_INSPECTOR_PORT = 9331;
+export const STATS_INSPECTOR_PORT = 9332;
 
 /**
  * E2E が塞ぐポートの一覧。回す前の占有の確認 (`port-occupancy.ts` — #58) がここを読む。
  *
  * **ポートを足したらここにも足す。** 載っていないポートは、他の worktree に
- * 取られていても気付けない。`role` は止めたときのメッセージに出す呼び名。
+ * 取られていても気付けない。`role` は止めたときのメッセージに出す呼び名、`inspectorOf` は
+ * inspector を開くサーバの HTTP のポート (どう使うかは `port-occupancy.ts` の `WatchedPort`)。
  */
 export const E2E_PORTS = [
   { port: WEB_PORT, role: "web" },
@@ -55,9 +59,21 @@ export const E2E_PORTS = [
   { port: FAKE_GITHUB_PORT, role: "偽 GitHub" },
   { port: STATS_PORT, role: "研究用の統計の受け口" },
   { port: FAKE_CDN_PORT, role: "偽 CDN" },
-  { port: WEB_INSPECTOR_PORT, role: "web の inspector" },
-  { port: PREVIEW_INSPECTOR_PORT, role: "preview の inspector" },
-  { port: STATS_INSPECTOR_PORT, role: "受け口の inspector" },
+  {
+    port: WEB_INSPECTOR_PORT,
+    role: "web の inspector",
+    inspectorOf: WEB_PORT,
+  },
+  {
+    port: PREVIEW_INSPECTOR_PORT,
+    role: "preview の inspector",
+    inspectorOf: PREVIEW_PORT,
+  },
+  {
+    port: STATS_INSPECTOR_PORT,
+    role: "受け口の inspector",
+    inspectorOf: STATS_PORT,
+  },
 ] as const;
 
 /** 本体 (エディタ・ギャラリー・API)。 */
