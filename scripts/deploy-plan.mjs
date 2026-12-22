@@ -222,7 +222,7 @@ export const checksPassed = (jobs) =>
   );
 
 /** @param {string} repo */
-const fromGitHub = (repo) => ({
+export const fromGitHub = (repo) => ({
   deployed: () => deploymentFromGitHub(repo)?.sha ?? null,
 
   history: (/** @type {string | null} */ until) => {
