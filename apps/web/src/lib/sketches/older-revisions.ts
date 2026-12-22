@@ -7,7 +7,7 @@
  * - **一覧**: `GET /gists/{id}/commits` を先頭のページから辿る。ページは
  *   「Gist の先端 (世代)」を鍵に 1 日キャッシュする。Gist が進めば世代が変わり、
  *   境目がずれた古いページを混ぜない。世代は、Gist へ直接書く作品では作者の最新の版、
- *   後から push する作品 (#1014) では Gist に届いた先端 (`listGeneration` — #1015)
+ *   後から push する作品 (#1014) では Gist に届いた先端 (`historyScope` — #1015)
  * - **中身**: `GET /gists/{id}/{sha}`。SHA で決まって変わらないので長くキャッシュする。
  *   **取りに行くのは一覧の中で錨 (作品の顔) より古い位置に見つかった SHA だけ**
  * - GitHub の消費は「初めて開かれた古い版の数」と「一覧のページを取り直す回数」に比例し、
@@ -44,7 +44,11 @@ import {
 import { showsLiveMark } from "../live/presence";
 
 import { gateManifest } from "./delivery-gate";
-import { isPendingRevision, readSyncState } from "./gist-outbox";
+import {
+  isPendingRevision,
+  listPendingBelow,
+  readSyncTip,
+} from "./gist-outbox";
 import {
   locateCommit,
   pickFromWindow,
@@ -52,6 +56,7 @@ import {
   type HistoryEntry,
   type OlderCommits,
 } from "./older-revisions-plan";
+import { findReplacement } from "./revision-aliases";
 import { listRevisions } from "./revision-log";
 import { REVISION_RETENTION } from "./revision-view";
 import type { Sketch } from "./sketch";
@@ -129,10 +134,13 @@ export interface HistorySubject {
   readonly ownerId: number;
   /**
    * 一覧のキャッシュの世代 (作者の最新の版)。Gist へ後から送る作品では使わず、Gist に
-   * 届いた先端を世代にする (`listGeneration`)。
+   * 届いた先端を世代にする (`historyScope`)。
    */
   readonly generation: string;
-  /** 作品の顔 (ADR 0108 決定 1)。これより新しいコミットは並べない・開かない。 */
+  /**
+   * 作品の顔 (ADR 0108 決定 1)。これより新しいコミットは並べない・開かない。まだ Gist に
+   * 届いていないこともある (#1173 — `historyScope`)。
+   */
   readonly anchor: string;
 }
 
@@ -280,24 +288,50 @@ function readPage(value: unknown): GistCommitPage | null {
   return { commits, hasNext: raw.hasNext };
 }
 
+/** Gist の一覧の読み方。 */
+interface HistoryScope {
+  /** 一覧のキャッシュの世代。 */
+  readonly generation: string;
+  /** これより新しいコミットは並べない・開かない。 */
+  readonly anchor: string;
+  /** 錨そのものも、作品の顔より古い版か。 */
+  readonly includeAnchor: boolean;
+}
+
 /**
- * 一覧のキャッシュの世代 (#1015)。
+ * 一覧のキャッシュの世代と、錨にするコミットを決める。
  *
- * Gist へ後から送る作品 (`gist_sync_state` に行がある — #1014) では、作者の最新の版は
- * まだ Gist に無いことがある。最新の版を鍵にすると、届く前に取った一覧がその鍵で残り、
- * 版が届いて顔が進んでも (作者が手を止めていれば最新の版は変わらない) 古い一覧を引き続ける。
- * 顔が一覧に無いので、Gist の側の古い版が最長 1 日並ばず開けなくなる。
+ * **世代** (#1015): Gist へ後から送る作品 (`gist_sync_state` に行がある — #1014) では、作者の最新の
+ * 版はまだ Gist に無いことがある。最新の版を鍵にすると、届く前に取った一覧がその鍵で残り、版が
+ * 届いても (作者が手を止めていれば最新の版は変わらない) 古い一覧を引き続ける。そこで同期中の
+ * Gist は **Gist に届いた先端** を鍵にする。届くたびに変わり、保存のたびには変わらない。直接書く
+ * 作品の鍵 (版の SHA だけ) と重ならないよう `sync:` を頭に付ける。同期を止めた Gist (p5stage の
+ * 外で進んだ) は先端が動かないので、キャッシュの期限で取り直す。
  *
- * そこで同期中の Gist は **Gist に届いた先端** を鍵にする。届くたびに変わり、保存のたびには
- * 変わらない。直接書く作品の鍵 (版の SHA だけ) と重ならないよう `sync:` を頭に付ける。
- * 同期を止めた Gist (p5stage の外で進んだ) は先端が動かないので、キャッシュの期限で取り直す。
+ * **錨**: ふだんは作品の顔。顔がまだ Gist に届いていなければ (#1173) 一覧に顔は無いので、届いた
+ * 先端を錨にする。先端は控えの版の祖先で、顔より古い (先端そのものも並べてよい)。顔が競合の
+ * 解消で付け直されていれば、付け直した後の版で探す。
  */
-async function listGeneration(
+async function historyScope(
   db: D1Database,
   subject: HistorySubject
-): Promise<string> {
-  const state = await readSyncState(db, subject.gistId);
-  return state === null ? subject.generation : `sync:${state.syncedRevision}`;
+): Promise<HistoryScope> {
+  const face =
+    (await findReplacement(db, subject.gistId, subject.anchor)) ??
+    subject.anchor;
+  const tip = await readSyncTip(db, subject.gistId, face);
+  if (tip === null) {
+    return {
+      generation: subject.generation,
+      anchor: face,
+      includeAnchor: false,
+    };
+  }
+  return {
+    generation: `sync:${tip.syncedRevision}`,
+    anchor: tip.pending ? tip.syncedRevision : face,
+    includeAnchor: tip.pending,
+  };
 }
 
 /**
@@ -307,16 +341,20 @@ async function listGeneration(
 async function walk<T>(
   deps: OlderRevisionsDeps,
   subject: HistorySubject,
-  decide: (commits: readonly GistCommit[], complete: boolean) => T | null
+  decide: (
+    commits: readonly GistCommit[],
+    complete: boolean,
+    scope: HistoryScope
+  ) => T | null
 ): Promise<T> {
   if (!(await matchesGist(deps.db, subject)))
     throw new Unavailable(REASON_GITHUB);
   const commits: GistCommit[] = [];
   let fetched = 0;
-  const generation = await listGeneration(deps.db, subject);
+  const scope = await historyScope(deps.db, subject);
 
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const path = `/commits/${encodeURIComponent(subject.gistId)}/${encodeURIComponent(generation)}/${page}`;
+    const path = `/commits/${encodeURIComponent(subject.gistId)}/${encodeURIComponent(scope.generation)}/${page}`;
     let result = readPage(await cacheGet(deps.cache, path));
     if (result === null) {
       if (fetched >= MAX_FETCH_PAGES) throw new Unavailable(REASON_BUSY);
@@ -328,7 +366,11 @@ async function walk<T>(
     }
 
     commits.push(...result.commits);
-    const decided = decide(commits, !result.hasNext || page === MAX_PAGES);
+    const decided = decide(
+      commits,
+      !result.hasNext || page === MAX_PAGES,
+      scope
+    );
     if (decided !== null) return decided;
   }
 
@@ -361,8 +403,15 @@ export async function listOlderGistRevisions(
 ): Promise<({ readonly kind: "ok" } & OlderCommits) | HistoryUnavailable> {
   return guard(async () => {
     try {
-      const older = await walk(deps, subject, (commits, complete) =>
-        pickOlderCommits(commits, complete, subject.anchor, before, limit)
+      const older = await walk(deps, subject, (commits, complete, scope) =>
+        pickOlderCommits(
+          commits,
+          complete,
+          scope.anchor,
+          before,
+          limit,
+          scope.includeAnchor
+        )
       );
       return { kind: "ok" as const, ...older };
     } catch (error) {
@@ -428,8 +477,8 @@ export async function openGistRevision(
   return guard(async (): Promise<GistRevisionContent> => {
     let located;
     try {
-      located = await walk(deps, subject, (commits, complete) =>
-        locateCommit(commits, complete, subject.anchor, revision)
+      located = await walk(deps, subject, (commits, complete, scope) =>
+        locateCommit(commits, complete, scope.anchor, revision)
       );
     } catch (error) {
       // Gist が無ければ、台帳に無い版はどれも無い版と同じ (404)。
@@ -496,12 +545,11 @@ export type OlderRevisionList =
  * Gist から取れないときは、窓の分が 1 件でもあればそれを返し (`more` は立てたまま —
  * 次に取りに来たときにもう一度試す)、1 件も無ければ `unavailable`。
  *
- * **Gist の一覧へ続ける起点がまだ Gist に届いていない版なら、作品の顔のすぐ下から続ける**
- * (#1015)。Gist へ後から送る作品では、窓の最古の版 (同期が遅れて窓が届いていない版で
- * 埋まったとき) や閲覧者が持つ `before` が控えにあることがあり、Gist の一覧に無いので
- * 「そこから先は無い」と読んで一覧が途切れる。控えの版は届いた先端より新しく、顔は届いた版
- * なので、顔より古いコミットと重ならない。窓に入らない未同期の版は並ばない (ライブ中で
- * なければ顔より新しく、作者以外には伏せている範囲)。
+ * **Gist の一覧へ続ける起点がまだ Gist に届いていない版なら、残りの未同期の版を台帳から並べ、
+ * 尽きたら作品の顔の下 (顔も未同期なら届いた先端) から続ける** (#1015・#1173)。Gist へ後から
+ * 送る作品では、窓の最古の版 (同期が遅れて窓が届いていない版で埋まったとき) や閲覧者が持つ
+ * `before` が控えにあることがあり、Gist の一覧に無いので「そこから先は無い」と読んで一覧が
+ * 途切れる。控えの版は届いた先端より新しいので、Gist の一覧の分と重ならない。
  */
 export async function listOlderRevisions(
   deps: OlderRevisionsDeps,
@@ -533,7 +581,22 @@ export async function listOlderRevisions(
   const subject = historySubject(sketch);
   if (subject === null) return { kind: "ok", entries, more: false };
   if (below !== null && (await isPendingRevision(deps.db, gistId, below))) {
+    const pending = await listPendingBelow(
+      deps.db,
+      gistId,
+      below,
+      limit - entries.length,
+      visibleThrough
+    );
+    entries = [
+      ...entries,
+      ...pending.map((entry) => ({ ...entry, source: "copy" as const })),
+    ];
+    if (entries.length >= limit) return { kind: "ok", entries, more: true };
     below = null;
+  } else if (below !== null) {
+    // 付け直した版は、Gist の一覧に新しい ID で載っている (#1173)。
+    below = (await findReplacement(deps.db, gistId, below)) ?? below;
   }
 
   const older = await listOlderGistRevisions(

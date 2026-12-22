@@ -35,17 +35,16 @@ export async function sweepIdleEdits(now: number): Promise<number> {
   const cutoff = now - editSealIdleMs(values.EDIT_SEAL_IDLE_SECONDS);
   const channel = env.SKETCH_CHANNEL;
   let sealed = 0;
-  let deferred = 0;
+  let unsynced = 0;
   for (let batch = 0; batch < EDIT_SEAL_SWEEP_MAX_BATCHES; batch += 1) {
-    const result = await sealIdleEdits(
+    const rows = await sealIdleEdits(
       env.DB,
       cutoff,
       now,
       EDIT_SEAL_SWEEP_BATCH
     );
-    sealed += result.sealed.length;
-    deferred += result.deferredUsers.length;
-    for (const row of result.sealed) {
+    sealed += rows.length;
+    for (const row of rows) {
       try {
         await channel
           .get(channel.idFromName(row.id))
@@ -54,24 +53,23 @@ export async function sweepIdleEdits(now: number): Promise<number> {
         // 上記のとおり、届かないことは区切りの失敗ではない。
       }
     }
-    // 作者の最新がまだ Gist に無い作品は、届いたら区切る予約にした (#1017)。送り手を急ぎで
-    // 起こす。起こせなくても予約は残り、滞留の網 (`wakeStalledSyncs`) が起こす。
-    for (const userId of new Set(result.deferredUsers)) {
+    // 顔にした版がまだ Gist に無い作品 (#1173) は、作者の送り手を急ぎで起こす。起こせなくても
+    // 版は控えに残り、滞留の網 (`wakeStalledSyncs`) が起こす。
+    const authors = new Set(
+      rows.flatMap((row) => (row.unsyncedBy === null ? [] : [row.unsyncedBy]))
+    );
+    unsynced += authors.size;
+    for (const userId of authors) {
       try {
         await wakeGistSync(userId, true);
       } catch (error) {
         console.error("Gist への同期を起こせませんでした", userId, error);
       }
     }
-    if (
-      result.sealed.length < EDIT_SEAL_SWEEP_BATCH &&
-      result.deferredUsers.length < EDIT_SEAL_SWEEP_BATCH
-    ) {
-      break;
-    }
+    if (rows.length < EDIT_SEAL_SWEEP_BATCH) break;
   }
-  if (sealed > 0 || deferred > 0) {
-    console.log(`edit-seal ${JSON.stringify({ sealed, deferred })}`);
+  if (sealed > 0) {
+    console.log(`edit-seal ${JSON.stringify({ sealed, unsynced })}`);
   }
   return sealed;
 }

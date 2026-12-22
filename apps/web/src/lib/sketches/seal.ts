@@ -16,10 +16,14 @@
  * 区切るたびに編集の回の表 (`sketch_edit_sessions` — #447 / ADR 0156 決定 4) に 1 行増える。
  * 書くのは顔の列のトリガー (migration 0065) で、ここからは書かない (`seal-sql.ts`)。
  *
- * **作品の顔は Gist にある版に限る** (#908 の決定 2 / #1017)。Gist へ後から送る作品
- * (`gist-outbox.ts`) で、作者の最新がまだ控えにある (Gist に届いていない) ときは区切らず、その版を
- * 「届いたら区切る」予約 (`gist_sync_state.seal_revision`) にして急ぎの印を付ける。届いた時点で
- * 送り手が区切る (`completeSync`)。呼び出し側は、予約になったら作者の送り手を急ぎで起こす。
+ * **区切りは Gist への同期を待たない** (#1173 / ADR 0153 の追記)。Gist へ後から送る作品
+ * (`gist-outbox.ts`) で、作者の最新がまだ控えにあっても、その版をすぐ作品の顔にする。中身は R2 の
+ * コピーから出せる。顔にした版には急ぎの印を付け、作者を返す (`unsyncedBy`)。呼び出し側はその作者の
+ * 送り手を起こす。届いたときに顔を動かす処理は無いので、遅れた同期の結果で顔は戻らない。
+ *
+ * 以前は「届いたら区切る」予約 (`gist_sync_state.seal_revision` — #1017) にしていた。もう書かず、
+ * 残っている予約は区切ったときに消す — 前の版のコードの送り手 (本番の更新の途中) が、古い予約で
+ * 顔を戻さないため。列は 2 段目で外す (ADR 0158)。
  */
 
 import { SEAL_ASSIGNMENTS } from "./seal-sql";
@@ -35,19 +39,14 @@ function unsealedSql(alias: string): string {
           AND ${alias}.published_revision IS NOT ${alias}.current_revision`;
 }
 
-/** 作者の最新がまだ Gist に届いていない (控えにある)。 */
-function unsyncedSql(alias: string): string {
-  return `EXISTS (SELECT 1 FROM gist_outbox o
-                   WHERE o.gist_id = ${alias}.gist_id
-                     AND o.revision = ${alias}.current_revision)`;
-}
-
-/** 作者の最新を、もう「届いたら区切る」予約にしてある。 */
-function reservedSql(alias: string): string {
-  return `EXISTS (SELECT 1 FROM gist_sync_state t
-                   WHERE t.gist_id = ${alias}.gist_id
-                     AND t.seal_revision = ${alias}.current_revision)`;
-}
+/**
+ * 区切る文の RETURNING に添える、顔にした版がまだ Gist に届いていない (控えにある) ときの作者。
+ * 届いている・同期していないなら NULL。
+ */
+const UNSYNCED_BY = `(SELECT t.user_id FROM gist_sync_state t
+                       JOIN gist_outbox o ON o.gist_id = t.gist_id
+                      WHERE t.gist_id = sketches.gist_id
+                        AND o.revision = sketches.published_revision) AS unsynced_by`;
 
 /**
  * 30 分保存が無い (区切っていない版のうち、いちばん新しい版が `cutoff` より前に台帳へ
@@ -74,72 +73,79 @@ function bindUsed(
   return statement.bind(...values.slice(0, used));
 }
 
-/** 区切った作品と、新しい顔の版。 */
-export interface SealedSketch {
-  readonly id: string;
+/** 区切りの結果。 */
+export interface SealedEdit {
+  /** 新しい顔の版。 */
   readonly revision: string;
+  /**
+   * 顔にした版がまだ Gist に届いていなければ、その作者。送り手を急ぎで起こす
+   * (`wakeGistSync`)。届いている・同期していないなら null。
+   */
+  readonly unsyncedBy: number | null;
+}
+
+/** まとめて区切った作品 1 件。 */
+export interface SealedSketch extends SealedEdit {
+  readonly id: string;
+}
+
+interface SealedRow {
+  readonly id: string;
+  readonly published_revision: string | null;
+  readonly unsynced_by: number | null;
+}
+
+function toSealed(row: SealedRow): SealedSketch[] {
+  return row.published_revision === null
+    ? []
+    : [
+        {
+          id: row.id,
+          revision: row.published_revision,
+          unsyncedBy: row.unsynced_by,
+        },
+      ];
 }
 
 /**
- * 区切りの結果。
- *
- * - `sealed`: 区切った。`revision` が新しい顔の版
- * - `deferred`: 作者の最新がまだ Gist に無いので、届いたら区切る予約にした。`userId` (作者) の
- *   送り手を急ぎで起こす (`wakeGistSync`)
- * - null: 区切る版が無い (条件に当たらなかった)
- */
-export type SealResult =
-  | { readonly kind: "sealed"; readonly revision: string }
-  | { readonly kind: "deferred"; readonly userId: number }
-  | null;
-
-/**
  * 作品 1 件の区切り。`condition` は `s` (作品) についての追加の条件。`values` は `?1` が作品の ID、
- * `?2` が時刻、`?3` 以降は `condition` が使う。区切る文・予約の文・急ぎの印の文を 1 つの batch (トランザクション) で流す。
- * 区切る文と予約の文の条件は「作者の最新が控えにあるか」で排他で、どちらか片方しか当たらない。
+ * `?2` が時刻、`?3` 以降は `condition` が使う。区切る文・急ぎの印の文・予約を消す文を 1 つの
+ * batch (トランザクション) で流す。区切る版が無ければ null。
  */
 async function sealOne(
   db: D1Database,
   condition: string,
   values: readonly unknown[],
   touch: boolean
-): Promise<SealResult> {
+): Promise<SealedEdit | null> {
   const statement = (sql: string) => bindUsed(db.prepare(sql), sql, values);
-  const [sealed, deferred] = await db.batch<{
-    published_revision?: string | null;
-    user_id?: number;
-  }>([
+  const [sealed] = await db.batch<SealedRow>([
     statement(
       `UPDATE sketches
           SET ${SEAL_ASSIGNMENTS}${touch ? ", updated_at = ?2" : ""}
         WHERE id = ?1
           AND EXISTS (SELECT 1 FROM sketches s
-                       WHERE s.id = sketches.id AND ${unsealedSql("s")}
-                         AND NOT ${unsyncedSql("s")}${condition})
-        RETURNING published_revision`
-    ),
-    statement(
-      `UPDATE gist_sync_state
-          SET seal_revision = (SELECT s.current_revision FROM sketches s WHERE s.id = ?1),
-              updated_at = ?2
-        WHERE gist_id = (SELECT s.gist_id FROM sketches s
-                          WHERE s.id = ?1 AND ${unsealedSql("s")}
-                            AND ${unsyncedSql("s")}${condition})
-        RETURNING user_id`
+                       WHERE s.id = sketches.id AND ${unsealedSql("s")}${condition})
+        RETURNING id, published_revision, ${UNSYNCED_BY}`
     ),
     statement(
       `UPDATE gist_outbox SET urgent = 1
         WHERE urgent = 0
-          AND (gist_id, revision) IN (
-            SELECT t.gist_id, t.seal_revision FROM gist_sync_state t
-              JOIN sketches s ON s.gist_id = t.gist_id
-             WHERE s.id = ?1)`
+          AND (gist_id, revision) = (
+            SELECT s.gist_id, s.published_revision FROM sketches s WHERE s.id = ?1)`
+    ),
+    statement(
+      `UPDATE gist_sync_state SET seal_revision = NULL
+        WHERE seal_revision IS NOT NULL
+          AND gist_id = (SELECT s.gist_id FROM sketches s
+                          WHERE s.id = ?1
+                            AND s.published_revision IS s.current_revision)`
     ),
   ]);
-  const revision = sealed?.results[0]?.published_revision ?? null;
-  if (revision !== null) return { kind: "sealed", revision };
-  const userId = deferred?.results[0]?.user_id;
-  return userId === undefined ? null : { kind: "deferred", userId };
+  const [result] = (sealed?.results ?? []).flatMap(toSealed);
+  return result === undefined
+    ? null
+    : { revision: result.revision, unsyncedBy: result.unsyncedBy };
 }
 
 /**
@@ -148,16 +154,13 @@ async function sealOne(
  * `touch` なら一覧の並び (`updated_at`) も進める。エディタの保存は並びを動かさないので
  * (`files.ts`)、編集の回が終わって顔が変わった時点で「最後に手を入れた」ことにする。
  * 取り込み・再検証などエディタの外で版が進んだ経路は、今までどおり並びを動かさない。
- *
- * 予約は、もう予約してある版でも書き直して `deferred` を返す (作者が区切りを示した操作なので、
- * 送り手を必ず起こす)。
  */
 export async function sealEdit(
   db: D1Database,
   sketchId: string,
   now: number,
   options: { readonly touch: boolean } = { touch: true }
-): Promise<SealResult> {
+): Promise<SealedEdit | null> {
   return sealOne(db, "", [sketchId, now], options.touch);
 }
 
@@ -166,28 +169,20 @@ export async function sealEdit(
  *
  * 作者がエディタを開いている間、Durable Object の alarm (60 秒ごと) が呼ぶ。読んでから
  * 書くと往復が増えるので、条件ごと UPDATE にしてある (区切る版が無ければ空振りする)。
- * もう予約してある版は予約し直さない (60 秒ごとに送り手を起こさない)。
  */
 export async function sealEditIfIdle(
   db: D1Database,
   sketchId: string,
   cutoff: number,
   now: number
-): Promise<SealResult> {
+): Promise<SealedEdit | null> {
   return sealOne(
     db,
     `
-                           AND ${idleSql("s", "?3")} AND NOT ${reservedSql("s")}`,
+                           AND ${idleSql("s", "?3")}`,
     [sketchId, now, cutoff],
     true
   );
-}
-
-/** まとめて区切った結果。 */
-export interface IdleSealBatch {
-  readonly sealed: readonly SealedSketch[];
-  /** 届いたら区切る予約にした作品の作者 (重なりうる)。送り手を急ぎで起こす。 */
-  readonly deferredUsers: readonly number[];
 }
 
 /**
@@ -195,62 +190,41 @@ export interface IdleSealBatch {
  *
  * Durable Object が区切り損ねたもの (DO の書き込みが落ちた・この列ができる前に
  * 始まっていた編集の回) を区切る。作者がまだエディタを開いていても、30 分保存が無ければ
- * 区切ってよい (区切りの定義どおり)。区切る文と予約の文は、それぞれ `limit` 件まで。
+ * 区切ってよい (区切りの定義どおり)。前の版のコードが「届いたら区切る」予約にしたまま残した
+ * 作品も、まだ区切っていないのでここで区切る。1 回に `limit` 件まで。
  */
 export async function sealIdleEdits(
   db: D1Database,
   cutoff: number,
   now: number,
   limit: number
-): Promise<IdleSealBatch> {
-  const [sealed, deferred] = await db.batch<{
-    id?: string;
-    published_revision?: string | null;
-    user_id?: number;
-  }>([
+): Promise<SealedSketch[]> {
+  const [sealed] = await db.batch<SealedRow>([
     db
       .prepare(
         `UPDATE sketches
             SET ${SEAL_ASSIGNMENTS}, updated_at = ?1
           WHERE id IN (SELECT s.id FROM sketches s
                         WHERE ${unsealedSql("s")} AND ${idleSql("s", "?2")}
-                          AND NOT ${unsyncedSql("s")}
                         LIMIT ?3)
             AND ${unsealedSql("sketches")}
-          RETURNING id, published_revision`
-      )
-      .bind(now, cutoff, limit),
-    db
-      .prepare(
-        `UPDATE gist_sync_state
-            SET seal_revision = (SELECT s.current_revision FROM sketches s
-                                  WHERE s.gist_id = gist_sync_state.gist_id),
-                updated_at = ?1
-          WHERE gist_id IN (SELECT s.gist_id FROM sketches s
-                             WHERE ${unsealedSql("s")} AND ${idleSql("s", "?2")}
-                               AND ${unsyncedSql("s")} AND NOT ${reservedSql("s")}
-                             LIMIT ?3)
-          RETURNING user_id`
+          RETURNING id, published_revision, ${UNSYNCED_BY}`
       )
       .bind(now, cutoff, limit),
     db.prepare(
       `UPDATE gist_outbox SET urgent = 1
         WHERE urgent = 0
-          AND (gist_id, revision) IN (
-            SELECT t.gist_id, t.seal_revision FROM gist_sync_state t
-             WHERE t.seal_revision IS NOT NULL)`
+          AND EXISTS (SELECT 1 FROM sketches s
+                       WHERE s.gist_id = gist_outbox.gist_id
+                         AND s.published_revision = gist_outbox.revision)`
+    ),
+    db.prepare(
+      `UPDATE gist_sync_state SET seal_revision = NULL
+        WHERE seal_revision IS NOT NULL
+          AND EXISTS (SELECT 1 FROM sketches s
+                       WHERE s.gist_id = gist_sync_state.gist_id
+                         AND s.published_revision IS s.current_revision)`
     ),
   ]);
-  return {
-    sealed: (sealed?.results ?? []).flatMap((row) =>
-      row.id === undefined ||
-      row.published_revision === null ||
-      row.published_revision === undefined
-        ? []
-        : [{ id: row.id, revision: row.published_revision }]
-    ),
-    deferredUsers: (deferred?.results ?? []).flatMap((row) =>
-      row.user_id === undefined ? [] : [row.user_id]
-    ),
-  };
+  return (sealed?.results ?? []).flatMap(toSealed);
 }

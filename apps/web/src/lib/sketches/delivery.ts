@@ -40,6 +40,7 @@ import {
   openGistRevision,
   type HistorySubject,
 } from "./older-revisions";
+import { findReplacement } from "./revision-aliases";
 import { findRevision } from "./revision-log";
 import { getRevision } from "./revision-store";
 import { isSealedAt, type Sketch } from "./sketch";
@@ -385,6 +386,10 @@ export type RevisionContent =
  * (#701 / ADR 0109 決定 3 — `older-revisions.ts`)。今の Gist を取る埋め合わせとは別の道で、
  * 一覧に載っていない SHA では GitHub の中身の API を呼ばない。`history` を渡さない
  * 呼び出し (スタジオの差分) は今までどおり台帳と R2 だけで閉じる。
+ *
+ * **返す版 (`revision`) は、頼んだ版と違うことがある。** 競合の解消で付け直され、旧い版のコピーが
+ * もう無い版は、付け直した後の版を返す (#1173 — `revision-aliases.ts`)。旧い版の中身だと偽らない
+ * よう、新しい ID を添える。
  */
 export async function resolveRevisionContent(
   gistId: string,
@@ -400,6 +405,18 @@ export async function resolveRevisionContent(
     // 取りに行くのは Gist の一覧で作品の顔より古い位置に見つかった SHA だけ。
     if (history === undefined || history === null || history.gistId !== gistId)
       return { kind: "unknown" };
+    // 付け直した版の旧い ID は Gist にも無い。付け直した後の版を開く (#1173)。引いた先は
+    // 辿り切った版なので、もう一度辿ることはない。
+    const replacement = await findReplacement(env.DB, gistId, revision);
+    if (replacement !== null && replacement !== revision) {
+      return resolveRevisionContent(
+        gistId,
+        replacement,
+        visibleThrough,
+        history,
+        sketch
+      );
+    }
     const opened = await openGistRevision(
       defaultOlderRevisionsDeps(),
       history,

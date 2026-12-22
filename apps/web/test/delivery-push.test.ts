@@ -7,6 +7,8 @@
  * 対照として、同期していない作品では同じ手順で Gist を読みに行く (このテストが再検証を
  * 踏めていること) も見る。
  *
+ * あわせて、競合の解消で ID の変わった版 (#1173) を旧い ID で開いたときの行き先も見る。
+ *
  * E2E では踏めない: 保存のたびに確かめた時刻が進み、再検証は 10 分後まで起きない。
  */
 
@@ -15,7 +17,13 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { startSync } from "../src/lib/sketches/gist-outbox";
-import { resolveSketchContent } from "../src/lib/sketches/delivery";
+import {
+  resolveRevisionContent,
+  resolveSketchContent,
+} from "../src/lib/sketches/delivery";
+import { historySubject } from "../src/lib/sketches/older-revisions";
+import { recordRevisionAlias } from "../src/lib/sketches/revision-aliases";
+import { recordRevision } from "../src/lib/sketches/revision-log";
 import { putRevision } from "../src/lib/sketches/revision-store";
 import { getSketch } from "../src/lib/sketches/store";
 
@@ -159,5 +167,55 @@ describe("閲覧時の再検証 (#1014)", () => {
 
     expect(gistReads).toBeGreaterThan(0);
     expect(row().current_revision).toBe(SYNCED);
+  });
+});
+
+describe("付け直した版を旧い ID で開く (#1173)", () => {
+  const OLD = "3".repeat(40);
+
+  /** OLD を LATEST に付け直す。LATEST は時刻 1000 に台帳へ載った。 */
+  async function replaceOld(): Promise<void> {
+    await startSync(db, GIST, OWNER, SYNCED, NOW);
+    await recordRevision(db, GIST, LATEST, [], 1_000);
+    await recordRevisionAlias(db, GIST, OLD, LATEST).run();
+  }
+  async function open(visibleThrough: number | null) {
+    const sketch = await getSketch(db, SKETCH);
+    if (sketch === null) throw new Error("作品が無い");
+    return resolveRevisionContent(
+      GIST,
+      OLD,
+      visibleThrough,
+      historySubject(sketch),
+      sketch
+    );
+  }
+
+  it("旧い版のコピーがある間は、旧い版の中身をそのまま出す", async () => {
+    await replaceOld();
+    await recordRevision(db, GIST, OLD, [], 500);
+    await putRevision(mocks.env.CONTENT as R2Bucket, GIST, OLD, {
+      "sketch.js": "// old\n",
+    });
+    expect(await open(1_000)).toMatchObject({
+      kind: "ready",
+      revision: OLD,
+      files: { "sketch.js": "// old\n" },
+    });
+  });
+
+  it("コピーが片付いた後は、付け直した版を新しい ID で返す", async () => {
+    await replaceOld();
+    expect(await open(1_000)).toMatchObject({
+      kind: "ready",
+      revision: LATEST,
+      files: { "sketch.js": "// latest\n" },
+    });
+    expect(gistReads).toBe(0);
+  });
+
+  it("付け直した版がまだ伏せられていれば、無い版と同じに断る", async () => {
+    await replaceOld();
+    expect(await open(999)).toEqual({ kind: "unknown" });
   });
 });

@@ -16,7 +16,7 @@ import {
   listRevisions,
   recordRevision,
 } from "../src/lib/sketches/revision-log";
-import { completeSync } from "../src/lib/sketches/gist-outbox";
+import { completeSync, stopSync } from "../src/lib/sketches/gist-outbox";
 import {
   sealEdit,
   sealEditIfIdle,
@@ -51,8 +51,9 @@ const MINUTE = 60_000;
 const REV1 = "1".repeat(40);
 const REV2 = "2".repeat(40);
 
-/** 区切った結果。 */
-const sealedAt = (revision: string) => ({ kind: "sealed", revision }) as const;
+/** 区切った結果。`unsyncedBy` は、顔にした版がまだ Gist に無いときの作者。 */
+const sealedAt = (revision: string, unsyncedBy: number | null = null) =>
+  ({ revision, unsyncedBy }) as const;
 
 let sqlite: DatabaseSync;
 let db: D1Database;
@@ -207,17 +208,11 @@ describe("30 分保存が無いときの区切り", () => {
     await save(OTHER, "gist-other", "o1", 40 * MINUTE);
 
     const result = await sealIdleEdits(db, 30 * MINUTE, 60 * MINUTE, 10);
-    expect(result).toEqual({
-      sealed: [{ id: ID, revision: REV1 }],
-      deferredUsers: [],
-    });
+    expect(result).toEqual([{ id: ID, ...sealedAt(REV1) }]);
     expect((await sketch(OTHER)).publishedRevision).toBeNull();
 
     // 区切った作品はもう区切らない。
-    expect(await sealIdleEdits(db, 30 * MINUTE, 60 * MINUTE, 10)).toEqual({
-      sealed: [],
-      deferredUsers: [],
-    });
+    expect(await sealIdleEdits(db, 30 * MINUTE, 60 * MINUTE, 10)).toEqual([]);
   });
 
   it("sealIdleEdits: 上限で切る", async () => {
@@ -225,13 +220,13 @@ describe("30 分保存が無いときの区切り", () => {
     await save(ID, GIST, REV1, 1 * MINUTE);
     await save(OTHER, "gist-other", "o1", 2 * MINUTE);
     for (let round = 0; round < 2; round += 1) {
-      const { sealed } = await sealIdleEdits(db, 30 * MINUTE, 60 * MINUTE, 1);
+      const sealed = await sealIdleEdits(db, 30 * MINUTE, 60 * MINUTE, 1);
       expect(sealed).toHaveLength(1);
     }
   });
 });
 
-describe("Gist へ後から送る作品 (#1017): 顔は Gist に届いた版に限る", () => {
+describe("Gist へ後から送る作品 (#1173): 区切りは Gist への同期を待たない", () => {
   const REV3 = "3".repeat(40);
 
   /** 同期を始める (届いた先端は REV1)。 */
@@ -260,6 +255,11 @@ describe("Gist へ後から送る作品 (#1017): 顔は Gist に届いた版に�
       .run(GIST, revision, parent, at);
   }
 
+  /** 前の版のコードが残した「届いたら区切る」予約 (#1017)。 */
+  const reserve = (revision: string) =>
+    sqlite
+      .prepare("UPDATE gist_sync_state SET seal_revision = ? WHERE gist_id = ?")
+      .run(revision, GIST);
   const reserved = () =>
     (
       sqlite
@@ -275,123 +275,114 @@ describe("Gist へ後から送る作品 (#1017): 顔は Gist に届いた版に�
         .get(GIST, revision) as { urgent: number } | undefined
     )?.urgent;
 
-  it("作者の最新がもう Gist にあれば、今どおり区切る", async () => {
+  it("作者の最新がもう Gist にあれば区切るだけで、送り手は起こさない", async () => {
     await startSync();
     expect(await sealEdit(db, ID, 2_000)).toEqual(sealedAt(REV1));
-    expect(reserved()).toBeNull();
   });
 
-  it("作者の最新がまだ控えにあれば区切らず、届いたら区切る予約にして急ぎにする", async () => {
+  it("作者の最新がまだ控えにあっても、その版で区切って急ぎにする", async () => {
     await startSync();
     await sealEdit(db, ID, 1_500);
     await savePending(REV2, REV1, 2_000);
 
-    expect(await sealEdit(db, ID, 3_000)).toEqual({
-      kind: "deferred",
-      userId: OWNER,
-    });
-    const face = await sketch();
-    expect(face.publishedRevision).toBe(REV1);
-    expect(face.sealedThrough).toBe(1_000);
-    expect(reserved()).toBe(REV2);
-    expect(urgent(REV2)).toBe(1);
-  });
-
-  it("予約の版が届いたら、その版で区切って返し、予約を消す", async () => {
-    await startSync();
-    await savePending(REV2, REV1, 2_000);
-    await sealEdit(db, ID, 3_000);
-
-    expect(await completeSync(db, GIST, REV1, [REV2], 4_000)).toEqual({
-      id: ID,
-      revision: REV2,
-    });
+    expect(await sealEdit(db, ID, 3_000)).toEqual(sealedAt(REV2, OWNER));
     const face = await sketch();
     expect(face.publishedRevision).toBe(REV2);
     // 時計ではなく、区切った版が台帳に載った時刻。
     expect(face.sealedThrough).toBe(2_000);
-    expect(face.updatedAt).toBe(4_000);
-    expect(reserved()).toBeNull();
+    expect(face.updatedAt).toBe(3_000);
+    expect(urgent(REV2)).toBe(1);
   });
 
-  it("作者が続けて書いても、届いたのが予約の版ならその版で区切る", async () => {
+  it("同期を止めた Gist でも区切る", async () => {
+    await startSync();
+    await savePending(REV2, REV1, 2_000);
+    await stopSync(db, GIST, "diverged", null, 2_500);
+
+    await sealEdit(db, ID, 3_000);
+    expect((await sketch()).publishedRevision).toBe(REV2);
+  });
+
+  it("区切った後に書いた版は、次の区切りまで伏せる", async () => {
     await startSync();
     await savePending(REV2, REV1, 2_000);
     await sealEdit(db, ID, 3_000);
     await savePending(REV3, REV2, 4_000);
 
-    expect(await completeSync(db, GIST, REV1, [REV2], 5_000)).toEqual({
-      id: ID,
-      revision: REV2,
-    });
     const face = await sketch();
     expect(face.publishedRevision).toBe(REV2);
     expect(face.currentRevision).toBe(REV3);
     expect(face.sealedThrough).toBe(2_000);
+    expect(urgent(REV3)).toBe(0);
   });
 
-  it("後の区切りは予約を上書きし、その版が届くまで区切らない", async () => {
+  it("遅れて届いた古い版は、先へ進んだ顔を戻さない", async () => {
     await startSync();
     await savePending(REV2, REV1, 2_000);
-    await sealEdit(db, ID, 3_000);
+    // 前の版のコードが REV2 を予約したまま、作者が続けて書いて区切った。
+    reserve(REV2);
     await savePending(REV3, REV2, 4_000);
-    await sealEdit(db, ID, 5_000);
-    expect(reserved()).toBe(REV3);
-    expect(urgent(REV3)).toBe(1);
+    expect(await sealEdit(db, ID, 5_000)).toEqual(sealedAt(REV3, OWNER));
+    expect(reserved()).toBeNull();
+    const before = await sketch();
 
-    expect(await completeSync(db, GIST, REV1, [REV2], 6_000)).toBeNull();
-    expect((await sketch()).publishedRevision).toBeNull();
-    expect(reserved()).toBe(REV3);
+    await completeSync(db, GIST, REV1, [REV2], 6_000);
+    await completeSync(db, GIST, REV2, [REV3], 7_000);
 
-    expect(await completeSync(db, GIST, REV2, [REV3], 7_000)).toEqual({
-      id: ID,
-      revision: REV3,
-    });
+    expect(await sketch()).toEqual(before);
+  });
+
+  it("前の版のコードが残した予約は、届いても区切らない (次の区切りが最新の版で区切る)", async () => {
+    await startSync();
+    await sealEdit(db, ID, 1_500);
+    await savePending(REV2, REV1, 10 * MINUTE);
+    reserve(REV2);
+
+    await completeSync(db, GIST, REV1, [REV2], 11 * MINUTE);
+    expect((await sketch()).publishedRevision).toBe(REV1);
+
+    const sealed = await sealIdleEdits(db, 30 * MINUTE, 60 * MINUTE, 10);
+    expect(sealed).toEqual([{ id: ID, ...sealedAt(REV2) }]);
     expect(reserved()).toBeNull();
   });
 
-  it("先端が動いていて届けられなかった回は区切らない", async () => {
-    await startSync();
-    await savePending(REV2, REV1, 2_000);
-    await sealEdit(db, ID, 3_000);
-
-    expect(await completeSync(db, GIST, REV3, [REV2], 4_000)).toBeNull();
-    expect((await sketch()).publishedRevision).toBeNull();
-    expect(reserved()).toBe(REV2);
-  });
-
-  it("sealEditIfIdle: 30 分保存が無ければ予約し、もう予約した版は予約し直さない", async () => {
+  it("sealEditIfIdle: 30 分保存が無ければ、控えにある版でも区切る", async () => {
     await startSync();
     await savePending(REV2, REV1, 10 * MINUTE);
 
     expect(await sealEditIfIdle(db, ID, 10 * MINUTE - 1, 50 * MINUTE)).toBe(
       null
     );
-    expect(reserved()).toBeNull();
-    expect(await sealEditIfIdle(db, ID, 20 * MINUTE, 50 * MINUTE)).toEqual({
-      kind: "deferred",
-      userId: OWNER,
-    });
-    expect(reserved()).toBe(REV2);
+    expect((await sketch()).publishedRevision).toBeNull();
+    expect(await sealEditIfIdle(db, ID, 20 * MINUTE, 50 * MINUTE)).toEqual(
+      sealedAt(REV2, OWNER)
+    );
     expect(await sealEditIfIdle(db, ID, 20 * MINUTE, 51 * MINUTE)).toBeNull();
   });
 
-  it("sealIdleEdits: 予約にした作品の作者を返し、急ぎにする。2 回目は返さない", async () => {
+  it("sealIdleEdits: 控えにある版でも区切って急ぎにし、作者を返す", async () => {
     await startSync();
     await savePending(REV2, REV1, 10 * MINUTE);
 
-    expect(await sealIdleEdits(db, 30 * MINUTE, 60 * MINUTE, 10)).toEqual({
-      sealed: [],
-      deferredUsers: [OWNER],
-    });
-    expect(reserved()).toBe(REV2);
+    expect(await sealIdleEdits(db, 30 * MINUTE, 60 * MINUTE, 10)).toEqual([
+      { id: ID, ...sealedAt(REV2, OWNER) },
+    ]);
     expect(urgent(REV2)).toBe(1);
-    expect((await sketch()).publishedRevision).toBeNull();
+    expect(await sealIdleEdits(db, 30 * MINUTE, 60 * MINUTE, 10)).toEqual([]);
+  });
 
-    expect(await sealIdleEdits(db, 30 * MINUTE, 60 * MINUTE, 10)).toEqual({
-      sealed: [],
-      deferredUsers: [],
-    });
+  it("限定公開の作品は、区切っても限定公開のままで一覧に載らない", async () => {
+    await startSync();
+    sqlite
+      .prepare("UPDATE sketches SET visibility = 'unlisted' WHERE id = ?")
+      .run(ID);
+    await savePending(REV2, REV1, 2_000);
+    await sealEdit(db, ID, 3_000);
+
+    const face = await sketch();
+    expect(face.publishedRevision).toBe(REV2);
+    expect(face.visibility).toBe("unlisted");
+    expect((await countListing(db)).listed).toBe(0);
   });
 });
 

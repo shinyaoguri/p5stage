@@ -309,7 +309,7 @@ describe("回ごとの上限", () => {
 
   it("回をまたいだ静止画は、それぞれの回の中で数える", async () => {
     for (const at of range(1, 12)) await saveAndUpload(at);
-    expect((await sealEdit(db, SKETCH, 1_000))?.kind).toBe("sealed");
+    expect(await sealEdit(db, SKETCH, 1_000)).not.toBeNull();
 
     // 区切った後の回は新しく数え始める。前の回の 12 枚と合わせて 24 枚になっても消さない。
     for (const at of range(101, 12)) await saveAndUpload(at);

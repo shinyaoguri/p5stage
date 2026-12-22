@@ -22,8 +22,6 @@ import {
   type GitCommit,
 } from "../github/git-objects";
 
-import { sealAssignments } from "./seal-sql";
-
 /** 作品のファイルのほかに、版のツリーへ入れるもの。 */
 export interface OutboxExtras {
   /** p5stage が書くファイル (`LICENSE`・タイトルファイル)。名前 → 中身。 */
@@ -243,6 +241,83 @@ export async function isPendingRevision(
   return row !== null;
 }
 
+/** 古い版を Gist の一覧から取るときの、同期の側の様子 (`readSyncTip`)。 */
+export interface SyncTip {
+  /** Gist に届いた先端。 */
+  readonly syncedRevision: string;
+  /** 渡した版がまだ Gist に届いていないか。 */
+  readonly pending: boolean;
+}
+
+/**
+ * Gist に届いた先端と、その版がまだ控えにあるかを **1 文で**読む。同期を始めていなければ null。
+ *
+ * 2 文に分けると間に同期が終わりうる。「まだ控えにある」と読んだ後で先へ進んだ先端を読むと、
+ * 伏せている版を「その版より古い」と取り違える。
+ */
+export async function readSyncTip(
+  db: D1Database,
+  gistId: string,
+  revision: string
+): Promise<SyncTip | null> {
+  const row = await db
+    .prepare(
+      `SELECT t.synced_revision,
+              EXISTS (SELECT 1 FROM gist_outbox o
+                       WHERE o.gist_id = t.gist_id AND o.revision = ?2) AS pending
+         FROM gist_sync_state t
+        WHERE t.gist_id = ?1`
+    )
+    .bind(gistId, revision)
+    .first<{ synced_revision: string; pending: number }>();
+  return row === null
+    ? null
+    : { syncedRevision: row.synced_revision, pending: row.pending === 1 };
+}
+
+/** 控えの版 1 つ。時刻は台帳に載った時刻。 */
+export interface PendingRevision {
+  readonly revision: string;
+  readonly createdAt: number;
+}
+
+/**
+ * 控えにある版のうち、台帳で `below` より古いものを新しい順に `limit` 件まで (#1173)。
+ *
+ * 台帳の窓 (最新 N 版) に入りきらない未同期の版を、古い版の一覧に並べるのに使う。
+ * `visibleThrough` は作者以外に見せてよい境 (`listRevisions` と同じ。`undefined` は絞らない)。
+ * `below` が台帳に無ければ空。
+ */
+export async function listPendingBelow(
+  db: D1Database,
+  gistId: string,
+  below: string,
+  limit: number,
+  visibleThrough: number | null | undefined
+): Promise<PendingRevision[]> {
+  if (visibleThrough === null || limit <= 0) return [];
+  const { results } = await db
+    .prepare(
+      `SELECT r.revision, r.created_at
+         FROM gist_revisions r
+        WHERE r.gist_id = ?1
+          AND (r.created_at, r.revision) < (
+                SELECT b.created_at, b.revision FROM gist_revisions b
+                 WHERE b.gist_id = ?1 AND b.revision = ?2)
+          AND r.created_at <= ?3
+          AND EXISTS (SELECT 1 FROM gist_outbox o
+                       WHERE o.gist_id = r.gist_id AND o.revision = r.revision)
+        ORDER BY r.created_at DESC, r.revision DESC
+        LIMIT ?4`
+    )
+    .bind(gistId, below, visibleThrough ?? Number.MAX_SAFE_INTEGER, limit)
+    .all<{ revision: string; created_at: number }>();
+  return results.map((row) => ({
+    revision: row.revision,
+    createdAt: row.created_at,
+  }));
+}
+
 /** 止めていない Gist の控えに、送っていない版がある作者か (ログインで送信を再開する)。 */
 export async function hasPendingSync(
   db: D1Database,
@@ -424,28 +499,14 @@ export async function readOutbox(
   }));
 }
 
-/** 届いた時点で区切った作品と、新しい顔の版 (`seal.ts` の `SealedSketch` と同じ形)。 */
-export interface SealedOnSync {
-  readonly id: string;
-  readonly revision: string;
-}
-
-/** 「届いたら区切る」予約の版 (#1017)。SQL の式。 */
-const RESERVED_SEAL = `(SELECT t.seal_revision FROM gist_sync_state t
-                    WHERE t.gist_id = sketches.gist_id)`;
-
 /**
  * 送った版が Gist に届いた。先端を進め、届いた版だけを控えから消す (1 つのトランザクション)。
  *
  * 消すのは渡された版だけなので、送っている間に足された版は残る。先端が `from` から
  * 動いていれば (作品の削除など) 先端の更新も控えの削除も空振りする。
  *
- * 「届いたら区切る」予約 (`seal_revision` — #1017) の版がもう控えに無ければ、同じトランザクションで
- * その版を作品の顔にし、予約を消す。区切った作品を返す (無ければ null)。呼び出し側が閲覧者へ流す。
- *
- * 区切りは `seal.ts` と同じ列を書く (`sealAssignments`)。サムネイルと一覧に載せない理由は作者の
- * 最新の値を写すので、作者が続けて書いた後に届くと、1 つ先の版の値が顔に付く。今の区切りの
- * 「最新の版のサムネイルが届いていなければ前の 1 枚が残る」と同じ近似で、次の区切りで直る。
+ * **作品の表示には触れない** (#1173)。区切りは同期を待たずに済んでいて (`seal.ts`)、ここで顔を
+ * 書くと、遅れて届いた古い版が先へ進んだ顔を巻き戻しうる。
  */
 export async function completeSync(
   db: D1Database,
@@ -453,20 +514,10 @@ export async function completeSync(
   from: string,
   revisions: readonly string[],
   now: number
-): Promise<SealedOnSync | null> {
+): Promise<void> {
   const to = revisions.at(-1);
-  if (to === undefined) return null;
-  /**
-   * 予約があり、その版がもう控えに無い (届いた)。`?1` は Gist。予約の版は控えにあるときにしか
-   * 書かず、控えから消すのは届いたときだけなので、控えに無ければ届いている。
-   */
-  const reservedDelivered = `EXISTS (
-            SELECT 1 FROM gist_sync_state t
-             WHERE t.gist_id = ?1
-               AND t.seal_revision IS NOT NULL
-               AND NOT EXISTS (SELECT 1 FROM gist_outbox o
-                                WHERE o.gist_id = ?1 AND o.revision = t.seal_revision))`;
-  const results = await db.batch<{ id?: string; published_revision?: string }>([
+  if (to === undefined) return;
+  await db.batch([
     db
       .prepare(
         `UPDATE gist_sync_state SET synced_revision = ?1, updated_at = ?2
@@ -481,27 +532,7 @@ export async function completeSync(
                            WHERE t.gist_id = ?1 AND t.synced_revision = ?3)`
       )
       .bind(gistId, JSON.stringify(revisions), to),
-    db
-      .prepare(
-        `UPDATE sketches
-              SET ${sealAssignments(RESERVED_SEAL, "listing_hold")}, updated_at = ?2
-            WHERE gist_id = ?1 AND current_revision IS NOT NULL
-              AND published_revision IS NOT ${RESERVED_SEAL}
-              AND ${reservedDelivered}
-            RETURNING id, published_revision`
-      )
-      .bind(gistId, now),
-    db
-      .prepare(
-        `UPDATE gist_sync_state SET seal_revision = NULL
-            WHERE gist_id = ?1 AND ${reservedDelivered}`
-      )
-      .bind(gistId),
   ]);
-  const sealed = results[2]?.results[0];
-  return sealed?.id === undefined || sealed.published_revision === undefined
-    ? null
-    : { id: sealed.id, revision: sealed.published_revision };
 }
 
 /** Gist の同期を止め、理由を残す。控えの版は消さない。 */

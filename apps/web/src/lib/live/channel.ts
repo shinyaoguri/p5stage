@@ -959,19 +959,18 @@ export class SketchChannel extends DurableObject<Env> {
           now
         )
       : await sealEdit(this.env.DB, sketchId, now);
-    if (result?.kind === "sealed") {
-      this.#notifyAll(revisionNotice(result.revision));
-    } else if (result?.kind === "deferred") {
-      // 作者の最新がまだ Gist に無い (#1017)。届いたら送り手が区切って顔を流す。予約は書けて
-      // いるので、起こせなくても滞留の網が起こす — 区切りのやり直しには数えない。
-      await wakeGistSync(result.userId, true).catch((error: unknown) => {
-        console.error(
-          "Gist への同期を起こせませんでした",
-          result.userId,
-          error
-        );
-      });
-    }
+    if (result === null) return;
+    this.#notifyAll(revisionNotice(result.revision));
+    if (result.unsyncedBy === null) return;
+    // 顔にした版がまだ Gist に無い (#1173)。作者の送り手を急ぎで起こす。起こせなくても滞留の網が
+    // 起こす — 区切りのやり直しには数えない。
+    await wakeGistSync(result.unsyncedBy, true).catch((error: unknown) => {
+      console.error(
+        "Gist への同期を起こせませんでした",
+        result.unsyncedBy,
+        error
+      );
+    });
   }
 
   /** 閲覧者だけに送る。 */
