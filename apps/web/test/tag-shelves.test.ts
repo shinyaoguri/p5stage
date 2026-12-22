@@ -100,7 +100,7 @@ describe("loadTagShelves", () => {
     insertTagged("particles", MIN_SHELF_CARDS + 1);
     insertTagged("grid", MIN_SHELF_CARDS);
 
-    const { shelves } = await loadTagShelves(db, null);
+    const { shelves } = await loadTagShelves(db, null, true);
 
     expect(shelves.map((shelf) => shelf.tag)).toEqual([
       "noise",
@@ -116,7 +116,7 @@ describe("loadTagShelves", () => {
     insertTagged("noise", MIN_SHELF_CARDS);
     insertTagged("rare", MIN_SHELF_CARDS - 1);
 
-    const { shelves, chips } = await loadTagShelves(db, null);
+    const { shelves, chips } = await loadTagShelves(db, null, true);
 
     expect(shelves.map((shelf) => shelf.tag)).toEqual(["noise"]);
     expect(chips).toEqual(["rare"]);
@@ -128,7 +128,7 @@ describe("loadTagShelves", () => {
     insertTagged("c", TAG_SHELF_LIMIT + 1);
     insertTagged("d", TAG_SHELF_LIMIT);
 
-    const { shelves, chips } = await loadTagShelves(db, null);
+    const { shelves, chips } = await loadTagShelves(db, null, true);
 
     expect(shelves).toHaveLength(TAG_SHELF_COUNT);
     expect(shelves.map((shelf) => shelf.cards.length)).toEqual([
@@ -144,13 +144,16 @@ describe("loadTagShelves", () => {
     insertTagged("mixed", MIN_SHELF_CARDS - 1);
     insertTagged("mixed", 2, "unlisted");
 
-    const { shelves, chips } = await loadTagShelves(db, null);
+    const { shelves, chips } = await loadTagShelves(db, null, true);
 
     expect(shelves).toEqual([]);
     expect(chips).toEqual(["mixed"]);
   });
 
   it("作品が無ければ棚もチップも無い", async () => {
-    expect(await loadTagShelves(db, null)).toEqual({ shelves: [], chips: [] });
+    expect(await loadTagShelves(db, null, true)).toEqual({
+      shelves: [],
+      chips: [],
+    });
   });
 });

@@ -275,7 +275,8 @@ async function serveWeb(
       !url.pathname.startsWith("/api/") &&
       !(
         canUseOperation(request, null, { kind: "stage.view" }) &&
-        canUseOperation(request, null, { kind: "studio.view" })
+        canUseOperation(request, null, { kind: "studio.view" }) &&
+        canUseOperation(request, null, { kind: "live.view" })
       );
     if (restricted) {
       const session = await currentSession(request, Date.now());
@@ -284,6 +285,9 @@ async function serveWeb(
       });
       locals.hideStudios = !canUseOperation(request, session, {
         kind: "studio.view",
+      });
+      locals.hideLive = !canUseOperation(request, session, {
+        kind: "live.view",
       });
     }
     const response = withRuntimeCsp(await next(), url, "web", locals);

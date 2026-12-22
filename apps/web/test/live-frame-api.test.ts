@@ -12,6 +12,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
+import { environmentOrigins } from "@p5stage/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { liveFrameRequest, studioShareRequest } from "../src/lib/live/message";
@@ -53,7 +54,8 @@ const { GET, POST } = await import("../src/pages/api/sketches/[id]/live-frame");
 const { purgeSketchContent } = await import("../src/lib/sketches/purge");
 
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
-const ORIGIN = "https://p5stage.test";
+// 公開の判定 (#1182) が接続先を確かめるので、環境に登録された origin を使う。
+const ORIGIN = environmentOrigins("production").PUBLIC_WEB_ORIGIN;
 const STUDIO = "studio-frame-001";
 const SKETCH = "FrameSketch00001";
 const KEY = `live-frames/${SKETCH}`;
@@ -176,7 +178,7 @@ beforeEach(async () => {
       },
     },
   };
-  Object.assign(env, {
+  Object.assign(env, environmentOrigins("production"), {
     DB: asD1(sqlite),
     CONTENT: bucket,
     LIVE_FRAME_RATE_LIMITER: {

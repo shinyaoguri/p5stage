@@ -56,7 +56,11 @@ import {
   setToolbarButtonLabel,
 } from "../ui/toolbar-button";
 
-import { canStartLive, type AuthorPresenceState } from "./author-presence";
+import {
+  canStartLive,
+  liveScopeOf,
+  type AuthorPresenceState,
+} from "./author-presence";
 
 /** 「共有」が知る作品の状態。 */
 export interface ShareState {
@@ -96,6 +100,12 @@ export interface ShareState {
   readonly studioShareOff: boolean;
   /** サーバが「コレクションの設定で所属者に見せている」と答えたか (#859)。 */
   readonly studioAuto: boolean;
+  /**
+   * 公開の段階が、外へのライブ・スタジオの所属者に見せることを許しているか (#1182)。偽なら
+   * 始める操作を押せなくし、理由を言う。
+   */
+  readonly liveReleased: boolean;
+  readonly studioReleased: boolean;
 }
 
 const INITIAL_STATE: ShareState = {
@@ -113,7 +123,18 @@ const INITIAL_STATE: ShareState = {
   studioShared: false,
   studioShareOff: false,
   studioAuto: false,
+  liveReleased: true,
+  studioReleased: true,
 };
+
+/** 今の公開範囲で始めるライブを、公開の段階が許しているか (#1182)。 */
+export function isLiveReleased(
+  state: Pick<ShareState, "visibility" | "liveReleased" | "studioReleased">
+): boolean {
+  return liveScopeOf(state) === "public"
+    ? state.liveReleased
+    : state.studioReleased;
+}
 
 /**
  * ライブの状態の 1 行。
@@ -157,6 +178,11 @@ export function liveStatusLine(state: ShareState): string {
   if (!state.saved) {
     return "まだ Gist に保存していないので、ライブにできません";
   }
+  if (!isLiveReleased(state)) {
+    return state.liveReleased
+      ? "いまこの環境では、スタジオの所属者にライブを見せられません。編集と保存は続けられます"
+      : "いまこの環境では、ライブを始められません。編集と保存は続けられます";
+  }
   // ライブでない間の保存は、編集の回の区切りまで作者以外に見えない (#679 / ADR 0108)。
   // 保存した途端に見えると思わせないよう、いつ見えるかと、ライブとの違いを言う。
   if (state.visibility === "unlisted") {
@@ -167,7 +193,7 @@ export function liveStatusLine(state: ShareState): string {
 
 /** 「この回はスタジオに見せない」の項目の見え方 (#859)。 */
 export interface StudioShareItemView {
-  /** 出さないか (見せ合うコレクションに結び付いていない・未保存・凍結)。 */
+  /** 出さないか (見せ合うコレクションに結び付いていない・未保存・凍結・公開の段階が許さない)。 */
   readonly hidden: boolean;
   readonly label: string;
   /** 項目の下に添える 1 行。 */
@@ -181,7 +207,12 @@ export interface StudioShareItemView {
  * 止めるのはタブを閉じるまで (次に開けばまた見える) なので、それを言う。
  */
 export function studioShareItemView(state: ShareState): StudioShareItemView {
-  if (!state.studioShared || !state.saved || state.frozen) {
+  if (
+    !state.studioShared ||
+    !state.saved ||
+    state.frozen ||
+    !state.studioReleased
+  ) {
     return { hidden: true, label: SHARE_WORK_STOP_LABEL, note: "" };
   }
   if (state.studioShareOff) {
@@ -201,7 +232,7 @@ export function studioShareItemView(state: ShareState): StudioShareItemView {
 /** ライブを始める・終える項目の見え方 (#691)。 */
 export interface LiveItemView {
   readonly label: string;
-  /** 押せないか (限定公開・凍結・未保存で、ライブを選んでもいないとき)。 */
+  /** 押せないか (限定公開・凍結・未保存・公開の段階が許さない、で、ライブを選んでもいないとき)。 */
   readonly disabled: boolean;
 }
 
@@ -213,7 +244,7 @@ export function liveItemView(state: ShareState): LiveItemView {
   if (state.live) return { label: "ライブを終える", disabled: false };
   return {
     label: "ライブを始める",
-    disabled: !canStartLive(state),
+    disabled: !canStartLive(state) || !isLiveReleased(state),
   };
 }
 

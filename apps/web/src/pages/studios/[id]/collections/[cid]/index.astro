@@ -99,6 +99,10 @@ import {
   sketchPath,
   sketchRevisionPath,
 } from "../../../../../lib/sketches/content";
+import {
+  LIVE_HIDDEN,
+  withoutLive,
+} from "../../../../../lib/sketches/edit-visibility";
 import type {
   Sketch,
   SketchWithOwner,
@@ -130,8 +134,20 @@ const viewerId = session?.user.id ?? null;
 const page = await loadStudioPage(env.DB, id, viewerId);
 if (page === null) return notFound();
 // 見ている人に見えるコレクションだけが返ってくる。無ければ見えないのと同じに扱う。
-const entry = page.collections.find(({ collection }) => collection.id === cid);
-if (entry === undefined) return notFound();
+const found = page.collections.find(({ collection }) => collection.id === cid);
+if (found === undefined) return notFound();
+// ライブを見せない相手には、出された作品をどれもライブでない作品として描く (#1182)。カードだけで
+// なく、大きく見る枠で動かす版 (`focusRevision`) も同じ作品から決まるので、ここで外す。
+const showLive = !Astro.locals.hideLive;
+const entry = showLive
+  ? found
+  : {
+      ...found,
+      entries: found.entries.map((item) => ({
+        ...item,
+        sketch: withoutLive(item.sketch, LIVE_HIDDEN),
+      })),
+    };
 
 const studio = page.studio;
 const collection = entry.collection;
@@ -216,7 +232,7 @@ const codeHidden = (item: StudioPageEntry) =>
  * 出された作品と混ぜて 1 つの格子にする (`collectionTiles`)。
  */
 const working = workingInCollection(
-  await listStudioLiveCandidates(env.DB, studio.id, role),
+  showLive ? await listStudioLiveCandidates(env.DB, studio.id, role) : [],
   entry
 );
 const workingCount = working.length;
@@ -231,7 +247,8 @@ const workingCards = new Map(
 const entryCards = new Map(
   toSketchCards(
     entry.entries.map((item) => item.sketch),
-    thumbnailOrigin
+    thumbnailOrigin,
+    showLive
   ).map((card) => [card.id, card])
 );
 type Tile = CollectionTile<StudioPageEntry, SketchWithOwner>;

@@ -21,6 +21,7 @@ import {
   rejectForeignOrigin,
   requireSession,
 } from "../../../../lib/http/api";
+import { liveSeenBy } from "../../../../lib/live/release";
 import { isSketchId } from "../../../../lib/sketches/id";
 import { checkLikeRateLimit } from "../../../../lib/sketches/like-rate-limit";
 import {
@@ -79,8 +80,10 @@ async function change(
   const id = params.id ?? "";
   if (!isSketchId(id)) return notFound();
 
+  // 顔の無い作品に付けられるのはライブ中だけ。見せない相手にはライブでない作品として扱う (#1182)。
+  const sketch = await getSketch(env.DB, id);
   const plan = planReaction(
-    await getSketch(env.DB, id),
+    sketch && (await liveSeenBy(request, sketch)),
     auth.session.user.id,
     action
   );

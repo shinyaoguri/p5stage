@@ -43,6 +43,7 @@ export async function loadRelatedShelves(
   db: D1Database,
   sketch: RelatedSubject,
   thumbnailOrigin: string | null,
+  showLive: boolean,
   limit: number = RELATED_SHELF_LIMIT
 ): Promise<RelatedShelf[]> {
   const [derivatives, byOwner, byTag] = await Promise.all([
@@ -55,20 +56,20 @@ export async function loadRelatedShelves(
     {
       kind: "derivatives",
       heading: "この作品の派生",
-      cards: toSketchCards(derivatives, thumbnailOrigin),
+      cards: toSketchCards(derivatives, thumbnailOrigin, showLive),
       moreHref: null,
     },
     {
       kind: "owner",
       heading: `${sketch.ownerLogin} の他の作品`,
-      cards: toSketchCards(byOwner, thumbnailOrigin),
+      cards: toSketchCards(byOwner, thumbnailOrigin, showLive),
       // 棚が満ちているときだけ、続きがありうるので作者のページへ送る。
       moreHref: byOwner.length >= limit ? userPath(sketch.ownerLogin) : null,
     },
     {
       kind: "tag",
       heading: "同じタグの作品",
-      cards: toSketchCards(byTag, thumbnailOrigin),
+      cards: toSketchCards(byTag, thumbnailOrigin, showLive),
       // 続きはタグごとの一覧にあるが、タグは複数ありうるので 1 つに決めない
       // (タグのリンクは本文のタグの行にある)。
       moreHref: null,

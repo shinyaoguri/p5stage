@@ -14,7 +14,7 @@ import {
 import { isStudioLive, showsLiveMark } from "../live/presence";
 
 import { sketchPath } from "./content";
-import { viewerFaceOf } from "./edit-visibility";
+import { LIVE_HIDDEN, viewerFaceOf, withoutLive } from "./edit-visibility";
 import { faceOf, latestAsFace, type SketchWithOwner } from "./sketch";
 
 /** カード 1 枚に要る値。ここから先は見た目の話 (SketchGrid.astro)。 */
@@ -133,16 +133,21 @@ function playbackOfFace(sketch: SketchWithOwner): CardPlayback | null {
  * 出ない (ADR 0014) ため。撮れていない作品 (`thumbnailRevision` が NULL) や、
  * 配信オリジンが未設定の環境では null に倒す — サムネイルが無くても一覧は成立するので、
  * 壊れた画像を出すより諦める方がよい。
+ *
+ * `showLive` はこの人にライブを見せてよいか (#1182。画面では `!Astro.locals.hideLive`)。偽なら
+ * 印を付けず、サムネイルと動かす版も作品の顔にする。渡し忘れて漏らさないよう省略できない。
  */
 export function toSketchCards(
   sketches: readonly SketchWithOwner[],
-  thumbnailOrigin: string | null
+  thumbnailOrigin: string | null,
+  showLive: boolean
 ): SketchCard[] {
   const absolute = (path: string): string | null =>
     thumbnailOrigin === null ? null : new URL(path, thumbnailOrigin).href;
-  return sketches.map((sketch) =>
-    cardOf(sketch, viewerFaceOf(sketch), absolute)
-  );
+  return sketches.map((stored) => {
+    const sketch = showLive ? stored : withoutLive(stored, LIVE_HIDDEN);
+    return cardOf(sketch, viewerFaceOf(sketch), absolute);
+  });
 }
 
 /**

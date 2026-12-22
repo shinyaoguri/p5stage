@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   broadcastNotice,
   LIVE_BUSY_CODE,
+  LIVE_UNAVAILABLE_REASON,
   reactionNotice,
   reactionsNotice,
   revisionNotice,
@@ -77,9 +78,9 @@ class FakeSocket {
     this.#emit("message", { data });
   }
 
-  drop(code = 1006): void {
+  drop(code = 1006, reason = ""): void {
     this.readyState = 3;
-    this.#emit("close", { code });
+    this.#emit("close", { code, reason });
   }
 }
 
@@ -348,6 +349,30 @@ describe("LiveClient", () => {
     socket().open();
 
     socket().drop(LIVE_BUSY_CODE);
+
+    await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 3);
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(states.at(-1)).toBe("off");
+  });
+
+  it("この環境でライブを見られなければ、繋ぎ直さず「ライブ」の印も外す (#1182)", async () => {
+    vi.useFakeTimers();
+    const broadcasts: [boolean, number | null][] = [];
+    const states: LiveState[] = [];
+    new LiveClient({
+      sketchId: SKETCH_ID,
+      revision: CURRENT,
+      applyRevision: () => Promise.resolve(),
+      onState: (state) => states.push(state),
+      onBroadcast: (live, viewers) => broadcasts.push([live, viewers]),
+    });
+    socket().open();
+    socket().receive(broadcastNotice(true, 2));
+    // 混雑で断られたときは印に触らない (作品はまだライブ中かもしれない)。
+    socket().drop(LIVE_BUSY_CODE, "busy");
+    expect(broadcasts).toEqual([[true, 2]]);
+    socket().drop(LIVE_BUSY_CODE, LIVE_UNAVAILABLE_REASON);
+    expect(broadcasts.at(-1)).toEqual([false, null]);
 
     await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 3);
     expect(FakeSocket.instances).toHaveLength(1);

@@ -19,6 +19,7 @@ import {
   rejectForeignOrigin,
   requireSession,
 } from "../../../lib/http/api";
+import { liveSeenBy } from "../../../lib/live/release";
 import { userPath } from "../../../lib/sketches/content";
 import { planSketchDeletion } from "../../../lib/sketches/deletion";
 import { sketchForViewer } from "../../../lib/sketches/gist-exposure";
@@ -78,7 +79,8 @@ export const GET: APIRoute = async ({ params, request }) => {
   } catch (error) {
     console.error("sketch: セッションを確かめられませんでした", error);
   }
-  const view = sketchForViewer(sketch, viewer);
+  // ライブを提供していない相手には、ライブでない作品として返す (#1182)。
+  const view = sketchForViewer(await liveSeenBy(request, sketch), viewer);
 
   return Response.json(
     { sketch: view.sketch, gistUrl: view.gistUrl, tags },

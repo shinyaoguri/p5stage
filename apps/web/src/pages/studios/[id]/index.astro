@@ -130,9 +130,13 @@ const reportable = session !== null && role !== "host";
 const thumbnailOrigin = assetsOrigin();
 /**
  * 所属者のライブ中の作品 (#534 / #917)。「いま書いています」の棚と、フォルダの
- * 「N 人が作業中」が同じ候補から選ぶ。所属していなければ問い合わせない (空)。
+ * 「N 人が作業中」が同じ候補から選ぶ。所属していなければ問い合わせない (空)。ライブを
+ * 見せない相手にも問い合わせない (#1182)。
  */
-const liveCandidates = await listStudioLiveCandidates(env.DB, studio.id, role);
+const showLive = !Astro.locals.hideLive;
+const liveCandidates = showLive
+  ? await listStudioLiveCandidates(env.DB, studio.id, role)
+  : [];
 /**
  * 「いま書いています」(#534 / ADR 0090)。所属者がいまライブで書いている作品のうち、見える
  * コレクションに出された作品と、その雛形から派生した作品。所属者にだけ出し、0 件なら
@@ -154,7 +158,8 @@ const folders: CollectionFolder[] = page.collections.map((entry) => {
   const { shown, rest } = folderThumbnails(
     toSketchCards(
       newest.map((item) => item.sketch),
-      thumbnailOrigin
+      thumbnailOrigin,
+      showLive
     )
   );
   return {

@@ -269,7 +269,7 @@ describe("loadRelatedShelves", () => {
     insert("mine");
     insert("theirs", { owner: OTHER, tags: ["noise"] });
 
-    const shelves = await loadRelatedShelves(db, subject, null);
+    const shelves = await loadRelatedShelves(db, subject, null, true);
 
     expect(
       shelves.map((shelf) => [
@@ -285,12 +285,14 @@ describe("loadRelatedShelves", () => {
   });
 
   it("空の棚は出さず、3 つとも空なら空の配列を返す", async () => {
-    expect(await loadRelatedShelves(db, subject, null)).toEqual([]);
+    expect(await loadRelatedShelves(db, subject, null, true)).toEqual([]);
 
     insert("theirs", { owner: OTHER, tags: ["circle"] });
 
     expect(
-      (await loadRelatedShelves(db, subject, null)).map((shelf) => shelf.kind)
+      (await loadRelatedShelves(db, subject, null, true)).map(
+        (shelf) => shelf.kind
+      )
     ).toEqual(["tag"]);
   });
 
@@ -298,12 +300,12 @@ describe("loadRelatedShelves", () => {
     insert("a", { updatedAt: 1 });
     insert("b", { updatedAt: 2 });
 
-    const full = await loadRelatedShelves(db, subject, null, 2);
+    const full = await loadRelatedShelves(db, subject, null, true, 2);
     expect(full.find((shelf) => shelf.kind === "owner")?.moreHref).toBe(
       "/@author"
     );
 
-    const roomy = await loadRelatedShelves(db, subject, null, 3);
+    const roomy = await loadRelatedShelves(db, subject, null, true, 3);
     expect(roomy.find((shelf) => shelf.kind === "owner")?.moreHref).toBeNull();
   });
 });

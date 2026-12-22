@@ -24,6 +24,7 @@ import {
 } from "../../../../../lib/http/api";
 import { setLiveReactions } from "../../../../../lib/live/presence-store";
 import { readReactionsToggle } from "../../../../../lib/live/reactions";
+import { liveAccess, liveUnavailable } from "../../../../../lib/live/release";
 import { isSketchId } from "../../../../../lib/sketches/id";
 
 export const prerender = false;
@@ -49,6 +50,11 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
   const enabled = readReactionsToggle(parsed.body);
   if (enabled === null) {
     return jsonError(400, "invalid_input", "enabled は true か false です");
+  }
+
+  // 受け付けを切るのは狭める操作なので、配信の段階が戻っていても通す (#1182)。
+  if (enabled && !liveAccess(request, auth.session).broadcast) {
+    return liveUnavailable();
   }
 
   const written = await setLiveReactions(

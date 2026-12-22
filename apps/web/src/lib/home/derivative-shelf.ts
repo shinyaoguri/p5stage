@@ -72,9 +72,10 @@ export function pickDerivativeShelf(
 export async function loadDerivativeShelf(
   db: D1Database,
   now: number,
-  thumbnailOrigin: string | null
+  thumbnailOrigin: string | null,
+  showLive: boolean
 ): Promise<readonly DerivativeRow<SketchCard>[] | null> {
-  const key = encodeURIComponent(JSON.stringify([thumbnailOrigin]));
+  const key = encodeURIComponent(JSON.stringify([thumbnailOrigin, showLive]));
   const rows = await cachedData("derivative-shelf/" + key, async () => {
     const since = now - DERIVATIVE_WINDOW_MS;
     const originals = await listDerivedOriginals(
@@ -94,7 +95,8 @@ export async function loadDerivativeShelf(
     return picked.flatMap((row) => {
       const [original, ...rest] = toSketchCards(
         [row.original, ...row.derivatives],
-        thumbnailOrigin
+        thumbnailOrigin,
+        showLive
       );
       return original === undefined ? [] : [{ original, derivatives: rest }];
     });

@@ -41,6 +41,12 @@ export const LIVE_PONG = "pong";
 export const LIVE_BUSY_CODE = 4001;
 
 /**
+ * `LIVE_BUSY_CODE` の理由のうち、混雑ではなく「この環境ではライブを見られない」(#1182)。
+ * code を分けないのは、開いたままの古い画面も再接続をやめるようにするため。
+ */
+export const LIVE_UNAVAILABLE_REASON = "unavailable";
+
+/**
  * 「この作品には作者として繋げない」を伝える close code (作者の接続だけ — ADR 0037)。
  *
  * 未保存・凍結した作品に作者として繋いだとき (#691 / ADR 0108 からは公開範囲を問わず
@@ -307,6 +313,24 @@ export function reactionNotice(kind: ReactionKind, from: ReactionFrom): string {
   return JSON.stringify(notice);
 }
 
+/**
+ * 公開の段階がライブを許していない (#1182)。**作者の接続にだけ**、許していない向きがあるときに送る。
+ * エディタはライブの選択を取り消し、始める操作を押せなくして理由を出す。保存と制作には関わらない。
+ */
+export interface ReleaseNotice {
+  readonly type: "release";
+  /** 外へのライブを始めてよいか。 */
+  readonly live: boolean;
+  /** スタジオの所属者に見せてよいか。 */
+  readonly studio: boolean;
+}
+
+/** 配る形に整える。 */
+export function releaseNotice(live: boolean, studio: boolean): string {
+  const notice: ReleaseNotice = { type: "release", live, studio };
+  return JSON.stringify(notice);
+}
+
 /** GitHub のログイン名の上限 (39 文字) に余裕を持たせた足切り。 */
 const MAX_LOGIN_LENGTH = 64;
 
@@ -329,7 +353,11 @@ function readFrom(value: unknown): ReactionFrom | null {
 
 /** 閲覧側が受け取る知らせ。 */
 export type LiveMessage =
-  RevisionNotice | BroadcastNotice | ReactionsNotice | ReactionNotice;
+  | RevisionNotice
+  | BroadcastNotice
+  | ReactionsNotice
+  | ReactionNotice
+  | ReleaseNotice;
 
 /**
  * 受信データを読み取る。妥当でなければ null。
@@ -377,6 +405,10 @@ export function parseLiveMessage(data: unknown): LiveMessage | null {
       return null;
     }
     return { type: "reactions", accepting, canSend };
+  }
+  if (type === "release") {
+    if (typeof live !== "boolean" || typeof studio !== "boolean") return null;
+    return { type: "release", live, studio };
   }
   if (type === "reaction") {
     // 一覧に無い種類は出さない (DO が捨てているはずだが、画面に出す値なので確かめる)。

@@ -13,6 +13,7 @@
 import {
   LIVE_BUSY_CODE,
   LIVE_PING,
+  LIVE_UNAVAILABLE_REASON,
   parseLiveMessage,
   type ReactionNotice,
 } from "../../lib/live/message";
@@ -189,6 +190,11 @@ export class LiveClient {
       // 混雑で断られた。繋ぎ直しても同じなので諦める — **作品ページは普通に
       // 見えていて、追従しないだけ**。
       if (event.code === LIVE_BUSY_CODE) {
+        // 混雑ではなく、この環境でライブを見られなくなった (#1182)。もう知らせは届かないので、
+        // 開いたままの画面に残る「ライブ」の印をここで外す。
+        if (event.reason === LIVE_UNAVAILABLE_REASON) {
+          this.#options.onBroadcast?.(false, null);
+        }
         this.#emit("off");
         return;
       }

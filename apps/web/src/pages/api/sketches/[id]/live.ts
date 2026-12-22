@@ -29,6 +29,10 @@ import type { APIRoute } from "astro";
 
 import { jsonError, rejectForeignOrigin } from "../../../../lib/http/api";
 import {
+  LIVE_BUSY_CODE,
+  LIVE_UNAVAILABLE_REASON,
+} from "../../../../lib/live/message";
+import {
   canBroadcast,
   canStudioBroadcast,
   canStudioShare,
@@ -38,6 +42,11 @@ import {
   viewerChannelUrl,
   type ReactionSender,
 } from "../../../../lib/live/reactions";
+import { refuse } from "../../../../lib/live/refuse";
+import {
+  liveViewerAccess,
+  type LiveAccess,
+} from "../../../../lib/live/release";
 import { currentSession } from "../../../../lib/session/context";
 import type { ActiveSession } from "../../../../lib/session/store";
 import { isSketchId } from "../../../../lib/sketches/id";
@@ -78,18 +87,20 @@ function needsTie(sketch: Sketch): boolean {
  * セッションを引くのは、送り主か結び付きが要る作品のときだけで、1 回にまとめる。送り主は
  * **ライブにできる作品 (公開) のときだけ** (限定公開の作品の外へのライブは無いのでリアクションも
  * 無い)。結び付きは `needsTie` のときだけ。作者本人は作者用の接続で受けるので結び付きの印を
- * 付けない。引けなかったとき (設定の不備・D1 の失敗) は送り主も結び付きも無しで繋ぐ —
+ * 付けない。スタジオの閲覧を提供していなければ、所属を理由に見せるものが無いので確かめない
+ * (#1182)。引けなかったとき (設定の不備・D1 の失敗) は送り主も結び付きも無しで繋ぐ —
  * 見ることまで止める理由は無く、見せない側に倒れる。
  */
 async function viewerOf(
   request: Request,
-  sketch: Sketch
+  sketch: Sketch,
+  access: LiveAccess
 ): Promise<{
   readonly sender: ReactionSender | null;
   readonly tie: StudioTie;
 }> {
   const wantsSender = canBroadcast(sketch);
-  const wantsTie = needsTie(sketch);
+  const wantsTie = access.studioView && needsTie(sketch);
   if (!wantsSender && !wantsTie) return { sender: null, tie: NO_STUDIO_TIE };
   let user: ActiveSession["user"] | null;
   try {
@@ -130,13 +141,18 @@ export const GET: APIRoute = async ({ request, url, params }) => {
   const id = params.id ?? "";
   if (!isSketchId(id)) return notFound();
 
+  // 視聴を提供していなければ、作品を引く前に断る (#1182)。4xx でなく close code で断るのは、
+  // 開いたままの画面に繋ぎ直しをやめさせるため (`refuse`)。
+  const access = await liveViewerAccess(request);
+  if (!access.view) return refuse(LIVE_BUSY_CODE, LIVE_UNAVAILABLE_REASON);
+
   // 存在しない作品にチャネルを開かない。開くと、当てずっぽうの ID を並べるだけで
   // Durable Object をいくつでも作れてしまう。
   const sketch = await getSketch(env.DB, id);
   if (sketch === null) return notFound();
 
   // 宛先だけを作り直して渡す。ヘッダ (Upgrade など) は元の要求のまま。
-  const { sender, tie } = await viewerOf(request, sketch);
+  const { sender, tie } = await viewerOf(request, sketch, access);
   const channel = env.SKETCH_CHANNEL;
   return channel
     .get(channel.idFromName(id))

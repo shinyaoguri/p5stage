@@ -12,6 +12,7 @@ import {
   liveItemView,
   liveStatusLine,
   shareLabel,
+  studioShareItemView,
   visibilityNote,
   type ShareState,
 } from "../src/scripts/sketch/share-menu";
@@ -30,6 +31,8 @@ const SAVED_PUBLIC: ShareState = {
   studioShared: false,
   studioShareOff: false,
   studioAuto: false,
+  liveReleased: true,
+  studioReleased: true,
   saved: true,
 };
 
@@ -194,5 +197,51 @@ describe("shareLabel", () => {
 
   it("開いている間は、押すと閉じることを言う", () => {
     expect(shareLabel(SAVED_PUBLIC, true)).toBe("共有のメニューを閉じる");
+  });
+});
+
+describe("公開の段階がライブを許していないとき (#1182)", () => {
+  const closed = {
+    ...SAVED_PUBLIC,
+    liveReleased: false,
+    studioReleased: false,
+  };
+  const tied = { visibility: "unlisted", studioTied: true } as const;
+
+  it("始める操作を押せなくし、理由と、編集と保存は続けられることを言う", () => {
+    expect(liveItemView(closed)).toEqual({
+      label: "ライブを始める",
+      disabled: true,
+    });
+    expect(liveStatusLine(closed)).toContain("ライブを始められません");
+    expect(liveStatusLine(closed)).toContain("編集と保存は続けられます");
+  });
+
+  it("選んでいる間は、いつでも終えられる", () => {
+    expect(liveItemView({ ...closed, live: true })).toEqual({
+      label: "ライブを終える",
+      disabled: false,
+    });
+  });
+
+  it("スタジオだけが許されないなら、止めるのは所属者に見せるライブだけ", () => {
+    const studioClosed = { ...SAVED_PUBLIC, studioReleased: false };
+    expect(liveItemView(studioClosed).disabled).toBe(false);
+    expect(liveItemView({ ...studioClosed, ...tied }).disabled).toBe(true);
+    expect(liveStatusLine({ ...studioClosed, ...tied })).toContain(
+      "スタジオの所属者にライブを見せられません"
+    );
+  });
+
+  it("作品の側の理由があれば、そちらを先に言う", () => {
+    expect(liveStatusLine({ ...closed, frozen: true })).toContain("凍結");
+  });
+
+  it("見せていないスタジオに「見せない」の項目を出さない", () => {
+    const shared = { ...SAVED_PUBLIC, ...tied, studioShared: true };
+    expect(studioShareItemView(shared).hidden).toBe(false);
+    expect(
+      studioShareItemView({ ...shared, studioReleased: false }).hidden
+    ).toBe(true);
   });
 });
