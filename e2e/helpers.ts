@@ -146,6 +146,35 @@ export async function replaceEditorContent(
 }
 
 /**
+ * 描かれている最終行の上端の位置。行がまだ無ければ null。
+ *
+ * Monaco は字句の色付けが裏で終わると、行の要素を新しいものへ差し替える (`replaceWith`)。
+ * `Locator.boundingBox()` は要素を見つけてから別の往復で測るので、間に差し替わると、行は
+ * 見えていても null になる (#1178)。差し替わらない `#editor` を起点に、探すのと測るのを
+ * ページの中の 1 回の処理で済ませる。
+ */
+export function lastLineTop(page: Page): Promise<number | null> {
+  return page.locator("#editor").evaluate((editor) => {
+    const line = [...editor.querySelectorAll(".view-line")].at(-1);
+    return line ? line.getBoundingClientRect().top : null;
+  });
+}
+
+/** Monaco が末尾へスクロールし終えるのを待ち、落ち着いた最終行の上端の位置を返す。 */
+export async function settledLastLineTop(page: Page): Promise<number> {
+  await page.evaluate(() => document.fonts.ready);
+  let top: number | null = null;
+  await expect
+    .poll(async () => {
+      const previous = top;
+      top = await lastLineTop(page);
+      return top !== null && top === previous;
+    })
+    .toBe(true);
+  return top!;
+}
+
+/**
  * ホバーの吹き出し。
  *
  * `.monaco-hover` は行番号側 (グリフ) にも常駐していて、隠れている間は

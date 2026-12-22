@@ -1,8 +1,10 @@
 import { expect, test, type Locator } from "@playwright/test";
 import {
+  lastLineTop,
   login,
   openEditor,
   saveNewSketch,
+  settledLastLineTop,
   replaceEditorContent,
 } from "./helpers";
 
@@ -158,15 +160,7 @@ test("50 往復しても同じ実行面、世代、選択、入力値とスク�
   const last = page.locator("#editor .view-line").last();
   await expect(last).toContainText("ABC");
   // 末尾へスクロール中の座標を開閉前の基準にしない。
-  await page.evaluate(() => document.fonts.ready);
-  let y = -1;
-  await expect
-    .poll(async () => {
-      const previous = y;
-      y = (await last.boundingBox())!.y;
-      return previous === y;
-    })
-    .toBe(true);
+  const y = await settledLastLineTop(page);
   const input = await page.evaluateHandle(
     () => document.activeElement as HTMLElement
   );
@@ -197,7 +191,7 @@ test("50 往復しても同じ実行面、世代、選択、入力値とスク�
 
   await expect(page.locator("#inspect-close")).toBeFocused();
   await input.evaluate((el) => el.focus());
-  await expect.poll(async () => (await last.boundingBox())!.y).toBe(y);
+  await expect.poll(() => lastLineTop(page)).toBe(y);
   await page.keyboard.press("z");
   await expect(last).toContainText("ABz");
   await expect(last).not.toContainText("C");
