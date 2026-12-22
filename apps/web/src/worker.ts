@@ -1,7 +1,7 @@
 /**
  * Worker のエントリ。
  *
- * Astro に委譲する前に環境とホストを照合する (#1146)。
+ * Astro に委譲する前に環境とホストを照合する (#1146)。Dev では開発者かどうかも見る (#1189)。
  * HTTP を通らない定期実行 (`scheduled`) では別に環境を確認する。
  *
  * Phase 4 の Durable Objects もここに載る (wrangler.jsonc が「Phase 4 で差し替える」と
@@ -16,6 +16,7 @@ import { recordDailyStats } from "./lib/admin/store";
 import { runAssetGc } from "./lib/assets/gc";
 import { runDailyJobs } from "./lib/cron/daily";
 import { blockUnreleasedRequest } from "./lib/http/environment";
+import { devGate, markDevResponse } from "./lib/release/dev-gate";
 import { sweepLiveFrames } from "./lib/live/live-frame-store";
 import { sweepLiveLeftovers } from "./lib/live/sweep";
 import { purgeResolvedReports } from "./lib/moderation/retention";
@@ -42,12 +43,16 @@ export { SketchChannel } from "./lib/live/channel";
 export { GistSyncQueue } from "./lib/sketches/gist-sync-queue";
 
 export default {
-  fetch(request, bindings, ctx) {
-    return (
-      blockUnreleasedRequest(
-        request,
-        bindings as unknown as Record<string, unknown>
-      ) ?? astroEntry.fetch(request, bindings, ctx)
+  async fetch(request, bindings, ctx) {
+    const values = bindings as unknown as Record<string, unknown>;
+    const refused =
+      blockUnreleasedRequest(request, values) ??
+      (await devGate(request, values));
+    if (refused) return refused;
+    return markDevResponse(
+      request,
+      await astroEntry.fetch(request, bindings, ctx),
+      values
     );
   },
 

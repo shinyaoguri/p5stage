@@ -2,6 +2,7 @@ import type { Environment } from "@p5stage/shared";
 
 import { env } from "cloudflare:workers";
 import { releaseContext } from "./context";
+import { isDeveloper } from "./developers";
 
 /**
  * スタジオの操作 (#1172)。所属・主催の権限は `lib/studios/` が別に確かめる。
@@ -58,17 +59,6 @@ function offered(environment: Environment | "local", phase: Environment) {
     default:
       return false;
   }
-}
-
-function isDeveloper(raw: unknown, id: number | undefined) {
-  if (typeof raw !== "string" || id === undefined) return false;
-  const ids = raw.split(",").map((value) => value.trim());
-  return (
-    ids.every(
-      (value) =>
-        /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value))
-    ) && ids.includes(String(id))
-  );
 }
 
 /**

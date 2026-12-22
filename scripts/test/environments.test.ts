@@ -95,6 +95,21 @@ it("本番の binding や別環境の設定を持ち込めない", () => {
   ).toThrow();
 });
 
+it("開発者の指定は Dev だけに置き、数値 ID の形を確かめる", () => {
+  checkEnvironments(readEnvironments());
+  for (const ids of [undefined, "", "octocat", "012", "12,", "12, 34"]) {
+    const configs = readEnvironments();
+    if (ids === undefined) delete configs.dev.web.vars.DEVELOPER_GITHUB_IDS;
+    else configs.dev.web.vars.DEVELOPER_GITHUB_IDS = ids;
+    expect(() => checkEnvironments(configs), String(ids)).toThrow("開発者");
+  }
+  for (const other of ["beta", "production"] as const) {
+    const configs = readEnvironments();
+    configs[other].web.vars.DEVELOPER_GITHUB_IDS = "12";
+    expect(() => checkEnvironments(configs), other).toThrow();
+  }
+});
+
 it("同じデータベースや同じ OAuth アプリへの付け替えを検出する", () => {
   for (const other of ["production", "dev"] as const) {
     const configs = readEnvironments();
