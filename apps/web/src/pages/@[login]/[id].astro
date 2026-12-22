@@ -156,6 +156,18 @@ if (past !== null && past.kind === "unknown") {
   });
 }
 
+// 競合の解消で付け直した版は、新しい版の URL へ寄せる (#1173)。旧い版の URL のまま出すと、
+// 違う版の中身をその版として見せることになる (ADR 0016)。
+if (view.kind === "past" && past !== null && past.revision !== view.revision) {
+  return Astro.redirect(
+    new URL(
+      sketchRevisionPath(sketch.ownerLogin, sketch.id, past.revision),
+      Astro.url.origin
+    ).href,
+    302
+  );
+}
+
 // 今の版だけが再検証 (GitHub への確かめ直し) を伴う。過去の版は台帳と R2 で閉じる。
 const content =
   past === null

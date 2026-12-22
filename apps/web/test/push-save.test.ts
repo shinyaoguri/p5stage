@@ -11,7 +11,7 @@
  * - コピーを書けなければ控えに載せない
  * - 1MB 超で読めなかったファイルは、`raw_url` から読んだ blob の SHA だけで以後の版のツリーに残す。
  *   SHA が分からないファイルがある Gist は同期を始めない (#1020)
- * - 区切った版がまだ Gist に無ければ、届いた時点で作品の顔にして閲覧者へ流す (#1017)
+ * - 区切った版は Gist に届くのを待たずに作品の顔になり、後から届いても顔は変わらない (#1173)
  * - 手動保存・提出の版は急ぎにする (#1017)
  */
 
@@ -82,8 +82,6 @@ let gist: FakeGist;
 let alarm: number | null;
 let queue: GistSyncQueue;
 let deps: PushSaveDeps;
-/** 同期チャネルへ流した顔の版 (作品 ID, 版)。 */
-let announced: [string, string][];
 /** 作者の送り手を起こした呼び出し (急ぎか)。 */
 let woken: boolean[];
 
@@ -129,7 +127,6 @@ beforeEach(async () => {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
 
   alarm = null;
-  announced = [];
   woken = [];
   const values = new Map<string, unknown>();
   queue = new GistSyncQueue(
@@ -146,15 +143,6 @@ beforeEach(async () => {
     {
       DB: db,
       CONTENT: bucket,
-      SKETCH_CHANNEL: {
-        idFromName: (name: string) => name,
-        get: (sketchId: string) => ({
-          publish: async (revision: string, sealed: boolean) => {
-            expect(sealed).toBe(true);
-            announced.push([sketchId, revision]);
-          },
-        }),
-      },
     } as unknown as Env
   );
   // Worker の置き場から使う部品 (`hurryRevision`) が見る env。
@@ -553,26 +541,26 @@ describe("区切り・手動保存・提出 (#1017)", () => {
         .get(revision) as { urgent: number } | undefined
     )?.urgent;
 
-  it("区切った版がまだ Gist に無ければ顔を進めず、届いた時点で顔にして流す", async () => {
+  it("push が遅れていても区切った版がすぐ顔になり、届いても顔は変わらない (#1173)", async () => {
     await start();
     const r1 = await save(gist.tip(), { "sketch.js": "// 1\n" });
     advance(r1);
 
     expect(await sealEdit(db, "sk-push", Date.now())).toEqual({
-      kind: "deferred",
-      userId: ALICE,
+      revision: r1,
+      unsyncedBy: ALICE,
     });
-    expect(face()).toBeNull();
+    expect(gist.history()).not.toContain(r1);
+    expect(face()).toBe(r1);
     expect(urgentOf(r1)).toBe(1);
 
     await flush();
 
     expect(gist.history()[0]).toBe(r1);
     expect(face()).toBe(r1);
-    expect(announced).toEqual([["sk-push", r1]]);
   });
 
-  it("届く前に作者が続けて書いても、顔になるのは区切った版", async () => {
+  it("区切った後に続けて書いた版が一緒に届いても、顔は区切った版のまま", async () => {
     await start();
     const r1 = await save(gist.tip(), { "sketch.js": "// 1\n" });
     advance(r1);
@@ -584,7 +572,6 @@ describe("区切り・手動保存・提出 (#1017)", () => {
 
     expect(gist.history().slice(0, 2)).toEqual([r2, r1]);
     expect(face()).toBe(r1);
-    expect(announced).toEqual([["sk-push", r1]]);
   });
 
   it("手動保存の版は急ぎ、自動保存の版は急がない", async () => {

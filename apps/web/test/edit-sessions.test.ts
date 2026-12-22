@@ -185,7 +185,7 @@ describe("区切りで回を 1 行書く", () => {
     expect(sessions()).toEqual([session(1, REV1, null, 1_000, 1_000)]);
   });
 
-  it("届いたら区切る予約の間は書かず、届いて区切ったときに予約の版で書く。後の保存は次の回", async () => {
+  it("まだ Gist に無い版で区切っても 1 回だけ書き、届いても書き足さない。後の保存は次の回 (#1173)", async () => {
     await save(ID, GIST, REV1, 1_000);
     sqlite
       .prepare(
@@ -210,15 +210,14 @@ describe("区切りで回を 1 行書く", () => {
     };
 
     await savePending(REV2, REV1, 2_000);
-    expect(await sealEdit(db, ID, 3_000)).toMatchObject({ kind: "deferred" });
-    expect(sessions()).toHaveLength(1);
+    expect(await sealEdit(db, ID, 3_000)).toMatchObject({ revision: REV2 });
     await savePending(REV3, REV2, 4_000);
 
     await completeSync(db, GIST, REV1, [REV2], 5_000);
 
     expect(sessions()).toEqual([
       session(1, REV1, null, 1_000, 1_000),
-      // 区切ったのは予約の REV2。届くまでに書いた REV3 (4_000) は境の外 = 次の回。
+      // 区切ったのは REV2。その後に書いた REV3 (4_000) は境の外 = 次の回。
       session(2, REV2, 1_000, 2_000, 2_000),
     ]);
   });

@@ -52,6 +52,8 @@ export interface OlderCommits {
  * - **錨 (作品の顔) より古いコミットだけ**を並べる。錨が一覧のどこにも無ければ何も並べない
  *   (伏せている版の境が分からないので、閉じる側へ倒す)
  * - `before` が null なら錨のすぐ下から。`before` が錨より新しい位置にあっても錨の下から
+ * - `includeAnchor` なら錨そのものから並べる。作品の顔がまだ Gist に無く、届いた先端 (顔より
+ *   古い版) を錨にしたとき (#1173)
  * - `before` が一覧に無ければ何も並べない (どこから続けるか分からない)
  *
  * @param complete 一覧を最後まで読み終えたか (これ以上のページは無い)
@@ -61,7 +63,8 @@ export function pickOlderCommits(
   complete: boolean,
   anchor: string,
   before: string | null,
-  limit: number
+  limit: number,
+  includeAnchor = false
 ): OlderCommits | null {
   const list = dedupe(commits);
   const none: OlderCommits = { entries: [], more: false };
@@ -69,7 +72,7 @@ export function pickOlderCommits(
   const anchorIndex = list.findIndex((commit) => commit.revision === anchor);
   if (anchorIndex < 0) return complete ? none : null;
 
-  let start = anchorIndex + 1;
+  let start = includeAnchor ? anchorIndex : anchorIndex + 1;
   if (before !== null) {
     const beforeIndex = list.findIndex((commit) => commit.revision === before);
     if (beforeIndex < 0) return complete ? none : null;

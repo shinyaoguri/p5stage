@@ -13,6 +13,8 @@
  * - 台帳の窓 (最新 N 版) から Gist の一覧へ、境目で重複なく続く
  * - Gist へ後から送る作品 (#1014) でも、Gist が遅れて崩れない (#1015): 一覧のキャッシュの
  *   世代は Gist に届いた先端で、まだ届いていない版の下からは作品の顔の下から続ける
+ * - 作品の顔がまだ Gist に届いていなくても (#1173)、古い版は途切れず、伏せた版は出ない
+ * - 競合の解消で版の ID が変わっても、旧い ID の顔から古い版を辿れる
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -34,6 +36,7 @@ import {
   type HistorySubject,
   type OlderRevisionsDeps,
 } from "../src/lib/sketches/older-revisions";
+import { recordRevisionAlias } from "../src/lib/sketches/revision-aliases";
 import { REVISION_RETENTION } from "../src/lib/sketches/revision-view";
 import type { Sketch } from "../src/lib/sketches/sketch";
 
@@ -733,5 +736,146 @@ describe("Gist へ後から送る作品 (#1015)", () => {
       10
     );
     expect(list).toEqual({ kind: "ok", entries: [], more: false });
+  });
+});
+
+describe("作品の顔がまだ Gist に届いていない (#1173)", () => {
+  /** 未同期の版 `draft1`…`draft<count>` を控えと台帳に積む (`draft1` が最古)。 */
+  function saveDrafts(count: number): void {
+    let parent = "rev0";
+    for (let index = 1; index <= count; index += 1) {
+      const revision = `draft${index}`;
+      addPending(revision, parent);
+      recordLedger([{ revision, committedAt: NOW + index * 1000 }]);
+      parent = revision;
+    }
+  }
+  /** `draft<sealed>` で区切り、作者は `draft<latest>` まで書いた。 */
+  const sealedAt = (sealed: number, latest = sealed) =>
+    sketch({
+      currentRevision: `draft${latest}`,
+      publishedRevision: `draft${sealed}`,
+      sealedThrough: NOW + sealed * 1000,
+    });
+  const names = (list: Awaited<ReturnType<typeof listOlderRevisions>>) =>
+    list.kind === "ok" ? list.entries.map((entry) => entry.revision) : list;
+
+  it("窓より古い版は、Gist に届いた先端から並べる", async () => {
+    startSyncing("rev0");
+    saveDrafts(2);
+    // 台帳には未同期の 2 版だけ (rev0 より前はコピーを持っていない)。
+    const list = await listOlderRevisions(
+      deps(),
+      sealedAt(2),
+      GIST,
+      "draft2",
+      10
+    );
+    expect(names(list)).toEqual([
+      "draft1",
+      "rev0",
+      "rev1",
+      "rev2",
+      "rev3",
+      "rev4",
+    ]);
+  });
+
+  it("台帳に無い古い版を開ける", async () => {
+    startSyncing("rev0");
+    saveDrafts(1);
+    const subject = historySubject(sealedAt(1));
+    if (subject === null) throw new Error("subject が作れない");
+    expect((await openGistRevision(deps(), subject, "rev3")).kind).toBe(
+      "ready"
+    );
+  });
+
+  it("Gist が外で進んでいても、届いた先端より新しいコミットは並べず開かない", async () => {
+    startSyncing("rev0");
+    saveDrafts(1);
+    github.history = [
+      { revision: "outside", committedAt: NOW + 500 },
+      ...github.history,
+    ];
+    github.files.set("outside", { "sketch.js": "// outside" });
+    const subject = historySubject(sealedAt(1));
+    if (subject === null) throw new Error("subject が作れない");
+    expect((await openGistRevision(deps(), subject, "outside")).kind).toBe(
+      "absent"
+    );
+    const list = await listOlderRevisions(
+      deps(),
+      sealedAt(1),
+      GIST,
+      "draft1",
+      2
+    );
+    expect(names(list)).toEqual(["rev0", "rev1"]);
+  });
+
+  it("窓に入らない未同期の版は台帳から並べ、尽きたら Gist の一覧へ続ける", async () => {
+    startSyncing("rev0");
+    saveDrafts(REVISION_RETENTION + 3);
+    const face = sealedAt(REVISION_RETENTION + 3);
+    // 窓は draft4 まで。3 版が窓の外に残る。
+    const first = await listOlderRevisions(deps(), face, GIST, "draft5", 3);
+    expect(first).toMatchObject({ kind: "ok", more: true });
+    expect(names(first)).toEqual(["draft4", "draft3", "draft2"]);
+    const next = await listOlderRevisions(deps(), face, GIST, "draft2", 3);
+    expect(names(next)).toEqual(["draft1", "rev0", "rev1"]);
+    if (next.kind !== "ok") throw new Error("取れない");
+    expect(next.entries.map((entry) => entry.source)).toEqual([
+      "copy",
+      "gist",
+      "gist",
+    ]);
+  });
+
+  it("区切りより後の未同期の版は、窓の外からも並べない", async () => {
+    startSyncing("rev0");
+    saveDrafts(REVISION_RETENTION + 3);
+    // draft1 で区切り、作者は続けて書いている。窓は伏せた版だけで埋まる。
+    const list = await listOlderRevisions(
+      deps(),
+      sealedAt(1, REVISION_RETENTION + 3),
+      GIST,
+      null,
+      3
+    );
+    expect(names(list)).toEqual(["draft1", "rev0", "rev1"]);
+  });
+
+  it("競合の解消で顔の版が付け直されても、旧い ID の顔から古い版を並べて開ける", async () => {
+    startSyncing("rev0");
+    recordLedger([{ revision: "draft1", committedAt: NOW + 1000 }]);
+    // draft1 を rebased1 に、さらに rebased2 に付け直し、それが Gist に届いた。
+    await db.batch([
+      recordRevisionAlias(db, GIST, "draft1", "rebased1"),
+      recordRevisionAlias(db, GIST, "rebased1", "rebased2"),
+    ]);
+    github.history = [
+      { revision: "later", committedAt: NOW + 3000 },
+      { revision: "rebased2", committedAt: NOW + 2000 },
+      ...github.history,
+    ];
+    deliver("later");
+    const subject = historySubject(sealedAt(1));
+    if (subject === null) throw new Error("subject が作れない");
+    expect((await openGistRevision(deps(), subject, "rev3")).kind).toBe(
+      "ready"
+    );
+    // 付け直した後に書かれた版は、顔より新しいので出さない。
+    expect((await openGistRevision(deps(), subject, "later")).kind).toBe(
+      "absent"
+    );
+    const list = await listOlderRevisions(
+      deps(),
+      sealedAt(1),
+      GIST,
+      "rebased1",
+      2
+    );
+    expect(names(list)).toEqual(["rev0", "rev1"]);
   });
 });
