@@ -36,10 +36,14 @@ Run workflow から新しく始める。Beta の候補を替える場合は手�
 
 ## 環境別の設定を検査する
 
-[ADR 1146](decisions/1146-worker-environments.md) の Dev は初回配信済み、Beta は未開設。
-Dev の本体は認証経路に限定している。通常利用の開放は #1148 と各機能の検証後に行う。
-開放時は Dev の web Worker だけに `DEVELOPER_GITHUB_IDS` を設定する
-（GitHub 数値 ID のカンマ区切り）。未設定では開発者の権限を与えない。
+[ADR 1146](decisions/1146-worker-environments.md) の Dev には CI を通った main が自動で出る
+([手順](#dev-へ自動で配信する))。Beta は未開設。
+Dev の本体は、`apps/web/wrangler.dev.jsonc` の `DEVELOPER_GITHUB_IDS`（GitHub 数値 ID の
+カンマ区切り）に載る開発者だけが使える (#1189)。追加・削除は PR で行い、Dev に配信されると効く。
+空・不正な値は設定の検査で落ち、配信されても誰も入れない。開発者以外に返すのは、ログインの往復、
+配信中の版 (`/api/revision`)、公開済みの静的ファイルと「開発者専用」の案内だけ。指定を外れた本人には、
+自作の退避 (作品の ZIP・ステージの詳細) が残る。素材と Cast のホストには本体の Cookie が届かないので、
+素材は URL を知る人へ配り、Cast は画面だけを配ってデータを本体の API で判定する。
 Beta は招待不要で、公開作品の閲覧や制作・保存の認証条件は本番と同じ
 ([ADR 1136](decisions/1136-open-beta.md))。
 ステージの閲覧と制作は別々に段階を管理する (#1137)。制作の段階を戻す前に、
@@ -161,15 +165,16 @@ npm test -- scripts/test/environments apps/web/test/environment apps/preview/tes
 5. **初回配信と確認**　#1147 の CI 経路で同一 SHA の preview、Dev D1 の移行、web の順に進める。
    preview には `apps/preview/wrangler.dev.jsonc` を指定する。移行失敗時は web を出さない。
    OAuth の Client Secret は Dev の web Worker だけに `DEV_GITHUB_CLIENT_SECRET` として設定する。
-   通常利用の開放までは本体のログイン開始・戻り先・ログアウトに限って通し、その他の Web 要求、
-   素材と Cast は拒否する。ログインの転送先と Client ID、実行先の親オリジン、
+   未ログインの人と指定外の人には、本体の画面と API が 403 を返すことを確かめる
+   (Beta は開設後も、開放するまで本体のログインの往復だけを通す)。
+   ログインの転送先と Client ID、実行先の親オリジン、
    本番の配信先の維持も確かめる。開設前も本番 preview が未知のホストに 404 を返すため、
    404 だけで環境分離の成功を判断しない。
 
 ### Dev の開設と移行を承認する
 
 [ADR 1160](decisions/1160-dev-infra.md) の専用経路。**運営者が起動し、対象を確認して承認する**。
-通常のマージはこの処理を起動しない。Dev の初回開設後も、本番への反映は #1147 で切り替えるまで従来どおり。
+普段の移行は次節の自動配信で行い、この経路は初回の開設と復旧だけに使う。
 
 1. GitHub の Settings → Environments を開く。`dev` と `dev-infra` はともにブランチ `main` だけを許可する。
    `dev-infra` は所有者を唯一の Required reviewer とし、管理者の迂回を無効にする。
@@ -192,14 +197,47 @@ npm test -- scripts/test/environments apps/web/test/environment apps/preview/tes
 4. plan の要約と対象コミットを開く。設定・ワークフロー・移行ファイル・依存関係の差分を確認してから、
    Review deployments で `dev-infra` を承認する。指定 SHA が変わったときや凍結時は承認しない。
    本番にも届く権限で動くため、実行中に凍結が必要になったら未承認の処理を取り消す。
-5. 終了後は成否にかかわらず専用 API トークンを失効させ、Environment からトークンと一時登録した
-   OAuth secret を削除する。成功後も Worker の OAuth secret と OAuth App 側の有効な鍵は維持する。
+5. 初回開設の後は成否にかかわらず、広い権限を持つ API トークンを失効させ、Environment からトークンと
+   一時登録した OAuth secret を削除する。D1 Edit だけの期限付きトークンは、自動配信のために残す。成功後も Worker の OAuth secret と OAuth App 側の有効な鍵は維持する。
    web に届く前に失敗し、新しい鍵が未使用と確認できた場合はその鍵も失効させる。
    実行途中で失敗したら Worker・Route と適用済み移行を確認する。再実行ボタンは使わず、
    必要な修正を PR にしてから改めて起動する。Dev web が作成済みなら初回開設を繰り返さない。
 6. 初回の確認は、前節のホスト別の照合に加えて、ログイン開始が Dev の Client ID と
    `https://dev.p5stage.org/api/auth/callback` を指定することを確かめる。
    #1147 に実行 URL、SHA、確認できた接続先と未確認事項を記録する。
+
+### Dev へ自動で配信する
+
+[ADR 1190](decisions/1190-dev-auto-deploy.md)。main の CI / Deploy が終わると `Deploy Dev` が起き、
+必要な検査を全部通った最新の版を Dev に配る。本番への反映とは別の経路で、本番の資格情報は使わない。
+
+**普段の操作は、D1 の移行がある版の承認だけ。** `Deploy Dev` の run が `dev-infra` の承認待ちになる。
+
+1. run の Summary で、対象の SHA・Dev の現行版との差分・移行ファイルを開いて確かめる
+2. Review deployments で `dev-infra` を承認する。移行 → preview → web → 版の確認まで続けて進む
+
+承認を待つ間に main が進んでも、配るのは承認した版。進んだ分は次の run が配る。待っている間は後の版も
+Dev に出ないので、当てたくない移行は却下し、直す PR を出す。却下した移行は、次の配信で改めて承認を求める。
+凍結 (`DEPLOY_FREEZE`) の間は Dev にも配らない。
+
+**資格情報の登録と更新。** 値は GitHub の Settings → Environments に直接入れ、Issue・チャット・ログに貼らない。
+
+| Environment | secret | 中身 |
+|---|---|---|
+| `dev` | `DEV_CLOUDFLARE_API_TOKEN` | `p5stage-web-dev` と `p5stage-preview-dev` の 2 つだけを Editor で許すトークン。D1・R2・ルート・他の Worker の権限は付けない |
+| `dev` | `DEV_ACCOUNT_ID` | p5stage.org を管理する Cloudflare アカウントの ID |
+| `dev-infra` | `DEV_INFRA_CLOUDFLARE_API_TOKEN` | D1 Edit だけの、期限を付けたトークン。Workers とルートの権限は付けない |
+| `dev-infra` | `DEV_INFRA_ACCOUNT_ID` | 同じアカウントの ID |
+
+トークンは 2 つとも、利用者のトークンではなく
+[Account API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) で作る
+(Worker ごとに絞った権限を Wrangler で使うための条件)。`dev-infra` のトークンは本番の DB にも届くので、リポジトリ共通や `dev` には置かない。期限が切れたら同じ権限で
+作り直して入れ替え、古いものを失効させる。
+
+**止まったとき。** 再実行のボタンは使わない (`Deploy Dev` は再実行を拒む)。失敗したステップを見て直し、
+Actions → Deploy Dev → Run workflow でブランチ main を選んで起こし直すか、次のマージを待つ。移行まで
+成功していれば、次の run は承認を求めずに配信から進む。ルートや binding の変更で権限が足りずに落ちたときは、
+通常のトークンの権限を広げず、[上の承認専用の経路](#dev-の開設と移行を承認する) の扱いを #1147 で決める。
 
 ## デプロイの流れ
 

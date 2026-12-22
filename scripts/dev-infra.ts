@@ -124,7 +124,7 @@ export function runSteps(
     ]);
 }
 
-function github(path: string) {
+export function github(path: string) {
   return JSON.parse(
     execFileSync(
       "gh",
@@ -132,6 +132,24 @@ function github(path: string) {
       { encoding: "utf8" }
     )
   );
+}
+
+/** gh の資格情報や OAuth secret を Wrangler の環境変数に引き継がない。 */
+export function wranglerRunner(account: string, token: string) {
+  const { HOME, PATH } = process.env;
+  return (args: string[]) => {
+    execFileSync("node_modules/.bin/wrangler", args, {
+      stdio: "inherit",
+      env: {
+        HOME,
+        PATH,
+        CI: "true",
+        CLOUDFLARE_ACCOUNT_ID: account,
+        CLOUDFLARE_API_TOKEN: token,
+        WRANGLER_SEND_METRICS: "false",
+      },
+    });
+  };
 }
 
 // 登録済みの web の OAuth secret を初回用の値で上書きしない。
@@ -253,20 +271,7 @@ async function main() {
         JSON.stringify({ DEV_GITHUB_CLIENT_SECRET: secret }),
         { mode: 0o600 }
       );
-    // gh の資格情報や OAuth secret を Wrangler の環境変数に引き継がない。
-    runSteps(op, head, file, (args) =>
-      execFileSync("node_modules/.bin/wrangler", args, {
-        stdio: "inherit",
-        env: {
-          HOME: env.HOME,
-          PATH: env.PATH,
-          CI: "true",
-          CLOUDFLARE_ACCOUNT_ID: account,
-          CLOUDFLARE_API_TOKEN: token,
-          WRANGLER_SEND_METRICS: "false",
-        },
-      })
-    );
+    runSteps(op, head, file, wranglerRunner(account, token));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

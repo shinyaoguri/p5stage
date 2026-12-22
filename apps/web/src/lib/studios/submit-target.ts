@@ -82,7 +82,7 @@ export function submitKind(role: StudioRole): EntryKind {
  * 作品の今の版 (`currentRevision`。保存前なら null) から、コレクションとの関係を決める。
  *
  * 保存前の作品は行を持たないので、行があって版が無いことは起きない。起きたら
- * 「出している」とだけ言う (新しいかどうかは比べられない)。
+ * 「提出済み」とだけ言う (新しいかどうかは比べられない)。
  */
 export function submitTargetState(
   role: StudioRole,
@@ -235,13 +235,14 @@ export function groupSubmitTargets(
  *
  * エディタの出すダイアログ (コレクションを選ぶ) とスタジオのページの出すダイアログ
  * (作品を選ぶ) で同じ言葉にする (#397 / ADR 0086)。`kind` はいま出すと何として
- * 置かれるか (`submitKind`)。
+ * 置かれるか (`submitKind`)。受け付けた作品は、Gist に届いたかによらず「提出済み」と言う
+ * (#1188)。
  */
 export function submitStateNote(
   kind: EntryKind,
   state: SubmitTargetState
 ): string {
-  const placed = kind === "pick" ? "置いています" : "出しています";
+  const placed = kind === "pick" ? "置いています" : "提出済み";
   switch (state) {
     case "none":
       return "";
@@ -268,7 +269,7 @@ export function submitActionLabel(
     case "submit":
       return pick ? "置く" : "出す";
     case null:
-      return pick ? "置いています" : "出しています";
+      return pick ? "置いています" : "提出済み";
   }
 }
 

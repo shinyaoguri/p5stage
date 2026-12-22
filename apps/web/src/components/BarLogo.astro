@@ -14,6 +14,8 @@
  * 抜けても、ログインしていなくても出ている必要がある。押したときの振る舞い (エディタでは離脱の
  * 確認を挟む) は各ページのスクリプトが `id` で引いて足す。
  */
+import { env } from "cloudflare:workers";
+
 import "../styles/bar-logo.css";
 
 import LogoMark from "./LogoMark.astro";
@@ -28,14 +30,35 @@ interface Props {
 }
 
 const { id, label, markOnly = false } = Astro.props;
+
+/** 本番と見分けるための環境名 (ADR 1145 決定 1)。本番と手元では出さない。 */
+const { P5STAGE_ENVIRONMENT } = env as unknown as Record<string, unknown>;
+const environment =
+  P5STAGE_ENVIRONMENT === "dev"
+    ? "Dev"
+    : P5STAGE_ENVIRONMENT === "beta"
+      ? "Beta"
+      : null;
+const name = environment === null ? label : `${label} — ${environment} 環境`;
 ---
 
-<a id={id} class="bar-logo" href="/" title={label} aria-label={label}>
+<a id={id} class="bar-logo" href="/" title={name} aria-label={name}>
   <LogoMark size={20} />
   {!markOnly && (
     /* 「p5」と「stage」の間に空白を入れない (1 語に読ませる)。 */
     <span class="bar-logo-name" aria-hidden="true">
       <span class="bar-logo-p5">p5</span>stage
+    </span>
+  )}
+  {environment !== null && (
+    <span
+      class:list={[
+        "bar-logo-environment",
+        { "bar-logo-environment-wide": markOnly },
+      ]}
+      aria-hidden="true"
+    >
+      {environment}
     </span>
   )}
 </a>

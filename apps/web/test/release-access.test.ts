@@ -7,6 +7,7 @@ import {
   canUseOperationAs,
   type Operation,
 } from "../src/lib/release/access";
+import { devGate } from "../src/lib/release/dev-gate";
 import * as stages from "../src/lib/release/stages";
 import { currentSession } from "../src/lib/session/context";
 import {
@@ -212,20 +213,23 @@ it("環境、接続先、認証設定と操作を照合し、不明なものを�
   }
 });
 
-it.each(["dev", "beta"] as const)(
-  "共通判定が通っても %s の開設中の制限を外さない",
-  (name) => {
-    const req = setup(name);
-    expect(canUseOperation(req, developer, view)).toBe(true);
-    expect(blockUnreleasedRequest(req, env)?.status).toBe(404);
-    expect(
-      blockUnreleasedRequest(
-        new Request(new URL("/api/auth/login", req.url)),
-        env
-      )
-    ).toBeNull();
-  }
-);
+it("共通判定が通っても Beta の開設中の制限を外さない", () => {
+  const req = setup("beta");
+  expect(canUseOperation(req, developer, view)).toBe(true);
+  expect(blockUnreleasedRequest(req, env)?.status).toBe(404);
+  expect(
+    blockUnreleasedRequest(
+      new Request(new URL("/api/auth/login", req.url)),
+      env
+    )
+  ).toBeNull();
+});
+
+it("Dev の接続先の照合だけでは誰も通さず、開発者の判定が続く", async () => {
+  const req = setup("dev");
+  expect(blockUnreleasedRequest(req, env)).toBeNull();
+  expect((await devGate(req, env))?.status).toBe(403);
+});
 
 const studioOps = [
   { kind: "studio.view" },
