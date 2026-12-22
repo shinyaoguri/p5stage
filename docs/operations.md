@@ -229,7 +229,9 @@ Dev に出ないので、当てたくない移行は却下し、直す PR を出
 | `dev-infra` | `DEV_INFRA_CLOUDFLARE_API_TOKEN` | D1 Edit だけの、期限を付けたトークン。Workers とルートの権限は付けない |
 | `dev-infra` | `DEV_INFRA_ACCOUNT_ID` | 同じアカウントの ID |
 
-`dev-infra` のトークンは本番の DB にも届くので、リポジトリ共通や `dev` には置かない。期限が切れたら同じ権限で
+トークンは 2 つとも、利用者のトークンではなく
+[Account API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) で作る
+(Worker ごとに絞った権限を Wrangler で使うための条件)。`dev-infra` のトークンは本番の DB にも届くので、リポジトリ共通や `dev` には置かない。期限が切れたら同じ権限で
 作り直して入れ替え、古いものを失効させる。
 
 **止まったとき。** 再実行のボタンは使わない (`Deploy Dev` は再実行を拒む)。失敗したステップを見て直し、
