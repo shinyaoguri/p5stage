@@ -19,6 +19,7 @@ import type { APIRoute } from "astro";
 import { isGitSha } from "../../../../lib/github/git-objects";
 import { jsonError, requireSession } from "../../../../lib/http/api";
 import { isPendingRevision } from "../../../../lib/sketches/gist-outbox";
+import { findReplacement } from "../../../../lib/sketches/revision-aliases";
 import { isSketchId } from "../../../../lib/sketches/id";
 import { readSyncView } from "../../../../lib/sketches/push-save-flow";
 import { getSketch } from "../../../../lib/sketches/store";
@@ -54,9 +55,12 @@ export const GET: APIRoute = async ({ request, params, url }) => {
   const sync = await readSyncView(sketch.ownerId, sketch.gistId);
   const revision = url.searchParams.get("revision") ?? "";
   if (sync === null || !isGitSha(revision)) return noStore({ sync });
+  // 控えに無ければ届いている。控えの版が消えるのは、届いたとき (`completeSync`) と、外部編集の
+  // 上へ付け直したとき (#1183)。付け直した版は、付け直した後の版が届いたかを見る。
+  const latest =
+    (await findReplacement(env.DB, sketch.gistId, revision)) ?? revision;
   return noStore({
     sync,
-    // 控えに無ければ届いている。控えの版は届いたときにだけ消える (`completeSync`)。
-    delivered: !(await isPendingRevision(env.DB, sketch.gistId, revision)),
+    delivered: !(await isPendingRevision(env.DB, sketch.gistId, latest)),
   });
 };

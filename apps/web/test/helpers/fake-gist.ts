@@ -36,6 +36,8 @@ export function git(
     cwd,
     input,
     stdio: ["pipe", "pipe", "pipe"],
+    // 1MB を超えるファイルの版も読む (既定の上限は 1MB)。
+    maxBuffer: 16 * 1024 * 1024,
     env: {
       ...process.env,
       GIT_CONFIG_NOSYSTEM: "1",
@@ -75,14 +77,15 @@ export class FakeGist {
     this.edit({ "index.html": "<!doctype html>\n", "sketch.js": "// 0\n" });
   }
 
-  /** 作業用の複製でコミットして Gist へ送る (直接の編集)。 */
-  edit(files: Record<string, string>): string {
+  /** 作業用の複製でコミットして Gist へ送る (直接の編集)。null は削除。 */
+  edit(files: Record<string, string | Uint8Array | null>): string {
     if (this.hasMain()) {
       git(this.work, ["fetch", "--quiet", "origin", "main"]);
       git(this.work, ["reset", "--quiet", "--hard", "FETCH_HEAD"]);
     }
     for (const [name, content] of Object.entries(files)) {
-      writeFileSync(join(this.work, name), content);
+      if (content === null) rmSync(join(this.work, name));
+      else writeFileSync(join(this.work, name), content);
     }
     git(this.work, ["add", "-A"]);
     git(this.work, ["commit", "--quiet", "-m", "edit"]);
@@ -111,6 +114,57 @@ export class FakeGist {
       .toString()
       .trim()
       .split("\n");
+  }
+
+  /**
+   * REST の応答 (`/gists/{id}/commits` と `/gists/{id}/{sha}`)。GitHub と同じく、1MB を超える
+   * 中身は `truncated` にし、UTF-8 でない中身も文字列に直して返す。
+   */
+  rest(url: URL, ownerId: number): Response {
+    const at = url.pathname.replace(`/gists/${this.id}/`, "");
+    const from = at === "commits" ? "main" : at;
+    const history = git(this.bare, ["log", "--format=%H %ct", from])
+      .toString()
+      .trim()
+      .split("\n")
+      .map((line) => line.split(" ") as [string, string])
+      .map(([version, time]) => ({
+        version,
+        committed_at: new Date(Number(time) * 1000).toISOString(),
+      }));
+    if (at === "commits") {
+      const size = Number(url.searchParams.get("per_page"));
+      const start = (Number(url.searchParams.get("page")) - 1) * size;
+      return Response.json(history.slice(start, start + size));
+    }
+    const files = Object.fromEntries(
+      git(this.bare, ["ls-tree", "-z", at])
+        .toString()
+        .split("\0")
+        .filter((line) => line !== "")
+        .map((line) => {
+          const [, sha, name] = /^\S+ blob (\S+)\t(.*)$/.exec(line)!;
+          const body = git(this.bare, ["cat-file", "blob", sha!]);
+          const truncated = body.length > 1024 * 1024;
+          return [
+            name,
+            {
+              content: body.subarray(0, 1024 * 1024).toString("utf8"),
+              truncated,
+              raw_url: `https://gist.example/x/${this.id}/raw/${sha}/${name}`,
+            },
+          ];
+        })
+    );
+    return Response.json({
+      id: this.id,
+      html_url: `https://gist.example/${this.id}`,
+      owner: { id: ownerId },
+      public: false,
+      description: "",
+      files,
+      history,
+    });
   }
 
   posts(): number {

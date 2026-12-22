@@ -31,7 +31,7 @@
  * `node e2e/fake-github/server.ts <port> [--samples] [--state <file>]`
  */
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -376,7 +376,19 @@ function handleAnalytics(
   return false;
 }
 
-/** 本物の応答の形。実装の `parseGistContent` が読む項目だけ埋める。 */
+/** Git の blob の SHA (`blob <バイト数>\0<中身>` の SHA-1)。 */
+function blobSha(content: string): string {
+  const body = Buffer.from(content);
+  return createHash("sha1")
+    .update(`blob ${body.length}\0`)
+    .update(body)
+    .digest("hex");
+}
+
+/**
+ * 本物の応答の形。実装が読む項目だけ埋める (`parseGistContent` と、外部編集との統合で
+ * `raw_url` の途中の blob の SHA を読む `fetchGistTree`)。
+ */
 function gistBody(gist: FakeGist): unknown {
   const files: Record<string, unknown> = {};
   for (const [name, content] of gist.files) {
@@ -385,6 +397,7 @@ function gistBody(gist: FakeGist): unknown {
       content,
       truncated: false,
       size: content.length,
+      raw_url: `https://gist.githubusercontent.com/${gist.owner.login}/${gist.id}/raw/${blobSha(content)}/${encodeURIComponent(name)}`,
     };
   }
   return {

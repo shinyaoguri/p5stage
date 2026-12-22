@@ -878,4 +878,32 @@ describe("作品の顔がまだ Gist に届いていない (#1173)", () => {
     );
     expect(names(list)).toEqual(["rev0", "rev1"]);
   });
+
+  it("旧い ID から続きを取りに来ても、付け直した未同期の版の下から並べる (#1183)", async () => {
+    // draft1〜3 を、外部編集 outside の上へ同じ時刻で付け直した。どれもまだ届いていない。
+    startSyncing("outside");
+    let parent = "outside";
+    for (const index of [1, 2, 3]) {
+      const committedAt = NOW + index * 1000;
+      const [old, rebased] = [`draft${index}`, `rebased${index}`];
+      recordLedger([
+        { revision: old, committedAt },
+        { revision: rebased, committedAt },
+      ]);
+      addPending(rebased, parent);
+      await db.batch([recordRevisionAlias(db, GIST, old, rebased)]);
+      parent = rebased;
+    }
+    github.history = [
+      { revision: "outside", committedAt: NOW + 500 },
+      ...github.history,
+    ];
+    const face = {
+      ...sealedAt(3),
+      currentRevision: "rebased3",
+      publishedRevision: "rebased3",
+    };
+    const list = await listOlderRevisions(deps(), face, GIST, "draft3", 4);
+    expect(names(list)).toEqual(["rebased2", "rebased1", "outside", "rev0"]);
+  });
 });

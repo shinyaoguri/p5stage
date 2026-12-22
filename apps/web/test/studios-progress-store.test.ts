@@ -197,6 +197,28 @@ describe("loadCollectionProgress", () => {
     );
   });
 
+  it("付け直された旧い版は並べず、出した版だけは旧い ID で残す (#1183)", async () => {
+    sqlite.exec(
+      `INSERT INTO gist_sync_state (gist_id, user_id, synced_revision, updated_at)
+       VALUES ('gist-${A_WORK}', ${MEMBER_A}, 'a1', 0)`
+    );
+    // a2 (出した版) と a3 を、同じ時刻のまま付け直した。
+    sqlite.exec(
+      `INSERT INTO gist_revisions (gist_id, revision, created_at) VALUES
+         ('gist-${A_WORK}', 'a2x', ${NOW - 200}),
+         ('gist-${A_WORK}', 'a3x', ${NOW + 100})`
+    );
+    sqlite.exec(
+      `INSERT INTO gist_revision_aliases (gist_id, revision, replaced_by) VALUES
+         ('gist-${A_WORK}', 'a2', 'a2x'), ('gist-${A_WORK}', 'a3', 'a3x')`
+    );
+    const revisions = (await load(HOST))?.entries[0]?.revisions.map(
+      (item) => item.revision
+    );
+    expect(revisions).not.toContain("a3");
+    expect([...(revisions ?? [])].sort()).toEqual(["a1", "a2", "a2x", "a3x"]);
+  });
+
   it("作品を指せば、その行だけを返す。出されていない作品なら行は無い", async () => {
     const one = await load(HOST, STUDIO, B_WORK);
     expect(one?.entries.map((item) => item.entry.sketchId)).toEqual([B_WORK]);

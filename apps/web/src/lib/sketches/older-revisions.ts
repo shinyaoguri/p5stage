@@ -566,10 +566,16 @@ export async function listOlderRevisions(
     ? undefined
     : sketch.sealedThrough;
   const window = await listRevisions(deps.db, gistId, REVISION_RETENTION);
-  const pick = pickFromWindow(window, before, limit, visibleThrough);
+  // 付け直した版の旧い ID は窓にも Gist の一覧にも無い。新しい ID に直してから続ける
+  // (#1173・#1183)。
+  const start =
+    before === null || window.some((entry) => entry.revision === before)
+      ? before
+      : ((await findReplacement(deps.db, gistId, before)) ?? before);
+  const pick = pickFromWindow(window, start, limit, visibleThrough);
 
   let entries: readonly OlderRevisionEntry[] = [];
-  let below = before;
+  let below = start;
   if (pick.kind === "window") {
     entries = pick.entries.map((entry) => ({ ...entry, source: "copy" }));
     if (pick.continueBelow === undefined) {
@@ -594,9 +600,6 @@ export async function listOlderRevisions(
     ];
     if (entries.length >= limit) return { kind: "ok", entries, more: true };
     below = null;
-  } else if (below !== null) {
-    // 付け直した版は、Gist の一覧に新しい ID で載っている (#1173)。
-    below = (await findReplacement(deps.db, gistId, below)) ?? below;
   }
 
   const older = await listOlderGistRevisions(

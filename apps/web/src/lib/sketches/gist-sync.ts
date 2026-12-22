@@ -15,6 +15,9 @@
  * - **待機**: GitHub の制限と一時的な失敗。**急ぎの版も待つ** — 制限中に送り続けると連携ごと
  *   締め出されうる (#705)
  * - **停止**: 待っても直らないもの (`SyncStop`)。その Gist だけを止める
+ *
+ * Gist が外で編集されていたら、競合しない変更に限って控えの版をその上へ付け直し
+ * (`gist-rebase.ts` — #1183)、次の回で送る。統合できなければ `diverged` で止める。
  */
 
 import { matchesGist } from "./gist-binding";
@@ -31,6 +34,7 @@ import {
   type DueGist,
   type SyncStop,
 } from "./gist-outbox";
+import { rebaseOutbox, type RebaseRefusal } from "./gist-rebase";
 import { getRevision } from "./revision-store";
 
 /** 同じ作者の Gist へ送る間隔 (#908 の決定 3)。 */
@@ -84,6 +88,8 @@ export interface SyncDeps {
   readonly bucket: R2Bucket;
   /** Gist の Git の宛先 (`githubOrigins().git`)。 */
   readonly gitOrigin: string;
+  /** Gist の REST の宛先 (`githubOrigins().api`)。外部編集との統合で読む。 */
+  readonly apiOrigin: string;
   /** その作者の有効なセッションのトークン。無ければ null。 */
   readonly tokenFor: (userId: number) => Promise<string | null>;
   /** 404 を受けた Gist が本当に消えたか (`confirmGistGone`)。 */
@@ -109,11 +115,18 @@ export type SyncOutcome =
       readonly gistId: string;
       readonly revisions: number;
     }
-  /** その Gist を止めた。 */
+  /** 外部編集の上へ控えの版を付け直した。次の回で送る。 */
+  | {
+      readonly kind: "rebased";
+      readonly gistId: string;
+      readonly revisions: number;
+    }
+  /** その Gist を止めた。`detail` は外部編集と統合できなかった理由。 */
   | {
       readonly kind: "stopped";
       readonly gistId: string;
       readonly reason: SyncStop;
+      readonly detail?: RebaseRefusal;
     }
   /** 有効なセッションが無い・GitHub が認証を断った。作者が戻るまで起きない。 */
   | { readonly kind: "signed_out" }
@@ -172,6 +185,7 @@ export function signedOutAfter(
     case "signed_out":
       return true;
     case "synced":
+    case "rebased":
       return false;
     case "stopped":
       return STOPS_AFTER_GITHUB.has(outcome.reason) ? false : previous;
@@ -289,9 +303,21 @@ export async function runGistSync(
       return { outcome: { kind: "early" }, schedule, wakeAt: earliest };
     }
 
-    const stop = async (reason: SyncStop, tip: string | null = null) => {
+    const stop = async (
+      reason: SyncStop,
+      tip: string | null = null,
+      detail?: RebaseRefusal
+    ) => {
       await stopSync(deps.db, due.gistId, reason, tip, deps.clock());
-      return settled({ kind: "stopped", gistId: due.gistId, reason }, schedule);
+      return settled(
+        {
+          kind: "stopped",
+          gistId: due.gistId,
+          reason,
+          ...(detail === undefined ? {} : { detail }),
+        },
+        schedule
+      );
     };
 
     if (!(await matchesGist(deps.db, { gistId: due.gistId, ownerId: userId })))
@@ -304,17 +330,8 @@ export async function runGistSync(
     const batch = await buildBatch(deps, userId, due);
     if (batch.kind === "broken") return await stop(batch.reason);
 
-    let result: GistPushResult;
-    try {
-      result = await pushGistCommits({
-        gitOrigin: deps.gitOrigin,
-        gistId: due.gistId,
-        token,
-        base: due.syncedRevision,
-        commits: batch.commits,
-        fetcher: deps.fetcher,
-      });
-    } catch (error) {
+    /** GitHub の失敗を、待つ・止める・ログインを待つに分ける。それ以外は投げ直す。 */
+    const failed = async (error: unknown): Promise<SyncRun> => {
       if (!(error instanceof GistError)) throw error;
       switch (error.kind) {
         case "auth":
@@ -335,9 +352,62 @@ export async function runGistSync(
         default:
           return retry(due.gistId, error.kind, error.retryAfterSeconds);
       }
+    };
+
+    let result: GistPushResult;
+    try {
+      result = await pushGistCommits({
+        gitOrigin: deps.gitOrigin,
+        gistId: due.gistId,
+        token,
+        base: due.syncedRevision,
+        commits: batch.commits,
+        fetcher: deps.fetcher,
+      });
+    } catch (error) {
+      return await failed(error);
     }
     if (result.kind === "conflict") {
-      return await stop(result.reason, result.remoteTip);
+      const { reason, remoteTip } = result;
+      if (reason !== "diverged" || remoteTip === null) {
+        return await stop(reason, remoteTip);
+      }
+      let rebase;
+      try {
+        rebase = await rebaseOutbox({
+          db: deps.db,
+          bucket: deps.bucket,
+          apiOrigin: deps.apiOrigin,
+          token,
+          userId,
+          gistId: due.gistId,
+          remoteTip,
+          clock: deps.clock,
+        });
+      } catch (error) {
+        return await failed(error);
+      }
+      switch (rebase.kind) {
+        // 送ってはいないので、間隔の起点 (`lastSentAt`) は動かさない。続けて送れる。
+        case "rebased":
+        case "delivered":
+          return await settled(
+            {
+              kind: rebase.kind === "rebased" ? "rebased" : "synced",
+              gistId: due.gistId,
+              revisions: rebase.revisions,
+            },
+            { ...schedule, retryAt: 0, failures: 0 }
+          );
+        case "refused":
+          return await stop("diverged", remoteTip, rebase.detail);
+        case "broken":
+          return await stop(rebase.reason);
+        case "unsettled":
+          return retry(due.gistId, "unsettled");
+        case "moved":
+          return await settled({ kind: "idle" }, schedule);
+      }
     }
 
     const sentAt = deps.clock();

@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { mergeSketchFiles } from "../src/scripts/sketch/merge-files";
+import { mergeSketchFiles } from "../src/lib/sketches/merge-files";
 
 const BASE = { "index.html": "<html>", "sketch.js": "// base" };
 

@@ -12,10 +12,13 @@ import {
   GistError,
   headers,
   parseGistContent,
+  rawUrlBlobSha,
   toGistError,
+  verifyGistIdentity,
   type GistAuth,
   type GistContent,
 } from "./gist";
+import { gitObject } from "./git-objects";
 
 /** 一覧の 1 ページの件数。GitHub が受ける上限。 */
 export const GIST_COMMITS_PER_PAGE = 100;
@@ -117,4 +120,73 @@ export async function fetchGistAtRevision(
     apiOrigin
   );
   return parseGistContent(await getJson(url, auth));
+}
+
+/** ある版の Gist のツリーの全体。`LICENSE` とタイトルファイルも外さない。 */
+export interface GistTree {
+  /** 中身を正しく読めたファイル。名前 → 中身。 */
+  readonly files: Readonly<Record<string, string>>;
+  /** 中身を正しく読めなかったファイル。名前 → blob の SHA。 */
+  readonly unreadable: Readonly<Record<string, string>>;
+}
+
+/**
+ * ある版の Gist のツリーを、欠けなく読む (#1183)。欠けや取り違えが無いと言い切れなければ null。
+ *
+ * `fetchGistAtRevision` は作者に見せる中身を返すので、`LICENSE` などを外し、読めない中身を
+ * 区別しない。こちらは Gist を書き換える前の突き合わせに使うので、中身から計算した blob の SHA を
+ * `raw_url` の SHA と比べる。REST は UTF-8 でない中身 (画像など) も文字列に直して返し、それを
+ * 書き戻すと元のファイルを壊すため、合わないものは「読めない」に入れる。
+ */
+export async function fetchGistTree(
+  apiOrigin: string,
+  auth: GistAuth,
+  gistId: string,
+  ownerId: number,
+  revision: string
+): Promise<GistTree | null> {
+  const url = new URL(
+    `/gists/${encodeURIComponent(gistId)}/${encodeURIComponent(revision)}`,
+    apiOrigin
+  );
+  const body = await getJson(url, auth);
+  const content = parseGistContent(body);
+  verifyGistIdentity(content, gistId, ownerId);
+  if (content.revision !== revision) {
+    throw new GistError("api", "GitHub が別の版を返しました");
+  }
+
+  const raw = body as {
+    readonly files: Readonly<Record<string, unknown>>;
+    readonly truncated?: unknown;
+  };
+  // 一覧に載りきらないファイルがある。
+  if (raw.truncated === true) return null;
+
+  const files: Record<string, string> = {};
+  const unreadable: Record<string, string> = {};
+  for (const [name, value] of Object.entries(raw.files)) {
+    if (typeof value !== "object" || value === null) continue;
+    // 名前を鍵にした入れ物に載らない (代入しても黙って消える) 名前。
+    if (name === "__proto__") return null;
+    const file = value as {
+      content?: unknown;
+      truncated?: unknown;
+      raw_url?: unknown;
+    };
+    const sha = rawUrlBlobSha(file.raw_url);
+    if (sha === null) return null;
+    if (file.truncated !== true && typeof file.content === "string") {
+      const blob = await gitObject(
+        "blob",
+        new TextEncoder().encode(file.content)
+      );
+      if (blob.sha === sha) {
+        files[name] = file.content;
+        continue;
+      }
+    }
+    unreadable[name] = sha;
+  }
+  return { files, unreadable };
 }

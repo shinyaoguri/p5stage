@@ -126,6 +126,7 @@ export class GistSyncQueue extends DurableObject<Env> {
       db: this.env.DB,
       bucket: this.env.CONTENT,
       gitOrigin: origins.git,
+      apiOrigin: origins.api,
       tokenFor: async (userId) =>
         readUserToken(
           this.env.DB,
