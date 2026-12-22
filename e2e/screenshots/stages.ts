@@ -45,6 +45,19 @@ const SHOTS = [
     file: "stage-editor-motion.webp",
     caption: "プロジェクタを動かして回転に切り替え、配置を戻す #1128",
   },
+  {
+    file: "stage-editor-room.png",
+    caption:
+      "幅5.4 m・奥行き4.2 m・高さ2.7 m の教室。面の付け外しと、はみ出した物の案内 #1124",
+  },
+  {
+    file: "stage-editor-room-motion.webp",
+    caption: "部屋の幅・奥行きを変え、奥の壁を外して付け直す #1124",
+  },
+  {
+    file: "stage-detail-room.png",
+    caption: "6面の部屋の略図。手前の壁と天井は輪郭だけにする #1124",
+  },
 ] as const;
 const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
 function scenes() {
@@ -258,6 +271,83 @@ function scenes() {
       await expect(small.locator('[data-part="size-guide"]')).toBeVisible();
       await settle(narrow);
       await small.screenshot({ path: shotPath("stage-editor-narrow.png") });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("部屋の寸法と面の編集 @shots", async ({ browser }, info) => {
+    test.setTimeout(90000);
+    const size = { width: 1280, height: 900 };
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: size,
+      recordVideo: { dir: info.outputPath("video"), size },
+    });
+    try {
+      const page = await context.newPage();
+      const started = Date.now();
+      await page.goto("/edit");
+      await login(page);
+      await page.goto("/stages/new");
+      const app = page.locator('[data-part="app"]');
+      await expect(app).toHaveAttribute("data-ready", "true");
+      await app.locator("button[data-room]").click();
+      await app.locator('[data-part="frame-selection"]').click();
+      await settle(page);
+      const from = (Date.now() - started) / 1000;
+      await page.waitForTimeout(500);
+      const set = async (key: string, value: string) => {
+        const input = app.locator(`input[data-k="${key}"]`);
+        await input.fill(value);
+        await input.press("Tab");
+        await page.waitForTimeout(700);
+      };
+      await set("w", "5.4");
+      await set("d", "4.2");
+      const back = app.locator('[data-room-side="back"]');
+      await back.uncheck();
+      await page.waitForTimeout(700);
+      await back.check();
+      await page.waitForTimeout(700);
+      await saveMotion(page, info, {
+        file: "stage-editor-room-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...size },
+      });
+      const next = await context.newPage();
+      await next.goto("/stages/new");
+      const editor = next.locator('[data-part="app"]');
+      await expect(editor).toHaveAttribute("data-ready", "true");
+      await editor.locator("button[data-room]").click();
+      for (const [key, value] of [
+        ["w", "5.4"],
+        ["d", "4.2"],
+        ["h", "2.7"],
+      ] as const) {
+        const input = editor.locator(`input[data-k="${key}"]`);
+        await input.fill(value);
+        await input.press("Tab");
+      }
+      for (const side of ["front", "right", "ceiling"])
+        await editor.locator(`[data-room-side="${side}"]`).check();
+      await expect(editor.locator('[data-part="room-notes"]')).toContainText(
+        "PJ 1"
+      );
+      await editor.locator('[data-part="frame-selection"]').click();
+      await settle(next);
+      await editor.screenshot({ path: shotPath("stage-editor-room.png") });
+      await editor.locator('[data-control="save"]').click();
+      await expect(next).toHaveURL(/\/stages\/[^/]+\/edit$/);
+      await next.goto(next.url().replace(/\/edit$/, ""));
+      await expect(next.locator("[data-stage-diagram]")).toHaveAttribute(
+        "data-ready",
+        "true"
+      );
+      await settle(next);
+      await next
+        .locator(".model")
+        .screenshot({ path: shotPath("stage-detail-room.png") });
     } finally {
       await context.close();
     }

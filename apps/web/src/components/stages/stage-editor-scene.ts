@@ -7,8 +7,24 @@ import {
   type SolidDef,
   type SolidKind,
   type ProjectorDef,
+  type RoomDef,
   type Vec3,
 } from "../../lib/stages/model";
+import {
+  contains,
+  newRoom,
+  nextRoomCode,
+  planeOf,
+  ROOM_MAX,
+  ROOM_MIN,
+  ROOM_SIDES,
+  roomFace,
+  roomSides,
+  validSize,
+  withRooms,
+  type RoomSide,
+  type RoomSize,
+} from "../../lib/stages/room";
 import { polygons } from "./shapes";
 import { groupFaces, type Surface, type ModelMesh } from "./mesh";
 import { blockers } from "./occlusion";
@@ -60,10 +76,20 @@ interface Solid {
   groups?: number[][];
   kind: SolidKind;
   room: boolean;
+  /** この面を束ねる部屋。独立した立体には無い。 */
+  owner?: Room;
   floorTone: boolean;
   params: Record<string, number>;
   group: THREE.Group;
   faces: Face[];
+}
+
+/** 面は solids にも並ぶ。ここでは置き方と寸法だけを持ち、面を求め直す (ADR 1124)。 */
+interface Room extends Record<RoomSize, number> {
+  code: string;
+  /** 左奥の床の隅。移動の道具をここに付ける。 */
+  corner: THREE.Group;
+  faces: Map<RoomSide, Solid>;
 }
 
 interface Projector {
@@ -88,6 +114,7 @@ interface Projector {
 
 type Selection =
   | { type: "solid"; solid: Solid }
+  | { type: "room"; room: Room }
   | { type: "face"; face: Face }
   | { type: "projector"; projector: Projector }
   | { type: "seat" }
@@ -106,13 +133,11 @@ const FACE_NAME: Record<string, string> = {
 };
 
 export function newScene(): StageScene {
+  const { room, solids } = newRoom("部屋");
   return {
     seat: [0.3, 0, 2.2],
-    solids: [
-      room("奥", "奥の壁", { w: 8, h: 3 }, [0, 1.5, -3]),
-      room("左", "左の壁", { w: 6, h: 3 }, [-4, 1.5, 0], [0, 90, 0]),
-      room("床", "床", { w: 8, h: 6 }, [0, 0, 0], [-90, 0, 0], true),
-    ],
+    solids,
+    rooms: [room],
     projectors: [
       {
         pos: [0, 2.85, 2.4],
@@ -124,17 +149,6 @@ export function newScene(): StageScene {
       },
     ],
   };
-}
-
-function room(
-  code: string,
-  name: string,
-  params: Record<string, number>,
-  pos: Vec3,
-  rot?: Vec3,
-  floorTone = false
-): SolidDef {
-  return { code, name, kind: "plane", params, pos, rot, room: true, floorTone };
 }
 
 function solid(
@@ -156,6 +170,8 @@ const esc = (s: string) =>
 const pct = (x: number) =>
   x >= 0.995 ? "100" : x < 0.01 ? "<1" : String(Math.round(x * 100));
 const fmt = (x: number, d = 2) => x.toFixed(d);
+/** 採寸値を mm まで出す。cm で足りるときはほかの欄と同じ桁にそろえる。 */
+const metres = (x: number) => fmt(x, 3).replace(/0$/, "");
 const lit = (h: Hit | undefined) => !!h && h.frac > 0.005;
 
 const VERT = /* glsl */ `
@@ -230,10 +246,11 @@ const FRAG = /* glsl */ `
 
 export function mountStageEditor(
   root: HTMLElement,
-  initial: StageScene,
+  source: StageScene,
   initialVersion: number,
   models: Map<string, ModelMesh>
 ) {
+  const initial = withRooms(source);
   const part = <T extends HTMLElement = HTMLElement>(name: string) => {
     const el = root.querySelector<T>(`[data-part="${name}"]`);
     if (!el) throw new Error(`stage editor: [data-part="${name}"] が無い`);
@@ -387,6 +404,9 @@ export function mountStageEditor(
 
   /* ---------- solids and faces ---------- */
   const solids: Solid[] = [];
+  const rooms: Room[] = [];
+  /** 一覧で開いている立体と部屋 */
+  const expanded = new Set<string>();
   let faces: Face[] = [];
   let seq = 0;
   function triArea(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) {
@@ -545,7 +565,7 @@ export function mountStageEditor(
       added,
     });
   }
-  function addSolid(def: SolidDef, added = true) {
+  function addSolid(def: SolidDef, added = true, at = solids.length) {
     const s: Solid = {
       id: `s${++seq}`,
       code: def.code,
@@ -570,10 +590,87 @@ export function mountStageEditor(
     remember(s.group, def.rot, added);
     s.group.userData.solid = s;
     scene.add(s.group);
-    solids.push(s);
+    solids.splice(at, 0, s);
     buildFaces(s);
     faces = solids.flatMap((x) => x.faces);
     return s;
+  }
+
+  /* ---------- rooms: faces derived from the corner and the size ---------- */
+  const roomSpace = ({ corner, w, d, h }: Room) => ({
+    pos: corner.position.toArray() as Vec3,
+    w,
+    d,
+    h,
+  });
+  const roomKey = (r: Room) => "room:" + r.code;
+
+  function addRoom(def: RoomDef, added = true) {
+    const { code, w, d, h } = def;
+    const corner = new THREE.Group();
+    const room: Room = { code, w, d, h, corner, faces: new Map() };
+    corner.position.set(...def.pos);
+    corner.userData.room = room;
+    scene.add(corner);
+    remember(corner, undefined, added);
+    for (const side of roomSides) {
+      const s = solids.find((x) => x.code === def.faces[side]);
+      if (!s) continue;
+      s.owner = room;
+      room.faces.set(side, s);
+    }
+    rooms.push(room);
+    expanded.add(roomKey(room));
+    return room;
+  }
+
+  /** 隅と寸法から面を置き直す。ほかの物には触らない。 */
+  function layoutRoom(room: Room) {
+    for (const [side, s] of room.faces) {
+      const { params, pos } = planeOf(roomSpace(room), side);
+      s.group.position.set(...pos);
+      if (s.params.w === params.w && s.params.h === params.h) continue;
+      s.params = params;
+      buildFaces(s);
+    }
+    faces = solids.flatMap((x) => x.faces);
+  }
+
+  function dropSolid(s: Solid) {
+    disposeFaces(s);
+    scene.remove(s.group);
+    solids.splice(solids.indexOf(s), 1);
+    faces = solids.flatMap((x) => x.faces);
+  }
+
+  function toggleRoomFace(room: Room, side: RoomSide, present: boolean) {
+    const s = room.faces.get(side);
+    if (!present) {
+      // 面のない部屋は模型に現れない。すべて外すのは部屋の削除で行う。
+      if (!s || room.faces.size === 1) return;
+      room.faces.delete(side);
+      dropSolid(s);
+      return;
+    }
+    if (s) return;
+    if (solids.length >= MAX_SOLIDS) {
+      statusEl.textContent = "立体と部屋の面は128個までです";
+      return;
+    }
+    // 外した面を戻したら並びも元に戻り、版の判定で同じ模型とみなせるようにする。
+    const later = roomSides
+      .slice(roomSides.indexOf(side))
+      .flatMap((x) => room.faces.get(x) ?? []);
+    const at = later.length
+      ? Math.min(...later.map((x) => solids.indexOf(x)))
+      : Math.max(...[...room.faces.values()].map((x) => solids.indexOf(x))) + 1;
+    const added = addSolid(
+      roomFace({ code: room.code, ...roomSpace(room) }, side),
+      true,
+      at
+    );
+    added.owner = room;
+    room.faces.set(side, added);
   }
 
   /* audience marker (the look layer) */
@@ -789,6 +886,7 @@ export function mountStageEditor(
   }
 
   for (const def of initial.solids) addSolid(def, false);
+  for (const def of initial.rooms) addRoom(def, false);
   for (const def of initial.projectors) addProjector(def, false);
 
   /* ---------- beams: end on the surfaces they hit ---------- */
@@ -840,6 +938,7 @@ export function mountStageEditor(
 
   /* ---------- coverage: area weighted, on the CPU ---------- */
   function computeCoverage() {
+    fitGrid();
     scene.updateMatrixWorld(true);
     const blocked = blockers(faceMeshes());
     const L = new THREE.Vector3(),
@@ -906,7 +1005,6 @@ export function mountStageEditor(
   const dirty = { projection: false, look: false, details: false };
   let version = initialVersion;
   let savedScene = snapshot();
-  const expanded = new Set<string>();
   let panelProjector = 0;
   let viewName = "all";
 
@@ -934,8 +1032,12 @@ export function mountStageEditor(
         renderInspectorValues();
         return;
       }
-      if (t.userData.solid && gizmo.getMode() === "translate")
+      if (
+        (t.userData.solid || t.userData.room) &&
+        gizmo.getMode() === "translate"
+      )
         t.position.y = Math.max(t.position.y, 0);
+      if (t.userData.room) layoutRoom(t.userData.room as Room);
       if (t.userData.projector) updateBeam(t.userData.projector as Projector);
       markDirty("projection");
       scheduleCoverage(120);
@@ -954,7 +1056,7 @@ export function mountStageEditor(
     const active =
       !group || !gizmo
         ? "select"
-        : group === seat && tool === "rotate"
+        : !turns(group) && tool === "rotate"
           ? "translate"
           : tool;
     gizmo?.detach();
@@ -970,7 +1072,7 @@ export function mountStageEditor(
       b.disabled =
         !gizmo ||
         (mode !== "select" && !group) ||
-        (mode === "rotate" && group === seat);
+        (mode === "rotate" && !!group && !turns(group));
       b.setAttribute("aria-pressed", String(mode === active));
     });
     frameSelection.disabled = !sel || !orbit;
@@ -980,13 +1082,15 @@ export function mountStageEditor(
     const name =
       sel?.type === "solid"
         ? `${sel.solid.code} ${sel.solid.name}`
-        : sel?.type === "projector"
-          ? `PJ ${sel.projector.n}`
-          : sel?.type === "seat"
-            ? "客席の目安"
-            : sel?.type === "face"
-              ? `${sel.face.code} ${sel.face.label}`
-              : "選択";
+        : sel?.type === "room"
+          ? sel.room.code
+          : sel?.type === "projector"
+            ? `PJ ${sel.projector.n}`
+            : sel?.type === "seat"
+              ? "客席の目安"
+              : sel?.type === "face"
+                ? `${sel.face.code} ${sel.face.label}`
+                : "選択";
     const label = part("placement-name");
     label.textContent = label.title = name;
     part("tool-hint").textContent = !sel
@@ -998,8 +1102,12 @@ export function mountStageEditor(
           : "選択";
   }
 
+  /** 客席と部屋は向きを持たない。 */
+  const turns = (group: THREE.Group) => group !== seat && !group.userData.room;
+
   function selectedGroup() {
-    if (sel?.type === "solid" && !sel.solid.room) return sel.solid.group;
+    if (sel?.type === "solid") return sel.solid.group;
+    if (sel?.type === "room") return sel.room.corner;
     if (sel?.type === "projector") return sel.projector.group;
     if (sel?.type === "seat") return seat;
     return null;
@@ -1014,7 +1122,7 @@ export function mountStageEditor(
       group.rotation.equals(saved.rotation);
     const when = saved.added ? "追加時" : version ? "保存時" : "初期";
     resetPlacement.title =
-      when + (group === seat ? "の位置に戻す" : "の位置と向きに戻す");
+      when + (turns(group) ? "の位置と向きに戻す" : "の位置に戻す");
   }
 
   on(resetPlacement, "click", () => {
@@ -1023,9 +1131,15 @@ export function mountStageEditor(
     const saved = placements.get(group)!;
     group.position.copy(saved.position);
     group.rotation.copy(saved.rotation);
+    const room = group.userData.room as Room | undefined;
+    if (room) {
+      layoutRoom(room);
+      roomChanged();
+      return;
+    }
     renderInspectorValues();
     if (group === seat) {
-      markDirty("look", false);
+      markDirty("look", lookChanged(snapshot()));
     } else {
       // 他の物やレンズの変更は残る。版を進めるかは保存側と同じ基準で判断する。
       markDirty("projection", changes(savedScene, snapshot()).projection);
@@ -1033,25 +1147,27 @@ export function mountStageEditor(
     }
   });
 
-  function select(next: Selection) {
-    redraw = true;
-    sel = next;
+  /** 2: 選んだ面そのもの、1: 選んだ立体や部屋の面 */
+  function selectedLevel(f: Face) {
+    if (sel?.type === "face") return sel.face === f ? 2 : 0;
+    if (sel?.type === "solid") return sel.solid === f.solid ? 1 : 0;
+    if (sel?.type === "room") return sel.room === f.solid.owner ? 1 : 0;
+    return 0;
+  }
+
+  function highlight() {
     for (const f of faces) {
-      const s = !sel
-        ? 0
-        : sel.type === "face"
-          ? sel.face === f
-            ? 2
-            : 0
-          : sel.type === "solid"
-            ? sel.solid === f.solid
-              ? 1
-              : 0
-            : 0;
+      const s = selectedLevel(f);
       f.mesh.material.uniforms.uSel!.value = s;
       f.line.material = s === 2 ? lineMatSel : lineMatMain;
       f.line.renderOrder = s === 2 ? 5 : 0;
     }
+  }
+
+  function select(next: Selection) {
+    redraw = true;
+    sel = next;
+    highlight();
     renderTools();
     if (sel?.type === "projector")
       panelProjector = projectors.indexOf(sel.projector);
@@ -1066,7 +1182,10 @@ export function mountStageEditor(
       });
       if (best >= 0) panelProjector = best;
     }
-    if (sel?.type === "face") expanded.add(sel.face.solid.code);
+    if (sel?.type === "face") {
+      const { owner, code } = sel.face.solid;
+      expanded.add(owner ? roomKey(owner) : code);
+    }
     renderTree();
     const selected = treeEl.querySelector<HTMLElement>(
       '.se-row[aria-pressed="true"]'
@@ -1122,7 +1241,7 @@ export function mountStageEditor(
         });
       if (seat.children.includes(o)) return select({ type: "seat" });
       const f = o.userData.face as Face;
-      if (f.solid.room) return select({ type: "face", face: f });
+      if (f.solid.owner) return select({ type: "face", face: f });
       const same =
         sel &&
         ((sel.type === "solid" && sel.solid === f.solid) ||
@@ -1151,10 +1270,11 @@ export function mountStageEditor(
     const key = e.key.toLowerCase();
     if (key === "f" && !frameSelection.disabled) setView("focus");
     if (key === "w" && selectedGroup()) setTool("translate");
-    if (key === "e" && selectedGroup() && sel?.type !== "seat")
-      setTool("rotate");
+    const group = selectedGroup();
+    if (key === "e" && group && turns(group)) setTool("rotate");
     if ((e.key === "Delete" || e.key === "Backspace") && sel) {
-      if (sel.type === "solid" && !sel.solid.room) removeSolid(sel.solid);
+      if (sel.type === "solid") removeSolid(sel.solid);
+      else if (sel.type === "room") removeRoom(sel.room);
       else if (sel.type === "projector" && projectors.length > 1)
         removeProjector(sel.projector);
       else return;
@@ -1163,12 +1283,36 @@ export function mountStageEditor(
   });
 
   function removeSolid(s: Solid) {
-    disposeFaces(s);
-    scene.remove(s.group);
-    solids.splice(solids.indexOf(s), 1);
-    faces = solids.flatMap((x) => x.faces);
+    dropSolid(s);
     markDirty("projection");
     select(null);
+    scheduleCoverage(0);
+  }
+
+  function removeRoom(room: Room) {
+    for (const s of room.faces.values()) dropSolid(s);
+    scene.remove(room.corner);
+    rooms.splice(rooms.indexOf(room), 1);
+    expanded.delete(roomKey(room));
+    select(null);
+    roomChanged();
+  }
+
+  /** 客席と、面に表れない部屋の寸法 */
+  function lookChanged(next: StageScene) {
+    const look = (x: StageScene) => JSON.stringify([x.seat, x.rooms]);
+    return look(savedScene) !== look(next);
+  }
+
+  /** 部屋の変更は、面が変わったときだけ版を進める (床だけの部屋の高さなど)。 */
+  function roomChanged() {
+    const next = snapshot();
+    markDirty("look", lookChanged(next));
+    markDirty("projection", changes(savedScene, next).projection);
+    highlight();
+    renderInspectorValues();
+    // 視点を動かしていなければ、変えた大きさに合わせて見渡せる所へ引き直す。
+    if (viewName === "all" || viewName === "top") setView(viewName);
     scheduleCoverage(0);
   }
 
@@ -1254,6 +1398,16 @@ export function mountStageEditor(
         hash: s.hash,
         groups: s.groups,
       })),
+      rooms: rooms.map((r) => ({
+        code: r.code,
+        ...roomSpace(r),
+        faces: Object.fromEntries(
+          roomSides.flatMap((side) => {
+            const s = r.faces.get(side);
+            return s ? [[side, s.code]] : [];
+          })
+        ),
+      })),
       projectors: projectors.map((p) => ({
         pos: p.group.position.toArray(),
         rot: rot(p.group),
@@ -1286,39 +1440,54 @@ export function mountStageEditor(
     const focus = treeEl.contains(document.activeElement)
       ? (document.activeElement as HTMLElement).dataset
       : null;
-    const room: string[] = [];
     const objects: string[] = [];
+    const lights = (all: Face[]) => {
+      const n = all.filter((f) => f.hits.some(lit)).length;
+      return `<span class="${n === 0 ? "se-chip-none" : "se-muted"}" title="光が届く面 / 全面">${n}/${all.length} 面</span>`;
+    };
     const faceRow = (f: Face, isRoom: boolean) =>
       `<li><button class="se-row ${isRoom ? "se-room" : "se-row-face"}" type="button" data-face="${f.id}" data-code="${esc(f.code)}" aria-pressed="${sel?.type === "face" && sel.face === f}">
       ${isRoom ? "" : `<code>${esc(f.code)}</code>`}
       <span class="se-nm">${esc(isRoom ? f.solid.name : f.label)}</span>
       <span class="se-chips">${chips(f)}</span></button></li>`;
+    const roomRows = rooms.map((r) => {
+      const code = esc(r.code);
+      const open = expanded.has(roomKey(r));
+      const own = roomSides.flatMap((side) => r.faces.get(side)?.faces ?? []);
+      return `<li>
+        <div class="se-object">
+          <button type="button" data-toggle="${esc(roomKey(r))}" aria-label="${code} の面" aria-expanded="${open}"></button>
+          <button type="button" class="se-row" data-room="${code}" data-code="${code}" aria-pressed="${sel?.type === "room" && sel.room === r}">
+            <span class="se-nm">${code}</span>
+            <span class="se-chips">${lights(own)}</span>
+          </button>
+        </div>
+        ${open ? `<ul>${own.map((f) => faceRow(f, true)).join("")}</ul>` : ""}
+      </li>`;
+    });
     for (const s of solids) {
-      if (s.room && s.kind === "plane") {
-        room.push(faceRow(s.faces[0]!, true));
-        continue;
-      }
+      if (s.owner) continue;
       const code = esc(s.code);
       const open = expanded.has(s.code);
       const plane = s.kind === "plane";
       const selected =
         (sel?.type === "solid" && sel.solid === s) ||
         (plane && sel?.type === "face" && sel.face.solid === s);
-      const n = s.faces.filter((f) => f.hits.some(lit)).length;
-      const count = `<span class="${n === 0 ? "se-chip-none" : "se-muted"}" title="光が届く面 / 全面">${n}/${s.faces.length} 面</span>`;
       objects.push(`<li>
         <div class="se-object">
           ${plane ? "" : `<button type="button" data-toggle="${code}" aria-label="${code} の面" aria-expanded="${open}"></button>`}
           <button type="button" class="se-row" data-solid="${s.id}" data-code="${code}" aria-pressed="${selected}">
             <code>${code}</code><span class="se-nm">${esc(s.name)}</span>
-            <span class="se-chips">${plane ? chips(s.faces[0]!) : count}</span>
+            <span class="se-chips">${plane ? chips(s.faces[0]!) : lights(s.faces)}</span>
           </button>
         </div>
         ${!plane && open ? `<ul>${s.faces.map((f) => faceRow(f, false)).join("")}</ul>` : ""}
       </li>`);
     }
-    part("room").innerHTML = room.join("");
-    part("room-count").textContent = `${room.length} 面`;
+    part("room").innerHTML =
+      roomRows.join("") ||
+      '<li class="se-empty">「追加」から部屋を置けます</li>';
+    part("room-count").textContent = String(rooms.length);
     part("solids").innerHTML =
       objects.join("") ||
       '<li class="se-empty">「追加」から立体を置けます</li>';
@@ -1368,6 +1537,9 @@ export function mountStageEditor(
         if (s.kind !== "plane") expanded.add(s.code);
         select({ type: "solid", solid: s });
       }
+    } else if (b.dataset.room) {
+      const room = rooms.find((x) => x.code === b.dataset.room);
+      if (room) select({ type: "room", room });
     } else if (b.dataset.face) {
       const f = faces.find((x) => x.id === b.dataset.face);
       if (f) select({ type: "face", face: f });
@@ -1404,8 +1576,8 @@ export function mountStageEditor(
   const num = (k: string, label: string, val: string, step = 0.05) =>
     `<label><span>${label}</span><input class="field field-dense" type="number" step="${step}" data-k="${k}" value="${val}" autocomplete="off"></label>`;
 
-  const position = (g: THREE.Object3D) =>
-    `<div class="se-grp"><span>位置<small>m</small></span><div class="se-r3">${num("px", "X", fmt(g.position.x))}${num("py", "Y", fmt(g.position.y))}${num("pz", "Z", fmt(g.position.z))}</div></div>`;
+  const position = (g: THREE.Object3D, label = "位置", show = fmt) =>
+    `<div class="se-grp"><span>${label}<small>m</small></span><div class="se-r3">${num("px", "X", show(g.position.x))}${num("py", "Y", show(g.position.y))}${num("pz", "Z", show(g.position.z))}</div></div>`;
   const projectorMeta = (p: Projector) =>
     `${p.mount} · ${p.faceCount} 面に投影（うち一部のみ ${p.partialCount} 面）`;
 
@@ -1426,6 +1598,28 @@ export function mountStageEditor(
         ${position(seat)}
         <p class="se-muted">「客席」から見たときの視点です。移動しても投影と版は変わりません。</p>
       </div>`;
+      return;
+    }
+    if (sel.type === "room") {
+      const room = sel.room;
+      title.textContent = room.code;
+      insEl.innerHTML = `<div class="se-ins">
+        <div class="se-grp"><span>大きさ<small>m</small></span><div class="se-r3">${num("w", "幅", metres(room.w))}${num("d", "奥行", metres(room.d))}${num("h", "高さ", metres(room.h))}</div></div>
+        ${position(room.corner, "左奥の床の隅", metres)}
+        <p class="se-muted">大きさを変えても、左奥の床の隅と中の物は動きません。</p>
+        <fieldset class="se-sides"><legend>面</legend>${(
+          ["back", "front", "left", "right", "floor", "ceiling"] as const
+        )
+          .map(
+            (side) =>
+              `<label><input type="checkbox" data-room-side="${side}" autocomplete="off">${ROOM_SIDES[side].name}</label>`
+          )
+          .join("")}</fieldset>
+        <div data-part="room-notes"></div>
+        <button type="button" class="button button-dense" data-remove-room>部屋を削除</button>
+      </div>`;
+      renderInspectorValues();
+      renderRoomNotes();
       return;
     }
     if (sel.type === "solid") {
@@ -1481,13 +1675,21 @@ export function mountStageEditor(
           : `${esc(f.solid.name)} · ${esc(f.label)}`;
       title.innerHTML = name;
       insEl.innerHTML = `<div class="se-ins">
-        <p class="se-muted">面積 ${fmt(f.area)} m² · ${f.solid.kind === "glb" ? "GLB" : f.pts.length === 3 ? "三角形" : "四角形"}${f.solid.room ? "" : ` · 立体 <button type="button" class="se-link" data-up>${esc(f.solid.code)} ${esc(f.solid.name)}</button>`}</p>
+        <p class="se-muted">面積 ${fmt(f.area)} m² · ${f.solid.kind === "glb" ? "GLB" : f.pts.length === 3 ? "三角形" : "四角形"} · ${f.solid.owner ? "" : "立体 "}<button type="button" class="se-link" data-up>${esc(f.solid.owner?.code ?? `${f.solid.code} ${f.solid.name}`)}</button></p>
         <div class="se-grp"><span>光が届く面積の割合</span><ul class="se-hits" data-part="hits">${lis}</ul></div>
         <p class="se-muted">合わせて ${pct(total)}% に届く</p>
         ${note}
       </div>`;
       const up = insEl.querySelector<HTMLElement>("[data-up]");
-      if (up) on(up, "click", () => select({ type: "solid", solid: f.solid }));
+      const { owner } = f.solid;
+      if (up)
+        on(up, "click", () =>
+          select(
+            owner
+              ? { type: "room", room: owner }
+              : { type: "solid", solid: f.solid }
+          )
+        );
       return;
     }
     const p = sel.projector,
@@ -1547,8 +1749,56 @@ export function mountStageEditor(
     );
   }
 
+  /** 部屋を変えても中の物は動かさないので、出てしまった物を名前で知らせる。 */
+  function renderRoomNotes() {
+    const spaces = rooms.map(roomSpace);
+    const outside = (points: Vec3[]) =>
+      !spaces.some((space) => contains(space, points));
+    const v = new THREE.Vector3();
+    const names = [
+      ...solids
+        .filter((s) => {
+          if (s.owner) return false;
+          s.group.updateWorldMatrix(true, false);
+          return outside(
+            s.faces.flatMap((f) =>
+              f.pts.map((p) =>
+                v.copy(p).applyMatrix4(s.group.matrixWorld).toArray()
+              )
+            )
+          );
+        })
+        .map((s) => `${s.code} ${s.name}`),
+      ...projectors
+        .filter((p) => outside([p.group.position.toArray()]))
+        .map((p) => `PJ ${p.n}`),
+      ...(outside([seat.position.toArray()]) ? ["客席の目安"] : []),
+    ];
+    part("room-notes").innerHTML = names.length
+      ? `<p class="se-callout">部屋からはみ出している物: ${names.map(esc).join("・")}</p>`
+      : "";
+  }
+
   function renderInspectorValues() {
     if (!sel || sel.type === "face") return;
+    if (sel.type === "room") {
+      const { room } = sel;
+      const { pos, w, d, h } = roomSpace(room);
+      const values = { w, d, h, px: pos[0], py: pos[1], pz: pos[2] };
+      for (const [k, n] of Object.entries(values))
+        insEl.querySelector<HTMLInputElement>(`[data-k="${k}"]`)!.value =
+          metres(n);
+      for (const box of insEl.querySelectorAll<HTMLInputElement>(
+        "[data-room-side]"
+      )) {
+        box.checked = room.faces.has(box.dataset.roomSide as RoomSide);
+        box.disabled = box.checked && room.faces.size === 1;
+        box.title = box.disabled
+          ? "最後の面は外せません。部屋を削除してください"
+          : "";
+      }
+      return;
+    }
     const g =
       sel.type === "solid"
         ? sel.solid.group
@@ -1571,6 +1821,11 @@ export function mountStageEditor(
   }
 
   on(insEl, "click", (e) => {
+    if (
+      sel?.type === "room" &&
+      (e.target as HTMLElement).closest("[data-remove-room]")
+    )
+      return removeRoom(sel.room);
     const b = (e.target as HTMLElement).closest(
       "button[data-combine], button[data-split]"
     );
@@ -1597,7 +1852,43 @@ export function mountStageEditor(
     computeCoverage();
     select({ type: "solid", solid: s });
   });
+  function changeRoom(room: Room, el: HTMLInputElement) {
+    const n = el.valueAsNumber;
+    const k = el.dataset.k;
+    if (k === "w" || k === "d" || k === "h") {
+      if (!validSize(n)) {
+        renderInspectorValues();
+        statusEl.textContent = `部屋の大きさは${ROOM_MIN}〜${ROOM_MAX} m で指定してください`;
+        return;
+      }
+      room[k] = n;
+    } else {
+      if (!(Math.abs(n) <= ROOM_MAX)) {
+        renderInspectorValues();
+        statusEl.textContent = `位置は-${ROOM_MAX}〜${ROOM_MAX} m で指定してください`;
+        return;
+      }
+      const { position } = room.corner;
+      if (k === "px") position.x = n;
+      if (k === "py") position.y = Math.max(0, n);
+      if (k === "pz") position.z = n;
+    }
+    layoutRoom(room);
+    roomChanged();
+  }
+
   on(insEl, "change", (e) => {
+    if (sel?.type === "room") {
+      const { room } = sel;
+      const input = e.target as HTMLInputElement;
+      if (!input.dataset.roomSide) return changeRoom(room, input);
+      const side = input.dataset.roomSide as RoomSide;
+      toggleRoomFace(room, side, input.checked);
+      // 上限で足せなかったときは、その理由を残して選択だけを戻す。
+      if (room.faces.has(side) !== input.checked) renderInspectorValues();
+      else roomChanged();
+      return;
+    }
     const el = (e.target as HTMLElement).closest<HTMLInputElement>("[data-k]");
     if (!el || !sel) return;
     const k = el.dataset.k ?? "";
@@ -1760,6 +2051,7 @@ export function mountStageEditor(
       const open =
         !!sel &&
         ((sel.type === "solid" && sel.solid === f.solid) ||
+          (sel.type === "room" && sel.room === f.solid.owner) ||
           (sel.type === "face" && sel.face.solid === f.solid));
       if (f.solid.kind === "ico" && !open) {
         const q = groups.get(f.solid) ?? { w: 0, cx: 0, cy: 0 };
@@ -1818,13 +2110,9 @@ export function mountStageEditor(
     pvCam.layers.set(2);
     const mains = faces.map((f) => f.mesh.material);
     for (const f of faces) {
-      const selected =
-        sel?.type === "face"
-          ? sel.face === f
-          : sel?.type === "solid"
-            ? sel.solid === f.solid
-            : false;
-      f.panelMat.color.copy(f.idColor).multiplyScalar(selected ? 1 : 0.42);
+      f.panelMat.color
+        .copy(f.idColor)
+        .multiplyScalar(selectedLevel(f) ? 1 : 0.42);
       (f.mesh as THREE.Mesh).material = f.panelMat;
       f.line.material = lineMatPanel;
     }
@@ -1846,6 +2134,22 @@ export function mountStageEditor(
     seat: { pos: [0.3, 1.45, 2.2], target: [-0.3, 1.0, -2.2] },
     top: { pos: [0.01, 11, 0.6], target: [0, 0, -0.2] },
   };
+  // 上の視点は初期の部屋に合わせてある。模型の大きさに比例させ、広い会場も見渡せるようにする。
+  const START = {
+    center: new THREE.Vector3(0, 1.5, 0),
+    radius: Math.hypot(8, 3, 6) / 2,
+  };
+  function modelBounds() {
+    const box = new THREE.Box3();
+    for (const s of solids) box.expandByObject(s.group);
+    return box;
+  }
+  function fitGrid() {
+    const { min, max } = modelBounds();
+    const reach = solids.length ? Math.max(-min.x, -min.z, max.x, max.z) : 0;
+    const k = Math.max(1, Math.ceil(reach / 10 - 0.001));
+    grid.scale.set(k, 1, k);
+  }
   type Picker = HTMLElement & Pick<HTMLSelectElement, "value" | "disabled">;
   const views = part<Picker>("views");
   const modes = part<Picker>("modes");
@@ -1913,10 +2217,13 @@ export function mountStageEditor(
     if (viewName !== "free") markView("free");
   });
 
-  function frameObject(object: THREE.Object3D) {
+  function frameObjects(objects: THREE.Object3D[]) {
     if (!orbit) return;
-    object.updateWorldMatrix(true, true);
-    const bounds = new THREE.Box3().setFromObject(object);
+    const bounds = new THREE.Box3();
+    for (const object of objects) {
+      object.updateWorldMatrix(true, true);
+      bounds.expandByObject(object);
+    }
     if (bounds.isEmpty()) return;
     const sphere = bounds.getBoundingSphere(new THREE.Sphere());
     // 狭い方の画角に外接球を収める。横長のステージでも縦長のビューでも向きを保つ。
@@ -1945,7 +2252,11 @@ export function mountStageEditor(
     if (name === "focus") {
       const object = sel?.type === "face" ? sel.face.mesh : selectedGroup();
       if (!object) return;
-      frameObject(object);
+      frameObjects(
+        sel?.type === "room"
+          ? [...sel.room.faces.values()].map((s) => s.group)
+          : [object]
+      );
     } else if (orbit && /^-?[xyz]$/.test(name)) {
       const axis = "xyz".indexOf(name.slice(-1));
       const distance = orbit.getDistance() * (name.startsWith("-") ? -1 : 1);
@@ -1967,9 +2278,20 @@ export function mountStageEditor(
     } else {
       const v0 = VIEWS[name] ?? VIEWS.all!;
       camera.position.set(...v0.pos);
+      orbit?.target.set(...v0.target);
       if (name === "seat")
         camera.position.set(seat.position.x, 1.45, seat.position.z);
-      orbit?.target.set(...v0.target);
+      else if (solids.length) {
+        const { center, radius } = modelBounds().getBoundingSphere(
+          new THREE.Sphere()
+        );
+        const k = radius / START.radius;
+        for (const v of orbit
+          ? [camera.position, orbit.target]
+          : [camera.position])
+          v.sub(START.center).multiplyScalar(k).add(center);
+        camera.far = Math.max(200, 40 * k);
+      }
     }
     camera.updateProjectionMatrix();
     orbit?.update();
@@ -2025,8 +2347,26 @@ export function mountStageEditor(
       select({ type: "projector", projector: p });
       return;
     }
-    if (solids.length >= MAX_SOLIDS) {
-      statusEl.textContent = "立体は128個までです";
+    if (solids.length + (kind === "room" ? 3 : 1) > MAX_SOLIDS) {
+      statusEl.textContent = "立体と部屋の面は128個までです";
+      return;
+    }
+    if (kind === "room") {
+      // 消した部屋の面と取り違えないよう、保存済みの版で使った識別子も避ける。
+      const scenes = version ? [snapshot(), savedScene] : [snapshot()];
+      const used = new Set(
+        scenes.flatMap((x) => [...x.solids, ...x.rooms!].map((y) => y.code))
+      );
+      const right = Math.max(...rooms.map((r) => r.corner.position.x + r.w));
+      const next = newRoom(
+        nextRoomCode(used),
+        rooms.length ? [right + 1, 0, -3] : undefined
+      );
+      for (const def of next.solids) addSolid(def);
+      const room = addRoom(next.room);
+      computeCoverage();
+      select({ type: "room", room });
+      roomChanged();
       return;
     }
     const code = nextCode();
@@ -2076,6 +2416,9 @@ export function mountStageEditor(
       if (sel?.type === "projector") {
         const meta = insEl.querySelector('[data-part="projector-meta"]');
         if (meta) meta.textContent = projectorMeta(sel.projector);
+      } else if (sel?.type === "room") {
+        // 寸法を続けて入力できるよう、欄は作り直さない。
+        renderRoomNotes();
       } else {
         renderInspector();
       }
@@ -2201,6 +2544,7 @@ export function mountStageEditor(
       projectors.forEach((p, i) =>
         remember(p.group, savedScene.projectors[i]!.rot)
       );
+      for (const r of rooms) remember(r.corner);
       remember(seat);
       updatePlacementButton();
       dirty.look = dirty.projection = dirty.details = false;

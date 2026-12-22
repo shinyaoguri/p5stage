@@ -19,6 +19,7 @@ import { TITLE_MAX_LENGTH } from "../../lib/sketches/sketch";
 import { PAGE_ICONS } from "../../lib/ui/page-icons";
 
 const SHELF = [
+  { add: "room", label: "部屋", icon: PAGE_ICONS.room },
   { add: "box", label: "箱", icon: PAGE_ICONS.solidBox },
   { add: "prism", label: "斜面", icon: PAGE_ICONS.solidPrism },
   { add: "ico", label: "多面体", icon: PAGE_ICONS.solidPolyhedron },
@@ -196,7 +197,7 @@ const id = (name: string) => `stage-editor-${name}`;
           </button>
           <div class="menu-panel" data-part="shelf" id={id("add")} popover>
             <div class="menu-body">
-              <p class="menu-heading">立体・投影面</p>
+              <p class="menu-heading">部屋・立体</p>
               {SHELF.map((item) => (
                 <Fragment>
                   {item.add === "projector" && (
@@ -1271,6 +1272,10 @@ const id = (name: string) => `stage-editor-${name}`;
     font-size: var(--text-label);
   }
 
+  .se-tree :global(.se-room) {
+    padding-left: calc(var(--unit) * 5);
+  }
+
   .se-tree :global(.se-room)::before {
     content: "";
     flex: none;
@@ -1434,6 +1439,19 @@ const id = (name: string) => `stage-editor-${name}`;
 
   .se-inspector :global(fieldset .button) {
     margin-top: var(--unit);
+  }
+
+  .se-inspector :global(.se-sides) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(var(--unit) / 2);
+  }
+
+  .se-inspector :global(.se-sides label) {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--unit) / 2);
+    font-size: var(--text-label);
   }
 
   .se-inspector :global(.se-hits) {
