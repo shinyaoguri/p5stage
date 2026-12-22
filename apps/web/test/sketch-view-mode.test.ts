@@ -1,6 +1,6 @@
 /**
- * 表示モードの決め方 (#321 → #466 / ADR 0079 → #633 / ADR 0099 決定 4)。URL の指定 →
- * 覚えた値 → 既定 (作品)。正しくない値はどちらも採らない。ADR 0052 の頃の値は読み替える。
+ * 表示モードの決め方 (#321 → #466 / ADR 0079 → #633 / ADR 0099 決定 4 → #1181 / ADR 1181)。
+ * URL の有効な指定 → 既定 (作品)。覚えるのは並べ方だけ。ADR 0052 の頃の値は読み替える。
  * 見え方は「コード」(出す / 隠す) と「分ける」の 2 値で、作品ページの値とエディタの
  * 古い 3 択はそこへ読み替える。
  */
@@ -12,88 +12,95 @@ import {
   editorCodeView,
   effectiveLayout,
   resolveSketchCodeView,
-  resolveSketchViewMode,
+  sketchViewModeFromUrl,
   sketchViewModeOf,
   toggleCode,
   toggleSplit,
 } from "../src/lib/sketches/view-mode";
 
-describe("resolveSketchViewMode", () => {
-  it("何も無ければ既定は作品だけ", () => {
-    expect(DEFAULT_SKETCH_VIEW_MODE).toBe("work");
-    expect(resolveSketchViewMode("", null)).toBe("work");
-  });
-
-  it("覚えた値を使う", () => {
-    expect(resolveSketchViewMode("", "overlay")).toBe("overlay");
-    expect(resolveSketchViewMode("?rev=abc", "split")).toBe("split");
-  });
-
-  it("URL の ?view= は覚えた値より優先する", () => {
-    expect(resolveSketchViewMode("?view=split", "overlay")).toBe("split");
-    expect(resolveSketchViewMode("?rev=abc&view=overlay", null)).toBe(
-      "overlay"
-    );
+describe("sketchViewModeFromUrl", () => {
+  it("今の値はそのまま返す", () => {
+    expect(sketchViewModeFromUrl("?view=work")).toBe("work");
+    expect(sketchViewModeFromUrl("?view=split")).toBe("split");
+    expect(sketchViewModeFromUrl("?rev=abc&view=overlay")).toBe("overlay");
   });
 
   it("ADR 0052 の頃の値は読み替える (重ね・操作 → 作品、重ね・読む → 重ね)", () => {
-    expect(resolveSketchViewMode("", "interact")).toBe("work");
-    expect(resolveSketchViewMode("", "read")).toBe("overlay");
-    expect(resolveSketchViewMode("?view=read", "split")).toBe("overlay");
-    expect(resolveSketchViewMode("?view=interact", "overlay")).toBe("work");
+    expect(sketchViewModeFromUrl("?view=interact")).toBe("work");
+    expect(sketchViewModeFromUrl("?view=read")).toBe("overlay");
   });
 
-  it("正しくない値は採らず、次の候補へ回る", () => {
-    expect(resolveSketchViewMode("?view=stacked", "split")).toBe("split");
-    expect(resolveSketchViewMode("?view=", "nope")).toBe("work");
-    expect(resolveSketchViewMode("?view=SPLIT", null)).toBe("work");
+  it("指定が無いか正しくない値なら、指定なし (null)", () => {
+    expect(sketchViewModeFromUrl("")).toBeNull();
+    expect(sketchViewModeFromUrl("?rev=abc")).toBeNull();
+    expect(sketchViewModeFromUrl("?view=")).toBeNull();
+    expect(sketchViewModeFromUrl("?view=stacked")).toBeNull();
+    expect(sketchViewModeFromUrl("?view=SPLIT")).toBeNull();
     // 読み替えの表の継承したキーを値と取り違えない
-    expect(resolveSketchViewMode("?view=toString", "constructor")).toBe("work");
+    expect(sketchViewModeFromUrl("?view=toString")).toBeNull();
+    expect(sketchViewModeFromUrl("?view=constructor")).toBeNull();
   });
 });
 
 describe("resolveSketchCodeView", () => {
   it("既定はコードを隠し、並べ方は重ね", () => {
-    expect(resolveSketchCodeView("", null, null)).toEqual({
+    expect(DEFAULT_SKETCH_VIEW_MODE).toBe("work");
+    expect(resolveSketchCodeView("", null)).toEqual({
       code: false,
       split: false,
     });
   });
 
-  it("作品ページの値 (?view= と覚えた値) を 2 値に読み替える", () => {
-    expect(resolveSketchCodeView("?view=work", null, null)).toEqual({
-      code: false,
-      split: false,
-    });
-    expect(resolveSketchCodeView("?view=overlay", null, "split")).toEqual({
-      code: true,
-      split: false,
-    });
-    expect(resolveSketchCodeView("", "split", null)).toEqual({
-      code: true,
-      split: true,
-    });
-    // ADR 0052 の頃の値も通る。
-    expect(resolveSketchCodeView("?view=interact", null, null)).toEqual({
-      code: false,
-      split: false,
-    });
-  });
-
-  it("コードを隠した値は並べ方を持たないので、別に覚えた並べ方を使う", () => {
-    expect(resolveSketchCodeView("", "work", "split")).toEqual({
-      code: false,
-      split: true,
-    });
-    expect(resolveSketchCodeView("?view=work", "split", "split")).toEqual({
-      code: false,
-      split: true,
-    });
+  it("並べ方を覚えていても、指定の無い URL はコードを隠して始める (出したときに使う)", () => {
+    for (const search of ["", "?rev=abc"]) {
+      expect(resolveSketchCodeView(search, "split")).toEqual({
+        code: false,
+        split: true,
+      });
+      expect(resolveSketchCodeView(search, "overlay")).toEqual({
+        code: false,
+        split: false,
+      });
+    }
     // 覚えた並べ方が正しくなければ重ね。
-    expect(resolveSketchCodeView("", "work", "stacked")).toEqual({
+    expect(resolveSketchCodeView("", "stacked")).toEqual({
       code: false,
       split: false,
     });
+  });
+
+  it("有効な ?view= は、出し入れも並べ方も指定どおり", () => {
+    expect(resolveSketchCodeView("?view=overlay", "split")).toEqual({
+      code: true,
+      split: false,
+    });
+    expect(resolveSketchCodeView("?view=split", null)).toEqual({
+      code: true,
+      split: true,
+    });
+    expect(resolveSketchCodeView("?view=read", "split")).toEqual({
+      code: true,
+      split: false,
+    });
+  });
+
+  it("コードを隠す指定は並べ方を持たないので、覚えた並べ方を使う", () => {
+    for (const search of ["?view=work", "?view=interact"]) {
+      expect(resolveSketchCodeView(search, "split")).toEqual({
+        code: false,
+        split: true,
+      });
+    }
+  });
+
+  it("正しくない ?view= は、指定の無い URL と同じ", () => {
+    for (const search of ["?view=", "?view=stacked", "?view=SPLIT"]) {
+      for (const arrangement of [null, "overlay", "split"]) {
+        expect(resolveSketchCodeView(search, arrangement)).toEqual(
+          resolveSketchCodeView("", arrangement)
+        );
+      }
+    }
   });
 });
 

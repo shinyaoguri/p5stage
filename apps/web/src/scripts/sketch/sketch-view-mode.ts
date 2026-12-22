@@ -1,30 +1,32 @@
 /**
- * 作品ページの表示モード (#321 / ADR 0052 → #466 / ADR 0079 → #633 / ADR 0099 決定 4)。
+ * 作品ページの表示モード (#321 / ADR 0052 → #466 / ADR 0079 → #633 / ADR 0099 決定 4 →
+ * #1181 / ADR 1181)。
  *
  * 「コード」(出す / 隠す) と「分ける」の 2 つのボタン。部品はエディタと同じ
  * `ViewToggle` で、上端の帯に置く。キーも同じ (⌘/Ctrl + `\` / ⌘/Ctrl + Shift + `\`)。
  *
- * - 既定は**コードを隠す** (作品だけ)。SSR は既定で描き (共有キャッシュに載る HTML を閲覧者ごとに
- *   変えない)、保存値か `?view=` の指定があるときだけ、ここで `data-view` を差し替える。
- *   配置は CSS だけで変わり、実行 iframe は付け替えない
- * - 決め方: URL の `?view=` (共有できる) → この端末で覚えた値 (`localStorage`) → 既定。
- *   エディタの設定 `layout` (IndexedDB) とは共有しない — 書く場所と見る場所で、
- *   欲しい形が違う
- * - 並べ方は出し入れと別に覚える。コードを隠して出し直すと前の並べ方に戻る
- * - 切り替えたら覚える。URL に `?view=` があるときだけ、その値も書き換える (再読み込みで
- *   見ている形が保たれ、そのまま共有できる)。無いときは足さない — 正規 URL を汚さない
+ * - 毎回**コードを隠して**始める (作品だけ)。前に出していたかは覚えない — 再訪でも別の作品でも、
+ *   閲覧者が自分で出す。SSR は既定で描き (共有キャッシュに載る HTML を閲覧者ごとに変えない)、
+ *   コードを出す `?view=` の指定があるときだけ、ここで見え方が変わる。配置は CSS だけで変わり、
+ *   実行 iframe は付け替えない
+ * - 覚えるのは並べ方だけ (この端末の `localStorage`)。隠して出し直しても、別の作品で出しても、
+ *   前の並べ方になる。エディタの設定 `layout` (IndexedDB) とは共有しない — 書く場所と
+ *   見る場所で、欲しい形が違う
+ * - URL に有効な `?view=` があるときだけ、切り替えた値をそこへ書く (再読み込みで見ている形が
+ *   保たれ、そのまま共有できる)。無いとき・正しくない値のときは触らない
  * - 研究用の統計 (#826) へは、切り替えを組み立てたこと (コードを開ける表示) と、閲覧者が
- *   ボタン・メニュー・キーでコードを隠した状態から出したことだけを知らせる。保存値や `?view=`
- *   の当て直し (表示設定の復元) は操作ではないので知らせない
+ *   ボタン・メニュー・キーでコードを隠した状態から出したことだけを知らせる。`?view=` の指定で
+ *   最初から出ているのは操作ではないので知らせない
  */
 
 import { shortcutAction } from "@p5stage/shared";
 
 import {
+  OBSOLETE_SKETCH_VIEW_MODE_STORAGE_KEY,
   SKETCH_VIEW_ARRANGEMENT_STORAGE_KEY,
   SKETCH_VIEW_MODE_PARAM,
-  SKETCH_VIEW_MODE_STORAGE_KEY,
   resolveSketchCodeView,
+  sketchViewModeFromUrl,
   sketchViewModeOf,
   toggleCode,
   toggleSplit,
@@ -50,10 +52,18 @@ function writeStored(key: string, value: string): void {
   }
 }
 
-/** URL に `?view=` があるときだけ、今の値へ書き換える。 */
+function removeStored(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // 消せないだけで、読まないので表示は変わらない。
+  }
+}
+
+/** URL に有効な `?view=` があるときだけ、今の値へ書き換える。 */
 function syncUrl(mode: SketchViewMode): void {
   const url = new URL(window.location.href);
-  if (!url.searchParams.has(SKETCH_VIEW_MODE_PARAM)) return;
+  if (sketchViewModeFromUrl(url.search) === null) return;
   url.searchParams.set(SKETCH_VIEW_MODE_PARAM, mode);
   window.history.replaceState(window.history.state, "", url);
 }
@@ -77,9 +87,9 @@ export function mountSketchViewMode(
   const host = root.querySelector<HTMLElement>("#sketch-view-mode");
   if (host === null) return;
 
+  removeStored(OBSOLETE_SKETCH_VIEW_MODE_STORAGE_KEY);
   const initial = resolveSketchCodeView(
     window.location.search,
-    readStored(SKETCH_VIEW_MODE_STORAGE_KEY),
     readStored(SKETCH_VIEW_ARRANGEMENT_STORAGE_KEY)
   );
   root.dataset.view = sketchViewModeOf(initial);
@@ -90,7 +100,6 @@ export function mountSketchViewMode(
     const mode = sketchViewModeOf(view);
     control.value = view;
     root.dataset.view = mode;
-    writeStored(SKETCH_VIEW_MODE_STORAGE_KEY, mode);
     writeStored(
       SKETCH_VIEW_ARRANGEMENT_STORAGE_KEY,
       view.split ? "split" : "overlay"
