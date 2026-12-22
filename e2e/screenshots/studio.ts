@@ -510,6 +510,8 @@ function scenes(): void {
     await page.reload();
     await formsReady(page);
     await expect(page.locator("#studio-hosting-unavailable")).toBeVisible();
+    // 再読み込みで残るスクロール位置のままだと、固定のヘッダーが途中に写り込む。
+    await page.evaluate(() => window.scrollTo(0, 0));
     await settle(page);
     await page.screenshot({
       path: shotPath("studio-hosting-closed.png"),
