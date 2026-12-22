@@ -552,7 +552,8 @@ export class StudioSubmitDialog {
             : "出しました";
       this.#dialog.close();
       this.#options.onSubmitted(
-        `「${studio.title}」の「${collection.title}」に${verb}`,
+        // 受け付けた時点で提出済み (#1188)。主催のピックは提出ではないので付けない。
+        `${studio.kind === "entry" ? "提出済み — " : ""}「${studio.title}」の「${collection.title}」に${verb}`,
         studioCollectionPath(studio.id, collection.id)
       );
     } finally {

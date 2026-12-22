@@ -8,6 +8,9 @@
  * 何を許すかは `access.ts` の `canAddEntry` が決め、`upsertEntry` が SQL の条件で
  * 最後の線を守る。出し直しは出した時刻と版の上書き (締切を過ぎていれば締切後のフラグが付く)。
  *
+ * **受け付けた時点で提出済み** (#1188)。時刻は受付の時刻、版は p5stage に保存済みの最後の版で固定し、
+ * 作者の Gist に届くのを待たない。届くのが締切の後でも遅刻にはしない。
+ *
  * 断り方:
  * - 所属していない・メンバーに準備中のコレクション・URL のスタジオと食い違う → 404
  *   (存在を漏らさない — ADR 0035 の決定 3)
@@ -33,6 +36,7 @@ import {
   requireSession,
   requireTermsAccepted,
 } from "../../../../../../../lib/http/api";
+import { latestSavedRevision } from "../../../../../../../lib/sketches/archive";
 import type { Sketch } from "../../../../../../../lib/sketches/sketch";
 import { hurryRevision } from "../../../../../../../lib/sketches/push-save-flow";
 import { getSketch } from "../../../../../../../lib/sketches/store";
@@ -216,8 +220,14 @@ export const POST: APIRoute = async ({ request, url, params }) => {
     );
   }
 
-  // canAddEntry が通した作品は保存済み (版がある)。
-  const revision = sketch.currentRevision ?? "";
+  // canAddEntry が通した作品は保存済み (版がある)。自分の作品は、保存した最後の版で固定する。
+  // 配信の版 (`current_revision`) は、版を受け取った後に進め損ねると 1 つ前を指す (#1188)。
+  // 他人の作品を置くピックは、配信に載った版だけを扱う。
+  const latest =
+    sketch.ownerId === userId
+      ? await latestSavedRevision(env.DB, sketch)
+      : sketch.currentRevision;
+  const revision = latest ?? "";
   const written = await upsertEntry(
     env.DB,
     {

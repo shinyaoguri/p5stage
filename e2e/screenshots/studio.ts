@@ -132,7 +132,7 @@ const SHOTS = [
   {
     file: "studio-entry.png",
     caption:
-      "コレクションのページの「作品を出す」(メンバー — エディタと同じ部品のダイアログで、保存済みの自分の作品を選ぶ。出した作品には「出しています」を添える #207 / #397)",
+      "コレクションのページの「作品を出す」(メンバー — エディタと同じ部品のダイアログで、保存済みの自分の作品を選ぶ。出した作品には「提出済み」を添える #207 / #397)",
   },
   {
     file: "studio-access.png",
@@ -346,7 +346,7 @@ function scenes(): void {
         // 第 1 回には主催のピックが先にあるので、出した作品そのものが並ぶまで待つ。
         await expect(entry(joining, title, "三つの円")).toBeVisible();
       }
-      // 出したコレクションで開き直すと、候補に「出しています」が添えられる (#397)。
+      // 出したコレクションで開き直すと、候補に「提出済み」が添えられる (#397)。
       await joining.evaluate(() => window.scrollTo(0, 0));
       await openEntryPanel(collection(joining, "第 2 回 色を混ぜる"));
       await settle(joining);

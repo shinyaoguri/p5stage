@@ -1806,32 +1806,58 @@ describe("Gist へ後から送る作品の同期の様子 (#1041)", () => {
     return created;
   }
 
-  it("手動保存の版は確定待ちになり、確かめ直して届いたら確定になる", async () => {
+  it("一時的に届かなくても描き直さず、届いたら確かめ直しをやめる (#1188)", async () => {
     const { checks } = stubSync({
-      checks: [() => Response.json({ sync: view(0), delivered: true })],
+      put: () => Response.json({ gist: SAVED, sync: view(3) }),
+      checks: [
+        () => Response.json({ sync: view(3) }),
+        () => new Response("", { status: 503 }),
+        () => Response.json({ sync: view(1) }),
+        () => Response.json({ sync: view(0) }),
+      ],
     });
     const { saver, states } = openedSaver();
     const start = Date.now();
 
     await saver.saveNow();
-    expect(saver.state.sync).toEqual({ ...view(1), confirmed: false });
+    expect(saver.state.sync).toEqual(view(3));
+    const drawn = states.length;
 
-    await vi.advanceTimersByTimeAsync(SYNC_CHECK_FIRST_MS);
-    expect(checks).toEqual([
-      {
-        url: `/api/sketches/${SKETCH}/sync?revision=${SAVED.revision}`,
-        at: start + SYNC_CHECK_FIRST_MS,
-      },
-    ]);
-    expect(saver.state.sync).toEqual({ ...view(0), confirmed: true });
-    expect(states.at(-1)?.sync?.confirmed).toBe(true);
-
-    // 届いたらもう引かない。
-    await vi.advanceTimersByTimeAsync(SYNC_CHECK_MAX_MS * 2);
-    expect(checks).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(SYNC_CHECK_MAX_MS * 3);
+    // 届いたかは聞かない (作者に言わない)。
+    expect(checks[0]).toEqual({
+      url: `/api/sketches/${SKETCH}/sync`,
+      at: start + SYNC_CHECK_FIRST_MS,
+    });
+    expect(checks).toHaveLength(4);
+    expect(saver.state.sync).toEqual(view(0));
+    // 待てば届く間も届いた後も、状態を出し直さない (読み上げが同じ文を言い直さない)。
+    expect(states).toHaveLength(drawn);
+    expect(saver.state.status).toBe("saved");
   });
 
-  it("自動保存の版は確定を言わず、未同期の版を倍々の間隔で確かめ、0 になったらやめる", async () => {
+  it.each([
+    ["止まった", { stopped: "diverged" }],
+    ["トークンを断られた", { signedOut: true }],
+  ])(
+    "最後の保存の後に%sことを、次の保存を待たずに知らせ、そこで確かめ直しをやめる",
+    async (_, extra) => {
+      const { checks } = stubSync({
+        checks: [() => Response.json({ sync: view(1, extra) })],
+      });
+      const { saver, states } = openedSaver();
+      await saver.saveNow();
+      const drawn = states.length;
+
+      await vi.advanceTimersByTimeAsync(SYNC_CHECK_MAX_MS);
+      expect(states).toHaveLength(drawn + 1);
+      expect(states.at(-1)?.sync).toEqual(view(1, extra));
+      expect(states.at(-1)?.status).toBe("saved");
+      expect(checks).toHaveLength(1);
+    }
+  );
+
+  it("自動保存の版も倍々の間隔で確かめ、未同期が 0 になったらやめる", async () => {
     const { checks } = stubSync({
       put: () => Response.json({ gist: SAVED, sync: view(2) }),
       checks: [
@@ -1843,16 +1869,14 @@ describe("Gist へ後から送る作品の同期の様子 (#1041)", () => {
     saver.scheduleSave(FILES);
     await vi.advanceTimersByTimeAsync(1500);
     const saved = Date.now();
-    expect(saver.state.sync).toEqual({ ...view(2), confirmed: null });
+    expect(saver.state.sync).toEqual(view(2));
 
     await vi.advanceTimersByTimeAsync(SYNC_CHECK_FIRST_MS * 3);
     expect(checks.map((check) => check.at - saved)).toEqual([
       SYNC_CHECK_FIRST_MS,
       SYNC_CHECK_FIRST_MS * 3,
     ]);
-    // 手動保存の版が無いので、届いたかは聞かない。
-    expect(checks[0]?.url).toBe(`/api/sketches/${SKETCH}/sync`);
-    expect(saver.state.sync).toEqual({ ...view(0), confirmed: null });
+    expect(saver.state.sync).toEqual(view(0));
 
     await vi.advanceTimersByTimeAsync(SYNC_CHECK_MAX_MS * 2);
     expect(checks).toHaveLength(2);
@@ -1865,14 +1889,14 @@ describe("Gist へ後から送る作品の同期の様子 (#1041)", () => {
     expect(nextSyncCheckDelay(SYNC_CHECK_MAX_MS)).toBe(SYNC_CHECK_MAX_MS);
   });
 
-  it("未同期 0 版で着いた手動保存は、その場で確定にして確かめ直さない (境界)", async () => {
+  it("未同期 0 版で着いた保存は確かめ直さない (境界)", async () => {
     const { checks } = stubSync({
       put: () => Response.json({ gist: SAVED, sync: view(0) }),
     });
     const { saver } = openedSaver();
 
     await saver.saveNow();
-    expect(saver.state.sync).toEqual({ ...view(0), confirmed: true });
+    expect(saver.state.sync).toEqual(view(0));
     await vi.advanceTimersByTimeAsync(SYNC_CHECK_MAX_MS);
     expect(checks).toHaveLength(0);
   });
@@ -1889,10 +1913,7 @@ describe("Gist へ後から送る作品の同期の様子 (#1041)", () => {
       const { saver } = openedSaver();
 
       await saver.saveNow();
-      expect(saver.state.sync).toEqual({
-        ...view(2, extra),
-        confirmed: false,
-      });
+      expect(saver.state.sync).toEqual(view(2, extra));
       await vi.advanceTimersByTimeAsync(SYNC_CHECK_MAX_MS);
       expect(checks).toHaveLength(0);
     }
@@ -1917,7 +1938,7 @@ describe("Gist へ後から送る作品の同期の様子 (#1041)", () => {
       SYNC_CHECK_FIRST_MS * 7,
     ]);
     // 確かめられなかった間は、最後に分かった様子のまま。
-    expect(saver.state.sync).toEqual({ ...view(1), confirmed: false });
+    expect(saver.state.sync).toEqual(view(1));
   });
 
   it("sync の無い応答 (PATCH の経路・前の版のサーバー) では何も持たず、確かめ直さない", async () => {
@@ -1952,7 +1973,7 @@ describe("Gist へ後から送る作品の同期の様子 (#1041)", () => {
     });
     const { saver } = createSaver({ sketchId: SKETCH });
     saver.adopt(SKETCH, GIST, null, view(3));
-    expect(saver.state.sync).toEqual({ ...view(3), confirmed: null });
+    expect(saver.state.sync).toEqual(view(3));
 
     await vi.advanceTimersByTimeAsync(SYNC_CHECK_FIRST_MS);
     expect(saver.state.sync?.pending).toBe(2);
@@ -1998,10 +2019,10 @@ describe("Gist へ後から送る作品の同期の様子 (#1041)", () => {
 
     saver.markDirty();
     await saver.saveNow();
-    release(Response.json({ sync: view(0), delivered: true }));
+    release(Response.json({ sync: view(0) }));
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(saver.state.sync).toEqual({ ...view(2), confirmed: false });
+    expect(saver.state.sync).toEqual(view(2));
   });
 
   it("確かめ直しが失敗する間に保存が着いたら、確かめ直しを二重に予約しない", async () => {
@@ -2022,7 +2043,7 @@ describe("Gist へ後から送る作品の同期の様子 (#1041)", () => {
     saver.markDirty();
     await saver.saveNow();
     release(new Response("", { status: 503 }));
-    // 着いた保存が予約した 1 回 (5 秒後) だけ。その答え (503) の次は 10 秒後。
+    // 着いた保存が予約した 1 回だけ。その答え (503) の次は、間隔を倍にした後。
     await vi.advanceTimersByTimeAsync(SYNC_CHECK_FIRST_MS * 2);
     expect(checks).toHaveLength(2);
   });
@@ -2056,14 +2077,14 @@ describe("Gist へ後から送る作品の同期の様子 (#1041)", () => {
 
     saver.markDirty();
     await saver.saveNow();
-    const late = JSON.stringify({ sync: view(0), delivered: true });
+    const late = JSON.stringify({ sync: view(0) });
     (body as ReadableStreamDefaultController<Uint8Array> | null)?.enqueue(
       new TextEncoder().encode(late)
     );
     (body as ReadableStreamDefaultController<Uint8Array> | null)?.close();
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(saver.state.sync).toEqual({ ...view(2), confirmed: false });
+    expect(saver.state.sync).toEqual(view(2));
   });
 
   it("書いている間 (保存の応答が続く間) は確かめ直さない", async () => {

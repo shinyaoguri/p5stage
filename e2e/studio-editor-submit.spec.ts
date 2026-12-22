@@ -98,7 +98,7 @@ test.describe("エディタからスタジオへ出す", () => {
       await expect(dialog).toBeHidden();
       await expect(
         toasts(editor, "success").filter({ hasText: "「課題」に出しました" })
-      ).toBeVisible();
+      ).toContainText("提出済み");
       await expect(saveButton(editor)).toHaveAttribute(
         "data-save-status",
         "saved"
@@ -139,7 +139,7 @@ test.describe("エディタからスタジオへ出す", () => {
         "stale"
       );
       await expect(option(editor, id, "課題")).toContainText(
-        "出した版より新しい保存があります"
+        "提出済み (出した版より新しい保存があります)"
       );
       await option(editor, id, "課題").locator("input").check();
       await expect(dialog.locator("#studio-submit-confirm")).toHaveText(

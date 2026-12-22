@@ -264,8 +264,9 @@ test.describe("作品を出すことと締切", () => {
       await expect(onTime.locator("[data-added-revision]")).toHaveCount(0);
       // カードの下の日時は出した日時の 1 つだけ (作品の更新日時と並べない — #579)。
       await expect(onTime.locator("time")).toHaveCount(1);
+      // 出した本人には「提出済み」、主催には通常の提出として「出した日時」と見せる (#1188)。
       await expect(onTime.locator("[data-entry-when]")).toContainText(
-        "出した日時"
+        "提出済み"
       );
 
       // 限定公開の作品が、主催のコレクションのページにも並ぶ (スタジオの中でだけ見つかる)。
@@ -273,6 +274,9 @@ test.describe("作品を出すことと締切", () => {
       await expect(
         entry(page, "過ぎたお題", "円のお題").locator("[data-after-deadline]")
       ).toBeVisible();
+      await expect(
+        entry(page, "過ぎたお題", "円のお題").locator("[data-entry-when]")
+      ).toContainText("出した日時");
 
       // 主催が締切を過去へ動かすと、もう出ている作品にも締切後の印が付く (保存していない)。
       await gotoCollection(page, "先のお題");

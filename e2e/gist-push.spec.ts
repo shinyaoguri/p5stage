@@ -13,9 +13,11 @@
  * - 待たせていた push を通すと、保存した版が順に Gist へ届く (`LICENSE`・タイトルファイル付き)
  * - 作品名の変更も版として届く
  * - 派生は、届く前でも親の最後の版を写す (遅れた Gist を写さない)
- * - 保存のボタンの説明が、Gist への同期の様子を言う (#1041): 手動保存は届くまで「確定待ち」、
- *   届いたら「確定」。自動保存は「未同期 n 版」。送り手が止まったら理由、GitHub がトークンを
- *   断ったらログインし直す案内。ログインし直すと続きから送る
+ * - 保存のボタンの説明は、待てば届く間も届いた後も同期のことを言わない (#1188)。言うのは作者の
+ *   操作が要るときだけ (#1041): 送り手が止まったら理由とできること、GitHub がトークンを断ったら
+ *   ログインし直す案内。ログインし直すと続きから送る
+ * - スタジオへの提出は、届く前でも受け付けた時刻と版で「提出済み」になる (#1188)。主催にも通常の
+ *   提出として見え、Gist をまとめて取得するときだけ、まだ届いていないと言う
  * - Gist が外で編集されても、別のファイルなら両方の変更が残る形で続ける (#1183)
  */
 
@@ -38,19 +40,31 @@ import {
   logout,
   openEditor,
   openFile,
+  openShareMenu,
   replaceEditorContent,
   saveAgain,
   saveButton,
   saveNewSketch,
   saveStatus,
   setProjectName,
+  toasts,
   waitForSeal,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
+import {
+  addCollection,
+  callApi,
+  createStudioAsHost,
+  entry,
+  gotoCollection,
+  inviteUrl,
+  joinAsMember,
+  memberContext,
+} from "./studio-helpers";
 
 /**
- * push の対象の利用者でログインする。トークンを断られる場面 (#1041) は、送り手を分けるため
- * 2 人目 (`FAKE_REVOKED_PUSH_VIEWER`) で。
+ * push の対象の利用者でログインする。送り手を長く待たせる場面 (#1188) とトークンを断られる
+ * 場面 (#1041) は、送り手を分けるため 2 人目 (`FAKE_REVOKED_PUSH_VIEWER`) で。
  */
 async function loginAsPusher(
   page: Page,
@@ -313,7 +327,7 @@ test.describe("Gist の外部編集と競合しない変更の統合 (#1183)", (
   test("別のファイルの編集なら両方が Gist と作品に残り、開いたままのエディタは合わせてから保存できる", async ({
     page,
   }) => {
-    // Gist に届くのと、確定の確かめ直し (5 秒から倍々) を続けて待つ。
+    // Gist に届くのを 2 回続けて待つ。
     test.slow();
     await openEditor(page);
     await loginAsPusher(page);
@@ -367,10 +381,6 @@ test.describe("Gist の外部編集と競合しない変更の統合 (#1183)", (
       });
       expect(history[2]?.files["theirs.js"]).toBe("// THEIRS\n");
       expect(history[3]?.sha).toBe(gist.revision);
-      await expect(saveStatus(page)).toContainText("Gist に確定しました", {
-        timeout: 20_000,
-      });
-
       // 作品も統合した版になり、共有した旧い版の URL もそのまま開ける。
       const latest = await openedContent(page, id);
       expect(latest.gist.revision).toBe(history[0]?.sha);
@@ -404,56 +414,33 @@ test.describe("Gist の外部編集と競合しない変更の統合 (#1183)", (
   });
 });
 
-test.describe("保存のボタンの説明が Gist への同期の様子を言う (#1041)", () => {
-  /** 確かめ直しの間隔 (5 秒から倍々) と、送り手の間隔 (E2E では 1 秒) を見込んだ待ち。 */
-  const SETTLE = { timeout: 20_000 };
+/** 送り手の間隔 (E2E では 1 秒) と、確かめ直しの最初の 2 回 (15 秒・45 秒後) を見込んだ待ち。 */
+const SETTLE = { timeout: 55_000 };
 
-  test("手動保存は届くまで確定待ち、届いたら確定。自動保存は未同期の版を数え、届けば言わない", async ({
+/** 説明にもホバーにも、保存できたことだけが出ている。 */
+async function expectQuiet(page: Page): Promise<void> {
+  await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+  await expect(saveStatus(page)).toHaveText(/^保存しました \([^)]*\)$/);
+  await expect(saveButton(page)).toHaveAttribute(
+    "title",
+    /^保存 — 保存しました \([^)]*\)$/
+  );
+}
+
+/** 主催が取る、Gist をまとめて取得するスクリプト。 */
+async function cloneScript(host: Page, studioId: string): Promise<string> {
+  const response = await host.request.get(
+    `/api/studios/${studioId}/gist-clone`
+  );
+  expect(response.status()).toBe(200);
+  return response.text();
+}
+
+test.describe("保存のボタンの説明は、作者の操作が要るときだけ同期のことを言う (#1041 / #1188)", () => {
+  test("Gist が外で編集されて送り手が止まったら、理由といまできることを言う", async ({
     page,
   }) => {
-    await openEditor(page);
-    await loginAsPusher(page);
-    const id = await saveNewSketch(page, "E2E 同期の様子", "unlisted");
-    const { gist } = await openedContent(page, id);
-    // 最初の保存は Gist を作る (その場で Gist に書く) ので、同期の様子は言わない。
-    await expect(saveStatus(page)).not.toContainText("Gist");
-
-    await controlPush(page.request, gist.id, "pause");
-    try {
-      await saveSketchJs(page, "// CONFIRM_ONE\n");
-      await expect(saveStatus(page)).toContainText(
-        "Gist への確定待ち (未同期 1 版)"
-      );
-    } finally {
-      await controlPush(page.request, gist.id, "resume");
-    }
-    // 次の保存を待たずに、確かめ直しで確定に変わる。
-    await expect(saveStatus(page)).toContainText("Gist に確定しました", SETTLE);
-
-    await controlPush(page.request, gist.id, "pause");
-    try {
-      const autosaved = page.waitForResponse(
-        (response) =>
-          response.request().method() === "PUT" &&
-          response.url().endsWith(`/api/sketches/${id}/files`)
-      );
-      await replaceEditorContent(page, "// AUTOSAVED\n");
-      await page.keyboard.press("ControlOrMeta+Enter");
-      expect((await autosaved).status()).toBe(200);
-      await expect(saveStatus(page)).toContainText(
-        "未同期 1 版。Gist へ順に送ります"
-      );
-      await expect(saveStatus(page)).not.toContainText("確定");
-    } finally {
-      await controlPush(page.request, gist.id, "resume");
-    }
-    await expect(saveStatus(page)).not.toContainText("未同期", SETTLE);
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
-  });
-
-  test("Gist が外で編集されて送り手が止まったら、理由と p5stage に残った版の数を言う", async ({
-    page,
-  }) => {
+    test.slow();
     await openEditor(page);
     await loginAsPusher(page);
     const id = await saveNewSketch(page, "E2E 同期を止める", "unlisted");
@@ -477,19 +464,173 @@ test.describe("保存のボタンの説明が Gist への同期の様子を言�
 
     await saveSketchJs(page, "// AFTER_GITHUB_EDIT\n");
     await expect(saveStatus(page)).toContainText(
-      "Gist が p5stage の外で変更されたため、Gist への同期を止めています (未同期 1 版。版は p5stage に残っています)",
+      "Gist が p5stage の外で変更されたため、Gist への同期を止めています。保存した版は p5stage に残っていて、最新版は「情報」の「ZIP でダウンロード」で取り出せます",
       SETTLE
     );
     // Gist は上書きしていない。
     const history = await gitHistory(page.request, gist.id);
     expect(history[0]?.files["sketch.js"]).toBe("// EDITED_ON_GITHUB\n");
   });
+});
+
+/*
+ * 送り手を長く待たせる・断られるテスト。送り手は作者ごとに 1 本で、1 つの Gist への push を
+ * 待たせる間は同じ人のほかの Gist にも届かない。並列に走る上のテストを待たせないよう
+ * 人を分け (`FAKE_REVOKED_PUSH_VIEWER`)、この中は順に走らせる。
+ */
+test.describe("送り手が待っている間も止められた後も、作者と主催に見えるもの (#1041 / #1188)", () => {
+  test.describe.configure({ mode: "default" });
+
+  test("届くのを待つ間も届いた後も、手動保存でも自動保存でも、保存できたことだけを言う", async ({
+    page,
+  }) => {
+    test.slow();
+    await openEditor(page);
+    await loginAsPusher(page, FAKE_REVOKED_PUSH_VIEWER);
+    const id = await saveNewSketch(page, "E2E 同期の様子", "unlisted");
+    const { gist } = await openedContent(page, id);
+    await expectQuiet(page);
+
+    await controlPush(page.request, gist.id, "pause");
+    try {
+      const checked = page.waitForResponse(
+        (response) => response.url().endsWith(`/api/sketches/${id}/sync`),
+        SETTLE
+      );
+      await saveSketchJs(page, "// QUIET_MANUAL\n");
+      await expectQuiet(page);
+
+      const autosaved = page.waitForResponse(
+        (response) =>
+          response.request().method() === "PUT" &&
+          response.url().endsWith(`/api/sketches/${id}/files`)
+      );
+      await replaceEditorContent(page, "// QUIET_AUTOSAVED\n");
+      await page.keyboard.press("ControlOrMeta+Enter");
+      expect((await autosaved).status()).toBe(200);
+      await expectQuiet(page);
+
+      // 裏の確かめ直しでまだ届いていないと分かっても、言わない。
+      const { sync } = (await (await checked).json()) as {
+        sync: { pending: number };
+      };
+      expect(sync.pending).toBeGreaterThan(0);
+      await expectQuiet(page);
+      expect(await gitHistory(page.request, gist.id)).toHaveLength(1);
+    } finally {
+      await controlPush(page.request, gist.id, "resume");
+    }
+
+    // 何もしなくても届く。届いたことも言わない。
+    await expect
+      .poll(
+        async () =>
+          (await gitHistory(page.request, gist.id))[0]?.files["sketch.js"],
+        { timeout: 15_000 }
+      )
+      .toBe("// QUIET_AUTOSAVED\n");
+    await expectQuiet(page);
+  });
+
+  test("Gist に届く前でも提出済みになり、後の編集でも版は変わらず、一括取得だけが未到達と言う", async ({
+    page: host,
+    browser,
+  }) => {
+    test.slow();
+    const studioId = await createStudioAsHost(host, {
+      title: `E2E 届く前の提出 ${Date.now()}`,
+    });
+    // 締切のある課題。受付の時刻で判定するので、締切後の印は付かない。
+    await addCollection(host, { title: "課題", deadline: "2099-01-01T00:00" });
+    expect(
+      await callApi(host, "PATCH", `/api/studios/${studioId}`, {
+        gistClone: true,
+      })
+    ).toBe(200);
+    const invite = await inviteUrl(host);
+
+    const context = await memberContext(
+      browser,
+      FAKE_REVOKED_PUSH_VIEWER.login
+    );
+    try {
+      const page = await context.newPage();
+      await joinAsMember(page, studioId, invite);
+      await openEditor(page);
+      const id = await saveNewSketch(page, "E2E 届く前に出す", "unlisted");
+      const { gist } = await openedContent(page, id);
+
+      await controlPush(page.request, gist.id, "pause");
+      let submitted: string;
+      try {
+        await saveSketchJs(page, "// SUBMITTED\n");
+        submitted = (await openedContent(page, id)).gist.revision;
+        await openShareMenu(page);
+        await page.locator("#studio-submit").click();
+        const dialog = page.locator("#studio-submit-dialog");
+        // この人はほかのテストのスタジオにも入っていることがあるので、スタジオで絞る。
+        await dialog
+          .locator(`fieldset[data-studio-id="${studioId}"] input`)
+          .check();
+        await dialog.locator("#studio-submit-confirm").click();
+        await expect(
+          toasts(page, "success").filter({ hasText: "提出済み — " })
+        ).toContainText("「課題」に出しました");
+
+        // 出した直後に編集しても、出した版は変わらない。Gist にはどちらもまだ届いていない。
+        await saveSketchJs(page, "// AFTER_SUBMIT\n");
+        expect(await gitHistory(page.request, gist.id)).toHaveLength(1);
+
+        // 主催には通常の提出として見え、同期のことは出ない。
+        await host.goto(`/studios/${studioId}`);
+        await gotoCollection(host, "課題", studioId);
+        const card = entry(host, "課題", "E2E 届く前に出す");
+        await expect(card.locator("[data-entry-when]")).toContainText(
+          "出した日時"
+        );
+        await expect(card.locator("[data-after-deadline]")).toHaveCount(0);
+        await expect(card).not.toContainText(/未同期|届いていません/);
+        await host.goto(`${new URL(host.url()).pathname}/progress`);
+        const row = host.locator(`[data-progress-sketch="${id}"]`);
+        await expect(
+          row.locator(`[data-revision="${submitted}"]`)
+        ).toContainText("出した版");
+        await expect(row).not.toContainText(/未同期|届いていません/);
+
+        // 一括取得だけが、まだ届いていないことを言う。
+        const script = await cloneScript(host, studioId);
+        expect(script).toContain(`https://gist.github.com/${gist.id}.git`);
+        expect(script).toContain(
+          "# 出された版はまだ作者の Gist に届いていません。"
+        );
+      } finally {
+        await controlPush(page.request, gist.id, "resume");
+      }
+
+      await expect
+        .poll(() => cloneScript(host, studioId), { timeout: 20_000 })
+        .not.toContain("届いていません");
+      const pushed = (await gitHistory(page.request, gist.id)).find(
+        (revision) => revision.sha === submitted
+      );
+      expect(pushed?.files["sketch.js"]).toBe("// SUBMITTED\n");
+      // 届いた後も、出した版は受け付けたときのまま。
+      await host.reload();
+      await expect(
+        host.locator(
+          `[data-progress-sketch="${id}"] [data-revision="${submitted}"]`
+        )
+      ).toContainText("出した版");
+    } finally {
+      await context.close();
+    }
+  });
 
   test("GitHub がトークンを断ったらログインし直す案内を出し、ログインし直すと続きから送る", async ({
     page,
   }) => {
+    test.slow();
     await openEditor(page);
-    // 断られている間は送り手ごと止まるので、ほかの push のテストと人を分ける。
     await loginAsPusher(page, FAKE_REVOKED_PUSH_VIEWER);
     const id = await saveNewSketch(page, "E2E 連携が切れる", "unlisted");
     const { gist } = await openedContent(page, id);
@@ -498,7 +639,7 @@ test.describe("保存のボタンの説明が Gist への同期の様子を言�
     try {
       await saveSketchJs(page, "// SAVED_WHILE_DENIED\n");
       await expect(saveStatus(page)).toContainText(
-        "GitHub との連携が切れたため、Gist へ送れていません。ログインし直すと続きから送ります (未同期 1 版)",
+        "GitHub との連携が切れたため、Gist へ送れていません。ログインし直すと続きから送ります",
         SETTLE
       );
       // 待っても送り手は勝手に送り直さない (ログインし直す合図を待つ)。
@@ -517,6 +658,7 @@ test.describe("保存のボタンの説明が Gist への同期の様子を言�
         timeout: 15_000,
       })
       .toBe(latest.gist.revision);
-    await expect(saveStatus(page)).not.toContainText("未同期", SETTLE);
+    // ログインで開き直したので、保存の時刻は言わない。
+    await expect(saveStatus(page)).toHaveText("保存済み");
   });
 });

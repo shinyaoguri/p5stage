@@ -3,8 +3,8 @@
  * 確かめ直す間隔。
  *
  * 版は p5stage が受け取った時点で保存済みになり、Gist へは作者ごとの送り手が後から送る。
- * 作者には保存のボタンの説明で「未同期 n 版」「確定待ち」「止めた理由」「ログインし直す案内」を
- * 言う (`save-panel.ts` の `describeSync`)。元はサーバーの応答の `sync` (保存・開く・確かめ直し)。
+ * 作者に言うのは操作が要るとき (止めた・ログインし直す) だけで、待てば届く間は何も言わない
+ * (`save-panel.ts` の `describeSync` — #1188)。元はサーバーの応答の `sync` (保存・開く・確かめ直し)。
  *
  * 応答の形は本番の更新をまたぐ (ADR 0158)。**読めない・無い `sync` は「分からない」(null)** と読み、
  * 今までの表示のまま保存を続ける。止めた理由は知らない値もそのまま持ち、文言の側で受ける。
@@ -21,15 +21,6 @@ export interface SyncView {
   readonly stopped: string | null;
   /** トークンが無い・GitHub が認証を断ったので、ログインし直すまで送れずにいる。 */
   readonly signedOut: boolean;
-}
-
-/** エディタが持つ同期の様子。 */
-export interface SaveSync extends SyncView {
-  /**
-   * 最後の保存が手動保存なら、その版が Gist に届いたか (#908 の決定 2 の「確定」)。最後が
-   * 自動保存・開いただけなら null。
-   */
-  readonly confirmed: boolean | null;
 }
 
 /** 応答の `sync` を読む。無い・形が違えば null (同期していない・分からない)。 */
@@ -51,10 +42,13 @@ export function readSyncView(value: unknown): SyncView | null {
 }
 
 /**
- * 届いたかを確かめ直すか。未同期の版が残っていて、待てば届くとき (止めていない・トークンを
- * 断られていない) だけ。止めた・断られたなら、作者が手を打つまで変わらない。
+ * 確かめ直すか。未同期の版が残っていて、待てば届くとき (止めていない・トークンを断られて
+ * いない) だけ。止めた・断られたなら、作者が手を打つまで変わらない。
+ *
+ * 届いたことは作者に言わないが、確かめ直しは要る。保存の応答は送り手が送る前に返るので、
+ * **最後の保存の後に止まった・断られたことは、これでしか気付けない** (#1188)。
  */
-export function watchesSync(sync: SaveSync | null): boolean {
+export function watchesSync(sync: SyncView | null): boolean {
   return (
     sync !== null &&
     sync.pending > 0 &&
@@ -64,9 +58,10 @@ export function watchesSync(sync: SaveSync | null): boolean {
 }
 
 /**
- * 最初に確かめ直すまで。手動保存の版は送り手が待たずに送るので、ふつうはこれで届いている。
+ * 最初に確かめ直すまで。手動保存の版は送り手が待たずに送るので、ふつうはこの 1 回で届いていて
+ * 終わる。届いたことを急いで知らせるものではないので、引く回数が増えない長さにする (#1188)。
  */
-export const SYNC_CHECK_FIRST_MS = 5_000;
+export const SYNC_CHECK_FIRST_MS = 15_000;
 
 /**
  * 確かめ直す間隔の上限。自動保存の版は作者ごとに最短 1 分おきに送られ、GitHub の障害や
