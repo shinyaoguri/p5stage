@@ -91,7 +91,7 @@ const SHOTS = [
   {
     file: "sketch-page-view-mode-motion.webp",
     caption:
-      "作品ページの表示モード (動き) — 帯の「コード」で出す (重ね) → 「分ける」→ 「コード」で隠す と押す。スケッチは動いたまま (実行 iframe を付け替えない) #321 / #466",
+      "作品ページの表示モード (動き) — 帯の「コード」で出す (重ね) → 「分ける」→ 「コード」で隠す → 出す と押す。スケッチは動いたまま (実行 iframe を付け替えない)。出したまま別の作品へ移ると作品だけで始まり、出すと覚えた「分ける」になる #321 / #466 / #1181",
   },
   {
     file: "sketch-page-scrub.png",
@@ -438,12 +438,13 @@ function scenes(): void {
       await settle(page);
       const from = elapsed();
 
-      // 既定 (コードを隠す) → コードを出す (重ね) → 分ける → コードを隠す。
+      // 既定 (コードを隠す) → コードを出す (重ね) → 分ける → コードを隠す → 出す (分ける)。
       await page.waitForTimeout(1000);
       for (const [button, mode] of [
         ["code", "overlay"],
         ["split", "split"],
         ["code", "work"],
+        ["code", "split"],
       ] as const) {
         await page.locator(`#view-${button}`).click();
         await expect(page.locator(".sketch-page")).toHaveAttribute(
@@ -452,6 +453,21 @@ function scenes(): void {
         );
         await page.waitForTimeout(1500);
       }
+
+      // コードを出したまま別の作品へ移っても、作品だけで始まる。出すと覚えた並べ方 (#1181)。
+      await page.goto(`/@${SEED_AUTHOR}/E2EAssetSketch01`);
+      await expect(page.locator("#stage iframe")).toBeVisible();
+      await expect(page.locator(".sketch-page")).toHaveAttribute(
+        "data-view",
+        "work"
+      );
+      await page.waitForTimeout(2000);
+      await page.locator("#view-code").click();
+      await expect(page.locator(".sketch-page")).toHaveAttribute(
+        "data-view",
+        "split"
+      );
+      await page.waitForTimeout(1500);
 
       await saveMotion(page, testInfo, {
         file: "sketch-page-view-mode-motion.webp",

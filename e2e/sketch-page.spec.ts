@@ -28,6 +28,10 @@ import {
 const PUBLIC_ID = "E2EPublicSketch0";
 const UNLISTED_ID = "E2EUnlistedSkt01";
 const AUTHOR = "e2e-author";
+/** 同じ作者の別の作品 (`seed.sql`)。 */
+const OTHER_ID = "E2EAssetSketch01";
+/** コードの出し入れを覚えていた頃のキー (ADR 1181 で使わなくした)。 */
+const OLD_VIEW_MODE_KEY = "p5stage:sketch-view-mode";
 
 /** 形は正しいが存在しない ID。 */
 const ABSENT_ID = "AAAAAAAAAAAAAAAA";
@@ -329,39 +333,115 @@ test.describe("作品ページの表示モード (#321 → #466)", () => {
     expect(code.y).toBeGreaterThanOrEqual(stage.y + stage.height);
   });
 
-  test("選んだモードは再読み込みしても残り、?view= はそれより優先する", async ({
+  test("コードを出したまま読み込み直しても別の作品へ移っても、作品だけで始まる (並べ方は覚える)", async ({
     page,
   }) => {
+    const view = page.locator(".sketch-page");
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
     await viewButton(page, "code").click();
+    await viewButton(page, "split").click();
+    await expect(view).toHaveAttribute("data-view", "split");
 
-    await page.reload();
-    await expect(page.locator(".sketch-page")).toHaveAttribute(
-      "data-view",
-      "overlay"
-    );
-    await expect(viewButton(page, "code")).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    );
-    await expect(viewButton(page, "split")).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    );
+    // 同じ作品の再読み込み・再訪、別の作品。どれも前の出し入れを引き継がない。
+    for (const open of [
+      () => page.reload(),
+      () => page.goto(`/@${AUTHOR}/${OTHER_ID}`),
+      () => page.goto(`/@${AUTHOR}/${PUBLIC_ID}`),
+    ]) {
+      await open();
+      await expect(view).toHaveAttribute("data-view", "work");
+      await expect(viewButton(page, "code")).toHaveAttribute(
+        "aria-pressed",
+        "false"
+      );
+      await expect(page.locator(".sketch-code")).toBeHidden();
 
-    // URL の指定は覚えた値より強い。切り替えると URL の値も変わる (そのまま共有できる)。
+      // 出すと、覚えた並べ方 (分ける) で出る。出したまま次へ移る。
+      await viewButton(page, "code").click();
+      await expect(view).toHaveAttribute("data-view", "split");
+    }
+    // `?view=` が無い URL には足さない (正規 URL を汚さない)。
+    expect(new URL(page.url()).search).toBe("");
+  });
+
+  test("前の版が覚えた「コードを出す」が端末に残っていても、一瞬も出さずに消す", async ({
+    page,
+  }) => {
+    await page.addInitScript((key) => {
+      localStorage.setItem(key, "split");
+      // 描き始めから、見え方の値の移り変わりをすべて残す。
+      const seen: (string | null)[] = [];
+      Object.assign(window, { __views: seen });
+      new MutationObserver((records) => {
+        for (const { target } of records) {
+          if (target instanceof Element && target.matches(".sketch-page")) {
+            seen.push(target.getAttribute("data-view"));
+          }
+        }
+      }).observe(document, {
+        attributes: true,
+        attributeFilter: ["data-view"],
+        subtree: true,
+      });
+    }, OLD_VIEW_MODE_KEY);
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await expect(viewButton(page, "code")).toBeVisible();
+    await expect
+      .poll(() => hasSketchCanvas(page), { timeout: 15_000 })
+      .toBe(true);
+
+    await expect(page.locator(".sketch-code")).toBeHidden();
+    const seen = await page.evaluate(
+      () => (window as unknown as { __views: (string | null)[] }).__views
+    );
+    expect(seen).toEqual(["work"]);
+    expect(
+      await page.evaluate((key) => localStorage.getItem(key), OLD_VIEW_MODE_KEY)
+    ).toBeNull();
+  });
+
+  test("?view= の指定は既定より優先し、切り替えると URL の値も変わる", async ({
+    page,
+  }) => {
+    const view = page.locator(".sketch-page");
+    // 前の呼び名 (重ね・読む / 重ね・操作) のリンクも開ける。
+    for (const [value, mode] of [
+      ["work", "work"],
+      ["overlay", "overlay"],
+      ["split", "split"],
+      ["read", "overlay"],
+      ["interact", "work"],
+    ] as const) {
+      await page.goto(`/@${AUTHOR}/${PUBLIC_ID}?view=${value}`);
+      await expect(view, `?view=${value}`).toHaveAttribute("data-view", mode);
+    }
+
+    // 切り替えた形のまま共有でき、読み込み直しても保たれる。
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}?view=split`);
-    await expect(page.locator(".sketch-page")).toHaveAttribute(
-      "data-view",
-      "split"
-    );
+    await expect(view).toHaveAttribute("data-view", "split");
     await viewButton(page, "code").click();
     await expect(page).toHaveURL(/[?&]view=work\b/);
-
-    // `?view=` が無い URL には足さない (正規 URL を汚さない)。
-    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
     await viewButton(page, "code").click();
-    expect(new URL(page.url()).search).toBe("");
+    await expect(page).toHaveURL(/[?&]view=split\b/);
+    await page.reload();
+    await expect(view).toHaveAttribute("data-view", "split");
+
+    // 指定付きで見た後も、指定の無い URL は作品だけで始まる。
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await expect(view).toHaveAttribute("data-view", "work");
+  });
+
+  test("正しくない ?view= は指定なしと同じで、作品だけで始まり URL も書き換えない", async ({
+    page,
+  }) => {
+    const view = page.locator(".sketch-page");
+    for (const value of ["stacked", "SPLIT", ""]) {
+      await page.goto(`/@${AUTHOR}/${PUBLIC_ID}?view=${value}`);
+      await expect(view, `?view=${value}`).toHaveAttribute("data-view", "work");
+      await viewButton(page, "code").click();
+      await expect(view).toHaveAttribute("data-view", "overlay");
+      expect(new URL(page.url()).search).toBe(`?view=${value}`);
+    }
   });
 
   test("コードを隠して出し直すと前の並べ方に戻る。キーはエディタと同じ", async ({
@@ -398,16 +478,6 @@ test.describe("作品ページの表示モード (#321 → #466)", () => {
     await expect(view).toHaveAttribute("data-view", "work");
     await viewButton(page, "code").click();
     await expect(view).toHaveAttribute("data-view", "split");
-  });
-
-  test("前の呼び名の ?view= (重ね・読む) のリンクも開ける", async ({
-    page,
-  }) => {
-    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}?view=read`);
-    await expect(page.locator(".sketch-page")).toHaveAttribute(
-      "data-view",
-      "overlay"
-    );
   });
 });
 
