@@ -449,6 +449,22 @@ describe("出した版がまだ作者の Gist に届いていない作品 (#1015
     expect((await countGistCloneEntries(db, STUDIO)).pending).toBe(0);
   });
 
+  it("外部編集の上へ付け直された版は、付け直した後の版が届くまで印が立つ (#1183)", async () => {
+    await setGistClone(OWNER, true);
+    await add(A_WORK, MEMBER_A, "entry");
+    addPending("rebased2");
+    sqlite.exec(
+      `INSERT INTO gist_revision_aliases (gist_id, revision, replaced_by) VALUES
+         ('${gistOf(A_WORK)}', 'rev', 'rebased1'),
+         ('${gistOf(A_WORK)}', 'rebased1', 'rebased2')`
+    );
+    expect(await pendingOf(OWNER)).toEqual({ [A_WORK]: true });
+    expect((await countGistCloneEntries(db, STUDIO)).pending).toBe(1);
+    sqlite.exec(`DELETE FROM gist_outbox WHERE revision = 'rebased2'`);
+    expect(await pendingOf(OWNER)).toEqual({ [A_WORK]: false });
+    expect((await countGistCloneEntries(db, STUDIO)).pending).toBe(0);
+  });
+
   it("届いて控えから消えれば印は消える", async () => {
     await setGistClone(OWNER, true);
     await add(A_WORK, MEMBER_A, "entry");

@@ -16,6 +16,7 @@
  * - 保存のボタンの説明が、Gist への同期の様子を言う (#1041): 手動保存は届くまで「確定待ち」、
  *   届いたら「確定」。自動保存は「未同期 n 版」。送り手が止まったら理由、GitHub がトークンを
  *   断ったらログインし直す案内。ログインし直すと続きから送る
+ * - Gist が外で編集されても、別のファイルなら両方の変更が残る形で続ける (#1183)
  */
 
 import {
@@ -304,6 +305,101 @@ test.describe("Gist へ後から push する保存 (#1014)", () => {
       expect(copied.files["sketch.js"]).toBe("// PARENT_LATEST\n");
     } finally {
       await controlPush(page.request, gist.id, "resume");
+    }
+  });
+});
+
+test.describe("Gist の外部編集と競合しない変更の統合 (#1183)", () => {
+  test("別のファイルの編集なら両方が Gist と作品に残り、開いたままのエディタは合わせてから保存できる", async ({
+    page,
+  }) => {
+    // Gist に届くのと、確定の確かめ直し (5 秒から倍々) を続けて待つ。
+    test.slow();
+    await openEditor(page);
+    await loginAsPusher(page);
+    const id = await saveNewSketch(page, "E2E 外部編集と統合", "unlisted");
+    const { gist } = await openedContent(page, id);
+    const anonymous = await request.newContext();
+    try {
+      await controlPush(page.request, gist.id, "pause");
+      let shared: string;
+      try {
+        await saveSketchJs(page, "// MINE_ONE\n");
+        shared = (await openedContent(page, id)).gist.revision;
+        // 編集を終えた版の URL が共有される。Gist にはまだ届いていない。
+        const sealed = await page.request.post(`/api/sketches/${id}/seal`, {
+          headers: { Origin: WEB_ORIGIN },
+        });
+        expect(sealed.status()).toBe(204);
+        await saveSketchJs(page, "// MINE_TWO\n");
+
+        // その間に、GitHub の画面で別のファイルを足した。
+        const edited = await page.request.patch(
+          `${FAKE_GITHUB_ORIGIN}/gists/${gist.id}`,
+          {
+            headers: { Authorization: "Basic e2e" },
+            data: { files: { "theirs.js": { content: "// THEIRS\n" } } },
+          }
+        );
+        expect(edited.status()).toBe(200);
+      } finally {
+        await controlPush(page.request, gist.id, "resume");
+      }
+
+      // 止まらずに届く。外部編集の上に、保存した版が順に並ぶ。
+      await expect
+        .poll(
+          async () =>
+            (await gitHistory(page.request, gist.id)).map(
+              (revision) => revision.files["sketch.js"]
+            ),
+          { timeout: 20_000 }
+        )
+        .toHaveLength(4);
+      const history = await gitHistory(page.request, gist.id);
+      expect(history[0]?.files).toMatchObject({
+        "sketch.js": "// MINE_TWO\n",
+        "theirs.js": "// THEIRS\n",
+      });
+      expect(history[1]?.files).toMatchObject({
+        "sketch.js": "// MINE_ONE\n",
+        "theirs.js": "// THEIRS\n",
+      });
+      expect(history[2]?.files["theirs.js"]).toBe("// THEIRS\n");
+      expect(history[3]?.sha).toBe(gist.revision);
+      await expect(saveStatus(page)).toContainText("Gist に確定しました", {
+        timeout: 20_000,
+      });
+
+      // 作品も統合した版になり、共有した旧い版の URL もそのまま開ける。
+      const latest = await openedContent(page, id);
+      expect(latest.gist.revision).toBe(history[0]?.sha);
+      expect(latest.files["theirs.js"]).toBe("// THEIRS\n");
+      expect(await head(anonymous, id)).toBe(history[1]?.sha);
+      const old = await anonymous.get(
+        `${WEB_ORIGIN}/@${FAKE_PUSH_VIEWER.login}/${id}?rev=${shared}`
+      );
+      expect(old.status()).toBe(200);
+      expect(await old.text()).toContain("// MINE_ONE");
+
+      // 開いたままのタブには外部編集が無いので、次の保存は上書きせずに合わせるかを聞く。
+      await openFile(page, "sketch.js");
+      await replaceEditorContent(page, "// MINE_THREE\n");
+      await saveButton(page).click();
+      await expect(page.locator("#save-conflict-banner")).toBeVisible();
+      await page.locator("#save-conflict-merge").click();
+      await expect(page.locator("#save-conflict-banner")).toBeHidden();
+      await saveAgain(page);
+      await expect
+        .poll(async () => (await gitHistory(page.request, gist.id))[0]?.files, {
+          timeout: 20_000,
+        })
+        .toMatchObject({
+          "sketch.js": "// MINE_THREE\n",
+          "theirs.js": "// THEIRS\n",
+        });
+    } finally {
+      await anonymous.dispose();
     }
   });
 });

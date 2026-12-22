@@ -11,6 +11,8 @@
  * どの作品からも引けない Gist の行は Cron が回収する (`orphan-gists.ts` — ADR 0027)。
  */
 
+import { notReplacedSql } from "./revision-aliases";
+
 /** 台帳の 1 行。 */
 export interface RevisionEntry {
   readonly revision: string;
@@ -82,21 +84,35 @@ export async function recordRevision(
   digests: readonly string[],
   now: number
 ): Promise<void> {
+  await db.batch(recordRevisionStatements(db, gistId, revision, digests, now));
+}
+
+/**
+ * `recordRevision` の文。ほかの書き込みと 1 つの batch にまとめるときに使う (#1183)。
+ * `now` は台帳の時刻で、付け直した版では旧い版の時刻を渡す。
+ */
+export function recordRevisionStatements(
+  db: D1Database,
+  gistId: string,
+  revision: string,
+  digests: readonly string[],
+  now: number
+): D1PreparedStatement[] {
   // 素材の無い版は共用しない。行が 0 の版は「素材が無い」と「まだ記録していない」を
   // 区別できない。直前の版も読まずに済む。
   if (digests.length === 0) {
-    await db
-      .prepare(
-        `INSERT OR IGNORE INTO gist_revisions (gist_id, revision, created_at)
+    return [
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO gist_revisions (gist_id, revision, created_at)
          VALUES (?, ?, ?)`
-      )
-      .bind(gistId, revision, now)
-      .run();
-    return;
+        )
+        .bind(gistId, revision, now),
+    ];
   }
 
   const list = JSON.stringify([...new Set(digests)]);
-  await db.batch([
+  return [
     db
       .prepare(
         `INSERT OR IGNORE INTO gist_revisions
@@ -118,7 +134,7 @@ export async function recordRevision(
          SELECT ?1, value FROM json_each(?2)`
       )
       .bind(gistId, list),
-  ]);
+  ];
 }
 
 /** 1 回のクエリに束ねる件数 (バックフィル用)。 */
@@ -158,6 +174,8 @@ export async function recordRevisions(
  *
  * 件数を必ず絞る。作者は実行のたびに保存するので (debounce 1.5 秒) 行は伸び続け、
  * **先に困るのは記録ではなく表示**になる (ADR 0016)。
+ *
+ * 付け直された旧い版は並べない (#1183)。同じ時刻で新しい版の行がある。
  */
 export async function listRevisions(
   db: D1Database,
@@ -174,6 +192,7 @@ export async function listRevisions(
       `SELECT revision, created_at
          FROM gist_revisions
         WHERE gist_id = ?${sealed ? " AND created_at <= ?" : ""}
+          AND ${notReplacedSql("gist_revisions")}
         ORDER BY created_at DESC
         LIMIT ?`
     )

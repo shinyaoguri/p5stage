@@ -8,7 +8,7 @@
  *   スタジオに出した版は片付けの対象にならない (`revision-retention.ts`) ので、ここへは来ない
  * - コピーが片付いた後は Gist にも無いので、この対応を辿って付け直した版を出す
  *
- * **書くのは競合の解消 (#911) で、まだ無い。** 表は空のままで、引く側だけが先に要る。
+ * 書くのは、Gist の外部編集と競合しない変更の自動の統合 (`gist-rebase.ts` — #1183)。
  */
 
 /** 1 回で辿る付け直しの上限。循環した行があっても止まる。 */
@@ -31,6 +31,34 @@ export function recordRevisionAlias(
        ON CONFLICT (gist_id, revision) DO NOTHING`
     )
     .bind(gistId, revision, replacedBy);
+}
+
+/**
+ * 台帳の行 (`alias`) が、付け直された旧い版ではないという条件。旧い版の行はコピーが片付くまで
+ * 残る (旧い ID で開ける) が、一覧に並べると同じ版が新旧の ID で二重に出る。
+ */
+export function notReplacedSql(alias: string): string {
+  return `NOT EXISTS (SELECT 1 FROM gist_revision_aliases a
+                       WHERE a.gist_id = ${alias}.gist_id
+                         AND a.revision = ${alias}.revision)`;
+}
+
+/**
+ * 付け直しを最後まで辿った版の式 (付け直されていなければ `revision` のまま)。`gistId` と
+ * `revision` は SQL の式。
+ */
+export function replacementSql(gistId: string, revision: string): string {
+  return `(
+    WITH RECURSIVE replaced (n, revision) AS (
+      SELECT 0, ${revision}
+      UNION ALL
+      SELECT p.n + 1, a.replaced_by
+        FROM replaced p
+        JOIN gist_revision_aliases a
+          ON a.gist_id = ${gistId} AND a.revision = p.revision
+       WHERE p.n < ${MAX_HOPS}
+    )
+    SELECT p.revision FROM replaced p ORDER BY p.n DESC LIMIT 1)`;
 }
 
 /** 付け直しを最後まで辿った版。付け直されていなければ null。 */

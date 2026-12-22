@@ -32,6 +32,7 @@ import {
   OWN_UNLISTED_SKETCH,
 } from "./listed";
 import { type Page, type PageCursor, toPage } from "./page-cursor";
+import { replacementSql } from "./revision-aliases";
 import { sealAssignments } from "./seal-sql";
 import { THUMBNAIL_KEY_PREFIX } from "./thumbnail";
 import { retirementDueAt } from "./thumbnail-retirement-plan";
@@ -891,20 +892,23 @@ export async function setCurrentRevision(
   content: ContentVerdict,
   order: RevisionOrder = {}
 ): Promise<boolean> {
+  // 控えに積んでから配信の版を進めるまでの間に、外部編集の上へ付け直されていれば新しい ID で
+  // 書く (#1183)。旧い ID のまま書くと、もう控えにも Gist にも無い版が作者の最新になる。
+  const target = replacementSql("sketches.gist_id", "?1");
   const verdict = `CASE
                 WHEN ?4 THEN 'template'
                 WHEN forked_from_digest = ?5 THEN 'unchanged_fork'
                 ELSE NULL
               END`;
   const face = order.seal
-    ? sealAssignments("?1", verdict)
-    : `published_listing_hold = CASE WHEN published_revision = ?1
+    ? sealAssignments(target, verdict)
+    : `published_listing_hold = CASE WHEN published_revision = ${target}
                 THEN ${verdict} ELSE published_listing_hold END`;
   const committedAt = order.committedAt ?? null;
   const result = await db
     .prepare(
       `UPDATE sketches
-          SET current_revision = ?1, revision_etag = ?2, revision_checked_at = ?3,
+          SET current_revision = ${target}, revision_etag = ?2, revision_checked_at = ?3,
               revision_committed_at = COALESCE(?7, revision_committed_at),
               listing_hold = ${verdict},
               ${face}

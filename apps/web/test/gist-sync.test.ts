@@ -85,8 +85,10 @@ let objects: Map<string, string>;
 let bucket: R2Bucket;
 let gists: Map<string, FakeGist>;
 let queues: Map<number, { queue: GistSyncQueue; alarm: number | null }>;
-/** REST の Gist (`confirmGistGone` の確かめ直し) への応答。 */
+/** 無い Gist を REST で読んだとき (`confirmGistGone` の確かめ直し) の応答。 */
 let restStatus: number;
+/** REST で読んだパス。 */
+let restRequests: string[];
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: START });
@@ -111,10 +113,16 @@ beforeEach(() => {
   gists = new Map();
   queues = new Map();
   restStatus = 404;
+  restRequests = [];
   vi.stubGlobal("fetch", (async (input, init) => {
     const url = new URL(String(input));
-    if (url.pathname.startsWith("/gists/")) {
-      return new Response("{}", { status: restStatus });
+    const rest = /^\/gists\/([0-9a-z]+)/.exec(url.pathname)?.[1];
+    if (rest !== undefined) {
+      restRequests.push(url.pathname);
+      return (
+        gists.get(rest)?.rest(url, ALICE) ??
+        new Response("{}", { status: restStatus })
+      );
     }
     const id = /^\/([0-9a-z]+)\.git\//.exec(url.pathname)?.[1] ?? "";
     const gist = gists.get(id);

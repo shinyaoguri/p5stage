@@ -25,6 +25,7 @@ import {
   isModerationHold,
   type StudioReportSubject,
 } from "../moderation/report";
+import { notReplacedSql, replacementSql } from "../sketches/revision-aliases";
 import type { RevisionEntry } from "../sketches/revision-log";
 import type { SketchWithOwner } from "../sketches/sketch";
 import {
@@ -2010,10 +2011,17 @@ export async function loadCollectionProgress(
           withGist.map((row) =>
             db
               .prepare(
+                // 付け直された旧い版は並べない (#1183)。出した版だけは、提出の印を付ける行として残す。
                 `SELECT revision, created_at FROM gist_revisions
-                  WHERE gist_id = ? ORDER BY created_at DESC LIMIT ?`
+                  WHERE gist_id = ?
+                    AND (revision = ? OR ${notReplacedSql("gist_revisions")})
+                  ORDER BY created_at DESC LIMIT ?`
               )
-              .bind(row.gist_id, options.revisionLimit)
+              .bind(
+                row.gist_id,
+                row.entry_added_revision,
+                options.revisionLimit
+              )
           )
         );
   const revisionsByGist = new Map<string, RevisionEntry[]>(
@@ -2259,9 +2267,11 @@ const GIST_CLONE_ENTRY = `e.kind = 'entry' AND e.gist_clone = 1
 /**
  * 出した版がまだ作者の Gist に届いていない (Gist へ後から送る作品の控えにある — #1014 /
  * #1015)。clone は Gist を取るので、届く前に取得するとその版は入らない。主催に知らせる。
+ * Gist の外部編集との統合で付け直された版は、付け直した後の版が届いたかを見る (#1183)。
  */
 const GIST_CLONE_PENDING = `EXISTS (SELECT 1 FROM gist_outbox o
-   WHERE o.gist_id = s.gist_id AND o.revision = e.added_revision)`;
+   WHERE o.gist_id = s.gist_id
+     AND o.revision = ${replacementSql("s.gist_id", "e.added_revision")})`;
 
 export type GistCloneListing =
   | { readonly kind: "not_found" }
