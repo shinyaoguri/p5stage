@@ -1,0 +1,18 @@
+# 一時的な調査。マージ前に消す。公開 URL を読むだけで、資格情報は使わない。
+name: tmp probe
+on:
+  pull_request:
+    branches: [main]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          for u in https://dev.p5stage.org/api/revision https://dev.p5stage.org/robots.txt https://p5stage.org/api/revision; do
+            echo "== $u"
+            curl -s -m 15 -D - -o body "$u" | grep -iE '^(HTTP|server|cf-mitigated|cache-control|x-robots-tag|content-type)' || true
+            head -c 300 body | tr '\n' ' '; echo
+          done
+          node -e 'fetch("https://dev.p5stage.org/api/revision").then(async r=>console.log("node", r.status, r.headers.get("cf-mitigated"), r.headers.get("x-robots-tag"), (await r.text()).slice(0,200)))'
