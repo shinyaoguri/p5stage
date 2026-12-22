@@ -313,6 +313,8 @@ test.describe("Gist の外部編集と競合しない変更の統合 (#1183)", (
   test("別のファイルの編集なら両方が Gist と作品に残り、開いたままのエディタは合わせてから保存できる", async ({
     page,
   }) => {
+    // Gist に届くのと、確定の確かめ直し (5 秒から倍々) を続けて待つ。
+    test.slow();
     await openEditor(page);
     await loginAsPusher(page);
     const id = await saveNewSketch(page, "E2E 外部編集と統合", "unlisted");
@@ -386,6 +388,8 @@ test.describe("Gist の外部編集と競合しない変更の統合 (#1183)", (
       await saveButton(page).click();
       await expect(page.locator("#save-conflict-banner")).toBeVisible();
       await page.locator("#save-conflict-merge").click();
+      await expect(page.locator("#save-conflict-banner")).toBeHidden();
+      await saveAgain(page);
       await expect
         .poll(async () => (await gitHistory(page.request, gist.id))[0]?.files, {
           timeout: 20_000,
