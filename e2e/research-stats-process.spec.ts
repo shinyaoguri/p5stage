@@ -6,7 +6,7 @@
  * つき最大 1 回ずつ、受け口 (`apps/stats` を `wrangler dev` で立てた本物) へ送ることを
  * 実ブラウザで確かめる。送り方と停止の判定は環境計測 (`research-stats.spec.ts`) と同じ。
  *
- * - 表示設定の復元 (保存値・`?view=`)・「最新へ」で戻す操作は数えない
+ * - `?view=` の指定でコードが出ていること・「最新へ」で戻す操作は数えない
  * - エディタを開けるのは作者だけ。数えるのはリンクを押すところまで
  * - 限定公開・端末内の停止の印・Global Privacy Control・前面か分からないときは 1 件も送らない
  *
@@ -33,8 +33,8 @@ const UNLISTED_PATH = "/@e2e-author/E2EUnlistedSkt01";
 /** `apps/web/src/lib/stats/research.ts` の `STATS_OPT_OUT_STORAGE_KEY` / `_VALUE` と組。 */
 const OPT_OUT_KEY = "p5stage:stats-opt-out";
 const OPT_OUT_VALUE = "1";
-/** `apps/web/src/lib/sketches/view-mode.ts` の `SKETCH_VIEW_MODE_STORAGE_KEY` と組。 */
-const VIEW_MODE_KEY = "p5stage:sketch-view-mode";
+/** コードの出し入れを覚えていた頃のキー (ADR 1181 で使わなくした)。 */
+const OLD_VIEW_MODE_KEY = "p5stage:sketch-view-mode";
 
 /** 作品が動くまでの待ち。 */
 const RENDER_WAIT_MS = 15_000;
@@ -150,41 +150,50 @@ test.describe("研究用の統計の制作過程の計測", () => {
     expect(count(sent, EDITOR_USED)).toBe(0);
   });
 
-  for (const restore of [
-    {
-      name: "端末に覚えた表示設定",
-      path: PUBLIC_PATH,
-      init: (key: string) => window.localStorage.setItem(key, "overlay"),
-    },
-    {
-      name: "URL の ?view=",
-      path: `${PUBLIC_PATH}?view=overlay`,
-      init: () => undefined,
-    },
-  ]) {
-    test(`${restore.name}でコードが出ていても、used は送らない`, async ({
-      page,
-    }) => {
-      await page.addInitScript(restore.init, VIEW_MODE_KEY);
-      const sent = collectProcess(page);
-      await page.goto(restore.path);
-      await running(page);
-      await expect(page.locator(".sketch-page")).toHaveAttribute(
-        "data-view",
-        "overlay"
-      );
-      await expect.poll(() => count(sent, CODE_AVAILABLE)).toBe(1);
-      await page.waitForTimeout(QUIET_MS);
-      expect(count(sent, CODE_USED)).toBe(0);
+  test("前の版が覚えた「コードを出す」が残っていても作品だけで始まり、自分で出したときに used を送る", async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (key) => window.localStorage.setItem(key, "overlay"),
+      OLD_VIEW_MODE_KEY
+    );
+    const sent = collectProcess(page);
+    await page.goto(PUBLIC_PATH);
+    await running(page);
+    await expect(page.locator(".sketch-page")).toHaveAttribute(
+      "data-view",
+      "work"
+    );
+    await expect.poll(() => count(sent, CODE_AVAILABLE)).toBe(1);
+    await page.waitForTimeout(QUIET_MS);
+    expect(count(sent, CODE_USED)).toBe(0);
 
-      // 隠すのはコードを開く操作ではない。そこから出し直したら、それが最初の明示操作。
-      await page.locator("#view-code").click();
-      await page.waitForTimeout(QUIET_MS);
-      expect(count(sent, CODE_USED)).toBe(0);
-      await page.locator("#view-code").click();
-      await expect.poll(() => count(sent, CODE_USED)).toBe(1);
-    });
-  }
+    await page.locator("#view-code").click();
+    await expect.poll(() => count(sent, CODE_USED)).toBe(1);
+    expect(count(sent, CODE_AVAILABLE)).toBe(1);
+  });
+
+  test("URL の ?view= でコードが出ていても、used は送らない", async ({
+    page,
+  }) => {
+    const sent = collectProcess(page);
+    await page.goto(`${PUBLIC_PATH}?view=overlay`);
+    await running(page);
+    await expect(page.locator(".sketch-page")).toHaveAttribute(
+      "data-view",
+      "overlay"
+    );
+    await expect.poll(() => count(sent, CODE_AVAILABLE)).toBe(1);
+    await page.waitForTimeout(QUIET_MS);
+    expect(count(sent, CODE_USED)).toBe(0);
+
+    // 隠すのはコードを開く操作ではない。そこから出し直したら、それが最初の明示操作。
+    await page.locator("#view-code").click();
+    await page.waitForTimeout(QUIET_MS);
+    expect(count(sent, CODE_USED)).toBe(0);
+    await page.locator("#view-code").click();
+    await expect.poll(() => count(sent, CODE_USED)).toBe(1);
+  });
 
   test("作者の作品ページで、過去の版とエディタも、できた表示と最初の明示操作を 1 回ずつ送る", async ({
     page,

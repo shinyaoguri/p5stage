@@ -1,5 +1,6 @@
 /**
- * 表示モードの決め方 (#321 / ADR 0052 → #466 / ADR 0079 → #633 / ADR 0099 決定 4)。
+ * 表示モードの決め方 (#321 / ADR 0052 → #466 / ADR 0079 → #633 / ADR 0099 決定 4 →
+ * #1181 / ADR 1181)。
  * DOM に触らない部分だけを置く (単体テストのため)。組み立ては
  * scripts/sketch/sketch-view-mode.ts (作品ページ) と edit.astro (エディタ)。
  *
@@ -9,7 +10,7 @@
  * - **分ける** (`split`): 出したときに、コードを作品に重ねるか隣に並べるか
  *
  * 作品ページの `data-view` と `?view=` の値 (`work` / `overlay` / `split`) は、この 2 つを
- * 1 列に並べたもの。共有済みのリンクと覚えた値を生かすため、値そのものは変えずに読み替える。
+ * 1 列に並べたもの。共有済みのリンクを生かすため、値そのものは変えずに読み替える。
  *
  * - `work` (作品): コードを隠す。作品ページの既定
  * - `overlay` (重ね): コードを出して作品に重ねる
@@ -33,21 +34,21 @@ export interface CodeView {
   readonly split: boolean;
 }
 
-/** `localStorage` のキー (コードを出すか、出したならどう並べるか)。 */
-export const SKETCH_VIEW_MODE_STORAGE_KEY = "p5stage:sketch-view-mode";
-
 /**
- * `localStorage` のキー (並べ方だけ)。コードを隠した値 (`work`) は並べ方を持たないので、
- * 出し直したときに戻る先を別に覚える。
+ * `localStorage` のキー (並べ方だけ)。コードを出しているかどうかは覚えない — 作品ページは
+ * 毎回コードを隠して始め、出したときにこの並べ方を使う (ADR 1181)。
  */
 export const SKETCH_VIEW_ARRANGEMENT_STORAGE_KEY =
   "p5stage:sketch-view-arrangement";
+
+/** コードの出し入れを覚えていた頃のキー。読まずに消す (ADR 1181 決定 4)。 */
+export const OBSOLETE_SKETCH_VIEW_MODE_STORAGE_KEY = "p5stage:sketch-view-mode";
 
 /** URL の問い合わせのキー (`?view=split`)。 */
 export const SKETCH_VIEW_MODE_PARAM = "view";
 
 /**
- * ADR 0052 の頃の値の読み替え。覚えた値と、共有済みの `?view=` のリンクを生かす。
+ * ADR 0052 の頃の値の読み替え。共有済みの `?view=` のリンクを生かす。
  *
  * - `interact` (重ね・操作 — コードを薄く被せて作品を触る) → 作品を触るための形なので `work`
  * - `read` (重ね・読む) → 同じ振る舞いの `overlay`
@@ -69,18 +70,13 @@ function toSketchViewMode(value: string | null): SketchViewMode | null {
 }
 
 /**
- * 表示モードを決める。URL の指定 → 覚えた値 → 既定。どちらも正しい値のときだけ採る
- * (手で書き換えた URL で、どれでもない形にならない)。
+ * URL の `?view=` の指定。無いか正しくない値なら null — 手で書き換えた URL は、指定の無い
+ * URL と同じに扱う (ADR 1181 決定 3)。
  */
-export function resolveSketchViewMode(
-  search: string,
-  stored: string | null
-): SketchViewMode {
-  const fromUrl = toSketchViewMode(
+export function sketchViewModeFromUrl(search: string): SketchViewMode | null {
+  return toSketchViewMode(
     new URLSearchParams(search).get(SKETCH_VIEW_MODE_PARAM)
   );
-  if (fromUrl !== null) return fromUrl;
-  return toSketchViewMode(stored) ?? DEFAULT_SKETCH_VIEW_MODE;
 }
 
 /** 見え方を作品ページの値へ。コードを隠していれば並べ方を問わず `work`。 */
@@ -90,15 +86,15 @@ export function sketchViewModeOf(view: CodeView): SketchViewMode {
 }
 
 /**
- * 作品ページの見え方を決める。出し入れと並べ方は `resolveSketchViewMode` の値から読み、
- * その値が並べ方を持たない (`work`) ときだけ、別に覚えた並べ方を使う (無ければ重ね)。
+ * 作品ページを開いたときの見え方。URL の指定 → 既定 (コードを隠す)。前に出していたかは
+ * 見ない (ADR 1181)。コードを隠す値 (`work`) は並べ方を持たないので、出したときのために
+ * 覚えた並べ方を使う (無ければ重ね)。
  */
 export function resolveSketchCodeView(
   search: string,
-  storedMode: string | null,
   storedArrangement: string | null
 ): CodeView {
-  const mode = resolveSketchViewMode(search, storedMode);
+  const mode = sketchViewModeFromUrl(search) ?? DEFAULT_SKETCH_VIEW_MODE;
   if (mode !== "work") return { code: true, split: mode === "split" };
   return { code: false, split: storedArrangement === "split" };
 }
