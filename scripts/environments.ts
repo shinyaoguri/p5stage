@@ -27,14 +27,15 @@ type Environments = Record<Environment, { web: Config; preview: Config }> & {
   stats: Config;
 };
 
+export function parseConfig(name: string, text: string): Config {
+  const { config, error } = parseConfigFileTextToJson(name, text);
+  if (error) throw new Error(name + " の設定を読めません");
+  return config;
+}
+
 export function readConfig(relative: string): Config {
   const file = new URL("../apps/" + relative, import.meta.url);
-  const { config, error } = parseConfigFileTextToJson(
-    file.pathname,
-    readFileSync(file, "utf8")
-  );
-  if (error) throw new Error(file.pathname + " の設定を読めません");
-  return config;
+  return parseConfig(file.pathname, readFileSync(file, "utf8"));
 }
 
 export function readEnvironments(): Environments {
