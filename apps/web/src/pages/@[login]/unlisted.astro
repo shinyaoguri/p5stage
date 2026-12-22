@@ -82,11 +82,11 @@ const [page, unlistedCount, sketchCount, topTags, headline] = await Promise.all(
     countUnlistedSketchesByOwner(env.DB, user.id),
     countPublicSketchesByOwner(env.DB, user.id),
     listTopTagsByOwner(env.DB, user.id, TOP_TAG_LIMIT),
-    loadHeadlineView(env.DB, user.id, assetsOrigin()),
+    loadHeadlineView(env.DB, user.id, assetsOrigin(), !Astro.locals.hideLive),
   ]
 );
 
-const cards = toSketchCards(page.items, assetsOrigin());
+const cards = toSketchCards(page.items, assetsOrigin(), !Astro.locals.hideLive);
 const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 ---
 

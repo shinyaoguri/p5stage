@@ -7,6 +7,7 @@ import {
   login,
   loginAsSecondViewer,
   openEditor,
+  openShareMenu,
   saveNewSketch,
   startLive,
   typeIntoEditor,
@@ -24,6 +25,11 @@ const SHOTS = [
     file: "share-menu.png",
     caption:
       "エディタの「共有」— 公開範囲・URL・別の窓で見る・スタジオへ出す・ライブ・リアクションの受け付け (ADR 0110 決定 2)",
+  },
+  {
+    file: "share-menu-live-unavailable.png",
+    caption:
+      "エディタの「共有」— 公開の段階がライブの配信を許していないとき (「ライブを始める」は押せず、理由を出す #1182)",
   },
   { file: "live-card.png", caption: "ライブ — 一覧のカードの印 (検索)" },
   {
@@ -118,6 +124,31 @@ function scenes(): void {
     } finally {
       await viewer.close();
     }
+  });
+
+  test("ライブを始められない環境 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    await saveNewSketch(page, "tidal-glow-closed", "public");
+    // 段階は、ローカル専用のビルドでだけ cookie で替えられる (e2e/fixtures/release-context.ts)。
+    await page.context().addCookies(
+      [
+        ["X-Test-Environment", "production"],
+        ["X-Test-Live-Broadcasting", "beta"],
+      ].map(([name = "", value = ""]) => ({ name, value, url: WEB_ORIGIN }))
+    );
+    await page.reload();
+    await openShareMenu(page);
+    await expect(page.locator("#share-live")).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    await settle(page);
+    await page.screenshot({
+      path: shotPath("share-menu-live-unavailable.png"),
+      clip: { x: 1280 - 344, y: 48, width: 344, height: 584 },
+    });
   });
 
   test("ライブの閲覧者数 @shots", async ({ page, browser }) => {

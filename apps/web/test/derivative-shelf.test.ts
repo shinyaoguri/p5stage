@@ -126,7 +126,7 @@ function insertOthers(): void {
 
 /** 棚を「元の作品: 派生」の組で読む。 */
 async function shelf(): Promise<[string, string[]][] | null> {
-  const rows = await loadDerivativeShelf(db, NOW, null);
+  const rows = await loadDerivativeShelf(db, NOW, null, true);
   return (
     rows?.map((row) => [
       row.original.id,

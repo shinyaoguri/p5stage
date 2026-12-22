@@ -97,14 +97,15 @@ try {
  * - 派生が続いている作品 (#454 / ADR 0146): 直近に何人もから派生された作品と、その新しい派生。
  *   数作品に満たなければ null で棚ごと出さない
  */
+const showLive = !Astro.locals.hideLive;
 const [latest, liveCards, tagShelves, stageShelf, studioShelf, derivativeRows] =
   await Promise.all([
-    publicCards(env.DB, assetsOrigin(), LATEST_LIMIT),
-    loadLiveShelf(env.DB, LIVE_LIMIT, assetsOrigin()),
-    loadTagShelves(env.DB, assetsOrigin()),
+    publicCards(env.DB, assetsOrigin(), showLive, LATEST_LIMIT),
+    showLive ? loadLiveShelf(env.DB, LIVE_LIMIT, assetsOrigin()) : null,
+    loadTagShelves(env.DB, assetsOrigin(), showLive),
     Astro.locals.hideStages ? null : loadStageShelf(env.DB),
     Astro.locals.hideStudios ? null : loadStudioShelf(env.DB, Date.now()),
-    loadDerivativeShelf(env.DB, Date.now(), assetsOrigin()),
+    loadDerivativeShelf(env.DB, Date.now(), assetsOrigin(), showLive),
   ]);
 const cards = latest.cards;
 const latestUpdatedAt = cards[0]?.updatedAt ?? null;
@@ -118,12 +119,14 @@ const showTags = tagShelves.shelves.length > 0 || tagShelves.chips.length > 0;
  */
 const FEATURES = [
   { label: "overlay", title: "コードの向こうで絵が動く" },
-  { label: "live", title: "書いている様子が、見ている人に届く" },
+  ...(showLive
+    ? [{ label: "live", title: "書いている様子が、見ている人に届く" }]
+    : []),
   { label: "gist", title: "コードは自分の GitHub Gist に" },
   { label: "history", title: "版をさかのぼれる" },
   { label: "browser", title: "ブラウザだけで始められる" },
   { label: "remix", title: "派生させて続きを書く" },
-] as const;
+];
 
 const canonicalUrl = new URL("/", Astro.url.origin).href;
 

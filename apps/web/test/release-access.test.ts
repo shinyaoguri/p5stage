@@ -2,7 +2,11 @@ import { environmentOrigins, type Environment } from "@p5stage/shared";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { blockUnreleasedRequest } from "../src/lib/http/environment";
-import { canUseOperation, type Operation } from "../src/lib/release/access";
+import {
+  canUseOperation,
+  canUseOperationAs,
+  type Operation,
+} from "../src/lib/release/access";
 import * as stages from "../src/lib/release/stages";
 import { currentSession } from "../src/lib/session/context";
 import {
@@ -272,4 +276,63 @@ it.each(["dev", "beta", "production"] as const)(
 it("スタジオの段階は、参加も主催も現行の一般公開のまま", () => {
   expect(stages.phaseOf("studioParticipation")).toBe("production");
   expect(stages.phaseOf("studioHosting")).toBe("production");
+});
+
+it.each(["dev", "beta", "production"] as const)(
+  "ライブは %s で、視聴と配信の段階を分けて判定する。配信には両方が要る",
+  (name) => {
+    const req = setup(name);
+    const watch = { kind: "live.view" } as const;
+    const broadcast = { kind: "live.broadcast" } as const;
+    const order = ["dev", "beta", "production"] as const;
+    const opens = (stage: Environment) =>
+      order.indexOf(stage) >= order.indexOf(name);
+    const phase = vi.spyOn(stages, "phaseOf");
+    for (const viewing of order)
+      for (const broadcasting of order) {
+        phase.mockImplementation((feature) =>
+          feature === "liveViewing"
+            ? viewing
+            : feature === "liveBroadcasting"
+              ? broadcasting
+              : "production"
+        );
+        const starts = opens(viewing) && opens(broadcasting);
+        expect(canUseOperation(req, developer, watch)).toBe(opens(viewing));
+        expect(canUseOperation(req, developer, broadcast)).toBe(starts);
+        // Dev は指定した開発者に限る。未ログインで使えるのは視聴だけ。
+        const others = name !== "dev";
+        expect(canUseOperation(req, author, watch)).toBe(
+          others && opens(viewing)
+        );
+        expect(canUseOperation(req, author, broadcast)).toBe(others && starts);
+        expect(canUseOperation(req, null, watch)).toBe(
+          others && opens(viewing)
+        );
+        expect(canUseOperation(req, null, broadcast)).toBe(false);
+        // 要求を持たない Durable Object からも同じ答えになる。
+        expect(canUseOperationAs(12, broadcast)).toBe(starts);
+        expect(canUseOperationAs(34, broadcast)).toBe(others && starts);
+      }
+    phase.mockReturnValue("unknown" as Environment);
+    expect(canUseOperation(req, developer, watch)).toBe(false);
+    expect(canUseOperation(req, developer, broadcast)).toBe(false);
+  }
+);
+
+it("要求を持たない判定は、設定や利用者が確かでなければ開かない", () => {
+  const broadcast = { kind: "live.broadcast" } as const;
+  setup("production");
+  expect(canUseOperationAs(12, broadcast)).toBe(true);
+  for (const id of [0, -1, 1.5, Number.NaN])
+    expect(canUseOperationAs(id, broadcast)).toBe(false);
+  for (const origin of [undefined, "", "p5stage.org", "https://example.com"]) {
+    env.PUBLIC_WEB_ORIGIN = origin;
+    expect(canUseOperationAs(12, broadcast)).toBe(false);
+  }
+});
+
+it("ライブの段階は、視聴も配信も現行の一般公開のまま", () => {
+  expect(stages.phaseOf("liveViewing")).toBe("production");
+  expect(stages.phaseOf("liveBroadcasting")).toBe("production");
 });

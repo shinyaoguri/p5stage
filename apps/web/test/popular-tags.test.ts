@@ -111,7 +111,7 @@ describe("listPopularTags", () => {
     };
     vi.stubGlobal("caches", { default: cache });
     try {
-      const cards = () => publicCards(db, null, 24);
+      const cards = () => publicCards(db, null, true, 24);
       expect(await popularTags(db)).toEqual([{ tag: "visible", count: 1 }]);
       expect((await cards()).cards.map((card) => card.id)).toEqual([
         "AAAAAAAAAAAAAAA1",

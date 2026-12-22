@@ -203,6 +203,11 @@ Gist (凍結のものを除く) を種と同じ版で持っているので、サ
 セッション・規約・所有権・所属の検査は通常どおり行う。
 スタジオの API を足したら `apps/web/test/studio-release.test.ts` の表に、止まる段階を書く
 (表に無いハンドラがあると落ちる)。
+ライブ (#1182) は視聴と配信の段階を `X-Test-Live-Viewing`・`X-Test-Live-Broadcasting` で変える。
+ブラウザの WebSocket のハンドシェイクには追加のヘッダーが付かないので、同じ名前の cookie でも渡せる。
+Durable Object の中では環境を替えられないため、配信中に段階を戻したときの再判定は、実物の
+`SketchChannel` に偽の接続を渡す `apps/web/test/live-release.test.ts` が見る。作品の API
+(`pages/api/sketches/`) を足したら、同じファイルの表にライブの扱いを書く (表に無いと落ちる)。
 配信用のビルドはこの設定を読まない。Dev・Beta の入口の制限と実際のオリジンの照合は
 `apps/web/test/environment.test.ts` と `apps/web/test/release-access.test.ts` で確かめる。
 

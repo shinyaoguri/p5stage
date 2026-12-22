@@ -69,6 +69,10 @@ if (query.sort === "invalid") return notFound();
 // 取り除いた並び (人気 — ADR 0051) の古いリンクは、新着の 1 ページ目へ逃がす。
 if (query.sort === "retired") return Astro.redirect(exploreHref("latest"), 301);
 
+// ライブを見せない相手には、その並びの URL ごと無いものとして答える (#1182)。
+const showLive = !Astro.locals.hideLive;
+if (query.sort === "live" && !showLive) return notFound();
+
 // 絞り込んだ型を関数の中へ持ち込むため、定数に受け直す。
 const feed = query;
 const sort: ExploreSort = feed.sort;
@@ -81,7 +85,8 @@ async function loadList() {
         paged: false,
         cards: toSketchCards(
           await listLiveSketches(env.DB, LIVE_LIST_LIMIT),
-          assetsOrigin()
+          assetsOrigin(),
+          showLive
         ),
         nextHref: null,
       };
@@ -89,6 +94,7 @@ async function loadList() {
       const page = await publicCards(
         env.DB,
         assetsOrigin(),
+        showLive,
         EXPLORE_LIST_LIMIT,
         feed.cursor
       );
@@ -112,7 +118,7 @@ const canonicalUrl = new URL(exploreHref(sort), Astro.url.origin).href;
 
 const sorts: readonly { sort: ExploreSort; label: string }[] = [
   { sort: "latest", label: "新着" },
-  { sort: "live", label: "ライブ" },
+  ...(showLive ? [{ sort: "live", label: "ライブ" } as const] : []),
 ];
 
 const PAGE_TEXT: Record<

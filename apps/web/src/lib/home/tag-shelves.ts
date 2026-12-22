@@ -54,7 +54,8 @@ export function popularTags(db: D1Database) {
 
 export async function loadTagShelves(
   db: D1Database,
-  thumbnailOrigin: string | null
+  thumbnailOrigin: string | null,
+  showLive: boolean
 ): Promise<TagShelves> {
   const popular = await popularTags(db);
   const candidates = popular
@@ -63,7 +64,14 @@ export async function loadTagShelves(
 
   const pages = await Promise.all(
     candidates.map((entry) =>
-      publicCards(db, thumbnailOrigin, TAG_SHELF_LIMIT, null, entry.tag)
+      publicCards(
+        db,
+        thumbnailOrigin,
+        showLive,
+        TAG_SHELF_LIMIT,
+        null,
+        entry.tag
+      )
     )
   );
   // 数えた後に作品が外れることもある (凍結・非公開化)。並べる段でも線を引く。

@@ -43,6 +43,7 @@ import {
   resolveRevisionContent,
   resolveSketchContent,
 } from "../../lib/sketches/delivery";
+import { LIVE_HIDDEN, withoutLive } from "../../lib/sketches/edit-visibility";
 import { isSketchId } from "../../lib/sketches/id";
 import { historySubject } from "../../lib/sketches/older-revisions";
 import { loadRelatedShelves } from "../../lib/sketches/related";
@@ -75,7 +76,11 @@ const login = Astro.params.login ?? "";
 const id = Astro.params.id ?? "";
 
 // 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。
-const sketch = isSketchId(id) ? await getSketchWithOwner(env.DB, id) : null;
+const stored = isSketchId(id) ? await getSketchWithOwner(env.DB, id) : null;
+// ライブを見せない相手には、ライブでない作品として描く (#1182)。
+const showLive = !Astro.locals.hideLive;
+const sketch =
+  stored === null || showLive ? stored : withoutLive(stored, LIVE_HIDDEN);
 
 // 見つからないときも、他人のものだったときも同じ 404 (存在を漏らさない)。
 // **404 は共有キャッシュに載せない** — 載せると、当てずっぽうの `?rev=` を
@@ -271,11 +276,12 @@ const hasStage = viewable && originError === null;
  * 並べる。**公開作品だけ**なので、限定公開の作品のページに出しても何も漏らさない。
  * 3 つとも空なら欄ごと出さない。
  */
-const loadRelated = () => loadRelatedShelves(env.DB, sketch, assetsOrigin);
+const loadRelated = () =>
+  loadRelatedShelves(env.DB, sketch, assetsOrigin, showLive);
 const related =
   sketch.visibility === "public"
     ? await cachedData(
-        "related/" + sketch.id + "/" + encodeURIComponent(assetsOrigin ?? ""),
+        `related/${sketch.id}/${encodeURIComponent(assetsOrigin ?? "")}/${showLive ? "live" : "plain"}`,
         loadRelated
       )
     : await loadRelated();
@@ -353,9 +359,9 @@ const pastSourceLabel = pastSource === "gist" ? "の版" : "のコピー";
  * 器を置くのは**追従していて、ライブにできる作品** (公開・凍結していない) だけ。最初の
  * 値は `live_since` から入れる (このページは共有キャッシュで最大 60 秒古い)。開いた
  * 後はチャネルの知らせ (`sketch-view.ts`) が今の姿で上書きする — 開いたままのページで
- * 作者が去っても「ライブ」が残らない。
+ * 作者が去っても「ライブ」が残らない。ライブを見せない相手 (#1182) には器も置かない。
  */
-const broadcastable = live && canBroadcast(sketch);
+const broadcastable = live && showLive && canBroadcast(sketch);
 const broadcasting = broadcastable && showsLiveMark(sketch);
 
 /**
