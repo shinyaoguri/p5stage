@@ -17,6 +17,8 @@ import {
 import { isGistId } from "../sketches/gist-ref";
 import type { GistFilePayload } from "../sketches/gist-payload";
 
+import { gitObject, type Bytes } from "./git-objects";
+
 /**
  * 失敗の種類。呼び出し側は**種類で分岐する** (文言で分岐させない)。
  *
@@ -72,7 +74,8 @@ export interface GistRevision {
 export interface GistContent extends GistRevision {
   readonly files: SketchFiles;
   /**
-   * 大きすぎて中身を取れなかったファイル名 (1MB 超)。
+   * 中身を正しく読めなかったファイル名。1MB 超で切り詰められたもの (名前の由来) と、
+   * UTF-8 のテキストでないもの (画像など — #1187)。見分け方は `readGistFile`。
    *
    * 名前だけは分かるので分けて返す。**削除の差分を作るときは名前が要る**一方、
    * 中身を見せる側は「取れていない」ことを知らないと欠けたまま表示してしまう。
@@ -176,6 +179,23 @@ export function headers(auth: GistAuth): HeadersInit {
   };
 }
 
+/**
+ * Gist の中身を読む要求のヘッダ (#1187)。ファイルの中身を、元のバイト列の base64 で受け取る。
+ *
+ * 既定の media type は中身を元のまま返さない。画像などは黙って base64 の文字列になり、正しい
+ * UTF-8 でも制御文字は `^[` のような書き方に変わる (`\u001b` と文字で書いた所も変わる)。
+ * それを作者のファイルとして読むと、次の保存で元のファイルを壊す。
+ *
+ * この media type は Gist の API の文書に載っていない (実際の応答で確かめた — #1187)。無視されて
+ * 既定の形で返っても、`readGistFile` が SHA を照合するので、壊れた中身は読まない。
+ */
+export function contentHeaders(auth: GistAuth): HeadersInit {
+  return {
+    ...headers(auth),
+    Accept: "application/vnd.github.base64+json",
+  };
+}
+
 /** 待つ時間の手がかりが応答に無いときの秒数。GitHub は「1 分以上」と書いている。 */
 const DEFAULT_RETRY_AFTER_SECONDS = 60;
 
@@ -274,7 +294,7 @@ async function callGistApi(
     response = await fetch(url, {
       ...init,
       redirect: "manual",
-      headers: headers(userAuth(token)),
+      headers: init.headers ?? headers(userAuth(token)),
     });
   } catch {
     throw new GistError("network", "GitHub に接続できませんでした");
@@ -366,8 +386,69 @@ export function rawUrlBlobSha(rawUrl: unknown): string | null {
   return sha !== undefined && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
 }
 
+/** Gist の 1 ファイルを読んだ結果。 */
+export interface GistFileRead {
+  /** 元のファイルと同じだと言い切れる中身。言い切れなければ null。 */
+  readonly content: string | null;
+  /** Gist にある blob の SHA。分からなければ null。 */
+  readonly sha: string | null;
+}
+
+/** 応答の `content` を、`encoding` に従ってバイト列に戻す。戻せなければ null。 */
+function contentBytes(content: string, encoding: unknown): Bytes | null {
+  if (encoding !== "base64") return new TextEncoder().encode(content);
+  let binary: string;
+  try {
+    binary = atob(content);
+  } catch {
+    return null;
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/**
+ * 応答の 1 ファイルを読む (#1187)。**中身を書き戻しても元のファイルを壊さない**と言い切れる
+ * ときだけ中身を返す。作者のファイルを読む所 (`parseGistContent`) と、書き換える前の突き合わせ
+ * (`fetchGistTree`) が同じ判定を使う。
+ *
+ * - 切り詰められた (`truncated`)・base64 として読めない → 読めない
+ * - 中身から計算した blob の SHA が `raw_url` の SHA と違う → 読めない (GitHub が書き換えて返した)
+ * - UTF-8 として正しくない (画像など) → 読めない。BOM は中身として残す
+ *
+ * `raw_url` から SHA が分からないときは照合できないので、残りの条件だけで決める。
+ */
+export async function readGistFile(raw: object): Promise<GistFileRead> {
+  const file = raw as {
+    content?: unknown;
+    encoding?: unknown;
+    truncated?: unknown;
+    raw_url?: unknown;
+  };
+  const sha = rawUrlBlobSha(file.raw_url);
+  const unreadable = { content: null, sha };
+  if (file.truncated === true || typeof file.content !== "string") {
+    return unreadable;
+  }
+  const bytes = contentBytes(file.content, file.encoding);
+  if (bytes === null) return unreadable;
+  if (sha !== null && (await gitObject("blob", bytes)).sha !== sha) {
+    return unreadable;
+  }
+  try {
+    const content = new TextDecoder("utf-8", {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(bytes);
+    return { content, sha };
+  } catch {
+    return unreadable;
+  }
+}
+
 /** 読み出しの応答を、スケッチのファイル構成へ移す。 */
-export function parseGistContent(value: unknown): GistContent {
+export async function parseGistContent(value: unknown): Promise<GistContent> {
   const revision = parseGistRevision(value);
   const gist = (value ?? {}) as RawGist;
 
@@ -386,35 +467,30 @@ export function parseGistContent(value: unknown): GistContent {
   )) {
     // 削除されたファイルは null で並ぶことがある。
     if (typeof raw !== "object" || raw === null) continue;
-    const file = raw as {
-      content?: unknown;
-      truncated?: unknown;
-      raw_url?: unknown;
-    };
+    const { content, sha } = await readGistFile(raw);
 
-    // truncated の判定より前に外す。外し損ねると、大きな `LICENSE` は「読めなかった
+    // 読めなかったかの判定より前に外す。外し損ねると、大きな `LICENSE` は「読めなかった
     // ファイル」として名前が残り、取り込みや派生が断られる。名前はちょうど `LICENSE`
     // だけ — `license` や `LICENSE.md` は作者のファイルとしてそのまま見せる。
     if (name === LICENSE_FILE) {
-      license = typeof file.content === "string" ? file.content : "";
+      license = content ?? "";
       continue;
     }
 
     // タイトルファイルは名前ではなく中身の目印で見分ける (ADR 0046)。目印の無い
-    // `!notes.md` は作者のファイルとして残す。中身を読めなかった (1MB 超の) ファイルは
-    // p5stage が書いたものではあり得ないので、作者のファイルの側へ倒す。
-    if (typeof file.content === "string" && isTitleFileContent(file.content)) {
+    // `!notes.md` は作者のファイルとして残す。中身を読めなかったファイルは
+    // 目印を確かめられないので、作者のファイルの側へ倒す。
+    if (content !== null && isTitleFileContent(content)) {
       titleFiles.push(name);
       continue;
     }
 
-    if (file.truncated === true || typeof file.content !== "string") {
+    if (content === null) {
       truncated.push(name);
-      const sha = rawUrlBlobSha(file.raw_url);
       if (sha !== null) truncatedBlobs[name] = sha;
       continue;
     }
-    files[name] = file.content;
+    files[name] = content;
   }
 
   return {
@@ -566,8 +642,9 @@ export async function fetchGist(
 ): Promise<GistContent> {
   const body = await callGistApi(gistUrl(apiOrigin, gistId), token, {
     method: "GET",
+    headers: contentHeaders(userAuth(token)),
   });
-  const content = parseGistContent(body);
+  const content = await parseGistContent(body);
   if (ownerId !== undefined) verifyGistIdentity(content, gistId, ownerId);
   return content;
 }
@@ -598,7 +675,7 @@ export async function fetchGistForDelivery(
   gistId: string,
   etag: string | null
 ): Promise<ConditionalGist> {
-  const requestHeaders = new Headers(headers(auth));
+  const requestHeaders = new Headers(contentHeaders(auth));
   if (etag !== null) requestHeaders.set("If-None-Match", etag);
 
   let response: Response;
@@ -624,7 +701,7 @@ export async function fetchGistForDelivery(
 
   return {
     kind: "changed",
-    content: parseGistContent(body),
+    content: await parseGistContent(body),
     etag: response.headers.get("etag"),
   };
 }

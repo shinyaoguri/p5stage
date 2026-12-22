@@ -48,7 +48,7 @@ describe("downloadNotices", () => {
       downloadNotices({ unsaved: true, omitted: ["big.csv", "huge.json"] })
     ).toEqual([
       UNSAVED_NOTICE,
-      "Gist にだけある大きなファイルは含みません: big.csv, huge.json",
+      "Gist にだけあるファイル (大きすぎるか、テキストでないもの) は含みません: big.csv, huge.json",
     ]);
   });
 });

@@ -63,7 +63,7 @@ export type StartPushResult =
  * Gist の同期を始める。`content` は今読んだ Gist、`baseRevision` はエディタの編集元
  * (作品名の書き戻しのように編集元を持たない要求は null)。
  *
- * **1MB 超で中身を読めなかったファイルは、blob の SHA だけでツリーに残す** (#1020)。SHA は
+ * **中身を読めなかったファイル (1MB 超・テキストでない) は、blob の SHA だけでツリーに残す** (#1020)。SHA は
  * `raw_url` から読む (`GistContent.truncatedBlobs`)。1 つでも SHA が分からなければ組み直せないので
  * 始めず、今までどおり PATCH で保存する。残すファイルは同期の行 (`SyncState.kept`) に書き、
  * 以後の版がそれを写す。

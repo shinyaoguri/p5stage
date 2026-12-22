@@ -120,7 +120,7 @@ export interface OpenedSketch {
   readonly gist: SavedGist | null;
   /** Gist から読んだ中身。まだ一度も保存していなければ null。 */
   readonly files: SketchFiles | null;
-  /** 大きすぎて中身を取れなかったファイル名。 */
+  /** 中身を読めなかったファイル名 (大きすぎるか、テキストでないもの)。 */
   readonly truncated: readonly string[];
   /**
    * 開いた中身の版 (Gist のリビジョン)。まだ一度も保存していなければ null。

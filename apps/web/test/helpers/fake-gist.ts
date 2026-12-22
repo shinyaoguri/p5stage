@@ -10,6 +10,7 @@ import { join } from "node:path";
 
 import { afterEach } from "vitest";
 
+import { restFile, wantsBase64 } from "../../../../e2e/fake-github/rest-file";
 import { concatBytes } from "../../src/lib/github/git-objects";
 import { FLUSH_PKT, pktLine } from "../../src/lib/github/git-protocol";
 
@@ -117,11 +118,15 @@ export class FakeGist {
   }
 
   /**
-   * REST の応答 (`/gists/{id}/commits` と `/gists/{id}/{sha}`)。GitHub と同じく、1MB を超える
-   * 中身は `truncated` にし、UTF-8 でない中身も文字列に直して返す。
+   * REST の応答 (`/gists/{id}`・`/gists/{id}/commits`・`/gists/{id}/{sha}`)。1 ファイルの形は
+   * 本物の応答に合わせてある (`restFile`)。
    */
-  rest(url: URL, ownerId: number): Response {
-    const at = url.pathname.replace(`/gists/${this.id}/`, "");
+  rest(url: URL, ownerId: number, init?: RequestInit): Response {
+    const base64 = wantsBase64(new Headers(init?.headers).get("accept"));
+    const at =
+      url.pathname === `/gists/${this.id}`
+        ? this.tip()
+        : url.pathname.replace(`/gists/${this.id}/`, "");
     const from = at === "commits" ? "main" : at;
     const history = git(this.bare, ["log", "--format=%H %ct", from])
       .toString()
@@ -145,15 +150,8 @@ export class FakeGist {
         .map((line) => {
           const [, sha, name] = /^\S+ blob (\S+)\t(.*)$/.exec(line)!;
           const body = git(this.bare, ["cat-file", "blob", sha!]);
-          const truncated = body.length > 1024 * 1024;
-          return [
-            name,
-            {
-              content: body.subarray(0, 1024 * 1024).toString("utf8"),
-              truncated,
-              raw_url: `https://gist.example/x/${this.id}/raw/${sha}/${name}`,
-            },
-          ];
+          const rawUrl = `https://gist.example/x/${this.id}/raw/${sha}/${name}`;
+          return [name, restFile(body, rawUrl, { base64 })];
         })
     );
     return Response.json({

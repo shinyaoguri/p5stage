@@ -21,7 +21,7 @@ import { LICENSE_FILE, type SketchFiles } from "@p5stage/shared";
 import { env as workerEnv } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { GistContent } from "../src/lib/github/gist";
+import { fetchGist, type GistContent } from "../src/lib/github/gist";
 import { deriveTokenKey } from "../src/lib/session/crypto";
 import { createSession } from "../src/lib/session/store";
 import {
@@ -411,6 +411,54 @@ describe("1MB 超で読めなかったファイルを残す (#1020)", () => {
     expect(await syncingKeptNames(GIST)).toBeNull();
     await startWithBig();
     expect(await syncingKeptNames(GIST)).toEqual([BIG]);
+  });
+});
+
+describe("UTF-8 でないファイルがある Gist (#1187)", () => {
+  const PNG = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff,
+  ]);
+  const API = "https://api.example";
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", (async (input, init) => {
+      const url = new URL(String(input));
+      if (url.origin === API) return gist.rest(url, ALICE, init);
+      return gist.fetcher(input, init);
+    }) as typeof fetch);
+  });
+
+  it("読んで後から送っても、画像の中身を書き換えない", async () => {
+    const base = gist.edit({ "photo.png": PNG });
+    const content = await fetchGist(API, "token", GIST, ALICE);
+    expect(content.files).toEqual(INITIAL);
+    expect(content.truncated).toEqual(["photo.png"]);
+
+    expect(await startPushSync(deps, GIST, ALICE, content, base)).toEqual({
+      kind: "started",
+    });
+    const revision = await save(base, {
+      ...content.files,
+      "sketch.js": "// 1\n",
+    });
+    await flush();
+
+    expect(gist.tip()).toBe(revision);
+    expect(gist.show(revision, "sketch.js")).toBe("// 1\n");
+    expect(
+      new Uint8Array(git(gist.bare, ["show", `${revision}:photo.png`]))
+    ).toEqual(PNG);
+  });
+
+  it("制御文字のあるファイルは編集でき、元のまま届く", async () => {
+    const text = 'print("\\u001b[1m"); // \u001b\n';
+    const base = gist.edit({ "sketch.js": text });
+    const content = await fetchGist(API, "token", GIST, ALICE);
+    expect(content.files["sketch.js"]).toBe(text);
+    await startPushSync(deps, GIST, ALICE, content, base);
+    const revision = await save(base, { ...content.files, "a.js": "a\n" });
+    await flush();
+    expect(gist.show(revision, "sketch.js")).toBe(text);
   });
 });
 
