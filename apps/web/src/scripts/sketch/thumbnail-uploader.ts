@@ -8,7 +8,8 @@
  *
  * - **最初の 1 枚の自動** (`onSaved`)。作品にサムネイルがまだ無いときだけ、保存の着地で
  *   撮る (`?auto=1`)。既にあれば撮らない — 作者が選んだ 1 枚を保存のたびに上書きしない。
- *   失敗は黙って捨てる (撮れない作品は普通にあり、編集の邪魔になる知らせを出す価値が無い)
+ *   失敗は黙って捨てる (撮れない作品は普通にあり、編集の邪魔になる知らせを出す価値が無い)。
+ *   カメラを使った実行の画面は送らない (`autoThumbnailAllowed` — #1047)
  * - **作者の登録** (`register`)。撮影モードで撮った 1 枚で今の 1 枚を差し替える。作者が
  *   自分で押した操作なので、失敗は理由を返して知らせる
  *
@@ -20,6 +21,7 @@ import {
   formatThumbnailLayout,
   MAX_THUMBNAIL_BYTES,
   THUMBNAIL_MIME,
+  type CaptureMedia,
   type SketchFiles,
 } from "@p5stage/shared";
 
@@ -61,6 +63,19 @@ export async function rejectionMessage(
 
 const FAILED = "サムネイルを登録できませんでした";
 
+/**
+ * 撮れた画像・動画を、作者の操作なしに作品の顔として登録してよいか (#1047 / ADR 0134 の追記)。
+ *
+ * 公開作品の顔は一覧で誰にでも見えるので、カメラを使っていないと分かっているときだけ。映像を
+ * 加工して出す作品も、映ったかどうかは見分けずに止める。マイクだけなら登録する (部屋の様子を
+ * 残さない `stillAllowed` とは条件が違う)。
+ */
+export function autoThumbnailAllowed(
+  media: readonly CaptureMedia[] | null | undefined
+): boolean {
+  return Array.isArray(media) && !media.includes("camera");
+}
+
 export class ThumbnailUploader {
   readonly #capture: ThumbnailUploaderOptions["capture"];
   readonly #send: typeof fetch;
@@ -91,6 +106,7 @@ export class ThumbnailUploader {
    * 画面に出ているのは最後に実行した中身で、**実行した後に書き換えて実行せずに
    * 保存すると、保存された中身とは違う** (#334)。その場合は撮影の処理が撮らずに null を
    * 返すので、ここでは撮れなかったときと同じく何もしない (次に実行 → 保存で撮れる)。
+   * カメラを使った実行の画像も、送らずに捨てる (使わない版の保存か、作者の登録で付く)。
    *
    * この呼び出しで置けたなら true (別のタブで先に今の 1 枚ができていた — `kept` — なら
    * false)。動くサムネイルの自動 (`MotionUploader.onSaved`) はこれを見てから撮る — 自動で
@@ -108,6 +124,7 @@ export class ThumbnailUploader {
       const captured = await this.#capture(files);
       // 撮れなかった。次の保存でまた試す。
       if (captured === null) return false;
+      if (!autoThumbnailAllowed(captured.media)) return false;
       const result = await this.#upload(sketchId, revision, captured, true);
       return result.ok && result.stored;
     } catch {

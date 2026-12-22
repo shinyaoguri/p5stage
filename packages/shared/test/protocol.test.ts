@@ -476,10 +476,25 @@ describe("parseRunnerMessage", () => {
       const video = new Blob([new Uint8Array([1, 2, 3])], { type });
       expect(
         parseRunnerMessage(
-          envelope({ type: "motion", gen: 2, video, reason: null })
+          envelope({ type: "motion", gen: 2, video, reason: null, media: [] })
         )
-      ).toEqual({ type: "motion", gen: 2, video, reason: null });
+      ).toEqual({ type: "motion", gen: 2, video, reason: null, media: [] });
     }
+  });
+
+  it("motion の使った入力を読み、読めない値と動画の無い答えは「分からない」にする (#1047)", () => {
+    const video = new Blob([new Uint8Array([1])], { type: "video/webm" });
+    const parse = (fields: object) =>
+      parseRunnerMessage(
+        envelope({ type: "motion", gen: 2, video, ...fields })
+      );
+
+    expect(parse({ media: ["microphone", "camera", "camera"] })).toMatchObject({
+      media: ["camera", "microphone"],
+    });
+    expect(parse({ media: "camera" })).toMatchObject({ media: null });
+    expect(parse({})).toMatchObject({ media: null });
+    expect(parse({ video: null, media: [] })).toMatchObject({ media: null });
   });
 
   it("撮れなかった motion を理由ごと読み取る", () => {
@@ -487,7 +502,13 @@ describe("parseRunnerMessage", () => {
       parseRunnerMessage(
         envelope({ type: "motion", gen: 2, video: null, reason: "再実行" })
       )
-    ).toEqual({ type: "motion", gen: 2, video: null, reason: "再実行" });
+    ).toEqual({
+      type: "motion",
+      gen: 2,
+      video: null,
+      reason: "再実行",
+      media: null,
+    });
   });
 
   it("約束と違う動画は「撮れなかった」に倒す", () => {

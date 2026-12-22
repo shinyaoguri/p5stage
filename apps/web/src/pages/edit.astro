@@ -960,7 +960,8 @@ const presencePingMs = presenceTiming(
     });
     thumbnails.setCurrent(opened?.thumbnailId ?? null);
     // 動くサムネイル (#268 / ADR 0042)。自動で撮るのは、公開作品で動画がまだ無いとき、
-    // 最初の静止画が置けた着地だけ。その後は撮影モードの長押しで作者が撮る。
+    // 最初の静止画が置けた着地だけ。その後は撮影モードの長押しで作者が撮る。静止画も動きも、
+    // カメラを使った実行の分は自動では登録しない (#1047)。
     const motions = new MotionUploader({
       record: (files) => host.record(files),
     });
@@ -1302,9 +1303,11 @@ const presencePingMs = presenceTiming(
         const base = saver.baseFiles;
         return base === null ? Promise.resolve(null) : host.capture(base);
       },
-      recordMotion: () => {
+      recordMotion: async () => {
         const base = saver.baseFiles;
-        return base === null ? Promise.resolve(null) : host.record(base);
+        if (base === null) return null;
+        // 作者が見て選ぶので、カメラを使った実行でも登録する (使った入力を見ない — #1047)。
+        return (await host.record(base))?.video ?? null;
       },
       registerPhoto: (captured) => {
         const { sketchId: id, gist } = saver.state;

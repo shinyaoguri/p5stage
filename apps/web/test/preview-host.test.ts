@@ -162,6 +162,46 @@ describe("PreviewHost の撮影の答えの使った入力 (#1042)", () => {
   });
 });
 
+describe("PreviewHost の録画の答えの使った入力 (#1047)", () => {
+  const video = new Blob([new Uint8Array([1, 2, 3])], { type: "video/webm" });
+
+  it.each([
+    ["カメラを使った", ["camera"], ["camera"]],
+    ["何も使っていない", [], []],
+    ["載せない版 12 までのランナー", undefined, null],
+  ])("%s答えを、撮れた動画と一緒に渡す", async (_label, media, expected) => {
+    const host = createHost();
+    fromRunner({ type: "ready", protocolVersion: PROTOCOL_VERSION });
+    host.run(FILES);
+    fromRunner({ type: "rendered", gen: 1 });
+    const recorded = host.record(FILES);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual(["run", "record"]);
+
+    fromRunner({
+      type: "motion",
+      gen: 1,
+      video,
+      reason: null,
+      ...(media === undefined ? {} : { media }),
+    });
+    const result = await recorded;
+    expect(result?.video).toBe(video);
+    expect(result?.media).toEqual(expected);
+  });
+
+  it("撮れなかった答えは null", async () => {
+    const host = createHost();
+    fromRunner({ type: "ready", protocolVersion: PROTOCOL_VERSION });
+    host.run(FILES);
+    fromRunner({ type: "rendered", gen: 1 });
+    const recorded = host.record(FILES);
+    await vi.advanceTimersByTimeAsync(0);
+    fromRunner({ type: "motion", gen: 1, video: null, reason: "再実行" });
+    await expect(recorded).resolves.toBeNull();
+  });
+});
+
 it("同じ作品の別環境から ready が届いてもコードを送らない", () => {
   const container = { appendChild: () => undefined } as unknown as HTMLElement;
   const label = "https://s-xj4bnp4pahh6uqkbidpf3lrcem";
