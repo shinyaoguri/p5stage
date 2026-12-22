@@ -28,6 +28,7 @@ import {
 import { checkReportRateLimit } from "../../../../lib/moderation/report-rate-limit";
 import { submitStudioReport } from "../../../../lib/moderation/store";
 import { isStudioId } from "../../../../lib/studios/id";
+import { studioUnavailable } from "../../../../lib/studios/release";
 import { getStudioReportSubject } from "../../../../lib/studios/store";
 
 export const prerender = false;
@@ -38,6 +39,8 @@ export const POST: APIRoute = async ({ params, request, url }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.view");
+  if (closed !== null) return closed;
   const reporterId = auth.session.user.id;
 
   const limited = await checkReportRateLimit(

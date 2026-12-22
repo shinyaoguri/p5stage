@@ -11,6 +11,7 @@ import type { APIRoute } from "astro";
 
 import { isStudioId } from "../../../../../lib/studios/id";
 import { parseMemberUserId } from "../../../../../lib/studios/input";
+import { studioUnavailable } from "../../../../../lib/studios/release";
 import { restoreMember } from "../../../../../lib/studios/store";
 import {
   jsonError,
@@ -26,6 +27,8 @@ export const DELETE: APIRoute = async ({ request, url, params }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.host");
+  if (closed !== null) return closed;
 
   const id = params.id ?? "";
   const userId = parseMemberUserId(params.userId);

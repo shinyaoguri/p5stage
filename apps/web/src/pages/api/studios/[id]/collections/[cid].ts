@@ -16,6 +16,7 @@ import {
   StudioInputError,
   parseCollectionInput,
 } from "../../../../../lib/studios/input";
+import { studioUnavailable } from "../../../../../lib/studios/release";
 import { TEMPLATE_REJECTION_MESSAGES } from "../../../../../lib/studios/template";
 import {
   checkTemplate,
@@ -44,6 +45,8 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.host");
+  if (closed !== null) return closed;
 
   const id = params.id ?? "";
   const cid = params.cid ?? "";
@@ -95,6 +98,8 @@ export const DELETE: APIRoute = async ({ request, url, params }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.close");
+  if (closed !== null) return closed;
 
   const id = params.id ?? "";
   const cid = params.cid ?? "";

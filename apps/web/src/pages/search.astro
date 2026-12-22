@@ -60,7 +60,7 @@ const [page, studios] =
           SEARCH_LIMIT,
           cursor.kind === "after" ? cursor.cursor : null
         ),
-        cursor.kind === "after"
+        cursor.kind === "after" || Astro.locals.hideStudios
           ? []
           : searchPublicStudios(
               env.DB,

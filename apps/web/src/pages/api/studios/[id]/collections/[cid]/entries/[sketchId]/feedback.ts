@@ -34,6 +34,7 @@ import {
   type FeedbackContext,
 } from "../../../../../../../../lib/studios/feedback-store";
 import { isStudioId } from "../../../../../../../../lib/studios/id";
+import { studioUnavailable } from "../../../../../../../../lib/studios/release";
 
 export const prerender = false;
 
@@ -63,6 +64,8 @@ async function readableContext(
 export const GET: APIRoute = async ({ request, params }) => {
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.view");
+  if (closed !== null) return closed;
 
   const context = await readableContext(params, auth.session.user.id);
   if (context instanceof Response) return context;
@@ -81,6 +84,8 @@ export const POST: APIRoute = async ({ request, url, params }) => {
   const now = Date.now();
   const auth = await requireSession(request, now);
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.participate");
+  if (closed !== null) return closed;
   const userId = auth.session.user.id;
 
   const context = await readableContext(params, userId);

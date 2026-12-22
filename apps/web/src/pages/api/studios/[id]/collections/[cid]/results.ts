@@ -17,6 +17,7 @@ import {
   requireSession,
 } from "../../../../../../lib/http/api";
 import { isStudioId } from "../../../../../../lib/studios/id";
+import { studioUnavailable } from "../../../../../../lib/studios/release";
 import {
   publishResults,
   unpublishResults,
@@ -35,6 +36,12 @@ function handle(published: boolean): APIRoute {
 
     const auth = await requireSession(request, Date.now());
     if ("response" in auth) return auth.response;
+    const closed = studioUnavailable(
+      request,
+      auth.session,
+      published ? "studio.host" : "studio.close"
+    );
+    if (closed !== null) return closed;
 
     const id = params.id ?? "";
     const cid = params.cid ?? "";

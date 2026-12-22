@@ -16,6 +16,7 @@ import {
 } from "../../../lib/http/api";
 import { StudioInputError, parseStudioInput } from "../../../lib/studios/input";
 import { studioPath } from "../../../lib/studios/paths";
+import { studioUnavailable } from "../../../lib/studios/release";
 import { createStudio } from "../../../lib/studios/store";
 
 export const prerender = false;
@@ -26,6 +27,8 @@ export const POST: APIRoute = async ({ request, url }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.create");
+  if (closed !== null) return closed;
 
   const parsed = await readJsonBody(request);
   if ("response" in parsed) return parsed.response;

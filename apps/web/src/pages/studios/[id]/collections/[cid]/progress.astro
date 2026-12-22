@@ -43,7 +43,7 @@ import {
   PROGRESS_ENTRY_LIMIT,
   type ProgressEntry,
 } from "../../../../../lib/studios/store";
-import { currentSession } from "../../../../../lib/session/context";
+import { studioAccess } from "../../../../../lib/studios/release";
 
 export const prerender = false;
 
@@ -60,7 +60,8 @@ const cid = Astro.params.cid ?? "";
 // 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。
 if (!isStudioId(id) || !isStudioId(cid)) return notFound();
 
-const session = await currentSession(Astro.request, Date.now());
+const { session, browse } = await studioAccess(Astro.request);
+if (!browse) return notFound();
 if (session === null) return notFound();
 
 // いちばん古い行にも直前の版を添えたいので、並べる数より 1 つ多く引く。

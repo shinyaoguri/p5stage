@@ -28,6 +28,7 @@ import {
   parseStudioGistClone,
   parseStudioInput,
 } from "../../../lib/studios/input";
+import { onlyCloses, studioUnavailable } from "../../../lib/studios/release";
 import {
   deleteStudio,
   regenerateInviteToken,
@@ -66,6 +67,8 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.close");
+  if (closed !== null) return closed;
 
   const id = params.id ?? "";
   // 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。
@@ -117,6 +120,19 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
       return jsonError(400, "invalid_input", error.message);
     }
     throw error;
+  }
+
+  // 1 つの要求に広げる項目と狭める項目が混ざりうる。書く前に、全体が狭めるだけかを見る。
+  if (
+    !onlyCloses({
+      access,
+      archived,
+      gistClone,
+      other: regenerate || edits || nameHintEdit,
+    })
+  ) {
+    const hosting = studioUnavailable(request, auth.session, "studio.host");
+    if (hosting !== null) return hosting;
   }
 
   // 主催かどうかはどちらも SQL の条件で確かめる (`store.ts`)。
@@ -200,6 +216,8 @@ export const DELETE: APIRoute = async ({ request, url, params }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.close");
+  if (closed !== null) return closed;
 
   const id = params.id ?? "";
   if (!isStudioId(id)) return notFound();

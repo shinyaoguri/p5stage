@@ -31,7 +31,7 @@ import {
   studioProgressPath,
 } from "../../../../../lib/studios/paths";
 import { loadCollectionProgress } from "../../../../../lib/studios/store";
-import { currentSession } from "../../../../../lib/session/context";
+import { studioAccess } from "../../../../../lib/studios/release";
 
 export const prerender = false;
 
@@ -60,7 +60,8 @@ if (
   return notFound();
 }
 
-const session = await currentSession(Astro.request, Date.now());
+const { session, browse } = await studioAccess(Astro.request);
+if (!browse) return notFound();
 if (session === null) return notFound();
 
 const progress = await loadCollectionProgress(

@@ -4,6 +4,23 @@ import { env } from "cloudflare:workers";
 import type { ActiveSession } from "../session/store";
 import { releaseContext } from "./context";
 
+/**
+ * スタジオの操作 (#1172)。所属・主催の権限は `lib/studios/` が別に確かめる。
+ *
+ * - `view` 一覧・ページ・感想を見る、通報する (見るだけなら未ログインでも)
+ * - `participate` 参加する・名乗る・作品を出す・感想を書く
+ * - `close` 取り下げる・外す・閉じる・消すなど、狭めるだけの操作。主催の操作も含む。
+ *   主催の段階だけを戻しても、続いているスタジオを主催が止められるように残す
+ * - `create` 開設・複製
+ * - `host` 開く・広げる・書き換える主催の操作
+ */
+export type StudioOperation =
+  | "studio.view"
+  | "studio.participate"
+  | "studio.close"
+  | "studio.create"
+  | "studio.host";
+
 export type Operation =
   | {
       kind:
@@ -11,7 +28,8 @@ export type Operation =
         | "stage.view"
         | "stage.create"
         | "stage.copy"
-        | "stage.uploadModel";
+        | "stage.uploadModel"
+        | StudioOperation;
     }
   | {
       kind: "stage.edit" | "stage.save" | "own.view" | "own.export";
@@ -88,6 +106,21 @@ export function canUseOperation(
     case "stage.copy":
     case "stage.uploadModel":
       return id !== undefined && offered(environment, phaseOf("stageEditing"));
+    case "studio.view":
+      return offered(environment, phaseOf("studioParticipation"));
+    case "studio.participate":
+    case "studio.close":
+      return (
+        id !== undefined && offered(environment, phaseOf("studioParticipation"))
+      );
+    case "studio.create":
+    case "studio.host":
+      // 見られないスタジオは主催できない。
+      return (
+        id !== undefined &&
+        offered(environment, phaseOf("studioParticipation")) &&
+        offered(environment, phaseOf("studioHosting"))
+      );
     default:
       return false;
   }

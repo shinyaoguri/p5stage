@@ -5,6 +5,10 @@ import type { Environment } from "@p5stage/shared";
 const stages = {
   stageViewing: "production",
   stageEditing: "production",
+  // スタジオの閲覧・参加・提出 (#1172)。戻すとスタジオのすべてが止まる。
+  studioParticipation: "production",
+  // スタジオの開設と主催の変更。閉じる・外す・消すは参加の側に残す。
+  studioHosting: "production",
 } as const satisfies Record<string, Environment>;
 
 export function phaseOf(feature: keyof typeof stages): Environment {

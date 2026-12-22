@@ -215,6 +215,11 @@ const SHOTS = [
       "コレクションのページ (メンバー — 作品を出すダイアログ。主催が Gist をまとめて取得できることの告知 #446 / #397)",
   },
   {
+    file: "studio-hosting-closed.png",
+    caption:
+      "スタジオの設定 (主催の操作を提供していない環境 — 理由と、メンバーを外す・範囲を狭める・受付を閉じる・削除するだけが並ぶ #1172)",
+  },
+  {
     file: "studio-delete.png",
     caption:
       "スタジオの設定 (作成者だけ — スタジオを削除する欄。見えなくなるものと、作品は作者のもとに残ることを書く #364)",
@@ -496,6 +501,23 @@ function scenes(): void {
     );
     await settle(page);
     await deletion.screenshot({ path: shotPath("studio-delete.png") });
+
+    // 主催の操作を提供していない環境では、狭める操作だけが並ぶ (#1172)。
+    await page.setExtraHTTPHeaders({
+      "X-Test-Environment": "production",
+      "X-Test-Hosting": "beta",
+    });
+    await page.reload();
+    await formsReady(page);
+    await expect(page.locator("#studio-hosting-unavailable")).toBeVisible();
+    // 再読み込みで残るスクロール位置のままだと、固定のヘッダーが途中に写り込む。
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page);
+    await page.screenshot({
+      path: shotPath("studio-hosting-closed.png"),
+      fullPage: true,
+    });
+    await page.setExtraHTTPHeaders({});
   });
 
   test("Gist のまとめての取得 @shots", async ({ page, browser }) => {

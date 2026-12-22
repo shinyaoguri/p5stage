@@ -29,6 +29,7 @@ import {
   canRestoreMember,
   HOST_ACTION_LABELS,
   hostActions,
+  type HostAction,
   memberLabel,
   type StudioPerson,
 } from "../../../lib/studios/access";
@@ -50,7 +51,7 @@ import {
   loadStudioPage,
 } from "../../../lib/studios/store";
 import { userPath } from "../../../lib/sketches/content";
-import { currentSession } from "../../../lib/session/context";
+import { studioAccess } from "../../../lib/studios/release";
 import "../../../styles/markdown.css";
 import "../../../styles/studio-forms.css";
 
@@ -69,7 +70,8 @@ const id = Astro.params.id ?? "";
 if (!isStudioId(id)) return notFound();
 
 const now = Date.now();
-const session = await currentSession(Astro.request, now);
+const { session, browse, host: hosting } = await studioAccess(Astro.request);
+if (!browse) return notFound();
 if (session === null) return notFound();
 const page = await loadStudioPage(env.DB, id, session.user.id);
 if (page === null || !canManageStudio(page.role)) return notFound();
@@ -83,6 +85,10 @@ const inviteUrl =
     ? null
     : new URL(studioJoinPath(studio.id, page.inviteToken), Astro.url.origin)
         .href;
+
+/** この環境で提供している立場の変更。主催を増やすのは、主催の操作を提供しているときだけ。 */
+const offered = (actions: HostAction[]): HostAction[] =>
+  hosting ? actions : actions.filter((action) => action !== "promote");
 
 /** 見ている主催の、スタジオでの立場。外す・戻す・削除のボタンを出すかの判定に使う。 */
 const viewer: StudioPerson = {
@@ -105,7 +111,7 @@ const hosts = page.members
   .filter((member) => member.role === "host")
   .map((member) => ({
     ...member,
-    actions: hostActions(viewer, personOf(member)),
+    actions: offered(hostActions(viewer, personOf(member))),
   }));
 /**
  * 「メンバー」欄に並べる人 (主催は除く)。外せるかは `canRemoveMember`、主催にできるか
@@ -116,10 +122,11 @@ const members = page.members
   .map((member) => ({
     ...member,
     removable: canRemoveMember(viewer, personOf(member)),
-    actions: hostActions(viewer, personOf(member)),
+    actions: offered(hostActions(viewer, personOf(member))),
   }));
 const removed = await listRemovedMembers(env.DB, studio.id, session.user.id);
-const restorable = canRestoreMember(viewer);
+// 戻すのは広げる操作なので、主催の操作を提供しているときだけ (#1172)。
+const restorable = hosting && canRestoreMember(viewer);
 
 /**
  * Gist のまとめての取得 (#446 / ADR 0087)。件数だけを出し、Gist の場所はこのページに
@@ -153,8 +160,13 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
     <header class="settings-header">
       <h1>スタジオの設定</h1>
     </header>
+    {!hosting && (
+      <p class="note" id="studio-hosting-unavailable">
+        この環境では、スタジオの内容の変更と新しい招待はできません。メンバーを外す・範囲を狭める・受付を閉じる・削除するは続けて使えます。
+      </p>
+    )}
 
-    {inviteUrl !== null && (
+    {hosting && inviteUrl !== null && (
       <section class="studio-panel" id="studio-invite" data-invite>
         <h2>招待 URL</h2>
         <p class="note">
@@ -318,332 +330,375 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
       <p class="studio-status" data-form-status role="status"></p>
     </section>
 
-    <section class="studio-panel" id="studio-access">
-      <h2>見える範囲と参加の仕方</h2>
-      <form
-        id="studio-access-form"
-        class="studio-form"
-        data-current-visibility={studio.visibility}
-      >
-        <fieldset class="studio-choices">
-          <legend>見える範囲</legend>
-          <label class="studio-choice">
-            <input
-              type="radio"
-              name="visibility"
-              value="members"
-              checked={studio.visibility === "members"}
-            />
-            <span>
-              主催とメンバーだけ
-              <small>他の人には、スタジオがあることも分かりません。</small>
-            </span>
-          </label>
-          <label class="studio-choice">
-            <input
-              type="radio"
-              name="visibility"
-              value="unlisted"
-              checked={studio.visibility === "unlisted"}
-            />
-            <span>
-              URL を知る人
-              <small>
-                ログインしていない人も、URL
-                を知っていれば見られます。検索や一覧には載りません。
-              </small>
-            </span>
-          </label>
-          <label class="studio-choice">
-            <input
-              type="radio"
-              name="visibility"
-              value="public"
-              checked={studio.visibility === "public"}
-            />
-            <span>
-              公開
-              <small>
-                「URL
-                を知る人」と同じく誰でも見られ、加えてスタジオの一覧・トップの棚・サイトの検索に載ります。コンテストや誰でも来られる勉強会に。
-              </small>
-            </span>
-          </label>
-        </fieldset>
-        {studio.visibility === "members" && (
-          <p class="note" data-widening-note>
-            「URL を知る人」か「公開」に広げると、これから出される作品は URL
-            を知る人から見えるようになります。これまでに出された限定公開の作品は、外からは見えないままです
-            (作者が出し直すと見えるようになります)。メンバーの名前は外には出ません。
-          </p>
-        )}
-        <fieldset class="studio-choices">
-          <legend>参加の仕方</legend>
-          <label class="studio-choice">
-            <input
-              type="radio"
-              name="joinPolicy"
-              value="invite"
-              checked={studio.joinPolicy === "invite"}
-            />
-            <span>
-              招待 URL を知る人
-              <small>上の招待 URL を配った人だけが参加できます。</small>
-            </span>
-          </label>
-          <label class="studio-choice">
-            <input
-              type="radio"
-              name="joinPolicy"
-              value="open"
-              checked={studio.joinPolicy === "open"}
-              disabled={!outward}
-            />
-            <span>
-              誰でも
-              <small>
-                ページを見た人がログインして「参加する」から参加できます。見える範囲が「URL
-                を知る人」か「公開」のときだけ選べます。招待 URL も使えます。
-              </small>
-            </span>
-          </label>
-        </fieldset>
-        <div class="studio-actions">
-          <button class="button button-primary" type="submit">
-            保存
-          </button>
-          <p class="studio-status" data-form-status role="status"></p>
-        </div>
-      </form>
-    </section>
-
-    <section class="studio-panel" id="studio-gist-clone" data-gist-clone>
-      <h2>作品の Gist をまとめて取得</h2>
-      <p class="note">
-        許すと、主催 (共同主催を含む) が、メンバーがコレクションに出した作品の
-        Gist
-        を、保存した全部の版ごと手元にまとめて取得できます。取得するのは、Gist
-        を <code>git clone</code>{" "}
-        するコマンドを並べたシェルスクリプトです。採点や作品の保存などに使えます。
-      </p>
-      <p class="note">
-        許している間は、参加の画面と作品を出す欄で、メンバーにそのことを知らせます。対象になるのは、許している間に出された作品だけです。許す前や止めていた間に出された作品は、作者が出し直すまで対象になりません。主催のピックは含みません。
-      </p>
-      {studio.gistClone ? (
-        <p class="note" data-gist-clone-count>
-          {`今の対象は ${gistCloneCounts.included} 件です。`}
-          {gistCloneCounts.excluded > 0 &&
-            `許していない間に出された ${gistCloneCounts.excluded} 件は含みません。`}
-          {gistCloneCounts.pending > 0 &&
-            `対象のうち ${gistCloneCounts.pending} 件は、出された版がまだ作者の Gist に届いていません。届く前に取得すると、その版は含まれません。`}
-        </p>
-      ) : (
-        <p class="note" data-gist-clone-count>
-          今は許していません。主催にも Gist の場所は渡しません。
-        </p>
-      )}
-      {studio.gistClone && (
-        <p class="note">
-          取得したスクリプトは、空のフォルダに置いて <code>sh</code>{" "}
-          で実行します (git
-          が要ります)。「番号-コレクション名/GitHubのユーザー名」の形で並びます。
-        </p>
-      )}
-      <div class="studio-actions">
-        {studio.gistClone && (
-          <a
-            class="button button-primary"
-            href={gistCloneScriptPath}
-            data-gist-clone-download
-          >
-            スクリプトを取得
-          </a>
-        )}
-        <button
-          class="button"
-          type="button"
-          data-gist-clone-toggle={studio.gistClone ? "off" : "on"}
+    {hosting && (
+      <section class="studio-panel" id="studio-access">
+        <h2>見える範囲と参加の仕方</h2>
+        <form
+          id="studio-access-form"
+          class="studio-form"
+          data-current-visibility={studio.visibility}
         >
-          {studio.gistClone ? "取得を止める" : "取得を許す"}
-        </button>
-        <p class="studio-status" data-form-status role="status"></p>
-      </div>
-    </section>
-    <section class="studio-panel" id="studio-edit">
-      <h2>スタジオの情報を編集</h2>
-      <form id="studio-edit-form" class="studio-form">
-        <label>
-          <span>タイトル</span>
-          <input
-            class="field"
-            name="title"
-            required
-            maxlength={STUDIO_TITLE_MAX_LENGTH}
-            value={studio.title}
-          />
-        </label>
-        <label>
-          <span>説明 (任意)</span>
-          <textarea
-            class="field"
-            name="description"
-            rows="4"
-            maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
-            set:text={studio.description}
-          />
-        </label>
-        <MarkdownHint />
-        {!studioDescriptionsShown(studio.moderationHold) && (
-          <p class="note" id="studio-description-restricted">
-            運営により制限中のため、スタジオとコレクションの説明文はページに表示されていません。ここでは原文を見て直せます。
-          </p>
-        )}
-        <label>
-          <span>名前の入力例 (任意)</span>
-          <input
-            class="field"
-            name="nameHint"
-            maxlength={MEMBER_NAME_MAX_LENGTH}
-            placeholder="例: 学籍番号 氏名"
-            value={studio.nameHint ?? ""}
-          />
-        </label>
-        <p class="note">
-          メンバーはこのスタジオの中だけで使う名前を名乗れます
-          (任意)。名乗る欄の見本に出すだけで、形式は強制しません。名前は主催とメンバーにだけ見えます。
-        </p>
-        <div class="studio-actions">
-          <button class="button button-primary" type="submit">
-            保存
-          </button>
-          <p class="studio-status" data-form-status role="status"></p>
-        </div>
-      </form>
-    </section>
-
-    <section class="studio-panel" id="studio-order" data-collection-order>
-      <h2>コレクションの並び</h2>
-      {page.collections.length < 2 ? (
-        <p class="note" data-order-empty>
-          コレクションが 2 つ以上になると、ここで並べ替えられます。
-        </p>
-      ) : (
-        <Fragment>
-          <p class="note">
-            スタジオのページに上から並ぶ順です。入れ替えてから「並びを保存」を押してください。
-          </p>
-          <ol class="order-list" data-order-list>
-            {page.collections.map(({ collection }) => (
-              <li
-                class="order-item"
-                data-order-item
-                data-collection-id={collection.id}
-              >
-                <span class="order-title">{collection.title}</span>
-                <span class="order-buttons">
-                  <button
-                    class="button button-dense"
-                    type="button"
-                    data-move="up"
-                    aria-label={`「${collection.title}」を上へ`}
-                  >
-                    上へ
-                  </button>
-                  <button
-                    class="button button-dense"
-                    type="button"
-                    data-move="down"
-                    aria-label={`「${collection.title}」を下へ`}
-                  >
-                    下へ
-                  </button>
-                </span>
-              </li>
-            ))}
-          </ol>
+          <fieldset class="studio-choices">
+            <legend>見える範囲</legend>
+            <label class="studio-choice">
+              <input
+                type="radio"
+                name="visibility"
+                value="members"
+                checked={studio.visibility === "members"}
+              />
+              <span>
+                主催とメンバーだけ
+                <small>他の人には、スタジオがあることも分かりません。</small>
+              </span>
+            </label>
+            <label class="studio-choice">
+              <input
+                type="radio"
+                name="visibility"
+                value="unlisted"
+                checked={studio.visibility === "unlisted"}
+              />
+              <span>
+                URL を知る人
+                <small>
+                  ログインしていない人も、URL
+                  を知っていれば見られます。検索や一覧には載りません。
+                </small>
+              </span>
+            </label>
+            <label class="studio-choice">
+              <input
+                type="radio"
+                name="visibility"
+                value="public"
+                checked={studio.visibility === "public"}
+              />
+              <span>
+                公開
+                <small>
+                  「URL
+                  を知る人」と同じく誰でも見られ、加えてスタジオの一覧・トップの棚・サイトの検索に載ります。コンテストや誰でも来られる勉強会に。
+                </small>
+              </span>
+            </label>
+          </fieldset>
+          {studio.visibility === "members" && (
+            <p class="note" data-widening-note>
+              「URL を知る人」か「公開」に広げると、これから出される作品は URL
+              を知る人から見えるようになります。これまでに出された限定公開の作品は、外からは見えないままです
+              (作者が出し直すと見えるようになります)。メンバーの名前は外には出ません。
+            </p>
+          )}
+          <fieldset class="studio-choices">
+            <legend>参加の仕方</legend>
+            <label class="studio-choice">
+              <input
+                type="radio"
+                name="joinPolicy"
+                value="invite"
+                checked={studio.joinPolicy === "invite"}
+              />
+              <span>
+                招待 URL を知る人
+                <small>上の招待 URL を配った人だけが参加できます。</small>
+              </span>
+            </label>
+            <label class="studio-choice">
+              <input
+                type="radio"
+                name="joinPolicy"
+                value="open"
+                checked={studio.joinPolicy === "open"}
+                disabled={!outward}
+              />
+              <span>
+                誰でも
+                <small>
+                  ページを見た人がログインして「参加する」から参加できます。見える範囲が「URL
+                  を知る人」か「公開」のときだけ選べます。招待 URL も使えます。
+                </small>
+              </span>
+            </label>
+          </fieldset>
           <div class="studio-actions">
-            <button
-              class="button button-primary"
-              type="button"
-              data-order-save
-              disabled
-            >
-              並びを保存
+            <button class="button button-primary" type="submit">
+              保存
             </button>
             <p class="studio-status" data-form-status role="status"></p>
           </div>
-        </Fragment>
-      )}
-    </section>
+        </form>
+      </section>
+    )}
 
-    <section class="studio-panel" id="studio-reception" data-reception>
-      <h2>受付</h2>
-      {archived ? (
-        <p class="note">
-          受付を閉じています。作品を出す・取り下げる・新しく参加する、はできません。開け直すと、閉じる前と同じように受け付けます。
-        </p>
-      ) : (
-        <p class="note">
-          閉じると、作品を出す・取り下げる・新しく参加する、ができなくなります。ページはこれまでどおり読め、主催はスタジオの編集を続けられます。いつでも開け直せます。
-        </p>
-      )}
-      <div class="studio-actions">
-        {/* 閉じるのは主の操作ではなく影響の大きい操作なので、主ボタンの色にしない (#397)。 */}
-        <button
-          class={archived ? "button button-primary" : "button"}
-          type="button"
-          data-archive-toggle={archived ? "open" : "close"}
+    {!hosting && outward && (
+      <section class="studio-panel" id="studio-access">
+        <h2>見える範囲</h2>
+        <form
+          id="studio-access-form"
+          class="studio-form"
+          data-current-visibility={studio.visibility}
         >
-          {archived ? "受付を開け直す" : "受付を閉じる"}
-        </button>
-        <p class="studio-status" data-form-status role="status"></p>
-      </div>
-    </section>
-
-    <section class="studio-panel" id="studio-duplicate">
-      <h2>次の回のために複製</h2>
-      <form id="studio-duplicate-form" class="studio-form">
+          <p class="note">
+            「主催とメンバーだけ」に戻すと、他の人には見えなくなり、参加には招待
+            URL が要るようになります。この環境では広げ直せません。
+          </p>
+          <input type="hidden" name="visibility" value="members" />
+          <input type="hidden" name="joinPolicy" value="invite" />
+          <div class="studio-actions">
+            <button class="button" type="submit">
+              主催とメンバーだけに戻す
+            </button>
+            <p class="studio-status" data-form-status role="status"></p>
+          </div>
+        </form>
+      </section>
+    )}
+    {(hosting || studio.gistClone) && (
+      <section class="studio-panel" id="studio-gist-clone" data-gist-clone>
+        <h2>作品の Gist をまとめて取得</h2>
         <p class="note">
-          コレクション ({page.collections.length}{" "}
-          個。タイトル・説明・準備中・締切・受付の開始・締切で止めるか・1
-          人が出せる作品の数・公開作品だけか)
-          と、見える範囲・参加の仕方を引き継いだ新しいスタジオを作ります。出された作品・メンバー・招待
-          URL は引き継ぎません。新しいスタジオでは、あなたが作成者になります。
+          許すと、主催 (共同主催を含む) が、メンバーがコレクションに出した作品の
+          Gist
+          を、保存した全部の版ごと手元にまとめて取得できます。取得するのは、Gist
+          を <code>git clone</code>{" "}
+          するコマンドを並べたシェルスクリプトです。採点や作品の保存などに使えます。
         </p>
-        <p class="note" data-deadline-shift>
-          {duplicateWeeks > 0
-            ? `締切と受付の開始は ${duplicateWeeks} 週あとにずらします (このスタジオを作ってからの経過を週で数えたもの。曜日と時刻はそのまま)。複製した後に回ごとに直せます。`
-            : "締切と受付の開始はそのまま引き継ぎます。複製した後に回ごとに直せます。"}
+        <p class="note">
+          許している間は、参加の画面と作品を出す欄で、メンバーにそのことを知らせます。対象になるのは、許している間に出された作品だけです。許す前や止めていた間に出された作品は、作者が出し直すまで対象になりません。主催のピックは含みません。
         </p>
-        <label>
-          <span>タイトル</span>
-          <input
-            class="field"
-            name="title"
-            required
-            maxlength={STUDIO_TITLE_MAX_LENGTH}
-            value={studio.title}
-          />
-        </label>
-        <label>
-          <span>説明 (任意)</span>
-          <textarea
-            class="field"
-            name="description"
-            rows="3"
-            maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
-            set:text={studio.description}
-          />
-        </label>
-        <MarkdownHint />
+        {studio.gistClone ? (
+          <p class="note" data-gist-clone-count>
+            {`今の対象は ${gistCloneCounts.included} 件です。`}
+            {gistCloneCounts.excluded > 0 &&
+              `許していない間に出された ${gistCloneCounts.excluded} 件は含みません。`}
+            {gistCloneCounts.pending > 0 &&
+              `対象のうち ${gistCloneCounts.pending} 件は、出された版がまだ作者の Gist に届いていません。届く前に取得すると、その版は含まれません。`}
+          </p>
+        ) : (
+          <p class="note" data-gist-clone-count>
+            今は許していません。主催にも Gist の場所は渡しません。
+          </p>
+        )}
+        {hosting && studio.gistClone && (
+          <p class="note">
+            取得したスクリプトは、空のフォルダに置いて <code>sh</code>{" "}
+            で実行します (git
+            が要ります)。「番号-コレクション名/GitHubのユーザー名」の形で並びます。
+          </p>
+        )}
         <div class="studio-actions">
-          <button class="button button-primary" type="submit">
-            複製して作る
+          {hosting && studio.gistClone && (
+            <a
+              class="button button-primary"
+              href={gistCloneScriptPath}
+              data-gist-clone-download
+            >
+              スクリプトを取得
+            </a>
+          )}
+          <button
+            class="button"
+            type="button"
+            data-gist-clone-toggle={studio.gistClone ? "off" : "on"}
+          >
+            {studio.gistClone ? "取得を止める" : "取得を許す"}
           </button>
           <p class="studio-status" data-form-status role="status"></p>
         </div>
-      </form>
-    </section>
+      </section>
+    )}
+    {hosting && (
+      <section class="studio-panel" id="studio-edit">
+        <h2>スタジオの情報を編集</h2>
+        <form id="studio-edit-form" class="studio-form">
+          <label>
+            <span>タイトル</span>
+            <input
+              class="field"
+              name="title"
+              required
+              maxlength={STUDIO_TITLE_MAX_LENGTH}
+              value={studio.title}
+            />
+          </label>
+          <label>
+            <span>説明 (任意)</span>
+            <textarea
+              class="field"
+              name="description"
+              rows="4"
+              maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
+              set:text={studio.description}
+            />
+          </label>
+          <MarkdownHint />
+          {!studioDescriptionsShown(studio.moderationHold) && (
+            <p class="note" id="studio-description-restricted">
+              運営により制限中のため、スタジオとコレクションの説明文はページに表示されていません。ここでは原文を見て直せます。
+            </p>
+          )}
+          <label>
+            <span>名前の入力例 (任意)</span>
+            <input
+              class="field"
+              name="nameHint"
+              maxlength={MEMBER_NAME_MAX_LENGTH}
+              placeholder="例: 学籍番号 氏名"
+              value={studio.nameHint ?? ""}
+            />
+          </label>
+          <p class="note">
+            メンバーはこのスタジオの中だけで使う名前を名乗れます
+            (任意)。名乗る欄の見本に出すだけで、形式は強制しません。名前は主催とメンバーにだけ見えます。
+          </p>
+          <div class="studio-actions">
+            <button class="button button-primary" type="submit">
+              保存
+            </button>
+            <p class="studio-status" data-form-status role="status"></p>
+          </div>
+        </form>
+      </section>
+    )}
+
+    {hosting && (
+      <section class="studio-panel" id="studio-order" data-collection-order>
+        <h2>コレクションの並び</h2>
+        {page.collections.length < 2 ? (
+          <p class="note" data-order-empty>
+            コレクションが 2 つ以上になると、ここで並べ替えられます。
+          </p>
+        ) : (
+          <Fragment>
+            <p class="note">
+              スタジオのページに上から並ぶ順です。入れ替えてから「並びを保存」を押してください。
+            </p>
+            <ol class="order-list" data-order-list>
+              {page.collections.map(({ collection }) => (
+                <li
+                  class="order-item"
+                  data-order-item
+                  data-collection-id={collection.id}
+                >
+                  <span class="order-title">{collection.title}</span>
+                  <span class="order-buttons">
+                    <button
+                      class="button button-dense"
+                      type="button"
+                      data-move="up"
+                      aria-label={`「${collection.title}」を上へ`}
+                    >
+                      上へ
+                    </button>
+                    <button
+                      class="button button-dense"
+                      type="button"
+                      data-move="down"
+                      aria-label={`「${collection.title}」を下へ`}
+                    >
+                      下へ
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <div class="studio-actions">
+              <button
+                class="button button-primary"
+                type="button"
+                data-order-save
+                disabled
+              >
+                並びを保存
+              </button>
+              <p class="studio-status" data-form-status role="status"></p>
+            </div>
+          </Fragment>
+        )}
+      </section>
+    )}
+
+    {(hosting || !archived) && (
+      <section
+        class="studio-panel"
+        id="studio-reception"
+        data-reception
+        data-reopenable={hosting ? "" : undefined}
+      >
+        <h2>受付</h2>
+        {archived ? (
+          <p class="note">
+            受付を閉じています。作品を出す・取り下げる・新しく参加する、はできません。開け直すと、閉じる前と同じように受け付けます。
+          </p>
+        ) : (
+          <p class="note">
+            閉じると、作品を出す・取り下げる・新しく参加する、ができなくなります。
+            {hosting
+              ? "ページはこれまでどおり読め、主催はスタジオの編集を続けられます。いつでも開け直せます。"
+              : "ページはこれまでどおり読めます。この環境では開け直せません。"}
+          </p>
+        )}
+        <div class="studio-actions">
+          {/* 閉じるのは主の操作ではなく影響の大きい操作なので、主ボタンの色にしない (#397)。 */}
+          <button
+            class={archived ? "button button-primary" : "button"}
+            type="button"
+            data-archive-toggle={archived ? "open" : "close"}
+          >
+            {archived ? "受付を開け直す" : "受付を閉じる"}
+          </button>
+          <p class="studio-status" data-form-status role="status"></p>
+        </div>
+      </section>
+    )}
+
+    {hosting && (
+      <section class="studio-panel" id="studio-duplicate">
+        <h2>次の回のために複製</h2>
+        <form id="studio-duplicate-form" class="studio-form">
+          <p class="note">
+            コレクション ({page.collections.length}{" "}
+            個。タイトル・説明・準備中・締切・受付の開始・締切で止めるか・1
+            人が出せる作品の数・公開作品だけか)
+            と、見える範囲・参加の仕方を引き継いだ新しいスタジオを作ります。出された作品・メンバー・招待
+            URL は引き継ぎません。新しいスタジオでは、あなたが作成者になります。
+          </p>
+          <p class="note" data-deadline-shift>
+            {duplicateWeeks > 0
+              ? `締切と受付の開始は ${duplicateWeeks} 週あとにずらします (このスタジオを作ってからの経過を週で数えたもの。曜日と時刻はそのまま)。複製した後に回ごとに直せます。`
+              : "締切と受付の開始はそのまま引き継ぎます。複製した後に回ごとに直せます。"}
+          </p>
+          <label>
+            <span>タイトル</span>
+            <input
+              class="field"
+              name="title"
+              required
+              maxlength={STUDIO_TITLE_MAX_LENGTH}
+              value={studio.title}
+            />
+          </label>
+          <label>
+            <span>説明 (任意)</span>
+            <textarea
+              class="field"
+              name="description"
+              rows="3"
+              maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
+              set:text={studio.description}
+            />
+          </label>
+          <MarkdownHint />
+          <div class="studio-actions">
+            <button class="button button-primary" type="submit">
+              複製して作る
+            </button>
+            <p class="studio-status" data-form-status role="status"></p>
+          </div>
+        </form>
+      </section>
+    )}
 
     {deletable && (
       <section

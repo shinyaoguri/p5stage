@@ -16,6 +16,7 @@ import {
   requireSession,
 } from "../../../../../../lib/http/api";
 import { isStudioId } from "../../../../../../lib/studios/id";
+import { studioUnavailable } from "../../../../../../lib/studios/release";
 import { revealCollection } from "../../../../../../lib/studios/store";
 
 export const prerender = false;
@@ -30,6 +31,8 @@ export const POST: APIRoute = async ({ request, url, params }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.host");
+  if (closed !== null) return closed;
 
   const id = params.id ?? "";
   const cid = params.cid ?? "";

@@ -17,6 +17,7 @@ import type { APIRoute } from "astro";
 import { jsonError, requireSession } from "../../../lib/http/api";
 import { isSketchId } from "../../../lib/sketches/id";
 import { getSketch } from "../../../lib/sketches/store";
+import { studioUnavailable } from "../../../lib/studios/release";
 import { listSubmitTargets } from "../../../lib/studios/store";
 import { groupSubmitTargets } from "../../../lib/studios/submit-target";
 
@@ -25,6 +26,8 @@ export const prerender = false;
 export const GET: APIRoute = async ({ request, url }) => {
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.participate");
+  if (closed !== null) return closed;
   const userId = auth.session.user.id;
 
   const requested = url.searchParams.get("sketch");
@@ -41,8 +44,12 @@ export const GET: APIRoute = async ({ request, url }) => {
   }
 
   const rows = await listSubmitTargets(env.DB, userId, requested);
+  const targets = groupSubmitTargets(rows, currentRevision, Date.now());
+  // 主催の出し先はピックで、主催の操作を提供していない環境では置けない (#1172)。
+  const hosting =
+    studioUnavailable(request, auth.session, "studio.host") === null;
   return Response.json(
-    { studios: groupSubmitTargets(rows, currentRevision, Date.now()) },
+    { studios: targets.filter(({ kind }) => hosting || kind === "entry") },
     { headers: { "Cache-Control": "private, no-store" } }
   );
 };

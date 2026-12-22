@@ -103,7 +103,7 @@ const [latest, liveCards, tagShelves, stageShelf, studioShelf, derivativeRows] =
     loadLiveShelf(env.DB, LIVE_LIMIT, assetsOrigin()),
     loadTagShelves(env.DB, assetsOrigin()),
     Astro.locals.hideStages ? null : loadStageShelf(env.DB),
-    loadStudioShelf(env.DB, Date.now()),
+    Astro.locals.hideStudios ? null : loadStudioShelf(env.DB, Date.now()),
     loadDerivativeShelf(env.DB, Date.now(), assetsOrigin()),
   ]);
 const cards = latest.cards;
@@ -272,20 +272,22 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
 
       {/* スタジオの棚 (#455)。受付中の回の締切が近いものから。続きは公開のスタジオの一覧へ。
           出せるスタジオが無い間も、見出しと一覧へのリンクに 1 行の案内を添えて残す (ADR 0155) */}
-      <section class="shelf studio-shelf" aria-labelledby="studio-heading">
-        <div class="shelf-head">
-          <h2 id="studio-heading">スタジオ</h2>
-          <a class="shelf-more" href={STUDIO_LIST_PATH}>
-            すべてのスタジオを見る
-            <LinkArrow />
-          </a>
-        </div>
-        {studioShelf === null ? (
-          <p class="shelf-about">{STUDIO_SHELF_ABOUT}</p>
-        ) : (
-          <StudioCards studios={studioShelf} id="studio-shelf" />
-        )}
-      </section>
+      {!Astro.locals.hideStudios && (
+        <section class="shelf studio-shelf" aria-labelledby="studio-heading">
+          <div class="shelf-head">
+            <h2 id="studio-heading">スタジオ</h2>
+            <a class="shelf-more" href={STUDIO_LIST_PATH}>
+              すべてのスタジオを見る
+              <LinkArrow />
+            </a>
+          </div>
+          {studioShelf === null ? (
+            <p class="shelf-about">{STUDIO_SHELF_ABOUT}</p>
+          ) : (
+            <StudioCards studios={studioShelf} id="studio-shelf" />
+          )}
+        </section>
+      )}
 
       {showTags && (
         <section class="tags" aria-labelledby="tags-heading">

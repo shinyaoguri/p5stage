@@ -22,6 +22,14 @@ import { listPublicStudios } from "../../lib/studios/store";
 
 export const prerender = false;
 
+// 見せてよいかはナビと同じくミドルウェアが決める (#1172)。ここでセッションを引くと、誰にでも
+// 見せる環境で共有キャッシュに載せる意味が無くなる。
+if (Astro.locals.hideStudios)
+  return new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+
 const studios = await listPublicStudios(env.DB, Date.now(), STUDIO_LIST_LIMIT);
 const canonicalUrl = new URL(STUDIO_LIST_PATH, Astro.url.origin).href;
 

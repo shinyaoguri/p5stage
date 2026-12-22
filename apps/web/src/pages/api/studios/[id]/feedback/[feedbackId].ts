@@ -20,6 +20,7 @@ import {
   getFeedbackTarget,
 } from "../../../../../lib/studios/feedback-store";
 import { isStudioId } from "../../../../../lib/studios/id";
+import { studioUnavailable } from "../../../../../lib/studios/release";
 
 export const prerender = false;
 
@@ -34,6 +35,8 @@ export const DELETE: APIRoute = async ({ request, url, params }) => {
   const now = Date.now();
   const auth = await requireSession(request, now);
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.close");
+  if (closed !== null) return closed;
   const userId = auth.session.user.id;
 
   const id = params.id ?? "";

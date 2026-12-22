@@ -222,3 +222,54 @@ it.each(["dev", "beta"] as const)(
     ).toBeNull();
   }
 );
+
+const studioOps = [
+  { kind: "studio.view" },
+  { kind: "studio.participate" },
+  { kind: "studio.close" },
+  { kind: "studio.create" },
+  { kind: "studio.host" },
+] as const;
+const hostingKinds: readonly string[] = ["studio.create", "studio.host"];
+
+it.each(["dev", "beta", "production"] as const)(
+  "スタジオは %s で、参加と主催の段階を分けて判定する",
+  (name) => {
+    const req = setup(name);
+    const order = ["dev", "beta", "production"] as const;
+    const opens = (stage: Environment) =>
+      order.indexOf(stage) >= order.indexOf(name);
+    const phase = vi.spyOn(stages, "phaseOf");
+    for (const participation of order)
+      for (const hosting of order) {
+        phase.mockImplementation((feature) =>
+          feature === "studioParticipation"
+            ? participation
+            : feature === "studioHosting"
+              ? hosting
+              : "production"
+        );
+        for (const op of studioOps) {
+          const expected =
+            opens(participation) &&
+            (!hostingKinds.includes(op.kind) || opens(hosting));
+          expect(canUseOperation(req, developer, op)).toBe(expected);
+          // 未ログインで使えるのは閲覧だけ。Dev は指定した開発者に限る。
+          expect(canUseOperation(req, null, op)).toBe(
+            expected && op.kind === "studio.view" && name !== "dev"
+          );
+          expect(canUseOperation(req, author, op)).toBe(
+            expected && name !== "dev"
+          );
+        }
+      }
+    phase.mockReturnValue("unknown" as Environment);
+    for (const op of studioOps)
+      expect(canUseOperation(req, developer, op)).toBe(false);
+  }
+);
+
+it("スタジオの段階は、参加も主催も現行の一般公開のまま", () => {
+  expect(stages.phaseOf("studioParticipation")).toBe("production");
+  expect(stages.phaseOf("studioHosting")).toBe("production");
+});

@@ -244,7 +244,9 @@ export class AccountPanel {
     if (signedIn) this.#mine.href = userPath(viewer.login);
     this.#mine.hidden = !signedIn;
     this.#likes.hidden = !signedIn;
-    this.#studios.hidden = !signedIn;
+    // スタジオを提供していない環境では、帯がこの印を付ける (#1172)。
+    this.#studios.hidden =
+      !signedIn || this.#host.dataset.hideStudios !== undefined;
 
     this.#loginItem.hidden = signedIn;
     this.#logoutItem.hidden = !signedIn;

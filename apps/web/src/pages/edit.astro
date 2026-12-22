@@ -2206,7 +2206,9 @@ const presencePingMs = presenceTiming(
     submitItem.hidden = true;
     shareMenu.addItem(submitItem);
     accountPanel?.onViewerChange((login) => {
-      submitItem.hidden = login === null;
+      submitItem.hidden =
+        login === null ||
+        document.getElementById("account")?.dataset.hideStudios !== undefined;
     });
 
     // エディタの設定 (#87 の段階 5)。「自分の見え方」はアカウントの持ち物なので、

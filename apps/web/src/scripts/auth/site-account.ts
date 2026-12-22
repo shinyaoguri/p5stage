@@ -118,6 +118,8 @@ export class SiteAccount {
       onClick: () => void this.#logout(),
     });
 
+    // スタジオを提供していない環境では、ヘッダーがこの印を付ける (#1172)。
+    studios.hidden = this.#host.dataset.hideStudios !== undefined;
     for (const node of [who, mine, likes, studios, logout]) {
       menu.body.appendChild(node);
     }

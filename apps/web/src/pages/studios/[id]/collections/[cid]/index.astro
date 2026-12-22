@@ -88,7 +88,7 @@ import {
   type StudioPageEntry,
 } from "../../../../../lib/studios/store";
 import { feedbackButtonLabel } from "../../../../../lib/studios/feedback";
-import { currentSession } from "../../../../../lib/session/context";
+import { studioAccess } from "../../../../../lib/studios/release";
 import {
   hideCodeOfCard,
   toSketchCards,
@@ -124,7 +124,8 @@ const cid = Astro.params.cid ?? "";
 if (!isStudioId(id) || !isStudioId(cid)) return notFound();
 
 const now = Date.now();
-const session = await currentSession(Astro.request, now);
+const { session, browse, host: hosting } = await studioAccess(Astro.request);
+if (!browse) return notFound();
 const viewerId = session?.user.id ?? null;
 const page = await loadStudioPage(env.DB, id, viewerId);
 if (page === null) return notFound();
@@ -136,6 +137,8 @@ const studio = page.studio;
 const collection = entry.collection;
 const role = page.role;
 const manage = canManageStudio(role);
+// 主催の操作をこの環境で提供しているか (#1172)。外す・伏せる・削除は `manage` だけで出す。
+const hostable = manage && hosting;
 const archived = studio.archivedAt !== null;
 /** 外に開いているか (unlisted・public)。作品を出す欄で、外から見えることを知らせる。 */
 const outward = studio.visibility !== "members";
@@ -156,7 +159,7 @@ const ownSketches: Sketch[] =
       );
 
 /** 出せる口 (見出しの「作品を出す」/「ピックを置く」) を出すか。 */
-const canSubmit = !archived && role !== null;
+const canSubmit = !archived && role !== null && (!manage || hosting);
 /** ダイアログの候補 (`entry-dialog.ts` の `EntrySketch`)。 */
 const entrySketches = JSON.stringify(
   ownSketches.map((sketch) => ({
@@ -431,9 +434,15 @@ const awarded = entry.entries.some((item) => item.award !== null);
                 class="collection-menu"
                 data-collection-menu
                 data-collection-title={collection.title}
-                data-hosts-only={collection.hostsOnly ? "" : undefined}
+                data-hosts-only={
+                  hostable && collection.hostsOnly ? "" : undefined
+                }
                 data-results={
-                  published ? "published" : awarded ? "unpublished" : undefined
+                  published
+                    ? "published"
+                    : hostable && awarded
+                      ? "unpublished"
+                      : undefined
                 }
                 data-progress-url={studioProgressPath(studio.id, collection.id)}
                 data-lineage-url={
@@ -474,7 +483,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
           結果を発表しました
         </p>
       ) : (
-        manage &&
+        hostable &&
         awarded && (
           <p class="note" data-results-pending>
             印は結果を発表するまで主催だけに見えます。発表はコレクションの「…」から。
@@ -707,7 +716,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
                         {manage ? "外す" : "取り下げる"}
                       </button>
                     )}
-                  {manage && canAward(role, added.kind) && (
+                  {hostable && canAward(role, added.kind) && (
                     <button
                       class="button button-dense"
                       type="button"
@@ -751,7 +760,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
         </div>
       )}
 
-      {manage && (
+      {hostable && (
         <dialog
           class="app-dialog collection-dialog"
           data-collection-edit
