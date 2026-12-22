@@ -1,0 +1,133 @@
+# CI を通った main を Dev へ配る (#1190 / ADR 1190)。本番への反映 (deploy.yml) とは別の経路で、
+# 本番の資格情報は渡さない。判断と手順は scripts/deploy-dev.ts。
+#
+#   - D1 の移行がある版だけ、dev-infra の承認を待つ。承認 1 回で移行から配信まで進む
+#   - 承認を待つ間に main が進んでも、当てて配るのは承認した SHA。進んだ分は次の run が配る
+#   - ci.yml の中に置かないのは、承認待ちの間 CI の run が終わらず、本番の記録を読む側が待つため
+#
+# 手動の起動は運営者だけが行う (資格情報を入れ替えた後や、凍結を解いた後の配り直し)。
+name: Deploy Dev
+
+on:
+  workflow_run:
+    workflows: ["CI / Deploy"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read # CI と配信の記録、Environment の規則、承認を読む
+
+# Dev infrastructure と同じ列。進行中のもの (承認待ちも含む) は取り消さず、待つのは最新の 1 つだけ。
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    # CI の結論は見ない。本番の反映だけが失敗した版も、検査を全部通っていれば配る (plan が確かめる)。
+    if: >-
+      github.repository == 'shinyaoguri/p5stage' && github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      go: ${{ steps.plan.outputs.go }}
+      sha: ${{ steps.plan.outputs.sha }}
+      migrate: ${{ steps.plan.outputs.migrate }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: ./scripts/npm-ci.sh
+      - name: 配る SHA と、移行の承認が要るかを決める
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_FREEZE: ${{ vars.DEPLOY_FREEZE }}
+        run: node scripts/deploy-dev.ts plan
+
+  migrate:
+    # この名前から、当てた移行の版を読む (scripts/deploy-dev.ts の migrateJobName と揃える)。
+    name: dev migrate @ ${{ needs.plan.outputs.sha }}
+    needs: plan
+    if: needs.plan.outputs.go == 'true' && needs.plan.outputs.migrate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: dev-infra
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: ./scripts/npm-ci.sh
+      - name: Dev の D1 に移行を適用
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          DEPLOY_FREEZE: ${{ vars.DEPLOY_FREEZE }}
+          DEPLOY_ENVIRONMENT: ${{ vars.DEPLOY_ENVIRONMENT }}
+          DEPLOY_DATABASE_ID: ${{ vars.DEPLOY_DATABASE_ID }}
+          DEPLOY_OAUTH_CLIENT_ID: ${{ vars.DEPLOY_OAUTH_CLIENT_ID }}
+          DEPLOY_TOKEN_NAME: ${{ vars.DEPLOY_TOKEN_NAME }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.DEV_INFRA_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DEV_INFRA_CLOUDFLARE_API_TOKEN }}
+        run: node scripts/deploy-dev.ts migrate
+
+  deploy:
+    # この名前から、配った版を読む (scripts/deploy-dev.ts の deployJobName と揃える)。
+    name: dev deploy @ ${{ needs.plan.outputs.sha }}
+    needs: [plan, migrate]
+    # 移行が要るなら、その成功だけで進む。失敗・却下・取り消しでは何も出さない。
+    if: >-
+      !cancelled() && needs.plan.outputs.go == 'true' &&
+      (needs.migrate.result == 'success' ||
+      (needs.plan.outputs.migrate == 'false' && needs.migrate.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: dev
+    env:
+      SHA: ${{ needs.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: ./scripts/npm-ci.sh
+      # 画面の版 (ADR 0125) に、起きたときの先端ではなく配る SHA を埋める。
+      - run: GITHUB_SHA="$SHA" P5STAGE_TARGET=dev npm run build --workspace @p5stage/web
+      - run: npm run build:client --workspace @p5stage/preview
+      - name: 配信してよいか確かめ直す
+        id: confirm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_FREEZE: ${{ vars.DEPLOY_FREEZE }}
+        run: node scripts/deploy-dev.ts confirm
+      # 「Dev に出た SHA」は、このステップの成功で選ぶ (DEPLOY_STEP と揃える)。
+      - name: Dev の preview と web を配信
+        if: steps.confirm.outputs.go == 'true'
+        env:
+          DEPLOY_ENVIRONMENT: ${{ vars.DEPLOY_ENVIRONMENT }}
+          DEPLOY_DATABASE_ID: ${{ vars.DEPLOY_DATABASE_ID }}
+          DEPLOY_OAUTH_CLIENT_ID: ${{ vars.DEPLOY_OAUTH_CLIENT_ID }}
+          DEPLOY_TOKEN_NAME: ${{ vars.DEPLOY_TOKEN_NAME }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.DEV_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DEV_CLOUDFLARE_API_TOKEN }}
+        run: node scripts/deploy-dev.ts deploy
+      - name: 配信中の版を確かめる
+        if: steps.confirm.outputs.go == 'true'
+        run: node scripts/deploy-dev.ts verify
