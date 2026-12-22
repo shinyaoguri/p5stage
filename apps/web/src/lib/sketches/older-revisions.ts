@@ -487,7 +487,9 @@ export async function openGistRevision(
     }
     if (located.kind === "absent") return located;
 
-    const path = `/files/${encodeURIComponent(subject.gistId)}/${encodeURIComponent(revision)}`;
+    // `files-exact` は、元のバイト列で読むようにした後の中身だけを引くための名前 (#1187)。
+    // それより前のキャッシュには、GitHub が書き換えた中身が残っていることがある。
+    const path = `/files-exact/${encodeURIComponent(subject.gistId)}/${encodeURIComponent(revision)}`;
     const cached = await cacheGet(deps.cache, path);
     // 壊れたコピー (読めない形) は取り直す。
     const cachedFiles = cached === undefined ? null : readFiles(cached);

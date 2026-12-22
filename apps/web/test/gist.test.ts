@@ -23,6 +23,8 @@ import {
   userAuth,
 } from "../src/lib/github/gist";
 
+import { blobSha, restFile } from "../../../e2e/fake-github/rest-file";
+
 /** 本物の宛先。差し替えの仕組みは origins.test.ts が見る。 */
 const API = "https://api.github.com";
 
@@ -92,9 +94,9 @@ describe("parseGistRevision", () => {
 });
 
 describe("parseGistContent", () => {
-  it("中身を取れなかったファイルは名前だけ返す", () => {
+  it("中身を取れなかったファイルは名前だけ返す", async () => {
     // 空文字として扱うと、次の保存でその中身を消してしまう。
-    const content = parseGistContent({
+    const content = await parseGistContent({
       id: "abc",
       html_url: "https://x",
       history: [{ version: "v1" }],
@@ -110,10 +112,10 @@ describe("parseGistContent", () => {
     expect(content.truncatedBlobs).toEqual({});
   });
 
-  it("中身を取れなかったファイルの blob の SHA を raw_url から読む (#1020)", () => {
+  it("中身を取れなかったファイルの blob の SHA を raw_url から読む (#1020)", async () => {
     // Gist へ後から push する経路は、この SHA でファイルを送らずにツリーへ残す。
     const sha = "bf6d260e225c56bce3f7aae7cb9b3ef03036b5f0";
-    const content = parseGistContent({
+    const content = await parseGistContent({
       id: "abc",
       html_url: "https://x",
       history: [{ version: "v1" }],
@@ -124,7 +126,7 @@ describe("parseGistContent", () => {
         },
         "sketch.js": {
           content: "// hi",
-          raw_url: `https://gist.githubusercontent.com/alice/abc/raw/${"1".repeat(40)}/sketch.js`,
+          raw_url: `https://gist.githubusercontent.com/alice/abc/raw/${blobSha(new TextEncoder().encode("// hi"))}/sketch.js`,
         },
       },
     });
@@ -156,10 +158,10 @@ describe("parseGistContent", () => {
     expect(rawUrlBlobSha(undefined)).toBeNull();
   });
 
-  it("LICENSE はファイルから外し、中身を別に持つ (#289)", () => {
+  it("LICENSE はファイルから外し、中身を別に持つ (#289)", async () => {
     // p5stage が書くコピーなので、エディタにも配信用のコピーにも出さない。大きすぎて
     // truncated になっていても「読めなかったファイル」には数えない。
-    const content = parseGistContent({
+    const content = await parseGistContent({
       id: "abc",
       html_url: "https://x",
       history: [{ version: "v1" }],
@@ -173,7 +175,7 @@ describe("parseGistContent", () => {
     expect(content.license).toBe("SPDX-License-Identifier: MIT");
     expect(content.truncated).toEqual([]);
 
-    const big = parseGistContent({
+    const big = await parseGistContent({
       id: "abc",
       html_url: "https://x",
       history: [{ version: "v1" }],
@@ -183,8 +185,8 @@ describe("parseGistContent", () => {
     expect(big.license).not.toBeNull();
   });
 
-  it("名前がちょうど LICENSE でなければ作者のファイルとして残す", () => {
-    const content = parseGistContent({
+  it("名前がちょうど LICENSE でなければ作者のファイルとして残す", async () => {
+    const content = await parseGistContent({
       id: "abc",
       html_url: "https://x",
       history: [{ version: "v1" }],
@@ -201,8 +203,8 @@ describe("parseGistContent", () => {
     expect(content.license).toBeNull();
   });
 
-  it("目印のあるタイトルファイルは作品のファイルから外し、名前だけ返す (#303)", () => {
-    const content = parseGistContent({
+  it("目印のあるタイトルファイルは作品のファイルから外し、名前だけ返す (#303)", async () => {
+    const content = await parseGistContent({
       id: "abc",
       html_url: "https://x",
       history: [{ version: "v1" }],
@@ -217,9 +219,9 @@ describe("parseGistContent", () => {
     expect(content.titleFiles).toEqual(["!波紋.md"]);
   });
 
-  it("目印の無い ! 始まりのファイルは作者のファイルとして残す", () => {
+  it("目印の無い ! 始まりのファイルは作者のファイルとして残す", async () => {
     // 名前で外すと、取り込んだ Gist の作者のメモが保存で消える。
-    const content = parseGistContent({
+    const content = await parseGistContent({
       id: "abc",
       html_url: "https://x",
       history: [{ version: "v1" }],
@@ -234,8 +236,8 @@ describe("parseGistContent", () => {
     expect(content.titleFiles).toEqual([]);
   });
 
-  it("持ち主と公開範囲を読む (取り込みの判断材料)", () => {
-    const content = parseGistContent({
+  it("持ち主と公開範囲を読む (取り込みの判断材料)", async () => {
+    const content = await parseGistContent({
       id: "abc",
       html_url: "https://x",
       history: [{ version: "v1" }],
@@ -248,10 +250,10 @@ describe("parseGistContent", () => {
     expect(content.isPublic).toBe(true);
   });
 
-  it("持ち主が読めなければ null (自分のものに倒さない)", () => {
+  it("持ち主が読めなければ null (自分のものに倒さない)", async () => {
     // 匿名 Gist には owner が無い。ここを 0 や「自分」に倒すと、取り込みの
     // 所有者確認がすり抜ける。
-    const content = parseGistContent({
+    const content = await parseGistContent({
       id: "abc",
       html_url: "https://x",
       history: [{ version: "v1" }],
@@ -261,6 +263,119 @@ describe("parseGistContent", () => {
     expect(content.ownerId).toBeNull();
     // 公開の側へも倒さない (誤りが意図しない公開にならない向き)。
     expect(content.isPublic).toBe(false);
+  });
+});
+
+describe("中身を正しく読めたかの判定 (#1187)", () => {
+  const encoder = new TextEncoder();
+  const PNG = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff,
+  ]);
+
+  /** GitHub が返す 1 ファイル。`Accept` の media type で中身の返し方が変わる。 */
+  function file(name: string, bytes: Uint8Array, accept: "base64" | "json") {
+    return restFile(
+      bytes,
+      `https://gist.example/a/b/raw/${blobSha(bytes)}/${name}`,
+      {
+        base64: accept === "base64",
+      }
+    );
+  }
+
+  function read(files: Record<string, unknown>) {
+    return parseGistContent({
+      id: "abc",
+      html_url: "https://x",
+      history: [{ version: "v1" }],
+      files,
+    });
+  }
+
+  const TEXTS: Record<string, string> = {
+    "ascii.js": "// hi\n",
+    "bom.csv": "\ufeffa,b\r\n1,2\r\n",
+    "crlf.js": "a\r\nb\rc\n",
+    "empty.txt": "",
+    "emoji.js": "// 🎨👩‍💻 波紋 \u2028\n",
+    "replacement.txt": "元からある \ufffd\n",
+    "long.js": "// 長い行\n".repeat(5000),
+  };
+
+  it.each(["base64", "json"] as const)(
+    "正しい UTF-8 は、BOM・改行・空・絵文字もそのまま読む (%s)",
+    async (accept) => {
+      const content = await read(
+        Object.fromEntries(
+          Object.entries(TEXTS).map(([name, text]) => [
+            name,
+            file(name, encoder.encode(text), accept),
+          ])
+        )
+      );
+      expect(content.files).toEqual(TEXTS);
+      expect(content.truncated).toEqual([]);
+    }
+  );
+
+  it("制御文字や \\u001b の書き方を含むファイルも、元のまま読む", async () => {
+    // 既定の media type では `^[` に書き換わる。base64 で受け取れば元のまま。
+    const text = 'print("\\u001b[1m"); // \u001b[0m /[^A-Z]/\n';
+    const bytes = encoder.encode(text);
+    expect(file("sketch.js", bytes, "json").content).toBe(
+      'print("\\^[[1m"); // ^[[0m /[^A-Z]/\n'
+    );
+
+    const content = await read({
+      "sketch.js": file("sketch.js", bytes, "base64"),
+    });
+    expect(content.files).toEqual({ "sketch.js": text });
+  });
+
+  it.each(["base64", "json"] as const)(
+    "UTF-8 でないファイルは、中身を読めなかったファイルにする (%s)",
+    async (accept) => {
+      const sjis = new Uint8Array([0x94, 0x67, 0x96, 0xe4]);
+      const content = await read({
+        "sketch.js": file("sketch.js", encoder.encode("// hi"), accept),
+        "photo.png": file("photo.png", PNG, accept),
+        "memo.txt": file("memo.txt", sjis, accept),
+      });
+      expect(content.files).toEqual({ "sketch.js": "// hi" });
+      expect(content.truncated).toEqual(["photo.png", "memo.txt"]);
+      expect(content.truncatedBlobs).toEqual({
+        "photo.png": blobSha(PNG),
+        "memo.txt": blobSha(sjis),
+      });
+    }
+  );
+
+  it("書き換わった中身が返っても、SHA が合わなければ作者の中身として読まない", async () => {
+    // media type が効かなくなったとき。書き戻すと壊すので、読めない側に倒す。
+    const bytes = encoder.encode("\u001b[0m\n");
+    const content = await read({ "log.txt": file("log.txt", bytes, "json") });
+    expect(content.files).toEqual({});
+    expect(content.truncated).toEqual(["log.txt"]);
+  });
+
+  it("SHA が分からなくても、UTF-8 でないと分かる中身は読まない", async () => {
+    const content = await read({
+      "photo.png": { ...file("photo.png", PNG, "json"), raw_url: undefined },
+      "broken.png": { encoding: "base64", content: "%%%" },
+      "sketch.js": { content: "// hi" },
+    });
+    expect(content.files).toEqual({ "sketch.js": "// hi" });
+    expect(content.truncated).toEqual(["photo.png", "broken.png"]);
+    expect(content.truncatedBlobs).toEqual({});
+  });
+
+  it("中身を読む要求は、元のバイト列を base64 で受け取る", async () => {
+    const impl = stubFetch(gistJson());
+    await fetchGist(API, "token", "abc123");
+    const [, init] = impl.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(new Headers(init.headers).get("accept")).toBe(
+      "application/vnd.github.base64+json"
+    );
   });
 });
 

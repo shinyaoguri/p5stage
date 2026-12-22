@@ -13,6 +13,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { utf8OrNull } from "./rest-file.ts";
+
+/** ファイルの中身。UTF-8 のテキストは文字列、それ以外 (画像など) はバイト列 (#1187)。 */
+export type FileContent = string | Uint8Array;
+
 const created: string[] = [];
 process.on("exit", () => {
   for (const dir of created) rmSync(dir, { recursive: true, force: true });
@@ -49,7 +54,7 @@ function pktLine(text: string): Buffer {
 /** 1 つの版。 */
 export interface GitRevision {
   readonly sha: string;
-  readonly files: Readonly<Record<string, string>>;
+  readonly files: Readonly<Record<string, FileContent>>;
   /** コミットの時刻 (ISO 8601)。 */
   readonly committedAt: string;
 }
@@ -76,7 +81,7 @@ export class GistRepo {
   }
 
   /** REST の作成・PATCH の後の中身で、版を 1 つ積む。版の SHA を返す。 */
-  commit(files: ReadonlyMap<string, string>): string {
+  commit(files: ReadonlyMap<string, FileContent>): string {
     const entries = [...files].map(([name, content]) => {
       const blob = git(this.dir, ["hash-object", "-w", "--stdin"], content)
         .toString()
@@ -101,16 +106,16 @@ export class GistRepo {
   }
 
   /** 版の中身。 */
-  filesAt(sha: string): Record<string, string> {
+  filesAt(sha: string): Record<string, FileContent> {
     const names = git(this.dir, ["ls-tree", "-z", "--name-only", sha])
       .toString()
       .split("\0")
       .filter((name) => name !== "");
     return Object.fromEntries(
-      names.map((name) => [
-        name,
-        git(this.dir, ["show", `${sha}:${name}`]).toString(),
-      ])
+      names.map((name) => {
+        const bytes = git(this.dir, ["show", `${sha}:${name}`]);
+        return [name, utf8OrNull(bytes) ?? bytes];
+      })
     );
   }
 

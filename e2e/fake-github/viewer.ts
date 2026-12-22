@@ -215,3 +215,10 @@ export const BLOCKED_GIST_ID = "e2e10000000000000000000000000009";
  * GitHub で直接書いた版) を持つ Gist を作るのに使う。
  */
 export const FAKE_OLDER_REVISIONS_PATH = "/__e2e/older-revisions";
+
+/**
+ * 偽 GitHub の、テストだけが叩く口 (#1187)。`POST <これ>/<gistId>` に `{ name, base64 }` を送ると、
+ * 作者が Gist を手元に clone してファイルを足した (GitHub で直接編集した) のと同じく、その中身の
+ * ファイルを足した新しい版を作る。画像のように、REST では作れない中身を置くのに使う。
+ */
+export const FAKE_GIST_FILE_PATH = "/__e2e/gist-file";

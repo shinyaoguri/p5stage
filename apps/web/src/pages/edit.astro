@@ -501,7 +501,7 @@ const presencePingMs = presenceTiming(
     if (opened !== null && opened.truncated.length > 0) {
       warnings.set(
         "truncated",
-        `次のファイルは大きすぎて読み込めませんでした: ${opened.truncated.join(", ")}`
+        `次のファイルは、大きすぎるかテキストでないため読み込めませんでした。Gist にはそのまま残ります: ${opened.truncated.join(", ")}`
       );
     }
     if (manifest !== null && !manifest.ok) {
@@ -1447,7 +1447,7 @@ const presencePingMs = presenceTiming(
       // 中身を取れていないファイルを混ぜると、次の保存でその中身が失われる。
       if (latest.truncated.length > 0) {
         showToast(
-          `最新の版に大きすぎて読み込めないファイルがあるため、合わせられません: ${latest.truncated.join(", ")}`,
+          `最新の版に読み込めないファイル (大きすぎるか、テキストでないもの) があるため、合わせられません: ${latest.truncated.join(", ")}`,
           "error"
         );
         return;

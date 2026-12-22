@@ -44,6 +44,17 @@ describe("buildGistFiles", () => {
     expect(payload["sketch.js"]).toEqual({ content: "// hi" });
   });
 
+  it("中身を読めなかったファイルと同じ名前には、タイトルファイルを書かない (#1187)", () => {
+    // 目印を確かめられていないので、作者のファイルかもしれない。
+    const payload = buildGistFiles(FILES, {
+      title: TITLE,
+      previousNames: Object.keys(FILES),
+      unreadableNames: [TITLE_FILE, "photo.png"],
+    });
+
+    expect(Object.keys(payload)).toEqual(Object.keys(FILES));
+  });
+
   it("LICENSE の中身を渡すと LICENSE として書く (#289)", () => {
     const payload = buildGistFiles(FILES, {
       title: TITLE,

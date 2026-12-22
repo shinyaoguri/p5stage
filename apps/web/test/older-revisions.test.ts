@@ -416,9 +416,9 @@ describe("openGistRevision", () => {
     github.failFetch = new GistError("api", "障害");
     const opened = await openGistRevision(deps(), subjectOf(), "rev3");
     expect(opened.kind).toBe("unavailable");
-    expect(cache.storedKeys().some((key) => key.includes("/files/"))).toBe(
-      false
-    );
+    expect(
+      cache.storedKeys().some((key) => key.includes("/files-exact/"))
+    ).toBe(false);
   });
 
   it("レート制限に当たったら、明けるまでこの経路から GitHub へ送らない", async () => {
@@ -450,9 +450,9 @@ describe("openGistRevision", () => {
       kind: "unavailable",
       reason: "所有していないアセットを参照しています",
     });
-    expect(cache.storedKeys().some((key) => key.includes("/files/"))).toBe(
-      false
-    );
+    expect(
+      cache.storedKeys().some((key) => key.includes("/files-exact/"))
+    ).toBe(false);
   });
 
   it("所有を手放したアセットでも、この Gist が参照したことがあれば開く", async () => {

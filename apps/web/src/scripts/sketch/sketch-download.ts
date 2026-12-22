@@ -44,7 +44,7 @@ export function downloadNotices(state: {
   if (state.unsaved) notices.push(UNSAVED_NOTICE);
   if (state.omitted.length > 0) {
     notices.push(
-      `Gist にだけある大きなファイルは含みません: ${state.omitted.join(", ")}`
+      `Gist にだけあるファイル (大きすぎるか、テキストでないもの) は含みません: ${state.omitted.join(", ")}`
     );
   }
   return notices;

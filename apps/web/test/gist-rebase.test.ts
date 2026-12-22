@@ -100,7 +100,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", (async (input, init) => {
     const url = new URL(String(input));
     return url.pathname.startsWith("/gists/")
-      ? (restOverride?.(url) ?? gist.rest(url, ALICE))
+      ? (restOverride?.(url) ?? gist.rest(url, ALICE, init))
       : gist.fetcher(input, init);
   }) as typeof fetch);
 });
@@ -393,6 +393,16 @@ describe("統合せずに止める", () => {
     await expectStopped("unreadable");
   });
 
+  it("制御文字のあるファイルは UTF-8 として正しいので止めず、元のまま届ける (#1187)", async () => {
+    const text = "\u001b[1m // \\u001b\n";
+    gist.edit({ "log.js": text });
+    await save(files({ "sketch.js": "// 1\n" }));
+    expect((await step()).kind).toBe("rebased");
+    expect((await step()).kind).toBe("synced");
+    expect(gist.show(gist.tip(), "log.js")).toBe(text);
+    expect(gist.show(gist.tip(), "sketch.js")).toBe("// 1\n");
+  });
+
   it("残しているファイルは同じ中身なら通し、外で変わっていたら止める", async () => {
     const big = "x".repeat(1024 * 1024 + 1);
     base = gist.edit({ "big.csv": big });
@@ -492,7 +502,8 @@ describe("統合の途中で動いたとき", () => {
     let lost = false;
     vi.stubGlobal("fetch", (async (input, init) => {
       const url = new URL(String(input));
-      if (url.pathname.startsWith("/gists/")) return gist.rest(url, ALICE);
+      if (url.pathname.startsWith("/gists/"))
+        return gist.rest(url, ALICE, init);
       const response = await real(input, init);
       if (init?.method === "POST" && !lost) {
         lost = true;
@@ -521,7 +532,8 @@ describe("統合の途中で動いたとき", () => {
     const real = gist.fetcher;
     vi.stubGlobal("fetch", (async (input, init) => {
       const url = new URL(String(input));
-      if (url.pathname.startsWith("/gists/")) return gist.rest(url, ALICE);
+      if (url.pathname.startsWith("/gists/"))
+        return gist.rest(url, ALICE, init);
       const response = await real(input, init);
       if (init?.method === "POST") throw new TypeError("connection reset");
       return response;

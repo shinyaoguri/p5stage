@@ -48,7 +48,7 @@ export interface GitCommitInput {
    * 中身を送らずに残すファイル (ファイル名 → 既に Gist にある blob の SHA — #982)。
    *
    * REST の PATCH は送らなかったファイルを残すが、コミットのツリーは一式なので、書かなければ
-   * 消える。中身を受け取れないファイル (1MB 超) と、触れない作者自身の `LICENSE` をここで残す。
+   * 消える。中身を受け取れないファイル (1MB 超・テキストでない) と、触れない作者自身の `LICENSE` をここで残す。
    * `files` と名前が重なってはいけない。
    */
   readonly kept?: Readonly<Record<string, string>>;

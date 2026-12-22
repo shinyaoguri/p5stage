@@ -63,7 +63,7 @@ export interface SyncState {
   /**
    * 同期の間ずっとツリーに残すファイル。名前 → Gist にある blob の SHA (#1020)。
    *
-   * 1MB 超で中身を読めなかった作者のファイル。p5stage は中身を持たないので、版ごとに
+   * 中身を読めなかった作者のファイル (1MB 超・テキストでない)。p5stage は中身を持たないので、版ごとに
    * `OutboxExtras.kept` として写し、SHA だけでツリーへ入れる。
    */
   readonly kept: Readonly<Record<string, string>>;

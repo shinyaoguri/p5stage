@@ -120,7 +120,7 @@ beforeEach(() => {
     if (rest !== undefined) {
       restRequests.push(url.pathname);
       return (
-        gists.get(rest)?.rest(url, ALICE) ??
+        gists.get(rest)?.rest(url, ALICE, init) ??
         new Response("{}", { status: restStatus })
       );
     }
