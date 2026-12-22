@@ -70,7 +70,7 @@ const [page, studios] =
             ),
       ])
     : [{ items: [], next: null }, []];
-const cards = toSketchCards(page.items, assetsOrigin());
+const cards = toSketchCards(page.items, assetsOrigin(), !Astro.locals.hideLive);
 const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 
 /** 短すぎる・多すぎるので引かなかった語。0 件だったときの理由になる。 */

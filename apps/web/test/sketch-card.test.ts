@@ -65,7 +65,7 @@ function sketch(overrides: Partial<SketchWithOwner> = {}): SketchWithOwner {
 
 describe("toSketchCards", () => {
   it("作品ページへのリンクとサムネイルの絶対 URL を組む", () => {
-    const [card] = toSketchCards([sketch()], ORIGIN);
+    const [card] = toSketchCards([sketch()], ORIGIN, true);
 
     expect(card).toMatchObject({
       href: "/@shinyaoguri/AbCdEfGhIjKlMnOp",
@@ -93,7 +93,8 @@ describe("toSketchCards", () => {
           publishedMotionThumbnail: null,
         }),
       ],
-      ORIGIN
+      ORIGIN,
+      true
     );
 
     expect(card?.thumbnailUrl).toBe(`${ORIGIN}/t/AbCdEfGhIjKlMnOp/${FACE}.png`);
@@ -116,7 +117,8 @@ describe("toSketchCards", () => {
           publishedMotionThumbnail: null,
         }),
       ],
-      ORIGIN
+      ORIGIN,
+      true
     );
 
     expect(card?.live).toBe(true);
@@ -127,7 +129,11 @@ describe("toSketchCards", () => {
   });
 
   it("撮れていない作品はサムネイルを諦める", () => {
-    const [card] = toSketchCards([sketch({ thumbnailRevision: null })], ORIGIN);
+    const [card] = toSketchCards(
+      [sketch({ thumbnailRevision: null })],
+      ORIGIN,
+      true
+    );
 
     expect(card?.thumbnailUrl).toBeNull();
   });
@@ -135,7 +141,8 @@ describe("toSketchCards", () => {
   it("カードのどこにも Gist の ID を出さない (#445)", () => {
     const [card] = toSketchCards(
       [sketch({ motionThumbnail: { revision: REVISION, mime: "video/mp4" } })],
-      ORIGIN
+      ORIGIN,
+      true
     );
 
     expect(card?.motionUrl).not.toBeNull();
@@ -145,13 +152,13 @@ describe("toSketchCards", () => {
   });
 
   it("ライブでない作品には印を付けない", () => {
-    const [card] = toSketchCards([sketch()], ORIGIN);
+    const [card] = toSketchCards([sketch()], ORIGIN, true);
 
     expect(card?.live).toBe(false);
   });
 
   it("ライブ中の作品に印を付ける", () => {
-    const [card] = toSketchCards([sketch({ liveSince: NOW })], ORIGIN);
+    const [card] = toSketchCards([sketch({ liveSince: NOW })], ORIGIN, true);
 
     expect(card?.live).toBe(true);
   });
@@ -160,21 +167,22 @@ describe("toSketchCards", () => {
     // 一覧は公開作品しか引かないが、カードの組み立てでも同じ線を引く (ADR 0011)。
     const [card] = toSketchCards(
       [sketch({ liveSince: NOW, visibility: "unlisted" })],
-      ORIGIN
+      ORIGIN,
+      true
     );
 
     expect(card?.live).toBe(false);
   });
 
   it("配信オリジンが未設定でも一覧は成立する", () => {
-    const [card] = toSketchCards([sketch()], null);
+    const [card] = toSketchCards([sketch()], null, true);
 
     expect(card?.href).toBe("/@shinyaoguri/AbCdEfGhIjKlMnOp");
     expect(card?.thumbnailUrl).toBeNull();
   });
 
   it("公開作品は配信中の版を動かせる (U-3 / ADR 0040)", () => {
-    const [card] = toSketchCards([sketch()], ORIGIN);
+    const [card] = toSketchCards([sketch()], ORIGIN, true);
 
     expect(card?.playback).toEqual({
       sketchId: "AbCdEfGhIjKlMnOp",
@@ -193,7 +201,8 @@ describe("toSketchCards", () => {
           },
         }),
       ],
-      ORIGIN
+      ORIGIN,
+      true
     );
 
     expect(card?.playback?.layout).toBe("800,600,0,0,400,400");
@@ -202,7 +211,8 @@ describe("toSketchCards", () => {
   it("限定公開・未保存の作品は動かさない", () => {
     const [unlisted, unsaved] = toSketchCards(
       [sketch({ visibility: "unlisted" }), sketch({ currentRevision: null })],
-      ORIGIN
+      ORIGIN,
+      true
     );
 
     expect(unlisted?.playback).toBeNull();
@@ -216,7 +226,8 @@ describe("toSketchCards", () => {
     it("撮れていれば配信オリジンの絶対 URL を組む (静止画より古い版でもよい)", () => {
       const [card] = toSketchCards(
         [sketch({ motionThumbnail: motion })],
-        ORIGIN
+        ORIGIN,
+        true
       );
 
       expect(card?.motionUrl).toBe(`${ORIGIN}/t/AbCdEfGhIjKlMnOp/${OLDER}.mp4`);
@@ -225,7 +236,8 @@ describe("toSketchCards", () => {
     it("動画のあるカードはホバー再生しない", () => {
       const [card] = toSketchCards(
         [sketch({ motionThumbnail: motion })],
-        ORIGIN
+        ORIGIN,
+        true
       );
 
       expect(card?.playback).toBeNull();
@@ -237,11 +249,13 @@ describe("toSketchCards", () => {
           sketch(),
           sketch({ motionThumbnail: motion, thumbnailRevision: null }),
         ],
-        ORIGIN
+        ORIGIN,
+        true
       );
       const [noOrigin] = toSketchCards(
         [sketch({ motionThumbnail: motion })],
-        null
+        null,
+        true
       );
 
       expect(none?.motionUrl).toBeNull();
@@ -253,7 +267,8 @@ describe("toSketchCards", () => {
   it("Gist が消えた (凍結した) 作品にだけ印を付ける — サムネイルと再生はそのまま", () => {
     const [live, frozen] = toSketchCards(
       [sketch(), sketch({ id: "Frozen0000000000", gistDeletedAt: NOW })],
-      ORIGIN
+      ORIGIN,
+      true
     );
     expect(live?.frozen).toBe(false);
     expect(frozen?.frozen).toBe(true);
@@ -285,7 +300,8 @@ describe("toStudioLiveCards (「いま書いています」— #858 / ADR 0131)"
   it("公開の一覧では、スタジオのライブの旗が立っていても所属者向けの印を付けない", () => {
     const [card] = toSketchCards(
       [sketch({ visibility: "unlisted", studioLiveSince: NOW })],
-      ORIGIN
+      ORIGIN,
+      true
     );
 
     expect(card?.live).toBe(false);
@@ -296,7 +312,7 @@ describe("toStudioLiveCards (「いま書いています」— #858 / ADR 0131)"
 describe("hideCodeOfCard (コードを隠したピック — #273 / ADR 0055)", () => {
   it("作品ページへのリンクを外し、限定公開でも動きの在りかを渡す", () => {
     const unlisted = sketch({ visibility: "unlisted" });
-    const [card] = toSketchCards([unlisted], ORIGIN);
+    const [card] = toSketchCards([unlisted], ORIGIN, true);
     // 一覧では限定公開は動かさない (ADR 0040)。
     expect(card?.playback).toBeNull();
 
@@ -316,10 +332,28 @@ describe("hideCodeOfCard (コードを隠したピック — #273 / ADR 0055)", 
       visibility: "unlisted",
       motionThumbnail: { revision: REVISION, mime: "video/mp4" },
     });
-    const [card] = toSketchCards([moving], ORIGIN);
+    const [card] = toSketchCards([moving], ORIGIN, true);
     const hidden = hideCodeOfCard(card!, moving);
     expect(hidden.href).toBeNull();
     expect(hidden.motionUrl).not.toBeNull();
     expect(hidden.playback).toBeNull();
+  });
+});
+
+describe("ライブを見せない相手のカード (#1182)", () => {
+  it("カードは残し、印を外して、サムネイルと動かす版を作品の顔に戻す", () => {
+    const live = sketch({
+      liveSince: NOW,
+      currentRevision: "b".repeat(40),
+      publishedRevision: "a".repeat(40),
+    });
+    expect(toSketchCards([live], ORIGIN, true)[0]).toMatchObject({
+      live: true,
+      playback: { revision: "b".repeat(40) },
+    });
+    expect(toSketchCards([live], ORIGIN, false)[0]).toMatchObject({
+      live: false,
+      playback: { revision: "a".repeat(40) },
+    });
   });
 });

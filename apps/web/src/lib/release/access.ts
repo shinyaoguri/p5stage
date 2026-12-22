@@ -1,7 +1,6 @@
 import type { Environment } from "@p5stage/shared";
 
 import { env } from "cloudflare:workers";
-import type { ActiveSession } from "../session/store";
 import { releaseContext } from "./context";
 
 /**
@@ -21,6 +20,17 @@ export type StudioOperation =
   | "studio.create"
   | "studio.host";
 
+/**
+ * ライブの操作 (#1182)。終える・見せない・受付を切る操作は、段階によらず通すので種類を持たない。
+ *
+ * - `view` ライブ中であることと、その間の編集中の版を見る (未ログインでも)
+ * - `broadcast` 配信を始める。見られないライブは始められないので、視聴の段階も要る
+ */
+export type LiveOperation = "live.view" | "live.broadcast";
+
+/** 判定に使う利用者。確かめ終えたセッションの一部で、`ActiveSession` をそのまま渡せる。 */
+export type ReleaseSession = { readonly user: { readonly id: number } };
+
 export type Operation =
   | {
       kind:
@@ -29,7 +39,8 @@ export type Operation =
         | "stage.create"
         | "stage.copy"
         | "stage.uploadModel"
-        | StudioOperation;
+        | StudioOperation
+        | LiveOperation;
     }
   | {
       kind: "stage.edit" | "stage.save" | "own.view" | "own.export";
@@ -68,7 +79,7 @@ function isDeveloper(raw: unknown, id: number | undefined) {
  */
 export function canUseOperation(
   request: Request,
-  session: ActiveSession | null,
+  session: ReleaseSession | null,
   operation: Operation
 ): boolean {
   const context = releaseContext(
@@ -121,7 +132,32 @@ export function canUseOperation(
         offered(environment, phaseOf("studioParticipation")) &&
         offered(environment, phaseOf("studioHosting"))
       );
+    case "live.view":
+      return offered(environment, phaseOf("liveViewing"));
+    case "live.broadcast":
+      return (
+        id !== undefined &&
+        offered(environment, phaseOf("liveViewing")) &&
+        offered(environment, phaseOf("liveBroadcasting"))
+      );
     default:
       return false;
   }
+}
+
+/**
+ * 要求を持たない所 (Durable Object) からの同じ判定 (#1182)。要求先の代わりに、この Worker 自身の
+ * 正規の origin を使う。`userId` は、接続を開いたときに Worker がセッションから確かめた値だけを渡す。
+ */
+export function canUseOperationAs(
+  userId: number,
+  operation: Operation
+): boolean {
+  const origin = (env as unknown as Record<string, unknown>).PUBLIC_WEB_ORIGIN;
+  if (typeof origin !== "string" || !URL.canParse(origin)) return false;
+  return canUseOperation(
+    new Request(origin),
+    { user: { id: userId } },
+    operation
+  );
 }

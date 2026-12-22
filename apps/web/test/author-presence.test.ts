@@ -23,6 +23,7 @@ import {
   liveRequest,
   reactionNotice,
   reactionsNotice,
+  releaseNotice,
   revisionNotice,
 } from "../src/lib/live/message";
 import { PRESENCE_PING_SECONDS } from "../src/lib/live/presence";
@@ -583,5 +584,30 @@ describe("作業中の画像を止める (#919)", () => {
     expect(socket().sent).toEqual([]);
     socket().open();
     expect(socket().sent).toContain(liveFrameRequest(true));
+  });
+});
+
+describe("公開の段階の知らせ (#1182)", () => {
+  it("繋ぎ始めは許されているものとして始まり、知らせで狭まり、繋ぎ直すと戻る", () => {
+    const released: [boolean, boolean][] = [];
+    const presence = new AuthorPresence({
+      pingIntervalMs: PING_MS,
+      onRelease: (live, studio) => released.push([live, studio]),
+    });
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    expect(released).toEqual([[true, true]]);
+    socket().receive(releaseNotice(false, false));
+    socket().receive(releaseNotice(true, false));
+    expect(released.slice(1)).toEqual([
+      [false, false],
+      [true, false],
+    ]);
+
+    // 段階が開いた後の接続には知らせが来ないので、前の接続の答えを持ち越さない。
+    socket().drop();
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.instances).toHaveLength(2);
+    expect(released.at(-1)).toEqual([true, true]);
   });
 });

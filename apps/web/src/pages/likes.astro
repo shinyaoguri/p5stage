@@ -64,7 +64,7 @@ const page =
         LIKED_LIMIT,
         cursor.kind === "after" ? cursor.cursor : null
       );
-const cards = toSketchCards(page.items, assetsOrigin());
+const cards = toSketchCards(page.items, assetsOrigin(), !Astro.locals.hideLive);
 const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 ---
 

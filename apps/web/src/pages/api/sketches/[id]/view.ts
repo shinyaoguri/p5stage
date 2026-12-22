@@ -24,6 +24,7 @@ import {
   AuthConfigError,
   currentSession,
 } from "../../../../lib/session/context";
+import { liveSeenBy } from "../../../../lib/live/release";
 import { isSketchId } from "../../../../lib/sketches/id";
 import { getSketch } from "../../../../lib/sketches/store";
 import { visitorHash } from "../../../../lib/sketches/view-visitor";
@@ -107,8 +108,9 @@ export const POST: APIRoute = async ({ params, request, url }) => {
 
   const now = Date.now();
   // tombstone は「無い」扱い (getSketch が引かない)。
+  const sketch = await getSketch(env.DB, id);
   const plan = planView(
-    await getSketch(env.DB, id),
+    sketch && (await liveSeenBy(request, sketch)),
     await viewerId(request, now),
     userAgent
   );

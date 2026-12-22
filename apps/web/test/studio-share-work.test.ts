@@ -379,6 +379,8 @@ const EDITOR: ShareState = {
   studioShared: true,
   studioShareOff: false,
   studioAuto: false,
+  liveReleased: true,
+  studioReleased: true,
   saved: true,
 };
 

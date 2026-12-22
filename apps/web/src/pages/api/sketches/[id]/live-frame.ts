@@ -34,6 +34,7 @@ import {
 } from "../../../../lib/live/live-frame";
 import { checkLiveFrameRateLimit } from "../../../../lib/live/live-frame-rate-limit";
 import { readLiveFrame } from "../../../../lib/live/live-frame-store";
+import { liveAccess, liveUnavailable } from "../../../../lib/live/release";
 import { isSketchId } from "../../../../lib/sketches/id";
 import { getSketch } from "../../../../lib/sketches/store";
 import { studioTieFor } from "../../../../lib/studios/live-tie";
@@ -52,6 +53,8 @@ export const GET: APIRoute = async ({ request, params }) => {
   const now = Date.now();
   const auth = await requireSession(request, now);
   if ("response" in auth) return auth.response;
+  // 画像を見るのはスタジオの所属者だけなので、視聴とスタジオの閲覧の両方が要る (#1182)。
+  if (!liveAccess(request, auth.session).studioView) return notFound();
 
   const id = params.id ?? "";
   const sketch = isSketchId(id) ? await getSketch(env.DB, id) : null;
@@ -84,6 +87,9 @@ export const POST: APIRoute = async ({ request, params, url }) => {
   const auth = await requireSession(request, now);
   if ("response" in auth) return auth.response;
   const userId = auth.session.user.id;
+  if (!liveAccess(request, auth.session).studioBroadcast) {
+    return liveUnavailable();
+  }
 
   const limited = await checkLiveFrameRateLimit(
     env.LIVE_FRAME_RATE_LIMITER,

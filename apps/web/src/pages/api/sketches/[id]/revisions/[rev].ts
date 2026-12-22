@@ -16,6 +16,7 @@ import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
 import { jsonError } from "../../../../../lib/http/api";
+import { liveSeenBy } from "../../../../../lib/live/release";
 import {
   resolveRevisionContent,
   type RevisionContent,
@@ -83,7 +84,11 @@ export const GET: APIRoute = async ({ params, request }) => {
     content.source === "gist" || isSealedAt(sketch, content.createdAt);
   if (
     !sealed &&
-    !(await viewerSeesLatest(env.DB, sketch, await viewerIdOf(request)))
+    !(await viewerSeesLatest(
+      env.DB,
+      await liveSeenBy(request, sketch),
+      await viewerIdOf(request)
+    ))
   ) {
     return notFound();
   }

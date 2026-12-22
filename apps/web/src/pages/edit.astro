@@ -217,7 +217,7 @@ const presencePingMs = presenceTiming(
   import { StillSender } from "../scripts/sketch/still-sender";
   import { ReactionFeed } from "../scripts/sketch/reaction-feed";
   import { ReactionsToggle } from "../scripts/sketch/reactions-toggle";
-  import { ShareMenu } from "../scripts/sketch/share-menu";
+  import { isLiveReleased, ShareMenu } from "../scripts/sketch/share-menu";
   import { sealEditSession } from "../scripts/sketch/seal-edit";
   import {
     chooseStartingPoint,
@@ -1700,6 +1700,10 @@ const presencePingMs = presenceTiming(
     let studioShared = opened?.studioShared ?? false;
     /** このタブで「作業中の画像を撮らない」を選んでいるか (#919)。 */
     let liveFrameOff = false;
+    /** 公開の段階がライブを許しているか (#1182)。サーバが繋いでいる間に知らせる。 */
+    const released = { liveReleased: true, studioReleased: true };
+    const mayStartLive = (subject: ReturnType<typeof presenceSubject>) =>
+      canStartLive(subject) && isLiveReleased({ ...subject, ...released });
     /** 作業中だけの画像の切り替え (帯の左) と、初めてのときの案内 (#919)。 */
     const liveFrameControl = new LiveFrameControl({
       toolbar: warningHost,
@@ -1768,6 +1772,19 @@ const presencePingMs = presenceTiming(
       },
       onReactionsSetting: (enabled) => reactionsToggle.setEnabled(enabled),
       onReaction: (reaction) => reactionFeed.show(reaction),
+      onRelease: (live, studio) => {
+        released.liveReleased = live;
+        released.studioReleased = studio;
+        shareMenu.update(released);
+        // 選んでいたライブが許されなくなったら、選択ごと取り消す。書きかけのコードと保存は
+        // 触らない。
+        if (!liveWanted || mayStartLive(presenceSubject())) return;
+        setLiveWanted(false);
+        showToast(
+          "いまこの環境ではライブを続けられないので、ライブを終えました。編集と保存は続けられます",
+          "error"
+        );
+      },
     });
     /**
      * 開いた作品の状態が揃ったか。**揃うまでは繋ぐ作品を決めない。**
@@ -1795,7 +1812,7 @@ const presencePingMs = presenceTiming(
       const subject = presenceSubject();
       const target = presenceTarget(subject);
       const scope = liveScopeOf(subject);
-      liveWanted = live && target !== null && canStartLive(subject);
+      liveWanted = live && target !== null && mayStartLive(subject);
       if (target !== null) writeLiveWish(target, liveWanted ? scope : null);
       presence.setLive(liveWanted, scope);
       paintLive();
@@ -1837,7 +1854,7 @@ const presencePingMs = presenceTiming(
       // スタジオに見せていた回を、公開へ変えた途端に外へのライブにしない。
       const scope = liveScopeOf(subject);
       const remembered = target === null ? null : readLiveWish(target);
-      const keeps = remembered === scope && canStartLive(subject);
+      const keeps = remembered === scope && mayStartLive(subject);
       if (target !== null && remembered !== null && !keeps) {
         writeLiveWish(target, null);
       }

@@ -216,9 +216,10 @@ export function toHeadlineView(
 export async function loadHeadlineView(
   db: D1Database,
   userId: number,
-  thumbnailOrigin: string | null
+  thumbnailOrigin: string | null,
+  showLive: boolean
 ): Promise<HeadlineView | null> {
   const sketch = await getProfileHeadline(db, userId);
   if (sketch === null) return null;
-  return toHeadlineView(toSketchCards([sketch], thumbnailOrigin)[0]);
+  return toHeadlineView(toSketchCards([sketch], thumbnailOrigin, showLive)[0]);
 }

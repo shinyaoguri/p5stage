@@ -258,6 +258,11 @@ export interface AuthorPresenceOptions {
   onReactionsSetting?(enabled: boolean): void;
   /** 閲覧者がリアクションを送った。 */
   onReaction?(reaction: ReactionNotice): void;
+  /**
+   * 公開の段階がライブを許しているか (#1182)。外へのライブと、スタジオの所属者に見せることを
+   * 別に渡す。サーバは許していないときにだけ送るので、**繋ぎ始めるたびに両方 true から始まる**。
+   */
+  onRelease?(live: boolean, studio: boolean): void;
 }
 
 /**
@@ -369,6 +374,7 @@ export class AuthorPresence {
   }
 
   #connect(sketchId: string): void {
+    this.#options.onRelease?.(true, true);
     this.#emit("connecting");
 
     const offAtConnect = this.#studioShareOff;
@@ -410,6 +416,8 @@ export class AuthorPresence {
         this.#options.onViewers?.(message.live ? message.viewers : null);
       } else if (message?.type === "reactions") {
         this.#options.onReactionsSetting?.(message.accepting);
+      } else if (message?.type === "release") {
+        this.#options.onRelease?.(message.live, message.studio);
       } else if (message?.type === "reaction") {
         this.#options.onReaction?.(message);
       }

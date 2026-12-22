@@ -16,6 +16,9 @@
  * (`AUTHOR_CHANNEL_URL`)。確かめるのは繋ぐときの 1 回で、繋いだ後にログアウト
  * しても接続は切れない (ページを離れれば切れる)。
  *
+ * **配信の段階 (#1182) では接続を断らない。** 在席は編集の回の区切りにも使うので、始めてよいか
+ * だけを宛先に載せ、Durable Object がライブを選んでも始めない側に倒す。
+ *
  * 応答はどれもキャッシュに載らない (101 は載らず、断りは `no-store`)。
  */
 
@@ -34,6 +37,8 @@ import {
   readStudioShareOffFrom,
   canAttend,
 } from "../../../../../lib/live/presence";
+import { refuse } from "../../../../../lib/live/refuse";
+import { liveAccess } from "../../../../../lib/live/release";
 import { isSketchId } from "../../../../../lib/sketches/id";
 import { getSketch } from "../../../../../lib/sketches/store";
 
@@ -42,22 +47,6 @@ export const prerender = false;
 /** 見つからない。**他人のものだった場合もこれを返す** (存在を漏らさない)。 */
 function notFound(): Response {
   return jsonError(404, "not_found", "作品が見つかりません");
-}
-
-/**
- * 繋いだ直後に、理由を付けて閉じる。
- *
- * **ブラウザからは upgrade のステータスが読めない** (ADR 0017 の決定 5) ので、
- * 4xx で断るとエディタは「ライブにできない作品」と「障害」を区別できず、繋ぎ直しを
- * 投げ続ける。close code なら読めて、そこで止まれる。Durable Object は起こさない。
- */
-function refuse(code: number, reason: string): Response {
-  const pair = new WebSocketPair();
-  const client = pair[0];
-  const server = pair[1];
-  server.accept();
-  server.close(code, reason);
-  return new Response(null, { status: 101, webSocket: client });
 }
 
 export const GET: APIRoute = async ({ request, url, params }) => {
@@ -95,17 +84,21 @@ export const GET: APIRoute = async ({ request, url, params }) => {
 
   // 宛先だけを書き換えて渡す。ヘッダ (Upgrade など) は元の要求のまま。作者がこのタブで
   // 「この回はスタジオに見せない」(#859)・「作業中の画像を撮らない」(#919) を選んでいれば、
-  // それだけを宛先に載せ直す。
+  // それだけを宛先に載せ直す。ここで確かめた利用者と、ライブを始めてよいか (#1182) も載せる。
+  const access = liveAccess(request, auth.session);
   const channel = env.SKETCH_CHANNEL;
-  return channel
-    .get(channel.idFromName(id))
-    .fetch(
-      new Request(
-        authorChannelUrl(
-          readStudioShareOffFrom(request.url),
-          readLiveFrameOffFrom(request.url)
-        ),
-        request
-      )
-    );
+  return channel.get(channel.idFromName(id)).fetch(
+    new Request(
+      authorChannelUrl(
+        readStudioShareOffFrom(request.url),
+        readLiveFrameOffFrom(request.url),
+        {
+          userId: auth.session.user.id,
+          mayLive: access.broadcast,
+          mayStudioLive: access.studioBroadcast,
+        }
+      ),
+      request
+    )
+  );
 };

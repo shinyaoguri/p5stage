@@ -22,6 +22,7 @@ import {
   rejectForeignOrigin,
   requireSession,
 } from "../../../../lib/http/api";
+import { liveAccess } from "../../../../lib/live/release";
 import {
   getHeadlineChoice,
   HeadlineInputError,
@@ -76,6 +77,11 @@ export const PUT: APIRoute = async ({ request, url }) => {
     return jsonError(404, "not_found", "選べる作品が見つかりません");
   }
 
-  const headline = await loadHeadlineView(env.DB, userId, assetsOrigin());
+  const headline = await loadHeadlineView(
+    env.DB,
+    userId,
+    assetsOrigin(),
+    liveAccess(request, auth.session).view
+  );
   return Response.json({ sketchId, headline }, { headers: PRIVATE });
 };
