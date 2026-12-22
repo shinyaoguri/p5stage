@@ -11,6 +11,7 @@
  * - コピーを書けなければ控えに載せない
  * - 1MB 超で読めなかったファイルは、`raw_url` から読んだ blob の SHA だけで以後の版のツリーに残す。
  *   SHA が分からないファイルがある Gist は同期を始めない (#1020)
+ * - ファイルが 300 を超え、一覧に載りきらない Gist は同期を始めず、PATCH に残す (#1192)
  * - 区切った版は Gist に届くのを待たずに作品の顔になり、後から届いても顔は変わらない (#1173)
  * - 手動保存・提出の版は急ぎにする (#1017)
  */
@@ -42,11 +43,13 @@ import {
   type PushSaveDeps,
 } from "../src/lib/sketches/push-save";
 import {
+  chooseSaveRoute,
   hurryRevision,
   syncingKeptNames,
 } from "../src/lib/sketches/push-save-flow";
 import { revisionKey } from "../src/lib/sketches/revision-store";
 import { sealEdit } from "../src/lib/sketches/seal";
+import { getSketch } from "../src/lib/sketches/store";
 
 import { FakeGist, git } from "./helpers/fake-gist";
 import { asD1, migratedSqlite } from "./helpers/sqlite-d1";
@@ -187,6 +190,7 @@ function contentOf(
     files,
     truncated,
     truncatedBlobs,
+    fileListIncomplete: false,
     description: "作品 — p5stage",
     ownerId: ALICE,
     isPublic: false,
@@ -459,6 +463,74 @@ describe("UTF-8 でないファイルがある Gist (#1187)", () => {
     const revision = await save(base, { ...content.files, "a.js": "a\n" });
     await flush();
     expect(gist.show(revision, "sketch.js")).toBe(text);
+  });
+});
+
+describe("ファイルが 300 を超える Gist (#1192)", () => {
+  const API = "https://api.example";
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", (async (input, init) => {
+      const url = new URL(String(input));
+      if (url.origin === API) return gist.rest(url, ALICE, init);
+      return gist.fetcher(input, init);
+    }) as typeof fetch);
+    Object.assign(workerEnv, {
+      CONTENT: bucket,
+      GIST_PUSH_USER_IDS: String(ALICE),
+    });
+  });
+
+  /**
+   * p5stage が書いた 2 つと作者のファイルを合わせて `total` 件にする。版の ID を返す。
+   * 一覧からあふれるのは、名前順で最後の足したファイル。
+   */
+  function fill(total: number): string {
+    const extra = Object.fromEntries(
+      Array.from({ length: total - 4 }, (_, i) => [
+        `z${String(i).padStart(3, "0")}.js`,
+        "// z\n",
+      ])
+    );
+    const base = gist.edit({
+      ...extra,
+      [LICENSE_FILE]: LICENSE,
+      [titleFileName("作品")]: titleFileContent("作品"),
+    });
+    expect(gist.names(base)).toHaveLength(total);
+    return base;
+  }
+
+  const route = async (base: string) =>
+    chooseSaveRoute(
+      (await getSketch(db, "sk-push"))!,
+      GIST,
+      API,
+      "token",
+      base
+    );
+
+  it("一覧に載りきらなければ同期を始めず、PATCH で受ける", async () => {
+    const base = fill(301);
+    const content = await fetchGist(API, "token", GIST, ALICE);
+    expect(await startPushSync(deps, GIST, ALICE, content, base)).toEqual({
+      kind: "unsupported",
+    });
+    expect(await route(base)).toEqual({ kind: "patch" });
+    expect(await readSyncState(db, GIST)).toBeNull();
+    expect(objects.size).toBe(0);
+  });
+
+  it("ちょうど 300 なら同期を始め、届いた版からどのファイルも消えない", async () => {
+    const base = fill(300);
+    expect(await route(base)).toEqual({ kind: "push" });
+    const { files } = await fetchGist(API, "token", GIST, ALICE);
+    const revision = await save(base, { ...files, "sketch.js": "// 1\n" });
+    await flush();
+
+    expect(gist.tip()).toBe(revision);
+    expect(gist.names(revision)).toEqual(gist.names(base));
+    expect(gist.show(revision, "sketch.js")).toBe("// 1\n");
   });
 });
 

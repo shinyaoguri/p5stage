@@ -89,6 +89,13 @@ export interface GistContent extends GistRevision {
    * 読めなかったファイルはここに無い。
    */
   readonly truncatedBlobs: Readonly<Record<string, string>>;
+  /**
+   * Gist のファイルが 300 を超え、一覧に載りきらなかったか (#1192 / ADR 1192)。
+   *
+   * 真なら、`files` にも `truncated` にも**名前すら無いファイル**が Gist にある。ここに無い
+   * 名前を「Gist に無い」と読んで一式を書き直したり、名前の差分を取ったりしない。
+   */
+  readonly fileListIncomplete: boolean;
   readonly description: string;
   /**
    * 持ち主 (GitHub の数値 ID)。読めなければ null。
@@ -315,6 +322,8 @@ interface RawGist {
   description?: unknown;
   history?: unknown;
   files?: unknown;
+  /** 一覧に載りきらないファイルがあるか。1 ファイルの `truncated` とは別。 */
+  truncated?: unknown;
   owner?: unknown;
   public?: unknown;
 }
@@ -498,6 +507,7 @@ export async function parseGistContent(value: unknown): Promise<GistContent> {
     files,
     truncated,
     truncatedBlobs,
+    fileListIncomplete: gist.truncated === true,
     description: typeof gist.description === "string" ? gist.description : "",
     ownerId: parseOwnerId(gist.owner),
     // 読めなければ secret 扱い。**公開の側へは倒さない** (誤りが「意図しない公開」に

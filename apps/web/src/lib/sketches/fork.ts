@@ -10,6 +10,7 @@
  */
 
 import {
+  MAX_FILE_COUNT,
   MAX_USER_FILE_COUNT,
   validateSketchFiles,
   type SketchFiles,
@@ -56,12 +57,14 @@ export interface ForkSource {
   readonly files: SketchFiles;
   /** 中身を読めなかったファイル名 (`GistContent.truncated`)。 */
   readonly truncated: readonly string[];
+  /** 一覧に載りきらないファイルがあるか (`GistContent.fileListIncomplete`)。 */
+  readonly fileListIncomplete: boolean;
 }
 
 /**
  * 断る理由。呼び出し側は**種類で HTTP に移す** (文言で分岐させない)。
  *
- * - `incomplete` 中身を全部は読めなかった (1MB 超・テキストでない)
+ * - `incomplete` 中身を全部は読めなかった (1MB 超・テキストでない・300 ファイルを超える)
  * - `invalid_files` スケッチとして成り立たないファイル構成
  * - `invalid_manifest` assets.json が読めない・アセットとコードの名前がぶつかる
  * - `unknown_asset` 実体の無いアセットを参照している。**ここでは返さない** —
@@ -100,6 +103,14 @@ export type ForkDecision =
  * ので、確かめる相手の sha256 を `digests` に出して呼び出し側へ渡す。
  */
 export function planSketchFork(source: ForkSource): ForkDecision {
+  // 載った 300 に `LICENSE` とタイトルファイルが含まれると、下のファイル数の検査は通ってしまう (#1192)。
+  if (source.fileListIncomplete) {
+    return {
+      kind: "reject",
+      reason: "incomplete",
+      message: `元の Gist のファイルが ${MAX_FILE_COUNT} を超えていて全部は読み込めないため、この作品は派生させられません`,
+    };
+  }
   if (source.truncated.length > 0) {
     return {
       kind: "reject",

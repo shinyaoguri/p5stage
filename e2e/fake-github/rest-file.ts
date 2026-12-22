@@ -10,6 +10,8 @@
  *   `\u001b` と文字で書いてあるだけの所も `\^[` に変わる
  * - `Accept: application/vnd.github.base64+json` を付けると、どのファイルも元のバイト列の
  *   base64 で返る
+ *
+ * 一覧は 300 ファイルまで (`restFileList` — #1192)。
  */
 
 import { createHash } from "node:crypto";
@@ -74,6 +76,27 @@ function caret(text: string): string {
       // eslint-disable-next-line no-control-regex -- 書き換えの対象そのもの
       .replace(/[\x00-\x07\x0e-\x1f]/g, (char) => letter(char.charCodeAt(0)))
   );
+}
+
+/** REST が一覧に載せるファイル数の上限。 */
+const MAX_LISTED_FILES = 300;
+
+/**
+ * 一覧に載せる分。300 を超えると載るのは 300 までで、応答の最上位の `truncated` が true になる
+ * (#1192)。根拠は GitHub の文書 (https://docs.github.com/en/rest/gists/gists の Truncation)。
+ * どれが載るかは書かれていないので、Git のツリーと同じ名前順の先頭とみなす。
+ */
+export function restFileList<T>(entries: readonly (readonly [string, T])[]): {
+  readonly listed: readonly (readonly [string, T])[];
+  readonly truncated: boolean;
+} {
+  if (entries.length <= MAX_LISTED_FILES) {
+    return { listed: entries, truncated: false };
+  }
+  const sorted = [...entries].sort(([a], [b]) =>
+    Buffer.compare(Buffer.from(a), Buffer.from(b))
+  );
+  return { listed: sorted.slice(0, MAX_LISTED_FILES), truncated: true };
 }
 
 /** 1 ファイルの応答。1MB を超える分は切り詰める。 */

@@ -137,6 +137,7 @@ const presencePingMs = presenceTiming(
     ASSET_MANIFEST_FILE,
     assetUrlsForFiles,
     isTransitionId,
+    MAX_FILE_COUNT,
     readAssetManifest,
     shortcutAction,
     thumbnailPath,
@@ -502,6 +503,13 @@ const presencePingMs = presenceTiming(
       warnings.set(
         "truncated",
         `次のファイルは、大きすぎるかテキストでないため読み込めませんでした。Gist にはそのまま残ります: ${opened.truncated.join(", ")}`
+      );
+    }
+    // 名前も分からないファイルが Gist にある (#1192)。足す・消す保存はサーバが断る。
+    if (opened !== null && opened.fileListIncomplete) {
+      warnings.set(
+        "file-list",
+        `Gist のファイルが ${MAX_FILE_COUNT} を超えているため、一部だけを読み込みました。残りは Gist にそのまま残ります。中身の編集は保存できますが、ファイルの追加・削除・名前の変更は、GitHub で ${MAX_FILE_COUNT} 以下に減らすまで保存できません`
       );
     }
     if (manifest !== null && !manifest.ok) {
@@ -1023,6 +1031,7 @@ const presencePingMs = presenceTiming(
             hasUnsavedChanges: () =>
               saver.hasUnsentChanges || saver.state.status === "saving",
             omittedNames: () => opened?.truncated ?? [],
+            fileListIncomplete: () => opened?.fileListIncomplete ?? false,
             notify: (message, type) => showToast(message, type),
           }),
         // 撮影モードの出入り (#891 / ADR 0135)。もう一度押すと抜ける。
@@ -1448,6 +1457,14 @@ const presencePingMs = presenceTiming(
       if (latest.truncated.length > 0) {
         showToast(
           `最新の版に読み込めないファイル (大きすぎるか、テキストでないもの) があるため、合わせられません: ${latest.truncated.join(", ")}`,
+          "error"
+        );
+        return;
+      }
+      // 載っていないだけのファイルを、最新の版で消されたと取り違える (#1192)。
+      if (latest.fileListIncomplete) {
+        showToast(
+          `最新の版のファイルが ${MAX_FILE_COUNT} を超えていて全部は読み込めないため、合わせられません`,
           "error"
         );
         return;

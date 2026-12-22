@@ -158,12 +158,8 @@ export async function fetchGistTree(
     throw new GistError("api", "GitHub が別の版を返しました");
   }
 
-  const raw = body as {
-    readonly files: Readonly<Record<string, unknown>>;
-    readonly truncated?: unknown;
-  };
-  // 一覧に載りきらないファイルがある。
-  if (raw.truncated === true) return null;
+  if (content.fileListIncomplete) return null;
+  const raw = body as { readonly files: Readonly<Record<string, unknown>> };
 
   const files: Record<string, string> = {};
   const unreadable: Record<string, string> = {};

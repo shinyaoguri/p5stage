@@ -122,6 +122,8 @@ export interface OpenedSketch {
   readonly files: SketchFiles | null;
   /** 中身を読めなかったファイル名 (大きすぎるか、テキストでないもの)。 */
   readonly truncated: readonly string[];
+  /** Gist のファイルが 300 を超え、読み込めたのがその一部か (#1192)。読めなければ false。 */
+  readonly fileListIncomplete: boolean;
   /**
    * 開いた中身の版 (Gist のリビジョン)。まだ一度も保存していなければ null。
    *
@@ -259,6 +261,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     gist?: SavedGist | null;
     files?: SketchFiles | null;
     truncated?: string[];
+    fileListIncomplete?: unknown;
     sketch?: {
       title?: string;
       description?: string;
@@ -293,6 +296,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     gist: body.gist ?? null,
     files: body.files ?? null,
     truncated: body.truncated ?? [],
+    fileListIncomplete: body.fileListIncomplete === true,
     revision: typeof revision === "string" && revision !== "" ? revision : null,
     title: typeof title === "string" && title !== "" ? title : null,
     description: typeof description === "string" ? description : "",

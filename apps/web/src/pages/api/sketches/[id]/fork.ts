@@ -122,7 +122,13 @@ async function readParent(
     }
     // コピーに載らない大きなファイルは、REST から読んだときと同じく名前で返し、派生を断る
     // (黙って落とした派生を作らない — #1020)。
-    return { revision: currentRevision, files, truncated: kept };
+    // 一覧に載りきらない Gist は同期を始めない (`startPushSync` — #1192)。
+    return {
+      revision: currentRevision,
+      files,
+      truncated: kept,
+      fileListIncomplete: false,
+    };
   }
   return fetchGist(githubOrigins().api, token, gistId, ownerId);
 }
@@ -248,6 +254,8 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       revision: parent.publishedRevision,
       files: face,
       truncated: [],
+      // 顔のコピーに欠けの印は無い。今の Gist が欠けていれば、顔も欠けているとみなす (#1192)。
+      fileListIncomplete: source.fileListIncomplete,
     };
   }
 
@@ -336,6 +344,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       files: source.files,
       truncated: [],
       truncatedBlobs: {},
+      fileListIncomplete: false,
       description: gistDescription(title),
       ownerId: auth.session.user.id,
       isPublic,

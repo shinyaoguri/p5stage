@@ -10,7 +10,11 @@ import { join } from "node:path";
 
 import { afterEach } from "vitest";
 
-import { restFile, wantsBase64 } from "../../../../e2e/fake-github/rest-file";
+import {
+  restFile,
+  restFileList,
+  wantsBase64,
+} from "../../../../e2e/fake-github/rest-file";
 import { concatBytes } from "../../src/lib/github/git-objects";
 import { FLUSH_PKT, pktLine } from "../../src/lib/github/git-protocol";
 
@@ -142,17 +146,26 @@ export class FakeGist {
       const start = (Number(url.searchParams.get("page")) - 1) * size;
       return Response.json(history.slice(start, start + size));
     }
-    const files = Object.fromEntries(
+    const { listed, truncated } = restFileList(
       git(this.bare, ["ls-tree", "-z", at])
         .toString()
         .split("\0")
         .filter((line) => line !== "")
-        .map((line) => {
+        .map((line): [string, string] => {
           const [, sha, name] = /^\S+ blob (\S+)\t(.*)$/.exec(line)!;
-          const body = git(this.bare, ["cat-file", "blob", sha!]);
-          const rawUrl = `https://gist.example/x/${this.id}/raw/${sha}/${name}`;
-          return [name, restFile(body, rawUrl, { base64 })];
+          return [name!, sha!];
         })
+    );
+    // 同じ中身は 1 回だけ読む (300 ファイルの Gist で git を 300 回起こさない)。
+    const bodies = new Map<string, Buffer>();
+    const files = Object.fromEntries(
+      listed.map(([name, sha]) => {
+        const body =
+          bodies.get(sha) ?? git(this.bare, ["cat-file", "blob", sha]);
+        bodies.set(sha, body);
+        const rawUrl = `https://gist.example/x/${this.id}/raw/${sha}/${name}`;
+        return [name, restFile(body, rawUrl, { base64 })];
+      })
     );
     return Response.json({
       id: this.id,
@@ -161,6 +174,7 @@ export class FakeGist {
       public: false,
       description: "",
       files,
+      truncated,
       history,
     });
   }

@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   UNSAVED_NOTICE,
+  LIST_INCOMPLETE_NOTICE,
   downloadNotices,
   downloadSketchArchive,
   type SketchDownloadOptions,
@@ -30,6 +31,7 @@ function run(
     sketchId: () => "sk-1",
     hasUnsavedChanges: () => false,
     omittedNames: () => [],
+    fileListIncomplete: () => false,
     notify: (message, type) => notices.push([type, message]),
     save: (url, name) => saved.push([url, name]),
     fetch: (async (input: RequestInfo | URL) => {
@@ -43,9 +45,18 @@ function run(
 
 describe("downloadNotices", () => {
   it("未保存の変更と、Gist にだけあるファイルを知らせる", () => {
-    expect(downloadNotices({ unsaved: false, omitted: [] })).toEqual([]);
     expect(
-      downloadNotices({ unsaved: true, omitted: ["big.csv", "huge.json"] })
+      downloadNotices({ unsaved: false, omitted: [], listIncomplete: false })
+    ).toEqual([]);
+    expect(
+      downloadNotices({ unsaved: false, omitted: [], listIncomplete: true })
+    ).toEqual([LIST_INCOMPLETE_NOTICE]);
+    expect(
+      downloadNotices({
+        unsaved: true,
+        omitted: ["big.csv", "huge.json"],
+        listIncomplete: false,
+      })
     ).toEqual([
       UNSAVED_NOTICE,
       "Gist にだけあるファイル (大きすぎるか、テキストでないもの) は含みません: big.csv, huge.json",

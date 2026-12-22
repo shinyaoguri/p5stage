@@ -17,6 +17,7 @@ import {
   replaceableNames,
   titleFileContent,
   titleFileName,
+  unsafeNameChanges,
   unsavableFileNames,
 } from "../src/lib/sketches/gist-payload";
 
@@ -229,6 +230,32 @@ describe("replaceableNames", () => {
         { title: TITLE, previousNames: names }
       )
     ).not.toHaveProperty("big.csv");
+  });
+});
+
+describe("unsafeNameChanges (一覧に載りきらない Gist — #1192)", () => {
+  const listed = { "a.js": "a", "b.js": "b" };
+
+  it("足した・消した名前を返し、中身だけの編集は通す", () => {
+    const current = { files: listed, fileListIncomplete: true };
+    expect(unsafeNameChanges({ ...listed, "a.js": "A" }, current)).toEqual([]);
+    expect(unsafeNameChanges({ ...listed, "z.js": "z" }, current)).toEqual([
+      "z.js",
+    ]);
+    // 名前の変更は、足すのと消すのの両方。
+    expect(unsafeNameChanges({ "a.js": "a", "c.js": "b" }, current)).toEqual([
+      "c.js",
+      "b.js",
+    ]);
+  });
+
+  it("全部載っている Gist では何も断らない", () => {
+    expect(
+      unsafeNameChanges(
+        { "c.js": "c" },
+        { files: listed, fileListIncomplete: false }
+      )
+    ).toEqual([]);
   });
 });
 
