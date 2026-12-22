@@ -1,5 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
-import { openEditor, replaceEditorContent, openFile, addFile } from "./helpers";
+import {
+  openEditor,
+  replaceEditorContent,
+  openFile,
+  addFile,
+  lastLineTop,
+  settledLastLineTop,
+} from "./helpers";
 
 async function show(page: Page) {
   await page.locator("#reference-open").click();
@@ -23,16 +30,7 @@ test("初回に資料だけを遅延取得し、検索・固定とコードの�
   const before = await stage.boundingBox();
   const last = page.locator("#editor .view-line").last();
   await expect(last).toContainText("ABC");
-  await page.evaluate(() => document.fonts.ready);
-  // Monaco が末尾までスクロールし終えた時点を基準にする。
-  let y = -1;
-  await expect
-    .poll(async () => {
-      const previous = y;
-      y = (await last.boundingBox())!.y;
-      return previous === y;
-    })
-    .toBe(true);
+  const y = await settledLastLineTop(page);
   expect(requests.filter((r) => r.includes("p5-reference"))).toEqual([]);
   await show(page);
   const query = page.locator("#reference-query");
@@ -58,7 +56,7 @@ test("初回に資料だけを遅延取得し、検索・固定とコードの�
     "true"
   );
   await input.evaluate((el) => el.focus());
-  await expect.poll(async () => (await last.boundingBox())!.y).toBe(y);
+  await expect.poll(() => lastLineTop(page)).toBe(y);
   await page.keyboard.press("z");
   await expect(last).toContainText("ABz");
   await expect(
