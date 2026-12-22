@@ -138,6 +138,12 @@ describe("配る版の選び方", () => {
     expect(choose("", at(A), source([A, B]))).toMatchObject({ sha: B });
   });
 
+  it("読み取り元が本番の版も返しても、Dev に出ている版を基準にする", () => {
+    // deploy-plan.mjs の fromGitHub は、本番の版を返す deployed も持つ。
+    const production = { ...source(main), deployed: () => D };
+    expect(choose("", at(A), production)).toMatchObject({ go: true, sha: D });
+  });
+
   it("古い版へ戻さず、同じ版も配り直さない", () => {
     expect(choose("", at(C), source([A, B, C])).go).toBe(false);
     expect(choose("", at(D), source(main)).go).toBe(false);

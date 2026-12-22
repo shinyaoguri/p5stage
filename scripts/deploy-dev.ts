@@ -132,8 +132,10 @@ export function choose(
     freeze: undefined,
     now: new Date(),
     requested,
+    // source をまとめて渡さない。fromGitHub は本番の版を返す deployed も持ち、Dev の版を上書きする。
     deployed: () => state.deployed,
-    ...source,
+    history: source.history,
+    passed: source.passed,
   });
 }
 
