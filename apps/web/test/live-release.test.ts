@@ -37,7 +37,7 @@ vi.mock("cloudflare:workers", () => ({
 let viewer: number | null = null;
 vi.mock("../src/lib/session/context", () => ({
   AuthConfigError: class extends Error {},
-  githubOrigins: () => ({ api: "", web: "" }),
+  githubOrigins: () => ({ api: "https://github.test", web: "" }),
   currentSession: async () =>
     viewer === null
       ? null
@@ -239,6 +239,7 @@ async function call(
     type?: string;
     params?: Record<string, string>;
     websocket?: boolean;
+    userAgent?: string;
   } = {}
 ): Promise<Response> {
   viewer = as;
@@ -252,6 +253,8 @@ async function call(
   const headers: Record<string, string> = { Origin: url.origin };
   if (options.type !== undefined) headers["Content-Type"] = options.type;
   if (options.websocket) headers.Upgrade = "websocket";
+  if (options.userAgent !== undefined)
+    headers["User-Agent"] = options.userAgent;
   const request = new Request(url, {
     method,
     headers,
@@ -417,6 +420,97 @@ describe("視聴の段階を戻した要求", () => {
     expect((await call("[id]/like.ts", "PUT", OUTSIDER)).status).toBe(409);
     OPEN();
     expect((await call("[id]/like.ts", "PUT", OUTSIDER)).status).toBe(200);
+  });
+
+  it("編集中の版は、中身を直接求めても返さない", async () => {
+    Object.assign(env, {
+      CONTENT: { get: async () => new Response('{"sketch.js":"draw"}') },
+    });
+    const read = (as: number | null) =>
+      call("[id]/revisions/[rev].ts", "GET", as, { params: { rev: EDITING } });
+    expect((await read(OUTSIDER)).status).toBe(404);
+    expect((await read(AUTHOR)).status).toBe(200);
+    OPEN();
+    const shown = await read(OUTSIDER);
+    expect(shown.status).toBe(200);
+    expect(shown.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("版の履歴に、編集中の版を並べない", async () => {
+    sql.exec(
+      `INSERT INTO gist_revisions (gist_id, revision, created_at) VALUES ('gist', '${FACE}', 1);
+       UPDATE sketches SET sealed_through = 1`
+    );
+    const list = async () => {
+      const response = await call("[id]/revisions/index.ts", "GET", OUTSIDER, {
+        query: "?limit=1",
+      });
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        revisions: { revision: string }[];
+      };
+      return {
+        shown: body.revisions.map(({ revision }) => revision),
+        cache: response.headers.get("cache-control"),
+      };
+    };
+    expect(await list()).toEqual({ shown: [FACE], cache: "private, no-store" });
+    OPEN();
+    expect(await list()).toEqual({
+      shown: [EDITING],
+      cache: "public, max-age=60",
+    });
+  });
+
+  it("まだ公開された版の無い作品の閲覧を数えない", async () => {
+    const counted: unknown[] = [];
+    Object.assign(env, {
+      GITHUB_CLIENT_SECRET: "dummy",
+      SKETCH_VIEWS: { writeDataPoint: (point: unknown) => counted.push(point) },
+    });
+    sql.exec("UPDATE sketches SET published_revision = NULL");
+    const view = () =>
+      call("[id]/view.ts", "POST", OUTSIDER, { userAgent: "Mozilla/5.0" });
+    await view();
+    expect(counted).toHaveLength(0);
+    OPEN();
+    await view();
+    expect(counted).toHaveLength(1);
+  });
+
+  it("派生の元に、編集中の版を渡さない", async () => {
+    const gistId = "d".repeat(32);
+    sql.exec(
+      `UPDATE sketches SET published_revision = NULL, gist_id = '${gistId}'`
+    );
+    // 作者の Gist の今の版。段階が開いていれば、その先 (派生の作成) へ進む。
+    const github = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (_url, init) =>
+        init?.method === "GET"
+          ? Response.json({
+              id: gistId,
+              html_url: "https://github.test/gist",
+              owner: { id: AUTHOR },
+              history: [{ version: EDITING }],
+              files: {
+                "index.html": { content: "<script src=sketch.js></script>" },
+                "sketch.js": { content: "function draw() {}" },
+              },
+            })
+          : new Response(null, { status: 503 })
+      );
+    const code = async () => {
+      const response = await call("[id]/fork.ts", "POST", OUTSIDER);
+      return ((await response.json()) as { error?: string }).error;
+    };
+    const created = () =>
+      github.mock.calls.filter(([, init]) => init?.method === "POST").length;
+    expect(await code()).toBe("not_saved");
+    expect(created()).toBe(0);
+    OPEN();
+    expect(await code()).not.toBe("not_saved");
+    expect(created()).toBe(1);
   });
 
   it("配信の段階だけを進めても、始められない", async () => {

@@ -2,7 +2,7 @@ import { releaseContext as actual } from "../../apps/web/src/lib/release/context
 import { FAKE_VIEWER } from "../fake-github/viewer";
 
 /**
- * 替える値を要求から読む。**ヘッダーか、同じ名前の cookie。** ブラウザの WebSocket の握手には
+ * 替える値を要求から読む。**ヘッダーか、同じ名前の cookie。** ブラウザの WebSocket のハンドシェイクには
  * `setExtraHTTPHeaders` のヘッダーが付かないので、ライブ (#1182) の試験は cookie で渡す。
  */
 function readOverride(request: Request, name: string): string | null {

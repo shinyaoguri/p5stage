@@ -2,7 +2,7 @@
  * ライブの公開判定 (#1182)。
  *
  * 環境と段階はローカル専用のビルドでだけ要求ごとに替える (`fixtures/release-context.ts`)。ライブは
- * WebSocket も使うので、ヘッダーではなく cookie で渡す (握手には追加のヘッダーが付かない)。
+ * WebSocket も使うので、ヘッダーではなく cookie で渡す (ハンドシェイクには追加のヘッダーが付かない)。
  *
  * API の全部の操作と、配信中に段階を戻した後の Durable Object の振る舞いは
  * `apps/web/test/live-release.test.ts` が見る。ここでは画面の入口・直接 URL・キャッシュ・本物の
