@@ -22,14 +22,19 @@ import {
 import { STUDIO_LIST_PATH } from "../../lib/studios/listing";
 import { studioPath } from "../../lib/studios/paths";
 import { listStudiosForUser } from "../../lib/studios/store";
-import { currentSession } from "../../lib/session/context";
+import { studioAccess } from "../../lib/studios/release";
 
 export const prerender = false;
 
 // 描く前に決める。ログインしているかどうかで中身が変わるので、未ログインの姿も載せない。
 Astro.response.headers.set("Cache-Control", "private, no-store");
 
-const session = await currentSession(Astro.request, Date.now());
+const { session, browse, host } = await studioAccess(Astro.request);
+if (!browse)
+  return new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "private, no-store" },
+  });
 
 // 未ログインには何も引かない。ログインの入口はヘッダーにあり、済ませるとここへ戻る。
 if (session === null) {
@@ -90,38 +95,44 @@ const sections: {
           </section>
         ))}
 
-        <section class="studio-section">
-          <h2>スタジオを作る</h2>
-          <form id="studio-create-form" class="studio-form">
-            <label>
-              <span>タイトル</span>
-              <input
-                class="field"
-                name="title"
-                required
-                maxlength={STUDIO_TITLE_MAX_LENGTH}
-                placeholder="例: クリエイティブコーディング入門"
-              />
-            </label>
-            <label>
-              <span>説明 (任意)</span>
-              <textarea
-                class="field"
-                name="description"
-                rows="4"
-                maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
-                placeholder="例: 2027 前期の授業 / 12/14 開催のワークショップ"
-              />
-            </label>
-            <MarkdownHint />
-            <div class="studio-actions">
-              <button class="button button-primary" type="submit">
-                作る
-              </button>
-              <p class="studio-status" data-form-status role="status"></p>
-            </div>
-          </form>
-        </section>
+        {host ? (
+          <section class="studio-section">
+            <h2>スタジオを作る</h2>
+            <form id="studio-create-form" class="studio-form">
+              <label>
+                <span>タイトル</span>
+                <input
+                  class="field"
+                  name="title"
+                  required
+                  maxlength={STUDIO_TITLE_MAX_LENGTH}
+                  placeholder="例: クリエイティブコーディング入門"
+                />
+              </label>
+              <label>
+                <span>説明 (任意)</span>
+                <textarea
+                  class="field"
+                  name="description"
+                  rows="4"
+                  maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
+                  placeholder="例: 2027 前期の授業 / 12/14 開催のワークショップ"
+                />
+              </label>
+              <MarkdownHint />
+              <div class="studio-actions">
+                <button class="button button-primary" type="submit">
+                  作る
+                </button>
+                <p class="studio-status" data-form-status role="status"></p>
+              </div>
+            </form>
+          </section>
+        ) : (
+          <p class="empty" id="studios-create-unavailable">
+            この環境では、新しいスタジオを作れません。
+          </p>
+        )}
       </Fragment>
     )}
   </main>

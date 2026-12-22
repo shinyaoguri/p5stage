@@ -22,6 +22,7 @@ import {
   gistCloneFileName,
 } from "../../../../lib/studios/gist-clone";
 import { isStudioId } from "../../../../lib/studios/id";
+import { studioUnavailable } from "../../../../lib/studios/release";
 import { gistScope } from "../../../../lib/sketches/gist-binding";
 import { listGistCloneTargets } from "../../../../lib/studios/store";
 
@@ -35,6 +36,8 @@ export const GET: APIRoute = async ({ request, url, params }) => {
   const now = Date.now();
   const auth = await requireSession(request, now);
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.host");
+  if (closed !== null) return closed;
 
   const id = params.id ?? "";
   // 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。

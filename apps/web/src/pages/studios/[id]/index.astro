@@ -64,7 +64,7 @@ import {
 import { MEMBER_NAME_MAX_LENGTH } from "../../../lib/studios/input";
 import { renderDescription } from "../../../lib/studios/markdown";
 import { loadStudioPage } from "../../../lib/studios/store";
-import { currentSession } from "../../../lib/session/context";
+import { studioAccess } from "../../../lib/studios/release";
 import { toSketchCards } from "../../../lib/sketches/card";
 import "../../../styles/dialog.css";
 import "../../../styles/markdown.css";
@@ -85,7 +85,8 @@ const id = Astro.params.id ?? "";
 if (!isStudioId(id)) return notFound();
 
 const now = Date.now();
-const session = await currentSession(Astro.request, now);
+const { session, browse, host: hosting } = await studioAccess(Astro.request);
+if (!browse) return notFound();
 const viewerId = session?.user.id ?? null;
 const page = await loadStudioPage(env.DB, id, viewerId);
 if (page === null) return notFound();
@@ -93,6 +94,8 @@ if (page === null) return notFound();
 const studio = page.studio;
 const role = page.role;
 const manage = canManageStudio(role);
+// 主催の操作をこの環境で提供しているか (#1172)。招待と、書き換える操作の口だけを外す。
+const hostable = manage && hosting;
 const archived = studio.archivedAt !== null;
 /** 範囲のチップの文言 (ADR 0116)。 */
 const VISIBILITY_CHIP = {
@@ -236,7 +239,7 @@ const memberGroups = [
         <h1 id="studio-title">{studio.title}</h1>
         {manage && (
           <div class="studio-host-bar" id="studio-host-bar">
-            {inviteUrl !== null && (
+            {hostable && inviteUrl !== null && (
               <div class="studio-invite-copy" id="studio-invite" data-invite>
                 <input
                   class="field field-dense studio-invite-url"
@@ -407,7 +410,7 @@ const memberGroups = [
         <h2>コレクション</h2>
         {folders.length === 0 ? (
           <p class="empty">
-            {manage
+            {hostable
               ? "コレクションはまだありません。下の「コレクションを足す」から、お題や回ごとに作ってください。"
               : "コレクションはまだありません。"}
           </p>
@@ -415,7 +418,7 @@ const memberGroups = [
           <CollectionFolderList folders={folders} />
         )}
 
-        {manage && (
+        {hostable && (
           <Fragment>
             <div class="collection-create">
               <button

@@ -273,13 +273,18 @@ async function serveWeb(
     // トップ・作者の棚と共通ナビは同じ条件。匿名で見える環境ではセッションを引かない。
     const restricted =
       !url.pathname.startsWith("/api/") &&
-      !canUseOperation(request, null, { kind: "stage.view" });
-    if (restricted) {
-      locals.hideStages = !canUseOperation(
-        request,
-        await currentSession(request, Date.now()),
-        { kind: "stage.view" }
+      !(
+        canUseOperation(request, null, { kind: "stage.view" }) &&
+        canUseOperation(request, null, { kind: "studio.view" })
       );
+    if (restricted) {
+      const session = await currentSession(request, Date.now());
+      locals.hideStages = !canUseOperation(request, session, {
+        kind: "stage.view",
+      });
+      locals.hideStudios = !canUseOperation(request, session, {
+        kind: "studio.view",
+      });
     }
     const response = withRuntimeCsp(await next(), url, "web", locals);
     if (!restricted) return response;

@@ -25,6 +25,7 @@ import {
   StudioInputError,
 } from "../../../../lib/studios/input";
 import { studioPath } from "../../../../lib/studios/paths";
+import { studioUnavailable } from "../../../../lib/studios/release";
 import {
   joinByInviteToken,
   joinOpenStudio,
@@ -53,6 +54,8 @@ export const POST: APIRoute = async ({ request, url, params }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.participate");
+  if (closed !== null) return closed;
 
   const id = params.id ?? "";
   if (!isStudioId(id)) return invalidInvite();

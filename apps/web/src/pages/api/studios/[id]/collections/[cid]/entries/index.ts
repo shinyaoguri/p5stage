@@ -51,6 +51,7 @@ import {
   parseHideCode,
   parseSketchReference,
 } from "../../../../../../../lib/studios/input";
+import { studioUnavailable } from "../../../../../../../lib/studios/release";
 import {
   getEntryContext,
   upsertEntry,
@@ -145,6 +146,8 @@ export const POST: APIRoute = async ({ request, url, params }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.participate");
+  if (closed !== null) return closed;
   const userId = auth.session.user.id;
 
   const terms = await requireTermsAccepted(auth.session);
@@ -186,6 +189,11 @@ export const POST: APIRoute = async ({ request, url, params }) => {
   const now = Date.now();
   const decision = decide(context, userId, sketch, now);
   if (!decision.allowed) return refusal(decision.reason, context);
+  // 主催が置くピックは主催の操作。メンバーの提出と段階を分ける (#1172)。
+  if (decision.kind === "pick") {
+    const hosting = studioUnavailable(request, auth.session, "studio.host");
+    if (hosting !== null) return hosting;
+  }
 
   // コードを隠せるのは、限定公開の作品の主催のピックだけ (#273 / ADR 0055 の決定 3)。
   if (hideCode && !canHideCode(decision.kind, sketch.visibility)) {

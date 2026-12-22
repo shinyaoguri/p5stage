@@ -32,7 +32,7 @@ import {
   getMembershipRole,
   studioSharesWork,
 } from "../../../../lib/studios/store";
-import { currentSession } from "../../../../lib/session/context";
+import { studioAccess } from "../../../../lib/studios/release";
 import "../../../../styles/studio-forms.css";
 
 export const prerender = false;
@@ -50,10 +50,12 @@ const token = Astro.params.token ?? "";
 // 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。
 if (!isStudioId(id) || !isInviteToken(token)) return notFound();
 
+const { session, browse } = await studioAccess(Astro.request);
+if (!browse) return notFound();
+
 const target = await getInviteTarget(env.DB, id, token);
 if (target === null) return notFound();
 
-const session = await currentSession(Astro.request, Date.now());
 const role =
   session === null
     ? null

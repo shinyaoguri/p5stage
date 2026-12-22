@@ -198,7 +198,11 @@ Gist (凍結のものを除く) を種と同じ版で持っているので、サ
 
 ステージの公開判定 (#1137) は、Playwright 用の `e2e/astro.config.mjs` からだけ
 `e2e/fixtures/release-context.ts` を組み込む。ローカルの接続先を照合した後にテストごとに
-環境・開発者指定・制作の段階を変える。セッション・規約・所有権の検査は通常どおり行う。
+環境・開発者指定・制作の段階を変える。スタジオ (#1172) も同じ仕組みで、参加と主催の段階を
+`X-Test-Participation`・`X-Test-Hosting` で別々に変える。
+セッション・規約・所有権・所属の検査は通常どおり行う。
+スタジオの API を足したら `apps/web/test/studio-release.test.ts` の表に、止まる段階を書く
+(表に無いハンドラがあると落ちる)。
 配信用のビルドはこの設定を読まない。Dev・Beta の入口の制限と実際のオリジンの照合は
 `apps/web/test/environment.test.ts` と `apps/web/test/release-access.test.ts` で確かめる。
 

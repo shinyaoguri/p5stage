@@ -26,7 +26,7 @@ import {
   studioPath,
 } from "../../../../../lib/studios/paths";
 import { loadCollectionLineage } from "../../../../../lib/studios/store";
-import { currentSession } from "../../../../../lib/session/context";
+import { studioAccess } from "../../../../../lib/studios/release";
 
 export const prerender = false;
 
@@ -43,7 +43,8 @@ const cid = Astro.params.cid ?? "";
 // 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。
 if (!isStudioId(id) || !isStudioId(cid)) return notFound();
 
-const session = await currentSession(Astro.request, Date.now());
+const { session, browse } = await studioAccess(Astro.request);
+if (!browse) return notFound();
 if (session === null) return notFound();
 
 const lineage = await loadCollectionLineage(env.DB, id, cid, session.user.id);

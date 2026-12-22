@@ -20,6 +20,7 @@ import {
 import { isSketchId } from "../../../../../../../lib/sketches/id";
 import { receivingState } from "../../../../../../../lib/studios/access";
 import { isStudioId } from "../../../../../../../lib/studios/id";
+import { studioUnavailable } from "../../../../../../../lib/studios/release";
 import {
   deleteEntry,
   getEntryContext,
@@ -37,6 +38,8 @@ export const DELETE: APIRoute = async ({ request, url, params }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.close");
+  if (closed !== null) return closed;
   const userId = auth.session.user.id;
 
   const id = params.id ?? "";

@@ -25,6 +25,7 @@ import {
   parseHostChange,
   parseMemberUserId,
 } from "../../../../../lib/studios/input";
+import { studioUnavailable } from "../../../../../lib/studios/release";
 import { changeHostRole, removeMember } from "../../../../../lib/studios/store";
 import {
   jsonError,
@@ -45,6 +46,8 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.close");
+  if (closed !== null) return closed;
 
   const id = params.id ?? "";
   const userId = parseMemberUserId(params.userId);
@@ -62,6 +65,12 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
       return jsonError(400, "invalid_input", error.message);
     }
     throw error;
+  }
+
+  // 主催を増やすのは広げる操作、降りる・外すのは狭める操作 (#1172)。
+  if (change === "promote") {
+    const hosting = studioUnavailable(request, auth.session, "studio.host");
+    if (hosting !== null) return hosting;
   }
 
   const changed = await changeHostRole(
@@ -85,6 +94,8 @@ export const DELETE: APIRoute = async ({ request, url, params }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.close");
+  if (closed !== null) return closed;
 
   const id = params.id ?? "";
   const userId = parseMemberUserId(params.userId);

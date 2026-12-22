@@ -199,6 +199,16 @@ export const ARCHIVE_CONFIRM: ConfirmOptions = {
   confirmLabel: "受付を閉じる",
 };
 
+/** 主催の操作を提供していない環境での確認 (#1172)。編集も開け直しもできない。 */
+const ARCHIVE_ONLY_CONFIRM: ConfirmOptions = {
+  ...ARCHIVE_CONFIRM,
+  points: [
+    "作品を出す・取り下げる・新しく参加する、ができなくなります",
+    "ページはこれまでどおり読めます",
+    "この環境では開け直せません",
+  ],
+};
+
 /**
  * 受付を閉じる / 開け直す (#272)。閉じるときだけ確かめる (開け直すのは元に戻す操作)。
  * 変わればページを描き直す (作品を出す欄の出し入れも変わる)。
@@ -209,7 +219,11 @@ export function startArchiveToggle(root: HTMLElement, studioId: string): void {
   button.addEventListener("click", () => void toggle());
   const toggle = async (): Promise<void> => {
     const archived = button.dataset.archiveToggle === "close";
-    if (archived && !(await askConfirm(ARCHIVE_CONFIRM))) return;
+    const confirm =
+      root.dataset.reopenable === undefined
+        ? ARCHIVE_ONLY_CONFIRM
+        : ARCHIVE_CONFIRM;
+    if (archived && !(await askConfirm(confirm))) return;
     await whileBusy(button, async () => {
       const result = await sendJson(
         `/api/studios/${encodeURIComponent(studioId)}`,

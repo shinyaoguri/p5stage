@@ -18,6 +18,7 @@ import {
   parseStudioInput,
 } from "../../../../lib/studios/input";
 import { studioPath } from "../../../../lib/studios/paths";
+import { studioUnavailable } from "../../../../lib/studios/release";
 import { duplicateStudio } from "../../../../lib/studios/store";
 import {
   jsonError,
@@ -38,6 +39,8 @@ export const POST: APIRoute = async ({ request, url, params }) => {
 
   const auth = await requireSession(request, Date.now());
   if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.create");
+  if (closed !== null) return closed;
 
   const id = params.id ?? "";
   // 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。

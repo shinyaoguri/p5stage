@@ -10,17 +10,22 @@ export function releaseContext(
   const name = request.headers.get("X-Test-Environment");
   if (name !== "dev" && name !== "production" && name !== "beta")
     return context;
-  const phase = request.headers.get("X-Test-Editing");
+  // 段階を替えられる機能と、その値を渡すヘッダー。
+  const header = {
+    stageViewing: null,
+    stageEditing: "X-Test-Editing",
+    studioParticipation: "X-Test-Participation",
+    studioHosting: "X-Test-Hosting",
+  } as const;
   return {
     environment: name,
     developerIds: request.headers.has("X-Test-Removed")
       ? ""
       : String(FAKE_VIEWER.id),
     phaseOf(feature) {
-      if (
-        feature === "stageEditing" &&
-        (phase === "dev" || phase === "beta" || phase === "production")
-      )
+      const key = header[feature];
+      const phase = key === null ? null : request.headers.get(key);
+      if (phase === "dev" || phase === "beta" || phase === "production")
         return phase;
       return context.phaseOf(feature);
     },

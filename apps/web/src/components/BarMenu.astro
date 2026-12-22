@@ -31,7 +31,11 @@ import { STATUS_PAGE_URL } from "../lib/site/status";
 const termsVersion = readTermsVersion();
 ---
 
-<div class="bar-menu-host account-panel" id="account">
+<div
+  class="bar-menu-host account-panel"
+  id="account"
+  data-hide-studios={Astro.locals.hideStudios ? "" : undefined}
+>
   <button
     type="button"
     class="toolbar-btn account-menu-toggle"
