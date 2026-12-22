@@ -73,6 +73,15 @@ export function checkEnvironments(configs: Environments) {
     same(production[app].name, "p5stage-" + app, app + " 本番 Worker");
   }
   same(
+    production.web.vars.DEVELOPER_GITHUB_IDS,
+    undefined,
+    "本番の開発者の指定"
+  );
+  // 空や書き誤りは、開くのではなく誰も入れない Dev になる。配る前に気付けるようにする (#1189)。
+  const developers = configs.dev.web.vars.DEVELOPER_GITHUB_IDS;
+  if (!developers || !/^[1-9][0-9]*(,[1-9][0-9]*)*$/.test(developers))
+    throw new Error("Dev の開発者の指定が数値 ID のカンマ区切りではありません");
+  same(
     production.web.durable_objects,
     {
       bindings: [
@@ -197,6 +206,7 @@ export function checkEnvironments(configs: Environments) {
           PUBLIC_ASSETS_ORIGIN,
           GITHUB_CLIENT_ID: client,
           ADMIN_GITHUB_IDS: "",
+          ...(target === "dev" ? { DEVELOPER_GITHUB_IDS: developers } : {}),
           PUBLIC_STATS_ORIGIN: "",
           PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
           ASSET_GC_GRACE_HOURS: production.web.vars.ASSET_GC_GRACE_HOURS,

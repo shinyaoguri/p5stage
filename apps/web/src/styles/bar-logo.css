@@ -37,6 +37,15 @@
   color: var(--accent);
 }
 
+/* 本番と見分ける環境名 (Dev・Beta だけ — ADR 1145)。印だけの帯 (作品ページ・エディタ) は狭い幅で
+   操作が詰まるので、そこでだけ隠す (名前は aria-label と title に残る)。 */
+.bar-logo-environment {
+  padding: 0.125rem 0.375rem;
+  border: var(--stroke-rule) solid currentcolor;
+  font-size: 0.75rem;
+  letter-spacing: 0;
+}
+
 .bar-logo:focus-visible {
   outline: var(--focus-width) solid var(--accent);
   outline-offset: calc(var(--focus-width) * -1);
@@ -52,7 +61,8 @@
     height: 16px;
   }
 
-  .bar-logo-name {
+  .bar-logo-name,
+  .bar-logo-environment-wide {
     display: none;
   }
 }

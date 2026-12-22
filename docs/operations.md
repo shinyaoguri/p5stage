@@ -37,9 +37,12 @@ Run workflow から新しく始める。Beta の候補を替える場合は手�
 ## 環境別の設定を検査する
 
 [ADR 1146](decisions/1146-worker-environments.md) の Dev は初回配信済み、Beta は未開設。
-Dev の本体は認証経路に限定している。通常利用の開放は #1148 と各機能の検証後に行う。
-開放時は Dev の web Worker だけに `DEVELOPER_GITHUB_IDS` を設定する
-（GitHub 数値 ID のカンマ区切り）。未設定では開発者の権限を与えない。
+Dev の本体は、`apps/web/wrangler.dev.jsonc` の `DEVELOPER_GITHUB_IDS`（GitHub 数値 ID の
+カンマ区切り）に載る開発者だけが使える (#1189)。追加・削除は PR で行い、Dev に配信されると効く。
+空・不正な値は設定の検査で落ち、配信されても誰も入れない。開発者以外に返すのは、ログインの往復、
+配信中の版 (`/api/revision`)、公開済みの静的ファイルと「開発者専用」の案内だけ。指定を外れた本人には、
+自作の退避 (作品の ZIP・ステージの詳細) が残る。素材と Cast のホストには本体の Cookie が届かないので、
+素材は URL を知る人へ配り、Cast は画面だけを配ってデータを本体の API で判定する。
 Beta は招待不要で、公開作品の閲覧や制作・保存の認証条件は本番と同じ
 ([ADR 1136](decisions/1136-open-beta.md))。
 ステージの閲覧と制作は別々に段階を管理する (#1137)。制作の段階を戻す前に、
@@ -161,8 +164,9 @@ npm test -- scripts/test/environments apps/web/test/environment apps/preview/tes
 5. **初回配信と確認**　#1147 の CI 経路で同一 SHA の preview、Dev D1 の移行、web の順に進める。
    preview には `apps/preview/wrangler.dev.jsonc` を指定する。移行失敗時は web を出さない。
    OAuth の Client Secret は Dev の web Worker だけに `DEV_GITHUB_CLIENT_SECRET` として設定する。
-   通常利用の開放までは本体のログイン開始・戻り先・ログアウトに限って通し、その他の Web 要求、
-   素材と Cast は拒否する。ログインの転送先と Client ID、実行先の親オリジン、
+   未ログインの人と指定外の人には、本体の画面と API が 403 を返すことを確かめる
+   (Beta は開設後も、開放するまで本体のログインの往復だけを通す)。
+   ログインの転送先と Client ID、実行先の親オリジン、
    本番の配信先の維持も確かめる。開設前も本番 preview が未知のホストに 404 を返すため、
    404 だけで環境分離の成功を判断しない。
 

@@ -51,7 +51,8 @@ export function blockUnreleasedRequest(
       ? null
       : refuse(404);
   }
-  if (environment === "production") {
+  // Dev の本体で誰を通すかは、続く `release/dev-gate.ts` がセッションから決める (#1189)。
+  if (environment === "production" || environment === "dev") {
     return [
       values.PUBLIC_WEB_ORIGIN,
       values.PUBLIC_CAST_ORIGIN,
@@ -61,7 +62,7 @@ export function blockUnreleasedRequest(
       : refuse(404);
   }
 
-  // #1148 と機能別の検証が済むまでは認証の往復とログアウトだけ。素材・Cast も直接は配らない。
+  // Beta は開設して機能別の検証が済むまで、認証の往復とログアウトだけ。素材・Cast も直接は配らない。
   if (url.origin !== values.PUBLIC_WEB_ORIGIN) return refuse(404);
   if (
     request.method === "GET" &&
