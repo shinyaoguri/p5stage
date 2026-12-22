@@ -1423,7 +1423,7 @@ export interface EntryInput {
   readonly collectionId: string;
   readonly sketchId: string;
   readonly addedBy: number;
-  /** 出す版 (`sketches.current_revision`)。 */
+  /** 出す版。自分の作品なら p5stage に保存済みの最後の版 (`latestSavedRevision` — #1188)。 */
   readonly revision: string;
   readonly kind: EntryKind;
   /**

@@ -15,6 +15,7 @@ import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
 import { jsonError, requireSession } from "../../../lib/http/api";
+import { latestSavedRevision } from "../../../lib/sketches/archive";
 import { isSketchId } from "../../../lib/sketches/id";
 import { getSketch } from "../../../lib/sketches/store";
 import { studioUnavailable } from "../../../lib/studios/release";
@@ -40,7 +41,8 @@ export const GET: APIRoute = async ({ request, url }) => {
     if (sketch === null || sketch.ownerId !== userId) {
       return jsonError(404, "not_found", "作品が見つかりません");
     }
-    currentRevision = sketch.currentRevision;
+    // 出すときに固定する版と同じもの (`entries/index.ts`) と比べる (#1188)。
+    currentRevision = await latestSavedRevision(env.DB, sketch);
   }
 
   const rows = await listSubmitTargets(env.DB, userId, requested);

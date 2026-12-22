@@ -20,7 +20,7 @@
  *
  * Gist へ後から送る作品 (#1014) では、保存は p5stage が受け取った時点で答え、Gist へは
  * 作者ごとの送り手が後から送る。応答に載る同期の様子 (`SaveState.sync` — #1041) を持ち、
- * 未同期の版が残る間は届いたかを間を空けて確かめ直す (`save-sync.ts`)。
+ * 未同期の版が残る間は、止まっていないかを間を空けて確かめ直す (`save-sync.ts`)。
  */
 
 import type { SketchFiles } from "@p5stage/shared";
@@ -31,7 +31,6 @@ import {
   readSyncView,
   SYNC_CHECK_FIRST_MS,
   watchesSync,
-  type SaveSync,
   type SyncView,
 } from "./save-sync";
 
@@ -164,13 +163,13 @@ export interface SaveState {
   readonly skippedRun: SkippedRun | null;
   /**
    * Gist へ後から送る作品の同期の様子 (#1041)。未同期の版の数・止めた理由・トークンを
-   * 断られて送れずにいるか・手動保存の版が届いたか。PATCH の経路 (保存が Gist に書いてから
+   * 断られて送れずにいるか。PATCH の経路 (保存が Gist に書いてから
    * 答える)・まだ Gist が無い・分からないときは null。
    *
-   * status とは別の軸。保存は p5stage が受け取った時点で `saved` になり、これは Gist へ
-   * 届いたかを言う。
+   * status とは別の軸。保存は p5stage が受け取った時点で `saved` になる。作者に見せるのは
+   * 操作が要るときだけ (`describeSync` — #1188)。
    */
-  readonly sync: SaveSync | null;
+  readonly sync: SyncView | null;
 }
 
 /**
@@ -267,13 +266,8 @@ export class SketchSaver {
   /** 最後の実行を自動保存から外した理由 (#959)。`SaveState.skippedRun`。 */
   #skippedRun: SkippedRun | null = null;
   /** 同期の様子 (#1041)。`SaveState.sync`。 */
-  #sync: SaveSync | null = null;
-  /**
-   * 届いたかを確かめる手動保存の版 (#1041)。最後の保存が手動保存で、Gist へ後から送る作品の
-   * ときだけ立つ。
-   */
-  #confirmRevision: string | null = null;
-  /** 届いたかを確かめ直すタイマー (#1041)。 */
+  #sync: SyncView | null = null;
+  /** 同期の様子を確かめ直すタイマー (#1041)。 */
   #syncTimer: ReturnType<typeof setTimeout> | null = null;
   /** 次に確かめ直すまでの間隔。 */
   #syncDelay = SYNC_CHECK_FIRST_MS;
@@ -392,8 +386,7 @@ export class SketchSaver {
     this.#savedFiles = null;
     this.#skippedRun = null;
     this.#dirty = false;
-    // 開いただけでは確かめる手動保存の版は無い。
-    this.#setSync(gist === null ? null : sync, null);
+    this.#setSync(gist === null ? null : sync);
     this.#emit(gist === null ? "unsaved" : "saved");
   }
 
@@ -416,7 +409,7 @@ export class SketchSaver {
     this.#conflicted = false;
     this.#pendingRun = null;
     this.#skippedRun = null;
-    this.#setSync(null, null);
+    this.#setSync(null);
     this.#dirty = false;
     this.#again = false;
     this.#emit("unsaved");
@@ -440,7 +433,7 @@ export class SketchSaver {
     this.#pendingRun = null;
     this.#skippedRun = null;
     // 凍結した作品にはもう送らない。止めた理由 (`gone`) を重ねて言わない。
-    this.#setSync(null, null);
+    this.#setSync(null);
     this.#again = false;
     this.#emit("frozen");
   }
@@ -854,13 +847,9 @@ export class SketchSaver {
       }
       // 保存の間に同じタブの名前の書き戻しが版を進めていれば、新しい世代の方を残す (#778)。
       this.#gist = newerGist(this.#gist, gist);
-      // Gist へ後から送る作品なら、同期の様子が載る (#1041)。手動保存の版は届くまで
-      // 「確定待ち」。載っていなければ (PATCH の経路・前の版のサーバー) 今までどおり何も言わない。
-      const view = readSyncView(body.sync);
-      this.#setSync(
-        view,
-        view !== null && source === "explicit" ? gist.revision : null
-      );
+      // Gist へ後から送る作品なら、同期の様子が載る (#1041)。載っていなければ (PATCH の経路・
+      // 前の版のサーバー) 確かめ直さない。
+      this.#setSync(readSyncView(body.sync));
       if (typeof body.sketch === "object" && body.sketch !== null) {
         this.#onListingHold?.(readListingHold(body.sketch));
       }
@@ -1027,22 +1016,12 @@ export class SketchSaver {
   }
 
   /**
-   * 同期の様子を書き直し、届いたかの確かめ直しを最初の間隔からやり直す (#1041)。描くのは
-   * 呼び出し側 (続けて状態を出す)。
-   *
-   * `confirmRevision` は確定を待つ手動保存の版。立てたら、その版がもう届いていれば
-   * (控えが空) 確定、まだなら確定待ち。
+   * 同期の様子を書き直し、確かめ直しを最初の間隔からやり直す (#1041)。描くのは呼び出し側
+   * (続けて状態を出す)。
    */
-  #setSync(view: SyncView | null, confirmRevision: string | null): void {
+  #setSync(view: SyncView | null): void {
     this.#syncEpoch += 1;
-    this.#confirmRevision = view === null ? null : confirmRevision;
-    this.#sync =
-      view === null
-        ? null
-        : {
-            ...view,
-            confirmed: confirmRevision === null ? null : view.pending === 0,
-          };
+    this.#sync = view;
     this.#stopSyncWatch();
     if (!watchesSync(this.#sync)) return;
     this.#syncDelay = SYNC_CHECK_FIRST_MS;
@@ -1062,8 +1041,8 @@ export class SketchSaver {
   }
 
   /**
-   * 届いたかを確かめ直す (#1041)。答えを受けて同期の様子を改め、まだ待てば届くなら間隔を
-   * 延ばしてもう一度。**投げない**。
+   * 同期の様子を確かめ直す (#1041)。最後の保存の後に止まった・断られたことに気付くため。
+   * まだ待てば届くなら間隔を延ばしてもう一度。**投げない**。
    *
    * 4xx (ログインが切れた・作品が無い・前の版のサーバーで口が無い) ではやめる。何度引いても
    * 同じ答えになる。通信の失敗と 5xx は間隔を延ばして続ける。
@@ -1079,13 +1058,10 @@ export class SketchSaver {
       return;
     }
     const epoch = this.#syncEpoch;
-    const revision = this.#confirmRevision;
-    const query =
-      revision === null ? "" : `?revision=${encodeURIComponent(revision)}`;
-    let body: { sync?: unknown; delivered?: unknown } | null;
+    let body: { sync?: unknown } | null;
     try {
       const response = await fetch(
-        `/api/sketches/${encodeURIComponent(sketchId)}/sync${query}`,
+        `/api/sketches/${encodeURIComponent(sketchId)}/sync`,
         { headers: { Accept: "application/json" } }
       );
       if (epoch !== this.#syncEpoch) return;
@@ -1101,31 +1077,21 @@ export class SketchSaver {
     }
     if (epoch !== this.#syncEpoch) return;
 
-    const view = readSyncView(body?.sync);
     const previous = this.#sync;
-    this.#sync =
-      view === null
-        ? null
-        : {
-            ...view,
-            confirmed:
-              revision === null
-                ? null
-                : previous?.confirmed === true || body?.delivered === true,
-          };
-    if (!sameSync(previous, this.#sync)) this.#onState(this.state);
+    this.#sync = readSyncView(body?.sync);
+    if (!sameNotice(previous, this.#sync)) this.#onState(this.state);
     if (watchesSync(this.#sync)) this.#rewatchSync();
   }
 }
 
-/** 同期の様子が同じか。同じなら描き直さない (読み上げの `status` が言い直さないように)。 */
-function sameSync(a: SaveSync | null, b: SaveSync | null): boolean {
-  if (a === null || b === null) return a === b;
+/**
+ * 作者に言うこと (止めた・ログインし直す) が同じか。同じなら描き直さない。未同期の版が減った
+ * だけで描き直すと、読み上げの `status` が同じ文を言い直しうる (#1188)。
+ */
+function sameNotice(a: SyncView | null, b: SyncView | null): boolean {
   return (
-    a.pending === b.pending &&
-    a.stopped === b.stopped &&
-    a.signedOut === b.signedOut &&
-    a.confirmed === b.confirmed
+    (a?.stopped ?? null) === (b?.stopped ?? null) &&
+    (a?.signedOut ?? false) === (b?.signedOut ?? false)
   );
 }
 

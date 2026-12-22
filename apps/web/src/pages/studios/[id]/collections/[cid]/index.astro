@@ -188,7 +188,7 @@ const ownRevisions = new Map(
   ownSketches.map((sketch) => [sketch.id, sketch.currentRevision])
 );
 /**
- * コレクションに置かれている自分の作品の状態 (出しています / 新しい保存があります /
+ * コレクションに置かれている自分の作品の状態 (提出済み / 新しい保存があります /
  * 種類が違う)。エディタの候補と同じ `submitTargetState` で決める。出していない作品は載せない。
  */
 const entryStates = (entries: readonly StudioPageEntry[]): string => {
@@ -698,7 +698,11 @@ const awarded = entry.entries.some((item) => item.award !== null);
                     「出した版」は日時の補足なので、同じ組に入れて離さない */}
                   <span class="entry-when" data-entry-when>
                     <span class="added-at">
-                      {pick ? "置いた日時" : "出した日時"}{" "}
+                      {pick
+                        ? "置いた日時"
+                        : added.addedBy === viewerId
+                          ? "提出済み"
+                          : "出した日時"}{" "}
                       <LocalTime value={added.addedAt} />
                     </span>
                     {!hidden &&

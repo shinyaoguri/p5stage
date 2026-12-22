@@ -215,10 +215,10 @@ describe("groupSubmitTargets", () => {
 describe("submitStateNote と submitActionLabel", () => {
   it("出していなければ何も添えず、出していれば置かれ方に合わせて言う", () => {
     expect(submitStateNote("entry", "none")).toBe("");
-    expect(submitStateNote("entry", "submitted")).toBe("出しています");
+    expect(submitStateNote("entry", "submitted")).toBe("提出済み");
     expect(submitStateNote("pick", "submitted")).toBe("置いています");
     expect(submitStateNote("entry", "stale")).toBe(
-      "出しています (出した版より新しい保存があります)"
+      "提出済み (出した版より新しい保存があります)"
     );
   });
 
@@ -230,7 +230,7 @@ describe("submitStateNote と submitActionLabel", () => {
   it("送るボタンは操作を、押せなければ今の状態を言う", () => {
     expect(submitActionLabel("entry", "submit")).toBe("出す");
     expect(submitActionLabel("entry", "resubmit")).toBe("出し直す");
-    expect(submitActionLabel("entry", null)).toBe("出しています");
+    expect(submitActionLabel("entry", null)).toBe("提出済み");
     expect(submitActionLabel("pick", "submit")).toBe("置く");
     expect(submitActionLabel("pick", "resubmit")).toBe("置き直す");
     expect(submitActionLabel("pick", null)).toBe("置いています");
