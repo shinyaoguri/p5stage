@@ -19,6 +19,7 @@ import {
   LIVE_PONG,
   parseLiveMessage,
   reactionsNotice,
+  releaseNotice,
   revisionNotice,
   studioShareRequest,
 } from "../src/lib/live/message";
@@ -176,6 +177,18 @@ describe("parseLiveMessage", () => {
         parseLiveMessage(JSON.stringify({ type: "broadcast", live }))
       ).toBeNull();
     }
+  });
+
+  it("公開の段階の知らせを読み取り、形が違えば捨てる (#1182)", () => {
+    expect(parseLiveMessage(releaseNotice(true, false))).toEqual({
+      type: "release",
+      live: true,
+      studio: false,
+    });
+    expect(parseLiveMessage('{"type":"release","live":true}')).toBeNull();
+    expect(
+      parseLiveMessage('{"type":"release","live":0,"studio":true}')
+    ).toBeNull();
   });
 
   it("リビジョンの形が違えば捨てる", () => {

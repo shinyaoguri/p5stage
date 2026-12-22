@@ -40,6 +40,7 @@ import {
 } from "../../../../lib/github/gist";
 import { fromGistError } from "../../../../lib/github/gist-http";
 import { showsLiveMark } from "../../../../lib/live/presence";
+import { liveSeenBy } from "../../../../lib/live/release";
 import {
   jsonError,
   rejectForeignOrigin,
@@ -221,12 +222,12 @@ export const POST: APIRoute = async ({ params, request, url }) => {
 
   // 作者以外が編集の回の途中の作品を派生させるなら、複製するのは作品の顔 (#679 /
   // ADR 0108)。Gist の今は作者の最新 (まだ伏せている版) なので、R2 の顔の版に差し替える。
-  // ライブ中なら最新のまま (作業中を見せている)。
+  // ライブ中なら最新のまま (作業中を見せている)。ライブを提供していない相手には顔を渡す (#1182)。
   if (
     parent.ownerId !== auth.session.user.id &&
     source.revision === parent.currentRevision &&
     parent.publishedRevision !== parent.currentRevision &&
-    !showsLiveMark(parent)
+    !showsLiveMark(await liveSeenBy(request, parent))
   ) {
     const face =
       parent.publishedRevision === null

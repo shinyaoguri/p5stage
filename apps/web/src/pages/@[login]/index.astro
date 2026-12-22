@@ -106,18 +106,19 @@ const [page, sketchCount, topTags, timelineSketches, headline, stages] =
       tokyoDayStartMs(timelineStartDate(today))
     ),
     // 見出しの作品 (#493)。人の情報なので、続きのページでも出す。
-    loadHeadlineView(env.DB, user.id, assetsOrigin()),
+    loadHeadlineView(env.DB, user.id, assetsOrigin(), !Astro.locals.hideLive),
     paged || Astro.locals.hideStages
       ? null
       : listStagePage(env.DB, user.login, null, 3),
   ]);
 
-const cards = toSketchCards(page.items, assetsOrigin());
+const cards = toSketchCards(page.items, assetsOrigin(), !Astro.locals.hideLive);
 // 年表のサムネイルとリンクも一覧のカードと同じ組み立てに任せる (どのサムネイルを
 // 当てるかを 1 か所に置く)。
 const timelineCards = toSketchCards(
   timelineSketches.map((entry) => entry.work),
-  assetsOrigin()
+  assetsOrigin(),
+  !Astro.locals.hideLive
 );
 const activity = buildActivityTimeline(
   timelineSketches.flatMap((entry, i) => {

@@ -31,7 +31,8 @@ export async function loadLiveShelf(
   thumbnailOrigin: string | null
 ): Promise<SketchCard[] | null> {
   const sketches = await listLiveSketches(db, limit);
-  const cards = toSketchCards(sketches, thumbnailOrigin).filter(
+  // 見せてよくない相手には、呼ぶ側が棚ごと引かない (#1182)。
+  const cards = toSketchCards(sketches, thumbnailOrigin, true).filter(
     (card) => card.live
   );
   return cards.length > 0 ? cards : null;

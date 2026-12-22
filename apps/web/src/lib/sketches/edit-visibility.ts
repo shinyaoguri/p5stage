@@ -11,6 +11,33 @@ import { seesStudioLive, studioTieFor } from "../studios/live-tie";
 
 import { faceOf, latestAsFace, type Sketch } from "./sketch";
 
+/** 作品のうち、ライブ中であることを表す部分。 */
+export type LiveFlags = Pick<
+  Sketch,
+  "liveSince" | "studioLiveSince" | "studioLiveAuto"
+>;
+
+/**
+ * ライブを見せてよくない相手に渡す姿 (#1182)。旗を外すと、このファイルの判断も `showsLiveMark`
+ * などの判断も「ライブでない作品」の答えになる。`view` が偽ならすべて、`studioView` だけが偽なら
+ * スタジオの所属者に見せる回だけを外す。見せてよいかは `lib/live/release.ts` が決める。
+ */
+export function withoutLive<T extends LiveFlags>(
+  sketch: T,
+  access: { readonly view: boolean; readonly studioView: boolean }
+): T {
+  if (access.view && access.studioView) return sketch;
+  return {
+    ...sketch,
+    liveSince: access.view ? sketch.liveSince : null,
+    studioLiveSince: null,
+    studioLiveAuto: false,
+  };
+}
+
+/** ライブをまったく見せないとき ({@link withoutLive} に渡す)。画面は `locals.hideLive` で選ぶ。 */
+export const LIVE_HIDDEN = { view: false, studioView: false } as const;
+
 /** 作者の最新 (伏せている版を含む) まで見せてよい相手か。`viewerId` は未ログインなら null。 */
 export function seesLatest(
   sketch: Pick<

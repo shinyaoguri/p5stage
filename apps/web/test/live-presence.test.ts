@@ -237,6 +237,9 @@ describe("作者の接続の覚え書き (#691)", () => {
       studioOnAir: false,
       studioAuto: false,
       studioShareOff: false,
+      // 公開の段階の欄が無い覚え書き (#1182 の前) は、許されているものとして読む。
+      mayLive: true,
+      mayStudioLive: true,
     });
   });
 

@@ -14,6 +14,7 @@ import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
 import { jsonError } from "../../../../../lib/http/api";
+import { liveAccess, liveSeenBy } from "../../../../../lib/live/release";
 import { isSketchId } from "../../../../../lib/sketches/id";
 import {
   defaultOlderRevisionsDeps,
@@ -41,7 +42,7 @@ function parseLimit(value: string | null): number | null {
   return limit >= 1 && limit <= OLDER_REVISIONS_PAGE_LIMIT ? limit : null;
 }
 
-export const GET: APIRoute = async ({ params, url }) => {
+export const GET: APIRoute = async ({ params, url, request }) => {
   const id = params.id ?? "";
   if (!isSketchId(id)) return notFound();
 
@@ -50,8 +51,10 @@ export const GET: APIRoute = async ({ params, url }) => {
   const limit = parseLimit(url.searchParams.get("limit"));
   if (limit === null) return notFound();
 
-  const sketch = await getSketch(env.DB, id);
-  if (sketch === null) return notFound();
+  const stored = await getSketch(env.DB, id);
+  if (stored === null) return notFound();
+  // ライブ中は編集の回の途中の版まで並ぶ。ライブを提供していない相手には並べない (#1182)。
+  const sketch = await liveSeenBy(request, stored);
 
   // 履歴を持てない状態 (Gist が付いていない) では並べない (作品ページと同じ判断)。
   const gistId = listableGistId(sketch);
@@ -80,9 +83,9 @@ export const GET: APIRoute = async ({ params, url }) => {
     {
       headers: {
         // 窓は保存のたびに動くので長くは持たせない。限定公開は共有キャッシュに載せない
-        // (ADR 0011)。
+        // (ADR 0011)。未ログインの人にライブを見せない環境では、人によって並ぶ版が変わるので載せない。
         "Cache-Control":
-          sketch.visibility === "public"
+          sketch.visibility === "public" && liveAccess(request, null).view
             ? "public, max-age=60"
             : "private, no-store",
       },

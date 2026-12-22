@@ -50,12 +50,43 @@ export const AUTHOR_CHANNEL_URL = "https://sketch-channel.internal/author";
  */
 export function authorChannelUrl(
   studioShareOff: boolean,
-  liveFrameOff = false
+  liveFrameOff = false,
+  release?: AuthorRelease
 ): string {
   const url = new URL(AUTHOR_CHANNEL_URL);
   if (studioShareOff) url.searchParams.set("studioShare", "off");
   if (liveFrameOff) url.searchParams.set("liveFrame", "off");
+  if (release !== undefined) {
+    url.searchParams.set("user", String(release.userId));
+    if (!release.mayLive) url.searchParams.set("live", "off");
+    if (!release.mayStudioLive) url.searchParams.set("studioLive", "off");
+  }
   return url.href;
+}
+
+/** 繋いだ作者と、その時点の公開の段階でライブを始めてよいか (#1182)。 */
+export interface AuthorRelease {
+  readonly userId: number;
+  /** 外へのライブを始めてよいか。 */
+  readonly mayLive: boolean;
+  /** スタジオの所属者に見せてよいか (選んだ回・自動の回・作業中の画像)。 */
+  readonly mayStudioLive: boolean;
+}
+
+/**
+ * 作者の接続の宛先から {@link AuthorRelease} を読む。宛先は Worker が作り直すので、外から来た
+ * クエリはここへ届かない。利用者が読めなければ null (DO は再判定できないので、始めさせない)。
+ */
+export function readAuthorReleaseFrom(url: string): AuthorRelease | null {
+  if (!URL.canParse(url)) return null;
+  const query = new URL(url).searchParams;
+  const userId = Number(query.get("user"));
+  if (!Number.isSafeInteger(userId) || userId <= 0) return null;
+  return {
+    userId,
+    mayLive: query.get("live") !== "off",
+    mayStudioLive: query.get("studioLive") !== "off",
+  };
 }
 
 /**
@@ -254,6 +285,18 @@ export interface AuthorAttachment {
    * くる (`parseLiveFrameRequest`)。
    */
   readonly liveFrameOff?: boolean;
+  /**
+   * 繋いだ作者の利用者 ID (#1182)。Worker が所有者と確かめた値。休眠中の接続はデプロイを越えて
+   * 残る (ADR 0037) ので、公開の段階が戻ったかを DO が判定し直すのに要る。
+   */
+  readonly userId?: number;
+  /**
+   * 公開の段階が、外へのライブ・スタジオの所属者に見せることを許しているか (#1182)。**狭める
+   * ほうにしか書き換えない** (段階が開いたら、繋ぎ直した接続から始められる)。この欄ができる前の
+   * 接続は持たないので、許可として読む — 欄を足した版の反映だけで配信を切らないため。
+   */
+  readonly mayLive?: boolean;
+  readonly mayStudioLive?: boolean;
 }
 
 /** 覚え書きを読む。形が違えば null (= 失効として扱われる)。 */
@@ -273,6 +316,9 @@ export function readAuthorAttachment(
     studioAuto: value.studioAuto === true,
     studioShareOff: value.studioShareOff === true,
     liveFrameOff: value.liveFrameOff === true,
+    ...(typeof value.userId === "number" ? { userId: value.userId } : {}),
+    mayLive: value.mayLive !== false,
+    mayStudioLive: value.mayStudioLive !== false,
   };
 }
 
@@ -284,12 +330,15 @@ export function readAuthorAttachment(
  * - どのタブも「作業中の画像を撮らない」を選んでいないこと。読めない覚え書きも止めたとみなす
  * - 「この回はスタジオに見せない」(#859) を選んだタブが無いこと。ただし**作者が自分で選んだ
  *   スタジオのライブ** (自動の回でない) の間は、作者がスタジオに見せると言い直しているので妨げない
+ * - 公開の段階がスタジオの所属者に見せることを許していること (#1182)。画像を見るのは所属者だけなので、
+ *   外へのライブが続いていても、スタジオの段階が戻れば受け取らない
  */
 export function acceptsLiveFrames(attachments: readonly unknown[]): boolean {
   const authors = attachments.map(readAuthorAttachment);
   if (authors.some((author) => author === null || author.liveFrameOff)) {
     return false;
   }
+  if (!authors.some((author) => author?.mayStudioLive)) return false;
   const chosenStudio = authors.some(
     (author) => author?.studioOnAir === true && author.studioAuto !== true
   );
@@ -302,14 +351,23 @@ export function acceptsLiveFrames(attachments: readonly unknown[]): boolean {
 
 /**
  * 作者がその向きのライブを選んでいるか (#858)。読めなければ false (ライブにしない側に倒す)。
- * 向きの無い覚え書き (この欄ができる前) は `public` として読む。
+ * 向きの無い覚え書き (この欄ができる前) は `public` として読む。公開の段階が許していない向きは、
+ * 選んでいても数えない (#1182)。
  */
 export function readWantsLiveFor(
   attachment: unknown,
   scope: LiveScope
 ): boolean {
   const author = readAuthorAttachment(attachment);
-  return author?.wantsLive === true && author.liveScope === scope;
+  if (author?.wantsLive !== true || author.liveScope !== scope) return false;
+  return scope === "public"
+    ? author.mayLive === true
+    : author.mayStudioLive === true;
+}
+
+/** 公開の段階が、スタジオの所属者に見せることを許しているか (#1182)。読めなければ false。 */
+export function readMayStudioLive(attachment: unknown): boolean {
+  return readAuthorAttachment(attachment)?.mayStudioLive === true;
 }
 
 /** 突き合わせの結果、いまスタジオの所属者にだけ見せるライブ中と書かれているか。 */

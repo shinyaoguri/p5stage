@@ -1,13 +1,27 @@
 import { releaseContext as actual } from "../../apps/web/src/lib/release/context";
 import { FAKE_VIEWER } from "../fake-github/viewer";
 
+/**
+ * 替える値を要求から読む。**ヘッダーか、同じ名前の cookie。** ブラウザの WebSocket の握手には
+ * `setExtraHTTPHeaders` のヘッダーが付かないので、ライブ (#1182) の試験は cookie で渡す。
+ */
+function readOverride(request: Request, name: string): string | null {
+  const header = request.headers.get(name);
+  if (header !== null) return header;
+  for (const pair of (request.headers.get("Cookie") ?? "").split(";")) {
+    const [key, value] = pair.trim().split("=", 2);
+    if (key === name && value !== undefined) return value;
+  }
+  return null;
+}
+
 export function releaseContext(
   request: Request,
   values: Record<string, unknown>
 ): ReturnType<typeof actual> {
   const context = actual(request, values);
   if (context?.environment !== "local") return context;
-  const name = request.headers.get("X-Test-Environment");
+  const name = readOverride(request, "X-Test-Environment");
   if (name !== "dev" && name !== "production" && name !== "beta")
     return context;
   // 段階を替えられる機能と、その値を渡すヘッダー。
@@ -16,15 +30,18 @@ export function releaseContext(
     stageEditing: "X-Test-Editing",
     studioParticipation: "X-Test-Participation",
     studioHosting: "X-Test-Hosting",
+    liveViewing: "X-Test-Live-Viewing",
+    liveBroadcasting: "X-Test-Live-Broadcasting",
   } as const;
   return {
     environment: name,
-    developerIds: request.headers.has("X-Test-Removed")
-      ? ""
-      : String(FAKE_VIEWER.id),
+    developerIds:
+      readOverride(request, "X-Test-Removed") === null
+        ? String(FAKE_VIEWER.id)
+        : "",
     phaseOf(feature) {
       const key = header[feature];
-      const phase = key === null ? null : request.headers.get(key);
+      const phase = key === null ? null : readOverride(request, key);
       if (phase === "dev" || phase === "beta" || phase === "production")
         return phase;
       return context.phaseOf(feature);

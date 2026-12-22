@@ -67,6 +67,16 @@
  * 覚え書きにあり、作業が終わったことを最初に知るのもここなので、**順番に 1 つずつ**処理すれば
  * 「止めた後に、行き違いで届いた画像が残る」が起きない (`#inFrameOrder`)。画像そのものは
  * `ctx.storage` にもメモリにも持たない。
+ *
+ * ## 公開の段階 (#1182 / ADR 1135 決定 4)
+ *
+ * 入口 (API) の判定だけでは足りない。hibernate 中の接続はデプロイを越えて残るので、段階を戻した
+ * 版が反映されても、繋がったままの作者は繋ぎ直さずに配信を続けられる。そこで作者の接続に許可を
+ * 持たせ、ここでも判定し直す (`#recheckRelease`)。
+ *
+ * - **反映されただけでは切らない。** 続いている回は、作者の次の操作 (保存・メッセージ) で終わる
+ * - まだ始まっていない回は、時間で起きた突き合わせからも始めさせない
+ * - 作者の在席は段階によらず続ける。編集の回の区切りがこれに頼っている
  */
 
 import { DurableObject } from "cloudflare:workers";
@@ -80,14 +90,17 @@ import {
   LIVE_PONG,
   LIVE_REACTION_ABUSE_CODE,
   LIVE_STALE_CODE,
+  LIVE_UNAVAILABLE_REASON,
   broadcastNotice,
   parseLiveFrameRequest,
   parseLiveRequest,
   parseStudioShareRequest,
   reactionNotice,
   reactionsNotice,
+  releaseNotice,
   revisionNotice,
 } from "./message";
+import { liveAccessOf } from "./release";
 import { wakeGistSync } from "../sketches/gist-sync-queue";
 import { sealEdit, sealEditIfIdle } from "../sketches/seal";
 
@@ -101,9 +114,11 @@ import {
   lastSeenAt,
   presenceTiming,
   readAuthorAttachment,
+  readAuthorReleaseFrom,
   readConnectedAt,
   readLiveFrameOffFrom,
   readLiveReactions,
+  readMayStudioLive,
   readOnAir,
   readStudioAuto,
   readStudioOnAir,
@@ -112,6 +127,7 @@ import {
   readWantsLiveFor,
   splitAuthors,
   type AuthorAttachment,
+  type AuthorRelease,
   type PresenceTiming,
 } from "./presence";
 import { syncLiveSince } from "./presence-store";
@@ -236,7 +252,8 @@ export class SketchChannel extends DurableObject<Env> {
       await this.#acceptAuthor(
         server,
         readStudioShareOffFrom(request.url),
-        readLiveFrameOffFrom(request.url)
+        readLiveFrameOffFrom(request.url),
+        readAuthorReleaseFrom(request.url)
       );
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -292,7 +309,8 @@ export class SketchChannel extends DurableObject<Env> {
   async #acceptAuthor(
     server: WebSocket,
     studioShareOff: boolean,
-    liveFrameOff: boolean
+    liveFrameOff: boolean,
+    release: AuthorRelease | null
   ): Promise<void> {
     this.ctx.acceptWebSocket(server, [AUTHOR_TAG]);
     // 「この回はスタジオに見せない」を選んだタブなら、最初の突き合わせの前から止めておく (#859)。
@@ -300,6 +318,7 @@ export class SketchChannel extends DurableObject<Env> {
       connectedAt: Date.now(),
       studioShareOff,
       liveFrameOff,
+      ...(release ?? { mayLive: false, mayStudioLive: false }),
     };
     server.serializeAttachment(attachment);
 
@@ -327,8 +346,12 @@ export class SketchChannel extends DurableObject<Env> {
    * (エディタの保存) は、**ライブ中だけ**閲覧者へ流す — ライブは作者が作業中を見せると
    * 選んだ状態。ライブでなければ作者の接続にだけ流し、閲覧者には区切りが付いたときに
    * 顔の版を流す (`#sealAndAnnounce`)。
+   *
+   * 保存は作者の操作なので、**配る相手を決める前に**公開の段階を判定し直す (#1182)。戻っていれば
+   * この版は作者にだけ届き、続いていた回は終わる。
    */
-  publish(revision: string, sealed = true): void {
+  async publish(revision: string, sealed = true): Promise<void> {
+    const narrowed = this.#recheckRelease(true);
     const notice = revisionNotice(revision);
     // スタジオのライブ中 (#858 / ADR 0131) は、作者と所属を確かめた閲覧者にだけ流す。
     const sockets =
@@ -344,6 +367,45 @@ export class SketchChannel extends DurableObject<Env> {
         // この接続はもう使えない。次の呼び出しでは一覧に現れない。
       }
     }
+    if (narrowed) await this.#reconcile();
+  }
+
+  /**
+   * 作者の接続が持つ「始めてよいか」を、今の公開の段階で狭める (#1182)。狭まったら true —
+   * 呼ぶ側が突き合わせて D1 と閲覧者へ反映する。
+   *
+   * `operated` は作者の操作で来たか。操作でなければ (時間で起きた・ほかの接続の出入り)、続いている
+   * 回の許可は触らない。操作なら、続いている回も「ライブ中」の印ごと下ろす — D1 へ書き終わるのを
+   * 待たずに、直後の配信から止めるため。
+   */
+  #recheckRelease(operated: boolean): boolean {
+    const onAir = this.#onAir();
+    const studioOnAir = this.#studioOnAir();
+    let narrowed = false;
+    for (const socket of this.#openAuthors()) {
+      const author = readAuthorAttachment(socket.deserializeAttachment());
+      // 利用者を持たない古い接続は判定できない。次に繋ぎ直したときから判定する。
+      if (author?.userId === undefined) continue;
+      const access = liveAccessOf(author.userId);
+      const mayLive =
+        author.mayLive === true && ((onAir && !operated) || access.broadcast);
+      const mayStudioLive =
+        author.mayStudioLive === true &&
+        ((studioOnAir && !operated) || access.studioBroadcast);
+      if (
+        mayLive !== author.mayLive ||
+        mayStudioLive !== author.mayStudioLive
+      ) {
+        narrowed = true;
+      }
+      this.#writeAuthor(socket, {
+        mayLive,
+        mayStudioLive,
+        ...(mayLive ? {} : { onAir: false }),
+        ...(mayStudioLive ? {} : { studioOnAir: false }),
+      });
+    }
+    return narrowed;
   }
 
   /**
@@ -449,6 +511,7 @@ export class SketchChannel extends DurableObject<Env> {
     // 持つ接続から来たものだけを読む — 閲覧者は作者を名乗れない (タグは Worker が
     // 所有者を確かめた接続にだけ付く)。
     if (this.ctx.getTags(socket).includes(AUTHOR_TAG)) {
+      const narrowed = this.#recheckRelease(true);
       const wish = parseLiveRequest(message);
       if (wish !== null) {
         this.#writeAuthor(socket, {
@@ -477,6 +540,7 @@ export class SketchChannel extends DurableObject<Env> {
             Date.now() + presenceTimingFrom(this.env).sweepMs
           );
         }
+        if (narrowed) await this.#reconcile();
         return;
       }
     }
@@ -489,6 +553,11 @@ export class SketchChannel extends DurableObject<Env> {
 
     // 作者の接続は送り主を持たない (覚え書きの形が違う) ので、送れない側に倒れる。
     const sender = readSenderAttachment(socket.deserializeAttachment());
+    // 視聴の段階が戻っていれば、送るのもここまで (#1182)。閲覧者は繋ぎ直さない。
+    if (sender !== null && !liveAccessOf(sender.userId).view) {
+      closeQuietly(socket, LIVE_BUSY_CODE, LIVE_UNAVAILABLE_REASON);
+      return;
+    }
     const now = Date.now();
     const decision = decideReaction({
       accepting: this.#reactionsAccepting(),
@@ -624,7 +693,9 @@ export class SketchChannel extends DurableObject<Env> {
       next.studioOnAir === current.studioOnAir &&
       next.studioAuto === current.studioAuto &&
       next.studioShareOff === current.studioShareOff &&
-      next.liveFrameOff === current.liveFrameOff
+      next.liveFrameOff === current.liveFrameOff &&
+      next.mayLive === current.mayLive &&
+      next.mayStudioLive === current.mayStudioLive
     ) {
       return;
     }
@@ -738,6 +809,18 @@ export class SketchChannel extends DurableObject<Env> {
     }
   }
 
+  /** 公開の段階が許していない向きを、作者のエディタへ知らせる (#1182)。 */
+  #announceRelease(authors: readonly WebSocket[]): void {
+    for (const socket of authors) {
+      const author = readAuthorAttachment(socket.deserializeAttachment());
+      if (author === null || (author.mayLive && author.mayStudioLive)) continue;
+      this.#sendQuietly(
+        socket,
+        releaseNotice(author.mayLive === true, author.mayStudioLive === true)
+      );
+    }
+  }
+
   #isOpen(socket: WebSocket): boolean {
     return socket.readyState === SOCKET_OPEN && !this.#leaving.has(socket);
   }
@@ -795,6 +878,9 @@ export class SketchChannel extends DurableObject<Env> {
       return;
     }
 
+    // まだ始まっていない回を、段階が戻った後に始めない (#1182)。続いている回は触らない。
+    this.#recheckRelease(false);
+
     const now = Date.now();
     const timing = presenceTimingFrom(this.env);
 
@@ -827,8 +913,11 @@ export class SketchChannel extends DurableObject<Env> {
     // コレクションの「作業中を見せ合う」で自動で見せてよいか (#859 / ADR 0131 決定 10)。
     // 作者が在席していて、**生きているタブのどれも**「この回はスタジオに見せない」を選んで
     // いないとき。1 つのタブで止めれば、ほかのタブが開いていても止まる (見せない側に倒す)。
+    // 公開の段階が許していなければ見せない (#1182)。
     const studioAuto =
-      present &&
+      fresh.some(({ socket }) =>
+        readMayStudioLive(socket.deserializeAttachment())
+      ) &&
       !fresh.some(({ socket }) =>
         readStudioShareOff(socket.deserializeAttachment())
       );
@@ -892,6 +981,8 @@ export class SketchChannel extends DurableObject<Env> {
       studioAuto: studioAutoLive,
       liveReactions,
     });
+    // 許していない向きがあれば、ライブ中かの知らせより先に理由を渡す (#1182)。
+    this.#announceRelease(authors);
 
     // 作業中だけの画像 (#919 / ADR 0144) は、作業が終わった・作者が止めた時点で消す。変わり目か
     // どうかは見ない — 今の状態だけで決めるので、消し損ねても次の突き合わせが消す (作者が
