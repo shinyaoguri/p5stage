@@ -39,8 +39,9 @@ import { GATED_FEATURES, type GatedFeature } from "./embedding";
  * 11: ランナーが応えるかの問い合わせを足した (`ping` / `pong` — #586)。
  * 12: 撮影の答えに、表示中の作品がカメラ・マイクを使ったかを足した (`thumbnail` の `media` —
  *     #447 の段 2 / #1042)。
+ * 13: 録画の答えにも、同じく使った入力を足した (`motion` の `media` — #1047)。
  */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -253,6 +254,11 @@ export type RunnerMessage =
       readonly gen: number;
       readonly video: Blob | null;
       readonly reason: string | null;
+      /**
+       * 録画が終わるまでに、撮った文書が使った入力 (#1047)。読み方は `thumbnail` の `media` と
+       * 同じで、null は「分からない」(動画が無い・版 12 までのランナー・読めない値)。
+       */
+      readonly media: readonly CaptureMedia[] | null;
     }
   /** スケッチの中でショートカットが押された (ADR 0031)。 */
   | { readonly type: "shortcut"; readonly action: RunnerShortcut }
@@ -521,6 +527,7 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
         video,
         reason:
           video === null ? (reason ?? "動画を受け取れませんでした") : null,
+        media: video === null ? null : parseCaptureMedia(record.media),
       };
     }
     case "activity":

@@ -16,6 +16,7 @@ import {
   parseHostMessage,
   shortcutAction,
   type AssetUrls,
+  type CaptureMedia,
   type ConsoleLevel,
   type GatedFeature,
   type RunnerMessage,
@@ -109,6 +110,15 @@ function buildRuntimeUrls(
  */
 function toRunnerShortcut(action: ShortcutAction): RunnerShortcut {
   return action === "toggle-interact" ? "exit-interact" : action;
+}
+
+/** 撮った文書が使った入力を、撮影の答えに載せる並びにする (#1042)。分からなければ null。 */
+function usedMedia(
+  used: ReadonlySet<CaptureMedia> | null
+): readonly CaptureMedia[] | null {
+  return used === null
+    ? null
+    : CAPTURE_MEDIA.filter((media) => used.has(media));
 }
 
 /** ブリッジから届いた動作の名前のうち、知っているもの。 */
@@ -392,10 +402,7 @@ function main(): void {
             image: result.image,
             reason: result.reason,
             layout: result.layout,
-            media:
-              used === null
-                ? null
-                : CAPTURE_MEDIA.filter((media) => used.has(media)),
+            media: usedMedia(used),
           });
         });
         return;
@@ -412,10 +419,14 @@ function main(): void {
             gen: message.gen,
             video: null,
             reason: STALE_GENERATION_REASON,
+            media: null,
           });
           return;
         }
         const doc = stage.activeDocument();
+        // 使った入力も `capture` と同じく、撮り始めに掴んで答える時点の中身を載せる (#1047)。
+        // 録画の途中でカメラを使い始めた作品も「使った」になる。
+        const used = stage.mediaInUse();
         void recordSketch(doc, {
           isCurrent: () => stage.activeDocument() === doc,
         }).then((result) => {
@@ -424,6 +435,7 @@ function main(): void {
             gen: message.gen,
             video: result.video,
             reason: result.reason,
+            media: usedMedia(used),
           });
         });
         return;

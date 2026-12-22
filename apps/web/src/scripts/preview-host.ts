@@ -36,9 +36,17 @@ export interface CapturedThumbnail {
   /**
    * 撮った文書が読み込まれてから使った入力 (カメラ・マイク — #1042)。空の並びは使っていない。
    * 無い・null は分からない (版 11 までのランナー)。タイムラプスの静止画は、使っていないと
-   * 分かっているときだけ残す (`still-sender.ts`)。
+   * 分かっているときだけ残す (`still-sender.ts`)。最初のサムネイルの自動は、カメラを使って
+   * いないと分かっているときだけ登録する (`thumbnail-uploader.ts`)。
    */
   readonly media?: readonly CaptureMedia[] | null;
+}
+
+/** 撮れた動きと、録画が終わるまでに使った入力 (ADR 0042 / #1047)。 */
+export interface CapturedMotion {
+  readonly video: Blob;
+  /** 空の並びは使っていない。null は分からない (版 12 までのランナー)。 */
+  readonly media: readonly CaptureMedia[] | null;
 }
 
 export interface PreviewHostOptions {
@@ -153,7 +161,10 @@ export class PreviewHost {
     }
   >();
   /** 答えを待っている動画の要求 (世代 → 結果を受け取る関数)。 */
-  readonly #recordings = new Map<number, (video: Blob | null) => void>();
+  readonly #recordings = new Map<
+    number,
+    (captured: CapturedMotion | null) => void
+  >();
   /** 次の描画で送るマウスの位置 (本体の viewport 座標)。送る予約が無ければ null。 */
   #pointer: { readonly clientX: number; readonly clientY: number } | null =
     null;
@@ -304,7 +315,7 @@ export class PreviewHost {
   record(
     files: SketchFiles,
     timeoutMs: number = RECORD_TIMEOUT_MS
-  ): Promise<Blob | null> {
+  ): Promise<CapturedMotion | null> {
     const target = this.#frame.contentWindow;
     if (!this.#ready || target === null) return Promise.resolve(null);
     if (!this.#isRunning(files)) return Promise.resolve(null);
@@ -319,18 +330,18 @@ export class PreviewHost {
     target: Window,
     gen: number,
     timeoutMs: number
-  ): Promise<Blob | null> {
-    return new Promise<Blob | null>((resolve) => {
+  ): Promise<CapturedMotion | null> {
+    return new Promise<CapturedMotion | null>((resolve) => {
       const timer = setTimeout(() => {
         this.#recordings.delete(gen);
         resolve(null);
       }, timeoutMs);
 
       this.#recordings.get(gen)?.(null);
-      this.#recordings.set(gen, (video) => {
+      this.#recordings.set(gen, (captured) => {
         clearTimeout(timer);
         this.#recordings.delete(gen);
-        resolve(video);
+        resolve(captured);
       });
 
       target.postMessage(
@@ -534,7 +545,11 @@ export class PreviewHost {
         return;
       case "motion":
         // 待っていない世代の答えは捨てる (追い越された実行の動画)。
-        this.#recordings.get(message.gen)?.(message.video);
+        this.#recordings.get(message.gen)?.(
+          message.video === null
+            ? null
+            : { video: message.video, media: message.media }
+        );
         return;
       case "shortcut":
         // 送り主は上で確かめた (今のランナーの window)。動作の種類はパーサが絞った。

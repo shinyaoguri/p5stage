@@ -3,11 +3,12 @@
  *
  * ここが守るのは、保存の着地で自動で撮るのは「公開作品で動画がまだ無いときだけ」で、
  * 撮れなかったときは次の機会に撮り直せること。作者が長押しで撮った動きの登録 (`register`) は
- * 公開範囲を問わず、断られた理由を返すこと。
+ * 公開範囲を問わず、断られた理由を返すこと。カメラを使った実行は自動で登録しないこと (#1047)。
  */
 
 import { describe, expect, it, vi } from "vitest";
 
+import type { CapturedMotion } from "../src/scripts/preview-host";
 import { MotionUploader } from "../src/scripts/sketch/motion-uploader";
 
 const SKETCH_ID = "sketch-1";
@@ -20,8 +21,16 @@ function webm(size = 32): Blob {
   return new Blob([new Uint8Array(size)], { type: "video/webm" });
 }
 
+/** 撮れた動き。既定は何の入力も使っていない実行。 */
+function motion(
+  size?: number,
+  media: CapturedMotion["media"] = []
+): CapturedMotion {
+  return { video: webm(size), media };
+}
+
 function setup(options: {
-  record?: () => Promise<Blob | null>;
+  record?: () => Promise<CapturedMotion | null>;
   status?: number;
 }) {
   const send = vi.fn(async () =>
@@ -32,7 +41,7 @@ function setup(options: {
       { status: options.status ?? 201 }
     )
   );
-  const record = vi.fn(options.record ?? (async () => webm()));
+  const record = vi.fn(options.record ?? (async () => motion()));
   const uploader = new MotionUploader({
     record,
     send: send as unknown as typeof fetch,
@@ -94,13 +103,13 @@ describe("MotionUploader.onSaved (最初の 1 本の自動)", () => {
   });
 
   it("撮れなかった・断られたなら、次の機会に撮り直す", async () => {
-    let video: Blob | null = null;
+    let video: CapturedMotion | null = null;
     const { uploader, record } = setup({ record: async () => video });
 
     await expect(uploader.onSaved(SKETCH_ID, REV1, FILES, true)).resolves.toBe(
       false
     );
-    video = webm();
+    video = motion();
     await expect(uploader.onSaved(SKETCH_ID, REV2, FILES, true)).resolves.toBe(
       true
     );
@@ -113,9 +122,36 @@ describe("MotionUploader.onSaved (最初の 1 本の自動)", () => {
     expect(rejected.uploader.present).toBe(false);
   });
 
+  it.each([
+    ["カメラを使った", ["camera"]],
+    ["カメラとマイクを使った", ["camera", "microphone"]],
+    ["使った入力が分からない", null],
+  ] as const)("%s実行の動画は送らない (#1047)", async (_label, media) => {
+    const { uploader, send } = setup({
+      record: async () => motion(undefined, media),
+    });
+
+    await expect(uploader.onSaved(SKETCH_ID, REV1, FILES, true)).resolves.toBe(
+      false
+    );
+    expect(send).not.toHaveBeenCalled();
+    expect(uploader.present).toBe(false);
+  });
+
+  it("マイクだけを使った実行の動画は送る (#1047)", async () => {
+    const { uploader, send } = setup({
+      record: async () => motion(undefined, ["microphone"]),
+    });
+
+    await expect(uploader.onSaved(SKETCH_ID, REV1, FILES, true)).resolves.toBe(
+      true
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("上限を超える動画は送らない", async () => {
     const { uploader, send } = setup({
-      record: async () => webm(1024 * 1024 + 1),
+      record: async () => motion(1024 * 1024 + 1),
     });
 
     await uploader.onSaved(SKETCH_ID, REV1, FILES, true);
@@ -129,7 +165,7 @@ describe("MotionUploader.onSaved (最初の 1 本の自動)", () => {
         await new Promise<void>((resolve) => {
           release = resolve;
         });
-        return webm();
+        return motion();
       },
     });
 
@@ -144,7 +180,7 @@ describe("MotionUploader.onSaved (最初の 1 本の自動)", () => {
 
   it("送信が落ちても投げない (編集を止めない)", async () => {
     const uploader = new MotionUploader({
-      record: async () => webm(),
+      record: async () => motion(),
       send: (async () => {
         throw new Error("offline");
       }) as unknown as typeof fetch,

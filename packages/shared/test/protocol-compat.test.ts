@@ -28,6 +28,7 @@ const files = {
 
 /** 構造化複製を通った撮影の画像。 */
 const png = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+const webm = new Blob([new Uint8Array([1, 2, 3])], { type: "video/webm" });
 
 /** すでに配った本体が送る指示と、今のランナーがそれをどう読むか。 */
 const FROM_OPEN_HOSTS: readonly [string, unknown, unknown][] = [
@@ -149,7 +150,17 @@ const FROM_OPEN_RUNNERS: readonly [string, unknown, unknown][] = [
       channel: CHANNEL,
       message: { type: "motion", gen: 4, video: null, reason: "短い" },
     },
-    { type: "motion", gen: 4, video: null, reason: "短い" },
+    { type: "motion", gen: 4, video: null, reason: "短い", media: null },
+  ],
+  [
+    // 使った入力 (`media`) は版 13 で足した。無い答えは「分からない」に読み、自動では
+    // 登録しない (#1047)。
+    "撮れた動画 (使った入力の無い版 12 までの形)",
+    {
+      channel: CHANNEL,
+      message: { type: "motion", gen: 4, video: webm, reason: null },
+    },
+    { type: "motion", gen: 4, video: webm, reason: null, media: null },
   ],
   [
     "ショートカット",

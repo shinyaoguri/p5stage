@@ -4,6 +4,8 @@
  * ここが守るのは 2 つ。保存の着地で自動で撮るのは**作品にサムネイルがまだ無いときだけ**
  * (作者が選んだ 1 枚を保存のたびに上書きしない) で、撮れなかったときは次の保存で撮り直せる
  * こと。作者が撮影モードで撮った 1 枚の登録 (`register`) は、断られた理由を返すこと。
+ *
+ * もう 1 つ、カメラを使った実行の画面を自動で登録しないこと (#1047)。
  */
 
 import { describe, expect, it, vi } from "vitest";
@@ -21,6 +23,7 @@ function png(size = 32): CapturedThumbnail {
   return {
     image: new Blob([new Uint8Array(size)], { type: "image/png" }),
     layout: null,
+    media: [],
   };
 }
 
@@ -124,6 +127,41 @@ describe("ThumbnailUploader.onSaved (最初の 1 枚の自動)", () => {
     );
   });
 
+  it.each([
+    ["カメラを使った", ["camera"]],
+    ["カメラとマイクを使った", ["camera", "microphone"]],
+    ["使った入力が分からない (null)", null],
+    ["使った入力が分からない (無い)", undefined],
+  ] as const)(
+    "%s実行の画像は送らず、使わない版の保存で撮り直す (#1047)",
+    async (_label, media) => {
+      let captured: CapturedThumbnail = { ...png(), media };
+      const { uploader, send } = setup({ capture: async () => captured });
+
+      await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
+        false
+      );
+      expect(send).not.toHaveBeenCalled();
+      expect(uploader.current).toBeNull();
+
+      captured = png();
+      await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
+        true
+      );
+    }
+  );
+
+  it("マイクだけを使った実行の画像は送る (#1047)", async () => {
+    const { uploader, send } = setup({
+      capture: async () => ({ ...png(), media: ["microphone"] }),
+    });
+
+    await expect(uploader.onSaved(SKETCH_ID, REVISION, FILES)).resolves.toBe(
+      true
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("断られたら次の保存でやり直す", async () => {
     const { uploader, send } = setup({
       respond: () => Response.json({ message: "x" }, { status: 409 }),
@@ -212,6 +250,15 @@ describe("ThumbnailUploader.register (作者の登録)", () => {
     const [url] = send.mock.calls[0] as unknown as [string];
     expect(url).toBe(`/api/sketches/${SKETCH_ID}/thumbnail?rev=${REVISION}`);
     expect(uploader.current).toBe(`${REVISION}~new`);
+  });
+
+  it("カメラを使った実行の画像でも、作者が選んだ 1 枚は送る (#1047)", async () => {
+    const { uploader, send } = setup();
+
+    await expect(
+      uploader.register(SKETCH_ID, REVISION, { ...png(), media: ["camera"] })
+    ).resolves.toMatchObject({ ok: true, stored: true });
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("断られたら、送り先の理由を返す (作者が押した操作なので黙らない)", async () => {

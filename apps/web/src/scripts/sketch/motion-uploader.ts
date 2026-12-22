@@ -5,7 +5,8 @@
  *
  * - **最初の 1 本の自動** (`onSaved`)。公開作品で動画がまだ無いときだけ、最初の静止画が
  *   置けた保存の着地で撮る (`?auto=1`)。失敗は黙って捨てる。動画を出すのは一覧のカードで、
- *   一覧に並ぶのは公開作品だけなので、限定公開の作品のために裏で撮らない
+ *   一覧に並ぶのは公開作品だけなので、限定公開の作品のために裏で撮らない。カメラを使った
+ *   実行の動画は送らない (`autoThumbnailAllowed` — #1047)
  * - **作者の登録** (`register`)。撮影モードの長押しで撮った動きで今の 1 本を差し替える。
  *   公開範囲を問わない (カードで動かすのは今どおり公開作品だけ)。失敗は理由を返す
  *
@@ -15,7 +16,9 @@
 
 import { MAX_MOTION_BYTES, type SketchFiles } from "@p5stage/shared";
 
+import type { CapturedMotion } from "../preview-host";
 import {
+  autoThumbnailAllowed,
   rejectionMessage,
   type ThumbnailUploadResult,
 } from "./thumbnail-uploader";
@@ -26,7 +29,7 @@ export interface MotionUploaderOptions {
    *
    * `files` はその保存が送った中身。最後に実行した中身と違えば撮らない (#334)。
    */
-  record(files: SketchFiles): Promise<Blob | null>;
+  record(files: SketchFiles): Promise<CapturedMotion | null>;
   /** 差し替えられる送信関数 (テスト用)。既定は `fetch`。 */
   send?: typeof fetch;
 }
@@ -62,7 +65,8 @@ export class MotionUploader {
    *
    * 呼ぶのは最初の静止画が置けた後 (`ThumbnailUploader.onSaved` が true)。`files` はその
    * 保存が送った中身で、静止画と同じく最後に実行した中身と違えば撮影の処理が撮らない
-   * (#334)。撮影の途中で再実行されたらランナーが打ち切る。
+   * (#334)。撮影の途中で再実行されたらランナーが打ち切る。静止画の後にカメラを使い始めた
+   * 実行もあるので、使った入力は動画の答えで見直す (#1047)。
    */
   async onSaved(
     sketchId: string,
@@ -74,10 +78,16 @@ export class MotionUploader {
 
     this.#busy = true;
     try {
-      const video = await this.#record(files);
+      const captured = await this.#record(files);
       // 撮れなかった。最初の 1 枚は置けたので、動きは作者が撮影モードで撮る。
-      if (video === null) return false;
-      const result = await this.#upload(sketchId, revision, video, true);
+      if (captured === null) return false;
+      if (!autoThumbnailAllowed(captured.media)) return false;
+      const result = await this.#upload(
+        sketchId,
+        revision,
+        captured.video,
+        true
+      );
       return result.ok;
     } catch {
       // 回線が切れていても編集は続く。
