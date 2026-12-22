@@ -766,7 +766,7 @@ const notice = (() => {
       onCodeAvailable: () => process?.available("code"),
       onCodeOpened: () => process?.used("code"),
     };
-    // 表示モード。保存値・`?view=` を当てるのは実行と独立。作品の顔がまだ無いページ (#718) では、
+    // 表示モード。`?view=` を当てるのは実行と独立。作品の顔がまだ無いページ (#718) では、
     // 中身が届いてから当てる (届かない閲覧者に空のコード欄を出さない)。
     const awaiting = root.dataset.awaiting !== undefined;
     new SketchView(root, {
