@@ -485,11 +485,9 @@ export async function rebaseOutbox(input: RebaseInput): Promise<RebaseResult> {
   ) {
     return { kind: "refused", detail: "unreadable" };
   }
+  // 外部編集の中身は、統合した一式に必ず残る (残らなければ競合で止まる) ので、配ってよいかは
+  // 統合した一式だけを見ればよい。ここで書くコピーは、差し替えるまでどこからも指されない。
   const remoteFiles = split(remote.files, null).files;
-  const baseFiles = split(base.files, null).files;
-  if (!(await isAcceptable(input, remoteFiles, baseFiles))) {
-    return { kind: "refused", detail: "invalid" };
-  }
   await putRevision(input.bucket, gistId, remoteTip, remoteFiles);
 
   const rebased: RebasedRevision[] = [];

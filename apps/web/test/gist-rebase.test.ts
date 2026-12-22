@@ -687,6 +687,18 @@ describe("版の ID を引く側", () => {
     });
   });
 
+  it("統合した中身が派生した時点と同じになれば、一覧に載せない", async () => {
+    const same = files({ "sketch.js": "// 1\n", "a.js": "let a = 1;\n" });
+    sqlite
+      .prepare("UPDATE sketches SET forked_from_digest = ?")
+      .run((await contentVerdict(same)).fingerprint);
+    await save(files({ "sketch.js": "// 1\n" }));
+    expect(sketchRow().listing_hold).toBeNull();
+    gist.edit({ "a.js": "let a = 1;\n" });
+    await step();
+    expect(sketchRow().listing_hold).toBe("unchanged_fork");
+  });
+
   it("付け直しと行き違いで旧い ID のまま配信の版を進めても、新しい ID で書く", async () => {
     const content = files({ "sketch.js": "// 1\n" });
     const old = await save(content);
