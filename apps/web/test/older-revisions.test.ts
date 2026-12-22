@@ -142,6 +142,7 @@ function deps(): OlderRevisionsDeps {
         files,
         truncated: [],
         truncatedBlobs: {},
+        fileListIncomplete: false,
         description: "",
         ownerId: OWNER,
         isPublic: false,

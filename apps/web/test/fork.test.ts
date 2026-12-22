@@ -31,6 +31,7 @@ function source(overrides: Partial<ForkSource> = {}): ForkSource {
       "sketch.js": "// hi",
     },
     truncated: [],
+    fileListIncomplete: false,
     ...overrides,
   };
 }
@@ -85,6 +86,13 @@ describe("planSketchFork", () => {
       // どのファイルが読めなかったかまで見せる (直す手がかりになる)。
       expect(decision.message).toContain("big.txt");
     }
+  });
+
+  it("一覧に載りきらない Gist は、載った分だけなら成り立つ構成でも断る (#1192)", () => {
+    expect(planSketchFork(source({ fileListIncomplete: true }))).toMatchObject({
+      kind: "reject",
+      reason: "incomplete",
+    });
   });
 
   it("スケッチとして成り立たない構成は断る", () => {

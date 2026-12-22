@@ -130,6 +130,30 @@ export function replaceableNames(content: {
   return Object.keys(content.files);
 }
 
+/**
+ * 一覧に載りきらない Gist (`GistContent.fileListIncomplete`) で、保存すると載っていない
+ * ファイルを失いうる名前 (#1192 / ADR 1192)。空なら保存してよい。
+ *
+ * - 足した名前: 載っていないファイルと同じ名前かもしれず、知らずに上書きする
+ * - 消した名前: 1 つ減ると載っていなかったファイルが一覧に現れる。エディタはそれを知らないので、
+ *   次の保存の差分が「作者が消した」と見て消す
+ *
+ * 名前の変更は両方に当たる。全部載っている Gist では常に空。
+ */
+export function unsafeNameChanges(
+  files: SketchFiles,
+  current: {
+    readonly files: SketchFiles;
+    readonly fileListIncomplete: boolean;
+  }
+): string[] {
+  if (!current.fileListIncomplete) return [];
+  return [
+    ...Object.keys(files).filter((name) => !Object.hasOwn(current.files, name)),
+    ...Object.keys(current.files).filter((name) => !Object.hasOwn(files, name)),
+  ];
+}
+
 export interface BuildGistFilesOptions {
   /** 作品名。タイトルファイル (`titleFileName`) を書く。 */
   readonly title: string;

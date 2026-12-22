@@ -322,6 +322,13 @@ describe("開く応答の同期の様子 (#1041)", () => {
     return loadSketch("SKETCH0000000000");
   }
 
+  it("一覧に載りきらない Gist かを読み、応答に無ければ全部読めたとみなす (#1192)", async () => {
+    expect((await openWith({})).fileListIncomplete).toBe(false);
+    expect(
+      (await openWith({ fileListIncomplete: true })).fileListIncomplete
+    ).toBe(true);
+  });
+
   it("未同期の版の数・止めた理由・トークンを断られたかを読む", async () => {
     const opened = await openWith({
       sync: { pending: 4, stopped: "diverged", signedOut: false },

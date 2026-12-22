@@ -369,6 +369,18 @@ describe("中身を正しく読めたかの判定 (#1187)", () => {
     expect(content.truncatedBlobs).toEqual({});
   });
 
+  it("一覧に載りきらなかったことを、読めなかったファイルとは別に返す (#1192)", async () => {
+    const files = { "sketch.js": { content: "// hi" } };
+    const parse = async (extra: object) =>
+      parseGistContent(await gistJson({ files, ...extra }).json());
+    const cut = await parse({ truncated: true });
+    expect(cut.fileListIncomplete).toBe(true);
+    expect(cut.truncated).toEqual([]);
+    for (const whole of [{ truncated: false }, {}]) {
+      expect((await parse(whole)).fileListIncomplete).toBe(false);
+    }
+  });
+
   it("中身を読む要求は、元のバイト列を base64 で受け取る", async () => {
     const impl = stubFetch(gistJson());
     await fetchGist(API, "token", "abc123");

@@ -23,6 +23,7 @@ import type { APIRoute } from "astro";
 import {
   isReservedFileName,
   LICENSE_FILE,
+  MAX_FILE_COUNT,
   MAX_USER_FILE_COUNT,
   parseSketchFiles,
   validateSketchFiles,
@@ -57,6 +58,7 @@ import {
   buildGistFiles,
   gistDescription,
   replaceableNames,
+  unsafeNameChanges,
   unsavableFileNames,
 } from "../../../../lib/sketches/gist-payload";
 import { gistPageUrl } from "../../../../lib/sketches/gist-exposure";
@@ -355,6 +357,7 @@ async function updateAttached(
   | { conflict: string }
   | { limited: number }
   | { kept: readonly string[] }
+  | { unsafe: readonly string[] }
 > {
   // 今 Gist にあるファイル名を先に見る。PATCH は**送らなかったファイルを残す**ので、
   // これが無いとエディタで消したファイルが Gist に残り、次に開くと甦る。
@@ -366,6 +369,10 @@ async function updateAttached(
   // 中身を読めずに Gist に残しているファイルを上書きしない (#1187)。push の経路と同じ。
   const kept = current.truncated.filter((name) => Object.hasOwn(files, name));
   if (kept.length > 0) return { kept };
+
+  // 一覧に載りきらない Gist では、下の差分が載っていないファイルを巻き込みうる (#1192)。
+  const unsafe = unsafeNameChanges(files, current);
+  if (unsafe.length > 0) return { unsafe };
 
   // 利用者ごとの保存の上限 (#960 / ADR 0148)。数えるのは PATCH を送る直前。競合で
   // 断った保存は GitHub に何も作っていないので数えない。
@@ -424,6 +431,21 @@ function keptFileConflict(names: readonly string[]): Response {
     400,
     "kept_file",
     `Gist にある、読み込めないファイル (大きすぎるか、テキストでないもの) と同じ名前では保存できません。名前を変えるか削除してください: ${names.join(", ")}`
+  );
+}
+
+/**
+ * ファイルが 300 を超えて一覧に載りきらない Gist で、ファイル名の顔ぶれが変わる保存
+ * (#1192 / ADR 1192)。載っていないファイルを失いうるので断る。
+ */
+function fileListIncomplete(names: readonly string[]): Response {
+  // 直す手がかりになる分だけ見せる (古い下書きでは何百と食い違いうる)。
+  const shown =
+    names.slice(0, 5).join(", ") + (names.length > 5 ? " ほか" : "");
+  return jsonError(
+    400,
+    "file_list_incomplete",
+    `Gist のファイルが ${MAX_FILE_COUNT} を超えているため、ファイルの追加・削除・名前の変更は保存できません。元に戻すか、GitHub で ${MAX_FILE_COUNT} 以下に減らしてから開き直してください: ${shown}`
   );
 }
 
@@ -608,6 +630,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
     );
     if ("conflict" in updated) return revisionConflict(updated.conflict);
     if ("kept" in updated) return keptFileConflict(updated.kept);
+    if ("unsafe" in updated) return fileListIncomplete(updated.unsafe);
     if ("limited" in updated) return gistSaveLimitedResponse(updated.limited);
     const { revision } = updated;
     const published = await publishRevision(
@@ -802,6 +825,8 @@ export const GET: APIRoute = async ({ request, params }) => {
       // 中身を読めなかったファイルは名前だけ返す。黙って欠けた状態で
       // 編集させると、次の保存でその中身が失われる。
       truncated: content.truncated,
+      // 名前も分からないファイルが Gist に残っている (#1192)。
+      fileListIncomplete: content.fileListIncomplete,
     });
   } catch (error) {
     if (isGistNotFound(error)) {

@@ -68,6 +68,9 @@ export type StartPushResult =
  * 始めず、今までどおり PATCH で保存する。残すファイルは同期の行 (`SyncState.kept`) に書き、
  * 以後の版がそれを写す。
  *
+ * **ファイルが 300 を超えて一覧に載りきらない Gist も始めない** (#1192 / ADR 1192)。載らなかった
+ * ファイルは名前も分からず、ツリーに残せない。
+ *
  * 先端の版のコピーも書いておく。以後エディタは Gist ではなく R2 から開くので、外で直接
  * 編集された先端 (配信がまだ取り込んでいない版) も、ここで手元に揃える。
  */
@@ -78,6 +81,7 @@ export async function startPushSync(
   content: GistContent,
   baseRevision: string | null
 ): Promise<StartPushResult> {
+  if (content.fileListIncomplete) return { kind: "unsupported" };
   const kept = keptFiles(content);
   if (kept === null) return { kind: "unsupported" };
   if (baseRevision !== null && content.revision !== baseRevision) {

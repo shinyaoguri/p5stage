@@ -25,6 +25,8 @@ export interface SketchDownloadOptions {
   readonly hasUnsavedChanges: () => boolean;
   /** 開いたときに中身を読めなかった (Gist にだけある) ファイルの名前 (#1020)。 */
   readonly omittedNames: () => readonly string[];
+  /** 開いたときに、一覧に載りきらないファイルが Gist にあったか (#1192)。 */
+  readonly fileListIncomplete: () => boolean;
   /** 利用者に知らせる。 */
   readonly notify: (message: string, type: "info" | "error") => void;
   /** 受け取った URL を保存させる。既定は `a[download]` を押す。 */
@@ -35,10 +37,14 @@ export interface SketchDownloadOptions {
 export const UNSAVED_NOTICE =
   "未保存の変更は含みません。最後に保存した版をダウンロードします";
 
+export const LIST_INCOMPLETE_NOTICE =
+  "Gist のファイルが多すぎて読み込めなかった分は含みません。全部を取り出すには GitHub から取得してください";
+
 /** ダウンロードの前に知らせること。 */
 export function downloadNotices(state: {
   readonly unsaved: boolean;
   readonly omitted: readonly string[];
+  readonly listIncomplete: boolean;
 }): string[] {
   const notices: string[] = [];
   if (state.unsaved) notices.push(UNSAVED_NOTICE);
@@ -47,6 +53,7 @@ export function downloadNotices(state: {
       `Gist にだけあるファイル (大きすぎるか、テキストでないもの) は含みません: ${state.omitted.join(", ")}`
     );
   }
+  if (state.listIncomplete) notices.push(LIST_INCOMPLETE_NOTICE);
   return notices;
 }
 
@@ -112,6 +119,7 @@ export async function downloadSketchArchive(
   for (const notice of downloadNotices({
     unsaved: options.hasUnsavedChanges(),
     omitted: options.omittedNames(),
+    listIncomplete: options.fileListIncomplete(),
   })) {
     options.notify(notice, "info");
   }

@@ -69,7 +69,13 @@ import {
   freshViewerByToken,
 } from "./viewer.ts";
 import { GistRepo, type FileContent } from "./git-repo.ts";
-import { blobSha, restFile, utf8OrNull, wantsBase64 } from "./rest-file.ts";
+import {
+  blobSha,
+  restFile,
+  restFileList,
+  utf8OrNull,
+  wantsBase64,
+} from "./rest-file.ts";
 
 const USAGE =
   "usage: node e2e/fake-github/server.ts <port> [--samples] [--state <file>]";
@@ -419,7 +425,8 @@ function handleAnalytics(
 function gistBody(gist: FakeGist, req: IncomingMessage): unknown {
   const base64 = wantsBase64(req.headers.accept);
   const files: Record<string, unknown> = {};
-  for (const [name, content] of gist.files) {
+  const { listed, truncated } = restFileList([...gist.files]);
+  for (const [name, content] of listed) {
     const bytes = toBytes(content);
     const rawUrl = `https://gist.githubusercontent.com/${gist.owner.login}/${gist.id}/raw/${blobSha(bytes)}/${encodeURIComponent(name)}`;
     files[name] = { filename: name, ...restFile(bytes, rawUrl, { base64 }) };
@@ -431,6 +438,7 @@ function gistBody(gist: FakeGist, req: IncomingMessage): unknown {
     public: gist.isPublic,
     owner: gist.owner,
     files,
+    truncated,
     history: [{ version: gist.version }],
   };
 }

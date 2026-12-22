@@ -393,6 +393,24 @@ describe("統合せずに止める", () => {
     await expectStopped("unreadable");
   });
 
+  it("外で足されて 300 ファイルを超えた (一覧に載りきらない — #1192)", async () => {
+    const extra = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, i) => [`f${i}.js`, "// f\n"])
+      );
+    await save(files({ "sketch.js": "// 1\n" }));
+    gist.edit(extra(299));
+    await expectStopped("unreadable");
+    // ちょうど 300 なら全部読めるので、統合して続ける。
+    sqlite.exec("UPDATE gist_sync_state SET stopped = NULL");
+    gist.edit({ "f298.js": null });
+    expect((await step()).kind).toBe("rebased");
+    expect((await step()).kind).toBe("synced");
+    expect(gist.names(gist.tip())).toEqual(
+      expect.arrayContaining(Object.keys(extra(298)))
+    );
+  });
+
   it("制御文字のあるファイルは UTF-8 として正しいので止めず、元のまま届ける (#1187)", async () => {
     const text = "\u001b[1m // \\u001b\n";
     gist.edit({ "log.js": text });
