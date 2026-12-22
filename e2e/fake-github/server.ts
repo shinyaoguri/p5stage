@@ -31,7 +31,7 @@
  * `node e2e/fake-github/server.ts <port> [--samples] [--state <file>]`
  */
 
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -53,6 +53,7 @@ import {
 import {
   BLOCKED_GIST_ID,
   FAKE_AUTHOR,
+  FAKE_GIST_FILE_PATH,
   FAKE_GIT_CONTROL_PATH,
   FAKE_LOGIN_COOKIE,
   FAKE_OLDER_REVISIONS_PATH,
@@ -67,7 +68,8 @@ import {
   freshViewerByLogin,
   freshViewerByToken,
 } from "./viewer.ts";
-import { GistRepo } from "./git-repo.ts";
+import { GistRepo, type FileContent } from "./git-repo.ts";
+import { blobSha, restFile, utf8OrNull, wantsBase64 } from "./rest-file.ts";
 
 const USAGE =
   "usage: node e2e/fake-github/server.ts <port> [--samples] [--state <file>]";
@@ -140,7 +142,7 @@ interface FakeGist {
   description: string;
   readonly isPublic: boolean;
   /** ファイル名 → 中身。 */
-  readonly files: Map<string, string>;
+  readonly files: Map<string, FileContent>;
   /** 最新リビジョンの SHA。 */
   version: string;
   /**
@@ -157,7 +159,7 @@ const gists = new Map<string, FakeGist>();
 /** 1 つの版 (Gist のコミット)。 */
 interface FakeRevision {
   readonly version: string;
-  readonly files: Readonly<Record<string, string>>;
+  readonly files: Readonly<Record<string, FileContent>>;
   readonly committedAt: string;
 }
 
@@ -177,6 +179,40 @@ function recordRevision(gist: FakeGist): void {
     committedAt: new Date().toISOString(),
   });
   histories.set(gist.id, history);
+}
+
+function toBytes(content: FileContent): Uint8Array {
+  return typeof content === "string" ? Buffer.from(content) : content;
+}
+
+/** Gist にファイルを 1 つ足した版を作る (`FAKE_GIST_FILE_PATH`)。 */
+function handleGistFile(
+  req: IncomingMessage,
+  res: ServerResponse,
+  path: string,
+  body: Record<string, unknown>
+): boolean {
+  if (!path.startsWith(`${FAKE_GIST_FILE_PATH}/`)) return false;
+  const gist = gists.get(
+    decodeURIComponent(path.slice(FAKE_GIST_FILE_PATH.length + 1))
+  );
+  const { name, base64 } = body;
+  if (
+    req.method !== "POST" ||
+    gist === undefined ||
+    typeof name !== "string" ||
+    typeof base64 !== "string"
+  ) {
+    json(res, 400, { message: "fake-github: ファイルを足せません" });
+    return true;
+  }
+  const bytes = Buffer.from(base64, "base64");
+  gist.files.set(name, utf8OrNull(bytes) ?? bytes);
+  const repo = repos.get(gist.id);
+  gist.version = repo === undefined ? nextVersion() : repo.commit(gist.files);
+  recordRevision(gist);
+  json(res, 201, { version: gist.version, sha: blobSha(bytes) });
+  return true;
 }
 
 /**
@@ -376,29 +412,17 @@ function handleAnalytics(
   return false;
 }
 
-/** Git の blob の SHA (`blob <バイト数>\0<中身>` の SHA-1)。 */
-function blobSha(content: string): string {
-  const body = Buffer.from(content);
-  return createHash("sha1")
-    .update(`blob ${body.length}\0`)
-    .update(body)
-    .digest("hex");
-}
-
 /**
- * 本物の応答の形。実装が読む項目だけ埋める (`parseGistContent` と、外部編集との統合で
- * `raw_url` の途中の blob の SHA を読む `fetchGistTree`)。
+ * 本物の応答の形。実装が読む項目だけ埋める。1 ファイルの返し方は、本物と同じく要求の
+ * `Accept` で変わる (`restFile`)。
  */
-function gistBody(gist: FakeGist): unknown {
+function gistBody(gist: FakeGist, req: IncomingMessage): unknown {
+  const base64 = wantsBase64(req.headers.accept);
   const files: Record<string, unknown> = {};
   for (const [name, content] of gist.files) {
-    files[name] = {
-      filename: name,
-      content,
-      truncated: false,
-      size: content.length,
-      raw_url: `https://gist.githubusercontent.com/${gist.owner.login}/${gist.id}/raw/${blobSha(content)}/${encodeURIComponent(name)}`,
-    };
+    const bytes = toBytes(content);
+    const rawUrl = `https://gist.githubusercontent.com/${gist.owner.login}/${gist.id}/raw/${blobSha(bytes)}/${encodeURIComponent(name)}`;
+    files[name] = { filename: name, ...restFile(bytes, rawUrl, { base64 }) };
   }
   return {
     id: gist.id,
@@ -505,7 +529,7 @@ function handleGists(
       gist.version = repo.commit(gist.files);
     }
     recordRevision(gist);
-    json(res, 201, gistBody(gist), { ETag: etagOf(gist) });
+    json(res, 201, gistBody(gist, req), { ETag: etagOf(gist) });
     return true;
   }
 
@@ -542,7 +566,7 @@ function handleGists(
     }
     const revision = revisions.find((known) => known.version === tail);
     if (revision !== undefined) {
-      json(res, 200, gistBody(gistAt(gist, revision)));
+      json(res, 200, gistBody(gistAt(gist, revision), req));
       return true;
     }
     json(res, 404, { message: "Not Found" });
@@ -566,7 +590,7 @@ function handleGists(
       res.end();
       return true;
     }
-    json(res, 200, gistBody(gist), { ETag: etagOf(gist) });
+    json(res, 200, gistBody(gist, req), { ETag: etagOf(gist) });
     return true;
   }
 
@@ -578,7 +602,7 @@ function handleGists(
     const repo = repos.get(gist.id);
     gist.version = repo === undefined ? nextVersion() : repo.commit(gist.files);
     recordRevision(gist);
-    json(res, 200, gistBody(gist), { ETag: etagOf(gist) });
+    json(res, 200, gistBody(gist, req), { ETag: etagOf(gist) });
     return true;
   }
 
@@ -836,7 +860,10 @@ interface SavedState {
     readonly id: string;
     readonly description: string;
     readonly isPublic: boolean;
-    readonly files: Readonly<Record<string, string>>;
+    /** 画像などのバイト列は base64 で残す。 */
+    readonly files: Readonly<
+      Record<string, string | { readonly base64: string }>
+    >;
     readonly version: string;
     readonly owner: { readonly id: number; readonly login: string };
   }[];
@@ -852,7 +879,14 @@ function loadState(path: string): void {
   for (const gist of saved.gists) {
     gists.set(gist.id, {
       ...gist,
-      files: new Map(Object.entries(gist.files)),
+      files: new Map(
+        Object.entries(gist.files).map(([name, content]) => [
+          name,
+          typeof content === "string"
+            ? content
+            : Buffer.from(content.base64, "base64"),
+        ])
+      ),
     });
   }
 }
@@ -863,7 +897,14 @@ function saveState(path: string): void {
     sequence,
     gists: [...gists.values()].map((gist) => ({
       ...gist,
-      files: Object.fromEntries(gist.files),
+      files: Object.fromEntries(
+        [...gist.files].map(([name, content]) => [
+          name,
+          typeof content === "string"
+            ? content
+            : { base64: Buffer.from(content).toString("base64") },
+        ])
+      ),
     })),
   };
   writeFileSync(path, `${JSON.stringify(state)}\n`);
@@ -924,6 +965,7 @@ const server = createServer((req, res) => {
     const body = parseJson(text);
 
     if (handleOlderRevisions(req, res, path, body)) return;
+    if (handleGistFile(req, res, path, body)) return;
 
     // 認可画面の代わり。本物はここで人が「許可」を押す。
     if (path === "/login/oauth/authorize" && req.method === "GET") {

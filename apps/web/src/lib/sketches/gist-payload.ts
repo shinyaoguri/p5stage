@@ -119,7 +119,7 @@ export function unsavableFileNames(files: SketchFiles): string[] {
 /**
  * 前回の Gist のうち、差分の対象にしてよいファイル名。
  *
- * **中身を読めなかったファイル (1MB 超で truncated) は外す**。エディタはその中身を
+ * **中身を読めなかったファイル (`GistContent.truncated`) は外す**。エディタはその中身を
  * 受け取っていないので、差分を取ると「消えたファイル」に見えてしまう。触れなければ
  * PATCH はそのまま残すので、外すことが保護になる。
  */
@@ -143,6 +143,11 @@ export interface BuildGistFilesOptions {
    * ものでなければ `null` を送って消す (改名の後始末)。
    */
   readonly previousTitleFiles?: readonly string[];
+  /**
+   * Gist にあるが中身を読めなかったファイルの名前 (`GistContent.truncated`)。同じ名前の
+   * タイトルファイルを書かない (目印を確かめられず、作者のファイルかもしれない — #1187)。
+   */
+  readonly unreadableNames?: readonly string[];
   /** `LICENSE` に書く中身 (`licenseTextFor`)。null なら書かない。 */
   readonly license?: string | null;
   /** タイトルファイルに書く AI の関与の申告 (ADR 0071)。null・省略は未申告。 */
@@ -186,7 +191,10 @@ export function buildGistFiles(
       options.title,
       options.aiInvolvement ?? null,
       // 消す (null を送る) 作者のファイルは名前を空ける。
-      Object.keys(payload).filter((name) => payload[name] !== null),
+      [
+        ...Object.keys(payload).filter((name) => payload[name] !== null),
+        ...(options.unreadableNames ?? []),
+      ],
       options.previousTitleFiles ?? []
     ),
   };

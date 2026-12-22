@@ -351,7 +351,10 @@ async function updateAttached(
   license: string,
   baseRevision: string
 ): Promise<
-  { revision: GistRevision } | { conflict: string } | { limited: number }
+  | { revision: GistRevision }
+  | { conflict: string }
+  | { limited: number }
+  | { kept: readonly string[] }
 > {
   // 今 Gist にあるファイル名を先に見る。PATCH は**送らなかったファイルを残す**ので、
   // これが無いとエディタで消したファイルが Gist に残り、次に開くと甦る。
@@ -359,6 +362,10 @@ async function updateAttached(
   // 「今 Gist にある名前」が要り、304 では手に入らない。
   const current = await fetchGist(apiOrigin, token, gistId, sketch.ownerId);
   if (current.revision !== baseRevision) return { conflict: current.revision };
+
+  // 中身を読めずに Gist に残しているファイルを上書きしない (#1187)。push の経路と同じ。
+  const kept = current.truncated.filter((name) => Object.hasOwn(files, name));
+  if (kept.length > 0) return { kept };
 
   // 利用者ごとの保存の上限 (#960 / ADR 0148)。数えるのは PATCH を送る直前。競合で
   // 断った保存は GitHub に何も作っていないので数えない。
@@ -374,6 +381,7 @@ async function updateAttached(
       title: sketch.title,
       previousNames: replaceableNames(current),
       previousTitleFiles: current.titleFiles,
+      unreadableNames: current.truncated,
       license,
       aiInvolvement: sketch.aiInvolvement,
     }),
@@ -402,6 +410,21 @@ async function syncViewOrNull(
     console.error("Gist への同期の様子を読めませんでした", gistId, error);
     return null;
   }
+}
+
+/**
+ * 中身を読めずに Gist に残しているファイルと同じ名前の保存 (#1020 / #1187)。エディタはその
+ * 中身を持たないので、どちらを残すかを黙って決めずに、名前を変えてもらう。
+ *
+ * 新しく作ったファイルのほか、画像を base64 の文字列として読んでいた頃 (#1187 より前) から
+ * 開いているエディタや下書きもここに当たる。
+ */
+function keptFileConflict(names: readonly string[]): Response {
+  return jsonError(
+    400,
+    "kept_file",
+    `Gist にある、読み込めないファイル (大きすぎるか、テキストでないもの) と同じ名前では保存できません。名前を変えるか削除してください: ${names.join(", ")}`
+  );
 }
 
 /** コピーを書けず、版をどこにも残せなかった。Gist へ後から送る保存 (#1014) だけが返す。 */
@@ -455,14 +478,7 @@ async function saveByPush(
     return revisionConflict(result.currentRevision);
   }
   if (result.kind === "kept_conflict") {
-    // 中身を読めずに Gist に残しているファイルと同じ名前 (#1020)。エディタはその中身を
-    // 持たないので、どちらを残すかを黙って決めない。PATCH の頃の「大きすぎて読み込めません
-    // でした」と同じファイルの話なので、同じ言い方で名前を変えてもらう。
-    return jsonError(
-      400,
-      "kept_file",
-      `大きすぎて読み込めなかったファイルと同じ名前では保存できません。名前を変えてください: ${result.names.join(", ")}`
-    );
+    return keptFileConflict(result.names);
   }
   return noStore({
     sketch: {
@@ -591,6 +607,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
       baseRevision
     );
     if ("conflict" in updated) return revisionConflict(updated.conflict);
+    if ("kept" in updated) return keptFileConflict(updated.kept);
     if ("limited" in updated) return gistSaveLimitedResponse(updated.limited);
     const { revision } = updated;
     const published = await publishRevision(
@@ -782,7 +799,7 @@ export const GET: APIRoute = async ({ request, params }) => {
       about,
       gist: { id: content.id, url: content.url, revision: content.revision },
       files: content.files,
-      // 大きすぎて取れなかったファイルは名前だけ返す。黙って欠けた状態で
+      // 中身を読めなかったファイルは名前だけ返す。黙って欠けた状態で
       // 編集させると、次の保存でその中身が失われる。
       truncated: content.truncated,
     });

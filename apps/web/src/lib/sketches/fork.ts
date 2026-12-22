@@ -54,14 +54,14 @@ export function parseForkInput(
 /** 判断に要る、GitHub から読んだ**親の** Gist の姿。 */
 export interface ForkSource {
   readonly files: SketchFiles;
-  /** 大きすぎて中身を取れなかったファイル名。 */
+  /** 中身を読めなかったファイル名 (`GistContent.truncated`)。 */
   readonly truncated: readonly string[];
 }
 
 /**
  * 断る理由。呼び出し側は**種類で HTTP に移す** (文言で分岐させない)。
  *
- * - `incomplete` 中身を全部は読めなかった (1MB 超)
+ * - `incomplete` 中身を全部は読めなかった (1MB 超・テキストでない)
  * - `invalid_files` スケッチとして成り立たないファイル構成
  * - `invalid_manifest` assets.json が読めない・アセットとコードの名前がぶつかる
  * - `unknown_asset` 実体の無いアセットを参照している。**ここでは返さない** —
@@ -92,7 +92,7 @@ export type ForkDecision =
  * フォークしてよいかを決める。
  *
  * **中身を全部読めていない Gist は断る** (ADR 0012 決定 3 と同じ理由)。GitHub 側は
- * 1MB 超のファイルも複製するが、こちらは中身を持っていないので、配信用のコピーが
+ * 読めないファイルも複製するが、こちらは中身を持っていないので、配信用のコピーが
  * 欠けた姿で作られ、フォーク先の次の保存でそのファイルだけが消える。
  *
  * **アセットの一覧も保存経路と同じ厳しさで見る。** 読めないまま受け入れると、
@@ -104,7 +104,7 @@ export function planSketchFork(source: ForkSource): ForkDecision {
     return {
       kind: "reject",
       reason: "incomplete",
-      message: `大きすぎて読み込めないファイルがあるため、この作品は派生させられません (1MB まで): ${source.truncated.join(", ")}`,
+      message: `読み込めないファイル (1MB を超えるか、テキストでないもの) があるため、この作品は派生させられません: ${source.truncated.join(", ")}`,
     };
   }
 
