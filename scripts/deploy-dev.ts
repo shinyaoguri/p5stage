@@ -10,9 +10,11 @@
  * 本番の反映 (deploy-plan.mjs・deploy.yml) とは記録も資格情報も分ける。検査を通ったかの判定だけを共有する。
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 import { parseServedRevision } from "../apps/web/src/lib/site/revision-check.ts";
 // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
@@ -29,6 +31,7 @@ import {
   checkBuiltWeb,
   checkDeploymentBranch,
   checkRelease,
+  parseConfig,
   readConfig,
   readEnvironments,
 } from "./environments.ts";
@@ -162,12 +165,53 @@ export function pendingMigrations(
   return { needed: files.length > 0, files };
 }
 
-export function deployDev(sha: string, run: (args: string[]) => void) {
-  for (const config of [
+/**
+ * Dev に出ている版からルートが変わったアプリ。配信ではルートを触らない (deployDev) ので、知らせるために使う。
+ * 読めないときは、変わったものとして挙げる。
+ */
+export function changedRoutes(deployed: string, sha: string, git: Git) {
+  return ["preview", "web"].filter((app) => {
+    const file = `apps/${app}/wrangler.dev.jsonc`;
+    const [before, after] = [deployed, sha].map((rev) => {
+      const { status, stdout } = git(["show", `${rev}:${file}`]);
+      return status === 0 ? parseConfig(file, stdout).routes : null;
+    });
+    return !before || !after || !isDeepStrictEqual(before, after);
+  });
+}
+
+/**
+ * preview → web の順に出す。**ルートは外して渡す** (#1205)。`routes` があると、wrangler は変更が無くても
+ * ゾーンの全ルートを読みに行き、Worker の Editor だけのトークンでは止まる。無ければ既存のルートに触れない。
+ */
+export function deployDev(
+  sha: string,
+  run: (args: string[]) => void,
+  root = "."
+) {
+  const targets = [
     "apps/preview/wrangler.dev.jsonc",
     "apps/web/dist/server/wrangler.json",
-  ])
-    run(["deploy", "--config", config, "--message", sha]);
+  ].map((path) => {
+    const source = join(root, path);
+    const config = parseConfig(source, readFileSync(source, "utf8"));
+    // routes が空だと、指定の無い workers.dev は既定で開く。
+    if (config.workers_dev !== false)
+      throw Error(source + " に workers_dev: false が要ります");
+    // main などの相対パスが変わらないよう、元の設定と同じ場所に置く。
+    return {
+      file: join(dirname(source), "wrangler.no-routes.json"),
+      config: { ...config, routes: undefined },
+    };
+  });
+  for (const { file, config } of targets) {
+    writeFileSync(file, JSON.stringify(config));
+    try {
+      run(["deploy", "--config", file, "--message", sha]);
+    } finally {
+      rmSync(file, { force: true });
+    }
+  }
 }
 
 /** 配信中の版が対象になるまで待つ。反映が行き渡る前の古い応答と、一時的な失敗は待ち直す。 */
@@ -271,6 +315,11 @@ async function main() {
     }
     checkEnvironmentsOnGitHub();
     const { needed, files } = pendingMigrations(sha, state.migrated, git);
+    const moved = changedRoutes(state.deployed!, sha, git);
+    if (moved.length > 0)
+      console.log(
+        `::warning::${moved.join("・")} のルートが変わった。自動配信では反映しない (docs/operations.md)`
+      );
     const url = "https://github.com/" + REPO;
     appendFileSync(
       env.GITHUB_STEP_SUMMARY!,
@@ -283,6 +332,11 @@ async function main() {
         ...(needed && files.length === 0
           ? [
               "当てた移行の記録を確かめられなかった。移行の有無を差分で確認する。",
+            ]
+          : []),
+        ...(moved.length > 0
+          ? [
+              `**${moved.join("・")} のルートが Dev の現行版から変わっている。** 自動配信では反映しないので、運営者が別に反映する。`,
             ]
           : []),
         files.map((f) => `- [\`${f}\`](${url}/blob/${sha}/${f})`).join("\n"),

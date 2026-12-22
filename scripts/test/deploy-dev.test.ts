@@ -6,17 +6,19 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 import {
+  changedRoutes,
   choose,
   deployDev,
   deployJobName,
@@ -230,27 +232,94 @@ describe("移行の承認が要るか", () => {
   });
 });
 
-it("preview → web の順に出し、途中で落ちたら web を出さない", () => {
-  const calls: string[][] = [];
-  deployDev(B, (args) => calls.push(args));
-  expect(calls).toEqual([
-    ["deploy", "--config", "apps/preview/wrangler.dev.jsonc", "--message", B],
-    [
-      "deploy",
-      "--config",
-      "apps/web/dist/server/wrangler.json",
-      "--message",
+describe("Dev の Worker を配信する", () => {
+  const PREVIEW = "apps/preview/wrangler.dev.jsonc";
+  const WEB = "apps/web/dist/server/wrangler.json";
+  const routes = [{ pattern: "x-dev.p5stage.org/*", zone_name: "p5stage.org" }];
+  let root = "";
+  const put = (path: string, config: object) => {
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), "// 注記\n" + JSON.stringify(config));
+  };
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "p5stage-deploy-dev-"));
+    put(PREVIEW, {
+      name: "preview",
+      main: "./a.ts",
+      routes,
+      workers_dev: false,
+    });
+    put(WEB, { name: "web", main: "b.mjs", routes, workers_dev: false });
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it("preview → web の順に、ルートだけを外した設定で出す (#1205)", () => {
+    const calls: { dir: string; rest: string[]; config: unknown }[] = [];
+    deployDev(
       B,
-    ],
-  ]);
-  const failed: string[][] = [];
-  expect(() =>
-    deployDev(B, (args) => {
-      failed.push(args);
-      throw Error("preview");
-    })
-  ).toThrow("preview");
-  expect(failed).toHaveLength(1);
+      ([command, flag, path, ...rest]) => {
+        expect([command, flag]).toEqual(["deploy", "--config"]);
+        const config = JSON.parse(readFileSync(path!, "utf8"));
+        calls.push({ dir: dirname(path!), rest, config });
+      },
+      root
+    );
+    // main などの相対パスが変わらないよう、元の設定と同じ場所に置く。
+    expect(calls).toEqual([
+      {
+        dir: join(root, dirname(PREVIEW)),
+        rest: ["--message", B],
+        config: { name: "preview", main: "./a.ts", workers_dev: false },
+      },
+      {
+        dir: join(root, dirname(WEB)),
+        rest: ["--message", B],
+        config: { name: "web", main: "b.mjs", workers_dev: false },
+      },
+    ]);
+    for (const { dir } of calls)
+      expect(readdirSync(dir).filter((f) => f.startsWith("wrangler."))).toEqual(
+        [basename(dir === calls[0]!.dir ? PREVIEW : WEB)]
+      );
+  });
+
+  it("途中で落ちたら web を出さない", () => {
+    let count = 0;
+    expect(() =>
+      deployDev(
+        B,
+        () => {
+          count++;
+          throw Error("preview");
+        },
+        root
+      )
+    ).toThrow("preview");
+    expect(count).toBe(1);
+  });
+
+  it("workers.dev を閉じる指定が無ければ、どちらも出さない", () => {
+    // routes が空だと、wrangler は指定の無い workers.dev を開く。
+    put(WEB, { name: "web", routes });
+    let count = 0;
+    expect(() => deployDev(B, () => count++, root)).toThrow("workers_dev");
+    expect(count).toBe(0);
+  });
+
+  it("Dev に出ている版からルートが変わったアプリを挙げる", () => {
+    const show =
+      (web: unknown, status = 0) =>
+      (args: string[]) => ({
+        status,
+        stdout: JSON.stringify({
+          routes: args[1] === `${B}:apps/web/wrangler.dev.jsonc` ? web : routes,
+        }),
+      });
+    expect(changedRoutes(A, B, show(routes))).toEqual([]);
+    expect(changedRoutes(A, B, show([]))).toEqual(["web"]);
+    // 読めないときは、変わったものとして知らせる。
+    expect(changedRoutes(A, B, show(routes, 128))).toEqual(["preview", "web"]);
+  });
 });
 
 it("配信中の版が対象になるまで待ち、期限を過ぎたら失敗する", async () => {
