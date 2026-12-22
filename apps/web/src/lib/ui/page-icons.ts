@@ -20,6 +20,7 @@ export const PAGE_ICONS = {
   outputs: decorative(lucide.Monitor),
   mapping: decorative(lucide.VectorPolygon),
   // ステージエディタの足す棚 (#967 / ADR 0151)
+  room: decorative(lucide.DoorOpen),
   solidBox: decorative(lucide.Box),
   solidPrism: decorative(lucide.TriangleRight),
   solidPolyhedron: decorative(lucide.Gem),

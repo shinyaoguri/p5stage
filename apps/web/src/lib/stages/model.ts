@@ -4,6 +4,7 @@ import {
   TITLE_MAX_LENGTH,
   type Visibility,
 } from "../sketches/sketch";
+import { fits, ROOM_MAX, ROOM_MIN, roomSides, type RoomSide } from "./room";
 
 export const MAX_PROJECTORS = 16;
 export const MODEL_BYTES = 20 * 1024 * 1024;
@@ -33,8 +34,20 @@ export interface ProjectorDef {
   mount: string;
   rot?: Vec3;
 }
+/** 面の実体は solids に置き、faces はその識別子を指す (ADR 1124)。 */
+export interface RoomDef {
+  code: string;
+  w: number;
+  d: number;
+  h: number;
+  /** 左奥の床の隅。寸法を変えても動かさない。 */
+  pos: Vec3;
+  faces: Partial<Record<RoomSide, string>>;
+}
 export interface StageScene {
   solids: SolidDef[];
+  /** 無いのは部屋の寸法を持たない前の形。withRooms で読む。 */
+  rooms?: RoomDef[];
   projectors: ProjectorDef[];
   seat: Vec3;
 }
@@ -149,16 +162,48 @@ function projector(value: unknown): ProjectorDef {
     mount: label(p.mount),
   };
 }
+function rooms(value: unknown, solids: SolidDef[]): RoomDef[] {
+  check(Array.isArray(value) && value.length <= MAX_SOLIDS);
+  const free = new Map(solids.map((s) => [s.code, s]));
+  const out = value.map((item: unknown) => {
+    const r = record(item);
+    const raw = record(r.faces);
+    const size = (n: unknown) => finite(n, ROOM_MIN, ROOM_MAX);
+    const room: RoomDef = {
+      code: label(r.code),
+      w: size(r.w),
+      d: size(r.d),
+      h: size(r.h),
+      pos: vec(r.pos),
+      faces: {},
+    };
+    for (const side of roomSides) {
+      if (raw[side] === undefined) continue;
+      const code = label(raw[side]);
+      const face = free.get(code);
+      check(face && fits(room, side, face), "部屋の寸法と面の位置が合いません");
+      // 1 枚の面を 2 つの部屋で使わせない。
+      free.delete(code);
+      room.faces[side] = code;
+    }
+    check(Object.keys(room.faces).length > 0, "面のない部屋は保存できません");
+    return room;
+  });
+  check(
+    new Set(out.map((r) => r.code)).size === out.length,
+    "部屋の識別子が重複しています"
+  );
+  return out;
+}
 export function parseStage(value: unknown): StageInput {
   const s = record(value);
   check(isVisibility(s.visibility), "公開範囲を選んでください");
   const scene = record(s.scene);
   check(
-    Array.isArray(scene.solids) &&
-      scene.solids.length >= 1 &&
-      scene.solids.length <= MAX_SOLIDS,
-    "立体を1〜128個置いてください"
+    Array.isArray(scene.solids) && scene.solids.length >= 1,
+    "映す面がありません。部屋か立体を追加してください"
   );
+  check(scene.solids.length <= MAX_SOLIDS, "立体と部屋の面は128個までです");
   check(
     Array.isArray(scene.projectors) &&
       scene.projectors.length >= 1 &&
@@ -177,11 +222,12 @@ export function parseStage(value: unknown): StageInput {
       solids,
       projectors: scene.projectors.map(projector),
       seat: vec(scene.seat),
+      ...(scene.rooms !== undefined && { rooms: rooms(scene.rooms, solids) }),
     },
   };
 }
 
-// ADR 0151 決定7。表示名、床の色と客席は投影に影響しない。
+// ADR 0151 決定7。表示名、床の色、客席と部屋のまとまりは投影に影響しない。
 export function changes(before: StageScene, after: StageScene) {
   const geometry = (scene: StageScene) =>
     scene.solids.map(({ code, kind, pos, rot, params, hash, groups }) => ({

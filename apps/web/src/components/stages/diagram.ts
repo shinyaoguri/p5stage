@@ -123,12 +123,14 @@ export async function diagram(root: HTMLElement) {
         c = points[2]!;
       const n = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
       if (Math.abs(n.z) < 0.00001) continue;
+      // 手前の壁や天井を裏から見るときは、室内を隠さないよう輪郭だけにする。
+      const behind = room && n.z > 0;
       ctx.beginPath();
       for (const p of points) ctx.lineTo(x(p), y(p));
       ctx.closePath();
       ctx.fillStyle = color(floor ? "bg" : "surface");
-      ctx.fill();
-      if (!floor) {
+      if (!behind) ctx.fill();
+      if (!floor && !behind) {
         ctx.fillStyle = color("fg");
         ctx.globalAlpha = room
           ? 0.12
