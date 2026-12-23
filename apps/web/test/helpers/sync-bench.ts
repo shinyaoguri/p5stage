@@ -32,7 +32,7 @@ import { asD1, migratedSqlite } from "./sqlite-d1";
 
 export const ALICE = 7;
 export const GIST = "aaaaaaaaaaaaaaaaaaaa";
-export const SKETCH = "sk-aaaaaaaa";
+export const SKETCH = "sk-aaaaaaaaaaaaa";
 const START = Date.UTC(2026, 11, 23, 1, 0, 0);
 
 export type Choosing = Extract<StoppedSync, { kind: "choose" }>;

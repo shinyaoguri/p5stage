@@ -1,0 +1,470 @@
+---
+/**
+ * 止まった Gist への同期を、作者が確かめて再開する画面 (#1219 / ADR 0153 の追記)。
+ *
+ * `?sketch=<作品 ID>`。開いた時点の Gist と控えから、選べるものを判定して見せる
+ * (`gist-resolve.ts`)。送る先は `POST /api/sketches/[id]/sync` で、見せた先端と版を添える —
+ * 選んでいる間にどちらかが動いていたら、何も書かずに選び直してもらう。
+ *
+ * - 両側で変わったファイルは、既定を決めずに選んでもらう。片側だけの変更は既定を決めて畳む
+ * - 差分は `-` が p5stage、`+` が GitHub
+ *
+ * 見られるのは**作者本人だけ**。他人の作品・無い作品・ログインしていないときは 404 (存在を
+ * 漏らさない)。応答は共有キャッシュに載せない。
+ */
+import { env } from "cloudflare:workers";
+
+import SketchDiff from "../../components/SketchDiff.astro";
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import { GistError } from "../../lib/github/gist";
+import { currentSession } from "../../lib/session/context";
+import { LOGIN_PATH, NEXT_PARAM } from "../../lib/session/return-to";
+import {
+  editorPath,
+  SKETCH_PARAM,
+  syncResolvePath,
+} from "../../lib/sketches/content";
+import { diffSketchFiles } from "../../lib/sketches/diff";
+import type { SyncStop } from "../../lib/sketches/gist-outbox";
+import type { FileChoice, StoppedSync } from "../../lib/sketches/gist-resolve";
+import {
+  openStoppedSync,
+  RESOLVE_BLOCK_MESSAGES,
+} from "../../lib/sketches/gist-resolve-flow";
+import { isSketchId } from "../../lib/sketches/id";
+import { getSketch } from "../../lib/sketches/store";
+import "../../styles/studio-forms.css";
+
+export const prerender = false;
+
+const noStore = { "Cache-Control": "private, no-store" };
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const notFound = () => new Response(null, { status: 404, headers: noStore });
+
+const id = Astro.url.searchParams.get(SKETCH_PARAM) ?? "";
+if (!isSketchId(id)) return notFound();
+const session = await currentSession(Astro.request, Date.now());
+if (session === null) return notFound();
+const sketch = await getSketch(env.DB, id);
+if (sketch === null || sketch.ownerId !== session.user.id) return notFound();
+
+const back = editorPath(sketch.id);
+// Gist が消えた作品は、エディタの凍結の帯が次の一手を持つ。
+if (sketch.gistDeletedAt !== null) {
+  return new Response(null, {
+    status: 303,
+    headers: { ...noStore, Location: back },
+  });
+}
+
+let found: StoppedSync | null = null;
+let failure: GistError | null = null;
+try {
+  found =
+    sketch.gistId === null
+      ? { kind: "running" }
+      : await openStoppedSync(
+          { id: sketch.id, ownerId: sketch.ownerId, gistId: sketch.gistId },
+          session.token
+        );
+} catch (error) {
+  if (!(error instanceof GistError)) throw error;
+  failure = error;
+}
+
+const reload = syncResolvePath(sketch.id);
+const relogin = `${LOGIN_PATH}?${NEXT_PARAM}=${encodeURIComponent(reload)}`;
+
+/** 選ぶものが無い止まり方の説明。原因を直す手順があれば、それも言う。 */
+const RETRY_MESSAGES: Readonly<Record<SyncStop, string>> = {
+  diverged:
+    "Gist が p5stage の外で変更されていましたが、いまは選ぶものがありません。このまま続きから送れます。",
+  branch:
+    "Gist のブランチが 1 本ではないため、同期を止めました。GitHub で余分なブランチを消して 1 本にしてから、もう一度送ってください。",
+  rejected: "GitHub が版を受け付けなかったため、同期を止めました。",
+  missing_copy: "送る版のコピーを読み取れなかったため、同期を止めました。",
+  mismatch: "送る版を組み直せなかったため、同期を止めました。",
+  gone: "Gist が GitHub に見つからなかったため、同期を止めました。",
+};
+
+const choose = found?.kind === "choose" ? found : null;
+const retry = found?.kind === "retry" ? found : null;
+
+const side = (key: "local" | "remote") =>
+  Object.fromEntries(
+    (choose?.files ?? []).flatMap((file) => {
+      const content = file[key];
+      return content === null ? [] : [[file.name, content] as const];
+    })
+  );
+const diffs = new Map(
+  diffSketchFiles(side("local"), side("remote")).map((diff) => [
+    diff.name,
+    diff,
+  ])
+);
+const wording = {
+  change: {
+    added: "GitHub にだけあるファイル",
+    removed: "p5stage にだけあるファイル",
+    modified: "中身が違うファイル",
+  },
+  before: "p5stage",
+  after: "GitHub",
+  removedLine: "p5stage の行",
+  addedLine: "GitHub の行",
+  count: (added: number, removed: number) =>
+    `GitHub にだけある行が ${added}、p5stage にだけある行が ${removed}`,
+};
+
+const files = (choose?.files ?? []).map((file, index) => ({ file, index }));
+const groups = [
+  {
+    key: "conflict",
+    items: files.filter(({ file }) => file.preset === null),
+  },
+  { key: "preset", items: files.filter(({ file }) => file.preset !== null) },
+] as const;
+const [conflicts, presets] = groups;
+
+const options = (file: FileChoice) =>
+  [
+    {
+      side: "p5stage",
+      label: "p5stage の内容を使う",
+      note:
+        file.local === null
+          ? "p5stage にはありません。選ぶと、このファイルは無くなります。"
+          : null,
+    },
+    {
+      side: "github",
+      label: "GitHub の内容を使う",
+      note: file.remoteUnreadable
+        ? "大きすぎるか文字ではないファイルなので、中身を表示できません。GitHub にあるまま残します。"
+        : file.remote === null
+          ? "GitHub にはありません。選ぶと、このファイルは無くなります。"
+          : null,
+    },
+  ] as const;
+---
+
+<SiteLayout
+  title={`Gist への同期を再開する | ${sketch.title} | p5stage`}
+  noindex={true}
+>
+  <main data-sync-page data-state={found?.kind ?? "failed"}>
+    <p class="breadcrumb">
+      <a href={back}>{sketch.title}</a>
+    </p>
+    <h1>Gist への同期を再開する</h1>
+
+    {failure !== null && (
+      <>
+        <p>{failure.message}</p>
+        <p class="studio-actions">
+          {failure.kind === "auth" ? (
+            <a class="button button-primary" href={relogin}>
+              ログインし直す
+            </a>
+          ) : (
+            <a class="button button-primary" href={reload}>
+              もう一度確かめる
+            </a>
+          )}
+          <a class="button" href={back}>
+            エディタへ戻る
+          </a>
+        </p>
+      </>
+    )}
+
+    {found?.kind === "running" && (
+      <>
+        <p>この作品の同期は止まっていません。</p>
+        <p class="studio-actions">
+          <a class="button button-primary" href={back}>
+            エディタへ戻る
+          </a>
+        </p>
+      </>
+    )}
+
+    {found?.kind === "blocked" && (
+      <>
+        <p>{RESOLVE_BLOCK_MESSAGES[found.reason]}。</p>
+        <p class="studio-actions">
+          <a class="button" href={back}>
+            エディタへ戻る
+          </a>
+        </p>
+      </>
+    )}
+
+    {(choose !== null || retry !== null) && (
+      <form
+        class="studio-form"
+        id="sync-form"
+        data-sketch-id={sketch.id}
+        data-tip={choose?.tip}
+        data-revision={choose?.revision}
+        data-back={back}
+      >
+        {retry !== null && (
+          <div class="lead">
+            <p>{RETRY_MESSAGES[retry.reason]}</p>
+            <p>
+              また止まるときは、エディタの「情報」の「ZIP
+              でダウンロード」で最新版を取り出せます。
+            </p>
+          </div>
+        )}
+        {choose !== null && (
+          <div class="lead">
+            <p>
+              p5stage で保存した内容と、GitHub
+              で直接変更された内容が違うため、同期を止めました。残すほうをファイルごとに選んでください。
+            </p>
+            <p>
+              選ばなかったほうの内容も Gist
+              の履歴に残るので、後から取り出せます。まだ送っていない{" "}
+              {choose.pending} 個の版も、保存した順にすべて送ります。
+            </p>
+            <p class="legend">
+              <span class="legend-p5stage">- p5stage</span>
+              <span class="legend-github">+ GitHub</span>
+            </p>
+            {choose.keptNames.length > 0 && (
+              <p>
+                次のファイルは中身を読み取れないので、GitHub にあるまま残します:{" "}
+                {choose.keptNames.map((name) => (
+                  <code>{name}</code>
+                ))}
+              </p>
+            )}
+          </div>
+        )}
+
+        {groups.map((group) => {
+          if (group.items.length === 0) return null;
+          const list = group.items.map(({ file, index }) => {
+            const diff = diffs.get(file.name);
+            return (
+              <div class="file" data-sync-file={file.name}>
+                {diff === undefined ? (
+                  <h3>
+                    <code>{file.name}</code>
+                  </h3>
+                ) : (
+                  <SketchDiff diffs={[diff]} wording={wording} />
+                )}
+                <fieldset class="studio-choices">
+                  <legend>{file.name} で残すほう</legend>
+                  {options(file).map((option) => (
+                    <label class="studio-choice">
+                      <input
+                        type="radio"
+                        name={`choice-${index}`}
+                        value={option.side}
+                        data-file={file.name}
+                        checked={file.preset === option.side}
+                        required
+                      />
+                      <span>
+                        {option.label}
+                        {option.note !== null && <small>{option.note}</small>}
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              </div>
+            );
+          });
+          return group.key === "conflict" ? (
+            <section class="files">
+              <h2>選ぶファイル ({conflicts.items.length})</h2>
+              {list}
+            </section>
+          ) : (
+            <details class="files" id="sync-presets">
+              <summary>
+                片側だけで変わったファイル ({presets.items.length})
+              </summary>
+              <p>
+                変わったほうを残すように選んであります。変えたいときだけ選び直してください。
+              </p>
+              {list}
+            </details>
+          );
+        })}
+
+        <div class="studio-actions">
+          <button type="submit" class="button button-primary" id="sync-submit">
+            {choose === null ? "もう一度送る" : "この内容で再開する"}
+          </button>
+          <a
+            class="button button-primary"
+            id="sync-reload"
+            href={reload}
+            hidden
+          >
+            最新の状態で選び直す
+          </a>
+          <a class="button" href={back}>
+            エディタへ戻る
+          </a>
+        </div>
+        <p class="studio-status" id="sync-status" role="status"></p>
+      </form>
+    )}
+  </main>
+</SiteLayout>
+
+<script>
+  import { confirmTerms } from "../../scripts/legal/terms-dialog";
+  import { retryAfterTerms } from "../../scripts/legal/terms-required";
+  import { sendJson, termsVersionOf } from "../../scripts/studios/studio-forms";
+
+  const form = document.querySelector<HTMLFormElement>("#sync-form");
+  const submit = document.querySelector<HTMLButtonElement>("#sync-submit");
+  const reload = document.querySelector<HTMLAnchorElement>("#sync-reload");
+  const status = document.querySelector<HTMLElement>("#sync-status");
+
+  if (form && submit && reload && status) {
+    const { sketchId = "", tip, revision, back = "/edit" } = form.dataset;
+
+    const resume = async () => {
+      const chosen = form.querySelectorAll<HTMLInputElement>(
+        "input[data-file]:checked"
+      );
+      const choices = Object.fromEntries(
+        [...chosen].map((input) => [input.dataset.file ?? "", input.value])
+      );
+      submit.disabled = true;
+      status.dataset.kind = "info";
+      status.textContent = "再開しています…";
+      const result = await retryAfterTerms(
+        () =>
+          sendJson(
+            `/api/sketches/${encodeURIComponent(sketchId)}/sync`,
+            "POST",
+            { tip: tip ?? null, revision: revision ?? null, choices }
+          ),
+        termsVersionOf,
+        confirmTerms
+      );
+      if (result.ok) {
+        // 戻るボタンで、もう終わったこの画面に戻らないようにする。
+        location.replace(back);
+        return;
+      }
+      submit.disabled = false;
+      status.dataset.kind = "error";
+      status.textContent = result.message;
+      if (result.code === "sync_moved") {
+        // 見せている内容はもう古い。同じものを送り直させない。
+        submit.hidden = true;
+        reload.hidden = false;
+      }
+      if (result.code === "sync_invalid") {
+        // 直すには、畳んである片側だけの変更を選び直すことがある。
+        document
+          .querySelector<HTMLDetailsElement>("#sync-presets")
+          ?.setAttribute("open", "");
+      }
+    };
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!submit.disabled) void resume();
+    });
+  }
+</script>
+
+<style>
+  main {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  .breadcrumb {
+    margin: 0 0 0.5rem;
+    font-size: 0.875rem;
+  }
+
+  .breadcrumb a {
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  h1 {
+    margin: 0 0 1rem;
+    font-size: 1.5rem;
+  }
+
+  h2,
+  summary {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 600;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 0.9375rem;
+  }
+
+  summary {
+    cursor: pointer;
+  }
+
+  .lead {
+    max-width: 44rem;
+    line-height: 1.85;
+  }
+
+  .lead p,
+  .files > p {
+    margin: 0 0 0.5rem;
+  }
+
+  .lead code {
+    margin-right: 0.5rem;
+    overflow-wrap: anywhere;
+  }
+
+  .legend {
+    display: flex;
+    gap: 1rem;
+    font-family: var(--code-font-family);
+    font-size: 0.875rem;
+  }
+
+  .legend-p5stage {
+    color: var(--danger);
+  }
+
+  .legend-github {
+    color: var(--ok);
+  }
+
+  /* 長い行で格子が広がらないよう、横の溢れは差分の表の中でだけ巻き取る。 */
+  .studio-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .file {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+    margin-top: 1rem;
+    padding-bottom: 1.5rem;
+    border-bottom: var(--stroke-rule) solid var(--rule);
+  }
+
+  .file legend {
+    overflow-wrap: anywhere;
+  }
+</style>

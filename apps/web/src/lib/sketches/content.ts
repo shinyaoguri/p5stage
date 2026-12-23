@@ -103,6 +103,11 @@ export function editorPath(sketchId: string): string {
   return `/edit?${SKETCH_PARAM}=${encodeURIComponent(sketchId)}`;
 }
 
+/** 止まった Gist への同期を、確かめて再開する画面 (#1219)。 */
+export function syncResolvePath(sketchId: string): string {
+  return `/edit/sync?${SKETCH_PARAM}=${encodeURIComponent(sketchId)}`;
+}
+
 /**
  * GitHub の login として受け付ける形 (Phase 5)。
  *

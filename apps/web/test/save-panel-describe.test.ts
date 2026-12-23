@@ -11,6 +11,7 @@ import {
   describeDraft,
   describeSaveState,
   describeSync,
+  isResumable,
   saveButtonTitle,
   SKIPPED_SYNTAX_ERROR_MESSAGE,
 } from "../src/scripts/sketch/save-panel";
@@ -93,7 +94,7 @@ describe("describeSaveState — 構文エラーで外した実行 (#959)", () =>
 describe("describeSync — 作者の操作が要るときだけ言う (#1041 / #1188)", () => {
   const PENDING: SyncView = { pending: 3, stopped: null, signedOut: false };
   const REMEDY =
-    "保存した版は p5stage に残っていて、最新版は「情報」の「ZIP でダウンロード」で取り出せます";
+    "保存した版は p5stage に残っています。「確かめて再開する」を押すと続けられます";
 
   it.each([
     ["同期していない・分からない", null],
@@ -129,6 +130,16 @@ describe("describeSync — 作者の操作が要るときだけ言う (#1041 / #
       expect(text).toMatch(/ため、Gist への同期を止めています/);
       expect(text).not.toContain("未同期");
     }
+  });
+
+  it("再開する画面へ案内するのは止まっているときだけ。Gist が消えたら ZIP を案内する (#1219)", () => {
+    expect(isResumable(null)).toBe(false);
+    expect(isResumable(PENDING)).toBe(false);
+    expect(isResumable({ ...PENDING, stopped: "diverged" })).toBe(true);
+    const gone = { ...PENDING, stopped: "gone" };
+    expect(isResumable(gone)).toBe(false);
+    expect(describeSync(gone)).toContain("ZIP でダウンロード");
+    expect(describeSync(gone)).not.toContain("再開");
   });
 
   it("知らない理由で止めても、止めたことは言う (後の版のサーバー — ADR 0158)", () => {
