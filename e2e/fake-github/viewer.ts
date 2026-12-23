@@ -38,34 +38,40 @@ export const FAKE_SECOND_VIEWER = {
   avatarUrl: FAKE_VIEWER.avatarUrl,
 } as const;
 
-/**
- * Gist へ後から push する保存 (#1014) で保存する利用者。Worker の `GIST_PUSH_USER_IDS` に
- * この人の ID だけを載せる (`playwright.config.ts`)。
- *
- * 偽 GitHub はこの人の Gist だけを実際の Git のリポジトリで持ち、版をコミットの SHA にして、
- * `<id>.git` への push を受ける (`git-repo.ts`)。ほかの利用者の Gist は今までどおりで、
- * ほかの spec に影響させない。
- */
-export const FAKE_PUSH_VIEWER = {
-  id: 20250814,
-  login: "e2e-pusher",
-  avatarUrl: FAKE_VIEWER.avatarUrl,
-} as const;
+/** push の利用者の数。Playwright の並列の数 (`--workers`) の上限になる。 */
+const PUSH_VIEWER_COUNT = 32;
 
 /**
- * GitHub が Git の口でトークンを断る場面 (#1041) を確かめる、もう 1 人の push の利用者。
- * `FAKE_PUSH_VIEWER` と同じく `GIST_PUSH_USER_IDS` に載り、Gist を Git のリポジトリで持つ。
+ * Gist へ後から push する保存 (#1014) で保存する利用者たち。Worker の `GIST_PUSH_USER_IDS` に
+ * この人たちの ID だけを載せる (`playwright.config.ts`)。
  *
- * 分けるのは、送り手 (作者ごとの DO) が作者ごとに 1 本で、「トークンを断られて送れずにいる」の
- * 印も作者ごとに持つため (トークンは人のもの)。同じ人だと、断られている間は並列に走るほかの
- * push のテストの版も送られず、印がそちらの保存のボタンの説明にも出る。push を長く待たせる
- * テスト (#1188) も、同じ理由でこの人で走らせる。
+ * 偽 GitHub はこの人たちの Gist だけを実際の Git のリポジトリで持ち、版をコミットの SHA にして、
+ * `<id>.git` への push を受ける (`git-repo.ts`)。ほかの利用者の Gist は今までどおりで、
+ * ほかの spec に影響させない。
+ *
+ * **並列に走るテストどうしで同じ人を使わない** (#1195)。送り手 (作者ごとの DO) は作者ごとに
+ * 1 本で、1 つの Gist への push を待たせる間 (`pause`) は同じ人のほかの Gist にも届かない。
+ * トークンを断られた印 (#1041) も作者ごとに持つ。同時に走るテストは多くても Playwright の並列の数
+ * なので、その枠ごとに 1 人を割り当てる (`gist-push.spec.ts` の `pusher`)。
  */
-export const FAKE_REVOKED_PUSH_VIEWER = {
-  id: 20250815,
-  login: "e2e-pusher-revoked",
-  avatarUrl: FAKE_VIEWER.avatarUrl,
-} as const;
+export const FAKE_PUSH_VIEWERS: readonly FakePushViewer[] = Array.from(
+  { length: PUSH_VIEWER_COUNT },
+  (_, index) => ({
+    id: 20251000 + index,
+    login: `e2e-pusher-${index}`,
+    avatarUrl: FAKE_VIEWER.avatarUrl,
+    token: `gho_e2e_access_token_pusher_${index}`,
+  })
+);
+
+/** push の利用者 1 人。 */
+export interface FakePushViewer {
+  readonly id: number;
+  readonly login: string;
+  readonly avatarUrl: string;
+  /** 偽 GitHub がこの人に配るトークン。 */
+  readonly token: string;
+}
 
 /**
  * 偽 GitHub の、テストだけが叩く Git の口 (#1014)。

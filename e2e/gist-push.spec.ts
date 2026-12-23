@@ -1,7 +1,7 @@
 /**
  * Gist へ後から push する保存 (#1014 / ADR 0153)。
  *
- * push の対象の利用者 (`FAKE_PUSH_VIEWER`。Worker の `GIST_PUSH_USER_IDS` に載る) は、2 回目の
+ * push の対象の利用者 (`FAKE_PUSH_VIEWERS`。Worker の `GIST_PUSH_USER_IDS` に載る) は、2 回目の
  * 保存から Gist を書かずに版を控えに積み、作者ごとの DO が後からまとめて push する。
  * 偽 GitHub はこの人の Gist だけを実際の Git のリポジトリで持ち、push を待たせる口がある
  * (`fake-github/git-repo.ts`)。ここで見るのは、Gist が遅れている間と追いついた後の振る舞い。
@@ -32,8 +32,8 @@ import {
 import {
   FAKE_GIT_CONTROL_PATH,
   FAKE_LOGIN_COOKIE,
-  FAKE_PUSH_VIEWER,
-  FAKE_REVOKED_PUSH_VIEWER,
+  FAKE_PUSH_VIEWERS,
+  type FakePushViewer,
 } from "./fake-github/viewer";
 import {
   login,
@@ -63,17 +63,26 @@ import {
 } from "./studio-helpers";
 
 /**
- * push の対象の利用者でログインする。送り手を長く待たせる場面 (#1188) とトークンを断られる
- * 場面 (#1041) は、送り手を分けるため 2 人目 (`FAKE_REVOKED_PUSH_VIEWER`) で。
+ * このテストの push の対象の利用者。並列の枠ごとに別の人にする (#1195)。送り手は作者ごとに 1 本で、
+ * 同じ人だと、並列に走るほかのテストが push を待たせる・断られる間、こちらの版も届かない。
  */
-async function loginAsPusher(
-  page: Page,
-  viewer: { readonly login: string } = FAKE_PUSH_VIEWER
-): Promise<void> {
+function pusher(): FakePushViewer {
+  const { parallelIndex } = test.info();
+  const viewer = FAKE_PUSH_VIEWERS[parallelIndex];
+  if (viewer === undefined) {
+    throw new Error(
+      `並列の枠 ${parallelIndex} に割り当てる push の利用者がいません。--workers を ${FAKE_PUSH_VIEWERS.length} 以下にしてください`
+    );
+  }
+  return viewer;
+}
+
+/** push の対象の利用者 (`pusher`) でログインする。 */
+async function loginAsPusher(page: Page): Promise<void> {
   await page.context().addCookies([
     {
       name: FAKE_LOGIN_COOKIE,
-      value: viewer.login,
+      value: pusher().login,
       url: FAKE_GITHUB_ORIGIN,
     },
   ]);
@@ -230,7 +239,7 @@ test.describe("Gist へ後から push する保存 (#1014)", () => {
     await loginAsPusher(page);
     const id = await saveNewSketch(page, "E2E 後から送る顔", "unlisted");
     const { gist } = await openedContent(page, id);
-    const pagePath = `${WEB_ORIGIN}/@${FAKE_PUSH_VIEWER.login}/${id}`;
+    const pagePath = `${WEB_ORIGIN}/@${pusher().login}/${id}`;
     const anonymous = await request.newContext();
     /** 作者以外が開いた作品ページの HTML。 */
     const viewed = async () => {
@@ -329,6 +338,11 @@ test.describe("Gist の外部編集と競合しない変更の統合 (#1183)", (
   }) => {
     // Gist に届くのを 2 回続けて待つ。
     test.slow();
+    // 作者の在席の接続をサーバへ通さない (繋がったように見せるだけ)。通すと、保存が 8 秒
+    // (`EDIT_SEAL_IDLE_SECONDS`) 止まったところで在席の見回りが MINE_TWO まで区切り、下の
+    // 「作者以外に見えるのは区切った版だけ」が、Gist に届くまでの時間しだいで成り立たなくなる
+    // (#1195)。このテストの区切りは `/seal` で打つ 1 回だけにする。
+    await page.routeWebSocket("**/api/sketches/*/live/author", () => {});
     await openEditor(page);
     await loginAsPusher(page);
     const id = await saveNewSketch(page, "E2E 外部編集と統合", "unlisted");
@@ -385,9 +399,10 @@ test.describe("Gist の外部編集と競合しない変更の統合 (#1183)", (
       const latest = await openedContent(page, id);
       expect(latest.gist.revision).toBe(history[0]?.sha);
       expect(latest.files["theirs.js"]).toBe("// THEIRS\n");
+      // 作者以外に見えるのは区切った版 (付け直した MINE_ONE) だけで、区切っていない版は見えない。
       expect(await head(anonymous, id)).toBe(history[1]?.sha);
       const old = await anonymous.get(
-        `${WEB_ORIGIN}/@${FAKE_PUSH_VIEWER.login}/${id}?rev=${shared}`
+        `${WEB_ORIGIN}/@${pusher().login}/${id}?rev=${shared}`
       );
       expect(old.status()).toBe(200);
       expect(await old.text()).toContain("// MINE_ONE");
@@ -473,20 +488,13 @@ test.describe("保存のボタンの説明は、作者の操作が要るとき�
   });
 });
 
-/*
- * 送り手を長く待たせる・断られるテスト。送り手は作者ごとに 1 本で、1 つの Gist への push を
- * 待たせる間は同じ人のほかの Gist にも届かない。並列に走る上のテストを待たせないよう
- * 人を分け (`FAKE_REVOKED_PUSH_VIEWER`)、この中は順に走らせる。
- */
 test.describe("送り手が待っている間も止められた後も、作者と主催に見えるもの (#1041 / #1188)", () => {
-  test.describe.configure({ mode: "default" });
-
   test("届くのを待つ間も届いた後も、手動保存でも自動保存でも、保存できたことだけを言う", async ({
     page,
   }) => {
     test.slow();
     await openEditor(page);
-    await loginAsPusher(page, FAKE_REVOKED_PUSH_VIEWER);
+    await loginAsPusher(page);
     const id = await saveNewSketch(page, "E2E 同期の様子", "unlisted");
     const { gist } = await openedContent(page, id);
     await expectQuiet(page);
@@ -549,10 +557,7 @@ test.describe("送り手が待っている間も止められた後も、作者�
     ).toBe(200);
     const invite = await inviteUrl(host);
 
-    const context = await memberContext(
-      browser,
-      FAKE_REVOKED_PUSH_VIEWER.login
-    );
+    const context = await memberContext(browser, pusher().login);
     try {
       const page = await context.newPage();
       await joinAsMember(page, studioId, invite);
@@ -631,7 +636,7 @@ test.describe("送り手が待っている間も止められた後も、作者�
   }) => {
     test.slow();
     await openEditor(page);
-    await loginAsPusher(page, FAKE_REVOKED_PUSH_VIEWER);
+    await loginAsPusher(page);
     const id = await saveNewSketch(page, "E2E 連携が切れる", "unlisted");
     const { gist } = await openedContent(page, id);
 
