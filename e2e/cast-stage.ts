@@ -1,0 +1,147 @@
+/**
+ * Cast の上演 (#1213) を E2E から動かす道具。試験 (`cast-performance.spec.ts`) と画面の証跡
+ * (`screenshots/cast.ts`) が使う。
+ */
+
+import { expect, type Page, type Request } from "@playwright/test";
+import sharp from "sharp";
+
+import { CAST_ORIGIN, WEB_ORIGIN } from "./origins";
+
+const INDEX_HTML =
+  '<!doctype html><html><body style="margin:0"><script src="sketch.js"></script></body></html>';
+
+/** 窓いっぱいを 1 色で塗り続ける作品。 */
+export const paint = (color: string): string => `
+const canvas = document.createElement("canvas");
+canvas.width = innerWidth;
+canvas.height = innerHeight;
+canvas.style.display = "block";
+document.body.append(canvas);
+const context = canvas.getContext("2d");
+const draw = () => {
+  context.fillStyle = "${color}";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  requestAnimationFrame(draw);
+};
+draw();
+`;
+
+/** ログイン中の人の作品を API で作り、作者以外にも見える版にする。返り値は作品の ID。 */
+export async function createWork(
+  page: Page,
+  title: string,
+  visibility: "public" | "unlisted",
+  code: string
+): Promise<string> {
+  const headers = { Origin: WEB_ORIGIN };
+  const created = await page.request.post(`${WEB_ORIGIN}/api/sketches`, {
+    headers,
+    data: { title, visibility },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = ((await created.json()) as { sketch: { id: string } }).sketch;
+  const saved = await page.request.put(
+    `${WEB_ORIGIN}/api/sketches/${id}/files`,
+    {
+      headers,
+      data: { files: { "index.html": INDEX_HTML, "sketch.js": code } },
+    }
+  );
+  expect(saved.status()).toBe(200);
+  const sealed = await page.request.post(
+    `${WEB_ORIGIN}/api/sketches/${id}/seal`,
+    { headers }
+  );
+  expect(sealed.status()).toBe(204);
+  return id;
+}
+
+/**
+ * Cast の画面から本体の API への要求に、本体のセッションを載せて中継する。
+ *
+ * 本番の `cast.p5stage.org` は本体と同じサイトなので cookie が載るが、手元の `cast.localhost` は
+ * `localhost` と別のサイトに扱われて載らない (`cast.spec.ts` の冒頭)。cookie のほかは、ブラウザが
+ * 本番で送る形のまま本物の API に送る。**本番で cookie が載ること自体は、ここでは確かめていない。**
+ *
+ * `before` は送る直前に呼ばれる。待たせる・段階を変えるヘッダーを足すのに使う。
+ */
+export async function relayCastApi(
+  page: Page,
+  before: (request: Request) => Promise<Record<string, string> | void> = () =>
+    Promise.resolve()
+): Promise<void> {
+  await page.route(`${WEB_ORIGIN}/api/**`, async (route) => {
+    const request = route.request();
+    try {
+      const extra = await before(request);
+      const type = request.headers()["content-type"];
+      const response = await page.request.fetch(request.url(), {
+        method: request.method(),
+        headers: {
+          ...(type === undefined ? {} : { "Content-Type": type }),
+          Origin: CAST_ORIGIN,
+          "Sec-Fetch-Site": "same-site",
+          ...extra,
+        },
+        data: request.postDataBuffer() ?? undefined,
+        maxRedirects: 0,
+      });
+      await route.fulfill({ response });
+    } catch {
+      // 画面が要求を中断した (終了・差し替え) か、試験が先に終わった。
+      await route.abort().catch(() => undefined);
+    }
+  });
+}
+
+/** Cast の操作画面を開き、ログインが確かめられるまで待つ。 */
+export async function openConsole(page: Page): Promise<void> {
+  await page.goto(`${CAST_ORIGIN}/`);
+  await expect(page.locator("#cast-session")).toContainText(
+    "ログインしています"
+  );
+}
+
+/** 作品を ID で選ぶ。 */
+export async function selectWork(page: Page, id: string): Promise<void> {
+  await page.locator("#cast-work").fill(id);
+  await page.getByRole("button", { name: "選ぶ", exact: true }).click();
+}
+
+/** 選んである作品を映し、開いた出力窓を返す。 */
+export async function startInNewOutput(page: Page): Promise<Page> {
+  const popup = page.waitForEvent("popup");
+  await page.locator('[data-control="start"]').click();
+  return popup;
+}
+
+/**
+ * 窓に実際に出ている色 (中央の画素)。
+ *
+ * `page.screenshot()` は中の文書すべてに準備を頼むので、作品が止まらなくなると返らない。ブラウザが
+ * 合成した絵を直に受け取る。
+ */
+export async function shownColor(page: Page): Promise<string> {
+  const session = await page.context().newCDPSession(page);
+  try {
+    const { data } = await session.send("Page.captureScreenshot", {
+      format: "png",
+    });
+    const image = sharp(Buffer.from(data, "base64"));
+    const { width, height } = await image.metadata();
+    const pixel = await image
+      .extract({
+        left: Math.floor(width / 2),
+        top: Math.floor(height / 2),
+        width: 1,
+        height: 1,
+      })
+      .removeAlpha()
+      .raw()
+      .toBuffer();
+    return [...pixel].join(",");
+  } finally {
+    await session.detach();
+  }
+}

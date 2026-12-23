@@ -1,0 +1,147 @@
+/** 画面の証跡: Cast の上演。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
+
+import { expect, test } from "@playwright/test";
+
+import {
+  createWork,
+  openConsole,
+  relayCastApi,
+  selectWork,
+  startInNewOutput,
+} from "../cast-stage";
+import { login } from "../helpers";
+import { WEB_ORIGIN } from "../origins";
+import { MOTION_VIEWPORT, captureFor, settle, type ShotArea } from "./capture";
+
+const SHOTS = [
+  { file: "cast-select.png", caption: "Cast — 映す作品を選ぶ #1213" },
+  {
+    file: "cast-playing.png",
+    caption: "Cast — 上演中。主の窓は作品でいっぱいになる #1213",
+  },
+  {
+    file: "cast-output.png",
+    caption: "Cast — 同じ作品を映している出力窓 (文字を重ねない) #1213",
+  },
+  {
+    file: "cast-refused.png",
+    caption: "Cast — 差し替えを断られ、理由を帯に出して今の映像を続ける #1213",
+  },
+  {
+    file: "cast-narrow.png",
+    caption: "Cast — エディタと並べた幅。操作と状態の帯は残る #1213",
+  },
+  {
+    file: "cast-blackout.webp",
+    caption: "Cast — 暗転、暗転したままの差し替え、復帰、終了 #1213",
+  },
+] as const;
+
+const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
+
+/** 動いていることが分かる作品。`hue` で 2 つを見分ける。 */
+const orbit = (hue: number): string => `
+const canvas = document.createElement("canvas");
+canvas.width = innerWidth;
+canvas.height = innerHeight;
+canvas.style.display = "block";
+document.body.append(canvas);
+const context = canvas.getContext("2d");
+const draw = (time) => {
+  context.fillStyle = "hsl(${hue} 60% 12%)";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  for (let index = 0; index < 24; index += 1) {
+    const angle = time / 1600 + (index * Math.PI) / 12;
+    context.fillStyle = "hsl(${hue} 80% " + (35 + index * 2) + "%)";
+    context.beginPath();
+    context.arc(
+      canvas.width / 2 + Math.cos(angle) * 380,
+      canvas.height / 2 + Math.sin(angle * 2) * 260,
+      28 + index * 2, 0, Math.PI * 2
+    );
+    context.fill();
+  }
+  requestAnimationFrame(draw);
+};
+requestAnimationFrame(draw);
+`;
+
+function scenes(): void {
+  test("Cast の上演 @shots", async ({ browser }, info) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: info.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const started = Date.now();
+      await page.goto("/edit");
+      await login(page);
+      const first = await createWork(page, "tidal-orbit", "public", orbit(190));
+      const second = await createWork(page, "ember-orbit", "public", orbit(20));
+      let closed = false;
+      await relayCastApi(page, () =>
+        Promise.resolve<Record<string, string>>(
+          closed
+            ? { "X-Test-Environment": "production", "X-Test-Cast": "beta" }
+            : {}
+        )
+      );
+      await openConsole(page);
+      const selected = page.locator('[data-part="selected-title"]');
+      const state = page.locator('[data-part="state"]');
+      await selectWork(page, first);
+      await expect(selected).toHaveText("tidal-orbit");
+      await settle(page);
+      await page.screenshot({ path: shotPath("cast-select.png") });
+
+      const output = await startInNewOutput(page);
+      await expect(state).toHaveText("映しています");
+      await page.keyboard.press("Escape");
+      await settle(page);
+      await page.screenshot({ path: shotPath("cast-playing.png") });
+      await output.screenshot({ path: shotPath("cast-output.png") });
+
+      closed = true;
+      await page.locator('[data-panel-toggle="works"]').click();
+      await page.locator('[data-control="start"]').click();
+      await expect(page.locator('[data-part="refusal"]')).toBeVisible();
+      await page.screenshot({ path: shotPath("cast-refused.png") });
+      closed = false;
+
+      await page.keyboard.press("Escape");
+      await page.setViewportSize({ width: 640, height: 800 });
+      await settle(page);
+      await page.screenshot({ path: shotPath("cast-narrow.png") });
+      await page.setViewportSize(MOTION_VIEWPORT);
+      await settle(page);
+
+      const from = (Date.now() - started) / 1000;
+      const blackout = page.locator('[data-control="blackout"]');
+      await page.waitForTimeout(800);
+      await blackout.click();
+      await page.waitForTimeout(600);
+      await page.locator('[data-panel-toggle="works"]').click();
+      await selectWork(page, second);
+      await expect(selected).toHaveText("ember-orbit");
+      await page.locator('[data-control="start"]').click();
+      await expect(state).toHaveText("映しています");
+      await page.waitForTimeout(600);
+      await page.keyboard.press("Escape");
+      await blackout.click();
+      await page.waitForTimeout(1200);
+      await page.locator('[data-control="end"]').click();
+      await page.waitForTimeout(800);
+      await saveMotion(page, info, {
+        file: "cast-blackout.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+export const cast: ShotArea = { shots: SHOTS, scenes };

@@ -42,8 +42,8 @@
     "PUBLIC_WEB_ORIGIN": "https://p5stage.org",
     // 共有の実行オリジン (上の custom domain) と、作品ごとの実行オリジンのテンプレート (#662)。
     // 本体の wrangler.jsonc と同じ値にする。ワイルドカードのルートが拾ったホスト名のうち、
-    // どちらでもないものを断るのに使う。手元の `wrangler dev` は URL のホスト名を最初のルート
-    // (preview.p5stage.org) に書き換えて渡すので、この検査は本番でだけ効く (単体テストで押さえる)。
+    // どちらでもないものを断るのに使う。手元 (`.dev.vars`) と E2E (`--var`) も自分のオリジンを渡し、
+    // 同じ検査を通す (#1213)。
     "PUBLIC_PREVIEW_ORIGIN": "https://preview.p5stage.org",
     "PUBLIC_SKETCH_ORIGIN_TEMPLATE": "https://s-{key}.p5stage.org",
     // cast の画面のオリジンと、cast の使い捨ての実行オリジンのテンプレート (#673)。本体の

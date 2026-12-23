@@ -241,3 +241,10 @@ export {
   checkOrigins,
   type Environment,
 } from "./environment";
+
+export {
+  RECEIVER_PATH,
+  RECEIVER_STATES,
+  parseReceiverMessage,
+} from "./cast-receiver";
+export type { ReceiverMessage, ReceiverState } from "./cast-receiver";

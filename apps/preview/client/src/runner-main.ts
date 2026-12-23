@@ -42,6 +42,7 @@ import {
   type PreparedFiles,
 } from "./file-server";
 import { recordSketch } from "./record";
+import { readParentOrigin } from "./parent-origin";
 import { PointerRelay } from "./pointer-relay";
 import { SketchStage } from "./sketch-stage";
 import { buildRuntimeUrlMap } from "./virtual-files";
@@ -52,24 +53,6 @@ import { trailingThrottle } from "./trailing-throttle";
  * その世代が表示されてから頼むので、届くのは頼んだ直後に実行し直したときなど。
  */
 const STALE_GENERATION_REASON = "表示中の実行が撮影を頼まれた版ではありません";
-
-const WEB_ORIGIN_META = "p5stage-web-origin";
-/** preview Worker が配信時に実値へ置き換えるプレースホルダ。 */
-const WEB_ORIGIN_PLACEHOLDER = "__P5STAGE_WEB_ORIGIN__";
-
-/** 本体オリジンを取り出す。置換されていなければ構成ミスなので動かさない。 */
-function readWebOrigin(): string {
-  const meta = document.querySelector<HTMLMetaElement>(
-    `meta[name="${WEB_ORIGIN_META}"]`
-  );
-  const value = meta?.content.trim() ?? "";
-  if (value === "" || value === WEB_ORIGIN_PLACEHOLDER) {
-    throw new Error(
-      "本体オリジンが埋め込まれていません (preview Worker を通さずに開いています)"
-    );
-  }
-  return new URL(value).origin;
-}
 
 const CONSOLE_LEVELS: readonly ConsoleLevel[] = [
   "log",
@@ -132,7 +115,7 @@ function main(): void {
   // 構成ミスは黙って動かないより、ランナーを直接開いたときに読める形で出す。
   let webOrigin: string;
   try {
-    webOrigin = readWebOrigin();
+    webOrigin = readParentOrigin();
   } catch (error) {
     const notice = document.createElement("p");
     notice.className = "notice";
