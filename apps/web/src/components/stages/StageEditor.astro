@@ -438,6 +438,7 @@ const id = (name: string) => `stage-editor-${name}`;
         </div>
         <div data-part="settings"></div>
         <div data-part="measure"></div>
+        <div data-part="align"></div>
       </div>
       <div class="se-pview">
         <div class="se-col-head">
@@ -1472,6 +1473,54 @@ const id = (name: string) => `stage-editor-${name}`;
   .se-inspector :global(:is(.se-measured, .se-candidates)) {
     display: grid;
     gap: var(--unit);
+  }
+
+  .se-inspector :global(.se-marks) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .se-inspector :global(.se-mark) {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--unit) * 0.75);
+    width: 100%;
+    min-height: var(--control-dense);
+    padding: 0 calc(var(--unit) * 0.75);
+    border: 0;
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    font-size: var(--text-label);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .se-inspector :global(.se-mark:hover) {
+    background: var(--surface);
+  }
+
+  .se-inspector :global(.se-mark[aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--accent) 16%, var(--bg));
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  .se-inspector :global(.se-mark .se-nm) {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .se-inspector :global(.se-mark small) {
+    flex: none;
+    margin-left: auto;
+    color: var(--muted);
+    font-size: inherit;
+  }
+
+  .se-inspector :global(.se-mark small.se-chip-none) {
+    color: var(--danger);
   }
 
   .se-inspector :global(.se-candidates label) {

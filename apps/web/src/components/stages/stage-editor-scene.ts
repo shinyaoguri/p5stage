@@ -33,6 +33,7 @@ import { polygons } from "./shapes";
 import { groupFaces, type Surface, type ModelMesh } from "./mesh";
 import { blockers } from "./occlusion";
 import { disposeTag, makeTag } from "./markers";
+import { mountAlign } from "./align";
 import { mountMeasure, spotsOf, type Subject } from "./measure";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -188,6 +189,11 @@ const fmt = (x: number, d = 2) => x.toFixed(d);
 /** 採寸値を mm まで出す。cm で足りるときはほかの欄と同じ桁にそろえる。 */
 const metres = (x: number) =>
   fmt(Math.abs(x) < 0.0005 ? 0 : x, 3).replace(/0$/, "");
+/** 割り切れない角度は小数点以下 2 桁まで出す。 */
+const angle = (rad: number) => {
+  const n = Number(toDeg(rad).toFixed(2));
+  return String(n === 0 ? 0 : n);
+};
 const lit = (h: Hit | undefined) => !!h && h.frac > 0.005;
 
 const VERT = /* glsl */ `
@@ -596,13 +602,9 @@ export function mountStageEditor(
       faces: [],
     };
     s.group.position.set(...def.pos);
-    if (def.rot)
-      s.group.rotation.set(
-        deg(def.rot[0]),
-        deg(def.rot[1]),
-        deg(def.rot[2]),
-        "YXZ"
-      );
+    const [rx, ry, rz] = def.rot ?? [0, 0, 0];
+    // 傾けたときも保存した向きと同じ順で読めるよう、回していない物にも順を付ける。
+    s.group.rotation.set(deg(rx), deg(ry), deg(rz), "YXZ");
     remember(s.group, def.rot, added);
     s.group.userData.solid = s;
     scene.add(s.group);
@@ -1171,32 +1173,65 @@ export function mountStageEditor(
   let picking: {
     solid?: Solid;
     button: string;
-    done: (at: THREE.Vector3) => void;
+    done: (at: THREE.Vector3, name: string) => void;
   } | null = null;
   function setPicking(next: typeof picking) {
     picking = next && picking?.button === next.button ? null : next;
     if (canvas) canvas.style.cursor = picking ? "crosshair" : "";
-    for (const key of ["data-pick-spot", "data-pick-point"])
+    for (const key of ["data-pick-spot", "data-pick-point", "data-pick-mark"])
       root
         .querySelector(`[${key}]`)
         ?.setAttribute("aria-pressed", String(picking?.button === key));
     renderTools();
   }
-  /** 角の近くを押したら角に合わせる。目で狙った 1 点より、実物と照らせる角を優先する。 */
-  function snapToCorner(f: Face, at: THREE.Vector3, r: DOMRect) {
+  /**
+   * 角、辺の中点、辺の上の順に、近くを押したらそこへ合わせる。目で狙った 1 点より、
+   * 実物と照らせる所を優先する。
+   */
+  function snap(f: Face, at: THREE.Vector3, r: DOMRect) {
     const onScreen = (v: THREE.Vector3) => {
       const q = v.clone().project(camera);
       return new THREE.Vector2((q.x * r.width) / 2, (q.y * r.height) / 2);
     };
     const here = onScreen(at);
-    let best = at,
-      reach = 14;
-    for (const p of f.pts) {
-      const corner = p.clone().applyMatrix4(f.mesh.matrixWorld);
-      const d = onScreen(corner).distanceTo(here);
-      if (d < reach) [best, reach] = [corner, d];
-    }
-    return best;
+    const nearest = (places: THREE.Vector3[], reach: number) => {
+      let best: THREE.Vector3 | null = null;
+      for (const place of places) {
+        const d = onScreen(place).distanceTo(here);
+        if (d < reach) [best, reach] = [place, d];
+      }
+      return best;
+    };
+    const world = (p: THREE.Vector3) =>
+      p.clone().applyMatrix4(f.mesh.matrixWorld);
+    // GLB の面は三角形の集まりなので、辺は面の輪郭の線から取る。
+    const outline = f.line.geometry.getAttribute("position");
+    const edges = Array.from({ length: outline.count / 2 }, (_, i) => {
+      const end = (k: number) =>
+        world(new THREE.Vector3().fromBufferAttribute(outline, k));
+      return new THREE.Line3(end(i * 2), end(i * 2 + 1));
+    });
+    const spots: [string, THREE.Vector3 | null][] = [
+      ["角", nearest(f.pts.map(world), 14)],
+      [
+        "辺の中点",
+        nearest(
+          edges.map((e) => e.getCenter(new THREE.Vector3())),
+          14
+        ),
+      ],
+      [
+        "辺の上",
+        nearest(
+          edges.map((e) =>
+            e.closestPointToPoint(at, true, new THREE.Vector3())
+          ),
+          8
+        ),
+      ],
+    ];
+    const [name, place] = spots.find(([, p]) => p) ?? ["面の上", at];
+    return { place: place!, name: "模型で選んだ" + name };
   }
 
   function selectedGroup() {
@@ -1301,6 +1336,7 @@ export function mountStageEditor(
     part("inspector").scrollTop = 0;
     renderInspector();
     measure.show(measured());
+    align.show(alignable());
     renderPanelChrome();
   }
 
@@ -1321,6 +1357,8 @@ export function mountStageEditor(
       return { group, spots: one("この点"), picks: false };
     return null;
   }
+  /** 向きも変えられるのは独立した立体だけ。部屋の面は軸に平行なまま持つ (ADR 1124)。 */
+  const alignable = () => (sel?.type === "solid" ? measured() : null);
   const measure = mountMeasure(part("measure"), {
     scene,
     token,
@@ -1348,6 +1386,32 @@ export function mountStageEditor(
         tidy(group.position.y + to[1] - from[1]),
         tidy(group.position.z + to[2] - from[2])
       );
+      moved(group);
+    },
+  });
+
+  const align = mountAlign(part("align"), {
+    scene,
+    token,
+    invalidate,
+    points: () => points.map(pointDef),
+    pick: canvas
+      ? () =>
+          setPicking({
+            solid: sel?.type === "solid" ? sel.solid : undefined,
+            button: "data-pick-mark",
+            done: (at, name) => {
+              setPicking(null);
+              align.pickMark(at, name);
+            },
+          })
+      : null,
+    stop() {
+      if (picking?.button === "data-pick-mark") setPicking(null);
+    },
+    place({ group }, { pos, rot }) {
+      group.position.set(...pos);
+      group.rotation.set(...rot, "YXZ");
       moved(group);
     },
   });
@@ -1396,10 +1460,14 @@ export function mountStageEditor(
           target.map((f) => f.mesh),
           false
         )[0];
-        if (at)
-          picking.done(
-            snapToCorner(at.object.userData.face as Face, at.point, r)
+        if (at) {
+          const { place, name } = snap(
+            at.object.userData.face as Face,
+            at.point,
+            r
           );
+          picking.done(place, name);
+        }
         return;
       }
       // 名札は壁の裏でも見えているので、手前の面より先に選ぶ。
@@ -1561,6 +1629,7 @@ export function mountStageEditor(
     dirty[kind] = changed;
     updatePlacementButton();
     measure.refresh();
+    align.refresh();
     renderStatus();
   }
   function renderStatus() {
@@ -1793,6 +1862,10 @@ export function mountStageEditor(
   const num = (k: string, label: string, val: string, step = 0.05) =>
     `<label><span>${label}</span><input class="field field-dense" type="number" step="${step}" data-k="${k}" value="${val}" autocomplete="off"></label>`;
 
+  /** 傾きの欄は、傾いた物にだけ出す。 */
+  const tilted = (g: THREE.Object3D) =>
+    angle(g.rotation.x) !== "0" || angle(g.rotation.z) !== "0";
+
   /** 選んだ基準点からの値で見せる。基準点そのものを選んでいる間は、原点からの値にする。 */
   function origin() {
     const own = sel?.type === "point" && sel.point === base;
@@ -1884,7 +1957,7 @@ export function mountStageEditor(
       insEl.innerHTML = `<div class="se-ins">
         ${position(g)}
         ${size}
-        <div class="se-grp"><span>向き<small>°</small></span><div class="se-r3">${num("ry", "Y", fmt(toDeg(g.rotation.y), 0), 5)}</div></div>
+        <div class="se-grp"><span>向き<small>°</small></span><div class="se-r3">${tilted(g) ? num("rx", "X", angle(g.rotation.x), 5) : ""}${num("ry", "Y", angle(g.rotation.y), 5)}${tilted(g) ? num("rz", "Z", angle(g.rotation.z), 5) : ""}</div></div>
         <p class="se-muted">面 ${s.faces.length} のうち ${s.faces.length - dark.length} に光が届く。${s.kind === "plane" ? "" : "ビューでもう一度押すと面を選べる。"}</p>
         ${dark.length ? `<p class="se-callout se-callout-bad">映らない面: ${dark.map((f) => esc(f.code)).join("・")} (裏・影・像の外)</p>` : ""}
       </div>`;
@@ -2067,8 +2140,11 @@ export function mountStageEditor(
     set("px", metres(g.position.x - from.x));
     set("py", metres(g.position.y - from.y));
     set("pz", metres(g.position.z - from.z));
-    if (sel.type === "solid") set("ry", fmt(toDeg(g.rotation.y), 0));
-    else if (sel.type === "projector") {
+    if (sel.type === "solid") {
+      set("rx", angle(g.rotation.x));
+      set("ry", angle(g.rotation.y));
+      set("rz", angle(g.rotation.z));
+    } else if (sel.type === "projector") {
       set("yaw", fmt(toDeg(g.rotation.y), 1));
       set("pitch", fmt(toDeg(g.rotation.x), 1));
       set("roll", fmt(toDeg(g.rotation.z), 1));
@@ -2202,10 +2278,13 @@ export function mountStageEditor(
       if (k === "px") g.position.x = val + from.x;
       if (k === "py") g.position.y = Math.max(0, val + from.y);
       if (k === "pz") g.position.z = val + from.z;
+      if (k === "rx") g.rotation.x = deg(val);
       if (k === "ry") g.rotation.y = deg(val);
+      if (k === "rz") g.rotation.z = deg(val);
       if (["w", "h", "d", "r", "scale"].includes(k) && val >= 0.05) {
         s.params[k] = val;
         measure.resized(g);
+        align.resized(g);
         buildFaces(s);
         faces = solids.flatMap((x) => x.faces);
         select({ type: "solid", solid: s });
@@ -2402,6 +2481,7 @@ export function mountStageEditor(
     grid,
     seat,
     measure.overlay,
+    align.overlay,
     ...points.map((p) => p.group),
     ...(gizmoHelper ? [gizmoHelper] : []),
     ...projectors.flatMap((q) => [q.group, q.beam, q.frame]),
@@ -2897,6 +2977,7 @@ export function mountStageEditor(
       orbit?.dispose();
       for (const s of solids) disposeFaces(s);
       measure.dispose();
+      align.dispose();
       for (const p of points) disposeTag(p.tag);
       atlas.depthTexture?.dispose();
       atlas.dispose();

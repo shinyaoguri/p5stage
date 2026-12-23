@@ -28,13 +28,18 @@ export const STEP = 0.005;
 /** 採寸のずれの見積もりがこれを超える位置は候補にしない。位置の誤差を知らせる境目も同じ。 */
 export const LIMIT = 0.05;
 /** 最も離れた 2 点の間隔に対して、線からの離れがこの割合に満たなければ一直線とみなす。 */
-const FLAT = 0.02;
+export const FLAT = 0.02;
 /** これより近い 2 点は、同じ点として扱う。 */
-const SAME = 0.01;
+export const SAME = 0.01;
 
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const along = (p: Vec3, v: Vec3, k: number): Vec3 => [
+export const sub = (a: Vec3, b: Vec3): Vec3 => [
+  a[0] - b[0],
+  a[1] - b[1],
+  a[2] - b[2],
+];
+export const dot = (a: Vec3, b: Vec3) =>
+  a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const along = (p: Vec3, v: Vec3, k: number): Vec3 => [
   p[0] + v[0] * k,
   p[1] + v[1] * k,
   p[2] + v[2] * k,
@@ -51,8 +56,8 @@ const missesAt = (pos: Vec3, anchors: Anchor[]) =>
 const cost = (pos: Vec3, anchors: Anchor[]) =>
   missesAt(pos, anchors).reduce((sum, m) => sum + m * m, 0);
 
-/** 最も離れた 2 点と、その線から最も離れた点。どの距離も使い、偏りの小さい組から解き始める。 */
-function widest(anchors: Anchor[]) {
+/** 最も離れた 2 点と、その線から最も離れた点。 */
+export function widest<T extends { pos: Vec3 }>(anchors: T[]) {
   let a = anchors[0]!,
     b = a,
     c = a,
@@ -88,6 +93,7 @@ function starts(anchors: Anchor[], height?: number): Vec3[] | null {
       pos: [pos[0], height, pos[2]] as Vec3,
       distance: Math.sqrt(Math.max(0, distance ** 2 - (height - pos[1]) ** 2)),
     }));
+    // どの距離も使い、偏りの小さい組から解き始める。
     const { a, b, length, x } = widest(flat);
     if (length < SAME) return null;
     const u = foot(a.distance ** 2, b.distance ** 2, length);
