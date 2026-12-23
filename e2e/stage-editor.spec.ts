@@ -40,6 +40,23 @@ async function changeValue(app: Locator, key: string, value: string) {
   await input.fill(value);
   await input.press("Tab");
 }
+const pointRow = (app: Locator, n: number) =>
+  part(app, "tree").locator(`button[data-point="点${n}"]`);
+const measured = (app: Locator) => part(app, "measure-result");
+const distance = (app: Locator, n: number) =>
+  part(app, "measure").locator(`[data-anchor="点${n}"]`);
+const openMeasure = (app: Locator) =>
+  part(app, "measure").getByText("距離から位置を求める").click();
+/** 床の3点と、高さのある1点を置いた展示室 */
+const measuredHall: typeof exhibition = {
+  ...exhibition,
+  points: [
+    { code: "点1", name: "床のテープ", pos: [0, 0, 2] },
+    { code: "点2", name: "柱の角", pos: [5, 0, 2] },
+    { code: "点3", name: "壁の印", pos: [1, 0, -2] },
+    { code: "点4", name: "梁の印", pos: [3, 2.6, -1] },
+  ],
+};
 
 test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
   test("外枠なしで窓の幅と高さを使い、リサイズに模型が追従する", async ({
@@ -897,6 +914,307 @@ test.describe("部屋の追加・編集・削除 (#1124)", () => {
     await expect(tools.locator('[data-gizmo="rotate"]')).toBeDisabled();
     await part(app, "frame-selection").click();
     await expect(part(app, "views")).toHaveValue("focus");
+  });
+});
+
+test.describe("基準点と、測った距離からの配置 (#1130)", () => {
+  test("部屋のないステージで5点を登録し、2点からの距離で箱の角を実物の側に合わせる", async ({
+    page,
+  }) => {
+    const app = await openEditor(page, true);
+    const status = part(app, "status");
+    const inspector = part(app, "inspector");
+    const value = (key: string) => inspector.locator(`[data-k="${key}"]`);
+    const save = app.locator('[data-control="save"]');
+    await addItem(app, "box");
+    // 基準点が無いうちは、今までどおりステージの座標だけで編集する。
+    await expect(value("px")).toHaveValue("0.20");
+    await expect(value("base")).toHaveCount(0);
+    await roomRow(app).click();
+    await roomRow(app).press("Delete");
+    await save.click();
+    await expect(status).toHaveText("保存済み · 版 1");
+
+    const places = [
+      ["床のテープ", "0", "0", "0"],
+      ["柱の角", "5", "0", "0"],
+      ["壁の印", "1", "0", "-4"],
+      ["扉の角", "6", "0", "3"],
+      ["梁の印", "2", "2.75", "1.234"],
+    ] as const;
+    for (const [name, x, y, z] of places) {
+      await addItem(app, "point");
+      await changeValue(app, "name", name);
+      for (const [key, n] of [
+        ["px", x],
+        ["py", y],
+        ["pz", z],
+      ] as const)
+        await changeValue(app, key, n);
+    }
+    await expect(value("pz")).toHaveValue("1.234");
+    await expect(pointRow(app, 5)).toContainText("梁の印");
+    // 名前を空にはできない。
+    await changeValue(app, "name", " ");
+    await expect(value("name")).toHaveValue("梁の印");
+    await expect(status).toContainText("名前を入力");
+    await changeValue(app, "name", "梁の印 ");
+    await expect(status).toHaveText("未保存 · 版 1 のまま");
+
+    await app.locator('button[data-code="A"]').click();
+    await openMeasure(app);
+    await expect(value("spot")).toHaveValue("手前の左下");
+    await distance(app, 1).fill("3");
+    await expect(measured(app)).toContainText("あと2点から測ってください");
+    await distance(app, 2).fill("4");
+    await expect(measured(app)).toContainText("あと1点から測ってください");
+    await value("level").fill("0");
+    const choices = measured(app).locator('input[type="radio"]');
+    await expect(choices).toHaveCount(2);
+    await expect(measured(app).locator("fieldset label")).toContainText([
+      /候補1点1 から 点2 の向きに 1\.80\sm、[左右]へ 2\.40\sm、床から 0\.00\sm/,
+      /候補2点1 から 点2 の向きに 1\.80\sm、[左右]へ 2\.40\sm、床から 0\.00\sm/,
+    ]);
+    // 側を選んで押すまで、箱も版も動かない。
+    const apply = app.locator("[data-measure-apply]");
+    await expect(apply).toBeDisabled();
+    await app.getByRole("radio", { name: /左へ/ }).check();
+    await expect(app.getByRole("radio", { name: /左へ/ })).toBeFocused();
+    await expect(value("px")).toHaveValue("0.20");
+    await expect(status).toHaveText("未保存 · 版 1 のまま");
+    await apply.click();
+    // 0.6 m 角の箱の、手前の左下の角が (1.8, 0, -2.4) に来る。
+    await expect(value("px")).toHaveValue("2.10");
+    await expect(value("py")).toHaveValue("0.30");
+    await expect(value("pz")).toHaveValue("-2.70");
+    await expect(apply).toHaveText("この位置に置いてあります");
+    await expect(status).toContainText("版 2 になる");
+    await save.click();
+    await expect(status).toHaveText("保存済み · 版 2");
+
+    const { scene } = await savedStage(page);
+    expect(scene.points).toEqual(
+      places.map(([name, ...pos], i) => ({
+        code: "点" + (i + 1),
+        name,
+        pos: pos.map(Number),
+      }))
+    );
+    expect(scene.solids[0].pos).toEqual([2.1, 0.3, -2.7]);
+    await page.reload();
+    await expect(pointRow(app, 1)).toContainText("床のテープ");
+    await expect(status).toHaveText("保存済み · 版 2");
+    const id = new URL(page.url()).pathname.split("/")[2];
+    await page.goto("/stages/new?from=" + id);
+    await expect(app).toHaveAttribute("data-ready", "true");
+    await save.click();
+    await expect(page).toHaveURL(/\/stages\/[^/]+\/edit$/);
+    expect(page.url()).not.toContain(id!);
+    expect((await savedStage(page)).scene).toEqual(scene);
+  });
+
+  test("基準の切り替えは表示だけを変え、基準点を動かしても消しても物と版は変わらない", async ({
+    page,
+  }) => {
+    const app = await openEditor(page, false, measuredHall);
+    const status = part(app, "status");
+    const inspector = part(app, "inspector");
+    const value = (key: string) => inspector.locator(`[data-k="${key}"]`);
+    const save = app.locator('[data-control="save"]');
+    const before = await savedStage(page);
+    const previews = await part(app, "facecount").textContent();
+    await app.locator('button[data-code="A"]').click();
+    await expect(value("px")).toHaveValue("-0.75");
+    await value("base").selectOption({ label: "点2 柱の角" });
+    await expect(value("px")).toHaveValue("-5.75");
+    await expect(value("pz")).toHaveValue("-3.75");
+    await expect(status).toHaveText("保存済み · 版 1");
+    // 基準は選択を変えても続く。入力した値は基準点からの値として読む。
+    await app.locator('button[data-code="PJ1"]').click();
+    await expect(value("px")).toHaveValue("-7.30");
+    await changeValue(app, "px", "-7");
+    await expect(status).toContainText("版 2 になる");
+    await value("base").selectOption("");
+    await expect(value("px")).toHaveValue("-2.00");
+    await part(app, "reset-placement").click();
+    await expect(status).toHaveText("保存済み · 版 1");
+
+    await pointRow(app, 2).click();
+    await changeValue(app, "px", "9");
+    await expect(status).toHaveText("未保存 · 版 1 のまま");
+    await part(app, "reset-placement").click();
+    await expect(value("px")).toHaveValue("5.00");
+    await expect(status).toHaveText("保存済み · 版 1");
+    await changeValue(app, "px", "9");
+    await app.locator('button[data-code="A"]').click();
+    await value("base").selectOption({ label: "点2 柱の角" });
+    await expect(value("px")).toHaveValue("-9.75");
+    await pointRow(app, 2).click();
+    await pointRow(app, 2).press("Delete");
+    await expect(pointRow(app, 2)).toHaveCount(0);
+    // 基準にしていた点が消えたら、原点からの値に戻る。
+    await app.locator('button[data-code="A"]').click();
+    await expect(value("px")).toHaveValue("-0.75");
+    // 消した点の識別子は、保存していない点でも使い回さない。
+    await addItem(app, "point");
+    await pointRow(app, 5).press("Delete");
+    await expect(pointRow(app, 5)).toHaveCount(0);
+    await addItem(app, "point");
+    await expect(pointRow(app, 6)).toBeVisible();
+    await expect(part(app, "facecount")).toHaveText(previews!);
+    await save.click();
+    await expect(status).toHaveText("保存済み · 版 1");
+    const after = await savedStage(page);
+    expect(after).toMatchObject({ version: 1, shapeVersion: 1 });
+    expect(after.scene.projectors).toEqual(before.scene.projectors);
+    expect(after.scene.solids.map((s: { pos: number[] }) => s.pos)).toEqual(
+      before.scene.solids.map((s: { pos: number[] }) => s.pos)
+    );
+    expect(after.scene.points.map((p: { code: string }) => p.code)).toEqual([
+      "点1",
+      "点3",
+      "点4",
+      "点6",
+    ]);
+  });
+
+  test("4点から高さを使わずにプロジェクタを置き、決まらない距離では理由を示して動かさない", async ({
+    page,
+  }) => {
+    const app = await openEditor(page, false, measuredHall);
+    const status = part(app, "status");
+    const value = (key: string) =>
+      part(app, "inspector").locator(`[data-k="${key}"]`);
+    const apply = app.locator("[data-measure-apply]");
+    await app.locator('button[data-code="PJ1"]').click();
+    await openMeasure(app);
+    await expect(value("spot")).toHaveCount(0);
+    await expect(part(app, "measure")).toContainText("レンズの中心");
+    const lens = [1.5, 2.2, 3.1];
+    const far = (i: number) =>
+      Math.hypot(...measuredHall.points![i]!.pos.map((n, k) => n - lens[k]!));
+    const fill = async (n: number, d: number) =>
+      distance(app, n).fill(d.toFixed(4));
+    const unmoved = async () => {
+      await expect(apply).toBeDisabled();
+      await expect(value("px")).toHaveValue("-2.30");
+      await expect(status).toHaveText("保存済み · 版 1");
+    };
+
+    // 床の3点だけでは床の上と下が残る。上を選んだ状態で両方を見せる。
+    for (const n of [1, 2, 3]) await fill(n, far(n - 1));
+    const choices = measured(app).locator('input[type="radio"]');
+    await expect(choices).toHaveCount(2);
+    await expect(measured(app).locator("label:has(:checked)")).toContainText(
+      /床から 2\.20\sm$/
+    );
+    await expect(measured(app)).toContainText("当てはまる位置が2つ");
+    await expect(measured(app)).toContainText("測り違いは見分けられません");
+    await fill(4, far(3));
+    await expect(choices).toHaveCount(1);
+    await expect(measured(app)).toContainText("採寸とのずれ 点1 0 mm");
+
+    // 1点を 3 cm 長く測ると、ずれが見える。
+    await fill(3, far(2) + 0.03);
+    await expect(measured(app)).toContainText("点3 −16 mm");
+    await fill(3, far(2));
+    await fill(2, far(1) + 1);
+    await expect(choices).toHaveCount(0);
+    await expect(measured(app)).toContainText("測り直してください");
+    await unmoved();
+    // ミリメートルで入れた値は受け取らない。
+    await fill(2, 4500);
+    await expect(measured(app)).toContainText("3,000 mm は 3");
+    await expect(distance(app, 2)).toHaveAttribute("aria-invalid", "true");
+    await unmoved();
+    await fill(2, far(1));
+    await apply.click();
+    await expect(value("px")).toHaveValue("1.50");
+    await expect(value("py")).toHaveValue("2.20");
+    await expect(value("pz")).toHaveValue("3.10");
+    await expect(status).toContainText("版 2 になる");
+    await part(app, "reset-placement").click();
+
+    // 選び直しても、入れた距離は残る。一直線の3点では決まらない。
+    await pointRow(app, 3).click();
+    await changeValue(app, "px", "2.5");
+    await changeValue(app, "pz", "2");
+    await app.locator('button[data-code="PJ1"]').click();
+    await expect(distance(app, 1)).toHaveValue(far(0).toFixed(4));
+    await distance(app, 4).fill("");
+    await expect(measured(app)).toContainText("一直線に並んでいる");
+    await expect(apply).toBeDisabled();
+    await expect(value("px")).toHaveValue("-2.30");
+  });
+
+  test("模型の角や面を押して、基準点と測った場所を選べる", async ({ page }) => {
+    const scene = structuredClone(measuredHall);
+    scene.solids = [
+      {
+        code: "A",
+        name: "箱",
+        kind: "box",
+        params: { w: 1, h: 1, d: 1 },
+        pos: [2, 0.5, 1],
+      },
+    ];
+    const app = await openEditor(page, false, scene);
+    if (await part(app, "fallback").isVisible()) return;
+    const value = (key: string) =>
+      part(app, "inspector").locator(`[data-k="${key}"]`);
+    const views = part(app, "views");
+    const row = app.locator('button[data-code="A"]');
+    await row.click();
+    await part(app, "frame-selection").click();
+    await views.selectOption("z");
+    const box = (await part(app, "canvas").boundingBox())!;
+    const middle = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    // 手前の面は、外接球を収めた距離より 0.5 m 近い。
+    const slope = Math.tan((21 * Math.PI) / 180);
+    const fit = Math.atan(slope * Math.min(1, box.width / box.height));
+    const away = ((Math.sqrt(3) / 2) * 1.2) / Math.sin(fit) - 0.5;
+    const half = ((0.5 / away / slope) * box.height) / 2;
+
+    await pointRow(app, 4).click();
+    const pick = app.locator("[data-pick-point]");
+    await pick.click();
+    await expect(pick).toHaveAttribute("aria-pressed", "true");
+    await expect(part(app, "tool-hint")).toContainText("Esc でやめる");
+    await page.keyboard.press("Escape");
+    await expect(pick).toHaveAttribute("aria-pressed", "false");
+    await expect(pointRow(app, 4)).toHaveAttribute("aria-pressed", "true");
+    // 右上の角の少し内側を押すと、角に合う。
+    await pick.click();
+    await page.mouse.click(middle[0] + half - 5, middle[1] - half + 5);
+    await expect(pick).toHaveAttribute("aria-pressed", "false");
+    await expect(value("px")).toHaveValue("2.50");
+    await expect(value("py")).toHaveValue("1.00");
+    await expect(value("pz")).toHaveValue("1.50");
+    await expect(part(app, "status")).toHaveText("未保存 · 版 1 のまま");
+
+    await row.click();
+    await openMeasure(app);
+    await app.locator("[data-pick-spot]").click();
+    await page.mouse.click(middle[0] + half / 2, middle[1]);
+    await expect(value("spot")).toHaveValue("picked");
+    // 面の途中の印から測り、その印が指定した所に来るように箱ごと動かす。
+    const mark = [4, 0.5, -1];
+    for (const n of [1, 2])
+      await distance(app, n).fill(
+        Math.hypot(
+          ...scene.points![n - 1]!.pos.map((p, k) => p - mark[k]!)
+        ).toFixed(4)
+      );
+    await value("level").fill("0.5");
+    await app.getByRole("radio", { name: /左へ/ }).check();
+    await app.locator("[data-measure-apply]").click();
+    const near = async (key: string, want: number) =>
+      expect(
+        Math.abs(Number(await value(key).inputValue()) - want)
+      ).toBeLessThan(0.02);
+    await near("px", 3.75);
+    await near("py", 0.5);
+    await near("pz", -1.5);
   });
 });
 

@@ -26,6 +26,7 @@ export const PAGE_ICONS = {
   solidPolyhedron: decorative(lucide.Gem),
   solidPanel: decorative(lucide.Square),
   projector: decorative(lucide.Projector),
+  referencePoint: decorative(lucide.MapPin),
   importModel: decorative(lucide.FileUp),
   move: decorative(lucide.Move),
   rotate: decorative(lucide.Rotate3d),

@@ -1,8 +1,12 @@
 /** #906 案 C。深度で影を描き、面積の割合は WebGL がない端末でも光線で計算する。 */
+import { TITLE_MAX_LENGTH } from "../../lib/sketches/sketch";
 import {
   changes,
+  MAX_POINTS,
   MAX_PROJECTORS,
   MAX_SOLIDS,
+  nextPointCode,
+  type PointDef,
   type StageScene,
   type SolidDef,
   type SolidKind,
@@ -28,6 +32,8 @@ import {
 import { polygons } from "./shapes";
 import { groupFaces, type Surface, type ModelMesh } from "./mesh";
 import { blockers } from "./occlusion";
+import { disposeTag, makeTag } from "./markers";
+import { mountMeasure, spotsOf, type Subject } from "./measure";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
@@ -112,11 +118,20 @@ interface Projector {
   partialCount: number;
 }
 
+/** 現地で測る目印。面を持たないので、光の計算には現れない (ADR 1130)。 */
+interface Point {
+  code: string;
+  name: string;
+  group: THREE.Group;
+  tag: THREE.Sprite;
+}
+
 type Selection =
   | { type: "solid"; solid: Solid }
   | { type: "room"; room: Room }
   | { type: "face"; face: Face }
   | { type: "projector"; projector: Projector }
+  | { type: "point"; point: Point }
   | { type: "seat" }
   | null;
 
@@ -171,7 +186,8 @@ const pct = (x: number) =>
   x >= 0.995 ? "100" : x < 0.01 ? "<1" : String(Math.round(x * 100));
 const fmt = (x: number, d = 2) => x.toFixed(d);
 /** 採寸値を mm まで出す。cm で足りるときはほかの欄と同じ桁にそろえる。 */
-const metres = (x: number) => fmt(x, 3).replace(/0$/, "");
+const metres = (x: number) =>
+  fmt(Math.abs(x) < 0.0005 ? 0 : x, 3).replace(/0$/, "");
 const lit = (h: Hit | undefined) => !!h && h.frac > 0.005;
 
 const VERT = /* glsl */ `
@@ -690,6 +706,44 @@ export function mountStageEditor(
     scene.add(seat);
   }
 
+  /* ---------- reference points: measured on site, never lit ---------- */
+  const points: Point[] = [];
+  /** 編集を始めてから使った識別子。消した点に入れた距離を、別の点に引き継がない。 */
+  const issued = new Set<string>();
+  /** 位置の欄に出す値の基準。表示だけに使い、保存しない。null はステージの原点。 */
+  let base: Point | null = null;
+
+  function drawPoint(p: Point, selected: boolean) {
+    disposeTag(p.tag);
+    p.tag = selected
+      ? makeTag(p.code, token("--accent"), token("--on-accent"))
+      : makeTag(p.code, token("--paper"), token("--ink"));
+    p.tag.userData.point = p;
+    p.tag.userData.selected = selected;
+    p.group.add(p.tag);
+  }
+  function addPoint(def: PointDef, added = true) {
+    const p: Point = {
+      code: def.code,
+      name: def.name,
+      group: new THREE.Group(),
+      tag: new THREE.Sprite(),
+    };
+    p.group.position.set(...def.pos);
+    p.group.userData.point = p;
+    drawPoint(p, false);
+    remember(p.group, undefined, added);
+    scene.add(p.group);
+    issued.add(p.code);
+    points.push(p);
+    return p;
+  }
+  const pointDef = (p: Point): PointDef => ({
+    code: p.code,
+    name: p.name,
+    pos: p.group.position.toArray(),
+  });
+
   /* ---------- projectors ---------- */
   const projectors: Projector[] = [];
 
@@ -888,6 +942,7 @@ export function mountStageEditor(
   for (const def of initial.solids) addSolid(def, false);
   for (const def of initial.rooms) addRoom(def, false);
   for (const def of initial.projectors) addProjector(def, false);
+  for (const def of initial.points ?? []) addPoint(def, false);
 
   /* ---------- beams: end on the surfaces they hit ---------- */
   const ray = new THREE.Raycaster();
@@ -1032,6 +1087,7 @@ export function mountStageEditor(
         renderInspectorValues();
         return;
       }
+      if (t.userData.point) return pointChanged();
       if (
         (t.userData.solid || t.userData.room) &&
         gizmo.getMode() === "translate"
@@ -1054,7 +1110,7 @@ export function mountStageEditor(
   function renderTools() {
     const group = selectedGroup();
     const active =
-      !group || !gizmo
+      !group || !gizmo || picking
         ? "select"
         : !turns(group) && tool === "rotate"
           ? "translate"
@@ -1090,25 +1146,64 @@ export function mountStageEditor(
               ? "客席の目安"
               : sel?.type === "face"
                 ? `${sel.face.code} ${sel.face.label}`
-                : "選択";
+                : sel?.type === "point"
+                  ? `${sel.point.code} ${sel.point.name}`
+                  : "選択";
     const label = part("placement-name");
     label.textContent = label.title = name;
     part("tool-hint").textContent = !sel
       ? "ドラッグで視点を回転"
-      : active === "translate"
-        ? "移動 · W"
-        : active === "rotate"
-          ? "回転 · E"
-          : "選択";
+      : picking
+        ? "模型の角か面を押す · Esc でやめる"
+        : active === "translate"
+          ? "移動 · W"
+          : active === "rotate"
+            ? "回転 · E"
+            : "選択";
   }
 
-  /** 客席と部屋は向きを持たない。 */
-  const turns = (group: THREE.Group) => group !== seat && !group.userData.room;
+  /** 客席・部屋・基準点は向きを持たない。 */
+  const turns = (group: THREE.Group) =>
+    group !== seat && !group.userData.room && !group.userData.point;
+
+  /* ---------- picking a corner or a place on the model ---------- */
+  /** 選択の代わりに、模型の角や面の位置を受け取る。solid があればその面だけを見る。 */
+  let picking: {
+    solid?: Solid;
+    button: string;
+    done: (at: THREE.Vector3) => void;
+  } | null = null;
+  function setPicking(next: typeof picking) {
+    picking = next && picking?.button === next.button ? null : next;
+    if (canvas) canvas.style.cursor = picking ? "crosshair" : "";
+    for (const key of ["data-pick-spot", "data-pick-point"])
+      root
+        .querySelector(`[${key}]`)
+        ?.setAttribute("aria-pressed", String(picking?.button === key));
+    renderTools();
+  }
+  /** 角の近くを押したら角に合わせる。目で狙った 1 点より、実物と照らせる角を優先する。 */
+  function snapToCorner(f: Face, at: THREE.Vector3, r: DOMRect) {
+    const onScreen = (v: THREE.Vector3) => {
+      const q = v.clone().project(camera);
+      return new THREE.Vector2((q.x * r.width) / 2, (q.y * r.height) / 2);
+    };
+    const here = onScreen(at);
+    let best = at,
+      reach = 14;
+    for (const p of f.pts) {
+      const corner = p.clone().applyMatrix4(f.mesh.matrixWorld);
+      const d = onScreen(corner).distanceTo(here);
+      if (d < reach) [best, reach] = [corner, d];
+    }
+    return best;
+  }
 
   function selectedGroup() {
     if (sel?.type === "solid") return sel.solid.group;
     if (sel?.type === "room") return sel.room.corner;
     if (sel?.type === "projector") return sel.projector.group;
+    if (sel?.type === "point") return sel.point.group;
     if (sel?.type === "seat") return seat;
     return null;
   }
@@ -1138,7 +1233,7 @@ export function mountStageEditor(
       return;
     }
     renderInspectorValues();
-    if (group === seat) {
+    if (group === seat || group.userData.point) {
       markDirty("look", lookChanged(snapshot()));
     } else {
       // 他の物やレンズの変更は残る。版を進めるかは保存側と同じ基準で判断する。
@@ -1162,13 +1257,17 @@ export function mountStageEditor(
       f.line.material = s === 2 ? lineMatSel : lineMatMain;
       f.line.renderOrder = s === 2 ? 5 : 0;
     }
+    for (const p of points) {
+      const selected = sel?.type === "point" && sel.point === p;
+      if (p.tag.userData.selected !== selected) drawPoint(p, selected);
+    }
   }
 
   function select(next: Selection) {
     redraw = true;
     sel = next;
     highlight();
-    renderTools();
+    setPicking(null);
     if (sel?.type === "projector")
       panelProjector = projectors.indexOf(sel.projector);
     if (sel?.type === "face") {
@@ -1201,7 +1300,74 @@ export function mountStageEditor(
     }
     part("inspector").scrollTop = 0;
     renderInspector();
+    measure.show(measured());
     renderPanelChrome();
+  }
+
+  /** 距離から位置を求められる物と、その物の上で測れる所。 */
+  function measured(): Subject | null {
+    const one = (name: string) => [
+      { key: "origin", name, pos: [0, 0, 0] as Vec3 },
+    ];
+    const group = selectedGroup();
+    if (!group || !sel) return null;
+    if (sel.type === "solid")
+      return { group, spots: spotsOf(sel.solid), picks: true };
+    if (sel.type === "projector")
+      return { group, spots: one("レンズの中心"), picks: false };
+    if (sel.type === "room")
+      return { group, spots: one("左奥の床の隅"), picks: false };
+    if (sel.type === "point")
+      return { group, spots: one("この点"), picks: false };
+    return null;
+  }
+  const measure = mountMeasure(part("measure"), {
+    scene,
+    token,
+    invalidate,
+    points: () =>
+      points
+        .filter((p) => sel?.type !== "point" || sel.point !== p)
+        .map(pointDef),
+    pick: canvas
+      ? () =>
+          setPicking({
+            solid: sel?.type === "solid" ? sel.solid : undefined,
+            button: "data-pick-spot",
+            done: (at) => {
+              setPicking(null);
+              measure.pickSpot(at);
+            },
+          })
+      : null,
+    place({ group }, from, to) {
+      // 計算の端数で、同じ所に置き直しただけの模型を別の版にしない。
+      const tidy = (n: number) => Math.round(n * 1e6) / 1e6;
+      group.position.set(
+        tidy(group.position.x + to[0] - from[0]),
+        tidy(group.position.y + to[1] - from[1]),
+        tidy(group.position.z + to[2] - from[2])
+      );
+      moved(group);
+    },
+  });
+
+  /** 位置を決め直した後の、物の種類ごとの後始末。 */
+  function moved(group: THREE.Group) {
+    if (group.userData.point) return pointChanged();
+    if (group.userData.room) {
+      layoutRoom(group.userData.room as Room);
+      return roomChanged();
+    }
+    renderInspectorValues();
+    markDirty("projection", changes(savedScene, snapshot()).projection);
+    scheduleCoverage(0);
+  }
+
+  /** 基準点は投影に影響しない。置いた物も、版も動かさない。 */
+  function pointChanged() {
+    markDirty("look", lookChanged(snapshot()));
+    renderInspectorValues();
   }
 
   /* picking */
@@ -1224,6 +1390,28 @@ export function mountStageEditor(
         ),
         camera
       );
+      if (picking) {
+        const target = picking.solid?.faces ?? faces;
+        const at = pickRay.intersectObjects(
+          target.map((f) => f.mesh),
+          false
+        )[0];
+        if (at)
+          picking.done(
+            snapToCorner(at.object.userData.face as Face, at.point, r)
+          );
+        return;
+      }
+      // 名札は壁の裏でも見えているので、手前の面より先に選ぶ。
+      const tag = pickRay.intersectObjects(
+        points.map((p) => p.tag),
+        false
+      )[0];
+      if (tag)
+        return select({
+          type: "point",
+          point: tag.object.userData.point as Point,
+        });
       const h = pickRay.intersectObjects(
         [
           ...projectors.flatMap((p) => p.pickables),
@@ -1263,6 +1451,10 @@ export function mountStageEditor(
       t.closest("input, select, textarea, .menu-host")
     )
       return;
+    if (e.key === "Escape" && picking) {
+      setPicking(null);
+      return;
+    }
     if (e.key === "Escape" && sel) {
       select(null);
       return;
@@ -1275,6 +1467,7 @@ export function mountStageEditor(
     if ((e.key === "Delete" || e.key === "Backspace") && sel) {
       if (sel.type === "solid") removeSolid(sel.solid);
       else if (sel.type === "room") removeRoom(sel.room);
+      else if (sel.type === "point") removePoint(sel.point);
       else if (sel.type === "projector" && projectors.length > 1)
         removeProjector(sel.projector);
       else return;
@@ -1298,9 +1491,18 @@ export function mountStageEditor(
     roomChanged();
   }
 
-  /** 客席と、面に表れない部屋の寸法 */
+  function removePoint(p: Point) {
+    disposeTag(p.tag);
+    scene.remove(p.group);
+    points.splice(points.indexOf(p), 1);
+    if (base === p) base = null;
+    select(null);
+    pointChanged();
+  }
+
+  /** 客席・基準点と、面に表れない部屋の寸法 */
   function lookChanged(next: StageScene) {
-    const look = (x: StageScene) => JSON.stringify([x.seat, x.rooms]);
+    const look = (x: StageScene) => JSON.stringify([x.seat, x.rooms, x.points]);
     return look(savedScene) !== look(next);
   }
 
@@ -1358,6 +1560,7 @@ export function mountStageEditor(
     }
     dirty[kind] = changed;
     updatePlacementButton();
+    measure.refresh();
     renderStatus();
   }
   function renderStatus() {
@@ -1418,6 +1621,7 @@ export function mountStageEditor(
         shiftV: p.shiftV,
         mount: p.mount,
       })),
+      points: points.map(pointDef),
     };
   }
 
@@ -1502,6 +1706,16 @@ export function mountStageEditor(
       </button></li>`
       )
       .join("");
+    part("point-count").textContent = String(points.length);
+    part("points").innerHTML =
+      points
+        .map((p) => {
+          const code = esc(p.code);
+          return `<li><button type="button" class="se-row" data-point="${code}" data-code="${code}" aria-pressed="${sel?.type === "point" && sel.point === p}">
+        <code>${code}</code><span class="se-nm">${esc(p.name)}</span>
+      </button></li>`;
+        })
+        .join("") || '<li class="se-empty">「追加」から測る目印を置けます</li>';
     treeEl
       .querySelector("[data-seat]")!
       .setAttribute("aria-pressed", String(sel?.type === "seat"));
@@ -1546,6 +1760,9 @@ export function mountStageEditor(
     } else if (b.dataset.projector) {
       const p = projectors.find((x) => x.id === b.dataset.projector);
       if (p) select({ type: "projector", projector: p });
+    } else if (b.dataset.point) {
+      const point = points.find((x) => x.code === b.dataset.point);
+      if (point) select({ type: "point", point });
     } else if (b.hasAttribute("data-seat")) {
       select({ type: "seat" });
     }
@@ -1576,8 +1793,24 @@ export function mountStageEditor(
   const num = (k: string, label: string, val: string, step = 0.05) =>
     `<label><span>${label}</span><input class="field field-dense" type="number" step="${step}" data-k="${k}" value="${val}" autocomplete="off"></label>`;
 
-  const position = (g: THREE.Object3D, label = "位置", show = fmt) =>
-    `<div class="se-grp"><span>${label}<small>m</small></span><div class="se-r3">${num("px", "X", show(g.position.x))}${num("py", "Y", show(g.position.y))}${num("pz", "Z", show(g.position.z))}</div></div>`;
+  /** 選んだ基準点からの値で見せる。基準点そのものを選んでいる間は、原点からの値にする。 */
+  function origin() {
+    const own = sel?.type === "point" && sel.point === base;
+    return base && !own ? base.group.position : new THREE.Vector3();
+  }
+  function position(g: THREE.Object3D, label = "位置") {
+    const from = origin();
+    const others = points.filter((p) => p.group !== g);
+    const picker = others.length
+      ? `<label><span>基準</span><select class="field field-dense" data-k="base" autocomplete="off"><option value="">ステージの原点</option>${others
+          .map(
+            (p) =>
+              `<option value="${esc(p.code)}"${p === base ? " selected" : ""}>${esc(`${p.code} ${p.name}`)}</option>`
+          )
+          .join("")}</select></label>`
+      : "";
+    return `<div class="se-grp"><span>${label}<small>m</small></span>${picker}<div class="se-r3">${num("px", "X", metres(g.position.x - from.x))}${num("py", "Y", metres(g.position.y - from.y))}${num("pz", "Z", metres(g.position.z - from.z))}</div></div>`;
+  }
   const projectorMeta = (p: Projector) =>
     `${p.mount} · ${p.faceCount} 面に投影（うち一部のみ ${p.partialCount} 面）`;
 
@@ -1600,12 +1833,24 @@ export function mountStageEditor(
       </div>`;
       return;
     }
+    if (sel.type === "point") {
+      const p = sel.point;
+      title.innerHTML = `<code>${esc(p.code)}</code>基準点`;
+      insEl.innerHTML = `<div class="se-ins">
+        <div class="se-grp"><span>名前</span><label><input class="field field-dense se-text" type="text" data-k="name" aria-label="基準点の名前" maxlength="${TITLE_MAX_LENGTH}" value="${esc(p.name)}" autocomplete="off"></label></div>
+        ${position(p.group)}
+        ${canvas ? '<button type="button" class="button button-dense" data-pick-point aria-pressed="false">模型の角や面から選ぶ</button>' : ""}
+        <p class="se-muted">現地で見つけ直せる床の印や柱の角に置きます。動かしても消しても、置いた物と投影は変わりません。</p>
+        <button type="button" class="button button-dense" data-remove-point>基準点を削除</button>
+      </div>`;
+      return;
+    }
     if (sel.type === "room") {
       const room = sel.room;
       title.textContent = room.code;
       insEl.innerHTML = `<div class="se-ins">
         <div class="se-grp"><span>大きさ<small>m</small></span><div class="se-r3">${num("w", "幅", metres(room.w))}${num("d", "奥行", metres(room.d))}${num("h", "高さ", metres(room.h))}</div></div>
-        ${position(room.corner, "左奥の床の隅", metres)}
+        ${position(room.corner, "左奥の床の隅")}
         <p class="se-muted">大きさを変えても、左奥の床の隅と中の物は動きません。</p>
         <fieldset class="se-sides"><legend>面</legend>${(
           ["back", "front", "left", "right", "floor", "ceiling"] as const
@@ -1781,10 +2026,18 @@ export function mountStageEditor(
 
   function renderInspectorValues() {
     if (!sel || sel.type === "face") return;
+    const from = origin();
     if (sel.type === "room") {
       const { room } = sel;
       const { pos, w, d, h } = roomSpace(room);
-      const values = { w, d, h, px: pos[0], py: pos[1], pz: pos[2] };
+      const values = {
+        w,
+        d,
+        h,
+        px: pos[0] - from.x,
+        py: pos[1] - from.y,
+        pz: pos[2] - from.z,
+      };
       for (const [k, n] of Object.entries(values))
         insEl.querySelector<HTMLInputElement>(`[data-k="${k}"]`)!.value =
           metres(n);
@@ -1804,14 +2057,16 @@ export function mountStageEditor(
         ? sel.solid.group
         : sel.type === "projector"
           ? sel.projector.group
-          : seat;
+          : sel.type === "point"
+            ? sel.point.group
+            : seat;
     const set = (k: string, val: string) => {
       const el = insEl.querySelector<HTMLInputElement>(`[data-k="${k}"]`);
       if (el && document.activeElement !== el) el.value = val;
     };
-    set("px", fmt(g.position.x));
-    set("py", fmt(g.position.y));
-    set("pz", fmt(g.position.z));
+    set("px", metres(g.position.x - from.x));
+    set("py", metres(g.position.y - from.y));
+    set("pz", metres(g.position.z - from.z));
     if (sel.type === "solid") set("ry", fmt(toDeg(g.rotation.y), 0));
     else if (sel.type === "projector") {
       set("yaw", fmt(toDeg(g.rotation.y), 1));
@@ -1826,6 +2081,21 @@ export function mountStageEditor(
       (e.target as HTMLElement).closest("[data-remove-room]")
     )
       return removeRoom(sel.room);
+    if (sel?.type === "point") {
+      const { point } = sel;
+      const button = (e.target as HTMLElement).closest("button");
+      if (button?.hasAttribute("data-remove-point")) removePoint(point);
+      if (button?.hasAttribute("data-pick-point"))
+        setPicking({
+          button: "data-pick-point",
+          done(at) {
+            point.group.position.copy(at);
+            setPicking(null);
+            pointChanged();
+          },
+        });
+      return;
+    }
     const b = (e.target as HTMLElement).closest(
       "button[data-combine], button[data-split]"
     );
@@ -1869,15 +2139,46 @@ export function mountStageEditor(
         return;
       }
       const { position } = room.corner;
-      if (k === "px") position.x = n;
-      if (k === "py") position.y = Math.max(0, n);
-      if (k === "pz") position.z = n;
+      const from = origin();
+      if (k === "px") position.x = n + from.x;
+      if (k === "py") position.y = Math.max(0, n + from.y);
+      if (k === "pz") position.z = n + from.z;
     }
     layoutRoom(room);
     roomChanged();
   }
 
+  function changePoint(p: Point, el: HTMLInputElement) {
+    if (el.dataset.k === "name") {
+      const name = el.value.trim();
+      if (!name) {
+        el.value = p.name;
+        statusEl.textContent = "基準点の名前を入力してください";
+        return;
+      }
+      el.value = p.name = name;
+      renderTree();
+      renderTools();
+    } else {
+      const n = el.valueAsNumber;
+      if (!Number.isFinite(n)) return renderInspectorValues();
+      const from = origin();
+      if (el.dataset.k === "px") p.group.position.x = n + from.x;
+      if (el.dataset.k === "py") p.group.position.y = n + from.y;
+      if (el.dataset.k === "pz") p.group.position.z = n + from.z;
+    }
+    pointChanged();
+  }
+
   on(insEl, "change", (e) => {
+    const { dataset, value } = e.target as HTMLInputElement;
+    if (dataset.k === "base") {
+      base = points.find((p) => p.code === value) ?? null;
+      renderInspectorValues();
+      return;
+    }
+    if (sel?.type === "point")
+      return changePoint(sel.point, e.target as HTMLInputElement);
     if (sel?.type === "room") {
       const { room } = sel;
       const input = e.target as HTMLInputElement;
@@ -1894,15 +2195,17 @@ export function mountStageEditor(
     const k = el.dataset.k ?? "";
     const val = parseFloat(el.value);
     if (k !== "res" && !Number.isFinite(val)) return;
+    const from = origin();
     if (sel.type === "solid") {
       const s = sel.solid,
         g = s.group;
-      if (k === "px") g.position.x = val;
-      if (k === "py") g.position.y = Math.max(0, val);
-      if (k === "pz") g.position.z = val;
+      if (k === "px") g.position.x = val + from.x;
+      if (k === "py") g.position.y = Math.max(0, val + from.y);
+      if (k === "pz") g.position.z = val + from.z;
       if (k === "ry") g.rotation.y = deg(val);
       if (["w", "h", "d", "r", "scale"].includes(k) && val >= 0.05) {
         s.params[k] = val;
+        measure.resized(g);
         buildFaces(s);
         faces = solids.flatMap((x) => x.faces);
         select({ type: "solid", solid: s });
@@ -1910,9 +2213,9 @@ export function mountStageEditor(
     } else if (sel.type === "projector") {
       const p = sel.projector,
         g = p.group;
-      if (k === "px") g.position.x = val;
-      if (k === "py") g.position.y = val;
-      if (k === "pz") g.position.z = val;
+      if (k === "px") g.position.x = val + from.x;
+      if (k === "py") g.position.y = val + from.y;
+      if (k === "pz") g.position.z = val + from.z;
       if (k === "yaw") g.rotation.y = deg(val);
       if (k === "pitch") g.rotation.x = deg(val);
       if (k === "roll") g.rotation.z = deg(val);
@@ -1941,9 +2244,9 @@ export function mountStageEditor(
         }
       }
     } else if (sel.type === "seat") {
-      if (k === "px") seat.position.x = val;
-      if (k === "py") seat.position.y = Math.max(0, val);
-      if (k === "pz") seat.position.z = val;
+      if (k === "px") seat.position.x = val + from.x;
+      if (k === "py") seat.position.y = Math.max(0, val + from.y);
+      if (k === "pz") seat.position.z = val + from.z;
       markDirty("look");
       return;
     } else return;
@@ -2098,6 +2401,8 @@ export function mountStageEditor(
   const helpers = () => [
     grid,
     seat,
+    measure.overlay,
+    ...points.map((p) => p.group),
     ...(gizmoHelper ? [gizmoHelper] : []),
     ...projectors.flatMap((q) => [q.group, q.beam, q.frame]),
   ];
@@ -2217,7 +2522,7 @@ export function mountStageEditor(
     if (viewName !== "free") markView("free");
   });
 
-  function frameObjects(objects: THREE.Object3D[]) {
+  function frameObjects(objects: THREE.Object3D[], least = 0.2) {
     if (!orbit) return;
     const bounds = new THREE.Box3();
     for (const object of objects) {
@@ -2230,7 +2535,7 @@ export function mountStageEditor(
     const angle = Math.atan(
       Math.tan(deg(camera.fov / 2)) * Math.min(1, camera.aspect)
     );
-    const distance = (Math.max(0.2, sphere.radius) * 1.2) / Math.sin(angle);
+    const distance = (Math.max(least, sphere.radius) * 1.2) / Math.sin(angle);
     const offset = camera.position
       .clone()
       .sub(orbit.target)
@@ -2255,7 +2560,9 @@ export function mountStageEditor(
       frameObjects(
         sel?.type === "room"
           ? [...sel.room.faces.values()].map((s) => s.group)
-          : [object]
+          : [object],
+        // 点には大きさがないので、周りの物と見比べられる広さを写す。
+        sel?.type === "point" ? 1.5 : undefined
       );
     } else if (orbit && /^-?[xyz]$/.test(name)) {
       const axis = "xyz".indexOf(name.slice(-1));
@@ -2347,6 +2654,22 @@ export function mountStageEditor(
       select({ type: "projector", projector: p });
       return;
     }
+    if (kind === "point") {
+      if (points.length >= MAX_POINTS) {
+        statusEl.textContent = `基準点は${MAX_POINTS}個までです`;
+        return;
+      }
+      const point = addPoint({
+        code: nextPointCode(issued),
+        name: "基準点",
+        pos: points.length
+          ? [Math.max(...points.map((p) => p.group.position.x)) + 1, 0, 0]
+          : [0, 0, 0],
+      });
+      select({ type: "point", point });
+      pointChanged();
+      return;
+    }
     if (solids.length + (kind === "room" ? 3 : 1) > MAX_SOLIDS) {
       statusEl.textContent = "立体と部屋の面は128個までです";
       return;
@@ -2419,7 +2742,7 @@ export function mountStageEditor(
       } else if (sel?.type === "room") {
         // 寸法を続けて入力できるよう、欄は作り直さない。
         renderRoomNotes();
-      } else {
+      } else if (sel?.type !== "point") {
         renderInspector();
       }
       renderPanelChrome();
@@ -2545,6 +2868,7 @@ export function mountStageEditor(
         remember(p.group, savedScene.projectors[i]!.rot)
       );
       for (const r of rooms) remember(r.corner);
+      for (const p of points) remember(p.group);
       remember(seat);
       updatePlacementButton();
       dirty.look = dirty.projection = dirty.details = false;
@@ -2572,6 +2896,8 @@ export function mountStageEditor(
       gizmo?.dispose();
       orbit?.dispose();
       for (const s of solids) disposeFaces(s);
+      measure.dispose();
+      for (const p of points) disposeTag(p.tag);
       atlas.depthTexture?.dispose();
       atlas.dispose();
       patterns.dispose();
