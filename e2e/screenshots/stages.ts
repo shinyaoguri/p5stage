@@ -71,6 +71,20 @@ const SHOTS = [
     file: "stage-editor-measure-motion.webp",
     caption: "距離を入れて候補を選び、箱の角を測った位置に置く #1130",
   },
+  {
+    file: "stage-editor-align.png",
+    caption:
+      "箱の奥の2角を測った位置に合わせる。置く前に、動かした後の輪郭と点ごとのずれを見る #1132",
+  },
+  {
+    file: "stage-editor-align-tilt.png",
+    caption: "傾けて置いた板を、3点の採寸点から合わせた結果 #1132",
+  },
+  {
+    file: "stage-editor-align-motion.webp",
+    caption:
+      "採寸点の座標を入れると輪郭が動き、「配置を適用」で箱がそこへ移る #1132",
+  },
 ] as const;
 const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
 function scenes() {
@@ -441,6 +455,108 @@ function scenes() {
       await page.waitForTimeout(900);
       await saveMotion(page, info, {
         file: "stage-editor-measure-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...size },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("採寸点に合わせて物の位置と向きを決める @shots", async ({
+    browser,
+  }, info) => {
+    test.setTimeout(90000);
+    const size = { width: 1280, height: 900 };
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: size,
+      recordVideo: { dir: info.outputPath("video"), size },
+    });
+    try {
+      const page = await context.newPage();
+      const started = Date.now();
+      await page.goto("/edit");
+      await login(page);
+      const response = await page.request.post("/api/stages", {
+        headers: { Origin: WEB_ORIGIN },
+        data: {
+          name: "展示室の採寸",
+          visibility: "unlisted",
+          scene: {
+            ...exhibition,
+            solids: [
+              ...exhibition.solids.filter((s) => s.room),
+              {
+                code: "A",
+                name: "展示台",
+                kind: "box",
+                params: { w: 1, h: 0.9, d: 0.6 },
+                pos: [-1.6, 0.45, 0.6],
+              },
+              {
+                code: "B",
+                name: "傾けた板",
+                kind: "plane",
+                params: { w: 1.6, h: 1 },
+                pos: [-2.4, 1.2, -1.6],
+              },
+            ],
+          },
+        },
+      });
+      expect(response.status()).toBe(201);
+      await page.goto("/stages/" + (await response.json()).id + "/edit");
+      const app = page.locator('[data-part="app"]');
+      await expect(app).toHaveAttribute("data-ready", "true");
+      const panel = app.locator('[data-part="align"]');
+      const survey = async (
+        marks: [spot: string, ...at: string[]][],
+        delay = 0
+      ) => {
+        for (const [i, [spot, ...at]] of marks.entries()) {
+          await panel.locator(`[data-mark="${i}"]`).click();
+          await panel.locator('[data-k="mark-spot"]').selectOption(spot);
+          for (const [axis, value] of at.entries())
+            await panel
+              .locator(`[data-k="mark-place"][data-axis="${axis}"]`)
+              .pressSequentially(value, { delay });
+        }
+      };
+      await app.locator('button[data-code="B"]').click();
+      await panel.getByText("採寸点から位置と向きを求める").click();
+      await panel.locator('[data-k="turn"]').selectOption("free");
+      // 幅 1.6 m・高さ 1 m の板を、右へ 30° 振って奥へ傾けた位置。
+      await survey([
+        ["左下", "-1.2", "0.5", "-1"],
+        ["右下", "0.186", "0.5", "-1.8"],
+        ["右上", "-0.114", "1.3", "-2.32"],
+      ]);
+      await panel.locator("[data-align-apply]").click();
+      await panel.locator("[data-align-apply]").scrollIntoViewIfNeeded();
+      await settle(page);
+      await app.screenshot({ path: shotPath("stage-editor-align-tilt.png") });
+
+      await app.locator('button[data-code="A"]').click();
+      await settle(page);
+      const from = (Date.now() - started) / 1000;
+      await page.waitForTimeout(400);
+      await survey(
+        [
+          ["奥の左下", "1.2", "0", "0.8"],
+          ["奥の右下", "2.012", "0", "1.409"],
+        ],
+        90
+      );
+      await expect(panel).toContainText("ずれの RMS");
+      await panel.locator("[data-align-apply]").scrollIntoViewIfNeeded();
+      await settle(page);
+      await app.screenshot({ path: shotPath("stage-editor-align.png") });
+      await page.waitForTimeout(700);
+      await panel.locator("[data-align-apply]").click();
+      await page.waitForTimeout(900);
+      await saveMotion(page, info, {
+        file: "stage-editor-align-motion.webp",
         from,
         clip: { x: 0, y: 0, ...size },
       });

@@ -154,10 +154,11 @@ function rotation(from: Vec3[], to: Vec3[], turn: Turn): Rows {
   ];
 }
 
-const missesAt = (pose: Pose, pairs: Pair[]) => {
-  const m = rowsOf(pose.rot);
-  return pairs.map((p) => gap(add(mul(m, p.pos), pose.pos), p.at));
-};
+/** 物の座標の点が、置いた後に来るステージの座標。 */
+export const placed = (pose: Pose, p: Vec3) =>
+  add(mul(rowsOf(pose.rot), p), pose.pos);
+const missesAt = (pose: Pose, pairs: Pair[]) =>
+  pairs.map((p) => gap(placed(pose, p.pos), p.at));
 /**
  * 採寸点 1 つあたりの誤差の見積もり。位置と向きを決めるのに使った分を除いて割り戻す。
  * 余りが少ないほど、大きな測り違いも小さなずれに薄まる (ADR 1130 決定 3 と同じ考え)。
@@ -215,8 +216,7 @@ function spreadOf(
 ) {
   const ends = (list: Pair[]) => {
     const { pose } = solve(list, now, turn);
-    const m = rowsOf(pose.rot);
-    return reach.map((p) => add(mul(m, p), pose.pos));
+    return reach.map((p) => placed(pose, p));
   };
   const base = ends(pairs);
   const squares = reach.map(() => 0);
@@ -253,7 +253,7 @@ function mismatch(pairs: Pair[]) {
 /** 計算の端数で、同じ所に置き直しただけの模型を別の版にしない。 */
 function tidy(next: Vec3, now: Vec3, unit: number) {
   return next.map((n, i) => {
-    const rounded = Math.round((n / unit) * 1e6) * 1e-6 * unit;
+    const rounded = (Math.round((n / unit) * 1e6) / 1e6) * unit;
     return Math.abs(rounded - now[i]!) < unit * 2e-6 ? now[i]! : rounded;
   }) as Vec3;
 }
@@ -316,14 +316,14 @@ export function align(
     now.pos,
     1
   );
-  const placed = missesAt({ pos, rot }, pairs);
+  const left = missesAt({ pos, rot }, pairs);
   return {
     ok: true,
     fit: {
       pos,
       rot,
-      misses: placed,
-      rms: Math.hypot(...placed) / Math.sqrt(placed.length),
+      misses: left,
+      rms: Math.hypot(...left) / Math.sqrt(left.length),
       spread: spreadOf(pairs, now.rot, turn, reach, error),
       tipped: up < 0,
     },

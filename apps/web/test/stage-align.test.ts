@@ -85,6 +85,8 @@ describe("水平に回して置く (#1132)", () => {
     near(placed(got, P), [1.2, 0, 0.8]);
     near(placed(got, Q), [2, 0, 1.4]);
     expect(got.rms).toBeLessThan(1e-5);
+    // 保存する値に、計算の端数を残さない。
+    expect(got.pos).toEqual([1.42, 0.45, 1.34]);
   });
 
   it("今の向きがどこからでも同じ所に着き、傾きは値ごと残る", () => {
