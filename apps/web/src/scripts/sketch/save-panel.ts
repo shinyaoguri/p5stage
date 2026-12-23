@@ -21,8 +21,8 @@
  *   なかったのはこのため — 打鍵で消えると、保存できていないまま書き続ける)
  *
  * **Gist への同期は、作者の操作が要るときだけここが言う** (#1041 / #1188)。待てば届く間は
- * 何も言わない。「ログインし直す案内」と「止めた理由とできること」は保存の状態の後に文言で続け、
- * 札やバッジは置かない (見た目の部品は ADR 0114 で見本帳に並べて比べてから足す)。
+ * 何も言わない。「ログインし直す案内」と「止めた理由とできること」は保存の状態の後に文言で続ける。
+ * 止まったときだけは、再開する画面への入口をエディタの帯に出す (#1219)。
  *
  * **下書きの退避もここが言う** (ADR 0099 決定 6)。下書きの印を帯に別に置いていた頃は、
  * 保存の状態と同じことを 2 か所で言っていた。端末へ退避した時刻はボタンの説明
@@ -57,9 +57,18 @@ const SYNC_STOP_REASONS: Readonly<Record<string, string>> = {
   gone: "Gist が GitHub から消えたため",
 };
 
-/** 止めた後に作者ができること。競合を解消する画面 (#911) はまだ無い。 */
+/** 止めた後に作者ができること。エディタの帯のボタンから、確かめて再開する画面へ行ける (#1219)。 */
 const STOPPED_REMEDY =
+  "保存した版は p5stage に残っています。「確かめて再開する」を押すと続けられます";
+
+/** Gist が消えたときにできること。送り先が無いので再開できない。 */
+const GONE_REMEDY =
   "保存した版は p5stage に残っていて、最新版は「情報」の「ZIP でダウンロード」で取り出せます";
+
+/** 作者が確かめて再開できる止まり方か。Gist が消えた (`gone`) 作品は凍結の帯が受け持つ。 */
+export function isResumable(sync: SyncView | null): boolean {
+  return sync !== null && sync.stopped !== null && sync.stopped !== "gone";
+}
 
 /**
  * Gist へ後から送る作品の同期について、作者に言うこと。無ければ null (#1041 / #1188)。
@@ -80,7 +89,7 @@ export function describeSync(sync: SyncView | null): string | null {
     reason === undefined
       ? "Gist への同期を止めています"
       : `${reason}、Gist への同期を止めています`;
-  return `${head}。${STOPPED_REMEDY}`;
+  return `${head}。${isResumable(sync) ? STOPPED_REMEDY : GONE_REMEDY}`;
 }
 
 /**

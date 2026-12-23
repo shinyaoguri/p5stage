@@ -449,7 +449,7 @@ describe("統合せずに止める", () => {
       "assets.json": JSON.stringify({
         version: 1,
         assets: {
-          "a.png": { sha256: "a".repeat(64), size: 1, type: "image/png" },
+          "a.png": { sha256: "a".repeat(64), size: 1, mime: "image/png" },
         },
       }),
     });

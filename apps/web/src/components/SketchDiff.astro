@@ -11,17 +11,37 @@
  */
 import type { FileChange, FileDiff } from "../lib/sketches/diff";
 
-interface Props {
-  diffs: readonly FileDiff[];
+/** 2 つの側の言い表し方。前の版と後の版でないものを比べるとき (#1219) に差し替える。 */
+interface DiffWording {
+  readonly change: Record<FileChange, string>;
+  /** 比べる元 (`-` の側) と先 (`+` の側) の名前。行番号の見出しに使う。 */
+  readonly before: string;
+  readonly after: string;
+  /** 色と記号を見られない人に読み上げる、行の種類と数。 */
+  readonly removedLine: string;
+  readonly addedLine: string;
+  readonly count: (added: number, removed: number) => string;
 }
 
-const { diffs } = Astro.props;
+interface Props {
+  diffs: readonly FileDiff[];
+  wording?: DiffWording;
+}
 
-const CHANGE_LABEL: Record<FileChange, string> = {
-  added: "足したファイル",
-  removed: "消したファイル",
-  modified: "変えたファイル",
+const REVISIONS: DiffWording = {
+  change: {
+    added: "足したファイル",
+    removed: "消したファイル",
+    modified: "変えたファイル",
+  },
+  before: "前",
+  after: "後",
+  removedLine: "消した行",
+  addedLine: "足した行",
+  count: (added, removed) => `${added} 行を足し、${removed} 行を消した`,
 };
+
+const { diffs, wording = REVISIONS } = Astro.props;
 ---
 
 <div class="sketch-diff" data-sketch-diff>
@@ -33,14 +53,14 @@ const CHANGE_LABEL: Record<FileChange, string> = {
         <h3 class="diff-file-name">
           <code>{diff.name}</code>
           <span class={`diff-change diff-change-${diff.change}`}>
-            {CHANGE_LABEL[diff.change]}
+            {wording.change[diff.change]}
           </span>
           {diff.kind === "lines" && (
             <span class="diff-count">
               <span class="diff-count-added">+{diff.added}</span>
               <span class="diff-count-removed">-{diff.removed}</span>
               <span class="sr-only">
-                ({diff.added} 行を足し、{diff.removed} 行を消した)
+                ({wording.count(diff.added, diff.removed)})
               </span>
             </span>
           )}
@@ -61,8 +81,8 @@ const CHANGE_LABEL: Record<FileChange, string> = {
             <table class="diff-table">
               <thead class="sr-only">
                 <tr>
-                  <th scope="col">前の行番号</th>
-                  <th scope="col">後の行番号</th>
+                  <th scope="col">{wording.before}の行番号</th>
+                  <th scope="col">{wording.after}の行番号</th>
                   <th scope="col">行</th>
                 </tr>
               </thead>
@@ -89,8 +109,9 @@ const CHANGE_LABEL: Record<FileChange, string> = {
                         {line.kind !== "context" && (
                           <span class="sr-only">
                             {line.kind === "added"
-                              ? "足した行: "
-                              : "消した行: "}
+                              ? wording.addedLine
+                              : wording.removedLine}
+                            :
                           </span>
                         )}
                         <code>{line.text}</code>

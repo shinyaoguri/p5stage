@@ -2,6 +2,7 @@
 
 import { expect, test } from "@playwright/test";
 
+import { FAKE_LOGIN_COOKIE, FAKE_PUSH_VIEWERS } from "../fake-github/viewer";
 import {
   addFile,
   draftIndicator,
@@ -9,16 +10,18 @@ import {
   login,
   openAccountMenu,
   openEditor,
+  openFile,
   openSettings,
   openInfoPanel,
   replaceEditorContent,
+  saveAgain,
   saveNewSketch,
   setProjectName,
   startLive,
   toasts,
   typeIntoEditor,
 } from "../helpers";
-import { WEB_ORIGIN } from "../origins";
+import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "../origins";
 import {
   captureFor,
   SEED_AUTHOR,
@@ -137,6 +140,19 @@ const SHOTS = [
   {
     file: "other-tab-banner-narrow-light.png",
     caption: "別のタブの帯 (375・ライト)",
+  },
+  {
+    file: "sync-stopped-banner.png",
+    caption: "エディタ — Gist への同期が止まっていることの帯 (#1219)",
+  },
+  {
+    file: "sync-resolve.png",
+    caption:
+      "Gist への同期を再開する画面 — 両側で変わったファイルごとに残すほうを選ぶ (#1219)",
+  },
+  {
+    file: "sync-resolve-narrow-light.png",
+    caption: "同じ画面 (375・ライト。片側だけの変更を開いた所)",
   },
   {
     file: "draft-restored-discard.png",
@@ -448,6 +464,93 @@ function scenes(): void {
       path: shotPath("other-tab-banner-narrow-light.png"),
     });
     await other.close();
+  });
+
+  test("止まった Gist の同期を再開する @shots", async ({ page }) => {
+    test.slow();
+    const viewer = FAKE_PUSH_VIEWERS[test.info().parallelIndex];
+    if (viewer === undefined) {
+      throw new Error("並列の枠に割り当てる push の利用者がいません");
+    }
+    await openEditor(page);
+    await page.context().addCookies([
+      {
+        name: FAKE_LOGIN_COOKIE,
+        value: viewer.login,
+        url: FAKE_GITHUB_ORIGIN,
+      },
+    ]);
+    await login(page);
+    const id = await saveNewSketch(page, "tidal-glow-z2w", "unlisted");
+    const opened = await page.request.get(`/api/sketches/${id}/files`);
+    const { gist, files } = (await opened.json()) as {
+      gist: { id: string };
+      files: Record<string, string>;
+    };
+    const sketch = (size: number) =>
+      `function setup() {\n  createCanvas(400, 400);\n}\n\nfunction draw() {\n  background(20);\n  circle(200, 200, ${size});\n}\n`;
+    // 同期は 2 回目の保存で始まる。届いてから、GitHub の側で編集する。
+    await openFile(page, "sketch.js");
+    await replaceEditorContent(page, sketch(160));
+    await saveAgain(page);
+    await expect
+      .poll(
+        async () => {
+          const response = await page.request.get(`/api/sketches/${id}/sync`);
+          const { sync } = (await response.json()) as {
+            sync: { pending: number } | null;
+          };
+          return sync?.pending;
+        },
+        { timeout: 15_000 }
+      )
+      .toBe(0);
+    // エディタが字下げを足すので、保存された中身から 1 行だけ変える。
+    const saved = await page.request.get(`/api/sketches/${id}/files`);
+    const code = ((await saved.json()) as { files: Record<string, string> })
+      .files["sketch.js"];
+    const edited = await page.request.patch(
+      `${FAKE_GITHUB_ORIGIN}/gists/${gist.id}`,
+      {
+        headers: { Authorization: "Basic e2e" },
+        data: {
+          files: {
+            "sketch.js": { content: (code ?? "").replace("160", "240") },
+            "style.css": {
+              content: `${files["style.css"] ?? ""}\ncanvas {\n  outline: 1px solid;\n}\n`,
+            },
+          },
+        },
+      }
+    );
+    expect(edited.status()).toBe(200);
+    await replaceEditorContent(page, sketch(80));
+    await saveAgain(page);
+    await expect(page.locator("#sync-stopped-banner")).toBeVisible({
+      timeout: 55_000,
+    });
+    await expect(toasts(page, "success")).toHaveCount(0);
+    await settle(page);
+    await page.screenshot({ path: shotPath("sync-stopped-banner.png") });
+
+    await page.locator("#sync-resolve").click();
+    await expect(page.locator("[data-sync-page]")).toBeVisible();
+    await settle(page);
+    await page.screenshot({
+      path: shotPath("sync-resolve.png"),
+      fullPage: true,
+    });
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.locator("#sync-presets summary").click();
+    // ヘッダーは画面の上端に貼り付くので、巻き取ったまま全体を撮ると途中に写る。
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page);
+    await page.screenshot({
+      path: shotPath("sync-resolve-narrow-light.png"),
+      fullPage: true,
+    });
   });
 
   test("エディタの上端 (320・保存済み) @shots", async ({ page }) => {

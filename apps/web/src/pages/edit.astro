@@ -145,7 +145,7 @@ const presencePingMs = presenceTiming(
   } from "@p5stage/shared";
 
   import { AssetsPanel } from "../scripts/assets/assets-panel";
-  import { sketchPermalink } from "../lib/sketches/content";
+  import { sketchPermalink, syncResolvePath } from "../lib/sketches/content";
   import { isReopened, reopenPath } from "../lib/sketches/reopen";
   import { REOPENED_READY_MS } from "../lib/sketches/reopen-wait";
   import { AccountPanel } from "../scripts/auth/account-panel";
@@ -250,9 +250,9 @@ const presencePingMs = presenceTiming(
     type Publicity,
   } from "../scripts/sketch/visibility-change";
   import { generateProjectName } from "../scripts/sketch/project-name";
-  import { SavePanel } from "../scripts/sketch/save-panel";
+  import { isResumable, SavePanel } from "../scripts/sketch/save-panel";
   import { saveSketchInfo } from "../scripts/sketch/save-sketch-info";
-  import { SketchSaver } from "../scripts/sketch/sketch-saver";
+  import { SketchSaver, type SaveState } from "../scripts/sketch/sketch-saver";
   import { mergeSketchFiles } from "../lib/sketches/merge-files";
   import { sameSketchFiles } from "../scripts/sketch/same-files";
   import { SaveConflictBanner } from "../scripts/sketch/save-conflict-banner";
@@ -1161,6 +1161,7 @@ const presencePingMs = presenceTiming(
       getFiles: () => editor.getFiles(),
       onState: (state) => {
         savePanel.render(state);
+        showSyncStopped(state);
         // 凍結した作品は編集できないので、別のタブで開いていても困らない。
         editingTabs.follow(state.status === "frozen" ? null : state.sketchId);
         // 保存の途中・着地・作品の切り替えで、撮影モードに入れるかが変わる (#891)。
@@ -1497,13 +1498,13 @@ const presencePingMs = presenceTiming(
     });
 
     /**
-     * 作品が止まらなくなったので、同じタブで開き直す (#586 / ADR 0007 の追記)。
+     * 同じ作品へ戻って来る移動の前の手当て。移ってよければ true。
      *
-     * 手当ては更新の札と同じ (保存の着地を待ち、下書きを書き切る)。下書きは戻った先で復元
-     * されるので、確かめるのは下書きを書けず、変更が失われるときだけ。
+     * 更新の札と同じく、保存の着地を待ち、下書きを書き切る。下書きは戻った先で復元されるので、
+     * 確かめるのは下書きを書けず、変更が失われるときだけ。
      */
-    const reopen = async () => {
-      const go = await prepareReload({
+    const leaveKeepingDraft = () =>
+      prepareReload({
         waitForSave: () => saver.settled(),
         flushDraft: () => draftSaver.flush(),
         hasUnsentChanges: () =>
@@ -1512,7 +1513,11 @@ const presencePingMs = presenceTiming(
         confirm: (question) => askConfirm({ ...question }),
         allowLeave: () => leaveGuard.allowLeave(),
       });
-      if (go) window.location.replace(reopenPath(window.location.search));
+    /** 作品が止まらなくなったので、同じタブで開き直す (#586 / ADR 0007 の追記)。 */
+    const reopen = async () => {
+      if (await leaveKeepingDraft()) {
+        window.location.replace(reopenPath(window.location.search));
+      }
     };
     /**
      * 作品が止まらなくなった知らせ。固まったランナーは実行も停止も受け取れず、そのまま
@@ -1554,6 +1559,36 @@ const presencePingMs = presenceTiming(
       message:
         "この作品は別のタブでも開いています。両方で編集すると、後からの保存は合わせ直しになり、下書きは片方しか残りません。",
     });
+
+    /**
+     * Gist への同期が止まっている知らせ (#1219 / ADR 0153)。作者が確かめるまで進まないので、
+     * 止まっている間は出し続ける。
+     */
+    const syncStoppedBanner = new NoticeBanner(frozenHost, {
+      id: "sync-stopped-banner",
+      tone: "warn",
+      message:
+        "Gist への同期が止まっています。保存した版は p5stage に残っています。",
+      action: {
+        id: "sync-resolve",
+        label: "確かめて再開する",
+        run: async () => {
+          const { sketchId } = saver.state;
+          if (sketchId === null) return;
+          if (await leaveKeepingDraft()) {
+            window.location.assign(syncResolvePath(sketchId));
+          }
+        },
+      },
+    });
+    /** 止まっていれば帯を出す。凍結した作品は、凍結の帯が次の一手を持つ。 */
+    const showSyncStopped = (state: SaveState) => {
+      if (state.status !== "frozen" && isResumable(state.sync)) {
+        syncStoppedBanner.show();
+      } else {
+        syncStoppedBanner.hide();
+      }
+    };
 
     /**
      * 開いている作品を消す (#165 / ADR 0026、#387 / ADR 0060)。取り消せないので確認を挟む。

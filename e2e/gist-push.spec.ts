@@ -19,6 +19,7 @@
  * - スタジオへの提出は、届く前でも受け付けた時刻と版で「提出済み」になる (#1188)。主催にも通常の
  *   提出として見え、Gist をまとめて取得するときだけ、まだ届いていないと言う
  * - Gist が外で編集されても、別のファイルなら両方の変更が残る形で続ける (#1183)
+ * - 同じファイルを変えて止まったら、作者が残すほうを選んで再開できる。選ばなかったほうも履歴に残る (#1219)
  */
 
 import {
@@ -432,14 +433,28 @@ test.describe("Gist の外部編集と競合しない変更の統合 (#1183)", (
 /** 送り手の間隔 (E2E では 1 秒) と、確かめ直しの最初の 2 回 (15 秒・45 秒後) を見込んだ待ち。 */
 const SETTLE = { timeout: 55_000 };
 
-/** 説明にもホバーにも、保存できたことだけが出ている。 */
+/** 説明にもホバーにも、保存できたことだけが出ている。再開を促す帯も無い。 */
 async function expectQuiet(page: Page): Promise<void> {
+  await expect(page.locator("#sync-stopped-banner")).toBeHidden();
   await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
   await expect(saveStatus(page)).toHaveText(/^保存しました \([^)]*\)$/);
   await expect(saveButton(page)).toHaveAttribute(
     "title",
     /^保存 — 保存しました \([^)]*\)$/
   );
+}
+
+/** GitHub の画面で sketch.js を直接直したのと同じ。Gist の先端が p5stage の外で進む。 */
+async function editOnGitHub(
+  context: APIRequestContext,
+  gistId: string,
+  content: string
+): Promise<void> {
+  const edited = await context.patch(`${FAKE_GITHUB_ORIGIN}/gists/${gistId}`, {
+    headers: { Authorization: "Basic e2e" },
+    data: { files: { "sketch.js": { content } } },
+  });
+  expect(edited.status()).toBe(200);
 }
 
 /** 主催が取る、Gist をまとめて取得するスクリプト。 */
@@ -467,24 +482,144 @@ test.describe("保存のボタンの説明は、作者の操作が要るとき�
       })
       .toBe(2);
 
-    // GitHub の画面で直接直したのと同じ。Gist の先端が p5stage の外で進む。
-    const edited = await page.request.patch(
-      `${FAKE_GITHUB_ORIGIN}/gists/${gist.id}`,
-      {
-        headers: { Authorization: "Basic e2e" },
-        data: { files: { "sketch.js": { content: "// EDITED_ON_GITHUB\n" } } },
-      }
-    );
-    expect(edited.status()).toBe(200);
+    await editOnGitHub(page.request, gist.id, "// EDITED_ON_GITHUB\n");
 
     await saveSketchJs(page, "// AFTER_GITHUB_EDIT\n");
     await expect(saveStatus(page)).toContainText(
-      "Gist が p5stage の外で変更されたため、Gist への同期を止めています。保存した版は p5stage に残っていて、最新版は「情報」の「ZIP でダウンロード」で取り出せます",
+      "Gist が p5stage の外で変更されたため、Gist への同期を止めています。保存した版は p5stage に残っています。「確かめて再開する」を押すと続けられます",
       SETTLE
     );
     // Gist は上書きしていない。
     const history = await gitHistory(page.request, gist.id);
     expect(history[0]?.files["sketch.js"]).toBe("// EDITED_ON_GITHUB\n");
+  });
+});
+
+test.describe("止まった同期を、残すほうを選んで再開する (#1219)", () => {
+  /** Gist の版ごとの sketch.js (新しい順)。 */
+  const codeHistory = async (page: Page, gistId: string) =>
+    (await gitHistory(page.request, gistId)).map(
+      (revision) => revision.files["sketch.js"]
+    );
+
+  /** p5stage と GitHub で同じファイルを変えて同期を止め、帯から再開の画面を開く。 */
+  async function stopAndOpen(page: Page, title: string) {
+    await openEditor(page);
+    await loginAsPusher(page);
+    const id = await saveNewSketch(page, title, "unlisted");
+    const { gist } = await openedContent(page, id);
+    // 同期は 2 回目の保存で始まる。届いてから、外で編集する。
+    await saveSketchJs(page, "// SYNCED_FIRST\n");
+    await expect
+      .poll(async () => (await codeHistory(page, gist.id))[0], {
+        timeout: 15_000,
+      })
+      .toBe("// SYNCED_FIRST\n");
+    await editOnGitHub(page.request, gist.id, "// ON_GITHUB\n");
+    await saveSketchJs(page, "// ON_P5STAGE\n");
+
+    const banner = page.locator("#sync-stopped-banner");
+    await expect(banner).toBeVisible(SETTLE);
+    await expect(banner).toContainText("Gist への同期が止まっています");
+    await page.locator("#sync-resolve").click();
+    await expect(page).toHaveURL(`${WEB_ORIGIN}/edit/sync?sketch=${id}`);
+    const file = page.locator('[data-sync-file="sketch.js"]');
+    await expect(file).toContainText("// ON_P5STAGE");
+    return { id, gistId: gist.id, file };
+  }
+
+  test("GitHub のほうを選ぶとその内容で続けられ、p5stage のほうも履歴に残る。作者以外は開けない", async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const { id, gistId, file } = await stopAndOpen(page, "E2E 選んで再開する");
+    await expect(file).toContainText("// ON_GITHUB");
+
+    // 作者以外には、画面も操作も無い。
+    const other = await browser.newContext();
+    try {
+      const url = `${WEB_ORIGIN}/edit/sync?sketch=${id}`;
+      expect((await other.request.get(url)).status()).toBe(404);
+      const visitor = await other.newPage();
+      await openEditor(visitor);
+      await login(visitor);
+      expect((await other.request.get(url)).status()).toBe(404);
+      const refused = await other.request.post(
+        `${WEB_ORIGIN}/api/sketches/${id}/sync`,
+        {
+          headers: { Origin: WEB_ORIGIN },
+          data: { tip: null, revision: null, choices: {} },
+        }
+      );
+      expect(refused.status()).toBe(404);
+    } finally {
+      await other.close();
+    }
+
+    // 両側で変わったファイルは、選ぶまで送れない。
+    await expect(file.locator("input:checked")).toHaveCount(0);
+    await page.locator("#sync-submit").click();
+    await expect(page.locator("#sync-status")).toBeEmpty();
+    await file.getByLabel("GitHub の内容を使う").check();
+    await page.locator("#sync-submit").click();
+
+    await page.waitForURL(`${WEB_ORIGIN}/edit?sketch=${id}`);
+    await expect(page.locator("#sync-stopped-banner")).toBeHidden();
+    const opened = await openedContent(page, id);
+    expect(opened.files["sketch.js"]).toBe("// ON_GITHUB\n");
+
+    // 選ばなかった p5stage の版と、選んだ結果の版が、GitHub の編集の後に並ぶ。
+    await expect
+      .poll(() => codeHistory(page, gistId), { timeout: 15_000 })
+      .toEqual([
+        "// ON_GITHUB\n",
+        "// ON_P5STAGE\n",
+        "// ON_GITHUB\n",
+        "// SYNCED_FIRST\n",
+        expect.any(String),
+      ]);
+    expect((await gitHistory(page.request, gistId))[0]?.sha).toBe(
+      opened.gist.revision
+    );
+
+    // 続けて保存しても止まらない。
+    await saveSketchJs(page, "// AFTER_RESUME\n");
+    await expect
+      .poll(async () => (await codeHistory(page, gistId))[0], {
+        timeout: 15_000,
+      })
+      .toBe("// AFTER_RESUME\n");
+    await expectQuiet(page);
+  });
+
+  test("選んでいる間に Gist が変わったら何も書かず、最新の状態で選び直せる", async ({
+    page,
+  }) => {
+    test.slow();
+    const { id, gistId, file } = await stopAndOpen(page, "E2E 選び直す");
+    await editOnGitHub(page.request, gistId, "// ON_GITHUB_AGAIN\n");
+    const before = await codeHistory(page, gistId);
+
+    await file.getByLabel("p5stage の内容を使う").check();
+    await page.locator("#sync-submit").click();
+    await expect(page.locator("#sync-status")).toContainText(
+      "最新の状態で選び直してください"
+    );
+    await expect(page.locator("#sync-submit")).toBeHidden();
+    expect(await codeHistory(page, gistId)).toEqual(before);
+
+    await page.locator("#sync-reload").click();
+    await expect(file).toContainText("// ON_GITHUB_AGAIN");
+    await file.getByLabel("p5stage の内容を使う").check();
+    await page.locator("#sync-submit").click();
+    await page.waitForURL(`${WEB_ORIGIN}/edit?sketch=${id}`);
+    await expect
+      .poll(() => codeHistory(page, gistId), { timeout: 15_000 })
+      .toEqual(["// ON_P5STAGE\n", ...before]);
+    // 開き直したエディタも、止まっていたことをもう言わない。
+    await expect(saveStatus(page)).toHaveText("保存済み");
+    await expect(page.locator("#sync-stopped-banner")).toBeHidden();
   });
 });
 
