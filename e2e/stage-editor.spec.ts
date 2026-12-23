@@ -972,8 +972,8 @@ test.describe("基準点と、測った距離からの配置 (#1130)", () => {
     const choices = measured(app).locator('input[type="radio"]');
     await expect(choices).toHaveCount(2);
     await expect(measured(app).locator("fieldset label")).toContainText([
-      /候補1点1 から 点2 の向きに 1\.80 m、[左右]へ 2\.40 m、床から 0\.00 m/,
-      /候補2点1 から 点2 の向きに 1\.80 m、[左右]へ 2\.40 m、床から 0\.00 m/,
+      /候補1点1 から 点2 の向きに 1\.80\sm、[左右]へ 2\.40\sm、床から 0\.00\sm/,
+      /候補2点1 から 点2 の向きに 1\.80\sm、[左右]へ 2\.40\sm、床から 0\.00\sm/,
     ]);
     // 側を選んで押すまで、箱も版も動かない。
     const apply = app.locator("[data-measure-apply]");
@@ -1106,7 +1106,7 @@ test.describe("基準点と、測った距離からの配置 (#1130)", () => {
     const choices = measured(app).locator('input[type="radio"]');
     await expect(choices).toHaveCount(2);
     await expect(measured(app).locator("label:has(:checked)")).toContainText(
-      /床から 2\.20 m$/
+      /床から 2\.20\sm$/
     );
     await expect(measured(app)).toContainText("当てはまる位置が2つ");
     await expect(measured(app)).toContainText("測り違いは見分けられません");

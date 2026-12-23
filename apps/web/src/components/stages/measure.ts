@@ -64,14 +64,14 @@ const mm = (n: number) => {
 
 /** 会場で実物と見比べられるよう、測った点からの向きで言う。 */
 function describe(pos: Vec3, a: PointDef, b: PointDef) {
-  const height = `床から ${metres(pos[1])} m${pos[1] < -0.0005 ? " 下" : ""}`;
+  const height = `床から ${metres(pos[1])}\u00a0m${pos[1] < -0.0005 ? " 下" : ""}`;
   const way = offsets(a.pos, b.pos, pos);
   if (!way)
-    return `X ${pos[0].toFixed(2)}、Z ${pos[2].toFixed(2)} m、${height}`;
+    return `X ${pos[0].toFixed(2)}、Z ${pos[2].toFixed(2)}\u00a0m、${height}`;
   const { ahead, left } = way;
   return (
-    `${a.code} から ${b.code} の${ahead < -0.0005 ? "逆" : ""}向きに ${metres(ahead)} m、` +
-    `${left < 0 ? "右" : "左"}へ ${metres(left)} m、${height}`
+    `${a.code} から ${b.code} の${ahead < -0.0005 ? "逆" : ""}向きに ${metres(ahead)}\u00a0m、` +
+    `${left < 0 ? "右" : "左"}へ ${metres(left)}\u00a0m、${height}`
   );
 }
 
