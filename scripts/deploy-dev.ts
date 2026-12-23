@@ -5,18 +5,15 @@
  *   migrate  承認された SHA の移行だけを Dev の D1 に当てる
  *   confirm  配信の直前に、凍結と版の前後を確かめ直す → go
  *   deploy   接続先を照合し、preview → web の順に出す
- *   verify   配信中の版が対象の SHA になるまで待つ (期限あり)
  *
  * 本番の反映 (deploy-plan.mjs・deploy.yml) とは記録も資格情報も分ける。検査を通ったかの判定だけを共有する。
  */
 import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
-import { parseServedRevision } from "../apps/web/src/lib/site/revision-check.ts";
 // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
 import { decide, fromGitHub, isFrozen } from "./deploy-plan.mjs";
 import {
@@ -214,25 +211,6 @@ export function deployDev(
   }
 }
 
-/** 配信中の版が対象になるまで待つ。反映が行き渡る前の古い応答と、一時的な失敗は待ち直す。 */
-export async function waitForRevision(
-  sha: string,
-  read: () => Promise<unknown>,
-  { tries = 24, waitMs = 5000 } = {}
-) {
-  let last = "応答なし";
-  for (let i = 0; i < tries; i++) {
-    if (i > 0) await sleep(waitMs);
-    try {
-      last = parseServedRevision(await read()) ?? "版を読めない応答";
-    } catch (error) {
-      last = error instanceof Error ? error.message : String(error);
-    }
-    if (last === sha) return;
-  }
-  throw Error(`Dev の版が ${sha} になりません (最後の応答: ${last})`);
-}
-
 const git: Git = (args) => {
   const r = spawnSync("git", args, { encoding: "utf8" });
   return { status: r.status, stdout: r.stdout };
@@ -348,17 +326,6 @@ async function main() {
 
   const sha = env.SHA ?? "";
   if (!/^[0-9a-f]{40}$/.test(sha)) throw Error("対象の SHA が不正です");
-  if (command === "verify")
-    return waitForRevision(sha, async () => {
-      const r = await fetch("https://dev.p5stage.org/api/revision", {
-        redirect: "error",
-        cache: "no-store",
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!r.ok) throw Error("HTTP " + r.status);
-      return r.json();
-    });
-
   if (git(["rev-parse", "HEAD"]).stdout.trim() !== sha)
     throw Error("取り出したコードが対象の SHA と一致しません");
   if (command === "confirm") {
@@ -399,8 +366,7 @@ async function main() {
     if (!/^[a-f0-9]{32}$/.test(account) || !token.trim())
       throw Error("Dev の配信用の資格情報が dev に登録されていません");
     deployDev(sha, wranglerRunner(account, token));
-  } else
-    throw Error("使い方: deploy-dev.ts <plan|migrate|confirm|deploy|verify>");
+  } else throw Error("使い方: deploy-dev.ts <plan|migrate|confirm|deploy>");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
