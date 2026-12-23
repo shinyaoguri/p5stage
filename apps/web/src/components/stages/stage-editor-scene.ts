@@ -1402,7 +1402,7 @@ export function mountStageEditor(
           );
         return;
       }
-      // 名札は壁の裏でも見えているので、手前の面より先に拾う。
+      // 名札は壁の裏でも見えているので、手前の面より先に選ぶ。
       const tag = pickRay.intersectObjects(
         points.map((p) => p.tag),
         false

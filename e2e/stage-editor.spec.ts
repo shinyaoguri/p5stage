@@ -915,7 +915,6 @@ test.describe("部屋の追加・編集・削除 (#1124)", () => {
     await part(app, "frame-selection").click();
     await expect(part(app, "views")).toHaveValue("focus");
   });
-
 });
 
 test.describe("基準点と、測った距離からの配置 (#1130)", () => {
