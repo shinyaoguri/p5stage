@@ -28,7 +28,6 @@ import {
   migrateJobName,
   pendingMigrations,
   readState,
-  waitForRevision,
   type Run,
 } from "../deploy-dev";
 // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
@@ -322,29 +321,6 @@ describe("Dev の Worker を配信する", () => {
   });
 });
 
-it("配信中の版が対象になるまで待ち、期限を過ぎたら失敗する", async () => {
-  const answers = [
-    () => Promise.reject(Error("HTTP 502")),
-    () => Promise.resolve({ sha: A }),
-    () => Promise.resolve({ sha: B }),
-  ];
-  let i = 0;
-  await waitForRevision(B, () => answers[i++]!(), { tries: 5, waitMs: 0 });
-  expect(i).toBe(3);
-  await expect(
-    waitForRevision(B, () => Promise.resolve({ sha: A }), {
-      tries: 2,
-      waitMs: 0,
-    })
-  ).rejects.toThrow(A);
-  await expect(
-    waitForRevision(B, () => Promise.resolve({ sha: null }), {
-      tries: 1,
-      waitMs: 0,
-    })
-  ).rejects.toThrow("読めない");
-});
-
 describe("ワークフローの形", () => {
   const read = (name: string) =>
     readFileSync(`.github/workflows/${name}`, "utf8");
@@ -401,11 +377,10 @@ describe("ワークフローの形", () => {
     expect(allowed("true", "", "skipped")).toBe(false);
   });
 
-  it("凍結などで見送ったら、配信と版の確認を飛ばす", () => {
-    for (const name of [DEPLOY_STEP, "配信中の版を確かめる"])
-      expect(step("deploy", name).if).toBe(
-        "steps.confirm.outputs.go == 'true'"
-      );
+  it("凍結などで見送ったら、配信を飛ばす", () => {
+    expect(step("deploy", DEPLOY_STEP).if).toBe(
+      "steps.confirm.outputs.go == 'true'"
+    );
   });
 
   it("資格情報は使うステップだけに渡し、本番や移行用のものを混ぜない", () => {

@@ -214,7 +214,7 @@ npm test -- scripts/test/environments apps/web/test/environment apps/preview/tes
 **普段の操作は、D1 の移行がある版の承認だけ。** `Deploy Dev` の run が `dev-infra` の承認待ちになる。
 
 1. run の Summary で、対象の SHA・Dev の現行版との差分・移行ファイルを開いて確かめる
-2. Review deployments で `dev-infra` を承認する。移行 → preview → web → 版の確認まで続けて進む
+2. Review deployments で `dev-infra` を承認する。移行 → preview → web まで続けて進む
 
 承認を待つ間に main が進んでも、配るのは承認した版。進んだ分は次の run が配る。待っている間は後の版も
 Dev に出ないので、当てたくない移行は却下し、直す PR を出す。却下した移行は、次の配信で改めて承認を求める。
@@ -238,6 +238,9 @@ Dev に出ないので、当てたくない移行は却下し、直す PR を出
 Actions → Deploy Dev → Run workflow でブランチ main を選んで起こし直すか、次のマージを待つ。移行まで
 成功していれば、次の run は承認を求めずに配信から進む。binding の変更で権限が足りずに落ちたときは、
 通常のトークンの権限を広げず、[上の承認専用の経路](#dev-の開設と移行を承認する) の扱いを #1147 で決める。
+
+**出ている版は、手元のブラウザで `https://dev.p5stage.org/api/revision` を開いて確かめる。** Actions からは確かめない。
+Cloudflare のボット対策が Actions からの接続を止めるため (#1207)。配信の失敗は、配信のステップの失敗で分かる。
 
 **ルートと Custom Domain の変更は、自動では反映しない** (#1205)。配信では `routes` を外した設定を wrangler に
 渡し、今あるルートに触れない。`wrangler.dev.jsonc` の `routes` が Dev の現行版から変わった版では、run に警告が
