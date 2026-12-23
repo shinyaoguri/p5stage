@@ -84,8 +84,18 @@ function cross(ax: number, ay: number, bx: number, by: number): number {
   return ax * by - ay * bx;
 }
 
+/** 矩形の四隅。 */
+export function rectQuad({ x, y, width, height }: Rect): Quad {
+  return {
+    topLeft: { x, y },
+    topRight: { x: x + width, y },
+    bottomRight: { x: x + width, y: y + height },
+    bottomLeft: { x, y: y + height },
+  };
+}
+
 /** 各頂点での曲がり (前の辺 × 次の辺)。{@link QUAD_CORNERS} の順。 */
-function quadTurns(quad: Quad): number[] {
+export function quadTurns(quad: Quad): number[] {
   const v = quadVertices(quad);
   return v.map((p, i) => {
     const prev = v[(i + 3) % 4] as Point;

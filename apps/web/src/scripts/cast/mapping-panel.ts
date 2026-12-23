@@ -1,0 +1,279 @@
+/**
+ * マッピングの編集面 (#1225)。`MappingEditor` の状態を画面に出し、つまみ・数値・ボタンをつなぐ。
+ * 骨格は `components/cast/MappingTools.astro` と `OutputMap.astro`。
+ *
+ * 枠の中の絵は、開いている間だけ動く受け側で、出力窓と同じ並びを映す。取り込みが 1 つ増えるので、
+ * 閉じたら外す。
+ */
+
+import {
+  CAST_FIT_MODES,
+  MAX_CAST_FACES,
+  MAX_CAST_MASKS,
+  MAX_CAST_MASK_POINTS,
+  MIN_CAST_MASK_POINTS,
+  QUAD_CORNERS,
+  type Point,
+} from "@p5stage/shared";
+
+import type { MappingEditor, MappingSelection } from "./mapping";
+import { ReceiverFrame } from "./receiver-frame";
+
+/** `QUAD_CORNERS` の並び。 */
+const CORNER_NAMES = ["左上", "右上", "右下", "左下"];
+
+const SVG = "http://www.w3.org/2000/svg";
+
+/** 子の数だけを合わせる。作り直すと、つまみのドラッグとフォーカスが切れる。 */
+function resize<T extends Element>(
+  container: Pick<Node, "appendChild"> &
+    Pick<ParentNode, "children" | "lastElementChild">,
+  count: number,
+  create: (index: number) => T
+): T[] {
+  while (container.children.length > count)
+    container.lastElementChild!.remove();
+  while (container.children.length < count) {
+    container.appendChild(create(container.children.length));
+  }
+  return [...container.children] as T[];
+}
+
+export class MappingPanel {
+  readonly #root: HTMLElement;
+  readonly #editor: MappingEditor;
+  #open = false;
+  #runOrigin: string | null = null;
+  #preview: ReceiverFrame | null = null;
+
+  constructor(root: HTMLElement, editor: MappingEditor) {
+    this.#root = root;
+    this.#editor = editor;
+    this.#connect();
+  }
+
+  /** 開け閉めする。閉じている間は、枠の中の絵を動かさない。 */
+  toggle(open: boolean): void {
+    if (open === this.#open) return;
+    this.#open = open;
+    this.#part("map").hidden = !open;
+    this.#rebuildPreview();
+    this.render();
+  }
+
+  /** 映している作品のオリジンを替える。 */
+  show(runOrigin: string | null): void {
+    this.#runOrigin = runOrigin;
+    this.#rebuildPreview();
+  }
+
+  render(): void {
+    if (!this.#open) return;
+    const editor = this.#editor;
+    const { mapping, selection, output, face, mask, points } = editor;
+    const { width, height } = output.size;
+    const select = (name: string) => this.#part<HTMLSelectElement>(name);
+
+    this.#part("output-row").hidden = mapping.outputs.length < 2;
+    const options = resize(select("output"), mapping.outputs.length, () =>
+      document.createElement("option")
+    );
+    mapping.outputs.forEach(({ size }, index) => {
+      options[index]!.value = String(index);
+      options[index]!.textContent =
+        `${index + 1} (${size.width}×${size.height})`;
+    });
+    select("output").value = String(selection.output);
+    select("fit").value = mapping.fit;
+
+    const items = [
+      ...output.faces.map((_, index) => ({ kind: "face", index }) as const),
+      ...output.masks.map((_, index) => ({ kind: "mask", index }) as const),
+    ];
+    const selected = (item: Pick<MappingSelection, "kind" | "index">) =>
+      item.kind === selection.kind && item.index === selection.index;
+    const buttons = resize(this.#part("items"), items.length, () => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button button-dense";
+      button.addEventListener("click", () =>
+        editor.selectItem(
+          button.dataset.kind as MappingSelection["kind"],
+          Number(button.dataset.index)
+        )
+      );
+      return button;
+    });
+    items.forEach((item, at) => {
+      const button = buttons[at]!;
+      button.dataset.kind = item.kind;
+      button.dataset.index = String(item.index);
+      button.textContent = `${item.kind === "face" ? "面" : "マスク"} ${item.index + 1}`;
+      button.setAttribute("aria-pressed", String(selected(item)));
+    });
+
+    const disable = (name: string, disabled: boolean) => {
+      this.#part<HTMLButtonElement>(name).disabled = disabled;
+    };
+    disable("add-face", output.faces.length >= MAX_CAST_FACES);
+    disable("add-mask", output.masks.length >= MAX_CAST_MASKS);
+    disable("remove", face !== null && output.faces.length <= 1);
+    disable("add-point", points.length >= MAX_CAST_MASK_POINTS);
+    disable("remove-point", points.length <= MIN_CAST_MASK_POINTS);
+    this.#part("reset").hidden = face === null;
+    this.#part("source").hidden = face === null;
+    this.#part("add-point").hidden = mask === null;
+    this.#part("remove-point").hidden = mask === null;
+    this.#part("remove").textContent =
+      face === null ? "マスクを消す" : "面を消す";
+
+    const nameOf = (point: number): string =>
+      face === null ? `頂点 ${point + 1}` : CORNER_NAMES[point]!;
+    const setNumber = (name: string, value: number) => {
+      this.#part<HTMLInputElement>(name).value = String(Math.round(value));
+    };
+    this.#part("point-name").textContent = nameOf(selection.point);
+    const at = points[selection.point]!;
+    setNumber("point-x", at.x);
+    setNumber("point-y", at.y);
+    if (face !== null) {
+      for (const edge of ["x", "y", "width", "height"] as const) {
+        setNumber(`source-${edge}`, face.source[edge]);
+      }
+    }
+
+    this.#part("box").style.setProperty(
+      "--output-ratio",
+      String(width / height)
+    );
+    const lines = this.#part<SVGSVGElement>("lines");
+    lines.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    const polygons = resize(lines, items.length, () =>
+      document.createElementNS(SVG, "polygon")
+    );
+    items.forEach((item, index) => {
+      const outline: readonly Point[] =
+        item.kind === "face"
+          ? QUAD_CORNERS.map((key) => output.faces[item.index]!.quad[key])
+          : output.masks[item.index]!;
+      const polygon = polygons[index]!;
+      polygon.dataset.kind = item.kind;
+      polygon.toggleAttribute("data-selected", selected(item));
+      polygon.setAttribute(
+        "points",
+        outline.map(({ x, y }) => `${x},${y}`).join(" ")
+      );
+    });
+
+    const handles = resize(this.#part("handles"), points.length, (index) =>
+      this.#createHandle(index)
+    );
+    points.forEach(({ x, y }, index) => {
+      const handle = handles[index]!;
+      handle.style.left = `${(x / width) * 100}%`;
+      handle.style.top = `${(y / height) * 100}%`;
+      handle.title = nameOf(index);
+      handle.setAttribute("aria-label", nameOf(index));
+      handle.setAttribute("aria-pressed", String(index === selection.point));
+    });
+
+    this.#preview?.arrange(editor.layout(selection.output));
+  }
+
+  #part<T = HTMLElement>(name: string): T {
+    const found = this.#root.querySelector(`[data-map="${name}"]`);
+    if (found === null) throw new Error(`部品がありません: ${name}`);
+    return found as T;
+  }
+
+  #rebuildPreview(): void {
+    this.#preview?.remove();
+    this.#preview =
+      this.#open && this.#runOrigin !== null
+        ? new ReceiverFrame({
+            view: window,
+            container: this.#part("picture"),
+            place: "console",
+            runOrigin: this.#runOrigin,
+            layout: this.#editor.layout(this.#editor.selection.output),
+          })
+        : null;
+  }
+
+  #connect(): void {
+    const editor = this.#editor;
+    const onChange = (name: string, apply: (value: string) => void) => {
+      const field = this.#part<HTMLInputElement | HTMLSelectElement>(name);
+      field.addEventListener("change", () => {
+        apply(field.value);
+        // 受け付けなかった値を欄に残さない。
+        this.render();
+      });
+    };
+    const onNumber = (name: string, apply: (value: number) => void) =>
+      onChange(name, (text) => {
+        if (text !== "" && Number.isFinite(Number(text))) apply(Number(text));
+      });
+    const point = (): Point => editor.points[editor.selection.point]!;
+
+    onChange("output", (value) => editor.selectOutput(Number(value)));
+    onChange("fit", (value) => {
+      const fit = CAST_FIT_MODES.find((mode) => mode === value);
+      if (fit !== undefined) editor.setFit(fit);
+    });
+    onNumber("point-x", (x) => editor.movePoint({ ...point(), x }));
+    onNumber("point-y", (y) => editor.movePoint({ ...point(), y }));
+    for (const edge of ["x", "y", "width", "height"] as const) {
+      onNumber(`source-${edge}`, (value) =>
+        editor.setSource({ [edge]: value })
+      );
+    }
+    for (const [name, action] of [
+      ["add-face", () => editor.addFace()],
+      ["add-mask", () => editor.addMask()],
+      ["remove", () => editor.removeItem()],
+      ["reset", () => editor.resetQuad()],
+      ["add-point", () => editor.addPoint()],
+      ["remove-point", () => editor.removePoint()],
+    ] as const) {
+      this.#part(name).addEventListener("click", action);
+    }
+  }
+
+  #createHandle(index: number): HTMLButtonElement {
+    const editor = this.#editor;
+    const handle = document.createElement("button");
+    handle.type = "button";
+    handle.className = "output-map-handle";
+    handle.addEventListener("focus", () => editor.selectPoint(index));
+
+    /** ポインタの位置 (出力の画素)。 */
+    const locate = (event: PointerEvent): Point => {
+      const box = this.#part("box").getBoundingClientRect();
+      const { width, height } = editor.output.size;
+      return {
+        x: ((event.clientX - box.left) / box.width) * width,
+        y: ((event.clientY - box.top) / box.height) * height,
+      };
+    };
+    // つまみの中のどこを持っても、持った瞬間に点が動かないようにする。
+    let grip: Point = { x: 0, y: 0 };
+    handle.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      editor.selectPoint(index);
+      const at = locate(event);
+      const from = editor.points[index]!;
+      grip = { x: from.x - at.x, y: from.y - at.y };
+      handle.setPointerCapture(event.pointerId);
+    });
+    handle.addEventListener("pointermove", (event) => {
+      if (!handle.hasPointerCapture(event.pointerId)) return;
+      const at = locate(event);
+      editor.movePoint({
+        x: Math.round(at.x + grip.x),
+        y: Math.round(at.y + grip.y),
+      });
+    });
+    return handle;
+  }
+}

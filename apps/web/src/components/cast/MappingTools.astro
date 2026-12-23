@@ -1,0 +1,152 @@
+---
+/**
+ * マッピングの編集面のツール列 (#1225。骨格は #873 の案 D)。何を選んでいるかと、数値での指定。
+ * 動きは `scripts/cast/mapping-panel.ts`、つまみで動かす枠は `OutputMap.astro`。
+ */
+const POINT_FIELDS = [
+  { name: "point-x", label: "X" },
+  { name: "point-y", label: "Y" },
+];
+const SOURCE_FIELDS = [
+  { name: "source-x", label: "X", min: 0 },
+  { name: "source-y", label: "Y", min: 0 },
+  { name: "source-width", label: "幅", min: 1 },
+  { name: "source-height", label: "高さ", min: 1 },
+];
+---
+
+<div class="mapping-tools" data-map="tools">
+  <label class="mapping-row" data-map="output-row" hidden>
+    出力
+    <select class="field field-dense" data-map="output"></select>
+  </label>
+  <label class="mapping-row">
+    作品の大きさ
+    <select class="field field-dense" data-map="fit">
+      <option value="contain">収める</option>
+      <option value="cover">埋める</option>
+      <option value="stretch">引き伸ばす</option>
+    </select>
+  </label>
+
+  <div
+    class="mapping-items"
+    role="group"
+    aria-label="面とマスク"
+    data-map="items"
+  ></div>
+  <div class="mapping-buttons">
+    <button type="button" class="button button-dense" data-map="add-face">
+      面を足す
+    </button>
+    <button type="button" class="button button-dense" data-map="add-mask">
+      マスクを足す
+    </button>
+  </div>
+
+  <fieldset class="mapping-fields">
+    <legend data-map="point-name">左上</legend>
+    {POINT_FIELDS.map(({ name, label }) => (
+      <label class="mapping-row">
+        {label}
+        <input type="number" class="field field-dense" data-map={name} />
+      </label>
+    ))}
+    <p class="mapping-note">ドラッグか矢印キー (1px ずつ) でも動かせます。</p>
+  </fieldset>
+
+  <fieldset class="mapping-fields" data-map="source">
+    <legend>映像の切り出し</legend>
+    {SOURCE_FIELDS.map(({ name, label, min }) => (
+      <label class="mapping-row">
+        {label}
+        <input
+          type="number"
+          class="field field-dense"
+          data-map={name}
+          min={min}
+        />
+      </label>
+    ))}
+  </fieldset>
+
+  <div class="mapping-buttons">
+    <button type="button" class="button button-dense" data-map="reset">
+      四隅を戻す
+    </button>
+    <button type="button" class="button button-dense" data-map="add-point">
+      頂点を足す
+    </button>
+    <button type="button" class="button button-dense" data-map="remove-point">
+      頂点を消す
+    </button>
+    <button
+      type="button"
+      class="button button-dense button-danger"
+      data-map="remove"
+    >
+      面を消す
+    </button>
+  </div>
+  <p class="mapping-note">
+    合わせた形はまだ保存されません。この画面を閉じると消えます。
+  </p>
+</div>
+
+<style>
+  .mapping-tools {
+    display: grid;
+    gap: calc(var(--unit) * 1.5);
+  }
+
+  .mapping-row {
+    display: flex;
+    gap: var(--unit);
+    justify-content: space-between;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .mapping-row input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .mapping-items {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2);
+  }
+
+  .mapping-items :global(button[aria-pressed="true"]) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .mapping-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2);
+  }
+
+  .mapping-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(var(--unit) / 2) var(--unit);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+
+  .mapping-fields legend {
+    padding: 0 0 calc(var(--unit) / 2);
+    font-weight: 600;
+  }
+
+  .mapping-note {
+    grid-column: 1 / -1;
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+</style>

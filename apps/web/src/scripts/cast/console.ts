@@ -2,22 +2,27 @@
 
 import {
   castRunOrigin,
+  type OutputLayout,
   type ReceiverState,
   type SketchOriginTemplate,
 } from "@p5stage/shared";
 
 import type { Stage } from "../../lib/stages/model";
 import { CastApi, readWorkReference, type CastWork } from "./cast-api";
-import { MainWindow } from "./main-window";
+import { MainWindow, VIRTUAL_CANVAS } from "./main-window";
+import { MappingEditor } from "./mapping";
+import { MappingPanel } from "./mapping-panel";
 import { OutputWindow } from "./output-window";
 import { Performance } from "./performance";
-import { castShortcut } from "./shortcut";
+import { castShortcut, mappingNudge } from "./shortcut";
 
-type Panel = "works" | "output";
+const PANELS = ["works", "output", "mapping"] as const;
+type Panel = (typeof PANELS)[number];
 
 const PANEL_TITLES: Record<Panel, string> = {
   works: "作品",
   output: "出力",
+  mapping: "マッピング",
 };
 
 const RECEIVER_LABELS: Record<ReceiverState, string> = {
@@ -52,6 +57,8 @@ export function setUpConsole(root: HTMLElement): void {
   let panel: Panel | null = "works";
   let selected: CastWork | null = null;
   let rendered = false;
+  /** 映している作品の、使い捨てのオリジン。 */
+  let runOrigin: string | null = null;
   /** 主の窓・出力窓で気付いたこと。 */
   let stalled = false;
   let warning = "";
@@ -70,14 +77,48 @@ export function setUpConsole(root: HTMLElement): void {
       render();
     },
   });
-  const output = new OutputWindow({
-    onChange: () => render(),
-    onClosedByPhase: () => {
-      warning = "この環境では Cast を使えないため、出力窓を閉じました";
-      render();
-    },
-    onKeydown: (event) => onKeydown(event),
+  // ステージを開かなければ、仮想キャンバスと同じ大きさの出力が 1 つ。
+  const editor = new MappingEditor(VIRTUAL_CANVAS, [VIRTUAL_CANVAS], () => {
+    syncOutputs();
+    mapping.render();
   });
+  const mapping = new MappingPanel(root, editor);
+  /** 出力窓。設定の出力 (ステージのプロジェクタ) と同じ並び。 */
+  const outputs: OutputWindow[] = [];
+  const openOutputs = () => outputs.filter((output) => output.isOpen);
+
+  /** 出力窓の数と映す並びを、設定に合わせる。 */
+  function syncOutputs(): void {
+    const { length } = editor.mapping.outputs;
+    for (const output of outputs.splice(length)) output.close();
+    for (let index = 0; index < length; index += 1) {
+      const layout = editor.layout(index);
+      const output = outputs[index];
+      if (output !== undefined) output.arrange(layout);
+      else outputs.push(createOutput(layout));
+    }
+  }
+
+  function createOutput(layout: OutputLayout): OutputWindow {
+    const output = new OutputWindow(layout, {
+      onChange: () => render(),
+      onClosedByPhase: () => {
+        warning = "この環境では Cast を使えないため、出力窓を閉じました";
+        render();
+      },
+      onKeydown: (event) => onKeydown(event),
+    });
+    output.show(runOrigin);
+    output.black(performance.state.black);
+    return output;
+  }
+
+  function showOn(next: string | null): void {
+    runOrigin = next;
+    for (const output of outputs) output.show(next);
+    mapping.show(next);
+  }
+
   const performance = new Performance(
     (id, signal) => api.perform(id, signal),
     {
@@ -86,18 +127,22 @@ export function setUpConsole(root: HTMLElement): void {
         rendered = false;
         stalled = false;
         // 前の作品の知らせを残さない。出力窓を開けなかった知らせは、開くまで残す。
-        if (output.isOpen) warning = "";
+        if (openOutputs().length > 0) warning = "";
         // 読み込むたびに使い捨てのオリジンを替える。前の作品が止まらなくなっていても道連れに
         // ならず、前の作品が置いたデータも読めない (ADR 0081 決定 5)。
-        const runOrigin = castRunOrigin(runTemplate);
-        main.load(program, runOrigin);
-        output.show(runOrigin);
+        const next = castRunOrigin(runTemplate);
+        main.load(program, next);
+        showOn(next);
       },
-      black: (on) => output.black(on),
+      black(on) {
+        for (const output of outputs) output.black(on);
+      },
       end() {
-        output.show(null);
-        output.black(false);
-        output.close();
+        showOn(null);
+        for (const output of outputs) {
+          output.black(false);
+          output.close();
+        }
         main.clear();
       },
     },
@@ -109,7 +154,7 @@ export function setUpConsole(root: HTMLElement): void {
     if (starting !== null) return "映せるか確かめています…";
     if (playing === null) return "映していません";
     if (!rendered) return "作品を読み込んでいます…";
-    return output.isOpen
+    return openOutputs().length > 0
       ? "映しています"
       : "作品は動いています。出力窓を開くと映ります";
   }
@@ -138,11 +183,12 @@ export function setUpConsole(root: HTMLElement): void {
     part("black").hidden = !black;
     part("blackout-label").textContent = black ? "黒を解く" : "ブラックアウト";
     control("end").disabled =
-      playing === null && starting === null && !output.isOpen;
+      playing === null && starting === null && openOutputs().length === 0;
 
+    root.dataset.panel = panel ?? "";
     part("surface").hidden = panel === null;
     if (panel !== null) part("surface-title").textContent = PANEL_TITLES[panel];
-    for (const name of ["works", "output"] as const) {
+    for (const name of PANELS) {
       const toggle = find(`[data-panel-toggle="${name}"]`);
       toggle.setAttribute("aria-expanded", String(panel === name));
       toggle.classList.toggle("is-active", panel === name);
@@ -155,25 +201,55 @@ export function setUpConsole(root: HTMLElement): void {
     control("start").textContent = playing === null ? "映す" : "差し替える";
     control("start").disabled = starting !== null;
 
-    const count = `${output.isOpen ? 1 : 0}/1`;
+    const count = `${openOutputs().length}/${outputs.length}`;
     part("output-count").textContent = count;
     find('[data-panel-toggle="output"]').setAttribute(
       "aria-label",
       `出力 ${count}`
     );
-    control("output").textContent = output.isOpen ? "閉じる" : "開く";
-    setText(
-      part("output-state"),
-      !output.isOpen
-        ? "開いていません"
-        : output.receiverState === null
-          ? "開いています"
-          : RECEIVER_LABELS[output.receiverState]
-    );
+    renderOutputs();
   }
 
-  function openOutput(): void {
-    warning = output.open()
+  function renderOutputs(): void {
+    const list = part("outputs");
+    const row = find<HTMLTemplateElement>('[data-part="output-row"]').content;
+    while (list.children.length > outputs.length) {
+      list.lastElementChild!.remove();
+    }
+    while (list.children.length < outputs.length) {
+      const index = list.children.length;
+      list.appendChild(document.importNode(row, true));
+      list
+        .lastElementChild!.querySelector('[data-control="output"]')!
+        .addEventListener("click", () => {
+          if (outputs[index]?.isOpen) outputs[index].close();
+          else openOutput(index);
+        });
+    }
+    outputs.forEach((output, index) => {
+      const item = list.children[index]!;
+      const { width, height } = editor.mapping.outputs[index]!.size;
+      const name = `出力 ${index + 1}`;
+      const action = output.isOpen ? "閉じる" : "開く";
+      item.querySelector('[data-part="output-name"]')!.textContent = name;
+      item.querySelector('[data-part="output-size"]')!.textContent =
+        `${width}×${height}`;
+      const button = item.querySelector('[data-control="output"]')!;
+      button.textContent = action;
+      button.setAttribute("aria-label", `${name}を${action}`);
+      setText(
+        item.querySelector<HTMLElement>('[data-part="output-state"]')!,
+        !output.isOpen
+          ? "開いていません"
+          : output.receiverState === null
+            ? "開いています"
+            : RECEIVER_LABELS[output.receiverState]
+      );
+    });
+  }
+
+  function openOutput(index: number): void {
+    warning = outputs[index]?.open()
       ? ""
       : "出力窓を開けませんでした。ブラウザのポップアップの設定で、このサイトを許可してください";
     render();
@@ -183,6 +259,7 @@ export function setUpConsole(root: HTMLElement): void {
     const inside = part("surface").contains(document.activeElement);
     const opener = panel;
     panel = next;
+    mapping.toggle(next === "mapping");
     render();
     if (next === null && inside && opener !== null) {
       find(`[data-panel-toggle="${opener}"]`).focus();
@@ -190,6 +267,13 @@ export function setUpConsole(root: HTMLElement): void {
   }
 
   function onKeydown(event: KeyboardEvent): void {
+    const nudge = panel === "mapping" ? mappingNudge(event) : null;
+    if (nudge !== null) {
+      // 点だけは、押しっぱなしで動かし続けられる。
+      event.preventDefault();
+      editor.nudge(nudge);
+      return;
+    }
     const action = castShortcut(event);
     if (action === null) return;
     event.preventDefault();
@@ -218,15 +302,11 @@ export function setUpConsole(root: HTMLElement): void {
     performance.end();
   });
   control("close-surface").addEventListener("click", () => showPanel(null));
-  for (const name of ["works", "output"] as const) {
+  for (const name of PANELS) {
     find(`[data-panel-toggle="${name}"]`).addEventListener("click", () =>
       showPanel(panel === name ? null : name)
     );
   }
-  control("output").addEventListener("click", () => {
-    if (output.isOpen) output.close();
-    else openOutput();
-  });
   control("start").addEventListener("click", () => {
     if (selected === null) return;
     if (runTemplate === null) {
@@ -235,7 +315,7 @@ export function setUpConsole(root: HTMLElement): void {
       return;
     }
     // 窓を開けるのは操作の中だけなので、確認の答えを待たずに開く (それまでは黒)。
-    if (!output.isOpen) openOutput();
+    if (openOutputs().length === 0) openOutput(0);
     void performance.start(selected.id);
   });
   part("find").addEventListener("submit", (event) => {
@@ -255,11 +335,14 @@ export function setUpConsole(root: HTMLElement): void {
   });
 
   // 操作画面を離れると作品も止まる。出力窓だけを残さない。
-  window.addEventListener("pagehide", () => output.close());
+  window.addEventListener("pagehide", () => {
+    for (const output of outputs) output.close();
+  });
   window.addEventListener("beforeunload", (event) => {
     if (performance.state.playing !== null) event.preventDefault();
   });
 
+  syncOutputs();
   void showSession();
   void showStage();
   render();
@@ -343,6 +426,11 @@ export function setUpConsole(root: HTMLElement): void {
       }
       if (!response.ok) throw new Error(String(response.status));
       const stage = (await response.json()) as Stage;
+      // 出力はプロジェクタと同じ並び (ADR 0151 の追記)。
+      editor.setOutputs(
+        stage.scene.projectors.map(({ width, height }) => ({ width, height }))
+      );
+      render();
       status.textContent = `${stage.name} · 版 ${stage.version} · 出力 ${stage.scene.projectors.length} 台`;
     } catch {
       status.textContent = missing;

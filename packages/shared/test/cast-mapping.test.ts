@@ -1,266 +1,161 @@
+/** マッピングの設定の形と検証 (#1225)。 */
+
 import { describe, expect, it } from "vitest";
 
 import {
   MAX_CAST_CANVAS_EDGE,
+  MAX_CAST_FACES,
+  MAX_CAST_MASKS,
   MAX_CAST_MASK_POINTS,
-  MAX_CAST_SURFACES,
-  castMappingContract,
-  defaultCastMappingConfig,
-  parseCastMappingConfig,
-  sameCastMappingContract,
-  type CastMappingConfig,
+  MAX_CAST_OUTPUTS,
+  defaultCastMapping,
+  parseCastMapping,
+  parseOutputLayout,
+  type CastFace,
+  type CastMapping,
+  type CastOutput,
 } from "../src/cast-mapping";
 
-const twoOutputs = {
-  outputs: [
-    { width: 1920, height: 1080 },
-    { width: 1280, height: 800 },
-  ],
-};
+const canvas = { width: 1920, height: 1080 };
+const mapping = defaultCastMapping(canvas, [
+  canvas,
+  { width: 1280, height: 800 },
+]);
+const [output] = mapping.outputs as [CastOutput];
+const [face] = output.faces as [CastFace];
+const mask = [
+  { x: 0, y: 0 },
+  { x: 100, y: 0 },
+  { x: 50, y: 80 },
+];
 
-/** JSON を通した値 (保存して読み戻したもの) を作る。 */
-function roundTrip(config: CastMappingConfig): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(config)) as Record<string, unknown>;
-}
+/** 保存して読み戻した形で読む。 */
+const read = (value: unknown): CastMapping | null =>
+  parseCastMapping(JSON.parse(JSON.stringify(value)));
+const readOutput = (change: object) =>
+  read({ ...mapping, outputs: [{ ...output, ...change }] });
+const readFace = (change: object) =>
+  readOutput({ faces: [{ ...face, ...change }] });
+const times = <T>(count: number, item: T): T[] =>
+  Array.from({ length: count }, () => item);
 
-function base(): Record<string, unknown> {
-  return roundTrip(defaultCastMappingConfig(twoOutputs));
-}
-
-function messageOf(data: unknown, stage = twoOutputs): string {
-  const result = parseCastMappingConfig(data, stage);
-  return result.ok ? "" : result.message;
-}
-
-describe("defaultCastMappingConfig", () => {
-  it("出力ごとに 1 面を置き、仮想キャンバスは出力を横に並べた大きさ", () => {
-    const config = defaultCastMappingConfig(twoOutputs);
-    expect(config.canvas).toEqual({ width: 3200, height: 1080 });
-    expect(config.fit).toBe("contain");
-    expect(config.masks).toEqual([]);
-    expect(config.surfaces.map((s) => [s.output, s.source])).toEqual([
-      [0, { x: 0, y: 0, width: 1920, height: 1080 }],
-      [1, { x: 1920, y: 0, width: 1280, height: 800 }],
-    ]);
-    expect(config.surfaces[1]?.quad.bottomRight).toEqual({ x: 1280, y: 800 });
+describe("新しく作る設定", () => {
+  it("どの出力にも、映像の全体を縦横比を保って 1 面で映す", () => {
+    expect(mapping.fit).toBe("contain");
+    expect(face.quad.bottomRight).toEqual({ x: 1920, y: 1080 });
+    const [second] = mapping.outputs[1]!.faces;
+    expect(second!.source).toEqual({ x: 0, y: 0, ...canvas });
+    expect(second!.quad.topLeft).toEqual({ x: 0, y: 40 });
+    expect(second!.quad.bottomRight).toEqual({ x: 1280, y: 760 });
   });
 
-  it("出力が無い・並べると上限を越えるなら投げる", () => {
-    expect(() => defaultCastMappingConfig({ outputs: [] })).toThrow(RangeError);
-    expect(() =>
-      defaultCastMappingConfig({
-        outputs: [
-          { width: MAX_CAST_CANVAS_EDGE, height: 100 },
-          { width: 1, height: 100 },
-        ],
-      })
-    ).toThrow(RangeError);
+  it("JSON に通しても同じ形で読める", () => {
+    expect(read(mapping)).toEqual(mapping);
+    const layout = { canvas, fit: "cover", output };
+    expect(parseOutputLayout(layout)).toEqual(layout);
   });
 });
 
-describe("parseCastMappingConfig", () => {
-  it("既定の設定を JSON に通しても読める", () => {
-    const result = parseCastMappingConfig(base(), twoOutputs);
-    expect(result).toEqual({
-      ok: true,
-      config: defaultCastMappingConfig(twoOutputs),
-    });
+describe("検証", () => {
+  it("知らない版・合わせ方・大きさを読まない", () => {
+    for (const change of [
+      { version: 1 },
+      { version: 3 },
+      { fit: "zoom" },
+      { canvas: { width: 0, height: 10 } },
+      { canvas: { width: 10.5, height: 10 } },
+      { canvas: { width: MAX_CAST_CANVAS_EDGE + 1, height: 10 } },
+    ]) {
+      expect(read({ ...mapping, ...change })).toBeNull();
+    }
+    for (const value of [null, "mapping", [], {}]) {
+      expect(parseCastMapping(value)).toBeNull();
+      expect(parseOutputLayout(value)).toBeNull();
+    }
+    expect(readOutput({ size: { width: 1920, height: 0 } })).toBeNull();
   });
 
-  it("台形補正で出力の外へ出した隅と、マスクを読める", () => {
-    const data = base();
-    const surfaces = data.surfaces as Record<string, unknown>[];
-    (surfaces[0] as Record<string, unknown>).quad = {
-      topLeft: { x: -200, y: 20 },
-      topRight: { x: 2000, y: -40 },
-      bottomRight: { x: 1900, y: 1100 },
-      bottomLeft: { x: 10, y: 1060 },
-    };
-    data.masks = [
+  it("個数の上下限", () => {
+    const outputs = (count: number) =>
+      read({ ...mapping, outputs: times(count, output) });
+    expect(outputs(0)).toBeNull();
+    expect(outputs(MAX_CAST_OUTPUTS)).not.toBeNull();
+    expect(outputs(MAX_CAST_OUTPUTS + 1)).toBeNull();
+
+    const faces = (count: number) => readOutput({ faces: times(count, face) });
+    expect(faces(0)).toBeNull();
+    expect(faces(MAX_CAST_FACES)).not.toBeNull();
+    expect(faces(MAX_CAST_FACES + 1)).toBeNull();
+
+    const masks = (count: number) => readOutput({ masks: times(count, mask) });
+    expect(masks(MAX_CAST_MASKS)).not.toBeNull();
+    expect(masks(MAX_CAST_MASKS + 1)).toBeNull();
+
+    const points = (count: number) =>
+      readOutput({ masks: [times(count, { x: 1, y: 1 })] });
+    expect(points(2)).toBeNull();
+    expect(points(MAX_CAST_MASK_POINTS)).not.toBeNull();
+    expect(points(MAX_CAST_MASK_POINTS + 1)).toBeNull();
+  });
+
+  it("切り出し範囲は仮想キャンバスの中で、1 画素以上", () => {
+    const source = { x: 960, y: 540, width: 960, height: 540 };
+    expect(readFace({ source })).not.toBeNull();
+    for (const change of [
+      { x: -1 },
+      { x: 961 },
+      { y: 541 },
+      { width: 0.5 },
+      { height: 0 },
+      { width: null },
+    ]) {
+      expect(readFace({ source: { ...source, ...change } })).toBeNull();
+    }
+  });
+
+  it("四隅とマスクは、出力 1 つぶんまで外へ出せる", () => {
+    const quad = { ...face.quad, topLeft: { x: -1920, y: -1080 } };
+    expect(readFace({ quad })).not.toBeNull();
+    expect(
+      readFace({ quad: { ...quad, topLeft: { x: -1921, y: 0 } } })
+    ).toBeNull();
+    const [, ...rest] = mask;
+    expect(
+      readOutput({ masks: [[{ x: 3840, y: 0 }, ...rest]] })
+    ).not.toBeNull();
+    expect(readOutput({ masks: [[{ x: 3841, y: 0 }, ...rest]] })).toBeNull();
+  });
+
+  it("凸でない・ねじれた・潰れた・有限でない四隅を読まない", () => {
+    const { topLeft, topRight, bottomRight, bottomLeft } = face.quad;
+    const at = { x: 100, y: 100 };
+    for (const quad of [
+      { ...face.quad, topLeft: { x: 1900, y: 1070 } },
+      { topLeft, topRight, bottomRight: bottomLeft, bottomLeft: bottomRight },
+      { topLeft: at, topRight: at, bottomRight: at, bottomLeft: at },
       {
-        id: "door",
-        output: 1,
-        points: [
-          { x: 0, y: 0 },
-          { x: 100, y: 0 },
-          { x: 50, y: 80 },
-        ],
+        topLeft: at,
+        topRight: { x: 100.5, y: 100 },
+        bottomRight: { x: 100.5, y: 100.5 },
+        bottomLeft: { x: 100, y: 100.5 },
       },
-    ];
-    expect(messageOf(data)).toBe("");
-  });
-
-  it("知らない版・新しい版を弾く", () => {
-    expect(messageOf({ ...base(), version: 0 })).toBe("version が不正です");
-    expect(messageOf({ ...base(), version: 2 })).toMatch("新しい形式です");
-    expect(messageOf(null)).toBe("オブジェクトではありません");
-  });
-
-  it("仮想キャンバスの大きさと合わせ方を確かめる", () => {
-    expect(messageOf({ ...base(), canvas: { width: 0, height: 10 } })).toMatch(
-      "仮想キャンバス"
-    );
+      { ...face.quad, topLeft: { x: null, y: 0 } },
+      { topLeft, topRight, bottomRight },
+    ]) {
+      expect(readFace({ quad })).toBeNull();
+    }
+    // JSON では運べないが、`postMessage` では届く。
     expect(
-      messageOf({
-        ...base(),
-        canvas: { width: MAX_CAST_CANVAS_EDGE + 1, height: 10 },
-      })
-    ).toMatch("仮想キャンバス");
-    expect(
-      messageOf({ ...base(), canvas: { width: 10.5, height: 10 } })
-    ).toMatch("仮想キャンバス");
-    expect(messageOf({ ...base(), fit: "zoom" })).toBe("合わせ方が不正です");
-  });
-
-  it("面の数の上下限を確かめる", () => {
-    expect(messageOf({ ...base(), surfaces: [] })).toMatch("面は");
-    const surface = (base().surfaces as unknown[])[0] as Record<
-      string,
-      unknown
-    >;
-    const many = Array.from({ length: MAX_CAST_SURFACES + 1 }, (_, i) => ({
-      ...surface,
-      id: `s${i}`,
-    }));
-    expect(messageOf({ ...base(), surfaces: many })).toMatch("面は");
-  });
-
-  it("ステージに無い出力を指す面を弾く (ステージの出力が減ったとき)", () => {
-    expect(
-      messageOf(base(), { outputs: [{ width: 1920, height: 1080 }] })
-    ).toBe("面 2: 出力の番号がステージの出力にありません");
-    expect(messageOf(base(), { outputs: [] })).toBe(
-      "ステージに出力がありません"
-    );
-  });
-
-  it("凸でない四隅・遠すぎる隅・有限でない座標を弾く", () => {
-    const withQuad = (quad: unknown) => {
-      const data = base();
-      ((data.surfaces as unknown[])[0] as Record<string, unknown>).quad = quad;
-      return messageOf(data);
-    };
-    const square = {
-      topLeft: { x: 0, y: 0 },
-      topRight: { x: 100, y: 0 },
-      bottomRight: { x: 100, y: 100 },
-      bottomLeft: { x: 0, y: 100 },
-    };
-    expect(withQuad({ ...square, bottomRight: { x: 30, y: 30 } })).toBe(
-      "面 1: 四隅が凸の四角形になっていません"
-    );
-    expect(
-      withQuad({ ...square, bottomRight: { x: 1920 * 2 + 1, y: 100 } })
-    ).toBe("面 1: 四隅が出力から離れすぎています");
-    expect(withQuad({ ...square, topLeft: { x: "0", y: 0 } })).toBe(
-      "面 1: 四隅の座標が不正です"
-    );
-  });
-
-  it("大きさの無い切り出し範囲を弾く (外へはみ出すのは許す)", () => {
-    const withSource = (source: unknown) => {
-      const data = base();
-      ((data.surfaces as unknown[])[0] as Record<string, unknown>).source =
-        source;
-      return messageOf(data);
-    };
-    expect(withSource({ x: 0, y: 0, width: 0, height: 10 })).toBe(
-      "面 1: 切り出し範囲が不正です"
-    );
-    expect(withSource({ x: -100, y: 0, width: 5000, height: 10 })).toBe("");
-  });
-
-  it("id の形と重なりを確かめる (面とマスクをまたいで)", () => {
-    const data = base();
-    ((data.surfaces as unknown[])[1] as Record<string, unknown>).id =
-      "surface-1";
-    expect(messageOf(data)).toBe("面 2: id が不正か、ほかと重なっています");
-
-    const mask = {
-      id: "surface-1",
-      output: 0,
-      points: [
-        { x: 0, y: 0 },
-        { x: 1, y: 0 },
-        { x: 0, y: 1 },
-      ],
-    };
-    expect(messageOf({ ...base(), masks: [mask] })).toBe(
-      "マスク 1: id が不正か、ほかと重なっています"
-    );
-    expect(
-      messageOf({ ...base(), masks: [{ ...mask, id: "has space" }] })
-    ).toMatch("id が不正");
-  });
-
-  it("マスクの頂点の数を確かめる", () => {
-    const mask = (count: number) => ({
-      id: "m",
-      output: 0,
-      points: Array.from({ length: count }, (_, i) => ({ x: i, y: i % 2 })),
-    });
-    expect(messageOf({ ...base(), masks: [mask(2)] })).toMatch("頂点は");
-    expect(
-      messageOf({ ...base(), masks: [mask(MAX_CAST_MASK_POINTS + 1)] })
-    ).toMatch("頂点は");
-    expect(messageOf({ ...base(), masks: [mask(MAX_CAST_MASK_POINTS)] })).toBe(
-      ""
-    );
-  });
-
-  it("読んだ値に、知らない欄を持ち込まない", () => {
-    const data = { ...base(), extra: "x" };
-    const result = parseCastMappingConfig(data, twoOutputs);
-    expect(result.ok && "extra" in result.config).toBe(false);
-  });
-});
-
-describe("castMappingContract", () => {
-  const config = defaultCastMappingConfig(twoOutputs);
-  const contract = castMappingContract(config);
-
-  it("四隅・マスク・合わせ方・出力の番号を変えても約束は変わらない", () => {
-    const tuned: CastMappingConfig = {
-      ...config,
-      fit: "cover",
-      surfaces: config.surfaces.map((s) => ({
-        ...s,
-        output: 0,
-        quad: { ...s.quad, topLeft: { x: 12, y: 34 } },
-      })),
-      masks: [
-        {
-          id: "m",
-          output: 0,
-          points: [
-            { x: 0, y: 0 },
-            { x: 1, y: 0 },
-            { x: 0, y: 1 },
+      parseOutputLayout({
+        canvas,
+        fit: "contain",
+        output: {
+          ...output,
+          faces: [
+            { ...face, quad: { ...face.quad, topLeft: { x: NaN, y: 0 } } },
           ],
         },
-      ],
-    };
-    expect(sameCastMappingContract(contract, castMappingContract(tuned))).toBe(
-      true
-    );
-  });
-
-  it("切り出し範囲・面の数・仮想キャンバスの大きさを変えると約束が変わる", () => {
-    const [first, second] = config.surfaces;
-    if (first === undefined || second === undefined) throw new Error();
-    const moved: CastMappingConfig = {
-      ...config,
-      surfaces: [{ ...first, source: { ...first.source, x: 1 } }, second],
-    };
-    const fewer: CastMappingConfig = { ...config, surfaces: [first] };
-    const wider: CastMappingConfig = {
-      ...config,
-      canvas: { width: 3840, height: 1080 },
-    };
-    for (const changed of [moved, fewer, wider]) {
-      expect(
-        sameCastMappingContract(contract, castMappingContract(changed))
-      ).toBe(false);
-    }
+      })
+    ).toBeNull();
   });
 });

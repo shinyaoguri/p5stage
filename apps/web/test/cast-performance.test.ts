@@ -211,6 +211,13 @@ describe("キー", () => {
       "close-surface"
     );
   });
+
+  it("文字を打てない数値と選択の欄では暗転する", () => {
+    // 数値の欄は `input` には当たり、数値を除く選択子には当たらない。
+    const closest = (selector: string) =>
+      /input(?!:not\(\[type="number"\]\))|select/.test(selector) ? {} : null;
+    expect(key("b", { target: { closest } })).toBe("blackout");
+  });
 });
 
 it("仮想キャンバスを、縦横比を保って枠の中央に収める", () => {

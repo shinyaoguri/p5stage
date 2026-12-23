@@ -7,14 +7,10 @@
  * 同じ仕組みに触れる余地を作らない)。
  */
 
-import {
-  RECEIVER_PATH,
-  SKETCH_SANDBOX,
-  parseReceiverMessage,
-  type ReceiverState,
-} from "@p5stage/shared";
+import type { OutputLayout, ReceiverState } from "@p5stage/shared";
 
 import { OUTPUT_READY } from "./output-ready";
+import { ReceiverFrame } from "./receiver-frame";
 
 const OUTPUT_PATH = "/output";
 
@@ -33,12 +29,14 @@ export class OutputWindow {
   #window: Window | null = null;
   #ready = false;
   #timer: ReturnType<typeof setInterval> | null = null;
-  #receiver: HTMLIFrameElement | null = null;
+  #receiver: ReceiverFrame | null = null;
   #receiverState: ReceiverState | null = null;
   #runOrigin: string | null = null;
+  #layout: OutputLayout;
   #black = false;
 
-  constructor(events: OutputEvents) {
+  constructor(layout: OutputLayout, events: OutputEvents) {
+    this.#layout = layout;
     this.#events = events;
     window.addEventListener("message", (event) => {
       if (event.origin !== window.location.origin) return;
@@ -83,6 +81,12 @@ export class OutputWindow {
     if (this.#window !== null && this.#ready) this.#compose(this.#window);
   }
 
+  /** 映す並びを替える。窓を閉じても覚えておき、組み直すたびに使う。 */
+  arrange(layout: OutputLayout): void {
+    this.#layout = layout;
+    this.#receiver?.arrange(layout);
+  }
+
   black(on: boolean): void {
     this.#black = on;
     if (this.#window !== null && this.#ready) this.#cover(this.#window);
@@ -100,28 +104,23 @@ export class OutputWindow {
         } else void document.exitFullscreen();
       });
       document.addEventListener("keydown", this.#events.onKeydown);
-      output.addEventListener("message", (event) => {
-        if (event.origin !== this.#runOrigin) return;
-        if (event.source !== this.#receiver?.contentWindow) return;
-        const message = parseReceiverMessage(event.data);
-        if (message === null) return;
-        this.#receiverState = message.state;
-        this.#events.onChange();
-      });
     }
     this.#ready = true;
     this.#receiver?.remove();
     this.#receiver = null;
     this.#receiverState = null;
     if (this.#runOrigin !== null) {
-      const receiver = document.createElement("iframe");
-      receiver.className = "output-receiver";
-      receiver.title = "投影する映像";
-      receiver.setAttribute("sandbox", SKETCH_SANDBOX);
-      receiver.inert = true;
-      receiver.src = new URL(RECEIVER_PATH, this.#runOrigin).href;
-      document.body.appendChild(receiver);
-      this.#receiver = receiver;
+      this.#receiver = new ReceiverFrame({
+        view: output,
+        container: document.body,
+        place: "output",
+        runOrigin: this.#runOrigin,
+        layout: this.#layout,
+        onState: (state) => {
+          this.#receiverState = state;
+          this.#events.onChange();
+        },
+      });
     }
     this.#cover(output);
     this.#events.onChange();

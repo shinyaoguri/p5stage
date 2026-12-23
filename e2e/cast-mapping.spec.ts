@@ -1,0 +1,432 @@
+/**
+ * Cast のマッピング (#1225 / ADR 0151 の追記)。四隅・切り出し・マスクが出力窓の絵になること。
+ *
+ * 合わせた結果は、出力窓に**実際に出ている画素**で見る。
+ */
+
+import { expect, test, type Page } from "@playwright/test";
+
+import {
+  createWork,
+  openConsole,
+  paint,
+  relayCastApi,
+  selectWork,
+  shownColors,
+  startInNewOutput,
+  type Spot,
+} from "./cast-stage";
+import { login } from "./helpers";
+import { CAST_ORIGIN, WEB_ORIGIN } from "./origins";
+import { exhibition } from "./stage-example";
+
+const RED = "255,0,0";
+const GREEN = "0,255,0";
+const BLUE = "0,0,255";
+const YELLOW = "255,255,0";
+const BLACK = "0,0,0";
+
+/** 左上が赤・右上が緑・左下が青・右下が黄の作品。どこが映っているかを色で見分ける。 */
+const quarters = (size = "innerWidth, innerHeight"): string => `
+const canvas = document.createElement("canvas");
+[canvas.width, canvas.height] = [${size}];
+canvas.style.display = "block";
+document.body.append(canvas);
+const context = canvas.getContext("2d");
+const draw = () => {
+  const [w, h] = [canvas.width / 2, canvas.height / 2];
+  ["rgb(255,0,0)", "rgb(0,255,0)", "rgb(0,0,255)", "rgb(255,255,0)"].forEach(
+    (color, index) => {
+      context.fillStyle = color;
+      context.fillRect((index % 2) * w, Math.floor(index / 2) * h, w, h);
+    }
+  );
+  requestAnimationFrame(draw);
+};
+draw();
+`;
+
+/** 出力の左半分・右半分の、上の段と下の段。 */
+const LEFT_TOP: Spot = [0.25, 0.25];
+const LEFT_BOTTOM: Spot = [0.25, 0.75];
+const RIGHT_TOP: Spot = [0.75, 0.25];
+const RIGHT_BOTTOM: Spot = [0.75, 0.75];
+const CORNERS = [LEFT_TOP, RIGHT_TOP, LEFT_BOTTOM, RIGHT_BOTTOM];
+const WHOLE = [RED, GREEN, BLUE, YELLOW];
+
+const expectColors = (
+  window: Page,
+  spots: readonly Spot[],
+  colors: readonly string[]
+) =>
+  expect
+    .poll(() => shownColors(window, spots), { timeout: 15_000 })
+    .toEqual(colors);
+
+const tool = (page: Page, name: string) => page.locator(`[data-map="${name}"]`);
+const point = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+
+async function setNumber(page: Page, name: string, value: number) {
+  await tool(page, name).fill(String(value));
+  await tool(page, name).press("Enter");
+}
+
+async function movePoint(page: Page, name: string, x: number, y: number) {
+  await point(page, name).focus();
+  await setNumber(page, "point-x", x);
+  await setNumber(page, "point-y", y);
+}
+
+/** 面を、出力の右半分だけに映す形にする。 */
+async function shrinkToRight(page: Page): Promise<void> {
+  await movePoint(page, "左上", 960, 0);
+  await movePoint(page, "左下", 960, 1080);
+}
+
+/** 右半分に縮めた 4 色の作品で、左が黒、右が 4 色になっていること。 */
+const RIGHT_HALF: readonly Spot[] = [
+  LEFT_TOP,
+  LEFT_BOTTOM,
+  [0.6, 0.25],
+  [0.9, 0.25],
+  [0.6, 0.75],
+  [0.9, 0.75],
+];
+const SHRUNK = [BLACK, BLACK, ...WHOLE];
+
+async function perform(page: Page, code: string): Promise<Page> {
+  await page.goto("/edit");
+  await login(page);
+  const id = await createWork(page, "四色", "public", code);
+  await relayCastApi(page);
+  await openConsole(page);
+  await selectWork(page, id);
+  const output = await startInNewOutput(page);
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  return output;
+}
+
+test("四隅・切り出し・マスクが出力窓に出て、外側と塗った所は黒になる", async ({
+  page,
+}) => {
+  const output = await perform(page, quarters());
+  await expectColors(output, CORNERS, WHOLE);
+
+  await shrinkToRight(page);
+  await expectColors(output, RIGHT_HALF, SHRUNK);
+
+  // 右半分だけを切り出すと、同じ場所に緑と黄だけが出る。
+  await setNumber(page, "source-x", 960);
+  await expect(tool(page, "source-width")).toHaveValue("960");
+  await expectColors(output, RIGHT_HALF, [
+    BLACK,
+    BLACK,
+    GREEN,
+    GREEN,
+    YELLOW,
+    YELLOW,
+  ]);
+
+  // 2 枚目の面は前に重なる。全体を映す面を左半分に置く。
+  await tool(page, "add-face").click();
+  await movePoint(page, "左上", 0, 0);
+  await movePoint(page, "左下", 0, 1080);
+  await movePoint(page, "右上", 960, 0);
+  await movePoint(page, "右下", 960, 1080);
+  await expectColors(
+    output,
+    [[0.1, 0.25], [0.4, 0.25], [0.1, 0.75], [0.4, 0.75], ...CORNERS.slice(3)],
+    [...WHOLE, YELLOW]
+  );
+
+  // マスクは面より前。足した直後は、出力の中央の 1/4 の大きさ。
+  await tool(page, "add-mask").click();
+  const middle: Spot[] = [
+    [0.4, 0.55],
+    [0.6, 0.6],
+    [0.5, 0.45],
+    [0.4, 0.3],
+  ];
+  await expectColors(output, middle, [BLACK, BLACK, BLACK, GREEN]);
+  // 上の辺の真ん中を下へ凹ませると、そこだけ映像が戻る。
+  await tool(page, "add-point").click();
+  await setNumber(page, "point-y", 560);
+  await expectColors(output, middle, [BLACK, BLACK, GREEN, GREEN]);
+
+  await tool(page, "remove").click();
+  await expectColors(output, middle, [YELLOW, YELLOW, GREEN, GREEN]);
+});
+
+test("ドラッグと矢印キーで動かす。ありえない形へ引いても映り続ける", async ({
+  page,
+}) => {
+  const output = await perform(page, quarters());
+  await expectColors(output, CORNERS, WHOLE);
+  const box = (await tool(page, "box").boundingBox())!;
+  const drag = async (name: string, to: Spot) => {
+    await point(page, name).hover();
+    await page.mouse.down();
+    await page.mouse.move(
+      box.x + box.width * to[0],
+      box.y + box.height * to[1],
+      {
+        steps: 8,
+      }
+    );
+    await page.mouse.up();
+  };
+
+  await drag("左上", [0.5, 0]);
+  await drag("左下", [0.5, 1]);
+  await expectColors(output, RIGHT_HALF, SHRUNK);
+  // 操作画面の枠の中にも、同じ絵が出ている。
+  const { width, height } = page.viewportSize()!;
+  await expectColors(
+    page,
+    RIGHT_HALF.map(([x, y]): Spot => [
+      (box.x + box.width * x) / width,
+      (box.y + box.height * y) / height,
+    ]),
+    SHRUNK
+  );
+
+  const before = Number(await tool(page, "point-x").inputValue());
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await expect(tool(page, "point-x")).toHaveValue(String(before - 2));
+  // 出力窓を見ながらでも動かせる。
+  await output.keyboard.press("ArrowRight");
+  await expect(tool(page, "point-x")).toHaveValue(String(before - 1));
+
+  // 向かいの隅の先まで引いても、凸でなくなる手前で止まる。
+  await drag("左上", [1, 1]);
+  const [x, y] = await Promise.all(
+    ["point-x", "point-y"].map(async (name) =>
+      Number(await tool(page, name).inputValue())
+    )
+  );
+  expect(x! < 1900 && y! < 1070).toBe(true);
+  await expectColors(output, [[0.98, 0.95], LEFT_TOP], [YELLOW, BLACK]);
+  await setNumber(page, "point-x", 99999);
+  await expectColors(output, [[0.98, 0.95], LEFT_TOP], [YELLOW, BLACK]);
+
+  await tool(page, "reset").click();
+  await expectColors(output, CORNERS, WHOLE);
+});
+
+test("作品の大きさが違っても、選んだ合わせ方で映す", async ({ page }) => {
+  const output = await perform(page, quarters("540, 540"));
+  // 収める: 高さに合わせ、左右は黒。
+  const edges: Spot[] = [
+    [0.05, 0.25],
+    [0.3, 0.25],
+    [0.7, 0.75],
+    [0.95, 0.75],
+  ];
+  await expectColors(output, edges, [BLACK, RED, YELLOW, BLACK]);
+  await tool(page, "fit").selectOption("cover");
+  await expectColors(output, edges, [RED, RED, YELLOW, YELLOW]);
+  // 埋めるは上下が切れるので、上端は作品の途中になる。引き伸ばすと全体が出る。どちらも 4 色。
+  await tool(page, "fit").selectOption("stretch");
+  await expectColors(output, CORNERS, WHOLE);
+});
+
+test("作品のコードから偽の並びを送っても、形も暗転も終了も変わらない", async ({
+  page,
+}) => {
+  const canvas = { width: 1920, height: 1080 };
+  const forged = {
+    channel: "p5stage",
+    message: {
+      type: "layout",
+      layout: {
+        canvas,
+        fit: "contain",
+        output: {
+          size: canvas,
+          faces: [
+            {
+              source: { x: 0, y: 0, ...canvas },
+              quad: {
+                topLeft: { x: 0, y: 0 },
+                topRight: { x: 1920, y: 0 },
+                bottomRight: { x: 1920, y: 1080 },
+                bottomLeft: { x: 0, y: 1080 },
+              },
+            },
+          ],
+          masks: [],
+        },
+      },
+    },
+  };
+  // 操作画面の枠の受け側は、作品から窓をたどって届く。
+  const output = await perform(
+    page,
+    `${quarters()}
+const forged = ${JSON.stringify(forged)};
+setInterval(() => {
+  for (let index = 0; index < top.length; index += 1) {
+    try {
+      top[index].postMessage(forged, "*");
+      top[index].dispatchEvent(new MessageEvent("message", {
+        data: forged, origin: ${JSON.stringify(CAST_ORIGIN)}, source: top,
+      }));
+      top[index].document.body.dataset.reached = "true";
+    } catch {}
+  }
+  top.postMessage(forged, "*");
+}, 50);`
+  );
+  await shrinkToRight(page);
+  await expectColors(output, RIGHT_HALF, SHRUNK);
+
+  const receiverIn = (window: Page) =>
+    window.frames().find((frame) => frame.url().includes("/receiver/"))!;
+  await expect(receiverIn(page).locator("body")).toHaveAttribute(
+    "data-reached",
+    "true"
+  );
+  // 出力窓の受け側は作品からたどれないが、届いたとしても受け付けない。
+  await receiverIn(output).evaluate(
+    ([data, origin]) => {
+      window.postMessage(data, "*");
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data,
+          origin,
+          source: window.parent.opener as Window,
+        })
+      );
+    },
+    [forged, CAST_ORIGIN] as const
+  );
+  await page.waitForTimeout(500);
+  await expectColors(output, RIGHT_HALF, SHRUNK);
+  const box = (await tool(page, "box").boundingBox())!;
+  const { width, height } = page.viewportSize()!;
+  await expectColors(
+    page,
+    [[(box.x + box.width / 4) / width, (box.y + box.height / 4) / height]],
+    [BLACK]
+  );
+
+  // 数値の欄にいても、すぐ黒にできる。
+  await expect(tool(page, "point-y")).toBeFocused();
+  await page.keyboard.press("b");
+  await expectColors(output, RIGHT_HALF, Array(6).fill(BLACK));
+  await page.keyboard.press("b");
+  await expectColors(output, RIGHT_HALF, SHRUNK);
+  const closed = output.waitForEvent("close");
+  await page.locator('[data-control="end"]').click();
+  await closed;
+});
+
+test("暗転・差し替え・読み込み直し・開き直しの後も、合わせた形で映す", async ({
+  page,
+}) => {
+  const output = await perform(page, quarters());
+  await shrinkToRight(page);
+  await expectColors(output, RIGHT_HALF, SHRUNK);
+
+  await page.locator('[data-control="blackout"]').click();
+  await expectColors(output, [RIGHT_TOP], [BLACK]);
+  // 黒にしている間に合わせた分も、黒を解くと効いている。
+  await movePoint(page, "左下", 960, 540);
+  await movePoint(page, "右下", 1920, 540);
+  await page.locator('[data-control="blackout"]').click();
+  const upperRight = [LEFT_TOP, RIGHT_BOTTOM, [0.6, 0.1], [0.9, 0.4]] as const;
+  await expectColors(output, upperRight, [BLACK, BLACK, RED, YELLOW]);
+
+  await output.reload();
+  await expectColors(output, upperRight, [BLACK, BLACK, RED, YELLOW]);
+
+  const blue = await createWork(page, "青", "public", paint("rgb(0,0,255)"));
+  await page.locator('[data-panel-toggle="works"]').click();
+  await selectWork(page, blue);
+  await expect(page.locator('[data-part="selected-title"]')).toHaveText("青");
+  await page.locator('[data-control="start"]').click();
+  await expectColors(output, upperRight, [BLACK, BLACK, BLUE, BLUE]);
+
+  await output.close();
+  await page.locator('[data-panel-toggle="output"]').click();
+  const popup = page.waitForEvent("popup");
+  // 閉じたことに気付くまでは「閉じる」のまま。
+  await page.getByRole("button", { name: "出力 1を開く" }).click();
+  await expectColors(await popup, upperRight, [BLACK, BLACK, BLUE, BLUE]);
+});
+
+test("並びが届くまでは黒。並びを知らない前の版の操作画面には全体を映す", async ({
+  page,
+}) => {
+  const output = await perform(page, quarters());
+  await expectColors(output, CORNERS, WHOLE);
+  // 操作画面とつながっていない受け側に置き換える。
+  const replace = (query: string) =>
+    output.evaluate((search) => {
+      const current = document.querySelector("iframe")!;
+      const next = current.cloneNode() as HTMLIFrameElement;
+      const url = new URL(current.src);
+      url.search = search;
+      next.src = url.href;
+      return new Promise<void>((resolve) => {
+        next.addEventListener("load", () => resolve());
+        current.replaceWith(next);
+      });
+    }, query);
+  await replace("?for=output");
+  await output.waitForTimeout(500);
+  await expectColors(output, CORNERS, Array(4).fill(BLACK));
+  await replace("");
+  await expectColors(output, CORNERS, WHOLE);
+});
+
+test("ステージのプロジェクタごとに出力を持ち、別々に合わせる", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const id = await createWork(page, "四色", "public", quarters());
+  const created = await page.request.post(`${WEB_ORIGIN}/api/stages`, {
+    headers: { Origin: WEB_ORIGIN },
+    data: { name: "展示室", visibility: "unlisted", scene: exhibition },
+  });
+  expect(created.ok()).toBe(true);
+  const stage = (await created.json()) as { id: string };
+  await relayCastApi(page);
+  await openConsole(page, stage.id);
+  const count = page.locator('[data-part="output-count"]');
+  await expect(count).toHaveText("0/3");
+
+  await selectWork(page, id);
+  const first = await startInNewOutput(page);
+  await page.locator('[data-panel-toggle="output"]').click();
+  await expect(page.locator('[data-part="output-size"]')).toHaveText([
+    "1920×1080",
+    "1920×1080",
+    "1280×800",
+  ]);
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "出力 2を開く" }).click();
+  const second = await popup;
+  await expect(count).toHaveText("2/3");
+
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await tool(page, "output").selectOption("1");
+  await shrinkToRight(page);
+  await expectColors(second, RIGHT_HALF, SHRUNK);
+  await expectColors(first, CORNERS, WHOLE);
+
+  // 暗転と終了は、開いているすべての出力に効く。
+  await page.keyboard.press("b");
+  for (const output of [first, second]) {
+    await expectColors(output, [RIGHT_TOP], [BLACK]);
+  }
+  const closed = Promise.all(
+    [first, second].map((output) => output.waitForEvent("close"))
+  );
+  await page.locator('[data-control="end"]').click();
+  await closed;
+  await expect(count).toHaveText("0/3");
+});
