@@ -1276,8 +1276,10 @@ test.describe("採寸点に合わせた位置と向き (#1132)", () => {
     const status = part(app, "status");
     const tree = part(app, "tree");
     const before = await savedStage(page);
-    const lit = await tree.innerText();
     await open(app, "A");
+    // 選ぶと面の行が開くので、当たり方はどれも選んだ後の一覧で比べる。
+    await expect(tree).toContainText("A前");
+    const lit = await tree.innerText();
     // 実測が入るまでは、必要な点の数だけ採寸点を並べて待つ。
     await expect(panel(app).locator("[data-mark]")).toHaveCount(2);
     await expect(mark(app, 1)).toContainText("実測なし");
@@ -1335,8 +1337,8 @@ test.describe("採寸点に合わせた位置と向き (#1132)", () => {
 
     await page.reload();
     await expect(app).toHaveAttribute("data-ready", "true");
-    await expect.poll(() => tree.innerText()).toBe(relit);
     await open(app, "A");
+    await expect.poll(() => tree.innerText()).toBe(relit);
     await expect(value(app, "ry")).toHaveValue("-36.87");
     // 同じ所を測り直すと、もう置いてあると分かる。
     await survey(app, 1, "奥の左下", [1.2, 0, 0.8]);
@@ -1372,6 +1374,7 @@ test.describe("採寸点に合わせた位置と向き (#1132)", () => {
     // ミリメートルで入れた値は受け取らない。
     await axes(app, "place", [2000, 0, 1]);
     await expect(mark(app, 2)).toContainText("座標を確かめる");
+    await expect(outcome(app)).toContainText("採寸点2に使えない値");
     await expect(
       panel(app).locator('[data-k="mark-place"][data-axis="0"]')
     ).toHaveAttribute("aria-invalid", "true");
@@ -1398,6 +1401,12 @@ test.describe("採寸点に合わせた位置と向き (#1132)", () => {
     await axes(app, "shift", [0.04, 0, 0]);
     await expect(outcome(app)).toContainText("離れた所を足すか");
     await expect(apply(app)).toBeEnabled();
+    // 使えない値の採寸点があれば、残りの点だけで足りていても置かせない。
+    await panel(app).getByRole("button", { name: "採寸点を足す" }).click();
+    await axes(app, "place", [2000]);
+    await expect(outcome(app)).toContainText("採寸点3に使えない値");
+    await unmoved();
+    await panel(app).getByRole("button", { name: "この採寸点を削除" }).click();
     // 1 点なら、向きを変えずに動かす。
     await panel(app).getByRole("button", { name: "この採寸点を削除" }).click();
     await value(app, "turn").selectOption("fixed");

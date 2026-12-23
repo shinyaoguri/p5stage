@@ -358,7 +358,9 @@ export function mountAlign(
   /** 物の外形を囲む箱の角。 */
   function cornersOf(s: Subject): Vec3[] {
     const box = new THREE.Box3();
-    for (const { geometry } of lines(s)) {
+    for (const child of s.group.children) {
+      if (!(child instanceof THREE.Mesh)) continue;
+      const geometry: THREE.BufferGeometry = child.geometry;
       geometry.computeBoundingBox();
       box.union(geometry.boundingBox!);
     }
@@ -382,7 +384,9 @@ export function mountAlign(
     const now = poseOf(s);
     const corners = cornersOf(s);
     const solved = align(pairs, now, draft.turn, corners);
-    if (solved.ok) fit = solved.fit;
+    // 使えない値を入れた採寸点を、黙って外したまま置かせない。
+    const wrong = states.flatMap((x, i) => (x.bad ? [i + 1] : []));
+    if (solved.ok && !wrong.length) fit = solved.fit;
     const misses = solved.ok
       ? solved.fit.misses
       : "misses" in solved
@@ -420,7 +424,16 @@ export function mountAlign(
       corners.every((p) => gap(placed(now, p), placed(fit!, p)) < 0.0005);
     host
       .querySelector('[data-part="align-result"]')!
-      .replaceChildren(...linesOf(solved, draft.turn, used));
+      .replaceChildren(
+        ...(wrong.length
+          ? [
+              callout(
+                `採寸点${wrong.join("・")}に使えない値があります。長さは m で入れてください（3,000 mm は 3）。`,
+                true
+              ),
+            ]
+          : linesOf(solved, draft.turn, used))
+      );
     const apply = host.querySelector<HTMLButtonElement>("[data-align-apply]")!;
     apply.disabled = !fit || here;
     apply.textContent = here ? "この配置に置いてあります" : "配置を適用";
