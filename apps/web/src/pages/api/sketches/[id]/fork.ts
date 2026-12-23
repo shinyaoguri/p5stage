@@ -253,8 +253,9 @@ export const POST: APIRoute = async ({ params, request, url }) => {
     source = {
       revision: parent.publishedRevision,
       files: face,
-      truncated: [],
-      // 顔のコピーに欠けの印は無い。今の Gist が欠けていれば、顔も欠けているとみなす (#1192)。
+      // 顔のコピーに欠けの印は無い。今の Gist が欠けていれば、顔も欠けているとみなす
+      // (#1192・#1199)。顔の後に足されただけのファイルでも断ることになる。
+      truncated: source.truncated,
       fileListIncomplete: source.fileListIncomplete,
     };
   }
