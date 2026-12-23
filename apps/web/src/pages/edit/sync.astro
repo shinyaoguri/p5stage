@@ -9,6 +9,9 @@
  * - 両側で変わったファイルは、既定を決めずに選んでもらう。片側だけの変更は既定を決めて畳む
  * - 差分は `-` が p5stage、`+` が GitHub
  *
+ * 止まっている間は、Gist に届いていない版を途中の版も含めて ZIP で取り出せる (#1226)。Gist が消えて
+ * 凍結した作品では再開できないので、残った版の取り出しだけを見せる (無ければエディタへ戻す)。
+ *
  * 見られるのは**作者本人だけ**。他人の作品・無い作品・ログインしていないときは 404 (存在を
  * 漏らさない)。応答は共有キャッシュに載せない。
  */
@@ -21,17 +24,19 @@ import { currentSession } from "../../lib/session/context";
 import { LOGIN_PATH, NEXT_PARAM } from "../../lib/session/return-to";
 import {
   editorPath,
+  pendingArchivePath,
   SKETCH_PARAM,
   syncResolvePath,
 } from "../../lib/sketches/content";
 import { diffSketchFiles } from "../../lib/sketches/diff";
-import type { SyncStop } from "../../lib/sketches/gist-outbox";
+import { readSyncStatus, type SyncStop } from "../../lib/sketches/gist-outbox";
 import type { FileChoice, StoppedSync } from "../../lib/sketches/gist-resolve";
 import {
   openStoppedSync,
   RESOLVE_BLOCK_MESSAGES,
 } from "../../lib/sketches/gist-resolve-flow";
 import { isSketchId } from "../../lib/sketches/id";
+import { pendingParts } from "../../lib/sketches/pending-archive";
 import { getSketch } from "../../lib/sketches/store";
 import "../../styles/studio-forms.css";
 
@@ -50,8 +55,15 @@ const sketch = await getSketch(env.DB, id);
 if (sketch === null || sketch.ownerId !== session.user.id) return notFound();
 
 const back = editorPath(sketch.id);
+const frozen = sketch.gistDeletedAt !== null;
+const status =
+  sketch.gistId === null ? null : await readSyncStatus(env.DB, sketch.gistId);
+// 待てば届く間は、同期のことを作者に見せない (#1188)。
+const unsent =
+  status !== null && (frozen || status.stopped !== null) ? status.pending : 0;
+const parts = pendingParts(unsent);
 // Gist が消えた作品は、エディタの凍結の帯が次の一手を持つ。
-if (sketch.gistDeletedAt !== null) {
+if (frozen && unsent === 0) {
   return new Response(null, {
     status: 303,
     headers: { ...noStore, Location: back },
@@ -61,13 +73,15 @@ if (sketch.gistDeletedAt !== null) {
 let found: StoppedSync | null = null;
 let failure: GistError | null = null;
 try {
-  found =
-    sketch.gistId === null
-      ? { kind: "running" }
-      : await openStoppedSync(
-          { id: sketch.id, ownerId: sketch.ownerId, gistId: sketch.gistId },
-          session.token
-        );
+  if (!frozen) {
+    found =
+      sketch.gistId === null
+        ? { kind: "running" }
+        : await openStoppedSync(
+            { id: sketch.id, ownerId: sketch.ownerId, gistId: sketch.gistId },
+            session.token
+          );
+  }
 } catch (error) {
   if (!(error instanceof GistError)) throw error;
   failure = error;
@@ -87,6 +101,10 @@ const RETRY_MESSAGES: Readonly<Record<SyncStop, string>> = {
   mismatch: "送る版を組み直せなかったため、同期を止めました。",
   gone: "Gist が GitHub に見つからなかったため、同期を止めました。",
 };
+
+const heading = frozen
+  ? "Gist に届いていない版を取り出す"
+  : "Gist への同期を再開する";
 
 const choose = found?.kind === "choose" ? found : null;
 const retry = found?.kind === "retry" ? found : null;
@@ -150,15 +168,29 @@ const options = (file: FileChoice) =>
   ] as const;
 ---
 
-<SiteLayout
-  title={`Gist への同期を再開する | ${sketch.title} | p5stage`}
-  noindex={true}
->
-  <main data-sync-page data-state={found?.kind ?? "failed"}>
+<SiteLayout title={`${heading} | ${sketch.title} | p5stage`} noindex={true}>
+  <main
+    data-sync-page
+    data-state={found?.kind ?? (frozen ? "frozen" : "failed")}
+  >
     <p class="breadcrumb">
       <a href={back}>{sketch.title}</a>
     </p>
-    <h1>Gist への同期を再開する</h1>
+    <h1>{heading}</h1>
+
+    {frozen && (
+      <>
+        <p>
+          GitHub 上で Gist
+          が削除されたため、この作品の同期は再開できません。届いていなかった版は、下から取り出せます。
+        </p>
+        <p class="studio-actions">
+          <a class="button" href={back}>
+            エディタへ戻る
+          </a>
+        </p>
+      </>
+    )}
 
     {failure !== null && (
       <>
@@ -215,8 +247,7 @@ const options = (file: FileChoice) =>
           <div class="lead">
             <p>{RETRY_MESSAGES[retry.reason]}</p>
             <p>
-              また止まるときは、エディタの「情報」の「ZIP
-              でダウンロード」で最新版を取り出せます。
+              また止まるときは、下の「届いていない版」から、途中の版も含めて取り出せます。
             </p>
           </div>
         )}
@@ -317,6 +348,26 @@ const options = (file: FileChoice) =>
         </div>
         <p class="studio-status" id="sync-status" role="status"></p>
       </form>
+    )}
+
+    {unsent > 0 && (
+      <section class="unsent" id="sync-unsent">
+        <h2>届いていない版 ({unsent})</h2>
+        <p>
+          Gist にまだ届いていない版は、届くまで p5stage
+          に残ります。途中の版も含めて、保存した順に並べた ZIP
+          で手元に取り出せます。画像や音声などの素材は入りません。
+        </p>
+        <p class="studio-actions">
+          {parts.map(({ part, from, to }) => (
+            <a class="button" href={pendingArchivePath(sketch.id, part)}>
+              {parts.length === 1
+                ? "ZIP でダウンロード"
+                : `${from}〜${to} 番を ZIP でダウンロード`}
+            </a>
+          ))}
+        </p>
+      </section>
     )}
   </main>
 </SiteLayout>
@@ -423,6 +474,16 @@ const options = (file: FileChoice) =>
   .lead {
     max-width: 44rem;
     line-height: 1.85;
+  }
+
+  .unsent {
+    max-width: 44rem;
+    margin-top: 2.5rem;
+    line-height: 1.85;
+  }
+
+  .unsent > p {
+    margin: 0.5rem 0 0;
   }
 
   .lead p,

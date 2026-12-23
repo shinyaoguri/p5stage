@@ -108,6 +108,11 @@ export function syncResolvePath(sketchId: string): string {
   return `/edit/sync?${SKETCH_PARAM}=${encodeURIComponent(sketchId)}`;
 }
 
+/** Gist に届いていない版をまとめた ZIP (#1226)。`part` は 1 から。 */
+export function pendingArchivePath(sketchId: string, part: number): string {
+  return `/api/sketches/${encodeURIComponent(sketchId)}/archive/pending?part=${part}`;
+}
+
 /**
  * GitHub の login として受け付ける形 (Phase 5)。
  *

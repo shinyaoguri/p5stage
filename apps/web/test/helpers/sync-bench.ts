@@ -78,6 +78,9 @@ export async function syncBench() {
       const value = objects.get(key);
       return value === undefined ? null : { text: async () => value };
     },
+    delete: async (keys: string[]) => {
+      for (const key of keys) objects.delete(key);
+    },
   } as unknown as R2Bucket;
   const gist = new FakeGist(GIST);
   const base = gist.tip();

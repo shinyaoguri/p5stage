@@ -15,12 +15,15 @@ import "../../styles/frozen-banner.css";
 export interface FrozenBannerOptions {
   /** 「この中身で新しいスケッチを作る」が押された。 */
   onContinue(): void;
+  /** 「届いていない版を取り出す」が押された (#1226)。 */
+  onExport(): void;
   /** 「この作品を削除」が押された (確認は呼び出し側が出す)。 */
   onDelete(): void;
 }
 
 export class FrozenBanner {
   readonly #root: HTMLElement;
+  readonly #export: HTMLButtonElement;
 
   constructor(host: HTMLElement, options: FrozenBannerOptions) {
     this.#root = document.createElement("div");
@@ -41,6 +44,15 @@ export class FrozenBanner {
     button.textContent = "この中身で新しいスケッチを作る";
     button.addEventListener("click", () => options.onContinue());
 
+    // Gist に届かないまま残った版があるときだけ出す。消すより前に、取り出せることを読ませる。
+    this.#export = document.createElement("button");
+    this.#export.type = "button";
+    this.#export.className = "frozen-banner-action";
+    this.#export.id = "frozen-export";
+    this.#export.textContent = "届いていない版を取り出す";
+    this.#export.hidden = true;
+    this.#export.addEventListener("click", () => options.onExport());
+
     // 持ち出すのが主、消すのは従。並びもその順にする。
     const remove = document.createElement("button");
     remove.type = "button";
@@ -51,12 +63,19 @@ export class FrozenBanner {
 
     this.#root.appendChild(message);
     this.#root.appendChild(button);
+    this.#root.appendChild(this.#export);
     this.#root.appendChild(remove);
     host.appendChild(this.#root);
   }
 
   show(): void {
+    this.#export.hidden = true;
     this.#root.hidden = false;
+  }
+
+  /** Gist に届かないまま残った版の数。あるときだけ、取り出すボタンを出す。 */
+  setUnsent(count: number): void {
+    this.#export.hidden = count === 0;
   }
 
   hide(): void {

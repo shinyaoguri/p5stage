@@ -114,6 +114,28 @@ describe("zipStream", () => {
       zipStream([text("a/x.js", "1"), text("a/x.js", "2")], MODIFIED_AT)
     ).toThrow(/同じ名前/);
   });
+
+  it("流しながら受けた項目も同じ書式になり、項目ごとの時刻を持てる (#1226)", async () => {
+    async function* entries() {
+      yield { ...text("a/1.js", "1"), modifiedAt: MODIFIED_AT - 60_000 };
+      yield text("a/2.js", "2");
+    }
+    const zip = readZip(await collect(zipStream(entries(), MODIFIED_AT)));
+    expect(zip.map((e) => [e.name, e.unixTime])).toEqual([
+      ["a/1.js", MODIFIED_AT / 1000 - 60],
+      ["a/2.js", MODIFIED_AT / 1000],
+    ]);
+  });
+
+  it("流しながら受けた項目でも、同じ名前を 2 度置かない (#1226)", async () => {
+    async function* entries() {
+      yield text("a/x.js", "1");
+      yield text("a/x.js", "2");
+    }
+    await expect(collect(zipStream(entries(), MODIFIED_AT))).rejects.toThrow(
+      /同じ名前/
+    );
+  });
 });
 
 describe("estimateZipBytes", () => {

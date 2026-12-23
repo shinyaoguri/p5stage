@@ -12,19 +12,26 @@
  *   拡張タイムスタンプ (0x5455) を付ける
  * - ZIP64 は使わない。全体が 4GB を超える組み合わせは呼ぶ側が `estimateZipBytes` で断る
  *
+ * - 項目は `AsyncIterable` でも受ける。版をいくつも入れる ZIP (#1226) が、中身を 1 つずつ読みながら
+ *   流すため。項目ごとの時刻 (`modifiedAt`) も持てる
+ *
  * 書式: https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT
  */
 
-/** テキストの項目。中身はまとめて縮める。 */
-export interface DeflateEntry {
+interface EntryBase {
   readonly name: string;
+  /** この項目の時刻 (エポックミリ秒)。省けば `zipStream` に渡した時刻。 */
+  readonly modifiedAt?: number;
+}
+
+/** テキストの項目。中身はまとめて縮める。 */
+export interface DeflateEntry extends EntryBase {
   readonly kind: "deflate";
   readonly data: Uint8Array;
 }
 
 /** 縮めずに流す項目 (素材)。`size` は宣言した大きさで、流れてきた量と違えば失敗にする。 */
-export interface StoreEntry {
-  readonly name: string;
+export interface StoreEntry extends EntryBase {
   readonly kind: "store";
   readonly size: number;
   readonly open: () => Promise<ReadableStream<Uint8Array>>;
@@ -36,7 +43,7 @@ export type ZipEntry = DeflateEntry | StoreEntry;
 export const MAX_ZIP_BYTES = 0xffffffff;
 
 /** 項目の数の上限 (終端の記録の 16 ビット)。 */
-const MAX_ENTRIES = 0xffff;
+export const MAX_ENTRIES = 0xffff;
 
 const LOCAL_HEADER = 30;
 const DATA_DESCRIPTOR = 16;
@@ -134,33 +141,39 @@ interface Written {
   readonly compressedSize: number;
   readonly size: number;
   readonly offset: number;
+  readonly stamp: Stamp;
+}
+
+/** 名前の重なりと項目の数を、1 つずつ渡しながら確かめる。破れば投げる。 */
+function entryGuard(): (name: string) => void {
+  const seen = new Set<string>();
+  return (name) => {
+    if (seen.has(name)) {
+      throw new Error(`同じ名前の項目を 2 度は置けません: ${name}`);
+    }
+    seen.add(name);
+    if (seen.size > MAX_ENTRIES) {
+      throw new Error(`ZIP に入れる項目が多すぎます (${MAX_ENTRIES} まで)`);
+    }
+  };
 }
 
 /**
- * 項目を順に ZIP にして流す。`modifiedAt` (エポックミリ秒) をすべての項目の時刻にする。
+ * 項目を順に ZIP にして流す。`modifiedAt` (エポックミリ秒) は、時刻を持たない項目の時刻にする。
  *
- * 名前の重なり・項目の数は呼んだ時点で確かめて投げる。中身の読み出しの失敗や、宣言と違う
- * 大きさは、ストリームの失敗として伝わる (既に送った分は取り消せないので、受け手には壊れた
- * ダウンロードとして見える)。
+ * 名前の重なり・項目の数は、配列なら呼んだ時点で確かめて投げる。`AsyncIterable` では流しながら
+ * 確かめる。中身の読み出しの失敗や、宣言と違う大きさは、ストリームの失敗として伝わる (既に送った
+ * 分は取り消せないので、受け手には壊れたダウンロードとして見える)。
  */
 export function zipStream(
-  entries: readonly ZipEntry[],
+  entries: readonly ZipEntry[] | AsyncIterable<ZipEntry>,
   modifiedAt: number
 ): ReadableStream<Uint8Array> {
-  if (entries.length > MAX_ENTRIES) {
-    throw new Error(`ZIP に入れる項目が多すぎます: ${entries.length}`);
+  if (!(Symbol.asyncIterator in entries)) {
+    const check = entryGuard();
+    for (const entry of entries) check(entry.name);
   }
-  const seen = new Set<string>();
-  for (const entry of entries) {
-    if (seen.has(entry.name)) {
-      throw new Error(`同じ名前の項目を 2 度は置けません: ${entry.name}`);
-    }
-    seen.add(entry.name);
-  }
-
-  const { time, date } = dosDateTime(modifiedAt);
-  const extra = timeExtra(Math.floor(modifiedAt / 1000));
-  const chunks = generate(entries, { time, date, extra });
+  const chunks = generate(entries, modifiedAt);
 
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -184,9 +197,16 @@ interface Stamp {
   readonly extra: Uint8Array;
 }
 
+function stampOf(modifiedAt: number): Stamp {
+  return {
+    ...dosDateTime(modifiedAt),
+    extra: timeExtra(Math.floor(modifiedAt / 1000)),
+  };
+}
+
 async function* generate(
-  entries: readonly ZipEntry[],
-  stamp: Stamp
+  entries: readonly ZipEntry[] | AsyncIterable<ZipEntry>,
+  modifiedAt: number
 ): AsyncGenerator<Uint8Array, void, undefined> {
   const written: Written[] = [];
   let offset = 0;
@@ -198,7 +218,10 @@ async function* generate(
     }
   };
 
-  for (const entry of entries) {
+  const check = entryGuard();
+  for await (const entry of entries) {
+    check(entry.name);
+    const stamp = stampOf(entry.modifiedAt ?? modifiedAt);
     const name = encoder.encode(entry.name);
     const method = entry.kind === "deflate" ? 8 : 0;
     const start = offset;
@@ -248,12 +271,20 @@ async function* generate(
     const descriptor = dataDescriptor(crc, compressedSize, size);
     advance(descriptor.length);
     yield descriptor;
-    written.push({ name, method, crc, compressedSize, size, offset: start });
+    written.push({
+      name,
+      method,
+      crc,
+      compressedSize,
+      size,
+      offset: start,
+      stamp,
+    });
   }
 
   const directoryStart = offset;
   for (const entry of written) {
-    const record = centralHeader(entry, stamp);
+    const record = centralHeader(entry);
     advance(record.length);
     yield record;
   }
@@ -299,7 +330,8 @@ function dataDescriptor(
   return bytes;
 }
 
-function centralHeader(entry: Written, stamp: Stamp): Uint8Array {
+function centralHeader(entry: Written): Uint8Array {
+  const { stamp } = entry;
   const bytes = new Uint8Array(
     CENTRAL_HEADER + entry.name.length + stamp.extra.length
   );

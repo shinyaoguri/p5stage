@@ -21,7 +21,7 @@ import { confirmGistGone } from "../github/gist-gone";
 import { githubOrigins, readOAuthConfig, tokenKey } from "../session/context";
 import { readUserToken } from "../session/store";
 
-import { listStalledAuthors } from "./gist-outbox";
+import { countLongUnsynced, listStalledAuthors } from "./gist-outbox";
 import {
   earliestWake,
   INITIAL_SCHEDULE,
@@ -186,9 +186,15 @@ export const STALLED_SYNC_LIMIT = 100;
 /** 控えに 1 時間より長く残っている版を、滞留とみなす。 */
 export const STALLED_SYNC_AGE_MS = 60 * 60_000;
 
+/** 届かないまま 30 日を超えた版を、長く残っている版としてログに数える (#1226)。 */
+export const LONG_UNSYNCED_AGE_MS = 30 * 24 * 60 * 60_000;
+
 /**
  * 送られずに残った版のある作者の DO を起こす (日次の Cron)。alarm や DO のストレージが
  * 失われたときの網で、ふつうは 0 件。1 件の失敗で残りを止めない。
+ *
+ * あわせて、長く届いていない版の量をログに残す (`long`)。**期限で消すことはしない** (#1226 /
+ * ADR 0153 の追記)。
  */
 export async function wakeStalledSyncs(now: number): Promise<void> {
   const authors = await listStalledAuthors(
@@ -206,11 +212,16 @@ export async function wakeStalledSyncs(now: number): Promise<void> {
       console.error("Gist への同期を起こせませんでした", userId, error);
     }
   }
+  const long = await countLongUnsynced(
+    workerEnv.DB,
+    now - LONG_UNSYNCED_AGE_MS
+  );
   console.log(
     `gist-sync-stalled ${JSON.stringify({
       woken: authors.length - failed,
       failed,
       limited: authors.length >= STALLED_SYNC_LIMIT,
+      long,
     })}`
   );
 }

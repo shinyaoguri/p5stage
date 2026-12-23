@@ -724,7 +724,19 @@ async function frozenContent(
     sketch.gistId !== null && sketch.currentRevision !== null
       ? await getRevision(env.CONTENT, sketch.gistId, sketch.currentRevision)
       : null;
-  return noStore({ sketch, tags, about, gist: null, files, truncated: [] });
+  return noStore({
+    sketch,
+    tags,
+    about,
+    gist: null,
+    files,
+    truncated: [],
+    // Gist に届かないまま残った版があれば、エディタの帯が取り出す画面へ案内する (#1226)。
+    sync:
+      sketch.gistId === null
+        ? null
+        : await syncViewOrNull(sketch.ownerId, sketch.gistId),
+  });
 }
 
 /**
