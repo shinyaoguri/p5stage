@@ -79,7 +79,8 @@ async function record(
 ): Promise<void> {
   const values = env as unknown as Record<string, string | undefined>;
   const secret = values.GITHUB_CLIENT_SECRET;
-  if (!secret) return;
+  // Beta は本番と同じ secret を持つが、集計先は持たない (ADR 1214)。
+  if (!secret || values.SKETCH_VIEWS === undefined) return;
 
   const visitor = await visitorHash(secret, {
     day: viewDayKey(now),

@@ -350,7 +350,7 @@ describe("openGistRevision", () => {
     expect((await openGistRevision(deps(), subjectOf(), "rev3")).kind).toBe(
       "ready"
     );
-    sqlite.exec("UPDATE sketches SET gist_environment='beta'");
+    sqlite.exec("UPDATE sketches SET gist_environment='dev'");
     expect((await openGistRevision(deps(), subjectOf(), "rev3")).kind).toBe(
       "unavailable"
     );

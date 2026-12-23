@@ -38,7 +38,10 @@ import {
   canAttend,
 } from "../../../../../lib/live/presence";
 import { refuse } from "../../../../../lib/live/refuse";
-import { liveAccess } from "../../../../../lib/live/release";
+import {
+  judgingEnvironment,
+  liveAccess,
+} from "../../../../../lib/live/release";
 import { isSketchId } from "../../../../../lib/sketches/id";
 import { getSketch } from "../../../../../lib/sketches/store";
 
@@ -96,6 +99,7 @@ export const GET: APIRoute = async ({ request, url, params }) => {
           userId: auth.session.user.id,
           mayLive: access.broadcast,
           mayStudioLive: access.studioBroadcast,
+          environment: judgingEnvironment(),
         }
       ),
       request

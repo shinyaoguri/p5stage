@@ -20,7 +20,9 @@ export function isGistId(value: string): boolean {
   return GIST_ID.test(value);
 }
 
-export type GistScope = import("@p5stage/shared").Environment | "local";
+/** 台帳に書く環境。Beta は本番の台帳に載る (`gistScope`)。 */
+export type GistScope =
+  Exclude<import("@p5stage/shared").Environment, "beta"> | "local";
 
 /** sketches s 用。移行 0070 より前の対応を受け入れるのは本番・手元だけ。 */
 export const GIST_IN_SCOPE =

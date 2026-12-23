@@ -60,6 +60,9 @@ export function authorChannelUrl(
     url.searchParams.set("user", String(release.userId));
     if (!release.mayLive) url.searchParams.set("live", "off");
     if (!release.mayStudioLive) url.searchParams.set("studioLive", "off");
+    if (release.environment !== undefined) {
+      url.searchParams.set("environment", release.environment);
+    }
   }
   return url.href;
 }
@@ -71,6 +74,15 @@ export interface AuthorRelease {
   readonly mayLive: boolean;
   /** スタジオの所属者に見せてよいか (選んだ回・自動の回・作業中の画像)。 */
   readonly mayStudioLive: boolean;
+  /** 判定した Worker の環境 (`release.ts` の `judgingEnvironment`)。 */
+  readonly environment?: string;
+}
+
+/** 宛先・覚え書きから、判定した環境の欄を読む。無い・読めない値なら欄ごと持たない。 */
+export function readEnvironment(value: unknown): { environment?: string } {
+  return typeof value === "string" && value !== ""
+    ? { environment: value }
+    : {};
 }
 
 /**
@@ -86,6 +98,7 @@ export function readAuthorReleaseFrom(url: string): AuthorRelease | null {
     userId,
     mayLive: query.get("live") !== "off",
     mayStudioLive: query.get("studioLive") !== "off",
+    ...readEnvironment(query.get("environment")),
   };
 }
 
@@ -297,6 +310,11 @@ export interface AuthorAttachment {
    */
   readonly mayLive?: boolean;
   readonly mayStudioLive?: boolean;
+  /**
+   * 上の許可を判定した Worker の環境 (ADR 1214)。Beta から来た接続は、DO の動く本番の段階では
+   * 判定し直さない (`release.ts` の `judgedHere`)。
+   */
+  readonly environment?: string;
 }
 
 /** 覚え書きを読む。形が違えば null (= 失効として扱われる)。 */
@@ -319,6 +337,7 @@ export function readAuthorAttachment(
     ...(typeof value.userId === "number" ? { userId: value.userId } : {}),
     mayLive: value.mayLive !== false,
     mayStudioLive: value.mayStudioLive !== false,
+    ...readEnvironment(value.environment),
   };
 }
 

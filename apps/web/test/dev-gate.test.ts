@@ -2,7 +2,10 @@
 import { environmentOrigins, type Environment } from "@p5stage/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { blockUnreleasedRequest } from "../src/lib/http/environment";
+import {
+  blockUnreleasedRequest,
+  clientSecretName,
+} from "../src/lib/http/environment";
 import { devGate, markDevResponse } from "../src/lib/release/dev-gate";
 import {
   SESSION_COOKIE,
@@ -32,11 +35,8 @@ function setup(name: Environment) {
     // 管理者は開発者を兼ねない (ADR 1136)。
     ADMIN_GITHUB_IDS: String(OTHER),
   });
-  if (name === "production") env.GITHUB_CLIENT_SECRET = "dummy";
-  else {
-    env.P5STAGE_ENVIRONMENT = name;
-    env[name.toUpperCase() + "_GITHUB_CLIENT_SECRET"] = "dummy";
-  }
+  if (name !== "production") env.P5STAGE_ENVIRONMENT = name;
+  env[clientSecretName(env.P5STAGE_ENVIRONMENT)] = "dummy";
   if (name === "dev") env.DEVELOPER_GITHUB_IDS = String(DEVELOPER);
 }
 

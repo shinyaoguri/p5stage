@@ -12,6 +12,8 @@
  * 段階も要る。公開作品の外へのライブはスタジオに頼らないので、スタジオを閉じても続く。
  */
 
+import { env } from "cloudflare:workers";
+
 import { jsonError } from "../http/api";
 import {
   canUseOperation,
@@ -58,6 +60,27 @@ export function liveAccess(
 /** 要求を持たない Durable Object からの判定。`userId` は接続を開いたときに確かめた利用者。 */
 export function liveAccessOf(userId: number): LiveAccess {
   return accessWith((operation) => canUseOperationAs(userId, operation));
+}
+
+/**
+ * この Worker の環境名。接続を Durable Object へ渡すときに、判定した環境として宛先に載せる。
+ * 手元も本番と同じ名前になるが、渡す側と受ける側が同じ Worker なので見分けなくてよい。
+ */
+export function judgingEnvironment(): string {
+  const name = (env as unknown as Record<string, unknown>).P5STAGE_ENVIRONMENT;
+  return typeof name === "string" ? name : "production";
+}
+
+/**
+ * その接続の段階を、この Worker で判定し直してよいか。
+ *
+ * Beta は本番の Worker の Durable Object を使う (ADR 1214)。DO から見えるのは本番の環境と本番の版の
+ * 段階の表なので、判定し直すと Beta だけの機能を断ってしまう。別の環境から来た接続は、繋いだときに
+ * その環境の Worker が下した判定に従い、段階の変更は繋ぎ直したときから効く。環境名の無い接続
+ * (前の版の Worker から) は、断る側に倒れるよう今までどおり判定する。
+ */
+export function judgedHere(environment: string | undefined): boolean {
+  return environment === undefined || environment === judgingEnvironment();
 }
 
 /**

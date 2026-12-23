@@ -7,10 +7,11 @@ function refuse(status: number): Response {
   });
 }
 
+/** Beta は本番と同じ OAuth アプリと、同じ値の secret を使う (ADR 1214)。 */
 export function clientSecretName(environment: unknown): string {
   if (environment === "dev") return "DEV_GITHUB_CLIENT_SECRET";
-  if (environment === "beta") return "BETA_GITHUB_CLIENT_SECRET";
-  if (environment === undefined) return "GITHUB_CLIENT_SECRET";
+  if (environment === "beta" || environment === undefined)
+    return "GITHUB_CLIENT_SECRET";
   throw new Error("不明な配信環境です");
 }
 
@@ -27,7 +28,8 @@ export function webEnvironment(values: Record<string, unknown>) {
     clientId.startsWith("UNPROVISIONED") ||
     typeof secret !== "string" ||
     !secret.trim() ||
-    values.GITHUB_CLIENT_SECRET !== undefined ||
+    // Dev に本番の secret が入っていたら、使わなくても止める。
+    (environment === "dev" && values.GITHUB_CLIENT_SECRET !== undefined) ||
     values.PUBLIC_STATS_ORIGIN !== "" ||
     values.PUBLIC_CF_WEB_ANALYTICS_TOKEN !== ""
   )

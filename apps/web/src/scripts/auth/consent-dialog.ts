@@ -6,7 +6,11 @@
  * どちらかが古いまま残る。
  */
 
-import { storageNotice, storageEnvironment } from "../sketch/storage-notice";
+import {
+  gistPolicyText,
+  storageEnvironment,
+  storageNotice,
+} from "../sketch/storage-notice";
 import { buildLoginHref } from "../../lib/session/return-to";
 import "../../styles/consent-dialog.css";
 import { frameDialog } from "../ui/dialog-frame";
@@ -36,8 +40,7 @@ export function buildConsentDialog(): HTMLDialogElement {
     "GitHub の gist 権限は、本番の作品を含む同一アカウントの全 Gist を読み書きできます。環境ごとにログインしても、誤操作やトークン流出の影響は他の環境に及ぶことがあります。";
 
   const policy = document.createElement("p");
-  policy.textContent =
-    "p5stage はこの環境の作品に登録された Gist だけを操作します。以前に取り込んだ作品も元の環境で扱います。";
+  policy.textContent = gistPolicyText(location.origin);
 
   const storage = document.createElement("p");
   storage.className = "account-consent-note";

@@ -1,4 +1,6 @@
 // #1146  配信前に scripts/check-environments.ts で環境と接続先を照合する。
+// 作品データは本番と共通で、動かす版だけが違う (ADR 1214)。D1・R2・Durable Objects・OAuth アプリは
+// wrangler.jsonc と同じものを指す。**この Worker の書き込みは本番のデータに届く。**
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "p5stage-web-beta",
@@ -45,18 +47,18 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "p5stage-beta",
-      "database_id": "UNPROVISIONED_BETA_D1",
+      "database_name": "p5stage",
+      "database_id": "f487a38f-365d-46d9-b150-ce53774b4fb3",
     },
   ],
   "r2_buckets": [
     {
       "binding": "CONTENT",
-      "bucket_name": "p5stage-content-beta",
+      "bucket_name": "p5stage-content",
     },
     {
       "binding": "BLOBS",
-      "bucket_name": "p5stage-assets-beta",
+      "bucket_name": "p5stage-assets",
     },
   ],
   "ratelimits": [
@@ -101,30 +103,26 @@
       },
     },
   ],
+  // 本番の Worker のクラスを使い、ライブの部屋と作者ごとの送信を 1 つに保つ。動くのは本番の版の
+  // コードなので、クラスの変更は Beta で先に試せない。自分のクラスを持たないので migrations も無い。
   "durable_objects": {
     "bindings": [
       {
         "name": "SKETCH_CHANNEL",
         "class_name": "SketchChannel",
+        "script_name": "p5stage-web",
       },
       {
         "name": "GIST_SYNC_QUEUE",
         "class_name": "GistSyncQueue",
+        "script_name": "p5stage-web",
       },
     ],
   },
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_sqlite_classes": ["SketchChannel"],
-    },
-    {
-      "tag": "v2",
-      "new_sqlite_classes": ["GistSyncQueue"],
-    },
-  ],
+  // 本番の Worker と同じ値を入れる。トークンの暗号鍵の元になるので、同じアプリの別の secret でも
+  // 互いのトークンを開けなくなる (ADR 0009)。
   "secrets": {
-    "required": ["BETA_GITHUB_CLIENT_SECRET"],
+    "required": ["GITHUB_CLIENT_SECRET"],
   },
   "vars": {
     "P5STAGE_ENVIRONMENT": "beta",
@@ -134,7 +132,7 @@
     "PUBLIC_SKETCH_ORIGIN_TEMPLATE": "https://s-{key}-beta.p5stage.org",
     "PUBLIC_CAST_RUN_ORIGIN_TEMPLATE": "https://c-{key}-beta.p5stage.org",
     "PUBLIC_ASSETS_ORIGIN": "https://assets-beta.p5stage.org",
-    "GITHUB_CLIENT_ID": "UNPROVISIONED_BETA_OAUTH",
+    "GITHUB_CLIENT_ID": "Ov23liIO80s6PkcxBQLI",
     "PUBLIC_STATS_ORIGIN": "",
     "PUBLIC_CF_WEB_ANALYTICS_TOKEN": "",
     "ADMIN_GITHUB_IDS": "",

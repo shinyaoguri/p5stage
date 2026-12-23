@@ -835,6 +835,131 @@ describe("判定は追加の条件", () => {
   });
 });
 
+/**
+ * Beta の Worker から、本番の Worker の Durable Object に繋ぐ (ADR 1214)。DO の中だけを本番の設定に
+ * 戻し、`production` を渡せば、段階の表も Beta より古い版に替える。
+ */
+async function fromBeta<T>(
+  run: () => Promise<T>,
+  production: () => void = () => undefined
+): Promise<T> {
+  const original = { ...env };
+  const enter = (values: Record<string, unknown>) => {
+    for (const key of Object.keys(env)) delete env[key];
+    Object.assign(env, values);
+  };
+  const beta = {
+    ...original,
+    ...environmentOrigins("beta"),
+    P5STAGE_ENVIRONMENT: "beta",
+    GITHUB_CLIENT_ID: "client",
+    GITHUB_CLIENT_SECRET: "dummy",
+    PUBLIC_STATS_ORIGIN: "",
+    PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
+    SKETCH_CHANNEL: {
+      idFromName: (name: string) => name,
+      get: () => ({
+        fetch: async (request: Request) => {
+          enter(original);
+          production();
+          try {
+            return await channel.fetch(request);
+          } finally {
+            enter(beta);
+          }
+        },
+      }),
+    },
+  };
+  enter(beta);
+  try {
+    return await run();
+  } finally {
+    enter(original);
+  }
+}
+
+describe("Beta の接続を受ける本番の Durable Object (ADR 1214)", () => {
+  /** ライブを Beta だけに提供する段階。 */
+  const BETA_ONLY = () => setPhases("beta", "beta");
+  beforeEach(BETA_ONLY);
+
+  it("Beta だけのライブを断らず、本番の接続と閲覧者には開かない", async () => {
+    const fan = await fromBeta(() => watch(OUTSIDER));
+    const author = await fromBeta(() => attend());
+    await start(author, "public");
+    expect(flags().live).toBe(true);
+    await channel.publish(NEXT, false);
+    expect(flags().live).toBe(true);
+    expect(fan.last("revision")).toMatchObject({ revision: NEXT });
+    expect(await fromBeta(() => headFor(OUTSIDER))).toBe(EDITING);
+    expect(await headFor(OUTSIDER)).toBe(FACE);
+    expect((await watch(OUTSIDER)).closed?.code).toBe(LIVE_BUSY_CODE);
+
+    author.close();
+    await channel.webSocketClose(asSocket(author));
+    await attend("public");
+    expect(flags()).toEqual(OFF);
+  });
+
+  it("本番の版の段階の表が Beta より古くても、Beta の判定に従う", async () => {
+    sql.exec("UPDATE sketches SET live_reactions = 1");
+    const older = () => setPhases("dev", "dev");
+    const fan = await fromBeta(() => watch(OUTSIDER), older);
+    BETA_ONLY();
+    const author = await fromBeta(() => attend(), older);
+    await start(author, "public");
+    await channel.publish(NEXT, false);
+    expect(flags().live).toBe(true);
+    await channel.webSocketMessage(asSocket(fan), reactionRequest("clap"));
+    expect(author.last("reaction")).toMatchObject({ kind: "clap" });
+    expect(fan.closed).toBeNull();
+  });
+
+  it("Beta が提供していなければ始めず、繋ぎ直した接続は Beta の新しい段階に従う", async () => {
+    const author = await fromBeta(() => attend());
+    await start(author, "public");
+    setPhases("beta", "dev");
+    // 繋いだままの接続には、繋ぎ直すまで効かない (Beta の配信は本番の DO を起こし直さない)。
+    await channel.publish(NEXT, false);
+    expect(flags().live).toBe(true);
+    author.close();
+    await channel.webSocketClose(asSocket(author));
+    const again = await fromBeta(() => attend());
+    await start(again, "public");
+    expect(flags()).toEqual(OFF);
+  });
+
+  it("外から来たクエリで、別の環境を名乗れない", async () => {
+    const author = await attend(
+      "public",
+      "?environment=beta&live=on&studioLive=on"
+    );
+    expect(flags()).toEqual(OFF);
+    expect(author.deserializeAttachment()).toMatchObject({
+      environment: "production",
+    });
+  });
+
+  it("環境名の無い接続 (前の版の Worker から) は、今までどおり判定する", async () => {
+    const author = await fromBeta(() => attend());
+    const older = author.deserializeAttachment() as Record<string, unknown>;
+    delete older.environment;
+    author.serializeAttachment(older);
+    await start(author, "public");
+    expect(flags()).toEqual(OFF);
+  });
+});
+
+it("閲覧の集計先を持たない Beta では、書かずに受け付ける", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const response = await fromBeta(() =>
+    call("[id]/view.ts", "POST", OUTSIDER, { userAgent: "Mozilla/5.0" })
+  );
+  expect(response.status).toBe(204);
+  expect(error).not.toHaveBeenCalled();
+});
+
 it("作者の接続にだけ作者の印が付く", async () => {
   expect((await watch(MEMBER)).tags).toEqual([]);
   expect((await attend()).tags).toEqual([AUTHOR_TAG]);

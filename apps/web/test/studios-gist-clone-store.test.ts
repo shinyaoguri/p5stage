@@ -365,15 +365,12 @@ describe("一覧に入る作品", () => {
     await add(A_WORK, MEMBER_A, "entry");
     await add(B_WORK, MEMBER_B, "entry");
     sqlite
-      .prepare("UPDATE sketches SET gist_environment='beta' WHERE id=?")
+      .prepare("UPDATE sketches SET gist_environment='dev' WHERE id=?")
       .run(A_WORK);
     expect(await listGistCloneTargets(db, STUDIO, OWNER, "dev")).toMatchObject({
       kind: "ok",
-      targets: [],
+      targets: [{ sketchId: A_WORK }],
     });
-    expect(await listGistCloneTargets(db, STUDIO, OWNER, "beta")).toMatchObject(
-      { kind: "ok", targets: [{ sketchId: A_WORK }] }
-    );
     expect(
       await listGistCloneTargets(db, STUDIO, OWNER, "production")
     ).toMatchObject({ kind: "ok", targets: [{ sketchId: B_WORK }] });

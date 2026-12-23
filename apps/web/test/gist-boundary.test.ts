@@ -12,7 +12,10 @@ import {
   attachGist,
   deleteSketch,
 } from "../src/lib/sketches/store";
-import { storageEnvironment } from "../src/scripts/sketch/storage-notice";
+import {
+  storageEnvironment,
+  storageNoticeText,
+} from "../src/scripts/sketch/storage-notice";
 import { writeGistTitle } from "../src/lib/sketches/gist-title";
 import { asD1, migratedSqlite } from "./helpers/sqlite-d1";
 
@@ -35,11 +38,8 @@ function useEnvironment(name: Environment) {
     PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
   });
   if (name !== "production") env.P5STAGE_ENVIRONMENT = name;
-  env[
-    name === "production"
-      ? "GITHUB_CLIENT_SECRET"
-      : name.toUpperCase() + "_GITHUB_CLIENT_SECRET"
-  ] = "dummy-" + name;
+  env[name === "dev" ? "DEV_GITHUB_CLIENT_SECRET" : "GITHUB_CLIENT_SECRET"] =
+    "dummy-" + name;
 }
 function database() {
   const db = migratedSqlite();
@@ -71,8 +71,8 @@ const title = {
   title: "New",
   aiInvolvement: null,
 };
-it("同じ作品と作者でも保存先は3件に分かれ、別環境の ID や台帳を渡しても GitHub に送らない", async () => {
-  const names = ["dev", "beta", "production"] as const;
+it("同じ作品と作者でも Dev と本番の保存先は分かれ、別環境の ID や台帳を渡しても GitHub に送らない", async () => {
+  const names = ["dev", "production"] as const;
   const saved = new Map<string, string>();
   const fetcher = vi.fn(async (_url: URL, init: RequestInit) => {
     expect(init.method).toBe("POST");
@@ -100,7 +100,7 @@ it("同じ作品と作者でも保存先は3件に分かれ、別環境の ID �
     expect(saved.get(created.id)).toContain("token-" + name);
     bindings.push({ db, name, gistId: created.id });
   }
-  expect(saved.size).toBe(3);
+  expect(saved.size).toBe(2);
   for (const source of bindings) {
     useEnvironment(source.name);
     env.DB = source.db;
@@ -130,9 +130,41 @@ it("同じ作品と作者でも保存先は3件に分かれ、別環境の ID �
       ).toBe(false);
     }
   }
-  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(fetcher).toHaveBeenCalledTimes(2);
 });
-it("移行前の対応は本番で維持し、Dev・Beta では採用しない", async () => {
+it("Beta は本番と同じ作品を扱い、Beta で作った作品も本番の作品として記録する", async () => {
+  const environmentOf = () =>
+    sqlite[0]!.prepare("SELECT gist_environment AS e FROM sketches").get()!.e;
+  for (const [first, second] of [
+    ["beta", "production"],
+    ["production", "beta"],
+  ] as const) {
+    const db = database();
+    useEnvironment(first);
+    await attachGist(db, id, ownerId, gistId, 2, gistScope());
+    expect(environmentOf()).toBe("production");
+    for (const name of [first, second]) {
+      useEnvironment(name);
+      env.DB = db;
+      const methods: string[] = [];
+      vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
+        methods.push(init.method!);
+        return Response.json(response(gistId));
+      });
+      await writeGistTitle(title);
+      expect(methods, name).toEqual(["GET", "PATCH"]);
+    }
+    // 同じ台帳を渡しても、Dev と手元からは扱えない。
+    useEnvironment("dev");
+    expect(await matchesGist(db, { id, ownerId, gistId })).toBe(false);
+    for (const key of Object.keys(env)) delete env[key];
+    env.PUBLIC_WEB_ORIGIN = "http://localhost:4321";
+    expect(gistScope()).toBe("local");
+    expect(await matchesGist(db, { id, ownerId, gistId })).toBe(false);
+    sqlite.shift()!.close();
+  }
+});
+it("移行前の対応は本番と Beta で維持し、Dev では採用しない", async () => {
   const db = database();
   sqlite[0]!.prepare("UPDATE sketches SET gist_id=?").run(gistId);
   for (const name of ["production", "dev", "beta"] as const) {
@@ -143,7 +175,7 @@ it("移行前の対応は本番で維持し、Dev・Beta では採用しない",
       methods.push(init.method!);
       return Response.json(response(gistId));
     });
-    if (name === "production") {
+    if (name !== "dev") {
       await writeGistTitle(title);
       expect(methods).toEqual(["GET", "PATCH"]);
     } else {
@@ -169,12 +201,12 @@ it("GitHub が違う所有者や ID を返した場合、タイトルを上書�
   }
 });
 
-it("Beta からコードだけを退避し、本番の別作品に保存しても双方の既存作品は変わらない", async () => {
-  const beta = database();
+it("Dev からコードだけを退避し、本番の別作品に保存しても双方の既存作品は変わらない", async () => {
+  const dev = database();
   const production = database();
-  useEnvironment("beta");
-  await attachGist(beta, id, ownerId, gistId, 2, gistScope());
-  const source = await getSketch(beta, id);
+  useEnvironment("dev");
+  await attachGist(dev, id, ownerId, gistId, 2, gistScope());
+  const source = await getSketch(dev, id);
   const code = response(gistId).files["sketch.js"].content;
   useEnvironment("production");
   const original = "b".repeat(32);
@@ -218,7 +250,7 @@ it("Beta からコードだけを退避し、本番の別作品に保存して�
     forkedFromSketchId: null,
   });
   expect(await getSketch(production, id)).toEqual(existing);
-  expect(await getSketch(beta, id)).toEqual(source);
+  expect(await getSketch(dev, id)).toEqual(source);
   expect(request).toHaveBeenCalledTimes(1);
 });
 
@@ -267,5 +299,16 @@ it("不正な環境設定で本番の保存先に切り替わらない", () => {
         environmentOrigins(name as Environment).PUBLIC_WEB_ORIGIN
       )
     )
-  ).toEqual(["Dev", "Beta", "本番"]);
+  ).toEqual(["Dev", "本番と共通", "本番"]);
+});
+
+it("Beta の案内は本番と同じ作品を扱うと伝え、別の環境への移し替えを勧めない", () => {
+  const text = (name: Environment) =>
+    storageNoticeText(environmentOrigins(name).PUBLIC_WEB_ORIGIN).join("");
+  expect(text("beta")).toContain("本番と同じ作品");
+  expect(text("beta")).not.toMatch(/この環境|別の環境/);
+  for (const name of ["dev", "production"] as const) {
+    expect(text(name)).not.toContain("本番と同じ作品");
+    expect(text(name)).toContain("別の環境では新規作品に貼り付け");
+  }
 });
