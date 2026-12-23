@@ -201,6 +201,7 @@ export {
   invertHomography,
   isConvexQuad,
   quadHomography,
+  rectQuad,
   transformPoint,
 } from "./cast-geometry";
 export type {
@@ -214,25 +215,25 @@ export type {
 } from "./cast-geometry";
 
 export {
-  CAST_ITEM_ID_PATTERN,
   CAST_MAPPING_VERSION,
   CAST_OUTPUT_OVERSHOOT,
   MAX_CAST_CANVAS_EDGE,
+  MAX_CAST_FACES,
   MAX_CAST_MASKS,
   MAX_CAST_MASK_POINTS,
-  MAX_CAST_SURFACES,
-  castMappingContract,
-  defaultCastMappingConfig,
-  parseCastMappingConfig,
-  sameCastMappingContract,
+  MAX_CAST_OUTPUTS,
+  MIN_CAST_MASK_POINTS,
+  defaultCastMapping,
+  defaultCastOutput,
+  parseCastMapping,
+  parseOutputLayout,
 } from "./cast-mapping";
 export type {
-  CastMappingConfig,
-  CastMappingContract,
-  CastMappingResult,
+  CastFace,
+  CastMapping,
   CastMask,
-  CastStageOutputs,
-  CastSurface,
+  CastOutput,
+  OutputLayout,
 } from "./cast-mapping";
 
 export {
@@ -243,8 +244,15 @@ export {
 } from "./environment";
 
 export {
-  RECEIVER_PATH,
   RECEIVER_STATES,
+  parseLayoutMessage,
   parseReceiverMessage,
+  readReceiverPlace,
+  receiverUrl,
 } from "./cast-receiver";
-export type { ReceiverMessage, ReceiverState } from "./cast-receiver";
+export type {
+  LayoutMessage,
+  ReceiverMessage,
+  ReceiverPlace,
+  ReceiverState,
+} from "./cast-receiver";

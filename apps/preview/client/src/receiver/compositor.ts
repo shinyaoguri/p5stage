@@ -2,18 +2,30 @@
  * 取り込んだ 1 枚の映像を、出力の面へ描く (#1213 / ADR 0081 決定 4)。
  *
  * **取り込み (`capture`) と合成 (`draw`) を分ける。** 作品の実行は主の窓の 1 つ、取り込みは出力窓
- * ごとに 1 描画 1 回で、面が増えて増えるのは四角形を描く回数だけ。面をどう作るか (四隅・マスク・
- * 映像のどこを切り出すか) は使う側が決める。
+ * ごとに 1 描画 1 回で、面とマスクが増えて増えるのは図形を描く回数だけ。どこに何を描くかは
+ * 使う側 (`frame.ts`) が決める。
  */
 
-import { quadHomography, type Quad, type Rect } from "@p5stage/shared";
+import {
+  quadHomography,
+  type Point,
+  type Quad,
+  type Rect,
+} from "@p5stage/shared";
 
 /** 出力の 1 面。 */
 export interface Face {
-  /** 映像のどこを映すか。映像全体を 0〜1 とした矩形 (左上が原点)。 */
+  /** 映像のどこを映すか。映像全体を 0〜1 とした矩形 (左上が原点)。はみ出した所は黒。 */
   readonly source: Rect;
   /** 出力のどこへ映すか (出力の画素、左上が原点)。 */
   readonly quad: Quad;
+}
+
+/** 1 描画で描くもの。面を並びの順に描き、その前にマスクを黒で塗る。 */
+export interface Picture {
+  readonly faces: readonly Face[];
+  /** 多角形の頂点 (出力の画素)。凹んでいてもよい。 */
+  readonly masks: readonly (readonly Point[])[];
 }
 
 const VERTEX = `#version 300 es
@@ -34,7 +46,21 @@ uniform sampler2D u_image;
 in vec2 v_uv;
 out vec4 color;
 void main() {
-  color = vec4(texture(u_image, v_uv).rgb, 1.0);
+  bool inside = v_uv == clamp(v_uv, 0.0, 1.0);
+  color = vec4(inside ? texture(u_image, v_uv).rgb : vec3(0.0), 1.0);
+}`;
+
+const MASK_VERTEX = `#version 300 es
+layout(location = 0) in vec2 a_at;
+void main() {
+  gl_Position = vec4(a_at, 0.0, 1.0);
+}`;
+
+const MASK_FRAGMENT = `#version 300 es
+precision highp float;
+out vec4 color;
+void main() {
+  color = vec4(0.0, 0.0, 0.0, 1.0);
 }`;
 
 /**
@@ -64,32 +90,54 @@ export function placement(
   ]);
 }
 
+function link(
+  gl: WebGL2RenderingContext,
+  vertex: string,
+  fragment: string
+): WebGLProgram {
+  const program = gl.createProgram();
+  for (const [type, text] of [
+    [gl.VERTEX_SHADER, vertex],
+    [gl.FRAGMENT_SHADER, fragment],
+  ] as const) {
+    const shader = gl.createShader(type);
+    if (shader === null) throw new Error("シェーダーを作れませんでした");
+    gl.shaderSource(shader, text);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(program) ?? "合成を始められません");
+  }
+  return program;
+}
+
+/** 合成に要る WebGL の設定。マスクの塗りにステンシルを使う。 */
+export const CONTEXT_OPTIONS: WebGLContextAttributes = {
+  alpha: false,
+  antialias: false,
+  stencil: true,
+};
+
 export class Compositor {
   readonly #gl: WebGL2RenderingContext;
+  readonly #image: WebGLProgram;
+  readonly #mask: WebGLProgram;
   readonly #place: WebGLUniformLocation | null;
   readonly #source: WebGLUniformLocation | null;
 
   /** WebGL を使えなければ投げる。 */
   constructor(gl: WebGL2RenderingContext) {
     this.#gl = gl;
-    const program = gl.createProgram();
-    for (const [type, text] of [
-      [gl.VERTEX_SHADER, VERTEX],
-      [gl.FRAGMENT_SHADER, FRAGMENT],
-    ] as const) {
-      const shader = gl.createShader(type);
-      if (shader === null) throw new Error("シェーダーを作れませんでした");
-      gl.shaderSource(shader, text);
-      gl.compileShader(shader);
-      gl.attachShader(program, shader);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(program) ?? "合成を始められません");
-    }
-    gl.useProgram(program);
-    this.#place = gl.getUniformLocation(program, "u_place");
-    this.#source = gl.getUniformLocation(program, "u_source");
+    this.#image = link(gl, VERTEX, FRAGMENT);
+    this.#mask = link(gl, MASK_VERTEX, MASK_FRAGMENT);
+    this.#place = gl.getUniformLocation(this.#image, "u_place");
+    this.#source = gl.getUniformLocation(this.#image, "u_source");
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -105,8 +153,8 @@ export class Compositor {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
   }
 
-  /** 取り込んだ映像を面に描く。面が無ければ黒のまま。 */
-  draw(faces: readonly Face[]): void {
+  /** 取り込んだ映像を面に描き、マスクで塗る。面が無ければ黒のまま。 */
+  draw({ faces, masks }: Picture): void {
     const gl = this.#gl;
     const output = {
       width: gl.drawingBufferWidth,
@@ -114,7 +162,9 @@ export class Compositor {
     };
     gl.viewport(0, 0, output.width, output.height);
     gl.clearColor(0, 0, 0, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+
+    gl.useProgram(this.#image);
     for (const { source, quad } of faces) {
       const matrix = placement(quad, output);
       if (matrix === null) continue;
@@ -128,5 +178,38 @@ export class Compositor {
       );
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
+
+    if (masks.length === 0) return;
+    gl.useProgram(this.#mask);
+    gl.enable(gl.STENCIL_TEST);
+    for (const points of masks) this.#paint(points, output);
+    gl.disable(gl.STENCIL_TEST);
+  }
+
+  /**
+   * 多角形を黒で塗る。扇形に分けた三角形が奇数回重なる所が多角形の中なので、まず重なりの偶奇を
+   * ステンシルに描き、次に奇数の所だけを塗りながら 0 に戻す。凹んだ形も分割せずに塗れる。
+   */
+  #paint(points: readonly Point[], output: { width: number; height: number }) {
+    const gl = this.#gl;
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array(
+        points.flatMap(({ x, y }) => [
+          (x / output.width) * 2 - 1,
+          1 - (y / output.height) * 2,
+        ])
+      ),
+      gl.STREAM_DRAW
+    );
+    gl.colorMask(false, false, false, false);
+    gl.stencilFunc(gl.ALWAYS, 0, 1);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT);
+    gl.drawArrays(gl.TRIANGLE_FAN, 0, points.length);
+
+    gl.colorMask(true, true, true, true);
+    gl.stencilFunc(gl.EQUAL, 1, 1);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO);
+    gl.drawArrays(gl.TRIANGLE_FAN, 0, points.length);
   }
 }

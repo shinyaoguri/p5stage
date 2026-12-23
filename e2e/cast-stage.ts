@@ -96,8 +96,10 @@ export async function relayCastApi(
 }
 
 /** Cast の操作画面を開き、ログインが確かめられるまで待つ。 */
-export async function openConsole(page: Page): Promise<void> {
-  await page.goto(`${CAST_ORIGIN}/`);
+export async function openConsole(page: Page, stage?: string): Promise<void> {
+  await page.goto(
+    `${CAST_ORIGIN}/${stage === undefined ? "" : `?stage=${stage}`}`
+  );
   await expect(page.locator("#cast-session")).toContainText(
     "ログインしています"
   );
@@ -116,32 +118,42 @@ export async function startInNewOutput(page: Page): Promise<Page> {
   return popup;
 }
 
+/** 窓の中の位置。幅と高さを 1 とした割合。 */
+export type Spot = readonly [x: number, y: number];
+
 /**
- * 窓に実際に出ている色 (中央の画素)。
+ * 窓に実際に出ている色。
  *
  * `page.screenshot()` は中の文書すべてに準備を頼むので、作品が止まらなくなると返らない。ブラウザが
  * 合成した絵を直に受け取る。
  */
-export async function shownColor(page: Page): Promise<string> {
+export async function shownColors(
+  page: Page,
+  spots: readonly Spot[]
+): Promise<string[]> {
   const session = await page.context().newCDPSession(page);
   try {
     const { data } = await session.send("Page.captureScreenshot", {
       format: "png",
     });
-    const image = sharp(Buffer.from(data, "base64"));
-    const { width, height } = await image.metadata();
-    const pixel = await image
-      .extract({
-        left: Math.floor(width / 2),
-        top: Math.floor(height / 2),
-        width: 1,
-        height: 1,
-      })
+    const { data: pixels, info } = await sharp(Buffer.from(data, "base64"))
       .removeAlpha()
       .raw()
-      .toBuffer();
-    return [...pixel].join(",");
+      .toBuffer({ resolveWithObject: true });
+    return spots.map(([x, y]) => {
+      const at =
+        (Math.floor(info.height * y) * info.width +
+          Math.floor(info.width * x)) *
+        info.channels;
+      return [...pixels.subarray(at, at + 3)].join(",");
+    });
   } finally {
     await session.detach();
   }
+}
+
+/** 窓の中央に出ている色。 */
+export async function shownColor(page: Page): Promise<string> {
+  const [color] = await shownColors(page, [[0.5, 0.5]]);
+  return color!;
 }

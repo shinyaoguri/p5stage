@@ -1,0 +1,171 @@
+/** マッピングの編集 (#1225)。どう触っても、持っている設定は映せる形のままであること。 */
+
+import {
+  MAX_CAST_FACES,
+  MAX_CAST_MASK_POINTS,
+  isConvexQuad,
+  parseCastMapping,
+} from "@p5stage/shared";
+import { describe, expect, it, vi } from "vitest";
+
+import { MappingEditor } from "../src/scripts/cast/mapping";
+import { mappingNudge } from "../src/scripts/cast/shortcut";
+
+const HD = { width: 1920, height: 1080 };
+const setUp = (sizes = [HD]) => {
+  const onChange = vi.fn();
+  return { editor: new MappingEditor(HD, sizes, onChange), onChange };
+};
+
+describe("四隅", () => {
+  it("選んだ隅だけを動かし、変わったことを知らせる", () => {
+    const { editor, onChange } = setUp();
+    editor.selectPoint(1);
+    editor.movePoint({ x: 1500, y: 200 });
+    editor.nudge({ x: -1, y: 0 });
+    expect(editor.face!.quad).toEqual({
+      topLeft: { x: 0, y: 0 },
+      topRight: { x: 1499, y: 200 },
+      bottomRight: { x: 1920, y: 1080 },
+      bottomLeft: { x: 0, y: 1080 },
+    });
+    expect(onChange).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    { x: 1900, y: 1070 },
+    { x: 5000, y: 5000 },
+    { x: -9999, y: 0 },
+    { x: NaN, y: 0 },
+  ])("%o へ引いても、凸で範囲の中に留まる", (to) => {
+    const { editor } = setUp();
+    editor.movePoint(to);
+    expect(isConvexQuad(editor.face!.quad)).toBe(true);
+    expect(parseCastMapping(editor.mapping)).not.toBeNull();
+  });
+
+  it("1 点に寄せても潰れきらない", () => {
+    const { editor } = setUp();
+    for (let round = 0; round < 60; round += 1) {
+      editor.selectPoint(round % 4);
+      editor.movePoint({ x: 960, y: 540 });
+    }
+    expect(parseCastMapping(editor.mapping)).not.toBeNull();
+  });
+
+  it("四隅を戻しても、切り出しは残す", () => {
+    const { editor } = setUp();
+    editor.setSource({ width: 960 });
+    editor.movePoint({ x: 300, y: 300 });
+    editor.resetQuad();
+    expect(editor.face!.quad.topLeft).toEqual({ x: 0, y: 0 });
+    expect(editor.face!.source.width).toBe(960);
+  });
+});
+
+describe("切り出し", () => {
+  it("仮想キャンバスからはみ出す分は縮める", () => {
+    const { editor } = setUp();
+    editor.setSource({ x: 960 });
+    expect(editor.face!.source).toEqual({
+      x: 960,
+      y: 0,
+      width: 960,
+      height: 1080,
+    });
+    editor.setSource({ y: 9999, height: -5 });
+    expect(editor.face!.source).toEqual({
+      x: 960,
+      y: 1079,
+      width: 960,
+      height: 1,
+    });
+  });
+});
+
+describe("面とマスク", () => {
+  it("足したものを選び、消したら最初の面に戻る。最後の 1 面は消せない", () => {
+    const { editor } = setUp();
+    editor.addFace();
+    expect(editor.selection).toMatchObject({ kind: "face", index: 1 });
+    editor.addMask();
+    expect(editor.selection).toMatchObject({ kind: "mask", index: 0 });
+    editor.removeItem();
+    expect(editor.selection).toMatchObject({ kind: "face", index: 0 });
+    editor.removeItem();
+    editor.removeItem();
+    expect(editor.output.faces).toHaveLength(1);
+    expect(editor.output.masks).toHaveLength(0);
+  });
+
+  it("上限を越えて足さず、選んでいるものも変えない", () => {
+    const { editor } = setUp();
+    for (let i = 0; i < MAX_CAST_FACES + 3; i += 1) editor.addFace();
+    expect(editor.output.faces).toHaveLength(MAX_CAST_FACES);
+    expect(editor.selection.index).toBe(MAX_CAST_FACES - 1);
+
+    editor.addMask();
+    for (let i = 0; i < MAX_CAST_MASK_POINTS + 3; i += 1) editor.addPoint();
+    expect(editor.mask).toHaveLength(MAX_CAST_MASK_POINTS);
+  });
+
+  it("頂点を足し引きし、3 つより減らさない。凹んだ形にもできる", () => {
+    const { editor } = setUp();
+    editor.addMask();
+    editor.addPoint();
+    expect(editor.mask).toHaveLength(5);
+    expect(editor.mask![1]).toEqual({ x: 960, y: 405 });
+    editor.movePoint({ x: 960, y: 600 });
+    expect(editor.mask![1]).toEqual({ x: 960, y: 600 });
+    for (let i = 0; i < 5; i += 1) editor.removePoint();
+    expect(editor.mask).toHaveLength(3);
+  });
+});
+
+describe("出力", () => {
+  it("出力ごとに別々に持ち、ステージを開くと並びと大きさを合わせる", () => {
+    const { editor } = setUp();
+    editor.movePoint({ x: 100, y: 100 });
+    editor.setOutputs([HD, { width: 1280, height: 800 }]);
+    expect(editor.mapping.outputs).toHaveLength(2);
+    // 大きさの同じ出力は、先に合わせた形を残す。
+    expect(editor.face!.quad.topLeft).toEqual({ x: 100, y: 100 });
+
+    editor.selectOutput(1);
+    editor.addMask();
+    expect(editor.layout(0).output.masks).toHaveLength(0);
+    expect(editor.layout(1).output.masks).toHaveLength(1);
+
+    editor.setOutputs([{ width: 800, height: 600 }]);
+    expect(editor.selection.output).toBe(0);
+    expect(editor.face!.quad.topLeft).toEqual({ x: 0, y: 75 });
+  });
+
+  it("合わせ方は全体で 1 つ", () => {
+    const { editor } = setUp([HD, HD]);
+    editor.setFit("cover");
+    expect(editor.layout(0).fit).toBe("cover");
+    expect(editor.layout(1).fit).toBe("cover");
+  });
+});
+
+describe("矢印キー", () => {
+  const key = (change: object) =>
+    mappingNudge({
+      key: "ArrowUp",
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      isComposing: false,
+      target: { closest: () => null },
+      ...change,
+    });
+
+  it("修飾キー付きと入力欄の中では動かさない", () => {
+    expect(key({})).toEqual({ x: 0, y: -1 });
+    expect(key({ key: "a" })).toBeNull();
+    expect(key({ metaKey: true })).toBeNull();
+    expect(key({ target: { closest: () => ({}) } })).toBeNull();
+  });
+});

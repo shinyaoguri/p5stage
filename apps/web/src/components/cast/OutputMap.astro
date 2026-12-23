@@ -1,0 +1,108 @@
+---
+/**
+ * 出力 1 台ぶんの枠 (#1225。骨格は #873 の案 D)。合成後の絵を映し、選んだ面の四隅かマスクの頂点を
+ * つまみで動かす。絵は使い捨ての実行オリジンの受け側が描き、この画面では他者のコードを動かさない。
+ */
+---
+
+<div class="output-map" data-map="map" hidden>
+  <div
+    class="output-map-box"
+    data-map="box"
+    role="group"
+    aria-label="出力の上の位置"
+  >
+    <div class="output-map-picture" data-map="picture"></div>
+    <svg
+      class="output-map-lines"
+      data-map="lines"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    ></svg>
+    <div data-map="handles"></div>
+  </div>
+</div>
+
+<style>
+  .output-map {
+    display: grid;
+    container-type: size;
+    place-items: center;
+    overflow: hidden;
+    background: var(--ink);
+    user-select: none;
+  }
+
+  .output-map[hidden] {
+    display: none;
+  }
+
+  /* つまみが縁に掛かるぶんと、出力の外へ出した隅のぶんの余白を取る */
+  .output-map-box {
+    position: relative;
+    width: min(
+      100cqi - var(--unit) * 8,
+      (100cqb - var(--unit) * 8) * var(--output-ratio, 1.7778)
+    );
+    aspect-ratio: var(--output-ratio, 1.7778);
+    outline: var(--stroke-rule) dashed var(--muted);
+  }
+
+  .output-map-picture,
+  .output-map-picture :global(.cast-receiver),
+  .output-map-lines {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: none;
+  }
+
+  :global([data-black]) .output-map-picture {
+    visibility: hidden;
+  }
+
+  .output-map-lines {
+    overflow: visible;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1;
+    pointer-events: none;
+  }
+
+  .output-map-lines :global(polygon) {
+    vector-effect: non-scaling-stroke;
+  }
+
+  .output-map-lines :global([data-kind="mask"]) {
+    stroke-dasharray: 4 4;
+  }
+
+  .output-map-lines :global([data-selected]) {
+    stroke: var(--accent);
+    stroke-width: 1.5;
+  }
+
+  .output-map-box :global(.output-map-handle) {
+    position: absolute;
+    width: calc(var(--unit) * 3);
+    height: calc(var(--unit) * 3);
+    padding: 0;
+    border: var(--stroke) solid var(--accent);
+    border-radius: 0;
+    background: transparent;
+    cursor: move;
+    transform: translate(-50%, -50%);
+    touch-action: none;
+  }
+
+  .output-map-box :global(.output-map-handle[aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+
+  .output-map-box :global(.output-map-handle:focus-visible) {
+    outline: var(--focus-width) solid var(--fg);
+    outline-offset: 2px;
+  }
+</style>

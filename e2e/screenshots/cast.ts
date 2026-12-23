@@ -35,6 +35,18 @@ const SHOTS = [
     file: "cast-blackout.webp",
     caption: "Cast — 暗転、暗転したままの差し替え、復帰、終了 #1213",
   },
+  {
+    file: "cast-mapping.png",
+    caption: "Cast — マッピング。面 2 つの四隅とマスクを合わせている画面 #1225",
+  },
+  {
+    file: "cast-mapped-output.png",
+    caption: "Cast — 合わせた形で映している出力窓。面の外とマスクは黒 #1225",
+  },
+  {
+    file: "cast-mapping-drag.webp",
+    caption: "Cast — 四隅とマスクの頂点を引いて合わせる #1225",
+  },
 ] as const;
 
 const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
@@ -135,6 +147,59 @@ function scenes(): void {
       await page.waitForTimeout(800);
       await saveMotion(page, info, {
         file: "cast-blackout.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("Cast のマッピング @shots", async ({ browser }, info) => {
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: info.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const page = await context.newPage();
+      const started = Date.now();
+      await page.goto("/edit");
+      await login(page);
+      const work = await createWork(page, "tidal-orbit", "public", orbit(190));
+      await relayCastApi(page);
+      await openConsole(page);
+      await selectWork(page, work);
+      const output = await startInNewOutput(page);
+      await page.locator('[data-panel-toggle="mapping"]').click();
+      const tool = (name: string) => page.locator(`[data-map="${name}"]`);
+      const box = (await tool("box").boundingBox())!;
+      const drag = async (name: string, x: number, y: number) => {
+        await page.getByRole("button", { name, exact: true }).hover();
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width * x, box.y + box.height * y, {
+          steps: 25,
+        });
+        await page.mouse.up();
+        await page.waitForTimeout(200);
+      };
+      await settle(page);
+
+      const from = (Date.now() - started) / 1000;
+      await page.waitForTimeout(500);
+      await drag("右上", 0.46, 0.2);
+      await drag("右下", 0.46, 0.8);
+      await tool("add-face").click();
+      await drag("左上", 0.54, 0.2);
+      await drag("左下", 0.54, 0.8);
+      await tool("add-mask").click();
+      await drag("頂点 1", 0.36, 0.44);
+      await drag("頂点 2", 0.66, 0.34);
+      await page.waitForTimeout(800);
+      await page.screenshot({ path: shotPath("cast-mapping.png") });
+      await output.screenshot({ path: shotPath("cast-mapped-output.png") });
+      await saveMotion(page, info, {
+        file: "cast-mapping-drag.webp",
         from,
         clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
       });

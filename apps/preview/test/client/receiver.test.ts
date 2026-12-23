@@ -1,4 +1,10 @@
-import type { Quad } from "@p5stage/shared";
+import {
+  defaultCastOutput,
+  envelope,
+  rectQuad,
+  type OutputLayout,
+  type Quad,
+} from "@p5stage/shared";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -13,7 +19,12 @@ import {
   placement,
   type Face,
 } from "../../client/src/receiver/compositor";
-import { renderFrame, wholeOutput } from "../../client/src/receiver/frame";
+import {
+  mappedPicture,
+  renderFrame,
+  wholePicture,
+} from "../../client/src/receiver/frame";
+import { LayoutInbox } from "../../client/src/receiver/layout-inbox";
 
 /** 偽の文書の要素。canvas は大きさ、iframe は中の文書を持つ。 */
 interface FakeCanvas {
@@ -121,24 +132,37 @@ const canvas = {} as HTMLCanvasElement;
 const size = { width: 640, height: 360 };
 
 describe("取り込みと合成", () => {
-  it.each([1, 16])("面が %i 枚でも取り込みは 1 描画に 1 回", (count) => {
-    const { gl, count: calls } = fakeGl();
-    const compositor = new Compositor(gl);
-    const [whole] = wholeOutput(size, { width: 1920, height: 1080 });
-    const faces = Array.from({ length: count }, (): Face => whole!);
-    const current = vi.fn(() => ({ canvas, size }));
+  it.each([1, 16])(
+    "面とマスクが %i 個ずつでも取り込みは 1 描画に 1 回",
+    (count) => {
+      const { gl, count: calls } = fakeGl();
+      const compositor = new Compositor(gl);
+      const [whole] = wholePicture(size, { width: 1920, height: 1080 }).faces;
+      const faces = Array.from({ length: count }, (): Face => whole!);
+      const mask = [
+        { x: 0, y: 0 },
+        { x: 9, y: 0 },
+        { x: 0, y: 9 },
+      ];
+      const masks = Array.from({ length: count }, () => mask);
+      const current = vi.fn(() => ({ canvas, size }));
 
-    expect(renderFrame({ current }, compositor, () => faces)).toBe("showing");
-    expect(current).toHaveBeenCalledTimes(1);
-    expect(calls("texImage2D")).toBe(1);
-    expect(calls("drawArrays")).toBe(count);
-  });
+      expect(
+        renderFrame({ current }, compositor, () => ({ faces, masks }))
+      ).toBe("showing");
+      expect(current).toHaveBeenCalledTimes(1);
+      expect(calls("texImage2D")).toBe(1);
+      // 面は 1 回、マスクは重なりを数えるのと塗るのとで 2 回。
+      expect(calls("drawArrays")).toBe(count * 3);
+    }
+  );
 
   it("canvas が無い・読めないときは黒だけを描く", () => {
     const draw = vi.fn();
-    const faces = () => wholeOutput(size, size);
+    const whole = () => wholePicture(size, size);
+    const nothing = { faces: [], masks: [] };
     expect(
-      renderFrame({ current: () => null }, { capture: vi.fn(), draw }, faces)
+      renderFrame({ current: () => null }, { capture: vi.fn(), draw }, whole)
     ).toBe("waiting");
     const capture = () => {
       throw new DOMException("", "SecurityError");
@@ -147,17 +171,17 @@ describe("取り込みと合成", () => {
       renderFrame(
         { current: () => ({ canvas, size }) },
         { capture, draw },
-        faces
+        whole
       )
     ).toBe("blocked");
-    expect(draw.mock.calls).toEqual([[[]], [[]]]);
+    expect(draw.mock.calls).toEqual([[nothing], [nothing]]);
   });
 
   it("全体を、縦横比を保って出力の中央に置く", () => {
-    const [face] = wholeOutput(
+    const [face] = wholePicture(
       { width: 100, height: 100 },
       { width: 1920, height: 1080 }
-    );
+    ).faces;
     expect(face!.quad.topLeft).toEqual({ x: 420, y: 0 });
     expect(face!.quad.bottomRight).toEqual({ x: 1500, y: 1080 });
   });
@@ -190,5 +214,115 @@ describe("取り込みと合成", () => {
     expect(
       placement({ ...quad, topRight: quad.bottomLeft }, output)
     ).toBeNull();
+  });
+});
+
+const HD = { width: 1920, height: 1080 };
+const layoutOf = (change: Partial<OutputLayout> = {}): OutputLayout => ({
+  canvas: HD,
+  fit: "contain",
+  output: defaultCastOutput(HD, HD),
+  ...change,
+});
+
+describe("合わせた並び", () => {
+  const square = { width: 500, height: 500 };
+
+  it.each([
+    // 正方形の作品は、高さ 1080 に収めて左右が余る。
+    ["contain", { x: -7 / 18, y: 0, width: 16 / 9, height: 1 }],
+    // 幅 1920 に広げて上下が切れる。
+    ["cover", { x: 0, y: 7 / 32, width: 1, height: 9 / 16 }],
+    ["stretch", { x: 0, y: 0, width: 1, height: 1 }],
+  ] as const)("大きさの違う作品を %s で合わせる", (fit, expected) => {
+    const [face] = mappedPicture(layoutOf({ fit }), square, HD).faces;
+    for (const edge of ["x", "y", "width", "height"] as const) {
+      expect(face!.source[edge]).toBeCloseTo(expected[edge], 6);
+    }
+  });
+
+  it("切り出しは映像の割合に、四隅とマスクは窓の画素に直す", () => {
+    const output = {
+      size: { width: 1280, height: 800 },
+      faces: [
+        {
+          source: { x: 960, y: 0, width: 960, height: 540 },
+          quad: rectQuad({ x: 0, y: 0, width: 640, height: 400 }),
+        },
+      ],
+      masks: [
+        [
+          { x: 0, y: 0 },
+          { x: 1280, y: 0 },
+          { x: 1280, y: 800 },
+        ],
+      ],
+    };
+    // 半分の大きさで、横に 100 画素ずつ余る窓。
+    const { faces, masks } = mappedPicture(layoutOf({ output }), HD, {
+      width: 840,
+      height: 400,
+    });
+    expect(faces).toEqual([
+      {
+        source: { x: 0.5, y: 0, width: 0.5, height: 0.5 },
+        quad: rectQuad({ x: 100, y: 0, width: 320, height: 200 }),
+      },
+    ]);
+    expect(masks).toEqual([
+      [
+        { x: 100, y: 0 },
+        { x: 740, y: 0 },
+        { x: 740, y: 400 },
+      ],
+    ]);
+  });
+});
+
+describe("並びの受け口", () => {
+  const cast = "https://cast.example";
+  const sender = {} as Window;
+  const layout = layoutOf();
+  const event = {
+    isTrusted: true,
+    origin: cast,
+    source: sender,
+    data: envelope({ type: "layout", layout }),
+  };
+
+  it("cast の操作画面から届いた並びを読む", () => {
+    const inbox = new LayoutInbox(cast, sender);
+    expect(inbox.latest).toBeNull();
+    inbox.receive(event);
+    expect(inbox.latest).toEqual(layout);
+  });
+
+  it("作ったイベント・別のオリジン・別の窓からの知らせを読まない", () => {
+    const inbox = new LayoutInbox(cast, sender);
+    inbox.receive({ ...event, isTrusted: false });
+    inbox.receive({ ...event, origin: "https://c-key.example" });
+    inbox.receive({ ...event, source: {} as Window });
+    inbox.receive({ ...event, source: null });
+    expect(inbox.latest).toBeNull();
+  });
+
+  it("映せない並びは捨て、直前の並びを保つ", () => {
+    const inbox = new LayoutInbox(cast, sender);
+    inbox.receive(event);
+    const [face] = layout.output.faces;
+    const broken = {
+      ...layout,
+      output: {
+        ...layout.output,
+        faces: [
+          { ...face, quad: { ...face!.quad, topLeft: { x: 1900, y: 1070 } } },
+        ],
+      },
+    };
+    inbox.receive({
+      ...event,
+      data: envelope({ type: "layout", layout: broken }),
+    });
+    expect(inbox.latest).toEqual(layout);
   });
 });
