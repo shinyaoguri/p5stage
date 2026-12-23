@@ -421,6 +421,8 @@ function scenes() {
       await settle(page);
       await app.screenshot({ path: shotPath("stage-editor-point.png") });
       await app.locator('button[data-code="A"]').click();
+      // 基準線の両側に出る候補を、1 枚に収める。
+      await app.locator('[data-part="views"]').selectOption("top");
       await panel.getByText("距離から位置を求める").click();
       await settle(page);
       const from = (Date.now() - started) / 1000;

@@ -1444,6 +1444,10 @@ const id = (name: string) => `stage-editor-${name}`;
     text-overflow: ellipsis;
   }
 
+  .se-inspector :global(label:has(select[data-k]) > span) {
+    flex: none;
+  }
+
   .se-inspector :global([data-k="distance"]),
   .se-inspector :global([data-k="level"]) {
     flex: 0 0 5.5em;
@@ -1451,7 +1455,7 @@ const id = (name: string) => `stage-editor-${name}`;
     margin-left: auto;
   }
 
-  .se-inspector :global(.se-text) {
+  .se-inspector :global(input.se-text) {
     font-family: inherit;
     text-align: left;
   }
@@ -1475,6 +1479,10 @@ const id = (name: string) => `stage-editor-${name}`;
     align-items: baseline;
     gap: calc(var(--unit) / 2);
     font-size: var(--text-label);
+  }
+
+  .se-inspector :global(.se-candidates b) {
+    flex: none;
   }
 
   .se-inspector :global(fieldset) {

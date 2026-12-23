@@ -916,6 +916,9 @@ test.describe("部屋の追加・編集・削除 (#1124)", () => {
     await expect(part(app, "views")).toHaveValue("focus");
   });
 
+});
+
+test.describe("基準点と、測った距離からの配置 (#1130)", () => {
   test("部屋のないステージで5点を登録し、2点からの距離で箱の角を実物の側に合わせる", async ({
     page,
   }) => {
@@ -970,8 +973,8 @@ test.describe("部屋の追加・編集・削除 (#1124)", () => {
     const choices = measured(app).locator('input[type="radio"]');
     await expect(choices).toHaveCount(2);
     await expect(measured(app).locator("fieldset label")).toContainText([
-      /点1 から 点2 の向きに 1\.80 m、[左右]へ 2\.40 m、床から 0\.00 m/,
-      /点1 から 点2 の向きに 1\.80 m、[左右]へ 2\.40 m、床から 0\.00 m/,
+      /候補1点1 から 点2 の向きに 1\.80 m、[左右]へ 2\.40 m、床から 0\.00 m/,
+      /候補2点1 から 点2 の向きに 1\.80 m、[左右]へ 2\.40 m、床から 0\.00 m/,
     ]);
     // 側を選んで押すまで、箱も版も動かない。
     const apply = app.locator("[data-measure-apply]");

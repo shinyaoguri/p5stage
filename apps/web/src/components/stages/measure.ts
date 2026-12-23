@@ -377,7 +377,7 @@ export function mountMeasure(
       add(
         row,
         radio,
-        text("b", String(i + 1)),
+        text("b", `候補${i + 1}`),
         text("span", describe(c.pos, used[0]!, used[1]!))
       );
       add(list, row);
@@ -387,7 +387,7 @@ export function mountMeasure(
       lines.push(
         text(
           "p",
-          "当てはまる位置が2つあります。模型の 1 と 2 を見比べて、実物の側を選んでください。測った点の線や面から外れた点を足すと、1つに決まります。",
+          "当てはまる位置が2つあります。模型の候補1と候補2を見比べて、実物の側を選んでください。測った点の線や面から外れた点を足すと、1つに決まります。",
           "se-callout"
         )
       );
@@ -446,7 +446,8 @@ export function mountMeasure(
       const line = new THREE.LineSegments(
         new THREE.BufferGeometry().setFromPoints(ends),
         new THREE.LineBasicMaterial({
-          color: new THREE.Color(view.token("--accent")),
+          // プロジェクタの光線は台ごとの色なので、どの色とも重ならない白にする。
+          color: new THREE.Color(view.token("--paper")),
           depthTest: false,
           transparent: true,
         })
@@ -465,7 +466,7 @@ export function mountMeasure(
     if (!chosen || gap(from, chosen) >= 0.0005)
       tag("測った場所", from, "--ink", "--paper");
     candidates.forEach((c, i) =>
-      tag(String(i + 1), c.pos, "--accent", "--on-accent")
+      tag(`候補${i + 1}`, c.pos, "--accent", "--on-accent")
     );
   }
 
