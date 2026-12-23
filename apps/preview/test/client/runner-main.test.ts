@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CHANNEL, PROTOCOL_VERSION, envelope } from "@p5stage/shared";
+import {
+  CHANNEL,
+  PROTOCOL_VERSION,
+  envelope,
+  environmentOrigins,
+} from "@p5stage/shared";
 
 const WEB_ORIGIN = "https://web.example";
 
@@ -8,7 +13,7 @@ const WEB_ORIGIN = "https://web.example";
  * ランナーの入口は読み込むと動き出すので、触る分だけの文書を先に置いてから読み込む。
  * 返すのは、ランナーが本体へ送ったものと、ランナーへメッセージを届ける関数。
  */
-async function startRunner() {
+async function startRunner(embedder = WEB_ORIGIN) {
   const sent: { message: unknown; target: string }[] = [];
   const listeners: ((event: unknown) => void)[] = [];
   const parent = {
@@ -26,7 +31,7 @@ async function startRunner() {
     visibilityState: "visible",
     body: { appendChild: () => undefined },
     createElement: frame,
-    querySelector: () => ({ content: WEB_ORIGIN }),
+    querySelector: () => ({ content: embedder }),
   });
   vi.stubGlobal("window", {
     parent,
@@ -43,7 +48,7 @@ async function startRunner() {
     source?: unknown;
   }) => {
     for (const listener of listeners) {
-      listener({ origin: WEB_ORIGIN, source: parent, ...event });
+      listener({ origin: embedder, source: parent, ...event });
     }
   };
   return { sent, deliver };
@@ -81,4 +86,23 @@ describe("ランナーの生存確認 (#586)", () => {
     deliver({ data: ping, source: {} });
     expect(sent).toHaveLength(1);
   });
+});
+
+describe("埋め込む親の環境と用途 (#1203)", () => {
+  const environments = ["production", "dev", "beta"] as const;
+  const faces = ["PUBLIC_WEB_ORIGIN", "PUBLIC_CAST_ORIGIN"] as const;
+  const parents = environments.flatMap((name) =>
+    faces.map((face) => environmentOrigins(name)[face])
+  );
+
+  it.each(parents)(
+    "親が %s なら、別環境と別の用途の画面からの指示を聞かず、知らせも送らない",
+    async (own) => {
+      const { sent, deliver } = await startRunner(own);
+      for (const origin of parents)
+        deliver({ data: envelope({ type: "ping" }), origin });
+      expect(sent.map(({ target }) => target)).toEqual([own, own]);
+      expect(sent.at(-1)?.message).toEqual({ type: "pong" });
+    }
+  );
 });

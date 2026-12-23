@@ -110,3 +110,41 @@ it("本番の3ホストとローカル開発を保ち、未知のホストで本
     })
   ).toBeNull();
 });
+
+it.each(["production", "dev"] as const)(
+  "%s の Worker は、別環境の素材と Cast のホストに答えず、配信元の取り違えでは動かない",
+  (name) => {
+    const values =
+      name === "production"
+        ? environmentOrigins(name)
+        : {
+            ...environmentOrigins(name),
+            P5STAGE_ENVIRONMENT: name,
+            GITHUB_CLIENT_ID: "test-dev",
+            DEV_GITHUB_CLIENT_SECRET: "dummy",
+            PUBLIC_STATS_ORIGIN: "",
+            PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
+          };
+    for (const target of ["production", "dev", "beta"] as const) {
+      const origins = environmentOrigins(target);
+      for (const key of [
+        "PUBLIC_ASSETS_ORIGIN",
+        "PUBLIC_CAST_ORIGIN",
+      ] as const) {
+        const request = new Request(origins[key] + "/a/0123/x.png");
+        expect(
+          blockUnreleasedRequest(request, values)?.status,
+          origins[key]
+        ).toBe(target === name ? undefined : 404);
+        // 自分のホスト宛てでも、設定が別環境を指していれば何も配らない。
+        expect(
+          blockUnreleasedRequest(new Request(values.PUBLIC_WEB_ORIGIN), {
+            ...values,
+            [key]: origins[key],
+          })?.status,
+          origins[key]
+        ).toBe(target === name ? undefined : 503);
+      }
+    }
+  }
+);

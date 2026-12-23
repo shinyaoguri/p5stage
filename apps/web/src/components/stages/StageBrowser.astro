@@ -2,7 +2,7 @@
 import StageExport from "./StageExport.astro";
 import type { Stage } from "../../lib/stages/model";
 import { userPath } from "../../lib/sketches/content";
-import { trustedCastOrigin } from "../../lib/cast/cast-origin";
+import { castEntryOrigin } from "../../lib/cast/release";
 interface Props {
   items?: Stage[];
   shelf?: boolean;
@@ -29,7 +29,7 @@ const {
   browse,
   canExport,
 } = Astro.props;
-const cast = browse && stage && trustedCastOrigin(Astro.url.origin);
+const cast = browse && stage && castEntryOrigin(Astro.request);
 const mine =
   list?.login && list.login.toLowerCase() === list.owner?.toLowerCase();
 function aspect(width: number, height: number) {
