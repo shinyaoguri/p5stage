@@ -137,7 +137,6 @@ export function setUpConsole(root: HTMLElement): void {
     part("cover").hidden = !black;
     part("black").hidden = !black;
     part("blackout-label").textContent = black ? "黒を解く" : "ブラックアウト";
-    control("blackout").setAttribute("aria-pressed", String(black));
     control("end").disabled =
       playing === null && starting === null && !output.isOpen;
 

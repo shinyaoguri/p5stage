@@ -90,7 +90,7 @@ test.describe("作品 1 つの上演", () => {
 
     // 入力欄で打つ b では暗転しない。
     await page.locator("#cast-work").press("b");
-    await expect(blackout(page)).toHaveAttribute("aria-pressed", "false");
+    await expect(blackout(page)).toContainText("ブラックアウト");
 
     // 自作は限定公開でも映せる。暗転したまま差し替えると、黒のまま次の作品に替わる。
     await selectWork(page, blue);
