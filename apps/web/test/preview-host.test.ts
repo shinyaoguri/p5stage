@@ -15,15 +15,19 @@ const FILES = { "index.html": "<html></html>" };
 
 let receive: ((event: unknown) => void) | null = null;
 let sent: string[] = [];
+let targets: string[] = [];
 const contentWindow = {
-  postMessage: (data: { message: { type: string } }) =>
-    sent.push(data.message.type),
+  postMessage: (data: { message: { type: string } }, target: string) => {
+    sent.push(data.message.type);
+    targets.push(target);
+  },
 };
 
 beforeEach(() => {
   vi.useFakeTimers();
   receive = null;
   sent = [];
+  targets = [];
   vi.stubGlobal("document", {
     visibilityState: "visible",
     createElement: () => {
@@ -219,4 +223,6 @@ it("同じ作品の別環境から ready が届いてもコードを送らない
   expect(sent).toEqual([]);
   ready(origin);
   expect(sent).toContain("run");
+  // 宛先も名指しする。差し替わった別オリジンの文書へコードを渡さない。
+  expect(new Set(targets)).toEqual(new Set([origin]));
 });

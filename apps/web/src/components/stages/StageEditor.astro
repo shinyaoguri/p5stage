@@ -5,14 +5,14 @@ import "../../styles/menu.css";
 import "../../styles/toolbar-button.css";
 import { SOURCE_CODE_URL } from "../../lib/site/source";
 import type { Stage } from "../../lib/stages/model";
-import { trustedCastOrigin } from "../../lib/cast/cast-origin";
+import { castEntryOrigin } from "../../lib/cast/release";
 interface Props {
   stage: Stage | null;
   copy: boolean;
 }
 const { stage, copy } = Astro.props;
 const backPath = stage ? "/stages/" + stage.id : "/stages";
-const cast = trustedCastOrigin(Astro.url.origin);
+const cast = castEntryOrigin(Astro.request);
 const visibility = copy ? "unlisted" : (stage?.visibility ?? "unlisted");
 import { visibilityLabel } from "../../lib/sketches/sketch-about";
 import { TITLE_MAX_LENGTH } from "../../lib/sketches/sketch";

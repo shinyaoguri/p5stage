@@ -8,6 +8,7 @@
  *
  * - ログインの状態は、本体の API を `credentials: 'include'` で引いて知る。cast は本体と
  *   同じサイトなので、本体のセッション cookie が載る (ADR 0081 決定 2)
+ * - この環境で Cast を提供していなければ、案内だけを出す (#1203。判定は middleware)
  * - ログインは本体のログインへ送り、戻り先をこのページにする
  * - **このページでは他人のコードを一切動かさない**。作品は使い捨ての実行オリジン
  *   (`c-<鍵>`) の iframe の中でだけ動かす
@@ -30,13 +31,16 @@ try {
   configError = error.message;
 }
 
-const stageId = Astro.url.searchParams.get("stage");
+const closed = Astro.locals.castClosed === true;
+const stageId = closed ? null : Astro.url.searchParams.get("stage");
 
 const back = new URL("/", Astro.url.origin);
 if (stageId) back.searchParams.set("stage", stageId);
 if (stageId) Astro.response.headers.set("Cache-Control", "private, no-store");
 const sessionUrl =
-  origins === null ? "" : new URL("/api/auth/session", origins.web).href;
+  origins === null || closed
+    ? ""
+    : new URL("/api/auth/session", origins.web).href;
 let loginHref = "";
 if (origins !== null) {
   const login = new URL(LOGIN_PATH, origins.web);
@@ -64,7 +68,11 @@ if (origins !== null) {
     <p class="cast-home-lead">
       p5stage の作品を、実際の会場に映すための画面です。
     </p>
-    {configError === null ? (
+    {closed ? (
+      <p class="cast-home-status" id="cast-closed" role="alert">
+        この環境では Cast を使えません。
+      </p>
+    ) : configError === null ? (
       <p class="cast-home-status" id="cast-session" aria-live="polite">
         ログインの状態を確かめています…
       </p>
@@ -104,6 +112,13 @@ if (origins !== null) {
 
     fetch(url, { credentials: "include", redirect: "error" })
       .then(async (response) => {
+        if (response.status === 403) {
+          // 段階を戻した後の要求 (#1203)。「見つからない」と取り違えない言葉で知らせる。
+          const refusal = (await response.json()) as { message?: string };
+          stage.textContent =
+            refusal.message ?? "ステージを確認できませんでした。";
+          return;
+        }
         if (!response.ok) throw new Error();
         const data =
           (await response.json()) as import("../../lib/stages/model").Stage;

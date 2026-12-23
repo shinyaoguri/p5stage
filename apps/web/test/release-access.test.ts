@@ -5,6 +5,7 @@ import { blockUnreleasedRequest } from "../src/lib/http/environment";
 import {
   canUseOperation,
   canUseOperationAs,
+  castOffered,
   type Operation,
 } from "../src/lib/release/access";
 import { devGate } from "../src/lib/release/dev-gate";
@@ -339,4 +340,42 @@ it("要求を持たない判定は、設定や利用者が確かでなければ�
 it("ライブの段階は、視聴も配信も現行の一般公開のまま", () => {
   expect(stages.phaseOf("liveViewing")).toBe("production");
   expect(stages.phaseOf("liveBroadcasting")).toBe("production");
+});
+
+it.each(["dev", "beta", "production"] as const)(
+  "Cast の上演は %s で、模型の閲覧と独立に判定する。始めるにはログインが要る",
+  (name) => {
+    const req = setup(name);
+    const perform = { kind: "cast.perform" } as const;
+    const order = ["dev", "beta", "production"] as const;
+    const phase = vi.spyOn(stages, "phaseOf");
+    for (const casting of order)
+      for (const viewing of order) {
+        phase.mockImplementation((feature) =>
+          feature === "castPerforming"
+            ? casting
+            : feature === "stageViewing"
+              ? viewing
+              : "production"
+        );
+        const opens = order.indexOf(casting) >= order.indexOf(name);
+        expect(castOffered(req)).toBe(opens);
+        expect(canUseOperation(req, developer, perform)).toBe(opens);
+        // Dev は指定した開発者に限る。
+        expect(canUseOperation(req, author, perform)).toBe(
+          opens && name !== "dev"
+        );
+        expect(canUseOperation(req, null, perform)).toBe(false);
+        expect(canUseOperation(req, developer, view)).toBe(
+          order.indexOf(viewing) >= order.indexOf(name)
+        );
+      }
+    phase.mockReturnValue("unknown" as Environment);
+    expect(castOffered(req)).toBe(false);
+    expect(canUseOperation(req, developer, perform)).toBe(false);
+  }
+);
+
+it("Cast の段階は、現行の一般公開のまま", () => {
+  expect(stages.phaseOf("castPerforming")).toBe("production");
 });

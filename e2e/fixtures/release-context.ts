@@ -32,6 +32,7 @@ export function releaseContext(
     studioHosting: "X-Test-Hosting",
     liveViewing: "X-Test-Live-Viewing",
     liveBroadcasting: "X-Test-Live-Broadcasting",
+    castPerforming: "X-Test-Cast",
   } as const;
   return {
     environment: name,

@@ -208,6 +208,8 @@ Gist (凍結のものを除く) を種と同じ版で持っているので、サ
 Durable Object の中では環境を替えられないため、配信中に段階を戻したときの再判定は、実物の
 `SketchChannel` に偽の接続を渡す `apps/web/test/live-release.test.ts` が見る。作品の API
 (`pages/api/sketches/`) を足したら、同じファイルの表にライブの扱いを書く (表に無いと落ちる)。
+Cast (#1203) の段階は `X-Test-Cast` で変える。環境 × 段階と、環境をまたぐ要求の総当たりは
+`apps/web/test/cast-release.test.ts` が実物の middleware を通して見る。
 配信用のビルドはこの設定を読まない。Dev・Beta の入口の制限と実際のオリジンの照合は
 `apps/web/test/environment.test.ts` と `apps/web/test/release-access.test.ts` で確かめる。
 
