@@ -102,7 +102,8 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
       await expect(page.locator('[data-part="app"]')).toBeVisible();
       await expect(page.locator(".site-header")).toHaveCount(0);
       await expect(page.locator(".bar-logo")).toHaveAttribute("href", "/");
-      expect(await mark.boundingBox()).toEqual(before);
+      // 移った直後は帯の余白が当たる前のことがあるので、落ち着いた位置を比べる (#1202)。
+      await expect.poll(() => mark.boundingBox()).toEqual(before);
       if (width === 390) {
         await expect(
           page.getByRole("link", { name: "ステージ一覧へ" })
