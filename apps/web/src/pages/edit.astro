@@ -226,6 +226,7 @@ const presencePingMs = presenceTiming(
     isDefaultSketch,
     keepsUnreadSketchId,
     loadSketch,
+    type OpenedSketch,
     NEW_SKETCH_PATH,
     showDraftIdInUrl,
     showSketchIdInUrl,
@@ -1237,7 +1238,10 @@ const presencePingMs = presenceTiming(
       },
       // 保存の途中で凍結と分かった。表示を凍結へ切り替える (開いた時点で分かる
       // 場合は下の `freezeEditor` を直接呼ぶ)。
-      onFrozen: () => showFrozen(),
+      onFrozen: () => {
+        showFrozen();
+        void offerUnsent();
+      },
       // 別のタブか GitHub で先に保存されていた (#664)。手元の編集は残っている。
       onConflict: () => void handleSaveConflict(),
       onListingHold: (hold) => setListingHold(hold),
@@ -1360,6 +1364,12 @@ const presencePingMs = presenceTiming(
      */
     const frozenBanner = new FrozenBanner(frozenHost, {
       onContinue: () => void continueAsNewSketch(),
+      onExport: async () => {
+        const { sketchId } = saver.state;
+        if (sketchId !== null && (await leaveKeepingDraft())) {
+          window.location.assign(syncResolvePath(sketchId));
+        }
+      },
       onDelete: () => void deleteCurrentSketch(),
     });
 
@@ -1447,7 +1457,7 @@ const presencePingMs = presenceTiming(
       if (saver.state.sketchId !== id) return;
       if (latest.frozen) {
         saveConflictBanner.hide();
-        freezeEditor();
+        freezeEditor(latest.sync);
         return;
       }
       if (latest.gist === null || latest.files === null) {
@@ -1639,9 +1649,23 @@ const presencePingMs = presenceTiming(
     };
 
     /** 開いた時点で凍結していると分かった。保存を止めてから表示を切り替える。 */
-    const freezeEditor = () => {
+    const freezeEditor = (sync: OpenedSketch["sync"]) => {
       saver.freeze();
       showFrozen();
+      frozenBanner.setUnsent(sync?.pending ?? 0);
+    };
+
+    /**
+     * 編集の途中で凍結したとき、Gist に届いていない版があれば取り出せるようにする (#1226)。
+     * 手元の同期の様子は凍結した時点で消えているので、読み直して数える。読めなければ
+     * 出さない (開き直せば出る)。
+     */
+    const offerUnsent = async () => {
+      const id = saver.state.sketchId;
+      if (id === null) return;
+      const latest = await loadSketch(id).catch(() => null);
+      if (latest === null || !frozen || saver.state.sketchId !== id) return;
+      frozenBanner.setUnsent(latest.sync?.pending ?? 0);
     };
 
     /**
@@ -1970,7 +1994,7 @@ const presencePingMs = presenceTiming(
       // こともあるので、本人が編集するまで自動保存はしない (#1057)。
       if (start.source === "draft") saver.markRestored();
       // 凍結した作品 (ADR 0026)。中身は R2 の最後の版か、それより新しい下書き。
-      if (opened?.frozen === true) freezeEditor();
+      if (opened?.frozen === true) freezeEditor(opened.sync);
     } else {
       savePanel.render(saver.state);
       // 書きかけの新規を戻した。閉じる・読み直すときの確認はここから効く。

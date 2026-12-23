@@ -522,6 +522,52 @@ export async function listOutboxRevisions(
   return chain;
 }
 
+/** 控えの版 1 つの、書き出しに要る分 (#1226)。 */
+export interface UnsyncedRevision {
+  readonly revision: string;
+  /** 版ができた時刻 (ミリ秒)。 */
+  readonly committedAt: number;
+}
+
+/**
+ * 控えの版を、古い順に**全部**並べる (#1226)。同期を始めていない・控えが空なら空。
+ *
+ * 作者が手元へ取り出すためのもので、送る順 (`listOutboxRevisions`) と違い、届いた先端につながらない
+ * 版も落とさない。控えが壊れているときほど要るので、つながる版の後ろへ時刻の順に付ける。
+ */
+export async function listUnsyncedRevisions(
+  db: D1Database,
+  gistId: string
+): Promise<UnsyncedRevision[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT o.revision, o.parent, o.committed_at, t.synced_revision
+         FROM gist_outbox o
+         JOIN gist_sync_state t ON t.gist_id = o.gist_id
+        WHERE o.gist_id = ?
+        ORDER BY o.committed_at, o.revision`
+    )
+    .bind(gistId)
+    .all<{
+      revision: string;
+      parent: string;
+      committed_at: number;
+      synced_revision: string;
+    }>();
+  const children = new Map(results.map((row) => [row.parent, row]));
+  const ordered = new Set<(typeof results)[number]>();
+  let next = children.get(results[0]?.synced_revision ?? "");
+  while (next !== undefined && !ordered.has(next)) {
+    ordered.add(next);
+    next = children.get(next.revision);
+  }
+  for (const row of results) ordered.add(row);
+  return [...ordered].map((row) => ({
+    revision: row.revision,
+    committedAt: row.committed_at,
+  }));
+}
+
 /**
  * 送った版が Gist に届いた。先端を進め、届いた版だけを控えから消す (1 つのトランザクション)。
  *
@@ -625,4 +671,34 @@ export async function listStalledAuthors(
     .bind(before, now, limit)
     .all<{ user_id: number }>();
   return results.map((row) => row.user_id);
+}
+
+/** 長く届いていない版の量 (`countLongUnsynced`)。 */
+export interface LongUnsynced {
+  readonly revisions: number;
+  readonly authors: number;
+  /** その中でいちばん古い版の時刻 (ミリ秒)。無ければ null。 */
+  readonly oldest: number | null;
+}
+
+/**
+ * `before` より前にできて、まだ Gist に届いていない版を数える (#1226)。止めた Gist と、ログアウトした
+ * ままの作者の分も数える。**数えるだけで、消さない** — 期限で消さないと決めたので (ADR 0153 の追記)、
+ * 溜まり方をここで見張る。
+ */
+export async function countLongUnsynced(
+  db: D1Database,
+  before: number
+): Promise<LongUnsynced> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS revisions, COUNT(DISTINCT t.user_id) AS authors,
+              MIN(o.committed_at) AS oldest
+         FROM gist_outbox o
+         JOIN gist_sync_state t ON t.gist_id = o.gist_id
+        WHERE o.committed_at < ?`
+    )
+    .bind(before)
+    .first<LongUnsynced>();
+  return row ?? { revisions: 0, authors: 0, oldest: null };
 }

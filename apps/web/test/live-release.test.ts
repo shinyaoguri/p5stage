@@ -341,6 +341,7 @@ const HANDLERS: Record<string, "view" | "broadcast" | "none"> = {
   "DELETE [id].ts": "none",
   "GET [id]/archive.ts": "none",
   "GET [id]/archive/[revision].ts": "none",
+  "GET [id]/archive/pending.ts": "none",
   "GET [id]/files.ts": "none",
   "PUT [id]/files.ts": "none",
   "POST [id]/gist-title.ts": "none",

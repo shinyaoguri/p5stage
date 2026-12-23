@@ -20,7 +20,10 @@
  *   提出として見え、Gist をまとめて取得するときだけ、まだ届いていないと言う
  * - Gist が外で編集されても、別のファイルなら両方の変更が残る形で続ける (#1183)
  * - 同じファイルを変えて止まったら、作者が残すほうを選んで再開できる。選ばなかったほうも履歴に残る (#1219)
+ * - 止まっている間も、Gist が消えて凍結した後も、届いていない版を途中の版も含めて取り出せる (#1226)
  */
+
+import { readFile } from "node:fs/promises";
 
 import {
   expect,
@@ -30,6 +33,7 @@ import {
   type Page,
 } from "@playwright/test";
 
+import { readZip } from "../apps/web/test/helpers/read-zip";
 import {
   FAKE_GIT_CONTROL_PATH,
   FAKE_LOGIN_COOKIE,
@@ -41,6 +45,7 @@ import {
   logout,
   openEditor,
   openFile,
+  openInspector,
   openShareMenu,
   replaceEditorContent,
   saveAgain,
@@ -457,6 +462,23 @@ async function editOnGitHub(
   expect(edited.status()).toBe(200);
 }
 
+/** 開いている画面から届いていない版の ZIP を落とし、版ごとの sketch.js を並びの順に返す (#1226)。 */
+async function downloadUnsent(page: Page): Promise<string[]> {
+  const event = page.waitForEvent("download");
+  await page
+    .locator("#sync-unsent")
+    .getByRole("link", { name: "ZIP でダウンロード" })
+    .click();
+  const download = await event;
+  expect(download.suggestedFilename()).toMatch(/-未同期の版\.zip$/);
+  const entries = readZip(
+    new Uint8Array(await readFile(await download.path()))
+  );
+  return entries
+    .filter((item) => item.name.endsWith("/sketch.js"))
+    .map((item) => new TextDecoder().decode(item.data));
+}
+
 /** 主催が取る、Gist をまとめて取得するスクリプト。 */
 async function cloneScript(host: Page, studioId: string): Promise<string> {
   const response = await host.request.get(
@@ -535,6 +557,9 @@ test.describe("止まった同期を、残すほうを選んで再開する (#12
     test.slow();
     const { id, gistId, file } = await stopAndOpen(page, "E2E 選んで再開する");
     await expect(file).toContainText("// ON_GITHUB");
+
+    // 届いていない版を手元に取り出せる。取り出しても、選ぶ画面はそのまま続けられる (#1226)。
+    expect(await downloadUnsent(page)).toEqual(["// ON_P5STAGE\n"]);
 
     // 作者以外には、画面も操作も無い。
     const other = await browser.newContext();
@@ -620,7 +645,59 @@ test.describe("止まった同期を、残すほうを選んで再開する (#12
     // 開き直したエディタも、止まっていたことをもう言わない。
     await expect(saveStatus(page)).toHaveText("保存済み");
     await expect(page.locator("#sync-stopped-banner")).toBeHidden();
+    // 止まっていなければ、届いていない版のことも言わない (#1188)。
+    await page.goto(`/edit/sync?sketch=${id}`);
+    await expect(page.locator("#sync-unsent")).toHaveCount(0);
   });
+});
+
+test("Gist が消えて凍結した作品でも、届いていない版を帯から取り出せる (#1226)", async ({
+  page,
+}) => {
+  test.slow();
+  await openEditor(page);
+  await loginAsPusher(page);
+  const id = await saveNewSketch(page, "E2E 消えた Gist", "unlisted");
+  const { gist } = await openedContent(page, id);
+  await saveSketchJs(page, "// SYNCED\n");
+  await expect
+    .poll(async () => (await gitHistory(page.request, gist.id)).length, {
+      timeout: 15_000,
+    })
+    .toBe(2);
+
+  const deleted = await page.request.delete(
+    `${FAKE_GITHUB_ORIGIN}/gists/${gist.id}`,
+    { headers: { Authorization: "Basic e2e" } }
+  );
+  expect(deleted.status()).toBe(204);
+  await saveSketchJs(page, "// NEVER_SENT\n");
+  await expect
+    .poll(
+      async () => {
+        const response = await page.request.get(`/api/sketches/${id}/files`);
+        const { sketch } = (await response.json()) as {
+          sketch: { gistDeletedAt: number | null };
+        };
+        return sketch.gistDeletedAt;
+      },
+      { timeout: 15_000 }
+    )
+    .not.toBeNull();
+
+  // 開いたままのエディタは、次の保存を断られて凍結を知る。その場の帯からも取り出せる。
+  await replaceEditorContent(page, "// REFUSED\n");
+  await openInspector(page);
+  await page.locator("#save").click();
+  await expect(page.locator("#frozen-banner")).toBeVisible();
+  await expect(page.locator("#frozen-export")).toBeVisible();
+
+  await page.goto(`/edit?sketch=${id}`);
+  await expect(page.locator("#frozen-banner")).toBeVisible();
+  await page.locator("#frozen-export").click();
+  await expect(page).toHaveURL(`${WEB_ORIGIN}/edit/sync?sketch=${id}`);
+  await expect(page.locator("#sync-form")).toHaveCount(0);
+  expect(await downloadUnsent(page)).toEqual(["// NEVER_SENT\n"]);
 });
 
 test.describe("送り手が待っている間も止められた後も、作者と主催に見えるもの (#1041 / #1188)", () => {
