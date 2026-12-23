@@ -8,7 +8,7 @@ const beta = {
   ...environmentOrigins("beta"),
   P5STAGE_ENVIRONMENT: "beta",
   GITHUB_CLIENT_ID: "test-beta",
-  BETA_GITHUB_CLIENT_SECRET: "dummy",
+  GITHUB_CLIENT_SECRET: "dummy",
   PUBLIC_STATS_ORIGIN: "",
   PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
 };
@@ -35,8 +35,9 @@ it("設定が揃った自環境の本体でだけ OAuth を始めて戻れる", 
     { PUBLIC_STATS_ORIGIN: "https://stats.p5stage.org" },
     { PUBLIC_ASSETS_ORIGIN: "https://assets.p5stage.org" },
     { PUBLIC_PREVIEW_ORIGIN: "https://preview-dev.p5stage.org" },
-    { GITHUB_CLIENT_SECRET: "production" },
-    { BETA_GITHUB_CLIENT_SECRET: "" },
+    { GITHUB_CLIENT_SECRET: "" },
+    // 以前の名前だけがあっても動かない (ADR 1214)。
+    { GITHUB_CLIENT_SECRET: undefined, BETA_GITHUB_CLIENT_SECRET: "dummy" },
     { GITHUB_CLIENT_ID: "UNPROVISIONED_BETA" },
   ])
     expect(blocked(callback, change)?.status).toBe(503);

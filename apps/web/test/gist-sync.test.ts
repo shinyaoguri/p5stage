@@ -40,7 +40,11 @@ import {
   type AppendResult,
   type OutboxExtras,
 } from "../src/lib/sketches/gist-outbox";
-import { GistSyncQueue } from "../src/lib/sketches/gist-sync-queue";
+import { gistScope } from "../src/lib/sketches/gist-binding";
+import {
+  GistSyncQueue,
+  wakeGistSync,
+} from "../src/lib/sketches/gist-sync-queue";
 import {
   MAX_SYNC_REVISIONS,
   RETRY_BASE_MS,
@@ -343,60 +347,106 @@ describe("控えへの受け取り", () => {
 });
 
 describe("Gist への同期", () => {
-  it.each(["dev", "beta"] as const)(
-    "%s の再認証と同期はその環境の資格情報と作品だけを使う",
-    async (scope) => {
-      const values = env as unknown as Record<string, unknown>;
-      const original = { ...values };
-      const secret = scope + "-secret";
-      try {
-        delete values.GITHUB_CLIENT_SECRET;
-        Object.assign(values, environmentOrigins(scope), {
-          P5STAGE_ENVIRONMENT: scope,
-          PUBLIC_STATS_ORIGIN: "",
-          PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
-          [scope.toUpperCase() + "_GITHUB_CLIENT_SECRET"]: secret,
-        });
-        await login(ALICE, scope + "-expired", secret);
-        const current = await sketchWithGist();
-        const other = await sketchWithGist(GIST_B);
-        sqlite
-          .prepare(
-            "UPDATE sketches SET gist_environment=CASE WHEN gist_id=? THEN ? ELSE 'production' END"
+  it("Dev の再認証と同期は Dev の資格情報と作品だけを使う", async () => {
+    const scope = "dev";
+    const values = env as unknown as Record<string, unknown>;
+    const original = { ...values };
+    const secret = scope + "-secret";
+    try {
+      delete values.GITHUB_CLIENT_SECRET;
+      Object.assign(values, environmentOrigins(scope), {
+        P5STAGE_ENVIRONMENT: scope,
+        PUBLIC_STATS_ORIGIN: "",
+        PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
+        DEV_GITHUB_CLIENT_SECRET: secret,
+      });
+      await login(ALICE, scope + "-expired", secret);
+      const current = await sketchWithGist();
+      const other = await sketchWithGist(GIST_B);
+      sqlite
+        .prepare(
+          "UPDATE sketches SET gist_environment=CASE WHEN gist_id=? THEN ? ELSE 'production' END"
+        )
+        .run(GIST_A, scope);
+      const base = current.tip();
+      const otherBase = other.tip();
+      const revisions = await acceptMany(GIST_A, base, 1);
+      await acceptMany(GIST_B, otherBase, 1);
+      current.override = () => new Response("", { status: 401 });
+      await wake();
+      await runUntil(START + SYNC_INTERVAL_MS);
+      expect(current.requests).toHaveLength(1);
+      current.override = null;
+      await login(ALICE, scope + "-fresh", secret);
+      await wake();
+      await runUntil(Date.now() + 10 * SYNC_INTERVAL_MS);
+      expectHistory(current, base, revisions);
+      expect(new Set(current.requests.map((r) => r.authorization))).toEqual(
+        new Set(
+          ["expired", "fresh"].map(
+            (suffix) =>
+              "Basic " + btoa("x-access-token:" + scope + "-" + suffix)
           )
-          .run(GIST_A, scope);
-        const base = current.tip();
-        const otherBase = other.tip();
-        const revisions = await acceptMany(GIST_A, base, 1);
-        await acceptMany(GIST_B, otherBase, 1);
-        current.override = () => new Response("", { status: 401 });
-        await wake();
-        await runUntil(START + SYNC_INTERVAL_MS);
-        expect(current.requests).toHaveLength(1);
-        current.override = null;
-        await login(ALICE, scope + "-fresh", secret);
-        await wake();
-        await runUntil(Date.now() + 10 * SYNC_INTERVAL_MS);
-        expectHistory(current, base, revisions);
-        expect(new Set(current.requests.map((r) => r.authorization))).toEqual(
-          new Set(
-            ["expired", "fresh"].map(
-              (suffix) =>
-                "Basic " + btoa("x-access-token:" + scope + "-" + suffix)
-            )
-          )
-        );
-        expect((await readSyncState(db, GIST_B))?.stopped).toBe("mismatch");
-        await deleteSketch(db, "sk-" + GIST_A.slice(0, 10), ALICE, Date.now());
-        expect(other.requests).toHaveLength(0);
-        expect(other.tip()).toBe(otherBase);
-      } finally {
-        for (const key of Object.keys(values))
-          if (!(key in original)) delete values[key];
-        Object.assign(values, original);
-      }
+        )
+      );
+      expect((await readSyncState(db, GIST_B))?.stopped).toBe("mismatch");
+      await deleteSketch(db, "sk-" + GIST_A.slice(0, 10), ALICE, Date.now());
+      expect(other.requests).toHaveLength(0);
+      expect(other.tip()).toBe(otherBase);
+    } finally {
+      for (const key of Object.keys(values))
+        if (!(key in original)) delete values[key];
+      Object.assign(values, original);
     }
-  );
+  });
+
+  it("Beta と本番の両方から保存しても、同じ作者の送信は 1 つの DO に並んで順に届く", async () => {
+    const values = env as unknown as Record<string, unknown>;
+    const original = { ...values };
+    // 動かす版だけが違い、D1・R2・DO・Client Secret は同じ (ADR 1214)。
+    const enter = (name: "beta" | "production") => {
+      delete values.P5STAGE_ENVIRONMENT;
+      Object.assign(values, environmentOrigins(name), {
+        ...(name === "beta" ? { P5STAGE_ENVIRONMENT: name } : {}),
+        PUBLIC_STATS_ORIGIN: "",
+        PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
+        GIST_SYNC_QUEUE: {
+          idFromName: (user: string) => user,
+          get: (user: string) => queueOf(Number(user)).queue,
+        },
+      });
+    };
+    try {
+      enter("beta");
+      await login(ALICE, "from-beta");
+      const gist = await sketchWithGist();
+      sqlite
+        .prepare("UPDATE sketches SET gist_environment = ?")
+        .run(gistScope());
+      const base = gist.tip();
+      const revisions: string[] = [];
+      for (let i = 1; i <= 6; i += 1) {
+        enter(i % 2 === 1 ? "beta" : "production");
+        const tip: string = revisions.at(-1) ?? base;
+        const { revision, result } = await accept(GIST_A, tip, sketchFiles(i));
+        expect(result).toBe("added");
+        revisions.push(revision);
+        await wakeGistSync(ALICE, false);
+        // 送るのは本番の Worker の DO。
+        enter("production");
+        await runUntil(Date.now() + SYNC_INTERVAL_MS / 2);
+      }
+      await runUntil(Date.now() + 2 * SYNC_INTERVAL_MS);
+      expect([...queues.keys()]).toEqual([ALICE]);
+      expectHistory(gist, base, revisions);
+      expect(outboxCount()).toBe(0);
+      expect((await readSyncState(db, GIST_A))?.stopped).toBeNull();
+    } finally {
+      for (const key of Object.keys(values))
+        if (!(key in original)) delete values[key];
+      Object.assign(values, original);
+    }
+  });
 
   it("作者が一致しない控えはトークンを送らず、未送信の版を残す", async () => {
     await login();

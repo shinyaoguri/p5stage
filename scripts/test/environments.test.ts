@@ -48,40 +48,34 @@ it("Dev の配信は main ブランチ 1 件だけを許し、同名のタグや
 it("実際の設定を検査でき、未発行の ID では配信できない", () => {
   const configs = readEnvironments();
   checkEnvironments(configs);
-  configs.beta.web.d1_databases[0]!.database_id = "UNPROVISIONED_BETA_D1";
-  expect(() => checkRelease(configs, "beta", {})).toThrow("準備中");
+  configs.dev.web.d1_databases[0]!.database_id = "UNPROVISIONED_DEV_D1";
+  expect(() => checkRelease(configs, "dev", {})).toThrow("準備中");
 });
 
-it("本番の binding や別環境の設定を持ち込めない", () => {
+it("Beta に、データの接続先以外の本番の設定や Dev の設定を持ち込めない", () => {
   const configs = readEnvironments();
   const { production, beta, dev } = configs;
   for (const change of [
     { name: production.web.name },
     { routes: dev.web.routes },
-    { r2_buckets: production.web.r2_buckets },
-    { d1_databases: production.web.d1_databases },
+    { r2_buckets: dev.web.r2_buckets },
+    { r2_buckets: production.web.r2_buckets.slice(0, 1) },
+    { d1_databases: dev.web.d1_databases },
     { ratelimits: dev.web.ratelimits },
+    { ratelimits: production.web.ratelimits },
     { triggers: production.web.triggers },
-    { secrets: { required: ["GITHUB_CLIENT_SECRET"] } },
+    { secrets: { required: ["BETA_GITHUB_CLIENT_SECRET"] } },
     { analytics_engine_datasets: production.web.analytics_engine_datasets },
     { services: [{ binding: "web", service: production.web.name }] },
     {
       vars: {
         ...beta.web.vars,
-        GITHUB_CLIENT_ID: production.web.vars.GITHUB_CLIENT_ID!,
+        GITHUB_CLIENT_ID: dev.web.vars.GITHUB_CLIENT_ID!,
       },
     },
-    {
-      durable_objects: {
-        bindings: [
-          {
-            name: "SKETCH_CHANNEL",
-            class_name: "SketchChannel",
-            script_name: production.web.name,
-          },
-        ],
-      },
-    },
+    // 自分のクラスとして持つと、ライブの部屋と Gist への送信が本番と 2 つに分かれる。
+    { durable_objects: production.web.durable_objects },
+    { migrations: production.web.migrations },
   ]) {
     expect(() =>
       checkEnvironments({
@@ -110,25 +104,68 @@ it("開発者の指定は Dev だけに置き、数値 ID の形を確かめる"
   }
 });
 
-it("同じデータベースや同じ OAuth アプリへの付け替えを検出する", () => {
-  for (const other of ["production", "dev"] as const) {
+it("Dev が本番のデータ・認証・Durable Objects を指したら止める", () => {
+  const { production, beta } = readEnvironments();
+  const cases: [string, (dev: typeof production.web) => void][] = [
+    [
+      "D1",
+      (dev) => {
+        dev.d1_databases[0]!.database_id =
+          production.web.d1_databases[0]!.database_id;
+      },
+    ],
+    [
+      "D1",
+      (dev) => {
+        // 大文字で書いても同じデータベースを指す。
+        dev.d1_databases[0]!.database_id =
+          production.web.d1_databases[0]!.database_id.toUpperCase();
+      },
+    ],
+    [
+      "R2",
+      (dev) => {
+        dev.r2_buckets[1]!.bucket_name =
+          production.web.r2_buckets[1]!.bucket_name;
+      },
+    ],
+    [
+      "OAuth",
+      (dev) => {
+        dev.vars.GITHUB_CLIENT_ID = production.web.vars.GITHUB_CLIENT_ID!;
+      },
+    ],
+    ["dev web", (dev) => (dev.durable_objects = beta.web.durable_objects)],
+    ["dev web", (dev) => (dev.secrets = beta.web.secrets)],
+  ];
+  for (const [message, change] of cases) {
     const configs = readEnvironments();
-    const beta = configs.beta.web;
-    beta.d1_databases[0]!.database_id =
-      configs[other].web.d1_databases[0]!.database_id;
-    expect(() => checkEnvironments(configs)).toThrow("D1");
+    change(configs.dev.web);
+    expect(() => checkEnvironments(configs), message).toThrow(message);
+  }
+});
+
+it("Beta は本番と同じデータと認証を使い、片方だけの付け替えを検出する", () => {
+  const { production, beta } = readEnvironments();
+  expect(beta.web.d1_databases).toEqual(production.web.d1_databases);
+  expect(beta.web.r2_buckets).toEqual(production.web.r2_buckets);
+  expect(beta.web.vars.GITHUB_CLIENT_ID).toBe(
+    production.web.vars.GITHUB_CLIENT_ID
+  );
+  for (const target of ["production", "beta"] as const) {
+    const id = "12345678-1234-1234-1234-123456789012";
+    const configs = readEnvironments();
+    configs[target].web.d1_databases[0]!.database_id = id;
+    expect(() => checkEnvironments(configs), target).toThrow("beta web");
     const next = readEnvironments();
-    next.beta.web.vars.GITHUB_CLIENT_ID =
-      next[other].web.vars.GITHUB_CLIENT_ID!;
-    expect(() => checkEnvironments(next)).toThrow("OAuth");
+    next[target].web.vars.GITHUB_CLIENT_ID = "TestClientIdForBeta1";
+    expect(() => checkEnvironments(next), target).toThrow("beta web");
   }
 });
 
 it("配信へ渡す環境、公開 ID、資格情報の参照のすべてを確認する", () => {
   const configs = readEnvironments();
   const web = configs.beta.web;
-  web.d1_databases[0]!.database_id = "12345678-1234-1234-1234-123456789012";
-  web.vars.GITHUB_CLIENT_ID = "TestClientIdForBeta1";
   const refs = {
     DEPLOY_ENVIRONMENT: "beta",
     DEPLOY_DATABASE_ID: web.d1_databases[0]!.database_id,
@@ -151,6 +188,7 @@ it("Astro の出力で本番の接続先や別の配信先に変わっていた�
   const source = beta.web;
   const built = {
     ...source,
+    migrations: [],
     assets: {
       binding: "ASSETS",
       directory: "../client",
@@ -169,7 +207,9 @@ it("Astro の出力で本番の接続先や別の配信先に変わっていた�
   for (const change of [
     { name: dev.web.name },
     { vars: production.web.vars },
-    { d1_databases: production.web.d1_databases },
+    { d1_databases: dev.web.d1_databases },
+    { durable_objects: production.web.durable_objects },
+    { migrations: production.web.migrations },
     { assets: { ...built.assets, run_worker_first: false } },
     { services: [{ service: production.web.name }] },
   ])

@@ -1,14 +1,19 @@
 import { env } from "cloudflare:workers";
 import { GistError, deleteGist } from "../github/gist";
 import { webEnvironment } from "../http/environment";
-import { isGistId, GIST_IN_SCOPE } from "./gist-ref";
+import { isGistId, GIST_IN_SCOPE, type GistScope } from "./gist-ref";
 
-/** 認証と同じ Worker 設定を使う。リクエストから環境を選ばせない (ADR 1148)。 */
-export function gistScope() {
+/**
+ * 作品の台帳に記録・照合する環境。認証と同じ Worker 設定を使い、リクエストから選ばせない (ADR 1148)。
+ *
+ * Beta は本番と同じ台帳なので `production` として扱う (ADR 1214)。Beta で作った作品も本番の作品で、
+ * Gist へ送る Durable Object (本番の Worker で動く) が同じ作品として照合できる。
+ */
+export function gistScope(): GistScope {
   const scope = webEnvironment(env as unknown as Record<string, unknown>);
   if (scope === null)
     throw new GistError("api", "保存環境を確認できませんでした");
-  return scope;
+  return scope === "beta" ? "production" : scope;
 }
 
 type Binding = { id: string; ownerId: number; gistId: string | null };

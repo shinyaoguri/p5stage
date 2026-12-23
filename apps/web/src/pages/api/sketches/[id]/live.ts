@@ -44,6 +44,7 @@ import {
 } from "../../../../lib/live/reactions";
 import { refuse } from "../../../../lib/live/refuse";
 import {
+  judgingEnvironment,
   liveViewerAccess,
   type LiveAccess,
 } from "../../../../lib/live/release";
@@ -152,7 +153,9 @@ export const GET: APIRoute = async ({ request, url, params }) => {
   if (sketch === null) return notFound();
 
   // 宛先だけを作り直して渡す。ヘッダ (Upgrade など) は元の要求のまま。
-  const { sender, tie } = await viewerOf(request, sketch, access);
+  const { sender: viewer, tie } = await viewerOf(request, sketch, access);
+  const sender =
+    viewer === null ? null : { ...viewer, environment: judgingEnvironment() };
   const channel = env.SKETCH_CHANNEL;
   return channel
     .get(channel.idFromName(id))

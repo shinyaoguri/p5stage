@@ -17,7 +17,7 @@
  */
 
 import type { BroadcastSubject } from "./presence";
-import { canBroadcast } from "./presence";
+import { canBroadcast, readEnvironment } from "./presence";
 import { NO_STUDIO_TIE, type StudioTie } from "../studios/live-tie";
 
 /**
@@ -62,6 +62,8 @@ export interface ReactionSender {
   readonly userId: number;
   readonly login: string;
   readonly avatarUrl: string | null;
+  /** 視聴の段階を判定した Worker の環境 (`release.ts` の `judgingEnvironment`)。 */
+  readonly environment?: string;
 }
 
 /** 配るときに付ける送り主 (利用者 ID は配らない — 画面に出すのは名前とアイコンだけ)。 */
@@ -99,6 +101,9 @@ export function viewerChannelUrl(
     if (sender.avatarUrl !== null) {
       url.searchParams.set("avatar", sender.avatarUrl);
     }
+    if (sender.environment !== undefined) {
+      url.searchParams.set("environment", sender.environment);
+    }
   }
   return url.href;
 }
@@ -127,6 +132,7 @@ export function readViewerSender(url: string): ReactionSender | null {
     userId,
     login,
     avatarUrl: parsed.searchParams.get("avatar"),
+    ...readEnvironment(parsed.searchParams.get("environment")),
   };
 }
 
@@ -183,10 +189,11 @@ export function readSenderAttachment(
   if (typeof attachment !== "object" || attachment === null) return null;
   const { sender } = attachment as { sender?: unknown };
   if (typeof sender !== "object" || sender === null) return null;
-  const { userId, login, avatarUrl } = sender as {
+  const { userId, login, avatarUrl, environment } = sender as {
     userId?: unknown;
     login?: unknown;
     avatarUrl?: unknown;
+    environment?: unknown;
   };
   if (typeof userId !== "number" || !Number.isSafeInteger(userId)) return null;
   if (typeof login !== "string" || login === "") return null;
@@ -194,6 +201,7 @@ export function readSenderAttachment(
     userId,
     login,
     avatarUrl: typeof avatarUrl === "string" ? avatarUrl : null,
+    ...readEnvironment(environment),
   };
 }
 

@@ -100,7 +100,7 @@ import {
   releaseNotice,
   revisionNotice,
 } from "./message";
-import { liveAccessOf } from "./release";
+import { judgedHere, liveAccessOf } from "./release";
 import { wakeGistSync } from "../sketches/gist-sync-queue";
 import { sealEdit, sealEditIfIdle } from "../sketches/seal";
 
@@ -386,6 +386,8 @@ export class SketchChannel extends DurableObject<Env> {
       const author = readAuthorAttachment(socket.deserializeAttachment());
       // 利用者を持たない古い接続は判定できない。次に繋ぎ直したときから判定する。
       if (author?.userId === undefined) continue;
+      // Beta から来た接続は、この Worker (本番) の段階では判定し直さない (ADR 1214)。
+      if (!judgedHere(author.environment)) continue;
       const access = liveAccessOf(author.userId);
       const mayLive =
         author.mayLive === true && ((onAir && !operated) || access.broadcast);
@@ -554,7 +556,11 @@ export class SketchChannel extends DurableObject<Env> {
     // 作者の接続は送り主を持たない (覚え書きの形が違う) ので、送れない側に倒れる。
     const sender = readSenderAttachment(socket.deserializeAttachment());
     // 視聴の段階が戻っていれば、送るのもここまで (#1182)。閲覧者は繋ぎ直さない。
-    if (sender !== null && !liveAccessOf(sender.userId).view) {
+    if (
+      sender !== null &&
+      judgedHere(sender.environment) &&
+      !liveAccessOf(sender.userId).view
+    ) {
       closeQuietly(socket, LIVE_BUSY_CODE, LIVE_UNAVAILABLE_REASON);
       return;
     }

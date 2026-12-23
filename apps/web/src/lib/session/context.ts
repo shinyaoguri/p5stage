@@ -31,7 +31,8 @@ export interface OAuthConfig {
  * OAuth の設定を取り出す。
  *
  * 本番は `wrangler.jsonc` の vars と Workers の secret、ローカルは `.dev.vars`。
- * Dev・Beta は専用の secret のみを使い、未設定でも本番の名前を引かない。
+ * Dev は専用の secret のみを使い、未設定でも本番の名前を引かない。Beta は本番と同じアプリと
+ * secret を使う (ADR 1214)。
  *
  * 型を通さずに読むのは、**secret が `wrangler types` の生成物に現れないため**。
  * `wrangler.jsonc` に secret は書けず、手元では `.dev.vars` から読まれて型が付く一方、

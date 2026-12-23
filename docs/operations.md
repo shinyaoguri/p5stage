@@ -9,8 +9,8 @@
 > 本番へ届く以下の運用が続く。設計の採用だけでは反映先は変わらない。
 >
 > **Beta の保存先は本番と共通にする** ([ADR 1214](decisions/1214-beta-shares-production-data.md))。
-> 設定ファイルと検査は #1215 で改めるまで、Beta 専用の保存先を前提にした以前の形のまま。
-> **Beta 専用の D1・R2・OAuth アプリは作らない。**
+> 設定ファイルは本番と同じ D1・R2・Durable Objects・OAuth アプリを指す (#1215)。
+> **Beta 専用の D1・R2・OAuth アプリは作らない。Beta への配信と書き込みは、本番のデータに届く。**
 
 ## Beta と本番への昇格を予行する
 
@@ -93,7 +93,7 @@ Cast の段階は `castPerforming` の 1 つで、ステージの閲覧・制作
 [ADR 0081 の追記](decisions/0081-cast-architecture-and-isolation.md)に従う。
 
 表には未作成のリソースも含む。以下の検査はリソースを作成せず、配信もしない。
-Beta の D1・R2・OAuth の行は今の設定ファイルの値で、#1215 で本番と同じものに改める。
+検査は、Beta のデータと認証の接続先が本番と一致し、Dev の接続先が本番と重ならないことを確かめる。
 
 | 用途 | Dev | Beta | Production |
 | --- | --- | --- | --- |
@@ -105,10 +105,11 @@ Beta の D1・R2・OAuth の行は今の設定ファイルの値で、#1215 で�
 | 共有の実行先 | preview-dev.p5stage.org | preview-beta.p5stage.org | preview.p5stage.org |
 | 作品別の実行先 | `s-{key}-dev.p5stage.org` | `s-{key}-beta.p5stage.org` | `s-{key}.p5stage.org` |
 | 上演別の実行先 | `c-{key}-dev.p5stage.org` | `c-{key}-beta.p5stage.org` | `c-{key}.p5stage.org` |
-| D1 | p5stage-dev | p5stage-beta | p5stage |
-| R2 の版・ライブ画像 | p5stage-content-dev | p5stage-content-beta | p5stage-content |
-| R2 の素材 | p5stage-assets-dev | p5stage-assets-beta | p5stage-assets |
-| OAuth の Worker secret | `DEV_GITHUB_CLIENT_SECRET` | `BETA_GITHUB_CLIENT_SECRET` | `GITHUB_CLIENT_SECRET` |
+| D1 | p5stage-dev | p5stage (本番と共通) | p5stage |
+| R2 の版・ライブ画像 | p5stage-content-dev | p5stage-content (本番と共通) | p5stage-content |
+| R2 の素材 | p5stage-assets-dev | p5stage-assets (本番と共通) | p5stage-assets |
+| Durable Objects を動かす Worker | p5stage-web-dev | p5stage-web (本番の Worker) | p5stage-web |
+| OAuth の Worker secret | `DEV_GITHUB_CLIENT_SECRET` | `GITHUB_CLIENT_SECRET` (本番と同じ値) | `GITHUB_CLIENT_SECRET` |
 
 開設前に以下を確認する ([ADR 1155](decisions/1155-flat-subdomains.md))。
 
@@ -124,9 +125,18 @@ Beta の D1・R2・OAuth の行は今の設定ファイルの値で、#1215 で�
   別環境からの埋め込み、旧形式、鍵の不正な名前でランナーを使えないことも確認する。
 - OAuth アプリは Dev 専用のものと、本番・Beta 共通のものの 2 つ。各本体の HTTPS URL に
   `/api/auth/callback` を付けて完全一致で登録し、サブドメインを広く許す wildcard matching は使わない。
-  Dev の D1 と OAuth の公開 ID は発行後に `UNPROVISIONED_…` と置き換える。secret は
+  設定は callback ごとにあり、以前からある callback では有効なままのことがある
+  ([GitHub の説明](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps))。
+  **Beta の callback を足すときに、本番の callback でも無効になっているかを確かめる。** 同じドメインの
+  `s-*`・`c-*` で他人のコードが動くため。
+- Beta の Worker の `GITHUB_CLIENT_SECRET` には、**本番の Worker に入っているものと同じ値**を入れる。
+  トークンの暗号鍵の元になる (ADR 0009) ので、同じアプリの別の secret だと、ログインはできても互いの
+  トークンを開けず、Gist への同期が止まることがある。入れ替えるときは本番と Beta を続けて替える。
+- Dev の D1 と OAuth の公開 ID は発行後に `UNPROVISIONED_…` と置き換える。secret は
   使う Worker だけに置く。本番の利用者や作品を Dev に複製しない。Gist の照合は #1148。
-- Durable Objects と alarm は、Dev は自分の web Worker、Beta は本番の web Worker のクラスに結び付ける (#1215)。レート制限の番号は
+- Durable Objects と alarm は、Dev は自分の web Worker、Beta は本番の web Worker のクラスに結び付ける (`script_name`)。
+  Beta から繋いだライブは、繋いだときに Beta の Worker が下した公開の段階の判定に従う。Beta の段階を戻しても、
+  繋いだままの接続には繋ぎ直すまで効かない (ADR 1214 の追記)。レート制限の番号は
   stats を含め重複させない。Dev・Beta の Cron、研究用の送信・受け口、閲覧集計、Web Analytics
   は無効。Worker ごとにログを分ける。DNS・事業者障害、共用アカウントの費用・上限は別途監視する。
 

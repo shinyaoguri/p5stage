@@ -1,7 +1,10 @@
 import { environmentOrigins, type Environment } from "@p5stage/shared";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { blockUnreleasedRequest } from "../src/lib/http/environment";
+import {
+  blockUnreleasedRequest,
+  clientSecretName,
+} from "../src/lib/http/environment";
 import {
   canUseOperation,
   canUseOperationAs,
@@ -38,7 +41,7 @@ function setup(name: Environment) {
   });
   if (name !== "production") {
     env.P5STAGE_ENVIRONMENT = name;
-    env[name.toUpperCase() + "_GITHUB_CLIENT_SECRET"] = "dummy";
+    env[clientSecretName(name)] = "dummy";
   }
   if (name === "dev") env.DEVELOPER_GITHUB_IDS = "11, 12";
   return new Request(origins.PUBLIC_WEB_ORIGIN + "/stages");

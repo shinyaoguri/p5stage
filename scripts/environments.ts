@@ -63,6 +63,60 @@ function unique(ids: Set<string>, value: string, field: string) {
   ids.add(value);
 }
 
+/** Dev の接続先。保存先も Durable Objects も自分のものだけを持ち、発行前の ID は仮の名前を許す。 */
+function isolatedData(web: Config, production: Config) {
+  const dbId = web.d1_databases[0]?.database_id;
+  const client = web.vars.GITHUB_CLIENT_ID;
+  if (
+    !dbId ||
+    (dbId !== "UNPROVISIONED_DEV_D1" &&
+      !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(dbId))
+  )
+    throw new Error("dev D1 ID");
+  if (
+    !client ||
+    (client !== "UNPROVISIONED_DEV_OAUTH" && !/^[A-Za-z0-9]{20}$/.test(client))
+  )
+    throw new Error("dev OAuth ID");
+  return {
+    client,
+    bindings: {
+      d1_databases: [
+        { binding: "DB", database_name: "p5stage-dev", database_id: dbId },
+      ],
+      r2_buckets: production.r2_buckets.map(({ binding, bucket_name }) => ({
+        binding,
+        bucket_name: bucket_name + "-dev",
+      })),
+      durable_objects: production.durable_objects,
+      migrations: production.migrations,
+      secrets: { required: ["DEV_GITHUB_CLIENT_SECRET"] },
+    },
+  };
+}
+
+/**
+ * Beta の接続先 (ADR 1214)。本番と同じデータと認証を使い、Durable Objects は本番の Worker の
+ * クラスに結び付ける。自分のクラスを持たないので migrations は無い。
+ */
+function sharedData(production: Config) {
+  const { bindings } = production.durable_objects as { bindings: object[] };
+  return {
+    client: production.vars.GITHUB_CLIENT_ID,
+    bindings: {
+      d1_databases: production.d1_databases,
+      r2_buckets: production.r2_buckets,
+      durable_objects: {
+        bindings: bindings.map((binding) => ({
+          ...binding,
+          script_name: production.name,
+        })),
+      },
+      secrets: { required: ["GITHUB_CLIENT_SECRET"] },
+    },
+  };
+}
+
 export function checkEnvironments(configs: Environments) {
   const { production, stats } = configs;
   for (const app of ["web", "preview"] as const) {
@@ -96,21 +150,23 @@ export function checkEnvironments(configs: Environments) {
     clients = new Set<string>(),
     limits = new Set<string>(),
     buckets = new Set<string>();
-  for (const worker of [
-    production.web,
-    stats,
-    configs.dev.web,
-    configs.beta.web,
-  ]) {
+  // Beta は本番と同じデータと認証を使う (ADR 1214) ので、ここでは数えず、下で本番との一致を求める。
+  for (const worker of [production.web, stats, configs.dev.web]) {
     for (const db of worker.d1_databases)
       unique(databases, db.database_id.toLowerCase(), "D1");
-    for (const rate of worker.ratelimits)
-      unique(limits, rate.namespace_id, "rate limit");
     for (const r2 of worker.r2_buckets ?? [])
       unique(buckets, r2.bucket_name, "R2");
     if (worker !== stats)
       unique(clients, worker.vars.GITHUB_CLIENT_ID ?? "", "OAuth");
   }
+  for (const worker of [
+    production.web,
+    stats,
+    configs.dev.web,
+    configs.beta.web,
+  ])
+    for (const rate of worker.ratelimits)
+      unique(limits, rate.namespace_id, "rate limit");
   for (const target of ["dev", "beta"] as const) {
     const { web, preview } = configs[target];
     const suffix = hostSuffix(target);
@@ -119,7 +175,6 @@ export function checkEnvironments(configs: Environments) {
       pattern: host + "/*",
       zone_name: "p5stage.org",
     });
-    const required = target.toUpperCase() + "_GITHUB_CLIENT_SECRET";
     const { PUBLIC_ASSETS_ORIGIN, ...origins } = environmentOrigins(target);
     const common = {
       workers_dev: false,
@@ -152,20 +207,10 @@ export function checkEnvironments(configs: Environments) {
       target + " preview"
     );
 
-    const dbId = web.d1_databases[0]?.database_id;
-    const client = web.vars.GITHUB_CLIENT_ID;
-    const pending = "UNPROVISIONED_" + target.toUpperCase();
-    if (
-      !dbId ||
-      (dbId !== pending + "_D1" &&
-        !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(dbId))
-    )
-      throw new Error(target + " D1 ID");
-    if (
-      !client ||
-      (client !== pending + "_OAUTH" && !/^[A-Za-z0-9]{20}$/.test(client))
-    )
-      throw new Error(target + " OAuth ID");
+    const data =
+      target === "dev"
+        ? isolatedData(web, production.web)
+        : sharedData(production.web);
     same(
       web,
       {
@@ -178,19 +223,7 @@ export function checkEnvironments(configs: Environments) {
         ].flatMap((host) => [custom(host), route(host)]),
         assets: { run_worker_first: true },
         triggers: { crons: [] },
-        d1_databases: [
-          {
-            binding: "DB",
-            database_name: "p5stage-" + target,
-            database_id: dbId,
-          },
-        ],
-        r2_buckets: production.web.r2_buckets.map(
-          ({ binding, bucket_name }) => ({
-            binding,
-            bucket_name: bucket_name + "-" + target,
-          })
-        ),
+        ...data.bindings,
         ratelimits: production.web.ratelimits.map(
           ({ name, namespace_id, simple }) => ({
             name,
@@ -199,13 +232,10 @@ export function checkEnvironments(configs: Environments) {
               namespace_id.slice(0, -1) + (target === "dev" ? "2" : "3"),
           })
         ),
-        durable_objects: production.web.durable_objects,
-        migrations: production.web.migrations,
-        secrets: { required: [required] },
         vars: {
           ...vars,
           PUBLIC_ASSETS_ORIGIN,
-          GITHUB_CLIENT_ID: client,
+          GITHUB_CLIENT_ID: data.client,
           ADMIN_GITHUB_IDS: "",
           ...(target === "dev" ? { DEVELOPER_GITHUB_IDS: developers } : {}),
           PUBLIC_STATS_ORIGIN: "",
@@ -291,11 +321,12 @@ export function checkBuiltWeb(source: Config, built: Config) {
     "ratelimits",
     "r2_buckets",
     "durable_objects",
-    "migrations",
     "triggers",
   ]) {
     same(built[field], source[field], "build " + field);
   }
+  // Durable Objects のクラスを持たない Beta の設定には無く、Astro は空の配列にして出力する。
+  same(built.migrations, source.migrations ?? [], "build migrations");
   same(
     built.d1_databases,
     source.d1_databases.map((db) => ({

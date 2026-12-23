@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { castEntryOrigin } from "../src/lib/cast/release";
 import { rejectForeignOrigin } from "../src/lib/http/api";
+import { clientSecretName } from "../src/lib/http/environment";
 import * as phases from "../src/lib/release/stages";
 import {
   RETURN_TO_COOKIE,
@@ -36,11 +37,8 @@ function setup(name: Environment) {
     PUBLIC_STATS_ORIGIN: "",
     PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
   });
-  if (name === "production") env.GITHUB_CLIENT_SECRET = "dummy";
-  else {
-    env.P5STAGE_ENVIRONMENT = name;
-    env[name.toUpperCase() + "_GITHUB_CLIENT_SECRET"] = "dummy";
-  }
+  if (name !== "production") env.P5STAGE_ENVIRONMENT = name;
+  env[clientSecretName(env.P5STAGE_ENVIRONMENT)] = "dummy";
   return origins;
 }
 
