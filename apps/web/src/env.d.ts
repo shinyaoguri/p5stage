@@ -25,6 +25,8 @@ declare namespace App {
     hideStudios?: boolean;
     /** ライブをこの人に見せないか (#1182)。棚・印・作品ページの版が読む。 */
     hideLive?: boolean;
+    /** この環境で Cast を提供していないか (#1203)。Cast の顔のページが読む。 */
+    castClosed?: boolean;
     /**
      * 研究用の統計の受け口のオリジン (#825 / ADR 0126)。送り先を持つ作品ページだけが入れ、
      * ミドルウェアがそのページの CSP の `connect-src` に足す。

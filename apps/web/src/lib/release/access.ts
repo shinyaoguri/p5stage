@@ -29,6 +29,13 @@ export type StudioOperation =
  */
 export type LiveOperation = "live.view" | "live.broadcast";
 
+/**
+ * Cast の上演の操作 (#1203)。開始・作品の差し替え・設定の保存。Cast の画面を出すかは、本人を
+ * 確かめられないホストなので `castOffered` が決める。終了と暗転は、段階によらず通すので
+ * 種類を持たない (ADR 0081 の追記)。
+ */
+export type CastOperation = "cast.perform";
+
 /** 判定に使う利用者。確かめ終えたセッションの一部で、`ActiveSession` をそのまま渡せる。 */
 export type ReleaseSession = { readonly user: { readonly id: number } };
 
@@ -41,7 +48,8 @@ export type Operation =
         | "stage.copy"
         | "stage.uploadModel"
         | StudioOperation
-        | LiveOperation;
+        | LiveOperation
+        | CastOperation;
     }
   | {
       kind: "stage.edit" | "stage.save" | "own.view" | "own.export";
@@ -130,6 +138,10 @@ export function canUseOperation(
         offered(environment, phaseOf("liveViewing")) &&
         offered(environment, phaseOf("liveBroadcasting"))
       );
+    case "cast.perform":
+      return (
+        id !== undefined && offered(environment, phaseOf("castPerforming"))
+      );
     default:
       return false;
   }
@@ -149,5 +161,28 @@ export function canUseOperationAs(
     new Request(origin),
     { user: { id: userId } },
     operation
+  );
+}
+
+/**
+ * この環境で Cast を提供しているか (#1203)。Cast の画面・Cast からの API・Cast への入口で使う。
+ *
+ * **本人は見ない。** Cast のホストには本体の Cookie が届かないので、環境と段階だけで決める。Dev で
+ * 本体の API を使える人は、入口の `dev-gate.ts` が先に確かめている。上演を始めてよいかは、本体の
+ * API が `cast.perform` で本人ごとに判定する。
+ *
+ * Cast のホストへの要求からも呼ぶので、要求先の代わりにこの Worker の本体の origin で照合する。
+ */
+export function castOffered(request: Request): boolean {
+  const values = env as unknown as Record<string, unknown>;
+  const origin = values.PUBLIC_WEB_ORIGIN;
+  if (typeof origin !== "string" || !URL.canParse(origin)) return false;
+  const context = releaseContext(
+    new Request(origin, { headers: request.headers }),
+    values
+  );
+  return (
+    context !== null &&
+    offered(context.environment, context.phaseOf("castPerforming"))
   );
 }

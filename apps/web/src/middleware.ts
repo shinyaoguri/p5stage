@@ -48,12 +48,13 @@ import {
   isCastHost,
   trustedCastOrigin,
 } from "./lib/cast/cast-origin";
+import { castApiUnavailable } from "./lib/cast/release";
 import { CSP_HEADER, createCspNonce, finalizeCsp } from "./lib/csp/policy";
 import {
   WEB_ANALYTICS_SCRIPT_ORIGIN,
   WEB_ANALYTICS_SEND_ORIGIN,
 } from "./lib/analytics/web-analytics";
-import { canUseOperation } from "./lib/release/access";
+import { canUseOperation, castOffered } from "./lib/release/access";
 import { currentSession } from "./lib/session/context";
 import { drainRequestBody } from "./lib/http/body";
 import { negotiatePage } from "./lib/http/markdown-response";
@@ -267,7 +268,12 @@ async function serveWeb(
   locals: App.Locals
 ): Promise<Response> {
   const cast = castCorsOrigin(request, url);
-  if (cast !== null && request.method === "OPTIONS") return castPreflight(cast);
+  if (cast !== null) {
+    if (request.method === "OPTIONS") return castPreflight(cast);
+    // 断る理由を Cast の画面が読めるように、CORS は付けて返す。
+    const refused = castApiUnavailable(request, url);
+    if (refused !== null) return withCastCors(refused, cast);
+  }
 
   const render = async () => {
     // トップ・作者の棚と共通ナビは同じ条件。匿名で見える環境ではセッションを引かない。
@@ -309,6 +315,32 @@ async function serveWeb(
       load: (id) => getPublicSketchSummary(env.DB, id),
     })
   );
+}
+
+/**
+ * cast の顔のページで答える。
+ *
+ * この環境で提供していなければ、どのパスでも案内だけを 403 で返す (#1203)。開いたままの画面が後から
+ * 読むスクリプトは、ページより手前で配られるので止まらない。
+ */
+async function serveCast(
+  request: Request,
+  url: URL,
+  next: MiddlewareNext,
+  locals: App.Locals
+): Promise<Response> {
+  const page = (path: string) => next(`${CAST_PAGES_PREFIX}${path}`);
+  if (castOffered(request))
+    return withRuntimeCsp(
+      await page(`${url.pathname}${url.search}`),
+      url,
+      "cast"
+    );
+  locals.castClosed = true;
+  const response = withRuntimeCsp(await page("/"), url, "cast");
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "private, no-store");
+  return new Response(response.body, { status: 403, headers });
 }
 
 // 製品名の一致だけを見る。Googlebot や検索・利用者の依頼による取得は通す。
@@ -354,11 +386,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     response =
       wantsAsset || url.pathname.startsWith("/api/")
         ? new Response(null, { status: 404 })
-        : withRuntimeCsp(
-            await next(`${CAST_PAGES_PREFIX}${url.pathname}${url.search}`),
-            url,
-            face
-          );
+        : await serveCast(request, url, next, context.locals);
   } else {
     response =
       wantsAsset || isCastPagePath(url.pathname)

@@ -13,6 +13,8 @@ const stages = {
   liveViewing: "production",
   // ライブの配信を始めること。終える・見せない操作は段階によらず残す。
   liveBroadcasting: "production",
+  // Cast の画面と上演 (#1203)。模型の閲覧 (stageViewing) とは独立。終了・暗転は段階によらず残す。
+  castPerforming: "production",
 } as const satisfies Record<string, Environment>;
 
 export function phaseOf(feature: keyof typeof stages): Environment {
