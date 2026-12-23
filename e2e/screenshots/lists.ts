@@ -155,15 +155,15 @@ function scenes(): void {
     await expect(
       page.locator("#site-account[data-ready='true']")
     ).toBeAttached();
-    // 見本が動き出すまで待つ (コードだけの枠を撮っても、動く姿が分からない)。
-    await expect(page.locator("#hero-stage")).toHaveAttribute(
+    // 立体のロゴが出るまで待つ (その前は平らなロゴが見えている)。
+    await expect(page.locator("#logo-stage")).toHaveAttribute(
       "data-state",
-      "running"
+      /^(playing|stopped)$/
     );
     await settle(page);
     await page.screenshot({ path: shotPath("home.png"), fullPage: true });
 
-    // 狭めると見本は画面の下へ押し出される。枠の大きさが変わるので描き直しを待つ。
+    // 狭めるとロゴは見出しの下へ回る。大きさが変わるので描き直しを待つ。
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
     await page.screenshot({
