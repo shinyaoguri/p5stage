@@ -14,8 +14,8 @@
  * できること。書き始めるヒーローの下に種類ごとの棚を縦に並べる組み方は、#900 の案 A
  * 「棚を巡る」(ADR 0155)。
  *
- * - **ヒーロー**は 2 カラム。左に見出しとボタン、右に枠で囲んだ見本 (実行中のコードと
- *   動いている面) を置く。作品の上に文字を重ねない (ADR 0067 決定 6)
+ * - **ヒーロー**は 2 カラム (ADR 0067 決定 6)。左に見出しとボタン、右に組み替わり続ける立体の
+ *   ロゴを置く (ADR 1221)。形は見る人のブラウザで毎回作るので、HTML は全員に同じまま
  * - 棚は作品をぎっしり並べる (`SketchGrid` の `shelf`)。数字は強調せず、件数や時刻は
  *   見出しの横の小さな等幅の値にとどめる
  * - **作品の少ない棚は出さない** (ライブ中は 0 件、派生・タグは数件未満)。空の棚で
@@ -25,11 +25,11 @@
  *   データの少ない間も消えないようにする。下限 (ADR 0116 決定 3) は変えない
  */
 import LinkArrow from "../components/LinkArrow.astro";
-import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
 import DerivativeRows from "../components/DerivativeRows.astro";
 import LocalTime from "../components/LocalTime.astro";
+import LogoMark from "../components/LogoMark.astro";
 import SketchGrid from "../components/SketchGrid.astro";
 import StageBrowser from "../components/stages/StageBrowser.astro";
 import StudioCards from "../components/StudioCards.astro";
@@ -40,7 +40,6 @@ import { webAnalyticsPageToken } from "../lib/analytics/web-analytics";
 import { assetsOrigin } from "../lib/assets/delivery-origin";
 import { readPrivacyVersion } from "../lib/legal/config";
 import { loadDerivativeShelf } from "../lib/home/derivative-shelf";
-import { HERO_SKETCH_CODE, HERO_SKETCH_FILE } from "../lib/home/hero-sketch";
 import { loadLiveShelf } from "../lib/home/live-shelf";
 import { loadStageShelf } from "../lib/home/stage-shelf";
 import { loadStudioShelf } from "../lib/home/studio-shelf";
@@ -66,23 +65,6 @@ const STUDIO_SHELF_ABOUT = "作品を持ち寄る場です。受付中が先に�
 
 const EXPLORE_PATH = "/explore";
 const EDITOR_PATH = "/edit";
-
-/**
- * 見本を動かす実行環境のオリジン (要件 5.1 / ADR 0007)。
- *
- * 作品ページと同じ検証を通す — **本体と同じオリジンなら動かさない**。設定が壊れて
- * いるときは見本を諦めて、コードを載せた止まった面だけを出す。ここは入口なので、
- * 設定エラーの文面は出さない (気付く場所はエディタと作品ページにある)。
- */
-let previewOrigin: string | null = null;
-try {
-  previewOrigin = resolveOrigins({
-    web: Astro.url.origin,
-    preview: env.PUBLIC_PREVIEW_ORIGIN,
-  }).preview;
-} catch (error) {
-  if (!(error instanceof OriginConfigError)) throw error;
-}
 
 /*
  * 棚は互いに依らないので、D1 へは並べて問い合わせる。
@@ -174,34 +156,27 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
         </div>
       </div>
 
-      {/* 見本の枠。左の欄に実行するコード、右の面でそれが動く (エディタと同じ並び)。
-          枠の四隅だけに十字を打つ — 実行している面の印 (ADR 0067 決定 4) */}
-      <div class="hero-frame">
-        <p class="hero-bar" aria-hidden="true">
-          <span class="hero-file">{HERO_SKETCH_FILE}</span>
-          {/* 面の寸法 (ADR 0064 決定 5)。動いている面を測って出す (下のスクリプト)。
-              JS が無ければ空のまま */}
-          <span class="hero-size" data-hero-size></span>
-        </p>
-        <div class="hero-body">
-          <div class="hero-source">
-            {/* 実行に回るのと同じ文字列をそのまま載せる (set:text は値をエスケープする) */}
-            <pre class="hero-code" set:text={HERO_SKETCH_CODE} />
+      {/* 立体のロゴ (ADR 1221)。真上から見ると p、正面から見ると 5 で、横から見た形は毎回違う。
+          読み込むまでと、描けない環境では、平らなロゴがそのまま見える */}
+      <div class="hero-logo">
+        <div class="logo-stage" id="logo-stage">
+          <div class="logo-flat">
+            <LogoMark size={320} />
           </div>
-          {/* 見本は眺めるもの。操作も読み上げも受けない (`inert`) — 中の iframe に
-              フォーカスが入ったり、スマホで面の上をなぞったときにページが送れなく
-              なったりしないようにする。意味は見出しが持つ */}
-          <div
-            class="hero-stage"
-            id="hero-stage"
-            data-preview-origin={previewOrigin}
-            inert
-          ></div>
+          <canvas
+            id="logo-canvas"
+            tabindex="0"
+            role="img"
+            aria-label="p5stage のロゴの立体。真上から見ると p、正面から見ると 5 に見える"
+            aria-describedby="logo-hint"
+          ></canvas>
         </div>
-        <span class="hero-cross hero-cross-tl" aria-hidden="true"></span>
-        <span class="hero-cross hero-cross-tr" aria-hidden="true"></span>
-        <span class="hero-cross hero-cross-bl" aria-hidden="true"></span>
-        <span class="hero-cross hero-cross-br" aria-hidden="true"></span>
+        <div class="logo-controls" id="logo-controls" hidden>
+          <p id="logo-hint">ドラッグか矢印キーで回せます</p>
+          <button type="button" class="button button-dense" id="logo-toggle">
+            動きを止める
+          </button>
+        </div>
       </div>
     </section>
 
@@ -343,22 +318,14 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
 </SiteLayout>
 
 <script>
-  import { HERO_SKETCH_FILES } from "../lib/home/hero-sketch";
-  import { startHeroStage } from "../scripts/sketch/hero-stage";
+  import { startLogo } from "../scripts/home/start-logo";
 
-  const stage = document.querySelector<HTMLElement>("#hero-stage");
-  const previewOrigin = stage?.dataset.previewOrigin;
-  if (stage && previewOrigin) {
-    startHeroStage(stage, { previewOrigin, files: HERO_SKETCH_FILES });
-  }
-
-  // 面の寸法 (見本は `windowWidth × windowHeight` = 面の大きさで描く)。
-  const size = document.querySelector<HTMLElement>("[data-hero-size]");
-  if (stage && size && typeof ResizeObserver !== "undefined") {
-    new ResizeObserver(() => {
-      const { width, height } = stage.getBoundingClientRect();
-      size.textContent = `${Math.round(width)}×${Math.round(height)}`;
-    }).observe(stage);
+  const stage = document.querySelector<HTMLElement>("#logo-stage");
+  const canvas = document.querySelector<HTMLCanvasElement>("#logo-canvas");
+  const controls = document.querySelector<HTMLElement>("#logo-controls");
+  const toggle = document.querySelector<HTMLButtonElement>("#logo-toggle");
+  if (stage && canvas && controls && toggle) {
+    startLogo({ stage, canvas, controls, toggle });
   }
 </script>
 
@@ -366,7 +333,7 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
   /* ---- ヒーロー ---- */
 
   /* 2 カラム (ADR 0067 決定 6)。本文 (.home) と同じ幅と縦線にそろえる。
-     狭い画面では見出しの下に見本を回す。 */
+     狭い画面では見出しの下にロゴを回す。 */
   .hero {
     display: grid;
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
@@ -412,139 +379,71 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
     gap: calc(var(--unit) * 1.5);
   }
 
-  /* 見本の枠。地は面 (`--surface`) で、線は `--rule`。十字の基準にする。 */
-  .hero-frame {
+  /* 立体のロゴ。箱の角が切れないよう、正方形の面を欄の幅いっぱいに取る。 */
+  .logo-stage {
     position: relative;
-    border: var(--stroke-rule) solid var(--rule);
-    background: var(--surface);
+    aspect-ratio: 1;
   }
 
-  /* 枠の上の帯。ファイル名と面の寸法を等幅の小さな値で並べる (ADR 0064 決定 6)。 */
-  .hero-bar {
-    display: flex;
-    gap: calc(var(--unit) * 2);
-    align-items: center;
-    min-height: calc(var(--unit) * 4);
-    margin: 0;
-    padding: 0 calc(var(--unit) * 1.5);
-    border-bottom: var(--stroke-rule) solid var(--rule);
-    color: var(--muted);
-    font-family: var(--code-font-family);
-    font-size: var(--text-label);
-  }
-
-  .hero-file {
-    color: var(--fg);
-  }
-
-  .hero-size {
-    margin-left: auto;
-  }
-
-  /* 枠の中: 左にコード、右に動く面。下の帯に「動いています」を出す。 */
-  .hero-body {
+  /* 立体が出るまでの平らなロゴ。立体の箱とほぼ同じ大きさで中央に置く。 */
+  .logo-flat {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    grid-template-rows: auto auto;
-  }
-
-  .hero-source {
-    position: relative;
-    overflow: hidden;
-    padding: calc(var(--unit) * 1.5);
-    border-right: var(--stroke-rule) solid var(--rule);
-  }
-
-  /* 面の高さに収まらない分は下へ薄れて消える (マスクは不透明度だけを見るので、色は
-     何でもよい — 直書きを避けて `--fg` を使う)。 */
-  .hero-code {
     position: absolute;
-    inset: calc(var(--unit) * 1.5);
-    margin: 0;
-    overflow: hidden;
-    color: var(--muted);
-    font-family: var(--code-font-family);
-    font-size: 0.6875rem;
-    line-height: 1.7;
-    tab-size: 2;
-    mask-image: linear-gradient(var(--fg) 75%, transparent 98%);
+    inset: 0;
+    place-items: center;
   }
 
-  /* 動く面。見本は `windowWidth × windowHeight` (= この箱の大きさ) で描く。 */
-  .hero-stage {
-    position: relative;
-    aspect-ratio: 4 / 3;
+  .logo-flat :global(.logo-mark) {
+    width: 60%;
+    height: 60%;
   }
 
-  .hero-stage :global(.preview-frame) {
+  /* 描けるようになるまで canvas は隠す (フォーカスも入れない)。縦になぞるとページが送られ、
+     横になぞるとロゴが回る。 */
+  #logo-canvas {
+    display: block;
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-    border: none;
-    /* 実行環境の文書は color-scheme を持たない (= light)。埋め込む要素の明暗が文書と
-       食い違うと、ブラウザは iframe の後ろを不透明に塗る (CSS Color Adjust)。
-       サイトの `color-scheme: dark` を iframe にまで継がせない。 */
-    color-scheme: light;
+    visibility: hidden;
+    cursor: grab;
+    touch-action: pan-y;
   }
 
-  @media (width < 36rem) {
-    .hero-body {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .hero-source {
-      display: none;
-    }
+  #logo-canvas:active {
+    cursor: grabbing;
   }
 
-  /* 枠の四隅の十字 (ADR 0064 決定 5)。線は `--stroke-rule` の 2 本を擬似要素で引く。 */
-  .hero-cross {
-    position: absolute;
-    width: var(--cross);
-    height: var(--cross);
-    pointer-events: none;
+  #logo-canvas:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
   }
 
-  .hero-cross::before,
-  .hero-cross::after {
-    position: absolute;
-    background: var(--fg);
-    content: "";
+  .logo-stage[data-state]:not([data-state="failed"]) #logo-canvas {
+    visibility: visible;
   }
 
-  .hero-cross::before {
-    top: 0;
-    left: calc(50% - 0.5px);
-    width: 1px;
-    height: 100%;
+  .logo-stage[data-state]:not([data-state="failed"]) .logo-flat {
+    visibility: hidden;
   }
 
-  .hero-cross::after {
-    top: calc(50% - 0.5px);
-    left: 0;
-    width: 100%;
-    height: 1px;
+  .logo-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit) calc(var(--unit) * 2);
+    justify-content: space-between;
+    align-items: center;
   }
 
-  .hero-cross-tl,
-  .hero-cross-tr {
-    top: calc(var(--cross) / -2);
+  .logo-controls[hidden] {
+    display: none;
   }
 
-  .hero-cross-bl,
-  .hero-cross-br {
-    bottom: calc(var(--cross) / -2);
-  }
-
-  .hero-cross-tl,
-  .hero-cross-bl {
-    left: calc(var(--cross) / -2);
-  }
-
-  .hero-cross-tr,
-  .hero-cross-br {
-    right: calc(var(--cross) / -2);
+  .logo-controls p {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-label);
   }
 
   /* ---- 本文 ---- */

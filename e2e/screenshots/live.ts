@@ -108,9 +108,9 @@ function scenes(): void {
       await viewer.goto("/");
       const shelf = viewer.locator("section.live-shelf");
       await expect(shelf.locator(".card-live").first()).toBeVisible();
-      await expect(viewer.locator("#hero-stage")).toHaveAttribute(
+      await expect(viewer.locator("#logo-stage")).toHaveAttribute(
         "data-state",
-        "running"
+        /^(playing|stopped)$/
       );
       await settle(viewer);
       const box = await shelf.boundingBox();

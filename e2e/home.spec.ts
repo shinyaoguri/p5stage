@@ -5,10 +5,10 @@
  *
  * 1. **未ログインで、何をする場所かが分かり、「書き始める」と「作品を見る」の
  *    両方へ 1 クリックで進める**こと (#204 の完了条件)
- * 2. ヒーローの見本が**別オリジンの iframe**で動くこと (要件 5.1)。運営の見本でも
- *    本体のオリジンでは実行しない
- * 3. 見本が迷惑にならないこと — 画面の外では止まり、動きを減らす設定では
- *    最初の 1 枚で止まる
+ * 2. ヒーローの立体のロゴ (ADR 1221) が組み替わり続け、キーでも回せること。描けない環境では
+ *    平らなロゴが残ること
+ * 3. ロゴが迷惑にならないこと — ボタンで止められ、画面の外では止まり、動きを減らす設定では
+ *    自動で動かない
  * 4. 公開データだけを共有し、HTML の再利用には再検証を求めること
  * 5. 派生の棚 (#454) が、元の作品とその派生を組にして並べ、どの幅でも欠けた行を作らないこと
  * 6. 書き始めるヒーローの下に種類ごとの棚が縦に並び、ステージとスタジオの棚は出せるものが無い間も見出しと
@@ -18,15 +18,35 @@
  * `paging.spec.ts` が見る。
  */
 
-import { expect, test, type Frame, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-import { completeLogin, hasSketchCanvas } from "./helpers";
-import { PREVIEW_ORIGIN } from "./origins";
+import { completeLogin } from "./helpers";
 
-/** ヒーローの見本の器。状態は `data-state` に出る (scripts/sketch/hero-stage.ts)。 */
-function heroStage(page: Page) {
-  return page.locator("#hero-stage");
+/** 立体のロゴの器。状態は `data-state`、いまの形は `data-form` に出る (scripts/home/start-logo.ts)。 */
+function logoStage(page: Page) {
+  return page.locator("#logo-stage");
 }
+
+/** 立体のロゴが出るまで待つ。GPU の無い環境 (CI) では、止めた状態から始まる。 */
+async function logoReady(page: Page): Promise<void> {
+  await expect(logoStage(page)).toHaveAttribute(
+    "data-state",
+    /^(playing|stopped)$/
+  );
+}
+
+/** 組み替えを始める (GPU で描けていれば、もう始まっている)。 */
+async function playLogo(page: Page): Promise<void> {
+  await logoReady(page);
+  const start = page.getByRole("button", { name: "動かす", exact: true });
+  if (await start.isVisible()) await start.click();
+  await expect(logoStage(page)).toHaveAttribute("data-state", "playing");
+}
+
+const logoForm = (page: Page) => logoStage(page).getAttribute("data-form");
+
+/** 組み替え 1 回と、その間の休みより長い時間 (scripts/home/logo-stage.ts の 1.3 秒 + 1.7 秒)。 */
+const LONGER_THAN_A_CYCLE_MS = 4_000;
 
 /** ヒーロー (見出しと 2 つのボタン)。同じ名前のリンクがヘッダーにもあるので絞る。 */
 function hero(page: Page) {
@@ -36,28 +56,6 @@ function hero(page: Page) {
 /** 新着の棚。 */
 function shelf(page: Page) {
   return page.locator("section.latest");
-}
-
-/**
- * 見本が動いているスケッチ文書。
- *
- * ランナーはダブルバッファで 2 枚のフレームを持つので、canvas のある方を選ぶ
- * (helpers.ts の `hasSketchCanvas` と同じ見方)。
- */
-async function sketchFrame(page: Page): Promise<Frame> {
-  await expect.poll(() => hasSketchCanvas(page)).toBe(true);
-  for (const frame of page.frames()) {
-    if (frame.url() !== "about:srcdoc") continue;
-    if ((await frame.locator("canvas").count()) > 0) return frame;
-  }
-  throw new Error("見本のスケッチ文書が見つかりません");
-}
-
-/** 見本が描き続けているか (p5.js の `isLooping()`)。 */
-function isLooping(frame: Frame): Promise<boolean> {
-  return frame.evaluate(() =>
-    (window as unknown as { isLooping(): boolean }).isLooping()
-  );
 }
 
 test.describe("トップページ (紹介)", () => {
@@ -316,104 +314,156 @@ test.describe("派生が続いている作品の棚", () => {
   }
 });
 
-test.describe("ヒーローの見本スケッチ", () => {
-  test("別オリジンの iframe で動く", async ({ page }) => {
+test.describe("ヒーローの立体のロゴ", () => {
+  test("平らなロゴに代わって立体が出て、組み替わり続ける", async ({ page }) => {
     await page.goto("/");
+    await playLogo(page);
+    await expect(page.locator("#logo-canvas")).toBeVisible();
+    await expect(logoStage(page).locator(".logo-mark")).toBeHidden();
 
-    const frame = heroStage(page).locator("iframe.preview-frame");
-    await expect(frame).toBeAttached();
-
-    // 運営の見本でも本体のオリジンでは実行しない (要件 5.1)。
-    const src = await frame.getAttribute("src");
-    expect(src).not.toBeNull();
-    const frameOrigin = new URL(src as string).origin;
-    expect(frameOrigin).toBe(PREVIEW_ORIGIN);
-    expect(frameOrigin).not.toBe(new URL(page.url()).origin);
-    await expect(frame).toHaveAttribute(
-      "sandbox",
-      "allow-scripts allow-same-origin"
-    );
-
-    // ランナーとのハンドシェイクが通り、スケッチが canvas を描いて、描き続けている。
-    await expect(heroStage(page)).toHaveAttribute("data-state", "running");
-    expect(await isLooping(await sketchFrame(page))).toBe(true);
+    // 1 回だけでなく、続けて別の形になる。
+    const seen = new Set([await logoForm(page)]);
+    for (const count of [2, 3]) {
+      await expect
+        .poll(async () => seen.add(await logoForm(page)).size)
+        .toBeGreaterThanOrEqual(count);
+    }
   });
 
-  test("重ねて見せるコードは、実行しているコードそのもの", async ({ page }) => {
+  test("開くたびに違う形になる", async ({ page }) => {
     await page.goto("/");
+    await logoReady(page);
+    const first = await logoForm(page);
+    await page.reload();
+    await logoReady(page);
+    expect(await logoForm(page)).not.toBe(first);
+  });
 
-    const shown = await hero(page).locator("pre.hero-code").textContent();
-    expect(shown).toContain("function draw()");
-
-    // スケッチ文書が読んだ sketch.js を、スケッチ文書の中から取りに行って突き合わせる。
-    // 参照は名前のまま `<base>` のフォルダ (Service Worker が答える — ADR 0096) で
-    // 解決される。Service Worker が使えなければ blob URL に書き換わっている (ADR 0007)。
-    const frame = await sketchFrame(page);
-    const running = await frame.evaluate(async () => {
-      const script = document.querySelector<HTMLScriptElement>(
-        'script[src="sketch.js"], script[src^="blob:"]'
-      );
-      if (script === null) return null;
-      return await (await fetch(script.src)).text();
+  // テストのブラウザは CPU で描くので、描画器の名前だけを差し替えて見分けを確かめる。
+  for (const { renderer, state } of [
+    { renderer: "ANGLE (Example GPU)", state: "playing" },
+    { renderer: "ANGLE (Google, SwiftShader driver)", state: "stopped" },
+  ]) {
+    test(`描画器が ${renderer} のとき、開いた直後は ${state}`, async ({
+      page,
+    }) => {
+      await page.addInitScript((name) => {
+        const UNMASKED_RENDERER_WEBGL = 0x9246;
+        const prototype = WebGL2RenderingContext.prototype;
+        const original = prototype.getParameter;
+        prototype.getParameter = function (key: number): unknown {
+          return key === UNMASKED_RENDERER_WEBGL
+            ? name
+            : Reflect.apply(original, this, [key]);
+        };
+      }, renderer);
+      await page.goto("/");
+      await logoReady(page);
+      await expect(logoStage(page)).toHaveAttribute("data-state", state);
+      const first = await logoForm(page);
+      if (state === "playing") {
+        await expect.poll(() => logoForm(page)).not.toBe(first);
+      } else {
+        await page.waitForTimeout(LONGER_THAN_A_CYCLE_MS);
+        expect(await logoForm(page)).toBe(first);
+      }
     });
-    expect(running).toBe(shown);
+  }
+
+  test("ボタンで止められ、また動かせる", async ({ page }) => {
+    await page.goto("/");
+    await playLogo(page);
+
+    await page.getByRole("button", { name: "動きを止める" }).click();
+    await expect(logoStage(page)).toHaveAttribute("data-state", "stopped");
+    const stopped = await logoForm(page);
+    await page.waitForTimeout(LONGER_THAN_A_CYCLE_MS);
+    expect(await logoForm(page)).toBe(stopped);
+
+    await page.getByRole("button", { name: "動かす", exact: true }).click();
+    await expect.poll(() => logoForm(page)).not.toBe(stopped);
   });
 
   test("画面の外へ出ると止まり、戻ると動き直す", async ({ page }) => {
     await page.goto("/");
-    await expect(heroStage(page)).toHaveAttribute("data-state", "running");
-    await expect.poll(() => hasSketchCanvas(page)).toBe(true);
+    await playLogo(page);
 
     await page.evaluate(() => {
       window.scrollTo(0, document.documentElement.scrollHeight);
     });
-
-    await expect(heroStage(page)).not.toBeInViewport();
-    await expect(heroStage(page)).toHaveAttribute("data-state", "paused");
-    // 止めるとスケッチ文書ごと空になる (タイマーも描画も残らない)。
-    await expect.poll(() => hasSketchCanvas(page)).toBe(false);
+    await expect(logoStage(page)).not.toBeInViewport();
+    await expect(logoStage(page)).toHaveAttribute("data-state", "paused");
+    const paused = await logoForm(page);
+    await page.waitForTimeout(LONGER_THAN_A_CYCLE_MS);
+    expect(await logoForm(page)).toBe(paused);
 
     await page.evaluate(() => {
       window.scrollTo(0, 0);
     });
-
-    await expect(heroStage(page)).toHaveAttribute("data-state", "running");
-    await expect.poll(() => hasSketchCanvas(page)).toBe(true);
+    await expect(logoStage(page)).toHaveAttribute("data-state", "playing");
+    await expect.poll(() => logoForm(page)).not.toBe(paused);
   });
 
-  test("見本は操作も読み上げも受けない (眺めるだけの枠)", async ({ page }) => {
+  test("矢印キーで回せて、ページは送られない", async ({ page }) => {
+    // 組み替えの動きと見分けるため、止めた状態で比べる。
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
-    await expect(heroStage(page)).toHaveAttribute("data-state", "running");
+    await logoReady(page);
+    const canvas = page.locator("#logo-canvas");
+    const before = await canvas.screenshot();
 
-    // `inert` の中の iframe にはフォーカスが入らない。スマホで枠の上をなぞっても
-    // ページ送りを奪わない。
-    await expect(heroStage(page)).toHaveAttribute("inert", "");
+    // 撮影とフォーカスは、枠を画面に収めるためにページを送ることがある。キーの分だけを見る。
+    await canvas.focus();
+    const scrolled = await page.evaluate(() => window.scrollY);
+    for (let i = 0; i < 4; i++) await canvas.press("ArrowDown");
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+    await expect
+      .poll(async () => (await canvas.screenshot()).equals(before))
+      .toBe(false);
   });
 
   test.describe("動きを減らす設定のとき", () => {
     test.use({ reducedMotion: "reduce" });
 
-    test("最初の 1 枚を描いて止まる", async ({ page }) => {
+    test("自動では動かさず、見る人が動かせる", async ({ page }) => {
       await page.goto("/");
-      await expect(heroStage(page)).toHaveAttribute("data-state", "running");
+      await expect(logoStage(page)).toHaveAttribute("data-state", "stopped");
+      const first = await logoForm(page);
+      await page.waitForTimeout(LONGER_THAN_A_CYCLE_MS);
+      expect(await logoForm(page)).toBe(first);
 
-      // 描画は出るが、描き続けない。
-      expect(await isLooping(await sketchFrame(page))).toBe(false);
+      await page.getByRole("button", { name: "動かす", exact: true }).click();
+      await expect.poll(() => logoForm(page)).not.toBe(first);
     });
+  });
+
+  test("立体を描けない環境では、平らなロゴが残る", async ({ page }) => {
+    await page.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (
+        this: HTMLCanvasElement,
+        kind: string,
+        ...rest: unknown[]
+      ) {
+        if (kind.startsWith("webgl")) return null;
+        return Reflect.apply(original, this, [kind, ...rest]);
+      } as typeof original;
+    });
+    await page.goto("/");
+    await expect(logoStage(page)).toHaveAttribute("data-state", "failed");
+    await expect(logoStage(page).locator(".logo-mark")).toBeVisible();
+    await expect(page.locator("#logo-canvas")).toBeHidden();
+    await expect(page.locator("#logo-controls")).toBeHidden();
   });
 
   test.describe("JS が無いとき", () => {
     test.use({ javaScriptEnabled: false });
 
-    test("見本は動かないが、見出しとボタンとコードは読める", async ({
-      page,
-    }) => {
+    test("平らなロゴと、見出しとボタンが読める", async ({ page }) => {
       await page.goto("/");
 
-      await expect(heroStage(page).locator("iframe")).toHaveCount(0);
-      await expect(hero(page).locator("pre.hero-code")).toContainText(
-        "createCanvas"
-      );
+      await expect(logoStage(page).locator(".logo-mark")).toBeVisible();
+      await expect(page.locator("#logo-controls")).toBeHidden();
       await expect(
         hero(page).getByRole("link", { name: "スケッチを書き始める" })
       ).toHaveAttribute("href", "/edit");

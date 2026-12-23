@@ -121,9 +121,9 @@ function scenes(): void {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
-    await expect(page.locator("#hero-stage")).toHaveAttribute(
+    await expect(page.locator("#logo-stage")).toHaveAttribute(
       "data-state",
-      "running"
+      /^(playing|stopped)$/
     );
     await settle(page);
     await page.screenshot({ path: shotPath("home-light.png"), fullPage: true });
