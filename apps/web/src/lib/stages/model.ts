@@ -9,6 +9,7 @@ import { fits, ROOM_MAX, ROOM_MIN, roomSides, type RoomSide } from "./room";
 export const MAX_PROJECTORS = 16;
 export const MODEL_BYTES = 20 * 1024 * 1024;
 export const MAX_SOLIDS = 128;
+export const MAX_POINTS = 128;
 export const SCENE_BYTES = 256 * 1024;
 export type Vec3 = [number, number, number];
 export type SolidKind = "box" | "prism" | "ico" | "plane" | "glb";
@@ -44,11 +45,19 @@ export interface RoomDef {
   pos: Vec3;
   faces: Partial<Record<RoomSide, string>>;
 }
+/** 現地で測る目印。投影面にも光を遮る物にもならない (ADR 1130)。 */
+export interface PointDef {
+  code: string;
+  name: string;
+  pos: Vec3;
+}
 export interface StageScene {
   solids: SolidDef[];
   /** 無いのは部屋の寸法を持たない前の形。withRooms で読む。 */
   rooms?: RoomDef[];
   projectors: ProjectorDef[];
+  /** 無いのは基準点を持たない前の形。0 個と同じに扱う。 */
+  points?: PointDef[];
   seat: Vec3;
 }
 export interface StageInput {
@@ -195,6 +204,19 @@ function rooms(value: unknown, solids: SolidDef[]): RoomDef[] {
   );
   return out;
 }
+function points(value: unknown): PointDef[] {
+  check(Array.isArray(value));
+  check(value.length <= MAX_POINTS, `基準点は${MAX_POINTS}個までです`);
+  const out = value.map((item: unknown) => {
+    const p = record(item);
+    return { code: label(p.code), name: label(p.name), pos: vec(p.pos) };
+  });
+  check(
+    new Set(out.map((p) => p.code)).size === out.length,
+    "基準点の識別子が重複しています"
+  );
+  return out;
+}
 export function parseStage(value: unknown): StageInput {
   const s = record(value);
   check(isVisibility(s.visibility), "公開範囲を選んでください");
@@ -223,11 +245,17 @@ export function parseStage(value: unknown): StageInput {
       projectors: scene.projectors.map(projector),
       seat: vec(scene.seat),
       ...(scene.rooms !== undefined && { rooms: rooms(scene.rooms, solids) }),
+      ...(scene.points !== undefined && { points: points(scene.points) }),
     },
   };
 }
 
-// ADR 0151 決定7。表示名、床の色、客席と部屋のまとまりは投影に影響しない。
+/** used には、今の模型と最後に保存した模型の識別子を渡す。消した点と取り違えないため。 */
+export function nextPointCode(used: ReadonlySet<string>) {
+  for (let i = 1; ; i++) if (!used.has("点" + i)) return "点" + i;
+}
+
+// ADR 0151 決定7。表示名、床の色、客席、部屋のまとまりと基準点は投影に影響しない。
 export function changes(before: StageScene, after: StageScene) {
   const geometry = (scene: StageScene) =>
     scene.solids.map(({ code, kind, pos, rot, params, hash, groups }) => ({
