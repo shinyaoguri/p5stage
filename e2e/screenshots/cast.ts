@@ -193,8 +193,8 @@ function scenes(): void {
       await drag("左上", 0.54, 0.2);
       await drag("左下", 0.54, 0.8);
       await tool("add-mask").click();
-      await drag("頂点 1", 0.4, 0.62);
-      await drag("頂点 2", 0.6, 0.62);
+      await drag("頂点 1", 0.36, 0.44);
+      await drag("頂点 2", 0.66, 0.34);
       await page.waitForTimeout(800);
       await page.screenshot({ path: shotPath("cast-mapping.png") });
       await output.screenshot({ path: shotPath("cast-mapped-output.png") });

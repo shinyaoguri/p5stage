@@ -141,7 +141,11 @@ test("四隅・切り出し・マスクが出力窓に出て、外側と塗っ�
   );
 
   // マスクは面より前。足した直後は、出力の中央の 1/4 の大きさ。
+  await expect(tool(page, "source")).toBeVisible();
   await tool(page, "add-mask").click();
+  // 選んでいるものに要らない欄は出さない。出力が 1 つなら、出力の選択も出さない。
+  await expect(tool(page, "source")).toBeHidden();
+  await expect(tool(page, "output-row")).toBeHidden();
   const middle: Spot[] = [
     [0.4, 0.55],
     [0.6, 0.6],

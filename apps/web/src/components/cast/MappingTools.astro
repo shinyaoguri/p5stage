@@ -105,6 +105,7 @@ const SOURCE_FIELDS = [
     justify-content: space-between;
     align-items: center;
     min-width: 0;
+    white-space: nowrap;
   }
 
   .mapping-row input {
@@ -142,6 +143,12 @@ const SOURCE_FIELDS = [
   .mapping-fields legend {
     padding: 0 0 calc(var(--unit) / 2);
     font-weight: 600;
+  }
+
+  /* `display` を指定した所は、`hidden` だけでは隠れない。 */
+  .mapping-row[hidden],
+  .mapping-fields[hidden] {
+    display: none;
   }
 
   .mapping-note {
