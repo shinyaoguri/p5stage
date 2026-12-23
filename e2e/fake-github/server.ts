@@ -57,8 +57,7 @@ import {
   FAKE_GIT_CONTROL_PATH,
   FAKE_LOGIN_COOKIE,
   FAKE_OLDER_REVISIONS_PATH,
-  FAKE_PUSH_VIEWER,
-  FAKE_REVOKED_PUSH_VIEWER,
+  FAKE_PUSH_VIEWERS,
   FAKE_SECOND_VIEWER,
   FAKE_VIEWER,
   FOREIGN_ASSET_GIST_ID,
@@ -124,21 +123,6 @@ const SECOND_VIEWER = {
   avatar_url: FAKE_SECOND_VIEWER.avatarUrl,
 };
 const SECOND_ACCESS_TOKEN = "gho_e2e_access_token_second";
-
-/** Gist へ後から push する保存 (#1014) の利用者。この人の Gist だけ Git のリポジトリで持つ。 */
-const PUSH_VIEWER = {
-  id: FAKE_PUSH_VIEWER.id,
-  login: FAKE_PUSH_VIEWER.login,
-  avatar_url: FAKE_PUSH_VIEWER.avatarUrl,
-};
-const PUSH_ACCESS_TOKEN = "gho_e2e_access_token_pusher";
-/** トークンを断られる場面の push の利用者 (#1041)。 */
-const REVOKED_PUSH_VIEWER = {
-  id: FAKE_REVOKED_PUSH_VIEWER.id,
-  login: FAKE_REVOKED_PUSH_VIEWER.login,
-  avatar_url: FAKE_REVOKED_PUSH_VIEWER.avatarUrl,
-};
-const REVOKED_PUSH_ACCESS_TOKEN = "gho_e2e_access_token_pusher_revoked";
 
 /** GitHub の応答の形に移した、種の作品の作者 (Phase 4-3)。 */
 const AUTHOR = { id: FAKE_AUTHOR.id, login: FAKE_AUTHOR.login };
@@ -284,9 +268,8 @@ function readCookie(req: IncomingMessage, name: string): string | null {
 function tokenForLogin(login: string | null): string | null {
   if (login === null || login === VIEWER.login) return ACCESS_TOKEN;
   if (login === SECOND_VIEWER.login) return SECOND_ACCESS_TOKEN;
-  if (login === PUSH_VIEWER.login) return PUSH_ACCESS_TOKEN;
-  if (login === REVOKED_PUSH_VIEWER.login) return REVOKED_PUSH_ACCESS_TOKEN;
-  return freshViewerByLogin(login)?.token ?? null;
+  const pusher = FAKE_PUSH_VIEWERS.find((viewer) => viewer.login === login);
+  return pusher?.token ?? freshViewerByLogin(login)?.token ?? null;
 }
 
 /** 発行済みの認可コード (使うと消える) → 交換で配るトークン。 */
@@ -466,10 +449,10 @@ function requester(
   const value = req.headers.authorization ?? "";
   if (value === `Bearer ${ACCESS_TOKEN}`) return VIEWER;
   if (value === `Bearer ${SECOND_ACCESS_TOKEN}`) return SECOND_VIEWER;
-  if (value === `Bearer ${PUSH_ACCESS_TOKEN}`) return PUSH_VIEWER;
-  if (value === `Bearer ${REVOKED_PUSH_ACCESS_TOKEN}`) {
-    return REVOKED_PUSH_VIEWER;
-  }
+  const pusher = FAKE_PUSH_VIEWERS.find(
+    (viewer) => value === `Bearer ${viewer.token}`
+  );
+  if (pusher !== undefined) return viewerBody(pusher);
   // 使い捨ての利用者 (#290)。トークンの形から人を引き直す (このサーバは覚えておかない)。
   if (value.startsWith("Bearer ")) {
     const fresh = freshViewerByToken(value.slice("Bearer ".length));
@@ -528,10 +511,7 @@ function handleGists(
     };
     applyFiles(gist, body.files);
     gists.set(gist.id, gist);
-    if (
-      gist.owner.id === PUSH_VIEWER.id ||
-      gist.owner.id === REVOKED_PUSH_VIEWER.id
-    ) {
+    if (FAKE_PUSH_VIEWERS.some((viewer) => viewer.id === gist.owner.id)) {
       const repo = new GistRepo();
       repos.set(gist.id, repo);
       gist.version = repo.commit(gist.files);
@@ -627,8 +607,7 @@ function handleGists(
 }
 
 /**
- * Git のリポジトリで持つ Gist (`PUSH_VIEWER` と `REVOKED_PUSH_VIEWER` のもの — #1014 / #1041)。
- * Gist の ID → リポジトリ。
+ * Git のリポジトリで持つ Gist (`FAKE_PUSH_VIEWERS` のもの — #1014)。Gist の ID → リポジトリ。
  */
 const repos = new Map<string, GistRepo>();
 

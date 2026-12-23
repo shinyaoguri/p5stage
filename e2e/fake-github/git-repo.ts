@@ -3,7 +3,7 @@
  *
  * Gist へ後から push する保存 (`GIST_PUSH_USER_IDS`) を E2E で通すには、本物と同じく
  * **版 = コミットの SHA** で、`<id>.git` に Git の Smart HTTP で push できる Gist が要る。
- * push の対象の利用者 (`FAKE_PUSH_VIEWER`) の Gist だけをここで持ち、REST の作成・PATCH も
+ * push の対象の利用者 (`FAKE_PUSH_VIEWERS`) の Gist だけをここで持ち、REST の作成・PATCH も
  * コミットを作って、その SHA を版にする。受け手は単体テスト (`apps/web/test/helpers/fake-gist.ts`)
  * と同じく実際の `git receive-pack --stateless-rpc`。
  */
@@ -63,6 +63,13 @@ export interface GitRevision {
 export class GistRepo {
   readonly dir = mkdtempSync(join(tmpdir(), "p5stage-fake-gist-"));
 
+  /**
+   * 読んだ版の中身。版の SHA が同じなら中身も同じなので、一度読めば足りる。覚えないと、版の並びを
+   * 読むたびに全版の全ファイルぶん `git` を起こし (4 版で 0.3 秒ほど)、その間はこのサーバ全体が
+   * 止まる。並列のテストが届くのをポーリングで待つだけで、待っている push が遅れる (#1195)。
+   */
+  readonly #files = new Map<string, Readonly<Record<string, FileContent>>>();
+
   constructor() {
     created.push(this.dir);
     git(this.dir, ["init", "--quiet", "--bare", "-b", "main"]);
@@ -106,17 +113,21 @@ export class GistRepo {
   }
 
   /** 版の中身。 */
-  filesAt(sha: string): Record<string, FileContent> {
+  filesAt(sha: string): Readonly<Record<string, FileContent>> {
+    const known = this.#files.get(sha);
+    if (known !== undefined) return known;
     const names = git(this.dir, ["ls-tree", "-z", "--name-only", sha])
       .toString()
       .split("\0")
       .filter((name) => name !== "");
-    return Object.fromEntries(
+    const files = Object.fromEntries(
       names.map((name) => {
         const bytes = git(this.dir, ["show", `${sha}:${name}`]);
         return [name, utf8OrNull(bytes) ?? bytes];
       })
     );
+    this.#files.set(sha, files);
+    return files;
   }
 
   /** 先端から古い順の手前まで、新しい順に並べた版。 */
