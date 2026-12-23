@@ -15,6 +15,8 @@ export default defineConfig({
       input: {
         index: resolve(import.meta.dirname, "client/index.html"),
         runner: resolve(import.meta.dirname, "client/runner/index.html"),
+        // cast の出力窓の受け側 (#1213)
+        receiver: resolve(import.meta.dirname, "client/receiver/index.html"),
       },
     },
   },

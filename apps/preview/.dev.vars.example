@@ -4,3 +4,8 @@
 PUBLIC_WEB_ORIGIN="http://localhost:4321"
 # cast の顔のオリジン (#673)。cast の使い捨ての実行オリジン (`c-<鍵>`) を埋め込める親。
 PUBLIC_CAST_ORIGIN="http://cast.localhost:4321"
+# 実行オリジンの種類ごとに埋め込める親を分ける判定 (src/served-origin.ts) を、手元でも本番と同じに
+# する。`npm run dev:preview` は URL のホスト名をルートのものに書き換えずに渡す。
+PUBLIC_PREVIEW_ORIGIN="http://localhost:8788"
+PUBLIC_SKETCH_ORIGIN_TEMPLATE="http://s-{key}.localhost:8788"
+PUBLIC_CAST_RUN_ORIGIN_TEMPLATE="http://c-{key}.localhost:8788"

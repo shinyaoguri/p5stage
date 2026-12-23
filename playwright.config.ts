@@ -470,7 +470,10 @@ export default defineConfig({
       stderr: "pipe",
     },
     {
-      command: `npm run build:client && npx wrangler dev --port ${PREVIEW_PORT} --persist-to ${PERSIST_DIR} --var PUBLIC_WEB_ORIGIN:${WEB_ORIGIN} --var PUBLIC_CAST_ORIGIN:${CAST_ORIGIN} --var 'PUBLIC_CAST_RUN_ORIGIN_TEMPLATE:${CAST_RUN_ORIGIN_TEMPLATE}' --inspector-port ${PREVIEW_INSPECTOR_PORT}`,
+      // 既定では `wrangler dev` が URL のホスト名を最初のルートに書き換えて Worker に渡し、実行
+      // オリジンの種類 (`s-`・`c-`) ごとに埋め込める親を分ける判定に届かない。書き換えを止め、
+      // オリジンも全部渡して、本番と同じ判定を通す (#1213)。
+      command: `npm run build:client && npx wrangler dev --port ${PREVIEW_PORT} --persist-to ${PERSIST_DIR} --infer-origin-from-routes=false --var PUBLIC_WEB_ORIGIN:${WEB_ORIGIN} --var PUBLIC_PREVIEW_ORIGIN:${PREVIEW_ORIGIN} --var 'PUBLIC_SKETCH_ORIGIN_TEMPLATE:${SKETCH_ORIGIN_TEMPLATE}' --var PUBLIC_CAST_ORIGIN:${CAST_ORIGIN} --var 'PUBLIC_CAST_RUN_ORIGIN_TEMPLATE:${CAST_RUN_ORIGIN_TEMPLATE}' --inspector-port ${PREVIEW_INSPECTOR_PORT}`,
       cwd: appDir("preview"),
       url: `${PREVIEW_ORIGIN}/runner/`,
       reuseExistingServer: !isCI && !classroom,

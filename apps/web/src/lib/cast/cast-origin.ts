@@ -14,6 +14,7 @@ import {
   resolveCastRunOriginTemplate,
   resolveOrigins,
   type Origins,
+  type SketchOriginTemplate,
 } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
@@ -94,6 +95,8 @@ export interface CastFaceOrigins {
    * 空なら null (作品を動かせない)。
    */
   readonly runSource: string | null;
+  /** 使い捨ての実行オリジンのテンプレート。画面が作品を読み込むたびに鍵を入れる。 */
+  readonly runTemplate: SketchOriginTemplate | null;
 }
 
 /**
@@ -111,5 +114,10 @@ export function castFaceOrigins(): CastFaceOrigins {
     { ...origins, cast },
     sketch
   );
-  return { web: origins.web, cast, runSource: run?.source ?? null };
+  return {
+    web: origins.web,
+    cast,
+    runSource: run?.source ?? null,
+    runTemplate: run,
+  };
 }

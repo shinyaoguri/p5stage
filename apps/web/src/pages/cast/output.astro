@@ -1,0 +1,63 @@
+---
+/**
+ * 出力窓 (#1213 / ADR 0081 決定 4)。`cast.p5stage.org/output`。プロジェクタに全画面で出す。
+ *
+ * ここには黒い地だけを置き、映像と覆いは開いた Cast の画面が DOM として組む
+ * (`scripts/cast/output-window.ts`)。会場に映る窓なので、文字もサイトの共通の部品も置かない。
+ * 明暗も宣言しない — 文書の明暗が作品の iframe と食い違うと、ブラウザが iframe の地を白く塗る。
+ *
+ * 公開段階を戻した環境では、どのパスでもトップの案内 (403) が返る。開いた側が窓を閉じて理由を出す。
+ */
+export const prerender = false;
+---
+
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>出力 — cast</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body></body>
+</html>
+
+<script>
+  import { OUTPUT_READY } from "../../scripts/cast/output-ready";
+
+  (window.opener as Window | null)?.postMessage(
+    OUTPUT_READY,
+    window.location.origin
+  );
+</script>
+
+<style is:global>
+  html {
+    /* stylelint-disable-next-line color-no-hex -- 投影では黒だけが光を出さない。サイトの墨では会場の壁が明るくなる */
+    --projection-black: #000;
+  }
+
+  html,
+  body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--projection-black);
+    cursor: none;
+  }
+
+  .output-receiver {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: none;
+  }
+
+  /* 暗転。作品のプロセスが止まっていても、この文書の描画だけで黒になる */
+  html[data-black]::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: var(--projection-black);
+  }
+</style>

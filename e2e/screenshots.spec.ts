@@ -37,6 +37,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { test } from "@playwright/test";
 
 import { OUT } from "./screenshots/capture";
+import { cast } from "./screenshots/cast";
 import { design } from "./screenshots/design";
 import { editor } from "./screenshots/editor";
 import { lists } from "./screenshots/lists";
@@ -47,7 +48,7 @@ import { stages } from "./screenshots/stages";
 import { studio } from "./screenshots/studio";
 
 /** PR に貼る順。 */
-const AREAS = [editor, stages, sketch, lists, studio, live, design, site];
+const AREAS = [editor, stages, cast, sketch, lists, studio, live, design, site];
 
 const SHOTS = AREAS.flatMap((area) => area.shots);
 

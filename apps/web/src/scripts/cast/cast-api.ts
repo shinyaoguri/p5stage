@@ -1,0 +1,127 @@
+/** Cast の画面から本体の API を呼ぶ (#1213)。断られた理由を、画面で出し分けられる形に分ける。 */
+
+import type { AssetUrls, SketchFiles } from "@p5stage/shared";
+
+import type { CastWork } from "../../lib/cast/work-access";
+import { isSketchId } from "../../lib/sketches/id";
+import type { Sketch } from "../../lib/sketches/sketch";
+
+export type { CastWork };
+
+/**
+ * 断られた理由。取り違えない (ADR 0081 の追記)。
+ *
+ * - `login` ログインが要る
+ * - `closed` この環境では Cast を使えない (公開段階)
+ * - `work` 作品を映せない (見つからない・公開されていない・中身が無い)
+ * - `offline` 通信できず分からない
+ */
+export type RefusalKind = "login" | "closed" | "work" | "offline";
+
+export interface Refusal {
+  readonly kind: RefusalKind;
+  readonly message: string;
+}
+
+export type Answer<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly refusal: Refusal };
+
+/** 映す作品と、その中身。 */
+export interface Program {
+  readonly work: CastWork;
+  readonly revision: string;
+  readonly files: SketchFiles;
+  readonly assets: AssetUrls;
+}
+
+const OFFLINE: Refusal = {
+  kind: "offline",
+  message: "p5stage と通信できず、確かめられませんでした",
+};
+
+function refusalOf(status: number, body: unknown): Refusal {
+  const { error, message } = (body ?? {}) as {
+    error?: unknown;
+    message?: unknown;
+  };
+  const kind: RefusalKind | null =
+    status === 401
+      ? "login"
+      : error === "cast_unavailable"
+        ? "closed"
+        : error === "work_unavailable" || error === "work_not_ready"
+          ? "work"
+          : null;
+  return kind === null || typeof message !== "string"
+    ? OFFLINE
+    : { kind, message };
+}
+
+export class CastApi {
+  readonly #web: string;
+
+  constructor(web: string) {
+    this.#web = web;
+  }
+
+  /** 自分の作品。中身がまだ無いものは映せないので外す。 */
+  async ownWorks(): Promise<
+    Answer<readonly Pick<Sketch, "id" | "title" | "visibility">[]>
+  > {
+    const answer = await this.#call<{ sketches: Sketch[] }>("/api/sketches");
+    return answer.ok
+      ? {
+          ok: true,
+          value: answer.value.sketches.filter(
+            (sketch) => sketch.currentRevision !== null
+          ),
+        }
+      : answer;
+  }
+
+  /** 選んだ作品を映せるか確かめる。 */
+  async select(id: string): Promise<Answer<CastWork>> {
+    const answer = await this.#call<{ work: CastWork }>(
+      `/api/cast/works/${encodeURIComponent(id)}`
+    );
+    return answer.ok ? { ok: true, value: answer.value.work } : answer;
+  }
+
+  /** 映し始める直前に確かめ、中身を受け取る。 */
+  perform(id: string, signal: AbortSignal): Promise<Answer<Program>> {
+    return this.#call(`/api/cast/works/${encodeURIComponent(id)}/perform`, {
+      method: "POST",
+      // 種類の無い要求は、Astro の CSRF の検査 (`checkOrigin`) が別オリジンのフォームとみなして断る。
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      signal,
+    });
+  }
+
+  async #call<T>(path: string, init: RequestInit = {}): Promise<Answer<T>> {
+    try {
+      const response = await fetch(new URL(path, this.#web), {
+        ...init,
+        credentials: "include",
+      });
+      const body: unknown = await response.json();
+      return response.ok
+        ? { ok: true, value: body as T }
+        : { ok: false, refusal: refusalOf(response.status, body) };
+    } catch {
+      return { ok: false, refusal: OFFLINE };
+    }
+  }
+}
+
+/** 入力から作品の ID を読む。ID そのものか、本体の作品ページの URL。読めなければ null。 */
+export function readWorkReference(text: string, web: string): string | null {
+  const value = text.trim();
+  if (isSketchId(value)) return value;
+  if (!URL.canParse(value)) return null;
+  const url = new URL(value);
+  if (url.origin !== web) return null;
+  const [, owner = "", id = ""] = url.pathname.split("/");
+  return owner.startsWith("@") && isSketchId(id) ? id : null;
+}

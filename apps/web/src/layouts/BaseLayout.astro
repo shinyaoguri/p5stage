@@ -51,6 +51,11 @@ interface Props {
    * 無い ID なら HTML を読み終えるまで待つだけで、描画は止まらない。
    */
   renderAfterId?: string;
+  /**
+   * 明暗を暗 (墨) に固定する。会場で使う Cast の操作画面だけが使う (#873)。明暗の設定は本体の
+   * オリジンが覚えるので、Cast のホストではこれを上書きするものが無い。
+   */
+  scheme?: "dark";
 }
 
 const {
@@ -60,11 +65,12 @@ const {
   canonical,
   image,
   renderAfterId,
+  scheme,
 } = Astro.props;
 ---
 
 <!doctype html>
-<html lang="ja">
+<html lang="ja" data-scheme={scheme}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />

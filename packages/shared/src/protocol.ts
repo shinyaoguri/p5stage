@@ -303,7 +303,7 @@ export function envelope<T>(message: T): Envelope<T> {
 }
 
 /** 封筒を開ける。自分宛てでなければ null。 */
-function unwrap(value: unknown): unknown {
+export function unwrap(value: unknown): unknown {
   if (typeof value !== "object" || value === null) return null;
   const candidate = value as { channel?: unknown; message?: unknown };
   if (candidate.channel !== CHANNEL) return null;

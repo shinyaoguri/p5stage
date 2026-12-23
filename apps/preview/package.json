@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build:client": "vite build && vite build -c vite.sw.config.ts",
-    "dev": "npm run build:client && wrangler dev",
+    "dev": "npm run build:client && wrangler dev --infer-origin-from-routes=false",
     "build": "npm run build:client && wrangler deploy --dry-run --outdir dist/worker",
     "typecheck": "wrangler types && tsc --noEmit && tsc --noEmit -p tsconfig.client.json && tsc --noEmit -p tsconfig.sw.json",
     "deploy": "npm run build:client && wrangler deploy"

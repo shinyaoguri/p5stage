@@ -1,0 +1,451 @@
+---
+/**
+ * Cast の上演の操作画面 (#1213)。#873 で決めた案 D の骨格のうち、作品 1 つを映すのに要る分。
+ *
+ * - 主の窓は作品でいっぱい。操作は上端の 1 本のバー、状態は直下の帯に、どちらも常に出す
+ * - 作品の選択と出力は、主の窓に重ねて開く編集面に置く
+ * - 半分の幅 (エディタと並べた形) では文字を畳み、出力の数・ブラックアウト・終了・帯は残す
+ *
+ * 前へ / 次へ・再生 (#1112)、マッピングと環境チェック (#673 の 4・6) は、その実装と一緒に足す。
+ * 動きは `scripts/cast/console.ts`。作品は `cast-canvas` の中の、別オリジンの iframe でだけ動く。
+ */
+import type { CastFaceOrigins } from "../../lib/cast/cast-origin";
+import { ICONS } from "../../lib/ui/icons";
+import { PAGE_ICONS } from "../../lib/ui/page-icons";
+import { DRAWER_CLOSE_ICON } from "../../scripts/ui/drawer-head";
+import "../../styles/drawer.css";
+import "../../styles/toolbar-button.css";
+
+interface Props {
+  origins: CastFaceOrigins;
+  loginHref: string;
+  stageId: string | null;
+}
+
+const { origins, loginHref, stageId } = Astro.props;
+---
+
+<div
+  class="cast-console"
+  id="cast-console"
+  data-web-origin={origins.web}
+  data-login-href={loginHref}
+  data-run-template={JSON.stringify(origins.runTemplate)}
+>
+  <h1 class="cast-heading">cast</h1>
+  <div class="cast-bar">
+    <p class="cast-now" aria-live="polite" aria-atomic="true">
+      <span class="cast-title" data-part="title">
+        作品を選んでください
+      </span>
+      <span class="cast-author" data-part="author"></span>
+    </p>
+    <div class="cast-group" role="group" aria-label="編集面">
+      <button
+        type="button"
+        class="toolbar-btn cast-text-btn"
+        data-panel-toggle="works"
+        aria-expanded="true"
+        aria-controls="cast-surface"
+        aria-label="作品"
+        title="作品を選ぶ"
+      >
+        <span class="cast-icon" set:html={ICONS.studio} />
+        <span class="cast-btn-text">作品</span>
+      </button>
+      <button
+        type="button"
+        class="toolbar-btn cast-text-btn"
+        data-panel-toggle="output"
+        aria-expanded="false"
+        aria-controls="cast-surface"
+        aria-label="出力 0/1"
+        title="出力窓"
+      >
+        <span class="cast-icon" set:html={PAGE_ICONS.outputs} />
+        <span class="cast-btn-text">出力</span>
+        <span class="cast-count" data-part="output-count">
+          0/1
+        </span>
+      </button>
+    </div>
+    <button
+      type="button"
+      class="button button-dense cast-blackout"
+      data-control="blackout"
+      aria-keyshortcuts="B"
+    >
+      <span data-part="blackout-label">ブラックアウト</span>
+      <kbd aria-hidden="true">B</kbd>
+    </button>
+    <button
+      type="button"
+      class="button button-dense button-danger"
+      data-control="end"
+      title="出力窓を閉じ、作品を止める"
+      disabled
+    >
+      終了
+    </button>
+  </div>
+
+  <div class="cast-band" role="status">
+    <strong data-part="black" hidden>
+      ブラックアウト中
+    </strong>
+    <span data-part="state">映していません</span>
+    <span class="cast-warn" data-part="warning" hidden></span>
+    <span class="cast-warn" data-part="refusal" hidden></span>
+    {stageId && (
+      <span id="cast-stage" data-stage={stageId}>
+        ステージを確認しています…
+      </span>
+    )}
+  </div>
+
+  <div class="cast-stage">
+    <div class="cast-frame" data-part="frame">
+      <div class="cast-canvas" data-part="canvas" inert></div>
+    </div>
+    <div class="cast-cover" data-part="cover" aria-hidden="true" hidden></div>
+
+    <div class="cast-surface" id="cast-surface" data-part="surface">
+      <div class="drawer-head">
+        <h2 class="drawer-title" data-part="surface-title">
+          作品
+        </h2>
+        <button
+          type="button"
+          class="drawer-close"
+          data-control="close-surface"
+          aria-label="編集面を閉じる"
+          title="編集面を閉じる (Esc)"
+          set:html={DRAWER_CLOSE_ICON}
+        />
+      </div>
+
+      <div class="cast-tools" data-panel="works">
+        <p class="cast-meta" id="cast-session" aria-live="polite">
+          ログインの状態を確かめています…
+        </p>
+        <form class="cast-find" data-part="find">
+          <label for="cast-work">作品の URL か ID</label>
+          <input
+            class="field field-dense"
+            id="cast-work"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            required
+          />
+          <button type="submit" class="button button-dense">
+            選ぶ
+          </button>
+        </form>
+        <p class="cast-warn" data-part="select-error" role="alert" hidden></p>
+        <div class="cast-selected" data-part="selected" hidden>
+          <p>
+            <span class="cast-title" data-part="selected-title"></span>
+            <span class="cast-author" data-part="selected-author"></span>
+          </p>
+          <button
+            type="button"
+            class="button button-primary button-dense"
+            data-control="start"
+          >
+            映す
+          </button>
+        </div>
+        <h3 class="cast-cap">自分の作品</h3>
+        <ul class="cast-works" data-part="works"></ul>
+        <p class="cast-meta" data-part="works-note">
+          読み込んでいます…
+        </p>
+      </div>
+
+      <div class="cast-tools" data-panel="output" hidden>
+        <p class="cast-output">
+          <span>出力 1</span>
+          <button
+            type="button"
+            class="button button-dense"
+            data-control="output"
+          >
+            開く
+          </button>
+        </p>
+        <p class="cast-meta" data-part="output-state">
+          開いていません
+        </p>
+        <p class="cast-meta">
+          出力窓をプロジェクタの画面へ動かし、窓の中をダブルクリックすると全画面になります。
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  import { setUpConsole } from "../../scripts/cast/console";
+
+  const root = document.querySelector<HTMLElement>("#cast-console");
+  if (root !== null) setUpConsole(root);
+</script>
+
+<style>
+  .cast-console {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+    font-size: var(--text-meta);
+    line-height: 1.5;
+    container: cast-console / inline-size;
+  }
+
+  .cast-console p {
+    margin: 0;
+  }
+
+  .cast-console [hidden] {
+    display: none;
+  }
+
+  .cast-heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* ---- 上端のバー ---- */
+
+  .cast-bar {
+    --toolbar-btn-size: var(--control-dense);
+
+    display: flex;
+    flex: none;
+    gap: var(--unit);
+    align-items: center;
+    min-height: var(--bar-height);
+    padding-inline: var(--unit);
+  }
+
+  .cast-group {
+    display: flex;
+    flex: none;
+    gap: calc(var(--unit) / 2);
+  }
+
+  .cast-icon {
+    display: flex;
+  }
+
+  .cast-now {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .cast-title {
+    margin-right: calc(var(--unit) / 2);
+    font-weight: 600;
+  }
+
+  .cast-author,
+  .cast-meta,
+  .cast-cap {
+    color: var(--muted);
+  }
+
+  .cast-count {
+    font-family: var(--code-font-family);
+  }
+
+  .cast-text-btn {
+    gap: calc(var(--unit) / 2);
+    width: auto;
+    min-width: var(--toolbar-btn-size);
+    padding-inline: var(--unit);
+    font: inherit;
+  }
+
+  /* 「黒を解く」に変わっても幅を保ち、左隣のボタンを動かさない */
+  .cast-blackout {
+    flex: none;
+    min-width: 9rem;
+  }
+
+  .cast-blackout kbd {
+    padding: 0 calc(var(--unit) / 2);
+    border: var(--stroke-rule) solid currentcolor;
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+  }
+
+  /* 半分の幅: 文字を畳んでアイコンと数だけにする */
+  @container cast-console (width < 48rem) {
+    .cast-btn-text {
+      display: none;
+    }
+  }
+
+  /* さらに狭い幅: 作品名を 1 段目、操作を 2 段目に分ける */
+  @container cast-console (width < 34rem) {
+    .cast-bar {
+      flex-wrap: wrap;
+      padding-block: calc(var(--unit) / 2);
+    }
+
+    .cast-now {
+      flex-basis: 100%;
+    }
+  }
+
+  /* ---- 状態の帯。常に出す (出し入れすると下の絵が動く) ---- */
+
+  .cast-band {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 0 calc(var(--unit) * 2);
+    align-items: center;
+    min-height: 1.75rem;
+    padding-inline: calc(var(--unit) * 2);
+    border-block: var(--stroke-rule) solid var(--rule);
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  .cast-warn {
+    color: var(--warn);
+  }
+
+  .cast-console[data-black] .cast-blackout,
+  .cast-console[data-black] .cast-band,
+  .cast-console[data-black] .cast-band > * {
+    background: var(--fg);
+    color: var(--bg);
+  }
+
+  /* ---- 主の窓 ---- */
+
+  .cast-stage {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--ink);
+  }
+
+  .cast-frame,
+  .cast-cover {
+    position: absolute;
+    inset: 0;
+  }
+
+  .cast-cover {
+    background: var(--ink);
+  }
+
+  .cast-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+  }
+
+  .cast-canvas :global(iframe) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: none;
+  }
+
+  /* ---- 編集面: 主の窓の左に重ねる ---- */
+
+  .cast-surface {
+    --toolbar-btn-size: var(--control-dense);
+
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(20rem, 100%);
+    overflow-y: auto;
+    border-right: var(--stroke-rule) solid var(--rule);
+    background: var(--surface);
+  }
+
+  .cast-tools {
+    display: grid;
+    gap: calc(var(--unit) * 1.5);
+    padding: calc(var(--unit) * 1.5) calc(var(--unit) * 2);
+  }
+
+  .cast-find {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: calc(var(--unit) / 2) var(--unit);
+  }
+
+  .cast-find label {
+    grid-column: 1 / -1;
+  }
+
+  .cast-selected {
+    display: grid;
+    gap: var(--unit);
+    padding: var(--unit);
+    border: var(--stroke) solid var(--accent);
+    overflow-wrap: anywhere;
+  }
+
+  .cast-cap {
+    margin: 0;
+    font-size: var(--text-label);
+    font-weight: 600;
+  }
+
+  .cast-works {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .cast-works :global(button) {
+    display: flex;
+    gap: var(--unit);
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    min-height: var(--control);
+    padding: var(--unit) 0;
+    border: none;
+    border-bottom: var(--stroke-rule) solid var(--rule);
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .cast-works :global(button:focus-visible) {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: calc(var(--focus-width) * -1);
+  }
+
+  .cast-works :global(small) {
+    flex: none;
+    color: var(--muted);
+  }
+
+  .cast-output {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 600;
+  }
+</style>

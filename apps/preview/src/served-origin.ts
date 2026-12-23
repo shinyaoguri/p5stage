@@ -37,8 +37,8 @@ export interface ServedOriginConfig {
  * 主の窓も出力窓も cast のオリジンにあり (ADR 0081 決定 4)、本体のページが cast の実行
  * オリジンを埋め込む理由は無い。逆に cast の画面が作品の実行オリジンを埋め込む理由も無い。
  *
- * 手元の `wrangler dev` は URL のホスト名を最初のルート (preview.p5stage.org) に書き換えてから
- * Worker に渡すので、e2e ではこの検査に届かない (test/served-origin.test.ts で押さえる)。
+ * 手元の `wrangler dev` は既定では URL のホスト名を最初のルートに書き換えて渡すので、`npm run dev` と
+ * E2E は `--infer-origin-from-routes=false` で止めて、この検査を通す (#1213)。
  *
  * @throws {OriginConfigError} 設定が不正なとき (本体と同じく実行時に止める)
  */

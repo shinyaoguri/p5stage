@@ -97,8 +97,8 @@ export const ASSETS_ORIGIN = `http://127.0.0.1:${WEB_PORT}`;
 
 /**
  * 作品ごとの実行オリジンのテンプレート (#628 / ADR 0103)。`*.localhost` はブラウザが
- * loopback に解決し、安全なコンテキストとして扱う (Service Worker も動く)。preview の
- * Worker はホスト名で分けないので、どの `s-<鍵>.localhost` にも同じ Worker が答える。
+ * loopback に解決し、安全なコンテキストとして扱う (Service Worker も動く)。どの
+ * `s-<鍵>.localhost` にも preview の Worker が答え、埋め込める親を本体だけにする。
  */
 export const SKETCH_ORIGIN_TEMPLATE = `http://s-{key}.localhost:${PREVIEW_PORT}`;
 

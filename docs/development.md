@@ -32,6 +32,10 @@ cp apps/web/.dev.vars.example apps/web/.dev.vars
 cp apps/preview/.dev.vars.example apps/preview/.dev.vars
 ```
 
+前から `apps/preview/.dev.vars` を持っているなら、見本に増えた 3 行 (`PUBLIC_PREVIEW_ORIGIN`・
+`PUBLIC_SKETCH_ORIGIN_TEMPLATE`・`PUBLIC_CAST_RUN_ORIGIN_TEMPLATE`) を写す。無いと、実行環境が手元の
+ホスト名を知らないものとして断る (#1213)。
+
 GitHub OAuth を使う (ログイン・保存) なら、`apps/web/.dev.vars` の
 `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` にローカル用の OAuth App の値を入れる。
 本番・Dev・Beta と認証情報を分けるため、ローカル専用のアプリを作り、
@@ -210,6 +214,9 @@ Durable Object の中では環境を替えられないため、配信中に段�
 (`pages/api/sketches/`) を足したら、同じファイルの表にライブの扱いを書く (表に無いと落ちる)。
 Cast (#1203) の段階は `X-Test-Cast` で変える。環境 × 段階と、環境をまたぐ要求の総当たりは
 `apps/web/test/cast-release.test.ts` が実物の middleware を通して見る。
+上演 (#1213) の `e2e/cast-performance.spec.ts` は、出力窓に実際に出ている画素で確かめる。
+`cast.localhost` には本体のセッション cookie が載らないので、本体の API への要求は `e2e/cast-stage.ts` が
+セッションを載せて中継する。`npm run dev` で開いた Cast の画面も、同じ理由でログインしていない表示になる。
 配信用のビルドはこの設定を読まない。Dev・Beta の入口の制限と実際のオリジンの照合は
 `apps/web/test/environment.test.ts` と `apps/web/test/release-access.test.ts` で確かめる。
 
