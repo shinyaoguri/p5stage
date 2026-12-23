@@ -193,7 +193,12 @@ test.describe("Cast の公開判定 (#1203)", () => {
     await page.waitForURL(`${CAST_ORIGIN}/?stage=${id}`);
     await expect(page.locator("#cast-stage")).toContainText(name);
 
-    await page.setExtraHTTPHeaders(policy("production", "beta"));
+    // 段階はブラウザが CORS を判断した後に当てる。ページ全体に足すと、別オリジンへの要求が
+    // 知らないヘッダーを理由に送られなくなる。
+    const closed = policy("production", "beta");
+    await page.route(`${WEB_ORIGIN}/api/stages/${id}`, (route) =>
+      route.continue({ headers: { ...route.request().headers(), ...closed } })
+    );
     // 開いたままの画面から次の要求を送る。断られた理由は読めて、出ているものは変わらない。
     const refused = await page.evaluate(async (url) => {
       const response = await fetch(url, { credentials: "include" });
@@ -209,6 +214,7 @@ test.describe("Cast の公開判定 (#1203)", () => {
     await expect(page.locator("#cast-stage")).toContainText(name);
 
     // 読み直しからは断る。
+    await page.setExtraHTTPHeaders(closed);
     expect((await page.reload())?.status()).toBe(403);
     await expect(page.locator("#cast-closed")).toBeVisible();
     await expect(page.locator("#cast-stage")).toHaveCount(0);
