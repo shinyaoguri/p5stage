@@ -541,7 +541,9 @@ test.describe("止まった同期を、残すほうを選んで再開する (#12
     try {
       const url = `${WEB_ORIGIN}/edit/sync?sketch=${id}`;
       expect((await other.request.get(url)).status()).toBe(404);
-      await login(await other.newPage());
+      const visitor = await other.newPage();
+      await openEditor(visitor);
+      await login(visitor);
       expect((await other.request.get(url)).status()).toBe(404);
       const refused = await other.request.post(
         `${WEB_ORIGIN}/api/sketches/${id}/sync`,
@@ -615,7 +617,9 @@ test.describe("止まった同期を、残すほうを選んで再開する (#12
     await expect
       .poll(() => codeHistory(page, gistId), { timeout: 15_000 })
       .toEqual(["// ON_P5STAGE\n", ...before]);
-    await expectQuiet(page);
+    // 開き直したエディタも、止まっていたことをもう言わない。
+    await expect(saveStatus(page)).toHaveText("保存済み");
+    await expect(page.locator("#sync-stopped-banner")).toBeHidden();
   });
 });
 

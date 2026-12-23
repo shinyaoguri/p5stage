@@ -505,13 +505,17 @@ function scenes(): void {
         { timeout: 15_000 }
       )
       .toBe(0);
+    // エディタが字下げを足すので、保存された中身から 1 行だけ変える。
+    const saved = await page.request.get(`/api/sketches/${id}/files`);
+    const code = ((await saved.json()) as { files: Record<string, string> })
+      .files["sketch.js"];
     const edited = await page.request.patch(
       `${FAKE_GITHUB_ORIGIN}/gists/${gist.id}`,
       {
         headers: { Authorization: "Basic e2e" },
         data: {
           files: {
-            "sketch.js": { content: sketch(240) },
+            "sketch.js": { content: (code ?? "").replace("160", "240") },
             "style.css": {
               content: `${files["style.css"] ?? ""}\ncanvas {\n  outline: 1px solid;\n}\n`,
             },
@@ -540,6 +544,8 @@ function scenes(): void {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 375, height: 800 });
     await page.locator("#sync-presets summary").click();
+    // ヘッダーは画面の上端に貼り付くので、巻き取ったまま全体を撮ると途中に写る。
+    await page.evaluate(() => window.scrollTo(0, 0));
     await settle(page);
     await page.screenshot({
       path: shotPath("sync-resolve-narrow-light.png"),
