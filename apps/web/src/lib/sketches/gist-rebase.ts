@@ -28,7 +28,7 @@ import {
   type SketchFiles,
 } from "@p5stage/shared";
 
-import { checkManifest } from "../assets/manifest-check";
+import { checkManifest, unclaimedMessage } from "../assets/manifest-check";
 import { gistBlobDigests, unclaimedDigests } from "../assets/store";
 import { userAuth, type GistAuth } from "../github/gist";
 import {
@@ -117,7 +117,7 @@ interface RebasedRevision {
 }
 
 /** 作者のファイルと、p5stage が書くファイルに分けた一式。 */
-interface SplitFiles {
+export interface SplitFiles {
   readonly files: SketchFiles;
   readonly extras: Readonly<Record<string, string>>;
 }
@@ -128,7 +128,7 @@ function isExtra(name: string, content: string): boolean {
 }
 
 /** 一式を分ける。手元の版と同じ中身のファイルは、手元の版での分け方のままにする。 */
-function split(all: SketchFiles, local: SplitFiles | null): SplitFiles {
+export function split(all: SketchFiles, local: SplitFiles | null): SplitFiles {
   const files: Record<string, string> = {};
   const extras: Record<string, string> = {};
   for (const [name, content] of Object.entries(all)) {
@@ -155,68 +155,83 @@ function sameBlobs(
 }
 
 /**
- * 統合した一式を配ってよいか。もとの版 (`before`) に無かった欠陥を持ち込むなら断る
- * (もとから崩れていた作品は、そのまま送る今の動きを変えない)。
+ * 統合した一式を配れない理由。配ってよければ null。もとの版 (`before`) に無かった欠陥を持ち込むなら
+ * 断る (もとから崩れていた作品は、そのまま送る今の動きを変えない。`before` が null なら大目に見ない)。
  *
  * 素材は、作者が持っているか、この Gist が一度でも参照したものだけを通す
  * (`older-revisions.ts` と同じ規則 — 他人の素材の sha256 を GitHub 側で書いても配らない)。
  */
-async function isAcceptable(
-  input: RebaseInput,
+export async function unacceptableReason(
+  input: Pick<RebaseInput, "db" | "userId" | "gistId">,
   files: SketchFiles,
-  before: SketchFiles
-): Promise<boolean> {
+  before: SketchFiles | null
+): Promise<string | null> {
+  const errors = validateSketchFiles(files);
   if (
-    validateSketchFiles(files).length > 0 &&
-    validateSketchFiles(before).length === 0
+    errors.length > 0 &&
+    (before === null || validateSketchFiles(before).length === 0)
   ) {
-    return false;
+    return errors.join(" / ");
   }
   const check = checkManifest(files);
-  if (check.kind === "absent") return true;
-  if (check.kind === "invalid") return checkManifest(before).kind === "invalid";
+  if (check.kind === "absent") return null;
+  if (check.kind === "invalid") {
+    return before !== null && checkManifest(before).kind === "invalid"
+      ? null
+      : check.message;
+  }
   const unclaimed = await unclaimedDigests(
     input.db,
     input.userId,
     check.digests
   );
-  if (unclaimed.length === 0) return true;
+  if (unclaimed.length === 0) return null;
   const known = await gistBlobDigests(input.db, input.gistId, unclaimed);
-  return unclaimed.every((digest) => known.has(digest));
+  const unknown = unclaimed.filter((digest) => !known.has(digest));
+  return unknown.length === 0 ? null : unclaimedMessage(unknown.length);
+}
+
+/** Gist の先端と、p5stage が知っている最も新しい版の `chain` での位置 (無ければ -1)。 */
+export interface CommonRevision {
+  readonly tip: string;
+  readonly at: number;
 }
 
 /**
- * Gist の一覧を先端から辿り、p5stage が知っている最も新しい版を探す。見つかった版の `chain` での
- * 位置を返す。一覧の先頭が push で見た先端と違えば null (さらに編集された・REST がまだ追い付いて
- * いない)、無ければ -1。
+ * Gist の一覧を先端から辿り、p5stage が知っている最も新しい版を探す。`expectedTip` を渡し、一覧の
+ * 先頭がそれと違えば null (さらに編集された・REST がまだ追い付いていない)。
  */
-async function findCommonRevision(
-  input: RebaseInput,
+export async function findCommonRevision(
+  source: Pick<RebaseInput, "apiOrigin" | "gistId">,
   auth: GistAuth,
-  chain: readonly string[]
-): Promise<number | null> {
+  chain: readonly string[],
+  expectedTip?: string
+): Promise<CommonRevision | null> {
+  let tip: string | null = null;
   for (let page = 1; page <= MAX_COMMIT_PAGES; page += 1) {
     const { commits, hasNext } = await listGistCommits(
-      input.apiOrigin,
+      source.apiOrigin,
       auth,
-      input.gistId,
+      source.gistId,
       page
     );
-    if (page === 1 && commits[0]?.revision !== input.remoteTip) return null;
+    tip ??= commits[0]?.revision ?? null;
+    if (tip === null) return null;
+    if (expectedTip !== undefined && tip !== expectedTip) return null;
     // 並びは時刻に頼るので、同じページの中では控えの並びで新しい方を採る。
-    const found = Math.max(
+    const at = Math.max(
       -1,
       ...commits.map((commit) => chain.indexOf(commit.revision))
     );
-    if (found >= 0) return found;
-    if (!hasNext) return -1;
+    if (at >= 0) return { tip, at };
+    if (!hasNext) break;
   }
-  return -1;
+  return tip === null ? null : { tip, at: -1 };
 }
 
 /** 控えの版 1 つを読み、組み直した SHA が控えと合うことを確かめる。 */
-async function readLocal(
-  input: RebaseInput,
+export async function readLocal(
+  input: Pick<RebaseInput, "bucket" | "gistId" | "userId">,
   entry: OutboxEntry
 ): Promise<SplitFiles | "missing_copy" | "mismatch"> {
   const files = await getRevision(input.bucket, input.gistId, entry.revision);
@@ -250,7 +265,7 @@ async function rebaseOne(
     return { kind: "refused", detail: "conflict" };
   }
   const { files, extras } = split(merged.files, local);
-  if (!(await isAcceptable(input, files, local.files))) {
+  if ((await unacceptableReason(input, files, local.files)) !== null) {
     return { kind: "refused", detail: "invalid" };
   }
 
@@ -274,7 +289,7 @@ async function rebaseOne(
 }
 
 /** 旧い版が台帳に載った時刻。新しい版を同じ時刻で載せ、区切りの境と並びを変えない。 */
-async function readLedgerTimes(
+export async function readLedgerTimes(
   db: D1Database,
   gistId: string,
   revisions: readonly string[]
@@ -304,6 +319,43 @@ function mappedHold(column: string, hold: string): string {
               THEN 'unchanged_fork'
             ELSE NULL
           END`;
+}
+
+/**
+ * 付け直した版を、編集の回の終わりの版にも写す文。作品の行を書き換えた後に流す。`map` は
+ * `{ from, to }` の配列の JSON。
+ *
+ * 顔が変わるとトリガーが編集の回を 1 行足す (migration 0065)。付け直しは区切りではないので消し、
+ * 今までの回の終わりの版だけを新しい ID にする。
+ */
+export function moveEditSessions(
+  db: D1Database,
+  gistId: string,
+  map: string
+): D1PreparedStatement[] {
+  return [
+    db
+      .prepare(
+        `DELETE FROM sketch_edit_sessions
+          WHERE sketch_id IN (SELECT id FROM sketches WHERE gist_id = ?1)
+            AND sealed_after IS sealed_through
+            AND revision IN (SELECT json_extract(value, '$.to')
+                               FROM json_each(?2))`
+      )
+      .bind(gistId, map),
+    db
+      .prepare(
+        `UPDATE sketch_edit_sessions
+            SET revision = (SELECT json_extract(m.value, '$.to')
+                              FROM json_each(?2) AS m
+                             WHERE json_extract(m.value, '$.from')
+                                   = sketch_edit_sessions.revision)
+          WHERE sketch_id IN (SELECT id FROM sketches WHERE gist_id = ?1)
+            AND revision IN (SELECT json_extract(value, '$.from')
+                               FROM json_each(?2))`
+      )
+      .bind(gistId, map),
+  ];
 }
 
 /**
@@ -414,29 +466,7 @@ function replaceStatements(
           WHERE gist_id = ?1`
       )
       .bind(gistId, map),
-    // 顔が変わるとトリガーが編集の回を 1 行足す (migration 0065)。付け直しは区切りではないので消し、
-    // 今までの回の終わりの版だけを新しい ID にする。
-    db
-      .prepare(
-        `DELETE FROM sketch_edit_sessions
-          WHERE sketch_id IN (SELECT id FROM sketches WHERE gist_id = ?1)
-            AND sealed_after IS sealed_through
-            AND revision IN (SELECT json_extract(value, '$.to')
-                               FROM json_each(?2))`
-      )
-      .bind(gistId, map),
-    db
-      .prepare(
-        `UPDATE sketch_edit_sessions
-            SET revision = (SELECT json_extract(m.value, '$.to')
-                              FROM json_each(?2) AS m
-                             WHERE json_extract(m.value, '$.from')
-                                   = sketch_edit_sessions.revision)
-          WHERE sketch_id IN (SELECT id FROM sketches WHERE gist_id = ?1)
-            AND revision IN (SELECT json_extract(value, '$.from')
-                               FROM json_each(?2))`
-      )
-      .bind(gistId, map),
+    ...moveEditSessions(db, gistId, map),
   ];
 }
 
@@ -454,8 +484,9 @@ export async function rebaseOutbox(input: RebaseInput): Promise<RebaseResult> {
     state.syncedRevision,
     ...(await read(state.syncedRevision)).map((entry) => entry.revision),
   ];
-  const at = await findCommonRevision(input, auth, known);
-  if (at === null) return { kind: "unsettled" };
+  const common = await findCommonRevision(input, auth, known, remoteTip);
+  if (common === null) return { kind: "unsettled" };
+  const { at } = common;
   if (at < 0) return { kind: "refused", detail: "no_base" };
   const baseRevision = known[at] as string;
   // 控えの版が Gist にあれば、応答を失っていただけで届いている。ID は変えず、残りだけを付け直す。

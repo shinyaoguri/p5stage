@@ -500,6 +500,29 @@ export async function readOutbox(
 }
 
 /**
+ * 控えの版の ID だけを、届いた先端から親子をたどって古い順に全部読む。中身 (`extras`) は持たないので、
+ * 版が溜まった Gist でも軽い (#1219)。先端につながらない版は含まない。
+ */
+export async function listOutboxRevisions(
+  db: D1Database,
+  gistId: string,
+  syncedRevision: string
+): Promise<string[]> {
+  const { results } = await db
+    .prepare(`SELECT revision, parent FROM gist_outbox WHERE gist_id = ?`)
+    .bind(gistId)
+    .all<{ revision: string; parent: string }>();
+  const children = new Map(results.map((row) => [row.parent, row.revision]));
+  const chain: string[] = [];
+  let next = children.get(syncedRevision);
+  while (next !== undefined && chain.length < results.length) {
+    chain.push(next);
+    next = children.get(next);
+  }
+  return chain;
+}
+
+/**
  * 送った版が Gist に届いた。先端を進め、届いた版だけを控えから消す (1 つのトランザクション)。
  *
  * 消すのは渡された版だけなので、送っている間に足された版は残る。先端が `from` から
@@ -550,6 +573,28 @@ export async function stopSync(
     )
     .bind(reason, tip, now, gistId)
     .run();
+}
+
+/**
+ * 止めた同期を、控えも先端も変えずに再開する (#1219)。作者が止めた理由を直した後に使う。
+ * 読んだときの理由のまま止まっているときだけ外す。外せたら true。
+ */
+export async function resumeSync(
+  db: D1Database,
+  gistId: string,
+  userId: number,
+  reason: SyncStop,
+  now: number
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE gist_sync_state
+          SET stopped = NULL, stopped_tip = NULL, updated_at = ?
+        WHERE gist_id = ? AND user_id = ? AND stopped = ?`
+    )
+    .bind(now, gistId, userId, reason)
+    .run();
+  return result.meta.changes > 0;
 }
 
 /**
