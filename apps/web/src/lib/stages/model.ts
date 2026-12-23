@@ -250,7 +250,7 @@ export function parseStage(value: unknown): StageInput {
   };
 }
 
-/** used には、今の模型と最後に保存した模型の識別子を渡す。消した点と取り違えないため。 */
+/** used には、消した点の識別子も入れる。別の点と取り違えないため。 */
 export function nextPointCode(used: ReadonlySet<string>) {
   for (let i = 1; ; i++) if (!used.has("点" + i)) return "点" + i;
 }

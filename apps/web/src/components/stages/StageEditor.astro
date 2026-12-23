@@ -25,6 +25,7 @@ const SHELF = [
   { add: "ico", label: "多面体", icon: PAGE_ICONS.solidPolyhedron },
   { add: "wall", label: "壁・板", icon: PAGE_ICONS.solidPanel },
   { add: "projector", label: "プロジェクタ", icon: PAGE_ICONS.projector },
+  { add: "point", label: "基準点", icon: PAGE_ICONS.referencePoint },
 ] as const;
 
 const id = (name: string) => `stage-editor-${name}`;
@@ -246,6 +247,12 @@ const id = (name: string) => `stage-editor-${name}`;
           </summary>
           <ul data-part="projectors"></ul>
         </details>
+        <details open>
+          <summary>
+            基準点<small data-part="point-count"></small>
+          </summary>
+          <ul data-part="points"></ul>
+        </details>
         <h3>視点</h3>
         <button
           type="button"
@@ -430,6 +437,7 @@ const id = (name: string) => `stage-editor-${name}`;
           </button>
         </div>
         <div data-part="settings"></div>
+        <div data-part="measure"></div>
       </div>
       <div class="se-pview">
         <div class="se-col-head">
@@ -1429,6 +1437,44 @@ const id = (name: string) => `stage-editor-${name}`;
   .se-inspector :global(label:has([data-k]):hover),
   .se-inspector :global(label:has([data-k]):focus-within) {
     outline: var(--stroke-rule) solid var(--accent);
+  }
+
+  .se-inspector :global(label:has([data-k]) > span) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .se-inspector :global([data-k="distance"]),
+  .se-inspector :global([data-k="level"]) {
+    flex: 0 0 5.5em;
+    width: 5.5em;
+    margin-left: auto;
+  }
+
+  .se-inspector :global(.se-text) {
+    font-family: inherit;
+    text-align: left;
+  }
+
+  .se-inspector :global(label:has([aria-invalid="true"])) {
+    outline: var(--stroke-rule) solid var(--danger);
+  }
+
+  .se-inspector :global(.button[aria-pressed="true"]) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .se-inspector :global(:is(.se-measured, .se-candidates)) {
+    display: grid;
+    gap: var(--unit);
+  }
+
+  .se-inspector :global(.se-candidates label) {
+    display: flex;
+    align-items: baseline;
+    gap: calc(var(--unit) / 2);
+    font-size: var(--text-label);
   }
 
   .se-inspector :global(fieldset) {

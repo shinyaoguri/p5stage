@@ -58,6 +58,19 @@ const SHOTS = [
     file: "stage-detail-room.png",
     caption: "6面の部屋の略図。手前の壁と天井は輪郭だけにする #1124",
   },
+  {
+    file: "stage-editor-measure.png",
+    caption:
+      "床の2点から測った距離で出る2つの候補。寸法線を見比べて実物の側を選ぶ #1130",
+  },
+  {
+    file: "stage-editor-point.png",
+    caption: "基準点の名前と位置。別の基準点からの値で入力できる #1130",
+  },
+  {
+    file: "stage-editor-measure-motion.webp",
+    caption: "距離を入れて候補を選び、箱の角を測った位置に置く #1130",
+  },
 ] as const;
 const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
 function scenes() {
@@ -348,6 +361,87 @@ function scenes() {
       await next
         .locator(".model")
         .screenshot({ path: shotPath("stage-detail-room.png") });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("基準点からの距離で物を置く @shots", async ({ browser }, info) => {
+    test.setTimeout(90000);
+    const size = { width: 1280, height: 900 };
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: size,
+      recordVideo: { dir: info.outputPath("video"), size },
+    });
+    try {
+      const page = await context.newPage();
+      const started = Date.now();
+      await page.goto("/edit");
+      await login(page);
+      const response = await page.request.post("/api/stages", {
+        headers: { Origin: WEB_ORIGIN },
+        data: {
+          name: "体育館の一角",
+          visibility: "unlisted",
+          scene: {
+            ...exhibition,
+            solids: [
+              ...exhibition.solids.filter((s) => s.room),
+              {
+                code: "A",
+                name: "展示台",
+                kind: "box",
+                params: { w: 1, h: 0.9, d: 0.6 },
+                pos: [2.6, 0.45, 1.6],
+              },
+            ],
+            points: [
+              { code: "点1", name: "床のテープ", pos: [-2.5, 0, 0] },
+              { code: "点2", name: "柱の角", pos: [2.5, 0, 0] },
+              { code: "点3", name: "扉の角", pos: [-3.5, 0, 2.5] },
+              { code: "点4", name: "壁の印", pos: [0, 2.2, -3] },
+            ],
+          },
+        },
+      });
+      expect(response.status()).toBe(201);
+      await page.goto("/stages/" + (await response.json()).id + "/edit");
+      const app = page.locator('[data-part="app"]');
+      await expect(app).toHaveAttribute("data-ready", "true");
+      const panel = app.locator('[data-part="measure"]');
+      const type = async (field: string, value: string) => {
+        await panel.locator(field).fill(value);
+        await page.waitForTimeout(500);
+      };
+      await app.locator('button[data-point="点2"]').click();
+      await app
+        .locator('[data-k="base"]')
+        .selectOption({ label: "点1 床のテープ" });
+      await settle(page);
+      await app.screenshot({ path: shotPath("stage-editor-point.png") });
+      await app.locator('button[data-code="A"]').click();
+      await panel.getByText("距離から位置を求める").click();
+      await settle(page);
+      const from = (Date.now() - started) / 1000;
+      await page.waitForTimeout(400);
+      await type('[data-anchor="点1"]', "3");
+      await type('[data-anchor="点2"]', "4");
+      await type('[data-k="level"]', "0");
+      await expect(panel.locator('input[type="radio"]')).toHaveCount(2);
+      await panel.locator("[data-measure-apply]").scrollIntoViewIfNeeded();
+      await settle(page);
+      await app.screenshot({ path: shotPath("stage-editor-measure.png") });
+      await page.waitForTimeout(500);
+      await panel.getByRole("radio", { name: /左へ/ }).check();
+      await page.waitForTimeout(700);
+      await panel.locator("[data-measure-apply]").click();
+      await page.waitForTimeout(900);
+      await saveMotion(page, info, {
+        file: "stage-editor-measure-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...size },
+      });
     } finally {
       await context.close();
     }
