@@ -1,17 +1,52 @@
-name: Promote to Production (予行)
+# 運営者がマージした昇格 PR の版を、本番へ反映する (#1250 / ADR 1250)。本番へ届く経路はこの 1 つだけ。
+#
+#   - 昇格 PR は `.github/promotions/<SHA>.json` を 1 つ足すだけの PR。判断は scripts/promotion.mjs
+#   - 反映するのはファイルに書いた SHA で、昇格 PR のマージや main の先端の SHA ではない
+#   - 途中で落ちたら、この run を運営者が再実行する。対象は同じマージから読むので入れ替わらない
+#
+# 名前は release.yml の workflow_run が、ファイル名は scripts/release.mjs の PROMOTE_WORKFLOW が引く。
+name: Promote to Production
+
 on:
-  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/promotions/**"]
 
 permissions:
   contents: read
-  actions: read
-
-concurrency:
-  group: promotion-rehearsal
-  cancel-in-progress: false
 
 jobs:
-  check:
-    uses: ./.github/workflows/promotion-rehearsal.yml
+  plan:
+    if: github.repository == 'shinyaoguri/p5stage'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # CI・Beta・本番の反映の記録を読む
+      pull-requests: read # マージした人と、変更したファイルを読む
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: 昇格 PR と Beta の記録を確かめ、反映する SHA を決める
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_FREEZE: ${{ vars.DEPLOY_FREEZE }}
+        run: node scripts/promotion.mjs merged
+
+  deploy:
+    needs: plan
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/deploy.yml
     with:
-      target: production
+      sha: ${{ needs.plan.outputs.sha }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

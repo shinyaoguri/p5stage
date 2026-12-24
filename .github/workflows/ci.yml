@@ -25,9 +25,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    outputs:
-      # main の push で本番へ反映するか (末尾の「本番へ反映するか決める」)。PR では空
-      deploy: ${{ steps.deploy_plan.outputs.deploy }}
     steps:
       - uses: actions/checkout@v7
 
@@ -204,18 +201,8 @@ jobs:
         run: npx wrangler deploy --dry-run
         working-directory: apps/web
 
-      # この push を CI から本番へ反映するか (#832 / ADR 0147)。リポジトリ変数 DEPLOY_MODE が未設定か
-      # immediate で、DEPLOY_FREEZE が空なら反映する (既定)。ここで決めて deploy と ci-gate の両方が
-      # 同じ結果を読む (ワークフローの式で二重に判定しない)。
-      - name: 本番へ反映するか決める
-        id: deploy_plan
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          DEPLOY_MODE: ${{ vars.DEPLOY_MODE }}
-          DEPLOY_FREEZE: ${{ vars.DEPLOY_FREEZE }}
-        run: node scripts/deploy-plan.mjs ci
-
-  # E2E の全台と撮影が同じ判定を使う。PR の全ファイルが文書と確認できたときだけ省く。
+  # E2E の全台と撮影が同じ判定を使う。PR の全ファイルが文書か昇格の記録と
+  # 確認できたときだけ省く。昇格 PR が出すのは、main の CI を通った版でコードは変わらない。
   # paths-ignore でワークフローを止めると required の ci-gate が報告されない。
   scope:
     runs-on: ubuntu-latest
@@ -236,10 +223,10 @@ jobs:
             jq -e --argjson expected "$EXPECTED" '
               add | length > 0 and length == $expected and
               all(.[] | (.filename, .previous_filename // empty);
-                  test("(^docs/|[.]md$|^LICENSE$)"))
+                  test("(^docs/|[.]md$|^LICENSE$|^[.]github/promotions/)"))
             ' files.json; then
             docs_only=true
-            echo "::notice::ドキュメントのみの変更なので E2E と撮影をスキップしました"
+            echo "::notice::ドキュメントか昇格の記録だけの変更なので E2E と撮影をスキップしました"
           fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
 
@@ -604,32 +591,11 @@ jobs:
             test-results/
           retention-days: 7
 
-  deploy:
-    # 実行が通らないものは出さない。E2E は「別オリジンで実行できる」の最後の砦。
-    # e2e ジョブが success になるのは、すべてのテストがどこかで通ったときだけ — 1 回目で通るか、
-    # 落ちたテストが main の回し直しで同じテストとして通るか (#601 / ADR 0104)。回し直しで落ちた・
-    # 回し直せなかった (起動の失敗など) ときは e2e が failure になり、ここへは進まない。
-    #
-    # 反映の手順は deploy.yml にあり、日次の反映枠と緊急反映 (scheduled-deploy.yml) も同じものを呼ぶ。
-    # verify が反映しないと決めた (時間指定・凍結) ときは、ジョブごと skip される。
-    needs: [verify, e2e]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify.outputs.deploy == 'true'
-    permissions:
-      contents: read
-      actions: read # deploy.yml が求める (反映の直前の確かめ直しが run の記録を読む)
-    uses: ./.github/workflows/deploy.yml
-    with:
-      sha: ${{ github.sha }}
-      trigger: ci
-    secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
-  # ruleset の required check はこの 1 本に集約する。deploy は条件付きで skip されるので、
+  # ruleset の required check はこの 1 本に集約する。文書だけの PR では e2e が skip されるので、
   # 個別に required にすると「実行されない PR」で永久 pending になり auto-merge が詰まる。
   ci-gate:
     name: ci-gate
-    needs: [verify, scope, e2e, deploy]
+    needs: [verify, scope, e2e]
     # 既定では前段が失敗するとこのジョブごと skip され、required check が報告されない
     # まま pending で止まる。always() で必ず走らせ、結果は自前で判定する。
     if: always()
@@ -639,6 +605,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read # 昇格 PR の検査が、CI と Beta の記録を読む
     steps:
       # PR が Issue に紐づいているか (#372 / ADR 0054)。verify ではなくここに置くのは、
       # e2e を待った後に走るので、PR 作成の直後に付けた no-issue ラベルや本文の直しを
@@ -648,8 +615,7 @@ jobs:
       - uses: actions/checkout@v7
         if: always() && github.event_name == 'pull_request'
         with:
-          sparse-checkout: scripts/check-pr-issue.mjs
-          sparse-checkout-cone-mode: false
+          sparse-checkout: scripts
       - name: PR が Issue に紐づいているか確かめる
         if: always() && github.event_name == 'pull_request'
         env:
@@ -657,9 +623,17 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/check-pr-issue.mjs "$PR_NUMBER" "$GITHUB_REPOSITORY"
 
-      # 検査と反映の合否を別のステップにする。日次の反映枠と緊急反映は、この 1 つ目のステップの成功で
-      # 「検査を全部通った SHA」を選ぶ (scripts/deploy-plan.mjs の CHECKS_STEP と名前を揃える。テストが
-      # 突き合わせる)。まとめると、検査は通ったのに反映だけ失敗した SHA を選べなくなる。
+      # 昇格 PR (.github/promotions/) なら、Beta の記録と一致し、ほかの変更が混ざっていないことを見る
+      # (#1250 / ADR 1250)。ふつうの PR は素通しする。マージの後にも同じ検査を通す。
+      - name: 昇格 PR が Beta の記録と一致するか確かめる
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/promotion.mjs pr "$PR_NUMBER"
+
+      # Dev・Beta・本番の反映は、このステップの成功で「検査を全部通った SHA」を選ぶ
+      # (scripts/deploy-plan.mjs の CHECKS_STEP と名前を揃える。テストが突き合わせる)。
       - name: 必要な検査がすべて成功したか確かめる
         if: always()
         env:
@@ -670,18 +644,4 @@ jobs:
             .verify.result == "success" and .scope.result == "success" and
             (if $event == "pull_request" and .scope.outputs.docs_only == "true"
              then .e2e.result == "skipped" else .e2e.result == "success" end)
-          ' <<< "$NEEDS_JSON"
-
-      # main では、反映すると決めた push は deploy の成功を求める (skip も失敗とみなす)。反映しないと
-      # 決めた push (時間指定・凍結) だけは skip を正しい結果とみなす。決めた結果が読めなければ
-      # 成功を求める側に倒す。
-      - name: 本番反映が決めたとおりに終わったか確かめる
-        if: always()
-        env:
-          NEEDS_JSON: ${{ toJSON(needs) }}
-        run: |
-          jq -e --arg event "$GITHUB_EVENT_NAME" '
-            if $event == "push" and .verify.outputs.deploy != "false"
-            then .deploy.result == "success"
-            else .deploy.result == "skipped" end
           ' <<< "$NEEDS_JSON"

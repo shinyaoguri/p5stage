@@ -76,8 +76,8 @@ WebP (#297)、手で触っての確認は手元の `npm run dev`。
 正本は `docs/agent-operations.md` (ADR 0141。代表例の表と、ツールごとに設定で強制できる範囲)。
 ツールの設定に無い書き方のコマンドでも、同じ方針に従う。
 
-- **本番へ届く経路は PR の merge だけ。** merge 後のデプロイと版は CI と `release.yml` が自動で出す。
-  反映の時刻・凍結・緊急反映は持ち主が決めて起こす (ADR 0147)
+- **通常の merge は Dev までで、本番へ届く経路は昇格 PR の merge だけ。** 昇格 PR (`.github/promotions/`) を
+  作る・merge する、Beta への配信、凍結は持ち主が行う (ADR 1250)。版は `release.yml` が自動で出す
 - **確かめてから行う**: force push、`git stash drop` / `clear` (stash は全 worktree で共有)、
   CI の再実行、`release:now` ラベル、本番のデータを読む操作、不可逆な変更の PR の merge
 - **行わない**: 手動のデプロイと巻き戻し、本番の secret・D1・R2 の変更、手動のリリースとタグ、

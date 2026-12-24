@@ -8,8 +8,8 @@
 //
 // したがって:
 //   - 版は履歴から決める。起点は最新の `vX.Y.Z` タグ、終点は**本番に出た SHA**
-//     (`deployed-sha` が「本体を本番へ実際に出した最後の run」から選ぶ。main の CI と、
-//     時刻や人が起こす反映 (#832 / ADR 0147) の両方を見る)
+//     (`deployed-sha` が「本体を本番へ実際に出した最後の run」から選ぶ。昇格の反映
+//     (#1250 / ADR 1250) と、切り替える前の CI の両方を見る)
 //   - 上げ幅は squash したコミットの題 (Conventional Commits) から機械的に決める。
 //     0.x の間は `!` (破壊的変更) と `feat` で minor、`fix` と `perf` で patch。
 //     どれも無ければ出さない (中身の無い版を作らない)。1.0 は人が決めて出す
@@ -52,9 +52,12 @@ const USAGE = [
   "        node scripts/release.mjs releases-now <run の ID> [--repo <owner/name>]",
 ].join("\n");
 
-/** 本番へ反映する workflow。反映の手順はどちらも deploy.yml (reusable) を呼ぶ (#832 / ADR 0147)。 */
+/**
+ * 本番へ反映する workflow は PROMOTE_WORKFLOW だけ (#1250 / ADR 1250)。CI は、切り替える前の反映の
+ * 記録を読むためと、検査の結果を読むために使う。
+ */
 export const CI_WORKFLOW = "ci.yml";
-export const SCHEDULED_WORKFLOW = "scheduled-deploy.yml";
+export const PROMOTE_WORKFLOW = "promote-production.yml";
 
 /**
  * 本体 (apps/web) を本番へ出すジョブとステップの名前。deploy.yml の `name:` と揃える
@@ -95,8 +98,8 @@ function canDeploy(run) {
   if (run.head_branch !== "main") return false;
   const workflow = workflowOf(run);
   return (
-    (workflow === CI_WORKFLOW && run.event === "push") ||
-    workflow === SCHEDULED_WORKFLOW
+    run.event === "push" &&
+    (workflow === CI_WORKFLOW || workflow === PROMOTE_WORKFLOW)
   );
 }
 
@@ -110,7 +113,7 @@ function canDeploy(run) {
  * ステップで出るので、本体のステップが通っていれば両方の Worker が出ている。
  *
  * ジョブの名前に SHA が無いのは #832 より前の CI の run で、そのときは head_sha がそのまま反映した SHA。
- * 時刻や人が起こす workflow では head_sha を代わりに使わない (先端の SHA を取り違える)。
+ * 昇格の反映では head_sha を代わりに使わない (昇格 PR のマージの SHA を取り違える)。
  *
  * @param {Run} run
  * @param {Job[]} jobs やり直し (attempt) も含めたジョブ
@@ -218,19 +221,25 @@ const allJobs = (repo, runId) =>
  * @returns {Deployment | null}
  */
 export function deploymentFromGitHub(repo, before) {
-  for (let page = 1; page <= RUN_PAGES; page++) {
-    const runs = [CI_WORKFLOW, SCHEDULED_WORKFLOW].flatMap((workflow) =>
-      jsonLines(
+  // CI の反映はどれも昇格より古いので、昇格の記録が無いときだけ読む。
+  for (const workflow of [PROMOTE_WORKFLOW, CI_WORKFLOW]) {
+    for (let page = 1; page <= RUN_PAGES; page++) {
+      const runs = jsonLines(
         ghOk([
           "api",
           `repos/${repo}/actions/workflows/${workflow}/runs?branch=main&per_page=${RUN_PAGE}&page=${page}`,
           "--jq",
           `.workflow_runs[] | ${RUN_FIELDS}`,
         ])
-      )
-    );
-    const found = findDeployment(runs, (run) => allJobs(repo, run.id), before);
-    if (found !== null) return found;
+      );
+      const found = findDeployment(
+        runs,
+        (run) => allJobs(repo, run.id),
+        before
+      );
+      if (found !== null) return found;
+      if (runs.length < RUN_PAGE) break;
+    }
   }
   return null;
 }
@@ -238,9 +247,9 @@ export function deploymentFromGitHub(repo, before) {
 /**
  * 完了した run が、急ぎ (`release:now`) の PR を本番へ出したか。
  *
- * 見る PR は「1 つ前の反映より後で、その run が反映した SHA まで」に入った分。日次の反映では複数の
+ * 見る PR は「1 つ前の反映より後で、その run が反映した SHA まで」に入った分。1 回の昇格には複数の
  * PR がまとめて出るので、先端の 1 本だけを見ると途中の PR の急ぎを落とす。反映していない run
- * (時間指定のときの CI・見送り) では出さない — 出すと、まだ本番に無い PR の急ぎで前の SHA に版を打つ。
+ * (いまの CI・途中で落ちた昇格) では出さない — 出すと、まだ本番に無い PR の急ぎで前の SHA に版を打つ。
  *
  * @param {Run} run
  * @param {Job[]} jobs

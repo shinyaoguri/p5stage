@@ -3,7 +3,7 @@
 #
 #   - D1 の移行がある版だけ、dev-infra の承認を待つ。承認 1 回で移行から配信まで進む
 #   - 承認を待つ間に main が進んでも、当てて配るのは承認した SHA。進んだ分は次の run が配る
-#   - ci.yml の中に置かないのは、承認待ちの間 CI の run が終わらず、本番の記録を読む側が待つため
+#   - ci.yml の中に置かないのは、承認待ちの間 CI の run が終わらないため
 #
 # 手動の起動は運営者だけが行う (資格情報を入れ替えた後や、凍結を解いた後の配り直し)。
 name: Deploy Dev
@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   plan:
-    # CI の結論は見ない。本番の反映だけが失敗した版も、検査を全部通っていれば配る (plan が確かめる)。
+    # CI の結論は見ない。検査を全部通ったかは plan が確かめる。
     if: >-
       github.repository == 'shinyaoguri/p5stage' && github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&

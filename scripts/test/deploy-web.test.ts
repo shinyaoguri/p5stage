@@ -137,7 +137,7 @@ describe("ワークフローとスクリプトの整合", () => {
       const child = spawn("bash", [SCRIPT], {
         env: {
           PATH: `${dir}:/usr/bin:/bin`,
-          // run の SHA (日次の反映枠では main の先端)。代わりに使ってはいけない
+          // run の SHA (昇格 PR のマージ)。代わりに使ってはいけない
           GITHUB_SHA: "f".repeat(40),
           DEPLOY_MIGRATE_CMD: await fake("migrate", 0),
           ...env,

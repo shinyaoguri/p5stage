@@ -28,6 +28,7 @@ import {
   migrateJobName,
   pendingMigrations,
   readState,
+  withoutPromotions,
   type Run,
 } from "../deploy-dev";
 // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
@@ -165,6 +166,25 @@ describe("配る版の選び方", () => {
     expect(choose("", at(C), source(main), B).go).toBe(false);
     expect(choose("", at(A), source([A, C, D]), B).go).toBe(false);
   });
+});
+
+it("昇格のファイルだけを足したコミットは、新しい版として配らない (#1250)", () => {
+  const files: Record<string, string> = {
+    [D]: ".github/promotions/x.json\n",
+    [C]: ".github/promotions/x.json\napps/web/a.ts\n",
+    [B]: ".github/promotions/x.json\n",
+  };
+  const git = (args: string[]) => ({ status: 0, stdout: files[args.at(-1)!]! });
+  // Dev に出ている B は、前後を比べる基準なので残す。
+  expect(withoutPromotions(() => [D, C, B], git)(B)).toEqual([C, B]);
+  expect(withoutPromotions(() => null, git)(B)).toBeNull();
+  // 読めないときは、候補から外さない。
+  expect(
+    withoutPromotions(
+      () => [D, B],
+      () => ({ status: 128, stdout: "" })
+    )(B)
+  ).toEqual([D, B]);
 });
 
 describe("移行の承認が要るか", () => {

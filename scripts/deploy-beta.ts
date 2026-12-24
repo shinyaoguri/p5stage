@@ -27,7 +27,6 @@ import {
   git,
   output,
   pendingMigrations,
-  type Job,
   type Source,
 } from "./deploy-dev.ts";
 // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
@@ -46,8 +45,14 @@ import {
   readConfig,
   readEnvironments,
 } from "./environments.ts";
-// @ts-expect-error -- JS のスクリプト (型定義を持たない)。
-import { ghOk, jsonLines } from "./release.mjs";
+import {
+  BETA_STEP,
+  BETA_WORKFLOW,
+  betaJobName,
+  deployedOn,
+  promotionLink,
+  // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
+} from "./promotion.mjs";
 
 const OWNER = "shinyaoguri";
 const REPO = OWNER + "/p5stage";
@@ -55,11 +60,6 @@ const SELF = "scripts/deploy-beta.ts";
 const SHA = /^[0-9a-f]{40}$/;
 const CONFIG = "apps/web/wrangler.beta.jsonc";
 const DATABASE = "p5stage";
-
-export const BETA_WORKFLOW = "deploy-beta.yml";
-/** 記録に使うジョブとステップの名前。ワークフローの `name:` と揃える (テストが突き合わせる)。 */
-export const deployJobName = (sha: string) => `beta deploy @ ${sha}`;
-export const DEPLOY_STEP = "本番の D1 の移行と、Beta の preview・web を反映";
 
 /** bootstrap は、Beta に出した記録がまだ無いとき。Worker とルートを作り、Client Secret を入れる。 */
 export type Operation = "bootstrap" | "deploy";
@@ -75,33 +75,6 @@ export function checkRequest(env: NodeJS.ProcessEnv) {
     env.GITHUB_RUN_ATTEMPT !== "1"
   )
     throw Error("運営者が main で新しく起動してください (再実行はできません)");
-}
-
-/**
- * 実際に出した記録を新しい順に探す。wanted があれば、その SHA を出したことがあるかを見る。
- *
- * run の成否では決めない。出したステップの成功だけを数え、SHA はジョブの名前から読む。どの環境の配信も
- * 1 つずつ並ぶので、run の順がそのまま出した順になる。
- */
-export function findDeployed(
-  runs: { id: number }[],
-  jobsOf: (id: number) => Job[],
-  jobName: (sha: string) => string,
-  stepName: string,
-  wanted?: string
-): string | null {
-  for (const { id } of runs)
-    for (const job of jobsOf(id)) {
-      const sha = job.name.slice(-40);
-      if (
-        SHA.test(sha) &&
-        job.name === jobName(sha) &&
-        (wanted === undefined || sha === wanted) &&
-        job.steps.some((s) => s.name === stepName && s.conclusion === "success")
-      )
-        return sha;
-    }
-  return null;
 }
 
 /** 配る版を決める。出せないときは理由を投げる (人が起こすので、何も出さずに緑で終わらせない)。 */
@@ -123,10 +96,6 @@ export function choose(
     );
   // 検査と、古い版へ戻さない規則は本番と同じ。同じ版の出し直しは通す (途中で落ちた後や secret の入れ替え)。
   const { go, reason } = decide({
-    trigger: "emergency",
-    mode: undefined,
-    freeze: undefined,
-    now: new Date(),
     requested: sha,
     deployed: () => onBeta,
     history: source.history,
@@ -211,31 +180,6 @@ function readWrangler(account: string, token: string, args: string[]) {
   });
 }
 
-function deployedOn(
-  file: string,
-  jobName: (sha: string) => string,
-  step: string
-) {
-  const runs = jsonLines(
-    ghOk([
-      "api",
-      `repos/${REPO}/actions/workflows/${file}/runs?branch=main&per_page=100`,
-      "--jq",
-      ".workflow_runs[] | {id}",
-    ])
-  ) as { id: number }[];
-  const jobsOf = (id: number) =>
-    jsonLines(
-      ghOk([
-        "api",
-        `repos/${REPO}/actions/runs/${id}/jobs?filter=all&per_page=100`,
-        "--jq",
-        ".jobs[] | {name, steps: [.steps[]? | {name, conclusion}]}",
-      ])
-    ) as Job[];
-  return (wanted?: string) => findDeployed(runs, jobsOf, jobName, step, wanted);
-}
-
 function checkEnvironmentOnGitHub() {
   const policy = github("environments/beta");
   checkDeploymentBranch(
@@ -298,11 +242,13 @@ async function main() {
   const source = fromGitHub(REPO) as Source & {
     deployed: () => string | null;
   };
-  const onBeta = deployedOn(BETA_WORKFLOW, deployJobName, DEPLOY_STEP)();
+  const onBeta: string | null =
+    deployedOn(REPO, BETA_WORKFLOW, betaJobName, BETA_STEP)()?.sha ?? null;
+  const onDev = deployedOn(REPO, DEV_WORKFLOW, devJobName, DEV_STEP);
   const { sha, operation } = choose(
     env.DEPLOY_FREEZE,
     env.REQUESTED_SHA ?? "",
-    deployedOn(DEV_WORKFLOW, devJobName, DEV_STEP),
+    (wanted) => onDev(wanted)?.sha ?? null,
     onBeta,
     source
   );
@@ -365,6 +311,9 @@ async function main() {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+  summary([
+    `**Beta に出した。** Beta で確かめ終えたら、[この版を本番へ昇格する PR を作る](${promotionLink(REPO, sha, Number(env.GITHUB_RUN_ID))})。手順は docs/operations.md の「本番へ昇格する」。`,
+  ]);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

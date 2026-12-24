@@ -21,16 +21,14 @@ import * as release from "../release.mjs";
 type Deployment = { sha: string; at: string };
 
 const {
-  CI_WORKFLOW,
-  SCHEDULED_WORKFLOW,
+  PROMOTE_WORKFLOW,
   WEB_DEPLOY_STEP,
   deployJobName,
   deploymentOf,
   findDeployment,
   releasesNow,
 } = release as {
-  CI_WORKFLOW: string;
-  SCHEDULED_WORKFLOW: string;
+  PROMOTE_WORKFLOW: string;
   WEB_DEPLOY_STEP: string;
   deployJobName: (sha: string) => string;
   deploymentOf: (run: unknown, jobs: unknown[]) => Deployment | null;
@@ -233,7 +231,7 @@ const SHA_C = "c".repeat(40);
 const TIP = "f".repeat(40);
 
 const CI = ".github/workflows/ci.yml";
-const SCHEDULED = ".github/workflows/scheduled-deploy.yml";
+const PROMOTE = ".github/workflows/promote-production.yml";
 /** #832 より前の deploy ジョブの名前 (SHA が無い)。 */
 const OLD_JOB = "deploy (cloudflare workers)";
 
@@ -283,11 +281,7 @@ const newJob = (sha: string) => `deploy / ${deployJobName(sha)}`;
 describe("deploymentOf (#667 / #832)", () => {
   it("反映した SHA はジョブの名前から読む (run の head_sha = main の先端ではない)", () => {
     const jobs = jobsOf(newJob(SHA_A), { web: "success" });
-    for (const run of [
-      runOf(1),
-      runOf(1, { path: SCHEDULED, event: "workflow_run" }),
-      runOf(1, { path: SCHEDULED, event: "workflow_dispatch" }),
-    ]) {
+    for (const run of [runOf(1), runOf(1, { path: PROMOTE })]) {
       expect(deploymentOf(run, jobs)).toEqual({
         sha: SHA_A,
         at: "2026-12-16T01:00:00Z",
@@ -298,9 +292,7 @@ describe("deploymentOf (#667 / #832)", () => {
   it("名前に SHA の無い run は、#832 より前の CI のときだけ head_sha を反映した SHA とみなす", () => {
     const jobs = jobsOf(OLD_JOB, { web: "success" });
     expect(deploymentOf(runOf(1), jobs)?.sha).toBe(TIP);
-    expect(
-      deploymentOf(runOf(1, { path: SCHEDULED, event: "workflow_run" }), jobs)
-    ).toBeNull();
+    expect(deploymentOf(runOf(1, { path: PROMOTE }), jobs)).toBeNull();
   });
 
   it("資格情報が無い・直前に見送った run は、ジョブが成功でも選ばない", () => {
@@ -333,7 +325,10 @@ describe("deploymentOf (#667 / #832)", () => {
     for (const over of [
       { event: "pull_request" },
       { head_branch: "feat/x" },
-      { path: SCHEDULED, event: "workflow_dispatch", head_branch: "feat/x" },
+      { path: PROMOTE, head_branch: "feat/x" },
+      { path: PROMOTE, event: "workflow_dispatch" },
+      { path: ".github/workflows/deploy-dev.yml" },
+      { path: ".github/workflows/deploy-beta.yml" },
       { path: ".github/workflows/other.yml" },
     ]) {
       expect(deploymentOf(runOf(1, over), jobs)).toBeNull();
@@ -382,16 +377,15 @@ describe("findDeployment (#667 / #832)", () => {
   });
 
   it("run の並びではなく、本体を出し終えた時刻で選ぶ (2 つの workflow をまたぐ)", () => {
-    const emergency = runOf(1, {
-      path: SCHEDULED,
-      event: "workflow_dispatch",
+    const promoted = runOf(1, {
+      path: PROMOTE,
       updated_at: "2026-12-16T05:00:00Z",
     });
     const { read } = reader({
       1: shipped(SHA_A, "04:50:00"),
       4: shipped(SHA_B, "04:20:00"),
     });
-    expect(findDeployment([runOf(4), emergency], read)?.sha).toBe(SHA_A);
+    expect(findDeployment([runOf(4), promoted], read)?.sha).toBe(SHA_A);
   });
 
   it("後から終わった run の中の反映が古ければ、新しい反映を選ぶ", () => {
@@ -433,29 +427,29 @@ describe("releasesNow (release:now — #832)", () => {
     urgentShas: () => urgent,
   });
   const reflected = jobsOf(newJob(SHA_B), { web: "success" });
-  const scheduled = runOf(1, { path: SCHEDULED, event: "workflow_run" });
+  const promoted = runOf(1, { path: PROMOTE });
 
-  it("マージのたびの反映: 反映した PR が急ぎなら出す", () => {
+  it("切り替え前の CI からの反映: 反映した PR が急ぎなら出す", () => {
     const run = runOf(1, { head_sha: SHA_B });
     expect(releasesNow(run, reflected, read([SHA_B], [SHA_B]))).toBe(true);
     expect(releasesNow(run, reflected, read([SHA_B], [SHA_C]))).toBe(false);
     expect(releasesNow(run, reflected, read([SHA_B], []))).toBe(false);
   });
 
-  it("日次の反映枠: まとめて出た途中の PR が急ぎでも出し、まだ出ていない先端の PR では出さない", () => {
+  it("昇格: まとめて出た途中の PR が急ぎでも出し、まだ出ていない先端の PR では出さない", () => {
     const range = [SHA_A, SHA_B];
-    expect(releasesNow(scheduled, reflected, read(range, [SHA_A]))).toBe(true);
+    expect(releasesNow(promoted, reflected, read(range, [SHA_A]))).toBe(true);
     // run の head_sha (TIP) の PR が急ぎでも、反映したのは SHA_B まで
-    expect(releasesNow(scheduled, reflected, read(range, [TIP]))).toBe(false);
+    expect(releasesNow(promoted, reflected, read(range, [TIP]))).toBe(false);
   });
 
-  it("反映しなかった run (時間指定のときの CI・見送り) では、急ぎの PR があっても出さない", () => {
+  it("反映しなかった run (いまの CI・途中で落ちた昇格) では、急ぎの PR があっても出さない", () => {
     const all = read([SHA_B], [SHA_B, TIP]);
     expect(
       releasesNow(runOf(1), [{ name: "deploy", conclusion: "skipped" }], all)
     ).toBe(false);
     expect(
-      releasesNow(scheduled, jobsOf(newJob(SHA_B), { web: "skipped" }), all)
+      releasesNow(promoted, jobsOf(newJob(SHA_B), { web: "skipped" }), all)
     ).toBe(false);
   });
 
@@ -493,11 +487,10 @@ describe("ワークフローとスクリプトの整合 (#667 / #832)", () => {
     expect(body).not.toContain("workflow_run.head_sha");
   });
 
-  it("release.yml は、反映する workflow の両方の完了で起きる", () => {
+  it("release.yml は、昇格の反映の完了で起きる", () => {
     const { on } = parse(read("release.yml"));
     expect(on.workflow_run.workflows).toEqual([
-      parse(read(CI_WORKFLOW)).name,
-      parse(read(SCHEDULED_WORKFLOW)).name,
+      parse(read(PROMOTE_WORKFLOW)).name,
     ]);
   });
 });
