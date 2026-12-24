@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import sharp from "sharp";
 
 import { login, loginAsSecondViewer } from "./helpers";
 import { CAST_ORIGIN, WEB_ORIGIN } from "./origins";
@@ -915,6 +916,110 @@ test.describe("部屋の追加・編集・削除 (#1124)", () => {
     await expect(tools.locator('[data-gizmo="rotate"]')).toBeDisabled();
     await part(app, "frame-selection").click();
     await expect(part(app, "views")).toHaveValue("focus");
+  });
+});
+
+/** 要素に実際に描かれた画素のうち、条件に合う色の割合。 */
+async function shareOf(
+  target: Locator,
+  match: (r: number, g: number, b: number) => boolean
+) {
+  const { data, info } = await sharp(await target.screenshot())
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  let n = 0;
+  for (let i = 0; i < data.length; i += info.channels)
+    if (match(data[i]!, data[i + 1]!, data[i + 2]!)) n++;
+  return n / (info.width * info.height);
+}
+
+test.describe("壁や板の裏から当たる光 (#1201)", () => {
+  // 「当たり方」の表示では、1 台の光が届く面がプロジェクタの色 (緑がかった主色) になり、
+  // 届かない面が赤い縞になる。
+  const lit = (app: Locator) =>
+    shareOf(part(app, "canvas"), (r, g, b) => g > r * 1.25 && b > r * 1.1);
+  // 出力プレビューの地は --ink。面があれば明るい色が載る。
+  const shown = (app: Locator) =>
+    shareOf(part(app, "pview-stage"), (r, g, b) => Math.max(r, g, b) > 45);
+  const chips = (app: Locator, code: string) =>
+    part(app, "tree").locator(`button[data-code="${code}"] .se-chip`);
+
+  const projector = {
+    target: [0, 1.5, -3] as [number, number, number],
+    width: 1920,
+    height: 1080,
+    throwRatio: 1.3,
+    mount: "天井・正面",
+  };
+  const room = exhibition.solids.filter((s) => s.room);
+
+  test("板の裏にあるプロジェクタの光は、割合・3D の影・出力プレビューのどれでも先へ届かない", async ({
+    page,
+  }) => {
+    const app = await openEditor(page, false, {
+      ...exhibition,
+      solids: [
+        ...room,
+        {
+          code: "A",
+          name: "仕切り",
+          kind: "plane",
+          params: { w: 8, h: 3 },
+          pos: [0, 1.5, 1.2],
+          rot: [0, 180, 0],
+        },
+      ],
+      projectors: [{ ...projector, pos: [0, 2.6, 2.4] }],
+    });
+    await part(app, "modes").selectOption("1");
+    await part(app, "views").selectOption("seat");
+    for (const code of ["奥", "左", "床", "A"])
+      await expect(chips(app, code)).toHaveCount(0);
+    await expect(part(app, "pview-list").locator("li")).toHaveCount(0);
+    if (await part(app, "fallback").isHidden()) {
+      await expect.poll(() => lit(app)).toBeLessThan(0.01);
+      await expect.poll(() => shown(app)).toBeLessThan(0.05);
+    }
+
+    // 同じ仕切りを消すと、3 つとも奥の壁に届く。
+    await part(app, "tree").locator('button[data-code="A"]').first().click();
+    await page.keyboard.press("Delete");
+    await expect(chips(app, "奥")).toHaveCount(1);
+    await expect(part(app, "pview-list")).toContainText("奥");
+    if (await part(app, "fallback").isHidden()) {
+      await expect.poll(() => lit(app)).toBeGreaterThan(0.2);
+      await expect.poll(() => shown(app)).toBeGreaterThan(0.8);
+    }
+  });
+
+  test("天井の高さに吊ったプロジェクタの光は、その天井に遮られない", async ({
+    page,
+  }) => {
+    const app = await openEditor(page, false, {
+      ...exhibition,
+      solids: [
+        ...room,
+        {
+          code: "天井",
+          name: "天井",
+          kind: "plane",
+          params: { w: 8, h: 6 },
+          pos: [0, 3, 0],
+          rot: [90, 0, 0],
+          room: true,
+        },
+      ],
+      // 採寸の丸めで、天井の面よりわずかに上に出た位置
+      projectors: [{ ...projector, pos: [0, 3.001, 2.4] }],
+    });
+    await part(app, "modes").selectOption("1");
+    await part(app, "views").selectOption("seat");
+    await expect(chips(app, "奥")).toHaveCount(1);
+    if (await part(app, "fallback").isHidden()) {
+      await expect.poll(() => lit(app)).toBeGreaterThan(0.2);
+      await expect.poll(() => shown(app)).toBeGreaterThan(0.8);
+    }
   });
 });
 
