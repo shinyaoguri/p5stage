@@ -84,7 +84,8 @@ if [ "${#ref_docs[@]}" -gt 0 ]; then
     [ -n "$ref" ] || continue
     s=${ref#npm run }
     named+="${s}"$'\n'
-    if ! printf '%s\n' "$scripts_json" | grep -qx -- "$s"; then
+    # パイプで渡さない。grep -q は見つけると先に終わり、書き手の SIGPIPE を pipefail が失敗にする (#1191)
+    if ! grep -qx -- "$s" <<<"$scripts_json"; then
       echo "NG: ${file}:${line} が npm run ${s} を挙げているが package.json の scripts に無い" >&2
       named_ok=0
     fi
@@ -100,7 +101,7 @@ echo "== npm script が開発ガイドに載っているかのチェック"
 listed=$(grep -hoE '\bnpm (run [a-z0-9:-]+|test)\b' docs/development.md | sed -E 's/^npm (run )?//' | sort -u)
 missing=0
 for s in $scripts_json; do
-  if ! printf '%s\n' "$listed" | grep -qx "$s"; then
+  if ! grep -qx -- "$s" <<<"$listed"; then
     echo "NG: package.json の npm script「${s}」が docs/development.md に載っていない" >&2
     missing=1
   fi
