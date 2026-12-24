@@ -7,7 +7,12 @@
  *
  * 2 回目が 404 以外で失敗した (レート制限・障害) なら**確定しない**。何が起きているか
  * 分からない間は、凍結より「今は保存できない」の方が取り返しが付く。
+ *
+ * Beta では**確定しない** (#1235 / ADR 1214)。本番と同じ作品を扱うので、Beta の版の誤りで凍結すると
+ * 本番でも戻せない。本当に消えた Gist は、本番で開いたときか本番の送信役が確定する。
  */
+
+import { workerEnvironment } from "../http/edge-cache";
 
 import { GistError } from "./gist";
 
@@ -15,6 +20,7 @@ import { GistError } from "./gist";
 export async function confirmGistGone(
   recheck: () => Promise<unknown>
 ): Promise<boolean> {
+  if (workerEnvironment() === "beta") return false;
   try {
     await recheck();
     return false;

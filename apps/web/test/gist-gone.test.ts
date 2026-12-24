@@ -5,10 +5,14 @@
  * この関数の約束で、緩むと GitHub 側の一時的な揺れで作品が編集できなくなる。
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GistError } from "../src/lib/github/gist";
 import { confirmGistGone, isGistNotFound } from "../src/lib/github/gist-gone";
+
+const env = vi.hoisted((): Record<string, unknown> => ({}));
+vi.mock("cloudflare:workers", () => ({ env }));
+afterEach(() => delete env.P5STAGE_ENVIRONMENT);
 
 const notFound = () => Promise.reject(new GistError("not_found", "404"));
 
@@ -32,6 +36,18 @@ describe("confirmGistGone", () => {
     await expect(
       confirmGistGone(() => Promise.reject(new Error("boom")))
     ).resolves.toBe(false);
+  });
+
+  it("Beta では、404 が続いても確定しない (#1235)", async () => {
+    env.P5STAGE_ENVIRONMENT = "beta";
+    const recheck = vi.fn(notFound);
+    await expect(confirmGistGone(recheck)).resolves.toBe(false);
+    expect(recheck).not.toHaveBeenCalled();
+  });
+
+  it("Dev では、本番と同じく確定する", async () => {
+    env.P5STAGE_ENVIRONMENT = "dev";
+    await expect(confirmGistGone(notFound)).resolves.toBe(true);
   });
 });
 
