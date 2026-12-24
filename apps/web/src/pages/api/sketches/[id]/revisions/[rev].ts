@@ -12,6 +12,7 @@
  * 作者の Gist から取る (#701 / ADR 0109 決定 3)。
  */
 
+import { refuseUnsupported } from "../../../../../lib/release/required-feature";
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
@@ -51,6 +52,8 @@ export const GET: APIRoute = async ({ params, request }) => {
 
   const sketch = await getSketch(env.DB, id);
   if (sketch === null) return notFound();
+  const unsupported = refuseUnsupported(sketch.requiredFeature, "作品");
+  if (unsupported !== null) return unsupported;
 
   // 履歴を持てない状態 (Gist が付いていない) では過去の版も出さない。凍結した作品
   // (tombstone) の過去の版は出す (ADR 0026)。

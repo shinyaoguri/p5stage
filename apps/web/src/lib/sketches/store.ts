@@ -80,6 +80,7 @@ interface SketchRow {
   readonly ai_involvement: string | null;
   readonly listing_hold: string | null;
   readonly moderation_hold: string | null;
+  readonly required_feature: string | null;
 }
 
 export interface SketchWithOwnerRow extends SketchRow {
@@ -121,6 +122,7 @@ const COLUMN_NAMES = [
   "ai_involvement",
   "listing_hold",
   "moderation_hold",
+  "required_feature",
 ] as const;
 
 const COLUMNS = COLUMN_NAMES.join(", ");
@@ -175,6 +177,7 @@ function toSketch(row: SketchRow): Sketch {
     moderationHold: isModerationHold(row.moderation_hold)
       ? row.moderation_hold
       : null,
+    requiredFeature: row.required_feature,
   };
 }
 
@@ -253,6 +256,7 @@ export async function createSketch(
     aiInvolvement: null,
     listingHold: null,
     moderationHold: null,
+    requiredFeature: null,
   };
 }
 
@@ -286,14 +290,15 @@ export async function createSketchFromGist(
   const forkedFromSketchId = lineage?.sketchId ?? null;
   const forkedFromRevision = lineage?.revision ?? null;
   const forkedFromDigest = lineage?.digest ?? null;
+  const requiredFeature = lineage?.requiredFeature ?? null;
 
   await db
     .prepare(
       `INSERT INTO sketches
          (id, owner_id, gist_id, title, description, visibility, created_at, updated_at,
           forked_from_sketch_id, forked_from_revision, gist_public,
-          license, forked_from_digest, gist_environment)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          license, forked_from_digest, gist_environment, required_feature)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       id,
@@ -309,7 +314,8 @@ export async function createSketchFromGist(
       gistPublic ? 1 : 0,
       SKETCH_LICENSE,
       forkedFromDigest,
-      scope
+      scope,
+      requiredFeature
     )
     .run();
 
@@ -348,6 +354,7 @@ export async function createSketchFromGist(
     aiInvolvement: null,
     listingHold: null,
     moderationHold: null,
+    requiredFeature,
   };
 }
 

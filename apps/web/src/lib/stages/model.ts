@@ -72,6 +72,8 @@ export interface Stage extends StageInput {
   revision: number;
   version: number;
   shapeVersion: number;
+  /** 中身を開くのに要る機能 (#1237)。印が無ければ null。 */
+  requiredFeature: string | null;
 }
 export class StageError extends Error {}
 function check(ok: unknown, message = "模型の値が不正です"): asserts ok {

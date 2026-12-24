@@ -61,6 +61,11 @@ import {
   planRevisionView,
   REVISION_LIST_LIMIT,
 } from "../../lib/sketches/revision-view";
+import { betaUrl } from "../../lib/release/beta-url";
+import {
+  featureOffered,
+  needsBetaMessage,
+} from "../../lib/release/required-feature";
 import {
   getSketchWithOwner,
   listTagsForSketch,
@@ -140,8 +145,11 @@ if (view.kind === "canonical") {
   return Astro.redirect(canonicalUrl, 302);
 }
 
+/** この版では扱えない機能を使った作品 (#1237)。中身と履歴の代わりに、Beta への案内を出す。 */
+const supported = featureOffered(sketch.requiredFeature);
+
 const past =
-  view.kind === "past"
+  view.kind === "past" && supported
     ? await resolveRevisionContent(
         view.gistId,
         view.revision,
@@ -203,7 +211,7 @@ const awaiting = content !== null && content.kind === "unsaved";
 // 履歴は「p5stage がコピーを持っている版」の一覧 (ADR 0016)。開けない版は並べない。
 const historyGistId = listableGistId(sketch);
 const revisions =
-  historyGistId === null
+  historyGistId === null || !supported
     ? []
     : await listRevisions(
         env.DB,
@@ -401,6 +409,8 @@ if (statsEndpoint !== null && statsOrigin !== null) {
   Astro.locals.researchStatsOrigin = statsOrigin;
 }
 
+const betaHref = betaUrl(Astro.url.href);
+
 /** 中身が出せないときに、閲覧者へ見せる説明。 */
 const notice = (() => {
   if (past !== null) {
@@ -418,6 +428,8 @@ const notice = (() => {
   switch (content.kind) {
     case "ready":
       return null;
+    case "needs_beta":
+      return `${needsBetaMessage("作品")}。`;
     case "unsaved":
       return "この作品はまだ保存されていません。";
     case "deleted":
@@ -637,6 +649,9 @@ const notice = (() => {
         notice !== null && (
           <p class="sketch-card sketch-notice" title={notice}>
             {notice}
+            {!supported && betaHref !== null && (
+              <a href={betaHref}>Beta で開く</a>
+            )}
           </p>
         )
       )}

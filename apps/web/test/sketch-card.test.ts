@@ -48,6 +48,7 @@ function sketch(overrides: Partial<SketchWithOwner> = {}): SketchWithOwner {
     aiInvolvement: null,
     listingHold: null,
     moderationHold: null,
+    requiredFeature: null,
     ownerLogin: "shinyaoguri",
     ownerAvatarUrl: null,
     ...overrides,

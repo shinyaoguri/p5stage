@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { canUseOperation } from "../release/access";
+import { featureOffered } from "../release/required-feature";
 import { stageAccess } from "./access";
 import { getStage } from "./store";
 
@@ -26,5 +27,10 @@ export async function editorPage(
       kind: "stage.edit",
       ownerId: stage.ownerId,
     });
-  return { status: allowed ? 200 : 403, stage, copy };
+  if (!allowed) return { status: 403, stage, copy };
+  return {
+    status: featureOffered(stage.requiredFeature) ? 200 : 409,
+    stage,
+    copy,
+  };
 }

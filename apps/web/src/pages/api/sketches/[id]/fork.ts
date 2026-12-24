@@ -17,6 +17,7 @@
  * (CC BY のクレジット)。
  */
 
+import { refuseUnsupported } from "../../../../lib/release/required-feature";
 import {
   gistScope,
   discardNewGist,
@@ -149,6 +150,8 @@ export const POST: APIRoute = async ({ params, request, url }) => {
   // 作者込みで引く。子の `LICENSE` に元の作者を書く。
   const parent = await getSketchWithOwner(env.DB, id);
   if (parent === null) return notFound();
+  const unsupported = refuseUnsupported(parent.requiredFeature, "作品");
+  if (unsupported !== null) return unsupported;
 
   // まだ中身が書き出されていない作品には、複製する先がない。
   if (parent.gistId === null) {
@@ -368,6 +371,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
     // 比べる相手は親の今の版ではなく、配信する子の版そのもの (`respond` が同じ
     // `content.files` を `publishRevision` へ渡す)。
     digest: await contentFingerprint(content.files),
+    requiredFeature: parent.requiredFeature,
   };
   let sketch: Sketch;
   try {

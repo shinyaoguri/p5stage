@@ -17,6 +17,13 @@ const stages = {
   castPerforming: "production",
 } as const satisfies Record<string, Environment>;
 
-export function phaseOf(feature: keyof typeof stages): Environment {
+export type Feature = keyof typeof stages;
+
+export function phaseOf(feature: Feature): Environment {
   return stages[feature];
+}
+
+/** 保存されている名前が、この版の知っている機能か。 */
+export function isFeature(name: string): name is Feature {
+  return Object.hasOwn(stages, name);
 }

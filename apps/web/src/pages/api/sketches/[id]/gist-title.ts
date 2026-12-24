@@ -25,6 +25,7 @@
  * 読まないため)。
  */
 
+import { refuseUnsupported } from "../../../../lib/release/required-feature";
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
@@ -133,6 +134,8 @@ export const POST: APIRoute = async ({ request, url, params }) => {
   if (sketch === null || sketch.ownerId !== auth.session.user.id) {
     return notFound();
   }
+  const unsupported = refuseUnsupported(sketch.requiredFeature, "作品");
+  if (unsupported !== null) return unsupported;
   if (sketch.gistDeletedAt !== null) {
     return jsonError(
       409,

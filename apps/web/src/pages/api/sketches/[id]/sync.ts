@@ -23,6 +23,7 @@
  * 読み書きできるのは**作者本人だけ**。他人の作品・無い作品は同じ 404 (存在を漏らさない)。
  */
 
+import { refuseUnsupported } from "../../../../lib/release/required-feature";
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
@@ -124,6 +125,8 @@ export const POST: APIRoute = async ({ request, params, url }) => {
   if (sketch === null || sketch.ownerId !== auth.session.user.id) {
     return notFound();
   }
+  const unsupported = refuseUnsupported(sketch.requiredFeature, "作品");
+  if (unsupported !== null) return unsupported;
   // 版を足して Gist へ送るので、保存と同じ同意が要る。
   const terms = await requireTermsAccepted(auth.session);
   if ("response" in terms) return terms.response;

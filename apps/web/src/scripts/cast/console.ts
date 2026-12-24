@@ -417,8 +417,8 @@ export function setUpConsole(root: HTMLElement): void {
         new URL(`/api/stages/${encodeURIComponent(id)}`, web),
         { credentials: "include", redirect: "error" }
       );
-      if (response.status === 403) {
-        // 段階を戻した後の要求 (#1203)。「見つからない」と取り違えない言葉で知らせる。
+      if (response.status === 403 || response.status === 409) {
+        // 段階を戻した後の要求 (#1203) と、Beta の機能を使ったステージ (#1237)。「見つからない」と取り違えない言葉で知らせる。
         const refusal = (await response.json()) as { message?: string };
         status.textContent =
           refusal.message ?? "ステージを確認できませんでした。";
