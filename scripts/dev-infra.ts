@@ -54,10 +54,10 @@ type Rule = {
   type: string;
   reviewers?: { type: string; reviewer: { login: string } }[];
 };
-export function checkApprovalPolicy(policy: {
-  can_admins_bypass: boolean;
-  protection_rules: Rule[];
-}) {
+export function checkApprovalPolicy(
+  policy: { can_admins_bypass: boolean; protection_rules: Rule[] },
+  environment = "dev-infra"
+) {
   const reviewers = policy.protection_rules.find(
     (r) => r.type === "required_reviewers"
   )?.reviewers;
@@ -67,7 +67,7 @@ export function checkApprovalPolicy(policy: {
     reviewers[0]?.type !== "User" ||
     reviewers[0].reviewer.login !== owner
   )
-    throw Error("dev-infra の承認設定を確認してください");
+    throw Error(environment + " の承認設定を確認してください");
 }
 
 type Approval = {
@@ -75,13 +75,16 @@ type Approval = {
   user: { login: string };
   environments: { name: string }[];
 };
-export function checkApproval(approvals: Approval[]) {
+export function checkApproval(
+  approvals: Approval[],
+  environment = "dev-infra"
+) {
   if (
     !approvals.some(
       (a: Approval) =>
         a.state === "approved" &&
         a.user.login === owner &&
-        a.environments.some((e) => e.name === "dev-infra")
+        a.environments.some((e) => e.name === environment)
     )
   )
     throw Error("この実行に対する運営者の承認がありません");
@@ -157,10 +160,11 @@ export async function verifyCloudflare(
   op: Operation,
   account: string,
   token: string,
-  db: string
+  db: string,
+  names = { database: "p5stage-dev", web: "p5stage-web-dev" }
 ) {
   if (!/^[a-f0-9]{32}$/.test(account) || !token.trim())
-    throw Error("Dev 開設用の資格情報が必要です");
+    throw Error("Cloudflare の資格情報が必要です");
   const get = async (path: string) => {
     const r = await fetch(
       "https://api.cloudflare.com/client/v4/accounts/" + account + "/" + path,
@@ -189,12 +193,12 @@ export async function verifyCloudflare(
     name: string;
     uuid: string;
   };
-  if (actual.name !== "p5stage-dev" || actual.uuid !== db)
-    throw Error("Dev の D1 が一致しません");
+  if (actual.name !== names.database || actual.uuid !== db)
+    throw Error("D1 が一致しません");
   if (op === "bootstrap") {
     const workers = (await get("workers/scripts")) as { id: string }[];
-    if (workers.some((w) => w.id === "p5stage-web-dev"))
-      throw Error("Dev web は作成済みです");
+    if (workers.some((w) => w.id === names.web))
+      throw Error(names.web + " は作成済みです");
   }
 }
 

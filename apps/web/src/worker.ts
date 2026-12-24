@@ -1,7 +1,8 @@
 /**
  * Worker のエントリ。
  *
- * Astro に委譲する前に環境とホストを照合する (#1146)。Dev では開発者かどうかも見る (#1189)。
+ * Astro に委譲する前に環境とホストを照合する (#1146)。Dev と開放前の Beta では
+ * 開発者かどうかも見る (#1189)。
  * HTTP を通らない定期実行 (`scheduled`) では別に環境を確認する。
  *
  * Phase 4 の Durable Objects もここに載る (wrangler.jsonc が「Phase 4 で差し替える」と

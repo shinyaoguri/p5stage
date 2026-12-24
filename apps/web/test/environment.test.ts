@@ -1,6 +1,9 @@
 import { expect, it } from "vitest";
 import { environmentOrigins } from "@p5stage/shared";
-import { blockUnreleasedRequest } from "../src/lib/http/environment";
+import {
+  blockUnreleasedRequest,
+  clientSecretName,
+} from "../src/lib/http/environment";
 import { verifyRequestOrigin } from "../src/lib/http/origin-guard";
 import { sanitizeReturnTo } from "../src/lib/session/return-to";
 
@@ -25,7 +28,6 @@ it("設定が揃った自環境の本体でだけ OAuth を始めて戻れる", 
       beta
     )
   ).toBeNull();
-  expect(blocked(web + "/api/auth/logout")?.status).toBe(404);
   expect(blocked(web + "/api/auth/login")).toBeNull();
   for (const change of [
     { P5STAGE_ENVIRONMENT: "dev" },
@@ -43,16 +45,14 @@ it("設定が揃った自環境の本体でだけ OAuth を始めて戻れる", 
     expect(blocked(callback, change)?.status).toBe(503);
 });
 
-it("別環境と、本体以外での認証、直接の配信・API を閉じておく", () => {
+it("Beta は、別環境と未知のホストに答えない", () => {
   for (const url of [
     "https://p5stage.org/api/auth/callback",
     "https://dev.p5stage.org/api/auth/callback",
-    "https://cast-beta.p5stage.org/api/auth/login",
-    "https://assets-beta.p5stage.org/a/file",
-    "https://unknown.p5stage.org/",
-    web + "/api/sketches",
-    web + "/a/file",
-    web + "/",
+    "https://cast.p5stage.org/",
+    "https://assets.p5stage.org/a/file",
+    "https://preview-beta.p5stage.org/",
+    "https://unknown-beta.p5stage.org/",
   ]) {
     const denial = blocked(url);
     expect(denial?.status).toBe(404);
@@ -112,7 +112,7 @@ it("本番の3ホストとローカル開発を保ち、未知のホストで本
   ).toBeNull();
 });
 
-it.each(["production", "dev"] as const)(
+it.each(["production", "dev", "beta"] as const)(
   "%s の Worker は、別環境の素材と Cast のホストに答えず、配信元の取り違えでは動かない",
   (name) => {
     const values =
@@ -121,8 +121,8 @@ it.each(["production", "dev"] as const)(
         : {
             ...environmentOrigins(name),
             P5STAGE_ENVIRONMENT: name,
-            GITHUB_CLIENT_ID: "test-dev",
-            DEV_GITHUB_CLIENT_SECRET: "dummy",
+            GITHUB_CLIENT_ID: "test-client",
+            [clientSecretName(name)]: "dummy",
             PUBLIC_STATS_ORIGIN: "",
             PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
           };

@@ -134,9 +134,14 @@ export function checkEnvironments(configs: Environments) {
   );
   // 空や書き誤りは、開くのではなく誰も入れない Dev になる。配る前に気付けるようにする (#1189)。
   // 書き間違いを「開いている」と読まない。
-  const closed = configs.beta.web.vars.BETA_CLOSED;
-  if (closed !== "true" && closed !== "false")
-    throw new Error('BETA_CLOSED は "true" か "false" にしてください');
+  const { BETA_CLOSED: closed, BETA_OPEN: open } = configs.beta.web.vars;
+  if (
+    (closed !== "true" && closed !== "false") ||
+    (open !== "true" && open !== "false")
+  )
+    throw new Error(
+      'BETA_CLOSED と BETA_OPEN は "true" か "false" にしてください'
+    );
   const developers = configs.dev.web.vars.DEVELOPER_GITHUB_IDS;
   if (!developers || !/^[1-9][0-9]*(,[1-9][0-9]*)*$/.test(developers))
     throw new Error("Dev の開発者の指定が数値 ID のカンマ区切りではありません");
@@ -241,9 +246,10 @@ export function checkEnvironments(configs: Environments) {
           PUBLIC_ASSETS_ORIGIN,
           GITHUB_CLIENT_ID: data.client,
           ADMIN_GITHUB_IDS: "",
-          ...(target === "dev"
-            ? { DEVELOPER_GITHUB_IDS: developers }
-            : { BETA_CLOSED: closed }),
+          DEVELOPER_GITHUB_IDS: developers,
+          ...(target === "beta"
+            ? { BETA_CLOSED: closed, BETA_OPEN: open }
+            : {}),
           PUBLIC_STATS_ORIGIN: "",
           PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
           ASSET_GC_GRACE_HOURS: production.web.vars.ASSET_GC_GRACE_HOURS,

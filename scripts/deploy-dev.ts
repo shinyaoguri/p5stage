@@ -108,7 +108,7 @@ export function readState(runs: Run[]): DevState {
   };
 }
 
-type Source = {
+export type Source = {
   history: (until: string | null) => string[] | null;
   passed: (sha: string) => boolean;
 };
@@ -163,12 +163,17 @@ export function pendingMigrations(
 }
 
 /**
- * Dev に出ている版からルートが変わったアプリ。配信ではルートを触らない (deployDev) ので、知らせるために使う。
+ * 出ている版からルートが変わったアプリ。配信ではルートを触らない (deployWorkers) ので、知らせるために使う。
  * 読めないときは、変わったものとして挙げる。
  */
-export function changedRoutes(deployed: string, sha: string, git: Git) {
+export function changedRoutes(
+  target: "dev" | "beta",
+  deployed: string,
+  sha: string,
+  git: Git
+) {
   return ["preview", "web"].filter((app) => {
-    const file = `apps/${app}/wrangler.dev.jsonc`;
+    const file = `apps/${app}/wrangler.${target}.jsonc`;
     const [before, after] = [deployed, sha].map((rev) => {
       const { status, stdout } = git(["show", `${rev}:${file}`]);
       return status === 0 ? parseConfig(file, stdout).routes : null;
@@ -181,13 +186,14 @@ export function changedRoutes(deployed: string, sha: string, git: Git) {
  * preview → web の順に出す。**ルートは外して渡す** (#1205)。`routes` があると、wrangler は変更が無くても
  * ゾーンの全ルートを読みに行き、Worker の Editor だけのトークンでは止まる。無ければ既存のルートに触れない。
  */
-export function deployDev(
+export function deployWorkers(
+  target: "dev" | "beta",
   sha: string,
   run: (args: string[]) => void,
   root = "."
 ) {
   const targets = [
-    "apps/preview/wrangler.dev.jsonc",
+    `apps/preview/wrangler.${target}.jsonc`,
     "apps/web/dist/server/wrangler.json",
   ].map((path) => {
     const source = join(root, path);
@@ -211,7 +217,7 @@ export function deployDev(
   }
 }
 
-const git: Git = (args) => {
+export const git: Git = (args) => {
   const r = spawnSync("git", args, { encoding: "utf8" });
   return { status: r.status, stdout: r.stdout };
 };
@@ -249,7 +255,7 @@ function stateFromGitHub(): DevState {
   return readState(found);
 }
 
-function output(values: Record<string, string>) {
+export function output(values: Record<string, string>) {
   const text = Object.entries(values)
     .map(([k, v]) => `${k}=${v}\n`)
     .join("");
@@ -293,7 +299,7 @@ async function main() {
     }
     checkEnvironmentsOnGitHub();
     const { needed, files } = pendingMigrations(sha, state.migrated, git);
-    const moved = changedRoutes(state.deployed!, sha, git);
+    const moved = changedRoutes("dev", state.deployed!, sha, git);
     if (moved.length > 0)
       console.log(
         `::warning::${moved.join("・")} のルートが変わった。自動配信では反映しない (docs/operations.md)`
@@ -365,7 +371,7 @@ async function main() {
     checkRelease(configs, "dev", env);
     if (!/^[a-f0-9]{32}$/.test(account) || !token.trim())
       throw Error("Dev の配信用の資格情報が dev に登録されていません");
-    deployDev(sha, wranglerRunner(account, token));
+    deployWorkers("dev", sha, wranglerRunner(account, token));
   } else throw Error("使い方: deploy-dev.ts <plan|migrate|confirm|deploy>");
 }
 

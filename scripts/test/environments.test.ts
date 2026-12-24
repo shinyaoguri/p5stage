@@ -89,7 +89,7 @@ it("Beta に、データの接続先以外の本番の設定や Dev の設定を
   ).toThrow();
 });
 
-it("開発者の指定は Dev だけに置き、数値 ID の形を確かめる", () => {
+it("開発者の指定は Dev と Beta でそろえて本番に置かず、数値 ID の形を確かめる", () => {
   checkEnvironments(readEnvironments());
   for (const ids of [undefined, "", "octocat", "012", "12,", "12, 34"]) {
     const configs = readEnvironments();
@@ -104,21 +104,22 @@ it("開発者の指定は Dev だけに置き、数値 ID の形を確かめる"
   }
 });
 
-it("Beta を閉じる設定は、true か false だけを受け付ける", () => {
-  for (const value of ["true", "false"]) {
-    const configs = readEnvironments();
-    configs.beta.web.vars.BETA_CLOSED = value;
-    expect(() => checkEnvironments(configs), value).not.toThrow();
+it.each(["BETA_CLOSED", "BETA_OPEN"])(
+  "%s は、true か false だけを受け付ける",
+  (name) => {
+    for (const value of ["true", "false"]) {
+      const configs = readEnvironments();
+      configs.beta.web.vars[name] = value;
+      expect(() => checkEnvironments(configs), value).not.toThrow();
+    }
+    for (const value of [undefined, "", "1", "TRUE"]) {
+      const configs = readEnvironments();
+      if (value === undefined) delete configs.beta.web.vars[name];
+      else configs.beta.web.vars[name] = value;
+      expect(() => checkEnvironments(configs), String(value)).toThrow(name);
+    }
   }
-  for (const value of [undefined, "", "1", "TRUE"]) {
-    const configs = readEnvironments();
-    if (value === undefined) delete configs.beta.web.vars.BETA_CLOSED;
-    else configs.beta.web.vars.BETA_CLOSED = value;
-    expect(() => checkEnvironments(configs), String(value)).toThrow(
-      "BETA_CLOSED"
-    );
-  }
-});
+);
 
 it("Dev が本番のデータ・認証・Durable Objects を指したら止める", () => {
   const { production, beta } = readEnvironments();

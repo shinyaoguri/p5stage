@@ -1,8 +1,9 @@
 /**
- * Dev の入口 (#1189 / ADR 1136)。指定した開発者の要求だけを Astro へ渡す。
+ * Dev と、開放する前の Beta の入口 (#1189 / ADR 1136・1249)。指定した開発者の要求だけを Astro へ渡す。
  *
  * 機能ごとの判定 (`access.ts`) に任せず、Worker の入口でまとめて断る。Dev には開発中の機能が
- * 載るので、判定の付け忘れが 1 つあっても外へ見えない形にする。Beta と本番はここを通らない。
+ * 載るので、判定の付け忘れが 1 つあっても外へ見えない形にする。本番と、`BETA_OPEN` を "true" にした
+ * Beta はここを通らない。
  *
  * **素材と Cast のホストでは本人を見ない。** セッションの Cookie は `__Host-` で本体のホストに
  * 限られ、どちらにも届かない。素材は本番と同じく推測できない URL を知る人へ配り、Cast は中身の無い
@@ -36,8 +37,8 @@ const OPEN_READS = new Set([
 ]);
 
 /**
- * 指定を外れた本人に残す閲覧と退避 (ADR 1145 決定 1)。所有者の確認は渡した先の
- * `own.view` / `own.export` が行い、他人のものには「無い」と答える。
+ * 指定を外れた本人に、Dev で残す閲覧と退避 (ADR 1145 決定 1)。所有者の確認は渡した先の
+ * `own.view` / `own.export` が行い、他人のものには「無い」と答える。Beta の作品は本番にある。
  */
 const OWN_EXPORTS = [
   /^\/api\/sketches\/[\w-]+\/archive(\/[\w-]+)?$/,
@@ -63,7 +64,15 @@ function isOpen(request: Request, url: URL, values: Values): boolean {
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-function closedPage(url: URL, signedIn: boolean): Response {
+const NAMES = { dev: "Dev", beta: "Beta" } as const;
+type Gated = keyof typeof NAMES;
+
+function closedPage(url: URL, signedIn: boolean, gated: Gated): Response {
+  const name = NAMES[gated];
+  const about =
+    gated === "dev"
+      ? "開発中の版を確かめるための環境です。"
+      : "公開の準備中です。";
   const nonce = createCspNonce();
   const login = `${LOGIN_PATH}?${NEXT_PARAM}=${encodeURIComponent(url.pathname + url.search)}`;
   const failed = url.searchParams.has("auth")
@@ -85,13 +94,13 @@ document.getElementById("logout").addEventListener("click", async () => {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>開発者専用 — p5stage Dev</title>
+<title>開発者専用 — p5stage ${name}</title>
 <style nonce="${nonce}">body{max-width:36rem;margin:4rem auto;padding:0 1rem;font-family:system-ui,sans-serif;line-height:1.7}</style>
 </head>
 <body>
 <main>
-<h1>p5stage Dev は開発者専用です</h1>
-<p>開発中の版を確かめるための環境です。作品を見る・作るには <a href="https://p5stage.org/">p5stage.org</a> をお使いください。</p>
+<h1>p5stage ${name} は開発者専用です</h1>
+<p>${about}作品を見る・作るには <a href="https://p5stage.org/">p5stage.org</a> をお使いください。</p>
 ${action}
 </main>
 </body>
@@ -108,25 +117,38 @@ ${action}
   );
 }
 
-function refuse(request: Request, url: URL, signedIn: boolean): Response {
+function refuse(
+  request: Request,
+  url: URL,
+  signedIn: boolean,
+  gated: Gated
+): Response {
   if (
     isRead(request) &&
     !url.pathname.startsWith("/api/") &&
     request.headers.get("Upgrade") === null
   )
-    return closedPage(url, signedIn);
+    return closedPage(url, signedIn, gated);
   return Response.json(
     {
       error: "developers_only",
-      message: "Dev は指定した開発者だけが使えます",
+      message: `${NAMES[gated]} は指定した開発者だけが使えます`,
     },
     { status: 403, headers: CLOSED }
   );
 }
 
-/** Dev の本体へ来た要求か。ホストと設定の照合は `blockUnreleasedRequest` が先に済ませている。 */
-const isDevWeb = (url: URL, values: Values) =>
-  webEnvironment(values) === "dev" && url.origin === values.PUBLIC_WEB_ORIGIN;
+/**
+ * 開発者だけに開いている本体へ来た要求なら、その環境。ホストと設定の照合は
+ * `blockUnreleasedRequest` が先に済ませている。
+ */
+function gatedWeb(url: URL, values: Values): Gated | null {
+  if (url.origin !== values.PUBLIC_WEB_ORIGIN) return null;
+  const environment = webEnvironment(values);
+  if (environment === "dev") return "dev";
+  // 書き誤りや指定の漏れでは開かない。
+  return environment === "beta" && values.BETA_OPEN !== "true" ? "beta" : null;
+}
 
 /** 通してよければ null。断るときはその応答。 */
 export async function devGate(
@@ -134,7 +156,8 @@ export async function devGate(
   values: Values
 ): Promise<Response | null> {
   const url = new URL(request.url);
-  if (!isDevWeb(url, values)) return null;
+  const gated = gatedWeb(url, values);
+  if (gated === null) return null;
   if (isRead(request) && url.pathname === "/robots.txt")
     return robotsResponse(closedRobotsTxt());
   if (isOpen(request, url, values)) return null;
@@ -143,15 +166,16 @@ export async function devGate(
   if (session !== null) {
     if (isDeveloper(values.DEVELOPER_GITHUB_IDS, session.user.id)) return null;
     if (
+      gated === "dev" &&
       isRead(request) &&
       OWN_EXPORTS.some((pattern) => pattern.test(url.pathname))
     )
       return null;
   }
-  return refuse(request, url, session !== null);
+  return refuse(request, url, session !== null, gated);
 }
 
-/** Dev の本体の応答を、共有キャッシュと検索に載せない。 */
+/** 開発者だけに開いている本体の応答を、共有キャッシュと検索に載せない。 */
 export function markDevResponse(
   request: Request,
   response: Response,
@@ -161,7 +185,7 @@ export function markDevResponse(
   if (
     // WebSocket の応答は作り直すと接続が切れる。
     response.status === 101 ||
-    !isDevWeb(url, values) ||
+    gatedWeb(url, values) === null ||
     STATIC_FILE.test(url.pathname)
   )
     return response;
