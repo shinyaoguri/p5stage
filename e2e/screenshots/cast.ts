@@ -156,6 +156,8 @@ function scenes(): void {
   });
 
   test("Cast のマッピング @shots", async ({ browser }, info) => {
+    // 操作と録画に 12 秒、束ねるのに 8 秒ほど。遅い runner の分を見込む (#1245)。
+    test.setTimeout(60_000);
     const context = await browser.newContext({
       baseURL: WEB_ORIGIN,
       viewport: MOTION_VIEWPORT,
@@ -174,28 +176,31 @@ function scenes(): void {
       await page.locator('[data-panel-toggle="mapping"]').click();
       const tool = (name: string) => page.locator(`[data-map="${name}"]`);
       const box = (await tool("box").boundingBox())!;
-      const drag = async (name: string, x: number, y: number) => {
+      const drag = async (name: string, x: number, y: number, steps = 1) => {
         await page.getByRole("button", { name, exact: true }).hover();
         await page.mouse.down();
         await page.mouse.move(box.x + box.width * x, box.y + box.height * y, {
-          steps: 25,
+          steps,
         });
         await page.mouse.up();
-        await page.waitForTimeout(200);
       };
-      await settle(page);
-
-      const from = (Date.now() - started) / 1000;
-      await page.waitForTimeout(500);
+      // 作品が動き続けるので全コマが違う画になり、録った長さがそのまま束ねる時間と
+      // 大きさになる (#1245)。形はあらかた合わせておき、録るのは四隅の 1 つとマスクの
+      // 頂点 1 つを引くところだけにする。
       await drag("右上", 0.46, 0.2);
       await drag("右下", 0.46, 0.8);
       await tool("add-face").click();
       await drag("左上", 0.54, 0.2);
-      await drag("左下", 0.54, 0.8);
+      await settle(page);
+
+      const from = (Date.now() - started) / 1000;
+      await page.waitForTimeout(300);
+      await drag("左下", 0.54, 0.8, 15);
+      await page.waitForTimeout(300);
       await tool("add-mask").click();
       await drag("頂点 1", 0.36, 0.44);
-      await drag("頂点 2", 0.66, 0.34);
-      await page.waitForTimeout(800);
+      await drag("頂点 2", 0.66, 0.34, 15);
+      await page.waitForTimeout(500);
       await page.screenshot({ path: shotPath("cast-mapping.png") });
       await output.screenshot({ path: shotPath("cast-mapped-output.png") });
       await saveMotion(page, info, {
