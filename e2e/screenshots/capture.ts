@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, statSync } from "node:fs";
 
-import type { Page, TestInfo } from "@playwright/test";
+import { test, type Page, type TestInfo } from "@playwright/test";
 
 import { wakeSketchCards } from "../helpers";
 
@@ -96,6 +96,15 @@ const MOTION_MAX_WIDTH = 720;
  * (5MB 超で 404、その手前でも途中で切られる)。超えたら可逆の枠内で丸め直す。
  */
 const MOTION_MAX_BYTES = 4 * 1024 * 1024;
+/**
+ * ほとんど変わらないコマを、最後に残したコマの写しに置き換える (コマ数は後ろの `fps` が戻す)。
+ *
+ * 録画 (VP8) は止まった画面でも圧縮のノイズで毎コマ少しずつ違う。可逆の符号化はそれを
+ * 全部抱えるので、止まっている時間が長い場面ほど無駄に重く、遅くなる (#1245)。
+ * 置き換えるのは、どの 8×8 の区画も平均 4/255 以下、99% の区画は 2/255 以下しか
+ * 変わらないコマだけ。既定のしきい値は淡いホバーの変化まで捨てうるので使わない。
+ */
+const DROP_STILL_FRAMES = "mpdecimate=hi=64*4:lo=64*2:frac=0.01";
 /** 切り出す範囲の、対象の周りの余白 (px)。 */
 export const MOTION_PADDING = 16;
 
@@ -182,6 +191,7 @@ async function saveMotion(
     "-vf",
     [
       `crop=${width}:${height}:${left}:${top}`,
+      DROP_STILL_FRAMES,
       `fps=${MOTION_FPS}`,
       `scale='min(${MOTION_MAX_WIDTH},iw)':-2:flags=lanczos`,
     ].join(","),
@@ -199,19 +209,23 @@ async function saveMotion(
 
   const out = `${OUT}/${file}`;
   const delay = String(Math.round(1000 / MOTION_FPS));
-  run("img2webp", ["-loop", "0", "-d", delay, ...pngs, "-o", out]);
+  // 時間はコマ数にほぼ比例し、場面の操作より長くかかりうる。どちらが上限を使ったのかを
+  // トレースから読めるよう、段として残す (#1245)。
+  const bundle = (label: string, ...options: string[]): Promise<void> =>
+    test.step(`${file}: ${pngs.length} コマを束ねる (${label})`, () =>
+      run("img2webp", [
+        "-loop",
+        "0",
+        ...options,
+        "-d",
+        delay,
+        ...pngs,
+        "-o",
+        out,
+      ]));
+  await bundle("可逆");
   if (statSync(out).size > MOTION_MAX_BYTES) {
-    run("img2webp", [
-      "-loop",
-      "0",
-      "-near_lossless",
-      "60",
-      "-d",
-      delay,
-      ...pngs,
-      "-o",
-      out,
-    ]);
+    await bundle("丸めてやり直し", "-near_lossless", "60");
   }
   const size = statSync(out).size;
   if (size > MOTION_MAX_BYTES) {
