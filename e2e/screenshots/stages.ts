@@ -48,7 +48,7 @@ const SHOTS = [
   {
     file: "stage-editor-room.png",
     caption:
-      "幅5.4 m・奥行き4.2 m・高さ2.7 m の教室。面の付け外しと、はみ出した物の案内 #1124",
+      "幅5.4 m・奥行き4.2 m・高さ2.7 m の教室。面の付け外しと、はみ出した物の案内。壁の外のプロジェクタの光は中へ届かない #1124 #1201",
   },
   {
     file: "stage-editor-room-motion.webp",

@@ -31,7 +31,7 @@ import {
 } from "../../lib/stages/room";
 import { polygons } from "./shapes";
 import { groupFaces, type Surface, type ModelMesh } from "./mesh";
-import { blockers } from "./occlusion";
+import { blockers, shadowSide } from "./occlusion";
 import { disposeTag, makeTag } from "./markers";
 import { mountAlign } from "./align";
 import { mountMeasure, spotsOf, type Subject } from "./measure";
@@ -392,7 +392,11 @@ export function mountStageEditor(
   };
   const plaster = colorOf("--paper");
   const floorColor = plaster.clone().multiplyScalar(0.55);
-  function faceMaterial(base: THREE.Color, texture?: THREE.Texture | null) {
+  function faceMaterial(
+    kind: SolidKind,
+    base: THREE.Color,
+    texture?: THREE.Texture | null
+  ) {
     return new THREE.ShaderMaterial({
       uniforms: {
         ...shared,
@@ -404,13 +408,19 @@ export function mountStageEditor(
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
+      // 編集中は壁の裏から中を見通せるよう、見せる側は表だけにする。
       side: THREE.FrontSide,
+      shadowSide: shadowSide(kind),
     });
   }
-  const depthMat = new THREE.MeshBasicMaterial({
-    colorWrite: false,
-    side: THREE.FrontSide,
-  });
+  const castingSide = (o: THREE.Object3D) =>
+    (o instanceof THREE.Mesh && (o.material as THREE.Material).shadowSide) ||
+    THREE.FrontSide;
+  // 全部の面をこの 1 つで描くので、光を遮る向きは面ごとに直前で写す。
+  const depthMat = new THREE.MeshBasicMaterial({ colorWrite: false });
+  depthMat.onBeforeRender = (_renderer, _scene, _camera, _geometry, object) => {
+    depthMat.side = castingSide(object);
+  };
   const lineMatMain = new THREE.LineBasicMaterial({
     color: colorOf("--ink"),
     transparent: true,
@@ -501,6 +511,7 @@ export function mountStageEditor(
       const mesh = new THREE.Mesh(
         geo,
         faceMaterial(
+          s.kind,
           surface?.color ?? (s.floorTone ? floorColor : plaster),
           surface?.texture
         )
@@ -955,12 +966,12 @@ export function mountStageEditor(
     updateCamera(p);
     const meshes = faceMeshes();
     const o = p.cam.position;
+    // Raycaster は材質の side を見るので、線を引く間だけ光を遮る向きにする。
+    for (const m of meshes) m.material.side = castingSide(m);
     const hit = (x: number, y: number) => {
-      const d = new THREE.Vector3(x, y, 0.5)
-        .unproject(p.cam)
-        .sub(o)
-        .normalize();
-      ray.set(o, d);
+      const from = new THREE.Vector3(x, y, -1).unproject(p.cam);
+      const d = from.clone().sub(o).normalize();
+      ray.set(from, d);
       ray.far = 30;
       const h = ray.intersectObjects(meshes, false)[0];
       return h ? h.point.clone() : o.clone().addScaledVector(d, 6);
@@ -985,6 +996,7 @@ export function mountStageEditor(
     edge(1, -1, 1, 1);
     edge(1, 1, -1, 1);
     edge(-1, 1, -1, -1);
+    for (const m of meshes) m.material.side = THREE.FrontSide;
     for (const q of loop)
       q.add(
         new THREE.Vector3().subVectors(o, q).normalize().multiplyScalar(0.01)
@@ -999,6 +1011,7 @@ export function mountStageEditor(
     scene.updateMatrixWorld(true);
     const blocked = blockers(faceMeshes());
     const L = new THREE.Vector3(),
+      start = new THREE.Vector3(),
       ndc = new THREE.Vector3(),
       local = new THREE.Vector3(),
       nW = new THREE.Vector3();
@@ -1034,7 +1047,11 @@ export function mountStageEditor(
           if (local.z >= 0) return;
           ndc.copy(s).applyMatrix4(pm);
           if (Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) return;
-          if (Math.abs(ndc.z) > 1 || blocked(o, s)) return;
+          if (Math.abs(ndc.z) > 1) return;
+          // 影の深度と同じく NEAR から先だけを見る。天井の高さに吊った
+          // プロジェクタの光を、その天井の面で止めない。
+          start.lerpVectors(o, s, NEAR / -local.z);
+          if (blocked(start, s)) return;
           const wk = f.weights[k] ?? 0;
           w += wk;
           ppm += (wk * p.width * facing) / (2 * dist * halfW);
@@ -2492,6 +2509,14 @@ export function mountStageEditor(
     if (!p || !panelRenderer) return;
     updateCamera(p);
     pvCam.copy(p.cam);
+    const hide = helpers();
+    const vis = hide.map((o) => o.visible);
+    hide.forEach((o) => (o.visible = false));
+    // 先に光を遮る面の深度だけを置く。裏から見える壁は地の色のまま残り、その奥は映らない。
+    pvCam.layers.set(1);
+    scene.overrideMaterial = depthMat;
+    panelRenderer.render(scene, pvCam);
+    scene.overrideMaterial = null;
     pvCam.layers.set(2);
     const mains = faces.map((f) => f.mesh.material);
     for (const f of faces) {
@@ -2501,10 +2526,9 @@ export function mountStageEditor(
       (f.mesh as THREE.Mesh).material = f.panelMat;
       f.line.material = lineMatPanel;
     }
-    const hide = helpers();
-    const vis = hide.map((o) => o.visible);
-    hide.forEach((o) => (o.visible = false));
+    panelRenderer.autoClear = false;
     panelRenderer.render(scene, pvCam);
+    panelRenderer.autoClear = true;
     hide.forEach((o, i) => (o.visible = vis[i] ?? true));
     faces.forEach((f, i) => {
       f.mesh.material = mains[i]!;
