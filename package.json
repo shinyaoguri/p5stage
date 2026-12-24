@@ -36,6 +36,7 @@
     "measure:bundle": "node scripts/measure-bundle.mjs",
     "measure:entry": "node scripts/measure-entry.mjs",
     "measure:d1": "node scripts/measure-d1.ts",
+    "review": "node scripts/review.ts",
     "seed:samples": "node scripts/seed-samples.ts",
     "stats:export": "node scripts/stats-export.ts",
     "dev:github": "node e2e/fake-github/server.ts 8789 --samples --state apps/web/.wrangler/state/fake-github.json"
