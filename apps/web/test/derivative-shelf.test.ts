@@ -28,6 +28,8 @@ import {
 } from "../src/lib/home/derivative-shelf";
 import type { SketchWithOwner } from "../src/lib/sketches/sketch";
 
+vi.mock("cloudflare:workers", () => ({ env: {} }));
+
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
 
 /** 流した文を覚えておく (`EXPLAIN QUERY PLAN` に回すため)。 */

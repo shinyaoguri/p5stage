@@ -1,10 +1,22 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cachedData,
   cachedFile,
   invalidateFiles,
   together,
 } from "../src/lib/http/read-cache";
+
+const { env } = vi.hoisted(() => ({
+  env: {} as { P5STAGE_ENVIRONMENT?: string },
+}));
+vi.mock("cloudflare:workers", () => ({ env }));
+
+/** 本番の Worker には P5STAGE_ENVIRONMENT が無い。 */
+function runAs(name: "production" | "beta" | "dev"): void {
+  if (name === "production") delete env.P5STAGE_ENVIRONMENT;
+  else env.P5STAGE_ENVIRONMENT = name;
+}
+beforeEach(() => runAs("production"));
 
 function memory() {
   const data = new Map<string, Response>();
@@ -75,6 +87,49 @@ describe("公開データの共有", () => {
     expect(cache.put).toHaveBeenCalledTimes(1);
     await invalidateFiles(cache);
     expect((await read({}, 404)).status).toBe(404);
+  });
+});
+
+// 3 つの環境の Worker は同じゾーンで動く。拠点のキャッシュが共有されても混ざらない (#1232)。
+describe("環境ごとの分離", () => {
+  const names = ["production", "beta", "dev"] as const;
+
+  it("同じキーでも、ほかの環境が置いた値を読まない", async () => {
+    const cache = memory();
+    const read = (name: (typeof names)[number]) => {
+      runAs(name);
+      return cachedData("popular-tags", async () => name, 60, cache);
+    };
+    for (const name of names) expect(await read(name)).toBe(name);
+    // 2 周目は、それぞれが自分の値をキャッシュから読む。
+    for (const name of names) expect(await read(name)).toBe(name);
+    expect(cache.put).toHaveBeenCalledTimes(names.length);
+  });
+
+  it("画像と素材も分かれ、世代の更新はほかの環境に及ばない", async () => {
+    const cache = memory();
+    const load = vi.fn(async (name: string) => new Response(name));
+    const read = async (name: (typeof names)[number]) => {
+      runAs(name);
+      const response = await cachedFile(
+        new Request("https://assets.example/a/file"),
+        "blobs/file",
+        () => load(name),
+        vi.fn(),
+        cache
+      );
+      return response.text();
+    };
+    for (const name of names) expect(await read(name)).toBe(name);
+    expect(load).toHaveBeenCalledTimes(3);
+
+    runAs("dev");
+    await invalidateFiles(cache);
+    await read("production");
+    await read("beta");
+    expect(load).toHaveBeenCalledTimes(3);
+    await read("dev");
+    expect(load).toHaveBeenCalledTimes(4);
   });
 });
 

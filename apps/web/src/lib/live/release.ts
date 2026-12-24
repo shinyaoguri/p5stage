@@ -12,9 +12,8 @@
  * 段階も要る。公開作品の外へのライブはスタジオに頼らないので、スタジオを閉じても続く。
  */
 
-import { env } from "cloudflare:workers";
-
 import { jsonError } from "../http/api";
+import { workerEnvironment } from "../http/edge-cache";
 import {
   canUseOperation,
   canUseOperationAs,
@@ -67,8 +66,7 @@ export function liveAccessOf(userId: number): LiveAccess {
  * 手元も本番と同じ名前になるが、渡す側と受ける側が同じ Worker なので見分けなくてよい。
  */
 export function judgingEnvironment(): string {
-  const name = (env as unknown as Record<string, unknown>).P5STAGE_ENVIRONMENT;
-  return typeof name === "string" ? name : "production";
+  return workerEnvironment();
 }
 
 /**

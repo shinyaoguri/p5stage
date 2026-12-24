@@ -15,6 +15,8 @@ import { publicCards } from "../src/lib/sketches/public-cards";
 
 import { listPopularTags } from "../src/lib/sketches/store";
 
+vi.mock("cloudflare:workers", () => ({ env: {} }));
+
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
 
 /** `node:sqlite` を、ここで使う範囲の D1 の形に合わせる。 */
