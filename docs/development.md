@@ -83,6 +83,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run adr:related -- <語>...` | 語を含む既存の ADR を、題・状態・当たった行で並べる (「関係する ADR」の節の下調べ。矛盾の判定はしない) |
 | `npm run seed:samples` | 開発サーバの D1 / R2 にサンプル作品を置く (下記「サンプル作品」) |
 | `npm run stats:export -- --month <YYYY-MM>` | 研究用の統計の確定した 1 か月分を、少数の区分を統合した CSV で標準出力へ書く (本番の D1 を読む。`--local` で手元の `wrangler dev` の D1。手順と権限は [operations.md](operations.md) の「確定・読み出し・保持・削除」) |
+| `npm run review -- <PR番号>` | PR の変更を、マージ前に手元で触れるように立てる (下記「[PR を手元で確かめる](#pr-を手元で確かめる)」) |
 | `npm run dev:github` | デモモードの偽 GitHub (http://localhost:8789)。下記「サンプル作品」の「デモモード」 |
 | `npm run shots` | 画面の証跡を `e2e/shots/` へ撮る (動きの証跡 = アニメーション WebP には `ffmpeg` と `img2webp` が要る。無ければ動きだけ省く) |
 | `npm run measure:bundle` | ビルド成果物の JS を gzip 後の大きさで並べる (`--json` で残し `--compare` で比べる) |
@@ -193,6 +194,32 @@ Gist (凍結のものを除く) を種と同じ版で持っているので、サ
 
 本物の GitHub に戻すときは `.dev.vars` を OAuth App の値に戻す。デモモードで作った作品の Gist は
 本物には無いので、戻した後は開けても再検証で凍結される。
+
+## PR を手元で確かめる
+
+手で触る確認は、マージした後に Dev (https://dev.p5stage.org) で行うのを既定にする。main に入った版は自動で出る
+([operations.md](operations.md#dev-へ自動で配信する))。本物の GitHub でのログインと、Cast のログイン後の画面は
+手元では確かめられないので、必ず Dev で見る。
+
+公開の段階で隠れない変更や、操作感を見て決めたい変更は、本番へ出る前に手元で触る。そういう PR は Draft で出して
+auto-merge を掛けず、確かめてから外す。
+
+```bash
+npm run review -- <PR番号>
+```
+
+PR の先端を確認専用の worktree (`.claude/worktrees/review`) に取り出し、サンプル作品を置いて、デモモードで
+本体・実行環境・偽 GitHub を立てる。用意ができると URL が出る。Ctrl-C で 3 つともに止まる。
+PR が進んだら、止めて同じコマンドを打ち直す。
+
+- **D1・R2 は毎回空から作る。** 前に試した作品は残らない
+- **ポートは開発サーバと同じ** (4321・8788・8789)。使われていれば立てる前に止まるので、先に開発サーバを止める
+- **fork からの PR は立てない。** 他人のコードを手元の権限で動かすことになる
+- **確認用の worktree では編集しない。** 直すところは PR を作ったセッションか PR のコメントに返す。手元と
+  両方で直すと食い違う。変更が残っていると、次に打ったときに上書きせず止まる
+
+worktree は、自動の掃除で消えないようロックしてある。要らなくなったら
+`git worktree remove -f -f .claude/worktrees/review` で消す (本体のディレクトリで打つ)。
 
 ## E2E (Playwright)
 
