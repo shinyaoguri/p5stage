@@ -13,15 +13,28 @@ import { WEB_ORIGIN } from "./origins";
 export const BETA_ORIGIN = "https://beta.p5stage.org";
 export const PRODUCTION_ORIGIN = "https://p5stage.org";
 
-/** `writes` には、Beta の画面から来た書き込みが `<メソッド> <パス>` で溜まる。 */
+/**
+ * `writes` には、Beta の画面から来た書き込みが `<メソッド> <パス>` で溜まる。`close()` の後は、閉じた
+ * Beta の `/edit` を出す (転送と API の拒否は `apps/web/test/beta-closed.test.ts` が見る)。
+ *
+ * 初めての案内 (#1236) は、`notice` を渡したときだけ出す。ほかの試験では画面を覆ってしまうため。
+ */
 export async function serveAsBeta(
-  page: Page
-): Promise<{ readonly writes: string[] }> {
+  page: Page,
+  { notice = false }: { readonly notice?: boolean } = {}
+): Promise<{ readonly writes: string[]; readonly close: () => void }> {
+  let closed = false;
   const writes: string[] = [];
   const context = page.context();
+  if (!notice)
+    await context.addInitScript((origin) => {
+      if (location.origin === origin)
+        localStorage.setItem("p5stage:beta-notice", "1");
+    }, BETA_ORIGIN);
   await context.route(`${BETA_ORIGIN}/**`, async (route) => {
     const request = route.request();
-    const { pathname, search } = new URL(request.url());
+    const { pathname: asked, search } = new URL(request.url());
+    const pathname = closed && asked === "/edit" ? "/beta-closed" : asked;
     if (!["GET", "HEAD"].includes(request.method()))
       writes.push(`${request.method()} ${pathname}`);
     try {
@@ -47,5 +60,5 @@ export async function serveAsBeta(
   await context.route(`${PRODUCTION_ORIGIN}/**`, (route) =>
     route.fulfill({ contentType: "text/html", body: "<title>本番</title>" })
   );
-  return { writes };
+  return { writes, close: () => void (closed = true) };
 }

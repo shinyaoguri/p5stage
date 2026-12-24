@@ -1,0 +1,96 @@
+---
+/**
+ * 閉じた Beta の `/edit` (#1236 / ADR 1214)。このブラウザに残った下書きを手元に保存できるようにする。
+ *
+ * middleware が `/edit` の代わりに出す。下書きが無ければ、そのまま本番の同じ画面へ移る。
+ */
+import { env } from "cloudflare:workers";
+
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { webEnvironment } from "../lib/http/environment";
+
+export const prerender = false;
+
+// 直接開く URL ではない。手元では見た目と動きを確かめられるように開く。
+if (
+  Astro.locals.betaClosed !== true &&
+  webEnvironment(env as unknown as Record<string, unknown>) !== "local"
+)
+  return new Response(null, { status: 404 });
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+---
+
+<BaseLayout title="Beta は閉じています | p5stage" noindex={true}>
+  <main id="beta-closed" class="beta-closed">
+    <h1>Beta は閉じています</h1>
+    <p>保存した作品は、本番でそのまま続けられます。</p>
+    <p id="beta-closed-status" role="status">
+      このブラウザに未保存の下書きが無いか確かめています。
+    </p>
+    <section id="beta-closed-drafts" hidden>
+      <p>
+        このブラウザに、未保存の下書きが残っています。本番には移らないので、必要なら手元に保存してください。ZIP
+        の中のコードを本番のエディタに貼り付けると、続きを書けます。
+      </p>
+      <ul id="beta-closed-list"></ul>
+    </section>
+    <div class="beta-closed-actions">
+      <button
+        type="button"
+        id="beta-closed-save"
+        class="button button-primary"
+        hidden
+      >
+        下書きを手元に保存
+      </button>
+      <a id="beta-closed-production" class="button" href="https://p5stage.org/">
+        本番で開く
+      </a>
+    </div>
+  </main>
+</BaseLayout>
+
+<style>
+  .beta-closed {
+    display: grid;
+    align-content: center;
+    gap: calc(var(--unit) * 2);
+    max-width: 40rem;
+    min-height: 100dvh;
+    margin: 0 auto;
+    padding: 3rem calc(var(--unit) * 3);
+  }
+
+  h1 {
+    margin: 0;
+    font-size: clamp(1.5rem, 3.5vw, 2rem);
+    line-height: 1.35;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  #beta-closed-status:empty {
+    display: none;
+  }
+
+  #beta-closed-list {
+    margin: calc(var(--unit) * 2) 0 0;
+    padding-left: 1.25rem;
+    overflow-wrap: anywhere;
+  }
+
+  .beta-closed-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+</style>
+
+<script>
+  import { startBetaClosed } from "../scripts/draft/beta-closed";
+
+  void startBetaClosed();
+</script>

@@ -173,7 +173,7 @@
 
 /* ダイアログの中のリンク (規約への同意 — #290)。既定の青は使わず、文字の色のまま
    下線で見分ける。 */
-.app-dialog a {
+.app-dialog a:not(.button) {
   color: inherit;
   text-decoration: underline;
   text-underline-offset: 0.2em;

@@ -10,10 +10,8 @@
 import type { APIRoute } from "astro";
 import { env } from "cloudflare:workers";
 
-import {
-  archiveFolderName,
-  latestSavedRevision,
-} from "../../../../lib/sketches/archive";
+import { archiveFolderName } from "../../../../lib/archive/folder-name";
+import { latestSavedRevision } from "../../../../lib/sketches/archive";
 import {
   archiveFailure,
   ownedForArchive,
