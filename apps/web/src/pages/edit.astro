@@ -240,6 +240,7 @@ const presencePingMs = presenceTiming(
     deleteSketch,
     DeleteSketchError,
   } from "../scripts/sketch/delete-sketch";
+  import { betaUrl } from "../lib/release/beta-url";
   import { FrozenBanner } from "../scripts/sketch/frozen-banner";
   import type { ListingHold } from "../lib/sketches/fingerprint";
   import {
@@ -499,6 +500,19 @@ const presencePingMs = presenceTiming(
           ? `${failure.message} (新しいスケッチとして開いています)`
           : failure.message
       );
+    }
+    // 対応していない版で書き換えさせない (#1237)。Beta では同じ画面へ送らない。
+    const openInBeta =
+      failure?.reason === "needs_beta" ? betaUrl(window.location.href) : null;
+    if (failure !== null && openInBeta !== null) {
+      void askConfirm({
+        title: "この作品は Beta で開けます",
+        body: `${failure.message}。`,
+        confirmLabel: "Beta で開く",
+        cancelLabel: "新しいスケッチを書く",
+      }).then((go) => {
+        if (go) window.location.assign(openInBeta);
+      });
     }
     // 中身を取れていないファイルをそのまま保存すると、その中身が失われる。
     if (opened !== null && opened.truncated.length > 0) {

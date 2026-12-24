@@ -1,7 +1,8 @@
 import { changes, StageError, type Stage, type StageInput } from "./model";
 
 const META = `s.id, s.name, s.visibility, u.login AS owner, s.owner_id AS ownerId,
- s.revision, s.version, s.shape_version AS shapeVersion, s.updated_at AS updatedAt`;
+ s.revision, s.version, s.shape_version AS shapeVersion, s.updated_at AS updatedAt,
+ s.required_feature AS requiredFeature`;
 const JOIN = "FROM stages s JOIN users u ON u.id=s.owner_id";
 
 export async function publicStages(db: D1Database, owner?: string) {
@@ -76,15 +77,16 @@ async function checkModels(db: D1Database, user: number, input: StageInput) {
 export async function createStage(
   db: D1Database,
   user: number,
-  input: StageInput
+  input: StageInput,
+  requiredFeature: string | null = null
 ) {
   await checkModels(db, user, input);
   const id = crypto.randomUUID();
   const now = Date.now();
   await db
     .prepare(
-      `INSERT INTO stages(id,owner_id,name,visibility,scene,created_at,updated_at)
- VALUES (?,?,?,?,?,?,?)`
+      `INSERT INTO stages(id,owner_id,name,visibility,scene,created_at,updated_at,required_feature)
+ VALUES (?,?,?,?,?,?,?,?)`
     )
     .bind(
       id,
@@ -93,7 +95,8 @@ export async function createStage(
       input.visibility,
       JSON.stringify(input.scene),
       now,
-      now
+      now,
+      requiredFeature
     )
     .run();
   return (await getStage(db, id))!;

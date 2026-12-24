@@ -8,6 +8,7 @@ import {
 import { readBodyLimited } from "../http/body";
 import { parseStage, SCENE_BYTES, StageError } from "./model";
 import { canUseOperation } from "../release/access";
+import { refuseUnsupported } from "../release/required-feature";
 import { createStage, getStage, updateStage } from "./store";
 
 export async function writer(
@@ -45,6 +46,8 @@ export async function writer(
       })
     )
       return jsonError(403, "forbidden", "持ち主だけが編集できます");
+    const unsupported = refuseUnsupported(stage.requiredFeature, "ステージ");
+    if (unsupported) return unsupported;
   }
   return session.user.id;
 }
@@ -65,6 +68,12 @@ export async function save(request: Request, url: URL, id?: string) {
         : "stage.create"
   );
   if (user instanceof Response) return user;
+  // 複製は元の中身を写すので、元の印を引き継ぐ (#1237)。
+  const from = id === undefined ? url.searchParams.get("from") : null;
+  const source = from === null ? null : await getStage(env.DB, from);
+  const required = source?.requiredFeature ?? null;
+  const unsupported = refuseUnsupported(required, "ステージ");
+  if (unsupported) return unsupported;
   const bytes = await readBodyLimited(request, SCENE_BYTES);
   if (!bytes)
     return jsonError(413, "too_large", "ステージのデータが大きすぎます");
@@ -72,7 +81,7 @@ export async function save(request: Request, url: URL, id?: string) {
     const value = JSON.parse(new TextDecoder().decode(bytes));
     const input = parseStage(value);
     if (id === undefined)
-      return json(await createStage(env.DB, user, input), 201);
+      return json(await createStage(env.DB, user, input, required), 201);
     if (!Number.isSafeInteger(value.revision))
       return jsonError(400, "invalid_revision");
     const result = await updateStage(env.DB, user, id, value.revision, input);

@@ -172,6 +172,11 @@ export interface Sketch {
    * (`sketchForViewer` が落とす)。
    */
   readonly moderationHold: ModerationHold | null;
+  /**
+   * 中身を開くのに要る機能 (#1237 / ADR 1214)。印が無ければ null。扱えるかは
+   * `lib/release/required-feature.ts` が決める。
+   */
+  readonly requiredFeature: string | null;
 }
 
 /**
@@ -232,6 +237,8 @@ export interface SketchLineage {
    * 子の版がこれと同じ間は「何も変えていない派生」として一覧に載せない。
    */
   readonly digest: string;
+  /** 写した中身を開くのに要る機能 (#1237)。元の作品の印を引き継ぐ。 */
+  readonly requiredFeature?: string | null;
 }
 
 /** 作品と、その作者の見せる情報。作品ページが要るのはこの形。 */

@@ -49,7 +49,7 @@ UPDATE sketches
        thumbnail_revision = NULL, thumbnail_layout = NULL, motion_thumbnail = NULL,
        delivery_blocked_at = NULL, delivery_blocked_revision = NULL,
        deleted_at = NULL, content_purged_at = NULL,
-       listing_hold = NULL, moderation_hold = NULL,
+       listing_hold = NULL, moderation_hold = NULL, required_feature = NULL,
        published_revision = NULL, sealed_through = NULL,
        published_thumbnail_revision = NULL, published_thumbnail_layout = NULL,
        published_motion_thumbnail = NULL, published_listing_hold = NULL,
@@ -60,7 +60,7 @@ UPDATE sketches
               'E2EUnlistedSkt01', 'E2EUnsavedSkt001', 'E2EFrozenSketch0',
               'E2EBackfillSkt01', 'E2EForeignSkt001', 'E2EForeignUnl001',
               'E2EForeignAst001', 'E2EKinDerived001', 'E2EKinDerived002',
-              'E2EKinSameTag001')
+              'E2EKinSameTag001', 'E2ENeedsBeta0001')
     OR id GLOB 'E2ECrowd[0-9]*'
     OR id GLOB 'E2ERelay*';
 
@@ -71,7 +71,7 @@ DELETE FROM sketch_edit_sessions
                      'E2EUnlistedSkt01', 'E2EUnsavedSkt001', 'E2EFrozenSketch0',
                      'E2EBackfillSkt01', 'E2EForeignSkt001', 'E2EForeignUnl001',
                      'E2EForeignAst001', 'E2EKinDerived001', 'E2EKinDerived002',
-                     'E2EKinSameTag001')
+                     'E2EKinSameTag001', 'E2ENeedsBeta0001')
     OR sketch_id GLOB 'E2ECrowd[0-9]*'
     OR sketch_id GLOB 'E2ERelay*';
 
@@ -82,7 +82,7 @@ DELETE FROM sketch_stills
                      'E2EUnlistedSkt01', 'E2EUnsavedSkt001', 'E2EFrozenSketch0',
                      'E2EBackfillSkt01', 'E2EForeignSkt001', 'E2EForeignUnl001',
                      'E2EForeignAst001', 'E2EKinDerived001', 'E2EKinDerived002',
-                     'E2EKinSameTag001')
+                     'E2EKinSameTag001', 'E2ENeedsBeta0001')
     OR sketch_id GLOB 'E2ECrowd[0-9]*'
     OR sketch_id GLOB 'E2ERelay*';
 
@@ -564,6 +564,28 @@ ON CONFLICT(id) DO UPDATE SET
   gist_deleted_at = excluded.gist_deleted_at,
   forked_from_sketch_id = excluded.forked_from_sketch_id,
   forked_from_revision = excluded.forked_from_revision;
+
+-- この版が知らない機能の印が付いた作品とステージ (#1237 / ADR 1214)。開かず、書き換えない。
+-- 持ち主はログインする人。一覧の件数を変えないよう、どちらも限定公開にする。
+INSERT INTO sketches
+  (id, owner_id, gist_id, title, description, visibility, created_at, updated_at,
+   current_revision, revision_checked_at, required_feature)
+VALUES
+  ('E2ENeedsBeta0001', 20250812, 'e2ee0000000000000000000000000001', 'E2E 先行機能の作品', '',
+   'unlisted', 0, 0, 'e2e1111111111111111111111111111111111111',
+   unixepoch() * 1000, 'e2eFutureFeature')
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, gist_id = excluded.gist_id, title = excluded.title,
+  description = excluded.description, visibility = excluded.visibility,
+  created_at = excluded.created_at, updated_at = excluded.updated_at,
+  current_revision = excluded.current_revision,
+  revision_checked_at = excluded.revision_checked_at,
+  required_feature = excluded.required_feature;
+INSERT OR REPLACE INTO stages
+  (id, owner_id, name, visibility, scene, created_at, updated_at, required_feature)
+VALUES
+  ('e2ee0000-0000-4000-8000-000000000001', 20250812, 'E2E 先行機能のステージ', 'unlisted',
+   '{"solids":[],"projectors":[],"seat":[0,0,0]}', 0, 0, 'e2eFutureFeature');
 
 -- どの作品からも引けない Gist のコピー (#169 / ADR 0027)。**作品の行を置かない。**
 --

@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { canUseOperation } from "../release/access";
+import { featureOffered } from "../release/required-feature";
 import { currentSession } from "../session/context";
 import { getStage } from "./store";
 
@@ -38,15 +39,18 @@ export async function readableStage(
     ownerId,
   });
   if (download ? !canExport : !browse && !own) return null;
+  const supported = featureOffered(stage.requiredFeature);
   return {
     stage,
     browse,
     canExport,
     edit:
       browse &&
+      supported &&
       canUseOperation(request, session, { kind: "stage.edit", ownerId }),
     copy:
       browse &&
+      supported &&
       canUseOperation(request, session, {
         kind: session ? "stage.copy" : "stage.entry",
       }),

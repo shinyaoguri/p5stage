@@ -1,4 +1,9 @@
 ---
+import { betaUrl } from "../../lib/release/beta-url";
+import {
+  featureOffered,
+  needsBetaMessage,
+} from "../../lib/release/required-feature";
 import StageExport from "./StageExport.astro";
 import type { Stage } from "../../lib/stages/model";
 import { userPath } from "../../lib/sketches/content";
@@ -29,7 +34,14 @@ const {
   browse,
   canExport,
 } = Astro.props;
-const cast = browse && stage && castEntryOrigin(Astro.request);
+const cast =
+  browse &&
+  stage &&
+  featureOffered(stage.requiredFeature) &&
+  castEntryOrigin(Astro.request);
+const beta = betaUrl(Astro.url.href);
+/** この版で描けるか (#1237)。描けないステージは、中身の代わりに Beta への案内を出す。 */
+const drawable = !stage || featureOffered(stage.requiredFeature);
 const mine =
   list?.login && list.login.toLowerCase() === list.owner?.toLowerCase();
 function aspect(width: number, height: number) {
@@ -89,33 +101,41 @@ const views = [
       <div
         class="detail"
         data-stage={stage.id}
-        data-scene={JSON.stringify(stage.scene)}
+        data-scene={drawable ? JSON.stringify(stage.scene) : undefined}
       >
-        <div class="model">
-          <canvas
-            class="drawing"
-            width="960"
-            height="544"
-            data-stage-diagram
-            role="img"
-            aria-label={stage.name + " の出力配置"}
-          ></canvas>
-          <div class="strip">
-            <div role="group" aria-label="視点" class="switch">
-              {views.map(([key, caption]) => (
-                <button
-                  type="button"
-                  data-angle={key}
-                  aria-pressed={key === "all"}
-                >
-                  {caption}
-                </button>
-              ))}
+        {!drawable && (
+          <p>
+            {needsBetaMessage("ステージ")}。
+            {beta && <a href={beta}>Beta で開く</a>}
+          </p>
+        )}
+        {drawable && (
+          <div class="model">
+            <canvas
+              class="drawing"
+              width="960"
+              height="544"
+              data-stage-diagram
+              role="img"
+              aria-label={stage.name + " の出力配置"}
+            ></canvas>
+            <div class="strip">
+              <div role="group" aria-label="視点" class="switch">
+                {views.map(([key, caption]) => (
+                  <button
+                    type="button"
+                    data-angle={key}
+                    aria-pressed={key === "all"}
+                  >
+                    {caption}
+                  </button>
+                ))}
+              </div>
+              <span class="key">番号はプロジェクタ</span>
             </div>
-            <span class="key">番号はプロジェクタ</span>
+            <p role="status" data-notice></p>
           </div>
-          <p role="status" data-notice></p>
-        </div>
+        )}
         <section class="info" data-stage-info>
           <div>
             <h1>{stage.name}</h1>
@@ -125,15 +145,18 @@ const views = [
               </a>
             )}
           </div>
-          <div class="specs">
-            <span class="spec" data-face-count></span>
-            <span class="spec">出力 {stage.scene.projectors.length} 台</span>
-            {stage.scene.projectors.map(({ width, height, mount }, i) => (
-              <span class="spec">
-                {i + 1} · {width} × {height} ({aspect(width, height)}) · {mount}
-              </span>
-            ))}
-          </div>
+          {drawable && (
+            <div class="specs">
+              <span class="spec" data-face-count></span>
+              <span class="spec">出力 {stage.scene.projectors.length} 台</span>
+              {stage.scene.projectors.map(({ width, height, mount }, i) => (
+                <span class="spec">
+                  {i + 1} · {width} × {height} ({aspect(width, height)}) ·{" "}
+                  {mount}
+                </span>
+              ))}
+            </div>
+          )}
           <p class="key">
             {stage.visibility === "public" ? "公開" : "限定公開"} · 版{" "}
             {stage.version}
@@ -170,30 +193,39 @@ const views = [
     </>
   ) : (
     <div class:list={["rooms", { shelf }]}>
-      {items.map((room) => (
-        <a
-          class="room"
-          id={"stage-" + room.id}
-          href={"/stages/" + room.id}
-          data-stage={room.id}
-          data-scene={JSON.stringify(room.scene)}
-        >
-          <canvas
-            class="drawing"
-            width="960"
-            height="544"
-            data-stage-diagram
-            aria-hidden="true"
-          ></canvas>
-          <strong>{room.name}</strong>
-          <span class="who">
-            @{room.owner}
-            {list?.login === room.owner ? "（自分）" : ""}
-          </span>
-          <span class="spec">出力 {room.scene.projectors.length} 台</span>
-          <span class="spec" data-face-count></span>
-        </a>
-      ))}
+      {items.map((room) => {
+        const shown = featureOffered(room.requiredFeature);
+        return (
+          <a
+            class="room"
+            id={"stage-" + room.id}
+            href={"/stages/" + room.id}
+            data-stage={room.id}
+            data-scene={shown ? JSON.stringify(room.scene) : undefined}
+          >
+            <canvas
+              class="drawing"
+              width="960"
+              height="544"
+              data-stage-diagram
+              aria-hidden="true"
+            ></canvas>
+            <strong>{room.name}</strong>
+            <span class="who">
+              @{room.owner}
+              {list?.login === room.owner ? "（自分）" : ""}
+            </span>
+            {shown ? (
+              <>
+                <span class="spec">出力 {room.scene.projectors.length} 台</span>
+                <span class="spec" data-face-count></span>
+              </>
+            ) : (
+              <span class="spec">Beta で開けます</span>
+            )}
+          </a>
+        );
+      })}
     </div>
   )}
   {list?.next && (

@@ -202,9 +202,11 @@ export interface OpenedSketch {
  *
  * - `unauthorized`: ログインしていない (401)
  * - `not_found`: 無い作品か、他人の作品 (404 — 持ち主でなければ有無も明かさない)
+ * - `needs_beta`: この版では扱えない機能を使っている (#1237)。保存しても断られる
  * - `unavailable`: 届かなかった・サーバが失敗した。自分の作品が一時的に読めないだけかもしれない
  */
-export type SketchLoadFailure = "unauthorized" | "not_found" | "unavailable";
+export type SketchLoadFailure =
+  "unauthorized" | "not_found" | "needs_beta" | "unavailable";
 
 /** 作品を開けなかった理由。文言は利用者に見せる。 */
 export class SketchLoadError extends Error {
@@ -252,9 +254,13 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
   }
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as {
+      error?: string;
       message?: string;
     };
-    throw new SketchLoadError(body.message ?? "作品を読み込めませんでした");
+    throw new SketchLoadError(
+      body.message ?? "作品を読み込めませんでした",
+      body.error === "needs_beta" ? "needs_beta" : "unavailable"
+    );
   }
 
   const body = (await response.json()) as {

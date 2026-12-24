@@ -11,6 +11,7 @@ import type { APIRoute } from "astro";
 import { assetsOrigin } from "../../../../../lib/assets/delivery-origin";
 import { requirePerformableWork } from "../../../../../lib/cast/work-access";
 import { jsonError, rejectForeignOrigin } from "../../../../../lib/http/api";
+import { refuseUnsupported } from "../../../../../lib/release/required-feature";
 import { resolveSketchContent } from "../../../../../lib/sketches/delivery";
 import { latestAsFace } from "../../../../../lib/sketches/sketch";
 
@@ -23,6 +24,9 @@ export const POST: APIRoute = async ({ params, request, url }) => {
   const found = await requirePerformableWork(request, params.id ?? "");
   if ("response" in found) return found.response;
   const { sketch, work } = found;
+
+  const unsupported = refuseUnsupported(sketch.requiredFeature, "作品");
+  if (unsupported !== null) return unsupported;
 
   // 自作は最新、他人の作品は作者以外に見せる版 (作品の顔) を映す (ADR 0108・0119)。
   const content = await resolveSketchContent(

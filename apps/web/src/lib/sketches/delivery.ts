@@ -9,6 +9,7 @@
  * どの道を通るかの判断は delivery-plan.ts (純ロジック)。ここは取得と書き込み。
  */
 
+import { featureOffered } from "../release/required-feature";
 import { requireGist } from "./gist-binding";
 import { env, waitUntil } from "cloudflare:workers";
 import type { SketchFiles } from "@p5stage/shared";
@@ -63,6 +64,8 @@ export type SketchContent =
       readonly files: SketchFiles;
       readonly revision: string;
     }
+  /** この版では扱えない機能を使っている (#1237)。 */
+  | { readonly kind: "needs_beta" }
   /** 今は出せない (GitHub 側の不調・設定不足)。作品は存在する。 */
   | { readonly kind: "unavailable"; readonly reason: string };
 
@@ -272,6 +275,7 @@ export async function resolveSketchContent(
   now: number,
   publicRevision?: string | null
 ): Promise<SketchContent> {
+  if (!featureOffered(sketch.requiredFeature)) return { kind: "needs_beta" };
   const plan = planDelivery(sketch, now);
   if (plan.kind === "unsaved") return plan;
 

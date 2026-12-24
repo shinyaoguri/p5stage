@@ -217,6 +217,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     aiInvolvement: null,
     listingHold: null,
     moderationHold: null,
+    requiredFeature: null,
     ...overrides,
   };
 }

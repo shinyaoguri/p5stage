@@ -58,6 +58,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     aiInvolvement: null,
     listingHold: null,
     moderationHold: null,
+    requiredFeature: null,
     ...overrides,
   };
   // 作品の顔 (#679) は既定で作者の最新と同じ (区切り済み)。テストが顔の列を渡せばそれが勝つ。

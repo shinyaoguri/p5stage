@@ -3,6 +3,8 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import type { Stage } from "../../lib/stages/model";
 import StageEditor from "./StageEditor.astro";
+import { betaUrl } from "../../lib/release/beta-url";
+import { needsBetaMessage } from "../../lib/release/required-feature";
 interface Props {
   stage: Stage | null;
   status: number;
@@ -10,6 +12,7 @@ interface Props {
   copy: boolean;
 }
 const { status, stage, copy } = Astro.props;
+const beta = betaUrl(Astro.url.href);
 const Layout = status === 200 ? BaseLayout : SiteLayout;
 ---
 
@@ -32,6 +35,10 @@ const Layout = status === 200 ? BaseLayout : SiteLayout;
       <p>
         持ち主だけが編集できます。
         <a href={"/stages/new?from=" + stage?.id}>自分のステージに複製する</a>
+      </p>
+    ) : status === 409 ? (
+      <p>
+        {needsBetaMessage("ステージ")}。{beta && <a href={beta}>Beta で開く</a>}
       </p>
     ) : (
       <StageEditor stage={stage} copy={copy} />

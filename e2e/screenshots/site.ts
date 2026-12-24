@@ -106,6 +106,19 @@ const SHOTS = [
       "閉じた Beta の /edit #1236 — 残った下書きを手元に保存できる。下書きが無ければ本番へ移る",
   },
   {
+    file: "needs-beta-sketch.png",
+    caption:
+      "Beta の機能を使った作品を本番で開いたとき #1237 — 中身の代わりに Beta へ案内する",
+  },
+  {
+    file: "needs-beta-editor.png",
+    caption: "同じ作品を本番のエディタで開いたとき #1237",
+  },
+  {
+    file: "needs-beta-stage.png",
+    caption: "Beta の機能を使ったステージの詳細 #1237 — 本人の退避だけを残す",
+  },
+  {
     file: "confirm-motion.webp",
     caption:
       "確認の問いの出現 (動き) — 十字 → 線 → 中身を通常の出現の半分の長さで。「やめる」で即座に閉じ、もう一度開いて「削除する」でファイルが消える #471",
@@ -476,6 +489,25 @@ function scenes(): void {
     await expect(page.locator("#beta-closed-list li")).toHaveCount(1);
     await settle(page);
     await page.screenshot({ path: shotPath("beta-closed.png") });
+  });
+
+  test("Beta の機能を使った作品とステージ @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/edit");
+    await login(page);
+    await page.goto("/s/E2ENeedsBeta0001");
+    await expect(page.locator(".sketch-notice")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("needs-beta-sketch.png") });
+    await page.goto("/edit?sketch=E2ENeedsBeta0001");
+    await expect(
+      page.getByRole("button", { name: "Beta で開く" })
+    ).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("needs-beta-editor.png") });
+    await page.goto("/stages/e2ee0000-0000-4000-8000-000000000001");
+    await settle(page);
+    await page.screenshot({ path: shotPath("needs-beta-stage.png") });
   });
 
   test("確認の問い (動き) @shots", async ({ browser }, testInfo) => {

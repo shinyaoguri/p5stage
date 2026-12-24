@@ -56,7 +56,11 @@ export type Operation =
       ownerId: number;
     };
 
-function offered(environment: Environment | "local", phase: Environment) {
+/** その段階の機能を、この環境で提供しているか。 */
+export function offered(
+  environment: Environment | "local",
+  phase: Environment
+): boolean {
   switch (phase) {
     case "dev":
       return environment === "dev" || environment === "local";
