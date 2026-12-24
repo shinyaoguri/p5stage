@@ -130,6 +130,15 @@ describe("公開作品のキャッシュと頻度制限", () => {
     expect(render).not.toHaveBeenCalled();
   });
 
+  it("環境ごとにオリジンが違うので、ほかの環境が置いた概要を読まない (#1232)", async () => {
+    const { fetchPage, load } = setup();
+    for (const origin of ["https://p5stage.org", "https://dev.p5stage.org"]) {
+      await fetchPage(origin + path);
+      await fetchPage(origin + path);
+    }
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it("存在しない ID も同じ枠を使い、制限後は D1 に触れない。キャッシュは引ける", async () => {
     const { fetchPage, limit, load, put } = setup();
     await fetchPage(path);

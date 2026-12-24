@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { assetUsage } from "../src/lib/assets/store";
 import { parseStage, type StageInput } from "../src/lib/stages/model";
 import {
@@ -10,6 +10,8 @@ import {
   finishModel,
 } from "../src/lib/stages/store";
 import { migratedSqlite, asD1 } from "./helpers/sqlite-d1";
+
+vi.mock("cloudflare:workers", () => ({ env: {} }));
 
 const box = {
   code: "A",

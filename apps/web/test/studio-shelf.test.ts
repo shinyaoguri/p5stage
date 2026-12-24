@@ -5,7 +5,7 @@
  * `STUDIO_SHELF_SIZE` 件。出すものが無ければ null (トップは見出しと案内だけを出す — ADR 0155)。
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   pickStudioShelf,
@@ -13,6 +13,8 @@ import {
 } from "../src/lib/home/studio-shelf";
 import { MIN_SHELF_CARDS } from "../src/lib/home/tag-shelves";
 import type { ListedStudio } from "../src/lib/studios/listing";
+
+vi.mock("cloudflare:workers", () => ({ env: {} }));
 
 function studio(id: string, works: number): ListedStudio {
   return {

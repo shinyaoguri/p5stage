@@ -20,7 +20,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
-import type { SketchFiles } from "@p5stage/shared";
+import { environmentOrigins, type SketchFiles } from "@p5stage/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GistError, type GistContent } from "../src/lib/github/gist";
@@ -40,9 +40,29 @@ import { recordRevisionAlias } from "../src/lib/sketches/revision-aliases";
 import { REVISION_RETENTION } from "../src/lib/sketches/revision-view";
 import type { Sketch } from "../src/lib/sketches/sketch";
 
-vi.mock("cloudflare:workers", () => ({
-  env: { PUBLIC_WEB_ORIGIN: "http://localhost:4321" },
+const { env } = vi.hoisted(() => ({
+  env: {} as Record<string, string>,
 }));
+vi.mock("cloudflare:workers", () => ({ env }));
+
+/** この Worker の設定を入れ替える。環境ごとの接続先は、作品と Gist の照合 (ADR 1148) も見る。 */
+function runAs(name: "local" | "production" | "beta"): void {
+  for (const key of Object.keys(env)) delete env[key];
+  if (name === "local") {
+    env.PUBLIC_WEB_ORIGIN = "http://localhost:4321";
+    return;
+  }
+  Object.assign(env, environmentOrigins(name));
+  if (name === "beta") {
+    Object.assign(env, {
+      P5STAGE_ENVIRONMENT: name,
+      GITHUB_CLIENT_ID: "dummy",
+      GITHUB_CLIENT_SECRET: "dummy",
+      PUBLIC_STATS_ORIGIN: "",
+      PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
+    });
+  }
+}
 
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
 
@@ -281,6 +301,7 @@ beforeEach(() => {
     )
     .run(sketch().id, GIST);
   cache = fakeCache();
+  runAs("local");
   clock = NOW;
   github = {
     history: revisions(5),
@@ -442,6 +463,33 @@ describe("openGistRevision", () => {
     expect((await openGistRevision(deps(), subjectOf(), "rev3")).kind).toBe(
       "ready"
     );
+  });
+
+  it("ほかの環境が置いた制限の印・一覧・中身を読まない (#1232)", async () => {
+    runAs("beta");
+    github.failList = new GistError("rate_limit", "制限中", 120);
+    expect((await openGistRevision(deps(), subjectOf(), "rev3")).kind).toBe(
+      "unavailable"
+    );
+    expect(github.listCalls).toEqual([1]);
+
+    // Beta が制限に当たった印は、本番を止めない。
+    runAs("production");
+    github.failList = null;
+    expect((await openGistRevision(deps(), subjectOf(), "rev3")).kind).toBe(
+      "ready"
+    );
+    expect(github.listCalls).toEqual([1, 1]);
+    expect(github.fetchCalls).toEqual(["rev3"]);
+
+    // 同じ Gist を扱うが版が違うので、本番が置いた写しは読まずに取り直す。
+    runAs("beta");
+    clock = NOW + 121_000;
+    expect((await openGistRevision(deps(), subjectOf(), "rev3")).kind).toBe(
+      "ready"
+    );
+    expect(github.listCalls).toEqual([1, 1, 1]);
+    expect(github.fetchCalls).toEqual(["rev3", "rev3"]);
   });
 
   it("作者も所有せず gist_blobs にも無いアセットを参照する版は開かない", async () => {

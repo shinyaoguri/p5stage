@@ -35,6 +35,7 @@ import {
   type GistCommit,
   type GistCommitPage,
 } from "../github/gist-history";
+import { edgeCache, edgeKey } from "../http/edge-cache";
 import {
   AuthConfigError,
   githubOrigins,
@@ -79,12 +80,6 @@ const CONTENT_TTL_SECONDS = 30 * 24 * 60 * 60;
 /** レート制限の待ち時間が分からないときの秒数 (GitHub は「1 分以上」と書いている)。 */
 const DEFAULT_RATE_LIMIT_SECONDS = 60;
 
-/**
- * キャッシュの鍵に使うオリジン。外から届かない名前にして、どのページの URL とも重ならない
- * ようにする (Cache API の鍵は URL の形が要るだけで、実在しなくてよい)。
- */
-const CACHE_ORIGIN = "https://gist-history.p5stage.internal";
-
 const REASON_BUSY = "混み合っています。少し時間をおいて開き直してください";
 const REASON_GITHUB = "GitHub から中身を取得できませんでした";
 const REASON_CONFIG = "配信の設定が未完了です";
@@ -114,11 +109,7 @@ export function defaultOlderRevisionsDeps(): OlderRevisionsDeps {
   };
   return {
     db: env.DB,
-    // `caches.default` は Workers の拡張 (DOM の型には無い)。
-    cache:
-      typeof caches === "undefined"
-        ? null
-        : (caches as unknown as { readonly default: Cache }).default,
+    cache: edgeCache(),
     listCommits: (gistId, page) =>
       listGistCommits(githubOrigins().api, auth(), gistId, page),
     fetchRevision: (gistId, revision) =>
@@ -186,7 +177,7 @@ class Unavailable extends Error {
 class GistGone extends Error {}
 
 function cacheRequest(path: string): Request {
-  return new Request(`${CACHE_ORIGIN}${path}`);
+  return edgeKey("gist-history", path);
 }
 
 /** キャッシュを引く。キャッシュの不調は「無い」と同じに読む (GitHub から取り直せる)。 */

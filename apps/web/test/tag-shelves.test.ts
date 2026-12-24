@@ -9,7 +9,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   loadTagShelves,
@@ -17,6 +17,8 @@ import {
   TAG_SHELF_COUNT,
   TAG_SHELF_LIMIT,
 } from "../src/lib/home/tag-shelves";
+
+vi.mock("cloudflare:workers", () => ({ env: {} }));
 
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
 

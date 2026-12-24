@@ -1,16 +1,11 @@
 import { IMMUTABLE_CACHE_CONTROL } from "../assets/blob-store";
+import { edgeCache, edgeKey } from "./edge-cache";
 
 type Store = Pick<Cache, "match" | "put">;
 
-function edge(): Store | undefined {
-  return typeof caches === "undefined"
-    ? undefined
-    : (caches as unknown as { default: Cache }).default;
-}
-
 // 公開 URL とキャッシュの内部データを分ける。キーは呼び出し側で確定した値のみ。
 function keyOf(name: string): Request {
-  return new Request("https://public-data.p5stage.internal/v1/" + name);
+  return edgeKey("public-data", "/v1/" + name);
 }
 
 // 同じ isolate 内で初回の取得が重なった場合も、共有するのは読み終えた値だけ。
@@ -56,7 +51,7 @@ export async function cachedData<T>(
   name: string,
   load: () => Promise<T>,
   seconds = 60,
-  cache = edge()
+  cache: Store | null = edgeCache()
 ): Promise<T> {
   if (!cache) return load();
   const key = keyOf(name);
@@ -86,9 +81,11 @@ export async function cachedData<T>(
 }
 
 // Cache API は拠点単位。GC で数千個消す場合にも世代の更新は一度で済む。
-// 他拠点・世代の失効や保存失敗を考慮し、画像自体の寿命も 60 秒に制限する。
+// 他拠点・他環境・世代の失効や保存失敗を考慮し、画像自体の寿命も 60 秒に制限する。
 const fileEpoch = "files/epoch";
-export async function invalidateFiles(cache = edge()): Promise<void> {
+export async function invalidateFiles(
+  cache: Store | null = edgeCache()
+): Promise<void> {
   if (!cache) return;
   try {
     await cache.put(
@@ -108,7 +105,7 @@ export async function cachedFile(
   name: string,
   load: () => Promise<Response>,
   defer: (task: Promise<void>) => void,
-  cache = edge()
+  cache: Store | null = edgeCache()
 ): Promise<Response> {
   if (
     !cache ||
