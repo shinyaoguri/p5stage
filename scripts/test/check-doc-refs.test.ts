@@ -123,6 +123,33 @@ describe("check-doc-refs.sh", () => {
     );
   });
 
+  // 一覧をパイプで `grep -q` に渡すと、grep が見つけて先に終わったとき、書き手が SIGPIPE で落ちて
+  // 「無い」と読まれる (#1191)。ふだんは負荷の高いときだけ起きるので、一覧をパイプの容量 (64 KiB)
+  // より大きくして、必ず起きる形で確かめる。
+  it("一覧が大きくても、実在する npm script を「無い」と言わない", async () => {
+    const names = [
+      "lint",
+      ...Array.from(
+        { length: 100 },
+        (_, i) => `script-${String(i)}-${"x".repeat(1000)}`
+      ),
+    ];
+    await setUp({
+      "package.json": JSON.stringify({
+        scripts: Object.fromEntries(names.map((name) => [name, "true"])),
+      }),
+      "docs/development.md":
+        "# 開発ガイド\n\n" +
+        names.map((name) => `| \`npm run ${name}\` | 例 |\n`).join(""),
+    });
+    const { code, stdout, stderr } = await run();
+    expect(stderr).toBe("");
+    expect(code).toBe(0);
+    expect(stdout).toContain(
+      "OK: npm script 101 件すべて開発ガイドに載っている"
+    );
+  });
+
   it("CLAUDE.md から @AGENTS.md の行が消えたら落ちる", async () => {
     await setUp({
       "CLAUDE.md": "# 例 (Claude Code)\n\n共通の指示は AGENTS.md にある。\n",
