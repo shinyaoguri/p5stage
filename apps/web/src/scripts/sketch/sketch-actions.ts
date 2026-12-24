@@ -22,7 +22,7 @@ import {
   deleteSketch,
   DeleteSketchError,
 } from "./delete-sketch";
-import { askConfirm } from "../ui/confirm-dialog";
+import { askIrreversible } from "../ui/irreversible-confirm";
 import { makeMenuItem } from "../ui/menu";
 import { openForkDialog } from "./fork-flow";
 import { showGistLink } from "./gist-link";
@@ -253,7 +253,7 @@ export class SketchActions {
     });
     // 消せなかった理由は確認のダイアログの中に出し、開いたままにする (#471)。
     button.addEventListener("click", () => {
-      void askConfirm({
+      void askIrreversible({
         ...deleteConfirm(this.#frozen),
         run: async () => {
           let next: string;

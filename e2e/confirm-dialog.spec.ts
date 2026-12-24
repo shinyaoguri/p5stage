@@ -9,6 +9,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { BETA_ORIGIN, PRODUCTION_ORIGIN, serveAsBeta } from "./beta-origin";
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   addFile,
@@ -167,5 +168,34 @@ test.describe("確かめた後の失敗", () => {
     ).toBeEnabled();
     await answerConfirm(page, "やめる");
     await expect(confirmDialog(page)).toHaveCount(0);
+  });
+});
+
+test.describe("Beta の戻せない操作 (#1235)", () => {
+  test("作品の削除を問わずに断り、本番の同じ画面を新しいタブで開く", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "Beta で消さない作品", "unlisted");
+    const { writes } = await serveAsBeta(page);
+    const path = `/@${FAKE_VIEWER.login}/${id}`;
+    await page.goto(BETA_ORIGIN + path);
+    await expect(page.locator("#sketch-actions")).toHaveAttribute(
+      "data-ready",
+      "true"
+    );
+    await openInfoPanel(page);
+    await page.locator("#sketch-delete-button").click();
+
+    await expect(confirmDialog(page).getByRole("heading")).toHaveText(
+      "「削除する」は Beta ではできません"
+    );
+    const popup = page.waitForEvent("popup");
+    await answerConfirm(page, "本番で開く");
+    const opened = new URL((await popup).url());
+    expect(opened.origin + opened.pathname).toBe(PRODUCTION_ORIGIN + path);
+    await expect(confirmDialog(page)).toHaveCount(0);
+    expect(writes.filter((write) => write.startsWith("DELETE"))).toEqual([]);
   });
 });

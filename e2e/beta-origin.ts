@@ -1,0 +1,51 @@
+/**
+ * 手元のサーバを、Beta のオリジンの画面として開く (#1235)。
+ *
+ * 画面が Beta かどうかは、開いているオリジンで決まる。Beta のホストへの要求を手元のサーバへ中継し、
+ * 手元のログインの cookie を載せる。**サーバは手元の設定のままなので、Beta の API が断ることは確かめて
+ * いない** (`apps/web/test/beta-writes.test.ts` が見る)。本物の Beta と本番へは何も送らない。
+ */
+
+import type { Page } from "@playwright/test";
+
+import { WEB_ORIGIN } from "./origins";
+
+export const BETA_ORIGIN = "https://beta.p5stage.org";
+export const PRODUCTION_ORIGIN = "https://p5stage.org";
+
+/** `writes` には、Beta の画面から来た書き込みが `<メソッド> <パス>` で溜まる。 */
+export async function serveAsBeta(
+  page: Page
+): Promise<{ readonly writes: string[] }> {
+  const writes: string[] = [];
+  const context = page.context();
+  await context.route(`${BETA_ORIGIN}/**`, async (route) => {
+    const request = route.request();
+    const { pathname, search } = new URL(request.url());
+    if (!["GET", "HEAD"].includes(request.method()))
+      writes.push(`${request.method()} ${pathname}`);
+    try {
+      const type = request.headers()["content-type"];
+      const response = await page.request.fetch(
+        WEB_ORIGIN + pathname + search,
+        {
+          method: request.method(),
+          headers: {
+            ...(type === undefined ? {} : { "Content-Type": type }),
+            Origin: WEB_ORIGIN,
+          },
+          data: request.postDataBuffer() ?? undefined,
+          maxRedirects: 0,
+        }
+      );
+      await route.fulfill({ response });
+    } catch {
+      // 画面が要求を中断したか、試験が先に終わった。
+      await route.abort().catch(() => undefined);
+    }
+  });
+  await context.route(`${PRODUCTION_ORIGIN}/**`, (route) =>
+    route.fulfill({ contentType: "text/html", body: "<title>本番</title>" })
+  );
+  return { writes };
+}

@@ -282,6 +282,7 @@ const presencePingMs = presenceTiming(
   import { showToast } from "../scripts/ui/toast";
   import { renderFavicon } from "../scripts/ui/live-favicon";
   import { askConfirm } from "../scripts/ui/confirm-dialog";
+  import { askIrreversible } from "../scripts/ui/irreversible-confirm";
   import { makeMenuItem } from "../scripts/ui/menu";
   import { NoticeBanner } from "../scripts/ui/notice-banner";
   import { WarningIndicator } from "../scripts/ui/warning-indicator";
@@ -1612,7 +1613,7 @@ const presencePingMs = presenceTiming(
       const current = saver.state.sketchId;
       if (current === null) return;
       // 消せなかった理由は確認のダイアログの中に出し、開いたままにする (#471)。
-      await askConfirm({
+      await askIrreversible({
         ...deleteConfirm(frozen),
         run: async () => {
           let next: string;

@@ -26,6 +26,7 @@ import {
   type StudioVisibility,
 } from "../../lib/studios/studio";
 import { askConfirm, type ConfirmOptions } from "../ui/confirm-dialog";
+import { askIrreversible } from "../ui/irreversible-confirm";
 import { readApiFailure } from "../legal/terms-required";
 
 /**
@@ -786,7 +787,7 @@ export async function deleteCollection(
   collectionId: string,
   status: Element
 ): Promise<void> {
-  if (!(await askConfirm(DELETE_COLLECTION_CONFIRM))) return;
+  if (!(await askIrreversible(DELETE_COLLECTION_CONFIRM))) return;
   const result = await sendJson(
     collectionUrl(studioId, collectionId),
     "DELETE"
@@ -889,7 +890,7 @@ export function startWithdrawButtons(
     if (!button) return;
     const { collectionId, sketchId } = button.dataset;
     if (collectionId === undefined || sketchId === undefined) return;
-    void askConfirm({
+    void askIrreversible({
       title: "この作品をコレクションから外しますか",
       body: "作品そのものは消えません。",
       confirmLabel: "外す",
@@ -1007,7 +1008,7 @@ export function startMemberRemoval(root: HTMLElement, studioId: string): void {
     if (remove) {
       const { userId, login } = remove.dataset;
       if (userId === undefined) return;
-      void askConfirm({
+      void askIrreversible({
         ...removeMemberConfirm(login ?? ""),
         run: async () => {
           const result = await sendJson(
@@ -1069,7 +1070,7 @@ export function startDeleteStudio(
   const button = root.querySelector("button[data-studio-delete]");
   if (!(button instanceof HTMLButtonElement)) return;
   button.addEventListener("click", () => {
-    void askConfirm({
+    void askIrreversible({
       ...deleteStudioConfirm(title),
       run: async () => {
         const result = await sendJson(

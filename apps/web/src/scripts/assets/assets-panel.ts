@@ -11,7 +11,7 @@ import { ASSET_TYPES, assetUrl, type SketchFiles } from "@p5stage/shared";
 
 import { formatBytes } from "../../lib/assets/asset";
 import "../../styles/assets-panel.css";
-import { askConfirm } from "../ui/confirm-dialog";
+import { askIrreversible } from "../ui/irreversible-confirm";
 import type { ToastType } from "../ui/toast";
 import { ICONS } from "../ui/toolbar-button";
 import {
@@ -376,7 +376,7 @@ export class AssetsPanel {
    */
   async #release(asset: AssetBlob): Promise<void> {
     if (
-      !(await askConfirm({
+      !(await askIrreversible({
         title: "このアセットを削除しますか",
         body:
           "削除して容量を空けます。戻すには同じファイルを" +

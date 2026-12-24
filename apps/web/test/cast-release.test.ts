@@ -60,9 +60,13 @@ async function serve(url: string, init: RequestInit = {}) {
     return new Response("ok", { headers: { "Cache-Control": "public" } });
   };
   const response = (await onRequest(
-    { request, url: new URL(url), locals } as unknown as Parameters<
-      typeof onRequest
-    >[0],
+    {
+      request,
+      url: new URL(url),
+      locals,
+      // Beta の書き込みは経路で判定する (`lib/release/beta-writes.ts`)。
+      routePattern: new URL(url).pathname.replace("/stages/x", "/stages/[id]"),
+    } as unknown as Parameters<typeof onRequest>[0],
     next
   )) as Response;
   return { response, rendered, locals };
@@ -160,7 +164,7 @@ describe.each([
 
     // Cast からの API。断る理由を Cast の画面が読める形で返し、ハンドラへは渡さない。
     const headers = { Origin: cast, "Sec-Fetch-Site": "same-site" };
-    for (const method of ["GET", "POST"]) {
+    for (const method of ["GET", "PUT"]) {
       const { response, rendered } = await serve(web + "/api/stages/x", {
         method,
         headers,

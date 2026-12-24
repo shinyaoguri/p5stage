@@ -55,6 +55,7 @@ import {
   WEB_ANALYTICS_SEND_ORIGIN,
 } from "./lib/analytics/web-analytics";
 import { canUseOperation, castOffered } from "./lib/release/access";
+import { betaWriteRefused } from "./lib/release/beta-writes";
 import { currentSession } from "./lib/session/context";
 import { drainRequestBody } from "./lib/http/body";
 import { negotiatePage } from "./lib/http/markdown-response";
@@ -265,7 +266,8 @@ async function serveWeb(
   request: Request,
   url: URL,
   next: MiddlewareNext,
-  locals: App.Locals
+  locals: App.Locals,
+  routePattern: string
 ): Promise<Response> {
   const cast = castCorsOrigin(request, url);
   if (cast !== null) {
@@ -303,7 +305,8 @@ async function serveWeb(
     return new Response(response.body, { status: response.status, headers });
   };
   if (url.pathname.startsWith("/api/")) {
-    const response = await render();
+    const response =
+      betaWriteRefused(request, routePattern) ?? (await render());
     return cast === null ? response : withCastCors(response, cast);
   }
   if (url.pathname === "/llms.txt") return render();
@@ -391,7 +394,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
     response =
       wantsAsset || isCastPagePath(url.pathname)
         ? new Response(null, { status: 404 })
-        : await serveWeb(request, url, next, context.locals);
+        : await serveWeb(
+            request,
+            url,
+            next,
+            context.locals,
+            context.routePattern
+          );
   }
 
   // 応答を作った後に、誰も読まなかった本文を読み捨てる (#38)。

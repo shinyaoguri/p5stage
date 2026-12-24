@@ -214,6 +214,8 @@ Durable Object の中では環境を替えられないため、配信中に段�
 (`pages/api/sketches/`) を足したら、同じファイルの表にライブの扱いを書く (表に無いと落ちる)。
 Cast (#1203) の段階は `X-Test-Cast` で変える。環境 × 段階と、環境をまたぐ要求の総当たりは
 `apps/web/test/cast-release.test.ts` が実物の middleware を通して見る。
+書き込む API (`POST`・`PUT`・`PATCH`・`DELETE`) を足したら、`apps/web/src/lib/release/beta-writes.ts` の表に、
+Beta でも受け付けるか、本番だけかを書く (#1235。表に無いと `apps/web/test/beta-writes.test.ts` が落ちる)。
 上演 (#1213) の `e2e/cast-performance.spec.ts` は、出力窓に実際に出ている画素で確かめる。
 `cast.localhost` には本体のセッション cookie が載らないので、本体の API への要求は `e2e/cast-stage.ts` が
 セッションを載せて中継する。`npm run dev` で開いた Cast の画面も、同じ理由でログインしていない表示になる。

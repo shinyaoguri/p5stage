@@ -30,7 +30,7 @@ import {
   feedbackReportSender,
   ReportDialog,
 } from "../sketch/report-dialog";
-import { askConfirm } from "../ui/confirm-dialog";
+import { askIrreversible } from "../ui/irreversible-confirm";
 import { frameDialog } from "../ui/dialog-frame";
 
 import { sendJson } from "./studio-forms";
@@ -208,7 +208,7 @@ class FeedbackDialog {
   async #delete(item: FeedbackItem): Promise<void> {
     if (this.#busy) return;
     // 他人の感想を消すのは主催の操作。取り消せないので確かめる。自分の感想も同じく確かめる。
-    const confirmed = await askConfirm({
+    const confirmed = await askIrreversible({
       title: item.own ? "自分の感想を消しますか" : "この感想を消しますか",
       body: item.own
         ? "消した感想は戻せません。"

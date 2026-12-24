@@ -2,6 +2,7 @@
 
 import { expect, test } from "@playwright/test";
 
+import { BETA_ORIGIN, serveAsBeta } from "../beta-origin";
 import { FAKE_VIEWER } from "../fake-github/viewer";
 import {
   addFile,
@@ -88,6 +89,11 @@ const SHOTS = [
     file: "confirm-narrow.png",
     caption:
       "確認の問い (390 — 作品の削除。狭い画面でも答えは縦に積まず右寄せ #471)",
+  },
+  {
+    file: "confirm-beta.png",
+    caption:
+      "Beta の戻せない操作 #1235 — 作品の削除を押したとき、問いの代わりに本番の同じ画面へ案内する",
   },
   {
     file: "confirm-motion.webp",
@@ -426,6 +432,20 @@ function scenes(): void {
     await settle(page);
     await page.screenshot({ path: shotPath("confirm-narrow.png") });
     await answerConfirm(page, "やめる");
+
+    // 同じ作品を Beta で開いて削除を押す。
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await serveAsBeta(page);
+    await page.goto(`${BETA_ORIGIN}/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator("#sketch-actions")).toHaveAttribute(
+      "data-ready",
+      "true"
+    );
+    await openInfoPanel(page);
+    await page.locator("#sketch-delete-button").click();
+    await expect(confirmDialog(page)).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("confirm-beta.png") });
   });
 
   test("確認の問い (動き) @shots", async ({ browser }, testInfo) => {
