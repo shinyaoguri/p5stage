@@ -41,15 +41,16 @@ Run workflow から新しく始める。Beta の候補を替える場合は手�
 ## 環境別の設定を検査する
 
 [ADR 1146](decisions/1146-worker-environments.md) の Dev には CI を通った main が自動で出る
-([手順](#dev-へ自動で配信する))。Beta は未開設。
+([手順](#dev-へ自動で配信する))。Beta は未開設で、
+開設の手順は [Beta を開設して配信する](#beta-を開設して配信する) にある。
 Dev の本体は、`apps/web/wrangler.dev.jsonc` の `DEVELOPER_GITHUB_IDS`（GitHub 数値 ID の
 カンマ区切り）に載る開発者だけが使える (#1189)。追加・削除は PR で行い、Dev に配信されると効く。
 空・不正な値は設定の検査で落ち、配信されても誰も入れない。開発者以外に返すのは、ログインの往復、
 配信中の版 (`/api/revision`)、公開済みの静的ファイルと「開発者専用」の案内だけ。指定を外れた本人には、
 自作の退避 (作品の ZIP・ステージの詳細) が残る。素材と Cast のホストには本体の Cookie が届かないので、
 素材は URL を知る人へ配り、Cast は画面だけを配ってデータを本体の API で判定する。
-Beta は招待不要で、公開作品の閲覧や制作・保存の認証条件は本番と同じ
-([ADR 1136](decisions/1136-open-beta.md))。
+開放した後の Beta は招待不要で、公開作品の閲覧や制作・保存の認証条件は本番と同じ
+([ADR 1136](decisions/1136-open-beta.md))。開放するまでは、Dev と同じ指定の開発者だけが使える (#1249)。
 ステージの閲覧と制作は別々に段階を管理する (#1137)。制作の段階を戻す前に、
 対象の環境で作者としてログインし、ステージの詳細にある「手元に保存」から
 模型の設定 (JSON) と各 GLB をダウンロードできることを確認する。編集中に保存を
@@ -197,7 +198,7 @@ npm test -- scripts/test/environments apps/web/test/environment apps/preview/tes
    preview には `apps/preview/wrangler.dev.jsonc` を指定する。移行失敗時は web を出さない。
    OAuth の Client Secret は Dev の web Worker だけに `DEV_GITHUB_CLIENT_SECRET` として設定する。
    未ログインの人と指定外の人には、本体の画面と API が 403 を返すことを確かめる
-   (Beta は開設後も、開放するまで本体のログインの往復だけを通す)。
+   (Beta も、開放するまでは同じ)。
    ログインの転送先と Client ID、実行先の親オリジン、
    本番の配信先の維持も確かめる。開設前も本番 preview が未知のホストに 404 を返すため、
    404 だけで環境分離の成功を判断しない。
@@ -277,6 +278,64 @@ Cloudflare のボット対策が Actions からの接続を止めるため (#120
 渡し、今あるルートに触れない。`wrangler.dev.jsonc` の `routes` が Dev の現行版から変わった版では、run に警告が
 出て Summary にも載る。`dev` のトークンにゾーンの権限は足さず (本番のルートにも届く)、運営者が Cloudflare の
 画面で、設定ファイルのとおりに直す。
+
+### Beta を開設して配信する
+
+[ADR 1249](decisions/1249-beta-deploy.md)。**Beta への配信は、本番の D1 への移行を伴う** (ADR 1214)。運営者が起動し、
+承認したときだけ動く。初回の開設も 2 回目からの配信も、同じ `Deploy Beta` を使う。
+
+**初回の準備。** 値は GitHub の画面に直接入れ、Issue・チャット・ログに貼らない。
+
+1. **Dev を先に進める。** Beta に出せるのは Dev に出た版だけ。`Deploy Dev` の承認待ちがあれば先に済ませる
+2. **OAuth アプリ**　本番用のアプリに `https://beta.p5stage.org/api/auth/callback` を足す。本番と Beta の両方の
+   callback で wildcard matching が無効になっていることを確かめる
+3. **GitHub Environment `beta`**　Settings → Environments で作る。許可するブランチは `main` だけ、Required reviewers は
+   所有者 1 人だけにし、管理者の迂回 (Allow administrators to bypass) を無効、Prevent self-review はオフにする。
+   Environment variables に次の 4 つを入れる
+
+   | 変数 | 値 |
+   |---|---|
+   | `DEPLOY_ENVIRONMENT` | `beta` |
+   | `DEPLOY_DATABASE_ID` | `apps/web/wrangler.beta.jsonc` の `database_id` |
+   | `DEPLOY_OAUTH_CLIENT_ID` | 同じファイルの `GITHUB_CLIENT_ID` |
+   | `DEPLOY_TOKEN_NAME` | `BETA_CLOUDFLARE_API_TOKEN` |
+
+4. **Environment secrets**　`beta` にだけ入れる。リポジトリ共通には置かない
+
+   | secret | 中身 |
+   |---|---|
+   | `BETA_ACCOUNT_ID` | p5stage.org を管理する Cloudflare アカウントの ID |
+   | `BETA_CLOUDFLARE_API_TOKEN` | 初回だけの短命な Account API token。D1 Edit、Workers の Admin、p5stage.org に限った Zone Read と Workers Routes Write |
+   | `BETA_GITHUB_CLIENT_SECRET` | **本番の Worker に入っているものと同じ値。** 初回だけ使う |
+
+   Client Secret の控えが無ければ、GitHub にも Cloudflare にも表示し直す方法は無い。新しい Client Secret を発行し、
+   [secret を替える手順](#secret-を入れる替える)で本番の Worker と `beta` の両方に入れる。**全員が再ログインになる**
+   ので (ADR 0009)、時期を選ぶ
+
+**配信する。**
+
+1. Dev で確かめた版の SHA を `https://dev.p5stage.org/api/revision` で控える
+2. Actions → Deploy Beta → Run workflow でブランチ `main` を選び、控えた SHA を入れる。空なら、いま Dev に出ている版になる
+3. run の Summary で、対象の SHA・本番と Beta の現行版との差分・本番の D1 に当たる移行を確かめる
+4. Review deployments で `beta` を承認する。巻き戻せる時点が Summary に残り、移行 → preview → web まで進む
+
+**初回の後。** 成否にかかわらず、広い権限のトークンを失効させ、`BETA_GITHUB_CLIENT_SECRET` を消す。
+`BETA_CLOUDFLARE_API_TOKEN` は、`p5stage-web-beta` と `p5stage-preview-beta` の Editor と D1 Edit だけの期限付きの
+トークンに入れ替える。途中で落ちたときは再実行のボタンを使わない。`p5stage-web-beta` がまだ無ければ、直してから
+起動し直す。すでにあれば初回の開設としては止まるので、状態を #1147 に残して直し方を決める。
+
+**開設したら確かめる。** 結果は対象の SHA と一緒に #1147 に残す。
+
+- 開発者でログインでき、本番と同じ作品が並ぶ。未ログインの人と指定外の人には、画面も API も 403 を返す
+- Beta で保存した作品が本番でも開き、Gist にも届く。本番で保存した分も、続けて Gist に届く
+- ライブを始め、もう 1 つの画面で見える (Durable Objects は本番の Worker のものを使う)
+- 実行 iframe・素材・Cast が Beta のホストだけを使う。戻せない操作は本番へ案内される
+- 本番の表示・保存・ログインが変わらない
+
+**開放する。** `apps/web/wrangler.beta.jsonc` の `BETA_OPEN` を `"true"` にする PR を出し、その版を Beta に配る。
+それまでは `DEVELOPER_GITHUB_IDS` に載る開発者だけが使える。Dev と同じ指定にそろえる。
+
+ルートの変更を自動で反映しないことと、版をブラウザで確かめることは、上の Dev と同じ。
 
 ## デプロイの流れ
 

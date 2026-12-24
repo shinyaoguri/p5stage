@@ -1,0 +1,87 @@
+# 運営者が選んだ版を Beta へ配る (#1249 / ADR 1249)。判断と手順は scripts/deploy-beta.ts。
+#
+#   - 起動するのも承認するのも運営者だけ。マージや時刻では起きない
+#   - 対象は Dev に出たことのある版。起動した後に main や Dev が進んでも、承認して配るのは決めた SHA
+#   - **本番と同じ D1 に移行を当てる** (ADR 1214)。Beta に出した記録が無ければ、初回の開設として動く
+name: Deploy Beta
+run-name: Deploy Beta (${{ inputs.sha || 'Dev に出ている版' }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Dev で確かめた SHA (40 桁)。空なら、いま Dev に出ている版
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  actions: read # CI と配信の記録、Environment の規則、承認を読む
+
+concurrency:
+  group: deploy-beta
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'shinyaoguri/p5stage' && github.actor == 'shinyaoguri' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      operation: ${{ steps.plan.outputs.operation }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: ./scripts/npm-ci.sh
+      - name: 配る SHA を決め、承認用の概要を作る
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_SHA: ${{ inputs.sha }}
+          DEPLOY_FREEZE: ${{ vars.DEPLOY_FREEZE }}
+        run: node scripts/deploy-beta.ts plan
+
+  deploy:
+    # この名前から、配った版を読む (scripts/deploy-beta.ts の deployJobName と揃える)。
+    name: beta deploy @ ${{ needs.plan.outputs.sha }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: beta
+    env:
+      SHA: ${{ needs.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: ./scripts/npm-ci.sh
+      # 画面の版 (ADR 0125) に、起きたときの先端ではなく配る SHA を埋める。
+      - run: GITHUB_SHA="$SHA" P5STAGE_TARGET=beta npm run build --workspace @p5stage/web
+      - run: npm run build:client --workspace @p5stage/preview
+      # 「Beta に出た SHA」は、このステップの成功で選ぶ (DEPLOY_STEP と揃える)。
+      - name: 本番の D1 の移行と、Beta の preview・web を反映
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_SHA: ${{ needs.plan.outputs.sha }}
+          OPERATION: ${{ needs.plan.outputs.operation }}
+          DEPLOY_FREEZE: ${{ vars.DEPLOY_FREEZE }}
+          DEPLOY_ENVIRONMENT: ${{ vars.DEPLOY_ENVIRONMENT }}
+          DEPLOY_DATABASE_ID: ${{ vars.DEPLOY_DATABASE_ID }}
+          DEPLOY_OAUTH_CLIENT_ID: ${{ vars.DEPLOY_OAUTH_CLIENT_ID }}
+          DEPLOY_TOKEN_NAME: ${{ vars.DEPLOY_TOKEN_NAME }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BETA_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BETA_CLOUDFLARE_API_TOKEN }}
+          BETA_GITHUB_CLIENT_SECRET: ${{ needs.plan.outputs.operation == 'bootstrap' && secrets.BETA_GITHUB_CLIENT_SECRET || '' }}
+        run: node scripts/deploy-beta.ts deploy

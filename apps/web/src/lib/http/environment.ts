@@ -53,26 +53,12 @@ export function blockUnreleasedRequest(
       ? null
       : refuse(404);
   }
-  // Dev の本体で誰を通すかは、続く `release/dev-gate.ts` がセッションから決める (#1189)。
-  if (environment === "production" || environment === "dev") {
-    return [
-      values.PUBLIC_WEB_ORIGIN,
-      values.PUBLIC_CAST_ORIGIN,
-      values.PUBLIC_ASSETS_ORIGIN,
-    ].includes(url.origin)
-      ? null
-      : refuse(404);
-  }
-
-  // Beta は開設して機能別の検証が済むまで、認証の往復とログアウトだけ。素材・Cast も直接は配らない。
-  if (url.origin !== values.PUBLIC_WEB_ORIGIN) return refuse(404);
-  if (
-    request.method === "GET" &&
-    (url.pathname === "/api/auth/login" ||
-      url.pathname === "/api/auth/callback")
-  )
-    return null;
-  if (request.method === "POST" && url.pathname === "/api/auth/logout")
-    return null;
-  return refuse(404);
+  // Dev と、開放する前の Beta の本体で誰を通すかは、続く `release/dev-gate.ts` がセッションから決める。
+  return [
+    values.PUBLIC_WEB_ORIGIN,
+    values.PUBLIC_CAST_ORIGIN,
+    values.PUBLIC_ASSETS_ORIGIN,
+  ].includes(url.origin)
+    ? null
+    : refuse(404);
 }

@@ -20,7 +20,7 @@ import { parse } from "yaml";
 import {
   changedRoutes,
   choose,
-  deployDev,
+  deployWorkers,
   deployJobName,
   DEPLOY_STEP,
   INFRA_STEP,
@@ -254,7 +254,8 @@ describe("Dev の Worker を配信する", () => {
 
   it("preview → web の順に、ルートだけを外した設定で出す (#1205)", () => {
     const calls: { dir: string; rest: string[]; config: unknown }[] = [];
-    deployDev(
+    deployWorkers(
+      "dev",
       B,
       ([command, flag, path, ...rest]) => {
         expect([command, flag]).toEqual(["deploy", "--config"]);
@@ -285,7 +286,8 @@ describe("Dev の Worker を配信する", () => {
   it("途中で落ちたら web を出さない", () => {
     let count = 0;
     expect(() =>
-      deployDev(
+      deployWorkers(
+        "dev",
         B,
         () => {
           count++;
@@ -301,7 +303,9 @@ describe("Dev の Worker を配信する", () => {
     // routes が空だと、wrangler は指定の無い workers.dev を開く。
     put(WEB, { name: "web", routes });
     let count = 0;
-    expect(() => deployDev(B, () => count++, root)).toThrow("workers_dev");
+    expect(() => deployWorkers("dev", B, () => count++, root)).toThrow(
+      "workers_dev"
+    );
     expect(count).toBe(0);
   });
 
@@ -314,10 +318,13 @@ describe("Dev の Worker を配信する", () => {
           routes: args[1] === `${B}:apps/web/wrangler.dev.jsonc` ? web : routes,
         }),
       });
-    expect(changedRoutes(A, B, show(routes))).toEqual([]);
-    expect(changedRoutes(A, B, show([]))).toEqual(["web"]);
+    expect(changedRoutes("dev", A, B, show(routes))).toEqual([]);
+    expect(changedRoutes("dev", A, B, show([]))).toEqual(["web"]);
     // 読めないときは、変わったものとして知らせる。
-    expect(changedRoutes(A, B, show(routes, 128))).toEqual(["preview", "web"]);
+    expect(changedRoutes("dev", A, B, show(routes, 128))).toEqual([
+      "preview",
+      "web",
+    ]);
   });
 });
 

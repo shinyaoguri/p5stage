@@ -1,4 +1,4 @@
-/** Dev の入口 (#1189)。指定した開発者だけを Astro へ渡し、それ以外は何も見せない。 */
+/** Dev と開放前の Beta の入口 (#1189 / #1249)。指定した開発者だけを Astro へ渡し、それ以外は何も見せない。 */
 import { environmentOrigins, type Environment } from "@p5stage/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -244,12 +244,51 @@ it("設定が揃わない Dev は、開発者にも開かない", async () => {
   expect((await enter("/", DEVELOPER))?.status).toBe(503);
 });
 
-it("Beta は閉じたまま、本番はこの入口を通らない", async () => {
-  setup("beta");
-  const beta = environmentOrigins("beta").PUBLIC_WEB_ORIGIN;
-  env.DEVELOPER_GITHUB_IDS = String(DEVELOPER);
-  expect((await enter(beta + "/", DEVELOPER))?.status).toBe(404);
-  expect(await enter(beta + "/api/auth/login")).toBeNull();
+describe("Beta の本体", () => {
+  const beta = environmentOrigins("beta");
+  const at = (path: string) => beta.PUBLIC_WEB_ORIGIN + path;
+  beforeEach(() => {
+    setup("beta");
+    env.DEVELOPER_GITHUB_IDS = String(DEVELOPER);
+  });
+
+  it.each([undefined, "", "false", "TRUE", true])(
+    "BETA_OPEN が %j の間は、開発者だけを通す",
+    async (open) => {
+      env.BETA_OPEN = open;
+      for (const path of PAGES) {
+        expect(await enter(at(path), DEVELOPER), path).toBeNull();
+        for (const as of [null, OTHER]) {
+          const response = await enter(at(path), as);
+          expect(response?.status, path).toBe(403);
+          expect(await response?.text()).toContain("p5stage Beta は開発者専用");
+        }
+      }
+      for (const [method, path] of APIS)
+        expect((await enter(at(path), OTHER, { method }))?.status).toBe(403);
+      expect(await enter(at("/api/auth/login"))).toBeNull();
+      // 作品は本番にあるので、Dev のような退避の例外は要らない。
+      expect(
+        (await enter(at("/api/sketches/abcdefgh/archive"), OTHER))?.status
+      ).toBe(403);
+      const page = markDevResponse(
+        new Request(at("/explore")),
+        new Response("x", { headers: { "Cache-Control": "public" } }),
+        env
+      );
+      expect(page.headers.get("Cache-Control")).toBe("private, no-store");
+    }
+  );
+
+  it("開放した後は誰でも通し、応答にも触らない", async () => {
+    env.BETA_OPEN = "true";
+    for (const path of PAGES) expect(await enter(at(path)), path).toBeNull();
+    const page = new Response("x", { headers: { "Cache-Control": "public" } });
+    expect(markDevResponse(new Request(at("/")), page, env)).toBe(page);
+  });
+});
+
+it("本番はこの入口を通らない", async () => {
   setup("production");
   const request = new Request("https://p5stage.org/");
   expect(await devGate(request, env)).toBeNull();

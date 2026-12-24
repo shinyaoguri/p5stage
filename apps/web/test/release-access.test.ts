@@ -217,16 +217,11 @@ it("環境、接続先、認証設定と操作を照合し、不明なものを�
   }
 });
 
-it("共通判定が通っても Beta の開設中の制限を外さない", () => {
+it("共通判定が通っても、開放する前の Beta の入口の制限を外さない", async () => {
   const req = setup("beta");
   expect(canUseOperation(req, developer, view)).toBe(true);
-  expect(blockUnreleasedRequest(req, env)?.status).toBe(404);
-  expect(
-    blockUnreleasedRequest(
-      new Request(new URL("/api/auth/login", req.url)),
-      env
-    )
-  ).toBeNull();
+  expect(blockUnreleasedRequest(req, env)).toBeNull();
+  expect((await devGate(req, env))?.status).toBe(403);
 });
 
 it("Dev の接続先の照合だけでは誰も通さず、開発者の判定が続く", async () => {
