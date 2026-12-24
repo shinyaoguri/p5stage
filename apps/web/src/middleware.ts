@@ -55,6 +55,7 @@ import {
   WEB_ANALYTICS_SEND_ORIGIN,
 } from "./lib/analytics/web-analytics";
 import { canUseOperation, castOffered } from "./lib/release/access";
+import { betaClosed, closedBetaResponse } from "./lib/release/beta-closed";
 import { betaWriteRefused } from "./lib/release/beta-writes";
 import { currentSession } from "./lib/session/context";
 import { drainRequestBody } from "./lib/http/body";
@@ -373,6 +374,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
       status: 403,
       headers: { "Cache-Control": "no-store" },
     });
+  }
+  if (betaClosed()) {
+    const closed = closedBetaResponse(request, url, face);
+    await drainRequestBody(request);
+    if (closed !== "drafts") return closed;
+    context.locals.betaClosed = true;
+    return withRuntimeCsp(await next("/beta-closed"), url, "web");
   }
   const wantsAsset = DELIVERY_PREFIXES.some((prefix) =>
     url.pathname.startsWith(prefix)

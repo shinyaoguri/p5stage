@@ -13,6 +13,7 @@ import {
   openAccountMenu,
   openEditor,
   openInfoPanel,
+  readDraftFile,
   saveNewSketch,
   typeIntoEditor,
 } from "../helpers";
@@ -94,6 +95,15 @@ const SHOTS = [
     file: "confirm-beta.png",
     caption:
       "Beta の戻せない操作 #1235 — 作品の削除を押したとき、問いの代わりに本番の同じ画面へ案内する",
+  },
+  {
+    file: "beta-notice.png",
+    caption: "Beta を初めて開いたときの案内 #1236 (端末ごとに 1 度だけ)",
+  },
+  {
+    file: "beta-closed.png",
+    caption:
+      "閉じた Beta の /edit #1236 — 残った下書きを手元に保存できる。下書きが無ければ本番へ移る",
   },
   {
     file: "confirm-motion.webp",
@@ -446,6 +456,26 @@ function scenes(): void {
     await expect(confirmDialog(page)).toBeVisible();
     await settle(page);
     await page.screenshot({ path: shotPath("confirm-beta.png") });
+  });
+
+  test("Beta の案内と閉じた画面 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const beta = await serveAsBeta(page, { notice: true });
+    await page.goto(`${BETA_ORIGIN}/`);
+    await expect(page.locator("#beta-notice")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("beta-notice.png") });
+    await page.getByRole("button", { name: "Beta を使う" }).click();
+
+    await page.goto(`${BETA_ORIGIN}/edit`);
+    await expect(page.locator(".monaco-editor").first()).toBeVisible();
+    await typeIntoEditor(page, "// e2e-draft");
+    await expect.poll(() => readDraftFile(page)).toContain("e2e-draft");
+    beta.close();
+    await page.goto(`${BETA_ORIGIN}/edit`);
+    await expect(page.locator("#beta-closed-list li")).toHaveCount(1);
+    await settle(page);
+    await page.screenshot({ path: shotPath("beta-closed.png") });
   });
 
   test("確認の問い (動き) @shots", async ({ browser }, testInfo) => {

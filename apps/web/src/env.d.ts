@@ -27,6 +27,8 @@ declare namespace App {
     hideLive?: boolean;
     /** この環境で Cast を提供していないか (#1203)。Cast の顔のページが読む。 */
     castClosed?: boolean;
+    /** 閉じた Beta の `/edit` か (#1236)。下書きを取り出す画面が読む。 */
+    betaClosed?: boolean;
     /**
      * 研究用の統計の受け口のオリジン (#825 / ADR 0126)。送り先を持つ作品ページだけが入れ、
      * ミドルウェアがそのページの CSP の `connect-src` に足す。

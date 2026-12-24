@@ -104,6 +104,22 @@ it("開発者の指定は Dev だけに置き、数値 ID の形を確かめる"
   }
 });
 
+it("Beta を閉じる設定は、true か false だけを受け付ける", () => {
+  for (const value of ["true", "false"]) {
+    const configs = readEnvironments();
+    configs.beta.web.vars.BETA_CLOSED = value;
+    expect(() => checkEnvironments(configs), value).not.toThrow();
+  }
+  for (const value of [undefined, "", "1", "TRUE"]) {
+    const configs = readEnvironments();
+    if (value === undefined) delete configs.beta.web.vars.BETA_CLOSED;
+    else configs.beta.web.vars.BETA_CLOSED = value;
+    expect(() => checkEnvironments(configs), String(value)).toThrow(
+      "BETA_CLOSED"
+    );
+  }
+});
+
 it("Dev が本番のデータ・認証・Durable Objects を指したら止める", () => {
   const { production, beta } = readEnvironments();
   const cases: [string, (dev: typeof production.web) => void][] = [

@@ -18,11 +18,11 @@ import {
 } from "@p5stage/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { archiveFolderName } from "../src/lib/archive/folder-name";
 import { zipStream } from "../src/lib/archive/zip";
 import { blobKey } from "../src/lib/assets/blob-store";
 import {
   archiveContentDisposition,
-  archiveFolderName,
   latestSavedRevision,
   prepareArchive,
   type ArchiveDeps,

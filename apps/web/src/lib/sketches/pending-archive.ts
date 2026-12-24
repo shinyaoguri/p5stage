@@ -22,7 +22,7 @@ import type { SketchFiles } from "@p5stage/shared";
 
 import type { ZipEntry } from "../archive/zip";
 
-import { archiveFolderName } from "./archive";
+import { archiveFolderName } from "../archive/folder-name";
 import type { UnsyncedRevision } from "./gist-outbox";
 import { getRevision } from "./revision-store";
 import type { Sketch } from "./sketch";

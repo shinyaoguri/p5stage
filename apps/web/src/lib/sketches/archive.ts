@@ -21,6 +21,7 @@ import {
   type SketchFiles,
 } from "@p5stage/shared";
 
+import { archiveFolderName } from "../archive/folder-name";
 import { MAX_ZIP_BYTES, estimateZipBytes, type ZipEntry } from "../archive/zip";
 import { blobKey } from "../assets/blob-store";
 import { lastRevision } from "./gist-outbox";
@@ -28,9 +29,6 @@ import { getRevision } from "./revision-store";
 import type { Sketch } from "./sketch";
 
 const encoder = new TextEncoder();
-
-/** フォルダ名の長さの上限 (文字)。展開先のパスが長くなりすぎないように。 */
-const MAX_FOLDER_CHARS = 80;
 
 /**
  * いま「保存済みの最新版」とする版。保存したことが無ければ null。
@@ -47,24 +45,6 @@ export async function latestSavedRevision(
   if (sketch.gistId === null) return null;
   if (sketch.gistDeletedAt !== null) return sketch.currentRevision;
   return (await lastRevision(db, sketch.gistId)) ?? sketch.currentRevision;
-}
-
-/**
- * ZIP のフォルダ名。作品名からファイル名に使えない文字を除く。残らなければ作品 ID。
- *
- * OS ごとに使えない文字 (`\ / : * ? " < > |`)・制御文字と、先頭・末尾の点と空白を除く。
- */
-export function archiveFolderName(title: string, sketchId: string): string {
-  const cleaned = title
-    .normalize("NFC")
-    .replace(/[\\/:*?"<>|\p{Cc}]/gu, " ")
-    .replace(/\s+/gu, " ")
-    .replace(/^[\s.]+|[\s.]+$/gu, "");
-  const clipped = Array.from(cleaned)
-    .slice(0, MAX_FOLDER_CHARS)
-    .join("")
-    .replace(/[\s.]+$/u, "");
-  return clipped === "" ? sketchId : clipped;
 }
 
 /**

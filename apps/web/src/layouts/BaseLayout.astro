@@ -99,10 +99,19 @@ const {
         本文は lib/csp/pre-paint.ts (CSP のハッシュと同じ定数から出す) */}
     <script is:inline set:html={COLOR_SCHEME_PRE_PAINT_SCRIPT} />
     <script>
+      import { environmentOrigins } from "@p5stage/shared";
+
       import { COLOR_SCHEME_CHANGE_EVENT } from "../lib/color-scheme";
       import { watchSystemColorScheme } from "../scripts/ui/page-color-scheme";
       import { renderFavicon } from "../scripts/ui/live-favicon";
 
+      // Beta の本体でだけ読む (#1236)。読めなくても、ページの動きは止めない。
+      if (location.origin === environmentOrigins("beta").PUBLIC_WEB_ORIGIN) {
+        import("../scripts/ui/beta-notice").then(
+          ({ showBetaNotice }) => showBetaNotice(),
+          () => undefined
+        );
+      }
       watchSystemColorScheme();
       window.addEventListener(COLOR_SCHEME_CHANGE_EVENT, () => renderFavicon());
       renderFavicon();
