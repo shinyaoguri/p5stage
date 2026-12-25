@@ -104,6 +104,28 @@ it("開発者の指定は Dev と Beta でそろえて本番に置かず、数�
   }
 });
 
+it("Gist へのまとめての push は、Dev の開発者全員にだけ効かせる (#909)", () => {
+  const { dev, beta } = readEnvironments();
+  expect(dev.web.vars.GIST_PUSH_USER_IDS).toBe(
+    dev.web.vars.DEVELOPER_GITHUB_IDS
+  );
+  expect(beta.web.vars.GIST_PUSH_USER_IDS).toBeUndefined();
+
+  for (const [target, value] of [
+    ["dev", undefined],
+    ["dev", "12"],
+    ["beta", dev.web.vars.DEVELOPER_GITHUB_IDS],
+  ] as const) {
+    const configs = readEnvironments();
+    if (value === undefined) delete configs[target].web.vars.GIST_PUSH_USER_IDS;
+    else configs[target].web.vars.GIST_PUSH_USER_IDS = value;
+    expect(
+      () => checkEnvironments(configs),
+      `${target} ${String(value)}`
+    ).toThrow();
+  }
+});
+
 it.each(["BETA_CLOSED", "BETA_OPEN"])(
   "%s は、true か false だけを受け付ける",
   (name) => {
