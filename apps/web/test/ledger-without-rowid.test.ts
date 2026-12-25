@@ -61,8 +61,11 @@ const LEDGER = ["gist_revisions", "blob_refs"] as const;
  * 切り戻し (行 ID なし → 行 ID の表) の SQL。0068 の逆向きで、列・主キー・索引・トリガーは同じ。
  * 切り戻すときは、これを新しい番号のマイグレーションとして足す (D1 のマイグレーションは前にしか
  * 進まない)。その時点で 2 表を名前で挙げるトリガー・ビューが増えていれば、それも落として作り直す。
+ *
+ * `added` は 0068 の後に `gist_revisions` へ足した列。写し損ねるとその列ごと消えるので、列を足した
+ * マイグレーションはここにも足す (足し忘れは下の突き合わせが落ちて気付く)。
  */
-const ROLLBACK_SQL = `
+const rollbackSql = (added: readonly string[]) => `
 DROP TRIGGER sketches_edit_session_seal;
 
 CREATE TABLE gist_revisions_prev (
@@ -70,11 +73,12 @@ CREATE TABLE gist_revisions_prev (
   revision TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   refs_revision TEXT,
+${added.map((column) => `  ${column} TEXT,\n`).join("")}\
   PRIMARY KEY (gist_id, revision)
 ) STRICT;
 
-INSERT INTO gist_revisions_prev (gist_id, revision, created_at, refs_revision)
-SELECT gist_id, revision, created_at, refs_revision FROM gist_revisions;
+INSERT INTO gist_revisions_prev (${["gist_id, revision, created_at, refs_revision", ...added].join(", ")})
+SELECT ${["gist_id, revision, created_at, refs_revision", ...added].join(", ")} FROM gist_revisions;
 
 CREATE TABLE blob_refs_prev (
   gist_id TEXT NOT NULL,
@@ -121,6 +125,9 @@ BEGIN
   );
 END;
 `;
+
+/** 今の台帳に当てる切り戻しの SQL (`save_id` は 0073)。 */
+const ROLLBACK_SQL = rollbackSql(["save_id"]);
 
 const OWNER = 7;
 const NOW = 1_800_000_000_000;
@@ -378,7 +385,7 @@ describe("組み直しのマイグレーション (0068)", () => {
     fillLegacy(sqlite);
     const before = snapshot(sqlite);
     migrate(sqlite, [REBUILD]);
-    sqlite.exec(ROLLBACK_SQL);
+    sqlite.exec(rollbackSql([]));
     expect(snapshot(sqlite)).toEqual(before);
     expect(plain(sqlite.prepare("PRAGMA integrity_check").all())).toEqual([
       { integrity_check: "ok" },
