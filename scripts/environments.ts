@@ -247,9 +247,11 @@ export function checkEnvironments(configs: Environments) {
           GITHUB_CLIENT_ID: data.client,
           ADMIN_GITHUB_IDS: "",
           DEVELOPER_GITHUB_IDS: developers,
+          // Gist へのまとめての push は、本番の既定を変える前に Dev の全員で確かめる (#909)。
+          // Beta は本番と同じ作品を保存するので、本番と揃うまで置かない。
           ...(target === "beta"
             ? { BETA_CLOSED: closed, BETA_OPEN: open }
-            : {}),
+            : { GIST_PUSH_USER_IDS: developers }),
           PUBLIC_STATS_ORIGIN: "",
           PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",
           ASSET_GC_GRACE_HOURS: production.web.vars.ASSET_GC_GRACE_HOURS,
