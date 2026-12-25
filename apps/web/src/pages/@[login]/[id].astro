@@ -49,7 +49,7 @@ import { historySubject } from "../../lib/sketches/older-revisions";
 import { loadRelatedShelves } from "../../lib/sketches/related";
 import { cachedData } from "../../lib/http/read-cache";
 import { readPrivacyVersion } from "../../lib/legal/config";
-import { listRevisions } from "../../lib/sketches/revision-log";
+import { listRevisions, shownAt } from "../../lib/sketches/revision-log";
 import { faceOf, latestAsFace } from "../../lib/sketches/sketch";
 import {
   describeParent,
@@ -350,7 +350,7 @@ const headRevision = past === null ? shownRevision : face.currentRevision;
 
 /** 過去の版の札の時刻。過去の版でないときは札を隠して置くだけなので何でもよい。 */
 const pastCreatedAt =
-  past !== null && past.kind === "ready" ? past.createdAt : sketch.updatedAt;
+  past !== null && past.kind === "ready" ? past.shownAt : sketch.updatedAt;
 
 /**
  * 過去の版の出どころ (#701)。台帳の版の時刻は p5stage がコピーを持った時刻、Gist から
@@ -713,9 +713,9 @@ const notice = (() => {
                   }
                   aria-current={viewing ? "true" : undefined}
                   data-revision={entry.revision}
-                  data-created-at={entry.createdAt}
+                  data-created-at={shownAt(entry)}
                 >
-                  <LocalTime value={entry.createdAt} />
+                  <LocalTime value={shownAt(entry)} />
                   <code>{entry.revision.slice(0, 7)}</code>
                   {isCurrent && <span class="sketch-history-tag">最新</span>}
                 </a>

@@ -76,13 +76,15 @@ async function save(
     db,
     GIST,
     MEMBER,
-    {
-      revision,
-      parent,
-      authorLogin: "member",
-      committedAt: Date.now(),
-      extras: { files: {}, kept: {} },
-    },
+    [
+      {
+        revision,
+        parent,
+        authorLogin: "member",
+        committedAt: Date.now(),
+        extras: { files: {}, kept: {} },
+      },
+    ],
     false
   );
   expect(added).toBe("added");

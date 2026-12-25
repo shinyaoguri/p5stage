@@ -58,7 +58,7 @@ import {
 } from "./gist-rebase";
 import { mergeSketchFiles } from "./merge-files";
 import { recordRevisionStatements } from "./revision-log";
-import { putRevision } from "./revision-store";
+import { putRevision, RevisionReader } from "./revision-store";
 
 /**
  * 1 回で付け直す版の数。1 版につき R2 の読み書きが 1 回ずつ要り、Workers Paid のサブリクエスト
@@ -254,7 +254,10 @@ async function examine(
 
   const revision = chain.at(-1) as string;
   const last = await readEntry(input, known.at(-2) as string);
-  const local = last === null ? "missing_copy" : await readLocal(input, last);
+  const local =
+    last === null
+      ? "missing_copy"
+      : await readLocal(input.userId, new RevisionReader(input, gistId), last);
   if (typeof local === "string") {
     return { kind: "blocked", reason: "broken_copy" };
   }
@@ -392,6 +395,7 @@ async function replant(
 > {
   const versions: Replanted[] = [];
   let parent = material.tip;
+  const reader = new RevisionReader(input, input.gistId);
   let cursor = from;
   let last: OutboxEntry | null = null;
   let tree = "";
@@ -406,7 +410,7 @@ async function replant(
     for (let i = 0; i < page.length; i += COPY_CONCURRENCY) {
       const entries = page.slice(i, i + COPY_CONCURRENCY);
       const copies = await Promise.all(
-        entries.map((entry) => readLocal(input, entry))
+        entries.map((entry) => readLocal(input.userId, reader, entry))
       );
       const writes: Promise<void>[] = [];
       for (const [index, entry] of entries.entries()) {
@@ -527,8 +531,8 @@ function resolveStatements(
     db
       .prepare(
         `INSERT OR IGNORE INTO gist_revisions
-           (gist_id, revision, created_at, refs_revision)
-         SELECT ?1, json_extract(m.value, '$.to'), v.created_at,
+           (gist_id, revision, created_at, ran_at, refs_revision)
+         SELECT ?1, json_extract(m.value, '$.to'), v.created_at, v.ran_at,
                 CASE WHEN EXISTS (
                        SELECT 1 FROM blob_refs r
                         WHERE r.gist_id = ?1

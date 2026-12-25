@@ -12,11 +12,18 @@
  *   コピーの失敗を握りつぶせるが、ここではコピーが版の唯一の置き場になる
  * - ツリーは版ごとに一式を組む。作者が消したファイルと古いタイトルファイルは、入れないだけで消える
  *
- * 呼ぶ順は `startPushSync` (同期の行が無いときだけ) → `pushRevision`。配信の版を進めて DO を
+ * - **まとめて受け取った版は、全部を受け取るか 1 つも受け取らないか** (#913 / ADR 0913)。R2 には 1 つの
+ *   組として 1 回で書き、台帳と控えは 1 つのトランザクションで書く
+ *
+ * 呼ぶ順は `startPushSync` (同期の行が無いときだけ) → `pushRevisions`。配信の版を進めて DO を
  * 起こすのは呼び出し側 (`advanceRevision`・`wakeGistSync`)。
  */
 
-import { LICENSE_FILE, type SketchFiles } from "@p5stage/shared";
+import {
+  LICENSE_FILE,
+  referencedDigests,
+  type SketchFiles,
+} from "@p5stage/shared";
 
 import type { GistContent } from "../github/gist";
 
@@ -27,10 +34,13 @@ import {
   lastRevision,
   readSyncState,
   startSync,
+  type OutboxEntry,
   type OutboxExtras,
 } from "./gist-outbox";
 import { titleFileContent, titleFileName } from "./gist-payload";
 import { storeRevisionIn } from "./publish";
+import { recordRevisionStatements } from "./revision-log";
+import { putRevision, putRevisionPack } from "./revision-store";
 
 export interface PushSaveDeps {
   readonly db: D1Database;
@@ -123,39 +133,58 @@ function keptFiles(
   return kept;
 }
 
-export interface PushRevisionInput {
+/** 受け取る版 1 つ。 */
+export interface PushedRun {
+  /** 作者のファイル (R2 のコピーに載せる形。`LICENSE` とタイトルファイルは含まない)。 */
+  readonly files: SketchFiles;
+  /** `LICENSE` に書く中身 (`licenseTextFor`)。 */
+  readonly license: string;
+  /** 保存の ID (#1228)。無ければ null (前の版の画面・エディタの外でできた版)。 */
+  readonly saveId?: string | null;
+  /** 作者の端末で実行した時刻 (#913)。分からなければ null。 */
+  readonly ranAt?: number | null;
+}
+
+export interface PushRevisionsInput {
   readonly gistId: string;
   readonly userId: number;
   readonly authorLogin: string;
-  /** 作者のファイル (R2 のコピーに載せる形。`LICENSE` とタイトルファイルは含まない)。 */
-  readonly files: SketchFiles;
   readonly title: string;
   readonly aiInvolvement: AiInvolvement | null;
-  /** `LICENSE` に書く中身 (`licenseTextFor`)。 */
-  readonly license: string;
-  /** この版の親として期待する版 (エディタの編集元)。 */
+  /** 最初の版の親として期待する版 (エディタの編集元)。 */
   readonly baseRevision: string;
+  /** 受け取る版。実行した順に 1 つ以上。 */
+  readonly runs: readonly PushedRun[];
   /** 間隔を待たずに送る版か (作者の明示の保存 — #1017)。省略は false。 */
   readonly urgent?: boolean;
-  /** 保存の ID (#1228)。無ければ null (前の版の画面・エディタの外でできた版)。 */
-  readonly saveId?: string | null;
 }
 
 /** 版を受け取った結果。 */
-export type PushRevisionResult =
+export type PushRevisionsResult =
   | {
       readonly kind: "saved";
-      readonly revision: string;
-      /** 版ができた時刻 (ミリ秒)。配信の版の世代として比べる (#778)。 */
+      /** できた版。`runs` と同じ順。 */
+      readonly revisions: readonly string[];
+      /** 最後の版ができた時刻 (ミリ秒)。配信の版の世代として比べる (#778)。 */
       readonly committedAt: number;
     }
   /** 編集元が最後の版ではない (別のタブが先に保存した)。`currentRevision` は今の最後の版。 */
   | { readonly kind: "conflict"; readonly currentRevision: string }
   /**
    * 作者のファイルが、中身を読めずに残しているファイル (`SyncState.kept`) と同じ名前 (#1020)。
-   * エディタはその中身を持たないので、上書きするか残すかを黙って決めずに断る。
+   * エディタはその中身を持たないので、上書きするか残すかを黙って決めずに断る。`index` は `runs` の番号。
    */
-  | { readonly kind: "kept_conflict"; readonly names: readonly string[] };
+  | {
+      readonly kind: "kept_conflict";
+      readonly names: readonly string[];
+      readonly index: number;
+    };
+
+/**
+ * まとめて受け取った版の時刻の間隔 (ミリ秒)。台帳の並びは時刻で決まるので、同じ時刻にしない。1 ずつに
+ * しないのは、外部編集の先端を付け直した最初の版の 1 ミリ秒前に並べるため (`gist-rebase.ts`)。
+ */
+const RUN_SPACING_MS = 2;
 
 /**
  * p5stage が作者のファイルの横に書くもの (`LICENSE`・タイトルファイル) と、中身を送らずに
@@ -179,68 +208,112 @@ export function revisionExtras(
 }
 
 /**
- * 版を 1 つ受け取る: コミットを組み、コピーと台帳を書いてから控えに足す。同期を始めていない
+ * 版を順に受け取る: コミットを組み、R2 に書いてから、台帳と控えに載せる。同期を始めていない
  * Gist には呼ばない (投げる)。
  *
- * 編集元は先に比べる。控えに足す 1 文も同じ条件を持つ (2 つのタブの同時保存は片方だけが
- * 通る) が、先に比べておけば、断る保存のコピーを R2 に書かずに済む。比べた後に割り込まれた
- * 分のコピーは残るが、どの版の親にもならないので、古い版の片付け (`revision-retention.ts`) が拾う。
+ * 編集元は先に比べる。控えに足す文も同じ条件を持つ (2 つのタブの同時保存は片方だけが通る) が、先に
+ * 比べておけば、断る保存を R2 に書かずに済む。比べた後に割り込まれた分は R2 にだけ残る。どこからも
+ * 指されず、作品を消すときに一緒に消える (`purge.ts`)。
  */
-export async function pushRevision(
+export async function pushRevisions(
   deps: PushSaveDeps,
-  input: PushRevisionInput
-): Promise<PushRevisionResult> {
-  const state = await readSyncState(deps.db, input.gistId);
-  const last = await lastRevision(deps.db, input.gistId);
+  input: PushRevisionsInput
+): Promise<PushRevisionsResult> {
+  const { db, bucket } = deps;
+  const { gistId } = input;
+  const state = await readSyncState(db, gistId);
+  const last = await lastRevision(db, gistId);
   if (state === null || last === null) {
     throw new Error("Gist の同期を始めていない");
   }
   if (last !== input.baseRevision) {
     return { kind: "conflict", currentRevision: last };
   }
-  const overlapping = Object.keys(input.files).filter((name) =>
-    Object.hasOwn(state.kept, name)
-  );
-  if (overlapping.length > 0) {
-    return { kind: "kept_conflict", names: overlapping };
+  for (const [index, { files }] of input.runs.entries()) {
+    const names = Object.keys(files).filter((name) =>
+      Object.hasOwn(state.kept, name)
+    );
+    if (names.length > 0) return { kind: "kept_conflict", names, index };
   }
 
-  const committedAt = deps.clock();
-  const entry = {
-    parent: last,
-    authorLogin: input.authorLogin,
+  const first = await firstTime(deps, gistId, input.runs.length);
+  const entries: OutboxEntry[] = [];
+  for (const [index, run] of input.runs.entries()) {
+    const entry = {
+      parent: entries.at(-1)?.revision ?? last,
+      authorLogin: input.authorLogin,
+      committedAt: first + index * RUN_SPACING_MS,
+      extras: revisionExtras(
+        run.files,
+        input.title,
+        input.aiInvolvement,
+        run.license,
+        state.kept
+      ),
+    };
+    const { sha } = await buildRevisionCommit(input.userId, run.files, entry);
+    entries.push({ ...entry, revision: sha });
+  }
+  const versions = entries.map(({ revision, committedAt }, index) => ({
+    ...(input.runs[index] as PushedRun),
+    revision,
     committedAt,
-    extras: revisionExtras(
-      input.files,
-      input.title,
-      input.aiInvolvement,
-      input.license,
-      state.kept
-    ),
-  };
-  const commit = await buildRevisionCommit(input.userId, input.files, entry);
+  }));
+  const head = versions.at(-1);
+  if (head === undefined) throw new Error("受け取る版が無い");
 
-  await storeRevisionIn(
-    deps.db,
-    deps.bucket,
-    input.gistId,
-    commit.sha,
-    input.files,
-    committedAt
-  );
+  let pack: string | null = null;
+  if (versions.length === 1) {
+    await putRevision(bucket, gistId, head.revision, head.files);
+  } else {
+    pack = await putRevisionPack(bucket, gistId, versions);
+  }
   const appended = await appendToOutbox(
-    deps.db,
-    input.gistId,
+    db,
+    gistId,
     input.userId,
-    { ...entry, revision: commit.sha },
+    entries,
     input.urgent ?? false,
-    input.saveId ?? null
+    versions.flatMap((version) =>
+      recordRevisionStatements(
+        db,
+        gistId,
+        version.revision,
+        referencedDigests(version.files),
+        version.committedAt,
+        { saveId: version.saveId, ranAt: version.ranAt, pack }
+      )
+    )
   );
   if (appended === "conflict") {
     return {
       kind: "conflict",
-      currentRevision: (await lastRevision(deps.db, input.gistId)) ?? last,
+      currentRevision: (await lastRevision(db, gistId)) ?? last,
     };
   }
-  return { kind: "saved", revision: commit.sha, committedAt };
+  return {
+    kind: "saved",
+    revisions: versions.map(({ revision }) => revision),
+    committedAt: head.committedAt,
+  };
+}
+
+/**
+ * 最初の版の時刻。最後の版が今になるよう前へずらすが、台帳にある版より前には戻さない。続けて届いた
+ * 保存の版が、前の保存の版より古く並ばないため。
+ */
+async function firstTime(
+  deps: PushSaveDeps,
+  gistId: string,
+  count: number
+): Promise<number> {
+  const first = deps.clock() - (count - 1) * RUN_SPACING_MS;
+  const row = await deps.db
+    .prepare(
+      `SELECT created_at FROM gist_revisions
+        WHERE gist_id = ? ORDER BY created_at DESC LIMIT 1`
+    )
+    .bind(gistId)
+    .first<{ created_at: number }>();
+  return row === null ? first : Math.max(first, row.created_at + 1);
 }

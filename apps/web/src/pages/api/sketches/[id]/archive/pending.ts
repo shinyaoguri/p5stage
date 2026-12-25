@@ -41,7 +41,7 @@ export const GET: APIRoute = async ({ request, params }) => {
 
   const folder = pendingFolderName(sketch, part, revisions.length);
   const entries = pendingArchiveEntries({
-    content: env.CONTENT,
+    source: { db: env.DB, bucket: env.CONTENT },
     gistId,
     revisions,
     part,

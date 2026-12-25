@@ -6,7 +6,7 @@
  * 付ける ID を版の台帳 (`gist_revisions.save_id`) に残し、送り直しには前にできた版を返す。
  *
  * - 書くのは**受け取った版だけ**。Gist へ後から送る経路では、控えに載せるのと同じトランザクションで
- *   書く (`appendToOutbox`)。GitHub へ直接書く経路では、GitHub に書けた後にここで書く
+ *   書く (`pushRevisions`)。GitHub へ直接書く経路では、GitHub に書けた後にここで書く
  * - 付け直された版 (`revision-aliases.ts`) は**たどらず、受け取ったときの ID のまま返す**。付け直した版には
  *   エディタの知らない外部編集が入っている。それを編集元として渡すと、次の保存が外部編集を消す
  * - 台帳から片付いた版は見つからない。今までどおりの競合の扱いになる
@@ -30,23 +30,33 @@ export interface ReceivedSave {
   readonly createdAt: number;
 }
 
-/** その ID の保存を受け取っていれば、できた版。無ければ null。 */
-export async function findReceivedSave(
+/**
+ * 送られた順の ID のうち、先頭から続けて受け取っている分の版。1 つも受け取っていなければ空。
+ *
+ * まとめての保存 (#913) は全部を受け取るか断るかなので、受け取り済みの版は必ず先頭から続く。
+ */
+export async function findReceivedSaves(
   db: D1Database,
   gistId: string,
-  saveId: string | null
-): Promise<ReceivedSave | null> {
-  if (saveId === null) return null;
-  const row = await db
+  saveIds: readonly (string | null)[]
+): Promise<ReceivedSave[]> {
+  const known = saveIds.filter((id) => id !== null);
+  if (known.length === 0) return [];
+  const { results } = await db
     .prepare(
-      `SELECT revision, created_at FROM gist_revisions
-        WHERE gist_id = ? AND save_id = ? LIMIT 1`
+      `SELECT revision, created_at, save_id FROM gist_revisions
+        WHERE gist_id = ? AND save_id IN (SELECT value FROM json_each(?))`
     )
-    .bind(gistId, saveId)
-    .first<{ revision: string; created_at: number }>();
-  return row === null
-    ? null
-    : { revision: row.revision, createdAt: row.created_at };
+    .bind(gistId, JSON.stringify(known))
+    .all<{ revision: string; created_at: number; save_id: string }>();
+  const byId = new Map(results.map((row) => [row.save_id, row]));
+  const received: ReceivedSave[] = [];
+  for (const id of saveIds) {
+    const row = id === null ? undefined : byId.get(id);
+    if (row === undefined) break;
+    received.push({ revision: row.revision, createdAt: row.created_at });
+  }
+  return received;
 }
 
 /**

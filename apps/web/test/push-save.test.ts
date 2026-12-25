@@ -37,9 +37,9 @@ import {
 import { GistSyncQueue } from "../src/lib/sketches/gist-sync-queue";
 import {
   isPushUser,
-  pushRevision,
+  pushRevisions,
   startPushSync,
-  type PushRevisionInput,
+  type PushRevisionsInput,
   type PushSaveDeps,
 } from "../src/lib/sketches/push-save";
 import {
@@ -217,14 +217,13 @@ const input = (
   files: SketchFiles,
   title = "作品",
   urgent = false
-): PushRevisionInput => ({
+): PushRevisionsInput => ({
   gistId: GIST,
   userId: ALICE,
   authorLogin: "alice",
-  files,
+  runs: [{ files, license: LICENSE }],
   title,
   aiInvolvement: null,
-  license: LICENSE,
   baseRevision,
   urgent,
 });
@@ -237,10 +236,10 @@ async function save(
   urgent?: boolean
 ): Promise<string> {
   vi.setSystemTime(Date.now() + 1000);
-  const result = await pushRevision(deps, input(base, files, title, urgent));
+  const result = await pushRevisions(deps, input(base, files, title, urgent));
   if (result.kind !== "saved")
     throw new Error(`保存が断られた: ${result.kind}`);
-  return result.revision;
+  return result.revisions.at(-1)!;
 }
 
 /** 送り手を起こし、鳴る alarm を鳴らし切る。 */
@@ -383,11 +382,11 @@ describe("1MB 超で読めなかったファイルを残す (#1020)", () => {
 
   it("作者のファイルが残すファイルと同じ名前なら断り、何も書かない", async () => {
     const base = await startWithBig();
-    const result = await pushRevision(
+    const result = await pushRevisions(
       deps,
       input(base, { ...INITIAL, [BIG]: "上書き\n" })
     );
-    expect(result).toEqual({ kind: "kept_conflict", names: [BIG] });
+    expect(result).toEqual({ kind: "kept_conflict", names: [BIG], index: 0 });
     expect(outboxCount()).toBe(0);
     expect(await lastRevision(db, GIST)).toBe(base);
   });
@@ -534,7 +533,7 @@ describe("ファイルが 300 を超える Gist (#1192)", () => {
   });
 });
 
-describe("pushRevision", () => {
+describe("pushRevisions", () => {
   it("受け取った版は、LICENSE とタイトルファイルを添えた一式として順に Gist へ届く", async () => {
     const base = gist.tip();
     await start();
@@ -592,7 +591,7 @@ describe("pushRevision", () => {
     const r1 = await save(base, { "sketch.js": "// 1\n" });
     const before = objects.size;
 
-    const result = await pushRevision(
+    const result = await pushRevisions(
       deps,
       input(base, { "sketch.js": "// x\n" })
     );
@@ -606,8 +605,8 @@ describe("pushRevision", () => {
     const base = gist.tip();
     await start();
     const results = await Promise.all([
-      pushRevision(deps, input(base, { "sketch.js": "// tab A\n" })),
-      pushRevision(deps, input(base, { "sketch.js": "// tab B\n" })),
+      pushRevisions(deps, input(base, { "sketch.js": "// tab A\n" })),
+      pushRevisions(deps, input(base, { "sketch.js": "// tab B\n" })),
     ]);
     const saved = results.filter((result) => result.kind === "saved");
     const conflicts = results.filter((result) => result.kind === "conflict");
@@ -615,7 +614,7 @@ describe("pushRevision", () => {
     expect(conflicts).toEqual([
       {
         kind: "conflict",
-        currentRevision: (saved[0] as { revision: string }).revision,
+        currentRevision: saved[0]?.revisions.at(-1),
       },
     ]);
     expect(outboxCount()).toBe(1);
@@ -629,7 +628,7 @@ describe("pushRevision", () => {
     await start();
     failPut = true;
     await expect(
-      pushRevision(deps, input(base, { "sketch.js": "// 1\n" }))
+      pushRevisions(deps, input(base, { "sketch.js": "// 1\n" }))
     ).rejects.toThrow();
     expect(outboxCount()).toBe(0);
     expect(await lastRevision(db, GIST)).toBe(base);
@@ -637,7 +636,7 @@ describe("pushRevision", () => {
 
   it("同期を始めていない Gist には使わない", async () => {
     await expect(
-      pushRevision(deps, input(gist.tip(), { "sketch.js": "// 1\n" }))
+      pushRevisions(deps, input(gist.tip(), { "sketch.js": "// 1\n" }))
     ).rejects.toThrow();
   });
 });

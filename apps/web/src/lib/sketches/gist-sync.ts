@@ -35,7 +35,7 @@ import {
   type SyncStop,
 } from "./gist-outbox";
 import { rebaseOutbox, type RebaseRefusal } from "./gist-rebase";
-import { getRevision } from "./revision-store";
+import { RevisionReader } from "./revision-store";
 
 /** 同じ作者の Gist へ送る間隔 (#908 の決定 3)。 */
 export const SYNC_INTERVAL_MS = 60_000;
@@ -228,12 +228,13 @@ async function buildBatch(
     due.syncedRevision,
     MAX_SYNC_REVISIONS
   );
+  const reader = new RevisionReader(deps, due.gistId);
   const commits: GitCommit[] = [];
   let bytes = 0;
   // 先端につながる版が無い控えは、組み直せない控えと同じに扱う (送れる順が決まらない)。
   let reason: SyncStop = "mismatch";
   for (const entry of entries) {
-    const files = await getRevision(deps.bucket, due.gistId, entry.revision);
+    const files = await reader.read(entry.revision);
     if (files === null) {
       reason = "missing_copy";
       break;

@@ -14,9 +14,9 @@
 
 import type { GistCommit } from "../github/gist-history";
 
-import type { RevisionEntry } from "./revision-log";
+import { shownAt, type RevisionEntry } from "./revision-log";
 
-/** 一覧の 1 件。台帳の版はコピーを持った時刻、Gist の版はコミット時刻を持つ。 */
+/** 一覧の 1 件。時刻は見せるためのもの。台帳の版は `shownAt`、Gist の版はコミット時刻。 */
 export interface HistoryEntry {
   readonly revision: string;
   readonly createdAt: number;
@@ -166,7 +166,7 @@ export function pickFromWindow(
         visibleThrough === undefined ||
         (visibleThrough !== null && entry.createdAt <= visibleThrough)
     )
-    .map((entry) => ({ revision: entry.revision, createdAt: entry.createdAt }));
+    .map((entry) => ({ revision: entry.revision, createdAt: shownAt(entry) }));
 
   if (visible.length >= limit) {
     return {

@@ -108,10 +108,22 @@ describe("競合したファイルを選んで再開する", () => {
       );
       // 選ばなかった側は、p5stage のコピーからも取り出せる。
       expect(
-        (await getRevision(bench.bucket, GIST, edited))?.["sketch.js"]
+        (
+          await getRevision(
+            { db: bench.db, bucket: bench.bucket },
+            GIST,
+            edited
+          )
+        )?.["sketch.js"]
       ).toBe("// 外\n");
       expect(
-        (await getRevision(bench.bucket, GIST, next[2]!))?.["sketch.js"]
+        (
+          await getRevision(
+            { db: bench.db, bucket: bench.bucket },
+            GIST,
+            next[2]!
+          )
+        )?.["sketch.js"]
       ).toBe("// 3\n");
       expect(
         (await listRevisions(bench.db, GIST, 50)).map((entry) => entry.revision)

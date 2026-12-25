@@ -245,7 +245,7 @@ async function accept(
     db,
     gistId,
     userId,
-    { revision: sha, ...entry },
+    [{ revision: sha, ...entry }],
     options.urgent ?? false
   );
   return { revision: sha, result };

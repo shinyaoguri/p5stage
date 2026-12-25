@@ -26,9 +26,10 @@ import {
 import { advanceRevision } from "./publish";
 import {
   isPushUser,
-  pushRevision,
+  pushRevisions,
   startPushSync,
-  type PushRevisionResult,
+  type PushedRun,
+  type PushRevisionsResult,
   type PushSaveDeps,
 } from "./push-save";
 import type { Sketch } from "./sketch";
@@ -182,52 +183,52 @@ export interface CommitPushedInput {
   readonly sketch: Sketch;
   readonly gistId: string;
   readonly authorLogin: string;
-  readonly files: SketchFiles;
-  readonly license: string;
+  /** 受け取る版。実行した順に 1 つ以上。 */
+  readonly runs: readonly PushedRun[];
   readonly baseRevision: string;
   /** 作者の明示の保存か。急ぎの版にして、送り手を間隔を待たずに起こす (#1017)。 */
   readonly urgent: boolean;
-  /** 保存の ID (#1228)。エディタの保存でなければ省く。 */
-  readonly saveId?: string | null;
 }
 
 /** 版を受け取った結果。受け取れたら、DO を起こした答え (起こせなければ null) も添える。 */
 export type CommitPushedResult =
-  | Exclude<PushRevisionResult, { readonly kind: "saved" }>
-  | (Extract<PushRevisionResult, { readonly kind: "saved" }> & {
+  | Exclude<PushRevisionsResult, { readonly kind: "saved" }>
+  | (Extract<PushRevisionsResult, { readonly kind: "saved" }> & {
+      /** 最後の版。 */
+      readonly revision: string;
       readonly signal: SyncSignal | null;
     });
 
 /**
- * 版を受け取り、配信の版を進め (区切らない — エディタの保存と同じ)、作者の DO を起こす。
+ * 版を受け取り、配信を最後の版まで進め (区切らない — エディタの保存と同じ)、作者の DO を起こす。
  *
  * コピーと台帳・控えへの書き込みの失敗は投げる (版がどこにも無いので、保存を断る)。配信を
  * 進められなかった・DO を起こせなかったときは、版は控えに残っているので保存は成功にする
  * (DO は日次の Cron が起こし直す)。
  */
-export async function commitPushedRevision(
+export async function commitPushedRevisions(
   input: CommitPushedInput
 ): Promise<CommitPushedResult> {
-  const { sketch } = input;
-  const result = await pushRevision(deps(), {
+  const { sketch, runs } = input;
+  const result = await pushRevisions(deps(), {
     gistId: input.gistId,
     userId: sketch.ownerId,
     authorLogin: input.authorLogin,
-    files: input.files,
     title: sketch.title,
     aiInvolvement: sketch.aiInvolvement,
-    license: input.license,
     baseRevision: input.baseRevision,
+    runs,
     urgent: input.urgent,
-    saveId: input.saveId ?? null,
   });
   if (result.kind !== "saved") return result;
+  const revision = result.revisions.at(-1) as string;
   return {
     ...result,
+    revision,
     signal: await deliverPushedRevision(
       sketch,
-      result,
-      input.files,
+      { revision, committedAt: result.committedAt },
+      (runs.at(-1) as PushedRun).files,
       input.urgent
     ),
   };

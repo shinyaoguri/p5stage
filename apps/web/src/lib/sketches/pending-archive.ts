@@ -24,7 +24,7 @@ import type { ZipEntry } from "../archive/zip";
 
 import { archiveFolderName } from "../archive/folder-name";
 import type { UnsyncedRevision } from "./gist-outbox";
-import { getRevision } from "./revision-store";
+import { RevisionReader, type RevisionSource } from "./revision-store";
 import type { Sketch } from "./sketch";
 
 /**
@@ -73,7 +73,7 @@ const MISSING = "読めない (コピーが無いか壊れている)";
 const FAILED = "読めない (一時的な失敗。取り出し直すと読めることがある)";
 
 export interface PendingArchiveInput {
-  readonly content: R2Bucket;
+  readonly source: RevisionSource;
   readonly gistId: string;
   /** 控えの版の全部 (`listUnsyncedRevisions` の順)。番号はこの並びで付ける。 */
   readonly revisions: readonly UnsyncedRevision[];
@@ -85,8 +85,9 @@ export interface PendingArchiveInput {
 export async function* pendingArchiveEntries(
   input: PendingArchiveInput
 ): AsyncGenerator<ZipEntry, void, undefined> {
-  const { content, gistId, revisions, part, folder } = input;
+  const { source, gistId, revisions, part, folder } = input;
   const encoder = new TextEncoder();
+  const reader = new RevisionReader(source, gistId);
   const lines = ["番号\t時刻 (UTC)\t版の ID\tフォルダ\t状態"];
   let unreadable = 0;
 
@@ -96,7 +97,7 @@ export async function* pendingArchiveEntries(
     let files: SketchFiles | null = null;
     let state = MISSING;
     try {
-      files = await getRevision(content, gistId, revision);
+      files = await reader.read(revision);
     } catch (error) {
       console.error("未同期の版を読めませんでした", gistId, revision, error);
       state = FAILED;

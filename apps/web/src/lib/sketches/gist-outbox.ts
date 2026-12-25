@@ -275,7 +275,7 @@ export async function readSyncTip(
     : { syncedRevision: row.synced_revision, pending: row.pending === 1 };
 }
 
-/** 控えの版 1 つ。時刻は台帳に載った時刻。 */
+/** 控えの版 1 つ。時刻は見せるためのもの (`revision-log.ts` の `shownAt`)。 */
 export interface PendingRevision {
   readonly revision: string;
   readonly createdAt: number;
@@ -298,7 +298,7 @@ export async function listPendingBelow(
   if (visibleThrough === null || limit <= 0) return [];
   const { results } = await db
     .prepare(
-      `SELECT r.revision, r.created_at
+      `SELECT r.revision, COALESCE(r.ran_at, r.created_at) AS shown_at
          FROM gist_revisions r
         WHERE r.gist_id = ?1
           AND (r.created_at, r.revision) < (
@@ -311,10 +311,10 @@ export async function listPendingBelow(
         LIMIT ?4`
     )
     .bind(gistId, below, visibleThrough ?? Number.MAX_SAFE_INTEGER, limit)
-    .all<{ revision: string; created_at: number }>();
+    .all<{ revision: string; shown_at: number }>();
   return results.map((row) => ({
     revision: row.revision,
-    createdAt: row.created_at,
+    createdAt: row.shown_at,
   }));
 }
 
@@ -345,79 +345,83 @@ export type AppendResult =
   | "conflict";
 
 /**
- * 版を控えに足す。
+ * 版を控えに足す (親子の順。1 版以上)。**全部足すか、1 つも足さないか**のどちらか (#913)。
  *
- * 親は「控えにある版」か「Gist に届いた先端」で、しかもまだ子を持たないもの、つまり
+ * 先頭の版の親は「控えにある版」か「Gist に届いた先端」で、しかもまだ子を持たないもの、つまり
  * **今の最後の版**に限る。前半を条件に、後半を `(gist_id, parent)` の一意な索引に持たせるので、
- * 2 つのタブが同じ版の上で同時に保存しても 1 文の中で片方だけが通る。控えの行数にも比例しない。
+ * 2 つのタブが同じ版の上で同時に保存しても片方だけが通る。控えの行数にも比例しない。条件に合わなければ
+ * `parent` に NULL を書いて制約違反にし、トランザクションごと取り消す。
+ *
+ * `ledger` は台帳に載せる文 (`recordRevisionStatements`)。同じトランザクションの先に流すので、断った
+ * 保存の版が台帳や版の一覧に現れることは無い。
  *
  * 呼ぶのは**中身を R2 へ書けた後**。コピーの無い版を控えに載せると、送るときに組み直せない。
- *
- * `saveId` は保存の ID (#1228)。控えに載ったのと同じトランザクションで台帳に書く。台帳の行は
- * 控えより先に書くので、行を足すときに書くと、断った保存まで受け取り済みに見える。
+ * `urgent` は最後の版に付ける (送るときは、それより前の版も一緒に届く)。
  */
 export async function appendToOutbox(
   db: D1Database,
   gistId: string,
   userId: number,
-  entry: OutboxEntry,
+  entries: readonly OutboxEntry[],
   urgent: boolean,
-  saveId: string | null = null
+  ledger: readonly D1PreparedStatement[] = []
 ): Promise<AppendResult> {
-  if (!isGitSha(entry.revision) || !isGitSha(entry.parent)) {
+  const head = entries.at(-1);
+  if (head === undefined) throw new Error("控えに載せる版が無い");
+  if (entries.some((e) => !isGitSha(e.revision) || !isGitSha(e.parent))) {
     throw new Error("控えに載せる版の SHA が不正");
   }
-  const insert = db
-    .prepare(
-      `INSERT INTO gist_outbox
-         (gist_id, revision, parent, author_login, committed_at, urgent, extras)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-         FROM gist_sync_state t
-        WHERE t.gist_id = ?1 AND t.user_id = ?8
-          AND (t.synced_revision = ?3
-               OR EXISTS (SELECT 1 FROM gist_outbox p
-                           WHERE p.gist_id = ?1 AND p.revision = ?3))
-       ON CONFLICT DO NOTHING`
-    )
-    .bind(
-      gistId,
-      entry.revision,
-      entry.parent,
-      entry.authorLogin,
-      entry.committedAt,
-      urgent ? 1 : 0,
-      JSON.stringify(entry.extras),
-      userId
-    );
-  const [result] = await db.batch([
-    insert,
-    ...(saveId === null
-      ? []
-      : [
-          db
-            .prepare(
-              `UPDATE gist_revisions SET save_id = ?3
-                WHERE gist_id = ?1 AND revision = ?2 AND save_id IS NULL
-                  AND EXISTS (SELECT 1 FROM gist_outbox o
-                               WHERE o.gist_id = ?1 AND o.revision = ?2)`
-            )
-            .bind(gistId, entry.revision, saveId),
-        ]),
-  ]);
-  if ((result?.meta.changes ?? 0) > 0) return "added";
-
-  // 受け取り済みの版の再送。もう Gist に届いて行が消えていれば、届いた先端と同じになる。
-  const known = await db
-    .prepare(
-      `SELECT 1 AS known FROM gist_sync_state t
-        WHERE t.gist_id = ?1 AND t.user_id = ?3
-          AND (t.synced_revision = ?2
-               OR EXISTS (SELECT 1 FROM gist_outbox o
-                           WHERE o.gist_id = ?1 AND o.revision = ?2))`
-    )
-    .bind(gistId, entry.revision, userId)
-    .first();
-  return known === null ? "conflict" : "duplicate";
+  try {
+    await db.batch([
+      ...ledger,
+      ...entries.map((entry) =>
+        db
+          .prepare(
+            `INSERT INTO gist_outbox
+               (gist_id, revision, parent, author_login, committed_at, urgent, extras)
+             SELECT ?1, ?2,
+                    CASE WHEN EXISTS (
+                           SELECT 1 FROM gist_sync_state t
+                            WHERE t.gist_id = ?1 AND t.user_id = ?8
+                              AND (t.synced_revision = ?3
+                                   OR EXISTS (SELECT 1 FROM gist_outbox p
+                                               WHERE p.gist_id = ?1 AND p.revision = ?3)))
+                         THEN ?3 END,
+                    ?4, ?5, ?6, ?7`
+          )
+          .bind(
+            gistId,
+            entry.revision,
+            entry.parent,
+            entry.authorLogin,
+            entry.committedAt,
+            urgent && entry === head ? 1 : 0,
+            JSON.stringify(entry.extras),
+            userId
+          )
+      ),
+    ]);
+    return "added";
+  } catch (error) {
+    // 条件に合わなかったのか、D1 の不調かを、読み直して分ける。受け取り済みの版の再送なら、控えに
+    // あるか、もう Gist に届いて先端になっている。
+    const known = await db
+      .prepare(
+        `SELECT t.synced_revision = ?2
+                  OR EXISTS (SELECT 1 FROM gist_outbox o
+                              WHERE o.gist_id = ?1 AND o.revision = ?2) AS known
+           FROM gist_sync_state t
+          WHERE t.gist_id = ?1 AND t.user_id = ?3`
+      )
+      .bind(gistId, head.revision, userId)
+      .first<{ known: number }>();
+    if (known === null) return "conflict";
+    if (known.known === 1) return "duplicate";
+    if ((await lastRevision(db, gistId)) !== entries[0]?.parent) {
+      return "conflict";
+    }
+    throw error;
+  }
 }
 
 /**

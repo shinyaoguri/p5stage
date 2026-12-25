@@ -209,7 +209,9 @@ describe("版の ID を引く側", () => {
     ]);
     expect(await lastRevision(bench.db, GIST)).toBe(added);
     // 出した・共有した旧い ID のコピーも、中身のまま残る。
-    expect(await getRevision(bench.bucket, GIST, face)).toEqual(js("// 1\n"));
+    expect(
+      await getRevision({ db: bench.db, bucket: bench.bucket }, GIST, face)
+    ).toEqual(js("// 1\n"));
   });
 
   it("素材の参照は、旧い版と同じ行を共用する", async () => {

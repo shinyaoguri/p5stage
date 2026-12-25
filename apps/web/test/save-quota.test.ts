@@ -120,6 +120,25 @@ describe("reserveGistSave", () => {
     });
   });
 
+  it("まとめて受け取った保存は、版の数だけ数える。入りきらなければ 1 版も数えない (#913)", async () => {
+    const db = asD1(sqlite);
+    const reserve = (at: number, versions: number) =>
+      reserveGistSave(db, USER, at, "push", 10, versions);
+    expect(await reserve(0, 4)).toEqual({ ok: true });
+    expect(await reserve(1000, 4)).toEqual({ ok: true });
+    // あと 2 版。3 版は、最初の 4 版が窓を出れば入る。
+    const wait = (from: number, at: number) => ({
+      ok: false,
+      retryAfterSeconds: (from + HOUR - at) / 1000,
+    });
+    expect(await reserve(2000, 3)).toEqual(wait(0, 2000));
+    // 7 版は、次の 4 版も出るまで入らない。
+    expect(await reserve(2000, 7)).toEqual(wait(1000, 2000));
+    expect(rows(USER)).toBe(2);
+    expect(await reserve(2000, 2)).toEqual({ ok: true });
+    expect(await reserve(HOUR, 4)).toEqual({ ok: true });
+  });
+
   it("利用者ごとに数える", async () => {
     const db = asD1(sqlite);
     for (let i = 0; i < 3; i += 1)

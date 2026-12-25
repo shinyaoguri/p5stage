@@ -51,7 +51,7 @@ import {
 import { mergeSketchFiles } from "./merge-files";
 import { recordRevisionAlias } from "./revision-aliases";
 import { recordRevisionStatements } from "./revision-log";
-import { getRevision, putRevision } from "./revision-store";
+import { putRevision, RevisionReader } from "./revision-store";
 
 /**
  * 1 回で付け直す版の数。1 回の push で送る数 (`MAX_SYNC_REVISIONS`) と同じ。これより多く
@@ -231,12 +231,13 @@ export async function findCommonRevision(
 
 /** 控えの版 1 つを読み、組み直した SHA が控えと合うことを確かめる。 */
 export async function readLocal(
-  input: Pick<RebaseInput, "bucket" | "gistId" | "userId">,
+  userId: number,
+  reader: RevisionReader,
   entry: OutboxEntry
 ): Promise<SplitFiles | "missing_copy" | "mismatch"> {
-  const files = await getRevision(input.bucket, input.gistId, entry.revision);
+  const files = await reader.read(entry.revision);
   if (files === null) return "missing_copy";
-  const commit = await buildRevisionCommit(input.userId, files, entry).catch(
+  const commit = await buildRevisionCommit(userId, files, entry).catch(
     () => null
   );
   if (commit?.sha !== entry.revision) return "mismatch";
@@ -246,6 +247,7 @@ export async function readLocal(
 /** 控えの版 1 つを `parent` の上へ組み直し、コピーを R2 へ書く。 */
 async function rebaseOne(
   input: RebaseInput,
+  reader: RevisionReader,
   state: SyncState,
   entry: OutboxEntry,
   parent: string,
@@ -254,7 +256,7 @@ async function rebaseOne(
 ): Promise<
   RebasedRevision | Extract<RebaseResult, { kind: "refused" | "broken" }>
 > {
-  const local = await readLocal(input, entry);
+  const local = await readLocal(input.userId, reader, entry);
   if (typeof local === "string") return { kind: "broken", reason: local };
   const merged = mergeSketchFiles({
     base: base.files,
@@ -454,6 +456,19 @@ function replaceStatements(
         timeOf(revision)
       )
     ),
+    // 実行した時刻も引き継ぐ (#913)。中身は版ごとに書き直したので、組は引き継がない。
+    db
+      .prepare(
+        `UPDATE gist_revisions
+            SET ran_at = v.ran_at
+           FROM json_each(?2) AS m
+           JOIN gist_revisions v
+             ON v.gist_id = ?1 AND v.revision = json_extract(m.value, '$.from')
+          WHERE gist_revisions.gist_id = ?1
+            AND gist_revisions.revision = json_extract(m.value, '$.to')
+            AND v.ran_at IS NOT NULL`
+      )
+      .bind(gistId, map),
     // 作者の最新と作品の顔が付け直した版なら、新しい ID へ移す。区切りの境は時刻が同じなので
     // 動かさない。UPDATE の右辺は書き換える前の列を読む。
     db
@@ -521,11 +536,20 @@ export async function rebaseOutbox(input: RebaseInput): Promise<RebaseResult> {
   const remoteFiles = split(remote.files, null).files;
   await putRevision(input.bucket, gistId, remoteTip, remoteFiles);
 
+  const reader = new RevisionReader(input, gistId);
   const rebased: RebasedRevision[] = [];
   for (let attempt = 1; ; attempt += 1) {
     for (const entry of entries.slice(rebased.length)) {
       const parent = rebased.at(-1)?.to ?? remoteTip;
-      const next = await rebaseOne(input, state, entry, parent, base, remote);
+      const next = await rebaseOne(
+        input,
+        reader,
+        state,
+        entry,
+        parent,
+        base,
+        remote
+      );
       if ("kind" in next) return next;
       rebased.push(next);
     }
