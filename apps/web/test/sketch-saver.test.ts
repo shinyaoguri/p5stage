@@ -1140,6 +1140,7 @@ describe("編集元の版 (#664)", () => {
       files: FILES,
       baseRevision: GIST.revision,
       saveId: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
+      ageMs: expect.any(Number) as unknown,
       urgent: true,
     });
   });
@@ -1277,6 +1278,7 @@ describe("断られた自動保存の送り直し (#664 / #665)", () => {
       files: run,
       baseRevision: "beef5678",
       saveId: (calls[0]?.body as { saveId: string }).saveId,
+      ageMs: expect.any(Number) as unknown,
     });
     expect(saver.hasUnsentChanges).toBe(true);
   });
@@ -1358,7 +1360,7 @@ describe("GitHub のレート制限で断られたとき (#705)", () => {
 
     api.refuse = false;
     // ページが隠れると予約は捨てられるが、待ちの明けの送信は残る。
-    saver.cancelScheduled();
+    saver.leave();
     await vi.advanceTimersByTimeAsync(90_000);
 
     expect(calls).toHaveLength(2);

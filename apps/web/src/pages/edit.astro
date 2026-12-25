@@ -1906,6 +1906,9 @@ const presencePingMs = presenceTiming(
       onViewers: (viewers) => {
         broadcastIndicator.setViewers(viewers);
         shareMenu.update({ viewers });
+        // 見ている人がいる間は、実行した版を溜めずに送る (#913)。ライブを選んでいるのに数が
+        // 分からない間 (繋ぎ直しなど) は、いるものとして扱う。
+        saver.setWatched(viewers === null ? liveWanted : viewers > 0);
       },
       onReactionsSetting: (enabled) => reactionsToggle.setEnabled(enabled),
       onReaction: (reaction) => reactionFeed.show(reaction),
@@ -2132,10 +2135,10 @@ const presencePingMs = presenceTiming(
       // 着地していない分だけを localStorage へ同期で逃がし、次の起動で採る。
       settingsSaver.rescue();
       void draftSaver.flush();
-      // Gist への保存はラウンドトリップが要るので、離脱間際に始めても着地しない。実行した版は
-      // 端末の列に残っていて、戻ったとき (下の `resume`) か次に開いたときに送る (#1228)。
-      saver.cancelScheduled();
-      // 名前も同じ理由で送り切れない。次に開いたときは下書きの名前が出る。
+      // 溜めている版を送る (#913)。間に合わなかった分は端末の列に残っていて、戻ったとき
+      // (下の `resume`) か次に開いたときに送る (#1228)。
+      saver.leave();
+      // 名前は Gist への書き込みを待つので、離れる間際に送り始めても着地しない。次に開いたときは下書きの名前が出る。
       titleSaver.cancelScheduled();
     };
     window.addEventListener("pagehide", flushAll);
@@ -2246,9 +2249,11 @@ const presencePingMs = presenceTiming(
       // 移る前に編集の回を区切る (#679 / ADR 0108)。区切りが付くまで作品ページには前の顔が
       // 出るので、待たずに移ると作者自身が自分の保存を見られない。書き込みと同じ期限で待つ。
       const sketchId = exitSketchId;
-      leaveAfterFlush(pageExit, null, () =>
-        sketchId === null ? Promise.resolve() : sealEditSession(sketchId)
-      );
+      // 溜めている版 (#913) は、区切る前に送る。
+      leaveAfterFlush(pageExit, null, async () => {
+        await saver.settled();
+        if (sketchId !== null) await sealEditSession(sketchId);
+      });
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") flushAll();

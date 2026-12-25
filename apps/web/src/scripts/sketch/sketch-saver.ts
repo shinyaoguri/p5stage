@@ -20,6 +20,9 @@
  * 引き継ぐ (`restoreRuns`)。版ごとの ID を添えて送るので、応答だけが失われた版を送り直しても
  * 重ならない。
  *
+ * Gist へ後から送る作品では、続けて実行した分を 30 秒ごとに 1 組で送る (`run-group.ts` — #913 /
+ * ADR 0913)。明示の保存・離れるとき・ライブを見ている人がいるときは待たない。
+ *
  * GitHub のレート制限で断られたら、明けるまで**どちらも送らない** (#705)。制限中に
  * 送り続けると、その人だけでなく連携 (OAuth App) ごと締め出されうる。p5stage の
  * 利用者ごとの保存の上限 (`save-quota.ts` — #960) で断られたときも同じように待つ。
@@ -30,7 +33,7 @@
  * 未同期の版が残る間は、止まっていないかを間を空けて確かめ直す (`save-sync.ts`)。
  */
 
-import type { SketchFiles } from "@p5stage/shared";
+import { fileByteLength, type SketchFiles } from "@p5stage/shared";
 
 import { enqueueRun, type QueuedRun } from "./run-queue";
 import type { RunLane } from "./run-journal";
@@ -46,6 +49,11 @@ import {
 import type { ListingHold } from "../../lib/sketches/fingerprint";
 import { mergeSketchFiles } from "../../lib/sketches/merge-files";
 import {
+  encodeRunGroup,
+  groupSize,
+  MAX_GROUP_RUNS,
+} from "../../lib/sketches/run-group";
+import {
   GIST_SAVE_LIMIT,
   PUSH_SAVE_LIMIT,
 } from "../../lib/sketches/save-quota";
@@ -56,6 +64,17 @@ import { readListingHold } from "./visibility-change";
 
 /** 実行してから送り始めるまで。続けて実行しても延ばさない。 */
 const AUTO_SAVE_DELAY_MS = 1500;
+
+/**
+ * まとめて送る間隔 (#913)。前に送り始めてからこれだけたてば、続けて実行していても送る。
+ */
+const GROUP_INTERVAL_MS = 30_000;
+
+/**
+ * ページを離れるときに `keepalive` を付ける本文の大きさの上限 (バイト)。ブラウザは飛んでいる分の合計が
+ * 64 KiB を超えると断る。超える分は普通に送り、間に合わなければ次に開いたときに送り直す。
+ */
+const KEEPALIVE_MAX_BYTES = 60_000;
 
 /** 通信の失敗とサーバーの不調の後、送り直すまでの間隔。続けて失敗したら倍々に延ばす (#1228)。 */
 const RETRY_FIRST_MS = 5000;
@@ -106,6 +125,36 @@ function refusesContent(status: number, code: string | null): boolean {
     status === 422 ||
     (status === 400 && code !== "revision_required")
   );
+}
+
+/**
+ * まとめて送ったのを断られ、1 版ずつ送り直すか (#913)。口の無い古いサーバー・まとめて受け取れない
+ * 作品・大きすぎる組と、中身を受け取れないがどの版かを言わなかったとき。本当に作品が無い・権限が
+ * 無いなら、1 版ずつでも同じ答えが返る。
+ */
+function refusesGroup(status: number, failure: SaveFailure): boolean {
+  return (
+    status === 404 ||
+    status === 405 ||
+    failure.code === "batch_unavailable" ||
+    (failure.runId === null && refusesContent(status, failure.code))
+  );
+}
+
+/**
+ * まとめて送った版のうち、受け取られたもの (先頭から続く分だけ — #913)。送り直しで、前の要求が
+ * 途中の版までを受け取り済みのときは一部になる。読めなければ空。
+ */
+function receivedRuns(
+  group: readonly QueuedRun[],
+  revisions: unknown
+): readonly QueuedRun[] {
+  if (!Array.isArray(revisions)) return [];
+  const ids = revisions.map(
+    (item: unknown) => (item as { id?: unknown } | null)?.id
+  );
+  const end = group.findIndex((run, index) => ids[index] !== run.id);
+  return end === -1 ? group : group.slice(0, end);
 }
 
 export type SaveStatus =
@@ -339,14 +388,28 @@ export class SketchSaver {
    */
   #restoredOnly = false;
   #timer: ReturnType<typeof setTimeout> | null = null;
+  /** `#timer` が鳴る時刻。 */
+  #timerAt = 0;
   #inFlight: Promise<void> | null = null;
   /**
    * 受け取られるまでの版 (#1228)。先頭から順に送り、受け取られたら外す。先頭の版の編集元が
    * `#gist.revision`。
    */
   #queue: readonly QueuedRun[] = [];
-  /** 送っている版の ID。送っていなければ null。 */
+  /** 送っている版 (まとめて送るときは、その最後の版) の ID。送っていなければ null。 */
   #sendingId: string | null = null;
+  /**
+   * ここまでは間隔を待たずに送る、と決めた版の ID (#913。`#flush`)。列に残っている間だけ効く。
+   */
+  #flushId: string | null = null;
+  /** 前に送り始めた時刻 (#913)。今の作品でまだ送っていなければ null。 */
+  #lastSentAt: number | null = null;
+  /** ライブを見ている人がいるか (#913)。いる間は溜めない。 */
+  #watched = false;
+  /** サーバーがまとめて受け取れないと答えた (#913)。この作品を開いている間は 1 版ずつ送る。 */
+  #oneByOne = false;
+  /** ページを離れようとしているか (#913)。送る要求を、ページが消えても続くようにする。 */
+  #leaving = false;
   /**
    * 最初の保存 (Gist を作る) を本人が頼んだときの値。立っている間だけ、Gist の無い作品の列を
    * 送る。済むか失敗したら下ろす — 自動では作らない (ADR 0010 決定 5)。
@@ -452,7 +515,7 @@ export class SketchSaver {
     this.#held = held;
     this.#setQueue(runs);
     this.#emit("dirty");
-    void this.#drain();
+    void this.#flush();
   }
 
   /**
@@ -564,8 +627,7 @@ export class SketchSaver {
   resend(): Promise<void> {
     if (this.#status === "frozen" || this.#conflicted) return Promise.resolve();
     if (this.#queue.length === 0) return this.saveNow();
-    this.#clearTimer();
-    return this.#drain();
+    return this.#flush();
   }
 
   /**
@@ -581,8 +643,8 @@ export class SketchSaver {
     }
     if (!sameSketchFiles(head.files, files)) return false;
     this.#conflicted = false;
-    this.#land(head, { ...this.#gist, revision, committedAt: null });
-    void this.#drain();
+    this.#land([head], { ...this.#gist, revision, committedAt: null });
+    void this.#flush();
     return true;
   }
 
@@ -602,8 +664,12 @@ export class SketchSaver {
    * 失敗しても投げない。送り始める前と制限の待ちは待たない — どちらも送っていない変更として
    * 残り、`hasUnsentChanges` が言う。長い列は途中で待つのをやめる。残りは端末にあり、読み直した
    * 後に続きから送る (#1228)。
+   *
+   * まとめて送る作品では、溜めている版があればここで送り始める (#913)。溜める間は長く、送って
+   * いない変更として扱うと、読み直すたびに確かめることになる。
    */
   async settled(): Promise<void> {
+    if (this.#sync !== null) void this.#flush();
     if (this.#inFlight === null) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<void>((resolve) => {
@@ -669,11 +735,53 @@ export class SketchSaver {
       this.#holdForRateLimit();
       return;
     }
+    // 送っている間に足した分は、その流れの続きが送る。
     if (this.#inFlight !== null) return;
-    this.#timer ??= setTimeout(() => {
+    this.#schedule(Math.max(AUTO_SAVE_DELAY_MS, this.#waitMs()));
+  }
+
+  /** 送り始める予約を入れる。先に入っている予約の方が早ければ、そのままにする。 */
+  #schedule(delayMs: number): void {
+    const at = Date.now() + delayMs;
+    if (this.#timer !== null && this.#timerAt <= at) return;
+    this.#clearTimer();
+    this.#timerAt = at;
+    this.#timer = setTimeout(() => {
       this.#timer = null;
-      void this.#drain();
-    }, AUTO_SAVE_DELAY_MS);
+      void this.#flush();
+    }, delayMs);
+  }
+
+  /**
+   * 列の先頭を送るまで、あと何ミリ秒溜めるか (#913)。
+   *
+   * 溜めるのは Gist へ後から送る作品だけ。直接書く作品は 1 版ごとに Gist への書き込みが要り、
+   * まとめられない。
+   */
+  #waitMs(): number {
+    if (this.#sync === null || this.#watched || this.#oneByOne) return 0;
+    if (this.#lastSentAt === null) return 0;
+    if (this.#queue.some((run) => run.explicit || run.id === this.#flushId)) {
+      return 0;
+    }
+    // 1 組に入る分が溜まったら、時間を待たない。
+    if (
+      this.#queue.length >= MAX_GROUP_RUNS ||
+      groupSize(this.#queue) < this.#queue.length
+    ) {
+      return 0;
+    }
+    return Math.max(0, this.#lastSentAt + GROUP_INTERVAL_MS - Date.now());
+  }
+
+  /**
+   * ライブを見ている人がいるかが変わった (#913)。見ている人の画面は保存した版を追っているので、
+   * いる間は溜めない。来た時点で、溜まっている分も送る。
+   */
+  setWatched(watched: boolean): void {
+    if (this.#watched === watched) return;
+    this.#watched = watched;
+    if (watched && !this.#rateLimited()) void this.#flush();
   }
 
   /**
@@ -768,6 +876,7 @@ export class SketchSaver {
    */
   saveNow(meta: SketchMeta | null = null): Promise<void> {
     this.#clearTimer();
+    this.#leaving = false;
     if (this.#status === "frozen") return Promise.resolve();
     // 作者が送ると決めた。外した実行の中身も、変わっていればこの保存に入る (#959)。
     // 答えを待っている実行も、この保存が送る中身より古い。
@@ -790,18 +899,25 @@ export class SketchSaver {
       this.#holdForRateLimit();
       return Promise.resolve();
     }
-    return this.#drain();
+    return this.#flush();
   }
 
   /**
-   * 送り始める前の自動保存を止める。ページを離れるときなど。列は端末に残っているので、
-   * 戻ったとき (`resume`) か、次に開いたときに送る。
+   * ページを離れる・隠す。
+   *
+   * Gist へ後から送る作品では、溜めている版をすぐ送る (#913)。受け取られるかを見届けられなくても、
+   * 列は端末に残っていて、同じ ID で送り直すので版は重ならない。直接書く作品では、送り始める前の
+   * 自動保存を止める。GitHub への書き込みを挟むので、離れる間際に始めても着地しない。どちらも、
+   * 残った分は戻ったとき (`resume`) か次に開いたときに送る。
    *
    * レート制限が明けるのを待つ送信 (#705) と、通信の失敗の後の送り直しは止めない。ページを
    * 一度隠しただけで、「自動で保存します」と言った保存が無くなってしまう。
    */
-  cancelScheduled(): void {
+  leave(): void {
     this.#clearTimer();
+    if (this.#sync === null) return;
+    this.#leaving = true;
+    void this.#flush();
   }
 
   /**
@@ -809,9 +925,9 @@ export class SketchSaver {
    * 呼ぶ。送るものが無い・送れない状態なら何もしない。
    */
   resume(): void {
+    this.#leaving = false;
     if (this.#gist === null || this.#rateLimited()) return;
-    this.#clearTimer();
-    void this.#drain();
+    void this.#flush();
   }
 
   #clearTimer(): void {
@@ -854,6 +970,9 @@ export class SketchSaver {
     this.#queue = [];
     this.#creating = null;
     this.#held = false;
+    this.#flushId = null;
+    this.#lastSentAt = null;
+    this.#oneByOne = false;
   }
 
   /** 列を今送ってよいか。 */
@@ -869,9 +988,16 @@ export class SketchSaver {
     );
   }
 
+  /** 今ある列を、溜めずに最後まで送る。 */
+  #flush(): Promise<void> {
+    this.#clearTimer();
+    this.#flushId = this.#queue.at(-1)?.id ?? null;
+    return this.#drain();
+  }
+
   /**
-   * 列を先頭から 1 版ずつ送る。同時に 2 本は走らせない — 前の版の答えが、次の版の編集元に
-   * なる。走っている間に足された版も、同じ流れが続けて送る。
+   * 列を先頭から順に送る。同時に 2 本は走らせない — 前の答えが、次に送る版の編集元になる。
+   * 走っている間に足された版も、同じ流れが続けて送る (溜める間なら予約を入れて終える)。
    */
   #drain(): Promise<void> {
     if (this.#inFlight !== null) return this.#inFlight;
@@ -885,26 +1011,88 @@ export class SketchSaver {
 
   async #sendAll(): Promise<void> {
     while (this.#sendable()) {
-      const [head] = this.#queue;
-      if (head === undefined) return;
-      this.#sendingId = head.id;
-      const next = await this.#send(head);
+      const wait = this.#waitMs();
+      if (wait > 0) {
+        this.#schedule(wait);
+        this.#emit("dirty");
+        return;
+      }
+      const group = this.#nextGroup();
+      this.#sendingId = group.at(-1)?.id ?? null;
+      this.#lastSentAt = Date.now();
+      const next = await this.#send(group);
       this.#sendingId = null;
       if (next === "stop") return;
     }
   }
 
+  /** 次に送る版。Gist へ後から送る作品では、列の先頭から 1 組に入るだけ (#913)。 */
+  #nextGroup(): readonly QueuedRun[] {
+    const count =
+      this.#sync === null || this.#gist === null || this.#oneByOne
+        ? 1
+        : groupSize(this.#queue);
+    return this.#queue.slice(0, count);
+  }
+
   /**
-   * 1 版を送る。続きを送ってよければ `next`。間に別の作品へ切り替わっていたときも `next` を
+   * 版を送る。1 版だけなら今までの口、2 版以上ならまとめて受け取る口 (#913) へ。
+   *
+   * 編集元の版 (#664) を添える。初回 (Gist がまだ無い) は比べる版が無い。明示の保存は、Gist へ
+   * 後から送る作品で間隔を待たずに送ってもらう (`urgent` — #1017)。ID は送り直しを見分ける (#1228)。
+   */
+  #request(sketchId: string, group: readonly QueuedRun[]): Promise<Response> {
+    const path = `/api/sketches/${encodeURIComponent(sketchId)}`;
+    const headers = { "Content-Type": "application/json" };
+    const [first] = group as readonly [QueuedRun, ...QueuedRun[]];
+    const { files, id, ranAt, explicit } = first;
+    if (this.#gist === null) {
+      return fetch(`${path}/files`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ files }),
+      });
+    }
+    const baseRevision = this.#gist.revision;
+    const now = Date.now();
+    const many = group.length > 1;
+    const body = JSON.stringify(
+      many
+        ? encodeRunGroup(
+            baseRevision,
+            group,
+            group.some((run) => run.explicit),
+            now
+          )
+        : {
+            files,
+            baseRevision,
+            saveId: id,
+            ageMs: Math.max(0, now - ranAt),
+            ...(explicit ? { urgent: true } : {}),
+          }
+    );
+    return fetch(`${path}/${many ? "runs" : "files"}`, {
+      method: many ? "POST" : "PUT",
+      headers,
+      body,
+      ...(this.#leaving && fileByteLength(body) <= KEEPALIVE_MAX_BYTES
+        ? { keepalive: true }
+        : {}),
+    });
+  }
+
+  /**
+   * 1 組を送る。続きを送ってよければ `next`。間に別の作品へ切り替わっていたときも `next` を
    * 返し、切り替えた先の列があれば続けて送る。
    */
-  async #send(head: QueuedRun): Promise<"next" | "stop"> {
+  async #send(group: readonly QueuedRun[]): Promise<"next" | "stop"> {
     const generation = this.#generation;
-    const { files } = head;
+    const last = group.at(-1);
     this.#emit("saving");
-    // 列の最後の版なら、画面の中身と違う分だけが送っていない変更として残る (#665)。
-    if (this.#queue.at(-1) === head) {
-      this.#dirty = !sameSketchFiles(files, this.#getFiles());
+    // 列の最後の版まで送るなら、画面の中身と違う分だけが送っていない変更として残る (#665)。
+    if (last !== undefined && this.#queue.at(-1) === last) {
+      this.#dirty = !sameSketchFiles(last.files, this.#getFiles());
     }
 
     try {
@@ -924,26 +1112,7 @@ export class SketchSaver {
         });
       }
 
-      const response = await fetch(
-        `/api/sketches/${encodeURIComponent(sketchId)}/files`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          // 編集元の版 (#664)。初回 (Gist がまだ無い) は比べる版が無い。明示の保存は、
-          // Gist へ後から送る作品で間隔を待たずに送ってもらう (`urgent` — #1017)。
-          // `saveId` は送り直しを見分ける ID (#1228)。
-          body: JSON.stringify(
-            this.#gist === null
-              ? { files }
-              : {
-                  files,
-                  baseRevision: this.#gist.revision,
-                  saveId: head.id,
-                  ...(head.explicit ? { urgent: true } : {}),
-                }
-          ),
-        }
-      );
+      const response = await this.#request(sketchId, group);
 
       // 通信の間に別の作品へ切り替わっていたら、この結果は今の状態ではない。ただし
       // レート制限と保存の上限は利用者に掛かるので、切り替わっていても覚える
@@ -959,13 +1128,24 @@ export class SketchSaver {
           this.#startRateLimit(response.headers.get("Retry-After"), limited);
         }
         if (generation !== this.#generation) return "next";
-        return this.#refused(head, response.status, failure, limited !== null);
+        if (group.length > 1 && refusesGroup(response.status, failure)) {
+          this.#oneByOne = true;
+          return "next";
+        }
+        const refused = group.find((run) => run.id === failure.runId);
+        return this.#refused(
+          refused ?? group[0],
+          response.status,
+          failure,
+          limited !== null
+        );
       }
 
       const body = (await response.json()) as {
         gist?: unknown;
         sketch?: unknown;
         sync?: unknown;
+        revisions?: unknown;
       };
       if (generation !== this.#generation) return "next";
       // 2xx でも、できた版が読めなければ保存できたとは言わない (#833)。言うと下書きが
@@ -973,7 +1153,9 @@ export class SketchSaver {
       // またいで応答の形が変わったときや、保存のエンドポイントでないものが答えたときにあたる。
       // 本当は書けていたなら、読み直した後の送り直しが ID で受け取り済みと分かる (#1228)。
       const gist = readSavedGist(body.gist);
-      if (gist === null) {
+      const received =
+        group.length > 1 ? receivedRuns(group, body.revisions) : group;
+      if (gist === null || received.length === 0) {
         this.#fail(UNCONFIRMED_SAVE_MESSAGE);
         this.#abandonCreation();
         return "stop";
@@ -985,7 +1167,7 @@ export class SketchSaver {
         this.#onListingHold?.(readListingHold(body.sketch));
       }
       this.#limitStreak = 0;
-      this.#land(head, gist);
+      this.#land(received, gist);
       return "next";
     } catch {
       if (generation !== this.#generation) return "next";
@@ -994,27 +1176,29 @@ export class SketchSaver {
     }
   }
 
-  /** 版が受け取られた。列から外し、その版を次の編集元にする。 */
-  #land(head: QueuedRun, gist: SavedGist): void {
+  /** 版が受け取られた (列の先頭から。1 つ以上)。列から外し、最後の版を次の編集元にする。 */
+  #land(received: readonly QueuedRun[], gist: SavedGist): void {
+    const files = received.at(-1)?.files ?? null;
     // 保存の間に同じタブの名前の書き戻しが版を進めていれば、新しい世代の方を残す (#778)。
     this.#gist = newerGist(this.#gist, gist);
     this.#creating = null;
     this.#retryDelay = RETRY_FIRST_MS;
     this.#savedAt = Date.now();
     // 着地に渡すのは、この版が送った中身 (#334)。
-    this.#savedFiles = head.files;
+    this.#savedFiles = files;
     // 送った中身が新しい版の中身。次の競合はここを基準に突き合わせる (#664)。
-    this.#baseFiles = head.files;
-    this.#setQueue(this.#queue.filter((run) => run.id !== head.id));
+    this.#baseFiles = files;
+    const landed = new Set(received.map((run) => run.id));
+    this.#setQueue(this.#queue.filter((run) => !landed.has(run.id)));
     this.#emit("saved");
   }
 
   /**
    * 断られた。版を列に残すか外すかを決め、理由を状態に出す。制限・同意・食い違いは、それが
-   * 済むまで `#sendable` が止める。
+   * 済むまで `#sendable` が止める。`refused` は、中身を受け取れないと言われた版。
    */
   #refused(
-    head: QueuedRun,
+    refused: QueuedRun | undefined,
     status: number,
     failure: SaveFailure,
     limited: boolean
@@ -1050,7 +1234,7 @@ export class SketchSaver {
       return "stop";
     }
     if (refusesContent(status, failure.code)) {
-      this.#setQueue(this.#queue.filter((run) => run.id !== head.id));
+      this.#setQueue(this.#queue.filter((run) => run !== refused));
       this.#fail(failure.message);
       return "next";
     }
@@ -1077,7 +1261,7 @@ export class SketchSaver {
     this.#clearRetry();
     this.#retryTimer = setTimeout(() => {
       this.#retryTimer = null;
-      void this.#drain();
+      void this.#flush();
     }, this.#retryDelay);
     this.#retryDelay = Math.min(this.#retryDelay * 2, RETRY_MAX_MS);
   }
@@ -1227,8 +1411,7 @@ export class SketchSaver {
   #resumeAfterRateLimit(): void {
     this.#clearRateLimit();
     if (this.#sendable()) {
-      this.#clearTimer();
-      void this.#drain();
+      void this.#flush();
       return;
     }
     // 送るものが無い (保存済みの中身へ戻した・まだ Gist が無い)。待ちの理由だけ下ろす。
@@ -1286,9 +1469,9 @@ export class SketchSaver {
     this.#syncTimer = null;
     const sketchId = this.#sketchId;
     if (sketchId === null || this.#sync === null) return;
-    // 保存が飛んでいれば、その応答が様子を書き直して確かめ直しもやり直す。着地しなかった
-    // (失敗した) ときのために、間隔を延ばして予約だけしておく。
-    if (this.#inFlight !== null) {
+    // 保存が飛んでいるか、溜めている版をこれから送るなら (#913)、その応答が様子を書き直して
+    // 確かめ直しもやり直す。着地しなかった (失敗した) ときのために、間隔を延ばして予約だけしておく。
+    if (this.#inFlight !== null || this.#timer !== null) {
       this.#rewatchSync();
       return;
     }
@@ -1351,6 +1534,8 @@ interface SaveFailure {
   readonly termsVersion: string | null;
   /** 版の食い違い (`revision_conflict`) で断られたときの今の版 (#664)。 */
   readonly currentRevision: string | null;
+  /** まとめて送った版のうち、断られた原因の版の ID (#913)。 */
+  readonly runId: string | null;
 }
 
 /**
@@ -1366,7 +1551,9 @@ async function describeFailure(response: Response): Promise<SaveFailure> {
   const revision = (body as { currentRevision?: unknown } | null)
     ?.currentRevision;
   const currentRevision = typeof revision === "string" ? revision : null;
-  const base = { code, termsVersion, currentRevision };
+  const run = (body as { runId?: unknown } | null)?.runId;
+  const runId = typeof run === "string" ? run : null;
+  const base = { code, termsVersion, currentRevision, runId };
   if (message !== null) return { ...base, message };
   if (termsVersion !== null) {
     return { ...base, message: TERMS_REQUIRED_MESSAGE };

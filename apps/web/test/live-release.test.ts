@@ -965,3 +965,42 @@ it("作者の接続にだけ作者の印が付く", async () => {
   expect((await watch(MEMBER)).tags).toEqual([]);
   expect((await attend()).tags).toEqual([AUTHOR_TAG]);
 });
+
+describe("作者が離れた後に届いた保存 (#913)", () => {
+  const face = () =>
+    sql.prepare("SELECT published_revision AS face FROM sketches").get()?.face;
+  /** 離れる間際に送った版が、作者の接続が切れた後に着く。 */
+  const saveNext = async () => {
+    sql.exec(
+      `INSERT INTO gist_revisions (gist_id, revision, created_at)
+         VALUES ('gist', '${NEXT}', ${Date.now()});
+       UPDATE sketches SET current_revision = '${NEXT}'`
+    );
+    await channel.publish(NEXT, false);
+  };
+
+  it("起きて区切り直し、作者以外にも出す", async () => {
+    OPEN();
+    const guest = await watch(null);
+    const author = await attend();
+    author.close();
+    await channel.webSocketClose(asSocket(author));
+    expect(face()).toBe(EDITING);
+    expect(alarm).toBeNull();
+
+    await saveNext();
+    expect(guest.last("revision")).toMatchObject({ revision: EDITING });
+    expect(alarm).not.toBeNull();
+    await channel.alarm();
+    expect(face()).toBe(NEXT);
+    expect(guest.last("revision")).toMatchObject({ revision: NEXT });
+  });
+
+  it("その間に作者が繋ぎ直していれば、編集の途中として伏せたままにする", async () => {
+    OPEN();
+    await saveNext();
+    await attend();
+    await channel.alarm();
+    expect(face()).toBe(FACE);
+  });
+});
