@@ -16,6 +16,7 @@ import { SKETCH_PARAM } from "../../lib/sketches/content";
 import { DRAFT_ID_PATTERN, DRAFT_PARAM } from "../../lib/sketches/reopen";
 import type { SketchDraft } from "../draft/draft";
 import type { DraftRequest } from "../draft/open-draft";
+import type { RunLane } from "./run-journal";
 import { readSyncView, type SyncView } from "./save-sync";
 import type { SavedGist } from "./sketch-saver";
 import {
@@ -373,6 +374,37 @@ export function preferredActiveFile(files: SketchFiles): string {
   return names.includes(PREFERRED_ACTIVE_FILE)
     ? PREFERRED_ACTIVE_FILE
     : (names[0] ?? PREFERRED_ACTIVE_FILE);
+}
+
+/**
+ * 前に開いたタブが送り切れなかった列 (#1228) がある作品の、手元の最新の中身。
+ *
+ * ふつうは下書きの方が新しい (打つたびに書き、列があるうちは消さない)。下書きを書く前に落ちた・
+ * 別のタブが下書きを書き換えたときに備えて、列の最後の版と比べて新しい方を採る。どちらでも
+ * 編集元はその列の編集元にする — 続きはその上に送られていく。
+ */
+export function draftFromLeftRuns(
+  left: RunLane,
+  draft: SketchDraft | null
+): SketchDraft | null {
+  const baseRevision = left.gist.revision;
+  const last = left.runs.at(-1);
+  if (last === undefined) return draft;
+  if (draft !== null && draft.savedAt >= last.ranAt) {
+    return { ...draft, baseRevision };
+  }
+  const { files } = last;
+  return {
+    files,
+    activeFile:
+      draft !== null && Object.hasOwn(files, draft.activeFile)
+        ? draft.activeFile
+        : preferredActiveFile(files),
+    savedAt: last.ranAt,
+    sketchId: left.sketchId,
+    baseRevision,
+    title: draft?.title ?? null,
+  };
 }
 
 /**

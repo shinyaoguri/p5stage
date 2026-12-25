@@ -1,7 +1,7 @@
 /**
  * 実行のたびの自動保存が送る中身 (#665)。
  *
- * 自動保存は実行から間引いて送る。送るのは**実行した中身**で、間引きの待ちの間に打った
+ * 自動保存は実行の少し後に送る。送るのは**実行した中身**で、送り始めるまでに打った
  * 分は送らない — 履歴は「動かした形」の並びで (ADR 0010)、ライブの観覧者も作者の画面で
  * 動いている中身を受け取る。打った分は下書きに残り、次の実行か明示の保存で送る。
  * 正本は偽 GitHub を直接読んで確かめる (`readGistFiles`)。
@@ -48,7 +48,7 @@ test("実行の後に打った分は自動保存に載らず、下書きに残�
   await replaceEditorContent(page, "// RAN_BEFORE_AUTOSAVE\n");
   // ボタンは動いている間「止める」になるので、ショートカットで実行する。
   await page.keyboard.press("ControlOrMeta+Enter");
-  // 間引きの待ち (1.5 秒) の間に打つ。まだ実行していない。
+  // 送り始める前 (1.5 秒) に打つ。まだ実行していない。
   await replaceEditorContent(page, "// TYPED_AFTER_RUN\n");
   expect((await autosaved).status()).toBe(200);
 
@@ -84,7 +84,7 @@ test("構文エラーのある実行は自動保存せず、直して実行し�
     "data-skipped-run",
     "syntax-error"
   );
-  // 間引きの待ち (1.5 秒) を過ぎても送らない。
+  // 送り始める時刻 (1.5 秒) を過ぎても送らない。
   await page.waitForTimeout(2500);
   expect(puts).toEqual([]);
   expect(
@@ -155,7 +155,7 @@ test.describe("別のタブで復元した下書きの自動保存 (#1057)", () 
       "E2E 別のタブの下書き"
     );
 
-    // 構文の答えを待つ期限 (5 秒) と間引きの待ち (1.5 秒) を過ぎても送らない。
+    // 構文の答えを待つ期限 (5 秒) と送り始める時刻 (1.5 秒) を過ぎても送らない。
     await second.waitForTimeout(7_000);
     expect(puts).toEqual([]);
     await expect(saveButton(second)).toHaveAttribute(
@@ -190,5 +190,116 @@ test.describe("別のタブで復元した下書きの自動保存 (#1057)", () 
     expect((await readGistFiles(page.request, gistId))["sketch.js"]).toContain(
       "UNSENT_IN_FIRST_TAB"
     );
+  });
+});
+
+/**
+ * 受け取られるまでの版を端末に残す (#1228 / ADR 1228)。欠落・重複・順序は偽の時計の通し
+ * (`save-run-order.test.ts`) が見る。ここは実際の IndexedDB と Web Locks で、読み直しと応答の
+ * 喪失をまたげることを見る。
+ */
+test.describe("届く前の版 (#1228)", () => {
+  /** 受け取られた保存の中身を、送った順に集める。 */
+  function collectAccepted(page: Page, id: string): string[] {
+    const accepted: string[] = [];
+    page.on("response", (response) => {
+      const request = response.request();
+      if (
+        request.method() !== "PUT" ||
+        !request.url().endsWith(`/api/sketches/${id}/files`) ||
+        !response.ok()
+      ) {
+        return;
+      }
+      const body = request.postDataJSON() as { files: Record<string, string> };
+      accepted.push((body.files["sketch.js"] ?? "").trim());
+    });
+    return accepted;
+  }
+
+  /** 端末に残っている、受け取られていない版の数。 */
+  const storedRuns = (page: Page) =>
+    page.evaluate(
+      () =>
+        new Promise<number>((resolve, reject) => {
+          const opening = indexedDB.open("p5stage-runs", 1);
+          opening.onerror = () => reject(new Error("端末の置き場を開けない"));
+          // 画面より先に開いた。空の DB を作り残すと、画面が置き場を作れなくなる。
+          opening.onupgradeneeded = () => opening.transaction?.abort();
+          opening.onsuccess = () => {
+            const db = opening.result;
+            const count = db.transaction("runs").objectStore("runs").count();
+            count.onsuccess = () => {
+              db.close();
+              resolve(count.result);
+            };
+          };
+        })
+    );
+
+  async function runCode(page: Page, code: string): Promise<void> {
+    await replaceEditorContent(page, `${code}\n`);
+    await page.keyboard.press("ControlOrMeta+Enter");
+  }
+
+  test("通信が切れている間の版は、読み直した後に実行した順で送る", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "E2E 届く前の版", "unlisted");
+    const gistId = await gistIdOf(page, id);
+    const accepted = collectAccepted(page, id);
+
+    const files = `**/api/sketches/${id}/files`;
+    await page.route(files, (route) =>
+      route.request().method() === "PUT" ? route.abort() : route.fallback()
+    );
+    for (const [index, code] of ["// ONE", "// TWO", "// THREE"].entries()) {
+      await runCode(page, code);
+      await expect.poll(() => storedRuns(page)).toBe(index + 1);
+    }
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "error");
+    expect(accepted).toEqual([]);
+
+    await page.unroute(files);
+    await page.reload();
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect.poll(() => accepted).toEqual(["// ONE", "// TWO", "// THREE"]);
+    await expect(page.locator("#editor")).toContainText("// THREE");
+    await expect(page.locator("#save-conflict-banner")).toBeHidden();
+    expect((await readGistFiles(page.request, gistId))["sketch.js"]).toBe(
+      "// THREE\n"
+    );
+    await expect.poll(() => storedRuns(page)).toBe(0);
+  });
+
+  test("応答だけが失われても、競合と言わずに続きを送る", async ({ page }) => {
+    await openEditor(page);
+    await login(page);
+    const id = await saveNewSketch(page, "E2E 失われた応答", "unlisted");
+    const gistId = await gistIdOf(page, id);
+
+    let lost = 0;
+    await page.route(`**/api/sketches/${id}/files`, async (route) => {
+      if (route.request().method() !== "PUT" || lost > 0) {
+        return route.fallback();
+      }
+      lost += 1;
+      // サーバーは受け取る。画面には届かない。
+      expect((await route.fetch()).ok()).toBe(true);
+      return route.abort();
+    });
+    await runCode(page, "// RECEIVED");
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "error");
+    await runCode(page, "// NEXT");
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect
+      .poll(
+        async () => (await readGistFiles(page.request, gistId))["sketch.js"]
+      )
+      .toBe("// NEXT\n");
+    await expect(page.locator("#save-conflict-banner")).toBeHidden();
+    expect(lost).toBe(1);
   });
 });
