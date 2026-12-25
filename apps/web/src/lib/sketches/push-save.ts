@@ -50,10 +50,11 @@ export interface PushSaveDeps {
 
 /**
  * push の経路で受ける利用者か。`GIST_PUSH_USER_IDS` はカンマ区切りの GitHub の利用者 ID
- * (#1014)。空・未設定なら誰も載らない (本番の既定)。
+ * (#1014)。空・未設定なら誰も載らない (本番の既定)。`*` だけなら全員 (#909)。
  */
 export function isPushUser(list: string | undefined, userId: number): boolean {
   if (list === undefined) return false;
+  if (list.trim() === "*") return true;
   return list
     .split(",")
     .map((value) => value.trim())

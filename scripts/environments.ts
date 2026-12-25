@@ -216,6 +216,9 @@ export function checkEnvironments(configs: Environments) {
       target + " preview"
     );
 
+    const push = production.web.vars.GIST_PUSH_USER_IDS;
+    const productionPush =
+      push === undefined ? {} : { GIST_PUSH_USER_IDS: push };
     const data =
       target === "dev"
         ? isolatedData(web, production.web)
@@ -248,9 +251,9 @@ export function checkEnvironments(configs: Environments) {
           ADMIN_GITHUB_IDS: "",
           DEVELOPER_GITHUB_IDS: developers,
           // Gist へのまとめての push は、本番の既定を変える前に Dev の全員で確かめる (#909)。
-          // Beta は本番と同じ作品を保存するので、本番と揃うまで置かない。
+          // Beta は本番と同じ作品を保存するので、本番と同じ値にそろえる (本番に無ければ置かない)。
           ...(target === "beta"
-            ? { BETA_CLOSED: closed, BETA_OPEN: open }
+            ? { BETA_CLOSED: closed, BETA_OPEN: open, ...productionPush }
             : { GIST_PUSH_USER_IDS: developers }),
           PUBLIC_STATS_ORIGIN: "",
           PUBLIC_CF_WEB_ANALYTICS_TOKEN: "",

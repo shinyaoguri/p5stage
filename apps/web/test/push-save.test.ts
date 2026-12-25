@@ -270,6 +270,12 @@ describe("isPushUser", () => {
     expect(isPushUser("", 7)).toBe(false);
     expect(isPushUser(undefined, 7)).toBe(false);
   });
+
+  it("* だけなら全員を push で受ける。ID に混ぜた * は効かない (#909)", () => {
+    expect(isPushUser("*", 7)).toBe(true);
+    expect(isPushUser(" * ", 8)).toBe(true);
+    expect(isPushUser("8,*", 7)).toBe(false);
+  });
 });
 
 describe("startPushSync", () => {
