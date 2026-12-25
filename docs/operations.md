@@ -681,7 +681,8 @@ Dev では開発者 (`DEVELOPER_GITHUB_IDS`) の全員が push の経路で保�
 
 1. `https://dev.p5stage.org` で新しい作品を保存する (初回は PATCH と同じく、その場で Gist ができる)
 2. 中身を変えて実行するのを、間をあけずに 10 回くり返す (続けて実行した版も残る — ADR 1228)。1〜2 分待ち、作品の Gist の Revisions に 10 版が
-   実行した順に並ぶことを見る
+   実行した順に並ぶことを見る。続いた分は 30 秒ごとに 1 組で送る (ADR 0913) ので、ブラウザの開発者ツールのネットワークに
+   `runs` への要求が 1 回か 2 回だけ出る
 3. 中身を変えて保存を押す。待たずに Gist に届くことを見る
 4. GitHub の Gist の画面で別のファイルを足し、エディタで実行する。足したファイルが残ったまま続きが届くことを見る
 5. Cloudflare の Workers Logs (p5stage-web-dev) で `gist-sync` を引く。`"kind":"synced"` が並び、`stopped` と `retry` が

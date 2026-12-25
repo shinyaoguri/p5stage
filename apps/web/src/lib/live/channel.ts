@@ -368,6 +368,11 @@ export class SketchChannel extends DurableObject<Env> {
       }
     }
     if (narrowed) await this.#reconcile();
+    // 作者が離れた後に届いた、編集の回の途中の版 (離れる間際に送った分 — #913)。区切りは作者の接続が
+    // 切れたときに済んでいるので、起きて区切り直す。繋ぎ直してくる分の間を置く。
+    if (!sealed && this.#openAuthors().length === 0) {
+      await this.#armAlarm(Date.now() + presenceTimingFrom(this.env).sweepMs);
+    }
   }
 
   /**

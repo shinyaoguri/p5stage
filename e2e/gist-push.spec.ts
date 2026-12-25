@@ -11,6 +11,7 @@
  *   作者以外に見えず、作者以外が開いて閲覧時の再検証が走っても、後から Gist が追いついても、
  *   表示は巻き戻らない
  * - 待たせていた push を通すと、保存した版が順に Gist へ届く (`LICENSE`・タイトルファイル付き)
+ * - 続けて実行した版は 1 組で送り、出口から移っても閉じても、途中の版まで順に届く (#913)
  * - 作品名の変更も版として届く
  * - 派生は、届く前でも親の最後の版を写す (遅れた Gist を写さない)
  * - 保存のボタンの説明は、待てば届く間も届いた後も同期のことを言わない (#1188)。言うのは作者の
@@ -41,6 +42,7 @@ import {
   type FakePushViewer,
 } from "./fake-github/viewer";
 import {
+  editorModifier,
   login,
   logout,
   openEditor,
@@ -310,6 +312,78 @@ test.describe("Gist へ後から push する保存 (#1014)", () => {
     } finally {
       await anonymous.dispose();
     }
+  });
+
+  test("続けて実行した版は 1 組で送り、出口から移っても閉じても、すべて順に届いて作者以外にも出る (#913)", async ({
+    page,
+    playwright,
+  }) => {
+    test.slow();
+    await openEditor(page);
+    await loginAsPusher(page);
+    const id = await saveNewSketch(page, "E2E まとめて送る", "public");
+    const { gist } = await openedContent(page, id);
+    // 2 回目の保存で、後から送る作品になる。
+    await saveSketchJs(page, "// GROUP_0\n");
+
+    const sent: { path: string; versions: number }[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname.split("/").at(-1) ?? "";
+      if (path !== "runs" && !(path === "files" && request.method() === "PUT"))
+        return;
+      const body = request.postDataJSON() as { runs?: unknown[] };
+      sent.push({ path, versions: body.runs?.length ?? 1 });
+    });
+    const modifier = await editorModifier(page);
+    const run = async (name: string) => {
+      await replaceEditorContent(page, `// ${name}\n`);
+      await page.keyboard.press(`${modifier}+Enter`);
+    };
+    const anonymous = await playwright.request.newContext();
+    const shown = async () => (await head(anonymous, id)) ?? "";
+
+    for (const name of ["GROUP_1", "GROUP_2", "GROUP_3"]) await run(name);
+    // 溜めている間は、保存していない変更があると言う。
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "dirty");
+    expect(sent).toEqual([]);
+    await page.locator("#sketch-page-exit").click();
+    await expect(page.locator(".sketch-page")).toBeVisible();
+    expect(sent).toEqual([{ path: "runs", versions: 3 }]);
+    const exited = (await openedContent(page, id)).gist.revision;
+    expect(await shown()).toBe(exited);
+
+    // もう一度開いて実行し、送る前に閉じる。
+    await page.goto(`/edit?sketch=${id}`);
+    await openFile(page, "sketch.js");
+    await run("GROUP_4");
+    await expect.poll(() => sent.length, { timeout: 10_000 }).toBe(2);
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    for (const name of ["GROUP_5", "GROUP_6"]) await run(name);
+    await expect(saveButton(page)).toHaveAttribute("data-save-status", "dirty");
+    const probe = await page.context().newPage();
+    await page.close();
+
+    const names = async () =>
+      (await gitHistory(probe.request, gist.id))
+        .map((revision) => revision.files["sketch.js"] ?? "")
+        .filter((code) => code.startsWith("// GROUP_"))
+        .reverse();
+    await expect
+      .poll(names, { timeout: 20_000 })
+      .toEqual([0, 1, 2, 3, 4, 5, 6].map((n) => `// GROUP_${n}\n`));
+    const last = (await openedContent(probe, id)).gist.revision;
+    // 作者の接続が切れた後に届いた版も、区切りが付いて作者以外に出る。
+    await expect.poll(shown, { timeout: 30_000 }).toBe(last);
+    // まとめて置いた途中の版も開ける。
+    const [middle] = (await gitHistory(probe.request, gist.id)).slice(1);
+    const opened = await anonymous.get(
+      `${WEB_ORIGIN}/api/sketches/${id}/revisions/${middle?.sha ?? ""}`
+    );
+    expect(opened.status()).toBe(200);
+    expect(await opened.text()).toContain("GROUP_5");
+
+    await probe.close();
+    await anonymous.dispose();
   });
 
   test("届く前に派生させても、親の最後の版を写す", async ({ page }) => {
@@ -713,13 +787,12 @@ test.describe("送り手が待っている間も止められた後も、作者�
 
     await controlPush(page.request, gist.id, "pause");
     try {
-      const checked = page.waitForResponse(
-        (response) => response.url().endsWith(`/api/sketches/${id}/sync`),
-        SETTLE
-      );
       await saveSketchJs(page, "// QUIET_MANUAL\n");
       await expectQuiet(page);
 
+      // 開き直した後の最初の実行は、溜めずに届く (#913)。
+      await page.reload();
+      await openFile(page, "sketch.js");
       const autosaved = page.waitForResponse(
         (response) =>
           response.request().method() === "PUT" &&
@@ -731,7 +804,11 @@ test.describe("送り手が待っている間も止められた後も、作者�
       await expectQuiet(page);
 
       // 裏の確かめ直しでまだ届いていないと分かっても、言わない。
-      const { sync } = (await (await checked).json()) as {
+      const checked = await page.waitForResponse(
+        (response) => response.url().endsWith(`/api/sketches/${id}/sync`),
+        SETTLE
+      );
+      const { sync } = (await checked.json()) as {
         sync: { pending: number };
       };
       expect(sync.pending).toBeGreaterThan(0);
