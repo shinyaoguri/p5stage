@@ -42,7 +42,7 @@ import {
   type HistorySubject,
 } from "./older-revisions";
 import { findReplacement } from "./revision-aliases";
-import { findRevision } from "./revision-log";
+import { findRevision, shownAt } from "./revision-log";
 import { getRevision } from "./revision-store";
 import { isSealedAt, type Sketch } from "./sketch";
 import {
@@ -287,7 +287,11 @@ export async function resolveSketchContent(
   // (埋め直す先の Gist がもう無い)。
   if (plan.kind === "deleted") {
     if (plan.revision === null) return { kind: "deleted" };
-    const files = await getRevision(env.CONTENT, gistId, plan.revision);
+    const files = await getRevision(
+      { db: env.DB, bucket: env.CONTENT },
+      gistId,
+      plan.revision
+    );
     return files === null
       ? { kind: "deleted" }
       : { kind: "ready", files, revision: plan.revision };
@@ -338,7 +342,8 @@ function readCopy(
   sketch: Sketch | undefined,
   sealed: boolean
 ) {
-  const load = () => getRevision(env.CONTENT, gistId, revision);
+  const load = () =>
+    getRevision({ db: env.DB, bucket: env.CONTENT }, gistId, revision);
   if (sketch?.visibility !== "public") return load();
   const key = "revision/" + encodeURIComponent(gistId) + "/" + revision;
   if (sealed) return cachedData(key, load, 86400);
@@ -370,6 +375,8 @@ export type RevisionContent =
        * GitHub のコミット時刻。
        */
       readonly createdAt: number;
+      /** 見せる時刻 (`revision-log.ts` の `shownAt`)。Gist から取った版は `createdAt` と同じ。 */
+      readonly shownAt: number;
       /** どこから出したか。`copy` は p5stage のコピー、`gist` は作者の Gist (#701)。 */
       readonly source: "copy" | "gist";
     };
@@ -437,6 +444,7 @@ export async function resolveRevisionContent(
           files: opened.files,
           revision,
           createdAt: opened.entry.createdAt,
+          shownAt: opened.entry.createdAt,
           source: "gist",
         };
     }
@@ -466,6 +474,7 @@ export async function resolveRevisionContent(
     files,
     revision,
     createdAt: entry.createdAt,
+    shownAt: shownAt(entry),
     source: "copy",
   };
 }

@@ -135,7 +135,11 @@ export async function prepareArchive(
   const { sketch, revision } = input;
   if (sketch.gistId === null) return { ok: false, reason: "not_saved" };
 
-  const files = await getRevision(deps.content, sketch.gistId, revision);
+  const files = await getRevision(
+    { db: deps.db, bucket: deps.content },
+    sketch.gistId,
+    revision
+  );
   if (files === null) return { ok: false, reason: "unknown_revision" };
 
   const manifest = readAssetManifest(files);

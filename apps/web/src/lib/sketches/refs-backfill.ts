@@ -56,7 +56,7 @@ export async function backfillRefs(
     // 読めないものは飛ばす。壊れたコピーは配信でも埋め直しの対象になる
     // (`getRevision` が null を返す) ので、守る参照も無い。
     const files = await getRevision(
-      env.CONTENT,
+      { db: env.DB, bucket: env.CONTENT },
       parsed.gistId,
       parsed.revision
     );

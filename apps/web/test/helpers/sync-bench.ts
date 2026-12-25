@@ -23,7 +23,7 @@ import {
   type SyncOutcome,
 } from "../../src/lib/sketches/gist-sync";
 import { storeRevisionIn } from "../../src/lib/sketches/publish";
-import { pushRevision } from "../../src/lib/sketches/push-save";
+import { pushRevisions } from "../../src/lib/sketches/push-save";
 import { findReplacement } from "../../src/lib/sketches/revision-aliases";
 import { setCurrentRevision } from "../../src/lib/sketches/store";
 
@@ -62,13 +62,14 @@ export async function syncBench() {
        VALUES (?, ?, 'sample', 'unlisted', ?, 0, 0)`
     )
     .run(SKETCH, ALICE, GIST);
-  const objects = new Map<string, string>();
+  /** R2 の中身。版ごとのコピーは文字列、組 (`.pack`) はバイト列。 */
+  const objects = new Map<string, string | Uint8Array>();
   const hooks: {
     /** R2 へ書いた直後に 1 回だけ走らせる (解消の計算の間の割り込み)。 */
     afterPut: (() => Promise<unknown>) | null;
   } = { afterPut: null };
   const bucket = {
-    put: async (key: string, value: string) => {
+    put: async (key: string, value: string | Uint8Array) => {
       objects.set(key, value);
       const hook = hooks.afterPut;
       hooks.afterPut = null;
@@ -76,7 +77,15 @@ export async function syncBench() {
     },
     get: async (key: string) => {
       const value = objects.get(key);
-      return value === undefined ? null : { text: async () => value };
+      if (value === undefined) return null;
+      return {
+        text: async () =>
+          typeof value === "string" ? value : new TextDecoder().decode(value),
+        arrayBuffer: async () =>
+          typeof value === "string"
+            ? new TextEncoder().encode(value).buffer
+            : value.slice().buffer,
+      };
     },
     delete: async (keys: string[]) => {
       for (const key of keys) objects.delete(key);
@@ -98,30 +107,30 @@ export async function syncBench() {
   /** エディタの保存 1 回。版の ID を返す。 */
   async function save(content: SketchFiles): Promise<string> {
     vi.setSystemTime(Date.now() + 5000);
-    const result = await pushRevision(
+    const result = await pushRevisions(
       { db, bucket, clock: Date.now },
       {
         gistId: GIST,
         userId: ALICE,
         authorLogin: "alice",
-        files: content,
+        runs: [{ files: content, license: "CC BY 4.0\n" }],
         title: "sample",
         aiInvolvement: null,
-        license: "CC BY 4.0\n",
         baseRevision: (await lastRevision(db, GIST))!,
       }
     );
     if (result.kind !== "saved") throw new Error(result.kind);
+    const revision = result.revisions.at(-1)!;
     await setCurrentRevision(
       db,
       SKETCH,
-      result.revision,
+      revision,
       null,
       Date.now(),
       await contentVerdict(content),
       { committedAt: result.committedAt }
     );
-    return result.revision;
+    return revision;
   }
 
   /** 送り手を 1 回起こす。待ちが残っていれば明けるまで進める。 */

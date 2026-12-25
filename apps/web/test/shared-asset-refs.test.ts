@@ -891,7 +891,7 @@ describe("共用する書き込み (storeRevision)", () => {
     expect(await ledger.orphans()).toEqual([]);
   });
 
-  it("比べるのも書くのも 1 つの batch。素材が多くても 3 文・束縛値 4 個まで", async () => {
+  it("比べるのも書くのも 1 つの batch。素材が多くても 3 文・束縛値 7 個まで", async () => {
     const ledger = await ledgerOf([]);
     const many = assets(300, 1_000);
     ledger.putBlobs(many);
@@ -903,7 +903,7 @@ describe("共用する書き込み (storeRevision)", () => {
       expect(ledger.unbatched).toBe(0);
       expect(ledger.batched).toHaveLength(3);
       for (const { args } of ledger.batched) {
-        expect(args.length).toBeLessThanOrEqual(4);
+        expect(args.length).toBeLessThanOrEqual(7);
       }
       expect(ledger.refsOf("g-a", rev(n))).toEqual(many);
     }

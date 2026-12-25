@@ -41,7 +41,7 @@ import { lastRevision } from "../../../../lib/sketches/gist-outbox";
 import { licenseTextFor } from "../../../../lib/sketches/license-sync";
 import {
   chooseSaveRoute,
-  commitPushedRevision,
+  commitPushedRevisions,
 } from "../../../../lib/sketches/push-save-flow";
 import { getRevision } from "../../../../lib/sketches/revision-store";
 import type { Sketch } from "../../../../lib/sketches/sketch";
@@ -76,22 +76,28 @@ async function titleByPush(
   for (let attempt = 0; attempt < PUSH_TITLE_ATTEMPTS; attempt += 1) {
     const base = await lastRevision(env.DB, gistId);
     const files =
-      base === null ? null : await getRevision(env.CONTENT, gistId, base);
+      base === null
+        ? null
+        : await getRevision({ db: env.DB, bucket: env.CONTENT }, gistId, base);
     if (base === null || files === null) return unavailable();
     let result;
     try {
-      result = await commitPushedRevision({
+      result = await commitPushedRevisions({
         sketch,
         gistId,
         authorLogin,
-        files,
-        license: await licenseTextFor(
-          env.DB,
-          origin,
-          sketch,
-          authorLogin,
-          files
-        ),
+        runs: [
+          {
+            files,
+            license: await licenseTextFor(
+              env.DB,
+              origin,
+              sketch,
+              authorLogin,
+              files
+            ),
+          },
+        ],
         baseRevision: base,
         // 作品名の変更は作者の明示の保存ではない。間隔どおりに送る。
         urgent: false,

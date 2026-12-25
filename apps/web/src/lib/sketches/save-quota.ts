@@ -19,6 +19,8 @@
  *
  * Workers の rate limiting binding は期間が 60 秒までで、数も拠点ごとの概算なので使わない。
  * 1 時間を正確に数えるため D1 に 1 回 1 行を書く (`gist_save_slots` — マイグレーション 0061)。
+ *
+ * **数えるのは版の数** (#913)。まとめて受け取った保存も行は 1 つだけ書き、版の数を `versions` に持つ。
  */
 
 /** 1 時間あたりの保存の上限。GitHub の目安 (500 回/時) に、他のアプリの分の余裕を残す。 */
@@ -46,7 +48,8 @@ export type GistSaveReservation =
   | { readonly ok: false; readonly retryAfterSeconds: number };
 
 /**
- * この利用者の保存を 1 回分数える。上限に達していれば数えずに、枠が空くまでの秒数を返す。
+ * この利用者の保存を `versions` 版ぶん数える。上限を超えるなら数えずに、その分の枠が空くまでの秒数を
+ * 返す (一部だけを通すことはしない)。
  *
  * 判定と記録は 1 つの文で行う。複数のタブから同時に来ても、上限を超えて通さない
  * (D1 は文ごとに直列に走る)。D1 が例外を投げたら記録して通す。
@@ -56,21 +59,22 @@ export async function reserveGistSave(
   userId: number,
   now: number,
   route: SaveRouteKind = "patch",
-  limit: number = LIMITS[route]
+  limit: number = LIMITS[route],
+  versions = 1
 ): Promise<GistSaveReservation> {
   const since = now - GIST_SAVE_WINDOW_MS;
   try {
     const inserted = await db
       .prepare(
-        `INSERT INTO gist_save_slots (user_id, saved_at, route)
-         SELECT ?1, ?2, ?5
+        `INSERT INTO gist_save_slots (user_id, saved_at, route, versions)
+         SELECT ?1, ?2, ?5, ?6
          WHERE (
-           SELECT COUNT(*) FROM gist_save_slots
+           SELECT COALESCE(SUM(versions), 0) FROM gist_save_slots
            WHERE user_id = ?1 AND saved_at > ?3 AND route = ?5
-         ) < ?4
+         ) + ?6 <= ?4
          RETURNING id`
       )
-      .bind(userId, now, since, limit, route)
+      .bind(userId, now, since, limit, route, versions)
       .first<{ id: number }>();
 
     if (inserted !== null) {
@@ -86,7 +90,13 @@ export async function reserveGistSave(
 
     return {
       ok: false,
-      retryAfterSeconds: await secondsUntilFree(db, userId, now, route, limit),
+      retryAfterSeconds: await secondsUntilFree(
+        db,
+        userId,
+        now,
+        route,
+        limit - versions
+      ),
     };
   } catch (error) {
     console.error("gist-save-quota", error);
@@ -95,32 +105,27 @@ export async function reserveGistSave(
 }
 
 /**
- * 次の 1 回の枠が空くまでの秒数。窓の中の行のうち、それが窓を出れば数が上限を下回る行
- * (古い方から数えて「行数 − 上限 + 1」番目) が出る時刻まで。上限を下げた直後のように
- * 行数が上限を超えていても、その分だけ先の行を見る。
+ * 窓の中の版の数が `room` 以下になるまでの秒数。それより新しい行の版の数が `room` に収まる、最初の行が
+ * 窓を出る時刻まで。上限を下げた直後のように行数が上限を超えていても、その分だけ先の行を見る。
  */
 async function secondsUntilFree(
   db: D1Database,
   userId: number,
   now: number,
   route: SaveRouteKind,
-  limit: number
+  room: number
 ): Promise<number> {
-  const since = now - GIST_SAVE_WINDOW_MS;
-  const counted = await db
-    .prepare(
-      "SELECT COUNT(*) AS n FROM gist_save_slots WHERE user_id = ?1 AND saved_at > ?2 AND route = ?3"
-    )
-    .bind(userId, since, route)
-    .first<{ n: number }>();
-  const offset = Math.max(0, Number(counted?.n ?? 0) - limit);
   const row = await db
     .prepare(
-      `SELECT saved_at FROM gist_save_slots
-       WHERE user_id = ?1 AND saved_at > ?2 AND route = ?4
-       ORDER BY saved_at LIMIT 1 OFFSET ?3`
+      `SELECT saved_at FROM (
+         SELECT id, saved_at,
+                SUM(versions) OVER (ORDER BY saved_at DESC, id DESC) - versions AS newer
+           FROM gist_save_slots
+          WHERE user_id = ?1 AND saved_at > ?2 AND route = ?3)
+        WHERE newer <= ?4
+        ORDER BY saved_at, id LIMIT 1`
     )
-    .bind(userId, since, offset, route)
+    .bind(userId, now - GIST_SAVE_WINDOW_MS, route, Math.max(0, room))
     .first<{ saved_at: number }>();
   if (row === null) return 1;
   const freeAt = Number(row.saved_at) + GIST_SAVE_WINDOW_MS;

@@ -9,6 +9,7 @@
  * - 消す版の `blob_refs` は `gist_blobs` へ写してから消す
  * - 凍結した作品は止めた版だけを残し、`gist_blobs` を落とす
  * - 候補は消せる版が実際にある作品だけ。N の外が止めた版だけの作品は見に行かない
+ * - まとめて受け取った版は組ごと消す。組のどれかを残す間は、組の全部の版が読める (#913)
  * - 消す順は R2 → D1。回の途中で失敗したら、次の起動がその回からやり直す
  * - 1 起動は D1 の予算と実時間の目安で止まり、次の起動が続きから再開する。1 作品の消す版が
  *   1 回に収まらなくても、同じ起動の次の回が続ける
@@ -32,7 +33,7 @@ import {
   ROUND_QUERIES,
   STATE_QUERIES,
 } from "../src/lib/sketches/revision-retention";
-import { revisionKey } from "../src/lib/sketches/revision-store";
+import { packKey, revisionKey } from "../src/lib/sketches/revision-store";
 import { REVISION_RETENTION } from "../src/lib/sketches/revision-view";
 import {
   buildActivityTimeline,
@@ -433,6 +434,138 @@ describe("候補の絞り込み (#799)", () => {
     sqlite.exec(`UPDATE sketches SET published_revision = current_revision`);
     expect((await run()).removed).toBe(1);
     expect(hasCopy("g-p", 0)).toBe(false);
+  });
+});
+
+describe("まとめて受け取った版 (#913 / ADR 0913)", () => {
+  /** `from` から `to` までの版を 1 つの組に置き直す。 */
+  function packUp(gist: string, from: number, to: number): void {
+    for (let n = from; n <= to; n += 1) {
+      r2.keys.delete(revisionKey(gist, rev(n)));
+      statement(
+        "UPDATE gist_revisions SET pack = ? WHERE gist_id = ? AND revision = ?"
+      ).run(rev(to), gist, rev(n));
+    }
+    r2.keys.add(packKey(gist, rev(to)));
+  }
+  const numbers = (gist: string) =>
+    revisions(gist).map((revision) => Number(revision.slice(3)));
+  /** 台帳に残る版のうち、中身を読めないもの。 */
+  const unreadable = (gist: string) =>
+    sqlite
+      .prepare("SELECT revision, pack FROM gist_revisions WHERE gist_id = ?")
+      .all(gist)
+      .filter(
+        ({ revision, pack }) =>
+          !r2.keys.has(
+            pack === null
+              ? revisionKey(gist, String(revision))
+              : packKey(gist, String(pack))
+          )
+      );
+
+  it("組の最後の版が N 版の外に出るまで、組の全部を残す", async () => {
+    addSketch({ id: "A", gist: "g-a", count: REVISION_RETENTION + 5 });
+    packUp("g-a", 0, 5);
+    expect(await run()).toMatchObject({ scanned: 0, removed: 0 });
+
+    addRevision("g-a", 900, NOW + 900);
+    expect(await run()).toMatchObject({ scanned: 1, removed: 6 });
+    expect(numbers("g-a")[0]).toBe(6);
+    expect(r2.keys.has(packKey("g-a", rev(5)))).toBe(false);
+  });
+
+  it("組の途中の版が止めた版なら、組の全部を残す", async () => {
+    const count = REVISION_RETENTION + 60;
+    addSketch({ id: "A", gist: "g-a", count, published: 14 });
+    for (let from = 0; from < 60; from += 6) packUp("g-a", from, from + 5);
+    submit("A", 21);
+    sqlite
+      .prepare(
+        `INSERT INTO gist_outbox
+           (gist_id, revision, parent, author_login, committed_at, extras)
+         VALUES ('g-a', ?, ?, 'a', 0, '{}')`
+      )
+      // 組の前の方は、もう Gist に届いている。
+      .run(rev(35), rev(34));
+    await run();
+    const kept = numbers("g-a").filter((n) => n < 60);
+    expect(kept).toEqual([
+      ...[12, 13, 14, 15, 16, 17],
+      ...[18, 19, 20, 21, 22, 23],
+      ...[30, 31, 32, 33, 34, 35],
+    ]);
+    expect(unreadable("g-a")).toEqual([]);
+    expect(await run()).toMatchObject({ scanned: 0 });
+  });
+
+  it("凍結した作品でも、止めた版の組は残す", async () => {
+    addSketch({ id: "A", gist: "g-a", count: 18, current: 17, frozen: true });
+    packUp("g-a", 0, 5);
+    packUp("g-a", 6, 11);
+    packUp("g-a", 12, 17);
+    submit("A", 8);
+    await run();
+    expect(numbers("g-a")).toEqual([
+      6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+    ]);
+    expect(unreadable("g-a")).toEqual([]);
+  });
+
+  it("どんな組み方・止め方・途中の失敗でも、残る版は決まりどおりで、どれも読める", async () => {
+    let state = 913;
+    const pick = (below: number) => {
+      state = (state * 48_271) % 2_147_483_647;
+      return state % below;
+    };
+    for (let round = 0; round < 60; round += 1) {
+      const gist = `g-${round}`;
+      const id = sketchId("S", round);
+      const count = REVISION_RETENTION + pick(60);
+      const frozen = pick(4) === 0;
+      const published = pick(count);
+      const submitted = pick(count);
+      addSketch({ id, gist, count, published, frozen });
+      submit(id, submitted);
+      const groups: number[][] = [];
+      for (let from = 0; from < count;) {
+        const to = Math.min(count - 1, from + pick(9));
+        if (to > from) packUp(gist, from, to);
+        groups.push(
+          Array.from({ length: to - from + 1 }, (_, index) => from + index)
+        );
+        from = to + 1;
+      }
+      const expected = groups
+        .filter(
+          (group) =>
+            (!frozen && group.at(-1)! >= count - REVISION_RETENTION) ||
+            [count - 1, published, submitted].some((n) => group.includes(n))
+        )
+        .flat();
+
+      // 1 回に消せる数を小さくして組の途中で切り、R2 と D1 も時々失敗させる。
+      const limits = limitsWith({ revisionLimit: 1 + pick(12) });
+      r2.failDeleteOn = pick(3) === 0 ? r2.deletes + 1 + pick(4) : null;
+      failBatchOn = pick(3) === 0 ? batches + 1 + pick(4) : null;
+      const [failingBatch, before] = [failBatchOn !== null, numbers(gist)];
+      // 続きの位置を書く所で失敗すると、起動ごと投げる。
+      await run({ limits }).catch(() => undefined);
+      // 台帳の失敗は R2 を消した後に起きる。残った行はもう消す版と決まっていて、次で消える。
+      if (!failingBatch) expect(unreadable(gist)).toEqual([]);
+      else expect(before.length).toBeGreaterThanOrEqual(numbers(gist).length);
+      r2.failDeleteOn = null;
+      failBatchOn = null;
+      for (let again = 0; again < 3; again += 1) await run({ limits });
+
+      expect(numbers(gist)).toEqual(expected);
+      expect(unreadable(gist)).toEqual([]);
+      expect(
+        [...r2.keys].filter((key) => key.startsWith(`gists/${gist}/`))
+      ).toHaveLength(
+        groups.filter((group) => expected.includes(group[0]!)).length
+      );
+    }
   });
 });
 

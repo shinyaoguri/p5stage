@@ -73,7 +73,7 @@ CREATE TABLE gist_revisions_prev (
   revision TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   refs_revision TEXT,
-${added.map((column) => `  ${column} TEXT,\n`).join("")}\
+${added.map((column) => `  ${column} ${column === "ran_at" ? "INTEGER" : "TEXT"},\n`).join("")}\
   PRIMARY KEY (gist_id, revision)
 ) STRICT;
 
@@ -126,8 +126,8 @@ BEGIN
 END;
 `;
 
-/** 今の台帳に当てる切り戻しの SQL (`save_id` は 0073)。 */
-const ROLLBACK_SQL = rollbackSql(["save_id"]);
+/** 今の台帳に当てる切り戻しの SQL (`save_id` は 0073、`pack` と `ran_at` は 0074)。 */
+const ROLLBACK_SQL = rollbackSql(["save_id", "pack", "ran_at"]);
 
 const OWNER = 7;
 const NOW = 1_800_000_000_000;

@@ -21,15 +21,35 @@ export interface RevisionEntry {
    * 作者が GitHub 側で直接編集した分は、再検証で気付いた時刻になる。
    */
   readonly createdAt: number;
+  /**
+   * 作者の端末で実行した時刻 (#913)。分からなければ null。**見せるためだけの値**で、並びと公開の境は
+   * `createdAt` で決める。
+   */
+  readonly ranAt?: number | null;
 }
 
 interface RevisionRow {
   readonly revision: string;
   readonly created_at: number;
+  readonly ran_at: number | null;
 }
 
 function toEntry(row: RevisionRow): RevisionEntry {
-  return { revision: row.revision, createdAt: row.created_at };
+  return {
+    revision: row.revision,
+    createdAt: row.created_at,
+    ranAt: row.ran_at,
+  };
+}
+
+/**
+ * 履歴に見せる時刻。まとめて受け取った版は `createdAt` がほとんど同じになるので、実行した時刻が
+ * あればそちらを見せる。
+ */
+export function shownAt(
+  entry: Pick<RevisionEntry, "createdAt" | "ranAt">
+): number {
+  return entry.ranAt ?? entry.createdAt;
 }
 
 /**
@@ -87,6 +107,16 @@ export async function recordRevision(
   await db.batch(recordRevisionStatements(db, gistId, revision, digests, now));
 }
 
+/** 台帳の行に添えるもの。どれも、版が初めて載るときにだけ書く。 */
+export interface RevisionDetail {
+  /** 保存の ID (#1228)。 */
+  readonly saveId?: string | null;
+  /** 作者の端末で実行した時刻 (#913)。履歴に見せるためだけに使う。 */
+  readonly ranAt?: number | null;
+  /** 中身の入っている組 (#913 / `revision-store.ts`)。null なら版ごとのコピー。 */
+  readonly pack?: string | null;
+}
+
 /**
  * `recordRevision` の文。ほかの書き込みと 1 つの batch にまとめるときに使う (#1183)。
  * `now` は台帳の時刻で、付け直した版では旧い版の時刻を渡す。
@@ -96,18 +126,25 @@ export function recordRevisionStatements(
   gistId: string,
   revision: string,
   digests: readonly string[],
-  now: number
+  now: number,
+  detail: RevisionDetail = {}
 ): D1PreparedStatement[] {
+  const extra = [
+    detail.saveId ?? null,
+    detail.ranAt ?? null,
+    detail.pack ?? null,
+  ];
   // 素材の無い版は共用しない。行が 0 の版は「素材が無い」と「まだ記録していない」を
   // 区別できない。直前の版も読まずに済む。
   if (digests.length === 0) {
     return [
       db
         .prepare(
-          `INSERT OR IGNORE INTO gist_revisions (gist_id, revision, created_at)
-         VALUES (?, ?, ?)`
+          `INSERT OR IGNORE INTO gist_revisions
+             (gist_id, revision, created_at, save_id, ran_at, pack)
+           VALUES (?, ?, ?, ?, ?, ?)`
         )
-        .bind(gistId, revision, now),
+        .bind(gistId, revision, now, ...extra),
     ];
   }
 
@@ -116,10 +153,10 @@ export function recordRevisionStatements(
     db
       .prepare(
         `INSERT OR IGNORE INTO gist_revisions
-           (gist_id, revision, created_at, refs_revision)
-         VALUES (?1, ?2, ?3, ${SHARED_OWNER})`
+           (gist_id, revision, created_at, refs_revision, save_id, ran_at, pack)
+         VALUES (?1, ?2, ?3, ${SHARED_OWNER}, ?5, ?6, ?7)`
       )
-      .bind(gistId, revision, now, list),
+      .bind(gistId, revision, now, list, ...extra),
     db
       .prepare(
         `INSERT OR IGNORE INTO blob_refs (gist_id, revision, sha256, created_at)
@@ -189,7 +226,7 @@ export async function listRevisions(
   const sealed = visibleThrough !== undefined;
   const { results } = await db
     .prepare(
-      `SELECT revision, created_at
+      `SELECT revision, created_at, ran_at
          FROM gist_revisions
         WHERE gist_id = ?${sealed ? " AND created_at <= ?" : ""}
           AND ${notReplacedSql("gist_revisions")}
@@ -216,7 +253,7 @@ export async function findRevision(
 ): Promise<RevisionEntry | null> {
   const row = await db
     .prepare(
-      `SELECT revision, created_at
+      `SELECT revision, created_at, ran_at
          FROM gist_revisions
         WHERE gist_id = ? AND revision = ?`
     )

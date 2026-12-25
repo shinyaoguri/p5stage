@@ -117,7 +117,11 @@ async function readParent(
 ): Promise<ParentContent> {
   const kept = currentRevision === null ? null : await syncingKeptNames(gistId);
   if (currentRevision !== null && kept !== null) {
-    const files = await getRevision(env.CONTENT, gistId, currentRevision);
+    const files = await getRevision(
+      { db: env.DB, bucket: env.CONTENT },
+      gistId,
+      currentRevision
+    );
     if (files === null) {
       throw new GistError("api", "元の作品の中身を読めませんでした");
     }
@@ -242,7 +246,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       parent.publishedRevision === null
         ? null
         : await getRevision(
-            env.CONTENT,
+            { db: env.DB, bucket: env.CONTENT },
             parent.gistId,
             parent.publishedRevision
           );

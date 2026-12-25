@@ -14,6 +14,9 @@
  * - **凍結した作品** (Gist が消えた — ADR 0026) は止めた版だけを残し、`gist_blobs` を落とす
  *   (決定 5)。Gist が無いので古い版はもう取れず、作品ページも過去の版を出さない。止めた版の
  *   `blob_refs` は残るので、そのアセットは回収されない
+ * - **まとめて受け取った版は、組ごと消す** (#913 / ADR 0913)。中身が 1 つのオブジェクトに入っている
+ *   ので、組の版が全部 N の外に出て、どれも止めた版でなくなるまで残す。N を超えて残るのは、
+ *   止めた版の無い作品では最大で 1 組分
  * - **消す順は R2 → D1** (ADR 0015 / 0027)。台帳だけ消えてコピーが残ると、リビジョン台帳の
  *   バックフィルが拾い直す。逆 (コピーだけ消えて台帳が残る) なら、次の起動が消し直す
  * - 消す版の `blob_refs` は、消す前に `gist_blobs` へ写す。マイグレーション 0048 からデプロイ
@@ -38,7 +41,7 @@ import { env } from "cloudflare:workers";
 
 import { tokyoDate } from "../users/activity";
 
-import { revisionKey } from "./revision-store";
+import { packKey, revisionKey } from "./revision-store";
 import { REVISION_RETENTION } from "./revision-view";
 
 /** 1 起動の上限。テストは小さくした値を渡して、複数回の起動を短く回す。 */
@@ -88,8 +91,11 @@ export interface RetentionCandidate {
 }
 
 /**
- * 台帳の行 `r` が止めた版かどうか (`s` は `sketches` の別名)。候補の絞り込みと、消す版の
- * 選び出しの両方が使う。
+ * 台帳の行 `r` が止めた版か、止めた版と同じ組にあるか (`s` は `sketches` の別名)。候補の絞り込みと、
+ * 消す版の選び出しの両方が使う。
+ *
+ * 組の仲間は、止めた版の側から主キーで引いて `pack` を比べる。まだ送っていない版は古い順に控えから
+ * 消えるので、組のどれかが残っていれば最後の版 (`r.pack`) も残っている。
  */
 const PINNED = `(r.revision IS s.current_revision
              OR r.revision IS s.published_revision
@@ -98,7 +104,18 @@ const PINNED = `(r.revision IS s.current_revision
                            AND e.added_revision = r.revision)
              OR EXISTS (SELECT 1 FROM gist_outbox o
                          WHERE o.gist_id = r.gist_id
-                           AND o.revision = r.revision))`;
+                           AND o.revision = COALESCE(r.pack, r.revision))
+             OR (r.pack IS NOT NULL
+                 AND (EXISTS (SELECT 1 FROM gist_revisions m
+                               WHERE m.gist_id = r.gist_id
+                                 AND m.revision IN (s.current_revision, s.published_revision)
+                                 AND m.pack = r.pack)
+                      OR EXISTS (SELECT 1 FROM studio_entries e
+                                   JOIN gist_revisions m
+                                     ON m.gist_id = r.gist_id
+                                    AND m.revision = e.added_revision
+                                  WHERE e.sketch_id = s.id
+                                    AND m.pack = r.pack))))`;
 
 /**
  * 台帳の行 `r` が新しい方から N 版の外にあるか。N + 1 番目の版 (並びは台帳の時刻、同じ
@@ -107,11 +124,20 @@ const PINNED = `(r.revision IS s.current_revision
  * 索引 `gist_revisions_order` (0057) の並びと同じなので、N + 1 番目は索引を N + 1 行
  * 読むだけで決まり、その先は範囲の検索になる。
  */
-const BEYOND_KEPT = `(r.created_at, r.revision) <= (
+const beyondKept = (
+  row: string
+): string => `(${row}.created_at, ${row}.revision) <= (
                 SELECT k.created_at, k.revision FROM gist_revisions k
                  WHERE k.gist_id = s.gist_id
                  ORDER BY k.created_at DESC, k.revision DESC
                  LIMIT 1 OFFSET ?2)`;
+
+/** 組の版なら、組の最後の版 (いちばん新しい) も N 版の外にあること。 */
+const BEYOND_KEPT = `${beyondKept("r")}
+                AND NOT EXISTS (SELECT 1 FROM gist_revisions h
+                                 WHERE h.gist_id = r.gist_id
+                                   AND h.revision = r.pack
+                                   AND NOT ${beyondKept("h")})`;
 
 /**
  * 見に行く作品を、ID の順に `after` の続きから引く。
@@ -171,6 +197,22 @@ export interface ExpiredRevision {
   readonly createdAt: number;
   /** 参照の行を持つ版 (ADR 0145)。null なら自分が持ち主。 */
   readonly refsRevision: string | null;
+  /** 中身の入っている組 (#913)。null なら版ごとのコピー。 */
+  readonly pack: string | null;
+}
+
+/**
+ * 消す版の R2 のキー。組は最後の版を消すときに消す。消す版は古い順に選ぶので、1 回に収まらず組の
+ * 途中で切れても、先に消えるのは台帳の行だけで、残りの版の中身は残る。
+ */
+export function copyKeys(
+  gistId: string,
+  expired: readonly Pick<ExpiredRevision, "revision" | "pack">[]
+): string[] {
+  return expired.flatMap(({ revision, pack }) => {
+    if (pack === null) return [revisionKey(gistId, revision)];
+    return pack === revision ? [packKey(gistId, pack)] : [];
+  });
 }
 
 /**
@@ -189,8 +231,8 @@ export async function listExpiredRevisions(
   if (candidates.length === 0) return [];
   const { results } = await db
     .prepare(
-      `SELECT sketch_id, revision, created_at, refs_revision FROM (
-         SELECT s.id AS sketch_id, r.revision, r.created_at, r.refs_revision
+      `SELECT sketch_id, revision, created_at, refs_revision, pack FROM (
+         SELECT s.id AS sketch_id, r.revision, r.created_at, r.refs_revision, r.pack
            FROM sketches s
            JOIN gist_revisions r ON r.gist_id = s.gist_id
           WHERE s.id IN (SELECT value FROM json_each(?1))
@@ -198,7 +240,7 @@ export async function listExpiredRevisions(
             AND ${BEYOND_KEPT}
             AND NOT ${PINNED}
          UNION ALL
-         SELECT s.id, r.revision, r.created_at, r.refs_revision
+         SELECT s.id, r.revision, r.created_at, r.refs_revision, r.pack
            FROM sketches s
            JOIN gist_revisions r ON r.gist_id = s.gist_id
           WHERE s.id IN (SELECT value FROM json_each(?1))
@@ -217,6 +259,7 @@ export async function listExpiredRevisions(
       readonly revision: string;
       readonly created_at: number;
       readonly refs_revision: string | null;
+      readonly pack: string | null;
     }>();
 
   return results.map((row) => ({
@@ -224,6 +267,7 @@ export async function listExpiredRevisions(
     revision: row.revision,
     createdAt: row.created_at,
     refsRevision: row.refs_revision,
+    pack: row.pack,
   }));
 }
 
@@ -549,7 +593,7 @@ export async function retainRevisions(
       const round = planRound(candidates, expired, limits.revisionLimit);
 
       const keys = round.groups.flatMap(({ candidate, expired: list }) =>
-        list.map((entry) => revisionKey(candidate.gistId, entry.revision))
+        copyKeys(candidate.gistId, list)
       );
       if (keys.length > 0) {
         // R2 → D1 の順。R2 で投げたら台帳は触らない (次の起動がやり直す)。
@@ -561,7 +605,7 @@ export async function retainRevisions(
         await forgetRevisions(db, round);
       }
 
-      removed += keys.length;
+      for (const { expired: list } of round.groups) removed += list.length;
       for (const group of round.groups) touched.add(group.candidate.id);
       scanned += round.done.length;
       const lastDone = round.done.at(-1);

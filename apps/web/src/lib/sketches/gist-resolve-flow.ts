@@ -59,7 +59,7 @@ export function openStoppedSync(
  * `GistError` で投げる。
  *
  * 控えを書いた後の失敗は成功のまま返す。版は控えにあり、配信は次の保存が、DO は日次の Cron が進める
- * (`commitPushedRevision` と同じ)。
+ * (`commitPushedRevisions` と同じ)。
  */
 export async function resumeStoppedSync(
   sketch: Owned,

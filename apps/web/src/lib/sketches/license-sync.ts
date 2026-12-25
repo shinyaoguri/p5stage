@@ -87,9 +87,31 @@ export async function licenseTextFor(
   files: SketchFiles,
   options: { readonly newForkOf?: string } = {}
 ): Promise<string> {
+  const { newForkOf } = options;
+  return licenseTextFrom(
+    await getLicenseLineage(db, newForkOf ?? sketch.id),
+    origin,
+    sketch,
+    authorLogin,
+    files,
+    options
+  );
+}
+
+/**
+ * 引き終えた系譜から組み立てる (`licenseTextFor`)。まとめて受け取った版 (#913) は、系譜を 1 回だけ
+ * 引いて版の数だけ組み立てる。
+ */
+export async function licenseTextFrom(
+  lineage: readonly LicenseLineageNode[],
+  origin: string,
+  sketch: LicenseSubject,
+  authorLogin: string,
+  files: SketchFiles,
+  options: { readonly newForkOf?: string } = {}
+): Promise<string> {
   const content = await contentFingerprint(files);
   const { newForkOf } = options;
-  const lineage = await getLicenseLineage(db, newForkOf ?? sketch.id);
 
   const upstream = newForkOf === undefined ? lineage.slice(1) : lineage;
   // 近い順の「派生させた側」。`upstream[i]` を派生させたのが `takers[i]`。先頭は今書いている

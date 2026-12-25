@@ -30,7 +30,7 @@ import {
   type SyncOutcome,
   type SyncSchedule,
 } from "../src/lib/sketches/gist-sync";
-import { pushRevision } from "../src/lib/sketches/push-save";
+import { pushRevisions } from "../src/lib/sketches/push-save";
 import { storeRevisionIn } from "../src/lib/sketches/publish";
 import { findReplacement } from "../src/lib/sketches/revision-aliases";
 import { listRevisions } from "../src/lib/sketches/revision-log";
@@ -120,23 +120,23 @@ const files = (changed: Record<string, string>): SketchFiles => ({
 /** エディタの保存 1 回。版の ID を返す。 */
 async function save(content: SketchFiles, urgent = false): Promise<string> {
   vi.setSystemTime(Date.now() + 5000);
-  const result = await pushRevision(
+  const result = await pushRevisions(
     { db, bucket, clock: Date.now },
     {
       gistId: GIST,
       userId: ALICE,
       authorLogin: "alice",
-      files: content,
+      runs: [{ files: content, license: "CC BY 4.0\n" }],
       title: "sample",
       aiInvolvement: null,
-      license: "CC BY 4.0\n",
       baseRevision: (await lastRevision(db, GIST))!,
       urgent,
     }
   );
   if (result.kind !== "saved") throw new Error(result.kind);
-  await advance(result.revision, content, result.committedAt);
-  return result.revision;
+  const revision = result.revisions.at(-1)!;
+  await advance(revision, content, result.committedAt);
+  return revision;
 }
 
 const advance = async (
@@ -258,7 +258,7 @@ describe("競合しない外部編集", () => {
       );
     }
     // p5stage のコピーは作者のファイルだけで、Gist と同じ中身。
-    expect(await getRevision(bucket, GIST, next[2]!)).toEqual(
+    expect(await getRevision({ db, bucket }, GIST, next[2]!)).toEqual(
       files({
         "sketch.js": "// 3\n",
         "mine.js": "n\n",
@@ -695,7 +695,7 @@ describe("版の ID を引く側", () => {
       (await listRevisions(db, GIST, 50)).map((entry) => entry.revision)
     ).toEqual([next[1], next[0], edited, base]);
     // 提出した時の中身のまま、旧い ID で開ける。
-    expect(await getRevision(bucket, GIST, local[0]!)).toEqual(
+    expect(await getRevision({ db, bucket }, GIST, local[0]!)).toEqual(
       files({ "sketch.js": "// 1\n" })
     );
   });

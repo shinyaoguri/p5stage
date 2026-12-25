@@ -67,7 +67,7 @@ async function forkPointDigest(
     return null;
   }
   const files = await getRevision(
-    env.CONTENT,
+    { db: env.DB, bucket: env.CONTENT },
     target.parentGistId,
     target.forkedFromRevision
   );
@@ -110,7 +110,7 @@ export async function runListingHoldBackfill(
   let missing = 0;
   for (const target of targets) {
     const files = await getRevision(
-      env.CONTENT,
+      { db: env.DB, bucket: env.CONTENT },
       target.gistId,
       target.currentRevision
     );
