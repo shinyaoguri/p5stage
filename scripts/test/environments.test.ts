@@ -126,6 +126,16 @@ it("Gist へのまとめての push は、Dev の開発者全員にだけ効か�
   }
 });
 
+it("本番でまとめての push を選んだら、同じ作品を保存する Beta も同じ値にそろえる (#909)", () => {
+  for (const value of ["12", "*"]) {
+    const configs = readEnvironments();
+    configs.production.web.vars.GIST_PUSH_USER_IDS = value;
+    expect(() => checkEnvironments(configs), value).toThrow();
+    configs.beta.web.vars.GIST_PUSH_USER_IDS = value;
+    expect(() => checkEnvironments(configs), value).not.toThrow();
+  }
+});
+
 it.each(["BETA_CLOSED", "BETA_OPEN"])(
   "%s は、true か false だけを受け付ける",
   (name) => {
