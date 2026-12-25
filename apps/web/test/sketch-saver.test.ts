@@ -34,6 +34,10 @@ interface Call {
   readonly body: unknown;
 }
 
+/** 送った中身 (送った順)。 */
+const sent = (calls: readonly Call[]) =>
+  calls.map((call) => (call.body as { files: unknown }).files);
+
 /**
  * エンドポイントごとに応答を決める fetch。
  *
@@ -274,7 +278,7 @@ describe("自動保存は実行した中身を送る (#665)", () => {
     expect(saver.hasUnsentChanges).toBe(true);
   });
 
-  it("続けて実行したら、最後に実行した中身だけを送る", async () => {
+  it("続けて実行したら、途中の版も実行した順に送る (#1228)", async () => {
     const calls = stubApi();
     const { saver, edit } = createEditingSaver();
 
@@ -284,8 +288,7 @@ describe("自動保存は実行した中身を送る (#665)", () => {
     saver.scheduleSave(RUN_B);
     await vi.runAllTimersAsync();
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.body).toMatchObject({ files: RUN_B });
+    expect(sent(calls)).toEqual([RUN_A, RUN_B]);
     expect(saver.hasUnsentChanges).toBe(false);
   });
 
@@ -299,9 +302,8 @@ describe("自動保存は実行した中身を送る (#665)", () => {
     await saver.saveNow();
     await vi.runAllTimersAsync();
 
-    // 予約していた自動保存は明示の保存に吸われる。
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.body).toMatchObject({ files: TYPED });
+    // 先に実行した版も、その前に残す (#1228)。
+    expect(sent(calls)).toEqual([RUN_A, TYPED]);
     expect(saver.hasUnsentChanges).toBe(false);
   });
 
@@ -326,13 +328,24 @@ describe("自動保存は実行した中身を送る (#665)", () => {
     const { saver, edit } = createEditingSaver();
 
     edit(RUN_A);
-    saver.scheduleSave(RUN_A);
-    // 打って戻して実行した (保存済みの版と同じ)。
     edit(FILES);
     saver.scheduleSave(FILES);
     await vi.runAllTimersAsync();
 
     expect(calls).toEqual([]);
+  });
+
+  it("試してから戻した実行は、試した版も戻した版も送る (A → B → A — #1228)", async () => {
+    const calls = stubApi();
+    const { saver, edit } = createEditingSaver();
+
+    for (const files of [RUN_A, FILES, FILES, RUN_A]) {
+      edit(files);
+      saver.scheduleSave(files);
+    }
+    await vi.runAllTimersAsync();
+
+    expect(sent(calls)).toEqual([RUN_A, FILES, RUN_A]);
   });
 });
 
@@ -1126,6 +1139,7 @@ describe("編集元の版 (#664)", () => {
     expect(calls[0]?.body).toEqual({
       files: FILES,
       baseRevision: GIST.revision,
+      saveId: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
       urgent: true,
     });
   });
@@ -1258,7 +1272,12 @@ describe("断られた自動保存の送り直し (#664 / #665)", () => {
     await saver.resend();
 
     expect(calls).toHaveLength(2);
-    expect(calls[1]?.body).toEqual({ files: run, baseRevision: "beef5678" });
+    // 断られた保存は受け取られていないので、同じ ID のままでよい (#1228)。
+    expect(calls[1]?.body).toEqual({
+      files: run,
+      baseRevision: "beef5678",
+      saveId: (calls[0]?.body as { saveId: string }).saveId,
+    });
     expect(saver.hasUnsentChanges).toBe(true);
   });
 });
@@ -1636,10 +1655,16 @@ describe("着地を待つ (#854 — 更新の札で読み直す前)", () => {
           })
       )
     );
-    const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
+    let current: Record<string, string> = FILES;
+    const saver = new SketchSaver({
+      getFiles: () => current,
+      onState: () => {},
+      sketchId: "SKETCH0000000000",
+    });
     saver.adopt("SKETCH0000000000", GIST);
     saver.markDirty();
     void saver.saveNow();
+    current = { ...FILES, "sketch.js": "// typed" };
     saver.markDirty();
     void saver.saveNow();
 

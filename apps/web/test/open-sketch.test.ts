@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SketchDraft } from "../src/scripts/draft/draft";
 import {
   chooseStartingPoint,
+  draftFromLeftRuns,
   draftRequestFromUrl,
   isDefaultSketch,
   keepsUnreadSketchId,
@@ -343,5 +344,59 @@ describe("開く応答の同期の様子 (#1041)", () => {
   it("載っていない (PATCH の経路・前の版のサーバー) なら null", async () => {
     expect((await openWith({})).sync).toBeNull();
     expect((await openWith({ sync: null })).sync).toBeNull();
+  });
+});
+
+describe("送り切れなかった列がある作品の手元の中身 (#1228)", () => {
+  const run = (code: string, ranAt: number) => ({
+    id: code,
+    files: { "index.html": "<!doctype html>", "sketch.js": code },
+    ranAt,
+    explicit: false,
+  });
+  const left = {
+    sketchId: "SKETCH0000000000",
+    gist: { id: "gist", url: "https://gist.github.com/u/gist", revision: "r1" },
+    baseFiles: null,
+    held: false,
+    runs: [run("// 1", 100), run("// 2", 200)],
+  };
+  const stored = (savedAt: number, activeFile = "index.html"): SketchDraft => ({
+    files: { "index.html": "", "notes.md": "", "sketch.js": "// 打った分" },
+    activeFile,
+    savedAt,
+    sketchId: left.sketchId,
+    baseRevision: "r0",
+    title: "名前",
+  });
+
+  it("下書きの方が新しければ、編集元を列に合わせて下書きを採る", () => {
+    expect(draftFromLeftRuns(left, stored(200))).toEqual({
+      ...stored(200),
+      baseRevision: "r1",
+    });
+  });
+
+  it("下書きが無い・古いなら、最後に実行した版を採る", () => {
+    const last = {
+      files: left.runs[1]!.files,
+      savedAt: 200,
+      sketchId: left.sketchId,
+      baseRevision: "r1",
+    };
+    expect(draftFromLeftRuns(left, null)).toEqual({
+      ...last,
+      activeFile: "sketch.js",
+      title: null,
+    });
+    expect(draftFromLeftRuns(left, stored(199))).toEqual({
+      ...last,
+      activeFile: "index.html",
+      title: "名前",
+    });
+    // 開いていたファイルが、その版に無い。
+    expect(draftFromLeftRuns(left, stored(199, "notes.md"))?.activeFile).toBe(
+      "sketch.js"
+    );
   });
 });

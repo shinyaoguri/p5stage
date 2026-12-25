@@ -222,6 +222,7 @@ const presencePingMs = presenceTiming(
   import { sealEditSession } from "../scripts/sketch/seal-edit";
   import {
     chooseStartingPoint,
+    draftFromLeftRuns,
     draftRequestFromUrl,
     isDefaultSketch,
     keepsUnreadSketchId,
@@ -257,6 +258,7 @@ const presencePingMs = presenceTiming(
   import { SketchSaver, type SaveState } from "../scripts/sketch/sketch-saver";
   import { mergeSketchFiles } from "../lib/sketches/merge-files";
   import { sameSketchFiles } from "../scripts/sketch/same-files";
+  import { RunJournal } from "../scripts/sketch/run-journal";
   import { SaveConflictBanner } from "../scripts/sketch/save-conflict-banner";
   import { EMPTY_SKETCH_INFO } from "../scripts/sketch/sketch-info";
   import { downloadSketchArchive } from "../scripts/sketch/sketch-download";
@@ -380,24 +382,42 @@ const presencePingMs = presenceTiming(
     // 見えてから切り替わる。互いに待つ理由が無いので同時に読む。
     const requestedId = sketchIdFromUrl(window.location.search);
     let loadFailure: SketchLoadError | null = null;
-    const [initialSettings, requestedDraft, opened] = await Promise.all([
-      loadSettings(),
-      // 下書きは作品ごとに持つ (#168)。開く作品の分だけ読む。
-      requestedId === null
-        ? Promise.resolve(null)
-        : loadDraft({ sketchId: requestedId }),
-      requestedId === null
-        ? Promise.resolve(null)
-        : loadSketch(requestedId).catch((error: unknown) => {
-            // 読めなくてもエディタは開く。開けないと、手元の下書きにしか
-            // 残っていない変更まで触れなくなる。
-            loadFailure =
-              error instanceof SketchLoadError
-                ? error
-                : new SketchLoadError("作品を読み込めませんでした");
-            return null;
-          }),
-    ]);
+    /**
+     * 受け取られるまでの版を端末に残す先 (#1228 / ADR 1228)。前に開いたタブが送り切れなかった
+     * 列があれば引き継ぐ。
+     */
+    const runJournal = new RunJournal({
+      // 書けない間は、閉じると途中の版が失われる。書けたか、送り終えたら下ろす。
+      onWritable: (writable) =>
+        warnings.set(
+          "runs",
+          writable
+            ? null
+            : "実行した版を端末に残せません。保存が済むまで、このタブを閉じないでください"
+        ),
+    });
+    const [initialSettings, requestedDraft, opened, leftRuns] =
+      await Promise.all([
+        loadSettings(),
+        // 下書きは作品ごとに持つ (#168)。開く作品の分だけ読む。
+        requestedId === null
+          ? Promise.resolve(null)
+          : loadDraft({ sketchId: requestedId }),
+        requestedId === null
+          ? Promise.resolve(null)
+          : loadSketch(requestedId).catch((error: unknown) => {
+              // 読めなくてもエディタは開く。開けないと、手元の下書きにしか
+              // 残っていない変更まで触れなくなる。
+              loadFailure =
+                error instanceof SketchLoadError
+                  ? error
+                  : new SketchLoadError("作品を読み込めませんでした");
+              return null;
+            }),
+        requestedId === null
+          ? Promise.resolve(null)
+          : runJournal.claim(requestedId),
+      ]);
     /*
      * 開いている作品の id (#546)。**読めなかった作品の id は、一時的に読めなかった
      * ときだけ採る** (`keepsUnreadSketchId`)。ログインしていない・他人の作品・無い
@@ -411,6 +431,14 @@ const presencePingMs = presenceTiming(
         ? null
         : requestedId;
     /*
+     * 引き継いだ列を送ってよいのは、自分の作品として開けたときだけ (#1228)。ログインして
+     * いない・別のアカウント・消えた作品・凍結した作品では送らずに、端末に残したまま手を放す。
+     */
+    const left = sketchId !== null && opened?.frozen !== true ? leftRuns : null;
+    if (leftRuns !== null && left === null) runJournal.leave();
+    runJournal.followPageLifecycle(window);
+    void runJournal.cleanup();
+    /*
      * 開いている下書きの置き場をこのタブが握る (ADR 0113 決定 2)。保存前の新規は排他、
      * 保存済みの作品は共有 (2 つ目のタブでも断らない)。掃除は握られた置き場を消さない。
      */
@@ -422,7 +450,10 @@ const presencePingMs = presenceTiming(
     let newDraftId = createNewDraftId();
     let draft: SketchDraft | null;
     if (sketchId !== null) {
-      draft = requestedDraft;
+      draft =
+        left === null
+          ? requestedDraft
+          : draftFromLeftRuns(left, requestedDraft);
       await draftLock.hold(draftKey({ sketchId }), "shared");
     } else {
       // 作品を指していない URL は、それが求める置き場で開く。作品を開けずに新規として
@@ -463,7 +494,8 @@ const presencePingMs = presenceTiming(
       sketchId,
       draft,
       remoteFiles: opened?.files ?? null,
-      remoteRevision: opened?.revision ?? null,
+      // 送り切れていない列があれば、手元はその続き。先へ進んでいたら、送ったときに分かる。
+      remoteRevision: left?.gist.revision ?? opened?.revision ?? null,
     });
     // 期限 (30 日) と件数 (20 件) を超えた下書きを消す (#168)。待たない — 開くのに
     // 要るのは今の置き場の下書きだけで、それは消さない。他のタブが開いている置き場も
@@ -732,7 +764,7 @@ const presencePingMs = presenceTiming(
       syncThumbnail();
       // 保存できた版をそのまま動かし直した。保存は着地しないので、ここで撮り直す (#919)。
       offerLiveFrame();
-      // 保存済みの作品は、実行のたびに間引いて Gist へ書く (要件 3.2)。
+      // 保存済みの作品は、実行のたびに送る (要件 3.2)。
       // リビジョンが「動かした形」の履歴になる。送るのは今動かした中身で、待ちの間に
       // 打った分ではない (#665)。構文エラーのある中身は動かないので、履歴にもライブにも
       // 載せない (#959)。構文の診断は中身を取った直後に訊く (後で訊くと打った分が混ざる)。
@@ -1219,7 +1251,7 @@ const presencePingMs = presenceTiming(
               .then(() => savePanel.setDraftSavedAt(null));
           }
           // 保存できた版のサムネイルを撮ってアップロードする (Phase 4-4)。実行 →
-          // 間引き保存 → 着地の順だが、実行の表示の差し替え (p5 やアセットの読み込みを
+          // 自動保存 → 着地の順だが、実行の表示の差し替え (p5 やアセットの読み込みを
           // 待つ) が着地より遅いことがある。撮影は最後に頼んだ実行が画面に出るのを待って
           // から頼み、ランナーも表示中の世代が違えば撮らない (#223、preview-host.ts)。
           //
@@ -1259,6 +1291,7 @@ const presencePingMs = presenceTiming(
       },
       // 別のタブか GitHub で先に保存されていた (#664)。手元の編集は残っている。
       onConflict: () => void handleSaveConflict(),
+      journal: runJournal,
       onListingHold: (hold) => setListingHold(hold),
       /*
        * 利用規約への同意が要ると断られた (#290)。保存の状態はもう「利用規約への同意が
@@ -1427,19 +1460,31 @@ const presencePingMs = presenceTiming(
      * 他のタブでの改名だけで版が進んだ (利用者のファイルは編集元と同じ) なら、合わせる
      * ものは無い。帯を出さずに編集元を進めて送り直す。ただし続けて断られたら帯に回す
      * (`autoRebased`) — 読んだ版と書く版が食い違い続けると、送り直しが輪になる。
+     *
+     * 最新の版が、送ろうとした中身そのものだったときも合わせるものは無い。前の保存が届いて
+     * いて、応答だけが失われていた (#1228)。
      */
     const handleSaveConflict = async () => {
       const id = saver.state.sketchId;
       const base = saver.baseFiles;
       if (id === null) return;
-      if (!autoRebased && base !== null) {
+      if (!autoRebased) {
         try {
           const latest = await loadSketch(id);
           if (saver.state.sketchId !== id || !saver.conflicted) return;
-          if (
+          const readable =
             latest.gist !== null &&
             latest.files !== null &&
-            latest.truncated.length === 0 &&
+            latest.truncated.length === 0;
+          if (
+            readable &&
+            saver.acceptLatest(latest.gist.revision, latest.files)
+          ) {
+            return;
+          }
+          if (
+            readable &&
+            base !== null &&
             sameSketchFiles(latest.files, base)
           ) {
             autoRebased = true;
@@ -1639,6 +1684,7 @@ const presencePingMs = presenceTiming(
               : "削除できませんでした";
           }
           await draftSaver.discard({ sketchId: current });
+          await runJournal.discard(current);
           window.location.href = next;
           return null;
         },
@@ -1996,18 +2042,27 @@ const presencePingMs = presenceTiming(
     if (sketchId !== null) {
       // 編集元の中身は作品の版の中身 (下書きから始めても、下書きは手元の変更の側)。
       // Gist へ後から送る作品なら、開いた時点の未同期の版と止めた理由も渡す (#1041)。
+      // 送り切れていない列を引き継いだなら、編集元はその列のもの (#1228)。
       saver.adopt(
         sketchId,
-        opened?.gist ?? null,
-        opened?.files ?? null,
+        left?.gist ?? opened?.gist ?? null,
+        left === null ? (opened?.files ?? null) : left.baseFiles,
         opened?.sync ?? null
       );
+      if (left !== null) saver.restoreRuns(left);
       // 読んだ名前は正本に載っている。そのまま送り返すリクエストを省く (#780 — 画面の
       // 名前ではなく読み込んだ名前。下書きから始めると画面は下書きの名前になる)。
       if (opened?.title != null) titleSaver.markSent(sketchId, opened.title);
       // 下書きから始めた = 保存済みの中身より新しい変更が手元にある。別のタブの書きかけの
       // こともあるので、本人が編集するまで自動保存はしない (#1057)。
-      if (start.source === "draft") saver.markRestored();
+      // 列の最後の版のままなら、本人が動かした中身なので、戻しただけとは扱わない (#1228)。
+      const lastRun = left?.runs.at(-1);
+      if (
+        start.source === "draft" &&
+        !(lastRun !== undefined && sameSketchFiles(start.files, lastRun.files))
+      ) {
+        saver.markRestored();
+      }
       // 凍結した作品 (ADR 0026)。中身は R2 の最後の版か、それより新しい下書き。
       if (opened?.frozen === true) freezeEditor(opened.sync);
     } else {
@@ -2077,13 +2132,18 @@ const presencePingMs = presenceTiming(
       // 着地していない分だけを localStorage へ同期で逃がし、次の起動で採る。
       settingsSaver.rescue();
       void draftSaver.flush();
-      // Gist への保存はラウンドトリップが要るので、離脱間際に始めても着地しない。予約は
-      // 捨てて未保存のままにする (中身は下書きに残るので次に開けば続けられる)。
+      // Gist への保存はラウンドトリップが要るので、離脱間際に始めても着地しない。実行した版は
+      // 端末の列に残っていて、戻ったとき (下の `resume`) か次に開いたときに送る (#1228)。
       saver.cancelScheduled();
       // 名前も同じ理由で送り切れない。次に開いたときは下書きの名前が出る。
       titleSaver.cancelScheduled();
     };
     window.addEventListener("pagehide", flushAll);
+    // 残っている列を、送り直しの間隔を待たずに送る (#1228)。
+    window.addEventListener("online", () => saver.resume());
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) saver.resume();
+    });
 
     /*
      * ホームへ戻るリンク (#306)。素の `<a>` なのでスクリプトが無くても移れるが、
@@ -2192,6 +2252,7 @@ const presencePingMs = presenceTiming(
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") flushAll();
+      else saver.resume();
     });
 
     /** 凍結中のファイル操作を断る。断ったら true。 */

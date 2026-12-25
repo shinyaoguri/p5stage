@@ -446,7 +446,7 @@ const INCOMPATIBLE_ANSWERS = [
 
 test.describe("互換を保てない更新", () => {
   for (const answer of INCOMPATIBLE_ANSWERS) {
-    test(`${answer.name}ときも保存できたとは言わず、下書きに退避してから読み直して保存できる`, async ({
+    test(`${answer.name}ときも保存できたとは言わず、下書きに退避してから読み直すと保存される`, async ({
       page,
     }) => {
       await page.clock.install();
@@ -492,13 +492,14 @@ test.describe("互換を保てない更新", () => {
         .click();
       await reloaded;
 
-      await expect
-        .poll(() => readDraftFile(page))
-        .toContain("UNSENT_ACROSS_UPDATE");
       await expect(page.locator("#editor")).toContainText(
         "UNSENT_ACROSS_UPDATE"
       );
-      await saveAgain(page);
+      // 押した保存は端末の列に残っていて、新しい画面が続きから送る (#1228)。押し直さなくてよい。
+      await expect(saveButton(page)).toHaveAttribute(
+        "data-save-status",
+        "saved"
+      );
       expect(
         (await readGistFiles(page.request, gistId))["sketch.js"]
       ).toContain("UNSENT_ACROSS_UPDATE");

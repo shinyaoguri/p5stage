@@ -1,0 +1,471 @@
+/**
+ * 実行した版が欠けず・重ならず・順番どおりに受け取られること (#1228 / ADR 1228)。
+ *
+ * 保存の段取り (`SketchSaver`)・端末に残す列 (`RunJournal`) を実物のまま、偽の時計と、編集元の版と
+ * 保存の ID を本物と同じ決まりで見るサーバーにつなぐ。通信断・応答だけの喪失・サーバーの不調・
+ * 制限の待ち・落ちたタブ・2 つのタブを、決め打ちの筋書きと、乱数で組んだ筋書きの両方で流す。
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { DraftLock, heldDraftKeys } from "../src/scripts/draft/draft-lock";
+import { RunJournal } from "../src/scripts/sketch/run-journal";
+import { SketchSaver } from "../src/scripts/sketch/sketch-saver";
+
+import { memoryLocks, memoryRunStorage } from "./helpers/run-memory";
+
+const SKETCH = "SKETCH0000000000";
+const MINUTE = 60_000;
+
+type Files = Record<string, string>;
+const code = (text: string): Files => ({ "sketch.js": text });
+
+/** 1 回の要求の行方。`lost` は受け取った後に応答だけが失われる。 */
+type Fate = "ok" | "offline" | "lost" | "down" | "limited" | "invalid";
+
+function fakeServer(route: "push" | "patch") {
+  const versions: { files: Files; saveId: string | null }[] = [
+    { files: code("// 0"), saveId: null },
+  ];
+  const state = {
+    fate: (() => "ok") as () => Fate,
+    /** 受け取った保存の ID を覚えるか。偽なら、直接書く経路で ID を残す前に途切れた場合。 */
+    receipts: true,
+    requests: 0,
+    loggedOut: false,
+  };
+  const gistAt = (index: number) => ({
+    id: "gist",
+    url: "https://gist.github.com/u/gist",
+    revision: `r${index}`,
+    committedAt: index,
+  });
+  const answer = (index: number) =>
+    Response.json({
+      gist: gistAt(index),
+      ...(route === "push"
+        ? { sync: { pending: 0, stopped: null, signedOut: false } }
+        : {}),
+    });
+  const refuse = (status: number, error: string, extra: object = {}) =>
+    Response.json({ error, message: error, ...extra }, { status });
+
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit = {}) => {
+    state.requests += 1;
+    const fate = state.fate();
+    if (fate === "offline") throw new TypeError("Failed to fetch");
+    if (state.loggedOut) return refuse(401, "unauthorized");
+    if (fate === "down") return refuse(503, "save_unavailable");
+    if (fate === "invalid") return refuse(400, "empty_file");
+    const body = JSON.parse(String(init.body)) as {
+      files: Files;
+      baseRevision: string;
+      saveId: string;
+    };
+    const latest = versions.length - 1;
+    if (body.baseRevision !== `r${latest}`) {
+      const received = state.receipts
+        ? versions.findIndex(({ saveId }) => saveId === body.saveId)
+        : -1;
+      if (received >= 0) return answer(received);
+      return refuse(409, "revision_conflict", {
+        currentRevision: `r${latest}`,
+      });
+    }
+    if (fate === "limited") {
+      const response = refuse(429, "save_rate_limit");
+      response.headers.set("Retry-After", "30");
+      return response;
+    }
+    versions.push({ files: body.files, saveId: body.saveId });
+    if (fate === "lost") throw new TypeError("Failed to fetch");
+    return answer(versions.length - 1);
+  });
+  return {
+    state,
+    route,
+    versions,
+    latest: () => ({
+      gist: gistAt(versions.length - 1),
+      files: versions.at(-1)!.files,
+    }),
+    /** 受け取った版の sketch.js (最初の版を除く)。 */
+    received: () => versions.slice(1).map(({ files }) => files["sketch.js"]),
+  };
+}
+type Server = ReturnType<typeof fakeServer>;
+
+function device(server: Server) {
+  const memory = memoryRunStorage();
+  const locks = memoryLocks();
+
+  /** 作品を開く。`edit.astro` と同じく、残っていた列があればその編集元から始める。 */
+  async function open() {
+    const { manager, crash } = locks.tab();
+    const journal = new RunJournal({
+      storage: memory.storage,
+      createLock: () => new DraftLock(manager),
+      heldKeys: () => heldDraftKeys(manager),
+    });
+    const left = await journal.claim(SKETCH);
+    const latest = server.latest();
+    let current: Files = left?.runs.at(-1)?.files ?? latest.files;
+    const conflicts: string[] = [];
+    const saver = new SketchSaver({
+      sketchId: SKETCH,
+      getFiles: () => current,
+      onState: () => {},
+      onConflict: (revision) => {
+        conflicts.push(revision);
+        const now = server.latest();
+        saver.acceptLatest(now.gist.revision, now.files);
+      },
+      journal,
+    });
+    saver.adopt(
+      SKETCH,
+      left?.gist ?? latest.gist,
+      left?.baseFiles ?? latest.files,
+      server.route === "push"
+        ? { pending: 0, stopped: null, signedOut: false }
+        : null
+    );
+    if (left !== null) saver.restoreRuns(left);
+    return {
+      saver,
+      conflicts,
+      left,
+      edit(files: Files) {
+        current = files;
+        saver.markDirty();
+      },
+      run(text: string) {
+        if (current["sketch.js"] !== text) {
+          current = { ...current, ...code(text) };
+          saver.markDirty();
+        }
+        saver.scheduleSave(current);
+      },
+      /** 応答を待っている途中でも、何も言わずに落ちる (タイマーは 1 つのタブだけの試験で使う)。 */
+      async crash() {
+        await vi.advanceTimersByTimeAsync(0);
+        vi.clearAllTimers();
+        crash();
+      },
+    };
+  }
+  return { open, ...memory };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 26) });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("通信が切れている間の実行", () => {
+  it("途中の版を全部残し、戻ったら順に送る。待たずに送り直す口もある", async () => {
+    const server = fakeServer("push");
+    const tab = await device(server).open();
+    server.state.fate = () => "offline";
+    for (const text of ["// 1", "// 2", "// 1", "// 3"]) {
+      tab.run(text);
+      await vi.advanceTimersByTimeAsync(5000);
+    }
+    expect(server.received()).toEqual([]);
+    expect(tab.saver.state.status).toBe("error");
+    expect(tab.saver.hasUnsentChanges).toBe(true);
+
+    server.state.fate = () => "ok";
+    tab.saver.resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.received()).toEqual(["// 1", "// 2", "// 1", "// 3"]);
+    expect(tab.saver.state.status).toBe("saved");
+    expect(tab.saver.hasUnsentChanges).toBe(false);
+  });
+
+  it("何もしなくても間隔を延ばして送り直し、延ばすのは 5 分まで", async () => {
+    const server = fakeServer("push");
+    const tab = await device(server).open();
+    server.state.fate = () => "down";
+    tab.run("// 1");
+    const at: number[] = [];
+    const start = Date.now();
+    for (let seen = 0; Date.now() - start < 30 * MINUTE;) {
+      await vi.advanceTimersByTimeAsync(500);
+      if (server.state.requests === seen) continue;
+      seen = server.state.requests;
+      at.push((Date.now() - start) / 1000);
+    }
+    const gaps = at.slice(1).map((time, index) => time - at[index]!);
+    expect(gaps.slice(0, 7)).toEqual([5, 10, 20, 40, 80, 160, 300]);
+    expect(new Set(gaps.slice(7))).toEqual(new Set([300]));
+
+    server.state.fate = () => "ok";
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(server.received()).toEqual(["// 1"]);
+  });
+});
+
+describe("応答だけが失われたとき", () => {
+  it("送り直しは自分の保存と分かり、版は重ならず、競合とも言わない", async () => {
+    const server = fakeServer("push");
+    const tab = await device(server).open();
+    server.state.fate = () => "lost";
+    tab.run("// 1");
+    await vi.advanceTimersByTimeAsync(2000);
+    server.state.fate = () => "ok";
+    tab.run("// 2");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(server.received()).toEqual(["// 1", "// 2"]);
+    expect(tab.conflicts).toEqual([]);
+  });
+
+  it("サーバーが ID を残せていなくても、最新の版と同じ中身なら届いていたとみなす", async () => {
+    const server = fakeServer("patch");
+    server.state.receipts = false;
+    const tab = await device(server).open();
+    server.state.fate = () => "lost";
+    tab.run("// 1");
+    await vi.advanceTimersByTimeAsync(2000);
+    server.state.fate = () => "ok";
+    tab.run("// 2");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(server.received()).toEqual(["// 1", "// 2"]);
+    expect(tab.saver.conflicted).toBe(false);
+    expect(tab.saver.state.status).toBe("saved");
+  });
+});
+
+describe("制限の待ち", () => {
+  it.each([
+    ["push", ["// 1", "// 2", "// 3"]],
+    ["patch", ["// 3"]],
+  ] as const)("%s の経路で待つ間の実行の残し方", async (route, expected) => {
+    const server = fakeServer(route);
+    const tab = await device(server).open();
+    server.state.fate = () => "limited";
+    for (const text of ["// 1", "// 2", "// 3"]) {
+      tab.run(text);
+      await vi.advanceTimersByTimeAsync(3000);
+    }
+    expect(tab.saver.state.message).toContain(
+      route === "push" ? "(1200 回)" : "(360 回)"
+    );
+    server.state.fate = () => "ok";
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(server.received()).toEqual(expected);
+  });
+});
+
+describe("受け取れない中身", () => {
+  it("断られた版だけを外し、後ろの版は送る", async () => {
+    const server = fakeServer("push");
+    const tab = await device(server).open();
+    const fates: Fate[] = ["ok", "invalid"];
+    server.state.fate = () => fates.shift() ?? "ok";
+    for (const text of ["// 1", "", "// 3"]) tab.run(text);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(server.received()).toEqual(["// 1", "// 3"]);
+    expect(tab.saver.state.status).toBe("saved");
+  });
+});
+
+describe("タブを閉じた・落ちた後", () => {
+  it("次に開いたタブが続きから順に送り、終わったら端末に残さない", async () => {
+    const server = fakeServer("push");
+    const { open, lanes, runs } = device(server);
+    const first = await open();
+    server.state.fate = () => "offline";
+    for (const text of ["// 1", "// 2", "// 3"]) first.run(text);
+    await vi.advanceTimersByTimeAsync(2000);
+    await first.crash();
+
+    // 開いたときもまだ切れていて、続けて書いた。
+    const second = await open();
+    second.run("// 4");
+    await vi.advanceTimersByTimeAsync(2000);
+    server.state.fate = () => "ok";
+    second.saver.resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.received()).toEqual(["// 1", "// 2", "// 3", "// 4"]);
+    expect([lanes.size, runs.size]).toEqual([0, 0]);
+  });
+
+  it("送った直後に落ちても、開き直した後に重ならない", async () => {
+    const server = fakeServer("push");
+    const { open } = device(server);
+    const first = await open();
+    server.state.fate = () => "lost";
+    first.run("// 1");
+    first.run("// 2");
+    await vi.advanceTimersByTimeAsync(1500);
+    await first.crash();
+    server.state.fate = () => "ok";
+    const second = await open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.received()).toEqual(["// 1", "// 2"]);
+    expect(second.conflicts).toEqual([]);
+  });
+
+  it("使っているタブがあるうちは、2 つ目のタブがその列を送らない", async () => {
+    const server = fakeServer("push");
+    const { open } = device(server);
+    const first = await open();
+    server.state.fate = () => "offline";
+    first.run("// 1");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect((await open()).left).toBeNull();
+  });
+});
+
+describe("先に進んでいた作品", () => {
+  it("上書きせずに止め、合わせた後は本人が実行するまで送らない", async () => {
+    const server = fakeServer("push");
+    const { open } = device(server);
+    const first = await open();
+    server.state.fate = () => "offline";
+    first.run("// 1");
+    first.run("// 2");
+    await vi.advanceTimersByTimeAsync(2000);
+    await first.crash();
+    // 別の端末が、別のファイルを足した。
+    server.state.fate = () => "ok";
+    server.versions.push({
+      files: { ...code("// 0"), "extra.js": "// 別の端末" },
+      saveId: null,
+    });
+
+    const second = await open();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(second.conflicts).toEqual(["r1"]);
+    expect(server.versions).toHaveLength(2);
+
+    const latest = server.latest();
+    second.edit({ ...latest.files, ...code("// 2") });
+    second.saver.rebase(latest.gist.revision, latest.files);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(server.versions).toHaveLength(2);
+    // 合わせただけで閉じても、次に開いたときに勝手に送らない。
+    await second.crash();
+    const third = await open();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(server.versions).toHaveLength(2);
+
+    third.run("// 3");
+    await vi.advanceTimersByTimeAsync(2000);
+    // 途中の版も、別の端末の変更を含んだ姿で残る。
+    expect(server.versions.slice(2).map(({ files }) => files)).toEqual(
+      ["// 1", "// 2", "// 3"].map((text) => ({
+        ...code(text),
+        "extra.js": "// 別の端末",
+      }))
+    );
+  });
+});
+
+describe("送ってはいけない列", () => {
+  it("ログインが切れていれば残したまま待ち、ログインし直した後に送る", async () => {
+    const server = fakeServer("push");
+    const { open, lanes } = device(server);
+    const first = await open();
+    server.state.loggedOut = true;
+    first.run("// 1");
+    await vi.advanceTimersByTimeAsync(2000);
+    const { requests } = server.state;
+    await vi.advanceTimersByTimeAsync(30 * MINUTE);
+    // 何度送っても断られるので、勝手には送り直さない。
+    expect(server.state.requests).toBe(requests);
+    expect(lanes.size).toBe(1);
+    await first.crash();
+    server.state.loggedOut = false;
+    await open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.received()).toEqual(["// 1"]);
+  });
+
+  it("凍結した作品の列は捨て、別の作品へ移ったら前の作品へも次の作品へも送らない", async () => {
+    const server = fakeServer("push");
+    const { open, lanes } = device(server);
+    const tab = await open();
+    server.state.fate = () => "offline";
+    tab.run("// 1");
+    await vi.advanceTimersByTimeAsync(2000);
+    tab.saver.freeze();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lanes.size).toBe(0);
+    tab.saver.detach();
+    server.state.fate = () => "ok";
+    tab.saver.resume();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(server.received()).toEqual([]);
+  });
+});
+
+describe("乱数で組んだ筋書き", () => {
+  /** 同じ種から同じ列を出す (mulberry32)。 */
+  function random(seed: number) {
+    let a = seed;
+    return () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  it("何が起きても、変わった実行がすべて 1 度ずつ、実行した順に受け取られる", async () => {
+    const seen = { lost: 0, crashes: 0, limited: 0, offline: 0 };
+    for (let seed = 1; seed <= 150; seed += 1) {
+      const next = random(seed);
+      const pick = <T>(items: readonly T[]) =>
+        items[Math.floor(next() * items.length)]!;
+      const server = fakeServer("push");
+      const { open, lanes } = device(server);
+      const trouble = next();
+      server.state.fate = () => {
+        if (next() > trouble) return "ok";
+        const fate = pick(["offline", "lost", "down", "limited"] as const);
+        if (fate === "lost" || fate === "limited" || fate === "offline") {
+          seen[fate] += 1;
+        }
+        return fate;
+      };
+      const expected: string[] = [];
+      let tab = await open();
+      for (let step = 0; step < 40; step += 1) {
+        const action = next();
+        if (action < 0.75) {
+          const text = `// ${Math.floor(next() * 4)}`;
+          if ((expected.at(-1) ?? "// 0") !== text) expected.push(text);
+          tab.run(text);
+        } else if (action < 0.85) {
+          void tab.saver.saveNow();
+        } else if (action < 0.93) {
+          tab.saver.cancelScheduled();
+          tab.saver.resume();
+        } else {
+          seen.crashes += 1;
+          await tab.crash();
+          tab = await open();
+        }
+        await vi.advanceTimersByTimeAsync(pick([0, 100, 2000, 40_000]));
+        expect(expected.slice(0, server.versions.length - 1)).toEqual(
+          server.received()
+        );
+      }
+      server.state.fate = () => "ok";
+      await vi.advanceTimersByTimeAsync(10 * MINUTE);
+      tab.saver.resume();
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      expect(server.received(), `種 ${seed}`).toEqual(expected);
+      expect(tab.conflicts, `種 ${seed}`).toEqual([]);
+      expect(lanes.size, `種 ${seed}`).toBe(0);
+      vi.clearAllTimers();
+    }
+    // 筋書きが空振りしていないか。
+    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(50);
+  });
+});
