@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   GIST_SAVE_LIMIT,
+  PUSH_SAVE_LIMIT,
   GIST_SAVE_WINDOW_MS,
   gistSaveLimitedResponse,
   reserveGistSave,
@@ -97,12 +98,13 @@ describe("reserveGistSave", () => {
 
   it("秒の端数は切り上げ、少なくとも 1 秒待たせる", async () => {
     const db = asD1(sqlite);
-    for (let i = 0; i < 3; i += 1) await reserveGistSave(db, USER, i, 3);
-    expect(await reserveGistSave(db, USER, HOUR - 1, 3)).toEqual({
+    for (let i = 0; i < 3; i += 1)
+      await reserveGistSave(db, USER, i, "patch", 3);
+    expect(await reserveGistSave(db, USER, HOUR - 1, "patch", 3)).toEqual({
       ok: false,
       retryAfterSeconds: 1,
     });
-    expect(await reserveGistSave(db, USER, 1500, 3)).toEqual({
+    expect(await reserveGistSave(db, USER, 1500, "patch", 3)).toEqual({
       ok: false,
       retryAfterSeconds: Math.ceil((HOUR - 1500) / 1000),
     });
@@ -112,7 +114,7 @@ describe("reserveGistSave", () => {
     const db = asD1(sqlite);
     for (let i = 0; i < 5; i += 1) await reserveGistSave(db, USER, i * 1000);
     // 上限 3 なら、古い方から 3 つ (0・1・2 秒) が出て 2 つになるとき。
-    expect(await reserveGistSave(db, USER, 10_000, 3)).toEqual({
+    expect(await reserveGistSave(db, USER, 10_000, "patch", 3)).toEqual({
       ok: false,
       retryAfterSeconds: Math.ceil((2000 + HOUR - 10_000) / 1000),
     });
@@ -120,9 +122,32 @@ describe("reserveGistSave", () => {
 
   it("利用者ごとに数える", async () => {
     const db = asD1(sqlite);
-    for (let i = 0; i < 3; i += 1) await reserveGistSave(db, USER, i, 3);
-    expect((await reserveGistSave(db, USER, 10, 3)).ok).toBe(false);
-    expect(await reserveGistSave(db, OTHER, 10, 3)).toEqual({ ok: true });
+    for (let i = 0; i < 3; i += 1)
+      await reserveGistSave(db, USER, i, "patch", 3);
+    expect((await reserveGistSave(db, USER, 10, "patch", 3)).ok).toBe(false);
+    expect(await reserveGistSave(db, OTHER, 10, "patch", 3)).toEqual({
+      ok: true,
+    });
+  });
+
+  it("Gist へ後から送る経路は別に数え、上限も広い (#1228)", async () => {
+    const db = asD1(sqlite);
+    for (let i = 0; i < GIST_SAVE_LIMIT; i += 1) {
+      await reserveGistSave(db, USER, i);
+    }
+    expect((await reserveGistSave(db, USER, 1000)).ok).toBe(false);
+
+    for (let i = 0; i < PUSH_SAVE_LIMIT; i += 1) {
+      const reserved = await reserveGistSave(db, USER, 2000 + i, "push");
+      expect(reserved.ok).toBe(true);
+    }
+    // 待ち時間も、その経路の古い 1 回が窓を出るまで。
+    expect(await reserveGistSave(db, USER, 5000, "push")).toEqual({
+      ok: false,
+      retryAfterSeconds: (2000 + HOUR - 5000) / 1000,
+    });
+    // 直接書く経路は、自分の分が窓を出れば通る。
+    expect(await reserveGistSave(db, USER, HOUR)).toEqual({ ok: true });
   });
 
   it("窓を出た行は、同じ利用者の次の保存が消す", async () => {

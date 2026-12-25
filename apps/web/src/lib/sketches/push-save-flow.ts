@@ -187,6 +187,8 @@ export interface CommitPushedInput {
   readonly baseRevision: string;
   /** 作者の明示の保存か。急ぎの版にして、送り手を間隔を待たずに起こす (#1017)。 */
   readonly urgent: boolean;
+  /** 保存の ID (#1228)。エディタの保存でなければ省く。 */
+  readonly saveId?: string | null;
 }
 
 /** 版を受け取った結果。受け取れたら、DO を起こした答え (起こせなければ null) も添える。 */
@@ -217,30 +219,52 @@ export async function commitPushedRevision(
     license: input.license,
     baseRevision: input.baseRevision,
     urgent: input.urgent,
+    saveId: input.saveId ?? null,
   });
   if (result.kind !== "saved") return result;
+  return {
+    ...result,
+    signal: await deliverPushedRevision(
+      sketch,
+      result,
+      input.files,
+      input.urgent
+    ),
+  };
+}
 
-  // ここから先は失敗しても保存を成功にする。版はコピーと控えに残っていて、エディタは
-  // 最後の版を控えから引く (`lastRevision`)。配信が進まなかった分は次の保存が進める。
+/**
+ * 受け取った版へ配信を進め、作者の DO を起こす。起こした答えを返す (起こせなければ null)。
+ * **投げない** — 版はコピーと控えに残っていて、エディタは最後の版を控えから引く
+ * (`lastRevision`)。配信が進まなかった分は次の保存が進める。
+ *
+ * 何度呼んでもよい (受け取り済みの保存の送り直し — #1228)。配信の版は世代で比べるので、
+ * 先へ進んだ版を戻さない。
+ */
+export async function deliverPushedRevision(
+  sketch: Sketch,
+  saved: { readonly revision: string; readonly committedAt: number },
+  files: SketchFiles,
+  urgent: boolean
+): Promise<SyncSignal | null> {
   try {
     await advanceRevision(
       sketch.id,
-      result.revision,
-      input.files,
+      saved.revision,
+      files,
       null,
       false,
       // 保存同士は世代で比べる (#778)。
-      { committedAt: result.committedAt },
+      { committedAt: saved.committedAt },
       Date.now()
     );
   } catch (error) {
     console.error("受け取った版を配信へ載せられませんでした", sketch.id, error);
   }
-  let signal: SyncSignal | null = null;
   try {
-    signal = await wakeGistSync(sketch.ownerId, input.urgent);
+    return await wakeGistSync(sketch.ownerId, urgent);
   } catch (error) {
     console.error("Gist への同期を起こせませんでした", sketch.ownerId, error);
+    return null;
   }
-  return { ...result, signal };
 }

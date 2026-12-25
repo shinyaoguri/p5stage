@@ -67,6 +67,7 @@ import { lastRevision } from "../../../../lib/sketches/gist-outbox";
 import {
   chooseSaveRoute,
   commitPushedRevision,
+  deliverPushedRevision,
   readSyncView,
   syncingKeptNames,
   type SyncView,
@@ -82,6 +83,11 @@ import {
   gistSaveLimitedResponse,
   reserveGistSave,
 } from "../../../../lib/sketches/save-quota";
+import {
+  findReceivedSave,
+  readSaveId,
+  recordReceivedSave,
+} from "../../../../lib/sketches/save-receipts";
 import type { Sketch } from "../../../../lib/sketches/sketch";
 import {
   describeParent,
@@ -156,6 +162,50 @@ function revisionConflict(currentRevision: string): Response {
     },
     { status: 409, headers: { "Cache-Control": "private, no-store" } }
   );
+}
+
+/**
+ * 編集元の版が食い違った保存への答え。同じ ID の保存を受け取り済みなら、応答だけが失われた
+ * 送り直しなので、前にできた版を返す (#1228)。版は足さず、保存の上限にも数えない。
+ *
+ * Gist へ後から送る経路では、配信の版を進める所と送り手を起こす所もやり直す。前の要求が、版を
+ * 受け取った後に途中で終わっていることがある。どちらも二度目は何も変えない。
+ */
+async function conflictOrReceived(
+  sketch: Sketch,
+  gistId: string,
+  authorLogin: string,
+  files: SketchFiles,
+  saveId: string | null,
+  currentRevision: string
+): Promise<Response> {
+  const received = await findReceivedSave(env.DB, gistId, saveId);
+  if (received === null) return revisionConflict(currentRevision);
+
+  const sync = await syncViewOrNull(sketch.ownerId, gistId);
+  if (sync !== null) {
+    await deliverPushedRevision(
+      sketch,
+      { revision: received.revision, committedAt: received.createdAt },
+      files,
+      false
+    );
+  }
+  return noStore({
+    sketch: {
+      ...sketch,
+      listingHold: await getListingHold(env.DB, sketch.id),
+    },
+    gist: {
+      id: gistId,
+      url: gistPageUrl(authorLogin, gistId),
+      revision: received.revision,
+      // 直接書く経路の台帳の時刻は、GitHub で版ができた時刻ではない。
+      committedAt: sync === null ? null : received.createdAt,
+    },
+    published: true,
+    ...(sync === null ? {} : { sync }),
+  });
 }
 
 /**
@@ -466,6 +516,7 @@ function revisionUnstored(): Response {
  * 届くまで確かめ直す。
  *
  * 保存の上限 (#960 / ADR 0148) は PATCH の経路と同じく、編集元を比べた後・書く直前に数える。
+ * 数はこの経路だけで別に持つ (#1228)。
  */
 async function saveByPush(
   sketch: Sketch,
@@ -474,13 +525,30 @@ async function saveByPush(
   files: SketchFiles,
   license: string,
   baseRevision: string,
-  urgent: boolean
+  urgent: boolean,
+  saveId: string | null
 ): Promise<Response> {
+  const conflict = (currentRevision: string) =>
+    conflictOrReceived(
+      sketch,
+      gistId,
+      authorLogin,
+      files,
+      saveId,
+      currentRevision
+    );
   const last = await lastRevision(env.DB, gistId);
-  if (last !== null && last !== baseRevision) return revisionConflict(last);
+  if (last !== null && last !== baseRevision) return conflict(last);
 
-  const quota = await reserveGistSave(env.DB, sketch.ownerId, Date.now());
-  if (!quota.ok) return gistSaveLimitedResponse(quota.retryAfterSeconds);
+  const quota = await reserveGistSave(
+    env.DB,
+    sketch.ownerId,
+    Date.now(),
+    "push"
+  );
+  if (!quota.ok) {
+    return gistSaveLimitedResponse(quota.retryAfterSeconds, "push");
+  }
 
   let result;
   try {
@@ -492,14 +560,14 @@ async function saveByPush(
       license,
       baseRevision,
       urgent,
+      saveId,
     });
   } catch (error) {
     console.error("版を控えに積めませんでした", sketch.id, error);
     return revisionUnstored();
   }
-  if (result.kind === "conflict") {
-    return revisionConflict(result.currentRevision);
-  }
+  // 同じ保存が同時に 2 つ来たときは、控えに載った方の版を返す。
+  if (result.kind === "conflict") return conflict(result.currentRevision);
   if (result.kind === "kept_conflict") {
     return keptFileConflict(result.names);
   }
@@ -598,6 +666,17 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
     // 比べる版が無いので見ない — 二重の初回は `attachGist` が断る。
     const baseRevision = readBaseRevision(parsed.body);
     if (baseRevision === null) return revisionRequired();
+    const { gistId } = sketch;
+    const saveId = readSaveId(parsed.body);
+    const conflict = (currentRevision: string) =>
+      conflictOrReceived(
+        sketch,
+        gistId,
+        auth.session.user.login,
+        read.files,
+        saveId,
+        currentRevision
+      );
 
     // 同期を始めた Gist (と、始める利用者) は Gist を書かずに版を控えに積む (#1014)。
     const route = await chooseSaveRoute(
@@ -608,7 +687,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
       baseRevision
     );
     if (route.kind === "conflict") {
-      return revisionConflict(route.currentRevision);
+      return await conflict(route.currentRevision);
     }
     if (route.kind === "push") {
       return await saveByPush(
@@ -618,7 +697,8 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
         read.files,
         license,
         baseRevision,
-        readUrgent(parsed.body)
+        readUrgent(parsed.body),
+        saveId
       );
     }
 
@@ -631,7 +711,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
       license,
       baseRevision
     );
-    if ("conflict" in updated) return revisionConflict(updated.conflict);
+    if ("conflict" in updated) return await conflict(updated.conflict);
     if ("kept" in updated) return keptFileConflict(updated.kept);
     if ("unsafe" in updated) return fileListIncomplete(updated.unsafe);
     if ("limited" in updated) return gistSaveLimitedResponse(updated.limited);
@@ -646,6 +726,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
       // 保存同士は世代で比べる (#778)。後から終わった古い保存が新しい版を戻さない。
       { committedAt: revision.committedAt }
     );
+    await recordReceivedSave(env.DB, gistId, revision.revision, saveId);
     // 一覧に載せない理由は版と一緒に書き直されている (#551)。保存の前に読んだ行の値は古い。
     return noStore({
       sketch: {

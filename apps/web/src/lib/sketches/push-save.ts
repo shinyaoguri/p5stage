@@ -137,6 +137,8 @@ export interface PushRevisionInput {
   readonly baseRevision: string;
   /** 間隔を待たずに送る版か (作者の明示の保存 — #1017)。省略は false。 */
   readonly urgent?: boolean;
+  /** 保存の ID (#1228)。無ければ null (前の版の画面・エディタの外でできた版)。 */
+  readonly saveId?: string | null;
 }
 
 /** 版を受け取った結果。 */
@@ -231,7 +233,8 @@ export async function pushRevision(
     input.gistId,
     input.userId,
     { ...entry, revision: commit.sha },
-    input.urgent ?? false
+    input.urgent ?? false,
+    input.saveId ?? null
   );
   if (appended === "conflict") {
     return {

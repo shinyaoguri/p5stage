@@ -13,12 +13,29 @@
  * - **窓は直近 1 時間をずらしながら見る。** 毎時 0 分で数え直す形だと、境の前後で 2 倍まで通る
  * - **数える側の不調では止めない。** 上限は備えで、保存そのものの正しさは別の所が守る
  *
+ * **上限は経路ごとに分けて数える** (#1228)。Gist へ後から送る保存 (`push`) は、保存のたびには
+ * GitHub へ書かないので、GitHub の制限に合わせた 360 回を当てる理由が無い。通信が戻って溜まった
+ * 版を順に送っても止まらないよう広く取り、p5stage の書き込みが際限なく増えない備えだけを残す。
+ *
  * Workers の rate limiting binding は期間が 60 秒までで、数も拠点ごとの概算なので使わない。
  * 1 時間を正確に数えるため D1 に 1 回 1 行を書く (`gist_save_slots` — マイグレーション 0061)。
  */
 
 /** 1 時間あたりの保存の上限。GitHub の目安 (500 回/時) に、他のアプリの分の余裕を残す。 */
 export const GIST_SAVE_LIMIT = 360;
+
+/**
+ * Gist へ後から送る経路の、1 時間あたりの保存の上限 (#1228)。3 秒に 1 回の実行を 1 時間続けられる。
+ */
+export const PUSH_SAVE_LIMIT = 1200;
+
+/** 保存を受ける経路。`patch` は GitHub へ直接書き、`push` は p5stage が受けて後から送る。 */
+export type SaveRouteKind = "patch" | "push";
+
+const LIMITS: Readonly<Record<SaveRouteKind, number>> = {
+  patch: GIST_SAVE_LIMIT,
+  push: PUSH_SAVE_LIMIT,
+};
 
 /** 数える窓の長さ (ミリ秒)。 */
 export const GIST_SAVE_WINDOW_MS = 60 * 60 * 1000;
@@ -38,21 +55,22 @@ export async function reserveGistSave(
   db: D1Database,
   userId: number,
   now: number,
-  limit: number = GIST_SAVE_LIMIT
+  route: SaveRouteKind = "patch",
+  limit: number = LIMITS[route]
 ): Promise<GistSaveReservation> {
   const since = now - GIST_SAVE_WINDOW_MS;
   try {
     const inserted = await db
       .prepare(
-        `INSERT INTO gist_save_slots (user_id, saved_at)
-         SELECT ?1, ?2
+        `INSERT INTO gist_save_slots (user_id, saved_at, route)
+         SELECT ?1, ?2, ?5
          WHERE (
            SELECT COUNT(*) FROM gist_save_slots
-           WHERE user_id = ?1 AND saved_at > ?3
+           WHERE user_id = ?1 AND saved_at > ?3 AND route = ?5
          ) < ?4
          RETURNING id`
       )
-      .bind(userId, now, since, limit)
+      .bind(userId, now, since, limit, route)
       .first<{ id: number }>();
 
     if (inserted !== null) {
@@ -68,7 +86,7 @@ export async function reserveGistSave(
 
     return {
       ok: false,
-      retryAfterSeconds: await secondsUntilFree(db, userId, now, limit),
+      retryAfterSeconds: await secondsUntilFree(db, userId, now, route, limit),
     };
   } catch (error) {
     console.error("gist-save-quota", error);
@@ -85,23 +103,24 @@ async function secondsUntilFree(
   db: D1Database,
   userId: number,
   now: number,
+  route: SaveRouteKind,
   limit: number
 ): Promise<number> {
   const since = now - GIST_SAVE_WINDOW_MS;
   const counted = await db
     .prepare(
-      "SELECT COUNT(*) AS n FROM gist_save_slots WHERE user_id = ?1 AND saved_at > ?2"
+      "SELECT COUNT(*) AS n FROM gist_save_slots WHERE user_id = ?1 AND saved_at > ?2 AND route = ?3"
     )
-    .bind(userId, since)
+    .bind(userId, since, route)
     .first<{ n: number }>();
   const offset = Math.max(0, Number(counted?.n ?? 0) - limit);
   const row = await db
     .prepare(
       `SELECT saved_at FROM gist_save_slots
-       WHERE user_id = ?1 AND saved_at > ?2
+       WHERE user_id = ?1 AND saved_at > ?2 AND route = ?4
        ORDER BY saved_at LIMIT 1 OFFSET ?3`
     )
-    .bind(userId, since, offset)
+    .bind(userId, since, offset, route)
     .first<{ saved_at: number }>();
   if (row === null) return 1;
   const freeAt = Number(row.saved_at) + GIST_SAVE_WINDOW_MS;
@@ -115,11 +134,14 @@ async function secondsUntilFree(
  * 同じ待ち方 (送らずに最後の実行だけを持ち、空いたら 1 回送る) をする。種類を分けるのは、
  * 知らせる文言と、待ちを倍々に延ばすか (こちらは空く時刻が分かっているので延ばさない) が違うため。
  */
-export function gistSaveLimitedResponse(retryAfterSeconds: number): Response {
+export function gistSaveLimitedResponse(
+  retryAfterSeconds: number,
+  route: SaveRouteKind = "patch"
+): Response {
   return Response.json(
     {
       error: "save_rate_limit",
-      message: `保存の回数が 1 時間あたりの上限 (${GIST_SAVE_LIMIT} 回) に達しました。少し待ってからお試しください`,
+      message: `保存の回数が 1 時間あたりの上限 (${LIMITS[route]} 回) に達しました。少し待ってからお試しください`,
     },
     {
       status: 429,

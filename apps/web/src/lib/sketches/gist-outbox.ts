@@ -352,18 +352,22 @@ export type AppendResult =
  * 2 つのタブが同じ版の上で同時に保存しても 1 文の中で片方だけが通る。控えの行数にも比例しない。
  *
  * 呼ぶのは**中身を R2 へ書けた後**。コピーの無い版を控えに載せると、送るときに組み直せない。
+ *
+ * `saveId` は保存の ID (#1228)。控えに載ったのと同じトランザクションで台帳に書く。台帳の行は
+ * 控えより先に書くので、行を足すときに書くと、断った保存まで受け取り済みに見える。
  */
 export async function appendToOutbox(
   db: D1Database,
   gistId: string,
   userId: number,
   entry: OutboxEntry,
-  urgent: boolean
+  urgent: boolean,
+  saveId: string | null = null
 ): Promise<AppendResult> {
   if (!isGitSha(entry.revision) || !isGitSha(entry.parent)) {
     throw new Error("控えに載せる版の SHA が不正");
   }
-  const result = await db
+  const insert = db
     .prepare(
       `INSERT INTO gist_outbox
          (gist_id, revision, parent, author_login, committed_at, urgent, extras)
@@ -384,9 +388,23 @@ export async function appendToOutbox(
       urgent ? 1 : 0,
       JSON.stringify(entry.extras),
       userId
-    )
-    .run();
-  if (result.meta.changes > 0) return "added";
+    );
+  const [result] = await db.batch([
+    insert,
+    ...(saveId === null
+      ? []
+      : [
+          db
+            .prepare(
+              `UPDATE gist_revisions SET save_id = ?3
+                WHERE gist_id = ?1 AND revision = ?2 AND save_id IS NULL
+                  AND EXISTS (SELECT 1 FROM gist_outbox o
+                               WHERE o.gist_id = ?1 AND o.revision = ?2)`
+            )
+            .bind(gistId, entry.revision, saveId),
+        ]),
+  ]);
+  if ((result?.meta.changes ?? 0) > 0) return "added";
 
   // 受け取り済みの版の再送。もう Gist に届いて行が消えていれば、届いた先端と同じになる。
   const known = await db
