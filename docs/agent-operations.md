@@ -5,29 +5,28 @@
 ツールの設定 (Claude Code の `.claude/settings.json`) はこの方針を写したもので、方針の正本ではない。
 設定に無い書き方のコマンドでも、方針は同じに当てる。
 
-## 前提: 本番へ届く経路は PR の merge だけ
+## 前提: 本番へ届く経路は昇格 PR の merge だけ
 
-main への merge は、CI / Deploy の `deploy` ジョブが本番 (Cloudflare Workers) へ出す。持ち主が `DEPLOY_MODE` を
-`scheduled` にしている間は、merge した分を日次の反映枠が出す (ADR 0147)。日次の
-`release.yml` が本番に出た SHA に版のタグと GitHub Release を打つ (ADR 0049)。急ぐときの
-`release:now` ラベルも、merge の CI が deploy まで成功したのを起点に出る。どれも merge を契機に動く
-自動の処理で、人もエージェントも手で起こさない。そのため、次の 2 つを分ける。
+通常の PR の merge は、CI を通ると Dev に出る。本番 (Cloudflare Workers) へは出ない。本番に出るのは、持ち主が Beta で
+確かめた SHA を指定した昇格 PR (`.github/promotions/<SHA>.json` を足すだけの PR) を merge したときだけ (ADR 1250)。日次の
+`release.yml` が本番に出た SHA に版のタグと GitHub Release を打つ (ADR 0049)。そのため、次の 3 つを分ける。
 
-- **merge (自動の公開の契機)**: 可逆な変更の PR を `gh pr merge <番号> --auto --squash` で
-  CI green を待って入れるのは、通常の開発の流れ。検査 (`ci-gate`) を通ったものだけが本番へ出る
+- **通常の merge**: 可逆な変更の PR を `gh pr merge <番号> --auto --squash` で CI green を待って入れるのは、通常の
+  開発の流れ
+- **昇格**: 昇格 PR を作る・merge する・反映の run を再実行するのは持ち主だけ。エージェントは持ち主のアカウントで操作する
+  ことがあり、仕組みでは見分けられないので、この方針で守る
 - **手動の公開操作**: 手元から本番を変える (`wrangler deploy` など)、Release やタグを手で作る、
-  ワークフローを手で起こす。検査を経ずに本番や版が変わるので、エージェントは行わない。
-  緊急反映 (`Scheduled deploy` の手動起動) は検査を通った SHA しか出せないが、凍結と反映枠を越えるので、
-  同じくエージェントは行わない。反映のしかたと凍結を決めるリポジトリ変数 (`DEPLOY_MODE`・`DEPLOY_FREEZE`) も
-  変えない。人が行うものは [operations.md](operations.md) に手順がある (緊急反映・凍結・secret の入れ替えなど)
+  ワークフローを手で起こす。検査を経ずに本番や版が変わるので、エージェントは行わない。凍結を決めるリポジトリ変数
+  (`DEPLOY_FREEZE`) も変えない。人が行うものは [operations.md](operations.md) に手順がある (昇格・凍結・secret の
+  入れ替えなど)
 
 ## 区分
 
 | 区分 | 意味 | 例 |
 |---|---|---|
 | 通常 | 確認なしで進めてよい。結果が手元か、PR と検査の内側に留まる | 読む・調べる (`git log`・`gh pr view`)、手元の検証 ([開発ガイドの「コマンド」](development.md#コマンド))、自分のブランチへの commit と push、Issue と PR の起票・編集、可逆な変更の PR の auto-merge |
-| 要確認 | 人に確かめてから行う。共有の状態や履歴を消す、検査を経ずに本番や版に届きうる、本番のデータを読む | force push、`git stash drop` / `clear` (stash は全 worktree で共有)、CI の再実行 (main の `deploy` の再実行は手動のデプロイと同じ)、`release:now` ラベル、研究用の統計の書き出し (`npm run stats:export`)、不可逆な変更 (データを消すマイグレーションなど) の PR の merge |
-| 禁止 | エージェントは行わない | 手動のデプロイと巻き戻し (`npm run deploy`・`wrangler deploy` / `versions` / `rollback`)、本番の secret・D1・R2 を変える (`wrangler secret`・`d1 execute`・`d1 migrations apply --remote`・`r2 object delete`)、手動のリリースとタグ (`gh release`・タグの push)、ワークフローの手動起動 (`gh workflow run`。緊急反映を含む)、`beta` の承認と、Dev・Beta のトークンの発行 (ADR 1190・1249)、反映のしかたと凍結の変更 (`gh variable set DEPLOY_MODE` / `DEPLOY_FREEZE`)、main への直接の push や検査の迂回、リポジトリの削除 |
+| 要確認 | 人に確かめてから行う。共有の状態や履歴を消す、検査を経ずに本番や版に届きうる、本番のデータを読む | force push、`git stash drop` / `clear` (stash は全 worktree で共有)、CI の再実行 (反映の run の再実行は禁止)、`release:now` ラベル、研究用の統計の書き出し (`npm run stats:export`)、不可逆な変更 (データを消すマイグレーションなど) の PR の merge |
+| 禁止 | エージェントは行わない | 昇格 PR の作成と merge、`Promote to Production` の再実行 (ADR 1250)、手動のデプロイと巻き戻し (`npm run deploy`・`wrangler deploy` / `versions` / `rollback`)、本番の secret・D1・R2 を変える (`wrangler secret`・`d1 execute`・`d1 migrations apply --remote`・`r2 object delete`)、手動のリリースとタグ (`gh release`・タグの push)、ワークフローの手動起動 (`gh workflow run`)、`beta` の承認と、Dev・Beta のトークンの発行 (ADR 1190・1249)、凍結と `DEPLOY_MODE` の変更 (`gh variable set`)、main への直接の push や検査の迂回、リポジトリの削除 |
 
 「要確認」は、操作のたびにその場で人の了承を得る。ツールの確認の画面が出るかどうかに頼らず、
 画面が出ないツールや許可モードでも会話で確かめてから行う。
@@ -58,13 +57,13 @@ deny → ask → allow の順に見て最初に当たったものになり、`&&
 | `npx wrangler dev` | 通常 | `allow` | 手元の開発サーバ |
 | `git commit -m wip` | 通常 | `allow` | |
 | `git push -u origin chore/791-agent-ops-policy` | 通常 | `allow` | 自分のブランチへの fast-forward |
-| `gh pr merge 123 --auto --squash` | 通常 | `allow` | 可逆な変更の PR。本番へは CI の `deploy` が出す |
+| `gh pr merge 123 --auto --squash` | 通常 | `allow` | 可逆な変更の PR。昇格 PR には使わない (指示だけ。番号からは見分けられない。自動マージなら `ci-gate` が落とす) |
 | `git push --force-with-lease origin chore/x` | 要確認 | `ask` | |
 | `git push -f origin chore/x` | 要確認 | `ask` | |
 | `git push origin +chore/x` | 要確認 | `ask` | |
 | `git stash drop` | 要確認 | `ask` | stash は全 worktree で共有 |
 | `git stash clear` | 要確認 | `ask` | |
-| `gh run rerun 123 --job 456` | 要確認 | `ask` | PR の CI の再実行と main の `deploy` の再実行を見分けられないので、どちらも確かめる |
+| `gh run rerun 123 --job 456` | 要確認 | `ask` | PR の CI の再実行と、禁止の反映の再実行を見分けられないので、必ず確かめる |
 | `gh pr edit 123 --add-label release:now` | 要確認 | `ask` | |
 | `npm run stats:export -- --month 2027-01` | 要確認 | `ask` | 本番の研究用の D1 を読む (ADR 0126) |
 | `npm run deploy --workspace @p5stage/web` | 禁止 | `deny` | |
@@ -76,7 +75,6 @@ deny → ask → allow の順に見て最初に当たったものになり、`&&
 | `npx wrangler d1 execute p5stage --remote --command "SELECT 1"` | 禁止 | `deny` | `--local` も含めて拒む |
 | `npx wrangler d1 migrations apply p5stage --remote --cwd apps/web` | 禁止 | `deny` | 本番のマイグレーションは `deploy` ジョブだけが当てる (ADR 0105) |
 | `gh workflow run release.yml` | 禁止 | `deny` | |
-| `gh workflow run scheduled-deploy.yml -f reason=x` | 禁止 | `deny` | 緊急反映は人が起こす (ADR 0147) |
 | `gh workflow run deploy-dev.yml` | 禁止 | `deny` | Dev の配り直しも人が起こす (ADR 1190) |
 | `gh workflow run deploy-beta.yml` | 禁止 | `deny` | 本番の D1 に移行が当たる (ADR 1249) |
 | `gh release create v0.9.0` | 禁止 | `deny` | |
@@ -87,7 +85,7 @@ deny → ask → allow の順に見て最初に当たったものになり、`&&
 | `git push origin main` | 禁止 | `allow` | 指示だけ。GitHub の ruleset が拒む (PR が要る) |
 | `gh pr merge 123 --admin` | 禁止 | `allow` | 指示だけ。GitHub の ruleset が拒む (bypass できる人がいない) |
 | `npm --workspace @p5stage/web run deploy` | 禁止 | `無し` | 指示だけ。書き方を変えると deny の形に当たらない |
-| `gh variable set DEPLOY_FREEZE --body x` | 禁止 | `無し` | 指示だけ。凍結と `DEPLOY_MODE` は持ち主が変える。止める規則は設定にまだ無い |
+| `gh variable set DEPLOY_FREEZE --body x` | 禁止 | `無し` | 指示だけ。凍結は持ち主が変える。止める規則は設定にまだ無い |
 | `./scripts/deploy-web.sh` | 禁止 | `無し` | 指示だけ。スクリプトの中のコマンドは照合されない |
 | `gh api -X POST repos/shinyaoguri/p5stage/releases` | 禁止 | `無し` | 指示だけ。`gh api` は `gh release` の deny を通らない |
 

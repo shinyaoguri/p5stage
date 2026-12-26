@@ -18,8 +18,9 @@ permissions:
   contents: read
   actions: read # CI と配信の記録、Environment の規則、承認を読む
 
+# 本番の D1 に触れるので、本番への反映 (deploy.yml) と同じ列に並ぶ。承認を待つ間は昇格も待つ。
 concurrency:
-  group: deploy-beta
+  group: deploy-production
   cancel-in-progress: false
 
 jobs:
