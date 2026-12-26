@@ -28,6 +28,9 @@ jobs:
     # 反映した SHA と一致しない。scripts/release.mjs の deployJobName と揃える (テストが突き合わせる)。
     name: deploy (cloudflare workers @ ${{ inputs.sha }})
     runs-on: ubuntu-latest
+    # 本番の資格情報は Environment `production` に置く。同じ名前の secret はそちらが優先される。呼び出し側は
+    # Environment の secret を読めず、渡せるのは名前だけなので、上の `secrets` の宣言も要る。
+    environment: production
     # 下の concurrency を握ったまま止まると、次の反映が待たされる
     timeout-minutes: 30
     # 本番の D1 に触れる反映 (deploy-beta.yml を含む) は同時に 1 つ。進行中のものは取り消さない
