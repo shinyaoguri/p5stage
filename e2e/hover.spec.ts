@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { openAccountMenu, openEditor } from "./helpers";
+import { setTheme } from "./theme";
 
 function marks(target: Locator) {
   return target.evaluate((e) => {
@@ -15,7 +16,8 @@ for (const colorScheme of ["dark", "light"] as const) {
   test(`メニューの外枠には十字を出さず、項目だけ反転して L 字を出す (${colorScheme})`, async ({
     page,
   }) => {
-    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await setTheme(page, colorScheme);
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/design#menu-h");
     await page.locator("#design-menu-static > button").click();
     const panel = page.locator("#design-menu-static-panel");
@@ -35,7 +37,8 @@ for (const colorScheme of ["dark", "light"] as const) {
   test(`ホバーで反転し、離れると戻る。フォーカスと無効を保つ (${colorScheme})`, async ({
     page,
   }) => {
-    await page.emulateMedia({ colorScheme, reducedMotion: "no-preference" });
+    await setTheme(page, colorScheme);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto("/");
     const primary = page.locator(".actions .button-primary");
     const normal = page.locator(".actions .button:not(.button-primary)");
@@ -78,7 +81,8 @@ for (const colorScheme of ["dark", "light"] as const) {
     await expect(normal).toBeFocused();
     await expect(normal).toHaveCSS("outline-style", "solid");
     expect((await marks(normal)).lines).toBe(0);
-    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await setTheme(page, colorScheme);
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await primary.hover();
     expect(await marks(primary)).toEqual({ lines: 8, duration: "0s" });
 

@@ -1,0 +1,165 @@
+/*
+ * テーマを選ぶ画面 (#1298 / ADR 1298)。組み立ては scripts/ui/theme-picker.ts。
+ *
+ * 選びながら後ろのページを見るので、右下に小さく出して覆わない。枠と地は SVG が描き
+ * (frame.ts)、見出しの行はドロワーと同じ部品 (drawer.css) を使う。見本の色はテーマごとに
+ * JS が当てる。
+ */
+
+.theme-panel {
+  position: fixed;
+  inset: auto var(--unit) var(--unit) auto;
+  width: min(var(--drawer-width), 100vw - 2 * var(--unit));
+  max-height: calc(100dvh - 2 * var(--unit));
+  margin: 0;
+  padding: var(--stroke);
+  overflow: visible;
+  border: none;
+  background: none;
+  color: var(--fg);
+  font-family: var(--body-font-family);
+  font-size: var(--text-meta);
+  line-height: 1.5;
+}
+
+/* `display` は開いている間だけ書く (閉じている間の `display: none` を上書きしない)。 */
+.theme-panel:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 見出しの行の地が枠の線に重なって細く見えるので、枠と同じ地のままにする。 */
+.theme-panel .drawer-head {
+  background: none;
+}
+
+.theme-panel .theme-picker {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: calc(var(--unit) * 2);
+}
+
+.theme-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(var(--unit) * 1.5) var(--unit);
+}
+
+.theme-tile {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  gap: calc(var(--unit) / 2);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+/* 選ぶ印はタイルの輪が示す。ラジオは見せず、フォーカスと読み上げのために残す。 */
+.theme-tile-input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.theme-tile-sample {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  height: calc(var(--unit) * 6);
+  padding: var(--unit);
+  outline: var(--stroke-rule) solid var(--rule);
+}
+
+.theme-tile-letter {
+  font-size: var(--text-body);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.theme-tile-accent {
+  width: calc(var(--unit) * 2);
+  height: calc(var(--unit) * 2);
+}
+
+.theme-tile:hover,
+.theme-tile:has(:checked) {
+  color: var(--fg);
+}
+
+.theme-tile:hover .theme-tile-sample {
+  outline-color: var(--fg);
+}
+
+.theme-tile:has(:checked) .theme-tile-sample {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: 2px;
+}
+
+.theme-tile:has(:checked) .theme-tile-name {
+  font-weight: 700;
+}
+
+.theme-tile:has(:focus-visible) .theme-tile-name {
+  outline: var(--focus-width) solid var(--accent);
+}
+
+.theme-colors {
+  display: grid;
+  gap: var(--unit);
+  margin-top: calc(var(--unit) * 2);
+  padding-top: calc(var(--unit) * 2);
+  border-top: var(--stroke-rule) solid var(--rule);
+}
+
+.theme-colors[hidden] {
+  display: none;
+}
+
+.theme-color {
+  display: grid;
+  grid-template-columns: 1fr auto 6.5rem;
+  gap: calc(var(--unit) / 2) var(--unit);
+  align-items: center;
+}
+
+.theme-color-picker {
+  width: var(--control);
+  height: var(--control-dense);
+  padding: 0;
+  border: var(--stroke) solid var(--fg);
+  border-radius: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.theme-color-picker:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: var(--focus-offset);
+}
+
+/* 既定では見本の周りに余白が入り、暗い色を選んでも白い枠に見える。 */
+.theme-color-picker::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.theme-color-picker::-webkit-color-swatch {
+  border: none;
+  border-radius: 0;
+}
+
+.theme-color-code {
+  width: 100%;
+  font-family: var(--code-font-family);
+}
+
+.theme-color-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+}
+
+.theme-color-note[hidden] {
+  display: none;
+}

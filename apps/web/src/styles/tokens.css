@@ -5,12 +5,12 @@
  * 先に ADR を改める。文字の色が地に対して 4.5:1 以上あることは
  * test/design-tokens.test.ts が縛る。
  *
- * 明暗は見る人が選ぶ (ADR 0070)。`:root` が暗 (墨) の値、`<html data-scheme="light">` と
- * 「端末が明るい配色で、暗を選んでいない」ときに明の値で**トークンを丸ごと宣言し直す**。
- * 明の値は下の 2 か所に同じものを書く (test/design-tokens.test.ts が揃っていることを縛る)。
- * `light-dark()` と入れ子の `color-scheme` は使わない — 本番ビルドの CSS の変換で、
- * 入れ子の明暗が切り替わらなくなる (#456 / #459)。属性は BaseLayout の描画前の
- * スクリプトが当てる (lib/color-scheme.ts)。
+ * 色は見る人が選んだテーマで変わる (ADR 1298)。ここに持つのは「ティール」(既定・`:root`) と
+ * 「ライト」(`<html data-scheme="light">`) の値で、ほかのテーマは地・文字・主色の 3 色から
+ * lib/theme.ts が組んだ値を `<html style>` に当てる。`data-scheme` は地が明るいか暗いかを
+ * 示し、どのテーマでも付く。`light-dark()` と入れ子の `color-scheme` は使わない — 本番ビルドの
+ * CSS の変換で、入れ子の明暗が切り替わらなくなる (#456 / #459)。端末の明暗の設定には従わない。
+ * 属性と値は BaseLayout の描画前のスクリプトが当てる (lib/csp/pre-paint.ts)。
  *
  * 角は 0 なので、角丸のトークンは置かない。影も発光も使わない (ADR 0067 決定 3)。
  * ほかのファイルで色をじかに書く・角を丸める・影を付けると stylelint が落とす (#435。
@@ -35,7 +35,7 @@
   --info: #8ec5ff; /* 知らせ (古い下書きがある など) */
   --warn: #ffcc66; /* 気をつけること (凍結・警告)。ライブの琥珀とは別 */
 
-  /* 明暗で変わらない墨と紙 (ADR 0070)。作品やキャンバスの上に重ねる札のように、
+  /* テーマで変わらない墨と紙 (ADR 0070)。作品やキャンバスの上に重ねる札のように、
      地の明暗に関係なく同じに見せる所だけに使う */
   --ink: #0b0b0c;
   --paper: #f6f6f1;
@@ -116,7 +116,7 @@
   --dur-blink: 1s; /* ライブの印の点滅の周期・締切の刻み */
 }
 
-/* 明 (ADR 0070)。見る人が明を選んだとき */
+/* ライト。ほかの明るい地のテーマも、ここの値に自分の色を重ねる */
 :root[data-scheme="light"] {
   color-scheme: light;
 
@@ -143,27 +143,5 @@
   :root {
     --bar-inset: var(--unit);
     --page-gutter: 1rem;
-  }
-}
-
-/* 明 (ADR 0070)。端末が明るい配色で、暗を選んでいないとき。値は上と同じ */
-@media (prefers-color-scheme: light) {
-  :root:not([data-scheme="dark"]) {
-    color-scheme: light;
-
-    --bg: #f6f6f1;
-    --fg: #0b0b0c;
-    --muted: #5a5a55;
-    --surface: #ebebe5;
-    --rule: #d4d4ce;
-    --accent: #00756a;
-    --on-accent: #ffffff;
-    --live: #8f5b00;
-    --on-live: #ffffff;
-    --danger: #b93226;
-    --ok: #21753a;
-    --info: #1d5fa6;
-    --warn: #9a4a00;
-    --code-shadow-edge: 0 0 1px var(--bg), 0 0 1px var(--bg), 0 0 1px var(--bg);
   }
 }

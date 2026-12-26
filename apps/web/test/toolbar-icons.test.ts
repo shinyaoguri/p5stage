@@ -21,6 +21,5 @@ describe("共通のアイコン", () => {
       expect(svg).toContain('fill="currentColor"');
     }
     expect(ICONS.play).not.toBe(ICONS.stop);
-    expect(ICONS.schemeSystem).toContain('fill="currentColor"');
   });
 });

@@ -7,14 +7,14 @@
  * 既定テーマはサイトの配色に合わせたもの、ほかのパレットは移植元 canvastage の配色を
  * そのまま引き継いだもの。
  *
- * サイトが明のとき (ADR 0070) は、既定テーマを選んでいる人には紙の影と
- * `PAPER_PALETTE` の構文色 (`LIGHT_THEME_NAME`) を当てる。ほかのテーマは暗い影で
- * 読む配色なので、明のときも影を墨 (`--ink`) のまま付ける (`shadowBaseFor`)。
+ * 既定の配色はサイトのテーマに従う (ADR 1298)。地の色の影の上で読めるように構文色を
+ * 寄せ、地が明るければ `PAPER_PALETTE` (`LIGHT_THEME_NAME`) を元にする。ほかの配色は暗い影で
+ * 読むので、サイトのテーマによらず影を墨 (`--ink`) のまま付ける (`shadowBaseFor`)。
  */
 
 import type { editor } from "monaco-editor";
 
-import type { ResolvedColorScheme } from "../../lib/color-scheme";
+import { readableOn, type ColorScheme, type Ground } from "../../lib/theme";
 
 /** テーマ 1 つ分の構文色。`#` は付けない (Monaco のトークン色は RRGGBB 文字列)。 */
 export interface ThemePalette {
@@ -81,7 +81,7 @@ export const DEFAULT_THEME_NAME = "transparent-dark";
 /** パレットから Monaco のテーマ定義を作る。`light` は紙の影で読ませる配色。 */
 export function createThemeData(
   palette: ThemePalette,
-  scheme: ResolvedColorScheme = "dark"
+  scheme: ColorScheme = "dark"
 ): editor.IStandaloneThemeData {
   return {
     base: scheme === "light" ? "vs" : "vs-dark",
@@ -125,10 +125,6 @@ export const INK_PALETTE: ThemePalette = {
   foreground: "F2F2EE",
 };
 
-/** 既定テーマの定義。 */
-export const DEFAULT_THEME_DATA: editor.IStandaloneThemeData =
-  createThemeData(INK_PALETTE);
-
 /**
  * 既定テーマの明の版の名前。保存値には出てこない (設定は `DEFAULT_THEME_NAME` のまま、
  * 明のときにだけ `resolveThemeName` がこちらへ読み替える)。
@@ -151,20 +147,44 @@ export const PAPER_PALETTE: ThemePalette = {
   foreground: "0B0B0C",
 };
 
-/** 既定テーマの明の版の定義。 */
-export const LIGHT_THEME_DATA: editor.IStandaloneThemeData = createThemeData(
-  PAPER_PALETTE,
-  "light"
-);
+/**
+ * サイトのテーマに合わせた既定の配色 (ADR 1298)。構文の色相は保ち、影になる地の上で
+ * 読めるところまで寄せる。前景・関数・変数はサイトの文字の色にする。
+ */
+export function siteThemeData(ground: Ground): editor.IStandaloneThemeData {
+  const palette = ground.scheme === "light" ? PAPER_PALETTE : INK_PALETTE;
+  const on = (color: string) => readableOn(`#${color}`, ground).slice(1);
+  const fg = ground.fg.slice(1);
+  const comment = on(palette.comment);
+  const data = createThemeData(
+    {
+      comment,
+      keyword: on(palette.keyword),
+      string: on(palette.string),
+      number: on(palette.number),
+      type: on(palette.type),
+      function: fg,
+      variable: fg,
+      constant: on(palette.constant),
+      foreground: fg,
+    },
+    ground.scheme
+  );
+  return {
+    ...data,
+    colors: {
+      ...data.colors,
+      "editorLineNumber.foreground": `#${comment}`,
+      "editorLineNumber.activeForeground": ground.fg,
+    },
+  };
+}
 
 /**
  * 設定のテーマ名と、いま見えている明暗から、Monaco に当てるテーマ名を決める。
  * 明に読み替えるのは既定テーマだけ (ほかのテーマは墨の影で読む配色)。
  */
-export function resolveThemeName(
-  name: string,
-  scheme: ResolvedColorScheme
-): string {
+export function resolveThemeName(name: string, scheme: ColorScheme): string {
   return name === DEFAULT_THEME_NAME && scheme === "light"
     ? LIGHT_THEME_NAME
     : name;
@@ -261,14 +281,14 @@ export const PALETTES: Readonly<Record<string, ThemePalette>> = {
 /**
  * 設定パネルに出す選択肢 (既定テーマを先頭に置く)。
  *
- * ラベルは配色の通称なので訳さない。既定テーマだけは通称を持たないため、
- * サイトの配色 (墨) に合わせたものだと分かる名前にする。
+ * ラベルは配色の通称なので訳さない。既定テーマだけは通称を持たないので、サイトの
+ * テーマに従うことを名前にする。
  */
 export const THEME_OPTIONS: readonly {
   readonly value: string;
   readonly label: string;
 }[] = [
-  { value: DEFAULT_THEME_NAME, label: "既定 (墨)" },
+  { value: DEFAULT_THEME_NAME, label: "サイトに合わせる" },
   { value: "monokai", label: "Monokai" },
   { value: "dracula", label: "Dracula" },
   { value: "github-dark", label: "GitHub Dark" },

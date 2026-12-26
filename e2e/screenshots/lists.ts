@@ -20,6 +20,7 @@ import {
   settle,
   type ShotArea,
 } from "./capture";
+import { setTheme } from "../theme";
 
 const SHOTS = [
   {
@@ -182,11 +183,11 @@ function scenes(): void {
     await settle(page);
     await shelf.screenshot({ path: shotPath("home-derivatives.png") });
 
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await settle(page);
     await shelf.screenshot({ path: shotPath("home-derivatives-light.png") });
 
-    await page.emulateMedia({ colorScheme: "dark" });
+    await setTheme(page, "dark");
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
     await shelf.screenshot({ path: shotPath("home-derivatives-narrow.png") });
@@ -207,7 +208,7 @@ function scenes(): void {
     await page.screenshot({ path: shotPath("explore-narrow.png") });
 
     // 狭い幅のナビの 2 段目 (ADR 0155) を、明るい面で帯だけ切り出す。
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await page.goto("/explore/studios");
     await expect(
       page.locator("#site-account[data-ready='true']")
@@ -247,7 +248,7 @@ function scenes(): void {
     await page.screenshot({ path: shotPath("grid-narrow.png") });
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await settle(page);
     await page.screenshot({ path: shotPath("grid-light.png") });
   });

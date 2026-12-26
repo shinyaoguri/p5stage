@@ -35,7 +35,6 @@ import {
   endLive,
   gistLink,
   login,
-  openAccountMenu,
   openEditor,
   saveNewSketch,
   startLive,
@@ -43,6 +42,7 @@ import {
   toasts,
   typeIntoEditor,
 } from "./helpers";
+import { setTheme } from "./theme";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 
 /** 種として置いてある、**ログインする人とは別人**の公開作品 (e2e/seed.sql)。 */
@@ -207,18 +207,13 @@ test.describe("ライブ中 (作者の接続)", () => {
     await expect(page.locator("#share-live")).toContainText("ライブを始める");
   });
 
-  test("ライブ中に明暗を変えるとタブのライブ色が変わり、終了時は新しい明暗の通常色に戻る", async ({
+  test("ライブ中にテーマを変えるとタブのライブ色が変わり、終了時は新しいテーマの通常色に戻る", async ({
     page,
   }) => {
-    await savePublicSketch(page, "e2e-ライブ中の明暗");
+    await savePublicSketch(page, "e2e-ライブ中のテーマ");
     await startLive(page);
     await expect(tabIcon(page)).toHaveAttribute("href", "/favicon-live.svg");
-    await openAccountMenu(page);
-    await page
-      .locator("#account-menu")
-      .getByRole("button", { name: "ライト", exact: true })
-      .click();
-    await page.keyboard.press("Escape");
+    await setTheme(page, "light");
     await expect(tabIcon(page)).toHaveAttribute(
       "href",
       "/favicon-live-light.svg"

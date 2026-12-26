@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { readDesignTokens } from "../apps/web/src/lib/ui/design-tokens";
+import { setTheme } from "./theme";
 
 const tokensCss = readFileSync(
   new URL("../apps/web/src/styles/tokens.css", import.meta.url),
@@ -47,15 +48,15 @@ test.describe("見本帳", () => {
       ).toHaveText(`--${name}`);
     }
 
-    // 明暗を切り替えると見本の色も変わる (値を写していない)。
+    // テーマを変えると見本の色も変わる (値を写していない)。
     const accent = page.locator(
       '#colors [data-token="accent"] .design-swatch-chip'
     );
-    await page.emulateMedia({ colorScheme: "dark" });
+    await setTheme(page, "dark");
     const dark = await accent.evaluate(
       (element) => getComputedStyle(element).backgroundColor
     );
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await expect
       .poll(() =>
         accent.evaluate((element) => getComputedStyle(element).backgroundColor)
@@ -148,7 +149,7 @@ for (const colorScheme of ["light", "dark"] as const) {
   test(`p5stage の更新の札は知らせの青で、作品の新しい保存版の主色と分かれる (#854 / ${colorScheme})`, async ({
     page,
   }) => {
-    await page.emulateMedia({ colorScheme });
+    await setTheme(page, colorScheme);
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto("/design#update-notice-h");
     const specimen = page.locator("#update-notice-specimen");
@@ -407,10 +408,10 @@ test.describe("cast の上演の操作画面の案 D (#943)", () => {
     target.evaluate((el) => el.scrollWidth - el.clientWidth);
 
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`明暗の設定にかかわらず墨で出て、状態を帯に出し、狭い画面に収まる (${colorScheme})`, async ({
+    test(`テーマにかかわらず墨で出て、状態を帯に出し、狭い画面に収まる (${colorScheme})`, async ({
       page,
     }) => {
-      await page.emulateMedia({ colorScheme });
+      await setTheme(page, colorScheme);
       await page.setViewportSize({ width: 360, height: 800 });
       await page.goto("/design#trial-cast-console");
       const { trial, part, control, state } = castConsole(page);
@@ -556,7 +557,7 @@ test.describe("コレクションのフォルダの一覧 (#917 / ADR 0140)", ()
     test(`部品の見本が題・受付の状態・件数・縮小画・作業中の人数を出し、狭い画面に収まる (${colorScheme})`, async ({
       page,
     }) => {
-      await page.emulateMedia({ colorScheme });
+      await setTheme(page, colorScheme);
       await page.setViewportSize({ width: 360, height: 800 });
       await page.goto("/design#collection-folders-h");
       // 試行は消した (確定した部品だけが残る — ADR 0114)。コレクションのページの試行も、

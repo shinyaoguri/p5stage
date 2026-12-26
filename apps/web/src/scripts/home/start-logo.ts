@@ -16,7 +16,7 @@
  * - `failed` … 描けないので、平らなロゴのままにした
  */
 
-import { COLOR_SCHEME_CHANGE_EVENT } from "../../lib/color-scheme";
+import { THEME_CHANGE_EVENT } from "../../lib/theme";
 import { prefersReducedMotion } from "../ui/reduced-motion";
 
 export interface LogoParts {
@@ -100,7 +100,7 @@ export function startLogo(parts: LogoParts): void {
       logo.setPlaying(playing);
       show();
     });
-    window.addEventListener(COLOR_SCHEME_CHANGE_EVENT, () => {
+    window.addEventListener(THEME_CHANGE_EVENT, () => {
       logo.refreshColors();
     });
     new IntersectionObserver((entries) => {

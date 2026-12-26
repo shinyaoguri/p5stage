@@ -1,6 +1,6 @@
 /** 画面を覆う一枚の操作面。隠しても入力とスクロール位置を保つ。 */
 import { EditorTools } from "./editor-tools";
-import { createColorSchemeSelect } from "../ui/color-scheme";
+import { bindThemeButton } from "../ui/theme-picker";
 import type { CodeView } from "../../lib/sketches/view-mode";
 import { SETTING_DEFS, type EditorSettings } from "../settings/definitions";
 import { withSetting } from "../settings/settings";
@@ -53,9 +53,7 @@ export class Inspector {
     this.#settings = settings;
     this.#view = view;
     tools.register(this.#tool);
-    const theme = createColorSchemeSelect();
-    theme.setAttribute("aria-label", "明暗");
-    find("#inspect-theme").appendChild(theme);
+    bindThemeButton(find<HTMLButtonElement>("#inspect-theme"));
     find("#inspect-side").addEventListener("click", () =>
       this.#dock.toggleAttribute("data-left")
     );

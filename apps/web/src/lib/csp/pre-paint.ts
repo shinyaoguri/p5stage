@@ -1,7 +1,7 @@
 /**
  * 描画の前に走らせる小さなインラインスクリプト (ADR 0075)。
  *
- * 端末が覚えた明暗 (ADR 0070) とタイルの大きさ (#417) は、最初の描画の前に `<html>` へ
+ * 端末が覚えたテーマ (ADR 1298) とタイルの大きさ (#417) は、最初の描画の前に `<html>` へ
  * 当てないと、一度違う見た目で描いてから組み直すことになる。束ねたスクリプト
  * (`type="module"`) は描画の後に走るので、ここだけはインラインで置く。
  *
@@ -14,21 +14,30 @@
  * られないため。
  */
 
-import { COLOR_SCHEMES, COLOR_SCHEME_STORAGE_KEY } from "../color-scheme";
 import {
   SKETCH_GRID_SIZES,
   SKETCH_GRID_SIZE_STORAGE_KEY,
 } from "../sketches/grid-size";
+import {
+  LEGACY_SCHEME_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+  THEME_TOKENS,
+} from "../theme";
 
 /**
- * 覚えた明暗を当てる。端末に従う (`system`) なら属性を付けず、`tokens.css` の
- * メディアクエリに任せる。読めなければ端末に従う。
+ * 覚えたテーマを当てる。値の組み立ては `serializeTheme` (lib/theme.ts) が済ませてある。
+ * 色は `#rrggbb` だけを採り、1 つでも形が違えば全部を捨てて既定のまま描く。
  */
-export const COLOR_SCHEME_PRE_PAINT_SCRIPT =
+export const THEME_PRE_PAINT_SCRIPT =
   `try{` +
-  `const s=localStorage.getItem(${JSON.stringify(COLOR_SCHEME_STORAGE_KEY)});` +
-  `if(s!=="system"&&${JSON.stringify(COLOR_SCHEMES)}.includes(s)){document.documentElement.dataset.scheme=s;}` +
-  `}catch{}`;
+  `const r=document.documentElement,` +
+  `t=JSON.parse(localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)}))` +
+  `??{scheme:localStorage.getItem(${JSON.stringify(LEGACY_SCHEME_STORAGE_KEY)})},` +
+  `n=${JSON.stringify(THEME_TOKENS)},c=t.tokens;` +
+  `if(!c||n.every(k=>/^#[0-9a-f]{6}$/i.test(c[k]))){` +
+  `if(t.scheme==="light")r.dataset.scheme="light";` +
+  `if(c)for(const k of n)r.style.setProperty("--"+k,c[k]);` +
+  `}}catch{}`;
 
 /** 覚えたタイルの大きさを当てる。4 段階のどれかのときだけ採り、読めなければ初期値。 */
 export const SKETCH_GRID_SIZE_PRE_PAINT_SCRIPT =
@@ -39,7 +48,7 @@ export const SKETCH_GRID_SIZE_PRE_PAINT_SCRIPT =
 
 /** 描画の前に走らせるスクリプトのすべて。CSP はこの全部のハッシュを許す。 */
 export const PRE_PAINT_SCRIPTS = [
-  COLOR_SCHEME_PRE_PAINT_SCRIPT,
+  THEME_PRE_PAINT_SCRIPT,
   SKETCH_GRID_SIZE_PRE_PAINT_SCRIPT,
 ] as const;
 

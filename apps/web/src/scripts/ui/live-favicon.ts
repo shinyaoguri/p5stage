@@ -2,8 +2,8 @@
  * タブの判子 (#556・#969 / ADR 0080)。テーマ変更とライブの開始・終了のどちらでも
  * 現在の組み合わせで選び直す。ライブを始めたときの明暗は終了時と同じとは限らない。
  */
-import type { ResolvedColorScheme } from "../../lib/color-scheme";
-import { currentColorScheme } from "./page-color-scheme";
+import type { ColorScheme } from "../../lib/theme";
+import { currentColorScheme } from "./page-theme";
 import type { AuthorPresenceState } from "../../lib/live/presence";
 
 const ICONS = {
@@ -17,7 +17,7 @@ export function showsLiveFavicon(state: AuthorPresenceState): boolean {
 }
 
 export function faviconHref(
-  scheme: ResolvedColorScheme,
+  scheme: ColorScheme,
   state: AuthorPresenceState
 ): string {
   const icons = ICONS[scheme];

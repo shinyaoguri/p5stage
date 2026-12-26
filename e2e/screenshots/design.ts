@@ -11,6 +11,7 @@ import {
   settle,
   type ShotArea,
 } from "./capture";
+import { setTheme } from "../theme";
 
 const SHOTS = [
   {
@@ -70,7 +71,7 @@ const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
 function scenes(): void {
   test("見本帳 @shots", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.emulateMedia({ colorScheme: "dark" });
+    await setTheme(page, "dark");
     await page.goto("/design");
     await expect(page.locator("#design-frame svg.frame")).toBeAttached();
     await page.locator("#components .button-primary").hover();
@@ -80,7 +81,7 @@ function scenes(): void {
       fullPage: true,
     });
 
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await settle(page);
     await page.screenshot({
       path: shotPath("design-light.png"),
@@ -150,7 +151,7 @@ function scenes(): void {
       [390, "light", "grid-caption-narrow.png"],
     ] as const) {
       await page.setViewportSize({ width, height: 1000 });
-      await page.emulateMedia({ colorScheme });
+      await setTheme(page, colorScheme);
       await sample.evaluate((el) => el.scrollIntoView({ block: "center" }));
       await settle(page);
       await sample.screenshot({ path: shotPath(file) });
@@ -161,14 +162,14 @@ function scenes(): void {
     const trial = page.locator("#trial-profile-look");
     // 縦に長いので、上に留まるヘッダーが途中に写らない高さで撮る。
     await page.setViewportSize({ width: 1280, height: 4000 });
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await page.goto("/design");
     await expect(trial.locator('[data-part="headline"]').first()).toBeVisible();
     await settle(page);
     await trial.screenshot({ path: shotPath("profile-look-wide.png") });
 
     await page.setViewportSize({ width: 390, height: 5600 });
-    await page.emulateMedia({ colorScheme: "dark" });
+    await setTheme(page, "dark");
     await trial.locator('[data-option="A"] [data-edit="fg"]').click();
     await trial.locator('[data-option="C"] summary').click();
     for (const field of await trial.locator('[data-color="dark.fg"]').all()) {
@@ -180,7 +181,7 @@ function scenes(): void {
 
   test("メニュー @shots", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.emulateMedia({ colorScheme: "dark" });
+    await setTheme(page, "dark");
     await page.goto("/design#menu-h");
     await settle(page);
     const specimen = page.locator("#design-menu");
@@ -207,7 +208,6 @@ function scenes(): void {
     const context = await browser.newContext({
       baseURL: WEB_ORIGIN,
       viewport: MOTION_VIEWPORT,
-      colorScheme: "dark",
       recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
     });
     try {
@@ -257,7 +257,7 @@ function scenes(): void {
       const startedAt = Date.now();
       const elapsed = (): number => (Date.now() - startedAt) / 1000;
 
-      await page.emulateMedia({ colorScheme: "dark" });
+      await setTheme(page, "dark");
       await page.goto("/design#menu-h");
       await settle(page);
       // 開閉の 200ms は 15fps の録画では数コマにしかならないので、1/5 の速さで見せる

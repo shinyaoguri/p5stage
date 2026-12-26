@@ -63,14 +63,7 @@ export const ICONS = {
   // スタジオは授業に限らないので、作品を並べる升目で示す。
   studio: decorative(lucide.LayoutGrid),
   view: decorative(lucide.PanelsTopLeft),
-  // 「端末に従う」は明暗を半分ずつ塗り分ける (ADR 0070)。
-  schemeSystem:
-    decorative(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="12" cy="12" r="9"/>
-    <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>
-  </svg>`),
-  schemeLight: decorative(lucide.Sun),
-  schemeDark: decorative(lucide.Moon),
+  theme: decorative(lucide.Palette),
 } as const;
 
 export type IconName = keyof typeof ICONS;

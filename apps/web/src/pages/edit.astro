@@ -149,14 +149,8 @@ const presencePingMs = presenceTiming(
   import { isReopened, reopenPath } from "../lib/sketches/reopen";
   import { REOPENED_READY_MS } from "../lib/sketches/reopen-wait";
   import { AccountPanel } from "../scripts/auth/account-panel";
-  import {
-    COLOR_SCHEME_CHANGE_EVENT,
-    type ResolvedColorScheme,
-  } from "../lib/color-scheme";
-  import {
-    currentColorScheme,
-    mountColorSchemeSwitch,
-  } from "../scripts/ui/color-scheme";
+  import { THEME_CHANGE_EVENT } from "../lib/theme";
+  import { currentGround } from "../scripts/ui/page-theme";
   import {
     createNewDraftId,
     draftKey,
@@ -966,8 +960,8 @@ const presencePingMs = presenceTiming(
       files: start.files,
       activeFile: start.activeFile,
       settings,
-      // 既定テーマの影と構文色はサイトの明暗に従う (ADR 0070)。切り替えは下で拾う。
-      colorScheme: currentColorScheme(),
+      // 既定の配色の影と構文色はサイトのテーマに従う (ADR 1298)。選び直しは下で拾う。
+      ground: currentGround(),
       onRun: run,
       onChange: (fileName) => {
         onEdited();
@@ -1001,11 +995,11 @@ const presencePingMs = presenceTiming(
       });
     }
 
-    // 明暗が変わったら Monaco のテーマを当て直す (CSS 変数を読めないため)。影の色は
+    // サイトのテーマが変わったら Monaco の配色を当て直す (CSS 変数を読めないため)。影の色は
     // `--bg` から引くので CSS だけで追従する。
-    window.addEventListener(COLOR_SCHEME_CHANGE_EVENT, (event) => {
-      editor.setColorScheme((event as CustomEvent<ResolvedColorScheme>).detail);
-    });
+    window.addEventListener(THEME_CHANGE_EVENT, () =>
+      editor.setGround(currentGround())
+    );
 
     // サムネイル (Phase 4-4、登録式は #891 / ADR 0134)。画素に触れるのは実行環境で、
     // ここは「撮ってくれ」と頼んで受け取った PNG を送るだけ。保存の着地で自動で撮るのは
@@ -2421,11 +2415,6 @@ const presencePingMs = presenceTiming(
     // エディタの設定 (#87 の段階 5)。「自分の見え方」はアカウントの持ち物なので、
     // 「ファイル」ではなくアカウントメニューに残る (#307)。
     accountPanel?.addItem(settingsPanel.menuItem);
-
-    // 明暗 (#482 / ADR 0070) の 3 択は設定パネルの「テーマ」群 (#507) と、右端のメニュー
-    // (作品ページと同じ部品 — ADR 0099 決定 5) にある。
-    const schemeHost = document.getElementById("bar-menu-scheme");
-    if (schemeHost !== null) mountColorSchemeSwitch(schemeHost);
 
     // エディタの外 (ボタンやファイル選択) にフォーカスがあるときの ⌘/Ctrl+Enter。
     // エディタ内の keydown は CodeEditor 側が受け取って伝播を止めるので二重に走らない。

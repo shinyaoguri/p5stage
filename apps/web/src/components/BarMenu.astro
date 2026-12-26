@@ -2,7 +2,7 @@
 /**
  * 帯の右端のメニュー (#635 / ADR 0099 決定 5)。作品ページとエディタで同じ部品。
  *
- * アカウントのメニューと「その他」(ソースコード・規約・明暗 — ADR 0079 決定 6) を 1 つに
+ * アカウントのメニューと「その他」(ソースコード・規約・テーマ — ADR 0079 決定 6) を 1 つに
  * まとめた。
  *
  * - **器と「その他」の群は HTML に描く `popover`。** ソースの入手経路 (AGPL 13 条 —
@@ -12,7 +12,7 @@
  *   JS (scripts/auth/account-panel.ts) が no-store の API から足す。ログイン中は
  *   ソースコードより下に入るので、最初の群を押し出さない
  * - ボタンの顔は JS 無し・未ログインでは人のアイコン。ログインすればアバターに替わる
- * - 明暗の 3 択の置き場は `hidden` で置き、JS が組み立てて外す (JS 無しでは切り替えられない)
+ * - テーマを選ぶ画面を開く項目は `hidden` で置き、JS が外す (JS 無しでは選べない)
  *
  * - 枠・開く動き・閉じ方は、ほかのメニュー (`DropdownMenu`) と同じ部品
  *   (scripts/ui/popover-menu.ts — ADR 0154)。JS が無いときは CSS の枠で出る
@@ -81,10 +81,19 @@ const termsVersion = readTermsVersion();
           稼働状況
         </a>
       </nav>
-      <div class="bar-menu-scheme" id="bar-menu-scheme" hidden></div>
+      <button type="button" class="menu-item" id="bar-menu-theme" hidden>
+        テーマ
+      </button>
       {/* アカウントの節。JS が描く (未ログインならログイン、ログイン中は自分の行き先と
           ログアウト)。JS が無ければ空のまま隠れている。 */}
       <div class="bar-menu-account" id="bar-menu-account" hidden></div>
     </div>
   </div>
 </div>
+
+<script>
+  import { bindThemeButton } from "../scripts/ui/theme-picker";
+
+  const theme = document.querySelector<HTMLButtonElement>("#bar-menu-theme");
+  if (theme) bindThemeButton(theme);
+</script>
