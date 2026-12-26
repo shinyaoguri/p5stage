@@ -127,7 +127,7 @@ test.describe("見える範囲を広げる", () => {
       await member.reload();
       const reopened = await openEntryPanel(collection(member, "展示"));
       await expect(reopened.locator("[data-exposure-note]")).toContainText(
-        "URL を知る人が見られます"
+        "URL を知る人に見えます"
       );
       await chooseSketch(reopened, hidden.id);
       // 出せると描き直す (`location.reload()`)。描き直しを待ってから外を見る。

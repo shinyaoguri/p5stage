@@ -16,7 +16,8 @@
 
 import "../../styles/dialog.css";
 import "../../styles/studio-submit.css";
-import { pageLocale } from "../ui/page-locale";
+import { submitMessages } from "../../lib/i18n/submit";
+import { pageLocale, pagePath } from "../ui/page-locale";
 import { askConfirm } from "../ui/confirm-dialog";
 import { frameDialog } from "../ui/dialog-frame";
 
@@ -38,13 +39,10 @@ import {
   sendJson,
   termsVersionOf,
 } from "./studio-forms";
-import { EXPOSURE_NOTE, PICK_NOTE } from "./submit-dialog";
 import { GIST_CLONE_SUBMIT_NOTICE } from "../../lib/studios/gist-clone";
 import { SHARE_WORK_SUBMIT_NOTICE } from "../../lib/studios/share-work";
 
-/** 公開作品だけのコレクションで、限定公開の作品を公開に切り替える場所の案内 (#532)。 */
-const PUBLIC_ONLY_NOTE =
-  "このコレクションは公開作品だけを受け付けます。限定公開の作品は、エディタか作品のページで公開に切り替えると出せます。";
+const t = submitMessages(pageLocale());
 
 /** 候補にする自分の作品 (保存済み)。 */
 export interface EntrySketch {
@@ -90,13 +88,6 @@ export interface StudioEntryDialogOptions {
   readonly origin: string;
 }
 
-/** 締切を過ぎたコレクションの知らせ。エディタの候補の添え書きと同じ言葉。 */
-const PAST_DEADLINE_NOTE = "締切を過ぎています。出すと締切後の印が付きます。";
-
-/** 主催だけのコレクションにメンバーが出すときの知らせ。 */
-const HOSTS_ONLY_NOTE =
-  "このコレクションに出した作品は主催だけが見ます。メンバーには見えません。";
-
 export class StudioEntryDialog {
   readonly #options: StudioEntryDialogOptions;
   readonly #byId: ReadonlyMap<string, EntrySketch>;
@@ -130,7 +121,7 @@ export class StudioEntryDialog {
     this.#reference.value = "";
     this.#hideCode.checked = false;
     this.#hideCodeFor = null;
-    this.#target.textContent = `「${target.title}」へ`;
+    this.#target.textContent = t.to(target.title);
     this.#renderNotes(target);
     this.#renderList(target);
     this.#renderChosen();
@@ -154,7 +145,7 @@ export class StudioEntryDialog {
     });
 
     this.#heading.id = "studio-entry-heading";
-    this.#heading.textContent = pick ? "ピックを置く" : "作品を出す";
+    this.#heading.textContent = pick ? t.pickHeading : t.entryHeading;
     this.#target.className = "app-note studio-submit-target";
     this.#target.id = "studio-entry-target";
 
@@ -177,9 +168,7 @@ export class StudioEntryDialog {
       this.#reference.addEventListener("input", () => this.#renderChosen());
       const reference = document.createElement("label");
       reference.className = "app-field";
-      reference.appendChild(
-        document.createTextNode("または作品ページの URL (誰の作品でも)")
-      );
+      reference.appendChild(document.createTextNode(t.reference));
       reference.appendChild(this.#reference);
 
       this.#hideCode.type = "checkbox";
@@ -188,12 +177,8 @@ export class StudioEntryDialog {
       const hide = document.createElement("label");
       hide.className = "studio-checkbox";
       hide.appendChild(this.#hideCode);
-      hide.appendChild(
-        document.createTextNode("コードを隠す (動きだけを見せる)")
-      );
-      const hideNote = this.#message(
-        "限定公開の作品だけに付けられます。作品や Gist の URL を知っている人にはコードが見えます。"
-      );
+      hide.appendChild(document.createTextNode(t.hideCode));
+      const hideNote = this.#message(t.hideCodeNote);
       this.#hostFields.appendChild(reference);
       this.#hostFields.appendChild(hide);
       this.#hostFields.appendChild(hideNote);
@@ -210,7 +195,7 @@ export class StudioEntryDialog {
     const cancel = this.#cancel;
     cancel.type = "button";
     cancel.className = "button";
-    cancel.textContent = "やめる";
+    cancel.textContent = t.cancel;
     cancel.addEventListener("click", () => {
       if (!this.#busy) this.#dialog.close();
     });
@@ -246,19 +231,20 @@ export class StudioEntryDialog {
     const notes: HTMLElement[] = [];
     // 締切後の印は出した作品にだけ付く (ピックには付かない — `loadStudioPage`)。
     if (target.pastDeadline && this.#options.kind === "entry") {
-      const note = this.#message(PAST_DEADLINE_NOTE);
+      const note = this.#message(t.late);
       note.dataset.pastDeadlineNote = "";
       notes.push(note);
     }
     if (target.hostsOnly && this.#options.kind === "entry") {
-      notes.push(this.#message(HOSTS_ONLY_NOTE));
+      notes.push(this.#message(t.hostsOnly));
     }
     // 1 人が出せる作品の数の上限 (#531)。ピックは数えないので、メンバーにだけ言う。
     const limit = limitNote(
       this.#options.kind,
       "none",
       target.entryLimit,
-      target.limitReached
+      target.limitReached,
+      pageLocale()
     );
     if (limit !== "") {
       const note = this.#message(limit);
@@ -267,17 +253,17 @@ export class StudioEntryDialog {
     }
     // 公開作品だけのコレクション (#532)。限定公開の作品は選ばせないので、切り替える場所を言う。
     if (target.publicOnly && this.#options.kind === "entry") {
-      const note = this.#message(PUBLIC_ONLY_NOTE);
+      const note = this.#message(t.publicOnlyNote);
       note.dataset.publicOnlyNote = "";
       notes.push(note);
     }
     if (this.#options.unlisted) {
-      const note = this.#message(EXPOSURE_NOTE);
+      const note = this.#message(t.exposure);
       note.dataset.exposureNote = "";
       notes.push(note);
     }
     if (this.#options.kind === "pick") {
-      const note = this.#message(PICK_NOTE);
+      const note = this.#message(t.pickNote);
       note.dataset.pickNote = "";
       notes.push(note);
     }
@@ -311,15 +297,12 @@ export class StudioEntryDialog {
         this.#list.hidden = true;
         return;
       }
-      const empty = this.#message("保存した作品がありません。");
+      const empty = this.#message(t.noSketches);
       const link = document.createElement("a");
-      link.href = "/edit";
-      link.textContent = "エディタ";
+      link.href = pagePath("/edit");
+      link.textContent = t.openEditor;
       empty.appendChild(document.createTextNode(" "));
       empty.appendChild(link);
-      empty.appendChild(
-        document.createTextNode("で作って保存してから出してください。")
-      );
       empty.id = "studio-entry-empty";
       this.#list.replaceChildren(empty);
       this.#list.hidden = false;
@@ -330,7 +313,7 @@ export class StudioEntryDialog {
     group.className = "studio-submit-studio";
     const legend = document.createElement("legend");
     legend.textContent =
-      this.#options.kind === "pick" ? "自分の作品から" : "出す作品";
+      this.#options.kind === "pick" ? t.ownSketches : t.chooseSketch;
     group.appendChild(legend);
     for (const sketch of sketches) {
       group.appendChild(
@@ -381,11 +364,11 @@ export class StudioEntryDialog {
     title.className = "studio-submit-title";
     title.textContent =
       sketch.visibility === "unlisted"
-        ? `${sketch.title} (限定公開)`
+        ? t.unlisted(sketch.title)
         : sketch.title;
     label.appendChild(input);
     label.appendChild(title);
-    const note = submitStateNote(this.#options.kind, state);
+    const note = submitStateNote(this.#options.kind, state, pageLocale());
     if (note !== "") {
       const small = document.createElement("small");
       small.className = "studio-submit-state";
@@ -433,7 +416,8 @@ export class StudioEntryDialog {
     if (target === null || (pasted === "" && chosen === null)) {
       this.#proceed.textContent = submitActionLabel(
         this.#options.kind,
-        "submit"
+        "submit",
+        pageLocale()
       );
       this.#proceed.disabled = true;
       return;
@@ -446,7 +430,11 @@ export class StudioEntryDialog {
       chosen === null
         ? "submit"
         : submitAction(target.states[chosen.id] ?? "none", true);
-    this.#proceed.textContent = submitActionLabel(this.#options.kind, action);
+    this.#proceed.textContent = submitActionLabel(
+      this.#options.kind,
+      action,
+      pageLocale()
+    );
     this.#proceed.disabled = action === null;
   }
 
@@ -475,7 +463,7 @@ export class StudioEntryDialog {
     this.#cancel.disabled = busy;
     if (busy) {
       this.#proceed.disabled = true;
-      this.#proceed.textContent = "送っています…";
+      this.#proceed.textContent = t.sending;
     } else {
       this.#renderChosen();
     }
@@ -488,7 +476,7 @@ export class StudioEntryDialog {
     const chosen = this.#chosenSketch();
     const sketch = pasted !== "" ? pasted : (chosen?.id ?? "");
     if (sketch === "") {
-      this.#setError("出す作品を選ぶか、作品の URL を入れてください");
+      this.#setError(t.chooseFirst);
       return;
     }
 

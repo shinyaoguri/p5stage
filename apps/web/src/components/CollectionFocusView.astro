@@ -17,13 +17,13 @@
  * 見た目は ADR 0064 (色は変数・角は 0・影は使わない)。地は `--bg` で後ろのページを隠す
  * (タイルは閉じるまで隠れる — 案 B)。
  */
+import { collectionPageMessages } from "../lib/i18n/collection-page";
 import { PAGE_ICONS } from "../lib/ui/page-icons";
 import type { FocusItem } from "../lib/studios/collection-focus";
 import {
   rotationIntervalChoices,
   rotationIntervalDefault,
-  rotationIntervalLabel,
-  ROTATION_TOGGLE_LABELS,
+  rotationToggleLabel,
 } from "../lib/studios/collection-rotation";
 
 interface Props {
@@ -35,6 +35,7 @@ interface Props {
   rotationIntervalSeconds?: number | null;
 }
 
+const t = collectionPageMessages(Astro.locals.locale);
 const { items, assetsOrigin, rotationIntervalSeconds } = Astro.props;
 const interval = rotationIntervalDefault(rotationIntervalSeconds);
 ---
@@ -52,64 +53,64 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
       <p class="focus-meta">
         <span class="focus-author" data-focus-author></span>
         <span class="focus-working" data-focus-working hidden>
-          作業中
+          {t.working}
         </span>
         <span
           class="chip chip-scope chip-small"
           data-focus-code-hidden-mark
           hidden
         >
-          コードは伏せてあります
+          {t.codeHidden}
         </span>
         <a class="focus-link" data-focus-link hidden>
-          作品ページで開く
+          {t.openPage}
         </a>
       </p>
     </div>
     <div class="focus-nav">
-      <div class="focus-group" role="group" aria-label="隣の作品">
+      <div class="focus-group" role="group" aria-label={t.neighbors}>
         <button
           class="button button-dense"
           type="button"
-          aria-label="前の作品"
+          aria-label={t.previousName}
           data-focus-prev
         >
-          <Fragment set:html={PAGE_ICONS.previous} /> 前
+          <Fragment set:html={PAGE_ICONS.previous} /> {t.previous}
         </button>
         <span class="focus-position" data-focus-position></span>
         <button
           class="button button-dense"
           type="button"
-          aria-label="次の作品"
+          aria-label={t.nextName}
           data-focus-next
         >
-          次 <Fragment set:html={PAGE_ICONS.next} />
+          {t.next} <Fragment set:html={PAGE_ICONS.next} />
         </button>
       </div>
       {/* 順に替える (#920)。札はスクリプトが状態に合わせて替える。 */}
-      <div class="focus-group" role="group" aria-label="順に替える">
+      <div class="focus-group" role="group" aria-label={t.rotate}>
         <button
           class="button button-dense focus-rotate"
           type="button"
           aria-keyshortcuts="K"
           data-focus-rotate
         >
-          {ROTATION_TOGGLE_LABELS.off}
+          {rotationToggleLabel("off", Astro.locals.locale)}
         </button>
         <select
           class="field field-dense"
-          aria-label="替える間隔"
+          aria-label={t.interval}
           data-focus-interval
         >
           {rotationIntervalChoices(interval).map((seconds) => (
             <option value={String(seconds)} selected={seconds === interval}>
-              {rotationIntervalLabel(seconds)}
+              {t.everySeconds(seconds)}
             </option>
           ))}
         </select>
       </div>
       <button class="button button-dense" type="button" data-focus-close>
-        閉じる
+        {t.close}
       </button>
     </div>
   </div>
@@ -118,7 +119,7 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
     <div class="focus-stage" data-focus-stage>
       <p class="focus-status" role="status" data-focus-status></p>
       <p class="focus-follow" data-focus-follow hidden>
-        作業中 — 書き換えに追従しています
+        {t.following}
       </p>
     </div>
     <div class="focus-code" data-focus-code>
@@ -127,7 +128,7 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
       <pre
         class="focus-file"
         tabindex="0"
-        aria-label="コード"
+        aria-label={t.code}
         data-focus-file
       ></pre>
     </div>

@@ -3,6 +3,7 @@
  * 雛形からの派生の系譜を、入れ子のリストで描く (#276 / ADR 0060)。子を自分自身で描く。
  * 作者はスタジオで名乗った名前を添えて「名前 @login」で出す (主催だけのページ — ADR 0082)。
  */
+import { collectionPageMessages } from "../lib/i18n/collection-page";
 import { memberLabel } from "../lib/studios/access";
 import type { LineageNode } from "../lib/studios/lineage";
 import type { LineageEntry } from "../lib/studios/store";
@@ -14,6 +15,7 @@ interface Props {
 }
 
 const { nodes } = Astro.props;
+const t = collectionPageMessages(Astro.locals.locale);
 ---
 
 <ul class="lineage-list">
@@ -30,15 +32,15 @@ const { nodes } = Astro.props;
           {memberLabel(item.sketch.ownerLogin, item.ownerName)}
         </a>
         <span class="lineage-time">
-          <LocalTime value={item.sketch.createdAt} /> に派生
+          <LocalTime value={item.sketch.createdAt} />
         </span>
         {item.submitted && (
           <span class="chip chip-now chip-small" data-submitted-mark>
-            出した
+            {t.submitted}
           </span>
         )}
         {item.sketch.visibility === "unlisted" && (
-          <span class="chip chip-scope chip-small">限定公開</span>
+          <span class="chip chip-scope chip-small">{t.unlisted}</span>
         )}
       </div>
       {children.length > 0 && <Astro.self nodes={children} />}

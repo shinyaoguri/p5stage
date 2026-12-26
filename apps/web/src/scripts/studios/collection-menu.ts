@@ -17,6 +17,8 @@
  * 編集はコレクションの中に描いた `<dialog data-collection-edit>` を開く。
  */
 
+import { collectionPageMessages } from "../../lib/i18n/collection-page";
+import { pageLocale } from "../ui/page-locale";
 import { DropdownMenu, makeMenuItem, makeMenuSeparator } from "../ui/menu";
 import type { IconName } from "../ui/toolbar-button";
 
@@ -25,6 +27,8 @@ import {
   revealCollection,
   setResultsPublished,
 } from "./studio-forms";
+
+const t = collectionPageMessages(pageLocale());
 
 /** メニューの項目のうち、ページを移るもの。同じタブで開く (主催の作業の続き)。 */
 function menuLink(
@@ -56,7 +60,7 @@ export function startCollectionMenu(host: HTMLElement, studioId: string): void {
 
   const menu = new DropdownMenu(host, toggle, {
     id: `collection-menu-${collectionId}`,
-    label: `「${title}」の操作`,
+    label: t.menuOf(title),
   });
 
   const edit = collection.querySelector<HTMLDialogElement>(
@@ -66,7 +70,7 @@ export function startCollectionMenu(host: HTMLElement, studioId: string): void {
   if (edit !== null) {
     items.push(
       makeMenuItem({
-        label: "コレクションを編集",
+        label: t.edit,
         icon: "settings",
         // 閉じたときにフォーカスを開閉ボタンへ戻せるよう、先にボタンへ戻してから開く
         // (項目は閉じたメニューの中に隠れるので、戻し先にならない)。
@@ -80,7 +84,7 @@ export function startCollectionMenu(host: HTMLElement, studioId: string): void {
   if (host.dataset.hostsOnly !== undefined) {
     items.push(
       makeMenuItem({
-        label: "メンバーに見せる",
+        label: t.reveal,
         icon: "visibility",
         onClick: () => {
           menu.closeAndFocus();
@@ -94,7 +98,7 @@ export function startCollectionMenu(host: HTMLElement, studioId: string): void {
     const publish = results === "unpublished";
     items.push(
       makeMenuItem({
-        label: publish ? "結果を発表する" : "結果を伏せる",
+        label: publish ? t.publishResults : t.hideResults,
         icon: publish ? "broadcast" : "visibility",
         onClick: () => {
           menu.closeAndFocus();
@@ -105,16 +109,16 @@ export function startCollectionMenu(host: HTMLElement, studioId: string): void {
   }
   const progress = host.dataset.progressUrl;
   if (progress !== undefined) {
-    items.push(menuLink("進み具合", progress, "person", "progressLink"));
+    items.push(menuLink(t.progress, progress, "person", "progressLink"));
   }
   const lineage = host.dataset.lineageUrl;
   if (lineage !== undefined) {
-    items.push(menuLink("系譜", lineage, "split", "lineageLink"));
+    items.push(menuLink(t.lineage, lineage, "split", "lineageLink"));
   }
   items.push(makeMenuSeparator());
   items.push(
     makeMenuItem({
-      label: "削除",
+      label: t.delete,
       icon: "trash",
       onClick: () => {
         menu.closeAndFocus();

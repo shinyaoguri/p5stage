@@ -738,7 +738,7 @@ test.describe("公開作品だけを受け付ける (#532)", () => {
       await gotoCollection(member, "公開作品の回");
       const panel = await openEntryPanel(collection(member, "公開作品の回"));
       await expect(panel.locator("[data-public-only-note]")).toContainText(
-        "公開に切り替えると出せます"
+        "公開作品だけを受け付けます"
       );
       await expect(panel.locator(`input[value='${hidden}']`)).toBeDisabled();
       await panel.getByRole("button", { name: "やめる" }).click();

@@ -26,6 +26,7 @@ import {
   isAfterDeadline,
   memberLabel,
 } from "../../../../../lib/studios/access";
+import { collectionPageMessages } from "../../../../../lib/i18n/collection-page";
 import { isStudioId } from "../../../../../lib/studios/id";
 import {
   STUDIOS_PATH,
@@ -76,6 +77,7 @@ if (progress === null) return notFound();
 
 const { studio, collection } = progress;
 const deadlineAt = collection.deadlineAt;
+const t = collectionPageMessages(Astro.locals.locale);
 
 interface Row {
   readonly item: ProgressEntry;
@@ -113,12 +115,12 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
 ---
 
 <SiteLayout
-  title={`${collection.title} の進み具合 | ${studio.title} | p5stage`}
+  title={`${t.progressTitle(collection.title)} | ${studio.title} | p5stage`}
   noindex={true}
 >
   <main data-progress>
     <p class="breadcrumb">
-      <a href={STUDIOS_PATH}>スタジオ</a>
+      <a href={STUDIOS_PATH}>{t.studios}</a>
       <span aria-hidden="true">/</span>
       <a href={studioPath(studio.id)}>{studio.title}</a>
       <span aria-hidden="true">/</span>
@@ -126,27 +128,24 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
         {collection.title}
       </a>
     </p>
-    <h1>{collection.title} の進み具合</h1>
+    <h1>{t.progressTitle(collection.title)}</h1>
     <p class="meta">
       {deadlineAt === null ? (
-        <span>締切なし</span>
+        <span>{t.noDeadline}</span>
       ) : (
         <span>
-          締切 <LocalTime value={deadlineAt} />
+          {t.deadline} <LocalTime value={deadlineAt} />
         </span>
       )}
-      <span>出された作品 {progress.entries.length} 件</span>
-      <span>主催だけが見ています</span>
+      <span>{t.submittedCount(progress.entries.length)}</span>
+      <span>{t.hostsOnly}</span>
     </p>
     {progress.truncated && (
-      <p class="note">
-        出された作品が多いので、先頭の {PROGRESS_ENTRY_LIMIT}{" "}
-        件だけを並べています。
-      </p>
+      <p class="note">{t.progressTruncated(PROGRESS_ENTRY_LIMIT)}</p>
     )}
 
     {groups.length === 0 ? (
-      <p class="empty">まだ作品が出されていません。</p>
+      <p class="empty">{t.noSubmissions}</p>
     ) : (
       groups.map((group) => (
         <section class="member" data-progress-member={group.login}>
@@ -156,7 +155,7 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
             </a>
             {group.member && group.name === null && (
               <span class="unnamed" data-unnamed>
-                名乗っていません
+                {t.unnamed}
               </span>
             )}
           </h2>
@@ -166,7 +165,7 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
             const deadlineLine = deadlineAt !== null && (
               <li class="deadline-line" data-deadline-line>
                 <span>
-                  締切 <LocalTime value={deadlineAt} />
+                  {t.deadline} <LocalTime value={deadlineAt} />
                 </span>
               </li>
             );
@@ -179,13 +178,13 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
                 </h3>
                 <p class="sketch-meta">
                   <span>
-                    出した日時 <LocalTime value={entry.addedAt} />
+                    {t.submittedAt} <LocalTime value={entry.addedAt} />
                   </span>
                   {late && (
-                    <span class="chip chip-scope chip-small">締切後</span>
+                    <span class="chip chip-scope chip-small">{t.late}</span>
                   )}
                   <span>
-                    出した版{" "}
+                    {t.submittedRevision}{" "}
                     <a
                       href={sketchRevisionPath(
                         sketch.ownerLogin,
@@ -206,25 +205,21 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
                         )}
                         data-submitted-diff
                       >
-                        出した版と最新の差分
+                        {t.diffToLatest}
                       </a>
                     )}
                 </p>
                 {timeline.revisions.length === 0 ? (
-                  <p class="empty">p5stage に版の記録がありません。</p>
+                  <p class="empty">{t.noRevisions}</p>
                 ) : (
                   <>
                     {timeline.truncated && (
                       <p class="note">
-                        新しい {PROGRESS_REVISION_LIMIT}{" "}
-                        個の版だけを並べています。
+                        {t.revisionsTruncated(PROGRESS_REVISION_LIMIT)}
                       </p>
                     )}
                     {!timeline.submittedShown && (
-                      <p class="note">
-                        出した版は、この一覧より古いか、p5stage
-                        に記録がありません。
-                      </p>
+                      <p class="note">{t.submittedNotShown}</p>
                     )}
                     <ol class="timeline">
                       {timeline.revisions.map((revision, index) => (
@@ -246,17 +241,17 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
                             <LocalTime value={revision.createdAt} />
                             {revision.submitted && (
                               <span class="chip chip-now chip-small">
-                                出した版
+                                {t.submittedRevision}
                               </span>
                             )}
                             {revision.afterSubmit && (
                               <span class="chip chip-small">
-                                出した後の保存
+                                {t.savedAfter}
                               </span>
                             )}
                             {revision.afterDeadline && (
                               <span class="chip chip-scope chip-small">
-                                締切後
+                                {t.late}
                               </span>
                             )}
                             {revision.previous !== null && (
@@ -269,7 +264,7 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
                                 )}
                                 data-previous-diff
                               >
-                                直前との差分
+                                {t.diffToPrevious}
                               </a>
                             )}
                           </li>

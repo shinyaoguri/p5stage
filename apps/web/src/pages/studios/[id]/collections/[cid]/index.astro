@@ -108,6 +108,8 @@ import type {
   SketchWithOwner,
 } from "../../../../../lib/sketches/sketch";
 import { listSketchesByOwner } from "../../../../../lib/sketches/store";
+import { collectionPageMessages } from "../../../../../lib/i18n/collection-page";
+import { localePath } from "../../../../../lib/i18n/locale";
 import "../../../../../styles/dialog.css";
 import "../../../../../styles/markdown.css";
 import "../../../../../styles/studio-forms.css";
@@ -127,6 +129,7 @@ const cid = Astro.params.cid ?? "";
 // 形が違う値を D1 まで持って行かない。存在の確認ではなく足切り。
 if (!isStudioId(id) || !isStudioId(cid)) return notFound();
 
+const t = collectionPageMessages(Astro.locals.locale);
 const now = Date.now();
 const { session, browse, host: hosting } = await studioAccess(Astro.request);
 if (!browse) return notFound();
@@ -284,9 +287,9 @@ const tileOwner = (tile: Tile | undefined): number | null =>
 
 /** 絞り込みのチップ (#762 の決定「案 B」)。 */
 const TILE_FILTERS = [
-  { value: "all", label: "すべて" },
-  { value: "working", label: "作業中" },
-  { value: "entries", label: "出された作品" },
+  { value: "all", label: t.filterAll },
+  { value: "working", label: t.filterWorking },
+  { value: "entries", label: t.filterEntries },
 ] as const;
 
 /**
@@ -333,7 +336,10 @@ try {
           owner === null ? null : (namesByUser.get(owner) ?? null)
         ),
         // コードを伏せたピックはカードと同じくリンクを外してある (`hideCodeOfCard`)。
-        href: card.href,
+        href:
+          card.href === null
+            ? null
+            : localePath(Astro.locals.localeBase, card.href),
         revision: focusRevision(sketch, tile.working !== null),
         runOrigin: await runOriginFor(origins, template, sketch.id),
         working: tile.working !== null,
@@ -366,7 +372,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
 ---
 
 <SiteLayout
-  title={`${collection.title} | ${studio.title} | スタジオ | p5stage`}
+  title={`${collection.title} | ${studio.title} | ${t.studios} | p5stage`}
   noindex={true}
 >
   <main
@@ -377,7 +383,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
     data-gist-clone={studio.gistClone ? "" : undefined}
   >
     <p class="breadcrumb">
-      <a href={STUDIOS_PATH}>スタジオ</a>
+      <a href={STUDIOS_PATH}>{t.studios}</a>
       <span aria-hidden="true">/</span>
       <a href={studioPath(studio.id)} id="collection-studio-link">
         {studio.title}
@@ -400,18 +406,18 @@ const awarded = entry.entries.some((item) => item.award !== null);
           <h1 id="collection-title">{collection.title}</h1>
           {collection.draft && (
             <span class="chip chip-scope" data-draft-mark>
-              準備中 (メンバーには見えません)
+              {t.draft}
             </span>
           )}
           {collection.hostsOnly && (
             <span class="chip chip-scope" data-hosts-only-mark>
-              主催だけが見ています
+              {t.hostsOnly}
             </span>
           )}
           {/* 受付を閉じたスタジオ (#272)。出す口が無い理由を、スタジオのページと同じ語で言う */}
           {archived && (
             <span class="chip chip-scope" data-studio-archived>
-              受付を閉じたスタジオ (作品は出せません)
+              {t.archived}
             </span>
           )}
           {chip !== null && (
@@ -443,7 +449,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
                 data-hidden-code={hiddenCode(entry.entries)}
                 disabled
               >
-                {manage ? "ピックを置く" : "作品を出す"}
+                {manage ? t.placePick : t.submitSketch}
               </button>
             )}
             {manage && (
@@ -461,19 +467,25 @@ const awarded = entry.entries.some((item) => item.award !== null);
                       ? "unpublished"
                       : undefined
                 }
-                data-progress-url={studioProgressPath(studio.id, collection.id)}
+                data-progress-url={localePath(
+                  Astro.locals.localeBase,
+                  studioProgressPath(studio.id, collection.id)
+                )}
                 data-lineage-url={
                   collection.templateSketchId === null
                     ? undefined
-                    : studioLineagePath(studio.id, collection.id)
+                    : localePath(
+                        Astro.locals.localeBase,
+                        studioLineagePath(studio.id, collection.id)
+                      )
                 }
               >
                 <button
                   class="button button-dense collection-menu-toggle"
                   type="button"
                   data-collection-menu-toggle
-                  aria-label={`「${collection.title}」の操作`}
-                  title="コレクションの操作"
+                  aria-label={t.menuOf(collection.title)}
+                  title={t.menu}
                   disabled
                   set:html={PAGE_ICONS.more}
                 />
@@ -492,24 +504,24 @@ const awarded = entry.entries.some((item) => item.award !== null);
       )}
       {collection.hostsOnly && role === "member" && (
         <p class="note" data-hosts-only-note>
-          出した作品は主催だけが見ます。見えているのはあなたが出した作品だけです。
+          {t.hostsOnlyNote}
         </p>
       )}
       {published ? (
         <p class="collection-deadline" data-results-line>
-          結果を発表しました
+          {t.resultsPublished}
         </p>
       ) : (
         hostable &&
         awarded && (
           <p class="note" data-results-pending>
-            印は結果を発表するまで主催だけに見えます。発表はコレクションの「…」から。
+            {t.resultsPending}
           </p>
         )
       )}
       {collection.publicOnly && (
         <p class="collection-deadline" data-public-only-line>
-          公開作品だけを受け付けます
+          {t.publicOnly}
         </p>
       )}
       {collection.shareWork && (
@@ -519,27 +531,23 @@ const awarded = entry.entries.some((item) => item.award !== null);
       )}
       {collection.entryLimit !== null && (
         <p class="collection-deadline" data-entry-limit-line>
-          1 人 {collection.entryLimit} 作品まで
+          {t.entryLimit(collection.entryLimit)}
         </p>
       )}
       {collection.opensAt !== null && (
         <p class="collection-deadline" data-opens-line>
-          受付開始 <LocalTime value={collection.opensAt} />
+          {t.opens} <LocalTime value={collection.opensAt} />
         </p>
       )}
       {collection.deadlineAt !== null && (
         <p class="collection-deadline" data-deadline-line>
-          締切 <LocalTime value={collection.deadlineAt} />
+          {t.deadline} <LocalTime value={collection.deadlineAt} />
           {collection.closeAtDeadline ? (
             <span class="overdue">
-              {overdue ? "— 締切で受付を終えました" : "— 締切で受付を終えます"}
+              {overdue ? t.closedAtDeadline : t.closesAtDeadline}
             </span>
           ) : (
-            overdue && (
-              <span class="overdue">
-                — 過ぎています。これから出す作品には締切後の印が付きます
-              </span>
-            )
+            overdue && <span class="overdue">{t.overdue}</span>
           )}
         </p>
       )}
@@ -556,11 +564,11 @@ const awarded = entry.entries.some((item) => item.award !== null);
         <div class="collection-template" data-template>
           {entry.template.deleted ? (
             <p class="note" data-template-gone>
-              雛形の作品は削除されました。
+              {t.starterGone}
             </p>
           ) : (
             <p class="template-line">
-              <span class="template-label">雛形</span>
+              <span class="template-label">{t.starter}</span>
               <a
                 href={sketchPath(
                   entry.template.sketch.ownerLogin,
@@ -574,7 +582,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
               </span>
               {entry.template.frozen && (
                 <span class="note" data-template-frozen>
-                  (Gist が消えて凍結したので、ここから始められません)
+                  {t.starterFrozen}
                 </span>
               )}
             </p>
@@ -589,7 +597,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
               data-sketch-title={entry.template.sketch.title}
               data-visibility={entry.template.sketch.visibility}
             >
-              この雛形から始める
+              {t.startFromStarter}
             </button>
           )}
         </div>
@@ -597,7 +605,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
 
       {tileCards.length === 0 ? (
         <p class="empty" data-no-entries>
-          まだ何も出ていません。
+          {t.noEntries}
         </p>
       ) : (
         <div class="entries" data-entries>
@@ -607,7 +615,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
             <div
               class="tile-filter"
               role="group"
-              aria-label="並べる作品"
+              aria-label={t.filter}
               data-tile-filter
               hidden
             >
@@ -655,7 +663,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
               if (item === null) {
                 return (
                   <div class="entry-meta" data-not-submitted>
-                    まだ出していません
+                    {t.notSubmitted}
                   </div>
                 );
               }
@@ -675,7 +683,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
                   )}
                   {pick && (
                     <span class="chip chip-role chip-small" data-pick-mark>
-                      主催のピック
+                      {t.pick}
                     </span>
                   )}
                   {hidden && (
@@ -683,7 +691,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
                       class="chip chip-scope chip-small"
                       data-code-hidden-mark
                     >
-                      コードは伏せてあります
+                      {t.codeHidden}
                     </span>
                   )}
                   {item.afterDeadline && (
@@ -691,7 +699,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
                       class="chip chip-scope chip-small"
                       data-after-deadline
                     >
-                      締切後
+                      {t.late}
                     </span>
                   )}
                   {/* カードの日時はこの 1 つだけ (作品の更新日時は出さない — #579)。
@@ -699,10 +707,10 @@ const awarded = entry.entries.some((item) => item.award !== null);
                   <span class="entry-when" data-entry-when>
                     <span class="added-at">
                       {pick
-                        ? "置いた日時"
+                        ? t.placedAt
                         : added.addedBy === viewerId
-                          ? "提出済み"
-                          : "出した日時"}{" "}
+                          ? t.submittedMine
+                          : t.submittedAt}{" "}
                       <LocalTime value={added.addedAt} />
                     </span>
                     {!hidden &&
@@ -715,7 +723,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
                           )}
                           data-added-revision
                         >
-                          {pick ? "置いた版" : "出した版"}
+                          {pick ? t.placedRevision : t.submittedRevision}
                         </a>
                       )}
                   </span>
@@ -734,7 +742,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
                         data-collection-id={collection.id}
                         data-sketch-id={added.sketchId}
                       >
-                        {manage ? "外す" : "取り下げる"}
+                        {manage ? t.remove : t.withdraw}
                       </button>
                     )}
                   {hostable && canAward(role, added.kind) && (
@@ -748,7 +756,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
                       data-award={item.award?.label}
                       data-award-rank={item.award?.rank}
                     >
-                      {item.award === null ? "印を付ける" : "印を変える"}
+                      {item.award === null ? t.addAward : t.editAward}
                     </button>
                   )}
                   {/* 感想 (#535 / ADR 0120)。件数は所属者にだけ返る (非所属者は null)。
@@ -764,7 +772,10 @@ const awarded = entry.entries.some((item) => item.award !== null);
                       data-feedback-count={item.feedbackCount}
                       disabled
                     >
-                      {feedbackButtonLabel(item.feedbackCount)}
+                      {feedbackButtonLabel(
+                        item.feedbackCount,
+                        Astro.locals.locale
+                      )}
                     </button>
                   )}
                 </div>
@@ -785,9 +796,9 @@ const awarded = entry.entries.some((item) => item.award !== null);
         <dialog
           class="app-dialog collection-dialog"
           data-collection-edit
-          aria-label={`「${collection.title}」を編集`}
+          aria-label={t.editOf(collection.title)}
         >
-          <h2>コレクションを編集</h2>
+          <h2>{t.edit}</h2>
           <CollectionForm
             collection={collection}
             cancelable={true}

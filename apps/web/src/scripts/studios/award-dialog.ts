@@ -14,9 +14,13 @@
  * 印は結果を発表するまで主催にしか見えない (`awardsShown`)。保存したらページを読み直す。
  */
 
+import { submitMessages } from "../../lib/i18n/submit";
 import { frameDialog } from "../ui/dialog-frame";
+import { pageLocale } from "../ui/page-locale";
 
 import { sendJson } from "./studio-forms";
+
+const t = submitMessages(pageLocale());
 
 /** 表の CHECK と `award.ts` に揃えた上限。画面での足切りで、正本はサーバの検証。 */
 const AWARD_MAX_LENGTH = 20;
@@ -53,7 +57,7 @@ class AwardDialog {
 
   open(target: AwardTarget): void {
     this.#current = target;
-    this.#target.textContent = `「${target.title}」`;
+    this.#target.textContent = t.awardOf(target.title);
     this.#label.value = target.label ?? "";
     this.#rank.value = String(target.rank ?? 1);
     this.#suggestions.replaceChildren(
@@ -81,7 +85,7 @@ class AwardDialog {
 
     const heading = document.createElement("h2");
     heading.id = "studio-award-heading";
-    heading.textContent = "印を付ける";
+    heading.textContent = t.awardHeading;
     this.#target.className = "app-note";
 
     this.#suggestions.id = "studio-award-suggestions";
@@ -90,7 +94,7 @@ class AwardDialog {
     this.#label.className = "field";
     this.#label.maxLength = AWARD_MAX_LENGTH;
     this.#label.autocomplete = "off";
-    this.#label.placeholder = "最優秀賞";
+    this.#label.placeholder = t.awardExample;
     this.#label.setAttribute("list", this.#suggestions.id);
     // 使ったことのある印を選んだら、その並び順を埋める。
     this.#label.addEventListener("input", () => {
@@ -108,8 +112,7 @@ class AwardDialog {
 
     const note = document.createElement("p");
     note.className = "app-note";
-    note.textContent =
-      "印は結果を発表するまで主催だけに見えます。発表すると、並び順の小さい印の作品から先頭に並びます。";
+    note.textContent = t.awardNote;
 
     this.#error.className = "app-dialog-error";
     this.#error.setAttribute("role", "alert");
@@ -119,18 +122,18 @@ class AwardDialog {
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.className = "button";
-    cancel.textContent = "やめる";
+    cancel.textContent = t.cancel;
     cancel.addEventListener("click", () => {
       if (!this.#busy) dialog.close();
     });
     this.#remove.type = "button";
     this.#remove.className = "button";
-    this.#remove.textContent = "印を外す";
+    this.#remove.textContent = t.awardRemove;
     this.#remove.dataset.awardRemove = "";
     this.#remove.addEventListener("click", () => void this.#send(null));
     this.#save.type = "button";
     this.#save.className = "button button-primary app-dialog-proceed";
-    this.#save.textContent = "保存";
+    this.#save.textContent = t.save;
     this.#save.dataset.awardSave = "";
     this.#save.addEventListener("click", () => {
       const label = this.#label.value.trim();
@@ -146,9 +149,9 @@ class AwardDialog {
     for (const node of [
       heading,
       this.#target,
-      field("印 (20 文字まで)", this.#label),
+      field(t.awardLabel(AWARD_MAX_LENGTH), this.#label),
       this.#suggestions,
-      field(`並び順 (1〜${AWARD_RANK_MAX}。小さいほど先)`, this.#rank),
+      field(t.awardRank(AWARD_RANK_MAX), this.#rank),
       note,
       this.#error,
       actions,

@@ -20,6 +20,7 @@ import {
   type RevisionContent,
 } from "../../../../../lib/sketches/delivery";
 import { sketchRevisionPath } from "../../../../../lib/sketches/content";
+import { collectionPageMessages } from "../../../../../lib/i18n/collection-page";
 import { diffSketchFiles } from "../../../../../lib/sketches/diff";
 import { isSketchId } from "../../../../../lib/sketches/id";
 import { isRevisionSha } from "../../../../../lib/sketches/revision-view";
@@ -91,19 +92,20 @@ const diffs =
     ? diffSketchFiles(before.files, after.files)
     : null;
 
+const t = collectionPageMessages(Astro.locals.locale);
 const sides = [
-  { label: "前", revision: from, content: before },
-  { label: "後", revision: to, content: after },
+  { label: t.before, revision: from, content: before },
+  { label: t.after, revision: to, content: after },
 ] as const;
 ---
 
 <SiteLayout
-  title={`${sketch.title} の差分 | ${collection.title} | p5stage`}
+  title={`${t.diffTitle(sketch.title)} | ${collection.title} | p5stage`}
   noindex={true}
 >
   <main data-diff-page>
     <p class="breadcrumb">
-      <a href={STUDIOS_PATH}>スタジオ</a>
+      <a href={STUDIOS_PATH}>{t.studios}</a>
       <span aria-hidden="true">/</span>
       <a href={studioPath(studio.id)}>{studio.title}</a>
       <span aria-hidden="true">/</span>
@@ -111,17 +113,17 @@ const sides = [
         {collection.title}
       </a>
       <span aria-hidden="true">/</span>
-      <a href={studioProgressPath(studio.id, collection.id)}>進み具合</a>
+      <a href={studioProgressPath(studio.id, collection.id)}>{t.progress}</a>
     </p>
-    <h1>{sketch.title} の差分</h1>
+    <h1>{t.diffTitle(sketch.title)}</h1>
     <p class="meta">
       <span>@{item.addedByLogin}</span>
-      <span>主催だけが見ています</span>
+      <span>{t.hostsOnly}</span>
     </p>
     <dl class="sides">
       {sides.map((side) => (
         <div>
-          <dt>{side.label}の版</dt>
+          <dt>{side.label}</dt>
           <dd>
             <a
               href={sketchRevisionPath(
@@ -136,7 +138,9 @@ const sides = [
               <LocalTime value={side.content.createdAt} />
             )}
             {side.revision === entry.addedRevision && (
-              <span class="chip chip-now chip-small">出した版</span>
+              <span class="chip chip-now chip-small">
+                {t.submittedRevision}
+              </span>
             )}
           </dd>
         </div>
@@ -145,8 +149,7 @@ const sides = [
 
     {diffs === null ? (
       <p class="unavailable" data-diff-unavailable>
-        この版は p5stage
-        にコピーが無いので、差分を出せません。作品ページの版の一覧から開ける版どうしで比べてください。
+        {t.diffUnavailable}
       </p>
     ) : (
       <SketchDiff diffs={diffs} />

@@ -144,7 +144,7 @@ const restorable = hosting && canRestoreMember(viewer);
 const gistCloneCounts = studio.gistClone
   ? await countGistCloneEntries(env.DB, studio.id)
   : { included: 0, excluded: 0, pending: 0 };
-const gistCloneScriptPath = `/api/studios/${encodeURIComponent(studio.id)}/gist-clone`;
+const gistCloneScriptPath = `/api/studios/${encodeURIComponent(studio.id)}/gist-clone?locale=${Astro.locals.locale}`;
 const deletable = canDeleteStudio(viewer);
 
 /**

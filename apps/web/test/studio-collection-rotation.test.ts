@@ -17,7 +17,6 @@ import {
   parseRotationInterval,
   rotationIntervalChoices,
   rotationIntervalDefault,
-  rotationIntervalLabel,
   RotationTimer,
   type RotationState,
 } from "../src/lib/studios/collection-rotation";
@@ -209,7 +208,6 @@ describe("間隔の選択肢", () => {
   it("10 / 20 / 30 / 60 秒から選ぶ。既定が選択肢に無ければ短い順に足す", () => {
     expect(rotationIntervalChoices(20)).toEqual([10, 20, 30, 60]);
     expect(rotationIntervalChoices(45)).toEqual([10, 20, 30, 45, 60]);
-    expect(rotationIntervalLabel(20)).toBe("20 秒ごと");
   });
 
   it("選択肢の値は正の整数の秒だけを読む", () => {

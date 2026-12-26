@@ -69,6 +69,7 @@ export const GET: APIRoute = async ({ request, url, params }) => {
     targets: listing.targets,
     origin: url.origin,
     now,
+    locale: url.searchParams.get("locale") === "en" ? "en" : "ja",
   });
 
   return new Response(script, {

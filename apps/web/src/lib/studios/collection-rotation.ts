@@ -11,6 +11,9 @@
  * - 枠を閉じたら止める (`stop`)。次に開いたときは、押すまで回らない
  */
 
+import { collectionPageMessages } from "../i18n/collection-page";
+import type { Locale } from "../i18n/locale";
+
 /** 見る人が選べる間隔 (秒)。#920 の決定。 */
 export const ROTATION_INTERVALS_SECONDS: readonly number[] = [10, 20, 30, 60];
 
@@ -40,11 +43,6 @@ export function rotationIntervalChoices(defaultSeconds: number): number[] {
   return [...choices].sort((a, b) => a - b);
 }
 
-/** 選択肢の札 (「20 秒ごと」)。 */
-export function rotationIntervalLabel(seconds: number): string {
-  return `${seconds} 秒ごと`;
-}
-
 /**
  * 選択肢の値 (秒の文字列) を読む。正の整数でなければ null (選択肢の外の値で回さない)。
  */
@@ -64,11 +62,20 @@ export function parseRotationInterval(value: string): number | null {
 export type RotationState = "off" | "running" | "paused";
 
 /** 回す / 止めるボタンの札。押したときに起きることを書く。 */
-export const ROTATION_TOGGLE_LABELS: Readonly<Record<RotationState, string>> = {
-  off: "順に替える",
-  running: "一時停止",
-  paused: "再開",
-};
+export function rotationToggleLabel(
+  state: RotationState,
+  locale: Locale = "ja"
+): string {
+  const t = collectionPageMessages(locale);
+  switch (state) {
+    case "off":
+      return t.rotate;
+    case "running":
+      return t.rotatePause;
+    case "paused":
+      return t.rotateResume;
+  }
+}
 
 export interface RotationTimerOptions {
   /** 間隔 (ミリ秒)。 */
