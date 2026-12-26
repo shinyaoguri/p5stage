@@ -12,11 +12,12 @@ import { continuationTitle } from "../src/scripts/sketch/continue-title";
 
 describe("continuationTitle", () => {
   it("元の名前に「(続き)」を足す", () => {
-    expect(continuationTitle("波紋")).toBe("波紋 (続き)");
+    expect(continuationTitle("波紋", "ja")).toBe("波紋 (続き)");
+    expect(continuationTitle("Waves", "en")).toBe("Waves (continued)");
   });
 
   it("上限ちょうどに収め、削るのは元の名前の側", () => {
-    const title = continuationTitle("あ".repeat(TITLE_MAX_LENGTH));
+    const title = continuationTitle("あ".repeat(TITLE_MAX_LENGTH), "ja");
     expect(title).toHaveLength(TITLE_MAX_LENGTH);
     expect(title.endsWith(" (続き)")).toBe(true);
   });

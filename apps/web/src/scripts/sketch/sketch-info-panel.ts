@@ -312,7 +312,7 @@ export class EditorInfoPanel {
     tags.replaceChildren(
       ...this.#info.tags.map((tag) => {
         const item = document.createElement("li");
-        const link = externalLink(tag, tagPath(tag));
+        const link = externalLink(tag, pagePath(tagPath(tag)));
         link.className = "chip";
         item.appendChild(link);
         return item;

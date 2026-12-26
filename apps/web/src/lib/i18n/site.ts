@@ -5,6 +5,8 @@ import { defineMessages } from "./messages";
 
 export const siteMessages = defineMessages(
   {
+    // 説明を渡さないページの、検索と共有カードの説明。
+    description: "Write and share p5.js sketches in the browser",
     home: "p5stage home",
     environment: (name: string) => `${name} environment`,
     siteNav: "Site",
@@ -65,6 +67,7 @@ export const siteMessages = defineMessages(
     loginFailed: "Couldn't log in with GitHub. Try again later",
   },
   {
+    description: "p5.js スケッチの開発・共有プラットフォーム",
     home: "p5stage (トップへ)",
     environment: (name) => `${name} 環境`,
     siteNav: "サイト",

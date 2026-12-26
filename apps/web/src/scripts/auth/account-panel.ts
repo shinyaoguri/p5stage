@@ -246,7 +246,7 @@ export class AccountPanel {
     // アイコンだけでは分からない「誰としてログインしているか」を文字で出す。
     this.#who.textContent = signedIn ? `@${viewer.login}` : "";
     this.#who.hidden = !signedIn;
-    if (signedIn) this.#mine.href = userPath(viewer.login);
+    if (signedIn) this.#mine.href = pagePath(userPath(viewer.login));
     this.#mine.hidden = !signedIn;
     this.#likes.hidden = !signedIn;
     // スタジオを提供していない環境では、帯がこの印を付ける (#1172)。

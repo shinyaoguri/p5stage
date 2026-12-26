@@ -1750,7 +1750,7 @@ const presencePingMs = presenceTiming(
      * 帯のボタンは「作る」と言っていて、保存ボタンをもう一度押させる理由が無い。
      */
     const continueAsNewSketch = async () => {
-      const title = continuationTitle(projectBar.name);
+      const title = continuationTitle(projectBar.name, pageLocale());
       saver.detach();
       // 新しい作品の受け付けは既定 (オフ) から (#206)。
       reactionsToggle.setEnabled(false);

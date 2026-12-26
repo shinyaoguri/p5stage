@@ -27,8 +27,9 @@ export function releaseContext(
   if (name !== "dev" && name !== "production" && name !== "beta")
     return {
       ...context,
-      // 訳し終えて全環境に開くまで (#1315)、ほかの試験は何も付かない URL を日本語として読む。
-      // どの環境でも提供しない段階は型に無いので、`offered` が知らない値を渡す。
+      // 文言で要素を探す試験は、何も付かない URL を日本語の画面として読む。英語を既定にした環境は
+      // `languages.spec.ts` が確かめる (#1315)。どの環境でも提供しない段階は型に無いので、`offered` が
+      // 知らない値を渡す。
       phaseOf: (feature) =>
         feature === "englishDefault"
           ? ("closed" as Environment)

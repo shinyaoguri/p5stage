@@ -23,6 +23,7 @@ import "../styles/hover.css";
 /* ページ遷移 (ADR 0095)。前後のページの両方が宣言を持つ必要があるので、全ページで読む */
 import "../styles/page-transition.css";
 import { LOCALES, LOCALE_BASES, localePath } from "../lib/i18n/locale";
+import { siteMessages } from "../lib/i18n/site";
 
 interface Props {
   title: string;
@@ -61,7 +62,7 @@ interface Props {
 
 const {
   title,
-  description = "p5.js スケッチの開発・共有プラットフォーム",
+  description = siteMessages(Astro.locals.locale).description,
   noindex = false,
   canonical,
   image,

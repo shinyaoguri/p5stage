@@ -80,6 +80,9 @@ export const sketchMessages = defineMessages(
     aiUndeclaredNote: "The author hasn't stated their AI use",
     aiDeclared: (description: string) =>
       `AI use (stated by the author): ${description}`,
+    // 実行環境 (別のオリジン) が古い
+    runnerTooOld: (required: number, actual: number) =>
+      `The preview environment is too old (needs ${required} or later, got ${actual})`,
     aiHuman: "None",
     aiHumanNote: "Made without AI",
     aiAssisted: "Assisted",
@@ -311,6 +314,8 @@ export const sketchMessages = defineMessages(
     aiUndeclared: "未申告",
     aiUndeclaredNote: "作者は AI の関与を申告していません",
     aiDeclared: (description) => `AI の関与 (作者の申告): ${description}`,
+    runnerTooOld: (required, actual) =>
+      `実行環境のプロトコルが古すぎます (必要 ${required} 以上 / 実行環境 ${actual})`,
     aiHuman: "人間のみ",
     aiHumanNote: "AI を使っていない",
     aiAssisted: "補助",

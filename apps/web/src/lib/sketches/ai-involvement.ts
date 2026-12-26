@@ -63,11 +63,14 @@ export function aiInvolvementDescription(
  * Gist のタイトルファイルに足す 1 行 (決定 2)。未申告なら null (行を書かない)。
  *
  * 「作者の申告」と添えるのは、Gist を p5stage の外で読む人にも、p5stage が確かめた
- * 値ではないことが伝わるようにするため。
+ * 値ではないことが伝わるようにするため。読む人の言語は分からないので、両方の言語で書く。
  */
 export function aiInvolvementTitleLine(
   value: AiInvolvement | null
 ): string | null {
   if (value === null) return null;
-  return `AI の関与: ${aiInvolvementLabel(value)} (作者の申告)`;
+  return (
+    `AI use: ${aiInvolvementLabel(value, "en")} (stated by the author)` +
+    ` / AI の関与: ${aiInvolvementLabel(value, "ja")} (作者の申告)`
+  );
 }
