@@ -10,7 +10,6 @@ import { describe, expect, it } from "vitest";
 import {
   CUSTOM_THEME_ID,
   DEFAULT_THEME,
-  THEMES,
   THEME_TOKENS,
   parseTheme,
   readableOn,
@@ -21,6 +20,7 @@ import {
   themeTokens,
   type ThemeColors,
 } from "../src/lib/theme";
+import { THEMES } from "../src/lib/theme-presets";
 import { contrastRatio, readDesignTokens } from "../src/lib/ui/design-tokens";
 
 const tokens = readDesignTokens(
@@ -54,6 +54,30 @@ function unreadable(colors: ThemeColors): string[] {
     .map(([text, ground]) => `${JSON.stringify(colors)} ${text}/${ground}`);
 }
 
+/** 2 色の見た目の離れ具合 (OKLab での距離)。0.02 ほどから違いに気付ける。 */
+function distance(a: string, b: string): number {
+  const oklab = (hex: string) => {
+    const linear = (at: number) => {
+      const v = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    };
+    const [r, g, b] = [linear(1), linear(3), linear(5)];
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ];
+  };
+  const [from, to] = [oklab(a), oklab(b)];
+  return Math.hypot(...from.map((value, i) => value - to[i]!));
+}
+
+/** これより近い色は、見分けが付かないものとして落とす。 */
+const MIN_DISTANCE = 0.06;
+
 describe("用意したテーマ", () => {
   it("既定はティールで、名前と id が重ならない", () => {
     expect(THEMES[0].id).toBe(DEFAULT_THEME.id);
@@ -64,6 +88,33 @@ describe("用意したテーマ", () => {
   it.each(THEMES)("$label は選んだ 3 色のまま読める", ({ colors }) => {
     expect(themeTokens(colors)).toMatchObject(colors);
     expect(unreadable(colors)).toEqual([]);
+  });
+
+  it.each(THEMES)("$label は色と分類が一覧の決まりに合う", (theme) => {
+    for (const color of Object.values(theme.colors)) {
+      expect(color).toMatch(/^#[0-9a-f]{6}$/);
+    }
+    if (theme.group !== "color") {
+      expect(themeScheme(theme.colors)).toBe(theme.group);
+    }
+  });
+
+  it.each(THEMES)("$label の主色は、意味を持つ色と紛れない", ({ colors }) => {
+    const t = themeTokens(colors);
+    const close = (["live", "danger", "ok", "info", "warn"] as const).filter(
+      (name) => distance(t.accent, t[name]) < MIN_DISTANCE
+    );
+    expect(close).toEqual([]);
+  });
+
+  it.each(THEMES)("$label は、ほかのテーマと見分けが付く", (theme) => {
+    const close = THEMES.filter(
+      ({ id, colors }) =>
+        id !== theme.id &&
+        distance(colors.bg, theme.colors.bg) < MIN_DISTANCE &&
+        distance(colors.accent, theme.colors.accent) < MIN_DISTANCE
+    );
+    expect(close.map(({ label }) => label)).toEqual([]);
   });
 
   it.each([

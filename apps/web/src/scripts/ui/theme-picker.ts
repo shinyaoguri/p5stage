@@ -10,31 +10,27 @@ import "../../styles/theme-picker.css";
 
 import {
   CUSTOM_THEME_ID,
-  THEMES,
-  THEME_GROUPS,
   THEME_CHANGE_EVENT,
   THEME_COLOR_NAMES,
   themeColors,
+  themeLabel,
   themeTokens,
   type ThemeChoice,
   type ThemeColorName,
   type ThemeColors,
   type ThemeId,
 } from "../../lib/theme";
+import { THEMES, THEME_GROUPS } from "../../lib/theme-presets";
 import { HEX_COLOR } from "../../lib/ui/color";
 import { createDrawerHead } from "./drawer-head";
 import { drawFrame } from "./frame";
 import { setTheme, currentTheme } from "./page-theme";
 
-const CUSTOM_LABEL = "自分の色";
 const COLOR_LABELS: Readonly<Record<ThemeColorName, string>> = {
   bg: "背景",
   fg: "文字",
   accent: "主色",
 };
-
-const themeLabel = (id: ThemeId): string =>
-  THEMES.find((theme) => theme.id === id)?.label ?? CUSTOM_LABEL;
 
 function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,

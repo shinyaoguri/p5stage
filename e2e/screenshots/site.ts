@@ -190,12 +190,12 @@ function scenes(): void {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
     await page.locator("#site-footer-theme").click();
-    await pickTheme(page, "ラベンダー");
+    await pickTheme(page, "lavender");
     await settle(page);
     await page.screenshot({ path: shotPath("theme-picker.png") });
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await pickTheme(page, "自分の色");
+    await pickTheme(page, "custom");
     const colors = { 背景: "#fff3d6", 文字: "#3a1f00", 主色: "#ff9d00" };
     for (const [name, color] of Object.entries(colors)) {
       await themePanel(page).getByLabel(name, { exact: true }).fill(color);

@@ -960,7 +960,7 @@ const presencePingMs = presenceTiming(
       files: start.files,
       activeFile: start.activeFile,
       settings,
-      // 既定の配色の影と構文色はサイトのテーマに従う (ADR 1298)。選び直しは下で拾う。
+      // 既定の配色の影と構文色はサイトのテーマに従う (ADR 1298)。選び直しは下で受け取る。
       ground: currentGround(),
       onRun: run,
       onChange: (fileName) => {

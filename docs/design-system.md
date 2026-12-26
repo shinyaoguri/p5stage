@@ -26,7 +26,7 @@
 | [ステージエディタ](https://github.com/shinyaoguri/p5stage/issues/906) | 3D 案 C。模型、一致するシーンの一覧、選択した物と出力を並べる | [ADR 0906](decisions/0906-stage-editor-viewport.md) の試行 |
 | [ステージ一覧と詳細](https://github.com/shinyaoguri/p5stage/issues/1096) | 一覧は案 A の模型を並べ、詳細は案 B の模型の横に持ち主と操作を置く | [ADR 1096](decisions/1096-stage-list-and-detail.md) の試行 |
 | [作品ページの全画面](https://github.com/shinyaoguri/p5stage/issues/1266) | 「この画面に映す」と名乗り、見る人の画面が既定のステージだと示す | [ADR 1266](decisions/1266-this-screen-on-sketch-page.md) の試行 |
-| [テーマ](https://github.com/shinyaoguri/p5stage/issues/1298) | 既定は明るいティール。端末の明暗に従わず、見る人がテーマか自分の色を選ぶ | [ADR 1298](decisions/1298-viewer-chooses-theme.md) の試行。用意するテーマの数と色は未決 |
+| [テーマ](https://github.com/shinyaoguri/p5stage/issues/1298) | 既定は明るいティール。端末の明暗に従わず、見る人がテーマか自分の色を選ぶ | [ADR 1298](decisions/1298-viewer-chooses-theme.md) の試行。一覧は [theme-presets.ts](../apps/web/src/lib/theme-presets.ts) |
 | [エディタ](https://github.com/shinyaoguri/p5stage/issues/794) | 編集がそのまま上演になる。入力中は操作を薄める | 設定を最初の道具として試行。打鍵中も資料の本文を残す |
 
 ## 色と形
@@ -56,6 +56,11 @@
 [ADR 0067 の色の役割](decisions/0067-ink-surface-and-bright-teal.md)を引き継ぎ、
 テーマの選び方は [ADR 1298](decisions/1298-viewer-chooses-theme.md) に従う。
 地が明るいか暗いかで作りを変えるときは、CSS も TypeScript も `<html data-scheme>` を見る。
+
+用意したテーマを足す・直す・外すときは [theme-presets.ts](../apps/web/src/lib/theme-presets.ts) だけを触る。
+1 件は名前・分類・背景・文字・主色の 5 つで、選ぶ画面やエディタの配色はここから組まれる。
+読めない色・意味を持つ色と紛らわしい主色・ほかとほぼ同じテーマは `npm test -- theme` が落とす。
+見え方は `npm run dev` で [見本帳](../apps/web/src/pages/design.astro)（`/design`）を開き、そこにある選ぶ画面で当てて確かめる。
 
 ### 文字・寸法・線
 

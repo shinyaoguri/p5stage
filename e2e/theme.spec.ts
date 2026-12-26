@@ -10,8 +10,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  DEFAULT_THEME,
   LEGACY_SCHEME_STORAGE_KEY,
   THEME_STORAGE_KEY,
+  themeColors,
+  themeLabel,
+  type ThemeId,
 } from "../apps/web/src/lib/theme";
 import {
   openAccountMenu,
@@ -19,11 +23,19 @@ import {
   openSettings,
   settingsDrawer,
 } from "./helpers";
-import { pickTheme, pickThemeFromFooter, themePanel } from "./theme";
+import { pickTheme, pickThemeFromFooter, themePanel, themeTile } from "./theme";
 
-const TEAL = { page: "rgb(11, 11, 12)", text: "rgb(242, 242, 238)" };
-const LIGHT = { page: "rgb(246, 246, 241)", text: "rgb(11, 11, 12)" };
-const LAVENDER = { page: "rgb(15, 13, 24)", text: "rgb(240, 238, 248)" };
+/** 用意したテーマの地と文字を、`getComputedStyle` の形にしたもの。 */
+function painted(id: ThemeId) {
+  const rgb = (hex: string) =>
+    `rgb(${[1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(", ")})`;
+  const { bg, fg } = themeColors({ id, custom: null });
+  return { page: rgb(bg), text: rgb(fg) };
+}
+
+const TEAL = painted("teal");
+const LIGHT = painted("light");
+const LAVENDER = painted("lavender");
 
 /** ページの地と本文の文字の色。 */
 const colors = (page: Page) =>
@@ -50,7 +62,7 @@ test.describe("テーマ", () => {
     page,
   }) => {
     await page.goto("/explore");
-    await pickThemeFromFooter(page, "ラベンダー");
+    await pickThemeFromFooter(page, "lavender");
     expect(await colors(page)).toEqual(LAVENDER);
 
     // DOMContentLoaded の時点で見るので、後から差し替えて一瞬違う色に見えることは無い。
@@ -58,10 +70,10 @@ test.describe("テーマ", () => {
     expect(await colors(page)).toEqual(LAVENDER);
 
     // tokens.css に値を持つテーマへ戻すと、当てた色が残らない。
-    await pickThemeFromFooter(page, "ライト");
+    await pickThemeFromFooter(page, "light");
     expect(await colors(page)).toEqual(LIGHT);
     await expect(icon(page)).toHaveAttribute("href", "/favicon-light.svg");
-    await pickThemeFromFooter(page, "ティール");
+    await pickThemeFromFooter(page, "teal");
     expect(await colors(page)).toEqual(TEAL);
     await expect(icon(page)).toHaveAttribute("href", "/favicon.svg");
   });
@@ -76,9 +88,7 @@ test.describe("テーマ", () => {
     await page.goto("/explore", { waitUntil: "domcontentloaded" });
     expect(await colors(page)).toEqual(LIGHT);
     await page.locator("#site-footer-theme").click();
-    await expect(
-      themePanel(page).getByRole("radio", { name: "ライト" })
-    ).toBeChecked();
+    await expect(themeTile(page, "light")).toBeChecked();
   });
 
   test("形の壊れた保存値は採らず、ティールで描く", async ({ page }) => {
@@ -104,11 +114,9 @@ test.describe("テーマ", () => {
     });
     await page.goto("/explore");
     await page.locator("#site-footer-theme").click();
-    await pickTheme(page, "ライト");
+    await pickTheme(page, "light");
     expect(await colors(page)).toEqual(LIGHT);
-    await expect(
-      themePanel(page).getByRole("radio", { name: "ライト" })
-    ).toBeChecked();
+    await expect(themeTile(page, "light")).toBeChecked();
   });
 
   test("自分の色を決められ、読めない文字と主色は寄せて知らせる", async ({
@@ -120,8 +128,10 @@ test.describe("テーマ", () => {
     await expect(panel.getByLabel("背景", { exact: true })).toBeHidden();
 
     // はじめは、いまのテーマの色から始まる。
-    await pickTheme(page, "自分の色");
-    await expect(panel.getByLabel("背景の番号")).toHaveValue("#0b0b0c");
+    await pickTheme(page, "custom");
+    await expect(panel.getByLabel("背景の番号")).toHaveValue(
+      themeColors(DEFAULT_THEME).bg
+    );
     expect(await colors(page)).toEqual(TEAL);
 
     await panel.getByLabel("背景", { exact: true }).fill("#fff3d6");
@@ -134,16 +144,18 @@ test.describe("テーマ", () => {
     await expect(panel.locator(".theme-color-note").nth(1)).toBeHidden();
     await panel.getByLabel("主色の番号").fill("オレンジ");
     await panel.getByLabel("主色の番号").press("Tab");
-    await expect(panel.getByLabel("主色の番号")).toHaveValue("#3df5d6");
+    await expect(panel.getByLabel("主色の番号")).toHaveValue(
+      themeColors(DEFAULT_THEME).accent
+    );
 
     const mine = { page: "rgb(255, 243, 214)", text: "rgb(58, 31, 0)" };
     expect(await colors(page)).toEqual(mine);
     await expect(page.locator("html")).toHaveAttribute("data-scheme", "light");
 
     // ほかのテーマに移っても、自分の色は残る。
-    await pickTheme(page, "ライム");
+    await pickTheme(page, "lime");
     expect(await colors(page)).not.toEqual(mine);
-    await pickTheme(page, "自分の色");
+    await pickTheme(page, "custom");
     expect(await colors(page)).toEqual(mine);
     await page.reload({ waitUntil: "domcontentloaded" });
     expect(await colors(page)).toEqual(mine);
@@ -156,7 +168,7 @@ test.describe("テーマ", () => {
     await page.goto("/explore");
     const other = await context.newPage();
     await other.goto("/explore");
-    await pickThemeFromFooter(other, "ラベンダー");
+    await pickThemeFromFooter(other, "lavender");
     await expect.poll(() => colors(page)).toEqual(LAVENDER);
   });
 
@@ -164,7 +176,7 @@ test.describe("テーマ", () => {
     await page.setViewportSize({ width: 320, height: 480 });
     await page.goto("/explore");
     await page.locator("#site-footer-theme").click();
-    await pickTheme(page, "自分の色");
+    await pickTheme(page, "custom");
     const box = (await themePanel(page).boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.y).toBeGreaterThanOrEqual(0);
@@ -188,10 +200,10 @@ test.describe("テーマ", () => {
     const row = settingsDrawer(page).locator(
       '[data-setting-key="siteTheme"] button'
     );
-    await expect(row).toHaveText("ティール");
+    await expect(row).toHaveText(themeLabel("teal"));
     await row.click();
-    await pickTheme(page, "ローズ");
-    await expect(row).toHaveText("ローズ");
+    await pickTheme(page, "rose");
+    await expect(row).toHaveText(themeLabel("rose"));
     await expect(monacoRoot).not.toHaveClass(/\bvs-dark\b/);
     await expect
       .poll(() => code.evaluate((el) => getComputedStyle(el).color))
@@ -207,12 +219,10 @@ test.describe("テーマ", () => {
     await expect(page.locator("#account-menu")).toBeHidden();
     await expect(themePanel(page)).toBeVisible();
     // 同じ明るさのテーマどうしでも、コードの文字の色が変わる。
-    await pickTheme(page, "ライト");
+    await pickTheme(page, "light");
     await page.keyboard.press("Escape");
 
     await page.locator("#inspect-theme").click();
-    await expect(
-      themePanel(page).getByRole("radio", { name: "ライト" })
-    ).toBeChecked();
+    await expect(themeTile(page, "light")).toBeChecked();
   });
 });
