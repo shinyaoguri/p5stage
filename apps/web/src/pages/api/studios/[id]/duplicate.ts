@@ -21,6 +21,10 @@ import { studioPath } from "../../../../lib/studios/paths";
 import { studioUnavailable } from "../../../../lib/studios/release";
 import { duplicateStudio } from "../../../../lib/studios/store";
 import {
+  checkDailyLimit,
+  creationLimitResponse,
+} from "../../../../lib/limits/response";
+import {
   jsonError,
   readJsonBody,
   rejectForeignOrigin,
@@ -59,13 +63,27 @@ export const POST: APIRoute = async ({ request, url, params }) => {
     throw error;
   }
 
-  const created = await duplicateStudio(
+  const limited = await checkDailyLimit(
     env.DB,
-    id,
     auth.session.user.id,
-    input,
+    "create",
+    1,
     Date.now()
   );
+  if (limited !== null) return limited;
+
+  let created;
+  try {
+    created = await duplicateStudio(
+      env.DB,
+      id,
+      auth.session.user.id,
+      input,
+      Date.now()
+    );
+  } catch (error) {
+    return creationLimitResponse(error);
+  }
   if (created === null) return notFound();
 
   return Response.json(

@@ -41,6 +41,7 @@ import {
   rejectForeignOrigin,
   requireSession,
   requireTermsAccepted,
+  SKETCH_BODY_BYTES,
 } from "../../../../lib/http/api";
 import {
   buildGistFiles,
@@ -281,7 +282,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
   const id = params.id ?? "";
   if (!isSketchId(id)) return notFound();
 
-  const parsed = await readJsonBody(request);
+  const parsed = await readJsonBody(request, SKETCH_BODY_BYTES);
   if ("response" in parsed) return parsed.response;
 
   const read = readFiles(parsed.body);

@@ -21,6 +21,11 @@ import { isModerationHold } from "../moderation/report";
 
 import type { DeletionSubject } from "./deletion";
 import type { ContentVerdict, ListingHold } from "./fingerprint";
+import {
+  CREATION_COUNTS,
+  CREATION_LIMITS,
+  CreationLimitError,
+} from "../limits/creation";
 import { generateSketchId } from "./id";
 import type { AiInvolvement } from "./ai-involvement";
 import { SKETCH_LICENSE } from "./license";
@@ -194,7 +199,10 @@ export function toSketchWithOwner(row: SketchWithOwnerRow): SketchWithOwner {
   };
 }
 
-/** 作品の器を作る。Gist はまだ紐付かない (2-3 で書き出す)。 */
+/**
+ * 作品の器を作る。Gist はまだ紐付かない (2-3 で書き出す)。
+ * 作品の数が上限に達していれば `CreationLimitError` を投げる。
+ */
 export async function createSketch(
   db: D1Database,
   ownerId: number,
@@ -203,12 +211,13 @@ export async function createSketch(
 ): Promise<Sketch> {
   const id = generateSketchId();
 
-  await db
+  const created = await db
     .prepare(
       `INSERT INTO sketches
          (id, owner_id, gist_id, title, description, visibility, created_at, updated_at,
           license)
-       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?)`
+       SELECT ?, ?, NULL, ?, ?, ?, ?, ?, ?
+        WHERE ${CREATION_COUNTS.sketch} < ?`
     )
     .bind(
       id,
@@ -218,9 +227,12 @@ export async function createSketch(
       input.visibility,
       now,
       now,
-      SKETCH_LICENSE
+      SKETCH_LICENSE,
+      ownerId,
+      CREATION_LIMITS.sketch
     )
     .run();
+  if (!created.meta.changes) throw new CreationLimitError("sketch");
 
   return {
     id,
@@ -292,13 +304,14 @@ export async function createSketchFromGist(
   const forkedFromDigest = lineage?.digest ?? null;
   const requiredFeature = lineage?.requiredFeature ?? null;
 
-  await db
+  const created = await db
     .prepare(
       `INSERT INTO sketches
          (id, owner_id, gist_id, title, description, visibility, created_at, updated_at,
           forked_from_sketch_id, forked_from_revision, gist_public,
           license, forked_from_digest, gist_environment, required_feature)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE ${CREATION_COUNTS.sketch} < ?`
     )
     .bind(
       id,
@@ -315,9 +328,12 @@ export async function createSketchFromGist(
       SKETCH_LICENSE,
       forkedFromDigest,
       scope,
-      requiredFeature
+      requiredFeature,
+      ownerId,
+      CREATION_LIMITS.sketch
     )
     .run();
+  if (!created.meta.changes) throw new CreationLimitError("sketch");
 
   return {
     id,

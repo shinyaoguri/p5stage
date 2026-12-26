@@ -20,6 +20,7 @@ import {
   assetSizeError,
   inUseError,
   quotaError,
+  quotaMessage,
   type AssetBlob,
 } from "../../../lib/assets/asset";
 import { putBlob } from "../../../lib/assets/blob-store";
@@ -40,6 +41,7 @@ import {
   rejectForeignOrigin,
   requireSession,
 } from "../../../lib/http/api";
+import { checkDailyLimit } from "../../../lib/limits/response";
 import { drainRequestBody, readBodyLimited } from "../../../lib/http/body";
 
 export const prerender = false;
@@ -136,11 +138,25 @@ async function upload(
     createdAt: Date.now(),
   };
 
+  // 上げては消すの繰り返しは容量に残らないので、1 日に送る量でも縛る (ADR 1283)。
+  const limited = await checkDailyLimit(
+    env.DB,
+    userId,
+    "upload",
+    bytes.byteLength,
+    Date.now()
+  );
+  if (limited !== null) return limited;
+
   // R2 → D1 の順で書く。逆にすると「台帳にあるのに実体が無い」が生まれ、
   // 閲覧側から見て壊れた作品になる。この順なら最悪でも台帳に載らない
   // 実体が残るだけで、それは GC (3-5) が回収できる。
   await putBlob(env.BLOBS, sha256, bytes, asset.mime);
-  await recordBlob(env.DB, userId, asset);
+  if (!(await recordBlob(env.DB, userId, asset))) {
+    // 上で読んだ後に、同時に来た別の要求が残りを使っていた。誰にも計上されない実体は GC が回収する。
+    const now = await assetUsage(env.DB, userId);
+    return jsonError(413, "quota_exceeded", quotaMessage(now));
+  }
 
   return Response.json(
     {

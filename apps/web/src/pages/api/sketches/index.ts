@@ -16,6 +16,10 @@ import {
   requireTermsAccepted,
 } from "../../../lib/http/api";
 import {
+  checkDailyLimit,
+  creationLimitResponse,
+} from "../../../lib/limits/response";
+import {
   parseSketchInput,
   SketchInputError,
 } from "../../../lib/sketches/sketch";
@@ -41,6 +45,14 @@ export const POST: APIRoute = async ({ request, url }) => {
 
   try {
     const input = parseSketchInput(parsed.body);
+    const limited = await checkDailyLimit(
+      env.DB,
+      auth.session.user.id,
+      "create",
+      1,
+      Date.now()
+    );
+    if (limited !== null) return limited;
     const sketch = await createSketch(
       env.DB,
       auth.session.user.id,
@@ -55,7 +67,7 @@ export const POST: APIRoute = async ({ request, url }) => {
     if (error instanceof SketchInputError) {
       return jsonError(400, "invalid_input", error.message);
     }
-    throw error;
+    return creationLimitResponse(error);
   }
 };
 

@@ -28,6 +28,7 @@ import {
   requireSession,
 } from "../../../../lib/http/api";
 import { readBodyLimited } from "../../../../lib/http/body";
+import { checkDailyLimit } from "../../../../lib/limits/response";
 import { isSketchId } from "../../../../lib/sketches/id";
 import {
   getSketch,
@@ -107,6 +108,16 @@ export const POST: APIRoute = async ({ request, params, url }) => {
   if (!matchesDeclaredType(THUMBNAIL_MIME, bytes)) {
     return jsonError(400, "invalid_image", "PNG として読めません");
   }
+
+  // 差し替えた前の画像は猶予の間残るので、1 日に送る量で縛る (ADR 1283)。
+  const limited = await checkDailyLimit(
+    env.DB,
+    auth.session.user.id,
+    "upload",
+    bytes.byteLength,
+    now
+  );
+  if (limited !== null) return limited;
 
   // 設定は E2E 専用で `wrangler.jsonc` に無い (`thumbnail-gc.ts` と同じ読み方)。
   const retireAt = retirementDueAt(

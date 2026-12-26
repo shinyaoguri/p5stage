@@ -14,6 +14,7 @@ import {
   assetSizeError,
   parseAssetClaim,
   quotaError,
+  quotaMessage,
   type AssetUsage,
 } from "../../../lib/assets/asset";
 import { blobExists } from "../../../lib/assets/blob-store";
@@ -90,9 +91,12 @@ export const POST: APIRoute = async ({ request, url }) => {
   const over = quotaError(blob.size, usage);
   if (over !== null) return jsonError(413, "quota_exceeded", over);
 
-  await claimBlob(env.DB, userId, blob.sha256, Date.now());
-
   const next: AssetUsage = { ...usage, bytes: usage.bytes + blob.size };
+  // 上で読んだ後に、同時に来た別の要求が残りを使っていた。
+  if (!(await claimBlob(env.DB, userId, blob, Date.now()))) {
+    const now = await assetUsage(env.DB, userId);
+    return jsonError(413, "quota_exceeded", quotaMessage(now));
+  }
   return privateJson({ status: "stored", asset: blob, usage: next });
 };
 
