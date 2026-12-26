@@ -11,14 +11,22 @@
  * コレクションの見出しで知らせる (ADR 0131 決定 11)。
  */
 
+import type { Localized } from "@p5stage/shared";
+
 /** コレクションの見出しに添える 1 行 (設定がオンのコレクション)。 */
-export const SHARE_WORK_COLLECTION_LINE =
-  "作業中を見せ合います (結び付いた作品は、作者がエディタで開いている間、所属者に見えます)";
+export const SHARE_WORK_COLLECTION_LINE: Localized = {
+  en: "Shares work in progress: members see a sketch while its author has it open in the editor",
+  ja: "作業中を見せ合います (作者がエディタで開いている間、所属者に見えます)",
+};
 
 /** 参加の画面の告知 (設定がオンのコレクションがあるスタジオ)。 */
-export const SHARE_WORK_JOIN_NOTICE =
-  "このスタジオには、作業中を見せ合うコレクションがあります。そこに出した作品 (雛形から始めた作品を含む) は、エディタで開いている間、保存した版と、その画面を撮った画像がスタジオの所属者に見えます。その回だけ止めることもできます。";
+export const SHARE_WORK_JOIN_NOTICE: Localized = {
+  en: "Some collections here share work in progress. While you have a submitted sketch, or a remix of the starter, open in the editor, members see its saves and images of its screen. You can pause it.",
+  ja: "作業中を見せ合うコレクションがあります。出した作品と雛形から始めた作品は、エディタで開いている間、保存した版と画面の画像が所属者に見えます。その回だけ止めることもできます。",
+};
 
 /** 出すダイアログの告知 (設定がオンのコレクションへ出すとき)。 */
-export const SHARE_WORK_SUBMIT_NOTICE =
-  "このコレクションは作業中を見せ合います。出すと、この作品をエディタで開いている間、保存した版と、その画面を撮った画像がスタジオの所属者に見えます (エディタの「共有」からその回だけ止められます)。";
+export const SHARE_WORK_SUBMIT_NOTICE: Localized = {
+  en: "This collection shares work in progress. While you have this sketch open in the editor, members see its saves and images of its screen. You can pause it from Share.",
+  ja: "このコレクションは作業中を見せ合います。この作品をエディタで開いている間、保存した版と画面の画像が所属者に見えます (「共有」からその回だけ止められます)。",
+};

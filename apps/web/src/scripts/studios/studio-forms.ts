@@ -28,10 +28,14 @@ import {
 import { askConfirm, type ConfirmOptions } from "../ui/confirm-dialog";
 import { askIrreversible } from "../ui/irreversible-confirm";
 import { readApiFailure } from "../legal/terms-required";
+import { collectionMessages } from "../../lib/i18n/collection";
 import { siteMessages } from "../../lib/i18n/site";
-import { pageLocale } from "../ui/page-locale";
+import { hostActionLabel, studioMessages } from "../../lib/i18n/studio";
+import { pageLocale, pagePath } from "../ui/page-locale";
 
 const common = siteMessages(pageLocale());
+const t = studioMessages(pageLocale());
+const c = collectionMessages(pageLocale());
 
 /**
  * API の応答。失敗のときは利用者に見せる文言を `message` に入れて返す。
@@ -157,7 +161,7 @@ export function startCreateStudioForm(form: HTMLFormElement): void {
         return;
       }
       const next = result.body.next;
-      if (typeof next === "string") location.assign(next);
+      if (typeof next === "string") location.assign(pagePath(next));
     });
   });
 }
@@ -194,24 +198,16 @@ export function startEditStudioForm(
 
 /** 受付を閉じる前の確認 (#272)。止まることと、残ること・戻せることを両方言う。 */
 export const ARCHIVE_CONFIRM: ConfirmOptions = {
-  title: "受付を閉じますか",
+  title: t.closeAsk,
   body: [],
-  points: [
-    "作品を出す・取り下げる・新しく参加する、ができなくなります",
-    "ページはこれまでどおり読め、主催はスタジオの編集を続けられます",
-    "いつでも開け直せます",
-  ],
-  confirmLabel: "受付を閉じる",
+  points: [t.closeEffect, t.closeKeeps, t.closeUndo],
+  confirmLabel: t.close,
 };
 
 /** 主催の操作を提供していない環境での確認 (#1172)。編集も開け直しもできない。 */
 const ARCHIVE_ONLY_CONFIRM: ConfirmOptions = {
   ...ARCHIVE_CONFIRM,
-  points: [
-    "作品を出す・取り下げる・新しく参加する、ができなくなります",
-    "ページはこれまでどおり読めます",
-    "この環境では開け直せません",
-  ],
+  points: [t.closeEffect, t.closeReads, t.cannotReopen],
 };
 
 /**
@@ -246,15 +242,15 @@ export function startArchiveToggle(root: HTMLElement, studioId: string): void {
 
 /** Gist のまとめての取得を許すときの確認 (#446 / ADR 0087)。 */
 export const GIST_CLONE_CONFIRM: ConfirmOptions = {
-  title: "作品の Gist をまとめて取得できるようにしますか",
+  title: t.gistCloneAsk,
   body: [],
   points: [
-    "主催 (共同主催を含む) が、メンバーがこれから出す作品の Gist を、保存した全部の版ごと取得できるようになります",
-    "参加の画面と作品を出す欄で、メンバーにそのことを知らせます",
-    "許していない間に出された作品は、作者が出し直すまで対象になりません (前に許していた間に出された作品は、また対象になります)",
-    "いつでも止められます",
+    t.gistCloneEffect,
+    t.gistCloneTold,
+    t.gistClonePast,
+    t.gistCloneUndo,
   ],
-  confirmLabel: "取得を許す",
+  confirmLabel: t.gistCloneAllow,
 };
 
 /**
@@ -304,7 +300,7 @@ export function startDuplicateForm(
         return;
       }
       const next = result.body.next;
-      if (typeof next === "string") location.assign(next);
+      if (typeof next === "string") location.assign(pagePath(next));
     });
   });
 }
@@ -313,28 +309,20 @@ export function startDuplicateForm(
  * 見える範囲を広げる前の確認 (ADR 0043 の決定 6・ADR 0116 の決定 1)。これから起きることと、
  * 起きないこと (これまでの限定公開の作品は外に出ない) を両方言う。押すボタンはどれも「広げる」。
  */
-const OUTWARD_POINTS = [
-  "これから出される作品は、URL を知る人なら誰でも (ログインしていなくても) 見られます",
-  "これまでに出された限定公開の作品は、外からは見えないままです (作者が出し直すと見えるようになります)",
-  "公開の作品と、主催・メンバーの人数は外から見えます",
-] as const;
+const OUTWARD_POINTS = [t.widenEffect, t.widenPast, t.widenCounts];
 
 export const WIDENING_CONFIRM: ConfirmOptions = {
-  title: "見える範囲を「URL を知る人」に広げますか",
+  title: t.widenAsk,
   body: [],
   points: [...OUTWARD_POINTS],
-  confirmLabel: "広げる",
+  confirmLabel: t.widen,
 };
-
-/** 一覧に載ることを伝える 1 行。`public` へ広げるどの確かめにも添える。 */
-const LISTED_POINT =
-  "スタジオの一覧・トップの棚・サイトの検索に載り、誰でも見つけられるようになります (題・主催・受付中の回・作品数が並びます)";
 
 /** 所属者だけから一度に「公開」へ広げる前の確認。外に開くことと一覧に載ることの両方を言う。 */
 export const WIDENING_TO_PUBLIC_CONFIRM: ConfirmOptions = {
   ...WIDENING_CONFIRM,
-  title: "見える範囲を「公開」に広げますか",
-  points: [LISTED_POINT, ...OUTWARD_POINTS],
+  title: t.widenPublicAsk,
+  points: [t.listEffect, ...OUTWARD_POINTS],
 };
 
 /**
@@ -342,13 +330,10 @@ export const WIDENING_TO_PUBLIC_CONFIRM: ConfirmOptions = {
  * 見つけられるようになることだけが変わる。
  */
 export const LISTING_CONFIRM: ConfirmOptions = {
-  title: "スタジオを「公開」にして一覧に載せますか",
+  title: t.listAsk,
   body: [],
-  points: [
-    LISTED_POINT,
-    "外から見える作品は変わりません (これまでに出された限定公開の作品は、外からは見えないままです)",
-  ],
-  confirmLabel: "広げる",
+  points: [t.listEffect, t.listSame],
+  confirmLabel: t.widen,
 };
 
 /** 範囲の変え方に合う確認。広げないなら null。 */
@@ -432,13 +417,10 @@ export function startAccessForm(
 
 /** 招待 URL を作り直す前の確認。何が起きて、何が起きないかを両方言う。 */
 export const REGENERATE_CONFIRM: ConfirmOptions = {
-  title: "招待 URL を作り直しますか",
+  title: t.regenerateAsk,
   body: [],
-  points: [
-    "今の URL はすぐに使えなくなります",
-    "参加済みのメンバーはそのまま残ります",
-  ],
-  confirmLabel: "作り直す",
+  points: [t.regenerateEffect, t.regenerateKeeps],
+  confirmLabel: t.regenerate,
   danger: true,
 };
 
@@ -460,11 +442,11 @@ export function startInvitePanel(root: HTMLElement, studioId: string): void {
     void (async () => {
       try {
         await navigator.clipboard.writeText(field.value);
-        setStatus(root, "招待 URL をコピーしました", "info");
+        setStatus(root, t.inviteCopied, "info");
       } catch {
         // クリップボードを使えない環境では、選んでおいて手でコピーしてもらう。
         field.select();
-        setStatus(root, "選んだ URL をコピーしてください", "info");
+        setStatus(root, t.copySelected, "info");
       }
     })();
   });
@@ -485,14 +467,10 @@ export function startInvitePanel(root: HTMLElement, studioId: string): void {
         const token = result.body.inviteToken;
         if (typeof token !== "string") return;
         field.value = new URL(
-          studioJoinPath(studioId, token),
+          pagePath(studioJoinPath(studioId, token)),
           location.origin
         ).href;
-        setStatus(
-          root,
-          "招待 URL を作り直しました。前の URL はもう使えません",
-          "info"
-        );
+        setStatus(root, t.regenerated, "info");
       });
     })();
   });
@@ -529,7 +507,7 @@ export function startJoinButton(
         return;
       }
       const next = result.body.next;
-      if (typeof next === "string") location.assign(next);
+      if (typeof next === "string") location.assign(pagePath(next));
     });
   });
 }
@@ -623,12 +601,12 @@ export function startCollectionForm(
     };
     const deadlineAt = deadlineFromLocalValue(text("deadline"));
     if (deadlineAt === undefined) {
-      setStatus(form, "締切の日時が読めません", "error");
+      setStatus(form, c.badDeadline, "error");
       return;
     }
     const opensAt = deadlineFromLocalValue(text("opens"));
     if (opensAt === undefined) {
-      setStatus(form, "受付の開始の日時が読めません", "error");
+      setStatus(form, c.badOpens, "error");
       return;
     }
     const payload = {
@@ -669,7 +647,7 @@ export function startCollectionForm(
       // 中身はコレクションのページで見る)。id が読めなければ読み直すだけにする。
       const created = createdCollectionId(result.body);
       if (collectionId === undefined && created !== null) {
-        location.assign(studioCollectionPath(studioId, created));
+        location.assign(pagePath(studioCollectionPath(studioId, created)));
         return;
       }
       location.reload();
@@ -679,25 +657,19 @@ export function startCollectionForm(
 
 /** コレクションを消す前の確認。何が消え、何が残るかを両方言う。 */
 export const DELETE_COLLECTION_CONFIRM: ConfirmOptions = {
-  title: "このコレクションを削除しますか",
-  body: "元に戻せません。",
-  points: [
-    "中に出された作品の記録 (出した日時・版) も消えます",
-    "作品そのものは、それぞれの作者の手元に残ります",
-  ],
-  confirmLabel: "削除する",
+  title: c.deleteAsk,
+  body: c.deleteNoUndo,
+  points: [c.deleteEffect, c.deleteKeeps],
+  confirmLabel: c.delete,
   danger: true,
 };
 
 /** 主催だけのコレクションを見せる前の確認 (#273)。一斉に見えることを言う。 */
 export const REVEAL_CONFIRM: ConfirmOptions = {
-  title: "出された作品をメンバー全員に見せますか",
+  title: c.revealAsk,
   body: [],
-  points: [
-    "いま出ている作品が一斉に見えるようになります",
-    "隠し直すには、コレクションの編集で「主催だけが見る」を付け直します",
-  ],
-  confirmLabel: "見せる",
+  points: [c.revealEffect, c.revealUndo],
+  confirmLabel: c.reveal,
 };
 
 /**
@@ -705,12 +677,9 @@ export const REVEAL_CONFIRM: ConfirmOptions = {
  * 出すことは止めない — 作品そのものの公開範囲はコレクションの設定とは別。
  */
 export const PUBLIC_IN_HOSTS_ONLY_CONFIRM: ConfirmOptions = {
-  title: "公開の作品のまま出しますか",
-  body: [
-    "公開の作品はフィードから誰でも見られます。",
-    "このコレクションでは主催だけが見ますが、作品そのものは公開のままです。",
-  ],
-  confirmLabel: "このまま出す",
+  title: c.publicAsk,
+  body: c.publicNote,
+  confirmLabel: c.publicSubmit,
 };
 
 /**
@@ -736,25 +705,18 @@ export async function revealCollection(
 
 /** 結果を発表する前の確かめ (#533 / ADR 0093 の決定 3)。 */
 export const PUBLISH_RESULTS_CONFIRM: ConfirmOptions = {
-  title: "結果を発表しますか",
+  title: c.publishAsk,
   body: [],
-  points: [
-    "付けた印がメンバーに見え、印のある作品が印の順に先頭へ並びます",
-    "主催だけが見るコレクションなら、出された作品もメンバー全員に見えるようになります",
-    "発表した後も「結果を伏せる」で戻せます",
-  ],
-  confirmLabel: "発表する",
+  points: [c.publishEffect, c.publishReveal, c.publishUndo],
+  confirmLabel: c.publish,
 };
 
 /** 結果を伏せる前の確かめ (#533)。 */
 export const UNPUBLISH_RESULTS_CONFIRM: ConfirmOptions = {
-  title: "結果を伏せますか",
+  title: c.unpublishAsk,
   body: [],
-  points: [
-    "印は主催だけに見えるように戻り、並びも出した順に戻ります",
-    "出された作品の見え方は変わりません (主催だけには戻しません)",
-  ],
-  confirmLabel: "伏せる",
+  points: [c.unpublishEffect, c.unpublishKeeps],
+  confirmLabel: c.unpublish,
 };
 
 /**
@@ -800,7 +762,7 @@ export async function deleteCollection(
     setStatus(status, result.message, "error");
     return;
   }
-  location.assign(studioPath(studioId));
+  location.assign(pagePath(studioPath(studioId)));
 }
 
 /**
@@ -895,9 +857,9 @@ export function startWithdrawButtons(
     const { collectionId, sketchId } = button.dataset;
     if (collectionId === undefined || sketchId === undefined) return;
     void askIrreversible({
-      title: "この作品をコレクションから外しますか",
-      body: "作品そのものは消えません。",
-      confirmLabel: "外す",
+      title: c.withdrawAsk,
+      body: c.withdrawNote,
+      confirmLabel: c.withdraw,
       run: async () => {
         const result = await sendJson(
           `${entriesUrl(studioId, collectionId)}/${encodeURIComponent(sketchId)}`,
@@ -927,25 +889,18 @@ function hostChangeConfirm(
   action: HostButtonAction,
   login: string
 ): Omit<ConfirmOptions, "run"> {
+  const confirmLabel = hostActionLabel(t, action);
   switch (action) {
     case "promote":
-      return {
-        title: `${login} さんを主催にしますか`,
-        body: "コレクションの編集や作品の整理、招待 URL の作り直しができるようになります。",
-        confirmLabel: "主催にする",
-      };
+      return { title: t.promoteAsk(login), body: t.promoteNote, confirmLabel };
     case "remove":
       return {
-        title: `${login} さんを主催から外しますか`,
-        body: "メンバーに戻り、出した作品と所属はそのままです。",
-        confirmLabel: "主催から外す",
+        title: t.removeHostAsk(login),
+        body: t.removeHostNote,
+        confirmLabel,
       };
     case "stepDown":
-      return {
-        title: "主催を降りますか",
-        body: "メンバーに戻り、出した作品と所属はそのままです。主催に戻るには作成者に頼んでください。",
-        confirmLabel: "主催を降りる",
-      };
+      return { title: t.stepDownAsk, body: t.stepDownNote, confirmLabel };
   }
 }
 
@@ -985,14 +940,10 @@ export function removeMemberConfirm(
   login: string
 ): Omit<ConfirmOptions, "run"> {
   return {
-    title: `${login} さんをスタジオから外しますか`,
+    title: t.removeAsk(login),
     body: [],
-    points: [
-      "名簿から外れ、作品を出すこともできなくなります",
-      "招待 URL から参加し直すことはできません。戻すときは、この設定の「外した人」から戻します",
-      "これまでに出した作品はコレクションに残ります。下げるときは作品ごとに外してください",
-    ],
-    confirmLabel: "外す",
+    points: [t.removeEffect, t.removeUndo, t.removeKeeps],
+    confirmLabel: t.remove,
     danger: true,
   };
 }
@@ -1052,14 +1003,10 @@ export function deleteStudioConfirm(
   title: string
 ): Omit<ConfirmOptions, "run"> {
   return {
-    title: `「${title}」を削除しますか`,
+    title: t.deleteAsk(title),
     body: [],
-    points: [
-      "スタジオのページ・コレクション・招待 URL は、主催にもメンバーにも見えなくなります",
-      "出された作品は作者のもので、作品ページや作者の一覧には今までどおり残ります",
-      "削除した後に、この画面から戻すことはできません",
-    ],
-    confirmLabel: "削除する",
+    points: [t.deleteEffect, t.deleteKeeps, t.deleteNoUndo],
+    confirmLabel: t.deleteConfirm,
     danger: true,
   };
 }
@@ -1082,7 +1029,7 @@ export function startDeleteStudio(
           "DELETE"
         );
         if (!result.ok) return result.message;
-        location.assign(afterPath);
+        location.assign(pagePath(afterPath));
         return null;
       },
     });

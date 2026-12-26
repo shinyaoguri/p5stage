@@ -20,6 +20,7 @@
 import { env } from "cloudflare:workers";
 
 import SiteLayout from "../../../../layouts/SiteLayout.astro";
+import { studioMessages } from "../../../../lib/i18n/studio";
 import { joinStopped } from "../../../../lib/studios/access";
 import { GIST_CLONE_JOIN_NOTICE } from "../../../../lib/studios/gist-clone";
 import { SHARE_WORK_JOIN_NOTICE } from "../../../../lib/studios/share-work";
@@ -36,6 +37,9 @@ import { studioAccess } from "../../../../lib/studios/release";
 import "../../../../styles/studio-forms.css";
 
 export const prerender = false;
+
+const { locale } = Astro.locals;
+const t = studioMessages(locale);
 
 Astro.response.headers.set("Cache-Control", "private, no-store");
 
@@ -81,68 +85,55 @@ const removed =
 const sharesWork = await studioSharesWork(env.DB, id);
 ---
 
-<SiteLayout title={`${studio.title} に参加 | p5stage`} noindex={true}>
+<SiteLayout title={`${t.joinTitle(studio.title)} | p5stage`} noindex={true}>
   <main data-join data-studio-id={studio.id} data-invite-token={token}>
-    <p class="eyebrow">スタジオへの招待</p>
+    <p class="eyebrow">{t.invitation}</p>
     <h1 id="join-studio-title">{studio.title}</h1>
     <p class="join-meta">
-      <span>主催: {target.ownerLogin}</span>
+      <span>{t.hostedBy(target.ownerLogin)}</span>
     </p>
     <p class="join-note" id="join-not-official">
-      このスタジオは利用者が開いたもので、p5stage が主催するものではありません。
+      {t.notOfficial}
     </p>
 
     {removed ? (
       <p class="join-note" id="join-removed">
-        あなたはこのスタジオの主催に外されているため、招待 URL
-        からは参加できません。戻るには主催に連絡してください。
+        {t.removed}
       </p>
     ) : stopped ? (
       <p class="join-note" id="join-stopped">
-        このスタジオは現在、新しい参加を受け付けていません。
+        {t.joinStopped}
       </p>
     ) : archived ? (
       <p class="join-note" id="join-archived">
-        このスタジオは受付を閉じているため、新しく参加できません。
+        {t.joinClosed}
       </p>
     ) : session === null ? (
       <Fragment>
-        <p class="join-note">
-          参加するには GitHub
-          アカウントでログインしてください。作品はあなた自身の Gist
-          に保存されます。ログインが済むと、このページに戻ってきます。
-        </p>
+        <p class="join-note">{t.joinLogin}</p>
         <div class="studio-actions">
           <button class="button button-primary" type="button" id="join-login">
-            ログインして参加する
+            {t.loginAndJoin}
           </button>
         </div>
       </Fragment>
     ) : (
       <Fragment>
-        <p class="join-note">
-          {session.user.login}{" "}
-          として、メンバーで参加します。参加すると、スタジオの主催とメンバーにあなたの
-          GitHub のユーザー名が見えます。
-        </p>
+        <p class="join-note">{t.joinAs(session.user.login)}</p>
         <label class="join-name">
-          <span>このスタジオの中だけで使う名前 (任意)</span>
+          <span>{t.memberName}</span>
           <input
             class="field"
             name="memberName"
             maxlength={MEMBER_NAME_MAX_LENGTH}
             autocomplete="off"
-            placeholder={studio.nameHint ?? "例: 学籍番号 氏名"}
+            placeholder={studio.nameHint ?? t.memberNameExample}
           />
         </label>
-        <p class="join-note">
-          名乗った名前は、このスタジオの主催とメンバーにだけ
-          {`「名前 @${session.user.login}」`}
-          の形で見えます。後からスタジオのページで変えたり消したりできます。
-        </p>
+        <p class="join-note">{t.memberNameNote(session.user.login)}</p>
         <div class="studio-actions">
           <button class="button button-primary" type="button" id="join-button">
-            参加する
+            {t.join}
           </button>
           <p class="studio-status" data-form-status role="status"></p>
         </div>
@@ -150,12 +141,12 @@ const sharesWork = await studioSharesWork(env.DB, id);
     )}
     {!removed && !stopped && !archived && studio.gistClone && (
       <p class="join-note" id="join-gist-clone" data-gist-clone-notice>
-        {GIST_CLONE_JOIN_NOTICE}
+        {GIST_CLONE_JOIN_NOTICE[locale]}
       </p>
     )}
     {!removed && !stopped && !archived && sharesWork && (
       <p class="join-note" id="join-share-work" data-share-work-notice>
-        {SHARE_WORK_JOIN_NOTICE}
+        {SHARE_WORK_JOIN_NOTICE[locale]}
       </p>
     )}
   </main>

@@ -8,6 +8,8 @@
  * ここには D1 にも DOM にも触らない純ロジックだけを置く。
  */
 
+import { collectionMessages } from "../i18n/collection";
+import type { Locale } from "../i18n/locale";
 import { receivingState } from "./access";
 import { pickStudioLive } from "./live";
 import type { LiveScopeCollection, LiveScopeSketch } from "./live";
@@ -89,7 +91,7 @@ export function createdCollectionId(body: unknown): string | null {
 
 /** 受付の札 (コレクションのページの見出しと、フォルダの 1 行が同じものを出す)。 */
 export interface ReceivingChip {
-  readonly label: "受付を終えました" | "受付前" | "締切を過ぎました" | "受付中";
+  readonly label: string;
   /** いまの状態 (受付中) か。いまの状態はティールの塗り、それ以外は墨の枠 (ADR 0064 決定 3)。 */
   readonly now: boolean;
 }
@@ -110,22 +112,24 @@ export function receivingChip(
     readonly draft: boolean;
   },
   archived: boolean,
-  now: number
+  now: number,
+  locale: Locale = "ja"
 ): ReceivingChip | null {
+  const t = collectionMessages(locale);
   const receiving = receivingState(collection, now);
-  if (receiving === "closed") return { label: "受付を終えました", now: false };
+  if (receiving === "closed") return { label: t.closed, now: false };
   if (receiving === "before_open" && !archived) {
-    return { label: "受付前", now: false };
+    return { label: t.beforeOpen, now: false };
   }
   if (collection.deadlineAt !== null && now > collection.deadlineAt) {
-    return { label: "締切を過ぎました", now: false };
+    return { label: t.pastDeadline, now: false };
   }
   if (
     (collection.deadlineAt !== null || collection.opensAt !== null) &&
     !archived &&
     !collection.draft
   ) {
-    return { label: "受付中", now: true };
+    return { label: t.open, now: true };
   }
   return null;
 }

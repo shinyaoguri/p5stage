@@ -349,7 +349,7 @@ const overdue = collection.deadlineAt !== null && now > collection.deadlineAt;
 // 受付の時期 (#530)。メンバーは受付中にだけ出せる (主催のピックは縛らない)。
 const receiving = receivingState(collection, now);
 /** 受付の札 (フォルダの一覧と同じ — `receivingChip`)。 */
-const chip = receivingChip(collection, archived, now);
+const chip = receivingChip(collection, archived, now, Astro.locals.locale);
 const memberShut = role === "member" && receiving !== "open";
 // 1 人が出せる作品の数の上限 (#531)。自分が出した作品 (ピックは除く) を数える。
 const limitReached =
@@ -385,7 +385,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
     </p>
     {restricted && role !== null && (
       <p class="studio-restricted" id="studio-restricted" role="status">
-        {studioRestrictedNote()}
+        {studioRestrictedNote(Astro.locals.locale)}
       </p>
     )}
     <section
@@ -514,7 +514,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
       )}
       {collection.shareWork && (
         <p class="collection-deadline" data-share-work-line>
-          {SHARE_WORK_COLLECTION_LINE}
+          {SHARE_WORK_COLLECTION_LINE[Astro.locals.locale]}
         </p>
       )}
       {collection.entryLimit !== null && (

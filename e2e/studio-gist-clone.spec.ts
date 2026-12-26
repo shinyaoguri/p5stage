@@ -159,13 +159,13 @@ test.describe("Gist のまとめての取得", () => {
       await login(outsider);
       await outsider.goto(invite);
       await expect(outsider.locator("#join-gist-clone")).toContainText(
-        "Gist (保存した全部の版) をまとめて手元に取得できます"
+        "Gist (保存した全部の版) を、主催はまとめて取得できます"
       );
 
       await gotoCollection(member, "課題", id);
       const panelOn = await openEntryPanel(collection(member, "課題"));
       await expect(panelOn.locator("[data-gist-clone-notice]")).toContainText(
-        "出すと、この作品も取得の対象になります"
+        "主催がまとめて取得できるようになります"
       );
 
       // エディタの「スタジオへ出す」でも告知し、そこから出す。
@@ -180,7 +180,7 @@ test.describe("Gist のまとめての取得", () => {
       const dialog = member.locator("#studio-submit-dialog");
       await expect(dialog).toBeVisible();
       await expect(dialog.locator("[data-gist-clone-note]")).toContainText(
-        "出すと、この作品も取得の対象になります"
+        "主催がまとめて取得できるようになります"
       );
       await dialog.locator("#studio-submit-confirm").click();
       await expect(

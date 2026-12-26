@@ -19,6 +19,8 @@
  */
 import { env } from "cloudflare:workers";
 
+import { localePath } from "../../../lib/i18n/locale";
+import { hostActionLabel, studioMessages } from "../../../lib/i18n/studio";
 import MarkdownHint from "../../../components/MarkdownHint.astro";
 import SiteLayout from "../../../layouts/SiteLayout.astro";
 import {
@@ -27,13 +29,13 @@ import {
   studioDescriptionsShown,
   canRemoveMember,
   canRestoreMember,
-  HOST_ACTION_LABELS,
   hostActions,
   type HostAction,
   memberLabel,
   type StudioPerson,
 } from "../../../lib/studios/access";
 import { WEEK_MS, duplicateOffset } from "../../../lib/studios/duplicate";
+import { gistCloneFileName } from "../../../lib/studios/gist-clone";
 import { isStudioId } from "../../../lib/studios/id";
 import {
   MEMBER_NAME_MAX_LENGTH,
@@ -56,6 +58,8 @@ import "../../../styles/markdown.css";
 import "../../../styles/studio-forms.css";
 
 export const prerender = false;
+
+const t = studioMessages(Astro.locals.locale);
 
 Astro.response.headers.set("Cache-Control", "private, no-store");
 
@@ -83,8 +87,13 @@ const outward = studio.visibility !== "members";
 const inviteUrl =
   page.inviteToken === null
     ? null
-    : new URL(studioJoinPath(studio.id, page.inviteToken), Astro.url.origin)
-        .href;
+    : new URL(
+        localePath(
+          Astro.locals.localeBase,
+          studioJoinPath(studio.id, page.inviteToken)
+        ),
+        Astro.url.origin
+      ).href;
 
 /** この環境で提供している立場の変更。主催を増やすのは、主催の操作を提供しているときだけ。 */
 const offered = (actions: HostAction[]): HostAction[] =>
@@ -146,45 +155,43 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
 ---
 
 <SiteLayout
-  title={`設定 | ${studio.title} | スタジオ | p5stage`}
+  title={`${t.settings} | ${studio.title} | ${t.studios} | p5stage`}
   noindex={true}
 >
   <main data-studio-id={studio.id}>
     <p class="breadcrumb">
-      <a href={STUDIOS_PATH}>スタジオ</a>
+      <a href={STUDIOS_PATH}>{t.studios}</a>
       <span aria-hidden="true">/</span>
       <a href={studioPath(studio.id)} id="studio-back">
         {studio.title}
       </a>
     </p>
     <header class="settings-header">
-      <h1>スタジオの設定</h1>
+      <h1>{t.settingsTitle}</h1>
     </header>
     {!hosting && (
       <p class="note" id="studio-hosting-unavailable">
-        この環境では、スタジオの内容の変更と新しい招待はできません。メンバーを外す・範囲を狭める・受付を閉じる・削除するは続けて使えます。
+        {t.cannotHost}
       </p>
     )}
 
     {hosting && inviteUrl !== null && (
       <section class="studio-panel" id="studio-invite" data-invite>
-        <h2>招待 URL</h2>
-        <p class="note">
-          この URL を開いた人は、GitHub でログインして参加できます。
-        </p>
+        <h2>{t.inviteUrl}</h2>
+        <p class="note">{t.inviteNote}</p>
         <div class="studio-actions">
           <input
             class="field studio-invite-url"
             data-invite-url
             readonly
             value={inviteUrl}
-            aria-label="招待 URL"
+            aria-label={t.inviteUrl}
           />
           <button class="button" type="button" data-invite-copy>
-            コピー
+            {t.copy}
           </button>
           <button class="button" type="button" data-invite-regenerate>
-            作り直す
+            {t.regenerate}
           </button>
         </div>
         <p class="studio-status" data-form-status role="status"></p>
@@ -192,8 +199,8 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
     )}
 
     <section class="studio-panel" id="studio-host-roles" data-host-roles>
-      <h2>主催</h2>
-      <p class="note">主催を増やしたり外したりできるのは、作成者だけです。</p>
+      <h2>{t.host}</h2>
+      <p class="note">{t.hostsNote}</p>
       <ul class="person-list" data-hosts>
         {hosts.map((host) => (
           <li data-host={host.login}>
@@ -212,7 +219,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
             <span class="person-actions">
               {host.userId === studio.ownerId && (
                 <span class="chip chip-role chip-small" data-owner-mark>
-                  作成者
+                  {t.creator}
                 </span>
               )}
               {host.actions.map((action) => (
@@ -223,7 +230,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
                   data-user-id={host.userId}
                   data-login={host.login}
                 >
-                  {HOST_ACTION_LABELS[action]}
+                  {hostActionLabel(t, action)}
                 </button>
               ))}
             </span>
@@ -237,13 +244,11 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
       id="studio-member-removal"
       data-member-removal
     >
-      <h2>メンバー</h2>
-      {hosts.length > 1 && (
-        <p class="note">共同主催を外すときは、先に主催から外します。</p>
-      )}
+      <h2>{t.members}</h2>
+      {hosts.length > 1 && <p class="note">{t.cohostNote}</p>}
       {members.length === 0 ? (
         <p class="note" data-members-empty>
-          まだメンバーはいません。
+          {t.noMembers}
         </p>
       ) : (
         <ul class="person-list" data-members>
@@ -270,7 +275,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
                     data-user-id={member.userId}
                     data-login={member.login}
                   >
-                    {HOST_ACTION_LABELS[action]}
+                    {hostActionLabel(t, action)}
                   </button>
                 ))}
                 {member.removable && (
@@ -281,7 +286,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
                     data-user-id={member.userId}
                     data-login={member.login}
                   >
-                    外す
+                    {t.remove}
                   </button>
                 )}
               </span>
@@ -291,7 +296,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
       )}
       {removed.length > 0 && (
         <>
-          <h3>外した人</h3>
+          <h3>{t.removedPeople}</h3>
           <ul class="person-list" data-removed-members>
             {removed.map((person) => (
               <li data-removed-member={person.login}>
@@ -314,7 +319,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
                     data-member-restore
                     data-user-id={person.userId}
                   >
-                    戻す
+                    {t.restore}
                   </button>
                 )}
               </li>
@@ -327,14 +332,14 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
 
     {hosting && (
       <section class="studio-panel" id="studio-access">
-        <h2>見える範囲と参加の仕方</h2>
+        <h2>{t.access}</h2>
         <form
           id="studio-access-form"
           class="studio-form"
           data-current-visibility={studio.visibility}
         >
           <fieldset class="studio-choices">
-            <legend>見える範囲</legend>
+            <legend>{t.visibility}</legend>
             <label class="studio-choice">
               <input
                 type="radio"
@@ -343,8 +348,8 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
                 checked={studio.visibility === "members"}
               />
               <span>
-                主催とメンバーだけ
-                <small>ほかの人には、あることも分かりません。</small>
+                {t.membersOnlyChoice}
+                <small>{t.membersOnlyNote}</small>
               </span>
             </label>
             <label class="studio-choice">
@@ -355,10 +360,8 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
                 checked={studio.visibility === "unlisted"}
               />
               <span>
-                URL を知る人
-                <small>
-                  ログインなしで見られます。一覧や検索には載りません。
-                </small>
+                {t.unlistedChoice}
+                <small>{t.unlistedNote}</small>
               </span>
             </label>
             <label class="studio-choice">
@@ -369,20 +372,18 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
                 checked={studio.visibility === "public"}
               />
               <span>
-                公開
-                <small>
-                  ログインなしで見られ、一覧・トップ・検索に載ります。
-                </small>
+                {t.public}
+                <small>{t.publicNote}</small>
               </span>
             </label>
           </fieldset>
           {studio.visibility === "members" && (
             <p class="note" data-widening-note>
-              広げると、これから出される作品が外からも見えます。すでに出ている限定公開の作品とメンバーの名前は、見えないままです。
+              {t.wideningNote}
             </p>
           )}
           <fieldset class="studio-choices">
-            <legend>参加の仕方</legend>
+            <legend>{t.joinPolicy}</legend>
             <label class="studio-choice">
               <input
                 type="radio"
@@ -391,8 +392,8 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
                 checked={studio.joinPolicy === "invite"}
               />
               <span>
-                招待 URL を知る人
-                <small>招待 URL を開いた人だけが参加できます。</small>
+                {t.joinInvite}
+                <small>{t.joinInviteNote}</small>
               </span>
             </label>
             <label class="studio-choice">
@@ -404,16 +405,14 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
                 disabled={!outward}
               />
               <span>
-                誰でも
-                <small>
-                  ページの「参加する」から参加できます。見える範囲が「主催とメンバーだけ」のときは選べません。
-                </small>
+                {t.joinOpen}
+                <small>{t.joinOpenChoiceNote}</small>
               </span>
             </label>
           </fieldset>
           <div class="studio-actions">
             <button class="button button-primary" type="submit">
-              保存
+              {t.save}
             </button>
             <p class="studio-status" data-form-status role="status"></p>
           </div>
@@ -423,21 +422,18 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
 
     {!hosting && outward && (
       <section class="studio-panel" id="studio-access">
-        <h2>見える範囲</h2>
+        <h2>{t.visibility}</h2>
         <form
           id="studio-access-form"
           class="studio-form"
           data-current-visibility={studio.visibility}
         >
-          <p class="note">
-            「主催とメンバーだけ」に戻すと、他の人には見えなくなり、参加には招待
-            URL が要るようになります。この環境では広げ直せません。
-          </p>
+          <p class="note">{t.narrowNote}</p>
           <input type="hidden" name="visibility" value="members" />
           <input type="hidden" name="joinPolicy" value="invite" />
           <div class="studio-actions">
             <button class="button" type="submit">
-              主催とメンバーだけに戻す
+              {t.narrow}
             </button>
             <p class="studio-status" data-form-status role="status"></p>
           </div>
@@ -446,28 +442,24 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
     )}
     {(hosting || studio.gistClone) && (
       <section class="studio-panel" id="studio-gist-clone" data-gist-clone>
-        <h2>作品の Gist をまとめて取得</h2>
-        <p class="note">
-          許している間に出された作品の Gist
-          を、主催の全員が、保存した全部の版ごと取得できます。メンバーにも知らせます。
-        </p>
+        <h2>{t.gistClone}</h2>
+        <p class="note">{t.gistCloneNote}</p>
         {studio.gistClone ? (
           <p class="note" data-gist-clone-count>
-            {`今の対象は ${gistCloneCounts.included} 件です。`}
-            {gistCloneCounts.excluded > 0 &&
-              `許していない間に出された ${gistCloneCounts.excluded} 件は含みません。`}
-            {gistCloneCounts.pending > 0 &&
-              `${gistCloneCounts.pending} 件は、出された版がまだ Gist に届いていないので、今取得するとその版が入りません。`}
+            {t.gistCloneCounts(
+              gistCloneCounts.included,
+              gistCloneCounts.excluded,
+              gistCloneCounts.pending
+            )}
           </p>
         ) : (
           <p class="note" data-gist-clone-count>
-            今は許していません。
+            {t.gistCloneOff}
           </p>
         )}
         {hosting && studio.gistClone && (
           <p class="note">
-            取得したスクリプトを空のフォルダに置き、<code>sh</code> で実行します
-            (git が要ります)。
+            {t.gistCloneRun} <code>sh {gistCloneFileName(studio.id)}</code>
           </p>
         )}
         <div class="studio-actions">
@@ -477,7 +469,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
               href={gistCloneScriptPath}
               data-gist-clone-download
             >
-              スクリプトを取得
+              {t.gistCloneScript}
             </a>
           )}
           <button
@@ -485,7 +477,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
             type="button"
             data-gist-clone-toggle={studio.gistClone ? "off" : "on"}
           >
-            {studio.gistClone ? "取得を止める" : "取得を許す"}
+            {studio.gistClone ? t.gistCloneStop : t.gistCloneAllow}
           </button>
           <p class="studio-status" data-form-status role="status"></p>
         </div>
@@ -493,10 +485,10 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
     )}
     {hosting && (
       <section class="studio-panel" id="studio-edit">
-        <h2>スタジオの情報を編集</h2>
+        <h2>{t.editInfo}</h2>
         <form id="studio-edit-form" class="studio-form">
           <label>
-            <span>タイトル</span>
+            <span>{t.title}</span>
             <input
               class="field"
               name="title"
@@ -506,7 +498,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
             />
           </label>
           <label>
-            <span>説明 (任意)</span>
+            <span>{t.description}</span>
             <textarea
               class="field"
               name="description"
@@ -518,23 +510,23 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
           <MarkdownHint />
           {!studioDescriptionsShown(studio.moderationHold) && (
             <p class="note" id="studio-description-restricted">
-              運営により制限中のため、スタジオとコレクションの説明文はページに出ていません。
+              {t.descriptionRestricted}
             </p>
           )}
           <label>
-            <span>名前の入力例 (任意)</span>
+            <span>{t.nameHint}</span>
             <input
               class="field"
               name="nameHint"
               maxlength={MEMBER_NAME_MAX_LENGTH}
-              placeholder="例: 学籍番号 氏名"
+              placeholder={t.memberNameExample}
               value={studio.nameHint ?? ""}
             />
           </label>
-          <p class="note">メンバーが名前を名乗る欄に、見本として出します。</p>
+          <p class="note">{t.nameHintNote}</p>
           <div class="studio-actions">
             <button class="button button-primary" type="submit">
-              保存
+              {t.save}
             </button>
             <p class="studio-status" data-form-status role="status"></p>
           </div>
@@ -544,14 +536,14 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
 
     {hosting && (
       <section class="studio-panel" id="studio-order" data-collection-order>
-        <h2>コレクションの並び</h2>
+        <h2>{t.order}</h2>
         {page.collections.length < 2 ? (
           <p class="note" data-order-empty>
-            コレクションが 2 つ以上になると、ここで並べ替えられます。
+            {t.orderEmpty}
           </p>
         ) : (
           <Fragment>
-            <p class="note">スタジオのページに、この順で並びます。</p>
+            <p class="note">{t.orderNote}</p>
             <ol class="order-list" data-order-list>
               {page.collections.map(({ collection }) => (
                 <li
@@ -565,17 +557,17 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
                       class="button button-dense"
                       type="button"
                       data-move="up"
-                      aria-label={`「${collection.title}」を上へ`}
+                      aria-label={t.upName(collection.title)}
                     >
-                      上へ
+                      {t.up}
                     </button>
                     <button
                       class="button button-dense"
                       type="button"
                       data-move="down"
-                      aria-label={`「${collection.title}」を下へ`}
+                      aria-label={t.downName(collection.title)}
                     >
-                      下へ
+                      {t.down}
                     </button>
                   </span>
                 </li>
@@ -588,7 +580,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
                 data-order-save
                 disabled
               >
-                並びを保存
+                {t.saveOrder}
               </button>
               <p class="studio-status" data-form-status role="status"></p>
             </div>
@@ -604,15 +596,13 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
         data-reception
         data-reopenable={hosting ? "" : undefined}
       >
-        <h2>受付</h2>
+        <h2>{t.reception}</h2>
         {archived ? (
-          <p class="note">
-            閉じています。作品の出し入れと新しい参加を止めています。
-          </p>
+          <p class="note">{t.receptionClosed}</p>
         ) : (
           <p class="note">
-            閉じている間は、作品の出し入れと新しい参加を止めます。
-            {!hosting && "この環境では開け直せません。"}
+            {t.receptionOpen}
+            {!hosting && ` ${t.cannotReopen}`}
           </p>
         )}
         <div class="studio-actions">
@@ -622,7 +612,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
             type="button"
             data-archive-toggle={archived ? "open" : "close"}
           >
-            {archived ? "受付を開け直す" : "受付を閉じる"}
+            {archived ? t.reopen : t.close}
           </button>
           <p class="studio-status" data-form-status role="status"></p>
         </div>
@@ -631,20 +621,16 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
 
     {hosting && (
       <section class="studio-panel" id="studio-duplicate">
-        <h2>次の回のために複製</h2>
+        <h2>{t.duplicate}</h2>
         <form id="studio-duplicate-form" class="studio-form">
-          <p class="note">
-            コレクション ({page.collections.length} 個)
-            と、見える範囲・参加の仕方を引き継ぎます。出された作品・メンバー・招待
-            URL は引き継ぎません。
-          </p>
+          <p class="note">{t.duplicateNote(page.collections.length)}</p>
           <p class="note" data-deadline-shift>
             {duplicateWeeks > 0
-              ? `締切と受付の開始は ${duplicateWeeks} 週あとにずらします。後から直せます。`
-              : "締切と受付の開始はそのまま引き継ぎます。後から直せます。"}
+              ? t.duplicateShift(duplicateWeeks)
+              : t.duplicateSame}
           </p>
           <label>
-            <span>タイトル</span>
+            <span>{t.title}</span>
             <input
               class="field"
               name="title"
@@ -654,7 +640,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
             />
           </label>
           <label>
-            <span>説明 (任意)</span>
+            <span>{t.description}</span>
             <textarea
               class="field"
               name="description"
@@ -666,7 +652,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
           <MarkdownHint />
           <div class="studio-actions">
             <button class="button button-primary" type="submit">
-              複製して作る
+              {t.duplicateButton}
             </button>
             <p class="studio-status" data-form-status role="status"></p>
           </div>
@@ -681,13 +667,11 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
         data-studio-delete-panel
         data-studio-title={studio.title}
       >
-        <h2>スタジオを削除</h2>
-        <p class="note">
-          元に戻せません。出された作品は、作者のもとに残ります。
-        </p>
+        <h2>{t.delete}</h2>
+        <p class="note">{t.deleteNote}</p>
         <div class="studio-actions">
           <button class="button button-danger" type="button" data-studio-delete>
-            このスタジオを削除
+            {t.deleteButton}
           </button>
         </div>
       </section>

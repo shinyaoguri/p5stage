@@ -52,11 +52,9 @@ test.describe("スタジオの一覧", () => {
 
     // 所属者だけから一度に広げる確かめは、外に開くことと一覧に載ることの両方を言う。
     const message = await setAccess(page, "public", "open");
-    expect(message).toContain("スタジオの一覧・トップの棚・サイトの検索に載り");
+    expect(message).toContain("スタジオの一覧・トップ・検索に載ります");
     expect(message).toContain("外からは見えないまま");
-    await expect(page.locator("#studio-visibility")).toHaveText(
-      "公開 (スタジオの一覧に載ります)"
-    );
+    await expect(page.locator("#studio-visibility")).toHaveText("公開");
 
     const outsiderCtx = await browser.newContext();
     const memberCtx = await memberContext(browser);
