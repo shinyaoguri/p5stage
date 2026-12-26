@@ -15,6 +15,7 @@
  * (表・cookie・外部への送信) を入れるときは、ここも直して版を上げる。根拠の置き場:
  *
  * - 利用者とセッション: `migrations/0001_users_and_sessions.sql`・`lib/session/store.ts`
+ *   切れたセッションの片付けは `lib/session/retention.ts`
  * - トークンの封筒: ADR 0009・`lib/session/crypto.ts`
  * - cookie: `lib/session/cookie.ts`
  * - 閲覧数: ADR 0033・`lib/sketches/view-visitor.ts`・`migrations/0020_sketch_views.sql`
@@ -105,7 +106,8 @@ const mailto = `mailto:${CONTACT_EMAIL}`;
             トークンはログインごと (セッションごと)
             に持ち、ログアウトするとそのセッションのトークンを削除します。ログアウトしなくても
             14 日でセッションは切れ、そのトークンは使われなくなります
-            (切れたセッションは、次に使われようとした時点で削除します)。
+            (切れたセッションは、次に使われようとした時点か、1 日に 1
+            回の片付けで削除します)。
           </li>
           <li>
             GitHub 側の許可は、GitHub の設定画面 (Settings → Applications)
