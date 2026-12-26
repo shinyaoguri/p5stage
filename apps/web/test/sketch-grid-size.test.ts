@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SKETCH_GRID_SIZE,
   SKETCH_GRID_SIZES,
-  SKETCH_GRID_SIZE_LABELS,
   resolveSketchGridSize,
 } from "../src/lib/sketches/grid-size";
 
@@ -30,13 +29,7 @@ describe("resolveSketchGridSize", () => {
     expect(resolveSketchGridSize("toString")).toBe("s");
   });
 
-  it("4 段階に、小さい順で名前がある", () => {
+  it("4 段階が小さい順に並ぶ", () => {
     expect(SKETCH_GRID_SIZES).toEqual(["xs", "s", "m", "l"]);
-    expect(SKETCH_GRID_SIZES.map((s) => SKETCH_GRID_SIZE_LABELS[s])).toEqual([
-      "極小",
-      "小",
-      "中",
-      "大",
-    ]);
   });
 });

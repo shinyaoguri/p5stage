@@ -11,6 +11,8 @@
  * (利用者の大半を占める日本からは正しく見える)。
  */
 
+import type { Locale } from "../i18n/locale";
+
 /**
  * サーバが時刻を描くタイムゾーン。
  *
@@ -18,20 +20,39 @@
  */
 export const SERVER_TIME_ZONE = "Asia/Tokyo";
 
-/** 年月日と分まで (例: `2026/12/5 18:00`)。#230 の前から出していた見た目のまま。 */
-const DATE_TIME_OPTIONS = {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-} as const satisfies Intl.DateTimeFormatOptions;
+/**
+ * 年月日と分まで。日本語は `2026/12/5 18:00`、英語は `Dec 5, 2026, 18:00` (月と日の順は国で
+ * 違うので、英語は月を名前で書く)。
+ */
+const DATE_TIME_FORMATS = {
+  ja: { tag: "ja-JP", month: "numeric" },
+  en: { tag: "en-US", month: "short" },
+} as const satisfies Record<Locale, { tag: string; month: string }>;
 
 /** エポックミリ秒を、指定したタイムゾーンの壁時計で描く。 */
-export function formatDateTime(epochMs: number, timeZone: string): string {
-  return new Date(epochMs).toLocaleString("ja-JP", {
-    ...DATE_TIME_OPTIONS,
+export function formatDateTime(
+  epochMs: number,
+  timeZone: string,
+  locale: Locale = "ja"
+): string {
+  const { tag, month } = DATE_TIME_FORMATS[locale];
+  return new Date(epochMs).toLocaleString(tag, {
+    year: "numeric",
+    month,
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
     timeZone,
+  });
+}
+
+/** 年と月 (JST)。例: `2026年12月`・`December 2026`。 */
+export function formatMonth(epochMs: number, locale: Locale): string {
+  return new Date(epochMs).toLocaleDateString(DATE_TIME_FORMATS[locale].tag, {
+    year: "numeric",
+    month: "long",
+    timeZone: SERVER_TIME_ZONE,
   });
 }
 
@@ -42,9 +63,10 @@ export function formatDateTime(epochMs: number, timeZone: string): string {
  */
 export function localizeDateTime(
   datetime: string,
-  timeZone: string
+  timeZone: string,
+  locale: Locale = "ja"
 ): string | null {
   const epochMs = Date.parse(datetime);
   if (Number.isNaN(epochMs)) return null;
-  return formatDateTime(epochMs, timeZone);
+  return formatDateTime(epochMs, timeZone, locale);
 }

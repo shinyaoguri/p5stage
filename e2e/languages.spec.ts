@@ -26,6 +26,37 @@ function strayLinks(page: Page): Promise<string[]> {
     );
 }
 
+/** 作者が書いた文字。どちらの言語でも原文のまま出す。 */
+const WRITTEN_BY_AUTHORS = [
+  ".card-title",
+  ".card-author",
+  ".chip",
+  ".headline-title",
+  ".activity a.work",
+  ".tag-shelf .shelf-head",
+  ".studio-card-title",
+  ".studio-card-round-title",
+  ".room strong",
+].join(",");
+
+/** 英語の画面に残った日本語。言語の切り替えのリンクと、作者が書いた文字を除く。 */
+function untranslated(page: Page): Promise<string[]> {
+  return page.evaluate((authors) => {
+    // ログインの確認のダイアログは #1312 で訳す。
+    const skipped = `script, style, [lang="ja"], #login-consent, ${authors}`;
+    const found: string[] = [document.title];
+    for (const element of document.body.querySelectorAll("*")) {
+      if (element.closest(skipped) !== null) continue;
+      for (const name of ["aria-label", "title", "placeholder", "alt"])
+        found.push(element.getAttribute(name) ?? "");
+      for (const node of element.childNodes)
+        if (node.nodeType === Node.TEXT_NODE)
+          found.push(node.textContent?.trim() ?? "");
+    }
+    return found.filter((text) => /[\u3040-\u30ff\u4e00-\u9fff]/.test(text));
+  }, WRITTEN_BY_AUTHORS);
+}
+
 test.describe("英語を既定にした環境", () => {
   test.use({ extraHTTPHeaders: OFFERED });
 
@@ -51,6 +82,27 @@ test.describe("英語を既定にした環境", () => {
 
     await page.getByRole("link", { name: "English" }).click();
     await expect(page).toHaveURL("/explore?sort=live#here");
+  });
+
+  test("作品を見る・探す画面は、英語だけで出る", async ({ page }) => {
+    for (const path of [
+      "/",
+      "/explore",
+      "/explore?sort=live",
+      "/explore?before=1.AAAAAAAAAAAAAAAA",
+      "/search",
+      "/search?q=ab",
+      "/search?q=neon+ab",
+      "/search?q=no-such-sketch",
+      "/tags/no-such-tag",
+      "/likes",
+      "/@e2e-author",
+      "/no-such-page",
+    ]) {
+      await page.goto(path);
+      await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      expect(await untranslated(page), path).toEqual([]);
+    }
   });
 
   test("日本語のページのリンクは、日本語のまま移る", async ({ page }) => {

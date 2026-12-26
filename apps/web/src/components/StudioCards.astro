@@ -9,6 +9,7 @@
  *
  * 並びは呼ぶ側が決める (`listPublicStudios` が締切の近い順に返す)。
  */
+import { browseMessages } from "../lib/i18n/browse";
 import type { ListedStudio } from "../lib/studios/listing";
 import { studioPath } from "../lib/studios/paths";
 
@@ -21,6 +22,7 @@ interface Props {
 }
 
 const { studios, id } = Astro.props;
+const t = browseMessages(Astro.locals.locale);
 ---
 
 <ul class="studio-cards" id={id}>
@@ -32,20 +34,20 @@ const { studios, id } = Astro.props;
         data-studio-id={studio.id}
       >
         <span class="studio-card-title">{studio.title}</span>
-        <span class="studio-card-host">主催 @{studio.ownerLogin}</span>
+        <span class="studio-card-host">{t.host(studio.ownerLogin)}</span>
         {studio.openRound !== null && (
           <span class="studio-card-round" data-open-round>
-            <span class="studio-card-chip">受付中</span>
+            <span class="studio-card-chip">{t.open}</span>
             <span class="studio-card-round-title">
               {studio.openRound.title}
             </span>
             <span class="studio-card-deadline">
-              締切 <LocalTime value={studio.openRound.deadlineAt} />
+              {t.deadline} <LocalTime value={studio.openRound.deadlineAt} />
             </span>
           </span>
         )}
         <span class="studio-card-works">
-          <span class="studio-card-works-label">作品</span>
+          <span class="studio-card-works-label">{t.sketchCount}</span>
           {studio.works}
         </span>
       </a>

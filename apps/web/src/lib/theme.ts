@@ -11,6 +11,7 @@
  * 変えない。
  */
 
+import type { Locale } from "./i18n/locale";
 import { THEMES } from "./theme-presets";
 import { HEX_COLOR, mix } from "./ui/color";
 import { contrastRatio } from "./ui/design-tokens";
@@ -35,9 +36,13 @@ export type ThemeId = (typeof THEMES)[number]["id"] | typeof CUSTOM_THEME_ID;
 
 export const DEFAULT_THEME_ID = "teal" satisfies ThemeId;
 
+const CUSTOM_THEME_LABEL = { en: "Your colors", ja: "自分の色" } as const;
+
 /** 画面に出すテーマの名前。 */
-export const themeLabel = (id: ThemeId): string =>
-  THEMES.find((theme) => theme.id === id)?.label ?? "自分の色";
+export const themeLabel = (id: ThemeId, locale: Locale = "ja"): string =>
+  (THEMES.find((theme) => theme.id === id)?.label ?? CUSTOM_THEME_LABEL)[
+    locale
+  ];
 
 /** 値を tokens.css に持つテーマと、その明暗。組んだトークンを当てない。 */
 const STYLESHEET_THEMES: Partial<Record<ThemeId, ColorScheme>> = {

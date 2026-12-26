@@ -9,6 +9,8 @@
 
 import { localizeDateTime } from "../../lib/time/date-time";
 
+import { pageLocale } from "./page-locale";
+
 /** 描き直す対象のセレクタ。 */
 export const LOCAL_TIME_SELECTOR = "time[data-local-time]";
 
@@ -30,7 +32,7 @@ export function localizeTimes(
   for (const time of root.querySelectorAll<HTMLTimeElement>(
     LOCAL_TIME_SELECTOR
   )) {
-    const text = localizeDateTime(time.dateTime, timeZone);
+    const text = localizeDateTime(time.dateTime, timeZone, pageLocale());
     if (text === null || time.textContent === text) continue;
     time.textContent = text;
   }

@@ -24,6 +24,8 @@
  *   リンクを残し**、カードの代わりに 1 行の案内を出す (ADR 0155)。何の場所かと行き先が、
  *   データの少ない間も消えないようにする。下限 (ADR 0116 決定 3) は変えない
  */
+import { homeMessages } from "../lib/i18n/home";
+import { browseMessages } from "../lib/i18n/browse";
 import LinkArrow from "../components/LinkArrow.astro";
 import { env } from "cloudflare:workers";
 
@@ -60,8 +62,8 @@ const LATEST_LIMIT = 24;
 /** ライブ中の棚に並べる件数 (広い画面の 1 行)。少なければその数だけ。 */
 const LIVE_LIMIT = 8;
 
-/** 出せるスタジオが無い間に、スタジオの棚の見出しの下に出す 1 行の案内 (ADR 0155)。 */
-const STUDIO_SHELF_ABOUT = "作品を持ち寄る場です。受付中が先に並びます。";
+const t = homeMessages(Astro.locals.locale);
+const list = browseMessages(Astro.locals.locale);
 
 const EXPLORE_PATH = "/explore";
 const EDITOR_PATH = "/edit";
@@ -100,14 +102,12 @@ const showTags = tagShelves.shelves.length > 0 || tagShelves.chips.length > 0;
  * 飾りで、意味は題が持つ。
  */
 const FEATURES = [
-  { label: "overlay", title: "コードの向こうで絵が動く" },
-  ...(showLive
-    ? [{ label: "live", title: "書いている様子が、見ている人に届く" }]
-    : []),
-  { label: "gist", title: "コードは自分の GitHub Gist に" },
-  { label: "history", title: "版をさかのぼれる" },
-  { label: "browser", title: "ブラウザだけで始められる" },
-  { label: "remix", title: "派生させて続きを書く" },
+  { label: "overlay", title: t.featureOverlay },
+  ...(showLive ? [{ label: "live", title: t.featureLive }] : []),
+  { label: "gist", title: t.featureGist },
+  { label: "history", title: t.featureHistory },
+  { label: "browser", title: t.featureBrowser },
+  { label: "remix", title: t.featureRemix },
 ];
 
 const canonicalUrl = new URL("/", Astro.url.origin).href;
@@ -132,26 +132,25 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
 ---
 
 <SiteLayout
-  title="p5stage — p5.js を書いて、動かして、そのまま見せる"
-  description="p5.js のスケッチをブラウザで書いて、そのまま共有できる場所。書いている様子は見ている人に届き、コードは自分の GitHub Gist に版ごと残ります。"
+  title={t.title}
+  description={t.description}
   canonical={canonicalUrl}
 >
   <main>
     <section class="hero" aria-labelledby="hero-heading">
       <div class="hero-copy">
-        <p class="hero-eyebrow">p5.js スケッチの開発・共有プラットフォーム</p>
+        <p class="hero-eyebrow">{t.eyebrow}</p>
         {/* 句ごとに折り返す。日本語は語の途中で折れると読みにくい */}
         <h1 id="hero-heading">
-          <span>p5.js を書いて、</span>
-          <span>動かして、</span>
-          <span>そのまま見せる。</span>
+          <span>{t.headline1}</span> <span>{t.headline2}</span>{" "}
+          <span>{t.headline3}</span>
         </h1>
         <div class="actions">
           <a class="button button-primary" href={EDITOR_PATH}>
-            スケッチを書き始める
+            {t.startSketch}
           </a>
           <a class="button" href={EXPLORE_PATH}>
-            作品を見る
+            {t.seeSketches}
           </a>
         </div>
       </div>
@@ -167,14 +166,14 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
             id="logo-canvas"
             tabindex="0"
             role="img"
-            aria-label="p5stage のロゴの立体。真上から見ると p、正面から見ると 5 に見える"
+            aria-label={t.logo}
             aria-describedby="logo-hint"
           ></canvas>
         </div>
         <div class="logo-controls" id="logo-controls" hidden>
-          <p id="logo-hint">ドラッグか矢印キーで回せます</p>
+          <p id="logo-hint">{t.logoHint}</p>
           <button type="button" class="button button-dense" id="logo-toggle">
-            動きを止める
+            {t.logoStop}
           </button>
         </div>
       </div>
@@ -186,9 +185,9 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
       {liveCards !== null && (
         <section class="shelf live-shelf" aria-labelledby="live-heading">
           <div class="shelf-head">
-            <h2 id="live-heading">いま作っています</h2>
+            <h2 id="live-heading">{t.live}</h2>
             <a class="shelf-more" href={exploreHref("live")}>
-              ライブ中の作品をすべて見る
+              {t.liveAll}
               <LinkArrow />
             </a>
           </div>
@@ -198,20 +197,20 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
 
       <section class="shelf latest" aria-labelledby="latest-heading">
         <div class="shelf-head">
-          <h2 id="latest-heading">新着の作品</h2>
+          <h2 id="latest-heading">{t.latest}</h2>
           {latestUpdatedAt !== null && (
             <p class="shelf-meta">
-              <span class="shelf-meta-label">更新</span>
+              <span class="shelf-meta-label">{t.updated}</span>
               <LocalTime value={latestUpdatedAt} />
             </p>
           )}
           <a class="shelf-more" href={EXPLORE_PATH}>
-            すべての作品を見る
+            {t.latestAll}
             <LinkArrow />
           </a>
         </div>
         {cards.length === 0 ? (
-          <p class="empty">公開された作品はまだありません。</p>
+          <p class="empty">{list.noPublicSketches}</p>
         ) : (
           <SketchGrid cards={cards} shelf />
         )}
@@ -225,7 +224,7 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
           aria-labelledby="derivative-heading"
         >
           <div class="shelf-head">
-            <h2 id="derivative-heading">派生が続いている作品</h2>
+            <h2 id="derivative-heading">{t.derivatives}</h2>
           </div>
           <DerivativeRows rows={derivativeRows} />
         </section>
@@ -234,14 +233,14 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
       {!Astro.locals.hideStages && (
         <section class="shelf" aria-labelledby="stages-heading">
           <div class="shelf-head">
-            <h2 id="stages-heading">ステージ</h2>
+            <h2 id="stages-heading">{t.stages}</h2>
             <a class="shelf-more" href="/stages">
-              すべてのステージを見る
+              {t.stagesAll}
               <LinkArrow />
             </a>
           </div>
           {stageShelf === null ? (
-            <p class="shelf-about">作品を投影する空間の模型です。</p>
+            <p class="shelf-about">{t.stagesAbout}</p>
           ) : (
             <StageBrowser items={stageShelf} shelf />
           )}
@@ -253,14 +252,14 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
       {!Astro.locals.hideStudios && (
         <section class="shelf studio-shelf" aria-labelledby="studio-heading">
           <div class="shelf-head">
-            <h2 id="studio-heading">スタジオ</h2>
+            <h2 id="studio-heading">{t.studios}</h2>
             <a class="shelf-more" href={STUDIO_LIST_PATH}>
-              すべてのスタジオを見る
+              {t.studiosAll}
               <LinkArrow />
             </a>
           </div>
           {studioShelf === null ? (
-            <p class="shelf-about">{STUDIO_SHELF_ABOUT}</p>
+            <p class="shelf-about">{t.studiosAbout}</p>
           ) : (
             <StudioCards studios={studioShelf} id="studio-shelf" />
           )}
@@ -270,7 +269,7 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
       {showTags && (
         <section class="tags" aria-labelledby="tags-heading">
           <h2 id="tags-heading" class="tags-heading">
-            タグから
+            {t.tags}
           </h2>
           {tagShelves.shelves.map((shelf) => (
             <section
@@ -280,11 +279,11 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
               <div class="shelf-head">
                 <h3 id={`tag-heading-${shelf.tag}`}>#{shelf.tag}</h3>
                 <p class="shelf-meta">
-                  <span class="shelf-meta-label">作品</span>
+                  <span class="shelf-meta-label">{list.sketchCount}</span>
                   {shelf.count}
                 </p>
                 <a class="shelf-more" href={tagPath(shelf.tag)}>
-                  #{shelf.tag} の作品をすべて見る
+                  {t.tagAll(shelf.tag)}
                   <LinkArrow />
                 </a>
               </div>
@@ -300,7 +299,7 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
       )}
 
       <section class="features" aria-labelledby="features-heading">
-        <h2 id="features-heading">p5stage でできること</h2>
+        <h2 id="features-heading">{t.features}</h2>
         <ul class="feature-list">
           {FEATURES.map((feature) => (
             <li class="feature">

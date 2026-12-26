@@ -11,6 +11,7 @@
  * URL の値は正規化してから引く。**綴りが違えば正規 URL へ 302** して、同じタグに
  * 複数の URL を持たせない (ユーザーページと同じ考え方)。
  */
+import { browseMessages } from "../../lib/i18n/browse";
 import { env } from "cloudflare:workers";
 
 import SketchGrid from "../../components/SketchGrid.astro";
@@ -31,6 +32,8 @@ export const prerender = false;
 
 /** 1 ページに並べる件数。続きは `?before=` で引く (UI 刷新 U-1)。 */
 const TAG_LIST_LIMIT = 24;
+
+const t = browseMessages(Astro.locals.locale);
 
 const raw = decodeURIComponent(Astro.params.tag ?? "");
 const tag = canonicalTag(raw);
@@ -86,14 +89,14 @@ Astro.response.headers.set(
 
 {/* 続きのページは検索エンジンに並べない (中身が保存のたびにずれる)。 */}
 <SiteLayout
-  title={`${tag} のスケッチ | p5stage`}
-  description={`${tag} のタグが付いた p5.js スケッチ`}
+  title={t.tagTitle(tag)}
+  description={t.tagDescription(tag)}
   canonical={paged ? undefined : canonicalUrl}
   noindex={paged}
 >
   <main>
     <header class="tag-header">
-      <p class="eyebrow">タグ</p>
+      <p class="eyebrow">{t.tag}</p>
       <h1>{tag}</h1>
     </header>
 
@@ -104,18 +107,16 @@ Astro.response.headers.set(
 
     <section aria-labelledby="works-heading">
       <h2 id="works-heading" class="sr-only">
-        このタグの作品
+        {t.tagSketches}
       </h2>
       {cards.length === 0 && paged ? (
         /* 続きのページが空 (最後の 1 件が消えた直後など — #226) */
         <p class="empty" id="list-end">
-          この先に並ぶ作品はありません。
-          <a href={firstPageHref(Astro.url)}>最初のページへ戻る</a>
+          {t.endOfList} <a href={firstPageHref(Astro.url)}>{t.firstPage}</a>
         </p>
       ) : cards.length === 0 ? (
         <p class="empty">
-          このタグが付いた公開作品はまだありません。
-          <a href="/explore">新着の作品を見る</a>
+          {t.noTagged} <a href="/explore">{t.seeLatest}</a>
         </p>
       ) : (
         <SketchGrid cards={cards} nextHref={nextHref} />

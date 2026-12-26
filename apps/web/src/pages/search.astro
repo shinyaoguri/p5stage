@@ -12,6 +12,7 @@
  * 作品の結果の上に、検索語をすべて題か説明に含む公開のスタジオを数件出す (#455 /
  * ADR 0116 の決定 4)。1 ページ目だけで、続きのページには出さない。
  */
+import { browseMessages } from "../lib/i18n/browse";
 import { env } from "cloudflare:workers";
 
 import SearchForm from "../components/SearchForm.astro";
@@ -25,10 +26,7 @@ import {
   nextPageHref,
   readPageCursor,
 } from "../lib/sketches/page-cursor";
-import {
-  parseSearchQuery,
-  SEARCH_TERM_MIN_LENGTH,
-} from "../lib/sketches/search";
+import { parseSearchQuery } from "../lib/sketches/search";
 import { searchPublicSketches } from "../lib/sketches/store";
 import { STUDIO_SEARCH_LIMIT } from "../lib/studios/listing";
 import { searchPublicStudios } from "../lib/studios/store";
@@ -37,6 +35,8 @@ export const prerender = false;
 
 /** 1 ページに並べる件数。続きは `?before=` で引く (UI 刷新 U-1)。 */
 const SEARCH_LIMIT = 24;
+
+const t = browseMessages(Astro.locals.locale);
 
 // 形の違うカーソルは D1 まで持って行かない。共有キャッシュにも載せない。
 const cursor = readPageCursor(Astro.url);
@@ -81,13 +81,13 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 ---
 
 <SiteLayout
-  title={raw === "" ? "検索 | p5stage" : `${raw} の検索結果 | p5stage`}
-  description="p5.js スケッチを言葉で探す"
+  title={raw === "" ? t.searchTitle : t.resultsTitle(raw)}
+  description={t.searchDescription}
   noindex={true}
 >
   <main>
     <header class="search-header">
-      <h1>{raw === "" ? "検索" : `「${raw}」の検索結果`}</h1>
+      <h1>{raw === "" ? t.search : t.resultsHeading(raw)}</h1>
       {/* 検索欄は本文のこの 1 つ (ヘッダーはその場で開く入口だけ — #389 / #396)。
             打った語はここに残し、続けて言い換えられるよう開いた直後に移る。 */}
       <div class="search-box">
@@ -97,43 +97,33 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 
     {studios.length > 0 && (
       <section class="studio-results" aria-labelledby="studio-results-heading">
-        <h2 id="studio-results-heading">スタジオ</h2>
+        <h2 id="studio-results-heading">{t.studios}</h2>
         <StudioCards studios={studios} id="search-studios" />
       </section>
     )}
 
     <section aria-labelledby="results-heading">
       <h2 id="results-heading" class="sr-only">
-        検索結果
+        {t.results}
       </h2>
-      {ignored.length > 0 && (
-        <p class="note">
-          {/* 1 つの式にまとめる。文字列と式を並べて書くと、整形で挟まる改行が
-                そのまま抜けて「(3文字以上」のように空白が落ちる。 */}
-          {`${ignored.join("・")} は検索語から除きました (${SEARCH_TERM_MIN_LENGTH} 文字以上の語で探せます)。`}
-        </p>
-      )}
+      {ignored.length > 0 && <p class="note">{t.ignoredWords(ignored)}</p>}
       {query.kind === "empty" ? (
         <p class="empty">
-          探したい言葉を入れてください。
-          <a href="/explore">新着の作品を見る</a>
+          {t.enterWords} <a href="/explore">{t.seeLatest}</a>
         </p>
       ) : query.kind === "too-short" ? (
         <p class="empty">
-          {SEARCH_TERM_MIN_LENGTH} 文字以上の語で探してください。
-          <a href="/explore">新着の作品を見る</a>
+          {t.tooShort} <a href="/explore">{t.seeLatest}</a>
         </p>
       ) : cards.length === 0 && cursor.kind === "after" ? (
         /* 続きのページが空 (最後の 1 件が消えた直後など — #226)。1 件以上
              当たった検索の続きで「見つかりませんでした」は事実と違う */
         <p class="empty" id="list-end">
-          この先に並ぶ作品はありません。
-          <a href={firstPageHref(Astro.url)}>最初のページへ戻る</a>
+          {t.endOfList} <a href={firstPageHref(Astro.url)}>{t.firstPage}</a>
         </p>
       ) : cards.length === 0 ? (
         <p class="empty">
-          {query.terms.join("・")} に当てはまる公開作品は見つかりませんでした。
-          <a href="/explore">新着の作品を見る</a>
+          {t.noResults(query.terms)} <a href="/explore">{t.seeLatest}</a>
         </p>
       ) : (
         <SketchGrid cards={cards} nextHref={nextHref} />

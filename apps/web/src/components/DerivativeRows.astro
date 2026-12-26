@@ -9,6 +9,7 @@
  * (8 列) にそろえる。狭い画面では派生を 2 件にして 3 枚にする — 派生は必ず 2 件以上あるので、
  * 欠けた行ができない。
  */
+import { browseMessages } from "../lib/i18n/browse";
 import type { DerivativeRow } from "../lib/home/derivative-shelf";
 import type { SketchCard } from "../lib/sketches/card";
 import SketchGrid from "./SketchGrid.astro";
@@ -18,17 +19,18 @@ interface Props {
 }
 
 const { rows } = Astro.props;
+const t = browseMessages(Astro.locals.locale);
 ---
 
 <ul class="derivative-rows">
   {rows.map((row) => (
     <li class="derivative-row" data-derivative-row={row.original.id}>
       <div class="derivative-original">
-        <p class="derivative-label">元の作品</p>
+        <p class="derivative-label">{t.original}</p>
         <SketchGrid cards={[row.original]} shelf />
       </div>
       <div class="derivative-newest">
-        <p class="derivative-label">新しい派生</p>
+        <p class="derivative-label">{t.newRemixes}</p>
         <SketchGrid cards={row.derivatives} shelf />
       </div>
     </li>

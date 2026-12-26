@@ -26,6 +26,7 @@
  * - 作者の名前 (`authorName`) を渡された一覧 (スタジオ) は、作者欄を「名前 @login」にする
  *   (#591 / ADR 0082)。欄に入り切らなければ名前の側だけを省略し、`@login` は切らない
  */
+import { browseMessages } from "../lib/i18n/browse";
 import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
@@ -38,7 +39,7 @@ import { memberLabel } from "../lib/studios/access";
 import {
   DEFAULT_SKETCH_GRID_SIZE,
   SKETCH_GRID_SIZES,
-  SKETCH_GRID_SIZE_LABELS,
+  type SketchGridSize,
 } from "../lib/sketches/grid-size";
 
 interface Props {
@@ -122,6 +123,16 @@ const {
   liveFrame,
 } = Astro.props;
 
+const t = browseMessages(Astro.locals.locale);
+
+/** 大きさの切り替えに出す名前。 */
+const sizeNames = {
+  xs: t.gridSizeXs,
+  s: t.gridSizeS,
+  m: t.gridSizeM,
+  l: t.gridSizeL,
+} satisfies Record<SketchGridSize, string>;
+
 /**
  * カードごとの付け足し (スタジオに出した作品の印や取り下げ — #207 / #282)。
  *
@@ -199,7 +210,7 @@ const sizable = !loose && !shelf && !rail;
         <div
           class="grid-size"
           role="group"
-          aria-label="作品の大きさ"
+          aria-label={t.gridSize}
           data-grid-size
           hidden
         >
@@ -212,7 +223,7 @@ const sizable = !loose && !shelf && !rail;
               }
               data-grid-size-option={size}
             >
-              {SKETCH_GRID_SIZE_LABELS[size]}
+              {sizeNames[size]}
             </button>
           ))}
         </div>
@@ -317,16 +328,16 @@ const sizable = !loose && !shelf && !rail;
                 (#921 — 外す根拠の `/api/sketches/live` は公開のライブしか載せない) */}
               {isWorking ? (
                 <span class="card-live" data-working-mark>
-                  作業中
+                  {t.working}
                 </span>
               ) : card.studioLive ? (
                 <span class="card-live" data-studio-live-mark>
-                  ライブ
+                  {t.live}
                 </span>
               ) : (
                 card.live && (
                   <span class="card-live" data-live-sketch-id={card.id}>
-                    ライブ
+                    {t.live}
                   </span>
                 )
               )}
@@ -339,7 +350,7 @@ const sizable = !loose && !shelf && !rail;
               )}
               {/* 元の Gist が消えた作品 (#224 — いいねした作品の一覧にだけ並ぶ)。作品ページの帯
                 「元になった Gist は GitHub 上で削除されました」と言葉を揃える */}
-              {card.frozen && <span class="card-frozen">Gist 削除済み</span>}
+              {card.frozen && <span class="card-frozen">{t.gistDeleted}</span>}
             </Card>
             {extras !== null && <Fragment set:html={extras[index]} />}
           </li>
@@ -348,14 +359,14 @@ const sizable = !loose && !shelf && !rail;
     </ul>
   </div>
   {nextHref !== null && (
-    <nav class="pager" aria-label="ページ送り">
+    <nav class="pager" aria-label={t.paging}>
       <a
         class="button pager-next"
         href={nextHref}
         rel="next"
         data-infinite-next
       >
-        もっと見る
+        {t.more}
       </a>
     </nav>
   )}

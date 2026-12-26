@@ -24,6 +24,15 @@ import {
 const EVENING_JST = Date.UTC(2026, 11, 5, 9, 0);
 
 describe("formatDateTime", () => {
+  it("英語では月を名前で書き、24 時間で出す", () => {
+    expect(formatDateTime(EVENING_JST, SERVER_TIME_ZONE, "en")).toBe(
+      "Dec 5, 2026, 18:00"
+    );
+    expect(
+      localizeDateTime(new Date(EVENING_JST).toISOString(), "UTC", "en")
+    ).toBe("Dec 5, 2026, 09:00");
+  });
+
   it("サーバは JST の壁時計で描く (UTC の 09:00 は 18:00)", () => {
     expect(formatDateTime(EVENING_JST, SERVER_TIME_ZONE)).toBe(
       "2026/12/5 18:00"

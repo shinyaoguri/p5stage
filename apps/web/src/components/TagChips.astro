@@ -11,6 +11,7 @@
  * `aria-current` を付けて塗る。今のタグが人気の上位に無くても、先頭に足して見せる
  * (タグ別の一覧で「どのタグで絞っているか」が行から消えないように)。
  */
+import { browseMessages } from "../lib/i18n/browse";
 import { tagPath } from "../lib/sketches/content";
 import { EXPLORE_PATH } from "../lib/sketches/explore-query";
 
@@ -28,12 +29,14 @@ interface Props {
 
 const { tags, current = null, allHref = EXPLORE_PATH } = Astro.props;
 
+const t = browseMessages(Astro.locals.locale);
+
 const shown =
   current !== null && !tags.includes(current) ? [current, ...tags] : tags;
 ---
 
 {shown.length > 0 && (
-  <nav class="tag-chips" aria-label="タグで絞り込む">
+  <nav class="tag-chips" aria-label={t.filterByTag}>
     <ul>
       <li>
         <a
@@ -41,7 +44,7 @@ const shown =
           href={allHref}
           aria-current={current === null ? "page" : undefined}
         >
-          すべて
+          {t.all}
         </a>
       </li>
       {shown.map((tag) => (

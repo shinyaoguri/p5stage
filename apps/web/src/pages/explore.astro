@@ -25,6 +25,7 @@
  * ログイン無しで作品を発見できることが Phase 5 の完了条件の入口。一覧は D1 だけで
  * 引き、中身 (R2) には触れない — カードに要るのはメタデータとサムネイルの URL だけ。
  */
+import { browseMessages } from "../lib/i18n/browse";
 import { env } from "cloudflare:workers";
 
 import SketchGrid from "../components/SketchGrid.astro";
@@ -56,6 +57,8 @@ const EXPLORE_LIST_LIMIT = 24;
  * 続きのページを足す。
  */
 const LIVE_LIST_LIMIT = 48;
+
+const t = browseMessages(Astro.locals.locale);
 
 /** 形の違う URL は 404。D1 まで持って行かず、共有キャッシュにも載せない。 */
 const notFound = () =>
@@ -117,8 +120,8 @@ const tags = popular.slice(0, TAG_CHIP_COUNT).map((entry) => entry.tag);
 const canonicalUrl = new URL(exploreHref(sort), Astro.url.origin).href;
 
 const sorts: readonly { sort: ExploreSort; label: string }[] = [
-  { sort: "latest", label: "新着" },
-  ...(showLive ? [{ sort: "live", label: "ライブ" } as const] : []),
+  { sort: "latest", label: t.latest },
+  ...(showLive ? [{ sort: "live", label: t.live } as const] : []),
 ];
 
 const PAGE_TEXT: Record<
@@ -126,14 +129,14 @@ const PAGE_TEXT: Record<
   { heading: string; title: string; description: string }
 > = {
   latest: {
-    heading: "新着の作品",
-    title: "作品を見る | p5stage",
-    description: "p5stage に公開された p5.js スケッチの新着",
+    heading: t.latestHeading,
+    title: t.latestTitle,
+    description: t.latestDescription,
   },
   live: {
-    heading: "ライブ中の作品",
-    title: "ライブ中の作品 | p5stage",
-    description: "p5stage で、いま作者がライブで書いている p5.js スケッチ",
+    heading: t.liveHeading,
+    title: t.liveTitle,
+    description: t.liveDescription,
   },
 };
 const text = PAGE_TEXT[sort];
@@ -167,7 +170,7 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
   <main>
     <section class="latest" aria-labelledby="latest-heading">
       <h1 id="latest-heading">{text.heading}</h1>
-      <nav class="sorts" aria-label="並び">
+      <nav class="sorts" aria-label={t.sort}>
         {sorts.map((entry) => (
           <a
             class="sort"
@@ -183,17 +186,15 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
         /* 続きのページが空 (最後の 1 件が消えた直後など — #226)。戻り先は
              その並びの正規 URL (`exploreHref`) に揃える */
         <p class="empty" id="list-end">
-          この先に並ぶ作品はありません。
-          <a href={exploreHref(sort)}>最初のページへ戻る</a>
+          {t.endOfList} <a href={exploreHref(sort)}>{t.firstPage}</a>
         </p>
       ) : cards.length === 0 ? (
         sort === "live" ? (
           <p class="empty">
-            いまライブ中の作品はありません。
-            <a href={exploreHref("latest")}>新着の作品</a>を見てください。
+            {t.noLive} <a href={exploreHref("latest")}>{t.seeLatest}</a>
           </p>
         ) : (
-          <p class="empty">公開された作品はまだありません。</p>
+          <p class="empty">{t.noPublicSketches}</p>
         )
       ) : (
         <SketchGrid cards={cards} nextHref={nextHref} />

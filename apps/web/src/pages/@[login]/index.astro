@@ -13,6 +13,8 @@
  * として使うのは大文字小文字を無視した突き合わせまでで、綴りが今の値と違えば
  * 正規 URL へ 302 する (`users.login` は改名で変わる — ADR 0011)。
  */
+import { browseMessages } from "../../lib/i18n/browse";
+import { profileMessages } from "../../lib/i18n/profile";
 import { env } from "cloudflare:workers";
 
 import StageBrowser from "../../components/stages/StageBrowser.astro";
@@ -55,6 +57,9 @@ const USER_LIST_LIMIT = 24;
 
 /** サイドバーに並べるタグの数。 */
 const TOP_TAG_LIMIT = 8;
+
+const list = browseMessages(Astro.locals.locale);
+const t = profileMessages(Astro.locals.locale);
 
 const login = Astro.params.login ?? "";
 
@@ -136,7 +141,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
 {/* 続きのページは検索エンジンに並べない (中身が保存のたびにずれる)。 */}
 <SiteLayout
   title={`${user.login} | p5stage`}
-  description={`${user.login} の p5.js スケッチ`}
+  description={t.description(user.login)}
   canonical={paged ? undefined : canonicalUrl}
   noindex={paged}
 >
@@ -149,25 +154,25 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
   >
     <section class="activity-section" aria-labelledby="activity-heading">
       <h2 id="activity-heading" class="profile-section-heading">
-        活動
+        {t.activity}
       </h2>
       <ActivityTimeline timeline={activity} />
     </section>
 
     <section aria-labelledby="works-heading">
       <h2 id="works-heading" class="profile-section-heading">
-        公開中の作品
+        {t.publicSketches}
       </h2>
       {cards.length === 0 && paged ? (
         /* 続きのページが空 (最後の 1 件が消えた直後など — #226) */
         <p class="profile-empty" id="list-end">
-          この先に並ぶ作品はありません。
-          <a href={firstPageHref(Astro.url)}>最初のページへ戻る</a>
+          {list.endOfList}{" "}
+          <a href={firstPageHref(Astro.url)}>{list.firstPage}</a>
         </p>
       ) : cards.length === 0 ? (
         /* 限定公開しか無い人もここに来る。**その事実は出さない** —
              一覧に出さないものの存在を文言で漏らしては同じことになる */
-        <p class="profile-empty">公開された作品はまだありません。</p>
+        <p class="profile-empty">{list.noPublicSketches}</p>
       ) : (
         <SketchGrid cards={cards} showAuthor={false} nextHref={nextHref} />
       )}
@@ -175,11 +180,11 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     {stages && stages.items.length > 0 && (
       <section id="public-stages" aria-labelledby="stages-heading">
         <h2 id="stages-heading" class="profile-section-heading">
-          公開中のステージ
+          {t.stages}
         </h2>
         <StageBrowser items={stages.items} />
         {stages.after && (
-          <a href={"/stages?owner=" + user.login}>すべての公開ステージを見る</a>
+          <a href={"/stages?owner=" + user.login}>{t.stagesAll}</a>
         )}
       </section>
     )}
