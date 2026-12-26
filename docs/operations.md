@@ -7,7 +7,7 @@
 > 通常のマージは [Dev に自動で出る](#dev-へ自動で配信する)。運営者が [Beta へ配り](#beta-を開設して配信する)、
 > 確かめた版を指定した [昇格 PR](#本番へ昇格する-1250--adr-1250) をマージすると、その版だけが本番に出る。
 >
-> **3 環境の差と、次に出る変更は、管理者が `https://p5stage.org/admin/deployments` で見る**
+> **3 環境の差と、次に出る変更は、管理者が本番か Dev の `/admin/deployments` で見る**
 > ([ADR 1280](decisions/1280-deployments-page.md))。中身は配信が終わるたびに `deployed-versions.yml` が更新する。
 > 古いままなら Actions → Deployed versions → Run workflow で読み直す (配信には影響しない)。
 >
