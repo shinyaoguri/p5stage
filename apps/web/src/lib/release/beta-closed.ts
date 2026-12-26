@@ -10,6 +10,7 @@ import { environmentOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
 import { jsonError } from "../http/api";
+import { localePath } from "../i18n/locale";
 import { workerEnvironment } from "../http/edge-cache";
 
 /** Beta を閉じているか。設定は `wrangler.beta.jsonc` の `BETA_CLOSED`。 */
@@ -26,7 +27,8 @@ const DRAFTS_PATH = "/edit";
 export function closedBetaResponse(
   request: Request,
   url: URL,
-  face: "web" | "assets" | "cast"
+  face: "web" | "assets" | "cast",
+  localeBase = ""
 ): Response | "drafts" {
   if (face === "assets")
     return new Response(null, {
@@ -49,7 +51,7 @@ export function closedBetaResponse(
         (face === "cast"
           ? production.PUBLIC_CAST_ORIGIN
           : production.PUBLIC_WEB_ORIGIN) +
-        url.pathname +
+        localePath(localeBase, url.pathname) +
         url.search,
       // また開けるように、転送を覚えさせない。
       "Cache-Control": "no-store",

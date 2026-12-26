@@ -18,12 +18,18 @@
  * `Ctrl/⌘+K` にも掛ける。
  */
 
+import { splitLocale } from "../../lib/i18n/locale";
+import { siteMessages } from "../../lib/i18n/site";
 import {
   readRecentSearches,
   rememberSearch,
   suggestSearch,
+  type SearchHint,
   type SearchSuggestion,
 } from "../../lib/sketches/search-suggestions";
+import { pageLocale, pagePath } from "./page-locale";
+
+const t = siteMessages(pageLocale());
 
 /** 最近の検索の置き場 (localStorage のキー)。この端末の中だけに残る。 */
 const RECENT_KEY = "p5stage:recent-searches";
@@ -80,11 +86,11 @@ function isTyping(target: EventTarget | null): boolean {
 function labelOf(option: SearchSuggestion): string {
   switch (option.kind) {
     case "search":
-      return `「${option.query}」で作品を検索`;
+      return t.searchFor(option.query);
     case "recent":
       return option.query;
     case "tag":
-      return `タグ「${option.tag}」の作品を見る`;
+      return t.browseTag(option.tag);
   }
 }
 
@@ -92,12 +98,19 @@ function labelOf(option: SearchSuggestion): string {
 function kindOf(option: SearchSuggestion): string {
   switch (option.kind) {
     case "search":
-      return "検索";
+      return t.search;
     case "recent":
-      return "最近の検索";
+      return t.recentSearch;
     case "tag":
-      return "タグ";
+      return t.tag;
   }
+}
+
+/** 引けない語の知らせの文。 */
+function hintOf(hint: SearchHint): string {
+  return hint.kind === "too-short"
+    ? t.termTooShort
+    : t.termsIgnored(hint.words);
 }
 
 export class SiteSearch {
@@ -213,7 +226,7 @@ export class SiteSearch {
   #choose(index: number): void {
     const option = this.#options[index];
     if (!option) return;
-    window.location.assign(option.href);
+    window.location.assign(pagePath(option.href));
   }
 
   #setActive(index: number): void {
@@ -261,7 +274,7 @@ export class SiteSearch {
     const expanded = options.length > 0;
     this.#input.setAttribute("aria-expanded", String(expanded));
     this.#list.hidden = !expanded;
-    this.#hint.textContent = hint ?? "";
+    this.#hint.textContent = hint === null ? "" : hintOf(hint);
     this.#hint.hidden = hint === null;
   }
 }
@@ -271,7 +284,7 @@ export class SiteSearch {
  * 送った語もここを通るので、送った入口を問わず残る。
  */
 export function rememberCurrentSearch(url: URL): void {
-  if (url.pathname !== "/search") return;
+  if (splitLocale(url.pathname)?.pathname !== "/search") return;
   const q = url.searchParams.get("q");
   if (q) saveRecent(q);
 }

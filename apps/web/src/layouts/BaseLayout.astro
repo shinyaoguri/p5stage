@@ -22,6 +22,7 @@ import "../styles/chip.css";
 import "../styles/hover.css";
 /* ページ遷移 (ADR 0095)。前後のページの両方が宣言を持つ必要があるので、全ページで読む */
 import "../styles/page-transition.css";
+import { LOCALES, LOCALE_BASES, localePath } from "../lib/i18n/locale";
 
 interface Props {
   title: string;
@@ -67,17 +68,45 @@ const {
   renderAfterId,
   scheme,
 } = Astro.props;
+
+/** 正規 URL を、その言語の URL にする。 */
+function canonicalIn(base: string): string | undefined {
+  if (canonical === undefined) return undefined;
+  const url = new URL(canonical);
+  return url.origin + localePath(base, url.pathname) + url.search;
+}
+
+// 言語ごとの URL の対 (ADR 0971)。検索に載せないページには出さない。
+const alternates =
+  Astro.locals.bilingual && canonical !== undefined && !noindex
+    ? [
+        ...LOCALES.map((locale) => ({
+          hreflang: locale as string,
+          href: canonicalIn(LOCALE_BASES[locale]),
+        })),
+        { hreflang: "x-default", href: canonicalIn(LOCALE_BASES.en) },
+      ]
+    : [];
 ---
 
 <!doctype html>
-<html lang="ja" data-scheme={scheme}>
+<html
+  lang={Astro.locals.locale}
+  data-locale-base={Astro.locals.localeBase || undefined}
+  data-scheme={scheme}
+>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
     {noindex && <meta name="robots" content="noindex, nofollow" />}
-    {canonical !== undefined && <link rel="canonical" href={canonical} />}
+    {canonical !== undefined && (
+      <link rel="canonical" href={canonicalIn(Astro.locals.localeBase)} />
+    )}
+    {alternates.map(({ hreflang, href }) => (
+      <link rel="alternate" hreflang={hreflang} href={href} />
+    ))}
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />

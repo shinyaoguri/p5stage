@@ -15,6 +15,9 @@ const stages = {
   liveBroadcasting: "production",
   // Cast の画面と上演 (#1203)。模型の閲覧 (stageViewing) とは独立。終了・暗転は段階によらず残す。
   castPerforming: "production",
+  // 英語を既定にし、日本語を `/ja/` に置くこと (#971)。全部の画面を訳し終えるまで Dev だけ (#1315)。
+  // 提供していない環境では、何も付かない URL が日本語のまま。
+  englishDefault: "dev",
 } as const satisfies Record<string, Environment>;
 
 export type Feature = keyof typeof stages;

@@ -8,9 +8,11 @@
  * 引けなければ何も出さない。ヘッダーのログイン欄が欠けても閲覧は壊れない。
  */
 
+import { siteMessages } from "../../lib/i18n/site";
 import { LIKES_PATH, userPath } from "../../lib/sketches/content";
 import { STUDIOS_PATH } from "../../lib/studios/paths";
 import { buildConsentDialog } from "./consent-dialog";
+import { pageLocale, pagePath } from "../ui/page-locale";
 import { DropdownMenu, makeMenuItem, makeMenuLink } from "../ui/menu";
 
 /** ログインしている人のうち、ヘッダーに要るもの。 */
@@ -35,6 +37,7 @@ async function currentViewer(): Promise<Viewer | null | undefined> {
 
 export class SiteAccount {
   readonly #host: HTMLElement;
+  readonly #t = siteMessages(pageLocale());
 
   constructor(host: HTMLElement) {
     this.#host = host;
@@ -55,7 +58,7 @@ export class SiteAccount {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "button button-dense";
-    button.textContent = "ログイン";
+    button.textContent = this.#t.logIn;
     button.addEventListener("click", () => consent.showModal());
     // `append` は Workers の型 (HTMLRewriter の Element) と衝突するので使わない。
     for (const node of [button, consent]) this.#host.appendChild(node);
@@ -81,11 +84,9 @@ export class SiteAccount {
 
     const menu = new DropdownMenu(this.#host, toggle, {
       id: "site-account-menu",
-      label: "アカウント",
+      label: this.#t.account,
       labelFor: (open) =>
-        open
-          ? "アカウントのメニューを閉じる"
-          : `アカウントのメニュー (${viewer.login})`,
+        open ? this.#t.closeAccountMenu : this.#t.accountMenu(viewer.login),
     });
 
     const who = document.createElement("p");
@@ -94,26 +95,26 @@ export class SiteAccount {
 
     // 自分のページは同じタブで開く (`makeMenuLink` の既定は別タブ — 外へ出る
     // Gist のような行き先向け)。
-    const mine = makeMenuLink({ label: "自分のページ", icon: "person" });
-    mine.href = userPath(viewer.login);
+    const mine = makeMenuLink({ label: this.#t.myPage, icon: "person" });
+    mine.href = pagePath(userPath(viewer.login));
     mine.removeAttribute("target");
     mine.removeAttribute("rel");
 
     // いいねした作品は本人にだけ見せる (ADR 0033 の決定 6)。行き先は誰でも同じ
     // URL で、中身をセッションで引く — 入口もログイン中の人にしか出ないここに置く。
-    const likes = makeMenuLink({ label: "いいねした作品", icon: "heart" });
-    likes.href = LIKES_PATH;
+    const likes = makeMenuLink({ label: this.#t.likedSketches, icon: "heart" });
+    likes.href = pagePath(LIKES_PATH);
     likes.removeAttribute("target");
     likes.removeAttribute("rel");
 
     // 自分のスタジオ (#207 / #282)。中身はセッションの本人で引くので、これも誰でも同じ URL。
-    const studios = makeMenuLink({ label: "スタジオ", icon: "studio" });
-    studios.href = STUDIOS_PATH;
+    const studios = makeMenuLink({ label: this.#t.studios, icon: "studio" });
+    studios.href = pagePath(STUDIOS_PATH);
     studios.removeAttribute("target");
     studios.removeAttribute("rel");
 
     const logout = makeMenuItem({
-      label: "ログアウト",
+      label: this.#t.logOut,
       icon: "logout",
       onClick: () => void this.#logout(),
     });

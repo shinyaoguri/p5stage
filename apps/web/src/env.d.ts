@@ -20,6 +20,11 @@ type Runtime = import("@astrojs/cloudflare").Runtime;
 declare namespace App {
   // Astro の App.Locals に宣言マージで Cloudflare の実行コンテキストを足す。
   interface Locals extends Runtime {
+    /** 画面の言語と、サイトの中のパスの頭に付くもの (#1310)。ミドルウェアがすべての要求で入れる。 */
+    locale: import("./lib/i18n/locale").Locale;
+    localeBase: string;
+    /** 両方の言語を提供している環境か。言語の切り替えと `hreflang` が読む。 */
+    bilingual: boolean;
     /** ステージ・スタジオをこの人に見せないか。ナビ・棚・検索が読む (#1137・#1172)。 */
     hideStages?: boolean;
     hideStudios?: boolean;

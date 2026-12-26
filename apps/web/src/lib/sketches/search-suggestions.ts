@@ -10,7 +10,7 @@
  */
 
 import { searchPath, tagPath } from "./content";
-import { parseSearchQuery, SEARCH_TERM_MIN_LENGTH } from "./search";
+import { parseSearchQuery } from "./search";
 import { canonicalTag } from "./tags";
 
 /** 候補 1 行。`href` は選んだときに開く先。 */
@@ -22,13 +22,18 @@ export type SearchSuggestion =
   /** 打った語と同じ名前のタグの一覧へ行く。 */
   | { readonly kind: "tag"; readonly tag: string; readonly href: string };
 
+/** 引けない語の知らせ。文は画面の言語で組む (`lib/i18n/site.ts`)。 */
+export type SearchHint =
+  | { readonly kind: "too-short" }
+  | { readonly kind: "ignored"; readonly words: readonly string[] };
+
 export interface SearchSuggestions {
   readonly options: readonly SearchSuggestion[];
   /**
    * 候補の欄に添える説明。打ち方の問題 (短すぎる語) を、Enter を押す前に知らせる。
    * 0 件のページへ行ってから「3 文字以上で」と言われるより手前で分かる方がよい。
    */
-  readonly hint: string | null;
+  readonly hint: SearchHint | null;
 }
 
 /** 最近の検索として覚えておく数。 */
@@ -70,16 +75,16 @@ export function suggestSearch(
   }
 
   const options: SearchSuggestion[] = [];
-  let hint: string | null = null;
+  let hint: SearchHint | null = null;
 
   const parsed = parseSearchQuery(query);
   if (parsed.kind === "ok") {
     options.push({ kind: "search", query, href: searchPath(query) });
     if (parsed.ignored.length > 0) {
-      hint = `${parsed.ignored.map((w) => `「${w}」`).join("")}は ${SEARCH_TERM_MIN_LENGTH} 文字未満なので、検索語から除きます`;
+      hint = { kind: "ignored", words: parsed.ignored };
     }
   } else if (parsed.kind === "too-short") {
-    hint = `${SEARCH_TERM_MIN_LENGTH} 文字以上の語で探してください`;
+    hint = { kind: "too-short" };
   }
 
   // `#neon` と打つ人もいるので、頭の `#` は外してタグとして読む。

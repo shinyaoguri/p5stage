@@ -33,7 +33,7 @@ describe("suggestSearch", () => {
 
   it("3 文字未満なら検索の行を出さず、理由を添える (タグへのリンクは残す)", () => {
     const r = suggestSearch("波", []);
-    expect(r.hint).toBe("3 文字以上の語で探してください");
+    expect(r.hint).toEqual({ kind: "too-short" });
     expect(r.options).toEqual([
       { kind: "tag", tag: "波", href: `/tags/${encodeURIComponent("波")}` },
     ]);
@@ -42,7 +42,7 @@ describe("suggestSearch", () => {
   it("短くて除く語があればそう添える", () => {
     const r = suggestSearch("flow 3d", []);
     expect(r.options[0]).toMatchObject({ kind: "search", query: "flow 3d" });
-    expect(r.hint).toContain("「3d」");
+    expect(r.hint).toEqual({ kind: "ignored", words: ["3d"] });
   });
 
   it("空白を含む語はタグへのリンクを出さない", () => {

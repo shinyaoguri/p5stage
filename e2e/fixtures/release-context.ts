@@ -1,3 +1,5 @@
+import type { Environment } from "../../packages/shared/src/environment";
+
 import { releaseContext as actual } from "../../apps/web/src/lib/release/context";
 import { FAKE_VIEWER } from "../fake-github/viewer";
 
@@ -23,7 +25,15 @@ export function releaseContext(
   if (context?.environment !== "local") return context;
   const name = readOverride(request, "X-Test-Environment");
   if (name !== "dev" && name !== "production" && name !== "beta")
-    return context;
+    return {
+      ...context,
+      // 訳し終えて全環境に開くまで (#1315)、ほかの試験は何も付かない URL を日本語として読む。
+      // どの環境でも提供しない段階は型に無いので、`offered` が知らない値を渡す。
+      phaseOf: (feature) =>
+        feature === "englishDefault"
+          ? ("closed" as Environment)
+          : context.phaseOf(feature),
+    };
   // 段階を替えられる機能と、その値を渡すヘッダー。
   const header = {
     stageViewing: null,
@@ -33,6 +43,7 @@ export function releaseContext(
     liveViewing: "X-Test-Live-Viewing",
     liveBroadcasting: "X-Test-Live-Broadcasting",
     castPerforming: "X-Test-Cast",
+    englishDefault: "X-Test-English",
   } as const;
   return {
     environment: name,

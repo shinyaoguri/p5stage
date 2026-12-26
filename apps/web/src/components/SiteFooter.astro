@@ -34,17 +34,22 @@
  *   作品ページ・スタジオの本文には足さない
  * - 稼働状況のページ (ADR 0050) へのリンクを置く (#425)。本体と別の障害ドメインで
  *   公開しているので、障害に気付いた利用者がここから確かめに行ける
+ * - もう一方の言語へのリンクを、テーマのボタンの左に置く (#1310)。言語は URL で決まるので、
+ *   閲覧者ごとの違いにはならない
  * - テーマを選ぶ画面を開くボタンを右端に置く (#1298 / ADR 1298)。一度決めたら滅多に
  *   触らないので、ヘッダーの帯には載せない (#484)。選んだ値は端末の `localStorage` にあり、
  *   HTML には入らない (閲覧者ごとの違いにならない)。JS が無ければ選べないので `hidden` で
  *   置き、theme-picker.ts が外す
  */
+import LanguageLink from "./LanguageLink.astro";
+import { siteMessages } from "../lib/i18n/site";
 import { ICONS } from "../lib/ui/icons";
 import { PAGE_ICONS } from "../lib/ui/page-icons";
 import { readTermsVersion } from "../lib/legal/config";
 import { SOURCE_CODE_URL } from "../lib/site/source";
 import { STATUS_PAGE_URL } from "../lib/site/status";
 
+const t = siteMessages(Astro.locals.locale);
 const termsVersion = readTermsVersion();
 const year = new Date().getFullYear();
 const sha: string | null = import.meta.env.P5STAGE_SHA;
@@ -60,41 +65,41 @@ const shortSha = sha?.slice(0, 8);
       <span>&copy; {year}</span>
     </p>
 
-    <nav class="site-footer-nav" aria-label="フッター">
+    <nav class="site-footer-nav" aria-label={t.footer}>
       <ul>
         {termsVersion !== null && (
           <li>
             <a id="site-footer-terms" href="/terms">
-              利用規約
+              {t.terms}
             </a>
           </li>
         )}
         <li>
           <a id="site-footer-privacy" href="/privacy">
-            プライバシーポリシー
+            {t.privacy}
           </a>
         </li>
         <li>
           <a id="site-footer-sponsor" href="/sponsor">
-            支援する
+            {t.sponsor}
           </a>
         </li>
         {/* 別サイトは新しいタブで開き、今のページ (書きかけの作品など) を離れさせない (#502)。 */}
         <li>
           <a href={STATUS_PAGE_URL} target="_blank" rel="noopener noreferrer">
-            稼働状況
+            {t.status}
           </a>
         </li>
         <li class="site-footer-source">
           <a href={SOURCE_CODE_URL} target="_blank" rel="noopener noreferrer">
-            ソースコード
+            {t.sourceCode}
           </a>
           {sha && (
             <a
               class="site-footer-revision"
               href={`${SOURCE_CODE_URL}/commit/${sha}`}
-              aria-label={`p5stage のコミット ${shortSha}`}
-              title={`p5stage のコミット ${sha}`}
+              aria-label={t.commit(shortSha ?? "")}
+              title={t.commit(sha)}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -106,15 +111,18 @@ const shortSha = sha?.slice(0, 8);
       </ul>
     </nav>
 
-    <button
-      type="button"
-      id="site-footer-theme"
-      class="site-footer-theme"
-      hidden
-    >
-      <Fragment set:html={ICONS.theme} />
-      テーマ
-    </button>
+    <div class="site-footer-preferences">
+      <LanguageLink />
+      <button
+        type="button"
+        id="site-footer-theme"
+        class="site-footer-theme"
+        hidden
+      >
+        <Fragment set:html={ICONS.theme} />
+        {t.theme}
+      </button>
+    </div>
   </div>
 </footer>
 
@@ -214,12 +222,19 @@ const shortSha = sha?.slice(0, 8);
     color: var(--accent);
   }
 
-  /* テーマを選ぶボタン。右端へ寄せる (折り返しても右端)。見た目はリンクと揃える。 */
+  /* 言語とテーマ。右端へ寄せる (折り返しても右端)。 */
+  .site-footer-preferences {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    margin-left: auto;
+  }
+
+  /* テーマを選ぶボタン。見た目はリンクと揃える。 */
   .site-footer-theme {
     display: flex;
     align-items: center;
     gap: 0.25em;
-    margin-left: auto;
     padding: 0;
     border: none;
     background: none;
