@@ -83,7 +83,7 @@ test.describe("見える範囲を広げる", () => {
       const message = await setAccess(page, "unlisted", "invite");
       expect(message).toContain("外からは見えないまま");
       await expect(page.locator("#studio-visibility")).toHaveText(
-        "URL を知る人が見られます"
+        "URL を知る人に見えます"
       );
       // 主催とメンバーには、出された作品が全部見える。
       await gotoCollection(page, "展示");
