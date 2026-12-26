@@ -1,9 +1,9 @@
 # CI を通った main を Dev へ配る (#1190 / ADR 1190)。本番への反映 (deploy.yml) とは別の経路で、
 # 本番の資格情報は渡さない。判断と手順は scripts/deploy-dev.ts。
 #
-#   - D1 の移行がある版だけ、dev-infra の承認を待つ。承認 1 回で移行から配信まで進む
-#   - 承認を待つ間に main が進んでも、当てて配るのは承認した SHA。進んだ分は次の run が配る
-#   - ci.yml の中に置かないのは、承認待ちの間 CI の run が終わらず、本番の記録を読む側が待つため
+#   - D1 の移行がある版は、接続先が Dev の D1 だけであることを確かめてから当てる (#1268 / ADR 1268)
+#   - 途中で main が進んでも、当てて配るのは plan で決めた SHA。進んだ分は次の run が配る
+#   - ci.yml の中に置かないのは、Dev の配信が終わるまで CI の run が終わらず、本番の記録を読む側が待つため
 #
 # 手動の起動は運営者だけが行う (資格情報を入れ替えた後や、凍結を解いた後の配り直し)。
 name: Deploy Dev
@@ -17,9 +17,9 @@ on:
 
 permissions:
   contents: read
-  actions: read # CI と配信の記録、Environment の規則、承認を読む
+  actions: read # CI と配信の記録、Environment の規則を読む
 
-# Dev infrastructure と同じ列。進行中のもの (承認待ちも含む) は取り消さず、待つのは最新の 1 つだけ。
+# Dev infrastructure と同じ列。進行中のものは取り消さず、待つのは最新の 1 つだけ。
 concurrency:
   group: deploy-dev
   cancel-in-progress: false
@@ -48,7 +48,7 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: ./scripts/npm-ci.sh
-      - name: 配る SHA と、移行の承認が要るかを決める
+      - name: 配る SHA と、移行が要るかを決める
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -62,6 +62,7 @@ jobs:
     if: needs.plan.outputs.go == 'true' && needs.plan.outputs.migrate == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # 本番の D1 にも届くトークンを置く Environment。使えるジョブはテストが固定する (dev-infra.test.ts)。
     environment: dev-infra
     steps:
       - uses: actions/checkout@v7
@@ -89,7 +90,7 @@ jobs:
     # この名前から、配った版を読む (scripts/deploy-dev.ts の deployJobName と揃える)。
     name: dev deploy @ ${{ needs.plan.outputs.sha }}
     needs: [plan, migrate]
-    # 移行が要るなら、その成功だけで進む。失敗・却下・取り消しでは何も出さない。
+    # 移行が要るなら、その成功だけで進む。失敗・取り消しでは何も出さない。
     if: >-
       !cancelled() && needs.plan.outputs.go == 'true' &&
       (needs.migrate.result == 'success' ||

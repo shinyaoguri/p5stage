@@ -46,7 +46,7 @@ jobs:
           node-version-file: .nvmrc
       - run: ./scripts/npm-ci.sh
       - run: P5STAGE_TARGET=dev npm run build --workspace @p5stage/web
-      - name: Dev の接続先と対象 SHA を確認し、承認用の概要を作る
+      - name: Dev の接続先と対象 SHA を確認し、概要を作る
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOY_ENVIRONMENT: ${{ vars.DEPLOY_ENVIRONMENT }}
@@ -72,7 +72,7 @@ jobs:
       - run: P5STAGE_TARGET=dev npm run build --workspace @p5stage/web
       - if: inputs.operation == 'bootstrap'
         run: npm run build:client --workspace @p5stage/preview
-      - name: 承認後に対象を再確認し、Dev だけに適用する
+      - name: 対象を再確認し、Dev だけに適用する
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOY_ENVIRONMENT: ${{ vars.DEPLOY_ENVIRONMENT }}

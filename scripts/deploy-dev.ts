@@ -1,8 +1,8 @@
 /**
  * CI を通った main を Dev へ配る (#1190 / ADR 1190)。呼ぶのは .github/workflows/deploy-dev.yml だけ。
  *
- *   plan     配る SHA と、D1 の移行 (運営者の承認) が要るかを決める → go, sha, migrate
- *   migrate  承認された SHA の移行だけを Dev の D1 に当てる
+ *   plan     配る SHA と、D1 の移行が要るかを決める → go, sha, migrate
+ *   migrate  接続先を照合し、決めた SHA の移行だけを Dev の D1 に当てる
  *   confirm  配信の直前に、凍結と版の前後を確かめ直す → go
  *   deploy   接続先を照合し、preview → web の順に出す
  *
@@ -16,14 +16,7 @@ import { isDeepStrictEqual } from "node:util";
 
 // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
 import { decide, fromGitHub, isFrozen } from "./deploy-plan.mjs";
-import {
-  checkApproval,
-  checkApprovalPolicy,
-  github,
-  runSteps,
-  verifyCloudflare,
-  wranglerRunner,
-} from "./dev-infra.ts";
+import { applyToDev, github, wranglerRunner } from "./dev-infra.ts";
 import {
   checkBuiltWeb,
   checkDeploymentBranch,
@@ -46,7 +39,7 @@ export const migrateJobName = (sha: string) => `dev migrate @ ${sha}`;
 export const deployJobName = (sha: string) => `dev deploy @ ${sha}`;
 export const MIGRATE_STEP = "Dev の D1 に移行を適用";
 export const DEPLOY_STEP = "Dev の preview と web を配信";
-export const INFRA_STEP = "承認後に対象を再確認し、Dev だけに適用する";
+export const INFRA_STEP = "対象を再確認し、Dev だけに適用する";
 
 export type Job = {
   name: string;
@@ -143,7 +136,7 @@ type Git = (args: string[]) => { status: number | null; stdout: string };
 
 /**
  * 対象に、まだ当てていない移行があるか。あればそのファイル。
- * 当てた版が分からない・読めないときは、承認を求める側に倒す。
+ * 当てた版が分からない・読めないときは、当てる側に倒す (適用済みの分は wrangler が読み飛ばす)。
  */
 export function pendingMigrations(
   sha: string,
@@ -264,16 +257,12 @@ export function output(values: Record<string, string>) {
 }
 
 function checkEnvironmentsOnGitHub() {
-  for (const name of ["dev", "dev-infra"] as const) {
-    const policy = github("environments/" + name);
+  for (const name of ["dev", "dev-infra"] as const)
     checkDeploymentBranch(
       name,
-      policy,
+      github("environments/" + name),
       github(`environments/${name}/deployment-branch-policies`)
     );
-    // 承認の設定が外れたまま、移行が素通りするのを防ぐ。
-    if (name === "dev-infra") checkApprovalPolicy(policy);
-  }
 }
 
 async function main() {
@@ -311,11 +300,11 @@ async function main() {
         "## Dev へ配信",
         `対象: [\`${sha}\`](${url}/commit/${sha}) / [Dev の現行版との差分](${url}/compare/${state.deployed}...${sha})`,
         needed
-          ? "**D1 の移行があるため、`dev-infra` の承認を待つ。** 承認すると移行と配信まで進む。"
-          : "D1 の移行は無い。承認なしで配信する。",
+          ? "**D1 の移行がある。** 接続先が Dev の D1 だけであることを確かめてから当て、配信へ進む。"
+          : "D1 の移行は無い。",
         ...(needed && files.length === 0
           ? [
-              "当てた移行の記録を確かめられなかった。移行の有無を差分で確認する。",
+              "当てた移行の記録を確かめられなかった。まだ当たっていない移行だけを当てる。",
             ]
           : []),
         ...(moved.length > 0
@@ -346,8 +335,6 @@ async function main() {
   }
 
   const configs = readEnvironments();
-  const account = env.CLOUDFLARE_ACCOUNT_ID ?? "";
-  const token = env.CLOUDFLARE_API_TOKEN ?? "";
   if (command === "migrate") {
     const { go, reason } = choose(
       env.DEPLOY_FREEZE,
@@ -357,18 +344,12 @@ async function main() {
     );
     if (!go) throw Error("移行を適用しません: " + reason);
     checkEnvironmentsOnGitHub();
-    checkApproval(github(`actions/runs/${env.GITHUB_RUN_ID}/approvals`));
-    checkRelease(configs, "dev-infra", env);
-    await verifyCloudflare(
-      "migrate",
-      account,
-      token,
-      configs.dev.web.d1_databases[0]!.database_id
-    );
-    runSteps("migrate", sha, undefined, wranglerRunner(account, token));
+    await applyToDev("migrate", sha, configs, env);
   } else if (command === "deploy") {
     checkBuiltWeb(configs.dev.web, readConfig("web/dist/server/wrangler.json"));
     checkRelease(configs, "dev", env);
+    const account = env.CLOUDFLARE_ACCOUNT_ID ?? "";
+    const token = env.CLOUDFLARE_API_TOKEN ?? "";
     if (!/^[a-f0-9]{32}$/.test(account) || !token.trim())
       throw Error("Dev の配信用の資格情報が dev に登録されていません");
     deployWorkers("dev", sha, wranglerRunner(account, token));

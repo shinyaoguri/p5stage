@@ -27,7 +27,7 @@ main への merge は、CI / Deploy の `deploy` ジョブが本番 (Cloudflare 
 |---|---|---|
 | 通常 | 確認なしで進めてよい。結果が手元か、PR と検査の内側に留まる | 読む・調べる (`git log`・`gh pr view`)、手元の検証 ([開発ガイドの「コマンド」](development.md#コマンド))、自分のブランチへの commit と push、Issue と PR の起票・編集、可逆な変更の PR の auto-merge |
 | 要確認 | 人に確かめてから行う。共有の状態や履歴を消す、検査を経ずに本番や版に届きうる、本番のデータを読む | force push、`git stash drop` / `clear` (stash は全 worktree で共有)、CI の再実行 (main の `deploy` の再実行は手動のデプロイと同じ)、`release:now` ラベル、研究用の統計の書き出し (`npm run stats:export`)、不可逆な変更 (データを消すマイグレーションなど) の PR の merge |
-| 禁止 | エージェントは行わない | 手動のデプロイと巻き戻し (`npm run deploy`・`wrangler deploy` / `versions` / `rollback`)、本番の secret・D1・R2 を変える (`wrangler secret`・`d1 execute`・`d1 migrations apply --remote`・`r2 object delete`)、手動のリリースとタグ (`gh release`・タグの push)、ワークフローの手動起動 (`gh workflow run`。緊急反映を含む)、`dev-infra`・`beta` の承認と、Dev・Beta のトークンの発行 (ADR 1190・1249)、反映のしかたと凍結の変更 (`gh variable set DEPLOY_MODE` / `DEPLOY_FREEZE`)、main への直接の push や検査の迂回、リポジトリの削除 |
+| 禁止 | エージェントは行わない | 手動のデプロイと巻き戻し (`npm run deploy`・`wrangler deploy` / `versions` / `rollback`)、本番の secret・D1・R2 を変える (`wrangler secret`・`d1 execute`・`d1 migrations apply --remote`・`r2 object delete`)、手動のリリースとタグ (`gh release`・タグの push)、ワークフローの手動起動 (`gh workflow run`。緊急反映を含む)、`beta` の承認と、Dev・Beta のトークンの発行 (ADR 1190・1249)、反映のしかたと凍結の変更 (`gh variable set DEPLOY_MODE` / `DEPLOY_FREEZE`)、main への直接の push や検査の迂回、リポジトリの削除 |
 
 「要確認」は、操作のたびにその場で人の了承を得る。ツールの確認の画面が出るかどうかに頼らず、
 画面が出ないツールや許可モードでも会話で確かめてから行う。

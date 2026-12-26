@@ -203,14 +203,14 @@ npm test -- scripts/test/environments apps/web/test/environment apps/preview/tes
    本番の配信先の維持も確かめる。開設前も本番 preview が未知のホストに 404 を返すため、
    404 だけで環境分離の成功を判断しない。
 
-### Dev の開設と移行を承認する
+### Dev の開設と移行を手で起こす
 
-[ADR 1160](decisions/1160-dev-infra.md) の専用経路。**運営者が起動し、対象を確認して承認する**。
+[ADR 1160](decisions/1160-dev-infra.md) の専用経路。**運営者が対象を確認してから起動する**。起動した後の承認は無い
+([ADR 1268](decisions/1268-dev-migration-guard.md))。
 普段の移行は次節の自動配信で行い、この経路は初回の開設と復旧だけに使う。
 
 1. GitHub の Settings → Environments を開く。`dev` と `dev-infra` はともにブランチ `main` だけを許可する。
-   `dev-infra` は所有者を唯一の Required reviewer とし、管理者の迂回を無効にする。
-   所有者自身が起動して承認するので Prevent self-review はオフにする。
+   `dev-infra` に Required reviewers は付けない (付けると、移行のたびに承認待ちで止まる)。
    `dev-infra` の `DEPLOY_ENVIRONMENT` は `dev-infra`、`DEPLOY_TOKEN_NAME` は
    `DEV_INFRA_CLOUDFLARE_API_TOKEN`、D1 と OAuth の公開 ID は Dev とそろえる。
 2. 以下の値を **dev-infra の Environment secrets だけ**に登録する。リポジトリ共通や通常の
@@ -224,11 +224,11 @@ npm test -- scripts/test/environments apps/web/test/environment apps/preview/tes
    - 初回だけ、GitHub の Developer settings → OAuth Apps → p5stage (Dev) で Client Secret を
      発行し、`DEV_GITHUB_CLIENT_SECRET` に登録する。ローカル用・本番用の値は使わない。
 3. 対象の main の CI / Deploy 成功を確認する。Actions → Dev infrastructure → Run workflow で
-   ブランチ main、先端の40桁の SHA、操作を指定する。初回は `bootstrap`、既存の Dev の
+   ブランチ main、先端の40桁の SHA、操作を指定する。起動する前に、対象コミットの設定・ワークフロー・
+   移行ファイル・依存関係の差分を確かめる。初回は `bootstrap`、既存の Dev の
    D1 だけを移行するときは `migrate` を選ぶ。移行だけを行う場合は現行 web が引き続き使えることを確かめる。
-4. plan の要約と対象コミットを開く。設定・ワークフロー・移行ファイル・依存関係の差分を確認してから、
-   Review deployments で `dev-infra` を承認する。指定 SHA が変わったときや凍結時は承認しない。
-   本番にも届く権限で動くため、実行中に凍結が必要になったら未承認の処理を取り消す。
+4. 起動すると、接続先が Dev だけであることを照合してから適用まで続けて進む。main の先端が指定した SHA から
+   進んでいたときと、凍結中は、何も変えずに止まる。
 5. 初回開設の後は成否にかかわらず、広い権限を持つ API トークンを失効させ、Environment からトークンと
    一時登録した OAuth secret を削除する。D1 Edit だけの期限付きトークンは、自動配信のために残す。成功後も Worker の OAuth secret と OAuth App 側の有効な鍵は維持する。
    web に届く前に失敗し、新しい鍵が未使用と確認できた場合はその鍵も失効させる。
@@ -243,14 +243,24 @@ npm test -- scripts/test/environments apps/web/test/environment apps/preview/tes
 [ADR 1190](decisions/1190-dev-auto-deploy.md)。main の CI / Deploy が終わると `Deploy Dev` が起き、
 必要な検査を全部通った最新の版を Dev に配る。本番への反映とは別の経路で、本番の資格情報は使わない。
 
-**普段の操作は、D1 の移行がある版の承認だけ。** `Deploy Dev` の run が `dev-infra` の承認待ちになる。
+**普段の操作は無い。** D1 の移行がある版も、移行 → preview → web まで続けて進む。途中で main が進んでも、配るのは
+はじめに決めた版で、進んだ分は次の run が配る。凍結 (`DEPLOY_FREEZE`) の間は Dev にも配らない。
 
-1. run の Summary で、対象の SHA・Dev の現行版との差分・移行ファイルを開いて確かめる
-2. Review deployments で `dev-infra` を承認する。移行 → preview → web まで続けて進む
+**移行が本番と Beta の D1 に当たらないことは、毎回の照合で守る**
+([ADR 1268](decisions/1268-dev-migration-guard.md))。移行のトークンは本番と Beta の D1 にも届くので、次の 3 つが
+そろうまで移行を始めない。1 つでも外れたら、何も当てずに失敗する。
 
-承認を待つ間に main が進んでも、配るのは承認した版。進んだ分は次の run が配る。待っている間は後の版も
-Dev に出ないので、当てたくない移行は却下し、直す PR を出す。却下した移行は、次の配信で改めて承認を求める。
-凍結 (`DEPLOY_FREEZE`) の間は Dev にも配らない。
+| 照合 | 見る場所 |
+|---|---|
+| Dev の D1 の ID が、本番・Beta・統計の D1 のどれとも違う | リポジトリの設定 (`wrangler*.jsonc`) |
+| 設定の ID が、登録した `DEPLOY_DATABASE_ID` と同じ | GitHub Environment `dev-infra` |
+| その ID のデータベースの名前が `p5stage-dev` である | Cloudflare |
+
+「D1 が一致しません」や「環境設定が一致しません」で落ちたら、照合を外さず、設定と登録のどちらが違うかを直す。
+
+**承認を外すときの順番 (1 度だけ)。** #1268 の変更が Dev に出てから、Settings → Environments → `dev-infra` で
+Required reviewers のチェックを外して保存する。ブランチの規則 (`main` だけ)・変数・secret は変えない。先に外すと、
+古い版の検査が承認の設定を求めて、Dev の配信が止まる。`beta` の Required reviewers は外さない。
 
 **資格情報の登録と更新。** 値は GitHub の Settings → Environments に直接入れ、Issue・チャット・ログに貼らない。
 
@@ -268,8 +278,8 @@ Dev に出ないので、当てたくない移行は却下し、直す PR を出
 
 **止まったとき。** 再実行のボタンは使わない (`Deploy Dev` は再実行を拒む)。失敗したステップを見て直し、
 Actions → Deploy Dev → Run workflow でブランチ main を選んで起こし直すか、次のマージを待つ。移行まで
-成功していれば、次の run は承認を求めずに配信から進む。binding の変更で権限が足りずに落ちたときは、
-通常のトークンの権限を広げず、[上の承認専用の経路](#dev-の開設と移行を承認する) の扱いを #1147 で決める。
+成功していれば、次の run は配信から進む。binding の変更で権限が足りずに落ちたときは、
+通常のトークンの権限を広げず、[手で起こす経路](#dev-の開設と移行を手で起こす) の扱いを #1147 で決める。
 
 **出ている版は、手元のブラウザで `https://dev.p5stage.org/api/revision` を開いて確かめる。** Actions からは確かめない。
 Cloudflare のボット対策が Actions からの接続を止めるため (#1207)。配信の失敗は、配信のステップの失敗で分かる。
@@ -286,7 +296,7 @@ Cloudflare のボット対策が Actions からの接続を止めるため (#120
 
 **初回の準備。** 値は GitHub の画面に直接入れ、Issue・チャット・ログに貼らない。
 
-1. **Dev を先に進める。** Beta に出せるのは Dev に出た版だけ。`Deploy Dev` の承認待ちがあれば先に済ませる
+1. **Dev を先に進める。** Beta に出せるのは Dev に出た版だけ。`Deploy Dev` が途中なら、終わるのを待つ
 2. **OAuth アプリ**　本番用のアプリに `https://beta.p5stage.org/api/auth/callback` を足す。本番と Beta の両方の
    callback で wildcard matching が無効になっていることを確かめる
 3. **GitHub Environment `beta`**　Settings → Environments で作る。許可するブランチは `main` だけ、Required reviewers は

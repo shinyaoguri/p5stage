@@ -1,6 +1,6 @@
 /**
  * Dev への自動配信 (#1190 / ADR 1190)。見るのは、**意図しない版や移行が出ない**こと — 検査に落ちた版・
- * 古い版・凍結中・承認の無い移行・移行に失敗した後の配信。GitHub と Cloudflare は偽物に差し替える。
+ * 古い版・凍結中・移行に失敗した後の配信。GitHub と Cloudflare は偽物に差し替える。
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -155,7 +155,7 @@ describe("配る版の選び方", () => {
     expect(() => choose("", at(null), source(main))).toThrow("記録");
   });
 
-  it("承認待ちの間に main が進んでも、確かめ直すのは決めた版だけ", () => {
+  it("途中で main が進んでも、確かめ直すのは決めた版だけ", () => {
     expect(choose("", at(A), source(main), B)).toMatchObject({
       go: true,
       sha: B,
@@ -167,7 +167,7 @@ describe("配る版の選び方", () => {
   });
 });
 
-describe("移行の承認が要るか", () => {
+describe("移行が要るか", () => {
   let dir = "";
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -203,7 +203,7 @@ describe("移行の承認が要るか", () => {
     return { commit, git };
   }
 
-  it("当てた版から移行が増えたときだけ、そのファイルを挙げて承認を求める", () => {
+  it("当てた版から移行が増えたときだけ、そのファイルを挙げる", () => {
     const { commit, git } = repository();
     const base = commit("apps/web/migrations/0001_a.sql");
     const code = commit("apps/web/src/x.ts");
@@ -223,7 +223,7 @@ describe("移行の承認が要るか", () => {
     expect(pendingMigrations(code, next, git)).toEqual(none);
   });
 
-  it("当てた版が分からなければ、承認を求める側に倒す", () => {
+  it("当てた版が分からなければ、当てる側に倒す", () => {
     const { commit, git } = repository();
     const sha = commit("apps/web/migrations/0001_a.sql");
     for (const migrated of [null, "f".repeat(40)])
@@ -363,7 +363,7 @@ describe("ワークフローの形", () => {
     expect(wf.jobs.plan.if).toContain("run_attempt == '1'");
   });
 
-  it("移行は dev-infra の承認の後だけ。移行が要るなら、その成功なしに配らない", () => {
+  it("移行は dev-infra、配信は dev の資格情報で行う。移行が要るなら、その成功なしに配らない", () => {
     expect(wf.jobs.migrate.environment).toBe("dev-infra");
     expect(wf.jobs.deploy.environment).toBe("dev");
     expect(wf.jobs.deploy.needs).toEqual(["plan", "migrate"]);

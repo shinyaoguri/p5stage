@@ -23,7 +23,10 @@ interface Config {
   ratelimits: { name: string; namespace_id: string; simple: unknown }[];
   [field: string]: unknown;
 }
-type Environments = Record<Environment, { web: Config; preview: Config }> & {
+export type Environments = Record<
+  Environment,
+  { web: Config; preview: Config }
+> & {
   stats: Config;
 };
 
