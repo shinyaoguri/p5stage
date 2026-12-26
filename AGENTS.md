@@ -44,8 +44,7 @@ CI の完了を `gh run watch` で待たない (期限が無い)。
 本番へ出たものは、日次の `release.yml` が本番の SHA に版のタグと Release を打つ
 (ADR 0049。タグは手で打たない。急ぐときは PR に `release:now`)。
 
-**web (本体) に PR プレビュー URL は出ない。** Durable Object を持つ Worker には
-Cloudflare がプレビュー URL を発行しないため (ADR 0017 の申し送り)。PR での見た目の確認は
+**PR にプレビュー URL は出ない** (ADR 0088・1289)。PR での見た目の確認は
 `shots` ジョブが撮って PR に貼る静止画 (Gyazo)、動きの証跡は同じジョブが録画から作るアニメーション
 WebP (#297)、手で触っての確認は手元の `npm run dev`。
 証跡の共有にはリポジトリシークレット `GYAZO_ACCESS_TOKEN` が要る (無ければ黙って省かれる)。

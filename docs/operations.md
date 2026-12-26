@@ -327,20 +327,12 @@ Cloudflare のボット対策が Actions からの接続を止めるため (#120
 ## デプロイの流れ
 
 本番へのデプロイは、昇格 PR のマージで GitHub Actions が行う (下の「本番へ昇格する」)。PR では
-`verify` ジョブの終盤で次のことをし、結果を PR にコメントする (本番のトラフィックは切り替えない)。
+`verify` ジョブが、2 つの Worker をアップロードできる形にまとめられるかだけを `wrangler deploy --dry-run` で
+確かめる。**Cloudflare に版は上げず、プレビュー URL も出さない** (web は ADR 0088、preview は ADR 1289)。
 
-- preview (実行環境): `wrangler versions upload` で PR ごとの版を上げ、プレビュー URL を出す
-- web (本体): **版を上げない** (#347 / ADR 0088)。`wrangler deploy --dry-run` で、アダプタが
-  生成した設定を wrangler が読めて、アップロードする中身をまとめられるかだけを確かめる
-
-**URL が出るのは preview (実行環境) だけで、web (本体) には出ない。** `p5stage-web` は
-ライブ同期の Durable Object を持ち、Cloudflare は Durable Object を実装した Worker に
-プレビュー URL を発行しない (ADR 0017 の申し送り。`preview_urls: true` を書いても出ない)。
-版を上げて得られるものが「まとめられるか」の確かめだけなので、web は版を作らない
-`--dry-run` で足りる。版を作らないので、Cloudflare の最新の版はいつも昇格の `deploy` が
-出した本番の版にそろい、secret をそのまま入れられる (下記「secret を入れる・替える」)。
-Durable Object の migration がある PR も同じように通る (`versions upload` では migration を
-適用できず code 10211 で落ちていたが、版を上げないので関係しない)。
+版を作らないので、Cloudflare の最新の版はいつも昇格の `deploy` が出した本番の版にそろい、secret を
+そのまま入れられる (下記「secret を入れる・替える」)。Durable Object の migration がある PR も同じように通る
+(`versions upload` では migration を適用できず code 10211 で落ちる)。
 
 代わりに、Cloudflare の API でしか分からない失敗 (Worker の大きさの上限・バインディング先の
 実在など) は PR では見えず、Dev か Beta への配信で初めて出る。本番だけの設定なら昇格の `deploy` で出る。`deploy` は preview → stats →
@@ -350,26 +342,13 @@ D1 のマイグレーション → web の順なので、web だけが拒まれ�
 - 見た目: `e2e` ジョブが撮って PR に貼る画面の証跡 (静止画。Gyazo)
 - 動き: 同じジョブが録画から作って貼るアニメーション WebP (#297)。手で触って確かめるのは
   手元の `npm run dev`
-- preview の URL: 上がったことの確認用。単独で開いても本体の iframe から読まれる前提の
-  プレースホルダが出るだけ
 
-必要な設定。未設定の間、PR のプレビューはスキップして CI は落とさない。本番への反映は失敗で止まる。
+必要な設定。無いと本番への反映は失敗で止まる。
 
 | 種別 | 名前 | 用途 |
 |---|---|---|
 | secret | `CLOUDFLARE_API_TOKEN` | デプロイ・アップロード・D1 のマイグレーション適用 (**Account / D1 / Edit** の権限が要る。無いと migration が 7403 で落ち、本体 (web) をデプロイせずに deploy ジョブが失敗する — ADR 0105) |
 | secret | `CLOUDFLARE_ACCOUNT_ID` | 同上 |
-| variable | `CLOUDFLARE_WORKERS_SUBDOMAIN` | プレビュー URL の組み立て (`<alias>-<worker 名>.<subdomain>.workers.dev`)。公開 URL の一部なので secret ではなく variable |
-
-preview の PR プレビューは `--preview-alias pr-<番号>` で PR ごとに固定の URL を使い、
-`--var` で本体のオリジン (`PUBLIC_WEB_ORIGIN`) を web のプレビュー URL の名前に差し替える
-(本番の本体を `frame-ancestors` に入れないため — ADR 0007)。web のプレビュー URL は
-上のとおり実在しない (版も上げない) ので、組み立てただけの名前で、そこから本体を開くことはできない。
-
-プレビュー URL は Cloudflare 側でオプトインが要る。独自ドメインを `routes` で宣言すると
-`workers_dev` が false と推論され、既定ではプレビュー URL も発行されないので、
-両 `wrangler.jsonc` に `preview_urls: true` を明示している。この設定はダッシュボードで
-切り替えても次のデプロイで設定ファイルの値に戻るため、設定ファイル側が正本になる。
 
 独自ドメインは各 `wrangler.jsonc` の `routes` に `custom_domain: true` で宣言してあり、
 DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。ダッシュボードでの手作業は要らない
@@ -454,8 +433,6 @@ gh variable set DEPLOY_FREEZE --body "2027-01-20 の授業"
    ```bash
    gh variable delete DEPLOY_FREEZE
    ```
-
-PR の preview のアップロード (プレビュー URL) は本番のトラフィックを切り替えないので、凍結の対象外。
 
 ### 緊急に直す
 
@@ -857,7 +834,7 @@ npx wrangler deployments list --cwd apps/web
 ✘ [ERROR] Secret edit failed. You attempted to modify a secret, but the latest version of your Worker isn't currently deployed.
 ```
 
-最新の版が本番の版と食い違っている (誰かが手で `wrangler versions upload` した、#347 より前に
+最新の版が本番の版と食い違っている (誰かが手で `wrangler versions upload` した、#1289 より前に
 PR の CI が上げた版が残っている、`wrangler rollback` で前の版へ戻した、など)。そのまま通すと
 本番に出ていないコードが出てしまうので、wrangler (API) が拒んでいる。**最新の版を本番の版に
 そろえてから**入れ直す。

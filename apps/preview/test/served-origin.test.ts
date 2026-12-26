@@ -69,13 +69,7 @@ describe("embedderFor (#662・#673)", () => {
     expect(embedderFor(`https://s-${KEY}.p5stage.example`, config)).toBe(WEB);
   });
 
-  it("親ドメインの外 (PR ごとの workers.dev・手元) は通し、親は本体", () => {
-    expect(
-      embedderFor(
-        "https://pr-1-p5stage-preview.someone.workers.dev",
-        PRODUCTION
-      )
-    ).toBe(WEB);
+  it("親ドメインの外 (手元) は通し、親は本体", () => {
     expect(embedderFor("http://localhost:8788", PRODUCTION)).toBe(WEB);
   });
 

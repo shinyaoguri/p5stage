@@ -64,3 +64,7 @@ PR の CI (`ci.yml` の `verify` ジョブ終盤) は、両 Worker の版を PR 
   オリジン (`PUBLIC_WEB_ORIGIN`) は従来どおり web のプレビュー URL の名前
 - ADR 0022 (fork からの PR はプレビューデプロイから外す): 矛盾しない — 外すのはシークレットを
   使う preview のアップロードで、シークレットを使わない dry-run は fork でも走らせる
+
+## 追記 (2026-12-26): 決定 3 を覆した (ADR 1289)
+
+preview の `versions upload` と「🚀 Preview Deployment」のコメントもやめた。決定 1・2・4 はそのまま。

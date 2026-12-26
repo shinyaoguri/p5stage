@@ -72,22 +72,16 @@ it.each(environments)(
   }
 );
 
-it("既存の PR 用 URL は同じ PR とアカウントの対だけを通す", async () => {
-  const web = "https://pr-123-p5stage-web.example.workers.dev";
-  const env = {
-    ...environmentOrigins("production"),
-    PUBLIC_WEB_ORIGIN: web,
-    ASSETS: { fetch: async () => new Response("runner") },
-  } as unknown as Env;
-  const serve = (alias: string) =>
-    preview.fetch(new Request("https://" + alias + "/runner/"), env);
-  expect(
-    (await serve("pr-123-p5stage-preview.example.workers.dev")).status
-  ).toBe(200);
-  expect(
-    (await serve("pr-456-p5stage-preview.example.workers.dev")).status
-  ).toBe(404);
-  expect((await serve("pr-123-p5stage-preview.other.workers.dev")).status).toBe(
-    404
+it("PR 用の版に渡していたオリジンでも、workers.dev のホスト名は断る (#1289)", async () => {
+  const fetch = vi.fn(async () => new Response("runner"));
+  const res = await preview.fetch(
+    new Request("https://pr-123-p5stage-preview.example.workers.dev/runner/"),
+    {
+      ...environmentOrigins("production"),
+      PUBLIC_WEB_ORIGIN: "https://pr-123-p5stage-web.example.workers.dev",
+      ASSETS: { fetch },
+    } as unknown as Env
   );
+  expect(res.status).toBe(404);
+  expect(fetch).not.toHaveBeenCalled();
 });

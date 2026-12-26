@@ -41,3 +41,7 @@ Pages + Workers と書いていた。Phase 0 で実際に構成するにあた�
 決定の「PR は `wrangler versions upload`」のうち、**web (`p5stage-web`) は ADR 0088 で覆した。**
 PR では `wrangler deploy --dry-run` でまとめられるかだけを確かめ、版を作らない (#347)。
 preview (`p5stage-preview`) の PR はこれまでどおり `versions upload`。
+
+## 追記 (2026-12-26): preview の PR も版を上げない (ADR 1289)
+
+上の追記で残した preview の `versions upload` もやめた。PR の CI は、どちらの Worker の版も上げない。

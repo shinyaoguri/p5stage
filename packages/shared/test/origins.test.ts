@@ -316,7 +316,7 @@ describe("作品の実行オリジンの判定 (#662)", () => {
     expect(
       underSketchOriginParent(
         template,
-        "https://pr-1-p5stage-preview.someone.workers.dev"
+        "https://p5stage-preview.someone.workers.dev"
       )
     ).toBe(false);
     // ポートまで含めて比べる
