@@ -129,7 +129,7 @@ it("まとめての push を効かせる人は、同じ作品を保存する本�
     delete configs[target].web.vars.GIST_PUSH_USER_IDS;
     expect(() => checkEnvironments(configs), target).toThrow();
   }
-  for (const value of ["12", "*"]) {
+  for (const value of ["12", "12,34"]) {
     const configs = readEnvironments();
     configs.production.web.vars.GIST_PUSH_USER_IDS = value;
     expect(() => checkEnvironments(configs), value).toThrow();
