@@ -8,6 +8,11 @@
  * 数は日次の集計が書くので、最大 1 日遅れる。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
+import { pageLocale } from "../ui/page-locale";
+
+const t = sketchMessages(pageLocale());
+
 function readViews(body: unknown): number | null {
   const views = (body as { views?: unknown } | null)?.views;
   return typeof views === "number" && Number.isSafeInteger(views) && views >= 0
@@ -32,7 +37,7 @@ export async function showViewCount(
   }
   if (views === null) return;
 
-  host.textContent = `閲覧 ${views}`;
-  host.title = "閲覧数 (前日までの集計)";
+  host.textContent = t.views(views);
+  host.title = t.viewsNote;
   host.hidden = false;
 }

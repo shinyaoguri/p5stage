@@ -291,7 +291,7 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
   const sketch = await ownedSketch(id, auth.session.user.id);
   if (sketch === null) return notFound();
   if (sketch.gistDeletedAt !== null) return gistDeleted();
-  const unsupported = refuseUnsupported(sketch.requiredFeature, "作品");
+  const unsupported = refuseUnsupported(sketch.requiredFeature, "sketch");
   if (unsupported !== null) return unsupported;
 
   const manifest = await checkManifestOwnership(
@@ -568,7 +568,7 @@ export const GET: APIRoute = async ({ request, params }) => {
 
   const sketch = await ownedSketch(id, auth.session.user.id);
   if (sketch === null) return notFound();
-  const unsupported = refuseUnsupported(sketch.requiredFeature, "作品");
+  const unsupported = refuseUnsupported(sketch.requiredFeature, "sketch");
   if (unsupported !== null) return unsupported;
 
   // タグは別の表なので作品と一緒には出てこない (Phase 5)。エディタは開いた時点の

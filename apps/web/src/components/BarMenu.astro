@@ -19,6 +19,8 @@
  *
  * 置き場所 (帯の高さ) はページが `--bar-menu-top` で渡す。見た目は styles/bar-menu.css。
  */
+import LanguageLink from "./LanguageLink.astro";
+import { siteMessages } from "../lib/i18n/site";
 import { ICONS } from "../lib/ui/icons";
 import "../styles/toolbar-button.css";
 import "../styles/menu.css";
@@ -28,6 +30,7 @@ import { readTermsVersion } from "../lib/legal/config";
 import { SOURCE_CODE_URL } from "../lib/site/source";
 import { STATUS_PAGE_URL } from "../lib/site/status";
 
+const t = siteMessages(Astro.locals.locale);
 const termsVersion = readTermsVersion();
 ---
 
@@ -41,18 +44,18 @@ const termsVersion = readTermsVersion();
     class="toolbar-btn account-menu-toggle"
     id="account-menu-toggle"
     popovertarget="account-menu"
-    aria-label="メニュー (アカウント・ソースコードなど)"
-    title="メニュー"
+    aria-label={t.menuNote}
+    title={t.menu}
   >
     <Fragment set:html={ICONS.person} />
   </button>
-  <div class="bar-menu" id="account-menu" popover aria-label="メニュー">
+  <div class="bar-menu" id="account-menu" popover aria-label={t.menu}>
     {/* 項目の並び。外枠の四辺は JS が外の箱に描く (scripts/ui/popover-menu.ts)。背の低い画面では
           この内側を巻き、枠は残る (#672)。 */}
     <div class="menu-body">
-      <nav class="bar-menu-site" aria-label="サイト">
+      <nav class="bar-menu-site" aria-label={t.siteNav}>
         <a class="menu-item" href="/">
-          トップ
+          {t.top}
         </a>
         <a
           class="menu-item"
@@ -61,16 +64,16 @@ const termsVersion = readTermsVersion();
           target="_blank"
           rel="noopener noreferrer"
         >
-          ソースコード
+          {t.sourceCode}
         </a>
         {termsVersion !== null && (
           <a class="menu-item" href="/terms">
-            利用規約
+            {t.terms}
           </a>
         )}
         {/* ポリシーは版が無い間も研究用の統計の節を出すので、いつも載せる (#853) */}
         <a class="menu-item" href="/privacy">
-          プライバシーポリシー
+          {t.privacy}
         </a>
         <a
           class="menu-item"
@@ -78,12 +81,13 @@ const termsVersion = readTermsVersion();
           target="_blank"
           rel="noopener noreferrer"
         >
-          稼働状況
+          {t.status}
         </a>
       </nav>
       <button type="button" class="menu-item" id="bar-menu-theme" hidden>
-        テーマ
+        {t.theme}
       </button>
+      <LanguageLink class="menu-item" />
       {/* アカウントの節。JS が描く (未ログインならログイン、ログイン中は自分の行き先と
           ログアウト)。JS が無ければ空のまま隠れている。 */}
       <div class="bar-menu-account" id="bar-menu-account" hidden></div>

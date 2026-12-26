@@ -52,7 +52,7 @@ export const GET: APIRoute = async ({ params, request }) => {
 
   const sketch = await getSketch(env.DB, id);
   if (sketch === null) return notFound();
-  const unsupported = refuseUnsupported(sketch.requiredFeature, "作品");
+  const unsupported = refuseUnsupported(sketch.requiredFeature, "sketch");
   if (unsupported !== null) return unsupported;
 
   // 履歴を持てない状態 (Gist が付いていない) では過去の版も出さない。凍結した作品

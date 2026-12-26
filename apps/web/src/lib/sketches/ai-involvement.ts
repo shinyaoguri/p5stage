@@ -6,6 +6,9 @@
  * Gist のタイトルファイル) と画面 (作品の情報・作品ページ) が同じ言葉を使うようここに集める。
  */
 
+import type { Locale } from "../i18n/locale";
+import { sketchMessages } from "../i18n/sketch";
+
 /**
  * 選べる段階。D1 には識別子で持つ (`sketches.ai_involvement` の CHECK と同じ並び —
  * migrations/0035)。どれも選んでいない状態 (NULL) が「未申告」。
@@ -26,45 +29,34 @@ export function isAiInvolvement(value: unknown): value is AiInvolvement {
   );
 }
 
-interface AiInvolvementInfo {
-  /** 画面と Gist に出す短い名前。 */
-  readonly label: string;
-  /** どういうときに選ぶか。選ぶ画面と、作品ページの説明 (title 属性) に添える。 */
-  readonly description: string;
-}
-
-const AI_INVOLVEMENT_INFO: Readonly<Record<AiInvolvement, AiInvolvementInfo>> =
-  {
-    human: {
-      label: "人間のみ",
-      description: "AI を使っていない",
-    },
-    assisted: {
-      label: "補助",
-      description:
-        "補完・質問・デバッグに AI を使った。設計とコードの大半は人間が書いた",
-    },
-    collaborative: {
-      label: "共作",
-      description: "AI がコードの相当部分を書き、人間が選び直し・手直しした",
-    },
-    mostly_ai: {
-      label: "主に AI",
-      description: "人間は指示と取捨選択をした。コードはほぼ AI が書いた",
-    },
-  };
-
-/** 未申告のときに出す名前。 */
-export const AI_INVOLVEMENT_UNDECLARED_LABEL = "未申告";
+/** 段階ごとの、短い名前 (画面と Gist に出す) と、どういうときに選ぶか。 */
+const AI_INVOLVEMENT_MESSAGES = {
+  human: { label: "aiHuman", description: "aiHumanNote" },
+  assisted: { label: "aiAssisted", description: "aiAssistedNote" },
+  collaborative: {
+    label: "aiCollaborative",
+    description: "aiCollaborativeNote",
+  },
+  mostly_ai: { label: "aiMostly", description: "aiMostlyNote" },
+} as const satisfies Record<
+  AiInvolvement,
+  { label: string; description: string }
+>;
 
 /** 短い名前 (`補助` など)。 */
-export function aiInvolvementLabel(value: AiInvolvement): string {
-  return AI_INVOLVEMENT_INFO[value].label;
+export function aiInvolvementLabel(
+  value: AiInvolvement,
+  locale: Locale = "ja"
+): string {
+  return sketchMessages(locale)[AI_INVOLVEMENT_MESSAGES[value].label];
 }
 
 /** どういうときに選ぶか。 */
-export function aiInvolvementDescription(value: AiInvolvement): string {
-  return AI_INVOLVEMENT_INFO[value].description;
+export function aiInvolvementDescription(
+  value: AiInvolvement,
+  locale: Locale = "ja"
+): string {
+  return sketchMessages(locale)[AI_INVOLVEMENT_MESSAGES[value].description];
 }
 
 /**

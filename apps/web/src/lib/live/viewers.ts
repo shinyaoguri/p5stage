@@ -10,6 +10,8 @@
  * 「人」と読ませるが、説明 (ホバー・読み上げ) でタブごとに数えることを断る。
  */
 
+import type { Locale } from "../i18n/locale";
+import { sketchMessages } from "../i18n/sketch";
 import { MAX_SUBSCRIBERS } from "./presence";
 
 /** 誰の画面に出すか。数え方は同じで、説明だけが違う。 */
@@ -39,16 +41,15 @@ export interface ViewerCountView {
  */
 export function viewerCountView(
   count: number | null,
-  audience: ViewerAudience
+  audience: ViewerAudience,
+  locale: Locale = "ja"
 ): ViewerCountView | null {
   if (count === null || !Number.isFinite(count) || count <= 0) return null;
 
   const full = count >= MAX_SUBSCRIBERS;
   const text = full ? `${MAX_SUBSCRIBERS}+` : String(Math.floor(count));
-  const people = full ? `${MAX_SUBSCRIBERS} 人以上` : `${Math.floor(count)} 人`;
-  const note =
-    audience === "viewer"
-      ? "あなたを含みます。同じ人の複数のタブも 1 人ずつ数えます"
-      : "同じ人の複数のタブも 1 人ずつ数えます";
-  return { text, label: `いま ${people}が見ています (${note})` };
+  const t = sketchMessages(locale);
+  const shown = full ? MAX_SUBSCRIBERS : Math.floor(count);
+  const people = full ? t.viewersMany(shown) : t.viewersCount(shown);
+  return { text, label: t.viewers(people, shown, audience === "viewer") };
 }

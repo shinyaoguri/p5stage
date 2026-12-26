@@ -11,7 +11,11 @@
  * サーバの message を知らせに出す。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
+import { apiMessage, pageLocale } from "../ui/page-locale";
 import { showToast } from "../ui/toast";
+
+const t = sketchMessages(pageLocale());
 
 interface LikeState {
   readonly liked: boolean;
@@ -88,7 +92,7 @@ export class LikeButton {
       String(count);
     if (this.#button !== null) {
       this.#button.setAttribute("aria-pressed", String(liked));
-      this.#button.title = liked ? "いいねを外す" : "いいねする";
+      this.#button.title = liked ? t.unlike : t.like;
     }
   }
 
@@ -124,14 +128,10 @@ export class LikeButton {
         headers: { Accept: "application/json" },
       });
     } catch {
-      return "いいねできませんでした。接続を確認してください";
+      return t.likeFailed;
     }
     const body: unknown = await response.json().catch(() => null);
     const state = response.ok ? readState(body) : null;
-    if (state !== null) return state;
-    const message = (body as { message?: unknown } | null)?.message;
-    return typeof message === "string" && message !== ""
-      ? message
-      : `いいねできませんでした (${response.status})`;
+    return state ?? apiMessage(body) ?? t.likeFailed;
   }
 }

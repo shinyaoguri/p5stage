@@ -21,6 +21,7 @@
  *   書き分けない。作者向けの項目は、作者だと分かってから `update` で出す
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
 import "../../styles/share-menu.css";
 
 import { EDIT_SEAL_IDLE_MINUTES } from "../../lib/live/presence";
@@ -30,10 +31,6 @@ import {
   type ModerationHold,
 } from "../../lib/moderation/report";
 import { sketchPermalink } from "../../lib/sketches/content";
-import {
-  SHARE_WORK_RESUME_LABEL,
-  SHARE_WORK_STOP_LABEL,
-} from "../../lib/studios/share-work";
 import type { ListingHold } from "../../lib/sketches/fingerprint";
 import type { Visibility } from "../../lib/sketches/sketch";
 import {
@@ -48,6 +45,7 @@ import {
   makeMenuLink,
   setMenuItemLabel,
 } from "../ui/menu";
+import { pageLocale, pagePath } from "../ui/page-locale";
 import { SegmentedSwitch } from "../ui/segmented-switch";
 import type { Inspector } from "../editor/inspector";
 import {
@@ -61,6 +59,9 @@ import {
   liveScopeOf,
   type AuthorPresenceState,
 } from "./author-presence";
+
+const locale = pageLocale();
+const t = sketchMessages(locale);
 
 /** 「共有」が知る作品の状態。 */
 export interface ShareState {
@@ -145,50 +146,40 @@ export function isLiveReleased(
 export function liveStatusLine(state: ShareState): string {
   switch (state.presence) {
     case "connected": {
-      const count = viewerCountView(state.viewers, "author");
+      const viewers =
+        viewerCountView(state.viewers, "author", locale)?.label ?? t.noViewers;
       // 選んでいないが、コレクションの「作業中を見せ合う」で所属者に見えている回 (#859)。
-      if (!state.live && state.studioAuto) {
-        return count === null
-          ? "作業中を見せ合うコレクションの設定で、保存した版がスタジオの所属者に見えています。まだ誰も見ていません"
-          : `作業中を見せ合うコレクションの設定で、保存した版がスタジオの所属者に見えています。${count.label}`;
-      }
+      if (!state.live && state.studioAuto) return t.liveStudioAuto(viewers);
       // 限定公開のライブはスタジオの所属者にだけ見える (#858 / ADR 0131)。一覧には載らない。
-      if (state.visibility === "unlisted") {
-        return count === null
-          ? "ライブ中 — スタジオの所属者にだけ見えています (一覧には載りません)。まだ誰も見ていません"
-          : `ライブ中 — スタジオの所属者にだけ見えています。${count.label}`;
-      }
-      return count === null
-        ? "ライブ中 — 一覧に「ライブ」として載っています。まだ誰も見ていません"
-        : `ライブ中 — ${count.label}`;
+      return state.visibility === "unlisted"
+        ? t.liveStudio(viewers)
+        : t.livePublic(viewers);
     }
     case "connecting":
-      return "ライブに接続しています";
+      return t.liveConnecting;
     case "refused":
-      return "このタブはライブに加わっていません (同じ作品を開いているタブが多すぎるか、作品がいまライブにできない状態です)";
+      return t.liveRefused;
     case "off":
       break;
   }
   if (state.frozen) {
-    return "Gist が消えて凍結した作品なので、ライブにできません";
+    return t.liveFrozen;
   }
   if (state.visibility === "unlisted" && !state.studioTied) {
-    return "限定公開なのでライブにできません。公開にするか、スタジオに出すと始められます";
+    return t.liveUnlisted;
   }
   if (!state.saved) {
-    return "まだ Gist に保存していないので、ライブにできません";
+    return t.liveUnsaved;
   }
   if (!isLiveReleased(state)) {
-    return state.liveReleased
-      ? "いまこの環境では、スタジオの所属者にライブを見せられません。編集と保存は続けられます"
-      : "いまこの環境では、ライブを始められません。編集と保存は続けられます";
+    return state.liveReleased ? t.liveStudioClosed : t.liveClosed;
   }
   // ライブでない間の保存は、編集の回の区切りまで作者以外に見えない (#679 / ADR 0108)。
   // 保存した途端に見えると思わせないよう、いつ見えるかと、ライブとの違いを言う。
   if (state.visibility === "unlisted") {
-    return `ライブしていません — 保存した版は、エディタを閉じるか ${EDIT_SEAL_IDLE_MINUTES} 分保存しないと作品ページに出ます。始めると、この作品を出したスタジオの所属者にだけ保存のたびに届きます (一覧には載りません)`;
+    return t.liveOffStudio(EDIT_SEAL_IDLE_MINUTES);
   }
-  return `ライブしていません — 保存した版は、エディタを閉じるか ${EDIT_SEAL_IDLE_MINUTES} 分保存しないと作品ページに出ます。始めると保存のたびに見ている人へ届き、一覧に「ライブ」として載ります`;
+  return t.liveOffPublic(EDIT_SEAL_IDLE_MINUTES);
 }
 
 /** 「この回はスタジオに見せない」の項目の見え方 (#859)。 */
@@ -213,19 +204,19 @@ export function studioShareItemView(state: ShareState): StudioShareItemView {
     state.frozen ||
     !state.studioReleased
   ) {
-    return { hidden: true, label: SHARE_WORK_STOP_LABEL, note: "" };
+    return { hidden: true, label: t.studioStop, note: "" };
   }
   if (state.studioShareOff) {
     return {
       hidden: false,
-      label: SHARE_WORK_RESUME_LABEL,
-      note: "この回はスタジオの所属者に見せていません。タブを閉じると戻り、次に開いたときはまた見えます",
+      label: t.studioResume,
+      note: t.studioResumeNote,
     };
   }
   return {
     hidden: false,
-    label: SHARE_WORK_STOP_LABEL,
-    note: "作業中を見せ合うコレクションに結び付いた作品です。エディタで開いている間、保存した版がスタジオの所属者に見えます",
+    label: t.studioStop,
+    note: t.studioStopNote,
   };
 }
 
@@ -241,9 +232,9 @@ export interface LiveItemView {
  * 選んだ後に限定公開へ変えた場合なども、選択を取り消す道を残す。
  */
 export function liveItemView(state: ShareState): LiveItemView {
-  if (state.live) return { label: "ライブを終える", disabled: false };
+  if (state.live) return { label: t.endLive, disabled: false };
   return {
-    label: "ライブを始める",
+    label: t.startLive,
     disabled: !canStartLive(state) || !isLiveReleased(state),
   };
 }
@@ -255,11 +246,11 @@ export function liveItemView(state: ShareState): LiveItemView {
  * (「並びます」と言って並ばないと、なぜ出ないのかが分からない — #551)。
  */
 export function visibilityNote(state: ShareState): string {
-  if (state.moderationHold !== null) return moderationHoldNote();
+  if (state.moderationHold !== null) return moderationHoldNote(locale);
   if (state.visibility === "public" && state.listingHold !== null) {
-    return listingHoldNote(state.listingHold);
+    return listingHoldNote(state.listingHold, locale);
   }
-  return visibilityDescription(state.visibility);
+  return visibilityDescription(state.visibility, locale);
 }
 
 /**
@@ -267,12 +258,12 @@ export function visibilityNote(state: ShareState): string {
  * 変えられない人には状態を言わない (帯の札が言う)。
  */
 export function shareLabel(state: ShareState, open: boolean): string {
-  if (open) return "共有のメニューを閉じる";
-  if (state.sketchId === null) return "共有 (まだ保存していません)";
-  if (!state.manages) return "共有";
+  if (open) return t.shareClose;
+  if (state.sketchId === null) return t.shareUnsaved;
+  if (!state.manages) return t.share;
   return state.presence === "connected"
-    ? "共有 (ライブ中)"
-    : `共有 (${visibilityLabel(state.visibility)})`;
+    ? t.shareLive
+    : t.shareAs(visibilityLabel(state.visibility, locale));
 }
 
 export interface ShareMenuOptions {
@@ -327,7 +318,7 @@ export class ShareMenu {
       id: "share-toggle",
       icon: "share",
       label: shareLabel(this.#state, false),
-      ...(options.editor ? {} : { text: "共有" }),
+      ...(options.editor ? {} : { text: t.share }),
     });
     this.#toggle.classList.add("share-toggle");
     const lock = document.createElement("span");
@@ -347,7 +338,7 @@ export class ShareMenu {
     } else {
       this.#menu = new DropdownMenu(this.#host, this.#toggle, {
         id: "share-menu",
-        label: "共有",
+        label: t.share,
         labelFor: (open) => shareLabel(this.#state, open),
       });
       this.#body = this.#menu.body;
@@ -357,7 +348,7 @@ export class ShareMenu {
     const add = (rows: readonly HTMLElement[]): void => {
       for (const row of rows) body.appendChild(row);
     };
-    if (this.#menu) body.appendChild(makeMenuHeading("共有"));
+    if (this.#menu) body.appendChild(makeMenuHeading(t.share));
 
     const note = (id: string): HTMLElement => {
       const line = document.createElement("p");
@@ -371,12 +362,11 @@ export class ShareMenu {
     const editor = options.editor;
     if (editor !== undefined) {
       const unsaved = note("share-unsaved");
-      unsaved.textContent =
-        "まだ保存していません。保存すると、公開範囲・URL・ライブが使えます";
+      unsaved.textContent = t.shareSaveFirst;
       const save = makeMenuItem({
         id: "share-save",
         icon: "cloudUpload",
-        label: "保存する",
+        label: t.save,
         onClick: () => editor.onSave(),
       });
       beforeSave.push(unsaved, save);
@@ -386,12 +376,12 @@ export class ShareMenu {
     const choice = document.createElement("div");
     choice.className = "share-visibility";
     this.#visibility = new SegmentedSwitch<Visibility>(choice, {
-      label: "公開範囲",
+      label: t.visibility,
       value: this.#state.visibility,
       options: (["unlisted", "public"] as const).map((value) => ({
         value,
-        text: visibilityLabel(value),
-        label: visibilityDescription(value),
+        text: visibilityLabel(value, locale),
+        label: visibilityDescription(value, locale),
         id: `share-visibility-${value}`,
       })),
       onSelect: (next) => {
@@ -407,7 +397,7 @@ export class ShareMenu {
     this.#copyItem = makeMenuItem({
       id: "share-copy-url",
       icon: "link",
-      label: "URL をコピー",
+      label: t.copyUrl,
       onClick: () => void this.#copy(),
     });
     afterSave.push(this.#copyItem);
@@ -419,7 +409,7 @@ export class ShareMenu {
       this.#pageLink = makeMenuLink({
         id: "share-open-page",
         icon: "externalLink",
-        label: "別の窓で見る",
+        label: t.openPage,
       });
 
       // ライブを始める・終える (#691 / ADR 0108)。押すとメニューは閉じる (menu.ts) — 結果は
@@ -427,7 +417,7 @@ export class ShareMenu {
       this.#liveItem = makeMenuItem({
         id: "share-live",
         icon: "broadcast",
-        label: "ライブを始める",
+        label: t.startLive,
         onClick: () => {
           if (liveItemView(this.#state).disabled) return;
           editor.onLiveChange(!this.#state.live);
@@ -439,7 +429,7 @@ export class ShareMenu {
       this.#studioShareItem = makeMenuItem({
         id: "share-studio-share",
         icon: "studio",
-        label: SHARE_WORK_STOP_LABEL,
+        label: t.studioStop,
         onClick: () => {
           if (studioShareItemView(this.#state).hidden) return;
           editor.onStudioShareChange?.(!this.#state.studioShareOff);
@@ -515,7 +505,7 @@ export class ShareMenu {
 
     if (this.#pageLink !== null) {
       if (state.sketchId === null) this.#pageLink.removeAttribute("href");
-      else this.#pageLink.href = sketchPermalink(state.sketchId);
+      else this.#pageLink.href = pagePath(sketchPermalink(state.sketchId));
     }
     if (this.#liveStatus !== null) {
       this.#liveStatus.textContent = unsaved ? "" : liveStatusLine(state);

@@ -25,7 +25,6 @@ export type RelatedShelfKind = "derivatives" | "owner" | "tag";
 
 export interface RelatedShelf {
   readonly kind: RelatedShelfKind;
-  readonly heading: string;
   readonly cards: readonly SketchCard[];
   /** 棚の続きを見る先 (「すべて見る」)。無ければ null。 */
   readonly moreHref: string | null;
@@ -55,20 +54,17 @@ export async function loadRelatedShelves(
   const shelves: RelatedShelf[] = [
     {
       kind: "derivatives",
-      heading: "この作品の派生",
       cards: toSketchCards(derivatives, thumbnailOrigin, showLive),
       moreHref: null,
     },
     {
       kind: "owner",
-      heading: `${sketch.ownerLogin} の他の作品`,
       cards: toSketchCards(byOwner, thumbnailOrigin, showLive),
       // 棚が満ちているときだけ、続きがありうるので作者のページへ送る。
       moreHref: byOwner.length >= limit ? userPath(sketch.ownerLogin) : null,
     },
     {
       kind: "tag",
-      heading: "同じタグの作品",
       cards: toSketchCards(byTag, thumbnailOrigin, showLive),
       // 続きはタグごとの一覧にあるが、タグは複数ありうるので 1 つに決めない
       // (タグのリンクは本文のタグの行にある)。

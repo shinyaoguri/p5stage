@@ -13,7 +13,7 @@ import {
   readAboutParent,
   sketchByline,
   sketchFacts,
-  UNLISTED_NOTE,
+  visibilityDescription,
   visibilityLabel,
   type SketchAbout,
 } from "../src/lib/sketches/sketch-about";
@@ -69,7 +69,10 @@ describe("sketchFacts", () => {
     expect(byKey(BASE).get("visibility")).toMatchObject({ text: "公開" });
     expect(
       byKey({ ...BASE, visibility: "unlisted" }).get("visibility")
-    ).toMatchObject({ text: "限定公開", title: UNLISTED_NOTE });
+    ).toMatchObject({
+      text: "限定公開",
+      title: visibilityDescription("unlisted"),
+    });
     expect(visibilityLabel("unlisted")).toBe("限定公開");
   });
 
@@ -94,6 +97,18 @@ describe("sketchFacts", () => {
     expect(
       byKey({ ...BASE, aiInvolvement: null }).get("ai-involvement")
     ).toMatchObject({ text: "未申告", muted: true });
+  });
+});
+
+describe("英語 (#1311)", () => {
+  it("行・説明・日付のどこにも日本語が残らない", () => {
+    const about = { ...BASE, parent: { kind: "deleted" } } as const;
+    const { updated } = sketchByline(about, "en");
+    const shown = [...sketchFacts(about, "en"), updated]
+      .flatMap((fact) => [fact.label, fact.text, fact.title ?? ""])
+      .join("\n");
+    expect(shown).toContain("Visibility");
+    expect(shown).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/);
   });
 });
 

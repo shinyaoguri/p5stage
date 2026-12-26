@@ -5,7 +5,11 @@
  * 凍結した作品のエディタの帯。どれも同じ確認文を出し、同じエンドポイントを叩く。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
+import { apiMessage, pageLocale, pagePath } from "../ui/page-locale";
 import type { ConfirmOptions } from "../ui/confirm-dialog";
+
+const t = sketchMessages(pageLocale());
 
 /**
  * 削除の確認文。凍結しているかで Gist の行と、消す前にできる一手が変わる。
@@ -19,25 +23,17 @@ import type { ConfirmOptions } from "../ui/confirm-dialog";
  *   ことも言う (削除済みを示す tombstone の行が Gist を持ち続ける)
  */
 export function deleteConfirm(frozen: boolean): ConfirmOptions {
-  const points = [
-    "作品ページと過去の版、いいね・閲覧数は見られなくなります",
-    "スタジオに出していれば、そこからも見えなくなります",
-  ];
+  const points = [t.deletePage, t.deleteStudio];
   if (frozen) {
-    points.push(
-      "GitHub の Gist はもう存在しません (先に削除されています)",
-      "続きを書きたいときは、削除する前に「この中身で新しいスケッチを作る」を使ってください"
-    );
+    points.push(t.deleteGistGone, t.deleteCopyFirst);
   } else {
-    points.push(
-      "GitHub の Gist は残ります。要らなければ GitHub で削除してください"
-    );
+    points.push(t.deleteGistStays);
   }
   return {
-    title: "この作品を削除しますか",
-    body: "取り消せません。",
+    title: t.deleteTitle,
+    body: t.deleteBody,
     points,
-    confirmLabel: "削除する",
+    confirmLabel: t.deleteConfirm,
     danger: true,
   };
 }
@@ -58,19 +54,14 @@ export async function deleteSketch(sketchId: string): Promise<string> {
       method: "DELETE",
     });
   } catch {
-    throw new DeleteSketchError("削除できませんでした。接続を確認してください");
+    throw new DeleteSketchError(t.deleteFailed);
   }
 
   const body = (await response.json().catch(() => ({}))) as {
     next?: unknown;
-    message?: unknown;
   };
   if (!response.ok) {
-    throw new DeleteSketchError(
-      typeof body.message === "string" && body.message !== ""
-        ? body.message
-        : `削除できませんでした (${response.status})`
-    );
+    throw new DeleteSketchError(apiMessage(body) ?? t.deleteFailed);
   }
-  return typeof body.next === "string" ? body.next : "/";
+  return pagePath(typeof body.next === "string" ? body.next : "/");
 }

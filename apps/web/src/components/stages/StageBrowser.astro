@@ -107,7 +107,7 @@ const views = [
       >
         {!drawable && (
           <p>
-            {needsBetaMessage("ステージ")}。
+            {needsBetaMessage("stage", Astro.locals.locale)}
             {beta && <a href={beta}>Beta で開く</a>}
           </p>
         )}

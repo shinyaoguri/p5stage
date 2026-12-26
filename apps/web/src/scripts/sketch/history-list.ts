@@ -5,8 +5,12 @@
  * ページを移らずその場で版を差し替え、今見ている版の印と「最新」の札を追従させる。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
+import { pageLocale } from "../ui/page-locale";
 import { scrubUrl, type ScrubEntry } from "../../lib/sketches/revision-scrub";
 import { formatForViewer } from "./revision-scrubber";
+
+const t = sketchMessages(pageLocale());
 
 export class HistoryList {
   readonly #list: HTMLElement;
@@ -54,7 +58,7 @@ export class HistoryList {
       else if (tag === null) {
         const latest = document.createElement("span");
         latest.className = "sketch-history-tag";
-        latest.textContent = "最新";
+        latest.textContent = t.latest;
         link.appendChild(latest);
       }
     }

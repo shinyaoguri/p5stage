@@ -9,6 +9,7 @@
  *
  * `specimen` は見本帳 (`/design`) の見本。出したままで、照合に結ばない (ID を持たない)。
  */
+import { sketchMessages } from "../lib/i18n/sketch";
 import "../styles/toolbar-button.css";
 import "../styles/update-notice.css";
 
@@ -17,7 +18,7 @@ interface Props {
 }
 
 const { specimen = false } = Astro.props;
-const LABEL = "p5stage が更新されました。押すと再読み込みします";
+const t = sketchMessages(Astro.locals.locale);
 ---
 
 <span class="update-notice" aria-live={specimen ? undefined : "polite"}>
@@ -25,12 +26,12 @@ const LABEL = "p5stage が更新されました。押すと再読み込みしま
     type="button"
     class="toolbar-btn update-tag"
     id={specimen ? undefined : "update-tag"}
-    title={LABEL}
-    aria-label={LABEL}
+    title={t.updatedNote}
+    aria-label={t.updatedNote}
     hidden={!specimen}
   >
     <span class="update-tag-mark" aria-hidden="true"></span>
-    更新
+    {t.updated}
   </button>
 </span>
 

@@ -11,6 +11,7 @@ import { editorPath } from "../../lib/sketches/content";
 import type { ForkInput } from "../../lib/sketches/fork";
 import { confirmTerms } from "../legal/terms-dialog";
 import { retryAfterTerms } from "../legal/terms-required";
+import { pagePath } from "../ui/page-locale";
 import { showForkDialog } from "./fork-dialog";
 import { ForkError, forkSketch } from "./fork-sketch";
 
@@ -58,7 +59,7 @@ async function tryFork(
      * フォークの次にやることは編集で、作品ページへ送ると `publishRevision` が
      * 落ちていたときに「まだ保存されていません」だけが見える (中身は Gist にある)。
      */
-    window.location.href = editorPath(id);
+    window.location.href = pagePath(editorPath(id));
     return null;
   } catch (error) {
     if (error instanceof ForkError) return error;

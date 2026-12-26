@@ -86,7 +86,6 @@ describe("liveStatusLine", () => {
     const line = liveStatusLine(tied);
     expect(line).toMatch(/^ライブしていません — /);
     expect(line).toContain("スタジオの所属者にだけ");
-    expect(line).toContain("一覧には載りません");
     expect(
       liveStatusLine({ ...tied, presence: "connected", viewers: 2 })
     ).toMatch(/^ライブ中 — スタジオの所属者にだけ見えています。いま 2 人/);

@@ -15,6 +15,7 @@
  *
  * 見た目は styles/sketch-info-panel.css。
  */
+import { sketchMessages } from "../lib/i18n/sketch";
 import "../styles/toolbar-button.css";
 import "../styles/button.css";
 import "../styles/menu.css";
@@ -24,10 +25,8 @@ import LocalTime from "./LocalTime.astro";
 import MenuItemBody from "./MenuItemBody.astro";
 import { tagPath } from "../lib/sketches/content";
 import {
-  SKETCH_INFO_HEADING,
   sketchByline,
   sketchFacts,
-  UNLISTED_NOTE,
   type SketchAbout,
   type SketchFactKey,
 } from "../lib/sketches/sketch-about";
@@ -53,9 +52,11 @@ interface EditProps {
 type Props = ViewProps | EditProps;
 
 const props = Astro.props;
+const { locale } = Astro.locals;
+const t = sketchMessages(locale);
 const view = props.edit === true ? null : props;
-const facts = view === null ? [] : sketchFacts(view.about);
-const byline = view === null ? null : sketchByline(view.about);
+const facts = view === null ? [] : sketchFacts(view.about, locale);
+const byline = view === null ? null : sketchByline(view.about, locale);
 
 /**
  * 行の値の要素に付ける id とクラス。E2E と CSS がこの名前で見ている
@@ -76,13 +77,13 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
     class="toolbar-btn"
     id="sketch-info-toggle"
     popovertarget="sketch-info"
-    title={SKETCH_INFO_HEADING}
-    aria-label={SKETCH_INFO_HEADING}
+    title={t.infoLabel}
+    aria-label={t.infoLabel}
   >
     <Fragment set:html={ICONS.info} />
     {/* 広い幅でだけ見せる (ADR 0110 決定 5 — styles/toolbar-button.css) */}
     <span class="toolbar-btn-text" aria-hidden="true">
-      情報
+      {t.info}
     </span>
   </button>
 )}
@@ -95,7 +96,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
 >
   <div class="sketch-info-head">
     <h2 class="sketch-info-heading" id="sketch-info-heading">
-      {SKETCH_INFO_HEADING}
+      {t.infoLabel}
     </h2>
     {/* 編集の入口。エディタではドロワーを開くボタン、作品ページではエディタへのリンクで、
         作者だと分かってから足す (sketch-actions.ts) */}
@@ -114,10 +115,11 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
           <span aria-hidden="true">·</span>
           <span class="sketch-updated">
             {/* 時刻は閲覧者のタイムゾーンで描き直す (#230 — このページも共有キャッシュに載る) */}
+            {locale === "en" && `${byline.updated.label} `}
             {byline.updated.time !== undefined && (
               <LocalTime value={byline.updated.time} />
-            )}{" "}
-            {byline.updated.label}
+            )}
+            {locale === "ja" && ` ${byline.updated.label}`}
           </span>
         </Fragment>
       )}
@@ -134,7 +136,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
       <ul
         class="sketch-tags"
         id="sketch-info-tags"
-        aria-label="タグ"
+        aria-label={t.tags}
         hidden={view === null}
       >
         {view?.tags.map((tag) => (
@@ -148,17 +150,14 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
     )}
     {view === null && (
       <div class="sketch-info-unsaved" id="sketch-info-unsaved" hidden>
-        <p>
-          まだ保存していません。保存すると、説明やタグを付けたり、履歴や Gist
-          を開いたりできます。
-        </p>
+        <p>{t.unsavedInfo}</p>
         <div class="sketch-info-unsaved-actions">
           <button
             type="button"
             class="button button-primary button-dense"
             id="sketch-info-save"
           >
-            保存する
+            {t.save}
           </button>
           {/* 要らない書きかけから抜ける道 (ADR 0115 決定 4)。エディタの「新しいスケッチ」の
                 代わり。確認と移動はページ側が持つ。 */}
@@ -167,7 +166,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
             class="button button-dense"
             id="sketch-info-discard"
           >
-            この下書きを捨てる
+            {t.discardDraft}
           </button>
         </div>
       </div>
@@ -217,7 +216,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
     {/* 作品ページで公開範囲を変えたら JS が出し入れする (#711 — sketch-share.ts) */}
     {view !== null && (
       <p class="sketch-warning" hidden={view.about.visibility === "public"}>
-        限定公開 — {UNLISTED_NOTE}。
+        {t.unlistedWarning}
       </p>
     )}
   </div>
@@ -234,7 +233,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
             id="sketch-history-open"
             popovertarget="sketch-history"
           >
-            <MenuItemBody icon="history" label="履歴" />
+            <MenuItemBody icon="history" label={t.history} />
           </button>
         )}
         {view.hasRelated && (
@@ -244,7 +243,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
             id="sketch-related-open"
             popovertarget="sketch-related"
           >
-            <MenuItemBody icon="studio" label="関連作品" />
+            <MenuItemBody icon="studio" label={t.related} />
           </button>
         )}
       </Fragment>
@@ -257,7 +256,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
           target="_blank"
           rel="noopener"
         >
-          <MenuItemBody icon="history" label="履歴" external />
+          <MenuItemBody icon="history" label={t.history} external />
         </a>
         <a
           class="menu-item"
@@ -265,7 +264,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
           target="_blank"
           rel="noopener"
         >
-          <MenuItemBody icon="studio" label="関連作品" external />
+          <MenuItemBody icon="studio" label={t.related} external />
         </a>
       </Fragment>
     )}
@@ -278,7 +277,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
       rel="noopener noreferrer"
       hidden
     >
-      <MenuItemBody icon="github" label="この作品の Gist" external />
+      <MenuItemBody icon="github" label={t.gist} external />
     </a>
     {/* 研究用の統計の説明と停止の設定 (#827 / #853 — ADR 0126 決定 3)。プライバシーポリシーの
         節に置き、鑑賞を途切れさせないよう別の窓で開く。誰に対しても同じ (共有キャッシュに
@@ -291,7 +290,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
         target="_blank"
         rel="noopener"
       >
-        <MenuItemBody icon="info" label="研究用の統計について" external />
+        <MenuItemBody icon="info" label={t.researchStats} external />
       </a>
     )}
   </div>
@@ -312,7 +311,7 @@ const DD_CLASS: Partial<Record<SketchFactKey, string>> = {
   {view !== null && (
     <p class="sketch-own">
       <span class="sketch-views" id="sketch-views" hidden></span>
-      <span class="sketch-own-note">作者にだけ見えます</span>
+      <span class="sketch-own-note">{t.ownerOnly}</span>
     </p>
   )}
 </div>

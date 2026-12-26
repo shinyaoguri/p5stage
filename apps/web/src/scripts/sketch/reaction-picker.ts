@@ -9,6 +9,8 @@
  * 絞っていて超えた分は黙って捨てるので、押せるのに届かない状態を作らない。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
+import { pageLocale } from "../ui/page-locale";
 import "../../styles/reactions.css";
 
 import {
@@ -16,6 +18,8 @@ import {
   REACTION_KINDS,
   type ReactionKind,
 } from "../../lib/live/reactions";
+
+const t = sketchMessages(pageLocale());
 
 /**
  * 送った後に押せない長さ (ミリ秒)。サーバの間隔に少し足す — 間隔はサーバに着いた
@@ -38,7 +42,7 @@ export class ReactionPicker {
     this.#element.className = "reaction-picker";
     this.#element.id = "reaction-picker";
     this.#element.setAttribute("role", "group");
-    this.#element.setAttribute("aria-label", "作者にリアクションを送る");
+    this.#element.setAttribute("aria-label", t.reactions);
     this.#element.hidden = true;
 
     for (const kind of REACTION_KINDS) {
@@ -47,8 +51,8 @@ export class ReactionPicker {
       button.className = "reaction-send";
       button.dataset.kind = kind.id;
       button.textContent = kind.emoji;
-      button.title = `${kind.label}を送る`;
-      button.setAttribute("aria-label", `${kind.label}を送る`);
+      button.title = t.sendReaction(t[kind.id]);
+      button.setAttribute("aria-label", t.sendReaction(t[kind.id]));
       button.addEventListener("click", () => {
         if (!options.onSend(kind.id)) return;
         this.#coolDown();

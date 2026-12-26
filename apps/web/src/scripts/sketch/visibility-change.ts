@@ -7,6 +7,7 @@
  * 戻せないので、限定公開にしても GitHub 上では誰でも見られる。それを変える前に言う。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
 import {
   isModerationHold,
   type ModerationHold,
@@ -15,7 +16,10 @@ import type { ListingHold } from "../../lib/sketches/fingerprint";
 import { isListingHold, type Visibility } from "../../lib/sketches/sketch";
 import { listingHoldReason } from "../../lib/sketches/sketch-about";
 import { askConfirm, type ConfirmOptions } from "../ui/confirm-dialog";
+import { apiMessage, pageLocale } from "../ui/page-locale";
 import { showToast } from "../ui/toast";
+
+const t = sketchMessages(pageLocale());
 
 /** 作品の公開範囲と、正本の Gist が公開か。 */
 export interface Publicity {
@@ -72,29 +76,24 @@ export function visibilityChangeConfirm(
     // 「載ります」と言って載らないと、なぜ出ないのかが分からない。
     const listed =
       listingHold === null
-        ? "ギャラリーと検索に載ります"
-        : `今の中身のままでは、ギャラリーと検索に載りません (${listingHoldReason(listingHold)})。書き換えて保存すると載ります`;
+        ? t.publishListed
+        : t.publishHeld(listingHoldReason(listingHold, pageLocale()));
     return {
-      title: "この作品を公開にしますか",
+      title: t.publishTitle,
       body: [],
-      points: [listed, "いつでも限定公開に戻せます"],
-      confirmLabel: "公開にする",
+      points: [listed, t.publishUndo],
+      confirmLabel: t.publish,
     };
   }
-  const points = [
-    "ギャラリーと検索から外れます",
-    "URL を知っている人は今までどおり見られます (非公開ではありません)",
-  ];
+  const points = [t.unlistRemoved, t.unlistUrl];
   if (gistPublic === true) {
-    points.push(
-      "GitHub 上の Gist は公開のままです (GitHub の仕様で secret に戻せません)"
-    );
+    points.push(t.unlistGist);
   }
   return {
-    title: "この作品を限定公開にしますか",
+    title: t.unlistTitle,
     body: [],
     points,
-    confirmLabel: "限定公開にする",
+    confirmLabel: t.unlist,
   };
 }
 
@@ -111,15 +110,11 @@ export async function saveVisibility(
       body: JSON.stringify({ visibility }),
     });
   } catch {
-    return "公開範囲を変えられませんでした。接続を確認してください";
+    return t.visibilityFailed;
   }
   if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as {
-      message?: string;
-    };
-    return (
-      body.message ?? `公開範囲を変えられませんでした (${response.status})`
-    );
+    const body: unknown = await response.json().catch(() => null);
+    return apiMessage(body) ?? t.visibilityFailed;
   }
   return null;
 }
@@ -143,9 +138,6 @@ export async function changeVisibility(
     showToast(failure, "error");
     return false;
   }
-  showToast(
-    next === "public" ? "公開にしました" : "限定公開にしました",
-    "success"
-  );
+  showToast(next === "public" ? t.published : t.unlistedDone, "success");
   return true;
 }

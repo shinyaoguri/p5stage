@@ -14,8 +14,12 @@
  *   `alert` で別に知らせなくてよい
  */
 
+import { siteMessages } from "../../lib/i18n/site";
 import "../../styles/dialog.css";
 import { frameDialog } from "./dialog-frame";
+import { pageLocale } from "./page-locale";
+
+const t = siteMessages(pageLocale());
 
 export interface ConfirmOptions {
   /** 見出し。何をするかを短く言う (例: 「作品を削除しますか」)。 */
@@ -36,10 +40,6 @@ export interface ConfirmOptions {
    */
   readonly run?: () => Promise<string | null>;
 }
-
-/** `run` が投げたときに出す文言。 */
-export const RUN_FAILED_MESSAGE =
-  "うまくいきませんでした。時間をおいてもう一度試してください。";
 
 let sequence = 0;
 
@@ -87,7 +87,7 @@ export function askConfirm(options: ConfirmOptions): Promise<boolean> {
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.className = "button";
-  cancel.textContent = options.cancelLabel ?? "やめる";
+  cancel.textContent = options.cancelLabel ?? t.cancel;
 
   const proceed = document.createElement("button");
   proceed.type = "button";
@@ -146,7 +146,7 @@ export function askConfirm(options: ConfirmOptions): Promise<boolean> {
       setBusy(true);
       run().then(
         (message) => finish(message),
-        () => finish(RUN_FAILED_MESSAGE)
+        () => finish(t.actionFailed)
       );
     });
 

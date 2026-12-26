@@ -5,6 +5,9 @@
  * API・管理画面が同じ理由の並びと検証を使う。
  */
 
+import type { Locale } from "../i18n/locale";
+import { sketchMessages } from "../i18n/sketch";
+
 /** 通報の対象の種類 (`reports.target_type`)。感想は #535 / ADR 0120 で足した。 */
 export type ReportTarget = "sketch" | "studio" | "feedback";
 
@@ -25,15 +28,24 @@ export function reportTargetLabel(target: ReportTarget): string {
 
 /** 通報の理由。利用規約の禁止事項 (第 6 条) に沿う。並びは画面に出す順。 */
 export const REPORT_REASONS = [
-  { value: "phishing", label: "フィッシング・詐欺" },
-  { value: "spam", label: "スパム・宣伝" },
-  { value: "harassment", label: "嫌がらせ・差別" },
-  { value: "rights", label: "権利の侵害" },
-  { value: "inappropriate", label: "不適切な内容" },
-  { value: "other", label: "その他" },
+  "phishing",
+  "spam",
+  "harassment",
+  "rights",
+  "inappropriate",
+  "other",
 ] as const;
 
-export type ReportReason = (typeof REPORT_REASONS)[number]["value"];
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+const REASON_MESSAGES = {
+  phishing: "reportPhishing",
+  spam: "reportSpam",
+  harassment: "reportHarassment",
+  rights: "reportRights",
+  inappropriate: "reportInappropriate",
+  other: "reportOther",
+} as const satisfies Record<ReportReason, string>;
 
 /** 添える言葉の上限 (文字)。 */
 export const REPORT_NOTE_MAX_LENGTH = 500;
@@ -59,14 +71,15 @@ export function isModerationHold(value: unknown): value is ModerationHold {
 
 /** 理由として読める値か。 */
 export function isReportReason(value: unknown): value is ReportReason {
-  return REPORT_REASONS.some((reason) => reason.value === value);
+  return REPORT_REASONS.includes(value as ReportReason);
 }
 
 /** 理由の表示名。 */
-export function reportReasonLabel(reason: ReportReason): string {
-  return (
-    REPORT_REASONS.find((entry) => entry.value === reason)?.label ?? reason
-  );
+export function reportReasonLabel(
+  reason: ReportReason,
+  locale: Locale = "ja"
+): string {
+  return sketchMessages(locale)[REASON_MESSAGES[reason]];
 }
 
 /** 受け付けた通報の中身。 */
@@ -239,8 +252,8 @@ export function studioListingHoldNote(): string {
  * 作者に見せる知らせ (決定 5)。理由・通報の数・通報者は出さない。仮に外しているのか
  * 外すと決めたのかも分けない (分けると、通報がたまったことが作者に分かる)。
  */
-export function moderationHoldNote(): string {
-  return "運営の確認のため、一覧から外しています。心当たりが無いときは、利用規約の窓口からお知らせください";
+export function moderationHoldNote(locale: Locale = "ja"): string {
+  return sketchMessages(locale).moderationHold;
 }
 
 /** 管理画面の操作。 */

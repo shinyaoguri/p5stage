@@ -13,6 +13,8 @@
  * 撮影モードになる (`thumbnail-capture.ts`)。入れないときは押せず、理由を下に出す。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
+import { pageLocale, pagePath } from "../ui/page-locale";
 import "../../styles/sketch-info-panel.css";
 
 import { sketchPermalink, tagPath } from "../../lib/sketches/content";
@@ -32,6 +34,8 @@ import {
   type SketchInfo,
   type SketchInfoPanelOptions,
 } from "./sketch-info";
+
+const t = sketchMessages(pageLocale());
 
 /** 作品の行のうち、開いた作品の応答から来るもの (保存前の作品は null)。 */
 export interface SketchAboutSource {
@@ -106,7 +110,7 @@ export class EditorInfoPanel {
     this.#edit.type = "button";
     this.#edit.className = "button button-dense";
     this.#edit.id = "sketch-info-edit";
-    this.#edit.textContent = "編集";
+    this.#edit.textContent = t.edit;
     this.#edit.addEventListener("click", () => this.openEditor());
     this.#find("#sketch-info-edit-host").appendChild(this.#edit);
 
@@ -163,7 +167,7 @@ export class EditorInfoPanel {
     const remove = makeMenuItem({
       id: "sketch-delete-button",
       icon: "trash",
-      label: "この作品を削除",
+      label: t.delete,
       onClick: () => {
         options.onDelete();
       },
@@ -323,7 +327,7 @@ export class EditorInfoPanel {
     this.#find("#sketch-info-facts").replaceChildren(
       this.#thumbnailLabel,
       this.#thumbnailValue,
-      ...sketchFacts(about).flatMap((fact) => {
+      ...sketchFacts(about, pageLocale()).flatMap((fact) => {
         const dt = document.createElement("dt");
         dt.textContent = fact.label;
         const dd = document.createElement("dd");
@@ -346,7 +350,7 @@ export class EditorInfoPanel {
       byline.replaceChildren();
       return;
     }
-    const { owner, updated } = sketchByline(about);
+    const { owner, updated } = sketchByline(about, pageLocale());
     const separator = document.createElement("span");
     separator.ariaHidden = "true";
     separator.textContent = "·";
@@ -358,11 +362,12 @@ export class EditorInfoPanel {
       // 閲覧者のタイムゾーンで描く (エディタは共有キャッシュに載らない)。
       time.textContent = formatDateTime(
         updated.time,
-        Intl.DateTimeFormat().resolvedOptions().timeZone
+        Intl.DateTimeFormat().resolvedOptions().timeZone,
+        pageLocale()
       );
     }
-    when.appendChild(time);
-    when.appendChild(document.createTextNode(` ${updated.label}`));
+    if (pageLocale() === "en") when.replaceChildren(`${updated.label} `, time);
+    else when.replaceChildren(time, ` ${updated.label}`);
     byline.replaceChildren(factValue(owner), separator, when);
   }
 }
@@ -372,7 +377,7 @@ function factValue(fact: SketchFact): HTMLElement {
   const element =
     fact.href === undefined
       ? document.createElement("span")
-      : externalLink(fact.text, fact.href);
+      : externalLink(fact.text, pagePath(fact.href));
   element.textContent = fact.text;
   if (fact.title !== undefined) element.title = fact.title;
   if (fact.muted === true) element.className = `sketch-${fact.key}-none`;

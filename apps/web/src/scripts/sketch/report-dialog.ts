@@ -8,14 +8,19 @@
  * 添える。送ったら礼を出して閉じられるようにし、外れたかどうかは知らせない。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
 import "../../styles/dialog.css";
+import { apiMessage, pageLocale } from "../ui/page-locale";
 import { frameDialog } from "../ui/dialog-frame";
 
 import {
   REPORT_NOTE_MAX_LENGTH,
   REPORT_REASONS,
+  reportReasonLabel,
   type ReportReason,
 } from "../../lib/moderation/report";
+
+const t = sketchMessages(pageLocale());
 
 /** 通報を送る。成功なら null、失敗なら利用者に見せる理由を返す。 */
 export type ReportSender = (
@@ -53,16 +58,11 @@ function sendTo(path: string): ReportSender {
         body: JSON.stringify({ reason, note }),
       });
     } catch {
-      return "通報を送れませんでした。通信を確かめて、もう一度お試しください";
+      return t.reportFailed;
     }
     if (response.ok) return null;
-    try {
-      const body = (await response.json()) as { message?: unknown };
-      if (typeof body.message === "string") return body.message;
-    } catch {
-      // 本文が読めなければ、決まった言葉を出す。
-    }
-    return "通報を送れませんでした";
+    const body: unknown = await response.json().catch(() => null);
+    return apiMessage(body) ?? t.reportFailed;
   };
 }
 
@@ -74,20 +74,20 @@ export interface ReportWording {
 
 /** 作品の通報の言葉 (既定)。 */
 export const SKETCH_REPORT_WORDING: ReportWording = {
-  heading: "この作品を通報する",
-  lead: "利用規約に反すると思う作品を運営に知らせます。作者には、誰が通報したかは伝わりません。",
+  heading: t.reportTitle,
+  lead: t.reportLead,
 };
 
 /** スタジオの通報の言葉 (#529)。対象はスタジオ全体で、どこが問題かは言葉に書いてもらう。 */
 export const STUDIO_REPORT_WORDING: ReportWording = {
-  heading: "このスタジオを通報する",
-  lead: "利用規約に反すると思うスタジオ (説明文・コレクション・募集の仕方など) を運営に知らせます。どの回のどこが問題かは、下の言葉に書いてください。主催には、誰が通報したかは伝わりません。",
+  heading: t.reportStudio,
+  lead: t.reportStudioLead,
 };
 
 /** 感想の通報の言葉 (#535)。主催は消せるが、繰り返す相手を運営に知らせるために通報もできる。 */
 export const FEEDBACK_REPORT_WORDING: ReportWording = {
-  heading: "この感想を通報する",
-  lead: "利用規約に反すると思う感想を運営に知らせます。書いた人には、誰が通報したかは伝わりません。",
+  heading: t.reportFeedback,
+  lead: t.reportFeedbackLead,
 };
 
 export class ReportDialog {
@@ -121,10 +121,7 @@ export class ReportDialog {
     const checked = this.#dialog.querySelector<HTMLInputElement>(
       'input[name="report-reason"]:checked'
     );
-    const value = checked?.value;
-    return (
-      REPORT_REASONS.find((reason) => reason.value === value)?.value ?? null
-    );
+    return REPORT_REASONS.find((reason) => reason === checked?.value) ?? null;
   }
 
   #reset(): void {
@@ -139,7 +136,7 @@ export class ReportDialog {
     this.#done.hidden = true;
     this.#send.hidden = false;
     this.#send.disabled = true;
-    this.#cancel.textContent = "やめる";
+    this.#cancel.textContent = t.cancel;
   }
 
   async #submit(): Promise<void> {
@@ -147,14 +144,14 @@ export class ReportDialog {
     if (this.#busy || reason === null) return;
     this.#busy = true;
     this.#send.disabled = true;
-    this.#send.textContent = "送っています…";
+    this.#send.textContent = t.reportSending;
     this.#error.textContent = "";
     let failure: string | null;
     try {
       failure = await this.#sender(reason, this.#note.value);
     } finally {
       this.#busy = false;
-      this.#send.textContent = "通報する";
+      this.#send.textContent = t.reportSend;
     }
     if (failure !== null) {
       this.#error.textContent = failure;
@@ -165,7 +162,7 @@ export class ReportDialog {
     this.#form.hidden = true;
     this.#done.hidden = false;
     this.#send.hidden = true;
-    this.#cancel.textContent = "閉じる";
+    this.#cancel.textContent = t.close;
   }
 
   #build(): HTMLDialogElement {
@@ -183,7 +180,7 @@ export class ReportDialog {
     const reasons = document.createElement("fieldset");
     reasons.className = "app-field report-reasons";
     const legend = document.createElement("legend");
-    legend.textContent = "理由";
+    legend.textContent = t.reportReason;
     reasons.appendChild(legend);
     for (const reason of REPORT_REASONS) {
       const label = document.createElement("label");
@@ -191,23 +188,25 @@ export class ReportDialog {
       const input = document.createElement("input");
       input.type = "radio";
       input.name = "report-reason";
-      input.value = reason.value;
+      input.value = reason;
       input.addEventListener("change", () => {
         this.#send.disabled = this.#busy;
       });
       label.appendChild(input);
-      label.appendChild(document.createTextNode(reason.label));
+      label.appendChild(
+        document.createTextNode(reportReasonLabel(reason, pageLocale()))
+      );
       reasons.appendChild(label);
     }
 
     const noteLabel = document.createElement("label");
     noteLabel.className = "app-field";
-    noteLabel.textContent = "運営への言葉 (任意)";
+    noteLabel.textContent = t.reportNote;
     this.#note.id = "report-note";
     this.#note.className = "field";
     this.#note.maxLength = REPORT_NOTE_MAX_LENGTH;
     this.#note.rows = 3;
-    this.#note.placeholder = "どこが問題か、分かる範囲で";
+    this.#note.placeholder = t.reportNoteHint;
     noteLabel.appendChild(this.#note);
 
     this.#form.appendChild(lead);
@@ -216,8 +215,7 @@ export class ReportDialog {
 
     this.#done.className = "app-note";
     this.#done.id = "report-done";
-    this.#done.textContent =
-      "通報を受け付けました。運営が確認します。お知らせいただきありがとうございます。";
+    this.#done.textContent = t.reportDone;
     this.#done.hidden = true;
 
     this.#error.className = "app-dialog-error";
@@ -229,13 +227,13 @@ export class ReportDialog {
 
     this.#cancel.type = "button";
     this.#cancel.className = "button";
-    this.#cancel.textContent = "やめる";
+    this.#cancel.textContent = t.cancel;
     this.#cancel.addEventListener("click", () => this.#dialog.close());
 
     this.#send.type = "button";
     this.#send.id = "report-confirm";
     this.#send.className = "button button-primary app-dialog-proceed";
-    this.#send.textContent = "通報する";
+    this.#send.textContent = t.reportSend;
     this.#send.disabled = true;
     this.#send.addEventListener("click", () => void this.#submit());
 

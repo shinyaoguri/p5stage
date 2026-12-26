@@ -10,7 +10,7 @@ export const GET: APIRoute = async ({ params, request, url }) => {
   if (!access) return jsonError(404, "not_found");
   // 本人の退避 (download) は、保存済みの設定をそのまま渡す。
   const unsupported =
-    !download && refuseUnsupported(access.stage.requiredFeature, "ステージ");
+    !download && refuseUnsupported(access.stage.requiredFeature, "stage");
   if (unsupported) return unsupported;
   const response = json(access.stage);
   if (download)

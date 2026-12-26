@@ -30,9 +30,6 @@ export const LICENSE_NAME = "Creative Commons Attribution 4.0 International";
 /** ライセンスの本文がある URL。全文を Gist に書かない代わりに指す。 */
 export const LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
 
-/** 外で何をしてよいかを平易な文で (#395)。 */
-export const LICENSE_PLAIN = "クレジットを残せば、外でも自由に使える";
-
 /** `LICENSE` に書く派生元 (直接の親と、さらに上流の作品) の事実。 */
 export interface LicenseFileSource {
   /** 派生元の作者 (GitHub の login)。 */

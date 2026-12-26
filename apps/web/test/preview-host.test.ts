@@ -29,6 +29,7 @@ beforeEach(() => {
   sent = [];
   targets = [];
   vi.stubGlobal("document", {
+    documentElement: { lang: "ja" },
     visibilityState: "visible",
     createElement: () => {
       const attributes = new Map<string, string>();

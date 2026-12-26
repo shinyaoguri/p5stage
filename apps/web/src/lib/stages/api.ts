@@ -47,7 +47,7 @@ export async function writer(
       })
     )
       return jsonError(403, "forbidden", "持ち主だけが編集できます");
-    const unsupported = refuseUnsupported(stage.requiredFeature, "ステージ");
+    const unsupported = refuseUnsupported(stage.requiredFeature, "stage");
     if (unsupported) return unsupported;
   }
   return session.user.id;
@@ -73,7 +73,7 @@ export async function save(request: Request, url: URL, id?: string) {
   const from = id === undefined ? url.searchParams.get("from") : null;
   const source = from === null ? null : await getStage(env.DB, from);
   const required = source?.requiredFeature ?? null;
-  const unsupported = refuseUnsupported(required, "ステージ");
+  const unsupported = refuseUnsupported(required, "stage");
   if (unsupported) return unsupported;
   const bytes = await readBodyLimited(request, SCENE_BYTES);
   if (!bytes)

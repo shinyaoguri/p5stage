@@ -44,16 +44,20 @@ import {
   resolveSketchContent,
 } from "../../lib/sketches/delivery";
 import { LIVE_HIDDEN, withoutLive } from "../../lib/sketches/edit-visibility";
+import { siteMessages } from "../../lib/i18n/site";
+import { sketchMessages } from "../../lib/i18n/sketch";
 import { isSketchId } from "../../lib/sketches/id";
 import { historySubject } from "../../lib/sketches/older-revisions";
-import { loadRelatedShelves } from "../../lib/sketches/related";
+import {
+  loadRelatedShelves,
+  type RelatedShelfKind,
+} from "../../lib/sketches/related";
 import { cachedData } from "../../lib/http/read-cache";
 import { readPrivacyVersion } from "../../lib/legal/config";
 import { listRevisions, shownAt } from "../../lib/sketches/revision-log";
 import { faceOf, latestAsFace } from "../../lib/sketches/sketch";
 import {
   describeParent,
-  UNLISTED_NOTE,
   type SketchAbout,
 } from "../../lib/sketches/sketch-about";
 import {
@@ -76,6 +80,9 @@ import {
 } from "../../lib/stats/research";
 
 export const prerender = false;
+
+const { locale } = Astro.locals;
+const t = sketchMessages(locale);
 
 const login = Astro.params.login ?? "";
 const id = Astro.params.id ?? "";
@@ -359,7 +366,7 @@ const pastCreatedAt =
 const pastSource =
   past !== null && past.kind === "ready" ? past.source : "copy";
 /** 札の言い方。シークバーで版を動かすと `sketch-view.ts` が同じ言い方で書き換える (#702)。 */
-const pastSourceLabel = pastSource === "gist" ? "の版" : "のコピー";
+const pastSourceLabel = pastSource === "gist" ? t.fromGist : t.fromCopy;
 
 /**
  * ライブの印 (#205 / ADR 0037)。作者がいまエディタで開いている作品。
@@ -409,16 +416,28 @@ if (statsEndpoint !== null && statsOrigin !== null) {
   Astro.locals.researchStatsOrigin = statsOrigin;
 }
 
+/** 関連作品の棚の見出し。 */
+const shelfHeading = (kind: RelatedShelfKind): string => {
+  switch (kind) {
+    case "derivatives":
+      return t.relatedRemixes;
+    case "owner":
+      return t.relatedOwner(sketch.ownerLogin);
+    case "tag":
+      return t.relatedTag;
+  }
+};
+
 const betaHref = betaUrl(Astro.url.href);
 
 /** 中身が出せないときに、閲覧者へ見せる説明。 */
 const notice = (() => {
   if (past !== null) {
     // 台帳にあるのにコピーが読めない。埋め直せるのは今の版だけ (ADR 0016)。
-    if (past.kind === "gone") return "この版の中身は残っていません。";
+    if (past.kind === "gone") return t.gone;
     // Gist から取る版が今は取れない (#701)。最新の中身をその版として出さない。
     if (past.kind === "unavailable") {
-      return `今はこの版を開けません (${past.reason})。`;
+      return t.pastUnavailable(past.reason);
     }
     return null;
   }
@@ -429,21 +448,21 @@ const notice = (() => {
     case "ready":
       return null;
     case "needs_beta":
-      return `${needsBetaMessage("作品")}。`;
+      return needsBetaMessage("sketch", locale);
     case "unsaved":
-      return "この作品はまだ保存されていません。";
+      return t.unsavedSketch;
     case "deleted":
       // 凍結した作品のうち、配れるコピーも無いもの。札が事情を言うので中身の欠落だけ伝える。
-      return "この作品の中身は残っていません。";
+      return t.contentGone;
     case "unavailable":
-      return `いま中身を表示できません (${content.reason})。`;
+      return t.contentUnavailable(content.reason);
   }
 })();
 ---
 
 <BaseLayout
   title={`${sketch.title} | p5stage`}
-  description={sketch.description || `${sketch.ownerLogin} の p5.js スケッチ`}
+  description={sketch.description || t.description(sketch.ownerLogin)}
   noindex={sketch.visibility === "unlisted" || past !== null}
   canonical={canonicalUrl}
   image={thumbnailUrl}
@@ -487,7 +506,7 @@ const notice = (() => {
           1 枚に重ねる)、コード・分ける・全画面を「表示」のメニュー 1 つにまとめる。 */}
     <header class="sketch-bar">
       <div class="sketch-bar-start">
-        <BarLogo label="p5stage (トップへ)" markOnly />
+        <BarLogo label={siteMessages(locale).home} markOnly />
 
         <div class="sketch-bar-work">
           <h1 class="sketch-title" title={sketch.title}>
@@ -509,10 +528,10 @@ const notice = (() => {
           {/* 作者がこのページで公開範囲を変えたら JS が出し入れする (#711 — sketch-share.ts) */}
           <span
             class="sketch-unlisted"
-            title={UNLISTED_NOTE}
+            title={t.unlistedNote}
             hidden={sketch.visibility === "public"}
           >
-            限定公開
+            {t.unlisted}
           </span>
           {/* ライブの印 (#205 / ADR 0037)。琥珀の点 (点滅) と人数だけで示し、画面の縁は
             塗らない (作品の色を邪魔しない)。器を置くのは追従していて、ライブにできる
@@ -520,11 +539,8 @@ const notice = (() => {
             `data-broadcasting` (SSR が `live_since` から入れ、チャネルの知らせで JS が
             上書きする — このページは共有キャッシュで最大 60 秒古い)。 */}
           {broadcastable && (
-            <p
-              class="sketch-broadcast"
-              title="作者がいまエディタで書いています。保存のたびにこのページも進みます"
-            >
-              ライブ
+            <p class="sketch-broadcast" title={t.liveMarkNote}>
+              {t.liveMark}
               {/* 今見ている数 (#205 第 4 段)。HTML には数を載せない — 共有キャッシュで
                 古くなる値で、チャネルの知らせ (`sketch-view.ts`) が埋める */}
               <span class="sketch-broadcast-viewers" role="img" hidden>
@@ -538,7 +554,7 @@ const notice = (() => {
             ボタンへの差し替えは、ログインしていて作者でない人にだけ JS が行う */}
         <span class="sketch-like" id="sketch-like">
           <Fragment set:html={ICONS.heart} />{" "}
-          <span class="sketch-like-label">いいね</span>{" "}
+          <span class="sketch-like-label">{t.likes}</span>{" "}
           <span data-like-count>{sketch.likeCount}</span>
         </span>
         {/* ログインしている人にだけ出る操作 (派生・エディタで開く — #43 / Phase 4-3)。
@@ -597,7 +613,7 @@ const notice = (() => {
       <div class:list={["sketch-view", { "has-stage": hasStage }]}>
         {hasStage && <div class="sketch-stage" id="stage" />}
         <section class="sketch-code">
-          <h2 class="sketch-code-heading">コード</h2>
+          <h2 class="sketch-code-heading">{t.code}</h2>
           {/* タブは JS が作る。中身は最初から DOM にあるので、JS 無しでも読める */}
           <div class="sketch-tabs" id="sketch-tabs" />
           {/* 中身は set:text で 1 要素に閉じる。子要素を挟むと整形が要素の間に
@@ -633,25 +649,20 @@ const notice = (() => {
         どれも 1 行で、全文は title が持つ。 */}
     <div class="sketch-states">
       {frozen && (
-        <p
-          class="sketch-card sketch-frozen"
-          role="status"
-          title="この作品の元になった Gist は GitHub 上で削除されました。この作品はこれ以上更新されません。"
-        >
-          元の Gist は GitHub
-          上で削除されました。この作品はこれ以上更新されません。
+        <p class="sketch-card sketch-frozen" role="status" title={t.frozen}>
+          {t.frozen}
         </p>
       )}
       {originError !== null ? (
         <p class="sketch-card sketch-notice" title={originError}>
-          実行環境のオリジン設定が不正です: {originError}
+          {t.originError(originError)}
         </p>
       ) : (
         notice !== null && (
           <p class="sketch-card sketch-notice" title={notice}>
             {notice}
             {!supported && betaHref !== null && (
-              <a href={betaHref}>Beta で開く</a>
+              <a href={betaHref}>{t.openInBeta}</a>
             )}
           </p>
         )
@@ -664,20 +675,19 @@ const notice = (() => {
           id="sketch-past"
           hidden={past === null}
         >
-          {/* 「。」の前に空白を入れない (改行を挟むと空白 1 つとして描かれる) */}
           {past === null || past.kind === "ready" ? (
             <span>
-              過去の版を見ています (<LocalTime value={pastCreatedAt} />{" "}
-              <span class="sketch-past-source">{pastSourceLabel}</span>)。
+              {t.viewingPast} (<LocalTime value={pastCreatedAt} />{" "}
+              <span class="sketch-past-source">{pastSourceLabel}</span>)
             </span>
           ) : (
-            "過去の版を見ています。"
+            <span>{t.viewingPast}</span>
           )}
           <a
             id="sketch-past-latest"
             href={sketchPath(sketch.ownerLogin, sketch.id)}
           >
-            最新へ
+            {t.toLatest}
           </a>
         </p>
       )}
@@ -691,7 +701,7 @@ const notice = (() => {
     {/* 履歴と関連作品 (#712 / ADR 0110 決定 3)。どちらも帯の「情報」から開く右のドロワーで、
         中身が無ければ器ごと置かない (「情報」にも項目が出ない)。 */}
     {revisions.length > 1 && (
-      <SketchDrawer id="sketch-history" heading="履歴">
+      <SketchDrawer id="sketch-history" heading={t.history}>
         {/* ただのリンクなので JS 無しでも辿れる。JS が動けばシークバー (#399) が
             `data-revision` / `data-created-at` を読み、押すとその場で版を差し替える
             (scripts/sketch/history-list.ts)。 */}
@@ -718,7 +728,9 @@ const notice = (() => {
                 >
                   <LocalTime value={shownAt(entry)} />
                   <code>{entry.revision.slice(0, 7)}</code>
-                  {isCurrent && <span class="sketch-history-tag">最新</span>}
+                  {isCurrent && (
+                    <span class="sketch-history-tag">{t.latest}</span>
+                  )}
                 </a>
               </li>
             );
@@ -727,14 +739,14 @@ const notice = (() => {
       </SketchDrawer>
     )}
     {related.length > 0 && (
-      <SketchDrawer id="sketch-related" heading="関連作品">
+      <SketchDrawer id="sketch-related" heading={t.related}>
         {related.map((shelf) => (
           <section class="related-shelf" data-related={shelf.kind}>
             <div class="related-shelf-head">
-              <h3 class="related-shelf-heading">{shelf.heading}</h3>
+              <h3 class="related-shelf-heading">{shelfHeading(shelf.kind)}</h3>
               {shelf.moreHref !== null && (
                 <a class="related-shelf-more" href={shelf.moreHref}>
-                  すべて見る
+                  {t.seeAll}
                 </a>
               )}
             </div>

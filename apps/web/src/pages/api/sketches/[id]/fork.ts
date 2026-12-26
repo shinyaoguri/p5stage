@@ -159,7 +159,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
   // 作者込みで引く。子の `LICENSE` に元の作者を書く。
   const parent = await getSketchWithOwner(env.DB, id);
   if (parent === null) return notFound();
-  const unsupported = refuseUnsupported(parent.requiredFeature, "作品");
+  const unsupported = refuseUnsupported(parent.requiredFeature, "sketch");
   if (unsupported !== null) return unsupported;
 
   // まだ中身が書き出されていない作品には、複製する先がない。
