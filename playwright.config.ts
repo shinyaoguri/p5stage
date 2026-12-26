@@ -214,6 +214,11 @@ const SEED_BLOBS = [
     "7d7e41d5f4c76f3e3fd8d8c0793726ed5d7d0e40d91207d94a95fd28dd1b5c91",
     "dot-green.png",
   ],
+  // 外形監視が本番に置いている 1×1 の画像 (`e2e/monitoring.spec.ts`)
+  [
+    "8663ea37723367df90f2e5eb5bbc3b8c662713ab34829940578630604d508cc0",
+    "monitor-probe.png",
+  ],
 ]
   .map(
     ([sha256, file]) =>

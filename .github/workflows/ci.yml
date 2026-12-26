@@ -130,6 +130,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-playwright
 
+      # 外形監視の今の設定。このサイトに当てて、食い違う変更を止める (e2e/monitoring.spec.ts / #1302)
+      - uses: actions/checkout@v7
+        with:
+          repository: shinyaoguri/p5stage-status
+          path: .p5stage-status
+          sparse-checkout: scripts
+          persist-credentials: false
+
       # サーバ (両アプリの wrangler dev) の起動は playwright.config.ts が受け持つ。
       # テストの揺れは Playwright の retries (CI は 1) が受け持つ。main の push だけは、それでも
       # 落ちたテストを下の「落ちたテストだけ回し直す」でもう一度確かめる (#601 / ADR 0104)。
@@ -138,6 +146,8 @@ jobs:
       - name: E2E
         id: e2e
         continue-on-error: ${{ github.event_name == 'push' }}
+        env:
+          P5STAGE_STATUS_DIR: ${{ github.workspace }}/.p5stage-status
         run: npm run test:e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       # 揺れ (retries の再試行で通ったテスト) と失敗を数えて残す (#601)。ジョブが green でも揺れは

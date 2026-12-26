@@ -288,6 +288,10 @@ CDN に届かない環境でも同じ結果になるよう、既定のスケッ�
 project `p5-cdn` の `e2e/p5-cdn.spec.ts` だけが外へ出て確かめるので、CDN が壊れたときや手元がオフラインのときに
 落ちるのはこの 2 件だけになる。
 
+外形監視 (p5stage-status) の今の設定と食い違っていないかは `e2e/monitoring.spec.ts` が見る (#1302)。CI は監視の
+リポジトリを checkout して渡す。手元では、取得した場所を `P5STAGE_STATUS_DIR` に渡したときだけ走る。落ちたら
+[operations.md の手順](operations.md#外形監視と食い違う変更をする-1302--adr-0050) で直す。
+
 E2E のポートは全 worktree で共通なので、**同時に回せるのは 1 つの worktree だけ** (#278)。
 回している間は git の共通ディレクトリに `p5stage-e2e.lock` を持ち、別の worktree が
 始めると終わるまで待つ (最長 30 分)。落ちた実行が残したロックは、持ち主のプロセスが
