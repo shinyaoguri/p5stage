@@ -1,3 +1,4 @@
+import { localePath, type PageLocale } from "../i18n/locale";
 import { isGitHubLogin, sketchPath } from "../sketches/content";
 import { isSketchId } from "../sketches/id";
 import { LICENSE_SHORT_NAME, LICENSE_URL } from "../sketches/license";
@@ -28,7 +29,30 @@ function prefersMarkdown(accept: string): boolean {
   return markdown > 0 && markdown >= (html ?? text ?? any ?? 0);
 }
 
-export const SITE_GUIDE = `# p5stage
+/** エージェント向けの案内。リンクも、読んだ言語の画面を指す。 */
+export function siteGuide({ locale, base }: PageLocale): string {
+  const editor = `https://p5stage.org${localePath(base, "/edit")}`;
+  return locale === "en"
+    ? `# p5stage
+
+p5stage is a place to write, run and share p5.js sketches in the browser.
+A sketch's page shows it running next to its code, its past revisions and live coding.
+In studios, people in a class or workshop bring their sketches together.
+
+## Usage
+
+- Start in the [editor](${editor}) without logging in.
+- Log in with GitHub to save sketches to your own Gists.
+- Viewing public sketches doesn't require logging in.
+- Add /ja before the path for the Japanese page.
+
+## For agents
+
+Request a sketch URL the user gave you with Accept: text/markdown.
+It returns the title, author, description and license of a publicly listed sketch.
+Please don't crawl listings or bulk-download code or past revisions.
+`
+    : `# p5stage
 
 p5stage は、ブラウザで p5.js のスケッチを書き、動かし、共有できるサービスです。
 作品ページでは実行結果とコードを見比べ、過去の版やライブ制作の様子を見られます。
@@ -36,7 +60,7 @@ p5stage は、ブラウザで p5.js のスケッチを書き、動かし、共�
 
 ## 使い方
 
-- [エディタ](https://p5stage.org/edit)でログインせずに制作を始められます。
+- [エディタ](${editor})でログインせずに制作を始められます。
 - GitHub でログインすると、作品を自分の Gist に保存できます。
 - 公開作品の閲覧にログインは要りません。
 
@@ -46,6 +70,7 @@ p5stage は、ブラウザで p5.js のスケッチを書き、動かし、共�
 公開一覧に載る作品の題、作者、説明、ライセンスを返します。
 一覧の巡回、コードや過去の版の一括取得は控えてください。
 `;
+}
 
 const CACHE_SECONDS = 60;
 export const MARKDOWN_RATE_PERIOD = 60;
@@ -66,13 +91,18 @@ function plain(text: string): string {
     .replace(/[\\*_`[\]<>#]/g, "\\$&");
 }
 
-function renderSummary(summary: PublicSketchSummary): string {
+function renderSummary(
+  summary: PublicSketchSummary,
+  { locale }: PageLocale
+): string {
+  const [author, license] =
+    locale === "en" ? ["By", "License"] : ["作者", "ライセンス"];
   return (
     [
       "# " + plain(summary.title),
-      "作者 @" + summary.login,
+      `${author} @${summary.login}`,
       plain(summary.description),
-      "ライセンス [" + LICENSE_SHORT_NAME + "](" + LICENSE_URL + ")",
+      `${license} [${LICENSE_SHORT_NAME}](${LICENSE_URL})`,
     ]
       .filter(Boolean)
       .join("\n\n") + "\n"
@@ -146,6 +176,7 @@ async function readSummary(
 export async function negotiatePage(
   request: Request,
   url: URL,
+  page: PageLocale,
   next: () => Promise<Response>,
   sources: SummarySources
 ): Promise<Response> {
@@ -167,7 +198,7 @@ export async function negotiatePage(
   }
 
   if (url.pathname === "/")
-    return markdown(request, SITE_GUIDE, "public, max-age=3600");
+    return markdown(request, siteGuide(page), "public, max-age=3600");
   if (url.searchParams.has("rev")) return unavailable(406);
 
   const match = /^\/(?:@([^/]+)|s)\/([^/]+)\/?$/.exec(url.pathname);
@@ -187,5 +218,5 @@ export async function negotiatePage(
       },
     });
   }
-  return markdown(request, renderSummary(summary), "no-store");
+  return markdown(request, renderSummary(summary, page), "no-store");
 }

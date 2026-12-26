@@ -15,8 +15,16 @@
  * 停止の仕組みは持たない (公表で扱う — 決定 2)。
  */
 
+import { splitLocale } from "../i18n/locale";
+
 /** 読み込むページのパス。ここに無いページには載せない (ADR 0126 決定 2)。 */
 export const WEB_ANALYTICS_PATHS: readonly string[] = ["/", "/explore"];
+
+/** ブラウザから見たパスが対象か。日本語の画面 (`/ja/`・`/ja/explore`) も同じページとして扱う。 */
+function isAnalyticsPath(pathname: string): boolean {
+  const page = splitLocale(pathname);
+  return page !== null && WEB_ANALYTICS_PATHS.includes(page.pathname);
+}
 
 /** ビーコンの配信元 (CSP の `script-src` に足す)。 */
 export const WEB_ANALYTICS_SCRIPT_ORIGIN =
@@ -90,7 +98,7 @@ export function webAnalyticsReferrerAllowed(
   if (hasQueryOrFragment(referrer)) return false;
   if (from.username !== "" || from.password !== "") return false;
   if (from.origin === page.origin) {
-    return WEB_ANALYTICS_PATHS.includes(from.pathname);
+    return isAnalyticsPath(from.pathname);
   }
   const host = page.hostname;
   if (from.hostname === host || from.hostname.endsWith(`.${host}`)) {
@@ -115,7 +123,7 @@ export function webAnalyticsAllowed(input: {
   }
   if (hasQueryOrFragment(input.href)) return false;
   if (page.username !== "" || page.password !== "") return false;
-  if (!WEB_ANALYTICS_PATHS.includes(page.pathname)) return false;
+  if (!isAnalyticsPath(page.pathname)) return false;
   return webAnalyticsReferrerAllowed(input.referrer, page);
 }
 

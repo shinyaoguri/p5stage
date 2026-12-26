@@ -65,7 +65,7 @@ export function sampleTemplate(p5Version: string): Record<string, string> {
   const cdn = `https://cdn.jsdelivr.net/npm/p5@${p5Version}/lib/p5.min.js`;
   return {
     "index.html": `<!doctype html>
-<html lang="ja">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <title>sketch</title>
@@ -84,7 +84,7 @@ body {
   overflow: hidden;
 }
 
-/* キャンバスを画面の中央に置く。左上に置くならこの body の指定を消す */
+/* Center the canvas. Remove this rule to place it at the top left */
 body {
   display: grid;
   place-items: center;

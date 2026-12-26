@@ -39,12 +39,12 @@ describe("既定テンプレートの配置", () => {
     expect(css).toMatch(/canvas\s*\{[^}]*display:\s*block;/);
   });
 
-  it("過去のテンプレートは style.css 以外を今と共有する", () => {
+  it("過去のテンプレートは、ファイルの構成が今と同じで中身が違う", () => {
     for (const past of PAST_DEFAULT_SKETCH_FILES) {
       expect(Object.keys(past).sort()).toEqual(
         Object.keys(DEFAULT_SKETCH_FILES).sort()
       );
-      expect(past["style.css"]).not.toBe(css);
+      expect(past).not.toEqual(DEFAULT_SKETCH_FILES);
     }
   });
 });

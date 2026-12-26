@@ -137,6 +137,36 @@ test.describe("英語を既定にした環境", () => {
     }
   });
 
+  test("規約・プライバシーポリシー・支援のページは、同じ版を両方の言語で出す", async ({
+    page,
+  }) => {
+    for (const { path, version, original } of [
+      { path: "/terms", version: "#terms-version", original: true },
+      { path: "/privacy", version: "#privacy-version", original: true },
+      { path: "/sponsor", version: null, original: false },
+    ]) {
+      await page.goto(path);
+      await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      expect(await untranslated(page), path).toEqual([]);
+      const effective = version && (await page.locator(version).textContent());
+      const headings = await page.locator("main :is(h2, h3, li)").count();
+      if (original) {
+        // 英語は参考の翻訳で、正文の日本語へ移れる。
+        await page.getByRole("link", { name: "Japanese version" }).click();
+        await expect(page).toHaveURL(`/ja${path}`);
+        await expect(page.locator("#legal-original")).toContainText("正文です");
+      } else {
+        await page.goto(`/ja${path}`);
+      }
+      await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+      if (version)
+        await expect(page.locator(version)).toHaveText(effective ?? "");
+      // 片方だけを直すと、条や項目の数が食い違う。
+      await expect(page.locator("main :is(h2, h3, li)")).toHaveCount(headings);
+      expect(await strayLinks(page), path).toEqual([]);
+    }
+  });
+
   test("作品ページは、操作のダイアログまで英語だけで出る", async ({ page }) => {
     for (const path of [
       SKETCH,

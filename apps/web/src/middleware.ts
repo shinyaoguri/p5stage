@@ -314,7 +314,7 @@ async function serveWeb(
   if (url.pathname === "/llms.txt") return render();
   return (
     legacyRedirect(request, url) ??
-    negotiatePage(request, url, render, {
+    negotiatePage(request, url, requestedLocale(request), render, {
       cache: (caches as unknown as { readonly default: Cache }).default,
       limiter: env.MARKDOWN_RATE_LIMITER,
       load: (id) => getPublicSketchSummary(env.DB, id),
