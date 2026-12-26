@@ -151,7 +151,7 @@ test("作業中の画像が開いたままのコレクションのページに�
     await page.clock.runFor(REFRESH_MS);
     await expect(tile).toHaveAttribute("data-working");
     await expect(frame).toBeVisible();
-    await expect(tile.locator("[data-live-frame-at]")).toContainText("の画像");
+    await expect(tile.locator("[data-live-frame-at]")).toContainText(/\d:\d\d/);
     expect(await frameColor(page, title)).toEqual(RED);
 
     // 公開作品でも、配るのは所属者だけ。
