@@ -22,6 +22,7 @@ export interface DailyJobs {
   readonly sealIdleEdits: () => Promise<unknown>;
   readonly sweepLiveFrames: () => Promise<unknown>;
   readonly wakeStalledSyncs: () => Promise<unknown>;
+  readonly purgeExpiredSessions: () => Promise<unknown>;
   readonly purgeResolvedReports: () => Promise<unknown>;
   readonly sweepDeletedSketches: () => Promise<unknown>;
   readonly runAssetGc: () => Promise<{ readonly backfillDone: boolean }>;
@@ -76,6 +77,8 @@ export async function runDailyJobs(
   await run("live-frames", jobs.sweepLiveFrames);
   // Gist へ送られずに残った版 (#982 / ADR 0153)。作者の DO を起こすだけの軽いジョブ。
   await run("gist-sync-stalled", jobs.wakeStalledSyncs);
+  // 期限の切れたセッション (#1284)。次の通報と同じく、D1 の DELETE 数本だけの軽いジョブ。
+  await run("session-retention", jobs.purgeExpiredSessions);
   // 片付けてから 90 日たった通報 (#899 / ADR 0138)。D1 の DELETE 数本だけの軽いジョブで、
   // R2 を走査する回収に押し出されないよう、その前に置く。
   await run("report-retention", jobs.purgeResolvedReports);

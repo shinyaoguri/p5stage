@@ -16,6 +16,7 @@ const ORDER: readonly JobName[] = [
   "sealIdleEdits",
   "sweepLiveFrames",
   "wakeStalledSyncs",
+  "purgeExpiredSessions",
   "purgeResolvedReports",
   "sweepDeletedSketches",
   "runAssetGc",
@@ -55,6 +56,7 @@ function fakeJobs(
     sealIdleEdits: job("sealIdleEdits", undefined),
     sweepLiveFrames: job("sweepLiveFrames", undefined),
     wakeStalledSyncs: job("wakeStalledSyncs", undefined),
+    purgeExpiredSessions: job("purgeExpiredSessions", undefined),
     purgeResolvedReports: job("purgeResolvedReports", undefined),
     sweepDeletedSketches: job("sweepDeletedSketches", undefined),
     runAssetGc: job("runAssetGc", {

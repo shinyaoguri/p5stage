@@ -21,6 +21,7 @@ import { devGate, markDevResponse } from "./lib/release/dev-gate";
 import { sweepLiveFrames } from "./lib/live/live-frame-store";
 import { sweepLiveLeftovers } from "./lib/live/sweep";
 import { purgeResolvedReports } from "./lib/moderation/retention";
+import { purgeExpiredSessions } from "./lib/session/retention";
 import { runOrphanGistGc } from "./lib/sketches/orphan-gists";
 import { wakeStalledSyncs } from "./lib/sketches/gist-sync-queue";
 import { runRevisionRetention } from "./lib/sketches/revision-retention";
@@ -58,7 +59,7 @@ export default {
   },
 
   /**
-   * 定期実行。今のところ 15 個 (5 は 5a と 5b の 2 つ)。
+   * 定期実行。今のところ 16 個 (5 は 5a と 5b の 2 つ)。
    *
    * **どのジョブも、投げても後ろを止めない** (#216)。ジョブごとに失敗を捕捉してログに
    * 残し、次へ進む (`lib/cron/daily.ts`)。下の順序の縛り (3 は 2 の、4 は 3 の後) は
@@ -82,6 +83,7 @@ export default {
    * 12. 片付けてから 90 日たった通報の回収 (#899 / ADR 0138)
    * 13. 消し損ねた作業中だけの画像の回収 (#919 / ADR 0144)
    * 14. Gist へ送られずに残った版のある作者の DO を起こす (#982 / ADR 0153)
+   * 15. 期限の切れたセッションの回収 (#1284)
    *
    * **0 を先に置く。** D1 の集計数本で終わる軽いジョブで、R2 を走査する 1〜3 の
    * 持ち時間に押し出されないようにするため。数えるのは回収の前の状態になるが、日次の
@@ -137,6 +139,9 @@ export default {
    * **14 は 13 の次に通す。** D1 のクエリ 1 つと、残っていた作者の DO への知らせだけの軽い
    * ジョブ。送るのは DO の側で、ここでは待たない。ふつうは 0 件。
    *
+   * **15 は 14 の次に通す。** 12 と同じく D1 の DELETE 数本 (5 クエリまで) だけの軽いジョブで、
+   * どの台帳にも依らない。
+   *
    * (8 の人気順のスコアの計算は、人気順ごと取り除いた — ADR 0051)
    *
    * **9 は最後に、ほかのジョブの進み具合を待たずに走らせる。** 見るのは今の版と派生した
@@ -162,6 +167,7 @@ export default {
       sealIdleEdits: () => sweepIdleEdits(Date.now()),
       sweepLiveFrames: () => sweepLiveFrames(env.CONTENT, Date.now()),
       wakeStalledSyncs: () => wakeStalledSyncs(Date.now()),
+      purgeExpiredSessions: () => purgeExpiredSessions(env.DB, Date.now()),
       purgeResolvedReports: () => purgeResolvedReports(env.DB, Date.now()),
       sweepDeletedSketches: () => sweepDeletedSketches(),
       runAssetGc: () => runAssetGc(Date.now()),
