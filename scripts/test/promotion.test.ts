@@ -253,6 +253,14 @@ describe("ワークフローの形", () => {
     expect(deploy.jobs.deploy.name).toBe(deployJobName("${{ inputs.sha }}"));
   });
 
+  it("本番の資格情報は Environment production のものを使う", () => {
+    expect(deploy.jobs.deploy.environment).toBe("production");
+    for (const name of readdirSync(".github/workflows")) {
+      if (["deploy.yml", "promote-production.yml"].includes(name)) continue;
+      expect(read(name), name).not.toContain("secrets.CLOUDFLARE_API_TOKEN");
+    }
+  });
+
   it("本番の D1 に触れる反映は、Beta と合わせて同時に 1 つ", () => {
     const queue = { group: "deploy-production", "cancel-in-progress": false };
     expect(deploy.jobs.deploy.concurrency).toEqual(queue);
