@@ -68,7 +68,8 @@ export interface LicenseFileSubject {
 }
 
 /** URL を書かない派生元の、URL の代わりの断り。 */
-const HIDDEN_SOURCE_URL = "(非公開または削除された作品のため URL は載せません)";
+const HIDDEN_SOURCE_URL =
+  "(URL omitted: not public or deleted / 非公開または削除された作品のため URL は載せません)";
 
 /** 派生元の中身を変えたことの表示。変えていなければ空。 */
 function changesLine(source: LicenseFileSource): string[] {
@@ -103,7 +104,7 @@ export function licenseFileContent(
     "",
     `Copyright (c) ${subject.authorLogin}`,
     `Author: ${subject.authorLogin} (https://github.com/${subject.authorLogin})`,
-    `Sketch: ${subject.url ?? "(限定公開の作品のため URL は載せません)"}`,
+    `Sketch: ${subject.url ?? "(URL omitted: unlisted sketch / 限定公開の作品のため URL は載せません)"}`,
   ];
 
   const [parent, ...earlier] = sources;

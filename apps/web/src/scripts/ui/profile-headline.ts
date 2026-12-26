@@ -20,7 +20,7 @@ import { profileMessages } from "../../lib/i18n/profile";
 
 import { startCardMotion } from "./card-motion";
 import { frameDialog } from "./dialog-frame";
-import { pageLocale } from "./page-locale";
+import { pageLocale, pagePath } from "./page-locale";
 import { showToast } from "./toast";
 
 /** 帯を入れる枠 (ProfileFrame.astro)。中身は帯か空。 */
@@ -52,7 +52,7 @@ export function renderHeadline(
 
   const link = document.createElement("a");
   link.className = "headline";
-  link.href = view.href;
+  link.href = pagePath(view.href);
 
   // 題が名前を持つので、絵は飾り。
   let picture: HTMLElement;

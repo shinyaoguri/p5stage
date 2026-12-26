@@ -75,7 +75,7 @@ describe("タイトルファイルの申告の行", () => {
 
   it("申告したら「作者の申告」と添えた 1 行を足す", () => {
     expect(titleFileContent("Waves", "collaborative")).toBe(
-      `${TITLE_FILE_MARKER}\n# Waves\n\np5stage sketch\n\nAI の関与: 共作 (作者の申告)\n`
+      `${TITLE_FILE_MARKER}\n# Waves\n\np5stage sketch\n\nAI use: Collaborative (stated by the author) / AI の関与: 共作 (作者の申告)\n`
     );
   });
 

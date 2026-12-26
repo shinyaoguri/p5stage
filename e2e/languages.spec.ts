@@ -1,8 +1,8 @@
 /**
  * 英語と日本語の URL (#1310 / ADR 0971)。
  *
- * 訳し終えるまで E2E の既定では閉じているので (`fixtures/release-context.ts`)、段階を開いた要求を
- * ヘッダーで送って確かめる。
+ * ほかの試験は日本語の画面だけの形で動かすので (`fixtures/release-context.ts`)、英語を既定にした本番の形は
+ * ここで、段階を開いた要求をヘッダーで送って確かめる。
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -74,6 +74,10 @@ function untranslated(page: Page): Promise<string[]> {
     const skipped = `script, style, [lang="ja"], ${authors}`;
     const work = document.querySelector(".sketch-title")?.textContent.trim();
     const found: string[] = [document.title.replace(work ?? "", "")];
+    // 作品ページの説明は作者が書いたもの。
+    if (work === undefined)
+      for (const meta of document.querySelectorAll("meta[content]"))
+        found.push(meta.getAttribute("content") ?? "");
     for (const element of document.body.querySelectorAll("*")) {
       if (element.closest(skipped) !== null) continue;
       for (const name of ["aria-label", "title", "placeholder", "alt"])
@@ -574,6 +578,38 @@ test.describe("英語を既定にした環境", () => {
     await search.getByRole("option").first().waitFor();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL("/ja/search?q=neon");
+  });
+
+  test("ログインした後にブラウザで足すリンクも、日本語のまま移る", async ({
+    page,
+  }) => {
+    await page.goto("/ja/edit");
+    const viewer = await loginAsFreshViewer(page, "/ja");
+    await page.locator("#terms-accept").click();
+    await expect(page).toHaveURL((url) => url.pathname === "/ja/edit");
+    await expectGeneration(page, 1);
+    await setProjectName(page, "月の海");
+    await page.locator("#save").click();
+    await expect(page.locator("#save")).toHaveAttribute(
+      "data-save-status",
+      "saved"
+    );
+    const id = new URL(page.url()).searchParams.get("sketch") ?? "";
+    const tagged = await page.request.patch(`/api/sketches/${id}`, {
+      headers: { Origin: WEB_ORIGIN },
+      data: { tags: ["neon"] },
+    });
+    expect(tagged.ok()).toBe(true);
+
+    await page.goto(`/ja/edit?sketch=${id}`);
+    await expect(page.locator("#sketch-info-tags a")).toHaveAttribute(
+      "href",
+      "/ja/tags/neon"
+    );
+    await expect(
+      page.locator(`a[href="/ja/@${viewer}"]`).first()
+    ).toBeAttached();
+    expect(await strayLinks(page)).toEqual([]);
   });
 
   test("転送先も同じ言語になる", async ({ request }) => {

@@ -234,6 +234,12 @@ export async function login(page: Page): Promise<void> {
   await expect(accountMenuToggle(page)).toBeVisible();
 }
 
+/** 利用規約への同意の画面か。英語と日本語 (`/ja/`) のどちらも。 */
+function isTermsAccept(url: string | URL): boolean {
+  const { pathname } = new URL(url, WEB_ORIGIN);
+  return pathname.replace(/^\/ja(?=\/)/, "") === TERMS_ACCEPT_PATH;
+}
+
 /** OAuth のコールバック。ここが返す 302 の行き先で、同意の画面を挟むかが分かる。 */
 const CALLBACK_PATH = "/api/auth/callback";
 
@@ -269,18 +275,17 @@ export async function completeLogin(
   // 同意の画面を挟まない経路では来ないまま終わるので、待ちの失敗は拾わずに捨てる。
   const termsPage = page.waitForResponse(
     (response) =>
-      new URL(response.url()).pathname === TERMS_ACCEPT_PATH &&
-      response.request().isNavigationRequest()
+      isTermsAccept(response.url()) && response.request().isNavigationRequest()
   );
   termsPage.catch(() => undefined);
   await start();
   const location = (await callback).headers()["location"] ?? "";
-  if (new URL(location, WEB_ORIGIN).pathname !== TERMS_ACCEPT_PATH) return;
+  if (!isTermsAccept(location)) return;
 
   const terms = await termsPage;
   if (terms.status() === 200) {
     await acceptOnTermsPage(page);
-    await page.waitForURL((url) => url.pathname !== TERMS_ACCEPT_PATH);
+    await page.waitForURL((url) => !isTermsAccept(url));
     return;
   }
   // 別の worker が先に同意を済ませた。同意の画面が送り返した先へ着くのを待つ。
@@ -313,7 +318,7 @@ export async function acceptOnTermsPage(page: Page): Promise<void> {
  */
 export async function acceptTermsWithoutScript(page: Page): Promise<void> {
   const current = new URL(page.url());
-  if (current.pathname !== TERMS_ACCEPT_PATH) return;
+  if (!isTermsAccept(current)) return;
   const response = await page.request.post("/api/terms/acceptances", {
     headers: { Origin: WEB_ORIGIN },
     data: { version: E2E_TERMS_VERSION },

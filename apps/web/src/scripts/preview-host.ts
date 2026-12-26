@@ -506,7 +506,10 @@ export class PreviewHost {
         // 両側のパーサが捨てるので、追加された機能が効かないだけで実行は通る。
         if (!isSupportedRunnerVersion(message.protocolVersion)) {
           this.#options.onError?.(
-            `実行環境のプロトコルが古すぎます (必要 ${MIN_RUNNER_PROTOCOL_VERSION} 以上 / 実行環境 ${message.protocolVersion})`
+            sketchMessages(pageLocale()).runnerTooOld(
+              MIN_RUNNER_PROTOCOL_VERSION,
+              message.protocolVersion
+            )
           );
           return;
         }
