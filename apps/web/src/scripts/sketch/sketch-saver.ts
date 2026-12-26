@@ -303,6 +303,15 @@ export interface SketchSaverOptions {
    */
   onTermsRequired?(version: string): void;
   /**
+   * 保存しようとして、ログインが切れたと断られた (#1264)。p5stage のセッションが切れたときと、
+   * セッションは生きたまま GitHub のトークンだけが無効になったとき。後者は画面がログイン中の
+   * ままなので、作者には言わないと分からない。
+   *
+   * 呼ぶ前に状態は `error` (理由は `message`) にしてある。`explicit` は、作者が保存を押した後か。
+   * 押したときは毎回、自動保存では次に保存できるまで 1 回だけ呼ぶ。
+   */
+  onLoginRequired?(message: string, explicit: boolean): void;
+  /**
    * 保存しようとして、編集元の版が今の版と違うと断られた (#664)。`currentRevision` は
    * 今の版。
    *
@@ -338,6 +347,7 @@ export class SketchSaver {
   readonly #onFrozen: SketchSaverOptions["onFrozen"];
   readonly #onListingHold: SketchSaverOptions["onListingHold"];
   readonly #onTermsRequired: SketchSaverOptions["onTermsRequired"];
+  readonly #onLoginRequired: SketchSaverOptions["onLoginRequired"];
   readonly #onConflict: SketchSaverOptions["onConflict"];
   readonly #journal: SketchSaverOptions["journal"];
 
@@ -436,6 +446,10 @@ export class SketchSaver {
    * 実行のたびに同意のダイアログが出直すことになる。下ろすのは `saveNow` だけ。
    */
   #termsBlocked = false;
+  /** 作者が保存を押して、まだ答えが返っていないか (#1264)。 */
+  #saveAsked = false;
+  /** ログインが切れたと知らせてから、まだ保存できていないか (#1264)。 */
+  #loginNotified = false;
   /**
    * GitHub のレート制限 (#705) か保存の上限 (#960) が明ける時刻。制限されていなければ null。
    *
@@ -456,6 +470,7 @@ export class SketchSaver {
     this.#onFrozen = options.onFrozen;
     this.#onListingHold = options.onListingHold;
     this.#onTermsRequired = options.onTermsRequired;
+    this.#onLoginRequired = options.onLoginRequired;
     this.#onConflict = options.onConflict;
     this.#journal = options.journal;
     this.#sketchId = options.sketchId ?? null;
@@ -893,6 +908,7 @@ export class SketchSaver {
     if (this.#gist === null) this.#creating ??= { meta };
     this.#held = false;
     this.#append(this.#getFiles(), true);
+    this.#saveAsked = true;
     // 食い違いを合わせていなければ、もう一度断られて同じ案内が出る。
     this.#conflicted = false;
     if (this.#rateLimited()) {
@@ -969,6 +985,7 @@ export class SketchSaver {
     if (this.#queue.length > 0) this.#journal?.leave();
     this.#queue = [];
     this.#creating = null;
+    this.#saveAsked = false;
     this.#held = false;
     this.#flushId = null;
     this.#lastSentAt = null;
@@ -1133,12 +1150,15 @@ export class SketchSaver {
           return "next";
         }
         const refused = group.find((run) => run.id === failure.runId);
-        return this.#refused(
+        const next = this.#refused(
           refused ?? group[0],
           response.status,
           failure,
           limited !== null
         );
+        if (response.status === 401) this.#requireLogin(failure.message);
+        else this.#saveAsked = false;
+        return next;
       }
 
       const body = (await response.json()) as {
@@ -1183,6 +1203,8 @@ export class SketchSaver {
     this.#gist = newerGist(this.#gist, gist);
     this.#creating = null;
     this.#retryDelay = RETRY_FIRST_MS;
+    this.#saveAsked = false;
+    this.#loginNotified = false;
     this.#savedAt = Date.now();
     // 着地に渡すのは、この版が送った中身 (#334)。
     this.#savedFiles = files;
@@ -1288,6 +1310,7 @@ export class SketchSaver {
         this.#requireTerms(failure.message, failure.termsVersion);
       } else {
         this.#fail(failure.message);
+        if (response.status === 401) this.#requireLogin(failure.message);
       }
       return null;
     }
@@ -1322,6 +1345,15 @@ export class SketchSaver {
     this.#termsBlocked = true;
     this.#fail(message);
     this.#onTermsRequired?.(version);
+  }
+
+  /** ログインが切れたと断られた (#1264)。状態に理由を出した後に呼ぶ。 */
+  #requireLogin(message: string): void {
+    const explicit = this.#saveAsked;
+    this.#saveAsked = false;
+    if (!explicit && this.#loginNotified) return;
+    this.#loginNotified = true;
+    this.#onLoginRequired?.(message, explicit);
   }
 
   /** GitHub のレート制限か保存の上限が明けるのを待っているか (#705 / #960)。 */
