@@ -51,6 +51,7 @@ import {
   betaJobName,
   deployedOn,
   promotionLink,
+  promotionTitle,
   // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
 } from "./promotion.mjs";
 
@@ -313,6 +314,8 @@ async function main() {
   }
   summary([
     `**Beta に出した。** Beta で確かめ終えたら、[この版を本番へ昇格する PR を作る](${promotionLink(REPO, sha, Number(env.GITHUB_RUN_ID))})。手順は docs/operations.md の「本番へ昇格する」。`,
+    "PR のタイトルは次のものにし、`no-issue` ラベルを付ける。タイトルの形が違うと CI が落ちる。",
+    "```\n" + promotionTitle(sha) + "\n```",
   ]);
 }
 

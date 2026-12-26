@@ -1,6 +1,7 @@
 /**
  * 本番への昇格 (#1250 / ADR 1250)。見るのは、**運営者が Beta で確かめた SHA のほかは本番に出ない**こと。
  */
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -24,16 +25,23 @@ type Input = {
     passed: (sha: string) => boolean;
   };
 };
-const { approve, onlyPromotion, parsePromotion, promotionFile, promotionLink } =
-  promotion as {
-    approve: (input: Input) => string;
-    onlyPromotion: (files: string[]) => boolean;
-    parsePromotion: (filename: string, text: string) => Promotion;
-    promotionFile: (
-      files: { filename: string; status: string }[]
-    ) => string | null;
-    promotionLink: (repo: string, sha: string, run: number) => string;
-  };
+const {
+  approve,
+  onlyPromotion,
+  parsePromotion,
+  promotionFile,
+  promotionLink,
+  promotionTitle,
+} = promotion as {
+  approve: (input: Input) => string;
+  onlyPromotion: (files: string[]) => boolean;
+  parsePromotion: (filename: string, text: string) => Promotion;
+  promotionFile: (
+    files: { filename: string; status: string }[]
+  ) => string | null;
+  promotionLink: (repo: string, sha: string, run: number) => string;
+  promotionTitle: (sha: string) => string;
+};
 
 const [A, B, C] = ["a", "b", "c"].map((c) => c.repeat(40)) as [
   string,
@@ -154,7 +162,13 @@ describe("昇格のファイル", () => {
     expect(
       parsePromotion(path(B), text.replace('""', '"保存と再表示"'))
     ).toEqual(record);
-    expect(query.get("message")).toMatch(/^chore\(release\): /);
+  });
+
+  it("Beta の run が出すタイトルは、PR のタイトルの検査を通る", () => {
+    const { status } = spawnSync("bash", ["scripts/check-pr-title.sh"], {
+      env: { ...process.env, PR_TITLE: promotionTitle(B) },
+    });
+    expect(status).toBe(0);
   });
 
   it("昇格のファイルだけのコミットを見分ける", () => {
