@@ -16,6 +16,10 @@ p5.js スケッチを書き、見せ、共有するプラットフォーム。�
 GitHub の Milestone が並べる (未完了の Issue は必ずどれかの Milestone に入れる)。
 Milestone の並びとその理由・原則は `docs/roadmap.md` (ADR 0074)。
 
+一般公開までの計画・進み具合・持ち主を待っていることは [#1304](https://github.com/shinyaoguri/p5stage/issues/1304)
+にまとめてある。複数のアカウントのエージェントが並行して進めているので、作業を選ぶ前に読み、そこに書かれた
+状態を変えたら該当する行を直す。#1304 自体は着手する Issue ではない。
+
 <!-- repo-core:begin sha256=db4c0334333a 生成物。直すのは shinyaoguri/claude-plugins の plugins/repo-standards/core/core.md -->
 ## 共通の核
 
