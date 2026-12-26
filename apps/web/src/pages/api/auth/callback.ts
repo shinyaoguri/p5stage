@@ -19,6 +19,7 @@ import {
   fetchViewer,
   GitHubOAuthError,
 } from "../../../lib/github/oauth";
+import { splitLocale } from "../../../lib/i18n/locale";
 import { afterLoginPath } from "../../../lib/legal/after-login";
 import { readTermsVersion } from "../../../lib/legal/config";
 import { pendingTermsVersion } from "../../../lib/legal/gate";
@@ -72,8 +73,19 @@ function redirect(path: string, cookies: readonly string[]): Response {
   return new Response(null, { status: 302, headers });
 }
 
-function fail(reason: Failure): Response {
-  return redirect(`${RETURN_PATH}?auth=${reason}`, CLEARED_ROUND_TRIP_COOKIES);
+/** 控えておいた戻り先。cookie の中身も外から来た値として扱い、送り出すときと同じ検査を通す。 */
+function returnToOf(request: Request, url: URL): string {
+  const stored = readCookie(request.headers.get("Cookie"), RETURN_TO_COOKIE);
+  return (
+    sanitizeReturnTo(decodeReturnToCookie(stored), trustedOrigins(url)) ??
+    RETURN_PATH
+  );
+}
+
+/** 失敗を知らせる画面へ。言語は、ログインを始めた画面に合わせる。 */
+function failurePath(reason: Failure, returnTo: string, url: URL): string {
+  const base = splitLocale(new URL(returnTo, url).pathname)?.base ?? "";
+  return `${base}${RETURN_PATH}?auth=${reason}`;
 }
 
 /** 控えに版があれば作者の送り手を起こす。失敗はログに残すだけ (日次の Cron が起こし直す)。 */
@@ -89,6 +101,10 @@ async function resumeGistSync(userId: number): Promise<void> {
 }
 
 export const GET: APIRoute = async ({ request, url }) => {
+  const returnTo = returnToOf(request, url);
+  const fail = (reason: Failure): Response =>
+    redirect(failurePath(reason, returnTo, url), CLEARED_ROUND_TRIP_COOKIES);
+
   // 利用者が認可画面で拒否した場合も、ここに `error` 付きで戻ってくる。
   if (url.searchParams.get("error") !== null) return fail("denied");
 
@@ -135,15 +151,6 @@ export const GET: APIRoute = async ({ request, url }) => {
     // 戻ってきた作者の、Gist へまだ送れていない版を送り始める (#1014 / ADR 0153 決定 5)。
     // ログアウト中は送り手が止まって待っている。ログインの応答は待たせない。
     waitUntil(resumeGistSync(viewer.id));
-
-    // cookie の中身も外から来た値として扱い、送り出すときと同じ検査をもう一度通す。
-    const returnTo =
-      sanitizeReturnTo(
-        decodeReturnToCookie(
-          readCookie(request.headers.get("Cookie"), RETURN_TO_COOKIE)
-        ),
-        trustedOrigins(url)
-      ) ?? RETURN_PATH;
 
     // 初めてのログイン (や規約の改訂後) は、同意の画面を挟んでから戻り先へ送る。
     const pending = await pendingTermsVersion(readTermsVersion(), (version) =>

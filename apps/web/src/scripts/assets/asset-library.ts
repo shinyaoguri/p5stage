@@ -10,6 +10,7 @@
  * 決めつけない。画面が出すのは先回りの案内、断りの最終判断はサーバ。
  */
 
+import { apiMessage } from "../ui/page-locale";
 import type { SketchFiles } from "@p5stage/shared";
 
 import type { AssetBlob, AssetUsage } from "../../lib/assets/asset";
@@ -78,17 +79,14 @@ export async function releaseAsset(sha256: string): Promise<ReleaseResult> {
   }
 
   const body = (await response.json().catch(() => ({}))) as {
-    readonly message?: string;
     readonly usage?: AssetUsage;
   };
 
   // 断る理由はサーバの文言をそのまま使う (同じ判断を 2 か所に書かない)。
   if (!response.ok) {
-    const message = body.message ?? "";
     return {
       ok: false,
-      message:
-        message === "" ? `削除できませんでした (${response.status})` : message,
+      message: apiMessage(body) ?? `削除できませんでした (${response.status})`,
     };
   }
   if (body.usage === undefined) {

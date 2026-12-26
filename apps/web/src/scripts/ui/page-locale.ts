@@ -2,6 +2,7 @@
  * 開いているページの言語 (#1310 / ADR 0971)。サーバーが `<html>` に書いた値を読む。
  */
 
+import { apiErrorInEnglish } from "../../lib/i18n/api-errors";
 import { localePath, type Locale } from "../../lib/i18n/locale";
 
 export function pageLocale(): Locale {
@@ -11,12 +12,13 @@ export function pageLocale(): Locale {
 }
 
 /**
- * API が返した理由のうち、このページにそのまま出せるもの。API の文は日本語だけなので、英語の
- * ページでは null を返し、呼び出し側の言葉を使わせる (`error` の符号ごとの英語は #1312)。
+ * API が返した失敗の理由を、このページの言語で。応答の文は日本語なので、英語のページでは符号
+ * (`error`) から選ぶ。言えることが無ければ null (呼び出し側が、していたことに合わせた文を出す)。
  */
 export function apiMessage(body: unknown): string | null {
-  const message = (body as { message?: unknown } | null)?.message;
-  if (pageLocale() !== "ja") return null;
+  const failure = body as { error?: unknown; message?: unknown } | null;
+  if (pageLocale() === "en") return apiErrorInEnglish(failure?.error);
+  const message = failure?.message;
   return typeof message === "string" && message !== "" ? message : null;
 }
 

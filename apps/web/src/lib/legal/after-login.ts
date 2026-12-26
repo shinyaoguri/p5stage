@@ -10,6 +10,7 @@
  * 変わらない。
  */
 
+import { splitLocale } from "../i18n/locale";
 import { NEXT_PARAM } from "../session/return-to";
 
 /** 規約への同意の画面。 */
@@ -18,9 +19,9 @@ export const TERMS_ACCEPT_PATH = "/terms/accept";
 /** 解釈の基準にするだけの仮のオリジン (`return-to.ts` と同じ使い方)。 */
 const PROBE_ORIGIN = "https://after-login.invalid";
 
-function isTermsAcceptPath(path: string): boolean {
-  return new URL(path, PROBE_ORIGIN).pathname === TERMS_ACCEPT_PATH;
-}
+/** 戻り先の画面のパスと言語。画面でなければ null。 */
+const screenOf = (path: string) =>
+  splitLocale(new URL(path, PROBE_ORIGIN).pathname);
 
 /**
  * ログイン直後に送る先を決める。
@@ -35,6 +36,8 @@ export function afterLoginPath(
 ): string {
   if (pendingVersion === null) return returnTo;
   // 同意の画面からログインした人は、そのまま同意の画面へ戻す (`next` を二重に包まない)。
-  if (isTermsAcceptPath(returnTo)) return returnTo;
-  return `${TERMS_ACCEPT_PATH}?${new URLSearchParams({ [NEXT_PARAM]: returnTo })}`;
+  const screen = screenOf(returnTo);
+  if (screen?.pathname === TERMS_ACCEPT_PATH) return returnTo;
+  // 尋ねる画面も、戻り先と同じ言語で出す。
+  return `${screen?.base ?? ""}${TERMS_ACCEPT_PATH}?${new URLSearchParams({ [NEXT_PARAM]: returnTo })}`;
 }

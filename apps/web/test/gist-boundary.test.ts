@@ -309,6 +309,6 @@ it("Beta の案内は本番と同じ作品を扱うと伝え、別の環境へ�
   expect(text("beta")).not.toMatch(/この環境|別の環境/);
   for (const name of ["dev", "production"] as const) {
     expect(text(name)).not.toContain("本番と同じ作品");
-    expect(text(name)).toContain("別の環境では新規作品に貼り付け");
+    expect(text(name)).toContain("別の環境では新しい作品に貼り付け");
   }
 });

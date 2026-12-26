@@ -20,6 +20,8 @@
  * 並べて送ると後から打った名前が先に着き、途中の名前で上書きされうるため。
  */
 
+import { apiMessage } from "../ui/page-locale";
+
 /** 手が止まってから送るまで。 */
 const SAVE_DELAY_MS = 800;
 
@@ -125,10 +127,8 @@ export class TitleSaver {
         }
       );
       if (!response.ok) {
-        const body = (await response.json().catch(() => ({}))) as {
-          message?: string;
-        };
-        this.#onError?.(body.message ?? "名前を保存できませんでした");
+        const body: unknown = await response.json().catch(() => null);
+        this.#onError?.(apiMessage(body) ?? "名前を保存できませんでした");
         return;
       }
       this.#sent.set(pending.sketchId, pending.title);

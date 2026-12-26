@@ -6,6 +6,7 @@
  * 切り出してあり (`chooseStartingPoint`)、取得はその外側。
  */
 
+import { apiMessage } from "../ui/page-locale";
 import {
   DEFAULT_SKETCH_FILES,
   parseThumbnailId,
@@ -254,13 +255,12 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     throw new SketchLoadError("作品が見つかりません", "not_found");
   }
   if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as {
+    const body = (await response.json().catch(() => null)) as {
       error?: string;
-      message?: string;
-    };
+    } | null;
     throw new SketchLoadError(
-      body.message ?? "作品を読み込めませんでした",
-      body.error === "needs_beta" ? "needs_beta" : "unavailable"
+      apiMessage(body) ?? "作品を読み込めませんでした",
+      body?.error === "needs_beta" ? "needs_beta" : "unavailable"
     );
   }
 

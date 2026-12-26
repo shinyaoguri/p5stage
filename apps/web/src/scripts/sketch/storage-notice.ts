@@ -1,12 +1,20 @@
 import { environmentOrigins } from "@p5stage/shared";
 
+import { accountMessages } from "../../lib/i18n/account";
+import type { Locale } from "../../lib/i18n/locale";
+import { pageLocale } from "../ui/page-locale";
+
 /** 表示専用。実際の宛先は Worker が決める (ADR 1148)。 */
-export function storageEnvironment(origin: string): string {
+export function storageEnvironment(
+  origin: string,
+  locale: Locale = "ja"
+): string {
+  const t = accountMessages(locale);
   for (const [name, label] of [
-    ["dev", "Dev"],
+    ["dev", t.dev],
     // Beta は本番と同じ保存先を使う (ADR 1214)。
-    ["beta", "本番と共通"],
-    ["production", "本番"],
+    ["beta", t.shared],
+    ["production", t.production],
   ] as const) {
     const origins = environmentOrigins(name);
     if (
@@ -15,44 +23,31 @@ export function storageEnvironment(origin: string): string {
     )
       return label;
   }
-  return "ローカル";
+  return t.local;
 }
-
-const NEW_GIST =
-  "初回保存で、あなたの GitHub に作品ごとに新しい secret Gist を作ります。作品を削除しても、GitHub で削除するまでコードは残ります。";
-const ASSET_RETENTION =
-  "どの作品からも使われなくなると、原則 7 日の猶予を置いて回収します。";
-
-const SEPARATE_NOTICE = [
-  NEW_GIST,
-  "画像・音声などの素材はこの環境に保存します。" + ASSET_RETENTION,
-  "退避するには、各ファイルのコードを手元にコピーし、利用できる素材の原本も保管してください。別の環境では新規作品に貼り付け、素材を再登録します。履歴・提出・URL は引き継がれません。",
-];
-
-/** Beta だけ別に保存されると読める文を使わない (ADR 1214)。 */
-const SHARED_NOTICE = [
-  "Beta では、本番と同じ作品を編集します。どちらで保存しても、同じ作品と履歴が変わります。",
-  NEW_GIST,
-  "画像・音声などの素材も本番と共通です。" + ASSET_RETENTION,
-  "退避するには、各ファイルのコードを手元にコピーし、利用できる素材の原本も保管してください。",
-];
 
 const isBeta = (origin: string) =>
   origin === environmentOrigins("beta").PUBLIC_WEB_ORIGIN;
 
-export function storageNoticeText(origin: string): readonly string[] {
-  return isBeta(origin) ? SHARED_NOTICE : SEPARATE_NOTICE;
+/** 保存先の説明。Beta だけ別に保存されると読める文を使わない (ADR 1214)。 */
+export function storageNoticeText(
+  origin: string,
+  locale: Locale = "ja"
+): readonly string[] {
+  const t = accountMessages(locale);
+  return isBeta(origin)
+    ? [t.sharedSketches, t.newGist, t.sharedAssets, t.sharedBackup]
+    : [t.newGist, t.ownAssets, t.ownBackup];
 }
 
 /** p5stage が操作する Gist の範囲。GitHub の認可画面へ進む前に示す。 */
-export function gistPolicyText(origin: string): string {
-  return isBeta(origin)
-    ? "p5stage は、本番と Beta に共通の作品に登録された Gist だけを操作します。"
-    : "p5stage はこの環境の作品に登録された Gist だけを操作します。以前に取り込んだ作品も元の環境で扱います。";
+export function gistPolicyText(origin: string, locale: Locale = "ja"): string {
+  const t = accountMessages(locale);
+  return isBeta(origin) ? t.sharedPolicy : t.ownPolicy;
 }
 
 export function storageNotice(): HTMLParagraphElement[] {
-  return storageNoticeText(location.origin).map((text) => {
+  return storageNoticeText(location.origin, pageLocale()).map((text) => {
     const p = document.createElement("p");
     p.textContent = text;
     return p;

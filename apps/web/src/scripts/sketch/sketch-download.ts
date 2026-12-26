@@ -11,6 +11,8 @@
  * 「最後に保存した版をダウンロードします」と知らせる。
  */
 
+import { apiMessage } from "../ui/page-locale";
+
 /** 事前確認の応答。 */
 interface ArchiveReady {
   readonly revision: string;
@@ -106,11 +108,9 @@ export async function downloadSketchArchive(
 
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok || !isArchiveReady(body)) {
-    const message = (body as { message?: unknown } | null)?.message;
     options.notify(
-      typeof message === "string"
-        ? message
-        : "ダウンロードの準備ができませんでした。少し時間をおいてやり直してください",
+      apiMessage(body) ??
+        "ダウンロードの準備ができませんでした。少し時間をおいてやり直してください",
       "error"
     );
     return;

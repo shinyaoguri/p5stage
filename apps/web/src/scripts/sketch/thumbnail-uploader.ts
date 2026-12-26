@@ -17,6 +17,7 @@
  * 応答の値で進める。
  */
 
+import { apiMessage } from "../ui/page-locale";
 import {
   formatThumbnailLayout,
   MAX_THUMBNAIL_BYTES,
@@ -48,17 +49,13 @@ export type ThumbnailUploadResult =
     }
   | { readonly ok: false; readonly message: string };
 
-/** 送り先が断った理由を読む (`jsonError` の `message`)。読めなければ既定の言葉。 */
+/** 送り先が断った理由を読む (`apiMessage`)。読めなければ既定の言葉。 */
 export async function rejectionMessage(
   response: Response,
   fallback: string
 ): Promise<string> {
-  const body = (await response.json().catch(() => null)) as {
-    message?: unknown;
-  } | null;
-  return typeof body?.message === "string" && body.message !== ""
-    ? body.message
-    : fallback;
+  const body: unknown = await response.json().catch(() => null);
+  return apiMessage(body) ?? fallback;
 }
 
 const FAILED = "サムネイルを登録できませんでした";

@@ -9,7 +9,11 @@
  * 同意を尋ねる関数は呼び出し側から渡す。
  */
 
+import { accountMessages } from "../../lib/i18n/account";
+import { apiMessage, pageLocale } from "../ui/page-locale";
 import { TERMS_REQUIRED_ERROR } from "../../lib/legal/gate";
+
+const t = accountMessages(pageLocale());
 
 /** 同意を記録するエンドポイント (`POST { version }` → 204)。 */
 export const TERMS_ACCEPTANCES_URL = "/api/terms/acceptances";
@@ -18,7 +22,7 @@ export const TERMS_ACCEPTANCES_URL = "/api/terms/acceptances";
 export interface ApiFailure {
   /** エラーの種類 (`error`)。読めなければ null。 */
   readonly code: string | null;
-  /** 利用者に見せる文言 (`message`)。読めなければ null。 */
+  /** 利用者に見せる、ページの言語の文言 (`apiMessage`)。無ければ null。 */
   readonly message: string | null;
   /** 同意を求めている規約の版。`terms_required` 以外では null。 */
   readonly termsVersion: string | null;
@@ -34,10 +38,6 @@ export function readApiFailure(body: unknown): ApiFailure {
     typeof record.error === "string" && record.error !== ""
       ? record.error
       : null;
-  const message =
-    typeof record.message === "string" && record.message !== ""
-      ? record.message
-      : null;
   // 版が読めない `terms_required` は、同意しようがない (何の版に同意するか分からない)。
   // ふつうの失敗として文言だけを見せる。
   const version =
@@ -46,7 +46,7 @@ export function readApiFailure(body: unknown): ApiFailure {
     record.version.trim() !== ""
       ? record.version
       : null;
-  return { code, message, termsVersion: version };
+  return { code, message: apiMessage(record), termsVersion: version };
 }
 
 /** 応答の本文を読んで `readApiFailure` に掛ける。本文が JSON でなくても投げない。 */
@@ -97,7 +97,7 @@ export async function acceptTerms(version: string): Promise<AcceptResult> {
   } catch {
     return {
       ok: false,
-      message: "同意を記録できませんでした。接続を確認してください",
+      message: t.agreeFailed,
     };
   }
   if (response.ok) return { ok: true };
@@ -109,20 +109,18 @@ export async function acceptTerms(version: string): Promise<AcceptResult> {
   if (response.status === 401) {
     return {
       ok: false,
-      message: "ログインが切れました。ログインし直してください",
+      message: t.sessionExpired,
     };
   }
   if (response.status === 409) {
     // 見ていた規約の後で版が上がった。古い文面への同意を新しい版に数えない。
     return {
       ok: false,
-      message:
-        "利用規約が改訂されました。ページを読み込み直して、新しい規約をご確認ください",
+      message: t.termsUpdated,
     };
   }
   return {
     ok: false,
-    message:
-      failure.message ?? `同意を記録できませんでした (${response.status})`,
+    message: failure.message ?? t.agreeFailed,
   };
 }

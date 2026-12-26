@@ -14,6 +14,7 @@
  * 本文は `textContent` で入れる (テキストのまま。リンクにも Markdown にもしない)。
  */
 
+import { apiMessage } from "../ui/page-locale";
 import "../../styles/dialog.css";
 import "../../styles/studio-feedback.css";
 
@@ -94,13 +95,8 @@ class FeedbackDialog {
     try {
       const response = await fetch(this.#path(target));
       if (!response.ok) {
-        const body = (await response.json().catch(() => ({}))) as {
-          message?: unknown;
-        };
-        this.#error.textContent =
-          typeof body.message === "string"
-            ? body.message
-            : "感想を読めませんでした";
+        const body: unknown = await response.json().catch(() => null);
+        this.#error.textContent = apiMessage(body) ?? "感想を読めませんでした";
         return;
       }
       list = (await response.json()) as FeedbackList;

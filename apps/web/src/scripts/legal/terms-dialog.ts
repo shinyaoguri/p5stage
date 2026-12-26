@@ -16,10 +16,14 @@
  *   尋ねるのは 1 回で、答えは待っている全員に返る
  */
 
+import { accountMessages } from "../../lib/i18n/account";
 import "../../styles/dialog.css";
+import { pageLocale, pagePath } from "../ui/page-locale";
 import { frameDialog } from "../ui/dialog-frame";
 
 import { acceptTerms } from "./terms-required";
+
+const t = accountMessages(pageLocale());
 
 /** 尋ねている最中の答え。閉じたら null に戻す。 */
 let pending: Promise<boolean> | null = null;
@@ -46,12 +50,11 @@ function ask(version: string): Promise<boolean> {
     dialog.id = "terms-dialog";
 
     const heading = document.createElement("h2");
-    heading.textContent = "利用規約への同意が必要です";
+    heading.textContent = t.termsTitle;
 
     const note = document.createElement("p");
     note.className = "app-note";
-    note.textContent =
-      "作品を保存・派生したり、スタジオに出したりするには、p5stage の利用規約に同意してください。保存した作品は、見られる人が p5stage 上で表示・実行し、派生を作れるようになります (p5stage の外での再利用は含みません)。";
+    note.textContent = t.termsNote;
 
     const links = document.createElement("p");
     links.className = "terms-dialog-links";
@@ -61,8 +64,8 @@ function ask(version: string): Promise<boolean> {
     // 知らないので、規約だけ公開した状態でリンクが 404 になる。ポリシーへは、版を見て
     // 出し分けている規約のページから辿ってもらう。
     for (const node of [
-      newTabLink("/terms", "利用規約"),
-      document.createTextNode(` (施行日 ${version})`),
+      newTabLink(pagePath("/terms"), t.terms),
+      document.createTextNode(t.termsVersion(version)),
     ]) {
       links.appendChild(node);
     }
@@ -77,25 +80,25 @@ function ask(version: string): Promise<boolean> {
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.className = "button terms-dialog-cancel";
-    cancel.textContent = "やめる";
+    cancel.textContent = t.cancel;
     cancel.addEventListener("click", () => dialog.close());
 
     const proceed = document.createElement("button");
     proceed.type = "button";
     proceed.className =
       "button button-primary app-dialog-proceed terms-dialog-accept";
-    proceed.textContent = "同意する";
+    proceed.textContent = t.agree;
     proceed.addEventListener("click", () => {
       // 通信の間の二度押しで 2 本送らない (記録は冪等だが、閉じる処理が重なる)。
       if (busy) return;
       busy = true;
       proceed.disabled = true;
-      proceed.textContent = "記録中…";
+      proceed.textContent = t.recording;
       error.textContent = "";
       void acceptTerms(version).then((result) => {
         busy = false;
         proceed.disabled = false;
-        proceed.textContent = "同意する";
+        proceed.textContent = t.agree;
         if (!result.ok) {
           error.textContent = result.message;
           return;

@@ -15,6 +15,7 @@
  * 押してもメニューは閉じない (切り替わった状態をその場で見せる)。
  */
 
+import { apiMessage } from "../ui/page-locale";
 import "../../styles/reactions.css";
 
 import { makeMenuItem } from "../ui/menu";
@@ -73,12 +74,8 @@ export async function saveLiveReactions(
     return "リアクションの受け付けを切り替えられませんでした (接続を確認してください)";
   }
   if (response.ok) return null;
-  const body = (await response.json().catch(() => ({}))) as {
-    message?: unknown;
-  };
-  return typeof body.message === "string"
-    ? body.message
-    : "リアクションの受け付けを切り替えられませんでした";
+  const body: unknown = await response.json().catch(() => null);
+  return apiMessage(body) ?? "リアクションの受け付けを切り替えられませんでした";
 }
 
 export interface ReactionsToggleOptions {
